@@ -7,51 +7,25 @@ using namespace hg::engine::render::graph;
 using namespace hg;
 
 namespace {
-	[[nodiscard]] bool within(ref<const Declaration> decl_, ref<const Opt<BranchRef>> scope_, const u32 branching_, const Opt<u32> branch_ = None) {
-		return std::ranges::any_of(
-			branchesOf(decl_, scope_),
-			[&](const auto& ref_) { return ref_.branching == branching_ && (not branch_.has_value() || ref_.branch == *branch_); }
-		);
-	}
+	[[nodiscard]] bool within(
+		ref<const Declaration> decl_,
+		ref<const Opt<BranchRef>> scope_,
+		const u32 branching_,
+		const Opt<u32> branch_ = None
+	);
 
-	/** The view as the barrier pass tracks it: a version-0 read of a history resource sits on the pseudo resource `index + resources.size()`. */
-	[[nodiscard]] ResourceView trackedView(ref<const Declaration> decl_, ref<const DeclaredAccess> access_, const bool isRead_) {
-		auto view = access_.view;
-		if (isRead_ && access_.version.n == 0uL && decl_.resources[view.handle.index].lifetime == Lifetime::eHistory) {
-			view.handle.index += static_cast<u32>(decl_.resources.size());
-		}
-		return view;
-	}
+	[[nodiscard]] ResourceView trackedView(ref<const Declaration> decl_, ref<const DeclaredAccess> access_, const bool isRead_);
 
-	[[nodiscard]] bool touches(ref<const Declaration> decl_, ref<const Vector<DeclaredAccess>> accesses_, ref<const ResourceView> view_, const bool isRead_) {
-		return std::ranges::any_of(accesses_, [&](const auto& access_) { return overlaps(trackedView(decl_, access_, isRead_), view_); });
-	}
+	[[nodiscard]] bool touches(
+		ref<const Declaration> decl_,
+		ref<const Vector<DeclaredAccess>> accesses_,
+		ref<const ResourceView> view_,
+		const bool isRead_
+	);
 
-	[[nodiscard]] AccessFlags accessIn(ref<const Declaration> decl_, ref<const DeclaredPass> pass_, ref<const ResourceView> view_) {
-		AccessFlags result {};
-		for (const auto* accesses : { &pass_.reads, &pass_.writes }) {
-			for (const auto& access : *accesses) {
-				if (overlaps(trackedView(decl_, access, accesses == &pass_.reads), view_)) {
-					result = result | access.access;
-				}
-			}
-		}
-		return result;
-	}
+	[[nodiscard]] AccessFlags accessIn(ref<const Declaration> decl_, ref<const DeclaredPass> pass_, ref<const ResourceView> view_);
 
-	/** The outermost switch strictly inside `scope_` that holds the pass, if any. */
-	[[nodiscard]] Opt<u32> switchBelow(ref<const Declaration> decl_, ref<const Opt<BranchRef>> scope_, ref<const DeclaredPass> pass_) {
-		Opt<u32> result {};
-		for (const auto& outer : branchesOf(decl_, pass_.scope)) {
-			if (scope_.has_value() && outer.branching == scope_->branching && outer.branch == scope_->branch) {
-				break;
-			}
-			if (not decl_.branchings[outer.branching].diverge) {
-				result = outer.branching;
-			}
-		}
-		return result;
-	}
+	[[nodiscard]] Opt<u32> switchBelow(ref<const Declaration> decl_, ref<const Opt<BranchRef>> scope_, ref<const DeclaredPass> pass_);
 
 	struct Builder {
 		ref<const Vector<PassHandle>> ordered;
@@ -84,6 +58,7 @@ namespace {
 				if (access.unwrap == 0 || exclusive(decl(), ordered[position].index, member->index)) {
 					continue;
 				}
+
 				// A use in a later switch: each branch's first use competes, the strictest decides.
 				const auto& chain = branchesOf(decl(), pass.scope);
 				const auto outward = chain | std::views::reverse;
@@ -100,6 +75,7 @@ namespace {
 				if (later == outward.end()) {
 					return std::pair { pass.kind, access };
 				}
+
 				Opt<std::pair<PassKind, AccessFlags>> strictest {};
 				for (u32 branch = 0u; branch < decl().branchings[later->branching].branches; ++branch) {
 					for (u32 inner = position; inner < ordered.size(); ++inner) {
@@ -113,14 +89,17 @@ namespace {
 							if (not strictest.has_value() || (not isWriteAccess(strictest->second) && isWriteAccess(use))) {
 								strictest = std::pair { candidate.kind, use };
 							}
+
 							break;
 						}
 					}
 				}
+
 				if (strictest.has_value()) {
 					return strictest;
 				}
 			}
+
 			return None;
 		}
 
@@ -150,6 +129,7 @@ namespace {
 				for (; at < positions_.size() && within(decl(), passAt(positions_[at]).scope, *inner); ++at) {
 					members.push_back(positions_[at]);
 				}
+
 				states_ = take(*inner, std::move(states_), members, scope_, parent_);
 			}
 		}
@@ -168,6 +148,7 @@ namespace {
 					return true;
 				}
 			}
+
 			return false;
 		}
 
@@ -182,6 +163,7 @@ namespace {
 				if (not entry_[idx].has_value()) {
 					continue;
 				}
+
 				const auto& entry = *entry_[idx];
 				for (u32 mip = 0u; mip < entry.mips; ++mip) {
 					for (u32 layer = 0u; layer < entry.layers; ++layer) {
@@ -190,9 +172,11 @@ namespace {
 						for (const auto position : members_) {
 							signature.push_back(static_cast<u64>(accessIn(decl(), passAt(position), one).unwrap));
 						}
+
 						if (std::ranges::all_of(signature, [](const u64 access_) { return access_ == 0u; })) {
 							continue;
 						}
+
 						signature.push_back(preSwitch(members_, one) ? 1u : 0u);
 						const auto use = joinUse(switch_, members_.back(), one);
 						signature.push_back(use.has_value() ? static_cast<u64>(use->first) + 1u : 0u);
@@ -208,6 +192,7 @@ namespace {
 					}
 				}
 			}
+
 			return result;
 		}
 
@@ -224,7 +209,7 @@ namespace {
 				SwitchRange {
 					.switchIndex = switch_,
 					.parentTable = parent_,
-					.parentBranch = scope_.has_value() ? Opt<u32> { scope_->branch } : None,
+					.parentBranch = scope_.has_value() ? SomeVal<u32>(scope_->branch) : None,
 					.branchPasses = Vector<Range>(branching.branches, Range { members_.back() + 1u, 0u }),
 					.branchExit = Vector<BarrierSet>(branching.branches),
 					.unwritten = Vector<Vector<UnwrittenAction>>(branching.branches)
@@ -246,10 +231,16 @@ namespace {
 					if (touches(decl(), passAt(position).reads, view_, true)) {
 						readers.push_back(ordered[position]);
 					}
-					if (touches(decl(), passAt(position).writes, view_, false) && not exclusive(decl(), ordered[position].index, ordered[members_.front()].index)) {
+
+					if (touches(decl(), passAt(position).writes, view_, false) && not exclusive(
+						decl(),
+						ordered[position].index,
+						ordered[members_.front()].index
+					)) {
 						break;
 					}
 				}
+
 				return readers;
 			};
 
@@ -261,13 +252,14 @@ namespace {
 						positions.push_back(position);
 					}
 				}
+
 				if (not positions.empty()) {
 					// order() and optimise() keep each switch a block of contiguous branches (blockReady) unless edges force it apart.
 					result[slot].branchPasses[branch] = Range { positions.front(), static_cast<u32>(positions.size()) };
 				}
 
 				auto states = entry_;
-				walk(states, positions, Opt<BranchRef> { BranchRef { switch_, branch } }, Opt<u32> { static_cast<u32>(slot) });
+				walk(states, positions, Opt<BranchRef> { BranchRef { switch_, branch } }, SomeVal<u32>(static_cast<u32>(slot)));
 
 				for (const auto& view : joined) {
 					const auto& resource = decl().resources[view.handle.index % decl().resources.size()];
@@ -285,21 +277,24 @@ namespace {
 						const auto& resting = resource.resting.value();
 						set = settle(states, view, resting.layout, stageOf(PassKind::eGraphics, resting.access), accessOf(resting.access));
 					}
+
 					std::ranges::move(set.images, std::back_inserter(result[slot].branchExit[branch].images));
 					std::ranges::move(set.buffers, std::back_inserter(result[slot].branchExit[branch].buffers));
 				}
+
 				// Every joined view now sits in its join state in each branch, the rest as at entry, so the lowest branch's state is the join state.
 				if (branch == 0u) {
 					lowest = std::move(states);
 				}
 			}
+
 			return lowest;
 		}
 	};
 }
 
 Vector<SwitchRange> hg::engine::render::graph::buildSwitchRanges(ref<const Vector<PassHandle>> ordered_, ref<const ExpandedGraph> graph_) {
-	Builder builder { ordered_, graph_ };
+	auto builder = Builder { ordered_, graph_ };
 	auto states = initialStates(graph_);
 	const auto positions = std::views::iota(0u, static_cast<u32>(ordered_.size())) | std::ranges::to<Vector<u32>>();
 	builder.walk(states, positions, None, None);
@@ -307,9 +302,73 @@ Vector<SwitchRange> hg::engine::render::graph::buildSwitchRanges(ref<const Vecto
 }
 
 RangeBarriers hg::engine::render::graph::deriveSwitched(ref<const Vector<PassHandle>> ordered_, ref<const ExpandedGraph> graph_) {
-	Builder builder { ordered_, graph_ };
+	auto builder = Builder { ordered_, graph_ };
 	auto states = initialStates(graph_);
 	const auto positions = std::views::iota(0u, static_cast<u32>(ordered_.size())) | std::ranges::to<Vector<u32>>();
 	builder.walk(states, positions, None, None);
 	return RangeBarriers { .beforePass = std::move(builder.beforePass), .end = std::move(states) };
+}
+
+/**/
+
+namespace {
+	[[nodiscard]] bool within(
+		ref<const Declaration> decl_,
+		ref<const Opt<BranchRef>> scope_,
+		const u32 branching_,
+		const Opt<u32> branch_
+	) {
+		return std::ranges::any_of(
+			branchesOf(decl_, scope_),
+			[&](const auto& ref_) { return ref_.branching == branching_ && (not branch_.has_value() || ref_.branch == *branch_); }
+		);
+	}
+
+	/** The view as the barrier pass tracks it: a version-0 read of a history resource sits on the pseudo resource `index + resources.size()`. */
+	[[nodiscard]] ResourceView trackedView(ref<const Declaration> decl_, ref<const DeclaredAccess> access_, const bool isRead_) {
+		auto view = access_.view;
+		if (isRead_ && access_.version.n == 0uL && decl_.resources[view.handle.index].lifetime == Lifetime::eHistory) {
+			view.handle.index += static_cast<u32>(decl_.resources.size());
+		}
+
+		return view;
+	}
+
+	[[nodiscard]] bool touches(
+		ref<const Declaration> decl_,
+		ref<const Vector<DeclaredAccess>> accesses_,
+		ref<const ResourceView> view_,
+		const bool isRead_
+	) {
+		return std::ranges::any_of(accesses_, [&](const auto& access_) { return overlaps(trackedView(decl_, access_, isRead_), view_); });
+	}
+
+	[[nodiscard]] AccessFlags accessIn(ref<const Declaration> decl_, ref<const DeclaredPass> pass_, ref<const ResourceView> view_) {
+		auto result = AccessFlags {};
+		for (const auto* accesses : { &pass_.reads, &pass_.writes }) {
+			for (const auto& access : *accesses) {
+				if (overlaps(trackedView(decl_, access, accesses == &pass_.reads), view_)) {
+					result = result | access.access;
+				}
+			}
+		}
+
+		return result;
+	}
+
+	/** The outermost switch strictly inside `scope_` that holds the pass, if any. */
+	[[nodiscard]] Opt<u32> switchBelow(ref<const Declaration> decl_, ref<const Opt<BranchRef>> scope_, ref<const DeclaredPass> pass_) {
+		auto result = Opt<u32> {};
+		for (const auto& outer : branchesOf(decl_, pass_.scope)) {
+			if (scope_.has_value() && outer.branching == scope_->branching && outer.branch == scope_->branch) {
+				break;
+			}
+
+			if (not decl_.branchings[outer.branching].diverge) {
+				result = outer.branching;
+			}
+		}
+
+		return result;
+	}
 }
