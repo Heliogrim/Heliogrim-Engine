@@ -17,11 +17,17 @@ import std;
 
 namespace hg::engine::render::graph {
 	namespace codes {
-		/* shortcut: placeholder numbers until Task 4 registers the RG range, renumber there */
 		inline constexpr diag::DiagnosticCodeInfo table[] = {
-			{ { { { "RG" } }, 1 }, "duplicate-provider", "two registered blocks provide the same feature" },
-			{ { { { "RG" } }, 2 }, "previous-not-history", "previous() names a resource that is not a history resource" },
-			{ { { { "RG" } }, 3 }, "run-policy-transient-output", "a pass that may skip frames writes a transient resource" },
+			{ { { { "RG" } }, 1 }, "missing-provider", "an enabled or required feature has no providing block" },
+			{ { { { "RG" } }, 2 }, "read-without-writer", "a pass reads a resource version that nothing writes" },
+			{ { { { "RG" } }, 3 }, "unordered-writers", "two passes write one resource with no order between them" },
+			{ { { { "RG" } }, 4 }, "incompatible-description", "two resources of one name have incompatible descriptions" },
+			{ { { { "RG" } }, 5 }, "diverge-access-conflict", "conflicting access to one resource inside a diverge zone" },
+			{ { { { "RG" } }, 6 }, "partial-first-write", "the first write of a transient does not fully initialise it" },
+			{ { { { "RG" } }, 7 }, "duplicate-provider", "two registered blocks provide the same feature" },
+			{ { { { "RG" } }, 8 }, "previous-not-history", "previous() names a resource that is not a history resource" },
+			{ { { { "RG" } }, 9 }, "run-policy-transient-output", "a pass that may skip frames writes a transient resource" },
+			{ { { { "RG" } }, 13 }, "invalid-resource-size", "an image scale or a buffer growth is not a finite number in range" },
 		};
 
 		consteval ref<const diag::DiagnosticCodeInfo> rg(const StringView key_) {
@@ -105,6 +111,8 @@ namespace hg::engine::render::graph {
 		Version version;
 		AccessFlags access;
 		std::source_location where;
+		/* set by reads(Version): the state after one exact write, never renumbered */
+		bool pinned = false;
 	};
 
 	struct DeclaredBind {

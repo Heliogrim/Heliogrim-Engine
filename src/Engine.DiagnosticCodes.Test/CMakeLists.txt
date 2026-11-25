@@ -7,6 +7,7 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Storage.Package
 		${PROJECT_NAME}::Engine.Serialization
 		${PROJECT_NAME}::Engine.Accel.Lang
+		${PROJECT_NAME}::Engine.Graphics.RenderGraph
 		${PROJECT_NAME}::Engine.Async
 		${PROJECT_NAME}::Engine.Config
 		${PROJECT_NAME}::Engine.Core

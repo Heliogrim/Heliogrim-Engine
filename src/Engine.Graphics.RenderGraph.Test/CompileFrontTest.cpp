@@ -1,0 +1,525 @@
+#include "pch.h"
+
+/**/
+
+import Engine.Accel.Effect;
+import Engine.Accel.Lang;
+import Engine.Common;
+import Engine.Diagnostics;
+import Engine.Graphics;
+import Engine.Graphics.RenderGraph;
+
+using namespace hg;
+using namespace hg::engine::render::graph;
+namespace ir = hg::engine::accel::lang::ir;
+
+namespace RenderGraph {
+	namespace {
+		struct NoBody {};
+
+		ImageDesc makeImage() {
+			return ImageDesc {
+				.format = vk::Format::eR16G16B16A16Sfloat,
+				.extent = ExtentRule { .mode = ExtentRule::Mode::eTargetRelative, .fixed = math::uivec3 { 0, 0, 0 }, .scale = 1.F },
+				.layers = 1,
+				.mips = 1,
+				.samples = vk::SampleCountFlagBits::e1,
+				.clear = None
+			};
+		}
+
+		EffectRef makeEffect(StringView name_) {
+			return make_smr<const engine::accel::AccelerationEffect>(
+				new engine::accel::AccelerationEffect { Guid {}, String { name_ }, Vector<smr<engine::accel::Stage>> {} }
+			);
+		}
+
+		ir::InterfaceEntry entry(String id_, ir::BindClass cls_, ir::StorageAccess access_ = ir::StorageAccess::eNone, u32 line_ = 0u) {
+			return ir::InterfaceEntry {
+				.id = std::move(id_),
+				.mode = ir::BindMode::eBind,
+				.cls = cls_,
+				.at = line_ ?
+				engine::diag::Location {
+					engine::diag::SourceSpan { .file = "fake.asl", .begin = 0u, .end = 0u, .line = line_, .column = 1u }
+				} :
+				engine::diag::Location {},
+				.access = access_
+			};
+		}
+
+		/** Maps an effect name to its interface, so tests need no shader compiler. */
+		class FakeInterfaces final :
+			public InterfaceSource {
+		public:
+			std::map<String, ir::InterfaceDesc> interfaces;
+			std::map<String, Vector<String>> materials;
+
+			Result<Vector<ir::InterfaceDesc>, engine::diag::Diagnostic> interfacesOf(EffectRef effect_, ref<const Specialisation>) override {
+				return Expected<Vector<ir::InterfaceDesc>> { Vector<ir::InterfaceDesc> { interfaces.at(effect_->getName()) } };
+			}
+
+			Vector<String> materialBindingIds(EffectRef effect_) override {
+				const auto found = materials.find(effect_->getName());
+				return found != materials.end() ? found->second : Vector<String> {};
+			}
+		};
+
+		bool hasEdge(ref<const ExpandedGraph> graph_, u32 from_, u32 to_) {
+			return std::ranges::any_of(edges(graph_), [&](const auto& e_) { return e_.from.index == from_ && e_.to.index == to_; });
+		}
+
+		bool hasCode(ref<const Vector<engine::diag::Diagnostic>> diags_, StringView key_) {
+			return std::ranges::any_of(diags_, [&](const auto& d_) { return d_.code() != nullptr && d_.code()->key == key_; });
+		}
+
+		ExpandedGraph graphOf(ref<const Declaration> decl_) {
+			ExpandedGraph graph {};
+			graph.declaration = decl_;
+			graph.live.assign(decl_.passes.size(), true);
+			return graph;
+		}
+
+		class SceneBlock final :
+			public EffectBlock {
+		public:
+			[[nodiscard]] StringView name() const noexcept override {
+				return "scene";
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				builder_.provides(feature("sceneView"));
+				const auto color = builder_.resource("sceneColor", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+				builder_.pass<NoBody>("shade").writes(color, Access::eColorWrite);
+				builder_.slot(slot("lighting")).contributes(color);
+			}
+		};
+
+		class IblBlock final :
+			public EffectBlock {
+		public:
+			[[nodiscard]] StringView name() const noexcept override {
+				return "ibl";
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				builder_.provides(feature("iblDiffuse"));
+				builder_.requires_(feature("sceneView"));
+				const auto irradiance = builder_.resource("irradiance", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+				builder_.pass<NoBody>("iblConvolve").writes(irradiance, Access::eColorWrite);
+				builder_.slot(slot("lighting")).contributes(irradiance);
+			}
+		};
+	}
+
+	TEST(CompileFront, MissingProviderIsRG0001) {
+		BlockRegistry registry {};
+		ASSERT_TRUE(registry.add(make_uptr<SceneBlock>()).has_value());
+		const Shape shape { "forward", { slot("lighting") } };
+
+		const auto result = expand(shape, registry, FeatureSet { feature("sceneView"), feature("volumetricFog") });
+
+		ASSERT_FALSE(result.has_value());
+		ASSERT_TRUE(hasCode(result.error(), "missing-provider"));
+		EXPECT_EQ(engine::diag::formatCode(result.error()[0].code()->code), "RG0001");
+	}
+
+	TEST(CompileFront, InterfaceEntriesBecomeEdges) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		[[maybe_unused]] const auto gbuffer = builder.resource("gbuffer", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+		builder.pass<NoBody>("geometry").effect(makeEffect("geometry"));
+		builder.pass<NoBody>("lighting").effect(makeEffect("lighting"));
+
+		FakeInterfaces source {};
+		source.interfaces["geometry"].entries.push_back(entry("gbuffer", ir::BindClass::eStorageImage, ir::StorageAccess::eWriteOnly));
+		source.interfaces["lighting"].entries.push_back(entry("gbuffer", ir::BindClass::eTexture));
+
+		auto graph = graphOf(decl);
+		EXPECT_TRUE(bind(graph, source).empty());
+		EXPECT_TRUE(hasEdge(graph, 0u, 1u));
+	}
+
+	TEST(CompileFront, BindRenameMatchesOtherResource) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto bloom = builder.resource("bloomChain", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+		builder.pass<NoBody>("downsample").writes(bloom, Access::eStorageWrite);
+		builder.pass<NoBody>("composite").effect(makeEffect("composite")).bind("source", bloom);
+
+		FakeInterfaces source {};
+		source.interfaces["composite"].entries.push_back(entry("source", ir::BindClass::eTexture));
+
+		auto graph = graphOf(decl);
+		EXPECT_TRUE(bind(graph, source).empty());
+		EXPECT_TRUE(hasEdge(graph, 0u, 1u));
+	}
+
+	TEST(CompileFront, BoundMipOutsideTheDeclaredOneGetsItsOwnRead) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		auto desc = makeImage();
+		desc.mips = 2;
+		const auto chain = builder.resource("chain", desc, Lifetime::eTransient, Unwritten::eClear);
+		const auto mipOf = [&](const u32 mip_) {
+			auto view = whole(chain);
+			view.mips = Range { mip_, 1u };
+			return view;
+		};
+		builder.pass<NoBody>("fill").writes(chain, Access::eStorageWrite);
+		builder.pass<NoBody>("read").effect(makeEffect("read")).reads(mipOf(0u), Access::eSampled).bind("source", mipOf(1u));
+
+		FakeInterfaces source {};
+		source.interfaces["read"].entries.push_back(entry("source", ir::BindClass::eTexture));
+
+		auto graph = graphOf(decl);
+		EXPECT_TRUE(bind(graph, source).empty());
+		const auto& reads = graph.declaration.passes[1].reads;
+		ASSERT_EQ(reads.size(), 2uz);
+		EXPECT_EQ(reads[1].view.mips.first, 1u);
+		EXPECT_TRUE(reads[1].access & Access::eSampled);
+	}
+
+	TEST(CompileFront, MaterialBindingIdsAreNotGraphResources) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		[[maybe_unused]] const auto albedo = builder.resource("albedo", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+		builder.pass<NoBody>("geometry").effect(makeEffect("geometry"));
+
+		FakeInterfaces source {};
+		source.interfaces["geometry"].entries.push_back(entry("albedo", ir::BindClass::eTexture));
+		source.interfaces["geometry"].entries.push_back(entry("pc", ir::BindClass::ePushConstant));
+		source.materials["geometry"] = { "albedo" };
+
+		auto graph = graphOf(decl);
+		EXPECT_TRUE(bind(graph, source).empty());
+		EXPECT_TRUE(graph.declaration.passes[0].reads.empty());
+		EXPECT_TRUE(graph.declaration.passes[0].writes.empty());
+	}
+
+	TEST(CompileFront, ReadonlyStorageIsARead) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		[[maybe_unused]] const auto instances = builder.import(
+			"instances",
+			BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = 256uLL, .stride = 0uLL, .countName = {}, .capacity = 0uLL, .growth = 1.F } },
+			RestingState { vk::ImageLayout::eUndefined, Access::eStorageRead }
+		);
+		builder.pass<NoBody>("cull").effect(makeEffect("cull"));
+		builder.pass<NoBody>("draw").effect(makeEffect("draw"));
+
+		FakeInterfaces source {};
+		source.interfaces["cull"].entries.push_back(entry("instances", ir::BindClass::eStorageBuffer, ir::StorageAccess::eReadOnly));
+		source.interfaces["draw"].entries.push_back(entry("instances", ir::BindClass::eStorageBuffer, ir::StorageAccess::eReadOnly));
+
+		auto graph = graphOf(decl);
+		EXPECT_TRUE(bind(graph, source).empty());
+		EXPECT_EQ(graph.declaration.passes[0].reads.size(), 1uLL);
+		EXPECT_EQ(graph.declaration.passes[1].reads.size(), 1uLL);
+		EXPECT_FALSE(hasEdge(graph, 0u, 1u));
+		EXPECT_FALSE(hasEdge(graph, 1u, 0u));
+	}
+
+	TEST(CompileFront, ContractMismatchCarriesBothLocations) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto depth = builder.resource("depth", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+		const auto line = std::source_location::current().line(); builder.pass<NoBody>("ssao").effect(makeEffect("ssao")).reads(depth, Access::eSampled);
+
+		FakeInterfaces source {};
+		source.interfaces["ssao"].entries.push_back(entry("depth", ir::BindClass::eStorageImage, ir::StorageAccess::eReadOnly, 42u));
+
+		auto graph = graphOf(decl);
+		const auto diags = bind(graph, source);
+		ASSERT_EQ(diags.size(), 1uLL);
+		ASSERT_EQ(diags[0].code()->key, "contract-class-mismatch");
+		ASSERT_TRUE(diags[0].primary().is<engine::diag::SourceSpan>());
+		EXPECT_EQ(diags[0].primary().as<engine::diag::SourceSpan>().line, 42u);
+		EXPECT_TRUE(
+			std::ranges::any_of(
+				diags[0].labels(),
+				[&](const auto& l_) { return l_.at.template is<engine::diag::SourceSpan>() && l_.at.template as<engine::diag::SourceSpan>().
+					line == line; }
+			)
+		);
+	}
+
+	TEST(CompileFront, ReadWithoutWriterIsRG0002) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto ao = builder.resource("ao", makeImage(), Lifetime::eTransient);
+		builder.pass<NoBody>("blur").reads(ao, Access::eSampled);
+
+		const auto diags = validate(graphOf(decl));
+		ASSERT_TRUE(hasCode(diags, "read-without-writer"));
+		EXPECT_NE(diags[0].message().find("blur"), String::npos);
+	}
+
+	TEST(CompileFront, UnwrittenClearCountsAsWriter) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto ao = builder.resource("ao", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+		builder.pass<NoBody>("blur").reads(ao, Access::eSampled);
+
+		EXPECT_TRUE(validate(graphOf(decl)).empty());
+	}
+
+	TEST(CompileFront, UnreachedPassIsPruned) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto color = builder.resource("color", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+		const auto scratch = builder.resource("scratch", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+		builder.pass<NoBody>("shade").writes(color, Access::eColorWrite);
+		builder.pass<NoBody>("debug").writes(scratch, Access::eColorWrite);
+		builder.slot(slot("lighting")).contributes(color);
+
+		auto graph = graphOf(decl);
+		prune(graph);
+		EXPECT_TRUE(graph.live[0]);
+		EXPECT_FALSE(graph.live[1]);
+	}
+
+	TEST(CompileFront, ReadOnlyPassKeepsItsProducer) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto scratch = builder.resource("scratch", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+		builder.pass<NoBody>("produce").writes(scratch, Access::eColorWrite);
+		builder.pass<NoBody>("readback").reads(scratch, Access::eTransferSrc);
+
+		auto graph = graphOf(decl);
+		prune(graph);
+		EXPECT_TRUE(graph.live[0]);
+		EXPECT_TRUE(graph.live[1]);
+	}
+
+	TEST(CompileFront, IblPrunedWhenFeatureAbsent) {
+		BlockRegistry registry {};
+		ASSERT_TRUE(registry.add(make_uptr<SceneBlock>()).has_value());
+		ASSERT_TRUE(registry.add(make_uptr<IblBlock>()).has_value());
+		const Shape shape { "forward", { slot("lighting") } };
+
+		auto without = expand(shape, registry, FeatureSet { feature("sceneView") });
+		ASSERT_TRUE(without.has_value());
+		prune(*without);
+		EXPECT_FALSE(std::ranges::contains(without->declaration.passes, String { "iblConvolve" }, &DeclaredPass::name));
+		EXPECT_TRUE(std::ranges::all_of(without->live, std::identity {}));
+
+		auto with = expand(shape, registry, FeatureSet { feature("iblDiffuse") });
+		ASSERT_TRUE(with.has_value());
+		prune(*with);
+		EXPECT_EQ(with->declaration.passes.size(), 2uLL);
+		EXPECT_TRUE(std::ranges::all_of(with->live, std::identity {}));
+	}
+
+	TEST(CompileFront, InterfaceWriteOrdersBeforeLaterExplicitReader) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto target = builder.resource("target", makeImage(), Lifetime::eTransient, Unwritten::eError);
+		builder.pass<NoBody>("produce").effect(makeEffect("produce"));
+		builder.pass<NoBody>("consume").reads(target, Access::eSampled);
+		builder.pass<NoBody>("overwrite").writes(target, Access::eColorWrite);
+
+		FakeInterfaces source {};
+		source.interfaces["produce"].entries.push_back(entry("target", ir::BindClass::eStorageImage, ir::StorageAccess::eWriteOnly));
+
+		auto graph = graphOf(decl);
+		ASSERT_TRUE(bind(graph, source).empty());
+		EXPECT_TRUE(validate(graph).empty());
+		EXPECT_TRUE(hasEdge(graph, 0u, 1u));
+		EXPECT_FALSE(hasEdge(graph, 1u, 0u));
+		EXPECT_TRUE(hasEdge(graph, 0u, 2u));
+		EXPECT_FALSE(hasEdge(graph, 2u, 0u));
+	}
+
+	TEST(CompileFront, SwitchBranchWritersAreUnordered) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto color = builder.resource("color", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+		builder.switch_("quality", 2u)
+		       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("low").writes(color, Access::eColorWrite); })
+		       .branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("high").writes(color, Access::eColorWrite); });
+
+		const auto graph = graphOf(decl);
+		EXPECT_FALSE(hasEdge(graph, 0u, 1u));
+		EXPECT_FALSE(hasEdge(graph, 1u, 0u));
+		EXPECT_FALSE(hasCode(validate(graph), "unordered-writers"));
+	}
+
+	TEST(CompileFront, ReadAfterSwitchOfBranchOnlyWriteIsRG0002) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto color = builder.resource("color", makeImage(), Lifetime::eTransient, Unwritten::eError);
+		builder.switch_("quality", 2u)
+		       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("low").writes(color, Access::eColorWrite); })
+		       .branch(1u, [](ref<GroupBuilder>) {});
+		builder.pass<NoBody>("resolve").reads(color, Access::eSampled);
+
+		const auto diags = validate(graphOf(decl));
+		ASSERT_TRUE(hasCode(diags, "read-without-writer"));
+		EXPECT_EQ(engine::diag::formatCode(diags[0].code()->code), "RG0002");
+		EXPECT_NE(diags[0].message().find("resolve"), String::npos);
+	}
+
+	TEST(CompileFront, ReadAfterSwitchWithUnwrittenClearIsValid) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto color = builder.resource("color", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+		builder.switch_("quality", 2u)
+		       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("low").writes(color, Access::eColorWrite); })
+		       .branch(1u, [](ref<GroupBuilder>) {});
+		builder.pass<NoBody>("resolve").reads(color, Access::eSampled);
+
+		EXPECT_TRUE(validate(graphOf(decl)).empty());
+	}
+
+	TEST(CompileFront, DivergeBranchWritersAreRG0003) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto color = builder.resource("color", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+		builder.diverge("split", 2u)
+		       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("left").writes(color, Access::eColorWrite); })
+		       .branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("right").writes(color, Access::eColorWrite); });
+
+		const auto diags = validate(graphOf(decl));
+		ASSERT_TRUE(hasCode(diags, "unordered-writers"));
+		EXPECT_EQ(engine::diag::formatCode(diags[0].code()->code), "RG0003");
+	}
+
+	TEST(CompileFront, MismatchedRedeclarationIsRG0004) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		[[maybe_unused]] const auto image = builder.resource("shared", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+		[[maybe_unused]] const auto buffer = builder.resource(
+			"shared",
+			BufferDesc {
+				.size = SizeRule {
+					.mode = SizeRule::Mode::eFixed, .bytes = 256uLL, .stride = 0uLL, .countName = {}, .capacity = 0uLL, .growth = 1.F
+				}
+			},
+			Lifetime::eTransient,
+			Unwritten::eClear
+		);
+
+		const auto diags = validate(graphOf(decl));
+		ASSERT_TRUE(hasCode(diags, "incompatible-description"));
+		EXPECT_EQ(engine::diag::formatCode(diags[0].code()->code), "RG0004");
+	}
+
+	TEST(CompileFront, PartialMipFirstWriteIsRG0006) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto color = builder.resource("color", makeImage(), Lifetime::eTransient, Unwritten::eError);
+		auto view = whole(color);
+		view.mips = Range { 0u, 1u };
+		builder.pass<NoBody>("top").writes(view, Access::eColorWrite);
+
+		const auto diags = validate(graphOf(decl));
+		ASSERT_TRUE(hasCode(diags, "partial-first-write"));
+		EXPECT_EQ(engine::diag::formatCode(diags[0].code()->code), "RG0006");
+	}
+
+	TEST(CompileFront, AspectSubsetFirstWriteIsRG0006) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto depth = builder.resource("depth", makeImage(), Lifetime::eTransient, Unwritten::eError);
+		auto view = whole(depth);
+		view.aspect = vk::ImageAspectFlagBits::eStencil;
+		builder.pass<NoBody>("stencil").writes(view, Access::eDepthWrite);
+
+		EXPECT_TRUE(hasCode(validate(graphOf(decl)), "partial-first-write"));
+	}
+
+	TEST(CompileFront, LoadingColorFirstWriteIsRG0006) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto color = builder.resource("color", makeImage(), Lifetime::eTransient, Unwritten::eError);
+		builder.pass<NoBody>("blend").writes(color, Access::eColorWrite).pass().reads(color, Access::eSampled);
+
+		EXPECT_TRUE(hasCode(validate(graphOf(decl)), "partial-first-write"));
+	}
+
+	TEST(CompileFront, ReadWriteStorageFirstWriteIsRG0006) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		[[maybe_unused]] const auto accum = builder.resource("accum", makeImage(), Lifetime::eTransient, Unwritten::eError);
+		builder.pass<NoBody>("accumulate").effect(makeEffect("accumulate"));
+
+		FakeInterfaces source {};
+		source.interfaces["accumulate"].entries.push_back(entry("accum", ir::BindClass::eStorageImage, ir::StorageAccess::eReadWrite));
+
+		auto graph = graphOf(decl);
+		ASSERT_TRUE(bind(graph, source).empty());
+		EXPECT_TRUE(hasCode(validate(graph), "partial-first-write"));
+	}
+
+	TEST(CompileFront, WriterBeforeSwitchOrdersBeforeEveryBranch) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto color = builder.resource("color", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+		builder.pass<NoBody>("base").writes(color, Access::eColorWrite);
+		builder.pass<NoBody>("probe").reads(color, Access::eSampled);
+		builder.switch_("quality", 2u)
+			.branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("low").writes(color, Access::eColorWrite); })
+			.branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("high").writes(color, Access::eColorWrite); });
+
+		const auto graph = graphOf(decl);
+		for (const u32 branchWriter : { 2u, 3u }) {
+			EXPECT_TRUE(hasEdge(graph, 0u, branchWriter)) << branchWriter;
+			EXPECT_TRUE(hasEdge(graph, 1u, branchWriter)) << branchWriter;
+		}
+		EXPECT_FALSE(hasEdge(graph, 2u, 3u));
+	}
+
+	TEST(CompileFront, PinnedReadIsNotShiftedByInterfaceWrite) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto target = builder.resource("target", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+		const Version first = builder.pass<NoBody>("first").writes(target, Access::eColorWrite);
+		builder.pass<NoBody>("produce").effect(makeEffect("produce"));
+		builder.pass<NoBody>("inspect").reads(first, Access::eSampled);
+
+		FakeInterfaces source {};
+		source.interfaces["produce"].entries.push_back(entry("target", ir::BindClass::eStorageImage, ir::StorageAccess::eWriteOnly));
+
+		auto graph = graphOf(decl);
+		ASSERT_TRUE(bind(graph, source).empty());
+		EXPECT_EQ(graph.declaration.passes[2].reads[0].version.n, first.n);
+		EXPECT_FALSE(hasEdge(graph, 1u, 2u));
+	}
+
+	TEST(CompileFront, PinnedReadFollowsRenumberedWrite) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto target = builder.resource("target", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+		builder.pass<NoBody>("produce").effect(makeEffect("produce"));
+		const Version first = builder.pass<NoBody>("first").writes(target, Access::eColorWrite);
+		builder.pass<NoBody>("inspect").reads(first, Access::eSampled);
+
+		FakeInterfaces source {};
+		source.interfaces["produce"].entries.push_back(entry("target", ir::BindClass::eStorageImage, ir::StorageAccess::eWriteOnly));
+
+		auto graph = graphOf(decl);
+		ASSERT_TRUE(bind(graph, source).empty());
+		EXPECT_EQ(graph.declaration.passes[2].reads[0].version.n, graph.declaration.passes[1].writes[0].version.n);
+		EXPECT_TRUE(hasEdge(graph, 1u, 2u));
+	}
+
+	TEST(CompileFront, ValidateRejectsNonPositiveScaleAndBadGrowth) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		auto image = makeImage();
+		image.extent.scale = -1.F;
+		std::ignore = builder.resource("badScale", image, Lifetime::eTransient, Unwritten::eClear);
+		std::ignore = builder.resource(
+			"badGrowth",
+			BufferDesc {
+				SizeRule { .mode = SizeRule::Mode::eSceneCount, .bytes = 0, .stride = 4, .countName = {}, .capacity = 8, .growth = 1.F }
+			},
+			Lifetime::eTransient,
+			Unwritten::eClear
+		);
+		std::ignore = builder.resource("ok", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+
+		EXPECT_EQ(validate(graphOf(decl)).size(), 2uLL);
+	}
+}
