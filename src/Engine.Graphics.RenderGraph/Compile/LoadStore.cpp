@@ -1,0 +1,43 @@
+#include "LoadStore.hpp"
+
+import Engine.Graphics;
+import std;
+
+using namespace hg::engine::render::graph;
+using namespace hg;
+
+LoadStore hg::engine::render::graph::deriveLoadStore(
+	ref<const Vector<PassHandle>> ordered_,
+	ref<const ExpandedGraph> graph_,
+	const u32 position_,
+	ref<const ResourceView> view_
+) {
+	const auto& decl = graph_.declaration;
+	const auto& resource = decl.resources[view_.handle.index];
+	const auto touches = [&](const auto& access_) { return overlaps(access_.view, view_); };
+	// A read-only attachment use writes nothing back.
+	const bool writes = std::ranges::any_of(decl.passes[ordered_[position_].index].writes, touches);
+	if (resource.lifetime != Lifetime::eTransient) {
+		return LoadStore { .load = vk::AttachmentLoadOp::eLoad, .store = writes ? vk::AttachmentStoreOp::eStore : vk::AttachmentStoreOp::eNone, .clear = None };
+	}
+
+	const auto usedAt = [&](const u32 at_) {
+		const auto& pass = decl.passes[ordered_[at_].index];
+		return std::ranges::any_of(pass.reads, touches) || std::ranges::any_of(pass.writes, touches);
+	};
+	const auto positions = std::views::iota(0u, static_cast<u32>(ordered_.size()));
+	const bool earlier = std::ranges::any_of(positions | std::views::take(position_), usedAt);
+	// A later writer loads, so any later use keeps the content.
+	const bool later = std::ranges::any_of(positions | std::views::drop(position_ + 1u), usedAt);
+
+	const auto store = not writes ? vk::AttachmentStoreOp::eNone : later ? vk::AttachmentStoreOp::eStore : vk::AttachmentStoreOp::eDontCare;
+	if (earlier) {
+		return LoadStore { .load = vk::AttachmentLoadOp::eLoad, .store = store, .clear = None };
+	}
+
+	const auto* const image = std::get_if<ImageDesc>(&resource.desc);
+	if (image != nullptr && image->clear.has_value()) {
+		return LoadStore { .load = vk::AttachmentLoadOp::eClear, .store = store, .clear = image->clear };
+	}
+	return LoadStore { .load = vk::AttachmentLoadOp::eDontCare, .store = store, .clear = None };
+}
