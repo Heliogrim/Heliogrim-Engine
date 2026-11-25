@@ -79,7 +79,7 @@ namespace hg::engine::render::graph {
 	/** Shader accesses in a graphics pass map to the fragment stage, a documented simplification. */
 	[[nodiscard]] vk::PipelineStageFlags2 stageOf(PassKind kind_, AccessFlags access_) noexcept;
 
-	/** Storage writes and atomics are read-write. */
+	/** Storage writes and atomics are read-write; acceleration-build inputs map to shader read, the buffer case. */
 	[[nodiscard]] vk::AccessFlags2 accessOf(AccessFlags access_) noexcept;
 
 	/**
