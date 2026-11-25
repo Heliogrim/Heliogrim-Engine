@@ -70,7 +70,7 @@ namespace RenderGraph {
 		ASSERT_EQ(barriers.beforePass[1].images.size(), 1uz);
 		const auto& barrier = barriers.beforePass[1].images.front();
 		EXPECT_EQ(barrier.srcStage, vk::PipelineStageFlagBits2::eColorAttachmentOutput);
-		EXPECT_EQ(barrier.dstStage, vk::PipelineStageFlagBits2::eFragmentShader);
+		EXPECT_EQ(barrier.dstStage, vk::PipelineStageFlagBits2::eVertexShader | vk::PipelineStageFlagBits2::eFragmentShader);
 		EXPECT_EQ(barrier.oldLayout, vk::ImageLayout::eColorAttachmentOptimal);
 		EXPECT_EQ(barrier.newLayout, vk::ImageLayout::eShaderReadOnlyOptimal);
 		EXPECT_TRUE(has(barrier.srcAccess, vk::AccessFlagBits2::eColorAttachmentWrite));
@@ -222,7 +222,7 @@ namespace RenderGraph {
 		EXPECT_EQ(back.oldLayout, vk::ImageLayout::eColorAttachmentOptimal);
 		EXPECT_EQ(back.newLayout, vk::ImageLayout::eShaderReadOnlyOptimal);
 		EXPECT_EQ(back.srcStage, vk::PipelineStageFlagBits2::eColorAttachmentOutput);
-		EXPECT_EQ(back.dstStage, vk::PipelineStageFlagBits2::eFragmentShader);
+		EXPECT_EQ(back.dstStage, vk::PipelineStageFlagBits2::eVertexShader | vk::PipelineStageFlagBits2::eFragmentShader);
 	}
 
 	TEST(Barrier, SkippedPassKeepsBarriersValid) {
@@ -307,6 +307,24 @@ namespace RenderGraph {
 		EXPECT_EQ(last.store, vk::AttachmentStoreOp::eDontCare);
 	}
 
+	TEST(LoadStore, PersistentFirstWriterClearsWithoutKeepLast) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto target = builder.resource(
+			"target",
+			image(1u, vk::ClearValue {}),
+			Lifetime::ePersistent,
+			Unwritten::eError,
+			RestingState { .layout = vk::ImageLayout::eShaderReadOnlyOptimal, .access = Access::eSampled }
+		);
+		builder.pass<NoBody>("p0").writes(target, Access::eColorWrite);
+		builder.pass<NoBody>("p1").writes(target, Access::eColorWrite);
+		const auto graph = graphOf(decl);
+
+		EXPECT_EQ(deriveLoadStore(order(graph), graph, 0u, whole(target)).load, vk::AttachmentLoadOp::eClear);
+		EXPECT_EQ(deriveLoadStore(order(graph), graph, 1u, whole(target)).load, vk::AttachmentLoadOp::eLoad);
+	}
+
 	TEST(LoadStore, PersistentFirstWriterLoads) {
 		Declaration decl {};
 		BlockBuilder builder { decl };
@@ -346,7 +364,7 @@ namespace RenderGraph {
 		EXPECT_EQ(back.oldLayout, vk::ImageLayout::eGeneral);
 		EXPECT_EQ(back.newLayout, vk::ImageLayout::eGeneral);
 		EXPECT_TRUE(static_cast<bool>(back.srcStage & vk::PipelineStageFlagBits2::eComputeShader));
-		EXPECT_EQ(back.dstStage, vk::PipelineStageFlagBits2::eFragmentShader);
+		EXPECT_EQ(back.dstStage, vk::PipelineStageFlagBits2::eVertexShader | vk::PipelineStageFlagBits2::eFragmentShader);
 	}
 
 	TEST(Barrier, PersistentWithoutRestingStateIsError) {
@@ -394,6 +412,25 @@ namespace RenderGraph {
 		const auto reads = imagesOf(barriers.beforePass[1], color);
 		ASSERT_EQ(reads.size(), 1uz);
 		EXPECT_EQ(reads.front().view.aspect, vk::ImageAspectFlagBits::eColor);
+	}
+
+	TEST(Barrier, DepthOnlyViewOfDepthStencilCoversBothAspects) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto both = builder.resource("both", image(1u, None, vk::Format::eD24UnormS8Uint), Lifetime::eTransient);
+		auto depthOnly = whole(both);
+		depthOnly.aspect = vk::ImageAspectFlagBits::eDepth;
+		builder.pass<NoBody>("p0").writes(depthOnly, Access::eDepthWrite);
+		builder.pass<NoBody>("p1").reads(depthOnly, Access::eSampled);
+		const auto graph = graphOf(decl);
+		const auto barriers = deriveBarriers(order(graph), graph);
+
+		ASSERT_EQ(barriers.beforePass.size(), 2uz);
+		for (const auto& set : barriers.beforePass) {
+			const auto images = imagesOf(set, both);
+			ASSERT_EQ(images.size(), 1uz);
+			EXPECT_EQ(images.front().view.aspect, vk::ImageAspectFlagBits::eDepth | vk::ImageAspectFlagBits::eStencil);
+		}
 	}
 
 	TEST(Barrier, StorageWriteDominatesLayout) {
