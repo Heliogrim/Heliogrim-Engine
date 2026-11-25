@@ -85,7 +85,11 @@ namespace hg::engine {
 		/**
 		 * Instance and device only: no window, surface, swapchain, cache, pool, loaders or renderer
 		 */
-		void setupHeadless(const std::function<void(vk::Instance)> onInstance_ = {});
+		/**
+		 * @param onInstance_
+		 * @param instanceNext_ Chained into `vk::InstanceCreateInfo::pNext`, e.g. validation features of a test harness.
+		 */
+		void setupHeadless(ref<const std::function<void(vk::Instance)>> onInstance_ = {}, const ptr<const void> instanceNext_ = nullptr);
 
 		void destroyHeadless(const std::function<void()> beforeInstance_ = {});
 

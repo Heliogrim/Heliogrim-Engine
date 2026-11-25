@@ -26,6 +26,7 @@ namespace hg::test::gpu {
 	public:
 		std::function<void(vk::Instance)> onInstance;
 		std::function<void()> beforeInstance;
+		ptr<const void> instanceNext = nullptr;
 
 	private:
 		mutable engine::Config _config;
@@ -43,7 +44,7 @@ namespace hg::test::gpu {
 		}
 
 		bool init() override {
-			_graphics.setupHeadless(onInstance);
+			_graphics.setupHeadless(onInstance, instanceNext);
 			return setEngineState(engine::core::EngineState::eInitialized);
 		}
 

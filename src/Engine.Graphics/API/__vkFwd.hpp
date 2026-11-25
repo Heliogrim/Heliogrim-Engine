@@ -124,6 +124,8 @@ namespace vk {
 
 	/* Structs */
 
+	struct CommandBufferSubmitInfo;
+	struct SemaphoreSubmitInfo;
 	struct SparseMemoryBind;
 	struct SubpassDependency;
 }

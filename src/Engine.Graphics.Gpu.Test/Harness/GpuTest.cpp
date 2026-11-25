@@ -20,9 +20,20 @@ void GpuTest::SetUp() {
 		FAIL() << "validation layer not active";
 	}
 
+	// Static storage: the instance create info points at it
+	static constexpr auto enables = std::array {
+		vk::ValidationFeatureEnableEXT::eSynchronizationValidation
+	};
+	static const vk::ValidationFeaturesEXT features { enables };
+
 	_engine = make_uptr<HeadlessEngine>();
+	_engine->instanceNext = &features;
 	_engine->onInstance = [this](const vk::Instance instance_) { _validation = make_uptr<ValidationCapture>(instance_); };
-	_engine->beforeInstance = [this] { if (_validation) { _validation->release(); } };
+	_engine->beforeInstance = [this] {
+		if (_validation) {
+			_validation->release();
+		}
+	};
 
 	try {
 		_engine->preInit();

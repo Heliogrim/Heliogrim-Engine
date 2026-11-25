@@ -265,11 +265,11 @@ void Graphics::destroy() {
 	_application.destroy();
 }
 
-void Graphics::setupHeadless(const std::function<void(vk::Instance)> onInstance_) {
+void Graphics::setupHeadless(ref<const std::function<void(vk::Instance)>> onInstance_, const ptr<const void> instanceNext_) {
 
 	assert(not static_cast<vk::Instance>(_application));
 	_application = {};
-	_application.setup(true);
+	_application.setup(true, instanceNext_);
 
 	if (onInstance_) {
 		onInstance_(_application);

@@ -32,7 +32,7 @@ namespace hg::engine::graphics {
 		 * @author Julius
 		 * @date 09.11.2020
 		 */
-		void setup(const bool headless_ = false);
+		void setup(const bool headless_ = false, const ptr<const void> instanceNext_ = nullptr);
 
 		/**
 		 * Destroys this
