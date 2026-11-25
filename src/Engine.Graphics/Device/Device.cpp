@@ -82,9 +82,24 @@ static bool supportsExtensions(cref<vk::PhysicalDevice> device_) {
 	return requiredExtensions.empty();
 }
 
+// Graph submission records with synchronization2 and dynamic rendering and paces frames with timeline semaphores
+static bool supportsGraphFeatures(ref<const vk::PhysicalDevice> device_) {
+
+	if (device_.getProperties().apiVersion < VK_API_VERSION_1_3) {
+		return false;
+	}
+
+	const auto chain {
+		device_.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan12Features, vk::PhysicalDeviceVulkan13Features>()
+	};
+	return chain.get<vk::PhysicalDeviceVulkan12Features>().timelineSemaphore &&
+		chain.get<vk::PhysicalDeviceVulkan13Features>().synchronization2 &&
+		chain.get<vk::PhysicalDeviceVulkan13Features>().dynamicRendering;
+}
+
 static bool supportsHeadless(ref<const vk::PhysicalDevice> device_) {
 
-	if (not supportsExtensions(device_)) {
+	if (not supportsExtensions(device_) || not supportsGraphFeatures(device_)) {
 		return false;
 	}
 
@@ -141,6 +156,7 @@ static vk::PhysicalDevice selectHeadless(ref<const std::vector<vk::PhysicalDevic
 	}
 
 	if (not picked) {
+		::hg::Logger::error("No vk::PhysicalDevice provides Vulkan 1.3 with synchronization2, timelineSemaphore and dynamicRendering");
 		throw std::runtime_error("no GPU with these capabilities found");
 	}
 
@@ -160,7 +176,7 @@ void Device::setup() {
 	} else {
 		for (const auto& entry : physicalCandidates) {
 
-			const bool extension { supportsExtensions(entry) };
+			const bool extension { supportsExtensions(entry) && supportsGraphFeatures(entry) };
 			if (not extension) {
 				continue;
 			}
@@ -173,6 +189,11 @@ void Device::setup() {
 			IM_DEBUG_LOG("Found vk::PhysicsDevice matching the requirements");
 			_physicalDevice = entry;
 			break;
+		}
+
+		if (not _physicalDevice) {
+			::hg::Logger::error("No vk::PhysicalDevice provides Vulkan 1.3 with synchronization2, timelineSemaphore and dynamicRendering");
+			throw std::runtime_error("no GPU with these capabilities found");
 		}
 	}
 
@@ -254,8 +275,14 @@ void Device::setup() {
 	vk::PhysicalDeviceVulkan12Features pdv12f {};
 	pdv12f.shaderInt8 = VK_TRUE;
 	pdv12f.separateDepthStencilLayouts = VK_TRUE;
+	pdv12f.timelineSemaphore = VK_TRUE;
 
-	pdv12f.pNext = &pdmf;
+	vk::PhysicalDeviceVulkan13Features pdv13f {};
+	pdv13f.synchronization2 = VK_TRUE;
+	pdv13f.dynamicRendering = VK_TRUE;
+
+	pdv13f.pNext = &pdmf;
+	pdv12f.pNext = &pdv13f;
 	dCi.pNext = &pdv12f;
 
 	vk::Device device {};

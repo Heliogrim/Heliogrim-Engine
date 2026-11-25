@@ -56,6 +56,27 @@ Vector<String> ValidationCapture::messages() const {
 	return _messages;
 }
 
+ValidationCapture::ExpectedValidation ValidationCapture::expect(String id_) {
+	return { *this, std::move(id_) };
+}
+
+ValidationCapture::ExpectedValidation::ExpectedValidation(ref<ValidationCapture> capture_, String id_) :
+	_capture(capture_) {
+	const std::scoped_lock lock { _capture._mutex };
+	_capture._expectedId = std::move(id_);
+	_capture._expected.clear();
+}
+
+ValidationCapture::ExpectedValidation::~ExpectedValidation() {
+	const std::scoped_lock lock { _capture._mutex };
+	_capture._expectedId.clear();
+}
+
+Vector<String> ValidationCapture::ExpectedValidation::messages() const {
+	const std::scoped_lock lock { _capture._mutex };
+	return _capture._expected;
+}
+
 VkBool32 ValidationCapture::capture(
 	const VkDebugUtilsMessageSeverityFlagBitsEXT,
 	const VkDebugUtilsMessageTypeFlagsEXT,
@@ -66,8 +87,14 @@ VkBool32 ValidationCapture::capture(
 
 	// Called through the C ABI of the Vulkan loader; an exception must not escape.
 	try {
+		// Recent layers keep the message id (e.g. SYNC-HAZARD-READ-AFTER-WRITE) out of pMessage, so prefix it
+		const StringView id { data_->pMessageIdName != nullptr ? data_->pMessageIdName : "" };
+		String message { "[ " };
+		message.append(id).append(" ] ").append(data_->pMessage);
+
 		const std::scoped_lock lock { self._mutex };
-		self._messages.emplace_back(data_->pMessage);
+		const auto expected { not self._expectedId.empty() && id == self._expectedId };
+		(expected ? self._expected : self._messages).emplace_back(std::move(message));
 	} catch (...) {}
 
 	return VK_FALSE;
