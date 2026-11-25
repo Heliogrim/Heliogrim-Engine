@@ -1,0 +1,131 @@
+#include "Bind.hpp"
+
+import Engine.Accel.Lang;
+import Engine.Diagnostics;
+import std;
+
+using namespace hg::engine::render::graph;
+using namespace hg;
+
+namespace ir = hg::engine::accel::lang::ir;
+
+namespace {
+	/* The class the pass declaration implies, so a shader that disagrees is a contract mismatch. */
+	ir::BindClass declaredClass(ref<const DeclaredPass> pass_, const ResourceHandle handle_, ref<const ResourceDesc> desc_) {
+		const auto storage = AccessFlags { Access::eStorageRead } | Access::eStorageWrite | Access::eAtomic;
+		for (const auto& list : { std::cref(pass_.reads), std::cref(pass_.writes) }) {
+			for (const auto& access : list.get()) {
+				if (access.view.handle != handle_) {
+					continue;
+				}
+				if (access.access & Access::eSampled) {
+					return ir::BindClass::eTexture;
+				}
+				if (access.access & storage) {
+					return desc_.is<ImageDesc>() ? ir::BindClass::eStorageImage : ir::BindClass::eStorageBuffer;
+				}
+				if (access.access & Access::eAccelRead) {
+					return ir::BindClass::eAccelerationStructure;
+				}
+			}
+		}
+		return ir::BindClass::eNone;
+	}
+
+	bool declares(ref<const DeclaredPass> pass_, const ResourceHandle handle_) {
+		const auto touches = [&](ref<const DeclaredAccess> access_) { return access_.view.handle == handle_; };
+		return std::ranges::any_of(pass_.reads, touches) || std::ranges::any_of(pass_.writes, touches);
+	}
+
+	Version latestBefore(ref<const Vector<DeclaredPass>> passes_, const u32 pass_, const ResourceHandle handle_) {
+		Version latest { handle_, 0u };
+		for (u32 idx = 0u; idx < pass_; ++idx) {
+			for (const auto& write : passes_[idx].writes) {
+				if (write.version.handle == handle_ && write.version.n > latest.n) {
+					latest = write.version;
+				}
+			}
+		}
+		return latest;
+	}
+}
+
+Vector<engine::diag::Diagnostic> hg::engine::render::graph::bind(ref<ExpandedGraph> graph_, ref<InterfaceSource> source_) {
+	auto& decl = graph_.declaration;
+	const Specialisation specialisation { graph_.features };
+	Vector<diag::Diagnostic> diags {};
+
+	for (u32 idx = 0u; idx < decl.passes.size(); ++idx) {
+		auto& pass = decl.passes[idx];
+		if (pass.effect == nullptr) {
+			continue;
+		}
+
+		auto interfaces = source_.interfacesOf(pass.effect, specialisation);
+		if (not interfaces.has_value()) {
+			diags.push_back(std::move(interfaces).error());
+			continue;
+		}
+		const auto materials = source_.materialBindingIds(pass.effect);
+		const auto passAt = locate(pass.where);
+
+		for (const auto& desc : *interfaces) {
+			ir::StageContract stage {};
+			Vector<ir::InterfaceEntry> graphEntries {};
+
+			for (const auto& entry : desc.entries) {
+				// shortcut: per-draw entries have no class of their own yet, a pass lists them with its material ids until one exists
+				if (entry.mode != ir::BindMode::eBind || entry.cls == ir::BindClass::ePushConstant || std::ranges::contains(materials, entry.id)) {
+					continue;
+				}
+				graphEntries.push_back(entry);
+
+				Opt<ResourceView> view = None;
+				if (const auto renamed = std::ranges::find(pass.binds, entry.id, &DeclaredBind::id); renamed != pass.binds.end()) {
+					view = SomeVal<ResourceView>(renamed->view);
+				} else if (const auto named = std::ranges::find(decl.resources, entry.id, &DeclaredResource::name); named != decl.resources.end()) {
+					view = whole(ResourceHandle { static_cast<u32>(named - decl.resources.begin()) });
+				}
+				if (not view.has_value()) {
+					// checkContract reports the unresolved entry.
+					continue;
+				}
+
+				const auto handle = view->handle;
+				auto& resource = decl.resources[handle.index];
+				stage.provides.push_back(ir::ContractEntry { entry.id, declaredClass(pass, handle, resource.desc), String {}, passAt });
+				if (declares(pass, handle)) {
+					continue;
+				}
+
+				if (entry.access == ir::StorageAccess::eWriteOnly || entry.access == ir::StorageAccess::eReadWrite) {
+					// Versions follow pass order, so the write slots in here and every later access moves up one.
+					const auto version = latestBefore(decl.passes, idx, handle).n + 1u;
+					for (u32 later = idx + 1u; later < decl.passes.size(); ++later) {
+						for (auto& write : decl.passes[later].writes) {
+							write.version.n += write.version.handle == handle && write.version.n >= version ? 1u : 0u;
+						}
+						// Renumbered writes carry their reads along; an unpinned read of the version before meant the latest, which is now this write.
+						for (auto& read : decl.passes[later].reads) {
+							const bool shift = read.version.n >= version || (not read.pinned && read.version.n + 1u == version);
+							read.version.n += read.version.handle == handle && shift ? 1u : 0u;
+						}
+					}
+					++resource.versions;
+					const auto access = entry.access == ir::StorageAccess::eReadWrite ?
+						AccessFlags { Access::eStorageRead } | Access::eStorageWrite : AccessFlags { Access::eStorageWrite };
+					pass.writes.push_back(DeclaredAccess { *view, Version { handle, version }, access, pass.where });
+					continue;
+				}
+
+				const auto storage = entry.cls == ir::BindClass::eStorageImage || entry.cls == ir::BindClass::eStorageBuffer;
+				const auto access = storage ? Access::eStorageRead :
+					entry.cls == ir::BindClass::eAccelerationStructure ? Access::eAccelRead : Access::eSampled;
+				pass.reads.push_back(DeclaredAccess { *view, latestBefore(decl.passes, idx, handle), AccessFlags { access }, pass.where });
+			}
+
+			diags.append_range(ir::checkContract(graphEntries, stage, materials));
+		}
+	}
+	return diags;
+}
