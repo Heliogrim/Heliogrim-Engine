@@ -9,6 +9,7 @@
 #include "IrSpirvGate.hpp"
 
 import Engine.Accel.Compile;
+import Engine.Accel.Effect;
 import Engine.Accel.Lang;
 import Engine.Common;
 import vulkan;
@@ -871,5 +872,25 @@ namespace AccelCompile {
 
 		EXPECT_EQ(formatOf("vertex-color"), vk::Format::eR8G8B8A8Unorm);
 		EXPECT_EQ(formatOf("vertex-position"), vk::Format::eR32G32B32Sfloat);
+	}
+
+	TEST(StageIrTest, EffectDescribesOneInterfacePerStage) {
+		const auto stageOf = [](StageFlagBits flags_, EntryKind entry_) {
+			auto intermediate = make_smr<Intermediate>(new Intermediate {});
+			intermediate->interface.stage = entry_;
+			auto stage = make_smr<Stage>(new Stage { std::move(flags_) });
+			stage->setIntermediate(std::move(intermediate));
+			return stage;
+		};
+
+		const AccelerationEffect effect {
+			Guid {},
+			"Test",
+			Vector<smr<Stage>> { stageOf(StageFlagBits::eVertex, EntryKind::eVertex), stageOf(StageFlagBits::eFragment, EntryKind::eFragment) }
+		};
+		const auto interfaces = describeInterfaces(effect);
+		ASSERT_EQ(interfaces.size(), 2uz);
+		EXPECT_EQ(interfaces[0].stage, EntryKind::eVertex);
+		EXPECT_EQ(interfaces[1].stage, EntryKind::eFragment);
 	}
 }

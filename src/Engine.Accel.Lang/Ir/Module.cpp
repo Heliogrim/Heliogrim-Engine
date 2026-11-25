@@ -34,7 +34,7 @@ namespace {
 }
 
 StringView ir::className(const BindClass class_) noexcept {
-	constexpr std::array<StringView, 8> names { "none", "uniform", "storage", "texture", "sampler", "push", "image", "workgroup" };
+	constexpr std::array<StringView, 9> names { "none", "uniform", "storage", "texture", "sampler", "push", "image", "accel", "workgroup" };
 	const auto index = static_cast<u32>(class_);
 	return index < names.size() ? names[index] : "unknown";
 }
