@@ -59,7 +59,7 @@ ref<PassBuilder> PassBuilder::reads(const ResourceHandle handle_, const AccessFl
 }
 
 ref<PassBuilder> PassBuilder::reads(const Version version_, const AccessFlags access_, const std::source_location where_) {
-	declared().reads.emplace_back(whole(version_.handle), version_, access_, where_);
+	declared().reads.emplace_back(whole(version_.handle), version_, access_, where_, true);
 	return *this;
 }
 
