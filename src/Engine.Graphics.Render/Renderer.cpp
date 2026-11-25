@@ -6,8 +6,9 @@ import Engine.Common;
 import Engine.Graphics;
 import Engine.Graphics.Loader;
 import Engine.Graphics.RenderGraph;
-import Engine.Graphics.RenderGraph.Compile;
+import Engine.Graphics.RenderGraph.Legacy;
 
+using namespace hg::engine::render::legacy;
 using namespace hg::engine::render;
 using namespace hg;
 
@@ -16,8 +17,8 @@ Renderer::Renderer() noexcept = default;
 Renderer::Renderer(
 	mref<Guid> guid_,
 	mref<string> name_,
-	mref<uptr<graph::CompileGraph>> compileGraph_,
-	mref<smr<graph::InjectGraphRegistry>> injectionRegistry_,
+	mref<uptr<graph::legacy::CompileGraph>> compileGraph_,
+	mref<smr<InjectGraphRegistry>> injectionRegistry_,
 	mref<nmpt<graphics::cache::GlobalCacheCtrl>> globalCache_,
 	mref<nmpt<graphics::memory::GlobalPooledAllocator>> globalGraphicsAllocator_
 ) noexcept :
@@ -30,7 +31,7 @@ Renderer::Renderer(
 
 Renderer::~Renderer() = default;
 
-uptr<graph::RuntimeGraph> Renderer::makeDefaultRuntimeGraph() const {
+uptr<graph::legacy::RuntimeGraph> Renderer::makeDefaultRuntimeGraph() const {
 
 	const auto expected = _compileGraph->expectedProvision();
 
@@ -41,9 +42,9 @@ uptr<graph::RuntimeGraph> Renderer::makeDefaultRuntimeGraph() const {
 		defaultTargetSymbols.push_back(provision.symbol);
 	}
 
-	constexpr graph::RenderGraphCompiler rgc {};
+	constexpr graph::legacy::RenderGraphCompiler rgc {};
 	return rgc(
-		graph::CompileRequest {
+		graph::legacy::CompileRequest {
 			_compileGraph, std::move(defaultTargetSymbols)
 		}
 	);
@@ -80,14 +81,14 @@ uptr<RenderPass> Renderer::updateIncremental(mref<uptr<RenderPass>> pass_) const
 	auto& symbolContext = pass_->_state.rootSymbolContext();
 
 	/* Update Runtime Graph */
-	graph::IterationPass iterationPass {
+	graph::legacy::IterationPass iterationPass {
 		symbolContext
 	};
 	auto iteration = iterationPass.visitor();
 	pass_->_graph->update(iteration);
 
 	/* Resolve Runtime Graph */
-	graph::ResolvePass resolvePass {
+	graph::legacy::ResolvePass resolvePass {
 		symbolContext
 	};
 	auto resolve = resolvePass.visitor();

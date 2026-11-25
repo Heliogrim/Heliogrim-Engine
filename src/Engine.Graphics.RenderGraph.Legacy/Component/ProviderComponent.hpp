@@ -1,0 +1,33 @@
+#pragma once
+
+#include "Component.hpp"
+
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Common;
+import Engine.Reflect;
+import Engine.Graphics.RenderGraph;
+#endif
+
+namespace hg::engine::render::graph::legacy {
+	class ProviderComponent :
+		public InheritMeta<ProviderComponent, Component> {
+	public:
+		using this_type = ProviderComponent;
+
+	public:
+		constexpr static type_id typeId = ::hg::refl::ctid<this_type>();
+
+	public:
+		ProviderComponent() noexcept = default;
+
+		~ProviderComponent() noexcept override = default;
+
+	private:
+		DenseSet<Provision> _provided;
+
+	public:
+		[[nodiscard]] cref<DenseSet<Provision>> getProvided() const noexcept;
+
+		void setProvided(mref<DenseSet<Provision>> provided_);
+	};
+}

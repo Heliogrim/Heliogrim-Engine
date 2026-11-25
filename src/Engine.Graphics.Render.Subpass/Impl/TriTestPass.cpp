@@ -15,6 +15,7 @@ import Engine.Graphics.Core;
 import Engine.Graphics.Render.Command;
 import Engine.Graphics.Render.Predefined;
 import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 import Engine.Reflect;
 
 using namespace hg::engine::render;
@@ -48,17 +49,17 @@ void TriTestPass::destroy() noexcept {
 	_effect.reset();
 }
 
-void TriTestPass::declareTransforms(ref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TriTestPass::declareTransforms(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 	symCtx_.registerImportSymbol(makeSceneDepthSymbol(), &_resources.trDepthBuffer);
 	symCtx_.registerExportSymbol(makeSceneDepthSymbol(), &_resources.trDepthBuffer);
 }
 
-void TriTestPass::declareOutputs(ref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TriTestPass::declareOutputs(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 	// Error: Will fail
 	symCtx_.registerExportSymbol(makeSceneColorSymbol(), &_resources.sceneColor);
 }
 
-void TriTestPass::iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TriTestPass::iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 	if (_effect.empty()) {
 		_effect = build_test_effect();
 	}
@@ -73,7 +74,7 @@ void TriTestPass::resolve() noexcept {
 	}
 }
 
-void TriTestPass::execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TriTestPass::execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	assert(_effect);
 	assert(_compiled.pipeline);

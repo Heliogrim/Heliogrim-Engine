@@ -6,7 +6,7 @@
 import Engine.Accel.Compile;
 import Engine.Accel.Pass;
 import Engine.Graphics;
-import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 import Engine.Graphics.Scene.Model;
 #endif
 
@@ -37,24 +37,24 @@ namespace hg::engine::render {
 		smr<graphics::Framebuffer> _framebuffer[4];
 
 		struct Resources {
-			graph::Subscribed<graph::SymbolizedResource> inSceneView;
-			graph::Observed<graph::SymbolizedResource> outDirShadows;
+			graph::legacy::Subscribed<graph::legacy::SymbolizedResource> inSceneView;
+			graph::legacy::Observed<graph::legacy::SymbolizedResource> outDirShadows;
 		} _resources;
 
 	public:
-		void setup(ref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+		void setup(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
 		void destroy() noexcept override;
 
-		void declareOutputs(ref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+		void declareOutputs(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
-		void declareInputs(ref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+		void declareInputs(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
 	public:
-		void iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+		void iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
 		void resolve() noexcept override;
 
-		void execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+		void execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 	};
 }

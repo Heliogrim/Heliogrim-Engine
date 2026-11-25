@@ -11,7 +11,7 @@ import Engine.Graphics;
 import Engine.Graphics.Core;
 import Engine.Graphics.Render.Command;
 import Engine.Graphics.Render.Predefined;
-import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 import Engine.Reflect;
 import std;
 
@@ -30,18 +30,18 @@ void TmpEndPass::destroy() noexcept {
 	device->vkDevice().destroySemaphore(static_cast<VkSemaphore>(std::exchange(_tmpSignal, nullptr)));
 }
 
-void TmpEndPass::declareTransforms(ref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TmpEndPass::declareTransforms(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 	SubPass::declareTransforms(symCtx_);
 
 	symCtx_.registerImportSymbol(makeSceneColorSymbol(), &_resources.inOutSceneColor);
 	symCtx_.registerExportSymbol(makeSceneColorSymbol(), &_resources.inOutSceneColor);
 }
 
-void TmpEndPass::iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept {}
+void TmpEndPass::iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {}
 
 void TmpEndPass::resolve() noexcept {}
 
-void TmpEndPass::execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TmpEndPass::execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	if (_tmpSignal == nullptr) {
 		const auto device = engine::Graphics::get()->getCurrentDevice();

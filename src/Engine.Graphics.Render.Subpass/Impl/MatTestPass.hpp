@@ -7,7 +7,7 @@ import Engine.Accel.Compile;
 import Engine.Accel.Effect;
 import Engine.Accel.Pass;
 import Engine.Graphics;
-import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 import Engine.Graphics.Scene.Model;
 #endif
 
@@ -45,21 +45,21 @@ namespace hg::engine::render {
 		uptr<graphics::TextureView> _shadowDirView;
 
 		struct Resources {
-			graph::Subscribed<graph::SymbolizedResource> inOutSceneColor;
-			graph::Subscribed<graph::SymbolizedResource> inOutDepthBuffer;
+			graph::legacy::Subscribed<graph::legacy::SymbolizedResource> inOutSceneColor;
+			graph::legacy::Subscribed<graph::legacy::SymbolizedResource> inOutDepthBuffer;
 		} _resources;
 
 	public:
 		void destroy() noexcept override;
 
 	public:
-		void declareTransforms(ref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+		void declareTransforms(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
 	public:
-		void iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+		void iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
 		void resolve() noexcept override;
 
-		void execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+		void execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 	};
 }

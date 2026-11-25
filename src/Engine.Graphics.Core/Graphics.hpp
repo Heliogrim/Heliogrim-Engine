@@ -23,7 +23,7 @@ namespace hg::engine::graphics::cache {
 	class GlobalCacheCtrl;
 }
 
-namespace hg::engine::render {
+namespace hg::engine::render::legacy {
 	class Renderer;
 }
 
@@ -171,19 +171,19 @@ namespace hg::engine {
 		/**
 		 *
 		 */
-		std::map<string, smr<render::Renderer>> _cachedRenderer;
+		std::map<string, smr<render::legacy::Renderer>> _cachedRenderer;
 
 	public:
-		[[nodiscard]] smr<render::Renderer> getRenderer(StringView key_) const;
+		[[nodiscard]] smr<render::legacy::Renderer> getRenderer(StringView key_) const;
 
-		[[nodiscard]] smr<render::Renderer> getRenderer(
+		[[nodiscard]] smr<render::legacy::Renderer> getRenderer(
 			StringView key_,
 			std::nothrow_t
 		) const noexcept;
 
 		[[nodiscard]] bool hasRenderer(cref<string> key_);
 
-		bool addRenderer(StringView key_, mref<smr<render::Renderer>> renderer_);
+		bool addRenderer(StringView key_, mref<smr<render::legacy::Renderer>> renderer_);
 
 		[[nodiscard, deprecated("Might create memory leak and not-freeable resources")]] bool removeRenderer(
 			cref<string> key_

@@ -10,16 +10,17 @@
 import Engine.Common;
 import Engine.Graphics;
 import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 #endif
 
-namespace hg::engine::render {
+namespace hg::engine::render::legacy {
 	class Renderer;
 }
 
-namespace hg::engine::render {
+namespace hg::engine::render::legacy {
 	class RenderPass final {
 	public:
-		friend class ::hg::engine::render::Renderer;
+		friend class ::hg::engine::render::legacy::Renderer;
 
 	public:
 		using this_type = RenderPass;
@@ -27,7 +28,7 @@ namespace hg::engine::render {
 	public:
 		RenderPass(
 			mref<nmpt<const Renderer>> renderer_,
-			mref<uptr<graph::RuntimeGraph>> runtimeGraph_,
+			mref<uptr<graph::legacy::RuntimeGraph>> runtimeGraph_,
 			mref<smr<graphics::cache::LocalCacheCtrl>> localGeneralCache_,
 			mref<smr<graphics::memory::LocalPooledAllocator>> localDeviceAllocator_
 		) noexcept;
@@ -44,7 +45,7 @@ namespace hg::engine::render {
 	protected:
 	public:
 		// Attention: Order-Dependent destruction
-		uptr<graph::RuntimeGraph> _graph;
+		uptr<graph::legacy::RuntimeGraph> _graph;
 		RenderPassState _state;
 
 	protected:
@@ -55,7 +56,7 @@ namespace hg::engine::render {
 		bool free();
 
 	private:
-		[[nodiscard]] graph::ExecutionPass getExecutionPass() noexcept;
+		[[nodiscard]] graph::legacy::ExecutionPass getExecutionPass() noexcept;
 
 	public:
 		RenderPassResult operator()();

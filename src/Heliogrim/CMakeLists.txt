@@ -58,7 +58,7 @@ make_library_project(
 		${PROJECT_NAME}::Engine.Graphics.Render.Predefined
 		${PROJECT_NAME}::Engine.Graphics.Render.Subpass
 		${PROJECT_NAME}::Engine.Graphics.RenderGraph
-		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Compile
+		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Legacy
 		${PROJECT_NAME}::Engine.Graphics.Scene
 		${PROJECT_NAME}::Engine.Graphics.Scene.Model
 		${PROJECT_NAME}::Engine.Graphics.Schedule
