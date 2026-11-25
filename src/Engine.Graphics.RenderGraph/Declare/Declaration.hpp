@@ -27,6 +27,7 @@ namespace hg::engine::render::graph {
 			{ { { { "RG" } }, 7 }, "duplicate-provider", "two registered blocks provide the same feature" },
 			{ { { { "RG" } }, 8 }, "previous-not-history", "previous() names a resource that is not a history resource" },
 			{ { { { "RG" } }, 9 }, "run-policy-transient-output", "a pass that may skip frames writes a transient resource" },
+			{ { { { "RG" } }, 10 }, "missing-resting-state", "a persistent, history or imported resource declares no resting state" },
 			{ { { { "RG" } }, 13 }, "invalid-resource-size", "an image scale or a buffer growth is not a finite number in range" },
 		};
 

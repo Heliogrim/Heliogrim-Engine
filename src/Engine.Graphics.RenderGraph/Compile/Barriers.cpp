@@ -1,0 +1,433 @@
+#include "Barriers.hpp"
+
+import Engine.Graphics;
+import std;
+
+using namespace hg::engine::render::graph;
+using namespace hg;
+
+namespace {
+	const auto writeAccesses = AccessFlags { Access::eStorageWrite } | Access::eAtomic | Access::eColorWrite | Access::eDepthWrite
+		| Access::eTransferDst | Access::eAccelBuild;
+
+	/** What the next barrier on one subresource (or a whole buffer) waits for and transitions from. */
+	struct State {
+		vk::ImageLayout layout;
+		vk::PipelineStageFlags2 writeStage;
+		vk::AccessFlags2 writeAccess;
+		vk::PipelineStageFlags2 readStage;
+		vk::AccessFlags2 readAccess;
+
+		[[nodiscard]] bool operator==(const State&) const noexcept = default;
+	};
+
+	struct Target {
+		vk::ImageLayout layout;
+		vk::PipelineStageFlags2 stage;
+		vk::AccessFlags2 access;
+		bool write;
+		/** Frame end: barrier every subresource whose state differs from its resting state. */
+		bool settle;
+	};
+
+	struct Tracked {
+		bool image;
+		u32 mips;
+		u32 layers;
+		/** The aspects the format has. */
+		vk::ImageAspectFlags aspect;
+		/** Mip-major per subresource for images, a single entry otherwise. */
+		Vector<State> states;
+	};
+
+	[[nodiscard]] bool isWrite(const AccessFlags access_) noexcept {
+		return static_cast<bool>(access_ & writeAccesses);
+	}
+
+	[[nodiscard]] Target targetOf(const PassKind kind_, const AccessFlags access_, const bool image_) noexcept {
+		return Target {
+			.layout = image_ ? layoutOf(access_) : vk::ImageLayout::eUndefined,
+			.stage = stageOf(kind_, access_),
+			.access = accessOf(access_),
+			.write = isWrite(access_),
+			.settle = false
+		};
+	}
+
+	[[nodiscard]] State initialOf(ref<const DeclaredResource> resource_, const bool image_) noexcept {
+		if (resource_.lifetime == Lifetime::eTransient) {
+			// Aliased memory may hold a previous occupant, whose writes the first use must wait on (design Task 7.1).
+			// shortcut: waits on all prior work, as the alias plan is extent bound and placed after compile; narrow to the previous occupant's last stage once compile sees the plan
+			return State {
+				.layout = vk::ImageLayout::eUndefined,
+				.writeStage = vk::PipelineStageFlagBits2::eAllCommands,
+				.writeAccess = vk::AccessFlagBits2::eMemoryWrite,
+				.readStage = {},
+				.readAccess = {}
+			};
+		}
+		// Validate rejects a non-transient without one.
+		const auto resting = resource_.resting.value();
+		const auto stage = stageOf(PassKind::eGraphics, resting.access);
+		const auto access = accessOf(resting.access);
+		return State {
+			.layout = image_ ? resting.layout : vk::ImageLayout::eUndefined,
+			.writeStage = stage,
+			.writeAccess = access,
+			.readStage = stage,
+			.readAccess = access
+		};
+	}
+
+	/** Returns the barrier source when one is needed and advances the state to the target. */
+	[[nodiscard]] Opt<State> transition(ref<State> state_, ref<const Target> target_) noexcept {
+		const auto before = state_;
+		const bool covered = (target_.stage & ~state_.readStage) == vk::PipelineStageFlags2 {}
+			&& (target_.access & ~state_.readAccess) == vk::AccessFlags2 {};
+		const bool needed = target_.settle
+			? state_ != State { .layout = target_.layout, .writeStage = target_.stage, .writeAccess = target_.access, .readStage = target_.stage, .readAccess = target_.access }
+			: target_.write || state_.layout != target_.layout || (not covered && state_.writeStage != vk::PipelineStageFlags2 {});
+
+		if (target_.write) {
+			state_ = State {
+				.layout = target_.layout,
+				.writeStage = target_.stage,
+				.writeAccess = target_.access,
+				.readStage = {},
+				.readAccess = {}
+			};
+		} else if (state_.layout != target_.layout) {
+			state_.layout = target_.layout;
+			state_.readStage = target_.stage;
+			state_.readAccess = target_.access;
+		} else {
+			state_.readStage |= target_.stage;
+			state_.readAccess |= target_.access;
+		}
+
+		return needed ? Opt<State> { before } : None;
+	}
+
+	[[nodiscard]] Range resolve(const Range range_, const u32 total_) noexcept {
+		const auto first = std::min(range_.first, total_);
+		const auto count = range_.count == Range::remaining ? total_ - first : std::min(range_.count, total_ - first);
+		return Range { first, count };
+	}
+
+	[[nodiscard]] vk::ImageAspectFlags aspectOf(const vk::Format format_) noexcept {
+		vk::ImageAspectFlags aspect {};
+		if (vk::hasDepthComponent(format_)) {
+			aspect |= vk::ImageAspectFlagBits::eDepth;
+		}
+		if (vk::hasStencilComponent(format_)) {
+			aspect |= vk::ImageAspectFlagBits::eStencil;
+		}
+		return aspect ? aspect : vk::ImageAspectFlags { vk::ImageAspectFlagBits::eColor };
+	}
+
+	/** Resolves the ranges and drops the aspects the format lacks. */
+	[[nodiscard]] ResourceView narrow(ResourceView view_, ref<const Tracked> tracked_) noexcept {
+		view_.mips = resolve(view_.mips, tracked_.mips);
+		view_.layers = resolve(view_.layers, tracked_.layers);
+		if (tracked_.image) {
+			view_.aspect &= tracked_.aspect;
+		}
+		return view_;
+	}
+
+	/** What one pass does to one subresource, merged over every access that touches it. */
+	struct Use {
+		AccessFlags access;
+		vk::ImageLayout layout;
+		vk::ImageAspectFlags aspect;
+
+		[[nodiscard]] bool operator==(const Use& other_) const noexcept {
+			return access.unwrap == other_.access.unwrap && layout == other_.layout && aspect == other_.aspect;
+		}
+	};
+
+	/** Subresource uses of one resource in one pass, mip-major like `Tracked::states`. */
+	struct Uses {
+		ResourceHandle handle;
+		Vector<Opt<Use>> slots;
+	};
+
+	void emit(ref<BarrierSet> set_, ref<const Tracked> tracked_, ResourceView view_, ref<const State> from_, ref<const Target> to_) {
+		const auto srcStage = from_.writeStage | from_.readStage;
+		if (tracked_.image) {
+			set_.images.push_back(
+				ImageBarrier {
+					.view = view_,
+					.srcStage = srcStage,
+					.dstStage = to_.stage,
+					.srcAccess = from_.writeAccess,
+					.dstAccess = to_.access,
+					.oldLayout = from_.layout,
+					.newLayout = to_.layout
+				}
+			);
+			return;
+		}
+		set_.buffers.push_back(
+			BufferBarrier { .view = view_, .srcStage = srcStage, .dstStage = to_.stage, .srcAccess = from_.writeAccess, .dstAccess = to_.access }
+		);
+	}
+
+	/** One barrier for the whole view when every subresource shares its source, one per subresource otherwise. */
+	void apply(ref<BarrierSet> set_, ref<Tracked> tracked_, ref<const ResourceView> view_, ref<const Target> target_) {
+		if (not tracked_.image) {
+			if (const auto from = transition(tracked_.states.front(), target_); from.has_value()) {
+				emit(set_, tracked_, view_, *from, target_);
+			}
+			return;
+		}
+
+		const auto mips = resolve(view_.mips, tracked_.mips);
+		const auto layers = resolve(view_.layers, tracked_.layers);
+		Vector<std::pair<ResourceView, State>> sources {};
+		for (u32 mip = mips.first; mip < mips.first + mips.count; ++mip) {
+			for (u32 layer = layers.first; layer < layers.first + layers.count; ++layer) {
+				if (const auto from = transition(tracked_.states[mip * tracked_.layers + layer], target_); from.has_value()) {
+					auto single = view_;
+					single.mips = Range { mip, 1u };
+					single.layers = Range { layer, 1u };
+					sources.emplace_back(single, *from);
+				}
+			}
+		}
+
+		if (sources.empty()) {
+			return;
+		}
+		const bool uniform = sources.size() == static_cast<u64>(mips.count) * layers.count
+			&& std::ranges::all_of(sources, [&](const auto& source_) { return source_.second == sources.front().second; });
+		if (uniform) {
+			auto merged = view_;
+			merged.mips = mips;
+			merged.layers = layers;
+			emit(set_, tracked_, merged, sources.front().second, target_);
+			return;
+		}
+		for (const auto& [view, from] : sources) {
+			emit(set_, tracked_, view, from, target_);
+		}
+	}
+}
+
+vk::ImageLayout hg::engine::render::graph::layoutOf(const AccessFlags access_) noexcept {
+	// Storage writes need GENERAL whatever else the pass does with the image.
+	if (access_ & (AccessFlags { Access::eStorageWrite } | Access::eAtomic)) {
+		return vk::ImageLayout::eGeneral;
+	}
+	if (access_ & Access::eColorWrite) {
+		return vk::ImageLayout::eColorAttachmentOptimal;
+	}
+	if (access_ & Access::eDepthWrite) {
+		return vk::ImageLayout::eDepthStencilAttachmentOptimal;
+	}
+	if (access_ & Access::eDepthRead) {
+		return vk::ImageLayout::eDepthStencilReadOnlyOptimal;
+	}
+	if (access_ & Access::eSampled) {
+		return vk::ImageLayout::eShaderReadOnlyOptimal;
+	}
+	if (access_ & Access::eTransferSrc) {
+		return vk::ImageLayout::eTransferSrcOptimal;
+	}
+	if (access_ & Access::eTransferDst) {
+		return vk::ImageLayout::eTransferDstOptimal;
+	}
+	if (access_ & Access::ePresent) {
+		return vk::ImageLayout::ePresentSrcKHR;
+	}
+	// Storage reads.
+	return vk::ImageLayout::eGeneral;
+}
+
+vk::PipelineStageFlags2 hg::engine::render::graph::stageOf(const PassKind kind_, const AccessFlags access_) noexcept {
+	using Stage = vk::PipelineStageFlagBits2;
+
+	const auto shader = [&]() -> vk::PipelineStageFlags2 {
+		if (kind_ == PassKind::eGraphics) {
+			return Stage::eFragmentShader;
+		}
+		if (kind_ == PassKind::eCompute) {
+			return Stage::eComputeShader;
+		}
+		if (kind_ == PassKind::eRayTracing) {
+			return Stage::eRayTracingShaderKHR;
+		}
+		return Stage::eAllCommands;
+	}();
+
+	vk::PipelineStageFlags2 stage {};
+	if (access_ & (AccessFlags { Access::eSampled } | Access::eStorageRead | Access::eStorageWrite | Access::eAtomic | Access::eAccelRead)) {
+		stage |= shader;
+	}
+	if (access_ & Access::eColorWrite) {
+		stage |= Stage::eColorAttachmentOutput;
+	}
+	if (access_ & (AccessFlags { Access::eDepthRead } | Access::eDepthWrite)) {
+		stage |= Stage::eEarlyFragmentTests | Stage::eLateFragmentTests;
+	}
+	if (access_ & (AccessFlags { Access::eTransferSrc } | Access::eTransferDst)) {
+		stage |= Stage::eAllTransfer;
+	}
+	if (access_ & Access::eIndirectRead) {
+		stage |= Stage::eDrawIndirect;
+	}
+	if (access_ & Access::eAccelBuild) {
+		stage |= Stage::eAccelerationStructureBuildKHR;
+	}
+	if (access_ & Access::ePresent) {
+		stage |= Stage::eBottomOfPipe;
+	}
+	return stage;
+}
+
+vk::AccessFlags2 hg::engine::render::graph::accessOf(const AccessFlags access_) noexcept {
+	using Bit = vk::AccessFlagBits2;
+
+	vk::AccessFlags2 access {};
+	if (access_ & Access::eSampled) {
+		access |= Bit::eShaderSampledRead;
+	}
+	if (access_ & Access::eStorageRead) {
+		access |= Bit::eShaderStorageRead;
+	}
+	if (access_ & (AccessFlags { Access::eStorageWrite } | Access::eAtomic)) {
+		access |= Bit::eShaderStorageRead | Bit::eShaderStorageWrite;
+	}
+	if (access_ & Access::eColorWrite) {
+		access |= Bit::eColorAttachmentRead | Bit::eColorAttachmentWrite;
+	}
+	if (access_ & Access::eDepthRead) {
+		access |= Bit::eDepthStencilAttachmentRead;
+	}
+	if (access_ & Access::eDepthWrite) {
+		access |= Bit::eDepthStencilAttachmentRead | Bit::eDepthStencilAttachmentWrite;
+	}
+	if (access_ & Access::eTransferSrc) {
+		access |= Bit::eTransferRead;
+	}
+	if (access_ & Access::eTransferDst) {
+		access |= Bit::eTransferWrite;
+	}
+	if (access_ & Access::eIndirectRead) {
+		access |= Bit::eIndirectCommandRead;
+	}
+	if (access_ & Access::eAccelBuild) {
+		access |= Bit::eAccelerationStructureWriteKHR;
+	}
+	if (access_ & Access::eAccelRead) {
+		access |= Bit::eAccelerationStructureReadKHR;
+	}
+	return access;
+}
+
+FrameBarriers hg::engine::render::graph::deriveBarriers(ref<const Vector<PassHandle>> ordered_, ref<const ExpandedGraph> graph_) {
+	const auto& decl = graph_.declaration;
+
+	Vector<Opt<Tracked>> tracked {};
+	tracked.reserve(decl.resources.size());
+	for (const auto& resource : decl.resources) {
+		if (std::holds_alternative<SetDesc>(resource.desc)) {
+			tracked.emplace_back(None);
+			continue;
+		}
+		const auto* const image = std::get_if<ImageDesc>(&resource.desc);
+		const auto mips = image ? std::max(image->mips, 1u) : 1u;
+		const auto layers = image ? std::max(image->layers, 1u) : 1u;
+		tracked.emplace_back(
+			Tracked {
+				.image = image != nullptr,
+				.mips = mips,
+				.layers = layers,
+				.aspect = image ? aspectOf(image->format) : vk::ImageAspectFlags {},
+				.states = Vector<State>(mips * layers, initialOf(resource, image != nullptr))
+			}
+		);
+	}
+
+	FrameBarriers result { .beforePass = Vector<BarrierSet>(ordered_.size()), .frameEnd = {} };
+	for (u32 position = 0u; position < ordered_.size(); ++position) {
+		const auto& pass = decl.passes[ordered_[position].index];
+
+		// Uses within one pass merge per subresource, a read and a write needing different layouts meet in GENERAL; each contiguous
+		// run of equal use becomes one transition, so no subresource is transitioned twice in one barrier set and untouched ones not at all.
+		Vector<Uses> uses {};
+		for (const auto* accesses : { &pass.reads, &pass.writes }) {
+			for (const auto& access : *accesses) {
+				const auto& entry = tracked[access.view.handle.index];
+				if (not entry.has_value()) {
+					continue;
+				}
+				auto found = std::ranges::find(uses, access.view.handle, &Uses::handle);
+				if (found == uses.end()) {
+					found = uses.insert(uses.end(), Uses { access.view.handle, Vector<Opt<Use>>(entry->states.size()) });
+				}
+				const auto view = narrow(access.view, *entry);
+				const auto layout = layoutOf(access.access);
+				for (u32 mip = view.mips.first; mip < view.mips.first + view.mips.count; ++mip) {
+					for (u32 layer = view.layers.first; layer < view.layers.first + view.layers.count; ++layer) {
+						auto& slot = found->slots[mip * entry->layers + layer];
+						slot = slot.has_value()
+							? Use { slot->access | access.access, slot->layout == layout ? layout : vk::ImageLayout::eGeneral, slot->aspect | view.aspect }
+							: Use { access.access, layout, view.aspect };
+					}
+				}
+			}
+		}
+
+		for (const auto& [handle, slots] : uses) {
+			auto& entry = *tracked[handle.index];
+			// Runs of equal use along the layers of one mip; consecutive mips with identical runs share their transitions.
+			const auto runsOf = [&](const u32 mip_) {
+				Vector<std::pair<Range, Use>> runs {};
+				for (u32 layer = 0u; layer < entry.layers; ++layer) {
+					const auto& slot = slots[mip_ * entry.layers + layer];
+					if (not slot.has_value()) {
+						continue;
+					}
+					if (not runs.empty() && runs.back().second == *slot && runs.back().first.first + runs.back().first.count == layer) {
+						++runs.back().first.count;
+						continue;
+					}
+					runs.emplace_back(Range { layer, 1u }, *slot);
+				}
+				return runs;
+			};
+			for (u32 mip = 0u; mip < entry.mips;) {
+				const auto runs = runsOf(mip);
+				u32 next = mip + 1u;
+				while (next < entry.mips && runsOf(next) == runs) {
+					++next;
+				}
+				for (const auto& [layers, use] : runs) {
+					auto view = whole(handle);
+					view.mips = Range { mip, next - mip };
+					view.layers = layers;
+					view.aspect = use.aspect;
+					auto target = targetOf(pass.kind, use.access, entry.image);
+					target.layout = entry.image ? use.layout : vk::ImageLayout::eUndefined;
+					apply(result.beforePass[position], entry, view, target);
+				}
+				mip = next;
+			}
+		}
+	}
+
+	for (u32 idx = 0u; idx < decl.resources.size(); ++idx) {
+		const auto& resource = decl.resources[idx];
+		auto& entry = tracked[idx];
+		if (resource.lifetime == Lifetime::eTransient || not entry.has_value()) {
+			continue;
+		}
+
+		const auto initial = initialOf(resource, entry->image);
+		const Target resting { .layout = initial.layout, .stage = initial.readStage, .access = initial.readAccess, .write = false, .settle = true };
+		apply(result.frameEnd, *entry, narrow(whole(ResourceHandle { idx }), *entry), resting);
+	}
+
+	return result;
+}
