@@ -472,6 +472,34 @@ namespace RenderGraph {
 		);
 		std::ignore = builder.resource("ok", makeImage(), Lifetime::eTransient, Unwritten::eClear);
 
-		EXPECT_EQ(validate(graphOf(decl)).size(), 2uLL);
+		const auto nan = std::numeric_limits<f32>::quiet_NaN();
+		const auto inf = std::numeric_limits<f32>::infinity();
+		const auto growthOf = [](f32 growth_) {
+			return BufferDesc { SizeRule { .mode = SizeRule::Mode::eSceneCount, .bytes = 0, .stride = 4, .countName = {}, .capacity = 8, .growth = growth_ } };
+		};
+		for (const auto scale : { nan, inf, 0.F }) {
+			image.extent.scale = scale;
+			std::ignore = builder.resource(std::format("scale{}", scale), image, Lifetime::eTransient, Unwritten::eClear);
+		}
+		for (const auto growth : { 0.5F, nan, inf }) {
+			std::ignore = builder.resource(std::format("growth{}", growth), growthOf(growth), Lifetime::eTransient, Unwritten::eClear);
+		}
+
+		const auto diags = validate(graphOf(decl));
+		ASSERT_EQ(diags.size(), 8uLL);
+		for (const auto& diag : diags) {
+			ASSERT_NE(diag.code(), nullptr);
+			EXPECT_EQ(diag.code()->key, "invalid-resource-size");
+		}
+	}
+
+	TEST(CompileFront, CompiledGraphKeepsWarnings) {
+		Vector<engine::diag::Diagnostic> warnings {};
+		warnings.push_back(engine::diag::Diagnostic::warning(codes::rg("invalid-resource-size"), "soft"));
+		const CompiledGraph compiled { GraphKey {}, ExpandedGraph {}, {}, Lifetimes {}, FrameBarriers {}, {}, std::move(warnings) };
+
+		ASSERT_EQ(compiled.warnings().size(), 1uz);
+		EXPECT_EQ(compiled.warnings()[0].severity(), engine::diag::Severity::eWarning);
+		EXPECT_EQ(compiled.warnings()[0].code()->key, "invalid-resource-size");
 	}
 }

@@ -1,0 +1,81 @@
+#pragma once
+
+#include "Compile/Barriers.hpp"
+#include "Compile/CompileContext.hpp"
+#include "Compile/Lifetimes.hpp"
+#include "Compile/LoadStore.hpp"
+#include "Compile/Switches.hpp"
+
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Common;
+import std;
+#endif
+
+namespace hg::engine::render::graph {
+	/** Hashes are deterministic within a process, not stable across builds. The target extent is not part of the key (D3). */
+	struct GraphKey {
+		u64 shape;
+		u64 features;
+		u64 settings;
+
+		[[nodiscard]] bool operator==(const GraphKey&) const noexcept = default;
+	};
+
+	struct GraphKeyHash {
+		[[nodiscard]] u64 operator()(const GraphKey& key_) const noexcept;
+	};
+
+	/** Order-independent: hashes the interned names sorted, duplicates once. */
+	[[nodiscard]] u64 hashOf(ref<const FeatureSet> features_);
+
+	/**
+	 * The immutable result of one compile. Alias placement depends on the target extent, so the frame state plans it from
+	 * `graph()`, `passes()` and `lifetimes()` (D3).
+	 */
+	class CompiledGraph final :
+		public ArcFromThis<CompiledGraph> {
+	public:
+		using this_type = CompiledGraph;
+
+	public:
+		CompiledGraph(
+			GraphKey key_,
+			ExpandedGraph graph_,
+			Vector<PassHandle> passes_,
+			Lifetimes lifetimes_,
+			FrameBarriers barriers_,
+			Vector<SwitchRange> switchTables_,
+			Vector<diag::Diagnostic> warnings_ = {}
+		);
+
+		~CompiledGraph();
+
+	private:
+		GraphKey _key;
+		ExpandedGraph _graph;
+		Vector<PassHandle> _passes;
+		Lifetimes _lifetimes;
+		FrameBarriers _barriers;
+		Vector<SwitchRange> _switchTables;
+		Vector<diag::Diagnostic> _warnings;
+
+	public:
+		[[nodiscard]] ref<const GraphKey> key() const noexcept;
+
+		[[nodiscard]] ref<const ExpandedGraph> graph() const noexcept;
+
+		/** Live passes in execution order. */
+		[[nodiscard]] ref<const Vector<PassHandle>> passes() const noexcept;
+
+		[[nodiscard]] ref<const Lifetimes> lifetimes() const noexcept;
+
+		[[nodiscard]] ref<const FrameBarriers> barriers() const noexcept;
+
+		[[nodiscard]] ref<const Vector<SwitchRange>> switchTables() const noexcept;
+
+		/** Non-error diagnostics of bind, validate and the zone check. */
+		[[nodiscard]] ref<const Vector<diag::Diagnostic>> warnings() const noexcept;
+
+		[[nodiscard]] ref<const Vector<DeclaredHostTask>> hostTasks() const noexcept;
+	};
+}
