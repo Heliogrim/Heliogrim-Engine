@@ -1,5 +1,7 @@
 #include "Barriers.hpp"
 
+#include "Switches.hpp"
+
 import Engine.Graphics;
 import std;
 
@@ -7,19 +9,7 @@ using namespace hg::engine::render::graph;
 using namespace hg;
 
 namespace {
-	const auto writeAccesses = AccessFlags { Access::eStorageWrite } | Access::eAtomic | Access::eColorWrite | Access::eDepthWrite
-		| Access::eTransferDst | Access::eAccelBuild;
-
-	/** What the next barrier on one subresource (or a whole buffer) waits for and transitions from. */
-	struct State {
-		vk::ImageLayout layout;
-		vk::PipelineStageFlags2 writeStage;
-		vk::AccessFlags2 writeAccess;
-		vk::PipelineStageFlags2 readStage;
-		vk::AccessFlags2 readAccess;
-
-		[[nodiscard]] bool operator==(const State&) const noexcept = default;
-	};
+	using State = SubresourceState;
 
 	struct Target {
 		vk::ImageLayout layout;
@@ -30,26 +20,14 @@ namespace {
 		bool settle;
 	};
 
-	struct Tracked {
-		bool image;
-		u32 mips;
-		u32 layers;
-		/** The aspects the format has. */
-		vk::ImageAspectFlags aspect;
-		/** Mip-major per subresource for images, a single entry otherwise. */
-		Vector<State> states;
-	};
-
-	[[nodiscard]] bool isWrite(const AccessFlags access_) noexcept {
-		return static_cast<bool>(access_ & writeAccesses);
-	}
+	using Tracked = ResourceState;
 
 	[[nodiscard]] Target targetOf(const PassKind kind_, const AccessFlags access_, const bool image_) noexcept {
 		return Target {
 			.layout = image_ ? layoutOf(access_) : vk::ImageLayout::eUndefined,
 			.stage = stageOf(kind_, access_),
 			.access = accessOf(access_),
-			.write = isWrite(access_),
+			.write = isWriteAccess(access_),
 			.settle = false
 		};
 	}
@@ -77,10 +55,15 @@ namespace {
 		const bool covered = (target_.stage & ~state_.readStage) == vk::PipelineStageFlags2 {}
 			&& (target_.access & ~state_.readAccess) == vk::AccessFlags2 {};
 		const bool needed = target_.settle
-			? state_ != State { .layout = target_.layout, .writeStage = target_.stage, .writeAccess = target_.access, .readStage = target_.stage, .readAccess = target_.access }
+			// Reads outside the target stage must be chained in, as the next writer waits only on the canonical stage.
+			? state_.layout != target_.layout || (not covered && state_.writeStage != vk::PipelineStageFlags2 {})
+				|| (state_.readStage & ~target_.stage) != vk::PipelineStageFlags2 {}
 			: target_.write || state_.layout != target_.layout || (not covered && state_.writeStage != vk::PipelineStageFlags2 {});
 
-		if (target_.write) {
+		if (target_.settle) {
+			// A settled subresource is in exactly the join state, so settling it again is a no-op.
+			state_ = State { .layout = target_.layout, .writeStage = target_.stage, .writeAccess = target_.access, .readStage = target_.stage, .readAccess = target_.access };
+		} else if (target_.write) {
 			state_ = State {
 				.layout = target_.layout,
 				.writeStage = target_.stage,
@@ -317,10 +300,9 @@ vk::AccessFlags2 hg::engine::render::graph::accessOf(const AccessFlags access_) 
 	return access;
 }
 
-FrameBarriers hg::engine::render::graph::deriveBarriers(ref<const Vector<PassHandle>> ordered_, ref<const ExpandedGraph> graph_) {
+ResourceStates hg::engine::render::graph::initialStates(ref<const ExpandedGraph> graph_) {
 	const auto& decl = graph_.declaration;
-
-	Vector<Opt<Tracked>> tracked {};
+	ResourceStates tracked {};
 	tracked.reserve(decl.resources.size());
 	for (const auto& resource : decl.resources) {
 		if (std::holds_alternative<SetDesc>(resource.desc)) {
@@ -341,15 +323,39 @@ FrameBarriers hg::engine::render::graph::deriveBarriers(ref<const Vector<PassHan
 		);
 	}
 
-	FrameBarriers result { .beforePass = Vector<BarrierSet>(ordered_.size()), .frameEnd = {} };
-	for (u32 position = 0u; position < ordered_.size(); ++position) {
-		const auto& pass = decl.passes[ordered_[position].index];
+	// A frame-start history read tracks as its own pseudo resource at `index + N`, as it binds the previous frame's slot.
+	for (u32 idx = 0u; idx < decl.resources.size(); ++idx) {
+		tracked.push_back(decl.resources[idx].lifetime == Lifetime::eHistory ? tracked[idx] : ResourceStates::value_type { None });
+	}
+	return tracked;
+}
+
+bool hg::engine::render::graph::isWriteAccess(const AccessFlags access_) noexcept {
+	static const auto writeAccesses = AccessFlags { Access::eStorageWrite } | Access::eAtomic | Access::eColorWrite | Access::eDepthWrite
+		| Access::eTransferDst | Access::eAccelBuild;
+	return static_cast<bool>(access_ & writeAccesses);
+}
+
+RangeBarriers hg::engine::render::graph::deriveRange(
+	ResourceStates start_,
+	const std::span<const PassHandle> passes_,
+	ref<const ExpandedGraph> graph_
+) {
+	const auto& decl = graph_.declaration;
+	auto& tracked = start_;
+	RangeBarriers result { .beforePass = Vector<BarrierSet>(passes_.size()), .end = {} };
+	for (u32 position = 0u; position < passes_.size(); ++position) {
+		const auto& pass = decl.passes[passes_[position].index];
 
 		// Uses within one pass merge per subresource, a read and a write needing different layouts meet in GENERAL; each contiguous
 		// run of equal use becomes one transition, so no subresource is transitioned twice in one barrier set and untouched ones not at all.
 		Vector<Uses> uses {};
 		for (const auto* accesses : { &pass.reads, &pass.writes }) {
-			for (const auto& access : *accesses) {
+			for (const auto& original : *accesses) {
+				auto access = original;
+				if (accesses == &pass.reads && access.version.n == 0uL && decl.resources[access.view.handle.index].lifetime == Lifetime::eHistory) {
+					access.view.handle.index += static_cast<u32>(decl.resources.size());
+				}
 				const auto& entry = tracked[access.view.handle.index];
 				if (not entry.has_value()) {
 					continue;
@@ -409,8 +415,36 @@ FrameBarriers hg::engine::render::graph::deriveBarriers(ref<const Vector<PassHan
 		}
 	}
 
-	for (u32 idx = 0u; idx < decl.resources.size(); ++idx) {
-		const auto& resource = decl.resources[idx];
+	result.end = std::move(start_);
+	return result;
+}
+
+BarrierSet hg::engine::render::graph::settle(
+	ref<ResourceStates> states_,
+	ref<const ResourceView> view_,
+	const vk::ImageLayout layout_,
+	const vk::PipelineStageFlags2 stage_,
+	const vk::AccessFlags2 access_
+) {
+	BarrierSet result {};
+	auto& entry = states_[view_.handle.index];
+	if (entry.has_value()) {
+		const Target target {
+			.layout = entry->image ? layout_ : vk::ImageLayout::eUndefined, .stage = stage_, .access = access_, .write = false, .settle = true
+		};
+		apply(result, *entry, narrow(view_, *entry), target);
+	}
+	return result;
+}
+
+FrameBarriers hg::engine::render::graph::deriveBarriers(ref<const Vector<PassHandle>> ordered_, ref<const ExpandedGraph> graph_) {
+	const auto& decl = graph_.declaration;
+	auto range = deriveSwitched(ordered_, graph_);
+	auto& tracked = range.end;
+	FrameBarriers result { .beforePass = std::move(range.beforePass), .frameEnd = {} };
+
+	for (u32 idx = 0u; idx < tracked.size(); ++idx) {
+		const auto& resource = decl.resources[idx % decl.resources.size()];
 		auto& entry = tracked[idx];
 		if (resource.lifetime == Lifetime::eTransient || not entry.has_value()) {
 			continue;

@@ -41,6 +41,9 @@ namespace hg::engine::render::graph {
 	/** The two passes sit in different branches of one switch, so at most one of them runs in a frame. */
 	[[nodiscard]] bool exclusive(ref<const Declaration> declaration_, u32 left_, u32 right_);
 
+	/** Whether `writer_`'s write of `handle_` reaches `reader_` on every path: each switch holding the writer but not the reader writes it in every branch. */
+	[[nodiscard]] bool reachesEveryPath(ref<const Declaration> declaration_, u32 writer_, u32 reader_, ResourceHandle handle_);
+
 	/** Ordering edges between passes: write to read, write to write, and read to the next write of a resource. */
 	[[nodiscard]] Vector<Edge> edges(ref<const ExpandedGraph> graph_);
 }

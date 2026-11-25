@@ -21,7 +21,11 @@ LoadStore hg::engine::render::graph::deriveLoadStore(
 		return LoadStore { .load = vk::AttachmentLoadOp::eLoad, .store = writes ? vk::AttachmentStoreOp::eStore : vk::AttachmentStoreOp::eNone, .clear = None };
 	}
 
+	// The first writer in each switch branch decides its own load, so sibling branches do not count.
 	const auto usedAt = [&](const u32 at_) {
+		if (exclusive(decl, ordered_[at_].index, ordered_[position_].index)) {
+			return false;
+		}
 		const auto& pass = decl.passes[ordered_[at_].index];
 		return std::ranges::any_of(pass.reads, touches) || std::ranges::any_of(pass.writes, touches);
 	};

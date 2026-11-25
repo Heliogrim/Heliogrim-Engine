@@ -107,15 +107,7 @@ void hg::engine::render::graph::optimise(ref<Vector<PassHandle>> order_, ref<con
 		inOrder[pass.index] = true;
 	}
 
-	Vector<u32> waiting(passes.size(), 0u);
-	Vector<Vector<u32>> successors(passes.size());
-	for (const auto& edge : edges(graph_)) {
-		if (inOrder[edge.from.index] && inOrder[edge.to.index]) {
-			++waiting[edge.to.index];
-			successors[edge.from.index].push_back(edge.to.index);
-		}
-	}
-
+	const auto all = edges(graph_);
 	Vector<Facts> facts {};
 	for (const auto& pass : passes) {
 		facts.push_back(factsOf(pass));
@@ -123,35 +115,22 @@ void hg::engine::render::graph::optimise(ref<Vector<PassHandle>> order_, ref<con
 	const auto rank = slotRanks(graph_);
 
 	const auto incoming = order_;
-	Vector<bool> done(passes.size(), false);
 	State state {};
-	order_.clear();
-	while (order_.size() < incoming.size()) {
-		Opt<PassHandle> best = None;
-		std::tuple<u32, u32, u32> bestKey {};
-		for (const auto candidate : incoming) {
-			if (done[candidate.index] || waiting[candidate.index] != 0u) {
-				continue;
-			}
-			// Lowest cost first; exact ties follow slot rank, then declaration order.
-			const std::tuple key { measure(state, facts[candidate.index]).total(), rank[candidate.index], candidate.index };
-			if (not best.has_value() || key < bestKey) {
-				best = candidate;
-				bestKey = key;
-			}
-		}
-		if (not best.has_value()) {
-			// shortcut: a cycle leaves no ready pass; keep the incoming order, validate reports the cycle.
-			order_ = incoming;
-			return;
-		}
-		apply(state, facts[best->index]);
-		done[best->index] = true;
-		order_.push_back(*best);
-		for (const auto successor : successors[best->index]) {
-			--waiting[successor];
-		}
+	// Switches run as blocks first; then lowest cost; exact ties follow slot rank, then declaration order.
+	auto reordered = kahnOrder(
+		all,
+		inOrder,
+		false,
+		[&](const u32 idx_, ref<const Vector<bool>> done_, ref<const Vector<bool>> pending_) {
+			return std::tuple { not blockReady(graph_.declaration, all, done_, pending_, idx_), measure(state, facts[idx_]).total(), rank[idx_] };
+		},
+		[&](const u32 idx_) { apply(state, facts[idx_]); }
+	);
+	if (not reordered.has_value()) {
+		// shortcut: a cycle leaves no ready pass; keep the incoming order, validate reports the cycle.
+		return;
 	}
+	order_ = std::move(*reordered);
 
 	if (cost(graph_, order_) > cost(graph_, incoming)) {
 		order_ = incoming;
