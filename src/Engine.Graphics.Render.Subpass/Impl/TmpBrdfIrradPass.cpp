@@ -19,6 +19,7 @@ import Engine.Graphics.Core;
 import Engine.Graphics.Render.Command;
 import Engine.Graphics.Render.Predefined;
 import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 import Engine.Graphics.Scene;
 import Engine.Graphics.Scene.Model;
 import Engine.Reflect;
@@ -52,11 +53,11 @@ void TmpBrdfIrradPass::destroy() noexcept {
 	_brdfIrrad.reset();
 }
 
-void TmpBrdfIrradPass::declareOutputs(ref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TmpBrdfIrradPass::declareOutputs(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 	symCtx_.registerExposeSymbol(makeBrdfIrradianceSymbol(), &_resources.outBrdfIrradTexture);
 }
 
-void TmpBrdfIrradPass::iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TmpBrdfIrradPass::iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	if (_effect.empty()) {
 		_effect = build_test_effect();
@@ -90,7 +91,7 @@ void TmpBrdfIrradPass::resolve() noexcept {
 	}
 }
 
-void TmpBrdfIrradPass::execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TmpBrdfIrradPass::execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	if (_tmpSignal == nullptr) {
 		const auto device = engine::Graphics::get()->getCurrentDevice();
@@ -151,8 +152,8 @@ void TmpBrdfIrradPass::execute(cref<graph::ScopedSymbolContext> symCtx_) noexcep
 
 	/**/
 
-	const_cast<ref<graph::ScopedSymbolContext>>(symCtx_).eraseExposedSymbol(makeBrdfIrradianceSymbol());
-	const_cast<ref<graph::ScopedSymbolContext>>(symCtx_).exposeSymbol(
+	const_cast<ref<graph::legacy::ScopedSymbolContext>>(symCtx_).eraseExposedSymbol(makeBrdfIrradianceSymbol());
+	const_cast<ref<graph::legacy::ScopedSymbolContext>>(symCtx_).exposeSymbol(
 		makeBrdfIrradianceSymbol(),
 		_resources.outBrdfIrradTexture.obj()
 	);

@@ -6,18 +6,19 @@ import Engine.Accel.Effect;
 import Engine.Accel.Pass;
 import Engine.Graphics;
 import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 import std;
 #endif
 
 namespace hg::engine::render {
     class Visualize :
-        public SubPass {
+        public graph::legacy::SubPass {
     private:
         std::map<smr<const graph::Symbol>, std::function<void()>> _available;
         smr<const graph::Symbol> _selected;
 
         struct Resources {
-            graph::Subscribed<graph::SymbolizedResource> inOutSceneColor;
+            graph::legacy::Subscribed<graph::legacy::SymbolizedResource> inOutSceneColor;
         } _resources;
 
     private:
@@ -33,13 +34,13 @@ namespace hg::engine::render {
         void destroy() noexcept override;
 
     public:
-        void declareTransforms(ref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void declareTransforms(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
     public:
-        void iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
         void resolve() noexcept override;
 
-        void execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
     };
 }

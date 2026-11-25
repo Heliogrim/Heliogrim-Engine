@@ -1,5 +1,5 @@
 #pragma once
 
-namespace hg::engine::render::graph {
+namespace hg::engine::render::legacy {
     class InjectGraphRegistry {};
 }

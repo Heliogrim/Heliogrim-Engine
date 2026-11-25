@@ -6,12 +6,12 @@ import Engine.Accel.Pass;
 import Engine.Graphics;
 import Engine.Graphics.Loader;
 import Engine.Graphics.Material;
-import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 #endif
 
 namespace hg::engine::render {
     class SkyBoxPass :
-        public SubPass {
+        public graph::legacy::SubPass {
     public:
         using this_type = SkyBoxPass;
 
@@ -27,25 +27,25 @@ namespace hg::engine::render {
         vk::Semaphore _tmpSignal;
 
         struct Resources {
-            graph::Subscribed<graph::SymbolizedResource> inSceneDepth;
-            graph::Subscribed<graph::SymbolizedResource> inOutSceneColor;
+            graph::legacy::Subscribed<graph::legacy::SymbolizedResource> inSceneDepth;
+            graph::legacy::Subscribed<graph::legacy::SymbolizedResource> inOutSceneColor;
         } _resources;
 
     public:
-        void setup(ref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void setup(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
         void destroy() noexcept override;
 
     public:
-        void declareTransforms(ref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void declareTransforms(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
-        void declareInputs(ref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void declareInputs(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
     public:
-        void iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
         void resolve() noexcept override;
 
-        void execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
     };
 }

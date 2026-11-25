@@ -30,7 +30,7 @@ namespace hg::engine::graphics {
 		using this_type = RenderTarget;
 
 	public:
-		RenderTarget(mref<sptr<Device>> device_, nmpt<const render::Renderer> renderer_);
+		RenderTarget(mref<sptr<Device>> device_, nmpt<const render::legacy::Renderer> renderer_);
 
 		RenderTarget(mref<this_type>) = delete;
 
@@ -43,16 +43,16 @@ namespace hg::engine::graphics {
 
 	private:
 		sptr<Device> _device;
-		nmpt<const render::Renderer> _renderer;
+		nmpt<const render::legacy::Renderer> _renderer;
 
 	public:
 		[[nodiscard]] sptr<Device> device() const noexcept;
 
-		[[nodiscard]] nmpt<const render::Renderer> getRenderer() const noexcept;
+		[[nodiscard]] nmpt<const render::legacy::Renderer> getRenderer() const noexcept;
 
 	private:
 		smr<const scene::SceneView> _sceneView;
-		Vector<uptr<render::RenderPass>> _renderPasses;
+		Vector<uptr<render::legacy::RenderPass>> _renderPasses;
 
 		// Keeps the old object alive until the transition completes
 		smr<const scene::SceneView> _previousSceneView;
@@ -152,7 +152,7 @@ namespace hg::engine::graphics {
 		 *
 		 * @blocking
 		 */
-		_Success_(return != nullptr) nmpt<render::RenderPass> next();
+		_Success_(return != nullptr) nmpt<render::legacy::RenderPass> next();
 
 		/**
 		 *

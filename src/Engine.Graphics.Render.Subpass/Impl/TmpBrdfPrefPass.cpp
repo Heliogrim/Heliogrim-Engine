@@ -19,6 +19,7 @@ import Engine.Graphics.Core;
 import Engine.Graphics.Render.Command;
 import Engine.Graphics.Render.Predefined;
 import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 import Engine.Graphics.Scene;
 import Engine.Graphics.Scene.Model;
 import Engine.Reflect;
@@ -52,11 +53,11 @@ void TmpBrdfPrefPass::destroy() noexcept {
 	_brdfPref.reset();
 }
 
-void TmpBrdfPrefPass::declareOutputs(ref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TmpBrdfPrefPass::declareOutputs(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 	symCtx_.registerExposeSymbol(makeBrdfPrefilterSymbol(), &_resources.outBrdfPrefTexture);
 }
 
-void TmpBrdfPrefPass::iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TmpBrdfPrefPass::iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	if (_effect.empty()) {
 		_effect = build_test_effect();
@@ -90,7 +91,7 @@ void TmpBrdfPrefPass::resolve() noexcept {
 	}
 }
 
-void TmpBrdfPrefPass::execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TmpBrdfPrefPass::execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	if (_tmpSignal == nullptr) {
 		const auto device = engine::Graphics::get()->getCurrentDevice();
@@ -151,8 +152,8 @@ void TmpBrdfPrefPass::execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept
 
 	/**/
 
-	const_cast<ref<graph::ScopedSymbolContext>>(symCtx_).eraseExposedSymbol(makeBrdfPrefilterSymbol());
-	const_cast<ref<graph::ScopedSymbolContext>>(symCtx_).exposeSymbol(
+	const_cast<ref<graph::legacy::ScopedSymbolContext>>(symCtx_).eraseExposedSymbol(makeBrdfPrefilterSymbol());
+	const_cast<ref<graph::legacy::ScopedSymbolContext>>(symCtx_).exposeSymbol(
 		makeBrdfPrefilterSymbol(),
 		_resources.outBrdfPrefTexture.obj()
 	);

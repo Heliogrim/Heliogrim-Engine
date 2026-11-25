@@ -16,7 +16,7 @@ import Engine.Graphics;
 import Engine.Graphics.Core;
 import Engine.Graphics.Render.Command;
 import Engine.Graphics.Render.Predefined;
-import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 import Engine.Reflect;
 
 using namespace hg::engine::render;
@@ -56,14 +56,14 @@ void PostProcessPass::destroy() noexcept {
 	_effect.reset();
 }
 
-void PostProcessPass::declareTransforms(ref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void PostProcessPass::declareTransforms(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 	SubPass::declareTransforms(symCtx_);
 
 	symCtx_.registerImportSymbol(makeSceneColorSymbol(), &_resources.inOutSceneColor);
 	symCtx_.registerExportSymbol(makeSceneColorSymbol(), &_resources.inOutSceneColor);
 }
 
-void PostProcessPass::iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void PostProcessPass::iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	if (_effect.empty()) {
 		_effect = build_test_effect();
@@ -80,7 +80,7 @@ void PostProcessPass::resolve() noexcept {
 	}
 }
 
-void PostProcessPass::execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void PostProcessPass::execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	assert(_effect);
 	assert(_compiled.pipeline);

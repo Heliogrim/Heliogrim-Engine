@@ -5,31 +5,31 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Accel.Pass;
 import Engine.Graphics;
-import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 #endif
 
 namespace hg::engine::render {
     class DummyProvider :
-        public SubPass {
+        public graph::legacy::SubPass {
     private:
         smr<graphics::Texture> _depthTexture;
         void* _tmpSignal;
 
         struct Resources {
-            graph::Observed<graph::SymbolizedResource> outDepthTexture;
+            graph::legacy::Observed<graph::legacy::SymbolizedResource> outDepthTexture;
         } _resources;
 
     public:
         void destroy() noexcept override;
 
     public:
-        void declareOutputs(ref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void declareOutputs(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
     public:
-        void iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
         void resolve() noexcept override;
 
-        void execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
     };
 }

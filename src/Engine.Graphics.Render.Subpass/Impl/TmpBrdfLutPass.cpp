@@ -16,6 +16,7 @@ import Engine.Graphics.Core;
 import Engine.Graphics.Render.Command;
 import Engine.Graphics.Render.Predefined;
 import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 import Engine.Reflect;
 
 using namespace hg::engine::render;
@@ -46,11 +47,11 @@ void TmpBrdfLutPass::destroy() noexcept {
 	_brdfLut.reset();
 }
 
-void TmpBrdfLutPass::declareOutputs(ref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TmpBrdfLutPass::declareOutputs(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 	symCtx_.registerExposeSymbol(makeBrdfLutSymbol(), &_resources.outBrdfLutTexture);
 }
 
-void TmpBrdfLutPass::iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TmpBrdfLutPass::iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	if (_effect.empty()) {
 		_effect = build_test_effect();
@@ -68,7 +69,7 @@ void TmpBrdfLutPass::resolve() noexcept {
 	}
 }
 
-void TmpBrdfLutPass::execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TmpBrdfLutPass::execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	if (_tmpSignal == nullptr) {
 		const auto device = engine::Graphics::get()->getCurrentDevice();
@@ -118,8 +119,8 @@ void TmpBrdfLutPass::execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept 
 	}
 
 	/**/
-	const_cast<ref<graph::ScopedSymbolContext>>(symCtx_).eraseExposedSymbol(makeBrdfLutSymbol());
-	const_cast<ref<graph::ScopedSymbolContext>>(symCtx_).exposeSymbol(
+	const_cast<ref<graph::legacy::ScopedSymbolContext>>(symCtx_).eraseExposedSymbol(makeBrdfLutSymbol());
+	const_cast<ref<graph::legacy::ScopedSymbolContext>>(symCtx_).exposeSymbol(
 		makeBrdfLutSymbol(),
 		_resources.outBrdfLutTexture.obj()
 	);

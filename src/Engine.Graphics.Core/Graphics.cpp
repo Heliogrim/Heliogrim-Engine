@@ -187,7 +187,7 @@ void Graphics::setup() {
 	 * Create Renderer
 	 */
 	{
-		auto renderer = make_smr<render::TestRenderer>(_cacheCtrl.get(), _device->allocator());
+		auto renderer = make_smr<render::legacy::TestRenderer>(_cacheCtrl.get(), _device->allocator());
 		_cachedRenderer.insert_or_assign("Test-Renderer", std::move(renderer));
 	}
 
@@ -346,11 +346,11 @@ const non_owning_rptr<graphics::pool::GlobalResourcePool> Graphics::pool() const
 	return _pool.get();
 }
 
-smr<render::Renderer> Graphics::getRenderer(StringView key_) const {
+smr<render::legacy::Renderer> Graphics::getRenderer(StringView key_) const {
 	return _cachedRenderer.at(String { key_ });
 }
 
-smr<render::Renderer> Graphics::getRenderer(StringView key_, std::nothrow_t) const noexcept {
+smr<render::legacy::Renderer> Graphics::getRenderer(StringView key_, std::nothrow_t) const noexcept {
 	const auto it { _cachedRenderer.find(String { key_ }) };
 	return it != _cachedRenderer.end() ? it->second : nullptr;
 }
@@ -359,7 +359,7 @@ bool Graphics::hasRenderer(cref<string> key_) {
 	return _cachedRenderer.contains(key_);
 }
 
-bool Graphics::addRenderer(StringView key_, mref<smr<render::Renderer>> renderer_) {
+bool Graphics::addRenderer(StringView key_, mref<smr<render::legacy::Renderer>> renderer_) {
 	const auto result = _cachedRenderer.insert(std::make_pair(key_, std::move(renderer_)));
 	return result.second;
 }

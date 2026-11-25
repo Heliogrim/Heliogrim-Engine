@@ -19,6 +19,7 @@ import Engine.Graphics.Core;
 import Engine.Graphics.Render.Command;
 import Engine.Graphics.Render.Predefined;
 import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 import Engine.Graphics.Scene;
 import Engine.Reflect;
 import Engine.Render.Scene;
@@ -45,7 +46,7 @@ TmpDirectionalShadowPass::TmpDirectionalShadowPass() = default;
 
 TmpDirectionalShadowPass::~TmpDirectionalShadowPass() = default;
 
-void TmpDirectionalShadowPass::setup(ref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TmpDirectionalShadowPass::setup(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	auto device = engine::Graphics::get()->getCurrentDevice();
 	const auto* const textureFactory = TextureFactory::get();
@@ -137,18 +138,18 @@ void TmpDirectionalShadowPass::destroy() noexcept {
 	_effect.reset();
 }
 
-void TmpDirectionalShadowPass::declareOutputs(ref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TmpDirectionalShadowPass::declareOutputs(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 	symCtx_.registerExposeSymbol(makeDirectionalShadowSymbol(), &_resources.outDirShadows);
 }
 
-void TmpDirectionalShadowPass::declareInputs(ref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TmpDirectionalShadowPass::declareInputs(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 	symCtx_.registerImportSymbol(makeSceneViewSymbol(), &_resources.inSceneView);
 }
 
-void TmpDirectionalShadowPass::iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TmpDirectionalShadowPass::iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	if (_dirShadowMap.empty()) {
-		setup(const_cast<ref<graph::ScopedSymbolContext>>(symCtx_));
+		setup(const_cast<ref<graph::legacy::ScopedSymbolContext>>(symCtx_));
 	}
 
 	if (_effect.empty()) {
@@ -178,10 +179,10 @@ void TmpDirectionalShadowPass::resolve() noexcept {
 	}
 }
 
-void TmpDirectionalShadowPass::execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void TmpDirectionalShadowPass::execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
-	const_cast<ref<graph::ScopedSymbolContext>>(symCtx_).eraseExposedSymbol(makeDirectionalShadowSymbol());
-	const_cast<ref<graph::ScopedSymbolContext>>(symCtx_).exposeSymbol(
+	const_cast<ref<graph::legacy::ScopedSymbolContext>>(symCtx_).eraseExposedSymbol(makeDirectionalShadowSymbol());
+	const_cast<ref<graph::legacy::ScopedSymbolContext>>(symCtx_).exposeSymbol(
 		makeDirectionalShadowSymbol(),
 		_resources.outDirShadows.obj()
 	);

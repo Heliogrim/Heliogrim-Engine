@@ -6,7 +6,7 @@
 import Engine.Common;
 #endif
 
-namespace hg::engine::render {
+namespace hg::engine::render::legacy {
     class TestRenderer :
         public Renderer {
     public:
@@ -21,6 +21,6 @@ namespace hg::engine::render {
         ~TestRenderer() noexcept override;
 
     private:
-        [[nodiscard]] static uptr<graph::CompileGraph> makeCompileGraph() noexcept;
+        [[nodiscard]] static uptr<graph::legacy::CompileGraph> makeCompileGraph() noexcept;
     };
 }

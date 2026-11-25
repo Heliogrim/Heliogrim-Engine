@@ -8,15 +8,17 @@ import Engine.Graphics;
 import Engine.Graphics.Core;
 import Engine.Graphics.Render.Predefined;
 import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 import Engine.Logging;
 import Engine.Reflect;
 
+using namespace hg::engine::render::legacy;
 using namespace hg::engine::render;
 using namespace hg;
 
 RenderPass::RenderPass(
 	mref<nmpt<const Renderer>> renderer_,
-	mref<uptr<graph::RuntimeGraph>> runtimeGraph_,
+	mref<uptr<graph::legacy::RuntimeGraph>> runtimeGraph_,
 	mref<smr<graphics::cache::LocalCacheCtrl>> localGeneralCache_,
 	mref<smr<graphics::memory::LocalPooledAllocator>> localDeviceAllocator_
 ) noexcept :
@@ -48,8 +50,8 @@ bool RenderPass::free() {
 	return true;
 }
 
-graph::ExecutionPass RenderPass::getExecutionPass() noexcept {
-	return graph::ExecutionPass {
+graph::legacy::ExecutionPass RenderPass::getExecutionPass() noexcept {
+	return graph::legacy::ExecutionPass {
 		_state.rootSymbolContext()
 	};
 }

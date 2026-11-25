@@ -15,6 +15,7 @@ import Engine.Graphics.Core;
 import Engine.Graphics.Render.Command;
 import Engine.Graphics.Render.Predefined;
 import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 import Engine.Graphics.Scene;
 import Engine.Graphics.Scene.Model;
 import Engine.Reflect;
@@ -34,7 +35,7 @@ using namespace hg;
 
 /**/
 
-void SkyBoxPass::setup(ref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void SkyBoxPass::setup(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 	SubPass::setup(symCtx_);
 }
 
@@ -61,16 +62,16 @@ void SkyBoxPass::destroy() noexcept {
 	_materialEffect.effect.reset();
 }
 
-void SkyBoxPass::declareTransforms(ref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void SkyBoxPass::declareTransforms(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 	symCtx_.registerImportSymbol(makeSceneColorSymbol(), &_resources.inOutSceneColor);
 	symCtx_.registerExportSymbol(makeSceneColorSymbol(), &_resources.inOutSceneColor);
 }
 
-void SkyBoxPass::declareInputs(ref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void SkyBoxPass::declareInputs(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 	symCtx_.registerImportSymbol(makeSceneDepthSymbol(), &_resources.inSceneDepth);
 }
 
-void SkyBoxPass::iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void SkyBoxPass::iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	if (_pass.empty()) {
 		_pass = build_test_pass();
@@ -114,7 +115,7 @@ void SkyBoxPass::resolve() noexcept {
 	}
 }
 
-void SkyBoxPass::execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void SkyBoxPass::execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	if (!_materialEffect.effect || !_compiled.pipeline) {
 		return;

@@ -4,9 +4,11 @@
 
 import Engine.Common;
 import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 
 using namespace hg;
 using namespace hg::engine::render::graph;
+using namespace hg::engine::render::graph::legacy;
 
 namespace RenderGraph {
 	namespace {

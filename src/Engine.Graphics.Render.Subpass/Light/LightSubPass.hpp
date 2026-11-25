@@ -3,7 +3,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
-import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 import Engine.Graphics.Scene.Model;
 #endif
 
@@ -13,7 +13,7 @@ namespace hg::engine::graphics {
 
 namespace hg::engine::render {
     class macro_novtable LightSubPassBase :
-        public SubPass { };
+        public graph::legacy::SubPass { };
 
     class macro_novtable LightSubPass :
         public LightSubPassBase {

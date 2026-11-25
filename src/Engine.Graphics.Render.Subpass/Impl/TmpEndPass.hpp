@@ -4,12 +4,12 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Graphics;
-import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 #endif
 
 namespace hg::engine::render {
 	class TmpEndPass :
-		public SubPass {
+		public graph::legacy::SubPass {
 	public:
 		TmpEndPass(vk::ImageLayout targetLayout_);
 
@@ -18,20 +18,20 @@ namespace hg::engine::render {
 		void* _tmpSignal;
 
 		struct Resources {
-			graph::Subscribed<graph::SymbolizedResource> inOutSceneColor;
+			graph::legacy::Subscribed<graph::legacy::SymbolizedResource> inOutSceneColor;
 		} _resources;
 
 	public:
 		void destroy() noexcept override;
 
 	public:
-		void declareTransforms(ref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+		void declareTransforms(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
 	public:
-		void iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+		void iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
 		void resolve() noexcept override;
 
-		void execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+		void execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 	};
 }

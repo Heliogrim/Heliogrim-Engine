@@ -6,12 +6,12 @@
 import Engine.Accel.Compile;
 import Engine.Accel.Pass;
 import Engine.Graphics;
-import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 #endif
 
 namespace hg::engine::render {
     class TmpBrdfIrradPass :
-        public SubPass {
+        public graph::legacy::SubPass {
     private:
         smr<graphics::Texture> _brdfIrrad;
         void* _tmpSignal;
@@ -24,20 +24,20 @@ namespace hg::engine::render {
         bool _stored = false;
 
         struct Resources {
-            graph::Observed<graph::SymbolizedResource> outBrdfIrradTexture;
+            graph::legacy::Observed<graph::legacy::SymbolizedResource> outBrdfIrradTexture;
         } _resources;
 
     public:
         void destroy() noexcept override;
 
     public:
-        void declareOutputs(ref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void declareOutputs(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
     public:
-        void iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
         void resolve() noexcept override;
 
-        void execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
     };
 }

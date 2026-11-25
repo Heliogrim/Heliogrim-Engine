@@ -1,0 +1,60 @@
+#pragma once
+
+#include "Node/Node.hpp"
+#include "Node/Runtime/AnchorNode.hpp"
+
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Common;
+import Engine.Graphics.RenderGraph;
+#endif
+
+namespace hg::engine::render::graph::legacy {
+    class CompileGraph {
+    public:
+        using this_type = CompileGraph;
+
+    private:
+        std::allocator<Node> _alloc;
+        smr<AnchorNode> _begin;
+        smr<AnchorNode> _end;
+
+    public:
+        CompileGraph();
+
+        CompileGraph(mref<smr<AnchorNode>> begin_, mref<smr<AnchorNode>> end_) noexcept;
+
+        CompileGraph(mref<this_type>) noexcept = delete;
+
+        CompileGraph(cref<this_type>) = delete;
+
+        ~CompileGraph();
+
+    public:
+        [[nodiscard]] nmpt<const AnchorNode> begin() const noexcept;
+
+        [[nodiscard]] smr<AnchorNode> begin();
+
+        [[nodiscard]] nmpt<const AnchorNode> end() const noexcept;
+
+        [[nodiscard]] smr<AnchorNode> end();
+
+    public:
+        void update(ref<Visitor> visitor_);
+
+        void reverse(ref<Visitor> visitor_);
+
+    private:
+        DenseSet<Provision> _expectedProvision;
+        DenseSet<Requirement> _expectedRequirement;
+
+    public:
+        bool addExpectedProvision(mref<Provision> expected_);
+
+        bool addExpectedRequirement(mref<Requirement> expected_);
+
+    public:
+        [[nodiscard]] std::span<const Provision> expectedProvision() const noexcept;
+
+        [[nodiscard, deprecated]] std::span<const Requirement> expectedRequirement() const noexcept;
+    };
+}

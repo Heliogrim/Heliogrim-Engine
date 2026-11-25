@@ -17,6 +17,7 @@ import Engine.Graphics.Render.Command;
 import Engine.Graphics.Render.Graph.Scene;
 import Engine.Graphics.Render.Predefined;
 import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 import Engine.Reflect;
 
 using namespace hg::engine::render;
@@ -50,15 +51,15 @@ void DepthPrePass::destroy() noexcept {
 	_effect.reset();
 }
 
-void DepthPrePass::declareInputs(ref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void DepthPrePass::declareInputs(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 	symCtx_.registerImportSymbol(makeSceneViewSymbol(), &_resources.inSceneView);
 }
 
-void DepthPrePass::declareOutputs(ref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void DepthPrePass::declareOutputs(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 	symCtx_.registerExportSymbol(makeSceneDepthSymbol(), &_resources.outSceneDepth);
 }
 
-void DepthPrePass::iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void DepthPrePass::iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	/*
 	assert(not _resources.inSceneView.empty());
@@ -95,7 +96,7 @@ void DepthPrePass::resolve() noexcept {
 	}
 }
 
-void DepthPrePass::execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void DepthPrePass::execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	assert(_effect);
 	assert(_compiled.pipeline);
