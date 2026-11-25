@@ -19,6 +19,7 @@ import Engine.Graphics.Loader;
 import Engine.Graphics.Render.Command;
 import Engine.Graphics.Render.Predefined;
 import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 import Engine.Graphics.Scene;
 import Engine.Graphics.Scene.Model;
 import Engine.Reflect;
@@ -91,7 +92,7 @@ void MatTestPass::destroy() noexcept {
 	_pass.reset();
 }
 
-void MatTestPass::declareTransforms(ref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void MatTestPass::declareTransforms(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 	MeshSubPass::declareTransforms(symCtx_);
 
 	symCtx_.registerImportSymbol(makeSceneColorSymbol(), &_resources.inOutSceneColor);
@@ -101,7 +102,7 @@ void MatTestPass::declareTransforms(ref<graph::ScopedSymbolContext> symCtx_) noe
 	symCtx_.registerExportSymbol(makeSceneDepthSymbol(), &_resources.inOutDepthBuffer);
 }
 
-void MatTestPass::iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void MatTestPass::iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	if (_pass.empty()) {
 		_pass = build_test_pass();
@@ -170,7 +171,7 @@ void MatTestPass::resolve() noexcept {
 	}
 }
 
-void MatTestPass::execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void MatTestPass::execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	if (_batches.empty()) {
 		return;

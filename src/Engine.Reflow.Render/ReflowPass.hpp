@@ -7,7 +7,7 @@ import Engine.Accel.Compile;
 import Engine.Accel.Pass;
 import Engine.Common;
 import Engine.Graphics;
-import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 #endif
 
 namespace hg::engine::reflow {
@@ -54,7 +54,7 @@ namespace hg::engine::reflow::render {
 	/**/
 
 	class ReflowPass final :
-		public engine::render::SubPass {
+		public engine::render::graph::legacy::SubPass {
 	public:
 		using this_type = ReflowPass;
 
@@ -86,11 +86,11 @@ namespace hg::engine::reflow::render {
 		uptr<engine::render::cmd::NativeBatch> _nativeBatch;
 
 	public:
-		void iterate(cref<engine::render::graph::ScopedSymbolContext> symCtx_) noexcept override;
+		void iterate(cref<engine::render::graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
 		void resolve() noexcept override;
 
-		void execute(cref<engine::render::graph::ScopedSymbolContext> symCtx_) noexcept override;
+		void execute(cref<engine::render::graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
 	private:
 		void ensureDefaultImage();

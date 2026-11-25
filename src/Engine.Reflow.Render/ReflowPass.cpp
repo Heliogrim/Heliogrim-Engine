@@ -24,6 +24,7 @@ import Engine.Graphics.Loader;
 import Engine.Graphics.Render.Command;
 import Engine.Graphics.Render.Predefined;
 import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 import Engine.Graphics.Scene;
 import Engine.Reflect;
 import Engine.Reflow;
@@ -56,7 +57,7 @@ render::ReflowPass::ReflowPass() = default;
 render::ReflowPass::~ReflowPass() = default;
 
 void render::ReflowPass::destroy() noexcept {
-	SubPass::destroy();
+	engine::render::graph::legacy::SubPass::destroy();
 
 	const auto device = engine::Graphics::get()->getCurrentDevice();
 	device->vkDevice().destroySemaphore(std::exchange(_tmpSignal, nullptr));
@@ -92,7 +93,7 @@ void render::ReflowPass::destroy() noexcept {
 	_graphicsPass.reset();
 }
 
-void render::ReflowPass::iterate(cref<engine::render::graph::ScopedSymbolContext> symCtx_) noexcept {
+void render::ReflowPass::iterate(cref<engine::render::graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	ensureGraphicsPass();
 
@@ -128,7 +129,7 @@ void render::ReflowPass::resolve() noexcept {
 	}
 }
 
-void render::ReflowPass::execute(cref<engine::render::graph::ScopedSymbolContext> symCtx_) noexcept {
+void render::ReflowPass::execute(cref<engine::render::graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	const auto sceneColor = symCtx_.getExportSymbol(makeSceneColorSymbol());
 	const auto sceneColorRes = sceneColor->load<smr<graphics::TextureLikeObject>>();

@@ -5,12 +5,12 @@ import Engine.Accel.Compile;
 import Engine.Accel.Effect;
 import Engine.Accel.Pass;
 import Engine.Graphics;
-import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 #endif
 
 namespace hg::engine::render {
     class PostProcessPass :
-        public SubPass {
+        public graph::legacy::SubPass {
     private:
         smr<const accel::AccelerationEffect> _effect;
         smr<const accel::GraphicsPass> _pass;
@@ -22,20 +22,20 @@ namespace hg::engine::render {
         vk::Semaphore _tmpSignal;
 
         struct Resources {
-            graph::Subscribed<graph::SymbolizedResource> inOutSceneColor;
+            graph::legacy::Subscribed<graph::legacy::SymbolizedResource> inOutSceneColor;
         } _resources;
 
     public:
         void destroy() noexcept override;
 
     public:
-        void declareTransforms(ref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void declareTransforms(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
     public:
-        void iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
         void resolve() noexcept override;
 
-        void execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
     };
 }

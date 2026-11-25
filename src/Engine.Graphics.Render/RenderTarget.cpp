@@ -9,6 +9,7 @@ import Engine.Graphics.Render.Predefined;
 import Engine.Graphics.Scene;
 import Engine.Logging;
 
+using namespace hg::engine::render::legacy;
 using namespace hg::engine::render;
 using namespace hg::engine::graphics;
 using namespace hg;
@@ -25,7 +26,7 @@ using namespace hg;
 
 /**/
 
-RenderTarget::RenderTarget(mref<sptr<Device>> device_, const nmpt<const render::Renderer> renderer_) :
+RenderTarget::RenderTarget(mref<sptr<Device>> device_, const nmpt<const render::legacy::Renderer> renderer_) :
 	_device(std::move(device_)),
 	_renderer(renderer_),
 	_sceneView(),

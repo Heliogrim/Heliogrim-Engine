@@ -6,7 +6,7 @@ import Engine.Graphics.Render;
 
 namespace hg::editor::render {
 	class EditorRenderer :
-		public ::hg::engine::render::Renderer {
+		public ::hg::engine::render::legacy::Renderer {
 	public:
 		using this_type = EditorRenderer;
 
@@ -19,6 +19,6 @@ namespace hg::editor::render {
 		~EditorRenderer() noexcept override;
 
 	private:
-		[[nodiscard]] static uptr<engine::render::graph::CompileGraph> makeCompileGraph() noexcept;
+		[[nodiscard]] static uptr<engine::render::graph::legacy::CompileGraph> makeCompileGraph() noexcept;
 	};
 }

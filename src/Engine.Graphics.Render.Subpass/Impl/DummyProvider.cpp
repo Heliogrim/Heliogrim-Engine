@@ -13,6 +13,7 @@ import Engine.Graphics.Core;
 import Engine.Graphics.Render.Command;
 import Engine.Graphics.Render.Predefined;
 import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 import Engine.Reflect;
 
 using namespace hg::engine::render;
@@ -31,15 +32,15 @@ void DummyProvider::destroy() noexcept {
 	_depthTexture.reset();
 }
 
-void DummyProvider::declareOutputs(ref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void DummyProvider::declareOutputs(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 	symCtx_.registerExposeSymbol(makeSceneDepthSymbol(), &_resources.outDepthTexture);
 }
 
-void DummyProvider::iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept {}
+void DummyProvider::iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {}
 
 void DummyProvider::resolve() noexcept {}
 
-void DummyProvider::execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
+void DummyProvider::execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept {
 
 	auto sceneColor = symCtx_.getExportSymbol(makeSceneColorSymbol());
 	const auto& sceneColorTex = sceneColor->load<smr<const TextureLikeObject>, graph::TextureDescription>();
@@ -160,8 +161,8 @@ void DummyProvider::execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept {
 		}
 
 		/**/
-		const_cast<ref<graph::ScopedSymbolContext>>(symCtx_).eraseExposedSymbol(makeSceneDepthSymbol());
-		const_cast<ref<graph::ScopedSymbolContext>>(symCtx_).exposeSymbol(
+		const_cast<ref<graph::legacy::ScopedSymbolContext>>(symCtx_).eraseExposedSymbol(makeSceneDepthSymbol());
+		const_cast<ref<graph::legacy::ScopedSymbolContext>>(symCtx_).exposeSymbol(
 			makeSceneDepthSymbol(),
 			_resources.outDepthTexture.obj()
 		);

@@ -6,7 +6,7 @@
 import Engine.Accel.Compile;
 import Engine.Accel.Effect;
 import Engine.Accel.Pass;
-import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 #endif
 
 namespace hg::engine::render {
@@ -20,23 +20,23 @@ namespace hg::engine::render {
         vk::Semaphore _tmpSignal;
 
         struct Resources {
-            graph::Subscribed<graph::SymbolizedResource> sceneColor;
-            graph::Subscribed<graph::SymbolizedResource> trDepthBuffer;
+            graph::legacy::Subscribed<graph::legacy::SymbolizedResource> sceneColor;
+            graph::legacy::Subscribed<graph::legacy::SymbolizedResource> trDepthBuffer;
         } _resources;
 
     public:
         void destroy() noexcept override;
 
     public:
-        void declareTransforms(ref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void declareTransforms(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
-        void declareOutputs(ref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void declareOutputs(ref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
     public:
-        void iterate(cref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void iterate(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
 
         void resolve() noexcept override;
 
-        void execute(cref<graph::ScopedSymbolContext> symCtx_) noexcept override;
+        void execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexcept override;
     };
 }

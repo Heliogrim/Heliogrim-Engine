@@ -7,7 +7,7 @@ import Engine.Accel.Pipeline;
 import Engine.Asserts;
 import Engine.Core;
 import Engine.Graphics.Core;
-import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Legacy;
 import Engine.Logging;
 import std;
 
@@ -298,7 +298,7 @@ void driver::vk::VkScopedResourceTable::updateSets(
 	ref<Vector<_::VkDescriptorSet>> descriptorSets_
 ) {
 
-	using DescriptorWriter = engine::render::graph::VkDescriptorWriter;
+	using DescriptorWriter = engine::render::graph::legacy::VkDescriptorWriter;
 
 	const auto device = engine::Graphics::get()->getCurrentDevice()->vkDevice();
 	auto writer = DescriptorWriter { nullptr };
