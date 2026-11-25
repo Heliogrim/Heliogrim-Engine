@@ -15,36 +15,37 @@ namespace {
 		const auto split = splitAt(decl_, decl_.passes[left_].scope, decl_.passes[right_].scope);
 		return split.has_value() && decl_.branchings[*split].diverge;
 	}
+}
 
-	/** reach[a][b]: b depends on a over ordering edges. */
-	[[nodiscard]] Vector<Vector<bool>> reachability(ref<const ExpandedGraph> graph_) {
-		const auto& decl = graph_.declaration;
-		const auto count = decl.passes.size();
-		Vector<Vector<u32>> next(count);
-		for (const auto& edge : edges(graph_)) {
-			const auto& to = decl.passes[edge.to.index];
-			const bool readsFrom = std::ranges::any_of(
-				to.reads,
-				[&](const auto& read_) { return std::ranges::contains(decl.passes[edge.from.index].writes, read_.version, &DeclaredAccess::version); }
-			);
-			// A write-after-read only orders siblings when `to` writes the version right after the one `from` reads.
-			const bool fromReads = std::ranges::any_of(
-				decl.passes[edge.from.index].reads,
-				[&](const auto& read_) {
-					return read_.version.handle == edge.resource &&
-						std::ranges::contains(to.writes, Version { read_.version.handle, read_.version.n + 1u }, &DeclaredAccess::version);
-				}
-			);
-			// Version order between sibling writers is declaration order, not a dependency.
-			if (inDiverge(decl, edge.from.index, edge.to.index) && not readsFrom && not fromReads) {
-				continue;
+Vector<Vector<bool>> hg::engine::render::graph::reachability(ref<const ExpandedGraph> graph_) {
+	const auto& decl = graph_.declaration;
+	const auto count = decl.passes.size();
+	Vector<Vector<u32>> next(count);
+	for (const auto& edge : edges(graph_)) {
+		const auto& to = decl.passes[edge.to.index];
+		const bool readsFrom = std::ranges::any_of(
+			to.reads,
+			[&](const auto& read_) { return std::ranges::contains(decl.passes[edge.from.index].writes, read_.version, &DeclaredAccess::version); }
+		);
+		// A write-after-read only orders siblings when `to` writes the version right after the one `from` reads.
+		const bool fromReads = std::ranges::any_of(
+			decl.passes[edge.from.index].reads,
+			[&](const auto& read_) {
+				return read_.version.handle == edge.resource &&
+					std::ranges::contains(to.writes, Version { read_.version.handle, read_.version.n + 1u }, &DeclaredAccess::version);
 			}
-			next[edge.from.index].push_back(edge.to.index);
+		);
+		// Version order between sibling writers is declaration order, not a dependency.
+		if (inDiverge(decl, edge.from.index, edge.to.index) && not readsFrom && not fromReads) {
+			continue;
 		}
-
-		return reachClosure(next);
+		next[edge.from.index].push_back(edge.to.index);
 	}
 
+	return reachClosure(next);
+}
+
+namespace {
 	[[nodiscard]] bool isWrite(ref<const DeclaredPass> pass_, ref<const DeclaredAccess> access_) {
 		return std::ranges::any_of(pass_.writes, [&](const auto& write_) { return &write_ == &access_; });
 	}

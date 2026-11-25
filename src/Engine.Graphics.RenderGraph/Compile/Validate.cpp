@@ -1,6 +1,7 @@
 #include "Validate.hpp"
 
 #include "Order.hpp"
+#include "Zones.hpp"
 
 import Engine.Diagnostics;
 import std;
@@ -143,9 +144,11 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 		);
 	}
 
+	const auto reach = reachability(graph_);
 	for (u32 left = 0u; left < decl.passes.size(); ++left) {
 		for (u32 right = left + 1u; right < decl.passes.size(); ++right) {
-			if (not unordered(decl, decl.passes[left].scope, decl.passes[right].scope)) {
+			// A version one branch reads from the other orders the writers.
+			if (not unordered(decl, decl.passes[left].scope, decl.passes[right].scope) || reach[left][right] || reach[right][left]) {
 				continue;
 			}
 			for (const auto& write : decl.passes[right].writes) {
