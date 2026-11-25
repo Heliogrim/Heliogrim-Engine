@@ -146,3 +146,14 @@ Opt<StageOutput> AccelerationEffect::getLastOutputFor(cref<lang::Symbol> symbol_
 
 	return None;
 }
+
+Vector<lang::ir::InterfaceDesc> engine::accel::describeInterfaces(ref<const AccelerationEffect> effect_) {
+	auto interfaces = Vector<lang::ir::InterfaceDesc> {};
+	interfaces.reserve(effect_.getStages().size());
+	for (const auto& stage : effect_.getStages()) {
+		const auto intermediate = stage->getIntermediate();
+		interfaces.push_back(intermediate != nullptr ? intermediate->interface : lang::ir::InterfaceDesc {});
+	}
+
+	return interfaces;
+}

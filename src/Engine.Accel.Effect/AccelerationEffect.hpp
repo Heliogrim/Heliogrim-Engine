@@ -57,4 +57,7 @@ namespace hg::engine::accel {
 
 		[[nodiscard]] Opt<StageOutput> getLastOutputFor(cref<lang::Symbol> symbol_) const noexcept;
 	};
+
+	/* one interface per stage, in stage order; a stage without intermediate yields a default `InterfaceDesc` */
+	[[nodiscard]] Vector<lang::ir::InterfaceDesc> describeInterfaces(ref<const AccelerationEffect> effect_);
 }

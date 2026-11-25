@@ -20,7 +20,7 @@ Vector<ir::InterfaceEntry> ir::computeInterface(ref<const Module> mod_) {
 			InterfaceEntry {
 				binding.id, binding.type, binding.mode, binding.bindClass, binding.implicit, binding.input, binding.arrayed,
 				describeType(mod_.types, binding.type), binding.patch,
-				located ? diag::Location { spanIn(mod_, binding.loc) } : diag::Location {}
+				located ? diag::Location { spanIn(mod_, binding.loc) } : diag::Location {}, storageAccessOf(binding)
 			}
 		);
 	}
@@ -33,6 +33,22 @@ Vector<ir::InterfaceEntry> ir::computeInterface(ref<const Module> mod_) {
 		}
 	);
 	return entries;
+}
+
+ir::StorageAccess ir::storageAccessOf(ref<const BindingDecl> binding_) noexcept {
+	const auto storageBuffer = binding_.bindClass == BindClass::eStorageBuffer;
+	if (not storageBuffer && binding_.bindClass != BindClass::eStorageImage) {
+		return StorageAccess::eNone;
+	}
+
+	switch (binding_.access) {
+		// as GLSL: a `read` storage buffer is read-only only as an input, an output with default access stays writable
+		case Access::eRead: return storageBuffer && not binding_.input ? StorageAccess::eReadWrite : StorageAccess::eReadOnly;
+		case Access::eWrite: return StorageAccess::eWriteOnly;
+		case Access::eReadWrite: return StorageAccess::eReadWrite;
+	}
+
+	return StorageAccess::eReadWrite;
 }
 
 ir::InterfaceDesc ir::describeInterface(ref<const Module> mod_) {
