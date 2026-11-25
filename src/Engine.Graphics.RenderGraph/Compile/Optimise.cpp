@@ -1,5 +1,6 @@
 #include "Optimise.hpp"
 
+#include "Barriers.hpp"
 #include "Order.hpp"
 
 import Engine.Graphics;
@@ -35,32 +36,6 @@ namespace {
 			return layoutChanges * layoutChangeWeight + attachmentSwitches * attachmentSwitchWeight;
 		}
 	};
-
-	// shortcut: coarse access-to-layout mapping local to the reorder rule, Task 7 owns the real layout table.
-	vk::ImageLayout layoutOf(const AccessFlags access_) {
-		if (access_ & Access::eColorWrite) {
-			return vk::ImageLayout::eColorAttachmentOptimal;
-		}
-		if (access_ & Access::eDepthWrite) {
-			return vk::ImageLayout::eDepthStencilAttachmentOptimal;
-		}
-		if (access_ & Access::eDepthRead) {
-			return vk::ImageLayout::eDepthStencilReadOnlyOptimal;
-		}
-		if (access_ & Access::eSampled) {
-			return vk::ImageLayout::eShaderReadOnlyOptimal;
-		}
-		if (access_ & Access::eTransferSrc) {
-			return vk::ImageLayout::eTransferSrcOptimal;
-		}
-		if (access_ & Access::eTransferDst) {
-			return vk::ImageLayout::eTransferDstOptimal;
-		}
-		if (access_ & Access::ePresent) {
-			return vk::ImageLayout::ePresentSrcKHR;
-		}
-		return vk::ImageLayout::eGeneral;
-	}
 
 	Facts factsOf(ref<const DeclaredPass> pass_) {
 		Facts facts { .layouts = {}, .attachments = {}, .graphics = pass_.kind == PassKind::eGraphics };

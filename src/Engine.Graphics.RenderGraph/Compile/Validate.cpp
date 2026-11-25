@@ -180,6 +180,15 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 				).at(locate(resource.where))
 			);
 		}
+		if (resource.lifetime != Lifetime::eTransient && not resource.resting.has_value()) {
+			diags.push_back(
+				diag::Diagnostic::error(
+					codes::rg("missing-resting-state"),
+					std::format("resource '{}' outlives the frame but declares no resting state", resource.name)
+				).at(locate(resource.where))
+				.note("declare the layout and access the resource rests in between frames")
+			);
+		}
 	}
 	return diags;
 }
