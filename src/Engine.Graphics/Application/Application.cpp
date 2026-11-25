@@ -36,7 +36,7 @@ ref<Application::this_type> Application::operator=(mref<Application> other_) noe
 	return *this;
 }
 
-void Application::setup(const bool headless_) {
+void Application::setup(const bool headless_, const ptr<const void> instanceNext_) {
 
 	SCOPED_STOPWATCH
 
@@ -69,6 +69,24 @@ void Application::setup(const bool headless_) {
 	// Extensions
 	auto extensions = getExtensions();
 
+	// Chained validation features are only legal with the instance extension; skip it where the layer is missing
+	const auto hasFeatures {
+		instanceNext_ != nullptr &&
+		static_cast<ptr<const VkBaseInStructure>>(instanceNext_)->sType == VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT
+	};
+	const auto hasLayer = std::ranges::any_of(vl, [](const auto& layer_) {
+		return std::string_view { layer_.layerName } == "VK_LAYER_KHRONOS_validation";
+	});
+	bool featuresAppended = false;
+	// The extension is provided by the layer, so the global list does not carry it
+	if (hasFeatures && hasLayer && std::ranges::any_of(
+		vk::enumerateInstanceExtensionProperties(std::string { "VK_LAYER_KHRONOS_validation" }),
+		[](const auto& ext_) { return std::string_view { ext_.extensionName.data() } == VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME; }
+	)) {
+		extensions.push_back(VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME);
+		featuresAppended = true;
+	}
+
 	// Application
 	vk::ApplicationInfo appInfo {
 		"Project Game - Vulkan C++",
@@ -85,7 +103,9 @@ void Application::setup(const bool headless_) {
 		UINT32_T(_validation.size()),
 		_validation.data(),
 		UINT32_T(extensions.size()),
-		extensions.data()
+		extensions.data(),
+		// A skipped validation-features head keeps the rest of the caller's chain
+		(hasFeatures && not featuresAppended) ? static_cast<ptr<const VkBaseInStructure>>(instanceNext_)->pNext : instanceNext_
 	};
 
 	try {
