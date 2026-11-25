@@ -28,14 +28,14 @@ Opt<u32> hg::engine::render::graph::splitAt(
 	return None;
 }
 
+bool hg::engine::render::graph::exclusive(ref<const Declaration> declaration_, const u32 left_, const u32 right_) {
+	const auto split = splitAt(declaration_, declaration_.passes[left_].scope, declaration_.passes[right_].scope);
+	return split.has_value() && not declaration_.branchings[*split].diverge;
+}
+
 Vector<Edge> hg::engine::render::graph::edges(ref<const ExpandedGraph> graph_) {
 	const auto& decl = graph_.declaration;
 	const auto& passes = decl.passes;
-	// Branches of one switch never run in the same frame, so nothing orders them.
-	const auto exclusive = [&](const u32 left_, const u32 right_) {
-		const auto split = splitAt(decl, passes[left_].scope, passes[right_].scope);
-		return split.has_value() && not decl.branchings[*split].diverge;
-	};
 	const auto writerOf = [&](const Version version_) -> Opt<u32> {
 		for (u32 idx = 0u; idx < passes.size(); ++idx) {
 			if (std::ranges::contains(passes[idx].writes, version_, &DeclaredAccess::version)) {
@@ -48,7 +48,7 @@ Vector<Edge> hg::engine::render::graph::edges(ref<const ExpandedGraph> graph_) {
 	Vector<Edge> result {};
 	for (u32 idx = 0u; idx < passes.size(); ++idx) {
 		for (const auto& read : passes[idx].reads) {
-			if (const auto writer = writerOf(read.version); writer.has_value() && *writer != idx && not exclusive(*writer, idx)) {
+			if (const auto writer = writerOf(read.version); writer.has_value() && *writer != idx && not exclusive(decl, *writer, idx)) {
 				result.push_back(Edge { { *writer }, { idx }, read.version.handle });
 			}
 		}
@@ -58,12 +58,12 @@ Vector<Edge> hg::engine::render::graph::edges(ref<const ExpandedGraph> graph_) {
 			for (u32 n = write.version.n; n-- > 0u;) {
 				const Version prior { write.version.handle, n };
 				for (u32 reader = 0u; reader < passes.size(); ++reader) {
-					if (reader != idx && not exclusive(reader, idx) && std::ranges::contains(passes[reader].reads, prior, &DeclaredAccess::version)) {
+					if (reader != idx && not exclusive(decl, reader, idx) && std::ranges::contains(passes[reader].reads, prior, &DeclaredAccess::version)) {
 						result.push_back(Edge { { reader }, { idx }, prior.handle });
 					}
 				}
 				const auto writer = writerOf(prior);
-				if (not writer.has_value() || *writer == idx || not exclusive(*writer, idx)) {
+				if (not writer.has_value() || *writer == idx || not exclusive(decl, *writer, idx)) {
 					if (writer.has_value() && *writer != idx) {
 						result.push_back(Edge { { *writer }, { idx }, prior.handle });
 					}
