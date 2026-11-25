@@ -1,0 +1,118 @@
+#include "PassBuilder.hpp"
+
+import Engine.Diagnostics;
+import std;
+
+using namespace hg::engine::render::graph;
+using namespace hg;
+
+PassBuilder::PassBuilder(ref<Declaration> declaration_, const PassHandle pass_) noexcept :
+	_declaration(std::addressof(declaration_)),
+	_pass(pass_) {}
+
+ref<DeclaredPass> PassBuilder::declared() const noexcept {
+	return _declaration->passes[_pass.index];
+}
+
+void PassBuilder::rejectTransientOutput(ref<const DeclaredAccess> write_) const {
+	const auto& pass = declared();
+	const auto& resource = _declaration->resources[write_.view.handle.index];
+	if (pass.runs == RunPolicy::eEveryFrame || resource.lifetime != Lifetime::eTransient) {
+		return;
+	}
+
+	_declaration->diagnostics.emplace_back(
+		diag::Diagnostic::error(
+			codes::rg("run-policy-transient-output"),
+			std::format("pass '{}' may skip frames but writes transient resource '{}'", pass.name, resource.name)
+		)
+		.at(locate(write_.where))
+		.note("run policies other than every-frame need persistent, history or imported outputs")
+	);
+}
+
+PassHandle PassBuilder::handle() const noexcept {
+	return _pass;
+}
+
+ref<PassBuilder> PassBuilder::kind(PassKind kind_) {
+	declared().kind = kind_;
+	return *this;
+}
+
+ref<PassBuilder> PassBuilder::effect(EffectRef effect_) {
+	declared().effect = std::move(effect_);
+	return *this;
+}
+
+ref<PassBuilder> PassBuilder::reads(const ResourceView view_, const AccessFlags access_, const std::source_location where_) {
+	// A pass reads what existed before its own writes, whatever order the calls come in.
+	auto& pass = declared();
+	const auto own = std::ranges::find(pass.writes, view_.handle, [](const auto& write_) { return write_.view.handle; });
+	const u32 n = own != pass.writes.end() ? own->version.n - 1u : _declaration->resources[view_.handle.index].versions;
+	pass.reads.emplace_back(view_, Version { view_.handle, n }, access_, where_);
+	return *this;
+}
+
+ref<PassBuilder> PassBuilder::reads(const ResourceHandle handle_, const AccessFlags access_, const std::source_location where_) {
+	return reads(whole(handle_), access_, where_);
+}
+
+ref<PassBuilder> PassBuilder::reads(const Version version_, const AccessFlags access_, const std::source_location where_) {
+	declared().reads.emplace_back(whole(version_.handle), version_, access_, where_);
+	return *this;
+}
+
+Written PassBuilder::writes(const ResourceView view_, const AccessFlags access_, const std::source_location where_) {
+	const Version next { view_.handle, ++_declaration->resources[view_.handle.index].versions };
+	const auto& write = declared().writes.emplace_back(view_, next, access_, where_);
+	rejectTransientOutput(write);
+	return Written { next, *this };
+}
+
+Written PassBuilder::writes(const ResourceHandle handle_, const AccessFlags access_, const std::source_location where_) {
+	return writes(whole(handle_), access_, where_);
+}
+
+ref<PassBuilder> PassBuilder::bind(const StringView id_, const ResourceView view_, const std::source_location where_) {
+	declared().binds.emplace_back(String { id_ }, view_, where_);
+	return *this;
+}
+
+ref<PassBuilder> PassBuilder::bind(const StringView id_, const ResourceHandle handle_, const std::source_location where_) {
+	return bind(id_, whole(handle_), where_);
+}
+
+ref<PassBuilder> PassBuilder::runs(const RunPolicy policy_, Opt<ResourceHandle> trigger_, const std::source_location where_) {
+	auto& pass = declared();
+	pass.runs = policy_;
+	pass.trigger = trigger_;
+	for (const auto& write : pass.writes) {
+		rejectTransientOutput(DeclaredAccess { write.view, write.version, write.access, where_ });
+	}
+	return *this;
+}
+
+ref<PassBuilder> PassBuilder::queueHint(QueueHint hint_) {
+	declared().queue = hint_;
+	return *this;
+}
+
+ref<PassBuilder> PassBuilder::in(const SlotId slot_, const std::source_location where_) {
+	declared().placements.emplace_back(slot_, Placement::eIn, where_);
+	return *this;
+}
+
+ref<PassBuilder> PassBuilder::before(const SlotId slot_, const std::source_location where_) {
+	declared().placements.emplace_back(slot_, Placement::eBefore, where_);
+	return *this;
+}
+
+ref<PassBuilder> PassBuilder::after(const SlotId slot_, const std::source_location where_) {
+	declared().placements.emplace_back(slot_, Placement::eAfter, where_);
+	return *this;
+}
+
+PassBuilder Written::pass() const noexcept {
+	return owner;
+}
