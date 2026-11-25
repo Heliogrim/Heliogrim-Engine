@@ -1,0 +1,178 @@
+#pragma once
+
+#include "../Vocabulary/Access.hpp"
+#include "../Vocabulary/FeatureId.hpp"
+#include "../Vocabulary/GraphPolicy.hpp"
+#include "../Vocabulary/Lifetime.hpp"
+#include "../Vocabulary/PassKind.hpp"
+#include "../Vocabulary/ResourceDesc.hpp"
+#include "../Vocabulary/Unwritten.hpp"
+
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Accel.Effect;
+import Engine.Common;
+import Engine.Diagnostics;
+import std;
+#endif
+
+namespace hg::engine::render::graph {
+	namespace codes {
+		/* shortcut: placeholder numbers until Task 4 registers the RG range, renumber there */
+		inline constexpr diag::DiagnosticCodeInfo table[] = {
+			{ { { { "RG" } }, 1 }, "duplicate-provider", "two registered blocks provide the same feature" },
+			{ { { { "RG" } }, 2 }, "previous-not-history", "previous() names a resource that is not a history resource" },
+			{ { { { "RG" } }, 3 }, "run-policy-transient-output", "a pass that may skip frames writes a transient resource" },
+		};
+
+		consteval ref<const diag::DiagnosticCodeInfo> rg(const StringView key_) {
+			return diag::findCode(table, key_);
+		}
+	}
+
+	[[nodiscard]] diag::Location locate(const std::source_location& where_);
+
+	/**/
+
+	struct PassHandle {
+		u32 index;
+
+		[[nodiscard]] bool operator==(const PassHandle&) const noexcept = default;
+	};
+
+	/** Build through `slot()`: the name is non-owning. */
+	struct SlotId {
+		StringView name;
+
+		[[nodiscard]] bool operator==(const SlotId&) const noexcept = default;
+	};
+
+	/**
+	 * Interns the name, so the returned id stays valid after the caller's characters are gone.
+	 */
+	[[nodiscard]] SlotId slot(StringView name_);
+
+	using EffectRef = smr<const accel::AccelerationEffect>;
+
+	enum class QueueHint : u8 {
+		eGraphics,
+		eCompute,
+		eTransfer
+	};
+
+	/**
+	 * Type-erased pass body; the core stays device-free, so the body type is only constructed through its factory.
+	 */
+	using ErasedBody = uptr<void, void (*)(ptr<void>)>;
+	using BodyFactory = ErasedBody (*)();
+
+	/** Base of the bodies a device layer executes; the erased pointer of a derived body points at this base. */
+	class BodyBase {
+	public:
+		virtual ~BodyBase() = default;
+	};
+
+	/** A body type that does not derive `BodyBase` has nothing to execute: the erased body is null. */
+	template <class Body_>
+	[[nodiscard]] ErasedBody makeBody() {
+		if constexpr (std::derived_from<Body_, BodyBase>) {
+			return ErasedBody { static_cast<ptr<BodyBase>>(new Body_ {}), [](ptr<void> body_) { delete static_cast<ptr<BodyBase>>(body_); } };
+		} else {
+			return ErasedBody { nullptr, nullptr };
+		}
+	}
+
+	/** One branch of a switch or diverge. */
+	struct BranchRef {
+		u32 branching;
+		u32 branch;
+	};
+
+	struct DeclaredResource {
+		String name;
+		ResourceDesc desc;
+		Lifetime lifetime;
+		Unwritten unwritten;
+		Opt<RestingState> resting;
+		Opt<BranchRef> scope;
+		/* number of writes declared so far, the latest version */
+		u32 versions;
+		std::source_location where;
+	};
+
+	/** Version `n == 0` is the content at frame start: last frame's final version for history resources. */
+	struct DeclaredAccess {
+		ResourceView view;
+		Version version;
+		AccessFlags access;
+		std::source_location where;
+	};
+
+	struct DeclaredBind {
+		String id;
+		ResourceView view;
+		std::source_location where;
+	};
+
+	enum class Placement : u8 {
+		eIn,
+		eBefore,
+		eAfter
+	};
+
+	struct DeclaredPlacement {
+		SlotId slot {};
+		Placement placement {};
+		std::source_location where;
+	};
+
+	struct DeclaredPass {
+		String name;
+		BodyFactory body;
+		PassKind kind;
+		EffectRef effect;
+		Vector<DeclaredAccess> reads;
+		Vector<DeclaredAccess> writes;
+		Vector<DeclaredBind> binds;
+		RunPolicy runs;
+		Opt<ResourceHandle> trigger;
+		QueueHint queue;
+		Vector<DeclaredPlacement> placements;
+		Opt<BranchRef> scope;
+		std::source_location where;
+	};
+
+	/** A switch (one branch runs) or a diverge (all branches run, unordered). */
+	struct DeclaredBranching {
+		String name;
+		bool diverge;
+		u32 branches;
+		Opt<BranchRef> scope;
+		std::source_location where;
+	};
+
+	struct DeclaredHostTask {
+		String name;
+		Vector<ResourceHandle> writes;
+		std::source_location where;
+	};
+
+	struct DeclaredContribution {
+		SlotId slot {};
+		ResourceHandle resource {};
+		std::source_location where;
+	};
+
+	/**
+	 * Plain data a block declares into; read edges are the versions each access records.
+	 */
+	struct Declaration {
+		Vector<FeatureId> provides;
+		Vector<FeatureId> requires_;
+		Vector<DeclaredResource> resources;
+		Vector<DeclaredPass> passes;
+		Vector<DeclaredBranching> branchings;
+		Vector<DeclaredHostTask> hostTasks;
+		Vector<DeclaredContribution> contributions;
+		Vector<diag::Diagnostic> diagnostics;
+	};
+}
