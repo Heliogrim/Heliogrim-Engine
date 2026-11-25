@@ -1,5 +1,7 @@
 #include "Validate.hpp"
 
+#include "Order.hpp"
+
 import Engine.Diagnostics;
 import std;
 
@@ -26,6 +28,26 @@ namespace {
 			const auto& branching = decl_.branchings[branch.branching];
 			if (branching.diverge || within(decl_, reader_.scope, branch)) {
 				continue;
+			}
+			// A pre-switch version, written in-frame before the switch, passes through the branches that skip the write.
+			const auto readerAt = static_cast<u32>(&reader_ - decl_.passes.data());
+			const auto writerAt = static_cast<u32>(&writer_ - decl_.passes.data());
+			const bool before = std::ranges::any_of(
+				std::views::iota(0u, writerAt),
+				[&](const u32 idx_) {
+					const auto& pass = decl_.passes[idx_];
+					const bool inSwitch = std::ranges::any_of(
+						branchesOf(decl_, pass.scope),
+						[&](const auto& ref_) { return ref_.branching == branch.branching; }
+					);
+					// A writer inside an earlier switch only counts once that switch writes it in every branch.
+					return not inSwitch && not exclusive(decl_, idx_, readerAt) &&
+						std::ranges::contains(pass.writes, handle_, [](const auto& write_) { return write_.view.handle; }) &&
+						reachesEveryPath(decl_, idx_, readerAt, handle_);
+				}
+			);
+			if (before) {
+				return None;
 			}
 			for (u32 idx = 0u; idx < branching.branches; ++idx) {
 				const auto covers = std::ranges::any_of(
@@ -55,16 +77,19 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 	for (const auto& pass : decl.passes) {
 		for (const auto& read : pass.reads) {
 			const auto& resource = decl.resources[read.version.handle.index];
-			if (resource.lifetime != Lifetime::eTransient || resource.unwritten != Unwritten::eError || hostWritten(read.version.handle)) {
+			// Persistent and history reads after a partial switch need eKeepLast (D5); imports always hold content.
+			if (resource.lifetime == Lifetime::eImported || resource.unwritten != Unwritten::eError || hostWritten(read.version.handle)) {
 				continue;
 			}
 			if (read.version.n != 0u) {
-				const auto writer = std::ranges::find_if(
-					decl.passes,
-					[&](const auto& pass_) { return std::ranges::contains(pass_.writes, read.version, &DeclaredAccess::version); }
-				);
-				const auto partial = writer != decl.passes.end() ? partialSwitch(decl, pass, *writer, read.version.handle) : Opt<BranchRef> {};
-				if (partial.has_value()) {
+				for (const auto& writer : decl.passes) {
+					if (not std::ranges::contains(writer.writes, read.version, &DeclaredAccess::version)) {
+						continue;
+					}
+					const auto partial = partialSwitch(decl, pass, writer, read.version.handle);
+					if (not partial.has_value()) {
+						continue;
+					}
 					diags.push_back(
 						diag::Diagnostic::error(
 							codes::rg("read-without-writer"),
@@ -74,10 +99,18 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 								resource.name,
 								decl.branchings[partial->branching].name
 							)
-						).at(locate(read.where)).label(locate(writer->where), "written only in this branch")
-						.note("write it in every branch, or declare an Unwritten policy on the resource")
+						).at(locate(read.where)).label(locate(writer.where), "written only in this branch")
+						.note(
+							resource.lifetime == Lifetime::eTransient ?
+							"write it in every branch, or declare an Unwritten policy on the resource" :
+							"write it in every branch, or declare Unwritten::eKeepLast to keep last frame's content"
+						)
 					);
+					break;
 				}
+				continue;
+			}
+			if (resource.lifetime != Lifetime::eTransient) {
 				continue;
 			}
 			diags.push_back(
@@ -88,6 +121,34 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 				.note("write it in an earlier pass, or declare an Unwritten policy on the resource")
 			);
 		}
+	}
+
+	for (const auto& [sw, at] : forcedInterleaves(graph_)) {
+		diags.push_back(
+			diag::Diagnostic::error(
+				codes::rg("switch-interleave"),
+				std::format(
+					"pass '{}' both depends on switch '{}' and feeds it, so the switch cannot run as one block",
+					decl.passes[at].name,
+					decl.branchings[sw].name
+				)
+			).at(locate(decl.passes[at].where))
+			.note("move the pass into the switch, or break one of the dependencies")
+		);
+	}
+
+	for (const auto& [left, right] : switchCycles(graph_)) {
+		diags.push_back(
+			diag::Diagnostic::error(
+				codes::rg("switch-interleave"),
+				std::format(
+					"switches '{}' and '{}' each depend on the other, so neither can run as one block",
+					decl.branchings[left].name,
+					decl.branchings[right].name
+				)
+			).at(locate(decl.branchings[left].where))
+			.note("merge the switches, or break one of the dependencies")
+		);
 	}
 
 	for (u32 left = 0u; left < decl.passes.size(); ++left) {
@@ -187,6 +248,15 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 						badScale ? " above zero" : " above one"
 					)
 				).at(locate(resource.where))
+			);
+		}
+		if (not validUnwritten(resource.unwritten, resource.lifetime)) {
+			diags.push_back(
+				diag::Diagnostic::error(
+					codes::rg("invalid-unwritten-policy"),
+					std::format("resource '{}' declares an Unwritten policy its lifetime cannot honour", resource.name)
+				).at(locate(resource.where))
+				.note("eKeepLast needs a persistent or history resource; use eError, eClear or eSkipReaders on a transient")
 			);
 		}
 		if (resource.lifetime != Lifetime::eTransient && not resource.resting.has_value()) {

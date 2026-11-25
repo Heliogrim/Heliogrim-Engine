@@ -17,11 +17,11 @@ LoadStore hg::engine::render::graph::deriveLoadStore(
 	const auto touches = [&](const auto& access_) { return overlaps(access_.view, view_); };
 	// A read-only attachment use writes nothing back.
 	const bool writes = std::ranges::any_of(decl.passes[ordered_[position_].index].writes, touches);
-	if (resource.lifetime != Lifetime::eTransient) {
-		return LoadStore { .load = vk::AttachmentLoadOp::eLoad, .store = writes ? vk::AttachmentStoreOp::eStore : vk::AttachmentStoreOp::eNone, .clear = None };
-	}
-
+	// The first writer in each switch branch decides its own load, so sibling branches do not count.
 	const auto usedAt = [&](const u32 at_) {
+		if (exclusive(decl, ordered_[at_].index, ordered_[position_].index)) {
+			return false;
+		}
 		const auto& pass = decl.passes[ordered_[at_].index];
 		return std::ranges::any_of(pass.reads, touches) || std::ranges::any_of(pass.writes, touches);
 	};
@@ -30,12 +30,22 @@ LoadStore hg::engine::render::graph::deriveLoadStore(
 	// A later writer loads, so any later use keeps the content.
 	const bool later = std::ranges::any_of(positions | std::views::drop(position_ + 1u), usedAt);
 
+	const auto* const image = std::get_if<ImageDesc>(&resource.desc);
+	if (resource.lifetime != Lifetime::eTransient) {
+		const auto keep = writes ? vk::AttachmentStoreOp::eStore : vk::AttachmentStoreOp::eNone;
+		// Design 16.3: the frame's first writer clears; eKeepLast asks for last frame's content instead.
+		if (not earlier && writes && resource.unwritten != Unwritten::eKeepLast && image != nullptr && image->clear.has_value()) {
+			return LoadStore { .load = vk::AttachmentLoadOp::eClear, .store = keep, .clear = image->clear };
+		}
+
+		return LoadStore { .load = vk::AttachmentLoadOp::eLoad, .store = keep, .clear = None };
+	}
+
 	const auto store = not writes ? vk::AttachmentStoreOp::eNone : later ? vk::AttachmentStoreOp::eStore : vk::AttachmentStoreOp::eDontCare;
 	if (earlier) {
 		return LoadStore { .load = vk::AttachmentLoadOp::eLoad, .store = store, .clear = None };
 	}
 
-	const auto* const image = std::get_if<ImageDesc>(&resource.desc);
 	if (image != nullptr && image->clear.has_value()) {
 		return LoadStore { .load = vk::AttachmentLoadOp::eClear, .store = store, .clear = image->clear };
 	}
