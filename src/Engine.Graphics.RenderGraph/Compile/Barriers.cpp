@@ -263,7 +263,7 @@ vk::PipelineStageFlags2 hg::engine::render::graph::stageOf(const PassKind kind_,
 	if (access_ & Access::eIndirectRead) {
 		stage |= Stage::eDrawIndirect;
 	}
-	if (access_ & Access::eAccelBuild) {
+	if (access_ & (AccessFlags { Access::eAccelBuild } | Access::eAccelBuildInput)) {
 		stage |= Stage::eAccelerationStructureBuildKHR;
 	}
 	if (access_ & Access::ePresent) {
@@ -302,6 +302,10 @@ vk::AccessFlags2 hg::engine::render::graph::accessOf(const AccessFlags access_) 
 	}
 	if (access_ & Access::eIndirectRead) {
 		access |= Bit::eIndirectCommandRead;
+	}
+	if (access_ & Access::eAccelBuildInput) {
+		// Buffer inputs; deriveBarriers swaps this for AS read when the input is an acceleration structure.
+		access |= Bit::eShaderRead;
 	}
 	if (access_ & Access::eAccelBuild) {
 		access |= Bit::eAccelerationStructureWriteKHR;
@@ -421,6 +425,13 @@ RangeBarriers hg::engine::render::graph::deriveRange(
 					constexpr auto depthStencil = vk::ImageAspectFlagBits::eDepth | vk::ImageAspectFlagBits::eStencil;
 					view.aspect = (entry.aspect & depthStencil) == depthStencil ? entry.aspect : use.aspect;
 					auto target = targetOf(pass.kind, use.access, entry.image);
+					const auto& desc = decl.resources[handle.index % decl.resources.size()].desc;
+					const auto* const set = std::get_if<SetDesc>(&desc);
+					if ((use.access & Access::eAccelBuildInput)
+						&& (std::holds_alternative<AccelDesc>(desc) || (set != nullptr && set->elements == ResourceKind::eAccelerationStructure))) {
+						target.access = (target.access & ~vk::AccessFlags2 { vk::AccessFlagBits2::eShaderRead })
+							| vk::AccessFlagBits2::eAccelerationStructureReadKHR;
+					}
 					target.layout = entry.image ? use.layout : vk::ImageLayout::eUndefined;
 					apply(result.beforePass[position], entry, view, target);
 				}
