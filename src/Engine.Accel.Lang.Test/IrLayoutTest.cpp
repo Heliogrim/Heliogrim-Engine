@@ -725,4 +725,46 @@ namespace AccelLang {
 		EXPECT_EQ(fragment.workgroupSize, (std::array<u32, 3> { 1uL, 1uL, 1uL }));
 		EXPECT_TRUE(fragment.specConstantIds.empty());
 	}
+
+	TEST(InterfaceTest, ReadonlyStorageBufferHasReadOnlyAccess) {
+		const auto mod = resolved(
+			"@input (mode = bind, id = \"cfg\", class = uniform) block cfg { f32 s; };\n"
+			"@input (mode = bind, id = \"i\", class = storage, access = read) block i { f32 y; };\n"
+			"@output (mode = bind, id = \"o\", class = storage) block o { f32 x; };\n"
+			"@compute (local_size = [1, 1, 1])\nfn main() { o.x = i.y * cfg.s; }\n",
+			EntryKind::eCompute,
+			{}
+		);
+		const auto entries = computeInterface(mod);
+		const auto accessOf = [&](StringView id_) {
+			const auto it = std::ranges::find(entries, id_, &InterfaceEntry::id);
+			return it != entries.end() ? it->access : StorageAccess::eNone;
+		};
+		EXPECT_EQ(accessOf("i"), StorageAccess::eReadOnly);
+		// an unqualified output storage buffer stays writable, as the emitter leaves it
+		EXPECT_EQ(accessOf("o"), StorageAccess::eReadWrite);
+		EXPECT_EQ(accessOf("cfg"), StorageAccess::eNone);
+	}
+
+	TEST(InterfaceTest, UnqualifiedStorageImageIsReadOnly) {
+		const auto mod = resolved(
+			"@input (mode = bind, id = \"src\", class = image) image2d<rgba16f> src;\n"
+			"@input (mode = bind, id = \"dst\", class = image, access = write) image2d<rgba16f> dst;\n"
+			"@compute (local_size = [1, 1, 1])\nfn main() { image_store(dst, s32vec2(0, 0), image_load(src, s32vec2(0, 0))); }\n",
+			EntryKind::eCompute,
+			{}
+		);
+		const auto entries = computeInterface(mod);
+		ASSERT_EQ(entries.size(), 2uz);
+		const auto src = std::ranges::find(entries, StringView { "src" }, &InterfaceEntry::id);
+		const auto dst = std::ranges::find(entries, StringView { "dst" }, &InterfaceEntry::id);
+		ASSERT_NE(src, entries.end());
+		ASSERT_NE(dst, entries.end());
+		EXPECT_EQ(src->access, StorageAccess::eReadOnly);
+		EXPECT_EQ(dst->access, StorageAccess::eWriteOnly);
+
+		auto other = *src;
+		other.access = StorageAccess::eReadWrite;
+		EXPECT_FALSE(other == *src);
+	}
 }

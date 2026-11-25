@@ -302,10 +302,10 @@ namespace hg::engine::accel::lang::ir::spirv {
 			decorate(id_, spv::Decoration::DescriptorSet, Ops { slot->set });
 			decorate(id_, spv::Decoration::Binding, Ops { slot->binding });
 		};
-		const auto access = [&](u32 id_, Access access_) {
-			if (access_ == Access::eRead) {
+		const auto access = [&](u32 id_, ref<const BindingDecl> binding_) {
+			if (const auto storage = storageAccessOf(binding_); storage == StorageAccess::eReadOnly) {
 				decorate(id_, spv::Decoration::NonWritable);
-			} else if (access_ == Access::eWrite) {
+			} else if (storage == StorageAccess::eWriteOnly) {
 				decorate(id_, spv::Decoration::NonReadable);
 			}
 		};
@@ -385,10 +385,7 @@ namespace hg::engine::accel::lang::ir::spirv {
 						global.std140 = binding.packing == Packing::eStd140;
 						global.pointee = block(binding.type, global.std140, 0uL);
 						descriptor(global.id, binding);
-						// as GLSL: read-only only for inputs, an output with default access stays writable
-						if (binding.access == Access::eWrite || binding.input) {
-							access(global.id, binding.access);
-						}
+						access(global.id, binding);
 						break;
 					}
 					case BindClass::eTexture:
@@ -398,7 +395,7 @@ namespace hg::engine::accel::lang::ir::spirv {
 						global.pointee = type(binding.type);
 						descriptor(global.id, binding);
 						if (binding.bindClass == BindClass::eStorageImage) {
-							access(global.id, binding.access);
+							access(global.id, binding);
 						}
 						break;
 					}

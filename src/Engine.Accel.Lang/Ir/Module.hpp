@@ -30,8 +30,18 @@ namespace hg::engine::accel::lang::ir {
 		eSampler,
 		ePushConstant,
 		eStorageImage,
+		/* ray-query acceleration structure */
+		eAccelerationStructure,
 		/* module-scope `workgroup` variable; not part of any interface */
 		eWorkgroup
+	};
+
+	/* how a stage touches a storage buffer or storage image; every other entry is `eNone` */
+	enum class StorageAccess : u8 {
+		eNone,
+		eReadOnly,
+		eWriteOnly,
+		eReadWrite
 	};
 
 	/* the class's ASL spelling, `unknown` out of range */

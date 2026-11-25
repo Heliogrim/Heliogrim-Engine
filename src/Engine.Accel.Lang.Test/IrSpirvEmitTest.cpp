@@ -203,6 +203,54 @@ TEST(IrSpirvEmitTest, OutputStorageStaysWritable) {
 	EXPECT_TRUE(has(out.text, "OpDecorate %i NonWritable")) << out.text;
 }
 
+TEST(IrSpirvEmitTest, WriteonlyEmitsNonReadable) {
+	const auto out = emitOf(
+		"@input (mode = bind, id = \"w\", class = storage, access = write) block w { f32 x; };\n"
+		"@compute (local_size = [1, 1, 1])\nfn main() { w.x = 1.0; }\n",
+		EntryKind::eCompute
+	);
+	EXPECT_TRUE(has(out.text, "OpDecorate %w NonReadable")) << out.text;
+	EXPECT_FALSE(has(out.text, "OpDecorate %w NonWritable")) << out.text;
+}
+
+TEST(IrSpirvEmitTest, InterfaceAccessMatchesEmittedDecorations) {
+	const auto prepared = prepare(
+		"@input (mode = bind, id = \"br\", class = storage, access = read) block br { f32 x; };\n"
+		"@output (mode = bind, id = \"bo\", class = storage) block bo { f32 x; };\n"
+		"@input (mode = bind, id = \"bw\", class = storage, access = write) block bw { f32 x; };\n"
+		"@input (mode = bind, id = \"bx\", class = storage, access = read_write) block bx { f32 x; };\n"
+		"@input (mode = bind, id = \"ir\", class = image) image2d<rgba16f> ir;\n"
+		"@input (mode = bind, id = \"iw\", class = image, access = write) image2d<rgba16f> iw;\n"
+		"@input (mode = bind, id = \"ix\", class = image, access = read_write) image2d<rgba16f> ix;\n"
+		"@compute (local_size = [1, 1, 1])\nfn main() {\n"
+		"\tbo.x = br.x;\n\tbw.x = 1.0;\n\tbx.x = bx.x + 1.0;\n"
+		"\timage_store(iw, s32vec2(0, 0), image_load(ir, s32vec2(0, 0)));\n"
+		"\timage_store(ix, s32vec2(0, 0), image_load(ix, s32vec2(0, 0)));\n}\n",
+		EntryKind::eCompute
+	);
+	ASSERT_TRUE(prepared.has_value());
+	const auto out = emitPrepared(*prepared);
+	const auto entries = computeInterface(prepared->mod);
+	ASSERT_EQ(entries.size(), 7uL);
+
+	const std::array<std::pair<StringView, StorageAccess>, 7> expected {
+		{
+			{ "br", StorageAccess::eReadOnly }, { "bo", StorageAccess::eReadWrite }, { "bw", StorageAccess::eWriteOnly },
+			{ "bx", StorageAccess::eReadWrite }, { "ir", StorageAccess::eReadOnly }, { "iw", StorageAccess::eWriteOnly },
+			{ "ix", StorageAccess::eReadWrite }
+		}
+	};
+	for (const auto& [id, access] : expected) {
+		const auto entry = std::ranges::find(entries, String { id }, &InterfaceEntry::id);
+		ASSERT_NE(entry, entries.end()) << id;
+		EXPECT_EQ(entry->access, access) << id;
+		const auto nonWritable = has(out.text, "OpDecorate %" + String { id } + " NonWritable");
+		const auto nonReadable = has(out.text, "OpDecorate %" + String { id } + " NonReadable");
+		EXPECT_EQ(nonWritable, entry->access == StorageAccess::eReadOnly) << id << "\n" << out.text;
+		EXPECT_EQ(nonReadable, entry->access == StorageAccess::eWriteOnly) << id << "\n" << out.text;
+	}
+}
+
 TEST(IrSpirvEmitTest, StorageImageFormats) {
 	const auto out = emitOf(
 		"@input (mode = bind, id = \"a\", class = image, access = write) image2d<rgba16f> a;\n"
