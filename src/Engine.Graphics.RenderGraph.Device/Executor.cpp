@@ -1,0 +1,448 @@
+#include "Executor.hpp"
+
+#include <cassert>
+#include <Engine.Graphics/vkinc.hpp>
+
+
+
+using namespace hg::engine::render::graph;
+using namespace hg::engine;
+using namespace hg;
+
+namespace {
+	[[nodiscard]] vk::ImageSubresourceRange rangeOf(ref<const ResourceView> view_) noexcept {
+		return vk::ImageSubresourceRange {
+			view_.aspect,
+			view_.mips.first,
+			view_.mips.count == Range::remaining ? VK_REMAINING_MIP_LEVELS : view_.mips.count,
+			view_.layers.first,
+			view_.layers.count == Range::remaining ? VK_REMAINING_ARRAY_LAYERS : view_.layers.count
+		};
+	}
+
+	/** Handles that resolve to nothing (not backed this frame) are skipped. */
+	void convert(
+		ref<const BarrierSet> set_,
+		ref<const FrameState> state_,
+		ref<const Executor::ResolveFn> external_,
+		ref<engine::render::cmd::BarrierInfo> into_
+	) {
+		const auto resolve = [&](const ResourceHandle handle_) -> Opt<DeviceResource> {
+			if (auto found = state_.resource(handle_); found.has_value()) {
+				return found;
+			}
+			return external_ ? external_(handle_) : Opt<DeviceResource> {};
+		};
+
+		for (const auto& barrier : set_.images) {
+			const auto resolved = resolve(barrier.view.handle);
+			if (not resolved.has_value() || not resolved->image) {
+				continue;
+			}
+			into_.images.push_back(
+				vk::ImageMemoryBarrier2 {
+					barrier.srcStage, barrier.srcAccess, barrier.dstStage, barrier.dstAccess,
+					barrier.oldLayout, barrier.newLayout, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
+					resolved->image, rangeOf(barrier.view)
+				}
+			);
+		}
+
+		for (const auto& barrier : set_.buffers) {
+			const auto resolved = resolve(barrier.view.handle);
+			if (not resolved.has_value() || not resolved->buffer) {
+				continue;
+			}
+			into_.buffers.push_back(
+				vk::BufferMemoryBarrier2 {
+					barrier.srcStage, barrier.srcAccess, barrier.dstStage, barrier.dstAccess,
+					VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, resolved->buffer, 0uLL, VK_WHOLE_SIZE
+				}
+			);
+		}
+	}
+
+	void emit(ref<engine::render::cmd::RenderCommandBuffer> commands_, render::cmd::BarrierInfo info_) {
+		if (not info_.images.empty() || not info_.buffers.empty()) {
+			commands_.barrier(std::move(info_));
+		}
+	}
+}
+
+Executor::Executor(sptr<graphics::Device> device_, ref<engine::Scheduler> scheduler_, ref<CommandPools> pools_, ptr<PersistentStore> store_) :
+	_device(std::move(device_)),
+	_scheduler(scheduler_),
+	_pools(pools_),
+	_store(store_) {}
+
+Executor::~Executor() {
+	for (auto& [key, list] : _buffers) {
+		for (auto& buffer : list.all) {
+			buffer.release();
+		}
+	}
+}
+
+ref<engine::accel::AccelCommandBuffer> Executor::take(const u32 slot_, const u64 thread_, ref<graphics::CommandPool> pool_) {
+	BufferList* list;
+	{
+		concurrent::SpinLock guard { _lock };
+		list = &_buffers[std::make_pair(slot_, thread_)];
+	}
+	/* a list is only touched by its own worker while recording, and by `retire` once the slot is idle */
+	if (list->used == list->all.size()) {
+		list->all.emplace_back(pool_.make());
+	}
+	return list->all[list->used++];
+}
+
+void Executor::retire(const u32 slot_, ref<driver::vk::VkTimeline> timeline_) {
+	SlotState* slot;
+	{
+		concurrent::SpinLock guard { _lock };
+		slot = &_slots[slot_];
+	}
+	if (slot->orphaned) {
+		const auto queue = _device->graphicsQueue();
+		concurrent::SpinLock submit { queue->submitMutex() };
+		queue->vkQueue().waitIdle();
+		slot->orphaned = false;
+	}
+	_pools.reset(slot_, timeline_, slot->last);
+	slot->tables.clear();
+	slot->pending = false;
+
+	concurrent::SpinLock guard { _lock };
+	for (auto& [key, list] : _buffers) {
+		if (key.first == slot_) {
+			list.used = 0uL;
+		}
+	}
+}
+
+u64 Executor::bufferCount() const {
+	concurrent::SpinLock guard { _lock };
+	u64 total = 0uLL;
+	for (const auto& [key, list] : _buffers) {
+		total += list.all.size();
+	}
+	return total;
+}
+
+u64 Executor::execute(
+	ref<const CompiledGraph> compiled_,
+	ref<FrameState> state_,
+	const u32 slot_,
+	const std::span<const u32> selection_,
+	const std::span<const ptr<PassBody>> bodies_,
+	ref<driver::vk::VkTimeline> timeline_,
+	const u64 frame_,
+	const std::span<const ptr<const PersistentResource>> written_,
+	ResolveFn external_,
+	const std::span<const Backing> backings_,
+	PassContext::ValidFn valid_
+) {
+	const auto& passes = compiled_.passes();
+	const auto& tables = compiled_.switchTables();
+	const auto count = static_cast<u32>(passes.size());
+	assert(selection_.size() == tables.size());
+	assert(bodies_.size() == passes.size());
+
+	SlotState* slot;
+	{
+		concurrent::SpinLock guard { _lock };
+		slot = &_slots[slot_];
+	}
+	if (slot->pending) {
+		throw std::logic_error("Executor::execute on a slot that was not retired.");
+	}
+
+	Vector<bool> active(count, true);
+	Vector<Vector<const BarrierSet*>> before(count + 1uL);
+	Vector<Vector<const BarrierSet*>> after(count);
+
+	// Tables are ordered outer before inner: reachable by containment, only deselected branches of reachable tables deactivate passes.
+	Vector<bool> reachable(tables.size(), false);
+	Vector<Vector<u32>> children(tables.size());
+	Vector<u32> roots {};
+	for (u32 s = 0uL; s < tables.size(); ++s) {
+		const auto& table = tables[s];
+		const auto picked = selection_[s];
+		assert(picked < table.branchPasses.size());
+		assert(picked < table.branchExit.size());
+		if (picked >= table.branchPasses.size() || picked >= table.branchExit.size()) {
+			continue;
+		}
+
+		if (table.parentTable.has_value()) {
+			assert(*table.parentTable < s);
+			children[*table.parentTable].push_back(s);
+			reachable[s] = reachable[*table.parentTable] && selection_[*table.parentTable] == table.parentBranch.value();
+		} else {
+			roots.push_back(s);
+			reachable[s] = true;
+		}
+		if (not reachable[s]) {
+			continue;
+		}
+
+		for (u32 b = 0uL; b < table.branchPasses.size(); ++b) {
+			if (b == picked) {
+				continue;
+			}
+			const auto& branch = table.branchPasses[b];
+			for (u32 p = branch.first; p < branch.first + branch.count; ++p) {
+				active[p] = false;
+			}
+		}
+	}
+
+	// One exit per reachable table, anchored to its span; children before their parent so an inner exit lands before the outer one.
+	// A slot key orders the emit points in time: before[n] is 2n, after[p] is 2p + 1. A parent anchors no earlier than its latest child.
+	const auto anchor = [&](const auto& self_, const u32 s_) -> s64 {
+		s64 latest = -1;
+		for (const auto child : children[s_]) {
+			latest = std::max(latest, self_(self_, child));
+		}
+		if (not reachable[s_]) {
+			return -1;
+		}
+
+		const auto& table = tables[s_];
+		u32 lo = table.branchPasses.front().first;
+		u32 hi = lo;
+		bool any = false;
+		for (const auto& branch : table.branchPasses) {
+			if (branch.count != 0uL) {
+				lo = any ? std::min(lo, branch.first) : branch.first;
+				any = true;
+			}
+			hi = std::max(hi, branch.first + branch.count);
+		}
+		if (not any) {
+			lo = hi;
+		}
+
+		const auto* exit = &table.branchExit[selection_[s_]];
+		s64 key = -1;
+		for (u32 p = hi; p-- > lo;) {
+			if (active[p]) {
+				key = 2 * static_cast<s64>(p) + 1;
+				break;
+			}
+		}
+		if (key < 0) {
+			auto next = hi;
+			while (next < count && not active[next]) {
+				++next;
+			}
+			key = 2 * static_cast<s64>(next);
+		}
+		key = std::max(key, latest);
+		if (key % 2 == 1) {
+			after[key / 2].push_back(exit);
+		} else {
+			before[key / 2].push_back(exit);
+		}
+		return key;
+	};
+	for (const auto root : roots) {
+		anchor(anchor, root);
+	}
+
+	/**/
+
+	Vector<u32> order {};
+	for (u32 i = 0uL; i < count; ++i) {
+		if (active[i]) {
+			order.push_back(i);
+		}
+	}
+
+	Vector<ptr<engine::accel::AccelCommandBuffer>> buffers(order.size(), nullptr);
+	Vector<Opt<driver::vk::VkResourceTable>> built(order.size());
+	std::atomic<u32> remaining { static_cast<u32>(order.size()) };
+	scheduler::Signal done {};
+
+	const auto emitSet = [&](ref<render::cmd::RenderCommandBuffer> commands_, ref<const BarrierSet> set_) {
+		cmd::BarrierInfo info {};
+		convert(set_, state_, external_, info);
+		emit(commands_, std::move(info));
+	};
+
+	std::exception_ptr failure {};
+	const auto recordPass = [&](const u32 at_) {
+		const auto i = order[at_];
+
+		/* acquired after the last yield: recording below must not park, or the pool would change hands */
+		auto& pool = _pools.acquire(slot_);
+		const auto thread = scheduler::thread::self::getIdx();
+		auto& cmd = take(slot_, thread, pool);
+
+		render::cmd::RenderCommandBuffer commands {};
+		commands.begin();
+
+		/* one barrier per set: two layout transitions of one subresource in one barrier have no defined order */
+		for (const auto* set : before[i]) {
+			emitSet(commands, *set);
+		}
+		emitSet(commands, compiled_.barriers().beforePass[i]);
+
+		if (bodies_[i] != nullptr) {
+			PassContext context { state_, commands, nullptr, frame_, valid_ };
+			bodies_[i]->record(context);
+		}
+
+		for (const auto* set : after[i]) {
+			emitSet(commands, *set);
+		}
+		commands.end();
+
+		built[at_].emplace(_translator.record(&commands, cmd));
+		buffers[at_] = &cmd;
+		assert(scheduler::thread::self::getIdx() == thread);
+	};
+
+	if (not order.empty()) {
+		/* shortcut: if `exec` throws partway, the tasks already queued still use this stack frame, so a throw here is unsafe; needs a join before unwinding. */
+		for (u32 at = 0uL; at < order.size(); ++at) {
+			_scheduler.exec(
+				scheduler::task::make_task(
+					[&, at] {
+						try {
+							recordPass(at);
+						} catch (...) {
+							concurrent::SpinLock guard { _lock };
+							if (not failure) {
+								failure = std::current_exception();
+							}
+						}
+						if (remaining.fetch_sub(1uL) == 1uL) {
+							done.set();
+						}
+					}
+				)
+			);
+		}
+		done.wait();
+	}
+	if (failure) {
+		/* nothing is submitted or marked; the slot stays retire-able */
+		std::rethrow_exception(failure);
+	}
+
+	/* the frame end barriers, plus the exit barriers of an empty branch that sits behind the last pass */
+	Vector<cmd::BarrierInfo> tail {};
+	for (const auto* set : before[count]) {
+		convert(*set, state_, external_, tail.emplace_back());
+	}
+	convert(compiled_.barriers().frameEnd, state_, external_, tail.emplace_back());
+	if (std::ranges::any_of(tail, [](const auto& info_) { return not info_.images.empty() || not info_.buffers.empty(); })) {
+		auto& pool = _pools.acquire(slot_);
+		const auto thread = scheduler::thread::self::getIdx();
+		auto& cmd = take(slot_, thread, pool);
+
+		render::cmd::RenderCommandBuffer commands {};
+		commands.begin();
+		for (auto& info : tail) {
+			emit(commands, std::move(info));
+		}
+		commands.end();
+
+		built.emplace_back().emplace(_translator.record(&commands, cmd));
+		buffers.push_back(&cmd);
+		assert(scheduler::thread::self::getIdx() == thread);
+	}
+
+	/* a fresh persistent image is in UNDEFINED, while the derived barriers assume its resting layout: transition it
+	 * in its own one-shot submit, outside the frame, so a throwing pass cannot leave it half-initialised */
+	Vector<std::pair<ptr<const PersistentResource>, ptr<engine::accel::AccelCommandBuffer>>> fresh {};
+	if (_store != nullptr) {
+		const auto& decl = compiled_.graph().declaration;
+		const auto states = initialStates(compiled_.graph());
+		for (const auto& backing : backings_) {
+			const auto index = backing.handle.index % static_cast<u32>(decl.resources.size());
+			const auto& resting = decl.resources[index].resting;
+			if (not states[index].has_value() || not states[index]->image || not resting.has_value() || _store->initialised(backing.resource)) {
+				continue;
+			}
+			auto view = whole(backing.handle);
+			view.aspect = states[index]->aspect;
+			BarrierSet set {};
+			set.images.push_back(
+				ImageBarrier {
+					.view = view,
+					.srcStage = {},
+					.dstStage = stageOf(PassKind::eGraphics, resting->access),
+					.srcAccess = {},
+					.dstAccess = accessOf(resting->access),
+					.oldLayout = vk::ImageLayout::eUndefined,
+					.newLayout = resting->layout
+				}
+			);
+
+			auto& pool = _pools.acquire(slot_);
+			const auto thread = scheduler::thread::self::getIdx();
+			auto& cmd = take(slot_, thread, pool);
+			render::cmd::RenderCommandBuffer commands {};
+			commands.begin();
+			emitSet(commands, set);
+			commands.end();
+			built.emplace_back().emplace(_translator.record(&commands, cmd));
+			assert(scheduler::thread::self::getIdx() == thread);
+			fresh.emplace_back(backing.resource, &cmd);
+		}
+	}
+
+	Vector<vk::CommandBufferSubmitInfo> infos {};
+	infos.reserve(buffers.size());
+	for (const auto cmd : buffers) {
+		infos.push_back(vk::CommandBufferSubmitInfo { cmd->vkCommandBuffer() });
+	}
+
+	u64 value;
+	{
+		/* the queue's own lock: sibling executors and the legacy queue submits share it, and values must reach it in order */
+		concurrent::SpinLock submit { _device->graphicsQueue()->submitMutex() };
+		value = timeline_.signal();
+		const auto signals = std::array {
+			vk::SemaphoreSubmitInfo { timeline_.semaphore(), value, vk::PipelineStageFlagBits2::eAllCommands }
+		};
+		const auto queue = _device->graphicsQueue()->vkQueue();
+
+		/* checked under the submit lock: a sibling target sharing the backing either went first or comes after */
+		Vector<vk::CommandBufferSubmitInfo> prologue {};
+		Vector<ptr<const PersistentResource>> transitioned {};
+		for (const auto& [resource, cmd] : fresh) {
+			if (not _store->initialised(resource)) {
+				prologue.push_back(vk::CommandBufferSubmitInfo { cmd->vkCommandBuffer() });
+				transitioned.push_back(resource);
+			}
+		}
+		if (not prologue.empty()) {
+			driver::vk::submit2(queue, prologue, {}, {});
+			/* until the frame submit lands, the prologue has no timeline value */
+			slot->orphaned = true;
+			for (const auto resource : transitioned) {
+				_store->markInitialised(resource);
+			}
+		}
+		/* a throwing submit leaves `value` unsignalled: it never escapes this function, so nothing waits on it, and the next submit's higher value passes it. No host signal: earlier submits are still pending (VUID-vkSignalSemaphore-pSignalInfo-03259) */
+		driver::vk::submit2(queue, infos, {}, signals);
+		slot->orphaned = false;
+	}
+
+	/* the tables back the descriptor sets until the GPU is done; `retire` drops them */
+	for (auto& table : built) {
+		slot->tables.push_back(std::move(*table));
+	}
+	slot->last = value;
+	slot->pending = true;
+
+	if (_store != nullptr) {
+		for (const auto resource : written_) {
+			_store->markWritten(resource);
+		}
+	}
+	return value;
+}

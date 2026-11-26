@@ -21,6 +21,17 @@ namespace hg::engine::render::graph {
 		using this_type = FrameState;
 
 	public:
+		enum class Growth : u8 {
+			/* still fits, or not an `eSceneCount` buffer */
+			eFits,
+
+			eGrown,
+
+			/* the pool could not back the re-planned blocks */
+			eFailed
+		};
+
+	public:
 		FrameState(
 			sptr<graphics::Device> device_,
 			ref<ResourcePool> pool_,
@@ -42,17 +53,7 @@ namespace hg::engine::render::graph {
 		Vector<Opt<HeapBlockRef>> _blocks;
 		DenseMap<ResourceHandle, DeviceResource, ResourceHandleHash> _resources;
 
-		void release();
-
 	public:
-		enum class Growth : u8 {
-			/* still fits, or not an `eSceneCount` buffer */
-			eFits,
-			eGrown,
-			/* the pool could not back the re-planned blocks */
-			eFailed
-		};
-
 		/**
 		 * The frame slot must be idle. Backs every block with resources; blocks holding only resources of `switchedOff_` branches go back to the pool, marked, so memory
 		 * pressure evicts them first. `false` when the pool could not back a block; the rest stays usable.
@@ -70,5 +71,8 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] ref<const Arci<const CompiledGraph>> compiled() const noexcept;
 
 		[[nodiscard]] Opt<DeviceResource> resource(ResourceHandle handle_) const;
+
+	private:
+		void release();
 	};
 }

@@ -10,9 +10,12 @@ import std;
 namespace hg::engine::render::graph {
 	struct DeviceBlock {
 		/* names the block to its source; unique per source */
-		u64 token;
-		vk::DeviceMemory memory;
-		u64 size;
+		u64 token = 0uLL;
+
+		vk::DeviceMemory memory {};
+
+		u64 size = 0uLL;
+
 		/* where the block starts inside `memory`; the allocator sub-allocates small sizes */
 		u64 offset = 0uLL;
 	};
@@ -46,8 +49,8 @@ namespace hg::engine::render::graph {
 	};
 
 	struct HeapBlockRef {
-		u64 id;
-		DeviceBlock block;
+		u64 id = 0uLL;
+		DeviceBlock block {};
 	};
 
 	/**
@@ -65,24 +68,23 @@ namespace hg::engine::render::graph {
 
 	private:
 		struct Entry {
-			u64 id;
-			DeviceBlock block;
-			u64 sizeClass;
-			u64 alignment;
-			u32 memoryTypeBits;
-			bool inUse;
-			bool switchedOff;
-			u64 lastUsed;
+			u64 id = 0uLL;
+			DeviceBlock block {};
+			u64 sizeClass = 0uLL;
+			u64 alignment = 0uLL;
+			u32 memoryTypeBits = 0uL;
+			bool inUse = false;
+			bool switchedOff = false;
+			u64 lastUsed = 0uLL;
 		};
 
+	private:
 		ref<BlockSource> _source;
 		GraphPolicy _policy;
 		u64 _frame = 0uLL;
 		u64 _nextId = 1uLL;
 		// shortcut: linear scan over the entries, upgrade to a map by key when a device holds hundreds of blocks.
 		Vector<Entry> _entries;
-
-		void drop(std::size_t index_);
 
 	public:
 		/** `None` when the device refuses the block even after eviction. */
@@ -98,5 +100,8 @@ namespace hg::engine::render::graph {
 		u64 evict(u64 bytes_);
 
 		[[nodiscard]] std::size_t blockCount() const noexcept;
+
+	private:
+		void drop(std::size_t index_);
 	};
 }
