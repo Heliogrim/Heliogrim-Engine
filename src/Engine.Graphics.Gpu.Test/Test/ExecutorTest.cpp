@@ -4,6 +4,7 @@
 
 #include <Engine.Graphics/vkinc.hpp>
 
+#include "../Harness/ExecutorGpu.hpp"
 #include "../Harness/GpuTest.hpp"
 #include "../Harness/HostBuffer.hpp"
 
@@ -24,8 +25,6 @@ using namespace hg::engine::graphics;
 using namespace hg;
 
 namespace {
-	inline constexpr static auto testDeadline = std::chrono::seconds { 5 };
-	inline constexpr static auto workerCount = 2uL;
 	constexpr TargetExtent target { math::uivec3 { 256, 256, 1 } };
 	inline constexpr static u32 side = 16uL;
 
@@ -169,21 +168,6 @@ namespace {
 	};
 
 
-	struct NoBody {};
-
-	class LambdaBody final :
-		public PassBody {
-	public:
-		explicit LambdaBody(std::function<void(ref<PassContext>)> fn_) :
-			_fn(std::move(fn_)) {}
-
-		std::function<void(ref<PassContext>)> _fn;
-
-		void record(ref<PassContext> context_) override {
-			_fn(context_);
-		}
-	};
-
 	[[nodiscard]] ImageDesc squareImage() {
 		return ImageDesc {
 			.format = vk::Format::eR8G8B8A8Unorm,
@@ -194,96 +178,6 @@ namespace {
 			.clear = None
 		};
 	}
-
-	[[nodiscard]] Arci<CompiledGraph> compile(Declaration decl_, const bool switches_ = false) {
-		ExpandedGraph graph {};
-		graph.declaration = std::move(decl_);
-		graph.live.assign(graph.declaration.passes.size(), true);
-		auto ordered = order(graph);
-		auto barriers = deriveBarriers(ordered, graph);
-		auto spans = lifetimes(ordered, graph);
-		auto ranges = switches_ ? buildSwitchRanges(ordered, graph) : Vector<SwitchRange> {};
-		return Arci<CompiledGraph>::create(
-			GraphKey {}, std::move(graph), std::move(ordered), std::move(spans), std::move(barriers), std::move(ranges)
-		);
-	}
-
-	class ExecutorGpu :
-		public GpuTest {
-	protected:
-		engine::core::Modules _modules;
-		uptr<engine::Scheduler> _scheduler;
-		std::atomic<u32> _spawned { 0uL };
-		std::atomic<u32> _finished { 0uL };
-
-		void SetUp() override {
-			GpuTest::SetUp();
-			_scheduler = make_uptr<engine::CompScheduler>();
-			_modules.addRootModule(*_scheduler);
-			_scheduler->setup(workerCount, engine::Scheduler::default_worker_reserve, {});
-		}
-
-		void TearDown() override {
-			_modules.removeRootModule(*_scheduler);
-			_scheduler.reset();
-			GpuTest::TearDown();
-		}
-
-		void onFiber(mref<std::function<void()>> fn_) {
-			++_spawned;
-			_scheduler->exec(
-				engine::scheduler::task::make_task(
-					[this, fn = std::move(fn_)] {
-						fn();
-						++_finished;
-					}
-				)
-			);
-		}
-
-		/** Runs one frame on a fiber; false in `finished` on a hang, `threw` when `execute` threw. */
-		struct Outcome {
-			bool finished;
-			bool threw;
-		};
-
-		[[nodiscard]] Outcome runFrame(
-			ref<Executor> executor_,
-			ref<const CompiledGraph> compiled_,
-			ref<FrameState> state_,
-			ref<driver::vk::VkTimeline> timeline_,
-			const std::span<const u32> selection_,
-			const std::span<const ptr<PassBody>> bodies_,
-			const std::span<const ptr<const PersistentResource>> written_ = {}
-		) {
-			std::atomic<u32> done { 0uL };
-			std::atomic<bool> threw { false };
-			onFiber(
-				[&] {
-					try {
-						const auto value = executor_.execute(compiled_, state_, 0uL, selection_, bodies_, timeline_, 0uLL, written_);
-						timeline_.waitable(value)->wait();
-					} catch (const std::exception&) {
-						threw = true;
-					}
-					++done;
-				}
-			);
-			const bool finished = eventually(done, 1uL);
-			return Outcome { finished, threw.load() };
-		}
-
-		[[nodiscard]] static bool eventually(ref<const std::atomic<u32>> count_, const u32 expected_) {
-			const auto deadline = std::chrono::steady_clock::now() + testDeadline;
-			while (count_.load() < expected_) {
-				if (std::chrono::steady_clock::now() > deadline) {
-					return false;
-				}
-				std::this_thread::sleep_for(std::chrono::milliseconds { 1 });
-			}
-			return true;
-		}
-	};
 }
 
 TEST_F(ExecutorGpu, ComputeThenGraphicsReadbackMatches) {
