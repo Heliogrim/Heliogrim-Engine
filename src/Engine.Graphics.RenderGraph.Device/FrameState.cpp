@@ -12,29 +12,16 @@ FrameState::FrameState(
 	SceneCounts counts_,
 	const TargetExtent target_
 ) :
-	_device(device_),
+	_device(std::move(device_)),
 	_pool(pool_),
 	_compiled(std::move(compiled_)),
-	_sizes(device_, std::move(counts_)),
+	_sizes(_device, std::move(counts_)),
 	_target(target_),
 	_plan(planAliases(_compiled->graph(), _compiled->lifetimes(), _sizes, _target)),
 	_blocks(_plan.blocks.size()) {}
 
 FrameState::~FrameState() {
 	release();
-}
-
-void FrameState::release() {
-	for (auto& [handle, resource] : _resources) {
-		_sizes.destroy(resource);
-	}
-	_resources.clear();
-	for (auto& block : _blocks) {
-		if (block.has_value()) {
-			_pool.release(*block);
-			block = None;
-		}
-	}
 }
 
 bool FrameState::activate(Vector<ResourceHandle> switchedOff_) {
@@ -135,5 +122,21 @@ ref<const Arci<const CompiledGraph>> FrameState::compiled() const noexcept {
 
 Opt<DeviceResource> FrameState::resource(const ResourceHandle handle_) const {
 	const auto found = _resources.find(handle_);
-	return found == _resources.end() ? Opt<DeviceResource> { None } : Opt<DeviceResource> { found->second };
+	if (found == _resources.end()) {
+		return None;
+	}
+	return SomeVal<DeviceResource>(found->second);
+}
+
+void FrameState::release() {
+	for (auto& [handle, resource] : _resources) {
+		_sizes.destroy(resource);
+	}
+	_resources.clear();
+	for (auto& block : _blocks) {
+		if (block.has_value()) {
+			_pool.release(*block);
+			block = None;
+		}
+	}
 }

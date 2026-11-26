@@ -17,11 +17,21 @@ namespace hg::engine::render::graph {
 	struct PersistentResource {
 		/* a fresh allocation gets a fresh serial, as Vulkan may hand a destroyed handle out again */
 		u64 serial;
+
 		DeviceResource resource;
+
 		HeapBlockRef block;
+
 		/* a history slot reads defined contents only once a frame wrote it */
 		/* set by the executor after a successful submit of a frame that wrote it */
 		bool written = false;
+
+		/* set once a frame recorded the UNDEFINED to resting transition; a fresh allocation is in UNDEFINED */
+		bool initialised = false;
+
+		/* ordinal of the last frame that wrote it; the history ring reads the larger one */
+		u64 writtenAt = 0uLL;
+
 		/* the offset passed to vkBind*Memory, exposed for tests */
 		u64 boundOffset = 0uLL;
 	};
@@ -34,12 +44,23 @@ namespace hg::engine::render::graph {
 	public:
 		using this_type = PersistentStore;
 
-		static constexpr u64 deviceScope = 0uLL;
+		constexpr static u64 deviceScope = 0uLL;
 
 		/** The scope of a target's target-relative persistent resources; never `deviceScope`. */
-		[[nodiscard]] static constexpr u64 targetScope(const u64 targetKey_) noexcept {
+		[[nodiscard]] constexpr static u64 targetScope(const u64 targetKey_) noexcept {
 			return targetKey_ | 1uLL << 63uLL;
 		}
+
+	public:
+		struct History {
+			ptr<const PersistentResource> write;
+
+			/* frame N-1's write; its contents are undefined on the first frame */
+			ptr<const PersistentResource> read;
+
+			/* false until the ring rotated once after a write; the contents are undefined before */
+			bool readValid;
+		};
 
 	public:
 		PersistentStore(sptr<graphics::Device> device_, ref<ResourcePool> pool_, SceneCounts counts_);
@@ -53,15 +74,14 @@ namespace hg::engine::render::graph {
 		u64 _serial = 1uLL;
 		/* allocations not yet dropped */
 		u64 _live = 0uLL;
+
 		/* guards the entries: the renderer acquires while frames submit and mark writes from other fibers */
 		mutable concurrent::SpinMutex _lock;
 		std::map<std::tuple<String, u64, u64>, uptr<PersistentResource>> _entries;
+		u64 _writeTick = 0uLL;
+
 		/* replaced device-scoped resources, kept alive for the caller to `discard` */
 		Vector<uptr<PersistentResource>> _replaced;
-
-		void drop(ref<PersistentResource> entry_);
-
-		[[nodiscard]] ptr<PersistentResource> slot(StringView name_, u64 scope_, ref<const ResourceDesc> desc_, ref<const TargetExtent> target_);
 
 	public:
 		/** Whether the resource follows the target's extent, and so must not be device-scoped. */
@@ -71,7 +91,7 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] Vector<uptr<PersistentResource>> takeReplaced();
 
 		/** Frees resources from `takeReplaced` once no frame reads them. */
-		void discard(Vector<uptr<PersistentResource>> resources_);
+		void discard(mref<Vector<uptr<PersistentResource>>> resources_);
 
 		/** The frames reading a replaced resource must be retired. `scope_` is `deviceScope` (extent-independent resources only, else this throws) or a `targetScope`; `nullptr` when the pool cannot back it or the description needs no bytes. */
 		[[nodiscard]] ptr<const PersistentResource> acquire(
@@ -96,16 +116,23 @@ namespace hg::engine::render::graph {
 			return _live;
 		}
 
+		/** Resources a frame wrote since their allocation; for tests and counters. */
+		[[nodiscard]] u64 writtenCount() const noexcept {
+			concurrent::SpinLock guard { _lock };
+			return static_cast<u64>(std::ranges::count_if(_entries, [](const auto& item_) { return item_.second->written; }));
+		}
+
 		/** Called by the executor after a successful submit of a frame that wrote `resource_`. */
 		void markWritten(ptr<const PersistentResource> resource_);
 
-		struct History {
-			ptr<const PersistentResource> write;
-			/* frame N-1's write; its contents are undefined on the first frame */
-			ptr<const PersistentResource> read;
-			/* false until the ring rotated once after a write; the contents are undefined before */
-			bool readValid;
-		};
+		/** Whether a frame wrote `resource_` since its allocation; false for a replaced or released one. */
+		[[nodiscard]] bool isWritten(ptr<const PersistentResource> resource_);
+
+		/** False until the executor submitted the UNDEFINED to resting transition of a fresh allocation. */
+		[[nodiscard]] bool initialised(ptr<const PersistentResource> resource_);
+
+		/** Called by the executor after that transition was submitted. */
+		void markInitialised(ptr<const PersistentResource> resource_);
 
 		/** A ring of two per `RenderTarget`, flipped every frame; the frame slot of a replaced slot must be idle. */
 		[[nodiscard]] History history(
@@ -115,5 +142,10 @@ namespace hg::engine::render::graph {
 			ref<const TargetExtent> target_,
 			u64 frame_
 		);
+
+	private:
+		void drop(ref<PersistentResource> entry_);
+
+		[[nodiscard]] ptr<PersistentResource> slot(StringView name_, u64 scope_, ref<const ResourceDesc> desc_, ref<const TargetExtent> target_);
 	};
 }

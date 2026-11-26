@@ -1,0 +1,100 @@
+#pragma once
+
+#include "CommandPools.hpp"
+#include "FrameState.hpp"
+#include "PassBody.hpp"
+#include "PersistentStore.hpp"
+
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Accel.Command;
+import Engine.Common;
+import Engine.Driver.Vulkan;
+import Engine.Graphics;
+import Engine.Scheduler;
+import std;
+#endif
+
+namespace hg::engine::render::graph {
+	/**
+	 * Records every active pass of a compiled graph on its own fiber task, into one primary command buffer per pass from the pool
+	 * of the recording worker, and submits them in compiled order with one timeline signal per frame.
+	 *
+	 * Pool and buffer ownership: buffers are reused per (slot, worker) after `retire`; nothing is freed per frame.
+	 */
+	class Executor {
+	public:
+		using this_type = Executor;
+		using ResolveFn = std::function<Opt<DeviceResource>(ResourceHandle)>;
+
+		/** A persistent backing and the handle it resolves from; a history's read slot uses the pseudo handle `index + resources.size()`. */
+		struct Backing {
+			ptr<const PersistentResource> resource;
+			ResourceHandle handle;
+		};
+
+	public:
+		/** `store_` may be null when the graph writes no persistent resource. */
+		Executor(sptr<graphics::Device> device_, ref<engine::Scheduler> scheduler_, ref<CommandPools> pools_, ptr<PersistentStore> store_);
+
+		Executor(ref<const this_type>) = delete;
+
+		/** Requires an idle device. */
+		~Executor();
+
+	private:
+		struct BufferList {
+			std::deque<engine::accel::AccelCommandBuffer> all;
+			u32 used = 0uL;
+		};
+
+		struct SlotState {
+			u64 last = 0uLL;
+			bool pending = false;
+			/* a prologue is in flight without a timeline value: `retire` must drain the queue before it resets the pool */
+			bool orphaned = false;
+			Vector<driver::vk::VkResourceTable> tables;
+		};
+
+		sptr<graphics::Device> _device;
+		ref<engine::Scheduler> _scheduler;
+		ref<CommandPools> _pools;
+		ptr<PersistentStore> _store;
+		driver::vk::VkRCmdTranslator _translator;
+
+		mutable concurrent::SpinMutex _lock;
+		std::map<std::pair<u32, u64>, BufferList> _buffers;
+		std::map<u32, SlotState> _slots;
+
+		[[nodiscard]] ref<engine::accel::AccelCommandBuffer> take(u32 slot_, u64 thread_, ref<graphics::CommandPool> pool_);
+
+	public:
+		/**
+		 * Must run on a fiber (it parks while the passes record). The slot has been `retire`d since its last frame.
+		 *
+		 * @param selection_ selected branch per entry of `compiled_.switchTables()`.
+		 * @param bodies_ per position in `compiled_.passes()`; a null body (also a pass skipped under design 16.4) records the pass barriers only.
+		 * @param valid_ answers `PassContext::valid`; empty means every resource is valid.
+		 * @param written_ persistent resources this frame wrote; marked written after the submit.
+		 * @returns the timeline value the submit signals.
+		 */
+		[[nodiscard]] u64 execute(
+			ref<const CompiledGraph> compiled_,
+			ref<FrameState> state_,
+			u32 slot_,
+			std::span<const u32> selection_,
+			std::span<const ptr<PassBody>> bodies_,
+			ref<driver::vk::VkTimeline> timeline_,
+			u64 frame_,
+			std::span<const ptr<const PersistentResource>> written_ = {},
+			ResolveFn external_ = {},
+			std::span<const Backing> backings_ = {},
+			PassContext::ValidFn valid_ = {}
+		);
+
+		/** Waits for the slot's last value, resets its pools and recycles its buffers; call before `activate/remap/grow`. */
+		void retire(u32 slot_, ref<driver::vk::VkTimeline> timeline_);
+
+		/** Command buffers created so far; for tests. */
+		[[nodiscard]] u64 bufferCount() const;
+	};
+}

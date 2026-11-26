@@ -1,0 +1,764 @@
+#include "../pch.h"
+
+/**/
+
+#include <Engine.Graphics/vkinc.hpp>
+
+#include "../Harness/GpuTest.hpp"
+#include "../Harness/HostBuffer.hpp"
+
+import Engine.Accel.Command;
+import Engine.Common;
+import Engine.Core;
+import Engine.Driver.Vulkan;
+import Engine.Graphics;
+import Engine.Graphics.Render.Command;
+import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Device;
+import Engine.Scheduler;
+import std;
+
+using namespace hg::test::gpu;
+using namespace hg::engine::render::graph;
+using namespace hg::engine::graphics;
+using namespace hg;
+
+namespace {
+	inline constexpr static auto testDeadline = std::chrono::seconds { 5 };
+	inline constexpr static auto workerCount = 2uL;
+	constexpr TargetExtent target { math::uivec3 { 256, 256, 1 } };
+	inline constexpr static u32 side = 16uL;
+
+	inline constexpr static std::array<u32, 278> fillSpirv = {
+		0x07230203, 0x00010600, 0x000d000b, 0x0000002d, 0x00000000, 0x00020011,
+		0x00000001, 0x0006000b, 0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e,
+		0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0007000f, 0x00000005,
+		0x00000004, 0x6e69616d, 0x00000000, 0x0000000d, 0x00000015, 0x00060010,
+		0x00000004, 0x00000011, 0x00000004, 0x00000004, 0x00000001, 0x00030003,
+		0x00000002, 0x000001c2, 0x000a0004, 0x475f4c47, 0x4c474f4f, 0x70635f45,
+		0x74735f70, 0x5f656c79, 0x656e696c, 0x7269645f, 0x69746365, 0x00006576,
+		0x00080004, 0x475f4c47, 0x4c474f4f, 0x6e695f45, 0x64756c63, 0x69645f65,
+		0x74636572, 0x00657669, 0x00040005, 0x00000004, 0x6e69616d, 0x00000000,
+		0x00030005, 0x00000009, 0x00000070, 0x00080005, 0x0000000d, 0x475f6c67,
+		0x61626f6c, 0x766e496c, 0x7461636f, 0x496e6f69, 0x00000044, 0x00030005,
+		0x00000015, 0x00676d69, 0x00040047, 0x0000000d, 0x0000000b, 0x0000001c,
+		0x00030047, 0x00000015, 0x00000019, 0x00040047, 0x00000015, 0x00000021,
+		0x00000000, 0x00040047, 0x00000015, 0x00000022, 0x00000000, 0x00020013,
+		0x00000002, 0x00030021, 0x00000003, 0x00000002, 0x00040015, 0x00000006,
+		0x00000020, 0x00000001, 0x00040017, 0x00000007, 0x00000006, 0x00000002,
+		0x00040020, 0x00000008, 0x00000007, 0x00000007, 0x00040015, 0x0000000a,
+		0x00000020, 0x00000000, 0x00040017, 0x0000000b, 0x0000000a, 0x00000003,
+		0x00040020, 0x0000000c, 0x00000001, 0x0000000b, 0x0004003b, 0x0000000c,
+		0x0000000d, 0x00000001, 0x00040017, 0x0000000e, 0x0000000a, 0x00000002,
+		0x00030016, 0x00000012, 0x00000020, 0x00090019, 0x00000013, 0x00000012,
+		0x00000001, 0x00000000, 0x00000000, 0x00000000, 0x00000002, 0x00000004,
+		0x00040020, 0x00000014, 0x00000000, 0x00000013, 0x0004003b, 0x00000014,
+		0x00000015, 0x00000000, 0x0004002b, 0x0000000a, 0x00000018, 0x00000000,
+		0x00040020, 0x00000019, 0x00000007, 0x00000006, 0x0004002b, 0x00000006,
+		0x0000001c, 0x00000010, 0x0004002b, 0x00000012, 0x0000001f, 0x437f0000,
+		0x0004002b, 0x0000000a, 0x00000021, 0x00000001, 0x0004002b, 0x00000012,
+		0x00000027, 0x00000000, 0x0004002b, 0x00000012, 0x00000028, 0x3f800000,
+		0x00040017, 0x00000029, 0x00000012, 0x00000004, 0x0004002b, 0x0000000a,
+		0x0000002b, 0x00000004, 0x0006002c, 0x0000000b, 0x0000002c, 0x0000002b,
+		0x0000002b, 0x00000021, 0x00050036, 0x00000002, 0x00000004, 0x00000000,
+		0x00000003, 0x000200f8, 0x00000005, 0x0004003b, 0x00000008, 0x00000009,
+		0x00000007, 0x0004003d, 0x0000000b, 0x0000000f, 0x0000000d, 0x0007004f,
+		0x0000000e, 0x00000010, 0x0000000f, 0x0000000f, 0x00000000, 0x00000001,
+		0x0004007c, 0x00000007, 0x00000011, 0x00000010, 0x0003003e, 0x00000009,
+		0x00000011, 0x0004003d, 0x00000013, 0x00000016, 0x00000015, 0x0004003d,
+		0x00000007, 0x00000017, 0x00000009, 0x00050041, 0x00000019, 0x0000001a,
+		0x00000009, 0x00000018, 0x0004003d, 0x00000006, 0x0000001b, 0x0000001a,
+		0x00050084, 0x00000006, 0x0000001d, 0x0000001b, 0x0000001c, 0x0004006f,
+		0x00000012, 0x0000001e, 0x0000001d, 0x00050088, 0x00000012, 0x00000020,
+		0x0000001e, 0x0000001f, 0x00050041, 0x00000019, 0x00000022, 0x00000009,
+		0x00000021, 0x0004003d, 0x00000006, 0x00000023, 0x00000022, 0x00050084,
+		0x00000006, 0x00000024, 0x00000023, 0x0000001c, 0x0004006f, 0x00000012,
+		0x00000025, 0x00000024, 0x00050088, 0x00000012, 0x00000026, 0x00000025,
+		0x0000001f, 0x00070050, 0x00000029, 0x0000002a, 0x00000020, 0x00000026,
+		0x00000027, 0x00000028, 0x00040063, 0x00000016, 0x00000017, 0x0000002a,
+		0x000100fd, 0x00010038
+	};
+
+	inline constexpr static std::array<u32, 302> quadVertSpirv = {
+		0x07230203, 0x00010600, 0x000d000b, 0x0000002b, 0x00000000, 0x00020011,
+		0x00000001, 0x0006000b, 0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e,
+		0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0007000f, 0x00000000,
+		0x00000004, 0x6e69616d, 0x00000000, 0x0000000c, 0x0000001d, 0x00030003,
+		0x00000002, 0x000001c2, 0x000a0004, 0x475f4c47, 0x4c474f4f, 0x70635f45,
+		0x74735f70, 0x5f656c79, 0x656e696c, 0x7269645f, 0x69746365, 0x00006576,
+		0x00080004, 0x475f4c47, 0x4c474f4f, 0x6e695f45, 0x64756c63, 0x69645f65,
+		0x74636572, 0x00657669, 0x00040005, 0x00000004, 0x6e69616d, 0x00000000,
+		0x00030005, 0x00000009, 0x00000070, 0x00060005, 0x0000000c, 0x565f6c67,
+		0x65747265, 0x646e4978, 0x00007865, 0x00060005, 0x0000001b, 0x505f6c67,
+		0x65567265, 0x78657472, 0x00000000, 0x00060006, 0x0000001b, 0x00000000,
+		0x505f6c67, 0x7469736f, 0x006e6f69, 0x00070006, 0x0000001b, 0x00000001,
+		0x505f6c67, 0x746e696f, 0x657a6953, 0x00000000, 0x00070006, 0x0000001b,
+		0x00000002, 0x435f6c67, 0x4470696c, 0x61747369, 0x0065636e, 0x00070006,
+		0x0000001b, 0x00000003, 0x435f6c67, 0x446c6c75, 0x61747369, 0x0065636e,
+		0x00030005, 0x0000001d, 0x00000000, 0x00040047, 0x0000000c, 0x0000000b,
+		0x0000002a, 0x00030047, 0x0000001b, 0x00000002, 0x00050048, 0x0000001b,
+		0x00000000, 0x0000000b, 0x00000000, 0x00050048, 0x0000001b, 0x00000001,
+		0x0000000b, 0x00000001, 0x00050048, 0x0000001b, 0x00000002, 0x0000000b,
+		0x00000003, 0x00050048, 0x0000001b, 0x00000003, 0x0000000b, 0x00000004,
+		0x00020013, 0x00000002, 0x00030021, 0x00000003, 0x00000002, 0x00030016,
+		0x00000006, 0x00000020, 0x00040017, 0x00000007, 0x00000006, 0x00000002,
+		0x00040020, 0x00000008, 0x00000007, 0x00000007, 0x00040015, 0x0000000a,
+		0x00000020, 0x00000001, 0x00040020, 0x0000000b, 0x00000001, 0x0000000a,
+		0x0004003b, 0x0000000b, 0x0000000c, 0x00000001, 0x0004002b, 0x0000000a,
+		0x0000000e, 0x00000001, 0x0004002b, 0x0000000a, 0x00000010, 0x00000002,
+		0x00040017, 0x00000017, 0x00000006, 0x00000004, 0x00040015, 0x00000018,
+		0x00000020, 0x00000000, 0x0004002b, 0x00000018, 0x00000019, 0x00000001,
+		0x0004001c, 0x0000001a, 0x00000006, 0x00000019, 0x0006001e, 0x0000001b,
+		0x00000017, 0x00000006, 0x0000001a, 0x0000001a, 0x00040020, 0x0000001c,
+		0x00000003, 0x0000001b, 0x0004003b, 0x0000001c, 0x0000001d, 0x00000003,
+		0x0004002b, 0x0000000a, 0x0000001e, 0x00000000, 0x0004002b, 0x00000006,
+		0x00000020, 0x40000000, 0x0004002b, 0x00000006, 0x00000022, 0x3f800000,
+		0x0004002b, 0x00000006, 0x00000025, 0x00000000, 0x00040020, 0x00000029,
+		0x00000003, 0x00000017, 0x00050036, 0x00000002, 0x00000004, 0x00000000,
+		0x00000003, 0x000200f8, 0x00000005, 0x0004003b, 0x00000008, 0x00000009,
+		0x00000007, 0x0004003d, 0x0000000a, 0x0000000d, 0x0000000c, 0x000500c4,
+		0x0000000a, 0x0000000f, 0x0000000d, 0x0000000e, 0x000500c7, 0x0000000a,
+		0x00000011, 0x0000000f, 0x00000010, 0x0004006f, 0x00000006, 0x00000012,
+		0x00000011, 0x0004003d, 0x0000000a, 0x00000013, 0x0000000c, 0x000500c7,
+		0x0000000a, 0x00000014, 0x00000013, 0x00000010, 0x0004006f, 0x00000006,
+		0x00000015, 0x00000014, 0x00050050, 0x00000007, 0x00000016, 0x00000012,
+		0x00000015, 0x0003003e, 0x00000009, 0x00000016, 0x0004003d, 0x00000007,
+		0x0000001f, 0x00000009, 0x0005008e, 0x00000007, 0x00000021, 0x0000001f,
+		0x00000020, 0x00050050, 0x00000007, 0x00000023, 0x00000022, 0x00000022,
+		0x00050083, 0x00000007, 0x00000024, 0x00000021, 0x00000023, 0x00050051,
+		0x00000006, 0x00000026, 0x00000024, 0x00000000, 0x00050051, 0x00000006,
+		0x00000027, 0x00000024, 0x00000001, 0x00070050, 0x00000017, 0x00000028,
+		0x00000026, 0x00000027, 0x00000025, 0x00000022, 0x00050041, 0x00000029,
+		0x0000002a, 0x0000001d, 0x0000001e, 0x0003003e, 0x0000002a, 0x00000028,
+		0x000100fd, 0x00010038
+	};
+
+	inline constexpr static std::array<u32, 187> quadFragSpirv = {
+		0x07230203, 0x00010600, 0x000d000b, 0x0000001a, 0x00000000, 0x00020011,
+		0x00000001, 0x0006000b, 0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e,
+		0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0008000f, 0x00000004,
+		0x00000004, 0x6e69616d, 0x00000000, 0x00000009, 0x0000000d, 0x00000010,
+		0x00030010, 0x00000004, 0x00000007, 0x00030003, 0x00000002, 0x000001c2,
+		0x000a0004, 0x475f4c47, 0x4c474f4f, 0x70635f45, 0x74735f70, 0x5f656c79,
+		0x656e696c, 0x7269645f, 0x69746365, 0x00006576, 0x00080004, 0x475f4c47,
+		0x4c474f4f, 0x6e695f45, 0x64756c63, 0x69645f65, 0x74636572, 0x00657669,
+		0x00040005, 0x00000004, 0x6e69616d, 0x00000000, 0x00040005, 0x00000009,
+		0x6f6c6f63, 0x00000072, 0x00030005, 0x0000000d, 0x00786574, 0x00060005,
+		0x00000010, 0x465f6c67, 0x43676172, 0x64726f6f, 0x00000000, 0x00040047,
+		0x00000009, 0x0000001e, 0x00000000, 0x00040047, 0x0000000d, 0x00000021,
+		0x00000000, 0x00040047, 0x0000000d, 0x00000022, 0x00000000, 0x00040047,
+		0x00000010, 0x0000000b, 0x0000000f, 0x00020013, 0x00000002, 0x00030021,
+		0x00000003, 0x00000002, 0x00030016, 0x00000006, 0x00000020, 0x00040017,
+		0x00000007, 0x00000006, 0x00000004, 0x00040020, 0x00000008, 0x00000003,
+		0x00000007, 0x0004003b, 0x00000008, 0x00000009, 0x00000003, 0x00090019,
+		0x0000000a, 0x00000006, 0x00000001, 0x00000000, 0x00000000, 0x00000000,
+		0x00000001, 0x00000000, 0x0003001b, 0x0000000b, 0x0000000a, 0x00040020,
+		0x0000000c, 0x00000000, 0x0000000b, 0x0004003b, 0x0000000c, 0x0000000d,
+		0x00000000, 0x00040020, 0x0000000f, 0x00000001, 0x00000007, 0x0004003b,
+		0x0000000f, 0x00000010, 0x00000001, 0x00040017, 0x00000011, 0x00000006,
+		0x00000002, 0x00040015, 0x00000014, 0x00000020, 0x00000001, 0x00040017,
+		0x00000015, 0x00000014, 0x00000002, 0x0004002b, 0x00000014, 0x00000017,
+		0x00000000, 0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003,
+		0x000200f8, 0x00000005, 0x0004003d, 0x0000000b, 0x0000000e, 0x0000000d,
+		0x0004003d, 0x00000007, 0x00000012, 0x00000010, 0x0007004f, 0x00000011,
+		0x00000013, 0x00000012, 0x00000012, 0x00000000, 0x00000001, 0x0004006e,
+		0x00000015, 0x00000016, 0x00000013, 0x00040064, 0x0000000a, 0x00000018,
+		0x0000000e, 0x0007005f, 0x00000007, 0x00000019, 0x00000018, 0x00000016,
+		0x00000002, 0x00000017, 0x0003003e, 0x00000009, 0x00000019, 0x000100fd,
+		0x00010038
+	};
+
+
+	struct NoBody {};
+
+	class LambdaBody final :
+		public PassBody {
+	public:
+		explicit LambdaBody(std::function<void(ref<PassContext>)> fn_) :
+			_fn(std::move(fn_)) {}
+
+		std::function<void(ref<PassContext>)> _fn;
+
+		void record(ref<PassContext> context_) override {
+			_fn(context_);
+		}
+	};
+
+	[[nodiscard]] ImageDesc squareImage() {
+		return ImageDesc {
+			.format = vk::Format::eR8G8B8A8Unorm,
+			.extent = ExtentRule { .mode = ExtentRule::Mode::eFixed, .fixed = math::uivec3 { side, side, 1 }, .scale = 1.F },
+			.layers = 1,
+			.mips = 1,
+			.samples = vk::SampleCountFlagBits::e1,
+			.clear = None
+		};
+	}
+
+	[[nodiscard]] Arci<CompiledGraph> compile(Declaration decl_, const bool switches_ = false) {
+		ExpandedGraph graph {};
+		graph.declaration = std::move(decl_);
+		graph.live.assign(graph.declaration.passes.size(), true);
+		auto ordered = order(graph);
+		auto barriers = deriveBarriers(ordered, graph);
+		auto spans = lifetimes(ordered, graph);
+		auto ranges = switches_ ? buildSwitchRanges(ordered, graph) : Vector<SwitchRange> {};
+		return Arci<CompiledGraph>::create(
+			GraphKey {}, std::move(graph), std::move(ordered), std::move(spans), std::move(barriers), std::move(ranges)
+		);
+	}
+
+	class ExecutorGpu :
+		public GpuTest {
+	protected:
+		engine::core::Modules _modules;
+		uptr<engine::Scheduler> _scheduler;
+		std::atomic<u32> _spawned { 0uL };
+		std::atomic<u32> _finished { 0uL };
+
+		void SetUp() override {
+			GpuTest::SetUp();
+			_scheduler = make_uptr<engine::CompScheduler>();
+			_modules.addRootModule(*_scheduler);
+			_scheduler->setup(workerCount, engine::Scheduler::default_worker_reserve, {});
+		}
+
+		void TearDown() override {
+			_modules.removeRootModule(*_scheduler);
+			_scheduler.reset();
+			GpuTest::TearDown();
+		}
+
+		void onFiber(mref<std::function<void()>> fn_) {
+			++_spawned;
+			_scheduler->exec(
+				engine::scheduler::task::make_task(
+					[this, fn = std::move(fn_)] {
+						fn();
+						++_finished;
+					}
+				)
+			);
+		}
+
+		/** Runs one frame on a fiber; false in `finished` on a hang, `threw` when `execute` threw. */
+		struct Outcome {
+			bool finished;
+			bool threw;
+		};
+
+		[[nodiscard]] Outcome runFrame(
+			ref<Executor> executor_,
+			ref<const CompiledGraph> compiled_,
+			ref<FrameState> state_,
+			ref<driver::vk::VkTimeline> timeline_,
+			const std::span<const u32> selection_,
+			const std::span<const ptr<PassBody>> bodies_,
+			const std::span<const ptr<const PersistentResource>> written_ = {}
+		) {
+			std::atomic<u32> done { 0uL };
+			std::atomic<bool> threw { false };
+			onFiber(
+				[&] {
+					try {
+						const auto value = executor_.execute(compiled_, state_, 0uL, selection_, bodies_, timeline_, 0uLL, written_);
+						timeline_.waitable(value)->wait();
+					} catch (const std::exception&) {
+						threw = true;
+					}
+					++done;
+				}
+			);
+			const bool finished = eventually(done, 1uL);
+			return Outcome { finished, threw.load() };
+		}
+
+		[[nodiscard]] static bool eventually(ref<const std::atomic<u32>> count_, const u32 expected_) {
+			const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+			while (count_.load() < expected_) {
+				if (std::chrono::steady_clock::now() > deadline) {
+					return false;
+				}
+				std::this_thread::sleep_for(std::chrono::milliseconds { 1 });
+			}
+			return true;
+		}
+	};
+}
+
+TEST_F(ExecutorGpu, ComputeThenGraphicsReadbackMatches) {
+	Declaration decl {};
+	BlockBuilder builder { decl };
+	const auto storage = builder.resource("storage", squareImage(), Lifetime::eTransient, Unwritten::eClear);
+	const auto color = builder.resource("color", squareImage(), Lifetime::eTransient, Unwritten::eClear);
+	builder.pass<NoBody>("fill").kind(PassKind::eCompute).writes(storage, Access::eStorageWrite);
+	builder.pass<NoBody>("draw").kind(PassKind::eGraphics).reads(storage, Access::eSampled).writes(color, Access::eColorWrite);
+	builder.pass<NoBody>("copy").kind(PassKind::eTransfer).reads(color, Access::eTransferSrc);
+	auto compiled = compile(std::move(decl));
+	ASSERT_EQ(compiled->passes().size(), 3uz);
+
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+	const auto storageImage = state.resource(storage)->image;
+	const auto colorImage = state.resource(color)->image;
+
+	auto vkDev = device()->vkDevice();
+	const auto subresource = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, 1uL, 0uL, 1uL };
+	const auto storageView = vkDev.createImageView(
+		{ {}, storageImage, vk::ImageViewType::e2D, vk::Format::eR8G8B8A8Unorm, {}, subresource }
+	);
+	const auto colorView = vkDev.createImageView(
+		{ {}, colorImage, vk::ImageViewType::e2D, vk::Format::eR8G8B8A8Unorm, {}, subresource }
+	);
+	const auto sampler = vkDev.createSampler(
+		vk::SamplerCreateInfo {
+			{}, vk::Filter::eNearest, vk::Filter::eNearest, vk::SamplerMipmapMode::eNearest,
+			vk::SamplerAddressMode::eClampToEdge, vk::SamplerAddressMode::eClampToEdge, vk::SamplerAddressMode::eClampToEdge
+		}
+	);
+
+	// compute: storage image
+	const auto fillModule = vkDev.createShaderModule({ {}, fillSpirv.size() * sizeof(u32), fillSpirv.data() });
+	const vk::DescriptorSetLayoutBinding storageBinding {
+		0uL, vk::DescriptorType::eStorageImage, 1uL, vk::ShaderStageFlagBits::eCompute
+	};
+	const auto storageSetLayout = vkDev.createDescriptorSetLayout({ {}, 1uL, &storageBinding });
+	const auto computeLayout = vkDev.createPipelineLayout({ {}, 1uL, &storageSetLayout });
+	const auto computePipe = vkDev.createComputePipeline(
+		{}, { {}, vk::PipelineShaderStageCreateInfo { {}, vk::ShaderStageFlagBits::eCompute, fillModule, "main" }, computeLayout }
+	).value;
+
+	// graphics: sampled image, dynamic rendering
+	const auto vertModule = vkDev.createShaderModule({ {}, quadVertSpirv.size() * sizeof(u32), quadVertSpirv.data() });
+	const auto fragModule = vkDev.createShaderModule({ {}, quadFragSpirv.size() * sizeof(u32), quadFragSpirv.data() });
+	const vk::DescriptorSetLayoutBinding sampledBinding {
+		0uL, vk::DescriptorType::eCombinedImageSampler, 1uL, vk::ShaderStageFlagBits::eFragment
+	};
+	const auto sampledSetLayout = vkDev.createDescriptorSetLayout({ {}, 1uL, &sampledBinding });
+	const auto drawLayout = vkDev.createPipelineLayout({ {}, 1uL, &sampledSetLayout });
+
+	const auto stages = std::array {
+		vk::PipelineShaderStageCreateInfo { {}, vk::ShaderStageFlagBits::eVertex, vertModule, "main" },
+		vk::PipelineShaderStageCreateInfo { {}, vk::ShaderStageFlagBits::eFragment, fragModule, "main" }
+	};
+	const vk::PipelineVertexInputStateCreateInfo vertexInput {};
+	const vk::PipelineInputAssemblyStateCreateInfo assembly { {}, vk::PrimitiveTopology::eTriangleList };
+	const vk::Viewport viewport { 0.F, 0.F, static_cast<f32>(side), static_cast<f32>(side), 0.F, 1.F };
+	const vk::Rect2D scissor { { 0, 0 }, { side, side } };
+	const vk::PipelineViewportStateCreateInfo viewportState { {}, 1uL, &viewport, 1uL, &scissor };
+	const vk::PipelineRasterizationStateCreateInfo raster {
+		{}, false, false, vk::PolygonMode::eFill, vk::CullModeFlagBits::eNone, vk::FrontFace::eCounterClockwise, false, 0.F, 0.F, 0.F, 1.F
+	};
+	const vk::PipelineMultisampleStateCreateInfo multisample { {}, vk::SampleCountFlagBits::e1 };
+	const vk::PipelineColorBlendAttachmentState attachment {
+		false, vk::BlendFactor::eOne, vk::BlendFactor::eZero, vk::BlendOp::eAdd, vk::BlendFactor::eOne, vk::BlendFactor::eZero,
+		vk::BlendOp::eAdd,
+		vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG | vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA
+	};
+	const vk::PipelineColorBlendStateCreateInfo blend { {}, false, vk::LogicOp::eCopy, 1uL, &attachment };
+	const auto colorFormat = vk::Format::eR8G8B8A8Unorm;
+	const vk::PipelineRenderingCreateInfo rendering { 0uL, 1uL, &colorFormat };
+	vk::GraphicsPipelineCreateInfo drawInfo {
+		{}, 2uL, stages.data(), &vertexInput, &assembly, nullptr, &viewportState, &raster, &multisample, nullptr, &blend, nullptr,
+		drawLayout
+	};
+	drawInfo.pNext = &rendering;
+	const auto drawPipe = vkDev.createGraphicsPipeline({}, drawInfo).value;
+
+	const auto poolSizes = std::array {
+		vk::DescriptorPoolSize { vk::DescriptorType::eStorageImage, 1uL },
+		vk::DescriptorPoolSize { vk::DescriptorType::eCombinedImageSampler, 1uL }
+	};
+	const auto descriptorPool = vkDev.createDescriptorPool({ {}, 2uL, 2uL, poolSizes.data() });
+	const auto layouts = std::array { storageSetLayout, sampledSetLayout };
+	const auto sets = vkDev.allocateDescriptorSets({ descriptorPool, 2uL, layouts.data() });
+	const vk::DescriptorImageInfo storageInfo { {}, storageView, vk::ImageLayout::eGeneral };
+	const vk::DescriptorImageInfo sampledInfo { sampler, storageView, vk::ImageLayout::eShaderReadOnlyOptimal };
+	const auto writes = std::array {
+		vk::WriteDescriptorSet { sets[0], 0uL, 0uL, 1uL, vk::DescriptorType::eStorageImage, &storageInfo },
+		vk::WriteDescriptorSet { sets[1], 0uL, 0uL, 1uL, vk::DescriptorType::eCombinedImageSampler, &sampledInfo }
+	};
+	vkDev.updateDescriptorSets(2uL, writes.data(), 0uL, nullptr);
+
+	HostBuffer out { device(), side * side * 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+
+	LambdaBody fillBody {
+		[&](ref<PassContext> c_) {
+			c_.commands().lambda(
+				[&](ref<engine::accel::AccelCommandBuffer> cmd_) {
+					auto c = cmd_.vkCommandBuffer();
+					c.bindPipeline(vk::PipelineBindPoint::eCompute, computePipe);
+					c.bindDescriptorSets(vk::PipelineBindPoint::eCompute, computeLayout, 0uL, sets[0], {});
+					c.dispatch(side / 4uL, side / 4uL, 1uL);
+				}
+			);
+		}
+	};
+	LambdaBody drawBody {
+		[&](ref<PassContext> c_) {
+			c_.commands().lambda(
+				[&](ref<engine::accel::AccelCommandBuffer> cmd_) {
+					auto c = cmd_.vkCommandBuffer();
+					const vk::RenderingAttachmentInfo colorAttachment {
+						colorView, vk::ImageLayout::eColorAttachmentOptimal, vk::ResolveModeFlagBits::eNone, {}, {},
+						vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eStore, vk::ClearValue {}
+					};
+					c.beginRendering(vk::RenderingInfo { {}, scissor, 1uL, 0uL, 1uL, &colorAttachment });
+					c.bindPipeline(vk::PipelineBindPoint::eGraphics, drawPipe);
+					c.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, drawLayout, 0uL, sets[1], {});
+					c.draw(3uL, 1uL, 0uL, 0uL);
+					c.endRendering();
+				}
+			);
+		}
+	};
+	LambdaBody copyBody {
+		[&](ref<PassContext> c_) {
+			c_.commands().lambda(
+				[&](ref<engine::accel::AccelCommandBuffer> cmd_) {
+					const auto region = vk::BufferImageCopy {
+						0uLL, 0uL, 0uL, vk::ImageSubresourceLayers { vk::ImageAspectFlagBits::eColor, 0uL, 0uL, 1uL },
+						vk::Offset3D { 0L, 0L, 0L }, vk::Extent3D { side, side, 1uL }
+					};
+					cmd_.vkCommandBuffer().copyImageToBuffer(
+						colorImage, vk::ImageLayout::eTransferSrcOptimal, out.buffer.buffer, region
+					);
+				}
+			);
+		}
+	};
+
+	// bodies by position in the compiled order; declaration order is fill, draw, copy
+	const auto all = std::array<ptr<PassBody>, 3> { &fillBody, &drawBody, &copyBody };
+	std::array<ptr<PassBody>, 3> bodies {};
+	for (auto i = 0uz; i < 3uz; ++i) {
+		bodies[i] = all[compiled->passes()[i].index];
+	}
+
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, nullptr };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+
+	std::atomic<u32> done { 0uL };
+	onFiber(
+		[&] {
+			const auto value = executor.execute(*compiled, state, 0uL, {}, bodies, timeline, 0uLL);
+			timeline.waitable(value)->wait();
+			++done;
+		}
+	);
+	const bool finished = eventually(done, 1uL);
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+	ASSERT_TRUE(finished);
+
+	const auto words = out.words();
+	for (u32 y = 0uL; y < side; ++y) {
+		for (u32 x = 0uL; x < side; ++x) {
+			const u32 expected = (x * 16uL) | ((y * 16uL) << 8uL) | (255uL << 24uL);
+			ASSERT_EQ(words[y * side + x], expected) << "at " << x << "," << y;
+		}
+	}
+
+	executor.retire(0uL, timeline);
+	vkDev.destroyDescriptorPool(descriptorPool);
+	vkDev.destroyPipeline(drawPipe);
+	vkDev.destroyPipeline(computePipe);
+	vkDev.destroyPipelineLayout(drawLayout);
+	vkDev.destroyPipelineLayout(computeLayout);
+	vkDev.destroyDescriptorSetLayout(sampledSetLayout);
+	vkDev.destroyDescriptorSetLayout(storageSetLayout);
+	vkDev.destroyShaderModule(fragModule);
+	vkDev.destroyShaderModule(vertModule);
+	vkDev.destroyShaderModule(fillModule);
+	vkDev.destroySampler(sampler);
+	vkDev.destroyImageView(colorView);
+	vkDev.destroyImageView(storageView);
+	EXPECT_TRUE(validation().messages().empty());
+}
+
+TEST_F(ExecutorGpu, PassesRecordOnSeveralThreads) {
+	constexpr auto passCount = 8uz;
+	Declaration decl {};
+	BlockBuilder builder { decl };
+	for (auto i = 0uz; i < passCount; ++i) {
+		const auto buffer = builder.resource(
+			std::format("buffer{}", i),
+			BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = 256uLL } },
+			Lifetime::eTransient,
+			Unwritten::eClear
+		);
+		builder.pass<NoBody>(std::format("fill{}", i)).kind(PassKind::eTransfer).writes(buffer, Access::eTransferDst);
+	}
+	auto compiled = compile(std::move(decl));
+	ASSERT_EQ(compiled->passes().size(), passCount);
+
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+
+	concurrent::SpinMutex guard {};
+	std::set<u64> threads {};
+	// one deadline for all bodies: with a single worker the spins run back to back and must still end before the outer deadline
+	const auto spinDeadline = std::chrono::steady_clock::now() + testDeadline / 2;
+	LambdaBody body {
+		[&](ref<PassContext>) {
+			{
+				concurrent::SpinLock lock { guard };
+				threads.insert(engine::scheduler::thread::self::getIdx());
+			}
+			// spins without parking until a second worker joined, so the overlap is guaranteed rather than timed
+			while (std::chrono::steady_clock::now() < spinDeadline) {
+				{
+					concurrent::SpinLock lock { guard };
+					if (threads.size() >= 2uz) {
+						break;
+					}
+				}
+				std::this_thread::yield();
+			}
+		}
+	};
+	std::array<ptr<PassBody>, passCount> bodies {};
+	bodies.fill(&body);
+
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, nullptr };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+
+	std::atomic<u32> done { 0uL };
+	onFiber(
+		[&] {
+			const auto value = executor.execute(*compiled, state, 0uL, {}, bodies, timeline, 0uLL);
+			timeline.waitable(value)->wait();
+			++done;
+		}
+	);
+	const bool finished = eventually(done, 1uL);
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+	ASSERT_TRUE(finished);
+
+	EXPECT_GE(threads.size(), 2uz);
+	executor.retire(0uL, timeline);
+}
+
+namespace {
+	/** `count_` passes, each filling its own transient buffer. */
+	[[nodiscard]] Arci<CompiledGraph> fillGraph(const std::size_t count_) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		for (auto i = 0uz; i < count_; ++i) {
+			const auto buffer = builder.resource(
+				std::format("buffer{}", i),
+				BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = 256uLL } },
+				Lifetime::eTransient,
+				Unwritten::eClear
+			);
+			builder.pass<NoBody>(std::format("fill{}", i)).kind(PassKind::eTransfer).writes(buffer, Access::eTransferDst);
+		}
+		return compile(std::move(decl));
+	}
+}
+
+TEST_F(ExecutorGpu, SecondFrameReusesBuffers) {
+	auto compiled = fillGraph(3uz);
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+	std::array<ptr<PassBody>, 3uz> bodies {};
+
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, nullptr };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+
+	// which worker takes which pass is not fixed, so the count is bounded rather than exact: every (slot, worker) list holds at most
+	// one buffer per pass plus the tail buffer, and never grows beyond that however often the slot is retired and reused
+	constexpr auto bound = (3uLL + 1uLL) * workerCount;
+	for (auto frame = 0uz; frame < 4uz; ++frame) {
+		ASSERT_TRUE(runFrame(executor, *compiled, state, timeline, {}, bodies).finished);
+		EXPECT_GE(executor.bufferCount(), 3uLL);
+		EXPECT_LE(executor.bufferCount(), bound);
+		executor.retire(0uL, timeline);
+	}
+
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+}
+
+TEST_F(ExecutorGpu, SwitchSelectsBranch) {
+	Declaration decl {};
+	BlockBuilder builder { decl };
+	const auto desc = BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = 256uLL } };
+	const auto left = builder.resource("left", desc, Lifetime::eTransient, Unwritten::eClear);
+	const auto right = builder.resource("right", desc, Lifetime::eTransient, Unwritten::eClear);
+	builder.switch_("quality", 2u)
+	       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("left").kind(PassKind::eTransfer).writes(left, Access::eTransferDst); })
+	       .branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("right").kind(PassKind::eTransfer).writes(right, Access::eTransferDst); });
+	auto compiled = compile(std::move(decl), true);
+	ASSERT_EQ(compiled->passes().size(), 2uz);
+	ASSERT_EQ(compiled->switchTables().size(), 1uz);
+
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+
+	std::array<std::atomic<u32>, 2uz> hits {};
+	LambdaBody first { [&](ref<PassContext>) { ++hits[0]; } };
+	LambdaBody second { [&](ref<PassContext>) { ++hits[1]; } };
+	std::array<ptr<PassBody>, 2uz> bodies { &first, &second };
+	// bodies are per position: map them through the compiled order
+	const auto picked = 1uL;
+	const std::array<u32, 1uz> selection { picked };
+
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, nullptr };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+
+	ASSERT_TRUE(runFrame(executor, *compiled, state, timeline, selection, bodies).finished);
+	EXPECT_EQ(hits[0].load() + hits[1].load(), 1uL);
+	const auto branch = compiled->switchTables()[0].branchPasses[picked].first;
+	EXPECT_EQ(hits[branch].load(), 1uL);
+	executor.retire(0uL, timeline);
+
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+}
+
+TEST_F(ExecutorGpu, NestedEmptyBranchExitsInnerBeforeOuter) {
+	// The inner exit joins the image into the sample layout of `c`, the outer exit into the transfer layout of `tail`; emitted in
+	// the wrong order the image ends in the wrong layout and validation reports the read in `tail`.
+	const auto run = [&](Declaration decl, const std::array<u32, 2uz>& selection_, const size_t tables_) {
+		auto compiled = compile(std::move(decl), true);
+		ASSERT_EQ(compiled->switchTables().size(), tables_);
+		ASSERT_TRUE(compiled->switchTables()[1].parentTable.has_value());
+		EXPECT_EQ(*compiled->switchTables()[1].parentTable, 0u);
+		EXPECT_EQ(*compiled->switchTables()[1].parentBranch, 1u);
+
+		DeviceBlockSource source { device() };
+		ResourcePool pool { source };
+		FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+		state.activate();
+		const Vector<ptr<PassBody>> bodies(compiled->passes().size(), nullptr);
+
+		CommandPools pools { device() };
+		Executor executor { device(), *_scheduler, pools, nullptr };
+		driver::vk::VkTimeline timeline { device()->vkDevice() };
+
+		ASSERT_TRUE(runFrame(executor, *compiled, state, timeline, selection_, bodies).finished);
+		EXPECT_TRUE(validation().messages().empty());
+		executor.retire(0uL, timeline);
+
+		timeline.shutdown();
+		EXPECT_TRUE(eventually(_finished, _spawned.load()));
+		device()->graphicsQueue()->vkQueue().waitIdle();
+	};
+
+	// The inner exit anchors before `tail`, after the outer branch's last pass `c`; the outer exit must not land first.
+	{
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto img = builder.resource("img", squareImage(), Lifetime::eTransient, Unwritten::eClear);
+		builder.switch_("outer", 2u)
+		       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("a").kind(PassKind::eGraphics).writes(img, Access::eColorWrite); })
+		       .branch(1u, [&](ref<GroupBuilder> group_) {
+			       group_.switch_("inner", 2u)
+			             .branch(0u, [&](ref<GroupBuilder> inner_) { inner_.pass<NoBody>("b").kind(PassKind::eGraphics).writes(img, Access::eColorWrite); })
+			             .branch(1u, [](ref<GroupBuilder>) {});
+			       group_.pass<NoBody>("c").kind(PassKind::eGraphics).reads(img, Access::eSampled);
+		       });
+		builder.pass<NoBody>("tail").kind(PassKind::eTransfer).reads(img, Access::eTransferSrc);
+		run(std::move(decl), { 1uL, 1uL }, 2uz);
+	}
+
+	// Both exits share one anchor (the last active pass of the inner branch).
+	{
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto img = builder.resource("img", squareImage(), Lifetime::eTransient, Unwritten::eClear);
+		builder.switch_("outer", 2u)
+		       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("a").kind(PassKind::eGraphics).writes(img, Access::eColorWrite); })
+		       .branch(1u, [&](ref<GroupBuilder> group_) {
+			       group_.switch_("inner", 2u)
+			             .branch(0u, [&](ref<GroupBuilder> inner_) { inner_.pass<NoBody>("b").kind(PassKind::eGraphics).writes(img, Access::eColorWrite); })
+			             .branch(1u, [&](ref<GroupBuilder> inner_) { inner_.pass<NoBody>("d").kind(PassKind::eGraphics).writes(img, Access::eColorWrite); });
+		       });
+		builder.pass<NoBody>("tail").kind(PassKind::eTransfer).reads(img, Access::eTransferSrc);
+		run(std::move(decl), { 1uL, 1uL }, 2uz);
+	}
+}
+
+TEST_F(ExecutorGpu, MarkWrittenOnSuccess) {
+	auto compiled = fillGraph(1uz);
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+	std::array<ptr<PassBody>, 1uz> bodies {};
+
+	PersistentStore store { device(), pool, [](StringView) { return 0uLL; } };
+	const ResourceDesc desc = squareImage();
+	const auto frame0 = store.history("taa", 7uLL, desc, target, 0uLL);
+	ASSERT_NE(frame0.write, nullptr);
+	EXPECT_FALSE(store.history("taa", 7uLL, desc, target, 1uLL).readValid);
+
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, &store };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+	const std::array<ptr<const PersistentResource>, 1uz> written { frame0.write };
+
+	ASSERT_TRUE(runFrame(executor, *compiled, state, timeline, {}, bodies, written).finished);
+	EXPECT_TRUE(store.history("taa", 7uLL, desc, target, 1uLL).readValid);
+	executor.retire(0uL, timeline);
+
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+}
+
+TEST_F(ExecutorGpu, ExceptionInBodyDoesNotHang) {
+	auto compiled = fillGraph(3uz);
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+
+	LambdaBody thrower { [](ref<PassContext>) { throw std::runtime_error { "body failed" }; } };
+	std::array<ptr<PassBody>, 3uz> bodies { nullptr, &thrower, nullptr };
+	std::array<ptr<PassBody>, 3uz> healthy {};
+
+	PersistentStore store { device(), pool, [](StringView) { return 0uLL; } };
+	const ResourceDesc desc = squareImage();
+	const auto frame0 = store.history("taa", 7uLL, desc, target, 0uLL);
+	ASSERT_NE(frame0.write, nullptr);
+	const std::array<ptr<const PersistentResource>, 1uz> written { frame0.write };
+
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, &store };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+
+	const auto outcome = runFrame(executor, *compiled, state, timeline, {}, bodies, written);
+	EXPECT_TRUE(outcome.finished);
+	EXPECT_TRUE(outcome.threw);
+	EXPECT_FALSE(store.history("taa", 7uLL, desc, target, 1uLL).readValid);
+	executor.retire(0uL, timeline);
+
+	// the slot survives the failed frame
+	const auto again = runFrame(executor, *compiled, state, timeline, {}, healthy, written);
+	EXPECT_TRUE(again.finished);
+	EXPECT_FALSE(again.threw);
+	executor.retire(0uL, timeline);
+
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+}

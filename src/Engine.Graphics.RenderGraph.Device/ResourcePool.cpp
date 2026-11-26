@@ -29,7 +29,7 @@ Opt<DeviceBlock> DeviceBlockSource::allocate(const u64 size_, const u64 alignmen
 
 	const DeviceBlock block { _next++, memory->vkMemory, size_, memory->offset };
 	_live.emplace(block.token, std::move(memory));
-	return block;
+	return SomeVal<DeviceBlock>(block);
 }
 
 void DeviceBlockSource::free(const DeviceBlock block_) {
@@ -53,11 +53,6 @@ ResourcePool::~ResourcePool() {
 	}
 }
 
-void ResourcePool::drop(const std::size_t index_) {
-	_source.free(_entries[index_].block);
-	_entries.erase(_entries.begin() + static_cast<std::ptrdiff_t>(index_));
-}
-
 Opt<HeapBlockRef> ResourcePool::acquireBlock(const u64 size_, const u64 alignment_, const u32 memoryTypeBits_) {
 	const u64 sizeClass = std::bit_ceil(std::max<u64>(size_, 1uLL));
 
@@ -66,7 +61,7 @@ Opt<HeapBlockRef> ResourcePool::acquireBlock(const u64 size_, const u64 alignmen
 			entry.alignment >= alignment_) {
 			entry.inUse = true;
 			entry.switchedOff = false;
-			return HeapBlockRef { entry.id, entry.block };
+			return SomeVal<HeapBlockRef>(entry.id, entry.block);
 		}
 	}
 
@@ -80,7 +75,7 @@ Opt<HeapBlockRef> ResourcePool::acquireBlock(const u64 size_, const u64 alignmen
 	}
 
 	_entries.push_back(Entry { _nextId++, *block, sizeClass, alignment_, memoryTypeBits_, true, false, _frame });
-	return HeapBlockRef { _entries.back().id, *block };
+	return SomeVal<HeapBlockRef>(_entries.back().id, *block);
 }
 
 void ResourcePool::release(ref<const HeapBlockRef> block_, const bool switchedOff_) {
@@ -133,4 +128,9 @@ u64 ResourcePool::evict(const u64 bytes_) {
 
 std::size_t ResourcePool::blockCount() const noexcept {
 	return _entries.size();
+}
+
+void ResourcePool::drop(const std::size_t index_) {
+	_source.free(_entries[index_].block);
+	_entries.erase(_entries.begin() + static_cast<std::ptrdiff_t>(index_));
 }
