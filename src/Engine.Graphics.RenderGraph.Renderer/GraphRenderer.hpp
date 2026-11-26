@@ -1,0 +1,163 @@
+#pragma once
+
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Common;
+import Engine.Driver.Vulkan;
+import Engine.Graphics;
+import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Device;
+import Engine.Scheduler;
+import std;
+#endif
+
+namespace hg::engine::render::graph {
+	/** One render target and frame slot the renderer draws into. */
+	struct FrameTarget {
+		/* names the target to the persistent store and the per-target state */
+		u64 key = 0uLL;
+
+		TargetExtent extent {};
+
+		/* the slot has been idle since its last frame, or `frame` retires it */
+		u32 slot = 0uL;
+	};
+
+	struct FrameResult {
+		/* false while no compiled graph exists yet for the target: nothing was recorded */
+		bool rendered = false;
+
+		/* the graph that rendered, empty values when `rendered` is false */
+		GraphKey key {};
+
+		u64 value = 0uLL;
+
+		/* the extent the graph rendered at; differs from the requested one after a failed remap */
+		TargetExtent extent {};
+
+		/* passes whose effect has no ready pipeline this frame (design 16.4) */
+		u32 skipped = 0uL;
+	};
+
+	/**
+	 * Drives render targets from compiled graphs. A key without a compiled graph is compiled by a scheduler task while the
+	 * target keeps rendering its old graph; the swap happens at the start of a later frame (design 5.3).
+	 */
+	class GraphRenderer {
+	public:
+		using this_type = GraphRenderer;
+
+	public:
+		/**
+		 * @param registry_ must be frozen and outlive the renderer.
+		 * @param counts_ answers `SizeRule::countName` from scene threads and workers; empty counts every item as 0.
+		 * @param source_ is called from scheduler workers during compiles and must outlive the renderer.
+		 */
+		GraphRenderer(
+			Shape shape_,
+			ref<BlockRegistry> registry_,
+			GraphPolicy policy_,
+			sptr<graphics::Device> device_,
+			ref<engine::Scheduler> scheduler_,
+			ref<InterfaceSource> source_,
+			ptr<PipelineGate> gate_ = nullptr,
+			SceneCounts counts_ = {}
+		);
+
+		GraphRenderer(ref<const this_type>) = delete;
+
+		/** Waits for in-flight compiles and an idle device; destroy it off the scheduler workers, or the wait can starve them. */
+		~GraphRenderer();
+
+	private:
+		struct TargetState {
+			Arci<const CompiledGraph> active;
+			uptr<FrameState> state;
+			TargetExtent extent;
+			u32 execSlot = 0uL;
+
+			/* per position in `active->passes()`; null where the pass declares no body */
+			Vector<ErasedBody> bodies;
+		};
+
+	private:
+		/* a replaced shared resource may be read by every frame that began before the replacement */
+		struct Deferred {
+			u64 began = 0uLL;
+			u64 value = 0uLL;
+			Vector<uptr<PersistentResource>> items;
+		};
+
+	private:
+		Shape _shape;
+		ref<BlockRegistry> _registry;
+		ref<engine::Scheduler> _scheduler;
+		ref<InterfaceSource> _source;
+		ptr<PipelineGate> _gate;
+		SceneCounts _counts;
+		sptr<graphics::Device> _device;
+
+		GraphCompiler _compiler;
+		CompileCache _cache;
+		std::atomic<u64> _compiles { 0uLL };
+		std::atomic<u32> _inflight { 0uL };
+
+		concurrent::SpinMutex _lock;
+		std::set<std::tuple<u64, u64, u64>> _requested;
+		std::map<std::pair<u64, u32>, uptr<TargetState>> _targets;
+		u32 _nextSlot = 0uL;
+
+		u64 _began = 0uLL;
+		u64 _lastValue = 0uLL;
+		std::set<u64> _recording;
+
+		/* frames inside `frame` per target key; `release` refuses while one runs */
+		std::map<u64, u32> _inUse;
+
+		/* target keys inside `release`; `frame` refuses them so no frame re-creates state that is being freed */
+		std::set<u64> _releasing;
+
+		std::deque<Deferred> _deferred;
+
+		DeviceBlockSource _blocks;
+		ResourcePool _pool;
+		CommandPools _pools;
+		PersistentStore _store;
+		Executor _executor;
+		driver::vk::VkTimeline _timeline;
+
+	private:
+		void request(ref<const GraphKey> key_, FeatureSet features_, Settings settings_);
+
+	public:
+		/**
+		 * Must run on a fiber, one call per target key at a time (throws `std::logic_error` otherwise). Renders the target's active graph, or just the newly compiled one when it became ready.
+		 * Requests the compile of the key for `features_` and `settings_` when it is neither cached nor requested.
+		 * Passes run their declared bodies; a skipped pass (16.4) or one in an unselected branch records its barriers only.
+		 */
+		[[nodiscard]] FrameResult frame(FrameTarget target_, ref<const FeatureSet> features_, ref<const Settings> settings_, u64 frame_);
+
+		/** Retires the target's slots, then frees its frame states and persistent resources. Throws `std::logic_error` while a frame of the target runs; `frame` throws for the target until it returns. */
+		void release(u64 targetKey_);
+
+		/** Whether the key's compiled graph is cached; for tests. */
+		[[nodiscard]] bool ready(ref<const FeatureSet> features_, ref<const Settings> settings_);
+
+		/** Starts the compile for a key without rendering. */
+		void prewarm(ref<const FeatureSet> features_, ref<const Settings> settings_);
+
+		/** Persistent resources allocated so far; a steady value means none was replaced. */
+		[[nodiscard]] u64 persistentAllocations();
+
+		/** Persistent resources not yet freed, deferred ones included; drops after `release` and once replaced ones drain. */
+		[[nodiscard]] u64 persistentLive();
+
+		/** Persistent resources some frame wrote since their allocation; a skipped writer leaves its resource out (design 16.4). */
+		[[nodiscard]] u64 persistentWritten();
+
+		/** Frames of the target inside `frame`; for tests. */
+		[[nodiscard]] u32 running(u64 targetKey_);
+
+		/** Compiles started so far; for tests and counters. */
+		[[nodiscard]] u64 compiles() const noexcept;
+	};
+}

@@ -23,4 +23,15 @@ namespace hg::engine::render::graph {
 
 		[[nodiscard]] virtual Vector<String> materialBindingIds(EffectRef effect_) = 0;
 	};
+
+	/** Pipeline readiness of the effects a compiled graph uses; `prepare` is the background step, `ready` never compiles. */
+	class PipelineGate {
+	public:
+		virtual ~PipelineGate() = default;
+
+		[[nodiscard]] virtual bool ready(EffectRef effect_, ref<const Specialisation> specialisation_) = 0;
+
+		/** Called from a scheduler worker after a compile; makes the pipeline ready, now or later. */
+		virtual void prepare(EffectRef effect_, ref<const Specialisation> specialisation_) = 0;
+	};
 }

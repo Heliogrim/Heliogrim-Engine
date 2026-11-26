@@ -1,0 +1,691 @@
+#include "../pch.h"
+
+/**/
+
+#include <Engine.Graphics/vkinc.hpp>
+
+#include "../Harness/ExecutorGpu.hpp"
+#include "../Harness/GpuTest.hpp"
+
+import Engine.Accel.Effect;
+import Engine.Accel.Lang;
+import Engine.Accel.Pipeline;
+import Engine.Common;
+import Engine.Core;
+import Engine.Driver.Vulkan;
+import Engine.Diagnostics;
+import Engine.Graphics;
+import Engine.Graphics.RenderGraph.Renderer;
+import Engine.Graphics.Render;
+import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Device;
+import Engine.Scheduler;
+import std;
+
+using namespace hg;
+using namespace hg::engine::render::graph;
+namespace ir = hg::engine::accel::lang::ir;
+
+namespace hg::test::gpu {
+	namespace {
+		/** Holds `SceneBlock::declare` on a scheduler worker, so a compile stays in flight on demand. */
+		std::atomic<bool> holdCompile { false };
+
+		/** The size of the device-scoped `lut` buffer a compile declares; 0 declares none. */
+		std::atomic<u64> lutBytes { 0uLL };
+		std::atomic<u32> declared { 0uL };
+
+		/** The blocks here declare no effects, so the source is never asked. */
+		class NoInterfaces final :
+			public InterfaceSource {
+		public:
+			Result<Vector<ir::InterfaceDesc>, engine::diag::Diagnostic> interfacesOf(EffectRef, ref<const Specialisation>) override {
+				return Expected<Vector<ir::InterfaceDesc>> { Vector<ir::InterfaceDesc> {} };
+			}
+
+			Vector<String> materialBindingIds(EffectRef) override {
+				return {};
+			}
+		};
+
+		std::atomic<u32> bodyRuns { 0uL };
+
+		class CountBody final :
+			public PassBody {
+		public:
+			void record(ref<PassContext>) override {
+				++bodyRuns;
+			}
+		};
+
+				class SceneBlock final :
+			public EffectBlock {
+		public:
+			[[nodiscard]] StringView name() const noexcept override {
+				return "scene";
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+				while (holdCompile.load() && std::chrono::steady_clock::now() < deadline) {
+					std::this_thread::yield();
+				}
+				builder_.provides(feature("sceneView"));
+				const auto color = builder_.resource(
+					"sceneColor",
+					ImageDesc {
+						.format = vk::Format::eR16G16B16A16Sfloat,
+						.extent = ExtentRule {
+							.mode = ExtentRule::Mode::eTargetRelative, .fixed = math::uivec3 { 0, 0, 0 }, .scale = 1.F
+						},
+						.layers = 1,
+						.mips = 1,
+						.samples = vk::SampleCountFlagBits::e1,
+						.clear = None
+					},
+					Lifetime::ePersistent,
+					Unwritten::eClear,
+					RestingState { vk::ImageLayout::eColorAttachmentOptimal, Access::eColorWrite }
+				);
+				builder_.pass<CountBody>("shade").writes(color, Access::eColorWrite);
+				if (const auto bytes = lutBytes.load(); bytes != 0uLL) {
+					const auto lut = builder_.resource(
+						"lut",
+						BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = bytes } },
+						Lifetime::ePersistent,
+						Unwritten::eClear,
+						RestingState { vk::ImageLayout::eUndefined, Access::eTransferDst }
+					);
+					builder_.pass<NoBody>("fillLut").kind(PassKind::eTransfer).writes(lut, Access::eTransferDst);
+				}
+				builder_.slot(slot("lighting")).contributes(color);
+				++declared;
+			}
+		};
+
+		/** Declares one pass that uses an effect, so the renderer has a pipeline to wait for. */
+		class EffectBlock2 final :
+			public EffectBlock {
+		public:
+			EffectRef effect = makeEffect();
+
+			/** One authored vertex stage: its module is set, its `interface` stays empty as before any lowering. */
+			static EffectRef makeEffect() {
+				auto parsed = ir::parseModule(
+					"fx.vs", "fn main() { position = f32vec4(0.0, 0.0, 0.0, 1.0); }", ir::EntryKind::eVertex,
+					ir::ModuleResolver { [](StringView) -> Opt<String> { return None; } }
+				);
+				EXPECT_TRUE(parsed.has_value());
+				auto intermediate = make_smr<engine::accel::lang::Intermediate>();
+				intermediate->ir = make_smr<const ir::Module>(new ir::Module { std::move(parsed).value() });
+				auto stage = make_smr<engine::accel::Stage>(engine::accel::StageFlagBits::eVertex);
+				stage->setIntermediate(std::move(intermediate));
+				return make_smr<const engine::accel::AccelerationEffect>(
+					new engine::accel::AccelerationEffect { Guid {}, String { "fx" }, Vector<smr<engine::accel::Stage>> { std::move(stage) } }
+				);
+			}
+
+			[[nodiscard]] StringView name() const noexcept override {
+				return "fx";
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+				while (holdCompile.load() && std::chrono::steady_clock::now() < deadline) {
+					std::this_thread::yield();
+				}
+				builder_.provides(feature("sceneView"));
+				const auto color = builder_.resource(
+					"fxColor",
+					ImageDesc {
+						.format = vk::Format::eR16G16B16A16Sfloat,
+						.extent = ExtentRule {
+							.mode = ExtentRule::Mode::eTargetRelative, .fixed = math::uivec3 { 0, 0, 0 }, .scale = 1.F
+						},
+						.layers = 1,
+						.mips = 1,
+						.samples = vk::SampleCountFlagBits::e1,
+						.clear = None
+					},
+					Lifetime::ePersistent,
+					Unwritten::eClear,
+					RestingState { vk::ImageLayout::eColorAttachmentOptimal, Access::eColorWrite }
+				);
+				builder_.pass<CountBody>("shade").effect(effect).writes(color, Access::eColorWrite);
+				builder_.slot(slot("lighting")).contributes(color);
+			}
+		};
+
+		/** Keeps the pipelines unready while `held` is set, as a slow background step would. */
+		class HeldPipelines final :
+			public AccelInterfaceSource {
+		public:
+			std::atomic<bool> held { true };
+			/* only compiles call `prepare`; a frame that did would be compiling on the render tick */
+			std::atomic<u32> prepares { 0uL };
+			Specialisation last {};
+
+			void prepare(EffectRef effect_, ref<const Specialisation> specialisation_) override {
+				++prepares;
+				last = specialisation_;
+				if (not held.load()) {
+					AccelInterfaceSource::prepare(effect_, specialisation_);
+				}
+			}
+		};
+
+		/** A history resource (read of the previous frame) and a keep-last persistent, both written per frame; records what `valid` says. */
+		constexpr u32 historyIndex = 0uL;
+		constexpr u32 keepIndex = 1uL;
+		std::mutex validLock {};
+		std::vector<std::pair<bool, bool>> validSeen {};
+
+		class ValidBody final :
+			public PassBody {
+		public:
+			void record(ref<PassContext> context_) override {
+				std::lock_guard guard { validLock };
+				++bodyRuns;
+				validSeen.emplace_back(context_.valid(ResourceHandle { historyIndex }), context_.valid(ResourceHandle { keepIndex }));
+			}
+		};
+
+		class HistoryBlock final :
+			public EffectBlock {
+		public:
+			[[nodiscard]] StringView name() const noexcept override {
+				return "history";
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				builder_.provides(feature("sceneView"));
+				const auto hist = builder_.resource(
+					"hist",
+					ImageDesc {
+						.format = vk::Format::eR16G16B16A16Sfloat,
+						.extent = ExtentRule {
+							.mode = ExtentRule::Mode::eTargetRelative, .fixed = math::uivec3 { 0, 0, 0 }, .scale = 1.F
+						},
+						.layers = 1,
+						.mips = 1,
+						.samples = vk::SampleCountFlagBits::e1,
+						.clear = None
+					},
+					Lifetime::eHistory,
+					Unwritten::eKeepLast,
+					RestingState { vk::ImageLayout::eColorAttachmentOptimal, Access::eColorWrite }
+				);
+				// the read of last frame's version is ordered before this frame's write
+				const auto keep = builder_.resource(
+					"keep",
+					ImageDesc {
+						.format = vk::Format::eR16G16B16A16Sfloat,
+						.extent = ExtentRule {
+							.mode = ExtentRule::Mode::eTargetRelative, .fixed = math::uivec3 { 0, 0, 0 }, .scale = 1.F
+						},
+						.layers = 1,
+						.mips = 1,
+						.samples = vk::SampleCountFlagBits::e1,
+						.clear = None
+					},
+					Lifetime::ePersistent,
+					Unwritten::eKeepLast,
+					RestingState { vk::ImageLayout::eColorAttachmentOptimal, Access::eColorWrite }
+				);
+				auto pass = builder_.pass<ValidBody>("readPrevious");
+				pass.reads(builder_.previous(hist), Access::eSampled);
+				pass.writes(hist, Access::eColorWrite);
+				pass.writes(keep, Access::eColorWrite);
+				builder_.slot(slot("lighting")).contributes(hist);
+			}
+		};
+
+		TargetExtent extentOf(const u32 size_) {
+			return TargetExtent { .extent = math::uivec3 { size_, size_, 1 } };
+		}
+	}
+
+	class GraphRendererGpu :
+		public ExecutorGpu {
+	protected:
+		BlockRegistry registry {};
+		NoInterfaces source {};
+		const FeatureSet features { feature("sceneView") };
+
+		void TearDown() override {
+			holdCompile = false;
+			lutBytes = 0uLL;
+			ExecutorGpu::TearDown();
+		}
+
+		void SetUp() override {
+			ExecutorGpu::SetUp();
+			ASSERT_TRUE(registry.add(make_uptr<SceneBlock>()).has_value());
+		}
+
+		/** Runs frames on a fiber until `until_` holds or the shared deadline passes. */
+		template <typename Fn_>
+		bool pump(
+			ref<GraphRenderer> renderer_,
+			const u32 size_,
+			const Settings settings_,
+			ref<std::vector<FrameResult>> out_,
+			Fn_&& until_,
+			const ptr<const FeatureSet> features_ = nullptr
+		) {
+			const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+			while (std::chrono::steady_clock::now() < deadline) {
+				std::atomic<u32> done { 0uL };
+				FrameResult result {};
+				onFiber(
+					[&] {
+						result = renderer_.frame(
+							FrameTarget { .key = 1uLL, .extent = extentOf(size_), .slot = 0uL },
+							features_ != nullptr ? *features_ : features,
+							settings_,
+							out_.size()
+						);
+						++done;
+					}
+				);
+				if (not eventually(done, 1uL)) {
+					return false;
+				}
+				out_.push_back(result);
+				if (until_(result)) {
+					return true;
+				}
+				std::this_thread::yield();
+			}
+			return false;
+		}
+	};
+
+	TEST_F(GraphRendererGpu, SettingChangeSwapsAtFrameBoundary) {
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+		const auto a = keyOf(Shape { "forward", { slot("lighting") } }, features, Settings { .hash = 1uLL });
+		const auto b = keyOf(Shape { "forward", { slot("lighting") } }, features, Settings { .hash = 2uLL });
+
+		std::vector<FrameResult> frames {};
+		ASSERT_TRUE(pump(renderer, 64uL, Settings { .hash = 1uLL }, frames, [](const auto& r_) { return r_.rendered; }));
+		EXPECT_EQ(frames.back().key, a);
+
+		// B's compile is held on a worker: the old graph keeps rendering, no frame renders nothing
+		holdCompile = true;
+		const auto before = frames.size();
+		ASSERT_TRUE(pump(renderer, 64uL, Settings { .hash = 2uLL }, frames, [&](const auto&) { return frames.size() >= before + 5uz; }));
+		for (auto i = before; i < frames.size(); ++i) {
+			EXPECT_TRUE(frames[i].rendered);
+			EXPECT_EQ(frames[i].key, a);
+		}
+
+		holdCompile = false;
+		ASSERT_TRUE(pump(renderer, 64uL, Settings { .hash = 2uLL }, frames, [&](const auto& r_) { return r_.rendered && r_.key == b; }));
+		const auto atB = frames.size();
+		ASSERT_TRUE(pump(renderer, 64uL, Settings { .hash = 2uLL }, frames, [&](const auto&) { return frames.size() >= atB + 3uz; }));
+
+		// once B rendered, A never renders again
+		bool seenB = false;
+		for (auto i = before; i < frames.size(); ++i) {
+			EXPECT_TRUE(frames[i].rendered);
+			EXPECT_TRUE(frames[i].key == a || frames[i].key == b);
+			seenB = seenB || frames[i].key == b;
+			EXPECT_FALSE(seenB && frames[i].key == a);
+		}
+		EXPECT_TRUE(seenB);
+		EXPECT_EQ(renderer.compiles(), 2uLL);
+	}
+
+	TEST_F(GraphRendererGpu, ResizeRemapsWithoutRecompile) {
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+
+		std::vector<FrameResult> frames {};
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
+		const auto key = frames.back().key;
+		const auto compiles = renderer.compiles();
+
+		ASSERT_TRUE(pump(renderer, 128uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
+		EXPECT_EQ(frames.back().key, key);
+		EXPECT_EQ(frames.back().extent.extent, extentOf(128uL).extent);
+		EXPECT_EQ(renderer.compiles(), compiles);
+	}
+
+	TEST_F(GraphRendererGpu, TwoTargetsAtDifferentExtentsKeepTheirPersistents) {
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+
+		const auto render = [&](const u64 key_, const u32 size_, const u64 frame_) {
+			std::atomic<u32> done { 0uL };
+			FrameResult result {};
+			onFiber(
+				[&] {
+					result = renderer.frame(FrameTarget { .key = key_, .extent = extentOf(size_), .slot = 0uL }, features, Settings {}, frame_);
+					++done;
+				}
+			);
+			EXPECT_TRUE(eventually(done, 1uL));
+			return result;
+		};
+
+		// the first frames wait for the compile
+		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+		u64 frame = 0uLL;
+		while (not render(1uLL, 64uL, frame++).rendered && std::chrono::steady_clock::now() < deadline) {}
+		ASSERT_TRUE(render(2uLL, 128uL, frame++).rendered);
+
+		const auto allocations = renderer.persistentAllocations();
+		EXPECT_GT(allocations, 0uLL);
+		for (auto round = 0uL; round < 4uL; ++round) {
+			EXPECT_TRUE(render(1uLL, 64uL, frame++).rendered);
+			EXPECT_TRUE(render(2uLL, 128uL, frame++).rendered);
+		}
+		EXPECT_EQ(renderer.persistentAllocations(), allocations);
+
+		onFiber([&] { renderer.release(1uLL); });
+		EXPECT_TRUE(render(2uLL, 128uL, frame++).rendered);
+		EXPECT_EQ(renderer.persistentAllocations(), allocations);
+	}
+
+	TEST_F(GraphRendererGpu, SharedReplacementWaitsForAnotherTargetsFrame) {
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+		const Settings first { .hash = 1uLL };
+		const Settings second { .hash = 2uLL };
+
+		// both graphs compile up front, so no frame below waits on one; they differ in the device-scoped `lut`
+		declared = 0uL;
+		lutBytes = 256uLL;
+		renderer.prewarm(features, first);
+		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+		while (declared.load() < 1uL && std::chrono::steady_clock::now() < deadline) {
+			std::this_thread::yield();
+		}
+		lutBytes = 512uLL;
+		renderer.prewarm(features, second);
+		while (declared.load() < 2uL && std::chrono::steady_clock::now() < deadline) {
+			std::this_thread::yield();
+		}
+		ASSERT_EQ(renderer.compiles(), 2uLL);
+
+		const auto render = [&](const u64 key_, const Settings settings_, const u64 frame_) {
+			std::atomic<u32> done { 0uL };
+			FrameResult result {};
+			onFiber(
+				[&] {
+					result = renderer.frame(FrameTarget { .key = key_, .extent = extentOf(64uL), .slot = 0uL }, features, settings_, frame_);
+					++done;
+				}
+			);
+			EXPECT_TRUE(eventually(done, 1uL));
+			return result;
+		};
+		u64 frame = 0uLL;
+		const auto renderedOnce = [&](const u64 key_, const Settings settings_) {
+			while (std::chrono::steady_clock::now() < deadline) {
+				if (render(key_, settings_, frame++).rendered) {
+					return true;
+				}
+			}
+			return false;
+		};
+		ASSERT_TRUE(renderedOnce(1uLL, first));
+		const auto beforeOthers = renderer.persistentLive();
+
+		// the gate holds every later submit on the queue, so the next frames stay in flight until it is signalled
+		driver::vk::VkTimeline gate { device()->vkDevice() };
+		const std::array waits { vk::SemaphoreSubmitInfo { gate.semaphore(), 1uLL, vk::PipelineStageFlagBits2::eAllCommands } };
+		driver::vk::submit2(device()->graphicsQueue()->vkQueue(), {}, waits, {});
+
+		// target 2 renders the old `lut` and stays in flight; target 1 then swaps to the graph that replaces it
+		ASSERT_TRUE(render(2uLL, first, frame++).rendered);
+		const auto inFlight = renderer.persistentLive();
+		EXPECT_EQ(inFlight, beforeOthers + 1uLL);
+		ASSERT_TRUE(render(1uLL, second, frame++).rendered);
+		// the new `lut` is allocated; the old one lives on in the deferred queue
+		EXPECT_EQ(renderer.persistentLive(), inFlight + 1uLL);
+
+		// a later frame drains the queue only up to values the GPU reached, which the gate keeps from happening
+		ASSERT_TRUE(render(3uLL, second, frame++).rendered);
+		const auto held = renderer.persistentLive();
+		EXPECT_EQ(held, inFlight + 2uLL);
+
+		// release refuses while a frame of the target runs: its slot is still in flight, so the frame waits in `retire`
+		std::atomic<u32> running { 0uL };
+		onFiber([&] { (void)renderer.frame(FrameTarget { .key = 3uLL, .extent = extentOf(64uL), .slot = 0uL }, features, second, frame++); ++running; });
+		// the frame parks in `retire` on the gated value, so once it counts as running it stays running
+		const auto runDeadline = std::chrono::steady_clock::now() + testDeadline;
+		while (renderer.running(3uLL) == 0uL && std::chrono::steady_clock::now() < runDeadline) {
+			std::this_thread::yield();
+		}
+		if (renderer.running(3uLL) != 1uL) {
+			// open the gate first, or teardown waits on the held frames forever
+			device()->vkDevice().signalSemaphore(vk::SemaphoreSignalInfo { gate.semaphore(), 1uLL });
+			FAIL() << "the frame of target 3 never started";
+		}
+		EXPECT_THROW(renderer.release(3uLL), std::logic_error);
+
+		device()->vkDevice().signalSemaphore(vk::SemaphoreSignalInfo { gate.semaphore(), 1uLL });
+		ASSERT_TRUE(eventually(running, 1uL));
+
+		// with the frames done, the old `lut` is freed by a later frame
+		const auto drainDeadline = std::chrono::steady_clock::now() + testDeadline;
+		while (renderer.persistentLive() >= held && std::chrono::steady_clock::now() < drainDeadline) {
+			(void)render(3uLL, second, frame++);
+		}
+		const auto drained = renderer.persistentLive();
+		EXPECT_EQ(drained, held - 1uLL);
+
+		// releasing a target frees its own persistents, not the shared ones
+		onFiber([&] { renderer.release(1uLL); });
+		const auto releaseDeadline = std::chrono::steady_clock::now() + testDeadline;
+		while (renderer.persistentLive() >= drained && std::chrono::steady_clock::now() < releaseDeadline) {
+			std::this_thread::yield();
+		}
+		EXPECT_EQ(renderer.persistentLive(), drained - 1uLL);
+	}
+
+	TEST_F(GraphRendererGpu, MissingPipelineSkipsPass) {
+		BlockRegistry fxRegistry {};
+		auto fx = make_uptr<EffectBlock2>();
+		const auto effect = fx->effect;
+		ASSERT_TRUE(fxRegistry.add(std::move(fx)).has_value());
+		HeldPipelines pipelines {};
+		GraphRenderer renderer {
+			Shape { "forward", { slot("lighting") } }, fxRegistry, GraphPolicy {}, device(), *_scheduler, pipelines, &pipelines
+		};
+
+		// the graph renders without the pass while its pipeline is missing, and never compiles one on the frame
+		std::vector<FrameResult> frames {};
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
+		EXPECT_EQ(frames.back().skipped, 1uL);
+		EXPECT_FALSE(pipelines.ready(effect, pipelines.last));
+		EXPECT_EQ(pipelines.prepares.load(), 1uL);
+
+		pipelines.held = false;
+		pipelines.prepare(effect, pipelines.last);
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
+		EXPECT_EQ(frames.back().skipped, 0uL);
+		EXPECT_EQ(renderer.compiles(), 1uLL);
+		EXPECT_EQ(pipelines.prepares.load(), 2uL);
+	}
+
+	TEST_F(GraphRendererGpu, SkippedWriterLeavesEClearPersistentUnwritten) {
+		BlockRegistry fxRegistry {};
+		auto fx = make_uptr<EffectBlock2>();
+		const auto effect = fx->effect;
+		ASSERT_TRUE(fxRegistry.add(std::move(fx)).has_value());
+		HeldPipelines pipelines {};
+		GraphRenderer renderer {
+			Shape { "forward", { slot("lighting") } }, fxRegistry, GraphPolicy {}, device(), *_scheduler, pipelines, &pipelines
+		};
+
+		// fxColor is eClear and only written by the skipped pass: it stays unwritten, so the next frame clears it again
+		std::vector<FrameResult> frames {};
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
+		ASSERT_EQ(frames.back().skipped, 1uL);
+		EXPECT_EQ(renderer.persistentWritten(), 0uLL);
+
+		// shortcut: nothing executes a clear before 12.2c, so "cleared again" is the still-unwritten state a later skipped frame sees
+		const auto before = frames.size();
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [&](const auto& r_) { return r_.rendered && frames.size() > before; }));
+		ASSERT_EQ(frames.back().skipped, 1uL);
+		EXPECT_EQ(renderer.persistentWritten(), 0uLL);
+
+		pipelines.held = false;
+		pipelines.prepare(effect, pipelines.last);
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
+		ASSERT_EQ(frames.back().skipped, 0uL);
+		EXPECT_EQ(renderer.persistentWritten(), 1uLL);
+	}
+
+	TEST_F(GraphRendererGpu, BoundBodyRunsForReadyPassAndNotForSkippedOne) {
+		bodyRuns = 0uL;
+		BlockRegistry fxRegistry {};
+		auto fx = make_uptr<EffectBlock2>();
+		const auto effect = fx->effect;
+		ASSERT_TRUE(fxRegistry.add(std::move(fx)).has_value());
+		HeldPipelines pipelines {};
+		GraphRenderer renderer {
+			Shape { "forward", { slot("lighting") } }, fxRegistry, GraphPolicy {}, device(), *_scheduler, pipelines, &pipelines
+		};
+
+		std::vector<FrameResult> frames {};
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
+		ASSERT_EQ(frames.back().skipped, 1uL);
+		EXPECT_EQ(bodyRuns.load(), 0uL);
+
+		pipelines.held = false;
+		pipelines.prepare(effect, pipelines.last);
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
+		ASSERT_EQ(frames.back().skipped, 0uL);
+		EXPECT_EQ(bodyRuns.load(), 1uL);
+	}
+
+	TEST_F(GraphRendererGpu, HistoryReadIsInvalidOnFrameZeroAndValidAfter) {
+		bodyRuns = 0uL;
+		validSeen.clear();
+		BlockRegistry historyRegistry {};
+		ASSERT_TRUE(historyRegistry.add(make_uptr<HistoryBlock>()).has_value());
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, historyRegistry, GraphPolicy {}, device(), *_scheduler, source };
+
+		std::vector<FrameResult> frames {};
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [&](const auto&) { return bodyRuns.load() >= 2uL; }));
+
+		// a resize reallocates both target-relative resources
+		ASSERT_TRUE(pump(renderer, 128uL, Settings {}, frames, [&](const auto&) { return bodyRuns.load() >= 3uL; }));
+
+		std::lock_guard guard { validLock };
+		ASSERT_GE(validSeen.size(), 3uz);
+		EXPECT_EQ(validSeen[0], std::make_pair(false, false));
+		EXPECT_EQ(validSeen[1], std::make_pair(true, true));
+		EXPECT_EQ(validSeen[2], std::make_pair(false, false));
+	}
+
+	TEST_F(GraphRendererGpu, OldGraphKeepsRenderingWhileRecompiling) {
+		BlockRegistry fxRegistry {};
+		auto fx = make_uptr<EffectBlock2>();
+		const auto effectRef = fx->effect;
+		ASSERT_TRUE(fxRegistry.add(std::move(fx)).has_value());
+		HeldPipelines pipelines {};
+		pipelines.held = false;
+		// an authored stage has no lowered interface; the source derives it from the module
+		auto interfaces = pipelines.interfacesOf(effectRef, Specialisation {});
+		ASSERT_TRUE(interfaces.has_value());
+		ASSERT_EQ(interfaces->size(), 1uz);
+		EXPECT_EQ(interfaces->front().stage, ir::EntryKind::eVertex);
+		GraphRenderer renderer {
+			Shape { "forward", { slot("lighting") } }, fxRegistry, GraphPolicy {}, device(), *_scheduler, pipelines, &pipelines
+		};
+
+		std::vector<FrameResult> frames {};
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered && r_.skipped == 0uL; }));
+
+		// the frame's features differ from the compiled graph's: its pipelines are still the ones that were prepared
+		const FeatureSet other { feature("sceneView"), feature("shadows") };
+		holdCompile = true;
+		const auto before = frames.size();
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [&](const auto&) { return frames.size() >= before + 5uz; }, &other));
+		for (auto i = before; i < frames.size(); ++i) {
+			EXPECT_TRUE(frames[i].rendered);
+			EXPECT_EQ(frames[i].skipped, 0uL);
+		}
+		holdCompile = false;
+	}
+
+	TEST_F(GraphRendererGpu, PrewarmCompilesAhead) {
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+
+		renderer.prewarm(features, Settings {});
+		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+		while (not renderer.ready(features, Settings {}) && std::chrono::steady_clock::now() < deadline) {
+			std::this_thread::yield();
+		}
+		ASSERT_TRUE(renderer.ready(features, Settings {}));
+
+		// the first frame already renders the prewarmed graph and compiles nothing
+		std::vector<FrameResult> frames {};
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto&) { return true; }));
+		EXPECT_TRUE(frames.front().rendered);
+		EXPECT_EQ(renderer.compiles(), 1uLL);
+	}
+
+	TEST_F(GraphRendererGpu, RegistryDrivesTargetsThroughTheDriverInterface) {
+		auto drivers = makeGraphRenderers(device(), *_scheduler);
+		ASSERT_EQ(drivers.size(), 2uz);
+		EXPECT_EQ(drivers[0].first, "Scene-Renderer"sv);
+		EXPECT_EQ(drivers[1].first, "Editor-Viewport-Renderer"sv);
+
+		const auto driver = drivers[1].second;
+		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+		bool rendered = false;
+		while (not rendered && std::chrono::steady_clock::now() < deadline) {
+			std::atomic<u32> done { 0uL };
+			onFiber([&] { rendered = driver->frame(7uLL, math::uivec2 { 64uL, 64uL }, 0uLL); ++done; });
+			ASSERT_TRUE(eventually(done, 1uL));
+		}
+		EXPECT_TRUE(rendered);
+		driver->release(7uLL);
+	}
+
+	namespace {
+		/** Throws on the first frame, so the target's overlap guard must not stay set. */
+		class ThrowingDriver final :
+			public engine::render::FrameDriver {
+		public:
+			std::atomic<u32> calls { 0uL };
+
+			bool frame(u64, math::uivec2, u64) override {
+				if (calls++ == 0uL) {
+					throw std::runtime_error { "frame failed" };
+				}
+				return true;
+			}
+
+			void release(u64) override {}
+		};
+	}
+
+	TEST_F(GraphRendererGpu, ThrowingFrameLeavesTargetDrivable) {
+		auto driver = make_smr<ThrowingDriver>();
+		const auto* raw = driver.get();
+		engine::graphics::RenderTarget target { device(), std::move(driver) };
+
+		std::atomic<u32> done { 0uL };
+		bool thrown = false;
+		bool second = false;
+		onFiber(
+			[&] {
+				try {
+					(void)target.drive(0uLL, math::uivec2 { 8uL, 8uL });
+				} catch (const std::runtime_error&) {
+					thrown = true;
+				}
+				second = target.drive(1uLL, math::uivec2 { 8uL, 8uL });
+				++done;
+			}
+		);
+		ASSERT_TRUE(eventually(done, 1uL));
+		EXPECT_TRUE(thrown);
+		EXPECT_TRUE(second);
+		EXPECT_EQ(raw->calls.load(), 2uL);
+	}
+}

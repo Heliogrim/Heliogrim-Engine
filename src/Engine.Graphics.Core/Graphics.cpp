@@ -223,9 +223,18 @@ void Graphics::destroy() {
 	/**
 	 * Wait until graphics queues stopped execution
 	 */
-	_device->computeQueue()->vkQueue().waitIdle();
-	_device->graphicsQueue()->vkQueue().waitIdle();
-	_device->transferQueue()->vkQueue().waitIdle();
+	{
+		concurrent::SpinLock submit { _device->computeQueue()->submitMutex() };
+		_device->computeQueue()->vkQueue().waitIdle();
+	}
+	{
+		concurrent::SpinLock submit { _device->graphicsQueue()->submitMutex() };
+		_device->graphicsQueue()->vkQueue().waitIdle();
+	}
+	{
+		concurrent::SpinLock submit { _device->transferQueue()->submitMutex() };
+		_device->transferQueue()->vkQueue().waitIdle();
+	}
 
 	/**
 	 * Destroy device queues
@@ -242,6 +251,11 @@ void Graphics::destroy() {
 		// TODO: entry.second->destroy();
 	}
 	_cachedRenderer.clear();
+	// a render target still holding a driver would run ~GraphRenderer on a destroyed device
+	for (const auto& entry : _cachedDrivers) {
+		::hg::assertrt(entry.second.ctrlRefs() <= 1u);
+	}
+	_cachedDrivers.clear();
 
 	/**/
 	// TODO: ShaderStorage::destroy();
@@ -288,14 +302,29 @@ void Graphics::setupHeadless(ref<const std::function<void(vk::Instance)>> onInst
 	VkTextureFactory::make(_device);
 }
 
-void Graphics::destroyHeadless(const std::function<void()> beforeInstance_) {
+void Graphics::destroyHeadless(ref<const std::function<void()>> beforeInstance_) {
+
+	// Drop drivers first (as in `destroy`), so their device refs are gone before the holder check
+	for (const auto& entry : _cachedDrivers) {
+		::hg::assertrt(entry.second.ctrlRefs() <= 1u);
+	}
+	_cachedDrivers.clear();
 
 	long holders = 0;
 	if (_device) {
 		// C call on purpose: the vk-hpp wrapper throws after a device loss and would skip the teardown
-		static_cast<void>(vkQueueWaitIdle(_device->computeQueue()->vkQueue()));
-		static_cast<void>(vkQueueWaitIdle(_device->graphicsQueue()->vkQueue()));
-		static_cast<void>(vkQueueWaitIdle(_device->transferQueue()->vkQueue()));
+		{
+			concurrent::SpinLock submit { _device->computeQueue()->submitMutex() };
+			static_cast<void>(vkQueueWaitIdle(_device->computeQueue()->vkQueue()));
+		}
+		{
+			concurrent::SpinLock submit { _device->graphicsQueue()->submitMutex() };
+			static_cast<void>(vkQueueWaitIdle(_device->graphicsQueue()->vkQueue()));
+		}
+		{
+			concurrent::SpinLock submit { _device->transferQueue()->submitMutex() };
+			static_cast<void>(vkQueueWaitIdle(_device->transferQueue()->vkQueue()));
+		}
 
 		TextureFactory::destroy();
 		BufferFactory::destroy();
@@ -362,6 +391,19 @@ bool Graphics::hasRenderer(cref<string> key_) {
 bool Graphics::addRenderer(StringView key_, mref<smr<render::legacy::Renderer>> renderer_) {
 	const auto result = _cachedRenderer.insert(std::make_pair(key_, std::move(renderer_)));
 	return result.second;
+}
+
+smr<render::FrameDriver> Graphics::getDriver(StringView key_, std::nothrow_t) const noexcept {
+	const auto it { _cachedDrivers.find(String { key_ }) };
+	return it != _cachedDrivers.end() ? it->second : nullptr;
+}
+
+bool Graphics::hasDriver(ref<const string> key_) const {
+	return _cachedDrivers.contains(key_);
+}
+
+bool Graphics::addDriver(StringView key_, mref<smr<render::FrameDriver>> driver_) {
+	return _cachedDrivers.insert(std::make_pair(String { key_ }, std::move(driver_))).second;
 }
 
 bool Graphics::removeRenderer(cref<string> key_) {

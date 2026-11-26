@@ -1,6 +1,8 @@
 import Editor.Boot;
 import Editor.Render;
 import Engine.Core;
+import Engine.Graphics.RenderGraph.Renderer;
+import Engine.Scheduler;
 import Engine.Graphics.Core;
 
 using namespace hg::editor::boot;
@@ -19,4 +21,9 @@ void editor::boot::initRender() {
 		graphics->getCurrentDevice()->allocator()
 	);
 	graphics->addRenderer("Editor-Renderer"sv, std::move(renderer));
+
+	/* the graph renderers stay opt-in: nothing selects them yet */
+	for (auto&& [name, driver] : engine::render::graph::makeGraphRenderers(graphics->getCurrentDevice(), *Scheduler::get())) {
+		::hg::assertrt(graphics->addDriver(name, std::move(driver)));
+	}
 }

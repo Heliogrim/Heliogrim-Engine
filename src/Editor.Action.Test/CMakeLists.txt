@@ -7,6 +7,9 @@ make_test_project(
 		${PROJECT_NAME}::Editor.Assets.Actions
 		${PROJECT_NAME}::Editor.Assets.Default
 		${PROJECT_NAME}::Editor.Boot
+		${PROJECT_NAME}::Engine.Graphics.RenderGraph
+		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Device
+		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Renderer
 		${PROJECT_NAME}::Editor.Core
 		${PROJECT_NAME}::Editor.Graphics.Event
 		${PROJECT_NAME}::Editor.Graphics.Graphs
