@@ -76,3 +76,38 @@ TEST_F(Submit, Submit2OrdersTwoBuffers) {
 
 	EXPECT_TRUE(std::ranges::all_of(target.words(), [](const u32 word_) { return word_ == fillValue; }));
 }
+
+TEST_F(Submit, PoolResetAllowsReRecordAndSubmit) {
+
+	const auto bytes = static_cast<u64>(wordCount) * sizeof(u32);
+	HostBuffer target { device(), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+	std::ranges::fill(target.words(), 0uL);
+
+	const auto queue = device()->graphicsQueue();
+	const auto pool = queue->pool();
+	auto buffer = pool->make();
+
+	const auto recordAndSubmit = [&](const u32 value_) {
+		buffer.begin();
+		buffer.vkCommandBuffer().fillBuffer(target.buffer.buffer, 0uLL, VK_WHOLE_SIZE, value_);
+		const vk::MemoryBarrier2 toHost {
+			vk::PipelineStageFlagBits2::eClear, vk::AccessFlagBits2::eTransferWrite,
+			vk::PipelineStageFlagBits2::eHost, vk::AccessFlagBits2::eHostRead
+		};
+		buffer.vkCommandBuffer().pipelineBarrier2(vk::DependencyInfo { {}, toHost });
+		buffer.end();
+
+		driver::vk::submit2(queue->vkQueue(), std::array { vk::CommandBufferSubmitInfo { buffer.vkCommandBuffer() } }, {}, {});
+		queue->vkQueue().waitIdle();
+	};
+
+	recordAndSubmit(fillValue);
+	ASSERT_TRUE(std::ranges::all_of(target.words(), [](const u32 word_) { return word_ == fillValue; }));
+
+	pool->reset();
+
+	recordAndSubmit(fillValue + 1uL);
+	EXPECT_TRUE(std::ranges::all_of(target.words(), [](const u32 word_) { return word_ == fillValue + 1uL; }));
+
+	buffer.release();
+}

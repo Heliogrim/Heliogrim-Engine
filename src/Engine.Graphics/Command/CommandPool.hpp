@@ -74,6 +74,9 @@ namespace hg::engine::graphics {
 		 */
 		void release(const CommandBuffer& buffer_);
 
+		/** Recycles every buffer of the pool; none may still be executing. */
+		void reset();
+
 	private:
 		/**
 		 * Command Queue
