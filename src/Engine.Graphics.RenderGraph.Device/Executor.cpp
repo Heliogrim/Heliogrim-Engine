@@ -1,24 +1,14 @@
 #include "Executor.hpp"
 
-#include <cassert>
 #include <Engine.Graphics/vkinc.hpp>
-
-
+#include <cassert>
 
 using namespace hg::engine::render::graph;
 using namespace hg::engine;
 using namespace hg;
 
 namespace {
-	[[nodiscard]] vk::ImageSubresourceRange rangeOf(ref<const ResourceView> view_) noexcept {
-		return vk::ImageSubresourceRange {
-			view_.aspect,
-			view_.mips.first,
-			view_.mips.count == Range::remaining ? VK_REMAINING_MIP_LEVELS : view_.mips.count,
-			view_.layers.first,
-			view_.layers.count == Range::remaining ? VK_REMAINING_ARRAY_LAYERS : view_.layers.count
-		};
-	}
+	[[nodiscard]] vk::ImageSubresourceRange rangeOf(ref<const ResourceView> view_) noexcept;
 
 	/** Handles that resolve to nothing (not backed this frame) are skipped. */
 	void convert(
@@ -26,47 +16,9 @@ namespace {
 		ref<const FrameState> state_,
 		ref<const Executor::ResolveFn> external_,
 		ref<engine::render::cmd::BarrierInfo> into_
-	) {
-		const auto resolve = [&](const ResourceHandle handle_) -> Opt<DeviceResource> {
-			if (auto found = state_.resource(handle_); found.has_value()) {
-				return found;
-			}
-			return external_ ? external_(handle_) : Opt<DeviceResource> {};
-		};
+	);
 
-		for (const auto& barrier : set_.images) {
-			const auto resolved = resolve(barrier.view.handle);
-			if (not resolved.has_value() || not resolved->image) {
-				continue;
-			}
-			into_.images.push_back(
-				vk::ImageMemoryBarrier2 {
-					barrier.srcStage, barrier.srcAccess, barrier.dstStage, barrier.dstAccess,
-					barrier.oldLayout, barrier.newLayout, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
-					resolved->image, rangeOf(barrier.view)
-				}
-			);
-		}
-
-		for (const auto& barrier : set_.buffers) {
-			const auto resolved = resolve(barrier.view.handle);
-			if (not resolved.has_value() || not resolved->buffer) {
-				continue;
-			}
-			into_.buffers.push_back(
-				vk::BufferMemoryBarrier2 {
-					barrier.srcStage, barrier.srcAccess, barrier.dstStage, barrier.dstAccess,
-					VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, resolved->buffer, 0uLL, VK_WHOLE_SIZE
-				}
-			);
-		}
-	}
-
-	void emit(ref<engine::render::cmd::RenderCommandBuffer> commands_, render::cmd::BarrierInfo info_) {
-		if (not info_.images.empty() || not info_.buffers.empty()) {
-			commands_.barrier(std::move(info_));
-		}
-	}
+	void emit(ref<engine::render::cmd::RenderCommandBuffer> commands_, render::cmd::BarrierInfo info_);
 }
 
 Executor::Executor(sptr<graphics::Device> device_, ref<engine::Scheduler> scheduler_, ref<CommandPools> pools_, ptr<PersistentStore> store_) :
@@ -81,52 +33,6 @@ Executor::~Executor() {
 			buffer.release();
 		}
 	}
-}
-
-ref<engine::accel::AccelCommandBuffer> Executor::take(const u32 slot_, const u64 thread_, ref<graphics::CommandPool> pool_) {
-	BufferList* list;
-	{
-		concurrent::SpinLock guard { _lock };
-		list = &_buffers[std::make_pair(slot_, thread_)];
-	}
-	/* a list is only touched by its own worker while recording, and by `retire` once the slot is idle */
-	if (list->used == list->all.size()) {
-		list->all.emplace_back(pool_.make());
-	}
-	return list->all[list->used++];
-}
-
-void Executor::retire(const u32 slot_, ref<driver::vk::VkTimeline> timeline_) {
-	SlotState* slot;
-	{
-		concurrent::SpinLock guard { _lock };
-		slot = &_slots[slot_];
-	}
-	if (slot->orphaned) {
-		const auto queue = _device->graphicsQueue();
-		concurrent::SpinLock submit { queue->submitMutex() };
-		queue->vkQueue().waitIdle();
-		slot->orphaned = false;
-	}
-	_pools.reset(slot_, timeline_, slot->last);
-	slot->tables.clear();
-	slot->pending = false;
-
-	concurrent::SpinLock guard { _lock };
-	for (auto& [key, list] : _buffers) {
-		if (key.first == slot_) {
-			list.used = 0uL;
-		}
-	}
-}
-
-u64 Executor::bufferCount() const {
-	concurrent::SpinLock guard { _lock };
-	u64 total = 0uLL;
-	for (const auto& [key, list] : _buffers) {
-		total += list.all.size();
-	}
-	return total;
 }
 
 u64 Executor::execute(
@@ -397,7 +303,7 @@ u64 Executor::execute(
 	Vector<vk::CommandBufferSubmitInfo> infos {};
 	infos.reserve(buffers.size());
 	for (const auto cmd : buffers) {
-		infos.push_back(vk::CommandBufferSubmitInfo { cmd->vkCommandBuffer() });
+		infos.emplace_back(cmd->vkCommandBuffer());
 	}
 
 	u64 value;
@@ -415,7 +321,7 @@ u64 Executor::execute(
 		Vector<ptr<const PersistentResource>> transitioned {};
 		for (const auto& [resource, cmd] : fresh) {
 			if (not _store->initialised(resource)) {
-				prologue.push_back(vk::CommandBufferSubmitInfo { cmd->vkCommandBuffer() });
+				prologue.emplace_back(cmd->vkCommandBuffer());
 				transitioned.push_back(resource);
 			}
 		}
@@ -445,4 +351,123 @@ u64 Executor::execute(
 		}
 	}
 	return value;
+}
+
+void Executor::retire(const u32 slot_, ref<driver::vk::VkTimeline> timeline_) {
+	SlotState* slot;
+	{
+		concurrent::SpinLock guard { _lock };
+		slot = &_slots[slot_];
+	}
+	if (slot->orphaned) {
+		const auto queue = _device->graphicsQueue();
+		concurrent::SpinLock submit { queue->submitMutex() };
+		queue->vkQueue().waitIdle();
+		slot->orphaned = false;
+	}
+	_pools.reset(slot_, timeline_, slot->last);
+	slot->tables.clear();
+	slot->pending = false;
+
+	concurrent::SpinLock guard { _lock };
+	for (auto& [key, list] : _buffers) {
+		if (key.first == slot_) {
+			list.used = 0uL;
+		}
+	}
+}
+
+void Executor::release(const u32 slot_, ref<driver::vk::VkTimeline> timeline_) {
+	retire(slot_, timeline_);
+	// shortcut: the slot's command pools and buffers stay allocated, ids are never reused; free them with the pools in 12.2.
+	concurrent::SpinLock guard { _lock };
+	_slots.erase(slot_);
+}
+
+u64 Executor::bufferCount() const {
+	concurrent::SpinLock guard { _lock };
+	u64 total = 0uLL;
+	for (const auto& [key, list] : _buffers) {
+		total += list.all.size();
+	}
+	return total;
+}
+
+ref<engine::accel::AccelCommandBuffer> Executor::take(const u32 slot_, const u64 thread_, ref<graphics::CommandPool> pool_) {
+	BufferList* list;
+	{
+		concurrent::SpinLock guard { _lock };
+		list = &_buffers[std::make_pair(slot_, thread_)];
+	}
+	/* a list is only touched by its own worker while recording, and by `retire` once the slot is idle */
+	if (list->used == list->all.size()) {
+		list->all.emplace_back(pool_.make());
+	}
+	return list->all[list->used++];
+}
+
+
+/**/
+
+namespace {
+	[[nodiscard]] vk::ImageSubresourceRange rangeOf(ref<const ResourceView> view_) noexcept {
+		return vk::ImageSubresourceRange {
+			view_.aspect,
+			view_.mips.first,
+			view_.mips.count == Range::remaining ? VK_REMAINING_MIP_LEVELS : view_.mips.count,
+			view_.layers.first,
+			view_.layers.count == Range::remaining ? VK_REMAINING_ARRAY_LAYERS : view_.layers.count
+		};
+	}
+
+	/** Handles that resolve to nothing (not backed this frame) are skipped. */
+	void convert(
+		ref<const BarrierSet> set_,
+		ref<const FrameState> state_,
+		ref<const Executor::ResolveFn> external_,
+		ref<engine::render::cmd::BarrierInfo> into_
+	) {
+		const auto resolve = [&](const ResourceHandle handle_) -> Opt<DeviceResource> {
+			if (auto found = state_.resource(handle_); found.has_value()) {
+				return found;
+			}
+			if (external_) {
+				return external_(handle_);
+			}
+			return None;
+		};
+
+		for (const auto& barrier : set_.images) {
+			const auto resolved = resolve(barrier.view.handle);
+			if (not resolved.has_value() || not resolved->image) {
+				continue;
+			}
+			into_.images.emplace_back(
+				vk::ImageMemoryBarrier2 {
+					barrier.srcStage, barrier.srcAccess, barrier.dstStage, barrier.dstAccess,
+					barrier.oldLayout, barrier.newLayout, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
+					resolved->image, rangeOf(barrier.view)
+				}
+			);
+		}
+
+		for (const auto& barrier : set_.buffers) {
+			const auto resolved = resolve(barrier.view.handle);
+			if (not resolved.has_value() || not resolved->buffer) {
+				continue;
+			}
+			into_.buffers.emplace_back(
+				vk::BufferMemoryBarrier2 {
+					barrier.srcStage, barrier.srcAccess, barrier.dstStage, barrier.dstAccess,
+					VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, resolved->buffer, 0uLL, VK_WHOLE_SIZE
+				}
+			);
+		}
+	}
+
+	void emit(ref<engine::render::cmd::RenderCommandBuffer> commands_, render::cmd::BarrierInfo info_) {
+		if (not info_.images.empty() || not info_.buffers.empty()) {
+			commands_.barrier(std::move(info_));
+		}
+	}
 }

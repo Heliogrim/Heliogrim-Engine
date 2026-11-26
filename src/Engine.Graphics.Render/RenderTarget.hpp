@@ -2,6 +2,7 @@
 
 #include <Engine.Common/Sal.hpp>
 #include <Engine.Graphics/vkinc.hpp>
+#include <Engine.Graphics.Render/FrameDriver.hpp>
 #include <Engine.Graphics.Render/Renderer.hpp>
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -32,6 +33,9 @@ namespace hg::engine::graphics {
 	public:
 		RenderTarget(mref<sptr<Device>> device_, nmpt<const render::legacy::Renderer> renderer_);
 
+		/** Graph path: frames are driven through the driver instead of legacy render passes. */
+		RenderTarget(mref<sptr<Device>> device_, smr<render::FrameDriver> driver_);
+
 		RenderTarget(mref<this_type>) = delete;
 
 		RenderTarget(cref<this_type>) = delete;
@@ -44,6 +48,16 @@ namespace hg::engine::graphics {
 	private:
 		sptr<Device> _device;
 		nmpt<const render::legacy::Renderer> _renderer;
+		smr<render::FrameDriver> _driver;
+		std::atomic_flag _driving;
+
+	public:
+		/**
+		 * Records one frame through the graph driver; must run on a fiber.
+		 *
+		 * @returns False when no driver is bound, a frame of this target is still running, or nothing was rendered.
+		 */
+		[[nodiscard]] bool drive(u64 frame_, math::uivec2 extent_);
 
 	public:
 		[[nodiscard]] sptr<Device> device() const noexcept;

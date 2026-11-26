@@ -62,6 +62,51 @@ namespace RenderGraph {
 			}
 		};
 
+		/** Fails every lookup, the way a shader compile error would. */
+		class FailingInterfaces final :
+			public InterfaceSource {
+		public:
+			Result<Vector<ir::InterfaceDesc>, engine::diag::Diagnostic> interfacesOf(EffectRef, ref<const Specialisation>) override {
+				return engine::diag::Diagnostic::error(codes::rg("missing-provider"), "no interface");
+			}
+
+			Vector<String> materialBindingIds(EffectRef) override {
+				return {};
+			}
+		};
+
+		/** Records the calls and turns ready on prepare, the contract a renderer-side gate keeps. */
+		class RecordingGate final :
+			public PipelineGate {
+		public:
+			u32 prepared = 0u;
+			bool isReady = false;
+
+			bool ready(EffectRef, ref<const Specialisation>) override {
+				return isReady;
+			}
+
+			void prepare(EffectRef, ref<const Specialisation>) override {
+				++prepared;
+				isReady = true;
+			}
+		};
+
+		class EffectPassBlock final :
+			public EffectBlock {
+		public:
+			[[nodiscard]] StringView name() const noexcept override {
+				return "effectPass";
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				builder_.provides(feature("sceneView"));
+				const auto color = builder_.resource("sceneColor", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+				builder_.pass<NoBody>("shade").effect(makeEffect("shade")).writes(color, Access::eColorWrite);
+				builder_.slot(slot("lighting")).contributes(color);
+			}
+		};
+
 		bool hasEdge(ref<const ExpandedGraph> graph_, u32 from_, u32 to_) {
 			return std::ranges::any_of(edges(graph_), [&](const auto& e_) { return e_.from.index == from_ && e_.to.index == to_; });
 		}
@@ -135,6 +180,48 @@ namespace RenderGraph {
 		auto graph = graphOf(decl);
 		EXPECT_TRUE(bind(graph, source).empty());
 		EXPECT_TRUE(hasEdge(graph, 0u, 1u));
+	}
+
+	TEST(CompileFront, InterfaceLookupErrorIsReportedByBind) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		builder.pass<NoBody>("geometry").effect(makeEffect("geometry"));
+
+		FailingInterfaces source {};
+		auto graph = graphOf(decl);
+		const auto diags = bind(graph, source);
+
+		ASSERT_EQ(diags.size(), 1uLL);
+		EXPECT_TRUE(hasCode(diags, "missing-provider"));
+	}
+
+	TEST(CompileFront, CompileStopsAfterBindError) {
+		BlockRegistry registry {};
+		ASSERT_TRUE(registry.add(make_uptr<EffectPassBlock>()).has_value());
+		const Shape shape { "forward", { slot("lighting") } };
+		FailingInterfaces source {};
+		GraphCompiler compiler {};
+
+		const auto result = compiler.compile(shape, registry, FeatureSet { feature("sceneView") }, Settings {}, source);
+
+		ASSERT_FALSE(result.has_value());
+		ASSERT_EQ(result.error().size(), 1uLL);
+		EXPECT_TRUE(hasCode(result.error(), "missing-provider"));
+	}
+
+	TEST(CompileFront, PipelineGateReadyOnlyAfterPrepare) {
+		RecordingGate gate {};
+		const auto effect = makeEffect("shade");
+		const Specialisation specialisation {};
+
+		EXPECT_FALSE(gate.ready(effect, specialisation));
+		EXPECT_EQ(gate.prepared, 0u);
+
+		gate.prepare(effect, specialisation);
+
+		EXPECT_EQ(gate.prepared, 1u);
+		EXPECT_TRUE(gate.ready(effect, specialisation));
+		EXPECT_EQ(gate.prepared, 1u);
 	}
 
 	TEST(CompileFront, BindRenameMatchesOtherResource) {

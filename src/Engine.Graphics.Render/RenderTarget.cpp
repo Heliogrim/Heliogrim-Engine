@@ -29,6 +29,8 @@ using namespace hg;
 RenderTarget::RenderTarget(mref<sptr<Device>> device_, const nmpt<const render::legacy::Renderer> renderer_) :
 	_device(std::move(device_)),
 	_renderer(renderer_),
+	_driver(nullptr),
+	_driving(),
 	_sceneView(),
 	_renderPasses(),
 	_previousSceneView(),
@@ -49,13 +51,44 @@ RenderTarget::RenderTarget(mref<sptr<Device>> device_, const nmpt<const render::
 	_swapSignal(),
 	_active(false) {}
 
+RenderTarget::RenderTarget(mref<sptr<Device>> device_, smr<render::FrameDriver> driver_) :
+	RenderTarget(std::move(device_), nmpt<const render::legacy::Renderer> { nullptr }) {
+	_driver = std::move(driver_);
+}
+
 RenderTarget::~RenderTarget() {
 	tidy();
+	if (_driver) {
+		try {
+			_driver->release(reinterpret_cast<u64>(this));
+		} catch (const std::exception& e) {
+			IM_CORE_ERRORF("Failed to release the frame driver of a render target: {}", e.what());
+		} catch (...) {
+			IM_CORE_ERROR("Failed to release the frame driver of a render target: unknown exception");
+		}
+	}
+}
+
+bool RenderTarget::drive(const u64 frame_, const math::uivec2 extent_) {
+
+	if (not _driver || _driving.test_and_set(std::memory_order::acquire)) {
+		return false;
+	}
+
+	try {
+		const auto rendered = _driver->frame(reinterpret_cast<u64>(this), extent_, frame_);
+		_driving.clear(std::memory_order::release);
+		return rendered;
+	} catch (...) {
+		_driving.clear(std::memory_order::release);
+		throw;
+	}
 }
 
 void RenderTarget::tidy() {
 
-	const auto req { _onTheFlight ? 2uL : 1uL };
+	// Graph path (or never set up) has no legacy passes to release
+	const auto req { std::min<std::size_t>(_onTheFlight ? 2uL : 1uL, _renderPasses.size()) };
 
 	/**/
 

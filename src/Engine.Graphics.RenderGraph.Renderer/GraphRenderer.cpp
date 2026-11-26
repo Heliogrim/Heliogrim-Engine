@@ -1,0 +1,429 @@
+#include "GraphRenderer.hpp"
+
+#include <Engine.Graphics/vkinc.hpp>
+
+import Engine.Diagnostics;
+import Engine.Logging;
+
+using namespace hg::engine::render::graph;
+using namespace hg::engine;
+using namespace hg;
+
+namespace {
+	/** Runs `fn_` on scope exit, also while unwinding. */
+	template <typename Fn_>
+	struct ScopeExit {
+		Fn_ fn;
+
+		~ScopeExit() {
+			fn();
+		}
+	};
+
+	template <typename Fn_>
+	ScopeExit(Fn_) -> ScopeExit<Fn_>;
+}
+
+GraphRenderer::GraphRenderer(
+	Shape shape_,
+	ref<BlockRegistry> registry_,
+	GraphPolicy policy_,
+	sptr<graphics::Device> device_,
+	ref<engine::Scheduler> scheduler_,
+	ref<InterfaceSource> source_,
+	const ptr<PipelineGate> gate_,
+	SceneCounts counts_
+) :
+	_shape(std::move(shape_)),
+	_registry(registry_),
+	_scheduler(scheduler_),
+	_source(source_),
+	_gate(gate_),
+	_counts(std::move(counts_)),
+	_device(std::move(device_)),
+	_blocks(_device),
+	_pool(_blocks, policy_),
+	_pools(_device),
+	_store(_device, _pool, _counts),
+	_executor(_device, scheduler_, _pools, &_store),
+	_timeline(_device->vkDevice()) {}
+
+GraphRenderer::~GraphRenderer() {
+	// the scheduler must outlive every GraphRenderer: queued compile tasks have to run for `_inflight` to reach zero
+	while (_inflight.load() != 0uL) {
+		std::this_thread::yield();
+	}
+	_device->vkDevice().waitIdle();
+	for (auto& entry : _deferred) {
+		_store.discard(std::move(entry.items));
+	}
+	// the frame states hand their blocks back to the pool, which is destroyed before `_targets`
+	_targets.clear();
+}
+
+void GraphRenderer::request(ref<const GraphKey> key_, FeatureSet features_, Settings settings_) {
+	const auto requested = std::make_tuple(key_.shape, key_.features, key_.settings);
+	{
+		concurrent::SpinLock guard { _lock };
+		// a deterministic failure stays requested, so a broken key is not recompiled every frame
+		if (not _requested.insert(requested).second) {
+			return;
+		}
+	}
+
+	// counted before `exec`: the task may finish before `exec` returns, and the destructor must never miss it
+	++_inflight;
+	try {
+		_scheduler.exec(
+			scheduler::task::make_task(
+				[this, requested, features = std::move(features_), settings = settings_] {
+					ScopeExit done { [this] { --_inflight; } };
+					++_compiles;
+					try {
+						auto result = _compiler.compile(_shape, _registry, features, settings, _source);
+						if (result.has_value()) {
+							// prepared before it is cached, so a frame never activates a graph whose pipelines were not asked for
+							if (_gate != nullptr) {
+								const Specialisation specialisation { .features = (*result)->graph().features };
+								for (const auto& pass : (*result)->graph().declaration.passes) {
+									if (pass.effect != nullptr) {
+										_gate->prepare(pass.effect, specialisation);
+									}
+								}
+							}
+							_cache.insert(*result);
+						} else {
+							for (const auto& diagnostic : result.error()) {
+								IM_CORE_ERRORF("Render graph compile failed: {}", diagnostic.message());
+							}
+						}
+					} catch (...) {
+						IM_CORE_ERROR("Render graph compile threw; the key may be requested again.");
+						concurrent::SpinLock guard { _lock };
+						_requested.erase(requested);
+					}
+				}
+			)
+		);
+	} catch (...) {
+		--_inflight;
+		concurrent::SpinLock guard { _lock };
+		_requested.erase(requested);
+		throw;
+	}
+}
+
+FrameResult GraphRenderer::frame(
+	FrameTarget target_,
+	ref<const FeatureSet> features_,
+	ref<const Settings> settings_,
+	const u64 frame_
+) {
+	const auto key = keyOf(_shape, features_, settings_);
+
+	// a frame that throws or does not render still leaves the recording set
+	struct Recording {
+		ref<GraphRenderer> self;
+		u64 id;
+		u64 target;
+		u64 value = 0uLL;
+
+		~Recording() {
+			concurrent::SpinLock guard { self._lock };
+			--self._inUse[target];
+			self._recording.erase(id);
+			self._lastValue = std::max(self._lastValue, value);
+		}
+	};
+
+	u64 id;
+	ptr<TargetState> target;
+	{
+		concurrent::SpinLock guard { _lock };
+		if (_releasing.contains(target_.key)) {
+			throw std::logic_error("A render target cannot render while it is released.");
+		}
+		// the history ring is shared by all frame slots of a key, so one target records one frame at a time
+		if (const auto running = _inUse.find(target_.key); running != _inUse.end() && running->second != 0uL) {
+			throw std::logic_error("A render target cannot record two frames at once.");
+		}
+		// frees what every earlier frame is done with: stamp a batch once all frames that began before it submitted
+		while (not _deferred.empty()) {
+			auto& batch = _deferred.front();
+			if (batch.value == 0uLL) {
+				if (not _recording.empty() && *_recording.begin() < batch.began) {
+					break;
+				}
+				// nothing submitted at all leaves 0, which is free to go
+				batch.value = _lastValue;
+			}
+			if (batch.value != 0uLL && not _timeline.waitable(batch.value)->isSet()) {
+				break;
+			}
+			_store.discard(std::move(batch.items));
+			_deferred.pop_front();
+		}
+		id = _began++;
+		_recording.insert(id);
+		++_inUse[target_.key];
+	}
+	Recording recording { *this, id, target_.key };
+
+	{
+		concurrent::SpinLock guard { _lock };
+		auto& entry = _targets[std::make_pair(target_.key, target_.slot)];
+		if (entry == nullptr) {
+			entry = make_uptr<TargetState>();
+			// every (target, slot) owns an executor slot, so two targets never share one
+			entry->execSlot = _nextSlot++;
+		}
+		target = entry.get();
+	}
+
+	// swap, remap and persistent replacement all need an idle slot
+	_executor.retire(target->execSlot, _timeline);
+
+	bool changed = false;
+	const auto ready = _cache.find(key);
+	if (ready.get() == nullptr) {
+		request(key, features_, settings_);
+	} else if (target->active.get() == nullptr || target->active->key() != key) {
+		// shortcut: a failed `activate` rebuilds the FrameState every frame, cache it when pool pressure makes that hot (12.2).
+		auto next = make_uptr<FrameState>(_device, _pool, ready, _counts, target_.extent);
+		if (next->activate()) {
+			// built aside so a throwing factory leaves the old bodies intact
+			decltype(target->bodies) bodies {};
+			for (const auto& pass : ready->passes()) {
+				const auto factory = ready->graph().declaration.passes[pass.index].body;
+				bodies.push_back(factory != nullptr ? factory() : ErasedBody { nullptr, nullptr });
+			}
+			target->bodies = std::move(bodies);
+			target->state = std::move(next);
+			target->active = Arci<const CompiledGraph> { ready };
+			target->extent = target_.extent;
+			changed = true;
+		}
+	}
+
+	if (target->active.get() == nullptr) {
+		return FrameResult { .rendered = false, .key = GraphKey {}, .value = 0uLL, .extent = TargetExtent {} };
+	}
+
+	if (target->extent.extent != target_.extent.extent) {
+		if (target->state->remap(target_.extent)) {
+			target->extent = target_.extent;
+			changed = true;
+		} else {
+			IM_CORE_ERROR("Render graph remap failed; the target keeps rendering at its previous extent.");
+		}
+	}
+
+	if (changed) {
+		// an acquire below may replace a per-target resource that this target's other frame slots still read
+		Vector<u32> own {};
+		{
+			concurrent::SpinLock guard { _lock };
+			for (const auto& entry : _targets) {
+				if (entry.first.first == target_.key) {
+					own.push_back(entry.second->execSlot);
+				}
+			}
+		}
+		for (const auto execSlot : own) {
+			_executor.retire(execSlot, _timeline);
+		}
+	}
+
+	const auto& compiled = *target->active;
+
+	// a pass whose pipeline is not ready keeps its barriers but its body does not run, and it writes nothing (design 16.4)
+	Vector<bool> skip(compiled.passes().size(), false);
+	u32 skipped = 0uL;
+	if (_gate != nullptr) {
+		const Specialisation specialisation { .features = compiled.graph().features };
+		for (auto at = 0uz; at < skip.size(); ++at) {
+			const auto& effect = compiled.graph().declaration.passes[compiled.passes()[at].index].effect;
+			skip[at] = effect != nullptr && not _gate->ready(effect, specialisation);
+			skipped += skip[at] ? 1uL : 0uL;
+		}
+	}
+
+	/* a history's previous-frame slot resolves from the pseudo handle `index + resources.size()` */
+	std::map<u32, DeviceResource> external {};
+	std::map<u32, ptr<const PersistentResource>> backings {};
+	/* declared history handles whose previous-frame contents are undefined this frame */
+	auto undefinedHistory = std::make_shared<std::set<u32>>();
+	/* persistent backings: valid once the store saw a write */
+	auto persistents = std::make_shared<std::map<u32, ptr<const PersistentResource>>>();
+	Vector<Executor::Backing> fresh {};
+	{
+		// the store is not thread safe; resources are only acquired here
+		concurrent::SpinLock guard { _lock };
+		const auto& resources = compiled.graph().declaration.resources;
+		for (auto index = 0uz; index < resources.size(); ++index) {
+			const auto& resource = resources[index];
+			ptr<const PersistentResource> backing = nullptr;
+			if (resource.lifetime == Lifetime::ePersistent) {
+				const auto scope = PersistentStore::isTargetRelative(resource.desc) ? PersistentStore::targetScope(target_.key) : PersistentStore::deviceScope;
+				backing = _store.acquire(resource.name, scope, resource.desc, target->extent);
+				persistents->emplace(static_cast<u32>(index), backing);
+			} else if (resource.lifetime == Lifetime::eHistory) {
+				const auto history = _store.history(resource.name, target_.key, resource.desc, target->extent, frame_);
+				backing = history.write;
+				if (history.read == nullptr || not history.readValid) {
+					undefinedHistory->insert(static_cast<u32>(index));
+				}
+				if (history.read != nullptr) {
+					external.emplace(static_cast<u32>(index + resources.size()), history.read->resource);
+					fresh.push_back(Executor::Backing { history.read, ResourceHandle { static_cast<u32>(index + resources.size()) } });
+				}
+			}
+			if (backing != nullptr) {
+				external.emplace(static_cast<u32>(index), backing->resource);
+				fresh.push_back(Executor::Backing { backing, ResourceHandle { static_cast<u32>(index) } });
+				backings.emplace(static_cast<u32>(index), backing);
+			}
+		}
+		if (auto replaced = _store.takeReplaced(); not replaced.empty()) {
+			_deferred.push_back(Deferred { _began, 0uLL, std::move(replaced) });
+		}
+	}
+
+	const Vector<u32> selection(compiled.switchTables().size(), 0uL);
+	// passes in unselected branches do not run, so they write nothing
+	for (auto at = 0uz; at < selection.size(); ++at) {
+		const auto& branches = compiled.switchTables()[at].branchPasses;
+		for (auto branch = 0uz; branch < branches.size(); ++branch) {
+			for (auto pass = branches[branch].first; branch != selection[at] && pass < branches[branch].first + branches[branch].count; ++pass) {
+				skip[pass] = true;
+			}
+		}
+	}
+	std::set<u32> writtenIndices {};
+	for (auto at = 0uz; at < skip.size(); ++at) {
+		if (skip[at]) {
+			continue;
+		}
+		for (const auto& write : compiled.graph().declaration.passes[compiled.passes()[at].index].writes) {
+			writtenIndices.insert(write.view.handle.index);
+		}
+	}
+	Vector<ptr<const PersistentResource>> written {};
+	for (const auto index : writtenIndices) {
+		if (const auto found = backings.find(index); found != backings.end()) {
+			written.push_back(found->second);
+		}
+	}
+
+	// a body stays null where `skip` is set: the pass keeps its barriers
+	Vector<ptr<PassBody>> bodies(compiled.passes().size(), nullptr);
+	for (auto at = 0uz; at < bodies.size(); ++at) {
+		if (not skip[at] && target->bodies[at].get() != nullptr) {
+			bodies[at] = dynamic_cast<ptr<PassBody>>(static_cast<ptr<BodyBase>>(target->bodies[at].get()));
+		}
+	}
+	const auto value = _executor.execute(
+		compiled,
+		*target->state,
+		target->execSlot,
+		selection,
+		bodies,
+		_timeline,
+		frame_,
+		written,
+		[map = std::move(external)](const ResourceHandle handle_) -> Opt<DeviceResource> {
+			const auto found = map.find(handle_.index);
+			if (found == map.end()) {
+				return None;
+			}
+
+			return SomeVal<DeviceResource>(found->second);
+		},
+		fresh,
+		[this, undefinedHistory, persistents](const ResourceHandle handle_) {
+			if (undefinedHistory->contains(handle_.index)) {
+				return false;
+			}
+			const auto found = persistents->find(handle_.index);
+			return found == persistents->end() || _store.isWritten(found->second);
+		}
+	);
+	recording.value = value;
+	return FrameResult { .rendered = true, .key = compiled.key(), .value = value, .extent = target->extent, .skipped = skipped };
+}
+
+void GraphRenderer::release(const u64 targetKey_) {
+	Vector<uptr<TargetState>> owned {};
+	{
+		concurrent::SpinLock guard { _lock };
+		if (const auto running = _inUse.find(targetKey_); running != _inUse.end() && running->second != 0uL) {
+			throw std::logic_error("A render target cannot be released while one of its frames runs.");
+		}
+		if (not _releasing.insert(targetKey_).second) {
+			throw std::logic_error("A render target cannot be released twice at once.");
+		}
+	}
+
+	// any exit, a throwing retire included, makes the target usable and releasable again
+	struct Releasing {
+		ref<GraphRenderer> self;
+		u64 target;
+
+		~Releasing() {
+			concurrent::SpinLock guard { self._lock };
+			self._inUse.erase(target);
+			self._releasing.erase(target);
+		}
+	};
+	Releasing releasing { *this, targetKey_ };
+
+	{
+		concurrent::SpinLock guard { _lock };
+		std::erase_if(_targets, [&](auto& item_) {
+			if (item_.first.first == targetKey_) {
+				owned.push_back(std::move(item_.second));
+				return true;
+			}
+			return false;
+		});
+	}
+	for (const auto& state : owned) {
+		_executor.release(state->execSlot, _timeline);
+	}
+	owned.clear();
+	concurrent::SpinLock guard { _lock };
+	_store.releaseTarget(targetKey_);
+}
+
+u32 GraphRenderer::running(const u64 targetKey_) {
+	concurrent::SpinLock guard { _lock };
+	const auto entry = _inUse.find(targetKey_);
+	return entry != _inUse.end() ? entry->second : 0uL;
+}
+
+bool GraphRenderer::ready(ref<const FeatureSet> features_, ref<const Settings> settings_) {
+	return _cache.find(keyOf(_shape, features_, settings_)).get() != nullptr;
+}
+
+void GraphRenderer::prewarm(ref<const FeatureSet> features_, ref<const Settings> settings_) {
+	request(keyOf(_shape, features_, settings_), features_, settings_);
+}
+
+u64 GraphRenderer::persistentAllocations() {
+	concurrent::SpinLock guard { _lock };
+	return _store.allocations();
+}
+
+u64 GraphRenderer::persistentLive() {
+	concurrent::SpinLock guard { _lock };
+	return _store.live();
+}
+
+u64 GraphRenderer::persistentWritten() {
+	concurrent::SpinLock guard { _lock };
+	return _store.writtenCount();
+}
+
+u64 GraphRenderer::compiles() const noexcept {
+	return _compiles.load();
+}
