@@ -219,6 +219,7 @@ vk::Result VkSurfaceSwapchain::presentNext(u64 idx_) {
 		&idx
 	};
 
+	auto submit = concurrent::SpinLock { _device->graphicsQueue()->submitMutex() };
 	const auto vkResult {
 		_device->graphicsQueue()->vkQueue().presentKHR(info)
 	};
@@ -242,6 +243,7 @@ vk::Result VkSurfaceSwapchain::presentNext(u64 idx_, cref<Vector<vk::Semaphore>>
 		&idx
 	};
 
+	auto submit = concurrent::SpinLock { _device->graphicsQueue()->submitMutex() };
 	const auto vkResult {
 		_device->graphicsQueue()->vkQueue().presentKHR(info)
 	};

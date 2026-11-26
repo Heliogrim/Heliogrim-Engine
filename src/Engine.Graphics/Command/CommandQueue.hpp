@@ -112,6 +112,7 @@ namespace hg::engine::graphics {
 		 * Device
 		 */
 		sptr<Device> _device;
+		concurrent::SpinMutex _submitMutex;
 
 	public:
 		/**
@@ -123,6 +124,11 @@ namespace hg::engine::graphics {
 		 * @returns A const.
 		 */
 		[[nodiscard]] const sptr<Device>& device() const noexcept;
+
+		/**
+		 * Serialises every vkQueueSubmit/vkQueueWaitIdle on this queue; Vulkan needs external synchronisation, and several renderers share it.
+		 */
+		[[nodiscard]] ref<concurrent::SpinMutex> submitMutex() noexcept;
 
 	private:
 		/**
