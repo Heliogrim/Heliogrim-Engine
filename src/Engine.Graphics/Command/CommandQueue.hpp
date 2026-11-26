@@ -107,6 +107,14 @@ namespace hg::engine::graphics {
 		 */
 		void submitWait(const CommandBuffer& buffer_);
 
+		/**
+		 * Serialises every vkQueueSubmit/vkQueueWaitIdle on this queue; Vulkan needs external synchronisation, and several renderers share it.
+		 */
+		[[nodiscard]] ref<concurrent::SpinMutex> submitMutex() noexcept;
+
+	private:
+		concurrent::SpinMutex _submitMutex;
+
 	private:
 		/**
 		 * Device

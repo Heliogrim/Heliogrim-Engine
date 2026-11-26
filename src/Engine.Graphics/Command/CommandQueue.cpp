@@ -61,6 +61,7 @@ void CommandQueue::submit(const CommandBatch& batch_, VkFence fence_) {
 		batch_.signals().data()
 	};
 
+	concurrent::SpinLock guard { _submitMutex };
 	[[maybe_unused]] auto res = vkQueue().submit(1, &info, fence_);
 }
 
@@ -78,9 +79,16 @@ void CommandQueue::submitWait(const CommandBuffer& buffer_) {
 		nullptr
 	};
 
-	[[maybe_unused]] auto submitResult = vkQueue().submit(1, &info, fence);
+	{
+		concurrent::SpinLock guard { _submitMutex };
+		[[maybe_unused]] auto submitResult = vkQueue().submit(1, &info, fence);
+	}
 	[[maybe_unused]] auto waitResult = _device->vkDevice().waitForFences(1, &fence, true, UINT64_MAX);
 	_device->vkDevice().destroyFence(fence);
+}
+
+ref<concurrent::SpinMutex> CommandQueue::submitMutex() noexcept {
+	return _submitMutex;
 }
 
 cref<sptr<Device>> CommandQueue::device() const noexcept {

@@ -91,8 +91,11 @@ void VkNativeBatch::commit() {
 		static_cast<u32>(readyCount), signals.data()
 	};
 
-	const auto result = ::vkQueueSubmit(vkQueue, 1uL, &si, fence);
-	::hg::assertd(result == VK_SUCCESS);
+	{
+		concurrent::SpinLock submit { static_cast<ptr<engine::graphics::CommandQueue>>(queue)->submitMutex() };
+		const auto result = ::vkQueueSubmit(vkQueue, 1uL, &si, fence);
+		::hg::assertd(result == VK_SUCCESS);
+	}
 
 	/* Warning: Dummy */
 	[[maybe_unused]] const auto waitResult = vkDevice.waitForFences(1uL, &fence, true, UINT64_MAX);
