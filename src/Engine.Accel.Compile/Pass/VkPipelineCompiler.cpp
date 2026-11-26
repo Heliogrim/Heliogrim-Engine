@@ -744,10 +744,31 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 
 	/**/
 
-	assert(IsType<VkGraphicsPass>(*specification_.pass));
-	const auto* const gp = Cast<VkGraphicsPass>(specification_.pass.get());
-	assert(gp->_vkGraphicsPass != nullptr);
-	gpci.renderPass = reinterpret_cast<const vk::RenderPass&>(gp->_vkGraphicsPass);
+	vk::PipelineRenderingCreateInfo prci {};
+	if (specification_.rendering.has_value()) {
+		const auto& rendering = *specification_.rendering;
+		// VUID-vkCmdDraw-colorAttachmentCount-06179 / VUID-VkGraphicsPipelineCreateInfo-renderPass-06055: blend states match the colour formats
+		assert(rendering.colorFormats.size() == colorBlendStates.size());
+		assert(not pdssci.depthTestEnable || rendering.depthFormat != vk::Format::eUndefined);
+		assert(not pdssci.stencilTestEnable || rendering.stencilFormat != vk::Format::eUndefined);
+		assert(
+			rendering.depthFormat == vk::Format::eUndefined || rendering.stencilFormat == vk::Format::eUndefined
+			|| rendering.depthFormat == rendering.stencilFormat
+		);
+		prci.colorAttachmentCount = static_cast<u32>(rendering.colorFormats.size());
+		prci.pColorAttachmentFormats = rendering.colorFormats.data();
+		prci.depthAttachmentFormat = rendering.depthFormat;
+		prci.stencilAttachmentFormat = rendering.stencilFormat;
+		pmsci.rasterizationSamples = rendering.samples;
+		gpci.pNext = &prci;
+		gpci.renderPass = nullptr;
+
+	} else {
+		assert(IsType<VkGraphicsPass>(*specification_.pass));
+		const auto* const gp = Cast<VkGraphicsPass>(specification_.pass.get());
+		assert(gp->_vkGraphicsPass != nullptr);
+		gpci.renderPass = reinterpret_cast<const vk::RenderPass&>(gp->_vkGraphicsPass);
+	}
 
 	/**/
 
