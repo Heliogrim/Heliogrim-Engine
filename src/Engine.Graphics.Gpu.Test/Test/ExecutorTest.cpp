@@ -619,6 +619,255 @@ TEST_F(ExecutorGpu, MarkWrittenOnSuccess) {
 	device()->graphicsQueue()->vkQueue().waitIdle();
 }
 
+TEST_F(ExecutorGpu, SkippedWriterKeepsLastWrittenHistory) {
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	PersistentStore store { device(), pool, [](StringView) { return 0uLL; } };
+	const ResourceDesc desc = squareImage();
+
+	const auto frame0 = store.history("taa", 7uLL, desc, target, 0uLL);
+	ASSERT_NE(frame0.write, nullptr);
+	store.markWritten(frame0.write);
+
+	// frame 1 writes nothing (skipped writer); frame 2 must still read frame 0's slot, not the one frame 1 would have written
+	const auto frame1 = store.history("taa", 7uLL, desc, target, 1uLL);
+	EXPECT_EQ(frame1.read, frame0.write);
+	EXPECT_TRUE(frame1.readValid);
+	const auto frame2 = store.history("taa", 7uLL, desc, target, 2uLL);
+	EXPECT_EQ(frame2.read, frame0.write);
+	EXPECT_TRUE(frame2.readValid);
+	EXPECT_NE(frame2.write, frame2.read);
+}
+
+TEST_F(ExecutorGpu, HistoryReadBindsPreviousFramesWrite) {
+	Declaration decl {};
+	BlockBuilder builder { decl };
+	const auto taa = builder.resource(
+		"taa", squareImage(), Lifetime::eHistory, Unwritten::eKeepLast, RestingState { vk::ImageLayout::eColorAttachmentOptimal, Access::eColorWrite }
+	);
+	const auto out = builder.resource("out", squareImage(), Lifetime::eTransient, Unwritten::eClear);
+	// reads last frame's version while another pass writes the current one
+	builder.pass<NoBody>("resolve").kind(PassKind::eGraphics).reads(builder.previous(taa), Access::eSampled).writes(out, Access::eColorWrite);
+	builder.pass<NoBody>("store").kind(PassKind::eGraphics).writes(taa, Access::eColorWrite);
+	auto compiled = compile(std::move(decl));
+
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+	std::array<ptr<PassBody>, 2uz> bodies {};
+
+	PersistentStore store { device(), pool, [](StringView) { return 0uLL; } };
+	const ResourceDesc desc = squareImage();
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, &store };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+
+	// the resolver runs on recording workers
+	concurrent::SpinMutex guard {};
+	u64 frame = 0uLL;
+	std::set<vk::Image> reads {};
+	std::set<vk::Image> writes {};
+	// the read of the frame-start version tracks as the pseudo resource `taa + N`
+	const auto readHandle = ResourceHandle { taa.index + 2u };
+	const Executor::ResolveFn resolve = [&](const ResourceHandle handle_) -> Opt<DeviceResource> {
+		if (handle_ != taa && handle_ != readHandle) {
+			return {};
+		}
+		const bool previous_ = handle_ == readHandle;
+		const auto slots = store.history("taa", 7uLL, desc, target, frame);
+		const auto* slot = previous_ ? slots.read : slots.write;
+		if (slot == nullptr) {
+			return {};
+		}
+		const auto picked = slot->resource;
+		concurrent::SpinLock lock { guard };
+		(previous_ ? reads : writes).insert(picked.image);
+		return picked;
+	};
+
+	std::array<std::set<vk::Image>, 2uz> written {};
+	for (; frame < 2uLL; ++frame) {
+		reads.clear();
+		writes.clear();
+		std::atomic<u32> done { 0uL };
+		onFiber(
+			[&] {
+				const auto slots = store.history("taa", 7uLL, desc, target, frame);
+				std::vector<Executor::Backing> backings { { slots.write, taa } };
+				if (slots.read != nullptr) {
+					backings.push_back({ slots.read, readHandle });
+				}
+				const std::array<ptr<const PersistentResource>, 1uz> wrote { slots.write };
+				const auto value = executor.execute(*compiled, state, 0uL, {}, bodies, timeline, frame, wrote, resolve, backings);
+				timeline.waitable(value)->wait();
+				++done;
+			}
+		);
+		ASSERT_TRUE(eventually(done, 1uL));
+		executor.retire(0uL, timeline);
+		written[frame] = writes;
+		if (frame == 1uLL) {
+			// the previous-frame binding is frame 0's write slot, never the slot this frame writes
+			EXPECT_EQ(reads, written[0]);
+			EXPECT_EQ(reads.size(), 1uz);
+			EXPECT_TRUE(std::ranges::none_of(reads, [&](const auto image_) { return writes.contains(image_); }));
+		}
+	}
+
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+}
+
+TEST_F(ExecutorGpu, FailedFirstFrameStillInitialisesBackingOnce) {
+	Declaration decl {};
+	BlockBuilder builder { decl };
+	const auto taa = builder.resource(
+		"taa", squareImage(), Lifetime::eHistory, Unwritten::eKeepLast, RestingState { vk::ImageLayout::eColorAttachmentOptimal, Access::eColorWrite }
+	);
+	const auto out = builder.resource("out", squareImage(), Lifetime::eTransient, Unwritten::eClear);
+	// reads last frame's version while another pass writes the current one
+	builder.pass<NoBody>("resolve").kind(PassKind::eGraphics).reads(builder.previous(taa), Access::eSampled).writes(out, Access::eColorWrite);
+	builder.pass<NoBody>("store").kind(PassKind::eGraphics).writes(taa, Access::eColorWrite);
+	auto compiled = compile(std::move(decl));
+
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+	LambdaBody thrower { [](ref<PassContext>) { throw std::runtime_error { "body failed" }; } };
+	std::array<ptr<PassBody>, 2uz> failing { nullptr, &thrower };
+	std::array<ptr<PassBody>, 2uz> bodies {};
+
+	PersistentStore store { device(), pool, [](StringView) { return 0uLL; } };
+	const ResourceDesc desc = squareImage();
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, &store };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+
+	const auto readHandle = ResourceHandle { taa.index + 2u };
+	const Executor::ResolveFn resolve = [&](const ResourceHandle handle_) -> Opt<DeviceResource> {
+		if (handle_ != taa && handle_ != readHandle) {
+			return {};
+		}
+		const auto slots = store.history("taa", 7uLL, desc, target, 0uLL);
+		const auto* slot = handle_ == readHandle ? slots.read : slots.write;
+		return slot != nullptr ? Opt<DeviceResource> { slot->resource } : Opt<DeviceResource> {};
+	};
+
+	// frame 0 throws before its submit; frame 1 must still transition the fresh backings
+	for (auto frame = 0uLL; frame < 2uLL; ++frame) {
+		std::atomic<u32> done { 0uL };
+		onFiber(
+			[&] {
+				const auto slots = store.history("taa", 7uLL, desc, target, frame);
+				std::vector<Executor::Backing> backings { { slots.write, taa }, { slots.read, readHandle } };
+				try {
+					const auto value = executor.execute(
+						*compiled, state, 0uL, {}, frame == 0uLL ? std::span<const ptr<PassBody>> { failing } : std::span<const ptr<PassBody>> { bodies },
+						timeline, frame, {}, resolve, backings
+					);
+					timeline.waitable(value)->wait();
+				} catch (const std::runtime_error&) {
+					EXPECT_EQ(frame, 0uLL);
+				}
+				++done;
+			}
+		);
+		ASSERT_TRUE(eventually(done, 1uL));
+		executor.retire(0uL, timeline);
+	}
+	EXPECT_TRUE(validation().messages().empty());
+
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+}
+
+TEST_F(ExecutorGpu, ReadingPreviousWhileWritingSameHistory) {
+	Declaration decl {};
+	BlockBuilder builder { decl };
+	const auto taa = builder.resource(
+		"taa", squareImage(), Lifetime::eHistory, Unwritten::eKeepLast, RestingState { vk::ImageLayout::eColorAttachmentOptimal, Access::eColorWrite }
+	);
+	const auto out = builder.resource("out", squareImage(), Lifetime::eTransient, Unwritten::eClear);
+	// reads last frame's version while another pass writes the current one
+	builder.pass<NoBody>("resolve")
+	       .kind(PassKind::eGraphics)
+	       .reads(builder.previous(taa), Access::eSampled)
+	       .writes(taa, Access::eColorWrite);
+	auto compiled = compile(std::move(decl));
+
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+	std::array<ptr<PassBody>, 1uz> bodies {};
+
+	PersistentStore store { device(), pool, [](StringView) { return 0uLL; } };
+	const ResourceDesc desc = squareImage();
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, &store };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+
+	// the resolver runs on recording workers
+	concurrent::SpinMutex guard {};
+	u64 frame = 0uLL;
+	std::set<vk::Image> reads {};
+	std::set<vk::Image> writes {};
+	// the read of the frame-start version tracks as the pseudo resource `taa + N`
+	const auto readHandle = ResourceHandle { taa.index + 2u };
+	const Executor::ResolveFn resolve = [&](const ResourceHandle handle_) -> Opt<DeviceResource> {
+		if (handle_ != taa && handle_ != readHandle) {
+			return {};
+		}
+		const bool previous_ = handle_ == readHandle;
+		const auto slots = store.history("taa", 7uLL, desc, target, frame);
+		const auto* slot = previous_ ? slots.read : slots.write;
+		if (slot == nullptr) {
+			return {};
+		}
+		const auto picked = slot->resource;
+		concurrent::SpinLock lock { guard };
+		(previous_ ? reads : writes).insert(picked.image);
+		return picked;
+	};
+
+	std::array<std::set<vk::Image>, 2uz> written {};
+	for (; frame < 2uLL; ++frame) {
+		reads.clear();
+		writes.clear();
+		std::atomic<u32> done { 0uL };
+		onFiber(
+			[&] {
+				const auto slots = store.history("taa", 7uLL, desc, target, frame);
+				std::vector<Executor::Backing> backings { { slots.write, taa } };
+				if (slots.read != nullptr) {
+					backings.push_back({ slots.read, readHandle });
+				}
+				const std::array<ptr<const PersistentResource>, 1uz> wrote { slots.write };
+				const auto value = executor.execute(*compiled, state, 0uL, {}, bodies, timeline, frame, wrote, resolve, backings);
+				timeline.waitable(value)->wait();
+				++done;
+			}
+		);
+		ASSERT_TRUE(eventually(done, 1uL));
+		executor.retire(0uL, timeline);
+		written[frame] = writes;
+		if (frame == 1uLL) {
+			// the previous-frame binding is frame 0's write slot, never the slot this frame writes
+			EXPECT_EQ(reads, written[0]);
+			EXPECT_EQ(reads.size(), 1uz);
+			EXPECT_TRUE(std::ranges::none_of(reads, [&](const auto image_) { return writes.contains(image_); }));
+		}
+	}
+
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+}
+
 TEST_F(ExecutorGpu, ExceptionInBodyDoesNotHang) {
 	auto compiled = fillGraph(3uz);
 	DeviceBlockSource source { device() };

@@ -55,6 +55,7 @@ namespace hg::engine::render::graph {
 			Vector<driver::vk::VkResourceTable> tables;
 		};
 
+	private:
 		sptr<graphics::Device> _device;
 		ref<engine::Scheduler> _scheduler;
 		ref<CommandPools> _pools;
@@ -65,6 +66,7 @@ namespace hg::engine::render::graph {
 		std::map<std::pair<u32, u64>, BufferList> _buffers;
 		std::map<u32, SlotState> _slots;
 
+	private:
 		[[nodiscard]] ref<engine::accel::AccelCommandBuffer> take(u32 slot_, u64 thread_, ref<graphics::CommandPool> pool_);
 
 	public:
@@ -93,6 +95,9 @@ namespace hg::engine::render::graph {
 
 		/** Waits for the slot's last value, resets its pools and recycles its buffers; call before `activate/remap/grow`. */
 		void retire(u32 slot_, ref<driver::vk::VkTimeline> timeline_);
+
+		/** Retires the slot, then forgets its state; the slot id must not be reused. */
+		void release(u32 slot_, ref<driver::vk::VkTimeline> timeline_);
 
 		/** Command buffers created so far; for tests. */
 		[[nodiscard]] u64 bufferCount() const;

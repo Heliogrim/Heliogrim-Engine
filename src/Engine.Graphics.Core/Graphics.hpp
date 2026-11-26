@@ -27,6 +27,10 @@ namespace hg::engine::render::legacy {
 	class Renderer;
 }
 
+namespace hg::engine::render {
+	class FrameDriver;
+}
+
 namespace hg::engine::graphics::scene {
 	class RenderSceneManager;
 	class SceneView;
@@ -91,7 +95,7 @@ namespace hg::engine {
 		 */
 		void setupHeadless(ref<const std::function<void(vk::Instance)>> onInstance_ = {}, const ptr<const void> instanceNext_ = nullptr);
 
-		void destroyHeadless(const std::function<void()> beforeInstance_ = {});
+		void destroyHeadless(ref<const std::function<void()>> beforeInstance_ = {});
 
 	private:
 		/**
@@ -177,7 +181,6 @@ namespace hg::engine {
 		 */
 		std::map<string, smr<render::legacy::Renderer>> _cachedRenderer;
 		// shortcut: graph drivers sit beside the legacy renderers until Task 18 replaces them; merge the maps then
-		DenseMap<string, smr<render::FrameDriver>> _cachedDrivers;
 
 	public:
 		[[nodiscard]] smr<render::legacy::Renderer> getRenderer(StringView key_) const;
@@ -190,6 +193,17 @@ namespace hg::engine {
 		[[nodiscard]] bool hasRenderer(cref<string> key_);
 
 		bool addRenderer(StringView key_, mref<smr<render::legacy::Renderer>> renderer_);
+
+	private:
+		// shortcut: graph drivers sit beside the legacy renderers until Task 18 replaces them; merge the maps then
+		std::map<string, smr<render::FrameDriver>> _cachedDrivers;
+
+	public:
+		[[nodiscard]] smr<render::FrameDriver> getDriver(StringView key_, std::nothrow_t) const noexcept;
+
+		[[nodiscard]] bool hasDriver(ref<const string> key_) const;
+
+		bool addDriver(StringView key_, mref<smr<render::FrameDriver>> driver_);
 
 		[[nodiscard, deprecated("Might create memory leak and not-freeable resources")]] bool removeRenderer(
 			cref<string> key_

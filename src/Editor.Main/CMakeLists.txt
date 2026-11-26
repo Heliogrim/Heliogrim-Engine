@@ -29,6 +29,9 @@ make_app_project(
 		${PROJECT_NAME}::Editor.UI.View
 		${PROJECT_NAME}::Engine.Common
 		${PROJECT_NAME}::Engine.Core
+		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Renderer
+		${PROJECT_NAME}::Engine.Graphics.RenderGraph
+		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Device
 		${PROJECT_NAME}::Engine.Event
 		${PROJECT_NAME}::Heliogrim
 )
