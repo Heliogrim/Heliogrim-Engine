@@ -25,6 +25,16 @@ namespace hg::engine::accel {
 		}
 	};
 
+	/**
+	 * @details Attachment signature for dynamic rendering; replaces the render pass when set.
+	 */
+	struct DynamicRenderingSpecification {
+		Vector<::vk::Format> colorFormats;
+		::vk::Format depthFormat = ::vk::Format::eUndefined;
+		::vk::Format stencilFormat = ::vk::Format::eUndefined;
+		::vk::SampleCountFlagBits samples = ::vk::SampleCountFlagBits::e1;
+	};
+
 	struct GraphicsPassSpecification {
 		/**/
 
@@ -55,6 +65,9 @@ namespace hg::engine::accel {
 		// TODO: Remove, because this is just vk requirement
 		//smr<pipeline::LORenderPass> renderPass;
 		nmpt<const GraphicsPass> pass;
+
+		// Set: build against these formats with no render pass; `pass` is ignored.
+		Opt<DynamicRenderingSpecification> rendering = None;
 
 		/**/
 

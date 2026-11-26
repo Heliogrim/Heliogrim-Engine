@@ -23,6 +23,8 @@ namespace hg::test::gpu {
 		std::function<math::fvec4(u32 x_, u32 y_)> expected;
 		InputsAt inputs;
 		Contract contract { { absEpsilon(defaultAbsEpsilon) } };
+		// Compile against attachment formats and draw inside `beginRendering`, with no render pass.
+		bool dynamicRendering = false;
 	};
 
 	/**
