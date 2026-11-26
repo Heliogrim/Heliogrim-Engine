@@ -101,6 +101,26 @@ namespace hg::engine::render::cmd {
 			std::unreachable();
 		}
 
+		void translate(ptr<State>, ptr<const DispatchRCmd>) noexcept override {
+			std::unreachable();
+		}
+
+		void translate(ptr<State>, ptr<const DispatchIndirectRCmd>) noexcept override {
+			std::unreachable();
+		}
+
+		void translate(ptr<State>, ptr<const BeginRenderingRCmd>) noexcept override {
+			std::unreachable();
+		}
+
+		void translate(ptr<State>, ptr<const EndRenderingRCmd>) noexcept override {
+			std::unreachable();
+		}
+
+		void translate(ptr<State>, ptr<const BarrierRCmd>) noexcept override {
+			std::unreachable();
+		}
+
 		void translate(ptr<State>, ptr<const LambdaRCmd>) noexcept override {
 			std::unreachable();
 		}

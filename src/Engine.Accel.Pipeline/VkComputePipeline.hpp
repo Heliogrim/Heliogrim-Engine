@@ -15,20 +15,17 @@ namespace hg::engine::accel {
 		using this_type = VkComputePipeline;
 
 	public:
+		explicit VkComputePipeline(mref<smr<const AccelerationEffect>> effect_) noexcept :
+			InheritMeta(std::move(effect_)),
+			_vkPipeLayout(nullptr),
+			_vkPipe(nullptr) {}
+
+		// shortcut: pipeline handles are not destroyed, destroy them again once linkVk creates compute pipelines
 		~VkComputePipeline() override = default;
 
-	private:
-		void tidy();
-
-	private:
 	public:
 		_::VkComputePipelineLayout _vkPipeLayout;
 		_::VkComputePipeline _vkPipe;
-
-	public:
-		void setVkPipeLayout(mref<_::VkComputePipelineLayout> vkPipeLayout_);
-
-		void setVkPipe(mref<_::VkComputePipeline> vkPipe_);
 
 		// Warning: Temporary
 	public:

@@ -27,6 +27,11 @@ namespace hg::engine::render::cmd {
     class DrawSkeletalMeshRCmd;
     class DrawDispatchRCmd;
     class DrawDispatchIndirectRCmd;
+    class DispatchRCmd;
+    class DispatchIndirectRCmd;
+    class BeginRenderingRCmd;
+    class EndRenderingRCmd;
+    class BarrierRCmd;
     /**/
     class LambdaRCmd;
     /**/

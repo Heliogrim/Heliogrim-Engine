@@ -1,0 +1,572 @@
+#include "../pch.h"
+
+/**/
+
+#include <Engine.Graphics/vkinc.hpp>
+
+#include "../Harness/FunctionTarget.hpp"
+#include "../Harness/GpuTest.hpp"
+#include "../Harness/HostBuffer.hpp"
+
+import Engine.Accel.Command;
+import Engine.Accel.Pipeline;
+import Engine.Common;
+import Engine.Driver.Vulkan;
+import Engine.Graphics;
+import Engine.Graphics.Render.Command;
+import std;
+
+using namespace hg::test::gpu;
+using namespace hg::engine::graphics;
+using namespace hg::engine::render::cmd;
+using namespace hg;
+
+namespace {
+	class Commands :
+		public GpuTest {};
+
+	inline constexpr static u32 wordCount = 16uL;
+	inline constexpr static u32 written = 0xC0FFEEuL;
+
+	// shortcut: precompiled `words[gl_GlobalInvocationID.x] = 0xC0FFEE;` (local_size 1, set 0 binding 0 storage buffer), the harness has no compute compile path; regenerate with glslc if the shader changes
+	inline constexpr static std::array<u32, 193> spirv {
+		0x07230203, 0x00010600, 0x000d000b, 0x00000019, 0x00000000, 0x00020011,
+		0x00000001, 0x0006000b, 0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e,
+		0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0007000f, 0x00000005,
+		0x00000004, 0x6e69616d, 0x00000000, 0x0000000a, 0x0000000f, 0x00060010,
+		0x00000004, 0x00000011, 0x00000001, 0x00000001, 0x00000001, 0x00030003,
+		0x00000002, 0x000001c2, 0x000a0004, 0x475f4c47, 0x4c474f4f, 0x70635f45,
+		0x74735f70, 0x5f656c79, 0x656e696c, 0x7269645f, 0x69746365, 0x00006576,
+		0x00080004, 0x475f4c47, 0x4c474f4f, 0x6e695f45, 0x64756c63, 0x69645f65,
+		0x74636572, 0x00657669, 0x00040005, 0x00000004, 0x6e69616d, 0x00000000,
+		0x00030005, 0x00000008, 0x0074754f, 0x00050006, 0x00000008, 0x00000000,
+		0x64726f77, 0x00000073, 0x00030005, 0x0000000a, 0x00000000, 0x00080005,
+		0x0000000f, 0x475f6c67, 0x61626f6c, 0x766e496c, 0x7461636f, 0x496e6f69,
+		0x00000044, 0x00040047, 0x00000007, 0x00000006, 0x00000004, 0x00030047,
+		0x00000008, 0x00000002, 0x00050048, 0x00000008, 0x00000000, 0x00000023,
+		0x00000000, 0x00040047, 0x0000000a, 0x00000021, 0x00000000, 0x00040047,
+		0x0000000a, 0x00000022, 0x00000000, 0x00040047, 0x0000000f, 0x0000000b,
+		0x0000001c, 0x00020013, 0x00000002, 0x00030021, 0x00000003, 0x00000002,
+		0x00040015, 0x00000006, 0x00000020, 0x00000000, 0x0003001d, 0x00000007,
+		0x00000006, 0x0003001e, 0x00000008, 0x00000007, 0x00040020, 0x00000009,
+		0x0000000c, 0x00000008, 0x0004003b, 0x00000009, 0x0000000a, 0x0000000c,
+		0x00040015, 0x0000000b, 0x00000020, 0x00000001, 0x0004002b, 0x0000000b,
+		0x0000000c, 0x00000000, 0x00040017, 0x0000000d, 0x00000006, 0x00000003,
+		0x00040020, 0x0000000e, 0x00000001, 0x0000000d, 0x0004003b, 0x0000000e,
+		0x0000000f, 0x00000001, 0x0004002b, 0x00000006, 0x00000010, 0x00000000,
+		0x00040020, 0x00000011, 0x00000001, 0x00000006, 0x0004002b, 0x00000006,
+		0x00000014, 0x00c0ffee, 0x00040020, 0x00000015, 0x0000000c, 0x00000006,
+		0x0004002b, 0x00000006, 0x00000017, 0x00000001, 0x0006002c, 0x0000000d,
+		0x00000018, 0x00000017, 0x00000017, 0x00000017, 0x00050036, 0x00000002,
+		0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005, 0x00050041,
+		0x00000011, 0x00000012, 0x0000000f, 0x00000010, 0x0004003d, 0x00000006,
+		0x00000013, 0x00000012, 0x00060041, 0x00000015, 0x00000016, 0x0000000a,
+		0x0000000c, 0x00000013, 0x0003003e, 0x00000016, 0x00000014, 0x000100fd,
+		0x00010038
+	};
+
+	/**
+	 * @details Hand built compute pipeline over one storage buffer; the effect compiler has no compute path yet.
+	 */
+	struct ComputeRig {
+		ComputeRig(ref<const sptr<Device>> device_, const vk::Buffer storage_) :
+			device(device_->vkDevice()) {
+
+			module = device.createShaderModule({ {}, spirv.size() * sizeof(u32), spirv.data() });
+
+			const vk::DescriptorSetLayoutBinding binding {
+				0uL, vk::DescriptorType::eStorageBuffer, 1uL, vk::ShaderStageFlagBits::eCompute
+			};
+			setLayout = device.createDescriptorSetLayout({ {}, 1uL, &binding });
+			layout = device.createPipelineLayout({ {}, 1uL, &setLayout });
+
+			const vk::DescriptorPoolSize size { vk::DescriptorType::eStorageBuffer, 1uL };
+			pool = device.createDescriptorPool({ {}, 1uL, 1uL, &size });
+			set = device.allocateDescriptorSets({ pool, 1uL, &setLayout }).front();
+
+			const vk::DescriptorBufferInfo info { storage_, 0uLL, VK_WHOLE_SIZE };
+			const vk::WriteDescriptorSet write { set, 0uL, 0uL, 1uL, vk::DescriptorType::eStorageBuffer, nullptr, &info };
+			device.updateDescriptorSets(1uL, &write, 0uL, nullptr);
+
+			pipeline = device.createComputePipeline(
+				{}, { {}, vk::PipelineShaderStageCreateInfo { {}, vk::ShaderStageFlagBits::eCompute, module, "main" }, layout }
+			).value;
+
+			compute = make_smr<engine::accel::VkComputePipeline>(smr<const engine::accel::AccelerationEffect> {});
+			compute->_vkPipeLayout = reinterpret_cast<decltype(compute->_vkPipeLayout)>(static_cast<VkPipelineLayout>(layout));
+			compute->_vkPipe = reinterpret_cast<decltype(compute->_vkPipe)>(static_cast<VkPipeline>(pipeline));
+		}
+
+		~ComputeRig() {
+			device.destroyPipeline(pipeline);
+			device.destroyDescriptorPool(pool);
+			device.destroyPipelineLayout(layout);
+			device.destroyDescriptorSetLayout(setLayout);
+			device.destroyShaderModule(module);
+		}
+
+		vk::Device device;
+		vk::ShaderModule module;
+		vk::DescriptorSetLayout setLayout;
+		vk::PipelineLayout layout;
+		vk::DescriptorPool pool;
+		vk::DescriptorSet set;
+		vk::Pipeline pipeline;
+		smr<engine::accel::VkComputePipeline> compute;
+
+		void bind(ref<RenderCommandBuffer> cmd_) const {
+			cmd_.bindComputePipeline(clone(compute).into<engine::accel::ComputePipeline>());
+			cmd_.lambda(
+				[layout = layout, set = set](ref<engine::accel::AccelCommandBuffer> cmd_) {
+					cmd_.vkCommandBuffer().bindDescriptorSets(vk::PipelineBindPoint::eCompute, layout, 0uL, 1uL, &set, 0uL, nullptr);
+				}
+			);
+		}
+	};
+
+	/**
+	 * @details Vertex-only pipeline with rasterizer discard, so a draw needs no attachment.
+	 */
+	inline constexpr static std::array<u32, 302> drawVertSpirv = {
+		0x07230203, 0x00010600, 0x000d000b, 0x0000002b, 0x00000000, 0x00020011,
+		0x00000001, 0x0006000b, 0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e,
+		0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0007000f, 0x00000000,
+		0x00000004, 0x6e69616d, 0x00000000, 0x0000000c, 0x0000001d, 0x00030003,
+		0x00000002, 0x000001c2, 0x000a0004, 0x475f4c47, 0x4c474f4f, 0x70635f45,
+		0x74735f70, 0x5f656c79, 0x656e696c, 0x7269645f, 0x69746365, 0x00006576,
+		0x00080004, 0x475f4c47, 0x4c474f4f, 0x6e695f45, 0x64756c63, 0x69645f65,
+		0x74636572, 0x00657669, 0x00040005, 0x00000004, 0x6e69616d, 0x00000000,
+		0x00030005, 0x00000009, 0x00000070, 0x00060005, 0x0000000c, 0x565f6c67,
+		0x65747265, 0x646e4978, 0x00007865, 0x00060005, 0x0000001b, 0x505f6c67,
+		0x65567265, 0x78657472, 0x00000000, 0x00060006, 0x0000001b, 0x00000000,
+		0x505f6c67, 0x7469736f, 0x006e6f69, 0x00070006, 0x0000001b, 0x00000001,
+		0x505f6c67, 0x746e696f, 0x657a6953, 0x00000000, 0x00070006, 0x0000001b,
+		0x00000002, 0x435f6c67, 0x4470696c, 0x61747369, 0x0065636e, 0x00070006,
+		0x0000001b, 0x00000003, 0x435f6c67, 0x446c6c75, 0x61747369, 0x0065636e,
+		0x00030005, 0x0000001d, 0x00000000, 0x00040047, 0x0000000c, 0x0000000b,
+		0x0000002a, 0x00030047, 0x0000001b, 0x00000002, 0x00050048, 0x0000001b,
+		0x00000000, 0x0000000b, 0x00000000, 0x00050048, 0x0000001b, 0x00000001,
+		0x0000000b, 0x00000001, 0x00050048, 0x0000001b, 0x00000002, 0x0000000b,
+		0x00000003, 0x00050048, 0x0000001b, 0x00000003, 0x0000000b, 0x00000004,
+		0x00020013, 0x00000002, 0x00030021, 0x00000003, 0x00000002, 0x00030016,
+		0x00000006, 0x00000020, 0x00040017, 0x00000007, 0x00000006, 0x00000002,
+		0x00040020, 0x00000008, 0x00000007, 0x00000007, 0x00040015, 0x0000000a,
+		0x00000020, 0x00000001, 0x00040020, 0x0000000b, 0x00000001, 0x0000000a,
+		0x0004003b, 0x0000000b, 0x0000000c, 0x00000001, 0x0004002b, 0x0000000a,
+		0x0000000e, 0x00000001, 0x0004002b, 0x0000000a, 0x00000010, 0x00000002,
+		0x00040017, 0x00000017, 0x00000006, 0x00000004, 0x00040015, 0x00000018,
+		0x00000020, 0x00000000, 0x0004002b, 0x00000018, 0x00000019, 0x00000001,
+		0x0004001c, 0x0000001a, 0x00000006, 0x00000019, 0x0006001e, 0x0000001b,
+		0x00000017, 0x00000006, 0x0000001a, 0x0000001a, 0x00040020, 0x0000001c,
+		0x00000003, 0x0000001b, 0x0004003b, 0x0000001c, 0x0000001d, 0x00000003,
+		0x0004002b, 0x0000000a, 0x0000001e, 0x00000000, 0x0004002b, 0x00000006,
+		0x00000020, 0x40000000, 0x0004002b, 0x00000006, 0x00000022, 0x3f800000,
+		0x0004002b, 0x00000006, 0x00000025, 0x00000000, 0x00040020, 0x00000029,
+		0x00000003, 0x00000017, 0x00050036, 0x00000002, 0x00000004, 0x00000000,
+		0x00000003, 0x000200f8, 0x00000005, 0x0004003b, 0x00000008, 0x00000009,
+		0x00000007, 0x0004003d, 0x0000000a, 0x0000000d, 0x0000000c, 0x000500c4,
+		0x0000000a, 0x0000000f, 0x0000000d, 0x0000000e, 0x000500c7, 0x0000000a,
+		0x00000011, 0x0000000f, 0x00000010, 0x0004006f, 0x00000006, 0x00000012,
+		0x00000011, 0x0004003d, 0x0000000a, 0x00000013, 0x0000000c, 0x000500c7,
+		0x0000000a, 0x00000014, 0x00000013, 0x00000010, 0x0004006f, 0x00000006,
+		0x00000015, 0x00000014, 0x00050050, 0x00000007, 0x00000016, 0x00000012,
+		0x00000015, 0x0003003e, 0x00000009, 0x00000016, 0x0004003d, 0x00000007,
+		0x0000001f, 0x00000009, 0x0005008e, 0x00000007, 0x00000021, 0x0000001f,
+		0x00000020, 0x00050050, 0x00000007, 0x00000023, 0x00000022, 0x00000022,
+		0x00050083, 0x00000007, 0x00000024, 0x00000021, 0x00000023, 0x00050051,
+		0x00000006, 0x00000026, 0x00000024, 0x00000000, 0x00050051, 0x00000006,
+		0x00000027, 0x00000024, 0x00000001, 0x00070050, 0x00000017, 0x00000028,
+		0x00000026, 0x00000027, 0x00000025, 0x00000022, 0x00050041, 0x00000029,
+		0x0000002a, 0x0000001d, 0x0000001e, 0x0003003e, 0x0000002a, 0x00000028,
+		0x000100fd, 0x00010038
+	};
+
+	struct DrawRig {
+		explicit DrawRig(ref<const sptr<Device>> device_) :
+			device(device_->vkDevice()) {
+
+			module = device.createShaderModule({ {}, drawVertSpirv.size() * sizeof(u32), drawVertSpirv.data() });
+			layout = device.createPipelineLayout({});
+
+			const vk::PipelineShaderStageCreateInfo stage { {}, vk::ShaderStageFlagBits::eVertex, module, "main" };
+			const vk::PipelineVertexInputStateCreateInfo vertexInput {};
+			const vk::PipelineInputAssemblyStateCreateInfo assembly { {}, vk::PrimitiveTopology::eTriangleList };
+			const vk::PipelineRasterizationStateCreateInfo raster {
+				{}, VK_FALSE, VK_TRUE, vk::PolygonMode::eFill, vk::CullModeFlagBits::eNone, vk::FrontFace::eCounterClockwise, VK_FALSE,
+				0.F, 0.F, 0.F, 1.F
+			};
+			const vk::PipelineRenderingCreateInfo rendering {};
+
+			vk::GraphicsPipelineCreateInfo info { {}, 1uL, &stage, &vertexInput, &assembly };
+			info.pRasterizationState = &raster;
+			info.layout = layout;
+			info.pNext = &rendering;
+			pipeline = device.createGraphicsPipeline({}, info).value;
+
+			graphics = make_smr<engine::accel::VkGraphicsPipeline>(smr<const engine::accel::AccelerationEffect> {}, device_);
+			graphics->_vkPipeLayout = reinterpret_cast<decltype(graphics->_vkPipeLayout)>(static_cast<VkPipelineLayout>(layout));
+			graphics->_vkPipe = reinterpret_cast<decltype(graphics->_vkPipe)>(static_cast<VkPipeline>(pipeline));
+		}
+
+		~DrawRig() {
+			// The pipeline wrapper would destroy the raw handles through the engine device; detach them first
+			graphics->_vkPipe = {};
+			graphics->_vkPipeLayout = {};
+			device.destroyPipeline(pipeline);
+			device.destroyPipelineLayout(layout);
+			device.destroyShaderModule(module);
+		}
+
+		vk::Device device;
+		vk::ShaderModule module;
+		vk::PipelineLayout layout;
+		vk::Pipeline pipeline;
+		smr<engine::accel::VkGraphicsPipeline> graphics;
+	};
+
+	void run(ref<const sptr<Device>> device_, ref<RenderCommandBuffer> cmd_) {
+		auto translator = make_uptr<driver::vk::VkRCmdTranslator>();
+		auto batch = (*translator)(&cmd_);
+		static_cast<ptr<driver::vk::VkNativeBatch>>(batch.get())->commitAndDispose();
+		batch.reset();
+		device_->graphicsQueue()->vkQueue().waitIdle();
+	}
+
+	void orderedCopy(
+		ref<Commands> test_,
+		const bool withBarrier_,
+		ref<const HostBuffer> storage_,
+		ref<const HostBuffer> target_
+	) {
+		RenderCommandBuffer cmd {};
+		cmd.begin();
+		cmd.lambda(
+			[&](ref<engine::accel::AccelCommandBuffer> c_) {
+				c_.vkCommandBuffer().fillBuffer(storage_.buffer.buffer, 0uLL, VK_WHOLE_SIZE, written);
+			}
+		);
+		if (withBarrier_) {
+			BarrierInfo barriers {};
+			barriers.buffers.push_back(
+				vk::BufferMemoryBarrier2 {
+					vk::PipelineStageFlagBits2::eClear | vk::PipelineStageFlagBits2::eCopy, vk::AccessFlagBits2::eTransferWrite,
+					vk::PipelineStageFlagBits2::eCopy, vk::AccessFlagBits2::eTransferRead,
+					VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, storage_.buffer.buffer, 0uLL, VK_WHOLE_SIZE
+				}
+			);
+			cmd.barrier(std::move(barriers));
+		}
+		cmd.lambda(
+			[&](ref<engine::accel::AccelCommandBuffer> c_) {
+				c_.vkCommandBuffer().copyBuffer(
+					storage_.buffer.buffer, target_.buffer.buffer, vk::BufferCopy { 0uLL, 0uLL, wordCount * sizeof(u32) }
+				);
+			}
+		);
+		cmd.end();
+
+		run(test_.device(), cmd);
+	}
+}
+
+TEST_F(Commands, DispatchWritesStorageBuffer) {
+
+	HostBuffer storage { device(), wordCount * sizeof(u32), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
+	std::ranges::fill(storage.words(), 0uL);
+
+	ComputeRig rig { device(), storage.buffer.buffer };
+	RenderCommandBuffer cmd {};
+	cmd.begin();
+	rig.bind(cmd);
+	cmd.dispatch(wordCount, 1uL, 1uL);
+	cmd.end();
+	run(device(), cmd);
+
+	for (const auto word : storage.words()) {
+		ASSERT_EQ(word, written);
+	}
+}
+
+TEST_F(Commands, IndirectDispatchCountZeroSkipsWork) {
+
+	HostBuffer storage { device(), wordCount * sizeof(u32), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
+	std::ranges::fill(storage.words(), 0uL);
+
+	HostBuffer args { device(), sizeof(vk::DispatchIndirectCommand), VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT };
+	std::ranges::fill(args.words(), 0uL);
+	args.words()[1] = 1uL;
+	args.words()[2] = 1uL;
+
+	ComputeRig rig { device(), storage.buffer.buffer };
+	RenderCommandBuffer cmd {};
+	cmd.begin();
+	rig.bind(cmd);
+	cmd.dispatchIndirect(args.buffer.buffer, 0uLL);
+	cmd.end();
+	run(device(), cmd);
+
+	for (const auto word : storage.words()) {
+		ASSERT_EQ(word, 0uL);
+	}
+}
+
+TEST_F(Commands, BeginRenderingClearsAttachment) {
+
+	const math::uivec2 extent { 8uL, 4uL };
+	FunctionTarget target { device(), extent };
+	target.clear(math::fvec4 { sentinel });
+
+	const auto texture = target.texture();
+	RenderingInfo info {};
+	info.colors.push_back(
+		RenderingAttachment {
+			texture->vkView(), vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eClear,
+			vk::AttachmentStoreOp::eStore, vk::ClearValue { vk::ClearColorValue { std::array<f32, 4> { 0.25F, 0.5F, 0.75F, 1.F } } }
+		}
+	);
+	info.area = vk::Rect2D { { 0L, 0L }, { extent.x, extent.y } };
+
+	RenderCommandBuffer cmd {};
+	cmd.begin();
+	cmd.beginRendering(std::move(info));
+	cmd.endRendering();
+	cmd.end();
+	run(device(), cmd);
+
+	const auto raster = target.read();
+	for (const auto& texel : raster.texels) {
+		ASSERT_EQ(texel, (math::fvec4 { 0.25F, 0.5F, 0.75F, 1.F }));
+	}
+}
+
+TEST_F(Commands, BarrierCommandOrdersFillThenCopy) {
+
+	HostBuffer storage { device(), wordCount * sizeof(u32), VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT };
+	HostBuffer target { device(), wordCount * sizeof(u32), VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+	std::ranges::fill(storage.words(), 0uL);
+	std::ranges::fill(target.words(), 0uL);
+
+	orderedCopy(*this, true, storage, target);
+
+	for (const auto word : target.words()) {
+		ASSERT_EQ(word, written);
+	}
+}
+
+TEST_F(Commands, MissingBarrierCommandIsReported) {
+
+	HostBuffer storage { device(), wordCount * sizeof(u32), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT };
+	HostBuffer target { device(), wordCount * sizeof(u32), VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+
+	const auto expected = validation().expect("SYNC-HAZARD-READ-AFTER-WRITE");
+	orderedCopy(*this, false, storage, target);
+
+	const auto errors = expected.messages();
+	String joined {};
+	for (const auto& m : validation().messages()) { joined.append(m).append(" | "); }
+	EXPECT_TRUE(std::ranges::any_of(errors, [](ref<const String> m_) { return m_.contains("SYNC-HAZARD-READ-AFTER-WRITE"); })) << joined;
+}
+
+TEST_F(Commands, IndirectDispatchCountWritesEveryWord) {
+
+	HostBuffer storage { device(), wordCount * sizeof(u32), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
+	std::ranges::fill(storage.words(), 0uL);
+
+	HostBuffer args { device(), sizeof(vk::DispatchIndirectCommand), VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT };
+	args.words()[0] = wordCount;
+	args.words()[1] = 1uL;
+	args.words()[2] = 1uL;
+
+	ComputeRig rig { device(), storage.buffer.buffer };
+	RenderCommandBuffer cmd {};
+	cmd.begin();
+	rig.bind(cmd);
+	cmd.dispatchIndirect(args.buffer.buffer, 0uLL);
+	cmd.end();
+	run(device(), cmd);
+
+	for (const auto word : storage.words()) {
+		ASSERT_EQ(word, written);
+	}
+}
+
+TEST_F(Commands, ImageBarrierTransitionsClearThenCopy) {
+
+	const math::uivec2 extent { 8uL, 4uL };
+	FunctionTarget target { device(), extent };
+	const auto image = target.texture()->buffer().image();
+
+	HostBuffer out { device(), extent.x * extent.y * 4uL * sizeof(f32), VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+	std::ranges::fill(out.words(), 0uL);
+
+	const auto range = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, 1uL, 0uL, 1uL };
+	const auto transition = [&](
+		const vk::ImageLayout from_, const vk::ImageLayout to_, const vk::PipelineStageFlags2 srcStage_,
+		const vk::AccessFlags2 srcAccess_, const vk::PipelineStageFlags2 dstStage_, const vk::AccessFlags2 dstAccess_
+	) {
+		BarrierInfo barriers {};
+		barriers.images.push_back(
+			vk::ImageMemoryBarrier2 {
+				srcStage_, srcAccess_, dstStage_, dstAccess_, from_, to_, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, image, range
+			}
+		);
+		return barriers;
+	};
+
+	RenderCommandBuffer cmd {};
+	cmd.begin();
+	cmd.barrier(
+		transition(
+			vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal, vk::PipelineStageFlagBits2::eNone, vk::AccessFlagBits2::eNone,
+			vk::PipelineStageFlagBits2::eClear, vk::AccessFlagBits2::eTransferWrite
+		)
+	);
+	cmd.lambda(
+		[&](ref<engine::accel::AccelCommandBuffer> c_) {
+			const auto color = vk::ClearColorValue { std::array<f32, 4> { 0.25F, 0.5F, 0.75F, 1.F } };
+			c_.vkCommandBuffer().clearColorImage(image, vk::ImageLayout::eTransferDstOptimal, &color, 1uL, &range);
+		}
+	);
+	cmd.barrier(
+		transition(
+			vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eTransferSrcOptimal, vk::PipelineStageFlagBits2::eClear,
+			vk::AccessFlagBits2::eTransferWrite, vk::PipelineStageFlagBits2::eCopy, vk::AccessFlagBits2::eTransferRead
+		)
+	);
+	cmd.lambda(
+		[&](ref<engine::accel::AccelCommandBuffer> c_) {
+			const auto region = vk::BufferImageCopy {
+				0uLL, 0uL, 0uL, vk::ImageSubresourceLayers { vk::ImageAspectFlagBits::eColor, 0uL, 0uL, 1uL },
+				vk::Offset3D { 0L, 0L, 0L }, vk::Extent3D { extent.x, extent.y, 1uL }
+			};
+			c_.vkCommandBuffer().copyImageToBuffer(image, vk::ImageLayout::eTransferSrcOptimal, out.buffer.buffer, region);
+		}
+	);
+	cmd.end();
+	run(device(), cmd);
+
+	const auto texels = std::span<const f32> { reinterpret_cast<const f32*>(out.words().data()), out.words().size() };
+	for (auto i = 0uz; i < texels.size(); i += 4uz) {
+		ASSERT_EQ(texels[i + 0], 0.25F);
+		ASSERT_EQ(texels[i + 1], 0.5F);
+		ASSERT_EQ(texels[i + 2], 0.75F);
+		ASSERT_EQ(texels[i + 3], 1.F);
+	}
+}
+
+namespace {
+	void dispatchThenCopy(ref<Commands> test_, const bool withBarrier_, ref<const HostBuffer> storage_, ref<const HostBuffer> target_) {
+		ComputeRig rig { test_.device(), storage_.buffer.buffer };
+		RenderCommandBuffer cmd {};
+		cmd.begin();
+		rig.bind(cmd);
+		cmd.dispatch(wordCount, 1uL, 1uL);
+		if (withBarrier_) {
+			BarrierInfo barriers {};
+			barriers.buffers.push_back(
+				vk::BufferMemoryBarrier2 {
+					vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderStorageWrite,
+					vk::PipelineStageFlagBits2::eCopy, vk::AccessFlagBits2::eTransferRead,
+					VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, storage_.buffer.buffer, 0uLL, VK_WHOLE_SIZE
+				}
+			);
+			cmd.barrier(std::move(barriers));
+		}
+		cmd.lambda(
+			[&](ref<engine::accel::AccelCommandBuffer> c_) {
+				c_.vkCommandBuffer().copyBuffer(
+					storage_.buffer.buffer, target_.buffer.buffer, vk::BufferCopy { 0uLL, 0uLL, wordCount * sizeof(u32) }
+				);
+			}
+		);
+		cmd.end();
+		run(test_.device(), cmd);
+	}
+}
+
+TEST_F(Commands, BarrierCommandOrdersComputeThenCopy) {
+
+	HostBuffer storage { device(), wordCount * sizeof(u32), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT };
+	HostBuffer target { device(), wordCount * sizeof(u32), VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+	std::ranges::fill(storage.words(), 0uL);
+	std::ranges::fill(target.words(), 0uL);
+
+	dispatchThenCopy(*this, true, storage, target);
+
+	for (const auto word : target.words()) {
+		ASSERT_EQ(word, written);
+	}
+}
+
+TEST_F(Commands, MissingBarrierAfterComputeIsReported) {
+
+	// shortcut: syncval heuristic does not check dispatch->dispatch WAW (fill->dispatch and dispatch->copy are reported), add a dispatch pair test if a layer update covers it
+
+	HostBuffer storage { device(), wordCount * sizeof(u32), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT };
+	HostBuffer target { device(), wordCount * sizeof(u32), VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+
+	const auto expected = validation().expect("SYNC-HAZARD-READ-AFTER-WRITE");
+	dispatchThenCopy(*this, false, storage, target);
+
+	EXPECT_TRUE(std::ranges::any_of(expected.messages(), [](ref<const String> m_) { return m_.contains("SYNC-HAZARD-READ-AFTER-WRITE"); }));
+}
+
+TEST_F(Commands, BindComputePipelineRecordsBoundState) {
+
+	HostBuffer storage { device(), wordCount * sizeof(u32), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
+	std::ranges::fill(storage.words(), 0uL);
+
+	ComputeRig rig { device(), storage.buffer.buffer };
+	vk::PipelineBindPoint bindPoint = vk::PipelineBindPoint::eGraphics;
+	vk::PipelineLayout boundLayout {};
+
+	RenderCommandBuffer cmd {};
+	cmd.begin();
+	cmd.bindComputePipeline(clone(rig.compute).into<engine::accel::ComputePipeline>());
+	cmd.lambda(
+		[&](ref<engine::accel::AccelCommandBuffer> c_) {
+			bindPoint = c_._pipelineBindPoint;
+			boundLayout = c_._pipelineLayout;
+		}
+	);
+	cmd.end();
+	run(device(), cmd);
+
+	EXPECT_EQ(bindPoint, vk::PipelineBindPoint::eCompute);
+	EXPECT_EQ(boundLayout, rig.layout);
+}
+
+TEST_F(Commands, DrawIndirectRecordsAndExecutes) {
+
+	HostBuffer args { device(), sizeof(vk::DrawIndirectCommand), VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT };
+	args.words()[0] = 3uL;
+	args.words()[1] = 1uL;
+	args.words()[2] = 0uL;
+	args.words()[3] = 0uL;
+
+	DrawRig rig { device() };
+	RenderCommandBuffer cmd {};
+	cmd.begin();
+	cmd.bindGraphicsPipeline(clone(rig.graphics).into<engine::accel::GraphicsPipeline>());
+	RenderingInfo info {};
+	info.area = vk::Rect2D { { 0L, 0L }, { 8uL, 8uL } };
+	cmd.beginRendering(std::move(info));
+	cmd.drawIndirect(args.buffer.buffer, 0uLL, 1uL);
+	cmd.endRendering();
+	cmd.end();
+
+	ptr<const DrawDispatchIndirectRCmd> recorded = nullptr;
+	for (auto node = cmd.root(); node != nullptr; node = node->next) {
+		if (const auto* draw = dynamic_cast<ptr<const DrawDispatchIndirectRCmd>>(node.get())) {
+			recorded = draw;
+		}
+	}
+	ASSERT_NE(recorded, nullptr);
+	EXPECT_EQ(recorded->buffer, args.buffer.buffer);
+	EXPECT_EQ(recorded->offset, 0uLL);
+	EXPECT_EQ(recorded->count, 1uL);
+	EXPECT_FALSE(recorded->indexedPrimitive);
+
+	// Translation and execution must be validation-clean, which GpuTest enforces
+	run(device(), cmd);
+}

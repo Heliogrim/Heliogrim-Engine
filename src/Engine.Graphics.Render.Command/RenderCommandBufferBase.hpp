@@ -194,10 +194,22 @@ namespace hg::engine::render::cmd {
             u32 vertexOffset_
         ) noexcept = 0;
 
-    public:
-        virtual void lambda(
-            mref<std::function<void(ref<accel::AccelCommandBuffer>)>> lambda_
-        ) noexcept = 0;
+        virtual void drawIndirect(vk::Buffer buffer_, u64 offset_, u32 count_) noexcept = 0;
+
+        virtual void dispatch(u32 x_, u32 y_, u32 z_) noexcept = 0;
+
+        virtual void dispatchIndirect(vk::Buffer buffer_, u64 offset_) noexcept = 0;
+
+        virtual void beginRendering(mref<RenderingInfo> info_) noexcept = 0;
+
+		virtual void endRendering() noexcept = 0;
+
+		virtual void barrier(mref<BarrierInfo> barriers_) noexcept = 0;
+
+	public:
+		virtual void lambda(
+			mref<std::function<void(ref<accel::AccelCommandBuffer>)>> lambda_
+		) noexcept = 0;
 
     public:
         virtual void attach(

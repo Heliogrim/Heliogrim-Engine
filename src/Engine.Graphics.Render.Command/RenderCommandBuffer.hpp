@@ -205,6 +205,18 @@ namespace hg::engine::render::cmd {
 			u32 vertexOffset_
 		) noexcept override;
 
+		void drawIndirect(vk::Buffer buffer_, u64 offset_, u32 count_) noexcept override;
+
+		void dispatch(u32 x_, u32 y_, u32 z_) noexcept override;
+
+		void dispatchIndirect(vk::Buffer buffer_, u64 offset_) noexcept override;
+
+		void beginRendering(mref<RenderingInfo> info_) noexcept override;
+
+		void endRendering() noexcept override;
+
+		void barrier(mref<BarrierInfo> barriers_) noexcept override;
+
 	public:
 		void lambda(
 			mref<std::function<void(ref<accel::AccelCommandBuffer>)>> lambda_

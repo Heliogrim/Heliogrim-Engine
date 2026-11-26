@@ -18,6 +18,8 @@
 #include "Commands/BindUniformBuffer.hpp"
 #include "Commands/BindVertexBuffer.hpp"
 #include "Commands/DrawDispatch.hpp"
+#include "Commands/DrawDispatchIndirect.hpp"
+#include "Commands/Dynamic.hpp"
 #include "Commands/DrawMesh.hpp"
 #include "Commands/DrawSkeletalMesh.hpp"
 #include "Commands/End.hpp"
@@ -395,6 +397,30 @@ void RenderCommandBuffer::drawDispatch(
 		false
 	);
 	link(_last, result.value());
+}
+
+void RenderCommandBuffer::drawIndirect(const vk::Buffer buffer_, const u64 offset_, const u32 count_) noexcept {
+	link(_last, alloc().allocateCommand<DrawDispatchIndirectRCmd>(buffer_, offset_, count_, false).value());
+}
+
+void RenderCommandBuffer::dispatch(const u32 x_, const u32 y_, const u32 z_) noexcept {
+	link(_last, alloc().allocateCommand<DispatchRCmd>(x_, y_, z_).value());
+}
+
+void RenderCommandBuffer::dispatchIndirect(const vk::Buffer buffer_, const u64 offset_) noexcept {
+	link(_last, alloc().allocateCommand<DispatchIndirectRCmd>(buffer_, offset_).value());
+}
+
+void RenderCommandBuffer::beginRendering(mref<RenderingInfo> info_) noexcept {
+	link(_last, alloc().allocateCommand<BeginRenderingRCmd>(std::move(info_)).value());
+}
+
+void RenderCommandBuffer::endRendering() noexcept {
+	link(_last, alloc().allocateCommand<EndRenderingRCmd>().value());
+}
+
+void RenderCommandBuffer::barrier(mref<BarrierInfo> barriers_) noexcept {
+	link(_last, alloc().allocateCommand<BarrierRCmd>(std::move(barriers_)).value());
 }
 
 void RenderCommandBuffer::lambda(mref<std::function<void(ref<accel::AccelCommandBuffer>)>> lambda_) noexcept {

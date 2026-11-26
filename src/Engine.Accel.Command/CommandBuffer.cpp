@@ -89,10 +89,12 @@ void AccelCommandBuffer::bindRenderPass(mref<BindRenderPassStruct> bindRenderPas
 
 void AccelCommandBuffer::bindPipeline(const nmpt<const ComputePipeline> computePipeline_) {
 
-	_pipelineBindPoint = vk::PipelineBindPoint::eCompute;
-	_pipelineLayout = nullptr;
+	const auto& computePipeline = static_cast<ref<const VkComputePipeline>>(*computePipeline_);
+	::hg::assertrt(computePipeline._vkPipe != nullptr && computePipeline._vkPipeLayout != nullptr);
+	_vkCmd.bindPipeline(vk::PipelineBindPoint::eCompute, reinterpret_cast<VkPipeline>(computePipeline._vkPipe));
 
-	::hg::todo_panic();
+	_pipelineBindPoint = vk::PipelineBindPoint::eCompute;
+	_pipelineLayout = reinterpret_cast<const vk::PipelineLayout&>(computePipeline._vkPipeLayout);
 }
 
 void AccelCommandBuffer::bindPipeline(const nmpt<const GraphicsPipeline> graphicsPipeline_) {
