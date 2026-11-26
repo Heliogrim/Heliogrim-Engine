@@ -6,6 +6,7 @@
 
 import Engine.Accel.Pass;
 import Engine.Accel.Pipeline;
+import Engine.Asserts;
 import Engine.Common;
 import Engine.Core;
 import Engine.Graphics;
@@ -28,7 +29,7 @@ namespace {
 
 		Vector<_::VkDescriptorSet> descriptorSets {};
 		const auto result = state_->srt.commit(descriptorSets);
-		assert(result);
+		::hg::assertrt(result);
 
 		if (not descriptorSets.empty()) {
 			active->bindDescriptor(reinterpret_cast<ref<Vector<::vk::DescriptorSet>>>(descriptorSets));
@@ -69,6 +70,25 @@ uptr<cmd::NativeBatch> VkRCmdTranslator::operator()(
 	/**/
 
 	return batch;
+}
+
+VkResourceTable VkRCmdTranslator::record(
+	const ptr<const cmd::RenderCommandBuffer> commands_,
+	ref<AccelCommandBuffer> into_
+) {
+
+	assert(commands_->root());
+
+	VkResourceTable rt {};
+	auto state = make_uptr<VkState>(VkScopedCmdMgr { 0u, into_ });
+	auto iter = cmd::RenderCommandIterator { commands_->root().get() };
+
+	while (iter.valid()) {
+		(*iter++)(state.get(), this);
+	}
+
+	rt.store(std::move(state->srt));
+	return rt;
 }
 
 uptr<engine::render::cmd::NativeBatch> VkRCmdTranslator::operator()(

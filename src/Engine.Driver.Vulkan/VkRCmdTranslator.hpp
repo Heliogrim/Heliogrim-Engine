@@ -28,6 +28,17 @@ namespace hg::driver::vk {
         ) noexcept override;
 
     public:
+        /**
+         * Records into a caller-owned command buffer; no commit, no submit. The returned table backs the bound descriptor sets and
+         * must outlive the GPU execution of `into_`.
+         * `commands_` must hold its own begin()/end(); the translator begins and ends `into_`, the caller must not.
+         */
+        [[nodiscard]] VkResourceTable record(
+            const ptr<const engine::render::cmd::RenderCommandBuffer> commands_,
+            ref<engine::accel::AccelCommandBuffer> into_
+        );
+
+    public:
         class VkState :
             public State {
         public:

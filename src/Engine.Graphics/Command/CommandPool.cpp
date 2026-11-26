@@ -63,6 +63,10 @@ void CommandPool::release(const CommandBuffer& buffer_) {
 	_queue->device()->vkDevice().freeCommandBuffers(_vkPool, 1, &buffer_.vkCommandBuffer());
 }
 
+void CommandPool::reset() {
+	_queue->device()->vkDevice().resetCommandPool(_vkPool);
+}
+
 ptr<CommandQueue> CommandPool::queue() noexcept {
 	return _queue;
 }
