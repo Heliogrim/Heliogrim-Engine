@@ -8,20 +8,9 @@ using namespace hg::engine::render::graph;
 using namespace hg;
 
 namespace {
-	[[nodiscard]] u64 historyScope(const u64 targetKey_, const u64 slot_) noexcept {
-		u64 scope = targetKey_;
-		hash::hash_combine(scope, slot_);
-		return scope;
-	}
+	[[nodiscard]] u64 historyScope(u64 targetKey_, u64 slot_) noexcept;
 
-	void mix(ref<u64> seed_, ref<const SizeRule> rule_) noexcept {
-		hash::hash_combine(seed_, static_cast<u64>(rule_.mode));
-		hash::hash_combine(seed_, rule_.bytes);
-		hash::hash_combine(seed_, rule_.stride);
-		hash::hash_combine(seed_, std::hash<std::string_view> {}(rule_.countName));
-		hash::hash_combine(seed_, rule_.capacity);
-		hash::hash_combine(seed_, std::bit_cast<u32>(rule_.growth));
-	}
+	void mix(ref<u64> seed_, ref<const SizeRule> rule_) noexcept;
 }
 
 u64 hg::engine::render::graph::descriptionHash(ref<const ResourceDesc> desc_) noexcept {
@@ -46,33 +35,15 @@ u64 hg::engine::render::graph::descriptionHash(ref<const ResourceDesc> desc_) no
 }
 
 PersistentStore::PersistentStore(sptr<graphics::Device> device_, ref<ResourcePool> pool_, SceneCounts counts_) :
-	_device(device_),
+	_device(std::move(device_)),
 	_pool(pool_),
-	_sizes(device_, std::move(counts_)) {}
+	_sizes(_device, std::move(counts_)) {}
 
 PersistentStore::~PersistentStore() {
 	for (auto& [key, entry] : _entries) {
 		drop(*entry);
 	}
 	discard(takeReplaced());
-}
-
-Vector<uptr<PersistentResource>> PersistentStore::takeReplaced() {
-	concurrent::SpinLock guard { _lock };
-	return std::exchange(_replaced, {});
-}
-
-void PersistentStore::discard(Vector<uptr<PersistentResource>> resources_) {
-	concurrent::SpinLock guard { _lock };
-	for (const auto& entry : resources_) {
-		drop(*entry);
-	}
-}
-
-void PersistentStore::drop(ref<PersistentResource> entry_) {
-	_sizes.destroy(entry_.resource);
-	_pool.release(entry_.block);
-	--_live;
 }
 
 bool PersistentStore::isTargetRelative(ref<const ResourceDesc> desc_) noexcept {
@@ -88,6 +59,23 @@ bool PersistentStore::isTargetRelative(ref<const ResourceDesc> desc_) noexcept {
 	return false;
 }
 
+Vector<uptr<PersistentResource>> PersistentStore::takeReplaced() {
+	concurrent::SpinLock guard { _lock };
+	return std::exchange(_replaced, {});
+}
+
+void PersistentStore::discard(mref<Vector<uptr<PersistentResource>>> resources_) {
+	{
+		concurrent::SpinLock guard { _lock };
+		for (const auto& entry : resources_) {
+			drop(*entry);
+		}
+	}
+
+	// destroy the resources outside the lock, as the by-value parameter did
+	resources_.clear();
+}
+
 ptr<const PersistentResource> PersistentStore::acquire(
 	const StringView name_,
 	const u64 scope_,
@@ -100,6 +88,82 @@ ptr<const PersistentResource> PersistentStore::acquire(
 	}
 	concurrent::SpinLock guard { _lock };
 	return slot(name_, scope_, desc_, target_);
+}
+
+void PersistentStore::releaseTarget(const u64 targetKey_) {
+	concurrent::SpinLock guard { _lock };
+	const std::array scopes { targetScope(targetKey_), historyScope(targetKey_, 0uLL), historyScope(targetKey_, 1uLL) };
+	std::erase_if(_entries, [&](auto& item_) {
+		if (std::ranges::contains(scopes, std::get<1>(item_.first))) {
+			drop(*item_.second);
+			return true;
+		}
+		return false;
+	});
+}
+
+void PersistentStore::markWritten(const ptr<const PersistentResource> resource_) {
+	concurrent::SpinLock guard { _lock };
+	for (auto& [key, entry] : _entries) {
+		if (entry.get() == resource_) {
+			entry->written = true;
+			entry->writtenAt = ++_writeTick;
+			return;
+		}
+	}
+}
+
+bool PersistentStore::isWritten(const ptr<const PersistentResource> resource_) {
+	concurrent::SpinLock guard { _lock };
+	for (auto& [key, entry] : _entries) {
+		if (entry.get() == resource_) {
+			return entry->written;
+		}
+	}
+	return false;
+}
+
+bool PersistentStore::initialised(const ptr<const PersistentResource> resource_) {
+	concurrent::SpinLock guard { _lock };
+	for (auto& [key, entry] : _entries) {
+		if (entry.get() == resource_) {
+			return entry->initialised;
+		}
+	}
+	return true;
+}
+
+void PersistentStore::markInitialised(const ptr<const PersistentResource> resource_) {
+	concurrent::SpinLock guard { _lock };
+	for (auto& [key, entry] : _entries) {
+		if (entry.get() == resource_) {
+			entry->initialised = true;
+		}
+	}
+}
+
+PersistentStore::History PersistentStore::history(
+	const StringView name_,
+	const u64 targetKey_,
+	ref<const ResourceDesc> desc_,
+	ref<const TargetExtent> target_,
+	[[maybe_unused]] const u64 frame_
+) {
+	concurrent::SpinLock guard { _lock };
+	/* the older slot is written next and the newer one is read, so a frame that wrote nothing leaves the ring as it was */
+	const auto a = slot(name_, historyScope(targetKey_, 0uLL), desc_, target_);
+	const auto b = slot(name_, historyScope(targetKey_, 1uLL), desc_, target_);
+	const bool aNewer = a != nullptr && b != nullptr && a->writtenAt > b->writtenAt;
+	const auto write = aNewer ? b : a;
+	const auto read = aNewer ? a : b;
+	const bool valid = read != nullptr && read->written;
+	return History { write, read, valid };
+}
+
+void PersistentStore::drop(ref<PersistentResource> entry_) {
+	_sizes.destroy(entry_.resource);
+	_pool.release(entry_.block);
+	--_live;
 }
 
 ptr<PersistentResource> PersistentStore::slot(
@@ -167,39 +231,21 @@ ptr<PersistentResource> PersistentStore::slot(
 	return created.get();
 }
 
-void PersistentStore::releaseTarget(const u64 targetKey_) {
-	concurrent::SpinLock guard { _lock };
-	const std::array scopes { targetScope(targetKey_), historyScope(targetKey_, 0uLL), historyScope(targetKey_, 1uLL) };
-	std::erase_if(_entries, [&](auto& item_) {
-		if (std::ranges::contains(scopes, std::get<1>(item_.first))) {
-			drop(*item_.second);
-			return true;
-		}
-		return false;
-	});
-}
+/**/
 
-void PersistentStore::markWritten(const ptr<const PersistentResource> resource_) {
-	concurrent::SpinLock guard { _lock };
-	for (auto& [key, entry] : _entries) {
-		if (entry.get() == resource_) {
-			entry->written = true;
-			return;
-		}
+namespace {
+	[[nodiscard]] u64 historyScope(const u64 targetKey_, const u64 slot_) noexcept {
+		u64 scope = targetKey_;
+		hash::hash_combine(scope, slot_);
+		return scope;
 	}
-}
 
-PersistentStore::History PersistentStore::history(
-	const StringView name_,
-	const u64 targetKey_,
-	ref<const ResourceDesc> desc_,
-	ref<const TargetExtent> target_,
-	const u64 frame_
-) {
-	concurrent::SpinLock guard { _lock };
-	const auto scopeOf = [&](const u64 slot_) { return historyScope(targetKey_, slot_); };
-	const auto write = slot(name_, scopeOf(frame_ & 1uLL), desc_, target_);
-	const auto read = slot(name_, scopeOf((frame_ + 1uLL) & 1uLL), desc_, target_);
-	const bool valid = read != nullptr && read->written;
-	return History { write, read, valid };
+	void mix(ref<u64> seed_, ref<const SizeRule> rule_) noexcept {
+		hash::hash_combine(seed_, static_cast<u64>(rule_.mode));
+		hash::hash_combine(seed_, rule_.bytes);
+		hash::hash_combine(seed_, rule_.stride);
+		hash::hash_combine(seed_, std::hash<std::string_view> {}(rule_.countName));
+		hash::hash_combine(seed_, rule_.capacity);
+		hash::hash_combine(seed_, std::bit_cast<u32>(rule_.growth));
+	}
 }
