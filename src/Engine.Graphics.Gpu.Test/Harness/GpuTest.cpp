@@ -24,7 +24,13 @@ void GpuTest::SetUp() {
 	static constexpr auto enables = std::array {
 		vk::ValidationFeatureEnableEXT::eSynchronizationValidation
 	};
-	static const vk::ValidationFeaturesEXT features { enables };
+	// Without the heuristic syncval ignores shader (compute) accesses entirely
+	static const VkBool32 trueValue = VK_TRUE;
+	static const VkLayerSettingEXT setting {
+		"VK_LAYER_KHRONOS_validation", "syncval_shader_accesses_heuristic", VK_LAYER_SETTING_TYPE_BOOL32_EXT, 1uL, &trueValue
+	};
+	static const VkLayerSettingsCreateInfoEXT settings { VK_STRUCTURE_TYPE_LAYER_SETTINGS_CREATE_INFO_EXT, nullptr, 1uL, &setting };
+	static const vk::ValidationFeaturesEXT features { enables, {}, &settings };
 
 	_engine = make_uptr<HeadlessEngine>();
 	_engine->instanceNext = &features;

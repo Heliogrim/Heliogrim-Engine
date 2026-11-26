@@ -1,6 +1,10 @@
 #pragma once
 #include "../RenderCommand.hpp"
 
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Common;
+#endif
+
 namespace hg::engine::render::cmd {
     class DrawDispatchIndirectRCmd :
         public RenderCommand {
@@ -9,20 +13,22 @@ namespace hg::engine::render::cmd {
 
     public:
         constexpr DrawDispatchIndirectRCmd(
-            const size_t count_,
-            const void* const payload_,
+            const vk::Buffer buffer_,
+            const u64 offset_,
+            const u32 count_,
             const bool indexedPrimitive_
         ) noexcept :
+            buffer(buffer_),
+            offset(offset_),
             count(count_),
-            payload(payload_),
             indexedPrimitive(indexedPrimitive_) {}
 
         constexpr ~DrawDispatchIndirectRCmd() noexcept override = default;
 
-    private:
     public:
-        const size_t count;
-        const void* const payload;
+        const vk::Buffer buffer;
+        const u64 offset;
+        const u32 count;
         const bool indexedPrimitive;
 
     public:

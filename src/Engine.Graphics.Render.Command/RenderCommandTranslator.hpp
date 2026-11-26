@@ -86,6 +86,16 @@ namespace hg::engine::render::cmd {
 
 		virtual void translate(_Inout_ ptr<State>, _In_ ptr<const DrawDispatchIndirectRCmd>) noexcept = 0;
 
+		virtual void translate(_Inout_ ptr<State>, _In_ ptr<const DispatchRCmd>) noexcept = 0;
+
+		virtual void translate(_Inout_ ptr<State>, _In_ ptr<const DispatchIndirectRCmd>) noexcept = 0;
+
+		virtual void translate(_Inout_ ptr<State>, _In_ ptr<const BeginRenderingRCmd>) noexcept = 0;
+
+		virtual void translate(_Inout_ ptr<State>, _In_ ptr<const EndRenderingRCmd>) noexcept = 0;
+
+		virtual void translate(_Inout_ ptr<State>, _In_ ptr<const BarrierRCmd>) noexcept = 0;
+
 		/**/
 
 		virtual void translate(_Inout_ ptr<State>, _In_ ptr<const LambdaRCmd>) noexcept = 0;
