@@ -1,0 +1,102 @@
+#pragma once
+
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Common;
+import Engine.Graphics;
+import Engine.Graphics.RenderGraph;
+import std;
+#endif
+
+namespace hg::engine::render::graph {
+	struct DeviceBlock {
+		/* names the block to its source; unique per source */
+		u64 token;
+		vk::DeviceMemory memory;
+		u64 size;
+		/* where the block starts inside `memory`; the allocator sub-allocates small sizes */
+		u64 offset = 0uLL;
+	};
+
+	/** The pool's only view of device memory, so a test can fail an allocation on demand. */
+	struct BlockSource {
+		virtual ~BlockSource() = default;
+
+		[[nodiscard]] virtual Opt<DeviceBlock> allocate(u64 size_, u64 alignment_, u32 memoryTypeBits_) = 0;
+
+		virtual void free(DeviceBlock block_) = 0;
+	};
+
+	/** Device-local blocks from the engine allocator. */
+	class DeviceBlockSource final :
+		public BlockSource {
+	public:
+		explicit DeviceBlockSource(sptr<graphics::Device> device_);
+
+		~DeviceBlockSource() override;
+
+	private:
+		sptr<graphics::Device> _device;
+		u64 _next = 1uLL;
+		std::unordered_map<u64, uptr<graphics::memory::AllocatedMemory>> _live;
+
+	public:
+		[[nodiscard]] Opt<DeviceBlock> allocate(u64 size_, u64 alignment_, u32 memoryTypeBits_) override;
+
+		void free(DeviceBlock block_) override;
+	};
+
+	struct HeapBlockRef {
+		u64 id;
+		DeviceBlock block;
+	};
+
+	/**
+	 * Per device. Free blocks are matched on `(size class, memory type bits)`; the size class is the next power of two of the
+	 * size, so a block serves any later request of its class. Blocks of switched-off branches are evicted first (design 9.2).
+	 */
+	class ResourcePool {
+	public:
+		using this_type = ResourcePool;
+
+	public:
+		ResourcePool(ref<BlockSource> source_, GraphPolicy policy_ = {});
+
+		~ResourcePool();
+
+	private:
+		struct Entry {
+			u64 id;
+			DeviceBlock block;
+			u64 sizeClass;
+			u64 alignment;
+			u32 memoryTypeBits;
+			bool inUse;
+			bool switchedOff;
+			u64 lastUsed;
+		};
+
+		ref<BlockSource> _source;
+		GraphPolicy _policy;
+		u64 _frame = 0uLL;
+		u64 _nextId = 1uLL;
+		// shortcut: linear scan over the entries, upgrade to a map by key when a device holds hundreds of blocks.
+		Vector<Entry> _entries;
+
+		void drop(std::size_t index_);
+
+	public:
+		/** `None` when the device refuses the block even after eviction. */
+		[[nodiscard]] Opt<HeapBlockRef> acquireBlock(u64 size_, u64 alignment_, u32 memoryTypeBits_);
+
+		/** Hands the block back; `switchedOff` marks that its branch did not run, so eviction takes it first. */
+		void release(ref<const HeapBlockRef> block_, bool switchedOff_ = false);
+
+		/** Releases blocks unused for `transientReleaseDelayFrames` frames. */
+		void tick(u64 frame_);
+
+		/** Frees unused blocks, switched-off ones first, then the least recently used, until `bytes_` are free. */
+		u64 evict(u64 bytes_);
+
+		[[nodiscard]] std::size_t blockCount() const noexcept;
+	};
+}
