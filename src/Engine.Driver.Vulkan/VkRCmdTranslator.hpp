@@ -165,6 +165,31 @@ namespace hg::driver::vk {
             ptr<const engine::render::cmd::DrawDispatchIndirectRCmd> cmd_
         ) noexcept override;
 
+        void translate(
+            ptr<State> state_,
+            ptr<const engine::render::cmd::DispatchRCmd> cmd_
+        ) noexcept override;
+
+        void translate(
+            ptr<State> state_,
+            ptr<const engine::render::cmd::DispatchIndirectRCmd> cmd_
+        ) noexcept override;
+
+        void translate(
+            ptr<State> state_,
+            ptr<const engine::render::cmd::BeginRenderingRCmd> cmd_
+        ) noexcept override;
+
+        void translate(
+            ptr<State> state_,
+            ptr<const engine::render::cmd::EndRenderingRCmd> cmd_
+        ) noexcept override;
+
+        void translate(
+            ptr<State> state_,
+            ptr<const engine::render::cmd::BarrierRCmd> cmd_
+        ) noexcept override;
+
     public:
         void translate(
             ptr<State> state_,

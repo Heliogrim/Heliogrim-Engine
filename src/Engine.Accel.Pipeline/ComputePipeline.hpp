@@ -9,6 +9,9 @@ namespace hg::engine::accel {
         using this_type = ComputePipeline;
 
     public:
+        explicit ComputePipeline(mref<smr<const AccelerationEffect>> effect_) noexcept :
+            InheritMeta(std::move(effect_)) {}
+
         ~ComputePipeline() override = default;
     };
 }
