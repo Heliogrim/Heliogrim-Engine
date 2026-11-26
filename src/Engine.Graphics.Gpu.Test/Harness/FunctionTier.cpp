@@ -51,13 +51,14 @@ fn main() {
 
 	[[nodiscard]] smr<const render::graph::Symbol> makeColorSymbol();
 
-	[[nodiscard]] EffectCompileResult compileEffect(smr<const AccelerationEffect> effect_, ref<const smr<const GraphicsPass>> pass_);
+	[[nodiscard]] EffectCompileResult compileEffect(smr<const AccelerationEffect> effect_, ref<const smr<const GraphicsPass>> pass_, bool dynamic_);
 
 	void draw(
 		ref<const sptr<graphics::Device>> device_,
 		ref<const smr<const GraphicsPass>> pass_,
 		ref<const smr<const AccelerationPipeline>> pipeline_,
-		ref<FunctionTarget> target_
+		ref<FunctionTarget> target_,
+		bool dynamic_
 	);
 
 	[[nodiscard]] Raster expectedRaster(ref<const FunctionTestDesc> desc_);
@@ -97,9 +98,12 @@ Report hg::test::gpu::runFunction(ref<const sptr<graphics::Device>> device_, ref
 		);
 
 		// The target is an input as well, so the pass loads the sentinel clear instead of clearing it again.
+		// The dynamic path builds no pass at all, which proves the compiler ignores it.
 		const auto color = makeColorSymbol();
-		pass = VkAccelerationPassFactory {}.buildGraphicsPass({ color }, { color }).value();
-		compiled = compileEffect(std::move(effect), clone(pass));
+		if (not desc_.dynamicRendering) {
+			pass = VkAccelerationPassFactory {}.buildGraphicsPass({ color }, { color }).value();
+		}
+		compiled = compileEffect(std::move(effect), pass, desc_.dynamicRendering);
 		if (compiled.pipeline == nullptr) {
 			notes += "effect compile failed; the composer logged its diagnostics\n";
 		}
@@ -122,7 +126,7 @@ Report hg::test::gpu::runFunction(ref<const sptr<graphics::Device>> device_, ref
 
 	/**/
 
-	draw(device_, pass, compiled.pipeline, target);
+	draw(device_, pass, compiled.pipeline, target, desc_.dynamicRendering);
 	compiled.pipeline.reset();
 	pass.reset();
 
@@ -203,7 +207,7 @@ namespace {
 		);
 	}
 
-	[[nodiscard]] EffectCompileResult compileEffect(smr<const AccelerationEffect> effect_, ref<const smr<const GraphicsPass>> pass_) {
+	[[nodiscard]] EffectCompileResult compileEffect(smr<const AccelerationEffect> effect_, ref<const smr<const GraphicsPass>> pass_, const bool dynamic_) {
 		auto profile = make_smr<EffectProfile>(EffectProfile { ._name = "gpu-test-profile", ._definitions = {} });
 
 		// No target symbols: the compiler matches them against the effect's exports by object identity, not by id.
@@ -219,7 +223,10 @@ namespace {
 					.stencilCompareMask = 0ul,
 					.stencilWriteMask = 0ul,
 					.primitiveTopology = PrimitiveTopology::eTriangleList,
-					.pass = pass_.get()
+					.pass = dynamic_ ? nmpt<const GraphicsPass> {} : pass_.get(),
+					.rendering = dynamic_ ?
+						SomeVal(DynamicRenderingSpecification { .colorFormats = { vk::Format::eR32G32B32A32Sfloat } }) :
+						Opt<DynamicRenderingSpecification> { None }
 				}
 			)
 		);
@@ -231,13 +238,16 @@ namespace {
 		ref<const sptr<graphics::Device>> device_,
 		ref<const smr<const GraphicsPass>> pass_,
 		ref<const smr<const AccelerationPipeline>> pipeline_,
-		ref<FunctionTarget> target_
+		ref<FunctionTarget> target_,
+		const bool dynamic_
 	) {
 		auto framebuffer = make_smr<graphics::Framebuffer>(device_);
-		framebuffer->addAttachment(target_.texture());
-		framebuffer->setExtent(target_.texture()->extent());
-		framebuffer->setRenderPass(clone(pass_));
-		framebuffer->setup();
+		if (not dynamic_) {
+			framebuffer->addAttachment(target_.texture());
+			framebuffer->setExtent(target_.texture()->extent());
+			framebuffer->setRenderPass(clone(pass_));
+			framebuffer->setup();
+		}
 
 		// Drain the queue on every path, so the framebuffer, pass and pipeline are never released while in flight.
 		struct Drain {
@@ -247,7 +257,9 @@ namespace {
 			// Non-throwing wait: a lost device must fail this test through the checked wait below, not terminate the run.
 			~Drain() {
 				static_cast<void>(vkQueueWaitIdle(device->graphicsQueue()->vkQueue()));
-				framebuffer->destroy();
+				if (framebuffer->vkFramebuffer()) {
+					framebuffer->destroy();
+				}
 			}
 		} drain { device_, framebuffer };
 
@@ -255,12 +267,35 @@ namespace {
 
 		render::cmd::RenderCommandBuffer cmd {};
 		cmd.begin();
-		cmd.beginAccelPass({ pass_.get(), framebuffer.get() });
-		cmd.beginSubPass();
-		cmd.bindGraphicsPipeline(clone(pipeline_).into<GraphicsPipeline>());
-		cmd.drawDispatch(1uL, 0uL, coverVertexCount, 0uL);
-		cmd.endSubPass();
-		cmd.endAccelPass();
+		if (dynamic_) {
+			const auto extent = target_.extent();
+			render::cmd::RenderingInfo info {};
+			info.colors.push_back(
+				render::cmd::RenderingAttachment {
+					target_.texture()->vkView(), vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eLoad,
+					vk::AttachmentStoreOp::eStore, {}
+				}
+			);
+			info.area = vk::Rect2D { { 0L, 0L }, { extent.x, extent.y } };
+			cmd.beginRendering(std::move(info));
+			// The pipeline's viewport and scissor are dynamic; the render pass path sets them in `beginAccelPass`.
+			cmd.lambda(
+				[extent](ref<AccelCommandBuffer> c_) {
+					c_.vkCommandBuffer().setViewport(0uL, vk::Viewport { 0.F, 0.F, static_cast<f32>(extent.x), static_cast<f32>(extent.y), 0.F, 1.F });
+					c_.vkCommandBuffer().setScissor(0uL, vk::Rect2D { { 0L, 0L }, { extent.x, extent.y } });
+				}
+			);
+			cmd.bindGraphicsPipeline(clone(pipeline_).into<GraphicsPipeline>());
+			cmd.drawDispatch(1uL, 0uL, coverVertexCount, 0uL);
+			cmd.endRendering();
+		} else {
+			cmd.beginAccelPass({ pass_.get(), framebuffer.get() });
+			cmd.beginSubPass();
+			cmd.bindGraphicsPipeline(clone(pipeline_).into<GraphicsPipeline>());
+			cmd.drawDispatch(1uL, 0uL, coverVertexCount, 0uL);
+			cmd.endSubPass();
+			cmd.endAccelPass();
+		}
 		cmd.end();
 
 		auto translator = make_uptr<driver::vk::VkRCmdTranslator>();
