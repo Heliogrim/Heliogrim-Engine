@@ -87,6 +87,8 @@ void GraphRenderer::request(ref<const GraphKey> key_, FeatureSet features_, Sett
 								const Specialisation specialisation { .features = (*result)->graph().features };
 								for (const auto& pass : (*result)->graph().declaration.passes) {
 									if (pass.effect != nullptr) {
+										// shortcut: counts requests, not creations; counts creations once the W13.1 variant cache lands
+										++_pipelineRequests;
 										_gate->prepare(pass.effect, specialisation);
 									}
 								}
@@ -117,7 +119,8 @@ FrameResult GraphRenderer::frame(
 	FrameTarget target_,
 	ref<const FeatureSet> features_,
 	ref<const Settings> settings_,
-	const u64 frame_
+	const u64 frame_,
+	ref<const SwitchState> switches_
 ) {
 	const auto key = keyOf(_shape, features_, settings_);
 
@@ -289,7 +292,16 @@ FrameResult GraphRenderer::frame(
 		}
 	}
 
-	const Vector<u32> selection(compiled.switchTables().size(), 0uL);
+	// shortcut: the caller supplies the state; host tasks will write it from frame data (design 7)
+	Vector<u32> selection(compiled.switchTables().size(), 0uL);
+	for (auto at = 0uz; at < selection.size(); ++at) {
+		const auto& table = compiled.switchTables()[at];
+		// `switchIndex` indexes `declaration.branchings`, diverges included
+		const auto& branching = compiled.graph().declaration.branchings[table.switchIndex];
+		const auto branch = switches_.branchOf(branching.name);
+		::hg::assertd(branch < table.branchPasses.size());
+		selection[at] = branch < table.branchPasses.size() ? branch : 0uL;
+	}
 	// passes in unselected branches do not run, so they write nothing
 	for (auto at = 0uz; at < selection.size(); ++at) {
 		const auto& branches = compiled.switchTables()[at].branchPasses;
@@ -426,4 +438,12 @@ u64 GraphRenderer::persistentWritten() {
 
 u64 GraphRenderer::compiles() const noexcept {
 	return _compiles.load();
+}
+
+GraphCounters GraphRenderer::counters() const noexcept {
+	return GraphCounters {
+		.compiles = _compiles.load(),
+		.pipelineCreations = _pipelineRequests.load(),
+		.allocations = _blocks.allocations() + _store.allocations()
+	};
 }

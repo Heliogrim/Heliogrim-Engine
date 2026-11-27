@@ -32,6 +32,7 @@ Opt<DeviceBlock> DeviceBlockSource::allocate(const u64 size_, const u64 alignmen
 
 	const DeviceBlock block { _next++, memory->vkMemory, size_, memory->offset };
 	_live.emplace(block.token, std::move(memory));
+	++_allocations;
 	return SomeVal<DeviceBlock>(block);
 }
 
