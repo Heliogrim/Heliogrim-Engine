@@ -8,6 +8,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Graphics.Types;
 #endif
 
 namespace hg::engine::graphics {
@@ -142,7 +143,16 @@ namespace hg::engine::graphics {
 		 */
 		ptr<CommandQueue> transferQueue() const noexcept;
 
+	public:
+		/**
+		 * Lazily creates and caches the sampler for a desc; the handle lives until device teardown.
+		 */
+		[[nodiscard]] VkSampler sampler(ref<const SamplerDesc> desc_);
+
 	private:
+		concurrent::SpinMutex _samplerMtx;
+		DenseMap<SamplerDesc, VkSampler, std::hash<SamplerDesc>> _samplers;
+
 		nmpt<const Application> _application;
 		ptr<Surface> _surface;
 
