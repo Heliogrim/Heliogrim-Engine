@@ -195,6 +195,38 @@ namespace RenderGraph {
 		EXPECT_TRUE(hasCode(diags, "missing-provider"));
 	}
 
+	TEST(CompileFront, ResolvedSurvivesCompile) {
+		class ConsumerBlock final :
+			public EffectBlock {
+		public:
+			[[nodiscard]] StringView name() const noexcept override { return "consumer"; }
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				builder_.provides(feature("sceneView"));
+				const auto color = builder_.resource("sceneColor", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+				builder_.pass<NoBody>("produce").writes(color, Access::eStorageWrite);
+				builder_.pass<NoBody>("consume").effect(makeEffect("consume"));
+				builder_.slot(slot("lighting")).contributes(color);
+			}
+		};
+
+		BlockRegistry registry {};
+		ASSERT_TRUE(registry.add(make_uptr<ConsumerBlock>()).has_value());
+		const Shape shape { "forward", { slot("lighting") } };
+		FakeInterfaces source {};
+		source.interfaces["consume"].entries.push_back(entry("sceneColor", ir::BindClass::eTexture));
+		GraphCompiler compiler {};
+
+		const auto result = compiler.compile(shape, registry, FeatureSet { feature("sceneView") }, Settings {}, source);
+
+		ASSERT_TRUE(result.has_value());
+		const auto& passes = (*result)->graph().declaration.passes;
+		const auto consume = std::ranges::find(passes, "consume", &DeclaredPass::name);
+		ASSERT_NE(consume, passes.end());
+		ASSERT_EQ(consume->resolved.size(), 1uLL);
+		EXPECT_EQ(consume->resolved[0].id, engine::accel::lang::SymbolId::from(StringView { "sceneColor" }));
+	}
+
 	TEST(CompileFront, CompileStopsAfterBindError) {
 		BlockRegistry registry {};
 		ASSERT_TRUE(registry.add(make_uptr<EffectPassBlock>()).has_value());
@@ -254,6 +286,54 @@ namespace RenderGraph {
 		EXPECT_TRUE(bind(graph, source).empty());
 		EXPECT_TRUE(graph.declaration.passes[0].reads.empty());
 		EXPECT_TRUE(graph.declaration.passes[0].writes.empty());
+	}
+
+	TEST(CompileFront, ProvidedIdPassesTheContract) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		builder.pass<NoBody>("geometry").effect(makeEffect("geometry")).provides("smp");
+
+		FakeInterfaces source {};
+		source.interfaces["geometry"].entries.push_back(entry("smp", ir::BindClass::eSampler));
+
+		auto graph = graphOf(decl);
+		EXPECT_TRUE(bind(graph, source).empty());
+	}
+
+	TEST(CompileFront, UnknownProvidedIdIsReported) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		builder.pass<NoBody>("geometry").effect(makeEffect("geometry")).provides("typo");
+
+		FakeInterfaces source {};
+		source.interfaces["geometry"].entries.push_back(entry("smp", ir::BindClass::eSampler));
+		source.materials["geometry"] = { "smp" };
+
+		auto graph = graphOf(decl);
+		const auto diags = bind(graph, source);
+		ASSERT_EQ(diags.size(), 1uLL);
+		EXPECT_EQ(diags[0].code()->key, "unknown-provided-bind");
+	}
+
+	TEST(CompileFront, ResolvedKeepsRenamedAndNamedEntries) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto bloom = builder.resource("bloomChain", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+		const auto depth = builder.resource("depth", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+		builder.pass<NoBody>("downsample").writes(bloom, Access::eStorageWrite);
+		builder.pass<NoBody>("downsample2").writes(depth, Access::eStorageWrite);
+		builder.pass<NoBody>("composite").effect(makeEffect("composite")).bind("source", bloom).reads(depth, Access::eSampled);
+
+		FakeInterfaces source {};
+		source.interfaces["composite"].entries.push_back(entry("source", ir::BindClass::eTexture));
+		source.interfaces["composite"].entries.push_back(entry("depth", ir::BindClass::eTexture));
+
+		auto graph = graphOf(decl);
+		EXPECT_TRUE(bind(graph, source).empty());
+		const auto& resolved = graph.declaration.passes[2].resolved;
+		ASSERT_EQ(resolved.size(), 2uLL);
+		EXPECT_EQ(resolved[0].view.handle, bloom);
+		EXPECT_EQ(resolved[1].view.handle, depth);
 	}
 
 	TEST(CompileFront, ReadonlyStorageIsARead) {

@@ -66,8 +66,19 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::bind(ref<ExpandedGra
 			diags.push_back(std::move(interfaces).error());
 			continue;
 		}
-		const auto materials = source_.materialBindingIds(pass.effect);
+		auto materials = source_.materialBindingIds(pass.effect);
+		materials.append_range(pass.provided);
 		const auto passAt = locate(pass.where);
+
+		for (const auto& id : pass.provided) {
+			const auto has = [&](ref<const ir::InterfaceDesc> desc_) { return std::ranges::contains(desc_.entries, id, &ir::InterfaceEntry::id); };
+			if (not std::ranges::any_of(*interfaces, has)) {
+				diags.push_back(
+					diag::Diagnostic::error(codes::rg("unknown-provided-bind"), std::format("pass '{}' provides '{}', which its effect interface does not have", pass.name, id))
+					.at(passAt)
+				);
+			}
+		}
 
 		for (const auto& desc : *interfaces) {
 			ir::StageContract stage {};
@@ -89,6 +100,10 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::bind(ref<ExpandedGra
 				if (not view.has_value()) {
 					// checkContract reports the unresolved entry.
 					continue;
+				}
+				const auto symbol = accel::lang::SymbolId::from(StringView { entry.id });
+				if (not std::ranges::contains(pass.resolved, symbol, &ResolvedBind::id)) {
+					pass.resolved.push_back(ResolvedBind { symbol, *view });
 				}
 
 				const auto handle = view->handle;

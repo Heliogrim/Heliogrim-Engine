@@ -24,5 +24,10 @@ namespace hg::driver::vk {
 		[[nodiscard]] virtual VkImageView view(ref<const engine::render::graph::ResourceView> view_) const = 0;
 
 		[[nodiscard]] virtual VkBuffer buffer(const engine::render::graph::ResourceHandle handle_) const = 0;
+
+		/** Byte size of a graph buffer, 0 when the backing is unknown. */
+		[[nodiscard]] virtual u64 bufferSize(const engine::render::graph::ResourceHandle) const {
+			return 0uLL;
+		}
 	};
 }
