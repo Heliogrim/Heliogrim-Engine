@@ -277,7 +277,7 @@ void Device::setup() {
 	pdv12f.separateDepthStencilLayouts = VK_TRUE;
 	pdv12f.timelineSemaphore = VK_TRUE;
 
-	vk::PhysicalDeviceVulkan13Features pdv13f {};
+	auto pdv13f = vk::PhysicalDeviceVulkan13Features {};
 	pdv13f.synchronization2 = VK_TRUE;
 	pdv13f.dynamicRendering = VK_TRUE;
 
@@ -409,7 +409,52 @@ void Device::setup() {
 	rollback.armed = false;
 }
 
+VkSampler Device::sampler(ref<const SamplerDesc> desc_) {
+
+	assert(not std::isnan(desc_.mipLodBias) && not std::isnan(desc_.maxAnisotropy));
+	assert(not std::isnan(desc_.minLod) && not std::isnan(desc_.maxLod));
+
+	// createSampler runs under the spin lock; acceptable as only cache misses take that path.
+	auto guard = concurrent::SpinLock { _samplerMtx };
+
+	if (const auto it = _samplers.find(desc_); it != _samplers.end()) {
+		return it->second;
+	}
+
+	const auto limit = vkPhysicalDevice().getProperties().limits.maxSamplerAnisotropy;
+	// All supported features are enabled at device creation, so support equals enablement.
+	const auto anisotropic = desc_.maxAnisotropy > 0.F && vkPhysicalDevice().getFeatures().samplerAnisotropy;
+
+	const auto info = vk::SamplerCreateInfo {
+		vk::SamplerCreateFlags {},
+		desc_.magFilter,
+		desc_.minFilter,
+		desc_.mipmapMode,
+		desc_.addressU,
+		desc_.addressV,
+		desc_.addressW,
+		desc_.mipLodBias,
+		anisotropic,
+		anisotropic ? std::clamp(desc_.maxAnisotropy, 1.F, limit) : 1.F,
+		desc_.compare.has_value(),
+		desc_.compare.value_or(vk::CompareOp::eNever),
+		desc_.minLod,
+		desc_.maxLod,
+		desc_.border,
+		false
+	};
+
+	const VkSampler created = vkDevice().createSampler(info);
+	_samplers.emplace(desc_, created);
+	return created;
+}
+
 void Device::destroy() {
+
+	for (const auto& entry : _samplers) {
+		vkDevice().destroy(vk::Sampler { entry.second });
+	}
+	_samplers.clear();
 
 	//
 	if (_transferQueue != _graphicsQueue) {
