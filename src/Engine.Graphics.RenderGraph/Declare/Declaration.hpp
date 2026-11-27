@@ -74,7 +74,7 @@ namespace hg::engine::render::graph {
 	 * Type-erased pass body; the core stays device-free, so the body type is only constructed through its factory.
 	 */
 	using ErasedBody = uptr<void, void (*)(ptr<void>)>;
-	using BodyFactory = ErasedBody (*)();
+	using BodyFactory = std::function<ErasedBody()>;
 
 	/** Base of the bodies a device layer executes; the erased pointer of a derived body points at this base. */
 	class BodyBase {
@@ -83,10 +83,10 @@ namespace hg::engine::render::graph {
 	};
 
 	/** A body type that does not derive `BodyBase` has nothing to execute: the erased body is null. */
-	template <class Body_>
-	[[nodiscard]] ErasedBody makeBody() {
+	template <class Body_, class... Args_>
+	[[nodiscard]] ErasedBody makeBody(Args_&&... args_) {
 		if constexpr (std::derived_from<Body_, BodyBase>) {
-			return ErasedBody { static_cast<ptr<BodyBase>>(new Body_ {}), [](ptr<void> body_) { delete static_cast<ptr<BodyBase>>(body_); } };
+			return ErasedBody { static_cast<ptr<BodyBase>>(new Body_ { std::forward<Args_>(args_)... }), [](ptr<void> body_) { delete static_cast<ptr<BodyBase>>(body_); } };
 		} else {
 			return ErasedBody { nullptr, nullptr };
 		}

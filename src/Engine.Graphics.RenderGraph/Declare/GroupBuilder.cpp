@@ -50,7 +50,7 @@ PassBuilder GroupBuilder::addPass(const StringView name_, BodyFactory body_, con
 	_declaration->passes.push_back(
 		DeclaredPass {
 			.name = std::format("{}{}", name_, _suffix),
-			.body = body_,
+			.body = std::move(body_),
 			.kind = PassKind::eGraphics,
 			.effect = {},
 			.reads = {},
