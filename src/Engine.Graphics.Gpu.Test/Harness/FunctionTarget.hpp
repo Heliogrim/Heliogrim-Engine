@@ -1,13 +1,19 @@
 #pragma once
 
+#include <Engine.Graphics/API/__vkFwd.hpp>
+
 #include "Raster.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 import Engine.Graphics;
+import Engine.Graphics.Render.Command;
 #endif
 
 namespace hg::test::gpu {
+	/** Records via the v2 path with `view_` as the only resolvable view, submits and waits idle. */
+	void recordWithView(ref<const sptr<engine::graphics::Device>> device_, ref<engine::render::cmd::RenderCommandBuffer> cmd_, VkImageView view_);
+
 	// A value no shading function under test writes; exactly representable
 	inline constexpr static f32 sentinel = -4096.0F;
 

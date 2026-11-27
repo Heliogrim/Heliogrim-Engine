@@ -272,19 +272,13 @@ namespace {
 			render::cmd::RenderingInfo info {};
 			info.colors.push_back(
 				render::cmd::RenderingAttachment {
-					target_.texture()->vkView(), vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eLoad,
+					render::graph::ResourceView {}, vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eLoad,
 					vk::AttachmentStoreOp::eStore, {}
 				}
 			);
 			info.area = vk::Rect2D { { 0L, 0L }, { extent.x, extent.y } };
 			cmd.beginRendering(std::move(info));
-			// The pipeline's viewport and scissor are dynamic; the render pass path sets them in `beginAccelPass`.
-			cmd.lambda(
-				[extent](ref<AccelCommandBuffer> c_) {
-					c_.vkCommandBuffer().setViewport(0uL, vk::Viewport { 0.F, 0.F, static_cast<f32>(extent.x), static_cast<f32>(extent.y), 0.F, 1.F });
-					c_.vkCommandBuffer().setScissor(0uL, vk::Rect2D { { 0L, 0L }, { extent.x, extent.y } });
-				}
-			);
+			// v2 BeginRendering sets viewport and scissor from the area; the pipeline declares both dynamic.
 			cmd.bindGraphicsPipeline(clone(pipeline_).into<GraphicsPipeline>());
 			cmd.drawDispatch(1uL, 0uL, coverVertexCount, 0uL);
 			cmd.endRendering();
@@ -298,6 +292,10 @@ namespace {
 		}
 		cmd.end();
 
+		if (dynamic_) {
+			recordWithView(device_, cmd, target_.texture()->vkView());
+			return;
+		}
 		auto translator = make_uptr<driver::vk::VkRCmdTranslator>();
 		auto nativeBatch = (*translator)(&cmd);
 		static_cast<ptr<driver::vk::VkNativeBatch>>(nativeBatch.get())->commitAndDispose();

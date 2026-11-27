@@ -2,14 +2,35 @@
 
 #include <Engine.Graphics/vkinc.hpp>
 
+import Engine.Accel.Command;
 import Engine.Common;
+import Engine.Driver.Vulkan;
 import Engine.Graphics;
+import Engine.Graphics.Render.Command;
+import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Device;
+import std;
 
 using namespace hg::test::gpu;
 using namespace hg::engine::graphics;
 using namespace hg;
 
 namespace {
+	/** Graph-free tests: every view resolves to the one given attachment. */
+	struct FixedViewResolver final :
+		driver::vk::VkGraphResolver {
+		VkImageView fixed;
+
+		explicit FixedViewResolver(const VkImageView fixed_) noexcept :
+			fixed(fixed_) {}
+
+		VkImage image(const engine::render::graph::ResourceHandle) const override { throw std::runtime_error("unused"); }
+
+		VkImageView view(ref<const engine::render::graph::ResourceView>) const override { return fixed; }
+
+		VkBuffer buffer(const engine::render::graph::ResourceHandle) const override { throw std::runtime_error("unused"); }
+	};
+
 	[[nodiscard]] vk::ImageSubresourceRange colorRange();
 
 	void transition(
@@ -234,5 +255,28 @@ namespace {
 		std::forward<Record_>(record_)(recording.cmd);
 		recording.cmd.end();
 		queue->submitWait(recording.cmd);
+	}
+}
+
+namespace hg::test::gpu {
+	/** Records via the v2 path with `view_` as the only resolvable view, submits and waits idle. */
+	void recordWithView(ref<const sptr<engine::graphics::Device>> device_, ref<engine::render::cmd::RenderCommandBuffer> cmd_, const VkImageView view_) {
+		using namespace engine::render::graph;
+		CommandPools pools { device_ };
+		auto& pool = pools.acquire(0uL);
+		engine::accel::AccelCommandBuffer cmd { pool.make() };
+		// The recorded Begin/End commands open and close the buffer; it must not be begun beforehand.
+		auto translator = make_uptr<driver::vk::VkRCmdTranslator>();
+		const auto resolver = FixedViewResolver { view_ };
+		auto descriptors = driver::vk::VkDescriptorArena { device_->vkDevice() };
+		auto uploads = driver::vk::VkUploadArena { device_->vkPhysicalDevice(), device_->vkDevice() };
+		auto target = driver::vk::VkTarget { cmd, resolver, descriptors, uploads, *device_ };
+		translator->record(&cmd_, target);
+
+		const auto queue = device_->graphicsQueue();
+		const auto infos = std::array { vk::CommandBufferSubmitInfo { cmd.vkCommandBuffer() } };
+		driver::vk::submit2(queue->vkQueue(), infos, {}, {});
+		// Non-throwing: a lost device must not destroy the arenas while work is pending.
+		static_cast<void>(vkQueueWaitIdle(queue->vkQueue()));
 	}
 }
