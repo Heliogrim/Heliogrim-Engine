@@ -95,6 +95,8 @@ namespace hg::engine::render::graph {
 		u32 mips {};
 		vk::SampleCountFlagBits samples {};
 		Opt<vk::ClearValue> clear;
+		/** A 6-layer image usable as a cube: whole() views as eCube, single layers as 2D faces. */
+		bool cube {};
 	};
 
 	struct BufferDesc {

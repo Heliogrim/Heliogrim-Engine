@@ -53,7 +53,7 @@ namespace {
 		const auto extent = resolve(desc_.extent, target_);
 		const bool depth = isDepthStencil(desc_.format);
 		return vk::ImageCreateInfo {
-			{},
+			desc_.cube ? vk::ImageCreateFlagBits::eCubeCompatible : vk::ImageCreateFlags {},
 			extent.z > 1u ? vk::ImageType::e3D : vk::ImageType::e2D,
 			desc_.format,
 			vk::Extent3D { extent.x, extent.y, extent.z },
@@ -88,6 +88,7 @@ ViewCache::ViewCache(sptr<graphics::Device> device_, const vk::Image image_, ref
 	_format(desc_.format),
 	_layers(desc_.layers),
 	_mips(desc_.mips),
+	_cube(desc_.cube),
 	_volume(resolve(desc_.extent, target_).z > 1u) {}
 
 ViewCache::~ViewCache() {
@@ -131,7 +132,7 @@ vk::ImageView ViewCache::get(ref<const ResourceView> view_) {
 	const vk::ImageViewCreateInfo info {
 		{},
 		_image,
-		_volume ? vk::ImageViewType::e3D : (layerCount == 1uL ? vk::ImageViewType::e2D : vk::ImageViewType::e2DArray),
+		_volume ? vk::ImageViewType::e3D : (_cube && layerCount == 6uL ? vk::ImageViewType::eCube : layerCount == 1uL ? vk::ImageViewType::e2D : vk::ImageViewType::e2DArray),
 		_format,
 		vk::ComponentMapping {},
 		vk::ImageSubresourceRange {
