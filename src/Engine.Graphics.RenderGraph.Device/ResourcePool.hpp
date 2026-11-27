@@ -41,8 +41,14 @@ namespace hg::engine::render::graph {
 		sptr<graphics::Device> _device;
 		u64 _next = 1uLL;
 		std::unordered_map<u64, uptr<graphics::memory::AllocatedMemory>> _live;
+		std::atomic<u64> _allocations { 0uLL };
 
 	public:
+		/** Successful allocations so far, freed blocks included. */
+		[[nodiscard]] u64 allocations() const noexcept {
+			return _allocations.load();
+		}
+
 		[[nodiscard]] Opt<DeviceBlock> allocate(u64 size_, u64 alignment_, u32 memoryTypeBits_) override;
 
 		void free(DeviceBlock block_) override;

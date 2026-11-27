@@ -38,6 +38,13 @@ namespace hg::engine::render::graph {
 		u32 skipped = 0uL;
 	};
 
+	/** Cumulative since construction. Command buffers are not counted. */
+	struct GraphCounters {
+		u64 compiles = 0uLL;
+		u64 pipelineCreations = 0uLL;
+		u64 allocations = 0uLL;
+	};
+
 	/**
 	 * Drives render targets from compiled graphs. A key without a compiled graph is compiled by a scheduler task while the
 	 * target keeps rendering its old graph; the swap happens at the start of a later frame (design 5.3).
@@ -100,6 +107,7 @@ namespace hg::engine::render::graph {
 		CompileCache _cache;
 		std::atomic<u64> _compiles { 0uLL };
 		std::atomic<u32> _inflight { 0uL };
+		std::atomic<u64> _pipelineRequests { 0uLL };
 
 		concurrent::SpinMutex _lock;
 		std::set<std::tuple<u64, u64, u64>> _requested;
@@ -132,9 +140,10 @@ namespace hg::engine::render::graph {
 		/**
 		 * Must run on a fiber, one call per target key at a time (throws `std::logic_error` otherwise). Renders the target's active graph, or just the newly compiled one when it became ready.
 		 * Requests the compile of the key for `features_` and `settings_` when it is neither cached nor requested.
+		 * `switches_` picks each switch's branch by declared name; unknown names are ignored and a branch out of range renders branch 0.
 		 * Passes run their declared bodies; a skipped pass (16.4) or one in an unselected branch records its barriers only.
 		 */
-		[[nodiscard]] FrameResult frame(FrameTarget target_, ref<const FeatureSet> features_, ref<const Settings> settings_, u64 frame_);
+		[[nodiscard]] FrameResult frame(FrameTarget target_, ref<const FeatureSet> features_, ref<const Settings> settings_, u64 frame_, ref<const SwitchState> switches_);
 
 		/** Retires the target's slots, then frees its frame states and persistent resources. Throws `std::logic_error` while a frame of the target runs; `frame` throws for the target until it returns. */
 		void release(u64 targetKey_);
@@ -159,5 +168,7 @@ namespace hg::engine::render::graph {
 
 		/** Compiles started so far; for tests and counters. */
 		[[nodiscard]] u64 compiles() const noexcept;
+
+		[[nodiscard]] GraphCounters counters() const noexcept;
 	};
 }

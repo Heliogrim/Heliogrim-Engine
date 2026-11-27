@@ -190,6 +190,60 @@ namespace hg::test::gpu {
 			}
 		};
 
+		std::atomic<u32> leftRuns { 0uL };
+		std::atomic<u32> rightRuns { 0uL };
+
+		class LeftBody final :
+			public PassBody {
+		public:
+			void record(ref<PassContext>) override {
+				++leftRuns;
+			}
+		};
+
+		class RightBody final :
+			public PassBody {
+		public:
+			void record(ref<PassContext>) override {
+				++rightRuns;
+			}
+		};
+
+		/** A two-branch switch `fog`, one pass with an effect per branch, so compiles request pipelines. */
+		class FogBlock final :
+			public EffectBlock {
+		public:
+			EffectRef effect = EffectBlock2::makeEffect();
+
+			[[nodiscard]] StringView name() const noexcept override {
+				return "fog";
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				builder_.provides(feature("sceneView"));
+				const auto color = builder_.resource(
+					"fogColor",
+					ImageDesc {
+						.format = vk::Format::eR16G16B16A16Sfloat,
+						.extent = ExtentRule {
+							.mode = ExtentRule::Mode::eTargetRelative, .fixed = math::uivec3 { 0, 0, 0 }, .scale = 1.F
+						},
+						.layers = 1,
+						.mips = 1,
+						.samples = vk::SampleCountFlagBits::e1,
+						.clear = None
+					},
+					Lifetime::ePersistent,
+					Unwritten::eClear,
+					RestingState { vk::ImageLayout::eColorAttachmentOptimal, Access::eColorWrite }
+				);
+				builder_.switch_("fog", 2u)
+				        .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<LeftBody>("off").effect(effect).writes(color, Access::eColorWrite); })
+				        .branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<RightBody>("on").effect(effect).writes(color, Access::eColorWrite); });
+				builder_.slot(slot("lighting")).contributes(color);
+			}
+		};
+
 		class HistoryBlock final :
 			public EffectBlock {
 		public:
@@ -283,7 +337,8 @@ namespace hg::test::gpu {
 							FrameTarget { .key = 1uLL, .extent = extentOf(size_), .slot = 0uL },
 							features_ != nullptr ? *features_ : features,
 							settings_,
-							out_.size()
+							out_.size(),
+							SwitchState {}
 						);
 						++done;
 					}
@@ -358,7 +413,7 @@ namespace hg::test::gpu {
 			FrameResult result {};
 			onFiber(
 				[&] {
-					result = renderer.frame(FrameTarget { .key = key_, .extent = extentOf(size_), .slot = 0uL }, features, Settings {}, frame_);
+					result = renderer.frame(FrameTarget { .key = key_, .extent = extentOf(size_), .slot = 0uL }, features, Settings {}, frame_, SwitchState {});
 					++done;
 				}
 			);
@@ -410,7 +465,7 @@ namespace hg::test::gpu {
 			FrameResult result {};
 			onFiber(
 				[&] {
-					result = renderer.frame(FrameTarget { .key = key_, .extent = extentOf(64uL), .slot = 0uL }, features, settings_, frame_);
+					result = renderer.frame(FrameTarget { .key = key_, .extent = extentOf(64uL), .slot = 0uL }, features, settings_, frame_, SwitchState {});
 					++done;
 				}
 			);
@@ -449,7 +504,7 @@ namespace hg::test::gpu {
 
 		// release refuses while a frame of the target runs: its slot is still in flight, so the frame waits in `retire`
 		std::atomic<u32> running { 0uL };
-		onFiber([&] { (void)renderer.frame(FrameTarget { .key = 3uLL, .extent = extentOf(64uL), .slot = 0uL }, features, second, frame++); ++running; });
+		onFiber([&] { (void)renderer.frame(FrameTarget { .key = 3uLL, .extent = extentOf(64uL), .slot = 0uL }, features, second, frame++, SwitchState {}); ++running; });
 		// the frame parks in `retire` on the gated value, so once it counts as running it stays running
 		const auto runDeadline = std::chrono::steady_clock::now() + testDeadline;
 		while (renderer.running(3uLL) == 0uL && std::chrono::steady_clock::now() < runDeadline) {
@@ -578,6 +633,84 @@ namespace hg::test::gpu {
 		EXPECT_EQ(validSeen[0], std::make_pair(false, false));
 		EXPECT_EQ(validSeen[1], std::make_pair(true, true));
 		EXPECT_EQ(validSeen[2], std::make_pair(false, false));
+	}
+
+	TEST_F(GraphRendererGpu, SwitchToggleCostsNothing) {
+		leftRuns = 0uL;
+		rightRuns = 0uL;
+		BlockRegistry fogRegistry {};
+		ASSERT_TRUE(fogRegistry.add(make_uptr<FogBlock>()).has_value());
+		HeldPipelines pipelines {};
+		pipelines.held = false;
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, fogRegistry, GraphPolicy {}, device(), *_scheduler, pipelines, &pipelines };
+
+		u64 frame = 0uLL;
+		const auto render = [&](const u32 branch_, const std::string_view name_ = "fog") {
+			SwitchState state {};
+			state.select(name_, branch_);
+			std::atomic<u32> done { 0uL };
+			FrameResult result {};
+			onFiber([&] { result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame++, state); ++done; });
+			EXPECT_TRUE(eventually(done, 1uL));
+			return result;
+		};
+
+		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+		while (not render(0uL).rendered && std::chrono::steady_clock::now() < deadline) {}
+		ASSERT_TRUE(render(1uL).rendered);
+		ASSERT_TRUE(render(0uL).rendered);
+
+		const auto before = renderer.counters();
+		EXPECT_GT(before.pipelineCreations, 0uLL);
+		leftRuns = 0uL;
+		rightRuns = 0uL;
+		for (auto at = 0uL; at < 120uL; ++at) {
+			EXPECT_TRUE(render(at % 2uL).rendered);
+		}
+		const auto after = renderer.counters();
+		EXPECT_EQ(after.compiles, before.compiles);
+		EXPECT_EQ(after.pipelineCreations, before.pipelineCreations);
+		EXPECT_EQ(after.allocations, before.allocations);
+		EXPECT_EQ(leftRuns.load(), 60uL);
+		EXPECT_EQ(rightRuns.load(), 60uL);
+	}
+
+	TEST_F(GraphRendererGpu, OutOfRangeBranchRendersBranchZeroAndUnknownNameChangesNothing) {
+		leftRuns = 0uL;
+		rightRuns = 0uL;
+		BlockRegistry fogRegistry {};
+		ASSERT_TRUE(fogRegistry.add(make_uptr<FogBlock>()).has_value());
+		HeldPipelines pipelines {};
+		pipelines.held = false;
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, fogRegistry, GraphPolicy {}, device(), *_scheduler, pipelines, &pipelines };
+
+		u64 frame = 0uLL;
+		const auto render = [&](const std::string_view name_, const u32 branch_) {
+			SwitchState state {};
+			state.select(name_, branch_);
+			std::atomic<u32> done { 0uL };
+			FrameResult result {};
+			onFiber([&] { result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame++, state); ++done; });
+			EXPECT_TRUE(eventually(done, 1uL));
+			return result;
+		};
+
+		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+		while (not render("fog", 0uL).rendered && std::chrono::steady_clock::now() < deadline) {}
+		leftRuns = 0uL;
+		rightRuns = 0uL;
+
+		EXPECT_TRUE(render("fog", 1uL).rendered);
+		EXPECT_EQ(rightRuns.load(), 1uL);
+		// assertd panics on an out-of-range branch in debug builds; the fallback is checked where it is a no-op
+#if not (defined(_DEBUG) && not defined(NDEBUG))
+		EXPECT_TRUE(render("fog", 7uL).rendered);
+		EXPECT_EQ(leftRuns.load(), 1uL);
+#endif
+		const auto left = leftRuns.load();
+		EXPECT_TRUE(render("nope", 1uL).rendered);
+		EXPECT_EQ(leftRuns.load(), left + 1uL);
+		EXPECT_EQ(rightRuns.load(), 1uL);
 	}
 
 	TEST_F(GraphRendererGpu, OldGraphKeepsRenderingWhileRecompiling) {
