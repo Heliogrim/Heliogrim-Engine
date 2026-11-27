@@ -441,10 +441,14 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::DispatchIndirec
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BeginRenderingRCmd& cmd_) {
 	auto active = state_.cmd.active();
 	assert(active.has_value());
+	// Only reachable via `record`; the noexcept legacy `operator()` never records BeginRendering.
+	if (state_.v2 == nullptr) {
+		throw std::runtime_error("BeginRendering needs a graph resolver");
+	}
 
-	const auto convert = [](ref<const cmd::RenderingAttachment> a_) {
+	const auto convert = [&resolver = state_.v2->resolver](ref<const cmd::RenderingAttachment> a_) {
 		return ::vk::RenderingAttachmentInfo {
-			a_.view, a_.layout, ::vk::ResolveModeFlagBits::eNone, nullptr, ::vk::ImageLayout::eUndefined, a_.load, a_.store,
+			::vk::ImageView { resolver.view(a_.view) }, a_.layout, ::vk::ResolveModeFlagBits::eNone, nullptr, ::vk::ImageLayout::eUndefined, a_.load, a_.store,
 			a_.clear
 		};
 	};
@@ -460,12 +464,10 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BeginRenderingR
 		cmd_.info.depth.has_value() ? &depth : nullptr
 	};
 	active->vkCommandBuffer().beginRendering(info);
-	if (state_.v2 != nullptr) {
-		const auto& a = cmd_.info.area;
-		const auto viewport = ::vk::Viewport { static_cast<float>(a.offset.x), static_cast<float>(a.offset.y), static_cast<float>(a.extent.width), static_cast<float>(a.extent.height), 0.F, 1.F };
-		active->vkCommandBuffer().setViewport(0u, viewport);
-		active->vkCommandBuffer().setScissor(0u, a);
-	}
+	const auto& a = cmd_.info.area;
+	const auto viewport = ::vk::Viewport { static_cast<float>(a.offset.x), static_cast<float>(a.offset.y), static_cast<float>(a.extent.width), static_cast<float>(a.extent.height), 0.F, 1.F };
+	active->vkCommandBuffer().setViewport(0u, viewport);
+	active->vkCommandBuffer().setScissor(0u, a);
 }
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::EndRenderingRCmd&) {

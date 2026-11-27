@@ -14,6 +14,7 @@ import Engine.Common;
 import Engine.Driver.Vulkan;
 import Engine.Graphics;
 import Engine.Graphics.Render.Command;
+import Engine.Graphics.RenderGraph;
 import std;
 
 using namespace hg::test::gpu;
@@ -196,8 +197,14 @@ namespace {
 				0.F, 0.F, 0.F, 1.F
 			};
 			const vk::PipelineRenderingCreateInfo rendering {};
+			// The v2 BeginRendering sets viewport and scissor, so the pipeline must leave them dynamic.
+			const vk::PipelineViewportStateCreateInfo viewport { {}, 1uL, nullptr, 1uL, nullptr };
+			const auto dynamics = std::array { vk::DynamicState::eViewport, vk::DynamicState::eScissor };
+			const vk::PipelineDynamicStateCreateInfo dynamic { {}, static_cast<u32>(dynamics.size()), dynamics.data() };
 
 			vk::GraphicsPipelineCreateInfo info { {}, 1uL, &stage, &vertexInput, &assembly };
+			info.pViewportState = &viewport;
+			info.pDynamicState = &dynamic;
 			info.pRasterizationState = &raster;
 			info.layout = layout;
 			info.pNext = &rendering;
@@ -320,7 +327,7 @@ TEST_F(Commands, BeginRenderingClearsAttachment) {
 	RenderingInfo info {};
 	info.colors.push_back(
 		RenderingAttachment {
-			texture->vkView(), vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eClear,
+			engine::render::graph::ResourceView {}, vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eClear,
 			vk::AttachmentStoreOp::eStore, vk::ClearValue { vk::ClearColorValue { std::array<f32, 4> { 0.25F, 0.5F, 0.75F, 1.F } } }
 		}
 	);
@@ -331,7 +338,7 @@ TEST_F(Commands, BeginRenderingClearsAttachment) {
 	cmd.beginRendering(std::move(info));
 	cmd.endRendering();
 	cmd.end();
-	run(device(), cmd);
+	recordWithView(device(), cmd, texture->vkView());
 
 	const auto raster = target.read();
 	for (const auto& texel : raster.texels) {
@@ -568,5 +575,5 @@ TEST_F(Commands, DrawIndirectRecordsAndExecutes) {
 	EXPECT_FALSE(recorded->indexedPrimitive);
 
 	// Translation and execution must be validation-clean, which GpuTest enforces
-	run(device(), cmd);
+	recordWithView(device(), cmd, VK_NULL_HANDLE);
 }

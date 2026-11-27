@@ -4,6 +4,7 @@
 import Engine.Accel.Command;
 import Engine.Accel.Pass;
 import Engine.Common;
+import Engine.Graphics.RenderGraph;
 #endif
 
 namespace hg::engine::render::cmd {
@@ -22,14 +23,14 @@ namespace hg::engine::render::cmd {
 	};
 
 	struct RenderingAttachment {
-		vk::ImageView view;
+		graph::ResourceView view;
 		vk::ImageLayout layout;
 		vk::AttachmentLoadOp load;
 		vk::AttachmentStoreOp store;
 		vk::ClearValue clear {};
 	};
 
-	/** The minimum for `vkCmdBeginRendering`; resolved views, no framebuffer. */
+	/** The minimum for `vkCmdBeginRendering`; graph views resolved by the translator, no framebuffer. */
 	struct RenderingInfo {
 		Vector<RenderingAttachment> colors;
 		Opt<RenderingAttachment> depth {};

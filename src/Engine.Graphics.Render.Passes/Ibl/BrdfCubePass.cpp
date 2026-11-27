@@ -47,7 +47,7 @@ void BrdfCubePass::record(ref<PassContext> context_) {
 			cmd::RenderingInfo info {};
 			info.colors.push_back(
 				cmd::RenderingAttachment {
-					context_.view(ResourceView { _handle, Range { mip, 1uL }, Range { face, 1uL }, vk::ImageAspectFlagBits::eColor }),
+					ResourceView { _handle, Range { mip, 1uL }, Range { face, 1uL }, vk::ImageAspectFlagBits::eColor },
 					vk::ImageLayout::eColorAttachmentOptimal,
 					vk::AttachmentLoadOp::eDontCare,
 					vk::AttachmentStoreOp::eStore,
