@@ -151,6 +151,20 @@ void VkPipelineCompiler::resolvePushConstants(
 		if (constant.stages & StageFlagBits::eFragment) {
 			vkShaderStages |= vk::ShaderStageFlagBits::eFragment;
 		}
+		if (constant.stages & StageFlagBits::eCompute) {
+			vkShaderStages |= vk::ShaderStageFlagBits::eCompute;
+		}
+		if (constant.stages & StageFlagBits::eGeometry) {
+			vkShaderStages |= vk::ShaderStageFlagBits::eGeometry;
+		}
+		if (constant.stages & StageFlagBits::eTessellationCtrl) {
+			vkShaderStages |= vk::ShaderStageFlagBits::eTessellationControl;
+		}
+		if (constant.stages & StageFlagBits::eTessellationEval) {
+			vkShaderStages |= vk::ShaderStageFlagBits::eTessellationEvaluation;
+		}
+		// An empty stage mask is an invalid push-constant range
+		::hg::assertrt(vkShaderStages != vk::ShaderStageFlags {});
 
 		ranges_.emplace_back(vkShaderStages, constant.offset, constant.size);
 	}
