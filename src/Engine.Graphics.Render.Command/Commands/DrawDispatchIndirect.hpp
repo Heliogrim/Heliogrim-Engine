@@ -11,30 +11,24 @@ namespace hg::engine::render::cmd {
 	public:
 		using this_type = DrawDispatchIndirectRCmd;
 
-    public:
-        constexpr DrawDispatchIndirectRCmd(
-            const vk::Buffer buffer_,
-            const u64 offset_,
-            const u32 count_,
-            const bool indexedPrimitive_
-        ) noexcept :
-            buffer(buffer_),
-            offset(offset_),
-            count(count_),
-            indexedPrimitive(indexedPrimitive_) {}
+	public:
+		constexpr DrawDispatchIndirectRCmd(
+			const vk::Buffer buffer_,
+			const u64 offset_,
+			const u32 count_,
+			const bool indexedPrimitive_
+		) noexcept :
+			buffer(buffer_),
+			offset(offset_),
+			count(count_),
+			indexedPrimitive(indexedPrimitive_) {}
 
-        constexpr ~DrawDispatchIndirectRCmd() noexcept override = default;
+		constexpr ~DrawDispatchIndirectRCmd() noexcept = default;
 
-    public:
-        const vk::Buffer buffer;
-        const u64 offset;
-        const u32 count;
-        const bool indexedPrimitive;
-
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
-    };
+	public:
+		const vk::Buffer buffer;
+		const u64 offset;
+		const u32 count;
+		const bool indexedPrimitive;
+	};
 }

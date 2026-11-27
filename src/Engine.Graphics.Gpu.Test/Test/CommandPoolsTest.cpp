@@ -185,7 +185,9 @@ TEST_F(CommandPoolsGpu, PassBodyRecordsThroughTranslatorOverload) {
 	engine::accel::AccelCommandBuffer cmd { pool.make() };
 	// The recorded Begin/End commands open and close the buffer; it must not be begun beforehand.
 	auto translator = make_uptr<driver::vk::VkRCmdTranslator>();
-	auto table = translator->record(&commands, cmd);
+	auto target = driver::vk::VkTarget { cmd };
+	translator->record(&commands, target);
+	auto& table = target.tables;
 
 	const auto queue = device()->graphicsQueue();
 	const auto infos = std::array { vk::CommandBufferSubmitInfo { cmd.vkCommandBuffer() } };

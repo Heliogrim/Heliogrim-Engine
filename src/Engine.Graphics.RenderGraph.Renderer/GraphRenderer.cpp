@@ -46,7 +46,7 @@ GraphRenderer::GraphRenderer(
 	_pool(_blocks, policy_),
 	_pools(_device),
 	_store(_device, _pool, _counts),
-	_executor(_device, scheduler_, _pools, &_store),
+	_executor(_device, scheduler_, _pools, &_store, make_uptr<driver::vk::VkRCmdTranslator>()),
 	_timeline(_device->vkDevice()) {}
 
 GraphRenderer::~GraphRenderer() {

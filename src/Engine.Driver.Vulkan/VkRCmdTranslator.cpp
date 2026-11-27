@@ -22,13 +22,13 @@ using namespace hg;
 namespace {
 	// Same commit path as DrawDispatchRCmd; an empty layout yields no sets to bind
 	template <typename State_>
-	void commitBindings(const ptr<State_> state_) {
-		auto active = state_->cmd.active();
+	void commitBindings(ref<State_> state_) {
+		auto active = state_.cmd.active();
 		assert(active.has_value());
-		assert(state_->srt.getActivePipeline() != nullptr);
+		assert(state_.srt.getActivePipeline() != nullptr);
 
 		Vector<_::VkDescriptorSet> descriptorSets {};
-		const auto result = state_->srt.commit(descriptorSets);
+		const auto result = state_.srt.commit(descriptorSets);
 		::hg::assertrt(result);
 
 		if (not descriptorSets.empty()) {
@@ -58,7 +58,7 @@ uptr<cmd::NativeBatch> VkRCmdTranslator::operator()(
 	auto iter = cmd::RenderCommandIterator { commands_->root().get() };
 
 	while (iter.valid()) {
-		(*iter++)(state, this);
+		visit(*iter++, [&](const auto& cmd_) { translate(*state, cmd_); });
 	}
 
 	rt.store(std::move(state->srt));
@@ -72,23 +72,23 @@ uptr<cmd::NativeBatch> VkRCmdTranslator::operator()(
 	return batch;
 }
 
-VkResourceTable VkRCmdTranslator::record(
+void VkRCmdTranslator::record(
 	const ptr<const cmd::RenderCommandBuffer> commands_,
-	ref<AccelCommandBuffer> into_
+	ref<Target> target_
 ) {
 
 	assert(commands_->root());
 
-	VkResourceTable rt {};
-	auto state = make_uptr<VkState>(VkScopedCmdMgr { 0u, into_ });
+	assert(dynamic_cast<VkTarget*>(std::addressof(target_)) != nullptr);
+	auto& target = static_cast<VkTarget&>(target_);
+	VkState state { VkScopedCmdMgr { 0u, target.cmd } };
 	auto iter = cmd::RenderCommandIterator { commands_->root().get() };
 
 	while (iter.valid()) {
-		(*iter++)(state.get(), this);
+		visit(*iter++, [&](const auto& cmd_) { translate(state, cmd_); });
 	}
 
-	rt.store(std::move(state->srt));
-	return rt;
+	target.tables.store(std::move(state.srt));
 }
 
 uptr<engine::render::cmd::NativeBatch> VkRCmdTranslator::operator()(
@@ -134,7 +134,7 @@ uptr<engine::render::cmd::NativeBatch> VkRCmdTranslator::operator()(
 	auto iter = cmd::RenderCommandIterator { commands_->root().get() };
 
 	while (iter.valid()) {
-		(*iter++)(state.get(), this);
+		visit(*iter++, [&](const auto& cmd_) { translate(*state, cmd_); });
 	}
 
 	*srt = std::move(state->srt);
@@ -150,152 +150,142 @@ uptr<engine::render::cmd::NativeBatch> VkRCmdTranslator::operator()(
 	return next;
 }
 
-void VkRCmdTranslator::translate(ptr<State> state_, ptr<const cmd::RenderCommand>) noexcept {}
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BeginRCmd& cmd_) {
 
-void VkRCmdTranslator::translate(const ptr<State> state_, ptr<const cmd::BeginRCmd> cmd_) noexcept {
-
-	auto active = static_cast<VkState*>(state_)->cmd.active();
+	auto active = state_.cmd.active();
 	active->begin(nullptr);
 }
 
-void VkRCmdTranslator::translate(
-	const ptr<State> state_,
-	const ptr<const cmd::BeginAccelerationPassRCmd> cmd_
-) noexcept {
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BeginAccelerationPassRCmd& cmd_) {
 
-	auto active = static_cast<VkState*>(state_)->cmd.active();
+	auto active = state_.cmd.active();
 	assert(active.has_value());
 
-	const auto* const graphicsPass = Cast<VkGraphicsPass>(cmd_->data.pass.get());
+	const auto* const graphicsPass = Cast<VkGraphicsPass>(cmd_.data.pass.get());
 	assert(graphicsPass);
 
 	active->bindRenderPass(
 		{
 			.graphicsPass = *graphicsPass,
-			.framebuffer = cmd_->data.framebuffer.load(),
+			.framebuffer = cmd_.data.framebuffer.load(),
 			.subrecording = false,
-			.clearValues = cmd_->data.clearValues
+			.clearValues = cmd_.data.clearValues
 		}
 	);
 }
 
-void VkRCmdTranslator::translate(ptr<State> state_, ptr<const cmd::BeginSubPassRCmd> cmd_) noexcept {}
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BeginSubPassRCmd& cmd_) {}
 
-void VkRCmdTranslator::translate(const ptr<State> state_, ptr<const cmd::NextSubpassRCmd> cmd_) noexcept {
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::NextSubpassRCmd& cmd_) {
 
-	auto active = static_cast<VkState*>(state_)->cmd.active();
+	auto active = state_.cmd.active();
 	assert(active.has_value());
 
 	active->vkCommandBuffer().nextSubpass(::vk::SubpassContents::eInline);
 }
 
-void VkRCmdTranslator::translate(ptr<State> state_, ptr<const cmd::EndSubPassRCmd> cmd_) noexcept {}
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::EndSubPassRCmd& cmd_) {}
 
-void VkRCmdTranslator::translate(const ptr<State> state_, ptr<const cmd::EndAccelerationPassRCmd> cmd_) noexcept {
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::EndAccelerationPassRCmd& cmd_) {
 
-	auto active = static_cast<VkState*>(state_)->cmd.active();
+	auto active = state_.cmd.active();
 	assert(active.has_value());
 
 	active->endRenderPass();
 }
 
-void VkRCmdTranslator::translate(const ptr<State> state_, ptr<const cmd::EndRCmd> cmd_) noexcept {
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::EndRCmd& cmd_) {
 
-	auto active = static_cast<VkState*>(state_)->cmd.active();
+	auto active = state_.cmd.active();
 	assert(active.has_value());
 
 	active->end();
 }
 
-void VkRCmdTranslator::translate(const ptr<State> state_, const ptr<const cmd::BindPipelineRCmd> cmd_) noexcept {
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindPipelineRCmd& cmd_) {
 
-	auto* const state = static_cast<VkState*>(state_);
-
-	auto active = state->cmd.active();
+	auto active = state_.cmd.active();
 	assert(active.has_value());
 
-	// TODO: assert(active->getFeatureSet() & cmd_->featureSet);
+	// TODO: assert(active->getFeatureSet() & cmd_.featureSet);
 
-	if (const auto* const computePipeline = Cast<engine::accel::ComputePipeline>(cmd_->pipeline.get())) {
-		state->srt.replaceActivePipeline(computePipeline);
+	if (const auto* const computePipeline = Cast<engine::accel::ComputePipeline>(cmd_.pipeline.get())) {
+		state_.srt.replaceActivePipeline(computePipeline);
 		active->bindPipeline(computePipeline);
 		return;
 	}
 
-	const auto* const graphicsPipeline = Cast<VkGraphicsPipeline>(cmd_->pipeline.get());
+	const auto* const graphicsPipeline = Cast<VkGraphicsPipeline>(cmd_.pipeline.get());
 	assert(graphicsPipeline);
 
-	state->srt.replaceActivePipeline(graphicsPipeline);
+	state_.srt.replaceActivePipeline(graphicsPipeline);
 	active->bindPipeline(graphicsPipeline);
 }
 
-void VkRCmdTranslator::translate(ptr<State> state_, ptr<const cmd::BindResourceTableRCmd> cmd_) noexcept {}
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindResourceTableRCmd& cmd_) {}
 
-void VkRCmdTranslator::translate(const ptr<State> state_, const ptr<const cmd::BindIndexBufferRCmd> cmd_) noexcept {
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindIndexBufferRCmd& cmd_) {
 
-	auto active = static_cast<VkState*>(state_)->cmd.active();
+	auto active = state_.cmd.active();
 	assert(active.has_value());
 
-	const auto& indexView = cmd_->_indexBufferView;
+	const auto& indexView = cmd_._indexBufferView;
 	active->bindIndexBuffer(indexView);
 }
 
-void VkRCmdTranslator::translate(const ptr<State> state_, const ptr<const cmd::BindVertexBufferRCmd> cmd_) noexcept {
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindVertexBufferRCmd& cmd_) {
 
-	auto active = static_cast<VkState*>(state_)->cmd.active();
+	auto active = state_.cmd.active();
 	assert(active.has_value());
 
-	const auto& vertexView = cmd_->_vertexBufferView;
+	const auto& vertexView = cmd_._vertexBufferView;
 	active->bindVertexBuffer(0uL, vertexView);
 }
 
-void VkRCmdTranslator::translate(ptr<State> state_, ptr<const cmd::BindSkeletalMeshRCmd> cmd_) noexcept {}
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindSkeletalMeshRCmd& cmd_) {}
 
-void VkRCmdTranslator::translate(ptr<State> state_, ptr<const cmd::BindStaticMeshRCmd> cmd_) noexcept {}
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindStaticMeshRCmd& cmd_) {}
 
-void VkRCmdTranslator::translate(ptr<State> state_, ptr<const cmd::BindStorageBufferRCmd> cmd_) noexcept {
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindStorageBufferRCmd& cmd_) {
 
-	const auto active = static_cast<VkState*>(state_)->cmd.active();
+	const auto active = state_.cmd.active();
 	assert(active.has_value());
 
-	static_cast<VkState*>(state_)->srt.bind(cmd_->_symbolId, cmd_->_storageView);
+	state_.srt.bind(cmd_._symbolId, cmd_._storageView);
 }
 
-void VkRCmdTranslator::translate(ptr<State> state_, ptr<const cmd::BindTextureRCmd> cmd_) noexcept {
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindTextureRCmd& cmd_) {
 
-	const auto active = static_cast<VkState*>(state_)->cmd.active();
+	const auto active = state_.cmd.active();
 	assert(active.has_value());
 
-	static_cast<VkState*>(state_)->srt.bind(cmd_->_symbolId, cmd_->_textureView);
+	state_.srt.bind(cmd_._symbolId, cmd_._textureView);
 }
 
-void VkRCmdTranslator::translate(
-	ptr<State> state_,
-	ptr<const cmd::BindTextureSamplerRCmd> cmd_
-) noexcept {
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindTextureSamplerRCmd& cmd_) {
 
-	const auto active = static_cast<VkState*>(state_)->cmd.active();
+	const auto active = state_.cmd.active();
 	assert(active.has_value());
 
-	static_cast<VkState*>(state_)->srt.bind(cmd_->_symbolId, cmd_->_textureSampler);
+	state_.srt.bind(cmd_._symbolId, cmd_._textureSampler);
 }
 
-void VkRCmdTranslator::translate(ptr<State> state_, ptr<const cmd::BindUniformBufferRCmd> cmd_) noexcept {
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindUniformBufferRCmd& cmd_) {
 
-	const auto active = static_cast<VkState*>(state_)->cmd.active();
+	const auto active = state_.cmd.active();
 	assert(active.has_value());
 
-	static_cast<VkState*>(state_)->srt.bind(cmd_->_symbolId, cmd_->_uniformView);
+	state_.srt.bind(cmd_._symbolId, cmd_._uniformView);
 }
 
-void VkRCmdTranslator::translate(ptr<State> state_, ptr<const cmd::DrawMeshRCmd> cmd_) noexcept {
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::DrawMeshRCmd& cmd_) {
 
-	auto active = static_cast<VkState*>(state_)->cmd.active();
+	auto active = state_.cmd.active();
 	assert(active.has_value());
 
 	/* Ensure Resources */
 
-	auto& srt = static_cast<VkState*>(state_)->srt;
+	auto& srt = state_.srt;
 
 	const auto activePipe = srt.getActivePipeline();
 	assert(activePipe);
@@ -320,37 +310,37 @@ void VkRCmdTranslator::translate(ptr<State> state_, ptr<const cmd::DrawMeshRCmd>
 
 	constexpr static auto assumeTriangleTopology = 3uL;
 
-	if (cmd_->_indexedPrimitive) {
+	if (cmd_._indexedPrimitive) {
 
 		active->drawIndexed(
-			cmd_->_instanceCount,
-			cmd_->_instanceOffset,
-			cmd_->_primitiveCount * assumeTriangleTopology,
-			cmd_->_primitiveOffset * assumeTriangleTopology,
+			cmd_._instanceCount,
+			cmd_._instanceOffset,
+			cmd_._primitiveCount * assumeTriangleTopology,
+			cmd_._primitiveOffset * assumeTriangleTopology,
 			0uL
 		);
 
 	} else {
 
 		active->draw(
-			cmd_->_instanceCount,
-			cmd_->_instanceOffset,
-			cmd_->_primitiveCount * assumeTriangleTopology,
-			cmd_->_primitiveOffset * assumeTriangleTopology
+			cmd_._instanceCount,
+			cmd_._instanceOffset,
+			cmd_._primitiveCount * assumeTriangleTopology,
+			cmd_._primitiveOffset * assumeTriangleTopology
 		);
 	}
 }
 
-void VkRCmdTranslator::translate(ptr<State> state_, ptr<const cmd::DrawSkeletalMeshRCmd> cmd_) noexcept {}
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::DrawSkeletalMeshRCmd& cmd_) {}
 
-void VkRCmdTranslator::translate(const ptr<State> state_, const ptr<const cmd::DrawDispatchRCmd> cmd_) noexcept {
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::DrawDispatchRCmd& cmd_) {
 
-	auto active = static_cast<VkState*>(state_)->cmd.active();
+	auto active = state_.cmd.active();
 	assert(active.has_value());
 
 	/* Ensure Resources */
 
-	auto& srt = static_cast<VkState*>(state_)->srt;
+	auto& srt = state_.srt;
 
 	const auto activePipe = srt.getActivePipeline();
 	assert(activePipe);
@@ -370,60 +360,57 @@ void VkRCmdTranslator::translate(const ptr<State> state_, const ptr<const cmd::D
 
 	/**/
 
-	if (cmd_->_indexedPrimitive) {
+	if (cmd_._indexedPrimitive) {
 
 		active->drawIndexed(
-			cmd_->_instanceCount,
-			cmd_->_instanceOffset,
-			cmd_->_vertexCount,
-			cmd_->_vertexOffset,
+			cmd_._instanceCount,
+			cmd_._instanceOffset,
+			cmd_._vertexCount,
+			cmd_._vertexOffset,
 			0uL
 		);
 
 	} else {
 
 		active->draw(
-			cmd_->_instanceCount,
-			cmd_->_instanceOffset,
-			cmd_->_vertexCount,
-			cmd_->_vertexOffset
+			cmd_._instanceCount,
+			cmd_._instanceOffset,
+			cmd_._vertexCount,
+			cmd_._vertexOffset
 		);
 	}
 }
 
-void VkRCmdTranslator::translate(
-	const ptr<State> state_,
-	const ptr<const cmd::DrawDispatchIndirectRCmd> cmd_
-) noexcept {
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::DrawDispatchIndirectRCmd& cmd_) {
 
-	auto active = static_cast<VkState*>(state_)->cmd.active();
+	auto active = state_.cmd.active();
 	assert(active.has_value());
 
-	commitBindings(static_cast<VkState*>(state_));
+	commitBindings(state_);
 	const auto vkCmd = active->vkCommandBuffer();
-	if (cmd_->indexedPrimitive) {
-		vkCmd.drawIndexedIndirect(cmd_->buffer, cmd_->offset, cmd_->count, sizeof(::vk::DrawIndexedIndirectCommand));
+	if (cmd_.indexedPrimitive) {
+		vkCmd.drawIndexedIndirect(cmd_.buffer, cmd_.offset, cmd_.count, sizeof(::vk::DrawIndexedIndirectCommand));
 	} else {
-		vkCmd.drawIndirect(cmd_->buffer, cmd_->offset, cmd_->count, sizeof(::vk::DrawIndirectCommand));
+		vkCmd.drawIndirect(cmd_.buffer, cmd_.offset, cmd_.count, sizeof(::vk::DrawIndirectCommand));
 	}
 }
 
-void VkRCmdTranslator::translate(const ptr<State> state_, const ptr<const cmd::DispatchRCmd> cmd_) noexcept {
-	auto active = static_cast<VkState*>(state_)->cmd.active();
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::DispatchRCmd& cmd_) {
+	auto active = state_.cmd.active();
 	assert(active.has_value());
-	commitBindings(static_cast<VkState*>(state_));
-	active->vkCommandBuffer().dispatch(cmd_->x, cmd_->y, cmd_->z);
+	commitBindings(state_);
+	active->vkCommandBuffer().dispatch(cmd_.x, cmd_.y, cmd_.z);
 }
 
-void VkRCmdTranslator::translate(const ptr<State> state_, const ptr<const cmd::DispatchIndirectRCmd> cmd_) noexcept {
-	auto active = static_cast<VkState*>(state_)->cmd.active();
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::DispatchIndirectRCmd& cmd_) {
+	auto active = state_.cmd.active();
 	assert(active.has_value());
-	commitBindings(static_cast<VkState*>(state_));
-	active->vkCommandBuffer().dispatchIndirect(cmd_->buffer, cmd_->offset);
+	commitBindings(state_);
+	active->vkCommandBuffer().dispatchIndirect(cmd_.buffer, cmd_.offset);
 }
 
-void VkRCmdTranslator::translate(const ptr<State> state_, const ptr<const cmd::BeginRenderingRCmd> cmd_) noexcept {
-	auto active = static_cast<VkState*>(state_)->cmd.active();
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BeginRenderingRCmd& cmd_) {
+	auto active = state_.cmd.active();
 	assert(active.has_value());
 
 	const auto convert = [](ref<const cmd::RenderingAttachment> a_) {
@@ -434,29 +421,29 @@ void VkRCmdTranslator::translate(const ptr<State> state_, const ptr<const cmd::B
 	};
 
 	Vector<::vk::RenderingAttachmentInfo> colors {};
-	for (const auto& color : cmd_->info.colors) {
+	for (const auto& color : cmd_.info.colors) {
 		colors.push_back(convert(color));
 	}
-	const auto depth = cmd_->info.depth.has_value() ? convert(cmd_->info.depth.value()) : ::vk::RenderingAttachmentInfo {};
+	const auto depth = cmd_.info.depth.has_value() ? convert(cmd_.info.depth.value()) : ::vk::RenderingAttachmentInfo {};
 
 	::vk::RenderingInfo info {
-		::vk::RenderingFlags {}, cmd_->info.area, cmd_->info.layers, 0uL, static_cast<u32>(colors.size()), colors.data(),
-		cmd_->info.depth.has_value() ? &depth : nullptr
+		::vk::RenderingFlags {}, cmd_.info.area, cmd_.info.layers, 0uL, static_cast<u32>(colors.size()), colors.data(),
+		cmd_.info.depth.has_value() ? &depth : nullptr
 	};
 	active->vkCommandBuffer().beginRendering(info);
 }
 
-void VkRCmdTranslator::translate(const ptr<State> state_, const ptr<const cmd::EndRenderingRCmd>) noexcept {
-	auto active = static_cast<VkState*>(state_)->cmd.active();
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::EndRenderingRCmd&) {
+	auto active = state_.cmd.active();
 	assert(active.has_value());
 	active->vkCommandBuffer().endRendering();
 }
 
-void VkRCmdTranslator::translate(const ptr<State> state_, const ptr<const cmd::BarrierRCmd> cmd_) noexcept {
-	auto active = static_cast<VkState*>(state_)->cmd.active();
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BarrierRCmd& cmd_) {
+	auto active = state_.cmd.active();
 	assert(active.has_value());
 
-	const auto& b = cmd_->barriers;
+	const auto& b = cmd_.barriers;
 	::vk::DependencyInfo dep {
 		::vk::DependencyFlags {}, 0uL, nullptr, static_cast<u32>(b.buffers.size()), b.buffers.data(),
 		static_cast<u32>(b.images.size()), b.images.data()
@@ -464,19 +451,19 @@ void VkRCmdTranslator::translate(const ptr<State> state_, const ptr<const cmd::B
 	active->vkCommandBuffer().pipelineBarrier2(dep);
 }
 
-void VkRCmdTranslator::translate(ptr<State> state_, ptr<const cmd::LambdaRCmd> cmd_) noexcept {
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::LambdaRCmd& cmd_) {
 
-	auto active = static_cast<VkState*>(state_)->cmd.active();
+	auto active = state_.cmd.active();
 	assert(active.has_value());
 
-	(cmd_->fn)(active.value());
+	(cmd_.fn)(active.value());
 }
 
-void VkRCmdTranslator::translate(ptr<State> state_, ptr<const cmd::AttachResourceRCmd> cmd_) noexcept {
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::AttachResourceRCmd& cmd_) {
 
-	auto active = static_cast<VkState*>(state_)->cmd.active();
+	auto active = state_.cmd.active();
 	assert(active.has_value());
 
-	static_cast<VkState*>(state_)->srt.attach(cmd_->attached());
+	state_.srt.attach(cmd_.attached());
 
 }

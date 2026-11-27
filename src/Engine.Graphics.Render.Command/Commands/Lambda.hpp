@@ -7,33 +7,27 @@ import Engine.Common;
 #endif
 
 namespace hg::engine::accel {
-    class AccelCommandBuffer;
+	class AccelCommandBuffer;
 }
 
 namespace hg::engine::render::cmd {
-    class LambdaRCmd :
-        public RenderCommand {
-    public:
-        using this_type = LambdaRCmd;
+	class LambdaRCmd :
+		public RenderCommand {
+	public:
+		using this_type = LambdaRCmd;
 
-        using signature = void(ref<accel::AccelCommandBuffer>);
+		using signature = void(ref<accel::AccelCommandBuffer>);
 
-    public:
-        template <typename Fn_>
-        LambdaRCmd(Fn_&& fn_) noexcept :
-            fn(std::forward<Fn_>(fn_)) {}
+	public:
+		template <typename Fn_>
+		LambdaRCmd(Fn_&& fn_) noexcept :
+			fn(std::forward<Fn_>(fn_)) {}
 
-        LambdaRCmd(mref<std::function<signature>> fn_) noexcept :
-            fn(std::move(fn_)) {}
+		LambdaRCmd(mref<std::function<signature>> fn_) noexcept :
+			fn(std::move(fn_)) {}
 
-    private:
-    public:
-        std::function<signature> fn;
-
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
-    };
+	private:
+	public:
+		std::function<signature> fn;
+	};
 }

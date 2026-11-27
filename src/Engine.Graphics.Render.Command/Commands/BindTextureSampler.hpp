@@ -8,32 +8,26 @@ import Engine.Common;
 #endif
 
 namespace hg::engine::graphics {
-    class TextureSampler;
+	class TextureSampler;
 }
 
 namespace hg::engine::render::cmd {
-    class BindTextureSamplerRCmd :
-        public RenderCommand {
-    public:
-        constexpr BindTextureSamplerRCmd(
-            mref<accel::lang::SymbolId> symbolId_,
-            mref<nmpt<const graphics::TextureSampler>> textureSampler_
-        ) noexcept :
-            RenderCommand(),
-            _symbolId(std::move(symbolId_)),
-            _textureSampler(std::move(textureSampler_)) {}
+	class BindTextureSamplerRCmd :
+		public RenderCommand {
+	public:
+		constexpr BindTextureSamplerRCmd(
+			mref<accel::lang::SymbolId> symbolId_,
+			mref<nmpt<const graphics::TextureSampler>> textureSampler_
+		) noexcept :
+			RenderCommand(),
+			_symbolId(std::move(symbolId_)),
+			_textureSampler(std::move(textureSampler_)) {}
 
-        constexpr ~BindTextureSamplerRCmd() noexcept override = default;
+		constexpr ~BindTextureSamplerRCmd() noexcept = default;
 
-    private:
-    public:
-        accel::lang::SymbolId _symbolId;
-        const nmpt<const graphics::TextureSampler> _textureSampler;
-
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
-    };
+	private:
+	public:
+		accel::lang::SymbolId _symbolId;
+		const nmpt<const graphics::TextureSampler> _textureSampler;
+	};
 }

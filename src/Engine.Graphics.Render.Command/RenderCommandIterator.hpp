@@ -1,6 +1,32 @@
 #pragma once
 
+#include <cassert>
+
 #include "RenderCommand.hpp"
+#include "Commands/AttachResource.hpp"
+#include "Commands/Begin.hpp"
+#include "Commands/BeginAccelerationPass.hpp"
+#include "Commands/BeginSubPass.hpp"
+#include "Commands/BindIndexBuffer.hpp"
+#include "Commands/BindPipeline.hpp"
+#include "Commands/BindResourceTable.hpp"
+#include "Commands/BindSkeletalMesh.hpp"
+#include "Commands/BindStaticMesh.hpp"
+#include "Commands/BindStorageBuffer.hpp"
+#include "Commands/BindTexture.hpp"
+#include "Commands/BindTextureSampler.hpp"
+#include "Commands/BindUniformBuffer.hpp"
+#include "Commands/BindVertexBuffer.hpp"
+#include "Commands/DrawDispatch.hpp"
+#include "Commands/DrawDispatchIndirect.hpp"
+#include "Commands/DrawMesh.hpp"
+#include "Commands/DrawSkeletalMesh.hpp"
+#include "Commands/Dynamic.hpp"
+#include "Commands/End.hpp"
+#include "Commands/EndAccelerationPass.hpp"
+#include "Commands/EndSubPass.hpp"
+#include "Commands/Lambda.hpp"
+#include "Commands/NextSubpass.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -94,8 +120,57 @@ namespace hg::engine::render::cmd {
             return _iter == other_._iter;
         }
 
-        [[nodiscard]] bool operator!=(cref<this_type> other_) const noexcept {
-            return _iter != other_._iter;
+		[[nodiscard]] bool operator!=(cref<this_type> other_) const noexcept {
+			return _iter != other_._iter;
+		}
+	};
+
+    /** Dispatches on `kind` without virtual calls; a fixed switch, so the jump table survives large callbacks. */
+    template <typename Fn_>
+    decltype(auto) visit(const RenderCommand& cmd_, Fn_&& fn_) {
+        static_assert(CommandSet::size <= 32uz);
+        assert(cmd_.kind < CommandSet::size);
+#define HG_RCMD_CASE(I) \
+    case I: \
+        if constexpr (I < CommandSet::size) { \
+            return std::forward<Fn_>(fn_)(static_cast<const CommandSet::at<(I < CommandSet::size ? I : 0)>&>(cmd_)); \
+        } \
+        std::unreachable();
+        switch (cmd_.kind) {
+            HG_RCMD_CASE(0)
+            HG_RCMD_CASE(1)
+            HG_RCMD_CASE(2)
+            HG_RCMD_CASE(3)
+            HG_RCMD_CASE(4)
+            HG_RCMD_CASE(5)
+            HG_RCMD_CASE(6)
+            HG_RCMD_CASE(7)
+            HG_RCMD_CASE(8)
+            HG_RCMD_CASE(9)
+            HG_RCMD_CASE(10)
+            HG_RCMD_CASE(11)
+            HG_RCMD_CASE(12)
+            HG_RCMD_CASE(13)
+            HG_RCMD_CASE(14)
+            HG_RCMD_CASE(15)
+            HG_RCMD_CASE(16)
+            HG_RCMD_CASE(17)
+            HG_RCMD_CASE(18)
+            HG_RCMD_CASE(19)
+            HG_RCMD_CASE(20)
+            HG_RCMD_CASE(21)
+            HG_RCMD_CASE(22)
+            HG_RCMD_CASE(23)
+            HG_RCMD_CASE(24)
+            HG_RCMD_CASE(25)
+            HG_RCMD_CASE(26)
+            HG_RCMD_CASE(27)
+            HG_RCMD_CASE(28)
+            HG_RCMD_CASE(29)
+            HG_RCMD_CASE(30)
+            HG_RCMD_CASE(31)
+            default: std::unreachable();
         }
-    };
+#undef HG_RCMD_CASE
+    }
 }

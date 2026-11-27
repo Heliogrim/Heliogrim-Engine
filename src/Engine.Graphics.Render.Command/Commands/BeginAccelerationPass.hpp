@@ -1,24 +1,19 @@
 #pragma once
+
 #include "Structs.hpp"
 #include "../RenderCommand.hpp"
 
 namespace hg::engine::render::cmd {
-    class BeginAccelerationPassRCmd :
-        public RenderCommand {
-    public:
-        constexpr BeginAccelerationPassRCmd(BeginAccelerationPassStruct data_) noexcept :
-            data(std::move(data_)) {}
+	class BeginAccelerationPassRCmd :
+		public RenderCommand {
+	public:
+		constexpr BeginAccelerationPassRCmd(BeginAccelerationPassStruct data_) noexcept :
+			data(std::move(data_)) {}
 
-        constexpr ~BeginAccelerationPassRCmd() noexcept override = default;
+		constexpr ~BeginAccelerationPassRCmd() noexcept = default;
 
-    private:
-    public:
-        BeginAccelerationPassStruct data;
-
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
-    };
+	private:
+	public:
+		BeginAccelerationPassStruct data;
+	};
 }

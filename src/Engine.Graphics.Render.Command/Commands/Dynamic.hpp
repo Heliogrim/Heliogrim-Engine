@@ -1,7 +1,7 @@
 #pragma once
 
-#include "../RenderCommand.hpp"
 #include "Structs.hpp"
+#include "../RenderCommand.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -20,11 +20,6 @@ namespace hg::engine::render::cmd {
 		u32 x;
 		u32 y;
 		u32 z;
-
-		void operator()(
-			ptr<RenderCommandTranslator::State> state_,
-			ptr<RenderCommandTranslator> translator_
-		) const noexcept override;
 	};
 
 	class DispatchIndirectRCmd final :
@@ -37,11 +32,6 @@ namespace hg::engine::render::cmd {
 	public:
 		vk::Buffer buffer;
 		u64 offset;
-
-		void operator()(
-			ptr<RenderCommandTranslator::State> state_,
-			ptr<RenderCommandTranslator> translator_
-		) const noexcept override;
 	};
 
 	class BeginRenderingRCmd final :
@@ -52,22 +42,12 @@ namespace hg::engine::render::cmd {
 
 	public:
 		RenderingInfo info;
-
-		void operator()(
-			ptr<RenderCommandTranslator::State> state_,
-			ptr<RenderCommandTranslator> translator_
-		) const noexcept override;
 	};
 
 	class EndRenderingRCmd final :
 		public RenderCommand {
 	public:
 		constexpr EndRenderingRCmd() noexcept = default;
-
-		void operator()(
-			ptr<RenderCommandTranslator::State> state_,
-			ptr<RenderCommandTranslator> translator_
-		) const noexcept override;
 	};
 
 	class BarrierRCmd final :
@@ -78,10 +58,5 @@ namespace hg::engine::render::cmd {
 
 	public:
 		BarrierInfo barriers;
-
-		void operator()(
-			ptr<RenderCommandTranslator::State> state_,
-			ptr<RenderCommandTranslator> translator_
-		) const noexcept override;
 	};
 }

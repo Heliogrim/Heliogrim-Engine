@@ -8,25 +8,19 @@ import Engine.Graphics;
 #endif
 
 namespace hg::engine::render::cmd {
-    class BindVertexBufferRCmd :
-        public RenderCommand {
-    public:
-        constexpr BindVertexBufferRCmd(
-            cref<graphics::VertexBufferView> vertexBufferView_
-        ) noexcept :
-            RenderCommand(),
-            _vertexBufferView(vertexBufferView_) {}
+	class BindVertexBufferRCmd :
+		public RenderCommand {
+	public:
+		constexpr BindVertexBufferRCmd(
+			ref<const graphics::VertexBufferView> vertexBufferView_
+		) noexcept :
+			RenderCommand(),
+			_vertexBufferView(vertexBufferView_) {}
 
-        constexpr ~BindVertexBufferRCmd() noexcept override = default;
+		constexpr ~BindVertexBufferRCmd() noexcept = default;
 
-    private:
-    public:
-        graphics::VertexBufferView _vertexBufferView;
-
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
-    };
+	private:
+	public:
+		graphics::VertexBufferView _vertexBufferView;
+	};
 }
