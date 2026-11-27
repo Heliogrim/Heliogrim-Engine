@@ -28,7 +28,9 @@ bool GraphFrameDriver::frame(const u64 targetKey_, const math::uivec2 extent_, c
 		_settings,
 		frame_,
 		// shortcut: no producer of game events yet, so every switch renders branch 0; feed the state from them later
-		SwitchState {}
+		SwitchState {},
+		// shortcut: nothing is imported until the scene blocks of Task 14.2
+		ImportMap {}
 	);
 	return result.rendered;
 }

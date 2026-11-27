@@ -41,6 +41,7 @@ GraphRenderer::GraphRenderer(
 	_gate(gate_),
 	_counts(std::move(counts_)),
 	_device(std::move(device_)),
+	_identityDelay(policy_.transientReleaseDelayFrames),
 	_blocks(_device),
 	_pool(_blocks, policy_),
 	_pools(_device),
@@ -121,7 +122,8 @@ FrameResult GraphRenderer::frame(
 	ref<const FeatureSet> features_,
 	ref<const Settings> settings_,
 	const u64 frame_,
-	ref<const SwitchState> switches_
+	ref<const SwitchState> switches_,
+	ref<const ImportMap> imports_
 ) {
 	const auto key = keyOf(_shape, features_, settings_);
 
@@ -245,6 +247,38 @@ FrameResult GraphRenderer::frame(
 	}
 
 	const auto& compiled = *target->active;
+	const auto& declaration = compiled.graph().declaration;
+
+	// a missing import fails the frame before anything is acquired or recorded
+	std::map<u32, DeviceResource> external {};
+	for (auto index = 0uz; index < declaration.resources.size(); ++index) {
+		const auto& resource = declaration.resources[index];
+		if (resource.lifetime == Lifetime::eImported) {
+			const auto found = imports_.find(resource.name);
+			if (found == imports_.end()) {
+				throw std::invalid_argument(std::format("Render graph import '{}' is not supplied.", resource.name));
+			}
+			external.emplace(static_cast<u32>(index), found->second.resource);
+		}
+	}
+
+	// shortcut: only an eOnChange pass scopes its persistent outputs by identity, by its trigger import; not the narrowest-input inference of design 16.5
+	std::map<u32, u64> identityScopes {};
+	for (const auto& pass : compiled.passes()) {
+		const auto& declared = declaration.passes[pass.index];
+		if (declared.runs != RunPolicy::eOnChange) {
+			continue;
+		}
+		if (not declared.trigger.has_value() || declaration.resources[declared.trigger->index].lifetime != Lifetime::eImported) {
+			throw std::invalid_argument(std::format("On-change pass '{}' needs an imported trigger.", declared.name));
+		}
+		const auto scope = PersistentStore::identityScope(imports_.find(declaration.resources[declared.trigger->index].name)->second.identity);
+		for (const auto& write : declared.writes) {
+			if (declaration.resources[write.view.handle.index].lifetime == Lifetime::ePersistent) {
+				identityScopes.emplace(write.view.handle.index, scope);
+			}
+		}
+	}
 
 	// a pass whose pipeline is not ready keeps its barriers but its body does not run, and it writes nothing (design 16.4)
 	Vector<bool> skip(compiled.passes().size(), false);
@@ -259,7 +293,6 @@ FrameResult GraphRenderer::frame(
 	}
 
 	/* a history's previous-frame slot resolves from the pseudo handle `index + resources.size()` */
-	std::map<u32, DeviceResource> external {};
 	std::map<u32, ptr<const PersistentResource>> backings {};
 	/* declared history handles whose previous-frame contents are undefined this frame */
 	auto undefinedHistory = std::make_shared<std::set<u32>>();
@@ -269,13 +302,18 @@ FrameResult GraphRenderer::frame(
 	{
 		// the store is not thread safe; resources are only acquired here
 		concurrent::SpinLock guard { _lock };
-		const auto& resources = compiled.graph().declaration.resources;
+		const auto& resources = declaration.resources;
+		// shortcut: `id` is the global frame id, which advances with every target's frames, so with N targets a slow target's entries can expire between its own frames; upgrade = count frames per acquiring scope, or release on wall time
+		_store.evictIdentities(id, _identityDelay);
 		for (auto index = 0uz; index < resources.size(); ++index) {
 			const auto& resource = resources[index];
 			ptr<const PersistentResource> backing = nullptr;
 			if (resource.lifetime == Lifetime::ePersistent) {
-				const auto scope = PersistentStore::isTargetRelative(resource.desc) ? PersistentStore::targetScope(target_.key) : PersistentStore::deviceScope;
-				backing = _store.acquire(resource.name, scope, resource.desc, target->extent);
+				const auto identity = identityScopes.find(static_cast<u32>(index));
+				const auto scope = identity != identityScopes.end() ? identity->second
+					: PersistentStore::isTargetRelative(resource.desc) ? PersistentStore::targetScope(target_.key)
+					: PersistentStore::deviceScope;
+				backing = _store.acquire(resource.name, scope, resource.desc, target->extent, id);
 				persistents->emplace(static_cast<u32>(index), backing);
 			} else if (resource.lifetime == Lifetime::eHistory) {
 				const auto history = _store.history(resource.name, target_.key, resource.desc, target->extent, frame_);
@@ -297,6 +335,24 @@ FrameResult GraphRenderer::frame(
 		if (auto replaced = _store.takeReplaced(); not replaced.empty()) {
 			_deferred.push_back(Deferred { _began, 0uLL, std::move(replaced) });
 		}
+	}
+
+	// a run policy skips the body while every persistent output was written; barriers stay (K2, shortcut: upgrade = barrier elision)
+	for (auto at = 0uz; at < skip.size(); ++at) {
+		const auto& declared = declaration.passes[compiled.passes()[at].index];
+		if (skip[at] || declared.runs == RunPolicy::eEveryFrame) {
+			continue;
+		}
+		bool any = false;
+		bool all = true;
+		for (const auto& write : declared.writes) {
+			if (declaration.resources[write.view.handle.index].lifetime == Lifetime::ePersistent) {
+				const auto found = persistents->find(write.view.handle.index);
+				any = true;
+				all = all && found != persistents->end() && found->second != nullptr && _store.isWritten(found->second);
+			}
+		}
+		skip[at] = any && all;
 	}
 
 	// shortcut: the caller supplies the state; host tasks will write it from frame data (design 7)
