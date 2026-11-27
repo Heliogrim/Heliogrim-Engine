@@ -7,9 +7,20 @@ import std;
 using namespace hg::engine::render::graph;
 using namespace hg;
 
-BrdfIblBlock::BrdfIblBlock(EffectRef lutEffect_, BrdfLutPass::AfterDraw afterDraw_) :
+BrdfIblBlock::BrdfIblBlock(
+	EffectRef lutEffect_,
+	BrdfLutPass::AfterDraw afterDraw_,
+	EffectRef prefilterEffect_,
+	EffectRef irradianceEffect_,
+	BrdfCubePass::OnRecord onPrefilter_,
+	BrdfCubePass::OnRecord onIrradiance_
+) :
 	_lutEffect(std::move(lutEffect_)),
-	_afterDraw(std::move(afterDraw_)) {
+	_afterDraw(std::move(afterDraw_)),
+	_prefilterEffect(std::move(prefilterEffect_)),
+	_irradianceEffect(std::move(irradianceEffect_)),
+	_onPrefilter(std::move(onPrefilter_)),
+	_onIrradiance(std::move(onIrradiance_)) {
 	if (_lutEffect == nullptr) {
 		throw std::invalid_argument("BrdfIblBlock requires a lut effect.");
 	}
@@ -41,4 +52,47 @@ void BrdfIblBlock::declare(ref<BlockBuilder> builder_) const {
 	pass.effect(_lutEffect).runs(RunPolicy::eOnceUntilInvalidated);
 	pass.writes(lut, Access::eColorWrite);
 	builder_.slot(slot("lighting")).contributes(lut);
+
+	if (_prefilterEffect == nullptr || _irradianceEffect == nullptr) {
+		return;
+	}
+
+	const auto resting = RestingState { vk::ImageLayout::eShaderReadOnlyOptimal, Access::eSampled };
+	const auto cubeOf = [](const u32 size_, const u32 mips_, const vk::Format format_) {
+		return ImageDesc {
+			.format = format_,
+			.extent = ExtentRule { .mode = ExtentRule::Mode::eFixed, .fixed = math::uivec3 { size_, size_, 1 }, .scale = 1.F },
+			.layers = 6,
+			.mips = mips_,
+			.samples = vk::SampleCountFlagBits::e1,
+			.clear = None,
+			.cube = true
+		};
+	};
+
+	// The sky is owned by the scene view; its identity decides when the outputs are stale.
+	const auto sky = builder_.import("skyEnvironment", cubeOf(1, 1, vk::Format::eR16G16B16A16Sfloat), resting);
+	const auto prefilter = builder_.resource(
+		"brdfPrefilter", cubeOf(brdfPrefilterSize, brdfPrefilterMips, vk::Format::eR16G16B16A16Sfloat), Lifetime::ePersistent, Unwritten::eClear, resting
+	);
+	const auto irradiance = builder_.resource(
+		"brdfIrradiance", cubeOf(brdfIrradianceSize, brdfIrradianceMips, vk::Format::eR32G32B32A32Sfloat), Lifetime::ePersistent, Unwritten::eClear, resting
+	);
+
+	auto prefilterPass = builder_.pass(
+		"brdfPrefilter", [prefilter, hook = _onPrefilter] { return makeBody<BrdfPrefilterPass>(prefilter, hook); }
+	);
+	prefilterPass.effect(_prefilterEffect).runs(RunPolicy::eOnChange, sky);
+	prefilterPass.reads(sky, Access::eSampled);
+	prefilterPass.writes(prefilter, Access::eColorWrite);
+
+	auto irradiancePass = builder_.pass(
+		"brdfIrradiance", [irradiance, hook = _onIrradiance] { return makeBody<BrdfIrradiancePass>(irradiance, hook); }
+	);
+	irradiancePass.effect(_irradianceEffect).runs(RunPolicy::eOnChange, sky);
+	irradiancePass.reads(sky, Access::eSampled);
+	irradiancePass.writes(irradiance, Access::eColorWrite);
+
+	builder_.slot(slot("lighting")).contributes(prefilter);
+	builder_.slot(slot("lighting")).contributes(irradiance);
 }

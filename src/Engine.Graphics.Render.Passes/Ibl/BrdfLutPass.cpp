@@ -56,8 +56,12 @@ namespace {
 }
 
 EffectRef hg::engine::render::graph::makeBrdfLutEffect(ref<const ShaderReader> reader_) {
-	auto vertex = parseStage(reader_, "brdf/brdfLut.gen.vs.asl", accel::StageFlagBits::eVertex, accel::lang::ir::EntryKind::eVertex);
-	auto fragment = parseStage(reader_, "brdf/brdfLut.gen.fs.asl", accel::StageFlagBits::eFragment, accel::lang::ir::EntryKind::eFragment);
+	return makeBrdfEffect(reader_, "brdf-lut", "brdf/brdfLut.gen.vs.asl", "brdf/brdfLut.gen.fs.asl");
+}
+
+EffectRef hg::engine::render::graph::makeBrdfEffect(ref<const ShaderReader> reader_, const StringView name_, const StringView vs_, const StringView fs_) {
+	auto vertex = parseStage(reader_, vs_, accel::StageFlagBits::eVertex, accel::lang::ir::EntryKind::eVertex);
+	auto fragment = parseStage(reader_, fs_, accel::StageFlagBits::eFragment, accel::lang::ir::EntryKind::eFragment);
 	if (vertex == nullptr || fragment == nullptr) {
 		return {};
 	}
@@ -65,7 +69,7 @@ EffectRef hg::engine::render::graph::makeBrdfLutEffect(ref<const ShaderReader> r
 	Guid guid;
 	GuidGenerate(guid);
 	return make_smr<const accel::AccelerationEffect>(
-		new accel::AccelerationEffect { std::move(guid), String { "brdf-lut" }, Vector<smr<accel::Stage>> { std::move(vertex), std::move(fragment) } }
+		new accel::AccelerationEffect { std::move(guid), String { name_ }, Vector<smr<accel::Stage>> { std::move(vertex), std::move(fragment) } }
 	);
 }
 
