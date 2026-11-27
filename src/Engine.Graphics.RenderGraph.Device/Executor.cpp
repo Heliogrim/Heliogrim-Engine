@@ -21,11 +21,29 @@ namespace {
 	void emit(ref<engine::render::cmd::RenderCommandBuffer> commands_, render::cmd::BarrierInfo info_);
 }
 
-Executor::Executor(sptr<graphics::Device> device_, ref<engine::Scheduler> scheduler_, ref<CommandPools> pools_, ptr<PersistentStore> store_) :
+Executor::Executor(
+	sptr<graphics::Device> device_,
+	ref<engine::Scheduler> scheduler_,
+	ref<CommandPools> pools_,
+	ptr<PersistentStore> store_,
+	uptr<render::cmd::RenderCommandTranslator> translator_
+) :
 	_device(std::move(device_)),
 	_scheduler(scheduler_),
 	_pools(pools_),
-	_store(store_) {}
+	_store(store_),
+	_translator(std::move(translator_)) {
+	assert(_translator != nullptr);
+}
+
+driver::vk::VkResourceTable Executor::recordInto(
+	ref<const engine::render::cmd::RenderCommandBuffer> commands_,
+	ref<engine::accel::AccelCommandBuffer> cmd_
+) {
+	auto target = driver::vk::VkTarget { cmd_ };
+	_translator->record(&commands_, target);
+	return std::move(target.tables);
+}
 
 Executor::~Executor() {
 	for (auto& [key, list] : _buffers) {
@@ -206,14 +224,14 @@ u64 Executor::execute(
 		}
 		commands.end();
 
-		built[at_].emplace(_translator.record(&commands, cmd));
+		built[at_].emplace(recordInto(commands, cmd));
 		buffers[at_] = &cmd;
 		assert(scheduler::thread::self::getIdx() == thread);
 	};
 
 	if (not order.empty()) {
-		/* shortcut: if `exec` throws partway, the tasks already queued still use this stack frame, so a throw here is unsafe; needs a join before unwinding. */
-		for (u32 at = 0uL; at < order.size(); ++at) {
+		/* the queued tasks use this stack frame: a throwing `exec` drops the unqueued count and joins them before unwinding */
+		for (u32 at = 0uL; at < order.size(); ++at) try {
 			_scheduler.exec(
 				scheduler::task::make_task(
 					[&, at] {
@@ -231,6 +249,12 @@ u64 Executor::execute(
 					}
 				)
 			);
+		} catch (...) {
+			const auto unqueued = static_cast<u32>(order.size()) - at;
+			if (remaining.fetch_sub(unqueued) != unqueued) {
+				done.wait();
+			}
+			throw;
 		}
 		done.wait();
 	}
@@ -257,7 +281,7 @@ u64 Executor::execute(
 		}
 		commands.end();
 
-		built.emplace_back().emplace(_translator.record(&commands, cmd));
+		built.emplace_back().emplace(recordInto(commands, cmd));
 		buffers.push_back(&cmd);
 		assert(scheduler::thread::self::getIdx() == thread);
 	}
@@ -296,7 +320,7 @@ u64 Executor::execute(
 			commands.begin();
 			emitSet(commands, set);
 			commands.end();
-			built.emplace_back().emplace(_translator.record(&commands, cmd));
+			built.emplace_back().emplace(recordInto(commands, cmd));
 			assert(scheduler::thread::self::getIdx() == thread);
 			fresh.emplace_back(backing.resource, &cmd);
 		}

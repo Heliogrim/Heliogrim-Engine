@@ -8,24 +8,18 @@ import Engine.Reflect;
 #endif
 
 namespace hg::engine::render::cmd {
-    class AttachResourceRCmd :
-        public RenderCommand {
-    public:
-        AttachResourceRCmd() noexcept;
+	class AttachResourceRCmd :
+		public RenderCommand {
+	public:
+		AttachResourceRCmd() noexcept;
 
-        ~AttachResourceRCmd() noexcept override = default;
+		~AttachResourceRCmd() noexcept = default;
 
-    private:
-    public:
-        smr<ClassMetaBase> _attached;
+	private:
+	public:
+		smr<ClassMetaBase> _attached;
 
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
-
-    public:
-        [[nodiscard]] smr<ClassMetaBase> attached() const noexcept;
-    };
+	public:
+		[[nodiscard]] smr<ClassMetaBase> attached() const noexcept;
+	};
 }

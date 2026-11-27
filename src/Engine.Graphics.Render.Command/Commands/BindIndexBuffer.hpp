@@ -8,25 +8,19 @@ import Engine.Graphics;
 #endif
 
 namespace hg::engine::render::cmd {
-    class BindIndexBufferRCmd :
-        public RenderCommand {
-    public:
-        constexpr BindIndexBufferRCmd(
-            cref<graphics::IndexBufferView> indexBufferView_
-        ) noexcept :
-            RenderCommand(),
-            _indexBufferView(indexBufferView_) {}
+	class BindIndexBufferRCmd :
+		public RenderCommand {
+	public:
+		constexpr BindIndexBufferRCmd(
+			cref<graphics::IndexBufferView> indexBufferView_
+		) noexcept :
+			RenderCommand(),
+			_indexBufferView(indexBufferView_) {}
 
-        constexpr ~BindIndexBufferRCmd() noexcept override = default;
+		constexpr ~BindIndexBufferRCmd() noexcept = default;
 
-    private:
-    public:
-        graphics::IndexBufferView _indexBufferView;
-
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
-    };
+	private:
+	public:
+		graphics::IndexBufferView _indexBufferView;
+	};
 }

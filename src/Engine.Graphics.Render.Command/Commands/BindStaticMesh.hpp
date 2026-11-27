@@ -8,26 +8,20 @@ import Engine.Common;
 #endif
 
 namespace hg::engine::render::cmd {
-    class BindStaticMeshRCmd :
-        public RenderCommand {
-    public:
-        using this_type = BindStaticMeshRCmd;
+	class BindStaticMeshRCmd :
+		public RenderCommand {
+	public:
+		using this_type = BindStaticMeshRCmd;
 
-    public:
-        constexpr BindStaticMeshRCmd(mref<const nmpt<const graphics::Mesh>> staticMesh_) noexcept :
-            RenderCommand(),
-            _staticMesh(std::move(staticMesh_)) {}
+	public:
+		constexpr BindStaticMeshRCmd(mref<const nmpt<const graphics::Mesh>> staticMesh_) noexcept :
+			RenderCommand(),
+			_staticMesh(std::move(staticMesh_)) {}
 
-        constexpr ~BindStaticMeshRCmd() noexcept override = default;
+		constexpr ~BindStaticMeshRCmd() noexcept = default;
 
-    private:
-    public:
-        const nmpt<const graphics::Mesh> _staticMesh;
-
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
-    };
+	private:
+	public:
+		const nmpt<const graphics::Mesh> _staticMesh;
+	};
 }
