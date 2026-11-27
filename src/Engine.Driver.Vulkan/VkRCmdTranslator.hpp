@@ -151,6 +151,7 @@ namespace hg::driver::vk {
 
         void translate(ref<VkState> state_, const engine::render::cmd::DispatchIndirectRCmd& cmd_);
 
+        /** Sets viewport and scissor from the area; pipelines used under it must declare both dynamic (VkPipelineCompiler does). */
         void translate(ref<VkState> state_, const engine::render::cmd::BeginRenderingRCmd& cmd_);
 
         void translate(ref<VkState> state_, const engine::render::cmd::EndRenderingRCmd& cmd_);

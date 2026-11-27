@@ -82,12 +82,11 @@ void BrdfLutPass::record(ref<PassContext> context_) {
 
 	const auto lut = whole(_handle);
 	const auto image = context_.image(lut);
-	const auto view = context_.view(lut);
 	auto& cmd = context_.commands();
 
 	cmd::RenderingInfo info {};
 	info.colors.push_back(
-		cmd::RenderingAttachment { view, vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eStore, {} }
+		cmd::RenderingAttachment { lut, vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eStore, {} }
 	);
 	info.area = vk::Rect2D { { 0L, 0L }, { brdfLutSize, brdfLutSize } };
 	cmd.beginRendering(std::move(info));
