@@ -1032,3 +1032,25 @@ TEST_F(ExecutorGpu, PersistentViewOfVolumeIs3D) {
 	device()->graphicsQueue()->vkQueue().waitIdle();
 	EXPECT_TRUE(validation().messages().empty());
 }
+
+TEST_F(ExecutorGpu, CubeImageViewsWholeAndFaces) {
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	PersistentStore store { device(), pool, [](StringView) { return 0uLL; } };
+	ResourceDesc desc = squareImage();
+	std::get<ImageDesc>(desc).layers = 6u;
+	std::get<ImageDesc>(desc).mips = 2u;
+	std::get<ImageDesc>(desc).cube = true;
+
+	const auto entry = store.history("cube", 9uLL, desc, target, 0uLL);
+	ASSERT_NE(entry.write, nullptr);
+	ASSERT_NE(entry.write->resource.views, nullptr);
+	auto& views = *entry.write->resource.views;
+	const auto cube = views.get(whole(ResourceHandle { 0 }));
+	const auto face = views.get(ResourceView { ResourceHandle { 0 }, Range { 1u, 1u }, Range { 3u, 1u }, vk::ImageAspectFlagBits::eColor });
+	EXPECT_TRUE(cube);
+	EXPECT_TRUE(face);
+	EXPECT_NE(cube, face);
+	device()->graphicsQueue()->vkQueue().waitIdle();
+	EXPECT_TRUE(validation().messages().empty());
+}

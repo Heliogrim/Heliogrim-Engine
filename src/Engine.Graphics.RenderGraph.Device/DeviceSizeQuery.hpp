@@ -13,7 +13,7 @@ namespace hg::engine::render::graph {
 
 	/**
 	 * The image views of one image, created on first use (workers record concurrently) and destroyed before the image.
-	 * shortcut: 2D, 2D array and (3D images) 3D views only; cube views arrive with the prefilter pass (14.2b).
+	 * shortcut: 2D, 2D array, 3D and (`ImageDesc::cube`, exactly 6 layers) cube views.
 	 */
 	class ViewCache {
 	public:
@@ -32,6 +32,7 @@ namespace hg::engine::render::graph {
 		vk::Format _format;
 		u32 _layers;
 		u32 _mips;
+		bool _cube;
 		bool _volume;
 		static inline std::atomic_uint32_t _destroyed = 0u;
 		concurrent::SpinMutex _lock;
