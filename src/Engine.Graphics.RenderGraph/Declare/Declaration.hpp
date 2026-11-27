@@ -31,6 +31,8 @@ namespace hg::engine::render::graph {
 			{ { { { "RG" } }, 11 }, "invalid-unwritten-policy", "a resource's Unwritten policy does not fit its lifetime" },
 			{ { { { "RG" } }, 12 }, "switch-interleave", "a pass outside a switch both depends on and feeds it, so the switch cannot run as one block" },
 			{ { { { "RG" } }, 13 }, "invalid-resource-size", "an image scale or a buffer growth is not a finite number in range" },
+			{ { { { "RG" } }, 14 }, "run-policy-needs-persistent-output", "a pass that skips by policy writes no persistent resource, or an on-change pass writes a non-persistent one" },
+			{ { { { "RG" } }, 15 }, "on-change-needs-imported-trigger", "an on-change pass has no trigger, or its trigger is not an imported resource" },
 		};
 
 		consteval ref<const diag::DiagnosticCodeInfo> rg(const StringView key_) {

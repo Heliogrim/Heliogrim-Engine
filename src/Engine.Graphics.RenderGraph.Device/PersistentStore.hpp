@@ -34,6 +34,9 @@ namespace hg::engine::render::graph {
 
 		/* the offset passed to vkBind*Memory, exposed for tests */
 		u64 boundOffset = 0uLL;
+
+		/* the frame that last acquired it; only tracked for identity-scoped entries */
+		u64 lastUsed = 0uLL;
 	};
 
 	/**
@@ -49,6 +52,18 @@ namespace hg::engine::render::graph {
 		/** The scope of a target's target-relative persistent resources; never `deviceScope`. */
 		[[nodiscard]] constexpr static u64 targetScope(const u64 targetKey_) noexcept {
 			return targetKey_ | 1uLL << 63uLL;
+		}
+
+		/** The scope of persistent resources bound to a content serial (never a pointer): bit 62 set and bit 63 clear, so it never meets `deviceScope` or a `targetScope`. Throws for 0 and for a serial that has bit 62 or 63 set, so two serials never share a scope. */
+		[[nodiscard]] constexpr static u64 identityScope(const u64 identity_) {
+			if (identity_ == 0uLL || (identity_ >> 62uLL) != 0uLL) {
+				throw std::logic_error("An identity scope needs a non-zero content serial below 2^62.");
+			}
+			return identity_ | 1uLL << 62uLL;
+		}
+
+		[[nodiscard]] constexpr static bool isIdentityScope(const u64 scope_) noexcept {
+			return (scope_ >> 62uLL) == 1uLL;
 		}
 
 	public:
@@ -93,13 +108,17 @@ namespace hg::engine::render::graph {
 		/** Frees resources from `takeReplaced` once no frame reads them. */
 		void discard(mref<Vector<uptr<PersistentResource>>> resources_);
 
-		/** The frames reading a replaced resource must be retired. `scope_` is `deviceScope` (extent-independent resources only, else this throws) or a `targetScope`; `nullptr` when the pool cannot back it or the description needs no bytes. */
+		/** The frames reading a replaced resource must be retired. `scope_` is `deviceScope` or an `identityScope` (extent-independent resources only, else this throws) or a `targetScope`; `frame_` stamps identity-scoped entries for `evictIdentities`; `nullptr` when the pool cannot back it or the description needs no bytes. */
 		[[nodiscard]] ptr<const PersistentResource> acquire(
 			StringView name_,
 			u64 scope_,
 			ref<const ResourceDesc> desc_,
-			ref<const TargetExtent> target_
+			ref<const TargetExtent> target_,
+			u64 frame_ = 0uLL
 		);
+
+		/** Moves identity-scoped entries not acquired for `delay_` frames to the replaced list; call `takeReplaced` after. */
+		void evictIdentities(u64 frame_, u32 delay_);
 
 		/** Replaces and destroys only this target's entries; the target's frames must be retired. */
 		void releaseTarget(u64 targetKey_);

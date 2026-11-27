@@ -6,6 +6,7 @@
 
 #include "../Harness/ExecutorGpu.hpp"
 #include "../Harness/GpuTest.hpp"
+#include "../Harness/HostBuffer.hpp"
 
 import Engine.Accel.Effect;
 import Engine.Accel.Lang;
@@ -338,7 +339,8 @@ namespace hg::test::gpu {
 							features_ != nullptr ? *features_ : features,
 							settings_,
 							out_.size(),
-							SwitchState {}
+							SwitchState {},
+							ImportMap {}
 						);
 						++done;
 					}
@@ -413,7 +415,7 @@ namespace hg::test::gpu {
 			FrameResult result {};
 			onFiber(
 				[&] {
-					result = renderer.frame(FrameTarget { .key = key_, .extent = extentOf(size_), .slot = 0uL }, features, Settings {}, frame_, SwitchState {});
+					result = renderer.frame(FrameTarget { .key = key_, .extent = extentOf(size_), .slot = 0uL }, features, Settings {}, frame_, SwitchState {}, ImportMap {});
 					++done;
 				}
 			);
@@ -465,7 +467,7 @@ namespace hg::test::gpu {
 			FrameResult result {};
 			onFiber(
 				[&] {
-					result = renderer.frame(FrameTarget { .key = key_, .extent = extentOf(64uL), .slot = 0uL }, features, settings_, frame_, SwitchState {});
+					result = renderer.frame(FrameTarget { .key = key_, .extent = extentOf(64uL), .slot = 0uL }, features, settings_, frame_, SwitchState {}, ImportMap {});
 					++done;
 				}
 			);
@@ -504,7 +506,7 @@ namespace hg::test::gpu {
 
 		// release refuses while a frame of the target runs: its slot is still in flight, so the frame waits in `retire`
 		std::atomic<u32> running { 0uL };
-		onFiber([&] { (void)renderer.frame(FrameTarget { .key = 3uLL, .extent = extentOf(64uL), .slot = 0uL }, features, second, frame++, SwitchState {}); ++running; });
+		onFiber([&] { (void)renderer.frame(FrameTarget { .key = 3uLL, .extent = extentOf(64uL), .slot = 0uL }, features, second, frame++, SwitchState {}, ImportMap {}); ++running; });
 		// the frame parks in `retire` on the gated value, so once it counts as running it stays running
 		const auto runDeadline = std::chrono::steady_clock::now() + testDeadline;
 		while (renderer.running(3uLL) == 0uL && std::chrono::steady_clock::now() < runDeadline) {
@@ -635,6 +637,161 @@ namespace hg::test::gpu {
 		EXPECT_EQ(validSeen[2], std::make_pair(false, false));
 	}
 
+	namespace {
+		std::atomic<u64> seenImport { 0uLL };
+		ResourceHandle importHandle {};
+
+		class ImportBody final :
+			public PassBody {
+		public:
+			void record(ref<PassContext> context_) override {
+				++bodyRuns;
+				seenImport = reinterpret_cast<u64>(static_cast<VkBuffer>(context_.buffer(importHandle)));
+			}
+		};
+
+		/** One fixed persistent buffer written by a pass with the given run policy; `trigger` adds an imported buffer. */
+		class PolicyBlock final :
+			public EffectBlock {
+		public:
+			RunPolicy policy;
+			bool trigger;
+
+			PolicyBlock(const RunPolicy policy_, const bool trigger_) :
+				policy(policy_),
+				trigger(trigger_) {}
+
+			[[nodiscard]] StringView name() const noexcept override {
+				return "policy";
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				builder_.provides(feature("sceneView"));
+				const SizeRule fixed { .mode = SizeRule::Mode::eFixed, .bytes = 256uLL, .stride = 0uLL, .countName = {}, .capacity = 0uLL, .growth = 1.F };
+				const auto out = builder_.resource(
+					"keepBuf",
+					BufferDesc { .size = fixed },
+					Lifetime::ePersistent,
+					Unwritten::eKeepLast,
+					RestingState { vk::ImageLayout::eUndefined, Access::eStorageWrite }
+				);
+				if (trigger) {
+					auto pass = builder_.pass<ImportBody>("keep");
+					const auto trig = builder_.import(
+						"trig", BufferDesc { .size = fixed }, RestingState { vk::ImageLayout::eUndefined, Access::eStorageRead }
+					);
+					importHandle = trig;
+					pass.reads(trig, Access::eStorageRead).runs(policy, trig);
+					pass.writes(out, Access::eStorageWrite);
+				} else {
+					builder_.pass<CountBody>("keep").runs(policy).writes(out, Access::eStorageWrite);
+				}
+				builder_.slot(slot("lighting")).contributes(out);
+			}
+		};
+	}
+
+	TEST_F(GraphRendererGpu, OnceUntilInvalidatedRunsOnce) {
+		bodyRuns = 0uL;
+		BlockRegistry policyRegistry {};
+		ASSERT_TRUE(policyRegistry.add(make_uptr<PolicyBlock>(RunPolicy::eOnceUntilInvalidated, false)).has_value());
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, policyRegistry, GraphPolicy {}, device(), *_scheduler, source };
+
+		std::vector<FrameResult> frames {};
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
+		ASSERT_EQ(bodyRuns.load(), 1uL);
+		for (auto i = 0; i < 3; ++i) {
+			ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
+		}
+		EXPECT_EQ(bodyRuns.load(), 1uL);
+	}
+
+	TEST_F(GraphRendererGpu, OnChangeRerunsOnNewIdentityAndImportsResolve) {
+		bodyRuns = 0uL;
+		BlockRegistry policyRegistry {};
+		ASSERT_TRUE(policyRegistry.add(make_uptr<PolicyBlock>(RunPolicy::eOnChange, true)).has_value());
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, policyRegistry, GraphPolicy {}, device(), *_scheduler, source };
+
+		HostBuffer a { device(), 256uLL, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
+		const auto frame = [&](const u64 identity_) {
+			ImportMap imports {};
+			imports.emplace("trig", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { a.buffer.buffer } }, identity_ });
+			std::atomic<u32> done { 0uL };
+			FrameResult result {};
+			onFiber([&] { result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, 0uLL, SwitchState {}, imports); ++done; });
+			EXPECT_TRUE(eventually(done, 1uL));
+			return result;
+		};
+
+		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+		while (not frame(1uLL).rendered && std::chrono::steady_clock::now() < deadline) {}
+		EXPECT_EQ(bodyRuns.load(), 1uL);
+		EXPECT_EQ(seenImport.load(), reinterpret_cast<u64>(static_cast<VkBuffer>(a.buffer.buffer)));
+
+		(void)frame(1uLL);
+		EXPECT_EQ(bodyRuns.load(), 1uL);
+		(void)frame(2uLL);
+		EXPECT_EQ(bodyRuns.load(), 2uL);
+		(void)frame(1uLL);
+		EXPECT_EQ(bodyRuns.load(), 2uL);
+
+		// the missing import fails the frame instead of recording against nothing
+		std::atomic<u32> threw { 0uL };
+		onFiber([&] {
+			try {
+				(void)renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, 0uLL, SwitchState {}, ImportMap {});
+			} catch (const std::invalid_argument&) {
+				++threw;
+			}
+		});
+		EXPECT_TRUE(eventually(threw, 1uL));
+
+		// the target stays drivable: the next frame with the import supplied renders
+		const auto resume = std::chrono::steady_clock::now() + testDeadline;
+		auto rendered = false;
+		while (not rendered && std::chrono::steady_clock::now() < resume) {
+			rendered = frame(1uLL).rendered;
+		}
+		EXPECT_TRUE(rendered);
+	}
+
+	TEST_F(GraphRendererGpu, IdentityEntriesEvictAfterDelay) {
+		bodyRuns = 0uL;
+		BlockRegistry policyRegistry {};
+		ASSERT_TRUE(policyRegistry.add(make_uptr<PolicyBlock>(RunPolicy::eOnChange, true)).has_value());
+		GraphRenderer renderer {
+			Shape { "forward", { slot("lighting") } }, policyRegistry, GraphPolicy { .transientReleaseDelayFrames = 2 }, device(), *_scheduler, source
+		};
+
+		HostBuffer a { device(), 256uLL, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
+		u64 number = 0uLL;
+		const auto frame = [&](const u64 identity_) {
+			ImportMap imports {};
+			imports.emplace("trig", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { a.buffer.buffer } }, identity_ });
+			std::atomic<u32> done { 0uL };
+			FrameResult result {};
+			onFiber([&] { result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, number++, SwitchState {}, imports); ++done; });
+			EXPECT_TRUE(eventually(done, 1uL));
+			return result;
+		};
+
+		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+		while (not frame(1uLL).rendered && std::chrono::steady_clock::now() < deadline) {}
+		(void)frame(2uLL);
+		const auto before = renderer.persistentLive();
+		// identity 1 was not acquired for more than the delay: it leaves the live set once the timeline reached its release
+		const auto evicted = std::chrono::steady_clock::now() + testDeadline;
+		while (renderer.persistentLive() >= before && std::chrono::steady_clock::now() < evicted) {
+			(void)frame(2uLL);
+		}
+		EXPECT_LT(renderer.persistentLive(), before);
+
+		// the evicted entry is unwritten again, so identity 1 runs its body once more
+		const auto runs = bodyRuns.load();
+		(void)frame(1uLL);
+		EXPECT_EQ(bodyRuns.load(), runs + 1uL);
+	}
+
 	TEST_F(GraphRendererGpu, SwitchToggleCostsNothing) {
 		leftRuns = 0uL;
 		rightRuns = 0uL;
@@ -650,7 +807,7 @@ namespace hg::test::gpu {
 			state.select(name_, branch_);
 			std::atomic<u32> done { 0uL };
 			FrameResult result {};
-			onFiber([&] { result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame++, state); ++done; });
+			onFiber([&] { result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame++, state, ImportMap {}); ++done; });
 			EXPECT_TRUE(eventually(done, 1uL));
 			return result;
 		};
@@ -690,7 +847,7 @@ namespace hg::test::gpu {
 			state.select(name_, branch_);
 			std::atomic<u32> done { 0uL };
 			FrameResult result {};
-			onFiber([&] { result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame++, state); ++done; });
+			onFiber([&] { result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame++, state, ImportMap {}); ++done; });
 			EXPECT_TRUE(eventually(done, 1uL));
 			return result;
 		};

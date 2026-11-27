@@ -17,6 +17,17 @@ ref<DeclaredPass> PassBuilder::declared() const noexcept {
 void PassBuilder::rejectTransientOutput(ref<const DeclaredAccess> write_) const {
 	const auto& pass = declared();
 	const auto& resource = _declaration->resources[write_.view.handle.index];
+	if (pass.runs == RunPolicy::eOnChange && resource.lifetime != Lifetime::ePersistent && resource.lifetime != Lifetime::eTransient) {
+		_declaration->diagnostics.emplace_back(
+			diag::Diagnostic::error(
+				codes::rg("run-policy-needs-persistent-output"),
+				std::format("on-change pass '{}' writes non-persistent resource '{}'", pass.name, resource.name)
+			)
+			.at(locate(write_.where))
+			.note("an on-change pass runs by the identity scope of its persistent outputs")
+		);
+		return;
+	}
 	if (pass.runs == RunPolicy::eEveryFrame || resource.lifetime != Lifetime::eTransient) {
 		return;
 	}
