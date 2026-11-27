@@ -22,6 +22,17 @@ namespace hg::engine::render::graph {
 		u32 slot = 0uL;
 	};
 
+	/** A resource the caller owns and supplies per frame. */
+	struct ImportedResource {
+		DeviceResource resource {};
+
+		/* a content serial (asset or texture serial), never a pointer; 0 is not a valid identity */
+		u64 identity = 0uLL;
+	};
+
+	/** Imported resources by declared name. */
+	using ImportMap = std::map<String, ImportedResource, std::less<>>;
+
 	struct FrameResult {
 		/* false while no compiled graph exists yet for the target: nothing was recorded */
 		bool rendered = false;
@@ -126,6 +137,9 @@ namespace hg::engine::render::graph {
 
 		std::deque<Deferred> _deferred;
 
+		/* identity-scoped persistents unused for this many frames are released */
+		u32 _identityDelay;
+
 		DeviceBlockSource _blocks;
 		ResourcePool _pool;
 		CommandPools _pools;
@@ -141,9 +155,11 @@ namespace hg::engine::render::graph {
 		 * Must run on a fiber, one call per target key at a time (throws `std::logic_error` otherwise). Renders the target's active graph, or just the newly compiled one when it became ready.
 		 * Requests the compile of the key for `features_` and `settings_` when it is neither cached nor requested.
 		 * `switches_` picks each switch's branch by declared name; unknown names are ignored and a branch out of range renders branch 0.
+		 * `imports_` supplies every `Lifetime::eImported` resource of the active graph; a missing one throws `std::invalid_argument` naming it, before anything is recorded.
+		 * `eOnceUntilInvalidated` and `eOnChange` passes skip their body (barriers kept) while all their persistent outputs were written; an `eOnChange` pass scopes them by the identity of its trigger import.
 		 * Passes run their declared bodies; a skipped pass (16.4) or one in an unselected branch records its barriers only.
 		 */
-		[[nodiscard]] FrameResult frame(FrameTarget target_, ref<const FeatureSet> features_, ref<const Settings> settings_, u64 frame_, ref<const SwitchState> switches_);
+		[[nodiscard]] FrameResult frame(FrameTarget target_, ref<const FeatureSet> features_, ref<const Settings> settings_, u64 frame_, ref<const SwitchState> switches_, ref<const ImportMap> imports_);
 
 		/** Retires the target's slots, then frees its frame states and persistent resources. Throws `std::logic_error` while a frame of the target runs; `frame` throws for the target until it returns. */
 		void release(u64 targetKey_);

@@ -77,14 +77,34 @@ ptr<const PersistentResource> PersistentStore::acquire(
 	const StringView name_,
 	const u64 scope_,
 	ref<const ResourceDesc> desc_,
-	ref<const TargetExtent> target_
+	ref<const TargetExtent> target_,
+	const u64 frame_
 ) {
-	// A device-shared resource would be replaced by whichever target resized last, thrashing the others.
-	if (scope_ == deviceScope && isTargetRelative(desc_)) {
+	// A shared resource would be replaced by whichever target resized last, thrashing the others.
+	if ((scope_ == deviceScope || isIdentityScope(scope_)) && isTargetRelative(desc_)) {
 		throw std::logic_error("A target-relative persistent resource needs a target scope.");
 	}
 	concurrent::SpinLock guard { _lock };
-	return slot(name_, scope_, desc_, target_);
+	const auto found = slot(name_, scope_, desc_, target_);
+	if (found != nullptr && isIdentityScope(scope_)) {
+		found->lastUsed = frame_;
+	}
+	return found;
+}
+
+void PersistentStore::evictIdentities(const u64 frame_, const u32 delay_) {
+	concurrent::SpinLock guard { _lock };
+	std::erase_if(
+		_entries,
+		[&](auto& item_) {
+			if (isIdentityScope(std::get<1>(item_.first)) && frame_ >= item_.second->lastUsed && frame_ - item_.second->lastUsed >=
+				delay_) {
+				_replaced.push_back(std::move(item_.second));
+				return true;
+			}
+			return false;
+		}
+	);
 }
 
 void PersistentStore::releaseTarget(const u64 targetKey_) {
@@ -188,13 +208,17 @@ ptr<PersistentResource> PersistentStore::slot(
 	}
 
 	// Same name and scope under another description: replaced, not kept beside.
-	std::erase_if(_entries, [&](auto& item_) {
-		if (std::get<0>(item_.first) == std::get<0>(key) && std::get<1>(item_.first) == scope_) {
-			// a device-scoped resource is shared, so the caller frees it once every target's frames are done with it
-			if (scope_ == deviceScope) {
-				_replaced.push_back(std::move(item_.second));
-			} else {
-				drop(*item_.second);
+	std::erase_if(
+		_entries,
+		[&](auto& item_) {
+			if (std::get<0>(item_.first) == std::get<0>(key) && std::get<1>(item_.first) == scope_) {
+				// a device-scoped resource is shared, so the caller frees it once every target's frames are done with it
+				if (scope_ == deviceScope || isIdentityScope(scope_)) {
+					_replaced.push_back(std::move(item_.second));
+				} else {
+					drop(*item_.second);
+				}
+				return true;
 			}
 			return false;
 		}

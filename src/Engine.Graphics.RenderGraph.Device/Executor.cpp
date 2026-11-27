@@ -195,7 +195,7 @@ u64 Executor::execute(
 		emitSet(commands, compiled_.barriers().beforePass[i]);
 
 		if (bodies_[i] != nullptr) {
-			PassContext context { state_, commands, nullptr, frame_, valid_ };
+			PassContext context { state_, commands, nullptr, frame_, valid_, external_ ? std::addressof(external_) : nullptr };
 			bodies_[i]->record(context);
 		}
 

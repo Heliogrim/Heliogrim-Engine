@@ -196,6 +196,50 @@ namespace RenderGraph {
 		EXPECT_EQ(decl.diagnostics[0].code()->key, "run-policy-transient-output");
 	}
 
+	TEST(Declare, OnChangeOutputMustBePersistent) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto history = builder.resource("h", makeImage(), Lifetime::eHistory);
+
+		builder.pass<NoBody>("bad").writes(history, Access::eColorWrite).pass().runs(RunPolicy::eOnChange);
+
+		ASSERT_EQ(decl.diagnostics.size(), 1uLL);
+		EXPECT_EQ(decl.diagnostics[0].code()->key, "run-policy-needs-persistent-output");
+	}
+
+	namespace {
+		bool validates(ref<const Declaration> decl_, const StringView key_) {
+			ExpandedGraph graph {};
+			graph.declaration = decl_;
+			graph.live.assign(decl_.passes.size(), true);
+			return std::ranges::any_of(validate(graph), [&](const auto& d_) { return d_.code() != nullptr && d_.code()->key == key_; });
+		}
+	}
+
+	TEST(Declare, SkippingPassWithoutPersistentWriteIsRejected) {
+		for (const auto policy : { RunPolicy::eOnceUntilInvalidated, RunPolicy::eOnChange }) {
+			Declaration decl {};
+			BlockBuilder builder { decl };
+			const auto trigger = builder.resource("trig", makeImage(), Lifetime::eImported);
+			builder.pass<NoBody>("bare").runs(policy, trigger);
+			EXPECT_TRUE(validates(decl, "run-policy-needs-persistent-output"));
+		}
+	}
+
+	TEST(Declare, OnChangeNeedsImportedTrigger) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto lut = builder.resource("lut", makeImage(), Lifetime::ePersistent);
+		builder.pass<NoBody>("none").writes(lut, Access::eColorWrite).pass().runs(RunPolicy::eOnChange);
+		EXPECT_TRUE(validates(decl, "on-change-needs-imported-trigger"));
+
+		Declaration wrong {};
+		BlockBuilder wrongBuilder { wrong };
+		const auto persistent = wrongBuilder.resource("p", makeImage(), Lifetime::ePersistent);
+		wrongBuilder.pass<NoBody>("notImported").writes(persistent, Access::eColorWrite).pass().runs(RunPolicy::eOnChange, persistent);
+		EXPECT_TRUE(validates(wrong, "on-change-needs-imported-trigger"));
+	}
+
 	TEST(Declare, RunPolicyOnTransientOutputIsRejected) {
 		Declaration decl {};
 		BlockBuilder builder { decl };

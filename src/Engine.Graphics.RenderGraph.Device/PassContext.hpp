@@ -22,7 +22,8 @@ namespace hg::engine::render::graph {
 			ref<cmd::RenderCommandBuffer> commands_,
 			nmpt<const accel::AccelerationPipeline> pipeline_,
 			u64 frame_,
-			ValidFn valid_ = {}
+			ValidFn valid_ = {},
+			ptr<const std::function<Opt<DeviceResource>(ResourceHandle)>> external_ = nullptr
 		) noexcept;
 
 	private:
@@ -31,6 +32,8 @@ namespace hg::engine::render::graph {
 		nmpt<const accel::AccelerationPipeline> _pipeline;
 		u64 _frame;
 		ValidFn _valid;
+		/* not owned: the executor keeps the resolver alive for the whole execute call */
+		ptr<const std::function<Opt<DeviceResource>(ResourceHandle)>> _external;
 
 	public:
 		/** Whole-resource image of the view; sub-ranges are expressed through the view descriptors of the pass. */

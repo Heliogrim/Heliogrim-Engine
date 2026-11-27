@@ -232,9 +232,36 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 		}
 	}
 
+	for (const auto& pass : decl.passes) {
+		if (pass.runs == RunPolicy::eEveryFrame) {
+			continue;
+		}
+		const auto persistentWrite = std::ranges::any_of(pass.writes, [&](const auto& write_) {
+			return decl.resources[write_.view.handle.index].lifetime == Lifetime::ePersistent;
+		});
+		if (not persistentWrite) {
+			diags.push_back(
+				diag::Diagnostic::error(
+					codes::rg("run-policy-needs-persistent-output"),
+					std::format("pass '{}' skips frames but writes no persistent resource", pass.name)
+				).note("a pass that skips by policy needs a persistent output whose written state it can be skipped by")
+			);
+		}
+		if (pass.runs == RunPolicy::eOnChange &&
+			(not pass.trigger.has_value() || decl.resources[pass.trigger->index].lifetime != Lifetime::eImported)) {
+			diags.push_back(
+				diag::Diagnostic::error(
+					codes::rg("on-change-needs-imported-trigger"),
+					std::format("on-change pass '{}' has no imported trigger resource", pass.name)
+				).note("the trigger's content serial is the identity the pass reruns by")
+			);
+		}
+	}
+
 	for (const auto& resource : decl.resources) {
-		const auto badScale = resource.desc.is<ImageDesc>() && resource.desc.as<ImageDesc>().extent.mode == ExtentRule::Mode::eTargetRelative &&
-			not (resource.desc.as<ImageDesc>().extent.scale > 0.F && std::isfinite(resource.desc.as<ImageDesc>().extent.scale));
+		const auto badScale = resource.desc.is<ImageDesc>() && resource.desc.as<ImageDesc>().extent.mode ==
+			ExtentRule::Mode::eTargetRelative &&
+			not(resource.desc.as<ImageDesc>().extent.scale > 0.F && std::isfinite(resource.desc.as<ImageDesc>().extent.scale));
 		const auto badGrowth = [](ref<const SizeRule> rule_) {
 			return rule_.mode == SizeRule::Mode::eSceneCount && not(rule_.growth > 1.F && std::isfinite(rule_.growth));
 		};
