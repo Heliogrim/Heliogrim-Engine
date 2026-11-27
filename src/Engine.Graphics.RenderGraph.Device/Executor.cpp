@@ -8,6 +8,49 @@ using namespace hg::engine;
 using namespace hg;
 
 namespace {
+	/** Resolves graph handles against the frame state, falling back to the external resolver (imports). */
+	class GraphResolver final :
+		public driver::vk::VkGraphResolver {
+	public:
+		using ExternalFn = std::function<Opt<DeviceResource>(ResourceHandle)>;
+
+		GraphResolver(ref<const FrameState> state_, ptr<const ExternalFn> external_) noexcept :
+			_state(state_),
+			_external(external_) {}
+
+	private:
+		ref<const FrameState> _state;
+		ptr<const ExternalFn> _external;
+
+		[[nodiscard]] DeviceResource find(const ResourceHandle handle_) const {
+			auto found = _state.resource(handle_);
+			if (not found.has_value() && _external != nullptr && *_external) { found = (*_external)(handle_); }
+			if (not found.has_value()) {
+				throw std::runtime_error(std::format("Graph resource {} is not backed this frame.", handle_.index));
+			}
+			return *found;
+		}
+
+	public:
+		[[nodiscard]] VkImage image(const ResourceHandle handle_) const override {
+			const auto found = find(handle_);
+			if (not found.image) { throw std::runtime_error(std::format("Graph resource {} is not an image.", handle_.index)); }
+			return static_cast<VkImage>(found.image);
+		}
+
+		[[nodiscard]] VkImageView view(ref<const ResourceView> view_) const override {
+			const auto found = find(view_.handle);
+			const auto view = found.views != nullptr ? found.views->get(view_) : vk::ImageView {};
+			if (not view) { throw std::runtime_error(std::format("Graph resource {} has no image view.", view_.handle.index)); }
+			return static_cast<VkImageView>(view);
+		}
+
+		[[nodiscard]] VkBuffer buffer(const ResourceHandle handle_) const override {
+			const auto found = find(handle_);
+			if (not found.buffer) { throw std::runtime_error(std::format("Graph resource {} is not a buffer.", handle_.index)); }
+			return static_cast<VkBuffer>(found.buffer);
+		}
+	};
 	[[nodiscard]] vk::ImageSubresourceRange rangeOf(ref<const ResourceView> view_) noexcept;
 
 	/** Handles that resolve to nothing (not backed this frame) are skipped. */
@@ -36,13 +79,27 @@ Executor::Executor(
 	assert(_translator != nullptr);
 }
 
-driver::vk::VkResourceTable Executor::recordInto(
+void Executor::recordInto(
 	ref<const engine::render::cmd::RenderCommandBuffer> commands_,
-	ref<engine::accel::AccelCommandBuffer> cmd_
+	ref<engine::accel::AccelCommandBuffer> cmd_,
+	const u32 slot_,
+	const u64 thread_,
+	ref<const driver::vk::VkGraphResolver> resolver_,
+	const StringView passName_
 ) {
-	auto target = driver::vk::VkTarget { cmd_ };
+	BufferList* list;
+	{
+		concurrent::SpinLock guard { _lock };
+		list = &_buffers[std::make_pair(slot_, thread_)];
+	}
+	/* arenas are owned by the (slot, worker) list: only that worker touches them while recording */
+	if (list->desc == nullptr) {
+		list->desc = std::make_unique<driver::vk::VkDescriptorArena>(_device->vkDevice());
+		list->upload = std::make_unique<driver::vk::VkUploadArena>(_device->vkPhysicalDevice(), _device->vkDevice());
+	}
+	auto target = driver::vk::VkTarget { cmd_, resolver_, *list->desc, *list->upload, *_device };
+	target.passName = passName_;
 	_translator->record(&commands_, target);
-	return std::move(target.tables);
 }
 
 Executor::~Executor() {
@@ -186,7 +243,7 @@ u64 Executor::execute(
 	}
 
 	Vector<ptr<engine::accel::AccelCommandBuffer>> buffers(order.size(), nullptr);
-	Vector<Opt<driver::vk::VkResourceTable>> built(order.size());
+	const auto resolver = GraphResolver { state_, external_ ? std::addressof(external_) : nullptr };
 	std::atomic<u32> remaining { static_cast<u32>(order.size()) };
 	scheduler::Signal done {};
 
@@ -199,11 +256,6 @@ u64 Executor::execute(
 	std::exception_ptr failure {};
 	const auto recordPass = [&](const u32 at_) {
 		const auto i = order[at_];
-
-		/* acquired after the last yield: recording below must not park, or the pool would change hands */
-		auto& pool = _pools.acquire(slot_);
-		const auto thread = scheduler::thread::self::getIdx();
-		auto& cmd = take(slot_, thread, pool);
 
 		render::cmd::RenderCommandBuffer commands {};
 		commands.begin();
@@ -224,7 +276,11 @@ u64 Executor::execute(
 		}
 		commands.end();
 
-		built[at_].emplace(recordInto(commands, cmd));
+		/* acquired after the body: a body that parks resumes on any worker, and pools are keyed (slot, worker) */
+		auto& pool = _pools.acquire(slot_);
+		const auto thread = scheduler::thread::self::getIdx();
+		auto& cmd = take(slot_, thread, pool);
+		recordInto(commands, cmd, slot_, thread, resolver, StringView { compiled_.graph().declaration.passes[passes[i].index].name });
 		buffers[at_] = &cmd;
 		assert(scheduler::thread::self::getIdx() == thread);
 	};
@@ -281,7 +337,7 @@ u64 Executor::execute(
 		}
 		commands.end();
 
-		built.emplace_back().emplace(recordInto(commands, cmd));
+		recordInto(commands, cmd, slot_, thread, resolver);
 		buffers.push_back(&cmd);
 		assert(scheduler::thread::self::getIdx() == thread);
 	}
@@ -320,7 +376,7 @@ u64 Executor::execute(
 			commands.begin();
 			emitSet(commands, set);
 			commands.end();
-			built.emplace_back().emplace(recordInto(commands, cmd));
+			recordInto(commands, cmd, slot_, thread, resolver);
 			assert(scheduler::thread::self::getIdx() == thread);
 			fresh.emplace_back(backing.resource, &cmd);
 		}
@@ -364,10 +420,6 @@ u64 Executor::execute(
 		slot->orphaned = false;
 	}
 
-	/* the tables back the descriptor sets until the GPU is done; `retire` drops them */
-	for (auto& table : built) {
-		slot->tables.push_back(std::move(*table));
-	}
 	slot->last = value;
 	slot->pending = true;
 
@@ -387,18 +439,22 @@ void Executor::retire(const u32 slot_, ref<driver::vk::VkTimeline> timeline_) {
 	}
 	if (slot->orphaned) {
 		const auto queue = _device->graphicsQueue();
+		// shortcut: vkQueueWaitIdle needs the queue's host sync, so it blocks under its spin lock; only after a throwing frame submit. Upgrade: give the prologue its own timeline value
 		concurrent::SpinLock submit { queue->submitMutex() };
 		queue->vkQueue().waitIdle();
 		slot->orphaned = false;
 	}
 	_pools.reset(slot_, timeline_, slot->last);
-	slot->tables.clear();
 	slot->pending = false;
 
 	concurrent::SpinLock guard { _lock };
 	for (auto& [key, list] : _buffers) {
 		if (key.first == slot_) {
 			list.used = 0uL;
+			if (list.desc != nullptr) {
+				list.desc->reset();
+				list.upload->reset();
+			}
 		}
 	}
 }
