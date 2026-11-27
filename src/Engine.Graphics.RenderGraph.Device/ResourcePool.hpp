@@ -24,7 +24,7 @@ namespace hg::engine::render::graph {
 	struct BlockSource {
 		virtual ~BlockSource() = default;
 
-		[[nodiscard]] virtual Opt<DeviceBlock> allocate(u64 size_, u64 alignment_, u32 memoryTypeBits_) = 0;
+		[[nodiscard]] virtual Opt<DeviceBlock> allocate(const u64 size_, const u64 alignment_, const u32 memoryTypeBits_) = 0;
 
 		virtual void free(DeviceBlock block_) = 0;
 	};
@@ -49,7 +49,7 @@ namespace hg::engine::render::graph {
 			return _allocations.load();
 		}
 
-		[[nodiscard]] Opt<DeviceBlock> allocate(u64 size_, u64 alignment_, u32 memoryTypeBits_) override;
+		[[nodiscard]] Opt<DeviceBlock> allocate(const u64 size_, const u64 alignment_, const u32 memoryTypeBits_) override;
 
 		void free(DeviceBlock block_) override;
 	};
@@ -94,16 +94,16 @@ namespace hg::engine::render::graph {
 
 	public:
 		/** `None` when the device refuses the block even after eviction. */
-		[[nodiscard]] Opt<HeapBlockRef> acquireBlock(u64 size_, u64 alignment_, u32 memoryTypeBits_);
+		[[nodiscard]] Opt<HeapBlockRef> acquireBlock(const u64 size_, const u64 alignment_, const u32 memoryTypeBits_);
 
 		/** Hands the block back; `switchedOff` marks that its branch did not run, so eviction takes it first. */
-		void release(ref<const HeapBlockRef> block_, bool switchedOff_ = false);
+		void release(ref<const HeapBlockRef> block_, const bool switchedOff_ = false);
 
 		/** Releases blocks unused for `transientReleaseDelayFrames` frames. */
-		void tick(u64 frame_);
+		void tick(const u64 frame_);
 
 		/** Frees unused blocks, switched-off ones first, then the least recently used, until `bytes_` are free. */
-		u64 evict(u64 bytes_);
+		u64 evict(const u64 bytes_);
 
 		[[nodiscard]] std::size_t blockCount() const noexcept;
 

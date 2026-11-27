@@ -39,6 +39,9 @@ namespace hg::engine::render::graph {
 		/** Whole-resource image of the view; sub-ranges are expressed through the view descriptors of the pass. */
 		[[nodiscard]] vk::Image image(ref<const ResourceView> view_) const;
 
+		/** A view of the image resolved like `image`; created on first use and alive until the frame retires. Null for an import without views. */
+		[[nodiscard]] vk::ImageView view(ref<const ResourceView> view_) const;
+
 		[[nodiscard]] vk::Buffer buffer(ResourceHandle handle_) const;
 
 		/** A persistent resource whose contents a frame wrote since its allocation; transients are always `true`. */

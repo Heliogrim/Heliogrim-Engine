@@ -46,13 +46,15 @@ u64 Executor::execute(
 	const std::span<const ptr<const PersistentResource>> written_,
 	ResolveFn external_,
 	const std::span<const Backing> backings_,
-	PassContext::ValidFn valid_
+	PassContext::ValidFn valid_,
+	const std::span<const nmpt<const accel::AccelerationPipeline>> pipelines_
 ) {
 	const auto& passes = compiled_.passes();
 	const auto& tables = compiled_.switchTables();
 	const auto count = static_cast<u32>(passes.size());
 	assert(selection_.size() == tables.size());
 	assert(bodies_.size() == passes.size());
+	assert(pipelines_.empty() || pipelines_.size() == passes.size());
 
 	SlotState* slot;
 	{
@@ -195,7 +197,7 @@ u64 Executor::execute(
 		emitSet(commands, compiled_.barriers().beforePass[i]);
 
 		if (bodies_[i] != nullptr) {
-			PassContext context { state_, commands, nullptr, frame_, valid_, external_ ? std::addressof(external_) : nullptr };
+			PassContext context { state_, commands, pipelines_.empty() ? nullptr : pipelines_[i], frame_, valid_, external_ ? std::addressof(external_) : nullptr };
 			bodies_[i]->record(context);
 		}
 

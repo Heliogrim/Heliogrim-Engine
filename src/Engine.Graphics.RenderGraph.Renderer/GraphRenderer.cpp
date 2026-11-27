@@ -397,6 +397,17 @@ FrameResult GraphRenderer::frame(
 			bodies[at] = dynamic_cast<ptr<PassBody>>(static_cast<ptr<BodyBase>>(target->bodies[at].get()));
 		}
 	}
+	// resolved once per frame after the ready gate; null where the pass is skipped or has no effect
+	Vector<nmpt<const accel::AccelerationPipeline>> pipelines(bodies.size(), nullptr);
+	if (const auto source = dynamic_cast<ptr<PipelineSource>>(_gate); source != nullptr) {
+		const Specialisation specialisation { .features = compiled.graph().features };
+		for (auto at = 0uz; at < pipelines.size(); ++at) {
+			const auto& effect = compiled.graph().declaration.passes[compiled.passes()[at].index].effect;
+			if (bodies[at] != nullptr && effect != nullptr) {
+				pipelines[at] = source->pipeline(effect, specialisation);
+			}
+		}
+	}
 	const auto value = _executor.execute(
 		compiled,
 		*target->state,
@@ -421,7 +432,8 @@ FrameResult GraphRenderer::frame(
 			}
 			const auto found = persistents->find(handle_.index);
 			return found == persistents->end() || _store.isWritten(found->second);
-		}
+		},
+		pipelines
 	);
 	recording.value = value;
 	return FrameResult { .rendered = true, .key = compiled.key(), .value = value, .extent = target->extent, .skipped = skipped };

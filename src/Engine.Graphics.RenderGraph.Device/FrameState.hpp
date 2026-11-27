@@ -37,7 +37,7 @@ namespace hg::engine::render::graph {
 			ref<ResourcePool> pool_,
 			Arci<const CompiledGraph> compiled_,
 			SceneCounts counts_,
-			TargetExtent target_
+			const TargetExtent target_
 		);
 
 		~FrameState();
@@ -52,6 +52,8 @@ namespace hg::engine::render::graph {
 		Vector<ResourceHandle> _off;
 		Vector<Opt<HeapBlockRef>> _blocks;
 		DenseMap<ResourceHandle, DeviceResource, ResourceHandleHash> _resources;
+		/* destroyed before the image they view */
+		std::map<u32, uptr<ViewCache>> _views;
 
 	public:
 		/**
@@ -61,16 +63,16 @@ namespace hg::engine::render::graph {
 		bool activate(Vector<ResourceHandle> switchedOff_ = {});
 
 		/** The frame slot must be idle: resources are recreated for `target_`. */
-		bool remap(TargetExtent target_);
+		bool remap(const TargetExtent target_);
 
 		/** The frame slot must be idle. Re-plans when the scene count outgrew the `eSceneCount` buffer. */
-		[[nodiscard]] Growth grow(ResourceHandle handle_);
+		[[nodiscard]] Growth grow(const ResourceHandle handle_);
 
 		[[nodiscard]] ref<const AliasPlan> plan() const noexcept;
 
 		[[nodiscard]] ref<const Arci<const CompiledGraph>> compiled() const noexcept;
 
-		[[nodiscard]] Opt<DeviceResource> resource(ResourceHandle handle_) const;
+		[[nodiscard]] Opt<DeviceResource> resource(const ResourceHandle handle_) const;
 
 	private:
 		void release();
