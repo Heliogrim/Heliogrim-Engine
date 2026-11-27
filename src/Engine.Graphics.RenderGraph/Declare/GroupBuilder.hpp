@@ -97,9 +97,18 @@ namespace hg::engine::render::graph {
 			const std::source_location where_ = std::source_location::current()
 		);
 
+		/** A pass whose bodies come from `body_`, for bodies that carry per-declaration state. */
+		[[nodiscard]] PassBuilder pass(
+			const StringView name_,
+			BodyFactory body_,
+			const std::source_location where_ = std::source_location::current()
+		) {
+			return addPass(name_, std::move(body_), where_);
+		}
+
 		template <class Body_>
 		[[nodiscard]] PassBuilder pass(const StringView name_, const std::source_location where_ = std::source_location::current()) {
-			return addPass(name_, &makeBody<Body_>, where_);
+			return addPass(name_, BodyFactory { [] { return makeBody<Body_>(); } }, where_);
 		}
 
 		/** Unrolls now: iteration `i` suffixes its names with `#i`. */

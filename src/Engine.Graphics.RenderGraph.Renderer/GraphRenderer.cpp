@@ -203,8 +203,8 @@ FrameResult GraphRenderer::frame(
 			// built aside so a throwing factory leaves the old bodies intact
 			decltype(target->bodies) bodies {};
 			for (const auto& pass : ready->passes()) {
-				const auto factory = ready->graph().declaration.passes[pass.index].body;
-				bodies.push_back(factory != nullptr ? factory() : ErasedBody { nullptr, nullptr });
+				const auto& factory = ready->graph().declaration.passes[pass.index].body;
+				bodies.push_back(factory ? factory() : ErasedBody { nullptr, nullptr });
 			}
 			target->bodies = std::move(bodies);
 			target->state = std::move(next);
