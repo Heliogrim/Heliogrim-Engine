@@ -78,7 +78,13 @@ namespace hg::engine::render::graph {
 			const std::source_location where_ = std::source_location::current()
 		);
 
-		ref<this_type> bind(const StringView id_, const ResourceHandle handle_, const std::source_location where_ = std::source_location::current());
+		ref<this_type> bind(
+			const StringView id_,
+			const ResourceHandle handle_,
+			const std::source_location where_ = std::source_location::current()
+		);
+
+		ref<this_type> provides(const StringView id_);
 
 		/** Policies other than `eEveryFrame` reject transient outputs: a skipped pass must leave valid content. */
 		ref<this_type> runs(const RunPolicy policy_, Opt<ResourceHandle> trigger_ = None, const std::source_location where_ = std::source_location::current());

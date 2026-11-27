@@ -33,6 +33,7 @@ namespace hg::engine::render::graph {
 			{ { { { "RG" } }, 13 }, "invalid-resource-size", "an image scale or a buffer growth is not a finite number in range" },
 			{ { { { "RG" } }, 14 }, "run-policy-needs-persistent-output", "a pass that skips by policy writes no persistent resource, or an on-change pass writes a non-persistent one" },
 			{ { { { "RG" } }, 15 }, "on-change-needs-imported-trigger", "an on-change pass has no trigger, or its trigger is not an imported resource" },
+			{ { { { "RG" } }, 16 }, "unknown-provided-bind", "a pass provides a bind id its effect interface does not have" },
 		};
 
 		consteval ref<const diag::DiagnosticCodeInfo> rg(const StringView key_) {
@@ -132,6 +133,12 @@ namespace hg::engine::render::graph {
 		eAfter
 	};
 
+	/** A graph entry `bind()` resolved; the executor pre-fills it before the body runs. */
+	struct ResolvedBind {
+		accel::lang::SymbolId id;
+		ResourceView view;
+	};
+
 	struct DeclaredPlacement {
 		SlotId slot {};
 		Placement placement {};
@@ -146,6 +153,9 @@ namespace hg::engine::render::graph {
 		Vector<DeclaredAccess> reads;
 		Vector<DeclaredAccess> writes;
 		Vector<DeclaredBind> binds;
+		/** Ids the body binds itself; the contract treats them as filled outside the graph. */
+		Vector<String> provided;
+		Vector<ResolvedBind> resolved;
 		RunPolicy runs;
 		Opt<ResourceHandle> trigger;
 		QueueHint queue;

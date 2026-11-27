@@ -1615,6 +1615,199 @@ TEST_F(ExecutorGpu, BodySamplesGraphImage) {
 	EXPECT_TRUE(validation().messages().empty());
 }
 
+TEST_F(ExecutorGpu, BodySamplesPrefilledImage) {
+	Declaration decl {};
+	BlockBuilder builder { decl };
+	const auto source = builder.resource("source", squareImage(), Lifetime::eTransient, Unwritten::eClear);
+	const auto dest = builder.resource("dest", squareImage(), Lifetime::eTransient, Unwritten::eClear);
+	builder.pass<NoBody>("clear").kind(PassKind::eTransfer).writes(source, Access::eTransferDst);
+	builder.pass<NoBody>("sample").provides("smp").kind(PassKind::eCompute).reads(source, Access::eSampled).writes(dest, Access::eStorageWrite);
+	// stands in for what bind() resolves from an effect interface
+	decl.passes[1].resolved.push_back(ResolvedBind { engine::accel::lang::SymbolId::from(StringView { "tex" }), whole(source) });
+	const auto staging = builder.resource("staging", BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = side * side * 4uLL } }, Lifetime::eTransient, Unwritten::eClear);
+	builder.pass<NoBody>("copy").kind(PassKind::eTransfer).reads(dest, Access::eTransferSrc).writes(staging, Access::eTransferDst);
+	builder.pass<NoBody>("readback").kind(PassKind::eTransfer).reads(staging, Access::eTransferSrc);
+	auto compiled = compile(std::move(decl));
+	ASSERT_EQ(compiled->passes().size(), 4uz);
+
+	DeviceBlockSource blockSource { device() };
+	ResourcePool pool { blockSource };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+	const auto sourceImage = state.resource(source)->image;
+	const auto stagingBuffer = state.resource(staging)->buffer;
+
+	const auto bindings = std::array {
+		vk::DescriptorSetLayoutBinding { 0uL, vk::DescriptorType::eSampledImage, 1uL, vk::ShaderStageFlagBits::eCompute },
+		vk::DescriptorSetLayoutBinding { 1uL, vk::DescriptorType::eSampler, 1uL, vk::ShaderStageFlagBits::eCompute },
+		vk::DescriptorSetLayoutBinding { 2uL, vk::DescriptorType::eStorageImage, 1uL, vk::ShaderStageFlagBits::eCompute }
+	};
+	const auto types = std::array { BindType::eTexture, BindType::eTextureSampler, BindType::eStorageImage };
+	const auto names = std::array<const char*, 3> { "tex", "smp", "outImg" };
+	BoundCompute rig { device()->vkDevice(), sampleSpirv, bindings, 0u, types, names };
+
+	HostBuffer out { device(), side * side * 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+	const auto id = [](const char* n_) { return engine::accel::lang::SymbolId::from(StringView { n_ }); };
+
+	LambdaBody clearBody {
+		[&](ref<PassContext> c_) {
+			c_.commands().lambda(
+				[=](ref<engine::accel::AccelCommandBuffer> cmd_) {
+					const vk::ClearColorValue color { std::array { 0.25F, 0.5F, 0.75F, 1.F } };
+					const auto range = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, 1uL, 0uL, 1uL };
+					cmd_.vkCommandBuffer().clearColorImage(sourceImage, vk::ImageLayout::eTransferDstOptimal, &color, 1uL, &range);
+				}
+			);
+		}
+	};
+	LambdaBody sampleBody {
+		[&](ref<PassContext> c_) {
+			auto& cmd = c_.commands();
+			cmd.bindComputePipeline(rig.handle());
+			
+			cmd.bindSampler(id("smp"), engine::graphics::SamplerDesc {});
+			cmd.bindImage(id("outImg"), whole(dest));
+			cmd.dispatch(side / 4uL, side / 4uL, 1uL);
+		}
+	};
+	LambdaBody copyBody { [&](ref<PassContext> c_) { c_.commands().copy(whole(dest), staging, side, side, 1uL); } };
+	LambdaBody readbackBody { [&](ref<PassContext> c_) { storeBufferReadback(c_, stagingBuffer, out.buffer.buffer); } };
+
+	const auto all = std::array<ptr<PassBody>, 4> { &clearBody, &sampleBody, &copyBody, &readbackBody };
+	std::array<ptr<PassBody>, 4> bodies {};
+	for (auto i = 0uz; i < 4uz; ++i) { bodies[i] = all[compiled->passes()[i].index]; }
+
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+	const std::array<nmpt<const engine::accel::AccelerationPipeline>, 4> pipelines { nullptr, rig.pipeline(), nullptr, nullptr };
+	std::array<nmpt<const engine::accel::AccelerationPipeline>, 4> ordered {};
+	for (auto i = 0uz; i < 4uz; ++i) { ordered[i] = pipelines[compiled->passes()[i].index]; }
+
+	const auto outcome = runFrame(executor, *compiled, state, timeline, {}, bodies, {}, ordered);
+	EXPECT_TRUE(outcome.finished);
+	EXPECT_FALSE(outcome.threw);
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+	ASSERT_TRUE(outcome.finished);
+
+	const auto words = out.words();
+	const std::array<u32, 4> expected { 64uL, 128uL, 191uL, 255uL };
+	for (auto i = 0uz; i < static_cast<size_t>(side) * side; ++i) {
+		for (auto ch = 0uz; ch < 4uz; ++ch) {
+			const auto got = (words[i] >> (8uL * ch)) & 0xFFuL;
+			ASSERT_LE(got > expected[ch] ? got - expected[ch] : expected[ch] - got, 1uL) << "pixel " << i << " channel " << ch;
+		}
+	}
+	executor.retire(0uL, timeline);
+	EXPECT_TRUE(validation().messages().empty());
+}
+
+TEST_F(ExecutorGpu, BodyRebindOverridesPrefill) {
+	Declaration decl {};
+	BlockBuilder builder { decl };
+	const auto source = builder.resource("source", squareImage(), Lifetime::eTransient, Unwritten::eClear);
+	const auto other = builder.resource("other", squareImage(), Lifetime::eTransient, Unwritten::eClear);
+	const auto dest = builder.resource("dest", squareImage(), Lifetime::eTransient, Unwritten::eClear);
+	builder.pass<NoBody>("clear").kind(PassKind::eTransfer).writes(source, Access::eTransferDst);
+	builder.pass<NoBody>("clearOther").kind(PassKind::eTransfer).writes(other, Access::eTransferDst);
+	builder.pass<NoBody>("sample").provides("smp").kind(PassKind::eCompute).reads(source, Access::eSampled).reads(other, Access::eSampled).writes(dest, Access::eStorageWrite);
+	// stands in for what bind() resolves from an effect interface
+	decl.passes[2].resolved.push_back(ResolvedBind { engine::accel::lang::SymbolId::from(StringView { "tex" }), whole(source) });
+	const auto staging = builder.resource("staging", BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = side * side * 4uLL } }, Lifetime::eTransient, Unwritten::eClear);
+	builder.pass<NoBody>("copy").kind(PassKind::eTransfer).reads(dest, Access::eTransferSrc).writes(staging, Access::eTransferDst);
+	builder.pass<NoBody>("readback").kind(PassKind::eTransfer).reads(staging, Access::eTransferSrc);
+	auto compiled = compile(std::move(decl));
+	ASSERT_EQ(compiled->passes().size(), 5uz);
+
+	DeviceBlockSource blockSource { device() };
+	ResourcePool pool { blockSource };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+	const auto sourceImage = state.resource(source)->image;
+	const auto otherImage = state.resource(other)->image;
+	const auto stagingBuffer = state.resource(staging)->buffer;
+
+	const auto bindings = std::array {
+		vk::DescriptorSetLayoutBinding { 0uL, vk::DescriptorType::eSampledImage, 1uL, vk::ShaderStageFlagBits::eCompute },
+		vk::DescriptorSetLayoutBinding { 1uL, vk::DescriptorType::eSampler, 1uL, vk::ShaderStageFlagBits::eCompute },
+		vk::DescriptorSetLayoutBinding { 2uL, vk::DescriptorType::eStorageImage, 1uL, vk::ShaderStageFlagBits::eCompute }
+	};
+	const auto types = std::array { BindType::eTexture, BindType::eTextureSampler, BindType::eStorageImage };
+	const auto names = std::array<const char*, 3> { "tex", "smp", "outImg" };
+	BoundCompute rig { device()->vkDevice(), sampleSpirv, bindings, 0u, types, names };
+
+	HostBuffer out { device(), side * side * 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+	const auto id = [](const char* n_) { return engine::accel::lang::SymbolId::from(StringView { n_ }); };
+
+	LambdaBody clearBody {
+		[&](ref<PassContext> c_) {
+			c_.commands().lambda(
+				[=](ref<engine::accel::AccelCommandBuffer> cmd_) {
+					const vk::ClearColorValue color { std::array { 0.25F, 0.5F, 0.75F, 1.F } };
+					const auto range = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, 1uL, 0uL, 1uL };
+					cmd_.vkCommandBuffer().clearColorImage(sourceImage, vk::ImageLayout::eTransferDstOptimal, &color, 1uL, &range);
+				}
+			);
+		}
+	};
+	LambdaBody clearOtherBody {
+		[&](ref<PassContext> c_) {
+			c_.commands().lambda(
+				[=](ref<engine::accel::AccelCommandBuffer> cmd_) {
+					const auto range = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, 1uL, 0uL, 1uL };
+					const vk::ClearColorValue red { std::array { 1.F, 0.F, 0.F, 1.F } };
+					cmd_.vkCommandBuffer().clearColorImage(otherImage, vk::ImageLayout::eTransferDstOptimal, &red, 1uL, &range);
+				}
+			);
+		}
+	};
+	LambdaBody sampleBody {
+		[&](ref<PassContext> c_) {
+			auto& cmd = c_.commands();
+			cmd.bindComputePipeline(rig.handle());
+			
+			cmd.bindImage(id("tex"), whole(other));
+			cmd.bindSampler(id("smp"), engine::graphics::SamplerDesc {});
+			cmd.bindImage(id("outImg"), whole(dest));
+			cmd.dispatch(side / 4uL, side / 4uL, 1uL);
+		}
+	};
+	LambdaBody copyBody { [&](ref<PassContext> c_) { c_.commands().copy(whole(dest), staging, side, side, 1uL); } };
+	LambdaBody readbackBody { [&](ref<PassContext> c_) { storeBufferReadback(c_, stagingBuffer, out.buffer.buffer); } };
+
+	const auto all = std::array<ptr<PassBody>, 5> { &clearBody, &clearOtherBody, &sampleBody, &copyBody, &readbackBody };
+	std::array<ptr<PassBody>, 5> bodies {};
+	for (auto i = 0uz; i < 5uz; ++i) { bodies[i] = all[compiled->passes()[i].index]; }
+
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+	const std::array<nmpt<const engine::accel::AccelerationPipeline>, 5> pipelines { nullptr, nullptr, rig.pipeline(), nullptr, nullptr };
+	std::array<nmpt<const engine::accel::AccelerationPipeline>, 5> ordered {};
+	for (auto i = 0uz; i < 5uz; ++i) { ordered[i] = pipelines[compiled->passes()[i].index]; }
+
+	const auto outcome = runFrame(executor, *compiled, state, timeline, {}, bodies, {}, ordered);
+	EXPECT_TRUE(outcome.finished);
+	EXPECT_FALSE(outcome.threw);
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+	ASSERT_TRUE(outcome.finished);
+
+	const auto words = out.words();
+	const std::array<u32, 4> expected { 255uL, 0uL, 0uL, 255uL };
+	for (auto i = 0uz; i < static_cast<size_t>(side) * side; ++i) {
+		for (auto ch = 0uz; ch < 4uz; ++ch) {
+			const auto got = (words[i] >> (8uL * ch)) & 0xFFuL;
+			ASSERT_LE(got > expected[ch] ? got - expected[ch] : expected[ch] - got, 1uL) << "pixel " << i << " channel " << ch;
+		}
+	}
+	executor.retire(0uL, timeline);
+	EXPECT_TRUE(validation().messages().empty());
+}
+
 TEST_F(ExecutorGpu, ComputePushConstantsReachShader) {
 	Declaration decl {};
 	BlockBuilder builder { decl };

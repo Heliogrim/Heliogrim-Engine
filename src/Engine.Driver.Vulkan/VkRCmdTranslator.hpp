@@ -27,6 +27,7 @@ namespace hg::driver::vk {
         VkBuffer buffer;
         u64 offset;
         u64 size;
+        engine::render::graph::ResourceHandle handle;
     };
 
     class VkRCmdTranslator final :

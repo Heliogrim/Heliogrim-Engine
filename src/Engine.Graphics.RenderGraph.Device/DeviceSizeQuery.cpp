@@ -194,7 +194,7 @@ DeviceResource DeviceSizeQuery::create(ref<const ResourceDesc> desc_, ref<const 
 	}
 	if (const auto* buffer = std::get_if<BufferDesc>(&desc_)) {
 		const auto size = std::max<u64>(resolve(buffer->size, countOf(buffer->size, target_)), 1uLL);
-		return DeviceResource { {}, device.createBuffer(bufferInfoOf(size)) };
+		return DeviceResource { {}, device.createBuffer(bufferInfoOf(size)), nullptr, size };
 	}
 	return {};
 }

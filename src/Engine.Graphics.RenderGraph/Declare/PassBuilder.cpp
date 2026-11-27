@@ -94,6 +94,11 @@ ref<PassBuilder> PassBuilder::bind(const StringView id_, const ResourceHandle ha
 	return bind(id_, whole(handle_), where_);
 }
 
+ref<PassBuilder> PassBuilder::provides(const StringView id_) {
+	declared().provided.emplace_back(id_);
+	return *this;
+}
+
 ref<PassBuilder> PassBuilder::runs(const RunPolicy policy_, Opt<ResourceHandle> trigger_, const std::source_location where_) {
 	auto& pass = declared();
 	pass.runs = policy_;
