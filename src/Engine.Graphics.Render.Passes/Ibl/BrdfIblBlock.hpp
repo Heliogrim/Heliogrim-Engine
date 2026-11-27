@@ -6,6 +6,7 @@ import Engine.Graphics.RenderGraph;
 import std;
 #endif
 
+#include "BrdfCubePass.hpp"
 #include "BrdfLutPass.hpp"
 
 namespace hg::engine::render::graph {
@@ -15,9 +16,21 @@ namespace hg::engine::render::graph {
 	private:
 		EffectRef _lutEffect;
 		BrdfLutPass::AfterDraw _afterDraw;
+		EffectRef _prefilterEffect;
+		EffectRef _irradianceEffect;
+		BrdfCubePass::OnRecord _onPrefilter;
+		BrdfCubePass::OnRecord _onIrradiance;
 
 	public:
-		explicit BrdfIblBlock(EffectRef lutEffect_, BrdfLutPass::AfterDraw afterDraw_ = {});
+		/** Prefilter and irradiance are only declared when both of their effects are given; they follow the imported `skyEnvironment`. */
+		explicit BrdfIblBlock(
+			EffectRef lutEffect_,
+			BrdfLutPass::AfterDraw afterDraw_ = {},
+			EffectRef prefilterEffect_ = {},
+			EffectRef irradianceEffect_ = {},
+			BrdfCubePass::OnRecord onPrefilter_ = {},
+			BrdfCubePass::OnRecord onIrradiance_ = {}
+		);
 
 		[[nodiscard]] StringView name() const noexcept override;
 
