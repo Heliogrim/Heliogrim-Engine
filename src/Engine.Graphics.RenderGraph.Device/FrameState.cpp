@@ -43,6 +43,7 @@ bool FrameState::activate(Vector<ResourceHandle> switchedOff_) {
 		if (off) {
 			for (const auto handle : residents) {
 				if (const auto found = _resources.find(handle); found != _resources.end()) {
+					_views.erase(handle.index);
 					_sizes.destroy(found->second);
 					_resources.erase(found);
 				}
@@ -76,10 +77,14 @@ bool FrameState::activate(Vector<ResourceHandle> switchedOff_) {
 				const auto offset = _blocks[idx]->block.offset + _plan.placement.at(handle).offset;
 				if (resource.image) {
 					_device->vkDevice().bindImageMemory(resource.image, _blocks[idx]->block.memory, offset);
+					const auto& image = std::get<ImageDesc>(_compiled->graph().declaration.resources[handle.index].desc);
+					_views[handle.index] = make_uptr<ViewCache>(_device, resource.image, image, _target);
+					resource.views = _views[handle.index].get();
 				} else if (resource.buffer) {
 					_device->vkDevice().bindBufferMemory(resource.buffer, _blocks[idx]->block.memory, offset);
 				}
 			} catch (...) {
+				_views.erase(handle.index);
 				_sizes.destroy(resource);
 				throw;
 			}
@@ -129,6 +134,7 @@ Opt<DeviceResource> FrameState::resource(const ResourceHandle handle_) const {
 }
 
 void FrameState::release() {
+	_views.clear();
 	for (auto& [handle, resource] : _resources) {
 		_sizes.destroy(resource);
 	}

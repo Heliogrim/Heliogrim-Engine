@@ -43,3 +43,12 @@ void AccelInterfaceSource::prepare(EffectRef effect_, ref<const Specialisation> 
 	}
 	_ready.push_back(Entry { effect_.get(), specialisation_.features });
 }
+
+nmpt<const accel::AccelerationPipeline> AccelInterfaceSource::pipeline(EffectRef effect_, ref<const Specialisation> specialisation_) {
+	concurrent::SpinLock guard { _lock };
+	const auto found = std::ranges::find_if(
+		_ready,
+		[&](const Entry& entry_) { return entry_.effect == effect_.get() && entry_.features == specialisation_.features; }
+	);
+	return found != _ready.end() ? found->pipeline.get() : nullptr;
+}

@@ -9,6 +9,8 @@
 #include "../Harness/HostBuffer.hpp"
 
 import Engine.Accel.Command;
+import Engine.Accel.Effect;
+import Engine.Accel.Pipeline;
 import Engine.Common;
 import Engine.Core;
 import Engine.Driver.Vulkan;
@@ -904,4 +906,129 @@ TEST_F(ExecutorGpu, ExceptionInBodyDoesNotHang) {
 	timeline.shutdown();
 	EXPECT_TRUE(eventually(_finished, _spawned.load()));
 	device()->graphicsQueue()->vkQueue().waitIdle();
+}
+
+namespace {
+	/** A pipeline object without a compiled pipeline; only its identity is observed. */
+	class StubPipeline final :
+		public engine::accel::AccelerationPipeline {
+	public:
+		StubPipeline() :
+			AccelerationPipeline(
+				make_smr<const engine::accel::AccelerationEffect>(
+					new engine::accel::AccelerationEffect { Guid {}, String { "stub" }, Vector<smr<engine::accel::Stage>> {} }
+				)
+			) {}
+	};
+
+	class ProbeBody final :
+		public PassBody {
+	public:
+		ResourceHandle handle {};
+		nmpt<const engine::accel::AccelerationPipeline> pipeline = nullptr;
+		vk::ImageView view {};
+		vk::ImageView again {};
+
+		void record(ref<PassContext> context_) override {
+			pipeline = context_.pipeline();
+			view = context_.view(whole(handle));
+			again = context_.view(whole(handle));
+		}
+	};
+}
+
+TEST_F(ExecutorGpu, BodyReceivesPipelineAndTransientView) {
+	Declaration decl {};
+	BlockBuilder builder { decl };
+	const auto color = builder.resource("color", squareImage(), Lifetime::eTransient, Unwritten::eClear);
+	builder.pass<NoBody>("draw").kind(PassKind::eGraphics).writes(color, Access::eColorWrite);
+	auto compiled = compile(std::move(decl));
+
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+
+	StubPipeline stub {};
+	ProbeBody probe {};
+	probe.handle = color;
+	const std::array<ptr<PassBody>, 1uz> bodies { &probe };
+	const std::array<nmpt<const engine::accel::AccelerationPipeline>, 1uz> pipelines { &stub };
+
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, nullptr };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+	ASSERT_TRUE(runFrame(executor, *compiled, state, timeline, {}, bodies, {}, pipelines).finished);
+	executor.retire(0uL, timeline);
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+
+	EXPECT_EQ(probe.pipeline.get(), &stub);
+	EXPECT_TRUE(probe.view);
+	EXPECT_EQ(probe.view, probe.again);
+	EXPECT_TRUE(validation().messages().empty());
+}
+
+TEST_F(ExecutorGpu, PersistentViewFollowsReplacement) {
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	PersistentStore store { device(), pool, [](StringView) { return 0uLL; } };
+	ResourceDesc desc = squareImage();
+
+	const auto first = store.history("taa", 7uLL, desc, target, 0uLL);
+	ASSERT_NE(first.write, nullptr);
+	ASSERT_NE(first.write->resource.views, nullptr);
+	const auto oldView = first.write->resource.views->get(whole(ResourceHandle { 0 }));
+	EXPECT_TRUE(oldView);
+
+	// another description under the same name replaces the entry; the old views die with the old image
+	std::get<ImageDesc>(desc).layers = 2;
+	const auto destroyedBefore = ViewCache::destroyedCount();
+	const auto second = store.history("taa", 7uLL, desc, target, 1uLL);
+	ASSERT_NE(second.write, nullptr);
+	ASSERT_NE(second.write->resource.views, nullptr);
+	const auto view = second.write->resource.views->get(whole(ResourceHandle { 0 }));
+	EXPECT_TRUE(view);
+	EXPECT_NE(view, oldView);
+	// a target-scoped entry is dropped at replacement, its cache with it
+	EXPECT_GT(ViewCache::destroyedCount(), destroyedBefore);
+	store.discard(store.takeReplaced());
+	EXPECT_TRUE(second.write->resource.views->get(whole(ResourceHandle { 0 })) == view);
+	device()->graphicsQueue()->vkQueue().waitIdle();
+	EXPECT_TRUE(validation().messages().empty());
+}
+
+TEST_F(ExecutorGpu, PersistentViewOfDepthFormatCarriesDepthOnly) {
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	PersistentStore store { device(), pool, [](StringView) { return 0uLL; } };
+	auto image = squareImage();
+	const auto stencilProps = device()->vkPhysicalDevice().getFormatProperties(vk::Format::eD32SfloatS8Uint).optimalTilingFeatures;
+	image.format = (stencilProps & vk::FormatFeatureFlagBits::eDepthStencilAttachment) ? vk::Format::eD32SfloatS8Uint : vk::Format::eD32Sfloat;
+
+	const auto entry = store.history("depth", 9uLL, ResourceDesc { image }, target, 0uLL);
+	ASSERT_NE(entry.write, nullptr);
+	ASSERT_NE(entry.write->resource.views, nullptr);
+	EXPECT_TRUE(entry.write->resource.views->get(whole(ResourceHandle { 0 })));
+	auto stencil = whole(ResourceHandle { 0 });
+	stencil.aspect = vk::ImageAspectFlagBits::eColor;
+	EXPECT_ANY_THROW((void)entry.write->resource.views->get(stencil));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+	EXPECT_TRUE(validation().messages().empty());
+}
+
+TEST_F(ExecutorGpu, PersistentViewOfVolumeIs3D) {
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	PersistentStore store { device(), pool, [](StringView) { return 0uLL; } };
+	auto image = squareImage();
+	image.extent.fixed = math::uivec3 { side, side, 2 };
+
+	const auto entry = store.history("volume", 11uLL, ResourceDesc { image }, target, 0uLL);
+	ASSERT_NE(entry.write, nullptr);
+	ASSERT_NE(entry.write->resource.views, nullptr);
+	EXPECT_TRUE(entry.write->resource.views->get(whole(ResourceHandle { 0 })));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+	EXPECT_TRUE(validation().messages().empty());
 }

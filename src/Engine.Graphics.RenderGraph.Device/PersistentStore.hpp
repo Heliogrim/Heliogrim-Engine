@@ -37,6 +37,9 @@ namespace hg::engine::render::graph {
 
 		/* the frame that last acquired it; only tracked for identity-scoped entries */
 		u64 lastUsed = 0uLL;
+
+		/* views of `resource.image`, created lazily; a replaced allocation brings its own */
+		uptr<ViewCache> views {};
 	};
 
 	/**
@@ -110,18 +113,18 @@ namespace hg::engine::render::graph {
 
 		/** The frames reading a replaced resource must be retired. `scope_` is `deviceScope` or an `identityScope` (extent-independent resources only, else this throws) or a `targetScope`; `frame_` stamps identity-scoped entries for `evictIdentities`; `nullptr` when the pool cannot back it or the description needs no bytes. */
 		[[nodiscard]] ptr<const PersistentResource> acquire(
-			StringView name_,
-			u64 scope_,
+			const StringView name_,
+			const u64 scope_,
 			ref<const ResourceDesc> desc_,
 			ref<const TargetExtent> target_,
-			u64 frame_ = 0uLL
+			const u64 frame_ = 0uLL
 		);
 
 		/** Moves identity-scoped entries not acquired for `delay_` frames to the replaced list; call `takeReplaced` after. */
-		void evictIdentities(u64 frame_, u32 delay_);
+		void evictIdentities(const u64 frame_, const u32 delay_);
 
 		/** Replaces and destroys only this target's entries; the target's frames must be retired. */
-		void releaseTarget(u64 targetKey_);
+		void releaseTarget(const u64 targetKey_);
 
 		/** Resources allocated so far, replaced ones included; for tests and counters. */
 		[[nodiscard]] u64 allocations() const noexcept {
@@ -155,16 +158,21 @@ namespace hg::engine::render::graph {
 
 		/** A ring of two per `RenderTarget`, flipped every frame; the frame slot of a replaced slot must be idle. */
 		[[nodiscard]] History history(
-			StringView name_,
-			u64 targetKey_,
+			const StringView name_,
+			const u64 targetKey_,
 			ref<const ResourceDesc> desc_,
 			ref<const TargetExtent> target_,
-			u64 frame_
+			const u64 frame_
 		);
 
 	private:
 		void drop(ref<PersistentResource> entry_);
 
-		[[nodiscard]] ptr<PersistentResource> slot(StringView name_, u64 scope_, ref<const ResourceDesc> desc_, ref<const TargetExtent> target_);
+		[[nodiscard]] ptr<PersistentResource> slot(
+			const StringView name_,
+			const u64 scope_,
+			ref<const ResourceDesc> desc_,
+			ref<const TargetExtent> target_
+		);
 	};
 }

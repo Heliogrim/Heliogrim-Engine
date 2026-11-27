@@ -28,6 +28,12 @@ vk::Image PassContext::image(ref<const ResourceView> view_) const {
 	return found.has_value() ? found->image : vk::Image {};
 }
 
+vk::ImageView PassContext::view(ref<const ResourceView> view_) const {
+	auto found = _state.resource(view_.handle);
+	if (not found.has_value() && _external != nullptr) { found = (*_external)(view_.handle); }
+	return found.has_value() && found->views != nullptr ? found->views->get(view_) : vk::ImageView {};
+}
+
 vk::Buffer PassContext::buffer(const ResourceHandle handle_) const {
 	auto found = _state.resource(handle_);
 	if (not found.has_value() && _external != nullptr) { found = (*_external)(handle_); }
