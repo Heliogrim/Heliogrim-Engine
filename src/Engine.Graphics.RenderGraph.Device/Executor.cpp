@@ -45,6 +45,10 @@ namespace {
 			return static_cast<VkImageView>(view);
 		}
 
+		[[nodiscard]] u64 bufferSize(const ResourceHandle handle_) const override {
+			return find(handle_).size;
+		}
+
 		[[nodiscard]] VkBuffer buffer(const ResourceHandle handle_) const override {
 			const auto found = find(handle_);
 			if (not found.buffer) { throw std::runtime_error(std::format("Graph resource {} is not a buffer.", handle_.index)); }
@@ -265,6 +269,20 @@ u64 Executor::execute(
 			emitSet(commands, *set);
 		}
 		emitSet(commands, compiled_.barriers().beforePass[i]);
+
+		/* the compiled binds first; a body may re-bind an id and the last bind wins */
+		const auto& declaration = compiled_.graph().declaration;
+		for (const auto& resolved : declaration.passes[passes[i].index].resolved) {
+			const auto& desc = declaration.resources[resolved.view.handle.index].desc;
+			if (desc.is<ImageDesc>()) {
+				commands.bindImage(resolved.id, resolved.view);
+			} else if (desc.is<BufferDesc>()) {
+				commands.bindBuffer(resolved.id, resolved.view.handle, 0uLL, ~0uLL);
+			} else {
+				// shortcut: no accel/set bind command yet, add one when a pass needs it
+				assert(false && "pre-fill has no bind command for accel or set resources");
+			}
+		}
 
 		if (bodies_[i] != nullptr) {
 			PassContext context { state_, commands, pipelines_.empty() ? nullptr : pipelines_[i], frame_, valid_, external_ ? std::addressof(external_) : nullptr };

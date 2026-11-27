@@ -511,7 +511,7 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindImageRCmd& 
 }
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindBufferRCmd& cmd_) {
-	state_.bind(cmd_.symbolId.value, VkBufferRange { state_.v2->resolver.buffer(cmd_.buffer), cmd_.offset, cmd_.size });
+	state_.bind(cmd_.symbolId.value, VkBufferRange { state_.v2->resolver.buffer(cmd_.buffer), cmd_.offset, cmd_.size, cmd_.buffer });
 }
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindSamplerRCmd& cmd_) {
@@ -585,10 +585,13 @@ void VkRCmdTranslator::flush(ref<VkState> state_) {
 	const auto& layout = state_.pipeline->getBindingLayout();
 
 	Vector<VkDescriptorSetLayout> layouts {};
+	layouts.reserve(layout.groups.size());
 	for (const auto& group : layout.groups) { layouts.push_back(static_cast<VkDescriptorSetLayout>(group.drvAux)); }
 	Vector<VkDescriptorSet> sets(layouts.size());
 	if (not layouts.empty()) { target.descriptors.allocate(layouts, sets); }
 
+	// shortcut: one properties copy per flush, not per buffer binding; cache the limits on the device once flushes show in a profile
+	const auto limits = target.device.vkPhysicalDevice().getProperties().limits;
 	VkDescriptorWriter writer {};
 	for (auto g = 0uz; g < layout.groups.size(); ++g) {
 		auto binding = 0u;
@@ -625,7 +628,17 @@ void VkRCmdTranslator::flush(ref<VkState> state_) {
 				case eStorageBuffer: {
 					const auto type = element.type == eUniformBuffer ? ::vk::DescriptorType::eUniformBuffer : ::vk::DescriptorType::eStorageBuffer;
 					if (const auto* range = std::get_if<VkBufferRange>(found)) {
-						writer.buffer(set, at, range->buffer, range->offset, range->size, type);
+						// A whole-size bind resolves against the graph buffer size (resolver), so the limit check sees a real range.
+						auto size = range->size;
+						if (size == VK_WHOLE_SIZE) {
+							const auto total = target.resolver.bufferSize(range->handle);
+							if (total != 0uLL) { size = total - range->offset; }
+						}
+						const auto limit = element.type == eUniformBuffer ? limits.maxUniformBufferRange : limits.maxStorageBufferRange;
+						if (size == VK_WHOLE_SIZE ? element.type == eUniformBuffer : size > limit) {
+							throw std::runtime_error(std::format("Symbol {:#x} binds a buffer range beyond the device limit.", id));
+						}
+						writer.buffer(set, at, range->buffer, range->offset, size, type);
 					} else if (const auto* slice = std::get_if<VkUploadSlice>(found)) {
 						writer.buffer(set, at, slice->buffer, slice->offset, slice->size, type);
 					} else {
