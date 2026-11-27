@@ -1,0 +1,283 @@
+#include "../pch.h"
+
+/**/
+
+#include <Engine.Graphics/vkinc.hpp>
+
+#include "../Harness/ExecutorGpu.hpp"
+#include "../Harness/GpuTest.hpp"
+#include "../Harness/HostBuffer.hpp"
+
+import Engine.Accel.Command;
+import Engine.Accel.Compile;
+import Engine.Accel.Effect;
+import Engine.Accel.Lang;
+import Engine.Accel.Pipeline;
+import Engine.Common;
+import Engine.Core;
+import Engine.Driver.Vulkan;
+import Engine.Diagnostics;
+import Engine.Graphics;
+import Engine.Graphics.Render.Passes;
+import Engine.Graphics.RenderGraph.Renderer;
+import Engine.Graphics.Render;
+import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Device;
+import Engine.Scheduler;
+import std;
+
+using namespace hg;
+using namespace hg::engine;
+using namespace hg::engine::render::graph;
+using namespace hg::engine::accel;
+
+namespace hg::test::gpu {
+	namespace {
+		[[nodiscard]] Opt<String> readShader(const StringView include_) {
+			const auto base = std::filesystem::path { HG_TEST_SHADER_ROOT }.lexically_normal();
+			const auto name = std::filesystem::path { String { include_ } };
+			const auto candidate = (base / name).lexically_normal();
+			const auto relative = candidate.lexically_relative(base);
+			if (name.is_absolute() || relative.empty() || *relative.begin() == "..") {
+				return None;
+			}
+
+			std::ifstream in { candidate, std::ios::binary };
+			if (not in) {
+				return None;
+			}
+
+			std::stringstream text;
+			text << in.rdbuf();
+			return SomeVal<String>(text.str());
+		}
+
+		/** Compiles the effect on `prepare` so the renderer finds a real pipeline. */
+		class CompilingSource final :
+			public AccelInterfaceSource {
+		public:
+			std::mutex lock {};
+			smr<const AccelerationPipeline> compiled {};
+
+			void prepare(EffectRef effect_, ref<const Specialisation> specialisation_) override {
+				{
+					std::lock_guard guard { lock };
+					if (compiled == nullptr) {
+						auto profile = make_smr<EffectProfile>(EffectProfile { ._name = "ibl-test-profile", ._definitions = {} });
+						auto spec = make_smr<SimpleEffectSpecification>(Vector<smr<const lang::Symbol>> {});
+						spec->setPassSpec(
+							make_uptr<GraphicsPassSpecification>(
+								GraphicsPassSpecification {
+									.depthCompareOp = DepthCompareOp::eNever,
+									.stencilCompareOp = StencilCompareOp::eNever,
+									.stencilFailOp = StencilOp::eKeep,
+									.stencilPassOp = StencilOp::eKeep,
+									.stencilDepthFailOp = StencilOp::eKeep,
+									.stencilCompareMask = 0ul,
+									.stencilWriteMask = 0ul,
+									.primitiveTopology = PrimitiveTopology::eTriangleList,
+									.pass = {},
+									.rendering = SomeVal(DynamicRenderingSpecification { .colorFormats = { vk::Format::eR16G16Sfloat } })
+								}
+							)
+						);
+						auto result = makeVkAccCompiler()->compile({ .effect = effect_, .profile = std::move(profile), .spec = std::move(spec) });
+						compiled = std::move(result.pipeline);
+					}
+				}
+				AccelInterfaceSource::prepare(effect_, specialisation_);
+			}
+
+			nmpt<const AccelerationPipeline> pipeline(EffectRef, ref<const Specialisation>) override {
+				std::lock_guard guard { lock };
+				return compiled.get();
+			}
+		};
+
+		/* CPU mirror of brdfLut.gen.fs.asl and shared/math.asl, f32 throughout. */
+		using v3 = std::array<float, 3>;
+
+		float dot(const v3& a, const v3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+		v3 norm(const v3& a) {
+			const auto l = std::sqrt(dot(a, a));
+			return { a[0] / l, a[1] / l, a[2] / l };
+		}
+
+		v3 cross(const v3& a, const v3& b) { return { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] }; }
+
+		float randomOf(const float x_, const float y_) {
+			const auto dt = x_ * 12.9898F + y_ * 78.233F;
+			const auto sn = dt - 3.14F * std::floor(dt / 3.14F);
+			const auto s = std::sin(sn) * 43758.5453F;
+			return s - std::floor(s);
+		}
+
+		std::pair<float, float> lutReference(const float ndvIn_, const float rough_) {
+			const v3 n { 0.F, 0.F, 1.F };
+			const v3 v { std::sqrt(1.F - ndvIn_ * ndvIn_), 0.F, ndvIn_ };
+			const auto pi = 3.1415926535897932384626433832795F;
+			float lx = 0.F, ly = 0.F;
+			constexpr u32 count = 1024uL;
+			for (u32 i = 0; i < count; ++i) {
+				auto bits = (i << 16u) | (i >> 16u);
+				bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);
+				bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);
+				bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);
+				bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);
+				const auto xx = static_cast<float>(i) / static_cast<float>(count);
+				const auto xy = static_cast<float>(bits) * 2.3283064365386963e-10F;
+
+				const auto a = rough_ * rough_;
+				const auto phi = 2.F * pi * xx + randomOf(n[0], n[2]) * 0.1F;
+				const auto ct = std::clamp(std::sqrt((1.F - xy) / (1.F + (a * a - 1.F) * xy)), 0.F, 1.F);
+				const auto st = std::sqrt(std::clamp(1.F - ct * ct, 0.F, 1.F));
+				const v3 hs { st * std::cos(phi), st * std::sin(phi), ct };
+				const v3 up = std::abs(n[2]) < 0.999F ? v3 { 0.F, 0.F, 1.F } : v3 { 1.F, 0.F, 0.F };
+				const auto tangent = norm(cross(up, n));
+				const auto bitangent = norm(cross(n, tangent));
+				v3 h {};
+				for (auto k = 0; k < 3; ++k) { h[k] = tangent[k] * hs[0] + bitangent[k] * hs[1] + n[k] * hs[2]; }
+				h = norm(h);
+
+				const auto vh = dot(v, h);
+				v3 l {};
+				for (auto k = 0; k < 3; ++k) { l[k] = 2.F * vh * h[k] - v[k]; }
+				const auto ndl = std::max(dot(n, l), 0.F);
+				const auto ndv = std::max(dot(n, v), 0.F);
+				const auto vdh = std::max(vh, 0.F);
+				const auto ndh = std::max(dot(h, n), 0.F);
+				if (ndl > 0.F) {
+					// geoSchSmith is called as (ndl, ndv, rough) by the legacy shader
+					const auto k = rough_ * rough_ / 2.F;
+					const auto g = (ndl / (ndl * (1.F - k) + k)) * (ndv / (ndv * (1.F - k) + k));
+					const auto gv = g * vdh / (ndh * ndv);
+					const auto f = std::pow(1.F - vdh, 5.F);
+					lx += (1.F - f) * gv;
+					ly += f * gv;
+				}
+			}
+			return { lx / count, ly / count };
+		}
+
+		float halfToFloat(const u16 h_) {
+			const auto e = (h_ >> 10) & 0x1F;
+			const auto m = static_cast<float>(h_ & 0x3FF);
+			const auto s = (h_ & 0x8000) != 0 ? -1.F : 1.F;
+			if (e == 0) { return s * std::ldexp(m, -24); }
+			return s * std::ldexp(1.F + m / 1024.F, static_cast<int>(e) - 15);
+		}
+
+		std::atomic<u32> lutRuns { 0uL };
+
+		TargetExtent extentOf(const u32 size_) {
+			return TargetExtent { .extent = math::uivec3 { size_, size_, 1 } };
+		}
+	}
+
+	class IblGpu :
+		public ExecutorGpu {
+	protected:
+		BlockRegistry registry {};
+		CompilingSource source {};
+		const FeatureSet features { feature("sceneView") };
+		uptr<HostBuffer> readback {};
+
+		void SetUp() override {
+			ExecutorGpu::SetUp();
+			lutRuns = 0uL;
+			readback = make_uptr<HostBuffer>(device(), static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+			const BrdfLutPass::AfterDraw afterDraw = [this](ref<AccelCommandBuffer> c_, const vk::Image image_) {
+				const auto range = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1 };
+				auto barrier = vk::ImageMemoryBarrier2 {};
+				barrier.setSrcStageMask(vk::PipelineStageFlagBits2::eColorAttachmentOutput)
+				       .setSrcAccessMask(vk::AccessFlagBits2::eColorAttachmentWrite)
+				       .setDstStageMask(vk::PipelineStageFlagBits2::eTransfer)
+				       .setDstAccessMask(vk::AccessFlagBits2::eTransferRead)
+				       .setOldLayout(vk::ImageLayout::eColorAttachmentOptimal)
+				       .setNewLayout(vk::ImageLayout::eTransferSrcOptimal)
+				       .setImage(image_)
+				       .setSubresourceRange(range);
+				c_.vkCommandBuffer().pipelineBarrier2(vk::DependencyInfo {}.setImageMemoryBarriers(barrier));
+				const auto region = vk::BufferImageCopy {
+					0, 0, 0, vk::ImageSubresourceLayers { vk::ImageAspectFlagBits::eColor, 0, 0, 1 }, { 0, 0, 0 }, { brdfLutSize, brdfLutSize, 1 }
+				};
+				c_.vkCommandBuffer().copyImageToBuffer(image_, vk::ImageLayout::eTransferSrcOptimal, vk::Buffer { readback->buffer.buffer }, region);
+				auto back = barrier;
+				back.setSrcStageMask(vk::PipelineStageFlagBits2::eTransfer)
+				    .setSrcAccessMask({})
+				    .setDstStageMask(vk::PipelineStageFlagBits2::eColorAttachmentOutput)
+				    .setDstAccessMask(vk::AccessFlagBits2::eColorAttachmentWrite)
+				    .setOldLayout(vk::ImageLayout::eTransferSrcOptimal)
+				    .setNewLayout(vk::ImageLayout::eColorAttachmentOptimal);
+				c_.vkCommandBuffer().pipelineBarrier2(vk::DependencyInfo {}.setImageMemoryBarriers(back));
+				++lutRuns;
+			};
+			const ShaderReader reader { readShader };
+			const auto effect = makeBrdfLutEffect(reader);
+			ASSERT_NE(effect, nullptr);
+			ASSERT_TRUE(registry.add(make_uptr<BrdfIblBlock>(effect, afterDraw)).has_value());
+		}
+
+		void TearDown() override {
+			readback.reset();
+			source.compiled.reset();
+			ExecutorGpu::TearDown();
+		}
+
+		bool pump(ref<GraphRenderer> renderer_, const u64 frame_) {
+			const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+			while (std::chrono::steady_clock::now() < deadline) {
+				std::atomic<u32> done { 0uL };
+				FrameResult result {};
+				onFiber(
+					[&] {
+						result = renderer_.frame(
+							FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame_, SwitchState {}, ImportMap {}
+						);
+						++done;
+					}
+				);
+				if (not eventually(done, 1uL)) {
+					return false;
+				}
+				if (result.rendered) {
+					return true;
+				}
+				std::this_thread::yield();
+			}
+			return false;
+		}
+	};
+
+	TEST_F(IblGpu, LutMatchesLegacy) {
+		GraphRenderer renderer { makeSceneShape(), registry, GraphPolicy {}, device(), *_scheduler, source, &source };
+		ASSERT_TRUE(pump(renderer, 0uLL));
+		device()->vkDevice().waitIdle();
+		ASSERT_EQ(lutRuns.load(), 1uL);
+
+		const auto words = readback->words();
+		const auto* texels = reinterpret_cast<const u16*>(words.data());
+		float worst = 0.F;
+		for (u32 y = 3; y < brdfLutSize; y += 11) {
+			for (u32 x = 3; x < brdfLutSize; x += 11) {
+				const auto u = (static_cast<float>(x) + 0.5F) / brdfLutSize;
+				const auto v = (static_cast<float>(y) + 0.5F) / brdfLutSize;
+				const auto [rx, ry] = lutReference(u, v);
+				const auto at = (static_cast<size_t>(y) * brdfLutSize + x) * 2uz;
+				worst = std::max({ worst, std::abs(halfToFloat(texels[at]) - rx), std::abs(halfToFloat(texels[at + 1]) - ry) });
+			}
+		}
+		std::println("brdf lut max error: {}", worst);
+		EXPECT_LT(worst, 1e-3F);
+	}
+
+	TEST_F(IblGpu, LutRendersOnce) {
+		GraphRenderer renderer { makeSceneShape(), registry, GraphPolicy {}, device(), *_scheduler, source, &source };
+		for (auto i = 0; i < 4; ++i) {
+			ASSERT_TRUE(pump(renderer, static_cast<u64>(i)));
+		}
+		device()->vkDevice().waitIdle();
+		EXPECT_EQ(lutRuns.load(), 1uL);
+	}
+}
