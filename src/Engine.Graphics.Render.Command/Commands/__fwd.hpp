@@ -12,6 +12,7 @@ namespace hg::engine::render::cmd {
     class EndRCmd;
     /**/
     class BindPipelineRCmd;
+    class BindPipelineRefRCmd;
     class BindResourceTableRCmd;
     /**/
     class BindIndexBufferRCmd;
@@ -36,6 +37,13 @@ namespace hg::engine::render::cmd {
     class LambdaRCmd;
     /**/
     class AttachResourceRCmd;
+    /**/
+    class BindImageRCmd;
+    class BindBufferRCmd;
+    class BindSamplerRCmd;
+    class BindUniformDataRCmd;
+    class PushConstantsRCmd;
+    class CopyRCmd;
 }
 
 /* Forwarded Resource Declarations */

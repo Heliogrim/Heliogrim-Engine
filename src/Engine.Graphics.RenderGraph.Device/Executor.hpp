@@ -52,6 +52,8 @@ namespace hg::engine::render::graph {
 		struct BufferList {
 			std::deque<engine::accel::AccelCommandBuffer> all;
 			u32 used = 0uL;
+			uptr<driver::vk::VkDescriptorArena> desc;
+			uptr<driver::vk::VkUploadArena> upload;
 		};
 
 		struct SlotState {
@@ -59,7 +61,6 @@ namespace hg::engine::render::graph {
 			bool pending = false;
 			/* a prologue is in flight without a timeline value: `retire` must drain the queue before it resets the pool */
 			bool orphaned = false;
-			Vector<driver::vk::VkResourceTable> tables;
 		};
 
 	private:
@@ -74,12 +75,16 @@ namespace hg::engine::render::graph {
 		std::map<u32, SlotState> _slots;
 
 	private:
-		[[nodiscard]] driver::vk::VkResourceTable recordInto(
+		void recordInto(
 			ref<const engine::render::cmd::RenderCommandBuffer> commands_,
-			ref<engine::accel::AccelCommandBuffer> cmd_
+			ref<engine::accel::AccelCommandBuffer> cmd_,
+			const u32 slot_,
+			const u64 thread_,
+			ref<const driver::vk::VkGraphResolver> resolver_,
+			const StringView passName_ = {}
 		);
 
-		[[nodiscard]] ref<engine::accel::AccelCommandBuffer> take(u32 slot_, u64 thread_, ref<graphics::CommandPool> pool_);
+		[[nodiscard]] ref<engine::accel::AccelCommandBuffer> take(const u32 slot_, const u64 thread_, ref<graphics::CommandPool> pool_);
 
 	public:
 		/**
@@ -95,11 +100,11 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] u64 execute(
 			ref<const CompiledGraph> compiled_,
 			ref<FrameState> state_,
-			u32 slot_,
+			const u32 slot_,
 			std::span<const u32> selection_,
 			std::span<const ptr<PassBody>> bodies_,
 			ref<driver::vk::VkTimeline> timeline_,
-			u64 frame_,
+			const u64 frame_,
 			std::span<const ptr<const PersistentResource>> written_ = {},
 			ResolveFn external_ = {},
 			std::span<const Backing> backings_ = {},
@@ -108,10 +113,10 @@ namespace hg::engine::render::graph {
 		);
 
 		/** Waits for the slot's last value, resets its pools and recycles its buffers; call before `activate/remap/grow`. */
-		void retire(u32 slot_, ref<driver::vk::VkTimeline> timeline_);
+		void retire(const u32 slot_, ref<driver::vk::VkTimeline> timeline_);
 
 		/** Retires the slot, then forgets its state; the slot id must not be reused. */
-		void release(u32 slot_, ref<driver::vk::VkTimeline> timeline_);
+		void release(const u32 slot_, ref<driver::vk::VkTimeline> timeline_);
 
 		/** Command buffers created so far; for tests. */
 		[[nodiscard]] u64 bufferCount() const;

@@ -7,7 +7,13 @@
 #include "Commands/Begin.hpp"
 #include "Commands/BeginAccelerationPass.hpp"
 #include "Commands/BeginSubPass.hpp"
+#include "Commands/BindBuffer.hpp"
+#include "Commands/BindImage.hpp"
 #include "Commands/BindIndexBuffer.hpp"
+#include "Commands/BindSampler.hpp"
+#include "Commands/BindUniformData.hpp"
+#include "Commands/Copy.hpp"
+#include "Commands/PushConstants.hpp"
 #include "Commands/BindPipeline.hpp"
 #include "Commands/BindResourceTable.hpp"
 #include "Commands/BindSkeletalMesh.hpp"
@@ -142,6 +148,14 @@ void RenderCommandBuffer::bindGraphicsPipeline(mref<smr<const accel::GraphicsPip
 	const auto result = alloc().allocateCommand<BindPipelineRCmd>(
 		pipeline_.into<const accel::AccelerationPipeline>(),
 		BindPipelineFeatureSet::eGraphics
+	);
+	link(_last, result.value());
+}
+
+void RenderCommandBuffer::bindPipeline(nmpt<const accel::AccelerationPipeline> pipeline_) noexcept {
+	const auto result = alloc().allocateCommand<BindPipelineRefRCmd>(
+		pipeline_,
+		Cast<accel::ComputePipeline>(pipeline_.get()) != nullptr ? BindPipelineFeatureSet::eCompute : BindPipelineFeatureSet::eGraphics
 	);
 	link(_last, result.value());
 }
@@ -428,6 +442,50 @@ void RenderCommandBuffer::lambda(mref<std::function<void(ref<accel::AccelCommand
 		std::move(lambda_)
 	);
 	link(_last, result.value());
+}
+
+void RenderCommandBuffer::bindImage(const accel::lang::SymbolId symbolId_, const graph::ResourceView view_) noexcept {
+	link(_last, alloc().allocateCommand<BindImageRCmd>(symbolId_, view_).value());
+}
+
+void RenderCommandBuffer::bindBuffer(
+	const accel::lang::SymbolId symbolId_,
+	const graph::ResourceHandle buffer_,
+	const u64 offset_,
+	const u64 size_
+) noexcept {
+	link(_last, alloc().allocateCommand<BindBufferRCmd>(symbolId_, buffer_, offset_, size_).value());
+}
+
+void RenderCommandBuffer::bindSampler(const accel::lang::SymbolId symbolId_, ref<const graphics::SamplerDesc> desc_) noexcept {
+	link(_last, alloc().allocateCommand<BindSamplerRCmd>(symbolId_, desc_).value());
+}
+
+void RenderCommandBuffer::bindUniformData(const accel::lang::SymbolId symbolId_, const std::span<const std::byte> data_) noexcept {
+	// shortcut: 4 KiB inline cap is assert-only, move larger data to graph buffers when a body needs it
+	assert(data_.size() <= BindUniformDataRCmd::maxSize);
+	auto* const cmd = alloc().allocateCommandExtra<BindUniformDataRCmd>(data_.size(), symbolId_, static_cast<u32>(data_.size())).value();
+	std::memcpy(cmd->data(), data_.data(), data_.size());
+	link(_last, cmd);
+}
+
+void RenderCommandBuffer::pushConstants(const u32 offset_, const std::span<const std::byte> data_) noexcept {
+	// shortcut: 4 KiB inline cap is assert-only, move larger data to graph buffers when a body needs it
+	/* 128 bytes is the guaranteed maxPushConstantsSize floor */
+	assert(data_.size() <= 128uz);
+	auto* const cmd = alloc().allocateCommandExtra<PushConstantsRCmd>(data_.size(), offset_, static_cast<u32>(data_.size())).value();
+	std::memcpy(cmd->data(), data_.data(), data_.size());
+	link(_last, cmd);
+}
+
+void RenderCommandBuffer::copy(
+	const graph::ResourceView src_,
+	const graph::ResourceHandle dstBuffer_,
+	const u32 width_,
+	const u32 height_,
+	const u32 depth_
+) noexcept {
+	link(_last, alloc().allocateCommand<CopyRCmd>(src_, dstBuffer_, width_, height_, depth_).value());
 }
 
 void RenderCommandBuffer::attach(mref<smr<void>> obj_) noexcept {}

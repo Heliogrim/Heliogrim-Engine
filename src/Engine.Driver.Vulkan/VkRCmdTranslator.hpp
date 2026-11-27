@@ -5,13 +5,30 @@
 #include "VkScopedCmdMgr.hpp"
 #include "VkResourceTable.hpp"
 #include "VkScopedResourceTable.hpp"
+#include "VkDescriptorArena.hpp"
+#include "VkGraphResolver.hpp"
+#include "VkUploadArena.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Accel.Command;
+import Engine.Accel.Pipeline;
 import Engine.Common;
+import Engine.Graphics;
+import Engine.Graphics.RenderGraph;
 import Engine.Graphics.Render.Command;
+import Engine.Graphics.Types;
+import std;
 #endif
 
 namespace hg::driver::vk {
+    struct VkTarget;
+
+    struct VkBufferRange {
+        VkBuffer buffer;
+        u64 offset;
+        u64 size;
+    };
+
     class VkRCmdTranslator final :
         public engine::render::cmd::RenderCommandTranslator {
     public:
@@ -53,6 +70,30 @@ namespace hg::driver::vk {
         public:
             VkScopedCmdMgr cmd;
             VkScopedResourceTable srt;
+
+            /* v2 `record` only: set by `record`, which rejects the legacy srt commands (they throw when `v2` is set) */
+            ptr<VkTarget> v2 = nullptr;
+            nmpt<const engine::accel::AccelerationPipeline> pipeline = nullptr;
+            bool dirty = true;
+            using Binding = std::variant<
+                engine::render::graph::ResourceView,
+                VkBufferRange,
+                engine::graphics::SamplerDesc,
+                VkUploadSlice
+            >;
+            InlineAutoArray<std::pair<u64, Binding>, 8uz> bindings;
+
+            [[nodiscard]] ptr<Binding> find(const u64 id_) noexcept {
+                for (auto& entry : bindings) {
+                    if (entry.first == id_) { return std::addressof(entry.second); }
+                }
+                return nullptr;
+            }
+
+            void bind(const u64 id_, mref<Binding> binding_) {
+                if (const auto found = find(id_)) { *found = std::move(binding_); } else { bindings.emplace_back(id_, std::move(binding_)); }
+                dirty = true;
+            }
         };
 
     private:
@@ -71,6 +112,13 @@ namespace hg::driver::vk {
         void translate(ref<VkState> state_, const engine::render::cmd::EndRCmd& cmd_);
 
         void translate(ref<VkState> state_, const engine::render::cmd::BindPipelineRCmd& cmd_);
+
+        void translate(ref<VkState> state_, const engine::render::cmd::BindPipelineRefRCmd& cmd_);
+
+    private:
+        void bindPipeline(ref<VkState> state_, ptr<const engine::accel::AccelerationPipeline> pipeline_);
+
+    public:
 
         void translate(ref<VkState> state_, const engine::render::cmd::BindResourceTableRCmd& cmd_);
 
@@ -111,15 +159,45 @@ namespace hg::driver::vk {
         void translate(ref<VkState> state_, const engine::render::cmd::LambdaRCmd& cmd_);
 
         void translate(ref<VkState> state_, const engine::render::cmd::AttachResourceRCmd& cmd_);
+
+        void translate(ref<VkState> state_, const engine::render::cmd::BindImageRCmd& cmd_);
+
+        void translate(ref<VkState> state_, const engine::render::cmd::BindBufferRCmd& cmd_);
+
+        void translate(ref<VkState> state_, const engine::render::cmd::BindSamplerRCmd& cmd_);
+
+        void translate(ref<VkState> state_, const engine::render::cmd::BindUniformDataRCmd& cmd_);
+
+        void translate(ref<VkState> state_, const engine::render::cmd::PushConstantsRCmd& cmd_);
+
+        void translate(ref<VkState> state_, const engine::render::cmd::CopyRCmd& cmd_);
+
+        /** Allocates, writes and binds the descriptor sets of the bound pipeline when a binding changed. */
+        void flush(ref<VkState> state_);
     };
 
-    /** Destination of the virtual `record`; `tables` receives the table that must outlive the GPU execution of `cmd`. */
+    /** Destination of the virtual `record`; the arenas back the descriptor sets and upload slices until the GPU is done with `cmd`. */
     struct VkTarget :
         public engine::render::cmd::RenderCommandTranslator::Target {
         ref<engine::accel::AccelCommandBuffer> cmd;
-        VkResourceTable tables {};
+        ref<const VkGraphResolver> resolver;
+        ref<VkDescriptorArena> descriptors;
+        ref<VkUploadArena> uploads;
+        ref<engine::graphics::Device> device;
+        /** Optional, for diagnostics only; non-owning. */
+        StringView passName {};
 
-        explicit VkTarget(ref<engine::accel::AccelCommandBuffer> cmd_) noexcept :
-            cmd(cmd_) {}
+        VkTarget(
+            ref<engine::accel::AccelCommandBuffer> cmd_,
+            ref<const VkGraphResolver> resolver_,
+            ref<VkDescriptorArena> descriptors_,
+            ref<VkUploadArena> uploads_,
+            ref<engine::graphics::Device> device_
+        ) noexcept :
+            cmd(cmd_),
+            resolver(resolver_),
+            descriptors(descriptors_),
+            uploads(uploads_),
+            device(device_) {}
     };
 }

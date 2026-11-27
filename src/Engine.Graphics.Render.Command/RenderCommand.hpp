@@ -28,6 +28,7 @@ namespace hg::engine::render::cmd {
 		EndAccelerationPassRCmd,
 		EndRCmd,
 		BindPipelineRCmd,
+		BindPipelineRefRCmd,
 		BindResourceTableRCmd,
 		BindIndexBufferRCmd,
 		BindSkeletalMeshRCmd,
@@ -47,7 +48,13 @@ namespace hg::engine::render::cmd {
 		EndRenderingRCmd,
 		BarrierRCmd,
 		LambdaRCmd,
-		AttachResourceRCmd
+		AttachResourceRCmd,
+		BindImageRCmd,
+		BindBufferRCmd,
+		BindSamplerRCmd,
+		BindUniformDataRCmd,
+		PushConstantsRCmd,
+		CopyRCmd
 	>;
 
 	static_assert(CommandSet::size < 0xFFuz, "kind 0xFF is the unset sentinel");
