@@ -17,16 +17,11 @@ namespace hg::engine::render::cmd {
             RenderCommand(),
             _vertexBufferView(vertexBufferView_) {}
 
-        constexpr ~BindVertexBufferRCmd() noexcept override = default;
+        constexpr ~BindVertexBufferRCmd() noexcept = default;
 
     private:
     public:
         graphics::VertexBufferView _vertexBufferView;
 
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
     };
 }

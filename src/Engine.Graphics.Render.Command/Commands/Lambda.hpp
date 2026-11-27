@@ -30,10 +30,5 @@ namespace hg::engine::render::cmd {
     public:
         std::function<signature> fn;
 
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
     };
 }

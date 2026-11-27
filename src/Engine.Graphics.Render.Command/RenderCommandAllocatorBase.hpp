@@ -39,7 +39,9 @@ namespace hg::engine::render::cmd {
             Args_&&... args_
         ) {
             if (const auto ar = allocateUnique(sizeof(CommandType_))) {
-                return new(ar)CommandType_(std::forward<Args_>(args_)...);
+                auto* const cmd = new(ar)CommandType_(std::forward<Args_>(args_)...);
+                cmd->kind = static_cast<u8>(indexOf<CommandType_, CommandSet>);
+                return cmd;
             }
             return tl::make_unexpected(AllocationError {});
         }
@@ -52,7 +54,10 @@ namespace hg::engine::render::cmd {
         ) {
             const auto ar = allocateUnique(sizeof(CommandType_));
             if (ar) {
-                return new(ar)CommandType_(std::forward<CommandType_>(command_));
+                using type = std::remove_cvref_t<CommandType_>;
+                auto* const cmd = new(ar)type(std::forward<CommandType_>(command_));
+                cmd->kind = static_cast<u8>(indexOf<type, CommandSet>);
+                return cmd;
             }
             return tl::make_unexpected(AllocationError {});
         }

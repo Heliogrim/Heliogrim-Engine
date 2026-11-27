@@ -18,16 +18,11 @@ namespace hg::engine::render::cmd {
             RenderCommand(),
             _table(std::move(table_)) {}
 
-        ~BindResourceTableRCmd() noexcept override = default;
+        ~BindResourceTableRCmd() noexcept = default;
 
     private:
     public:
         smr<const ResourceTable> _table;
 
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
     };
 }

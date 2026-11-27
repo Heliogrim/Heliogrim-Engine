@@ -26,17 +26,12 @@ namespace hg::engine::render::cmd {
             pipeline(std::move(pipeline_)),
             featureSet(featureSet_) {}
 
-        ~BindPipelineRCmd() noexcept override = default;
+        ~BindPipelineRCmd() noexcept = default;
 
     private:
     public:
         smr<const accel::AccelerationPipeline> pipeline;
         BindPipelineFeatureSet featureSet;
 
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
     };
 }

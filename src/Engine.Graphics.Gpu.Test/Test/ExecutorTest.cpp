@@ -334,7 +334,7 @@ TEST_F(ExecutorGpu, ComputeThenGraphicsReadbackMatches) {
 	}
 
 	CommandPools pools { device() };
-	Executor executor { device(), *_scheduler, pools, nullptr };
+	Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
 	driver::vk::VkTimeline timeline { device()->vkDevice() };
 
 	std::atomic<u32> done { 0uL };
@@ -423,7 +423,7 @@ TEST_F(ExecutorGpu, PassesRecordOnSeveralThreads) {
 	bodies.fill(&body);
 
 	CommandPools pools { device() };
-	Executor executor { device(), *_scheduler, pools, nullptr };
+	Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
 	driver::vk::VkTimeline timeline { device()->vkDevice() };
 
 	std::atomic<u32> done { 0uL };
@@ -471,7 +471,7 @@ TEST_F(ExecutorGpu, SecondFrameReusesBuffers) {
 	std::array<ptr<PassBody>, 3uz> bodies {};
 
 	CommandPools pools { device() };
-	Executor executor { device(), *_scheduler, pools, nullptr };
+	Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
 	driver::vk::VkTimeline timeline { device()->vkDevice() };
 
 	// which worker takes which pass is not fixed, so the count is bounded rather than exact: every (slot, worker) list holds at most
@@ -516,7 +516,7 @@ TEST_F(ExecutorGpu, SwitchSelectsBranch) {
 	const std::array<u32, 1uz> selection { picked };
 
 	CommandPools pools { device() };
-	Executor executor { device(), *_scheduler, pools, nullptr };
+	Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
 	driver::vk::VkTimeline timeline { device()->vkDevice() };
 
 	ASSERT_TRUE(runFrame(executor, *compiled, state, timeline, selection, bodies).finished);
@@ -547,7 +547,7 @@ TEST_F(ExecutorGpu, NestedEmptyBranchExitsInnerBeforeOuter) {
 		const Vector<ptr<PassBody>> bodies(compiled->passes().size(), nullptr);
 
 		CommandPools pools { device() };
-		Executor executor { device(), *_scheduler, pools, nullptr };
+		Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
 		driver::vk::VkTimeline timeline { device()->vkDevice() };
 
 		ASSERT_TRUE(runFrame(executor, *compiled, state, timeline, selection_, bodies).finished);
@@ -608,7 +608,7 @@ TEST_F(ExecutorGpu, MarkWrittenOnSuccess) {
 	EXPECT_FALSE(store.history("taa", 7uLL, desc, target, 1uLL).readValid);
 
 	CommandPools pools { device() };
-	Executor executor { device(), *_scheduler, pools, &store };
+	Executor executor { device(), *_scheduler, pools, &store, make_uptr<driver::vk::VkRCmdTranslator>() };
 	driver::vk::VkTimeline timeline { device()->vkDevice() };
 	const std::array<ptr<const PersistentResource>, 1uz> written { frame0.write };
 
@@ -662,7 +662,7 @@ TEST_F(ExecutorGpu, HistoryReadBindsPreviousFramesWrite) {
 	PersistentStore store { device(), pool, [](StringView) { return 0uLL; } };
 	const ResourceDesc desc = squareImage();
 	CommandPools pools { device() };
-	Executor executor { device(), *_scheduler, pools, &store };
+	Executor executor { device(), *_scheduler, pools, &store, make_uptr<driver::vk::VkRCmdTranslator>() };
 	driver::vk::VkTimeline timeline { device()->vkDevice() };
 
 	// the resolver runs on recording workers
@@ -745,7 +745,7 @@ TEST_F(ExecutorGpu, FailedFirstFrameStillInitialisesBackingOnce) {
 	PersistentStore store { device(), pool, [](StringView) { return 0uLL; } };
 	const ResourceDesc desc = squareImage();
 	CommandPools pools { device() };
-	Executor executor { device(), *_scheduler, pools, &store };
+	Executor executor { device(), *_scheduler, pools, &store, make_uptr<driver::vk::VkRCmdTranslator>() };
 	driver::vk::VkTimeline timeline { device()->vkDevice() };
 
 	const auto readHandle = ResourceHandle { taa.index + 2u };
@@ -810,7 +810,7 @@ TEST_F(ExecutorGpu, ReadingPreviousWhileWritingSameHistory) {
 	PersistentStore store { device(), pool, [](StringView) { return 0uLL; } };
 	const ResourceDesc desc = squareImage();
 	CommandPools pools { device() };
-	Executor executor { device(), *_scheduler, pools, &store };
+	Executor executor { device(), *_scheduler, pools, &store, make_uptr<driver::vk::VkRCmdTranslator>() };
 	driver::vk::VkTimeline timeline { device()->vkDevice() };
 
 	// the resolver runs on recording workers
@@ -888,7 +888,7 @@ TEST_F(ExecutorGpu, ExceptionInBodyDoesNotHang) {
 	const std::array<ptr<const PersistentResource>, 1uz> written { frame0.write };
 
 	CommandPools pools { device() };
-	Executor executor { device(), *_scheduler, pools, &store };
+	Executor executor { device(), *_scheduler, pools, &store, make_uptr<driver::vk::VkRCmdTranslator>() };
 	driver::vk::VkTimeline timeline { device()->vkDevice() };
 
 	const auto outcome = runFrame(executor, *compiled, state, timeline, {}, bodies, written);
@@ -899,6 +899,87 @@ TEST_F(ExecutorGpu, ExceptionInBodyDoesNotHang) {
 
 	// the slot survives the failed frame
 	const auto again = runFrame(executor, *compiled, state, timeline, {}, healthy, written);
+	EXPECT_TRUE(again.finished);
+	EXPECT_FALSE(again.threw);
+	executor.retire(0uL, timeline);
+
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+}
+
+namespace {
+	class ThrowingTranslator final :
+		public engine::render::cmd::RenderCommandTranslator {
+	public:
+		[[nodiscard]] uptr<engine::render::cmd::NativeBatch> operator()(
+			const ptr<const engine::render::cmd::RenderCommandBuffer>
+		) noexcept override {
+			return nullptr;
+		}
+
+		[[nodiscard]] uptr<engine::render::cmd::NativeBatch> operator()(
+			const ptr<const engine::render::cmd::RenderCommandBuffer>,
+			mref<uptr<engine::render::cmd::NativeBatch>>
+		) noexcept override {
+			return nullptr;
+		}
+
+		void record(ptr<const engine::render::cmd::RenderCommandBuffer>, ref<Target>) override {
+			throw std::runtime_error { "record failed" };
+		}
+	};
+}
+
+TEST_F(ExecutorGpu, ThrowingTranslatorSurfacesAndSlotRetires) {
+	auto compiled = fillGraph(3uz);
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+
+	std::array<ptr<PassBody>, 3uz> bodies {};
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<ThrowingTranslator>() };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+
+	const auto outcome = runFrame(executor, *compiled, state, timeline, {}, bodies, {});
+	EXPECT_TRUE(outcome.finished);
+	EXPECT_TRUE(outcome.threw);
+	executor.retire(0uL, timeline);
+
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+}
+
+TEST_F(ExecutorGpu, ThrowingLambdaCommandSurfacesAndNextFrameRuns) {
+	auto compiled = fillGraph(3uz);
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+
+	// real translator: the buffer is begun and tables exist when the lambda command throws mid-record
+	LambdaBody thrower {
+		[](ref<PassContext> c_) {
+			c_.commands().lambda([](ref<engine::accel::AccelCommandBuffer>) {});
+			c_.commands().lambda([](ref<engine::accel::AccelCommandBuffer>) { throw std::runtime_error { "lambda failed" }; });
+		}
+	};
+	std::array<ptr<PassBody>, 3uz> bodies { nullptr, &thrower, nullptr };
+	std::array<ptr<PassBody>, 3uz> healthy {};
+
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+
+	const auto outcome = runFrame(executor, *compiled, state, timeline, {}, bodies, {});
+	EXPECT_TRUE(outcome.finished);
+	EXPECT_TRUE(outcome.threw);
+	executor.retire(0uL, timeline);
+
+	const auto again = runFrame(executor, *compiled, state, timeline, {}, healthy, {});
 	EXPECT_TRUE(again.finished);
 	EXPECT_FALSE(again.threw);
 	executor.retire(0uL, timeline);
@@ -956,7 +1037,7 @@ TEST_F(ExecutorGpu, BodyReceivesPipelineAndTransientView) {
 	const std::array<nmpt<const engine::accel::AccelerationPipeline>, 1uz> pipelines { &stub };
 
 	CommandPools pools { device() };
-	Executor executor { device(), *_scheduler, pools, nullptr };
+	Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
 	driver::vk::VkTimeline timeline { device()->vkDevice() };
 	ASSERT_TRUE(runFrame(executor, *compiled, state, timeline, {}, bodies, {}, pipelines).finished);
 	executor.retire(0uL, timeline);

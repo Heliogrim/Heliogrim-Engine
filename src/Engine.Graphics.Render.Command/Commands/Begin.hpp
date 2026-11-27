@@ -7,12 +7,7 @@ namespace hg::engine::render::cmd {
     public:
         constexpr BeginRCmd() noexcept = default;
 
-        constexpr ~BeginRCmd() noexcept override = default;
+        constexpr ~BeginRCmd() noexcept = default;
 
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
     };
 }

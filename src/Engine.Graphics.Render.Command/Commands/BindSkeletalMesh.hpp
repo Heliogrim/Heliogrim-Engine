@@ -21,16 +21,11 @@ namespace hg::engine::render::cmd {
             RenderCommand(),
             _skeletalMesh(std::move(skeletalMesh_)) {}
 
-        constexpr ~BindSkeletalMeshRCmd() noexcept override = default;
+        constexpr ~BindSkeletalMeshRCmd() noexcept = default;
 
     private:
     public:
         const nmpt<const graphics::Mesh> _skeletalMesh;
 
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
     };
 }

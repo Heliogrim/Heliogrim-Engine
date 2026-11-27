@@ -23,17 +23,12 @@ namespace hg::engine::render::cmd {
             _symbolId(std::move(symbolId_)),
             _uniformView(std::move(uniformView_)) {}
 
-        constexpr ~BindUniformBufferRCmd() noexcept override = default;
+        constexpr ~BindUniformBufferRCmd() noexcept = default;
 
     private:
     public:
         const accel::lang::SymbolId _symbolId;
         const nmpt<const graphics::UniformBufferView> _uniformView;
 
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
     };
 }

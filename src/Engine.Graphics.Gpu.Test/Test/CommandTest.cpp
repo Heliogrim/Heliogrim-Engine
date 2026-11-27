@@ -557,8 +557,8 @@ TEST_F(Commands, DrawIndirectRecordsAndExecutes) {
 
 	ptr<const DrawDispatchIndirectRCmd> recorded = nullptr;
 	for (auto node = cmd.root(); node != nullptr; node = node->next) {
-		if (const auto* draw = dynamic_cast<ptr<const DrawDispatchIndirectRCmd>>(node.get())) {
-			recorded = draw;
+		if (node->kind == engine::render::cmd::indexOf<DrawDispatchIndirectRCmd, engine::render::cmd::CommandSet>) {
+			recorded = static_cast<ptr<const DrawDispatchIndirectRCmd>>(node.get());
 		}
 	}
 	ASSERT_NE(recorded, nullptr);

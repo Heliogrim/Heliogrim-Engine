@@ -35,7 +35,7 @@ namespace hg::engine::render::graph {
 
 	public:
 		/** `store_` may be null when the graph writes no persistent resource. */
-		Executor(sptr<graphics::Device> device_, ref<engine::Scheduler> scheduler_, ref<CommandPools> pools_, ptr<PersistentStore> store_);
+		Executor(sptr<graphics::Device> device_, ref<engine::Scheduler> scheduler_, ref<CommandPools> pools_, ptr<PersistentStore> store_, uptr<render::cmd::RenderCommandTranslator> translator_);
 
 		Executor(ref<const this_type>) = delete;
 
@@ -61,13 +61,18 @@ namespace hg::engine::render::graph {
 		ref<engine::Scheduler> _scheduler;
 		ref<CommandPools> _pools;
 		ptr<PersistentStore> _store;
-		driver::vk::VkRCmdTranslator _translator;
+		uptr<render::cmd::RenderCommandTranslator> _translator;
 
 		mutable concurrent::SpinMutex _lock;
 		std::map<std::pair<u32, u64>, BufferList> _buffers;
 		std::map<u32, SlotState> _slots;
 
 	private:
+		[[nodiscard]] driver::vk::VkResourceTable recordInto(
+			ref<const engine::render::cmd::RenderCommandBuffer> commands_,
+			ref<engine::accel::AccelCommandBuffer> cmd_
+		);
+
 		[[nodiscard]] ref<engine::accel::AccelCommandBuffer> take(u32 slot_, u64 thread_, ref<graphics::CommandPool> pool_);
 
 	public:

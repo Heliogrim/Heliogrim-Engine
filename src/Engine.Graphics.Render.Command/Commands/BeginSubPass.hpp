@@ -9,16 +9,11 @@ namespace hg::engine::render::cmd {
         constexpr BeginSubPassRCmd(BeginSubPassStruct data_) noexcept :
             data(std::move(data_)) {}
 
-        constexpr ~BeginSubPassRCmd() noexcept override = default;
+        constexpr ~BeginSubPassRCmd() noexcept = default;
 
     private:
     public:
         BeginSubPassStruct data;
 
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
     };
 }

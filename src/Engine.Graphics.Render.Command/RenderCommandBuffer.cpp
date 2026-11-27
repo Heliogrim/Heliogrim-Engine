@@ -80,7 +80,7 @@ void RenderCommandBuffer::release(ptr<RenderResourceTable> resourceTable_) {
 	RenderCommandIterator iter { std::exchange(_begin, nmpt<RenderCommand> { nullptr }).get() };
 
 	while (iter.valid()) {
-		(iter++)->~RenderCommand();
+		visit(*iter++, [](const auto& cmd_) { std::destroy_at(std::addressof(cmd_)); });
 	}
 
 	alloc().release();

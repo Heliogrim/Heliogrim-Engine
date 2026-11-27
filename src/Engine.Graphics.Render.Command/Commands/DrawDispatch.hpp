@@ -26,7 +26,7 @@ namespace hg::engine::render::cmd {
             _vertexOffset(vertexOffset_),
             _indexedPrimitive(indexedPrimitive_) {}
 
-        constexpr ~DrawDispatchRCmd() noexcept override = default;
+        constexpr ~DrawDispatchRCmd() noexcept = default;
 
     private:
     public:
@@ -36,10 +36,5 @@ namespace hg::engine::render::cmd {
         const u32 _vertexOffset;
         const bool _indexedPrimitive;
 
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
     };
 }

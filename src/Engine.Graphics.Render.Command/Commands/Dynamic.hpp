@@ -20,10 +20,6 @@ namespace hg::engine::render::cmd {
 		u32 y;
 		u32 z;
 
-		void operator()(
-			ptr<RenderCommandTranslator::State> state_,
-			ptr<RenderCommandTranslator> translator_
-		) const noexcept override;
 	};
 
 	class DispatchIndirectRCmd final :
@@ -36,10 +32,6 @@ namespace hg::engine::render::cmd {
 		vk::Buffer buffer;
 		u64 offset;
 
-		void operator()(
-			ptr<RenderCommandTranslator::State> state_,
-			ptr<RenderCommandTranslator> translator_
-		) const noexcept override;
 	};
 
 	class BeginRenderingRCmd final :
@@ -50,10 +42,6 @@ namespace hg::engine::render::cmd {
 
 		RenderingInfo info;
 
-		void operator()(
-			ptr<RenderCommandTranslator::State> state_,
-			ptr<RenderCommandTranslator> translator_
-		) const noexcept override;
 	};
 
 	class EndRenderingRCmd final :
@@ -61,10 +49,6 @@ namespace hg::engine::render::cmd {
 	public:
 		constexpr EndRenderingRCmd() noexcept = default;
 
-		void operator()(
-			ptr<RenderCommandTranslator::State> state_,
-			ptr<RenderCommandTranslator> translator_
-		) const noexcept override;
 	};
 
 	class BarrierRCmd final :
@@ -75,9 +59,5 @@ namespace hg::engine::render::cmd {
 
 		BarrierInfo barriers;
 
-		void operator()(
-			ptr<RenderCommandTranslator::State> state_,
-			ptr<RenderCommandTranslator> translator_
-		) const noexcept override;
 	};
 }

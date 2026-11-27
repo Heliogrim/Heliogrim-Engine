@@ -23,17 +23,12 @@ namespace hg::engine::render::cmd {
             _symbolId(std::move(symbolId_)),
             _textureSampler(std::move(textureSampler_)) {}
 
-        constexpr ~BindTextureSamplerRCmd() noexcept override = default;
+        constexpr ~BindTextureSamplerRCmd() noexcept = default;
 
     private:
     public:
         accel::lang::SymbolId _symbolId;
         const nmpt<const graphics::TextureSampler> _textureSampler;
 
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
     };
 }

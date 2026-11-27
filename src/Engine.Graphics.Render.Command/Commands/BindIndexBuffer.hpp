@@ -17,16 +17,11 @@ namespace hg::engine::render::cmd {
             RenderCommand(),
             _indexBufferView(indexBufferView_) {}
 
-        constexpr ~BindIndexBufferRCmd() noexcept override = default;
+        constexpr ~BindIndexBufferRCmd() noexcept = default;
 
     private:
     public:
         graphics::IndexBufferView _indexBufferView;
 
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
     };
 }

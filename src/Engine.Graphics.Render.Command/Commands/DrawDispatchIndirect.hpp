@@ -23,7 +23,7 @@ namespace hg::engine::render::cmd {
             count(count_),
             indexedPrimitive(indexedPrimitive_) {}
 
-        constexpr ~DrawDispatchIndirectRCmd() noexcept override = default;
+        constexpr ~DrawDispatchIndirectRCmd() noexcept = default;
 
     public:
         const vk::Buffer buffer;
@@ -31,10 +31,5 @@ namespace hg::engine::render::cmd {
         const u32 count;
         const bool indexedPrimitive;
 
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
     };
 }

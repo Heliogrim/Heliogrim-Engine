@@ -21,11 +21,23 @@ namespace {
 	void emit(ref<engine::render::cmd::RenderCommandBuffer> commands_, render::cmd::BarrierInfo info_);
 }
 
-Executor::Executor(sptr<graphics::Device> device_, ref<engine::Scheduler> scheduler_, ref<CommandPools> pools_, ptr<PersistentStore> store_) :
+Executor::Executor(sptr<graphics::Device> device_, ref<engine::Scheduler> scheduler_, ref<CommandPools> pools_, ptr<PersistentStore> store_, uptr<render::cmd::RenderCommandTranslator> translator_) :
 	_device(std::move(device_)),
 	_scheduler(scheduler_),
 	_pools(pools_),
-	_store(store_) {}
+	_store(store_),
+	_translator(std::move(translator_)) {
+	assert(_translator != nullptr);
+}
+
+driver::vk::VkResourceTable Executor::recordInto(
+	ref<const engine::render::cmd::RenderCommandBuffer> commands_,
+	ref<engine::accel::AccelCommandBuffer> cmd_
+) {
+	auto target = driver::vk::VkTarget { cmd_ };
+	_translator->record(&commands_, target);
+	return std::move(target.tables);
+}
 
 Executor::~Executor() {
 	for (auto& [key, list] : _buffers) {
@@ -206,7 +218,7 @@ u64 Executor::execute(
 		}
 		commands.end();
 
-		built[at_].emplace(_translator.record(&commands, cmd));
+		built[at_].emplace(recordInto(commands, cmd));
 		buffers[at_] = &cmd;
 		assert(scheduler::thread::self::getIdx() == thread);
 	};
@@ -257,7 +269,7 @@ u64 Executor::execute(
 		}
 		commands.end();
 
-		built.emplace_back().emplace(_translator.record(&commands, cmd));
+		built.emplace_back().emplace(recordInto(commands, cmd));
 		buffers.push_back(&cmd);
 		assert(scheduler::thread::self::getIdx() == thread);
 	}
@@ -296,7 +308,7 @@ u64 Executor::execute(
 			commands.begin();
 			emitSet(commands, set);
 			commands.end();
-			built.emplace_back().emplace(_translator.record(&commands, cmd));
+			built.emplace_back().emplace(recordInto(commands, cmd));
 			assert(scheduler::thread::self::getIdx() == thread);
 			fresh.emplace_back(backing.resource, &cmd);
 		}

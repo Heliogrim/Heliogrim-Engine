@@ -30,7 +30,7 @@ namespace hg::engine::render::cmd {
             _primitiveOffset(primitiveOffset_),
             _indexedPrimitive(indexedPrimitive_) {}
 
-        constexpr ~DrawMeshRCmd() noexcept override = default;
+        constexpr ~DrawMeshRCmd() noexcept = default;
 
     private:
     public:
@@ -41,10 +41,5 @@ namespace hg::engine::render::cmd {
         const u32 _primitiveOffset;
         const bool _indexedPrimitive;
 
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
     };
 }

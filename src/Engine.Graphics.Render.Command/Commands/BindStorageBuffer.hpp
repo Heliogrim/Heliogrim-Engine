@@ -23,17 +23,12 @@ namespace hg::engine::render::cmd {
             _symbolId(std::move(symbolId_)),
             _storageView(std::move(storageView_)) {}
 
-        constexpr ~BindStorageBufferRCmd() noexcept override = default;
+        constexpr ~BindStorageBufferRCmd() noexcept = default;
 
     private:
     public:
         const accel::lang::SymbolId _symbolId;
         const nmpt<const graphics::StorageBufferView> _storageView;
 
-    public:
-        void operator()(
-            ptr<RenderCommandTranslator::State> state_,
-            ptr<RenderCommandTranslator> translator_
-        ) const noexcept override;
     };
 }
