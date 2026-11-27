@@ -34,4 +34,23 @@ namespace hg::engine::render::cmd {
         BindPipelineFeatureSet featureSet;
 
     };
+
+    /** Binds a pipeline the caller keeps alive until the command buffer is consumed. */
+    class BindPipelineRefRCmd :
+        public RenderCommand {
+    public:
+        using this_type = BindPipelineRefRCmd;
+
+    public:
+        constexpr BindPipelineRefRCmd(
+            nmpt<const accel::AccelerationPipeline> pipeline_,
+            const BindPipelineFeatureSet featureSet_
+        ) noexcept :
+            pipeline(pipeline_),
+            featureSet(featureSet_) {}
+
+    public:
+        nmpt<const accel::AccelerationPipeline> pipeline;
+        BindPipelineFeatureSet featureSet;
+    };
 }

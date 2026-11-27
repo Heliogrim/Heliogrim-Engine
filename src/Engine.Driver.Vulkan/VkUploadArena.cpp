@@ -101,7 +101,7 @@ VkUploadSlice VkUploadArena::allocate(const u64 size_, const u64 alignment_) {
 		const auto offset = (chunk.used + align - 1uLL) & ~(align - 1uLL);
 		if (offset + size_ <= chunk.size) {
 			chunk.used = offset + size_;
-			return { chunk.buffer, offset, chunk.mapped + offset };
+			return { chunk.buffer, offset, size_, chunk.mapped + offset };
 		}
 	}
 
@@ -109,7 +109,7 @@ VkUploadSlice VkUploadArena::allocate(const u64 size_, const u64 alignment_) {
 	_current = _chunks.size() - 1uz;
 	auto& chunk = _chunks.back();
 	chunk.used = size_;
-	return { chunk.buffer, 0uLL, chunk.mapped };
+	return { chunk.buffer, 0uLL, size_, chunk.mapped };
 }
 
 void VkUploadArena::reset() noexcept {

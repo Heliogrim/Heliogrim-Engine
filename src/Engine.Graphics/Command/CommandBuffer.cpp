@@ -79,6 +79,10 @@ void CommandBuffer::bindDescriptor(const Vector<vk::DescriptorSet>& descriptors_
 	);
 }
 
+void CommandBuffer::pushConstants(const vk::ShaderStageFlags stages_, const u32 offset_, const u32 size_, const void* data_) {
+	_vkCmd.pushConstants(_pipelineLayout, stages_, offset_, size_, data_);
+}
+
 void CommandBuffer::bindDescriptor(const u32 id_, cref<vk::DescriptorSet> descriptor_) {
 
 	_vkCmd.bindDescriptorSets(

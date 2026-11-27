@@ -8,6 +8,9 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Accel.Lang;
 import Engine.Asserts;
+import Engine.Graphics.RenderGraph;
+import Engine.Graphics.Types;
+import std;
 #endif
 
 namespace hg::engine::render::cmd {
@@ -70,6 +73,9 @@ namespace hg::engine::render::cmd {
 		void bindGraphicsPipeline(
 			mref<smr<const accel::GraphicsPipeline>> pipeline_
 		) noexcept override;
+
+		/** Non-owning bind; the pipeline must outlive the recorded stream. */
+		void bindPipeline(nmpt<const accel::AccelerationPipeline> pipeline_) noexcept;
 
 	public:
 		void bindStaticMesh(
@@ -221,6 +227,22 @@ namespace hg::engine::render::cmd {
 		void lambda(
 			mref<std::function<void(ref<accel::AccelCommandBuffer>)>> lambda_
 		) noexcept override;
+
+	public:
+		/** Graph-handle bindings: resolved when the translator records, never by the pass body. */
+		void bindImage(accel::lang::SymbolId symbolId_, graph::ResourceView view_) noexcept;
+
+		void bindBuffer(accel::lang::SymbolId symbolId_, graph::ResourceHandle buffer_, u64 offset_, u64 size_) noexcept;
+
+		void bindSampler(accel::lang::SymbolId symbolId_, ref<const graphics::SamplerDesc> desc_) noexcept;
+
+		/** Copies the bytes into the command arena; at most 4 KiB. */
+		void bindUniformData(accel::lang::SymbolId symbolId_, std::span<const std::byte> data_) noexcept;
+
+		void pushConstants(u32 offset_, std::span<const std::byte> data_) noexcept;
+
+		/** Image to buffer, tightly packed. */
+		void copy(graph::ResourceView src_, graph::ResourceHandle dstBuffer_, u32 width_, u32 height_, u32 depth_ = 1u) noexcept;
 
 	public:
 		void attach(

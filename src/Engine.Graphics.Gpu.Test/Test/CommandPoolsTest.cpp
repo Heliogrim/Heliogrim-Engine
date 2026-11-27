@@ -183,9 +183,19 @@ TEST_F(CommandPoolsGpu, PassBodyRecordsThroughTranslatorOverload) {
 	engine::accel::AccelCommandBuffer cmd { pool.make() };
 	// The recorded Begin/End commands open and close the buffer; it must not be begun beforehand.
 	auto translator = make_uptr<driver::vk::VkRCmdTranslator>();
-	auto target = driver::vk::VkTarget { cmd };
+	struct NoResolver final :
+		driver::vk::VkGraphResolver {
+		VkImage image(const engine::render::graph::ResourceHandle) const override { throw std::runtime_error("unused"); }
+
+		VkImageView view(ref<const engine::render::graph::ResourceView>) const override { throw std::runtime_error("unused"); }
+
+		VkBuffer buffer(const engine::render::graph::ResourceHandle) const override { throw std::runtime_error("unused"); }
+	};
+	const auto resolver = NoResolver {};
+	auto descriptors = driver::vk::VkDescriptorArena { device()->vkDevice() };
+	auto uploads = driver::vk::VkUploadArena { device()->vkPhysicalDevice(), device()->vkDevice() };
+	auto target = driver::vk::VkTarget { cmd, resolver, descriptors, uploads, *device() };
 	translator->record(&commands, target);
-	auto& table = target.tables;
 
 	const auto queue = device()->graphicsQueue();
 	const auto infos = std::array { vk::CommandBufferSubmitInfo { cmd.vkCommandBuffer() } };

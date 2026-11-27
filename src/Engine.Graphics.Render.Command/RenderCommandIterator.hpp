@@ -3,11 +3,18 @@
 #include <cassert>
 
 #include "RenderCommand.hpp"
+#include "RenderCommandVisitSwitch.hpp"
 #include "Commands/AttachResource.hpp"
 #include "Commands/Begin.hpp"
 #include "Commands/BeginAccelerationPass.hpp"
 #include "Commands/BeginSubPass.hpp"
+#include "Commands/BindBuffer.hpp"
+#include "Commands/BindImage.hpp"
 #include "Commands/BindIndexBuffer.hpp"
+#include "Commands/BindSampler.hpp"
+#include "Commands/BindUniformData.hpp"
+#include "Commands/Copy.hpp"
+#include "Commands/PushConstants.hpp"
 #include "Commands/BindPipeline.hpp"
 #include "Commands/BindResourceTable.hpp"
 #include "Commands/BindSkeletalMesh.hpp"
@@ -128,49 +135,8 @@ namespace hg::engine::render::cmd {
     /** Dispatches on `kind` without virtual calls; a fixed switch, so the jump table survives large callbacks. */
     template <typename Fn_>
     decltype(auto) visit(const RenderCommand& cmd_, Fn_&& fn_) {
-        static_assert(CommandSet::size <= 32uz);
+        static_assert(CommandSet::size <= 40uz);
         assert(cmd_.kind < CommandSet::size);
-#define HG_RCMD_CASE(I) \
-    case I: \
-        if constexpr (I < CommandSet::size) { \
-            return std::forward<Fn_>(fn_)(static_cast<const CommandSet::at<(I < CommandSet::size ? I : 0)>&>(cmd_)); \
-        } \
-        std::unreachable();
-        switch (cmd_.kind) {
-            HG_RCMD_CASE(0)
-            HG_RCMD_CASE(1)
-            HG_RCMD_CASE(2)
-            HG_RCMD_CASE(3)
-            HG_RCMD_CASE(4)
-            HG_RCMD_CASE(5)
-            HG_RCMD_CASE(6)
-            HG_RCMD_CASE(7)
-            HG_RCMD_CASE(8)
-            HG_RCMD_CASE(9)
-            HG_RCMD_CASE(10)
-            HG_RCMD_CASE(11)
-            HG_RCMD_CASE(12)
-            HG_RCMD_CASE(13)
-            HG_RCMD_CASE(14)
-            HG_RCMD_CASE(15)
-            HG_RCMD_CASE(16)
-            HG_RCMD_CASE(17)
-            HG_RCMD_CASE(18)
-            HG_RCMD_CASE(19)
-            HG_RCMD_CASE(20)
-            HG_RCMD_CASE(21)
-            HG_RCMD_CASE(22)
-            HG_RCMD_CASE(23)
-            HG_RCMD_CASE(24)
-            HG_RCMD_CASE(25)
-            HG_RCMD_CASE(26)
-            HG_RCMD_CASE(27)
-            HG_RCMD_CASE(28)
-            HG_RCMD_CASE(29)
-            HG_RCMD_CASE(30)
-            HG_RCMD_CASE(31)
-            default: std::unreachable();
-        }
-#undef HG_RCMD_CASE
+HG_RCMD_VISIT_SWITCH
     }
 }

@@ -60,6 +60,8 @@ namespace hg::engine::graphics {
 
 		void bindDescriptor(const u32 id_, cref<vk::DescriptorSet> descriptor_);
 
+		void pushConstants(vk::ShaderStageFlags stages_, u32 offset_, u32 size_, const void* data_);
+
 		/**
 		 * Bind index buffer
 		 *

@@ -11,6 +11,7 @@ namespace hg::driver::vk {
 	struct VkUploadSlice {
 		VkBuffer buffer;
 		u64 offset;
+		u64 size;
 		ptr<void> mapped;
 	};
 
@@ -56,6 +57,8 @@ namespace hg::driver::vk {
 		void addChunk(const u64 size_);
 
 	public:
+		[[nodiscard]] u64 minAlignment() const noexcept { return _minAlignment; }
+
 		[[nodiscard]] VkUploadSlice allocate(const u64 size_, const u64 alignment_);
 
 		void reset() noexcept;

@@ -46,6 +46,22 @@ namespace hg::engine::render::cmd {
             return tl::make_unexpected(AllocationError {});
         }
 
+        /** Command with `extra_` trailing bytes in the same allocation, zero-initialised by nobody: the caller fills them. */
+        template <typename CommandType_, typename... Args_> requires
+            IsRenderCommand<CommandType_> &&
+            std::is_constructible_v<CommandType_, Args_...>
+        [[nodiscard]] tl::expected<const ptr<CommandType_>, AllocationError> allocateCommandExtra(
+            const size_type extra_,
+            Args_&&... args_
+        ) {
+            if (const auto ar = allocateUnique(sizeof(CommandType_) + extra_)) {
+                auto* const cmd = new(ar)CommandType_(std::forward<Args_>(args_)...);
+                cmd->kind = static_cast<u8>(indexOf<CommandType_, CommandSet>);
+                return cmd;
+            }
+            return tl::make_unexpected(AllocationError {});
+        }
+
         template <typename CommandType_> requires
             IsRenderCommand<std::remove_cvref_t<CommandType_>> &&
             (std::is_move_constructible_v<std::remove_cvref_t<CommandType_>>)

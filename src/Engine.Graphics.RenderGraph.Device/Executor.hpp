@@ -46,6 +46,8 @@ namespace hg::engine::render::graph {
 		struct BufferList {
 			std::deque<engine::accel::AccelCommandBuffer> all;
 			u32 used = 0uL;
+			uptr<driver::vk::VkDescriptorArena> desc;
+			uptr<driver::vk::VkUploadArena> upload;
 		};
 
 		struct SlotState {
@@ -53,7 +55,6 @@ namespace hg::engine::render::graph {
 			bool pending = false;
 			/* a prologue is in flight without a timeline value: `retire` must drain the queue before it resets the pool */
 			bool orphaned = false;
-			Vector<driver::vk::VkResourceTable> tables;
 		};
 
 	private:
@@ -68,9 +69,13 @@ namespace hg::engine::render::graph {
 		std::map<u32, SlotState> _slots;
 
 	private:
-		[[nodiscard]] driver::vk::VkResourceTable recordInto(
+		void recordInto(
 			ref<const engine::render::cmd::RenderCommandBuffer> commands_,
-			ref<engine::accel::AccelCommandBuffer> cmd_
+			ref<engine::accel::AccelCommandBuffer> cmd_,
+			u32 slot_,
+			u64 thread_,
+			ref<const driver::vk::VkGraphResolver> resolver_,
+			StringView passName_ = {}
 		);
 
 		[[nodiscard]] ref<engine::accel::AccelCommandBuffer> take(u32 slot_, u64 thread_, ref<graphics::CommandPool> pool_);
