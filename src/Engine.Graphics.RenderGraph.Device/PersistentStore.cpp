@@ -177,6 +177,7 @@ PersistentStore::History PersistentStore::history(
 }
 
 void PersistentStore::drop(ref<PersistentResource> entry_) {
+	entry_.views.reset();
 	_sizes.destroy(entry_.resource);
 	_pool.release(entry_.block);
 	--_live;
@@ -242,6 +243,10 @@ ptr<PersistentResource> PersistentStore::slot(
 	}
 
 	auto& created = _entries.emplace(key, make_uptr<PersistentResource>(_serial++, resource, *block)).first->second;
+	if (const auto* image = std::get_if<ImageDesc>(&desc_); image != nullptr && resource.image) {
+		created->views = make_uptr<ViewCache>(_device, resource.image, *image, target_);
+		created->resource.views = created->views.get();
+	}
 	created->boundOffset = bindOffset;
 	++_live;
 	return created.get();

@@ -82,6 +82,75 @@ namespace {
 	}
 }
 
+ViewCache::ViewCache(sptr<graphics::Device> device_, const vk::Image image_, ref<const ImageDesc> desc_, ref<const TargetExtent> target_) :
+	_device(std::move(device_)),
+	_image(image_),
+	_format(desc_.format),
+	_layers(desc_.layers),
+	_mips(desc_.mips),
+	_volume(resolve(desc_.extent, target_).z > 1u) {}
+
+ViewCache::~ViewCache() {
+	for (const auto& [key, view] : _views) {
+		_device->vkDevice().destroyImageView(view);
+	}
+	_destroyed.fetch_add(1u);
+}
+
+u32 ViewCache::destroyedCount() noexcept {
+	return _destroyed.load();
+}
+
+vk::ImageView ViewCache::get(ref<const ResourceView> view_) {
+	if (view_.mips.first >= _mips || view_.layers.first >= _layers) {
+		throw std::invalid_argument("View starts outside the image.");
+	}
+	const auto layerCount = view_.layers.count == Range::remaining ? _layers - view_.layers.first : view_.layers.count;
+	// whole() requests every aspect; a view may only carry the aspects the format has.
+	vk::ImageAspectFlags aspect = view_.aspect;
+	if (not isDepthStencil(_format)) {
+		aspect &= vk::ImageAspectFlagBits::eColor;
+	} else if (_format == vk::Format::eS8Uint) {
+		aspect &= vk::ImageAspectFlagBits::eStencil;
+	} else if (view_.aspect & vk::ImageAspectFlagBits::eColor) {
+		// whole() of a depth+stencil format: depth only, so the view can be sampled
+		aspect &= vk::ImageAspectFlagBits::eDepth;
+	} else {
+		aspect &= vk::ImageAspectFlagBits::eDepth | vk::ImageAspectFlagBits::eStencil;
+	}
+	if (not aspect) {
+		throw std::invalid_argument("View aspect does not exist in the image format.");
+	}
+	const std::array<u32, 5> key {
+		view_.mips.first, view_.mips.count, view_.layers.first, view_.layers.count, static_cast<u32>(static_cast<VkImageAspectFlags>(aspect))
+	};
+	concurrent::SpinLock guard { _lock };
+	if (const auto found = _views.find(key); found != _views.end()) {
+		return found->second;
+	}
+	const vk::ImageViewCreateInfo info {
+		{},
+		_image,
+		_volume ? vk::ImageViewType::e3D : (layerCount == 1uL ? vk::ImageViewType::e2D : vk::ImageViewType::e2DArray),
+		_format,
+		vk::ComponentMapping {},
+		vk::ImageSubresourceRange {
+			aspect,
+			view_.mips.first,
+			view_.mips.count == Range::remaining ? _mips - view_.mips.first : view_.mips.count,
+			view_.layers.first,
+			layerCount
+		}
+	};
+	const auto created = _device->vkDevice().createImageView(info);
+	try {
+		return _views.emplace(key, created).first->second;
+	} catch (...) {
+		_device->vkDevice().destroyImageView(created);
+		throw;
+	}
+}
+
 DeviceSizeQuery::DeviceSizeQuery(sptr<graphics::Device> device_, SceneCounts counts_) :
 	_device(std::move(device_)),
 	_counts(std::move(counts_)) {}

@@ -93,14 +93,15 @@ namespace hg::test::gpu {
 			ref<driver::vk::VkTimeline> timeline_,
 			const std::span<const u32> selection_,
 			const std::span<const ptr<rg::PassBody>> bodies_,
-			const std::span<const ptr<const rg::PersistentResource>> written_ = {}
+			const std::span<const ptr<const rg::PersistentResource>> written_ = {},
+			const std::span<const nmpt<const engine::accel::AccelerationPipeline>> pipelines_ = {}
 		) {
 			std::atomic<u32> done { 0uL };
 			std::atomic<bool> threw { false };
 			onFiber(
 				[&] {
 					try {
-						const auto value = executor_.execute(compiled_, state_, 0uL, selection_, bodies_, timeline_, 0uLL, written_);
+						const auto value = executor_.execute(compiled_, state_, 0uL, selection_, bodies_, timeline_, 0uLL, written_, {}, {}, {}, pipelines_);
 						timeline_.waitable(value)->wait();
 					} catch (const std::exception&) {
 						threw = true;

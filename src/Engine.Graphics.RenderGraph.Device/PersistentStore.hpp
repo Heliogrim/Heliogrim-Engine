@@ -37,6 +37,9 @@ namespace hg::engine::render::graph {
 
 		/* the frame that last acquired it; only tracked for identity-scoped entries */
 		u64 lastUsed = 0uLL;
+
+		/* views of `resource.image`, created lazily; a replaced allocation brings its own */
+		uptr<ViewCache> views {};
 	};
 
 	/**

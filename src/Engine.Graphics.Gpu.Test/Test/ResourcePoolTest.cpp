@@ -183,8 +183,9 @@ TEST_F(ResourcePoolGpu, DescriptionChangeAllocatesFreshPersistent) {
 	const ResourceDesc before = smallImage(vk::Format::eR8G8B8A8Unorm);
 	const ResourceDesc after = smallImage(vk::Format::eR16G16B16A16Sfloat);
 
-	const auto old = *store.acquire("lut", PersistentStore::deviceScope, before, target);
-	const auto serial = old.serial;
+	const auto& live = *store.acquire("lut", PersistentStore::deviceScope, before, target);
+	const auto serial = live.serial;
+	const auto oldBlock = live.block;
 	DeviceSizeQuery sizes { device(), [](StringView) { return 0uLL; } };
 	const auto need = sizes.of(before, target);
 	const auto changed = store.acquire("lut", PersistentStore::deviceScope, after, target);
@@ -194,9 +195,9 @@ TEST_F(ResourcePoolGpu, DescriptionChangeAllocatesFreshPersistent) {
 
 	EXPECT_NE(changed->serial, serial);
 	// The old block went back to the pool: a request of its class gets it again.
-	const auto again = pool.acquireBlock(old.block.block.size, 1uLL, need.memoryTypeBits);
+	const auto again = pool.acquireBlock(oldBlock.block.size, 1uLL, need.memoryTypeBits);
 	ASSERT_TRUE(again.has_value());
-	EXPECT_EQ(again->block.token, old.block.block.token);
+	EXPECT_EQ(again->block.token, oldBlock.block.token);
 	pool.release(*again);
 	EXPECT_EQ(store.acquire("lut", PersistentStore::deviceScope, after, target), changed);
 }
