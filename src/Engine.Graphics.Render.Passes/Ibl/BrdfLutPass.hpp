@@ -22,6 +22,9 @@ namespace hg::engine::render::graph {
 	/** The legacy `brdf/brdfLut.gen.*.asl` stages as one effect; `reader_` resolves their includes and, by name, the stages themselves. */
 	[[nodiscard]] EffectRef makeBrdfLutEffect(ref<const ShaderReader> reader_);
 
+	/** Two stages of the legacy `brdf/` shaders as one effect, empty when a stage is missing or does not parse. */
+	[[nodiscard]] EffectRef makeBrdfEffect(ref<const ShaderReader> reader_, StringView name_, StringView vs_, StringView fs_);
+
 	/** Draws the LUT quad into the resource bound through its handle. */
 	class BrdfLutPass final :
 		public PassBody {
