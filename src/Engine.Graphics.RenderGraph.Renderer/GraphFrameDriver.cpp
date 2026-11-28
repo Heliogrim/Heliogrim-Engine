@@ -4,6 +4,9 @@
 
 import Engine.Accel.Compile;
 import Engine.Accel.Storage;
+import Engine.Async;
+import Engine.Logging;
+import Engine.Scheduler;
 import std;
 
 using namespace hg::engine::render::graph;
@@ -14,21 +17,57 @@ using namespace hg;
 namespace {
 	/** One backend and cache shared by every renderer a `makeGraphRenderers` call makes. */
 	struct SharedPipelines {
-		accel::VkPipelineBackend backend {};
-		/** T1a store; empty until a later task loads it from disk. */
-		accel::ArtifactStore artifacts {};
-		uptr<accel::PipelineCache> cache;
+		SharedPipelines(ref<Scheduler> scheduler_, std::filesystem::path cacheDir_) :
+			files(std::move(cacheDir_)),
+			cache(make_uptr<accel::PipelineCache>(scheduler_, backend, artifacts)) {
+			auto promise = make_sptr<Promise<void>>();
+			cache->attachLoad(promise->future());
 
-		explicit SharedPipelines(ref<Scheduler> scheduler_) :
-			cache(make_uptr<accel::PipelineCache>(scheduler_, backend, artifacts)) {}
+			scheduler_.execResolved(
+				scheduler::task::make_task(
+					[this, promise] {
+						try {
+							// the artifact store needs no device; without one the name is empty and only the driver blob is skipped
+							const auto name = backend.driverFileName();
+							Vector<u8> blob {};
+							files.load(artifacts, blob, name);
+							if (not name.empty()) {
+								backend.seed(std::move(blob));
+							}
+						} catch (...) {
+							// a cold start is fine; the waiters below must still be released
+							Logger::warn("Failed to load the pipeline cache; starting cold.");
+						}
 
-		~SharedPipelines() {
-			// the cache dtor drains in-flight compiles; only then may the driver cache go
-			cache.reset();
-			backend.release();
+						promise->resolve();
+						loadDone.set();
+					},
+					scheduler::Lane::eBackground
+				)
+			);
 		}
 
 		// the cache dtor parks on a scheduler::Signal, so it is safe on a fiber but needs the scheduler still running
+		~SharedPipelines() {
+			// the cache dtor drains in-flight compiles; only then may the driver cache go
+			cache.reset();
+			loadDone.wait();
+
+			// Teardown order: Graphics::destroy (Graphics.cpp:257, via EditorEngine::shutdown on a fiber) drops the drivers
+			// after the queues are idle and before _device->destroy(), with the scheduler still running.
+			// shortcut: saved at renderer teardown only, no level-unload hook reaches the renderer; add a save there when one exists
+			// without a device the name is empty: the artifact store still saves, the driver blob is skipped
+			files.save(artifacts, backend.initialised() ? backend.driverBlob() : Vector<u8> {}, backend.driverFileName());
+			backend.release();
+		}
+
+		accel::VkPipelineBackend backend {};
+		/** T1a store; filled by the load task before any compile reads it. */
+		accel::ArtifactStore artifacts {};
+		accel::PipelineCacheFiles files;
+		/** Set as the load task's last touch of this object. */
+		scheduler::Signal loadDone {};
+		uptr<accel::PipelineCache> cache;
 	};
 
 	[[nodiscard]] smr<FrameDriver> makeOwning(const StringView name_, sptr<graphics::Device> device_, const ref<Scheduler> scheduler_, sptr<SharedPipelines> pipelines_);
@@ -64,15 +103,21 @@ void GraphFrameDriver::release(const u64 targetKey_) {
 
 Vector<std::pair<StringView, smr<FrameDriver>>> hg::engine::render::graph::makeGraphRenderers(
 	sptr<graphics::Device> device_,
-	ref<Scheduler> scheduler_
+	ref<Scheduler> scheduler_,
+	std::filesystem::path cacheDir_
 ) {
 	// shortcut: no effect blocks are registered before the scene blocks of Tasks 14-15, so these drivers compile an empty graph
 	Vector<std::pair<StringView, smr<FrameDriver>>> result {};
-	const auto pipelines = std::make_shared<SharedPipelines>(scheduler_);
+	const auto pipelines = make_sptr<SharedPipelines>(scheduler_, std::move(cacheDir_));
+
 	for (const auto name : { "Scene-Renderer"sv, "Editor-Viewport-Renderer"sv }) {
 		result.emplace_back(name, makeOwning(name, device_, scheduler_, pipelines));
 	}
 	return result;
+}
+
+Vector<std::pair<StringView, smr<FrameDriver>>> hg::engine::render::graph::makeGraphRenderers(sptr<graphics::Device> device_, ref<Scheduler> scheduler_) {
+	return makeGraphRenderers(std::move(device_), scheduler_, accel::defaultPipelineCacheDir());
 }
 
 /**/

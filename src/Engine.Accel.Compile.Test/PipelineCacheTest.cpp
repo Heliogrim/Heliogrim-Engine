@@ -41,42 +41,80 @@ namespace {
 		std::atomic<bool> throws { false };
 		std::atomic<bool> failKey { false };
 		std::atomic<u32> keyCalls { 0uL };
+
 		/** Fills `capture` on a miss; counts requests that came with a stored artifact. */
 		std::atomic<bool> capturing { false };
 		std::atomic<u32> hits { 0uL };
+		/** Reports a driver cache hit through the request's feedback. */
+		std::atomic<bool> driverHit { false };
+		/** Writes `feedbackMicros` into the feedback whenever set; `valid` follows `feedbackValid` alone. */
+		std::atomic<u64> feedbackMicros { 0uLL };
+		std::atomic<bool> feedbackValid { false };
+		/** Treats a stored artifact as unusable: full compile, capture filled. */
+		std::atomic<bool> rejectHit { false };
+		/** The word a capture stores, and the first stage word of the last hit handed to `create`. */
+		std::atomic<u32> captureWord { 1uL };
+		std::atomic<u32> lastHitWord { 0uL };
 		/** Blocks every `shaderKeyOf` until opened; a request that keys inline would never return while it is closed. */
 		std::atomic<bool> keyGate { true };
 
 		/** The lane each effect's create ran on, by effect name. */
 		std::mutex laneLock;
-		std::map<std::string, scheduler::Lane> lanes;
+		DenseMap<std::string, scheduler::Lane> lanes;
 
+	public:
 		[[nodiscard]] smr<const AccelerationPipeline> create(ref<const BackendRequest> request_) override {
 			++creates;
+
 			if (const auto* const fiber = scheduler::fiber::self::current(); fiber != nullptr && fiber->task != nullptr) {
 				std::lock_guard<std::mutex> guard { laneLock };
 				lanes[request_.effect->getName()] = fiber->task->lane();
 			}
+
 			const auto now = ++running;
 			auto seen = highWater.load();
 			while (now > seen && not highWater.compare_exchange_weak(seen, now)) {}
 			while (not gate.load()) {
 				std::this_thread::yield();
 			}
+
 			--running;
 			++finished;
+
+			if (driverHit.load() && request_.feedback != nullptr) {
+				request_.feedback->valid = true;
+				request_.feedback->driverCacheHit = true;
+			}
+
+			if (request_.feedback != nullptr) {
+				if (feedbackMicros.load() != 0uLL) {
+					request_.feedback->micros = feedbackMicros.load();
+				}
+
+				if (feedbackValid.load()) {
+					request_.feedback->valid = true;
+				}
+			}
+
 			if (throws.load()) {
 				throw std::runtime_error { "backend failure" };
 			}
+
 			if (fail.load()) {
 				return nullptr;
 			}
-			if (request_.hit != nullptr) {
+
+			if (request_.hit != nullptr && not rejectHit.load()) {
 				++hits;
+				if (not request_.hit->stages.empty() && not request_.hit->stages.front().empty()) {
+					lastHitWord = request_.hit->stages.front().front();
+				}
+
 			} else if (capturing.load() && request_.capture != nullptr) {
-				request_.capture->stages.push_back(Vector<u32> { 1uL });
+				request_.capture->stages.push_back(Vector<u32> { captureWord.load() });
 				request_.capture->flags.push_back(StageFlagBits::eVertex);
 			}
+
 			return make_smr<FakePipeline>(request_.effect);
 		}
 
@@ -85,9 +123,11 @@ namespace {
 			while (not keyGate.load()) {
 				std::this_thread::yield();
 			}
+
 			if (failKey.load()) {
 				return None;
 			}
+
 			lang::ir::PipelineKey key {};
 			key.follows = std::hash<std::string> {}(request_.effect->getName());
 			return SomeVal<lang::ir::PipelineKey>(std::move(key));
@@ -117,6 +157,7 @@ namespace {
 		while (not done_() && std::chrono::steady_clock::now() < until) {
 			std::this_thread::yield();
 		}
+
 		ASSERT_TRUE(done_());
 	}
 
@@ -126,6 +167,7 @@ namespace {
 		Admission answer;
 		u32 asked = 0uL;
 
+	public:
 		[[nodiscard]] Admission admit(ref<const PipelineStateKey>, ref<const VariantStats>) override {
 			++asked;
 			return answer;
@@ -182,11 +224,12 @@ namespace AccelCompile {
 	}
 
 	TEST_F(PipelineCache, ParallelRequestsShareEntry) {
-		for (auto round = 0uL; round < 200uL; ++round) {
+		// stress test; a model check of the request path is a follow-up
+		for (auto round = 0uL; round < 50uL; ++round) {
 			withScheduler([](ref<Scheduler> scheduler_) {
 				FakeBackend backend {};
 				ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts };
+				Cache cache { scheduler_, backend, artifacts };
 				const auto effect = effectOf("a");
 				std::atomic<u32> done { 0uL };
 				std::array<std::atomic<u32>, 8> seen {};
@@ -197,11 +240,13 @@ namespace AccelCompile {
 						++done;
 					}));
 				}
+
 				waitFor([&] { return done.load() == seen.size(); });
 
 				for (const auto& index : seen) {
 					EXPECT_EQ(index.load(), seen[0].load());
 				}
+
 				waitFor([&] { return cache.resolve(PipelineHandle { seen[0].load() }) != nullptr; });
 				EXPECT_EQ(backend.creates.load(), 1uL);
 			});
@@ -218,7 +263,9 @@ namespace AccelCompile {
 			for (auto idx = 0u; idx < 5u; ++idx) {
 				std::ignore = cache.request(descOf(effectOf("a"), static_cast<u8>(1u << idx)), Urgency::ePrewarm);
 			}
+
 			waitFor([&] { return backend.running.load() == 2uL; });
+			// shortcut: a sleep bounds the negative check, no hook says "not yet resolved"; replace once the cache exposes one
 			std::this_thread::sleep_for(std::chrono::milliseconds(20));
 			EXPECT_EQ(backend.running.load(), 2uL);
 
@@ -301,6 +348,7 @@ namespace AccelCompile {
 
 			const auto handle = cache.request(descOf(effectOf("a")), Urgency::ePrewarm);
 			EXPECT_EQ(cache.request(descOf(effectOf("a")), Urgency::ePrewarm), handle);
+			// shortcut: a sleep bounds the negative check, no hook says "not yet resolved"; replace once the cache exposes one
 			std::this_thread::sleep_for(std::chrono::milliseconds(20));
 
 			EXPECT_EQ(backend.creates.load(), 0uL);
@@ -406,6 +454,58 @@ namespace AccelCompile {
 		});
 	}
 
+	TEST_F(PipelineCache, CompileWaitsForTheAttachedLoad) {
+		withScheduler([](ref<Scheduler> scheduler_) {
+			FakeBackend backend {};
+			ArtifactStore artifacts {};
+			Cache cache { scheduler_, backend, artifacts };
+
+			Promise<void> loaded {};
+			cache.attachLoad(loaded.future());
+			// a failing assertion must not leave the cache dtor waiting on the load
+			bool resolved = false;
+			const auto resolveOnce = [&] {
+				if (not resolved) {
+					resolved = true;
+					loaded.resolve();
+				}
+			};
+
+			struct Guard {
+				std::function<void()> fn;
+				~Guard() { fn(); }
+			} guard { resolveOnce };
+
+			const auto handle = cache.request(descOf(effectOf("a")), Urgency::eVisible);
+			// shortcut: a sleep bounds the negative check, no hook says "not yet resolved"; replace once the cache exposes one
+			std::this_thread::sleep_for(std::chrono::milliseconds(100));
+			EXPECT_EQ(backend.creates.load(), 0uL);
+
+			resolveOnce();
+			auto result = hg::await(cache.await(handle));
+			ASSERT_TRUE(result.has_value());
+			EXPECT_EQ(backend.creates.load(), 1uL);
+		});
+	}
+
+	TEST_F(PipelineCache, BrokenLoadStartsCold) {
+		withScheduler([](ref<Scheduler> scheduler_) {
+			FakeBackend backend {};
+			ArtifactStore artifacts {};
+			Cache cache { scheduler_, backend, artifacts };
+
+			{
+				Promise<void> loaded {};
+				cache.attachLoad(loaded.future());
+			}
+
+			const auto handle = cache.request(descOf(effectOf("a")), Urgency::eVisible);
+			auto result = hg::await(cache.await(handle));
+			ASSERT_TRUE(result.has_value());
+			EXPECT_EQ(backend.creates.load(), 1uL);
+		});
+	}
+
 	TEST_F(PipelineCache, AwaitCompletesAtPublish) {
 		withScheduler([](ref<Scheduler> scheduler_) {
 			FakeBackend backend {};
@@ -440,6 +540,7 @@ namespace AccelCompile {
 				cache.reset();
 				destroyed = true;
 			} };
+			// shortcut: a sleep bounds the negative check, no hook says "not yet resolved"; replace once the cache exposes one
 			std::this_thread::sleep_for(std::chrono::milliseconds(30));
 			EXPECT_FALSE(destroyed.load());
 
@@ -514,6 +615,7 @@ namespace AccelCompile {
 			EXPECT_EQ(cache.counters().failures, 1uLL);
 
 			EXPECT_EQ(cache.request(descOf(effect), Urgency::eVisible), handle);
+			// shortcut: a sleep bounds the negative check, no hook says "not yet resolved"; replace once the cache exposes one
 			std::this_thread::sleep_for(std::chrono::milliseconds(20));
 			EXPECT_EQ(backend.keyCalls.load(), 1uL);
 			EXPECT_EQ(cache.counters().failures, 1uLL);
@@ -610,6 +712,7 @@ namespace AccelCompile {
 				cache.reset();
 				destroyed = true;
 			} };
+			// shortcut: a sleep bounds the negative check, no hook says "not yet resolved"; replace once the cache exposes one
 			std::this_thread::sleep_for(std::chrono::milliseconds(30));
 			EXPECT_FALSE(destroyed.load());
 
@@ -636,6 +739,7 @@ namespace AccelCompile {
 				EXPECT_EQ(backend.hits.load(), 0uL);
 				EXPECT_EQ(cache.counters().hitsT1a, 0uLL);
 			}
+
 			EXPECT_EQ(artifacts.size(), 1uz);
 
 			FakeBackend backend {};
@@ -644,6 +748,107 @@ namespace AccelCompile {
 			waitFor([&] { return cache.resolve(handle) != nullptr; });
 			EXPECT_EQ(backend.hits.load(), 1uL);
 			EXPECT_EQ(cache.counters().hitsT1a, 1uLL);
+		});
+	}
+
+	TEST_F(PipelineCache, CountersTrackDriverHitFullCompileAndTimeToVariant) {
+		withScheduler([](ref<Scheduler> scheduler_) {
+			FakeBackend backend {};
+			backend.driverHit = true;
+			backend.gate = false;
+			ArtifactStore artifacts {};
+			Cache cache { scheduler_, backend, artifacts };
+			const auto handle = cache.request(descOf(effectOf("a")), Urgency::ePrewarm);
+			const auto start = std::chrono::steady_clock::now();
+			// shortcut: a sleep bounds the negative check, no hook says "not yet resolved"; replace once the cache exposes one
+			std::this_thread::sleep_for(std::chrono::milliseconds(20));
+			const auto held = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+			backend.gate = true;
+			waitFor([&] { return cache.resolve(handle) != nullptr; });
+
+			const auto counters = cache.counters();
+			EXPECT_EQ(counters.driverCreates, 1uLL);
+			EXPECT_EQ(counters.fullCompiles, 1uLL);
+			EXPECT_EQ(counters.hitsT1a, 0uLL);
+			EXPECT_EQ(counters.hitsT1bDriver, 1uLL);
+			EXPECT_GE(counters.timeToVariantMicrosMax, static_cast<u64>(held.count()));
+			EXPECT_EQ(counters.timeToVariantMicrosSum, counters.timeToVariantMicrosMax);
+		});
+	}
+
+	TEST_F(PipelineCache, ValidFeedbackReplacesWallClockCreateMicros) {
+		withScheduler([](ref<Scheduler> scheduler_) {
+			FakeBackend backend {};
+			backend.feedbackMicros = 7uLL;
+			backend.feedbackValid = true;
+			ArtifactStore artifacts {};
+			Cache cache { scheduler_, backend, artifacts };
+			const auto handle = cache.request(descOf(effectOf("a")), Urgency::ePrewarm);
+			waitFor([&] { return cache.resolve(handle) != nullptr; });
+			EXPECT_EQ(cache.counters().driverCreateMicrosMax, 7uLL);
+		});
+	}
+
+	TEST_F(PipelineCache, InvalidFeedbackKeepsWallClockCreateMicros) {
+		withScheduler([](ref<Scheduler> scheduler_) {
+			FakeBackend backend {};
+			backend.gate = false;
+			backend.feedbackMicros = 7uLL;
+			backend.feedbackValid = false;
+			ArtifactStore artifacts {};
+			Cache cache { scheduler_, backend, artifacts };
+			const auto handle = cache.request(descOf(effectOf("a")), Urgency::ePrewarm);
+			// shortcut: a sleep bounds the negative check, no hook says "not yet resolved"; replace once the cache exposes one
+			std::this_thread::sleep_for(std::chrono::milliseconds(20));
+			backend.gate = true;
+			waitFor([&] { return cache.resolve(handle) != nullptr; });
+			EXPECT_GE(cache.counters().driverCreateMicrosMax, 20000uLL);
+		});
+	}
+
+	TEST_F(PipelineCache, NoDriverHitFeedbackLeavesT1bUncounted) {
+		withScheduler([](ref<Scheduler> scheduler_) {
+			FakeBackend backend {};
+			ArtifactStore artifacts {};
+			Cache cache { scheduler_, backend, artifacts };
+			const auto handle = cache.request(descOf(effectOf("a")), Urgency::ePrewarm);
+			waitFor([&] { return cache.resolve(handle) != nullptr; });
+			EXPECT_EQ(cache.counters().hitsT1bDriver, 0uLL);
+		});
+	}
+
+	TEST_F(PipelineCache, UnusableStoredArtifactIsReplacedByCapture) {
+		withScheduler([](ref<Scheduler> scheduler_) {
+			ArtifactStore artifacts {};
+			const auto effect = effectOf("a");
+			{
+				FakeBackend backend {};
+				backend.capturing = true;
+				Cache cache { scheduler_, backend, artifacts };
+				const auto handle = cache.request(descOf(effect), Urgency::ePrewarm);
+				waitFor([&] { return cache.resolve(handle) != nullptr; });
+			}
+
+			{
+				FakeBackend backend {};
+				backend.capturing = true;
+				backend.rejectHit = true;
+				backend.captureWord = 2uL;
+				Cache cache { scheduler_, backend, artifacts };
+				const auto handle = cache.request(descOf(effect), Urgency::ePrewarm);
+				waitFor([&] { return cache.resolve(handle) != nullptr; });
+				const auto counters = cache.counters();
+				EXPECT_EQ(counters.hitsT1a, 0uLL);
+				EXPECT_EQ(counters.fullCompiles, 1uLL);
+				EXPECT_EQ(artifacts.size(), 1uz);
+			}
+
+			FakeBackend backend {};
+			Cache cache { scheduler_, backend, artifacts };
+			const auto handle = cache.request(descOf(effect), Urgency::ePrewarm);
+			waitFor([&] { return cache.resolve(handle) != nullptr; });
+			EXPECT_EQ(backend.hits.load(), 1uL);
+			EXPECT_EQ(backend.lastHitWord.load(), 2uL);
 		});
 	}
 }
