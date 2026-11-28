@@ -56,7 +56,7 @@ namespace hg::engine::render::graph {
 		vk::Buffer buffer;
 		/* null for a resource the caller imports without views */
 		ptr<ViewCache> views = nullptr;
-		/* buffer size in bytes; 0 when unknown (imports) */
+		/* buffer size in bytes; required for imported buffers (the renderer rejects 0) */
 		u64 size = 0uLL;
 	};
 

@@ -278,6 +278,15 @@ FrameResult GraphRenderer::frame(
 					mismatch("cube flag");
 				}
 			}
+			if (const auto* buffer = std::get_if<BufferDesc>(&resource.desc); buffer != nullptr) {
+				const auto supplied = found->second.resource.size;
+				if (supplied == 0uLL) {
+					throw std::invalid_argument(std::format("Render graph import '{}' is a buffer and must supply its size.", resource.name));
+				}
+				if (buffer->size.mode == SizeRule::Mode::eFixed && supplied < buffer->size.bytes) {
+					throw std::invalid_argument(std::format("Render graph import '{}' is smaller than its declared size.", resource.name));
+				}
+			}
 			external.emplace(static_cast<u32>(index), found->second.resource);
 		}
 	}
