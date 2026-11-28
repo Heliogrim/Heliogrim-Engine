@@ -9,7 +9,13 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Accel.Effect
 		${PROJECT_NAME}::Engine.Accel.Lang
 		${PROJECT_NAME}::Engine.Accel.Storage
+		${PROJECT_NAME}::Engine.ACS
 		${PROJECT_NAME}::Engine.Asserts
+		${PROJECT_NAME}::Engine.Async
+		${PROJECT_NAME}::Engine.Config
+		${PROJECT_NAME}::Engine.Core
+		${PROJECT_NAME}::Engine.Event
+		${PROJECT_NAME}::Engine.Scheduler
 		${PROJECT_NAME}::Engine.Common
 		${PROJECT_NAME}::Engine.Diagnostics
 		${PROJECT_NAME}::Engine.Graphics
