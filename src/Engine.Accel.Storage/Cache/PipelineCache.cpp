@@ -280,8 +280,8 @@ void PipelineCache::run(ref<Entry> entry_) {
 	const auto hitUsed = ok && hit != nullptr && not captured;
 	if (captured) {
 		if (hit != nullptr) {
-			// shortcut: insert keeps the first entry, so an unusable stored artifact stays until Task 11b retire
 			Logger::warn("Stored pipeline artifact for effect '{}' is unusable; compiled in full.", entry_.effect->getName());
+			_artifacts.replace(entry_.key.shaders, hit, std::move(capture));
 		} else {
 			_artifacts.insert(entry_.key.shaders, std::move(capture));
 		}

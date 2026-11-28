@@ -15,7 +15,7 @@ using namespace hg;
 namespace AccelCompile {
 	namespace {
 		[[nodiscard]] PipelineKey keyOf(const u64 mod_) {
-			PipelineKey key {};
+			auto key = PipelineKey {};
 			key.stages.push_back({ mod_, 2uLL, 3uLL });
 			key.stages.push_back({ mod_ + 1uLL, 0uLL, 0uLL });
 			key.follows = 1uLL;
@@ -23,7 +23,7 @@ namespace AccelCompile {
 		}
 
 		[[nodiscard]] InterfaceEntry bindEntry(String id_, const BindClass cls_, const bool input_) {
-			InterfaceEntry entry {};
+			auto entry = InterfaceEntry {};
 			entry.id = std::move(id_);
 			entry.mode = BindMode::eBind;
 			entry.cls = cls_;
@@ -34,7 +34,7 @@ namespace AccelCompile {
 
 		/* vertex + fragment; `seed_` is the second word of the first stage */
 		[[nodiscard]] PipelineArtifact artifactOf(const u32 seed_) {
-			PipelineArtifact artifact {};
+			auto artifact = PipelineArtifact {};
 			/* header, then one OpEntryPoint (4 words) with execution model 0 (vertex) / 4 (fragment) */
 			artifact.stages.push_back({ spirvMagic, seed_, 3uL, 0uL, 0uL, (4uL << 16uL) | 15uL, 0uL, 1uL, 0uL });
 			artifact.stages.push_back({ spirvMagic, seed_, 3uL, 0uL, 0uL, (4uL << 16uL) | 15uL, 4uL, 1uL, 0uL });
@@ -43,21 +43,21 @@ namespace AccelCompile {
 			artifact.layout.push_back({ "scratch", 0uL, 1uL, BindType::eStorageBuffer });
 			artifact.constants.push_back({ StageFlags { StageFlagBits::eVertex }, 0uL, 16uL });
 
-			InterfaceDesc vertex {};
+			auto vertex = InterfaceDesc {};
 			vertex.stage = EntryKind::eVertex;
-			InterfaceEntry position {};
+			auto position = InterfaceEntry {};
 			position.id = "position";
 			position.type.index = 2uL;
 			position.typeName = "vec4";
 			vertex.entries.push_back(std::move(position));
 			artifact.interfaces.push_back(std::move(vertex));
 
-			InterfaceDesc fragment {};
+			auto fragment = InterfaceDesc {};
 			fragment.stage = EntryKind::eFragment;
 			fragment.entries.push_back(bindEntry("albedo", BindClass::eTexture, true));
 			/* written storage buffers are outputs */
 			fragment.entries.push_back(bindEntry("scratch", BindClass::eStorageBuffer, false));
-			InterfaceEntry color {};
+			auto color = InterfaceEntry {};
 			color.id = "color";
 			color.type.index = 4uL;
 			color.input = false;
@@ -82,6 +82,11 @@ namespace AccelCompile {
 			std::memcpy(bytes_.data() + cacheHeaderSize - 4uz, &count_, sizeof(count_));
 		}
 
+		/* the store-level `u32 run` follows the header */
+		void setRun(ref<Vector<u8>> bytes_, const u32 run_) {
+			std::memcpy(bytes_.data() + cacheHeaderSize, &run_, sizeof(run_));
+		}
+
 		template <typename Type_>
 		void append(ref<Vector<u8>> bytes_, const Type_ value_) {
 			writeLe(bytes_, value_);
@@ -95,43 +100,51 @@ namespace AccelCompile {
 		};
 
 		[[nodiscard]] EntryView firstEntry(ref<const Vector<u8>> bytes_) {
-			std::size_t at = cacheHeaderSize;
-			u32 keySize = 0uL;
+			/* header, then the store-level `u32 run` */
+			auto at = std::size_t { cacheHeaderSize + 4uz };
+			auto keySize = 0uL;
 			std::memcpy(&keySize, bytes_.data() + at, 4uz);
 			at += 4uz + keySize;
-			u64 payloadSize = 0uLL;
+			auto payloadSize = 0uLL;
 			std::memcpy(&payloadSize, bytes_.data() + at, 8uz);
 			at += 8uz;
-			return { at, static_cast<std::size_t>(payloadSize), at + static_cast<std::size_t>(payloadSize) };
+			/* `checksumAt` is past the `u32 lastRun, u32 lastDay` stamps, so the entry ends at `checksumAt + 8` */
+			return { at, static_cast<std::size_t>(payloadSize), at + static_cast<std::size_t>(payloadSize) + 8uz };
 		}
 
 		[[nodiscard]] Vector<u8> payloadOf(ref<const PipelineArtifact> artifact_) {
-			ArtifactStore store {};
+			auto store = ArtifactStore {};
 			store.insert(keyOf(1uLL), PipelineArtifact { artifact_ });
 			const auto bytes = store.serialize();
 			const auto view = firstEntry(bytes);
 			return { bytes.begin() + view.payloadAt, bytes.begin() + view.payloadAt + view.payloadSize };
 		}
 
-		/* `u32 keySize, key, u64 payloadSize, payload, u64 checksum` over keySize, key and payload */
-		[[nodiscard]] Vector<u8> entryOf(const u64 mod_, ref<const Vector<u8>> payload_) {
-			Vector<u8> key {};
+		/* `u32 keySize, key, u64 payloadSize, payload, u32 lastRun, u32 lastDay, u64 checksum` over all but the checksum */
+		[[nodiscard]] Vector<u8> entryOf(const u64 mod_, ref<const Vector<u8>> payload_, const u32 lastRun_ = 0uL, const u32 lastDay_ = 0uL) {
+			auto key = Vector<u8> {};
 			writeKeyBytes(keyOf(mod_), key);
 
-			Vector<u8> out {};
+			auto out = Vector<u8> {};
 			append(out, static_cast<u32>(key.size()));
 			out.insert(out.end(), key.begin(), key.end());
 			append(out, static_cast<u64>(payload_.size()));
 			out.insert(out.end(), payload_.begin(), payload_.end());
+			append(out, lastRun_);
+			append(out, lastDay_);
 
-			ContentHasher hasher {};
+			auto hasher = ContentHasher {};
 			hasher.put(static_cast<u32>(key.size()));
 			for (const auto byte : key) {
 				hasher.mix(byte);
 			}
+
 			for (const auto byte : payload_) {
 				hasher.mix(byte);
 			}
+
+			hasher.put(lastRun_);
+			hasher.put(lastDay_);
 			append(out, hasher.value);
 			return out;
 		}
@@ -142,6 +155,7 @@ namespace AccelCompile {
 			for (const auto& entry : entries_) {
 				bytes.insert(bytes.end(), entry.begin(), entry.end());
 			}
+
 			return bytes;
 		}
 
@@ -152,6 +166,7 @@ namespace AccelCompile {
 				entryOf(20uLL, hostile_),
 				entryOf(30uLL, payloadOf(artifactOf(3uL)))
 			};
+
 			return ArtifactStore::load(fileOfEntries(entries), currentFingerprint());
 		}
 
@@ -183,16 +198,17 @@ namespace AccelCompile {
 		}
 
 		[[nodiscard]] Vector<u8> fileOf(const std::span<const u32> mods_) {
-			ArtifactStore store {};
+			auto store = ArtifactStore {};
 			for (const auto mod : mods_) {
 				store.insert(keyOf(mod), artifactOf(mod));
 			}
+
 			return store.serialize();
 		}
 	}
 
 	TEST(ArtifactStore, RoundTrip) {
-		ArtifactStore store {};
+		auto store = ArtifactStore {};
 		store.insert(keyOf(10uLL), artifactOf(1uL));
 		store.insert(keyOf(20uLL), artifactOf(2uL));
 		EXPECT_TRUE(store.dirty());
@@ -202,7 +218,10 @@ namespace AccelCompile {
 
 		EXPECT_FALSE(loaded.dirty());
 		ASSERT_EQ(loaded.size(), 2uz);
-		EXPECT_EQ(loaded.serialize(), bytes);
+		/* the loaded store is the next run, so only the stored run differs */
+		auto expected = bytes;
+		setRun(expected, 1uL);
+		EXPECT_EQ(loaded.serialize(), expected);
 
 		const auto found = loaded.find(keyOf(20uLL));
 		ASSERT_NE(found, nullptr);
@@ -238,9 +257,9 @@ namespace AccelCompile {
 		/* first entry survives; the second claims a payload past the end of the file */
 		const auto first = firstEntry(bytes);
 		const auto secondAt = first.checksumAt + 8uz;
-		u32 keySize = 0uL;
+		auto keySize = 0uL;
 		std::memcpy(&keySize, bytes.data() + secondAt, 4uz);
-		const u64 huge = 0xFFFFFFFFFFFFFFF0uLL;
+		const auto huge = 0xFFFFFFFFFFFFFFF0uLL;
 		std::memcpy(bytes.data() + secondAt + 4uz + keySize, &huge, sizeof(huge));
 
 		const auto loaded = ArtifactStore::load(bytes, currentFingerprint());
@@ -252,7 +271,7 @@ namespace AccelCompile {
 		auto bytes = fileOf(std::array<u32, 3> { 10uL, 20uL, 30uL });
 		const auto first = firstEntry(bytes);
 		const auto secondAt = first.checksumAt + 8uz;
-		u32 keySize = 0uL;
+		auto keySize = 0uL;
 		std::memcpy(&keySize, bytes.data() + secondAt, 4uz);
 		/* flip one payload byte of the second entry */
 		bytes[secondAt + 4uz + keySize + 8uz] ^= u8 { 0xFF };
@@ -275,7 +294,7 @@ namespace AccelCompile {
 
 	TEST(ArtifactStore, KeyCompareRejectsHashTwin) {
 		/* the store compares the full key bytes, never a hash: a different key must miss whatever it hashes to */
-		ArtifactStore store {};
+		auto store = ArtifactStore {};
 		store.insert(keyOf(10uLL), artifactOf(1uL));
 
 		auto twin = keyOf(10uLL);
@@ -286,7 +305,7 @@ namespace AccelCompile {
 
 	TEST(ArtifactStore, MalformedPayloadDropsEntry) {
 		/* the first stage claims 0xFFFFFFFF words in a 4-byte tail */
-		Vector<u8> payload {};
+		auto payload = Vector<u8> {};
 		append(payload, 1uL);
 		append(payload, 0xFFFFFFFFuL);
 		expectMiddleRejected(payload);
@@ -294,7 +313,7 @@ namespace AccelCompile {
 
 	TEST(ArtifactStore, HugeInnerCountRejected) {
 		auto payload = payloadOf(artifactOf(2uL));
-		const u32 huge = 0xFFFFFFFFuL;
+		const auto huge = 0xFFFFFFFFuL;
 		std::memcpy(payload.data(), &huge, sizeof(huge));
 		expectMiddleRejected(payload);
 	}
@@ -377,6 +396,7 @@ namespace AccelCompile {
 			entryOf(10uLL, payloadOf(artifactOf(2uL))),
 			entryOf(30uLL, payloadOf(artifactOf(3uL)))
 		};
+
 		const auto loaded = ArtifactStore::load(fileOfEntries(entries), currentFingerprint());
 
 		ASSERT_EQ(loaded.size(), 2uz);
@@ -386,7 +406,7 @@ namespace AccelCompile {
 	TEST(ArtifactStore, KeySizePastEofDropsRest) {
 		auto bytes = fileOf(std::array<u32, 3> { 10uL, 20uL, 30uL });
 		const auto secondAt = firstEntry(bytes).checksumAt + 8uz;
-		const u32 huge = 0xFFFFFFFFuL;
+		const auto huge = 0xFFFFFFFFuL;
 		std::memcpy(bytes.data() + secondAt, &huge, sizeof(huge));
 
 		const auto loaded = ArtifactStore::load(bytes, currentFingerprint());
@@ -406,7 +426,7 @@ namespace AccelCompile {
 	}
 
 	TEST(ArtifactStore, InsertExistingKeyKeepsFirstAndPointer) {
-		ArtifactStore store {};
+		auto store = ArtifactStore {};
 		store.insert(keyOf(10uLL), artifactOf(1uL));
 		const auto* first = store.find(keyOf(10uLL));
 		store.insert(keyOf(10uLL), artifactOf(2uL));
@@ -420,7 +440,7 @@ namespace AccelCompile {
 	}
 
 	TEST(ArtifactStore, SerializeIfDirtyClearsFlag) {
-		ArtifactStore store {};
+		auto store = ArtifactStore {};
 		EXPECT_FALSE(store.serializeIfDirty().has_value());
 
 		store.insert(keyOf(10uLL), artifactOf(1uL));
@@ -435,11 +455,11 @@ namespace AccelCompile {
 		auto fp = currentFingerprint();
 		fp.accel += 7uL;
 
-		ArtifactStore source {};
+		auto source = ArtifactStore {};
 		source.insert(keyOf(10uLL), artifactOf(1uL));
 		const auto bytes = source.serialize(fp);
 
-		ArtifactStore target {};
+		auto target = ArtifactStore {};
 		target = ArtifactStore::load(bytes, fp);
 		EXPECT_EQ(target.size(), 1uz);
 		EXPECT_EQ(ArtifactStore::load(bytes, currentFingerprint()).size(), 0uz);
@@ -447,7 +467,7 @@ namespace AccelCompile {
 
 	TEST(ArtifactStore, FormatVersion1Rejected) {
 		auto bytes = fileOf(std::array<u32, 2> { 10uL, 20uL });
-		const u32 one = 1uL;
+		const auto one = 1uL;
 		std::memcpy(bytes.data() + 4uz, &one, sizeof(one));
 		EXPECT_EQ(ArtifactStore::load(bytes, currentFingerprint()).size(), 0uz);
 	}
@@ -455,7 +475,7 @@ namespace AccelCompile {
 	TEST(ArtifactStore, HugeAttributeCountRejected) {
 		/* fits guard: 0xFFFFFFFF attributes in an 4-byte tail */
 		auto huge = emptyTailPayload();
-		const u32 count = 0xFFFFFFFFuL;
+		const auto count = 0xFFFFFFFFuL;
 		std::memcpy(huge.data() + huge.size() - 8uz, &count, sizeof(count));
 		expectMiddleRejected(huge);
 
@@ -469,13 +489,14 @@ namespace AccelCompile {
 			append(bounded, 0uL);
 			append(bounded, 109uL);
 		}
+
 		append(bounded, 0uL);
 		expectMiddleRejected(bounded);
 	}
 
 	TEST(ArtifactStore, SpecConstantHugeCountRejected) {
 		auto huge = emptyTailPayload();
-		const u32 count = 0xFFFFFFFFuL;
+		const auto count = 0xFFFFFFFFuL;
 		std::memcpy(huge.data() + huge.size() - 4uz, &count, sizeof(count));
 		expectMiddleRejected(huge);
 	}
@@ -530,7 +551,7 @@ namespace AccelCompile {
 	}
 
 	TEST(ArtifactStore, LayoutWrittenStorageBufferAccepted) {
-		ArtifactStore store {};
+		auto store = ArtifactStore {};
 		store.insert(keyOf(10uLL), artifactOf(1uL));
 		const auto loaded = ArtifactStore::load(store.serialize(), currentFingerprint());
 		ASSERT_EQ(loaded.size(), 1uz);
@@ -555,7 +576,8 @@ namespace AccelCompile {
 			artifact.layout.push_back({ "albedo" + std::to_string(set), set, 0uL, BindType::eTexture });
 			artifact.interfaces.back().entries.push_back(bindEntry("albedo" + std::to_string(set), BindClass::eTexture, true));
 		}
-		ArtifactStore store {};
+
+		auto store = ArtifactStore {};
 		store.insert(keyOf(10uLL), std::move(artifact));
 
 		const auto loaded = ArtifactStore::load(store.serialize(), currentFingerprint());
@@ -659,5 +681,212 @@ namespace AccelCompile {
 	TEST(ArtifactStore, SpecConstantInterfaceMismatchRejected) {
 		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.specConstants.front().id = "other"; });
 		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.specConstants.clear(); });
+	}
+
+	TEST(ArtifactStore, UnusedEntryRetiresAfterMaxRuns) {
+		const auto policy = RetirePolicy { .maxRunsUnused = 3uL, .maxDaysUnused = 1000uL };
+		auto first = ArtifactStore { 100uL };
+		first.setPolicy(policy);
+		first.insert(keyOf(10uLL), artifactOf(1uL));
+		first.insert(keyOf(20uLL), artifactOf(2uL));
+		auto bytes = first.serialize();
+
+		for (auto run = 1uz; run <= 3uz; ++run) {
+			auto store = ArtifactStore::load(bytes, currentFingerprint(), 100uL);
+			store.setPolicy(policy);
+			ASSERT_NE(store.find(keyOf(10uLL)), nullptr);
+			EXPECT_EQ(store.size(), 2uz);
+			const auto saved = store.serializeIfDirty();
+			ASSERT_TRUE(saved.has_value());
+			bytes = *saved;
+		}
+
+		const auto last = ArtifactStore::load(bytes, currentFingerprint(), 100uL);
+		EXPECT_NE(last.find(keyOf(10uLL)), nullptr);
+		EXPECT_EQ(last.find(keyOf(20uLL)), nullptr);
+		EXPECT_EQ(last.size(), 1uz);
+	}
+
+	TEST(ArtifactStore, UnusedEntryRetiresAfterMaxDays) {
+		auto first = ArtifactStore { 100uL };
+		first.insert(keyOf(10uLL), artifactOf(1uL));
+		const auto bytes = first.serialize();
+
+		auto young = ArtifactStore::load(bytes, currentFingerprint(), 129uL);
+		EXPECT_FALSE(young.serializeIfDirty().has_value());
+		EXPECT_EQ(young.size(), 1uz);
+
+		auto old = ArtifactStore::load(bytes, currentFingerprint(), 130uL);
+		const auto saved = old.serializeIfDirty();
+		ASSERT_TRUE(saved.has_value());
+		EXPECT_EQ(ArtifactStore::load(*saved, currentFingerprint(), 130uL).size(), 0uz);
+
+		auto used = ArtifactStore::load(bytes, currentFingerprint(), 130uL);
+		EXPECT_NE(used.find(keyOf(10uLL)), nullptr);
+		EXPECT_EQ(ArtifactStore::load(used.serialize(), currentFingerprint(), 130uL).size(), 1uz);
+	}
+
+	TEST(ArtifactStore, ReplaceKeepsOldPointerValid) {
+		auto store = ArtifactStore {};
+		store.insert(keyOf(10uLL), artifactOf(1uL));
+		const auto* old = store.find(keyOf(10uLL));
+		store.replace(keyOf(10uLL), old, artifactOf(2uL));
+
+		const auto* fresh = store.find(keyOf(10uLL));
+		ASSERT_NE(fresh, nullptr);
+		EXPECT_NE(fresh, old);
+		EXPECT_EQ(old->stages.front()[1], 1uL);
+		EXPECT_EQ(fresh->stages.front()[1], 2uL);
+		EXPECT_EQ(store.size(), 1uz);
+		const auto reloaded = ArtifactStore::load(store.serialize(), currentFingerprint());
+		EXPECT_EQ(reloaded.size(), 1uz);
+		ASSERT_NE(reloaded.find(keyOf(10uLL)), nullptr);
+		EXPECT_EQ(reloaded.find(keyOf(10uLL))->stages.front()[1], 2uL);
+
+		/* `old` is no longer the indexed entry: a late replace is a no-op */
+		store.replace(keyOf(10uLL), old, artifactOf(3uL));
+		EXPECT_EQ(store.find(keyOf(10uLL)), fresh);
+	}
+
+	TEST(ArtifactStore, LoadWithoutUseStaysClean) {
+		auto first = ArtifactStore {};
+		first.insert(keyOf(10uLL), artifactOf(1uL));
+		auto loaded = ArtifactStore::load(first.serialize(), currentFingerprint());
+
+		EXPECT_FALSE(loaded.dirty());
+		EXPECT_FALSE(loaded.serializeIfDirty().has_value());
+		EXPECT_NE(loaded.find(keyOf(10uLL)), nullptr);
+		EXPECT_TRUE(loaded.dirty());
+		EXPECT_TRUE(loaded.serializeIfDirty().has_value());
+
+		EXPECT_NE(loaded.find(keyOf(10uLL)), nullptr);
+		EXPECT_FALSE(loaded.dirty());
+		EXPECT_FALSE(loaded.serializeIfDirty().has_value());
+	}
+
+	TEST(ArtifactStore, FileRunWrapsWithoutLosingUsedEntry) {
+		auto bytes = fileOf(std::array<u32, 1> { 10uL });
+		setRun(bytes, 0xFFFFFFFFuL);
+
+		auto loaded = ArtifactStore::load(bytes, currentFingerprint());
+		ASSERT_EQ(loaded.size(), 1uz);
+		EXPECT_NE(loaded.find(keyOf(10uLL)), nullptr);
+		EXPECT_EQ(ArtifactStore::load(loaded.serialize(), currentFingerprint()).size(), 1uz);
+	}
+
+	TEST(ArtifactStore, StampAheadOfNowIsClampedAndRetires) {
+		const auto policy = RetirePolicy { .maxRunsUnused = 3uL, .maxDaysUnused = 1000uL };
+		const auto payload = payloadOf(artifactOf(1uL));
+		const std::array<Vector<u8>, 2> entries {
+			entryOf(10uLL, payload),
+			entryOf(20uLL, payload, 5000uL, 9000uL)
+		};
+
+		auto bytes = fileOfEntries(entries);
+
+		for (auto run = 1uz; run <= 4uz; ++run) {
+			auto store = ArtifactStore::load(bytes, currentFingerprint(), 100uL);
+			store.setPolicy(policy);
+			ASSERT_NE(store.find(keyOf(10uLL)), nullptr);
+			const auto saved = store.serializeIfDirty();
+			ASSERT_TRUE(saved.has_value());
+			bytes = *saved;
+		}
+
+		const auto last = ArtifactStore::load(bytes, currentFingerprint(), 100uL);
+		EXPECT_NE(last.find(keyOf(10uLL)), nullptr);
+		EXPECT_EQ(last.find(keyOf(20uLL)), nullptr);
+	}
+
+	TEST(ArtifactStore, StampAheadBoundary) {
+		const auto payload = payloadOf(artifactOf(1uL));
+		/* file run 0 loads as run 1: age 0x7FFFFFFF is ancient, 0x80000000 counts as ahead and is clamped */
+		const std::array<Vector<u8>, 2> entries {
+			entryOf(10uLL, payload, 0x80000002uL, 100uL),
+			entryOf(20uLL, payload, 0x80000001uL, 100uL)
+		};
+
+		const auto loaded = ArtifactStore::load(fileOfEntries(entries), currentFingerprint(), 100uL);
+		ASSERT_EQ(loaded.size(), 2uz);
+
+		const auto reloaded = ArtifactStore::load(loaded.serialize(), currentFingerprint(), 100uL);
+		EXPECT_EQ(reloaded.size(), 1uz);
+		EXPECT_EQ(reloaded.find(keyOf(10uLL)), nullptr);
+		EXPECT_NE(reloaded.find(keyOf(20uLL)), nullptr);
+	}
+
+	TEST(CacheFileHeader, RoundTripsAndRejectsDamage) {
+		constexpr std::array<char, 4uz> magic { 'H', 'G', 'T', '1' };
+		constexpr std::array<char, 4uz> other { 'H', 'G', 'T', '2' };
+		const auto fp = currentFingerprint();
+
+		auto bytes = Vector<u8> {};
+		writeCacheHeader(bytes, magic, fp);
+		ASSERT_EQ(bytes.size(), cacheHeaderSize - 4uz);
+		writeLe<u32>(bytes, 7uL);
+		ASSERT_EQ(bytes.size(), cacheHeaderSize);
+
+		{
+			auto in = ByteReader { bytes };
+			const auto version = readCacheHeader(in, magic, fp);
+			ASSERT_TRUE(version.has_value());
+			EXPECT_EQ(*version, 7u);
+			EXPECT_EQ(in.remaining(), 0uz);
+		}
+
+		{
+			auto in = ByteReader { bytes };
+			EXPECT_FALSE(readCacheHeader(in, other, fp).has_value());
+		}
+
+		{
+			auto changed = fp;
+			changed.accel += 1uL;
+			auto in = ByteReader { bytes };
+			EXPECT_FALSE(readCacheHeader(in, magic, changed).has_value());
+		}
+
+		{
+			auto wrongVersion = bytes;
+			wrongVersion[4uz] ^= 0xFFu;
+			auto in = ByteReader { wrongVersion };
+			EXPECT_FALSE(readCacheHeader(in, magic, fp).has_value());
+		}
+
+		for (auto size = 0uz; size < cacheHeaderSize; ++size) {
+			auto in = ByteReader { std::span<const u8> { bytes.data(), size } };
+			EXPECT_FALSE(readCacheHeader(in, magic, fp).has_value()) << size;
+		}
+	}
+
+	TEST(CacheFileHeader, ByteReaderBoundsChecks) {
+		const std::array<u8, 6uz> bytes { 1u, 0u, 0u, 0u, 9u, 9u };
+		auto in = ByteReader { bytes };
+		auto word = 0uL;
+		ASSERT_TRUE(in.read(word));
+		EXPECT_EQ(word, 1uL);
+		EXPECT_EQ(in.remaining(), 2uz);
+		EXPECT_FALSE(in.read(word));
+		EXPECT_EQ(word, 1uL);
+		EXPECT_EQ(in.remaining(), 2uz);
+		EXPECT_FALSE(in.take(3uLL).has_value());
+		EXPECT_FALSE(in.take(~0uLL).has_value());
+		EXPECT_TRUE(in.fits(2uLL, 1uLL));
+		EXPECT_FALSE(in.fits(3uLL, 1uLL));
+		EXPECT_FALSE(in.fits(~0uLL, 2uLL));
+		const auto rest = in.take(2uLL);
+		ASSERT_TRUE(rest.has_value());
+		EXPECT_EQ(rest->size(), 2uz);
+		EXPECT_EQ(in.remaining(), 0uz);
+	}
+
+	TEST(ArtifactStoreDay, CurrentDayIsTodayInDays) {
+		const auto expected = static_cast<u32>(
+			std::chrono::duration_cast<std::chrono::days>(std::chrono::system_clock::now().time_since_epoch()).count()
+		);
+		const auto day = currentDay();
+		EXPECT_GE(day, expected);
+		EXPECT_LE(day, expected + 1uL);
+		EXPECT_GT(day, 20000uL);
 	}
 }
