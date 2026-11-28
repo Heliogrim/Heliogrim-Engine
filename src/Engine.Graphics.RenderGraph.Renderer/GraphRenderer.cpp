@@ -90,10 +90,8 @@ void GraphRenderer::request(ref<const GraphKey> key_, FeatureSet features_, Sett
 								Vector<PipelineHandle> handles(compiled.passes().size());
 								for (auto at = 0uz; at < handles.size(); ++at) {
 									const auto& pass = compiled.graph().declaration.passes[compiled.passes()[at].index];
-									// shortcut: record-time view masks request their pipeline at record time once the pipeline cache exists; until then such passes are skipped
-									if (pass.effect != nullptr && pass.maxViews > 0uL && compiled.passStates()[at].viewMask == 0uL) {
-										IM_CORE_WARNF("Render pass '{}' has a record-time view range and is skipped until the pipeline cache exists.", pass.name);
-									} else if (pass.effect != nullptr) {
+									// a record-time view range has no fixed mask to prewarm; its body asks `PassContext::pipelineFor`
+									if (pass.effect != nullptr && (pass.maxViews == 0uL || compiled.passStates()[at].viewMask != 0uL)) {
 										handles[at] = _gate->prepare(
 											PassPipelineDesc { pass.effect, Specialisation { .features = compiled.graph().features }, compiled.passStates()[at] },
 											Urgency::ePrewarm
@@ -327,9 +325,14 @@ FrameResult GraphRenderer::frame(
 	Vector<bool> skip(compiled.passes().size(), false);
 	Vector<nmpt<const accel::AccelerationPipeline>> pipelines(skip.size(), nullptr);
 	u32 skipped = 0uL;
-	if (const auto source = dynamic_cast<ptr<PipelineSource>>(_gate); source != nullptr) {
+	const auto source = dynamic_cast<ptr<PipelineSource>>(_gate);
+	if (source != nullptr) {
 		for (auto at = 0uz; at < skip.size(); ++at) {
 			const auto& effect = compiled.graph().declaration.passes[compiled.passes()[at].index].effect;
+			const auto& pass = compiled.graph().declaration.passes[compiled.passes()[at].index];
+			if (pass.maxViews > 0uL && compiled.passStates()[at].viewMask == 0uL) {
+				continue;
+			}
 			pipelines[at] = source->resolve(target->handles[at]);
 			skip[at] = effect != nullptr && pipelines[at] == nullptr;
 			skipped += skip[at] ? 1uL : 0uL;
@@ -466,7 +469,10 @@ FrameResult GraphRenderer::frame(
 			const auto found = persistents->find(handle_.index);
 			return found == persistents->end() || _store.isWritten(found->second);
 		},
-		pipelines
+		pipelines,
+		[gate = _gate, source](ref<const PassPipelineDesc> desc_) -> nmpt<const accel::AccelerationPipeline> {
+			return source != nullptr ? source->resolve(gate->prepare(desc_, Urgency::eVisible)) : nullptr;
+		}
 	);
 	recording.value = value;
 	return FrameResult { .rendered = true, .key = compiled.key(), .value = value, .extent = target->extent, .skipped = skipped };

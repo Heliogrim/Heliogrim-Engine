@@ -24,32 +24,44 @@ namespace {
 	}
 
 	// shortcut: usage is the format's supported set, not the declared accesses; upgrade when the extra usage costs memory or bandwidth.
-	vk::ImageUsageFlags usageOf(vk::PhysicalDevice physical_, const vk::Format format_, const vk::SampleCountFlagBits samples_, const bool depth_) {
+	vk::ImageUsageFlags usageOf(
+		const vk::PhysicalDevice physical_,
+		const vk::Format format_,
+		const vk::SampleCountFlagBits samples_,
+		const bool depth_
+	) {
 		const auto features = physical_.getFormatProperties(format_).optimalTilingFeatures;
 		const bool multisample = samples_ != vk::SampleCountFlagBits::e1;
-		vk::ImageUsageFlags usage {};
+		auto usage = vk::ImageUsageFlags {};
 		if (features & vk::FormatFeatureFlagBits::eSampledImage) {
 			usage |= vk::ImageUsageFlagBits::eSampled;
 		}
-		if ((features & vk::FormatFeatureFlagBits::eStorageImage) && (not multisample || physical_.getFeatures().shaderStorageImageMultisample)) {
+
+		if ((features & vk::FormatFeatureFlagBits::eStorageImage) && (not multisample || physical_.getFeatures().
+			shaderStorageImageMultisample)) {
 			usage |= vk::ImageUsageFlagBits::eStorage;
 		}
+
 		if (features & vk::FormatFeatureFlagBits::eTransferSrc) {
 			usage |= vk::ImageUsageFlagBits::eTransferSrc;
 		}
+
 		if (features & vk::FormatFeatureFlagBits::eTransferDst) {
 			usage |= vk::ImageUsageFlagBits::eTransferDst;
 		}
+
 		if (depth_ && (features & vk::FormatFeatureFlagBits::eDepthStencilAttachment)) {
 			usage |= vk::ImageUsageFlagBits::eDepthStencilAttachment;
 		}
+
 		if (not depth_ && (features & vk::FormatFeatureFlagBits::eColorAttachment)) {
 			usage |= vk::ImageUsageFlagBits::eColorAttachment;
 		}
+
 		return usage;
 	}
 
-	vk::ImageCreateInfo imageInfoOf(vk::PhysicalDevice physical_, ref<const ImageDesc> desc_, ref<const TargetExtent> target_) {
+	vk::ImageCreateInfo imageInfoOf(const vk::PhysicalDevice physical_, ref<const ImageDesc> desc_, ref<const TargetExtent> target_) {
 		const auto extent = resolve(desc_.extent, target_);
 		const bool depth = isDepthStencil(desc_.format);
 		return vk::ImageCreateInfo {
@@ -106,6 +118,7 @@ vk::ImageView ViewCache::get(ref<const ResourceView> view_) {
 	if (view_.mips.first >= _mips || view_.layers.first >= _layers) {
 		throw std::invalid_argument("View starts outside the image.");
 	}
+
 	const auto layerCount = view_.layers.count == Range::remaining ? _layers - view_.layers.first : view_.layers.count;
 	// whole() requests every aspect; a view may only carry the aspects the format has.
 	vk::ImageAspectFlags aspect = view_.aspect;
@@ -122,16 +135,20 @@ vk::ImageView ViewCache::get(ref<const ResourceView> view_) {
 	if (not aspect) {
 		throw std::invalid_argument("View aspect does not exist in the image format.");
 	}
+
 	// A mip subset of a cube is an array view, the plain attachment form; validation also accepts a cube-typed attachment view.
 	// shortcut: no sampled cube view of a mip subset of a multi-mip cube, upgrade when a pass needs one.
 	const auto wholeChain = view_.mips.first == 0u && (view_.mips.count == Range::remaining || view_.mips.count == _mips);
-	const std::array<u32, 5> key {
-		view_.mips.first, view_.mips.count, view_.layers.first, view_.layers.count, static_cast<u32>(static_cast<VkImageAspectFlags>(aspect))
+	const auto key = std::array<u32, 5> {
+		view_.mips.first, view_.mips.count, view_.layers.first, view_.layers.count,
+		static_cast<u32>(static_cast<VkImageAspectFlags>(aspect))
 	};
+
 	concurrent::SpinLock guard { _lock };
 	if (const auto found = _views.find(key); found != _views.end()) {
 		return found->second;
 	}
+
 	const vk::ImageViewCreateInfo info {
 		{},
 		_image,

@@ -15,6 +15,7 @@ namespace hg::engine::render::graph {
 	public:
 		using this_type = PassContext;
 		using ValidFn = std::function<bool(ResourceHandle)>;
+		using RequestFn = std::function<nmpt<const accel::AccelerationPipeline>(ref<const PassPipelineDesc>)>;
 
 	public:
 		PassContext(
@@ -24,7 +25,10 @@ namespace hg::engine::render::graph {
 			ref<const accel::FixedState> fixed_,
 			const u32 maxViews_,
 			u64 frame_,
-			ValidFn valid_ = {}
+			ValidFn valid_ = {},
+			EffectRef effect_ = {},
+			Specialisation specialisation_ = {},
+			RequestFn request_ = {}
 		) noexcept;
 
 	private:
@@ -35,6 +39,12 @@ namespace hg::engine::render::graph {
 		u32 _maxViews;
 		u64 _frame;
 		ValidFn _valid;
+		EffectRef _effect;
+		Specialisation _specialisation;
+		RequestFn _request;
+
+		/** The mask of the last `pipelineFor`; `beginRendering` must record with the pipeline it asked for. */
+		mutable u32 _lastMask = ~0u;
 
 	public:
 		/** A persistent resource whose contents a frame wrote since its allocation; transients are always `true`. */
@@ -43,6 +53,12 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] ref<cmd::RenderCommandBuffer> commands() const noexcept;
 
 		[[nodiscard]] nmpt<const accel::AccelerationPipeline> pipeline() const noexcept;
+
+		/**
+		 * The pipeline of this pass for a record-time view mask (`maxViews`), requested at visible urgency.
+		 * Null while it is not ready: the body skips drawing this frame and asks again next frame.
+		 */
+		[[nodiscard]] nmpt<const accel::AccelerationPipeline> pipelineFor(const u32 viewMask_) const;
 
 		/**
 		 * Records `vkCmdBeginRendering` after checking `info_` against the pass declaration: a fixed view mask fills or must

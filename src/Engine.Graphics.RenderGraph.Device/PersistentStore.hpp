@@ -86,6 +86,16 @@ namespace hg::engine::render::graph {
 		~PersistentStore();
 
 	private:
+		struct KeyHash {
+			[[nodiscard]] std::size_t operator()(const std::tuple<String, u64, u64>& key_) const noexcept {
+				auto seed = std::hash<String> {}(std::get<0>(key_));
+				hash::hash_combine(seed, static_cast<std::size_t>(std::get<1>(key_)));
+				hash::hash_combine(seed, static_cast<std::size_t>(std::get<2>(key_)));
+				return seed;
+			}
+		};
+
+	private:
 		sptr<graphics::Device> _device;
 		ref<ResourcePool> _pool;
 		DeviceSizeQuery _sizes;
@@ -95,7 +105,7 @@ namespace hg::engine::render::graph {
 
 		/* guards the entries: the renderer acquires while frames submit and mark writes from other fibers */
 		mutable concurrent::SpinMutex _lock;
-		std::map<std::tuple<String, u64, u64>, uptr<PersistentResource>> _entries;
+		DenseMap<std::tuple<String, u64, u64>, uptr<PersistentResource>, KeyHash> _entries;
 		u64 _writeTick = 0uLL;
 
 		/* replaced device-scoped resources, kept alive for the caller to `discard` */

@@ -30,15 +30,16 @@ bool FrameState::activate(Vector<ResourceHandle> switchedOff_) {
 		return std::ranges::find(_off, handle_) != _off.end();
 	};
 
-	bool backed = true;
+	auto backed = true;
 	for (u32 idx = 0u; idx < _plan.blocks.size(); ++idx) {
-		Vector<ResourceHandle> residents {};
+		auto residents = Vector<ResourceHandle> {};
 		for (const auto& [handle, placement] : _plan.placement) {
 			if (placement.block == idx) {
 				residents.push_back(handle);
 			}
 		}
-		const bool off = not residents.empty() && std::ranges::all_of(residents, isOff);
+
+		const auto off = not residents.empty() && std::ranges::all_of(residents, isOff);
 
 		if (off) {
 			for (const auto handle : residents) {
@@ -48,10 +49,12 @@ bool FrameState::activate(Vector<ResourceHandle> switchedOff_) {
 					_resources.erase(found);
 				}
 			}
+
 			if (_blocks[idx].has_value()) {
 				_pool.release(*_blocks[idx], true);
 				_blocks[idx] = None;
 			}
+
 			continue;
 		}
 
@@ -59,6 +62,7 @@ bool FrameState::activate(Vector<ResourceHandle> switchedOff_) {
 		if (heap.size == 0uLL) {
 			continue;
 		}
+
 		if (not _blocks[idx].has_value()) {
 			_blocks[idx] = _pool.acquireBlock(heap.size, heap.alignment, heap.memoryTypeBits);
 			if (not _blocks[idx].has_value()) {
@@ -71,7 +75,8 @@ bool FrameState::activate(Vector<ResourceHandle> switchedOff_) {
 			if (_resources.contains(handle)) {
 				continue;
 			}
-			DeviceResource resource {};
+
+			auto resource = DeviceResource {};
 			try {
 				resource = _sizes.create(_compiled->graph().declaration.resources[handle.index].desc, _target);
 				const auto offset = _blocks[idx]->block.offset + _plan.placement.at(handle).offset;
@@ -88,9 +93,11 @@ bool FrameState::activate(Vector<ResourceHandle> switchedOff_) {
 				_sizes.destroy(resource);
 				throw;
 			}
+
 			_resources.emplace(handle, resource);
 		}
 	}
+
 	return backed;
 }
 
@@ -130,6 +137,7 @@ Opt<DeviceResource> FrameState::resource(const ResourceHandle handle_) const {
 	if (found == _resources.end()) {
 		return None;
 	}
+
 	return SomeVal<DeviceResource>(found->second);
 }
 
@@ -138,6 +146,7 @@ void FrameState::release() {
 	for (auto& [handle, resource] : _resources) {
 		_sizes.destroy(resource);
 	}
+
 	_resources.clear();
 	for (auto& block : _blocks) {
 		if (block.has_value()) {

@@ -40,7 +40,7 @@ namespace hg::engine::render::graph {
 	private:
 		sptr<graphics::Device> _device;
 		u64 _next = 1uLL;
-		std::unordered_map<u64, uptr<graphics::memory::AllocatedMemory>> _live;
+		DenseMap<u64, uptr<graphics::memory::AllocatedMemory>> _live;
 		std::atomic<u64> _allocations { 0uLL };
 
 	public:

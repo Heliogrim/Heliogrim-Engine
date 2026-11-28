@@ -27,6 +27,17 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] static u32 destroyedCount() noexcept;
 
 	private:
+		struct KeyHash {
+			[[nodiscard]] std::size_t operator()(const std::array<u32, 5>& key_) const noexcept {
+				auto seed = std::size_t { 0uz };
+				for (const auto part : key_) {
+					hash::hash_combine(seed, static_cast<std::size_t>(part));
+				}
+				return seed;
+			}
+		};
+
+	private:
 		sptr<graphics::Device> _device;
 		vk::Image _image;
 		vk::Format _format;
@@ -36,7 +47,7 @@ namespace hg::engine::render::graph {
 		bool _volume;
 		static inline std::atomic_uint32_t _destroyed = 0u;
 		concurrent::SpinMutex _lock;
-		std::map<std::array<u32, 5>, vk::ImageView> _views;
+		DenseMap<std::array<u32, 5>, vk::ImageView, KeyHash> _views;
 
 	public:
 		/** The handle of `view_` is ignored; the cache belongs to one image. */
