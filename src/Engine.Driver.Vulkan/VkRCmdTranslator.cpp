@@ -460,7 +460,7 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BeginRenderingR
 	const auto depth = cmd_.info.depth.has_value() ? convert(cmd_.info.depth.value()) : ::vk::RenderingAttachmentInfo {};
 
 	::vk::RenderingInfo info {
-		::vk::RenderingFlags {}, cmd_.info.area, cmd_.info.layers, 0uL, static_cast<u32>(colors.size()), colors.data(),
+		::vk::RenderingFlags {}, cmd_.info.area, cmd_.info.layers, cmd_.info.viewMask, static_cast<u32>(colors.size()), colors.data(),
 		cmd_.info.depth.has_value() ? &depth : nullptr
 	};
 	active->vkCommandBuffer().beginRendering(info);
