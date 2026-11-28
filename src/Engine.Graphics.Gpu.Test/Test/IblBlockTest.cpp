@@ -7,6 +7,7 @@
 #include "../Harness/ExecutorGpu.hpp"
 #include "../Harness/GpuTest.hpp"
 #include "../Harness/HostBuffer.hpp"
+#include "../Harness/IblHelpers.hpp"
 
 import Engine.Accel.Command;
 import Engine.Accel.Compile;
@@ -34,25 +35,6 @@ using namespace hg::engine::accel;
 
 namespace hg::test::gpu {
 	namespace {
-		[[nodiscard]] Opt<String> readShader(const StringView include_) {
-			const auto base = std::filesystem::path { HG_TEST_SHADER_ROOT }.lexically_normal();
-			const auto name = std::filesystem::path { String { include_ } };
-			const auto candidate = (base / name).lexically_normal();
-			const auto relative = candidate.lexically_relative(base);
-			if (name.is_absolute() || relative.empty() || *relative.begin() == "..") {
-				return None;
-			}
-
-			std::ifstream in { candidate, std::ios::binary };
-			if (not in) {
-				return None;
-			}
-
-			std::stringstream text;
-			text << in.rdbuf();
-			return SomeVal<String>(text.str());
-		}
-
 		/* CPU mirror of brdfLut.gen.fs.asl and shared/math.asl, f32 throughout. */
 		using v3 = std::array<float, 3>;
 
@@ -128,55 +110,6 @@ namespace hg::test::gpu {
 		}
 
 		std::atomic<u32> lutRuns { 0uL };
-
-		class LutCopyBody final :
-			public PassBody {
-		public:
-			ResourceHandle lut;
-			ResourceHandle out;
-
-			LutCopyBody(const ResourceHandle lut_, const ResourceHandle out_) :
-				lut(lut_),
-				out(out_) {}
-
-			void record(ref<PassContext> context_) override {
-				context_.commands().copy(whole(lut), out, brdfLutSize, brdfLutSize, 1u);
-			}
-		};
-
-		/** Declares the LUT through declareBrdfLut and copies it into an imported buffer; blocks cannot read each other's resources. */
-		class LutReadbackBlock final :
-			public EffectBlock {
-		public:
-			EffectRef effect;
-			BrdfLutPass::OnRecord onRecord;
-
-			LutReadbackBlock(EffectRef effect_, BrdfLutPass::OnRecord onRecord_) :
-				effect(std::move(effect_)),
-				onRecord(std::move(onRecord_)) {}
-
-			[[nodiscard]] StringView name() const noexcept override {
-				return "lut-readback";
-			}
-
-			void declare(ref<BlockBuilder> builder_) const override {
-				builder_.provides(feature("sceneView"));
-				const auto lut = declareBrdfLut(builder_, effect, onRecord);
-
-				const SizeRule fixed {
-					.mode = SizeRule::Mode::eFixed, .bytes = static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL, .stride = 0uLL, .countName = {},
-					.capacity = 0uLL, .growth = 1.F
-				};
-				const auto out = builder_.import(
-					"lutReadback", BufferDesc { .size = fixed }, RestingState { vk::ImageLayout::eUndefined, Access::eTransferDst }
-				);
-				builder_.pass("readback", [lut, out] { return makeBody<LutCopyBody>(lut, out); })
-				        .kind(PassKind::eTransfer)
-				        .reads(lut, Access::eTransferSrc)
-				        .writes(out, Access::eTransferDst);
-				builder_.slot(slot("lighting")).contributes(out);
-			}
-		};
 
 		class PrefilterCopyBody final :
 			public PassBody {
@@ -330,10 +263,6 @@ namespace hg::test::gpu {
 			DeviceResource resource {};
 			uptr<ViewCache> views {};
 		};
-
-		TargetExtent extentOf(const u32 size_) {
-			return TargetExtent { .extent = math::uivec3 { size_, size_, 1 } };
-		}
 	}
 
 	class IblGpu :
@@ -348,6 +277,7 @@ namespace hg::test::gpu {
 		uptr<HostBuffer> readback {};
 		EffectRef lutEffect {};
 
+	protected:
 		void SetUp() override {
 			ExecutorGpu::SetUp();
 			lutRuns = 0uL;
@@ -384,13 +314,16 @@ namespace hg::test::gpu {
 				if (not eventually(done, 1uL)) {
 					return false;
 				}
+
 				if (result.rendered && result.skipped == 0uL) {
 					return true;
 				}
+
 				// a failed create never resolves, so waiting out the deadline would only hide it
 				if (cache->counters().failures > 0uLL) {
 					return false;
 				}
+
 				std::this_thread::yield();
 			}
 			return false;
@@ -402,7 +335,7 @@ namespace hg::test::gpu {
 		ASSERT_TRUE(readbackRegistry.add(make_uptr<LutReadbackBlock>(lutEffect, [this] { ++lutRuns; })).has_value());
 		GraphRenderer renderer { makeSceneShape(), readbackRegistry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
 		ImportMap imports {};
-		imports.emplace("lutReadback", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { readback->buffer.buffer }, .size = static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL }, 1uLL });
+		imports.emplace("lutReadback", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { readback->buffer.buffer }, .size = static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL }, 1uLL });
 		ASSERT_TRUE(pump(renderer, 0uLL, imports));
 		device()->vkDevice().waitIdle();
 
@@ -421,6 +354,17 @@ namespace hg::test::gpu {
 		std::println("brdf lut max error: {}", worst);
 		EXPECT_LT(worst, 1e-3F);
 		EXPECT_TRUE(validation().messages().empty());
+		ASSERT_EQ(lutRuns.load(), 1uL);
+	}
+
+	TEST_F(IblGpu, RendersLutThroughCache) {
+		BlockRegistry readbackRegistry {};
+		ASSERT_TRUE(readbackRegistry.add(make_uptr<LutReadbackBlock>(lutEffect, [this] { ++lutRuns; })).has_value());
+		GraphRenderer renderer { makeSceneShape(), readbackRegistry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+		ImportMap imports {};
+		imports.emplace("lutReadback", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { readback->buffer.buffer }, .size = static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL }, 1uLL });
+		ASSERT_TRUE(pump(renderer, 0uLL, imports));
+		device()->vkDevice().waitIdle();
 		ASSERT_EQ(lutRuns.load(), 1uL);
 
 		// Through the cache: every pipeline is resolved by now, so the next frame skips nothing, and one pass desc means one driver create.
@@ -449,7 +393,7 @@ namespace hg::test::gpu {
 			imports.emplace(
 				"lutReadback",
 				ImportedResource {
-					DeviceResource { vk::Image {}, vk::Buffer { readback->buffer.buffer }, .size = static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL }, 1uLL
+					DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { readback->buffer.buffer }, .size = static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL }, 1uLL
 				}
 			);
 			const auto rendered = pump(renderer, 0uLL, imports);
@@ -483,6 +427,7 @@ namespace hg::test::gpu {
 				worst = std::max({ worst, std::abs(halfToFloat(texels[at]) - rx), std::abs(halfToFloat(texels[at + 1]) - ry) });
 			}
 		}
+
 		EXPECT_LT(worst, 1e-3F);
 		EXPECT_TRUE(validation().messages().empty());
 	}
@@ -549,16 +494,20 @@ namespace hg::test::gpu {
 						++done;
 					}
 				);
+
 				if (not eventually(done, 1uL)) {
 					return false;
 				}
+
 				if (result.rendered && result.skipped == 0uL) {
 					return true;
 				}
+
 				// a failed create never resolves, so waiting out the deadline would only hide it
 				if (cache->counters().failures > 0uLL) {
 					return false;
 				}
+
 				std::this_thread::yield();
 			}
 			return false;
@@ -630,7 +579,7 @@ namespace hg::test::gpu {
 		GraphRenderer renderer { makeSceneShape(), local, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
 		ImportMap imports {};
 		imports.emplace("skyEnvironment", ImportedResource { sky.resource, 1uLL });
-		imports.emplace("prefilterReadback", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { out.buffer.buffer }, .size = static_cast<u64>(brdfPrefilterSize) * brdfPrefilterSize * 8uLL * 6uLL }, 1uLL });
+		imports.emplace("prefilterReadback", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { out.buffer.buffer }, .size = static_cast<u64>(brdfPrefilterSize) * brdfPrefilterSize * 8uLL * 6uLL }, 1uLL });
 		ASSERT_TRUE(pump(renderer, 0uLL, imports));
 		device()->vkDevice().waitIdle();
 
@@ -686,6 +635,7 @@ namespace hg::test::gpu {
 					recorded = static_cast<ptr<const engine::render::cmd::BeginRenderingRCmd>>(node.get())->info.viewMask;
 				}
 			}
+
 			return recorded;
 		}
 	}

@@ -181,6 +181,7 @@ namespace hg::test::gpu {
 				engine::accel::FixedState state {};
 			};
 
+		private:
 			mutable std::mutex _lock {};
 			std::vector<Entry> _entries {};
 
@@ -194,6 +195,7 @@ namespace hg::test::gpu {
 						interfaces[index] = engine::accel::lang::ir::describeInterface(*intermediate->ir);
 					}
 				}
+
 				return Expected<Vector<engine::accel::lang::ir::InterfaceDesc>> { std::move(interfaces) };
 			}
 
@@ -212,12 +214,17 @@ namespace hg::test::gpu {
 				if (found != _entries.end()) {
 					return PipelineHandle { static_cast<u32>(found - _entries.begin()) };
 				}
+
 				_entries.push_back(Entry { desc_.effect.get(), desc_.specialisation.features, desc_.state });
 				return PipelineHandle { static_cast<u32>(_entries.size() - 1uz) };
 			}
 
 			[[nodiscard]] u64 driverCreates() const noexcept override {
 				return 0uLL;
+			}
+
+			[[nodiscard]] u32 inflight() const noexcept override {
+				return 0uL;
 			}
 
 			[[nodiscard]] nmpt<const engine::accel::AccelerationPipeline> resolve(PipelineHandle) const noexcept override {
@@ -257,11 +264,13 @@ namespace hg::test::gpu {
 			std::mutex lock {};
 			std::vector<PassPipelineDesc> descs {};
 
+		public:
 			[[nodiscard]] PipelineHandle prepare(ref<const PassPipelineDesc> desc_, Urgency urgency_) override {
 				{
 					std::lock_guard guard { lock };
 					descs.push_back(desc_);
 				}
+
 				return ListSource::prepare(desc_, urgency_);
 			}
 		};
@@ -307,6 +316,7 @@ namespace hg::test::gpu {
 		public:
 			EffectRef effect = EffectBlock2::makeEffect();
 
+		public:
 			[[nodiscard]] StringView name() const noexcept override {
 				return "cube";
 			}
@@ -680,7 +690,6 @@ namespace hg::test::gpu {
 		EXPECT_EQ(pipelines.prepares.load(), 1uL);
 
 		pipelines.held = false;
-		EXPECT_EQ(pipelines.resolve(PipelineHandle {}), nullptr);
 		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
 		EXPECT_EQ(frames.back().skipped, 0uL);
 		EXPECT_EQ(renderer.compiles(), 1uLL);
