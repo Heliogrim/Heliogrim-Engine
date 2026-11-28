@@ -80,13 +80,7 @@ engine::reflow::EventReply InputBindingProvider::invokeOnKeyDown(ref<const engin
 		return EventResponse::eConsumed;
 	}
 
-	const auto module = engine::Engine::getEngine()->getModules().getSubModule(editor::ActionDepKey);
-	if (module == nullptr) {
-		IM_DEBUG_LOG("Captured user input at input binding provider without action handler module present.");
-		return EventResponse::eConsumed;
-	}
-
-	static_cast<ptr<ActionManager>>(module.get())->apply(::hg::move(maybeAction->value()));
+	editor::applyDeferred(::hg::move(maybeAction->value()));
 	return EventResponse::eConsumed;
 }
 

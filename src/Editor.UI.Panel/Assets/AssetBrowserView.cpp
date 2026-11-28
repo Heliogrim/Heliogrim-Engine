@@ -306,15 +306,12 @@ UniquePtr<AssetBrowserView> editor::ui::makeAssetBrowserView(ref<AssetBrowserCon
 					// Own task: the explorer await would otherwise park the input tick, and with it the frame, until the dialog closes.
 					engine::scheduler::exec(
 						[]() {
-							const auto module = engine::Engine::getEngine()->getModules().getSubModule(editor::ActionDepKey);
-							::hg::assertrt(module != nullptr);
-
 							auto action = assets::actions::makeUnknownWithExplorer(engine::storage::FileUrl {});
 							if (not action.has_value()) {
 								return;
 							}
 
-							static_cast<ptr<ActionManager>>(module.get())->apply(::hg::move(action).value());
+							editor::applyDeferred(::hg::move(action).value().into<Action>());
 						}
 					);
 					return true;
