@@ -80,11 +80,3 @@ namespace hg {
 	}
 	 */
 }
-
-namespace std {
-	template <>
-	struct is_integral<::hg::uint128_t> : std::true_type {};
-
-	template <>
-	struct is_unsigned<::hg::uint128_t> : std::true_type {};
-}
