@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ArtifactStore.hpp"
 #include "CacheCounters.hpp"
 #include "PipelineStateKey.hpp"
 #include "VariantPolicy.hpp"
@@ -32,7 +33,7 @@ namespace hg::engine::accel {
 		using Result = nmpt<const AccelerationPipeline>;
 
 	public:
-		PipelineCache(ref<Scheduler> scheduler_, ref<PipelineBackend> backend_, ptr<VariantPolicy> policy_ = nullptr, u32 inflight_ = 2uL);
+		PipelineCache(ref<Scheduler> scheduler_, ref<PipelineBackend> backend_, ref<ArtifactStore> artifacts_, const ptr<VariantPolicy> policy_ = nullptr, const u32 inflight_ = 2uL);
 
 		/** Parks via `scheduler::Signal::wait` (never on an affine thread; Signal asserts) until every started task has finished; queued ones are dropped and their waiters complete with Broken. */
 		~PipelineCache();
@@ -83,6 +84,7 @@ namespace hg::engine::accel {
 	private:
 		ref<Scheduler> _scheduler;
 		ref<PipelineBackend> _backend;
+		ref<ArtifactStore> _artifacts;
 		ptr<VariantPolicy> _policy;
 		u32 _inflight;
 

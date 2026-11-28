@@ -15,10 +15,12 @@ namespace {
 	/** One backend and cache shared by every renderer a `makeGraphRenderers` call makes. */
 	struct SharedPipelines {
 		accel::VkPipelineBackend backend {};
+		/** T1a store; empty until a later task loads it from disk. */
+		accel::ArtifactStore artifacts {};
 		uptr<accel::PipelineCache> cache;
 
 		explicit SharedPipelines(ref<Scheduler> scheduler_) :
-			cache(make_uptr<accel::PipelineCache>(scheduler_, backend)) {}
+			cache(make_uptr<accel::PipelineCache>(scheduler_, backend, artifacts)) {}
 
 		// the cache dtor parks on a scheduler::Signal, so it is safe on a fiber but needs the scheduler still running
 	};
