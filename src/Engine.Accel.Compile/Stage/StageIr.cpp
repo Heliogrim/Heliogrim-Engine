@@ -269,6 +269,43 @@ std::expected<smr<const hg::engine::accel::lang::ir::Resolved>, Diagnostics> hg:
 	return resolved;
 }
 
+std::expected<PipelineKey, Diagnostics> hg::engine::accel::pipelineKeyOf(
+	const std::span<const Intermediate* const> stages_,
+	const std::span<const StageFlagBits> flags_,
+	ref<const EffectProfile> profile_,
+	ref<const EffectSpecification> spec_,
+	const bool exportLast_,
+	std::span<const u8> follows_,
+	const Tier tier_
+) {
+
+	if (stages_.empty()) {
+		return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "pipeline has no stages"));
+	}
+	if (stages_.size() != flags_.size()) {
+		return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "stage and flag counts differ"));
+	}
+
+	PipelineKey key { .tier = tier_ };
+	key.stages.reserve(stages_.size());
+	for (size_t idx = 0uLL; idx < stages_.size(); ++idx) {
+		if (stages_[idx] == nullptr || stages_[idx]->ir == nullptr) {
+			return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "stage has no shader code"));
+		}
+		/* target symbols are the effect's exports: only the effect's last stage is sliced to them */
+		key.stages.emplace_back(
+			stageInputs(*stages_[idx], profile_, spec_, flags_[idx], exportLast_ && idx + 1uLL == stages_.size()).key
+		);
+	}
+
+	/* the layout depends on follows_ (shortcut: 64 stages, never reached) */
+	for (size_t idx = 0uLL; idx < stages_.size() && idx < 64uLL; ++idx) {
+		key.follows |= (idx < follows_.size() && follows_[idx] == 0u) ? 0uLL : (1uLL << idx);
+	}
+
+	return key;
+}
+
 std::expected<Vector<smr<StageDerivat>>, Diagnostics> hg::engine::accel::composePipelineIr(
 	std::span<const Intermediate* const> stages_,
 	std::span<const StageFlagBits> flags_,
@@ -290,22 +327,11 @@ std::expected<Vector<smr<StageDerivat>>, Diagnostics> hg::engine::accel::compose
 	}
 
 	/* a pipeline hit needs only the stage keys: nothing is resolved or checked outside the build path */
-	PipelineKey key { .tier = tier_ };
-	key.stages.reserve(stages_.size());
-	for (size_t idx = 0uLL; idx < stages_.size(); ++idx) {
-		if (stages_[idx] == nullptr || stages_[idx]->ir == nullptr) {
-			return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "stage has no shader code"));
-		}
-		/* target symbols are the effect's exports: only the effect's last stage is sliced to them */
-		key.stages.emplace_back(
-			stageInputs(*stages_[idx], profile_, spec_, flags_[idx], exportLast_ && idx + 1uLL == stages_.size()).key
-		);
+	auto keyed = pipelineKeyOf(stages_, flags_, profile_, spec_, exportLast_, follows_, tier_);
+	if (not keyed.has_value()) {
+		return std::unexpected(std::move(keyed).error());
 	}
-
-	/* the layout depends on follows_ (shortcut: 64 stages, never reached) */
-	for (size_t idx = 0uLL; idx < stages_.size() && idx < 64uLL; ++idx) {
-		key.follows |= (idx < follows_.size() && follows_[idx] == 0u) ? 0uLL : (1uLL << idx);
-	}
+	const auto key = std::move(keyed).value();
 
 	Diagnostics failure {};
 	auto pipeline = layouts_.getOrCreate(
