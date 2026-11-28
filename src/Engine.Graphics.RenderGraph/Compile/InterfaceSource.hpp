@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CompileContext.hpp"
+#include "PipelineDesc.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Accel.Lang;
@@ -24,14 +25,14 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] virtual Vector<String> materialBindingIds(EffectRef effect_) = 0;
 	};
 
-	/** Pipeline readiness of the effects a compiled graph uses; `prepare` is the background step, `ready` never compiles. */
+	/** Pipeline requests of the effects a compiled graph uses; `prepare` is the background step and never runs on the frame. */
 	class PipelineGate {
 	public:
 		virtual ~PipelineGate() = default;
 
-		[[nodiscard]] virtual bool ready(EffectRef effect_, ref<const Specialisation> specialisation_) = 0;
+		/** Called from a scheduler worker after a compile; the handle resolves to null until the pipeline is ready. */
+		[[nodiscard]] virtual PipelineHandle prepare(ref<const PassPipelineDesc> desc_, Urgency urgency_) = 0;
 
-		/** Called from a scheduler worker after a compile; makes the pipeline ready, now or later. */
-		virtual void prepare(EffectRef effect_, ref<const Specialisation> specialisation_) = 0;
+		[[nodiscard]] virtual u64 driverCreates() const noexcept = 0;
 	};
 }

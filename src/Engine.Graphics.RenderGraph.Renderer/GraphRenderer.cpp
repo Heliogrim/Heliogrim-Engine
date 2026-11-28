@@ -85,14 +85,22 @@ void GraphRenderer::request(ref<const GraphKey> key_, FeatureSet features_, Sett
 						if (result.has_value()) {
 							// prepared before it is cached, so a frame never activates a graph whose pipelines were not asked for
 							if (_gate != nullptr) {
-								const Specialisation specialisation { .features = (*result)->graph().features };
-								for (const auto& pass : (*result)->graph().declaration.passes) {
-									if (pass.effect != nullptr) {
-										// shortcut: counts requests, not creations; counts creations once the W13.1 variant cache lands
-										++_pipelineRequests;
-										_gate->prepare(pass.effect, specialisation);
+								const auto& compiled = **result;
+								Vector<PipelineHandle> handles(compiled.passes().size());
+								for (auto at = 0uz; at < handles.size(); ++at) {
+									const auto& pass = compiled.graph().declaration.passes[compiled.passes()[at].index];
+									// shortcut: record-time view masks request their pipeline at record time once the pipeline cache exists; until then such passes are skipped
+									if (pass.effect != nullptr && pass.maxViews > 0uL && compiled.passStates()[at].viewMask == 0uL) {
+										IM_CORE_WARNF("Render pass '{}' has a record-time view range and is skipped until the pipeline cache exists.", pass.name);
+									} else if (pass.effect != nullptr) {
+										handles[at] = _gate->prepare(
+											PassPipelineDesc { pass.effect, Specialisation { .features = compiled.graph().features }, compiled.passStates()[at] },
+											Urgency::ePrewarm
+										);
 									}
 								}
+								concurrent::SpinLock guard { _lock };
+								_handles.insert_or_assign(compiled.key(), std::move(handles));
 							}
 							_cache.insert(*result);
 						} else {
@@ -203,6 +211,11 @@ FrameResult GraphRenderer::frame(
 				bodies.push_back(factory ? factory() : ErasedBody { nullptr, nullptr });
 			}
 			target->bodies = std::move(bodies);
+			{
+				concurrent::SpinLock guard { _lock };
+				const auto found = _handles.find(key);
+				target->handles = found != _handles.end() ? found->second : Vector<PipelineHandle>(ready->passes().size());
+			}
 			target->state = std::move(next);
 			target->active = Arci<const CompiledGraph> { ready };
 			target->extent = target_.extent;
@@ -302,14 +315,16 @@ FrameResult GraphRenderer::frame(
 		}
 	}
 
-	// a pass whose pipeline is not ready keeps its barriers but its body does not run, and it writes nothing (design 16.4)
+	// resolved once per frame; a pass whose pipeline is not ready keeps its barriers but its body does not run, and it writes nothing (design 16.4)
+	::hg::assertrt(target->handles.size() == compiled.passes().size());
 	Vector<bool> skip(compiled.passes().size(), false);
+	Vector<nmpt<const accel::AccelerationPipeline>> pipelines(skip.size(), nullptr);
 	u32 skipped = 0uL;
-	if (_gate != nullptr) {
-		const Specialisation specialisation { .features = compiled.graph().features };
+	if (const auto source = dynamic_cast<ptr<PipelineSource>>(_gate); source != nullptr) {
 		for (auto at = 0uz; at < skip.size(); ++at) {
 			const auto& effect = compiled.graph().declaration.passes[compiled.passes()[at].index].effect;
-			skip[at] = effect != nullptr && not _gate->ready(effect, specialisation);
+			pipelines[at] = source->resolve(target->handles[at]);
+			skip[at] = effect != nullptr && pipelines[at] == nullptr;
 			skipped += skip[at] ? 1uL : 0uL;
 		}
 	}
@@ -417,17 +432,6 @@ FrameResult GraphRenderer::frame(
 	for (auto at = 0uz; at < bodies.size(); ++at) {
 		if (not skip[at] && target->bodies[at].get() != nullptr) {
 			bodies[at] = dynamic_cast<ptr<PassBody>>(static_cast<ptr<BodyBase>>(target->bodies[at].get()));
-		}
-	}
-	// resolved once per frame after the ready gate; null where the pass is skipped or has no effect
-	Vector<nmpt<const accel::AccelerationPipeline>> pipelines(bodies.size(), nullptr);
-	if (const auto source = dynamic_cast<ptr<PipelineSource>>(_gate); source != nullptr) {
-		const Specialisation specialisation { .features = compiled.graph().features };
-		for (auto at = 0uz; at < pipelines.size(); ++at) {
-			const auto& effect = compiled.graph().declaration.passes[compiled.passes()[at].index].effect;
-			if (bodies[at] != nullptr && effect != nullptr) {
-				pipelines[at] = source->pipeline(effect, specialisation);
-			}
 		}
 	}
 	const auto value = _executor.execute(
@@ -540,7 +544,7 @@ u64 GraphRenderer::compiles() const noexcept {
 GraphCounters GraphRenderer::counters() const noexcept {
 	return GraphCounters {
 		.compiles = _compiles.load(),
-		.pipelineCreations = _pipelineRequests.load(),
+		.pipelineCreations = _gate != nullptr ? _gate->driverCreates() : 0uLL,
 		.allocations = _blocks.allocations() + _store.allocations()
 	};
 }

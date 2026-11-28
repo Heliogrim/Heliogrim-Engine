@@ -56,44 +56,25 @@ namespace hg::test::gpu {
 		class CompilingSource final :
 			public AccelInterfaceSource {
 		public:
-			std::mutex lock {};
-			std::map<const void*, smr<const AccelerationPipeline>> compiled {};
-			/* colour format by effect, the LUT when absent; the cube effects (listed here) render six views */
-			std::map<const void*, vk::Format> formats {};
+			mutable std::mutex lock {};
+			std::map<u32, smr<const AccelerationPipeline>> compiled {};
 
-			void prepare(EffectRef effect_, ref<const Specialisation> specialisation_) override {
-				{
-					std::lock_guard guard { lock };
-					if (not compiled.contains(effect_.get())) {
-						auto profile = make_smr<EffectProfile>(EffectProfile { ._name = "ibl-test-profile", ._definitions = {} });
-						auto spec = make_smr<SimpleEffectSpecification>(Vector<smr<const lang::Symbol>> {});
-						spec->setPassSpec(
-							make_uptr<GraphicsPassSpecification>(
-								GraphicsPassSpecification {
-									.depthCompareOp = DepthCompareOp::eNever,
-									.stencilCompareOp = StencilCompareOp::eNever,
-									.stencilFailOp = StencilOp::eKeep,
-									.stencilPassOp = StencilOp::eKeep,
-									.stencilDepthFailOp = StencilOp::eKeep,
-									.stencilCompareMask = 0ul,
-									.stencilWriteMask = 0ul,
-									.primitiveTopology = PrimitiveTopology::eTriangleList,
-									.pass = {},
-									// shortcut: mask inferred from the cube-format map; take it from the FixedState once prepare receives it (Task 4+)
-									.rendering = SomeVal(DynamicRenderingSpecification { .colorFormats = { formats.contains(effect_.get()) ? formats.at(effect_.get()) : vk::Format::eR16G16Sfloat }, .viewMask = formats.contains(effect_.get()) ? 0x3FuL : 0uL })
-								}
-							)
-						);
-						auto result = makeVkAccCompiler()->compile({ .effect = effect_, .profile = std::move(profile), .spec = std::move(spec) });
-						compiled[effect_.get()] = std::move(result.pipeline);
-					}
+			[[nodiscard]] PipelineHandle prepare(ref<const PassPipelineDesc> desc_, Urgency urgency_) override {
+				const auto handle = AccelInterfaceSource::prepare(desc_, urgency_);
+				std::lock_guard guard { lock };
+				if (not compiled.contains(handle.index)) {
+					auto profile = make_smr<EffectProfile>(EffectProfile { ._name = "ibl-test-profile", ._definitions = {} });
+					auto spec = make_smr<SimpleEffectSpecification>(Vector<smr<const lang::Symbol>> {});
+					spec->setPassSpec(make_uptr<GraphicsPassSpecification>(toVkSpecification(desc_.state)));
+					auto result = makeVkAccCompiler()->compile({ .effect = desc_.effect, .profile = std::move(profile), .spec = std::move(spec) });
+					compiled[handle.index] = std::move(result.pipeline);
 				}
-				AccelInterfaceSource::prepare(effect_, specialisation_);
+				return handle;
 			}
 
-			nmpt<const AccelerationPipeline> pipeline(EffectRef effect_, ref<const Specialisation>) override {
+			[[nodiscard]] nmpt<const AccelerationPipeline> resolve(PipelineHandle handle_) const noexcept override {
 				std::lock_guard guard { lock };
-				const auto found = compiled.find(effect_.get());
+				const auto found = compiled.find(handle_.index);
 				return found == compiled.end() ? nullptr : found->second.get();
 			}
 		};
@@ -488,8 +469,6 @@ namespace hg::test::gpu {
 		const auto irradianceEffect = makeBrdfIrradianceEffect(reader);
 		ASSERT_NE(prefilterEffect, nullptr);
 		ASSERT_NE(irradianceEffect, nullptr);
-		source.formats[prefilterEffect.get()] = vk::Format::eR16G16B16A16Sfloat;
-		source.formats[irradianceEffect.get()] = vk::Format::eR32G32B32A32Sfloat;
 		ASSERT_TRUE(
 			local.add(
 				make_uptr<BrdfIblBlock>(
@@ -548,8 +527,6 @@ namespace hg::test::gpu {
 		const ShaderReader reader { readShader };
 		const auto prefilterEffect = makeBrdfPrefilterEffect(reader);
 		const auto irradianceEffect = makeBrdfIrradianceEffect(reader);
-		source.formats[prefilterEffect.get()] = vk::Format::eR16G16B16A16Sfloat;
-		source.formats[irradianceEffect.get()] = vk::Format::eR32G32B32A32Sfloat;
 		BlockRegistry local {};
 		const auto declared = SkyShape { vk::Format::eR16G16B16A16Sfloat, 1uL, 1uL };
 		ASSERT_TRUE(
@@ -592,7 +569,6 @@ namespace hg::test::gpu {
 		const ShaderReader reader { readShader };
 		const auto prefilterEffect = makeBrdfPrefilterEffect(reader);
 		ASSERT_NE(prefilterEffect, nullptr);
-		source.formats[prefilterEffect.get()] = vk::Format::eR16G16B16A16Sfloat;
 		BlockRegistry local {};
 		ASSERT_TRUE(local.add(make_uptr<PrefilterReadbackBlock>(prefilterEffect)).has_value());
 		const auto out = HostBuffer { device(), static_cast<u64>(brdfPrefilterSize) * brdfPrefilterSize * 8uLL * 6uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
