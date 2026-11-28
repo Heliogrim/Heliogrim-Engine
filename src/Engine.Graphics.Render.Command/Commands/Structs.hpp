@@ -36,6 +36,8 @@ namespace hg::engine::render::cmd {
 		Opt<RenderingAttachment> depth {};
 		vk::Rect2D area;
 		u32 layers = 1uL;
+		/** Multiview: bit i renders view i; when non-zero, Vulkan ignores `layers`. */
+		u32 viewMask = 0uL;
 	};
 
 	/**

@@ -769,6 +769,7 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 			rendering.depthFormat == vk::Format::eUndefined || rendering.stencilFormat == vk::Format::eUndefined
 			|| rendering.depthFormat == rendering.stencilFormat
 		);
+		prci.viewMask = rendering.viewMask;
 		prci.colorAttachmentCount = static_cast<u32>(rendering.colorFormats.size());
 		prci.pColorAttachmentFormats = rendering.colorFormats.data();
 		prci.depthAttachmentFormat = rendering.depthFormat;

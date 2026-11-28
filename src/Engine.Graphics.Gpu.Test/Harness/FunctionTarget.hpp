@@ -22,7 +22,7 @@ namespace hg::test::gpu {
 	 */
 	class FunctionTarget {
 	public:
-		FunctionTarget(ref<const sptr<engine::graphics::Device>> device_, const math::uivec2 extent_);
+		FunctionTarget(ref<const sptr<engine::graphics::Device>> device_, const math::uivec2 extent_, const u32 layers_ = 1uL);
 
 		FunctionTarget(ref<const FunctionTarget>) = delete;
 
@@ -34,12 +34,14 @@ namespace hg::test::gpu {
 	private:
 		sptr<engine::graphics::Device> _device;
 		math::uivec2 _extent;
+		u32 _layers;
 		smr<engine::graphics::Texture> _texture;
 
 	public:
 		void clear(const math::fvec4 value_);
 
-		[[nodiscard]] Raster read();
+		// Reads one array layer
+		[[nodiscard]] Raster read(const u32 layer_ = 0uL);
 
 		[[nodiscard]] smr<engine::graphics::Texture> texture() const;
 

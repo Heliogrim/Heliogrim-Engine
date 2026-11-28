@@ -51,14 +51,15 @@ fn main() {
 
 	[[nodiscard]] smr<const render::graph::Symbol> makeColorSymbol();
 
-	[[nodiscard]] EffectCompileResult compileEffect(smr<const AccelerationEffect> effect_, ref<const smr<const GraphicsPass>> pass_, bool dynamic_);
+	[[nodiscard]] EffectCompileResult compileEffect(smr<const AccelerationEffect> effect_, ref<const smr<const GraphicsPass>> pass_, bool dynamic_, u32 viewMask_);
 
 	void draw(
 		ref<const sptr<graphics::Device>> device_,
 		ref<const smr<const GraphicsPass>> pass_,
 		ref<const smr<const AccelerationPipeline>> pipeline_,
 		ref<FunctionTarget> target_,
-		bool dynamic_
+		bool dynamic_,
+		u32 viewMask_
 	);
 
 	[[nodiscard]] Raster expectedRaster(ref<const FunctionTestDesc> desc_);
@@ -69,7 +70,8 @@ fn main() {
 }
 
 Report hg::test::gpu::runFunction(ref<const sptr<graphics::Device>> device_, ref<const FunctionTestDesc> desc_) {
-	FunctionTarget target { device_, desc_.extent };
+	assert(desc_.viewMask == 0uL || (desc_.dynamicRendering && std::has_single_bit(desc_.viewMask + 1u)));
+	FunctionTarget target { device_, desc_.extent, desc_.viewMask != 0uL ? static_cast<u32>(std::bit_width(desc_.viewMask)) : 1uL };
 	target.clear(math::fvec4 { sentinel });
 
 	const auto expected = expectedRaster(desc_);
@@ -103,7 +105,8 @@ Report hg::test::gpu::runFunction(ref<const sptr<graphics::Device>> device_, ref
 		if (not desc_.dynamicRendering) {
 			pass = VkAccelerationPassFactory {}.buildGraphicsPass({ color }, { color }).value();
 		}
-		compiled = compileEffect(std::move(effect), pass, desc_.dynamicRendering);
+
+		compiled = compileEffect(std::move(effect), pass, desc_.dynamicRendering, desc_.viewMask);
 		if (compiled.pipeline == nullptr) {
 			notes += "effect compile failed; the composer logged its diagnostics\n";
 		}
@@ -126,13 +129,19 @@ Report hg::test::gpu::runFunction(ref<const sptr<graphics::Device>> device_, ref
 
 	/**/
 
-	draw(device_, pass, compiled.pipeline, target, desc_.dynamicRendering);
+	draw(device_, pass, compiled.pipeline, target, desc_.dynamicRendering, desc_.viewMask);
 	compiled.pipeline.reset();
 	pass.reset();
 
 	const auto actual = target.read();
 	auto checks = check(desc_.contract, actual, expected);
 	checks.insert(checks.begin(), gpuRan(actual));
+	for (u32 layer = 1uL; layer < static_cast<u32>(std::bit_width(desc_.viewMask)); ++layer) {
+		for (auto& extra : check(desc_.contract, target.read(layer), expected)) {
+			extra.name += "@layer" + std::to_string(layer);
+			checks.push_back(std::move(extra));
+		}
+	}
 
 	auto report = makeReport(desc_.name, actual, expected, std::move(checks), desc_.inputs, previousPtr);
 	finish(report, actual);
@@ -207,7 +216,7 @@ namespace {
 		);
 	}
 
-	[[nodiscard]] EffectCompileResult compileEffect(smr<const AccelerationEffect> effect_, ref<const smr<const GraphicsPass>> pass_, const bool dynamic_) {
+	[[nodiscard]] EffectCompileResult compileEffect(smr<const AccelerationEffect> effect_, ref<const smr<const GraphicsPass>> pass_, const bool dynamic_, const u32 viewMask_) {
 		auto profile = make_smr<EffectProfile>(EffectProfile { ._name = "gpu-test-profile", ._definitions = {} });
 
 		// No target symbols: the compiler matches them against the effect's exports by object identity, not by id.
@@ -225,7 +234,7 @@ namespace {
 					.primitiveTopology = PrimitiveTopology::eTriangleList,
 					.pass = dynamic_ ? nmpt<const GraphicsPass> {} : pass_.get(),
 					.rendering = dynamic_ ?
-						SomeVal(DynamicRenderingSpecification { .colorFormats = { vk::Format::eR32G32B32A32Sfloat } }) :
+						SomeVal(DynamicRenderingSpecification { .colorFormats = { vk::Format::eR32G32B32A32Sfloat }, .viewMask = viewMask_ }) :
 						Opt<DynamicRenderingSpecification> { None }
 				}
 			)
@@ -239,7 +248,8 @@ namespace {
 		ref<const smr<const GraphicsPass>> pass_,
 		ref<const smr<const AccelerationPipeline>> pipeline_,
 		ref<FunctionTarget> target_,
-		const bool dynamic_
+		const bool dynamic_,
+		const u32 viewMask_
 	) {
 		auto framebuffer = make_smr<graphics::Framebuffer>(device_);
 		if (not dynamic_) {
@@ -276,12 +286,14 @@ namespace {
 					vk::AttachmentStoreOp::eStore, {}
 				}
 			);
+			info.viewMask = viewMask_;
 			info.area = vk::Rect2D { { 0L, 0L }, { extent.x, extent.y } };
 			cmd.beginRendering(std::move(info));
 			// v2 BeginRendering sets viewport and scissor from the area; the pipeline declares both dynamic.
 			cmd.bindGraphicsPipeline(clone(pipeline_).into<GraphicsPipeline>());
 			cmd.drawDispatch(1uL, 0uL, coverVertexCount, 0uL);
 			cmd.endRendering();
+
 		} else {
 			cmd.beginAccelPass({ pass_.get(), framebuffer.get() });
 			cmd.beginSubPass();
@@ -290,12 +302,14 @@ namespace {
 			cmd.endSubPass();
 			cmd.endAccelPass();
 		}
+
 		cmd.end();
 
 		if (dynamic_) {
 			recordWithView(device_, cmd, target_.texture()->vkView());
 			return;
 		}
+
 		auto translator = make_uptr<driver::vk::VkRCmdTranslator>();
 		auto nativeBatch = (*translator)(&cmd);
 		static_cast<ptr<driver::vk::VkNativeBatch>>(nativeBatch.get())->commitAndDispose();

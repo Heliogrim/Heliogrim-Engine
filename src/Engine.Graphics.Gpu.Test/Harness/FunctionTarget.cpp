@@ -31,7 +31,7 @@ namespace {
 		VkBuffer buffer(const engine::render::graph::ResourceHandle) const override { throw std::runtime_error("unused"); }
 	};
 
-	[[nodiscard]] vk::ImageSubresourceRange colorRange();
+	[[nodiscard]] vk::ImageSubresourceRange colorRange(u32 layers_);
 
 	void transition(
 		ref<const CommandBuffer> cmd_,
@@ -55,26 +55,34 @@ namespace {
 			if (buffer.memory && buffer.memory->mapping) {
 				buffer.unmap();
 			}
+
 			buffer.destroy();
 		}
 	};
 }
 
-FunctionTarget::FunctionTarget(ref<const sptr<Device>> device_, const math::uivec2 extent_) :
+FunctionTarget::FunctionTarget(ref<const sptr<Device>> device_, const math::uivec2 extent_, const u32 layers_) :
 	_device(device_),
-	_extent(extent_) {
+	_extent(extent_),
+	_layers(layers_) {
 
 	const auto* const factory = TextureFactory::get();
 	auto texture = factory->build(
 		{
-			math::uivec3 { _extent.x, _extent.y, 1uL }, TextureFormat::eR32G32B32A32Sfloat, 1uL, TextureType::e2d,
+			math::uivec3 { _extent.x, _extent.y, _layers }, TextureFormat::eR32G32B32A32Sfloat, 1uL,
+			_layers > 1uL ? TextureType::e2dArray : TextureType::e2d,
 			vk::ImageAspectFlagBits::eColor,
 			vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eTransferDst,
 			vk::MemoryPropertyFlagBits::eDeviceLocal,
 			vk::SharingMode::eExclusive
 		}
 	);
-	factory->buildView(texture, { .layers = { 0L, 1L }, .type = TextureType::e2d, .mipLevels = { 0L, 1L } });
+	factory->buildView(
+		texture,
+		{ .layers = { 0L, static_cast<s32>(_layers) },
+		  .type = _layers > 1uL ? TextureType::e2dArray : TextureType::e2d,
+		  .mipLevels = { 0L, 1L } }
+	);
 
 	_texture = make_smr<Texture>(std::move(texture));
 }
@@ -100,7 +108,7 @@ void FunctionTarget::clear(const math::fvec4 value_) {
 			);
 
 			const auto color = vk::ClearColorValue { std::array<f32, 4> { value_.x, value_.y, value_.z, value_.w } };
-			const auto range = colorRange();
+			const auto range = colorRange(_layers);
 			cmd_.vkCommandBuffer().clearColorImage(texture.buffer().image(), vk::ImageLayout::eTransferDstOptimal, &color, 1uL, &range);
 
 			transition(
@@ -117,7 +125,7 @@ void FunctionTarget::clear(const math::fvec4 value_) {
 	);
 }
 
-Raster FunctionTarget::read() {
+Raster FunctionTarget::read(const u32 layer_) {
 
 	const auto texelCount = static_cast<size_t>(_extent.x) * _extent.y;
 	const auto byteSize = static_cast<vk::DeviceSize>(texelCount * sizeof(math::fvec4));
@@ -148,7 +156,7 @@ Raster FunctionTarget::read() {
 
 	submit(
 		_device,
-		[this, &buffer](ref<CommandBuffer> cmd_) {
+		[this, &buffer, layer_](ref<CommandBuffer> cmd_) {
 			auto& texture = *_texture;
 			transition(
 				cmd_,
@@ -163,7 +171,7 @@ Raster FunctionTarget::read() {
 
 			// Zero row length and image height select tightly packed rows
 			const auto region = vk::BufferImageCopy {
-				0uLL, 0uL, 0uL, vk::ImageSubresourceLayers { vk::ImageAspectFlagBits::eColor, 0uL, 0uL, 1uL },
+				0uLL, 0uL, 0uL, vk::ImageSubresourceLayers { vk::ImageAspectFlagBits::eColor, 0uL, layer_, 1uL },
 				vk::Offset3D { 0L, 0L, 0L }, vk::Extent3D { _extent.x, _extent.y, 1uL }
 			};
 			cmd_.copyImageToBuffer(texture.buffer(), buffer, region);
@@ -218,8 +226,8 @@ math::uivec2 FunctionTarget::extent() const {
 /**/
 
 namespace {
-	[[nodiscard]] vk::ImageSubresourceRange colorRange() {
-		return vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, 1uL, 0uL, 1uL };
+	[[nodiscard]] vk::ImageSubresourceRange colorRange(const u32 layers_) {
+		return vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, 1uL, 0uL, layers_ };
 	}
 
 	void transition(
@@ -233,7 +241,7 @@ namespace {
 		const vk::PipelineStageFlags dstStage_
 	) {
 		const auto barrier = vk::ImageMemoryBarrier {
-			srcAccess_, dstAccess_, from_, to_, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, texture_.buffer().image(), colorRange()
+			srcAccess_, dstAccess_, from_, to_, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, texture_.buffer().image(), colorRange(texture_.layer())
 		};
 		cmd_.vkCommandBuffer().pipelineBarrier(srcStage_, dstStage_, vk::DependencyFlags(), 0uL, nullptr, 0uL, nullptr, 1uL, &barrier);
 		texture_.buffer()._vkLayout = to_;

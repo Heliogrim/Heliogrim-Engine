@@ -25,6 +25,9 @@ namespace hg::test::gpu {
 		Contract contract { { absEpsilon(defaultAbsEpsilon) } };
 		// Compile against attachment formats and draw inside `beginRendering`, with no render pass.
 		bool dynamicRendering = false;
+		// Multiview with `dynamicRendering`: bit i renders array layer i, and every layer must match `expected`.
+		// The mask must be contiguous from bit 0 and requires `dynamicRendering`.
+		u32 viewMask = 0uL;
 	};
 
 	/**
