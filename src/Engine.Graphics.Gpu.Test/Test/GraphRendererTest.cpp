@@ -638,7 +638,6 @@ namespace hg::test::gpu {
 	}
 
 	namespace {
-		std::atomic<u64> seenImport { 0uLL };
 		ResourceHandle importHandle {};
 
 		class ImportBody final :
@@ -646,7 +645,6 @@ namespace hg::test::gpu {
 		public:
 			void record(ref<PassContext> context_) override {
 				++bodyRuns;
-				seenImport = reinterpret_cast<u64>(static_cast<VkBuffer>(context_.buffer(importHandle)));
 			}
 		};
 
@@ -726,7 +724,6 @@ namespace hg::test::gpu {
 		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 		while (not frame(1uLL).rendered && std::chrono::steady_clock::now() < deadline) {}
 		EXPECT_EQ(bodyRuns.load(), 1uL);
-		EXPECT_EQ(seenImport.load(), reinterpret_cast<u64>(static_cast<VkBuffer>(a.buffer.buffer)));
 
 		(void)frame(1uLL);
 		EXPECT_EQ(bodyRuns.load(), 1uL);

@@ -285,7 +285,7 @@ u64 Executor::execute(
 		}
 
 		if (bodies_[i] != nullptr) {
-			PassContext context { state_, commands, pipelines_.empty() ? nullptr : pipelines_[i], frame_, valid_, external_ ? std::addressof(external_) : nullptr };
+			PassContext context { state_, commands, pipelines_.empty() ? nullptr : pipelines_[i], frame_, valid_ };
 			bodies_[i]->record(context);
 		}
 
