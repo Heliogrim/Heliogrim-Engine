@@ -7,7 +7,6 @@
 #include "ActionLog.hpp"
 
 import Engine.Common;
-import Engine.Logging;
 
 using namespace hg::editor;
 using namespace hg;
@@ -51,38 +50,24 @@ Arci<Action> ActionLog::popUndoLog() {
 	return peek;
 }
 
-void ActionLog::apply(mref<Arci<Action>> action_) {
-	storeLog(clone(action_));
+Arci<Action> ActionLog::undo() {
+	return popLog();
+}
+
+Arci<Action> ActionLog::reapply() {
+	return popUndoLog();
+}
+
+void ActionLog::succeed(mref<Arci<Action>> action_) {
+	storeLog(::hg::move(action_));
 	// A new action invalidates everything which was reverted before.
 	_relog = {};
 }
 
-Arci<Action> ActionLog::undo() {
-	auto action = popLog();
-	if (action != nullptr) {
-		storeUndoLog(clone(action));
-	}
-	return action;
+void ActionLog::succeedUndo(mref<Arci<Action>> action_) {
+	storeUndoLog(::hg::move(action_));
 }
 
-Arci<Action> ActionLog::reapply() {
-	auto action = popUndoLog();
-	if (action != nullptr) {
-		storeLog(clone(action));
-	}
-	return action;
-}
-
-void ActionLog::succeed(mref<Arci<Action>> action_) {
-	::hg::discard(::hg::move(action_));
-}
-
-void ActionLog::fail(mref<Arci<Action>> action_) {
-
-	const auto stored = popLog();
-	if (stored != action_) {
-		IM_CORE_ERROR("Mismatch of logged action while reverting, due to previous failure.");
-	}
-
-	// TODO: Check whether we want to store failed actions to reverted log to reapply the same action again / retry
+void ActionLog::succeedReapply(mref<Arci<Action>> action_) {
+	storeLog(::hg::move(action_));
 }

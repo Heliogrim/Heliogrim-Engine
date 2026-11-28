@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Engine.Common/Sal.hpp>
+
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Editor.Action;
 import Engine.Assets.Type;
@@ -13,6 +15,8 @@ namespace hg::editor::scene::actions {
 		SaveLevel(mref<Arci<engine::core::Level>> level_);
 
 		~SaveLevel() override;
+
+		void claims(_Inout_ ref<Vector<ActionClaim>> out_) const override;
 
 	private:
 		Arci<engine::core::Level> _level;

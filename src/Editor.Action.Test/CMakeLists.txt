@@ -23,6 +23,11 @@ make_test_project(
 		${PROJECT_NAME}::Editor.UI.Service
 		${PROJECT_NAME}::Editor.UI.Theme
 		${PROJECT_NAME}::Editor.UI.View
+		${PROJECT_NAME}::Engine.Async
 		${PROJECT_NAME}::Engine.Common
+		${PROJECT_NAME}::Engine.Config
+		${PROJECT_NAME}::Engine.Core
+		${PROJECT_NAME}::Engine.Event
+		${PROJECT_NAME}::Engine.Scheduler
 		${PROJECT_NAME}::Heliogrim
 )

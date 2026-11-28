@@ -5,6 +5,7 @@
 #include "Log/__fwd.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Async;
 import Engine.Common;
 import Engine.Core;
 #endif
@@ -49,7 +50,22 @@ namespace hg::editor {
 		uptr<ActionLog> _log;
 		uptr<ActionDispatcher> _dispatcher;
 
+		// shortcut: lock entries are never erased; a freed address reused by a new object only shares a lock (false contention, no bug), upgrade to refcounted entries when the table grows.
+		mutable concurrent::FiberMutex _locksMtx;
+		mutable DenseMap<std::uintptr_t, uptr<concurrent::FiberSharedMutex>> _locks;
+		mutable concurrent::FiberMutex _logMtx;
+		mutable concurrent::FiberMutex _historyMtx;
+
+		// destroy() sets _stopping, then waits until every call that entered apply/undo/reapply (parked ones included) has left.
+		mutable std::atomic_bool _stopping { false };
+		mutable std::atomic<u32> _inFlight { 0u };
+		mutable std::atomic_bool _drainSet { false };
+		mutable engine::scheduler::Signal _drained {};
+
 	public:
+		/**
+		 * Action bodies must not call apply (nested claims deadlock); use applyDeferred or call a sub-action's apply() inline.
+		 */
 		Result<void, std::runtime_error> apply(_In_ mref<Arci<Action>> action_) const;
 
 		template <CompleteType ActionType_> requires (not std::is_same_v<ActionType_, Action>)

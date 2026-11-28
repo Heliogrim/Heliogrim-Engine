@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Engine.Common/Sal.hpp>
+
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Editor.Action;
 import Engine.ACS;
@@ -18,6 +20,8 @@ namespace hg::editor::scene::actions {
 		SpawnShapeActor(ShapeType shapeType_, mref<math::Location> location_);
 
 		~SpawnShapeActor() override;
+
+		void claims(_Inout_ ref<Vector<ActionClaim>> out_) const override;
 
 	private:
 		Opt<ActorRef<>> _actorRef;

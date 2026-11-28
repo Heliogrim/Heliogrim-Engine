@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Engine.Common/Sal.hpp>
+
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Editor.Action;
 import Engine.ACS;
@@ -27,6 +29,8 @@ namespace hg::editor::scene::actions {
 			mref<math::Location> location_,
 			mref<SpawnLightActorOptions> options_
 		);
+
+		void claims(_Inout_ ref<Vector<ActionClaim>> out_) const override;
 
 	private:
 		Opt<ActorGuid> _actorGuid;

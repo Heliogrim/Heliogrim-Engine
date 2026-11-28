@@ -6,6 +6,7 @@ import Editor.UI.Main;
 import Engine.ACS;
 import Engine.Assets.Database;
 import Engine.Common;
+import Engine.Core;
 import Heliogrim;
 import Heliogrim.Actors;
 
@@ -35,8 +36,16 @@ SpawnGeometryActor::SpawnGeometryActor(TypedAssetGuid<engine::assets::StaticGeom
 
 SpawnGeometryActor::~SpawnGeometryActor() = default;
 
-/**/
+void SpawnGeometryActor::claims(ref<Vector<ActionClaim>> out_) const {
+	// Spawn targets the universe's root level (see Universe::addActor).
+	auto session = GetSession();
+	const auto level = GetUniverse(session).unwrap()->getRootLevel();
+	if (level != nullptr) {
+		out_.emplace_back(ActionClaim { reinterpret_cast<std::uintptr_t>(level.get()), ResourceAccessMode::eReadWrite });
+	}
+}
 
+/**/
 
 Opt<ActorRef<>> spawnActorImpl(TypedAssetGuid<engine::assets::StaticGeometry> assetGuid_, ref<const math::Location> location_) {
 

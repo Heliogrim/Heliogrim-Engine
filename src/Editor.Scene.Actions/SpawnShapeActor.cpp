@@ -6,6 +6,7 @@ import Editor.UI.Main;
 import Engine.ACS;
 import Engine.Assets.Database;
 import Engine.Common;
+import Engine.Core;
 import Heliogrim;
 import Heliogrim.Actors;
 
@@ -37,8 +38,16 @@ SpawnShapeActor::SpawnShapeActor(ShapeType shapeType_, mref<math::Location> loca
 
 SpawnShapeActor::~SpawnShapeActor() = default;
 
-/**/
+void SpawnShapeActor::claims(ref<Vector<ActionClaim>> out_) const {
+	// Spawn targets the universe's root level (see Universe::addActor).
+	auto session = GetSession();
+	const auto level = GetUniverse(session).unwrap()->getRootLevel();
+	if (level != nullptr) {
+		out_.push_back(ActionClaim { reinterpret_cast<std::uintptr_t>(level.get()), ResourceAccessMode::eReadWrite });
+	}
+}
 
+/**/
 
 Opt<ActorRef<>> spawnActorImpl(SpawnShapeActor::ShapeType shapeType_, ref<const math::Location> location_) {
 
