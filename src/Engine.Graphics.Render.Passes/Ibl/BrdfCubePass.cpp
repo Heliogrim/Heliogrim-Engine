@@ -81,8 +81,7 @@ void BrdfCubePass::record(ref<PassContext> context_) {
 			}
 		);
 		info.area = vk::Rect2D { { 0L, 0L }, { edge, edge } };
-		info.viewMask = 0x3FuL;
-		cmd.beginRendering(std::move(info));
+		context_.beginRendering(std::move(info));
 		cmd.bindPipeline(pipeline);
 		cmd.bindUniformData(viewMatrixId, std::as_bytes(std::span { matrices }));
 		cmd.bindSampler(samplerId, sampler);

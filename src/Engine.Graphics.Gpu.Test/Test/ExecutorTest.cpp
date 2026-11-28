@@ -1720,7 +1720,7 @@ TEST_F(ExecutorGpu, MultiviewAttachmentOnCubeMipFillsAllFaces) {
 	Declaration decl {};
 	BlockBuilder builder { decl };
 	const auto cube = builder.resource("cube", desc, Lifetime::eTransient, Unwritten::eClear);
-	builder.pass<NoBody>("render").kind(PassKind::eGraphics).writes(cube, Access::eColorWrite);
+	builder.pass<NoBody>("render").kind(PassKind::eGraphics).views(0x3FuL).writes(cube, Access::eColorWrite);
 	const auto staging = builder.resource("staging", BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = faceBytes * 6uLL } }, Lifetime::eTransient, Unwritten::eClear);
 	builder.pass<NoBody>("copy").kind(PassKind::eTransfer).reads(cube, Access::eTransferSrc).writes(staging, Access::eTransferDst);
 	builder.pass<NoBody>("readback").kind(PassKind::eTransfer).reads(staging, Access::eTransferSrc);
@@ -1749,8 +1749,7 @@ TEST_F(ExecutorGpu, MultiviewAttachmentOnCubeMipFillsAllFaces) {
 				}
 			);
 			info.area = vk::Rect2D { { 0L, 0L }, { faceSide, faceSide } };
-			info.viewMask = 0x3FuL;
-			c_.commands().beginRendering(std::move(info));
+			c_.beginRendering(std::move(info));
 			c_.commands().endRendering();
 		}
 	};

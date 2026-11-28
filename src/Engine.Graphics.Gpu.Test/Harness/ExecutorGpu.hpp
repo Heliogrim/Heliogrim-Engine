@@ -41,10 +41,11 @@ namespace hg::test::gpu {
 		auto ordered = rg::order(graph);
 		auto barriers = rg::deriveBarriers(ordered, graph);
 		auto spans = rg::lifetimes(ordered, graph);
-		const auto count = ordered.size();
+		auto states = rg::derivePassStates(ordered, graph);
+		assert(states.has_value());
 		auto ranges = switches_ ? rg::buildSwitchRanges(ordered, graph) : Vector<rg::SwitchRange> {};
 		return Arci<rg::CompiledGraph>::create(
-			rg::GraphKey {}, std::move(graph), std::move(ordered), std::move(spans), std::move(barriers), std::move(ranges), Vector<engine::accel::FixedState>(count)
+			rg::GraphKey {}, std::move(graph), std::move(ordered), std::move(spans), std::move(barriers), std::move(ranges), std::move(*states)
 		);
 	}
 

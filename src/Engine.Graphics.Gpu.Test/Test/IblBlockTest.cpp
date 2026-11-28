@@ -58,10 +58,8 @@ namespace hg::test::gpu {
 		public:
 			std::mutex lock {};
 			std::map<const void*, smr<const AccelerationPipeline>> compiled {};
-			/* colour format by effect, the LUT when absent */
+			/* colour format by effect, the LUT when absent; the cube effects (listed here) render six views */
 			std::map<const void*, vk::Format> formats {};
-			/* multiview mask by effect, 0 when absent */
-			std::map<const void*, u32> viewMasks {};
 
 			void prepare(EffectRef effect_, ref<const Specialisation> specialisation_) override {
 				{
@@ -81,7 +79,8 @@ namespace hg::test::gpu {
 									.stencilWriteMask = 0ul,
 									.primitiveTopology = PrimitiveTopology::eTriangleList,
 									.pass = {},
-									.rendering = SomeVal(DynamicRenderingSpecification { .colorFormats = { formats.contains(effect_.get()) ? formats.at(effect_.get()) : vk::Format::eR16G16Sfloat }, .viewMask = viewMasks.contains(effect_.get()) ? viewMasks.at(effect_.get()) : 0uL })
+									// shortcut: mask inferred from the cube-format map; take it from the FixedState once prepare receives it (Task 4+)
+									.rendering = SomeVal(DynamicRenderingSpecification { .colorFormats = { formats.contains(effect_.get()) ? formats.at(effect_.get()) : vk::Format::eR16G16Sfloat }, .viewMask = formats.contains(effect_.get()) ? 0x3FuL : 0uL })
 								}
 							)
 						);
@@ -274,6 +273,7 @@ namespace hg::test::gpu {
 				);
 				builder_.pass("brdfPrefilter", [prefilter] { return makeBody<BrdfPrefilterPass>(prefilter, BrdfCubePass::OnRecord {}); })
 				        .effect(effect)
+				        .views(0x3FuL)
 				        .runs(RunPolicy::eOnChange, sky)
 				        .reads(sky, Access::eSampled)
 				        .bind("skybox", sky)
@@ -490,8 +490,6 @@ namespace hg::test::gpu {
 		ASSERT_NE(irradianceEffect, nullptr);
 		source.formats[prefilterEffect.get()] = vk::Format::eR16G16B16A16Sfloat;
 		source.formats[irradianceEffect.get()] = vk::Format::eR32G32B32A32Sfloat;
-		source.viewMasks[prefilterEffect.get()] = 0x3FuL;
-		source.viewMasks[irradianceEffect.get()] = 0x3FuL;
 		ASSERT_TRUE(
 			local.add(
 				make_uptr<BrdfIblBlock>(
@@ -552,8 +550,6 @@ namespace hg::test::gpu {
 		const auto irradianceEffect = makeBrdfIrradianceEffect(reader);
 		source.formats[prefilterEffect.get()] = vk::Format::eR16G16B16A16Sfloat;
 		source.formats[irradianceEffect.get()] = vk::Format::eR32G32B32A32Sfloat;
-		source.viewMasks[prefilterEffect.get()] = 0x3FuL;
-		source.viewMasks[irradianceEffect.get()] = 0x3FuL;
 		BlockRegistry local {};
 		const auto declared = SkyShape { vk::Format::eR16G16B16A16Sfloat, 1uL, 1uL };
 		ASSERT_TRUE(
@@ -597,7 +593,6 @@ namespace hg::test::gpu {
 		const auto prefilterEffect = makeBrdfPrefilterEffect(reader);
 		ASSERT_NE(prefilterEffect, nullptr);
 		source.formats[prefilterEffect.get()] = vk::Format::eR16G16B16A16Sfloat;
-		source.viewMasks[prefilterEffect.get()] = 0x3FuL;
 		BlockRegistry local {};
 		ASSERT_TRUE(local.add(make_uptr<PrefilterReadbackBlock>(prefilterEffect)).has_value());
 		const auto out = HostBuffer { device(), static_cast<u64>(brdfPrefilterSize) * brdfPrefilterSize * 8uLL * 6uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
@@ -627,5 +622,60 @@ namespace hg::test::gpu {
 		std::println("prefilter mip 0 max error: {}", worst);
 		EXPECT_LT(worst, 1e-2F);
 		EXPECT_TRUE(validation().messages().empty());
+	}
+	namespace {
+		/** Records one `beginRendering` through a `PassContext` and returns the mask the command buffer holds. */
+		[[nodiscard]] u32 recordedViewMask(
+			ref<DeviceBlockSource> source_,
+			const ref<const FixedState> fixed_,
+			const u32 maxViews_,
+			const u32 mask_,
+			sptr<graphics::Device> device_
+		) {
+			Declaration decl {};
+			ExpandedGraph graph {};
+			graph.declaration = decl;
+			auto spans = lifetimes(order(graph), graph);
+			auto compiled = Arci<CompiledGraph>::create(
+				GraphKey {}, std::move(graph), Vector<PassHandle> {}, std::move(spans), FrameBarriers {}, Vector<SwitchRange> {}, Vector<FixedState> {}
+			);
+			ResourcePool resources { source_ };
+			constexpr TargetExtent extent { math::uivec3 { 256, 256, 1 } };
+			FrameState state { device_, resources, compiled, [](StringView) { return 0uLL; }, extent };
+
+			engine::render::cmd::RenderCommandBuffer commands {};
+			PassContext context { state, commands, nullptr, fixed_, maxViews_, 0uLL };
+			engine::render::cmd::RenderingInfo info {};
+			info.colors.push_back(engine::render::cmd::RenderingAttachment {});
+			info.viewMask = mask_;
+			commands.begin();
+			context.beginRendering(std::move(info));
+			commands.end();
+
+			u32 recorded = ~0uL;
+			for (auto node = commands.root(); node != nullptr; node = node->next) {
+				if (node->kind == engine::render::cmd::indexOf<engine::render::cmd::BeginRenderingRCmd, engine::render::cmd::CommandSet>) {
+					recorded = static_cast<ptr<const engine::render::cmd::BeginRenderingRCmd>>(node.get())->info.viewMask;
+				}
+			}
+			return recorded;
+		}
+	}
+
+	TEST_F(IblGpu, BeginRenderingFillsViewMask) {
+		DeviceBlockSource blocks { device() };
+		FixedState fixed {};
+		fixed.colorFormats = { graphics::TextureFormat::eR16G16B16A16Sfloat };
+		fixed.viewMask = 0x3FuL;
+		EXPECT_EQ(recordedViewMask(blocks, fixed, 0uL, 0uL, device()), 0x3FuL);
+		EXPECT_EQ(recordedViewMask(blocks, fixed, 0uL, 0x3FuL, device()), 0x3FuL);
+	}
+
+	TEST_F(IblGpu, BeginRenderingKeepsRecordTimeViewMask) {
+		DeviceBlockSource blocks { device() };
+		FixedState fixed {};
+		fixed.colorFormats = { graphics::TextureFormat::eR16G16B16A16Sfloat };
+		EXPECT_EQ(recordedViewMask(blocks, fixed, 4uL, 0x3uL, device()), 0x3uL);
+		EXPECT_EQ(recordedViewMask(blocks, fixed, 4uL, 0xFuL, device()), 0xFuL);
 	}
 }
