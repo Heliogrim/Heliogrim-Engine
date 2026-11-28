@@ -91,6 +91,7 @@ void BrdfIblBlock::declare(ref<BlockBuilder> builder_) const {
 	);
 	prefilterPass.effect(_prefilterEffect).runs(RunPolicy::eOnChange, sky);
 	prefilterPass.reads(sky, Access::eSampled);
+	prefilterPass.bind("skybox", sky).provides("view-matrix").provides("skybox-sampler");
 	prefilterPass.writes(prefilter, Access::eColorWrite);
 
 	auto irradiancePass = builder_.pass(
@@ -98,6 +99,7 @@ void BrdfIblBlock::declare(ref<BlockBuilder> builder_) const {
 	);
 	irradiancePass.effect(_irradianceEffect).runs(RunPolicy::eOnChange, sky);
 	irradiancePass.reads(sky, Access::eSampled);
+	irradiancePass.bind("skybox", sky).provides("view-matrix").provides("skybox-sampler");
 	irradiancePass.writes(irradiance, Access::eColorWrite);
 
 	builder_.slot(slot("lighting")).contributes(prefilter);
