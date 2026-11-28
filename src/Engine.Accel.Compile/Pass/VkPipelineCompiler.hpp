@@ -44,6 +44,21 @@ namespace hg::engine::accel {
 		~VkPipelineCompiler() override;
 
 	private:
+		_::VkPipelineCache _cache {};
+
+	public:
+		/** Not owned; must outlive every compile. Pipeline creation is internally synchronised against it. */
+		void setPipelineCache(const _::VkPipelineCache cache_) noexcept;
+
+	public:
+		[[nodiscard]] smr<const AccelerationPipeline> compile(
+			ref<const smr<const class EffectSpecification>> specifications_,
+			mref<smr<AccelerationPipeline>> source_,
+			ref<const PipelineArtifact> artifact_,
+			ptr<CreationFeedback> feedback_
+		) const override;
+
+	private:
 		smr<class VkComputePipeline> linkVk(
 			mref<struct ComputePassSpecification> specification_,
 			mref<smr<class VkComputePipeline>> pass_
@@ -52,7 +67,8 @@ namespace hg::engine::accel {
 		smr<class VkGraphicsPipeline> linkVk(
 			mref<struct GraphicsPassSpecification> specification_,
 			mref<smr<class VkGraphicsPipeline>> pass_,
-			ref<const PipelineArtifact> artifact_
+			ref<const PipelineArtifact> artifact_,
+			ptr<CreationFeedback> feedback_
 		) const;
 
 		smr<class VkMeshPipeline> linkVk(
@@ -64,12 +80,5 @@ namespace hg::engine::accel {
 			mref<struct RaytracingPassSpecification> specification_,
 			mref<smr<class VkRaytracingPipeline>> pass_
 		) const;
-
-	public:
-		[[nodiscard]] smr<const AccelerationPipeline> compile(
-			cref<smr<const class EffectSpecification>> specifications_,
-			mref<smr<AccelerationPipeline>> source_,
-			ref<const PipelineArtifact> artifact_
-		) const override;
 	};
 }
