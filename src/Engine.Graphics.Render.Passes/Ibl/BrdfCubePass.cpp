@@ -67,7 +67,7 @@ void BrdfCubePass::record(ref<PassContext> context_) {
 		const struct {
 			f32 roughness;
 			u32 samples;
-		} push { static_cast<f32>(mip) / static_cast<f32>(_mips - 1uL), brdfPrefilterSamples };
+		} push { _mips > 1uL ? static_cast<f32>(mip) / static_cast<f32>(_mips - 1uL) : 0.F, brdfPrefilterSamples };
 
 		cmd::RenderingInfo info {};
 		info.colors.push_back(
