@@ -4,7 +4,6 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
-import std;
 #endif
 
 namespace hg::engine::render::graph {
@@ -26,8 +25,10 @@ namespace hg::engine::render::graph {
 
 	struct HeapBlock {
 		u64 size;
+
 		/* the block base must satisfy the largest alignment of any resident, as offsets are block-relative */
 		u64 alignment;
+
 		/* the memory types every placed resource accepts */
 		u32 memoryTypeBits;
 	};

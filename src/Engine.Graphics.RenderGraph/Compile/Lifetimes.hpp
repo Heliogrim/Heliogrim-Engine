@@ -4,7 +4,6 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
-import std;
 #endif
 
 namespace hg::engine::render::graph {
@@ -15,7 +14,7 @@ namespace hg::engine::render::graph {
 	};
 
 	struct ResourceHandleHash {
-		[[nodiscard]] u64 operator()(const ResourceHandle& handle_) const noexcept;
+		[[nodiscard]] u64 operator()(ref<const ResourceHandle> handle_) const noexcept;
 	};
 
 	using Lifetimes = DenseMap<ResourceHandle, Interval, ResourceHandleHash>;

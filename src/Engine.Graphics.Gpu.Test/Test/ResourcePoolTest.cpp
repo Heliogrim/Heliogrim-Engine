@@ -6,6 +6,7 @@
 
 #include "../Harness/GpuTest.hpp"
 
+import Engine.Accel.Pipeline;
 import Engine.Common;
 import Engine.Graphics;
 import Engine.Graphics.RenderGraph;
@@ -228,7 +229,7 @@ TEST_F(ResourcePoolGpu, SceneCountGrowthReallocatesWithoutRecompile) {
 	graph.live.assign(decl.passes.size(), true);
 	auto spans = lifetimes(order(graph), graph);
 	auto compiled = Arci<CompiledGraph>::create(
-		GraphKey {}, std::move(graph), Vector<PassHandle> {}, std::move(spans), FrameBarriers {}, Vector<SwitchRange> {}
+		GraphKey {}, std::move(graph), Vector<PassHandle> {}, std::move(spans), FrameBarriers {}, Vector<SwitchRange> {}, Vector<engine::accel::FixedState> {}
 	);
 
 	u64 count = 100uLL;

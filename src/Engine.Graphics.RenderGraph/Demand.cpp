@@ -13,6 +13,7 @@ Demand::Demand(ref<const GraphPolicy> policy_) :
 
 Demand::~Demand() = default;
 
+// shortcut: observe and effective() rebuild and copy a FeatureSet per frame, keep a sorted set in place if demand shows in frame profiles
 void Demand::observe(ref<const FeatureSet> wanted_, const u64 frame_) {
 	for (const auto& feature : wanted_) {
 		_lastWanted.insert_or_assign(feature, frame_);

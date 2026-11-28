@@ -10,6 +10,11 @@ import std;
 namespace hg::engine::render::graph {
 	class PassBuilder;
 
+	/** Record-time multiview: the body sets the mask per rendering, up to `maxViews` views. */
+	struct ViewRange {
+		u32 maxViews;
+	};
+
 	/**
 	 * The version a write produced; `pass()` continues the builder chain of the writing pass.
 	 */
@@ -90,6 +95,13 @@ namespace hg::engine::render::graph {
 		ref<this_type> runs(const RunPolicy policy_, Opt<ResourceHandle> trigger_ = None, const std::source_location where_ = std::source_location::current());
 
 		ref<this_type> queueHint(QueueHint hint_);
+
+		/** Fixed view mask, bit i renders view i. */
+		ref<this_type> views(const u32 mask_);
+
+		ref<this_type> views(const ViewRange range_);
+
+		ref<this_type> raster(accel::RasterState state_);
 
 		ref<this_type> in(const SlotId slot_, const std::source_location where_ = std::source_location::current());
 
