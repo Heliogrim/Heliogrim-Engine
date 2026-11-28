@@ -2,15 +2,14 @@
 
 #include <Engine.Accel.Pipeline/Stage/StageDerivat.hpp>
 
-import Engine.Core;
-import Engine.Graphics.Core;
 import std;
 
 using namespace hg::engine::accel;
 using namespace hg;
 
-VkGraphicsPipeline::VkGraphicsPipeline(mref<smr<const AccelerationEffect>> effect_) :
+VkGraphicsPipeline::VkGraphicsPipeline(mref<smr<const AccelerationEffect>> effect_, sptr<graphics::Device> device_) :
 	InheritMeta(std::move(effect_)),
+	_device(std::move(device_)),
 	_vkPipeLayout(nullptr),
 	_vkPipe(nullptr) {}
 
@@ -20,7 +19,12 @@ VkGraphicsPipeline::~VkGraphicsPipeline() {
 
 void VkGraphicsPipeline::tidy() {
 
-	const auto device = engine::Graphics::get()->getCurrentDevice();
+	const auto& device = _device;
+
+	// The Device object can outlive Graphics::destroy(), which destroys the vk::Device and leaves it null.
+	if (device == nullptr || not device->vkDevice()) {
+		return;
+	}
 
 	if (_vkPipe) {
 		device->vkDevice().destroyPipeline(reinterpret_cast<VkPipeline>(_vkPipe));

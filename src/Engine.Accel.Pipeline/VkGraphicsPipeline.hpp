@@ -15,7 +15,7 @@ namespace hg::engine::accel {
 		using this_type = VkGraphicsPipeline;
 
 	public:
-		VkGraphicsPipeline(mref<smr<const AccelerationEffect>> effect_);
+		VkGraphicsPipeline(mref<smr<const AccelerationEffect>> effect_, sptr<graphics::Device> device_);
 
 		~VkGraphicsPipeline() override;
 
@@ -26,6 +26,8 @@ namespace hg::engine::accel {
 		void setStageDerivat(const size_t idx_, mref<smr<StageDerivat>> derivat_);
 
 	private:
+		sptr<graphics::Device> _device;
+
 	public:
 		_::VkGraphicsPipelineLayout _vkPipeLayout;
 		_::VkGraphicsPipeline _vkPipe;

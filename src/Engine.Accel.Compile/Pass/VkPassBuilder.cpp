@@ -5,6 +5,7 @@
 
 import Engine.Accel.Pipeline;
 import Engine.Common;
+import Engine.Graphics.Core;
 
 using namespace hg::engine::accel;
 using namespace hg;
@@ -20,6 +21,6 @@ smr<AccelerationPipeline> VkPassBuilder::build(
 ) const noexcept {
 	//assert(specifications_.getGraphicsSpec().renderPass);
 	return make_smr<VkGraphicsPipeline>(
-		new VkGraphicsPipeline(std::move(effect_))
+		new VkGraphicsPipeline(std::move(effect_), engine::Graphics::get()->getCurrentDevice())
 	);
 }
