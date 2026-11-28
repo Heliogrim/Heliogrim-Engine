@@ -377,6 +377,7 @@ RangeBarriers hg::engine::render::graph::deriveRange(
 					continue;
 				}
 				auto found = std::ranges::find(uses, access.view.handle, &Uses::handle);
+				// shortcut: no debug cross-check that a GENERAL read+write matches the rendering layout or that history pseudo handles stay below 2N, add asserts when the tracker grows
 				if (found == uses.end()) {
 					found = uses.insert(uses.end(), Uses { access.view.handle, Vector<Opt<Use>>(entry->states.size()) });
 				}

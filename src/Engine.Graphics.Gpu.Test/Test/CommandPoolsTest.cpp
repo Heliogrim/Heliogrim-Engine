@@ -7,6 +7,7 @@
 #include "../Harness/GpuTest.hpp"
 #include "../Harness/HostBuffer.hpp"
 
+import Engine.Accel.Pipeline;
 import Engine.Accel.Command;
 import Engine.Common;
 import Engine.Core;
@@ -167,7 +168,7 @@ TEST_F(CommandPoolsGpu, PassBodyRecordsThroughTranslatorOverload) {
 	graph.declaration = decl;
 	auto spans = lifetimes(order(graph), graph);
 	auto compiled = Arci<CompiledGraph>::create(
-		GraphKey {}, std::move(graph), Vector<PassHandle> {}, std::move(spans), FrameBarriers {}, Vector<SwitchRange> {}
+		GraphKey {}, std::move(graph), Vector<PassHandle> {}, std::move(spans), FrameBarriers {}, Vector<SwitchRange> {}, Vector<engine::accel::FixedState> {}
 	);
 	DeviceBlockSource source { device() };
 	ResourcePool resources { source };

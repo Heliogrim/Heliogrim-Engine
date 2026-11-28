@@ -156,7 +156,12 @@ namespace {
 		 * Per mip, each run of layers any member touches, split wherever member accesses, pre-switch writes or the join use
 		 * change, so overlap tests on a run hold for each of its layers. Untouched subresources keep their state through the switch.
 		 */
-		[[nodiscard]] Vector<ResourceView> touchedViews(const u32 switch_, ref<const ResourceStates> entry_, ref<const Vector<u32>> members_) const {
+		// shortcut: walks members twice and allocates per subresource, compile miss only; merge the walks if switch compile shows in profiles
+		[[nodiscard]] Vector<ResourceView> touchedViews(
+			const u32 switch_,
+			ref<const ResourceStates> entry_,
+			ref<const Vector<u32>> members_
+		) const {
 			Vector<ResourceView> result {};
 			Vector<u64> last {};
 			for (u32 idx = 0u; idx < entry_.size(); ++idx) {

@@ -713,7 +713,7 @@ namespace RenderGraph {
 	TEST(CompileFront, CompiledGraphKeepsWarnings) {
 		Vector<engine::diag::Diagnostic> warnings {};
 		warnings.push_back(engine::diag::Diagnostic::warning(codes::rg("invalid-resource-size"), "soft"));
-		const CompiledGraph compiled { GraphKey {}, ExpandedGraph {}, {}, Lifetimes {}, FrameBarriers {}, {}, std::move(warnings) };
+		const CompiledGraph compiled { GraphKey {}, ExpandedGraph {}, {}, Lifetimes {}, FrameBarriers {}, {}, {}, std::move(warnings) };
 
 		ASSERT_EQ(compiled.warnings().size(), 1uz);
 		EXPECT_EQ(compiled.warnings()[0].severity(), engine::diag::Severity::eWarning);
