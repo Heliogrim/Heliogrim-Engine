@@ -341,6 +341,7 @@ namespace hg::test::gpu {
 	protected:
 		BlockRegistry registry {};
 		VkPipelineBackend backend {};
+		ArtifactStore artifacts {};
 		uptr<PipelineCache> cache {};
 		uptr<CachedPipelineSource> source {};
 		const FeatureSet features { feature("sceneView") };
@@ -350,7 +351,7 @@ namespace hg::test::gpu {
 		void SetUp() override {
 			ExecutorGpu::SetUp();
 			lutRuns = 0uL;
-			cache = make_uptr<PipelineCache>(*_scheduler, backend);
+			cache = make_uptr<PipelineCache>(*_scheduler, backend, artifacts);
 			source = make_uptr<CachedPipelineSource>(*cache);
 			readback = make_uptr<HostBuffer>(device(), static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
 			const ShaderReader reader { readShader };

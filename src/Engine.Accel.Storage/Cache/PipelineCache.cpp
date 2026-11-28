@@ -57,11 +57,13 @@ struct PipelineCache::Entry {
 PipelineCache::PipelineCache(
 	ref<Scheduler> scheduler_,
 	ref<PipelineBackend> backend_,
+	ref<ArtifactStore> artifacts_,
 	ptr<VariantPolicy> policy_,
 	const u32 inflight_
 ) :
 	_scheduler(scheduler_),
 	_backend(backend_),
+	_artifacts(artifacts_),
 	_policy(policy_),
 	_inflight(std::max(inflight_, 1u)) {}
 
@@ -255,13 +257,29 @@ void PipelineCache::run(ref<Entry> entry_) {
 
 	u64 createMicros = 0uLL;
 	smr<const AccelerationPipeline> created;
+	ptr<const PipelineArtifact> hit = nullptr;
+	PipelineArtifact capture {};
 	if (create) {
+		hit = _artifacts.find(entry_.key.shaders);
 		const auto began = std::chrono::steady_clock::now();
-		created = _backend.create(BackendRequest { .effect = entry_.effect, .state = entry_.key.state });
+		created = _backend.create(
+			BackendRequest { .effect = entry_.effect, .state = entry_.key.state, .hit = hit, .capture = std::addressof(capture) }
+		);
 		createMicros = microsSince(began);
 	}
 
 	const auto ok = created != nullptr;
+	// a backend that could not use `hit` falls back to a full compile and leaves `capture` filled
+	const auto captured = ok && not capture.stages.empty();
+	const auto hitUsed = ok && hit != nullptr && not captured;
+	if (captured) {
+		if (hit != nullptr) {
+			// shortcut: insert keeps the first entry, so an unusable stored artifact stays until Task 11b retire
+			Logger::warn("Stored pipeline artifact for effect '{}' is unusable; compiled in full.", entry_.effect->getName());
+		} else {
+			_artifacts.insert(entry_.key.shaders, std::move(capture));
+		}
+	}
 	ptr<Entry> next = nullptr;
 	{
 		concurrent::SpinLock guard { _lock };
@@ -273,6 +291,10 @@ void PipelineCache::run(ref<Entry> entry_) {
 			const auto sinceRequest = microsSince(entry_.requested);
 			_counters.timeToVariantMicrosMax = std::max(_counters.timeToVariantMicrosMax, sinceRequest);
 			_counters.timeToVariantMicrosSum += sinceRequest;
+
+			if (hitUsed) {
+				++_counters.hitsT1a;
+			}
 
 			if (ok) {
 				entry_.pipeline = std::move(created);
