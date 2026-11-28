@@ -621,6 +621,12 @@ function(CachedFetchContent_Declare content_name)
 	get_filename_component(source_parent "${args_SOURCE_DIR}" PATH)
 	set(signature_file "${source_parent}/.signature")
 
+	string(SHA256 command_signature "${content_name};${ARGN}")
+	# Note: Patch steps run without a shell, so the signature is staged now and copied once the patch commands succeeded; the hash in the staged name changes the step command whenever the signature changes.
+	set(staged_signature "${CMAKE_BINARY_DIR}/_signatures/${lower_content_name}-${command_signature}.signature")
+	file(WRITE "${staged_signature}" "${command_signature}")
+	set(INJECT_CMD_EXPORT_SIG ${inject_patch_prefix} ${CMAKE_COMMAND} -E copy "${staged_signature}" "${signature_file}")
+
 	if (NOT EXISTS "${args_SOURCE_DIR}" OR ${check_populated_length} LESS_EQUAL 0 OR NOT EXISTS "${signature_file}")
 
 		# Reset managed cached variable
@@ -629,10 +635,6 @@ function(CachedFetchContent_Declare content_name)
 			message(DEBUG "Invalidating subbuild directory to prevent git errors while reconstructing intermediate library state.")
 			file(REMOVE_RECURSE "${FETCHCONTENT_BASE_DIR}/${lower_content_name}-subbuild")
 		endif ()
-
-		# Sign target on patch command
-		string(SHA256 command_signature "${content_name};${ARGN}")
-		set(INJECT_CMD_EXPORT_SIG ${inject_patch_prefix} ${CMAKE_COMMAND} -E echo "${command_signature}" > ${signature_file})
 
 		FetchContent_Declare(${content_name} ${INJECT_CMD_EXPORT_SIG} ${rest_command})
 		return()
@@ -643,7 +645,6 @@ function(CachedFetchContent_Declare content_name)
 
 	file(READ "${signature_file}" stored_signature)
 	string(STRIP "${stored_signature}" verify_signature)
-	string(SHA256 command_signature "${content_name};${ARGN}")
 
 	if (${verify_signature} STREQUAL ${command_signature})
 		set(FETCHCONTENT_SOURCE_DIR_${upper_content_name} "${args_SOURCE_DIR}" CACHE PATH "" FORCE)
@@ -653,9 +654,6 @@ function(CachedFetchContent_Declare content_name)
 
 	# Fallback to population due to mismatch
 	set(FETCHCONTENT_SOURCE_DIR_${upper_content_name} "" CACHE PATH "" FORCE)
-
-	string(SHA256 command_signature "${content_name};${ARGN}")
-	set(INJECT_CMD_EXPORT_SIG ${inject_patch_prefix} ${CMAKE_COMMAND} -E echo_append "${command_signature}" > ${signature_file})
 
 	FetchContent_Declare(${content_name} ${INJECT_CMD_EXPORT_SIG} ${rest_command})
 
