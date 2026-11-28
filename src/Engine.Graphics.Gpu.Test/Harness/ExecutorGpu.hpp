@@ -4,6 +4,7 @@
 
 #include "GpuTest.hpp"
 
+import Engine.Accel.Pipeline;
 import Engine.Core;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
@@ -40,9 +41,10 @@ namespace hg::test::gpu {
 		auto ordered = rg::order(graph);
 		auto barriers = rg::deriveBarriers(ordered, graph);
 		auto spans = rg::lifetimes(ordered, graph);
+		const auto count = ordered.size();
 		auto ranges = switches_ ? rg::buildSwitchRanges(ordered, graph) : Vector<rg::SwitchRange> {};
 		return Arci<rg::CompiledGraph>::create(
-			rg::GraphKey {}, std::move(graph), std::move(ordered), std::move(spans), std::move(barriers), std::move(ranges)
+			rg::GraphKey {}, std::move(graph), std::move(ordered), std::move(spans), std::move(barriers), std::move(ranges), Vector<engine::accel::FixedState>(count)
 		);
 	}
 

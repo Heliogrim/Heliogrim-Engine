@@ -7,6 +7,7 @@
 #include "Compile/Switches.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Accel.Effect;
 import Engine.Common;
 import std;
 #endif
@@ -45,6 +46,7 @@ namespace hg::engine::render::graph {
 			Lifetimes lifetimes_,
 			FrameBarriers barriers_,
 			Vector<SwitchRange> switchTables_,
+			Vector<accel::FixedState> passStates_,
 			Vector<diag::Diagnostic> warnings_ = {}
 		);
 
@@ -57,6 +59,7 @@ namespace hg::engine::render::graph {
 		Lifetimes _lifetimes;
 		FrameBarriers _barriers;
 		Vector<SwitchRange> _switchTables;
+		Vector<accel::FixedState> _passStates;
 		Vector<diag::Diagnostic> _warnings;
 
 	public:
@@ -72,6 +75,9 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] ref<const FrameBarriers> barriers() const noexcept;
 
 		[[nodiscard]] ref<const Vector<SwitchRange>> switchTables() const noexcept;
+
+		/** Per position in `passes()`. */
+		[[nodiscard]] ref<const Vector<accel::FixedState>> passStates() const noexcept;
 
 		/** Non-error diagnostics of bind, validate and the zone check. */
 		[[nodiscard]] ref<const Vector<diag::Diagnostic>> warnings() const noexcept;

@@ -4,6 +4,7 @@
 #include "Compile/Expand.hpp"
 #include "Compile/Optimise.hpp"
 #include "Compile/Order.hpp"
+#include "Compile/PassState.hpp"
 #include "Compile/Prune.hpp"
 #include "Compile/Validate.hpp"
 #include "Compile/Zones.hpp"
@@ -60,6 +61,12 @@ Result<Arci<const CompiledGraph>, Vector<engine::diag::Diagnostic>> GraphCompile
 	auto barriers = deriveBarriers(ordered, graph);
 	auto switches = buildSwitchRanges(ordered, graph);
 
+	auto states = derivePassStates(ordered, graph);
+	if (not states.has_value()) {
+		std::ranges::move(states.error(), std::back_inserter(diags));
+		return result_type::unexpected(std::move(diags));
+	}
+
 	return result_type::expected(
 		Arci<const CompiledGraph> {
 			Arci<CompiledGraph>::create(
@@ -69,6 +76,7 @@ Result<Arci<const CompiledGraph>, Vector<engine::diag::Diagnostic>> GraphCompile
 				std::move(lifetimes),
 				std::move(barriers),
 				std::move(switches),
+				std::move(*states),
 				std::move(diags)
 			)
 		}

@@ -34,6 +34,10 @@ namespace hg::engine::render::graph {
 			{ { { { "RG" } }, 14 }, "run-policy-needs-persistent-output", "a pass that skips by policy writes no persistent resource, or an on-change pass writes a non-persistent one" },
 			{ { { { "RG" } }, 15 }, "on-change-needs-imported-trigger", "an on-change pass has no trigger, or its trigger is not an imported resource" },
 			{ { { { "RG" } }, 16 }, "unknown-provided-bind", "a pass provides a bind id its effect interface does not have" },
+			{ { { { "RG" } }, 17 }, "view-mask-exceeds-layers", "a pass's view mask has a bit at or above the layer count of an attachment it writes" },
+			{ { { { "RG" } }, 18 }, "unmapped-attachment-format", "a pass writes an attachment whose format has no engine TextureFormat" },
+			{ { { { "RG" } }, 19 }, "mixed-attachment-samples", "a pass's attachments differ in sample count" },
+			{ { { { "RG" } }, 20 }, "blend-count-mismatch", "a pass declares a blend list whose size differs from its colour attachment count" },
 		};
 
 		consteval ref<const diag::DiagnosticCodeInfo> rg(const StringView key_) {
@@ -161,6 +165,15 @@ namespace hg::engine::render::graph {
 		QueueHint queue;
 		Vector<DeclaredPlacement> placements;
 		Opt<BranchRef> scope;
+
+		/** Fixed view mask; 0 = none. Exclusive with `maxViews`. */
+		u32 views = 0uL;
+
+		/** Record-time view mask bound by the body; 0 = the fixed form. */
+		u32 maxViews = 0uL;
+
+		accel::RasterState raster {};
+
 		std::source_location where;
 	};
 

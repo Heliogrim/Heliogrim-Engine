@@ -114,6 +114,26 @@ ref<PassBuilder> PassBuilder::queueHint(QueueHint hint_) {
 	return *this;
 }
 
+ref<PassBuilder> PassBuilder::views(const u32 mask_) {
+	auto& pass = declared();
+	pass.views = mask_;
+	pass.maxViews = 0uL;
+	return *this;
+}
+
+ref<PassBuilder> PassBuilder::views(const ViewRange range_) {
+	::hg::assertrt(range_.maxViews > 0);
+	auto& pass = declared();
+	pass.views = 0uL;
+	pass.maxViews = range_.maxViews;
+	return *this;
+}
+
+ref<PassBuilder> PassBuilder::raster(accel::RasterState state_) {
+	declared().raster = std::move(state_);
+	return *this;
+}
+
 ref<PassBuilder> PassBuilder::in(const SlotId slot_, const std::source_location where_) {
 	declared().placements.emplace_back(slot_, Placement::eIn, where_);
 	return *this;
