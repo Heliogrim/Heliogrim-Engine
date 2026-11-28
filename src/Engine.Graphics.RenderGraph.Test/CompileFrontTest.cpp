@@ -78,20 +78,18 @@ namespace RenderGraph {
 			}
 		};
 
-		/** Records the calls and turns ready on prepare, the contract a renderer-side gate keeps. */
+		/** Records the requests and hands out the next handle, the contract a renderer-side gate keeps. */
 		class RecordingGate final :
 			public PipelineGate {
 		public:
 			u32 prepared = 0u;
-			bool isReady = false;
 
-			bool ready(EffectRef, ref<const Specialisation>) override {
-				return isReady;
+			PipelineHandle prepare(ref<const PassPipelineDesc>, Urgency) override {
+				return PipelineHandle { prepared++ };
 			}
 
-			void prepare(EffectRef, ref<const Specialisation>) override {
-				++prepared;
-				isReady = true;
+			u64 driverCreates() const noexcept override {
+				return prepared;
 			}
 		};
 
@@ -244,19 +242,15 @@ namespace RenderGraph {
 		EXPECT_TRUE(hasCode(result.error(), "missing-provider"));
 	}
 
-	TEST(CompileFront, PipelineGateReadyOnlyAfterPrepare) {
+	TEST(CompileFront, PipelineGateHandsOutHandlePerPrepare) {
 		RecordingGate gate {};
-		const auto effect = makeEffect("shade");
-		const Specialisation specialisation {};
+		const PassPipelineDesc desc { .effect = makeEffect("shade"), .specialisation = {}, .state = {} };
 
-		EXPECT_FALSE(gate.ready(effect, specialisation));
 		EXPECT_EQ(gate.prepared, 0u);
-
-		gate.prepare(effect, specialisation);
-
-		EXPECT_EQ(gate.prepared, 1u);
-		EXPECT_TRUE(gate.ready(effect, specialisation));
-		EXPECT_EQ(gate.prepared, 1u);
+		EXPECT_EQ(gate.prepare(desc, Urgency::ePrewarm), PipelineHandle { 0uL });
+		EXPECT_EQ(gate.prepare(desc, Urgency::eVisible), PipelineHandle { 1uL });
+		EXPECT_EQ(gate.driverCreates(), 2uLL);
+		EXPECT_FALSE(PipelineHandle {} == PipelineHandle { 0uL });
 	}
 
 	TEST(CompileFront, BindRenameMatchesOtherResource) {

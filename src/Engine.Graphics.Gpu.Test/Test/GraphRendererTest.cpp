@@ -157,7 +157,19 @@ namespace hg::test::gpu {
 			}
 		};
 
-		/** Keeps the pipelines unready while `held` is set, as a slow background step would. */
+		/** A pipeline object without a compiled pipeline; only its presence is observed. */
+		class StubPipeline final :
+			public engine::accel::AccelerationPipeline {
+		public:
+			StubPipeline() :
+				AccelerationPipeline(
+					make_smr<const engine::accel::AccelerationEffect>(
+						new engine::accel::AccelerationEffect { Guid {}, String { "stub" }, Vector<smr<engine::accel::Stage>> {} }
+					)
+				) {}
+		};
+
+		/** Keeps the pipelines unresolved while `held` is set, as a slow background step would. */
 		class HeldPipelines final :
 			public AccelInterfaceSource {
 		public:
@@ -165,13 +177,36 @@ namespace hg::test::gpu {
 			/* only compiles call `prepare`; a frame that did would be compiling on the render tick */
 			std::atomic<u32> prepares { 0uL };
 			Specialisation last {};
+			StubPipeline stub {};
 
-			void prepare(EffectRef effect_, ref<const Specialisation> specialisation_) override {
+			[[nodiscard]] PipelineHandle prepare(ref<const PassPipelineDesc> desc_, Urgency urgency_) override {
 				++prepares;
-				last = specialisation_;
-				if (not held.load()) {
-					AccelInterfaceSource::prepare(effect_, specialisation_);
+				last = desc_.specialisation;
+				return AccelInterfaceSource::prepare(desc_, urgency_);
+			}
+
+			[[nodiscard]] u64 driverCreates() const noexcept override {
+				return prepares.load();
+			}
+
+			[[nodiscard]] nmpt<const engine::accel::AccelerationPipeline> resolve(PipelineHandle handle_) const noexcept override {
+				return held.load() || handle_ == PipelineHandle {} ? nullptr : &stub;
+			}
+		};
+
+		/** Captures every description a compile hands to the gate. */
+		class DescSource final :
+			public AccelInterfaceSource {
+		public:
+			std::mutex lock {};
+			std::vector<PassPipelineDesc> descs {};
+
+			[[nodiscard]] PipelineHandle prepare(ref<const PassPipelineDesc> desc_, Urgency urgency_) override {
+				{
+					std::lock_guard guard { lock };
+					descs.push_back(desc_);
 				}
+				return AccelInterfaceSource::prepare(desc_, urgency_);
 			}
 		};
 
@@ -207,6 +242,40 @@ namespace hg::test::gpu {
 		public:
 			void record(ref<PassContext>) override {
 				++rightRuns;
+			}
+		};
+
+		/** One effect pass writing a 6-layer cube through a fixed view mask. */
+		class CubeBlock final :
+			public EffectBlock {
+		public:
+			EffectRef effect = EffectBlock2::makeEffect();
+
+			[[nodiscard]] StringView name() const noexcept override {
+				return "cube";
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				builder_.provides(feature("sceneView"));
+				const auto color = builder_.resource(
+					"cubeColor",
+					ImageDesc {
+						.format = vk::Format::eR16G16Sfloat,
+						.extent = ExtentRule {
+							.mode = ExtentRule::Mode::eTargetRelative, .fixed = math::uivec3 { 0, 0, 0 }, .scale = 1.F
+						},
+						.layers = 6,
+						.mips = 1,
+						.samples = vk::SampleCountFlagBits::e1,
+						.clear = None,
+						.cube = true
+					},
+					Lifetime::ePersistent,
+					Unwritten::eClear,
+					RestingState { vk::ImageLayout::eColorAttachmentOptimal, Access::eColorWrite }
+				);
+				builder_.pass<LeftBody>("cube").effect(effect).views(0x3FuL).writes(color, Access::eColorWrite);
+				builder_.slot(slot("lighting")).contributes(color);
 			}
 		};
 
@@ -357,6 +426,18 @@ namespace hg::test::gpu {
 			return false;
 		}
 	};
+
+	TEST(AccelInterfaceSourceTest, PrepareKeysOnTheWholeDesc) {
+		AccelInterfaceSource source {};
+		const auto effect = EffectBlock2::makeEffect();
+		PassPipelineDesc desc { effect, Specialisation {}, engine::accel::FixedState {} };
+		PassPipelineDesc masked = desc;
+		masked.state.viewMask = 0x3FuL;
+
+		const auto first = source.prepare(desc, Urgency::ePrewarm);
+		EXPECT_EQ(source.prepare(desc, Urgency::ePrewarm), first);
+		EXPECT_NE(source.prepare(masked, Urgency::ePrewarm), first);
+	}
 
 	TEST_F(GraphRendererGpu, SettingChangeSwapsAtFrameBoundary) {
 		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
@@ -542,7 +623,6 @@ namespace hg::test::gpu {
 	TEST_F(GraphRendererGpu, MissingPipelineSkipsPass) {
 		BlockRegistry fxRegistry {};
 		auto fx = make_uptr<EffectBlock2>();
-		const auto effect = fx->effect;
 		ASSERT_TRUE(fxRegistry.add(std::move(fx)).has_value());
 		HeldPipelines pipelines {};
 		GraphRenderer renderer {
@@ -553,21 +633,36 @@ namespace hg::test::gpu {
 		std::vector<FrameResult> frames {};
 		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
 		EXPECT_EQ(frames.back().skipped, 1uL);
-		EXPECT_FALSE(pipelines.ready(effect, pipelines.last));
 		EXPECT_EQ(pipelines.prepares.load(), 1uL);
 
 		pipelines.held = false;
-		pipelines.prepare(effect, pipelines.last);
+		EXPECT_EQ(pipelines.resolve(PipelineHandle {}), nullptr);
 		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
 		EXPECT_EQ(frames.back().skipped, 0uL);
 		EXPECT_EQ(renderer.compiles(), 1uLL);
-		EXPECT_EQ(pipelines.prepares.load(), 2uL);
+		EXPECT_EQ(pipelines.prepares.load(), 1uL);
+	}
+
+	TEST_F(GraphRendererGpu, PrepareGetsPassState) {
+		BlockRegistry cubeRegistry {};
+		ASSERT_TRUE(cubeRegistry.add(make_uptr<CubeBlock>()).has_value());
+		DescSource pipelines {};
+		GraphRenderer renderer {
+			Shape { "forward", { slot("lighting") } }, cubeRegistry, GraphPolicy {}, device(), *_scheduler, pipelines, &pipelines
+		};
+
+		std::vector<FrameResult> frames {};
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
+
+		std::lock_guard guard { pipelines.lock };
+		ASSERT_EQ(pipelines.descs.size(), 1uz);
+		EXPECT_EQ(pipelines.descs.front().state.viewMask, 0x3FuL);
+		EXPECT_EQ(pipelines.descs.front().state.colorFormats, Vector<engine::graphics::TextureFormat> { engine::graphics::TextureFormat::eR16G16Sfloat });
 	}
 
 	TEST_F(GraphRendererGpu, SkippedWriterLeavesEClearPersistentUnwritten) {
 		BlockRegistry fxRegistry {};
 		auto fx = make_uptr<EffectBlock2>();
-		const auto effect = fx->effect;
 		ASSERT_TRUE(fxRegistry.add(std::move(fx)).has_value());
 		HeldPipelines pipelines {};
 		GraphRenderer renderer {
@@ -587,7 +682,6 @@ namespace hg::test::gpu {
 		EXPECT_EQ(renderer.persistentWritten(), 0uLL);
 
 		pipelines.held = false;
-		pipelines.prepare(effect, pipelines.last);
 		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
 		ASSERT_EQ(frames.back().skipped, 0uL);
 		EXPECT_EQ(renderer.persistentWritten(), 1uLL);
@@ -597,7 +691,6 @@ namespace hg::test::gpu {
 		bodyRuns = 0uL;
 		BlockRegistry fxRegistry {};
 		auto fx = make_uptr<EffectBlock2>();
-		const auto effect = fx->effect;
 		ASSERT_TRUE(fxRegistry.add(std::move(fx)).has_value());
 		HeldPipelines pipelines {};
 		GraphRenderer renderer {
@@ -610,7 +703,6 @@ namespace hg::test::gpu {
 		EXPECT_EQ(bodyRuns.load(), 0uL);
 
 		pipelines.held = false;
-		pipelines.prepare(effect, pipelines.last);
 		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
 		ASSERT_EQ(frames.back().skipped, 0uL);
 		EXPECT_EQ(bodyRuns.load(), 1uL);

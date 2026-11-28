@@ -24,14 +24,15 @@ namespace hg::engine::render::graph {
 		struct Entry {
 			ptr<const accel::AccelerationEffect> effect = nullptr;
 			FeatureSet features {};
-			// shortcut: stays null until `prepare` can compile one; see `prepare`
+			accel::FixedState state {};
+			// shortcut: stays null until the pipeline cache compiles it
 			smr<const accel::AccelerationPipeline> pipeline {};
 		};
 
 	private:
-		concurrent::SpinMutex _lock;
-		// shortcut: readiness only, no pipeline object, and a linear scan; W13.1 replaces it with the pipeline cache.
-		Vector<Entry> _ready;
+		mutable concurrent::SpinMutex _lock;
+		// shortcut: requests only, no pipeline object, and a linear scan; the pipeline cache replaces it.
+		Vector<Entry> _entries;
 
 	public:
 		[[nodiscard]] Result<Vector<accel::lang::ir::InterfaceDesc>, diag::Diagnostic> interfacesOf(
@@ -41,10 +42,10 @@ namespace hg::engine::render::graph {
 
 		[[nodiscard]] Vector<String> materialBindingIds(EffectRef effect_) override;
 
-		[[nodiscard]] bool ready(EffectRef effect_, ref<const Specialisation> specialisation_) override;
+		[[nodiscard]] PipelineHandle prepare(ref<const PassPipelineDesc> desc_, Urgency urgency_) override;
 
-		void prepare(EffectRef effect_, ref<const Specialisation> specialisation_) override;
+		[[nodiscard]] u64 driverCreates() const noexcept override;
 
-		[[nodiscard]] nmpt<const accel::AccelerationPipeline> pipeline(EffectRef effect_, ref<const Specialisation> specialisation_) override;
+		[[nodiscard]] nmpt<const accel::AccelerationPipeline> resolve(PipelineHandle handle_) const noexcept override;
 	};
 }
