@@ -217,18 +217,20 @@ Opt<ir::StmtRef> Parser::statement() {
 	}
 
 	if (head.kind == TokenKind::eKwBreak || head.kind == TokenKind::eKwContinue || head.kind == TokenKind::eKwDiscard) {
+		const auto keyword = head.loc;
 		take();
 		if (not expect(TokenKind::eSemicolon, "';'")) {
 			return fail();
 		}
 
-		return SomeVal(
-			stmt(
-				head.kind == TokenKind::eKwBreak ?
-				ir::StmtKind::eBreak :
-				(head.kind == TokenKind::eKwContinue ? ir::StmtKind::eContinue : ir::StmtKind::eDiscard)
-			)
+		/* `add` defaults to the previous token (`;`); the diagnostics belong on the keyword */
+		const auto out = stmt(
+			head.kind == TokenKind::eKwBreak ?
+			ir::StmtKind::eBreak :
+			(head.kind == TokenKind::eKwContinue ? ir::StmtKind::eContinue : ir::StmtKind::eDiscard)
 		);
+		_shared.mod.stmts[out.index].loc = keyword;
+		return SomeVal(out);
 	}
 
 	if (head.kind == TokenKind::eIdentifier) {
