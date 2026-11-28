@@ -176,6 +176,55 @@ namespace hg::test::gpu {
 
 		std::atomic<u32> lutRuns { 0uL };
 
+		class LutCopyBody final :
+			public PassBody {
+		public:
+			ResourceHandle lut;
+			ResourceHandle out;
+
+			LutCopyBody(const ResourceHandle lut_, const ResourceHandle out_) :
+				lut(lut_),
+				out(out_) {}
+
+			void record(ref<PassContext> context_) override {
+				context_.commands().copy(whole(lut), out, brdfLutSize, brdfLutSize, 1u);
+			}
+		};
+
+		/** Declares the LUT through declareBrdfLut and copies it into an imported buffer; blocks cannot read each other's resources. */
+		class LutReadbackBlock final :
+			public EffectBlock {
+		public:
+			EffectRef effect;
+			BrdfLutPass::OnRecord onRecord;
+
+			LutReadbackBlock(EffectRef effect_, BrdfLutPass::OnRecord onRecord_) :
+				effect(std::move(effect_)),
+				onRecord(std::move(onRecord_)) {}
+
+			[[nodiscard]] StringView name() const noexcept override {
+				return "lut-readback";
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				builder_.provides(feature("sceneView"));
+				const auto lut = declareBrdfLut(builder_, effect, onRecord);
+
+				const SizeRule fixed {
+					.mode = SizeRule::Mode::eFixed, .bytes = static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL, .stride = 0uLL, .countName = {},
+					.capacity = 0uLL, .growth = 1.F
+				};
+				const auto out = builder_.import(
+					"lutReadback", BufferDesc { .size = fixed }, RestingState { vk::ImageLayout::eUndefined, Access::eTransferDst }
+				);
+				builder_.pass("readback", [lut, out] { return makeBody<LutCopyBody>(lut, out); })
+				        .kind(PassKind::eTransfer)
+				        .reads(lut, Access::eTransferSrc)
+				        .writes(out, Access::eTransferDst);
+				builder_.slot(slot("lighting")).contributes(out);
+			}
+		};
+
 		TargetExtent extentOf(const u32 size_) {
 			return TargetExtent { .extent = math::uivec3 { size_, size_, 1 } };
 		}
@@ -188,41 +237,16 @@ namespace hg::test::gpu {
 		CompilingSource source {};
 		const FeatureSet features { feature("sceneView") };
 		uptr<HostBuffer> readback {};
+		EffectRef lutEffect {};
 
 		void SetUp() override {
 			ExecutorGpu::SetUp();
 			lutRuns = 0uL;
 			readback = make_uptr<HostBuffer>(device(), static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
-			const BrdfLutPass::AfterDraw afterDraw = [this](ref<AccelCommandBuffer> c_, const vk::Image image_) {
-				const auto range = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1 };
-				auto barrier = vk::ImageMemoryBarrier2 {};
-				barrier.setSrcStageMask(vk::PipelineStageFlagBits2::eColorAttachmentOutput)
-				       .setSrcAccessMask(vk::AccessFlagBits2::eColorAttachmentWrite)
-				       .setDstStageMask(vk::PipelineStageFlagBits2::eTransfer)
-				       .setDstAccessMask(vk::AccessFlagBits2::eTransferRead)
-				       .setOldLayout(vk::ImageLayout::eColorAttachmentOptimal)
-				       .setNewLayout(vk::ImageLayout::eTransferSrcOptimal)
-				       .setImage(image_)
-				       .setSubresourceRange(range);
-				c_.vkCommandBuffer().pipelineBarrier2(vk::DependencyInfo {}.setImageMemoryBarriers(barrier));
-				const auto region = vk::BufferImageCopy {
-					0, 0, 0, vk::ImageSubresourceLayers { vk::ImageAspectFlagBits::eColor, 0, 0, 1 }, { 0, 0, 0 }, { brdfLutSize, brdfLutSize, 1 }
-				};
-				c_.vkCommandBuffer().copyImageToBuffer(image_, vk::ImageLayout::eTransferSrcOptimal, vk::Buffer { readback->buffer.buffer }, region);
-				auto back = barrier;
-				back.setSrcStageMask(vk::PipelineStageFlagBits2::eTransfer)
-				    .setSrcAccessMask({})
-				    .setDstStageMask(vk::PipelineStageFlagBits2::eColorAttachmentOutput)
-				    .setDstAccessMask(vk::AccessFlagBits2::eColorAttachmentWrite)
-				    .setOldLayout(vk::ImageLayout::eTransferSrcOptimal)
-				    .setNewLayout(vk::ImageLayout::eColorAttachmentOptimal);
-				c_.vkCommandBuffer().pipelineBarrier2(vk::DependencyInfo {}.setImageMemoryBarriers(back));
-				++lutRuns;
-			};
 			const ShaderReader reader { readShader };
-			const auto effect = makeBrdfLutEffect(reader);
-			ASSERT_NE(effect, nullptr);
-			ASSERT_TRUE(registry.add(make_uptr<BrdfIblBlock>(effect, afterDraw)).has_value());
+			lutEffect = makeBrdfLutEffect(reader);
+			ASSERT_NE(lutEffect, nullptr);
+			ASSERT_TRUE(registry.add(make_uptr<BrdfIblBlock>(lutEffect, [] { ++lutRuns; })).has_value());
 		}
 
 		void TearDown() override {
@@ -231,7 +255,7 @@ namespace hg::test::gpu {
 			ExecutorGpu::TearDown();
 		}
 
-		bool pump(ref<GraphRenderer> renderer_, const u64 frame_) {
+		bool pump(ref<GraphRenderer> renderer_, const u64 frame_, const ImportMap& imports_ = {}) {
 			const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 			while (std::chrono::steady_clock::now() < deadline) {
 				std::atomic<u32> done { 0uL };
@@ -239,7 +263,7 @@ namespace hg::test::gpu {
 				onFiber(
 					[&] {
 						result = renderer_.frame(
-							FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame_, SwitchState {}, ImportMap {}
+							FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame_, SwitchState {}, imports_
 						);
 						++done;
 					}
@@ -257,10 +281,13 @@ namespace hg::test::gpu {
 	};
 
 	TEST_F(IblGpu, LutMatchesLegacy) {
-		GraphRenderer renderer { makeSceneShape(), registry, GraphPolicy {}, device(), *_scheduler, source, &source };
-		ASSERT_TRUE(pump(renderer, 0uLL));
+		BlockRegistry readbackRegistry {};
+		ASSERT_TRUE(readbackRegistry.add(make_uptr<LutReadbackBlock>(lutEffect, [this] { ++lutRuns; })).has_value());
+		GraphRenderer renderer { makeSceneShape(), readbackRegistry, GraphPolicy {}, device(), *_scheduler, source, &source };
+		ImportMap imports {};
+		imports.emplace("lutReadback", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { readback->buffer.buffer } }, 1uLL });
+		ASSERT_TRUE(pump(renderer, 0uLL, imports));
 		device()->vkDevice().waitIdle();
-		ASSERT_EQ(lutRuns.load(), 1uL);
 
 		const auto words = readback->words();
 		const auto* texels = reinterpret_cast<const u16*>(words.data());
@@ -276,6 +303,8 @@ namespace hg::test::gpu {
 		}
 		std::println("brdf lut max error: {}", worst);
 		EXPECT_LT(worst, 1e-3F);
+		EXPECT_TRUE(validation().messages().empty());
+		ASSERT_EQ(lutRuns.load(), 1uL);
 	}
 
 	TEST_F(IblGpu, LutRendersOnce) {
@@ -305,7 +334,7 @@ namespace hg::test::gpu {
 			local.add(
 				make_uptr<BrdfIblBlock>(
 					lutEffect,
-					[&lut](ref<AccelCommandBuffer>, vk::Image) { ++lut; },
+					[&lut] { ++lut; },
 					prefilterEffect,
 					irradianceEffect,
 					[&prefilter] { ++prefilter; },

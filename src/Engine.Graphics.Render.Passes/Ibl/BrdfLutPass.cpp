@@ -1,6 +1,5 @@
 #include "BrdfLutPass.hpp"
 
-import Engine.Accel.Command;
 import Engine.Accel.Effect;
 import Engine.Accel.Lang;
 import Engine.Accel.Pipeline;
@@ -79,9 +78,11 @@ void BrdfLutPass::record(ref<PassContext> context_) {
 	if (pipeline == nullptr) {
 		throw std::runtime_error("BrdfLutPass recorded without a pipeline.");
 	}
+	if (_onRecord) {
+		_onRecord();
+	}
 
 	const auto lut = whole(_handle);
-	const auto image = context_.image(lut);
 	auto& cmd = context_.commands();
 
 	cmd::RenderingInfo info {};
@@ -90,18 +91,7 @@ void BrdfLutPass::record(ref<PassContext> context_) {
 	);
 	info.area = vk::Rect2D { { 0L, 0L }, { brdfLutSize, brdfLutSize } };
 	cmd.beginRendering(std::move(info));
-	const auto* const graphics = static_cast<const accel::GraphicsPipeline*>(pipeline.get());
-	cmd.lambda(
-		[graphics](ref<accel::AccelCommandBuffer> c_) {
-			c_.bindPipeline(nmpt<const accel::GraphicsPipeline> { graphics });
-			c_.vkCommandBuffer().setViewport(0uL, vk::Viewport { 0.F, 0.F, static_cast<f32>(brdfLutSize), static_cast<f32>(brdfLutSize), 0.F, 1.F });
-			c_.vkCommandBuffer().setScissor(0uL, vk::Rect2D { { 0L, 0L }, { brdfLutSize, brdfLutSize } });
-			c_.vkCommandBuffer().draw(6uL, 1uL, 0uL, 0uL);
-		}
-	);
+	cmd.bindPipeline(pipeline);
+	cmd.drawDispatch(1uL, 0uL, 6uL, 0uL);
 	cmd.endRendering();
-
-	if (_afterDraw) {
-		cmd.lambda([image, hook = _afterDraw](ref<accel::AccelCommandBuffer> c_) { hook(c_, image); });
-	}
 }
