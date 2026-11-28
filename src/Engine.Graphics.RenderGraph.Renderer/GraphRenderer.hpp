@@ -68,6 +68,7 @@ namespace hg::engine::render::graph {
 		/**
 		 * @param registry_ must be frozen and outlive the renderer.
 		 * @param counts_ answers `SizeRule::countName` from scene threads and workers; empty counts every item as 0.
+		 * @param gate_ must also be the `PipelineSource` that resolves the handles it hands out; otherwise no pass is skipped for a missing pipeline.
 		 * @param source_ is called from scheduler workers during compiles and must outlive the renderer.
 		 */
 		GraphRenderer(
@@ -95,6 +96,9 @@ namespace hg::engine::render::graph {
 
 			/* per position in `active->passes()`; null where the pass declares no body */
 			Vector<ErasedBody> bodies;
+
+			/* per position in `active->passes()`; invalid where the pass has no effect or no prewarm request */
+			Vector<PipelineHandle> handles;
 		};
 
 	private:
@@ -118,9 +122,10 @@ namespace hg::engine::render::graph {
 		CompileCache _cache;
 		std::atomic<u64> _compiles { 0uLL };
 		std::atomic<u32> _inflight { 0uL };
-		std::atomic<u64> _pipelineRequests { 0uLL };
 
 		concurrent::SpinMutex _lock;
+		/* written by the compile task before the graph is cached, read when a target activates it; shortcut: never erased, `_cache` has no eviction yet, erase with it */
+		DenseMap<GraphKey, Vector<PipelineHandle>, GraphKeyHash> _handles;
 		std::set<std::tuple<u64, u64, u64>> _requested;
 		std::map<std::pair<u64, u32>, uptr<TargetState>> _targets;
 		u32 _nextSlot = 0uL;

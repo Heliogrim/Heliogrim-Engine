@@ -25,30 +25,27 @@ Vector<String> AccelInterfaceSource::materialBindingIds(EffectRef) {
 	return {};
 }
 
-bool AccelInterfaceSource::ready(EffectRef effect_, ref<const Specialisation> specialisation_) {
-	concurrent::SpinLock guard { _lock };
-	return std::ranges::any_of(
-		_ready,
-		[&](const Entry& entry_) { return entry_.effect == effect_.get() && entry_.features == specialisation_.features; }
-	);
-}
-
-void AccelInterfaceSource::prepare(EffectRef effect_, ref<const Specialisation> specialisation_) {
-	concurrent::SpinLock guard { _lock };
-	if (std::ranges::any_of(
-		_ready,
-		[&](const Entry& entry_) { return entry_.effect == effect_.get() && entry_.features == specialisation_.features; }
-	)) {
-		return;
-	}
-	_ready.push_back(Entry { effect_.get(), specialisation_.features });
-}
-
-nmpt<const accel::AccelerationPipeline> AccelInterfaceSource::pipeline(EffectRef effect_, ref<const Specialisation> specialisation_) {
+PipelineHandle AccelInterfaceSource::prepare(ref<const PassPipelineDesc> desc_, Urgency) {
 	concurrent::SpinLock guard { _lock };
 	const auto found = std::ranges::find_if(
-		_ready,
-		[&](const Entry& entry_) { return entry_.effect == effect_.get() && entry_.features == specialisation_.features; }
+		_entries,
+		[&](const Entry& entry_) {
+			return entry_.effect == desc_.effect.get() && entry_.features == desc_.specialisation.features && entry_.state == desc_.state;
+		}
 	);
-	return found != _ready.end() ? found->pipeline.get() : nullptr;
+	if (found != _entries.end()) {
+		return PipelineHandle { static_cast<u32>(found - _entries.begin()) };
+	}
+	_entries.push_back(Entry { desc_.effect.get(), desc_.specialisation.features, desc_.state });
+	return PipelineHandle { static_cast<u32>(_entries.size() - 1uz) };
+}
+
+u64 AccelInterfaceSource::driverCreates() const noexcept {
+	// shortcut: no pipeline is created here yet, so 0; the pipeline cache reports real driver creates
+	return 0uLL;
+}
+
+nmpt<const accel::AccelerationPipeline> AccelInterfaceSource::resolve(PipelineHandle handle_) const noexcept {
+	concurrent::SpinLock guard { _lock };
+	return handle_.index < _entries.size() ? _entries[handle_.index].pipeline.get() : nullptr;
 }
