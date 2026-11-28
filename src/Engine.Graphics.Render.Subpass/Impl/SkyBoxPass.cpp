@@ -241,7 +241,7 @@ void SkyBoxPass::execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexc
 	for (const auto& group : gpipe->getBindingLayout().groups) {
 		for (const auto& element : group.elements) {
 
-			const auto symbolId = element.symbol->symbolId;
+			const auto symbolId = element.symbolId;
 			const auto aliasId = alias.aliasOrValue(symbolId);
 
 			static auto viewSym = lang::SymbolId::from("view"sv);

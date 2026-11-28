@@ -1,7 +1,5 @@
 #include "VkEffectCompiler.hpp"
 
-#include "Module/VkModuleBuilder.hpp"
-#include "Module/VkModuleCompiler.hpp"
 #include "Pass/VkPassBuilder.hpp"
 #include "Pass/VkPipelineCompiler.hpp"
 #include "Stage/StageComposer.hpp"
@@ -15,8 +13,6 @@ uptr<EffectCompiler> hg::engine::accel::makeVkAccCompiler() {
 	return make_uptr<EffectCompiler>(
 		make_uptr<VkPassBuilder>(),
 		make_uptr<VkPipelineCompiler>(),
-		make_uptr<StageComposer>(),
-		make_uptr<VkModuleBuilder>(),
-		make_uptr<VkModuleCompiler>()
+		make_uptr<StageComposer>()
 	);
 }

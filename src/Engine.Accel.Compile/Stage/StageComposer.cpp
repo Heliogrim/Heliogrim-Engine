@@ -14,15 +14,15 @@ using namespace hg;
 
 /**/
 
-non_owning_rptr<const Tokenizer> StageComposer::getTokenizer() const noexcept {
-	return _tokenizer;
-}
-
 void StageComposer::setTokenizer(mref<non_owning_rptr<const Tokenizer>> tokenizer_) {
 	_tokenizer = std::move(tokenizer_);
 }
 
-Vector<smr<StageDerivat>> StageComposer::compose(
+non_owning_rptr<const Tokenizer> StageComposer::getTokenizer() const noexcept {
+	return _tokenizer;
+}
+
+Opt<PipelineArtifact> StageComposer::compose(
 	cref<smr<const EffectProfile>> profile_,
 	cref<smr<const EffectSpecification>> specifications_,
 	cref<smr<AccelerationPipeline>> targetPass_,
@@ -31,10 +31,7 @@ Vector<smr<StageDerivat>> StageComposer::compose(
 
 	const auto& stages = targetPass_->getEffect()->getStages();
 
-	Vector<smr<StageDerivat>> derivats {};
-	derivats.reserve(stages.size());
-
-	Vector<const lang::Intermediate*> irStages {};
+	Vector<ptr<const lang::Intermediate>> irStages {};
 	Vector<StageFlagBits> irFlags {};
 
 	for (const auto& stage : stages) {
@@ -46,67 +43,53 @@ Vector<smr<StageDerivat>> StageComposer::compose(
 				targetPass_->getEffect()->getName(),
 				static_cast<u32>(stage->getFlagBits())
 			);
-			return {};
+			return None;
 		}
 
-		StageFlagBits flagBits { stage->getFlagBits() };
+		irStages.push_back(source.get());
+		irFlags.push_back(stage->getFlagBits());
+	}
 
-		derivats.push_back(
-			make_smr<StageDerivat>(
-				stage.get(),
-				Vector<smr<Stage>> { stage },
-				smr<StageModule> { nullptr },
-				std::move(flagBits)
-			)
-		);
-
-		irStages.emplace_back(source.get());
-		irFlags.emplace_back(stage->getFlagBits());
+	if (irStages.empty()) {
+		return None;
 	}
 
 	/* one layout for all stages; the last of them is sliced to the effect's exports */
-	BindLayout layout {};
+	auto pipeline = smr<const lang::ir::ResolvedPipeline> {};
+	auto composed = composePipelineIr(
+		irStages,
+		irFlags,
+		*profile_,
+		*specifications_,
+		_variants,
+		_pipelineLayouts,
+		&pipeline,
+		true,
+		{},
+		tier_
+	);
 
-	if (not irStages.empty()) {
-		smr<const lang::ir::ResolvedPipeline> pipeline {};
-		auto composed = composePipelineIr(
-			irStages,
-			irFlags,
-			*profile_,
-			*specifications_,
-			_variants,
-			_pipelineLayouts,
-			&pipeline,
-			true,
-			{},
-			tier_
-		);
-		if (not composed.has_value()) {
-			engine::diag::LogSink sink {};
-			for (auto& diagnostic : composed.error()) {
-				diagnostic.addNote("while composing effect '" + targetPass_->getEffect()->getName() + "'");
-				sink.emit(std::move(diagnostic));
-			}
-			return {};
+	if (not composed.has_value()) {
+		auto sink = engine::diag::LogSink {};
+		for (auto& diagnostic : composed.error()) {
+			diagnostic.addNote("while composing effect '" + targetPass_->getEffect()->getName() + "'");
+			sink.emit(std::move(diagnostic));
 		}
 
-		for (size_t idx = 0uLL; idx < derivats.size(); ++idx) {
-			derivats[idx]->setIntermediate((*composed)[idx]->getIntermediate());
-		}
-
-		const auto clash = appendBindLayout(*pipeline, derivats, layout);
-		if (not clash.empty()) {
-			for (const auto& diagnostic : clash) {
-				Logger::error("Failed to lay out ir stages: {}", diagnostic.message());
-			}
-			return {};
-		}
+		return None;
 	}
 
-	/**/
+	auto artifact = artifactOf(*pipeline, irFlags);
 
-	targetPass_->setBindingLayout(std::move(layout));
-	return derivats;
+	if (not artifact.has_value()) {
+		for (const auto& diagnostic : artifact.error()) {
+			Logger::error("Failed to lay out ir stages: {}", diagnostic.message());
+		}
+
+		return None;
+	}
+
+	return std::move(*artifact);
 }
 
 std::expected<lang::ir::PipelineKey, lang::ir::Diagnostics> StageComposer::keyOf(
@@ -115,13 +98,12 @@ std::expected<lang::ir::PipelineKey, lang::ir::Diagnostics> StageComposer::keyOf
 	ref<const smr<AccelerationPipeline>> targetPass_,
 	const lang::ir::Tier tier_
 ) const {
-
-	Vector<const lang::Intermediate*> irStages {};
-	Vector<StageFlagBits> irFlags {};
+	auto irStages = Vector<ptr<const lang::Intermediate>> {};
+	auto irFlags = Vector<StageFlagBits> {};
 
 	for (const auto& stage : targetPass_->getEffect()->getStages()) {
-		irStages.emplace_back(stage->getIntermediate().get());
-		irFlags.emplace_back(stage->getFlagBits());
+		irStages.push_back(stage->getIntermediate().get());
+		irFlags.push_back(stage->getFlagBits());
 	}
 
 	return pipelineKeyOf(irStages, irFlags, *profile_, *specifications_, true, {}, tier_);

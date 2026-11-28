@@ -313,7 +313,7 @@ void driver::vk::VkScopedResourceTable::updateSets(
 			switch (element.type) {
 				case engine::accel::BindType::eUniformBuffer: {
 
-					const auto& resource = table.at(element.symbol->symbolId);
+					const auto& resource = table.at(element.symbolId);
 					assert(resource.isUniformBufferView());
 
 					writer.storeUniform(idx, resource.asUniformBufferView());
@@ -321,7 +321,7 @@ void driver::vk::VkScopedResourceTable::updateSets(
 				}
 				case engine::accel::BindType::eStorageBuffer: {
 
-					const auto& resource = table.at(element.symbol->symbolId);
+					const auto& resource = table.at(element.symbolId);
 					assert(resource.isStorageBufferView());
 
 					writer.storeStorage(idx, resource.asStorageBufferView());
@@ -329,7 +329,7 @@ void driver::vk::VkScopedResourceTable::updateSets(
 				}
 				case engine::accel::BindType::eTexture: {
 
-					const auto& resource = table.at(element.symbol->symbolId);
+					const auto& resource = table.at(element.symbolId);
 					assert(resource.isTexture());
 
 					writer.storeTexture(idx, resource.asTexture());
@@ -337,7 +337,7 @@ void driver::vk::VkScopedResourceTable::updateSets(
 				}
 				case engine::accel::BindType::eTextureSampler: {
 
-					const auto& resource = table.at(element.symbol->symbolId);
+					const auto& resource = table.at(element.symbolId);
 					assert(resource.isSampler());
 
 					writer.storeTextureSampler(idx, resource.asSampler());

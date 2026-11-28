@@ -2,14 +2,11 @@
 
 #include <Engine.Common/__macro.hpp>
 
-#include "VkVertexFormat.hpp"
 #include "../VkApi.hpp"
-#include "../Module/VkCompiledModule.hpp"
 #include "../Spec/EffectSpecification.hpp"
 
 import Engine.Accel.Pass;
 import Engine.Accel.Pipeline;
-import Engine.Asserts;
 import Engine.Common;
 import Engine.Core;
 import Engine.Graphics;
@@ -20,279 +17,83 @@ import Engine.Reflect;
 using namespace hg::engine::accel;
 using namespace hg;
 
+namespace {
+	[[nodiscard]] vk::ShaderModule createModule(ref<const vk::Device> device_, const std::span<const u32> code_) {
+		const vk::ShaderModuleCreateInfo smci { vk::ShaderModuleCreateFlags {}, code_.size_bytes(), code_.data(), nullptr };
+		vk::ShaderModule vkModule {};
+		if (device_.createShaderModule(&smci, nullptr, &vkModule) != vk::Result::eSuccess) {
+			return nullptr;
+		}
+		return vkModule;
+	}
+
+	[[nodiscard]] vk::DescriptorType descriptorTypeOf(const BindType type_) noexcept {
+		switch (type_) {
+			case BindType::eStorageBuffer: return vk::DescriptorType::eStorageBuffer;
+			case BindType::eTexture: return vk::DescriptorType::eSampledImage;
+			case BindType::eTextureSampler: return vk::DescriptorType::eSampler;
+			case BindType::eStorageImage: return vk::DescriptorType::eStorageImage;
+			default: return vk::DescriptorType::eUniformBuffer;
+		}
+	}
+
+	[[nodiscard]] vk::ShaderStageFlagBits shaderStageOf(const StageFlagBits stage_) noexcept {
+		switch (stage_) {
+			case StageFlagBits::eVertex: return vk::ShaderStageFlagBits::eVertex;
+			case StageFlagBits::eTessellationCtrl: return vk::ShaderStageFlagBits::eTessellationControl;
+			case StageFlagBits::eTessellationEval: return vk::ShaderStageFlagBits::eTessellationEvaluation;
+			case StageFlagBits::eGeometry: return vk::ShaderStageFlagBits::eGeometry;
+			case StageFlagBits::eFragment: return vk::ShaderStageFlagBits::eFragment;
+			case StageFlagBits::eCompute: return vk::ShaderStageFlagBits::eCompute;
+			default: return vk::ShaderStageFlagBits::eAll;
+		}
+	}
+
+	/** An empty stage mask is an invalid push-constant range; false then. */
+	[[nodiscard]] bool resolvePushConstants(ref<const PipelineArtifact> artifact_, ref<Vector<vk::PushConstantRange>> ranges_) {
+		for (const auto& constant : artifact_.constants) {
+
+			vk::ShaderStageFlags vkShaderStages {};
+			for (const auto bit : {
+				StageFlagBits::eVertex, StageFlagBits::eFragment, StageFlagBits::eCompute, StageFlagBits::eGeometry,
+				StageFlagBits::eTessellationCtrl, StageFlagBits::eTessellationEval
+			}) {
+				if (constant.stages & bit) {
+					vkShaderStages |= shaderStageOf(bit);
+				}
+			}
+			if (vkShaderStages == vk::ShaderStageFlags {}) {
+				return false;
+			}
+
+			ranges_.emplace_back(vkShaderStages, constant.offset, constant.size);
+		}
+		return true;
+	}
+}
+
 VkPipelineCompiler::VkPipelineCompiler() = default;
 
 VkPipelineCompiler::~VkPipelineCompiler() = default;
 
-Vector<smr<StageDerivat>> VkPipelineCompiler::hydrateStages(
-	mref<Vector<smr<StageDerivat>>> stages_,
-	mref<Vector<uptr<VkCompiledModule>>> modules_
-) const {
-
-	const auto size = stages_.size();
-	for (size_t idx = 0; idx < size; ++idx) {
-
-		const auto& stage = stages_[idx];
-		auto compModule = std::move(modules_[idx]);
-
-		/* Build acceleration stage module from compiler module */
-
-		auto accModule = make_smr<StageModule>(std::move(compModule));
-
-		/* Hydrate stage derivat with modules */
-
-		stage->setStageModule(std::move(accModule));
-	}
-
-	return std::move(stages_);
-}
-
-void VkPipelineCompiler::resolveBindLayouts(
-	const non_owning_rptr<const AccelerationPipeline> pass_,
-	ref<Vector<_::VkDescriptorSetLayout>> layouts_
-) const {
-	const auto device = engine::Graphics::get()->getCurrentDevice();
-
-	u32 dsetIndex = 0;
-	u32 dsetLocation = 0;
-
-	for (const auto& bindGroup : pass_->getBindingLayout().groups) {
-
-		vk::DescriptorSetLayoutCreateInfo dslci {};
-		Vector<vk::DescriptorSetLayoutBinding> vkBindings {};
-
-		for (const auto& element : bindGroup.elements) {
-
-			vk::DescriptorSetLayoutBinding vkDslb {
-				dsetLocation++,
-				vk::DescriptorType::eSampler,
-				1uL,
-				vk::ShaderStageFlagBits::eAll,
-				nullptr
-			};
-
-			const auto& var = *element.symbol->var.data;
-
-			bool uniform = false;
-			auto* cur = var.annotation.get();
-			while (cur != nullptr) {
-				if (cur->type == lang::AnnotationType::eUniform) {
-					uniform = true;
-					break;
-				}
-				cur = cur->next.get();
-			}
-
-			switch (var.type.category) {
-				case lang::TypeCategory::eTexture: {
-
-					if (uniform) {
-						vkDslb.descriptorType = vk::DescriptorType::eSampledImage;
-					} else {
-						// Warning: Unsure
-						vkDslb.descriptorType = vk::DescriptorType::eStorageImage;
-					}
-
-					break;
-				}
-				case lang::TypeCategory::eObject: {
-
-					if (var.type.objectType == lang::ObjectType::eSampler) {
-						vkDslb.descriptorType = vk::DescriptorType::eSampler;
-						break;
-					}
-
-					if (uniform) {
-						vkDslb.descriptorType = vk::DescriptorType::eUniformBuffer;
-					} else {
-						vkDslb.descriptorType = vk::DescriptorType::eStorageBuffer;
-					}
-
-					break;
-				}
-				case lang::TypeCategory::eScalar: {
-
-					if (uniform) {
-						vkDslb.descriptorType = vk::DescriptorType::eUniformBuffer;
-					} else {
-						vkDslb.descriptorType = vk::DescriptorType::eStorageBuffer;
-					}
-
-					break;
-				}
-			}
-
-			vkBindings.push_back(std::move(vkDslb));
-		}
-
-		dslci.setBindings(vkBindings);
-		const auto vkLayout = device->vkDevice().createDescriptorSetLayout(dslci);
-
-		const_cast<BindGroup&>(bindGroup).drvAux = vkLayout.operator VkDescriptorSetLayout();
-		layouts_.push_back(reinterpret_cast<_::VkDescriptorSetLayout>(vkLayout.operator VkDescriptorSetLayout()));
-
-		/**/
-		++dsetIndex;
-		dsetLocation = 0;
-	}
-
-}
-
-void VkPipelineCompiler::resolvePushConstants(
-	const non_owning_rptr<const AccelerationPipeline> pass_,
-	ref<Vector<vk::PushConstantRange>> ranges_
-) const {
-	for (const auto& constant : pass_->getBindingLayout().constants) {
-
-		vk::ShaderStageFlags vkShaderStages {};
-		if (constant.stages & StageFlagBits::eVertex) {
-			vkShaderStages |= vk::ShaderStageFlagBits::eVertex;
-		}
-		if (constant.stages & StageFlagBits::eFragment) {
-			vkShaderStages |= vk::ShaderStageFlagBits::eFragment;
-		}
-		if (constant.stages & StageFlagBits::eCompute) {
-			vkShaderStages |= vk::ShaderStageFlagBits::eCompute;
-		}
-		if (constant.stages & StageFlagBits::eGeometry) {
-			vkShaderStages |= vk::ShaderStageFlagBits::eGeometry;
-		}
-		if (constant.stages & StageFlagBits::eTessellationCtrl) {
-			vkShaderStages |= vk::ShaderStageFlagBits::eTessellationControl;
-		}
-		if (constant.stages & StageFlagBits::eTessellationEval) {
-			vkShaderStages |= vk::ShaderStageFlagBits::eTessellationEvaluation;
-		}
-		// An empty stage mask is an invalid push-constant range
-		::hg::assertrt(vkShaderStages != vk::ShaderStageFlags {});
-
-		ranges_.emplace_back(vkShaderStages, constant.offset, constant.size);
-	}
-}
-
-DepthStencilBinds VkPipelineCompiler::hasDepthBinding(cref<smr<StageDerivat>> stage_) const noexcept {
-
-	if (stage_.empty()) {
-		return false;
-	}
-
-	DepthStencilBinds result {};
-
-	Vector<StageInput> tmpIn {};
-	stage_->enumerateStageInputs(tmpIn);
-
-	for (const auto& in : tmpIn) {
-		// Error:
-		constexpr auto depthId = lang::SymbolId::from("depth"sv);
-		if (in.symbol->symbolId == depthId) {
-			result.depthLoad = true;
-			break;
-		}
-	}
-
-	Vector<StageOutput> tmpOut {};
-	stage_->enumerateStageOutputs(tmpOut);
-
-	for (const auto& out : tmpOut) {
-		// Error:
-		constexpr auto depthId = lang::SymbolId::from("depth"sv);
-		if (out.symbol->symbolId == depthId) {
-			result.depthStore = true;
-			break;
-		}
-	}
-
-	return result;
-}
-
-DepthStencilBinds VkPipelineCompiler::hasStencilBinding(cref<smr<StageDerivat>> stage_) const noexcept {
-
-	if (stage_.empty()) {
-		return false;
-	}
-
-	DepthStencilBinds result {};
-
-	Vector<StageInput> tmpIn {};
-	stage_->enumerateStageInputs(tmpIn);
-
-	for (const auto& in : tmpIn) {
-		// Error:
-		constexpr auto stencilId = lang::SymbolId::from("stencil"sv);
-		if (in.symbol->symbolId == stencilId) {
-			result.stencilLoad = true;
-			break;
-		}
-	}
-
-	Vector<StageOutput> tmpOut {};
-	stage_->enumerateStageOutputs(tmpOut);
-
-	for (const auto& out : tmpOut) {
-		// Error:
-		constexpr auto stencilId = lang::SymbolId::from("stencil"sv);
-		if (out.symbol->symbolId == stencilId) {
-			result.stencilStore = true;
-			break;
-		}
-	}
-
-	return result;
-}
-
-template <typename Type_, typename SpecificationType_>
-smr<const AccelerationPipeline> VkPipelineCompiler::compileTypeSpec(
-	mref<smr<AccelerationPipeline>> pass_,
-	mref<Vector<smr<StageDerivat>>> stages_,
-	SpecificationType_ specification_
-) const {
-	auto pass = pass_.into<Type_>();
-	pass = linkStages(std::move(pass), std::move(stages_));
-	return linkVk(std::move(specification_), std::move(pass));
-}
-
 smr<const AccelerationPipeline> VkPipelineCompiler::compile(
 	cref<smr<const EffectSpecification>> specifications_,
 	mref<smr<AccelerationPipeline>> source_,
-	mref<Vector<smr<StageDerivat>>> stages_,
-	mref<Vector<uptr<CompiledModule>>> modules_
+	ref<const PipelineArtifact> artifact_
 ) const {
-
-	auto stages = hydrateStages(
-		std::move(stages_),
-		std::move(reinterpret_cast<Vector<uptr<VkCompiledModule>>&&>(modules_))
-	);
-
-	/**/
 
 	switch (source_->getMetaClass()->typeId().data) {
 		case ::hg::refl::TypeId<VkComputePipeline>().data: {
-			return compileTypeSpec<VkComputePipeline>(
-				std::move(source_),
-				std::move(stages),
-				specifications_->getPassSpec<ComputePassSpecification>()
-			);
+			return linkVk(specifications_->getPassSpec<ComputePassSpecification>(), source_.into<VkComputePipeline>());
 		}
 		case ::hg::refl::TypeId<VkGraphicsPipeline>().data: {
-			return compileTypeSpec<VkGraphicsPipeline>(
-				std::move(source_),
-				std::move(stages),
-				specifications_->getPassSpec<GraphicsPassSpecification>()
-			);
+			return linkVk(specifications_->getPassSpec<GraphicsPassSpecification>(), source_.into<VkGraphicsPipeline>(), artifact_);
 		}
 		case ::hg::refl::TypeId<VkMeshPipeline>().data: {
-			return compileTypeSpec<VkMeshPipeline>(
-				std::move(source_),
-				std::move(stages),
-				specifications_->getPassSpec<MeshPassSpecification>()
-			);
+			return linkVk(specifications_->getPassSpec<MeshPassSpecification>(), source_.into<VkMeshPipeline>());
 		}
 		case ::hg::refl::TypeId<VkRaytracingPipeline>().data: {
-			return compileTypeSpec<VkRaytracingPipeline>(
-				std::move(source_),
-				std::move(stages),
-				specifications_->getPassSpec<RaytracingPassSpecification>()
-			);
+			return linkVk(specifications_->getPassSpec<RaytracingPassSpecification>(), source_.into<VkRaytracingPipeline>());
 		}
 		default: {
 			return nullptr;
@@ -301,13 +102,6 @@ smr<const AccelerationPipeline> VkPipelineCompiler::compile(
 }
 
 #pragma region Vk Compute Pipeline
-
-smr<VkComputePipeline> VkPipelineCompiler::linkStages(
-	mref<smr<VkComputePipeline>> pass_,
-	mref<Vector<smr<StageDerivat>>> stages_
-) const {
-	return std::move(pass_);
-}
 
 smr<VkComputePipeline> VkPipelineCompiler::linkVk(
 	mref<struct ComputePassSpecification> specification_,
@@ -320,24 +114,20 @@ smr<VkComputePipeline> VkPipelineCompiler::linkVk(
 
 #pragma region Vk Programmable Pipeline
 
-smr<VkGraphicsPipeline> VkPipelineCompiler::linkStages(
-	mref<smr<VkGraphicsPipeline>> pass_,
-	mref<Vector<smr<StageDerivat>>> stages_
-) const {
-
-	assert(stages_.size() >= 2 && stages_.size() < 6);
-
-	for (size_t i = 0; i < stages_.size(); ++i) {
-		pass_->setStageDerivat(i, std::move(stages_[i]));
-	}
-
-	return std::move(pass_);
-}
-
 smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 	mref<GraphicsPassSpecification> specification_,
-	mref<smr<VkGraphicsPipeline>> pass_
+	mref<smr<VkGraphicsPipeline>> pass_,
+	ref<const PipelineArtifact> artifact_
 ) const {
+
+	const auto stageCount = artifact_.stages.size();
+	if (
+		stageCount < 2uLL || stageCount > 5uLL || artifact_.flags.size() != stageCount || artifact_.interfaces.size() != stageCount
+		|| artifact_.flags.front() != StageFlagBits::eVertex || artifact_.flags.back() != StageFlagBits::eFragment
+	) {
+		IM_CORE_ERROR("Pipeline artifact is not a graphics pipeline.");
+		return nullptr;
+	}
 
 	const auto device = engine::Graphics::get()->getCurrentDevice();
 
@@ -370,9 +160,6 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 	gpci.pVertexInputState = &pvisci;
 	gpci.pViewportState = &pvsci;
 
-	gpci.stageCount = static_cast<u32>(pssci.size());
-	gpci.pStages = pssci.data();
-
 	gpci.layout = nullptr;
 	gpci.renderPass = nullptr;
 
@@ -382,36 +169,32 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 
 	Vector<vk::PipelineColorBlendAttachmentState> colorBlendStates {};
 
-	const auto& outStage = pass_->getStageDerivates().back();
-	assert(outStage->getFlagBits() == StageFlagBits::eFragment);
+	const auto& lastInterface = artifact_.interfaces.back();
 
-	Vector<StageOutput> lastStageOut {};
-	outStage->enumerateStageOutputs(lastStageOut);
+	DepthStencilBinds depthBind {};
+	DepthStencilBinds stencilBind {};
+	for (const auto& entry : lastInterface.entries) {
+		if (entry.id == "depth") {
+			if (entry.input) {
+				depthBind.depthLoad = true;
+			} else {
+				depthBind.depthStore = true;
+			}
+		} else if (entry.id == "stencil") {
+			if (entry.input) {
+				stencilBind.stencilLoad = true;
+			} else {
+				stencilBind.stencilStore = true;
+			}
+		}
+	}
 
 	u32 blendStateIdx = 0;
-	for (const auto& out : lastStageOut) {
+	for (const auto& entry : lastInterface.entries) {
 
-		// TODO: Validate that forward output bindings have correct type ( forward -> texture vs binding -> storage/uniform/texture )
-
-		assert(out.symbol != nullptr);
-		// Error:
-		constexpr auto depthId = lang::SymbolId::from("depth"sv);
-		if (out.symbol->symbolId == depthId) {
+		if (entry.input || entry.mode != lang::ir::BindMode::eForward || entry.id == "depth" || entry.id == "stencil") {
 			continue;
 		}
-
-		assert(out.symbol->var.type == lang::SymbolType::eVariableSymbol);
-
-		if (out.symbol->var.data->type != lang::Type {}) {
-			assert(
-				out.symbol->var.data->type.category == lang::TypeCategory::eTexture
-				|| out.symbol->var.data->type.category == lang::TypeCategory::eScalar
-			);
-		}
-
-		assert(out.symbol->var.data->annotation);
-
-		bool shouldColorBlendState = true;
 
 		vk::ColorComponentFlags ccf {};
 		ccf |= vk::ColorComponentFlagBits::eR;
@@ -434,13 +217,7 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 		}
 
 		colorBlendStates.push_back(blend);
-
-		// description.token;
-		// description.rate;
-		// description.attributes;
-		// description.attributes.front().token;
-		// description.attributes.front().offset;
-		// description.attributes.front().size;
+		++blendStateIdx;
 	}
 
 	pcbsci.logicOpEnable = VK_FALSE;
@@ -452,11 +229,6 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 	/**/
 
 	{
-		const auto& back = pass_->getStageDerivates().back();
-		assert(back->getFlagBits() == StageFlagBits::eFragment);
-
-		const auto depthBind = hasDepthBinding(back);
-
 		pdssci.depthTestEnable = (depthBind.depthLoad || depthBind.depthStore) &&
 			specification_.depthCompareOp != DepthCompareOp::eAlways;
 		pdssci.depthWriteEnable = depthBind.depthStore && specification_.depthCompareOp != DepthCompareOp::eNever;
@@ -465,8 +237,6 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 		pdssci.depthBoundsTestEnable = VK_TRUE;
 		pdssci.minDepthBounds = 0.F;
 		pdssci.maxDepthBounds = 1.F;
-
-		const auto stencilBind = hasStencilBinding(back);
 
 		constexpr bool isFrontFaceCulled = false;
 		constexpr bool isBackFaceCulled = false;
@@ -541,26 +311,8 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 
 	/**/
 
-	bool hasTessCtrl = false;
-	bool hasTessEval = false;
-
-	/**/
-
-	{
-		hasTessCtrl = std::ranges::find_if(
-			pass_->getStageDerivates(),
-			[](cref<smr<StageDerivat>> stage_) {
-				return stage_->getFlagBits() == StageFlagBits::eTessellationCtrl;
-			}
-		) != pass_->getStageDerivates().end();
-
-		hasTessEval = std::ranges::find_if(
-			pass_->getStageDerivates(),
-			[](cref<smr<StageDerivat>> stage_) {
-				return stage_->getFlagBits() == StageFlagBits::eTessellationEval;
-			}
-		) != pass_->getStageDerivates().end();
-	}
+	const auto hasTessCtrl = std::ranges::contains(artifact_.flags, StageFlagBits::eTessellationCtrl);
+	const auto hasTessEval = std::ranges::contains(artifact_.flags, StageFlagBits::eTessellationEval);
 
 	ptsci.patchControlPoints = 0uL;
 
@@ -573,91 +325,17 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 	Vector<vk::VertexInputBindingDescription> vertexBindings {};
 	Vector<vk::VertexInputAttributeDescription> vertexAttributes {};
 
-	const auto& vertexStage = pass_->getStageDerivates().front();
-	const auto& vertexModule = vertexStage->getStageModule();
-	const auto& nativeModule = static_cast<ptr<const VkCompiledModule>>(vertexModule->getNativeModule());
-	assert(vertexStage->getFlagBits() == StageFlagBits::eVertex);
-
-	Vector<StageInput> firstStageIn {};
-	vertexStage->enumerateStageInputs(firstStageIn);
-
-	for (const auto& in : firstStageIn) {
-
-		assert(in.symbol != nullptr);
-		assert(in.symbol->var.type == lang::SymbolType::eVariableSymbol);
-		assert(in.symbol->var.data->annotation);
-
-		// Note: Rework
-		// Due to the fact that we compile the stage derivates with the target profile and specification
-		//    we can assume that the reported data layout of the IR of the vertex stage derivat is similar
-		//    to the targeted input dataset. ~> no need for the graph resource symbol & description
-
-		lang::Annotation* cur = in.symbol->var.data->annotation.get();
-		while (cur != nullptr) {
-			if (cur->type == lang::AnnotationType::eForwardLinkage) {
-				break;
-			}
-			cur = cur->next.get();
-		}
-
-		if (cur == nullptr || cur->type != lang::AnnotationType::eForwardLinkage) {
-			continue;
-		}
-
-		const auto& var = *in.symbol->var.data;
-		assert(var.type.category == lang::TypeCategory::eScalar);
-
-		u32 index = ~0uL;
-		u32 location = ~0uL;
-		u32 offset = ~0uL;
-		s32 formatOverride = -1L;
-
-		cur = in.symbol->var.data->annotation.get();
-		while (cur != nullptr) {
-			if (cur->type == lang::AnnotationType::eVkBindLocation) {
-
-				const auto* const vkBindAn = static_cast<ptr<lang::VkBindLocationAnnotation>>(cur);
-				assert(vkBindAn->vkSet < 0L);
-
-				index = (-1L * vkBindAn->vkSet) - 1L;
-
-				location = static_cast<u32>(vkBindAn->vkLocation);
-				offset = static_cast<u32>(vkBindAn->vkOffset);
-				formatOverride = vkBindAn->vkFormat;
-				break;
-			}
-			cur = cur->next.get();
-		}
-
-		const auto format = vertexFormatOf(var.type.scalarType, formatOverride);
-		if (format == vk::Format::eUndefined) {
-			IM_CORE_ERRORF("Vertex input type 0x{:02X} has no vertex format.", static_cast<u8>(var.type.scalarType));
-			return nullptr;
-		}
-
-		assert(location != ~0uL);
-		assert(offset != ~0uL);
-		assert(index != ~0uL);
-
-		vertexAttributes.emplace_back(location, index, format, offset);
-
-		if (not vertexBindings.empty()) {
-			continue;
-		}
-
-		// Warning: We need to take care of the vertex stride, otherwise we won't be able to use the vertex assembly
-		vertexBindings.emplace_back(0uL, sizeof(graphics::vertex), vk::VertexInputRate::eVertex);
+	const auto& vertexInput = artifact_.vertexInput;
+	for (const auto& attribute : vertexInput.attributes) {
+		vertexAttributes.emplace_back(attribute.location, 0uL, static_cast<vk::Format>(attribute.format), attribute.offset);
 	}
-
-	// Warning: Temporary Hack
-	{
-		if (std::ranges::any_of(vertexAttributes, [](const auto& attr) { return attr.format == vk::Format::eR8G8B8A8Unorm; })) {
-			vertexBindings.front().stride = sizeof(graphics::uivertex);
-		} else if (not vertexBindings.empty()) {
-			vertexBindings.front().stride = sizeof(graphics::vertex);
-		}
+	if (not vertexAttributes.empty()) {
+		vertexBindings.emplace_back(
+			0uL,
+			vertexInput.stride,
+			vertexInput.rate == VertexRate::eInstance ? vk::VertexInputRate::eInstance : vk::VertexInputRate::eVertex
+		);
 	}
-	// Warning:
 
 	pvisci.vertexBindingDescriptionCount = static_cast<u32>(vertexBindings.size());
 	pvisci.pVertexBindingDescriptions = vertexBindings.data();
@@ -684,47 +362,62 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 
 	/**/
 
-	for (const auto& stage : pass_->getStageDerivates()) {
-
-		const auto& mod = stage->getStageModule();
-		const auto* const native = static_cast<const ptr<const VkCompiledModule>>(mod->getNativeModule());
-
-		vk::ShaderStageFlagBits stageBits { vk::ShaderStageFlagBits::eAll };
-		switch (stage->getFlagBits()) {
-			case StageFlagBits::eVertex: {
-				stageBits = vk::ShaderStageFlagBits::eVertex;
-				break;
-			}
-			case StageFlagBits::eTessellationCtrl: {
-				stageBits = vk::ShaderStageFlagBits::eTessellationControl;
-				break;
-			}
-			case StageFlagBits::eTessellationEval: {
-				stageBits = vk::ShaderStageFlagBits::eTessellationEvaluation;
-				break;
-			}
-			case StageFlagBits::eGeometry: {
-				stageBits = vk::ShaderStageFlagBits::eGeometry;
-				break;
-			}
-			case StageFlagBits::eFragment: {
-				stageBits = vk::ShaderStageFlagBits::eFragment;
-				break;
-			}
-			case StageFlagBits::eCompute: {
-				stageBits = vk::ShaderStageFlagBits::eCompute;
-				break;
-			}
-			default: {}
+	Vector<vk::ShaderModule> modules {};
+	const auto destroyModules = [&]() {
+		for (const auto vkModule : modules) {
+			device->vkDevice().destroyShaderModule(vkModule);
 		}
+		modules.clear();
+	};
 
-		// TODO: Transform / Translate Acceleration Module to VkPipeline Shader Stage
+	/* the artifact's layout is sorted by (set, binding) and dense (isValidArtifact); it is the single source of the bind layout */
+	BindLayout bindLayout {};
+	for (const auto& entry : artifact_.layout) {
+		if (bindLayout.groups.size() <= entry.set) {
+			bindLayout.groups.resize(entry.set + 1uLL);
+		}
+		bindLayout.groups[entry.set].elements.emplace_back(
+			BindElement { entry.id, lang::SymbolId::from(StringView { entry.id }), entry.type }
+		);
+	}
+	bindLayout.constants = artifact_.constants;
+
+	Vector<_::VkDescriptorSetLayout> bindLayouts {};
+	Vector<vk::DescriptorSetLayout> setLayouts {};
+	vk::PipelineLayout pipeLayout {};
+
+	const auto destroyLayouts = [&]() {
+		for (const auto setLayout : setLayouts) {
+			device->vkDevice().destroyDescriptorSetLayout(setLayout);
+		}
+		setLayouts.clear();
+	};
+	const auto cleanup = [&]() {
+		destroyModules();
+		destroyLayouts();
+		if (pipeLayout) {
+			device->vkDevice().destroyPipelineLayout(pipeLayout);
+		}
+	};
+
+	vk::Pipeline pipeline {};
+	try {
+
+	for (size_t idx = 0uLL; idx < stageCount; ++idx) {
+
+		const auto vkModule = createModule(device->vkDevice(), artifact_.stages[idx]);
+		if (not vkModule) {
+			IM_CORE_ERROR("Vulkan rejected a shader module of the pipeline artifact.");
+			destroyModules();
+			return nullptr;
+		}
+		modules.push_back(vkModule);
 
 		pssci.push_back(
 			vk::PipelineShaderStageCreateInfo {
 				vk::PipelineShaderStageCreateFlags {},
-				stageBits,
-				reinterpret_cast<VkShaderModule>(native->shaderModule),
+				shaderStageOf(artifact_.flags[idx]),
+				vkModule,
 				"main",
 				nullptr
 			}
@@ -736,25 +429,42 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 
 	/**/
 
-	Vector<_::VkDescriptorSetLayout> bindLayouts {};
-	// TODO: Will be retrieve from additional information provided by the Stage Composer
-	resolveBindLayouts(pass_.get(), bindLayouts);
+	for (const auto& group : bindLayout.groups) {
 
-	Vector<vk::DescriptorSetLayout> setLayouts {};
-	for (const auto layout : bindLayouts) {
-		setLayouts.emplace_back(reinterpret_cast<VkDescriptorSetLayout>(layout));
+		Vector<vk::DescriptorSetLayoutBinding> vkBindings {};
+		for (const auto& element : group.elements) {
+			vkBindings.emplace_back(
+				static_cast<u32>(vkBindings.size()),
+				descriptorTypeOf(element.type),
+				1uL,
+				vk::ShaderStageFlagBits::eAll,
+				nullptr
+			);
+		}
+
+		vk::DescriptorSetLayoutCreateInfo dslci {};
+		dslci.setBindings(vkBindings);
+		const auto vkLayout = device->vkDevice().createDescriptorSetLayout(dslci);
+
+		setLayouts.push_back(vkLayout);
+		bindLayouts.push_back(reinterpret_cast<_::VkDescriptorSetLayout>(vkLayout.operator VkDescriptorSetLayout()));
 	}
 
 	plci.setLayoutCount = static_cast<u32>(setLayouts.size());
 	plci.pSetLayouts = setLayouts.data();
 
 	Vector<vk::PushConstantRange> pushConstants {};
-	resolvePushConstants(pass_.get(), pushConstants);
+	if (not resolvePushConstants(artifact_, pushConstants)) {
+		IM_CORE_ERROR("Pipeline artifact has a push constant range without stages.");
+		cleanup();
+		return nullptr;
+	}
 
 	plci.pushConstantRangeCount = static_cast<u32>(pushConstants.size());
 	plci.pPushConstantRanges = pushConstants.data();
 
-	gpci.layout = device->vkDevice().createPipelineLayout(plci);
+	pipeLayout = device->vkDevice().createPipelineLayout(plci);
+	gpci.layout = pipeLayout;
 
 	/**/
 
@@ -762,13 +472,19 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 	if (specification_.rendering.has_value()) {
 		const auto& rendering = *specification_.rendering;
 		// VUID-vkCmdDraw-colorAttachmentCount-06179 / VUID-VkGraphicsPipelineCreateInfo-renderPass-06055: blend states match the colour formats
-		assert(rendering.colorFormats.size() == colorBlendStates.size());
-		assert(not pdssci.depthTestEnable || rendering.depthFormat != vk::Format::eUndefined);
-		assert(not pdssci.stencilTestEnable || rendering.stencilFormat != vk::Format::eUndefined);
-		assert(
-			rendering.depthFormat == vk::Format::eUndefined || rendering.stencilFormat == vk::Format::eUndefined
-			|| rendering.depthFormat == rendering.stencilFormat
-		);
+		if (
+			rendering.colorFormats.size() != colorBlendStates.size()
+			|| (pdssci.depthTestEnable && rendering.depthFormat == vk::Format::eUndefined)
+			|| (pdssci.stencilTestEnable && rendering.stencilFormat == vk::Format::eUndefined)
+			|| (
+				rendering.depthFormat != vk::Format::eUndefined && rendering.stencilFormat != vk::Format::eUndefined
+				&& rendering.depthFormat != rendering.stencilFormat
+			)
+		) {
+			IM_CORE_ERROR("Pipeline artifact does not fit the rendering formats of the specification.");
+			cleanup();
+			return nullptr;
+		}
 		prci.viewMask = rendering.viewMask;
 		prci.colorAttachmentCount = static_cast<u32>(rendering.colorFormats.size());
 		prci.pColorAttachmentFormats = rendering.colorFormats.data();
@@ -779,9 +495,17 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 		gpci.renderPass = nullptr;
 
 	} else {
-		assert(IsType<VkGraphicsPass>(*specification_.pass));
+		if (specification_.pass == nullptr || not IsType<VkGraphicsPass>(*specification_.pass)) {
+			IM_CORE_ERROR("Pipeline specification has neither rendering formats nor a graphics render pass.");
+			cleanup();
+			return nullptr;
+		}
 		const auto* const gp = Cast<VkGraphicsPass>(specification_.pass.get());
-		assert(gp->_vkGraphicsPass != nullptr);
+		if (gp->_vkGraphicsPass == nullptr) {
+			IM_CORE_ERROR("Pipeline specification references an uninitialized render pass.");
+			cleanup();
+			return nullptr;
+		}
 		gpci.renderPass = reinterpret_cast<const vk::RenderPass&>(gp->_vkGraphicsPass);
 	}
 
@@ -790,15 +514,27 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 	gpci.basePipelineHandle = nullptr;
 	gpci.basePipelineIndex = -1L;
 
-	const auto result = device->vkDevice().createGraphicsPipeline({}, gpci);
-	assert(result.result == vk::Result::eSuccess);
+	pipeline = device->vkDevice().createGraphicsPipeline({}, gpci).value;
+
+	} catch (const vk::SystemError& error) {
+		Logger::error("Failed to build the graphics pipeline from the pipeline artifact: {}", error.what());
+		cleanup();
+		return nullptr;
+	}
+
+	destroyModules();
 
 	/**/
 
 	pass_->setVkPipeLayout(
 		std::move(reinterpret_cast<_::VkGraphicsPipelineLayout>(gpci.layout.operator VkPipelineLayout()))
 	);
-	pass_->setVkPipe(std::move(reinterpret_cast<_::VkGraphicsPipeline>(result.value.operator VkPipeline())));
+	pass_->setVkPipe(std::move(reinterpret_cast<_::VkGraphicsPipeline>(pipeline.operator VkPipeline())));
+
+	for (auto idx = 0uLL; idx < bindLayout.groups.size(); ++idx) {
+		bindLayout.groups[idx].drvAux = setLayouts[idx].operator VkDescriptorSetLayout();
+	}
+	pass_->setBindingLayout(std::move(bindLayout));
 
 	// Warning: Temporary
 	pass_->_vkDescLayouts = std::move(bindLayouts);
@@ -810,13 +546,6 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 
 #pragma region Vk Mesh Pipeline
 
-smr<VkMeshPipeline> VkPipelineCompiler::linkStages(
-	mref<smr<VkMeshPipeline>> pass_,
-	mref<Vector<smr<StageDerivat>>> stages_
-) const {
-	return std::move(pass_);
-}
-
 smr<VkMeshPipeline> VkPipelineCompiler::linkVk(
 	mref<struct MeshPassSpecification> specification_,
 	mref<smr<VkMeshPipeline>> pass_
@@ -827,13 +556,6 @@ smr<VkMeshPipeline> VkPipelineCompiler::linkVk(
 #pragma endregion
 
 #pragma region Vk Raytracing Pipeline
-
-smr<VkRaytracingPipeline> VkPipelineCompiler::linkStages(
-	mref<smr<VkRaytracingPipeline>> pass_,
-	mref<Vector<smr<StageDerivat>>> stages_
-) const {
-	return std::move(pass_);
-}
 
 smr<VkRaytracingPipeline> VkPipelineCompiler::linkVk(
 	mref<struct RaytracingPassSpecification> specification_,

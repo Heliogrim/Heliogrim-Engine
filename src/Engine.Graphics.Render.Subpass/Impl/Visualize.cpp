@@ -166,7 +166,7 @@ void Visualize::execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noexce
 	for (const auto& group : gpipe->getBindingLayout().groups) {
 		for (const auto& element : group.elements) {
 
-			const auto symbolId = element.symbol->symbolId;
+			const auto symbolId = element.symbolId;
 			const auto aliasId = alias.aliasOrValue(symbolId);
 
 			static auto matSym = lang::SymbolId::from(/*"sampled"*/"vis-tex-0"sv);

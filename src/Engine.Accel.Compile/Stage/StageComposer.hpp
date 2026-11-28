@@ -26,12 +26,12 @@ namespace hg::engine::accel {
 		mutable lang::ir::PipelineLayoutCache _pipelineLayouts;
 
 	public:
-		[[nodiscard]] non_owning_rptr<const class Tokenizer> getTokenizer() const noexcept;
-
 		void setTokenizer(mref<non_owning_rptr<const class Tokenizer>> tokenizer_);
 
+		[[nodiscard]] non_owning_rptr<const class Tokenizer> getTokenizer() const noexcept;
+
 	public:
-		[[nodiscard]] Vector<smr<StageDerivat>> compose(
+		[[nodiscard]] Opt<PipelineArtifact> compose(
 			cref<smr<const class EffectProfile>> profile_,
 			cref<smr<const class EffectSpecification>> specifications_,
 			cref<smr<AccelerationPipeline>> targetPass_,

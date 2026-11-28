@@ -16,7 +16,8 @@ namespace hg::engine::accel {
     };
 
     struct BindElement {
-        nmpt<const lang::Symbol> symbol;
+        String id;
+        lang::SymbolId symbolId;
         BindType type;
     };
 
