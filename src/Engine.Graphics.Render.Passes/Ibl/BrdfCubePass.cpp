@@ -1,12 +1,10 @@
 #include "BrdfCubePass.hpp"
 
-#include <Engine.Accel.Pipeline/VkGraphicsPipeline.hpp>
-
-import Engine.Accel.Command;
-import Engine.Accel.Pipeline;
+import Engine.Accel.Lang;
 import Engine.Common;
 import Engine.Core;
 import Engine.Driver.Vulkan;
+import Engine.Graphics;
 import Engine.Graphics.Render.Command;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
@@ -29,11 +27,40 @@ void BrdfCubePass::record(ref<PassContext> context_) {
 	if (pipeline == nullptr) {
 		throw std::runtime_error("BrdfCubePass recorded without a pipeline.");
 	}
+
 	if (_onRecord) {
 		_onRecord();
 	}
 
-	const auto* const graphics = static_cast<const accel::GraphicsPipeline*>(pipeline.get());
+	// legacy (`TmpBrdfPrefPass`): one 90 degree projection and a rotation per face
+	auto matrices = std::array<math::mat4, 6> {
+		math::mat4::make_identity().rotate(glm::radians(90.F), math::vec3_yaw).rotate(glm::radians(180.F), math::vec3_pitch),
+		math::mat4::make_identity().rotate(glm::radians(-90.F), math::vec3_yaw).rotate(glm::radians(180.F), math::vec3_pitch),
+		math::mat4::make_identity().rotate(glm::radians(-90.F), math::vec3_pitch),
+		math::mat4::make_identity().rotate(glm::radians(90.F), math::vec3_pitch),
+		math::mat4::make_identity().rotate(glm::radians(180.F), math::vec3_pitch),
+		math::mat4::make_identity().rotate(glm::radians(180.F), math::vec3_roll)
+	};
+	for (auto& matrix : matrices) {
+		matrix = math::perspective(math::pih_f, 1.F, .1F, 512.F) * matrix;
+	}
+
+	// legacy `TextureSampler` defaults
+	const auto sampler = graphics::SamplerDesc {
+		.minFilter = vk::Filter::eLinear,
+		.magFilter = vk::Filter::eLinear,
+		.mipmapMode = vk::SamplerMipmapMode::eLinear,
+		.addressU = vk::SamplerAddressMode::eRepeat,
+		.addressV = vk::SamplerAddressMode::eRepeat,
+		.addressW = vk::SamplerAddressMode::eClampToEdge,
+		.maxAnisotropy = 16.F,
+		.minLod = 0.F,
+		.maxLod = VK_LOD_CLAMP_NONE,
+		.border = vk::BorderColor::eFloatOpaqueBlack
+	};
+	const auto viewMatrixId = accel::lang::SymbolId::from("view-matrix"sv);
+	const auto samplerId = accel::lang::SymbolId::from("skybox-sampler"sv);
+
 	auto& cmd = context_.commands();
 	for (u32 mip = 0uL; mip < _mips; ++mip) {
 		const auto edge = std::max<u32>(_size >> mip, 1u);
@@ -43,37 +70,27 @@ void BrdfCubePass::record(ref<PassContext> context_) {
 			u32 samples;
 		} push { static_cast<f32>(mip) / static_cast<f32>(_mips - 1uL), brdfPrefilterSamples };
 
-		for (u32 face = 0uL; face < 6uL; ++face) {
-			cmd::RenderingInfo info {};
-			info.colors.push_back(
-				cmd::RenderingAttachment {
-					ResourceView { _handle, Range { mip, 1uL }, Range { face, 1uL }, vk::ImageAspectFlagBits::eColor },
-					vk::ImageLayout::eColorAttachmentOptimal,
-					vk::AttachmentLoadOp::eDontCare,
-					vk::AttachmentStoreOp::eStore,
-					{}
-				}
-			);
-			info.area = vk::Rect2D { { 0L, 0L }, { edge, edge } };
-			cmd.beginRendering(std::move(info));
-			cmd.lambda(
-				[graphics, edge, push, roughness = _roughness](ref<accel::AccelCommandBuffer> c_) {
-					c_.bindPipeline(nmpt<const accel::GraphicsPipeline> { graphics });
-					c_.vkCommandBuffer().setViewport(0uL, vk::Viewport { 0.F, 0.F, static_cast<f32>(edge), static_cast<f32>(edge), 0.F, 1.F });
-					c_.vkCommandBuffer().setScissor(0uL, vk::Rect2D { { 0L, 0L }, { edge, edge } });
-					if (roughness) {
-						c_.vkCommandBuffer().pushConstants(
-							reinterpret_cast<const vk::PipelineLayout&>(static_cast<const accel::VkGraphicsPipeline*>(graphics)->_vkPipeLayout),
-							vk::ShaderStageFlagBits::eFragment,
-							0uL,
-							sizeof(push),
-							&push
-						);
-					}
-					c_.vkCommandBuffer().draw(36uL, 1uL, 0uL, 0uL);
-				}
-			);
-			cmd.endRendering();
+		auto info = cmd::RenderingInfo {};
+		info.colors.push_back(
+			cmd::RenderingAttachment {
+				ResourceView { _handle, Range { mip, 1uL }, Range { 0uL, 6uL }, vk::ImageAspectFlagBits::eColor },
+				vk::ImageLayout::eColorAttachmentOptimal,
+				vk::AttachmentLoadOp::eDontCare,
+				vk::AttachmentStoreOp::eStore,
+				{}
+			}
+		);
+		info.area = vk::Rect2D { { 0L, 0L }, { edge, edge } };
+		info.viewMask = 0x3FuL;
+		cmd.beginRendering(std::move(info));
+		cmd.bindPipeline(pipeline);
+		cmd.bindUniformData(viewMatrixId, std::as_bytes(std::span { matrices }));
+		cmd.bindSampler(samplerId, sampler);
+		if (_roughness) {
+			cmd.pushConstants(0uL, std::as_bytes(std::span { &push, 1uz }));
 		}
+
+		cmd.drawDispatch(1uL, 0uL, 36uL, 0uL);
+		cmd.endRendering();
 	}
 }

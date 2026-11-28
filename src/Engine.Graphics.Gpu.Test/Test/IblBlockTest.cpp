@@ -60,6 +60,8 @@ namespace hg::test::gpu {
 			std::map<const void*, smr<const AccelerationPipeline>> compiled {};
 			/* colour format by effect, the LUT when absent */
 			std::map<const void*, vk::Format> formats {};
+			/* multiview mask by effect, 0 when absent */
+			std::map<const void*, u32> viewMasks {};
 
 			void prepare(EffectRef effect_, ref<const Specialisation> specialisation_) override {
 				{
@@ -79,7 +81,7 @@ namespace hg::test::gpu {
 									.stencilWriteMask = 0ul,
 									.primitiveTopology = PrimitiveTopology::eTriangleList,
 									.pass = {},
-									.rendering = SomeVal(DynamicRenderingSpecification { .colorFormats = { formats.contains(effect_.get()) ? formats.at(effect_.get()) : vk::Format::eR16G16Sfloat } })
+									.rendering = SomeVal(DynamicRenderingSpecification { .colorFormats = { formats.contains(effect_.get()) ? formats.at(effect_.get()) : vk::Format::eR16G16Sfloat }, .viewMask = viewMasks.contains(effect_.get()) ? viewMasks.at(effect_.get()) : 0uL })
 								}
 							)
 						);
@@ -89,9 +91,6 @@ namespace hg::test::gpu {
 				}
 				AccelInterfaceSource::prepare(effect_, specialisation_);
 			}
-
-			/* shortcut: the cube passes' skybox and view-matrix bindings are descriptor provided, not graph resources, until the binding of the graph exists */
-			Vector<String> materialBindingIds(EffectRef) override { return { "view-matrix", "skybox", "skybox-sampler" }; }
 
 			nmpt<const AccelerationPipeline> pipeline(EffectRef effect_, ref<const Specialisation>) override {
 				std::lock_guard guard { lock };
@@ -225,9 +224,86 @@ namespace hg::test::gpu {
 			}
 		};
 
+		class PrefilterCopyBody final :
+			public PassBody {
+		public:
+			ResourceHandle cube;
+			ResourceHandle out;
+
+			PrefilterCopyBody(const ResourceHandle cube_, const ResourceHandle out_) :
+				cube(cube_),
+				out(out_) {}
+
+			void record(ref<PassContext> context_) override {
+				context_.commands().copy(
+					ResourceView { cube, Range { 0uL, 1uL }, Range { 0uL, 6uL }, vk::ImageAspectFlagBits::eColor }, out, brdfPrefilterSize, brdfPrefilterSize, 1u
+				);
+			}
+		};
+
+		/** Declares the prefilter cube like `BrdfIblBlock` and copies mip 0 of all six faces into an imported buffer. */
+		class PrefilterReadbackBlock final :
+			public EffectBlock {
+		public:
+			EffectRef effect;
+
+			explicit PrefilterReadbackBlock(EffectRef effect_) :
+				effect(std::move(effect_)) {}
+
+			[[nodiscard]] StringView name() const noexcept override {
+				return "prefilter-readback";
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				builder_.provides(feature("sceneView"));
+				const auto resting = RestingState { vk::ImageLayout::eShaderReadOnlyOptimal, Access::eSampled };
+				const auto cubeOf = [](const u32 size_, const u32 mips_) {
+					return ImageDesc {
+						.format = vk::Format::eR16G16B16A16Sfloat,
+						.extent = ExtentRule { .mode = ExtentRule::Mode::eFixed, .fixed = math::uivec3 { size_, size_, 1 }, .scale = 1.F },
+						.layers = 6,
+						.mips = mips_,
+						.samples = vk::SampleCountFlagBits::e1,
+						.clear = None,
+						.cube = true
+					};
+				};
+				const auto sky = builder_.import("skyEnvironment", cubeOf(1, 1), resting);
+				const auto prefilter = builder_.resource(
+					"brdfPrefilter", cubeOf(brdfPrefilterSize, brdfPrefilterMips), Lifetime::ePersistent, Unwritten::eClear, resting
+				);
+				builder_.pass("brdfPrefilter", [prefilter] { return makeBody<BrdfPrefilterPass>(prefilter, BrdfCubePass::OnRecord {}); })
+				        .effect(effect)
+				        .runs(RunPolicy::eOnChange, sky)
+				        .reads(sky, Access::eSampled)
+				        .bind("skybox", sky)
+				        .provides("view-matrix")
+				        .provides("skybox-sampler")
+				        .writes(prefilter, Access::eColorWrite);
+
+				const SizeRule fixed {
+					.mode = SizeRule::Mode::eFixed, .bytes = static_cast<u64>(brdfPrefilterSize) * brdfPrefilterSize * 8uLL * 6uLL, .stride = 0uLL, .countName = {},
+					.capacity = 0uLL, .growth = 1.F
+				};
+				const auto out = builder_.import(
+					"prefilterReadback", BufferDesc { .size = fixed }, RestingState { vk::ImageLayout::eUndefined, Access::eTransferDst }
+				);
+				builder_.pass("readback", [prefilter, out] { return makeBody<PrefilterCopyBody>(prefilter, out); })
+				        .kind(PassKind::eTransfer)
+				        .reads(prefilter, Access::eTransferSrc)
+				        .writes(out, Access::eTransferDst);
+				builder_.slot(slot("lighting")).contributes(out);
+			}
+		};
+
 		/** A sampled 1px cube (the size of the skyEnvironment import desc) filled with one colour, in shader-read layout; owns image, memory and views. */
 		struct SkyCube {
-			SkyCube(ref<const sptr<graphics::Device>> device_, const std::array<float, 4> colour_) :
+			/** `distinct_` fills face i with `faceColour(colour_, i)` instead of `colour_`. */
+			static std::array<float, 4> faceColour(const std::array<float, 4> base_, const u32 face_) {
+				return { base_[0] + 0.1F * static_cast<float>(face_), base_[1] - 0.05F * static_cast<float>(face_), base_[2] + 0.05F * static_cast<float>(face_ % 3uL), 1.F };
+			}
+
+			SkyCube(ref<const sptr<graphics::Device>> device_, const std::array<float, 4> colour_, const bool distinct_ = false) :
 				device(device_),
 				blocks(device_),
 				sizes(device_, [](StringView) { return 0uLL; }) {
@@ -264,8 +340,11 @@ namespace hg::test::gpu {
 					cmd.vkCommandBuffer().pipelineBarrier2(vk::DependencyInfo { {}, 0uL, nullptr, 0uL, nullptr, 1uL, &barrier });
 				};
 				transition(vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal, {}, vk::AccessFlagBits2::eTransferWrite);
-				const vk::ClearColorValue colour { colour_ };
-				cmd.vkCommandBuffer().clearColorImage(resource.image, vk::ImageLayout::eTransferDstOptimal, &colour, 1uL, &range);
+				for (auto face = 0uL; face < 6uL; ++face) {
+					const vk::ClearColorValue colour { distinct_ ? faceColour(colour_, face) : colour_ };
+					const auto faceRange = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, 1uL, face, 1uL };
+					cmd.vkCommandBuffer().clearColorImage(resource.image, vk::ImageLayout::eTransferDstOptimal, &colour, 1uL, &faceRange);
+				}
 				transition(
 					vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal, vk::AccessFlagBits2::eTransferWrite, vk::AccessFlagBits2::eShaderRead
 				);
@@ -395,8 +474,7 @@ namespace hg::test::gpu {
 		EXPECT_EQ(lutRuns.load(), 1uL);
 	}
 
-	// shortcut: disabled, the run ends in VK_ERROR_DEVICE_LOST (vkGetSemaphoreCounterValue -4) with the null-image `skyEnvironment` import and descriptor-less draws; enable once the cube passes bind a real sky and the cause is found.
-	TEST_F(IblGpu, DISABLED_PrefilterIsScopedPerSceneView) {
+	TEST_F(IblGpu, PrefilterIsScopedPerSceneView) {
 		const ShaderReader reader { readShader };
 		std::atomic<u32> lut { 0uL };
 		std::atomic<u32> prefilter { 0uL };
@@ -409,6 +487,8 @@ namespace hg::test::gpu {
 		ASSERT_NE(irradianceEffect, nullptr);
 		source.formats[prefilterEffect.get()] = vk::Format::eR16G16B16A16Sfloat;
 		source.formats[irradianceEffect.get()] = vk::Format::eR32G32B32A32Sfloat;
+		source.viewMasks[prefilterEffect.get()] = 0x3FuL;
+		source.viewMasks[irradianceEffect.get()] = 0x3FuL;
 		ASSERT_TRUE(
 			local.add(
 				make_uptr<BrdfIblBlock>(
@@ -423,6 +503,8 @@ namespace hg::test::gpu {
 		);
 
 		GraphRenderer renderer { makeSceneShape(), local, GraphPolicy {}, device(), *_scheduler, source, &source };
+		const SkyCube skyA { device(), { 0.2F, 0.4F, 0.6F, 1.F } };
+		const SkyCube skyB { device(), { 0.6F, 0.4F, 0.2F, 1.F } };
 		const auto frameOf = [&](const u64 key_, const u64 identity_, const u64 frame_) {
 			const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 			while (std::chrono::steady_clock::now() < deadline) {
@@ -431,7 +513,7 @@ namespace hg::test::gpu {
 				onFiber(
 					[&] {
 						ImportMap imports;
-						imports.emplace("skyEnvironment", ImportedResource { DeviceResource {}, identity_ });
+						imports.emplace("skyEnvironment", ImportedResource { identity_ == 11uLL ? skyA.resource : skyB.resource, identity_ });
 						result = renderer.frame(
 							FrameTarget { .key = key_, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame_, SwitchState {}, std::move(imports)
 						);
@@ -457,5 +539,43 @@ namespace hg::test::gpu {
 		EXPECT_EQ(lut.load(), 1uL);
 		EXPECT_EQ(prefilter.load(), 2uL);
 		EXPECT_EQ(irradiance.load(), 2uL);
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	TEST_F(IblGpu, PrefilterMip0MatchesSky) {
+		const ShaderReader reader { readShader };
+		const auto prefilterEffect = makeBrdfPrefilterEffect(reader);
+		ASSERT_NE(prefilterEffect, nullptr);
+		source.formats[prefilterEffect.get()] = vk::Format::eR16G16B16A16Sfloat;
+		source.viewMasks[prefilterEffect.get()] = 0x3FuL;
+		BlockRegistry local {};
+		ASSERT_TRUE(local.add(make_uptr<PrefilterReadbackBlock>(prefilterEffect)).has_value());
+		const auto out = HostBuffer { device(), static_cast<u64>(brdfPrefilterSize) * brdfPrefilterSize * 8uLL * 6uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+		const std::array<float, 4> colour { 0.2F, 0.4F, 0.6F, 1.F };
+		const SkyCube sky { device(), colour, true };
+
+		GraphRenderer renderer { makeSceneShape(), local, GraphPolicy {}, device(), *_scheduler, source, &source };
+		ImportMap imports {};
+		imports.emplace("skyEnvironment", ImportedResource { sky.resource, 1uLL });
+		imports.emplace("prefilterReadback", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { out.buffer.buffer } }, 1uLL });
+		ASSERT_TRUE(pump(renderer, 0uLL, imports));
+		device()->vkDevice().waitIdle();
+
+		const auto words = out.words();
+		const auto* texels = reinterpret_cast<const u16*>(words.data());
+		float worst = 0.F;
+		const auto face = static_cast<size_t>(brdfPrefilterSize) * brdfPrefilterSize * 4uz;
+		for (auto f = 0uz; f < 6uz; ++f) {
+			const auto expected = SkyCube::faceColour(colour, static_cast<u32>(f));
+			const auto at = f * face + (static_cast<size_t>(brdfPrefilterSize / 2uL) * brdfPrefilterSize + brdfPrefilterSize / 2uL) * 4uz;
+			for (auto c = 0uz; c < 4uz; ++c) {
+				const auto error = std::abs(halfToFloat(texels[at + c]) - expected[c]);
+				worst = std::max(worst, error);
+				EXPECT_LT(error, 1e-2F) << "face " << f << " channel " << c << " got " << halfToFloat(texels[at + c]) << " want " << expected[c];
+			}
+		}
+		std::println("prefilter mip 0 max error: {}", worst);
+		EXPECT_LT(worst, 1e-2F);
+		EXPECT_TRUE(validation().messages().empty());
 	}
 }

@@ -25,8 +25,7 @@ namespace hg::engine::render::graph {
 	[[nodiscard]] EffectRef makeBrdfIrradianceEffect(ref<const ShaderReader> reader_);
 
 	/**
-	 * Draws the cube (36 vertices) once per mip and face into the cube resource bound through its handle.
-	 * shortcut: the skybox, sampler and view-matrix bindings and the per-face matrix (legacy: multiview) are not wired yet; upgrade with the descriptor binding of the graph.
+	 * Draws the cube (36 vertices) once per mip, all six faces multiview, into the cube resource bound through its handle.
 	 */
 	class BrdfCubePass :
 		public PassBody {
