@@ -704,6 +704,40 @@ namespace hg::test::gpu {
 		EXPECT_EQ(bodyRuns.load(), 1uL);
 	}
 
+	TEST_F(GraphRendererGpu, ImportedBufferWithoutSizeThrows) {
+		bodyRuns = 0uL;
+		BlockRegistry policyRegistry {};
+		ASSERT_TRUE(policyRegistry.add(make_uptr<PolicyBlock>(RunPolicy::eOnChange, true)).has_value());
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, policyRegistry, GraphPolicy {}, device(), *_scheduler, source };
+
+		HostBuffer a { device(), 256uLL, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
+		// the first frames only compile; the check runs once the graph is active
+		auto threw = false;
+		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+		for (auto frame = 0uLL; not threw && std::chrono::steady_clock::now() < deadline; ++frame) {
+			std::atomic<u32> done { 0uL };
+			std::atomic<bool> caught { false };
+			onFiber(
+				[&] {
+					try {
+						ImportMap imports {};
+						imports.emplace("trig", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { a.buffer.buffer }, .size = 0uLL }, 1uLL });
+						std::ignore = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame, SwitchState {}, std::move(imports));
+					} catch (const std::invalid_argument&) {
+						caught = true;
+					}
+					++done;
+				}
+			);
+			if (not eventually(done, 1uL)) {
+				break;
+			}
+			threw = caught.load();
+			std::this_thread::yield();
+		}
+		EXPECT_TRUE(threw);
+	}
+
 	TEST_F(GraphRendererGpu, OnChangeRerunsOnNewIdentityAndImportsResolve) {
 		bodyRuns = 0uL;
 		BlockRegistry policyRegistry {};
@@ -713,7 +747,7 @@ namespace hg::test::gpu {
 		HostBuffer a { device(), 256uLL, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
 		const auto frame = [&](const u64 identity_) {
 			ImportMap imports {};
-			imports.emplace("trig", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { a.buffer.buffer } }, identity_ });
+			imports.emplace("trig", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { a.buffer.buffer }, .size = 256uLL }, identity_ });
 			std::atomic<u32> done { 0uL };
 			FrameResult result {};
 			onFiber([&] { result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, 0uLL, SwitchState {}, imports); ++done; });
@@ -764,7 +798,7 @@ namespace hg::test::gpu {
 		u64 number = 0uLL;
 		const auto frame = [&](const u64 identity_) {
 			ImportMap imports {};
-			imports.emplace("trig", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { a.buffer.buffer } }, identity_ });
+			imports.emplace("trig", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { a.buffer.buffer }, .size = 256uLL }, identity_ });
 			std::atomic<u32> done { 0uL };
 			FrameResult result {};
 			onFiber([&] { result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, number++, SwitchState {}, imports); ++done; });

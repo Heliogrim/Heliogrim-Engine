@@ -436,7 +436,7 @@ namespace hg::test::gpu {
 		ASSERT_TRUE(readbackRegistry.add(make_uptr<LutReadbackBlock>(lutEffect, [this] { ++lutRuns; })).has_value());
 		GraphRenderer renderer { makeSceneShape(), readbackRegistry, GraphPolicy {}, device(), *_scheduler, source, &source };
 		ImportMap imports {};
-		imports.emplace("lutReadback", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { readback->buffer.buffer } }, 1uLL });
+		imports.emplace("lutReadback", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { readback->buffer.buffer }, .size = static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL }, 1uLL });
 		ASSERT_TRUE(pump(renderer, 0uLL, imports));
 		device()->vkDevice().waitIdle();
 
@@ -607,7 +607,7 @@ namespace hg::test::gpu {
 		GraphRenderer renderer { makeSceneShape(), local, GraphPolicy {}, device(), *_scheduler, source, &source };
 		ImportMap imports {};
 		imports.emplace("skyEnvironment", ImportedResource { sky.resource, 1uLL });
-		imports.emplace("prefilterReadback", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { out.buffer.buffer } }, 1uLL });
+		imports.emplace("prefilterReadback", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { out.buffer.buffer }, .size = static_cast<u64>(brdfPrefilterSize) * brdfPrefilterSize * 8uLL * 6uLL }, 1uLL });
 		ASSERT_TRUE(pump(renderer, 0uLL, imports));
 		device()->vkDevice().waitIdle();
 
