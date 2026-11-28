@@ -16,8 +16,7 @@ namespace hg::engine::accel {
         smr<const AccelerationPipeline> compile(
             cref<smr<const class EffectSpecification>> specifications_,
             mref<smr<AccelerationPipeline>> source_,
-            mref<Vector<smr<StageDerivat>>> stages_,
-            mref<Vector<uptr<class CompiledModule>>> modules_
+            ref<const PipelineArtifact> artifact_
         ) const override;
     };
 }

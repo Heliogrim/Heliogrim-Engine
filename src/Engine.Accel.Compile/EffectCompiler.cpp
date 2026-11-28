@@ -2,13 +2,10 @@
 
 #include <Engine.Common/__macro.hpp>
 
-#include "Module/ModuleBuilder.hpp"
-#include "Module/ModuleCompiler.hpp"
 #include "Stage/StageComposer.hpp"
 
 import Engine.Accel.Pipeline;
 import Engine.Asserts;
-import Engine.Env;
 import Engine.Logging;
 import std;
 
@@ -20,20 +17,18 @@ EffectCompiler::EffectCompiler() noexcept = default;
 EffectCompiler::EffectCompiler(
 	mref<uptr<PassBuilder>> passBuilder_,
 	mref<uptr<PassCompiler>> passCompiler_,
-	mref<uptr<StageComposer>> stageComposer_,
-	mref<uptr<ModuleBuilder>> moduleBuilder_,
-	mref<uptr<ModuleCompiler>> moduleCompiler_
+	mref<uptr<StageComposer>> stageComposer_
 ) noexcept :
 	_passBuilder(std::move(passBuilder_)),
 	_passCompiler(std::move(passCompiler_)),
-	_stageComposer(std::move(stageComposer_)),
-	_moduleBuilder(std::move(moduleBuilder_)),
-	_moduleCompiler(std::move(moduleCompiler_)) {}
+	_stageComposer(std::move(stageComposer_)) {}
 
 EffectCompiler::~EffectCompiler() noexcept = default;
 
 EffectCompileResult EffectCompiler::compile(
-	mref<EffectCompileRequest> request_
+	mref<EffectCompileRequest> request_,
+	ptr<const PipelineArtifact> hit_,
+	ptr<PipelineArtifact> capture_
 ) const {
 
 	/* Assure request data to be present */
@@ -104,60 +99,30 @@ EffectCompileResult EffectCompiler::compile(
 	// After composing the actual stage derivates, we have to re-parse the generated code or consume the resulting IR and transform
 	//  it into a IL which can be used by the spirv compiler.
 
-	auto stages = _stageComposer->compose(
+	// shortcut: a hit is not consumed yet (commit 5), the artifact is always composed in full.
+	static_cast<void>(hit_);
+
+	auto artifact = _stageComposer->compose(
 		request_.profile,
 		request_.spec,
 		pass,
 		request_.tier
 	);
 
-	// An empty list signals a failed compose (already logged by the composer).
-	if (stages.empty()) {
+	// An empty artifact signals a failed compose (already logged by the composer).
+	if (not artifact.has_value()) {
 		return { .flag = EffectCompileResultFlag::eFailed };
 	}
 
-	/* Build module sources out of the scoped stages */
+	/* Finalize acceleration pipeline from the artifact */
 
-	Vector<uptr<ModuleSource>> sources {};
-
-	for (const auto& stageDerivat : stages) {
-
-		constexpr uptr<ModuleSource> dummy {};
-		const auto& previous = sources.empty() ? dummy : sources.back();
-
-		// TODO: Module builder should consume layouts to resolved tokenized bindings into platform specific bindings
-		// TODO: Module builder should emit a binding mapping per module source ~> compiled module to be able to query defined
-		// TODO:    bindings by tokens downstream
-		auto source = _moduleBuilder->build(pass, request_.spec, stageDerivat, previous);
-		sources.push_back(std::move(source));
-	}
-
-	/* Compile module sources to finite acceleration modules */
-
-	Vector<uptr<CompiledModule>> modules {};
-
-	for (auto&& source : sources) {
-
-		if constexpr (env::check<env::EnvProps::eIsEditor>()) {
-
-			const auto start = std::chrono::high_resolution_clock::now();
-			modules.emplace_back(_moduleCompiler->compile(pass, request_.spec, std::move(source)));
-			const auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(
-				std::chrono::high_resolution_clock::now() - start
-			);
-
-			IM_CORE_LOGF("Took {}ms to compile shader module.", duration.count());
-
-		} else {
-			modules.emplace_back(_moduleCompiler->compile(pass, request_.spec, std::move(source)));
-		}
-	}
-
-	/* Finalize acceleration stage derivates */
-
-	auto pipeline = _passCompiler->compile(request_.spec, std::move(pass), std::move(stages), std::move(modules));
+	auto pipeline = _passCompiler->compile(request_.spec, std::move(pass), artifact.value());
 	if (not pipeline) {
 		return { .flag = EffectCompileResultFlag::eFailed };
+	}
+
+	if (capture_ != nullptr) {
+		*capture_ = std::move(artifact).value();
 	}
 
 	return {
@@ -165,4 +130,10 @@ EffectCompileResult EffectCompiler::compile(
 		.alias = std::move(aliasing),
 		.pipeline = std::move(pipeline)
 	};
+}
+
+EffectCompileResult EffectCompiler::compile(
+	mref<EffectCompileRequest> request_
+) const {
+	return compile(std::move(request_), nullptr, nullptr);
 }

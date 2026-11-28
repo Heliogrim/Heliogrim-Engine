@@ -595,11 +595,11 @@ void VkRCmdTranslator::flush(ref<VkState> state_) {
 	for (auto g = 0uz; g < layout.groups.size(); ++g) {
 		auto binding = 0u;
 		for (const auto& element : layout.groups[g].elements) {
-			const auto id = element.symbol->symbolId.value;
+			const auto id = element.symbolId.value;
 			const auto found = state_.find(id);
 			if (found == nullptr) {
 				throw std::runtime_error(
-					std::format("No binding for symbol {} ({:#x}) in pass '{}' at draw or dispatch.", element.symbol->symbolName, id, target.passName)
+					std::format("No binding for symbol {} ({:#x}) in pass '{}' at draw or dispatch.", element.id, id, target.passName)
 				);
 			}
 			const auto set = sets[g];

@@ -30,8 +30,7 @@ namespace hg::engine::accel {
 		[[nodiscard]] _Success_(return != nullptr) virtual smr<const AccelerationPipeline> compile(
 			cref<smr<const class EffectSpecification>> specifications_,
 			mref<smr<AccelerationPipeline>> source_,
-			mref<Vector<smr<StageDerivat>>> stages_,
-			mref<Vector<uptr<class CompiledModule>>> modules_
+			ref<const PipelineArtifact> artifact_
 		) const = 0;
 	};
 }

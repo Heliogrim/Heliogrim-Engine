@@ -15,6 +15,7 @@ import Engine.Accel.Pipeline;
 import Engine.Accel.Storage;
 import Engine.Common;
 import Engine.Graphics;
+import Engine.Logging;
 import vulkan;
 
 using namespace hg::engine::accel::lang::ir;
@@ -314,21 +315,21 @@ namespace AccelCompile {
 		ASSERT_TRUE(derivat.has_value());
 		ASSERT_EQ(pipeline->layouts.front().push.size(), 1uLL);
 
-		BindLayout layout {};
-		const std::array<smr<StageDerivat>, 1> derivats { *derivat };
-		EXPECT_TRUE(appendBindLayout(*pipeline, derivats, layout).empty());
+		const std::array<StageFlagBits, 1> fragmentFlags { StageFlagBits::eFragment };
+		const auto artifact = artifactOf(*pipeline, fragmentFlags);
+		ASSERT_TRUE(artifact.has_value());
 
-		ASSERT_EQ(layout.constants.size(), 1uLL);
-		EXPECT_EQ(layout.constants.front().size, pipeline->layouts.front().push.front().size);
-		EXPECT_EQ(layout.constants.front().size, 4uL);
-		EXPECT_EQ(layout.constants.front().offset, 0uL);
-		EXPECT_TRUE(layout.constants.front().stages & StageFlagBits::eFragment);
+		ASSERT_EQ(artifact->constants.size(), 1uLL);
+		EXPECT_EQ(artifact->constants.front().size, pipeline->layouts.front().push.front().size);
+		EXPECT_EQ(artifact->constants.front().size, 4uL);
+		EXPECT_EQ(artifact->constants.front().offset, 0uL);
+		EXPECT_TRUE(artifact->constants.front().stages & StageFlagBits::eFragment);
 
 		/* the uniform lands in set 0 at its layout position */
-		ASSERT_EQ(layout.groups.size(), 1uLL);
-		ASSERT_EQ(layout.groups.front().elements.size(), 1uLL);
-		EXPECT_EQ(layout.groups.front().elements.front().symbol->symbolName, "camera");
-		EXPECT_EQ(layout.groups.front().elements.front().type, BindType::eUniformBuffer);
+		ASSERT_EQ(artifact->layout.size(), 1uLL);
+		EXPECT_EQ(artifact->layout.front().id, "camera");
+		EXPECT_EQ(artifact->layout.front().set, 0uL);
+		EXPECT_EQ(artifact->layout.front().type, BindType::eUniformBuffer);
 	}
 
 	namespace {
@@ -555,14 +556,14 @@ namespace AccelCompile {
 		const auto composed = composeUsing("a", "b", cache, layouts);
 		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
 
-		BindLayout layout {};
-		EXPECT_TRUE(appendBindLayout(*composed->pipeline, composed->derivats, layout).empty());
+		const std::array<StageFlagBits, 2> vfFlags { StageFlagBits::eVertex, StageFlagBits::eFragment };
+		const auto artifact = artifactOf(*composed->pipeline, vfFlags);
+		ASSERT_TRUE(artifact.has_value());
 
 		/* sorted by id over the pipeline: a = binding 0, b = binding 1 */
-		ASSERT_EQ(layout.groups.size(), 1uLL);
-		ASSERT_EQ(layout.groups.front().elements.size(), 2uLL);
-		EXPECT_EQ(layout.groups.front().elements[0].symbol->symbolName, "a");
-		EXPECT_EQ(layout.groups.front().elements[1].symbol->symbolName, "b");
+		ASSERT_EQ(artifact->layout.size(), 2uLL);
+		EXPECT_EQ(artifact->layout[0].id, "a");
+		EXPECT_EQ(artifact->layout[1].id, "b");
 	}
 
 	TEST(StageIrTest, StageWithoutPrefixOfPipelineBindingsLaysOut) {
@@ -573,13 +574,12 @@ namespace AccelCompile {
 		const auto composed = composeUsing("b", "ab", cache, layouts);
 		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
 
-		BindLayout layout {};
-		const auto diagnostics = appendBindLayout(*composed->pipeline, composed->derivats, layout);
-		ASSERT_TRUE(diagnostics.empty()) << diagnostics.front().message();
-		ASSERT_EQ(layout.groups.size(), 1uLL);
-		ASSERT_EQ(layout.groups.front().elements.size(), 2uLL);
-		EXPECT_EQ(layout.groups.front().elements[0].symbol->symbolName, "a");
-		EXPECT_EQ(layout.groups.front().elements[1].symbol->symbolName, "b");
+		const std::array<StageFlagBits, 2> vfFlags { StageFlagBits::eVertex, StageFlagBits::eFragment };
+		const auto artifact = artifactOf(*composed->pipeline, vfFlags);
+		ASSERT_TRUE(artifact.has_value());
+		ASSERT_EQ(artifact->layout.size(), 2uLL);
+		EXPECT_EQ(artifact->layout[0].id, "a");
+		EXPECT_EQ(artifact->layout[1].id, "b");
 	}
 
 	TEST(StageIrTest, VertexAndFragmentWithInterleavedBindingsLayOut) {
@@ -590,15 +590,14 @@ namespace AccelCompile {
 		const auto composed = composeUsing("cm", "clt", cache, layouts);
 		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
 
-		BindLayout layout {};
-		const auto diagnostics = appendBindLayout(*composed->pipeline, composed->derivats, layout);
-		ASSERT_TRUE(diagnostics.empty()) << diagnostics.front().message();
-		ASSERT_EQ(layout.groups.size(), 1uLL);
-		ASSERT_EQ(layout.groups.front().elements.size(), 4uLL);
+		const std::array<StageFlagBits, 2> vfFlags { StageFlagBits::eVertex, StageFlagBits::eFragment };
+		const auto artifact = artifactOf(*composed->pipeline, vfFlags);
+		ASSERT_TRUE(artifact.has_value());
+		ASSERT_EQ(artifact->layout.size(), 4uLL);
 
 		const std::array<StringView, 4> expected { "c", "l", "m", "t" };
 		for (size_t idx = 0uLL; idx < expected.size(); ++idx) {
-			EXPECT_EQ(layout.groups.front().elements[idx].symbol->symbolName, expected[idx]);
+			EXPECT_EQ(artifact->layout[idx].id, expected[idx]);
 		}
 	}
 
@@ -708,10 +707,10 @@ namespace AccelCompile {
 		EXPECT_EQ(shared->binding, fragmentSlots.front().binding);
 		EXPECT_EQ(shared->set, fragmentSlots.front().set);
 
-		BindLayout layout {};
-		EXPECT_TRUE(appendBindLayout(*composed->pipeline, composed->derivats, layout).empty());
-		ASSERT_EQ(layout.groups.size(), 1uLL);
-		EXPECT_EQ(layout.groups.front().elements.size(), 2uLL);
+		const std::array<StageFlagBits, 2> vfFlags { StageFlagBits::eVertex, StageFlagBits::eFragment };
+		const auto artifact = artifactOf(*composed->pipeline, vfFlags);
+		ASSERT_TRUE(artifact.has_value());
+		EXPECT_EQ(artifact->layout.size(), 2uLL);
 	}
 
 	TEST(StageIrTest, SecondPipelineComposeHitsLayoutCache) {
@@ -775,10 +774,10 @@ namespace AccelCompile {
 		EXPECT_EQ(memberOffsets(*(*derivats)[0]), (Vector<u32> { 0uL })) << disassembly(*(*derivats)[0]);
 		EXPECT_EQ(memberOffsets(*(*derivats)[1]), (Vector<u32> { 4uL })) << disassembly(*(*derivats)[1]);
 
-		BindLayout layout {};
-		EXPECT_TRUE(appendBindLayout(*pipeline, *derivats, layout).empty());
-		ASSERT_EQ(layout.constants.size(), 2uLL);
-		EXPECT_EQ(layout.constants[1].offset, 4uL);
+		const auto artifact = artifactOf(*pipeline, flags);
+		ASSERT_TRUE(artifact.has_value());
+		ASSERT_EQ(artifact->constants.size(), 2uLL);
+		EXPECT_EQ(artifact->constants[1].offset, 4uL);
 	}
 
 	TEST(StageIrTest, TargetSymbolsOnlySliceTheExportStage) {
@@ -901,8 +900,9 @@ namespace AccelCompile {
 					make_uptr<SymbolIdAnnotation>(String { id_ }),
 					format_
 				);
-				vertex.rep.globalScope.inbound.emplace_back(std::move(var));
+				vertex.rep.globalScope.inbound.push_back(std::move(var));
 			};
+
 			attribute("vertex-color", 1L, colorOffset_, static_cast<s32>(vk::Format::eR8G8B8A8Unorm));
 			attribute("vertex-position", 0L, 0L, -1L);
 
@@ -920,6 +920,7 @@ namespace AccelCompile {
 			if (not composed.has_value()) {
 				return std::unexpected(std::move(composed).error());
 			}
+
 			result.derivats = std::move(composed).value();
 			return result;
 		}
@@ -940,23 +941,13 @@ namespace AccelCompile {
 			{ "u", 0uL, 0uL, BindType::eUniformBuffer },
 			{ "o", 0uL, 1uL, BindType::eStorageBuffer }
 		};
+
 		ASSERT_EQ(artifact->layout.size(), expected.size());
 		for (size_t idx = 0uLL; idx < expected.size(); ++idx) {
 			EXPECT_EQ(artifact->layout[idx].id, expected[idx].id);
 			EXPECT_EQ(artifact->layout[idx].set, expected[idx].set);
 			EXPECT_EQ(artifact->layout[idx].binding, expected[idx].binding);
 			EXPECT_EQ(artifact->layout[idx].type, expected[idx].type);
-		}
-
-		/* and the legacy layout agrees on id and type */
-		BindLayout legacy {};
-		ASSERT_TRUE(appendBindLayout(*composed->pipeline, composed->derivats, legacy).empty());
-		ASSERT_EQ(legacy.groups.size(), 1uLL);
-		const auto& elements = legacy.groups.front().elements;
-		ASSERT_EQ(elements.size(), expected.size());
-		for (size_t idx = 0uLL; idx < elements.size(); ++idx) {
-			EXPECT_EQ(elements[idx].symbol->symbolName, expected[idx].id);
-			EXPECT_EQ(elements[idx].type, expected[idx].type);
 		}
 	}
 
@@ -1080,6 +1071,7 @@ namespace AccelCompile {
 			EXPECT_EQ(found->layout[idx].binding, artifact->layout[idx].binding);
 			EXPECT_EQ(found->layout[idx].type, artifact->layout[idx].type);
 		}
+
 		ASSERT_EQ(found->constants.size(), artifact->constants.size());
 		EXPECT_EQ(found->constants.front().offset, artifact->constants.front().offset);
 		EXPECT_EQ(found->constants.front().size, artifact->constants.front().size);
@@ -1136,5 +1128,34 @@ namespace AccelCompile {
 		ASSERT_EQ(interfaces.size(), 2uz);
 		EXPECT_EQ(interfaces[0].stage, EntryKind::eVertex);
 		EXPECT_EQ(interfaces[1].stage, EntryKind::eFragment);
+	}
+
+	TEST(StageIrTest, ComposeWithoutStagesOrIrReturnsNone) {
+		class Pipe final :
+			public AccelerationPipeline {
+		public:
+			explicit Pipe(smr<const AccelerationEffect> effect_) :
+				AccelerationPipeline(std::move(effect_)) {}
+		};
+
+		/* the legacy path logs, and the gate's logger is not up outside the engine */
+		Logger::destroy();
+		Logger::setup();
+		const StageComposer composer {};
+		const smr<const EffectProfile> profile {};
+		const smr<const EffectSpecification> spec {};
+
+		smr<AccelerationPipeline> empty = make_smr<Pipe>(make_smr<AccelerationEffect>(Guid {}, "Empty", Vector<smr<Stage>> {}));
+		EXPECT_FALSE(composer.compose(profile, spec, empty, Tier::eBuild).has_value());
+
+		/* a stage without an ir intermediate is a legacy text stage */
+		smr<AccelerationPipeline> legacy = make_smr<Pipe>(
+			make_smr<AccelerationEffect>(
+				Guid {},
+				"Legacy",
+				Vector<smr<Stage>> { make_smr<Stage>(new Stage { StageFlagBits::eFragment }) }
+			)
+		);
+		EXPECT_FALSE(composer.compose(profile, spec, legacy, Tier::eBuild).has_value());
 	}
 }

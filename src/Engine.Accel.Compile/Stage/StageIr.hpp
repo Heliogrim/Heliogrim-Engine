@@ -66,7 +66,7 @@ namespace hg::engine::accel {
 	 * numbered once per pipeline) and lowers each with that layout. The layout and the lowered stages are cached by
 	 * the stages' variant keys in `layouts_`, so a hit lays out and lowers nothing. Returns one derivat per stage,
 	 * owning a copy of its lowered intermediate. `pipeline_`, when given, receives the resolved pipeline (for
-	 * `appendBindLayout`). `follows_[i]` (empty: all true) says stage i directly follows stage i-1 in the effect;
+	 * `artifactOf`). `follows_[i]` (empty: all true) says stage i directly follows stage i-1 in the effect;
 	 * the stage-chain check skips a pair separated by a legacy text stage. `tier_` is the SPIR-V emission depth.
 	 */
 	[[nodiscard]] std::expected<Vector<smr<StageDerivat>>, lang::ir::Diagnostics> composePipelineIr(
@@ -91,18 +91,5 @@ namespace hg::engine::accel {
 	[[nodiscard]] std::expected<PipelineArtifact, lang::ir::Diagnostics> artifactOf(
 		ref<const lang::ir::ResolvedPipeline> pipeline_,
 		const std::span<const StageFlagBits> flags_
-	);
-
-	/**
-	 * Builds the bind layout of a composed pipeline from all its stages at once (`derivats_[i]` is stage i of
-	 * `pipeline_`): groups are descriptor sets, the union of the stages' slots sorted by (set, binding), each symbol
-	 * taken from the first stage declaring it. Push ranges carry the flags of the stages using them. The pipeline
-	 * compiler numbers bindings by position in the group, so an error is returned when a set has a gap, i.e. an
-	 * element's position is not the slot's binding.
-	 */
-	[[nodiscard]] lang::ir::Diagnostics appendBindLayout(
-		ref<const lang::ir::ResolvedPipeline> pipeline_,
-		std::span<const smr<StageDerivat>> derivats_,
-		ref<BindLayout> layout_
 	);
 }

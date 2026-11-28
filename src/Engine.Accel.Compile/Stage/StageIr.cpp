@@ -62,16 +62,6 @@ namespace {
 		std::ranges::sort(offsets);
 		return offsets;
 	}
-
-	/* the class decides, not the direction: written storage buffers and images are outputs */
-	[[nodiscard]] Opt<BindType> bindTypeOf(std::span<const InterfaceEntry> entries_, ref<const String> id_) {
-		for (const auto& entry : entries_) {
-			if (entry.mode != BindMode::eForward && entry.id == id_) {
-				return bindTypeOfClass(entry.cls);
-			}
-		}
-		return None;
-	}
 }
 
 namespace {
@@ -481,92 +471,6 @@ std::expected<Vector<smr<StageDerivat>>, Diagnostics> hg::engine::accel::compose
 		*pipeline_ = std::move(pipeline);
 	}
 	return derivats;
-}
-
-Diagnostics hg::engine::accel::appendBindLayout(
-	ref<const ResolvedPipeline> pipeline_,
-	std::span<const smr<StageDerivat>> derivats_,
-	ref<BindLayout> layout_
-) {
-
-	if (derivats_.size() != pipeline_.layouts.size()) {
-		return fail(codes::asl("internal-inconsistent-pipeline"), "pipeline and variant counts differ");
-	}
-
-	/* every distinct slot of the pipeline, in (set, binding) order */
-	Vector<const SlotAssignment*> slots {};
-	for (const auto& layout : pipeline_.layouts) {
-		for (const auto& slot : layout.slots) {
-			if (std::ranges::none_of(slots, [&](const SlotAssignment* s_) { return s_->id == slot.id; })) {
-				slots.emplace_back(&slot);
-			}
-		}
-	}
-	std::ranges::sort(
-		slots,
-		[](const SlotAssignment* l_, const SlotAssignment* r_) {
-			return std::tie(l_->set, l_->binding) < std::tie(r_->set, r_->binding);
-		}
-	);
-
-	for (const auto* slot : slots) {
-
-		/* the symbol comes from whichever stage declares the id */
-		const Symbol* symbol = nullptr;
-		size_t owner = 0uLL;
-		for (size_t idx = 0uLL; idx < derivats_.size() && symbol == nullptr; ++idx) {
-			if (not std::ranges::contains(pipeline_.layouts[idx].slots, slot->id, &SlotAssignment::id)) {
-				continue;
-			}
-
-			const auto intermediate = derivats_[idx]->getIntermediate();
-			const auto iter = std::ranges::find_if(
-				intermediate->rep.symbolTable,
-				[&](ref<const uptr<Symbol>> s_) { return s_->symbolName == slot->id; }
-			);
-
-			if (iter != intermediate->rep.symbolTable.end()) {
-				symbol = iter->get();
-				owner = idx;
-			}
-		}
-		if (symbol == nullptr) {
-			continue;
-		}
-
-		if (layout_.groups.size() <= slot->set) {
-			layout_.groups.resize(slot->set + 1uLL);
-		}
-
-		/* the pipeline compiler numbers bindings by position in the group */
-		auto& elements = layout_.groups[slot->set].elements;
-		if (elements.size() != slot->binding) {
-			return fail(
-				codes::asl("internal-inconsistent-pipeline"),
-				"binding '" + slot->id + "' at set " + std::to_string(slot->set) + ", binding " +
-				std::to_string(slot->binding) + " does not line up with the other bindings of the pipeline"
-			);
-		}
-		elements.emplace_back(BindElement { nmpt<const Symbol> { symbol }, bindTypeOf(pipeline_.stages[owner]->interfaceEntries, slot->id).value_or(BindType::eUniformBuffer) });
-	}
-
-	for (size_t idx = 0uLL; idx < derivats_.size(); ++idx) {
-		for (const auto& range : pipeline_.layouts[idx].push) {
-
-			auto existing = std::ranges::find_if(
-				layout_.constants,
-				[&](ref<const PushConstant> c_) { return c_.offset == range.offset && c_.size == range.size; }
-			);
-
-			if (existing != layout_.constants.end()) {
-				existing->stages |= derivats_[idx]->getFlagBits();
-			} else {
-				layout_.constants.emplace_back(derivats_[idx]->getFlagBits(), range.offset, range.size);
-			}
-		}
-	}
-
-	return {};
 }
 
 std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(

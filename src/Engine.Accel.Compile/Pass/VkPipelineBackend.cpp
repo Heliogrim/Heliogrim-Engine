@@ -38,7 +38,9 @@ smr<const AccelerationPipeline> VkPipelineBackend::create(ref<const BackendReque
 			.profile = makeProfile(),
 			.spec = makeSpec(request_),
 			.tier = request_.tier
-		}
+		},
+		request_.hit,
+		request_.capture
 	);
 	return std::move(result.pipeline);
 }
