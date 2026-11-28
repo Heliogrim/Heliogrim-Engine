@@ -621,5 +621,22 @@ namespace StorageModule {
 		}
 		::SetFileAttributesW(target.c_str(), FILE_ATTRIBUTE_NORMAL);
 	}
+
+	TEST(LfsSyncBlobOpen, UnopenablePathReportsInsteadOfAborting) {
+		const ScratchDir scratch {};
+		// A directory cannot be opened as a file.
+		const auto target = scratch.path / "package.bin";
+		std::filesystem::create_directories(target);
+
+		LfsSyncBlob blob { hg::fs::Path { target } };
+		EXPECT_NE(blob.lastError(), 0u);
+		EXPECT_EQ(blob.size(), -1);
+
+		auto data = pattern(4uz, 1u);
+		EXPECT_TRUE(blob.read(0, std::span<_::byte> { data }).empty());
+		EXPECT_TRUE(blob.write(0, std::span<_::byte> { data }).empty());
+		EXPECT_FALSE(blob.trim(1uz));
+		EXPECT_FALSE(blob.beginReplace(4).has_value());
+	}
 	#endif
 }

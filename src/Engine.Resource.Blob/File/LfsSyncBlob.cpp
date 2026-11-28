@@ -67,13 +67,14 @@ LfsSyncBlob::LfsSyncBlob(mref<fs::Path> path_) noexcept :
 	if (_handle == INVALID_HANDLE_VALUE) {
 		_lastError = ::GetLastError();
 		_handle = openShared(path, GENERIC_READ, OPEN_EXISTING);
-		_readonly = true;
 		if (_handle != INVALID_HANDLE_VALUE) {
+			_readonly = true;
 			_lastError = 0u;
+		} else {
+			// Note: An unopenable path yields a closed blob; every call reports error_invalid_handle instead of aborting.
+			_handle = nullptr;
 		}
 	}
-
-	::hg::assertrt(_handle != INVALID_HANDLE_VALUE);
 }
 
 LfsSyncBlob::LfsSyncBlob(ptr<void> tempHandle_, mref<fs::Path> tempPath_) noexcept :
