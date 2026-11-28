@@ -225,6 +225,75 @@ namespace hg::test::gpu {
 			}
 		};
 
+		/** A sampled 1px cube (the size of the skyEnvironment import desc) filled with one colour, in shader-read layout; owns image, memory and views. */
+		struct SkyCube {
+			SkyCube(ref<const sptr<graphics::Device>> device_, const std::array<float, 4> colour_) :
+				device(device_),
+				blocks(device_),
+				sizes(device_, [](StringView) { return 0uLL; }) {
+				const ResourceDesc desc = ImageDesc {
+					.format = vk::Format::eR16G16B16A16Sfloat,
+					.extent = ExtentRule { .mode = ExtentRule::Mode::eFixed, .fixed = math::uivec3 { 1, 1, 1 }, .scale = 1.F },
+					.layers = 6,
+					.mips = 1,
+					.samples = vk::SampleCountFlagBits::e1,
+					.clear = None,
+					.cube = true
+				};
+				const auto need = sizes.of(desc, target);
+				block = blocks.allocate(need.size, need.alignment, need.memoryTypeBits);
+				if (not block.has_value()) {
+					throw std::runtime_error("SkyCube: no device memory.");
+				}
+				resource = sizes.create(desc, target);
+				const auto vkDev = device->vkDevice();
+				vkDev.bindImageMemory(resource.image, block->memory, block->offset);
+				views = make_uptr<ViewCache>(device, resource.image, std::get<ImageDesc>(desc), target);
+				resource.views = views.get();
+
+				auto pool = graphics::CommandPool { device->graphicsQueue() };
+				pool.setup();
+				auto cmd = pool.make();
+				cmd.begin();
+				const auto range = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, 1uL, 0uL, 6uL };
+				const auto transition = [&](const vk::ImageLayout from_, const vk::ImageLayout to_, const vk::AccessFlags2 srcAccess_, const vk::AccessFlags2 dstAccess_) {
+					const auto barrier = vk::ImageMemoryBarrier2 {
+						vk::PipelineStageFlagBits2::eAllCommands, srcAccess_, vk::PipelineStageFlagBits2::eAllCommands, dstAccess_,
+						from_, to_, vk::QueueFamilyIgnored, vk::QueueFamilyIgnored, resource.image, range
+					};
+					cmd.vkCommandBuffer().pipelineBarrier2(vk::DependencyInfo { {}, 0uL, nullptr, 0uL, nullptr, 1uL, &barrier });
+				};
+				transition(vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal, {}, vk::AccessFlagBits2::eTransferWrite);
+				const vk::ClearColorValue colour { colour_ };
+				cmd.vkCommandBuffer().clearColorImage(resource.image, vk::ImageLayout::eTransferDstOptimal, &colour, 1uL, &range);
+				transition(
+					vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal, vk::AccessFlagBits2::eTransferWrite, vk::AccessFlagBits2::eShaderRead
+				);
+				cmd.end();
+				cmd.submitWait();
+				device->graphicsQueue()->vkQueue().waitIdle();
+				cmd.release();
+				pool.destroy();
+			}
+
+			SkyCube(ref<const SkyCube>) = delete;
+
+			~SkyCube() {
+				device->vkDevice().waitIdle();
+				views.reset();
+				sizes.destroy(resource);
+				blocks.free(*block);
+			}
+
+			sptr<graphics::Device> device;
+			DeviceBlockSource blocks;
+			DeviceSizeQuery sizes;
+			TargetExtent target { .extent = math::uivec3 { 1, 1, 1 } };
+			Opt<DeviceBlock> block {};
+			DeviceResource resource {};
+			uptr<ViewCache> views {};
+		};
+
 		TargetExtent extentOf(const u32 size_) {
 			return TargetExtent { .extent = math::uivec3 { size_, size_, 1 } };
 		}
@@ -305,6 +374,16 @@ namespace hg::test::gpu {
 		EXPECT_LT(worst, 1e-3F);
 		EXPECT_TRUE(validation().messages().empty());
 		ASSERT_EQ(lutRuns.load(), 1uL);
+	}
+
+	TEST_F(IblGpu, SkyCubeImportHasViews) {
+		const SkyCube sky { device(), { 0.2F, 0.4F, 0.6F, 1.F } };
+		ImportMap imports {};
+		imports.emplace("skyEnvironment", ImportedResource { sky.resource, 1uLL });
+		const auto& imported = imports.at("skyEnvironment").resource;
+		ASSERT_NE(imported.views, nullptr);
+		EXPECT_TRUE(imported.views->get(whole(ResourceHandle { 0 })));
+		EXPECT_TRUE(validation().messages().empty());
 	}
 
 	TEST_F(IblGpu, LutRendersOnce) {
