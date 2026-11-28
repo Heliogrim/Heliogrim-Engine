@@ -89,4 +89,19 @@ namespace hg::test::gpu {
 		ASSERT_TRUE(after.has_value());
 		EXPECT_EQ(*before, *after);
 	}
+
+	TEST_F(VkPipelineBackendGpu, MissBuildsFromCapturedArtifact) {
+		const render::graph::ShaderReader reader { readShader };
+		const auto effect = render::graph::makeBrdfLutEffect(reader);
+		ASSERT_NE(effect, nullptr);
+
+		const FixedState state { .colorFormats = { graphics::TextureFormat::eR16G16Sfloat } };
+		VkPipelineBackend backend {};
+		PipelineArtifact capture {};
+		const BackendRequest request { .effect = effect, .state = state, .capture = &capture };
+
+		EXPECT_NE(backend.create(request), nullptr);
+		EXPECT_TRUE(isValidArtifact(capture));
+		EXPECT_EQ(capture.stages.size(), 2uLL);
+	}
 }

@@ -1468,13 +1468,10 @@ namespace {
 				{}, { {}, vk::PipelineShaderStageCreateInfo { {}, vk::ShaderStageFlagBits::eCompute, module, "main" }, layout }
 			).value;
 
-			symbols.resize(names_.size());
 			engine::accel::BindGroup group {};
 			group.drvAux = reinterpret_cast<ptr<void>>(static_cast<VkDescriptorSetLayout>(setLayout));
 			for (auto i = 0uz; i < names_.size(); ++i) {
-				symbols[i].symbolName = names_[i];
-				symbols[i].symbolId = engine::accel::lang::SymbolId::from(StringView { names_[i] });
-				group.elements.push_back({ &symbols[i], types_[i] });
+				group.elements.push_back({ String { names_[i] }, engine::accel::lang::SymbolId::from(StringView { names_[i] }), types_[i] });
 			}
 
 			engine::accel::BindLayout bindLayout {};
@@ -1501,7 +1498,6 @@ namespace {
 		vk::DescriptorSetLayout setLayout;
 		vk::PipelineLayout layout;
 		vk::Pipeline pipe;
-		std::vector<engine::accel::lang::Symbol> symbols;
 		smr<engine::accel::VkComputePipeline> compute;
 
 		[[nodiscard]] nmpt<const engine::accel::AccelerationPipeline> pipeline() const noexcept { return compute.get(); }

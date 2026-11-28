@@ -2,8 +2,6 @@
 
 #include "EffectCompileRequest.hpp"
 #include "EffectCompileResult.hpp"
-#include "Module/ModuleBuilder.hpp"
-#include "Module/ModuleCompiler.hpp"
 #include "Pass/PassBuilder.hpp"
 #include "Pass/PassCompiler.hpp"
 #include "Stage/StageComposer.hpp"
@@ -19,9 +17,7 @@ namespace hg::engine::accel {
 		EffectCompiler(
 			mref<uptr<PassBuilder>> passBuilder_,
 			mref<uptr<PassCompiler>> passCompiler_,
-			mref<uptr<StageComposer>> stageComposer_,
-			mref<uptr<ModuleBuilder>> moduleBuilder_,
-			mref<uptr<ModuleCompiler>> moduleCompiler_
+			mref<uptr<StageComposer>> stageComposer_
 		) noexcept;
 
 		~EffectCompiler() noexcept;
@@ -32,12 +28,16 @@ namespace hg::engine::accel {
 
 		uptr<StageComposer> _stageComposer;
 
-		uptr<ModuleBuilder> _moduleBuilder;
-		uptr<ModuleCompiler> _moduleCompiler;
-
 	public:
 		[[nodiscard]] EffectCompileResult compile(
 			mref<EffectCompileRequest> request_
+		) const;
+
+		/** A full compile fills `capture_` with the composed artifact; `hit_` is not consumed yet. */
+		[[nodiscard]] EffectCompileResult compile(
+			mref<EffectCompileRequest> request_,
+			ptr<const PipelineArtifact> hit_,
+			ptr<PipelineArtifact> capture_
 		) const;
 	};
 }

@@ -10,8 +10,7 @@ DxPassCompiler::~DxPassCompiler() = default;
 smr<const AccelerationPipeline> DxPassCompiler::compile(
     cref<smr<const EffectSpecification>> specifications_,
     mref<smr<AccelerationPipeline>> source_,
-    mref<Vector<smr<StageDerivat>>> stages_,
-    mref<Vector<uptr<CompiledModule>>> modules_
+    ref<const PipelineArtifact> artifact_
 ) const {
     return nullptr;
 }
