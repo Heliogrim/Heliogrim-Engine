@@ -107,7 +107,11 @@ namespace {
 		// Note: Loaded once; a stop racing past this check fails `open` or the size request and lands in AccessError.
 		const auto io = ctx_.io;
 		if (io == nullptr || not io->running()) {
-			return Rc<LfsSyncBlob>::create(clone(storage_->_lfsPath));
+			auto blob = Rc<LfsSyncBlob>::create(clone(storage_->_lfsPath));
+			if (blob->size() < 0LL) {
+				return nullptr;
+			}
+			return blob;
 		}
 
 		// Blocking on the io thread from an affine thread would stall its own drain loop.
