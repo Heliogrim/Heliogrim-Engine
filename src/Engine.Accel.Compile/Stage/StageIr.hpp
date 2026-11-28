@@ -83,6 +83,17 @@ namespace hg::engine::accel {
 	);
 
 	/**
+	 * The artifact of a composed pipeline (`flags_[i]` is stage i of `pipeline_`): SPIR-V and interface per stage, the
+	 * layout as the sorted union of the stages' slots (bind types by class), the merged push ranges, the pipeline's
+	 * spec constants and the vertex input read from the lowered vertex stage. Fails (and runs `isValidArtifact` last) when a
+	 * flag disagrees with its interface, a slot has no or conflicting classes, or a vertex input has no location or format.
+	 */
+	[[nodiscard]] std::expected<PipelineArtifact, lang::ir::Diagnostics> artifactOf(
+		ref<const lang::ir::ResolvedPipeline> pipeline_,
+		const std::span<const StageFlagBits> flags_
+	);
+
+	/**
 	 * Builds the bind layout of a composed pipeline from all its stages at once (`derivats_[i]` is stage i of
 	 * `pipeline_`): groups are descriptor sets, the union of the stages' slots sorted by (set, binding), each symbol
 	 * taken from the first stage declaring it. Push ranges carry the flags of the stages using them. The pipeline

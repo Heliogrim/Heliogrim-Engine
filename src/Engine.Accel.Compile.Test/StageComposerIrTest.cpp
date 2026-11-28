@@ -11,7 +11,10 @@
 import Engine.Accel.Compile;
 import Engine.Accel.Effect;
 import Engine.Accel.Lang;
+import Engine.Accel.Pipeline;
+import Engine.Accel.Storage;
 import Engine.Common;
+import Engine.Graphics;
 import vulkan;
 
 using namespace hg::engine::accel::lang::ir;
@@ -872,6 +875,247 @@ namespace AccelCompile {
 
 		EXPECT_EQ(formatOf("vertex-color"), vk::Format::eR8G8B8A8Unorm);
 		EXPECT_EQ(formatOf("vertex-position"), vk::Format::eR32G32B32Sfloat);
+	}
+
+	namespace {
+		/* vertex with two attributes (color as rgba8 at location 1 / offset 8, position as f32vec3 at location 0 / offset 0) and a fragment writing a storage buffer */
+		[[nodiscard]] std::expected<Composed, Diagnostics> composeVertexAndStorage(
+			ref<VariantCache> cache_,
+			ref<PipelineLayoutCache> layouts_,
+			const s32 colorOffset_ = 8L
+		) {
+			auto vertex = intermediateOf(
+				"@input (mode = bind, id = \"u\", class = uniform) block u { f32vec4 v; };\n"
+				"@input (mode = forward, id = \"vertex-color\") f32vec4 color;\n"
+				"@input (mode = forward, id = \"vertex-position\") f32vec3 local;\n"
+				"@output (mode = forward, id = \"forwarded\") f32vec4 forwarded;\n"
+				"fn main() { forwarded = color + u.v; position = f32vec4(local, 1.0); }\n",
+				EntryKind::eVertex
+			);
+			const auto attribute = [&](StringView id_, s32 location_, s32 offset_, s32 format_) {
+				auto var = make_uptr<Variable>();
+				var->annotation = make_uptr<VkBindLocationAnnotation>(
+					-1L,
+					location_,
+					offset_,
+					make_uptr<SymbolIdAnnotation>(String { id_ }),
+					format_
+				);
+				vertex.rep.globalScope.inbound.emplace_back(std::move(var));
+			};
+			attribute("vertex-color", 1L, colorOffset_, static_cast<s32>(vk::Format::eR8G8B8A8Unorm));
+			attribute("vertex-position", 0L, 0L, -1L);
+
+			const auto fragment = intermediateOf(
+				"@input (mode = forward, id = \"forwarded\") f32vec4 forwarded;\n"
+				"@output (mode = bind, id = \"o\", class = storage) block o { f32 x; };\n"
+				"fn main() { o.x = forwarded.x; }\n",
+				EntryKind::eFragment
+			);
+			const std::array<const Intermediate*, 2> stages { &vertex, &fragment };
+			const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
+
+			Composed result {};
+			auto composed = composePipelineIr(stages, flags, EffectProfile {}, TestSpecification { {} }, cache_, layouts_, &result.pipeline);
+			if (not composed.has_value()) {
+				return std::unexpected(std::move(composed).error());
+			}
+			result.derivats = std::move(composed).value();
+			return result;
+		}
+	}
+
+	TEST(StageIrTest, ArtifactLayoutMatchesBindLayoutAndKeepsWrittenStorageType) {
+		VariantCache cache {};
+		PipelineLayoutCache layouts {};
+		const auto composed = composeVertexAndStorage(cache, layouts);
+		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
+
+		const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
+		const auto artifact = artifactOf(*composed->pipeline, flags);
+		ASSERT_TRUE(artifact.has_value()) << artifact.error().front().message();
+
+		/* oracle: one set, `u` (uniform) then `o` (written storage buffer) */
+		const Vector<LayoutRecordEntry> expected {
+			{ "u", 0uL, 0uL, BindType::eUniformBuffer },
+			{ "o", 0uL, 1uL, BindType::eStorageBuffer }
+		};
+		ASSERT_EQ(artifact->layout.size(), expected.size());
+		for (size_t idx = 0uLL; idx < expected.size(); ++idx) {
+			EXPECT_EQ(artifact->layout[idx].id, expected[idx].id);
+			EXPECT_EQ(artifact->layout[idx].set, expected[idx].set);
+			EXPECT_EQ(artifact->layout[idx].binding, expected[idx].binding);
+			EXPECT_EQ(artifact->layout[idx].type, expected[idx].type);
+		}
+
+		/* and the legacy layout agrees on id and type */
+		BindLayout legacy {};
+		ASSERT_TRUE(appendBindLayout(*composed->pipeline, composed->derivats, legacy).empty());
+		ASSERT_EQ(legacy.groups.size(), 1uLL);
+		const auto& elements = legacy.groups.front().elements;
+		ASSERT_EQ(elements.size(), expected.size());
+		for (size_t idx = 0uLL; idx < elements.size(); ++idx) {
+			EXPECT_EQ(elements[idx].symbol->symbolName, expected[idx].id);
+			EXPECT_EQ(elements[idx].type, expected[idx].type);
+		}
+	}
+
+	TEST(StageIrTest, ArtifactVertexInputIsTheExpectedRecord) {
+		VariantCache cache {};
+		PipelineLayoutCache layouts {};
+		const auto composed = composeVertexAndStorage(cache, layouts);
+		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
+
+		const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
+		const auto artifact = artifactOf(*composed->pipeline, flags);
+		ASSERT_TRUE(artifact.has_value()) << artifact.error().front().message();
+
+		/* hard-coded oracle: locations are numbered by sorted id (color, position) as in the legacy link; rgba8 selects the ui stride */
+		ASSERT_EQ(artifact->vertexInput.attributes.size(), 2uLL);
+		EXPECT_EQ(
+			artifact->vertexInput.attributes[0],
+			(VertexAttributeRecord { "vertex-color", 0uL, 8uL, static_cast<u32>(vk::Format::eR8G8B8A8Unorm) })
+		);
+		EXPECT_EQ(
+			artifact->vertexInput.attributes[1],
+			(VertexAttributeRecord { "vertex-position", 1uL, 0uL, static_cast<u32>(vk::Format::eR32G32B32Sfloat) })
+		);
+		EXPECT_EQ(artifact->vertexInput.stride, static_cast<u32>(sizeof(engine::graphics::uivertex)));
+	}
+
+	TEST(StageIrTest, ArtifactRejectsFlagsThatDisagreeWithTheInterfaces) {
+		VariantCache cache {};
+		PipelineLayoutCache layouts {};
+		const auto composed = composeVertexAndStorage(cache, layouts);
+		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
+
+		const std::array<StageFlagBits, 2> swapped { StageFlagBits::eFragment, StageFlagBits::eVertex };
+		const auto artifact = artifactOf(*composed->pipeline, swapped);
+		ASSERT_FALSE(artifact.has_value());
+		EXPECT_FALSE(artifact.error().empty());
+	}
+
+	TEST(StageIrTest, ArtifactRejectsVertexInputWithADescriptorSet) {
+		VariantCache cache {};
+		PipelineLayoutCache layouts {};
+		const auto composed = composeVertexAndStorage(cache, layouts);
+		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
+
+		/* lowering owns the annotations, so corrupt the lowered vertex stage after composition */
+		for (auto& var : const_cast<ResolvedPipeline&>(*composed->pipeline).lowered.front().rep.globalScope.inbound) {
+			for (auto* cur = var->annotation.get(); cur != nullptr; cur = cur->next.get()) {
+				if (cur->type == AnnotationType::eVkBindLocation) {
+					static_cast<VkBindLocationAnnotation*>(cur)->vkSet = 0L;
+				}
+			}
+		}
+
+		const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
+		const auto artifact = artifactOf(*composed->pipeline, flags);
+		ASSERT_FALSE(artifact.has_value());
+		EXPECT_FALSE(artifact.error().empty());
+	}
+
+	TEST(StageIrTest, ArtifactRejectsAnOutOfBoundsVertexOffset) {
+		VariantCache cache {};
+		PipelineLayoutCache layouts {};
+		const auto composed = composeVertexAndStorage(cache, layouts, 100000L);
+		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
+
+		const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
+		const auto artifact = artifactOf(*composed->pipeline, flags);
+		ASSERT_FALSE(artifact.has_value());
+		EXPECT_FALSE(artifact.error().empty());
+	}
+
+	TEST(StageIrTest, ArtifactMergesPushRangesAndNumbersSpecConstantsThroughTheStore) {
+		const auto vertex = intermediateOf(
+			"@input (mode = bind, id = \"p\", class = push) block p { u32 v; };\n"
+			"fn main() { position = f32vec4(f32(p.v)); }\n",
+			EntryKind::eVertex
+		);
+		const auto fragment = intermediateOf(
+			"@spec (id = \"quality\") const Q: u32 = 4u;\n"
+			"@input (mode = bind, id = \"p\", class = push) block p { u32 v; };\n"
+			"@output (mode = forward, id = \"color\") f32vec4 color;\n"
+			"fn main() { color = f32vec4(f32(p.v + Q)); }\n",
+			EntryKind::eFragment
+		);
+		const std::array<const Intermediate*, 2> stages { &vertex, &fragment };
+		const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
+
+		VariantCache cache {};
+		PipelineLayoutCache layouts {};
+		smr<const ResolvedPipeline> pipeline {};
+		auto derivats = composePipelineIr(stages, flags, EffectProfile {}, TestSpecification { {} }, cache, layouts, &pipeline);
+		ASSERT_TRUE(derivats.has_value()) << derivats.error().front().message();
+
+		auto artifact = artifactOf(*pipeline, flags);
+		ASSERT_TRUE(artifact.has_value()) << artifact.error().front().message();
+
+		ASSERT_EQ(artifact->constants.size(), 1uLL);
+		EXPECT_EQ(artifact->constants.front().offset, 0uL);
+		EXPECT_EQ(artifact->constants.front().size, 4uL);
+		EXPECT_EQ(
+			static_cast<u8>(artifact->constants.front().stages.unwrap),
+			static_cast<u8>(static_cast<u8>(StageFlagBits::eVertex) | static_cast<u8>(StageFlagBits::eFragment))
+		);
+		ASSERT_EQ(artifact->specConstants.size(), 1uLL);
+		EXPECT_EQ(artifact->specConstants.front(), (SpecConstantRecord { "quality", 0uL }));
+
+		PipelineKey key {};
+		key.stages.push_back({ 1uLL, 2uLL, 3uLL });
+		key.stages.push_back({ 2uLL, 0uLL, 0uLL });
+		key.follows = 1uLL;
+
+		ArtifactStore store {};
+		store.insert(key, PipelineArtifact { *artifact });
+		const auto loaded = ArtifactStore::load(store.serialize(), currentFingerprint());
+		const auto found = loaded.find(key);
+		ASSERT_NE(found, nullptr);
+		ASSERT_EQ(found->layout.size(), artifact->layout.size());
+		for (size_t idx = 0uLL; idx < found->layout.size(); ++idx) {
+			EXPECT_EQ(found->layout[idx].id, artifact->layout[idx].id);
+			EXPECT_EQ(found->layout[idx].set, artifact->layout[idx].set);
+			EXPECT_EQ(found->layout[idx].binding, artifact->layout[idx].binding);
+			EXPECT_EQ(found->layout[idx].type, artifact->layout[idx].type);
+		}
+		ASSERT_EQ(found->constants.size(), artifact->constants.size());
+		EXPECT_EQ(found->constants.front().offset, artifact->constants.front().offset);
+		EXPECT_EQ(found->constants.front().size, artifact->constants.front().size);
+		EXPECT_EQ(found->constants.front().stages.unwrap, artifact->constants.front().stages.unwrap);
+		EXPECT_EQ(found->specConstants, artifact->specConstants);
+		EXPECT_EQ(found->vertexInput, artifact->vertexInput);
+		EXPECT_EQ(found->flags, artifact->flags);
+		EXPECT_EQ(found->stages, artifact->stages);
+		EXPECT_EQ(found->interfaces.size(), artifact->interfaces.size());
+	}
+
+	TEST(StageIrTest, ProducedArtifactPassesTheStoreLoader) {
+		VariantCache cache {};
+		PipelineLayoutCache layouts {};
+		const auto composed = composeVertexAndStorage(cache, layouts);
+		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
+
+		const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
+		auto artifact = artifactOf(*composed->pipeline, flags);
+		ASSERT_TRUE(artifact.has_value()) << artifact.error().front().message();
+
+		PipelineKey key {};
+		key.stages.push_back({ 1uLL, 2uLL, 3uLL });
+		key.stages.push_back({ 2uLL, 0uLL, 0uLL });
+		key.follows = 1uLL;
+
+		ArtifactStore store {};
+		store.insert(key, PipelineArtifact { *artifact });
+		const auto loaded = ArtifactStore::load(store.serialize(), currentFingerprint());
+		ASSERT_EQ(loaded.size(), 1uz);
+
+		const auto found = loaded.find(key);
+		ASSERT_NE(found, nullptr);
+		EXPECT_EQ(found->layout.size(), artifact->layout.size());
+		EXPECT_EQ(found->vertexInput, artifact->vertexInput);
+		EXPECT_EQ(found->stages, artifact->stages);
 	}
 
 	TEST(StageIrTest, EffectDescribesOneInterfacePerStage) {

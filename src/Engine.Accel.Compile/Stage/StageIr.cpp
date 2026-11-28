@@ -1,10 +1,13 @@
 #include "StageIr.hpp"
 
+#include "../Pass/VkVertexFormat.hpp"
 #include "../Profile/EffectProfile.hpp"
 #include "../Spec/EffectSpecification.hpp"
 
 import Engine.Accel.Lang;
+import Engine.Accel.Pipeline;
 import Engine.Common;
+import Engine.Graphics;
 import Engine.Logging;
 
 using namespace hg::engine::accel::lang::ir;
@@ -60,19 +63,14 @@ namespace {
 		return offsets;
 	}
 
-	[[nodiscard]] BindType bindTypeOf(ref<const hg::engine::accel::lang::ir::Resolved> resolved_, ref<const String> id_) {
-		for (const auto& entry : resolved_.interfaceEntries) {
-			if (entry.input && entry.id == id_) {
-				switch (entry.cls) {
-					case BindClass::eStorageBuffer: return BindType::eStorageBuffer;
-					case BindClass::eTexture: return BindType::eTexture;
-					case BindClass::eSampler: return BindType::eTextureSampler;
-					case BindClass::eStorageImage: return BindType::eStorageImage;
-					default: return BindType::eUniformBuffer;
-				}
+	/* the class decides, not the direction: written storage buffers and images are outputs */
+	[[nodiscard]] Opt<BindType> bindTypeOf(std::span<const InterfaceEntry> entries_, ref<const String> id_) {
+		for (const auto& entry : entries_) {
+			if (entry.mode != BindMode::eForward && entry.id == id_) {
+				return bindTypeOfClass(entry.cls);
 			}
 		}
-		return BindType::eUniformBuffer;
+		return None;
 	}
 }
 
@@ -549,7 +547,7 @@ Diagnostics hg::engine::accel::appendBindLayout(
 				std::to_string(slot->binding) + " does not line up with the other bindings of the pipeline"
 			);
 		}
-		elements.emplace_back(BindElement { nmpt<const Symbol> { symbol }, bindTypeOf(*pipeline_.stages[owner], slot->id) });
+		elements.emplace_back(BindElement { nmpt<const Symbol> { symbol }, bindTypeOf(pipeline_.stages[owner]->interfaceEntries, slot->id).value_or(BindType::eUniformBuffer) });
 	}
 
 	for (size_t idx = 0uLL; idx < derivats_.size(); ++idx) {
@@ -569,4 +567,169 @@ Diagnostics hg::engine::accel::appendBindLayout(
 	}
 
 	return {};
+}
+
+std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
+	ref<const ResolvedPipeline> pipeline_,
+	const std::span<const StageFlagBits> flags_
+) {
+
+	if (pipeline_.lowered.empty() || pipeline_.lowered.size() != flags_.size() || pipeline_.layouts.size() != flags_.size()) {
+		return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "pipeline and flag counts differ"));
+	}
+
+	PipelineArtifact artifact {};
+	for (size_t idx = 0uLL; idx < flags_.size(); ++idx) {
+		if (stageBitOf(pipeline_.lowered[idx].interface.stage) != flags_[idx]) {
+			return std::unexpected(
+				fail(codes::asl("internal-inconsistent-pipeline"), "stage flag " + std::to_string(idx) + " does not match its interface stage")
+			);
+		}
+		artifact.stages.emplace_back(pipeline_.lowered[idx].spirv);
+		artifact.flags.emplace_back(flags_[idx]);
+		artifact.interfaces.emplace_back(pipeline_.lowered[idx].interface);
+	}
+
+	/* every distinct slot of the pipeline, in (set, binding) order */
+	Vector<const SlotAssignment*> slots {};
+	for (const auto& layout : pipeline_.layouts) {
+		for (const auto& slot : layout.slots) {
+			if (std::ranges::none_of(slots, [&](const SlotAssignment* s_) { return s_->id == slot.id; })) {
+				slots.emplace_back(&slot);
+			}
+		}
+	}
+	std::ranges::sort(
+		slots,
+		[](const SlotAssignment* l_, const SlotAssignment* r_) {
+			return std::tie(l_->set, l_->binding) < std::tie(r_->set, r_->binding);
+		}
+	);
+
+	for (const auto* slot : slots) {
+		Opt<BindClass> cls {};
+		for (const auto& desc : artifact.interfaces) {
+			for (const auto& entry : desc.entries) {
+				if (entry.mode == BindMode::eForward || entry.id != slot->id) {
+					continue;
+				}
+				if (cls.has_value() && *cls != entry.cls) {
+					return std::unexpected(
+						fail(codes::asl("internal-inconsistent-pipeline"), "binding '" + slot->id + "' has conflicting classes across stages")
+					);
+				}
+				cls = entry.cls;
+			}
+		}
+		if (not cls.has_value()) {
+			return std::unexpected(
+				fail(codes::asl("internal-inconsistent-pipeline"), "binding '" + slot->id + "' is declared by no stage interface")
+			);
+		}
+		if (*cls == BindClass::eNone || *cls == BindClass::ePushConstant || *cls == BindClass::eWorkgroup) {
+			return std::unexpected(
+				fail(codes::asl("internal-inconsistent-pipeline"), "binding '" + slot->id + "' is not a descriptor class")
+			);
+		}
+		artifact.layout.emplace_back(LayoutRecordEntry { slot->id, slot->set, slot->binding, bindTypeOfClass(*cls) });
+	}
+
+	for (size_t idx = 0uLL; idx < flags_.size(); ++idx) {
+		for (const auto& range : pipeline_.layouts[idx].push) {
+			auto existing = std::ranges::find_if(
+				artifact.constants,
+				[&](ref<const PushConstant> c_) { return c_.offset == range.offset && c_.size == range.size; }
+			);
+
+			if (existing != artifact.constants.end()) {
+				existing->stages |= flags_[idx];
+			} else {
+				artifact.constants.emplace_back(flags_[idx], range.offset, range.size);
+			}
+		}
+	}
+
+	/* the pipeline-wide numbering is by sorted id (`assignPipelineSpecConstants`) */
+	for (const auto& layout : pipeline_.layouts) {
+		for (const auto& constant : layout.specConstants) {
+			if (std::ranges::none_of(artifact.specConstants, [&](ref<const SpecConstantRecord> r_) { return r_.id == constant.id; })) {
+				artifact.specConstants.emplace_back(SpecConstantRecord { constant.id, constant.constantId });
+			}
+		}
+	}
+	std::ranges::sort(artifact.specConstants, {}, &SpecConstantRecord::id);
+	for (size_t idx = 0uLL; idx < artifact.specConstants.size(); ++idx) {
+		if (artifact.specConstants[idx].constantId != idx) {
+			return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "spec constant ids are not dense"));
+		}
+	}
+
+	/* shortcut: reads lowered rep, W14.2 replaces it with the ir-type version */
+	const auto vertexAt = std::ranges::find(flags_, StageFlagBits::eVertex);
+	if (vertexAt != flags_.end()) {
+		const auto vertexIdx = static_cast<size_t>(vertexAt - flags_.begin());
+		const auto& vertex = pipeline_.lowered[vertexIdx];
+		for (const auto& entry : artifact.interfaces[vertexIdx].entries) {
+			if (not isVertexAttribute(entry)) {
+				continue;
+			}
+
+			const Variable* var = nullptr;
+			const VkBindLocationAnnotation* location = nullptr;
+			for (const auto& candidate : vertex.rep.globalScope.inbound) {
+				const SymbolIdAnnotation* id = nullptr;
+				const VkBindLocationAnnotation* first = nullptr;
+				for (auto* cur = candidate->annotation.get(); cur != nullptr; cur = cur->next.get()) {
+					if (cur->type == AnnotationType::eSymbolId) {
+						id = static_cast<const SymbolIdAnnotation*>(cur);
+					} else if (cur->type == AnnotationType::eVkBindLocation && first == nullptr) {
+						first = static_cast<const VkBindLocationAnnotation*>(cur);
+					}
+				}
+				if (id != nullptr && first != nullptr && id->symbolId == entry.id) {
+					var = candidate.get();
+					location = first;
+					break;
+				}
+			}
+			if (var != nullptr && location->vkSet != -1L) {
+				return std::unexpected(
+					fail(codes::asl("internal-inconsistent-pipeline"), "vertex input '" + entry.id + "' carries a descriptor set")
+				);
+			}
+			if (var == nullptr || location->vkLocation < 0L || location->vkOffset < 0L) {
+				return std::unexpected(
+					fail(codes::asl("missing-vertex-offset"), "vertex input '" + entry.id + "' has no vertex location")
+				);
+			}
+
+			const auto format = vertexFormatOf(var->type.scalarType, location->vkFormat);
+			if (format == vk::Format::eUndefined) {
+				return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "vertex input '" + entry.id + "' has no vertex format"));
+			}
+
+			artifact.vertexInput.attributes.emplace_back(
+				VertexAttributeRecord {
+					entry.id,
+					static_cast<u32>(location->vkLocation),
+					static_cast<u32>(location->vkOffset),
+					static_cast<u32>(format)
+				}
+			);
+		}
+
+		if (not artifact.vertexInput.attributes.empty()) {
+			const auto ui = std::ranges::any_of(
+				artifact.vertexInput.attributes,
+				[](ref<const VertexAttributeRecord> a_) { return a_.format == static_cast<u32>(vk::Format::eR8G8B8A8Unorm); }
+			);
+			artifact.vertexInput.stride = static_cast<u32>(ui ? sizeof(graphics::uivertex) : sizeof(graphics::vertex));
+		}
+	}
+
+	if (not isValidArtifact(artifact)) {
+		return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "the artifact violates the loader rules"));
+	}
+
+	return artifact;
 }
