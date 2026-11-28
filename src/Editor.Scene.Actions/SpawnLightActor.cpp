@@ -36,6 +36,15 @@ SpawnLightActor::SpawnLightActor(mref<math::Location> location_, mref<SpawnLight
 
 SpawnLightActor::~SpawnLightActor() = default;
 
+void SpawnLightActor::claims(ref<Vector<ActionClaim>> out_) const {
+	// Spawn targets the universe's root level (see Universe::addActor).
+	auto session = GetSession();
+	const auto level = GetUniverse(session).unwrap()->getRootLevel();
+	if (level != nullptr) {
+		out_.emplace_back(ActionClaim { reinterpret_cast<std::uintptr_t>(level.get()), ResourceAccessMode::eReadWrite });
+	}
+}
+
 /**/
 
 Opt<ActorGuid> spawnLightActorImpl(ref<const math::Location> location_, ref<const SpawnLightActorOptions> options_) {

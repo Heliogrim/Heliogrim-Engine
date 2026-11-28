@@ -3,19 +3,123 @@
 /**/
 
 #include <Engine.Common/__macro.hpp>
+#include <Engine.Common/ThreadSafety.hpp>
 
 #include "ActionManager.hpp"
 #include "Log/ActionDispatcher.hpp"
 #include "Log/ActionLog.hpp"
 
 import Engine.Asserts;
+import Engine.Async;
 import Engine.Common;
 import Engine.Core;
 import Engine.Logging;
 import Engine.Scheduler;
+import std;
 
 using namespace hg::editor;
 using namespace hg;
+
+namespace {
+	/**
+	 * Holds the global key plus the declared claims, locked in ascending key order and released in reverse.
+	 */
+	class ClaimGuard {
+	public:
+		using Lock = std::variant<
+			concurrent::UniqueLock<concurrent::FiberSharedMutex>,
+			concurrent::SharedLock<concurrent::FiberSharedMutex>
+		>;
+
+		ClaimGuard(
+			ref<concurrent::FiberMutex> locksMtx_,
+			ref<DenseMap<std::uintptr_t, uptr<concurrent::FiberSharedMutex>>> locks_,
+			mref<Vector<ActionClaim>> claims_
+		) {
+			// Global key 0: shared when claims were declared, exclusive otherwise; an explicit exclusive key-0 claim stays exclusive.
+			const auto declared = not claims_.empty();
+			const auto exclusive = std::ranges::any_of(
+				claims_,
+				[](const ActionClaim& claim_) { return claim_.key == 0uLL && claim_.mode == ResourceAccessMode::eReadWrite; }
+			);
+			std::erase_if(claims_, [](const ActionClaim& claim_) { return claim_.key == 0uLL; });
+			claims_.push_back(
+				ActionClaim { 0uLL, declared && not exclusive ? ResourceAccessMode::eRead : ResourceAccessMode::eReadWrite }
+			);
+
+			// Write sorts first within a key, so unique keeps the stronger claim.
+			std::ranges::sort(
+				claims_,
+				[](const ActionClaim& l_, const ActionClaim& r_) {
+					return l_.key != r_.key ? l_.key < r_.key : l_.mode > r_.mode;
+				}
+			);
+			const auto dup = std::ranges::unique(claims_, [](const ActionClaim& l_, const ActionClaim& r_) { return l_.key == r_.key; });
+			claims_.erase(dup.begin(), dup.end());
+
+			_held.reserve(claims_.size());
+			for (const auto& claim : claims_) {
+				ptr<concurrent::FiberSharedMutex> mtx;
+				{
+					concurrent::UniqueLock<concurrent::FiberMutex> guard { locksMtx_ };
+					auto& slot = locks_[claim.key];
+					if (slot == nullptr) {
+						slot = make_uptr<concurrent::FiberSharedMutex>();
+					}
+					mtx = slot.get();
+				}
+
+				if (claim.mode == ResourceAccessMode::eReadWrite) {
+					_held.emplace_back(std::in_place_type<concurrent::UniqueLock<concurrent::FiberSharedMutex>>, *mtx);
+				} else {
+					_held.emplace_back(std::in_place_type<concurrent::SharedLock<concurrent::FiberSharedMutex>>, *mtx);
+				}
+			}
+		}
+
+		ClaimGuard(const ClaimGuard&) = delete;
+
+		~ClaimGuard() {
+			while (not _held.empty()) {
+				_held.pop_back();
+			}
+		}
+
+	private:
+		Vector<Lock> _held;
+	};
+
+	/**
+	 * Counts a call as in flight from before its first lock until after its last release.
+	 */
+	struct InFlight {
+		InFlight(ref<std::atomic<u32>> count_, ref<std::atomic_bool> drainSet_, ref<engine::scheduler::Signal> drained_, cref<std::atomic_bool> stopping_) :
+			count(count_),
+			drainSet(drainSet_),
+			drained(drained_),
+			stopping(stopping_) {
+			count.fetch_add(1u);
+		}
+
+		InFlight(const InFlight&) = delete;
+
+		~InFlight() {
+			// Pairs with destroy(): either it sees our increment, or we see _stopping here.
+			if (count.fetch_sub(1u) == 1u && stopping.load() && not drainSet.exchange(true)) {
+				drained.set();
+			}
+		}
+
+		ref<std::atomic<u32>> count;
+		ref<std::atomic_bool> drainSet;
+		ref<engine::scheduler::Signal> drained;
+		cref<std::atomic_bool> stopping;
+	};
+
+	[[nodiscard]] Unexpected<std::runtime_error> stoppedError() {
+		return Unexpected { std::runtime_error { "action manager stopped" } };
+	}
+}
 
 ActionManager::ActionManager(ref<engine::Engine> engine_) :
 	SubModule(std::addressof(engine_)),
@@ -47,17 +151,37 @@ void ActionManager::stop() {}
 void ActionManager::destroy() {
 	// TODO: if (_log && _log->hasPendingState())
 
+	if (_log == nullptr && _dispatcher == nullptr) {
+		return;
+	}
+
+	_stopping.store(true);
+	if (_inFlight.load() != 0u) {
+		_drained.wait();
+	}
 	_dispatcher.reset();
 	_log.reset();
 }
 
 Result<void, std::runtime_error> ActionManager::apply(mref<Arci<Action>> action_) const {
 
-	// TODO: Check whether we need to synchronize
-	_log->apply(clone(action_));
+	InFlight inFlight { _inFlight, _drainSet, _drained, _stopping };
+	if (_stopping.load()) {
+		return stoppedError();
+	}
+
+	Vector<ActionClaim> claims {};
+	action_->claims(claims);
+	ClaimGuard guard { _locksMtx, _locks, ::hg::move(claims) };
+
+	if (_stopping.load()) {
+		return stoppedError();
+	}
+
 	const auto result = _dispatcher->apply(clone(action_));
 
 	if (result.has_value()) {
+		concurrent::UniqueLock<concurrent::FiberMutex> lck { _logMtx };
 		_log->succeed(std::move(action_));
 		return result;
 	}
@@ -70,22 +194,40 @@ Result<void, std::runtime_error> ActionManager::apply(mref<Arci<Action>> action_
 		::hg::panic();
 	}
 
-	_log->fail(std::move(action_));
 	return result;
 }
 
 Result<void, std::runtime_error> ActionManager::undo() const {
 
-	auto action = _log->undo();
+	InFlight inFlight { _inFlight, _drainSet, _drained, _stopping };
+	concurrent::UniqueLock<concurrent::FiberMutex> history { _historyMtx };
+
+	if (_stopping.load()) {
+		return stoppedError();
+	}
+
+	auto action = [this] {
+		concurrent::UniqueLock<concurrent::FiberMutex> lck { _logMtx };
+		return _log->undo();
+	}();
 	if (action == nullptr) {
 		IM_CORE_WARN("Tried to revert on empty action log.");
 		return Unexpected { std::runtime_error { "Tried to revert on empty action log." } };
 	}
 
+	Vector<ActionClaim> claims {};
+	action->claims(claims);
+	ClaimGuard guard { _locksMtx, _locks, ::hg::move(claims) };
+
+	if (_stopping.load()) {
+		return stoppedError();
+	}
+
 	const auto result = _dispatcher->undo(clone(action));
 
 	if (result.has_value()) {
-		_log->succeed(std::move(action));
+		concurrent::UniqueLock<concurrent::FiberMutex> lck { _logMtx };
+		_log->succeedUndo(std::move(action));
 		return result;
 	}
 
@@ -93,21 +235,39 @@ Result<void, std::runtime_error> ActionManager::undo() const {
 
 	// TODO: Check whether it is appropriate to revoke the action on undo!?
 	::hg::todo_panic();
-	//_log->fail(std::move(action));
 }
 
 Result<void, std::runtime_error> ActionManager::reapply() const {
 
-	auto action = _log->reapply();
+	InFlight inFlight { _inFlight, _drainSet, _drained, _stopping };
+	concurrent::UniqueLock<concurrent::FiberMutex> history { _historyMtx };
+
+	if (_stopping.load()) {
+		return stoppedError();
+	}
+
+	auto action = [this] {
+		concurrent::UniqueLock<concurrent::FiberMutex> lck { _logMtx };
+		return _log->reapply();
+	}();
 	if (action == nullptr) {
 		IM_CORE_WARN("Tried to reapply on empty reverted action log.");
 		return Unexpected { std::runtime_error { "Tried to reapply on empty reverted action log." } };
 	}
 
+	Vector<ActionClaim> claims {};
+	action->claims(claims);
+	ClaimGuard guard { _locksMtx, _locks, ::hg::move(claims) };
+
+	if (_stopping.load()) {
+		return stoppedError();
+	}
+
 	const auto result = _dispatcher->apply(clone(action));
 
 	if (result.has_value()) {
-		_log->succeed(std::move(action));
+		concurrent::UniqueLock<concurrent::FiberMutex> lck { _logMtx };
+		_log->succeedReapply(std::move(action));
 		return result;
 	}
 
@@ -119,7 +279,6 @@ Result<void, std::runtime_error> ActionManager::reapply() const {
 		::hg::panic();
 	}
 
-	_log->fail(std::move(action));
 	return result;
 }
 

@@ -1,7 +1,9 @@
 #pragma once
 
 #include <Engine.Common/__macro.hpp>
+#include <Engine.Common/Sal.hpp>
 
+#include "ActionClaim.hpp"
 #include "ActionTypeId.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -39,6 +41,12 @@ namespace hg::editor {
 		[[nodiscard]] virtual bool isRunning() const noexcept = 0;
 
 		[[nodiscard]] virtual bool isFinished() const noexcept = 0;
+
+	public:
+		/**
+		 * Declares the resources apply/undo touch; the default declares nothing, so the manager runs it exclusively.
+		 */
+		virtual void claims(_Inout_ ref<Vector<ActionClaim>> out_) const;
 
 	public:
 		virtual Result<void, std::runtime_error> apply() = 0;

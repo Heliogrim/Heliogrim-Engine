@@ -78,24 +78,20 @@ namespace EditorAction {
 		auto log = ActionLog {};
 		auto a = makeAction();
 		auto b = makeAction();
-		log.apply(clone(a));
-		log.apply(clone(b));
+		log.succeed(clone(a));
+		log.succeed(clone(b));
 
 		EXPECT_EQ(log.undo(), b);
 		EXPECT_EQ(log.undo(), a);
 		EXPECT_EQ(log.undo(), nullptr);
 	}
 
-	TEST(ActionLogTest, FailDropsLastLoggedAction) {
+	TEST(ActionLogTest, UndoneActionIsOnlyReappliableOnceReported) {
 		auto log = ActionLog {};
-		auto a = makeAction();
-		auto b = makeAction();
-		log.apply(clone(a));
-		log.apply(clone(b));
+		log.succeed(makeAction());
+		ASSERT_NE(log.undo(), nullptr);
 
-		log.fail(clone(b));
-
-		EXPECT_EQ(log.undo(), a);
+		EXPECT_EQ(log.reapply(), nullptr);
 	}
 
 	TEST(ActionLogTest, LogIsBoundedToMostRecentEntries) {
@@ -103,7 +99,7 @@ namespace EditorAction {
 		Vector<Arci<Action>> actions {};
 		for (u64 i = 0; i < ActionLog::action_log_size + 5uLL; ++i) {
 			actions.push_back(makeAction());
-			log.apply(clone(actions.back()));
+			log.succeed(clone(actions.back()));
 		}
 
 		u64 popped = 0uLL;
@@ -115,15 +111,16 @@ namespace EditorAction {
 	TEST(ActionLogTest, ReapplyReturnsUndoneAction) {
 		auto log = ActionLog {};
 		auto a = makeAction();
-		log.apply(clone(a));
+		log.succeed(clone(a));
 		ASSERT_EQ(log.undo(), a);
+		log.succeedUndo(clone(a));
 
 		EXPECT_EQ(log.reapply(), a);
 	}
 
 	TEST(ActionLogTest, ReapplyOnEmptyReappliedStackYieldsNothing) {
 		auto log = ActionLog {};
-		log.apply(makeAction());
+		log.succeed(makeAction());
 
 		EXPECT_EQ(log.reapply(), nullptr);
 	}
@@ -132,12 +129,14 @@ namespace EditorAction {
 		auto log = ActionLog {};
 		auto a = makeAction();
 		auto b = makeAction();
-		log.apply(clone(a));
-		log.apply(clone(b));
+		log.succeed(clone(a));
+		log.succeed(clone(b));
 
 		// Undo order: b, a. Redo order is the reverse of that: a, b.
 		ASSERT_EQ(log.undo(), b);
+		log.succeedUndo(clone(b));
 		ASSERT_EQ(log.undo(), a);
+		log.succeedUndo(clone(a));
 
 		EXPECT_EQ(log.reapply(), a);
 		EXPECT_EQ(log.reapply(), b);
@@ -147,20 +146,24 @@ namespace EditorAction {
 	TEST(ActionLogTest, ReappliedActionCanBeUndoneAgain) {
 		auto log = ActionLog {};
 		auto a = makeAction();
-		log.apply(clone(a));
+		log.succeed(clone(a));
 		ASSERT_EQ(log.undo(), a);
+		log.succeedUndo(clone(a));
 		ASSERT_EQ(log.reapply(), a);
+		log.succeedReapply(clone(a));
 
 		EXPECT_EQ(log.undo(), a);
 	}
 
 	TEST(ActionLogTest, ApplyDiscardsPreviouslyUndoneActions) {
 		auto log = ActionLog {};
-		log.apply(makeAction());
-		ASSERT_NE(log.undo(), nullptr);
+		log.succeed(makeAction());
+		auto undone = log.undo();
+		ASSERT_NE(undone, nullptr);
+		log.succeedUndo(::hg::move(undone));
 
 		// A fresh action forks the history, so the undone one must not be re-appliable anymore.
-		log.apply(makeAction());
+		log.succeed(makeAction());
 
 		EXPECT_EQ(log.reapply(), nullptr);
 	}

@@ -1,6 +1,5 @@
 #include "SaveLevel.hpp"
 
-#include <Engine.Common/Sal.hpp>
 #include <Engine.Common/__macro.hpp>
 
 import Engine.ACS;
@@ -40,6 +39,15 @@ SaveLevel::SaveLevel(mref<Arci<engine::core::Level>> level_) :
 	_levelAsset() {}
 
 SaveLevel::~SaveLevel() = default;
+
+void SaveLevel::claims(ref<Vector<ActionClaim>> out_) const {
+	// Serialization only reads the level; spawns into it must wait.
+	if (_level != nullptr) {
+		out_.emplace_back(ActionClaim { reinterpret_cast<std::uintptr_t>(_level.get()), ResourceAccessMode::eRead });
+		// Saves of one level asset mutate one archive; the key is odd so it never collides with an (aligned) object address key.
+		out_.emplace_back(ActionClaim { std::hash<Guid> {}(_level->assetGuid()) | 1uLL, ResourceAccessMode::eReadWrite });
+	}
+}
 
 /**/
 
