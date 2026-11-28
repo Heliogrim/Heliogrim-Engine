@@ -329,6 +329,29 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 	for (const auto& attribute : vertexInput.attributes) {
 		vertexAttributes.emplace_back(attribute.location, 0uL, static_cast<vk::Format>(attribute.format), attribute.offset);
 	}
+	/* the artifact comes from a user-writable file: keep hostile values from reaching the driver */
+	const auto physical = device->vkPhysicalDevice();
+	const auto& limits = physical.getProperties().limits;
+	if (vertexInput.stride > limits.maxVertexInputBindingStride || vertexAttributes.size() > limits.maxVertexInputAttributes) {
+		IM_CORE_ERROR("Pipeline artifact exceeds the vertex input limits of the device.");
+		return nullptr;
+	}
+	for (const auto& attribute : vertexAttributes) {
+		if (
+			attribute.location >= limits.maxVertexInputAttributes ||
+			not (physical.getFormatProperties(attribute.format).bufferFeatures & vk::FormatFeatureFlagBits::eVertexBuffer)
+		) {
+			IM_CORE_ERROR("Pipeline artifact has a vertex attribute the device cannot fetch.");
+			return nullptr;
+		}
+	}
+	for (const auto& range : artifact_.constants) {
+		if (static_cast<u64>(range.offset) + range.size > limits.maxPushConstantsSize) {
+			IM_CORE_ERROR("Pipeline artifact exceeds the push constant limit of the device.");
+			return nullptr;
+		}
+	}
+
 	if (not vertexAttributes.empty()) {
 		vertexBindings.emplace_back(
 			0uL,
@@ -370,6 +393,7 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 		modules.clear();
 	};
 
+	// shortcut: stored layout/push/interfaces are not checked against the SPIR-V decorations (needs reflection), mismatch is UB in the driver; upgrade with the follow-up reflection check
 	/* the artifact's layout is sorted by (set, binding) and dense (isValidArtifact); it is the single source of the bind layout */
 	BindLayout bindLayout {};
 	for (const auto& entry : artifact_.layout) {
@@ -381,6 +405,10 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 		);
 	}
 	bindLayout.constants = artifact_.constants;
+	if (bindLayout.groups.size() > limits.maxBoundDescriptorSets) {
+		IM_CORE_ERROR("Pipeline artifact exceeds the descriptor set limit of the device.");
+		return nullptr;
+	}
 
 	Vector<_::VkDescriptorSetLayout> bindLayouts {};
 	Vector<vk::DescriptorSetLayout> setLayouts {};
