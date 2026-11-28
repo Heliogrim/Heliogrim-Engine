@@ -408,6 +408,7 @@ TEST_F(ExecutorGpu, PassesRecordOnSeveralThreads) {
 				concurrent::SpinLock lock { guard };
 				threads.insert(engine::scheduler::thread::self::getIdx());
 			}
+
 			// spins without parking until a second worker joined, so the overlap is guaranteed rather than timed
 			while (std::chrono::steady_clock::now() < spinDeadline) {
 				{
@@ -416,6 +417,7 @@ TEST_F(ExecutorGpu, PassesRecordOnSeveralThreads) {
 						break;
 					}
 				}
+
 				std::this_thread::yield();
 			}
 		}
@@ -775,6 +777,7 @@ TEST_F(ExecutorGpu, FailedFirstFrameStillInitialisesBackingOnce) {
 				} catch (const std::runtime_error&) {
 					EXPECT_EQ(frame, 0uLL);
 				}
+
 				++done;
 			}
 		);
@@ -985,6 +988,7 @@ namespace {
 				delete static_cast<ptr<const engine::scheduler::task::Task>>(task_);
 				throw std::runtime_error { "exec failed" };
 			}
+
 			--_budget;
 			_inner.exec(std::move(task_));
 		}
@@ -1472,6 +1476,7 @@ namespace {
 				symbols[i].symbolId = engine::accel::lang::SymbolId::from(StringView { names_[i] });
 				group.elements.push_back({ &symbols[i], types_[i] });
 			}
+
 			engine::accel::BindLayout bindLayout {};
 			bindLayout.groups.push_back(std::move(group));
 			if (pushSize_) {
@@ -1608,6 +1613,7 @@ TEST_F(ExecutorGpu, BodySamplesGraphImage) {
 			ASSERT_LE(got > expected[ch] ? got - expected[ch] : expected[ch] - got, 1uL) << "pixel " << i << " channel " << ch;
 		}
 	}
+
 	executor.retire(0uL, timeline);
 	EXPECT_TRUE(validation().messages().empty());
 }
@@ -1697,6 +1703,93 @@ TEST_F(ExecutorGpu, BodySamplesPrefilledImage) {
 			ASSERT_LE(got > expected[ch] ? got - expected[ch] : expected[ch] - got, 1uL) << "pixel " << i << " channel " << ch;
 		}
 	}
+
+	executor.retire(0uL, timeline);
+	EXPECT_TRUE(validation().messages().empty());
+}
+
+TEST_F(ExecutorGpu, MultiviewAttachmentOnCubeMipFillsAllFaces) {
+	constexpr auto faceSide = side / 2uL;
+	constexpr auto faceBytes = static_cast<u64>(faceSide) * faceSide * 8uLL;
+	auto desc = squareImage();
+	desc.format = vk::Format::eR16G16B16A16Sfloat;
+	desc.layers = 6u;
+	desc.mips = 2u;
+	desc.cube = true;
+
+	Declaration decl {};
+	BlockBuilder builder { decl };
+	const auto cube = builder.resource("cube", desc, Lifetime::eTransient, Unwritten::eClear);
+	builder.pass<NoBody>("render").kind(PassKind::eGraphics).writes(cube, Access::eColorWrite);
+	const auto staging = builder.resource("staging", BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = faceBytes * 6uLL } }, Lifetime::eTransient, Unwritten::eClear);
+	builder.pass<NoBody>("copy").kind(PassKind::eTransfer).reads(cube, Access::eTransferSrc).writes(staging, Access::eTransferDst);
+	builder.pass<NoBody>("readback").kind(PassKind::eTransfer).reads(staging, Access::eTransferSrc);
+	auto compiled = compile(std::move(decl));
+	ASSERT_EQ(compiled->passes().size(), 3uz);
+
+	DeviceBlockSource blockSource { device() };
+	ResourcePool pool { blockSource };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+	const auto stagingBuffer = state.resource(staging)->buffer;
+	HostBuffer out { device(), faceBytes * 6uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+
+	// Covers the multiview fill of one cube mip only; validation accepts a cube-typed attachment view too, so this does not pin the view type.
+	// RGBA16F (0.5, 0.25, 0.75, 1.0)
+	LambdaBody renderBody {
+		[&](ref<PassContext> c_) {
+			engine::render::cmd::RenderingInfo info {};
+			info.colors.push_back(
+				engine::render::cmd::RenderingAttachment {
+					ResourceView { cube, Range { 1uL, 1uL }, Range { 0uL, 6uL }, vk::ImageAspectFlagBits::eColor },
+					vk::ImageLayout::eColorAttachmentOptimal,
+					vk::AttachmentLoadOp::eClear,
+					vk::AttachmentStoreOp::eStore,
+					vk::ClearValue { vk::ClearColorValue { std::array { 0.5F, 0.25F, 0.75F, 1.F } } }
+				}
+			);
+			info.area = vk::Rect2D { { 0L, 0L }, { faceSide, faceSide } };
+			info.viewMask = 0x3FuL;
+			c_.commands().beginRendering(std::move(info));
+			c_.commands().endRendering();
+		}
+	};
+	LambdaBody copyBody {
+		[&](ref<PassContext> c_) {
+			c_.commands().copy(ResourceView { cube, Range { 1uL, 1uL }, Range { 0uL, 6uL }, vk::ImageAspectFlagBits::eColor }, staging, faceSide, faceSide, 1uL);
+		}
+	};
+	LambdaBody readbackBody {
+		[&](ref<PassContext> c_) {
+			c_.commands().lambda(
+				[=, dst = out.buffer.buffer](ref<engine::accel::AccelCommandBuffer> cmd_) {
+					cmd_.vkCommandBuffer().copyBuffer(stagingBuffer, dst, vk::BufferCopy { 0uLL, 0uLL, faceBytes * 6uLL });
+				}
+			);
+		}
+	};
+
+	const auto all = std::array<ptr<PassBody>, 3> { &renderBody, &copyBody, &readbackBody };
+	std::array<ptr<PassBody>, 3> bodies {};
+	for (auto i = 0uz; i < 3uz; ++i) { bodies[i] = all[compiled->passes()[i].index]; }
+
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+	const auto outcome = runFrame(executor, *compiled, state, timeline, {}, bodies);
+	EXPECT_TRUE(outcome.finished);
+	EXPECT_FALSE(outcome.threw);
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+	ASSERT_TRUE(outcome.finished);
+
+	const auto words = out.words();
+	for (auto i = 0uz; i < static_cast<size_t>(faceSide) * faceSide * 6uz; ++i) {
+		ASSERT_EQ(words[i * 2uz], 0x34003800uL) << "texel " << i;
+		ASSERT_EQ(words[i * 2uz + 1uz], 0x3C003A00uL) << "texel " << i;
+	}
+
 	executor.retire(0uL, timeline);
 	EXPECT_TRUE(validation().messages().empty());
 }
@@ -1801,6 +1894,7 @@ TEST_F(ExecutorGpu, BodyRebindOverridesPrefill) {
 			ASSERT_LE(got > expected[ch] ? got - expected[ch] : expected[ch] - got, 1uL) << "pixel " << i << " channel " << ch;
 		}
 	}
+
 	executor.retire(0uL, timeline);
 	EXPECT_TRUE(validation().messages().empty());
 }
@@ -1865,6 +1959,7 @@ TEST_F(ExecutorGpu, ComputePushConstantsReachShader) {
 			ASSERT_LE(got > expected[ch] ? got - expected[ch] : expected[ch] - got, 1uL) << "pixel " << i << " channel " << ch;
 		}
 	}
+
 	executor.retire(0uL, timeline);
 	EXPECT_TRUE(validation().messages().empty());
 }
@@ -1932,6 +2027,7 @@ TEST_F(ExecutorGpu, BodyBindsUniformData) {
 			ASSERT_LE(got > expected[ch] ? got - expected[ch] : expected[ch] - got, 1uL) << "pixel " << i << " channel " << ch;
 		}
 	}
+
 	executor.retire(0uL, timeline);
 	EXPECT_TRUE(validation().messages().empty());
 }
@@ -1978,6 +2074,7 @@ TEST_F(ExecutorGpu, MissingBindingThrowsWithSymbolName) {
 			} catch (const std::runtime_error& e) {
 				message = e.what();
 			}
+
 			++done;
 		}
 	);
