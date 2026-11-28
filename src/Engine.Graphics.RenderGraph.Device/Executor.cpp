@@ -257,6 +257,8 @@ u64 Executor::execute(
 		emit(commands_, std::move(info));
 	};
 
+	assert(compiled_.passStates().size() == passes.size());
+
 	std::exception_ptr failure {};
 	const auto recordPass = [&](const u32 at_) {
 		const auto i = order[at_];
@@ -285,7 +287,16 @@ u64 Executor::execute(
 		}
 
 		if (bodies_[i] != nullptr) {
-			PassContext context { state_, commands, pipelines_.empty() ? nullptr : pipelines_[i], frame_, valid_ };
+			const auto& states = compiled_.passStates();
+			PassContext context {
+				state_,
+				commands,
+				pipelines_.empty() ? nullptr : pipelines_[i],
+				states[i],
+				declaration.passes[passes[i].index].maxViews,
+				frame_,
+				valid_
+			};
 			bodies_[i]->record(context);
 		}
 

@@ -21,6 +21,8 @@ namespace hg::engine::render::graph {
 			ref<const FrameState> state_,
 			ref<cmd::RenderCommandBuffer> commands_,
 			nmpt<const accel::AccelerationPipeline> pipeline_,
+			ref<const accel::FixedState> fixed_,
+			const u32 maxViews_,
 			u64 frame_,
 			ValidFn valid_ = {}
 		) noexcept;
@@ -29,6 +31,8 @@ namespace hg::engine::render::graph {
 		ref<const FrameState> _state;
 		ref<cmd::RenderCommandBuffer> _commands;
 		nmpt<const accel::AccelerationPipeline> _pipeline;
+		ref<const accel::FixedState> _fixed;
+		u32 _maxViews;
 		u64 _frame;
 		ValidFn _valid;
 
@@ -39,6 +43,13 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] ref<cmd::RenderCommandBuffer> commands() const noexcept;
 
 		[[nodiscard]] nmpt<const accel::AccelerationPipeline> pipeline() const noexcept;
+
+		/**
+		 * Records `vkCmdBeginRendering` after checking `info_` against the pass declaration: a fixed view mask fills or must
+		 * equal `info_.viewMask`, a record-time mask (`maxViews`) must be non-zero and within `maxViews`, and the colour
+		 * attachments must match the pass's colour formats in count.
+		 */
+		void beginRendering(cmd::RenderingInfo info_) const;
 
 		[[nodiscard]] u64 frame() const noexcept;
 	};
