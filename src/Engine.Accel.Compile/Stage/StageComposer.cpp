@@ -108,3 +108,21 @@ Vector<smr<StageDerivat>> StageComposer::compose(
 	targetPass_->setBindingLayout(std::move(layout));
 	return derivats;
 }
+
+std::expected<lang::ir::PipelineKey, lang::ir::Diagnostics> StageComposer::keyOf(
+	ref<const smr<const EffectProfile>> profile_,
+	ref<const smr<const EffectSpecification>> specifications_,
+	ref<const smr<AccelerationPipeline>> targetPass_,
+	const lang::ir::Tier tier_
+) const {
+
+	Vector<const lang::Intermediate*> irStages {};
+	Vector<StageFlagBits> irFlags {};
+
+	for (const auto& stage : targetPass_->getEffect()->getStages()) {
+		irStages.emplace_back(stage->getIntermediate().get());
+		irFlags.emplace_back(stage->getFlagBits());
+	}
+
+	return pipelineKeyOf(irStages, irFlags, *profile_, *specifications_, true, {}, tier_);
+}

@@ -30,6 +30,12 @@ namespace hg::engine::accel::lang::ir {
 			}
 		}
 
+		void put(const std::span<const u8> bytes_) noexcept {
+			for (const auto byte : bytes_) {
+				mix(byte);
+			}
+		}
+
 		void put(const StringView value_) noexcept {
 			put(static_cast<u64>(value_.size()));
 			for (const auto ch : value_) {
