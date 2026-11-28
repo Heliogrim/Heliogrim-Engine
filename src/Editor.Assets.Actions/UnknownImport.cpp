@@ -105,10 +105,8 @@ Result<void, std::runtime_error> actions::UnknownImport::apply() {
 
 	/**/
 
-	const auto module = engine::Engine::getEngine()->getModules().getSubModule(editor::ActionDepKey);
-	::hg::assertrt(module != nullptr);
-
-	static_cast<ptr<ActionManager>>(module.get())->apply(Arci<AutoImportAction>::create(::hg::move(importFile), ::hg::move(destination)));
+	// Follow-up action with its own log entry; nesting apply inside this body would deadlock under claims.
+	applyDeferred(Arci<AutoImportAction>::create(::hg::move(importFile), ::hg::move(destination)).into<Action>());
 	setFinished();
 
 	return Expected<void> {};

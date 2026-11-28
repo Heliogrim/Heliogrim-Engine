@@ -160,11 +160,8 @@ void generateSceneActions(
 	addCubeItem.setTitle("Cube"sv);
 	addCubeItem.setAction(
 		[] {
-			const auto module = engine::Engine::getEngine()->getModules().getSubModule(editor::ActionDepKey);
-			::hg::assertrt(module != nullptr);
-
-			static_cast<ptr<editor::ActionManager>>(module.get())->apply(
-				Arci<editor::scene::actions::SpawnGeometryActor>::create(**editor::assets::meshes::get_default_cube(), math::Location {})
+			editor::applyDeferred(
+				Arci<editor::scene::actions::SpawnGeometryActor>::create(**editor::assets::meshes::get_default_cube(), math::Location {}).into<editor::Action>()
 			);
 			return true;
 		}
@@ -174,11 +171,8 @@ void generateSceneActions(
 	addSphereItem.setTitle("Sphere"sv);
 	addSphereItem.setAction(
 		[] {
-			const auto module = engine::Engine::getEngine()->getModules().getSubModule(editor::ActionDepKey);
-			::hg::assertrt(module != nullptr);
-
-			static_cast<ptr<editor::ActionManager>>(module.get())->apply(
-				Arci<editor::scene::actions::SpawnGeometryActor>::create(**editor::assets::meshes::get_default_sphere(), math::Location {})
+			editor::applyDeferred(
+				Arci<editor::scene::actions::SpawnGeometryActor>::create(**editor::assets::meshes::get_default_sphere(), math::Location {}).into<editor::Action>()
 			);
 			return true;
 		}
@@ -190,14 +184,11 @@ void generateSceneActions(
 	addDirLightItem.setTitle("Directional Light"sv);
 	addDirLightItem.setAction(
 		[] {
-			const auto module = engine::Engine::getEngine()->getModules().getSubModule(editor::ActionDepKey);
-			::hg::assertrt(module != nullptr);
-
-			static_cast<ptr<editor::ActionManager>>(module.get())->apply(
+			editor::applyDeferred(
 				Arci<editor::scene::actions::SpawnLightActor>::create(
 					math::Location {},
 					editor::scene::actions::SpawnDirectionalLightActorOptions {}
-				)
+				).into<editor::Action>()
 			);
 			return true;
 		}

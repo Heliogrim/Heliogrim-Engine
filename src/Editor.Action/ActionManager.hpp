@@ -62,3 +62,10 @@ namespace hg::editor {
 		Result<void, std::runtime_error> reapply() const;
 	};
 }
+
+namespace hg::editor {
+	/**
+	 * Applies the action from its own task through the registered ActionManager; logs and drops it without one.
+	 */
+	void applyDeferred(_In_ mref<Arci<Action>> action_);
+}

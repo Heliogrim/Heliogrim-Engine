@@ -10,7 +10,9 @@
 
 import Engine.Asserts;
 import Engine.Common;
+import Engine.Core;
 import Engine.Logging;
+import Engine.Scheduler;
 
 using namespace hg::editor;
 using namespace hg;
@@ -119,4 +121,24 @@ Result<void, std::runtime_error> ActionManager::reapply() const {
 
 	_log->fail(std::move(action));
 	return result;
+}
+
+/**/
+
+void editor::applyDeferred(mref<Arci<Action>> action_) {
+	// Own task: apply awaits the action, which must not park the input tick inside the event emitter's lock.
+	engine::scheduler::exec(
+		[action = ::hg::move(action_)]() mutable {
+			const auto module = engine::Engine::getEngine()->getModules().getSubModule(ActionDepKey);
+			if (module == nullptr) {
+				IM_CORE_WARN("Dropped deferred action: no action manager module present.");
+				return;
+			}
+
+			const auto result = static_cast<ptr<ActionManager>>(module.get())->apply(::hg::move(action));
+			if (not result.has_value()) {
+				IM_CORE_ERRORF("Deferred action failed: {}", result.error().what());
+			}
+		}
+	);
 }
