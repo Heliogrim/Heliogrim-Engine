@@ -22,25 +22,53 @@ namespace AccelCompile {
 			return key;
 		}
 
+		[[nodiscard]] InterfaceEntry bindEntry(String id_, const BindClass cls_, const bool input_) {
+			InterfaceEntry entry {};
+			entry.id = std::move(id_);
+			entry.mode = BindMode::eBind;
+			entry.cls = cls_;
+			entry.input = input_;
+			entry.typeName = "buffer";
+			return entry;
+		}
+
+		/* vertex + fragment; `seed_` is the second word of the first stage */
 		[[nodiscard]] PipelineArtifact artifactOf(const u32 seed_) {
 			PipelineArtifact artifact {};
-			artifact.stages.push_back({ 0x07230203uL, seed_, 3uL });
-			artifact.stages.push_back({ seed_ });
+			artifact.stages.push_back({ spirvMagic, seed_, 3uL, 0uL, 0uL });
+			artifact.stages.push_back({ spirvMagic, seed_, 3uL, 0uL, 0uL });
 			artifact.flags = { StageFlagBits::eVertex, StageFlagBits::eFragment };
-			artifact.layout.push_back({ "albedo", 1uL, seed_, BindType::eTexture });
+			artifact.layout.push_back({ "albedo", 0uL, 0uL, BindType::eTexture });
+			artifact.layout.push_back({ "scratch", 0uL, 1uL, BindType::eStorageBuffer });
 			artifact.constants.push_back({ StageFlags { StageFlagBits::eVertex }, 0uL, 16uL });
 
-			InterfaceDesc desc {};
-			desc.stage = EntryKind::eFragment;
-			InterfaceEntry entry {};
-			entry.id = "color";
-			entry.type.index = 4uL;
-			entry.cls = BindClass::eTexture;
-			entry.input = false;
-			entry.typeName = "vec4";
-			desc.entries.push_back(std::move(entry));
-			desc.specConstantIds = { "quality" };
-			artifact.interfaces.push_back(std::move(desc));
+			InterfaceDesc vertex {};
+			vertex.stage = EntryKind::eVertex;
+			InterfaceEntry position {};
+			position.id = "position";
+			position.type.index = 2uL;
+			position.typeName = "vec4";
+			vertex.entries.push_back(std::move(position));
+			artifact.interfaces.push_back(std::move(vertex));
+
+			InterfaceDesc fragment {};
+			fragment.stage = EntryKind::eFragment;
+			fragment.entries.push_back(bindEntry("albedo", BindClass::eTexture, true));
+			/* written storage buffers are outputs */
+			fragment.entries.push_back(bindEntry("scratch", BindClass::eStorageBuffer, false));
+			InterfaceEntry color {};
+			color.id = "color";
+			color.type.index = 4uL;
+			color.input = false;
+			color.typeName = "vec4";
+			fragment.entries.push_back(std::move(color));
+			fragment.specConstantIds = { "quality" };
+			artifact.interfaces.push_back(std::move(fragment));
+
+			artifact.vertexInput.stride = 16uL;
+			artifact.vertexInput.rate = VertexRate::eInstance;
+			artifact.vertexInput.attributes.push_back({ "position", 0uL, 4uL, 109uL });
+			artifact.specConstants.push_back({ "quality", 0uL });
 			return artifact;
 		}
 
@@ -126,6 +154,25 @@ namespace AccelCompile {
 			return ArtifactStore::load(fileOfEntries(entries), currentFingerprint());
 		}
 
+		/* no attributes and no spec constants: the payload ends with `u32 attributeCount, u32 specCount` */
+		[[nodiscard]] Vector<u8> emptyTailPayload() {
+			auto artifact = artifactOf(2uL);
+			artifact.vertexInput = {};
+			artifact.interfaces.front().entries.clear();
+			artifact.interfaces.back().specConstantIds.clear();
+			artifact.specConstants.clear();
+			return payloadOf(artifact);
+		}
+
+		void expectMiddleRejected(ref<const Vector<u8>> hostile_);
+
+		template <typename Mutate_>
+		void expectMutationRejected(Mutate_&& mutate_) {
+			auto artifact = artifactOf(2uL);
+			mutate_(artifact);
+			expectMiddleRejected(payloadOf(artifact));
+		}
+
 		void expectMiddleRejected(ref<const Vector<u8>> hostile_) {
 			const auto loaded = loadWithMiddle(hostile_);
 			EXPECT_EQ(loaded.size(), 2uz);
@@ -160,7 +207,9 @@ namespace AccelCompile {
 		ASSERT_NE(found, nullptr);
 		EXPECT_EQ(found->stages, artifactOf(2uL).stages);
 		EXPECT_EQ(found->layout.front().id, "albedo");
-		EXPECT_EQ(found->layout.front().binding, 2uL);
+		EXPECT_EQ(found->stages.front()[1], 2uL);
+		EXPECT_EQ(found->vertexInput, artifactOf(2uL).vertexInput);
+		EXPECT_EQ(found->specConstants, artifactOf(2uL).specConstants);
 		EXPECT_EQ(found->constants.front().size, 16uL);
 		EXPECT_EQ(found->interfaces, artifactOf(2uL).interfaces);
 		EXPECT_EQ(loaded.find(keyOf(30uLL)), nullptr);
@@ -315,7 +364,7 @@ namespace AccelCompile {
 		const auto loaded = ArtifactStore::load(fileOfEntries(entries), currentFingerprint());
 
 		ASSERT_EQ(loaded.size(), 2uz);
-		EXPECT_EQ(loaded.find(keyOf(10uLL))->layout.front().binding, 1uL);
+		EXPECT_EQ(loaded.find(keyOf(10uLL))->stages.front()[1], 1uL);
 	}
 
 	TEST(ArtifactStore, KeySizePastEofDropsRest) {
@@ -351,7 +400,7 @@ namespace AccelCompile {
 
 		EXPECT_EQ(store.size(), 65uz);
 		EXPECT_EQ(store.find(keyOf(10uLL)), first);
-		EXPECT_EQ(first->layout.front().binding, 1uL);
+		EXPECT_EQ(first->stages.front()[1], 1uL);
 	}
 
 	TEST(ArtifactStore, SerializeIfDirtyClearsFlag) {
@@ -378,5 +427,221 @@ namespace AccelCompile {
 		target = ArtifactStore::load(bytes, fp);
 		EXPECT_EQ(target.size(), 1uz);
 		EXPECT_EQ(ArtifactStore::load(bytes, currentFingerprint()).size(), 0uz);
+	}
+
+	TEST(ArtifactStore, FormatVersion1Rejected) {
+		auto bytes = fileOf(std::array<u32, 2> { 10uL, 20uL });
+		const u32 one = 1uL;
+		std::memcpy(bytes.data() + 4uz, &one, sizeof(one));
+		EXPECT_EQ(ArtifactStore::load(bytes, currentFingerprint()).size(), 0uz);
+	}
+
+	TEST(ArtifactStore, HugeAttributeCountRejected) {
+		/* fits guard: 0xFFFFFFFF attributes in an 4-byte tail */
+		auto huge = emptyTailPayload();
+		const u32 count = 0xFFFFFFFFuL;
+		std::memcpy(huge.data() + huge.size() - 8uz, &count, sizeof(count));
+		expectMiddleRejected(huge);
+
+		/* 33 well-formed records fit the bytes, so only the count bound rejects them; locations are not checked yet */
+		auto bounded = emptyTailPayload();
+		bounded.resize(bounded.size() - 8uz);
+		append(bounded, 33uL);
+		for (u32 i = 0uL; i < 33uL; ++i) {
+			append(bounded, 0uL);
+			append(bounded, i);
+			append(bounded, 0uL);
+			append(bounded, 109uL);
+		}
+		append(bounded, 0uL);
+		expectMiddleRejected(bounded);
+	}
+
+	TEST(ArtifactStore, SpecConstantHugeCountRejected) {
+		auto huge = emptyTailPayload();
+		const u32 count = 0xFFFFFFFFuL;
+		std::memcpy(huge.data() + huge.size() - 4uz, &count, sizeof(count));
+		expectMiddleRejected(huge);
+	}
+
+	TEST(ArtifactStore, SpirvHeaderRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.stages.front().front() = 0uL; });
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.stages.back().resize(4uz); });
+	}
+
+	TEST(ArtifactStore, DuplicateStageFlagRejected) {
+		/* interface stages follow the flags, so only the duplicate flag is left */
+		expectMutationRejected([](ref<PipelineArtifact> a_) {
+			a_.flags.back() = StageFlagBits::eVertex;
+			a_.interfaces.back().stage = EntryKind::eVertex;
+		});
+	}
+
+	TEST(ArtifactStore, InterfaceCountMismatchRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.interfaces.pop_back(); });
+	}
+
+	TEST(ArtifactStore, InterfaceStageMismatchRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.interfaces.front().stage = EntryKind::eGeometry; });
+	}
+
+	TEST(ArtifactStore, LayoutDuplicateSlotRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.layout.back().binding = 0uL; });
+	}
+
+	TEST(ArtifactStore, LayoutDuplicateIdRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.layout.back().id = "albedo"; });
+	}
+
+	TEST(ArtifactStore, LayoutBindingGapRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.layout.back().binding = 2uL; });
+		expectMutationRejected([](ref<PipelineArtifact> a_) {
+			for (auto& entry : a_.layout) {
+				entry.set = 1uL;
+			}
+		});
+	}
+
+	TEST(ArtifactStore, LayoutIdNotABindEntryRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.layout.back().id = "missing"; });
+		/* a forward entry is not a bind entry */
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.layout.back().id = "color"; });
+	}
+
+	TEST(ArtifactStore, LayoutTypeClassMismatchRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.layout.front().type = BindType::eUniformBuffer; });
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.layout.back().type = BindType::eTexture; });
+	}
+
+	TEST(ArtifactStore, LayoutWrittenStorageBufferAccepted) {
+		ArtifactStore store {};
+		store.insert(keyOf(10uLL), artifactOf(1uL));
+		const auto loaded = ArtifactStore::load(store.serialize(), currentFingerprint());
+		ASSERT_EQ(loaded.size(), 1uz);
+		EXPECT_EQ(loaded.find(keyOf(10uLL))->layout.back().type, BindType::eStorageBuffer);
+	}
+
+	TEST(ArtifactStore, LayoutSetBoundRejected) {
+		/* five dense sets, one binding each */
+		expectMutationRejected([](ref<PipelineArtifact> a_) {
+			a_.layout.clear();
+			for (u32 set = 0uL; set < 5uL; ++set) {
+				a_.layout.push_back({ "albedo" + std::to_string(set), set, 0uL, BindType::eTexture });
+				a_.interfaces.back().entries.push_back(bindEntry("albedo" + std::to_string(set), BindClass::eTexture, true));
+			}
+		});
+	}
+
+	TEST(ArtifactStore, LayoutFourSetsAccepted) {
+		auto artifact = artifactOf(1uL);
+		artifact.layout.clear();
+		for (u32 set = 0uL; set < 4uL; ++set) {
+			artifact.layout.push_back({ "albedo" + std::to_string(set), set, 0uL, BindType::eTexture });
+			artifact.interfaces.back().entries.push_back(bindEntry("albedo" + std::to_string(set), BindClass::eTexture, true));
+		}
+		ArtifactStore store {};
+		store.insert(keyOf(10uLL), std::move(artifact));
+
+		const auto loaded = ArtifactStore::load(store.serialize(), currentFingerprint());
+		ASSERT_EQ(loaded.size(), 1uz);
+		EXPECT_EQ(loaded.find(keyOf(10uLL))->layout.size(), 4uz);
+	}
+
+	TEST(ArtifactStore, LayoutNonBindClassRejected) {
+		for (const auto cls : { BindClass::eNone, BindClass::ePushConstant, BindClass::eWorkgroup }) {
+			auto artifact = artifactOf(2uL);
+			artifact.layout.front().type = BindType::eUniformBuffer;
+			artifact.interfaces.back().entries.front().cls = cls;
+			expectMiddleRejected(payloadOf(artifact));
+		}
+	}
+
+	TEST(ArtifactStore, PushConstantEmptyStagesRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.constants.front().stages = StageFlags {}; });
+	}
+
+	TEST(ArtifactStore, PushConstantAlignmentRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.constants.front().offset = 2uL; });
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.constants.front().size = 6uL; });
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.constants.front().size = 0uL; });
+	}
+
+	TEST(ArtifactStore, PushConstantForeignStageRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.constants.front().stages = StageFlags { StageFlagBits::eCompute }; });
+	}
+
+	TEST(ArtifactStore, VertexRateEnumRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.vertexInput.rate = static_cast<VertexRate>(2); });
+	}
+
+	TEST(ArtifactStore, VertexLocationBoundRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.vertexInput.attributes.front().location = 32uL; });
+	}
+
+	TEST(ArtifactStore, VertexDuplicateLocationRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) {
+			a_.interfaces.front().entries.push_back(a_.interfaces.front().entries.front());
+			a_.interfaces.front().entries.back().id = "normal";
+			a_.vertexInput.attributes.push_back({ "normal", 0uL, 8uL, 109uL });
+		});
+	}
+
+	TEST(ArtifactStore, VertexOffsetBeyondStrideRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.vertexInput.attributes.front().offset = 16uL; });
+	}
+
+	TEST(ArtifactStore, VertexStrideBoundRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.vertexInput.stride = 4097uL; });
+		/* an attribute at offset 0 cannot fit a zero stride */
+		expectMutationRejected([](ref<PipelineArtifact> a_) {
+			a_.vertexInput.stride = 0uL;
+			a_.vertexInput.attributes.front().offset = 0uL;
+		});
+	}
+
+	TEST(ArtifactStore, VertexStrideWithoutAttributesRejected) {
+		/* the vertex interface expects none either, so only the stride rule is left */
+		expectMutationRejected([](ref<PipelineArtifact> a_) {
+			a_.vertexInput.attributes.clear();
+			a_.interfaces.front().entries.clear();
+		});
+	}
+
+	TEST(ArtifactStore, VertexUndefinedFormatRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.vertexInput.attributes.front().format = 0uL; });
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.vertexInput.attributes.front().format = 0x7FFFFFFFuL; });
+	}
+
+	TEST(ArtifactStore, VertexAttributesWithoutVertexStageRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) {
+			a_.stages.erase(a_.stages.begin());
+			a_.flags.erase(a_.flags.begin());
+			a_.interfaces.erase(a_.interfaces.begin());
+			a_.constants.clear();
+		});
+	}
+
+	TEST(ArtifactStore, VertexAttributeSetMismatchRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.vertexInput.attributes.front().id = "normal"; });
+		expectMutationRejected([](ref<PipelineArtifact> a_) {
+			a_.vertexInput.attributes.clear();
+			a_.vertexInput.stride = 0uL;
+		});
+	}
+
+	TEST(ArtifactStore, SpecConstantUnsortedRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) {
+			a_.interfaces.back().specConstantIds = { "quality", "alpha" };
+			a_.specConstants = { { "quality", 0uL }, { "alpha", 1uL } };
+		});
+	}
+
+	TEST(ArtifactStore, SpecConstantNotDenseRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.specConstants.front().constantId = 1uL; });
+	}
+
+	TEST(ArtifactStore, SpecConstantInterfaceMismatchRejected) {
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.specConstants.front().id = "other"; });
+		expectMutationRejected([](ref<PipelineArtifact> a_) { a_.specConstants.clear(); });
 	}
 }
