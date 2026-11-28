@@ -1,0 +1,462 @@
+#include "PipelineCache.hpp"
+
+import Engine.Accel.Effect;
+import Engine.Accel.Lang;
+import Engine.Asserts;
+import Engine.Logging;
+import Engine.Scheduler;
+
+using namespace hg::engine::accel;
+using namespace hg::engine::render::graph;
+using namespace hg::engine;
+using namespace hg;
+
+namespace {
+	enum EntryState : u8 {
+		eQueued,
+		eCompiling,
+		eReady,
+		eFailed,
+		/** Keyed to an entry that already exists; `Entry::forward` names it. */
+		eForwarded
+	};
+
+	[[nodiscard]] u64 microsSince(const std::chrono::steady_clock::time_point from_) noexcept {
+		const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - from_);
+		return static_cast<u64>(elapsed.count());
+	}
+
+	[[nodiscard]] u64 percentile(cref<Vector<u64>> sorted_, const u64 percent_) noexcept {
+		if (sorted_.empty()) {
+			return 0uLL;
+		}
+		const auto rank = static_cast<size_t>((static_cast<u64>(sorted_.size()) * percent_) / 100uLL);
+		return sorted_[std::min(rank, sorted_.size() - 1uz)];
+	}
+}
+
+struct PipelineCache::Entry {
+	u32 index = 0uL;
+	PipelineStateKey key;
+	smr<const AccelerationEffect> effect;
+	Opt<Handle> fallback = None;
+	Urgency urgency = Urgency::ePrewarm;
+	std::chrono::steady_clock::time_point requested = std::chrono::steady_clock::now();
+
+	/** Written before the release store of `eReady`. */
+	smr<const AccelerationPipeline> pipeline;
+	std::atomic<u8> state { eQueued };
+	/** A visible pre-key miss is keyed by its task; `key` is incomplete until then. */
+	bool keyed = true;
+	/** Written before the release store of `eForwarded`. */
+	u32 forward = 0uL;
+	/** Guarded by the cache lock. */
+	Vector<Promise<Result>> waiters;
+};
+
+PipelineCache::PipelineCache(
+	ref<Scheduler> scheduler_,
+	ref<PipelineBackend> backend_,
+	ptr<VariantPolicy> policy_,
+	const u32 inflight_
+) :
+	_scheduler(scheduler_),
+	_backend(backend_),
+	_policy(policy_),
+	_inflight(std::max(inflight_, 1u)) {}
+
+PipelineCache::~PipelineCache() {
+	bool idle = false;
+	{
+		concurrent::SpinLock guard { _lock };
+		_closing = true;
+		idle = _live == 0uL;
+	}
+	if (idle) {
+		_stopped.set();
+	}
+	_stopped.wait();
+}
+
+size_t PipelineCache::PreKeyHash::operator()(ref<const PreKey> key_) const noexcept {
+	size_t seed = std::hash<const void*> {}(key_.effect.get());
+	hash::hashCombine(seed, hashOf(key_.state), key_.features);
+	return seed;
+}
+
+ptr<PipelineCache::Entry> PipelineCache::takeNextLocked() {
+	if (_closing || _running >= _inflight) {
+		return nullptr;
+	}
+
+	auto& queue = _pendingVisible.empty() ? _pendingPrewarm : _pendingVisible;
+	if (queue.empty()) {
+		return nullptr;
+	}
+
+	const auto next = _entries[queue.front()].get();
+	queue.pop_front();
+	++_running;
+	++_live;
+	return next;
+}
+
+PipelineCache::Handle PipelineCache::request(ref<const PassPipelineDesc> desc_, const Urgency urgency_) {
+
+	const PreKey pre { .effect = desc_.effect, .state = desc_.state, .features = hashOf(desc_.specialisation.features) };
+	Handle result {};
+	ptr<Entry> deferred = nullptr;
+
+	/* all three need `_lock` */
+	const auto lookup = [&](const ptr<const PipelineStateKey> key_) -> bool {
+		u32 index = 0uL;
+		if (const auto known = _preIndex.find(pre); known != _preIndex.end()) {
+			index = known->second;
+		} else if (key_ != nullptr) {
+			const auto byKey = _index.find(*key_);
+			if (byKey == _index.end()) {
+				return false;
+			}
+			index = byKey->second;
+			_preIndex.insert_or_assign(pre, index);
+		} else {
+			return false;
+		}
+		if (urgency_ == Urgency::ePrewarm) {
+			++_counters.hitsT0;
+		}
+		result = Handle { index };
+		return true;
+	};
+	const auto makeEntry = [&](PipelineStateKey entryKey_, const u8 initial_) -> ref<Entry> {
+		auto entry = make_uptr<Entry>();
+		entry->index = static_cast<u32>(_entries.size());
+		entry->key = std::move(entryKey_);
+		entry->effect = desc_.effect;
+		entry->fallback = (desc_.fallback.has_value() && desc_.fallback->index < _entries.size()) ? desc_.fallback : None;
+		entry->urgency = urgency_;
+		entry->state.store(initial_, std::memory_order::relaxed);
+		_preIndex.insert_or_assign(pre, entry->index);
+		_entries.push_back(std::move(entry));
+		return *_entries.back();
+	};
+
+	{
+		concurrent::SpinLock guard { _lock };
+		if (lookup(nullptr)) {
+			return result;
+		}
+		if (urgency_ == Urgency::eVisible) {
+			// keyed by its own task: the pass build behind `shaderKeyOf` must not run on the frame lane
+			auto& entry = makeEntry(PipelineStateKey { .kind = PipelineKind::eGraphics, .state = desc_.state, .features = pre.features }, eQueued);
+			entry.keyed = false;
+			_pendingVisible.push_back(entry.index);
+			result = Handle { entry.index };
+			deferred = takeNextLocked();
+		}
+	}
+	if (urgency_ == Urgency::eVisible) {
+		if (deferred != nullptr) {
+			start(*deferred);
+		}
+		return result;
+	}
+
+	auto shaders = _backend.shaderKeyOf(BackendRequest { .effect = desc_.effect, .state = desc_.state });
+	if (not shaders.has_value()) {
+		{
+			concurrent::SpinLock guard { _lock };
+			if (lookup(nullptr)) {
+				return result;
+			}
+			++_counters.failures;
+			result = Handle { makeEntry(PipelineStateKey {}, eFailed).index };
+		}
+		Logger::error("Failed to key pipeline for effect '{}'; it is not retried.", desc_.effect->getName());
+		return result;
+	}
+
+	PipelineStateKey key {
+		.shaders = std::move(shaders).value(),
+		.kind = PipelineKind::eGraphics,
+		.state = desc_.state,
+		.features = pre.features
+	};
+
+	Admission admission {};
+	if (_policy != nullptr) {
+		VariantStats stats {};
+		{
+			concurrent::SpinLock guard { _lock };
+			if (lookup(&key)) {
+				return result;
+			}
+			stats = VariantStats { .entries = _entries.size(), .inflight = _running };
+		}
+		admission = _policy->admit(key, stats);
+	}
+
+	bool aliasMissing = false;
+	ptr<Entry> next = nullptr;
+	{
+		concurrent::SpinLock guard { _lock };
+
+		if (lookup(&key)) {
+			return result;
+		}
+
+		const auto aliased = (admission.admit == Admit::eAlias && admission.alias.has_value()) ?
+			_index.find(*admission.alias) :
+			_index.end();
+
+		if (admission.admit == Admit::eFallbackOnly) {
+			auto& entry = makeEntry(std::move(key), eFailed);
+			_index.insert_or_assign(entry.key, entry.index);
+			result = Handle { entry.index };
+		} else if (aliased != _index.end()) {
+			const auto target = aliased->second;
+			_preIndex.insert_or_assign(pre, target);
+			_index.insert_or_assign(std::move(key), target);
+			result = Handle { target };
+		} else {
+			aliasMissing = admission.admit == Admit::eAlias;
+			auto& entry = makeEntry(std::move(key), eQueued);
+			_index.insert_or_assign(entry.key, entry.index);
+			++_counters.misses;
+			(entry.urgency == Urgency::eVisible ? _pendingVisible : _pendingPrewarm).push_back(entry.index);
+			result = Handle { entry.index };
+		}
+
+		// shortcut: alias targets inherit the first requester's urgency and fallback; revisit with the variant budget
+		next = takeNextLocked();
+	}
+
+	if (aliasMissing) {
+		Logger::warn("Policy aliased effect '{}' to a key without an entry; compiling its own key.", desc_.effect->getName());
+	}
+	if (next != nullptr) {
+		start(*next);
+	}
+	return result;
+}
+
+void PipelineCache::start(ref<Entry> entry_) {
+	const auto lane = entry_.urgency == Urgency::eVisible ? scheduler::Lane::eInteractive : scheduler::Lane::eBackground;
+	// resolved lane pushed as is: exec would lower it to the calling fiber's lane
+	_scheduler.execResolved(scheduler::task::make_task([this, entry = std::addressof(entry_)] { run(*entry); }, lane));
+}
+
+void PipelineCache::run(ref<Entry> entry_) {
+
+	entry_.state.store(eCompiling, std::memory_order::relaxed);
+
+	Vector<Promise<Result>> waiters;
+	const auto create = entry_.keyed || key(entry_, waiters);
+
+	u64 createMicros = 0uLL;
+	smr<const AccelerationPipeline> created;
+	if (create) {
+		const auto began = std::chrono::steady_clock::now();
+		created = _backend.create(BackendRequest { .effect = entry_.effect, .state = entry_.key.state });
+		createMicros = microsSince(began);
+	}
+
+	const auto ok = created != nullptr;
+	ptr<Entry> next = nullptr;
+	{
+		concurrent::SpinLock guard { _lock };
+
+		if (create) {
+			++_counters.driverCreates;
+			_counters.driverCreateMicrosMax = std::max(_counters.driverCreateMicrosMax, createMicros);
+			_createMicros[_createTotal++ % _createMicros.size()] = createMicros;
+			const auto sinceRequest = microsSince(entry_.requested);
+			_counters.timeToVariantMicrosMax = std::max(_counters.timeToVariantMicrosMax, sinceRequest);
+			_counters.timeToVariantMicrosSum += sinceRequest;
+
+			if (ok) {
+				entry_.pipeline = std::move(created);
+			} else {
+				++_counters.failures;
+			}
+			entry_.state.store(ok ? eReady : eFailed, std::memory_order::release);
+			waiters = std::move(entry_.waiters);
+		}
+
+		--_running;
+		next = takeNextLocked();
+	}
+
+	if (create && not ok) {
+		Logger::error(
+			"Failed to create pipeline for effect '{}' (key {:#x}); it is not retried.",
+			entry_.effect->getName(),
+			static_cast<u64>(PipelineStateKeyHash {}(entry_.key))
+		);
+	}
+
+	const auto resolved = resolve(Handle { entry_.index });
+	for (auto& waiter : waiters) {
+		waiter.resolve(Result { resolved });
+	}
+
+	if (next != nullptr) {
+		start(*next);
+	}
+
+	bool last = false;
+	{
+		concurrent::SpinLock guard { _lock };
+		last = --_live == 0uL && _closing;
+	}
+	// last touch of `this`: the destructor may return right after the set; only one task sees `last`, as nothing starts once closing
+	if (last) {
+		_stopped.set();
+	}
+}
+
+bool PipelineCache::key(ref<Entry> entry_, ref<Vector<Promise<Result>>> waiters_) {
+	auto shaders = _backend.shaderKeyOf(BackendRequest { .effect = entry_.effect, .state = entry_.key.state });
+	if (not shaders.has_value()) {
+		{
+			concurrent::SpinLock guard { _lock };
+			++_counters.failures;
+			entry_.state.store(eFailed, std::memory_order::release);
+			waiters_ = std::move(entry_.waiters);
+		}
+		Logger::error("Failed to key pipeline for effect '{}'; it is not retried.", entry_.effect->getName());
+		return false;
+	}
+	entry_.key.shaders = std::move(shaders).value();
+
+	/* all three need `_lock` */
+	const auto finish = [&](const u8 state_) {
+		entry_.state.store(state_, std::memory_order::release);
+		waiters_ = std::move(entry_.waiters);
+	};
+	const auto forwardTo = [&](const u32 target_) {
+		auto& target = *_entries[target_];
+		entry_.forward = target_;
+		// a target still compiling completes the waiters with its own result
+		if (target.state.load(std::memory_order::acquire) < eReady) {
+			std::ranges::move(entry_.waiters, std::back_inserter(target.waiters));
+			entry_.waiters.clear();
+		}
+		finish(eForwarded);
+	};
+	const auto forwarded = [&]() -> bool {
+		const auto known = _index.find(entry_.key);
+		if (known == _index.end()) {
+			return false;
+		}
+		forwardTo(known->second);
+		return true;
+	};
+
+	VariantStats stats {};
+	{
+		concurrent::SpinLock guard { _lock };
+		if (forwarded()) {
+			return false;
+		}
+		stats = VariantStats { .entries = _entries.size(), .inflight = _running };
+	}
+	const auto admission = _policy != nullptr ? _policy->admit(entry_.key, stats) : Admission {};
+
+	bool aliasMissing = false;
+	{
+		concurrent::SpinLock guard { _lock };
+		if (forwarded()) {
+			return false;
+		}
+
+		const auto aliased = (admission.admit == Admit::eAlias && admission.alias.has_value()) ?
+			_index.find(*admission.alias) :
+			_index.end();
+		if (admission.admit == Admit::eFallbackOnly) {
+			_index.insert_or_assign(entry_.key, entry_.index);
+			finish(eFailed);
+			return false;
+		}
+		if (aliased != _index.end()) {
+			const auto target = aliased->second;
+			_index.insert_or_assign(entry_.key, target);
+			forwardTo(target);
+			return false;
+		}
+		aliasMissing = admission.admit == Admit::eAlias;
+		_index.insert_or_assign(entry_.key, entry_.index);
+		++_counters.misses;
+	}
+
+	if (aliasMissing) {
+		Logger::warn("Policy aliased effect '{}' to a key without an entry; compiling its own key.", entry_.effect->getName());
+	}
+	return true;
+}
+
+PipelineCache::Result PipelineCache::resolve(Handle handle_) const noexcept {
+	auto handle = handle_;
+	for (;;) {
+		ptr<Entry> entry = nullptr;
+		{
+			concurrent::SpinLock guard { _lock };
+			if (handle.index >= _entries.size()) {
+				return nullptr;
+			}
+			entry = _entries[handle.index].get();
+		}
+
+		if (entry->state.load(std::memory_order::acquire) == eReady) {
+			return entry->pipeline.get();
+		}
+		if (entry->state.load(std::memory_order::acquire) == eForwarded) {
+			// targets are keyed entries, which never forward, so this ends at once
+			handle = Handle { entry->forward };
+			continue;
+		}
+		if (not entry->fallback.has_value()) {
+			return nullptr;
+		}
+		// fallbacks name entries that existed at request time, so indices strictly decrease
+		handle = *entry->fallback;
+	}
+}
+
+Future<PipelineCache::Result> PipelineCache::await(Handle handle_) {
+	::hg::assertrt(scheduler::resolveLane(scheduler::Lane::eInherit) != scheduler::Lane::eFrame);
+
+	{
+		concurrent::SpinLock guard { _lock };
+		if (handle_.index < _entries.size()) {
+			auto* entryPtr = _entries[handle_.index].get();
+			// a forwarded entry waits on its target, which never forwards
+			if (entryPtr->state.load(std::memory_order::acquire) == eForwarded) {
+				entryPtr = _entries[entryPtr->forward].get();
+			}
+			auto& entry = *entryPtr;
+			if (entry.state.load(std::memory_order::acquire) < eReady) {
+				Promise<Result> promise {};
+				auto future = promise.future();
+				entry.waiters.push_back(std::move(promise));
+				return future;
+			}
+		}
+	}
+	return Future<Result>::ready(resolve(handle_));
+}
+
+CacheCounters PipelineCache::counters() const noexcept {
+	CacheCounters out;
+	Vector<u64> sorted;
+	{
+		concurrent::SpinLock guard { _lock };
+		out = _counters;
+		const auto count = std::min(_createTotal, _createMicros.size());
+		sorted.assign(_createMicros.begin(), _createMicros.begin() + static_cast<std::ptrdiff_t>(count));
+	}
+	std::ranges::sort(sorted);
+	out.driverCreateMicrosP50 = percentile(sorted, 50uLL);
+	out.driverCreateMicrosP95 = percentile(sorted, 95uLL);
+	return out;
+}
