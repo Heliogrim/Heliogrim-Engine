@@ -25,6 +25,8 @@ namespace hg {
 		LogicComponent(mref<ComponentGuid> guid_, mref<ComponentTypeId> typeId_) noexcept;
 
 	public:
+		LogicComponent(mref<LogicComponent> other_) noexcept = default;
+
 		~LogicComponent() override = default;
 
 	private:
@@ -42,3 +44,7 @@ namespace hg {
 		void setLabel(mref<ComponentLabel> label_);
 	};
 }
+
+// Every component carries a String label; a debug-STL string proxy points back at the old slot, so a byte copy leaves it stale.
+template <class Type_> requires std::derived_from<Type_, ::hg::LogicComponent>
+struct hg::relocatable<Type_> : std::false_type {};

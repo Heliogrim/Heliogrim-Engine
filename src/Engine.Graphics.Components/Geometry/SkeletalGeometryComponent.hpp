@@ -16,6 +16,8 @@ namespace hg {
 	public:
 		SkeletalGeometryComponent(mref<ComponentGuid> guid_, mref<CachedActorPointer> owner_, mref<ptr<HierarchyComponent>> parent_);
 
+		SkeletalGeometryComponent(mref<SkeletalGeometryComponent> other_) noexcept = default;
+
 		~SkeletalGeometryComponent() override = default;
 	};
 }

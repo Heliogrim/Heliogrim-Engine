@@ -28,6 +28,8 @@ namespace hg {
 			mref<ptr<HierarchyComponent>> parent_
 		);
 
+		SphereShapeCollisionComponent(mref<SphereShapeCollisionComponent> other_) noexcept = default;
+
 		~SphereShapeCollisionComponent() override = default;
 
 	private:

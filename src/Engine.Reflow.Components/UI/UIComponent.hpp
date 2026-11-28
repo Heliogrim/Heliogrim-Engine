@@ -27,6 +27,8 @@ namespace hg {
 				std::move(parent_)
 			) {}
 
+		UIComponent(mref<UIComponent> other_) noexcept = default;
+
 		~UIComponent() override = default;
 
 	private:

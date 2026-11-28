@@ -33,6 +33,8 @@ namespace HeliogrimApi::spawn_fixture {
 	struct CountedStub : HierarchyComponent {
 		using HierarchyComponent::HierarchyComponent;
 
+		CountedStub(mref<CountedStub> other_) noexcept = default;
+
 		~CountedStub() override {
 			++countedDestroyed;
 		}
@@ -417,6 +419,35 @@ namespace HeliogrimApi {
 		// The moved label stays usable: write through it and rewrite it.
 		after->setLabel(ActorLabel { moved + "!" });
 		EXPECT_EQ(after->label().text, text + "!");
+	}
+
+	static_assert(not ::hg::relocatable_v<::hg::StaticGeometryComponent>);
+	static_assert(std::is_nothrow_move_constructible_v<::hg::StaticGeometryComponent>);
+
+	TEST_F(Spawn, DetachedThenAddKeepsGeometryMaterials) {
+		auto created = CreateActor<StaticGeometryActor>();
+		auto& component = created->get<"geometry">();
+
+		// Three empty material slots; the material count is the first stream field.
+		Vector<std::byte> bytes {};
+		engine::acs::dump_payload(component, bytes);
+		constexpr auto count = 3uLL;
+		std::memcpy(bytes.data(), &count, sizeof(count));
+		engine::acs::commit_payload(bytes, 0uLL, component);
+		engine::serialization::LoadContext ctx { bytes.size() };
+		engine::acs::resolve_payload(bytes, 0uLL, component, ctx);
+		ASSERT_EQ(component.getInstanceMaterials().size(), count);
+
+		const auto added = _universe.addActor(VolatileActor<> { ::hg::move(created) });
+		ASSERT_TRUE(added.has_value());
+
+		// Iterating dereferences through the vector's debug proxy, which a byte copy would leave stale.
+		u64 slots = 0uLL;
+		for (const auto& material : as<StaticGeometryActor>(deref(added.value())).get<"geometry">().getInstanceMaterials()) {
+			EXPECT_FALSE(material.has_value());
+			++slots;
+		}
+		EXPECT_EQ(slots, count);
 	}
 
 	TEST_F(Spawn, CameraActorRefResolvesAfterMount) {

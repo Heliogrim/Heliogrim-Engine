@@ -29,6 +29,8 @@ namespace hg {
 			mref<ptr<HierarchyComponent>> parent_
 		);
 
+		BoxShapeGeometryComponent(mref<BoxShapeGeometryComponent> other_) noexcept = default;
+
 		~BoxShapeGeometryComponent() override = default;
 
 	private:
