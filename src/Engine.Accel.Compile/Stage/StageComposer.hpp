@@ -37,5 +37,15 @@ namespace hg::engine::accel {
 			cref<smr<AccelerationPipeline>> targetPass_,
 			lang::ir::Tier tier_
 		) const;
+
+		/**
+		 * The key `compose` caches the effect's pipeline under; hashes the stages only, resolves nothing.
+		 */
+		[[nodiscard]] std::expected<lang::ir::PipelineKey, lang::ir::Diagnostics> keyOf(
+			ref<const smr<const class EffectProfile>> profile_,
+			ref<const smr<const class EffectSpecification>> specifications_,
+			ref<const smr<AccelerationPipeline>> targetPass_,
+			lang::ir::Tier tier_
+		) const;
 	};
 }

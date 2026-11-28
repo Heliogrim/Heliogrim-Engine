@@ -69,7 +69,8 @@ namespace AccelCompile {
 		std::span<const GateStage> stages_,
 		hg::ref<const hg::engine::accel::lang::ir::ToggleSet> toggles_,
 		hg::ref<const GateResolver> resolver_,
-		hg::engine::accel::lang::ir::Tier tier_ = hg::engine::accel::lang::ir::Tier::eDev
+		hg::engine::accel::lang::ir::Tier tier_ = hg::engine::accel::lang::ir::Tier::eDev,
+		hg::ptr<hg::engine::accel::lang::ir::PipelineKey> keyOut_ = nullptr
 	) {
 		using namespace hg::engine::accel::lang::ir;
 		using namespace hg::engine::accel;
@@ -138,6 +139,14 @@ namespace AccelCompile {
 		hg::Vector<const lang::Intermediate*> pointers {};
 		hg::TransformTo(stages, std::back_inserter(pointers), [](const auto& stage_) { return &stage_; });
 		auto composed = composePipelineIr(pointers, flags, profile, spec, cache, layouts, nullptr, true, {}, tier_);
+		if (keyOut_ != nullptr && composed.has_value()) {
+			/* the key is only reported when composing cached the pipeline under exactly it */
+			auto key = pipelineKeyOf(pointers, flags, profile, spec, true, {}, tier_);
+			if (key.has_value() && layouts.find(*key) != nullptr) {
+				*keyOut_ = std::move(key).value();
+			}
+		}
+
 		if (not composed.has_value()) {
 			std::string failure = "resolve failed:";
 			for (const auto& d : composed.error()) {
@@ -145,6 +154,7 @@ namespace AccelCompile {
 			}
 			return std::unexpected(std::move(failure));
 		}
+
 		return std::move(composed).value();
 	}
 
@@ -153,10 +163,12 @@ namespace AccelCompile {
 		if (lowered_.spirv.empty()) {
 			return ::testing::AssertionFailure() << "no spir-v emitted";
 		}
+
 		const auto diags = hg::engine::accel::lang::ir::spirv::validate(lowered_.spirv, "M");
 		if (diags.empty()) {
 			return ::testing::AssertionSuccess();
 		}
+
 		auto failure = ::testing::AssertionFailure() << "spirv-val rejected the module:";
 		for (const auto& d : diags) {
 			failure << "\n" << std::string { hg::engine::diag::render(d) };
@@ -175,6 +187,7 @@ namespace AccelCompile {
 			if (it == includes_.end()) {
 				return hg::None;
 			}
+
 			return hg::String { it->second };
 		};
 		const std::array stages { GateStage { source_, entry_ } };
@@ -182,6 +195,7 @@ namespace AccelCompile {
 		if (not composed.has_value()) {
 			return ::testing::AssertionFailure() << composed.error();
 		}
+
 		return spirvValid(*composed->front()->getIntermediate());
 	}
 
@@ -191,6 +205,7 @@ namespace AccelCompile {
 		if (not file) {
 			return hg::None;
 		}
+
 		std::stringstream text {};
 		text << file.rdbuf();
 		return hg::String { text.str() };

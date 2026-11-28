@@ -46,6 +46,21 @@ namespace hg::engine::accel {
 	);
 
 	/**
+	 * The content key `composePipelineIr` caches a pipeline under: each stage's variant key (the last one sliced to
+	 * the effect's exports only if `exportLast_`), the follow mask and the tier. Hashes the stage inputs only; nothing
+	 * is resolved, so it is cheap on a hit and fails only on an empty or inconsistent stage list.
+	 */
+	[[nodiscard]] std::expected<lang::ir::PipelineKey, lang::ir::Diagnostics> pipelineKeyOf(
+		const std::span<const lang::Intermediate* const> stages_,
+		const std::span<const StageFlagBits> flags_,
+		ref<const EffectProfile> profile_,
+		ref<const EffectSpecification> spec_,
+		bool exportLast_ = true,
+		std::span<const u8> follows_ = {},
+		lang::ir::Tier tier_ = lang::ir::Tier::eBuild
+	);
+
+	/**
 	 * Composes the IR stages of one pipeline, in stage order: resolves each (`resolveStageIr`; the last stage is the
 	 * export stage only if `exportLast_`, i.e. it is also the effect's last stage), lays all of them out in one pass (ids shared by stages get one slot, spec constants are
 	 * numbered once per pipeline) and lowers each with that layout. The layout and the lowered stages are cached by
