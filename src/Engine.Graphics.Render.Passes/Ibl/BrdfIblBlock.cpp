@@ -7,16 +7,39 @@ import std;
 using namespace hg::engine::render::graph;
 using namespace hg;
 
+ResourceHandle hg::engine::render::graph::declareBrdfLut(ref<BlockBuilder> builder_, EffectRef effect_, BrdfLutPass::OnRecord onRecord_) {
+	// A fixed extent makes the persistent resource device scoped: shared by every target, rendered once.
+	const auto lut = builder_.resource(
+		"brdfLut",
+		ImageDesc {
+			.format = vk::Format::eR16G16Sfloat,
+			.extent = ExtentRule { .mode = ExtentRule::Mode::eFixed, .fixed = math::uivec3 { brdfLutSize, brdfLutSize, 1 }, .scale = 1.F },
+			.layers = 1,
+			.mips = 1,
+			.samples = vk::SampleCountFlagBits::e1,
+			.clear = None
+		},
+		Lifetime::ePersistent,
+		Unwritten::eClear,
+		RestingState { vk::ImageLayout::eShaderReadOnlyOptimal, Access::eSampled }
+	);
+	auto pass = builder_.pass("brdfLut", [lut, hook = onRecord_] { return makeBody<BrdfLutPass>(lut, hook); });
+	pass.effect(effect_).runs(RunPolicy::eOnceUntilInvalidated);
+	pass.writes(lut, Access::eColorWrite);
+	builder_.slot(slot("lighting")).contributes(lut);
+	return lut;
+}
+
 BrdfIblBlock::BrdfIblBlock(
 	EffectRef lutEffect_,
-	BrdfLutPass::AfterDraw afterDraw_,
+	BrdfLutPass::OnRecord onRecord_,
 	EffectRef prefilterEffect_,
 	EffectRef irradianceEffect_,
 	BrdfCubePass::OnRecord onPrefilter_,
 	BrdfCubePass::OnRecord onIrradiance_
 ) :
 	_lutEffect(std::move(lutEffect_)),
-	_afterDraw(std::move(afterDraw_)),
+	_onRecord(std::move(onRecord_)),
 	_prefilterEffect(std::move(prefilterEffect_)),
 	_irradianceEffect(std::move(irradianceEffect_)),
 	_onPrefilter(std::move(onPrefilter_)),
@@ -33,25 +56,7 @@ StringView BrdfIblBlock::name() const noexcept {
 void BrdfIblBlock::declare(ref<BlockBuilder> builder_) const {
 	builder_.provides(feature("sceneView"));
 
-	// A fixed extent makes the persistent resource device scoped: shared by every target, rendered once.
-	const auto lut = builder_.resource(
-		"brdfLut",
-		ImageDesc {
-			.format = vk::Format::eR16G16Sfloat,
-			.extent = ExtentRule { .mode = ExtentRule::Mode::eFixed, .fixed = math::uivec3 { brdfLutSize, brdfLutSize, 1 }, .scale = 1.F },
-			.layers = 1,
-			.mips = 1,
-			.samples = vk::SampleCountFlagBits::e1,
-			.clear = None
-		},
-		Lifetime::ePersistent,
-		Unwritten::eClear,
-		RestingState { vk::ImageLayout::eShaderReadOnlyOptimal, Access::eSampled }
-	);
-	auto pass = builder_.pass("brdfLut", [lut, hook = _afterDraw] { return makeBody<BrdfLutPass>(lut, hook); });
-	pass.effect(_lutEffect).runs(RunPolicy::eOnceUntilInvalidated);
-	pass.writes(lut, Access::eColorWrite);
-	builder_.slot(slot("lighting")).contributes(lut);
+	std::ignore = declareBrdfLut(builder_, _lutEffect, _onRecord);
 
 	if (_prefilterEffect == nullptr || _irradianceEffect == nullptr) {
 		return;

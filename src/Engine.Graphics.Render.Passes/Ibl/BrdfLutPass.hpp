@@ -1,9 +1,6 @@
 #pragma once
 
-#include <Engine.Graphics/vkinc.hpp>
-
 #if not defined(HG_MODULE_INTERFACE_UNIT)
-import Engine.Accel.Command;
 import Engine.Accel.Effect;
 import Engine.Accel.Pipeline;
 import Engine.Common;
@@ -29,17 +26,17 @@ namespace hg::engine::render::graph {
 	class BrdfLutPass final :
 		public PassBody {
 	public:
-		/** Test hook, called from the recorded command stream after the draw with the LUT image. */
-		using AfterDraw = std::function<void(ref<accel::AccelCommandBuffer>, vk::Image)>;
+		/** Test hook, called once per record. */
+		using OnRecord = std::function<void()>;
 
 	private:
 		ResourceHandle _handle;
-		AfterDraw _afterDraw;
+		OnRecord _onRecord;
 
 	public:
-		BrdfLutPass(const ResourceHandle handle_, AfterDraw afterDraw_) :
+		BrdfLutPass(const ResourceHandle handle_, OnRecord onRecord_) :
 			_handle(handle_),
-			_afterDraw(std::move(afterDraw_)) {}
+			_onRecord(std::move(onRecord_)) {}
 
 	public:
 		void record(ref<PassContext> context_) override;

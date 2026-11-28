@@ -1111,20 +1111,15 @@ namespace {
 	class ProbeBody final :
 		public PassBody {
 	public:
-		ResourceHandle handle {};
 		nmpt<const engine::accel::AccelerationPipeline> pipeline = nullptr;
-		vk::ImageView view {};
-		vk::ImageView again {};
 
 		void record(ref<PassContext> context_) override {
 			pipeline = context_.pipeline();
-			view = context_.view(whole(handle));
-			again = context_.view(whole(handle));
 		}
 	};
 }
 
-TEST_F(ExecutorGpu, BodyReceivesPipelineAndTransientView) {
+TEST_F(ExecutorGpu, BodyReceivesPipelineAndViewCacheIsStable) {
 	Declaration decl {};
 	BlockBuilder builder { decl };
 	const auto color = builder.resource("color", squareImage(), Lifetime::eTransient, Unwritten::eClear);
@@ -1138,7 +1133,6 @@ TEST_F(ExecutorGpu, BodyReceivesPipelineAndTransientView) {
 
 	StubPipeline stub {};
 	ProbeBody probe {};
-	probe.handle = color;
 	const std::array<ptr<PassBody>, 1uz> bodies { &probe };
 	const std::array<nmpt<const engine::accel::AccelerationPipeline>, 1uz> pipelines { &stub };
 
@@ -1146,14 +1140,17 @@ TEST_F(ExecutorGpu, BodyReceivesPipelineAndTransientView) {
 	Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
 	driver::vk::VkTimeline timeline { device()->vkDevice() };
 	ASSERT_TRUE(runFrame(executor, *compiled, state, timeline, {}, bodies, {}, pipelines).finished);
+	const auto r = state.resource(color);
+	ASSERT_TRUE(r.has_value() && r->views != nullptr);
+	const auto v = r->views->get(whole(color));
+	EXPECT_TRUE(v);
+	EXPECT_EQ(v, r->views->get(whole(color)));
 	executor.retire(0uL, timeline);
 	timeline.shutdown();
 	EXPECT_TRUE(eventually(_finished, _spawned.load()));
 	device()->graphicsQueue()->vkQueue().waitIdle();
 
 	EXPECT_EQ(probe.pipeline.get(), &stub);
-	EXPECT_TRUE(probe.view);
-	EXPECT_EQ(probe.view, probe.again);
 	EXPECT_TRUE(validation().messages().empty());
 }
 

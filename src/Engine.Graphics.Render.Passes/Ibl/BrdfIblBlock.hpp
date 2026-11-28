@@ -10,12 +10,15 @@ import std;
 #include "BrdfLutPass.hpp"
 
 namespace hg::engine::render::graph {
+	/** Declares the persistent `brdfLut` image and its once-run pass, and contributes it to the lighting slot. */
+	[[nodiscard]] ResourceHandle declareBrdfLut(ref<BlockBuilder> builder_, EffectRef effect_, BrdfLutPass::OnRecord onRecord_);
+
 	/** Declares the split-sum BRDF LUT, rendered once and kept for the device. Prefilter and irradiance follow in 14.2b. */
 	class BrdfIblBlock final :
 		public EffectBlock {
 	private:
 		EffectRef _lutEffect;
-		BrdfLutPass::AfterDraw _afterDraw;
+		BrdfLutPass::OnRecord _onRecord;
 		EffectRef _prefilterEffect;
 		EffectRef _irradianceEffect;
 		BrdfCubePass::OnRecord _onPrefilter;
@@ -25,7 +28,7 @@ namespace hg::engine::render::graph {
 		/** Prefilter and irradiance are only declared when both of their effects are given; they follow the imported `skyEnvironment`. */
 		explicit BrdfIblBlock(
 			EffectRef lutEffect_,
-			BrdfLutPass::AfterDraw afterDraw_ = {},
+			BrdfLutPass::OnRecord onRecord_ = {},
 			EffectRef prefilterEffect_ = {},
 			EffectRef irradianceEffect_ = {},
 			BrdfCubePass::OnRecord onPrefilter_ = {},
