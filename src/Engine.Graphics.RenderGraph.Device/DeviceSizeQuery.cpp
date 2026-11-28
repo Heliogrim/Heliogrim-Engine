@@ -122,6 +122,9 @@ vk::ImageView ViewCache::get(ref<const ResourceView> view_) {
 	if (not aspect) {
 		throw std::invalid_argument("View aspect does not exist in the image format.");
 	}
+	// A mip subset of a cube is an array view, the plain attachment form; validation also accepts a cube-typed attachment view.
+	// shortcut: no sampled cube view of a mip subset of a multi-mip cube, upgrade when a pass needs one.
+	const auto wholeChain = view_.mips.first == 0u && (view_.mips.count == Range::remaining || view_.mips.count == _mips);
 	const std::array<u32, 5> key {
 		view_.mips.first, view_.mips.count, view_.layers.first, view_.layers.count, static_cast<u32>(static_cast<VkImageAspectFlags>(aspect))
 	};
@@ -132,7 +135,13 @@ vk::ImageView ViewCache::get(ref<const ResourceView> view_) {
 	const vk::ImageViewCreateInfo info {
 		{},
 		_image,
-		_volume ? vk::ImageViewType::e3D : (_cube && layerCount == 6uL ? vk::ImageViewType::eCube : layerCount == 1uL ? vk::ImageViewType::e2D : vk::ImageViewType::e2DArray),
+		_volume ?
+		vk::ImageViewType::e3D :
+		(_cube && layerCount == 6uL && wholeChain ?
+			vk::ImageViewType::eCube :
+			layerCount == 1uL ?
+			vk::ImageViewType::e2D :
+			vk::ImageViewType::e2DArray),
 		_format,
 		vk::ComponentMapping {},
 		vk::ImageSubresourceRange {
