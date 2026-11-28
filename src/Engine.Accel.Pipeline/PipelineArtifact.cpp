@@ -5,19 +5,6 @@ import std;
 using namespace hg::engine::accel;
 using namespace hg;
 
-namespace {
-	[[nodiscard]] StageFlagBits stageBitOf(const lang::ir::EntryKind kind_) noexcept {
-		switch (kind_) {
-			case lang::ir::EntryKind::eVertex: return StageFlagBits::eVertex;
-			case lang::ir::EntryKind::eTessCtrl: return StageFlagBits::eTessellationCtrl;
-			case lang::ir::EntryKind::eTessEval: return StageFlagBits::eTessellationEval;
-			case lang::ir::EntryKind::eGeometry: return StageFlagBits::eGeometry;
-			case lang::ir::EntryKind::eFragment: return StageFlagBits::eFragment;
-			default: return StageFlagBits::eCompute;
-		}
-	}
-}
-
 bool hg::engine::accel::isValidArtifact(ref<const PipelineArtifact> in_) {
 	using namespace lang::ir;
 

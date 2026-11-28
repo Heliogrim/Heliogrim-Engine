@@ -54,6 +54,18 @@ namespace hg::engine::accel {
 	constexpr u32 maxVertexStride = 4096uL;
 	constexpr u32 spirvMagic = 0x07230203uL;
 
+	/** The stage flag an interface of this entry kind must be stored under. */
+	[[nodiscard]] constexpr StageFlagBits stageBitOf(const lang::ir::EntryKind kind_) noexcept {
+		switch (kind_) {
+			case lang::ir::EntryKind::eVertex: return StageFlagBits::eVertex;
+			case lang::ir::EntryKind::eTessCtrl: return StageFlagBits::eTessellationCtrl;
+			case lang::ir::EntryKind::eTessEval: return StageFlagBits::eTessellationEval;
+			case lang::ir::EntryKind::eGeometry: return StageFlagBits::eGeometry;
+			case lang::ir::EntryKind::eFragment: return StageFlagBits::eFragment;
+			default: return StageFlagBits::eCompute;
+		}
+	}
+
 	/**
 	 * The vertex-stage inputs `linkVk` turns into attributes: every forward input, implicit ones too (they get a
 	 * location and a `VkBindLocation` in `lowerToIntermediate`, or the lowering fails without a vertex offset).
