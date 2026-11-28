@@ -1,7 +1,5 @@
 #pragma once
 
-#include "../Module/ModuleTargetStage.hpp"
-
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Accel.Effect;
 import Engine.Accel.Lang;
@@ -15,11 +13,6 @@ namespace hg::engine::accel {
 }
 
 namespace hg::engine::accel {
-	/**
-	 * The SPIR-V execution stage an IR entry kind is compiled as.
-	 */
-	[[nodiscard]] ModuleTargetStage toModuleTargetStage(lang::ir::EntryKind entry_) noexcept;
-
 	/**
 	 * Resolves one IR stage: merges the profile modules' ir and the stage ir (in that order), fixes the profile
 	 * toggles, resolves, slices to the specification's target symbols (empty: all) and checks the contract. Layout

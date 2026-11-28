@@ -104,4 +104,57 @@ namespace hg::test::gpu {
 		EXPECT_TRUE(isValidArtifact(capture));
 		EXPECT_EQ(capture.stages.size(), 2uLL);
 	}
+
+	namespace {
+		/** Captures the build-tier artifact of the LUT effect, then builds from `corrupt_(artifact)` as a hit. */
+		template <class Fn>
+		void expectFallback(const render::graph::EffectRef& effect_, Fn&& corrupt_, const bool hitUsable_) {
+			const FixedState state { .colorFormats = { graphics::TextureFormat::eR16G16Sfloat } };
+			VkPipelineBackend backend {};
+			PipelineArtifact stored {};
+			ASSERT_NE(
+				backend.create(BackendRequest { .effect = effect_, .state = state, .tier = lang::ir::Tier::eBuild, .capture = &stored }), nullptr
+			);
+			ASSERT_TRUE(isValidArtifact(stored));
+
+			// a pristine artifact is used as is: nothing is captured
+			PipelineArtifact capture {};
+			EXPECT_NE(
+				backend.create(BackendRequest { .effect = effect_, .state = state, .tier = lang::ir::Tier::eBuild, .hit = &stored, .capture = &capture }),
+				nullptr
+			);
+			EXPECT_TRUE(capture.stages.empty());
+
+			corrupt_(stored);
+			EXPECT_NE(
+				backend.create(BackendRequest { .effect = effect_, .state = state, .tier = lang::ir::Tier::eBuild, .hit = &stored, .capture = &capture }),
+				nullptr
+			);
+			EXPECT_EQ(capture.stages.empty(), hitUsable_);
+			EXPECT_TRUE(hitUsable_ || isValidArtifact(capture));
+		}
+	}
+
+	TEST_F(VkPipelineBackendGpu, HitBuildsWithoutCompose) {
+		const render::graph::ShaderReader reader { readShader };
+		const auto effect = render::graph::makeBrdfLutEffect(reader);
+		ASSERT_NE(effect, nullptr);
+		expectFallback(effect, [](ref<PipelineArtifact>) {}, true);
+	}
+
+	TEST_F(VkPipelineBackendGpu, CorruptedSpirvFallsBackToFullCompile) {
+		const render::graph::ShaderReader reader { readShader };
+		const auto effect = render::graph::makeBrdfLutEffect(reader);
+		ASSERT_NE(effect, nullptr);
+		// passes the loader shape rules (magic, length), fails spirv-val
+		expectFallback(effect, [](ref<PipelineArtifact> a_) { a_.stages.front()[1] = 0uL; }, false);
+	}
+
+	TEST_F(VkPipelineBackendGpu, StageFlagMismatchFallsBackToFullCompile) {
+		const render::graph::ShaderReader reader { readShader };
+		const auto effect = render::graph::makeBrdfLutEffect(reader);
+		ASSERT_NE(effect, nullptr);
+		// shape check passes (flags untouched), the entry points no longer match their stage flags
+		expectFallback(effect, [](ref<PipelineArtifact> a_) { std::swap(a_.stages.front(), a_.stages.back()); }, false);
+	}
 }
