@@ -13,7 +13,18 @@ namespace hg::engine::render::graph {
 	/** Declares the persistent `brdfLut` image and its once-run pass, and contributes it to the lighting slot. */
 	[[nodiscard]] ResourceHandle declareBrdfLut(ref<BlockBuilder> builder_, EffectRef effect_, BrdfLutPass::OnRecord onRecord_);
 
-	/** Declares the split-sum BRDF LUT, rendered once and kept for the device. Prefilter and irradiance follow in 14.2b. */
+	/** Format, edge and mip count of the cube the scene view imports as `skyEnvironment`. */
+	struct SkyShape {
+		vk::Format format = vk::Format::eUndefined;
+		u32 edge = 0uL;
+		u32 mips = 0uL;
+	};
+
+	/**
+	 * Declares the split-sum BRDF LUT, rendered once and kept for the device. With prefilter and irradiance effects it also
+	 * declares both cubes, rendered from the imported `skyEnvironment` whenever its identity changes.
+	 * The sky import is declared with the caller's `SkyShape`; changing that shape changes the declaration, so it needs a recompile by the caller.
+	 */
 	class BrdfIblBlock final :
 		public EffectBlock {
 	private:
@@ -23,16 +34,18 @@ namespace hg::engine::render::graph {
 		EffectRef _irradianceEffect;
 		BrdfCubePass::OnRecord _onPrefilter;
 		BrdfCubePass::OnRecord _onIrradiance;
+		SkyShape _sky;
 
 	public:
-		/** Prefilter and irradiance are only declared when both of their effects are given; they follow the imported `skyEnvironment`. */
+		/** Prefilter and irradiance are only declared when both of their effects are given, then `sky_` is required (non-zero edge and mips). */
 		explicit BrdfIblBlock(
 			EffectRef lutEffect_,
 			BrdfLutPass::OnRecord onRecord_ = {},
 			EffectRef prefilterEffect_ = {},
 			EffectRef irradianceEffect_ = {},
 			BrdfCubePass::OnRecord onPrefilter_ = {},
-			BrdfCubePass::OnRecord onIrradiance_ = {}
+			BrdfCubePass::OnRecord onIrradiance_ = {},
+			SkyShape sky_ = {}
 		);
 
 		[[nodiscard]] StringView name() const noexcept override;
