@@ -23,6 +23,10 @@ make_test_project(
 		${PROJECT_NAME}::Editor.UI.Service
 		${PROJECT_NAME}::Editor.UI.Theme
 		${PROJECT_NAME}::Editor.UI.View
+		${PROJECT_NAME}::Engine.Assets
+		${PROJECT_NAME}::Engine.Assets.System
+		${PROJECT_NAME}::Engine.Assets.Type
+		${PROJECT_NAME}::Engine.Graphics.Types
 		${PROJECT_NAME}::Engine.Common
 		${PROJECT_NAME}::Heliogrim
 )

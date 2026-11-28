@@ -1,5 +1,7 @@
 #include <Engine.Common/Sal.hpp>
 
+#include "UniverseInit.hpp"
+
 import Editor.Assets.Default;
 import Editor.Boot;
 import Editor.Core;
@@ -113,6 +115,29 @@ void editor::boot::initPrimaryUniverse() {
 	primary->getUniverseContext().setCurrentUniverse(std::move(universe));
 }
 
+bool editor::boot::registerThenSave(
+	ref<engine::assets::IAssetRegistry> registry_,
+	mref<Arci<engine::assets::Asset>> asset_,
+	FnRef<bool()> save_
+) {
+	const auto guid = asset_->getAssetGuid();
+
+	const auto inserted = registry_.insertOrFail(engine::assets::system::AssetDescriptor { ::hg::move(asset_) });
+	if (not inserted.has_value()) {
+		// 0 guid taken, 1 another unique index (e.g. path) taken, 2 repository refused
+		IM_CORE_ERRORF("Failed to register the saved level asset (registry error {}).", inserted.error().index());
+		return false;
+	}
+
+	if (save_()) {
+		return true;
+	}
+
+	// Do not keep an asset whose data was never written.
+	registry_.removeAssetByGuid(guid);
+	return false;
+}
+
 /**/
 
 static void add_default_skybox(mref<Level> level_) {
@@ -202,7 +227,7 @@ static Result<Arci<core::Level>, diag::Diagnostics> reject_level(
 	return Unexpected<diag::Diagnostics> { ::hg::move(out) };
 }
 
-static decltype(auto) wantedSave(_In_ cref<core::Level> level_, _In_ cref<assets::LevelAsset> levelAsset_) {
+static bool wantedSave(_In_ cref<core::Level> level_, _In_ cref<assets::LevelAsset> levelAsset_) {
 
 	auto engine = Engine::getEngine();
 	const auto serial = SerializationModule::get();
@@ -213,13 +238,13 @@ static decltype(auto) wantedSave(_In_ cref<core::Level> level_, _In_ cref<assets
 	const auto& dataUrl = levelAsset_.getLevelData();
 	if (not dataUrl.is<storage::ArchiveUrl>()) {
 		IM_CORE_ERRORF("Failed to save level `{}`: it has no level data archive.", levelAsset_.getAssetName());
-		return;
+		return false;
 	}
 
 	auto dataArchive = ssys->findArchive(clone(dataUrl.as<storage::ArchiveUrl>()));
 	if (dataArchive == None) {
 		IM_CORE_ERRORF("Failed to save level `{}`: its level data archive is missing.", levelAsset_.getAssetName());
-		return;
+		return false;
 	}
 
 	auto saved = ssys->mutate(
@@ -236,7 +261,7 @@ static decltype(auto) wantedSave(_In_ cref<core::Level> level_, _In_ cref<assets
 			levelAsset_.getAssetName(),
 			engine::storage::package::describeMutationFailure(saved.error())
 		);
-		return;
+		return false;
 	}
 
 	/**/
@@ -245,7 +270,7 @@ static decltype(auto) wantedSave(_In_ cref<core::Level> level_, _In_ cref<assets
 	auto assetArchive = ssys->findArchive(clone(assetUrl.as<storage::ArchiveUrl>()));
 	if (assetArchive == None) {
 		IM_CORE_ERRORF("Failed to save level asset `{}`: its archive is missing.", levelAsset_.getAssetName());
-		return;
+		return false;
 	}
 
 	saved = ssys->mutate(
@@ -264,8 +289,10 @@ static decltype(auto) wantedSave(_In_ cref<core::Level> level_, _In_ cref<assets
 			levelAsset_.getAssetName(),
 			engine::storage::package::describeMutationFailure(saved.error())
 		);
-		return;
+		return false;
 	}
+
+	return true;
 }
 
 static assets::AssetUrl experimentalResolveLevelAssetUrl() {
@@ -384,7 +411,12 @@ void experimentalSaveLevel(ref<core::Level> level_) {
 	}
 
 	const auto asset = experimentalResolveLevelAsset(level_);
+	// The new asset exists only here; without registering it nothing (e.g. Ctrl+S) can find the root level's asset.
 	if (asset != nullptr) {
-		wantedSave(level_, *asset);
+		registerThenSave(
+			*Assets::get()->getRegistry(),
+			clone(asset).into<assets::Asset>(),
+			[&] { return wantedSave(level_, *asset); }
+		);
 	}
 }
