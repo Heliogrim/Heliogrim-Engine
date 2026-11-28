@@ -3,6 +3,7 @@
 #include <Engine.ACS/Cluster/RelocationTable.hpp>
 
 import Engine.Common;
+import Engine.Common.Math;
 
 using namespace hg;
 

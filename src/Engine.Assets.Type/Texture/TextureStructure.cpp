@@ -1,5 +1,6 @@
 #include "TextureAsset.hpp"
 
+import Engine.Common.Math;
 import Engine.Serialization;
 
 using namespace hg::engine::serialization;

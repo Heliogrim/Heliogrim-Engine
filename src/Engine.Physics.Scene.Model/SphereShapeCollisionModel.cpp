@@ -12,6 +12,7 @@
 #include <Engine.Common/__macro.hpp>
 
 import Engine.Asserts;
+import Engine.Common.Math;
 import Engine.Logging;
 import Engine.Physics;
 import Engine.Physics.Components;

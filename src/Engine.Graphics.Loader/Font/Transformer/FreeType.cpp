@@ -1,7 +1,7 @@
 #include "FreeType.hpp"
 
 #include <Engine.Common/Sal.hpp>
-#include <Engine.Common/Math/Compat.inl>
+#include <Engine.Common.Math/Compat.inl>
 #include <Engine.Graphics/vkinc.hpp>
 
 /**/
@@ -12,6 +12,7 @@
 
 import Engine.Asserts;
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Graphics;
 import Engine.Logging;
 /**/

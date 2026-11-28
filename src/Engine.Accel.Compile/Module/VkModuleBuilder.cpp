@@ -9,6 +9,7 @@ import Engine.Accel.Effect;
 import Engine.Accel.Pipeline;
 import Engine.Asserts;
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Logging;
 
 using namespace hg::engine::accel;

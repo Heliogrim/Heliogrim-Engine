@@ -1,10 +1,10 @@
 #pragma once
 
 #include <Engine.Common/Sal.hpp>
+#include <Engine.Reflow/ReflowPhase.hpp>
 #include <Engine.Reflow.Theming/ReflowClassList.hpp>
 #include <Engine.Reflow.Theming/StyleStates.hpp>
 #include <Engine.Reflow.Theming/ThemeProvisioner.hpp>
-#include <Engine.Reflow/ReflowPhase.hpp>
 
 #include "WidgetState.hpp"
 #include "../ReflowAxis.hpp"
@@ -25,6 +25,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Graphics;
 import Engine.Reflect;
 #endif

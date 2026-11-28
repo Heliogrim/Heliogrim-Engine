@@ -1,8 +1,12 @@
 #pragma once
 
+#include <Engine.Common/Sal.hpp>
+
 #include "Vector.hpp"
-#include "../Sal.hpp"
-#include "../Wrapper.hpp"
+
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Common;
+#endif
 
 namespace hg::math {
 	inline constexpr vec3 vec3_zero { 0, 0, 0 };

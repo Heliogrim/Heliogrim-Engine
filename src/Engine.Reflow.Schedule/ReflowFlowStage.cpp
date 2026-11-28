@@ -3,6 +3,7 @@
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Reflow.Schedule/ReflowPipeline.hpp>
 
+import Engine.Common.Math;
 import Engine.Core;
 import Engine.Core.Schedule;
 import Engine.Graphics.Schedule;

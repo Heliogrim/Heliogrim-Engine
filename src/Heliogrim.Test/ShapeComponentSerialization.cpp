@@ -3,7 +3,9 @@
 /**/
 
 #include <Engine.ACS/Archetype/ArchetypeLayout.inl.hpp>
+
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Graphics.Components;
 import Engine.Physics.Components;
 import Engine.Resource.Archive;

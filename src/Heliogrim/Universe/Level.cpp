@@ -8,6 +8,7 @@ import Engine.Asserts;
 import Engine.Assets.Database;
 import Engine.Assets.Type;
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Core;
 import Engine.Level;
 

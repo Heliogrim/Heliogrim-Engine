@@ -6,6 +6,7 @@
 #include "MaterialPrototypeParameter.hpp"
 
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Graphics;
 
 using namespace hg::engine::graphics::material;

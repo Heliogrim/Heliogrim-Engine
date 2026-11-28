@@ -8,9 +8,10 @@
 #endif
 
 #include <Engine.Common/__macro.hpp>
-#include <Engine.Common/Math/__default.inl>
+#include <Engine.Common.Math/__default.inl>
 
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Core;
 import Engine.Event;
 import Engine.Graphics;

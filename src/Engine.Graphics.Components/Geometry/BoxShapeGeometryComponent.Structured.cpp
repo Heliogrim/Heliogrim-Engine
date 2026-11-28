@@ -2,6 +2,7 @@
 
 import Engine.Assets.Database;
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Serialization;
 
 using namespace hg::engine::serialization;

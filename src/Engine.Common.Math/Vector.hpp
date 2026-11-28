@@ -1,15 +1,13 @@
 #pragma once
 
 #include <string.h>
+#include <Engine.Common/__macro.hpp>
 
-#include "Hash.hpp"
 #include "MathDefaultDefine.hpp"
-#include "../__macro.hpp"
-#include "../Types.hpp"
-#include "../Wrapper.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Asserts;
+import Engine.Common;
 import std;
 #endif
 
@@ -1869,27 +1867,27 @@ namespace hg::math {
 	using Vector16u32 = Vector<u32, 16u>;
 
 	/** Defines an alias representing the second dvec */
-	typedef vec2_t<double_t> dvec2;
+	typedef vec2_t<double> dvec2;
 	/** Defines an alias representing the second fvec */
-	typedef vec2_t<float_t> fvec2;
+	typedef vec2_t<float> fvec2;
 	/** Defines an alias representing the second ivec */
 	typedef vec2_t<s32> ivec2;
 	/** Defines an alias representing the second uivec */
 	typedef vec2_t<u32> uivec2;
 
 	/** Defines an alias representing the third dvec */
-	typedef vec3_t<double_t> dvec3;
+	typedef vec3_t<double> dvec3;
 	/** Defines an alias representing the third fvec */
-	typedef vec3_t<float_t> fvec3;
+	typedef vec3_t<float> fvec3;
 	/** Defines an alias representing the third ivec */
 	typedef vec3_t<s32> ivec3;
 	/** Defines an alias representing the third uivec */
 	typedef vec3_t<u32> uivec3;
 
 	/** Defines an alias representing the fourth dvec */
-	typedef vec4_t<double_t> dvec4;
+	typedef vec4_t<double> dvec4;
 	/** Defines an alias representing the fourth fvec */
-	typedef vec4_t<float_t> fvec4;
+	typedef vec4_t<float> fvec4;
 	/** Defines an alias representing the fourth ivec */
 	typedef vec4_t<s32> ivec4;
 	/** Defines an alias representing the fourth uivec */

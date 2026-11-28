@@ -6,6 +6,7 @@
 #include "SpawnEngine.hpp"
 
 import Engine.ACS;
+import Engine.Common.Math;
 import Engine.Diagnostics;
 import Engine.Level;
 import Engine.Resource.Archive;

@@ -6,6 +6,7 @@
 import Editor.Action;
 import Engine.ACS;
 import Engine.Common;
+import Engine.Common.Math;
 #endif
 
 namespace hg::editor::scene::actions {

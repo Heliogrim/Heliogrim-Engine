@@ -2,9 +2,10 @@
 #include <stdint.h>
 //#include <complex>
 
+#include <Engine.Common/GLM.hpp>
+
 #include "MathDefaultDefine.hpp"
 #include "Vector.hpp"
-#include "../GLM.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import glm;
@@ -307,8 +308,8 @@ namespace hg::math {
 		glm::tquat<value_type, glm::highp> _quat;
 	};
 
-	typedef quaternion_t<double_t> dquaternion;
-	typedef quaternion_t<float_t> fquaternion;
+	typedef quaternion_t<double> dquaternion;
+	typedef quaternion_t<float> fquaternion;
 	typedef quaternion_t<int32_t> iquaternion;
 	typedef quaternion_t<uint32_t> uiquaternion;
 

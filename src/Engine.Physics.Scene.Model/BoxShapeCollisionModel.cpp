@@ -12,6 +12,7 @@
 
 import Engine.ACS;
 import Engine.Asserts;
+import Engine.Common.Math;
 import Engine.Logging;
 import Engine.Physics.Components;
 import Engine.Physics.Scene;

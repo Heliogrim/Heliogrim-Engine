@@ -3,6 +3,8 @@
 #include <Engine.Common/SDL3.hpp>
 #include <Engine.Common/stdafx.h>
 
+import Engine.Common.Math;
+
 using namespace hg::engine::platform;
 using namespace hg;
 

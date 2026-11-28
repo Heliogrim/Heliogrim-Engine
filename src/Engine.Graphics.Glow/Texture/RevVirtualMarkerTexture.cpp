@@ -4,6 +4,7 @@
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Graphics/vkinc.hpp>
 
+import Engine.Common.Math;
 import Engine.Graphics;
 
 using namespace hg::engine::graphics::glow;

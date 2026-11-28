@@ -1,6 +1,7 @@
 #include "CameraComponent.hpp"
 
 import Engine.Common;
+import Engine.Common.Math;
 
 using namespace hg;
 

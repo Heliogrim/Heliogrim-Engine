@@ -8,6 +8,7 @@
 #include "Win32Window.hpp"
 
 import Engine.Asserts;
+import Engine.Common.Math;
 import Engine.Core;
 import Engine.Event;
 import Engine.Input;

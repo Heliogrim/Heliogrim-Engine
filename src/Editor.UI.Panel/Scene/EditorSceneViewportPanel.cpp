@@ -7,6 +7,7 @@ import Editor.UI;
 import Engine.ACS;
 import Engine.Asserts;
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Graphics;
 import Engine.Graphics.Core;
 import Engine.Graphics.Render;

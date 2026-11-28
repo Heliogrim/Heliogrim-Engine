@@ -1,6 +1,7 @@
 #include "fwd.hpp"
 
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Resource.Archive;
 import Engine.Serialization;
 

@@ -7,9 +7,9 @@
 #include "Quaternion.hpp"
 #include "Rotator.hpp"
 #include "Vector.hpp"
-#include "../Wrapper.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Common;
 import std;
 #endif
 
@@ -128,7 +128,7 @@ namespace hg::math {
 			biggestIndex = 3u;
 		}
 
-		const auto biggestVal = sqrt(fourBiggestSquaredMinus1 + 1.F) * .5F;
+		const auto biggestVal = std::sqrt(fourBiggestSquaredMinus1 + 1.F) * .5F;
 		const auto mult = .25F / biggestVal;
 
 		switch (biggestIndex) {

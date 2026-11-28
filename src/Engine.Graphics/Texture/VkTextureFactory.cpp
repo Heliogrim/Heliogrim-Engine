@@ -11,6 +11,7 @@
 #include "../Memory/MemoryType.hpp"
 
 import Engine.Common;
+import Engine.Common.Math;
 
 using namespace hg::engine::graphics;
 using namespace hg;

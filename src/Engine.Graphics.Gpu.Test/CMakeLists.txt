@@ -13,7 +13,7 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Accel.Pass
 		${PROJECT_NAME}::Engine.Accel.Pipeline
 		${PROJECT_NAME}::Engine.Asserts
-		${PROJECT_NAME}::Engine.Common
+		${PROJECT_NAME}::Engine.Common ${PROJECT_NAME}::Engine.Common.Math
 		${PROJECT_NAME}::Engine.Config
 		${PROJECT_NAME}::Engine.Core
 		${PROJECT_NAME}::Engine.Diagnostics

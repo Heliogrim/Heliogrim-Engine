@@ -498,13 +498,13 @@ namespace hg::math {
 	using Matrix4x4s32 = matq4_t<s32>;
 	using Matrix4x4u32 = matq4_t<u32>;
 
-	typedef matq2_t<float_t> fmat2;
-	typedef matq3_t<float_t> fmat3;
-	typedef matq4_t<float_t> fmat4;
+	typedef matq2_t<float> fmat2;
+	typedef matq3_t<float> fmat3;
+	typedef matq4_t<float> fmat4;
 
-	typedef matq2_t<double_t> dmat2;
-	typedef matq3_t<double_t> dmat3;
-	typedef matq4_t<double_t> dmat4;
+	typedef matq2_t<double> dmat2;
+	typedef matq3_t<double> dmat3;
+	typedef matq4_t<double> dmat4;
 
 	#ifdef MATH_DEFAULT_SINGLE_PRECISION
 	using mat2 = fmat2;
@@ -646,7 +646,7 @@ namespace hg::math {
 		const mat4::value_type& znear_,
 		const mat4::value_type& zfar_
 	) {
-		const mat4::value_type ht = tan(fov_ / static_cast<mat4::value_type>(2));
+		const mat4::value_type ht = std::tan(fov_ / static_cast<mat4::value_type>(2));
 
 		mat4 res = mat4(0);
 		res[0][0] = static_cast<mat4::value_type>(1) / (aspect_ * ht);
@@ -664,7 +664,7 @@ namespace hg::math {
 		const mat4::value_type& znear_,
 		const mat4::value_type& zfar_
 	) {
-		const mat4::value_type ht = tan(fov_ / static_cast<mat4::value_type>(2));
+		const mat4::value_type ht = std::tan(fov_ / static_cast<mat4::value_type>(2));
 
 		mat4 res = mat4(0);
 		res[0][0] = static_cast<mat4::value_type>(1) / (aspect_ * ht);

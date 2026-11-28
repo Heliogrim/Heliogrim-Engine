@@ -1,8 +1,9 @@
 #include "ReflowCommandBuffer.hpp"
 
-#include <Engine.Common/Math/Compat.inl>
+#include <Engine.Common.Math/Compat.inl>
 
 import Engine.Asserts;
+import Engine.Common.Math;
 import Engine.Graphics;
 import std;
 

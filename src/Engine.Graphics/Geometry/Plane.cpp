@@ -6,6 +6,7 @@
 #include "Vertex.hpp"
 #include "../Memory/MemoryType.hpp"
 
+import Engine.Common.Math;
 import Engine.Graphics.Core;
 
 using namespace hg::engine::graphics;

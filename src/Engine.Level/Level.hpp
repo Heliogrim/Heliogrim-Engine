@@ -6,9 +6,10 @@
 #include "LevelGuid.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
-import Engine.Diagnostics;
 import Engine.ACS;
 import Engine.Common;
+import Engine.Common.Math;
+import Engine.Diagnostics;
 import Engine.Serialization;
 #endif
 

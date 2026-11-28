@@ -6,6 +6,7 @@
 import Engine.Accel.Compile;
 import Engine.Accel.Pass;
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Graphics;
 import Engine.Graphics.RenderGraph;
 #endif

@@ -9,7 +9,7 @@
 #include "Vector.hpp"
 #endif
 
-#include <Engine.Common/Math/__default.inl>
+#include <Engine.Common.Math/__default.inl>
 
 namespace hg {
 	using Color3 = math::fvec3;

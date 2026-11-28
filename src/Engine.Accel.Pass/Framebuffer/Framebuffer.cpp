@@ -3,6 +3,7 @@
 #include <Engine.Accel.Pass/AccelerationPass.hpp>
 #include <Engine.Accel.Pass/VkGraphicsPass.hpp>
 
+import Engine.Common.Math;
 import Engine.Graphics;
 import Engine.Reflect;
 import std;

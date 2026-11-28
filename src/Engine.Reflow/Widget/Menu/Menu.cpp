@@ -3,6 +3,7 @@
 #include "../Layer/Anchor.hpp"
 
 import Engine.Common;
+import Engine.Common.Math;
 
 using namespace hg::engine::reflow;
 using namespace hg;

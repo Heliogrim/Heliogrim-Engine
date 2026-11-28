@@ -1,5 +1,7 @@
 #include "Swapchain.hpp"
 
+import Engine.Common.Math;
+
 using namespace hg::engine::graphics;
 using namespace hg;
 

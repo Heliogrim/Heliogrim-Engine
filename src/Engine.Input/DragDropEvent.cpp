@@ -1,6 +1,7 @@
 #include "DragDropEvent.hpp"
 
 import Engine.Common;
+import Engine.Common.Math;
 
 using namespace hg::engine::input::event;
 using namespace hg;

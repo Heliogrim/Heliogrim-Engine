@@ -10,6 +10,7 @@ import Editor.UI.Theme;
 import Engine.Assets;
 import Engine.Assets.System;
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Core;
 import Engine.Graphics;
 import Engine.Graphics.Loader;

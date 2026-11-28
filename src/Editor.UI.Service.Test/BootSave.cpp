@@ -7,6 +7,7 @@ import Engine.Assets;
 import Engine.Assets.System;
 import Engine.Assets.Type;
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Graphics.Types;
 import Engine.Logging;
 

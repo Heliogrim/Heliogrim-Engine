@@ -1,5 +1,6 @@
 #include "HierarchyComponent.hpp"
 
+import Engine.Common.Math;
 import Engine.Serialization;
 import Engine.Serialization.Structures;
 

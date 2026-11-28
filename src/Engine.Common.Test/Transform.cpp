@@ -2,7 +2,9 @@
 
 /**/
 
-#include <Engine.Common/Math/Transform.hpp>
+#include <Engine.Common.Math/Transform.hpp>
+
+import Engine.Common.Math;
 
 using namespace hg;
 

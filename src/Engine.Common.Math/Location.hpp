@@ -1,7 +1,10 @@
 #pragma once
 
 #include "Vector.hpp"
-#include "../Wrapper.hpp"
+
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Common;
+#endif
 
 namespace hg::math {
 	class Location final :

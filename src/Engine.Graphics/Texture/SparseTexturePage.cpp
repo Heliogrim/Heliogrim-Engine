@@ -6,6 +6,7 @@
 #include "../Memory/AllocatedMemory.hpp"
 #include "../Memory/AllocationResult.hpp"
 
+import Engine.Common.Math;
 import std;
 
 using namespace hg::engine::graphics;

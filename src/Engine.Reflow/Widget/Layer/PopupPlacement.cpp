@@ -1,8 +1,7 @@
 #include "PopupPlacement.hpp"
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Common.Math;
 import std;
-#endif
 
 using namespace hg::engine::reflow;
 using namespace hg;

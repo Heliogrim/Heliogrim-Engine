@@ -1,4 +1,5 @@
 import Engine.Common;
+import Engine.Common.Math;
 import std;
 
 using namespace hg::math;

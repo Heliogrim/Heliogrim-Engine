@@ -10,6 +10,7 @@ import Engine.Asserts;
 import Engine.Assets;
 import Engine.Assets.System;
 import Engine.Assets.Type;
+import Engine.Common.Math;
 import Engine.Core;
 import Engine.Graphics;
 import Engine.Reflect;
