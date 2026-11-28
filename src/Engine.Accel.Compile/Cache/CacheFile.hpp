@@ -7,7 +7,7 @@ import std;
 
 namespace hg::engine::accel {
 	/** Bump when the payload layout of any cache file changes. */
-	constexpr u32 cacheFormatVersion = 2uL;
+	constexpr u32 cacheFormatVersion = 3uL;
 
 	struct ToolchainFingerprint {
 		u32 accel = 0uL;
@@ -45,15 +45,17 @@ namespace hg::engine::accel {
 		explicit ByteReader(const std::span<const u8> bytes_) noexcept :
 			_bytes(bytes_) {}
 
-		[[nodiscard]] std::size_t remaining() const noexcept {
-			return _bytes.size() - _pos;
-		}
+	private:
+		std::span<const u8> _bytes;
+		std::size_t _pos = 0uz;
 
+	public:
 		template <typename Type_> requires std::integral<Type_> || std::is_enum_v<Type_>
 		[[nodiscard]] bool read(ref<Type_> out_) noexcept {
 			if (remaining() < sizeof(Type_)) {
 				return false;
 			}
+
 			std::memcpy(&out_, _bytes.data() + _pos, sizeof(Type_));
 			_pos += sizeof(Type_);
 			return true;
@@ -64,19 +66,20 @@ namespace hg::engine::accel {
 			if (size_ > remaining()) {
 				return None;
 			}
+
 			const auto out = _bytes.subspan(_pos, static_cast<std::size_t>(size_));
 			_pos += static_cast<std::size_t>(size_);
 			return out;
+		}
+
+		[[nodiscard]] std::size_t remaining() const noexcept {
+			return _bytes.size() - _pos;
 		}
 
 		/** Whether `count_` elements of at least `minElement_` bytes can still fit. */
 		[[nodiscard]] bool fits(const u64 count_, const u64 minElement_) const noexcept {
 			return minElement_ == 0uLL ? true : count_ <= remaining() / minElement_;
 		}
-
-	private:
-		std::span<const u8> _bytes;
-		std::size_t _pos = 0uz;
 	};
 
 	/** Checks magic, format and fingerprint, then reads the entry count. */
