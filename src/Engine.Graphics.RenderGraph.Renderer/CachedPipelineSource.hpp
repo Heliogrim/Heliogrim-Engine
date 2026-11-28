@@ -3,6 +3,7 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Accel.Effect;
 import Engine.Accel.Pipeline;
+import Engine.Accel.Storage;
 import Engine.Accel.Lang;
 import Engine.Common;
 import Engine.Diagnostics;
@@ -12,27 +13,19 @@ import std;
 #endif
 
 namespace hg::engine::render::graph {
-	/** Interface lookup from the lowered stages of an effect, plus the pipeline readiness the renderer gates its passes on. */
-	class AccelInterfaceSource :
+	/** Interface lookup from the lowered stages of an effect; pipelines are requested from and resolved by the pipeline cache. */
+	class CachedPipelineSource final :
 		public InterfaceSource,
 		public PipelineGate,
 		public PipelineSource {
 	public:
-		using this_type = AccelInterfaceSource;
+		using this_type = CachedPipelineSource;
 
 	private:
-		struct Entry {
-			ptr<const accel::AccelerationEffect> effect = nullptr;
-			FeatureSet features {};
-			accel::FixedState state {};
-			// shortcut: stays null until the pipeline cache compiles it
-			smr<const accel::AccelerationPipeline> pipeline {};
-		};
+		ref<accel::PipelineCache> _cache;
 
-	private:
-		mutable concurrent::SpinMutex _lock;
-		// shortcut: requests only, no pipeline object, and a linear scan; the pipeline cache replaces it.
-		Vector<Entry> _entries;
+	public:
+		explicit CachedPipelineSource(ref<accel::PipelineCache> cache_);
 
 	public:
 		[[nodiscard]] Result<Vector<accel::lang::ir::InterfaceDesc>, diag::Diagnostic> interfacesOf(

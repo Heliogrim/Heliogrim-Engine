@@ -87,6 +87,7 @@ namespace hg::engine::render::graph {
 		 * @param selection_ selected branch per entry of `compiled_.switchTables()`.
 		 * @param bodies_ per position in `compiled_.passes()`; a null body (also a pass skipped under design 16.4) records the pass barriers only.
 		 * @param pipelines_ parallel to `bodies_`, handed to `PassContext::pipeline`; empty means none.
+		 * @param request_ answers `PassContext::pipelineFor`; empty means none.
 		 * @param valid_ answers `PassContext::valid`; empty means every resource is valid.
 		 * @param written_ persistent resources this frame wrote; marked written after the submit.
 		 * @returns the timeline value the submit signals.
@@ -103,7 +104,8 @@ namespace hg::engine::render::graph {
 			ResolveFn external_ = {},
 			std::span<const Backing> backings_ = {},
 			PassContext::ValidFn valid_ = {},
-			std::span<const nmpt<const accel::AccelerationPipeline>> pipelines_ = {}
+			std::span<const nmpt<const accel::AccelerationPipeline>> pipelines_ = {},
+			PassContext::RequestFn request_ = {}
 		);
 
 		/** Waits for the slot's last value, resets its pools and recycles its buffers; call before `activate/remap/grow`. */

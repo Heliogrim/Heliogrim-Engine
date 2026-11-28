@@ -13,6 +13,7 @@ import Engine.Accel.Compile;
 import Engine.Accel.Effect;
 import Engine.Accel.Lang;
 import Engine.Accel.Pipeline;
+import Engine.Accel.Storage;
 import Engine.Common;
 import Engine.Core;
 import Engine.Driver.Vulkan;
@@ -51,33 +52,6 @@ namespace hg::test::gpu {
 			text << in.rdbuf();
 			return SomeVal<String>(text.str());
 		}
-
-		/** Compiles the effect on `prepare` so the renderer finds a real pipeline. */
-		class CompilingSource final :
-			public AccelInterfaceSource {
-		public:
-			mutable std::mutex lock {};
-			std::map<u32, smr<const AccelerationPipeline>> compiled {};
-
-			[[nodiscard]] PipelineHandle prepare(ref<const PassPipelineDesc> desc_, Urgency urgency_) override {
-				const auto handle = AccelInterfaceSource::prepare(desc_, urgency_);
-				std::lock_guard guard { lock };
-				if (not compiled.contains(handle.index)) {
-					auto profile = make_smr<EffectProfile>(EffectProfile { ._name = "ibl-test-profile", ._definitions = {} });
-					auto spec = make_smr<SimpleEffectSpecification>(Vector<smr<const lang::Symbol>> {});
-					spec->setPassSpec(make_uptr<GraphicsPassSpecification>(toVkSpecification(desc_.state)));
-					auto result = makeVkAccCompiler()->compile({ .effect = desc_.effect, .profile = std::move(profile), .spec = std::move(spec) });
-					compiled[handle.index] = std::move(result.pipeline);
-				}
-				return handle;
-			}
-
-			[[nodiscard]] nmpt<const AccelerationPipeline> resolve(PipelineHandle handle_) const noexcept override {
-				std::lock_guard guard { lock };
-				const auto found = compiled.find(handle_.index);
-				return found == compiled.end() ? nullptr : found->second.get();
-			}
-		};
 
 		/* CPU mirror of brdfLut.gen.fs.asl and shared/math.asl, f32 throughout. */
 		using v3 = std::array<float, 3>;
@@ -366,7 +340,9 @@ namespace hg::test::gpu {
 		public ExecutorGpu {
 	protected:
 		BlockRegistry registry {};
-		CompilingSource source {};
+		VkPipelineBackend backend {};
+		uptr<PipelineCache> cache {};
+		uptr<CachedPipelineSource> source {};
 		const FeatureSet features { feature("sceneView") };
 		uptr<HostBuffer> readback {};
 		EffectRef lutEffect {};
@@ -374,6 +350,8 @@ namespace hg::test::gpu {
 		void SetUp() override {
 			ExecutorGpu::SetUp();
 			lutRuns = 0uL;
+			cache = make_uptr<PipelineCache>(*_scheduler, backend);
+			source = make_uptr<CachedPipelineSource>(*cache);
 			readback = make_uptr<HostBuffer>(device(), static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
 			const ShaderReader reader { readShader };
 			lutEffect = makeBrdfLutEffect(reader);
@@ -383,7 +361,8 @@ namespace hg::test::gpu {
 
 		void TearDown() override {
 			readback.reset();
-			source.compiled.clear();
+			source.reset();
+			cache.reset();
 			ExecutorGpu::TearDown();
 		}
 
@@ -403,8 +382,12 @@ namespace hg::test::gpu {
 				if (not eventually(done, 1uL)) {
 					return false;
 				}
-				if (result.rendered) {
+				if (result.rendered && result.skipped == 0uL) {
 					return true;
+				}
+				// a failed create never resolves, so waiting out the deadline would only hide it
+				if (cache->counters().failures > 0uLL) {
+					return false;
 				}
 				std::this_thread::yield();
 			}
@@ -415,7 +398,7 @@ namespace hg::test::gpu {
 	TEST_F(IblGpu, LutMatchesLegacy) {
 		BlockRegistry readbackRegistry {};
 		ASSERT_TRUE(readbackRegistry.add(make_uptr<LutReadbackBlock>(lutEffect, [this] { ++lutRuns; })).has_value());
-		GraphRenderer renderer { makeSceneShape(), readbackRegistry, GraphPolicy {}, device(), *_scheduler, source, &source };
+		GraphRenderer renderer { makeSceneShape(), readbackRegistry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
 		ImportMap imports {};
 		imports.emplace("lutReadback", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { readback->buffer.buffer }, .size = static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL }, 1uLL });
 		ASSERT_TRUE(pump(renderer, 0uLL, imports));
@@ -437,6 +420,21 @@ namespace hg::test::gpu {
 		EXPECT_LT(worst, 1e-3F);
 		EXPECT_TRUE(validation().messages().empty());
 		ASSERT_EQ(lutRuns.load(), 1uL);
+
+		// Through the cache: every pipeline is resolved by now, so the next frame skips nothing, and one pass desc means one driver create.
+		FrameResult next {};
+		std::atomic<u32> done { 0uL };
+		onFiber(
+			[&] {
+				next = renderer.frame(
+					FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, 1uLL, SwitchState {}, imports
+				);
+				++done;
+			}
+		);
+		ASSERT_TRUE(eventually(done, 1uL));
+		EXPECT_EQ(next.skipped, 0uL);
+		EXPECT_EQ(cache->counters().driverCreates, 1uL);
 	}
 
 	TEST_F(IblGpu, SkyCubeImportHasViews) {
@@ -450,7 +448,7 @@ namespace hg::test::gpu {
 	}
 
 	TEST_F(IblGpu, LutRendersOnce) {
-		GraphRenderer renderer { makeSceneShape(), registry, GraphPolicy {}, device(), *_scheduler, source, &source };
+		GraphRenderer renderer { makeSceneShape(), registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
 		for (auto i = 0; i < 4; ++i) {
 			ASSERT_TRUE(pump(renderer, static_cast<u64>(i)));
 		}
@@ -483,7 +481,7 @@ namespace hg::test::gpu {
 			).has_value()
 		);
 
-		GraphRenderer renderer { makeSceneShape(), local, GraphPolicy {}, device(), *_scheduler, source, &source };
+		GraphRenderer renderer { makeSceneShape(), local, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
 		const SkyCube skyA { device(), { 0.2F, 0.4F, 0.6F, 1.F } };
 		const SkyCube skyB { device(), { 0.6F, 0.4F, 0.2F, 1.F } };
 		const auto frameOf = [&](const u64 key_, const u64 identity_, const u64 frame_) {
@@ -504,8 +502,12 @@ namespace hg::test::gpu {
 				if (not eventually(done, 1uL)) {
 					return false;
 				}
-				if (result.rendered) {
+				if (result.rendered && result.skipped == 0uL) {
 					return true;
+				}
+				// a failed create never resolves, so waiting out the deadline would only hide it
+				if (cache->counters().failures > 0uLL) {
+					return false;
 				}
 				std::this_thread::yield();
 			}
@@ -535,7 +537,7 @@ namespace hg::test::gpu {
 		// two mips against the declared one
 		const SkyCube sky { device(), { 0.2F, 0.4F, 0.6F, 1.F }, false, SkyShape { declared.format, 2uL, 2uL } };
 
-		GraphRenderer renderer { makeSceneShape(), local, GraphPolicy {}, device(), *_scheduler, source, &source };
+		GraphRenderer renderer { makeSceneShape(), local, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
 		// the first frames only compile; the check runs once the graph is active
 		auto threw = false;
 		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
@@ -575,7 +577,7 @@ namespace hg::test::gpu {
 		const std::array<float, 4> colour { 0.2F, 0.4F, 0.6F, 1.F };
 		const SkyCube sky { device(), colour, true };
 
-		GraphRenderer renderer { makeSceneShape(), local, GraphPolicy {}, device(), *_scheduler, source, &source };
+		GraphRenderer renderer { makeSceneShape(), local, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
 		ImportMap imports {};
 		imports.emplace("skyEnvironment", ImportedResource { sky.resource, 1uLL });
 		imports.emplace("prefilterReadback", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { out.buffer.buffer }, .size = static_cast<u64>(brdfPrefilterSize) * brdfPrefilterSize * 8uLL * 6uLL }, 1uLL });

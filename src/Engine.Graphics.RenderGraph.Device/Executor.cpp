@@ -120,7 +120,8 @@ u64 Executor::execute(
 	ResolveFn external_,
 	const std::span<const Backing> backings_,
 	PassContext::ValidFn valid_,
-	const std::span<const nmpt<const accel::AccelerationPipeline>> pipelines_
+	const std::span<const nmpt<const accel::AccelerationPipeline>> pipelines_,
+	PassContext::RequestFn request_
 ) {
 	const auto& passes = compiled_.passes();
 	const auto& tables = compiled_.switchTables();
@@ -294,7 +295,10 @@ u64 Executor::execute(
 				states[i],
 				declaration.passes[passes[i].index].maxViews,
 				frame_,
-				valid_
+				valid_,
+				declaration.passes[passes[i].index].effect,
+				Specialisation { .features = compiled_.graph().features },
+				request_
 			};
 			bodies_[i]->record(context);
 		}

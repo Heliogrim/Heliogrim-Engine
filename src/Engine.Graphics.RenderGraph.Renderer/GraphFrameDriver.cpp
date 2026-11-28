@@ -1,6 +1,10 @@
 #include "GraphFrameDriver.hpp"
 
-#include "AccelInterfaceSource.hpp"
+#include "CachedPipelineSource.hpp"
+
+import Engine.Accel.Compile;
+import Engine.Accel.Storage;
+import std;
 
 using namespace hg::engine::render::graph;
 using namespace hg::engine::render;
@@ -8,7 +12,18 @@ using namespace hg::engine;
 using namespace hg;
 
 namespace {
-	[[nodiscard]] smr<FrameDriver> makeOwning(StringView name_, sptr<graphics::Device> device_, ref<Scheduler> scheduler_);
+	/** One backend and cache shared by every renderer a `makeGraphRenderers` call makes. */
+	struct SharedPipelines {
+		accel::VkPipelineBackend backend {};
+		uptr<accel::PipelineCache> cache;
+
+		explicit SharedPipelines(ref<Scheduler> scheduler_) :
+			cache(make_uptr<accel::PipelineCache>(scheduler_, backend)) {}
+
+		// the cache dtor parks on a scheduler::Signal, so it is safe on a fiber but needs the scheduler still running
+	};
+
+	[[nodiscard]] smr<FrameDriver> makeOwning(const StringView name_, sptr<graphics::Device> device_, const ref<Scheduler> scheduler_, sptr<SharedPipelines> pipelines_);
 }
 
 GraphFrameDriver::GraphFrameDriver(ref<GraphRenderer> renderer_, FeatureSet features_, Settings settings_) :
@@ -45,8 +60,9 @@ Vector<std::pair<StringView, smr<FrameDriver>>> hg::engine::render::graph::makeG
 ) {
 	// shortcut: no effect blocks are registered before the scene blocks of Tasks 14-15, so these drivers compile an empty graph
 	Vector<std::pair<StringView, smr<FrameDriver>>> result {};
+	const auto pipelines = std::make_shared<SharedPipelines>(scheduler_);
 	for (const auto name : { "Scene-Renderer"sv, "Editor-Viewport-Renderer"sv }) {
-		result.emplace_back(name, makeOwning(name, device_, scheduler_));
+		result.emplace_back(name, makeOwning(name, device_, scheduler_, pipelines));
 	}
 	return result;
 }
@@ -55,11 +71,14 @@ Vector<std::pair<StringView, smr<FrameDriver>>> hg::engine::render::graph::makeG
 
 namespace {
 	struct Owned {
+		sptr<SharedPipelines> pipelines;
 		BlockRegistry registry {};
-		AccelInterfaceSource source {};
+		CachedPipelineSource source;
 		GraphRenderer renderer;
 
-		Owned(StringView name_, sptr<graphics::Device> device_, ref<Scheduler> scheduler_) :
+		Owned(StringView name_, sptr<graphics::Device> device_, ref<Scheduler> scheduler_, sptr<SharedPipelines> pipelines_) :
+			pipelines(std::move(pipelines_)),
+			source(*pipelines->cache),
 			renderer(Shape { name_, { slot("lighting") } }, registry, GraphPolicy {}, std::move(device_), scheduler_, source, &source) {}
 	};
 
@@ -68,12 +87,17 @@ namespace {
 		private Owned,
 		public GraphFrameDriver {
 	public:
-		OwningDriver(StringView name_, sptr<graphics::Device> device_, ref<Scheduler> scheduler_) :
-			Owned(name_, std::move(device_), scheduler_),
+		OwningDriver(StringView name_, sptr<graphics::Device> device_, ref<Scheduler> scheduler_, sptr<SharedPipelines> pipelines_) :
+			Owned(name_, std::move(device_), scheduler_, std::move(pipelines_)),
 			GraphFrameDriver(renderer, FeatureSet {}, Settings {}) {}
 	};
 
-	[[nodiscard]] smr<FrameDriver> makeOwning(const StringView name_, sptr<graphics::Device> device_, const ref<Scheduler> scheduler_) {
-		return make_smr<OwningDriver>(name_, std::move(device_), scheduler_);
+	[[nodiscard]] smr<FrameDriver> makeOwning(
+		const StringView name_,
+		sptr<graphics::Device> device_,
+		const ref<Scheduler> scheduler_,
+		sptr<SharedPipelines> pipelines_
+	) {
+		return make_smr<OwningDriver>(name_, std::move(device_), scheduler_, std::move(pipelines_));
 	}
 }

@@ -169,9 +169,65 @@ namespace hg::test::gpu {
 				) {}
 		};
 
+		/** A list-backed source with no pipeline cache behind it; handles index the requests, and nothing resolves. */
+		class ListSource :
+			public InterfaceSource,
+			public PipelineGate,
+			public PipelineSource {
+		private:
+			struct Entry {
+				ptr<const engine::accel::AccelerationEffect> effect = nullptr;
+				FeatureSet features {};
+				engine::accel::FixedState state {};
+			};
+
+			mutable std::mutex _lock {};
+			std::vector<Entry> _entries {};
+
+		public:
+			[[nodiscard]] Result<Vector<engine::accel::lang::ir::InterfaceDesc>, engine::diag::Diagnostic> interfacesOf(EffectRef effect_, ref<const Specialisation>) override {
+				auto interfaces = engine::accel::describeInterfaces(*effect_);
+				const auto& stages = effect_->getStages();
+				for (auto index = 0uz; index < stages.size() && index < interfaces.size(); ++index) {
+					const auto intermediate = stages[index]->getIntermediate();
+					if (intermediate != nullptr && intermediate->ir != nullptr && intermediate->interface.entries.empty()) {
+						interfaces[index] = engine::accel::lang::ir::describeInterface(*intermediate->ir);
+					}
+				}
+				return Expected<Vector<engine::accel::lang::ir::InterfaceDesc>> { std::move(interfaces) };
+			}
+
+			[[nodiscard]] Vector<String> materialBindingIds(EffectRef) override {
+				return {};
+			}
+
+			[[nodiscard]] PipelineHandle prepare(ref<const PassPipelineDesc> desc_, Urgency) override {
+				std::lock_guard guard { _lock };
+				const auto found = std::ranges::find_if(
+					_entries,
+					[&](const Entry& entry_) {
+						return entry_.effect == desc_.effect.get() && entry_.features == desc_.specialisation.features && entry_.state == desc_.state;
+					}
+				);
+				if (found != _entries.end()) {
+					return PipelineHandle { static_cast<u32>(found - _entries.begin()) };
+				}
+				_entries.push_back(Entry { desc_.effect.get(), desc_.specialisation.features, desc_.state });
+				return PipelineHandle { static_cast<u32>(_entries.size() - 1uz) };
+			}
+
+			[[nodiscard]] u64 driverCreates() const noexcept override {
+				return 0uLL;
+			}
+
+			[[nodiscard]] nmpt<const engine::accel::AccelerationPipeline> resolve(PipelineHandle) const noexcept override {
+				return nullptr;
+			}
+		};
+
 		/** Keeps the pipelines unresolved while `held` is set, as a slow background step would. */
 		class HeldPipelines final :
-			public AccelInterfaceSource {
+			public ListSource {
 		public:
 			std::atomic<bool> held { true };
 			/* only compiles call `prepare`; a frame that did would be compiling on the render tick */
@@ -182,7 +238,7 @@ namespace hg::test::gpu {
 			[[nodiscard]] PipelineHandle prepare(ref<const PassPipelineDesc> desc_, Urgency urgency_) override {
 				++prepares;
 				last = desc_.specialisation;
-				return AccelInterfaceSource::prepare(desc_, urgency_);
+				return ListSource::prepare(desc_, urgency_);
 			}
 
 			[[nodiscard]] u64 driverCreates() const noexcept override {
@@ -196,7 +252,7 @@ namespace hg::test::gpu {
 
 		/** Captures every description a compile hands to the gate. */
 		class DescSource final :
-			public AccelInterfaceSource {
+			public ListSource {
 		public:
 			std::mutex lock {};
 			std::vector<PassPipelineDesc> descs {};
@@ -206,7 +262,7 @@ namespace hg::test::gpu {
 					std::lock_guard guard { lock };
 					descs.push_back(desc_);
 				}
-				return AccelInterfaceSource::prepare(desc_, urgency_);
+				return ListSource::prepare(desc_, urgency_);
 			}
 		};
 
@@ -426,18 +482,6 @@ namespace hg::test::gpu {
 			return false;
 		}
 	};
-
-	TEST(AccelInterfaceSourceTest, PrepareKeysOnTheWholeDesc) {
-		AccelInterfaceSource source {};
-		const auto effect = EffectBlock2::makeEffect();
-		PassPipelineDesc desc { effect, Specialisation {}, engine::accel::FixedState {} };
-		PassPipelineDesc masked = desc;
-		masked.state.viewMask = 0x3FuL;
-
-		const auto first = source.prepare(desc, Urgency::ePrewarm);
-		EXPECT_EQ(source.prepare(desc, Urgency::ePrewarm), first);
-		EXPECT_NE(source.prepare(masked, Urgency::ePrewarm), first);
-	}
 
 	TEST_F(GraphRendererGpu, SettingChangeSwapsAtFrameBoundary) {
 		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
