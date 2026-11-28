@@ -96,6 +96,22 @@ namespace {
 				writeString(out_, id);
 			}
 		}
+
+		writeLe(out_, artifact_.vertexInput.stride);
+		writeLe(out_, artifact_.vertexInput.rate);
+		writeLe(out_, static_cast<u32>(artifact_.vertexInput.attributes.size()));
+		for (const auto& attribute : artifact_.vertexInput.attributes) {
+			writeString(out_, attribute.id);
+			writeLe(out_, attribute.location);
+			writeLe(out_, attribute.offset);
+			writeLe(out_, attribute.format);
+		}
+
+		writeLe(out_, static_cast<u32>(artifact_.specConstants.size()));
+		for (const auto& record : artifact_.specConstants) {
+			writeString(out_, record.id);
+			writeLe(out_, record.constantId);
+		}
 	}
 
 	/* ---- payload reader: every count is checked against the remaining bytes before it sizes anything ---- */
@@ -258,7 +274,35 @@ namespace {
 			}
 		}
 
-		return in.remaining() == 0uz;
+		if (not in.read(out_.vertexInput.stride) || not in.read(out_.vertexInput.rate)) {
+			return false;
+		}
+		/* id, location, offset, format */
+		if (not readCount(in, count, 16uLL) || count > maxVertexAttributes) {
+			return false;
+		}
+		out_.vertexInput.attributes.reserve(count);
+		for (u32 i = 0uL; i < count; ++i) {
+			auto& attribute = out_.vertexInput.attributes.emplace_back();
+			if (not readString(in, attribute.id) || not in.read(attribute.location) || not in.read(attribute.offset) ||
+				not in.read(attribute.format)) {
+				return false;
+			}
+		}
+
+		/* id, constantId */
+		if (not readCount(in, count, 8uLL)) {
+			return false;
+		}
+		out_.specConstants.reserve(count);
+		for (u32 i = 0uL; i < count; ++i) {
+			auto& record = out_.specConstants.emplace_back();
+			if (not readString(in, record.id) || not in.read(record.constantId)) {
+				return false;
+			}
+		}
+
+		return in.remaining() == 0uz && isValidArtifact(out_);
 	}
 
 	[[nodiscard]] Vector<u8> keyBytesOf(ref<const lang::ir::PipelineKey> key_) {
