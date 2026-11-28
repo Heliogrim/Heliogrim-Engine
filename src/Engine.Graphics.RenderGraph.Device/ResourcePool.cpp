@@ -17,7 +17,7 @@ DeviceBlockSource::~DeviceBlockSource() {
 }
 
 Opt<DeviceBlock> DeviceBlockSource::allocate(const u64 size_, const u64 alignment_, const u32 memoryTypeBits_) {
-	uptr<memory::AllocatedMemory> memory {};
+	auto memory = uptr<memory::AllocatedMemory> {};
 	const auto result = _device->allocator()->allocate(
 		memory::MemoryLayout { alignment_, MemoryProperty::eDeviceLocal, memoryTypeBits_ },
 		size_,
@@ -27,7 +27,7 @@ Opt<DeviceBlock> DeviceBlockSource::allocate(const u64 size_, const u64 alignmen
 		return None;
 	}
 
-	const DeviceBlock block { _next++, memory->vkMemory, size_, memory->offset };
+	const auto block = DeviceBlock { _next++, memory->vkMemory, size_, memory->offset };
 	_live.emplace(block.token, std::move(memory));
 	++_allocations;
 	return SomeVal<DeviceBlock>(block);
@@ -38,6 +38,7 @@ void DeviceBlockSource::free(const DeviceBlock block_) {
 	if (found == _live.end()) {
 		return;
 	}
+
 	auto memory = std::move(found->second);
 	_live.erase(found);
 	_device->allocator()->free(std::move(memory));
@@ -71,6 +72,7 @@ Opt<HeapBlockRef> ResourcePool::acquireBlock(const u64 size_, const u64 alignmen
 		evict(sizeClass);
 		block = _source.allocate(sizeClass, alignment_, memoryTypeBits_);
 	}
+
 	if (not block.has_value()) {
 		return None;
 	}
@@ -101,29 +103,34 @@ void ResourcePool::tick(const u64 frame_) {
 }
 
 u64 ResourcePool::evict(const u64 bytes_) {
-	u64 freed = 0uLL;
+	auto freed = 0uLL;
 	while (freed < bytes_) {
-		Opt<std::size_t> pick = None;
+		auto pick = Opt<std::size_t> { None };
 		for (auto idx = 0uz; idx < _entries.size(); ++idx) {
 			const auto& entry = _entries[idx];
 			if (entry.inUse) {
 				continue;
 			}
+
 			if (not pick.has_value()) {
 				pick = idx;
 				continue;
 			}
+
 			const auto& best = _entries[*pick];
 			if (std::tie(entry.switchedOff, best.lastUsed) > std::tie(best.switchedOff, entry.lastUsed)) {
 				pick = idx;
 			}
 		}
+
 		if (not pick.has_value()) {
 			break;
 		}
+
 		freed += _entries[*pick].block.size;
 		drop(*pick);
 	}
+
 	return freed;
 }
 

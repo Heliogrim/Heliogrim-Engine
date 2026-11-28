@@ -12,7 +12,7 @@ namespace {
 }
 
 u64 hg::engine::render::graph::descriptionHash(ref<const ResourceDesc> desc_) noexcept {
-	u64 seed = desc_.index();
+	auto seed = static_cast<u64>(desc_.index());
 	if (const auto* image = std::get_if<ImageDesc>(&desc_)) {
 		hash::hash_combine(seed, static_cast<u64>(image->format));
 		hash::hash_combine(seed, static_cast<u64>(image->extent.mode));
@@ -84,11 +84,13 @@ ptr<const PersistentResource> PersistentStore::acquire(
 	if ((scope_ == deviceScope || isIdentityScope(scope_)) && isTargetRelative(desc_)) {
 		throw std::logic_error("A target-relative persistent resource needs a target scope.");
 	}
+
 	concurrent::SpinLock guard { _lock };
 	const auto found = slot(name_, scope_, desc_, target_);
 	if (found != nullptr && isIdentityScope(scope_)) {
 		found->lastUsed = frame_;
 	}
+
 	return found;
 }
 
@@ -173,10 +175,10 @@ PersistentStore::History PersistentStore::history(
 	/* the older slot is written next and the newer one is read, so a frame that wrote nothing leaves the ring as it was */
 	const auto a = slot(name_, historyScope(targetKey_, 0uLL), desc_, target_);
 	const auto b = slot(name_, historyScope(targetKey_, 1uLL), desc_, target_);
-	const bool aNewer = a != nullptr && b != nullptr && a->writtenAt > b->writtenAt;
+	const auto aNewer = a != nullptr && b != nullptr && a->writtenAt > b->writtenAt;
 	const auto write = aNewer ? b : a;
 	const auto read = aNewer ? a : b;
-	const bool valid = read != nullptr && read->written;
+	const auto valid = read != nullptr && read->written;
 	return History { write, read, valid };
 }
 
@@ -203,6 +205,7 @@ ptr<PersistentResource> PersistentStore::slot(
 	} else if (const auto* buffer = std::get_if<BufferDesc>(&desc_)) {
 		hash::hash_combine(hash, resolve(buffer->size, _sizes.countOf(buffer->size, target_)));
 	}
+
 	const auto key = std::tuple { String { name_ }, scope_, hash };
 	if (const auto found = _entries.find(key); found != _entries.end()) {
 		return found->second.get();
@@ -229,13 +232,14 @@ ptr<PersistentResource> PersistentStore::slot(
 	if (need.size == 0uLL) {
 		return nullptr;
 	}
+
 	auto block = _pool.acquireBlock(need.size, need.alignment, need.memoryTypeBits);
 	if (not block.has_value()) {
 		return nullptr;
 	}
 
-	const u64 bindOffset = block->block.offset;
-	DeviceResource resource {};
+	const auto bindOffset = block->block.offset;
+	auto resource = DeviceResource {};
 	try {
 		resource = _sizes.create(desc_, target_);
 		if (resource.image) {
@@ -263,7 +267,7 @@ ptr<PersistentResource> PersistentStore::slot(
 
 namespace {
 	[[nodiscard]] u64 historyScope(const u64 targetKey_, const u64 slot_) noexcept {
-		u64 scope = targetKey_;
+		auto scope = targetKey_;
 		hash::hash_combine(scope, slot_);
 		// bits 62 and 63 set: a raw hash could read as `deviceScope` or an identity scope and be evicted as one
 		return scope | 3uLL << 62uLL;

@@ -53,7 +53,7 @@ namespace hg::engine::render::graph {
 		Vector<Opt<HeapBlockRef>> _blocks;
 		DenseMap<ResourceHandle, DeviceResource, ResourceHandleHash> _resources;
 		/* destroyed before the image they view */
-		std::map<u32, uptr<ViewCache>> _views;
+		DenseMap<u32, uptr<ViewCache>> _views;
 
 	public:
 		/**
