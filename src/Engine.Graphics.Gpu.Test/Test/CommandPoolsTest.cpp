@@ -7,8 +7,8 @@
 #include "../Harness/GpuTest.hpp"
 #include "../Harness/HostBuffer.hpp"
 
-import Engine.Accel.Pipeline;
 import Engine.Accel.Command;
+import Engine.Accel.Pipeline;
 import Engine.Common;
 import Engine.Core;
 import Engine.Driver.Vulkan;
@@ -173,7 +173,8 @@ TEST_F(CommandPoolsGpu, PassBodyRecordsThroughTranslatorOverload) {
 	FrameState state { device(), resources, compiled, [](StringView) { return 0uLL; }, target };
 
 	engine::render::cmd::RenderCommandBuffer commands {};
-	PassContext context { state, commands, nullptr, 0uLL };
+	const engine::accel::FixedState fixed {};
+	PassContext context { state, commands, nullptr, fixed, 0uL, 0uLL };
 	FillBody body { storage.buffer.buffer };
 	commands.begin();
 	body.record(context);
