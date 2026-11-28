@@ -83,8 +83,8 @@ Opt<ref<const theming::ThemeProvisioner>> Window::cachedUpdateNearestProvisioner
 
 void Window::setTitleBar(sptr<Widget> titleBar_) {
 
-	titleBar_->setParent(shared_from_this());
 	_children.getChild<0>()->setParent(nullptr);
+	titleBar_->setParent(shared_from_this());
 	_children.setChild<0>(titleBar_);
 
 	markAsPending(true, true);
@@ -92,8 +92,8 @@ void Window::setTitleBar(sptr<Widget> titleBar_) {
 
 void Window::setContent(sptr<Widget> content_) {
 
-	content_->setParent(shared_from_this());
 	_children.getChild<1>()->setParent(nullptr);
+	content_->setParent(shared_from_this());
 	_children.setChild<1>(content_);
 
 	markAsPending(true, true);
