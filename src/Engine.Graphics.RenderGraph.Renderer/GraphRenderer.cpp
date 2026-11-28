@@ -258,6 +258,26 @@ FrameResult GraphRenderer::frame(
 			if (found == imports_.end()) {
 				throw std::invalid_argument(std::format("Render graph import '{}' is not supplied.", resource.name));
 			}
+			// shortcut: extent and usage of imports are not checked (DeviceResource carries neither); upgrade when imports carry their desc
+			const auto* declared = std::get_if<ImageDesc>(&resource.desc);
+			const auto* views = found->second.resource.views;
+			if (declared != nullptr && views != nullptr) {
+				const auto mismatch = [&](const StringView field_) {
+					throw std::invalid_argument(std::format("Render graph import '{}' does not match its declared {}.", resource.name, field_));
+				};
+				if (views->format() != declared->format) {
+					mismatch("format");
+				}
+				if (views->layers() != declared->layers) {
+					mismatch("layers");
+				}
+				if (views->mips() != declared->mips) {
+					mismatch("mips");
+				}
+				if (views->cube() != declared->cube) {
+					mismatch("cube flag");
+				}
+			}
 			external.emplace(static_cast<u32>(index), found->second.resource);
 		}
 	}

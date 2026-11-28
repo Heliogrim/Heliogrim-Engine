@@ -36,16 +36,21 @@ BrdfIblBlock::BrdfIblBlock(
 	EffectRef prefilterEffect_,
 	EffectRef irradianceEffect_,
 	BrdfCubePass::OnRecord onPrefilter_,
-	BrdfCubePass::OnRecord onIrradiance_
+	BrdfCubePass::OnRecord onIrradiance_,
+	SkyShape sky_
 ) :
 	_lutEffect(std::move(lutEffect_)),
 	_onRecord(std::move(onRecord_)),
 	_prefilterEffect(std::move(prefilterEffect_)),
 	_irradianceEffect(std::move(irradianceEffect_)),
 	_onPrefilter(std::move(onPrefilter_)),
-	_onIrradiance(std::move(onIrradiance_)) {
+	_onIrradiance(std::move(onIrradiance_)),
+	_sky(sky_) {
 	if (_lutEffect == nullptr) {
 		throw std::invalid_argument("BrdfIblBlock requires a lut effect.");
+	}
+	if (_prefilterEffect != nullptr && _irradianceEffect != nullptr && (_sky.format == vk::Format::eUndefined || _sky.edge == 0uL || _sky.mips == 0uL)) {
+		throw std::invalid_argument("BrdfIblBlock requires a sky shape with prefilter and irradiance effects.");
 	}
 }
 
@@ -76,7 +81,7 @@ void BrdfIblBlock::declare(ref<BlockBuilder> builder_) const {
 	};
 
 	// The sky is owned by the scene view; its identity decides when the outputs are stale.
-	const auto sky = builder_.import("skyEnvironment", cubeOf(1, 1, vk::Format::eR16G16B16A16Sfloat), resting);
+	const auto sky = builder_.import("skyEnvironment", cubeOf(_sky.edge, _sky.mips, _sky.format), resting);
 	const auto prefilter = builder_.resource(
 		"brdfPrefilter", cubeOf(brdfPrefilterSize, brdfPrefilterMips, vk::Format::eR16G16B16A16Sfloat), Lifetime::ePersistent, Unwritten::eClear, resting
 	);

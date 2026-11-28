@@ -296,22 +296,24 @@ namespace hg::test::gpu {
 			}
 		};
 
-		/** A sampled 1px cube (the size of the skyEnvironment import desc) filled with one colour, in shader-read layout; owns image, memory and views. */
+		/** A sampled cube of the given shape (1px, 1 mip by default) filled with one colour, in shader-read layout; owns image, memory and views. */
 		struct SkyCube {
 			/** `distinct_` fills face i with `faceColour(colour_, i)` instead of `colour_`. */
 			static std::array<float, 4> faceColour(const std::array<float, 4> base_, const u32 face_) {
 				return { base_[0] + 0.1F * static_cast<float>(face_), base_[1] - 0.05F * static_cast<float>(face_), base_[2] + 0.05F * static_cast<float>(face_ % 3uL), 1.F };
 			}
 
-			SkyCube(ref<const sptr<graphics::Device>> device_, const std::array<float, 4> colour_, const bool distinct_ = false) :
+			SkyCube(ref<const sptr<graphics::Device>> device_, const std::array<float, 4> colour_, const bool distinct_ = false, const SkyShape shape_ = SkyShape { vk::Format::eR16G16B16A16Sfloat, 1uL, 1uL }) :
+				shape(shape_),
 				device(device_),
 				blocks(device_),
 				sizes(device_, [](StringView) { return 0uLL; }) {
+				target = TargetExtent { .extent = math::uivec3 { shape.edge, shape.edge, 1 } };
 				const ResourceDesc desc = ImageDesc {
-					.format = vk::Format::eR16G16B16A16Sfloat,
-					.extent = ExtentRule { .mode = ExtentRule::Mode::eFixed, .fixed = math::uivec3 { 1, 1, 1 }, .scale = 1.F },
+					.format = shape.format,
+					.extent = ExtentRule { .mode = ExtentRule::Mode::eFixed, .fixed = math::uivec3 { shape.edge, shape.edge, 1 }, .scale = 1.F },
 					.layers = 6,
-					.mips = 1,
+					.mips = shape.mips,
 					.samples = vk::SampleCountFlagBits::e1,
 					.clear = None,
 					.cube = true
@@ -331,7 +333,7 @@ namespace hg::test::gpu {
 				pool.setup();
 				auto cmd = pool.make();
 				cmd.begin();
-				const auto range = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, 1uL, 0uL, 6uL };
+				const auto range = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, shape.mips, 0uL, 6uL };
 				const auto transition = [&](const vk::ImageLayout from_, const vk::ImageLayout to_, const vk::AccessFlags2 srcAccess_, const vk::AccessFlags2 dstAccess_) {
 					const auto barrier = vk::ImageMemoryBarrier2 {
 						vk::PipelineStageFlagBits2::eAllCommands, srcAccess_, vk::PipelineStageFlagBits2::eAllCommands, dstAccess_,
@@ -342,7 +344,7 @@ namespace hg::test::gpu {
 				transition(vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal, {}, vk::AccessFlagBits2::eTransferWrite);
 				for (auto face = 0uL; face < 6uL; ++face) {
 					const vk::ClearColorValue colour { distinct_ ? faceColour(colour_, face) : colour_ };
-					const auto faceRange = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, 1uL, face, 1uL };
+					const auto faceRange = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, shape.mips, face, 1uL };
 					cmd.vkCommandBuffer().clearColorImage(resource.image, vk::ImageLayout::eTransferDstOptimal, &colour, 1uL, &faceRange);
 				}
 				transition(
@@ -364,10 +366,11 @@ namespace hg::test::gpu {
 				blocks.free(*block);
 			}
 
+			SkyShape shape;
 			sptr<graphics::Device> device;
 			DeviceBlockSource blocks;
 			DeviceSizeQuery sizes;
-			TargetExtent target { .extent = math::uivec3 { 1, 1, 1 } };
+			TargetExtent target {};
 			Opt<DeviceBlock> block {};
 			DeviceResource resource {};
 			uptr<ViewCache> views {};
@@ -497,7 +500,8 @@ namespace hg::test::gpu {
 					prefilterEffect,
 					irradianceEffect,
 					[&prefilter] { ++prefilter; },
-					[&irradiance] { ++irradiance; }
+					[&irradiance] { ++irradiance; },
+					SkyShape { vk::Format::eR16G16B16A16Sfloat, 1uL, 1uL }
 				)
 			).has_value()
 		);
@@ -539,6 +543,52 @@ namespace hg::test::gpu {
 		EXPECT_EQ(lut.load(), 1uL);
 		EXPECT_EQ(prefilter.load(), 2uL);
 		EXPECT_EQ(irradiance.load(), 2uL);
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	TEST_F(IblGpu, MismatchedSkyImportThrows) {
+		const ShaderReader reader { readShader };
+		const auto prefilterEffect = makeBrdfPrefilterEffect(reader);
+		const auto irradianceEffect = makeBrdfIrradianceEffect(reader);
+		source.formats[prefilterEffect.get()] = vk::Format::eR16G16B16A16Sfloat;
+		source.formats[irradianceEffect.get()] = vk::Format::eR32G32B32A32Sfloat;
+		source.viewMasks[prefilterEffect.get()] = 0x3FuL;
+		source.viewMasks[irradianceEffect.get()] = 0x3FuL;
+		BlockRegistry local {};
+		const auto declared = SkyShape { vk::Format::eR16G16B16A16Sfloat, 1uL, 1uL };
+		ASSERT_TRUE(
+			local.add(make_uptr<BrdfIblBlock>(makeBrdfLutEffect(reader), BrdfLutPass::OnRecord {}, prefilterEffect, irradianceEffect, BrdfCubePass::OnRecord {}, BrdfCubePass::OnRecord {}, declared)).has_value()
+		);
+		// two mips against the declared one
+		const SkyCube sky { device(), { 0.2F, 0.4F, 0.6F, 1.F }, false, SkyShape { declared.format, 2uL, 2uL } };
+
+		GraphRenderer renderer { makeSceneShape(), local, GraphPolicy {}, device(), *_scheduler, source, &source };
+		// the first frames only compile; the check runs once the graph is active
+		auto threw = false;
+		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+		for (auto frame = 0uLL; not threw && std::chrono::steady_clock::now() < deadline; ++frame) {
+			std::atomic<u32> done { 0uL };
+			std::atomic<bool> caught { false };
+			onFiber(
+				[&] {
+					try {
+						ImportMap imports;
+						imports.emplace("skyEnvironment", ImportedResource { sky.resource, 1uLL });
+						std::ignore = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame, SwitchState {}, std::move(imports));
+					} catch (const std::invalid_argument&) {
+						caught = true;
+					}
+					++done;
+				}
+			);
+			if (not eventually(done, 1uL)) {
+				break;
+			}
+			threw = caught.load();
+			std::this_thread::yield();
+		}
+		EXPECT_TRUE(threw);
+		device()->vkDevice().waitIdle();
 		EXPECT_TRUE(validation().messages().empty());
 	}
 

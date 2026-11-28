@@ -41,6 +41,14 @@ namespace hg::engine::render::graph {
 	public:
 		/** The handle of `view_` is ignored; the cache belongs to one image. */
 		[[nodiscard]] vk::ImageView get(ref<const ResourceView> view_);
+
+		[[nodiscard]] vk::Format format() const noexcept { return _format; }
+
+		[[nodiscard]] u32 layers() const noexcept { return _layers; }
+
+		[[nodiscard]] u32 mips() const noexcept { return _mips; }
+
+		[[nodiscard]] bool cube() const noexcept { return _cube; }
 	};
 
 	struct DeviceResource {
