@@ -259,13 +259,18 @@ void PipelineCache::run(ref<Entry> entry_) {
 	smr<const AccelerationPipeline> created;
 	ptr<const PipelineArtifact> hit = nullptr;
 	PipelineArtifact capture {};
+	CreationFeedback feedback {};
 	if (create) {
 		hit = _artifacts.find(entry_.key.shaders);
 		const auto began = std::chrono::steady_clock::now();
 		created = _backend.create(
-			BackendRequest { .effect = entry_.effect, .state = entry_.key.state, .hit = hit, .capture = std::addressof(capture) }
+			BackendRequest { .effect = entry_.effect, .state = entry_.key.state, .hit = hit, .capture = std::addressof(capture), .feedback = std::addressof(feedback) }
 		);
 		createMicros = microsSince(began);
+		// the driver's own measure excludes our wall-clock overhead (shader modules, layouts)
+		if (feedback.valid) {
+			createMicros = feedback.micros;
+		}
 	}
 
 	const auto ok = created != nullptr;
@@ -294,6 +299,10 @@ void PipelineCache::run(ref<Entry> entry_) {
 
 			if (hitUsed) {
 				++_counters.hitsT1a;
+			}
+			/* T1b counts independently of T1a: a T1a hit may also be a driver hit */
+			if (feedback.driverCacheHit) {
+				++_counters.hitsT1bDriver;
 			}
 
 			if (ok) {

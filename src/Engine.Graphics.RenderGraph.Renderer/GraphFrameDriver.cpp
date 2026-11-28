@@ -22,6 +22,12 @@ namespace {
 		explicit SharedPipelines(ref<Scheduler> scheduler_) :
 			cache(make_uptr<accel::PipelineCache>(scheduler_, backend, artifacts)) {}
 
+		~SharedPipelines() {
+			// the cache dtor drains in-flight compiles; only then may the driver cache go
+			cache.reset();
+			backend.release();
+		}
+
 		// the cache dtor parks on a scheduler::Signal, so it is safe on a fiber but needs the scheduler still running
 	};
 

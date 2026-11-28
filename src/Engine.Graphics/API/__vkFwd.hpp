@@ -52,6 +52,7 @@ typedef struct VkDescriptorSet_T* VkDescriptorSet;
 typedef struct VkDescriptorPool_T* VkDescriptorPool;
 typedef struct VkPipelineLayout_T* VkPipelineLayout;
 typedef struct VkPipeline_T* VkPipeline;
+typedef struct VkPipelineCache_T* VkPipelineCache;
 typedef struct VkRenderPass_T* VkRenderPass;
 typedef struct VkSurfaceKHR_T* VkSurfaceKHR;
 
@@ -176,6 +177,8 @@ namespace hg::_ {
 	using VkDescriptorSet = ::VkDescriptorSet;
 
 	/**/
+
+	using VkPipelineCache = ::VkPipelineCache;
 
 	using VkGraphicsPipelineLayout = ::VkPipelineLayout;
 	using VkGraphicsPipeline = ::VkPipeline;

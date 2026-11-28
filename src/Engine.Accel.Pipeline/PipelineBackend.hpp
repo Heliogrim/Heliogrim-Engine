@@ -1,16 +1,23 @@
 #pragma once
 
+#include "AccelerationPipeline.hpp"
+#include "PipelineArtifact.hpp"
+
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Accel.Effect;
 import Engine.Accel.Lang;
 import Engine.Common;
 #endif
 
-#include "AccelerationPipeline.hpp"
-#include "FixedState.hpp"
-#include "PipelineArtifact.hpp"
-
 namespace hg::engine::accel {
+	/** What the driver reported for one pipeline creation; only meaningful when `valid`. */
+	struct CreationFeedback {
+		/** the driver reported feedback for this creation */
+		bool valid = false;
+		u64 micros = 0uLL;
+		bool driverCacheHit = false;
+	};
+
 	/** What one driver pipeline is created from: the effect, the fixed state and the tier to compile at. */
 	struct BackendRequest {
 		smr<const AccelerationEffect> effect;
@@ -20,6 +27,8 @@ namespace hg::engine::accel {
 		ptr<const PipelineArtifact> hit = nullptr;
 		/** filled by a full compile when the artifact is complete, else left empty */
 		ptr<PipelineArtifact> capture = nullptr;
+		/** filled by a backend that can measure the creation, else left untouched */
+		ptr<CreationFeedback> feedback = nullptr;
 	};
 
 	/**

@@ -62,8 +62,10 @@ namespace hg::test::gpu {
 			explicit MaskBody(const ResourceHandle target_) :
 				target(target_) {}
 
+		public:
 			ResourceHandle target;
 
+		public:
 			void record(ref<PassContext> context_) override {
 				const auto mask = wantMask.load();
 				const auto pipeline = context_.pipelineFor(mask);
@@ -91,11 +93,13 @@ namespace hg::test::gpu {
 		class RecordTimeBlock final :
 			public EffectBlock {
 		public:
-			EffectRef effect;
-
 			explicit RecordTimeBlock(EffectRef effect_) :
 				effect(std::move(effect_)) {}
 
+		public:
+			EffectRef effect;
+
+		public:
 			[[nodiscard]] StringView name() const noexcept override {
 				return "record-time";
 			}
@@ -133,6 +137,7 @@ namespace hg::test::gpu {
 		uptr<PipelineCache> cache {};
 		uptr<CachedPipelineSource> source {};
 
+	protected:
 		void SetUp() override {
 			ExecutorGpu::SetUp();
 			cache = make_uptr<PipelineCache>(*_scheduler, backend, artifacts);
@@ -142,9 +147,11 @@ namespace hg::test::gpu {
 		void TearDown() override {
 			source.reset();
 			cache.reset();
+			backend.release();
 			ExecutorGpu::TearDown();
 		}
 
+	protected:
 		/** Renders frames until the body has drawn; the pipeline arrives asynchronously, so early frames record nothing. */
 		bool drawUntil(ref<GraphRenderer> renderer_, ref<u64> frame_) {
 			const FeatureSet features { feature("sceneView") };
@@ -165,11 +172,14 @@ namespace hg::test::gpu {
 				if (not eventually(done, 1uL)) {
 					return false;
 				}
+
 				if (drawn) {
 					return true;
 				}
+
 				std::this_thread::yield();
 			}
+
 			return false;
 		}
 	};
@@ -199,6 +209,9 @@ namespace hg::test::gpu {
 		EXPECT_NE(first, second);
 		EXPECT_EQ(cache->counters().driverCreates, createdAfterFirst + 1uL);
 		EXPECT_EQ(cache->counters().driverCreates, 2uL);
-		EXPECT_TRUE(validation().messages().empty());
+
+		String joined {};
+		for (const auto& m : validation().messages()) { joined.append(m).append(" | "); }
+		EXPECT_TRUE(validation().messages().empty()) << joined;
 	}
 }

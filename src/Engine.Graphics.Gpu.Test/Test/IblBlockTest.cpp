@@ -364,6 +364,7 @@ namespace hg::test::gpu {
 			readback.reset();
 			source.reset();
 			cache.reset();
+			backend.release();
 			ExecutorGpu::TearDown();
 		}
 

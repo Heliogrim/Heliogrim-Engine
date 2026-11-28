@@ -12,6 +12,10 @@ import std;
 using namespace hg::engine::accel;
 using namespace hg;
 
+namespace {
+	[[nodiscard]] bool usable(ref<const PipelineArtifact> artifact_);
+}
+
 EffectCompiler::EffectCompiler() noexcept = default;
 
 EffectCompiler::EffectCompiler(
@@ -25,25 +29,17 @@ EffectCompiler::EffectCompiler(
 
 EffectCompiler::~EffectCompiler() noexcept = default;
 
-namespace {
-	/** The directory is user-writable and drivers do not validate: check every stored stage at every tier (the cache never builds at eDev). */
-	[[nodiscard]] bool usable(ref<const PipelineArtifact> artifact_) {
-		if (not isValidArtifact(artifact_)) {
-			return false;
-		}
-		for (const auto& stage : artifact_.stages) {
-			if (not lang::ir::spirv::validate(std::span<const u32> { stage.data(), stage.size() }, "stored-artifact").empty()) {
-				return false;
-			}
-		}
-		return true;
-	}
+EffectCompileResult EffectCompiler::compile(
+	mref<EffectCompileRequest> request_
+) const {
+	return compile(std::move(request_), nullptr, nullptr, nullptr);
 }
 
 EffectCompileResult EffectCompiler::compile(
 	mref<EffectCompileRequest> request_,
 	ptr<const PipelineArtifact> hit_,
-	ptr<PipelineArtifact> capture_
+	ptr<PipelineArtifact> capture_,
+	ptr<CreationFeedback> feedback_
 ) const {
 
 	/* Assure request data to be present */
@@ -93,7 +89,8 @@ EffectCompileResult EffectCompiler::compile(
 			if (hitPass == nullptr) {
 				return { .flag = EffectCompileResultFlag::eFailed };
 			}
-			if (auto pipeline = _passCompiler->compile(request_.spec, std::move(hitPass), *hit_)) {
+
+			if (auto pipeline = _passCompiler->compile(request_.spec, std::move(hitPass), *hit_, feedback_)) {
 				return {
 					.flag = EffectCompileResultFlag::eCompiled,
 					.alias = std::move(aliasing),
@@ -101,6 +98,7 @@ EffectCompileResult EffectCompiler::compile(
 				};
 			}
 		}
+
 		Logger::warn("Stored pipeline artifact could not be built; composing in full.");
 	}
 
@@ -147,7 +145,8 @@ EffectCompileResult EffectCompiler::compile(
 
 	/* Finalize acceleration pipeline from the artifact */
 
-	auto pipeline = _passCompiler->compile(request_.spec, std::move(pass), artifact.value());
+	auto pipeline = _passCompiler->compile(request_.spec, std::move(pass), artifact.value(), feedback_);
+
 	if (not pipeline) {
 		return { .flag = EffectCompileResultFlag::eFailed };
 	}
@@ -163,8 +162,21 @@ EffectCompileResult EffectCompiler::compile(
 	};
 }
 
-EffectCompileResult EffectCompiler::compile(
-	mref<EffectCompileRequest> request_
-) const {
-	return compile(std::move(request_), nullptr, nullptr);
+/**/
+
+namespace {
+	/** The directory is user-writable and drivers do not validate: check every stored stage at every tier (the cache never builds at eDev). */
+	[[nodiscard]] bool usable(ref<const PipelineArtifact> artifact_) {
+		if (not isValidArtifact(artifact_)) {
+			return false;
+		}
+
+		for (const auto& stage : artifact_.stages) {
+			if (not lang::ir::spirv::validate(std::span<const u32> { stage.data(), stage.size() }, "stored-artifact").empty()) {
+				return false;
+			}
+		}
+
+		return true;
+	}
 }
