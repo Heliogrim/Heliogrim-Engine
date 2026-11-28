@@ -33,6 +33,8 @@ namespace hg::engine::accel {
 		::vk::Format depthFormat = ::vk::Format::eUndefined;
 		::vk::Format stencilFormat = ::vk::Format::eUndefined;
 		::vk::SampleCountFlagBits samples = ::vk::SampleCountFlagBits::e1;
+		/** Multiview: bit i renders view i; 0 = no multiview. */
+		u32 viewMask = 0uL;
 	};
 
 	struct GraphicsPassSpecification {
