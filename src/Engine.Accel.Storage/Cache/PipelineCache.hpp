@@ -54,8 +54,15 @@ namespace hg::engine::accel {
 
 		[[nodiscard]] CacheCounters counters() const noexcept;
 
+		/** Makes every compile task wait for `loaded_` (T1a and driver cache load) before its first lookup; the frame never waits.
+		 *  Call before the first `request`, once. A failed future is treated as loaded: the cache then starts cold. */
+		void attachLoad(Future<void> loaded_);
+
 	private:
 		struct Entry;
+
+		/** Parks the calling compile task until the attached load finished; an atomic check afterwards. */
+		void awaitLoaded();
 
 		/** Identity of a request before the shader key is known: effect, fixed state, features. */
 		struct PreKey {
@@ -101,6 +108,12 @@ namespace hg::engine::accel {
 		// shortcut: percentiles cover the last 256 creates only, raise the ring if a longer window is needed
 		std::array<u64, 256uz> _createMicros {};
 		size_t _createTotal = 0uz;
+
+		std::optional<Future<void>> _load;
+		std::atomic<bool> _loadAttached { false };
+		std::atomic_flag _loadClaimed {};
+		/** Set by the task that claimed `_load`; the others park on it. */
+		scheduler::Signal _loaded;
 
 		/** Started tasks that may still touch `this`; decremented under `_lock` as a task's last touch. */
 		u32 _live = 0uL;

@@ -1,0 +1,190 @@
+#include "PipelineCacheFiles.hpp"
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <Windows.h>
+#include <ShlObj.h>
+#pragma comment(lib, "Shell32.lib")
+#pragma comment(lib, "Ole32.lib")
+#endif
+
+import Engine.Accel.Compile;
+import Engine.Logging;
+import std;
+
+using namespace hg::engine;
+using namespace hg;
+
+namespace {
+	constexpr auto artifactFile = "accel-artifacts.bin";
+
+	[[nodiscard]] std::string textOf(ref<const std::filesystem::path> path_) noexcept;
+	[[nodiscard]] bool readAll(ref<const std::filesystem::path> path_, const u64 cap_, ref<Vector<u8>> out_) noexcept;
+	[[nodiscard]] bool writeAtomic(ref<const std::filesystem::path> path_, const std::span<const u8> bytes_) noexcept;
+}
+
+std::filesystem::path accel::defaultPipelineCacheDir() {
+#ifdef _WIN32
+	PWSTR raw = nullptr;
+	if (SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DEFAULT, nullptr, &raw) != S_OK) {
+		CoTaskMemFree(raw);
+		return {};
+	}
+
+	std::filesystem::path dir { raw };
+	CoTaskMemFree(raw);
+	return dir / "Heliogrim" / "Cache" / "Pipelines";
+#else
+	// shortcut: no per-user cache directory off Windows, so no persistence; add XDG_CACHE_HOME or ~/Library/Caches when those platforms ship
+	return {};
+#endif
+}
+
+accel::PipelineCacheFiles::PipelineCacheFiles(std::filesystem::path dir_, const u64 artifactCap_, const u64 blobCap_) :
+	_dir(std::move(dir_)),
+	_artifactCap(artifactCap_),
+	_blobCap(blobCap_) {}
+
+void accel::PipelineCacheFiles::load(ref<ArtifactStore> artifacts_, ref<Vector<u8>> driverBlob_, const StringView driverFile_) noexcept {
+	if (_dir.empty()) {
+		return;
+	}
+
+	try {
+		Vector<u8> bytes {};
+		if (readAll(_dir / artifactFile, _artifactCap, bytes)) {
+			artifacts_ = ArtifactStore::load(bytes, currentFingerprint());
+		}
+
+		Vector<u8> blob {};
+		if (not driverFile_.empty() && readAll(_dir / std::filesystem::path { std::string { driverFile_ } }, _blobCap, blob)) {
+			_loadedBlob = blob;
+			driverBlob_ = std::move(blob);
+		}
+	} catch (...) {
+		try {
+			Logger::warn("Failed to load the pipeline cache; starting cold.");
+		} catch (...) {}
+	}
+}
+
+void accel::PipelineCacheFiles::save(ref<ArtifactStore> artifacts_, const std::span<const u8> driverBlob_, const StringView driverFile_) noexcept {
+	if (_dir.empty()) {
+		return;
+	}
+
+	try {
+		auto artifacts = artifacts_.serializeIfDirty();
+		const auto blobChanged = not driverFile_.empty() && not driverBlob_.empty() && not std::ranges::equal(driverBlob_, _loadedBlob);
+		if (not artifacts.has_value() && not blobChanged) {
+			return;
+		}
+
+		std::error_code ec {};
+		std::filesystem::create_directories(_dir, ec);
+		if (ec) {
+			Logger::warn("Cannot create the pipeline cache directory '{}': {}", textOf(_dir), ec.message());
+			return;
+		}
+
+		if (artifacts.has_value() && not writeAtomic(_dir / artifactFile, *artifacts)) {
+			Logger::warn("Failed to write '{}'; the previous file is kept.", textOf(_dir / artifactFile));
+		}
+
+		if (blobChanged) {
+			const auto path = _dir / std::filesystem::path { std::string { driverFile_ } };
+			if (writeAtomic(path, driverBlob_)) {
+				_loadedBlob.assign(driverBlob_.begin(), driverBlob_.end());
+
+			} else {
+				Logger::warn("Failed to write '{}'; the previous file is kept.", textOf(path));
+			}
+		}
+	} catch (...) {
+		try {
+			Logger::warn("Failed to save the pipeline cache.");
+		} catch (...) {}
+	}
+}
+
+/**/
+
+namespace {
+	/** `path::string()` throws on MSVC for paths outside the ANSI code page; UTF-8 does not. */
+	[[nodiscard]] std::string textOf(ref<const std::filesystem::path> path_) noexcept {
+		try {
+			const auto utf8 = path_.u8string();
+			return std::string { reinterpret_cast<ptr<const char>>(utf8.data()), utf8.size() };
+		} catch (...) {
+			return "<path>";
+		}
+	}
+
+	[[nodiscard]] bool readAll(ref<const std::filesystem::path> path_, const u64 cap_, ref<Vector<u8>> out_) noexcept {
+		try {
+			std::error_code ec {};
+			const auto fileSize = std::filesystem::file_size(path_, ec);
+			if (ec) {
+				return false;
+			}
+
+			if (fileSize > cap_) {
+				Logger::warn("Ignoring the oversized pipeline cache file '{}'.", textOf(path_));
+				return false;
+			}
+
+			std::ifstream in { path_, std::ios::binary };
+			if (not in) {
+				return false;
+			}
+
+			out_.resize(static_cast<size_t>(fileSize));
+			in.read(reinterpret_cast<ptr<char>>(out_.data()), static_cast<std::streamsize>(fileSize));
+			if (not in) {
+				out_.clear();
+				return false;
+			}
+
+			return true;
+		} catch (...) {
+			out_.clear();
+			return false;
+		}
+	}
+
+	/** `<name>.tmp` then rename over the target; the old file survives any failure. */
+	[[nodiscard]] bool writeAtomic(ref<const std::filesystem::path> path_, const std::span<const u8> bytes_) noexcept {
+		try {
+			auto tmp = path_;
+#ifdef _WIN32
+			// per-process name, so concurrent writers never share a temp file
+			tmp += "." + std::to_string(::GetCurrentProcessId()) + ".tmp";
+#else
+			tmp += ".tmp";
+#endif
+			{
+				std::ofstream out { tmp, std::ios::binary | std::ios::trunc };
+				out.write(reinterpret_cast<ptr<const char>>(bytes_.data()), static_cast<std::streamsize>(bytes_.size()));
+				out.flush();
+				out.close();
+				if (not out) {
+					std::error_code removeEc {};
+					std::filesystem::remove(tmp, removeEc);
+					return false;
+				}
+			}
+
+			std::error_code ec {};
+			std::filesystem::rename(tmp, path_, ec);
+			if (ec) {
+				std::filesystem::remove(tmp, ec);
+				return false;
+			}
+
+			return true;
+		} catch (...) {
+			return false;
+		}
+	}
+}

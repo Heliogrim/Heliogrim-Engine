@@ -35,6 +35,9 @@ namespace hg::engine::render::graph {
 	/**
 	 * The graph renderers "Scene-Renderer" (game view) and "Editor-Viewport-Renderer" (editor viewports).
 	 * The caller registers them above Engine.Graphics.Core, which must not link this bundle.
+	 * `cacheDir_` holds the pipeline cache files; empty switches persistence off. The two-argument form uses the per-user default directory.
 	 */
+	[[nodiscard]] Vector<std::pair<StringView, smr<FrameDriver>>> makeGraphRenderers(sptr<graphics::Device> device_, ref<engine::Scheduler> scheduler_, std::filesystem::path cacheDir_);
+
 	[[nodiscard]] Vector<std::pair<StringView, smr<FrameDriver>>> makeGraphRenderers(sptr<graphics::Device> device_, ref<engine::Scheduler> scheduler_);
 }

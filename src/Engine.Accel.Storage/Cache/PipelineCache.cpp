@@ -261,6 +261,7 @@ void PipelineCache::run(ref<Entry> entry_) {
 	PipelineArtifact capture {};
 	CreationFeedback feedback {};
 	if (create) {
+		awaitLoaded();
 		hit = _artifacts.find(entry_.key.shaders);
 		const auto began = std::chrono::steady_clock::now();
 		created = _backend.create(
@@ -452,6 +453,30 @@ PipelineCache::Result PipelineCache::resolve(Handle handle_) const noexcept {
 		// fallbacks name entries that existed at request time, so indices strictly decrease
 		handle = *entry->fallback;
 	}
+}
+
+void PipelineCache::attachLoad(Future<void> loaded_) {
+	{
+		concurrent::SpinLock guard { _lock };
+		::hg::assertrt(_entries.empty() && not _loadAttached.load(std::memory_order::relaxed));
+	}
+	_load.emplace(std::move(loaded_));
+	_loadAttached.store(true, std::memory_order::release);
+}
+
+void PipelineCache::awaitLoaded() {
+	if (not _loadAttached.load(std::memory_order::acquire) || _loaded.isSet()) {
+		return;
+	}
+	if (not _loadClaimed.test_and_set(std::memory_order::acq_rel)) {
+		// failure (dropped promise) is deliberately ignored: cold start
+		try {
+			(void)hg::await(std::move(*_load));
+		} catch (...) {}
+		_loaded.set();
+		return;
+	}
+	_loaded.wait();
 }
 
 Future<PipelineCache::Result> PipelineCache::await(Handle handle_) {

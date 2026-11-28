@@ -1086,7 +1086,7 @@ namespace hg::test::gpu {
 	}
 
 	TEST_F(GraphRendererGpu, RegistryDrivesTargetsThroughTheDriverInterface) {
-		auto drivers = makeGraphRenderers(device(), *_scheduler);
+		auto drivers = makeGraphRenderers(device(), *_scheduler, std::filesystem::path {});
 		ASSERT_EQ(drivers.size(), 2uz);
 		EXPECT_EQ(drivers[0].first, "Scene-Renderer"sv);
 		EXPECT_EQ(drivers[1].first, "Editor-Viewport-Renderer"sv);
