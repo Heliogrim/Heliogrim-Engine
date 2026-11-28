@@ -21,6 +21,8 @@ namespace hg {
 			mref<ptr<HierarchyComponent>> parent_
 		);
 
+		SceneComponent(mref<SceneComponent> other_) noexcept = default;
+
 	public:
 		~SceneComponent() override;
 	};

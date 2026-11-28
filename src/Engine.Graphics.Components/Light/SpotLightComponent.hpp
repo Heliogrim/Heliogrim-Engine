@@ -19,6 +19,8 @@ namespace hg {
 	public:
 		SpotLightComponent(mref<ComponentGuid> guid_, mref<CachedActorPointer> owner_, mref<ptr<HierarchyComponent>> parent_);
 
+		SpotLightComponent(mref<SpotLightComponent> other_) noexcept = default;
+
 		~SpotLightComponent() override;
 
 	private:

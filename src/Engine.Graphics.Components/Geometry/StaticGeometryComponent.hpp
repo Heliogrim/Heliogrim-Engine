@@ -36,6 +36,8 @@ namespace hg {
 			ref<const AutoArray<ptr<const GraphicsMaterialAssetHandle>>> materials_
 		);
 
+		StaticGeometryComponent(mref<StaticGeometryComponent> other_) noexcept = default;
+
 		~StaticGeometryComponent() override = default;
 
 	private:

@@ -19,6 +19,8 @@ namespace hg {
 	public:
 		PointLightComponent(mref<ComponentGuid> guid_, mref<CachedActorPointer> owner_, mref<ptr<HierarchyComponent>> parent_);
 
+		PointLightComponent(mref<PointLightComponent> other_) noexcept = default;
+
 		~PointLightComponent() override;
 
 	private:

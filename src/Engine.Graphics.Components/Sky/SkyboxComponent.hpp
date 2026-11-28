@@ -35,6 +35,8 @@ namespace hg {
 			mref<GraphicsMaterialAssetHandle> material_
 		);
 
+		SkyboxComponent(mref<SkyboxComponent> other_) noexcept = default;
+
 		~SkyboxComponent() override = default;
 
 	private:

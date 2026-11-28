@@ -17,6 +17,8 @@ namespace hg {
 			mref<ptr<HierarchyComponent>> parent_
 		);
 
+		ModelComponent(mref<ModelComponent> other_) noexcept = default;
+
 		~ModelComponent() override = default;
 	};
 }

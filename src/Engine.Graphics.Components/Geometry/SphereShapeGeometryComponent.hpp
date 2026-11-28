@@ -30,6 +30,8 @@ namespace hg {
 			mref<ptr<HierarchyComponent>> parent_
 		);
 
+		SphereShapeGeometryComponent(mref<SphereShapeGeometryComponent> other_) noexcept = default;
+
 		~SphereShapeGeometryComponent() override = default;
 
 	private:

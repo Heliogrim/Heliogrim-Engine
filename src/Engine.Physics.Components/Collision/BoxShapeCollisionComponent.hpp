@@ -24,6 +24,8 @@ namespace hg {
 			mref<ptr<HierarchyComponent>> parent_
 		);
 
+		BoxShapeCollisionComponent(mref<BoxShapeCollisionComponent> other_) noexcept = default;
+
 		~BoxShapeCollisionComponent() override = default;
 
 	private:

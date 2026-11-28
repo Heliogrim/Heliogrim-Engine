@@ -19,6 +19,8 @@ namespace hg {
 	public:
 		DirectionalLightComponent(mref<ComponentGuid> guid_, mref<CachedActorPointer> owner_, mref<ptr<HierarchyComponent>> parent_);
 
+		DirectionalLightComponent(mref<DirectionalLightComponent> other_) noexcept = default;
+
 		~DirectionalLightComponent() override;
 
 	private:

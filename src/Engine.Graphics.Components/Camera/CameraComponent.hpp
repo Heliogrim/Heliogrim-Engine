@@ -30,6 +30,8 @@ namespace hg {
 			mref<ptr<HierarchyComponent>> parent_
 		);
 
+		CameraComponent(mref<CameraComponent> other_) noexcept = default;
+
 		~CameraComponent() override;
 
 	private:
