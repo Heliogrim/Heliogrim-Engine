@@ -12,6 +12,4 @@ SceneComponent::SceneComponent(
 ) :
 	InheritMeta(::hg::move(guid_), ::hg::move(typeId_), ::hg::move(owner_), ::hg::move(parent_)) {}
 
-SceneComponent::~SceneComponent() {
-	HierarchyComponent::~HierarchyComponent();
-}
+SceneComponent::~SceneComponent() = default;
