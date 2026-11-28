@@ -534,10 +534,10 @@ namespace AccelLang {
 			},
 			{
 				"empty-range", emptyRange, parseD<EntryKind::eCompute>, R"GOLD(error[ASL0037]: empty or reversed range
-  --> M:5:3
+  --> M:5:11
   |
 5 | w(scratch[4u .. 4u], 0u);
-  |   ^^^^^^^
+  |           ^^^^^^^^
 )GOLD"
 			},
 			{
@@ -592,10 +592,10 @@ namespace AccelLang {
 			{
 				"loop-control-outside-loop", "fn main() {\n\tbreak;\n}\n", parseD<EntryKind::eFragment>,
 				R"GOLD(error[ASL0043]: 'break' outside a loop
-  --> M:2:7
+  --> M:2:2
   |
 2 | 	break;
-  |       ^
+  |  ^^^^^
 )GOLD"
 			},
 			{
@@ -627,10 +627,10 @@ namespace AccelLang {
 			{
 				"stage-unavailable", "fn main() {\n\tdiscard;\n}\n", parseD<EntryKind::eVertex>,
 				R"GOLD(error[ASL0046]: 'discard' is only valid in fragment stages
-  --> M:2:9
+  --> M:2:2
   |
 2 | 	discard;
-  |         ^
+  |  ^^^^^^^
 )GOLD"
 			},
 			{

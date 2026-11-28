@@ -1508,6 +1508,11 @@ namespace {
 				lo.kind == ExprKind::eLiteral && hi.kind == ExprKind::eLiteral && ir::integerLiteral(lo) && ir::integerLiteral(hi)
 				&&
 				*ir::integerLiteral(lo) >= *ir::integerLiteral(hi)) {
+				auto span = lo.loc;
+				if (hi.loc.source == lo.loc.source && hi.loc.offset >= lo.loc.offset) {
+					span.length = hi.loc.offset + hi.loc.length - lo.loc.offset;
+				}
+				const Here here { _loc, span };
 				error(codes::asl("empty-range"), "empty or reversed range");
 			}
 
