@@ -129,12 +129,13 @@ namespace hg::test::gpu {
 		public ExecutorGpu {
 	protected:
 		VkPipelineBackend backend {};
+		ArtifactStore artifacts {};
 		uptr<PipelineCache> cache {};
 		uptr<CachedPipelineSource> source {};
 
 		void SetUp() override {
 			ExecutorGpu::SetUp();
-			cache = make_uptr<PipelineCache>(*_scheduler, backend);
+			cache = make_uptr<PipelineCache>(*_scheduler, backend, artifacts);
 			source = make_uptr<CachedPipelineSource>(*cache);
 		}
 

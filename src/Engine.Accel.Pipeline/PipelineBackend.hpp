@@ -8,6 +8,7 @@ import Engine.Common;
 
 #include "AccelerationPipeline.hpp"
 #include "FixedState.hpp"
+#include "PipelineArtifact.hpp"
 
 namespace hg::engine::accel {
 	/** What one driver pipeline is created from: the effect, the fixed state and the tier to compile at. */
@@ -15,6 +16,10 @@ namespace hg::engine::accel {
 		smr<const AccelerationEffect> effect;
 		ref<const FixedState> state;
 		lang::ir::Tier tier = lang::ir::Tier::eBuild;
+		/** T1a hit to build from (a backend that cannot use it compiles in full); never owned */
+		ptr<const PipelineArtifact> hit = nullptr;
+		/** filled by a full compile when the artifact is complete, else left empty */
+		ptr<PipelineArtifact> capture = nullptr;
 	};
 
 	/**
