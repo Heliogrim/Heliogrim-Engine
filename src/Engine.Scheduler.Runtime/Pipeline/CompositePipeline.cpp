@@ -4,7 +4,6 @@
 
 #include "Composite/CompositeSlot.hpp"
 #include "Stage/PipelineStage.hpp"
-#include "../Process/Schedule.hpp"
 
 import Engine.Asserts;
 import Engine.Common;

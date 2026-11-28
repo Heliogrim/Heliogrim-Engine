@@ -3,12 +3,11 @@
 #include <Engine.Common/__macro.hpp>
 
 #include "StageDispatcher.hpp"
-#include "StageIdentifier.hpp"
 #include "../StagePipeline.hpp"
-#include "../../Graph/StageDecl.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Scheduler;
 #endif
 
 namespace hg::engine::scheduler {

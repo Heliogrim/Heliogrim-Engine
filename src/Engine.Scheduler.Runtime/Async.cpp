@@ -1,9 +1,10 @@
 #include "Async.hpp"
 
-#include "Pipeline/CompositePipeline.hpp"
+#include "CompScheduler.hpp"
 
 import Engine.Asserts;
 import Engine.Core;
+import Engine.Scheduler;
 
 using namespace hg::engine::scheduler;
 using namespace hg::engine;
@@ -41,7 +42,7 @@ void scheduler::execOnStage(
 	cref<StageIdentifier> stage_
 ) {
 
-	auto scheduler = Scheduler::get();
+	auto scheduler = CompScheduler::get();
 	const auto stage = scheduler->getCompositePipeline()->getStage(stage_);
 	::hg::assertrt(stage != None);
 
@@ -76,7 +77,7 @@ void scheduler::execOnStages(
 	cref<StageIdentifier> end_
 ) {
 
-	auto scheduler = Scheduler::get();
+	auto scheduler = CompScheduler::get();
 
 	const auto beginStage = scheduler->getCompositePipeline()->getStage(begin_);
 	const auto endStage = scheduler->getCompositePipeline()->getStage(end_);

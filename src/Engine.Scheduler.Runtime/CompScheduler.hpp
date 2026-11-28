@@ -3,10 +3,12 @@
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Common/Sal.hpp>
 
-#include "Scheduler.hpp"
 #include "Pipeline/CompositePipeline.hpp"
-#include "Process/Schedule.hpp"
 #include "Worker/Worker.hpp"
+
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Scheduler;
+#endif
 
 namespace hg::engine::scheduler {
 	/**
@@ -85,7 +87,7 @@ namespace hg::engine {
 		void execBoostable(_In_ mref<task_handle_type> task_, _In_ ptr<scheduler::BoostCell> cell_) override;
 
 	public:
-		[[nodiscard]] const non_owning_rptr<scheduler::CompositePipeline> getCompositePipeline() const noexcept override;
+		[[nodiscard]] const non_owning_rptr<scheduler::CompositePipeline> getCompositePipeline() const noexcept;
 
 	public:
 		bool execOnStage(
@@ -130,5 +132,14 @@ namespace hg::engine {
 	protected:
 		uptr<scheduler::CompositePipeline> _pipeline;
 		uptr<scheduler::Schedule> _schedule;
+
+	public:
+		[[nodiscard]] static Opt<ref<CompScheduler>> get() noexcept {
+			auto base = Scheduler::get();
+			if (not base.has_value()) {
+				return None;
+			}
+			return Some(static_cast<ref<CompScheduler>>(base.value()));
+		}
 	};
 }

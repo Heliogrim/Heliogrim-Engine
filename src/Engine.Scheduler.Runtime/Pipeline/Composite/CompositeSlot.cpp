@@ -3,9 +3,8 @@
 #include <cassert>
 
 #include "../CompositePipeline.hpp"
-#include "../../Lane.hpp"
-#include "../../Process/Schedule.hpp"
 
+import Engine.Scheduler;
 import std;
 
 using namespace hg::engine::scheduler;

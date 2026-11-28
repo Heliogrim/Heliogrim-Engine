@@ -6,6 +6,7 @@
 #include "TestSchedulerEngine.hpp"
 
 import Engine.Scheduler;
+import Engine.Scheduler.Runtime;
 import std;
 
 using namespace hg::engine::scheduler;

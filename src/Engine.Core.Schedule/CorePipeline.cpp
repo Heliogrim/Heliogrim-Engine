@@ -7,6 +7,7 @@ import Engine.ACS.Schedule;
 import Engine.Common;
 import Engine.Scene.Schedule;
 import Engine.Scheduler;
+import Engine.Scheduler.Runtime;
 
 using namespace hg::engine::core::schedule;
 using namespace hg::engine::scheduler;

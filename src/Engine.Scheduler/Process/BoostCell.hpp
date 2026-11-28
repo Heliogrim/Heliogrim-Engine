@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Schedule.hpp"
 #include "../Lane.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -11,8 +12,6 @@ namespace hg::engine::scheduler::task {
 }
 
 namespace hg::engine::scheduler {
-	class Schedule;
-
 	/** Guard against a corrupted link chain, not a limit of the design: a walk stops after this many cells. */
 	inline constexpr u32 boostMaxHops = 1024uL;
 

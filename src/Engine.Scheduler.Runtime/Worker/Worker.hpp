@@ -2,13 +2,11 @@
 
 #include <Engine.Common/Sal.hpp>
 
-#include "../Fiber/Fiber.hpp"
 #include "../Fiber/FiberPool.hpp"
-#include "../Process/Schedule.hpp"
-#include "../Thread/Thread.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Scheduler;
 #endif
 
 namespace hg::engine::scheduler::worker {

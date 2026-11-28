@@ -8,6 +8,7 @@
 
 import Engine.Asserts;
 import Engine.Common.Math;
+import Engine.Scheduler.Runtime;
 
 using namespace hg::engine::graphics;
 using namespace hg;

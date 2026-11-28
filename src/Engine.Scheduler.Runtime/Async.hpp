@@ -2,8 +2,9 @@
 
 #include <Engine.Common/Sal.hpp>
 
-#include "Scheduler.hpp"
-#include "Pipeline/Stage/StageIdentifier.hpp"
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Scheduler;
+#endif
 
 namespace hg::engine::scheduler {
 	/**

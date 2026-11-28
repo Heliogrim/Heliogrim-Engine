@@ -14,6 +14,7 @@ import Engine.Core;
 import Engine.Level;
 import Engine.Pedantic.Resource;
 import Engine.Scheduler;
+import Engine.Scheduler.Runtime;
 import Heliogrim;
 import std;
 

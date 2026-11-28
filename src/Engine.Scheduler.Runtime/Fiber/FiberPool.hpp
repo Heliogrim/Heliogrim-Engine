@@ -2,10 +2,9 @@
 
 #include <Engine.Common/Sal.hpp>
 
-#include "Fiber.hpp"
-
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Scheduler;
 #endif
 
 namespace hg::engine::scheduler::fiber {

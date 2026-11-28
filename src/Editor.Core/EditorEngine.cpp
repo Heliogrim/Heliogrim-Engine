@@ -26,6 +26,7 @@ import Engine.Platform;
 import Engine.Resource;
 import Engine.Scene.Schedule;
 import Engine.Scheduler;
+import Engine.Scheduler.Runtime;
 import std;
 
 using namespace hg::editor;
@@ -211,7 +212,7 @@ bool EditorEngine::start() {
 	scheduler::Signal schedulerStartedSignal;
 	scheduler::exec(
 		[this, &schedulerStartedSignal] {
-			_scheduler->getCompositePipeline()->start();
+			(*_scheduler).getCompositePipeline()->start();
 
 			schedulerStartedSignal.set();
 		}
@@ -317,7 +318,7 @@ bool EditorEngine::stop() {
 	scheduler::Signal schedulerStoppedSignal;
 	scheduler::exec(
 		[this, &schedulerStoppedSignal] {
-			_scheduler->getCompositePipeline()->stop();
+			(*_scheduler).getCompositePipeline()->stop();
 
 			schedulerStoppedSignal.set();
 		}
@@ -470,7 +471,7 @@ void EditorEngine::setupCorePipelines() {
 
 	/**/
 
-	_scheduler->getCompositePipeline()->addPipeline(std::move(corePipeline));
-	_scheduler->getCompositePipeline()->addPipeline(std::move(actorPipeline));
-	_scheduler->getCompositePipeline()->addPipeline(std::move(scenePipeline));
+	(*_scheduler).getCompositePipeline()->addPipeline(std::move(corePipeline));
+	(*_scheduler).getCompositePipeline()->addPipeline(std::move(actorPipeline));
+	(*_scheduler).getCompositePipeline()->addPipeline(std::move(scenePipeline));
 }

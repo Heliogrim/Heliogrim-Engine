@@ -3,9 +3,9 @@
 #include <Engine.Common/__macro.hpp>
 
 #include "FiberLaunchPad.hpp"
-#include "../Thread/Thread.hpp"
 
 import Engine.Logging;
+import Engine.Scheduler;
 import std;
 
 using namespace hg::engine::scheduler::fiber;

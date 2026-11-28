@@ -9,9 +9,9 @@
 
 #include "../Fiber/FiberLaunchPad.hpp"
 #include "../Fiber/FiberPool.hpp"
-#include "../Fiber/Park.hpp"
 
 import Engine.Asserts;
+import Engine.Scheduler;
 import std;
 
 using namespace hg::engine::scheduler::worker;

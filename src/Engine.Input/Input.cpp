@@ -18,6 +18,7 @@ import Engine.Core;
 import Engine.Event;
 import Engine.Input.Schedule;
 import Engine.Scheduler;
+import Engine.Scheduler.Runtime;
 import std;
 
 using namespace hg::engine::input;
@@ -46,7 +47,7 @@ void Input::setup() {
 	 * Scheduling Pipelines
 	 */
 	auto inputPipeline = make_uptr<schedule::InputPipeline>();
-	Scheduler::get()->getCompositePipeline()->addPipeline(std::move(inputPipeline));
+	CompScheduler::get()->getCompositePipeline()->addPipeline(std::move(inputPipeline));
 }
 
 void Input::start() {}

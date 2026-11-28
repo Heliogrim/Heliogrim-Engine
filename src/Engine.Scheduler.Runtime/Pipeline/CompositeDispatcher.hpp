@@ -2,7 +2,9 @@
 
 #include <Engine.Common/__macro.hpp>
 
-#include "../Task/Task.hpp"
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Scheduler;
+#endif
 
 namespace hg::engine::scheduler {
     class macro_novtable CompositeDispatcher {

@@ -3,6 +3,7 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 import Engine.Scheduler;
+import Engine.Scheduler.Runtime;
 #endif
 
 namespace hg::engine::reflow::schedule {

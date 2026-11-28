@@ -1,6 +1,5 @@
 #include "Fiber.hpp"
 
-#include "FiberPool.hpp"
 #include "../Process/BoostCell.hpp"
 #include "../Process/Schedule.hpp"
 

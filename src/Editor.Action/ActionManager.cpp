@@ -15,6 +15,7 @@ import Engine.Common;
 import Engine.Core;
 import Engine.Logging;
 import Engine.Scheduler;
+import Engine.Scheduler.Runtime;
 import std;
 
 using namespace hg::editor;

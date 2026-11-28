@@ -10,6 +10,7 @@
 
 import Engine.Common;
 import Engine.Scheduler;
+import Engine.Scheduler.Runtime;
 
 using namespace hg::engine::scheduler;
 using namespace hg;

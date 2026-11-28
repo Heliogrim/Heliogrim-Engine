@@ -3,6 +3,7 @@
 #ifdef _PROFILING
 #endif
 
+#include <cassert>
 #include <cstdlib>
 #include <Engine.Common/__macro.hpp>
 

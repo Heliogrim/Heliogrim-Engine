@@ -14,6 +14,7 @@ import Engine.Event;
 import Engine.Input;
 import Engine.Logging;
 import Engine.Scheduler;
+import Engine.Scheduler.Runtime;
 
 using namespace hg::engine::scheduler;
 using namespace hg::engine::platform;

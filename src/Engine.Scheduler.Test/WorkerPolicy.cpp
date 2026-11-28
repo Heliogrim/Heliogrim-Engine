@@ -11,9 +11,10 @@
 #include <processthreadsapi.h>
 #endif
 
-import Engine.Scheduler;
-import std;
 import Engine.Common;
+import Engine.Scheduler;
+import Engine.Scheduler.Runtime;
+import std;
 
 using namespace hg::engine::scheduler;
 using namespace hg;

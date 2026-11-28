@@ -25,6 +25,7 @@ import Engine.Render.Scene;
 import Engine.Resource;
 import Engine.Scene;
 import Engine.Scheduler;
+import Engine.Scheduler.Runtime;
 /**/
 
 using namespace hg::engine::graphics;
@@ -196,7 +197,7 @@ void Graphics::setup() {
 	 * Scheduling Pipelines
 	 */
 	auto renderScenePipeline = make_uptr<graphics::schedule::RenderScenePipeline>();
-	Scheduler::get()->getCompositePipeline()->addPipeline(std::move(renderScenePipeline));
+	CompScheduler::get()->getCompositePipeline()->addPipeline(std::move(renderScenePipeline));
 }
 
 void Graphics::start() {}

@@ -3,12 +3,11 @@
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Common/Sal.hpp>
 
-#include "Stage/Stage.hpp"
 #include "Stage/StageRegister.hpp"
-#include "../Task/Task.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Scheduler;
 #endif
 
 namespace hg::engine::scheduler {

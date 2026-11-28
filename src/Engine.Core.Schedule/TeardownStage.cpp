@@ -4,6 +4,7 @@
 
 import Engine.Common;
 import Engine.Core;
+import Engine.Scheduler.Runtime;
 
 using namespace hg::engine::scheduler;
 using namespace hg::engine::core;

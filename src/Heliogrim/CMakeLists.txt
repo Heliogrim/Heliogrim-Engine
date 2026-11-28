@@ -98,6 +98,7 @@ make_library_project(
 		${PROJECT_NAME}::Engine.Scene.Preview
 		${PROJECT_NAME}::Engine.Scene.Schedule
 		${PROJECT_NAME}::Engine.Scheduler
+		${PROJECT_NAME}::Engine.Scheduler.Runtime
 		${PROJECT_NAME}::Engine.Serialization
 		${PROJECT_NAME}::Engine.Serialization.Layouts
 		${PROJECT_NAME}::Engine.Serialization.Structures

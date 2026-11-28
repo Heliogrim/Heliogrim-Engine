@@ -17,6 +17,7 @@ import Engine.Physics;
 import Engine.Platform;
 import Engine.Resource;
 import Engine.Scheduler;
+import Engine.Scheduler.Runtime;
 import Engine.Storage;
 #endif
 /**/
@@ -59,7 +60,7 @@ namespace hg::engine {
 
 		uptr<Platform> _platform;
 		uptr<ResourceManager> _resources;
-		uptr<Scheduler> _scheduler;
+		uptr<CompScheduler> _scheduler;
 		SerializationModule _serialization;
 		StorageModule _storage;
 
