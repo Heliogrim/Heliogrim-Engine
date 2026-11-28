@@ -25,6 +25,21 @@ EffectCompiler::EffectCompiler(
 
 EffectCompiler::~EffectCompiler() noexcept = default;
 
+namespace {
+	/** The directory is user-writable and drivers do not validate: check every stored stage at every tier (the cache never builds at eDev). */
+	[[nodiscard]] bool usable(ref<const PipelineArtifact> artifact_) {
+		if (not isValidArtifact(artifact_)) {
+			return false;
+		}
+		for (const auto& stage : artifact_.stages) {
+			if (not lang::ir::spirv::validate(std::span<const u32> { stage.data(), stage.size() }, "stored-artifact").empty()) {
+				return false;
+			}
+		}
+		return true;
+	}
+}
+
 EffectCompileResult EffectCompiler::compile(
 	mref<EffectCompileRequest> request_,
 	ptr<const PipelineArtifact> hit_,
@@ -66,11 +81,30 @@ EffectCompileResult EffectCompiler::compile(
 
 	/* Determine target pass type and spec based on effect */
 
-	smr<AccelerationPipeline> pass = _passBuilder->build(
-		std::move(request_.effect),
-		request_.spec,
-		request_.profile
-	);
+	const auto buildPass = [&] {
+		return _passBuilder->build(smr<const AccelerationEffect> { request_.effect }, request_.spec, request_.profile);
+	};
+
+	/* A stored artifact builds directly (no compose); an unusable one falls through to the full compile. */
+
+	if (hit_ != nullptr) {
+		if (usable(*hit_)) {
+			auto hitPass = buildPass();
+			if (hitPass == nullptr) {
+				return { .flag = EffectCompileResultFlag::eFailed };
+			}
+			if (auto pipeline = _passCompiler->compile(request_.spec, std::move(hitPass), *hit_)) {
+				return {
+					.flag = EffectCompileResultFlag::eCompiled,
+					.alias = std::move(aliasing),
+					.pipeline = std::move(pipeline)
+				};
+			}
+		}
+		Logger::warn("Stored pipeline artifact could not be built; composing in full.");
+	}
+
+	smr<AccelerationPipeline> pass = buildPass();
 
 	/* Compose a modified ordered list of stage */
 
@@ -98,9 +132,6 @@ EffectCompileResult EffectCompiler::compile(
 
 	// After composing the actual stage derivates, we have to re-parse the generated code or consume the resulting IR and transform
 	//  it into a IL which can be used by the spirv compiler.
-
-	// shortcut: a hit is not consumed yet (commit 5), the artifact is always composed in full.
-	static_cast<void>(hit_);
 
 	auto artifact = _stageComposer->compose(
 		request_.profile,

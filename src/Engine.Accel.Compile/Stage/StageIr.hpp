@@ -1,7 +1,5 @@
 #pragma once
 
-#include "../Module/ModuleTargetStage.hpp"
-
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Accel.Effect;
 import Engine.Accel.Lang;
@@ -15,11 +13,6 @@ namespace hg::engine::accel {
 }
 
 namespace hg::engine::accel {
-	/**
-	 * The SPIR-V execution stage an IR entry kind is compiled as.
-	 */
-	[[nodiscard]] ModuleTargetStage toModuleTargetStage(lang::ir::EntryKind entry_) noexcept;
-
 	/**
 	 * Resolves one IR stage: merges the profile modules' ir and the stage ir (in that order), fixes the profile
 	 * toggles, resolves, slices to the specification's target symbols (empty: all) and checks the contract. Layout
@@ -51,7 +44,7 @@ namespace hg::engine::accel {
 	 * is resolved, so it is cheap on a hit and fails only on an empty or inconsistent stage list.
 	 */
 	[[nodiscard]] std::expected<lang::ir::PipelineKey, lang::ir::Diagnostics> pipelineKeyOf(
-		const std::span<const lang::Intermediate* const> stages_,
+		const std::span<const ptr<const lang::Intermediate>> stages_,
 		const std::span<const StageFlagBits> flags_,
 		ref<const EffectProfile> profile_,
 		ref<const EffectSpecification> spec_,
@@ -70,7 +63,7 @@ namespace hg::engine::accel {
 	 * the stage-chain check skips a pair separated by a legacy text stage. `tier_` is the SPIR-V emission depth.
 	 */
 	[[nodiscard]] std::expected<Vector<smr<StageDerivat>>, lang::ir::Diagnostics> composePipelineIr(
-		std::span<const lang::Intermediate* const> stages_,
+		std::span<const ptr<const lang::Intermediate>> stages_,
 		std::span<const StageFlagBits> flags_,
 		ref<const EffectProfile> profile_,
 		ref<const EffectSpecification> spec_,

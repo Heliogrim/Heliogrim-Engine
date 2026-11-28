@@ -15,55 +15,6 @@ using namespace hg::engine::accel::lang;
 using namespace hg::engine::accel;
 using namespace hg;
 
-ModuleTargetStage hg::engine::accel::toModuleTargetStage(const EntryKind entry_) noexcept {
-	switch (entry_) {
-		case EntryKind::eVertex: return ModuleTargetStage::eVertex;
-		case EntryKind::eTessCtrl: return ModuleTargetStage::eTessCtrl;
-		case EntryKind::eTessEval: return ModuleTargetStage::eTessEval;
-		case EntryKind::eGeometry: return ModuleTargetStage::eGeometry;
-		case EntryKind::eFragment: return ModuleTargetStage::eFragment;
-		case EntryKind::eCompute: return ModuleTargetStage::eCompute;
-	}
-	return ModuleTargetStage::eUndefined;
-}
-
-namespace {
-	[[nodiscard]] Diagnostics fail(ref<const DiagnosticCodeInfo> code_, String message_) {
-		return Diagnostics { Diagnostic::error(code_, std::move(message_)).at(NoLocation {}) };
-	}
-
-	[[nodiscard]] bool hasError(ref<const Diagnostics> diagnostics_) {
-		return std::ranges::any_of(
-			diagnostics_,
-			[](ref<const Diagnostic> d_) { return d_.severity() == Severity::eError; }
-		);
-	}
-
-	/* inbound variables carrying a SymbolId and a VkBindLocation: (id, vertex offset, vertex format or -1), sorted */
-	[[nodiscard]] Vector<std::tuple<String, u32, s32>> vertexOffsetsOf(ref<const Intermediate> stage_) {
-		Vector<std::tuple<String, u32, s32>> offsets {};
-		for (const auto& var : stage_.rep.globalScope.inbound) {
-
-			const SymbolIdAnnotation* id = nullptr;
-			const VkBindLocationAnnotation* location = nullptr;
-			for (auto* cur = var->annotation.get(); cur != nullptr; cur = cur->next.get()) {
-				if (cur->type == AnnotationType::eSymbolId) {
-					id = static_cast<const SymbolIdAnnotation*>(cur);
-				} else if (cur->type == AnnotationType::eVkBindLocation) {
-					location = static_cast<const VkBindLocationAnnotation*>(cur);
-				}
-			}
-
-			if (id != nullptr && location != nullptr && location->vkOffset >= 0) {
-				offsets.emplace_back(String { id->symbolId }, static_cast<u32>(location->vkOffset), location->vkFormat);
-			}
-		}
-
-		std::ranges::sort(offsets);
-		return offsets;
-	}
-}
-
 namespace {
 	struct StageInputs {
 		Vector<const Module*> modules;
@@ -72,69 +23,19 @@ namespace {
 		VariantKey key;
 	};
 
-	/* the input modules and the variant key of one stage; resolves nothing */
+	[[nodiscard]] Diagnostics fail(ref<const DiagnosticCodeInfo> code_, String message_);
+
+	[[nodiscard]] bool hasError(ref<const Diagnostics> diagnostics_);
+
+	[[nodiscard]] Vector<std::tuple<String, u32, s32>> vertexOffsetsOf(ref<const Intermediate> stage_);
+
 	[[nodiscard]] StageInputs stageInputs(
 		ref<const Intermediate> stage_,
 		ref<const EffectProfile> profile_,
 		ref<const EffectSpecification> spec_,
 		ref<const StageFlagBits> flags_,
 		const bool exportStage_
-	) {
-		Vector<const Module*> modules {};
-		modules.reserve(profile_._modules.size() + 1uLL);
-		bool skippedText = false;
-		for (const auto& mod : profile_._modules) {
-			if (mod.ir != nullptr) {
-				modules.emplace_back(mod.ir.get());
-			} else if (not mod.lang.text.empty()) {
-				skippedText = true;
-			}
-		}
-		modules.emplace_back(stage_.ir.get());
-
-		Vector<String> outputs {};
-		if (exportStage_) {
-			for (const auto& symbol : spec_.targetSymbols()) {
-				outputs.emplace_back(symbol->symbolName);
-			}
-		}
-
-		const auto offsets = vertexOffsetsOf(stage_);
-
-		/* Key: the input modules, not the merged one, so a hit merges nothing. */
-		auto key = makeVariantKey(*stage_.ir, profile_._toggles, outputs); {
-			ContentHasher h {};
-			h.put(static_cast<u64>(modules.size()));
-			for (const auto* mod : modules) {
-				h.put(contentHash(*mod));
-			}
-			h.put(flags_);
-			h.put(static_cast<u64>(offsets.size()));
-			for (const auto& [id, offset, format] : offsets) {
-				h.put(StringView { id });
-				h.put(offset);
-				h.put(format);
-			}
-
-			/* the pass contract as checked for this stage; `at` stays out of the key */
-			const auto putEntries = [&h](ref<const Vector<ContractEntry>> entries_) {
-				h.put(static_cast<u64>(entries_.size()));
-				for (const auto& entry : entries_) {
-					h.put(StringView { entry.id });
-					h.put(entry.cls);
-					h.put(StringView { entry.typeName });
-				}
-			};
-			const auto* const contract = spec_.stageContract();
-			h.put(contract != nullptr);
-			if (contract != nullptr) {
-				putEntries(contract->provides);
-				putEntries(exportStage_ ? contract->requires_ : Vector<ContractEntry> {});
-			}
-			key.mod = h.value;
-		}
-		return StageInputs { std::move(modules), std::move(outputs), skippedText, key };
-	}
+	);
 }
 
 std::expected<smr<const hg::engine::accel::lang::ir::Resolved>, Diagnostics> hg::engine::accel::resolveStageIr(
@@ -266,10 +167,10 @@ std::expected<PipelineKey, Diagnostics> hg::engine::accel::pipelineKeyOf(
 	std::span<const u8> follows_,
 	const Tier tier_
 ) {
-
 	if (stages_.empty()) {
 		return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "pipeline has no stages"));
 	}
+
 	if (stages_.size() != flags_.size()) {
 		return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "stage and flag counts differ"));
 	}
@@ -280,8 +181,9 @@ std::expected<PipelineKey, Diagnostics> hg::engine::accel::pipelineKeyOf(
 		if (stages_[idx] == nullptr || stages_[idx]->ir == nullptr) {
 			return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "stage has no shader code"));
 		}
+
 		/* target symbols are the effect's exports: only the effect's last stage is sliced to them */
-		key.stages.emplace_back(
+		key.stages.push_back(
 			stageInputs(*stages_[idx], profile_, spec_, flags_[idx], exportLast_ && idx + 1uLL == stages_.size()).key
 		);
 	}
@@ -319,6 +221,7 @@ std::expected<Vector<smr<StageDerivat>>, Diagnostics> hg::engine::accel::compose
 	if (not keyed.has_value()) {
 		return std::unexpected(std::move(keyed).error());
 	}
+
 	const auto key = std::move(keyed).value();
 
 	Diagnostics failure {};
@@ -378,7 +281,7 @@ std::expected<Vector<smr<StageDerivat>>, Diagnostics> hg::engine::accel::compose
 			}
 
 			/* no collision with unmatched inputs: an adjacent input without a producer fails checkStageChain, non-adjacent stages copy nothing;
-				 * a stage directly behind another ir stage reads its forward inputs at the producer's output locations (by id);
+			 * a stage directly behind another ir stage reads its forward inputs at the producer's output locations (by id);
 			 * the producer numbers outputs as the emitter does: interface order, locationCount each */
 			for (size_t idx = 1uLL; idx < resolved.size(); ++idx) {
 				if (idx < follows_.size() && follows_[idx] == 0u) {
@@ -489,9 +392,10 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 				fail(codes::asl("internal-inconsistent-pipeline"), "stage flag " + std::to_string(idx) + " does not match its interface stage")
 			);
 		}
-		artifact.stages.emplace_back(pipeline_.lowered[idx].spirv);
-		artifact.flags.emplace_back(flags_[idx]);
-		artifact.interfaces.emplace_back(pipeline_.lowered[idx].interface);
+
+		artifact.stages.push_back(pipeline_.lowered[idx].spirv);
+		artifact.flags.push_back(flags_[idx]);
+		artifact.interfaces.push_back(pipeline_.lowered[idx].interface);
 	}
 
 	/* every distinct slot of the pipeline, in (set, binding) order */
@@ -503,6 +407,7 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 			}
 		}
 	}
+
 	std::ranges::sort(
 		slots,
 		[](const SlotAssignment* l_, const SlotAssignment* r_) {
@@ -517,25 +422,30 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 				if (entry.mode == BindMode::eForward || entry.id != slot->id) {
 					continue;
 				}
+
 				if (cls.has_value() && *cls != entry.cls) {
 					return std::unexpected(
 						fail(codes::asl("internal-inconsistent-pipeline"), "binding '" + slot->id + "' has conflicting classes across stages")
 					);
 				}
+
 				cls = entry.cls;
 			}
 		}
+
 		if (not cls.has_value()) {
 			return std::unexpected(
 				fail(codes::asl("internal-inconsistent-pipeline"), "binding '" + slot->id + "' is declared by no stage interface")
 			);
 		}
+
 		if (*cls == BindClass::eNone || *cls == BindClass::ePushConstant || *cls == BindClass::eWorkgroup) {
 			return std::unexpected(
 				fail(codes::asl("internal-inconsistent-pipeline"), "binding '" + slot->id + "' is not a descriptor class")
 			);
 		}
-		artifact.layout.emplace_back(LayoutRecordEntry { slot->id, slot->set, slot->binding, bindTypeOfClass(*cls) });
+
+		artifact.layout.push_back(LayoutRecordEntry { slot->id, slot->set, slot->binding, bindTypeOfClass(*cls) });
 	}
 
 	for (size_t idx = 0uLL; idx < flags_.size(); ++idx) {
@@ -547,6 +457,7 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 
 			if (existing != artifact.constants.end()) {
 				existing->stages |= flags_[idx];
+
 			} else {
 				artifact.constants.emplace_back(flags_[idx], range.offset, range.size);
 			}
@@ -557,10 +468,11 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 	for (const auto& layout : pipeline_.layouts) {
 		for (const auto& constant : layout.specConstants) {
 			if (std::ranges::none_of(artifact.specConstants, [&](ref<const SpecConstantRecord> r_) { return r_.id == constant.id; })) {
-				artifact.specConstants.emplace_back(SpecConstantRecord { constant.id, constant.constantId });
+				artifact.specConstants.push_back(SpecConstantRecord { constant.id, constant.constantId });
 			}
 		}
 	}
+
 	std::ranges::sort(artifact.specConstants, {}, &SpecConstantRecord::id);
 	for (size_t idx = 0uLL; idx < artifact.specConstants.size(); ++idx) {
 		if (artifact.specConstants[idx].constantId != idx) {
@@ -586,21 +498,25 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 				for (auto* cur = candidate->annotation.get(); cur != nullptr; cur = cur->next.get()) {
 					if (cur->type == AnnotationType::eSymbolId) {
 						id = static_cast<const SymbolIdAnnotation*>(cur);
+
 					} else if (cur->type == AnnotationType::eVkBindLocation && first == nullptr) {
 						first = static_cast<const VkBindLocationAnnotation*>(cur);
 					}
 				}
+
 				if (id != nullptr && first != nullptr && id->symbolId == entry.id) {
 					var = candidate.get();
 					location = first;
 					break;
 				}
 			}
+
 			if (var != nullptr && location->vkSet != -1L) {
 				return std::unexpected(
 					fail(codes::asl("internal-inconsistent-pipeline"), "vertex input '" + entry.id + "' carries a descriptor set")
 				);
 			}
+
 			if (var == nullptr || location->vkLocation < 0L || location->vkOffset < 0L) {
 				return std::unexpected(
 					fail(codes::asl("missing-vertex-offset"), "vertex input '" + entry.id + "' has no vertex location")
@@ -637,4 +553,114 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 	}
 
 	return artifact;
+}
+
+/**/
+
+namespace {
+	[[nodiscard]] Diagnostics fail(ref<const DiagnosticCodeInfo> code_, String message_) {
+		return Diagnostics { Diagnostic::error(code_, std::move(message_)).at(NoLocation {}) };
+	}
+
+	[[nodiscard]] bool hasError(ref<const Diagnostics> diagnostics_) {
+		return std::ranges::any_of(
+			diagnostics_,
+			[](ref<const Diagnostic> d_) { return d_.severity() == Severity::eError; }
+		);
+	}
+
+	/* inbound variables carrying a SymbolId and a VkBindLocation: (id, vertex offset, vertex format or -1), sorted */
+	[[nodiscard]] Vector<std::tuple<String, u32, s32>> vertexOffsetsOf(ref<const Intermediate> stage_) {
+		Vector<std::tuple<String, u32, s32>> offsets {};
+		for (const auto& var : stage_.rep.globalScope.inbound) {
+
+			const SymbolIdAnnotation* id = nullptr;
+			const VkBindLocationAnnotation* location = nullptr;
+			for (auto* cur = var->annotation.get(); cur != nullptr; cur = cur->next.get()) {
+				if (cur->type == AnnotationType::eSymbolId) {
+					id = static_cast<const SymbolIdAnnotation*>(cur);
+
+				} else if (cur->type == AnnotationType::eVkBindLocation) {
+					location = static_cast<const VkBindLocationAnnotation*>(cur);
+				}
+			}
+
+			if (id != nullptr && location != nullptr && location->vkOffset >= 0) {
+				offsets.emplace_back(String { id->symbolId }, static_cast<u32>(location->vkOffset), location->vkFormat);
+			}
+		}
+
+		std::ranges::sort(offsets);
+		return offsets;
+	}
+
+	/* the input modules and the variant key of one stage; resolves nothing */
+	[[nodiscard]] StageInputs stageInputs(
+		ref<const Intermediate> stage_,
+		ref<const EffectProfile> profile_,
+		ref<const EffectSpecification> spec_,
+		ref<const StageFlagBits> flags_,
+		const bool exportStage_
+	) {
+		Vector<const Module*> modules {};
+		modules.reserve(profile_._modules.size() + 1uLL);
+		bool skippedText = false;
+		for (const auto& mod : profile_._modules) {
+			if (mod.ir != nullptr) {
+				modules.push_back(mod.ir.get());
+
+			} else if (not mod.lang.text.empty()) {
+				skippedText = true;
+			}
+		}
+
+		modules.push_back(stage_.ir.get());
+
+		Vector<String> outputs {};
+		if (exportStage_) {
+			for (const auto& symbol : spec_.targetSymbols()) {
+				outputs.push_back(symbol->symbolName);
+			}
+		}
+
+		const auto offsets = vertexOffsetsOf(stage_);
+
+		/* Key: the input modules, not the merged one, so a hit merges nothing. */
+		auto key = makeVariantKey(*stage_.ir, profile_._toggles, outputs);
+		{
+			ContentHasher h {};
+			h.put(static_cast<u64>(modules.size()));
+			for (const auto* mod : modules) {
+				h.put(contentHash(*mod));
+			}
+
+			h.put(flags_);
+			h.put(static_cast<u64>(offsets.size()));
+			for (const auto& [id, offset, format] : offsets) {
+				h.put(StringView { id });
+				h.put(offset);
+				h.put(format);
+			}
+
+			/* the pass contract as checked for this stage; `at` stays out of the key */
+			const auto putEntries = [&h](ref<const Vector<ContractEntry>> entries_) {
+				h.put(static_cast<u64>(entries_.size()));
+				for (const auto& entry : entries_) {
+					h.put(StringView { entry.id });
+					h.put(entry.cls);
+					h.put(StringView { entry.typeName });
+				}
+			};
+			const auto* const contract = spec_.stageContract();
+			h.put(contract != nullptr);
+			if (contract != nullptr) {
+				putEntries(contract->provides);
+				putEntries(exportStage_ ? contract->requires_ : Vector<ContractEntry> {});
+			}
+
+			key.mod = h.value;
+		}
+
+		return StageInputs { std::move(modules), std::move(outputs), skippedText, key };
+	}
 }

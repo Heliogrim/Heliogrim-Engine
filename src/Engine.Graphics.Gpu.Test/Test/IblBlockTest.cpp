@@ -438,6 +438,54 @@ namespace hg::test::gpu {
 		EXPECT_EQ(cache->counters().driverCreates, 1uL);
 	}
 
+	/** hitsT1a only counts a hit whose backend left `capture` empty, i.e. one that built from the stored artifact without composing. */
+	TEST_F(IblGpu, LutFromStoredArtifactMatchesMissBuild) {
+		const auto renderLut = [this](ref<std::vector<u32>> out_) {
+			BlockRegistry readbackRegistry {};
+			EXPECT_TRUE(readbackRegistry.add(make_uptr<LutReadbackBlock>(lutEffect, [] {})).has_value());
+			GraphRenderer renderer { makeSceneShape(), readbackRegistry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+			ImportMap imports {};
+			imports.emplace(
+				"lutReadback",
+				ImportedResource {
+					DeviceResource { vk::Image {}, vk::Buffer { readback->buffer.buffer }, .size = static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL }, 1uLL
+				}
+			);
+			const auto rendered = pump(renderer, 0uLL, imports);
+			device()->vkDevice().waitIdle();
+			const auto words = readback->words();
+			out_.assign(words.begin(), words.end());
+			return rendered;
+		};
+
+		std::vector<u32> missLut {};
+		ASSERT_TRUE(renderLut(missLut));
+		EXPECT_EQ(cache->counters().hitsT1a, 0uLL);
+
+		source.reset();
+		cache.reset();
+		cache = make_uptr<PipelineCache>(*_scheduler, backend, artifacts);
+		source = make_uptr<CachedPipelineSource>(*cache);
+
+		std::vector<u32> hitLut {};
+		ASSERT_TRUE(renderLut(hitLut));
+		EXPECT_EQ(cache->counters().hitsT1a, 1uLL);
+		EXPECT_EQ(cache->counters().failures, 0uLL);
+		EXPECT_EQ(hitLut, missLut);
+
+		const auto* texels = reinterpret_cast<const u16*>(hitLut.data());
+		float worst = 0.F;
+		for (u32 y = 3; y < brdfLutSize; y += 11) {
+			for (u32 x = 3; x < brdfLutSize; x += 11) {
+				const auto [rx, ry] = lutReference((static_cast<float>(x) + 0.5F) / brdfLutSize, (static_cast<float>(y) + 0.5F) / brdfLutSize);
+				const auto at = (static_cast<size_t>(y) * brdfLutSize + x) * 2uz;
+				worst = std::max({ worst, std::abs(halfToFloat(texels[at]) - rx), std::abs(halfToFloat(texels[at + 1]) - ry) });
+			}
+		}
+		EXPECT_LT(worst, 1e-3F);
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
 	TEST_F(IblGpu, SkyCubeImportHasViews) {
 		const SkyCube sky { device(), { 0.2F, 0.4F, 0.6F, 1.F } };
 		ImportMap imports {};

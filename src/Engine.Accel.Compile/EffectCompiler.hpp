@@ -33,7 +33,7 @@ namespace hg::engine::accel {
 			mref<EffectCompileRequest> request_
 		) const;
 
-		/** A full compile fills `capture_` with the composed artifact; `hit_` is not consumed yet. */
+		/** A full compile fills `capture_` with the composed artifact; a usable `hit_` builds without composing and leaves `capture_` untouched. */
 		[[nodiscard]] EffectCompileResult compile(
 			mref<EffectCompileRequest> request_,
 			ptr<const PipelineArtifact> hit_,

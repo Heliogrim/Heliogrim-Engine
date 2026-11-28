@@ -35,8 +35,9 @@ namespace AccelCompile {
 		/* vertex + fragment; `seed_` is the second word of the first stage */
 		[[nodiscard]] PipelineArtifact artifactOf(const u32 seed_) {
 			PipelineArtifact artifact {};
-			artifact.stages.push_back({ spirvMagic, seed_, 3uL, 0uL, 0uL });
-			artifact.stages.push_back({ spirvMagic, seed_, 3uL, 0uL, 0uL });
+			/* header, then one OpEntryPoint (4 words) with execution model 0 (vertex) / 4 (fragment) */
+			artifact.stages.push_back({ spirvMagic, seed_, 3uL, 0uL, 0uL, (4uL << 16uL) | 15uL, 0uL, 1uL, 0uL });
+			artifact.stages.push_back({ spirvMagic, seed_, 3uL, 0uL, 0uL, (4uL << 16uL) | 15uL, 4uL, 1uL, 0uL });
 			artifact.flags = { StageFlagBits::eVertex, StageFlagBits::eFragment };
 			artifact.layout.push_back({ "albedo", 0uL, 0uL, BindType::eTexture });
 			artifact.layout.push_back({ "scratch", 0uL, 1uL, BindType::eStorageBuffer });
@@ -310,6 +311,21 @@ namespace AccelCompile {
 			artifact.flags.front() = static_cast<StageFlagBits>(bad);
 			expectMiddleRejected(payloadOf(artifact));
 		}
+	}
+
+	TEST(ArtifactStore, StageEntryPointMismatchRejected) {
+		auto swapped = artifactOf(2uL);
+		std::swap(swapped.stages.front(), swapped.stages.back());
+		expectMiddleRejected(payloadOf(swapped));
+
+		auto none = artifactOf(2uL);
+		none.stages.front().resize(5uz);
+		expectMiddleRejected(payloadOf(none));
+
+		auto truncated = artifactOf(2uL);
+		truncated.stages.front().back() = 0uL;
+		truncated.stages.front()[5] = (9uL << 16uL) | 15uL;
+		expectMiddleRejected(payloadOf(truncated));
 	}
 
 	TEST(ArtifactStore, OutOfRangeEnumRejected) {
