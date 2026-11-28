@@ -1,8 +1,7 @@
 #pragma once
 
-#include "CacheFile.hpp"
-
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Accel.Compile;
 import Engine.Accel.Lang;
 import Engine.Accel.Pipeline;
 import Engine.Async;

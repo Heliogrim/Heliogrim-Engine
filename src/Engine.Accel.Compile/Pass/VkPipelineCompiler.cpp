@@ -18,68 +18,25 @@ using namespace hg::engine::accel;
 using namespace hg;
 
 namespace {
-	[[nodiscard]] vk::ShaderModule createModule(ref<const vk::Device> device_, const std::span<const u32> code_) {
-		const vk::ShaderModuleCreateInfo smci { vk::ShaderModuleCreateFlags {}, code_.size_bytes(), code_.data(), nullptr };
-		vk::ShaderModule vkModule {};
-		if (device_.createShaderModule(&smci, nullptr, &vkModule) != vk::Result::eSuccess) {
-			return nullptr;
-		}
-		return vkModule;
-	}
-
-	[[nodiscard]] vk::DescriptorType descriptorTypeOf(const BindType type_) noexcept {
-		switch (type_) {
-			case BindType::eStorageBuffer: return vk::DescriptorType::eStorageBuffer;
-			case BindType::eTexture: return vk::DescriptorType::eSampledImage;
-			case BindType::eTextureSampler: return vk::DescriptorType::eSampler;
-			case BindType::eStorageImage: return vk::DescriptorType::eStorageImage;
-			default: return vk::DescriptorType::eUniformBuffer;
-		}
-	}
-
-	[[nodiscard]] vk::ShaderStageFlagBits shaderStageOf(const StageFlagBits stage_) noexcept {
-		switch (stage_) {
-			case StageFlagBits::eVertex: return vk::ShaderStageFlagBits::eVertex;
-			case StageFlagBits::eTessellationCtrl: return vk::ShaderStageFlagBits::eTessellationControl;
-			case StageFlagBits::eTessellationEval: return vk::ShaderStageFlagBits::eTessellationEvaluation;
-			case StageFlagBits::eGeometry: return vk::ShaderStageFlagBits::eGeometry;
-			case StageFlagBits::eFragment: return vk::ShaderStageFlagBits::eFragment;
-			case StageFlagBits::eCompute: return vk::ShaderStageFlagBits::eCompute;
-			default: return vk::ShaderStageFlagBits::eAll;
-		}
-	}
-
-	/** An empty stage mask is an invalid push-constant range; false then. */
-	[[nodiscard]] bool resolvePushConstants(ref<const PipelineArtifact> artifact_, ref<Vector<vk::PushConstantRange>> ranges_) {
-		for (const auto& constant : artifact_.constants) {
-
-			vk::ShaderStageFlags vkShaderStages {};
-			for (const auto bit : {
-				StageFlagBits::eVertex, StageFlagBits::eFragment, StageFlagBits::eCompute, StageFlagBits::eGeometry,
-				StageFlagBits::eTessellationCtrl, StageFlagBits::eTessellationEval
-			}) {
-				if (constant.stages & bit) {
-					vkShaderStages |= shaderStageOf(bit);
-				}
-			}
-			if (vkShaderStages == vk::ShaderStageFlags {}) {
-				return false;
-			}
-
-			ranges_.emplace_back(vkShaderStages, constant.offset, constant.size);
-		}
-		return true;
-	}
+	[[nodiscard]] vk::ShaderModule createModule(ref<const vk::Device> device_, const std::span<const u32> code_);
+	[[nodiscard]] vk::DescriptorType descriptorTypeOf(const BindType type_) noexcept;
+	[[nodiscard]] vk::ShaderStageFlagBits shaderStageOf(const StageFlagBits stage_) noexcept;
+	[[nodiscard]] bool resolvePushConstants(ref<const PipelineArtifact> artifact_, ref<Vector<vk::PushConstantRange>> ranges_);
 }
 
 VkPipelineCompiler::VkPipelineCompiler() = default;
 
 VkPipelineCompiler::~VkPipelineCompiler() = default;
 
+void VkPipelineCompiler::setPipelineCache(const _::VkPipelineCache cache_) noexcept {
+	_cache = cache_;
+}
+
 smr<const AccelerationPipeline> VkPipelineCompiler::compile(
 	cref<smr<const EffectSpecification>> specifications_,
 	mref<smr<AccelerationPipeline>> source_,
-	ref<const PipelineArtifact> artifact_
+	ref<const PipelineArtifact> artifact_,
+	ptr<CreationFeedback> feedback_
 ) const {
 
 	switch (source_->getMetaClass()->typeId().data) {
@@ -87,7 +44,7 @@ smr<const AccelerationPipeline> VkPipelineCompiler::compile(
 			return linkVk(specifications_->getPassSpec<ComputePassSpecification>(), source_.into<VkComputePipeline>());
 		}
 		case ::hg::refl::TypeId<VkGraphicsPipeline>().data: {
-			return linkVk(specifications_->getPassSpec<GraphicsPassSpecification>(), source_.into<VkGraphicsPipeline>(), artifact_);
+			return linkVk(specifications_->getPassSpec<GraphicsPassSpecification>(), source_.into<VkGraphicsPipeline>(), artifact_, feedback_);
 		}
 		case ::hg::refl::TypeId<VkMeshPipeline>().data: {
 			return linkVk(specifications_->getPassSpec<MeshPassSpecification>(), source_.into<VkMeshPipeline>());
@@ -117,7 +74,8 @@ smr<VkComputePipeline> VkPipelineCompiler::linkVk(
 smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 	mref<GraphicsPassSpecification> specification_,
 	mref<smr<VkGraphicsPipeline>> pass_,
-	ref<const PipelineArtifact> artifact_
+	ref<const PipelineArtifact> artifact_,
+	ptr<CreationFeedback> feedback_
 ) const {
 
 	const auto stageCount = artifact_.stages.size();
@@ -329,6 +287,7 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 	for (const auto& attribute : vertexInput.attributes) {
 		vertexAttributes.emplace_back(attribute.location, 0uL, static_cast<vk::Format>(attribute.format), attribute.offset);
 	}
+
 	/* the artifact comes from a user-writable file: keep hostile values from reaching the driver */
 	const auto physical = device->vkPhysicalDevice();
 	const auto& limits = physical.getProperties().limits;
@@ -336,6 +295,7 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 		IM_CORE_ERROR("Pipeline artifact exceeds the vertex input limits of the device.");
 		return nullptr;
 	}
+
 	for (const auto& attribute : vertexAttributes) {
 		if (
 			attribute.location >= limits.maxVertexInputAttributes ||
@@ -345,6 +305,7 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 			return nullptr;
 		}
 	}
+
 	for (const auto& range : artifact_.constants) {
 		if (static_cast<u64>(range.offset) + range.size > limits.maxPushConstantsSize) {
 			IM_CORE_ERROR("Pipeline artifact exceeds the push constant limit of the device.");
@@ -390,6 +351,7 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 		for (const auto vkModule : modules) {
 			device->vkDevice().destroyShaderModule(vkModule);
 		}
+
 		modules.clear();
 	};
 
@@ -400,10 +362,12 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 		if (bindLayout.groups.size() <= entry.set) {
 			bindLayout.groups.resize(entry.set + 1uLL);
 		}
+
 		bindLayout.groups[entry.set].elements.emplace_back(
 			BindElement { entry.id, lang::SymbolId::from(StringView { entry.id }), entry.type }
 		);
 	}
+
 	bindLayout.constants = artifact_.constants;
 	if (bindLayout.groups.size() > limits.maxBoundDescriptorSets) {
 		IM_CORE_ERROR("Pipeline artifact exceeds the descriptor set limit of the device.");
@@ -418,8 +382,10 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 		for (const auto setLayout : setLayouts) {
 			device->vkDevice().destroyDescriptorSetLayout(setLayout);
 		}
+
 		setLayouts.clear();
 	};
+
 	const auto cleanup = [&]() {
 		destroyModules();
 		destroyLayouts();
@@ -431,118 +397,138 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 	vk::Pipeline pipeline {};
 	try {
 
-	for (size_t idx = 0uLL; idx < stageCount; ++idx) {
+		for (size_t idx = 0uLL; idx < stageCount; ++idx) {
 
-		const auto vkModule = createModule(device->vkDevice(), artifact_.stages[idx]);
-		if (not vkModule) {
-			IM_CORE_ERROR("Vulkan rejected a shader module of the pipeline artifact.");
-			destroyModules();
-			return nullptr;
-		}
-		modules.push_back(vkModule);
-
-		pssci.push_back(
-			vk::PipelineShaderStageCreateInfo {
-				vk::PipelineShaderStageCreateFlags {},
-				shaderStageOf(artifact_.flags[idx]),
-				vkModule,
-				"main",
-				nullptr
+			const auto vkModule = createModule(device->vkDevice(), artifact_.stages[idx]);
+			if (not vkModule) {
+				IM_CORE_ERROR("Vulkan rejected a shader module of the pipeline artifact.");
+				destroyModules();
+				return nullptr;
 			}
-		);
-	}
 
-	gpci.stageCount = static_cast<u32>(pssci.size());
-	gpci.pStages = pssci.data();
+			modules.push_back(vkModule);
 
-	/**/
-
-	for (const auto& group : bindLayout.groups) {
-
-		Vector<vk::DescriptorSetLayoutBinding> vkBindings {};
-		for (const auto& element : group.elements) {
-			vkBindings.emplace_back(
-				static_cast<u32>(vkBindings.size()),
-				descriptorTypeOf(element.type),
-				1uL,
-				vk::ShaderStageFlagBits::eAll,
-				nullptr
+			pssci.push_back(
+				vk::PipelineShaderStageCreateInfo {
+					vk::PipelineShaderStageCreateFlags {},
+					shaderStageOf(artifact_.flags[idx]),
+					vkModule,
+					"main",
+					nullptr
+				}
 			);
 		}
 
-		vk::DescriptorSetLayoutCreateInfo dslci {};
-		dslci.setBindings(vkBindings);
-		const auto vkLayout = device->vkDevice().createDescriptorSetLayout(dslci);
+		gpci.stageCount = static_cast<u32>(pssci.size());
+		gpci.pStages = pssci.data();
 
-		setLayouts.push_back(vkLayout);
-		bindLayouts.push_back(reinterpret_cast<_::VkDescriptorSetLayout>(vkLayout.operator VkDescriptorSetLayout()));
-	}
+		/**/
 
-	plci.setLayoutCount = static_cast<u32>(setLayouts.size());
-	plci.pSetLayouts = setLayouts.data();
+		for (const auto& group : bindLayout.groups) {
 
-	Vector<vk::PushConstantRange> pushConstants {};
-	if (not resolvePushConstants(artifact_, pushConstants)) {
-		IM_CORE_ERROR("Pipeline artifact has a push constant range without stages.");
-		cleanup();
-		return nullptr;
-	}
+			Vector<vk::DescriptorSetLayoutBinding> vkBindings {};
+			for (const auto& element : group.elements) {
+				vkBindings.emplace_back(
+					static_cast<u32>(vkBindings.size()),
+					descriptorTypeOf(element.type),
+					1uL,
+					vk::ShaderStageFlagBits::eAll,
+					nullptr
+				);
+			}
 
-	plci.pushConstantRangeCount = static_cast<u32>(pushConstants.size());
-	plci.pPushConstantRanges = pushConstants.data();
+			vk::DescriptorSetLayoutCreateInfo dslci {};
+			dslci.setBindings(vkBindings);
+			const auto vkLayout = device->vkDevice().createDescriptorSetLayout(dslci);
 
-	pipeLayout = device->vkDevice().createPipelineLayout(plci);
-	gpci.layout = pipeLayout;
+			setLayouts.push_back(vkLayout);
+			bindLayouts.push_back(reinterpret_cast<_::VkDescriptorSetLayout>(vkLayout.operator VkDescriptorSetLayout()));
+		}
 
-	/**/
+		plci.setLayoutCount = static_cast<u32>(setLayouts.size());
+		plci.pSetLayouts = setLayouts.data();
 
-	vk::PipelineRenderingCreateInfo prci {};
-	if (specification_.rendering.has_value()) {
-		const auto& rendering = *specification_.rendering;
-		// VUID-vkCmdDraw-colorAttachmentCount-06179 / VUID-VkGraphicsPipelineCreateInfo-renderPass-06055: blend states match the colour formats
-		if (
-			rendering.colorFormats.size() != colorBlendStates.size()
-			|| (pdssci.depthTestEnable && rendering.depthFormat == vk::Format::eUndefined)
-			|| (pdssci.stencilTestEnable && rendering.stencilFormat == vk::Format::eUndefined)
-			|| (
-				rendering.depthFormat != vk::Format::eUndefined && rendering.stencilFormat != vk::Format::eUndefined
-				&& rendering.depthFormat != rendering.stencilFormat
-			)
-		) {
-			IM_CORE_ERROR("Pipeline artifact does not fit the rendering formats of the specification.");
+		Vector<vk::PushConstantRange> pushConstants {};
+		if (not resolvePushConstants(artifact_, pushConstants)) {
+			IM_CORE_ERROR("Pipeline artifact has a push constant range without stages.");
 			cleanup();
 			return nullptr;
 		}
-		prci.viewMask = rendering.viewMask;
-		prci.colorAttachmentCount = static_cast<u32>(rendering.colorFormats.size());
-		prci.pColorAttachmentFormats = rendering.colorFormats.data();
-		prci.depthAttachmentFormat = rendering.depthFormat;
-		prci.stencilAttachmentFormat = rendering.stencilFormat;
-		pmsci.rasterizationSamples = rendering.samples;
-		gpci.pNext = &prci;
-		gpci.renderPass = nullptr;
 
-	} else {
-		if (specification_.pass == nullptr || not IsType<VkGraphicsPass>(*specification_.pass)) {
-			IM_CORE_ERROR("Pipeline specification has neither rendering formats nor a graphics render pass.");
-			cleanup();
-			return nullptr;
+		plci.pushConstantRangeCount = static_cast<u32>(pushConstants.size());
+		plci.pPushConstantRanges = pushConstants.data();
+
+		pipeLayout = device->vkDevice().createPipelineLayout(plci);
+		gpci.layout = pipeLayout;
+
+		/**/
+
+		vk::PipelineRenderingCreateInfo prci {};
+		if (specification_.rendering.has_value()) {
+			const auto& rendering = *specification_.rendering;
+			// VUID-vkCmdDraw-colorAttachmentCount-06179 / VUID-VkGraphicsPipelineCreateInfo-renderPass-06055: blend states match the colour formats
+			if (
+				rendering.colorFormats.size() != colorBlendStates.size()
+				|| (pdssci.depthTestEnable && rendering.depthFormat == vk::Format::eUndefined)
+				|| (pdssci.stencilTestEnable && rendering.stencilFormat == vk::Format::eUndefined)
+				|| (
+					rendering.depthFormat != vk::Format::eUndefined && rendering.stencilFormat != vk::Format::eUndefined
+					&& rendering.depthFormat != rendering.stencilFormat
+				)
+			) {
+				IM_CORE_ERROR("Pipeline artifact does not fit the rendering formats of the specification.");
+				cleanup();
+				return nullptr;
+			}
+
+			prci.viewMask = rendering.viewMask;
+			prci.colorAttachmentCount = static_cast<u32>(rendering.colorFormats.size());
+			prci.pColorAttachmentFormats = rendering.colorFormats.data();
+			prci.depthAttachmentFormat = rendering.depthFormat;
+			prci.stencilAttachmentFormat = rendering.stencilFormat;
+			pmsci.rasterizationSamples = rendering.samples;
+			gpci.pNext = &prci;
+			gpci.renderPass = nullptr;
+
+		} else {
+			if (specification_.pass == nullptr || not IsType<VkGraphicsPass>(*specification_.pass)) {
+				IM_CORE_ERROR("Pipeline specification has neither rendering formats nor a graphics render pass.");
+				cleanup();
+				return nullptr;
+			}
+
+			const auto* const gp = Cast<VkGraphicsPass>(specification_.pass.get());
+			if (gp->_vkGraphicsPass == nullptr) {
+				IM_CORE_ERROR("Pipeline specification references an uninitialized render pass.");
+				cleanup();
+				return nullptr;
+			}
+
+			gpci.renderPass = reinterpret_cast<const vk::RenderPass&>(gp->_vkGraphicsPass);
 		}
-		const auto* const gp = Cast<VkGraphicsPass>(specification_.pass.get());
-		if (gp->_vkGraphicsPass == nullptr) {
-			IM_CORE_ERROR("Pipeline specification references an uninitialized render pass.");
-			cleanup();
-			return nullptr;
+
+		// chained last, after the optional rendering info, so both branches carry it
+		vk::PipelineCreationFeedback pipelineFeedback {};
+		vk::PipelineCreationFeedbackCreateInfo feedbackInfo {};
+		feedbackInfo.pPipelineCreationFeedback = &pipelineFeedback;
+		feedbackInfo.pipelineStageCreationFeedbackCount = 0uL;
+		feedbackInfo.pNext = gpci.pNext;
+		gpci.pNext = &feedbackInfo;
+
+		/**/
+
+		gpci.basePipelineHandle = nullptr;
+		gpci.basePipelineIndex = -1L;
+
+		pipeline = device->vkDevice().createGraphicsPipeline(vk::PipelineCache { _cache }, gpci).value;
+
+		if (feedback_ != nullptr && (pipelineFeedback.flags & vk::PipelineCreationFeedbackFlagBits::eValid)) {
+			feedback_->valid = true;
+			feedback_->micros = pipelineFeedback.duration / 1000uLL;
+			feedback_->driverCacheHit = static_cast<bool>(
+				pipelineFeedback.flags & vk::PipelineCreationFeedbackFlagBits::eApplicationPipelineCacheHit
+			);
 		}
-		gpci.renderPass = reinterpret_cast<const vk::RenderPass&>(gp->_vkGraphicsPass);
-	}
-
-	/**/
-
-	gpci.basePipelineHandle = nullptr;
-	gpci.basePipelineIndex = -1L;
-
-	pipeline = device->vkDevice().createGraphicsPipeline({}, gpci).value;
 
 	} catch (const vk::SystemError& error) {
 		Logger::error("Failed to build the graphics pipeline from the pipeline artifact: {}", error.what());
@@ -562,6 +548,7 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 	for (auto idx = 0uLL; idx < bindLayout.groups.size(); ++idx) {
 		bindLayout.groups[idx].drvAux = setLayouts[idx].operator VkDescriptorSetLayout();
 	}
+
 	pass_->setBindingLayout(std::move(bindLayout));
 
 	// Warning: Temporary
@@ -593,3 +580,62 @@ smr<VkRaytracingPipeline> VkPipelineCompiler::linkVk(
 }
 
 #pragma endregion
+
+/**/
+
+namespace {
+	[[nodiscard]] vk::ShaderModule createModule(ref<const vk::Device> device_, const std::span<const u32> code_) {
+		const vk::ShaderModuleCreateInfo smci { vk::ShaderModuleCreateFlags {}, code_.size_bytes(), code_.data(), nullptr };
+		vk::ShaderModule vkModule {};
+		if (device_.createShaderModule(&smci, nullptr, &vkModule) != vk::Result::eSuccess) {
+			return nullptr;
+		}
+
+		return vkModule;
+	}
+
+	[[nodiscard]] vk::DescriptorType descriptorTypeOf(const BindType type_) noexcept {
+		switch (type_) {
+			case BindType::eStorageBuffer: return vk::DescriptorType::eStorageBuffer;
+			case BindType::eTexture: return vk::DescriptorType::eSampledImage;
+			case BindType::eTextureSampler: return vk::DescriptorType::eSampler;
+			case BindType::eStorageImage: return vk::DescriptorType::eStorageImage;
+			default: return vk::DescriptorType::eUniformBuffer;
+		}
+	}
+
+	[[nodiscard]] vk::ShaderStageFlagBits shaderStageOf(const StageFlagBits stage_) noexcept {
+		switch (stage_) {
+			case StageFlagBits::eVertex: return vk::ShaderStageFlagBits::eVertex;
+			case StageFlagBits::eTessellationCtrl: return vk::ShaderStageFlagBits::eTessellationControl;
+			case StageFlagBits::eTessellationEval: return vk::ShaderStageFlagBits::eTessellationEvaluation;
+			case StageFlagBits::eGeometry: return vk::ShaderStageFlagBits::eGeometry;
+			case StageFlagBits::eFragment: return vk::ShaderStageFlagBits::eFragment;
+			case StageFlagBits::eCompute: return vk::ShaderStageFlagBits::eCompute;
+			default: return vk::ShaderStageFlagBits::eAll;
+		}
+	}
+
+	/** An empty stage mask is an invalid push-constant range; false then. */
+	[[nodiscard]] bool resolvePushConstants(ref<const PipelineArtifact> artifact_, ref<Vector<vk::PushConstantRange>> ranges_) {
+		for (const auto& constant : artifact_.constants) {
+			vk::ShaderStageFlags vkShaderStages {};
+			for (const auto bit : {
+				StageFlagBits::eVertex, StageFlagBits::eFragment, StageFlagBits::eCompute, StageFlagBits::eGeometry,
+				StageFlagBits::eTessellationCtrl, StageFlagBits::eTessellationEval
+			}) {
+				if (constant.stages & bit) {
+					vkShaderStages |= shaderStageOf(bit);
+				}
+			}
+
+			if (vkShaderStages == vk::ShaderStageFlags {}) {
+				return false;
+			}
+
+			ranges_.emplace_back(vkShaderStages, constant.offset, constant.size);
+		}
+
+		return true;
+	}
+}

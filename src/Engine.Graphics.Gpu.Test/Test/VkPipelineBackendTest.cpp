@@ -44,17 +44,6 @@ namespace hg::test::gpu {
 			public GpuTest {};
 	}
 
-	TEST_F(VkPipelineBackendGpu, CreatesLutPipeline) {
-		const render::graph::ShaderReader reader { readShader };
-		const auto effect = render::graph::makeBrdfLutEffect(reader);
-		ASSERT_NE(effect, nullptr);
-
-		const FixedState state { .colorFormats = { graphics::TextureFormat::eR16G16Sfloat } };
-		VkPipelineBackend backend {};
-		const BackendRequest request { .effect = effect, .state = state };
-		EXPECT_NE(backend.create(request), nullptr);
-	}
-
 	TEST_F(VkPipelineBackendGpu, InitialisedOnlyAfterFirstUse) {
 		const render::graph::ShaderReader reader { readShader };
 		const auto effect = render::graph::makeBrdfLutEffect(reader);
@@ -156,5 +145,109 @@ namespace hg::test::gpu {
 		ASSERT_NE(effect, nullptr);
 		// shape check passes (flags untouched), the entry points no longer match their stage flags
 		expectFallback(effect, [](ref<PipelineArtifact> a_) { std::swap(a_.stages.front(), a_.stages.back()); }, false);
+	}
+
+	namespace {
+		/** header (28) + u64 payload size (8) + u64 payload hash (8) + Vulkan header up to the pipelineCacheUUID (16) */
+		constexpr std::size_t uuidOffset = 28uz + 8uz + 8uz + 16uz;
+		/** header (28) + u64 payload size (8) + u64 payload hash (8) */
+		constexpr std::size_t payloadOffset = 28uz + 8uz + 8uz;
+
+		/** Rewrites the payload hash so a payload edit reaches the Vulkan header checks, not the hash check. */
+		void rehash(ref<Vector<u8>> blob_) {
+			lang::ir::ContentHasher hasher {};
+			for (auto i = payloadOffset; i < blob_.size(); ++i) {
+				hasher.mix(blob_[i]);
+			}
+
+			std::memcpy(blob_.data() + payloadOffset - 8uz, &hasher.value, sizeof(u64));
+		}
+
+		[[nodiscard]] bool createsLut(ref<VkPipelineBackend> backend_, ptr<CreationFeedback> feedback_ = nullptr) {
+			const render::graph::ShaderReader reader { readShader };
+			const auto effect = render::graph::makeBrdfLutEffect(reader);
+			const FixedState state { .colorFormats = { graphics::TextureFormat::eR16G16Sfloat } };
+			return effect != nullptr && backend_.create(BackendRequest { .effect = effect, .state = state, .feedback = feedback_ }) != nullptr;
+		}
+	}
+
+	TEST_F(VkPipelineBackendGpu, DriverBlobRoundTrips) {
+		VkPipelineBackend backend {};
+		CreationFeedback first {};
+		ASSERT_TRUE(createsLut(backend, &first));
+
+		const auto blob = backend.driverBlob();
+		ASSERT_GT(blob.size(), uuidOffset);
+		EXPECT_EQ(std::string_view(reinterpret_cast<const char*>(blob.data()), 4uz), "HGD1");
+		EXPECT_FALSE(backend.driverFileName().empty());
+
+		VkPipelineBackend reloaded { std::span<const u8> { blob } };
+		CreationFeedback second {};
+		EXPECT_TRUE(createsLut(reloaded, &second));
+		if (not first.valid) {
+			GTEST_SKIP() << "the driver reports no creation feedback";
+		}
+
+		EXPECT_TRUE(second.driverCacheHit);
+	}
+
+	TEST_F(VkPipelineBackendGpu, ForeignBlobStartsEmpty) {
+		VkPipelineBackend backend {};
+		CreationFeedback first {};
+		ASSERT_TRUE(createsLut(backend, &first));
+		const auto blob = backend.driverBlob();
+		ASSERT_GT(blob.size(), uuidOffset);
+
+		auto same = blob;
+		rehash(same);
+		ASSERT_EQ(same, blob) << "rehash must reproduce the stored hash";
+
+		auto foreignDevice = blob;
+		foreignDevice[uuidOffset] ^= 0xFFu;
+		rehash(foreignDevice);
+		const Vector<u8> tiny { 'H', 'G', 'D', '1', 0u };
+		auto truncated = blob;
+		truncated.resize(blob.size() - 1uz);
+
+		auto flipped = blob;
+		flipped[payloadOffset + 40uz] ^= 0xFFu;
+		auto oversizedHeader = blob;
+		// headerSize larger than the payload
+		oversizedHeader[payloadOffset + 3uz] = 0x7Fu;
+		rehash(oversizedHeader);
+
+		for (const auto* bytes : std::initializer_list<const Vector<u8>*> { &foreignDevice, &tiny, &truncated, &flipped, &oversizedHeader }) {
+			VkPipelineBackend reloaded { std::span<const u8> { *bytes } };
+			CreationFeedback feedback {};
+			EXPECT_TRUE(createsLut(reloaded, &feedback));
+			if (first.valid) {
+				EXPECT_FALSE(feedback.driverCacheHit);
+			}
+		}
+
+		if (not first.valid) {
+			GTEST_SKIP() << "the driver reports no creation feedback";
+		}
+	}
+
+	TEST_F(VkPipelineBackendGpu, CreateAfterReleaseDoesNotCrash) {
+		VkPipelineBackend backend {};
+		ASSERT_TRUE(createsLut(backend));
+		backend.release();
+		EXPECT_TRUE(backend.driverBlob().empty());
+		EXPECT_TRUE(createsLut(backend));
+		EXPECT_TRUE(backend.driverBlob().empty());
+	}
+
+	TEST_F(VkPipelineBackendGpu, FeedbackReportsDuration) {
+		const render::graph::ShaderReader reader { readShader };
+		const auto effect = render::graph::makeBrdfLutEffect(reader);
+		ASSERT_NE(effect, nullptr);
+
+		const FixedState state { .colorFormats = { graphics::TextureFormat::eR16G16Sfloat } };
+		VkPipelineBackend backend {};
+		CreationFeedback feedback {};
+		EXPECT_NE(backend.create(BackendRequest { .effect = effect, .state = state, .feedback = &feedback }), nullptr);
+		EXPECT_GT(feedback.micros, 0uLL);
 	}
 }

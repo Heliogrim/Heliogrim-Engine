@@ -37,7 +37,8 @@ namespace hg::engine::accel {
 		[[nodiscard]] EffectCompileResult compile(
 			mref<EffectCompileRequest> request_,
 			ptr<const PipelineArtifact> hit_,
-			ptr<PipelineArtifact> capture_
+			ptr<PipelineArtifact> capture_,
+			ptr<CreationFeedback> feedback_ = nullptr
 		) const;
 	};
 }
