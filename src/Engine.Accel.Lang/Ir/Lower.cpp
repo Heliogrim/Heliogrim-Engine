@@ -57,10 +57,9 @@ namespace {
 			}
 		}
 	}
-
 }
 
-Type ir::legacyType(ref<const Vector<TypeDesc>> types_, TypeRef ref_) {
+Type ir::legacyType(ref<const Vector<TypeDesc>> types_, const TypeRef ref_) {
 	if (ref_.index >= types_.size()) {
 		return objectType;
 	}
@@ -75,6 +74,7 @@ Type ir::legacyType(ref<const Vector<TypeDesc>> types_, TypeRef ref_) {
 			if (desc.scalar == ir::ScalarKind::eBool || element.category != TypeCategory::eScalar || desc.n < 2uL || desc.n > 4uL) {
 				return objectType;
 			}
+
 			return scalarType(vectorOf(element.scalarType, static_cast<u8>(desc.n)));
 		}
 		case ir::TypeKind::eMatrix: {
@@ -133,7 +133,7 @@ std::expected<Intermediate, ir::Diagnostics> ir::lowerToIntermediate(
 
 	for (const auto& entry : computeInterface(resolved_)) {
 		if (entry.mode == BindMode::eForward && entry.input && resolved_.entry == EntryKind::eVertex && not vertexOffsets_.contains(entry.id)) {
-			diags.emplace_back(Diagnostic::error(codes::asl("missing-vertex-offset"), "vertex input '" + entry.id + "' has no vertex offset"));
+			diags.push_back(Diagnostic::error(codes::asl("missing-vertex-offset"), "vertex input '" + entry.id + "' has no vertex offset"));
 		}
 	}
 
