@@ -1484,6 +1484,30 @@ namespace hg::test::gpu {
 		EXPECT_EQ(chain->presents, 2uL);
 	}
 
+	TEST_F(GraphRendererGpu, SetupOfDrivenTargetNeedsNoLegacyRenderer) {
+		auto driver = make_smr<RecordingDriver>();
+		const auto* raw = driver.get();
+		engine::graphics::RenderTarget target { device(), std::move(driver) };
+		ASSERT_TRUE(target.transitionToTarget(make_smr<FakeSwapchain>(device())).has_value());
+		target.transitionToSceneView(make_smr<engine::graphics::scene::SceneView>(nullptr, nullptr));
+
+		// the window manager and the editor viewport set up every target, driven or not
+		target.setup();
+		EXPECT_TRUE(target.ready());
+
+		std::atomic<u32> done { 0uL };
+		bool rendered = false;
+		onFiber(
+			[&] {
+				rendered = target.drive(0uLL);
+				++done;
+			}
+		);
+		ASSERT_TRUE(eventually(done, 1uL));
+		EXPECT_TRUE(rendered);
+		EXPECT_EQ(raw->calls.load(), 1uL);
+	}
+
 	namespace {
 		/** Clears the imported `target` to (0, 1, 0, 1) over the fake swapchain's 8x8. */
 		class ClearTargetBody final :

@@ -357,9 +357,11 @@ sptr<Window> WindowManager::requestWindow(
 	/**/
 
 	auto device = gfx->getCurrentDevice();
+	// a graph v2 driver wins over a legacy renderer of the same name
+	auto driver = gfx->getDriver(renderer_, std::nothrow);
 	auto renderer = gfx->getRenderer(renderer_, std::nothrow);
 
-	if (renderer.empty()) {
+	if (driver.empty() && renderer.empty()) {
 
 		swapchain->destroy();
 		surface->destroy();
@@ -373,7 +375,9 @@ sptr<Window> WindowManager::requestWindow(
 
 	/**/
 
-	auto renderTarget = make_smr<graphics::RenderTarget>(std::move(device), renderer.get());
+	auto renderTarget = driver.empty() ?
+		make_smr<graphics::RenderTarget>(std::move(device), renderer.get()) :
+		make_smr<graphics::RenderTarget>(std::move(device), std::move(driver));
 
 	renderTarget->transitionToSceneView(std::move(sceneView));
 	[[maybe_unused]] auto targetTransition = renderTarget->transitionToTarget(
