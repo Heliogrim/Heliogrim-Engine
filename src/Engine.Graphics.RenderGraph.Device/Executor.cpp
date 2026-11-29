@@ -306,7 +306,8 @@ u64 Executor::execute(
 				valid_,
 				declaration.passes[passes[i].index].effect,
 				Specialisation { .features = compiled_.graph().features },
-				request_
+				request_,
+				i < compiled_.attachments().size() ? &compiled_.attachments()[i] : nullptr
 			};
 			bodies_[i]->record(context);
 		}

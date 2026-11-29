@@ -10,7 +10,7 @@ import std;
 
 namespace hg::engine::render::graph {
 	/** Whether the access writes its resource. */
-	[[nodiscard]] bool isWriteAccess(AccessFlags access_) noexcept;
+	[[nodiscard]] bool isWriteAccess(const AccessFlags access_) noexcept;
 
 	struct ImageBarrier {
 		ResourceView view;
@@ -39,6 +39,7 @@ namespace hg::engine::render::graph {
 	struct FrameBarriers {
 		/** Indexed by position in the ordered pass list. */
 		Vector<BarrierSet> beforePass;
+
 		/** Returns persistent, history and imported resources to their resting state. */
 		BarrierSet frameEnd;
 	};
@@ -51,15 +52,17 @@ namespace hg::engine::render::graph {
 		vk::PipelineStageFlags2 readStage;
 		vk::AccessFlags2 readAccess;
 
-		[[nodiscard]] bool operator==(const SubresourceState&) const noexcept = default;
+		[[nodiscard]] bool operator==(ref<const SubresourceState>) const noexcept = default;
 	};
 
 	struct ResourceState {
 		bool image;
 		u32 mips;
 		u32 layers;
+
 		/** The aspects the format has. */
 		vk::ImageAspectFlags aspect;
+
 		/** Mip-major per subresource for images, a single entry otherwise. */
 		Vector<SubresourceState> states;
 	};
@@ -70,23 +73,23 @@ namespace hg::engine::render::graph {
 	struct RangeBarriers {
 		/** One set per pass of the range. */
 		Vector<BarrierSet> beforePass;
+
 		ResourceStates end;
 	};
 
 	/** The layout an image access needs; the strongest access wins when several are combined. */
-	[[nodiscard]] vk::ImageLayout layoutOf(AccessFlags access_) noexcept;
+	[[nodiscard]] vk::ImageLayout layoutOf(const AccessFlags access_) noexcept;
 
 	/** Shader accesses in a graphics pass map to the fragment stage, a documented simplification. */
-	[[nodiscard]] vk::PipelineStageFlags2 stageOf(PassKind kind_, AccessFlags access_) noexcept;
+	[[nodiscard]] vk::PipelineStageFlags2 stageOf(const PassKind kind_, const AccessFlags access_) noexcept;
 
 	/** Storage writes and atomics are read-write; acceleration-build inputs map to shader read, the buffer case. */
-	[[nodiscard]] vk::AccessFlags2 accessOf(AccessFlags access_) noexcept;
+	[[nodiscard]] vk::AccessFlags2 accessOf(const AccessFlags access_) noexcept;
 
 	/**
-	 * Transients start each frame UNDEFINED; persistent, history and imported resources start in their resting state.
+	 * The frame-start state: transients start each frame UNDEFINED; persistent, history and imported resources start in their resting state.
 	 * Passes absent from `ordered_` (skipped this frame) leave the resting state as the next reader's source.
 	 */
-	/** The frame-start state: transients UNDEFINED, everything else resting. */
 	[[nodiscard]] ResourceStates initialStates(ref<const ExpandedGraph> graph_);
 
 	/** Barriers for `passes_` run in order from `start_`, and the state they leave. */

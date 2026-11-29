@@ -15,7 +15,8 @@ PassContext::PassContext(
 	ValidFn valid_,
 	EffectRef effect_,
 	Specialisation specialisation_,
-	RequestFn request_
+	RequestFn request_,
+	ptr<const Vector<AttachmentOps>> attachments_
 ) noexcept :
 	_state(state_),
 	_commands(commands_),
@@ -26,7 +27,8 @@ PassContext::PassContext(
 	_valid(std::move(valid_)),
 	_effect(std::move(effect_)),
 	_specialisation(std::move(specialisation_)),
-	_request(std::move(request_)) {}
+	_request(std::move(request_)),
+	_attachments(attachments_) {}
 
 bool PassContext::valid(const ResourceHandle handle_) const {
 	return not _valid || _valid(handle_);
@@ -73,6 +75,15 @@ void PassContext::beginRendering(cmd::RenderingInfo info_) const {
 	}
 
 	_commands.beginRendering(std::move(info_));
+}
+
+cmd::RenderingAttachment PassContext::attachment(const ResourceView view_, const vk::ImageLayout layout_) const {
+	::hg::assertrt(_attachments != nullptr);
+
+	const auto found = std::ranges::find_if(*_attachments, [&](const auto& use_) { return overlaps(use_.view, view_); });
+	::hg::assertrt(found != _attachments->end());
+
+	return cmd::RenderingAttachment { view_, layout_, found->ops.load, found->ops.store, found->ops.clear.value_or(vk::ClearValue {}) };
 }
 
 u64 PassContext::frame() const noexcept {
