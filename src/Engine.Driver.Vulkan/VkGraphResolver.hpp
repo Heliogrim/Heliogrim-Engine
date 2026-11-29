@@ -25,6 +25,11 @@ namespace hg::driver::vk {
 
 		[[nodiscard]] virtual VkBuffer buffer(const engine::render::graph::ResourceHandle handle_) const = 0;
 
+		/** Format of a graph image; undefined when the backing is unknown. */
+		[[nodiscard]] virtual ::vk::Format format(const engine::render::graph::ResourceHandle) const {
+			return ::vk::Format {};
+		}
+
 		/** Byte size of a graph buffer, 0 when the backing is unknown. */
 		[[nodiscard]] virtual u64 bufferSize(const engine::render::graph::ResourceHandle) const {
 			return 0uLL;
