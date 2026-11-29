@@ -17,13 +17,13 @@ using namespace hg;
 
 namespace {
 	struct StageInputs {
-		Vector<const Module*> modules;
+		Vector<ptr<const Module>> modules;
 		Vector<String> outputs;
 		bool skippedText;
 		VariantKey key;
 	};
 
-	[[nodiscard]] Diagnostics fail(ref<const DiagnosticCodeInfo> code_, String message_);
+	[[nodiscard]] Diagnostics fail(ref<const DiagnosticCodeInfo> code_, const String message_);
 
 	[[nodiscard]] bool hasError(ref<const Diagnostics> diagnostics_);
 
@@ -159,7 +159,7 @@ std::expected<smr<const hg::engine::accel::lang::ir::Resolved>, Diagnostics> hg:
 }
 
 std::expected<PipelineKey, Diagnostics> hg::engine::accel::pipelineKeyOf(
-	const std::span<const Intermediate* const> stages_,
+	const std::span<const ptr<const Intermediate>> stages_,
 	const std::span<const StageFlagBits> flags_,
 	ref<const EffectProfile> profile_,
 	ref<const EffectSpecification> spec_,
@@ -175,7 +175,7 @@ std::expected<PipelineKey, Diagnostics> hg::engine::accel::pipelineKeyOf(
 		return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "stage and flag counts differ"));
 	}
 
-	PipelineKey key { .tier = tier_ };
+	auto key = PipelineKey { .tier = tier_ };
 	key.stages.reserve(stages_.size());
 	for (size_t idx = 0uLL; idx < stages_.size(); ++idx) {
 		if (stages_[idx] == nullptr || stages_[idx]->ir == nullptr) {
@@ -197,7 +197,7 @@ std::expected<PipelineKey, Diagnostics> hg::engine::accel::pipelineKeyOf(
 }
 
 std::expected<Vector<smr<StageDerivat>>, Diagnostics> hg::engine::accel::composePipelineIr(
-	std::span<const Intermediate* const> stages_,
+	std::span<const ptr<const Intermediate>> stages_,
 	std::span<const StageFlagBits> flags_,
 	ref<const EffectProfile> profile_,
 	ref<const EffectSpecification> spec_,
@@ -320,7 +320,7 @@ std::expected<Vector<smr<StageDerivat>>, Diagnostics> hg::engine::accel::compose
 			}
 
 			Vector<Intermediate> lowered {};
-			Vector<Vector<std::tuple<String, u32, s32>>> stageOffsets {};
+			auto stageOffsets = Vector<Vector<std::tuple<String, u32, s32>>> {};
 			lowered.reserve(resolved.size());
 			stageOffsets.reserve(resolved.size());
 			for (size_t idx = 0uLL; idx < resolved.size(); ++idx) {
@@ -378,7 +378,7 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 		return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "pipeline and flag counts differ"));
 	}
 
-	PipelineArtifact artifact {};
+	auto artifact = PipelineArtifact {};
 	for (size_t idx = 0uLL; idx < flags_.size(); ++idx) {
 		if (stageBitOf(pipeline_.lowered[idx].interface.stage) != flags_[idx]) {
 			return std::unexpected(
@@ -409,7 +409,7 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 	);
 
 	for (const auto* slot : slots) {
-		Opt<BindClass> cls {};
+		auto cls = Opt<BindClass> {};
 		for (const auto& desc : artifact.interfaces) {
 			for (const auto& entry : desc.entries) {
 				if (entry.mode == BindMode::eForward || entry.id != slot->id) {
@@ -485,8 +485,8 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 			}
 
 			// the layout numbers forward inputs in interface order
-			size_t index = 0uz;
-			const InterfaceEntry* source = nullptr;
+			auto index = size_t { 0uz };
+			auto source = ptr<const InterfaceEntry> { nullptr };
 			for (const auto& candidate : stage.interfaceEntries) {
 				if (candidate.mode != BindMode::eForward || not candidate.input) {
 					continue;
@@ -496,6 +496,7 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 					source = &candidate;
 					break;
 				}
+
 				++index;
 			}
 
@@ -541,7 +542,7 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 /**/
 
 namespace {
-	[[nodiscard]] Diagnostics fail(ref<const DiagnosticCodeInfo> code_, String message_) {
+	[[nodiscard]] Diagnostics fail(ref<const DiagnosticCodeInfo> code_, const String message_) {
 		return Diagnostics { Diagnostic::error(code_, std::move(message_)).at(NoLocation {}) };
 	}
 
@@ -554,11 +555,11 @@ namespace {
 
 	/* inbound variables carrying a SymbolId and a VkBindLocation: (id, vertex offset, vertex format or -1), sorted */
 	[[nodiscard]] Vector<std::tuple<String, u32, s32>> vertexOffsetsOf(ref<const Intermediate> stage_) {
-		Vector<std::tuple<String, u32, s32>> offsets {};
+		auto offsets = Vector<std::tuple<String, u32, s32>> {};
 		for (const auto& var : stage_.rep.globalScope.inbound) {
 
-			const SymbolIdAnnotation* id = nullptr;
-			const VkBindLocationAnnotation* location = nullptr;
+			auto id = ptr<const SymbolIdAnnotation> { nullptr };
+			auto location = ptr<const VkBindLocationAnnotation> { nullptr };
 			for (auto* cur = var->annotation.get(); cur != nullptr; cur = cur->next.get()) {
 				if (cur->type == AnnotationType::eSymbolId) {
 					id = static_cast<const SymbolIdAnnotation*>(cur);
@@ -585,9 +586,9 @@ namespace {
 		ref<const StageFlagBits> flags_,
 		const bool exportStage_
 	) {
-		Vector<const Module*> modules {};
+		auto modules = Vector<ptr<const Module>> {};
 		modules.reserve(profile_._modules.size() + 1uLL);
-		bool skippedText = false;
+		auto skippedText = bool { false };
 		for (const auto& mod : profile_._modules) {
 			if (mod.ir != nullptr) {
 				modules.push_back(mod.ir.get());
@@ -599,7 +600,7 @@ namespace {
 
 		modules.push_back(stage_.ir.get());
 
-		Vector<String> outputs {};
+		auto outputs = Vector<String> {};
 		if (exportStage_) {
 			for (const auto& symbol : spec_.targetSymbols()) {
 				outputs.push_back(symbol->symbolName);
@@ -611,7 +612,7 @@ namespace {
 		/* Key: the input modules, not the merged one, so a hit merges nothing. */
 		auto key = makeVariantKey(*stage_.ir, profile_._toggles, outputs);
 		{
-			ContentHasher h {};
+			auto h = ContentHasher {};
 			h.put(static_cast<u64>(modules.size()));
 			for (const auto* mod : modules) {
 				h.put(contentHash(*mod));

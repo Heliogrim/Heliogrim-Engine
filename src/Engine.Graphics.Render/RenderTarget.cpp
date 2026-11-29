@@ -55,7 +55,7 @@ RenderTarget::RenderTarget(mref<sptr<Device>> device_, const nmpt<const render::
 	_swapSignal(),
 	_active(false) {}
 
-RenderTarget::RenderTarget(mref<sptr<Device>> device_, smr<render::FrameDriver> driver_) :
+RenderTarget::RenderTarget(mref<sptr<Device>> device_, mref<smr<render::FrameDriver>> driver_) :
 	RenderTarget(std::move(device_), nmpt<const render::legacy::Renderer> { nullptr }) {
 	_driver = std::move(driver_);
 }
@@ -71,6 +71,7 @@ RenderTarget::~RenderTarget() {
 			IM_CORE_ERROR("Failed to release the frame driver of a render target: unknown exception");
 		}
 	}
+
 	if (not _presentSignals.empty() || not _retiredSignals.empty()) {
 		// a present may still wait on them
 		_device->vkDevice().waitIdle();
@@ -90,9 +91,9 @@ bool RenderTarget::drive(const u64 frame_) {
 	}
 
 	try {
-		s64 idx = -1LL;
-		smr<Texture> image {};
-		vk::Semaphore acquired {};
+		auto idx = s64 { -1LL };
+		auto image = smr<Texture> {};
+		auto acquired = vk::Semaphore {};
 		if (not _swapchain->acquireNext(idx, image, acquired)) {
 			_driving.clear(std::memory_order::release);
 			return false;
@@ -127,7 +128,7 @@ bool RenderTarget::drive(const u64 frame_) {
 		}
 		const auto presentWaits = request.signals;
 
-		bool rendered = false;
+		auto rendered = false;
 		try {
 			rendered = _driver->frame(request);
 		} catch (...) {
@@ -135,6 +136,7 @@ bool RenderTarget::drive(const u64 frame_) {
 			(void)_swapchain->presentNext(static_cast<u64>(idx), presentWaits);
 			throw;
 		}
+
 		const auto presented = _swapchain->presentNext(static_cast<u64>(idx), presentWaits);
 
 		_driving.clear(std::memory_order::release);
@@ -284,6 +286,7 @@ Result<TransitionResult, std::runtime_error> RenderTarget::transitionToTarget(
 		// frames of the old swapchain may still read its images; the transition destroys them
 		_device->vkDevice().waitIdle();
 	}
+
 	auto nextSwapchain = transitionFn_(::hg::move(_swapchain));
 	::hg::assertd(static_cast<bool>(nextSwapchain));
 
