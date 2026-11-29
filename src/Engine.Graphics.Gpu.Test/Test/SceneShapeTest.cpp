@@ -531,4 +531,47 @@ namespace hg::test::gpu {
 		EXPECT_EQ(cache->counters().failures, 0uLL);
 		EXPECT_TRUE(validation().messages().empty());
 	}
+
+	// The headless harness has no render scene system, so the frame a scene view yields is faked from the harness cube and camera.
+	TEST_F(SceneGpu, SceneViewSourceMatchesHandFilled) {
+		const ShaderReader reader { readShader };
+		const FixedCamera camera {};
+		const UnitCube cube { device() };
+		const auto effect = makeBrdfMaterialEffect(reader);
+		ASSERT_NE(effect, nullptr);
+
+		SceneViewFrame frame {};
+		frame.inputs.view = camera.view;
+		frame.inputs.projection = camera.projection;
+		frame.inputs.lightDirection = camera.light;
+		frame.inputs.draws.push_back(SceneDraw { &cube.vertexView, &cube.indexView, 36uL, 0uL, effect });
+		frame.inputs.instanceCount = 1uL;
+		frame.imports.emplace("sceneInstances", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { cube.instances.buffer.buffer }, .size = 64uLL }, 1uLL });
+		frame.sky = SkyShape { vk::Format::eR16G16B16A16Sfloat, 64uL, 1uL };
+
+		SceneViewSource source {};
+		ImportMap imports {};
+		Settings settings {};
+		source.fill(std::move(frame), imports, settings);
+
+		const auto& inputs = *source.inputs();
+		ASSERT_EQ(inputs.draws.size(), 1uz);
+		EXPECT_EQ(inputs.draws.front().indexCount, 36uL);
+		EXPECT_EQ(inputs.instanceCount, 1uL);
+		EXPECT_EQ(std::memcmp(&inputs.view, &camera.view, sizeof(math::mat4)), 0);
+		EXPECT_EQ(std::memcmp(&inputs.projection, &camera.projection, sizeof(math::mat4)), 0);
+		EXPECT_TRUE(imports.contains("sceneInstances"));
+		EXPECT_EQ(source.skyShape()->edge, 64uL);
+
+		const auto first = settings.hash;
+		source.fill(SceneViewFrame { .sky = SkyShape { vk::Format::eR16G16B16A16Sfloat, 128uL, 1uL } }, imports, settings);
+		EXPECT_NE(settings.hash, first);
+	}
+
+	// The driver builds the blocks (and BlockRegistry probes each declare) before any fill, so an unfilled source must not throw.
+	TEST_F(SceneGpu, SceneViewRendererSpecBuildsOnUnfilledSource) {
+		const ShaderReader reader { readShader };
+		auto spec = makeSceneViewRendererSpec("Editor-Viewport-Renderer", reader, make_sptr<SceneViewSource>());
+		EXPECT_NO_THROW(spec.blocks(registry));
+	}
 }
