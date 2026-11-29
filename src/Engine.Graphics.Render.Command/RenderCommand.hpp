@@ -55,7 +55,9 @@ namespace hg::engine::render::cmd {
 		BindSamplerRCmd,
 		BindUniformDataRCmd,
 		PushConstantsRCmd,
-		CopyRCmd
+		CopyRCmd,
+		BlitRCmd,
+		ScissorRCmd
 	>;
 
 	static_assert(CommandSet::size < 0xFFuz, "kind 0xFF is the unset sentinel");

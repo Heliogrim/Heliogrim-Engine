@@ -585,6 +585,50 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::CopyRCmd& cmd_)
 	);
 }
 
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BlitRCmd& cmd_) {
+	if (state_.v2 == nullptr) {
+		throw std::runtime_error("Blit needs a graph resolver");
+	}
+
+	const auto& resolver = state_.v2->resolver;
+	// Blit regions take the view's aspects masked by the format, as copies do.
+	const auto aspectOf = [&resolver](ref<const engine::render::graph::ResourceView> view_) {
+		const auto aspect = engine::render::graph::aspectsOf(resolver.format(view_.handle), view_);
+		if (not aspect) { throw std::runtime_error("blit aspect does not exist in the image format."); }
+
+		return static_cast<::vk::ImageAspectFlags>(aspect);
+	};
+	// The view's first mip and layer; the far corner is that mip's extent.
+	// shortcut: one layer per blit, upgrade when layered blits are needed.
+	const auto layersOf = [&aspectOf](ref<const engine::render::graph::ResourceView> view_) {
+		return ::vk::ImageSubresourceLayers { aspectOf(view_), view_.mips.first, view_.layers.first, 1u };
+	};
+	const auto corner = [&resolver](ref<const engine::render::graph::ResourceView> view_) {
+		const auto extent = resolver.extent(view_.handle);
+		const auto mip = [first = view_.mips.first](const u32 size_) { return static_cast<s32>(std::max(size_ >> first, 1u)); };
+		return ::vk::Offset3D { mip(extent.width), mip(extent.height), mip(extent.depth) };
+	};
+	const auto region = ::vk::ImageBlit {
+		layersOf(cmd_.src),
+		std::array { ::vk::Offset3D {}, corner(cmd_.src) },
+		layersOf(cmd_.dst),
+		std::array { ::vk::Offset3D {}, corner(cmd_.dst) }
+	};
+	auto active = state_.cmd.active();
+	assert(active.has_value());
+	active->vkCommandBuffer().blitImage(
+		static_cast<::vk::Image>(resolver.image(cmd_.src.handle)), ::vk::ImageLayout::eTransferSrcOptimal,
+		static_cast<::vk::Image>(resolver.image(cmd_.dst.handle)), ::vk::ImageLayout::eTransferDstOptimal,
+		region, ::vk::Filter::eLinear
+	);
+}
+
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::ScissorRCmd& cmd_) {
+	auto active = state_.cmd.active();
+	assert(active.has_value());
+	active->vkCommandBuffer().setScissor(0u, cmd_.rect);
+}
+
 void VkRCmdTranslator::flush(ref<VkState> state_) {
 	if (not state_.dirty) { return; }
 	if (state_.pipeline == nullptr) { throw std::runtime_error("draw or dispatch without a bound pipeline."); }

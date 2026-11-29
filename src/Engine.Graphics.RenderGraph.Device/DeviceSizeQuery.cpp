@@ -84,10 +84,16 @@ ViewCache::ViewCache(sptr<graphics::Device> device_, const vk::Image image_, ref
 	_device(std::move(device_)),
 	_image(image_),
 	_format(desc_.format),
+	_extent(
+		[&] {
+			const auto extent = resolve(desc_.extent, target_);
+			return vk::Extent3D { extent.x, extent.y, extent.z };
+		}()
+	),
 	_layers(desc_.layers),
 	_mips(desc_.mips),
 	_cube(desc_.cube),
-	_volume(resolve(desc_.extent, target_).z > 1u) {}
+	_volume(_extent.depth > 1u) {}
 
 ViewCache::~ViewCache() {
 	for (const auto& [key, view] : _views) {

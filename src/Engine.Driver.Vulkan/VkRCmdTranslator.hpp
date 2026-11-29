@@ -181,6 +181,10 @@ namespace hg::driver::vk {
 
         void translate(ref<VkState> state_, const engine::render::cmd::CopyRCmd& cmd_);
 
+        void translate(ref<VkState> state_, const engine::render::cmd::BlitRCmd& cmd_);
+
+        void translate(ref<VkState> state_, const engine::render::cmd::ScissorRCmd& cmd_);
+
         /** Allocates, writes and binds the descriptor sets of the bound pipeline when a binding changed. */
         void flush(ref<VkState> state_);
     };

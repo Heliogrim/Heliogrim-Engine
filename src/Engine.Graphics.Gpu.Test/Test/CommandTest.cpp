@@ -5,6 +5,7 @@
 #include <Engine.Graphics/vkinc.hpp>
 
 #include "../Harness/FunctionTarget.hpp"
+#include "../Harness/ExecutorGpu.hpp"
 #include "../Harness/GpuTest.hpp"
 #include "../Harness/HostBuffer.hpp"
 
@@ -263,6 +264,7 @@ namespace {
 			);
 			cmd.barrier(std::move(barriers));
 		}
+
 		cmd.lambda(
 			[&](ref<engine::accel::AccelCommandBuffer> c_) {
 				c_.vkCommandBuffer().copyBuffer(
@@ -371,6 +373,7 @@ TEST_F(Commands, MissingBarrierCommandIsReported) {
 	const auto errors = expected.messages();
 	String joined {};
 	for (const auto& m : validation().messages()) { joined.append(m).append(" | "); }
+
 	EXPECT_TRUE(std::ranges::any_of(errors, [](ref<const String> m_) { return m_.contains("SYNC-HAZARD-READ-AFTER-WRITE"); })) << joined;
 }
 
@@ -479,6 +482,7 @@ namespace {
 			);
 			cmd.barrier(std::move(barriers));
 		}
+
 		cmd.lambda(
 			[&](ref<engine::accel::AccelCommandBuffer> c_) {
 				c_.vkCommandBuffer().copyBuffer(
@@ -568,6 +572,7 @@ TEST_F(Commands, DrawIndirectRecordsAndExecutes) {
 			recorded = static_cast<ptr<const DrawDispatchIndirectRCmd>>(node.get());
 		}
 	}
+
 	ASSERT_NE(recorded, nullptr);
 	EXPECT_EQ(recorded->buffer, args.buffer.buffer);
 	EXPECT_EQ(recorded->offset, 0uLL);
@@ -576,4 +581,355 @@ TEST_F(Commands, DrawIndirectRecordsAndExecutes) {
 
 	// Translation and execution must be validation-clean, which GpuTest enforces
 	recordWithView(device(), cmd, VK_NULL_HANDLE);
+}
+
+namespace {
+	class CommandGpu :
+		public ExecutorGpu {};
+
+	constexpr rg::TargetExtent graphTarget { math::uivec3 { 256, 256, 1 } };
+
+	// shortcut: precompiled fullscreen triangle (`gl_VertexIndex` bits) and `color = vec4(0, 1, 0, 1)`; regenerate with glslc if the shaders change
+	inline constexpr static std::array<u32, 213> triangleVertSpirv {
+		0x07230203, 0x00010600, 0x000d000b, 0x0000002c, 0x00000000, 0x00020011,
+		0x00000001, 0x0006000b, 0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e,
+		0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0007000f, 0x00000000,
+		0x00000004, 0x6e69616d, 0x00000000, 0x0000000c, 0x0000001d, 0x00040047,
+		0x0000000c, 0x0000000b, 0x0000002a, 0x00030047, 0x0000001b, 0x00000002,
+		0x00050048, 0x0000001b, 0x00000000, 0x0000000b, 0x00000000, 0x00050048,
+		0x0000001b, 0x00000001, 0x0000000b, 0x00000001, 0x00050048, 0x0000001b,
+		0x00000002, 0x0000000b, 0x00000003, 0x00050048, 0x0000001b, 0x00000003,
+		0x0000000b, 0x00000004, 0x00020013, 0x00000002, 0x00030021, 0x00000003,
+		0x00000002, 0x00030016, 0x00000006, 0x00000020, 0x00040017, 0x00000007,
+		0x00000006, 0x00000002, 0x00040015, 0x0000000a, 0x00000020, 0x00000001,
+		0x00040020, 0x0000000b, 0x00000001, 0x0000000a, 0x0004003b, 0x0000000b,
+		0x0000000c, 0x00000001, 0x0004002b, 0x0000000a, 0x0000000e, 0x00000001,
+		0x0004002b, 0x0000000a, 0x00000010, 0x00000002, 0x00040017, 0x00000017,
+		0x00000006, 0x00000004, 0x00040015, 0x00000018, 0x00000020, 0x00000000,
+		0x0004002b, 0x00000018, 0x00000019, 0x00000001, 0x0004001c, 0x0000001a,
+		0x00000006, 0x00000019, 0x0006001e, 0x0000001b, 0x00000017, 0x00000006,
+		0x0000001a, 0x0000001a, 0x00040020, 0x0000001c, 0x00000003, 0x0000001b,
+		0x0004003b, 0x0000001c, 0x0000001d, 0x00000003, 0x0004002b, 0x0000000a,
+		0x0000001e, 0x00000000, 0x0004002b, 0x00000006, 0x00000020, 0x40000000,
+		0x0004002b, 0x00000006, 0x00000022, 0x3f800000, 0x0004002b, 0x00000006,
+		0x00000025, 0x00000000, 0x00040020, 0x00000029, 0x00000003, 0x00000017,
+		0x0005002c, 0x00000007, 0x0000002b, 0x00000022, 0x00000022, 0x00050036,
+		0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005,
+		0x0004003d, 0x0000000a, 0x0000000d, 0x0000000c, 0x000500c4, 0x0000000a,
+		0x0000000f, 0x0000000d, 0x0000000e, 0x000500c7, 0x0000000a, 0x00000011,
+		0x0000000f, 0x00000010, 0x0004006f, 0x00000006, 0x00000012, 0x00000011,
+		0x000500c7, 0x0000000a, 0x00000014, 0x0000000d, 0x00000010, 0x0004006f,
+		0x00000006, 0x00000015, 0x00000014, 0x00050050, 0x00000007, 0x00000016,
+		0x00000012, 0x00000015, 0x0005008e, 0x00000007, 0x00000021, 0x00000016,
+		0x00000020, 0x00050083, 0x00000007, 0x00000024, 0x00000021, 0x0000002b,
+		0x00050051, 0x00000006, 0x00000026, 0x00000024, 0x00000000, 0x00050051,
+		0x00000006, 0x00000027, 0x00000024, 0x00000001, 0x00070050, 0x00000017,
+		0x00000028, 0x00000026, 0x00000027, 0x00000025, 0x00000022, 0x00050041,
+		0x00000029, 0x0000002a, 0x0000001d, 0x0000001e, 0x0003003e, 0x0000002a,
+		0x00000028, 0x000100fd, 0x00010038
+	};
+
+	inline constexpr static std::array<u32, 76> greenFragSpirv {
+		0x07230203, 0x00010600, 0x000d000b, 0x0000000d, 0x00000000, 0x00020011,
+		0x00000001, 0x0006000b, 0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e,
+		0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0006000f, 0x00000004,
+		0x00000004, 0x6e69616d, 0x00000000, 0x00000009, 0x00030010, 0x00000004,
+		0x00000007, 0x00040047, 0x00000009, 0x0000001e, 0x00000000, 0x00020013,
+		0x00000002, 0x00030021, 0x00000003, 0x00000002, 0x00030016, 0x00000006,
+		0x00000020, 0x00040017, 0x00000007, 0x00000006, 0x00000004, 0x00040020,
+		0x00000008, 0x00000003, 0x00000007, 0x0004003b, 0x00000008, 0x00000009,
+		0x00000003, 0x0004002b, 0x00000006, 0x0000000a, 0x00000000, 0x0004002b,
+		0x00000006, 0x0000000b, 0x3f800000, 0x0007002c, 0x00000007, 0x0000000c,
+		0x0000000a, 0x0000000b, 0x0000000a, 0x0000000b, 0x00050036, 0x00000002,
+		0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005, 0x0003003e,
+		0x00000009, 0x0000000c, 0x000100fd, 0x00010038
+	};
+
+	[[nodiscard]] rg::ImageDesc flatImage(const vk::Format format_, const u32 side_) {
+		return rg::ImageDesc {
+			.format = format_,
+			.extent = rg::ExtentRule { .mode = rg::ExtentRule::Mode::eFixed, .fixed = math::uivec3 { side_, side_, 1 }, .scale = 1.F },
+			.layers = 1,
+			.mips = 1,
+			.samples = vk::SampleCountFlagBits::e1,
+			.clear = None
+		};
+	}
+
+	[[nodiscard]] RenderingInfo clearInto(const rg::ResourceHandle image_, const u32 side_, const std::array<f32, 4> color_) {
+		RenderingInfo info {};
+		info.colors.push_back(
+			RenderingAttachment {
+				rg::whole(image_), vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eStore,
+				vk::ClearValue { vk::ClearColorValue { color_ } }
+			}
+		);
+		info.area = vk::Rect2D { { 0L, 0L }, { side_, side_ } };
+		return info;
+	}
+
+	/** Solid green over the whole viewport; viewport and scissor are dynamic, as the translator sets them. */
+	struct GreenPipeline {
+		explicit GreenPipeline(const vk::Device device_, const vk::Format format_) :
+			device(device_) {
+			vert = device.createShaderModule({ {}, triangleVertSpirv.size() * sizeof(u32), triangleVertSpirv.data() });
+			frag = device.createShaderModule({ {}, greenFragSpirv.size() * sizeof(u32), greenFragSpirv.data() });
+			layout = device.createPipelineLayout({});
+
+			const auto stages = std::array {
+				vk::PipelineShaderStageCreateInfo { {}, vk::ShaderStageFlagBits::eVertex, vert, "main" },
+				vk::PipelineShaderStageCreateInfo { {}, vk::ShaderStageFlagBits::eFragment, frag, "main" }
+			};
+			const vk::PipelineVertexInputStateCreateInfo vertexInput {};
+			const vk::PipelineInputAssemblyStateCreateInfo assembly { {}, vk::PrimitiveTopology::eTriangleList };
+			const vk::PipelineViewportStateCreateInfo viewportState { {}, 1uL, nullptr, 1uL, nullptr };
+			const vk::PipelineRasterizationStateCreateInfo raster {
+				{}, false, false, vk::PolygonMode::eFill, vk::CullModeFlagBits::eNone, vk::FrontFace::eCounterClockwise, false, 0.F, 0.F, 0.F, 1.F
+			};
+			const vk::PipelineMultisampleStateCreateInfo multisample { {}, vk::SampleCountFlagBits::e1 };
+			const vk::PipelineColorBlendAttachmentState attachment {
+				false, vk::BlendFactor::eOne, vk::BlendFactor::eZero, vk::BlendOp::eAdd, vk::BlendFactor::eOne, vk::BlendFactor::eZero,
+				vk::BlendOp::eAdd,
+				vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG | vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA
+			};
+			const vk::PipelineColorBlendStateCreateInfo blend { {}, false, vk::LogicOp::eCopy, 1uL, &attachment };
+			const auto dynamics = std::array { vk::DynamicState::eViewport, vk::DynamicState::eScissor };
+			const vk::PipelineDynamicStateCreateInfo dynamic { {}, static_cast<u32>(dynamics.size()), dynamics.data() };
+			const vk::PipelineRenderingCreateInfo rendering { 0uL, 1uL, &format_ };
+			vk::GraphicsPipelineCreateInfo info {
+				{}, 2uL, stages.data(), &vertexInput, &assembly, nullptr, &viewportState, &raster, &multisample, nullptr, &blend, &dynamic, layout
+			};
+			info.pNext = &rendering;
+			pipeline = device.createGraphicsPipeline({}, info).value;
+		}
+
+		~GreenPipeline() {
+			device.destroyPipeline(pipeline);
+			device.destroyPipelineLayout(layout);
+			device.destroyShaderModule(frag);
+			device.destroyShaderModule(vert);
+		}
+
+		vk::Device device;
+		vk::ShaderModule vert;
+		vk::ShaderModule frag;
+		vk::PipelineLayout layout;
+		vk::Pipeline pipeline;
+	};
+}
+
+TEST_F(CommandGpu, BlitConvertsFormat) {
+	constexpr auto side = 4uL;
+	constexpr auto bytes = static_cast<u64>(side) * side * 4uLL;
+
+	rg::Declaration decl {};
+	rg::BlockBuilder builder { decl };
+	const auto src = builder.resource("src", flatImage(vk::Format::eR16G16B16A16Sfloat, side), rg::Lifetime::eTransient, rg::Unwritten::eClear);
+	const auto dst = builder.resource("dst", flatImage(vk::Format::eB8G8R8A8Unorm, side), rg::Lifetime::eTransient, rg::Unwritten::eClear);
+	const auto staging = builder.resource(
+		"staging", rg::BufferDesc { .size = rg::SizeRule { .mode = rg::SizeRule::Mode::eFixed, .bytes = bytes } }, rg::Lifetime::eTransient,
+		rg::Unwritten::eClear
+	);
+	builder.pass<NoBody>("clear").kind(rg::PassKind::eGraphics).writes(src, rg::Access::eColorWrite);
+	builder.pass<NoBody>("blit").kind(rg::PassKind::eTransfer).reads(src, rg::Access::eTransferSrc).writes(dst, rg::Access::eTransferDst);
+	builder.pass<NoBody>("copy").kind(rg::PassKind::eTransfer).reads(dst, rg::Access::eTransferSrc).writes(staging, rg::Access::eTransferDst);
+	builder.pass<NoBody>("readback").kind(rg::PassKind::eTransfer).reads(staging, rg::Access::eTransferSrc);
+	auto compiled = compile(std::move(decl));
+	ASSERT_EQ(compiled->passes().size(), 4uz);
+
+	rg::DeviceBlockSource blockSource { device() };
+	rg::ResourcePool pool { blockSource };
+	rg::FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, graphTarget };
+	state.activate();
+	const auto stagingBuffer = state.resource(staging)->buffer;
+	HostBuffer out { device(), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+
+	LambdaBody clearBody {
+		[&](ref<rg::PassContext> c_) {
+			c_.beginRendering(clearInto(src, side, { 1.F, 0.5F, 0.F, 1.F }));
+			c_.commands().endRendering();
+		}
+	};
+	LambdaBody blitBody { [&](ref<rg::PassContext> c_) { c_.commands().blit(rg::whole(src), rg::whole(dst)); } };
+	LambdaBody copyBody { [&](ref<rg::PassContext> c_) { c_.commands().copy(rg::whole(dst), staging, side, side, 1uL); } };
+	LambdaBody readbackBody {
+		[&](ref<rg::PassContext> c_) {
+			c_.commands().lambda(
+				[=, target = out.buffer.buffer](ref<engine::accel::AccelCommandBuffer> cmd_) {
+					cmd_.vkCommandBuffer().copyBuffer(stagingBuffer, target, vk::BufferCopy { 0uLL, 0uLL, bytes });
+				}
+			);
+		}
+	};
+
+	const auto all = std::array<ptr<rg::PassBody>, 4> { &clearBody, &blitBody, &copyBody, &readbackBody };
+	std::array<ptr<rg::PassBody>, 4> bodies {};
+	for (auto i = 0uz; i < 4uz; ++i) { bodies[i] = all[compiled->passes()[i].index]; }
+
+	rg::CommandPools pools { device() };
+	rg::Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+	const auto outcome = runFrame(executor, *compiled, state, timeline, {}, bodies);
+	EXPECT_FALSE(outcome.threw);
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+	ASSERT_TRUE(outcome.finished);
+
+	const auto texels = std::span<const u8> { reinterpret_cast<const u8*>(out.words().data()), bytes };
+	constexpr auto expected = std::array<u8, 4> { 0x00, 0x80, 0xFF, 0xFF };
+	for (auto i = 0uz; i < texels.size(); ++i) {
+		ASSERT_LE(std::abs(static_cast<s32>(texels[i]) - static_cast<s32>(expected[i % 4uz])), 1) << "byte " << i;
+	}
+
+	executor.retire(0uL, timeline);
+	EXPECT_TRUE(validation().messages().empty());
+}
+
+TEST_F(CommandGpu, BlitTargetsTheViewsMip) {
+	constexpr auto side = 4uL;
+	constexpr auto bytes = static_cast<u64>(side) * side * 4uLL;
+
+	rg::Declaration decl {};
+	rg::BlockBuilder builder { decl };
+	const auto src = builder.resource("src", flatImage(vk::Format::eR16G16B16A16Sfloat, side), rg::Lifetime::eTransient, rg::Unwritten::eClear);
+	// dst is twice as wide with two mips, so its mip 1 matches src; a blit to its mip 0 extent would overrun the region
+	auto dstDesc = flatImage(vk::Format::eB8G8R8A8Unorm, side * 2uL);
+	dstDesc.mips = 2;
+	const auto dst = builder.resource("dst", dstDesc, rg::Lifetime::eTransient, rg::Unwritten::eClear);
+	auto dstMip = rg::whole(dst);
+	dstMip.mips = rg::Range { 1u, 1u };
+	const auto staging = builder.resource(
+		"staging", rg::BufferDesc { .size = rg::SizeRule { .mode = rg::SizeRule::Mode::eFixed, .bytes = bytes } }, rg::Lifetime::eTransient,
+		rg::Unwritten::eClear
+	);
+	builder.pass<NoBody>("clear").kind(rg::PassKind::eGraphics).writes(src, rg::Access::eColorWrite);
+	builder.pass<NoBody>("blit").kind(rg::PassKind::eTransfer).reads(src, rg::Access::eTransferSrc).writes(dstMip, rg::Access::eTransferDst);
+	builder.pass<NoBody>("copy").kind(rg::PassKind::eTransfer).reads(dstMip, rg::Access::eTransferSrc).writes(staging, rg::Access::eTransferDst);
+	builder.pass<NoBody>("readback").kind(rg::PassKind::eTransfer).reads(staging, rg::Access::eTransferSrc);
+	auto compiled = compile(std::move(decl));
+	ASSERT_EQ(compiled->passes().size(), 4uz);
+
+	rg::DeviceBlockSource blockSource { device() };
+	rg::ResourcePool pool { blockSource };
+	rg::FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, graphTarget };
+	state.activate();
+	const auto stagingBuffer = state.resource(staging)->buffer;
+	HostBuffer out { device(), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+
+	LambdaBody clearBody {
+		[&](ref<rg::PassContext> c_) {
+			c_.beginRendering(clearInto(src, side, { 1.F, 0.5F, 0.F, 1.F }));
+			c_.commands().endRendering();
+		}
+	};
+	LambdaBody blitBody { [&](ref<rg::PassContext> c_) { c_.commands().blit(rg::whole(src), dstMip); } };
+	LambdaBody copyBody { [&](ref<rg::PassContext> c_) { c_.commands().copy(dstMip, staging, side, side, 1uL); } };
+	LambdaBody readbackBody {
+		[&](ref<rg::PassContext> c_) {
+			c_.commands().lambda(
+				[=, target = out.buffer.buffer](ref<engine::accel::AccelCommandBuffer> cmd_) {
+					cmd_.vkCommandBuffer().copyBuffer(stagingBuffer, target, vk::BufferCopy { 0uLL, 0uLL, bytes });
+				}
+			);
+		}
+	};
+
+	const auto all = std::array<ptr<rg::PassBody>, 4> { &clearBody, &blitBody, &copyBody, &readbackBody };
+	std::array<ptr<rg::PassBody>, 4> bodies {};
+	for (auto i = 0uz; i < 4uz; ++i) { bodies[i] = all[compiled->passes()[i].index]; }
+
+	rg::CommandPools pools { device() };
+	rg::Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+	const auto outcome = runFrame(executor, *compiled, state, timeline, {}, bodies);
+	EXPECT_FALSE(outcome.threw);
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+	ASSERT_TRUE(outcome.finished);
+
+	const auto texels = std::span<const u8> { reinterpret_cast<const u8*>(out.words().data()), bytes };
+	constexpr auto expected = std::array<u8, 4> { 0x00, 0x80, 0xFF, 0xFF };
+	for (auto i = 0uz; i < texels.size(); ++i) {
+		ASSERT_LE(std::abs(static_cast<s32>(texels[i]) - static_cast<s32>(expected[i % 4uz])), 1) << "byte " << i;
+	}
+
+	executor.retire(0uL, timeline);
+	EXPECT_TRUE(validation().messages().empty());
+}
+
+TEST_F(CommandGpu, ScissorClipsClear) {
+	constexpr auto side = 8uL;
+	constexpr auto bytes = static_cast<u64>(side) * side * 4uLL;
+	constexpr auto format = vk::Format::eR8G8B8A8Unorm;
+
+	rg::Declaration decl {};
+	rg::BlockBuilder builder { decl };
+	const auto color = builder.resource("color", flatImage(format, side), rg::Lifetime::eTransient, rg::Unwritten::eClear);
+	const auto staging = builder.resource(
+		"staging", rg::BufferDesc { .size = rg::SizeRule { .mode = rg::SizeRule::Mode::eFixed, .bytes = bytes } }, rg::Lifetime::eTransient,
+		rg::Unwritten::eClear
+	);
+	builder.pass<NoBody>("draw").kind(rg::PassKind::eGraphics).writes(color, rg::Access::eColorWrite);
+	builder.pass<NoBody>("copy").kind(rg::PassKind::eTransfer).reads(color, rg::Access::eTransferSrc).writes(staging, rg::Access::eTransferDst);
+	builder.pass<NoBody>("readback").kind(rg::PassKind::eTransfer).reads(staging, rg::Access::eTransferSrc);
+	auto compiled = compile(std::move(decl));
+	ASSERT_EQ(compiled->passes().size(), 3uz);
+
+	rg::DeviceBlockSource blockSource { device() };
+	rg::ResourcePool pool { blockSource };
+	rg::FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, graphTarget };
+	state.activate();
+	const auto stagingBuffer = state.resource(staging)->buffer;
+	HostBuffer out { device(), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+	const GreenPipeline green { device()->vkDevice(), format };
+
+	LambdaBody drawBody {
+		[&](ref<rg::PassContext> c_) {
+			c_.beginRendering(clearInto(color, side, { 1.F, 0.F, 0.F, 1.F }));
+			c_.commands().scissor(vk::Rect2D { { 0L, 0L }, { 4uL, side } });
+			c_.commands().lambda(
+				[pipeline = green.pipeline](ref<engine::accel::AccelCommandBuffer> cmd_) {
+					cmd_.vkCommandBuffer().bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
+					cmd_.vkCommandBuffer().draw(3uL, 1uL, 0uL, 0uL);
+				}
+			);
+			c_.commands().endRendering();
+		}
+	};
+	LambdaBody copyBody { [&](ref<rg::PassContext> c_) { c_.commands().copy(rg::whole(color), staging, side, side, 1uL); } };
+	LambdaBody readbackBody {
+		[&](ref<rg::PassContext> c_) {
+			c_.commands().lambda(
+				[=, target = out.buffer.buffer](ref<engine::accel::AccelCommandBuffer> cmd_) {
+					cmd_.vkCommandBuffer().copyBuffer(stagingBuffer, target, vk::BufferCopy { 0uLL, 0uLL, bytes });
+				}
+			);
+		}
+	};
+
+	const auto all = std::array<ptr<rg::PassBody>, 3> { &drawBody, &copyBody, &readbackBody };
+	std::array<ptr<rg::PassBody>, 3> bodies {};
+	for (auto i = 0uz; i < 3uz; ++i) { bodies[i] = all[compiled->passes()[i].index]; }
+
+	rg::CommandPools pools { device() };
+	rg::Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+	const auto outcome = runFrame(executor, *compiled, state, timeline, {}, bodies);
+	EXPECT_FALSE(outcome.threw);
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+	ASSERT_TRUE(outcome.finished);
+
+	// RGBA8 little endian: red 0xFF0000FF, green 0xFF00FF00
+	const auto words = out.words();
+	for (u32 y = 0uL; y < side; ++y) {
+		ASSERT_EQ(words[y * side + 1uL], 0xFF00FF00uL) << "drawn column, row " << y;
+		ASSERT_EQ(words[y * side + 5uL], 0xFF0000FFuL) << "clipped column, row " << y;
+	}
+
+	executor.retire(0uL, timeline);
+	EXPECT_TRUE(validation().messages().empty());
 }

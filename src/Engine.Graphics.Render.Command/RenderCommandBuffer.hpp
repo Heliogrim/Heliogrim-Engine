@@ -247,6 +247,12 @@ namespace hg::engine::render::cmd {
 		/** Image to buffer, tightly packed. */
 		void copy(graph::ResourceView src_, graph::ResourceHandle dstBuffer_, u32 width_, u32 height_, u32 depth_ = 1u) noexcept;
 
+		/** Image to image, whole mip 0, linear filter; `src_` in TransferSrc, `dst_` in TransferDst. */
+		void blit(graph::ResourceView src_, graph::ResourceView dst_) noexcept;
+
+		/** Inside beginRendering only. */
+		void scissor(vk::Rect2D rect_) noexcept;
+
 	public:
 		void attach(
 			mref<smr<void>> obj_
