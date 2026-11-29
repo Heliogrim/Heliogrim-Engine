@@ -49,8 +49,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Declare, BlockRecordsProvidedFeatures) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		ProvidingBlock { "ibl", feature("iblDiffuse") }.declare(builder);
 
 		ASSERT_EQ(decl.provides.size(), 1uLL);
@@ -60,8 +60,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Declare, PassRecordsReadsWritesAndLocation) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto src = builder.resource("src", makeImage(), Lifetime::eTransient);
 		const auto dst = builder.resource("dst", makeImage(), Lifetime::eTransient);
 
@@ -85,8 +85,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Declare, RepeatUnrollsWithPingPong) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 
 		builder.repeat(
 			3,
@@ -101,6 +101,7 @@ namespace RenderGraph {
 		for (u32 i = 0; i < 3; ++i) {
 			EXPECT_EQ(decl.passes[i].name, std::format("peel#{}", i));
 		}
+
 		EXPECT_NE(decl.passes[0].writes[0].view.handle, decl.passes[1].writes[0].view.handle);
 		for (u32 i = 1; i < 3; ++i) {
 			EXPECT_EQ(decl.passes[i].reads[0].view.handle, decl.passes[i - 1].writes[0].view.handle);
@@ -109,7 +110,7 @@ namespace RenderGraph {
 	}
 
 	TEST(Declare, RegistryRejectsTwoProvidersOfOneFeature) {
-		BlockRegistry registry {};
+		auto registry = BlockRegistry {};
 		const auto diffuse = feature("iblDiffuse");
 
 		EXPECT_TRUE(registry.add(make_uptr<ProvidingBlock>("first", diffuse)).has_value());
@@ -123,13 +124,13 @@ namespace RenderGraph {
 	}
 
 	TEST(Declare, WritesReturnSuccessiveVersions) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("scene::color", makeImage(), Lifetime::eTransient);
 
-		const Version first = builder.pass<NoBody>("sky").writes(color, Access::eColorWrite);
-		const Version second = builder.pass<NoBody>("opaque").writes(color, Access::eColorWrite);
-		const Version third = builder.pass<NoBody>("fog").writes(color, Access::eColorWrite);
+		const auto first = Version { builder.pass<NoBody>("sky").writes(color, Access::eColorWrite) };
+		const auto second = Version { builder.pass<NoBody>("opaque").writes(color, Access::eColorWrite) };
+		const auto third = Version { builder.pass<NoBody>("fog").writes(color, Access::eColorWrite) };
 		// Declared after the third writer, but bound to version 2, so it orders between writers 2 and 3.
 		builder.pass<NoBody>("probe").reads(second, Access::eSampled);
 
@@ -147,8 +148,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Declare, PreviousOnTransientIsRejected) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto transient = builder.resource("t", makeImage(), Lifetime::eTransient);
 		const auto history = builder.resource("hzb", makeImage(), Lifetime::eHistory);
 
@@ -161,8 +162,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Declare, PreviousOnNonHistoryCarriesItsCode) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto transient = builder.resource("t", makeImage(), Lifetime::eTransient);
 
 		std::ignore = builder.previous(transient);
@@ -173,7 +174,7 @@ namespace RenderGraph {
 	}
 
 	TEST(Declare, DuplicateProviderCarriesItsCode) {
-		BlockRegistry registry {};
+		auto registry = BlockRegistry {};
 		const auto diffuse = feature("iblDiffuse");
 		ASSERT_TRUE(registry.add(make_uptr<ProvidingBlock>("first", diffuse)).has_value());
 
@@ -185,8 +186,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Declare, TransientOutputOfSkippedPassCarriesItsCode) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto transient = builder.resource("t", makeImage(), Lifetime::eTransient);
 
 		builder.pass<NoBody>("bad").writes(transient, Access::eColorWrite).pass().runs(RunPolicy::eOnceUntilInvalidated);
@@ -197,8 +198,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Declare, OnChangeOutputMustBePersistent) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto history = builder.resource("h", makeImage(), Lifetime::eHistory);
 
 		builder.pass<NoBody>("bad").writes(history, Access::eColorWrite).pass().runs(RunPolicy::eOnChange);
@@ -209,7 +210,7 @@ namespace RenderGraph {
 
 	namespace {
 		bool validates(ref<const Declaration> decl_, const StringView key_) {
-			ExpandedGraph graph {};
+			auto graph = ExpandedGraph {};
 			graph.declaration = decl_;
 			graph.live.assign(decl_.passes.size(), true);
 			return std::ranges::any_of(validate(graph), [&](const auto& d_) { return d_.code() != nullptr && d_.code()->key == key_; });
@@ -218,8 +219,8 @@ namespace RenderGraph {
 
 	TEST(Declare, SkippingPassWithoutPersistentWriteIsRejected) {
 		for (const auto policy : { RunPolicy::eOnceUntilInvalidated, RunPolicy::eOnChange }) {
-			Declaration decl {};
-			BlockBuilder builder { decl };
+			auto decl = Declaration {};
+			auto builder = BlockBuilder { decl };
 			const auto trigger = builder.resource("trig", makeImage(), Lifetime::eImported);
 			builder.pass<NoBody>("bare").runs(policy, trigger);
 			EXPECT_TRUE(validates(decl, "run-policy-needs-persistent-output"));
@@ -227,22 +228,22 @@ namespace RenderGraph {
 	}
 
 	TEST(Declare, OnChangeNeedsImportedTrigger) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto lut = builder.resource("lut", makeImage(), Lifetime::ePersistent);
 		builder.pass<NoBody>("none").writes(lut, Access::eColorWrite).pass().runs(RunPolicy::eOnChange);
 		EXPECT_TRUE(validates(decl, "on-change-needs-imported-trigger"));
 
-		Declaration wrong {};
-		BlockBuilder wrongBuilder { wrong };
+		auto wrong = Declaration {};
+		auto wrongBuilder = BlockBuilder { wrong };
 		const auto persistent = wrongBuilder.resource("p", makeImage(), Lifetime::ePersistent);
 		wrongBuilder.pass<NoBody>("notImported").writes(persistent, Access::eColorWrite).pass().runs(RunPolicy::eOnChange, persistent);
 		EXPECT_TRUE(validates(wrong, "on-change-needs-imported-trigger"));
 	}
 
 	TEST(Declare, RunPolicyOnTransientOutputIsRejected) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto transient = builder.resource("t", makeImage(), Lifetime::eTransient);
 		const auto lut = builder.resource("lut", makeImage(), Lifetime::ePersistent);
 
@@ -255,8 +256,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Declare, NestedSwitchRecordsParentScope) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		builder.switch_("quality", 2).branch(
 			1,
 			[](ref<GroupBuilder> outer_) {
@@ -275,8 +276,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Declare, ReadAfterOwnWriteBindsPriorVersion) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", makeImage(), Lifetime::eTransient);
 		std::ignore = builder.pass<NoBody>("clear").writes(color, Access::eColorWrite);
 
@@ -288,18 +289,18 @@ namespace RenderGraph {
 	}
 
 	TEST(Declare, SlotOutlivesItsSourceString) {
-		SlotId id {};
-		{
-			String temporary { "gbuffer" };
+		auto id = SlotId {}; {
+			auto temporary = String { "gbuffer" };
 			id = slot(temporary);
 		}
+
 		EXPECT_EQ(id.name, "gbuffer");
 		EXPECT_EQ(slot("gbuffer"), id);
 	}
 
 	TEST(Declare, PingPongInsideBranchAlternatesAcrossRepeat) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 
 		builder.repeat(
 			3,
@@ -319,12 +320,13 @@ namespace RenderGraph {
 		for (u32 i = 1; i < 3; ++i) {
 			EXPECT_EQ(decl.passes[i].reads[0].view.handle, decl.passes[i - 1].writes[0].view.handle);
 		}
+
 		EXPECT_NE(decl.passes[0].writes[0].view.handle, decl.passes[1].writes[0].view.handle);
 	}
 
 	TEST(Declare, PingPongPairsOfNestedRepeatsNeverShareNames) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 
 		builder.repeat(
 			2,
@@ -336,10 +338,42 @@ namespace RenderGraph {
 		builder.repeat(1, [](ref<GroupBuilder> group_, u32) { std::ignore = group_.pingPong("x", makeImage()); });
 
 		ASSERT_EQ(decl.resources.size(), 8uLL);
-		std::set<std::string> names {};
+		auto names = DenseSet<std::string> {};
 		for (const auto& resource : decl.resources) {
 			names.insert(std::string { resource.name });
 		}
+
 		EXPECT_EQ(names.size(), 8uLL);
+	}
+
+	TEST(Declare, SameNameReturnsSameHandle) {
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
+		const auto first = builder.resource("t", makeImage(), Lifetime::eTransient);
+		builder.pass<NoBody>("a").writes(first, Access::eColorWrite);
+		const auto second = builder.resource("t", makeImage(), Lifetime::eTransient);
+		builder.pass<NoBody>("b").writes(second, Access::eColorWrite);
+
+		EXPECT_EQ(first, second);
+		EXPECT_EQ(decl.resources.size(), 1uLL);
+		EXPECT_EQ(decl.passes[1].writes[0].version, (Version { first, 2 }));
+		EXPECT_TRUE(decl.diagnostics.empty());
+	}
+
+	TEST(Declare, RepeatKeepsIterationsDistinct) {
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
+
+		builder.repeat(
+			2,
+			[](ref<GroupBuilder> group_, u32) {
+				const auto color = group_.resource("t", makeImage(), Lifetime::eTransient);
+				group_.pass<NoBody>("p").writes(color, Access::eColorWrite);
+			}
+		);
+
+		ASSERT_EQ(decl.resources.size(), 2uLL);
+		EXPECT_EQ(decl.resources[0].name, "t#0");
+		EXPECT_EQ(decl.resources[1].name, "t#1");
 	}
 }

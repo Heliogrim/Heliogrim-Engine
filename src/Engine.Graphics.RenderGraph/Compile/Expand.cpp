@@ -6,6 +6,30 @@ import std;
 using namespace hg::engine::render::graph;
 using namespace hg;
 
+namespace {
+	/** `slotIndex * 3 + (before 0, in 1, after 2)`: the earliest pass placement; an unplaced block ranks by its `contributes` slot as `before`. */
+	u32 rankOf(ref<const Vector<SlotId>> slots_, ref<const Declaration> probe_) {
+		const auto slotAt = [&](const SlotId slot_) { return static_cast<u32>(std::ranges::find(slots_, slot_) - slots_.begin()); };
+
+		auto rank = static_cast<u32>(slots_.size()) * 3u;
+		bool placed = false;
+		for (const auto& pass : probe_.passes) {
+			for (const auto& placement : pass.placements) {
+				const auto within = placement.placement == Placement::eBefore ? 0u : (placement.placement == Placement::eIn ? 1u : 2u);
+				rank = placed ? std::min(rank, slotAt(placement.slot) * 3u + within) : slotAt(placement.slot) * 3u + within;
+				placed = true;
+			}
+		}
+
+		if (not placed) {
+			for (const auto& contribution : probe_.contributions) {
+				rank = std::min(rank, slotAt(contribution.slot) * 3u);
+			}
+		}
+		return rank;
+	}
+}
+
 Result<ExpandedGraph, Vector<engine::diag::Diagnostic>> hg::engine::render::graph::expand(
 	ref<const Shape> shape_,
 	ref<const BlockRegistry> registry_,
@@ -36,10 +60,22 @@ Result<ExpandedGraph, Vector<engine::diag::Diagnostic>> hg::engine::render::grap
 		}
 		declared.push_back(provider.get());
 
-		const auto known = graph.declaration.requires_.size();
+		pending.append_range(registry_.probe(*provider).requires_);
+	}
+	std::ranges::sort(graph.features, {}, &FeatureId::name);
+
+	// Blocks declare in shape order, so cross-block versions of one resource follow it; registration order breaks ties.
+	Vector<std::pair<u32, ptr<const EffectBlock>>> ordered {};
+	for (const auto& block : registry_.blocks()) {
+		if (std::ranges::contains(declared, block.get())) {
+			ordered.emplace_back(rankOf(graph.slots, registry_.probe(*block)), block.get());
+		}
+	}
+	std::ranges::stable_sort(ordered, {}, &std::pair<u32, ptr<const EffectBlock>>::first);
+
+	for (const auto& [rank, block] : ordered) {
 		BlockBuilder builder { graph.declaration };
-		provider->declare(builder);
-		pending.append_range(std::span { graph.declaration.requires_ }.subspan(known));
+		block->declare(builder);
 	}
 
 	diags.append_range(graph.declaration.diagnostics);

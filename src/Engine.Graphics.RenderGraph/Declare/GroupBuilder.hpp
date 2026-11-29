@@ -39,9 +39,9 @@ namespace hg::engine::render::graph {
 		GroupBuilder(
 			ref<Declaration> declaration_,
 			String suffix_ = {},
-			Opt<BranchRef> scope_ = None,
+			const Opt<BranchRef> scope_ = None,
 			const u32 iteration_ = 0,
-			ptr<Vector<PingPongPair>> pingPongs_ = nullptr,
+			const ptr<Vector<PingPongPair>> pingPongs_ = nullptr,
 			Opt<String> tableSuffix_ = None
 		);
 
@@ -71,19 +71,20 @@ namespace hg::engine::render::graph {
 			ResourceDesc desc_,
 			const Lifetime lifetime_,
 			const Unwritten unwritten_,
-			Opt<RestingState> resting_,
-			std::source_location where_
+			const Opt<RestingState> resting_,
+			const std::source_location where_
 		);
 
 		[[nodiscard]] PassBuilder addPass(const StringView name_, BodyFactory body_, const std::source_location where_);
 
 	public:
+		/** A name already declared with the same description returns the existing handle, across blocks too. */
 		[[nodiscard]] ResourceHandle resource(
 			const StringView name_,
 			ResourceDesc desc_,
 			const Lifetime lifetime_,
 			const Unwritten unwritten_ = Unwritten::eError,
-			Opt<RestingState> resting_ = None,
+			const Opt<RestingState> resting_ = None,
 			const std::source_location where_ = std::source_location::current()
 		);
 
@@ -149,7 +150,7 @@ namespace hg::engine::render::graph {
 			const u32 branching_,
 			String suffix_,
 			const u32 iteration_,
-			ptr<Vector<GroupBuilder::PingPongPair>> pingPongs_,
+			const ptr<Vector<GroupBuilder::PingPongPair>> pingPongs_,
 			String tableSuffix_
 		) noexcept;
 
