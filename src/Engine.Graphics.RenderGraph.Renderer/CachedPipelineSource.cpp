@@ -20,6 +20,7 @@ Result<Vector<accel::lang::ir::InterfaceDesc>, diag::Diagnostic> CachedPipelineS
 			interfaces[index] = accel::lang::ir::describeInterface(*intermediate->ir);
 		}
 	}
+
 	return Expected<Vector<accel::lang::ir::InterfaceDesc>> { std::move(interfaces) };
 }
 
@@ -33,7 +34,11 @@ PipelineHandle CachedPipelineSource::prepare(ref<const PassPipelineDesc> desc_, 
 }
 
 u64 CachedPipelineSource::driverCreates() const noexcept {
-	return _cache.counters().driverCreates;
+	return _cache.driverCreates();
+}
+
+u32 CachedPipelineSource::inflight() const noexcept {
+	return _cache.inflight();
 }
 
 nmpt<const accel::AccelerationPipeline> CachedPipelineSource::resolve(PipelineHandle handle_) const noexcept {

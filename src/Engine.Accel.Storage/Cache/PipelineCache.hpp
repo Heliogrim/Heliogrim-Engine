@@ -32,37 +32,8 @@ namespace hg::engine::accel {
 		using Handle = render::graph::PipelineHandle;
 		using Result = nmpt<const AccelerationPipeline>;
 
-	public:
-		PipelineCache(ref<Scheduler> scheduler_, ref<PipelineBackend> backend_, ref<ArtifactStore> artifacts_, const ptr<VariantPolicy> policy_ = nullptr, const u32 inflight_ = 2uL);
-
-		/** Parks via `scheduler::Signal::wait` (never on an affine thread; Signal asserts) until every started task has finished; queued ones are dropped and their waiters complete with Broken. */
-		~PipelineCache();
-
-		PipelineCache(const PipelineCache&) = delete;
-		PipelineCache& operator=(const PipelineCache&) = delete;
-
-	public:
-		/** A desc that cannot be keyed yields a handle to a failed entry (no pipeline, only its fallback). */
-		[[nodiscard]] Handle request(ref<const render::graph::PassPipelineDesc> desc_, const render::graph::Urgency urgency_);
-
-		/** Lock-free on the entry state; a short spin lock only to read the entry pointer. Null while neither variant nor fallback is ready. */
-		[[nodiscard]] Result resolve(const Handle handle_) const noexcept;
-
-		/** Completes with the pipeline, or with the fallback or null once the compile failed. Not callable on the frame lane.
-		 *  Completes with Broken when the cache is destroyed while the entry is still queued or compiling. */
-		[[nodiscard]] Future<Result> await(const Handle handle_);
-
-		[[nodiscard]] CacheCounters counters() const noexcept;
-
-		/** Makes every compile task wait for `loaded_` (T1a and driver cache load) before its first lookup; the frame never waits.
-		 *  Call before the first `request`, once. A failed future is treated as loaded: the cache then starts cold. */
-		void attachLoad(Future<void> loaded_);
-
 	private:
 		struct Entry;
-
-		/** Parks the calling compile task until the attached load finished; an atomic check afterwards. */
-		void awaitLoaded();
 
 		/** Identity of a request before the shader key is known: effect, fixed state, features. */
 		struct PreKey {
@@ -79,14 +50,16 @@ namespace hg::engine::accel {
 			[[nodiscard]] size_t operator()(ref<const PreKey> key_) const noexcept;
 		};
 
-		/** Pops the next queued entry and counts it as running and live; null when closing, saturated or empty. Needs `_lock`. */
-		[[nodiscard]] ptr<Entry> takeNextLocked();
+	public:
+		PipelineCache(ref<Scheduler> scheduler_, ref<PipelineBackend> backend_, ref<ArtifactStore> artifacts_, const ptr<VariantPolicy> policy_ = nullptr, const u32 inflight_ = 2uL);
 
-		void start(ref<Entry> entry_);
-		void run(ref<Entry> entry_);
+		/** Parks via `scheduler::Signal::wait` (never on an affine thread; Signal asserts) until every started task has finished; queued ones are dropped and their waiters complete with Broken. */
+		~PipelineCache();
 
-		/** Keys a deferred entry and settles it (failed, forwarded or admitted); true when it must still be created. Waiters of a finished entry go to `waiters_`. */
-		[[nodiscard]] bool key(ref<Entry> entry_, ref<Vector<Promise<Result>>> waiters_);
+		PipelineCache(const PipelineCache&) = delete;
+
+	public:
+		PipelineCache& operator=(const PipelineCache&) = delete;
 
 	private:
 		ref<Scheduler> _scheduler;
@@ -102,8 +75,12 @@ namespace hg::engine::accel {
 		Vector<uptr<Entry>> _entries;
 		Deque<u32> _pendingVisible;
 		Deque<u32> _pendingPrewarm;
+
 		u32 _running = 0uL;
+		/** Tasks inside `_backend.create`; unlike `_running` it excludes keying and waiting for the load. */
+		std::atomic<u32> _creating { 0uL };
 		bool _closing = false;
+
 		CacheCounters _counters;
 		// shortcut: percentiles cover the last 256 creates only, raise the ring if a longer window is needed
 		std::array<u64, 256uz> _createMicros {};
@@ -112,12 +89,48 @@ namespace hg::engine::accel {
 		std::optional<Future<void>> _load;
 		std::atomic<bool> _loadAttached { false };
 		std::atomic_flag _loadClaimed {};
+
 		/** Set by the task that claimed `_load`; the others park on it. */
 		scheduler::Signal _loaded;
-
 		/** Started tasks that may still touch `this`; decremented under `_lock` as a task's last touch. */
 		u32 _live = 0uL;
 		/** Set once, by the destructor when idle or by the task that drops `_live` to 0 while closing. */
 		scheduler::Signal _stopped;
+
+	public:
+		/** A desc that cannot be keyed yields a handle to a failed entry (no pipeline, only its fallback). */
+		[[nodiscard]] Handle request(ref<const render::graph::PassPipelineDesc> desc_, const render::graph::Urgency urgency_);
+
+		/** Makes every compile task wait for `loaded_` (T1a and driver cache load) before its first lookup; the frame never waits.
+		 *  Call before the first `request`, once. A failed future is treated as loaded: the cache then starts cold. */
+		void attachLoad(Future<void> loaded_);
+
+		/** Completes with the pipeline, or with the fallback or null once the compile failed. Not callable on the frame lane.
+		 *  Completes with Broken when the cache is destroyed while the entry is still queued or compiling. */
+		[[nodiscard]] Future<Result> await(const Handle handle_);
+
+		/** Lock-free on the entry state; a short spin lock only to read the entry pointer. Null while neither variant nor fallback is ready. */
+		[[nodiscard]] Result resolve(const Handle handle_) const noexcept;
+
+		[[nodiscard]] u64 driverCreates() const noexcept;
+
+		[[nodiscard]] CacheCounters counters() const;
+
+		/** Driver creates running now. */
+		[[nodiscard]] u32 inflight() const noexcept;
+
+	private:
+		/** Parks the calling compile task until the attached load finished; an atomic check afterwards. */
+		void awaitLoaded();
+
+		/** Pops the next queued entry and counts it as running and live; null when closing, saturated or empty. Needs `_lock`. */
+		[[nodiscard]] ptr<Entry> takeNextLocked();
+
+		void start(ref<Entry> entry_);
+
+		void run(ref<Entry> entry_);
+
+		/** Keys a deferred entry and settles it (failed, forwarded or admitted); true when it must still be created. Waiters of a finished entry go to `waiters_`. */
+		[[nodiscard]] bool key(ref<Entry> entry_, ref<Vector<Promise<Result>>> waiters_);
 	};
 }

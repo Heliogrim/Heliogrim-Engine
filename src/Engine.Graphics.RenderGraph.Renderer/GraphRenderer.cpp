@@ -97,9 +97,11 @@ void GraphRenderer::request(ref<const GraphKey> key_, FeatureSet features_, Sett
 										);
 									}
 								}
+
 								concurrent::SpinLock guard { _lock };
 								_handles.insert_or_assign(compiled.key(), std::move(handles));
 							}
+
 							_cache.insert(*result);
 						} else {
 							for (const auto& diagnostic : result.error()) {
@@ -122,7 +124,7 @@ void GraphRenderer::request(ref<const GraphKey> key_, FeatureSet features_, Sett
 	}
 }
 
-FrameResult GraphRenderer::frame(
+FrameResult GraphRenderer::frameUntimed(
 	FrameTarget target_,
 	ref<const FeatureSet> features_,
 	ref<const Settings> settings_,
@@ -209,11 +211,13 @@ FrameResult GraphRenderer::frame(
 				bodies.push_back(factory ? factory() : ErasedBody { nullptr, nullptr });
 			}
 			target->bodies = std::move(bodies);
+
 			{
 				concurrent::SpinLock guard { _lock };
 				const auto found = _handles.find(key);
 				target->handles = found != _handles.end() ? found->second : Vector<PipelineHandle>(ready->passes().size());
 			}
+
 			target->state = std::move(next);
 			target->active = Arci<const CompiledGraph> { ready };
 			target->extent = target_.extent;
@@ -326,6 +330,7 @@ FrameResult GraphRenderer::frame(
 			if (pass.maxViews > 0uL && compiled.passStates()[at].viewMask == 0uL) {
 				continue;
 			}
+
 			pipelines[at] = source->resolve(target->handles[at]);
 			skip[at] = effect != nullptr && pipelines[at] == nullptr;
 			skipped += skip[at] ? 1uL : 0uL;
@@ -471,6 +476,50 @@ FrameResult GraphRenderer::frame(
 	return FrameResult { .rendered = true, .key = compiled.key(), .value = value, .extent = target->extent, .skipped = skipped };
 }
 
+FrameResult GraphRenderer::frame(
+	FrameTarget target_,
+	ref<const FeatureSet> features_,
+	ref<const Settings> settings_,
+	const u64 frame_,
+	ref<const SwitchState> switches_,
+	ref<const ImportMap> imports_
+) {
+	const auto began = std::chrono::steady_clock::now();
+	const auto overlapped = _gate != nullptr && _gate->inflight() > 0uL;
+
+	auto result = frameUntimed(target_, features_, settings_, frame_, switches_, imports_);
+	if (not result.rendered) {
+		return result;
+	}
+
+	const auto micros = static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
+	const auto inflight = overlapped || (_gate != nullptr && _gate->inflight() > 0uL);
+
+	// the ring is copied under the lock; the median is computed outside it
+	FrameTimes before {};
+	{
+		concurrent::SpinLock guard { _lock };
+		if (const auto it = _targets.find(std::make_pair(target_.key, target_.slot)); it != _targets.end()) {
+			before = it->second->times;
+			it->second->times.push(micros);
+		}
+	}
+
+	// no hitch verdict before the median has some samples behind it
+	const auto p50 = before.size() >= 8uz ? before.p50() : 0uLL;
+
+	if (result.skipped > 0uL) {
+		_framesWithSkip.fetch_add(1uLL);
+	}
+
+	if (isHitch(micros, p50, inflight)) {
+		_hitchFrames.fetch_add(1uLL);
+		_hitchMicros.fetch_add(micros - p50);
+	}
+
+	return result;
+}
+
 void GraphRenderer::release(const u64 targetKey_) {
 	Vector<uptr<TargetState>> owned {};
 	{
@@ -551,6 +600,9 @@ GraphCounters GraphRenderer::counters() const noexcept {
 	return GraphCounters {
 		.compiles = _compiles.load(),
 		.pipelineCreations = _gate != nullptr ? _gate->driverCreates() : 0uLL,
-		.allocations = _blocks.allocations() + _store.allocations()
+		.allocations = _blocks.allocations() + _store.allocations(),
+		.framesWithSkip = _framesWithSkip.load(),
+		.hitchFrames = _hitchFrames.load(),
+		.hitchMicros = _hitchMicros.load()
 	};
 }

@@ -34,5 +34,8 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] virtual PipelineHandle prepare(ref<const PassPipelineDesc> desc_, Urgency urgency_) = 0;
 
 		[[nodiscard]] virtual u64 driverCreates() const noexcept = 0;
+
+		/** Driver pipeline creates running right now; a frame that overlaps one may hitch (design 9). */
+		[[nodiscard]] virtual u32 inflight() const noexcept = 0;
 	};
 }
