@@ -49,4 +49,5 @@ make_library_project(
 		${PROJECT_NAME}::Engine.Storage.System ${PROJECT_NAME}::Engine.Accel
 		${PROJECT_NAME}::Engine.Graphics.Core
 		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Renderer
+		${PROJECT_NAME}::Engine.Graphics.Render.Passes
 )
