@@ -11,15 +11,17 @@ import std;
 #endif
 
 namespace hg::engine::render::cmd {
-	/** Binds a view of a graph image under the symbol; resolved by the executor, not by the pass body. */
+	/** Binds a view of a graph image under the interface id; resolved by the executor, not by the pass body. */
 	class BindImageRCmd final :
 		public RenderCommand {
 	public:
-		BindImageRCmd(const accel::lang::SymbolId symbolId_, const graph::ResourceView view_) noexcept :
-			symbolId(symbolId_),
+		BindImageRCmd(const StringView id_, const graph::ResourceView view_) noexcept :
+			id(id_),
 			view(view_) {}
 
-		accel::lang::SymbolId symbolId;
+	public:
+		/* the interface id; a literal or a string the CompiledGraph owns, as the command outlives the pass body */
+		StringView id;
 		graph::ResourceView view;
 	};
 }

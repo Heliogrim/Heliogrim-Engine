@@ -21,29 +21,14 @@ using namespace hg::engine::accel;
 using namespace hg;
 
 namespace {
-	/** The srt-backed commands belong to the legacy `operator()` path; `record` has no table behind them. */
 	template <typename State_>
-	void legacyOnly(const State_& state_, const char* const name_) {
-		if (state_.v2 != nullptr) {
-			throw std::logic_error(std::format("{} is a legacy srt command and cannot be recorded through the v2 record path.", name_));
-		}
-	}
+	void legacyOnly(const State_& state_, const char* name_);
 
-	// Same commit path as DrawDispatchRCmd; an empty layout yields no sets to bind
 	template <typename State_>
-	void commitBindings(ref<State_> state_) {
-		auto active = state_.cmd.active();
-		assert(active.has_value());
-		assert(state_.srt.getActivePipeline() != nullptr);
+	void v2Only(const State_& state_, const char* name_);
 
-		Vector<_::VkDescriptorSet> descriptorSets {};
-		const auto result = state_.srt.commit(descriptorSets);
-		::hg::assertrt(result);
-
-		if (not descriptorSets.empty()) {
-			active->bindDescriptor(reinterpret_cast<ref<Vector<::vk::DescriptorSet>>>(descriptorSets));
-		}
-	}
+	template <typename State_>
+	void commitBindings(ref<State_> state_);
 }
 
 uptr<cmd::NativeBatch> VkRCmdTranslator::operator()(
@@ -58,8 +43,8 @@ uptr<cmd::NativeBatch> VkRCmdTranslator::operator()(
 	const auto device = engine::Graphics::get()->getCurrentDevice();
 	auto* const ecpool = device->graphicsQueue()->pool();
 
-	AccelCommandBuffer eccmd = ecpool->make();
-	VkResourceTable rt {};
+	auto eccmd = AccelCommandBuffer { ecpool->make() };
+	auto rt = VkResourceTable {};
 
 	/**/
 
@@ -90,7 +75,7 @@ void VkRCmdTranslator::record(
 
 	assert(dynamic_cast<VkTarget*>(std::addressof(target_)) != nullptr);
 	auto& target = static_cast<VkTarget&>(target_);
-	VkState state { VkScopedCmdMgr { 0u, target.cmd } };
+	auto state = VkState { VkScopedCmdMgr { 0u, target.cmd } };
 	state.v2 = std::addressof(target);
 	auto iter = cmd::RenderCommandIterator { commands_->root().get() };
 
@@ -123,7 +108,7 @@ uptr<engine::render::cmd::NativeBatch> VkRCmdTranslator::operator()(
 	const auto device = engine::Graphics::get()->getCurrentDevice();
 	auto* const ecpool = device->graphicsQueue()->pool();
 
-	AccelCommandBuffer eccmd = ecpool->make();
+	auto eccmd = AccelCommandBuffer { ecpool->make() };
 
 	/**/
 
@@ -324,7 +309,7 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::DrawMeshRCmd& c
 		const auto isEffectivelyDirty = srt.isEffectivelyDirty(activePipe->getBindingLayout());
 
 		if (isEffectivelyDirty) {
-			Vector<_::VkDescriptorSet> descriptorSets {};
+			auto descriptorSets = Vector<_::VkDescriptorSet> {};
 			const auto result = srt.commit(descriptorSets);
 			assert(result);
 
@@ -374,13 +359,13 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::DrawDispatchRCm
 
 	/* Conditional Update */
 
-	const bool dirtyBindings = true;
-	const bool dirtyEffectiveBindings = true;
+	const auto dirtyBindings = true;
+	const auto dirtyEffectiveBindings = true;
 
 	if (state_.v2 != nullptr) {
 		flush(state_);
 	} else if (dirtyEffectiveBindings) {
-		Vector<_::VkDescriptorSet> descriptorSets {};
+		auto descriptorSets = Vector<_::VkDescriptorSet> {};
 		const auto result = srt.commit(descriptorSets);
 		assert(result);
 
@@ -415,8 +400,14 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::DrawDispatchInd
 	auto active = state_.cmd.active();
 	assert(active.has_value());
 
-	if (state_.v2 != nullptr) { flush(state_); } else { commitBindings(state_); }
+	if (state_.v2 != nullptr) {
+		flush(state_);
+	} else {
+		commitBindings(state_);
+	}
+
 	const auto vkCmd = active->vkCommandBuffer();
+
 	if (cmd_.indexedPrimitive) {
 		vkCmd.drawIndexedIndirect(cmd_.buffer, cmd_.offset, cmd_.count, sizeof(::vk::DrawIndexedIndirectCommand));
 	} else {
@@ -425,22 +416,38 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::DrawDispatchInd
 }
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::DispatchRCmd& cmd_) {
+
 	auto active = state_.cmd.active();
 	assert(active.has_value());
-	if (state_.v2 != nullptr) { flush(state_); } else { commitBindings(state_); }
+
+	if (state_.v2 != nullptr) {
+		flush(state_);
+	} else {
+		commitBindings(state_);
+	}
+
 	active->vkCommandBuffer().dispatch(cmd_.x, cmd_.y, cmd_.z);
 }
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::DispatchIndirectRCmd& cmd_) {
+
 	auto active = state_.cmd.active();
 	assert(active.has_value());
-	if (state_.v2 != nullptr) { flush(state_); } else { commitBindings(state_); }
+
+	if (state_.v2 != nullptr) {
+		flush(state_);
+	} else {
+		commitBindings(state_);
+	}
+
 	active->vkCommandBuffer().dispatchIndirect(cmd_.buffer, cmd_.offset);
 }
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BeginRenderingRCmd& cmd_) {
+
 	auto active = state_.cmd.active();
 	assert(active.has_value());
+
 	// Only reachable via `record`; the noexcept legacy `operator()` never records BeginRendering.
 	if (state_.v2 == nullptr) {
 		throw std::runtime_error("BeginRendering needs a graph resolver");
@@ -453,38 +460,46 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BeginRenderingR
 		};
 	};
 
-	Vector<::vk::RenderingAttachmentInfo> colors {};
+	auto colors = Vector<::vk::RenderingAttachmentInfo> {};
 	for (const auto& color : cmd_.info.colors) {
 		colors.push_back(convert(color));
 	}
+
 	const auto depth = cmd_.info.depth.has_value() ? convert(cmd_.info.depth.value()) : ::vk::RenderingAttachmentInfo {};
 
-	::vk::RenderingInfo info {
+	auto info = ::vk::RenderingInfo {
 		::vk::RenderingFlags {}, cmd_.info.area, cmd_.info.layers, cmd_.info.viewMask, static_cast<u32>(colors.size()), colors.data(),
 		cmd_.info.depth.has_value() ? &depth : nullptr
 	};
+
 	active->vkCommandBuffer().beginRendering(info);
+
 	const auto& a = cmd_.info.area;
 	const auto viewport = ::vk::Viewport { static_cast<float>(a.offset.x), static_cast<float>(a.offset.y), static_cast<float>(a.extent.width), static_cast<float>(a.extent.height), 0.F, 1.F };
+
 	active->vkCommandBuffer().setViewport(0u, viewport);
 	active->vkCommandBuffer().setScissor(0u, a);
 }
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::EndRenderingRCmd&) {
+
 	auto active = state_.cmd.active();
 	assert(active.has_value());
+
 	active->vkCommandBuffer().endRendering();
 }
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BarrierRCmd& cmd_) {
+
 	auto active = state_.cmd.active();
 	assert(active.has_value());
 
 	const auto& b = cmd_.barriers;
-	::vk::DependencyInfo dep {
+	auto dep = ::vk::DependencyInfo {
 		::vk::DependencyFlags {}, 0uL, nullptr, static_cast<u32>(b.buffers.size()), b.buffers.data(),
 		static_cast<u32>(b.images.size()), b.images.data()
 	};
+
 	active->vkCommandBuffer().pipelineBarrier2(dep);
 }
 
@@ -503,36 +518,42 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::AttachResourceR
 	assert(active.has_value());
 
 	state_.srt.attach(cmd_.attached());
-
 }
 
 /**/
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindImageRCmd& cmd_) {
-	state_.bind(cmd_.symbolId.value, cmd_.view);
+	state_.bind(cmd_.id, cmd_.view);
 }
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindMaterialImageRCmd& cmd_) {
-	state_.bind(cmd_.symbolId.value, VkExternalImage { cmd_.nativeView });
+	state_.bind(cmd_.id, VkExternalImage { cmd_.nativeView });
 }
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindBufferRCmd& cmd_) {
-	state_.bind(cmd_.symbolId.value, VkBufferRange { state_.v2->resolver.buffer(cmd_.buffer), cmd_.offset, cmd_.size, cmd_.buffer });
+	v2Only(state_, "BindBuffer");
+
+	state_.bind(cmd_.id, VkBufferRange { state_.v2->resolver.buffer(cmd_.buffer), cmd_.offset, cmd_.size, cmd_.buffer });
 }
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindSamplerRCmd& cmd_) {
-	state_.bind(cmd_.symbolId.value, cmd_.desc);
+	state_.bind(cmd_.id, cmd_.desc);
 }
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindUniformDataRCmd& cmd_) {
+	v2Only(state_, "BindUniformData");
+
 	const auto bytes = cmd_.bytes();
 	const auto slice = state_.v2->uploads.allocate(bytes.size(), state_.v2->uploads.minAlignment());
 	std::memcpy(slice.mapped, bytes.data(), bytes.size());
-	state_.bind(cmd_.symbolId.value, slice);
+	state_.bind(cmd_.id, slice);
 }
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::PushConstantsRCmd& cmd_) {
-	if (state_.pipeline == nullptr) { throw std::runtime_error("pushConstants without a bound pipeline."); }
+	if (state_.pipeline == nullptr) {
+		throw std::runtime_error("pushConstants without a bound pipeline.");
+	}
+
 	assert(cmd_.offset % 4u == 0u && cmd_.size % 4u == 0u);
 	if (cmd_.offset % 4u != 0u || cmd_.size % 4u != 0u) {
 		throw std::runtime_error("pushConstants offset and size must be multiples of 4.");
@@ -542,20 +563,44 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::PushConstantsRC
 	const auto begin = cmd_.offset;
 	const auto end = cmd_.offset + cmd_.size;
 	const auto& ranges = state_.pipeline->getBindingLayout().constants;
-	::vk::ShaderStageFlags stages {};
+	auto stages = ::vk::ShaderStageFlags {};
 	for (auto at = begin; at < end; ++at) {
 		auto covered = false;
 		for (const auto& range : ranges) {
-			if (at < range.offset || at >= range.offset + range.size) { continue; }
+			if (at < range.offset || at >= range.offset + range.size) {
+				continue;
+			}
+
 			covered = true;
-			if (range.stages & StageFlagBits::eVertex) { stages |= ::vk::ShaderStageFlagBits::eVertex; }
-			if (range.stages & StageFlagBits::eFragment) { stages |= ::vk::ShaderStageFlagBits::eFragment; }
-			if (range.stages & StageFlagBits::eCompute) { stages |= ::vk::ShaderStageFlagBits::eCompute; }
-			if (range.stages & StageFlagBits::eGeometry) { stages |= ::vk::ShaderStageFlagBits::eGeometry; }
-			if (range.stages & StageFlagBits::eTessellationEval) { stages |= ::vk::ShaderStageFlagBits::eTessellationEvaluation; }
-			if (range.stages & StageFlagBits::eTessellationCtrl) { stages |= ::vk::ShaderStageFlagBits::eTessellationControl; }
+			if (range.stages & StageFlagBits::eVertex) {
+				stages |= ::vk::ShaderStageFlagBits::eVertex;
+			}
+
+			if (range.stages & StageFlagBits::eFragment) {
+				stages |= ::vk::ShaderStageFlagBits::eFragment;
+			}
+
+			if (range.stages & StageFlagBits::eCompute) {
+				stages |= ::vk::ShaderStageFlagBits::eCompute;
+			}
+
+			if (range.stages & StageFlagBits::eGeometry) {
+				stages |= ::vk::ShaderStageFlagBits::eGeometry;
+			}
+
+			if (range.stages & StageFlagBits::eTessellationEval) {
+				stages |= ::vk::ShaderStageFlagBits::eTessellationEvaluation;
+			}
+
+			if (range.stages & StageFlagBits::eTessellationCtrl) {
+				stages |= ::vk::ShaderStageFlagBits::eTessellationControl;
+			}
+
 		}
-		if (not covered) { throw std::runtime_error("pushConstants range is not fully covered by the push constant ranges of the pipeline."); }
+
+		if (not covered) {
+			throw std::runtime_error("pushConstants range is not fully covered by the push constant ranges of the pipeline.");
+		}
 	}
 
 	auto active = state_.cmd.active();
@@ -564,12 +609,16 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::PushConstantsRC
 }
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::CopyRCmd& cmd_) {
+	v2Only(state_, "Copy");
+
 	const auto& resolver = state_.v2->resolver;
 	const auto image = resolver.image(cmd_.src.handle);
 	const auto buffer = resolver.buffer(cmd_.dst);
 	// A copy takes exactly one aspect; whole-view handles carry several, so mask by the image format, then take the lowest set bit.
 	const auto bits = static_cast<VkImageAspectFlags>(engine::render::graph::aspectsOf(resolver.format(cmd_.src.handle), cmd_.src));
-	if (bits == 0u) { throw std::runtime_error("copy aspect does not exist in the image format."); }
+	if (bits == 0u) {
+		throw std::runtime_error("copy aspect does not exist in the image format.");
+	}
 
 	const auto aspect = static_cast<::vk::ImageAspectFlags>(bits & (~bits + 1u));
 	// shortcut: a remaining layer range copies a single layer, upgrade when layered copies are needed.
@@ -579,6 +628,7 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::CopyRCmd& cmd_)
 		::vk::ImageSubresourceLayers { aspect, cmd_.src.mips.first, cmd_.src.layers.first, layers },
 		::vk::Offset3D {}, ::vk::Extent3D { cmd_.width, cmd_.height, cmd_.depth }
 	};
+
 	auto active = state_.cmd.active();
 	active->vkCommandBuffer().copyImageToBuffer(
 		static_cast<::vk::Image>(image), ::vk::ImageLayout::eTransferSrcOptimal, static_cast<::vk::Buffer>(buffer), region
@@ -594,7 +644,9 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BlitRCmd& cmd_)
 	// Blit regions take the view's aspects masked by the format, as copies do.
 	const auto aspectOf = [&resolver](ref<const engine::render::graph::ResourceView> view_) {
 		const auto aspect = engine::render::graph::aspectsOf(resolver.format(view_.handle), view_);
-		if (not aspect) { throw std::runtime_error("blit aspect does not exist in the image format."); }
+		if (not aspect) {
+			throw std::runtime_error("blit aspect does not exist in the image format.");
+		}
 
 		return static_cast<::vk::ImageAspectFlags>(aspect);
 	};
@@ -614,8 +666,10 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BlitRCmd& cmd_)
 		layersOf(cmd_.dst),
 		std::array { ::vk::Offset3D {}, corner(cmd_.dst) }
 	};
+
 	auto active = state_.cmd.active();
 	assert(active.has_value());
+
 	active->vkCommandBuffer().blitImage(
 		static_cast<::vk::Image>(resolver.image(cmd_.src.handle)), ::vk::ImageLayout::eTransferSrcOptimal,
 		static_cast<::vk::Image>(resolver.image(cmd_.dst.handle)), ::vk::ImageLayout::eTransferDstOptimal,
@@ -630,31 +684,42 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::ScissorRCmd& cm
 }
 
 void VkRCmdTranslator::flush(ref<VkState> state_) {
-	if (not state_.dirty) { return; }
-	if (state_.pipeline == nullptr) { throw std::runtime_error("draw or dispatch without a bound pipeline."); }
+	if (not state_.dirty) {
+		return;
+	}
+
+	if (state_.pipeline == nullptr) {
+		throw std::runtime_error("draw or dispatch without a bound pipeline.");
+	}
 
 	auto& target = *state_.v2;
 	const auto& layout = state_.pipeline->getBindingLayout();
 
-	Vector<VkDescriptorSetLayout> layouts {};
+	auto layouts = Vector<VkDescriptorSetLayout> {};
 	layouts.reserve(layout.groups.size());
-	for (const auto& group : layout.groups) { layouts.push_back(static_cast<VkDescriptorSetLayout>(group.drvAux)); }
-	Vector<VkDescriptorSet> sets(layouts.size());
-	if (not layouts.empty()) { target.descriptors.allocate(layouts, sets); }
+	for (const auto& group : layout.groups) {
+		layouts.push_back(static_cast<VkDescriptorSetLayout>(group.drvAux));
+	}
+
+	auto sets = Vector<VkDescriptorSet>(layouts.size());
+	if (not layouts.empty()) {
+		target.descriptors.allocate(layouts, sets);
+	}
 
 	// shortcut: one properties copy per flush, not per buffer binding; cache the limits on the device once flushes show in a profile
 	const auto limits = target.device.vkPhysicalDevice().getProperties().limits;
-	VkDescriptorWriter writer {};
+	auto writer = VkDescriptorWriter {};
 	for (auto g = 0uz; g < layout.groups.size(); ++g) {
 		auto binding = 0u;
 		for (const auto& element : layout.groups[g].elements) {
-			const auto id = element.symbolId.value;
+			const auto& id = element.id;
 			const auto found = state_.find(id);
 			if (found == nullptr) {
 				throw std::runtime_error(
-					std::format("No binding for symbol {} ({:#x}) in pass '{}' at draw or dispatch.", element.id, id, target.passName)
+					std::format("No binding for symbol {} in pass '{}' at draw or dispatch.", id, target.passName)
 				);
 			}
+
 			const auto set = sets[g];
 			const auto at = binding++;
 			using enum BindType;
@@ -663,12 +728,14 @@ void VkRCmdTranslator::flush(ref<VkState> state_) {
 				case eStorageImage: {
 					const auto* view = std::get_if<engine::render::graph::ResourceView>(found);
 					const auto* external = std::get_if<VkExternalImage>(found);
-					if (view == nullptr && external == nullptr) { throw std::runtime_error(std::format("Symbol {:#x} is not bound to an image.", id)); }
+					if (view == nullptr && external == nullptr) {
+						throw std::runtime_error(std::format("Symbol {} is not bound to an image.", id));
+					}
 
 					// shortcut: BindElement carries no BindClass, so any texture slot takes an external image; check the material class once it does (W16.1).
 					if (external != nullptr && element.type != eTexture) {
 						throw std::runtime_error(
-							std::format("Symbol {} ({:#x}) in pass '{}' is not a material texture; only sampled entries take an external image.", element.id, id, target.passName)
+							std::format("Symbol {} in pass '{}' is not a material texture; only sampled entries take an external image.", id, target.passName)
 						);
 					}
 
@@ -681,7 +748,10 @@ void VkRCmdTranslator::flush(ref<VkState> state_) {
 				}
 				case eTextureSampler: {
 					const auto* desc = std::get_if<engine::graphics::SamplerDesc>(found);
-					if (desc == nullptr) { throw std::runtime_error(std::format("Symbol {:#x} is not bound to a sampler.", id)); }
+					if (desc == nullptr) {
+						throw std::runtime_error(std::format("Symbol {} is not bound to a sampler.", id));
+					}
+
 					writer.sampler(set, at, target.device.sampler(*desc));
 					break;
 				}
@@ -695,28 +765,71 @@ void VkRCmdTranslator::flush(ref<VkState> state_) {
 							const auto total = target.resolver.bufferSize(range->handle);
 							if (total != 0uLL) { size = total - range->offset; }
 						}
+
 						const auto limit = element.type == eUniformBuffer ? limits.maxUniformBufferRange : limits.maxStorageBufferRange;
 						if (size == VK_WHOLE_SIZE ? element.type == eUniformBuffer : size > limit) {
-							throw std::runtime_error(std::format("Symbol {:#x} binds a buffer range beyond the device limit.", id));
+							throw std::runtime_error(std::format("Symbol {} binds a buffer range beyond the device limit.", id));
 						}
+
 						writer.buffer(set, at, range->buffer, range->offset, size, type);
 					} else if (const auto* slice = std::get_if<VkUploadSlice>(found)) {
 						writer.buffer(set, at, slice->buffer, slice->offset, slice->size, type);
 					} else {
-						throw std::runtime_error(std::format("Symbol {:#x} is not bound to a buffer.", id));
+						throw std::runtime_error(std::format("Symbol {} is not bound to a buffer.", id));
 					}
 					break;
 				}
 			}
 		}
 	}
+
 	writer.flush(target.device.vkDevice());
 
 	auto active = state_.cmd.active();
 	if (not sets.empty()) {
-		Vector<::vk::DescriptorSet> bound {};
-		for (const auto set : sets) { bound.push_back(static_cast<::vk::DescriptorSet>(set)); }
+		auto bound = Vector<::vk::DescriptorSet> {};
+		for (const auto set : sets) {
+			bound.push_back(static_cast<::vk::DescriptorSet>(set));
+		}
+
 		active->bindDescriptor(bound);
 	}
+
 	state_.dirty = false;
+}
+
+/**/
+
+namespace {
+	/** The srt-backed commands belong to the legacy `operator()` path; `record` has no table behind them. */
+	template <typename State_>
+	void legacyOnly(const State_& state_, const char* const name_) {
+		if (state_.v2 != nullptr) {
+			throw std::logic_error(std::format("{} is a legacy srt command and cannot be recorded through the v2 record path.", name_));
+		}
+	}
+
+	/** The graph-handle commands need the v2 resolver; the legacy `operator()` path has none. */
+	template <typename State_>
+	void v2Only(const State_& state_, const char* const name_) {
+		if (state_.v2 == nullptr) {
+			throw std::logic_error(std::format("{} needs a graph resolver and can only be recorded through the v2 record path.", name_));
+		}
+	}
+
+	// Same commit path as DrawDispatchRCmd; an empty layout yields no sets to bind
+	template <typename State_>
+	void commitBindings(ref<State_> state_) {
+		auto active = state_.cmd.active();
+		assert(active.has_value());
+		assert(state_.srt.getActivePipeline() != nullptr);
+
+		auto descriptorSets = Vector<_::VkDescriptorSet> {};
+		const auto result = state_.srt.commit(descriptorSets);
+		::hg::assertrt(result);
+
+		if (not descriptorSets.empty()) {
+			active->bindDescriptor(reinterpret_cast<ref<Vector<::vk::DescriptorSet>>>(descriptorSets));
+		}
+	}
 }

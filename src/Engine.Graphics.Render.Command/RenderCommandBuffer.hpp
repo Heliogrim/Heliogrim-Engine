@@ -55,7 +55,7 @@ namespace hg::engine::render::cmd {
 
 		void beginAccelPass(mref<BeginAccelerationPassStruct>) noexcept override;
 
-		void beginSubPass(mref<BeginSubPassStruct>  = {}) noexcept override;
+		void beginSubPass(mref<BeginSubPassStruct> = {}) noexcept override;
 
 		void nextSubPass() noexcept override;
 
@@ -211,11 +211,11 @@ namespace hg::engine::render::cmd {
 			u32 vertexOffset_
 		) noexcept override;
 
-		void drawIndirect(vk::Buffer buffer_, u64 offset_, u32 count_) noexcept override;
+		void drawIndirect(const vk::Buffer buffer_, const u64 offset_, const u32 count_) noexcept override;
 
-		void dispatch(u32 x_, u32 y_, u32 z_) noexcept override;
+		void dispatch(const u32 x_, const u32 y_, const u32 z_) noexcept override;
 
-		void dispatchIndirect(vk::Buffer buffer_, u64 offset_) noexcept override;
+		void dispatchIndirect(const vk::Buffer buffer_, const u64 offset_) noexcept override;
 
 		void beginRendering(mref<RenderingInfo> info_) noexcept override;
 
@@ -230,28 +230,34 @@ namespace hg::engine::render::cmd {
 
 	public:
 		/** Graph-handle bindings: resolved when the translator records, never by the pass body. */
-		void bindImage(accel::lang::SymbolId symbolId_, graph::ResourceView view_) noexcept;
+		void bindImage(const StringView id_, const graph::ResourceView view_) noexcept;
 
 		/** Material-class interface ids only (`mat-static-*`); see BindMaterialImageRCmd. */
-		void bindMaterialImage(accel::lang::SymbolId symbolId_, u64 nativeView_) noexcept;
+		void bindMaterialImage(const StringView id_, const u64 nativeView_) noexcept;
 
-		void bindBuffer(accel::lang::SymbolId symbolId_, graph::ResourceHandle buffer_, u64 offset_, u64 size_) noexcept;
+		void bindBuffer(const StringView id_, const graph::ResourceHandle buffer_, const u64 offset_, const u64 size_) noexcept;
 
-		void bindSampler(accel::lang::SymbolId symbolId_, ref<const graphics::SamplerDesc> desc_) noexcept;
+		void bindSampler(const StringView id_, ref<const graphics::SamplerDesc> desc_) noexcept;
 
 		/** Copies the bytes into the command arena; at most 4 KiB. */
-		void bindUniformData(accel::lang::SymbolId symbolId_, std::span<const std::byte> data_) noexcept;
+		void bindUniformData(const StringView id_, const std::span<const std::byte> data_) noexcept;
 
-		void pushConstants(u32 offset_, std::span<const std::byte> data_) noexcept;
+		void pushConstants(const u32 offset_, const std::span<const std::byte> data_) noexcept;
 
 		/** Image to buffer, tightly packed. */
-		void copy(graph::ResourceView src_, graph::ResourceHandle dstBuffer_, u32 width_, u32 height_, u32 depth_ = 1u) noexcept;
+		void copy(
+			const graph::ResourceView src_,
+			const graph::ResourceHandle dstBuffer_,
+			const u32 width_,
+			const u32 height_,
+			const u32 depth_ = 1u
+		) noexcept;
 
 		/** Image to image, whole mip 0, linear filter; `src_` in TransferSrc, `dst_` in TransferDst. */
-		void blit(graph::ResourceView src_, graph::ResourceView dst_) noexcept;
+		void blit(const graph::ResourceView src_, const graph::ResourceView dst_) noexcept;
 
 		/** Inside beginRendering only. */
-		void scissor(vk::Rect2D rect_) noexcept;
+		void scissor(const vk::Rect2D rect_) noexcept;
 
 	public:
 		void attach(

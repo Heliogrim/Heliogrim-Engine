@@ -33,8 +33,6 @@ GraphRendererSpec hg::engine::render::graph::makeEditorRendererSpec(
 		.features = { feature("editorUi") },
 		// the driver keeps the inputs function, so it owns the inputs the fragment points at
 		.inputs = [inputs, capture](ref<FrameRequest> request_, ref<ImportMap>, ref<Settings>, ref<FrameSync> sync_) {
-			// the driver folds targetLayout into the settings hash, so a surface and an offscreen target compile apart
-			inputs->targetLayout = request_.targetLayout == vk::ImageLayout::ePresentSrcKHR ? vk::ImageLayout::ePresentSrcKHR : vk::ImageLayout::eShaderReadOnlyOptimal;
 			if (request_.sceneView != nullptr) {
 				capture->fill(request_.targetKey, *request_.sceneView, *inputs, sync_);
 				return;

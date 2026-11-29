@@ -17,19 +17,21 @@ namespace hg::engine::render::cmd {
 	public:
 		constexpr static u32 maxSize = 4096u;
 
-		BindUniformDataRCmd(const accel::lang::SymbolId symbolId_, const u32 size_) noexcept :
-			symbolId(symbolId_),
+		BindUniformDataRCmd(const StringView id_, const u32 size_) noexcept :
+			id(id_),
 			size(size_) {}
 
-		accel::lang::SymbolId symbolId;
+	public:
+		/* the interface id; a literal or a string the CompiledGraph owns, as the command outlives the pass body */
+		StringView id;
 		u32 size;
 
-		[[nodiscard]] std::byte* data() noexcept {
-			return reinterpret_cast<std::byte*>(this + 1);
+		[[nodiscard]] ptr<std::byte> data() noexcept {
+			return reinterpret_cast<ptr<std::byte>>(this + 1);
 		}
 
 		[[nodiscard]] std::span<const std::byte> bytes() const noexcept {
-			return { reinterpret_cast<const std::byte*>(this + 1), size };
+			return { reinterpret_cast<ptr<const std::byte>>(this + 1), size };
 		}
 	};
 }

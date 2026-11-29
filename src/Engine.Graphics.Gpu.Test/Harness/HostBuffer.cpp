@@ -37,6 +37,7 @@ HostBuffer::~HostBuffer() {
 	if (buffer.memory && buffer.memory->mapping) {
 		buffer.unmap();
 	}
+
 	buffer.destroy();
 }
 

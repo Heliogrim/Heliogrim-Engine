@@ -19,15 +19,16 @@ namespace hg::engine::render::cmd {
 			offset(offset_),
 			size(size_) {}
 
+	public:
 		u32 offset;
 		u32 size;
 
-		[[nodiscard]] std::byte* data() noexcept {
-			return reinterpret_cast<std::byte*>(this + 1);
+		[[nodiscard]] ptr<std::byte> data() noexcept {
+			return reinterpret_cast<ptr<std::byte>>(this + 1);
 		}
 
 		[[nodiscard]] std::span<const std::byte> bytes() const noexcept {
-			return { reinterpret_cast<const std::byte*>(this + 1), size };
+			return { reinterpret_cast<ptr<const std::byte>>(this + 1), size };
 		}
 	};
 }

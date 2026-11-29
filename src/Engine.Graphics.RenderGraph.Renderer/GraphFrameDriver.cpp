@@ -104,6 +104,7 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 		auto hash = static_cast<size_t>(settings.hash);
 		hash::hash_combine(hash, static_cast<size_t>(request_.targetLayout));
 		settings.hash = hash;
+		settings.presentTarget = true;
 	}
 	FrameSync sync {};
 	std::ranges::move(request_.waits, std::back_inserter(sync.waits));

@@ -17,7 +17,6 @@ namespace hg::engine::accel {
 
     struct BindElement {
         String id;
-        lang::SymbolId symbolId;
         BindType type;
     };
 

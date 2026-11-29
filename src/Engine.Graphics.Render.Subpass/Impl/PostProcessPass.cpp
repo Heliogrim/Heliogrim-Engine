@@ -282,7 +282,7 @@ void PostProcessPass::execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) 
 	for (const auto& group : gpipe->getBindingLayout().groups) {
 		for (const auto& element : group.elements) {
 
-			const auto symbolId = element.symbolId;
+			const auto symbolId = accel::lang::SymbolId::from(StringView { element.id });
 			const auto aliasId = alias.aliasOrValue(symbolId);
 
 			static auto matSym = lang::SymbolId::from(/*"sampled"*/"color-tex-0"sv);

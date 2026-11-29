@@ -391,6 +391,7 @@ TEST_F(ExecutorGpu, PassesRecordOnSeveralThreads) {
 		);
 		builder.pass<NoBody>(std::format("fill{}", i)).kind(PassKind::eTransfer).writes(buffer, Access::eTransferDst);
 	}
+
 	auto compiled = compile(std::move(decl));
 	ASSERT_EQ(compiled->passes().size(), passCount);
 
@@ -462,6 +463,7 @@ namespace {
 			);
 			builder.pass<NoBody>(std::format("fill{}", i)).kind(PassKind::eTransfer).writes(buffer, Access::eTransferDst);
 		}
+
 		return compile(std::move(decl));
 	}
 }
@@ -680,12 +682,14 @@ TEST_F(ExecutorGpu, HistoryReadBindsPreviousFramesWrite) {
 		if (handle_ != taa && handle_ != readHandle) {
 			return {};
 		}
+
 		const bool previous_ = handle_ == readHandle;
 		const auto slots = store.history("taa", 7uLL, desc, target, frame);
 		const auto* slot = previous_ ? slots.read : slots.write;
 		if (slot == nullptr) {
 			return {};
 		}
+
 		const auto picked = slot->resource;
 		concurrent::SpinLock lock { guard };
 		(previous_ ? reads : writes).insert(picked.image);
@@ -704,6 +708,7 @@ TEST_F(ExecutorGpu, HistoryReadBindsPreviousFramesWrite) {
 				if (slots.read != nullptr) {
 					backings.push_back({ slots.read, readHandle });
 				}
+
 				const std::array<ptr<const PersistentResource>, 1uz> wrote { slots.write };
 				const auto value = executor.execute(*compiled, state, 0uL, {}, bodies, timeline, frame, wrote, resolve, backings);
 				timeline.waitable(value)->wait();
@@ -757,6 +762,7 @@ TEST_F(ExecutorGpu, FailedFirstFrameStillInitialisesBackingOnce) {
 		if (handle_ != taa && handle_ != readHandle) {
 			return {};
 		}
+
 		const auto slots = store.history("taa", 7uLL, desc, target, 0uLL);
 		const auto* slot = handle_ == readHandle ? slots.read : slots.write;
 		return slot != nullptr ? Opt<DeviceResource> { slot->resource } : Opt<DeviceResource> {};
@@ -785,6 +791,7 @@ TEST_F(ExecutorGpu, FailedFirstFrameStillInitialisesBackingOnce) {
 		ASSERT_TRUE(eventually(done, 1uL));
 		executor.retire(0uL, timeline);
 	}
+
 	EXPECT_TRUE(validation().messages().empty());
 
 	timeline.shutdown();
@@ -829,12 +836,14 @@ TEST_F(ExecutorGpu, ReadingPreviousWhileWritingSameHistory) {
 		if (handle_ != taa && handle_ != readHandle) {
 			return {};
 		}
+
 		const bool previous_ = handle_ == readHandle;
 		const auto slots = store.history("taa", 7uLL, desc, target, frame);
 		const auto* slot = previous_ ? slots.read : slots.write;
 		if (slot == nullptr) {
 			return {};
 		}
+
 		const auto picked = slot->resource;
 		concurrent::SpinLock lock { guard };
 		(previous_ ? reads : writes).insert(picked.image);
@@ -853,6 +862,7 @@ TEST_F(ExecutorGpu, ReadingPreviousWhileWritingSameHistory) {
 				if (slots.read != nullptr) {
 					backings.push_back({ slots.read, readHandle });
 				}
+
 				const std::array<ptr<const PersistentResource>, 1uz> wrote { slots.write };
 				const auto value = executor.execute(*compiled, state, 0uL, {}, bodies, timeline, frame, wrote, resolve, backings);
 				timeline.waitable(value)->wait();
@@ -1472,7 +1482,7 @@ namespace {
 			engine::accel::BindGroup group {};
 			group.drvAux = reinterpret_cast<ptr<void>>(static_cast<VkDescriptorSetLayout>(setLayout));
 			for (auto i = 0uz; i < names_.size(); ++i) {
-				group.elements.push_back({ String { names_[i] }, engine::accel::lang::SymbolId::from(StringView { names_[i] }), types_[i] });
+				group.elements.push_back({ String { names_[i] }, types_[i] });
 			}
 
 			engine::accel::BindLayout bindLayout {};
@@ -1557,7 +1567,7 @@ TEST_F(ExecutorGpu, BodySamplesGraphImage) {
 	BoundCompute rig { device()->vkDevice(), sampleSpirv, bindings, 0u, types, names };
 
 	HostBuffer out { device(), side * side * 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
-	const auto id = [](const char* n_) { return engine::accel::lang::SymbolId::from(StringView { n_ }); };
+	const auto id = [](ptr<const char> n_) { return StringView { n_ }; };
 
 	LambdaBody clearBody {
 		[&](ref<PassContext> c_) {
@@ -1643,7 +1653,7 @@ TEST_F(ExecutorGpu, BodySamplesExternalMaterialImage) {
 	BoundCompute rig { device()->vkDevice(), sampleSpirv, bindings, 0u, types, names };
 
 	HostBuffer out { device(), side * side * 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
-	const auto id = [](const char* n_) { return engine::accel::lang::SymbolId::from(StringView { n_ }); };
+	const auto id = [](ptr<const char> n_) { return StringView { n_ }; };
 
 	LambdaBody sampleBody {
 		[&](ref<PassContext> c_) {
@@ -1718,7 +1728,7 @@ TEST_F(ExecutorGpu, ExternalImageOnStorageSlotThrows) {
 	BoundCompute rig { device()->vkDevice(), sampleSpirv, bindings, 0u, types, names };
 
 	HostBuffer out { device(), side * side * 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
-	const auto id = [](const char* n_) { return engine::accel::lang::SymbolId::from(StringView { n_ }); };
+	const auto id = [](ptr<const char> n_) { return StringView { n_ }; };
 
 	LambdaBody sampleBody {
 		[&](ref<PassContext> c_) {
@@ -1762,7 +1772,7 @@ TEST_F(ExecutorGpu, BodySamplesPrefilledImage) {
 	builder.pass<NoBody>("clear").kind(PassKind::eTransfer).writes(source, Access::eTransferDst);
 	builder.pass<NoBody>("sample").provides("smp").kind(PassKind::eCompute).reads(source, Access::eSampled).writes(dest, Access::eStorageWrite);
 	// stands in for what bind() resolves from an effect interface
-	decl.passes[1].resolved.push_back(ResolvedBind { engine::accel::lang::SymbolId::from(StringView { "tex" }), whole(source) });
+	decl.passes[1].resolved.push_back(ResolvedBind { "tex", whole(source) });
 	const auto staging = builder.resource("staging", BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = side * side * 4uLL } }, Lifetime::eTransient, Unwritten::eClear);
 	builder.pass<NoBody>("copy").kind(PassKind::eTransfer).reads(dest, Access::eTransferSrc).writes(staging, Access::eTransferDst);
 	builder.pass<NoBody>("readback").kind(PassKind::eTransfer).reads(staging, Access::eTransferSrc);
@@ -1786,7 +1796,7 @@ TEST_F(ExecutorGpu, BodySamplesPrefilledImage) {
 	BoundCompute rig { device()->vkDevice(), sampleSpirv, bindings, 0u, types, names };
 
 	HostBuffer out { device(), side * side * 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
-	const auto id = [](const char* n_) { return engine::accel::lang::SymbolId::from(StringView { n_ }); };
+	const auto id = [](ptr<const char> n_) { return StringView { n_ }; };
 
 	LambdaBody clearBody {
 		[&](ref<PassContext> c_) {
@@ -1939,7 +1949,7 @@ TEST_F(ExecutorGpu, BodyRebindOverridesPrefill) {
 	builder.pass<NoBody>("clearOther").kind(PassKind::eTransfer).writes(other, Access::eTransferDst);
 	builder.pass<NoBody>("sample").provides("smp").kind(PassKind::eCompute).reads(source, Access::eSampled).reads(other, Access::eSampled).writes(dest, Access::eStorageWrite);
 	// stands in for what bind() resolves from an effect interface
-	decl.passes[2].resolved.push_back(ResolvedBind { engine::accel::lang::SymbolId::from(StringView { "tex" }), whole(source) });
+	decl.passes[2].resolved.push_back(ResolvedBind { "tex", whole(source) });
 	const auto staging = builder.resource("staging", BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = side * side * 4uLL } }, Lifetime::eTransient, Unwritten::eClear);
 	builder.pass<NoBody>("copy").kind(PassKind::eTransfer).reads(dest, Access::eTransferSrc).writes(staging, Access::eTransferDst);
 	builder.pass<NoBody>("readback").kind(PassKind::eTransfer).reads(staging, Access::eTransferSrc);
@@ -1964,7 +1974,7 @@ TEST_F(ExecutorGpu, BodyRebindOverridesPrefill) {
 	BoundCompute rig { device()->vkDevice(), sampleSpirv, bindings, 0u, types, names };
 
 	HostBuffer out { device(), side * side * 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
-	const auto id = [](const char* n_) { return engine::accel::lang::SymbolId::from(StringView { n_ }); };
+	const auto id = [](ptr<const char> n_) { return StringView { n_ }; };
 
 	LambdaBody clearBody {
 		[&](ref<PassContext> c_) {
@@ -2060,7 +2070,7 @@ TEST_F(ExecutorGpu, ComputePushConstantsReachShader) {
 		[&](ref<PassContext> c_) {
 			auto& cmd = c_.commands();
 			cmd.bindComputePipeline(rig.handle());
-			cmd.bindImage(engine::accel::lang::SymbolId::from(StringView { "outImg" }), whole(dest));
+			cmd.bindImage(StringView { "outImg" }, whole(dest));
 			cmd.pushConstants(0u, std::as_bytes(std::span { value }));
 			cmd.dispatch(side / 4uL, side / 4uL, 1uL);
 		}
@@ -2128,8 +2138,8 @@ TEST_F(ExecutorGpu, BodyBindsUniformData) {
 		[&](ref<PassContext> c_) {
 			auto& cmd = c_.commands();
 			cmd.bindComputePipeline(rig.handle());
-			cmd.bindImage(engine::accel::lang::SymbolId::from(StringView { "outImg" }), whole(dest));
-			cmd.bindUniformData(engine::accel::lang::SymbolId::from(StringView { "params" }), std::as_bytes(std::span { value }));
+			cmd.bindImage(StringView { "outImg" }, whole(dest));
+			cmd.bindUniformData(StringView { "params" }, std::as_bytes(std::span { value }));
 			cmd.dispatch(side / 4uL, side / 4uL, 1uL);
 		}
 	};

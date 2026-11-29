@@ -5,7 +5,6 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
-import std;
 #endif
 
 namespace hg::engine::render::graph {
@@ -38,10 +37,15 @@ namespace hg::engine::render::graph {
 	[[nodiscard]] Opt<u32> splitAt(ref<const Declaration> declaration_, ref<const Opt<BranchRef>> left_, ref<const Opt<BranchRef>> right_);
 
 	/** The two passes sit in different branches of one switch, so at most one of them runs in a frame. */
-	[[nodiscard]] bool exclusive(ref<const Declaration> declaration_, u32 left_, u32 right_);
+	[[nodiscard]] bool exclusive(ref<const Declaration> declaration_, const u32 left_, const u32 right_);
 
 	/** Whether `writer_`'s write of `handle_` reaches `reader_` on every path: each switch holding the writer but not the reader writes it in every branch. */
-	[[nodiscard]] bool reachesEveryPath(ref<const Declaration> declaration_, u32 writer_, u32 reader_, ResourceHandle handle_);
+	[[nodiscard]] bool reachesEveryPath(
+		ref<const Declaration> declaration_,
+		const u32 writer_,
+		const u32 reader_,
+		const ResourceHandle handle_
+	);
 
 	/** Ordering edges between passes: write to read, write to write, and read to the next write of a resource. */
 	[[nodiscard]] Vector<Edge> edges(ref<const ExpandedGraph> graph_);

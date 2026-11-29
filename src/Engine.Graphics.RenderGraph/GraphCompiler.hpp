@@ -14,6 +14,8 @@ namespace hg::engine::render::graph {
 	/** Placeholder until W13 or the engine grows a settings type: the caller folds the graph-relevant settings into one hash. */
 	struct Settings {
 		u64 hash;
+		/** The target rests in `ePresentSrcKHR`; read by declare, so the caller folds it into `hash` as well. */
+		bool presentTarget = false;
 	};
 
 	/** The key has no registry component: the BlockRegistry must be frozen before the first compile. */

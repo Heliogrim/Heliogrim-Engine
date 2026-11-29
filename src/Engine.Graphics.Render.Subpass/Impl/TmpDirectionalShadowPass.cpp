@@ -311,7 +311,7 @@ void TmpDirectionalShadowPass::execute(cref<graph::legacy::ScopedSymbolContext> 
 		for (const auto& group : gpipe->getBindingLayout().groups) {
 			for (const auto& element : group.elements) {
 
-				const auto symbolId = element.symbolId;
+				const auto symbolId = accel::lang::SymbolId::from(StringView { element.id });
 				const auto aliasId = _compiled.alias.aliasOrValue(symbolId);
 
 				const auto iter = std::ranges::find(

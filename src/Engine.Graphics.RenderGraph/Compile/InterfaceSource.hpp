@@ -7,7 +7,6 @@
 import Engine.Accel.Lang;
 import Engine.Common;
 import Engine.Diagnostics;
-import std;
 #endif
 
 namespace hg::engine::render::graph {
