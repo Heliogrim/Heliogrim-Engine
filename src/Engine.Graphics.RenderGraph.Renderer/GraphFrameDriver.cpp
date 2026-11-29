@@ -133,11 +133,14 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 	if (_inputs) {
 		_inputs(request_, imports, settings, sync);
 	}
-	// the inputs gave stages for their own waits only (appended after the request's); the request's take the default
-	if (not sync.waitStages.empty()) {
-		sync.waitStages.insert(sync.waitStages.begin(), requestWaits, vk::PipelineStageFlagBits2::eColorAttachmentOutput);
-		sync.waitStages.resize(sync.waits.size(), vk::PipelineStageFlagBits2::eColorAttachmentOutput);
-	}
+	// the inputs gave stages for their own waits only (appended after the request's); the request's (acquire) also guard
+	// the present blit, a transfer write into the target
+	sync.waitStages.insert(
+		sync.waitStages.begin(),
+		requestWaits,
+		vk::PipelineStageFlagBits2::eColorAttachmentOutput | vk::PipelineStageFlagBits2::eTransfer
+	);
+	sync.waitStages.resize(sync.waits.size(), vk::PipelineStageFlagBits2::eColorAttachmentOutput);
 	} catch (...) {
 		// GraphRenderer::frame consumes the sync on its own throws; this covers the steps before it
 		if (not sync.waits.empty() || not sync.signals.empty()) {

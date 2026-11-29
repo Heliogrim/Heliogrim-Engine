@@ -381,6 +381,82 @@ namespace hg::test::gpu {
 		EXPECT_TRUE(validation().messages().empty());
 	}
 
+	namespace {
+		constexpr auto presentFormat = vk::Format::eB8G8R8A8Unorm;
+
+		/** Copies the imported `target` into the imported buffer `sceneReadback` after the present pass wrote it. */
+		class TargetReadbackBlock final :
+			public EffectBlock {
+		public:
+			explicit TargetReadbackBlock(const u64 bytes_) :
+				bytes(bytes_) {}
+
+		public:
+			u64 bytes;
+
+		public:
+			[[nodiscard]] StringView name() const noexcept override {
+				return "target-readback";
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				builder_.provides(feature("targetReadback"));
+				const auto target = builder_.import(
+					"target",
+					ImageDesc {
+						.format = presentFormat,
+						.extent = ExtentRule { .mode = ExtentRule::Mode::eTargetRelative, .fixed = {}, .scale = 1.F },
+						.layers = 1uL,
+						.mips = 1uL,
+						.samples = vk::SampleCountFlagBits::e1,
+						.clear = None,
+						.cube = false
+					},
+					RestingState { vk::ImageLayout::eShaderReadOnlyOptimal, Access::eSampled }
+				);
+				const SizeRule fixed {
+					.mode = SizeRule::Mode::eFixed, .bytes = bytes, .stride = 0uLL, .countName = {}, .capacity = 0uLL, .growth = 1.F
+				};
+				const auto out = builder_.import(
+					"sceneReadback", BufferDesc { .size = fixed }, RestingState { vk::ImageLayout::eUndefined, Access::eTransferDst }
+				);
+				builder_.pass("targetReadback", [target, out] { return makeBody<ImageCopyBody>(target, out, sceneSide, sceneSide); })
+				        .kind(PassKind::eTransfer)
+				        .reads(target, Access::eTransferSrc)
+				        .writes(out, Access::eTransferDst);
+				builder_.slot(slot("present")).contributes(out);
+			}
+		};
+	}
+
+	TEST_F(SceneGpu, EndBlitsIntoTarget) {
+		ASSERT_TRUE(registry.add(make_uptr<ClearSceneColorBlock>(std::array { 0.5F, 0.25F, 0.F, 1.F })).has_value());
+		ASSERT_TRUE(
+			registry.add(make_uptr<EndBlock>(sceneColorFormat, PresentTarget { presentFormat, vk::ImageLayout::eShaderReadOnlyOptimal })).has_value()
+		);
+		const auto bytes = static_cast<u64>(sceneSide) * sceneSide * 4uLL;
+		ASSERT_TRUE(registry.add(make_uptr<TargetReadbackBlock>(bytes)).has_value());
+		features.push_back(feature("sceneClear"));
+		features.push_back(feature("present"));
+		features.push_back(feature("targetReadback"));
+
+		FlatImage target { device(), { 0.F, 0.F, 0.F, 0.F }, presentFormat, sceneSide };
+		auto out = HostBuffer { device(), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+		ImportMap imports {};
+		imports.emplace("target", ImportedResource { target.resource, 1uLL });
+		imports["target"].resource.views = target.views.get();
+		imports.emplace("sceneReadback", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { out.buffer.buffer }, .size = bytes }, 1uLL });
+		ASSERT_TRUE(render(registry, imports, 2uL));
+
+		// B8G8R8A8: byte 0 is blue
+		const auto texel = out.words()[0];
+		EXPECT_EQ(texel & 0xFFuL, 0uL);
+		EXPECT_NEAR(static_cast<int>((texel >> 8) & 0xFFuL), 64, 1);
+		EXPECT_NEAR(static_cast<int>((texel >> 16) & 0xFFuL), 128, 1);
+		EXPECT_EQ((texel >> 24) & 0xFFuL, 0xFFuL);
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
 	TEST_F(SceneGpu, EndKeepsSceneWritersFromPruning) {
 		ASSERT_TRUE(registry.add(make_uptr<ClearSceneColorBlock>()).has_value());
 		ASSERT_TRUE(registry.add(make_uptr<EndBlock>(sceneColorFormat)).has_value());

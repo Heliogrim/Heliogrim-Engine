@@ -59,15 +59,17 @@ namespace hg::test::gpu {
 		constexpr auto sceneColorFormat = vk::Format::eR16G16B16A16Sfloat;
 		constexpr u32 sceneSide = 64uL;
 
-		/** Clears `sceneColor` to RGBA16F (0.5, 0.25, 0.75, 1.0), the way a scene pass writes its target. */
+		/** Clears `sceneColor` to RGBA16F `colour` (default (0.5, 0.25, 0.75, 1.0)), the way a scene pass writes its target. */
 		class ClearColorBody final :
 			public PassBody {
 		public:
-			explicit ClearColorBody(const ResourceHandle image_) :
-				image(image_) {}
+			ClearColorBody(const ResourceHandle image_, const std::array<float, 4> colour_) :
+				image(image_),
+				colour(colour_) {}
 
 		public:
 			ResourceHandle image;
+			std::array<float, 4> colour;
 
 		public:
 			void record(ref<PassContext> context_) override {
@@ -78,7 +80,7 @@ namespace hg::test::gpu {
 						vk::ImageLayout::eColorAttachmentOptimal,
 						vk::AttachmentLoadOp::eClear,
 						vk::AttachmentStoreOp::eStore,
-						vk::ClearValue { vk::ClearColorValue { std::array { 0.5F, 0.25F, 0.75F, 1.F } } }
+						vk::ClearValue { vk::ClearColorValue { colour } }
 					}
 				);
 				info.area = vk::Rect2D { { 0L, 0L }, { sceneSide, sceneSide } };
@@ -91,6 +93,13 @@ namespace hg::test::gpu {
 		class ClearSceneColorBlock final :
 			public EffectBlock {
 		public:
+			explicit ClearSceneColorBlock(const std::array<float, 4> colour_ = { 0.5F, 0.25F, 0.75F, 1.F }) :
+				colour(colour_) {}
+
+		public:
+			std::array<float, 4> colour;
+
+		public:
 			[[nodiscard]] StringView name() const noexcept override {
 				return "scene-clear-color";
 			}
@@ -99,7 +108,7 @@ namespace hg::test::gpu {
 				builder_.provides(feature("sceneClear"));
 				const auto targets = declareSceneTargets(builder_, sceneColorFormat);
 				const auto color = targets.color;
-				builder_.pass("sceneClearColor", [color] { return makeBody<ClearColorBody>(color); })
+				builder_.pass("sceneClearColor", [color, colour = colour] { return makeBody<ClearColorBody>(color, colour); })
 				        .kind(PassKind::eGraphics)
 				        .writes(color, Access::eColorWrite);
 				builder_.slot(slot("lighting")).contributes(color);
