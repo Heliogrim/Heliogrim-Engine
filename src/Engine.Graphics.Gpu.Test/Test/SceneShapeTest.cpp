@@ -8,6 +8,7 @@
 #include "../Harness/GpuTest.hpp"
 #include "../Harness/HostBuffer.hpp"
 #include "../Harness/IblHelpers.hpp"
+#include "../Harness/SkyCube.hpp"
 
 import Engine.Accel.Effect;
 import Engine.Accel.Pipeline;
@@ -20,6 +21,7 @@ import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Graphics.Render;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
+import Engine.Graphics.Scene;
 import Engine.Scheduler;
 import std;
 
@@ -305,6 +307,67 @@ namespace hg::test::gpu {
 		const auto words = out->words();
 		for (auto pixel = 0uz; pixel < static_cast<size_t>(sceneSide) * sceneSide; ++pixel) {
 			ASSERT_EQ(words[pixel], std::bit_cast<u32>(1.F)) << "pixel " << pixel;
+		}
+
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	namespace {
+		[[nodiscard]] float halfToFloat(const u16 h_) {
+			const auto e = (h_ >> 10) & 0x1F;
+			const auto m = static_cast<float>(h_ & 0x3FF);
+			const auto s = (h_ & 0x8000) != 0 ? -1.F : 1.F;
+			if (e == 0) {
+				return s * std::ldexp(m, -24);
+			}
+
+			return s * std::ldexp(1.F + m / 1024.F, static_cast<int>(e) - 15);
+		}
+
+		/** CPU mirror of `sky.fs.asl`: tonemapAces, then gamma 1/2.2. */
+		[[nodiscard]] float skyOf(const float src_) {
+			const auto aces = std::clamp((src_ * (2.51F * src_ + 0.03F)) / (src_ * (2.43F * src_ + 0.59F) + 0.14F), 0.F, 1.F);
+			return std::pow(aces, 1.F / 2.2F);
+		}
+	}
+
+	TEST_F(SceneGpu, SkyMatchesFaceColours) {
+		const ShaderReader reader { readShader };
+		const auto effect = makeSkyEffect(reader);
+		ASSERT_NE(effect, nullptr);
+
+		const SkyCube sky { device(), { 0.2F, 0.4F, 0.6F, 1.F }, true };
+		SceneInputs inputs {};
+		// the engine's own eye applies the Vulkan view intermediate (+Z forward)
+		graphics::scene::SceneViewEye eye {};
+		eye.updateProjection(math::perspective(math::pih_f, 1.F, .1F, 512.F));
+		inputs.projection = eye.getProjectionMatrix();
+		ImportMap imports {};
+		imports.emplace("skyEnvironment", ImportedResource { sky.resource, 1uLL });
+		const auto bytes = static_cast<u64>(sceneSide) * sceneSide * 8uLL;
+
+		// identity looks down +Z; a yaw turns the view to -X
+		const std::array views { math::mat4::make_identity(), math::mat4::make_identity().rotate(glm::radians(90.F), math::vec3_yaw) };
+		const std::array faces { 4uL, 1uL };
+		for (auto i = 0uz; i < views.size(); ++i) {
+			inputs.view = views[i];
+
+			BlockRegistry local {};
+			ASSERT_TRUE(local.add(make_uptr<render::graph::DepthBlock>(sceneColorFormat)).has_value());
+			ASSERT_TRUE(local.add(make_uptr<SkyBlock>(effect, sky.shape, &inputs, sceneColorFormat)).has_value());
+			features = FeatureSet {};
+			features.push_back(feature("sceneDepth"));
+			features.push_back(feature("sceneSky"));
+
+			const auto out = readImage(local, imports, "sceneColor", bytes, 2uL);
+			ASSERT_NE(out, nullptr);
+
+			const auto texels = reinterpret_cast<const u16*>(out->words().data());
+			const auto at = (static_cast<size_t>(sceneSide / 2uL) * sceneSide + sceneSide / 2uL) * 4uz;
+			const auto expected = SkyCube::faceColour({ 0.2F, 0.4F, 0.6F, 1.F }, faces[i]);
+			for (auto c = 0uz; c < 3uz; ++c) {
+				EXPECT_NEAR(halfToFloat(texels[at + c]), skyOf(expected[c]), 1e-2F) << "view " << i << " channel " << c;
+			}
 		}
 
 		EXPECT_TRUE(validation().messages().empty());

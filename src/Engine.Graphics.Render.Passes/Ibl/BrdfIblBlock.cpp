@@ -58,6 +58,22 @@ StringView BrdfIblBlock::name() const noexcept {
 	return "brdf-ibl";
 }
 
+ResourceHandle hg::engine::render::graph::importSkyEnvironment(ref<BlockBuilder> builder_, const SkyShape sky_) {
+	return builder_.import(
+		"skyEnvironment",
+		ImageDesc {
+			.format = sky_.format,
+			.extent = ExtentRule { .mode = ExtentRule::Mode::eFixed, .fixed = math::uivec3 { sky_.edge, sky_.edge, 1 }, .scale = 1.F },
+			.layers = 6,
+			.mips = sky_.mips,
+			.samples = vk::SampleCountFlagBits::e1,
+			.clear = None,
+			.cube = true
+		},
+		RestingState { vk::ImageLayout::eShaderReadOnlyOptimal, Access::eSampled }
+	);
+}
+
 void BrdfIblBlock::declare(ref<BlockBuilder> builder_) const {
 	builder_.provides(feature("sceneView"));
 
@@ -81,7 +97,7 @@ void BrdfIblBlock::declare(ref<BlockBuilder> builder_) const {
 	};
 
 	// The sky is owned by the scene view; its identity decides when the outputs are stale.
-	const auto sky = builder_.import("skyEnvironment", cubeOf(_sky.edge, _sky.mips, _sky.format), resting);
+	const auto sky = importSkyEnvironment(builder_, _sky);
 	const auto prefilter = builder_.resource(
 		"brdfPrefilter", cubeOf(brdfPrefilterSize, brdfPrefilterMips, vk::Format::eR16G16B16A16Sfloat), Lifetime::ePersistent, Unwritten::eClear, resting
 	);

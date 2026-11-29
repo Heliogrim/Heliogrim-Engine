@@ -20,6 +20,9 @@ namespace hg::engine::render::graph {
 		u32 mips = 0uL;
 	};
 
+	/** Imports the `skyEnvironment` cube; every block that touches it declares it here so the declarations merge. */
+	[[nodiscard]] ResourceHandle importSkyEnvironment(ref<BlockBuilder> builder_, SkyShape sky_);
+
 	/**
 	 * Declares the split-sum BRDF LUT, rendered once and kept for the device. With prefilter and irradiance effects it also
 	 * declares both cubes, rendered from the imported `skyEnvironment` whenever its identity changes.
