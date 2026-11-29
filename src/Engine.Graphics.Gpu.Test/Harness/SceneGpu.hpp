@@ -213,6 +213,12 @@ namespace hg::test::gpu {
 			math::fvec3 light = math::fvec3 { 0.3F, -1.F, 0.2F }.normalized();
 		};
 
+		/** A fresh import identity per call: each harness resource is written once, so its content serial is fixed at creation. */
+		[[nodiscard]] u64 contentSerial() {
+			static std::atomic<u64> next { 1uLL };
+			return next++;
+		}
+
 		void mustAdd(ref<BlockRegistry> registry_, uptr<EffectBlock> block_) {
 			if (not registry_.add(std::move(block_)).has_value()) {
 				throw std::runtime_error("MaterialScene: block registration failed.");
@@ -257,15 +263,15 @@ namespace hg::test::gpu {
 				std::memcpy(shadows.words().data(), &cascades, sizeof(cascades));
 
 				const auto buffer = [](ref<const HostBuffer> host_, const u64 size_) {
-					return ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { host_.buffer.buffer }, .size = size_ }, 1uLL };
+					return ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { host_.buffer.buffer }, .size = size_ }, contentSerial() };
 				};
-				imports.emplace("skyEnvironment", ImportedResource { sky.resource, 1uLL });
+				imports.emplace("skyEnvironment", ImportedResource { sky.resource, contentSerial() });
 				imports.emplace("sceneShadows", buffer(shadows, sizeof(cascades)));
 				imports.emplace("sceneInstances", buffer(cube.instances, 16uLL * sizeof(float)));
 				imports.emplace("sceneLights", buffer(lights, sceneLightCapacity * sizeof(graphics::GlslLight)));
 				imports.emplace("sceneLightInfo", buffer(lightInfo, sizeof(graphics::GlslSceneLightInfo)));
 
-				const MaterialTextures textures { { albedo.view(), normal.view(), arm.view() } };
+				textures = MaterialTextures { { albedo.view(), normal.view(), arm.view() } };
 				mustAdd(registry, make_uptr<render::graph::DepthBlock>(sceneColorFormat));
 				mustAdd(registry, make_uptr<SkyBlock>(skyEffect, &skyShape, &inputs, sceneColorFormat));
 				mustAdd(
@@ -276,7 +282,7 @@ namespace hg::test::gpu {
 					)
 				);
 				mustAdd(registry, make_uptr<DirectionalShadowBlock>(shadowEffect, &inputs));
-				mustAdd(registry, make_uptr<ForwardMaterialBlock>(effect, &inputs, sceneColorFormat, textures));
+				mustAdd(registry, make_uptr<ForwardMaterialBlock>(effect, &inputs, sceneColorFormat, &textures));
 
 				for (const auto name : { "sceneDepth"sv, "sceneSky"sv, "sceneView"sv, "sceneShadow"sv, "sceneMaterial"sv }) {
 					features.push_back(feature(name));
@@ -290,6 +296,8 @@ namespace hg::test::gpu {
 			FlatImage albedo;
 			FlatImage normal;
 			FlatImage arm;
+			/** What ForwardMaterialBlock binds as mat-static-0..2. */
+			MaterialTextures textures {};
 			HostBuffer lights;
 			HostBuffer lightInfo;
 			HostBuffer shadows;
@@ -351,7 +359,7 @@ namespace hg::test::gpu {
 
 				features.push_back(feature("sceneReadback"));
 				auto out = make_uptr<HostBuffer>(device(), bytes_, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
-				imports_.emplace("sceneReadback", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { out->buffer.buffer }, .size = bytes_ }, 1uLL });
+				imports_.emplace("sceneReadback", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { out->buffer.buffer }, .size = bytes_ }, contentSerial() });
 				if (not render(registry_, imports_, frames_)) {
 					return {};
 				}

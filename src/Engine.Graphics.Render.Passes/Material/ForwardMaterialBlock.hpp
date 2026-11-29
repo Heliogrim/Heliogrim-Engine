@@ -12,7 +12,7 @@ import std;
 #endif
 
 namespace hg::engine::render::graph {
-	constexpr u32 sceneLightCapacity = 8uL;
+	inline inline constexpr u32 sceneLightCapacity = 8uL;
 
 	/** Imports `sceneLights`, `sceneLightCapacity` `GlslLight` the shaders read as `lights`. */
 	[[nodiscard]] ResourceHandle importSceneLights(ref<BlockBuilder> builder_);
@@ -27,16 +27,22 @@ namespace hg::engine::render::graph {
 	 */
 	class ForwardMaterialBlock final :
 		public EffectBlock {
+	public:
+		/** `effect_` is the interface the pass is validated against (`makeBrdfMaterialEffect`), the materials of the draws share it. */
+		ForwardMaterialBlock(
+			EffectRef effect_,
+			const nmpt<const SceneInputs> inputs_,
+			const vk::Format colorFormat_,
+			const nmpt<const MaterialTextures> textures_
+		);
+
 	private:
 		EffectRef _effect;
 		nmpt<const SceneInputs> _inputs;
 		vk::Format _colorFormat;
-		MaterialTextures _textures;
+		nmpt<const MaterialTextures> _textures;
 
 	public:
-		/** `effect_` is the interface the pass is validated against (`makeBrdfMaterialEffect`), the materials of the draws share it. */
-		ForwardMaterialBlock(EffectRef effect_, nmpt<const SceneInputs> inputs_, vk::Format colorFormat_, MaterialTextures textures_);
-
 		[[nodiscard]] StringView name() const noexcept override;
 
 		void declare(ref<BlockBuilder> builder_) const override;

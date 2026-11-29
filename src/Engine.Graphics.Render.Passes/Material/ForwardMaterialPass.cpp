@@ -14,8 +14,8 @@ using namespace hg::engine::render::graph;
 using namespace hg::engine;
 using namespace hg;
 
-EffectRef hg::engine::render::graph::makeBrdfMaterialEffect(ref<const ShaderReader> reader_) {
-	const std::array vertexInputs {
+EffectRef hg::engine::render::graph::makeBrdfMaterialEffect(const ShaderReaderRef reader_) {
+	const auto vertexInputs = std::array {
 		VertexInput { "vertex-position", 0u, static_cast<u32>(offsetof(graphics::vertex, position)) },
 		VertexInput { "vertex-uv", 1u, static_cast<u32>(offsetof(graphics::vertex, uvm)) },
 		VertexInput { "vertex-normal", 2u, static_cast<u32>(offsetof(graphics::vertex, normal)) }
@@ -36,7 +36,7 @@ void ForwardMaterialPass::record(ref<PassContext> context_) {
 		math::mat4 view;
 	};
 
-	const Camera camera { _inputs->projection * _inputs->view, _inputs->projection, _inputs->view };
+	const auto camera = Camera { _inputs->projection * _inputs->view, _inputs->projection, _inputs->view };
 
 	// legacy `TextureSampler` defaults
 	const auto sampler = graphics::SamplerDesc {
@@ -79,8 +79,9 @@ void ForwardMaterialPass::record(ref<PassContext> context_) {
 			commands.bindSampler(accel::lang::SymbolId::from(id), sampler);
 		}
 
-		for (auto i = 0uz; i < _textures.views.size(); ++i) {
-			commands.bindMaterialImage(materialImageIds[i], _textures.views[i]);
+		// shortcut: a material without a texture binds view 0, bind a fallback white view once the material path owns one (Task 17)
+		for (auto i = 0uz; i < _textures->views.size(); ++i) {
+			commands.bindMaterialImage(materialImageIds[i], _textures->views[i]);
 		}
 	}
 
