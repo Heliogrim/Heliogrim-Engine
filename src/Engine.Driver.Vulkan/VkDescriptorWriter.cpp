@@ -47,30 +47,33 @@ void VkDescriptorWriter::flush(ref<const ::vk::Device> device_) {
 		return;
 	}
 
-	// Infos are filled completely before any write points into them, so growth cannot invalidate the pointers.
-	auto images = InlineAutoArray<::vk::DescriptorImageInfo, 8uLL> {};
-	auto buffers = InlineAutoArray<::vk::DescriptorBufferInfo, 8uLL> {};
+	// Contiguous storage: Vulkan reads the writes as one array, and infos are filled before any write points into them.
+	auto images = Vector<::vk::DescriptorImageInfo> {};
+	auto buffers = Vector<::vk::DescriptorBufferInfo> {};
 	for (const auto& entry : _entries) {
 		if (entry.isBuffer) {
 			buffers.emplace_back(entry.buffer, entry.offset, entry.range);
+
 		} else {
 			images.emplace_back(entry.sampler, entry.view, entry.layout);
 		}
 	}
 
-	auto writes = InlineAutoArray<::vk::WriteDescriptorSet, 8uLL> {};
+	auto writes = Vector<::vk::WriteDescriptorSet> {};
 	auto imageIdx = 0uz;
 	auto bufferIdx = 0uz;
 	for (const auto& entry : _entries) {
 		auto write = ::vk::WriteDescriptorSet { entry.set, entry.binding, 0uL, 1uL, entry.type };
 		if (entry.isBuffer) {
-			write.pBufferInfo = std::addressof(*std::next(buffers.begin(), bufferIdx++));
+			write.pBufferInfo = &buffers[bufferIdx++];
+
 		} else {
-			write.pImageInfo = std::addressof(*std::next(images.begin(), imageIdx++));
+			write.pImageInfo = &images[imageIdx++];
 		}
-		writes.emplace_back(write);
+
+		writes.push_back(write);
 	}
 
-	device_.updateDescriptorSets(static_cast<u32>(writes.size()), std::addressof(*writes.begin()), 0uL, nullptr);
+	device_.updateDescriptorSets(static_cast<u32>(writes.size()), writes.data(), 0uL, nullptr);
 	_entries.clear();
 }

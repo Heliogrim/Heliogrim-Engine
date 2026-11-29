@@ -166,3 +166,34 @@ TEST_F(DescriptorArenaGpu, WriterFlushPassesValidation) {
 	vkDevice.freeMemory(memory);
 	vkDevice.destroyDescriptorSetLayout(layout);
 }
+
+TEST_F(DescriptorArenaGpu, WriterFlushesMoreThanEightDescriptors) {
+	const auto vkDevice = device()->vkDevice();
+
+	// 12: past the old inline capacity of 8, and the minimum per-stage uniform buffer limit
+	constexpr auto count = 12uL;
+	std::array<::vk::DescriptorSetLayoutBinding, count> bindings {};
+	for (auto i = 0uL; i < count; ++i) {
+		bindings[i] = ::vk::DescriptorSetLayoutBinding { i, ::vk::DescriptorType::eUniformBuffer, 1uL, ::vk::ShaderStageFlagBits::eCompute };
+	}
+
+	const VkDescriptorSetLayout layout = makeLayout(bindings);
+
+	{
+		VkUploadArena upload { device()->vkPhysicalDevice(), vkDevice };
+		VkDescriptorArena arena { vkDevice };
+		auto set = VkDescriptorSet {};
+		arena.allocate(std::span { &layout, 1uz }, std::span { &set, 1uz });
+
+		VkDescriptorWriter writer {};
+		for (auto i = 0uL; i < count; ++i) {
+			const auto slice = upload.allocate(16uLL * (i + 1uLL), 16uLL);
+			writer.buffer(set, i, slice.buffer, slice.offset, 16uLL * (i + 1uLL), ::vk::DescriptorType::eUniformBuffer);
+		}
+
+		writer.flush(vkDevice);
+	}
+
+	vkDevice.destroyDescriptorSetLayout(layout);
+	EXPECT_TRUE(validation().messages().empty());
+}
