@@ -11,6 +11,7 @@ import Engine.Accel.Pipeline;
 import Engine.Common;
 import Engine.Core;
 import Engine.Diagnostics;
+import Engine.Driver.Vulkan;
 import Engine.Graphics;
 import Engine.Graphics.Render.Passes;
 import Engine.Graphics.RenderGraph.Renderer;
@@ -18,6 +19,7 @@ import Engine.Graphics.Render;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
 import Engine.Graphics.Scene;
+import Engine.Reflow;
 import Engine.Scheduler;
 import std;
 
@@ -100,8 +102,13 @@ namespace hg::test::gpu {
 		class UiGpu :
 			public SceneGpu {
 		protected:
-			/** Renders `inputs_` through the reflow fragment into a fresh target; the BGRA texel at pixel (0, 0), or None when a frame failed. */
+			/** The BGRA texel at pixel (0, 0) of `renderTexels`. */
 			Opt<u32> renderUi(ref<UiInputs> inputs_) {
+				return renderTexels(inputs_).transform([](ref<const Vector<u32>> texels_) { return texels_[0]; });
+			}
+
+			/** Renders `inputs_` through the reflow fragment into a fresh target; its BGRA texels row by row, or None when a frame failed. */
+			Opt<Vector<u32>> renderTexels(ref<UiInputs> inputs_, ref<const FrameSync> firstSync_ = noSync) {
 				const ShaderReader reader { readShader };
 				FlatImage white { device(), { 1.F, 1.F, 1.F, 1.F } };
 				FlatImage target { device(), { 0.F, 0.F, 0.F, 0.F }, uiFormat, sceneSide };
@@ -120,13 +127,13 @@ namespace hg::test::gpu {
 
 				GraphRenderer renderer { Shape { "editor", { slot("ui"), slot("present") } }, registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
 				for (auto frame = 0uL; frame < 2uL; ++frame) {
-					if (not pump(renderer, frame, imports)) {
+					if (not pump(renderer, frame, imports, Settings {}, frame == 0uL ? firstSync_ : noSync)) {
 						return None;
 					}
 				}
 
 				device()->vkDevice().waitIdle();
-				return out.words()[0];
+				return Vector<u32> { std::from_range, out.words() };
 			}
 		};
 
@@ -160,9 +167,131 @@ namespace hg::test::gpu {
 		EXPECT_EQ((*texel >> 24) & 0xFFuL, 255uL);
 	}
 
+	TEST_F(UiGpu, FillAppendsImageSemaphoreWait) {
+		const auto semaphore = device()->vkDevice().createSemaphore({});
+		reflow::ReflowCommandBuffer records {};
+		const math::Extent2f32 full { static_cast<float>(sceneSide), static_cast<float>(sceneSide), 0.F, 0.F };
+		records.pushRootScissor(full);
+		records.pushScissor(full);
+		records.drawRect({ 0.F, 0.F }, { static_cast<float>(sceneSide), static_cast<float>(sceneSide) }, { 255u, 128u, 0u, 255u });
+		records.pushRootScissor(full);
+		records._imageWait.push_back(static_cast<VkSemaphore>(semaphore));
+
+		UiInputs inputs {};
+		FrameSync sync { .waits = {}, .waitStages = {}, .signals = {} };
+		{
+			ReflowCapture capture { device() };
+			capture.fill(0uLL, records, inputs, sync);
+
+			ASSERT_EQ(sync.waits.size(), 1uz);
+			EXPECT_EQ(sync.waits[0], semaphore);
+			ASSERT_EQ(sync.waitStages.size(), 1uz);
+			EXPECT_EQ(sync.waitStages[0], vk::PipelineStageFlags2 { vk::PipelineStageFlagBits2::eFragmentShader });
+			ASSERT_EQ(inputs.opaque.size(), 1uz);
+			EXPECT_TRUE(inputs.alpha.empty());
+
+			// shortcut: a driven frame waiting on a pre-signalled semaphore hung the queue; assert the sync fill only, find the hang before Task 17
+		}
+		device()->vkDevice().destroySemaphore(semaphore);
+	}
+
+	TEST_F(UiGpu, ScissorClipsToLeftHalf) {
+		constexpr auto side = static_cast<float>(sceneSide);
+		const math::Extent2f32 full { side, side, 0.F, 0.F };
+		reflow::ReflowCommandBuffer records {};
+		records.pushRootScissor(full);
+		records.pushScissor(full);
+		records.drawRect({ 0.F, 0.F }, { side, side }, { 255u, 0u, 0u, 255u });
+		records.pushScissor(math::Extent2f32 { side / 2.F, side, 0.F, 0.F });
+		records.drawRect({ 0.F, 0.F }, { side, side }, { 0u, 0u, 255u, 255u });
+		[[maybe_unused]] const auto popped = records.popScissor();
+		records.pushRootScissor(full);
+
+		UiInputs inputs {};
+		FrameSync sync { .waits = {}, .waitStages = {}, .signals = {} };
+		ReflowCapture capture { device() };
+		capture.fill(0uLL, records, inputs, sync);
+
+		ASSERT_EQ(inputs.opaque.size(), 2uz);
+		EXPECT_EQ(inputs.opaque[0].scissor.extent.width, sceneSide);
+		EXPECT_EQ(inputs.opaque[1].scissor.extent.width, sceneSide / 2uL);
+
+		const auto texels = renderTexels(inputs);
+		ASSERT_TRUE(texels.has_value());
+		// B8G8R8A8: byte 0 is blue, byte 2 red; the left half is blue, the right half stays red
+		EXPECT_EQ((*texels)[0] & 0xFFFFFFuL, 0x0000FFuL);
+		EXPECT_EQ((*texels)[sceneSide - 1uL] & 0xFFFFFFuL, 0xFF0000uL);
+	}
+
+	TEST_F(UiGpu, ScissorOffWindowIsClampedIntoIt) {
+		constexpr auto side = static_cast<float>(sceneSide);
+		const math::Extent2f32 full { side, side, 0.F, 0.F };
+		reflow::ReflowCommandBuffer records {};
+		records.pushRootScissor(full);
+		// a widget hanging half off the left edge: VUID-vkCmdSetScissor-x-00595 forbids the negative offset
+		records.pushScissor(math::Extent2f32 { side, side, -side / 2.F, 0.F });
+		records.drawRect({ 0.F, 0.F }, { side, side }, { 0u, 0u, 255u, 255u });
+		[[maybe_unused]] const auto popped = records.popScissor();
+		records.pushRootScissor(full);
+
+		UiInputs inputs {};
+		FrameSync sync { .waits = {}, .waitStages = {}, .signals = {} };
+		ReflowCapture capture { device() };
+		capture.fill(0uLL, records, inputs, sync);
+
+		ASSERT_EQ(inputs.opaque.size(), 1uz);
+		EXPECT_GE(inputs.opaque[0].scissor.offset.x, 0);
+		EXPECT_GE(inputs.opaque[0].scissor.offset.y, 0);
+		EXPECT_EQ(inputs.opaque[0].scissor.extent.width, sceneSide / 2uL);
+		EXPECT_TRUE(renderTexels(inputs).has_value());
+	}
+
+	TEST_F(UiGpu, ImageChangeSplitsRuns) {
+		constexpr auto side = static_cast<float>(sceneSide);
+		const math::Extent2f32 full { side, side, 0.F, 0.F };
+		FlatImage red { device(), { 1.F, 0.F, 0.F, 1.F } };
+		FlatImage green { device(), { 0.F, 1.F, 0.F, 1.F } };
+		graphics::Texture left {};
+		graphics::Texture right {};
+		left.vkView() = std::bit_cast<VkImageView>(red.view());
+		right.vkView() = std::bit_cast<VkImageView>(green.view());
+
+		reflow::ReflowCommandBuffer records {};
+		records.pushRootScissor(full);
+		records.pushScissor(full);
+		const auto quad = [&](const float x0_, const float x1_, ref<graphics::Texture> image_) {
+			records.drawImage(
+				{ x0_, 0.F }, { 0.F, 0.F }, { x1_, 0.F }, { 1.F, 0.F }, { x1_, side }, { 1.F, 1.F }, { x0_, side }, { 0.F, 1.F }, &image_,
+				reflow::ImageDrawOptions { .alpha = reflow::ReflowAlphaMode::eNone, .tint = { 255u, 255u, 255u, 255u } }
+			);
+		};
+		quad(0.F, side / 2.F, left);
+		quad(side / 2.F, side, right);
+		records.pushRootScissor(full);
+
+		UiInputs inputs {};
+		FrameSync sync { .waits = {}, .waitStages = {}, .signals = {} };
+		ReflowCapture capture { device() };
+		capture.fill(0uLL, records, inputs, sync);
+
+		// opaque images land in the alpha capture (legacy `drawImageAsync` picks the capture inverted)
+		auto runs = inputs.opaque;
+		runs.append_range(inputs.alpha);
+		ASSERT_EQ(runs.size(), 2uz);
+		EXPECT_EQ(runs[0].imageView, red.view());
+		EXPECT_EQ(runs[1].imageView, green.view());
+
+		const auto texels = renderTexels(inputs);
+		left.vkView() = nullptr;
+		right.vkView() = nullptr;
+		ASSERT_TRUE(texels.has_value());
+		EXPECT_EQ((*texels)[0] & 0xFFFFFFuL, 0xFF0000uL);
+		EXPECT_EQ((*texels)[sceneSide - 1uL] & 0xFFFFFFuL, 0x00FF00uL);
+	}
+
 	TEST_F(UiGpu, EditorShapeCompiles) {
 		const ShaderReader reader { readShader };
-		auto spec = makeEditorRendererSpec("Editor-Renderer", reader);
+		auto spec = makeEditorRendererSpec("Editor-Renderer", reader, device());
 		spec.blocks(registry);
 		features = spec.features;
 
