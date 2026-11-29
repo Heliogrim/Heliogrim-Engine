@@ -563,8 +563,10 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::CopyRCmd& cmd_)
 	const auto& resolver = state_.v2->resolver;
 	const auto image = resolver.image(cmd_.src.handle);
 	const auto buffer = resolver.buffer(cmd_.dst);
-	// A copy takes exactly one aspect; whole-view handles carry several, so take the lowest set bit (color, else depth, else stencil).
-	const auto bits = static_cast<VkImageAspectFlags>(cmd_.src.aspect);
+	// A copy takes exactly one aspect; whole-view handles carry several, so mask by the image format, then take the lowest set bit.
+	const auto bits = static_cast<VkImageAspectFlags>(engine::render::graph::aspectsOf(resolver.format(cmd_.src.handle), cmd_.src));
+	if (bits == 0u) { throw std::runtime_error("copy aspect does not exist in the image format."); }
+
 	const auto aspect = static_cast<::vk::ImageAspectFlags>(bits & (~bits + 1u));
 	// shortcut: a remaining layer range copies a single layer, upgrade when layered copies are needed.
 	const auto layers = cmd_.src.layers.count == engine::render::graph::Range::remaining ? 1u : cmd_.src.layers.count;

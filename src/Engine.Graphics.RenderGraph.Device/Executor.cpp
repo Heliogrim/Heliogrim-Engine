@@ -45,6 +45,13 @@ namespace {
 			return static_cast<VkImageView>(view);
 		}
 
+		[[nodiscard]] vk::Format format(const ResourceHandle handle_) const override {
+			const auto found = find(handle_);
+			if (found.views == nullptr) { throw std::runtime_error(std::format("Graph resource {} has no image view.", handle_.index)); }
+
+			return found.views->format();
+		}
+
 		[[nodiscard]] u64 bufferSize(const ResourceHandle handle_) const override {
 			return find(handle_).size;
 		}

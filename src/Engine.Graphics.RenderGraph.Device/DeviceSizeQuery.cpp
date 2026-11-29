@@ -9,20 +9,6 @@ using namespace hg::engine::render::graph;
 using namespace hg;
 
 namespace {
-	// Direct on vk::Format: the engine TextureFormat has no D16S8/D24S8/S8/X8D24, so a translate round trip misses them
-	[[nodiscard]] constexpr bool isDepthStencil(const vk::Format format_) noexcept {
-		switch (format_) {
-			case vk::Format::eD16Unorm:
-			case vk::Format::eX8D24UnormPack32:
-			case vk::Format::eD32Sfloat:
-			case vk::Format::eS8Uint:
-			case vk::Format::eD16UnormS8Uint:
-			case vk::Format::eD24UnormS8Uint:
-			case vk::Format::eD32SfloatS8Uint: return true;
-			default: return false;
-		}
-	}
-
 	// shortcut: usage is the format's supported set, not the declared accesses; upgrade when the extra usage costs memory or bandwidth.
 	vk::ImageUsageFlags usageOf(
 		const vk::PhysicalDevice physical_,
@@ -120,18 +106,7 @@ vk::ImageView ViewCache::get(ref<const ResourceView> view_) {
 	}
 
 	const auto layerCount = view_.layers.count == Range::remaining ? _layers - view_.layers.first : view_.layers.count;
-	// whole() requests every aspect; a view may only carry the aspects the format has.
-	vk::ImageAspectFlags aspect = view_.aspect;
-	if (not isDepthStencil(_format)) {
-		aspect &= vk::ImageAspectFlagBits::eColor;
-	} else if (_format == vk::Format::eS8Uint) {
-		aspect &= vk::ImageAspectFlagBits::eStencil;
-	} else if (view_.aspect & vk::ImageAspectFlagBits::eColor) {
-		// whole() of a depth+stencil format: depth only, so the view can be sampled
-		aspect &= vk::ImageAspectFlagBits::eDepth;
-	} else {
-		aspect &= vk::ImageAspectFlagBits::eDepth | vk::ImageAspectFlagBits::eStencil;
-	}
+	const auto aspect = aspectsOf(_format, view_);
 	if (not aspect) {
 		throw std::invalid_argument("View aspect does not exist in the image format.");
 	}
