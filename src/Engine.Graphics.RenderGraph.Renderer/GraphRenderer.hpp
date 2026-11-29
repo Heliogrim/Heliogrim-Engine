@@ -167,7 +167,7 @@ namespace hg::engine::render::graph {
 	private:
 		void request(ref<const GraphKey> key_, FeatureSet features_, Settings settings_);
 
-		[[nodiscard]] FrameResult frameUntimed(FrameTarget target_, ref<const FeatureSet> features_, ref<const Settings> settings_, u64 frame_, ref<const SwitchState> switches_, ref<const ImportMap> imports_);
+		[[nodiscard]] FrameResult frameUntimed(FrameTarget target_, ref<const FeatureSet> features_, ref<const Settings> settings_, u64 frame_, ref<const SwitchState> switches_, ref<const ImportMap> imports_, ref<const FrameSync> sync_);
 
 	public:
 		/**
@@ -177,8 +177,9 @@ namespace hg::engine::render::graph {
 		 * `imports_` supplies every `Lifetime::eImported` resource of the active graph; a missing one throws `std::invalid_argument` naming it, before anything is recorded.
 		 * `eOnceUntilInvalidated` and `eOnChange` passes skip their body (barriers kept) while all their persistent outputs were written; an `eOnChange` pass scopes them by the identity of its trigger import.
 		 * Passes run their declared bodies; a skipped pass (16.4) or one in an unselected branch records its barriers only.
+		 * `sync_` goes on the frame submit; a frame that renders nothing still submits it empty, so acquire and present semaphores are consumed.
 		 */
-		[[nodiscard]] FrameResult frame(FrameTarget target_, ref<const FeatureSet> features_, ref<const Settings> settings_, u64 frame_, ref<const SwitchState> switches_, ref<const ImportMap> imports_);
+		[[nodiscard]] FrameResult frame(FrameTarget target_, ref<const FeatureSet> features_, ref<const Settings> settings_, u64 frame_, ref<const SwitchState> switches_, ref<const ImportMap> imports_, ref<const FrameSync> sync_ = noSync);
 
 		/** Retires the target's slots, then frees its frame states and persistent resources. Throws `std::logic_error` while a frame of the target runs; `frame` throws for the target until it returns. */
 		void release(u64 targetKey_);
@@ -203,6 +204,11 @@ namespace hg::engine::render::graph {
 
 		/** Compiles started so far; for tests and counters. */
 		[[nodiscard]] u64 compiles() const noexcept;
+
+		/** The timeline the frame submits signal; for tests. */
+		[[nodiscard]] vk::Semaphore timeline() const noexcept {
+			return vk::Semaphore { _timeline.semaphore() };
+		}
 
 		[[nodiscard]] GraphCounters counters() const noexcept;
 	};

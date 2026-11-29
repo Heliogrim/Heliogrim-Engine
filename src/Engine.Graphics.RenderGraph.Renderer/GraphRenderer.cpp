@@ -134,7 +134,8 @@ FrameResult GraphRenderer::frameUntimed(
 	ref<const Settings> settings_,
 	const u64 frame_,
 	ref<const SwitchState> switches_,
-	ref<const ImportMap> imports_
+	ref<const ImportMap> imports_,
+	ref<const FrameSync> sync_
 ) {
 	const auto key = keyOf(_shape, features_, settings_);
 
@@ -486,7 +487,8 @@ FrameResult GraphRenderer::frameUntimed(
 		pipelines,
 		[gate = _gate, source](ref<const PassPipelineDesc> desc_) -> nmpt<const accel::AccelerationPipeline> {
 			return source != nullptr ? source->resolve(gate->prepare(desc_, Urgency::eVisible)) : nullptr;
-		}
+		},
+		sync_
 	);
 	recording.value = value;
 	return FrameResult { .rendered = true, .key = compiled.key(), .value = value, .extent = target->extent, .skipped = skipped };
@@ -498,13 +500,33 @@ FrameResult GraphRenderer::frame(
 	ref<const Settings> settings_,
 	const u64 frame_,
 	ref<const SwitchState> switches_,
-	ref<const ImportMap> imports_
+	ref<const ImportMap> imports_,
+	ref<const FrameSync> sync_
 ) {
 	const auto began = std::chrono::steady_clock::now();
 	const auto overlapped = _gate != nullptr && _gate->inflight() > 0uL;
 
-	auto result = frameUntimed(target_, features_, settings_, frame_, switches_, imports_);
+	/* acquire and present semaphores must be consumed whether or not the frame submitted */
+	// shortcut: a throw after frameUntimed submitted consumes the binary semaphores a second time; track the submit in FrameResult once such a throw is seen
+	const auto consume = [&] {
+		if (sync_.waits.empty() && sync_.signals.empty()) {
+			return;
+		}
+
+		concurrent::SpinLock submit { _device->graphicsQueue()->submitMutex() };
+		driver::vk::submit2(_device->graphicsQueue()->vkQueue(), {}, sync_.waitInfos(), sync_.signalInfos());
+	};
+
+	FrameResult result {};
+	try {
+		result = frameUntimed(target_, features_, settings_, frame_, switches_, imports_, sync_);
+	} catch (...) {
+		consume();
+		throw;
+	}
+
 	if (not result.rendered) {
+		consume();
 		return result;
 	}
 
@@ -572,12 +594,26 @@ void GraphRenderer::release(const u64 targetKey_) {
 			return false;
 		});
 	}
+	// Every state retires and the store entry goes even when one release throws; the first failure propagates.
+	auto failed = std::exception_ptr {};
 	for (const auto& state : owned) {
-		_executor.release(state->execSlot, _timeline);
+		try {
+			_executor.release(state->execSlot, _timeline);
+		} catch (...) {
+			if (not failed) {
+				failed = std::current_exception();
+			}
+		}
 	}
 	owned.clear();
-	concurrent::SpinLock guard { _lock };
-	_store.releaseTarget(targetKey_);
+	{
+		concurrent::SpinLock guard { _lock };
+		_store.releaseTarget(targetKey_);
+	}
+
+	if (failed) {
+		std::rethrow_exception(failed);
+	}
 }
 
 u32 GraphRenderer::running(const u64 targetKey_) {

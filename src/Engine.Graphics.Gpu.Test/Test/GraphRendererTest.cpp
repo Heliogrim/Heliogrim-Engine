@@ -491,7 +491,99 @@ namespace hg::test::gpu {
 			}
 			return false;
 		}
+
+		/** One frame of target 1 at 64 carrying `sync_`. */
+		FrameResult once(ref<GraphRenderer> renderer_, ref<const FrameSync> sync_, const u64 frame_) {
+			std::atomic<u32> done { 0uL };
+			FrameResult result {};
+			onFiber(
+				[&] {
+					result = renderer_.frame(
+						FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame_, SwitchState {}, ImportMap {}, sync_
+					);
+					++done;
+				}
+			);
+			EXPECT_TRUE(eventually(done, 1uL));
+			return result;
+		}
+
+		/** An empty submit that waits `wait_` and signals `signal_` (either may be null). */
+		void submitEmpty(const vk::Semaphore wait_, const vk::Semaphore signal_) {
+			FrameSync sync {};
+			if (wait_) { sync.waits.push_back(wait_); }
+
+			if (signal_) { sync.signals.push_back(signal_); }
+
+			concurrent::SpinLock submit { device()->graphicsQueue()->submitMutex() };
+			driver::vk::submit2(device()->graphicsQueue()->vkQueue(), {}, sync.waitInfos(), sync.signalInfos());
+		}
 	};
+
+	/* binary semaphore misuse (double signal, wait without a pending signal) is what the validation layer reports */
+	TEST_F(GraphRendererGpu, FrameSignalsBinarySemaphore) {
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+		std::vector<FrameResult> frames {};
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
+
+		const auto semaphore = device()->vkDevice().createSemaphore({});
+		const FrameSync sync { .waits = {}, .waitStages = {}, .signals = { semaphore } };
+		EXPECT_TRUE(once(renderer, sync, frames.size()).rendered);
+
+		// a missing signal must fail on the fence, not hang
+		const auto fence = device()->vkDevice().createFence({});
+		const auto wait = vk::SemaphoreSubmitInfo { semaphore, 0uLL, vk::PipelineStageFlagBits2::eAllCommands };
+		{
+			concurrent::SpinLock submit { device()->graphicsQueue()->submitMutex() };
+			(void)device()->graphicsQueue()->vkQueue().submit2(vk::SubmitInfo2 { {}, 1uL, &wait, 0uL, nullptr, 0uL, nullptr }, fence);
+		}
+
+		// ASSERT: a missing signal leaves the queue blocked, so waitIdle below would hang.
+		ASSERT_EQ(device()->vkDevice().waitForFences(fence, true, 1'000'000'000uLL), vk::Result::eSuccess);
+		device()->graphicsQueue()->vkQueue().waitIdle();
+		device()->vkDevice().destroyFence(fence);
+		device()->vkDevice().destroySemaphore(semaphore);
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	TEST_F(GraphRendererGpu, FrameWaitsBinarySemaphore) {
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+		std::vector<FrameResult> frames {};
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
+
+		const auto semaphore = device()->vkDevice().createSemaphore({});
+		submitEmpty(nullptr, semaphore);
+		const FrameSync sync { .waits = { semaphore }, .waitStages = {}, .signals = {} };
+		const auto result = once(renderer, sync, frames.size());
+		ASSERT_TRUE(result.rendered);
+		const auto timeline = renderer.timeline();
+		EXPECT_EQ(device()->vkDevice().waitSemaphores(vk::SemaphoreWaitInfo { {}, 1uL, &timeline, &result.value }, 1'000'000'000uLL), vk::Result::eSuccess);
+		// signalling again is valid only when the frame consumed the first signal
+		submitEmpty(nullptr, semaphore);
+		submitEmpty(semaphore, nullptr);
+		device()->graphicsQueue()->vkQueue().waitIdle();
+		device()->vkDevice().destroySemaphore(semaphore);
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	TEST_F(GraphRendererGpu, UnrenderedFrameStillConsumesSync) {
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+		holdCompile = true;
+
+		const auto acquired = device()->vkDevice().createSemaphore({});
+		const auto presentable = device()->vkDevice().createSemaphore({});
+		submitEmpty(nullptr, acquired);
+		const FrameSync sync { .waits = { acquired }, .waitStages = {}, .signals = { presentable } };
+		EXPECT_FALSE(once(renderer, sync, 0uLL).rendered);
+		submitEmpty(presentable, nullptr);
+		submitEmpty(nullptr, acquired);
+		submitEmpty(acquired, nullptr);
+		holdCompile = false;
+		device()->graphicsQueue()->vkQueue().waitIdle();
+		device()->vkDevice().destroySemaphore(presentable);
+		device()->vkDevice().destroySemaphore(acquired);
+		EXPECT_TRUE(validation().messages().empty());
+	}
 
 	TEST_F(GraphRendererGpu, SettingChangeSwapsAtFrameBoundary) {
 		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
@@ -936,6 +1028,47 @@ namespace hg::test::gpu {
 			rendered = frame(1uLL).rendered;
 		}
 		EXPECT_TRUE(rendered);
+	}
+
+	TEST_F(GraphRendererGpu, ThrowingFrameStillConsumesSync) {
+		bodyRuns = 0uL;
+		BlockRegistry policyRegistry {};
+		ASSERT_TRUE(policyRegistry.add(make_uptr<PolicyBlock>(RunPolicy::eOnChange, true)).has_value());
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, policyRegistry, GraphPolicy {}, device(), *_scheduler, source };
+
+		HostBuffer a { device(), 256uLL, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
+		const auto frame = [&](ref<const ImportMap> imports_, ref<const FrameSync> sync_) {
+			std::atomic<u32> done { 0uL };
+			bool threw = false;
+			FrameResult result {};
+			onFiber(
+				[&] {
+					try {
+						result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, 0uLL, SwitchState {}, imports_, sync_);
+					} catch (const std::invalid_argument&) {
+						threw = true;
+					}
+					++done;
+				}
+			);
+			EXPECT_TRUE(eventually(done, 1uL));
+			return std::pair { result, threw };
+		};
+		ImportMap imports {};
+		imports.emplace("trig", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { a.buffer.buffer }, .size = 256uLL }, 1uLL });
+		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+		while (not frame(imports, noSync).first.rendered && std::chrono::steady_clock::now() < deadline) {}
+
+		const auto acquired = device()->vkDevice().createSemaphore({});
+		submitEmpty(nullptr, acquired);
+		const FrameSync sync { .waits = { acquired }, .waitStages = {}, .signals = {} };
+		EXPECT_TRUE(frame(ImportMap {}, sync).second);
+		// signalling again is valid only when the throwing frame consumed the first signal
+		submitEmpty(nullptr, acquired);
+		submitEmpty(acquired, nullptr);
+		device()->graphicsQueue()->vkQueue().waitIdle();
+		device()->vkDevice().destroySemaphore(acquired);
+		EXPECT_TRUE(validation().messages().empty());
 	}
 
 	TEST_F(GraphRendererGpu, IdentityEntriesEvictAfterDelay) {
