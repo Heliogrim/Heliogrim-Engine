@@ -1588,7 +1588,22 @@ namespace hg::test::gpu {
 		ASSERT_TRUE(clearRegistry.add(make_uptr<ClearTargetBlock>()).has_value());
 		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, clearRegistry, GraphPolicy {}, device(), *_scheduler, source };
 
-		engine::graphics::RenderTarget target { device(), make_smr<GraphFrameDriver>(device(), renderer, features, Settings {}) };
+		// the owner's release throws once, so the drain must requeue it without failing the frame
+		u32 releases = 0uL;
+		auto driver = make_smr<GraphFrameDriver>(
+			device(),
+			renderer,
+			features,
+			Settings {},
+			InputsFn {},
+			[&releases](u64) {
+				if (++releases == 1uL) {
+					throw std::runtime_error("release in flight");
+				}
+			}
+		);
+		auto* rawDriver = driver.get();
+		engine::graphics::RenderTarget target { device(), std::move(driver) };
 		auto swapchain = make_smr<FakeSwapchain>(device());
 		auto* chain = swapchain.get();
 		chain->consumes = true;
@@ -1685,6 +1700,15 @@ namespace hg::test::gpu {
 		for (const auto word : readback.words()) {
 			ASSERT_EQ(word, 0xFF00FF00uL);
 		}
+
+		// an unrelated key; the throwing release neither fails this frame nor gets lost
+		rawDriver->release(0xF00DuLL);
+		EXPECT_TRUE(driveOnce());
+		EXPECT_EQ(releases, 1uL);
+		EXPECT_TRUE(driveOnce());
+		EXPECT_EQ(releases, 2uL);
+		EXPECT_TRUE(driveOnce());
+		EXPECT_EQ(releases, 2uL);
 
 		EXPECT_TRUE(validation().messages().empty());
 	}
