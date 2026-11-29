@@ -16,8 +16,21 @@ bool hg::test::gpu::validationLayerAvailable() {
 
 void GpuTest::SetUp() {
 
+	if (not validated()) {
+		_engine = make_uptr<HeadlessEngine>();
+		try {
+			_engine->preInit();
+			_engine->init();
+			_engine->postInit();
+		} catch (const std::exception& e_) {
+			FAIL() << e_.what();
+		}
+
+		return;
+	}
+
 	if (not validationLayerAvailable()) {
-		FAIL() << "validation layer not active";
+		GTEST_SKIP() << "validation layer not installed";
 	}
 
 	// Static storage: the instance create info points at it
@@ -71,6 +84,7 @@ sptr<engine::graphics::Device> GpuTest::device() const {
 }
 
 ref<ValidationCapture> GpuTest::validation() {
+	assert(_validation != nullptr && "validated() opted out of the capture");
 	return *_validation;
 }
 

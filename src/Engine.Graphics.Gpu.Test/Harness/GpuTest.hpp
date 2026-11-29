@@ -25,6 +25,11 @@ namespace hg::test::gpu {
 		uptr<ValidationCapture> _validation;
 
 	protected:
+		/** Benchmarks opt out: validation layers distort timing and are absent outside Debug. */
+		[[nodiscard]] virtual bool validated() const noexcept {
+			return true;
+		}
+
 		void SetUp() override;
 
 		void TearDown() override;
