@@ -147,10 +147,10 @@ namespace hg::engine::render::graph {
 		std::set<u64> _recording;
 
 		/* frames inside `frame` per target key; `release` refuses while one runs */
-		std::map<u64, u32> _inUse;
+		DenseMap<u64, u32> _inUse;
 
 		/* target keys inside `release`; `frame` refuses them so no frame re-creates state that is being freed */
-		std::set<u64> _releasing;
+		DenseSet<u64> _releasing;
 
 		std::deque<Deferred> _deferred;
 
