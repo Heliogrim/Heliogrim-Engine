@@ -231,6 +231,7 @@ namespace hg::test::gpu {
 				lightInfo(device_, 16uLL, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT), // 16 B keeps the next host buffer's bind offset aligned; the import is the production size
 				shadows(device_, sizeof(graphics::GlslDirectionalShadow), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) {
 				const FixedCamera camera {};
+				skyShape = sky.shape;
 				effect = makeBrdfMaterialEffect(reader_);
 				const auto shadowEffect = makeDirectionalShadowEffect(reader_);
 				const auto skyEffect = makeSkyEffect(reader_);
@@ -266,12 +267,12 @@ namespace hg::test::gpu {
 
 				const MaterialTextures textures { { albedo.view(), normal.view(), arm.view() } };
 				mustAdd(registry, make_uptr<render::graph::DepthBlock>(sceneColorFormat));
-				mustAdd(registry, make_uptr<SkyBlock>(skyEffect, sky.shape, &inputs, sceneColorFormat));
+				mustAdd(registry, make_uptr<SkyBlock>(skyEffect, &skyShape, &inputs, sceneColorFormat));
 				mustAdd(
 					registry,
 					make_uptr<BrdfIblBlock>(
 						makeBrdfLutEffect(reader_), [this] { ++iblRecords[0]; }, makeBrdfPrefilterEffect(reader_), makeBrdfIrradianceEffect(reader_),
-						[this] { ++iblRecords[1]; }, [this] { ++iblRecords[2]; }, sky.shape
+						[this] { ++iblRecords[1]; }, [this] { ++iblRecords[2]; }, &skyShape
 					)
 				);
 				mustAdd(registry, make_uptr<DirectionalShadowBlock>(shadowEffect, &inputs));
@@ -284,6 +285,8 @@ namespace hg::test::gpu {
 
 			UnitCube cube;
 			SkyCube sky;
+			/** What the sky and IBL blocks declare `skyEnvironment` from; change it together with the import and recompile. */
+			SkyShape skyShape {};
 			FlatImage albedo;
 			FlatImage normal;
 			FlatImage arm;
@@ -356,7 +359,7 @@ namespace hg::test::gpu {
 				return out;
 			}
 
-			bool pump(ref<GraphRenderer> renderer_, const u64 frame_, ref<const ImportMap> imports_) {
+			bool pump(ref<GraphRenderer> renderer_, const u64 frame_, ref<const ImportMap> imports_, const Settings settings_ = Settings {}) {
 				const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 				while (std::chrono::steady_clock::now() < deadline) {
 					std::atomic<u32> done { 0uL };
@@ -364,7 +367,7 @@ namespace hg::test::gpu {
 					onFiber(
 						[&] {
 							result = renderer_.frame(
-								FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame_, SwitchState {}, imports_
+								FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, settings_, frame_, SwitchState {}, imports_
 							);
 							++done;
 						}

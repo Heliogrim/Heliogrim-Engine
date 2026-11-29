@@ -12,7 +12,7 @@ using namespace hg::engine::render::graph;
 using namespace hg::engine;
 using namespace hg;
 
-EffectRef hg::engine::render::graph::makeSkyEffect(ref<const ShaderReader> reader_) {
+EffectRef hg::engine::render::graph::makeSkyEffect(const ShaderReaderRef reader_) {
 	return makeStageEffect(reader_, "sky", "skybox/sky.vs.asl", "skybox/sky.fs.asl");
 }
 
