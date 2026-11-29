@@ -17,7 +17,7 @@ using namespace hg::engine::render::graph;
 using namespace hg::engine;
 using namespace hg;
 
-EffectRef hg::engine::render::graph::makeUiEffect(ref<const ShaderReader> reader_) {
+EffectRef hg::engine::render::graph::makeUiEffect(const ShaderReaderRef reader_) {
 	const std::array vertexInputs {
 		VertexInput { "vertex-position", 0u, static_cast<u32>(offsetof(graphics::uivertex, position)) },
 		VertexInput { "vertex-color", 1u, static_cast<u32>(offsetof(graphics::uivertex, color)), static_cast<s32>(vk::Format::eR8G8B8A8Unorm) },
@@ -135,7 +135,8 @@ void ReflowFragment::declare(ref<BlockBuilder> builder_) const {
 			.clear = None,
 			.cube = false
 		},
-		// shortcut: rests shader-read-only although RenderTarget asks ePresentSrcKHR for surfaces (GraphFrameDriver ignores FrameRequest::targetLayout); derive the resting state from the request before the editor presents graph frames under validation
+		_inputs->targetLayout == vk::ImageLayout::ePresentSrcKHR ?
+		RestingState { vk::ImageLayout::ePresentSrcKHR, Access::ePresent } :
 		RestingState { vk::ImageLayout::eShaderReadOnlyOptimal, Access::eSampled }
 	);
 

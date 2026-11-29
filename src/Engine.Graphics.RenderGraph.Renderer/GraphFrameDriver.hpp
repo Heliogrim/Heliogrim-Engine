@@ -24,6 +24,8 @@ namespace hg::engine::render::graph {
 		FeatureSet features;
 		/* empty: only `target` is imported */
 		InputsFn inputs;
+		/* runs after the renderer released a target, so the owner frees what it keeps per target key; empty: nothing to free */
+		std::function<void(u64)> release;
 	};
 
 	/** Drives one `GraphRenderer` for render targets, with fixed features and settings. */
@@ -33,7 +35,14 @@ namespace hg::engine::render::graph {
 		using this_type = GraphFrameDriver;
 
 	public:
-		GraphFrameDriver(sptr<graphics::Device> device_, ref<GraphRenderer> renderer_, FeatureSet features_, Settings settings_, InputsFn inputs_ = {});
+		GraphFrameDriver(
+			sptr<graphics::Device> device_,
+			ref<GraphRenderer> renderer_,
+			const FeatureSet features_,
+			Settings settings_,
+			InputsFn inputs_ = {},
+			std::function<void(u64)> release_ = {}
+		);
 
 	private:
 		sptr<graphics::Device> _device;
@@ -41,14 +50,22 @@ namespace hg::engine::render::graph {
 		FeatureSet _features;
 		Settings _settings;
 		InputsFn _inputs;
+		/* release() only queues the key; frame() and the destructor drain it on the tick, so ~RenderTarget may run on any thread */
+		std::function<void(u64)> _release;
 		/* views of the imported `target`, per target key and target identity; one frame per key at a time, so no lock */
 		DenseMap<u64, DenseMap<u64, uptr<ViewCache>>> _views;
+		concurrent::SpinMutex _pendingLock;
+		Vector<u64> _pending;
+
+		void drainReleases();
 
 	public:
 		/** Imports the request's image as `target` (resting in `targetLayout`), runs the inputs, then records the frame. */
 		[[nodiscard]] bool frame(ref<FrameRequest> request_) override;
 
-		void release(u64 targetKey_) override;
+		void release(const u64 targetKey_) override;
+
+		~GraphFrameDriver() override;
 	};
 
 	/** "Scene-Renderer" (game view) and "Editor-Viewport-Renderer" (editor viewports), without blocks. */

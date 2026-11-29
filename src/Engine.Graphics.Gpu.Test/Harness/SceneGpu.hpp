@@ -369,13 +369,16 @@ namespace hg::test::gpu {
 
 			bool pump(ref<GraphRenderer> renderer_, const u64 frame_, ref<const ImportMap> imports_, const Settings settings_ = Settings {}, ref<const FrameSync> sync_ = noSync) {
 				const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+				// binary semaphores are consumed once per frame, as the driver does by clearing the request's waits
+				auto first = true;
 				while (std::chrono::steady_clock::now() < deadline) {
+					const auto& sync = std::exchange(first, false) ? sync_ : noSync;
 					std::atomic<u32> done { 0uL };
 					FrameResult result {};
 					onFiber(
 						[&] {
 							result = renderer_.frame(
-								FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, settings_, frame_, SwitchState {}, imports_, sync_
+								FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, settings_, frame_, SwitchState {}, imports_, sync
 							);
 							++done;
 						}

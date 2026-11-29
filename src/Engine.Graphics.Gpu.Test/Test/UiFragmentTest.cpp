@@ -189,9 +189,21 @@ namespace hg::test::gpu {
 			EXPECT_EQ(sync.waitStages[0], vk::PipelineStageFlags2 { vk::PipelineStageFlagBits2::eFragmentShader });
 			ASSERT_EQ(inputs.opaque.size(), 1uz);
 			EXPECT_TRUE(inputs.alpha.empty());
-
-			// shortcut: a driven frame waiting on a pre-signalled semaphore hung the queue; assert the sync fill only, find the hang before Task 17
 		}
+
+		// the frame waits the semaphore once: an empty submit signals it first, and a retry must not wait it again
+		FrameSync signal { .waits = {}, .waitStages = {}, .signals = { semaphore } };
+		{
+			concurrent::SpinLock submit { device()->graphicsQueue()->submitMutex() };
+			driver::vk::submit2(device()->graphicsQueue()->vkQueue(), {}, signal.waitInfos(), signal.signalInfos());
+		}
+
+		UiQuads quads { device(), { 255u, 128u, 0u, 255u }, { 0u, 0u, 0u, 0u } };
+		UiInputs driven { .vertices = &quads.vertexView, .indices = &quads.indexView, .opaque = { fullDraw(0uL) } };
+		const FrameSync waiting { .waits = { semaphore }, .waitStages = {}, .signals = {} };
+		const auto texel = renderTexels(driven, waiting);
+		ASSERT_TRUE(texel.has_value());
+		EXPECT_EQ((*texel)[0] & 0xFF00uL, 128uL << 8);
 		device()->vkDevice().destroySemaphore(semaphore);
 	}
 
@@ -287,6 +299,49 @@ namespace hg::test::gpu {
 		ASSERT_TRUE(texels.has_value());
 		EXPECT_EQ((*texels)[0] & 0xFFFFFFuL, 0xFF0000uL);
 		EXPECT_EQ((*texels)[sceneSide - 1uL] & 0xFFFFFFuL, 0x00FF00uL);
+	}
+
+	TEST_F(UiGpu, ReleaseFreesTheRing) {
+		reflow::ReflowCommandBuffer records {};
+		const math::Extent2f32 full { static_cast<float>(sceneSide), static_cast<float>(sceneSide), 0.F, 0.F };
+		records.pushRootScissor(full);
+		records.pushScissor(full);
+		records.drawRect({ 0.F, 0.F }, { static_cast<float>(sceneSide), static_cast<float>(sceneSide) }, { 255u, 128u, 0u, 255u });
+		records.pushRootScissor(full);
+
+		UiInputs inputs {};
+		FrameSync sync {};
+		ReflowCapture capture { device() };
+		capture.fill(1uLL, records, inputs, sync);
+		capture.fill(2uLL, records, inputs, sync);
+		ASSERT_EQ(capture.rings(), 2uz);
+
+		capture.release(1uLL);
+		EXPECT_EQ(capture.rings(), 1uz);
+		// a key without a ring is a no-op
+		capture.release(1uLL);
+		EXPECT_EQ(capture.rings(), 1uz);
+	}
+
+	TEST_F(UiGpu, TargetRestsInTheRequestedLayout) {
+		const ShaderReader reader { readShader };
+		const auto restingOf = [&](const vk::ImageLayout layout_) {
+			UiInputs inputs {};
+			const ReflowFragment fragment { makeUiEffect(reader), &inputs };
+			Declaration decl { .presentTarget = layout_ == vk::ImageLayout::ePresentSrcKHR };
+			BlockBuilder builder { decl };
+			fragment.declare(builder);
+			const auto target = std::ranges::find(decl.resources, StringView { "target" }, &DeclaredResource::name);
+			return target != decl.resources.end() ? target->resting : None;
+		};
+
+		const auto present = restingOf(vk::ImageLayout::ePresentSrcKHR);
+		ASSERT_TRUE(present.has_value());
+		EXPECT_EQ(present->layout, vk::ImageLayout::ePresentSrcKHR);
+		EXPECT_EQ(present->access, Access::ePresent);
+		const auto offscreen = restingOf(vk::ImageLayout::eShaderReadOnlyOptimal);
+		ASSERT_TRUE(offscreen.has_value());
+		EXPECT_EQ(offscreen->layout, vk::ImageLayout::eShaderReadOnlyOptimal);
 	}
 
 	TEST_F(UiGpu, EditorShapeCompiles) {

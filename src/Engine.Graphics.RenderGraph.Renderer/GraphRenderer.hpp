@@ -165,9 +165,9 @@ namespace hg::engine::render::graph {
 		driver::vk::VkTimeline _timeline;
 
 	private:
-		void request(ref<const GraphKey> key_, FeatureSet features_, Settings settings_);
+		void request(ref<const GraphKey> key_, const FeatureSet features_, Settings settings_);
 
-		[[nodiscard]] FrameResult frameUntimed(FrameTarget target_, ref<const FeatureSet> features_, ref<const Settings> settings_, u64 frame_, ref<const SwitchState> switches_, ref<const ImportMap> imports_, ref<const FrameSync> sync_);
+		[[nodiscard]] FrameResult frameUntimed(const FrameTarget target_, ref<const FeatureSet> features_, ref<const Settings> settings_, const u64 frame_, ref<const SwitchState> switches_, ref<const ImportMap> imports_, ref<const FrameSync> sync_);
 
 	public:
 		/**
@@ -179,10 +179,18 @@ namespace hg::engine::render::graph {
 		 * Passes run their declared bodies; a skipped pass (16.4) or one in an unselected branch records its barriers only.
 		 * `sync_` goes on the frame submit; a frame that renders nothing still submits it empty, so acquire and present semaphores are consumed.
 		 */
-		[[nodiscard]] FrameResult frame(FrameTarget target_, ref<const FeatureSet> features_, ref<const Settings> settings_, u64 frame_, ref<const SwitchState> switches_, ref<const ImportMap> imports_, ref<const FrameSync> sync_ = noSync);
+		[[nodiscard]] FrameResult frame(
+			const FrameTarget target_,
+			ref<const FeatureSet> features_,
+			ref<const Settings> settings_,
+			const u64 frame_,
+			ref<const SwitchState> switches_,
+			ref<const ImportMap> imports_,
+			ref<const FrameSync> sync_ = noSync
+		);
 
 		/** Retires the target's slots, then frees its frame states and persistent resources. Throws `std::logic_error` while a frame of the target runs; `frame` throws for the target until it returns. */
-		void release(u64 targetKey_);
+		void release(const u64 targetKey_);
 
 		/** Whether the key's compiled graph is cached; for tests. */
 		[[nodiscard]] bool ready(ref<const FeatureSet> features_, ref<const Settings> settings_);
@@ -200,7 +208,7 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] u64 persistentWritten();
 
 		/** Frames of the target inside `frame`; for tests. */
-		[[nodiscard]] u32 running(u64 targetKey_);
+		[[nodiscard]] u32 running(const u64 targetKey_);
 
 		/** Compiles started so far; for tests and counters. */
 		[[nodiscard]] u64 compiles() const noexcept;

@@ -552,7 +552,7 @@ namespace hg::test::gpu {
 		SceneViewSource source {};
 		ImportMap imports {};
 		Settings settings {};
-		source.fill(std::move(frame), imports, settings);
+		source.fill(0uLL, std::move(frame), imports, settings);
 
 		const auto& inputs = *source.inputs();
 		ASSERT_EQ(inputs.draws.size(), 1uz);
@@ -564,19 +564,19 @@ namespace hg::test::gpu {
 		EXPECT_EQ(source.skyShape()->edge, 64uL);
 
 		const auto first = settings.hash;
-		source.fill(SceneViewFrame { .sky = SkyShape { vk::Format::eR16G16B16A16Sfloat, 128uL, 1uL } }, imports, settings);
+		source.fill(0uLL, SceneViewFrame { .sky = SkyShape { vk::Format::eR16G16B16A16Sfloat, 128uL, 1uL } }, imports, settings);
 		EXPECT_NE(settings.hash, first);
 
-		// the registry-reading fill over a view without a render scene system: the camera only, the sky kept
+		// the registry-reading fill over a view without a render scene system: the camera only, no sky inherited from earlier fills
 		graphics::scene::SceneView view { nullptr, nullptr };
 		view.updateProjection(camera.projection);
 		view.updateView(math::Location { 0.F, 0.F, -1.3F }, math::Rotator {});
-		source.fill(view, imports, settings);
+		source.fill(0uLL, view, imports, settings);
 		EXPECT_TRUE(source.inputs()->draws.empty());
 		EXPECT_EQ(source.inputs()->instanceCount, 0uL);
 		EXPECT_EQ(std::memcmp(&source.inputs()->view, &view.getViewMatrix(), sizeof(math::mat4)), 0);
 		EXPECT_EQ(std::memcmp(&source.inputs()->projection, &view.getProjectionMatrix(), sizeof(math::mat4)), 0);
-		EXPECT_EQ(source.skyShape()->edge, 128uL);
+		EXPECT_EQ(source.skyShape()->edge, 0uL);
 	}
 
 	TEST_F(SceneGpu, SceneViewSourceDropsVanishedImports) {
@@ -587,13 +587,38 @@ namespace hg::test::gpu {
 
 		SceneViewFrame sky {};
 		sky.imports.emplace("skyEnvironment", ImportedResource { DeviceResource {}, contentSerial() });
-		source.fill(std::move(sky), imports, settings);
+		source.fill(0uLL, std::move(sky), imports, settings);
 		ASSERT_TRUE(imports.contains("skyEnvironment"));
 
-		source.fill(SceneViewFrame {}, imports, settings);
+		source.fill(0uLL, SceneViewFrame {}, imports, settings);
 		EXPECT_FALSE(imports.contains("skyEnvironment"));
 		// what the source never imported stays
 		EXPECT_TRUE(imports.contains("target"));
+	}
+
+	TEST_F(SceneGpu, SceneViewSourcePrunesPerTarget) {
+		SceneViewSource source {};
+		ImportMap withSky {};
+		ImportMap withoutSky {};
+		Settings settings {};
+
+		SceneViewFrame sky {};
+		sky.imports.emplace("skyEnvironment", ImportedResource { DeviceResource {}, contentSerial() });
+		source.fill(1uLL, std::move(sky), withSky, settings);
+		source.fill(2uLL, SceneViewFrame {}, withoutSky, settings);
+		ASSERT_TRUE(withSky.contains("skyEnvironment"));
+
+		// the other target's fill must not reset what this target imported
+		source.fill(1uLL, SceneViewFrame {}, withSky, settings);
+		EXPECT_FALSE(withSky.contains("skyEnvironment"));
+
+		// a released target starts over: nothing of its last fill is pruned
+		SceneViewFrame again {};
+		again.imports.emplace("skyEnvironment", ImportedResource { DeviceResource {}, contentSerial() });
+		source.fill(1uLL, std::move(again), withSky, settings);
+		source.release(1uLL);
+		source.fill(1uLL, SceneViewFrame {}, withSky, settings);
+		EXPECT_TRUE(withSky.contains("skyEnvironment"));
 	}
 
 	// No skybox model: a headless registry cannot hold one, so the source is filled from the material scene instead.
@@ -604,7 +629,7 @@ namespace hg::test::gpu {
 		const auto filled = make_sptr<SceneViewSource>();
 		ImportMap imports {};
 		Settings settings {};
-		filled->fill(SceneViewFrame { .inputs = scene.inputs, .imports = scene.imports, .sky = scene.skyShape, .textures = scene.textures }, imports, settings);
+		filled->fill(0uLL, SceneViewFrame { .inputs = scene.inputs, .imports = scene.imports, .sky = scene.skyShape, .textures = scene.textures }, imports, settings);
 		imports.emplace("target", ImportedResource { target.resource, contentSerial() });
 		imports["target"].resource.views = target.views.get();
 
