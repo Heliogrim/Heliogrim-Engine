@@ -17,6 +17,7 @@ using namespace hg;
 namespace {
 	/** One backend and cache shared by every renderer a `makeGraphRenderers` call makes. */
 	struct SharedPipelines {
+	public:
 		SharedPipelines(ref<Scheduler> scheduler_, std::filesystem::path cacheDir_) :
 			files(std::move(cacheDir_)),
 			cache(make_uptr<accel::PipelineCache>(scheduler_, backend, artifacts)) {
@@ -29,7 +30,7 @@ namespace {
 						try {
 							// the artifact store needs no device; without one the name is empty and only the driver blob is skipped
 							const auto name = backend.driverFileName();
-							Vector<u8> blob {};
+							auto blob = Vector<u8> {};
 							files.load(artifacts, blob, name);
 							if (not name.empty()) {
 								backend.seed(std::move(blob));
@@ -61,6 +62,7 @@ namespace {
 			backend.release();
 		}
 
+	public:
 		accel::VkPipelineBackend backend {};
 		/** T1a store; filled by the load task before any compile reads it. */
 		accel::ArtifactStore artifacts {};
@@ -82,7 +84,7 @@ GraphFrameDriver::GraphFrameDriver(
 	sptr<graphics::Device> device_,
 	ref<GraphRenderer> renderer_,
 	FeatureSet features_,
-	Settings settings_,
+	const Settings settings_,
 	InputsFn inputs_,
 	std::function<void(u64)> release_
 ) :
@@ -104,7 +106,8 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 		settings.hash = hash;
 		settings.presentTarget = true;
 	}
-	FrameSync sync {};
+
+	auto sync = FrameSync {};
 	std::ranges::move(request_.waits, std::back_inserter(sync.waits));
 	std::ranges::move(request_.signals, std::back_inserter(sync.signals));
 	request_.waits.clear();
@@ -113,8 +116,8 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 	// `waitStages` stays parallel to `waits` for the inputs and the catch path
 	sync.waitStages.assign(sync.waits.size(), vk::PipelineStageFlagBits2::eColorAttachmentOutput | vk::PipelineStageFlagBits2::eTransfer);
 
-	ImportMap imports {};
-	FrameResult result {};
+	auto imports = ImportMap {};
+	auto result = FrameResult {};
 	try {
 		// the drain may erase this key's views, so look them up after it
 		drainReleases();
@@ -137,6 +140,7 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 				};
 				cache = make_uptr<ViewCache>(_device, request_.targetImage, desc, extent);
 			}
+
 			imports.emplace(
 				"target",
 				ImportedResource {
@@ -155,9 +159,10 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 		sync.waitStages.resize(sync.waits.size(), vk::PipelineStageFlagBits2::eAllCommands);
 		// GraphRenderer::frame consumes the sync on its own throws; this covers the steps before it
 		if (not sync.waits.empty() || not sync.signals.empty()) {
-			concurrent::SpinLock submit { _device->graphicsQueue()->submitMutex() };
+			auto submit = concurrent::SpinLock { _device->graphicsQueue()->submitMutex() };
 			driver::vk::submit2(_device->graphicsQueue()->vkQueue(), {}, sync.waitInfos(), sync.signalInfos());
 		}
+
 		throw;
 	}
 
@@ -183,7 +188,7 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 }
 
 void GraphFrameDriver::release(const u64 targetKey_) {
-	const concurrent::SpinLock lock { _pendingLock };
+	const auto lock = concurrent::SpinLock { _pendingLock };
 	_pending.push_back(targetKey_);
 }
 
@@ -192,27 +197,48 @@ GraphFrameDriver::~GraphFrameDriver() {
 }
 
 void GraphFrameDriver::drainReleases() {
-	Vector<u64> keys {};
+	auto keys = Vector<u64> {};
+	/**/
 	{
-		const concurrent::SpinLock lock { _pendingLock };
+		const auto lock = concurrent::SpinLock { _pendingLock };
 		keys.swap(_pending);
 	}
 
+	auto failed = Vector<u64> {};
 	for (const auto key : keys) {
-		_renderer.release(key);
-		_views.erase(key);
-		if (_release) {
-			_release(key);
+		try {
+			_renderer.release(key);
+			_views.erase(key);
+			if (_release) {
+				_release(key);
+			}
+		} catch (const std::exception& error_) {
+			// a target with a frame in flight or mid-release retries on the next drain; never fail an unrelated frame
+			// shortcut: logs once per retried frame without rate limit, throttle with the compile backoff (B2 M18)
+			Logger::warn("Failed to release render target {}, retrying next frame: {}", key, error_.what());
+			failed.push_back(key);
 		}
 	}
+
+	if (failed.empty()) {
+		return;
+	}
+
+	const auto lock = concurrent::SpinLock { _pendingLock };
+	_pending.insert(_pending.end(), failed.begin(), failed.end());
 }
 
 Vector<GraphRendererSpec> hg::engine::render::graph::defaultGraphRendererSpecs() {
 	// shortcut: no effect blocks before the scene blocks of Tasks 14-15, so these drivers compile an empty graph; 17.5 replaces the specs
-	Vector<GraphRendererSpec> specs {};
+	auto specs = Vector<GraphRendererSpec> {};
 	for (const auto name : { "Scene-Renderer"sv, "Editor-Viewport-Renderer"sv }) {
-		specs.push_back(GraphRendererSpec { .name = name, .shape = Shape { name, { slot("lighting") } }, .blocks = {}, .features = {}, .inputs = {}, .release = {} });
+		specs.push_back(
+			GraphRendererSpec {
+				.name = name, .shape = Shape { name, { slot("lighting") } }, .blocks = {}, .features = {}, .inputs = {}, .release = {}
+			}
+		);
 	}
+
 	return specs;
 }
 
@@ -222,13 +248,14 @@ Vector<std::pair<StringView, smr<FrameDriver>>> hg::engine::render::graph::makeG
 	Vector<GraphRendererSpec> specs_,
 	std::filesystem::path cacheDir_
 ) {
-	Vector<std::pair<StringView, smr<FrameDriver>>> result {};
+	auto result = Vector<std::pair<StringView, smr<FrameDriver>>> {};
 	const auto pipelines = make_sptr<SharedPipelines>(scheduler_, std::move(cacheDir_));
 
 	for (auto& spec : specs_) {
 		const auto name = spec.name;
 		result.emplace_back(name, makeOwning(std::move(spec), device_, scheduler_, pipelines));
 	}
+
 	return result;
 }
 
@@ -244,17 +271,20 @@ Vector<std::pair<StringView, smr<FrameDriver>>> hg::engine::render::graph::makeG
 
 namespace {
 	struct Owned {
-		sptr<SharedPipelines> pipelines;
-		BlockRegistry registry {};
-		CachedPipelineSource source;
-		GraphRenderer renderer;
-
+	public:
 		Owned(ref<GraphRendererSpec> spec_, sptr<graphics::Device> device_, ref<Scheduler> scheduler_, sptr<SharedPipelines> pipelines_) :
 			pipelines(std::move(pipelines_)),
 			registry(),
 			source((fill(registry, spec_), *pipelines->cache)),
 			renderer(std::move(spec_.shape), registry, GraphPolicy {}, std::move(device_), scheduler_, source, &source) {}
 
+	public:
+		sptr<SharedPipelines> pipelines;
+		BlockRegistry registry {};
+		CachedPipelineSource source;
+		GraphRenderer renderer;
+
+	private:
 		// the renderer reads the registry from construction on, so blocks are added before it exists
 		static void fill(ref<BlockRegistry> registry_, ref<GraphRendererSpec> spec_) {
 			if (spec_.blocks) {
