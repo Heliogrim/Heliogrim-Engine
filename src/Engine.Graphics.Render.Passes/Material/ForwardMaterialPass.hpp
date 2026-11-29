@@ -20,24 +20,29 @@ namespace hg::engine::render::graph {
 	};
 
 	/** The legacy `brdf/brdf.vs.asl` with `brdf/brdf.fs.asl`, with position, uv and normal at vertex locations 0, 1 and 2. */
-	[[nodiscard]] EffectRef makeBrdfMaterialEffect(ref<const ShaderReader> reader_);
+	[[nodiscard]] EffectRef makeBrdfMaterialEffect(const ShaderReaderRef reader_);
 
 	// shortcut: forward material path kept until W15; Q15.4 moves opaque work to the visibility buffer
 	/** Draws every scene draw into `sceneColor` and `sceneDepth`, one pipeline per material and a draw is skipped while its pipeline is not ready. */
 	class ForwardMaterialPass final :
 		public PassBody {
-	private:
-		ResourceHandle _color;
-		ResourceHandle _depth;
-		nmpt<const SceneInputs> _inputs;
-		MaterialTextures _textures;
-
 	public:
-		ForwardMaterialPass(const ResourceHandle color_, const ResourceHandle depth_, const nmpt<const SceneInputs> inputs_, const MaterialTextures textures_) :
+		ForwardMaterialPass(
+			const ResourceHandle color_,
+			const ResourceHandle depth_,
+			const nmpt<const SceneInputs> inputs_,
+			const nmpt<const MaterialTextures> textures_
+		) :
 			_color(color_),
 			_depth(depth_),
 			_inputs(inputs_),
 			_textures(textures_) {}
+
+	private:
+		ResourceHandle _color;
+		ResourceHandle _depth;
+		nmpt<const SceneInputs> _inputs;
+		nmpt<const MaterialTextures> _textures;
 
 	public:
 		void record(ref<PassContext> context_) override;

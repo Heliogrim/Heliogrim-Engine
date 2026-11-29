@@ -515,11 +515,11 @@ namespace hg::test::gpu {
 			return Settings { .hash = sky_.shape.edge };
 		};
 
-		const auto first = swap(small, 2uLL);
+		const auto first = swap(small, contentSerial());
 		ASSERT_TRUE(pump(renderer, 0uLL, scene.imports, first));
 		const auto before = renderer.compiles();
 
-		const auto second = swap(large, 3uLL);
+		const auto second = swap(large, contentSerial());
 		EXPECT_NE(second.hash, first.hash);
 		for (auto frame = 1uLL; frame < 4uLL; ++frame) {
 			ASSERT_TRUE(pump(renderer, frame, scene.imports, second));
@@ -566,6 +566,59 @@ namespace hg::test::gpu {
 		const auto first = settings.hash;
 		source.fill(SceneViewFrame { .sky = SkyShape { vk::Format::eR16G16B16A16Sfloat, 128uL, 1uL } }, imports, settings);
 		EXPECT_NE(settings.hash, first);
+
+		// the registry-reading fill over a view without a render scene system: the camera only, the sky kept
+		graphics::scene::SceneView view { nullptr, nullptr };
+		view.updateProjection(camera.projection);
+		view.updateView(math::Location { 0.F, 0.F, -1.3F }, math::Rotator {});
+		source.fill(view, imports, settings);
+		EXPECT_TRUE(source.inputs()->draws.empty());
+		EXPECT_EQ(source.inputs()->instanceCount, 0uL);
+		EXPECT_EQ(std::memcmp(&source.inputs()->view, &view.getViewMatrix(), sizeof(math::mat4)), 0);
+		EXPECT_EQ(std::memcmp(&source.inputs()->projection, &view.getProjectionMatrix(), sizeof(math::mat4)), 0);
+		EXPECT_EQ(source.skyShape()->edge, 128uL);
+	}
+
+	TEST_F(SceneGpu, SceneViewSourceDropsVanishedImports) {
+		SceneViewSource source {};
+		ImportMap imports {};
+		Settings settings {};
+		imports.emplace("target", ImportedResource { DeviceResource {}, contentSerial() });
+
+		SceneViewFrame sky {};
+		sky.imports.emplace("skyEnvironment", ImportedResource { DeviceResource {}, contentSerial() });
+		source.fill(std::move(sky), imports, settings);
+		ASSERT_TRUE(imports.contains("skyEnvironment"));
+
+		source.fill(SceneViewFrame {}, imports, settings);
+		EXPECT_FALSE(imports.contains("skyEnvironment"));
+		// what the source never imported stays
+		EXPECT_TRUE(imports.contains("target"));
+	}
+
+	// No skybox model: a headless registry cannot hold one, so the source is filled from the material scene instead.
+	TEST_F(SceneGpu, SceneViewRendererSpecCompiles) {
+		const ShaderReader reader { readShader };
+		MaterialScene scene { device(), reader, FixedCamera {}.light };
+		FlatImage target { device(), { 0.F, 0.F, 0.F, 0.F }, presentFormat, sceneSide };
+		const auto filled = make_sptr<SceneViewSource>();
+		ImportMap imports {};
+		Settings settings {};
+		filled->fill(SceneViewFrame { .inputs = scene.inputs, .imports = scene.imports, .sky = scene.skyShape, .textures = scene.textures }, imports, settings);
+		imports.emplace("target", ImportedResource { target.resource, contentSerial() });
+		imports["target"].resource.views = target.views.get();
+
+		auto spec = makeSceneViewRendererSpec("Editor-Viewport-Renderer", reader, sptr<SceneViewSource> { filled });
+		ASSERT_NO_THROW(spec.blocks(registry));
+		features = spec.features;
+
+		GraphRenderer renderer { std::move(spec.shape), registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+		ASSERT_TRUE(pump(renderer, 0uLL, imports, settings));
+		device()->vkDevice().waitIdle();
+
+		EXPECT_EQ(renderer.compiles(), 1uLL);
+		EXPECT_EQ(cache->counters().failures, 0uLL);
+		EXPECT_TRUE(validation().messages().empty());
 	}
 
 	// The driver builds the blocks (and BlockRegistry probes each declare) before any fill, so an unfilled source must not throw.

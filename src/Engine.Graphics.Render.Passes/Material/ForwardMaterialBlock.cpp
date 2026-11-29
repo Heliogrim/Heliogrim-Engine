@@ -36,14 +36,14 @@ ForwardMaterialBlock::ForwardMaterialBlock(
 	EffectRef effect_,
 	const nmpt<const SceneInputs> inputs_,
 	const vk::Format colorFormat_,
-	const MaterialTextures textures_
+	const nmpt<const MaterialTextures> textures_
 ) :
 	_effect(std::move(effect_)),
 	_inputs(inputs_),
 	_colorFormat(colorFormat_),
 	_textures(textures_) {
-	if (_effect == nullptr || _inputs == nullptr) {
-		throw std::invalid_argument("ForwardMaterialBlock requires an effect and scene inputs.");
+	if (_effect == nullptr || _inputs == nullptr || _textures == nullptr) {
+		throw std::invalid_argument("ForwardMaterialBlock requires an effect, scene inputs and material textures.");
 	}
 }
 
