@@ -1235,7 +1235,7 @@ namespace hg::test::gpu {
 	}
 
 	TEST_F(GraphRendererGpu, RegistryDrivesTargetsThroughTheDriverInterface) {
-		auto drivers = makeGraphRenderers(device(), *_scheduler, std::filesystem::path {});
+		auto drivers = makeGraphRenderers(device(), *_scheduler, defaultGraphRendererSpecs(), std::filesystem::path {});
 		ASSERT_EQ(drivers.size(), 2uz);
 		EXPECT_EQ(drivers[0].first, "Scene-Renderer"sv);
 		EXPECT_EQ(drivers[1].first, "Editor-Viewport-Renderer"sv);
@@ -1245,7 +1245,13 @@ namespace hg::test::gpu {
 		bool rendered = false;
 		while (not rendered && std::chrono::steady_clock::now() < deadline) {
 			std::atomic<u32> done { 0uL };
-			onFiber([&] { rendered = driver->frame(7uLL, math::uivec2 { 64uL, 64uL }, 0uLL); ++done; });
+			onFiber(
+				[&] {
+					auto request = engine::render::FrameRequest { .targetKey = 7uLL, .extent = math::uivec2 { 64uL, 64uL }, .frame = 0uLL };
+					rendered = driver->frame(request);
+					++done;
+				}
+			);
 			ASSERT_TRUE(eventually(done, 1uL));
 		}
 		EXPECT_TRUE(rendered);
@@ -1259,7 +1265,7 @@ namespace hg::test::gpu {
 		public:
 			std::atomic<u32> calls { 0uL };
 
-			bool frame(u64, math::uivec2, u64) override {
+			bool frame(ref<engine::render::FrameRequest>) override {
 				if (calls++ == 0uL) {
 					throw std::runtime_error { "frame failed" };
 				}

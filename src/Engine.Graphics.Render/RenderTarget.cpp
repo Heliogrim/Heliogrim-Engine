@@ -76,7 +76,9 @@ bool RenderTarget::drive(const u64 frame_, const math::uivec2 extent_) {
 	}
 
 	try {
-		const auto rendered = _driver->frame(reinterpret_cast<u64>(this), extent_, frame_);
+		// shortcut: no swapchain image yet, the request carries only key and extent; 17.2 step 2 acquires and presents
+		auto request = FrameRequest { .targetKey = reinterpret_cast<u64>(this), .extent = extent_, .frame = frame_ };
+		const auto rendered = _driver->frame(request);
 		_driving.clear(std::memory_order::release);
 		return rendered;
 	} catch (...) {

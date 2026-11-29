@@ -1,11 +1,8 @@
 #include <Engine.Graphics/vkinc.hpp>
+
 /**/
-#include <cassert>
 
 #include "Graphics.hpp"
-
-#ifdef _PROFILING
-#endif
 
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Common/Math/__default.inl>
@@ -224,15 +221,17 @@ void Graphics::destroy() {
 	 * Wait until graphics queues stopped execution
 	 */
 	{
-		concurrent::SpinLock submit { _device->computeQueue()->submitMutex() };
+		auto submit = concurrent::SpinLock { _device->computeQueue()->submitMutex() };
 		_device->computeQueue()->vkQueue().waitIdle();
 	}
+	/**/
 	{
-		concurrent::SpinLock submit { _device->graphicsQueue()->submitMutex() };
+		auto submit = concurrent::SpinLock { _device->graphicsQueue()->submitMutex() };
 		_device->graphicsQueue()->vkQueue().waitIdle();
 	}
+	/**/
 	{
-		concurrent::SpinLock submit { _device->transferQueue()->submitMutex() };
+		auto submit = concurrent::SpinLock { _device->transferQueue()->submitMutex() };
 		_device->transferQueue()->vkQueue().waitIdle();
 	}
 
@@ -255,6 +254,7 @@ void Graphics::destroy() {
 	for (const auto& entry : _cachedDrivers) {
 		::hg::assertrt(entry.second.ctrlRefs() <= 1u);
 	}
+
 	_cachedDrivers.clear();
 
 	/**/
@@ -279,14 +279,14 @@ void Graphics::destroy() {
 	_application.destroy();
 }
 
-void Graphics::setupHeadless(ref<const std::function<void(vk::Instance)>> onInstance_, const ptr<const void> instanceNext_) {
+void Graphics::setupHeadless(Opt<FnRef<void(vk::Instance)>> onInstance_, const ptr<const void> instanceNext_) {
 
-	assert(not static_cast<vk::Instance>(_application));
+	::hg::assertd(not static_cast<vk::Instance>(_application));
 	_application = {};
 	_application.setup(true, instanceNext_);
 
-	if (onInstance_) {
-		onInstance_(_application);
+	if (onInstance_ != None) {
+		(*onInstance_)(_application);
 	}
 
 	// Assigned after setup, so a throwing setup leaves nothing for `destroyHeadless` to tear down
@@ -308,21 +308,24 @@ void Graphics::destroyHeadless(ref<const std::function<void()>> beforeInstance_)
 	for (const auto& entry : _cachedDrivers) {
 		::hg::assertrt(entry.second.ctrlRefs() <= 1u);
 	}
+
 	_cachedDrivers.clear();
 
 	long holders = 0;
 	if (_device) {
 		// C call on purpose: the vk-hpp wrapper throws after a device loss and would skip the teardown
 		{
-			concurrent::SpinLock submit { _device->computeQueue()->submitMutex() };
+			auto submit = concurrent::SpinLock { _device->computeQueue()->submitMutex() };
 			static_cast<void>(vkQueueWaitIdle(_device->computeQueue()->vkQueue()));
 		}
+		/**/
 		{
-			concurrent::SpinLock submit { _device->graphicsQueue()->submitMutex() };
+			auto submit = concurrent::SpinLock { _device->graphicsQueue()->submitMutex() };
 			static_cast<void>(vkQueueWaitIdle(_device->graphicsQueue()->vkQueue()));
 		}
+		/**/
 		{
-			concurrent::SpinLock submit { _device->transferQueue()->submitMutex() };
+			auto submit = concurrent::SpinLock { _device->transferQueue()->submitMutex() };
 			static_cast<void>(vkQueueWaitIdle(_device->transferQueue()->vkQueue()));
 		}
 
@@ -393,8 +396,12 @@ bool Graphics::addRenderer(StringView key_, mref<smr<render::legacy::Renderer>> 
 	return result.second;
 }
 
+bool Graphics::removeRenderer(cref<string> key_) {
+	return _cachedRenderer.erase(key_);
+}
+
 smr<render::FrameDriver> Graphics::getDriver(StringView key_, std::nothrow_t) const noexcept {
-	const auto it { _cachedDrivers.find(String { key_ }) };
+	const auto it = _cachedDrivers.find(String { key_ });
 	return it != _cachedDrivers.end() ? it->second : nullptr;
 }
 
@@ -404,10 +411,6 @@ bool Graphics::hasDriver(ref<const string> key_) const {
 
 bool Graphics::addDriver(StringView key_, mref<smr<render::FrameDriver>> driver_) {
 	return _cachedDrivers.insert(std::make_pair(String { key_ }, std::move(driver_))).second;
-}
-
-bool Graphics::removeRenderer(cref<string> key_) {
-	return _cachedRenderer.erase(key_);
 }
 
 const non_owning_rptr<graphics::scene::RenderSceneManager> Graphics::getSceneManager() const noexcept {

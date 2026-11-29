@@ -23,7 +23,11 @@ void editor::boot::initRender() {
 	graphics->addRenderer("Editor-Renderer"sv, std::move(renderer));
 
 	/* the graph renderers stay opt-in: nothing selects them yet */
-	for (auto&& [name, driver] : engine::render::graph::makeGraphRenderers(graphics->getCurrentDevice(), *Scheduler::get())) {
+	for (auto&& [name, driver] : engine::render::graph::makeGraphRenderers(
+		graphics->getCurrentDevice(),
+		*Scheduler::get(),
+		engine::render::graph::defaultGraphRendererSpecs()
+	)) {
 		::hg::assertrt(graphics->addDriver(name, std::move(driver)));
 	}
 }
