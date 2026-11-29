@@ -128,6 +128,29 @@ Executor::~Executor() {
 	}
 }
 
+Vector<vk::SemaphoreSubmitInfo> FrameSync::waitInfos() const {
+	assert(waitStages.empty() || waitStages.size() == waits.size());
+	Vector<vk::SemaphoreSubmitInfo> infos {};
+	for (auto at = 0uz; at < waits.size(); ++at) {
+		infos.emplace_back(waits[at], 0uLL, waitStages.empty() ? vk::PipelineStageFlagBits2::eColorAttachmentOutput : waitStages[at]);
+	}
+
+	return infos;
+}
+
+Vector<vk::SemaphoreSubmitInfo> FrameSync::signalInfos(Opt<vk::SemaphoreSubmitInfo> head_) const {
+	Vector<vk::SemaphoreSubmitInfo> infos {};
+	if (head_.has_value()) {
+		infos.push_back(*head_);
+	}
+
+	for (const auto semaphore : signals) {
+		infos.emplace_back(semaphore, 0uLL, vk::PipelineStageFlagBits2::eAllCommands);
+	}
+
+	return infos;
+}
+
 u64 Executor::execute(
 	ref<const CompiledGraph> compiled_,
 	ref<FrameState> state_,
@@ -141,7 +164,8 @@ u64 Executor::execute(
 	const std::span<const Backing> backings_,
 	PassContext::ValidFn valid_,
 	const std::span<const nmpt<const accel::AccelerationPipeline>> pipelines_,
-	PassContext::RequestFn request_
+	PassContext::RequestFn request_,
+	ref<const FrameSync> sync_
 ) {
 	const auto& passes = compiled_.passes();
 	const auto& tables = compiled_.switchTables();
@@ -441,9 +465,10 @@ u64 Executor::execute(
 		/* the queue's own lock: sibling executors and the legacy queue submits share it, and values must reach it in order */
 		concurrent::SpinLock submit { _device->graphicsQueue()->submitMutex() };
 		value = timeline_.signal();
-		const auto signals = std::array {
+		const auto signals = sync_.signalInfos(
 			vk::SemaphoreSubmitInfo { timeline_.semaphore(), value, vk::PipelineStageFlagBits2::eAllCommands }
-		};
+		);
+		const auto waits = sync_.waitInfos();
 		const auto queue = _device->graphicsQueue()->vkQueue();
 
 		/* checked under the submit lock: a sibling target sharing the backing either went first or comes after */
@@ -464,7 +489,7 @@ u64 Executor::execute(
 			}
 		}
 		/* a throwing submit leaves `value` unsignalled: it never escapes this function, so nothing waits on it, and the next submit's higher value passes it. No host signal: earlier submits are still pending (VUID-vkSignalSemaphore-pSignalInfo-03259) */
-		driver::vk::submit2(queue, infos, {}, signals);
+		driver::vk::submit2(queue, infos, waits, signals);
 		slot->orphaned = false;
 	}
 

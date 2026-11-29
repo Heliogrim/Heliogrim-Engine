@@ -16,6 +16,21 @@ import std;
 #endif
 
 namespace hg::engine::render::graph {
+	/** Binary semaphores of one frame submit (swapchain acquire and present); never on the prologue submit. */
+	struct FrameSync {
+		Vector<vk::Semaphore> waits;
+		/* parallel to `waits`; empty means `eColorAttachmentOutput` for each */
+		Vector<vk::PipelineStageFlags2> waitStages;
+		Vector<vk::Semaphore> signals;
+
+		[[nodiscard]] Vector<vk::SemaphoreSubmitInfo> waitInfos() const;
+
+		/** The binary signals after `head_` (the timeline signal). */
+		[[nodiscard]] Vector<vk::SemaphoreSubmitInfo> signalInfos(Opt<vk::SemaphoreSubmitInfo> head_ = None) const;
+	};
+
+	inline const FrameSync noSync {};
+
 	/**
 	 * Records every active pass of a compiled graph on its own fiber task, into one primary command buffer per pass from the pool
 	 * of the recording worker, and submits them in compiled order with one timeline signal per frame.
@@ -94,6 +109,7 @@ namespace hg::engine::render::graph {
 		 * @param bodies_ per position in `compiled_.passes()`; a null body (also a pass skipped under design 16.4) records the pass barriers only.
 		 * @param pipelines_ parallel to `bodies_`, handed to `PassContext::pipeline`; empty means none.
 		 * @param request_ answers `PassContext::pipelineFor`; empty means none.
+		 * @param sync_ binary semaphores the frame submit waits and signals.
 		 * @param valid_ answers `PassContext::valid`; empty means every resource is valid.
 		 * @param written_ persistent resources this frame wrote; marked written after the submit.
 		 * @returns the timeline value the submit signals.
@@ -111,7 +127,8 @@ namespace hg::engine::render::graph {
 			std::span<const Backing> backings_ = {},
 			PassContext::ValidFn valid_ = {},
 			std::span<const nmpt<const accel::AccelerationPipeline>> pipelines_ = {},
-			PassContext::RequestFn request_ = {}
+			PassContext::RequestFn request_ = {},
+			ref<const FrameSync> sync_ = noSync
 		);
 
 		/** Waits for the slot's last value, resets its pools and recycles its buffers; call before `activate/remap/grow`. */
