@@ -401,7 +401,7 @@ TEST_F(ExecutorGpu, PassesRecordOnSeveralThreads) {
 	state.activate();
 
 	concurrent::SpinMutex guard {};
-	std::set<u64> threads {};
+	DenseSet<u64> threads {};
 	// one deadline for all bodies: with a single worker the spins run back to back and must still end before the outer deadline
 	const auto spinDeadline = std::chrono::steady_clock::now() + testDeadline / 2;
 	LambdaBody body {
