@@ -100,6 +100,17 @@ void RenderTickStage::invokeRenderTarget(cref<smr<RenderTarget>> target_) const 
 		return;
 	}
 
+	if (target_->driven()) {
+		try {
+			(void)target_->drive(target_->nextFrame());
+		} catch (const std::exception& error_) {
+			// skip this target's frame; the render tick and the other targets go on
+			IM_CORE_ERRORF("Render target frame failed: {}", error_.what());
+		}
+
+		return;
+	}
+
 	const auto renderPass = target_->next();
 
 	if (not renderPass) {
@@ -131,7 +142,9 @@ namespace {
 }
 
 graph::StageDecl RenderTickStage::decl() const noexcept {
-	static const string_view after[] = { engine::scene::schedule::ScenePipeline::SceneUpdatePostPhysics, engine::core::schedule::CorePipeline::Teardown };
+	static const string_view after[] = {
+		engine::scene::schedule::ScenePipeline::SceneUpdatePostPhysics, engine::core::schedule::CorePipeline::Teardown
+	};
 	static const string_view before[] = { engine::scene::schedule::ScenePipeline::ScenePostProcess };
 	return {
 		.name = engine::graphics::schedule::RenderScenePipeline::RenderTick,

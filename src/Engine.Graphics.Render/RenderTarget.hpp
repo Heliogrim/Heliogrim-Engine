@@ -34,7 +34,7 @@ namespace hg::engine::graphics {
 		RenderTarget(mref<sptr<Device>> device_, nmpt<const render::legacy::Renderer> renderer_);
 
 		/** Graph path: frames are driven through the driver instead of legacy render passes. */
-		RenderTarget(mref<sptr<Device>> device_, smr<render::FrameDriver> driver_);
+		RenderTarget(mref<sptr<Device>> device_, mref<smr<render::FrameDriver>> driver_);
 
 		RenderTarget(mref<this_type>) = delete;
 
@@ -48,16 +48,34 @@ namespace hg::engine::graphics {
 	private:
 		sptr<Device> _device;
 		nmpt<const render::legacy::Renderer> _renderer;
+
+	private:
 		smr<render::FrameDriver> _driver;
 		std::atomic_flag _driving;
 
+		/** One present wait per swapchain image, signalled by the driver's frame. */
+		Vector<vk::Semaphore> _presentSignals;
+		/* the swapchain serial `_presentSignals` belong to; a replaced swapchain drops its presented images unwaited, so their signals cannot be reused */
+		u64 _presentSignalsSerial = 0uLL;
+		// shortcut: signals of replaced swapchains live until the target dies (a few per resize); hand them to the frame retire queue (B) once it exists
+		Vector<vk::Semaphore> _retiredSignals;
+
+		/** Bumped per swapchain transition; the high bits of the target identity, so it is never 0. */
+		u64 _swapchainSerial;
+		std::atomic_uint64_t _frames;
+
 	public:
 		/**
-		 * Records one frame through the graph driver; must run on a fiber.
+		 * Acquires a swapchain image, records one frame into it through the graph driver and presents it; must run on a fiber.
 		 *
-		 * @returns False when no driver is bound, a frame of this target is still running, or nothing was rendered.
+		 * @returns False when no driver or swapchain is bound, a frame of this target is still running, no image was acquired, or nothing was rendered.
 		 */
-		[[nodiscard]] bool drive(u64 frame_, math::uivec2 extent_);
+		[[nodiscard]] bool drive(const u64 frame_);
+
+		[[nodiscard]] bool driven() const noexcept;
+
+		/** The frame number for the next `drive`, counted per target. */
+		[[nodiscard]] u64 nextFrame() noexcept;
 
 	public:
 		[[nodiscard]] sptr<Device> device() const noexcept;
