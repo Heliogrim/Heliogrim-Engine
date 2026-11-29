@@ -104,10 +104,14 @@ namespace {
 
 		// Mirror the declared interface so effect-level symbol enumeration sees it.
 		auto& scope = intermediate->rep.globalScope;
-		for (const auto& [id, location, offset] : vertexInputs_) {
+		for (const auto& [id, location, offset, format] : vertexInputs_) {
 			auto var = make_uptr<Variable>();
 			var->annotation = make_uptr<VkBindLocationAnnotation>(
-				-1L, static_cast<s32>(location), static_cast<s32>(offset), make_uptr<SymbolIdAnnotation>(String { id }), -1L
+				-1L,
+				static_cast<s32>(location),
+				static_cast<s32>(offset),
+				make_uptr<SymbolIdAnnotation>(String { id }),
+				format
 			);
 			scope.inbound.push_back(std::move(var));
 		}
