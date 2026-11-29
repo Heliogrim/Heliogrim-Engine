@@ -49,7 +49,8 @@ namespace hg::engine::render::graph {
 			FrameBarriers barriers_,
 			Vector<SwitchRange> switchTables_,
 			Vector<accel::FixedState> passStates_,
-			Vector<diag::Diagnostic> warnings_ = {}
+			Vector<diag::Diagnostic> warnings_ = {},
+			Vector<Vector<AttachmentOps>> attachments_ = {}
 		);
 
 		~CompiledGraph();
@@ -63,6 +64,7 @@ namespace hg::engine::render::graph {
 		Vector<SwitchRange> _switchTables;
 		Vector<accel::FixedState> _passStates;
 		Vector<diag::Diagnostic> _warnings;
+		Vector<Vector<AttachmentOps>> _attachments;
 
 	public:
 		[[nodiscard]] ref<const GraphKey> key() const noexcept;
@@ -83,6 +85,9 @@ namespace hg::engine::render::graph {
 
 		/** Non-error diagnostics of bind, validate and the zone check. */
 		[[nodiscard]] ref<const Vector<diag::Diagnostic>> warnings() const noexcept;
+
+		/** Per position in `passes()`: the derived load and store ops of its attachment uses. */
+		[[nodiscard]] ref<const Vector<Vector<AttachmentOps>>> attachments() const noexcept;
 
 		[[nodiscard]] ref<const Vector<DeclaredHostTask>> hostTasks() const noexcept;
 	};

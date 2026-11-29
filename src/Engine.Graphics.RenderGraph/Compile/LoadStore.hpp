@@ -5,7 +5,6 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 import Engine.Graphics;
-import std;
 #endif
 
 namespace hg::engine::render::graph {
@@ -13,6 +12,11 @@ namespace hg::engine::render::graph {
 		vk::AttachmentLoadOp load {};
 		vk::AttachmentStoreOp store {};
 		Opt<vk::ClearValue> clear;
+	};
+
+	struct AttachmentOps {
+		ResourceView view;
+		LoadStore ops;
 	};
 
 	/**
@@ -24,5 +28,11 @@ namespace hg::engine::render::graph {
 		ref<const ExpandedGraph> graph_,
 		const u32 position_,
 		ref<const ResourceView> view_
+	);
+
+	/** Per position in `ordered_`, the ops of every colour or depth attachment use of that pass. */
+	[[nodiscard]] Vector<Vector<AttachmentOps>> deriveAttachmentOps(
+		ref<const Vector<PassHandle>> ordered_,
+		ref<const ExpandedGraph> graph_
 	);
 }

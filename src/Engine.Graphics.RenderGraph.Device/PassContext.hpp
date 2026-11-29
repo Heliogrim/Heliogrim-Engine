@@ -28,7 +28,8 @@ namespace hg::engine::render::graph {
 			ValidFn valid_ = {},
 			EffectRef effect_ = {},
 			Specialisation specialisation_ = {},
-			RequestFn request_ = {}
+			RequestFn request_ = {},
+			ptr<const Vector<AttachmentOps>> attachments_ = nullptr
 		) noexcept;
 
 	private:
@@ -42,6 +43,7 @@ namespace hg::engine::render::graph {
 		EffectRef _effect;
 		Specialisation _specialisation;
 		RequestFn _request;
+		ptr<const Vector<AttachmentOps>> _attachments;
 
 		/** The mask of the last `pipelineFor`; `beginRendering` must record with the pipeline it asked for. */
 		mutable u32 _lastMask = ~0u;
@@ -66,6 +68,12 @@ namespace hg::engine::render::graph {
 		 * attachments must match the pass's colour formats in count.
 		 */
 		void beginRendering(cmd::RenderingInfo info_) const;
+
+		/**
+		 * The attachment of `view_` with the load, store and clear the compiler derived for this pass.
+		 * `view_` must overlap an attachment use the pass declared.
+		 */
+		[[nodiscard]] cmd::RenderingAttachment attachment(ResourceView view_, vk::ImageLayout layout_) const;
 
 		[[nodiscard]] u64 frame() const noexcept;
 	};

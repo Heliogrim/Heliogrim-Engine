@@ -36,7 +36,8 @@ CompiledGraph::CompiledGraph(
 	FrameBarriers barriers_,
 	Vector<SwitchRange> switchTables_,
 	Vector<accel::FixedState> passStates_,
-	Vector<engine::diag::Diagnostic> warnings_
+	Vector<engine::diag::Diagnostic> warnings_,
+	Vector<Vector<AttachmentOps>> attachments_
 ) :
 	_key(key_),
 	_graph(std::move(graph_)),
@@ -45,7 +46,8 @@ CompiledGraph::CompiledGraph(
 	_barriers(std::move(barriers_)),
 	_switchTables(std::move(switchTables_)),
 	_passStates(std::move(passStates_)),
-	_warnings(std::move(warnings_)) {}
+	_warnings(std::move(warnings_)),
+	_attachments(std::move(attachments_)) {}
 
 CompiledGraph::~CompiledGraph() = default;
 
@@ -79,6 +81,10 @@ ref<const Vector<engine::accel::FixedState>> CompiledGraph::passStates() const n
 
 ref<const Vector<engine::diag::Diagnostic>> CompiledGraph::warnings() const noexcept {
 	return _warnings;
+}
+
+ref<const Vector<Vector<AttachmentOps>>> CompiledGraph::attachments() const noexcept {
+	return _attachments;
 }
 
 ref<const Vector<DeclaredHostTask>> CompiledGraph::hostTasks() const noexcept {

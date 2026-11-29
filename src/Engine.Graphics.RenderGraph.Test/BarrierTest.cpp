@@ -36,19 +36,20 @@ namespace RenderGraph {
 		}
 
 		ExpandedGraph graphOf(ref<const Declaration> decl_) {
-			ExpandedGraph graph {};
+			auto graph = ExpandedGraph {};
 			graph.declaration = decl_;
 			graph.live.assign(decl_.passes.size(), true);
 			return graph;
 		}
 
 		Vector<ImageBarrier> imagesOf(ref<const BarrierSet> set_, ResourceHandle handle_) {
-			Vector<ImageBarrier> result {};
+			auto result = Vector<ImageBarrier> {};
 			for (const auto& barrier : set_.images) {
 				if (barrier.view.handle == handle_) {
 					result.push_back(barrier);
 				}
 			}
+
 			return result;
 		}
 
@@ -58,8 +59,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Barrier, ColorWriteThenSampledGivesOneBarrier) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto a = builder.resource("a", image(), Lifetime::eTransient);
 		builder.pass<NoBody>("p0").writes(a, Access::eColorWrite);
 		builder.pass<NoBody>("p1").reads(a, Access::eSampled);
@@ -79,8 +80,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Barrier, ReadAfterReadGivesNoBarrier) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto a = builder.resource("a", image(), Lifetime::eTransient);
 		builder.pass<NoBody>("p0").writes(a, Access::eColorWrite);
 		builder.pass<NoBody>("p1").reads(a, Access::eSampled);
@@ -94,8 +95,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Barrier, BarriersAtSamePointMerge) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto a = builder.resource("a", image(), Lifetime::eTransient);
 		const auto b = builder.resource("b", image(), Lifetime::eTransient);
 		builder.pass<NoBody>("p0").writes(a, Access::eColorWrite);
@@ -112,8 +113,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Barrier, IndirectArgsBarrierUsesDrawIndirectStage) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto args = builder.resource("args", BufferDesc { .size = fixed() }, Lifetime::eTransient);
 		builder.pass<NoBody>("cull").kind(PassKind::eCompute).writes(args, Access::eStorageWrite);
 		builder.pass<NoBody>("draw").kind(PassKind::eGraphics).reads(args, Access::eIndirectRead);
@@ -133,8 +134,8 @@ namespace RenderGraph {
 		EXPECT_TRUE(has(accessOf(Access::eAtomic), vk::AccessFlagBits2::eShaderStorageWrite));
 		EXPECT_TRUE(has(accessOf(Access::eStorageWrite), vk::AccessFlagBits2::eShaderStorageRead));
 
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto counters = builder.resource("counters", BufferDesc { .size = fixed() }, Lifetime::eTransient);
 		builder.pass<NoBody>("p0").kind(PassKind::eCompute).writes(counters, Access::eAtomic);
 		builder.pass<NoBody>("p1").kind(PassKind::eCompute).writes(counters, Access::eAtomic);
@@ -151,13 +152,14 @@ namespace RenderGraph {
 	}
 
 	TEST(Barrier, MipChainBarriersUseRanges) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto chain = builder.resource("chain", image(4u), Lifetime::eTransient);
 		builder.pass<NoBody>("p0").writes(mip(chain, 0u), Access::eColorWrite);
 		for (u32 level = 1u; level < 4u; ++level) {
 			builder.pass<NoBody>("down").reads(mip(chain, level - 1u), Access::eSampled).writes(mip(chain, level), Access::eColorWrite);
 		}
+
 		const auto graph = graphOf(decl);
 		const auto ordered = order(graph);
 		ASSERT_EQ(ordered.size(), 4uz);
@@ -179,8 +181,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Barrier, AliasedFirstUseStartsUndefined) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto a = builder.resource("a", image(), Lifetime::eTransient);
 		const auto b = builder.resource("b", image(), Lifetime::eTransient);
 		builder.pass<NoBody>("p0").writes(a, Access::eColorWrite);
@@ -201,8 +203,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Barrier, PersistentReturnsToRestingState) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto history = builder.resource(
 			"history",
 			image(),
@@ -226,8 +228,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Barrier, SkippedPassKeepsBarriersValid) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto lut = builder.resource(
 			"lut",
 			image(),
@@ -259,8 +261,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Barrier, AccelBuildThenReadGivesAccelBarrier) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto tlas = builder.resource("tlas", AccelDesc { .topLevel = true, .maxInstances = fixed() }, Lifetime::eTransient);
 		builder.pass<NoBody>("build").kind(PassKind::eCompute).writes(tlas, Access::eAccelBuild);
 		builder.pass<NoBody>("trace").kind(PassKind::eRayTracing).reads(tlas, Access::eAccelRead);
@@ -276,8 +278,8 @@ namespace RenderGraph {
 	}
 
 	TEST(LoadStore, FirstWriterWithClearClears) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto a = builder.resource("a", image(1u, vk::ClearValue {}), Lifetime::eTransient, Unwritten::eClear);
 		builder.pass<NoBody>("p0").writes(a, Access::eColorWrite);
 		builder.pass<NoBody>("p1").reads(a, Access::eSampled);
@@ -289,9 +291,27 @@ namespace RenderGraph {
 		EXPECT_TRUE(ops.clear.has_value());
 	}
 
+	TEST(LoadStore, AttachmentOpsClearFirstWriterAndLoadSecond) {
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
+		const auto a = builder.resource("a", image(1u, vk::ClearValue {}), Lifetime::eTransient, Unwritten::eClear);
+		builder.pass<NoBody>("p0").writes(a, Access::eColorWrite);
+		builder.pass<NoBody>("p1").writes(a, Access::eColorWrite);
+		const auto graph = graphOf(decl);
+
+		const auto ops = deriveAttachmentOps(order(graph), graph);
+
+		ASSERT_EQ(ops.size(), 2uLL);
+		ASSERT_EQ(ops[0].size(), 1uLL);
+		ASSERT_EQ(ops[1].size(), 1uLL);
+		EXPECT_EQ(ops[0][0].ops.load, vk::AttachmentLoadOp::eClear);
+		EXPECT_TRUE(ops[0][0].ops.clear.has_value());
+		EXPECT_EQ(ops[1][0].ops.load, vk::AttachmentLoadOp::eLoad);
+	}
+
 	TEST(LoadStore, LastUseOfTransientDoesNotStore) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto a = builder.resource("a", image(), Lifetime::eTransient);
 		builder.pass<NoBody>("p0").writes(a, Access::eColorWrite);
 		builder.pass<NoBody>("p1").writes(a, Access::eColorWrite);
@@ -308,8 +328,8 @@ namespace RenderGraph {
 	}
 
 	TEST(LoadStore, PersistentFirstWriterClearsWithoutKeepLast) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto target = builder.resource(
 			"target",
 			image(1u, vk::ClearValue {}),
@@ -326,8 +346,8 @@ namespace RenderGraph {
 	}
 
 	TEST(LoadStore, PersistentFirstWriterLoads) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto history = builder.resource(
 			"history",
 			image(1u, vk::ClearValue {}),
@@ -345,8 +365,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Barrier, SameLayoutReadInOtherStageSettlesAtFrameEnd) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto lut = builder.resource(
 			"lut",
 			image(),
@@ -368,8 +388,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Barrier, PersistentWithoutRestingStateIsError) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto lut = builder.resource("lut", image(), Lifetime::ePersistent, Unwritten::eKeepLast);
 		const auto hzb = builder.resource("hzb", image(), Lifetime::eHistory, Unwritten::eKeepLast);
 		builder.pass<NoBody>("p0").writes(lut, Access::eColorWrite).pass().writes(hzb, Access::eColorWrite);
@@ -383,8 +403,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Barrier, WholeViewBarrierAspectMatchesFormat) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient);
 		const auto depth = builder.resource("depth", image(1u, None, vk::Format::eD32Sfloat), Lifetime::eTransient);
 		const auto both = builder.resource("both", image(1u, None, vk::Format::eD24UnormS8Uint), Lifetime::eTransient);
@@ -415,8 +435,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Barrier, DepthOnlyViewOfDepthStencilCoversBothAspects) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto both = builder.resource("both", image(1u, None, vk::Format::eD24UnormS8Uint), Lifetime::eTransient);
 		auto depthOnly = whole(both);
 		depthOnly.aspect = vk::ImageAspectFlagBits::eDepth;
@@ -439,8 +459,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Barrier, OverlappingViewsInOnePassGiveOneTransition) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto chain = builder.resource("chain", image(2u), Lifetime::eTransient);
 		builder.pass<NoBody>("p0").reads(whole(chain), Access::eSampled).writes(mip(chain, 0u), Access::eColorWrite);
 		const auto graph = graphOf(decl);
@@ -457,8 +477,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Barrier, UntouchedSubresourcesAreNotTransitioned) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		auto desc = image(2u);
 		desc.layers = 2u;
 		const auto array = builder.resource("array", desc, Lifetime::eTransient);
@@ -485,8 +505,8 @@ namespace RenderGraph {
 	}
 
 	TEST(LoadStore, ReadOnlyAttachmentStoresNone) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto depth = builder.resource("depth", image(1u, None, vk::Format::eD32Sfloat), Lifetime::eTransient);
 		builder.pass<NoBody>("prepass").writes(depth, Access::eDepthWrite);
 		builder.pass<NoBody>("opaque").reads(depth, Access::eDepthRead);

@@ -2,6 +2,7 @@
 
 #include "Compile/Bind.hpp"
 #include "Compile/Expand.hpp"
+#include "Compile/LoadStore.hpp"
 #include "Compile/Optimise.hpp"
 #include "Compile/Order.hpp"
 #include "Compile/PassState.hpp"
@@ -64,6 +65,8 @@ Result<Arci<const CompiledGraph>, Vector<engine::diag::Diagnostic>> GraphCompile
 	auto barriers = deriveBarriers(ordered, graph);
 	auto switches = buildSwitchRanges(ordered, graph);
 
+	auto attachments = deriveAttachmentOps(ordered, graph);
+
 	auto states = derivePassStates(ordered, graph);
 	if (not states.has_value()) {
 		std::ranges::move(states.error(), std::back_inserter(diags));
@@ -80,7 +83,8 @@ Result<Arci<const CompiledGraph>, Vector<engine::diag::Diagnostic>> GraphCompile
 				std::move(barriers),
 				std::move(switches),
 				std::move(*states),
-				std::move(diags)
+				std::move(diags),
+				std::move(attachments)
 			)
 		}
 	);
