@@ -79,9 +79,11 @@ void ForwardMaterialPass::record(ref<PassContext> context_) {
 			commands.bindSampler(accel::lang::SymbolId::from(id), sampler);
 		}
 
-		// shortcut: a material without a texture binds view 0, bind a fallback white view once the material path owns one (Task 17)
 		for (auto i = 0uz; i < _textures->views.size(); ++i) {
-			commands.bindMaterialImage(materialImageIds[i], _textures->views[i]);
+			const auto view = _textures->views[i] != 0uLL ? _textures->views[i] : _textures->fallback;
+			if (view != 0uLL) {
+				commands.bindMaterialImage(materialImageIds[i], view);
+			}
 		}
 	}
 

@@ -1,33 +1,79 @@
 import Editor.Boot;
-import Editor.Render;
+import Engine.Common;
+import Engine.Config;
 import Engine.Core;
+import Engine.Graphics.Render.Passes;
 import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Scheduler;
 import Engine.Graphics.Core;
+import Engine.Storage;
+import Engine.Storage.System;
 
 using namespace hg::editor::boot;
 using namespace hg::engine;
 using namespace hg;
 
+namespace {
+	/* resolves `name_` below the project, then the editor asset `shader/` directory; never outside it */
+	[[nodiscard]] Opt<String> readShader(const StringView name_);
+}
+
+/**/
+
 void editor::boot::initRender() {
 
-	const auto engine = Engine::getEngine();
 	auto graphics = Graphics::get();
+	auto device = graphics->getCurrentDevice();
+	const auto reader = render::graph::ShaderReader { readShader };
 
-	::hg::assertrt(not graphics->hasRenderer("Editor-Renderer"));
-
-	auto renderer = make_smr<editor::render::EditorRenderer>(
-		graphics->cacheCtrl(),
-		graphics->getCurrentDevice()->allocator()
-	);
-	graphics->addRenderer("Editor-Renderer"sv, std::move(renderer));
-
-	/* the graph renderers stay opt-in: nothing selects them yet */
-	for (auto&& [name, driver] : engine::render::graph::makeGraphRenderers(
-		graphics->getCurrentDevice(),
+	for (auto&& [name, driver] : render::graph::makeGraphRenderers(
+		device,
 		*Scheduler::get(),
-		engine::render::graph::defaultGraphRendererSpecs()
+		{
+			render::graph::makeEditorRendererSpec("Editor-Renderer"sv, reader, device),
+			render::graph::makeSceneViewRendererSpec("Editor-Viewport-Renderer"sv, reader, device)
+		}
 	)) {
 		::hg::assertrt(graphics->addDriver(name, std::move(driver)));
+	}
+}
+
+/**/
+
+namespace {
+	/* resolves `name_` below the project, then the editor asset `shader/` directory; never outside it */
+	Opt<String> readShader(const StringView name_) {
+
+		const auto& cfg = Engine::getEngine()->getConfig();
+		auto checks = Vector<std::pair<storage::UrlScheme, std::filesystem::path>> {};
+
+		const auto& projectPath = cfg.getTyped<String>(cfg::ProjectConfigProperty::eLocalAssetPath);
+		if (projectPath.has_value() && projectPath->has_value()) {
+			checks.emplace_back(storage::FileProjectScheme, std::filesystem::path { **projectPath }.append(R"(shader)").lexically_normal());
+		}
+
+		const auto& editorPath = cfg.getTyped<String>(cfg::EditorConfigProperty::eLocalAssetPath);
+		if (editorPath.has_value() && editorPath->has_value()) {
+			checks.emplace_back(storage::FileEditorScheme, std::filesystem::path { **editorPath }.append(R"(shader)").lexically_normal());
+		}
+
+		const auto name = std::filesystem::path { String { name_ } };
+
+		auto& system = *StorageModule::get()->getSystem();
+
+		for (const auto& [scheme, base] : checks) {
+			const auto candidate = (base / name).lexically_normal();
+			const auto relative = candidate.lexically_relative(base);
+			if (name.is_absolute() || relative.empty() || *relative.begin() == "..") {
+				continue;
+			}
+
+			auto text = storage::readTextViaStorage(system, scheme, ::hg::fs::Path { candidate });
+			if (text.has_value()) {
+				return Opt<String> { ::hg::move(text).value() };
+			}
+		}
+
+		return None;
 	}
 }

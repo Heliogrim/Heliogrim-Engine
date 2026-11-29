@@ -5,6 +5,7 @@
 #include "SceneInputs.hpp"
 #include "../Ibl/BrdfIblBlock.hpp"
 #include "../Material/ForwardMaterialPass.hpp"
+#include "../Ui/UiInputs.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -29,7 +30,17 @@ namespace hg::engine::render::graph {
 	 * shortcut: two viewports share one source, safe only while RenderTickStage ticks targets one after another and `frame` records synchronously; give each target its own source when targets record in parallel.
 	 */
 	class SceneViewSource {
+	public:
+		SceneViewSource() = default;
+
+		/** A source whose material textures fall back to the white image of `white_` and whose sky views are made on `device_`. */
+		SceneViewSource(sptr<graphics::Device> device_, sptr<ReflowCapture> white_) :
+			_device(std::move(device_)),
+			_white(std::move(white_)) {}
+
 	private:
+		sptr<graphics::Device> _device;
+		sptr<ReflowCapture> _white;
 		SceneInputs _inputs {};
 		SkyShape _sky {};
 
@@ -45,6 +56,9 @@ namespace hg::engine::render::graph {
 		DenseMap<u64, DenseMap<StringView, std::pair<u64, u64>>> _serials;
 		/* per target key: the import names of its last fill; the next fill erases those it no longer yields */
 		DenseMap<u64, Vector<String>> _imported;
+		/* per target key, per sky image: the views the sky and IBL passes sample it through */
+		// shortcut: a replaced sky image keeps its views until release(targetKey), fine while no texture is freed; retire them through the frame retire queue (B) once textures are
+		DenseMap<u64, DenseMap<VkImage, uptr<ViewCache>>> _skyViews;
 
 	public:
 		[[nodiscard]] nmpt<const SceneInputs> inputs() const noexcept;
@@ -69,8 +83,16 @@ namespace hg::engine::render::graph {
 	};
 
 	/** "Editor-Viewport-Renderer"-like spec named `name_`: Depth, Sky, BrdfIbl, DirectionalShadow, ForwardMaterial and End over `makeSceneShape()`, filled from the request's scene view. */
-	[[nodiscard]] GraphRendererSpec makeSceneViewRendererSpec(const StringView name_, ref<const ShaderReader> reader_);
+	[[nodiscard]] GraphRendererSpec makeSceneViewRendererSpec(
+		const StringView name_,
+		ref<const ShaderReader> reader_,
+		sptr<graphics::Device> device_
+	);
 
 	/** As above over the caller's `source_`, so tests can fill it without a scene view. */
-	[[nodiscard]] GraphRendererSpec makeSceneViewRendererSpec(const StringView name_, ref<const ShaderReader> reader_, mref<sptr<SceneViewSource>> source_);
+	[[nodiscard]] GraphRendererSpec makeSceneViewRendererSpec(
+		const StringView name_,
+		ref<const ShaderReader> reader_,
+		mref<sptr<SceneViewSource>> source_
+	);
 }

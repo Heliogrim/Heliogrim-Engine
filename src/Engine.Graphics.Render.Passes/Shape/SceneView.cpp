@@ -1,6 +1,12 @@
 #include "SceneView.hpp"
 
+#include <Engine.Graphics/API/VkTranslate.hpp>
+#include <Engine.Graphics/Texture/Texture.hpp>
+#include <Engine.Graphics/Texture/TextureResource.hpp>
+#include <Engine.Graphics/Texture/TextureView.hpp>
+
 #include "SceneShape.hpp"
+#include "TextureViewOf.hpp"
 #include "../Depth/DepthBlock.hpp"
 #include "../Material/ForwardMaterialBlock.hpp"
 #include "../Present/EndBlock.hpp"
@@ -14,6 +20,7 @@ import Engine.Common;
 import Engine.Graphics;
 import Engine.Graphics.Loader;
 import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Device;
 import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Graphics.Scene;
 import Engine.Graphics.Scene.Model;
@@ -28,11 +35,20 @@ using namespace std::string_view_literals;
 namespace {
 	constexpr auto viewportColorFormat = vk::Format::eR16G16B16A16Sfloat;
 
+	/** The image a material texture parameter resolves to, dense or sparse, with the resource that keeps it alive. */
+	struct MaterialTexture {
+		vk::Image image;
+		VkImageView view;
+		engine::graphics::TextureFormat format;
+		u32 edge;
+		u32 mips;
+		smr<engine::graphics::TextureResource> resource;
+	};
 
-	/** The plain texture view a material parameter `name_` holds, with its resource; empty when unset or sparse. */
-	[[nodiscard]] Opt<std::pair<nmpt<const engine::graphics::TextureView>, smr<engine::graphics::TextureResource>>> materialTexture(
+	/** The texture in parameter `slot_`, which the shaders read as `mat-static-<slot_>`; empty when unset or not an image view. */
+	[[nodiscard]] Opt<MaterialTexture> materialTexture(
 		ref<const engine::graphics::material::Material> material_,
-		const std::string_view name_
+		const u16 slot_
 	);
 }
 
@@ -110,10 +126,10 @@ void SceneViewSource::fill(
 
 			if (buffers.empty()) {
 				for (auto slot = 0uz; slot < frame.textures.views.size(); ++slot) {
-					auto texture = materialTexture(*materialGuard.imm(), std::format("mat-static-{}", slot));
+					auto texture = materialTexture(*materialGuard.imm(), static_cast<u16>(slot));
 					if (texture.has_value()) {
-						frame.textures.views[slot] = reinterpret_cast<u64>(static_cast<VkImageView>(texture->first->owner()->vkView()));
-						resources.push_back(smr<resource::ResourceBase> { std::move(texture->second) });
+						frame.textures.views[slot] = reinterpret_cast<u64>(texture->view);
+						resources.push_back(smr<resource::ResourceBase> { std::move(texture->resource) });
 					}
 				}
 			}
@@ -159,19 +175,33 @@ void SceneViewSource::fill(
 		const auto material = skybox->material(0uL);
 		if (material != nullptr) {
 			const auto materialGuard = material->acquire(resource::ResourceUsageFlag::eRead);
-			auto texture = materialTexture(*materialGuard.imm(), "mat-static-0"sv);
+			auto texture = materialTexture(*materialGuard.imm(), 0u);
 			if (texture.has_value()) {
-				const auto owner = texture->first->owner();
-				const auto image = owner->buffer().image();
-				frame.sky = SkyShape { graphics::api::vkTranslateFormat(owner->format()), owner->width(), owner->mipLevels() };
+				const auto image = texture->image;
+				frame.sky = SkyShape { graphics::api::vkTranslateFormat(texture->format), texture->edge, texture->mips };
+				auto& views = _skyViews[targetKey_][static_cast<VkImage>(image)];
+				if (views == nullptr && _device != nullptr) {
+					const auto extent = math::uivec3 { frame.sky.edge, frame.sky.edge, 1 };
+					const auto desc = ImageDesc {
+						.format = frame.sky.format,
+						.extent = ExtentRule { .mode = ExtentRule::Mode::eFixed, .fixed = extent, .scale = 1.F },
+						.layers = 6,
+						.mips = frame.sky.mips,
+						.samples = vk::SampleCountFlagBits::e1,
+						.clear = None,
+						.cube = true
+					};
+					views = make_uptr<ViewCache>(_device, image, desc, TargetExtent { .extent = extent });
+				}
+
 				frame.imports.insert_or_assign(
 					"skyEnvironment",
 					ImportedResource {
-						DeviceResource { .image = image, .buffer = vk::Buffer {}, .size = 0uLL },
+						DeviceResource { .image = image, .buffer = vk::Buffer {}, .views = views.get(), .size = 0uLL },
 						serial(targetKey_, "skyEnvironment", reinterpret_cast<u64>(static_cast<VkImage>(image)))
 					}
 				);
-				resources.push_back(smr<resource::ResourceBase> { std::move(texture->second) });
+				resources.push_back(smr<resource::ResourceBase> { std::move(texture->resource) });
 				resources.push_back(smr<resource::ResourceBase> { clone(material) });
 			}
 		}
@@ -227,6 +257,7 @@ void SceneViewSource::fill(const u64 targetKey_, mref<SceneViewFrame> frame_, re
 	// compile tasks read the shape concurrently (SkyBlock, BrdfIblBlock declare)
 	std::atomic_ref { _sky }.store(frame_.sky);
 	_textures = frame_.textures;
+	_textures.fallback = _white != nullptr ? _white->defaultImage() : 0uLL;
 	// a sky or pool gone since the last fill must not leave its stale import behind
 	auto& imported = _imported[targetKey_];
 	for (const auto& name : imported) {
@@ -253,10 +284,15 @@ void SceneViewSource::release(const u64 targetKey_) {
 	_kept.erase(targetKey_);
 	_imported.erase(targetKey_);
 	_serials.erase(targetKey_);
+	_skyViews.erase(targetKey_);
 }
 
-GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(const StringView name_, ref<const ShaderReader> reader_) {
-	return makeSceneViewRendererSpec(name_, reader_, make_sptr<SceneViewSource>());
+GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
+	const StringView name_,
+	ref<const ShaderReader> reader_,
+	sptr<graphics::Device> device_
+) {
+	return makeSceneViewRendererSpec(name_, reader_, make_sptr<SceneViewSource>(device_, make_sptr<ReflowCapture>(device_)));
 }
 
 GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
@@ -312,27 +348,64 @@ GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
 /**/
 
 namespace {
-	/** The plain texture view a material parameter `name_` holds, with its resource; empty when unset or sparse. */
-	[[nodiscard]] Opt<std::pair<nmpt<const engine::graphics::TextureView>, smr<engine::graphics::TextureResource>>> materialTexture(
+	[[nodiscard]] Opt<MaterialTexture> materialTexture(
 		ref<const engine::graphics::material::Material> material_,
-		const std::string_view name_
+		const u16 slot_
 	) {
-		// the nothrow getParam cannot hold the reference it returns, so probe first
-		if (not material_.hasParam(name_)) {
+		// by slot, not name: the loader maps parameter id N to the shader symbol mat-static-N, names are the asset's ("Albedo", "Texture")
+		// bounds-checked here: the nothrow overload cannot hold the reference it returns
+		if (slot_ >= material_.getParameters().size()) {
 			return None;
 		}
 
-		const auto& texture = material_.getParam<smr<engine::graphics::TextureResource>>(name_);
+		// getParam only asserts the storage type; a scalar or vector parameter in this slot would be read as a texture
+		const auto& parameter = material_.getParameters()[slot_];
+		if (const auto storage = parameter.getStorageClass(); storage == nullptr || not storage->exact<
+			engine::graphics::material::MaterialParameter::mpts_t<smr<engine::graphics::TextureResource>>>()) {
+			return None;
+		}
+
+		const auto& texture = material_.getParam<smr<engine::graphics::TextureResource>>(
+			engine::graphics::material::ParameterIdentifier { slot_ }
+		);
 		if (texture == nullptr) {
 			return None;
 		}
 
 		const auto guard = texture->acquire(engine::resource::ResourceUsageFlag::eRead);
-		const auto view = Cast<engine::graphics::TextureView>(guard.imm()->get());
-		if (view == nullptr || view->owner() == nullptr) {
+		const auto* const object = guard.imm()->get();
+
+		auto image = vk::Image {};
+		auto format = engine::graphics::TextureFormat {};
+		auto edge = 0uL;
+		auto mips = 0uL;
+		if (const auto view = Cast<engine::graphics::TextureView>(object); view != nullptr && view->owner() != nullptr) {
+			const auto owner = view->owner();
+			image = owner->buffer().image();
+			format = owner->format();
+			edge = owner->width();
+			mips = owner->mipLevels();
+		} else if (const auto sparse = Cast<engine::graphics::SparseTextureView>(object); sparse != nullptr && sparse->owner() != nullptr) {
+			/* loaded textures are sparse (TextureTransformer) */
+			const auto owner = sparse->owner();
+			image = owner->vkImage();
+			format = owner->format();
+			edge = owner->width();
+			mips = owner->mipLevels();
+		} else {
 			return None;
 		}
 
-		return std::pair<nmpt<const engine::graphics::TextureView>, smr<engine::graphics::TextureResource>> { view, clone(texture) };
+		// the view is a lazily built cache on the texture, not its content
+		const auto view = std::bit_cast<VkImageView>(
+			viewOf(
+				const_cast<ptr<engine::graphics::TextureLikeObject>>(static_cast<ptr<const engine::graphics::TextureLikeObject>>(object))
+			)
+		);
+		if (view == nullptr) {
+			return None;
+		}
+
+		return Some(MaterialTexture { image, view, format, static_cast<u32>(edge), static_cast<u32>(mips), clone(texture) });
 	}
 }

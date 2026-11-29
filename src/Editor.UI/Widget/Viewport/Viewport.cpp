@@ -374,6 +374,10 @@ void Viewport::render(const ptr<ReflowCommandBuffer> cmd_) {
 	auto& mutSelf = const_cast<ref<this_type>>(*this);
 
 	if (viewHasChanged()) {
+		// the held image and semaphores belong to the old swapchain, which may die in rebuildView()
+		mutSelf._currentSwapChainImage = nullptr;
+		mutSelf._currentImageSignal = nullptr;
+		mutSelf._currentImageWaits.clear();
 		mutSelf.rebuildView();
 
 		/*

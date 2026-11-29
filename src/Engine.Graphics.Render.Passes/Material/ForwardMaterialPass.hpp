@@ -17,6 +17,8 @@ namespace hg::engine::render::graph {
 	// shortcut: one texture triple for the whole scene, owned by the caller; W16.1 resolves them per material through resource-table entries
 	struct MaterialTextures {
 		std::array<u64, 3uz> views;
+		/* bound where a view is 0, so a material without a texture never binds a null view; 0 skips the bind */
+		u64 fallback = 0uLL;
 	};
 
 	/** The legacy `brdf/brdf.vs.asl` with `brdf/brdf.fs.asl`, with position, uv and normal at vertex locations 0, 1 and 2. */
