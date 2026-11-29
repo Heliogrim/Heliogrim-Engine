@@ -595,8 +595,8 @@ namespace hg::test::gpu {
 				mustAdd(registry, make_uptr<SkyBlock>(skyEffect, sky.shape, &inputs, sceneColorFormat));
 				mustAdd(registry, 
 					make_uptr<BrdfIblBlock>(
-						makeBrdfLutEffect(reader_), BrdfLutPass::OnRecord {}, makeBrdfPrefilterEffect(reader_), makeBrdfIrradianceEffect(reader_),
-						BrdfCubePass::OnRecord {}, BrdfCubePass::OnRecord {}, sky.shape
+						makeBrdfLutEffect(reader_), [this] { ++iblRecords[0]; }, makeBrdfPrefilterEffect(reader_), makeBrdfIrradianceEffect(reader_),
+						[this] { ++iblRecords[1]; }, [this] { ++iblRecords[2]; }, sky.shape
 					)
 				);
 				mustAdd(registry, make_uptr<DirectionalShadowBlock>(shadowEffect, &inputs));
@@ -617,6 +617,8 @@ namespace hg::test::gpu {
 			HostBuffer shadows;
 			EffectRef effect;
 			SceneInputs inputs {};
+			/** Records of the lut, prefilter and irradiance passes. */
+			std::array<std::atomic<u32>, 3> iblRecords {};
 			BlockRegistry registry {};
 			ImportMap imports {};
 			FeatureSet features {};
@@ -710,6 +712,66 @@ namespace hg::test::gpu {
 		EXPECT_NEAR(centres[0][0], centres[1][1], 1e-2F);
 		EXPECT_NEAR(centres[0][1], centres[1][0], 1e-2F);
 		EXPECT_NEAR(centres[0][2], centres[1][2], 1e-2F);
+
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	TEST_F(SceneGpu, EndLeavesTargetSampled) {
+		ASSERT_TRUE(registry.add(make_uptr<ClearSceneColorBlock>()).has_value());
+		ASSERT_TRUE(registry.add(make_uptr<EndBlock>(sceneColorFormat)).has_value());
+		features.push_back(feature("sceneClear"));
+		features.push_back(feature("present"));
+
+		// frame 1 copies the target out of the state frame 0 left it in; a wrong resting layout is a validation error
+		const auto bytes = static_cast<u64>(sceneSide) * sceneSide * 8uLL;
+		const auto out = readImage(registry, ImportMap {}, "sceneColor", bytes, 2uL);
+		ASSERT_NE(out, nullptr);
+
+		const auto words = out->words();
+		EXPECT_EQ(words[0], 0x34003800uL);
+		EXPECT_EQ(words[1], 0x3C003A00uL);
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	TEST_F(SceneGpu, EndKeepsSceneWritersFromPruning) {
+		ASSERT_TRUE(registry.add(make_uptr<ClearSceneColorBlock>()).has_value());
+		ASSERT_TRUE(registry.add(make_uptr<EndBlock>(sceneColorFormat)).has_value());
+		features.push_back(feature("sceneClear"));
+		features.push_back(feature("present"));
+
+		// no readback block: only the end block's `present` contribution keeps `sceneClearColor` alive
+		GraphRenderer renderer { makeSceneShape(), registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+		ASSERT_TRUE(pump(renderer, 0uLL, ImportMap {}));
+		device()->vkDevice().waitIdle();
+		EXPECT_GT(renderer.persistentWritten(), 0uLL);
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	TEST_F(SceneGpu, SceneShapeRendersAllBlocks) {
+		const ShaderReader reader { readShader };
+		MaterialScene scene { device(), reader, math::fvec3 { 0.F, 0.F, 1.F } };
+		mustAdd(scene.registry, make_uptr<EndBlock>(sceneColorFormat));
+		features = scene.features;
+		features.push_back(feature("present"));
+
+		const auto bytes = static_cast<u64>(sceneSide) * sceneSide * 8uLL;
+		const auto out = readImage(scene.registry, scene.imports, "sceneColor", bytes, 3uL);
+		ASSERT_NE(out, nullptr);
+
+		// every frame rendered with no pass skipped (`pump`), so depth, sky, shadow and material recorded each frame; the IBL passes only once
+		for (auto i = 0uz; i < scene.iblRecords.size(); ++i) {
+			EXPECT_EQ(scene.iblRecords[i].load(), 1uL) << "ibl pass " << i;
+		}
+
+		const auto sky = skyOf(1.F);
+		const auto centre = centreOf(*out);
+		EXPECT_GT(std::abs(centre[0] - sky) + std::abs(centre[1] - sky) + std::abs(centre[2] - sky), 1e-2F);
+		EXPECT_GT(centre[0] + centre[1] + centre[2], 1e-2F);
+
+		const auto texels = reinterpret_cast<const u16*>(out->words().data());
+		for (auto c = 0uz; c < 3uz; ++c) {
+			EXPECT_NEAR(halfToFloat(texels[c]), sky, 1e-2F) << "corner channel " << c;
+		}
 
 		EXPECT_TRUE(validation().messages().empty());
 	}
