@@ -248,7 +248,7 @@ namespace AccelCompile {
 		EXPECT_EQ(sizeof(hg::engine::accel::PrimitiveTopology), 1uLL);
 		EXPECT_EQ(sizeof(FaceWinding), 1uLL);
 		EXPECT_EQ(sizeof(TextureFormat), 4uLL);
-		EXPECT_EQ(accelToolchainVersion, 1uL);
+		EXPECT_EQ(accelToolchainVersion, 2uL);
 	}
 
 	TEST(PipelineStateKey, KeyOfMatchesCompose) {
