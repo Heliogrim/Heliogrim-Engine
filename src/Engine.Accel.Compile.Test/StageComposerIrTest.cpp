@@ -34,7 +34,7 @@ namespace AccelCompile {
 			);
 			EXPECT_TRUE(parsed.has_value()) << (parsed.has_value() || parsed.error().empty() ? "" : parsed.error().front().message());
 
-			Intermediate result {};
+			auto result = Intermediate {};
 			if (parsed.has_value()) {
 				result.ir = make_smr<const Module>(new Module { std::move(parsed).value() });
 			}
@@ -56,14 +56,14 @@ namespace AccelCompile {
 			"}\n";
 
 		[[nodiscard]] EffectProfile profileOf(StringView source_ = profileSource) {
-			EffectProfile profile {};
+			auto profile = EffectProfile {};
 			profile._name = "Test";
 			profile._modules.emplace_back(intermediateOf(source_, EntryKind::eFragment));
 			return profile;
 		}
 
 		[[nodiscard]] std::string disassembly(ref<const StageDerivat> derivat_) {
-			std::string text {};
+			auto text = std::string {};
 			EXPECT_TRUE(
 				spvtools::SpirvTools { SPV_ENV_VULKAN_1_3 }.Disassemble(
 					derivat_.getIntermediate()->spirv,
@@ -77,8 +77,8 @@ namespace AccelCompile {
 		/* every `Offset` member decoration, in order */
 		[[nodiscard]] Vector<u32> memberOffsets(ref<const StageDerivat> derivat_) {
 			const auto text = disassembly(derivat_);
-			const std::regex pattern { R"(OpMemberDecorate %\S+ \d+ Offset (\d+)\n)" };
-			Vector<u32> offsets {};
+			const auto pattern = std::regex { R"(OpMemberDecorate %\S+ \d+ Offset (\d+)\n)" };
+			auto offsets = Vector<u32> {};
 			for (auto it = std::sregex_iterator(text.begin(), text.end(), pattern); it != std::sregex_iterator {}; ++it) {
 				offsets.emplace_back(static_cast<u32>(std::stoul((*it)[1].str())));
 			}
@@ -95,7 +95,7 @@ namespace AccelCompile {
 			const auto literal = [&](size_t at_) { return String { reinterpret_cast<const char*>(words.data() + at_) }; };
 			DenseMap<u32, u32> storage {};
 			Vector<std::pair<u32, u32>> locations {};
-			String text {};
+			auto text = String {};
 			for (auto at = 5uz; at < words.size(); at += words[at] >> 16u) {
 				switch (words[at] & 0xFFFFu) {
 					case 5u: text += literal(at + 2uz) + "\n";
@@ -127,7 +127,7 @@ namespace AccelCompile {
 			ref<VariantCache> cache_,
 			smr<const ResolvedPipeline>* pipeline_ = nullptr
 		) {
-			PipelineLayoutCache layouts {};
+			auto layouts = PipelineLayoutCache {};
 			const std::array<const Intermediate*, 1> stages { &stage_ };
 			const std::array<StageFlagBits, 1> flags { flags_ };
 			auto composed = composePipelineIr(stages, flags, profile_, spec_, cache_, layouts, pipeline_);
@@ -140,7 +140,7 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, UsesProfileModuleBodiesInsteadOfTextConcat) {
-		VariantCache cache {};
+		auto cache = VariantCache {};
 		const auto stage = intermediateOf(stageSource, EntryKind::eFragment);
 
 		auto derivat = composeStageIr(stage, profileOf(), TestSpecification { {} }, StageFlagBits::eFragment, cache);
@@ -150,7 +150,7 @@ namespace AccelCompile {
 		const auto text = textOf(**derivat);
 		const auto spirv = disassembly(**derivat);
 		// Tint's body from the profile loads camera.tint (member 0) and main calls Tint
-		std::smatch chain {};
+		auto chain = std::smatch {};
 		ASSERT_TRUE(std::regex_search(spirv, chain, std::regex { R"((%\S+) = OpAccessChain %\S+ %camera %\w+_0\n)" })) << spirv;
 		EXPECT_TRUE(spirv.contains("OpLoad %v4float " + chain[1].str() + "\n")) << spirv;
 		EXPECT_TRUE(std::regex_search(spirv, std::regex { R"(= OpFunctionCall %v4float %Tint\n)" })) << spirv;
@@ -162,7 +162,7 @@ namespace AccelCompile {
 		constexpr auto library = "fn Lib() { position = f32vec4(0.0); }\n";
 		constexpr auto main = "@output (mode = forward, id = \"color\") f32vec4 color;\nfn main() { color = f32vec4(0.0); }\n";
 
-		VariantCache cache {};
+		auto cache = VariantCache {};
 		const auto fragment = composeStageIr(
 			intermediateOf(main, EntryKind::eFragment),
 			profileOf(library),
@@ -192,13 +192,13 @@ namespace AccelCompile {
 		mod.warnings.emplace_back(Diagnostic::warning(hg::engine::accel::lang::codes::asl("toggle-override"), "synthetic warning"));
 		stage.ir = make_smr<const Module>(new Module { std::move(mod) });
 
-		VariantCache cache {};
+		auto cache = VariantCache {};
 		const auto derivat = composeStageIr(stage, EffectProfile {}, TestSpecification { {} }, StageFlagBits::eFragment, cache);
 		EXPECT_TRUE(derivat.has_value());
 	}
 
 	TEST(StageIrTest, TargetSymbolsSliceOutputs) {
-		VariantCache cache {};
+		auto cache = VariantCache {};
 		const auto stage = intermediateOf(stageSource, EntryKind::eFragment);
 
 		auto all = composeStageIr(stage, profileOf(), TestSpecification { {} }, StageFlagBits::eFragment, cache);
@@ -228,10 +228,10 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, SecondComposeHitsCache) {
-		VariantCache cache {};
+		auto cache = VariantCache {};
 		const auto stage = intermediateOf(stageSource, EntryKind::eFragment);
 		const auto profile = profileOf();
-		const TestSpecification spec { {} };
+		const auto spec = TestSpecification { {} };
 
 		const auto first = resolveStageIr(stage, profile, spec, StageFlagBits::eFragment, cache);
 		const auto second = resolveStageIr(stage, profile, spec, StageFlagBits::eFragment, cache);
@@ -289,7 +289,7 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, ContractFailureReturnsDiagnostics) {
-		VariantCache cache {};
+		auto cache = VariantCache {};
 		const auto stage = intermediateOf(
 			"@input (mode = bind, id = \"noclass\") block noclass { f32 a; };\n"
 			"@output (mode = forward, id = \"color\") f32vec4 color;\n"
@@ -305,10 +305,10 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, PushConstantSizeComesFromLayout) {
-		VariantCache cache {};
+		auto cache = VariantCache {};
 		const auto stage = intermediateOf(stageSource, EntryKind::eFragment);
 		const auto profile = profileOf();
-		const TestSpecification spec { {} };
+		const auto spec = TestSpecification { {} };
 
 		smr<const ResolvedPipeline> pipeline {};
 		const auto derivat = composeStageIr(stage, profile, spec, StageFlagBits::eFragment, cache, &pipeline);
@@ -334,8 +334,8 @@ namespace AccelCompile {
 
 	namespace {
 		[[nodiscard]] String fragmentUsing(StringView ids_) {
-			String source {};
-			String sum { "f32vec4(0.0)" };
+			auto source = String {};
+			auto sum = String { "f32vec4(0.0)" };
 			for (const auto id : ids_) {
 				const String name(1uLL, id);
 				source += "@input (mode = bind, id = \"" + name + "\", class = uniform) block " + name +
@@ -362,7 +362,7 @@ namespace AccelCompile {
 			const std::array<const Intermediate*, 2> stages { &vertex, &fragment };
 			const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
 
-			Composed result {};
+			auto result = Composed {};
 			auto composed = composePipelineIr(
 				stages,
 				flags,
@@ -391,7 +391,7 @@ namespace AccelCompile {
 			ref<VariantCache> cache_,
 			ref<PipelineLayoutCache> layouts_
 		) {
-			SimpleEffectSpecification spec {};
+			auto spec = SimpleEffectSpecification {};
 			spec.setStageContract(std::move(contract_));
 			return composePipelineIr(stages_, flags_, EffectProfile {}, spec, cache_, layouts_);
 		}
@@ -402,8 +402,8 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, PassContractClassMismatchHasBothLocations) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		const auto fragment = intermediateOf(fragmentUsing("u"), EntryKind::eFragment);
 		const std::array<const Intermediate*, 1> stages { &fragment };
 		const std::array<StageFlagBits, 1> flags { StageFlagBits::eFragment };
@@ -427,8 +427,8 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, PassContractMissingOutputFails) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		const auto fragment = intermediateOf(fragmentUsing(""), EntryKind::eFragment);
 		const std::array<const Intermediate*, 1> stages { &fragment };
 		const std::array<StageFlagBits, 1> flags { StageFlagBits::eFragment };
@@ -445,8 +445,8 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, PassContractRequiresOnlyExportStage) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		const auto vertex = intermediateOf(fragmentUsing(""), EntryKind::eVertex);
 		const auto fragment = intermediateOf(
 			"@output (mode = forward, id = \"normal\") f32vec4 normal;\nfn main() { normal = f32vec4(0.0); }\n",
@@ -466,8 +466,8 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, PassContractRequiredOutputSurvivesTargetSlice) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		const auto fragment = intermediateOf(
 			"@output (mode = forward, id = \"color\") f32vec4 color;\n@output (mode = forward, id = \"normal\") f32vec4 normal;\n"
 			"fn main() { color = f32vec4(0.0); normal = f32vec4(1.0); }\n",
@@ -480,7 +480,7 @@ namespace AccelCompile {
 		symbol->symbolName = "color";
 		Vector<smr<const Symbol>> targets {};
 		targets.emplace_back(std::move(symbol).into<const Symbol>());
-		SimpleEffectSpecification spec { std::move(targets) };
+		auto spec = SimpleEffectSpecification { std::move(targets) };
 		spec.setStageContract(StageContract { .provides = {}, .requires_ = { declared("normal") } });
 
 		const auto composed = composePipelineIr(stages, flags, EffectProfile {}, spec, cache, layouts);
@@ -489,8 +489,8 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, PassContractLeavesUnnamedBindingsSelfProvided) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		const auto fragment = intermediateOf(fragmentUsing("um"), EntryKind::eFragment);
 		const std::array<const Intermediate*, 1> stages { &fragment };
 		const std::array<StageFlagBits, 1> flags { StageFlagBits::eFragment };
@@ -506,8 +506,8 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, PassContractIsPartOfTheKey) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		const auto fragment = intermediateOf(fragmentUsing("u"), EntryKind::eFragment);
 		const std::array<const Intermediate*, 1> stages { &fragment };
 		const std::array<StageFlagBits, 1> flags { StageFlagBits::eFragment };
@@ -540,9 +540,9 @@ namespace AccelCompile {
 		EXPECT_EQ(keyOf(typed.error()), "contract-type-mismatch");
 
 		/* where the pass declared an entry is not: the same contract on another line hits the cached variant */
-		SimpleEffectSpecification first {};
+		auto first = SimpleEffectSpecification {};
 		first.setStageContract(uniform());
-		SimpleEffectSpecification second {};
+		auto second = SimpleEffectSpecification {};
 		second.setStageContract(StageContract { .provides = { declared("u", BindClass::eUniformBuffer) }, .requires_ = {} });
 		const auto a = resolveStageIr(fragment, EffectProfile {}, first, StageFlagBits::eFragment, cache);
 		const auto b = resolveStageIr(fragment, EffectProfile {}, second, StageFlagBits::eFragment, cache);
@@ -551,8 +551,8 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, DifferentIdsInStagesGetDistinctSlots) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		const auto composed = composeUsing("a", "b", cache, layouts);
 		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
 
@@ -567,8 +567,8 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, StageWithoutPrefixOfPipelineBindingsLaysOut) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 
 		/* vertex {b} is not a prefix of the union {a, b} */
 		const auto composed = composeUsing("b", "ab", cache, layouts);
@@ -583,8 +583,8 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, VertexAndFragmentWithInterleavedBindingsLayOut) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 
 		/* camera = c, model = m, lights = l, textures = t: union c, l, m, t; the vertex stage skips l */
 		const auto composed = composeUsing("cm", "clt", cache, layouts);
@@ -613,8 +613,8 @@ namespace AccelCompile {
 			EntryKind::eFragment
 		);
 
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		const std::array<const Intermediate*, 2> stages { &vertex, &fragment };
 		const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
 		const auto composed = composePipelineIr(stages, flags, EffectProfile {}, TestSpecification { {} }, cache, layouts);
@@ -623,7 +623,7 @@ namespace AccelCompile {
 		EXPECT_TRUE(message.contains("'uv'") && message.contains("f32vec2") && message.contains("f32vec3")) << message;
 
 		/* same stages with a legacy text stage between them (follows = false): no chain check across the gap */
-		PipelineLayoutCache gapLayouts {};
+		auto gapLayouts = PipelineLayoutCache {};
 		const std::array<u8, 2> follows { 1u, 0u };
 		const auto gap = composePipelineIr(
 			stages,
@@ -652,8 +652,8 @@ namespace AccelCompile {
 			EntryKind::eFragment
 		);
 
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		const std::array<const Intermediate*, 2> stages { &vertex, &fragment };
 		const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
 		const auto composed = composePipelineIr(stages, flags, EffectProfile {}, TestSpecification { {} }, cache, layouts);
@@ -683,16 +683,16 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, EmptyStageListIsAnError) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		const auto composed = composePipelineIr({}, {}, EffectProfile {}, TestSpecification { {} }, cache, layouts);
 		ASSERT_FALSE(composed.has_value());
 		EXPECT_EQ(composed.error().front().severity(), Severity::eError);
 	}
 
 	TEST(StageIrTest, SharedCameraAcrossStagesComposes) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 
 		/* alone, b would be binding 0 in the fragment stage; the pipeline gives it one slot in both */
 		const auto composed = composeUsing("ab", "b", cache, layouts);
@@ -714,8 +714,8 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, SecondPipelineComposeHitsLayoutCache) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 
 		const auto first = composeUsing("ab", "b", cache, layouts);
 		const auto second = composeUsing("ab", "b", cache, layouts);
@@ -733,12 +733,12 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, PipelineHitResolvesNoStage) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		const auto first = composeUsing("ab", "b", cache, layouts);
 		ASSERT_TRUE(first.has_value());
 
-		VariantCache untouched {};
+		auto untouched = VariantCache {};
 		const auto second = composeUsing("ab", "b", untouched, layouts);
 		ASSERT_TRUE(second.has_value());
 		EXPECT_EQ(first->pipeline.get(), second->pipeline.get());
@@ -749,7 +749,7 @@ namespace AccelCompile {
 
 	TEST(StageIrTest, DistinctPushIdsPublishTheirOffset) {
 		const auto pushStage = [](StringView id_, EntryKind entry_) {
-			const String id { id_ };
+			const auto id = String { id_ };
 			return intermediateOf(
 				"@input (mode = bind, id = \"" + id + "\", class = push) block " + id + " { u32 v; };\n"
 				"@output (mode = forward, id = \"color\") f32vec4 color;\n"
@@ -762,8 +762,8 @@ namespace AccelCompile {
 		const std::array<const Intermediate*, 2> stages { &vertex, &fragment };
 		const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
 
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		smr<const ResolvedPipeline> pipeline {};
 		auto derivats = composePipelineIr(stages, flags, EffectProfile {}, TestSpecification { {} }, cache, layouts, &pipeline);
 		ASSERT_TRUE(derivats.has_value()) << derivats.error().front().message();
@@ -781,16 +781,16 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, TargetSymbolsOnlySliceTheExportStage) {
-		VariantCache cache {};
+		auto cache = VariantCache {};
 		const auto vertex = intermediateOf(
 			"@output (mode = forward, id = \"uv\") f32vec2 uv;\n"
 			"fn main() { uv = f32vec2(0.0, 1.0); }\n",
 			EntryKind::eVertex
 		);
 		const auto fragment = intermediateOf(stageSource, EntryKind::eFragment);
-		const TestSpecification spec { { "color" } };
+		const auto spec = TestSpecification { { "color" } };
 		const auto profile = profileOf();
-		PipelineLayoutCache layouts {};
+		auto layouts = PipelineLayoutCache {};
 
 		/* the export stage is the last one: the vertex stage keeps its varying although the target names a fragment output */
 		const std::array<const Intermediate*, 2> stages { &vertex, &fragment };
@@ -864,7 +864,7 @@ namespace AccelCompile {
 			const std::array<const Intermediate*, 2> stages { &vertex, &fragment };
 			const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
 
-			Composed result {};
+			auto result = Composed {};
 			auto composed = composePipelineIr(stages, flags, EffectProfile {}, TestSpecification { {} }, cache_, layouts_, &result.pipeline);
 			if (not composed.has_value()) {
 				return std::unexpected(std::move(composed).error());
@@ -876,8 +876,8 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, VertexFormatSuppliedByStageWinsOverShaderType) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		const auto composed = composeVertexAndStorage(cache, layouts);
 		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
 
@@ -895,8 +895,8 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, ArtifactLayoutMatchesBindLayoutAndKeepsWrittenStorageType) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		const auto composed = composeVertexAndStorage(cache, layouts);
 		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
 
@@ -905,7 +905,7 @@ namespace AccelCompile {
 		ASSERT_TRUE(artifact.has_value()) << artifact.error().front().message();
 
 		/* oracle: one set, `u` (uniform) then `o` (written storage buffer) */
-		const Vector<LayoutRecordEntry> expected {
+		const auto expected = Vector<LayoutRecordEntry> {
 			{ "u", 0uL, 0uL, BindType::eUniformBuffer },
 			{ "o", 0uL, 1uL, BindType::eStorageBuffer }
 		};
@@ -920,8 +920,8 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, ArtifactVertexInputIsTheExpectedRecord) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		const auto composed = composeVertexAndStorage(cache, layouts);
 		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
 
@@ -942,9 +942,25 @@ namespace AccelCompile {
 		EXPECT_EQ(artifact->vertexInput.stride, static_cast<u32>(sizeof(engine::graphics::uivertex)));
 	}
 
+	TEST(StageIrTest, ArtifactCarriesTheVertexLocationAndOffset) {
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
+		const auto composed = composeVertexAndStorage(cache, layouts, 12L);
+		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
+
+		const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
+		const auto artifact = artifactOf(*composed->pipeline, flags);
+		ASSERT_TRUE(artifact.has_value()) << artifact.error().front().message();
+
+		ASSERT_EQ(artifact->vertexInput.attributes.size(), 2uLL);
+		EXPECT_EQ(artifact->vertexInput.attributes[0].id, "vertex-color");
+		EXPECT_EQ(artifact->vertexInput.attributes[0].location, 0uL);
+		EXPECT_EQ(artifact->vertexInput.attributes[0].offset, 12uL);
+	}
+
 	TEST(StageIrTest, ArtifactRejectsFlagsThatDisagreeWithTheInterfaces) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		const auto composed = composeVertexAndStorage(cache, layouts);
 		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
 
@@ -955,8 +971,8 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, ArtifactRejectsVertexInputWithoutOffset) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		const auto composed = composeVertexAndStorage(cache, layouts);
 		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
 
@@ -970,8 +986,8 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, ArtifactRejectsAnOutOfBoundsVertexOffset) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		const auto composed = composeVertexAndStorage(cache, layouts, 100000L);
 		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
 
@@ -997,8 +1013,8 @@ namespace AccelCompile {
 		const std::array<const Intermediate*, 2> stages { &vertex, &fragment };
 		const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
 
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		smr<const ResolvedPipeline> pipeline {};
 		auto derivats = composePipelineIr(stages, flags, EffectProfile {}, TestSpecification { {} }, cache, layouts, &pipeline);
 		ASSERT_TRUE(derivats.has_value()) << derivats.error().front().message();
@@ -1016,12 +1032,12 @@ namespace AccelCompile {
 		ASSERT_EQ(artifact->specConstants.size(), 1uLL);
 		EXPECT_EQ(artifact->specConstants.front(), (SpecConstantRecord { "quality", 0uL }));
 
-		PipelineKey key {};
+		auto key = PipelineKey {};
 		key.stages.push_back({ 1uLL, 2uLL, 3uLL });
 		key.stages.push_back({ 2uLL, 0uLL, 0uLL });
 		key.follows = 1uLL;
 
-		ArtifactStore store {};
+		auto store = ArtifactStore {};
 		store.insert(key, PipelineArtifact { *artifact });
 		const auto loaded = ArtifactStore::load(store.serialize(), currentFingerprint());
 		const auto found = loaded.find(key);
@@ -1046,8 +1062,8 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, ProducedArtifactPassesTheStoreLoader) {
-		VariantCache cache {};
-		PipelineLayoutCache layouts {};
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
 		const auto composed = composeVertexAndStorage(cache, layouts);
 		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
 
@@ -1055,12 +1071,12 @@ namespace AccelCompile {
 		auto artifact = artifactOf(*composed->pipeline, flags);
 		ASSERT_TRUE(artifact.has_value()) << artifact.error().front().message();
 
-		PipelineKey key {};
+		auto key = PipelineKey {};
 		key.stages.push_back({ 1uLL, 2uLL, 3uLL });
 		key.stages.push_back({ 2uLL, 0uLL, 0uLL });
 		key.follows = 1uLL;
 
-		ArtifactStore store {};
+		auto store = ArtifactStore {};
 		store.insert(key, PipelineArtifact { *artifact });
 		const auto loaded = ArtifactStore::load(store.serialize(), currentFingerprint());
 		ASSERT_EQ(loaded.size(), 1uz);
@@ -1081,7 +1097,7 @@ namespace AccelCompile {
 			return stage;
 		};
 
-		const AccelerationEffect effect {
+		const auto effect = AccelerationEffect {
 			Guid {},
 			"Test",
 			Vector<smr<Stage>> { stageOf(StageFlagBits::eVertex, EntryKind::eVertex), stageOf(StageFlagBits::eFragment, EntryKind::eFragment) }
@@ -1103,11 +1119,11 @@ namespace AccelCompile {
 		/* the legacy path logs, and the gate's logger is not up outside the engine */
 		Logger::destroy();
 		Logger::setup();
-		const StageComposer composer {};
+		const auto composer = StageComposer {};
 		const smr<const EffectProfile> profile {};
 		const smr<const EffectSpecification> spec {};
 
-		smr<AccelerationPipeline> empty = make_smr<Pipe>(make_smr<AccelerationEffect>(Guid {}, "Empty", Vector<smr<Stage>> {}));
+		auto empty = smr<AccelerationPipeline> { make_smr<Pipe>(make_smr<AccelerationEffect>(Guid {}, "Empty", Vector<smr<Stage>> {})) };
 		EXPECT_FALSE(composer.compose(profile, spec, empty, Tier::eBuild).has_value());
 
 		/* a stage without an ir intermediate is a legacy text stage */
