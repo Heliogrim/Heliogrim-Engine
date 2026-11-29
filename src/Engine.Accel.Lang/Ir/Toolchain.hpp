@@ -6,5 +6,5 @@ import Engine.Common;
 
 namespace hg::engine::accel::lang::ir {
 	/** Bump when the emitter, layout pass, Build-tier recipe or any enum written into a key changes. */
-	constexpr u32 accelToolchainVersion = 1uL;
+	constexpr u32 accelToolchainVersion = 2uL;
 }

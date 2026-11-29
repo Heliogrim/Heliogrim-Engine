@@ -7,7 +7,7 @@ import std;
 
 namespace hg::engine::accel {
 	/** Bump when the payload layout of any cache file changes. */
-	constexpr u32 cacheFormatVersion = 3uL;
+	constexpr u32 cacheFormatVersion = 4uL;
 
 	struct ToolchainFingerprint {
 		u32 accel = 0uL;
