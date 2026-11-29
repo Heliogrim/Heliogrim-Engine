@@ -5,6 +5,7 @@
 #include <Engine.Graphics/vkinc.hpp>
 
 #include "../Harness/ExecutorGpu.hpp"
+#include "../Harness/FlatImage.hpp"
 #include "../Harness/GpuTest.hpp"
 #include "../Harness/HostBuffer.hpp"
 
@@ -1612,6 +1613,145 @@ TEST_F(ExecutorGpu, BodySamplesGraphImage) {
 
 	executor.retire(0uL, timeline);
 	EXPECT_TRUE(validation().messages().empty());
+}
+
+TEST_F(ExecutorGpu, BodySamplesExternalMaterialImage) {
+	Declaration decl {};
+	BlockBuilder builder { decl };
+	const auto dest = builder.resource("dest", squareImage(), Lifetime::eTransient, Unwritten::eClear);
+	builder.pass<NoBody>("sample").kind(PassKind::eCompute).writes(dest, Access::eStorageWrite);
+	const auto staging = builder.resource("staging", BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = side * side * 4uLL } }, Lifetime::eTransient, Unwritten::eClear);
+	builder.pass<NoBody>("copy").kind(PassKind::eTransfer).reads(dest, Access::eTransferSrc).writes(staging, Access::eTransferDst);
+	builder.pass<NoBody>("readback").kind(PassKind::eTransfer).reads(staging, Access::eTransferSrc);
+	auto compiled = compile(std::move(decl));
+	ASSERT_EQ(compiled->passes().size(), 3uz);
+
+	DeviceBlockSource blockSource { device() };
+	ResourcePool pool { blockSource };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+	FlatImage material { device(), { 0.25F, 0.5F, 0.75F, 1.F } };
+	const auto stagingBuffer = state.resource(staging)->buffer;
+
+	const auto bindings = std::array {
+		vk::DescriptorSetLayoutBinding { 0uL, vk::DescriptorType::eSampledImage, 1uL, vk::ShaderStageFlagBits::eCompute },
+		vk::DescriptorSetLayoutBinding { 1uL, vk::DescriptorType::eSampler, 1uL, vk::ShaderStageFlagBits::eCompute },
+		vk::DescriptorSetLayoutBinding { 2uL, vk::DescriptorType::eStorageImage, 1uL, vk::ShaderStageFlagBits::eCompute }
+	};
+	const auto types = std::array { BindType::eTexture, BindType::eTextureSampler, BindType::eStorageImage };
+	const auto names = std::array<const char*, 3> { "mat-static-0", "smp", "outImg" };
+	BoundCompute rig { device()->vkDevice(), sampleSpirv, bindings, 0u, types, names };
+
+	HostBuffer out { device(), side * side * 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+	const auto id = [](const char* n_) { return engine::accel::lang::SymbolId::from(StringView { n_ }); };
+
+	LambdaBody sampleBody {
+		[&](ref<PassContext> c_) {
+			auto& cmd = c_.commands();
+			cmd.bindComputePipeline(rig.handle());
+			cmd.bindMaterialImage(id("mat-static-0"), material.view());
+			cmd.bindSampler(id("smp"), engine::graphics::SamplerDesc {});
+			cmd.bindImage(id("outImg"), whole(dest));
+			cmd.dispatch(side / 4uL, side / 4uL, 1uL);
+		}
+	};
+	LambdaBody copyBody { [&](ref<PassContext> c_) { c_.commands().copy(whole(dest), staging, side, side, 1uL); } };
+	LambdaBody readbackBody { [&](ref<PassContext> c_) { storeBufferReadback(c_, stagingBuffer, out.buffer.buffer); } };
+
+	const auto all = std::array<ptr<PassBody>, 3> { &sampleBody, &copyBody, &readbackBody };
+	std::array<ptr<PassBody>, 3> bodies {};
+	for (auto i = 0uz; i < 3uz; ++i) { bodies[i] = all[compiled->passes()[i].index]; }
+
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+	const std::array<nmpt<const engine::accel::AccelerationPipeline>, 3> pipelines { rig.pipeline(), nullptr, nullptr };
+	std::array<nmpt<const engine::accel::AccelerationPipeline>, 3> ordered {};
+	for (auto i = 0uz; i < 3uz; ++i) { ordered[i] = pipelines[compiled->passes()[i].index]; }
+
+	const auto outcome = runFrame(executor, *compiled, state, timeline, {}, bodies, {}, ordered);
+	EXPECT_TRUE(outcome.finished);
+	EXPECT_FALSE(outcome.threw);
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+	ASSERT_TRUE(outcome.finished);
+
+	const auto words = out.words();
+	const std::array<u32, 4> expected { 64uL, 128uL, 191uL, 255uL };
+	for (auto i = 0uz; i < static_cast<size_t>(side) * side; ++i) {
+		for (auto ch = 0uz; ch < 4uz; ++ch) {
+			const auto got = (words[i] >> (8uL * ch)) & 0xFFuL;
+			ASSERT_LE(got > expected[ch] ? got - expected[ch] : expected[ch] - got, 1uL) << "pixel " << i << " channel " << ch;
+		}
+	}
+
+	executor.retire(0uL, timeline);
+	EXPECT_TRUE(validation().messages().empty());
+}
+
+TEST_F(ExecutorGpu, ExternalImageOnStorageSlotThrows) {
+	Declaration decl {};
+	BlockBuilder builder { decl };
+	const auto dest = builder.resource("dest", squareImage(), Lifetime::eTransient, Unwritten::eClear);
+	builder.pass<NoBody>("sample").kind(PassKind::eCompute).writes(dest, Access::eStorageWrite);
+	const auto staging = builder.resource("staging", BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = side * side * 4uLL } }, Lifetime::eTransient, Unwritten::eClear);
+	builder.pass<NoBody>("copy").kind(PassKind::eTransfer).reads(dest, Access::eTransferSrc).writes(staging, Access::eTransferDst);
+	builder.pass<NoBody>("readback").kind(PassKind::eTransfer).reads(staging, Access::eTransferSrc);
+	auto compiled = compile(std::move(decl));
+	ASSERT_EQ(compiled->passes().size(), 3uz);
+
+	DeviceBlockSource blockSource { device() };
+	ResourcePool pool { blockSource };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+	FlatImage material { device(), { 0.25F, 0.5F, 0.75F, 1.F } };
+	const auto stagingBuffer = state.resource(staging)->buffer;
+
+	const auto bindings = std::array {
+		vk::DescriptorSetLayoutBinding { 0uL, vk::DescriptorType::eSampledImage, 1uL, vk::ShaderStageFlagBits::eCompute },
+		vk::DescriptorSetLayoutBinding { 1uL, vk::DescriptorType::eSampler, 1uL, vk::ShaderStageFlagBits::eCompute },
+		vk::DescriptorSetLayoutBinding { 2uL, vk::DescriptorType::eStorageImage, 1uL, vk::ShaderStageFlagBits::eCompute }
+	};
+	const auto types = std::array { BindType::eTexture, BindType::eTextureSampler, BindType::eStorageImage };
+	const auto names = std::array<const char*, 3> { "mat-static-0", "smp", "outImg" };
+	BoundCompute rig { device()->vkDevice(), sampleSpirv, bindings, 0u, types, names };
+
+	HostBuffer out { device(), side * side * 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+	const auto id = [](const char* n_) { return engine::accel::lang::SymbolId::from(StringView { n_ }); };
+
+	LambdaBody sampleBody {
+		[&](ref<PassContext> c_) {
+			auto& cmd = c_.commands();
+			cmd.bindComputePipeline(rig.handle());
+			cmd.bindMaterialImage(id("mat-static-0"), material.view());
+			cmd.bindSampler(id("smp"), engine::graphics::SamplerDesc {});
+			// a storage slot is not a material entry: the translator must reject the external image
+			cmd.bindMaterialImage(id("outImg"), material.view());
+			cmd.dispatch(side / 4uL, side / 4uL, 1uL);
+		}
+	};
+	LambdaBody copyBody { [&](ref<PassContext> c_) { c_.commands().copy(whole(dest), staging, side, side, 1uL); } };
+	LambdaBody readbackBody { [&](ref<PassContext> c_) { storeBufferReadback(c_, stagingBuffer, out.buffer.buffer); } };
+
+	const auto all = std::array<ptr<PassBody>, 3> { &sampleBody, &copyBody, &readbackBody };
+	std::array<ptr<PassBody>, 3> bodies {};
+	for (auto i = 0uz; i < 3uz; ++i) { bodies[i] = all[compiled->passes()[i].index]; }
+
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+	const std::array<nmpt<const engine::accel::AccelerationPipeline>, 3> pipelines { rig.pipeline(), nullptr, nullptr };
+	std::array<nmpt<const engine::accel::AccelerationPipeline>, 3> ordered {};
+	for (auto i = 0uz; i < 3uz; ++i) { ordered[i] = pipelines[compiled->passes()[i].index]; }
+
+	const auto outcome = runFrame(executor, *compiled, state, timeline, {}, bodies, {}, ordered);
+	EXPECT_TRUE(outcome.finished);
+	EXPECT_TRUE(outcome.threw);
+	executor.retire(0uL, timeline);
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
 }
 
 TEST_F(ExecutorGpu, BodySamplesPrefilledImage) {

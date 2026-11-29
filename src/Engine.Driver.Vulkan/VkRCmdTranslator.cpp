@@ -512,6 +512,10 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindImageRCmd& 
 	state_.bind(cmd_.symbolId.value, cmd_.view);
 }
 
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindMaterialImageRCmd& cmd_) {
+	state_.bind(cmd_.symbolId.value, VkExternalImage { cmd_.nativeView });
+}
+
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindBufferRCmd& cmd_) {
 	state_.bind(cmd_.symbolId.value, VkBufferRange { state_.v2->resolver.buffer(cmd_.buffer), cmd_.offset, cmd_.size, cmd_.buffer });
 }
@@ -614,9 +618,18 @@ void VkRCmdTranslator::flush(ref<VkState> state_) {
 				case eTexture:
 				case eStorageImage: {
 					const auto* view = std::get_if<engine::render::graph::ResourceView>(found);
-					if (view == nullptr) { throw std::runtime_error(std::format("Symbol {:#x} is not bound to an image.", id)); }
+					const auto* external = std::get_if<VkExternalImage>(found);
+					if (view == nullptr && external == nullptr) { throw std::runtime_error(std::format("Symbol {:#x} is not bound to an image.", id)); }
+
+					// shortcut: BindElement carries no BindClass, so any texture slot takes an external image; check the material class once it does (W16.1).
+					if (external != nullptr && element.type != eTexture) {
+						throw std::runtime_error(
+							std::format("Symbol {} ({:#x}) in pass '{}' is not a material texture; only sampled entries take an external image.", element.id, id, target.passName)
+						);
+					}
+
 					writer.image(
-						set, at, target.resolver.view(*view),
+						set, at, view != nullptr ? target.resolver.view(*view) : reinterpret_cast<VkImageView>(external->native),
 						element.type == eTexture ? ::vk::ImageLayout::eShaderReadOnlyOptimal : ::vk::ImageLayout::eGeneral,
 						element.type == eTexture ? ::vk::DescriptorType::eSampledImage : ::vk::DescriptorType::eStorageImage
 					);

@@ -50,6 +50,7 @@ namespace hg::engine::render::cmd {
 		LambdaRCmd,
 		AttachResourceRCmd,
 		BindImageRCmd,
+		BindMaterialImageRCmd,
 		BindBufferRCmd,
 		BindSamplerRCmd,
 		BindUniformDataRCmd,
