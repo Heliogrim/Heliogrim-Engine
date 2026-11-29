@@ -290,6 +290,23 @@ namespace hg::test::gpu {
 			ASSERT_EQ(words[pixel * 2uz + 0uz], 0x34003800uL) << "pixel " << pixel;
 			ASSERT_EQ(words[pixel * 2uz + 1uz], 0x3C003A00uL) << "pixel " << pixel;
 		}
+
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	TEST_F(SceneGpu, DepthClearsToOne) {
+		ASSERT_TRUE(registry.add(make_uptr<render::graph::DepthBlock>(sceneColorFormat)).has_value());
+		features.push_back(feature("sceneDepth"));
+
+		const auto bytes = static_cast<u64>(sceneSide) * sceneSide * 4uLL;
+		const auto out = readImage(registry, ImportMap {}, "sceneDepth", bytes, 2uL);
+		ASSERT_NE(out, nullptr);
+
+		const auto words = out->words();
+		for (auto pixel = 0uz; pixel < static_cast<size_t>(sceneSide) * sceneSide; ++pixel) {
+			ASSERT_EQ(words[pixel], std::bit_cast<u32>(1.F)) << "pixel " << pixel;
+		}
+
 		EXPECT_TRUE(validation().messages().empty());
 	}
 }
