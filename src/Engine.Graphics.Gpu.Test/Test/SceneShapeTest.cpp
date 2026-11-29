@@ -148,15 +148,18 @@ namespace hg::test::gpu {
 		/** A unit cube (8 corners, 36 indices) and one identity instance in host visible buffers. */
 		struct UnitCube {
 			UnitCube(ref<const sptr<graphics::Device>> device_) :
-				vertices(device_, 8uLL * 3uLL * sizeof(float), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT),
+				vertices(device_, 8uLL * sizeof(graphics::vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT),
 				indices(device_, 36uLL * sizeof(u32), VK_BUFFER_USAGE_INDEX_BUFFER_BIT),
 				instances(device_, 16uLL * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) {
-				const auto corners = vertices.words();
-				for (auto i = 0uz; i < 8uz; ++i) {
-					corners[i * 3uz + 0uz] = std::bit_cast<u32>((i & 1uz) != 0uz ? 0.5F : -0.5F);
-					corners[i * 3uz + 1uz] = std::bit_cast<u32>((i & 2uz) != 0uz ? 0.5F : -0.5F);
-					corners[i * 3uz + 2uz] = std::bit_cast<u32>((i & 4uz) != 0uz ? 0.5F : -0.5F);
+				// the pipeline fetches with the engine's vertex stride (StageIr.cpp), not the view's
+				std::array<graphics::vertex, 8> corners {};
+				for (auto i = 0uz; i < corners.size(); ++i) {
+					corners[i].position = math::vec3 {
+						(i & 1uz) != 0uz ? 0.5F : -0.5F, (i & 2uz) != 0uz ? 0.5F : -0.5F, (i & 4uz) != 0uz ? 0.5F : -0.5F
+					};
 				}
+
+				std::memcpy(vertices.words().data(), corners.data(), sizeof(corners));
 
 				constexpr std::array<u32, 36> order {
 					0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5
@@ -174,7 +177,7 @@ namespace hg::test::gpu {
 			HostBuffer instances;
 
 			graphics::VertexBufferView vertexView {
-				.stride = 3uz * sizeof(float), .size = 8z * 3z * sizeof(float), .offset = 0z, .buffer = vertices.buffer.buffer
+				.stride = sizeof(graphics::vertex), .size = 8z * static_cast<s64>(sizeof(graphics::vertex)), .offset = 0z, .buffer = vertices.buffer.buffer
 			};
 			graphics::IndexBufferView indexView {
 				.vertexIndexType = graphics::VertexIndexType::eU32, .size = 36z * sizeof(u32), .offset = 0z, .buffer = indices.buffer.buffer
@@ -368,6 +371,165 @@ namespace hg::test::gpu {
 			for (auto c = 0uz; c < 3uz; ++c) {
 				EXPECT_NEAR(halfToFloat(texels[at + c]), skyOf(expected[c]), 1e-2F) << "view " << i << " channel " << c;
 			}
+		}
+
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	namespace {
+		/** Fixed camera 1.3 in front of the origin looking +Z, and a light tilted off every axis. */
+		struct FixedCamera {
+			FixedCamera() {
+				view = math::mat4::make_identity();
+				view[3][2] = 1.3F;
+
+				graphics::scene::SceneViewEye eye {};
+				eye.updateProjection(math::perspective(math::pih_f, 1.F, .1F, 512.F));
+				projection = eye.getProjectionMatrix();
+			}
+
+			math::mat4 view;
+			math::mat4 projection;
+			math::fvec3 light = math::fvec3 { 0.3F, -1.F, 0.2F }.normalized();
+		};
+
+		/** `computeDirectionalCascades` for `FixedCamera`, captured after the textual move out of TmpDirectionalShadowPass (equivalence checked by diff). */
+		constexpr std::array<float, graphics::cascadeCount> goldenDepth { 0x1.0d83a8p+1F, 0x1.77753cp+2F, 0x1.05fc88p+4F, 0x1.8p+5F };
+		constexpr std::array<std::array<float, 16>, graphics::cascadeCount> goldenViewProj { {
+			{ -0x1.5bdfbap-6F, 0x1.eae0ep-6F, 0x1.61fa3ep-8F, 0x0p+0F, 0x0p+0F, 0x1.a96d9p-7F, -0x1.26fb32p-6F, 0x0p+0F,
+			  0x1.04e7cep-5F, 0x1.474094p-6F, 0x1.d7f85p-9F, 0x0p+0F, -0x1.e60964p-3F, -0x1.30d10ap-3F, 0x1.e4863p-2F, 0x1p+0F },
+			{ -0x1.ae878ap-8F, 0x1.2fc18cp-7F, 0x1.b6155p-10F, 0x0p+0F, 0x0p+0F, 0x1.07415ap-8F, -0x1.6d11cp-8F, 0x0p+0F,
+			  0x1.42e5a8p-7F, 0x1.950212p-8F, 0x1.240e36p-10F, 0x0p+0F, -0x1.6efaa4p-2F, -0x1.cc4ccap-3F, 0x1.d68254p-2F, 0x1p+0F },
+			{ -0x1.246e56p-9F, 0x1.9ca4dep-9F, 0x1.298fd6p-11F, 0x0p+0F, 0x0p+0F, 0x1.659ff4p-10F, -0x1.efefb6p-10F, 0x0p+0F,
+			  0x1.b6a586p-9F, 0x1.131892p-9F, 0x1.8cbfc4p-12F, 0x0p+0F, -0x1.841cbp-2F, -0x1.e6ce8ep-3F, 0x1.d41ebp-2F, 0x1p+0F },
+			{ -0x1.86f4dp-11F, 0x1.13d5e8p-10F, 0x1.8dd0d4p-13F, 0x0p+0F, 0x0p+0F, 0x1.de1d7p-12F, -0x1.4b835ap-11F, 0x0p+0F,
+			  0x1.25379ep-10F, 0x1.6fc7ep-11F, 0x1.0935e2p-13F, 0x0p+0F, -0x1.85c1dap-2F, -0x1.e8decap-3F, 0x1.d3ef1p-2F, 0x1p+0F }
+		} };
+
+		class ShadowLayerCopyBody final :
+			public PassBody {
+		public:
+			ShadowLayerCopyBody(const ResourceHandle shadow_, const ResourceHandle out_, const u32 layer_) :
+				shadow(shadow_),
+				out(out_),
+				layer(layer_) {}
+
+		public:
+			ResourceHandle shadow;
+			ResourceHandle out;
+
+			u32 layer;
+
+		public:
+			void record(ref<PassContext> context_) override {
+				context_.commands().copy(
+					ResourceView { shadow, Range { 0uL, 1uL }, Range { layer, 1uL }, vk::ImageAspectFlagBits::eDepth }, out, directionalShadowEdge, directionalShadowEdge, 1u
+				);
+			}
+		};
+
+		/** Declares `shadowDir` like every shadow block and copies one layer of it into the imported buffer `shadowReadback`. */
+		class ShadowReadbackBlock final :
+			public EffectBlock {
+		public:
+			explicit ShadowReadbackBlock(const u32 layer_) :
+				layer(layer_) {}
+
+		public:
+			u32 layer;
+
+		public:
+			[[nodiscard]] StringView name() const noexcept override {
+				return "shadow-readback";
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				builder_.provides(feature("shadowReadback"));
+				const auto shadow = declareShadowMap(builder_);
+
+				const SizeRule fixed {
+					.mode = SizeRule::Mode::eFixed,
+					.bytes = static_cast<u64>(directionalShadowEdge) * directionalShadowEdge * 4uLL,
+					.stride = 0uLL,
+					.countName = {},
+					.capacity = 0uLL,
+					.growth = 1.F
+				};
+				const auto out = builder_.import(
+					"shadowReadback", BufferDesc { .size = fixed }, RestingState { vk::ImageLayout::eUndefined, Access::eTransferDst }
+				);
+				builder_.pass("shadowReadback", [shadow, out, l = layer] { return makeBody<ShadowLayerCopyBody>(shadow, out, l); })
+				        .kind(PassKind::eTransfer)
+				        .reads(shadow, Access::eTransferSrc)
+				        .writes(out, Access::eTransferDst);
+				builder_.slot(slot("present")).contributes(out);
+			}
+		};
+	}
+
+	TEST_F(SceneGpu, CascadesMatchLegacyMath) {
+		const FixedCamera camera {};
+		const auto shadow = graphics::computeDirectionalCascades(camera.view, camera.projection, camera.light);
+		for (auto c = 0uz; c < graphics::cascadeCount; ++c) {
+			EXPECT_FLOAT_EQ(shadow.cascadeDepth[c], goldenDepth[c]) << "cascade " << c;
+			for (auto i = 0uz; i < 16uz; ++i) {
+				EXPECT_FLOAT_EQ(shadow.shadowViewProj[c][i / 4uz][i % 4uz], goldenViewProj[c][i]) << "cascade " << c << " element " << i;
+			}
+		}
+	}
+
+	TEST_F(SceneGpu, ShadowCascadesHoldCasterDepth) {
+		const ShaderReader reader { readShader };
+		const auto effect = makeDirectionalShadowEffect(reader);
+		ASSERT_NE(effect, nullptr);
+
+		const FixedCamera camera {};
+		const UnitCube cube { device() };
+		SceneInputs inputs {};
+		inputs.view = camera.view;
+		inputs.projection = camera.projection;
+		inputs.lightDirection = camera.light;
+		inputs.draws.push_back(SceneDraw { &cube.vertexView, &cube.indexView, 36uL, 0uL, nullptr });
+		inputs.instanceCount = 1uL;
+
+		const auto cascades = graphics::computeDirectionalCascades(camera.view, camera.projection, camera.light);
+		HostBuffer shadows { device(), sizeof(graphics::GlslDirectionalShadow), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
+		std::memcpy(shadows.words().data(), &cascades, sizeof(cascades));
+
+		ImportMap imports {};
+		imports.emplace(
+			"sceneShadows",
+			ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { shadows.buffer.buffer }, .size = sizeof(cascades) }, 1uLL }
+		);
+		imports.emplace(
+			"sceneInstances",
+			ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { cube.instances.buffer.buffer }, .size = 16uLL * sizeof(float) }, 1uLL }
+		);
+
+		const auto bytes = static_cast<u64>(directionalShadowEdge) * directionalShadowEdge * 4uLL;
+		for (auto layer = 0uL; layer < graphics::cascadeCount; ++layer) {
+			BlockRegistry local {};
+			ASSERT_TRUE(local.add(make_uptr<DirectionalShadowBlock>(effect, &inputs)).has_value());
+			ASSERT_TRUE(local.add(make_uptr<ShadowReadbackBlock>(layer)).has_value());
+			features = FeatureSet {};
+			features.push_back(feature("sceneShadow"));
+			features.push_back(feature("shadowReadback"));
+
+			auto out = make_uptr<HostBuffer>(device(), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+			auto layerImports = imports;
+			layerImports.emplace(
+				"shadowReadback", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { out->buffer.buffer }, .size = bytes }, 1uLL }
+			);
+			ASSERT_TRUE(render(local, layerImports, 2uL)) << "layer " << layer;
+
+			// the cube centre is the origin; Vulkan framebuffer y follows ndc y
+			const auto clip = cascades.shadowViewProj[layer] * math::vec4 { 0.F, 0.F, 0.F, 1.F };
+			const auto x = std::clamp(static_cast<u32>((clip.x / clip.w * .5F + .5F) * directionalShadowEdge), u32 { 0 }, static_cast<u32>(directionalShadowEdge - 1uL));
+			const auto y = std::clamp(static_cast<u32>((clip.y / clip.w * .5F + .5F) * directionalShadowEdge), u32 { 0 }, static_cast<u32>(directionalShadowEdge - 1uL));
+
+			const auto words = out->words();
+			EXPECT_LT(std::bit_cast<float>(words[static_cast<size_t>(y) * directionalShadowEdge + x]), 1.F) << "layer " << layer;
+			EXPECT_EQ(words[0], std::bit_cast<u32>(1.F)) << "layer " << layer;
 		}
 
 		EXPECT_TRUE(validation().messages().empty());

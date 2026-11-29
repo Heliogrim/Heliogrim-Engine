@@ -19,7 +19,8 @@ namespace {
 		ref<const ShaderReader> reader_,
 		const StringView path_,
 		const accel::StageFlagBits stage_,
-		const accel::lang::ir::EntryKind entry_
+		const accel::lang::ir::EntryKind entry_,
+		const std::span<const VertexInput> vertexInputs_ = {}
 	) {
 		using namespace accel::lang;
 
@@ -38,8 +39,16 @@ namespace {
 
 		// Mirror the declared interface so effect-level symbol enumeration sees it.
 		auto& scope = intermediate->rep.globalScope;
+		for (const auto& [id, location, offset] : vertexInputs_) {
+			auto var = make_uptr<Variable>();
+			var->annotation = make_uptr<VkBindLocationAnnotation>(
+				-1L, static_cast<s32>(location), static_cast<s32>(offset), make_uptr<SymbolIdAnnotation>(String { id }), -1L
+			);
+			scope.inbound.emplace_back(std::move(var));
+		}
+
 		for (auto& entry : ir::computeInterface(*intermediate->ir)) {
-			if (entry.implicit) {
+			if (entry.implicit || std::ranges::any_of(vertexInputs_, [&entry](const auto& input_) { return input_.id == entry.id; })) {
 				continue;
 			}
 
@@ -55,11 +64,11 @@ namespace {
 }
 
 EffectRef hg::engine::render::graph::makeBrdfLutEffect(ref<const ShaderReader> reader_) {
-	return makeBrdfEffect(reader_, "brdf-lut", "brdf/brdfLut.gen.vs.asl", "brdf/brdfLut.gen.fs.asl");
+	return makeStageEffect(reader_, "brdf-lut", "brdf/brdfLut.gen.vs.asl", "brdf/brdfLut.gen.fs.asl");
 }
 
-EffectRef hg::engine::render::graph::makeBrdfEffect(ref<const ShaderReader> reader_, const StringView name_, const StringView vs_, const StringView fs_) {
-	auto vertex = parseStage(reader_, vs_, accel::StageFlagBits::eVertex, accel::lang::ir::EntryKind::eVertex);
+EffectRef hg::engine::render::graph::makeStageEffect(ref<const ShaderReader> reader_, const StringView name_, const StringView vs_, const StringView fs_, const std::span<const VertexInput> vertexInputs_) {
+	auto vertex = parseStage(reader_, vs_, accel::StageFlagBits::eVertex, accel::lang::ir::EntryKind::eVertex, vertexInputs_);
 	auto fragment = parseStage(reader_, fs_, accel::StageFlagBits::eFragment, accel::lang::ir::EntryKind::eFragment);
 	if (vertex == nullptr || fragment == nullptr) {
 		return {};

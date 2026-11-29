@@ -19,8 +19,15 @@ namespace hg::engine::render::graph {
 	/** The legacy `brdf/brdfLut.gen.*.asl` stages as one effect; `reader_` resolves their includes and, by name, the stages themselves. */
 	[[nodiscard]] EffectRef makeBrdfLutEffect(ref<const ShaderReader> reader_);
 
-	/** Two stages of the legacy `brdf/` shaders as one effect, empty when a stage is missing or does not parse. */
-	[[nodiscard]] EffectRef makeBrdfEffect(ref<const ShaderReader> reader_, StringView name_, StringView vs_, StringView fs_);
+	/** A vertex-stage inbound bound from the vertex buffer at `location` with byte `offset` into the vertex. */
+	struct VertexInput {
+		String id;
+		u32 location;
+		u32 offset;
+	};
+
+	/** A vertex and a fragment stage of the legacy shaders as one effect, empty when a stage is missing or does not parse. */
+	[[nodiscard]] EffectRef makeStageEffect(ref<const ShaderReader> reader_, StringView name_, StringView vs_, StringView fs_, std::span<const VertexInput> vertexInputs_ = {});
 
 	/** Draws the LUT quad into the resource bound through its handle. */
 	class BrdfLutPass final :
