@@ -192,6 +192,7 @@ namespace {
 	[[nodiscard]] bool isKnownVertexFormat(const u32 format_) noexcept {
 		static constexpr std::array known {
 		static_cast<u32>(vk::Format::eR8Uint),
+		static_cast<u32>(vk::Format::eR8Unorm),
 		static_cast<u32>(vk::Format::eR8G8Unorm),
 		static_cast<u32>(vk::Format::eR8G8B8Unorm),
 		static_cast<u32>(vk::Format::eR8G8B8A8Unorm),
