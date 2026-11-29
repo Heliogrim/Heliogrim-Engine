@@ -79,11 +79,13 @@ namespace hg::test::gpu {
 				const auto bitangent = norm(cross(n, tangent));
 				v3 h {};
 				for (auto k = 0; k < 3; ++k) { h[k] = tangent[k] * hs[0] + bitangent[k] * hs[1] + n[k] * hs[2]; }
+
 				h = norm(h);
 
 				const auto vh = dot(v, h);
 				v3 l {};
 				for (auto k = 0; k < 3; ++k) { l[k] = 2.F * vh * h[k] - v[k]; }
+
 				const auto ndl = std::max(dot(n, l), 0.F);
 				const auto ndv = std::max(dot(n, v), 0.F);
 				const auto vdh = std::max(vh, 0.F);
@@ -98,6 +100,7 @@ namespace hg::test::gpu {
 					ly += f * gv;
 				}
 			}
+
 			return { lx / count, ly / count };
 		}
 
@@ -106,47 +109,67 @@ namespace hg::test::gpu {
 			const auto m = static_cast<float>(h_ & 0x3FF);
 			const auto s = (h_ & 0x8000) != 0 ? -1.F : 1.F;
 			if (e == 0) { return s * std::ldexp(m, -24); }
+
 			return s * std::ldexp(1.F + m / 1024.F, static_cast<int>(e) - 15);
 		}
 
 		std::atomic<u32> lutRuns { 0uL };
 
-		class PrefilterCopyBody final :
+		class CubeCopyBody final :
 			public PassBody {
 		public:
 			ResourceHandle cube;
 			ResourceHandle out;
 
-			PrefilterCopyBody(const ResourceHandle cube_, const ResourceHandle out_) :
+			u32 mip;
+			u32 edge;
+
+			CubeCopyBody(const ResourceHandle cube_, const ResourceHandle out_, const u32 mip_, const u32 edge_) :
 				cube(cube_),
-				out(out_) {}
+				out(out_),
+				mip(mip_),
+				edge(edge_) {}
 
 			void record(ref<PassContext> context_) override {
 				context_.commands().copy(
-					ResourceView { cube, Range { 0uL, 1uL }, Range { 0uL, 6uL }, vk::ImageAspectFlagBits::eColor }, out, brdfPrefilterSize, brdfPrefilterSize, 1u
+					ResourceView { cube, Range { mip, 1uL }, Range { 0uL, 6uL }, vk::ImageAspectFlagBits::eColor }, out, edge, edge, 1u
 				);
 			}
 		};
 
-		/** Declares the prefilter cube like `BrdfIblBlock` and copies mip 0 of all six faces into an imported buffer. */
-		class PrefilterReadbackBlock final :
+		/** Declares the prefilter (f16) or irradiance (f32) cube like `BrdfIblBlock` and copies mips `0..mips` of all six faces into imported buffers `cubeReadback<mip>`. */
+		class CubeReadbackBlock final :
 			public EffectBlock {
 		public:
 			EffectRef effect;
 
-			explicit PrefilterReadbackBlock(EffectRef effect_) :
-				effect(std::move(effect_)) {}
+			bool irradiance;
+			u32 mips;
+
+			CubeReadbackBlock(EffectRef effect_, const bool irradiance_, const u32 mips_) :
+				effect(std::move(effect_)),
+				irradiance(irradiance_),
+				mips(mips_) {}
+
+			[[nodiscard]] static u32 edgeOf(const bool irradiance_, const u32 mip_) {
+				return (irradiance_ ? brdfIrradianceSize : brdfPrefilterSize) >> mip_;
+			}
+
+			[[nodiscard]] static u64 bytesOf(const bool irradiance_, const u32 mip_) {
+				const auto edge = static_cast<u64>(edgeOf(irradiance_, mip_));
+				return edge * edge * (irradiance_ ? 16uLL : 8uLL) * 6uLL;
+			}
 
 			[[nodiscard]] StringView name() const noexcept override {
-				return "prefilter-readback";
+				return "cube-readback";
 			}
 
 			void declare(ref<BlockBuilder> builder_) const override {
 				builder_.provides(feature("sceneView"));
 				const auto resting = RestingState { vk::ImageLayout::eShaderReadOnlyOptimal, Access::eSampled };
-				const auto cubeOf = [](const u32 size_, const u32 mips_) {
+				const auto cubeOf = [](const u32 size_, const u32 mips_, const vk::Format format_) {
 					return ImageDesc {
-						.format = vk::Format::eR16G16B16A16Sfloat,
+						.format = format_,
 						.extent = ExtentRule { .mode = ExtentRule::Mode::eFixed, .fixed = math::uivec3 { size_, size_, 1 }, .scale = 1.F },
 						.layers = 6,
 						.mips = mips_,
@@ -155,34 +178,50 @@ namespace hg::test::gpu {
 						.cube = true
 					};
 				};
-				const auto sky = builder_.import("skyEnvironment", cubeOf(1, 1), resting);
-				const auto prefilter = builder_.resource(
-					"brdfPrefilter", cubeOf(brdfPrefilterSize, brdfPrefilterMips), Lifetime::ePersistent, Unwritten::eClear, resting
-				);
-				builder_.pass("brdfPrefilter", [prefilter] { return makeBody<BrdfPrefilterPass>(prefilter, BrdfCubePass::OnRecord {}); })
-				        .effect(effect)
-				        .views(0x3FuL)
-				        .runs(RunPolicy::eOnChange, sky)
-				        .reads(sky, Access::eSampled)
-				        .bind("skybox", sky)
-				        .provides("view-matrix")
-				        .provides("skybox-sampler")
-				        .writes(prefilter, Access::eColorWrite);
+				const auto sky = builder_.import("skyEnvironment", cubeOf(1, 1, vk::Format::eR16G16B16A16Sfloat), resting);
+				const auto cube = irradiance ?
+					builder_.resource("brdfIrradiance", cubeOf(brdfIrradianceSize, brdfIrradianceMips, vk::Format::eR32G32B32A32Sfloat), Lifetime::ePersistent, Unwritten::eClear, resting) :
+					builder_.resource("brdfPrefilter", cubeOf(brdfPrefilterSize, brdfPrefilterMips, vk::Format::eR16G16B16A16Sfloat), Lifetime::ePersistent, Unwritten::eClear, resting);
+				auto pass = irradiance ?
+					builder_.pass("brdfIrradiance", [cube] { return makeBody<BrdfIrradiancePass>(cube, BrdfCubePass::OnRecord {}); }) :
+					builder_.pass("brdfPrefilter", [cube] { return makeBody<BrdfPrefilterPass>(cube, BrdfCubePass::OnRecord {}); });
+				pass.effect(effect)
+				    .views(0x3FuL)
+				    .runs(RunPolicy::eOnChange, sky)
+				    .reads(sky, Access::eSampled)
+				    .bind("skybox", sky)
+				    .provides("view-matrix")
+				    .provides("skybox-sampler")
+				    .writes(cube, Access::eColorWrite);
 
-				const SizeRule fixed {
-					.mode = SizeRule::Mode::eFixed, .bytes = static_cast<u64>(brdfPrefilterSize) * brdfPrefilterSize * 8uLL * 6uLL, .stride = 0uLL, .countName = {},
-					.capacity = 0uLL, .growth = 1.F
-				};
-				const auto out = builder_.import(
-					"prefilterReadback", BufferDesc { .size = fixed }, RestingState { vk::ImageLayout::eUndefined, Access::eTransferDst }
-				);
-				builder_.pass("readback", [prefilter, out] { return makeBody<PrefilterCopyBody>(prefilter, out); })
-				        .kind(PassKind::eTransfer)
-				        .reads(prefilter, Access::eTransferSrc)
-				        .writes(out, Access::eTransferDst);
-				builder_.slot(slot("lighting")).contributes(out);
+				for (auto mip = 0uL; mip < mips; ++mip) {
+					const SizeRule fixed {
+						.mode = SizeRule::Mode::eFixed, .bytes = bytesOf(irradiance, mip), .stride = 0uLL, .countName = {}, .capacity = 0uLL, .growth = 1.F
+					};
+					const auto out = builder_.import(
+						std::format("cubeReadback{}", mip), BufferDesc { .size = fixed }, RestingState { vk::ImageLayout::eUndefined, Access::eTransferDst }
+					);
+					const auto edge = edgeOf(irradiance, mip);
+					builder_.pass(std::format("readback{}", mip), [cube, out, mip, edge] { return makeBody<CubeCopyBody>(cube, out, mip, edge); })
+					        .kind(PassKind::eTransfer)
+					        .reads(cube, Access::eTransferSrc)
+					        .writes(out, Access::eTransferDst);
+					builder_.slot(slot("lighting")).contributes(out);
+				}
 			}
 		};
+
+		/** Texel `(x, y)` of `face_` as floats; `f32_` selects f32 over f16 storage. */
+		std::array<float, 4> texelAt(const HostBuffer& buffer_, const bool f32_, const u32 edge_, const u32 face_, const u32 x_, const u32 y_) {
+			const auto words = buffer_.words();
+			const auto at = (static_cast<size_t>(face_) * edge_ * edge_ + static_cast<size_t>(y_) * edge_ + x_) * 4uz;
+			std::array<float, 4> texel {};
+			for (auto c = 0uz; c < 4uz; ++c) {
+				texel[c] = f32_ ? std::bit_cast<float>(words[at + c]) : halfToFloat(reinterpret_cast<const u16*>(words.data())[at + c]);
+			}
+
+			return texel;
+		}
 
 		/** A sampled cube of the given shape (1px, 1 mip by default) filled with one colour, in shader-read layout; owns image, memory and views. */
 		struct SkyCube {
@@ -298,6 +337,33 @@ namespace hg::test::gpu {
 			ExecutorGpu::TearDown();
 		}
 
+		/** Renders the cube from `sky_` through `CubeReadbackBlock` and returns one host buffer per mip; empty when the frame did not finish. */
+		std::vector<uptr<HostBuffer>> readCube(const bool irradiance_, ref<const SkyCube> sky_, const u32 mips_) {
+			const ShaderReader reader { readShader };
+			const auto cubeEffect = irradiance_ ? makeBrdfIrradianceEffect(reader) : makeBrdfPrefilterEffect(reader);
+			BlockRegistry local {};
+			if (cubeEffect == nullptr || not local.add(make_uptr<CubeReadbackBlock>(cubeEffect, irradiance_, mips_)).has_value()) {
+				return {};
+			}
+
+			std::vector<uptr<HostBuffer>> outs;
+			ImportMap imports {};
+			imports.emplace("skyEnvironment", ImportedResource { sky_.resource, 1uLL });
+			for (auto mip = 0uL; mip < mips_; ++mip) {
+				const auto bytes = CubeReadbackBlock::bytesOf(irradiance_, mip);
+				outs.push_back(make_uptr<HostBuffer>(device(), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT));
+				imports.emplace(std::format("cubeReadback{}", mip), ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { outs.back()->buffer.buffer }, .size = bytes }, 1uLL });
+			}
+
+			GraphRenderer renderer { makeSceneShape(), local, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+			if (not pump(renderer, 0uLL, imports)) {
+				return {};
+			}
+
+			device()->vkDevice().waitIdle();
+			return outs;
+		}
+
 		bool pump(ref<GraphRenderer> renderer_, const u64 frame_, const ImportMap& imports_ = {}) {
 			const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 			while (std::chrono::steady_clock::now() < deadline) {
@@ -326,6 +392,7 @@ namespace hg::test::gpu {
 
 				std::this_thread::yield();
 			}
+
 			return false;
 		}
 	};
@@ -340,7 +407,7 @@ namespace hg::test::gpu {
 		device()->vkDevice().waitIdle();
 
 		const auto words = readback->words();
-		const auto* texels = reinterpret_cast<const u16*>(words.data());
+		const auto* texels = reinterpret_cast<ptr<const u16>>(words.data());
 		float worst = 0.F;
 		for (u32 y = 3; y < brdfLutSize; y += 11) {
 			for (u32 x = 3; x < brdfLutSize; x += 11) {
@@ -351,6 +418,7 @@ namespace hg::test::gpu {
 				worst = std::max({ worst, std::abs(halfToFloat(texels[at]) - rx), std::abs(halfToFloat(texels[at + 1]) - ry) });
 			}
 		}
+
 		std::println("brdf lut max error: {}", worst);
 		EXPECT_LT(worst, 1e-3F);
 		EXPECT_TRUE(validation().messages().empty());
@@ -418,7 +486,7 @@ namespace hg::test::gpu {
 		EXPECT_EQ(cache->counters().failures, 0uLL);
 		EXPECT_EQ(hitLut, missLut);
 
-		const auto* texels = reinterpret_cast<const u16*>(hitLut.data());
+		const auto* texels = reinterpret_cast<ptr<const u16>>(hitLut.data());
 		float worst = 0.F;
 		for (u32 y = 3; y < brdfLutSize; y += 11) {
 			for (u32 x = 3; x < brdfLutSize; x += 11) {
@@ -447,6 +515,7 @@ namespace hg::test::gpu {
 		for (auto i = 0; i < 4; ++i) {
 			ASSERT_TRUE(pump(renderer, static_cast<u64>(i)));
 		}
+
 		device()->vkDevice().waitIdle();
 		EXPECT_EQ(lutRuns.load(), 1uL);
 	}
@@ -510,6 +579,7 @@ namespace hg::test::gpu {
 
 				std::this_thread::yield();
 			}
+
 			return false;
 		};
 
@@ -552,54 +622,97 @@ namespace hg::test::gpu {
 					} catch (const std::invalid_argument&) {
 						caught = true;
 					}
+
 					++done;
 				}
 			);
 			if (not eventually(done, 1uL)) {
 				break;
 			}
+
 			threw = caught.load();
 			std::this_thread::yield();
 		}
+
 		EXPECT_TRUE(threw);
 		device()->vkDevice().waitIdle();
 		EXPECT_TRUE(validation().messages().empty());
 	}
 
 	TEST_F(IblGpu, PrefilterMip0MatchesSky) {
-		const ShaderReader reader { readShader };
-		const auto prefilterEffect = makeBrdfPrefilterEffect(reader);
-		ASSERT_NE(prefilterEffect, nullptr);
-		BlockRegistry local {};
-		ASSERT_TRUE(local.add(make_uptr<PrefilterReadbackBlock>(prefilterEffect)).has_value());
-		const auto out = HostBuffer { device(), static_cast<u64>(brdfPrefilterSize) * brdfPrefilterSize * 8uLL * 6uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
 		const std::array<float, 4> colour { 0.2F, 0.4F, 0.6F, 1.F };
 		const SkyCube sky { device(), colour, true };
+		const auto outs = readCube(false, sky, 1uL);
+		ASSERT_EQ(outs.size(), 1uz);
 
-		GraphRenderer renderer { makeSceneShape(), local, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
-		ImportMap imports {};
-		imports.emplace("skyEnvironment", ImportedResource { sky.resource, 1uLL });
-		imports.emplace("prefilterReadback", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { out.buffer.buffer }, .size = static_cast<u64>(brdfPrefilterSize) * brdfPrefilterSize * 8uLL * 6uLL }, 1uLL });
-		ASSERT_TRUE(pump(renderer, 0uLL, imports));
-		device()->vkDevice().waitIdle();
-
-		const auto words = out.words();
-		const auto* texels = reinterpret_cast<const u16*>(words.data());
 		float worst = 0.F;
-		const auto face = static_cast<size_t>(brdfPrefilterSize) * brdfPrefilterSize * 4uz;
-		for (auto f = 0uz; f < 6uz; ++f) {
-			const auto expected = SkyCube::faceColour(colour, static_cast<u32>(f));
-			const auto at = f * face + (static_cast<size_t>(brdfPrefilterSize / 2uL) * brdfPrefilterSize + brdfPrefilterSize / 2uL) * 4uz;
+		for (auto f = 0uL; f < 6uL; ++f) {
+			const auto expected = SkyCube::faceColour(colour, f);
+			const auto got = texelAt(*outs[0], false, brdfPrefilterSize, f, brdfPrefilterSize / 2uL, brdfPrefilterSize / 2uL);
 			for (auto c = 0uz; c < 4uz; ++c) {
-				const auto error = std::abs(halfToFloat(texels[at + c]) - expected[c]);
+				const auto error = std::abs(got[c] - expected[c]);
 				worst = std::max(worst, error);
-				EXPECT_LT(error, 1e-2F) << "face " << f << " channel " << c << " got " << halfToFloat(texels[at + c]) << " want " << expected[c];
+				EXPECT_LT(error, 1e-2F) << "face " << f << " channel " << c << " got " << got[c] << " want " << expected[c];
 			}
 		}
+
 		std::println("prefilter mip 0 max error: {}", worst);
 		EXPECT_LT(worst, 1e-2F);
 		EXPECT_TRUE(validation().messages().empty());
 	}
+
+	TEST_F(IblGpu, PrefilterMipsMatchUniformSky) {
+		const std::array<float, 4> colour { 0.2F, 0.4F, 0.6F, 1.F };
+		const SkyCube sky { device(), colour };
+		const auto outs = readCube(false, sky, brdfPrefilterMips);
+		ASSERT_EQ(outs.size(), static_cast<size_t>(brdfPrefilterMips));
+
+		float worst = 0.F;
+		for (auto mip = 0uL; mip < brdfPrefilterMips; ++mip) {
+			const auto edge = brdfPrefilterSize >> mip;
+			float worstMip = 0.F;
+			for (auto f = 0uL; f < 6uL; ++f) {
+				for (const auto at : { std::pair { edge / 2uL, edge / 2uL }, std::pair { 0uL, 0uL } }) {
+					const auto got = texelAt(*outs[mip], false, edge, f, at.first, at.second);
+					for (auto c = 0uz; c < 4uz; ++c) {
+						const auto error = std::abs(got[c] - colour[c]);
+						worstMip = std::max(worstMip, error);
+						EXPECT_LT(error, 1e-2F) << "mip " << mip << " face " << f << " texel " << at.first << "," << at.second << " channel " << c << " got " << got[c];
+					}
+				}
+			}
+
+			std::println("prefilter mip {} max error: {}", mip, worstMip);
+			worst = std::max(worst, worstMip);
+		}
+
+		std::println("prefilter mips max error: {}", worst);
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	TEST_F(IblGpu, IrradianceMatchesUniformSky) {
+		const std::array<float, 4> colour { 0.2F, 0.4F, 0.6F, 1.F };
+		const SkyCube sky { device(), colour };
+		const auto outs = readCube(true, sky, 1uL);
+		ASSERT_EQ(outs.size(), 1uz);
+
+		// brdfIrrad.gen.fs.asl: PI * sum(L cos sin) / samples with sum(cos sin) over theta = 0.5 / dTheta, so the factor is PI * (1 / PI) = 1
+		float worst = 0.F;
+		for (auto f = 0uL; f < 6uL; ++f) {
+			for (const auto at : { std::pair { brdfIrradianceSize / 2uL, brdfIrradianceSize / 2uL }, std::pair { 0uL, 0uL } }) {
+				const auto got = texelAt(*outs[0], true, brdfIrradianceSize, f, at.first, at.second);
+				for (auto c = 0uz; c < 3uz; ++c) {
+					const auto error = std::abs(got[c] - colour[c]);
+					worst = std::max(worst, error);
+					EXPECT_LT(error, 2e-2F) << "face " << f << " texel " << at.first << "," << at.second << " channel " << c << " got " << got[c];
+				}
+			}
+		}
+
+		std::println("irradiance max error: {}", worst);
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
 	namespace {
 		/** Records one `beginRendering` through a `PassContext` and returns the mask the command buffer holds. */
 		[[nodiscard]] u32 recordedViewMask(
