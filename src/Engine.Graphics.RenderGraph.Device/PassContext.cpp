@@ -55,6 +55,14 @@ nmpt<const accel::AccelerationPipeline> PassContext::pipelineFor(const u32 viewM
 	return _request(PassPipelineDesc { _effect, _specialisation, std::move(state) });
 }
 
+nmpt<const accel::AccelerationPipeline> PassContext::pipelineFor(EffectRef effect_) const {
+	if (effect_ == nullptr || not _request) {
+		return nullptr;
+	}
+
+	return _request(PassPipelineDesc { std::move(effect_), _specialisation, _fixed });
+}
+
 void PassContext::beginRendering(cmd::RenderingInfo info_) const {
 	::hg::assertrt(info_.colors.size() == _fixed.colorFormats.size());
 

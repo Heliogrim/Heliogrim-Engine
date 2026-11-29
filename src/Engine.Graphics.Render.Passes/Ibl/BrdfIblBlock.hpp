@@ -10,6 +10,15 @@ import std;
 #include "BrdfLutPass.hpp"
 
 namespace hg::engine::render::graph {
+	/** The three persistent IBL images; declarations merge by name, so a lighting block asks for them here instead of spelling them again. */
+	struct BrdfImages {
+		ResourceHandle lut;
+		ResourceHandle prefilter;
+		ResourceHandle irradiance;
+	};
+
+	[[nodiscard]] BrdfImages declareBrdfImages(ref<BlockBuilder> builder_);
+
 	/** Declares the persistent `brdfLut` image and its once-run pass, and contributes it to the lighting slot. */
 	[[nodiscard]] ResourceHandle declareBrdfLut(ref<BlockBuilder> builder_, EffectRef effect_, BrdfLutPass::OnRecord onRecord_);
 

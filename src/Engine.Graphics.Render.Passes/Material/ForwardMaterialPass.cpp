@@ -1,0 +1,101 @@
+#include <cstddef>
+
+#include "ForwardMaterialPass.hpp"
+
+import Engine.Accel.Lang;
+import Engine.Common;
+import Engine.Graphics;
+import Engine.Graphics.Render.Command;
+import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Device;
+import std;
+
+using namespace hg::engine::render::graph;
+using namespace hg::engine;
+using namespace hg;
+
+EffectRef hg::engine::render::graph::makeBrdfMaterialEffect(ref<const ShaderReader> reader_) {
+	const std::array vertexInputs {
+		VertexInput { "vertex-position", 0u, static_cast<u32>(offsetof(graphics::vertex, position)) },
+		VertexInput { "vertex-uv", 1u, static_cast<u32>(offsetof(graphics::vertex, uvm)) },
+		VertexInput { "vertex-normal", 2u, static_cast<u32>(offsetof(graphics::vertex, normal)) }
+	};
+	return makeStageEffect(reader_, "brdf", "brdf/brdf.vs.asl", "brdf/brdf.fs.asl", vertexInputs);
+}
+
+namespace {
+	const auto materialImageIds = std::array {
+		accel::lang::SymbolId::from("mat-static-0"sv), accel::lang::SymbolId::from("mat-static-1"sv), accel::lang::SymbolId::from("mat-static-2"sv)
+	};
+}
+
+void ForwardMaterialPass::record(ref<PassContext> context_) {
+	struct Camera {
+		math::mat4 mvp;
+		math::mat4 proj;
+		math::mat4 view;
+	};
+
+	const Camera camera { _inputs->projection * _inputs->view, _inputs->projection, _inputs->view };
+
+	// legacy `TextureSampler` defaults
+	const auto sampler = graphics::SamplerDesc {
+		.minFilter = vk::Filter::eLinear,
+		.magFilter = vk::Filter::eLinear,
+		.mipmapMode = vk::SamplerMipmapMode::eLinear,
+		.addressU = vk::SamplerAddressMode::eRepeat,
+		.addressV = vk::SamplerAddressMode::eRepeat,
+		.addressW = vk::SamplerAddressMode::eClampToEdge,
+		.maxAnisotropy = 16.F,
+		.minLod = 0.F,
+		.maxLod = VK_LOD_CLAMP_NONE,
+		.border = vk::BorderColor::eFloatOpaqueBlack
+	};
+
+	// Pipelines first: a material not ready this frame draws nothing; without any ready one the pass only clears its targets.
+	auto batches = Vector<std::pair<EffectRef, nmpt<const accel::AccelerationPipeline>>> {};
+	for (const auto& draw : _inputs->draws) {
+		if (draw.material == nullptr || std::ranges::contains(batches, draw.material, &decltype(batches)::value_type::first)) { continue; }
+
+		batches.emplace_back(draw.material, context_.pipelineFor(draw.material));
+	}
+
+	const auto ready = std::ranges::any_of(batches, [](const auto& batch_) { return batch_.second != nullptr; });
+
+	auto info = cmd::RenderingInfo {};
+	info.colors.push_back(context_.attachment(whole(_color), vk::ImageLayout::eColorAttachmentOptimal));
+	info.depth = context_.attachment(whole(_depth), vk::ImageLayout::eDepthAttachmentOptimal);
+	const auto extent = context_.extent(_color);
+	info.area = vk::Rect2D { { 0L, 0L }, { extent.x, extent.y } };
+	context_.beginRendering(std::move(info));
+
+	auto& commands = context_.commands();
+	if (ready) {
+		commands.bindUniformData(accel::lang::SymbolId::from("view"sv), std::as_bytes(std::span { &camera, 1uz }));
+		for (const auto id : {
+			     "brdf-lut-sampler"sv, "brdf-pref-sampler"sv, "brdf-irrad-sampler"sv, "shadow-dir-sampler"sv,
+			     "mat-static-0-sampler"sv, "mat-static-1-sampler"sv, "mat-static-2-sampler"sv
+		     }) {
+			commands.bindSampler(accel::lang::SymbolId::from(id), sampler);
+		}
+
+		for (auto i = 0uz; i < _textures.views.size(); ++i) {
+			commands.bindMaterialImage(materialImageIds[i], _textures.views[i]);
+		}
+	}
+
+	for (const auto& [material, pipeline] : batches) {
+		if (pipeline == nullptr) { continue; }
+
+		commands.bindPipeline(pipeline);
+		for (const auto& draw : _inputs->draws) {
+			if (draw.material != material) { continue; }
+
+			commands.bindIndexBuffer(draw.indices);
+			commands.bindVertexBuffer(draw.vertices);
+			commands.drawStaticMeshIdx(1uL, draw.instance, draw.indexCount / 3uL, 0uL);
+		}
+	}
+
+	commands.endRendering();
+}

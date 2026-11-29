@@ -9,6 +9,7 @@
 #include "../Harness/HostBuffer.hpp"
 #include "../Harness/IblHelpers.hpp"
 #include "../Harness/SkyCube.hpp"
+#include "../Harness/FlatImage.hpp"
 
 import Engine.Accel.Effect;
 import Engine.Accel.Pipeline;
@@ -157,6 +158,8 @@ namespace hg::test::gpu {
 					corners[i].position = math::vec3 {
 						(i & 1uz) != 0uz ? 0.5F : -0.5F, (i & 2uz) != 0uz ? 0.5F : -0.5F, (i & 4uz) != 0uz ? 0.5F : -0.5F
 					};
+					corners[i].uvm = math::vec3 { corners[i].position.x + .5F, corners[i].position.y + .5F, 0.F };
+					corners[i].normal = math::vec3 { corners[i].position.x, corners[i].position.y, corners[i].position.z }.normalized();
 				}
 
 				std::memcpy(vertices.words().data(), corners.data(), sizeof(corners));
@@ -531,6 +534,182 @@ namespace hg::test::gpu {
 			EXPECT_LT(std::bit_cast<float>(words[static_cast<size_t>(y) * directionalShadowEdge + x]), 1.F) << "layer " << layer;
 			EXPECT_EQ(words[0], std::bit_cast<u32>(1.F)) << "layer " << layer;
 		}
+
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	namespace {
+		void mustAdd(ref<BlockRegistry> registry_, uptr<EffectBlock> block_) {
+			if (not registry_.add(std::move(block_)).has_value()) {
+				throw std::runtime_error("MaterialScene: block registration failed.");
+			}
+		}
+
+		/** The cube lit by one directional light under a constant white sky, every block of the forward material path registered. */
+		struct MaterialScene {
+			MaterialScene(ref<const sptr<graphics::Device>> device_, ref<const ShaderReader> reader_, const math::fvec3 light_, const std::array<float, 4> albedo_ = { .8F, .8F, .8F, 1.F }) :
+				cube(device_),
+				sky(device_, { 1.F, 1.F, 1.F, 1.F }),
+				albedo(device_, albedo_),
+				normal(device_, { .5F, .5F, 1.F, 1.F }),
+				arm(device_, { 1.F, .5F, 0.F, 1.F }),
+				lights(device_, sceneLightCapacity * sizeof(graphics::GlslLight), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT),
+				lightInfo(device_, 16uLL, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT),
+				shadows(device_, sizeof(graphics::GlslDirectionalShadow), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) {
+				const FixedCamera camera {};
+				effect = makeBrdfMaterialEffect(reader_);
+				const auto shadowEffect = makeDirectionalShadowEffect(reader_);
+				const auto skyEffect = makeSkyEffect(reader_);
+				if (effect == nullptr || shadowEffect == nullptr || skyEffect == nullptr) {
+					throw std::runtime_error("MaterialScene: an effect failed to build.");
+				}
+
+				inputs.view = camera.view;
+				inputs.projection = camera.projection;
+				inputs.lightDirection = light_;
+				inputs.draws.push_back(SceneDraw { &cube.vertexView, &cube.indexView, 36uL, 0uL, effect });
+				inputs.instanceCount = 1uL;
+
+				graphics::GlslLight light {};
+				light.luminance = math::fvec4 { 3.F, 3.F, 3.F, 1.F };
+				light.direction = math::fvec4 { light_.x, light_.y, light_.z, 0.F };
+				light.limit = 0.F;
+				std::memcpy(lights.words().data(), &light, sizeof(light));
+				lightInfo.words()[0] = 1uL;
+
+				// shortcut: the test fills `sceneShadows` itself until host tasks execute (Task 17)
+				const auto cascades = graphics::computeDirectionalCascades(camera.view, camera.projection, light_);
+				std::memcpy(shadows.words().data(), &cascades, sizeof(cascades));
+
+				const auto buffer = [](ref<const HostBuffer> host_, const u64 size_) {
+					return ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { host_.buffer.buffer }, .size = size_ }, 1uLL };
+				};
+				imports.emplace("skyEnvironment", ImportedResource { sky.resource, 1uLL });
+				imports.emplace("sceneShadows", buffer(shadows, sizeof(cascades)));
+				imports.emplace("sceneInstances", buffer(cube.instances, 16uLL * sizeof(float)));
+				imports.emplace("sceneLights", buffer(lights, sceneLightCapacity * sizeof(graphics::GlslLight)));
+				imports.emplace("sceneLightInfo", buffer(lightInfo, 16uLL));
+
+				const MaterialTextures textures { { albedo.view(), normal.view(), arm.view() } };
+				mustAdd(registry, make_uptr<render::graph::DepthBlock>(sceneColorFormat));
+				mustAdd(registry, make_uptr<SkyBlock>(skyEffect, sky.shape, &inputs, sceneColorFormat));
+				mustAdd(registry, 
+					make_uptr<BrdfIblBlock>(
+						makeBrdfLutEffect(reader_), BrdfLutPass::OnRecord {}, makeBrdfPrefilterEffect(reader_), makeBrdfIrradianceEffect(reader_),
+						BrdfCubePass::OnRecord {}, BrdfCubePass::OnRecord {}, sky.shape
+					)
+				);
+				mustAdd(registry, make_uptr<DirectionalShadowBlock>(shadowEffect, &inputs));
+				mustAdd(registry, make_uptr<ForwardMaterialBlock>(effect, &inputs, sceneColorFormat, textures));
+
+				for (const auto name : { "sceneDepth"sv, "sceneSky"sv, "sceneView"sv, "sceneShadow"sv, "sceneMaterial"sv }) {
+					features.push_back(feature(name));
+				}
+			}
+
+			UnitCube cube;
+			SkyCube sky;
+			FlatImage albedo;
+			FlatImage normal;
+			FlatImage arm;
+			HostBuffer lights;
+			HostBuffer lightInfo;
+			HostBuffer shadows;
+			EffectRef effect;
+			SceneInputs inputs {};
+			BlockRegistry registry {};
+			ImportMap imports {};
+			FeatureSet features {};
+		};
+
+		[[nodiscard]] std::array<float, 3> centreOf(ref<const HostBuffer> out_) {
+			const auto texels = reinterpret_cast<const u16*>(out_.words().data());
+			const auto at = (static_cast<size_t>(sceneSide / 2uL) * sceneSide + sceneSide / 2uL) * 4uz;
+			return { halfToFloat(texels[at]), halfToFloat(texels[at + 1uz]), halfToFloat(texels[at + 2uz]) };
+		}
+	}
+
+	TEST_F(SceneGpu, MaterialPipelineArrivesInBackground) {
+		const ShaderReader reader { readShader };
+		MaterialScene scene { device(), reader, math::fvec3 { 0.F, 0.F, 1.F } };
+		features = scene.features;
+
+		const auto bytes = static_cast<u64>(sceneSide) * sceneSide * 8uLL;
+		ASSERT_TRUE(scene.registry.add(make_uptr<SceneReadbackBlock>(false, sceneSide, sceneSide, bytes)).has_value());
+		features.push_back(feature("sceneReadback"));
+		HostBuffer out { device(), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+		scene.imports.emplace("sceneReadback", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { out.buffer.buffer }, .size = bytes }, 1uLL });
+
+		GraphRenderer renderer { makeSceneShape(), scene.registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+		const auto frameOf = [&](const u64 frame_) {
+			std::atomic<u32> done { 0uL };
+			FrameResult result {};
+			onFiber(
+				[&] {
+					result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame_, SwitchState {}, scene.imports);
+					++done;
+				}
+			);
+			EXPECT_TRUE(eventually(done, 1uL));
+			return result;
+		};
+
+		// the first frame cannot hold the draw: the graph compiles in the background and no pipeline exists yet
+		const auto before = renderer.counters().pipelineCreations;
+		const auto first = frameOf(0uLL);
+		EXPECT_TRUE(not first.rendered || first.skipped > 0uL);
+		EXPECT_TRUE(validation().messages().empty());
+
+		auto frame = 1uLL;
+		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+		FrameResult last {};
+		while (std::chrono::steady_clock::now() < deadline) {
+			last = frameOf(frame++);
+			if (last.rendered && last.skipped == 0uL) {
+				break;
+			}
+
+			std::this_thread::yield();
+		}
+
+		ASSERT_TRUE(last.rendered && last.skipped == 0uL);
+
+		const auto created = renderer.counters().pipelineCreations;
+		last = frameOf(frame++);
+		last = frameOf(frame++);
+		device()->vkDevice().waitIdle();
+		EXPECT_EQ(renderer.counters().pipelineCreations, created);
+		// exactly one creation per effect (sky, lut, prefilter, irradiance, shadow, material), none repeated per frame
+		EXPECT_EQ(created, before + 6uLL);
+
+		// the sky is constant white, a cube centre that still reads as sky would mean no draw
+		const auto centre = centreOf(out);
+		const auto sky = skyOf(1.F);
+		EXPECT_GT(std::abs(centre[0] - sky) + std::abs(centre[1] - sky) + std::abs(centre[2] - sky), 1e-2F);
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	TEST_F(SceneGpu, MaterialAlbedoSwapSwapsLitChannels) {
+		const ShaderReader reader { readShader };
+		const auto bytes = static_cast<u64>(sceneSide) * sceneSide * 8uLL;
+
+		// same light, two albedo textures with red and green swapped: only a sampled albedo swaps the lit channels
+		const std::array albedos { std::array { .8F, .4F, .2F, 1.F }, std::array { .4F, .8F, .2F, 1.F } };
+		std::array<std::array<float, 3>, 2> centres {};
+		for (auto i = 0uz; i < albedos.size(); ++i) {
+			MaterialScene scene { device(), reader, math::fvec3 { 0.F, 0.F, 1.F }, albedos[i] };
+			features = scene.features;
+			const auto out = readImage(scene.registry, scene.imports, "sceneColor", bytes, 3uL);
+			ASSERT_NE(out, nullptr) << "albedo " << i;
+			centres[i] = centreOf(*out);
+		}
+
+		// sceneColor is tone mapped, so the ratio is compressed: red and green swap with the albedo, blue keeps its value
+		EXPECT_GT(centres[0][0], centres[1][0] + 1e-2F);
+		EXPECT_LT(centres[0][1] + 1e-2F, centres[1][1]);
+		EXPECT_NEAR(centres[0][0], centres[1][1], 1e-2F);
+		EXPECT_NEAR(centres[0][1], centres[1][0], 1e-2F);
+		EXPECT_NEAR(centres[0][2], centres[1][2], 1e-2F);
 
 		EXPECT_TRUE(validation().messages().empty());
 	}

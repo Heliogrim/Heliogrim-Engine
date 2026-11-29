@@ -63,6 +63,12 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] nmpt<const accel::AccelerationPipeline> pipelineFor(const u32 viewMask_) const;
 
 		/**
+		 * The pipeline of `effect_` under this pass's fixed state, for a body that draws with several effects (per-material).
+		 * Null while it is not ready: the body skips those draws this frame and asks again next frame.
+		 */
+		[[nodiscard]] nmpt<const accel::AccelerationPipeline> pipelineFor(EffectRef effect_) const;
+
+		/**
 		 * Records `vkCmdBeginRendering` after checking `info_` against the pass declaration: a fixed view mask fills or must
 		 * equal `info_.viewMask`, a record-time mask (`maxViews`) must be non-zero and within `maxViews`, and the colour
 		 * attachments must match the pass's colour formats in count.
