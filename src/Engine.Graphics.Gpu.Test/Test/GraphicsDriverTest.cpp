@@ -19,7 +19,7 @@ namespace {
 	class NullDriver final :
 		public engine::render::FrameDriver {
 	public:
-		bool frame(u64, math::uivec2, u64) override {
+		bool frame(ref<engine::render::FrameRequest>) override {
 			return true;
 		}
 

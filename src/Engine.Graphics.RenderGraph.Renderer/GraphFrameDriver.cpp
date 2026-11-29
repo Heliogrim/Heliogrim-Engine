@@ -70,54 +70,138 @@ namespace {
 		uptr<accel::PipelineCache> cache;
 	};
 
-	[[nodiscard]] smr<FrameDriver> makeOwning(const StringView name_, sptr<graphics::Device> device_, const ref<Scheduler> scheduler_, sptr<SharedPipelines> pipelines_);
+	[[nodiscard]] smr<FrameDriver> makeOwning(
+		mref<GraphRendererSpec> spec_,
+		sptr<graphics::Device> device_,
+		const ref<Scheduler> scheduler_,
+		sptr<SharedPipelines> pipelines_
+	);
 }
 
-GraphFrameDriver::GraphFrameDriver(ref<GraphRenderer> renderer_, FeatureSet features_, Settings settings_) :
+GraphFrameDriver::GraphFrameDriver(
+	sptr<graphics::Device> device_,
+	ref<GraphRenderer> renderer_,
+	FeatureSet features_,
+	Settings settings_,
+	InputsFn inputs_
+) :
+	_device(std::move(device_)),
 	_renderer(renderer_),
 	_features(std::move(features_)),
-	_settings(settings_) {}
+	_settings(settings_),
+	_inputs(std::move(inputs_)) {}
 
-bool GraphFrameDriver::frame(const u64 targetKey_, const math::uivec2 extent_, const u64 frame_) {
+bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
+	const auto extent = TargetExtent { .extent = math::uivec3 { request_.extent.x, request_.extent.y, 1 } };
+
+	auto settings = _settings;
+	FrameSync sync {};
+	std::ranges::move(request_.waits, std::back_inserter(sync.waits));
+	std::ranges::move(request_.signals, std::back_inserter(sync.signals));
+	request_.waits.clear();
+	request_.signals.clear();
+	const auto requestWaits = sync.waits.size();
+
+	auto& views = _views[request_.targetKey];
+	ImportMap imports {};
+	FrameResult result {};
+	try {
+	// a request without an image (no swapchain yet) imports nothing; a graph that needs "target" fails validation
+	if (request_.targetImage) {
+		auto& cache = views[request_.targetIdentity];
+		if (cache == nullptr) {
+			const auto desc = ImageDesc {
+				.format = request_.targetFormat,
+				.extent = ExtentRule { .mode = ExtentRule::Mode::eTargetRelative, .fixed = {}, .scale = 1.F },
+				.layers = 1uL,
+				.mips = 1uL,
+				.samples = vk::SampleCountFlagBits::e1,
+				.clear = {},
+				.cube = false
+			};
+			cache = make_uptr<ViewCache>(_device, request_.targetImage, desc, extent);
+		}
+		imports.emplace(
+			"target",
+			ImportedResource {
+				.resource = DeviceResource { .image = request_.targetImage, .buffer = {}, .views = cache.get(), .size = 0uLL },
+				.identity = request_.targetIdentity
+			}
+		);
+	}
+
+	if (_inputs) {
+		_inputs(request_, imports, settings, sync);
+	}
+	// the inputs gave stages for their own waits only (appended after the request's); the request's take the default
+	if (not sync.waitStages.empty()) {
+		sync.waitStages.insert(sync.waitStages.begin(), requestWaits, vk::PipelineStageFlagBits2::eColorAttachmentOutput);
+		sync.waitStages.resize(sync.waits.size(), vk::PipelineStageFlagBits2::eColorAttachmentOutput);
+	}
+	} catch (...) {
+		// GraphRenderer::frame consumes the sync on its own throws; this covers the steps before it
+		if (not sync.waits.empty() || not sync.signals.empty()) {
+			concurrent::SpinLock submit { _device->graphicsQueue()->submitMutex() };
+			driver::vk::submit2(_device->graphicsQueue()->vkQueue(), {}, sync.waitInfos(), sync.signalInfos());
+		}
+		throw;
+	}
+
 	// shortcut: one slot per target, the frame retires it before reuse; use the swapchain image index once the scene blocks record (Task 14)
-	const auto result = _renderer.frame(
-		FrameTarget {
-			.key = targetKey_,
-			.extent = TargetExtent { .extent = math::uivec3 { extent_.x, extent_.y, 1 } },
-			.slot = 0uL
-		},
+	result = _renderer.frame(
+		FrameTarget { .key = request_.targetKey, .extent = extent, .slot = 0uL },
 		_features,
-		_settings,
-		frame_,
+		settings,
+		request_.frame,
 		// shortcut: no producer of game events yet, so every switch renders branch 0; feed the state from them later
 		SwitchState {},
-		// shortcut: nothing is imported until the scene blocks of Task 14.2
-		ImportMap {}
+		imports,
+		sync
+	);
+	// a new identity is a new image or a recreated swapchain: the frame retired the slot, so the older swapchain's views go now
+	std::erase_if(
+		views,
+		[serial = request_.targetIdentity >> targetIdentityIndexBits](const auto& entry_) { return (entry_.first >> targetIdentityIndexBits) != serial; }
 	);
 	return result.rendered;
 }
 
 void GraphFrameDriver::release(const u64 targetKey_) {
 	_renderer.release(targetKey_);
+	_views.erase(targetKey_);
+}
+
+Vector<GraphRendererSpec> hg::engine::render::graph::defaultGraphRendererSpecs() {
+	// shortcut: no effect blocks before the scene blocks of Tasks 14-15, so these drivers compile an empty graph; 17.5 replaces the specs
+	Vector<GraphRendererSpec> specs {};
+	for (const auto name : { "Scene-Renderer"sv, "Editor-Viewport-Renderer"sv }) {
+		specs.push_back(GraphRendererSpec { .name = name, .shape = Shape { name, { slot("lighting") } }, .blocks = {}, .features = {}, .inputs = {} });
+	}
+	return specs;
 }
 
 Vector<std::pair<StringView, smr<FrameDriver>>> hg::engine::render::graph::makeGraphRenderers(
 	sptr<graphics::Device> device_,
 	ref<Scheduler> scheduler_,
+	Vector<GraphRendererSpec> specs_,
 	std::filesystem::path cacheDir_
 ) {
-	// shortcut: no effect blocks are registered before the scene blocks of Tasks 14-15, so these drivers compile an empty graph
 	Vector<std::pair<StringView, smr<FrameDriver>>> result {};
 	const auto pipelines = make_sptr<SharedPipelines>(scheduler_, std::move(cacheDir_));
 
-	for (const auto name : { "Scene-Renderer"sv, "Editor-Viewport-Renderer"sv }) {
-		result.emplace_back(name, makeOwning(name, device_, scheduler_, pipelines));
+	for (auto& spec : specs_) {
+		const auto name = spec.name;
+		result.emplace_back(name, makeOwning(std::move(spec), device_, scheduler_, pipelines));
 	}
 	return result;
 }
 
-Vector<std::pair<StringView, smr<FrameDriver>>> hg::engine::render::graph::makeGraphRenderers(sptr<graphics::Device> device_, ref<Scheduler> scheduler_) {
-	return makeGraphRenderers(std::move(device_), scheduler_, accel::defaultPipelineCacheDir());
+Vector<std::pair<StringView, smr<FrameDriver>>> hg::engine::render::graph::makeGraphRenderers(
+	sptr<graphics::Device> device_,
+	ref<Scheduler> scheduler_,
+	Vector<GraphRendererSpec> specs_
+) {
+	return makeGraphRenderers(std::move(device_), scheduler_, std::move(specs_), accel::defaultPipelineCacheDir());
 }
 
 /**/
@@ -129,10 +213,18 @@ namespace {
 		CachedPipelineSource source;
 		GraphRenderer renderer;
 
-		Owned(StringView name_, sptr<graphics::Device> device_, ref<Scheduler> scheduler_, sptr<SharedPipelines> pipelines_) :
+		Owned(ref<GraphRendererSpec> spec_, sptr<graphics::Device> device_, ref<Scheduler> scheduler_, sptr<SharedPipelines> pipelines_) :
 			pipelines(std::move(pipelines_)),
-			source(*pipelines->cache),
-			renderer(Shape { name_, { slot("lighting") } }, registry, GraphPolicy {}, std::move(device_), scheduler_, source, &source) {}
+			registry(),
+			source((fill(registry, spec_), *pipelines->cache)),
+			renderer(std::move(spec_.shape), registry, GraphPolicy {}, std::move(device_), scheduler_, source, &source) {}
+
+		// the renderer reads the registry from construction on, so blocks are added before it exists
+		static void fill(ref<BlockRegistry> registry_, ref<GraphRendererSpec> spec_) {
+			if (spec_.blocks) {
+				spec_.blocks(registry_);
+			}
+		}
 	};
 
 	/** Owns what the renderer refers to; the base initialises first. */
@@ -140,17 +232,17 @@ namespace {
 		private Owned,
 		public GraphFrameDriver {
 	public:
-		OwningDriver(StringView name_, sptr<graphics::Device> device_, ref<Scheduler> scheduler_, sptr<SharedPipelines> pipelines_) :
-			Owned(name_, std::move(device_), scheduler_, std::move(pipelines_)),
-			GraphFrameDriver(renderer, FeatureSet {}, Settings {}) {}
+		OwningDriver(mref<GraphRendererSpec> spec_, sptr<graphics::Device> device_, ref<Scheduler> scheduler_, sptr<SharedPipelines> pipelines_) :
+			Owned(spec_, device_, scheduler_, std::move(pipelines_)),
+			GraphFrameDriver(std::move(device_), renderer, std::move(spec_.features), Settings {}, std::move(spec_.inputs)) {}
 	};
 
 	[[nodiscard]] smr<FrameDriver> makeOwning(
-		const StringView name_,
+		mref<GraphRendererSpec> spec_,
 		sptr<graphics::Device> device_,
 		const ref<Scheduler> scheduler_,
 		sptr<SharedPipelines> pipelines_
 	) {
-		return make_smr<OwningDriver>(name_, std::move(device_), scheduler_, std::move(pipelines_));
+		return make_smr<OwningDriver>(std::move(spec_), std::move(device_), scheduler_, std::move(pipelines_));
 	}
 }
