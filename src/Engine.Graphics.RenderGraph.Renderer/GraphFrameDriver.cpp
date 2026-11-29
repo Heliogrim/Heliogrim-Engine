@@ -94,8 +94,6 @@ GraphFrameDriver::GraphFrameDriver(
 	_release(std::move(release_)) {}
 
 bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
-	drainReleases();
-
 	const auto extent = TargetExtent { .extent = math::uivec3 { request_.extent.x, request_.extent.y, 1 } };
 
 	auto settings = _settings;
@@ -111,48 +109,50 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 	std::ranges::move(request_.signals, std::back_inserter(sync.signals));
 	request_.waits.clear();
 	request_.signals.clear();
-	const auto requestWaits = sync.waits.size();
+	// the request's waits (acquire) also guard the present blit, a transfer write into the target; staged here so
+	// `waitStages` stays parallel to `waits` for the inputs and the catch path
+	sync.waitStages.assign(sync.waits.size(), vk::PipelineStageFlagBits2::eColorAttachmentOutput | vk::PipelineStageFlagBits2::eTransfer);
 
-	auto& views = _views[request_.targetKey];
 	ImportMap imports {};
 	FrameResult result {};
 	try {
-	// a request without an image (no swapchain yet) imports nothing; a graph that needs "target" fails validation
-	if (request_.targetImage) {
-		auto& cache = views[request_.targetIdentity];
-		if (cache == nullptr) {
-			const auto desc = ImageDesc {
-				.format = request_.targetFormat,
-				.extent = ExtentRule { .mode = ExtentRule::Mode::eTargetRelative, .fixed = {}, .scale = 1.F },
-				.layers = 1uL,
-				.mips = 1uL,
-				.samples = vk::SampleCountFlagBits::e1,
-				.clear = {},
-				.cube = false
-			};
-			cache = make_uptr<ViewCache>(_device, request_.targetImage, desc, extent);
-		}
-		imports.emplace(
-			"target",
-			ImportedResource {
-				.resource = DeviceResource { .image = request_.targetImage, .buffer = {}, .views = cache.get(), .size = 0uLL },
-				.identity = request_.targetIdentity
-			}
-		);
-	}
+		// the drain may erase this key's views, so look them up after it
+		drainReleases();
 
-	if (_inputs) {
-		_inputs(request_, imports, settings, sync);
-	}
-	// the inputs gave stages for their own waits only (appended after the request's); the request's (acquire) also guard
-	// the present blit, a transfer write into the target
-	sync.waitStages.insert(
-		sync.waitStages.begin(),
-		requestWaits,
-		vk::PipelineStageFlagBits2::eColorAttachmentOutput | vk::PipelineStageFlagBits2::eTransfer
-	);
-	sync.waitStages.resize(sync.waits.size(), vk::PipelineStageFlagBits2::eColorAttachmentOutput);
+		// shortcut: a frame for an already-queued key re-creates its state until the driver dtor drains it, fine while release() precedes the last frame; guard with a closed-key set when targets are recycled
+		auto& views = _views[request_.targetKey];
+
+		// a request without an image (no swapchain yet) imports nothing; a graph that needs "target" fails validation
+		if (request_.targetImage) {
+			auto& cache = views[request_.targetIdentity];
+			if (cache == nullptr) {
+				const auto desc = ImageDesc {
+					.format = request_.targetFormat,
+					.extent = ExtentRule { .mode = ExtentRule::Mode::eTargetRelative, .fixed = {}, .scale = 1.F },
+					.layers = 1uL,
+					.mips = 1uL,
+					.samples = vk::SampleCountFlagBits::e1,
+					.clear = {},
+					.cube = false
+				};
+				cache = make_uptr<ViewCache>(_device, request_.targetImage, desc, extent);
+			}
+			imports.emplace(
+				"target",
+				ImportedResource {
+					.resource = DeviceResource { .image = request_.targetImage, .buffer = {}, .views = cache.get(), .size = 0uLL },
+					.identity = request_.targetIdentity
+				}
+			);
+		}
+
+		if (_inputs) {
+			_inputs(request_, imports, settings, sync);
+		}
+
+		sync.waitStages.resize(sync.waits.size(), vk::PipelineStageFlagBits2::eColorAttachmentOutput);
 	} catch (...) {
+		sync.waitStages.resize(sync.waits.size(), vk::PipelineStageFlagBits2::eAllCommands);
 		// GraphRenderer::frame consumes the sync on its own throws; this covers the steps before it
 		if (not sync.waits.empty() || not sync.signals.empty()) {
 			concurrent::SpinLock submit { _device->graphicsQueue()->submitMutex() };
@@ -174,8 +174,10 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 	);
 	// a new identity is a new image or a recreated swapchain: the frame retired the slot, so the older swapchain's views go now
 	std::erase_if(
-		views,
-		[serial = request_.targetIdentity >> targetIdentityIndexBits](const auto& entry_) { return (entry_.first >> targetIdentityIndexBits) != serial; }
+		_views[request_.targetKey],
+		[serial = request_.targetIdentity >> targetIdentityIndexBits](const auto& entry_) {
+			return (entry_.first >> targetIdentityIndexBits) != serial;
+		}
 	);
 	return result.rendered;
 }
@@ -195,6 +197,7 @@ void GraphFrameDriver::drainReleases() {
 		const concurrent::SpinLock lock { _pendingLock };
 		keys.swap(_pending);
 	}
+
 	for (const auto key : keys) {
 		_renderer.release(key);
 		_views.erase(key);

@@ -90,7 +90,7 @@ namespace hg::engine::render::graph {
 		uptr<WhiteImage> _white;
 		/* ring buffers get their own device memory: pooled suballocations share one, which cannot be mapped twice */
 		uptr<graphics::memory::VkAllocator> _dedicated;
-		DenseMap<u64, Ring> _rings;
+		DenseMap<u64, uptr<Ring>> _rings;
 
 	private:
 		static void destroyRing(ref<Ring> ring_);

@@ -235,6 +235,24 @@ namespace hg::test::gpu {
 		EXPECT_EQ((*texels)[sceneSide - 1uL] & 0xFFFFFFuL, 0xFF0000uL);
 	}
 
+	TEST_F(UiGpu, WindowScissorPopClosesItsSpan) {
+		constexpr auto side = static_cast<float>(sceneSide);
+		const math::Extent2f32 full { side, side, 0.F, 0.F };
+		// the sequence ReflowCapture records a window with: no root scissor below the window's own
+		reflow::ReflowCommandBuffer records {};
+		records.pushScissor(full);
+		records.drawRect({ 0.F, 0.F }, { side, side }, { 255u, 0u, 0u, 255u });
+		[[maybe_unused]] const auto popped = records.popScissor();
+
+		UiInputs inputs {};
+		FrameSync sync { .waits = {}, .waitStages = {}, .signals = {} };
+		ReflowCapture capture { device() };
+		capture.fill(0uLL, records, inputs, sync);
+
+		ASSERT_EQ(inputs.opaque.size(), 1uz);
+		EXPECT_EQ(inputs.opaque[0].scissor.extent.width, sceneSide);
+	}
+
 	TEST_F(UiGpu, ScissorOffWindowIsClampedIntoIt) {
 		constexpr auto side = static_cast<float>(sceneSide);
 		const math::Extent2f32 full { side, side, 0.F, 0.F };
