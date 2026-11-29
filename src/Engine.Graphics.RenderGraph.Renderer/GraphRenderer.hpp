@@ -33,7 +33,7 @@ namespace hg::engine::render::graph {
 	};
 
 	/** Imported resources by declared name. */
-	using ImportMap = std::map<String, ImportedResource, std::less<>>;
+	using ImportMap = DenseMap<String, ImportedResource>;
 
 	struct FrameResult {
 		/* false while no compiled graph exists yet for the target: nothing was recorded */
@@ -81,7 +81,7 @@ namespace hg::engine::render::graph {
 		GraphRenderer(
 			Shape shape_,
 			ref<BlockRegistry> registry_,
-			GraphPolicy policy_,
+			const GraphPolicy policy_,
 			sptr<graphics::Device> device_,
 			ref<engine::Scheduler> scheduler_,
 			ref<InterfaceSource> source_,
@@ -138,13 +138,14 @@ namespace hg::engine::render::graph {
 
 		/* written by the compile task before the graph is cached, read when a target activates it; shortcut: never erased, `_cache` has no eviction yet, erase with it */
 		DenseMap<GraphKey, Vector<PipelineHandle>, GraphKeyHash> _handles;
-		std::set<std::tuple<u64, u64, u64>> _requested;
-		std::map<std::pair<u64, u32>, uptr<TargetState>> _targets;
+		DenseSet<std::tuple<u64, u64, u64>> _requested;
+		DenseMap<std::pair<u64, u32>, uptr<TargetState>> _targets;
 		u32 _nextSlot = 0uL;
 
 		u64 _began = 0uLL;
 		u64 _lastValue = 0uLL;
-		std::set<u64> _recording;
+		/* ascending: ids are handed out in order, the front is the oldest frame still recording */
+		Vector<u64> _recording;
 
 		/* frames inside `frame` per target key; `release` refuses while one runs */
 		DenseMap<u64, u32> _inUse;
@@ -165,9 +166,18 @@ namespace hg::engine::render::graph {
 		driver::vk::VkTimeline _timeline;
 
 	private:
-		void request(ref<const GraphKey> key_, const FeatureSet features_, Settings settings_);
+		void request(ref<const GraphKey> key_, const FeatureSet features_, const Settings settings_);
 
-		[[nodiscard]] FrameResult frameUntimed(const FrameTarget target_, ref<const FeatureSet> features_, ref<const Settings> settings_, const u64 frame_, ref<const SwitchState> switches_, ref<const ImportMap> imports_, ref<const FrameSync> sync_);
+		[[nodiscard]] FrameResult frameUntimed(
+			const FrameTarget target_,
+			ref<const FeatureSet> features_,
+			ref<const Settings> settings_,
+			const u64 frame_,
+			ref<const SwitchState> switches_,
+			ref<const ImportMap> imports_,
+			ref<const FrameSync> sync_,
+			ref<bool> submitted_
+		);
 
 	public:
 		/**
