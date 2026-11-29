@@ -3,7 +3,6 @@
 #include <cassert>
 
 #include "RenderCommandIterator.hpp"
-#include "Commands/AttachResource.hpp"
 #include "Commands/Begin.hpp"
 #include "Commands/BeginAccelerationPass.hpp"
 #include "Commands/BeginSubPass.hpp"
@@ -33,6 +32,8 @@
 #include "Commands/EndSubPass.hpp"
 #include "Commands/Lambda.hpp"
 #include "Commands/NextSubpass.hpp"
+#include "Commands/PushConstants.hpp"
+#include "Commands/Scissor.hpp"
 
 import Engine.Accel.Pipeline;
 import Engine.Graphics.Geometry;
@@ -299,42 +300,6 @@ void RenderCommandBuffer::bind(mref<smr<engine::render::ResourceTable>> table_) 
 	link(_last, result.value());
 }
 
-void RenderCommandBuffer::drawMesh(
-	const nmpt<const graphics::MeshDescription> meshDescription_,
-	u32 instanceCount_,
-	u32 instanceOffset_,
-	u32 primitiveCount_,
-	u32 primitiveOffset_
-) noexcept {
-	const auto result = alloc().allocateCommand<DrawMeshRCmd>(
-		meshDescription_,
-		instanceCount_,
-		instanceOffset_,
-		primitiveCount_,
-		primitiveOffset_,
-		false
-	);
-	link(_last, result.value());
-}
-
-void RenderCommandBuffer::drawMeshIdx(
-	const nmpt<const graphics::MeshDescription> meshDescription_,
-	u32 instanceCount_,
-	u32 instanceOffset_,
-	u32 primitiveCount_,
-	u32 primitiveOffset_
-) noexcept {
-	const auto result = alloc().allocateCommand<DrawMeshRCmd>(
-		meshDescription_,
-		instanceCount_,
-		instanceOffset_,
-		primitiveCount_,
-		primitiveOffset_,
-		true
-	);
-	link(_last, result.value());
-}
-
 void RenderCommandBuffer::drawSkeletalMesh(
 	u32 instanceCount_,
 	u32 instanceOffset_,
@@ -397,6 +362,42 @@ void RenderCommandBuffer::drawStaticMeshIdx(
 	);
 }
 
+void RenderCommandBuffer::drawMesh(
+	const nmpt<const graphics::MeshDescription> meshDescription_,
+	u32 instanceCount_,
+	u32 instanceOffset_,
+	u32 primitiveCount_,
+	u32 primitiveOffset_
+) noexcept {
+	const auto result = alloc().allocateCommand<DrawMeshRCmd>(
+		meshDescription_,
+		instanceCount_,
+		instanceOffset_,
+		primitiveCount_,
+		primitiveOffset_,
+		false
+	);
+	link(_last, result.value());
+}
+
+void RenderCommandBuffer::drawMeshIdx(
+	const nmpt<const graphics::MeshDescription> meshDescription_,
+	u32 instanceCount_,
+	u32 instanceOffset_,
+	u32 primitiveCount_,
+	u32 primitiveOffset_
+) noexcept {
+	const auto result = alloc().allocateCommand<DrawMeshRCmd>(
+		meshDescription_,
+		instanceCount_,
+		instanceOffset_,
+		primitiveCount_,
+		primitiveOffset_,
+		true
+	);
+	link(_last, result.value());
+}
+
 void RenderCommandBuffer::drawDispatch(
 	u32 instanceCount_,
 	u32 instanceOffset_,
@@ -444,31 +445,31 @@ void RenderCommandBuffer::lambda(mref<std::function<void(ref<accel::AccelCommand
 	link(_last, result.value());
 }
 
-void RenderCommandBuffer::bindImage(const accel::lang::SymbolId symbolId_, const graph::ResourceView view_) noexcept {
-	link(_last, alloc().allocateCommand<BindImageRCmd>(symbolId_, view_).value());
+void RenderCommandBuffer::bindImage(const StringView id_, const graph::ResourceView view_) noexcept {
+	link(_last, alloc().allocateCommand<BindImageRCmd>(id_, view_).value());
 }
 
-void RenderCommandBuffer::bindMaterialImage(const accel::lang::SymbolId symbolId_, const u64 nativeView_) noexcept {
-	link(_last, alloc().allocateCommand<BindMaterialImageRCmd>(symbolId_, nativeView_).value());
+void RenderCommandBuffer::bindMaterialImage(const StringView id_, const u64 nativeView_) noexcept {
+	link(_last, alloc().allocateCommand<BindMaterialImageRCmd>(id_, nativeView_).value());
 }
 
 void RenderCommandBuffer::bindBuffer(
-	const accel::lang::SymbolId symbolId_,
+	const StringView id_,
 	const graph::ResourceHandle buffer_,
 	const u64 offset_,
 	const u64 size_
 ) noexcept {
-	link(_last, alloc().allocateCommand<BindBufferRCmd>(symbolId_, buffer_, offset_, size_).value());
+	link(_last, alloc().allocateCommand<BindBufferRCmd>(id_, buffer_, offset_, size_).value());
 }
 
-void RenderCommandBuffer::bindSampler(const accel::lang::SymbolId symbolId_, ref<const graphics::SamplerDesc> desc_) noexcept {
-	link(_last, alloc().allocateCommand<BindSamplerRCmd>(symbolId_, desc_).value());
+void RenderCommandBuffer::bindSampler(const StringView id_, ref<const graphics::SamplerDesc> desc_) noexcept {
+	link(_last, alloc().allocateCommand<BindSamplerRCmd>(id_, desc_).value());
 }
 
-void RenderCommandBuffer::bindUniformData(const accel::lang::SymbolId symbolId_, const std::span<const std::byte> data_) noexcept {
+void RenderCommandBuffer::bindUniformData(const StringView id_, const std::span<const std::byte> data_) noexcept {
 	// shortcut: 4 KiB inline cap is assert-only, move larger data to graph buffers when a body needs it
 	assert(data_.size() <= BindUniformDataRCmd::maxSize);
-	auto* const cmd = alloc().allocateCommandExtra<BindUniformDataRCmd>(data_.size(), symbolId_, static_cast<u32>(data_.size())).value();
+	auto* const cmd = alloc().allocateCommandExtra<BindUniformDataRCmd>(data_.size(), id_, static_cast<u32>(data_.size())).value();
 	std::memcpy(cmd->data(), data_.data(), data_.size());
 	link(_last, cmd);
 }

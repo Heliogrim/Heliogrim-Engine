@@ -231,7 +231,7 @@ namespace RenderGraph {
 		const auto consume = std::ranges::find(passes, "consume", &DeclaredPass::name);
 		ASSERT_NE(consume, passes.end());
 		ASSERT_EQ(consume->resolved.size(), 1uLL);
-		EXPECT_EQ(consume->resolved[0].id, engine::accel::lang::SymbolId::from(StringView { "sceneColor" }));
+		EXPECT_EQ(consume->resolved[0].id, "sceneColor");
 	}
 
 	TEST(CompileFront, CompileStopsAfterBindError) {

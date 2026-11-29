@@ -25,7 +25,7 @@ EffectRef hg::engine::render::graph::makeBrdfMaterialEffect(const ShaderReaderRe
 
 namespace {
 	const auto materialImageIds = std::array {
-		accel::lang::SymbolId::from("mat-static-0"sv), accel::lang::SymbolId::from("mat-static-1"sv), accel::lang::SymbolId::from("mat-static-2"sv)
+		"mat-static-0"sv, "mat-static-1"sv, "mat-static-2"sv
 	};
 }
 
@@ -71,12 +71,12 @@ void ForwardMaterialPass::record(ref<PassContext> context_) {
 
 	auto& commands = context_.commands();
 	if (ready) {
-		commands.bindUniformData(accel::lang::SymbolId::from("view"sv), std::as_bytes(std::span { &camera, 1uz }));
+		commands.bindUniformData("view"sv, std::as_bytes(std::span { &camera, 1uz }));
 		for (const auto id : {
 			     "brdf-lut-sampler"sv, "brdf-pref-sampler"sv, "brdf-irrad-sampler"sv, "shadow-dir-sampler"sv,
 			     "mat-static-0-sampler"sv, "mat-static-1-sampler"sv, "mat-static-2-sampler"sv
 		     }) {
-			commands.bindSampler(accel::lang::SymbolId::from(id), sampler);
+			commands.bindSampler(id, sampler);
 		}
 
 		for (auto i = 0uz; i < _textures->views.size(); ++i) {

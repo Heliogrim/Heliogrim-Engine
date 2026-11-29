@@ -88,16 +88,17 @@ namespace hg::driver::vk {
                 VkUploadSlice,
                 VkExternalImage
             >;
-            InlineAutoArray<std::pair<u64, Binding>, 8uz> bindings;
+            /* keyed by the interface id; the bind commands own the views until `record` returns */
+            InlineAutoArray<std::pair<StringView, Binding>, 8uz> bindings;
 
-            [[nodiscard]] ptr<Binding> find(const u64 id_) noexcept {
+            [[nodiscard]] ptr<Binding> find(const StringView id_) noexcept {
                 for (auto& entry : bindings) {
                     if (entry.first == id_) { return std::addressof(entry.second); }
                 }
                 return nullptr;
             }
 
-            void bind(const u64 id_, mref<Binding> binding_) {
+            void bind(const StringView id_, mref<Binding> binding_) {
                 if (const auto found = find(id_)) { *found = std::move(binding_); } else { bindings.emplace_back(id_, std::move(binding_)); }
                 dirty = true;
             }

@@ -14,11 +14,13 @@ namespace hg::engine::render::cmd {
 	class BindSamplerRCmd final :
 		public RenderCommand {
 	public:
-		BindSamplerRCmd(const accel::lang::SymbolId symbolId_, ref<const graphics::SamplerDesc> desc_) noexcept :
-			symbolId(symbolId_),
+		BindSamplerRCmd(const StringView id_, ref<const graphics::SamplerDesc> desc_) noexcept :
+			id(id_),
 			desc(desc_) {}
 
-		accel::lang::SymbolId symbolId;
+	public:
+		/* the interface id; a literal or a string the CompiledGraph owns, as the command outlives the pass body */
+		StringView id;
 		graphics::SamplerDesc desc;
 	};
 }

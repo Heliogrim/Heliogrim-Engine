@@ -53,8 +53,8 @@ void SkyPass::record(ref<PassContext> context_) {
 
 	auto& commands = context_.commands();
 	commands.bindPipeline(pipeline);
-	commands.bindUniformData(accel::lang::SymbolId::from("view"sv), std::as_bytes(std::span { &camera, 1uz }));
-	commands.bindSampler(accel::lang::SymbolId::from("mat-static-0-sampler"sv), sampler);
+	commands.bindUniformData("view"sv, std::as_bytes(std::span { &camera, 1uz }));
+	commands.bindSampler("mat-static-0-sampler"sv, sampler);
 	commands.drawDispatch(1uL, 0uL, 36uL, 0uL);
 	commands.endRendering();
 }

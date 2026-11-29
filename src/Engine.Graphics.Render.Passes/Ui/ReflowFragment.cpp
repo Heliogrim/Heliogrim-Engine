@@ -87,8 +87,8 @@ namespace {
 				const Push push {
 					math::fvec2 { -1.F, -1.F }, math::fvec2 { 2.F / static_cast<float>(extent.x), 2.F / static_cast<float>(extent.y) }
 				};
-				const auto image = accel::lang::SymbolId::from("ui-image"sv);
-				commands.bindSampler(accel::lang::SymbolId::from("ui-image-sampler"sv), sampler);
+				const auto image = "ui-image"sv;
+				commands.bindSampler("ui-image-sampler"sv, sampler);
 				commands.bindPipeline(pipeline);
 				commands.pushConstants(0uL, std::as_bytes(std::span { &push, 1uz }));
 				commands.bindIndexBuffer(_inputs->indices);
@@ -135,7 +135,7 @@ void ReflowFragment::declare(ref<BlockBuilder> builder_) const {
 			.clear = None,
 			.cube = false
 		},
-		_inputs->targetLayout == vk::ImageLayout::ePresentSrcKHR ?
+		builder_.presentsTarget() ?
 		RestingState { vk::ImageLayout::ePresentSrcKHR, Access::ePresent } :
 		RestingState { vk::ImageLayout::eShaderReadOnlyOptimal, Access::eSampled }
 	);

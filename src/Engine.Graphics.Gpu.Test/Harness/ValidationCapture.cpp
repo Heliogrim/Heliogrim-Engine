@@ -94,7 +94,7 @@ VkBool32 ValidationCapture::capture(
 
 		const std::scoped_lock lock { self._mutex };
 		const auto expected { not self._expectedId.empty() && id == self._expectedId };
-		(expected ? self._expected : self._messages).emplace_back(std::move(message));
+		(expected ? self._expected : self._messages).push_back(std::move(message));
 	} catch (...) {}
 
 	return VK_FALSE;

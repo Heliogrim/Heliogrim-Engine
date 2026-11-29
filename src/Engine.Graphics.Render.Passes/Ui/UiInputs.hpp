@@ -31,8 +31,6 @@ namespace hg::engine::render::graph {
 		Vector<UiDraw> alpha {};
 		/** The raw `VkImageView` sampled by an untextured draw. */
 		u64 defaultImage = 0uLL;
-		/** Where `target` rests after the frame: ePresentSrcKHR for a surface; read by declare, so part of the graph key. */
-		vk::ImageLayout targetLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
 	};
 
 	/**

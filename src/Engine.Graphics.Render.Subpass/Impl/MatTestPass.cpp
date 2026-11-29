@@ -367,7 +367,7 @@ void MatTestPass::execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) noex
 			for (const auto& group : gpipe->getBindingLayout().groups) {
 				for (const auto& element : group.elements) {
 
-					const auto symbolId = element.symbolId;
+					const auto symbolId = accel::lang::SymbolId::from(StringView { element.id });
 					const auto aliasId = alias.aliasOrValue(symbolId);
 
 					const auto iter = std::ranges::find(

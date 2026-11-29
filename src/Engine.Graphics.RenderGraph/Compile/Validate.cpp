@@ -10,66 +10,21 @@ using namespace hg::engine::render::graph;
 using namespace hg;
 
 namespace {
-	bool unordered(ref<const Declaration> decl_, ref<const Opt<BranchRef>> left_, ref<const Opt<BranchRef>> right_) {
-		// Switch branches never run together, so only diverge branches race.
-		const auto split = splitAt(decl_, left_, right_);
-		return split.has_value() && decl_.branchings[*split].diverge;
-	}
+	bool unordered(ref<const Declaration> decl_, ref<const Opt<BranchRef>> left_, ref<const Opt<BranchRef>> right_);
 
-	bool within(ref<const Declaration> decl_, ref<const Opt<BranchRef>> scope_, const BranchRef branch_) {
-		return std::ranges::any_of(
-			branchesOf(decl_, scope_),
-			[&](const auto& ref_) { return ref_.branching == branch_.branching && ref_.branch == branch_.branch; }
-		);
-	}
+	bool within(ref<const Declaration> decl_, ref<const Opt<BranchRef>> scope_, const BranchRef branch_);
 
-	/* The switch branch the writer sits in, the reader is outside of, and not every sibling branch covers. */
-	Opt<BranchRef> partialSwitch(ref<const Declaration> decl_, ref<const DeclaredPass> reader_, ref<const DeclaredPass> writer_, const ResourceHandle handle_) {
-		for (const auto& branch : branchesOf(decl_, writer_.scope)) {
-			const auto& branching = decl_.branchings[branch.branching];
-			if (branching.diverge || within(decl_, reader_.scope, branch)) {
-				continue;
-			}
-			// A pre-switch version, written in-frame before the switch, passes through the branches that skip the write.
-			const auto readerAt = static_cast<u32>(&reader_ - decl_.passes.data());
-			const auto writerAt = static_cast<u32>(&writer_ - decl_.passes.data());
-			const bool before = std::ranges::any_of(
-				std::views::iota(0u, writerAt),
-				[&](const u32 idx_) {
-					const auto& pass = decl_.passes[idx_];
-					const bool inSwitch = std::ranges::any_of(
-						branchesOf(decl_, pass.scope),
-						[&](const auto& ref_) { return ref_.branching == branch.branching; }
-					);
-					// A writer inside an earlier switch only counts once that switch writes it in every branch.
-					return not inSwitch && not exclusive(decl_, idx_, readerAt) &&
-						std::ranges::contains(pass.writes, handle_, [](const auto& write_) { return write_.view.handle; }) &&
-						reachesEveryPath(decl_, idx_, readerAt, handle_);
-				}
-			);
-			if (before) {
-				return None;
-			}
-			for (u32 idx = 0u; idx < branching.branches; ++idx) {
-				const auto covers = std::ranges::any_of(
-					decl_.passes,
-					[&](const auto& pass_) {
-						return within(decl_, pass_.scope, BranchRef { branch.branching, idx }) &&
-							std::ranges::contains(pass_.writes, handle_, [](const auto& write_) { return write_.view.handle; });
-					}
-				);
-				if (not covers) {
-					return branch;
-				}
-			}
-		}
-		return None;
-	}
+	Opt<BranchRef> partialSwitch(
+		ref<const Declaration> decl_,
+		ref<const DeclaredPass> reader_,
+		ref<const DeclaredPass> writer_,
+		const ResourceHandle handle_
+	);
 }
 
 Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const ExpandedGraph> graph_) {
 	const auto& decl = graph_.declaration;
-	Vector<diag::Diagnostic> diags {};
+	auto diags = Vector<diag::Diagnostic> {};
 
 	const auto hostWritten = [&](const ResourceHandle handle_) {
 		return std::ranges::any_of(decl.hostTasks, [&](const auto& task_) { return std::ranges::contains(task_.writes, handle_); });
@@ -82,15 +37,18 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 			if (resource.lifetime == Lifetime::eImported || resource.unwritten != Unwritten::eError || hostWritten(read.version.handle)) {
 				continue;
 			}
+
 			if (read.version.n != 0u) {
 				for (const auto& writer : decl.passes) {
 					if (not std::ranges::contains(writer.writes, read.version, &DeclaredAccess::version)) {
 						continue;
 					}
+
 					const auto partial = partialSwitch(decl, pass, writer, read.version.handle);
 					if (not partial.has_value()) {
 						continue;
 					}
+
 					diags.push_back(
 						diag::Diagnostic::error(
 							codes::rg("read-without-writer"),
@@ -109,11 +67,14 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 					);
 					break;
 				}
+
 				continue;
 			}
+
 			if (resource.lifetime != Lifetime::eTransient) {
 				continue;
 			}
+
 			diags.push_back(
 				diag::Diagnostic::error(
 					codes::rg("read-without-writer"),
@@ -159,11 +120,17 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 			if (not unordered(decl, decl.passes[left].scope, decl.passes[right].scope) || reach[left][right] || reach[right][left]) {
 				continue;
 			}
+
 			for (const auto& write : decl.passes[right].writes) {
-				const auto other = std::ranges::find(decl.passes[left].writes, write.version.handle, [](const auto& a_) { return a_.version.handle; });
+				const auto other = std::ranges::find(
+					decl.passes[left].writes,
+					write.version.handle,
+					[](const auto& a_) { return a_.version.handle; }
+				);
 				if (other == decl.passes[left].writes.end()) {
 					continue;
 				}
+
 				diags.push_back(
 					diag::Diagnostic::error(
 						codes::rg("unordered-writers"),
@@ -186,6 +153,7 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 			if (a.name != b.name) {
 				continue;
 			}
+
 			const auto fits = a.desc.index() == b.desc.index() &&
 				(not a.desc.is<ImageDesc>() || compatible(a.desc.as<ImageDesc>(), b.desc.as<ImageDesc>()));
 			if (not fits) {
@@ -211,9 +179,11 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 			if (write.version.n < 2u) {
 				continue;
 			}
+
 			for (u32 earlier = 0u; earlier < decl.passes.size(); ++earlier) {
 				for (const auto& before : decl.passes[earlier].writes) {
-					if (before.version.handle == write.version.handle && before.version.n + 1u == write.version.n && against(earlier, later)) {
+					if (before.version.handle == write.version.handle && before.version.n + 1u == write.version.n &&
+						against(earlier, later)) {
 						diags.push_back(
 							diag::Diagnostic::error(
 								codes::rg("write-against-slot-order"),
@@ -231,12 +201,14 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 			}
 		}
 	}
+
 	for (u32 reader = 0u; reader < decl.passes.size(); ++reader) {
 		for (const auto& read : decl.passes[reader].reads) {
 			// v0 of a history resource is previous(): it reads last frame, whatever the writer's rank
 			if (read.version.n < 1u && decl.resources[read.version.handle.index].lifetime == Lifetime::eHistory) {
 				continue;
 			}
+
 			for (u32 writer = 0u; writer < decl.passes.size(); ++writer) {
 				for (const auto& next : decl.passes[writer].writes) {
 					if (next.version.handle == read.version.handle && next.version.n == read.version.n + 1u && against(reader, writer)) {
@@ -276,6 +248,7 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 				if (write.version != Version { ResourceHandle { idx }, 1u } || (entire && not loads)) {
 					continue;
 				}
+
 				diags.push_back(
 					diag::Diagnostic::error(
 						codes::rg("partial-first-write"),
@@ -295,9 +268,13 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 		if (pass.runs == RunPolicy::eEveryFrame) {
 			continue;
 		}
-		const auto persistentWrite = std::ranges::any_of(pass.writes, [&](const auto& write_) {
-			return decl.resources[write_.view.handle.index].lifetime == Lifetime::ePersistent;
-		});
+
+		const auto persistentWrite = std::ranges::any_of(
+			pass.writes,
+			[&](const auto& write_) {
+				return decl.resources[write_.view.handle.index].lifetime == Lifetime::ePersistent;
+			}
+		);
 		if (not persistentWrite) {
 			diags.push_back(
 				diag::Diagnostic::error(
@@ -306,6 +283,7 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 				).note("a pass that skips by policy needs a persistent output whose written state it can be skipped by")
 			);
 		}
+
 		if (pass.runs == RunPolicy::eOnChange &&
 			(not pass.trigger.has_value() || decl.resources[pass.trigger->index].lifetime != Lifetime::eImported)) {
 			diags.push_back(
@@ -339,6 +317,7 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 				).at(locate(resource.where))
 			);
 		}
+
 		if (not validUnwritten(resource.unwritten, resource.lifetime)) {
 			diags.push_back(
 				diag::Diagnostic::error(
@@ -348,6 +327,7 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 				.note("eKeepLast needs a persistent or history resource; use eError, eClear or eSkipReaders on a transient")
 			);
 		}
+
 		if (resource.lifetime != Lifetime::eTransient && not resource.resting.has_value()) {
 			diags.push_back(
 				diag::Diagnostic::error(
@@ -358,5 +338,74 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 			);
 		}
 	}
+
 	return diags;
+}
+
+/**/
+
+namespace {
+	bool unordered(ref<const Declaration> decl_, ref<const Opt<BranchRef>> left_, ref<const Opt<BranchRef>> right_) {
+		// Switch branches never run together, so only diverge branches race.
+		const auto split = splitAt(decl_, left_, right_);
+		return split.has_value() && decl_.branchings[*split].diverge;
+	}
+
+	bool within(ref<const Declaration> decl_, ref<const Opt<BranchRef>> scope_, const BranchRef branch_) {
+		return std::ranges::any_of(
+			branchesOf(decl_, scope_),
+			[&](const auto& ref_) { return ref_.branching == branch_.branching && ref_.branch == branch_.branch; }
+		);
+	}
+
+	/* The switch branch the writer sits in, the reader is outside of, and not every sibling branch covers. */
+	Opt<BranchRef> partialSwitch(
+		ref<const Declaration> decl_,
+		ref<const DeclaredPass> reader_,
+		ref<const DeclaredPass> writer_,
+		const ResourceHandle handle_
+	) {
+		for (const auto& branch : branchesOf(decl_, writer_.scope)) {
+			const auto& branching = decl_.branchings[branch.branching];
+			if (branching.diverge || within(decl_, reader_.scope, branch)) {
+				continue;
+			}
+
+			// A pre-switch version, written in-frame before the switch, passes through the branches that skip the write.
+			const auto readerAt = static_cast<u32>(&reader_ - decl_.passes.data());
+			const auto writerAt = static_cast<u32>(&writer_ - decl_.passes.data());
+			const bool before = std::ranges::any_of(
+				std::views::iota(0u, writerAt),
+				[&](const u32 idx_) {
+					const auto& pass = decl_.passes[idx_];
+					const bool inSwitch = std::ranges::any_of(
+						branchesOf(decl_, pass.scope),
+						[&](const auto& ref_) { return ref_.branching == branch.branching; }
+					);
+					// A writer inside an earlier switch only counts once that switch writes it in every branch.
+					return not inSwitch && not exclusive(decl_, idx_, readerAt) &&
+						std::ranges::contains(pass.writes, handle_, [](const auto& write_) { return write_.view.handle; }) &&
+						reachesEveryPath(decl_, idx_, readerAt, handle_);
+				}
+			);
+			if (before) {
+				return None;
+			}
+
+			for (u32 idx = 0u; idx < branching.branches; ++idx) {
+				const auto covers = std::ranges::any_of(
+					decl_.passes,
+					[&](const auto& pass_) {
+						return within(decl_, pass_.scope, BranchRef { branch.branching, idx }) &&
+							std::ranges::contains(pass_.writes, handle_, [](const auto& write_) { return write_.view.handle; });
+					}
+				);
+				if (not covers) {
+					return branch;
+				}
+			}
+		}
+
+		return None;
+	}
 }

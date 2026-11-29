@@ -14,13 +14,15 @@ namespace hg::engine::render::cmd {
 	class BindBufferRCmd final :
 		public RenderCommand {
 	public:
-		BindBufferRCmd(const accel::lang::SymbolId symbolId_, const graph::ResourceHandle buffer_, const u64 offset_, const u64 size_) noexcept :
-			symbolId(symbolId_),
+		BindBufferRCmd(const StringView id_, const graph::ResourceHandle buffer_, const u64 offset_, const u64 size_) noexcept :
+			id(id_),
 			buffer(buffer_),
 			offset(offset_),
 			size(size_) {}
 
-		accel::lang::SymbolId symbolId;
+	public:
+		/* the interface id; a literal or a string the CompiledGraph owns, as the command outlives the pass body */
+		StringView id;
 		graph::ResourceHandle buffer;
 		u64 offset;
 		u64 size;

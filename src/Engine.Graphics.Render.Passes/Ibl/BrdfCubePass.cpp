@@ -58,8 +58,8 @@ void BrdfCubePass::record(ref<PassContext> context_) {
 		.maxLod = VK_LOD_CLAMP_NONE,
 		.border = vk::BorderColor::eFloatOpaqueBlack
 	};
-	const auto viewMatrixId = accel::lang::SymbolId::from("view-matrix"sv);
-	const auto samplerId = accel::lang::SymbolId::from("skybox-sampler"sv);
+	const auto viewMatrixId = "view-matrix"sv;
+	const auto samplerId = "skybox-sampler"sv;
 
 	auto& cmd = context_.commands();
 	for (u32 mip = 0uL; mip < _mips; ++mip) {

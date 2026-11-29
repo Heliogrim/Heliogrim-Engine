@@ -53,6 +53,7 @@ TEST_F(SyncValidation, MissingBarrierIsReported) {
 	for (const auto& message : errors) {
 		joined.append(message).append("\n");
 	}
+
 	EXPECT_TRUE(std::ranges::any_of(errors, [](ref<const String> m_) { return m_.contains("SYNC-HAZARD-READ-AFTER-WRITE"); }))
 		<< joined;
 }

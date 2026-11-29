@@ -10,51 +10,17 @@ using namespace hg;
 namespace ir = hg::engine::accel::lang::ir;
 
 namespace {
-	/* The class the pass declaration implies, so a shader that disagrees is a contract mismatch. */
-	ir::BindClass declaredClass(ref<const DeclaredPass> pass_, ref<const ResourceView> view_, ref<const ResourceDesc> desc_) {
-		const auto storage = AccessFlags { Access::eStorageRead } | Access::eStorageWrite | Access::eAtomic;
-		for (const auto& list : { std::cref(pass_.reads), std::cref(pass_.writes) }) {
-			for (const auto& access : list.get()) {
-				if (not overlaps(access.view, view_)) {
-					continue;
-				}
-				if (access.access & Access::eSampled) {
-					return ir::BindClass::eTexture;
-				}
-				if (access.access & storage) {
-					return desc_.is<ImageDesc>() ? ir::BindClass::eStorageImage : ir::BindClass::eStorageBuffer;
-				}
-				if (access.access & Access::eAccelRead) {
-					return ir::BindClass::eAccelerationStructure;
-				}
-			}
-		}
-		return ir::BindClass::eNone;
-	}
+	ir::BindClass declaredClass(ref<const DeclaredPass> pass_, ref<const ResourceView> view_, ref<const ResourceDesc> desc_);
 
-	// A bound view the pass did not declare (another mip, say) still needs its own access and barrier.
-	bool declares(ref<const DeclaredPass> pass_, ref<const ResourceView> view_) {
-		const auto touches = [&](ref<const DeclaredAccess> access_) { return overlaps(access_.view, view_); };
-		return std::ranges::any_of(pass_.reads, touches) || std::ranges::any_of(pass_.writes, touches);
-	}
+	bool declares(ref<const DeclaredPass> pass_, ref<const ResourceView> view_);
 
-	Version latestBefore(ref<const Vector<DeclaredPass>> passes_, const u32 pass_, const ResourceHandle handle_) {
-		Version latest { handle_, 0u };
-		for (u32 idx = 0u; idx < pass_; ++idx) {
-			for (const auto& write : passes_[idx].writes) {
-				if (write.version.handle == handle_ && write.version.n > latest.n) {
-					latest = write.version;
-				}
-			}
-		}
-		return latest;
-	}
+	Version latestBefore(ref<const Vector<DeclaredPass>> passes_, const u32 pass_, const ResourceHandle handle_);
 }
 
 Vector<engine::diag::Diagnostic> hg::engine::render::graph::bind(ref<ExpandedGraph> graph_, ref<InterfaceSource> source_) {
 	auto& decl = graph_.declaration;
 	const Specialisation specialisation { graph_.features };
-	Vector<diag::Diagnostic> diags {};
+	auto diags = Vector<diag::Diagnostic> {};
 
 	for (u32 idx = 0u; idx < decl.passes.size(); ++idx) {
 		auto& pass = decl.passes[idx];
@@ -67,6 +33,7 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::bind(ref<ExpandedGra
 			diags.push_back(std::move(interfaces).error());
 			continue;
 		}
+
 		auto materials = source_.materialBindingIds(pass.effect);
 		materials.append_range(pass.provided);
 		const auto passAt = locate(pass.where);
@@ -88,28 +55,34 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::bind(ref<ExpandedGra
 
 		for (const auto& desc : *interfaces) {
 			ir::StageContract stage {};
-			Vector<ir::InterfaceEntry> graphEntries {};
+			auto graphEntries = Vector<ir::InterfaceEntry> {};
 
 			for (const auto& entry : desc.entries) {
 				// shortcut: per-draw entries have no class of their own yet, a pass lists them with its material ids until one exists
-				if (entry.mode != ir::BindMode::eBind || entry.cls == ir::BindClass::ePushConstant || std::ranges::contains(materials, entry.id)) {
+				if (entry.mode != ir::BindMode::eBind || entry.cls == ir::BindClass::ePushConstant || std::ranges::contains(
+					materials,
+					entry.id
+				)) {
 					continue;
 				}
+
 				graphEntries.push_back(entry);
 
 				Opt<ResourceView> view = None;
 				if (const auto renamed = std::ranges::find(pass.binds, entry.id, &DeclaredBind::id); renamed != pass.binds.end()) {
 					view = SomeVal<ResourceView>(renamed->view);
-				} else if (const auto named = std::ranges::find(decl.resources, entry.id, &DeclaredResource::name); named != decl.resources.end()) {
+				} else if (const auto named = std::ranges::find(decl.resources, entry.id, &DeclaredResource::name); named != decl.resources.
+					end()) {
 					view = whole(ResourceHandle { static_cast<u32>(named - decl.resources.begin()) });
 				}
+
 				if (not view.has_value()) {
 					// checkContract reports the unresolved entry.
 					continue;
 				}
-				const auto symbol = accel::lang::SymbolId::from(StringView { entry.id });
-				if (not std::ranges::contains(pass.resolved, symbol, &ResolvedBind::id)) {
-					pass.resolved.push_back(ResolvedBind { symbol, *view });
+
+				if (not std::ranges::contains(pass.resolved, entry.id, &ResolvedBind::id)) {
+					pass.resolved.push_back(ResolvedBind { entry.id, *view });
 				}
 
 				const auto handle = view->handle;
@@ -126,15 +99,18 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::bind(ref<ExpandedGra
 						for (auto& write : decl.passes[later].writes) {
 							write.version.n += write.version.handle == handle && write.version.n >= version ? 1u : 0u;
 						}
+
 						// Renumbered writes carry their reads along; an unpinned read of the version before meant the latest, which is now this write.
 						for (auto& read : decl.passes[later].reads) {
-							const bool shift = read.version.n >= version || (not read.pinned && read.version.n + 1u == version);
+							const auto shift = read.version.n >= version || (not read.pinned && read.version.n + 1u == version);
 							read.version.n += read.version.handle == handle && shift ? 1u : 0u;
 						}
 					}
+
 					++resource.versions;
 					const auto access = entry.access == ir::StorageAccess::eReadWrite ?
-						AccessFlags { Access::eStorageRead } | Access::eStorageWrite : AccessFlags { Access::eStorageWrite };
+						AccessFlags { Access::eStorageRead } | Access::eStorageWrite :
+						AccessFlags { Access::eStorageWrite };
 					pass.writes.push_back(DeclaredAccess { *view, Version { handle, version }, access, pass.where });
 					continue;
 				}
@@ -151,5 +127,55 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::bind(ref<ExpandedGra
 			diags.append_range(ir::checkContract(graphEntries, stage, materials));
 		}
 	}
+
 	return diags;
+}
+
+/**/
+
+namespace {
+	/* The class the pass declaration implies, so a shader that disagrees is a contract mismatch. */
+	ir::BindClass declaredClass(ref<const DeclaredPass> pass_, ref<const ResourceView> view_, ref<const ResourceDesc> desc_) {
+		const auto storage = AccessFlags { Access::eStorageRead } | Access::eStorageWrite | Access::eAtomic;
+		for (const auto& list : { std::cref(pass_.reads), std::cref(pass_.writes) }) {
+			for (const auto& access : list.get()) {
+				if (not overlaps(access.view, view_)) {
+					continue;
+				}
+
+				if (access.access & Access::eSampled) {
+					return ir::BindClass::eTexture;
+				}
+
+				if (access.access & storage) {
+					return desc_.is<ImageDesc>() ? ir::BindClass::eStorageImage : ir::BindClass::eStorageBuffer;
+				}
+
+				if (access.access & Access::eAccelRead) {
+					return ir::BindClass::eAccelerationStructure;
+				}
+			}
+		}
+
+		return ir::BindClass::eNone;
+	}
+
+	// A bound view the pass did not declare (another mip, say) still needs its own access and barrier.
+	bool declares(ref<const DeclaredPass> pass_, ref<const ResourceView> view_) {
+		const auto touches = [&](ref<const DeclaredAccess> access_) { return overlaps(access_.view, view_); };
+		return std::ranges::any_of(pass_.reads, touches) || std::ranges::any_of(pass_.writes, touches);
+	}
+
+	Version latestBefore(ref<const Vector<DeclaredPass>> passes_, const u32 pass_, const ResourceHandle handle_) {
+		auto latest = Version { handle_, 0u };
+		for (u32 idx = 0u; idx < pass_; ++idx) {
+			for (const auto& write : passes_[idx].writes) {
+				if (write.version.handle == handle_ && write.version.n > latest.n) {
+					latest = write.version;
+				}
+			}
+		}
+
+		return latest;
+	}
 }

@@ -129,18 +129,20 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 
 	const auto& lastInterface = artifact_.interfaces.back();
 
-	DepthStencilBinds depthBind {};
-	DepthStencilBinds stencilBind {};
+	auto depthBind = DepthStencilBinds {};
+	auto stencilBind = DepthStencilBinds {};
 	for (const auto& entry : lastInterface.entries) {
 		if (entry.id == "depth") {
 			if (entry.input) {
 				depthBind.depthLoad = true;
+
 			} else {
 				depthBind.depthStore = true;
 			}
 		} else if (entry.id == "stencil") {
 			if (entry.input) {
 				stencilBind.stencilLoad = true;
+
 			} else {
 				stencilBind.stencilStore = true;
 			}
@@ -346,7 +348,7 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 
 	/**/
 
-	Vector<vk::ShaderModule> modules {};
+	auto modules = Vector<vk::ShaderModule> {};
 	const auto destroyModules = [&]() {
 		for (const auto vkModule : modules) {
 			device->vkDevice().destroyShaderModule(vkModule);
@@ -357,14 +359,14 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 
 	// shortcut: stored layout/push/interfaces are not checked against the SPIR-V decorations (needs reflection), mismatch is UB in the driver; upgrade with the follow-up reflection check
 	/* the artifact's layout is sorted by (set, binding) and dense (isValidArtifact); it is the single source of the bind layout */
-	BindLayout bindLayout {};
+	auto bindLayout = BindLayout {};
 	for (const auto& entry : artifact_.layout) {
 		if (bindLayout.groups.size() <= entry.set) {
 			bindLayout.groups.resize(entry.set + 1uLL);
 		}
 
-		bindLayout.groups[entry.set].elements.emplace_back(
-			BindElement { entry.id, lang::SymbolId::from(StringView { entry.id }), entry.type }
+		bindLayout.groups[entry.set].elements.push_back(
+			BindElement { entry.id, entry.type }
 		);
 	}
 
@@ -374,9 +376,9 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 		return nullptr;
 	}
 
-	Vector<_::VkDescriptorSetLayout> bindLayouts {};
-	Vector<vk::DescriptorSetLayout> setLayouts {};
-	vk::PipelineLayout pipeLayout {};
+	auto bindLayouts = Vector<_::VkDescriptorSetLayout> {};
+	auto setLayouts = Vector<vk::DescriptorSetLayout> {};
+	auto pipeLayout = vk::PipelineLayout {};
 
 	const auto destroyLayouts = [&]() {
 		for (const auto setLayout : setLayouts) {
@@ -395,7 +397,7 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 	};
 
 	// shortcut: only vk::SystemError is caught, so bad_alloc leaks modules and layouts, use a scope guard when allocation failure must be survivable
-	vk::Pipeline pipeline {};
+	auto pipeline = vk::Pipeline {};
 	try {
 
 		for (size_t idx = 0uLL; idx < stageCount; ++idx) {
@@ -427,7 +429,7 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 
 		for (const auto& group : bindLayout.groups) {
 
-			Vector<vk::DescriptorSetLayoutBinding> vkBindings {};
+			auto vkBindings = Vector<vk::DescriptorSetLayoutBinding> {};
 			for (const auto& element : group.elements) {
 				vkBindings.emplace_back(
 					static_cast<u32>(vkBindings.size()),
@@ -438,7 +440,7 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 				);
 			}
 
-			vk::DescriptorSetLayoutCreateInfo dslci {};
+			auto dslci = vk::DescriptorSetLayoutCreateInfo {};
 			dslci.setBindings(vkBindings);
 			const auto vkLayout = device->vkDevice().createDescriptorSetLayout(dslci);
 
@@ -449,7 +451,7 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 		plci.setLayoutCount = static_cast<u32>(setLayouts.size());
 		plci.pSetLayouts = setLayouts.data();
 
-		Vector<vk::PushConstantRange> pushConstants {};
+		auto pushConstants = Vector<vk::PushConstantRange> {};
 		if (not resolvePushConstants(artifact_, pushConstants)) {
 			IM_CORE_ERROR("Pipeline artifact has a push constant range without stages.");
 			cleanup();
@@ -464,7 +466,7 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 
 		/**/
 
-		vk::PipelineRenderingCreateInfo prci {};
+		auto prci = vk::PipelineRenderingCreateInfo {};
 		if (specification_.rendering.has_value()) {
 			const auto& rendering = *specification_.rendering;
 			// VUID-vkCmdDraw-colorAttachmentCount-06179 / VUID-VkGraphicsPipelineCreateInfo-renderPass-06055: blend states match the colour formats
@@ -509,8 +511,8 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 		}
 
 		// chained last, after the optional rendering info, so both branches carry it
-		vk::PipelineCreationFeedback pipelineFeedback {};
-		vk::PipelineCreationFeedbackCreateInfo feedbackInfo {};
+		auto pipelineFeedback = vk::PipelineCreationFeedback {};
+		auto feedbackInfo = vk::PipelineCreationFeedbackCreateInfo {};
 		feedbackInfo.pPipelineCreationFeedback = &pipelineFeedback;
 		feedbackInfo.pipelineStageCreationFeedbackCount = 0uL;
 		feedbackInfo.pNext = gpci.pNext;
@@ -587,7 +589,7 @@ smr<VkRaytracingPipeline> VkPipelineCompiler::linkVk(
 namespace {
 	[[nodiscard]] vk::ShaderModule createModule(ref<const vk::Device> device_, const std::span<const u32> code_) {
 		const vk::ShaderModuleCreateInfo smci { vk::ShaderModuleCreateFlags {}, code_.size_bytes(), code_.data(), nullptr };
-		vk::ShaderModule vkModule {};
+		auto vkModule = vk::ShaderModule {};
 		if (device_.createShaderModule(&smci, nullptr, &vkModule) != vk::Result::eSuccess) {
 			return nullptr;
 		}
@@ -620,7 +622,7 @@ namespace {
 	/** An empty stage mask is an invalid push-constant range; false then. */
 	[[nodiscard]] bool resolvePushConstants(ref<const PipelineArtifact> artifact_, ref<Vector<vk::PushConstantRange>> ranges_) {
 		for (const auto& constant : artifact_.constants) {
-			vk::ShaderStageFlags vkShaderStages {};
+			auto vkShaderStages = vk::ShaderStageFlags {};
 			for (const auto bit : {
 				StageFlagBits::eVertex, StageFlagBits::eFragment, StageFlagBits::eCompute, StageFlagBits::eGeometry,
 				StageFlagBits::eTessellationCtrl, StageFlagBits::eTessellationEval

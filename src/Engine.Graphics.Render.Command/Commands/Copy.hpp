@@ -28,9 +28,12 @@ namespace hg::engine::render::cmd {
 			height(height_),
 			depth(depth_) {}
 
+	public:
 		graph::ResourceView src;
 		graph::ResourceHandle dst;
 		/* extent of the copied mip: the resolver only knows handles */
-		u32 width, height, depth;
+		u32 width;
+		u32 height;
+		u32 depth;
 	};
 }

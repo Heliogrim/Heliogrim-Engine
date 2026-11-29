@@ -35,7 +35,7 @@ Result<Arci<const CompiledGraph>, Vector<engine::diag::Diagnostic>> GraphCompile
 ) const {
 	using result_type = Result<Arci<const CompiledGraph>, Vector<diag::Diagnostic>>;
 
-	auto expanded = expand(shape_, registry_, features_);
+	auto expanded = expand(shape_, registry_, features_, settings_.presentTarget);
 	if (not expanded.has_value()) {
 		return result_type::unexpected(std::move(expanded.error()));
 	}

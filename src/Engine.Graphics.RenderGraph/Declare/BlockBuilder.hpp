@@ -52,6 +52,11 @@ namespace hg::engine::render::graph {
 			(_declaration->requires_.push_back(features_), ...);
 		}
 
+		/** Whether the compiled settings present the target; part of the graph key, so a block may branch its declaration on it. */
+		[[nodiscard]] bool presentsTarget() const noexcept {
+			return _declaration->presentTarget;
+		}
+
 		[[nodiscard]] ResourceHandle import(
 			const StringView name_,
 			ResourceDesc desc_,

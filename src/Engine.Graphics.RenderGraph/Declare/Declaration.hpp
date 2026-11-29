@@ -142,7 +142,7 @@ namespace hg::engine::render::graph {
 
 	/** A graph entry `bind()` resolved; the executor pre-fills it before the body runs. */
 	struct ResolvedBind {
-		accel::lang::SymbolId id;
+		String id;
 		ResourceView view;
 	};
 
@@ -213,5 +213,7 @@ namespace hg::engine::render::graph {
 		Vector<DeclaredHostTask> hostTasks;
 		Vector<DeclaredContribution> contributions;
 		Vector<diag::Diagnostic> diagnostics;
+		/** The settings' present bit: the target rests in `ePresentSrcKHR` instead of shader-read; set by `expand`, read through `BlockBuilder::presentsTarget`. */
+		bool presentTarget = false;
 	};
 }

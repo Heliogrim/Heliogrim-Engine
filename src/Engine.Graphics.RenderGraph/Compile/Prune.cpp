@@ -27,13 +27,15 @@ void hg::engine::render::graph::prune(ref<ExpandedGraph> graph_) {
 		if (sink(version_)) {
 			return true;
 		}
-		const Version next { version_.handle, version_.n + 1u };
+
+		const auto next = Version { version_.handle, version_.n + 1u };
 		for (u32 idx = 0u; idx < decl.passes.size(); ++idx) {
 			if (live[idx] && (std::ranges::contains(decl.passes[idx].reads, version_, &DeclaredAccess::version) ||
 				std::ranges::contains(decl.passes[idx].writes, next, &DeclaredAccess::version))) {
 				return true;
 			}
 		}
+
 		return false;
 	};
 
