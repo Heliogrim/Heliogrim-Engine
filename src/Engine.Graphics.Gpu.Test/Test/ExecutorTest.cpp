@@ -674,8 +674,8 @@ TEST_F(ExecutorGpu, HistoryReadBindsPreviousFramesWrite) {
 	// the resolver runs on recording workers
 	concurrent::SpinMutex guard {};
 	u64 frame = 0uLL;
-	std::set<vk::Image> reads {};
-	std::set<vk::Image> writes {};
+	DenseSet<VkImage> reads {};
+	DenseSet<VkImage> writes {};
 	// the read of the frame-start version tracks as the pseudo resource `taa + N`
 	const auto readHandle = ResourceHandle { taa.index + 2u };
 	const Executor::ResolveFn resolve = [&](const ResourceHandle handle_) -> Opt<DeviceResource> {
@@ -692,11 +692,11 @@ TEST_F(ExecutorGpu, HistoryReadBindsPreviousFramesWrite) {
 
 		const auto picked = slot->resource;
 		concurrent::SpinLock lock { guard };
-		(previous_ ? reads : writes).insert(picked.image);
+		(previous_ ? reads : writes).insert(static_cast<VkImage>(picked.image));
 		return picked;
 	};
 
-	std::array<std::set<vk::Image>, 2uz> written {};
+	std::array<DenseSet<VkImage>, 2uz> written {};
 	for (; frame < 2uLL; ++frame) {
 		reads.clear();
 		writes.clear();
@@ -828,8 +828,8 @@ TEST_F(ExecutorGpu, ReadingPreviousWhileWritingSameHistory) {
 	// the resolver runs on recording workers
 	concurrent::SpinMutex guard {};
 	u64 frame = 0uLL;
-	std::set<vk::Image> reads {};
-	std::set<vk::Image> writes {};
+	DenseSet<VkImage> reads {};
+	DenseSet<VkImage> writes {};
 	// the read of the frame-start version tracks as the pseudo resource `taa + N`
 	const auto readHandle = ResourceHandle { taa.index + 2u };
 	const Executor::ResolveFn resolve = [&](const ResourceHandle handle_) -> Opt<DeviceResource> {
@@ -846,11 +846,11 @@ TEST_F(ExecutorGpu, ReadingPreviousWhileWritingSameHistory) {
 
 		const auto picked = slot->resource;
 		concurrent::SpinLock lock { guard };
-		(previous_ ? reads : writes).insert(picked.image);
+		(previous_ ? reads : writes).insert(static_cast<VkImage>(picked.image));
 		return picked;
 	};
 
-	std::array<std::set<vk::Image>, 2uz> written {};
+	std::array<DenseSet<VkImage>, 2uz> written {};
 	for (; frame < 2uLL; ++frame) {
 		reads.clear();
 		writes.clear();
