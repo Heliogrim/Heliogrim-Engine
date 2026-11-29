@@ -91,6 +91,8 @@ namespace hg::engine::render::graph {
 		u64 _nextId = 1uLL;
 		// shortcut: linear scan over the entries, upgrade to a map by key when a device holds hundreds of blocks.
 		Vector<Entry> _entries;
+		/* the render tick drives a renderer's targets one after another; this catches a second caller in debug */
+		std::atomic_flag _busy {};
 
 	public:
 		/** `None` when the device refuses the block even after eviction. */

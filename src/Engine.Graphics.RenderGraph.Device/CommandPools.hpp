@@ -44,10 +44,10 @@ namespace hg::engine::render::graph {
 		 * The pool of the calling worker for `slot_`, created on first use. Valid until the pools are destroyed.
 		 * Keyed by OS thread index: acquire after the caller's last yield; recording must not park until the buffer is ended.
 		 */
-		[[nodiscard]] ref<graphics::CommandPool> acquire(u32 slot_);
+		[[nodiscard]] ref<graphics::CommandPool> acquire(const u32 slot_);
 
 		/** Waits for `value_` on the timeline, then resets every pool of `slot_`. `value_ == 0` (slot never used) resets at once. */
-		void reset(u32 slot_, ref<driver::vk::VkTimeline> timeline_, u64 value_);
+		void reset(const u32 slot_, ref<driver::vk::VkTimeline> timeline_, const u64 value_);
 
 		/** Completed pool resets; for tests. */
 		[[nodiscard]] u64 resets() const noexcept;

@@ -109,19 +109,40 @@ bool FrameState::remap(const TargetExtent target_) {
 	return activate(_off);
 }
 
+namespace {
+	bool outgrownAt(
+		ref<const CompiledGraph> compiled_,
+		ref<const DeviceSizeQuery> sizes_,
+		const TargetExtent target_,
+		const ResourceHandle handle_,
+		const u64 planned_
+	) {
+		const auto* buffer = std::get_if<BufferDesc>(&compiled_.graph().declaration.resources[handle_.index].desc);
+		return buffer != nullptr && buffer->size.mode == SizeRule::Mode::eSceneCount && planned_ < resolve(
+			buffer->size,
+			sizes_.countOf(buffer->size, target_)
+		);
+	}
+}
+
 FrameState::Growth FrameState::grow(const ResourceHandle handle_) {
 	const auto placed = _plan.placement.find(handle_);
-	if (placed == _plan.placement.end()) {
+	if (placed == _plan.placement.end() || not outgrownAt(*_compiled, _sizes, _target, handle_, placed->second.size)) {
 		return Growth::eFits;
 	}
-	const auto* buffer = std::get_if<BufferDesc>(&_compiled->graph().declaration.resources[handle_.index].desc);
-	if (buffer == nullptr || buffer->size.mode != SizeRule::Mode::eSceneCount) {
-		return Growth::eFits;
-	}
-	if (placed->second.size >= resolve(buffer->size, _sizes.countOf(buffer->size, _target))) {
-		return Growth::eFits;
-	}
+
 	return remap(_target) ? Growth::eGrown : Growth::eFailed;
+}
+
+bool FrameState::outgrown() const {
+	return std::ranges::any_of(
+		_plan.placement,
+		[&](const auto& entry_) { return outgrownAt(*_compiled, _sizes, _target, entry_.first, entry_.second.size); }
+	);
+}
+
+TargetExtent FrameState::target() const noexcept {
+	return _target;
 }
 
 ref<const AliasPlan> FrameState::plan() const noexcept {

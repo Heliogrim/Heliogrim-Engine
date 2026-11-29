@@ -247,6 +247,7 @@ TEST_F(ResourcePoolGpu, SceneCountGrowthReallocatesWithoutRecompile) {
 	EXPECT_GT(state.plan().placement.at(buffer).size, before);
 	EXPECT_TRUE(state.resource(buffer).has_value());
 	EXPECT_EQ(state.compiled().get(), compiled.get());
+	EXPECT_EQ(state.target().extent, target.extent);
 }
 
 TEST_F(ResourcePoolGpu, SubAllocatedBlocksBindAtTheirOffset) {

@@ -7,6 +7,23 @@ using namespace hg::engine::render::graph;
 using namespace hg::engine::graphics;
 using namespace hg;
 
+namespace {
+	/* unlocked on purpose: a spin lock would be held across allocator and driver calls */
+	struct Exclusive {
+		ref<std::atomic_flag> busy;
+
+		explicit Exclusive(ref<std::atomic_flag> busy_) :
+			busy(busy_) {
+			[[maybe_unused]] const auto taken = busy.test_and_set(std::memory_order::acquire);
+			::hg::assertd(not taken && "ResourcePool used from two threads at once");
+		}
+
+		~Exclusive() {
+			busy.clear(std::memory_order::release);
+		}
+	};
+}
+
 DeviceBlockSource::DeviceBlockSource(sptr<Device> device_) :
 	_device(std::move(device_)) {}
 
@@ -56,6 +73,8 @@ ResourcePool::~ResourcePool() {
 }
 
 Opt<HeapBlockRef> ResourcePool::acquireBlock(const u64 size_, const u64 alignment_, const u32 memoryTypeBits_) {
+	const auto exclusive = Exclusive { _busy };
+
 	const u64 sizeClass = std::bit_ceil(std::max<u64>(size_, 1uLL));
 
 	for (auto& entry : _entries) {
@@ -82,6 +101,8 @@ Opt<HeapBlockRef> ResourcePool::acquireBlock(const u64 size_, const u64 alignmen
 }
 
 void ResourcePool::release(ref<const HeapBlockRef> block_, const bool switchedOff_) {
+	const auto exclusive = Exclusive { _busy };
+
 	for (auto& entry : _entries) {
 		if (entry.id == block_.id) {
 			entry.inUse = false;
@@ -93,6 +114,8 @@ void ResourcePool::release(ref<const HeapBlockRef> block_, const bool switchedOf
 }
 
 void ResourcePool::tick(const u64 frame_) {
+	const auto exclusive = Exclusive { _busy };
+
 	_frame = frame_;
 	for (auto idx = _entries.size(); idx > 0uz; --idx) {
 		const auto& entry = _entries[idx - 1uz];

@@ -24,7 +24,7 @@ namespace hg::engine::render::graph {
 			nmpt<const accel::AccelerationPipeline> pipeline_,
 			ref<const accel::FixedState> fixed_,
 			const u32 maxViews_,
-			u64 frame_,
+			const u64 frame_,
 			ValidFn valid_ = {},
 			EffectRef effect_ = {},
 			Specialisation specialisation_ = {},
@@ -50,7 +50,7 @@ namespace hg::engine::render::graph {
 
 	public:
 		/** A persistent resource whose contents a frame wrote since its allocation; transients are always `true`. */
-		[[nodiscard]] bool valid(ResourceHandle handle_) const;
+		[[nodiscard]] bool valid(const ResourceHandle handle_) const;
 
 		[[nodiscard]] ref<cmd::RenderCommandBuffer> commands() const noexcept;
 
@@ -73,7 +73,10 @@ namespace hg::engine::render::graph {
 		 * The attachment of `view_` with the load, store and clear the compiler derived for this pass.
 		 * `view_` must overlap an attachment use the pass declared.
 		 */
-		[[nodiscard]] cmd::RenderingAttachment attachment(ResourceView view_, vk::ImageLayout layout_) const;
+		[[nodiscard]] cmd::RenderingAttachment attachment(const ResourceView view_, const vk::ImageLayout layout_) const;
+
+		/** The resolved extent of the image `handle_` for the frame's target. */
+		[[nodiscard]] math::uivec3 extent(const ResourceHandle handle_) const;
 
 		[[nodiscard]] u64 frame() const noexcept;
 	};
