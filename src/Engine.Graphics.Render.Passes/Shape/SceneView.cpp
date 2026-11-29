@@ -28,29 +28,12 @@ using namespace std::string_view_literals;
 namespace {
 	constexpr auto viewportColorFormat = vk::Format::eR16G16B16A16Sfloat;
 
-	/** The plain texture view a material parameter `name_` holds, with its guard; empty when unset or sparse. */
-	[[nodiscard]] Opt<std::pair<nmpt<const engine::graphics::TextureView>, engine::resource::ManageGuard>> materialTexture(
+
+	/** The plain texture view a material parameter `name_` holds, with its resource; empty when unset or sparse. */
+	[[nodiscard]] Opt<std::pair<nmpt<const engine::graphics::TextureView>, smr<engine::graphics::TextureResource>>> materialTexture(
 		ref<const engine::graphics::material::Material> material_,
 		const std::string_view name_
-	) {
-		// the nothrow getParam cannot hold the reference it returns, so probe first
-		if (not material_.hasParam(name_)) {
-			return None;
-		}
-
-		const auto& texture = material_.getParam<smr<engine::graphics::TextureResource>>(name_);
-		if (texture == nullptr) {
-			return None;
-		}
-
-		auto guard = texture->acquire(engine::resource::ResourceUsageFlag::eRead);
-		const auto view = Cast<engine::graphics::TextureView>(guard.imm()->get());
-		if (view == nullptr || view->owner() == nullptr) {
-			return None;
-		}
-
-		return std::pair<nmpt<const engine::graphics::TextureView>, engine::resource::ManageGuard> { view, std::move(guard) };
-	}
+	);
 }
 
 nmpt<const SceneInputs> SceneViewSource::inputs() const noexcept {
@@ -65,9 +48,9 @@ nmpt<const MaterialTextures> SceneViewSource::textures() const noexcept {
 	return &_textures;
 }
 
-u64 SceneViewSource::serial(const StringView name_, const u64 handle_) {
+u64 SceneViewSource::serial(const u64 targetKey_, const StringView name_, const u64 handle_) {
 	// shortcut: identity counts handle changes, a recycled handle is missed; switch to the resource's content serial once it has one
-	auto& [handle, serial] = _serials[name_];
+	auto& [handle, serial] = _serials[targetKey_][name_];
 	if (serial == 0uLL || handle != handle_) {
 		handle = handle_;
 		++serial;
@@ -76,18 +59,26 @@ u64 SceneViewSource::serial(const StringView name_, const u64 handle_) {
 	return serial;
 }
 
-void SceneViewSource::fill(ref<const graphics::scene::SceneView> view_, ref<ImportMap> imports_, ref<Settings> settings_) {
-	SceneViewFrame frame {};
+void SceneViewSource::fill(
+	const u64 targetKey_,
+	ref<const graphics::scene::SceneView> view_,
+	ref<ImportMap> imports_,
+	ref<Settings> settings_
+) {
+	auto frame = SceneViewFrame {};
 	frame.inputs.view = view_.getViewMatrix();
 	frame.inputs.projection = view_.getProjectionMatrix();
 	frame.inputs.instanceCount = 0uL;
-	frame.sky = _sky;
-	// shortcut: the driver fills before GraphRenderer::frame retires the slot, so these guards drop while the previous frame may still read them; keep one guard set per frame slot and release at retire once targets render more than one frame in flight
-	_guards.clear();
+	// the previous frame may still be in flight, so only the set before it drops
+	// shortcut: guards end with the fill (a unique resource's read lock is exclusive, a kept guard deadlocks the next fill) and the kept references only delay destruction; a writer may still change a resource a frame in flight reads, until frames retain GPU payloads and writers copy on write (design issue)
+	auto& kept = _kept[targetKey_];
+	kept.first = std::move(kept.second);
+	kept.second.clear();
+	auto& resources = kept.second;
 
 	const auto system = view_.getRenderSceneSystem();
 	if (system == nullptr) {
-		fill(std::move(frame), imports_, settings_);
+		fill(targetKey_, std::move(frame), imports_, settings_);
 		return;
 	}
 
@@ -101,8 +92,8 @@ void SceneViewSource::fill(ref<const graphics::scene::SceneView> view_, ref<Impo
 		}
 	);
 
-	Vector<std::pair<graphics::VertexBufferView, graphics::IndexBufferView>> buffers {};
-	Vector<std::pair<u32, EffectRef>> instances {};
+	auto buffers = Vector<std::pair<graphics::VertexBufferView, graphics::IndexBufferView>> {};
+	auto instances = Vector<std::pair<u32, EffectRef>> {};
 	registry.forEach<graphics::scene::StaticGeometryModel>(
 		[&](const graphics::scene::StaticGeometryModel& model_) {
 			const auto& geometry = model_.geometryResource();
@@ -111,7 +102,7 @@ void SceneViewSource::fill(ref<const graphics::scene::SceneView> view_, ref<Impo
 				return;
 			}
 
-			auto materialGuard = material->acquire(resource::ResourceUsageFlag::eRead);
+			const auto materialGuard = material->acquire(resource::ResourceUsageFlag::eRead);
 			const auto& effects = materialGuard->getPrototype()->getMaterialEffects();
 			if (effects.empty()) {
 				return;
@@ -122,12 +113,12 @@ void SceneViewSource::fill(ref<const graphics::scene::SceneView> view_, ref<Impo
 					auto texture = materialTexture(*materialGuard.imm(), std::format("mat-static-{}", slot));
 					if (texture.has_value()) {
 						frame.textures.views[slot] = reinterpret_cast<u64>(static_cast<VkImageView>(texture->first->owner()->vkView()));
-						_guards.push_back(std::move(texture->second));
+						resources.push_back(smr<resource::ResourceBase> { std::move(texture->second) });
 					}
 				}
 			}
 
-			auto guard = geometry->acquire(resource::ResourceUsageFlag::eRead);
+			const auto guard = geometry->acquire(resource::ResourceUsageFlag::eRead);
 			const auto& vertices = guard->vertices();
 			const auto& indices = guard->indices();
 			// shortcut: static vertex stride and u32 indices are fixed, take both from the geometry once it carries a layout (stride OWNER item, StageIr.cpp:526)
@@ -148,8 +139,8 @@ void SceneViewSource::fill(ref<const graphics::scene::SceneView> view_, ref<Impo
 				}
 			);
 			instances.push_back({ static_cast<u32>(model_._sceneInstanceIndex), effects.front().effect });
-			_guards.push_back(std::move(materialGuard));
-			_guards.push_back(std::move(guard));
+			resources.push_back(smr<resource::ResourceBase> { clone(material) });
+			resources.push_back(smr<resource::ResourceBase> { clone(geometry) });
 		}
 	);
 
@@ -167,7 +158,7 @@ void SceneViewSource::fill(ref<const graphics::scene::SceneView> view_, ref<Impo
 	if (skybox != None) {
 		const auto material = skybox->material(0uL);
 		if (material != nullptr) {
-			auto materialGuard = material->acquire(resource::ResourceUsageFlag::eRead);
+			const auto materialGuard = material->acquire(resource::ResourceUsageFlag::eRead);
 			auto texture = materialTexture(*materialGuard.imm(), "mat-static-0"sv);
 			if (texture.has_value()) {
 				const auto owner = texture->first->owner();
@@ -177,28 +168,29 @@ void SceneViewSource::fill(ref<const graphics::scene::SceneView> view_, ref<Impo
 					"skyEnvironment",
 					ImportedResource {
 						DeviceResource { .image = image, .buffer = vk::Buffer {}, .size = 0uLL },
-						serial("skyEnvironment", reinterpret_cast<u64>(static_cast<VkImage>(image)))
+						serial(targetKey_, "skyEnvironment", reinterpret_cast<u64>(static_cast<VkImage>(image)))
 					}
 				);
-				_guards.push_back(std::move(texture->second));
-				_guards.push_back(std::move(materialGuard));
+				resources.push_back(smr<resource::ResourceBase> { std::move(texture->second) });
+				resources.push_back(smr<resource::ResourceBase> { clone(material) });
 			}
 		}
 	}
 
 	const auto pool = system->getSceneResourcePool();
 	if (pool == nullptr) {
-		fill(std::move(frame), imports_, settings_);
+		fill(targetKey_, std::move(frame), imports_, settings_);
 		return;
 	}
 
 	// serial bumps when the pool reallocates its buffer, so the renderer re-imports only then
-	const auto buffer = [this](const StringView name_, const vk::Buffer buffer_, const u64 size_) {
+	const auto buffer = [this, targetKey_](const StringView name_, const vk::Buffer buffer_, const u64 size_) {
 		return ImportedResource {
 			DeviceResource { .image = vk::Image {}, .buffer = buffer_, .size = size_ },
-			serial(name_, reinterpret_cast<u64>(static_cast<VkBuffer>(buffer_)))
+			serial(targetKey_, name_, reinterpret_cast<u64>(static_cast<VkBuffer>(buffer_)))
 		};
 	};
+
 	const auto instancePool = pool->staticInstancePool.getPoolView();
 	const auto lightPool = pool->lightSourcePool.getPoolView();
 	const auto shadowPool = pool->shadowSourcePool.getPoolView();
@@ -227,31 +219,40 @@ void SceneViewSource::fill(ref<const graphics::scene::SceneView> view_, ref<Impo
 		}
 	}
 
-	fill(std::move(frame), imports_, settings_);
+	fill(targetKey_, std::move(frame), imports_, settings_);
 }
 
-void SceneViewSource::fill(mref<SceneViewFrame> frame_, ref<ImportMap> imports_, ref<Settings> settings_) {
+void SceneViewSource::fill(const u64 targetKey_, mref<SceneViewFrame> frame_, ref<ImportMap> imports_, ref<Settings> settings_) {
 	_inputs = std::move(frame_.inputs);
 	// compile tasks read the shape concurrently (SkyBlock, BrdfIblBlock declare)
 	std::atomic_ref { _sky }.store(frame_.sky);
 	_textures = frame_.textures;
 	// a sky or pool gone since the last fill must not leave its stale import behind
-	for (const auto& name : _imported) {
+	auto& imported = _imported[targetKey_];
+	for (const auto& name : imported) {
 		if (not frame_.imports.contains(name)) {
 			imports_.erase(name);
 		}
 	}
-	_imported.clear();
+
+	imported.clear();
 	for (auto&& [name, resource] : frame_.imports) {
-		_imported.push_back(name);
+		imported.push_back(name);
 		imports_.insert_or_assign(name, resource);
 	}
 
-	size_t hash = 0uz;
+	// folded into the caller's settings hash, which may carry its own graph-relevant settings
+	size_t hash = static_cast<size_t>(settings_.hash);
 	hash::hash_combine(hash, static_cast<size_t>(_sky.format));
 	hash::hash_combine(hash, static_cast<size_t>(_sky.edge));
 	hash::hash_combine(hash, static_cast<size_t>(_sky.mips));
 	settings_.hash = hash;
+}
+
+void SceneViewSource::release(const u64 targetKey_) {
+	_kept.erase(targetKey_);
+	_imported.erase(targetKey_);
+	_serials.erase(targetKey_);
 }
 
 GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(const StringView name_, ref<const ShaderReader> reader_) {
@@ -283,12 +284,13 @@ GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
 			make_uptr<ForwardMaterialBlock>(material, source->inputs(), viewportColorFormat, source->textures()),
 			make_uptr<EndBlock>(viewportColorFormat, PresentTarget { vk::Format::eB8G8R8A8Unorm, vk::ImageLayout::eShaderReadOnlyOptimal })
 		};
+
 		for (auto& block : list) {
 			::hg::assertrt(registry_.add(std::move(block)).has_value());
 		}
 	};
 
-	FeatureSet features {};
+	auto features = FeatureSet {};
 	for (const auto name : { "sceneDepth"sv, "sceneSky"sv, "sceneView"sv, "sceneShadow"sv, "sceneMaterial"sv, "present"sv }) {
 		features.push_back(feature(name));
 	}
@@ -300,8 +302,37 @@ GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
 		.features = std::move(features),
 		.inputs = [source](ref<render::FrameRequest> request_, ref<ImportMap> imports_, ref<Settings> settings_, ref<FrameSync>) {
 			if (request_.sceneView != nullptr) {
-				source->fill(*request_.sceneView, imports_, settings_);
+				source->fill(request_.targetKey, *request_.sceneView, imports_, settings_);
 			}
-		}
+		},
+		.release = [source](const u64 targetKey_) { source->release(targetKey_); }
 	};
+}
+
+/**/
+
+namespace {
+	/** The plain texture view a material parameter `name_` holds, with its resource; empty when unset or sparse. */
+	[[nodiscard]] Opt<std::pair<nmpt<const engine::graphics::TextureView>, smr<engine::graphics::TextureResource>>> materialTexture(
+		ref<const engine::graphics::material::Material> material_,
+		const std::string_view name_
+	) {
+		// the nothrow getParam cannot hold the reference it returns, so probe first
+		if (not material_.hasParam(name_)) {
+			return None;
+		}
+
+		const auto& texture = material_.getParam<smr<engine::graphics::TextureResource>>(name_);
+		if (texture == nullptr) {
+			return None;
+		}
+
+		const auto guard = texture->acquire(engine::resource::ResourceUsageFlag::eRead);
+		const auto view = Cast<engine::graphics::TextureView>(guard.imm()->get());
+		if (view == nullptr || view->owner() == nullptr) {
+			return None;
+		}
+
+		return std::pair<nmpt<const engine::graphics::TextureView>, smr<engine::graphics::TextureResource>> { view, clone(texture) };
+	}
 }

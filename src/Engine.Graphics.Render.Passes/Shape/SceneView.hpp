@@ -38,15 +38,13 @@ namespace hg::engine::render::graph {
 
 		/* what the draws of `_inputs` point at, kept until the next fill */
 		Vector<std::pair<graphics::VertexBufferView, graphics::IndexBufferView>> _buffers;
-		/* the material, geometry and sky texture guards of the last fill, released at the next */
-		Vector<resource::ManageGuard> _guards;
+		/* per target key: the material, geometry and sky texture resources of the previous and the last fill; a fill drops the older set, whose frame the driver retired before recording the previous one (one slot per target) */
+		DenseMap<u64, std::pair<Vector<smr<resource::ResourceBase>>, Vector<smr<resource::ResourceBase>>>> _kept;
 
-		/* per import name (a string literal, so the view stays valid): the handle last imported and its serial, bumped when the handle changes */
-		DenseMap<StringView, std::pair<u64, u64>> _serials;
-		/* the import names of the last fill; the next fill erases those it no longer yields */
-		Vector<String> _imported;
-
-		[[nodiscard]] u64 serial(StringView name_, u64 handle_);
+		/* per target key, per import name (a string literal, so the view stays valid): the handle last imported and its serial, bumped when the handle changes */
+		DenseMap<u64, DenseMap<StringView, std::pair<u64, u64>>> _serials;
+		/* per target key: the import names of its last fill; the next fill erases those it no longer yields */
+		DenseMap<u64, Vector<String>> _imported;
 
 	public:
 		[[nodiscard]] nmpt<const SceneInputs> inputs() const noexcept;
@@ -58,15 +56,21 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] nmpt<const MaterialTextures> textures() const noexcept;
 
 		/** Rebuilds inputs and imports; changes `Settings::hash` when the sky's image shape changed (recompile, design 5.3). */
-		void fill(ref<const graphics::scene::SceneView> view_, ref<ImportMap> imports_, ref<Settings> settings_);
+		void fill(const u64 targetKey_, ref<const graphics::scene::SceneView> view_, ref<ImportMap> imports_, ref<Settings> settings_);
 
 		/** As above from what a scene view yields, for tests without a scene view; the draws of `frame_` must outlive the next fill. */
-		void fill(mref<SceneViewFrame> frame_, ref<ImportMap> imports_, ref<Settings> settings_);
+		void fill(const u64 targetKey_, mref<SceneViewFrame> frame_, ref<ImportMap> imports_, ref<Settings> settings_);
+
+		/** Drops the kept resources, import names and serials of `targetKey_`; its frames must have retired. */
+		void release(const u64 targetKey_);
+
+	private:
+		[[nodiscard]] u64 serial(const u64 targetKey_, const StringView name_, const u64 handle_);
 	};
 
 	/** "Editor-Viewport-Renderer"-like spec named `name_`: Depth, Sky, BrdfIbl, DirectionalShadow, ForwardMaterial and End over `makeSceneShape()`, filled from the request's scene view. */
-	[[nodiscard]] GraphRendererSpec makeSceneViewRendererSpec(StringView name_, ref<const ShaderReader> reader_);
+	[[nodiscard]] GraphRendererSpec makeSceneViewRendererSpec(const StringView name_, ref<const ShaderReader> reader_);
 
 	/** As above over the caller's `source_`, so tests can fill it without a scene view. */
-	[[nodiscard]] GraphRendererSpec makeSceneViewRendererSpec(StringView name_, ref<const ShaderReader> reader_, mref<sptr<SceneViewSource>> source_);
+	[[nodiscard]] GraphRendererSpec makeSceneViewRendererSpec(const StringView name_, ref<const ShaderReader> reader_, mref<sptr<SceneViewSource>> source_);
 }

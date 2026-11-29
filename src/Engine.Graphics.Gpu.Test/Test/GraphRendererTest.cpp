@@ -1271,6 +1271,83 @@ namespace hg::test::gpu {
 		driver->release(7uLL);
 	}
 
+	TEST_F(GraphRendererGpu, ReleaseHookRunsOnceAfterRelease) {
+		std::atomic<u32> released { 0uL };
+		auto specs = defaultGraphRendererSpecs();
+		specs[1].release = [&released](const u64 targetKey_) {
+			EXPECT_EQ(targetKey_, 7uLL);
+			++released;
+		};
+		auto drivers = makeGraphRenderers(device(), *_scheduler, std::move(specs), std::filesystem::path {});
+		auto driver = drivers[1].second;
+
+		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+		bool rendered = false;
+		while (not rendered && std::chrono::steady_clock::now() < deadline) {
+			std::atomic<u32> done { 0uL };
+			onFiber(
+				[&] {
+					auto request = engine::render::FrameRequest { .targetKey = 7uLL, .extent = math::uivec2 { 64uL, 64uL }, .frame = 0uLL };
+					rendered = driver->frame(request);
+					++done;
+				}
+			);
+			ASSERT_TRUE(eventually(done, 1uL));
+		}
+		ASSERT_TRUE(rendered);
+		EXPECT_EQ(released.load(), 0uL);
+
+		driver->release(7uLL);
+		EXPECT_EQ(released.load(), 0uL);
+
+		driver.reset();
+		drivers.clear();
+		EXPECT_EQ(released.load(), 1uL);
+	}
+
+	TEST_F(GraphRendererGpu, ReleaseFromAnotherThreadRunsHookOnTheFrameThread) {
+		std::atomic<u32> released { 0uL };
+		std::thread::id hookThread {};
+		std::thread::id frameThread {};
+		bool hookOnFrameThread = false;
+		auto specs = defaultGraphRendererSpecs();
+		specs[1].release = [&](const u64 targetKey_) {
+			EXPECT_EQ(targetKey_, 7uLL);
+			hookThread = std::this_thread::get_id();
+			hookOnFrameThread = hookThread == frameThread;
+			++released;
+		};
+		auto drivers = makeGraphRenderers(device(), *_scheduler, std::move(specs), std::filesystem::path {});
+		const auto driver = drivers[1].second;
+
+		const auto runFrame = [&] {
+			std::atomic<u32> done { 0uL };
+			onFiber(
+				[&] {
+					frameThread = std::this_thread::get_id();
+					auto request = engine::render::FrameRequest { .targetKey = 7uLL, .extent = math::uivec2 { 64uL, 64uL }, .frame = 0uLL };
+					std::ignore = driver->frame(request);
+					++done;
+				}
+			);
+			return eventually(done, 1uL);
+		};
+
+		ASSERT_TRUE(runFrame());
+		std::thread releaser { [&] { driver->release(7uLL); } };
+		const auto releaserId = releaser.get_id();
+		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+		while (released.load() == 0uL && std::chrono::steady_clock::now() < deadline) {
+			ASSERT_TRUE(runFrame());
+		}
+		releaser.join();
+		ASSERT_TRUE(runFrame());
+
+		EXPECT_EQ(released.load(), 1uL);
+		EXPECT_TRUE(hookOnFrameThread);
+		EXPECT_NE(hookThread, releaserId);
+	}
+
 	namespace {
 		/** Throws on the first frame, so the target's overlap guard must not stay set. */
 		class ThrowingDriver final :

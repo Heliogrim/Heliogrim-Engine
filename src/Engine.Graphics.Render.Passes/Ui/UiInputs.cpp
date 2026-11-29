@@ -181,20 +181,39 @@ struct ReflowCapture::WhiteImage {
 
 ReflowCapture::ReflowCapture(sptr<graphics::Device> device_) :
 	_device(std::move(device_)),
-	_white(make_uptr<WhiteImage>(_device)) {}
+	_white(make_uptr<WhiteImage>(_device)),
+	_dedicated(make_uptr<graphics::memory::VkAllocator>(_device)) {}
 
 ReflowCapture::~ReflowCapture() {
 	_device->vkDevice().waitIdle();
 	for (auto& ring : _rings | std::views::values) {
-		for (auto* const uploads : { &ring.vertices, &ring.indices }) {
-			for (auto& entry : *uploads) {
-				for (auto* const buffer : { &entry.buffer, &entry.retired }) {
-					if (buffer->buffer == nullptr) {
-						continue;
-					}
-					buffer->unmap();
-					buffer->destroy();
+		destroyRing(ring);
+	}
+}
+
+void ReflowCapture::release(const u64 targetKey_) {
+	const auto it = _rings.find(targetKey_);
+	if (it == _rings.end()) {
+		return;
+	}
+
+	destroyRing(it->second);
+	_rings.erase(it);
+}
+
+size_t ReflowCapture::rings() const noexcept {
+	return _rings.size();
+}
+
+void ReflowCapture::destroyRing(ref<Ring> ring_) {
+	for (auto* const uploads : { &ring_.vertices, &ring_.indices }) {
+		for (auto& entry : *uploads) {
+			for (auto* const buffer : { &entry.buffer, &entry.retired }) {
+				if (buffer->buffer == nullptr) {
+					continue;
 				}
+
+				buffer->destroy();
 			}
 		}
 	}
@@ -206,11 +225,14 @@ u64 ReflowCapture::defaultImage() const noexcept {
 
 void ReflowCapture::fill(const u64 targetKey_, ref<const graphics::scene::SceneView> view_, ref<UiInputs> inputs_, ref<FrameSync> sync_) {
 	ptr<const reflow::UISceneModel> model = nullptr;
-	view_.getRenderSceneSystem()->getRegistry().forEach<reflow::UISceneModel>(
-		[&model](const auto& model_) {
-			model = std::addressof(model_);
-		}
-	);
+	if (const auto system = view_.getRenderSceneSystem(); system != nullptr) {
+		system->getRegistry().forEach<reflow::UISceneModel>(
+			[&model](const auto& model_) {
+				model = std::addressof(model_);
+			}
+		);
+	}
+
 	inputs_.opaque.clear();
 	inputs_.alpha.clear();
 	if (model == nullptr) {
@@ -297,7 +319,6 @@ void ReflowCapture::upload(
 	const auto size = static_cast<u64>(first_.size() + second_.size());
 	/* this slot's last frame has retired, so the buffer a growth replaced back then can go */
 	if (into_.retired.buffer != nullptr) {
-		into_.retired.unmap();
 		into_.retired.destroy();
 		into_.retired = graphics::Buffer {};
 	}
@@ -313,11 +334,14 @@ void ReflowCapture::upload(
 		buffer.size = capacity;
 		buffer.usageFlags = usage_;
 		buffer.buffer = _device->vkDevice().createBuffer({ {}, capacity, usage_, vk::SharingMode::eExclusive });
-		const auto result = graphics::memory::allocate(
-			*_device->allocator(),
-			_device,
-			vk::Buffer { buffer.buffer },
-			graphics::MemoryProperty::eHostVisible | graphics::MemoryProperty::eHostCoherent,
+		const auto req = _device->vkDevice().getBufferMemoryRequirements(buffer.buffer);
+		const auto result = _dedicated->allocate(
+			graphics::memory::MemoryLayout {
+				req.alignment,
+				graphics::MemoryProperty::eHostVisible | graphics::MemoryProperty::eHostCoherent,
+				req.memoryTypeBits
+			},
+			req.size,
 			buffer.memory
 		);
 		if (result != graphics::memory::AllocationResult::eSuccess) {
@@ -326,7 +350,12 @@ void ReflowCapture::upload(
 			throw std::runtime_error("The reflow capture could not allocate its upload buffer.");
 		}
 		buffer.bind();
-		buffer.map(capacity);
+		/* mapped for the buffer's life; destroy() unmaps before it frees */
+		buffer.map(VK_WHOLE_SIZE);
+	}
+
+	if (size == 0uLL) {
+		return;
 	}
 
 	auto* const mapping = static_cast<ptr<std::byte>>(buffer.memory->mapping);

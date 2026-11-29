@@ -83,18 +83,28 @@ GraphFrameDriver::GraphFrameDriver(
 	ref<GraphRenderer> renderer_,
 	FeatureSet features_,
 	Settings settings_,
-	InputsFn inputs_
+	InputsFn inputs_,
+	std::function<void(u64)> release_
 ) :
 	_device(std::move(device_)),
 	_renderer(renderer_),
 	_features(std::move(features_)),
 	_settings(settings_),
-	_inputs(std::move(inputs_)) {}
+	_inputs(std::move(inputs_)),
+	_release(std::move(release_)) {}
 
 bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
+	drainReleases();
+
 	const auto extent = TargetExtent { .extent = math::uivec3 { request_.extent.x, request_.extent.y, 1 } };
 
 	auto settings = _settings;
+	// a block may rest the target in the requested layout (present vs sampled), so the layout keys the graph
+	if (request_.targetLayout == vk::ImageLayout::ePresentSrcKHR) {
+		auto hash = static_cast<size_t>(settings.hash);
+		hash::hash_combine(hash, static_cast<size_t>(request_.targetLayout));
+		settings.hash = hash;
+	}
 	FrameSync sync {};
 	std::ranges::move(request_.waits, std::back_inserter(sync.waits));
 	std::ranges::move(request_.signals, std::back_inserter(sync.signals));
@@ -170,15 +180,34 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 }
 
 void GraphFrameDriver::release(const u64 targetKey_) {
-	_renderer.release(targetKey_);
-	_views.erase(targetKey_);
+	const concurrent::SpinLock lock { _pendingLock };
+	_pending.push_back(targetKey_);
+}
+
+GraphFrameDriver::~GraphFrameDriver() {
+	drainReleases();
+}
+
+void GraphFrameDriver::drainReleases() {
+	Vector<u64> keys {};
+	{
+		const concurrent::SpinLock lock { _pendingLock };
+		keys.swap(_pending);
+	}
+	for (const auto key : keys) {
+		_renderer.release(key);
+		_views.erase(key);
+		if (_release) {
+			_release(key);
+		}
+	}
 }
 
 Vector<GraphRendererSpec> hg::engine::render::graph::defaultGraphRendererSpecs() {
 	// shortcut: no effect blocks before the scene blocks of Tasks 14-15, so these drivers compile an empty graph; 17.5 replaces the specs
 	Vector<GraphRendererSpec> specs {};
 	for (const auto name : { "Scene-Renderer"sv, "Editor-Viewport-Renderer"sv }) {
-		specs.push_back(GraphRendererSpec { .name = name, .shape = Shape { name, { slot("lighting") } }, .blocks = {}, .features = {}, .inputs = {} });
+		specs.push_back(GraphRendererSpec { .name = name, .shape = Shape { name, { slot("lighting") } }, .blocks = {}, .features = {}, .inputs = {}, .release = {} });
 	}
 	return specs;
 }
@@ -235,9 +264,21 @@ namespace {
 		private Owned,
 		public GraphFrameDriver {
 	public:
-		OwningDriver(mref<GraphRendererSpec> spec_, sptr<graphics::Device> device_, ref<Scheduler> scheduler_, sptr<SharedPipelines> pipelines_) :
+		OwningDriver(
+			mref<GraphRendererSpec> spec_,
+			sptr<graphics::Device> device_,
+			ref<Scheduler> scheduler_,
+			sptr<SharedPipelines> pipelines_
+		) :
 			Owned(spec_, device_, scheduler_, std::move(pipelines_)),
-			GraphFrameDriver(std::move(device_), renderer, std::move(spec_.features), Settings {}, std::move(spec_.inputs)) {}
+			GraphFrameDriver(
+				std::move(device_),
+				renderer,
+				std::move(spec_.features),
+				Settings {},
+				std::move(spec_.inputs),
+				std::move(spec_.release)
+			) {}
 	};
 
 	[[nodiscard]] smr<FrameDriver> makeOwning(

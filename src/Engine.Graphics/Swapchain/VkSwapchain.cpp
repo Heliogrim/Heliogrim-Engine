@@ -1,5 +1,8 @@
 #include "VkSwapchain.hpp"
 
+#include "../Command/CommandBuffer.hpp"
+#include "../Command/CommandPool.hpp"
+#include "../Command/CommandQueue.hpp"
 #include "../Texture/TextureFactory.hpp"
 
 import Engine.Asserts;
@@ -55,7 +58,8 @@ void VkSwapchain::setup(cref<sptr<Device>> device_) {
 
 	} else {
 		iaf |= vk::ImageAspectFlagBits::eColor;
-		iuf |= vk::ImageUsageFlagBits::eColorAttachment;
+		/* transfer-dst: graph v2 clears and blits colour targets */
+		iuf |= vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eTransferDst;
 	}
 
 	const TextureBuildPayload payload {
@@ -91,6 +95,47 @@ void VkSwapchain::setup(cref<sptr<Device>> device_) {
 		#else
 		_rQueue.try_push(i);
 		#endif
+	}
+
+	/* consumers import the images resting in eShaderReadOnlyOptimal, so fresh images must start there */
+	auto barriers = Vector<vk::ImageMemoryBarrier> {};
+	for (auto& entry : _images) {
+		barriers.push_back(
+			vk::ImageMemoryBarrier {
+				vk::AccessFlags {},
+				vk::AccessFlagBits::eShaderRead,
+				vk::ImageLayout::eUndefined,
+				vk::ImageLayout::eShaderReadOnlyOptimal,
+				VK_QUEUE_FAMILY_IGNORED,
+				VK_QUEUE_FAMILY_IGNORED,
+				entry.image->buffer().image(),
+				vk::ImageSubresourceRange { iaf, 0uL, entry.image->mipLevels(), 0uL, entry.image->layer() }
+			}
+		);
+	}
+
+	const auto pool = _device->graphicsQueue()->pool();
+	const auto lock = std::scoped_lock { pool->lck() };
+	auto cmd = pool->make();
+	cmd.begin();
+	cmd.vkCommandBuffer().pipelineBarrier(
+		vk::PipelineStageFlagBits::eTopOfPipe,
+		vk::PipelineStageFlagBits::eAllCommands,
+		vk::DependencyFlags {},
+		0,
+		nullptr,
+		0,
+		nullptr,
+		static_cast<u32>(barriers.size()),
+		barriers.data()
+	);
+	cmd.end();
+	cmd.submitWait();
+	cmd.release();
+
+	// Recorded only once the transition ran, so a throwing submit leaves the tracked layout true.
+	for (auto& entry : _images) {
+		entry.image->buffer()._vkLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
 	}
 }
 

@@ -14,7 +14,7 @@ import std;
 
 namespace hg::engine::render::graph {
 	/** The legacy `ui/ui.*.asl` stages as one effect, vertex layout `graphics::uivertex`. */
-	[[nodiscard]] EffectRef makeUiEffect(ref<const ShaderReader> reader_);
+	[[nodiscard]] EffectRef makeUiEffect(const ShaderReaderRef reader_);
 
 	/**
 	 * Draws `UiInputs` into the imported `target` in the `ui` slot: `uiOpaque` clears and draws the opaque runs, `uiAlpha`
@@ -22,14 +22,15 @@ namespace hg::engine::render::graph {
 	 */
 	class ReflowFragment final :
 		public EffectBlock {
+	public:
+		ReflowFragment(EffectRef effect_, const nmpt<const UiInputs> inputs_, const vk::Format format_ = vk::Format::eB8G8R8A8Unorm);
+
 	private:
 		EffectRef _effect;
 		nmpt<const UiInputs> _inputs;
 		vk::Format _format;
 
 	public:
-		ReflowFragment(EffectRef effect_, nmpt<const UiInputs> inputs_, vk::Format format_ = vk::Format::eB8G8R8A8Unorm);
-
 		[[nodiscard]] StringView name() const noexcept override;
 
 		void declare(ref<BlockBuilder> builder_) const override;
