@@ -9,7 +9,7 @@ import std;
 using namespace hg::engine::accel;
 using namespace hg;
 
-/* lives here because this bundle's link line carries SPIRV-Tools (through Engine.Accel.Lang), which the key bytes depend on */
+/* lives in this bundle because its link line carries SPIRV-Tools (through Engine.Accel.Lang), which the key bytes depend on */
 ToolchainFingerprint hg::engine::accel::currentFingerprint() noexcept {
 	lang::ir::ContentHasher hasher {};
 	hasher.put(StringView { spvSoftwareVersionString() });
@@ -24,6 +24,7 @@ void hg::engine::accel::writeCacheHeader(
 	for (const auto ch : magic_) {
 		out_.push_back(static_cast<u8>(ch));
 	}
+
 	writeLe(out_, cacheFormatVersion);
 	writeLe(out_, fp_.accel);
 	writeLe(out_, fp_.spirvTools);
@@ -51,5 +52,6 @@ Opt<u32> hg::engine::accel::readCacheHeader(
 	if (format != cacheFormatVersion || not (found == expected_)) {
 		return None;
 	}
+
 	return count;
 }
