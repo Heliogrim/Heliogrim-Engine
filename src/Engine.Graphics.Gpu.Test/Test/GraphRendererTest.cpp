@@ -623,6 +623,7 @@ namespace hg::test::gpu {
 			seenB = seenB || frames[i].key == b;
 			EXPECT_FALSE(seenB && frames[i].key == a);
 		}
+
 		EXPECT_TRUE(seenB);
 		EXPECT_EQ(renderer.compiles(), 2uLL);
 	}
@@ -670,6 +671,7 @@ namespace hg::test::gpu {
 			EXPECT_TRUE(render(1uLL, 64uL, frame++).rendered);
 			EXPECT_TRUE(render(2uLL, 128uL, frame++).rendered);
 		}
+
 		EXPECT_EQ(renderer.persistentAllocations(), allocations);
 
 		onFiber([&] { renderer.release(1uLL); });
@@ -686,15 +688,12 @@ namespace hg::test::gpu {
 		declared = 0uL;
 		lutBytes = 256uLL;
 		renderer.prewarm(features, first);
-		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
-		while (declared.load() < 1uL && std::chrono::steady_clock::now() < deadline) {
-			std::this_thread::yield();
-		}
+		EXPECT_TRUE(eventually(declared, 1uL));
+
 		lutBytes = 512uLL;
 		renderer.prewarm(features, second);
-		while (declared.load() < 2uL && std::chrono::steady_clock::now() < deadline) {
-			std::this_thread::yield();
-		}
+		EXPECT_TRUE(eventually(declared, 2uL));
+
 		ASSERT_EQ(renderer.compiles(), 2uLL);
 
 		const auto render = [&](const u64 key_, const Settings settings_, const u64 frame_) {
@@ -709,6 +708,7 @@ namespace hg::test::gpu {
 			EXPECT_TRUE(eventually(done, 1uL));
 			return result;
 		};
+		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 		u64 frame = 0uLL;
 		const auto renderedOnce = [&](const u64 key_, const Settings settings_) {
 			while (std::chrono::steady_clock::now() < deadline) {
@@ -716,6 +716,7 @@ namespace hg::test::gpu {
 					return true;
 				}
 			}
+
 			return false;
 		};
 		ASSERT_TRUE(renderedOnce(1uLL, first));
@@ -743,15 +744,18 @@ namespace hg::test::gpu {
 		std::atomic<u32> running { 0uL };
 		onFiber([&] { (void)renderer.frame(FrameTarget { .key = 3uLL, .extent = extentOf(64uL), .slot = 0uL }, features, second, frame++, SwitchState {}, ImportMap {}); ++running; });
 		// the frame parks in `retire` on the gated value, so once it counts as running it stays running
+		// shortcut: predicate spins on non-atomic state stay hand-rolled, `eventually` only counts atomics; generalise when a third caller appears
 		const auto runDeadline = std::chrono::steady_clock::now() + testDeadline;
 		while (renderer.running(3uLL) == 0uL && std::chrono::steady_clock::now() < runDeadline) {
 			std::this_thread::yield();
 		}
+
 		if (renderer.running(3uLL) != 1uL) {
 			// open the gate first, or teardown waits on the held frames forever
 			device()->vkDevice().signalSemaphore(vk::SemaphoreSignalInfo { gate.semaphore(), 1uLL });
 			FAIL() << "the frame of target 3 never started";
 		}
+
 		EXPECT_THROW(renderer.release(3uLL), std::logic_error);
 
 		device()->vkDevice().signalSemaphore(vk::SemaphoreSignalInfo { gate.semaphore(), 1uLL });
@@ -762,6 +766,7 @@ namespace hg::test::gpu {
 		while (renderer.persistentLive() >= held && std::chrono::steady_clock::now() < drainDeadline) {
 			(void)render(3uLL, second, frame++);
 		}
+
 		const auto drained = renderer.persistentLive();
 		EXPECT_EQ(drained, held - 1uLL);
 
@@ -771,6 +776,7 @@ namespace hg::test::gpu {
 		while (renderer.persistentLive() >= drained && std::chrono::steady_clock::now() < releaseDeadline) {
 			std::this_thread::yield();
 		}
+
 		EXPECT_EQ(renderer.persistentLive(), drained - 1uLL);
 	}
 
@@ -947,6 +953,7 @@ namespace hg::test::gpu {
 		for (auto i = 0; i < 3; ++i) {
 			ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
 		}
+
 		EXPECT_EQ(bodyRuns.load(), 1uL);
 	}
 
@@ -973,6 +980,7 @@ namespace hg::test::gpu {
 						} catch (const std::invalid_argument& error_) {
 							caught = std::string_view { error_.what() }.contains(expected_);
 						}
+
 						++done;
 					}
 				);
@@ -1037,6 +1045,7 @@ namespace hg::test::gpu {
 		while (not rendered && std::chrono::steady_clock::now() < resume) {
 			rendered = frame(1uLL).rendered;
 		}
+
 		EXPECT_TRUE(rendered);
 	}
 
@@ -1058,6 +1067,7 @@ namespace hg::test::gpu {
 					} catch (const std::invalid_argument&) {
 						threw = true;
 					}
+
 					++done;
 				}
 			);
@@ -1111,6 +1121,7 @@ namespace hg::test::gpu {
 		while (renderer.persistentLive() >= before && std::chrono::steady_clock::now() < evicted) {
 			(void)frame(2uLL);
 		}
+
 		EXPECT_LT(renderer.persistentLive(), before);
 
 		// the evicted entry is unwritten again, so identity 1 runs its body once more
@@ -1152,6 +1163,7 @@ namespace hg::test::gpu {
 		for (auto at = 0uL; at < 120uL; ++at) {
 			EXPECT_TRUE(render(at % 2uL).rendered);
 		}
+
 		const auto after = renderer.counters();
 		EXPECT_EQ(after.compiles, before.compiles);
 		EXPECT_EQ(after.pipelineCreations, before.pipelineCreations);
@@ -1227,6 +1239,7 @@ namespace hg::test::gpu {
 			EXPECT_TRUE(frames[i].rendered);
 			EXPECT_EQ(frames[i].skipped, 0uL);
 		}
+
 		holdCompile = false;
 	}
 
@@ -1238,6 +1251,7 @@ namespace hg::test::gpu {
 		while (not renderer.ready(features, Settings {}) && std::chrono::steady_clock::now() < deadline) {
 			std::this_thread::yield();
 		}
+
 		ASSERT_TRUE(renderer.ready(features, Settings {}));
 
 		// the first frame already renders the prewarmed graph and compiles nothing
@@ -1267,6 +1281,7 @@ namespace hg::test::gpu {
 			);
 			ASSERT_TRUE(eventually(done, 1uL));
 		}
+
 		EXPECT_TRUE(rendered);
 		driver->release(7uLL);
 	}
@@ -1294,6 +1309,7 @@ namespace hg::test::gpu {
 			);
 			ASSERT_TRUE(eventually(done, 1uL));
 		}
+
 		ASSERT_TRUE(rendered);
 		EXPECT_EQ(released.load(), 0uL);
 
@@ -1340,6 +1356,7 @@ namespace hg::test::gpu {
 		while (released.load() == 0uL && std::chrono::steady_clock::now() < deadline) {
 			ASSERT_TRUE(runFrame());
 		}
+
 		releaser.join();
 		ASSERT_TRUE(runFrame());
 
@@ -1621,6 +1638,7 @@ namespace hg::test::gpu {
 		while (not warm && std::chrono::steady_clock::now() < deadline) {
 			warm = driveOnce();
 		}
+
 		ASSERT_TRUE(warm);
 
 		const auto acquired = chain->acquires;
@@ -1628,6 +1646,7 @@ namespace hg::test::gpu {
 		for (auto i = 0; i < 3; ++i) {
 			EXPECT_TRUE(driveOnce());
 		}
+
 		EXPECT_EQ(chain->acquires - acquired, 3uL);
 		ASSERT_EQ(chain->presents - presented, 3uL);
 		for (const auto count : chain->waitCounts) {
@@ -1666,6 +1685,7 @@ namespace hg::test::gpu {
 		for (const auto word : readback.words()) {
 			ASSERT_EQ(word, 0xFF00FF00uL);
 		}
+
 		EXPECT_TRUE(validation().messages().empty());
 	}
 
