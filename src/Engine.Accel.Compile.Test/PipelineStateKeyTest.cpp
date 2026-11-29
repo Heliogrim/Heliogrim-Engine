@@ -151,15 +151,6 @@ namespace AccelCompile {
 		EXPECT_NE(bytesOf(one), bytesOf(blended));
 	}
 
-	TEST(PipelineStateKey, FeaturesStayOffDisk) {
-		auto other = sampleKey();
-		other.features = 0xDEADBEEFuLL;
-
-		EXPECT_NE(sampleKey(), other);
-		EXPECT_NE(PipelineStateKeyHash {}(sampleKey()), PipelineStateKeyHash {}(other));
-		EXPECT_EQ(bytesOf(sampleKey()), bytesOf(other));
-	}
-
 	TEST(PipelineStateKey, GoldenBytes) {
 		const auto bytes = bytesOf(sampleKey());
 		EXPECT_EQ(bytes.size(), 88uLL) << hexOf(bytes);

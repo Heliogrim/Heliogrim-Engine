@@ -21,11 +21,11 @@ namespace hg::engine::render::graph {
 	public:
 		using this_type = CachedPipelineSource;
 
-	private:
-		ref<accel::PipelineCache> _cache;
-
 	public:
 		explicit CachedPipelineSource(ref<accel::PipelineCache> cache_);
+
+	private:
+		ref<accel::PipelineCache> _cache;
 
 	public:
 		[[nodiscard]] Result<Vector<accel::lang::ir::InterfaceDesc>, diag::Diagnostic> interfacesOf(
@@ -35,10 +35,12 @@ namespace hg::engine::render::graph {
 
 		[[nodiscard]] Vector<String> materialBindingIds(EffectRef effect_) override;
 
-		[[nodiscard]] PipelineHandle prepare(ref<const PassPipelineDesc> desc_, Urgency urgency_) override;
+		[[nodiscard]] PipelineHandle prepare(ref<const PassPipelineDesc> desc_, const Urgency urgency_) override;
 
 		[[nodiscard]] u64 driverCreates() const noexcept override;
 
-		[[nodiscard]] nmpt<const accel::AccelerationPipeline> resolve(PipelineHandle handle_) const noexcept override;
+		[[nodiscard]] u32 inflight() const noexcept override;
+
+		[[nodiscard]] nmpt<const accel::AccelerationPipeline> resolve(const PipelineHandle handle_) const noexcept override;
 	};
 }

@@ -13,6 +13,8 @@ namespace hg::engine::accel {
 		/** In-memory hits on an existing key; counts prewarm pre-key/key hits only. */
 		u64 hitsT0 = 0uLL;
 		u64 hitsT1a = 0uLL;
+		/** Successful creates that composed the shaders instead of reusing a stored artifact. */
+		u64 fullCompiles = 0uLL;
 		u64 hitsT1bDriver = 0uLL;
 		u64 misses = 0uLL;
 		u64 failures = 0uLL;

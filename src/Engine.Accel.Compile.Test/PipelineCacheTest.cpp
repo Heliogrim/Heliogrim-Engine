@@ -67,7 +67,7 @@ namespace {
 			++creates;
 
 			if (const auto* const fiber = scheduler::fiber::self::current(); fiber != nullptr && fiber->task != nullptr) {
-				std::lock_guard<std::mutex> guard { laneLock };
+				auto guard = std::lock_guard<std::mutex> { laneLock };
 				lanes[request_.effect->getName()] = fiber->task->lane();
 			}
 
@@ -128,7 +128,7 @@ namespace {
 				return None;
 			}
 
-			lang::ir::PipelineKey key {};
+			auto key = lang::ir::PipelineKey {};
 			key.follows = std::hash<std::string> {}(request_.effect->getName());
 			return SomeVal<lang::ir::PipelineKey>(std::move(key));
 		}
@@ -152,7 +152,7 @@ namespace {
 		);
 	}
 
-	void waitFor(const std::function<bool()>& done_) {
+	void waitFor(const FnRef<bool()> done_) {
 		const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
 		while (not done_() && std::chrono::steady_clock::now() < until) {
 			std::this_thread::yield();
@@ -192,10 +192,10 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, RequestNeverCompilesInline) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
+			auto backend = FakeBackend {};
 			backend.gate = false;
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 
 			const auto handle = cache.request(descOf(effectOf("a")), Urgency::eVisible);
 			EXPECT_EQ(cache.resolve(handle), nullptr);
@@ -208,9 +208,9 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, SameDescSharesEntry) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto backend = FakeBackend {};
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 			const auto effect = effectOf("a");
 
 			const auto first = cache.request(descOf(effect), Urgency::ePrewarm);
@@ -223,15 +223,31 @@ namespace AccelCompile {
 		});
 	}
 
+	TEST_F(PipelineCache, FeaturesShareEntryUntilTheShaderKeyDiffers) {
+		withScheduler([](ref<Scheduler> scheduler_) {
+			auto backend = FakeBackend {};
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
+			const auto effect = effectOf("a");
+
+			auto featured = descOf(effect);
+			featured.specialisation.features.push_back(engine::render::graph::feature("shadows"));
+			EXPECT_EQ(cache.request(descOf(effect), Urgency::ePrewarm), cache.request(featured, Urgency::ePrewarm));
+
+			waitFor([&] { return backend.finished.load() == 1uL; });
+			EXPECT_EQ(backend.creates.load(), 1uL);
+		});
+	}
+
 	TEST_F(PipelineCache, ParallelRequestsShareEntry) {
 		// stress test; a model check of the request path is a follow-up
 		for (auto round = 0uL; round < 50uL; ++round) {
 			withScheduler([](ref<Scheduler> scheduler_) {
-				FakeBackend backend {};
-				ArtifactStore artifacts {};
-				Cache cache { scheduler_, backend, artifacts };
+				auto backend = FakeBackend {};
+				auto artifacts = ArtifactStore {};
+				auto cache = Cache { scheduler_, backend, artifacts };
 				const auto effect = effectOf("a");
-				std::atomic<u32> done { 0uL };
+				auto done = std::atomic<u32> { 0uL };
 				std::array<std::atomic<u32>, 8> seen {};
 
 				for (auto idx = 0uz; idx < seen.size(); ++idx) {
@@ -255,10 +271,10 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, InflightCapHolds) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
+			auto backend = FakeBackend {};
 			backend.gate = false;
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts, nullptr, 2uL };
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts, nullptr, 2uL };
 
 			for (auto idx = 0u; idx < 5u; ++idx) {
 				std::ignore = cache.request(descOf(effectOf("a"), static_cast<u8>(1u << idx)), Urgency::ePrewarm);
@@ -277,9 +293,9 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, FallbackServedUntilReady) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto backend = FakeBackend {};
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 
 			const auto base = cache.request(descOf(effectOf("base")), Urgency::eVisible);
 			waitFor([&] { return cache.resolve(base) != nullptr; });
@@ -299,9 +315,9 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, FailedServesFallbackAndNeverRetries) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto backend = FakeBackend {};
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 
 			const auto base = cache.request(descOf(effectOf("base")), Urgency::eVisible);
 			waitFor([&] { return cache.resolve(base) != nullptr; });
@@ -322,9 +338,9 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, ThrowingBackendFailsEntryAndReleasesSlot) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto backend = FakeBackend {};
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 
 			backend.throws = true;
 			const auto broken = cache.request(descOf(effectOf("broken")), Urgency::eVisible);
@@ -340,11 +356,11 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, FallbackOnlyPolicyNeverCompiles) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
-			FixedPolicy policy {};
+			auto backend = FakeBackend {};
+			auto policy = FixedPolicy {};
 			policy.answer.admit = Admit::eFallbackOnly;
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts, &policy };
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts, &policy };
 
 			const auto handle = cache.request(descOf(effectOf("a")), Urgency::ePrewarm);
 			EXPECT_EQ(cache.request(descOf(effectOf("a")), Urgency::ePrewarm), handle);
@@ -359,15 +375,15 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, AliasSharesPipeline) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
-			FixedPolicy policy {};
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts, &policy };
+			auto backend = FakeBackend {};
+			auto policy = FixedPolicy {};
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts, &policy };
 			const auto effect = effectOf("a");
 
 			const auto base = cache.request(descOf(effect, 1u), Urgency::ePrewarm);
 
-			PipelineStateKey target {};
+			auto target = PipelineStateKey {};
 			target.shaders = *backend.shaderKeyOf(BackendRequest { .effect = effect, .state = descOf(effect, 1u).state });
 			target.state = descOf(effect, 1u).state;
 			policy.answer = Admission { .admit = Admit::eAlias, .alias = target };
@@ -381,13 +397,13 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, AliasToMissingKeyCompilesOwnKey) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
-			FixedPolicy policy {};
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts, &policy };
+			auto backend = FakeBackend {};
+			auto policy = FixedPolicy {};
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts, &policy };
 			const auto effect = effectOf("a");
 
-			PipelineStateKey missing {};
+			auto missing = PipelineStateKey {};
 			missing.shaders.follows = 42uLL;
 			policy.answer = Admission { .admit = Admit::eAlias, .alias = missing };
 
@@ -405,9 +421,9 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, HitSkipsShaderKey) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto backend = FakeBackend {};
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 			const auto effect = effectOf("a");
 
 			const auto first = cache.request(descOf(effect), Urgency::ePrewarm);
@@ -419,10 +435,10 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, KeyFailureIsStoredAndNeverRetried) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
+			auto backend = FakeBackend {};
 			backend.failKey = true;
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 			const auto effect = effectOf("a");
 
 			const auto first = cache.request(descOf(effect), Urgency::ePrewarm);
@@ -436,10 +452,10 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, QueuedVisibleRunsOnInteractiveAfterPrewarm) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
+			auto backend = FakeBackend {};
 			backend.gate = false;
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts, nullptr, 1uL };
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts, nullptr, 1uL };
 
 			std::ignore = cache.request(descOf(effectOf("p")), Urgency::ePrewarm);
 			std::ignore = cache.request(descOf(effectOf("v")), Urgency::eVisible);
@@ -448,7 +464,7 @@ namespace AccelCompile {
 			backend.gate = true;
 			waitFor([&] { return backend.finished.load() == 2uL; });
 
-			std::lock_guard<std::mutex> guard { backend.laneLock };
+			auto guard = std::lock_guard<std::mutex> { backend.laneLock };
 			EXPECT_EQ(backend.lanes["p"], scheduler::Lane::eBackground);
 			EXPECT_EQ(backend.lanes["v"], scheduler::Lane::eInteractive);
 		});
@@ -456,14 +472,14 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, CompileWaitsForTheAttachedLoad) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto backend = FakeBackend {};
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 
-			Promise<void> loaded {};
+			auto loaded = Promise<void> {};
 			cache.attachLoad(loaded.future());
 			// a failing assertion must not leave the cache dtor waiting on the load
-			bool resolved = false;
+			auto resolved = false;
 			const auto resolveOnce = [&] {
 				if (not resolved) {
 					resolved = true;
@@ -490,12 +506,12 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, BrokenLoadStartsCold) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto backend = FakeBackend {};
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 
 			{
-				Promise<void> loaded {};
+				auto loaded = Promise<void> {};
 				cache.attachLoad(loaded.future());
 			}
 
@@ -508,10 +524,10 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, AwaitCompletesAtPublish) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
+			auto backend = FakeBackend {};
 			backend.gate = false;
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 
 			const auto handle = cache.request(descOf(effectOf("a")), Urgency::eVisible);
 			auto future = cache.await(handle);
@@ -526,10 +542,10 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, DestroyWaitsForInflight) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
+			auto backend = FakeBackend {};
 			backend.gate = false;
-			std::atomic<bool> destroyed { false };
-			ArtifactStore artifacts {};
+			auto destroyed = std::atomic<bool> { false };
+			auto artifacts = ArtifactStore {};
 			auto cache = make_uptr<Cache>(scheduler_, backend, artifacts, nullptr, 1uL);
 
 			std::ignore = cache->request(descOf(effectOf("a"), 1u), Urgency::eVisible);
@@ -555,9 +571,9 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, VisiblePreKeyMissIsKeyedOffTheCallingThread) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto backend = FakeBackend {};
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 
 			backend.keyGate = false;
 			// returns at once although keying is blocked, so it did not key inline
@@ -575,9 +591,9 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, DeferredVisibleRequestForwardsToEqualKey) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto backend = FakeBackend {};
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 			const auto effect = effectOf("a");
 			const auto twin = effectOf("a");
 
@@ -602,10 +618,10 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, DeferredVisibleKeyFailureResolvesNullAndIsNotRetried) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
+			auto backend = FakeBackend {};
 			backend.failKey = true;
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 			const auto effect = effectOf("a");
 
 			const auto handle = cache.request(descOf(effect), Urgency::eVisible);
@@ -625,11 +641,11 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, DeferredVisibleFallbackOnlyIsIndexed) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
-			FixedPolicy policy {};
+			auto backend = FakeBackend {};
+			auto policy = FixedPolicy {};
 			policy.answer.admit = Admit::eFallbackOnly;
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts, &policy };
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts, &policy };
 
 			const auto first = cache.request(descOf(effectOf("a")), Urgency::eVisible);
 			std::ignore = hg::await(cache.await(first));
@@ -647,17 +663,17 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, DeferredVisibleAliasResolvesToTarget) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
-			FixedPolicy policy {};
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts, &policy };
+			auto backend = FakeBackend {};
+			auto policy = FixedPolicy {};
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts, &policy };
 			const auto effect = effectOf("a");
 
 			const auto base = cache.request(descOf(effect, 1u), Urgency::ePrewarm);
 			auto baseResult = hg::await(cache.await(base));
 			ASSERT_TRUE(baseResult.has_value());
 
-			PipelineStateKey target {};
+			auto target = PipelineStateKey {};
 			target.shaders = *backend.shaderKeyOf(BackendRequest { .effect = effect, .state = descOf(effect, 1u).state });
 			target.state = descOf(effect, 1u).state;
 			policy.answer = Admission { .admit = Admit::eAlias, .alias = target };
@@ -674,9 +690,9 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, DeferredVisibleForwardsToReadyTarget) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto backend = FakeBackend {};
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 
 			const auto first = cache.request(descOf(effectOf("a")), Urgency::ePrewarm);
 			auto firstResult = hg::await(cache.await(first));
@@ -695,10 +711,10 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, DestroyDropsDeferredVisibleBehindBlockedCreate) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
+			auto backend = FakeBackend {};
 			backend.gate = false;
-			std::atomic<bool> destroyed { false };
-			ArtifactStore artifacts {};
+			auto destroyed = std::atomic<bool> { false };
+			auto artifacts = ArtifactStore {};
 			auto cache = make_uptr<Cache>(scheduler_, backend, artifacts, nullptr, 1uL);
 
 			std::ignore = cache->request(descOf(effectOf("a")), Urgency::ePrewarm);
@@ -728,12 +744,12 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, SecondCacheOverStoreHitsT1a) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			ArtifactStore artifacts {};
+			auto artifacts = ArtifactStore {};
 			const auto effect = effectOf("a");
 			{
-				FakeBackend backend {};
+				auto backend = FakeBackend {};
 				backend.capturing = true;
-				Cache cache { scheduler_, backend, artifacts };
+				auto cache = Cache { scheduler_, backend, artifacts };
 				const auto handle = cache.request(descOf(effect), Urgency::ePrewarm);
 				waitFor([&] { return cache.resolve(handle) != nullptr; });
 				EXPECT_EQ(backend.hits.load(), 0uL);
@@ -742,8 +758,8 @@ namespace AccelCompile {
 
 			EXPECT_EQ(artifacts.size(), 1uz);
 
-			FakeBackend backend {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto backend = FakeBackend {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 			const auto handle = cache.request(descOf(effect), Urgency::ePrewarm);
 			waitFor([&] { return cache.resolve(handle) != nullptr; });
 			EXPECT_EQ(backend.hits.load(), 1uL);
@@ -753,11 +769,11 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, CountersTrackDriverHitFullCompileAndTimeToVariant) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
+			auto backend = FakeBackend {};
 			backend.driverHit = true;
 			backend.gate = false;
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 			const auto handle = cache.request(descOf(effectOf("a")), Urgency::ePrewarm);
 			const auto start = std::chrono::steady_clock::now();
 			// shortcut: a sleep bounds the negative check, no hook says "not yet resolved"; replace once the cache exposes one
@@ -778,11 +794,11 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, ValidFeedbackReplacesWallClockCreateMicros) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
+			auto backend = FakeBackend {};
 			backend.feedbackMicros = 7uLL;
 			backend.feedbackValid = true;
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 			const auto handle = cache.request(descOf(effectOf("a")), Urgency::ePrewarm);
 			waitFor([&] { return cache.resolve(handle) != nullptr; });
 			EXPECT_EQ(cache.counters().driverCreateMicrosMax, 7uLL);
@@ -791,12 +807,12 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, InvalidFeedbackKeepsWallClockCreateMicros) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
+			auto backend = FakeBackend {};
 			backend.gate = false;
 			backend.feedbackMicros = 7uLL;
 			backend.feedbackValid = false;
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 			const auto handle = cache.request(descOf(effectOf("a")), Urgency::ePrewarm);
 			// shortcut: a sleep bounds the negative check, no hook says "not yet resolved"; replace once the cache exposes one
 			std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -808,9 +824,9 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, NoDriverHitFeedbackLeavesT1bUncounted) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			FakeBackend backend {};
-			ArtifactStore artifacts {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto backend = FakeBackend {};
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 			const auto handle = cache.request(descOf(effectOf("a")), Urgency::ePrewarm);
 			waitFor([&] { return cache.resolve(handle) != nullptr; });
 			EXPECT_EQ(cache.counters().hitsT1bDriver, 0uLL);
@@ -819,22 +835,22 @@ namespace AccelCompile {
 
 	TEST_F(PipelineCache, UnusableStoredArtifactIsReplacedByCapture) {
 		withScheduler([](ref<Scheduler> scheduler_) {
-			ArtifactStore artifacts {};
+			auto artifacts = ArtifactStore {};
 			const auto effect = effectOf("a");
 			{
-				FakeBackend backend {};
+				auto backend = FakeBackend {};
 				backend.capturing = true;
-				Cache cache { scheduler_, backend, artifacts };
+				auto cache = Cache { scheduler_, backend, artifacts };
 				const auto handle = cache.request(descOf(effect), Urgency::ePrewarm);
 				waitFor([&] { return cache.resolve(handle) != nullptr; });
 			}
 
 			{
-				FakeBackend backend {};
+				auto backend = FakeBackend {};
 				backend.capturing = true;
 				backend.rejectHit = true;
 				backend.captureWord = 2uL;
-				Cache cache { scheduler_, backend, artifacts };
+				auto cache = Cache { scheduler_, backend, artifacts };
 				const auto handle = cache.request(descOf(effect), Urgency::ePrewarm);
 				waitFor([&] { return cache.resolve(handle) != nullptr; });
 				const auto counters = cache.counters();
@@ -843,8 +859,8 @@ namespace AccelCompile {
 				EXPECT_EQ(artifacts.size(), 1uz);
 			}
 
-			FakeBackend backend {};
-			Cache cache { scheduler_, backend, artifacts };
+			auto backend = FakeBackend {};
+			auto cache = Cache { scheduler_, backend, artifacts };
 			const auto handle = cache.request(descOf(effect), Urgency::ePrewarm);
 			waitFor([&] { return cache.resolve(handle) != nullptr; });
 			EXPECT_EQ(backend.hits.load(), 1uL);

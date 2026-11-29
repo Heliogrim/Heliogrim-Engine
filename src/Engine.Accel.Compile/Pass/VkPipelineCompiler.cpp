@@ -394,6 +394,7 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 		}
 	};
 
+	// shortcut: only vk::SystemError is caught, so bad_alloc leaks modules and layouts, use a scope guard when allocation failure must be survivable
 	vk::Pipeline pipeline {};
 	try {
 
