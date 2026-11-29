@@ -13,6 +13,7 @@ namespace {
 	/** Runs `fn_` on scope exit, also while unwinding. */
 	template <typename Fn_>
 	struct ScopeExit {
+	public:
 		Fn_ fn;
 
 		~ScopeExit() {
@@ -27,7 +28,7 @@ namespace {
 GraphRenderer::GraphRenderer(
 	Shape shape_,
 	ref<BlockRegistry> registry_,
-	GraphPolicy policy_,
+	const GraphPolicy policy_,
 	sptr<graphics::Device> device_,
 	ref<engine::Scheduler> scheduler_,
 	ref<InterfaceSource> source_,
@@ -54,19 +55,24 @@ GraphRenderer::~GraphRenderer() {
 	while (_inflight.load() != 0uL) {
 		std::this_thread::yield();
 	}
-	// shortcut: vkDeviceWaitIdle without the queues' submitMutex races a concurrent submit on another renderer, wait on `_timeline` per slot once renderers are torn down while others still submit
-	_device->vkDevice().waitIdle();
+
+	// vkDeviceWaitIdle needs external sync on every queue; the executor only submits to the graphics queue
+	{
+		auto submit = concurrent::SpinLock { _device->graphicsQueue()->submitMutex() };
+		_device->vkDevice().waitIdle();
+	}
+
 	for (auto& entry : _deferred) {
 		_store.discard(std::move(entry.items));
 	}
+
 	// the frame states hand their blocks back to the pool, which is destroyed before `_targets`
 	_targets.clear();
 }
 
-void GraphRenderer::request(ref<const GraphKey> key_, FeatureSet features_, Settings settings_) {
-	const auto requested = std::make_tuple(key_.shape, key_.features, key_.settings);
-	{
-		concurrent::SpinLock guard { _lock };
+void GraphRenderer::request(ref<const GraphKey> key_, FeatureSet features_, const Settings settings_) {
+	const auto requested = std::make_tuple(key_.shape, key_.features, key_.settings); {
+		auto guard = concurrent::SpinLock { _lock };
 		// a deterministic failure stays requested, so a broken key is not recompiled every frame
 		if (not _requested.insert(requested).second) {
 			return;
@@ -79,7 +85,7 @@ void GraphRenderer::request(ref<const GraphKey> key_, FeatureSet features_, Sett
 		_scheduler.exec(
 			scheduler::task::make_task(
 				[this, requested, features = std::move(features_), settings = settings_] {
-					ScopeExit done { [this] { --_inflight; } };
+					auto done = ScopeExit { [this] { --_inflight; } };
 					++_compiles;
 					try {
 						auto result = _compiler.compile(_shape, _registry, features, settings, _source);
@@ -87,7 +93,7 @@ void GraphRenderer::request(ref<const GraphKey> key_, FeatureSet features_, Sett
 							// prepared before it is cached, so a frame never activates a graph whose pipelines were not asked for
 							if (_gate != nullptr) {
 								const auto& compiled = **result;
-								Vector<PipelineHandle> handles(compiled.passes().size());
+								auto handles = Vector<PipelineHandle>(compiled.passes().size());
 								for (auto at = 0uz; at < handles.size(); ++at) {
 									const auto& pass = compiled.graph().declaration.passes[compiled.passes()[at].index];
 									// a record-time view range has no fixed mask to prewarm; its body asks `PassContext::pipelineFor`
@@ -102,7 +108,7 @@ void GraphRenderer::request(ref<const GraphKey> key_, FeatureSet features_, Sett
 									}
 								}
 
-								concurrent::SpinLock guard { _lock };
+								auto guard = concurrent::SpinLock { _lock };
 								_handles.insert_or_assign(compiled.key(), std::move(handles));
 							}
 
@@ -113,8 +119,9 @@ void GraphRenderer::request(ref<const GraphKey> key_, FeatureSet features_, Sett
 							}
 						}
 					} catch (...) {
+						// shortcut: a throwing compile is retried every frame without backoff, add one if a compile throws repeatedly
 						IM_CORE_ERROR("Render graph compile threw; the key may be requested again.");
-						concurrent::SpinLock guard { _lock };
+						auto guard = concurrent::SpinLock { _lock };
 						_requested.erase(requested);
 					}
 				}
@@ -122,80 +129,90 @@ void GraphRenderer::request(ref<const GraphKey> key_, FeatureSet features_, Sett
 		);
 	} catch (...) {
 		--_inflight;
-		concurrent::SpinLock guard { _lock };
+		auto guard = concurrent::SpinLock { _lock };
 		_requested.erase(requested);
 		throw;
 	}
 }
 
 FrameResult GraphRenderer::frameUntimed(
-	FrameTarget target_,
+	const FrameTarget target_,
 	ref<const FeatureSet> features_,
 	ref<const Settings> settings_,
 	const u64 frame_,
 	ref<const SwitchState> switches_,
 	ref<const ImportMap> imports_,
-	ref<const FrameSync> sync_
+	ref<const FrameSync> sync_,
+	ref<bool> submitted_
 ) {
 	const auto key = keyOf(_shape, features_, settings_);
 
 	// a frame that throws or does not render still leaves the recording set
 	struct Recording {
+	public:
 		ref<GraphRenderer> self;
 		u64 id;
 		u64 target;
 		u64 value = 0uLL;
 
 		~Recording() {
-			concurrent::SpinLock guard { self._lock };
+			auto guard = concurrent::SpinLock { self._lock };
 			--self._inUse[target];
-			self._recording.erase(id);
+			std::erase(self._recording, id);
 			self._lastValue = std::max(self._lastValue, value);
 		}
 	};
 
-	u64 id;
-	ptr<TargetState> target;
-	{
-		concurrent::SpinLock guard { _lock };
+	auto id = 0uLL;
+	auto target = ptr<TargetState> {}; {
+		auto guard = concurrent::SpinLock { _lock };
 		if (_releasing.contains(target_.key)) {
 			throw std::logic_error("A render target cannot render while it is released.");
 		}
+
 		// the history ring is shared by all frame slots of a key, so one target records one frame at a time
 		if (const auto running = _inUse.find(target_.key); running != _inUse.end() && running->second != 0uL) {
 			throw std::logic_error("A render target cannot record two frames at once.");
 		}
+
 		// frees what every earlier frame is done with: stamp a batch once all frames that began before it submitted
 		// shortcut: isSet and discard run under `_lock`, which also guards `_store`; neither blocks. Upgrade: give the store its own lock and discard outside
 		while (not _deferred.empty()) {
 			auto& batch = _deferred.front();
 			if (batch.value == 0uLL) {
-				if (not _recording.empty() && *_recording.begin() < batch.began) {
+				if (not _recording.empty() && _recording.front() < batch.began) {
 					break;
 				}
+
 				// nothing submitted at all leaves 0, which is free to go
 				batch.value = _lastValue;
 			}
+
 			if (batch.value != 0uLL && not _timeline.waitable(batch.value)->isSet()) {
 				break;
 			}
+
 			_store.discard(std::move(batch.items));
 			_deferred.pop_front();
 		}
-		id = _began++;
-		_recording.insert(id);
-		++_inUse[target_.key];
-	}
-	Recording recording { *this, id, target_.key };
 
+		id = _began++;
+		// the map insert first: a throwing push_back then leaves a count of 0, not a target locked forever
+		auto& inUse = _inUse[target_.key];
+		_recording.push_back(id);
+		++inUse;
+	}
+	auto recording = Recording { *this, id, target_.key };
+	/**/
 	{
-		concurrent::SpinLock guard { _lock };
+		auto guard = concurrent::SpinLock { _lock };
 		auto& entry = _targets[std::make_pair(target_.key, target_.slot)];
 		if (entry == nullptr) {
 			entry = make_uptr<TargetState>();
 			// every (target, slot) owns an executor slot, so two targets never share one
 			entry->execSlot = _nextSlot++;
 		}
+
 		target = entry.get();
 	}
 
@@ -204,7 +221,7 @@ FrameResult GraphRenderer::frameUntimed(
 	// hysteresis in renderer frames: blocks unused for `transientReleaseDelayFrames` frames go back to the device (design 9.2)
 	_pool.tick(id);
 
-	bool changed = false;
+	auto changed = false;
 	const auto ready = _cache.find(key);
 	if (ready.get() == nullptr) {
 		request(key, features_, settings_);
@@ -213,15 +230,16 @@ FrameResult GraphRenderer::frameUntimed(
 		auto next = make_uptr<FrameState>(_device, _pool, ready, _counts, target_.extent);
 		if (next->activate()) {
 			// built aside so a throwing factory leaves the old bodies intact
-			decltype(target->bodies) bodies {};
+			auto bodies = decltype(target->bodies) {};
 			for (const auto& pass : ready->passes()) {
 				const auto& factory = ready->graph().declaration.passes[pass.index].body;
 				bodies.push_back(factory ? factory() : ErasedBody { nullptr, nullptr });
 			}
-			target->bodies = std::move(bodies);
 
+			target->bodies = std::move(bodies);
+			/**/
 			{
-				concurrent::SpinLock guard { _lock };
+				auto guard = concurrent::SpinLock { _lock };
 				const auto found = _handles.find(key);
 				target->handles = found != _handles.end() ? found->second : Vector<PipelineHandle>(ready->passes().size());
 			}
@@ -246,15 +264,15 @@ FrameResult GraphRenderer::frameUntimed(
 			target->extent = target_.extent;
 			changed = true;
 		} else {
-			IM_CORE_ERROR("Render graph remap failed; the target keeps rendering at its previous extent.");
+			IM_CORE_ERROR("Render graph remap failed; the frame is skipped.");
+			return FrameResult { .rendered = false, .key = GraphKey {}, .value = 0uLL, .extent = TargetExtent {} };
 		}
 	}
 
 	if (changed) {
 		// an acquire below may replace a per-target resource that this target's other frame slots still read
-		Vector<u32> own {};
-		{
-			concurrent::SpinLock guard { _lock };
+		auto own = Vector<u32> {}; {
+			auto guard = concurrent::SpinLock { _lock };
 			for (const auto& entry : _targets) {
 				if (entry.first.first == target_.key) {
 					own.push_back(entry.second->execSlot);
@@ -270,7 +288,7 @@ FrameResult GraphRenderer::frameUntimed(
 	const auto& declaration = compiled.graph().declaration;
 
 	// a missing import fails the frame before anything is acquired or recorded
-	DenseMap<u32, DeviceResource> external {};
+	auto external = DenseMap<u32, DeviceResource> {};
 	for (auto index = 0uz; index < declaration.resources.size(); ++index) {
 		const auto& resource = declaration.resources[index];
 		if (resource.lifetime == Lifetime::eImported) {
@@ -278,6 +296,7 @@ FrameResult GraphRenderer::frameUntimed(
 			if (found == imports_.end()) {
 				throw std::invalid_argument(std::format("Render graph import '{}' is not supplied.", resource.name));
 			}
+
 			// shortcut: extent and usage of imports are not checked (DeviceResource carries neither); upgrade when imports carry their desc
 			const auto* declared = std::get_if<ImageDesc>(&resource.desc);
 			const auto* views = found->second.resource.views;
@@ -290,16 +309,20 @@ FrameResult GraphRenderer::frameUntimed(
 				if (views->format() != declared->format) {
 					mismatch("format");
 				}
+
 				if (views->layers() != declared->layers) {
 					mismatch("layers");
 				}
+
 				if (views->mips() != declared->mips) {
 					mismatch("mips");
 				}
+
 				if (views->cube() != declared->cube) {
 					mismatch("cube flag");
 				}
 			}
+
 			if (const auto* buffer = std::get_if<BufferDesc>(&resource.desc); buffer != nullptr) {
 				const auto supplied = found->second.resource.size;
 				if (supplied == 0uLL) {
@@ -311,21 +334,26 @@ FrameResult GraphRenderer::frameUntimed(
 					throw std::invalid_argument(std::format("Render graph import '{}' is smaller than its declared size.", resource.name));
 				}
 			}
+
 			external.emplace(static_cast<u32>(index), found->second.resource);
 		}
 	}
 
 	// shortcut: only an eOnChange pass scopes its persistent outputs by identity, by its trigger import; not the narrowest-input inference of design 16.5
-	DenseMap<u32, u64> identityScopes {};
+	auto identityScopes = DenseMap<u32, u64> {};
 	for (const auto& pass : compiled.passes()) {
 		const auto& declared = declaration.passes[pass.index];
 		if (declared.runs != RunPolicy::eOnChange) {
 			continue;
 		}
+
 		if (not declared.trigger.has_value() || declaration.resources[declared.trigger->index].lifetime != Lifetime::eImported) {
 			throw std::invalid_argument(std::format("On-change pass '{}' needs an imported trigger.", declared.name));
 		}
-		const auto scope = PersistentStore::identityScope(imports_.find(declaration.resources[declared.trigger->index].name)->second.identity);
+
+		const auto scope = PersistentStore::identityScope(
+			imports_.find(declaration.resources[declared.trigger->index].name)->second.identity
+		);
 		for (const auto& write : declared.writes) {
 			if (declaration.resources[write.view.handle.index].lifetime == Lifetime::ePersistent) {
 				identityScopes.emplace(write.view.handle.index, scope);
@@ -335,9 +363,9 @@ FrameResult GraphRenderer::frameUntimed(
 
 	// resolved once per frame; a pass whose pipeline is not ready keeps its barriers but its body does not run, and it writes nothing (design 16.4)
 	::hg::assertrt(target->handles.size() == compiled.passes().size());
-	Vector<bool> skip(compiled.passes().size(), false);
-	Vector<nmpt<const accel::AccelerationPipeline>> pipelines(skip.size(), nullptr);
-	u32 skipped = 0uL;
+	auto skip = Vector<bool>(compiled.passes().size(), false);
+	auto pipelines = Vector<nmpt<const accel::AccelerationPipeline>>(skip.size(), nullptr);
+	auto skipped = u32 { 0uL };
 	const auto source = dynamic_cast<ptr<PipelineSource>>(_gate);
 	if (source != nullptr) {
 		for (auto at = 0uz; at < skip.size(); ++at) {
@@ -354,26 +382,27 @@ FrameResult GraphRenderer::frameUntimed(
 	}
 
 	/* a history's previous-frame slot resolves from the pseudo handle `index + resources.size()` */
-	DenseMap<u32, ptr<const PersistentResource>> backings {};
+	auto backings = DenseMap<u32, ptr<const PersistentResource>> {};
 	/* declared history handles whose previous-frame contents are undefined this frame */
 	auto undefinedHistory = std::make_shared<DenseSet<u32>>();
 	/* persistent backings: valid once the store saw a write */
 	auto persistents = std::make_shared<DenseMap<u32, ptr<const PersistentResource>>>();
-	Vector<Executor::Backing> fresh {};
-	{
+	auto fresh = Vector<Executor::Backing> {}; {
 		// the store is not thread safe; resources are only acquired here
-		concurrent::SpinLock guard { _lock };
+		auto guard = concurrent::SpinLock { _lock };
 		const auto& resources = declaration.resources;
 		// shortcut: `id` is the global frame id, which advances with every target's frames, so with N targets a slow target's entries can expire between its own frames; upgrade = count frames per acquiring scope, or release on wall time
 		_store.evictIdentities(id, _identityDelay);
 		for (auto index = 0uz; index < resources.size(); ++index) {
 			const auto& resource = resources[index];
-			ptr<const PersistentResource> backing = nullptr;
+			auto backing = ptr<const PersistentResource> { nullptr };
 			if (resource.lifetime == Lifetime::ePersistent) {
 				const auto identity = identityScopes.find(static_cast<u32>(index));
-				const auto scope = identity != identityScopes.end() ? identity->second
-					: PersistentStore::isTargetRelative(resource.desc) ? PersistentStore::targetScope(target_.key)
-					: PersistentStore::deviceScope;
+				const auto scope = identity != identityScopes.end() ?
+					identity->second :
+					PersistentStore::isTargetRelative(resource.desc) ?
+					PersistentStore::targetScope(target_.key) :
+					PersistentStore::deviceScope;
 				backing = _store.acquire(resource.name, scope, resource.desc, target->extent, id);
 				persistents->emplace(static_cast<u32>(index), backing);
 			} else if (resource.lifetime == Lifetime::eHistory) {
@@ -382,17 +411,20 @@ FrameResult GraphRenderer::frameUntimed(
 				if (history.read == nullptr || not history.readValid) {
 					undefinedHistory->insert(static_cast<u32>(index));
 				}
+
 				if (history.read != nullptr) {
 					external.emplace(static_cast<u32>(index + resources.size()), history.read->resource);
 					fresh.push_back(Executor::Backing { history.read, ResourceHandle { static_cast<u32>(index + resources.size()) } });
 				}
 			}
+
 			if (backing != nullptr) {
 				external.emplace(static_cast<u32>(index), backing->resource);
 				fresh.push_back(Executor::Backing { backing, ResourceHandle { static_cast<u32>(index) } });
 				backings.emplace(static_cast<u32>(index), backing);
 			}
 		}
+
 		if (auto replaced = _store.takeReplaced(); not replaced.empty()) {
 			_deferred.push_back(Deferred { _began, 0uLL, std::move(replaced) });
 		}
@@ -404,8 +436,9 @@ FrameResult GraphRenderer::frameUntimed(
 		if (skip[at] || declared.runs == RunPolicy::eEveryFrame) {
 			continue;
 		}
-		bool any = false;
-		bool all = true;
+
+		auto any = false;
+		auto all = true;
 		for (const auto& write : declared.writes) {
 			if (declaration.resources[write.view.handle.index].lifetime == Lifetime::ePersistent) {
 				const auto found = persistents->find(write.view.handle.index);
@@ -413,11 +446,12 @@ FrameResult GraphRenderer::frameUntimed(
 				all = all && found != persistents->end() && found->second != nullptr && _store.isWritten(found->second);
 			}
 		}
+
 		skip[at] = any && all;
 	}
 
 	// shortcut: the caller supplies the state; host tasks will write it from frame data (design 7)
-	Vector<u32> selection(compiled.switchTables().size(), 0uL);
+	auto selection = Vector<u32>(compiled.switchTables().size(), 0uL);
 	for (auto at = 0uz; at < selection.size(); ++at) {
 		const auto& table = compiled.switchTables()[at];
 		// `switchIndex` indexes `declaration.branchings`, diverges included
@@ -426,6 +460,7 @@ FrameResult GraphRenderer::frameUntimed(
 		::hg::assertd(branch < table.branchPasses.size());
 		selection[at] = branch < table.branchPasses.size() ? branch : 0uL;
 	}
+
 	// passes in unselected branches do not run, so they write nothing
 	for (auto at = 0uz; at < selection.size(); ++at) {
 		const auto& branches = compiled.switchTables()[at].branchPasses;
@@ -436,19 +471,22 @@ FrameResult GraphRenderer::frameUntimed(
 			}
 		}
 	}
-	Vector<u32> writtenIndices {};
+
+	auto writtenIndices = Vector<u32> {};
 	for (auto at = 0uz; at < skip.size(); ++at) {
 		if (skip[at]) {
 			continue;
 		}
+
 		for (const auto& write : compiled.graph().declaration.passes[compiled.passes()[at].index].writes) {
 			writtenIndices.push_back(write.view.handle.index);
 		}
 	}
+
 	/* sorted: the order of `written` is observable */
 	std::ranges::sort(writtenIndices);
 	writtenIndices.erase(std::unique(writtenIndices.begin(), writtenIndices.end()), writtenIndices.end());
-	Vector<ptr<const PersistentResource>> written {};
+	auto written = Vector<ptr<const PersistentResource>> {};
 	for (const auto index : writtenIndices) {
 		if (const auto found = backings.find(index); found != backings.end()) {
 			written.push_back(found->second);
@@ -456,12 +494,13 @@ FrameResult GraphRenderer::frameUntimed(
 	}
 
 	// a body stays null where `skip` is set: the pass keeps its barriers
-	Vector<ptr<PassBody>> bodies(compiled.passes().size(), nullptr);
+	auto bodies = Vector<ptr<PassBody>>(compiled.passes().size(), nullptr);
 	for (auto at = 0uz; at < bodies.size(); ++at) {
 		if (not skip[at] && target->bodies[at].get() != nullptr) {
 			bodies[at] = dynamic_cast<ptr<PassBody>>(static_cast<ptr<BodyBase>>(target->bodies[at].get()));
 		}
 	}
+
 	const auto value = _executor.execute(
 		compiled,
 		*target->state,
@@ -484,6 +523,7 @@ FrameResult GraphRenderer::frameUntimed(
 			if (undefinedHistory->contains(handle_.index)) {
 				return false;
 			}
+
 			const auto found = persistents->find(handle_.index);
 			return found == persistents->end() || _store.isWritten(found->second);
 		},
@@ -493,12 +533,13 @@ FrameResult GraphRenderer::frameUntimed(
 		},
 		sync_
 	);
+	submitted_ = true;
 	recording.value = value;
 	return FrameResult { .rendered = true, .key = compiled.key(), .value = value, .extent = target->extent, .skipped = skipped };
 }
 
 FrameResult GraphRenderer::frame(
-	FrameTarget target_,
+	const FrameTarget target_,
 	ref<const FeatureSet> features_,
 	ref<const Settings> settings_,
 	const u64 frame_,
@@ -510,21 +551,23 @@ FrameResult GraphRenderer::frame(
 	const auto overlapped = _gate != nullptr && _gate->inflight() > 0uL;
 
 	/* acquire and present semaphores must be consumed whether or not the frame submitted */
-	// shortcut: a throw after frameUntimed submitted consumes the binary semaphores a second time; track the submit in FrameResult once such a throw is seen
 	const auto consume = [&] {
 		if (sync_.waits.empty() && sync_.signals.empty()) {
 			return;
 		}
 
-		concurrent::SpinLock submit { _device->graphicsQueue()->submitMutex() };
+		auto submit = concurrent::SpinLock { _device->graphicsQueue()->submitMutex() };
 		driver::vk::submit2(_device->graphicsQueue()->vkQueue(), {}, sync_.waitInfos(), sync_.signalInfos());
 	};
 
-	FrameResult result {};
+	auto result = FrameResult {};
+	auto submitted = false;
 	try {
-		result = frameUntimed(target_, features_, settings_, frame_, switches_, imports_, sync_);
+		result = frameUntimed(target_, features_, settings_, frame_, switches_, imports_, sync_, submitted);
 	} catch (...) {
-		consume();
+		if (not submitted) {
+			consume();
+		}
 		throw;
 	}
 
@@ -538,9 +581,8 @@ FrameResult GraphRenderer::frame(
 	const auto inflight = overlapped || (_gate != nullptr && _gate->inflight() > 0uL);
 
 	// the ring is copied under the lock; the median is computed outside it
-	FrameTimes before {};
-	{
-		concurrent::SpinLock guard { _lock };
+	auto before = FrameTimes {}; {
+		auto guard = concurrent::SpinLock { _lock };
 		if (const auto it = _targets.find(std::make_pair(target_.key, target_.slot)); it != _targets.end()) {
 			before = it->second->times;
 			it->second->times.push(micros);
@@ -563,12 +605,12 @@ FrameResult GraphRenderer::frame(
 }
 
 void GraphRenderer::release(const u64 targetKey_) {
-	Vector<uptr<TargetState>> owned {};
-	{
-		concurrent::SpinLock guard { _lock };
+	auto owned = Vector<uptr<TargetState>> {}; {
+		auto guard = concurrent::SpinLock { _lock };
 		if (const auto running = _inUse.find(targetKey_); running != _inUse.end() && running->second != 0uL) {
 			throw std::logic_error("A render target cannot be released while one of its frames runs.");
 		}
+
 		if (not _releasing.insert(targetKey_).second) {
 			throw std::logic_error("A render target cannot be released twice at once.");
 		}
@@ -576,26 +618,29 @@ void GraphRenderer::release(const u64 targetKey_) {
 
 	// any exit, a throwing retire included, makes the target usable and releasable again
 	struct Releasing {
+	public:
 		ref<GraphRenderer> self;
 		u64 target;
 
 		~Releasing() {
-			concurrent::SpinLock guard { self._lock };
+			auto guard = concurrent::SpinLock { self._lock };
 			self._inUse.erase(target);
 			self._releasing.erase(target);
 		}
 	};
-	Releasing releasing { *this, targetKey_ };
+	auto releasing = Releasing { *this, targetKey_ }; {
+		auto guard = concurrent::SpinLock { _lock };
+		erase_if(
+			_targets,
+			[&](auto& item_) {
+				if (item_.first.first == targetKey_) {
+					owned.push_back(std::move(item_.second));
+					return true;
+				}
 
-	{
-		concurrent::SpinLock guard { _lock };
-		std::erase_if(_targets, [&](auto& item_) {
-			if (item_.first.first == targetKey_) {
-				owned.push_back(std::move(item_.second));
-				return true;
+				return false;
 			}
-			return false;
-		});
+		);
 	}
 	// Every state retires and the store entry goes even when one release throws; the first failure propagates.
 	auto failed = std::exception_ptr {};
@@ -608,9 +653,9 @@ void GraphRenderer::release(const u64 targetKey_) {
 			}
 		}
 	}
-	owned.clear();
-	{
-		concurrent::SpinLock guard { _lock };
+
+	owned.clear(); {
+		auto guard = concurrent::SpinLock { _lock };
 		_store.releaseTarget(targetKey_);
 	}
 
@@ -620,7 +665,7 @@ void GraphRenderer::release(const u64 targetKey_) {
 }
 
 u32 GraphRenderer::running(const u64 targetKey_) {
-	concurrent::SpinLock guard { _lock };
+	auto guard = concurrent::SpinLock { _lock };
 	const auto entry = _inUse.find(targetKey_);
 	return entry != _inUse.end() ? entry->second : 0uL;
 }
@@ -634,17 +679,17 @@ void GraphRenderer::prewarm(ref<const FeatureSet> features_, ref<const Settings>
 }
 
 u64 GraphRenderer::persistentAllocations() {
-	concurrent::SpinLock guard { _lock };
+	auto guard = concurrent::SpinLock { _lock };
 	return _store.allocations();
 }
 
 u64 GraphRenderer::persistentLive() {
-	concurrent::SpinLock guard { _lock };
+	auto guard = concurrent::SpinLock { _lock };
 	return _store.live();
 }
 
 u64 GraphRenderer::persistentWritten() {
-	concurrent::SpinLock guard { _lock };
+	auto guard = concurrent::SpinLock { _lock };
 	return _store.writtenCount();
 }
 
