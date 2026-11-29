@@ -1,5 +1,7 @@
 #pragma once
 
+#include "FrameTimes.hpp"
+
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 import Engine.Driver.Vulkan;
@@ -54,6 +56,11 @@ namespace hg::engine::render::graph {
 		u64 compiles = 0uLL;
 		u64 pipelineCreations = 0uLL;
 		u64 allocations = 0uLL;
+		/* per target render call: frames that rendered with at least one pass skipped for a missing pipeline */
+		u64 framesWithSkip = 0uLL;
+		/* per target render call, judged against that target's own frame times */
+		u64 hitchFrames = 0uLL;
+		u64 hitchMicros = 0uLL;
 	};
 
 	/**
@@ -93,10 +100,10 @@ namespace hg::engine::render::graph {
 			uptr<FrameState> state;
 			TargetExtent extent;
 			u32 execSlot = 0uL;
-
+			/* frame times of this target alone, so a cheap and a heavy viewport never share a median; guarded by `_lock` */
+			FrameTimes times;
 			/* per position in `active->passes()`; null where the pass declares no body */
 			Vector<ErasedBody> bodies;
-
 			/* per position in `active->passes()`; invalid where the pass has no effect or no prewarm request */
 			Vector<PipelineHandle> handles;
 		};
@@ -123,7 +130,12 @@ namespace hg::engine::render::graph {
 		std::atomic<u64> _compiles { 0uLL };
 		std::atomic<u32> _inflight { 0uL };
 
+		std::atomic<u64> _framesWithSkip { 0uLL };
+		std::atomic<u64> _hitchFrames { 0uLL };
+		std::atomic<u64> _hitchMicros { 0uLL };
+
 		concurrent::SpinMutex _lock;
+
 		/* written by the compile task before the graph is cached, read when a target activates it; shortcut: never erased, `_cache` has no eviction yet, erase with it */
 		DenseMap<GraphKey, Vector<PipelineHandle>, GraphKeyHash> _handles;
 		std::set<std::tuple<u64, u64, u64>> _requested;
@@ -154,6 +166,8 @@ namespace hg::engine::render::graph {
 
 	private:
 		void request(ref<const GraphKey> key_, FeatureSet features_, Settings settings_);
+
+		[[nodiscard]] FrameResult frameUntimed(FrameTarget target_, ref<const FeatureSet> features_, ref<const Settings> settings_, u64 frame_, ref<const SwitchState> switches_, ref<const ImportMap> imports_);
 
 	public:
 		/**

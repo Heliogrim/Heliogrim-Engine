@@ -122,6 +122,7 @@ namespace {
 			default: break;
 		}
 
+		// shortcut: release builds turn an unsupported count into 1x while the key keeps it, reject the count when FixedState is validated against device limits
 		assert(samples_ == 1u);
 		return ::vk::SampleCountFlagBits::e1;
 	}

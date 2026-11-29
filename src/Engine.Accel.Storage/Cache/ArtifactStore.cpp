@@ -94,6 +94,7 @@ void ArtifactStore::replace(
 		return;
 	}
 
+	// shortcut: a dead entry keeps its SPIR-V until process exit, free dead entries once no handle can reach them (needs handle refcount)
 	const_cast<Entry*>(where->second)->dead = true;
 	_index.erase(where);
 	auto& entry = _entries.emplace_back(make_uptr<Entry>(bytes, std::move(artifact_)));
@@ -109,6 +110,7 @@ void ArtifactStore::setPolicy(const RetirePolicy policy_) noexcept {
 	_policy = policy_;
 }
 
+// shortcut: serialises under the spin lock, snapshot the entries and serialise outside once the store gets large
 Opt<Vector<u8>> ArtifactStore::serializeIfDirty() {
 	auto guard = concurrent::SpinLock { _lock };
 	const auto retiring = std::ranges::any_of(_entries, [this](const auto& entry_) { return not entry_->dead && retires(*entry_); });

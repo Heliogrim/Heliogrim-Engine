@@ -27,6 +27,7 @@ namespace hg::engine::accel {
 		mutable Vector<u8> _seed;
 		mutable std::once_flag _once;
 		mutable std::atomic_bool _initialised { false };
+
 		mutable ptr<void> _device = nullptr;
 		mutable _::VkPipelineCache _cache {};
 		/** Not owned; lives in `_compiler`. */

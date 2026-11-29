@@ -159,6 +159,7 @@ namespace {
 			auto tmp = path_;
 #ifdef _WIN32
 			// per-process name, so concurrent writers never share a temp file
+			// shortcut: no fsync before rename and stale <name>.<pid>.tmp files are never swept, add both when torn caches are seen (load already rejects torn files)
 			tmp += "." + std::to_string(::GetCurrentProcessId()) + ".tmp";
 #else
 			tmp += ".tmp";

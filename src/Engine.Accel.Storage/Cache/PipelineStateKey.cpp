@@ -12,7 +12,7 @@ using namespace hg;
 
 size_t PipelineStateKeyHash::operator()(ref<const PipelineStateKey> key_) const noexcept {
 	size_t seed = lang::ir::PipelineKeyHash {}(key_.shaders);
-	hash::hashCombine(seed, static_cast<u64>(key_.kind), hashOf(key_.state), key_.features);
+	hash::hashCombine(seed, static_cast<u64>(key_.kind), hashOf(key_.state));
 	return seed;
 }
 

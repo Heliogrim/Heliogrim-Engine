@@ -22,14 +22,10 @@ namespace hg::engine::accel {
 		PipelineKind kind = PipelineKind::eGraphics;
 		FixedState state;
 
-		/** Memory key only, never written to disk (see `writeKeyBytes`). */
-		// shortcut: graph features keyed explicitly until the front end folds Specialisation into toggles
-		u64 features = 0uLL;
-
 		[[nodiscard]] bool operator==(const PipelineStateKey&) const noexcept = default;
 	};
 
-	/** `hashCombine` over every field including `features`; memory only. */
+	/** `hashCombine` over every field; memory only. */
 	struct PipelineStateKeyHash {
 		[[nodiscard]] size_t operator()(ref<const PipelineStateKey> key_) const noexcept;
 	};
@@ -42,10 +38,8 @@ namespace hg::engine::accel {
 
 	/**
 	 * Disk bytes of a pipeline key: the shader bytes, `kind`, then the `FixedState` field walk (enums at declared width,
-	 * blend vector length-prefixed). `features` is left out on purpose: it is a `hashCombine` value and must never reach disk.
-	 * Sharing a disk entry across feature sets is safe while features do not change the compiled shader output; once the
-	 * front end folds the specialisation into toggles/outputs, features enter through the shader key. The memory key
-	 * (`PipelineStateKeyHash`, `operator==`) does include features.
+	 * blend vector length-prefixed). Graph features enter through the shader key once the front end folds the
+	 * specialisation into toggles/outputs; until then the backend builds one pipeline per effect and state.
 	 */
 	void writeKeyBytes(ref<const PipelineStateKey> key_, ref<Vector<u8>> out_);
 

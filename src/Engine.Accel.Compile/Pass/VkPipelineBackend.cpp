@@ -47,6 +47,7 @@ VkPipelineBackend::~VkPipelineBackend() {
 	release();
 }
 
+// shortcut: seed() and release() are not synchronised with a running compile reading _cache and driverBlob() throws without a device, guard _cache with a lock when release can overlap compiles
 void VkPipelineBackend::seed(mref<Vector<u8>> blob_) {
 	// the lazy init consumes the seed; a seed after that cannot reach the driver cache
 	if (_initialised.load(std::memory_order::acquire)) {
@@ -109,9 +110,10 @@ Vector<u8> VkPipelineBackend::driverBlob() const {
 		return {};
 	}
 
-	std::vector<u8> data {};
+	auto data = Vector<u8> {};
 	try {
-		data = vk::Device { reinterpret_cast<VkDevice>(_device) }.getPipelineCacheData(vk::PipelineCache { _cache });
+		const auto driver = vk::Device { reinterpret_cast<VkDevice>(_device) }.getPipelineCacheData(vk::PipelineCache { _cache });
+		data.assign(driver.begin(), driver.end());
 	} catch (const vk::SystemError&) {
 		return {};
 	}
@@ -120,7 +122,7 @@ Vector<u8> VkPipelineBackend::driverBlob() const {
 		return {};
 	}
 
-	Vector<u8> out {};
+	auto out = Vector<u8> {};
 	writeCacheHeader(out, driverMagic, currentFingerprint());
 	writeLe(out, 1uL);
 	writeLe(out, static_cast<u64>(data.size()));
@@ -155,11 +157,11 @@ void VkPipelineBackend::ensureInit() const {
 			const auto dev = device->vkDevice();
 			const auto accepted = acceptedPayload(_seed);
 
-			vk::PipelineCacheCreateInfo pcci {};
+			auto pcci = vk::PipelineCacheCreateInfo {};
 			pcci.initialDataSize = accepted.size();
 			pcci.pInitialData = accepted.empty() ? nullptr : accepted.data();
 
-			vk::PipelineCache cache {};
+			auto cache = vk::PipelineCache {};
 			try {
 				cache = dev.createPipelineCache(pcci);
 			} catch (const vk::SystemError&) {
@@ -172,8 +174,8 @@ void VkPipelineBackend::ensureInit() const {
 			}
 
 			// build into locals, commit to members only on success; a throw leaves the seed and members intact for a retry
-			uptr<EffectCompiler> effectCompiler {};
-			ptr<VkPipelineCompiler> vkCompiler = nullptr;
+			auto effectCompiler = uptr<EffectCompiler> {};
+			auto vkCompiler = ptr<VkPipelineCompiler> { nullptr };
 			const auto rawCache = cache ? reinterpret_cast<_::VkPipelineCache>(cache.operator VkPipelineCache()) : _::VkPipelineCache {};
 			try {
 				auto compiler = make_uptr<VkPipelineCompiler>();
@@ -217,22 +219,22 @@ namespace {
 
 	/** Same mixing as the T1a entry checksums. */
 	[[nodiscard]] u64 payloadHash(const std::span<const u8> payload_) noexcept {
-		lang::ir::ContentHasher hasher {};
+		auto hasher = lang::ir::ContentHasher {};
 		hasher.put(payload_);
 		return hasher.value;
 	}
 
 	/** The Vulkan payload of a blob when every header level matches this toolchain and device, else empty. */
 	[[nodiscard]] std::span<const u8> acceptedPayload(const std::span<const u8> blob_) {
-		ByteReader in { blob_ };
+		auto in = ByteReader { blob_ };
 		const auto fp = currentFingerprint();
 		const auto count = readCacheHeader(in, driverMagic, fp);
-		u64 size = 0uLL;
+		auto size = u64 { 0uLL };
 		if (not count.has_value() || *count != 1uL || not in.read(size)) {
 			return {};
 		}
 
-		u64 hash = 0uLL;
+		auto hash = u64 { 0uLL };
 		if (not in.read(hash)) {
 			return {};
 		}
@@ -242,8 +244,11 @@ namespace {
 			return {};
 		}
 
-		ByteReader vkIn { *payload };
-		u32 headerSize = 0uL, version = 0uL, vendor = 0uL, deviceId = 0uL;
+		auto vkIn = ByteReader { *payload };
+		auto headerSize = u32 { 0uL };
+		auto version = u32 { 0uL };
+		auto vendor = u32 { 0uL };
+		auto deviceId = u32 { 0uL };
 		if (not (vkIn.read(headerSize) && vkIn.read(version) && vkIn.read(vendor) && vkIn.read(deviceId))) {
 			return {};
 		}
