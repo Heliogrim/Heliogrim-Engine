@@ -825,57 +825,6 @@ namespace AccelCompile {
 		EXPECT_TRUE(textOf(*(*notLast)[1]).contains("other")) << textOf(*(*notLast)[1]);
 	}
 
-	TEST(StageIrTest, VertexFormatSuppliedByStageWinsOverShaderType) {
-		VariantCache cache {};
-		auto vertex = intermediateOf(
-			"@input (mode = forward, id = \"vertex-color\") f32vec4 color;\n"
-			"@input (mode = forward, id = \"vertex-position\") f32vec3 local;\n"
-			"@output (mode = forward, id = \"forwarded\") f32vec4 forwarded;\n"
-			"fn main() { forwarded = color; position = f32vec4(local, 1.0); }\n",
-			EntryKind::eVertex
-		);
-
-		const auto attribute = [&](StringView id_, s32 offset_, s32 format_) {
-			auto var = make_uptr<Variable>();
-			var->annotation = make_uptr<VkBindLocationAnnotation>(
-				-1L,
-				0L,
-				offset_,
-				make_uptr<SymbolIdAnnotation>(String { id_ }),
-				format_
-			);
-			vertex.rep.globalScope.inbound.emplace_back(std::move(var));
-		};
-		attribute("vertex-color", 8L, static_cast<s32>(vk::Format::eR8G8B8A8Unorm));
-		attribute("vertex-position", 0L, -1L);
-
-		const auto resolved = composeStageIr(vertex, EffectProfile {}, TestSpecification { {} }, StageFlagBits::eVertex, cache);
-		ASSERT_TRUE(resolved.has_value()) << resolved.error().front().message();
-
-		const auto formatOf = [&](StringView id_) {
-			for (const auto& var : (*resolved)->getIntermediate()->rep.globalScope.inbound) {
-
-				const SymbolIdAnnotation* id = nullptr;
-				const VkBindLocationAnnotation* location = nullptr;
-				for (auto* cur = var->annotation.get(); cur != nullptr; cur = cur->next.get()) {
-					if (cur->type == AnnotationType::eSymbolId) {
-						id = static_cast<const SymbolIdAnnotation*>(cur);
-					} else if (cur->type == AnnotationType::eVkBindLocation) {
-						location = static_cast<const VkBindLocationAnnotation*>(cur);
-					}
-				}
-
-				if (id != nullptr && location != nullptr && id->symbolId == id_) {
-					return vertexFormatOf(var->type.scalarType, location->vkFormat);
-				}
-			}
-			return vk::Format::eUndefined;
-		};
-
-		EXPECT_EQ(formatOf("vertex-color"), vk::Format::eR8G8B8A8Unorm);
-		EXPECT_EQ(formatOf("vertex-position"), vk::Format::eR32G32B32Sfloat);
-	}
-
 	namespace {
 		/* vertex with two attributes (color as rgba8 at location 1 / offset 8, position as f32vec3 at location 0 / offset 0) and a fragment writing a storage buffer */
 		[[nodiscard]] std::expected<Composed, Diagnostics> composeVertexAndStorage(
@@ -924,6 +873,25 @@ namespace AccelCompile {
 			result.derivats = std::move(composed).value();
 			return result;
 		}
+	}
+
+	TEST(StageIrTest, VertexFormatSuppliedByStageWinsOverShaderType) {
+		VariantCache cache {};
+		PipelineLayoutCache layouts {};
+		const auto composed = composeVertexAndStorage(cache, layouts);
+		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
+
+		const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
+		const auto artifact = artifactOf(*composed->pipeline, flags);
+		ASSERT_TRUE(artifact.has_value()) << artifact.error().front().message();
+
+		const auto formatOf = [&](StringView id_) {
+			const auto found = std::ranges::find(artifact->vertexInput.attributes, id_, &VertexAttributeRecord::id);
+			return found != artifact->vertexInput.attributes.end() ? static_cast<vk::Format>(found->format) : vk::Format::eUndefined;
+		};
+
+		EXPECT_EQ(formatOf("vertex-color"), vk::Format::eR8G8B8A8Unorm);
+		EXPECT_EQ(formatOf("vertex-position"), vk::Format::eR32G32B32Sfloat);
 	}
 
 	TEST(StageIrTest, ArtifactLayoutMatchesBindLayoutAndKeepsWrittenStorageType) {
@@ -986,20 +954,14 @@ namespace AccelCompile {
 		EXPECT_FALSE(artifact.error().empty());
 	}
 
-	TEST(StageIrTest, ArtifactRejectsVertexInputWithADescriptorSet) {
+	TEST(StageIrTest, ArtifactRejectsVertexInputWithoutOffset) {
 		VariantCache cache {};
 		PipelineLayoutCache layouts {};
 		const auto composed = composeVertexAndStorage(cache, layouts);
 		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
 
-		/* lowering owns the annotations, so corrupt the lowered vertex stage after composition */
-		for (auto& var : const_cast<ResolvedPipeline&>(*composed->pipeline).lowered.front().rep.globalScope.inbound) {
-			for (auto* cur = var->annotation.get(); cur != nullptr; cur = cur->next.get()) {
-				if (cur->type == AnnotationType::eVkBindLocation) {
-					static_cast<VkBindLocationAnnotation*>(cur)->vkSet = 0L;
-				}
-			}
-		}
+		/* composition owns the offsets, so drop the vertex stage's after composition */
+		const_cast<ResolvedPipeline&>(*composed->pipeline).vertexOffsets.front().clear();
 
 		const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
 		const auto artifact = artifactOf(*composed->pipeline, flags);

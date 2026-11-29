@@ -81,12 +81,14 @@ namespace hg::engine::accel::lang::ir {
 
 	/**
 	 * The stages of one pipeline laid out together: per stage, in stage order, its variant, its layout (shared ids
-	 * have one slot in every stage) and its lowered legacy form (copy it for each user).
+	 * have one slot in every stage), its lowered form (copy it for each user) and its vertex inputs as
+	 * (id, vertex offset, vertex format or -1), sorted.
 	 */
 	struct ResolvedPipeline {
 		Vector<smr<const Resolved>> stages;
 		Vector<Layout> layouts;
 		Vector<Intermediate> lowered;
+		Vector<Vector<std::tuple<String, u32, s32>>> vertexOffsets;
 	};
 }
 

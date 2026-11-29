@@ -70,20 +70,9 @@ namespace AccelLang {
 			return n;
 		}
 
-		[[nodiscard]] const Variable* variableOf(ref<const Intermediate> im_, StringView id_) {
-			const auto symbol = std::ranges::find_if(
-				im_.rep.symbolTable,
-				[&](const auto& s_) { return s_->symbolId == SymbolId::from(id_); }
-			);
-			return symbol != im_.rep.symbolTable.end() ? (*symbol)->var.data.get() : nullptr;
-		}
-
-		[[nodiscard]] Vector<AnnotationType> chainOf(const Variable* var_) {
-			Vector<AnnotationType> kinds {};
-			for (auto* cur = var_ != nullptr ? var_->annotation.get() : nullptr; cur != nullptr; cur = cur->next.get()) {
-				kinds.emplace_back(cur->type);
-			}
-			return kinds;
+		[[nodiscard]] const InterfaceEntry* entryOf(ref<const Intermediate> im_, StringView id_) {
+			const auto entry = std::ranges::find(im_.interface.entries, id_, &InterfaceEntry::id);
+			return entry != im_.interface.entries.end() ? std::to_address(entry) : nullptr;
 		}
 
 		constexpr auto shadowVertex =
@@ -115,8 +104,7 @@ namespace AccelLang {
 		EXPECT_TRUE(text.contains("OpDecorate %A SpecId 0\n")) << text;
 		EXPECT_TRUE(text.contains("%B = OpSpecConstant %uint 2\n")) << text;
 		EXPECT_TRUE(text.contains("%A = OpSpecConstant %uint 1\n")) << text;
-		EXPECT_NE(variableOf(im, "a"), nullptr);
-		EXPECT_NE(variableOf(im, "b"), nullptr);
+		EXPECT_EQ(im.interface.specConstantIds, (Vector<String> { "b", "a" }));
 	}
 
 	TEST(LowerTest, EmitsStd140Packing) {
@@ -183,30 +171,26 @@ namespace AccelLang {
 		EXPECT_EQ(count(text, "OpMatrixTimesVector"), 2uz) << text;
 	}
 
-	TEST(LowerTest, AnnotationChainKindsMatchLegacyForPushBlock) {
+	TEST(LowerTest, InterfaceListsShadowVertexBindings) {
 		const auto mod = resolved(shadowVertex, EntryKind::eVertex);
 		const auto im = lower(mod, layoutOf(mod));
 
-		using enum AnnotationType;
-		const auto* push = variableOf(im, "block");
+		const auto* push = entryOf(im, "block");
 		ASSERT_NE(push, nullptr);
-		EXPECT_EQ(chainOf(push), (Vector<AnnotationType> { eSymbolId, eReadonly, eConstant, eExternalLinkage }));
-		EXPECT_EQ(static_cast<const SymbolIdAnnotation*>(push->annotation.get())->symbolId, "block");
-		EXPECT_EQ(push->type, (Type { .category = TypeCategory::eObject, .objectType = ObjectType::eUnknown }));
+		EXPECT_EQ(push->mode, BindMode::eBind);
+		EXPECT_EQ(push->cls, BindClass::ePushConstant);
 
-		EXPECT_EQ(chainOf(variableOf(im, "view")), (Vector<AnnotationType> { eSymbolId, eStorage, eExternalLinkage }));
+		const auto* view = entryOf(im, "view");
+		ASSERT_NE(view, nullptr);
+		EXPECT_EQ(view->cls, BindClass::eStorageBuffer);
 
-		const auto* position = variableOf(im, "vertex-position");
+		const auto* position = entryOf(im, "vertex-position");
 		ASSERT_NE(position, nullptr);
-		EXPECT_EQ(chainOf(position), (Vector<AnnotationType> { eVkBindLocation, eSymbolId, eForwardLinkage }));
-		EXPECT_EQ(position->type, (Type { .category = TypeCategory::eScalar, .scalarType = ScalarType::eF32Vec3 }));
-		const auto* location = static_cast<const VkBindLocationAnnotation*>(position->annotation.get());
-		EXPECT_EQ(location->vkSet, -1);
-		EXPECT_EQ(location->vkLocation, 0);
-		EXPECT_EQ(location->vkOffset, 12);
+		EXPECT_EQ(position->mode, BindMode::eForward);
+		EXPECT_TRUE(position->input);
+		EXPECT_EQ(legacyType(mod.types, position->type), (Type { .category = TypeCategory::eScalar, .scalarType = ScalarType::eF32Vec3 }));
 
-		EXPECT_EQ(im.rep.globalScope.inbound.size(), 4uz);
-		EXPECT_EQ(im.rep.symbolTable.size(), 4uz);
+		EXPECT_EQ(std::ranges::count(im.interface.entries, true, &InterfaceEntry::input), 4z);
 	}
 
 	TEST(LowerTest, VertexInputWithoutOffsetIsDiagnostic) {
@@ -227,17 +211,13 @@ namespace AccelLang {
 		auto first = lower(mod, layout);
 		const auto second = lower(mod, layout);
 
-		auto* firstVar = const_cast<Variable*>(variableOf(first, "block"));
-		const auto* secondVar = variableOf(second, "block");
-		ASSERT_NE(firstVar, nullptr);
-		ASSERT_NE(secondVar, nullptr);
-		EXPECT_NE(firstVar, secondVar);
+		ASSERT_NE(entryOf(first, "block"), nullptr);
+		ASSERT_NE(entryOf(second, "block"), nullptr);
+		const_cast<InterfaceEntry*>(entryOf(first, "block"))->id = "changed";
+		first.interface.entries.pop_back();
 
-		static_cast<SymbolIdAnnotation*>(firstVar->annotation.get())->symbolId = "changed";
-		firstVar->annotation->next = nullptr;
-
-		EXPECT_EQ(static_cast<const SymbolIdAnnotation*>(secondVar->annotation.get())->symbolId, "block");
-		EXPECT_EQ(chainOf(secondVar).size(), 4uz);
+		EXPECT_NE(entryOf(second, "block"), nullptr);
+		EXPECT_EQ(second.interface.entries.size(), first.interface.entries.size() + 1uz);
 		EXPECT_TRUE(same(mod, copy));
 		ASSERT_NE(first.ir, nullptr);
 		ASSERT_NE(second.ir, nullptr);
@@ -251,11 +231,12 @@ namespace AccelLang {
 
 		const auto im = lower(mod, layoutOf(mod));
 
-		ASSERT_EQ(im.rep.globalScope.outbound.size(), 1uz);
-		const auto* depth = variableOf(im, "depth");
+		ASSERT_EQ(std::ranges::count(im.interface.entries, false, &InterfaceEntry::input), 1z);
+		const auto* depth = entryOf(im, "depth");
 		ASSERT_NE(depth, nullptr);
-		EXPECT_EQ(depth, im.rep.globalScope.outbound.front().get());
-		EXPECT_EQ(chainOf(depth), (Vector<AnnotationType> { AnnotationType::eSymbolId, AnnotationType::eForwardLinkage }));
+		EXPECT_FALSE(depth->input);
+		EXPECT_TRUE(depth->implicit);
+		EXPECT_EQ(depth->mode, BindMode::eForward);
 
 		const auto text = textOf(im);
 		EXPECT_FALSE(text.contains("depth")) << text;

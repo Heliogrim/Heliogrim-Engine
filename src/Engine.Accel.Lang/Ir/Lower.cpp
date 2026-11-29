@@ -3,8 +3,6 @@
 #include "Interface.hpp"
 #include "References.hpp"
 #include "Spirv/SpirvEmitter.hpp"
-#include "../Rep/Annotation.hpp"
-#include "../Rep/Symbol.hpp"
 
 import Engine.Common;
 
@@ -60,63 +58,57 @@ namespace {
 		}
 	}
 
-	/* every numeric vector (int/uint/float of each width) and float matrix has its own legacy type; bool vectors
-	 * have none and map to an unknown object */
-	[[nodiscard]] Type legacyType(ref<const Vector<ir::TypeDesc>> types_, ir::TypeRef ref_) {
-		if (ref_.index >= types_.size()) {
-			return objectType;
-		}
+}
 
-		const auto& desc = types_[ref_.index];
-		switch (desc.kind) {
-			case ir::TypeKind::eScalar: {
-				return legacyScalar(desc);
-			}
-			case ir::TypeKind::eVector: {
-				const auto element = legacyScalar(desc);
-				if (desc.scalar == ir::ScalarKind::eBool || element.category != TypeCategory::eScalar || desc.n < 2uL || desc.n > 4uL) {
-					return objectType;
-				}
-				return scalarType(vectorOf(element.scalarType, static_cast<u8>(desc.n)));
-			}
-			case ir::TypeKind::eMatrix: {
-				const auto element = legacyScalar(desc);
-				if (desc.scalar != ir::ScalarKind::eFloat || element.category != TypeCategory::eScalar) {
-					return objectType;
-				}
-
-				const auto matrix = matrixOf(element.scalarType, static_cast<u8>(desc.n), static_cast<u8>(desc.m));
-				return matrix == element.scalarType ? objectType : scalarType(matrix);
-			}
-			case ir::TypeKind::eTexture: {
-				using enum TextureType;
-				const auto texture = desc.dim == ir::TextureDim::e1D ?
-					eTexture1d :
-					desc.dim == ir::TextureDim::e3D ?
-					eTexture3d :
-					desc.dim == ir::TextureDim::eCube ?
-					eTextureCube :
-					eTexture2d;// legacy has no array dim
-				return Type { .category = TypeCategory::eTexture, .textureType = texture };
-			}
-			case ir::TypeKind::eImage: {
-				return Type { .category = TypeCategory::eTexture, .textureType = TextureType::eTexture2d };
-			}
-			case ir::TypeKind::eSampler: {
-				return Type { .category = TypeCategory::eObject, .objectType = ObjectType::eSampler };
-			}
-			case ir::TypeKind::eArray:
-			case ir::TypeKind::eRegion:
-			case ir::TypeKind::eStruct:
-			default: {
-				return objectType;
-			}
-		}
+Type ir::legacyType(ref<const Vector<TypeDesc>> types_, TypeRef ref_) {
+	if (ref_.index >= types_.size()) {
+		return objectType;
 	}
 
-	template <AnnotationType Type_>
-	[[nodiscard]] uptr<Annotation> wrap(mref<uptr<Annotation>> next_) {
-		return make_uptr<SimpleAnnotation<Type_>>(std::move(next_));
+	const auto& desc = types_[ref_.index];
+	switch (desc.kind) {
+		case ir::TypeKind::eScalar: {
+			return legacyScalar(desc);
+		}
+		case ir::TypeKind::eVector: {
+			const auto element = legacyScalar(desc);
+			if (desc.scalar == ir::ScalarKind::eBool || element.category != TypeCategory::eScalar || desc.n < 2uL || desc.n > 4uL) {
+				return objectType;
+			}
+			return scalarType(vectorOf(element.scalarType, static_cast<u8>(desc.n)));
+		}
+		case ir::TypeKind::eMatrix: {
+			const auto element = legacyScalar(desc);
+			if (desc.scalar != ir::ScalarKind::eFloat || element.category != TypeCategory::eScalar) {
+				return objectType;
+			}
+
+			const auto matrix = matrixOf(element.scalarType, static_cast<u8>(desc.n), static_cast<u8>(desc.m));
+			return matrix == element.scalarType ? objectType : scalarType(matrix);
+		}
+		case ir::TypeKind::eTexture: {
+			using enum TextureType;
+			const auto texture = desc.dim == ir::TextureDim::e1D ?
+				eTexture1d :
+				desc.dim == ir::TextureDim::e3D ?
+				eTexture3d :
+				desc.dim == ir::TextureDim::eCube ?
+				eTextureCube :
+				eTexture2d;// legacy has no array dim
+			return Type { .category = TypeCategory::eTexture, .textureType = texture };
+		}
+		case ir::TypeKind::eImage: {
+			return Type { .category = TypeCategory::eTexture, .textureType = TextureType::eTexture2d };
+		}
+		case ir::TypeKind::eSampler: {
+			return Type { .category = TypeCategory::eObject, .objectType = ObjectType::eSampler };
+		}
+		case ir::TypeKind::eArray:
+		case ir::TypeKind::eRegion:
+		case ir::TypeKind::eStruct:
+		default: {
+			return objectType;
+		}
 	}
 }
 
@@ -124,8 +116,7 @@ std::expected<Intermediate, ir::Diagnostics> ir::lowerToIntermediate(
 	ref<const Module> resolved_,
 	ref<const Layout> layout_,
 	Tier tier_,
-	ref<const DenseMap<String, u32>> vertexOffsets_,
-	ref<const DenseMap<String, s32>> vertexFormats_
+	ref<const DenseMap<String, u32>> vertexOffsets_
 ) {
 
 	auto lowered = lowerReferences(resolved_);
@@ -140,73 +131,10 @@ std::expected<Intermediate, ir::Diagnostics> ir::lowerToIntermediate(
 	im.spirv = std::move(emitted.words);
 	im.interface = describeInterface(resolved_);
 
-	// shortcut: rep symbols rebuilt for SymbolId binding and material pairing, removed by render graph v2 (W14.2)
-
-	u32 forwardInputs = 0uL;
 	for (const auto& entry : computeInterface(resolved_)) {
-		auto var = make_uptr<Variable>();
-		var->type = legacyType(resolved_.types, entry.type);
-		var->countTag = 1uL;
-
-		uptr<Annotation> chain {};
-		if (entry.mode == BindMode::eForward) {
-			chain = make_uptr<SymbolIdAnnotation>(String { entry.id }, wrap<AnnotationType::eForwardLinkage>(nullptr));
-			const auto index = entry.input ? forwardInputs++ : ~0uL;
-
-			if (entry.input && resolved_.entry == EntryKind::eVertex) {
-				const auto offset = vertexOffsets_.find(entry.id);
-				if (offset == vertexOffsets_.end()) {
-					diags.emplace_back(
-						Diagnostic::error(codes::asl("missing-vertex-offset"), "vertex input '" + entry.id + "' has no vertex offset")
-					);
-
-				} else if (index < layout_.inputLocations.size()) {
-					const auto format = vertexFormats_.find(entry.id);
-					// set -1: vertex buffer binding 0
-					chain = make_uptr<VkBindLocationAnnotation>(
-						-1L,
-						static_cast<s32>(layout_.inputLocations[index]),
-						static_cast<s32>(offset->second),
-						std::move(chain),
-						format != vertexFormats_.end() ? format->second : -1L
-					);
-				}
-			}
-
-		} else {
-			chain = wrap<AnnotationType::eExternalLinkage>(nullptr);
-			if (entry.cls == BindClass::ePushConstant) {
-				chain = wrap<AnnotationType::eReadonly>(wrap<AnnotationType::eConstant>(std::move(chain)));
-			} else if (entry.cls == BindClass::eStorageBuffer || entry.cls == BindClass::eStorageImage) {
-				chain = wrap<AnnotationType::eStorage>(std::move(chain));
-			} else {
-				chain = wrap<AnnotationType::eUniform>(std::move(chain));
-			}
-			chain = make_uptr<SymbolIdAnnotation>(String { entry.id }, std::move(chain));
+		if (entry.mode == BindMode::eForward && entry.input && resolved_.entry == EntryKind::eVertex && not vertexOffsets_.contains(entry.id)) {
+			diags.emplace_back(Diagnostic::error(codes::asl("missing-vertex-offset"), "vertex input '" + entry.id + "' has no vertex offset"));
 		}
-		var->annotation = std::move(chain);
-
-		auto symbol = make_uptr<Symbol>(SymbolId::from(entry.id), VariableSymbol { SymbolType::eVariableSymbol, var.get() });
-		symbol->symbolName = entry.id;
-		(entry.input ? im.rep.globalScope.inbound : im.rep.globalScope.outbound).emplace_back(std::move(var));
-		im.rep.symbolTable.insert(std::move(symbol));
-	}
-
-	// spec constants: legacy variables id'd by their spec id, constant annotation (the constant_id comes from the layout)
-	for (const auto& constant : resolved_.constants) {
-		if (not constant.specId.has_value()) {
-			continue;
-		}
-
-		auto var = make_uptr<Variable>();
-		var->type = legacyType(resolved_.types, constant.type);
-		var->countTag = 1uL;
-		var->annotation = make_uptr<SymbolIdAnnotation>(String { *constant.specId }, wrap<AnnotationType::eConstant>(nullptr));
-
-		auto symbol = make_uptr<Symbol>(SymbolId::from(*constant.specId), VariableSymbol { SymbolType::eVariableSymbol, var.get() });
-		symbol->symbolName = *constant.specId;
-		im.rep.globalScope.inbound.emplace_back(std::move(var));
-		im.rep.symbolTable.insert(std::move(symbol));
 	}
 
 	// emitter warnings pass through; only errors fail lowering
