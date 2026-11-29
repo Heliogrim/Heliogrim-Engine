@@ -270,7 +270,7 @@ FrameResult GraphRenderer::frameUntimed(
 	const auto& declaration = compiled.graph().declaration;
 
 	// a missing import fails the frame before anything is acquired or recorded
-	std::map<u32, DeviceResource> external {};
+	DenseMap<u32, DeviceResource> external {};
 	for (auto index = 0uz; index < declaration.resources.size(); ++index) {
 		const auto& resource = declaration.resources[index];
 		if (resource.lifetime == Lifetime::eImported) {
@@ -316,7 +316,7 @@ FrameResult GraphRenderer::frameUntimed(
 	}
 
 	// shortcut: only an eOnChange pass scopes its persistent outputs by identity, by its trigger import; not the narrowest-input inference of design 16.5
-	std::map<u32, u64> identityScopes {};
+	DenseMap<u32, u64> identityScopes {};
 	for (const auto& pass : compiled.passes()) {
 		const auto& declared = declaration.passes[pass.index];
 		if (declared.runs != RunPolicy::eOnChange) {
@@ -354,11 +354,11 @@ FrameResult GraphRenderer::frameUntimed(
 	}
 
 	/* a history's previous-frame slot resolves from the pseudo handle `index + resources.size()` */
-	std::map<u32, ptr<const PersistentResource>> backings {};
+	DenseMap<u32, ptr<const PersistentResource>> backings {};
 	/* declared history handles whose previous-frame contents are undefined this frame */
-	auto undefinedHistory = std::make_shared<std::set<u32>>();
+	auto undefinedHistory = std::make_shared<DenseSet<u32>>();
 	/* persistent backings: valid once the store saw a write */
-	auto persistents = std::make_shared<std::map<u32, ptr<const PersistentResource>>>();
+	auto persistents = std::make_shared<DenseMap<u32, ptr<const PersistentResource>>>();
 	Vector<Executor::Backing> fresh {};
 	{
 		// the store is not thread safe; resources are only acquired here
@@ -436,15 +436,18 @@ FrameResult GraphRenderer::frameUntimed(
 			}
 		}
 	}
-	std::set<u32> writtenIndices {};
+	Vector<u32> writtenIndices {};
 	for (auto at = 0uz; at < skip.size(); ++at) {
 		if (skip[at]) {
 			continue;
 		}
 		for (const auto& write : compiled.graph().declaration.passes[compiled.passes()[at].index].writes) {
-			writtenIndices.insert(write.view.handle.index);
+			writtenIndices.push_back(write.view.handle.index);
 		}
 	}
+	/* sorted: the order of `written` is observable */
+	std::ranges::sort(writtenIndices);
+	writtenIndices.erase(std::unique(writtenIndices.begin(), writtenIndices.end()), writtenIndices.end());
 	Vector<ptr<const PersistentResource>> written {};
 	for (const auto index : writtenIndices) {
 		if (const auto found = backings.find(index); found != backings.end()) {
