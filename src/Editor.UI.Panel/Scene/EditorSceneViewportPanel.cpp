@@ -104,7 +104,7 @@ static void configureViewport(cref<sptr<uikit::HorizontalLayout>> parent_) {
 
 	/**/
 
-	viewport->setViewportTarget("Test-Renderer"sv, universe, ::hg::move(trackedActor).value());
+	viewport->setViewportTarget("Editor-Viewport-Renderer"sv, universe, ::hg::move(trackedActor).value());
 	viewport->rebuildView();
 
 	/**/

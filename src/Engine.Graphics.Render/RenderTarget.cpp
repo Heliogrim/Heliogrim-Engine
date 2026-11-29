@@ -397,10 +397,15 @@ bool RenderTarget::setActive(const bool active_) {
 void RenderTarget::setup() {
 
 	assert(_device);
-	assert(_renderer);
 	assert(_sceneView);
 	assert(_swapchain);
 
+	if (_driver) {
+		// the driver owns its per-frame state; passes and otf sync are legacy only
+		return;
+	}
+
+	assert(_renderer);
 	assert(_renderPasses.empty());
 
 	/**/

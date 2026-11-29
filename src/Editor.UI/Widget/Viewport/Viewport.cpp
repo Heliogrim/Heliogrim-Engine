@@ -271,6 +271,8 @@ void Viewport::remountRenderTarget() {
 	auto gfx = engine::Graphics::get();
 	auto* const manager = gfx->getSceneManager();
 
+	// a graph v2 driver wins over a legacy renderer of the same name
+	auto driver = gfx->getDriver(_renderer, std::nothrow);
 	const auto renderer = gfx->getRenderer(_renderer, std::nothrow);
 	const auto* const coreUniverse = _cameraUniverse.get();
 	const auto coreScene = coreUniverse->getScene();
@@ -299,7 +301,9 @@ void Viewport::remountRenderTarget() {
 
 	/**/
 
-	auto renderTarget = make_smr<graphics::RenderTarget>(gfx->getCurrentDevice(), renderer.get());
+	auto renderTarget = driver.empty() ?
+		make_smr<graphics::RenderTarget>(gfx->getCurrentDevice(), renderer.get()) :
+		make_smr<graphics::RenderTarget>(gfx->getCurrentDevice(), std::move(driver));
 	[[maybe_unused]] const auto targetTransition = renderTarget->transitionToTarget(clone(_swapChain));
 	renderTarget->transitionToSceneView(std::move(view));
 
