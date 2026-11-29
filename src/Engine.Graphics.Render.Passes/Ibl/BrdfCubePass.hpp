@@ -20,9 +20,9 @@ namespace hg::engine::render::graph {
 	inline constexpr u32 brdfIrradianceMips = 7uL;
 
 	/** The legacy `cubeGen.vs.asl` with `brdfPref.gen.fs.asl` / `brdfIrrad.gen.fs.asl`. */
-	[[nodiscard]] EffectRef makeBrdfPrefilterEffect(ref<const ShaderReader> reader_);
+	[[nodiscard]] EffectRef makeBrdfPrefilterEffect(const ShaderReaderRef reader_);
 
-	[[nodiscard]] EffectRef makeBrdfIrradianceEffect(ref<const ShaderReader> reader_);
+	[[nodiscard]] EffectRef makeBrdfIrradianceEffect(const ShaderReaderRef reader_);
 
 	/**
 	 * Draws the cube (36 vertices) once per mip, all six faces multiview, into the cube resource bound through its handle.
@@ -33,13 +33,6 @@ namespace hg::engine::render::graph {
 		/** Test hook, called once per `record`. */
 		using OnRecord = std::function<void()>;
 
-	private:
-		ResourceHandle _handle;
-		u32 _size;
-		u32 _mips;
-		bool _roughness;
-		OnRecord _onRecord;
-
 	public:
 		BrdfCubePass(const ResourceHandle handle_, const u32 size_, const u32 mips_, const bool roughness_, OnRecord onRecord_) :
 			_handle(handle_),
@@ -47,6 +40,13 @@ namespace hg::engine::render::graph {
 			_mips(mips_),
 			_roughness(roughness_),
 			_onRecord(std::move(onRecord_)) {}
+
+	private:
+		ResourceHandle _handle;
+		u32 _size;
+		u32 _mips;
+		bool _roughness;
+		OnRecord _onRecord;
 
 	public:
 		void record(ref<PassContext> context_) override;

@@ -42,3 +42,16 @@ SceneTargets hg::engine::render::graph::declareSceneTargets(ref<BlockBuilder> bu
 	);
 	return SceneTargets { color, depth };
 }
+
+ResourceHandle hg::engine::render::graph::importSceneInstances(ref<BlockBuilder> builder_, ref<const SceneInputs> inputs_) {
+	const auto bytes = static_cast<u64>(inputs_.instanceCount) * sizeof(math::mat4);
+	return builder_.import(
+		"sceneInstances",
+		BufferDesc {
+			.size = SizeRule {
+				.mode = SizeRule::Mode::eFixed, .bytes = bytes, .stride = 0uLL, .countName = {}, .capacity = 0uLL, .growth = 1.F
+			}
+		},
+		RestingState { vk::ImageLayout::eUndefined, Access::eStorageRead }
+	);
+}

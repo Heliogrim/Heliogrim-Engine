@@ -13,7 +13,7 @@ using namespace hg::engine;
 using namespace hg;
 
 EffectRef hg::engine::render::graph::makeSkyEffect(ref<const ShaderReader> reader_) {
-	return makeBrdfEffect(reader_, "sky", "skybox/sky.vs.asl", "skybox/sky.fs.asl");
+	return makeStageEffect(reader_, "sky", "skybox/sky.vs.asl", "skybox/sky.fs.asl");
 }
 
 void SkyPass::record(ref<PassContext> context_) {

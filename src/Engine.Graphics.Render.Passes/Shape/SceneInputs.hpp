@@ -24,6 +24,8 @@ namespace hg::engine::render::graph {
 		math::mat4 projection;
 		math::fvec3 lightDirection;
 		Vector<SceneDraw> draws;
+		/** Model matrices in the imported `sceneInstances`, the one size source for every block importing it. */
+		u32 instanceCount;
 	};
 
 	/** The persistent target-relative scene images every scene block shares. */
@@ -36,5 +38,8 @@ namespace hg::engine::render::graph {
 	 * Declares `sceneColor` (persistent, in the caller's format) and `sceneDepth` (transient, cleared to 1) with one fixed description each.
 	 * Every scene block calls this so the declarations merge exactly; `sceneColor` rests sampled for the end block.
 	 */
-	[[nodiscard]] SceneTargets declareSceneTargets(ref<BlockBuilder> builder_, vk::Format colorFormat_);
+	[[nodiscard]] SceneTargets declareSceneTargets(ref<BlockBuilder> builder_, const vk::Format colorFormat_);
+
+	/** Imports `sceneInstances`, the `inputs_.instanceCount` model matrices the shaders read as `model`. */
+	[[nodiscard]] ResourceHandle importSceneInstances(ref<BlockBuilder> builder_, ref<const SceneInputs> inputs_);
 }

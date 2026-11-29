@@ -14,12 +14,12 @@ using namespace hg::engine::render::graph;
 using namespace hg::engine;
 using namespace hg;
 
-EffectRef hg::engine::render::graph::makeBrdfPrefilterEffect(ref<const ShaderReader> reader_) {
-	return makeBrdfEffect(reader_, "brdf-prefilter", "brdf/cubeGen.vs.asl", "brdf/brdfPref.gen.fs.asl");
+EffectRef hg::engine::render::graph::makeBrdfPrefilterEffect(const ShaderReaderRef reader_) {
+	return makeStageEffect(reader_, "brdf-prefilter", "brdf/cubeGen.vs.asl", "brdf/brdfPref.gen.fs.asl");
 }
 
-EffectRef hg::engine::render::graph::makeBrdfIrradianceEffect(ref<const ShaderReader> reader_) {
-	return makeBrdfEffect(reader_, "brdf-irradiance", "brdf/cubeGen.vs.asl", "brdf/brdfIrrad.gen.fs.asl");
+EffectRef hg::engine::render::graph::makeBrdfIrradianceEffect(const ShaderReaderRef reader_) {
+	return makeStageEffect(reader_, "brdf-irradiance", "brdf/cubeGen.vs.asl", "brdf/brdfIrrad.gen.fs.asl");
 }
 
 void BrdfCubePass::record(ref<PassContext> context_) {
