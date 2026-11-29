@@ -1,0 +1,162 @@
+#include "../pch.h"
+
+/**/
+
+#include <Engine.Graphics/vkinc.hpp>
+
+#include "../Harness/SceneGpu.hpp"
+
+import Engine.Accel.Effect;
+import Engine.Accel.Pipeline;
+import Engine.Common;
+import Engine.Core;
+import Engine.Diagnostics;
+import Engine.Graphics;
+import Engine.Graphics.Render.Passes;
+import Engine.Graphics.RenderGraph.Renderer;
+import Engine.Graphics.Render;
+import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Device;
+import Engine.Graphics.Scene;
+import Engine.Scheduler;
+import std;
+
+using namespace hg;
+using namespace hg::engine;
+using namespace hg::engine::render::graph;
+using namespace hg::engine::accel;
+
+namespace hg::test::gpu {
+	namespace {
+		constexpr auto uiFormat = vk::Format::eB8G8R8A8Unorm;
+		constexpr auto uiBytes = static_cast<u64>(sceneSide) * sceneSide * 4uLL;
+
+		/** Copies the imported `target` into the imported buffer `uiReadback` after the ui passes wrote it. */
+		class UiReadbackBlock final :
+			public EffectBlock {
+		public:
+			[[nodiscard]] StringView name() const noexcept override {
+				return "ui-readback";
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				builder_.provides(feature("uiReadback"));
+				const auto target = builder_.import(
+					"target",
+					ImageDesc {
+						.format = uiFormat,
+						.extent = ExtentRule { .mode = ExtentRule::Mode::eTargetRelative, .fixed = {}, .scale = 1.F },
+						.layers = 1uL,
+						.mips = 1uL,
+						.samples = vk::SampleCountFlagBits::e1,
+						.clear = None,
+						.cube = false
+					},
+					RestingState { vk::ImageLayout::eShaderReadOnlyOptimal, Access::eSampled }
+				);
+				const SizeRule fixed {
+					.mode = SizeRule::Mode::eFixed, .bytes = uiBytes, .stride = 0uLL, .countName = {}, .capacity = 0uLL, .growth = 1.F
+				};
+				const auto out = builder_.import(
+					"uiReadback", BufferDesc { .size = fixed }, RestingState { vk::ImageLayout::eUndefined, Access::eTransferDst }
+				);
+				builder_.pass("uiReadback", [target, out] { return makeBody<ImageCopyBody>(target, out, sceneSide, sceneSide); })
+				        .kind(PassKind::eTransfer)
+				        .reads(target, Access::eTransferSrc)
+				        .writes(out, Access::eTransferDst);
+				builder_.slot(slot("present")).contributes(out);
+			}
+		};
+
+		/** Two full-target quads in one host buffer: vertices 0-3 `under`, 4-7 `over`; indices 0-5 and 6-11 (rebased by 4). */
+		struct UiQuads {
+			UiQuads(ref<const sptr<graphics::Device>> device_, const math::vec4_t<u8> under_, const math::vec4_t<u8> over_) :
+				vertices(device_, 8uLL * sizeof(graphics::uivertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT),
+				indices(device_, 12uLL * sizeof(u32), VK_BUFFER_USAGE_INDEX_BUFFER_BIT) {
+				std::array<graphics::uivertex, 8> corners {};
+				for (auto i = 0uz; i < corners.size(); ++i) {
+					const auto x = (i & 1uz) != 0uz ? 1.F : 0.F;
+					const auto y = (i & 2uz) != 0uz ? 1.F : 0.F;
+					corners[i] = graphics::uivertex {
+						math::vec2 { x * sceneSide, y * sceneSide }, i < 4uz ? under_ : over_, math::vec3 { x, y, 0.F }, 0u
+					};
+				}
+
+				std::memcpy(vertices.words().data(), corners.data(), sizeof(corners));
+				constexpr std::array<u32, 12> order { 0, 1, 2, 2, 1, 3, 4, 5, 6, 6, 5, 7 };
+				std::ranges::copy(order, indices.words().begin());
+			}
+
+			HostBuffer vertices;
+			HostBuffer indices;
+			graphics::VertexBufferView vertexView {
+				.stride = sizeof(graphics::uivertex), .size = 8z * static_cast<s64>(sizeof(graphics::uivertex)), .offset = 0z, .buffer = vertices.buffer.buffer
+			};
+			graphics::IndexBufferView indexView {
+				.vertexIndexType = graphics::VertexIndexType::eU32, .size = 12z * sizeof(u32), .offset = 0z, .buffer = indices.buffer.buffer
+			};
+		};
+
+		class UiGpu :
+			public SceneGpu {
+		protected:
+			/** Renders `inputs_` through the reflow fragment into a fresh target; the BGRA texel at pixel (0, 0), or None when a frame failed. */
+			Opt<u32> renderUi(ref<UiInputs> inputs_) {
+				const ShaderReader reader { readShader };
+				FlatImage white { device(), { 1.F, 1.F, 1.F, 1.F } };
+				FlatImage target { device(), { 0.F, 0.F, 0.F, 0.F }, uiFormat, sceneSide };
+				inputs_.defaultImage = white.view();
+
+				mustAdd(registry, make_uptr<ReflowFragment>(makeUiEffect(reader), &inputs_));
+				mustAdd(registry, make_uptr<UiReadbackBlock>());
+				features.push_back(feature("editorUi"));
+				features.push_back(feature("uiReadback"));
+
+				auto out = HostBuffer { device(), uiBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+				ImportMap imports {};
+				imports.emplace("target", ImportedResource { target.resource, contentSerial() });
+				imports["target"].resource.views = target.views.get();
+				imports.emplace("uiReadback", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { out.buffer.buffer }, .size = uiBytes }, contentSerial() });
+
+				GraphRenderer renderer { Shape { "editor", { slot("ui"), slot("present") } }, registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+				for (auto frame = 0uL; frame < 2uL; ++frame) {
+					if (not pump(renderer, frame, imports)) {
+						return None;
+					}
+				}
+
+				device()->vkDevice().waitIdle();
+				return out.words()[0];
+			}
+		};
+
+		[[nodiscard]] UiDraw fullDraw(const u32 first_) {
+			return UiDraw { .firstIndex = first_, .indexCount = 6uL, .scissor = vk::Rect2D { { 0L, 0L }, { sceneSide, sceneSide } }, .imageView = 0uLL };
+		}
+	}
+
+	TEST_F(UiGpu, OpaqueQuadWritesItsColour) {
+		UiQuads quads { device(), { 255u, 128u, 0u, 255u }, { 0u, 0u, 0u, 0u } };
+		UiInputs inputs { .vertices = &quads.vertexView, .indices = &quads.indexView, .opaque = { fullDraw(0uL) } };
+
+		const auto texel = renderUi(inputs);
+		ASSERT_TRUE(texel.has_value());
+		// B8G8R8A8: byte 0 is blue
+		EXPECT_EQ(*texel & 0xFFuL, 0uL);
+		EXPECT_NEAR(static_cast<int>((*texel >> 8) & 0xFFuL), 128, 1);
+		EXPECT_EQ((*texel >> 16) & 0xFFuL, 255uL);
+		EXPECT_EQ((*texel >> 24) & 0xFFuL, 255uL);
+	}
+
+	TEST_F(UiGpu, AlphaQuadBlendsOverOpaque) {
+		UiQuads quads { device(), { 255u, 0u, 0u, 255u }, { 0u, 0u, 255u, 128u } };
+		UiInputs inputs { .vertices = &quads.vertexView, .indices = &quads.indexView, .opaque = { fullDraw(0uL) }, .alpha = { fullDraw(6uL) } };
+
+		const auto texel = renderUi(inputs);
+		ASSERT_TRUE(texel.has_value());
+		EXPECT_NEAR(static_cast<int>(*texel & 0xFFuL), 128, 1);
+		EXPECT_EQ((*texel >> 8) & 0xFFuL, 0uL);
+		EXPECT_NEAR(static_cast<int>((*texel >> 16) & 0xFFuL), 127, 1);
+		EXPECT_EQ((*texel >> 24) & 0xFFuL, 255uL);
+	}
+}
