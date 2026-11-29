@@ -34,15 +34,10 @@ namespace hg::engine::render::graph {
 		ptr<Declaration> _declaration;
 		PassHandle _pass;
 
-	private:
-		[[nodiscard]] ref<DeclaredPass> declared() const noexcept;
-
-		void rejectTransientOutput(ref<const DeclaredAccess> write_) const;
-
 	public:
 		[[nodiscard]] PassHandle handle() const noexcept;
 
-		ref<this_type> kind(PassKind kind_);
+		ref<this_type> kind(const PassKind kind_);
 
 		ref<this_type> effect(EffectRef effect_);
 
@@ -92,9 +87,13 @@ namespace hg::engine::render::graph {
 		ref<this_type> provides(const StringView id_);
 
 		/** Policies other than `eEveryFrame` reject transient outputs: a skipped pass must leave valid content. */
-		ref<this_type> runs(const RunPolicy policy_, Opt<ResourceHandle> trigger_ = None, const std::source_location where_ = std::source_location::current());
+		ref<this_type> runs(
+			const RunPolicy policy_,
+			const Opt<ResourceHandle> trigger_ = None,
+			const std::source_location where_ = std::source_location::current()
+		);
 
-		ref<this_type> queueHint(QueueHint hint_);
+		ref<this_type> queueHint(const QueueHint hint_);
 
 		/** Fixed view mask, bit i renders view i. */
 		ref<this_type> views(const u32 mask_);
@@ -108,6 +107,11 @@ namespace hg::engine::render::graph {
 		ref<this_type> before(const SlotId slot_, const std::source_location where_ = std::source_location::current());
 
 		ref<this_type> after(const SlotId slot_, const std::source_location where_ = std::source_location::current());
+
+	private:
+		[[nodiscard]] ref<DeclaredPass> declared() const noexcept;
+
+		void rejectTransientOutput(ref<const DeclaredAccess> write_) const;
 	};
 
 	struct Written : Version {

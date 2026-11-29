@@ -5,12 +5,73 @@ import std;
 using namespace hg::engine::render::graph;
 using namespace hg;
 
+namespace {
+	/** Empty when the declarations are one resource, else the differing field; "description" means incompatible. */
+	StringView differs(
+		ref<const DeclaredResource> first_,
+		ref<const ResourceDesc> desc_,
+		const Lifetime lifetime_,
+		const Unwritten unwritten_,
+		ref<const Opt<RestingState>> resting_
+	) {
+		const auto& desc = first_.desc;
+		if (desc.index() != desc_.index()) {
+			return "description";
+		}
+
+		if (desc.is<ImageDesc>()) {
+			const auto& left = desc.as<ImageDesc>();
+			const auto& right = desc_.as<ImageDesc>();
+			if (not compatible(left, right)) {
+				return "description";
+			}
+
+			// shortcut: clear values compare by presence only, the shared desc owns the exact value.
+			if (left.cube != right.cube || left.clear.has_value() != right.clear.has_value()) {
+				return "cube or clear presence";
+			}
+
+		} else if (desc.is<BufferDesc>()) {
+			if (not(desc.as<BufferDesc>() == desc_.as<BufferDesc>())) {
+				return "description";
+			}
+
+		} else if (desc.is<AccelDesc>()) {
+			if (not(desc.as<AccelDesc>() == desc_.as<AccelDesc>())) {
+				return "description";
+			}
+
+		} else if (not(desc.as<SetDesc>() == desc_.as<SetDesc>())) {
+			return "description";
+		}
+
+		if (first_.lifetime != lifetime_) {
+			return "lifetime";
+		}
+
+		if (first_.unwritten != unwritten_) {
+			return "Unwritten policy";
+		}
+
+		if (first_.resting.has_value() != resting_.has_value()) {
+			return "resting state";
+		}
+
+		if (resting_.has_value() && (first_.resting->layout != resting_->layout || first_.resting->access.unwrap != resting_->access.
+			unwrap)) {
+			return "resting state";
+		}
+
+		return {};
+	}
+}
+
 GroupBuilder::GroupBuilder(
 	ref<Declaration> declaration_,
 	String suffix_,
-	Opt<BranchRef> scope_,
+	const Opt<BranchRef> scope_,
 	const u32 iteration_,
-	ptr<Vector<PingPongPair>> pingPongs_,
+	const ptr<Vector<PingPongPair>> pingPongs_,
 	Opt<String> tableSuffix_
 ) :
 	_declaration(std::addressof(declaration_)),
@@ -28,9 +89,29 @@ ResourceHandle GroupBuilder::addResource(
 	ResourceDesc desc_,
 	const Lifetime lifetime_,
 	const Unwritten unwritten_,
-	Opt<RestingState> resting_,
-	std::source_location where_
+	const Opt<RestingState> resting_,
+	const std::source_location where_
 ) {
+	// One name is one logical resource across blocks; a refused merge keeps both and reports the pair.
+	const auto found = std::ranges::find(_declaration->resources, name_, &DeclaredResource::name);
+	if (found != _declaration->resources.end()) {
+		const auto& first = *found;
+		const auto difference = differs(first, desc_, lifetime_, unwritten_, resting_);
+		if (difference.empty()) {
+			return ResourceHandle { static_cast<u32>(found - _declaration->resources.begin()) };
+		}
+
+		const auto incompatible = difference == "description";
+		_declaration->diagnostics.push_back(
+			diag::Diagnostic::error(
+				incompatible ? codes::rg("incompatible-description") : codes::rg("conflicting-redeclaration"),
+				incompatible ?
+				std::format("resource '{}' is declared twice with incompatible descriptions", name_) :
+				std::format("resource '{}' is declared twice and the declarations differ in {}", name_, difference)
+			).at(locate(where_)).label(locate(first.where), "first declared here")
+		);
+	}
+
 	const ResourceHandle handle { static_cast<u32>(_declaration->resources.size()) };
 	_declaration->resources.emplace_back(
 		std::move(name_),
@@ -72,8 +153,8 @@ ResourceHandle GroupBuilder::resource(
 	ResourceDesc desc_,
 	const Lifetime lifetime_,
 	const Unwritten unwritten_,
-	Opt<RestingState> resting_,
-	std::source_location where_
+	const Opt<RestingState> resting_,
+	const std::source_location where_
 ) {
 	return addResource(std::format("{}{}", name_, _suffix), std::move(desc_), lifetime_, unwritten_, resting_, where_);
 }
@@ -86,6 +167,7 @@ PingPong GroupBuilder::pingPong(const StringView name_, ResourceDesc desc_, cons
 		for (u32 n = 1u; std::ranges::contains(_declaration->resources, std::format("{}#a", base), &DeclaredResource::name); ++n) {
 			base = std::format("{}{}~{}", name_, _tableSuffix, n);
 		}
+
 		const auto a = addResource(std::format("{}#a", base), desc_, Lifetime::eTransient, Unwritten::eError, None, where_);
 		const auto b = addResource(std::format("{}#b", base), desc_, Lifetime::eTransient, Unwritten::eError, None, where_);
 		found = _pingPongs->insert(_pingPongs->end(), PingPongPair { String { name_ }, { a, b } });
@@ -95,9 +177,11 @@ PingPong GroupBuilder::pingPong(const StringView name_, ResourceDesc desc_, cons
 }
 
 void GroupBuilder::repeat(const u32 count_, FnRef<void(ref<GroupBuilder>, u32)> declare_) {
-	Vector<PingPongPair> pingPongs {};
+	auto pingPongs = Vector<PingPongPair> {};
 	for (u32 i = 0; i < count_; ++i) {
-		GroupBuilder group { *_declaration, std::format("{}#{}", _suffix, i), _scope, i, std::addressof(pingPongs), SomeVal<String>(_suffix) };
+		GroupBuilder group {
+			*_declaration, std::format("{}#{}", _suffix, i), _scope, i, std::addressof(pingPongs), SomeVal<String>(_suffix)
+		};
 		declare_(group, i);
 	}
 }
@@ -121,7 +205,7 @@ BranchBuilder::BranchBuilder(
 	const u32 branching_,
 	String suffix_,
 	const u32 iteration_,
-	ptr<Vector<GroupBuilder::PingPongPair>> pingPongs_,
+	const ptr<Vector<GroupBuilder::PingPongPair>> pingPongs_,
 	String tableSuffix_
 ) noexcept :
 	_declaration(std::addressof(declaration_)),

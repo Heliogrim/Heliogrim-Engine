@@ -28,6 +28,7 @@ void PassBuilder::rejectTransientOutput(ref<const DeclaredAccess> write_) const 
 		);
 		return;
 	}
+
 	if (pass.runs == RunPolicy::eEveryFrame || resource.lifetime != Lifetime::eTransient) {
 		return;
 	}
@@ -46,7 +47,7 @@ PassHandle PassBuilder::handle() const noexcept {
 	return _pass;
 }
 
-ref<PassBuilder> PassBuilder::kind(PassKind kind_) {
+ref<PassBuilder> PassBuilder::kind(const PassKind kind_) {
 	declared().kind = kind_;
 	return *this;
 }
@@ -60,7 +61,7 @@ ref<PassBuilder> PassBuilder::reads(const ResourceView view_, const AccessFlags 
 	// A pass reads what existed before its own writes, whatever order the calls come in.
 	auto& pass = declared();
 	const auto own = std::ranges::find(pass.writes, view_.handle, [](const auto& write_) { return write_.view.handle; });
-	const u32 n = own != pass.writes.end() ? own->version.n - 1u : _declaration->resources[view_.handle.index].versions;
+	const auto n = own != pass.writes.end() ? own->version.n - 1u : _declaration->resources[view_.handle.index].versions;
 	pass.reads.emplace_back(view_, Version { view_.handle, n }, access_, where_);
 	return *this;
 }
@@ -99,17 +100,18 @@ ref<PassBuilder> PassBuilder::provides(const StringView id_) {
 	return *this;
 }
 
-ref<PassBuilder> PassBuilder::runs(const RunPolicy policy_, Opt<ResourceHandle> trigger_, const std::source_location where_) {
+ref<PassBuilder> PassBuilder::runs(const RunPolicy policy_, const Opt<ResourceHandle> trigger_, const std::source_location where_) {
 	auto& pass = declared();
 	pass.runs = policy_;
 	pass.trigger = trigger_;
 	for (const auto& write : pass.writes) {
 		rejectTransientOutput(DeclaredAccess { write.view, write.version, write.access, where_ });
 	}
+
 	return *this;
 }
 
-ref<PassBuilder> PassBuilder::queueHint(QueueHint hint_) {
+ref<PassBuilder> PassBuilder::queueHint(const QueueHint hint_) {
 	declared().queue = hint_;
 	return *this;
 }

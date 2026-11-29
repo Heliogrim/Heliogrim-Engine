@@ -32,7 +32,7 @@ namespace RenderGraph {
 		}
 
 		ExpandedGraph graphOf(ref<const Declaration> decl_) {
-			ExpandedGraph graph {};
+			auto graph = ExpandedGraph {};
 			graph.declaration = decl_;
 			graph.live.assign(decl_.passes.size(), true);
 			return graph;
@@ -61,12 +61,13 @@ namespace RenderGraph {
 		}
 
 		Vector<ImageBarrier> imagesOf(ref<const BarrierSet> set_, ResourceHandle handle_) {
-			Vector<ImageBarrier> result {};
+			auto result = Vector<ImageBarrier> {};
 			for (const auto& barrier : set_.images) {
 				if (barrier.view.handle == handle_) {
 					result.push_back(barrier);
 				}
 			}
+
 			return result;
 		}
 
@@ -89,12 +90,12 @@ namespace RenderGraph {
 		/** low writes `color`, the high branch runs `high_`, then resolve samples it. */
 		template <typename High>
 		Declaration joinedSwitch(Lifetime lifetime_, Unwritten unwritten_, High&& high_) {
-			Declaration decl {};
-			BlockBuilder builder { decl };
+			auto decl = Declaration {};
+			auto builder = BlockBuilder { decl };
 			const auto color = builder.resource("color", image(), lifetime_, unwritten_);
 			builder.switch_("quality", 2u)
-			       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("low").writes(color, Access::eColorWrite); })
-			       .branch(1u, [&](ref<GroupBuilder> group_) { high_(group_, color); });
+				.branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("low").writes(color, Access::eColorWrite); })
+				.branch(1u, [&](ref<GroupBuilder> group_) { high_(group_, color); });
 			builder.pass<NoBody>("resolve").reads(color, Access::eSampled);
 			return decl;
 		}
@@ -121,6 +122,7 @@ namespace RenderGraph {
 			EXPECT_EQ(images[0].newLayout, vk::ImageLayout::eShaderReadOnlyOptimal);
 			EXPECT_EQ(images[0].dstStage, vk::PipelineStageFlagBits2::eVertexShader | vk::PipelineStageFlagBits2::eFragmentShader);
 		}
+
 		EXPECT_EQ(imagesOf(ranges[0].branchExit[0], ResourceHandle { 0u })[0].oldLayout, vk::ImageLayout::eColorAttachmentOptimal);
 		EXPECT_EQ(imagesOf(ranges[0].branchExit[1], ResourceHandle { 0u })[0].oldLayout, vk::ImageLayout::eGeneral);
 	}
@@ -161,8 +163,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, OptimiseKeepsSwitchBranchesContiguous) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient, Unwritten::eClear);
 		const auto mask = builder.resource("mask", image(), Lifetime::eTransient, Unwritten::eClear);
 		builder.switch_("quality", 2u)
@@ -191,8 +193,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, FanInRunsOnce) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto a = builder.resource("a", image(), Lifetime::eTransient);
 		const auto b = builder.resource("b", image(), Lifetime::eTransient);
 		builder.diverge("split", 2u)
@@ -209,8 +211,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, DivergeSharedReadSameLayoutIsValid) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient);
 		builder.pass<NoBody>("draw").writes(color, Access::eColorWrite);
 		builder.diverge("split", 2u)
@@ -221,8 +223,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, DivergeSharedReadDifferentLayoutIsRG0005) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient);
 		builder.pass<NoBody>("draw").writes(color, Access::eColorWrite);
 		builder.diverge("split", 2u)
@@ -238,12 +240,12 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, DivergeWriteConflictIsRG0005) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient, Unwritten::eClear);
 		builder.diverge("split", 2u)
-		       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("left").writes(color, Access::eColorWrite); })
-		       .branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("right").writes(color, Access::eColorWrite); });
+			.branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("left").writes(color, Access::eColorWrite); })
+			.branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("right").writes(color, Access::eColorWrite); });
 
 		const auto diags = checkZones(graphOf(decl));
 		ASSERT_EQ(diags.size(), 1uz);
@@ -253,19 +255,19 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, DivergeDisjointMipsDoNotConflict) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(2u), Lifetime::eTransient, Unwritten::eClear);
 		builder.diverge("split", 2u)
-		       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("left").writes(mip(color, 0u), Access::eColorWrite); })
-		       .branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("right").writes(mip(color, 1u), Access::eColorWrite); });
+			.branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("left").writes(mip(color, 0u), Access::eColorWrite); })
+			.branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("right").writes(mip(color, 1u), Access::eColorWrite); });
 
 		EXPECT_TRUE(checkZones(graphOf(decl)).empty());
 	}
 
 	TEST(Switch, DivergeReaderBesideNextWriterIsOrdered) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient);
 		builder.pass<NoBody>("draw").writes(color, Access::eColorWrite);
 		builder.diverge("split", 2u)
@@ -278,8 +280,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, ReaderAfterSwitchWithPreSwitchWriterIsValid) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient, Unwritten::eError);
 		builder.pass<NoBody>("init").writes(color, Access::eColorWrite);
 		builder.switch_("quality", 2u)
@@ -297,12 +299,12 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, JoinVersionOrdersNextWriter) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient, Unwritten::eClear);
 		builder.switch_("quality", 2u)
-		       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("low").writes(color, Access::eColorWrite); })
-		       .branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("high").writes(color, Access::eColorWrite); });
+			.branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("low").writes(color, Access::eColorWrite); })
+			.branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("high").writes(color, Access::eColorWrite); });
 		builder.pass<NoBody>("resolve").reads(color, Access::eSampled);
 		builder.pass<NoBody>("next").writes(color, Access::eColorWrite);
 		const auto graph = graphOf(decl);
@@ -316,8 +318,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, UntouchedBranchStillExitsInJoinState) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient, Unwritten::eClear);
 		const auto other = builder.resource("other", image(), Lifetime::eTransient, Unwritten::eClear);
 		builder.switch_("quality", 2u)
@@ -338,12 +340,12 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, LaterSwitchLowestBranchSetsJoinState) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient, Unwritten::eClear);
 		builder.switch_("quality", 2u)
-		       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("low").writes(color, Access::eColorWrite); })
-		       .branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("high").writes(color, Access::eColorWrite); });
+			.branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("low").writes(color, Access::eColorWrite); })
+			.branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("high").writes(color, Access::eColorWrite); });
 		builder.switch_("post", 2u)
 			.branch(
 				0u,
@@ -365,12 +367,12 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, FirstWriterInEachBranchClears) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(1u, vk::ClearValue {}), Lifetime::eTransient);
 		builder.switch_("quality", 2u)
-		       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("low").writes(color, Access::eColorWrite); })
-		       .branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("high").writes(color, Access::eColorWrite); });
+			.branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("low").writes(color, Access::eColorWrite); })
+			.branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("high").writes(color, Access::eColorWrite); });
 		builder.pass<NoBody>("resolve").reads(color, Access::eSampled);
 		const auto graph = graphOf(decl);
 		const auto ordered = order(graph);
@@ -383,8 +385,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, ExternalInputOfLaterBranchPassIsHoisted) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient, Unwritten::eClear);
 		const auto mask = builder.resource("mask", image(), Lifetime::eTransient, Unwritten::eClear);
 		auto quality = builder.switch_("quality", 2u);
@@ -407,8 +409,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, ForcedBranchInterleaveIsDiagnosed) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient, Unwritten::eClear);
 		const auto mask = builder.resource("mask", image(), Lifetime::eTransient, Unwritten::eClear);
 		auto quality = builder.switch_("quality", 2u);
@@ -461,8 +463,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, ReadInOneBranchWriteInOtherIsJoined) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient, Unwritten::eError);
 		builder.pass<NoBody>("pre").writes(color, Access::eColorWrite);
 		builder.switch_("quality", 2u)
@@ -478,12 +480,13 @@ namespace RenderGraph {
 			ASSERT_EQ(images.size(), 1uz);
 			EXPECT_EQ(images[0].newLayout, vk::ImageLayout::eGeneral);
 		}
+
 		EXPECT_EQ(imagesOf(ranges[0].branchExit[0], ResourceHandle { 0u })[0].oldLayout, vk::ImageLayout::eShaderReadOnlyOptimal);
 	}
 
 	TEST(Switch, ReadOnlyBranchUseIsJoined) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient, Unwritten::eError);
 		builder.pass<NoBody>("pre").writes(color, Access::eColorWrite);
 		builder.switch_("quality", 2u)
@@ -505,12 +508,12 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, JoinIsPerMip) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(2u), Lifetime::eTransient, Unwritten::eClear);
 		builder.switch_("quality", 2u)
-		       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("low").writes(mip(color, 0u), Access::eColorWrite); })
-		       .branch(1u, [](ref<GroupBuilder>) {});
+			.branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("low").writes(mip(color, 0u), Access::eColorWrite); })
+			.branch(1u, [](ref<GroupBuilder>) {});
 		builder.pass<NoBody>("resolve").reads(mip(color, 1u), Access::eSampled);
 		const auto graph = graphOf(decl);
 		const auto ranges = buildSwitchRanges(order(graph), graph);
@@ -522,6 +525,7 @@ namespace RenderGraph {
 				EXPECT_EQ(barrier.view.mips.count, 1u);
 			}
 		}
+
 		ASSERT_EQ(ranges[0].unwritten[1].size(), 1uz);
 		EXPECT_EQ(ranges[0].unwritten[1][0].view.mips.first, 0u);
 		EXPECT_EQ(ranges[0].unwritten[1][0].view.mips.count, 1u);
@@ -529,8 +533,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, ReadModifyWriteSiblingStillConflicts) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient, Unwritten::eClear);
 		builder.pass<NoBody>("pre").writes(color, Access::eColorWrite);
 		builder.diverge("split", 2u)
@@ -557,12 +561,12 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, WriterInEarlierSwitchIsNotPreSwitchVersion) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient, Unwritten::eError);
 		builder.switch_("first", 2u)
-		       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("a").writes(color, Access::eColorWrite); })
-		       .branch(1u, [](ref<GroupBuilder>) {});
+			.branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("a").writes(color, Access::eColorWrite); })
+			.branch(1u, [](ref<GroupBuilder>) {});
 		builder.switch_("second", 2u)
 			.branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("b").writes(color, Access::eColorWrite); })
 			.branch(1u, [](ref<GroupBuilder>) {});
@@ -572,18 +576,24 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, NestedSwitchJoinsInnerThenOuter) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient, Unwritten::eError);
 		builder.switch_("outer", 2u)
-		       .branch(0u, [&](ref<GroupBuilder> group_) {
-			       group_.switch_("inner", 2u)
-			             .branch(0u, [&](ref<GroupBuilder> inner_) { inner_.pass<NoBody>("raster").writes(color, Access::eColorWrite); })
-			             .branch(1u, [&](ref<GroupBuilder> inner_) {
-				             inner_.pass<NoBody>("compute").kind(PassKind::eCompute).writes(color, Access::eStorageWrite);
-			             });
-		       })
-		       .branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("plain").writes(color, Access::eColorWrite); });
+			.branch(
+				0u,
+				[&](ref<GroupBuilder> group_) {
+					group_.switch_("inner", 2u)
+						.branch(0u, [&](ref<GroupBuilder> inner_) { inner_.pass<NoBody>("raster").writes(color, Access::eColorWrite); })
+						.branch(
+							1u,
+							[&](ref<GroupBuilder> inner_) {
+								inner_.pass<NoBody>("compute").kind(PassKind::eCompute).writes(color, Access::eStorageWrite);
+							}
+						);
+				}
+			)
+			.branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("plain").writes(color, Access::eColorWrite); });
 		builder.pass<NoBody>("resolve").reads(color, Access::eSampled);
 		const auto graph = graphOf(decl);
 		const auto ranges = buildSwitchRanges(order(graph), graph);
@@ -598,6 +608,7 @@ namespace RenderGraph {
 					EXPECT_TRUE(images.empty());
 					continue;
 				}
+
 				ASSERT_EQ(images.size(), 1uz);
 				EXPECT_EQ(images[0].newLayout, vk::ImageLayout::eShaderReadOnlyOptimal);
 			}
@@ -617,8 +628,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, MutuallyBlockingSwitchesAreDiagnosed) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto r = builder.resource("r", image(), Lifetime::eTransient, Unwritten::eClear);
 		const auto s = builder.resource("s", image(), Lifetime::eTransient, Unwritten::eClear);
 		auto alpha = builder.switch_("alpha", 2u);
@@ -632,8 +643,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, SwitchCycleThroughOutsidePassesIsDiagnosed) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto r = builder.resource("r", image(), Lifetime::eTransient, Unwritten::eClear);
 		const auto t = builder.resource("t", image(), Lifetime::eTransient, Unwritten::eClear);
 		const auto s = builder.resource("s", image(), Lifetime::eTransient, Unwritten::eClear);
@@ -651,12 +662,12 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, IndependentSwitchesAreNotACycle) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto r = builder.resource("r", image(), Lifetime::eTransient, Unwritten::eClear);
 		builder.switch_("alpha", 2u)
-		       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("a1").writes(r, Access::eColorWrite); })
-		       .branch(1u, [](ref<GroupBuilder>) {});
+			.branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("a1").writes(r, Access::eColorWrite); })
+			.branch(1u, [](ref<GroupBuilder>) {});
 		builder.switch_("beta", 2u)
 			.branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("b1").reads(r, Access::eSampled); })
 			.branch(1u, [](ref<GroupBuilder>) {});
@@ -665,12 +676,12 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, JoinIsPerLayer) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", layered(2u), Lifetime::eTransient, Unwritten::eClear);
 		builder.switch_("quality", 2u)
-		       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("low").writes(layer(color, 0u), Access::eColorWrite); })
-		       .branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("high").writes(layer(color, 1u), Access::eColorWrite); });
+			.branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("low").writes(layer(color, 0u), Access::eColorWrite); })
+			.branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("high").writes(layer(color, 1u), Access::eColorWrite); });
 		builder.pass<NoBody>("resolve").reads(color, Access::eSampled);
 		const auto graph = graphOf(decl);
 		const auto ranges = buildSwitchRanges(order(graph), graph);
@@ -684,8 +695,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, PreSwitchPartialLayerWriteNeedsUnwritten) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", layered(2u), Lifetime::eTransient, Unwritten::eClear);
 		builder.pass<NoBody>("pre").writes(layer(color, 0u), Access::eColorWrite);
 		builder.switch_("quality", 2u)
@@ -702,8 +713,8 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, NestedSiblingSwitchCycleIsDiagnosed) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto r = builder.resource("r", image(), Lifetime::eTransient, Unwritten::eClear);
 		const auto s = builder.resource("s", image(), Lifetime::eTransient, Unwritten::eClear);
 		builder.switch_("outer", 2u)
@@ -730,16 +741,19 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, NestedSwitchNamesItsParent) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient, Unwritten::eClear);
 		builder.switch_("outer", 2u)
-		       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("plain").writes(color, Access::eColorWrite); })
-		       .branch(1u, [&](ref<GroupBuilder> group_) {
-			       group_.switch_("inner", 2u)
-			             .branch(0u, [&](ref<GroupBuilder> inner_) { inner_.pass<NoBody>("i0").writes(color, Access::eColorWrite); })
-			             .branch(1u, [&](ref<GroupBuilder> inner_) { inner_.pass<NoBody>("i1").writes(color, Access::eColorWrite); });
-		       });
+			.branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("plain").writes(color, Access::eColorWrite); })
+			.branch(
+				1u,
+				[&](ref<GroupBuilder> group_) {
+					group_.switch_("inner", 2u)
+						.branch(0u, [&](ref<GroupBuilder> inner_) { inner_.pass<NoBody>("i0").writes(color, Access::eColorWrite); })
+						.branch(1u, [&](ref<GroupBuilder> inner_) { inner_.pass<NoBody>("i1").writes(color, Access::eColorWrite); });
+				}
+			);
 		const auto graph = graphOf(decl);
 		const auto ranges = buildSwitchRanges(order(graph), graph);
 
@@ -754,12 +768,15 @@ namespace RenderGraph {
 
 	TEST(Switch, HistoryVersionZeroReadJoins) {
 		constexpr RestingState sampledRest { .layout = vk::ImageLayout::eShaderReadOnlyOptimal, .access = Access::eSampled };
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto hzb = builder.resource("hzb", image(), Lifetime::eHistory, Unwritten::eKeepLast, sampledRest);
 		builder.switch_("quality", 2u)
-		       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("load").kind(PassKind::eCompute).reads(hzb, Access::eStorageRead); })
-		       .branch(1u, [](ref<GroupBuilder>) {});
+			.branch(
+				0u,
+				[&](ref<GroupBuilder> group_) { group_.pass<NoBody>("load").kind(PassKind::eCompute).reads(hzb, Access::eStorageRead); }
+			)
+			.branch(1u, [](ref<GroupBuilder>) {});
 		const auto graph = graphOf(decl);
 		const auto ranges = buildSwitchRanges(order(graph), graph);
 
@@ -772,12 +789,18 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, LaterSwitchWriteBeatsReadInJoinState) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient, Unwritten::eClear);
 		builder.switch_("quality", 2u)
-		       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("low").kind(PassKind::eCompute).writes(color, Access::eStorageWrite); })
-		       .branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("high").kind(PassKind::eCompute).writes(color, Access::eStorageWrite); });
+			.branch(
+				0u,
+				[&](ref<GroupBuilder> group_) { group_.pass<NoBody>("low").kind(PassKind::eCompute).writes(color, Access::eStorageWrite); }
+			)
+			.branch(
+				1u,
+				[&](ref<GroupBuilder> group_) { group_.pass<NoBody>("high").kind(PassKind::eCompute).writes(color, Access::eStorageWrite); }
+			);
 		builder.switch_("post", 2u)
 			.branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("sample").reads(color, Access::eSampled); })
 			.branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("draw").writes(color, Access::eColorWrite); });
@@ -793,12 +816,12 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, SecondTopLevelSwitchNestsUnderItsOwnSlot) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient, Unwritten::eClear);
 		builder.switch_("first", 2u)
-		       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("f0").writes(color, Access::eColorWrite); })
-		       .branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("f1").writes(color, Access::eColorWrite); });
+			.branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("f0").writes(color, Access::eColorWrite); })
+			.branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("f1").writes(color, Access::eColorWrite); });
 		builder.switch_("second", 2u)
 			.branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("s0").writes(color, Access::eColorWrite); })
 			.branch(
@@ -821,21 +844,91 @@ namespace RenderGraph {
 	}
 
 	TEST(Switch, SwitchUnderDivergeHasNoParent) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto color = builder.resource("color", image(), Lifetime::eTransient, Unwritten::eClear);
 		builder.diverge("zone", 2u)
-		       .branch(0u, [&](ref<GroupBuilder> group_) {
-			       group_.switch_("nested", 2u)
-			             .branch(0u, [&](ref<GroupBuilder> inner_) { inner_.pass<NoBody>("n0").writes(color, Access::eColorWrite); })
-			             .branch(1u, [&](ref<GroupBuilder> inner_) { inner_.pass<NoBody>("n1").writes(color, Access::eColorWrite); });
-		       })
-		       .branch(1u, [](ref<GroupBuilder>) {});
+			.branch(
+				0u,
+				[&](ref<GroupBuilder> group_) {
+					group_.switch_("nested", 2u)
+						.branch(0u, [&](ref<GroupBuilder> inner_) { inner_.pass<NoBody>("n0").writes(color, Access::eColorWrite); })
+						.branch(1u, [&](ref<GroupBuilder> inner_) { inner_.pass<NoBody>("n1").writes(color, Access::eColorWrite); });
+				}
+			)
+			.branch(1u, [](ref<GroupBuilder>) {});
 		const auto graph = graphOf(decl);
 		const auto ranges = buildSwitchRanges(order(graph), graph);
 
 		ASSERT_EQ(ranges.size(), 1uz);
 		EXPECT_FALSE(ranges[0].parentTable.has_value());
 		EXPECT_FALSE(ranges[0].parentBranch.has_value());
+	}
+
+	TEST(Switch, MergeAcrossBranchesOfBlocks) {
+		class FnBlock final :
+			public EffectBlock {
+		public:
+			FnBlock(StringView name_, std::function<void(ref<BlockBuilder>)> declare_) :
+				_name(name_),
+				_declare(std::move(declare_)) {}
+
+		private:
+			StringView _name;
+			std::function<void(ref<BlockBuilder>)> _declare;
+
+		public:
+			[[nodiscard]] StringView name() const noexcept override {
+				return _name;
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				_declare(builder_);
+			}
+		};
+
+		auto registry = BlockRegistry {};
+		ASSERT_TRUE(
+			registry.add(make_uptr<FnBlock>("a", [](ref<BlockBuilder> builder_) {
+				builder_.provides(feature("a"));
+				const auto color = builder_.resource("c", image(), Lifetime::eTransient, Unwritten::eClear);
+				builder_.pass<NoBody>("wa").in(slot("depth")).writes(color, Access::eColorWrite);
+			})).has_value()
+		);
+		ASSERT_TRUE(
+			registry.add(make_uptr<FnBlock>("b", [](ref<BlockBuilder> builder_) {
+				builder_.provides(feature("b"));
+				const auto color = builder_.resource("c", image(), Lifetime::eTransient, Unwritten::eClear);
+				builder_.switch_("quality", 2u)
+				.branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("low").in(slot("lighting")).writes(color, Access::
+					eColorWrite); })
+				.branch(1u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("high").in(slot("lighting")).writes(color, Access::
+					eColorWrite); });
+			})).has_value()
+		);
+		ASSERT_TRUE(
+			registry.add(make_uptr<FnBlock>("c", [](ref<BlockBuilder> builder_) {
+				builder_.provides(feature("c"));
+				const auto color = builder_.resource("c", image(), Lifetime::eTransient, Unwritten::eClear);
+				builder_.pass<NoBody>("read").in(slot("post")).reads(color, Access::eSampled);
+			})).has_value()
+		);
+		const auto shape = Shape { "forward", { slot("depth"), slot("lighting"), slot("post") } };
+
+		const auto graph = expand(shape, registry, FeatureSet { feature("a"), feature("b"), feature("c") });
+
+		ASSERT_TRUE(graph.has_value());
+		ASSERT_EQ(graph->declaration.resources.size(), 1uLL);
+		ASSERT_EQ(graph->declaration.passes.size(), 4uLL);
+		const auto indexOfPass = [&](StringView name_) {
+			return static_cast<u32>(std::ranges::find(graph->declaration.passes, name_, &DeclaredPass::name) - graph->declaration.passes.
+				begin());
+		};
+		const auto reader = indexOfPass("read");
+		for (const auto name : { "wa", "low", "high" }) {
+			EXPECT_TRUE(hasEdge(*graph, indexOfPass(name), reader)) << name;
+		}
+
+		EXPECT_TRUE(validate(*graph).empty());
 	}
 }

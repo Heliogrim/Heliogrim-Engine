@@ -38,6 +38,8 @@ namespace hg::engine::render::graph {
 			{ { { { "RG" } }, 18 }, "unmapped-attachment-format", "a pass writes an attachment whose format has no engine TextureFormat" },
 			{ { { { "RG" } }, 19 }, "mixed-attachment-samples", "a pass's attachments differ in sample count" },
 			{ { { { "RG" } }, 20 }, "blend-count-mismatch", "a pass declares a blend list whose size differs from its colour attachment count" },
+			{ { { { "RG" } }, 21 }, "conflicting-redeclaration", "two declarations of one resource name differ in lifetime, Unwritten policy, resting state or cube/clear presence" },
+			{ { { { "RG" } }, 22 }, "write-against-slot-order", "a pass's access of a resource version is placed later in the shape than the writer of the next version" },
 		};
 
 		consteval ref<const diag::DiagnosticCodeInfo> rg(const StringView key_) {
@@ -45,27 +47,27 @@ namespace hg::engine::render::graph {
 		}
 	}
 
-	[[nodiscard]] diag::Location locate(const std::source_location& where_);
+	[[nodiscard]] diag::Location locate(ref<const std::source_location> where_);
 
 	/**/
 
 	struct PassHandle {
 		u32 index;
 
-		[[nodiscard]] bool operator==(const PassHandle&) const noexcept = default;
+		[[nodiscard]] bool operator==(ref<const PassHandle>) const noexcept = default;
 	};
 
 	/** Build through `slot()`: the name is non-owning. */
 	struct SlotId {
 		StringView name;
 
-		[[nodiscard]] bool operator==(const SlotId&) const noexcept = default;
+		[[nodiscard]] bool operator==(ref<const SlotId>) const noexcept = default;
 	};
 
 	/**
 	 * Interns the name, so the returned id stays valid after the caller's characters are gone.
 	 */
-	[[nodiscard]] SlotId slot(StringView name_);
+	[[nodiscard]] SlotId slot(const StringView name_);
 
 	using EffectRef = smr<const accel::AccelerationEffect>;
 
@@ -92,6 +94,7 @@ namespace hg::engine::render::graph {
 	[[nodiscard]] ErasedBody makeBody(Args_&&... args_) {
 		if constexpr (std::derived_from<Body_, BodyBase>) {
 			return ErasedBody { static_cast<ptr<BodyBase>>(new Body_ { std::forward<Args_>(args_)... }), [](ptr<void> body_) { delete static_cast<ptr<BodyBase>>(body_); } };
+
 		} else {
 			return ErasedBody { nullptr, nullptr };
 		}

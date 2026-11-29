@@ -33,6 +33,7 @@ Version BlockBuilder::previous(const ResourceHandle handle_, const std::source_l
 			.label(locate(resource.where), "declared here")
 		);
 	}
+
 	return Version { handle_, 0u };
 }
 

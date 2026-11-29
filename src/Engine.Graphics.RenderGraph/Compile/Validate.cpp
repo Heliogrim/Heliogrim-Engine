@@ -199,6 +199,65 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 		}
 	}
 
+	// Versions count in declaration order, which is shape order across blocks: an access placed past the next version's writer cannot be honoured.
+	const auto ranks = slotRanks(graph_);
+	const auto unplaced = static_cast<u32>(graph_.slots.size()) * 3u;
+	const auto against = [&](const u32 early_, const u32 late_) {
+		return early_ != late_ && ranks[early_] < unplaced && ranks[late_] < unplaced && ranks[late_] < ranks[early_] &&
+			not exclusive(decl, early_, late_);
+	};
+	for (u32 later = 0u; later < decl.passes.size(); ++later) {
+		for (const auto& write : decl.passes[later].writes) {
+			if (write.version.n < 2u) {
+				continue;
+			}
+			for (u32 earlier = 0u; earlier < decl.passes.size(); ++earlier) {
+				for (const auto& before : decl.passes[earlier].writes) {
+					if (before.version.handle == write.version.handle && before.version.n + 1u == write.version.n && against(earlier, later)) {
+						diags.push_back(
+							diag::Diagnostic::error(
+								codes::rg("write-against-slot-order"),
+								std::format(
+									"pass '{}' writes '{}' version {} but is placed earlier than '{}', which writes the version before",
+									decl.passes[later].name,
+									decl.resources[write.version.handle.index].name,
+									write.version.n,
+									decl.passes[earlier].name
+								)
+							).at(locate(write.where)).label(locate(before.where), "version before written here")
+						);
+					}
+				}
+			}
+		}
+	}
+	for (u32 reader = 0u; reader < decl.passes.size(); ++reader) {
+		for (const auto& read : decl.passes[reader].reads) {
+			// v0 of a history resource is previous(): it reads last frame, whatever the writer's rank
+			if (read.version.n < 1u && decl.resources[read.version.handle.index].lifetime == Lifetime::eHistory) {
+				continue;
+			}
+			for (u32 writer = 0u; writer < decl.passes.size(); ++writer) {
+				for (const auto& next : decl.passes[writer].writes) {
+					if (next.version.handle == read.version.handle && next.version.n == read.version.n + 1u && against(reader, writer)) {
+						diags.push_back(
+							diag::Diagnostic::error(
+								codes::rg("write-against-slot-order"),
+								std::format(
+									"pass '{}' reads '{}' version {} but is placed after '{}', which writes the next version",
+									decl.passes[reader].name,
+									decl.resources[read.version.handle.index].name,
+									read.version.n,
+									decl.passes[writer].name
+								)
+							).at(locate(read.where)).label(locate(next.where), "next version written here")
+						);
+					}
+				}
+			}
+		}
+	}
+
 	for (u32 idx = 0u; idx < decl.resources.size(); ++idx) {
 		const auto& resource = decl.resources[idx];
 		const auto cleared = resource.unwritten == Unwritten::eClear ||
