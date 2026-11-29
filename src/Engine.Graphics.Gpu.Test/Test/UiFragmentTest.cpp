@@ -159,4 +159,22 @@ namespace hg::test::gpu {
 		EXPECT_NEAR(static_cast<int>((*texel >> 16) & 0xFFuL), 127, 1);
 		EXPECT_EQ((*texel >> 24) & 0xFFuL, 255uL);
 	}
+
+	TEST_F(UiGpu, EditorShapeCompiles) {
+		const ShaderReader reader { readShader };
+		auto spec = makeEditorRendererSpec("Editor-Renderer", reader);
+		spec.blocks(registry);
+		features = spec.features;
+
+		FlatImage target { device(), { 0.F, 0.F, 0.F, 0.F }, uiFormat, sceneSide };
+		ImportMap imports {};
+		imports.emplace("target", ImportedResource { target.resource, contentSerial() });
+		imports["target"].resource.views = target.views.get();
+
+		GraphRenderer renderer { std::move(spec.shape), registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+		for (auto frame = 0uL; frame < 2uL; ++frame) {
+			ASSERT_TRUE(pump(renderer, frame, imports));
+		}
+		device()->vkDevice().waitIdle();
+	}
 }
