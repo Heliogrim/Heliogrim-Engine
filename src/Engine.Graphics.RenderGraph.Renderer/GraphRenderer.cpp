@@ -93,7 +93,10 @@ void GraphRenderer::request(ref<const GraphKey> key_, FeatureSet features_, Sett
 									// a record-time view range has no fixed mask to prewarm; its body asks `PassContext::pipelineFor`
 									if (pass.effect != nullptr && (pass.maxViews == 0uL || compiled.passStates()[at].viewMask != 0uL)) {
 										handles[at] = _gate->prepare(
-											PassPipelineDesc { pass.effect, Specialisation { .features = compiled.graph().features }, compiled.passStates()[at] },
+											PassPipelineDesc {
+												pass.effect, Specialisation { .features = compiled.graph().features },
+												compiled.passStates()[at]
+											},
 											Urgency::ePrewarm
 										);
 									}
@@ -233,7 +236,8 @@ FrameResult GraphRenderer::frameUntimed(
 		return FrameResult { .rendered = false, .key = GraphKey {}, .value = 0uLL, .extent = TargetExtent {} };
 	}
 
-	if (target->extent.extent != target_.extent.extent) {
+	// a grown scene count re-plans like a resize, so a spawn grows its buffers without a recompile (design 3)
+	if (target->extent.extent != target_.extent.extent || target->state->outgrown()) {
 		// built aside as on activation: an in-place remap that fails releases the old backing first
 		auto next = make_uptr<FrameState>(_device, _pool, target->active, _counts, target_.extent);
 		if (next->activate()) {
@@ -278,7 +282,9 @@ FrameResult GraphRenderer::frameUntimed(
 			const auto* views = found->second.resource.views;
 			if (declared != nullptr && views != nullptr) {
 				const auto mismatch = [&](const StringView field_) {
-					throw std::invalid_argument(std::format("Render graph import '{}' does not match its declared {}.", resource.name, field_));
+					throw std::invalid_argument(
+						std::format("Render graph import '{}' does not match its declared {}.", resource.name, field_)
+					);
 				};
 				if (views->format() != declared->format) {
 					mismatch("format");
@@ -296,7 +302,9 @@ FrameResult GraphRenderer::frameUntimed(
 			if (const auto* buffer = std::get_if<BufferDesc>(&resource.desc); buffer != nullptr) {
 				const auto supplied = found->second.resource.size;
 				if (supplied == 0uLL) {
-					throw std::invalid_argument(std::format("Render graph import '{}' is a buffer and must supply its size.", resource.name));
+					throw std::invalid_argument(
+						std::format("Render graph import '{}' is a buffer and must supply its size.", resource.name)
+					);
 				}
 				if (buffer->size.mode == SizeRule::Mode::eFixed && supplied < buffer->size.bytes) {
 					throw std::invalid_argument(std::format("Render graph import '{}' is smaller than its declared size.", resource.name));
@@ -421,7 +429,8 @@ FrameResult GraphRenderer::frameUntimed(
 	for (auto at = 0uz; at < selection.size(); ++at) {
 		const auto& branches = compiled.switchTables()[at].branchPasses;
 		for (auto branch = 0uz; branch < branches.size(); ++branch) {
-			for (auto pass = branches[branch].first; branch != selection[at] && pass < branches[branch].first + branches[branch].count; ++pass) {
+			for (auto pass = branches[branch].first; branch != selection[at] && pass < branches[branch].first + branches[branch].count; ++
+			     pass) {
 				skip[pass] = true;
 			}
 		}
@@ -499,7 +508,8 @@ FrameResult GraphRenderer::frame(
 		return result;
 	}
 
-	const auto micros = static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
+	const auto micros = static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).
+		count());
 	const auto inflight = overlapped || (_gate != nullptr && _gate->inflight() > 0uL);
 
 	// the ring is copied under the lock; the median is computed outside it

@@ -86,6 +86,11 @@ cmd::RenderingAttachment PassContext::attachment(const ResourceView view_, const
 	return cmd::RenderingAttachment { view_, layout_, found->ops.load, found->ops.store, found->ops.clear.value_or(vk::ClearValue {}) };
 }
 
+math::uivec3 PassContext::extent(const ResourceHandle handle_) const {
+	const auto& desc = _state.compiled()->graph().declaration.resources[handle_.index].desc;
+	return resolve(std::get<ImageDesc>(desc).extent, _state.target());
+}
+
 u64 PassContext::frame() const noexcept {
 	return _frame;
 }
