@@ -41,6 +41,7 @@ namespace hg::engine::render::graph {
 		sptr<graphics::Device> _device;
 		vk::Image _image;
 		vk::Format _format;
+		vk::Extent3D _extent;
 		u32 _layers;
 		u32 _mips;
 		bool _cube;
@@ -54,6 +55,8 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] vk::ImageView get(ref<const ResourceView> view_);
 
 		[[nodiscard]] vk::Format format() const noexcept { return _format; }
+
+		[[nodiscard]] vk::Extent3D extent() const noexcept { return _extent; }
 
 		[[nodiscard]] u32 layers() const noexcept { return _layers; }
 

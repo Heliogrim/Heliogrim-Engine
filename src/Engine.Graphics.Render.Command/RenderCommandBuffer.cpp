@@ -10,24 +10,24 @@
 #include "Commands/BindBuffer.hpp"
 #include "Commands/BindImage.hpp"
 #include "Commands/BindIndexBuffer.hpp"
-#include "Commands/BindSampler.hpp"
-#include "Commands/BindUniformData.hpp"
-#include "Commands/Copy.hpp"
-#include "Commands/PushConstants.hpp"
 #include "Commands/BindPipeline.hpp"
 #include "Commands/BindResourceTable.hpp"
+#include "Commands/BindSampler.hpp"
 #include "Commands/BindSkeletalMesh.hpp"
 #include "Commands/BindStaticMesh.hpp"
 #include "Commands/BindStorageBuffer.hpp"
 #include "Commands/BindTexture.hpp"
 #include "Commands/BindTextureSampler.hpp"
 #include "Commands/BindUniformBuffer.hpp"
+#include "Commands/BindUniformData.hpp"
 #include "Commands/BindVertexBuffer.hpp"
+#include "Commands/Blit.hpp"
+#include "Commands/Copy.hpp"
 #include "Commands/DrawDispatch.hpp"
 #include "Commands/DrawDispatchIndirect.hpp"
-#include "Commands/Dynamic.hpp"
 #include "Commands/DrawMesh.hpp"
 #include "Commands/DrawSkeletalMesh.hpp"
+#include "Commands/Dynamic.hpp"
 #include "Commands/End.hpp"
 #include "Commands/EndAccelerationPass.hpp"
 #include "Commands/EndSubPass.hpp"
@@ -490,6 +490,14 @@ void RenderCommandBuffer::copy(
 	const u32 depth_
 ) noexcept {
 	link(_last, alloc().allocateCommand<CopyRCmd>(src_, dstBuffer_, width_, height_, depth_).value());
+}
+
+void RenderCommandBuffer::blit(const graph::ResourceView src_, const graph::ResourceView dst_) noexcept {
+	link(_last, alloc().allocateCommand<BlitRCmd>(src_, dst_).value());
+}
+
+void RenderCommandBuffer::scissor(const vk::Rect2D rect_) noexcept {
+	link(_last, alloc().allocateCommand<ScissorRCmd>(rect_).value());
 }
 
 void RenderCommandBuffer::attach(mref<smr<void>> obj_) noexcept {}

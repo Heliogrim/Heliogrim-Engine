@@ -45,6 +45,8 @@ namespace hg::engine::render::cmd {
     class BindUniformDataRCmd;
     class PushConstantsRCmd;
     class CopyRCmd;
+    class BlitRCmd;
+    class ScissorRCmd;
 }
 
 /* Forwarded Resource Declarations */

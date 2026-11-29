@@ -30,6 +30,11 @@ namespace hg::driver::vk {
 			return ::vk::Format {};
 		}
 
+		/** Extent of mip 0 of a graph image; zero when the backing is unknown. */
+		[[nodiscard]] virtual ::vk::Extent3D extent(const engine::render::graph::ResourceHandle) const {
+			return ::vk::Extent3D {};
+		}
+
 		/** Byte size of a graph buffer, 0 when the backing is unknown. */
 		[[nodiscard]] virtual u64 bufferSize(const engine::render::graph::ResourceHandle) const {
 			return 0uLL;
