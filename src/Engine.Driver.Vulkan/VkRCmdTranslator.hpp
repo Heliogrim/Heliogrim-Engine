@@ -63,6 +63,14 @@ namespace hg::driver::vk {
         public:
             using this_type = VkState;
 
+            using Binding = std::variant<
+                engine::render::graph::ResourceView,
+                VkBufferRange,
+                engine::graphics::SamplerDesc,
+                VkUploadSlice,
+                VkExternalImage
+            >;
+
         public:
             VkState(mref<VkScopedCmdMgr> cmd_) noexcept :
                 cmd(std::move(cmd_)) {}
@@ -81,25 +89,26 @@ namespace hg::driver::vk {
             ptr<VkTarget> v2 = nullptr;
             nmpt<const engine::accel::AccelerationPipeline> pipeline = nullptr;
             bool dirty = true;
-            using Binding = std::variant<
-                engine::render::graph::ResourceView,
-                VkBufferRange,
-                engine::graphics::SamplerDesc,
-                VkUploadSlice,
-                VkExternalImage
-            >;
+
             /* keyed by the interface id; the bind commands own the views until `record` returns */
             InlineAutoArray<std::pair<StringView, Binding>, 8uz> bindings;
 
             [[nodiscard]] ptr<Binding> find(const StringView id_) noexcept {
                 for (auto& entry : bindings) {
-                    if (entry.first == id_) { return std::addressof(entry.second); }
+                    if (entry.first == id_) {
+                        return std::addressof(entry.second);
+                    }
                 }
                 return nullptr;
             }
 
+            /** `id_` is stored as a view, not copied: its characters must outlive `record`. */
             void bind(const StringView id_, mref<Binding> binding_) {
-                if (const auto found = find(id_)) { *found = std::move(binding_); } else { bindings.emplace_back(id_, std::move(binding_)); }
+                if (const auto found = find(id_)) {
+                    *found = std::move(binding_);
+                } else {
+                    bindings.emplace_back(id_, std::move(binding_));
+                }
                 dirty = true;
             }
         };
@@ -122,11 +131,6 @@ namespace hg::driver::vk {
         void translate(ref<VkState> state_, const engine::render::cmd::BindPipelineRCmd& cmd_);
 
         void translate(ref<VkState> state_, const engine::render::cmd::BindPipelineRefRCmd& cmd_);
-
-    private:
-        void bindPipeline(ref<VkState> state_, ptr<const engine::accel::AccelerationPipeline> pipeline_);
-
-    public:
 
         void translate(ref<VkState> state_, const engine::render::cmd::BindResourceTableRCmd& cmd_);
 
@@ -170,6 +174,7 @@ namespace hg::driver::vk {
         void translate(ref<VkState> state_, const engine::render::cmd::AttachResourceRCmd& cmd_);
 
         void translate(ref<VkState> state_, const engine::render::cmd::BindImageRCmd& cmd_);
+
         void translate(ref<VkState> state_, const engine::render::cmd::BindMaterialImageRCmd& cmd_);
 
         void translate(ref<VkState> state_, const engine::render::cmd::BindBufferRCmd& cmd_);
@@ -188,6 +193,8 @@ namespace hg::driver::vk {
 
         /** Allocates, writes and binds the descriptor sets of the bound pipeline when a binding changed. */
         void flush(ref<VkState> state_);
+
+        void bindPipeline(ref<VkState> state_, ptr<const engine::accel::AccelerationPipeline> pipeline_);
     };
 
     /** Destination of the virtual `record`; the arenas back the descriptor sets and upload slices until the GPU is done with `cmd`. */

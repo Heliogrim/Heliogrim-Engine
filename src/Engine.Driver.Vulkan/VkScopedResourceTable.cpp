@@ -308,6 +308,7 @@ void driver::vk::VkScopedResourceTable::updateSets(
 		writer.reset(reinterpret_cast<::VkDescriptorSet>(set));
 
 		u32 idx = 0;
+		// shortcut: SymbolId::from per legacy bind, hashed every frame; Task 18 deletes the legacy path
 		for (const engine::accel::BindElement& element : group.elements) {
 
 			switch (element.type) {

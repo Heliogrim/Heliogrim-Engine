@@ -1,5 +1,7 @@
 #include "UiInputs.hpp"
 
+#include "../Shape/TextureViewOf.hpp"
+
 #include <cstring>
 
 #include <Engine.Graphics/vkinc.hpp>
@@ -19,93 +21,15 @@ using namespace hg::engine;
 using namespace hg;
 
 namespace {
-	/** The raw view of a reflow image, built on first use like the legacy pass did. */
-	[[nodiscard]] u64 viewOf(const nmpt<graphics::TextureLikeObject> image_) {
-		VkImageView view = nullptr;
-		const auto factory = graphics::TextureFactory::get();
-		switchType(
-			image_.get(),
-			[&](const ptr<graphics::Texture> texture_) {
-				if (not texture_->vkView() && factory != nullptr) {
-					factory->buildView(*texture_);
-				}
-				view = texture_->vkView();
-			},
-			[&](const ptr<graphics::TextureView> view_) {
-				if (not view_->owner()->vkView() && factory != nullptr) {
-					factory->buildView(*view_->owner());
-				}
-				view = view_->owner()->vkView();
-			},
-			[&](const ptr<graphics::SparseTexture> texture_) {
-				if (not texture_->_vkImageView && factory != nullptr) {
-					factory->buildView(*texture_);
-				}
-				view = texture_->_vkImageView;
-			},
-			[&](const ptr<graphics::SparseTextureView> view_) {
-				if (not view_->vkImageView() && factory != nullptr) {
-					factory->buildView(*view_);
-				}
-				view = view_->vkImageView();
-			}
-		);
-		return std::bit_cast<u64>(view);
-	}
-
 	/** The draw runs of one capture: a new run starts where the scissor or the image changes; indices shift by `indexBase_`. */
 	void appendRuns(
 		ref<reflow::CaptureData> capture_,
 		ref<const reflow::ReflowCommandBuffer> records_,
 		const u32 indexBase_,
 		ref<Vector<UiDraw>> draws_
-	) {
-		if (records_._scissors.empty() || capture_.scissorSpan.empty()) {
-			return;
-		}
+	);
 
-		const auto end = capture_.scissorSpan.back().last;
-		/* a closing image span keeps the walk inside the image spans */
-		if (capture_.imageSpan.empty() || capture_.imageSpan.back().last != end) {
-			capture_.imageSpan.emplace_back(end, end, ~0uL);
-		}
-
-		auto scissorIt = capture_.scissorSpan.begin();
-		auto imageIt = capture_.imageSpan.begin();
-		auto idx = capture_.scissorSpan.front().first;
-		while (idx < end) {
-			const auto next = (std::min)(
-				idx < scissorIt->first ? scissorIt->first : scissorIt->last,
-				idx < imageIt->first ? imageIt->first : imageIt->last
-			);
-			const auto& scissor = records_._scissors[scissorIt->idx];
-			const auto inImage = idx >= imageIt->first && idx < imageIt->last;
-			draws_.emplace_back(
-				UiDraw {
-					.firstIndex = indexBase_ + idx,
-					.indexCount = next - idx,
-					.scissor = vk::Rect2D {
-						vk::Offset2D { static_cast<s32>(scissor.offsetX), static_cast<s32>(scissor.offsetY) },
-						vk::Extent2D { static_cast<u32>(scissor.width), static_cast<u32>(scissor.height) }
-					},
-					.imageView = inImage ? viewOf(records_._images[imageIt->idx]) : 0uLL
-				}
-			);
-
-			if (scissorIt->last == next) {
-				++scissorIt;
-			}
-
-			if (imageIt->last == next) {
-				++imageIt;
-			}
-			idx = next;
-		}
-	}
-
-	[[nodiscard]] std::span<const std::byte> bytesOf(const auto& range_) {
-		return std::as_bytes(std::span { range_ });
-	}
+	[[nodiscard]] std::span<const std::byte> bytesOf(const auto& range_);
 }
 
 /** A 1x1 white image in shader-read layout, the view untextured draws sample; replaces the legacy `ensureDefaultImage` asset. */
@@ -115,14 +39,16 @@ struct ReflowCapture::WhiteImage {
 		blocks(device_),
 		sizes(device_, [](StringView) { return 0uLL; }) {
 		target = TargetExtent { .extent = math::uivec3 { 1uL, 1uL, 1uL } };
-		const ResourceDesc desc = ImageDesc {
-			.format = vk::Format::eR8G8B8A8Unorm,
-			.extent = ExtentRule { .mode = ExtentRule::Mode::eFixed, .fixed = math::uivec3 { 1uL, 1uL, 1uL }, .scale = 1.F },
-			.layers = 1,
-			.mips = 1,
-			.samples = vk::SampleCountFlagBits::e1,
-			.clear = None,
-			.cube = false
+		const auto desc = ResourceDesc {
+			ImageDesc {
+				.format = vk::Format::eR8G8B8A8Unorm,
+				.extent = ExtentRule { .mode = ExtentRule::Mode::eFixed, .fixed = math::uivec3 { 1uL, 1uL, 1uL }, .scale = 1.F },
+				.layers = 1,
+				.mips = 1,
+				.samples = vk::SampleCountFlagBits::e1,
+				.clear = None,
+				.cube = false
+			}
 		};
 		const auto need = sizes.of(desc, target);
 		block = blocks.allocate(need.size, need.alignment, need.memoryTypeBits);
@@ -130,34 +56,56 @@ struct ReflowCapture::WhiteImage {
 			throw std::runtime_error("The reflow capture could not allocate its default image.");
 		}
 
-		resource = sizes.create(desc, target);
-		device->vkDevice().bindImageMemory(resource.image, block->memory, block->offset);
-		views = make_uptr<ViewCache>(device, resource.image, std::get<ImageDesc>(desc), target);
-
 		auto pool = graphics::CommandPool { device->graphicsQueue() };
-		pool.setup();
-		auto cmd = pool.make();
-		cmd.begin();
-		const auto range = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, 1uL, 0uL, 1uL };
-		const auto transition = [&](const vk::ImageLayout from_, const vk::ImageLayout to_, const vk::AccessFlags2 srcAccess_, const vk::AccessFlags2 dstAccess_) {
-			const auto barrier = vk::ImageMemoryBarrier2 {
-				vk::PipelineStageFlagBits2::eAllCommands, srcAccess_, vk::PipelineStageFlagBits2::eAllCommands, dstAccess_,
-				from_, to_, vk::QueueFamilyIgnored, vk::QueueFamilyIgnored, resource.image, range
-			};
-			cmd.vkCommandBuffer().pipelineBarrier2(vk::DependencyInfo { {}, 0uL, nullptr, 0uL, nullptr, 1uL, &barrier });
-		};
-		transition(vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal, {}, vk::AccessFlagBits2::eTransferWrite);
-		const vk::ClearColorValue white { std::array { 1.F, 1.F, 1.F, 1.F } };
-		cmd.vkCommandBuffer().clearColorImage(resource.image, vk::ImageLayout::eTransferDstOptimal, &white, 1uL, &range);
-		transition(
-			vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal, vk::AccessFlagBits2::eTransferWrite, vk::AccessFlagBits2::eShaderRead
-		);
-		cmd.end();
-		cmd.submitWait();
-		cmd.release();
-		pool.destroy();
+		try {
+			resource = sizes.create(desc, target);
+			device->vkDevice().bindImageMemory(resource.image, block->memory, block->offset);
+			views = make_uptr<ViewCache>(device, resource.image, std::get<ImageDesc>(desc), target);
 
-		view = std::bit_cast<u64>(views->get(ResourceView { ResourceHandle {}, Range { 0uL, 1uL }, Range { 0uL, 1uL }, vk::ImageAspectFlagBits::eColor }));
+			pool.setup();
+			auto cmd = pool.make();
+			cmd.begin();
+			const auto range = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, 1uL, 0uL, 1uL };
+			const auto transition = [&](
+				const vk::ImageLayout from_,
+				const vk::ImageLayout to_,
+				const vk::AccessFlags2 srcAccess_,
+				const vk::AccessFlags2 dstAccess_
+			) {
+				const auto barrier = vk::ImageMemoryBarrier2 {
+					vk::PipelineStageFlagBits2::eAllCommands, srcAccess_, vk::PipelineStageFlagBits2::eAllCommands, dstAccess_,
+					from_, to_, vk::QueueFamilyIgnored, vk::QueueFamilyIgnored, resource.image, range
+				};
+				cmd.vkCommandBuffer().pipelineBarrier2(vk::DependencyInfo { {}, 0uL, nullptr, 0uL, nullptr, 1uL, &barrier });
+			};
+			transition(vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal, {}, vk::AccessFlagBits2::eTransferWrite);
+			const auto white = vk::ClearColorValue { std::array { 1.F, 1.F, 1.F, 1.F } };
+			cmd.vkCommandBuffer().clearColorImage(resource.image, vk::ImageLayout::eTransferDstOptimal, &white, 1uL, &range);
+			transition(
+				vk::ImageLayout::eTransferDstOptimal,
+				vk::ImageLayout::eShaderReadOnlyOptimal,
+				vk::AccessFlagBits2::eTransferWrite,
+				vk::AccessFlagBits2::eShaderRead
+			);
+			cmd.end();
+			cmd.submitWait();
+			cmd.release();
+			pool.destroy();
+
+			view = std::bit_cast<u64>(
+				views->get(ResourceView { ResourceHandle {}, Range { 0uL, 1uL }, Range { 0uL, 1uL }, vk::ImageAspectFlagBits::eColor })
+			);
+		} catch (...) {
+			// the destructor never runs for a throwing constructor, so release the pool, block and image here
+			pool.destroy();
+			views.reset();
+			if (resource.image) {
+				sizes.destroy(resource);
+			}
+
+			blocks.free(*block);
+			throw;
+		}
 	}
 
 	WhiteImage(ref<const WhiteImage>) = delete;
@@ -187,7 +135,7 @@ ReflowCapture::ReflowCapture(sptr<graphics::Device> device_) :
 ReflowCapture::~ReflowCapture() {
 	_device->vkDevice().waitIdle();
 	for (auto& ring : _rings | std::views::values) {
-		destroyRing(ring);
+		destroyRing(*ring);
 	}
 }
 
@@ -197,7 +145,7 @@ void ReflowCapture::release(const u64 targetKey_) {
 		return;
 	}
 
-	destroyRing(it->second);
+	destroyRing(*it->second);
 	_rings.erase(it);
 }
 
@@ -224,7 +172,7 @@ u64 ReflowCapture::defaultImage() const noexcept {
 }
 
 void ReflowCapture::fill(const u64 targetKey_, ref<const graphics::scene::SceneView> view_, ref<UiInputs> inputs_, ref<FrameSync> sync_) {
-	ptr<const reflow::UISceneModel> model = nullptr;
+	auto model = ptr<const reflow::UISceneModel> { nullptr };
 	if (const auto system = view_.getRenderSceneSystem(); system != nullptr) {
 		system->getRegistry().forEach<reflow::UISceneModel>(
 			[&model](const auto& model_) {
@@ -245,15 +193,15 @@ void ReflowCapture::fill(const u64 targetKey_, ref<const graphics::scene::SceneV
 		return;
 	}
 
-	reflow::ReflowCommandBuffer records {};
-	const math::Extent2f32 scissor {
-		std::ceilf(layout.layoutSize.x), std::ceilf(layout.layoutSize.y), std::floorf(layout.layoutOffset.x), std::floorf(layout.layoutOffset.y)
+	auto records = reflow::ReflowCommandBuffer {};
+	const auto scissor = math::Extent2f32 {
+		std::ceilf(layout.layoutSize.x), std::ceilf(layout.layoutSize.y), std::floorf(layout.layoutOffset.x),
+		std::floorf(layout.layoutOffset.y)
 	};
 	records.pushScissor(scissor);
 	window.render(&records);
+	// like the legacy pass: popping the window scissor closes its span
 	[[maybe_unused]] const auto popped = records.popScissor();
-	// like the legacy pass: a root scissor closes the spans still open
-	records.pushRootScissor(scissor);
 	fill(targetKey_, records, inputs_, sync_);
 }
 
@@ -269,6 +217,7 @@ void ReflowCapture::fill(const u64 targetKey_, ref<reflow::ReflowCommandBuffer> 
 			sync_.waitStages.push_back(vk::PipelineStageFlagBits2::eFragmentShader);
 		}
 	}
+
 	for (const auto semaphore : records_._imageSignal) {
 		sync_.signals.push_back(semaphore);
 	}
@@ -280,10 +229,18 @@ void ReflowCapture::fill(const u64 targetKey_, ref<reflow::ReflowCommandBuffer> 
 	}
 
 	const auto vertexBase = static_cast<u32>(opaque.vertices.size());
-	auto rebased = Vector<u32> { std::from_range, alpha.indices | std::views::transform([vertexBase](const u32 index_) { return index_ + vertexBase; }) };
+	auto rebased = Vector<u32> {
+		std::from_range, alpha.indices | std::views::transform([vertexBase](const u32 index_) { return index_ + vertexBase; })
+	};
 
 	/* one ring per target, so targets in flight together never share a slot */
-	auto& ring = _rings[targetKey_];
+	auto& owned = _rings[targetKey_];
+	if (owned == nullptr) {
+		owned = make_uptr<Ring>();
+	}
+
+	/* heap rings, so the stored vertex and index views survive a rehash on another target's insert */
+	auto& ring = *owned;
 	const auto slot = ring.next;
 	ring.next = (ring.next + 1uL) % static_cast<u32>(ring.vertices.size());
 	upload(ring.vertices[slot], bytesOf(opaque.vertices), bytesOf(alpha.vertices), vk::BufferUsageFlagBits::eVertexBuffer);
@@ -328,8 +285,10 @@ void ReflowCapture::upload(
 		if (buffer.buffer != nullptr) {
 			into_.retired = std::exchange(buffer, graphics::Buffer {});
 		}
+
 		/* grow by half so a slowly growing UI does not reallocate every frame */
 		const auto capacity = (std::max)(size + size / 2uLL, 64uLL * 1024uLL);
+		// shortcut: one vkAllocateMemory per ring buffer counts against maxMemoryAllocationCount, fine at editor scale; suballocate from one mapped block when windows grow
 		buffer.device = _device->vkDevice();
 		buffer.size = capacity;
 		buffer.usageFlags = usage_;
@@ -349,6 +308,7 @@ void ReflowCapture::upload(
 			buffer = graphics::Buffer {};
 			throw std::runtime_error("The reflow capture could not allocate its upload buffer.");
 		}
+
 		buffer.bind();
 		/* mapped for the buffer's life; destroy() unmaps before it frees */
 		buffer.map(VK_WHOLE_SIZE);
@@ -361,4 +321,68 @@ void ReflowCapture::upload(
 	auto* const mapping = static_cast<ptr<std::byte>>(buffer.memory->mapping);
 	std::memcpy(mapping, first_.data(), first_.size());
 	std::memcpy(mapping + first_.size(), second_.data(), second_.size());
+}
+
+/**/
+
+namespace {
+	/** The draw runs of one capture: a new run starts where the scissor or the image changes; indices shift by `indexBase_`. */
+	void appendRuns(
+		ref<reflow::CaptureData> capture_,
+		ref<const reflow::ReflowCommandBuffer> records_,
+		const u32 indexBase_,
+		ref<Vector<UiDraw>> draws_
+	) {
+		if (records_._scissors.empty() || capture_.scissorSpan.empty()) {
+			return;
+		}
+
+		const auto end = capture_.scissorSpan.back().last;
+		/* a closing image span keeps the walk inside the image spans */
+		if (capture_.imageSpan.empty() || capture_.imageSpan.back().last != end) {
+			capture_.imageSpan.emplace_back(end, end, ~0uL);
+		}
+
+		auto scissorIt = capture_.scissorSpan.begin();
+		auto imageIt = capture_.imageSpan.begin();
+		auto idx = capture_.scissorSpan.front().first;
+		while (idx < end) {
+			const auto next = (std::min)(
+				idx < scissorIt->first ? scissorIt->first : scissorIt->last,
+				idx < imageIt->first ? imageIt->first : imageIt->last
+			);
+			const auto& scissor = records_._scissors[scissorIt->idx];
+			/* VUID-vkCmdSetScissor-x-00595: clip a negative offset into the extent */
+			const auto x = static_cast<s32>(scissor.offsetX);
+			const auto y = static_cast<s32>(scissor.offsetY);
+			const auto width = std::max(static_cast<s32>(scissor.width) + std::min(x, 0), 0);
+			const auto height = std::max(static_cast<s32>(scissor.height) + std::min(y, 0), 0);
+			const auto inImage = idx >= imageIt->first && idx < imageIt->last;
+			draws_.push_back(
+				UiDraw {
+					.firstIndex = indexBase_ + idx,
+					.indexCount = next - idx,
+					.scissor = vk::Rect2D {
+						vk::Offset2D { std::max(x, 0), std::max(y, 0) },
+						vk::Extent2D { static_cast<u32>(width), static_cast<u32>(height) }
+					},
+					.imageView = inImage ? viewOf(records_._images[imageIt->idx]) : 0uLL
+				}
+			);
+
+			if (scissorIt->last == next) {
+				++scissorIt;
+			}
+
+			if (imageIt->last == next) {
+				++imageIt;
+			}
+
+			idx = next;
+		}
+	}
+
+	[[nodiscard]] std::span<const std::byte> bytesOf(const auto& range_) {
+		return std::as_bytes(std::span { range_ });
+	}
 }
