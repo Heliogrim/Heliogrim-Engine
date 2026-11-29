@@ -499,4 +499,36 @@ namespace hg::test::gpu {
 
 		EXPECT_TRUE(validation().messages().empty());
 	}
+
+	TEST_F(SceneGpu, SkyShapeChangeRecompiles) {
+		const ShaderReader reader { readShader };
+		MaterialScene scene { device(), reader, FixedCamera {}.light };
+		const auto format = vk::Format::eR16G16B16A16Sfloat;
+		SkyCube small { device(), { 1.F, 1.F, 1.F, 1.F }, false, SkyShape { format, 64uL, 1uL } };
+		SkyCube large { device(), { 1.F, 1.F, 1.F, 1.F }, false, SkyShape { format, 128uL, 1uL } };
+		features = scene.features;
+
+		GraphRenderer renderer { makeSceneShape(), scene.registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+		const auto swap = [&](ref<SkyCube> sky_, const u64 identity_) {
+			scene.skyShape = sky_.shape;
+			scene.imports.insert_or_assign("skyEnvironment", ImportedResource { sky_.resource, identity_ });
+			return Settings { .hash = sky_.shape.edge };
+		};
+
+		const auto first = swap(small, 2uLL);
+		ASSERT_TRUE(pump(renderer, 0uLL, scene.imports, first));
+		const auto before = renderer.compiles();
+
+		const auto second = swap(large, 3uLL);
+		EXPECT_NE(second.hash, first.hash);
+		for (auto frame = 1uLL; frame < 4uLL; ++frame) {
+			ASSERT_TRUE(pump(renderer, frame, scene.imports, second));
+		}
+
+		device()->vkDevice().waitIdle();
+
+		EXPECT_EQ(renderer.compiles(), before + 1uLL);
+		EXPECT_EQ(cache->counters().failures, 0uLL);
+		EXPECT_TRUE(validation().messages().empty());
+	}
 }

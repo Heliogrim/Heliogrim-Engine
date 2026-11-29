@@ -16,11 +16,76 @@ using namespace hg;
 
 namespace {
 	[[nodiscard]] smr<accel::Stage> parseStage(
-		ref<const ShaderReader> reader_,
+		const ShaderReaderRef reader_,
 		const StringView path_,
 		const accel::StageFlagBits stage_,
 		const accel::lang::ir::EntryKind entry_,
 		const std::span<const VertexInput> vertexInputs_ = {}
+	);
+}
+
+EffectRef hg::engine::render::graph::makeBrdfLutEffect(const ShaderReaderRef reader_) {
+	return makeStageEffect(reader_, "brdf-lut", "brdf/brdfLut.gen.vs.asl", "brdf/brdfLut.gen.fs.asl");
+}
+
+EffectRef hg::engine::render::graph::makeStageEffect(
+	const ShaderReaderRef reader_,
+	const StringView name_,
+	const StringView vs_,
+	const StringView fs_,
+	const std::span<const VertexInput> vertexInputs_
+) {
+	auto vertex = parseStage(reader_, vs_, accel::StageFlagBits::eVertex, accel::lang::ir::EntryKind::eVertex, vertexInputs_);
+	auto fragment = parseStage(reader_, fs_, accel::StageFlagBits::eFragment, accel::lang::ir::EntryKind::eFragment);
+	if (vertex == nullptr || fragment == nullptr) {
+		return {};
+	}
+
+	auto guid = Guid {};
+	GuidGenerate(guid);
+	return make_smr<const accel::AccelerationEffect>(
+		new accel::AccelerationEffect {
+			std::move(guid), String { name_ }, Vector<smr<accel::Stage>> { std::move(vertex), std::move(fragment) }
+		}
+	);
+}
+
+void BrdfLutPass::record(ref<PassContext> context_) {
+	const auto pipeline = context_.pipeline();
+	/* the renderer gates on ready(); a silent return would still mark the LUT written */
+	if (pipeline == nullptr) {
+		throw std::runtime_error("BrdfLutPass recorded without a pipeline.");
+	}
+
+	if (_onRecord) {
+		_onRecord();
+	}
+
+	const auto lut = whole(_handle);
+	auto& cmd = context_.commands();
+
+	auto info = cmd::RenderingInfo {};
+	info.colors.push_back(
+		cmd::RenderingAttachment {
+			lut, vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eStore, {}
+		}
+	);
+	info.area = vk::Rect2D { { 0L, 0L }, { brdfLutSize, brdfLutSize } };
+	context_.beginRendering(std::move(info));
+	cmd.bindPipeline(pipeline);
+	cmd.drawDispatch(1uL, 0uL, 6uL, 0uL);
+	cmd.endRendering();
+}
+
+/**/
+
+namespace {
+	[[nodiscard]] smr<accel::Stage> parseStage(
+		const ShaderReaderRef reader_,
+		const StringView path_,
+		const accel::StageFlagBits stage_,
+		const accel::lang::ir::EntryKind entry_,
+		const std::span<const VertexInput> vertexInputs_
 	) {
 		using namespace accel::lang;
 
@@ -44,7 +109,7 @@ namespace {
 			var->annotation = make_uptr<VkBindLocationAnnotation>(
 				-1L, static_cast<s32>(location), static_cast<s32>(offset), make_uptr<SymbolIdAnnotation>(String { id }), -1L
 			);
-			scope.inbound.emplace_back(std::move(var));
+			scope.inbound.push_back(std::move(var));
 		}
 
 		for (auto& entry : ir::computeInterface(*intermediate->ir)) {
@@ -54,53 +119,11 @@ namespace {
 
 			auto var = make_uptr<Variable>();
 			var->annotation = make_uptr<SymbolIdAnnotation>(std::move(entry.id));
-			(entry.input ? scope.inbound : scope.outbound).emplace_back(std::move(var));
+			(entry.input ? scope.inbound : scope.outbound).push_back(std::move(var));
 		}
 
 		auto stage = make_smr<accel::Stage>(accel::StageFlagBits { stage_ });
 		stage->setIntermediate(std::move(intermediate));
 		return stage;
 	}
-}
-
-EffectRef hg::engine::render::graph::makeBrdfLutEffect(ref<const ShaderReader> reader_) {
-	return makeStageEffect(reader_, "brdf-lut", "brdf/brdfLut.gen.vs.asl", "brdf/brdfLut.gen.fs.asl");
-}
-
-EffectRef hg::engine::render::graph::makeStageEffect(ref<const ShaderReader> reader_, const StringView name_, const StringView vs_, const StringView fs_, const std::span<const VertexInput> vertexInputs_) {
-	auto vertex = parseStage(reader_, vs_, accel::StageFlagBits::eVertex, accel::lang::ir::EntryKind::eVertex, vertexInputs_);
-	auto fragment = parseStage(reader_, fs_, accel::StageFlagBits::eFragment, accel::lang::ir::EntryKind::eFragment);
-	if (vertex == nullptr || fragment == nullptr) {
-		return {};
-	}
-
-	Guid guid;
-	GuidGenerate(guid);
-	return make_smr<const accel::AccelerationEffect>(
-		new accel::AccelerationEffect { std::move(guid), String { name_ }, Vector<smr<accel::Stage>> { std::move(vertex), std::move(fragment) } }
-	);
-}
-
-void BrdfLutPass::record(ref<PassContext> context_) {
-	const auto pipeline = context_.pipeline();
-	/* the renderer gates on ready(); a silent return would still mark the LUT written */
-	if (pipeline == nullptr) {
-		throw std::runtime_error("BrdfLutPass recorded without a pipeline.");
-	}
-	if (_onRecord) {
-		_onRecord();
-	}
-
-	const auto lut = whole(_handle);
-	auto& cmd = context_.commands();
-
-	cmd::RenderingInfo info {};
-	info.colors.push_back(
-		cmd::RenderingAttachment { lut, vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eStore, {} }
-	);
-	info.area = vk::Rect2D { { 0L, 0L }, { brdfLutSize, brdfLutSize } };
-	context_.beginRendering(std::move(info));
-	cmd.bindPipeline(pipeline);
-	cmd.drawDispatch(1uL, 0uL, 6uL, 0uL);
-	cmd.endRendering();
 }

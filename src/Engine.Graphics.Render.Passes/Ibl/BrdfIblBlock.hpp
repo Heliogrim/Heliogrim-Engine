@@ -30,7 +30,7 @@ namespace hg::engine::render::graph {
 	};
 
 	/** Imports the `skyEnvironment` cube; every block that touches it declares it here so the declarations merge. */
-	[[nodiscard]] ResourceHandle importSkyEnvironment(ref<BlockBuilder> builder_, SkyShape sky_);
+	[[nodiscard]] ResourceHandle importSkyEnvironment(ref<BlockBuilder> builder_, const SkyShape sky_);
 
 	/**
 	 * Declares the split-sum BRDF LUT, rendered once and kept for the device. With prefilter and irradiance effects it also
@@ -39,15 +39,6 @@ namespace hg::engine::render::graph {
 	 */
 	class BrdfIblBlock final :
 		public EffectBlock {
-	private:
-		EffectRef _lutEffect;
-		BrdfLutPass::OnRecord _onRecord;
-		EffectRef _prefilterEffect;
-		EffectRef _irradianceEffect;
-		BrdfCubePass::OnRecord _onPrefilter;
-		BrdfCubePass::OnRecord _onIrradiance;
-		SkyShape _sky;
-
 	public:
 		/** Prefilter and irradiance are only declared when both of their effects are given, then `sky_` is required (non-zero edge and mips). */
 		explicit BrdfIblBlock(
@@ -57,9 +48,31 @@ namespace hg::engine::render::graph {
 			EffectRef irradianceEffect_ = {},
 			BrdfCubePass::OnRecord onPrefilter_ = {},
 			BrdfCubePass::OnRecord onIrradiance_ = {},
-			SkyShape sky_ = {}
+			const SkyShape sky_ = {}
 		);
 
+		/** As above with the shape owned by `sky_`, read and validated when declared. */
+		BrdfIblBlock(
+			EffectRef lutEffect_,
+			BrdfLutPass::OnRecord onRecord_,
+			EffectRef prefilterEffect_,
+			EffectRef irradianceEffect_,
+			BrdfCubePass::OnRecord onPrefilter_,
+			BrdfCubePass::OnRecord onIrradiance_,
+			const nmpt<const SkyShape> sky_
+		);
+
+	private:
+		EffectRef _lutEffect;
+		BrdfLutPass::OnRecord _onRecord;
+		EffectRef _prefilterEffect;
+		EffectRef _irradianceEffect;
+		BrdfCubePass::OnRecord _onPrefilter;
+		BrdfCubePass::OnRecord _onIrradiance;
+		SkyShape _sky;
+		nmpt<const SkyShape> _skySource = nullptr;
+
+	public:
 		[[nodiscard]] StringView name() const noexcept override;
 
 		void declare(ref<BlockBuilder> builder_) const override;

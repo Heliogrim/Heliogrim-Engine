@@ -16,8 +16,11 @@ namespace hg::engine::render::graph {
 
 	using ShaderReader = std::function<Opt<String>(StringView)>;
 
+	/** The non-owning view of a `ShaderReader` for callees that only call it. */
+	using ShaderReaderRef = FnRef<Opt<String>(StringView)>;
+
 	/** The legacy `brdf/brdfLut.gen.*.asl` stages as one effect; `reader_` resolves their includes and, by name, the stages themselves. */
-	[[nodiscard]] EffectRef makeBrdfLutEffect(ref<const ShaderReader> reader_);
+	[[nodiscard]] EffectRef makeBrdfLutEffect(const ShaderReaderRef reader_);
 
 	/** A vertex-stage inbound bound from the vertex buffer at `location` with byte `offset` into the vertex. */
 	struct VertexInput {
@@ -27,7 +30,13 @@ namespace hg::engine::render::graph {
 	};
 
 	/** A vertex and a fragment stage of the legacy shaders as one effect, empty when a stage is missing or does not parse. */
-	[[nodiscard]] EffectRef makeStageEffect(ref<const ShaderReader> reader_, StringView name_, StringView vs_, StringView fs_, std::span<const VertexInput> vertexInputs_ = {});
+	[[nodiscard]] EffectRef makeStageEffect(
+		const ShaderReaderRef reader_,
+		const StringView name_,
+		const StringView vs_,
+		const StringView fs_,
+		const std::span<const VertexInput> vertexInputs_ = {}
+	);
 
 	/** Draws the LUT quad into the resource bound through its handle. */
 	class BrdfLutPass final :
@@ -36,14 +45,14 @@ namespace hg::engine::render::graph {
 		/** Test hook, called once per record. */
 		using OnRecord = std::function<void()>;
 
-	private:
-		ResourceHandle _handle;
-		OnRecord _onRecord;
-
 	public:
 		BrdfLutPass(const ResourceHandle handle_, OnRecord onRecord_) :
 			_handle(handle_),
 			_onRecord(std::move(onRecord_)) {}
+
+	private:
+		ResourceHandle _handle;
+		OnRecord _onRecord;
 
 	public:
 		void record(ref<PassContext> context_) override;
