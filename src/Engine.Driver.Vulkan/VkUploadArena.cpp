@@ -46,6 +46,7 @@ ref<VkUploadArena> VkUploadArena::operator=(mref<this_type> other_) noexcept {
 		other_._chunks.clear();
 		_current = std::exchange(other_._current, 0uz);
 	}
+
 	return *this;
 }
 
@@ -56,6 +57,7 @@ void VkUploadArena::destroy() noexcept {
 		device.unmapMemory(chunk.memory);
 		device.freeMemory(chunk.memory);
 	}
+
 	_chunks.clear();
 }
 
@@ -77,12 +79,13 @@ void VkUploadArena::addChunk(const u64 size_) {
 			break;
 		}
 	}
+
 	if (type == memoryProps.memoryTypeCount) {
 		device.destroyBuffer(buffer);
 		throw std::runtime_error("no host visible coherent memory type for the upload arena");
 	}
 
-	::vk::DeviceMemory memory {};
+	auto memory = ::vk::DeviceMemory {};
 	try {
 		memory = device.allocateMemory({ req.size, type });
 		device.bindBufferMemory(buffer, memory, 0uLL);
@@ -90,9 +93,11 @@ void VkUploadArena::addChunk(const u64 size_) {
 		_chunks.push_back(Chunk { buffer, memory, mapped, size_, 0uLL });
 	} catch (...) {
 		device.destroyBuffer(buffer);
+
 		if (memory) {
 			device.freeMemory(memory);
 		}
+
 		throw;
 	}
 }
@@ -122,5 +127,6 @@ void VkUploadArena::reset() noexcept {
 	for (auto& chunk : _chunks) {
 		chunk.used = 0uLL;
 	}
+
 	_current = 0uz;
 }

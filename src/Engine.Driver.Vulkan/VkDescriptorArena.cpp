@@ -44,21 +44,14 @@ ref<VkDescriptorArena> VkDescriptorArena::operator=(mref<this_type> other_) noex
 		_current = std::exchange(other_._current, 0uz);
 		_nextScale = other_._nextScale;
 	}
-	return *this;
-}
 
-void VkDescriptorArena::destroy() noexcept {
-	for (const auto pool : _pools) {
-		::vk::Device { _device }.destroyDescriptorPool(pool);
-	}
-	_pools.clear();
-	_maxSets.clear();
+	return *this;
 }
 
 void VkDescriptorArena::grow(const u32 minSets_) {
 	const auto maxSets = std::max(startSets * _nextScale, minSets_ == 0uL ? 0uL : std::bit_ceil(minSets_));
 	const auto count = maxSets * (startDescriptors / startSets);
-	const std::array<::vk::DescriptorPoolSize, 6> sizes {
+	const auto sizes = std::array<::vk::DescriptorPoolSize, 6> {
 		::vk::DescriptorPoolSize { ::vk::DescriptorType::eSampledImage, count },
 		::vk::DescriptorPoolSize { ::vk::DescriptorType::eSampler, count },
 		::vk::DescriptorPoolSize { ::vk::DescriptorType::eCombinedImageSampler, count },
@@ -79,6 +72,15 @@ void VkDescriptorArena::grow(const u32 minSets_) {
 	_nextScale = std::max(_nextScale * 2uL, maxSets / startSets * 2uL);
 }
 
+void VkDescriptorArena::destroy() noexcept {
+	for (const auto pool : _pools) {
+		::vk::Device { _device }.destroyDescriptorPool(pool);
+	}
+
+	_pools.clear();
+	_maxSets.clear();
+}
+
 void VkDescriptorArena::allocate(
 	std::span<const VkDescriptorSetLayout> layouts_,
 	std::span<VkDescriptorSet> out_
@@ -92,6 +94,7 @@ void VkDescriptorArena::allocate(
 		while (_maxSets[_current] < count && _current + 1uz < _pools.size()) {
 			++_current;
 		}
+
 		if (_maxSets[_current] < count) {
 			grow(count);
 			fresh = true;
@@ -106,6 +109,7 @@ void VkDescriptorArena::allocate(
 			std::addressof(info),
 			reinterpret_cast<::vk::DescriptorSet*>(out_.data())
 		);
+
 		if (result == ::vk::Result::eSuccess) {
 			return;
 		}
@@ -121,6 +125,7 @@ void VkDescriptorArena::allocate(
 		// Prefer a pool kept by reset() before creating a bigger one.
 		if (_current + 1uz < _pools.size()) {
 			++_current;
+
 		} else {
 			grow(count);
 			fresh = true;
@@ -132,6 +137,7 @@ void VkDescriptorArena::reset() {
 	for (const auto pool : _pools) {
 		::vk::Device { _device }.resetDescriptorPool(pool);
 	}
+
 	_current = 0uz;
 }
 

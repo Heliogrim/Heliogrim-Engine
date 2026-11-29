@@ -29,6 +29,7 @@ namespace hg::driver::vk {
 			u64 range;
 		};
 
+	private:
 		Vector<Entry> _entries;
 
 	public:

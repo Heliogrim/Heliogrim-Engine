@@ -32,12 +32,13 @@ namespace hg::driver::vk {
 
 	private:
 		VkDevice _device;
-		std::vector<VkDescriptorPool> _pools;
-		std::vector<u32> _maxSets;
+		Vector<VkDescriptorPool> _pools;
+		Vector<u32> _maxSets;
 		std::size_t _current = 0uz;
 		u32 _createFlags = 0uL;
 		u32 _nextScale = 1uL;
 
+	private:
 		void grow(const u32 minSets_);
 
 		void destroy() noexcept;

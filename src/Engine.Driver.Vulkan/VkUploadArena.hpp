@@ -46,12 +46,14 @@ namespace hg::driver::vk {
 			u64 used;
 		};
 
+	private:
 		VkDevice _device;
 		VkPhysicalDevice _physical;
 		u64 _minAlignment;
-		std::vector<Chunk> _chunks;
+		Vector<Chunk> _chunks;
 		std::size_t _current = 0uz;
 
+	private:
 		void destroy() noexcept;
 
 		void addChunk(const u64 size_);
