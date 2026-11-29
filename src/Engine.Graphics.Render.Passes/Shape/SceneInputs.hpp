@@ -18,7 +18,6 @@ namespace hg::engine::render::graph {
 		EffectRef material;
 	};
 
-	// shortcut: the caller fills this per frame until the v2 scene-view owner exists (Task 17), then it comes from the render scene
 	struct SceneInputs {
 		math::mat4 view;
 		math::mat4 projection;

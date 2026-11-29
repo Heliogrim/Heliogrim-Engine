@@ -44,7 +44,9 @@ SceneTargets hg::engine::render::graph::declareSceneTargets(ref<BlockBuilder> bu
 }
 
 ResourceHandle hg::engine::render::graph::importSceneInstances(ref<BlockBuilder> builder_, ref<const SceneInputs> inputs_) {
-	const auto bytes = static_cast<u64>(inputs_.instanceCount) * sizeof(math::mat4);
+	// a floor, not the count: declare runs before the first fill and the count must not key the compile; the import binds its whole buffer
+	std::ignore = inputs_;
+	const auto bytes = static_cast<u64>(sizeof(math::mat4));
 	return builder_.import(
 		"sceneInstances",
 		BufferDesc {

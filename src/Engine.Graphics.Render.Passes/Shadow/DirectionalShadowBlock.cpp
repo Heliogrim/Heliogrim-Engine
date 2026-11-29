@@ -49,8 +49,8 @@ ResourceHandle hg::engine::render::graph::importSceneShadows(ref<BlockBuilder> b
 DirectionalShadowBlock::DirectionalShadowBlock(EffectRef effect_, const nmpt<const SceneInputs> inputs_) :
 	_effect(std::move(effect_)),
 	_inputs(inputs_) {
-	if (_effect == nullptr || _inputs == nullptr || _inputs->instanceCount == 0uL) {
-		throw std::invalid_argument("DirectionalShadowBlock requires an effect and scene inputs with instances.");
+	if (_effect == nullptr || _inputs == nullptr) {
+		throw std::invalid_argument("DirectionalShadowBlock requires an effect and scene inputs.");
 	}
 }
 
