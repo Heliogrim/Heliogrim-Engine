@@ -18,6 +18,7 @@ import Engine.Diagnostics;
 import Engine.Graphics;
 import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Graphics.Render;
+import Engine.Graphics.Render.Command;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
 import Engine.Scheduler;
@@ -71,6 +72,7 @@ namespace hg::test::gpu {
 				while (holdCompile.load() && std::chrono::steady_clock::now() < deadline) {
 					std::this_thread::yield();
 				}
+
 				builder_.provides(feature("sceneView"));
 				const auto color = builder_.resource(
 					"sceneColor",
@@ -99,6 +101,7 @@ namespace hg::test::gpu {
 					);
 					builder_.pass<NoBody>("fillLut").kind(PassKind::eTransfer).writes(lut, Access::eTransferDst);
 				}
+
 				builder_.slot(slot("lighting")).contributes(color);
 				++declared;
 			}
@@ -135,6 +138,7 @@ namespace hg::test::gpu {
 				while (holdCompile.load() && std::chrono::steady_clock::now() < deadline) {
 					std::this_thread::yield();
 				}
+
 				builder_.provides(feature("sceneView"));
 				const auto color = builder_.resource(
 					"fxColor",
@@ -483,12 +487,15 @@ namespace hg::test::gpu {
 				if (not eventually(done, 1uL)) {
 					return false;
 				}
+
 				out_.push_back(result);
 				if (until_(result)) {
 					return true;
 				}
+
 				std::this_thread::yield();
 			}
+
 			return false;
 		}
 
@@ -654,6 +661,7 @@ namespace hg::test::gpu {
 		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 		u64 frame = 0uLL;
 		while (not render(1uLL, 64uL, frame++).rendered && std::chrono::steady_clock::now() < deadline) {}
+
 		ASSERT_TRUE(render(2uLL, 128uL, frame++).rendered);
 
 		const auto allocations = renderer.persistentAllocations();
@@ -921,6 +929,7 @@ namespace hg::test::gpu {
 				} else {
 					builder_.pass<CountBody>("keep").runs(policy).writes(out, Access::eStorageWrite);
 				}
+
 				builder_.slot(slot("lighting")).contributes(out);
 			}
 		};
@@ -1001,6 +1010,7 @@ namespace hg::test::gpu {
 
 		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 		while (not frame(1uLL).rendered && std::chrono::steady_clock::now() < deadline) {}
+
 		EXPECT_EQ(bodyRuns.load(), 1uL);
 
 		(void)frame(1uLL);
@@ -1093,6 +1103,7 @@ namespace hg::test::gpu {
 
 		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 		while (not frame(1uLL).rendered && std::chrono::steady_clock::now() < deadline) {}
+
 		(void)frame(2uLL);
 		const auto before = renderer.persistentLive();
 		// identity 1 was not acquired for more than the delay: it leaves the live set once the timeline reached its release
@@ -1130,6 +1141,7 @@ namespace hg::test::gpu {
 
 		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 		while (not render(0uL).rendered && std::chrono::steady_clock::now() < deadline) {}
+
 		ASSERT_TRUE(render(1uL).rendered);
 		ASSERT_TRUE(render(0uL).rendered);
 
@@ -1170,6 +1182,7 @@ namespace hg::test::gpu {
 
 		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 		while (not render("fog", 0uL).rendered && std::chrono::steady_clock::now() < deadline) {}
+
 		leftRuns = 0uL;
 		rightRuns = 0uL;
 
@@ -1269,10 +1282,97 @@ namespace hg::test::gpu {
 				if (calls++ == 0uL) {
 					throw std::runtime_error { "frame failed" };
 				}
+
 				return true;
 			}
 
 			void release(u64) override {}
+		};
+
+		/** Keeps the request a frame received, so a test can check what the target handed over. */
+		class RecordingDriver final :
+			public engine::render::FrameDriver {
+		public:
+			std::atomic<u32> calls { 0uL };
+			engine::render::FrameRequest last {};
+
+			bool frame(ref<engine::render::FrameRequest> request_) override {
+				++calls;
+				last = request_;
+				return true;
+			}
+
+			void release(u64) override {}
+		};
+
+		/** Two device images without a surface; acquire hands them out in turn and counts the presents. */
+		class FakeSwapchain final :
+			public engine::graphics::Swapchain {
+		public:
+			bool acquirable = true;
+			/* waits the present semaphores like a real present does; only a driver that signals them may set it */
+			bool consumes = false;
+			u32 acquires = 0uL;
+			u32 presents = 0uL;
+			Vector<vk::Semaphore> lastWaits {};
+			Vector<u64> waitCounts {};
+
+			explicit FakeSwapchain(ref<const sptr<engine::graphics::Device>> device_) {
+				_device = device_;
+				_format = engine::graphics::TextureFormat::eR8G8B8A8Unorm;
+				_extent = math::uivec2 { 8uL, 8uL };
+				const auto* const factory = engine::graphics::TextureFactory::get();
+				for (u32 i = 0uL; i < 2uL; ++i) {
+					auto texture = factory->build(
+						{
+							math::uivec3 { 8uL, 8uL, 1uL }, _format, 1uL, engine::graphics::TextureType::e2d,
+							vk::ImageAspectFlagBits::eColor, vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferSrc,
+							vk::MemoryPropertyFlagBits::eDeviceLocal, vk::SharingMode::eExclusive
+						}
+					);
+					factory->buildView(texture, { .layers = { 0L, 1L }, .type = engine::graphics::TextureType::e2d, .mipLevels = { 0L, 1L } });
+					_images.push_back({ .image = make_smr<engine::graphics::Texture>(std::move(texture)) });
+				}
+			}
+
+			void destroy() override {}
+
+			[[nodiscard]] s64 imageCount() const noexcept override {
+				return static_cast<s64>(_images.size());
+			}
+
+			bool acquireNext(ref<s64> idx_, ref<smr<engine::graphics::Texture>> image_, ref<vk::Semaphore> signal_) override {
+				if (not acquirable) {
+					return false;
+				}
+
+				idx_ = static_cast<s64>(acquires++ % 2uL);
+				image_ = _images[static_cast<u64>(idx_)].image;
+				signal_ = nullptr;
+				return true;
+			}
+
+			vk::Result presentNext(u64) override {
+				++presents;
+				return vk::Result::eSuccess;
+			}
+
+			vk::Result presentNext(u64, ref<const Vector<vk::Semaphore>> waits_) override {
+				++presents;
+				lastWaits = waits_;
+				waitCounts.push_back(waits_.size());
+				if (consumes && not waits_.empty()) {
+					FrameSync sync { .waits = waits_, .waitStages = {}, .signals = {} };
+					concurrent::SpinLock submit { _device->graphicsQueue()->submitMutex() };
+					driver::vk::submit2(_device->graphicsQueue()->vkQueue(), {}, sync.waitInfos(), sync.signalInfos());
+				}
+
+				return vk::Result::eSuccess;
+			}
+
+			bool consumeNext(ref<smr<engine::graphics::Texture>>, ref<vk::Semaphore>, ref<Vector<vk::Semaphore>>) override {
+				return false;
+			}
 		};
 	}
 
@@ -1280,6 +1380,9 @@ namespace hg::test::gpu {
 		auto driver = make_smr<ThrowingDriver>();
 		const auto* raw = driver.get();
 		engine::graphics::RenderTarget target { device(), std::move(driver) };
+		auto swapchain = make_smr<FakeSwapchain>(device());
+		const auto* chain = swapchain.get();
+		ASSERT_TRUE(target.transitionToTarget(std::move(swapchain)).has_value());
 
 		std::atomic<u32> done { 0uL };
 		bool thrown = false;
@@ -1287,11 +1390,12 @@ namespace hg::test::gpu {
 		onFiber(
 			[&] {
 				try {
-					(void)target.drive(0uLL, math::uivec2 { 8uL, 8uL });
+					(void)target.drive(0uLL);
 				} catch (const std::runtime_error&) {
 					thrown = true;
 				}
-				second = target.drive(1uLL, math::uivec2 { 8uL, 8uL });
+
+				second = target.drive(1uLL);
 				++done;
 			}
 		);
@@ -1299,5 +1403,194 @@ namespace hg::test::gpu {
 		EXPECT_TRUE(thrown);
 		EXPECT_TRUE(second);
 		EXPECT_EQ(raw->calls.load(), 2uL);
+		// the throwing frame still presents its image
+		EXPECT_EQ(chain->presents, 2uL);
+	}
+
+	namespace {
+		/** Clears the imported `target` to (0, 1, 0, 1) over the fake swapchain's 8x8. */
+		class ClearTargetBody final :
+			public PassBody {
+		public:
+			explicit ClearTargetBody(const ResourceHandle image_) :
+				image(image_) {}
+
+			ResourceHandle image;
+
+			void record(ref<PassContext> context_) override {
+				::hg::engine::render::cmd::RenderingInfo info {};
+				info.colors.push_back(
+					::hg::engine::render::cmd::RenderingAttachment {
+						whole(image),
+						vk::ImageLayout::eColorAttachmentOptimal,
+						vk::AttachmentLoadOp::eClear,
+						vk::AttachmentStoreOp::eStore,
+						vk::ClearValue { vk::ClearColorValue { std::array { 0.F, 1.F, 0.F, 1.F } } }
+					}
+				);
+				info.area = vk::Rect2D { { 0L, 0L }, { 8uL, 8uL } };
+				context_.beginRendering(std::move(info));
+				context_.commands().endRendering();
+			}
+		};
+
+		/** One pass writing the imported swapchain image, which rests sampled like a viewport image. */
+		class ClearTargetBlock final :
+			public EffectBlock {
+		public:
+			[[nodiscard]] StringView name() const noexcept override {
+				return "clear-target";
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				builder_.provides(feature("sceneView"));
+				const auto target = builder_.import(
+					"target",
+					ImageDesc {
+						.format = vk::Format::eR8G8B8A8Unorm,
+						.extent = ExtentRule { .mode = ExtentRule::Mode::eTargetRelative, .fixed = {}, .scale = 1.F },
+						.layers = 1uL,
+						.mips = 1uL,
+						.samples = vk::SampleCountFlagBits::e1,
+						.clear = None,
+						.cube = false
+					},
+					RestingState { vk::ImageLayout::eShaderReadOnlyOptimal, Access::eSampled }
+				);
+				builder_.pass("clearTarget", [target] { return makeBody<ClearTargetBody>(target); })
+				        .kind(PassKind::eGraphics)
+				        .writes(target, Access::eColorWrite);
+				builder_.slot(slot("lighting")).contributes(target);
+			}
+		};
+	}
+
+	TEST_F(GraphRendererGpu, DriveAcquiresRendersAndPresents) {
+		BlockRegistry clearRegistry {};
+		ASSERT_TRUE(clearRegistry.add(make_uptr<ClearTargetBlock>()).has_value());
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, clearRegistry, GraphPolicy {}, device(), *_scheduler, source };
+
+		engine::graphics::RenderTarget target { device(), make_smr<GraphFrameDriver>(device(), renderer, features, Settings {}) };
+		auto swapchain = make_smr<FakeSwapchain>(device());
+		auto* chain = swapchain.get();
+		chain->consumes = true;
+		const auto image = chain->at(0uLL)->buffer().image();
+
+		// a swapchain hands its images over at their resting layout; the graph imports them from there
+		const auto range = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, 1uL, 0uL, 1uL };
+		{
+			auto pool = engine::graphics::CommandPool { device()->graphicsQueue() };
+			pool.setup();
+			auto cmd = pool.make();
+			cmd.begin();
+			for (const auto entry : { image, chain->at(1uLL)->buffer().image() }) {
+				const auto rest = vk::ImageMemoryBarrier2 {
+					vk::PipelineStageFlagBits2::eNone, vk::AccessFlagBits2::eNone, vk::PipelineStageFlagBits2::eAllCommands,
+					vk::AccessFlagBits2::eShaderRead, vk::ImageLayout::eUndefined, vk::ImageLayout::eShaderReadOnlyOptimal,
+					vk::QueueFamilyIgnored, vk::QueueFamilyIgnored, entry, range
+				};
+				cmd.vkCommandBuffer().pipelineBarrier2(vk::DependencyInfo { {}, 0uL, nullptr, 0uL, nullptr, 1uL, &rest });
+			}
+
+			cmd.end();
+			cmd.submitWait();
+			device()->graphicsQueue()->vkQueue().waitIdle();
+			cmd.release();
+			pool.destroy();
+		}
+
+		ASSERT_TRUE(target.transitionToTarget(std::move(swapchain)).has_value());
+
+		const auto driveOnce = [&] {
+			std::atomic<u32> done { 0uL };
+			bool rendered = false;
+			onFiber(
+				[&] {
+					rendered = target.drive(target.nextFrame());
+					++done;
+				}
+			);
+			EXPECT_TRUE(eventually(done, 1uL));
+			return rendered;
+		};
+
+		// the first frames only compile
+		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+		bool warm = false;
+		while (not warm && std::chrono::steady_clock::now() < deadline) {
+			warm = driveOnce();
+		}
+		ASSERT_TRUE(warm);
+
+		const auto acquired = chain->acquires;
+		const auto presented = chain->presents;
+		for (auto i = 0; i < 3; ++i) {
+			EXPECT_TRUE(driveOnce());
+		}
+		EXPECT_EQ(chain->acquires - acquired, 3uL);
+		ASSERT_EQ(chain->presents - presented, 3uL);
+		for (const auto count : chain->waitCounts) {
+			EXPECT_EQ(count, 1uLL);
+		}
+
+		device()->vkDevice().waitIdle();
+		HostBuffer readback { device(), 8uLL * 8uLL * 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+		auto pool = engine::graphics::CommandPool { device()->graphicsQueue() };
+		pool.setup();
+		auto cmd = pool.make();
+		cmd.begin();
+		const auto barrier = vk::ImageMemoryBarrier2 {
+			vk::PipelineStageFlagBits2::eAllCommands, vk::AccessFlagBits2::eShaderRead, vk::PipelineStageFlagBits2::eAllCommands,
+			vk::AccessFlagBits2::eTransferRead, vk::ImageLayout::eShaderReadOnlyOptimal, vk::ImageLayout::eTransferSrcOptimal,
+			vk::QueueFamilyIgnored, vk::QueueFamilyIgnored, image, range
+		};
+		cmd.vkCommandBuffer().pipelineBarrier2(vk::DependencyInfo { {}, 0uL, nullptr, 0uL, nullptr, 1uL, &barrier });
+		const auto region = vk::BufferImageCopy {
+			0uLL, 0uL, 0uL, vk::ImageSubresourceLayers { vk::ImageAspectFlagBits::eColor, 0uL, 0uL, 1uL }, vk::Offset3D {}, vk::Extent3D { 8uL, 8uL, 1uL }
+		};
+		cmd.vkCommandBuffer().copyImageToBuffer(image, vk::ImageLayout::eTransferSrcOptimal, vk::Buffer { readback.buffer.buffer }, 1uL, &region);
+		const auto back = vk::ImageMemoryBarrier2 {
+			vk::PipelineStageFlagBits2::eAllCommands, vk::AccessFlagBits2::eTransferRead, vk::PipelineStageFlagBits2::eAllCommands,
+			vk::AccessFlagBits2::eShaderRead, vk::ImageLayout::eTransferSrcOptimal, vk::ImageLayout::eShaderReadOnlyOptimal,
+			vk::QueueFamilyIgnored, vk::QueueFamilyIgnored, image, range
+		};
+		cmd.vkCommandBuffer().pipelineBarrier2(vk::DependencyInfo { {}, 0uL, nullptr, 0uL, nullptr, 1uL, &back });
+		cmd.end();
+		cmd.submitWait();
+		device()->graphicsQueue()->vkQueue().waitIdle();
+		cmd.release();
+		pool.destroy();
+
+		// R8G8B8A8 (0, 255, 0, 255), little endian
+		for (const auto word : readback.words()) {
+			ASSERT_EQ(word, 0xFF00FF00uL);
+		}
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	TEST_F(GraphRendererGpu, DriveReturnsFalseWithoutImage) {
+		auto driver = make_smr<RecordingDriver>();
+		const auto* raw = driver.get();
+		engine::graphics::RenderTarget target { device(), std::move(driver) };
+		auto swapchain = make_smr<FakeSwapchain>(device());
+		auto* chain = swapchain.get();
+		chain->acquirable = false;
+		ASSERT_TRUE(target.transitionToTarget(std::move(swapchain)).has_value());
+
+		std::atomic<u32> done { 0uL };
+		bool first = true;
+		bool retried = true;
+		onFiber(
+			[&] {
+				first = target.drive(0uLL);
+				retried = target.drive(1uLL);
+				++done;
+			}
+		);
+		ASSERT_TRUE(eventually(done, 1uL));
+		EXPECT_FALSE(first);
+		EXPECT_FALSE(retried);
+		EXPECT_EQ(raw->calls.load(), 0uL);
+		EXPECT_EQ(chain->presents, 0uL);
 	}
 }

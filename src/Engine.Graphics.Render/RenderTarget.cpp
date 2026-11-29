@@ -2,6 +2,7 @@
 
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Graphics.Render/RenderPass.hpp>
+#include <Engine.Graphics/API/VkTranslate.hpp>
 
 import Engine.Common;
 import Engine.Graphics;
@@ -31,6 +32,9 @@ RenderTarget::RenderTarget(mref<sptr<Device>> device_, const nmpt<const render::
 	_renderer(renderer_),
 	_driver(nullptr),
 	_driving(),
+	_presentSignals(),
+	_swapchainSerial(0uLL),
+	_frames(0uLL),
 	_sceneView(),
 	_renderPasses(),
 	_previousSceneView(),
@@ -67,24 +71,87 @@ RenderTarget::~RenderTarget() {
 			IM_CORE_ERROR("Failed to release the frame driver of a render target: unknown exception");
 		}
 	}
+	if (not _presentSignals.empty() || not _retiredSignals.empty()) {
+		// a present may still wait on them
+		_device->vkDevice().waitIdle();
+		for (const auto semaphore : _presentSignals) {
+			_device->vkDevice().destroySemaphore(semaphore);
+		}
+		for (const auto semaphore : _retiredSignals) {
+			_device->vkDevice().destroySemaphore(semaphore);
+		}
+	}
 }
 
-bool RenderTarget::drive(const u64 frame_, const math::uivec2 extent_) {
+bool RenderTarget::drive(const u64 frame_) {
 
-	if (not _driver || _driving.test_and_set(std::memory_order::acquire)) {
+	if (not _driver || not _swapchain || _driving.test_and_set(std::memory_order::acquire)) {
 		return false;
 	}
 
 	try {
-		// shortcut: no swapchain image yet, the request carries only key and extent; 17.2 step 2 acquires and presents
-		auto request = FrameRequest { .targetKey = reinterpret_cast<u64>(this), .extent = extent_, .frame = frame_ };
-		const auto rendered = _driver->frame(request);
+		s64 idx = -1LL;
+		smr<Texture> image {};
+		vk::Semaphore acquired {};
+		if (not _swapchain->acquireNext(idx, image, acquired)) {
+			_driving.clear(std::memory_order::release);
+			return false;
+		}
+
+		::hg::assertd(_swapchain->imageCount() <= (1LL << targetIdentityIndexBits));
+		if (_presentSignalsSerial != _swapchainSerial) {
+			_retiredSignals.append_range(_presentSignals);
+			_presentSignals.clear();
+			_presentSignalsSerial = _swapchainSerial;
+		}
+
+		while (std::cmp_less(_presentSignals.size(), _swapchain->imageCount())) {
+			_presentSignals.push_back(_device->vkDevice().createSemaphore(vk::SemaphoreCreateInfo {}));
+		}
+
+		auto request = FrameRequest {
+			.targetKey = reinterpret_cast<u64>(this),
+			.extent = _swapchain->extent(),
+			.frame = frame_,
+			.targetImage = image->buffer().image(),
+			.targetView = image->vkView(),
+			.targetFormat = api::vkTranslateFormat(image->format()),
+			.targetLayout = _surface ? vk::ImageLayout::ePresentSrcKHR : vk::ImageLayout::eShaderReadOnlyOptimal,
+			.targetIdentity = (_swapchainSerial << targetIdentityIndexBits) | static_cast<u64>(idx),
+			.sceneView = _sceneView.get(),
+			.waits = {},
+			.signals = { _presentSignals[static_cast<u64>(idx)] }
+		};
+		if (acquired) {
+			request.waits.push_back(acquired);
+		}
+		const auto presentWaits = request.signals;
+
+		bool rendered = false;
+		try {
+			rendered = _driver->frame(request);
+		} catch (...) {
+			// the driver consumes the request sync on every path; an unpresented image would stall a later acquire
+			(void)_swapchain->presentNext(static_cast<u64>(idx), presentWaits);
+			throw;
+		}
+		const auto presented = _swapchain->presentNext(static_cast<u64>(idx), presentWaits);
+
 		_driving.clear(std::memory_order::release);
-		return rendered;
+		// shortcut: an out-of-date or suboptimal swapchain only returns false, driven targets have no resize path yet; recreate here once the surface owner reacts
+		return rendered && presented == vk::Result::eSuccess;
 	} catch (...) {
 		_driving.clear(std::memory_order::release);
 		throw;
 	}
+}
+
+bool RenderTarget::driven() const noexcept {
+	return _driver != nullptr;
+}
+
+u64 RenderTarget::nextFrame() noexcept {
+	return _frames.fetch_add(1uLL, std::memory_order::relaxed);
 }
 
 void RenderTarget::tidy() {
@@ -213,6 +280,10 @@ Result<TransitionResult, std::runtime_error> RenderTarget::transitionToTarget(
 	/**/
 
 	_surface = nullptr;
+	if (_driver) {
+		// frames of the old swapchain may still read its images; the transition destroys them
+		_device->vkDevice().waitIdle();
+	}
 	auto nextSwapchain = transitionFn_(::hg::move(_swapchain));
 	::hg::assertd(static_cast<bool>(nextSwapchain));
 
@@ -236,6 +307,7 @@ Result<TransitionResult, std::runtime_error> RenderTarget::transitionToTarget(
 	/**/
 
 	_swapchain = std::move(nextSwapchain);
+	++_swapchainSerial;
 	_surface = std::addressof(surface_);
 
 	return TransitionResult { _swapchain };
@@ -271,6 +343,7 @@ Result<TransitionResult, std::runtime_error> RenderTarget::transitionToTarget(mr
 		}
 
 		_swapchain = std::move(nextSwapchain_);
+		++_swapchainSerial;
 		_surface = nullptr;
 
 		return TransitionResult { _swapchain };
@@ -285,6 +358,7 @@ Result<TransitionResult, std::runtime_error> RenderTarget::transitionToTarget(mr
 	/**/
 
 	_swapchain = std::move(nextSwapchain_);
+	++_swapchainSerial;
 	_surface = nullptr;
 
 	return TransitionResult { _swapchain };
@@ -309,7 +383,7 @@ void RenderTarget::flipRenderSync() {
 }
 
 bool RenderTarget::ready() const noexcept {
-	return _device && _renderer && _swapchain && !_renderPasses.empty();
+	return _device && _swapchain && (_driver || (_renderer && not _renderPasses.empty()));
 }
 
 bool RenderTarget::active() const noexcept {
