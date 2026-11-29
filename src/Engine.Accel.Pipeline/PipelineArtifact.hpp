@@ -68,7 +68,8 @@ namespace hg::engine::accel {
 
 	/**
 	 * The vertex-stage inputs `linkVk` turns into attributes: every forward input, implicit ones too (they get a
-	 * location and a `VkBindLocation` in `lowerToIntermediate`, or the lowering fails without a vertex offset).
+	 * location in the layout and an offset and format in `ResolvedPipeline::vertexOffsets`, or the lowering fails
+	 * without a vertex offset).
 	 */
 	[[nodiscard]] constexpr bool isVertexAttribute(ref<const lang::ir::InterfaceEntry> e_) noexcept {
 		return e_.mode == lang::ir::BindMode::eForward && e_.input;

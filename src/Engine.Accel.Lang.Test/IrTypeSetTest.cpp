@@ -194,13 +194,9 @@ namespace AccelLang {
 			auto res = lowerToIntermediate(mod, layoutOf(mod), Tier::eDev);
 			ASSERT_TRUE(res.has_value()) << source;
 
-			const StringView id { "x" };
-			const auto symbol = std::ranges::find_if(
-				res->rep.symbolTable,
-				[&](const auto& s_) { return s_->symbolId == SymbolId::from(id); }
-			);
-			ASSERT_NE(symbol, res->rep.symbolTable.end()) << source;
-			const auto& type = (*symbol)->var.data->type;
+			const auto entry = std::ranges::find(res->interface.entries, StringView { "x" }, &InterfaceEntry::id);
+			ASSERT_NE(entry, res->interface.entries.end()) << source;
+			const auto type = legacyType(mod.types, entry->type);
 
 			EXPECT_EQ(type.category, TypeCategory::eScalar) << source;
 			seen.insert(static_cast<u8>(type.scalarType));

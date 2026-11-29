@@ -320,26 +320,19 @@ std::expected<Vector<smr<StageDerivat>>, Diagnostics> hg::engine::accel::compose
 			}
 
 			Vector<Intermediate> lowered {};
+			Vector<Vector<std::tuple<String, u32, s32>>> stageOffsets {};
 			lowered.reserve(resolved.size());
+			stageOffsets.reserve(resolved.size());
 			for (size_t idx = 0uLL; idx < resolved.size(); ++idx) {
 				(*layouts)[idx].specConstants = std::move((*specs)[idx]);
 
+				auto& offsets = stageOffsets.emplace_back(vertexOffsetsOf(*stages_[idx]));
 				DenseMap<String, u32> vertexOffsets {};
-				DenseMap<String, s32> vertexFormats {};
-				for (const auto& [id, offset, format] : vertexOffsetsOf(*stages_[idx])) {
+				for (const auto& [id, offset, format] : offsets) {
 					vertexOffsets.insert_or_assign(id, offset);
-					if (format >= 0L) {
-						vertexFormats.insert_or_assign(id, format);
-					}
 				}
 
-				auto stage = lowerToIntermediate(
-					resolved[idx]->mod,
-					(*layouts)[idx],
-					tier_,
-					vertexOffsets,
-					vertexFormats
-				);
+				auto stage = lowerToIntermediate(resolved[idx]->mod, (*layouts)[idx], tier_, vertexOffsets);
 				if (not stage.has_value()) {
 					failure = std::move(stage).error();
 					return {};
@@ -348,7 +341,7 @@ std::expected<Vector<smr<StageDerivat>>, Diagnostics> hg::engine::accel::compose
 			}
 
 			return make_smr<const ResolvedPipeline>(
-				new ResolvedPipeline { resolved, std::move(layouts).value(), std::move(lowered) }
+				new ResolvedPipeline { resolved, std::move(layouts).value(), std::move(lowered), std::move(stageOffsets) }
 			);
 		}
 	);
@@ -480,50 +473,40 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 		}
 	}
 
-	/* shortcut: reads lowered rep, W14.2 replaces it with the ir-type version */
 	const auto vertexAt = std::ranges::find(flags_, StageFlagBits::eVertex);
 	if (vertexAt != flags_.end()) {
 		const auto vertexIdx = static_cast<size_t>(vertexAt - flags_.begin());
-		const auto& vertex = pipeline_.lowered[vertexIdx];
+		const auto& stage = *pipeline_.stages[vertexIdx];
+		const auto& locations = pipeline_.layouts[vertexIdx].inputLocations;
+		const auto& offsets = pipeline_.vertexOffsets[vertexIdx];
 		for (const auto& entry : artifact.interfaces[vertexIdx].entries) {
 			if (not isVertexAttribute(entry)) {
 				continue;
 			}
 
-			const Variable* var = nullptr;
-			const VkBindLocationAnnotation* location = nullptr;
-			for (const auto& candidate : vertex.rep.globalScope.inbound) {
-				const SymbolIdAnnotation* id = nullptr;
-				const VkBindLocationAnnotation* first = nullptr;
-				for (auto* cur = candidate->annotation.get(); cur != nullptr; cur = cur->next.get()) {
-					if (cur->type == AnnotationType::eSymbolId) {
-						id = static_cast<const SymbolIdAnnotation*>(cur);
-
-					} else if (cur->type == AnnotationType::eVkBindLocation && first == nullptr) {
-						first = static_cast<const VkBindLocationAnnotation*>(cur);
-					}
+			// the layout numbers forward inputs in interface order
+			size_t index = 0uz;
+			const InterfaceEntry* source = nullptr;
+			for (const auto& candidate : stage.interfaceEntries) {
+				if (candidate.mode != BindMode::eForward || not candidate.input) {
+					continue;
 				}
 
-				if (id != nullptr && first != nullptr && id->symbolId == entry.id) {
-					var = candidate.get();
-					location = first;
+				if (candidate.id == entry.id) {
+					source = &candidate;
 					break;
 				}
+				++index;
 			}
 
-			if (var != nullptr && location->vkSet != -1L) {
-				return std::unexpected(
-					fail(codes::asl("internal-inconsistent-pipeline"), "vertex input '" + entry.id + "' carries a descriptor set")
-				);
-			}
-
-			if (var == nullptr || location->vkLocation < 0L || location->vkOffset < 0L) {
+			const auto offset = std::ranges::find(offsets, entry.id, [](const auto& o_) -> ref<const String> { return std::get<0>(o_); });
+			if (source == nullptr || index >= locations.size() || offset == offsets.end()) {
 				return std::unexpected(
 					fail(codes::asl("missing-vertex-offset"), "vertex input '" + entry.id + "' has no vertex location")
 				);
 			}
 
-			const auto format = vertexFormatOf(var->type.scalarType, location->vkFormat);
+			const auto format = vertexFormatOf(legacyType(stage.mod.types, source->type).scalarType, std::get<2>(*offset));
 			if (format == vk::Format::eUndefined) {
 				return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "vertex input '" + entry.id + "' has no vertex format"));
 			}
@@ -531,8 +514,8 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 			artifact.vertexInput.attributes.emplace_back(
 				VertexAttributeRecord {
 					entry.id,
-					static_cast<u32>(location->vkLocation),
-					static_cast<u32>(location->vkOffset),
+					locations[index],
+					std::get<1>(*offset),
 					static_cast<u32>(format)
 				}
 			);
