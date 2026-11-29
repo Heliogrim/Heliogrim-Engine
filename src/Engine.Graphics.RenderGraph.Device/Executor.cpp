@@ -22,39 +22,54 @@ namespace {
 		ref<const FrameState> _state;
 		ptr<const ExternalFn> _external;
 
+	private:
 		[[nodiscard]] DeviceResource find(const ResourceHandle handle_) const {
 			auto found = _state.resource(handle_);
-			if (not found.has_value() && _external != nullptr && *_external) { found = (*_external)(handle_); }
+			if (not found.has_value() && _external != nullptr && *_external) {
+				found = (*_external)(handle_);
+			}
+
 			if (not found.has_value()) {
 				throw std::runtime_error(std::format("Graph resource {} is not backed this frame.", handle_.index));
 			}
+
 			return *found;
 		}
 
 	public:
 		[[nodiscard]] VkImage image(const ResourceHandle handle_) const override {
 			const auto found = find(handle_);
-			if (not found.image) { throw std::runtime_error(std::format("Graph resource {} is not an image.", handle_.index)); }
+			if (not found.image) {
+				throw std::runtime_error(std::format("Graph resource {} is not an image.", handle_.index));
+			}
+
 			return static_cast<VkImage>(found.image);
 		}
 
 		[[nodiscard]] VkImageView view(ref<const ResourceView> view_) const override {
 			const auto found = find(view_.handle);
 			const auto view = found.views != nullptr ? found.views->get(view_) : vk::ImageView {};
-			if (not view) { throw std::runtime_error(std::format("Graph resource {} has no image view.", view_.handle.index)); }
+			if (not view) {
+				throw std::runtime_error(std::format("Graph resource {} has no image view.", view_.handle.index));
+			}
+
 			return static_cast<VkImageView>(view);
 		}
 
 		[[nodiscard]] vk::Format format(const ResourceHandle handle_) const override {
 			const auto found = find(handle_);
-			if (found.views == nullptr) { throw std::runtime_error(std::format("Graph resource {} has no image view.", handle_.index)); }
+			if (found.views == nullptr) {
+				throw std::runtime_error(std::format("Graph resource {} has no image view.", handle_.index));
+			}
 
 			return found.views->format();
 		}
 
 		[[nodiscard]] vk::Extent3D extent(const ResourceHandle handle_) const override {
 			const auto found = find(handle_);
-			if (found.views == nullptr) { throw std::runtime_error(std::format("Graph resource {} has no image view.", handle_.index)); }
+			if (found.views == nullptr) {
+				throw std::runtime_error(std::format("Graph resource {} has no image view.", handle_.index));
+			}
 
 			return found.views->extent();
 		}
@@ -65,10 +80,14 @@ namespace {
 
 		[[nodiscard]] VkBuffer buffer(const ResourceHandle handle_) const override {
 			const auto found = find(handle_);
-			if (not found.buffer) { throw std::runtime_error(std::format("Graph resource {} is not a buffer.", handle_.index)); }
+			if (not found.buffer) {
+				throw std::runtime_error(std::format("Graph resource {} is not a buffer.", handle_.index));
+			}
+
 			return static_cast<VkBuffer>(found.buffer);
 		}
 	};
+
 	[[nodiscard]] vk::ImageSubresourceRange rangeOf(ref<const ResourceView> view_) noexcept;
 
 	/** Handles that resolve to nothing (not backed this frame) are skipped. */
@@ -97,6 +116,14 @@ Executor::Executor(
 	assert(_translator != nullptr);
 }
 
+Executor::~Executor() {
+	for (auto& [key, list] : _buffers) {
+		for (auto& buffer : list->all) {
+			buffer.release();
+		}
+	}
+}
+
 void Executor::recordInto(
 	ref<const engine::render::cmd::RenderCommandBuffer> commands_,
 	ref<engine::accel::AccelCommandBuffer> cmd_,
@@ -105,32 +132,30 @@ void Executor::recordInto(
 	ref<const driver::vk::VkGraphResolver> resolver_,
 	const StringView passName_
 ) {
-	BufferList* list;
-	{
+	ptr<BufferList> list; {
 		concurrent::SpinLock guard { _lock };
-		list = &_buffers[std::make_pair(slot_, thread_)];
+		auto& entry = _buffers[std::make_pair(slot_, thread_)];
+		if (entry == nullptr) {
+			entry = make_uptr<BufferList>();
+		}
+
+		list = entry.get();
 	}
+
 	/* arenas are owned by the (slot, worker) list: only that worker touches them while recording */
 	if (list->desc == nullptr) {
 		list->desc = std::make_unique<driver::vk::VkDescriptorArena>(_device->vkDevice());
 		list->upload = std::make_unique<driver::vk::VkUploadArena>(_device->vkPhysicalDevice(), _device->vkDevice());
 	}
+
 	auto target = driver::vk::VkTarget { cmd_, resolver_, *list->desc, *list->upload, *_device };
 	target.passName = passName_;
 	_translator->record(&commands_, target);
 }
 
-Executor::~Executor() {
-	for (auto& [key, list] : _buffers) {
-		for (auto& buffer : list.all) {
-			buffer.release();
-		}
-	}
-}
-
 Vector<vk::SemaphoreSubmitInfo> FrameSync::waitInfos() const {
 	assert(waitStages.empty() || waitStages.size() == waits.size());
-	Vector<vk::SemaphoreSubmitInfo> infos {};
+	auto infos = Vector<vk::SemaphoreSubmitInfo> {};
 	for (auto at = 0uz; at < waits.size(); ++at) {
 		infos.emplace_back(waits[at], 0uLL, waitStages.empty() ? vk::PipelineStageFlagBits2::eColorAttachmentOutput : waitStages[at]);
 	}
@@ -139,7 +164,7 @@ Vector<vk::SemaphoreSubmitInfo> FrameSync::waitInfos() const {
 }
 
 Vector<vk::SemaphoreSubmitInfo> FrameSync::signalInfos(Opt<vk::SemaphoreSubmitInfo> head_) const {
-	Vector<vk::SemaphoreSubmitInfo> infos {};
+	auto infos = Vector<vk::SemaphoreSubmitInfo> {};
 	if (head_.has_value()) {
 		infos.push_back(*head_);
 	}
@@ -174,23 +199,28 @@ u64 Executor::execute(
 	assert(bodies_.size() == passes.size());
 	assert(pipelines_.empty() || pipelines_.size() == passes.size());
 
-	SlotState* slot;
-	{
+	ptr<SlotState> slot; {
 		concurrent::SpinLock guard { _lock };
-		slot = &_slots[slot_];
+		auto& entry = _slots[slot_];
+		if (entry == nullptr) {
+			entry = make_uptr<SlotState>();
+		}
+
+		slot = entry.get();
 	}
+
 	if (slot->pending) {
 		throw std::logic_error("Executor::execute on a slot that was not retired.");
 	}
 
-	Vector<bool> active(count, true);
-	Vector<Vector<const BarrierSet*>> before(count + 1uL);
-	Vector<Vector<const BarrierSet*>> after(count);
+	auto active = Vector<bool>(count, true);
+	auto before = Vector<Vector<ptr<const BarrierSet>>>(count + 1uL);
+	auto after = Vector<Vector<ptr<const BarrierSet>>>(count);
 
 	// Tables are ordered outer before inner: reachable by containment, only deselected branches of reachable tables deactivate passes.
-	Vector<bool> reachable(tables.size(), false);
-	Vector<Vector<u32>> children(tables.size());
-	Vector<u32> roots {};
+	auto reachable = Vector<bool>(tables.size(), false);
+	auto children = Vector<Vector<u32>>(tables.size());
+	auto roots = Vector<u32> {};
 	for (u32 s = 0uL; s < tables.size(); ++s) {
 		const auto& table = tables[s];
 		const auto picked = selection_[s];
@@ -208,6 +238,7 @@ u64 Executor::execute(
 			roots.push_back(s);
 			reachable[s] = true;
 		}
+
 		if (not reachable[s]) {
 			continue;
 		}
@@ -216,6 +247,7 @@ u64 Executor::execute(
 			if (b == picked) {
 				continue;
 			}
+
 			const auto& branch = table.branchPasses[b];
 			for (u32 p = branch.first; p < branch.first + branch.count; ++p) {
 				active[p] = false;
@@ -226,18 +258,19 @@ u64 Executor::execute(
 	// One exit per reachable table, anchored to its span; children before their parent so an inner exit lands before the outer one.
 	// A slot key orders the emit points in time: before[n] is 2n, after[p] is 2p + 1. A parent anchors no earlier than its latest child.
 	const auto anchor = [&](const auto& self_, const u32 s_) -> s64 {
-		s64 latest = -1;
+		auto latest = s64 { -1 };
 		for (const auto child : children[s_]) {
 			latest = std::max(latest, self_(self_, child));
 		}
+
 		if (not reachable[s_]) {
 			return -1;
 		}
 
 		const auto& table = tables[s_];
-		u32 lo = table.branchPasses.front().first;
-		u32 hi = lo;
-		bool any = false;
+		auto lo = table.branchPasses.front().first;
+		auto hi = lo;
+		auto any = false;
 		for (const auto& branch : table.branchPasses) {
 			if (branch.count != 0uL) {
 				lo = any ? std::min(lo, branch.first) : branch.first;
@@ -245,25 +278,29 @@ u64 Executor::execute(
 			}
 			hi = std::max(hi, branch.first + branch.count);
 		}
+
 		if (not any) {
 			lo = hi;
 		}
 
 		const auto* exit = &table.branchExit[selection_[s_]];
-		s64 key = -1;
+		auto key = s64 { -1 };
 		for (u32 p = hi; p-- > lo;) {
 			if (active[p]) {
 				key = 2 * static_cast<s64>(p) + 1;
 				break;
 			}
 		}
+
 		if (key < 0) {
 			auto next = hi;
 			while (next < count && not active[next]) {
 				++next;
 			}
+
 			key = 2 * static_cast<s64>(next);
 		}
+
 		key = std::max(key, latest);
 		if (key % 2 == 1) {
 			after[key / 2].push_back(exit);
@@ -278,37 +315,38 @@ u64 Executor::execute(
 
 	/**/
 
-	Vector<u32> order {};
+	auto order = Vector<u32> {};
 	for (u32 i = 0uL; i < count; ++i) {
 		if (active[i]) {
 			order.push_back(i);
 		}
 	}
 
-	Vector<ptr<engine::accel::AccelCommandBuffer>> buffers(order.size(), nullptr);
+	auto buffers = Vector<ptr<engine::accel::AccelCommandBuffer>>(order.size(), nullptr);
 	const auto resolver = GraphResolver { state_, external_ ? std::addressof(external_) : nullptr };
-	std::atomic<u32> remaining { static_cast<u32>(order.size()) };
-	scheduler::Signal done {};
+	auto remaining = std::atomic<u32> { static_cast<u32>(order.size()) };
+	auto done = scheduler::Signal {};
 
 	const auto emitSet = [&](ref<render::cmd::RenderCommandBuffer> commands_, ref<const BarrierSet> set_) {
-		cmd::BarrierInfo info {};
+		auto info = cmd::BarrierInfo {};
 		convert(set_, state_, external_, info);
 		emit(commands_, std::move(info));
 	};
 
 	assert(compiled_.passStates().size() == passes.size());
 
-	std::exception_ptr failure {};
+	auto failure = std::exception_ptr {};
 	const auto recordPass = [&](const u32 at_) {
 		const auto i = order[at_];
 
-		render::cmd::RenderCommandBuffer commands {};
+		auto commands = render::cmd::RenderCommandBuffer {};
 		commands.begin();
 
 		/* one barrier per set: two layout transitions of one subresource in one barrier have no defined order */
-		for (const auto* set : before[i]) {
+		for (const auto set : before[i]) {
 			emitSet(commands, *set);
 		}
+
 		emitSet(commands, compiled_.barriers().beforePass[i]);
 
 		/* the compiled binds first; a body may re-bind an id and the last bind wins */
@@ -327,7 +365,7 @@ u64 Executor::execute(
 
 		if (bodies_[i] != nullptr) {
 			const auto& states = compiled_.passStates();
-			PassContext context {
+			auto context = PassContext {
 				state_,
 				commands,
 				pipelines_.empty() ? nullptr : pipelines_[i],
@@ -343,9 +381,10 @@ u64 Executor::execute(
 			bodies_[i]->record(context);
 		}
 
-		for (const auto* set : after[i]) {
+		for (const auto set : after[i]) {
 			emitSet(commands, *set);
 		}
+
 		commands.end();
 
 		/* acquired after the body: a body that parks resumes on any worker, and pools are keyed (slot, worker) */
@@ -359,54 +398,60 @@ u64 Executor::execute(
 
 	if (not order.empty()) {
 		/* the queued tasks use this stack frame: a throwing `exec` drops the unqueued count and joins them before unwinding */
-		for (u32 at = 0uL; at < order.size(); ++at) try {
-			_scheduler.exec(
-				scheduler::task::make_task(
-					[&, at] {
-						try {
-							recordPass(at);
-						} catch (...) {
-							concurrent::SpinLock guard { _lock };
-							if (not failure) {
-								failure = std::current_exception();
+		for (u32 at = 0uL; at < order.size(); ++at)
+			try {
+				_scheduler.exec(
+					scheduler::task::make_task(
+						[&, at] {
+							try {
+								recordPass(at);
+							} catch (...) {
+								concurrent::SpinLock guard { _lock };
+								if (not failure) {
+									failure = std::current_exception();
+								}
+							}
+
+							if (remaining.fetch_sub(1uL) == 1uL) {
+								done.set();
 							}
 						}
-						if (remaining.fetch_sub(1uL) == 1uL) {
-							done.set();
-						}
-					}
-				)
-			);
-		} catch (...) {
-			const auto unqueued = static_cast<u32>(order.size()) - at;
-			if (remaining.fetch_sub(unqueued) != unqueued) {
-				done.wait();
+					)
+				);
+			} catch (...) {
+				const auto unqueued = static_cast<u32>(order.size()) - at;
+				if (remaining.fetch_sub(unqueued) != unqueued) {
+					done.wait();
+				}
+				throw;
 			}
-			throw;
-		}
+
 		done.wait();
 	}
+
 	if (failure) {
 		/* nothing is submitted or marked; the slot stays retire-able */
 		std::rethrow_exception(failure);
 	}
 
 	/* the frame end barriers, plus the exit barriers of an empty branch that sits behind the last pass */
-	Vector<cmd::BarrierInfo> tail {};
-	for (const auto* set : before[count]) {
+	auto tail = Vector<cmd::BarrierInfo> {};
+	for (const auto set : before[count]) {
 		convert(*set, state_, external_, tail.emplace_back());
 	}
+
 	convert(compiled_.barriers().frameEnd, state_, external_, tail.emplace_back());
 	if (std::ranges::any_of(tail, [](const auto& info_) { return not info_.images.empty() || not info_.buffers.empty(); })) {
 		auto& pool = _pools.acquire(slot_);
 		const auto thread = scheduler::thread::self::getIdx();
 		auto& cmd = take(slot_, thread, pool);
 
-		render::cmd::RenderCommandBuffer commands {};
+		auto commands = render::cmd::RenderCommandBuffer {};
 		commands.begin();
 		for (auto& info : tail) {
 			emit(commands, std::move(info));
 		}
+
 		commands.end();
 
 		recordInto(commands, cmd, slot_, thread, resolver);
@@ -416,19 +461,22 @@ u64 Executor::execute(
 
 	/* a fresh persistent image is in UNDEFINED, while the derived barriers assume its resting layout: transition it
 	 * in its own one-shot submit, outside the frame, so a throwing pass cannot leave it half-initialised */
-	Vector<std::pair<ptr<const PersistentResource>, ptr<engine::accel::AccelCommandBuffer>>> fresh {};
+	auto fresh = Vector<std::pair<ptr<const PersistentResource>, ptr<engine::accel::AccelCommandBuffer>>> {};
 	if (_store != nullptr) {
 		const auto& decl = compiled_.graph().declaration;
 		const auto states = initialStates(compiled_.graph());
 		for (const auto& backing : backings_) {
 			const auto index = backing.handle.index % static_cast<u32>(decl.resources.size());
 			const auto& resting = decl.resources[index].resting;
-			if (not states[index].has_value() || not states[index]->image || not resting.has_value() || _store->initialised(backing.resource)) {
+			if (not states[index].has_value() || not states[index]->image || not resting.has_value() || _store->initialised(
+				backing.resource
+			)) {
 				continue;
 			}
+
 			auto view = whole(backing.handle);
 			view.aspect = states[index]->aspect;
-			BarrierSet set {};
+			auto set = BarrierSet {};
 			set.images.push_back(
 				ImageBarrier {
 					.view = view,
@@ -444,7 +492,7 @@ u64 Executor::execute(
 			auto& pool = _pools.acquire(slot_);
 			const auto thread = scheduler::thread::self::getIdx();
 			auto& cmd = take(slot_, thread, pool);
-			render::cmd::RenderCommandBuffer commands {};
+			auto commands = render::cmd::RenderCommandBuffer {};
 			commands.begin();
 			emitSet(commands, set);
 			commands.end();
@@ -454,14 +502,13 @@ u64 Executor::execute(
 		}
 	}
 
-	Vector<vk::CommandBufferSubmitInfo> infos {};
+	auto infos = Vector<vk::CommandBufferSubmitInfo> {};
 	infos.reserve(buffers.size());
 	for (const auto cmd : buffers) {
 		infos.emplace_back(cmd->vkCommandBuffer());
 	}
 
-	u64 value;
-	{
+	auto value = 0uLL; {
 		/* the queue's own lock: sibling executors and the legacy queue submits share it, and values must reach it in order */
 		concurrent::SpinLock submit { _device->graphicsQueue()->submitMutex() };
 		value = timeline_.signal();
@@ -472,14 +519,15 @@ u64 Executor::execute(
 		const auto queue = _device->graphicsQueue()->vkQueue();
 
 		/* checked under the submit lock: a sibling target sharing the backing either went first or comes after */
-		Vector<vk::CommandBufferSubmitInfo> prologue {};
-		Vector<ptr<const PersistentResource>> transitioned {};
+		auto prologue = Vector<vk::CommandBufferSubmitInfo> {};
+		auto transitioned = Vector<ptr<const PersistentResource>> {};
 		for (const auto& [resource, cmd] : fresh) {
 			if (not _store->initialised(resource)) {
 				prologue.emplace_back(cmd->vkCommandBuffer());
 				transitioned.push_back(resource);
 			}
 		}
+
 		if (not prologue.empty()) {
 			driver::vk::submit2(queue, prologue, {}, {});
 			/* until the frame submit lands, the prologue has no timeline value */
@@ -488,6 +536,7 @@ u64 Executor::execute(
 				_store->markInitialised(resource);
 			}
 		}
+
 		/* a throwing submit leaves `value` unsignalled: it never escapes this function, so nothing waits on it, and the next submit's higher value passes it. No host signal: earlier submits are still pending (VUID-vkSignalSemaphore-pSignalInfo-03259) */
 		driver::vk::submit2(queue, infos, waits, signals);
 		slot->orphaned = false;
@@ -501,15 +550,21 @@ u64 Executor::execute(
 			_store->markWritten(resource);
 		}
 	}
+
 	return value;
 }
 
 void Executor::retire(const u32 slot_, ref<driver::vk::VkTimeline> timeline_) {
-	SlotState* slot;
-	{
+	ptr<SlotState> slot; {
 		concurrent::SpinLock guard { _lock };
-		slot = &_slots[slot_];
+		auto& entry = _slots[slot_];
+		if (entry == nullptr) {
+			entry = make_uptr<SlotState>();
+		}
+
+		slot = entry.get();
 	}
+
 	if (slot->orphaned) {
 		const auto queue = _device->graphicsQueue();
 		// shortcut: vkQueueWaitIdle needs the queue's host sync, so it blocks under its spin lock; only after a throwing frame submit. Upgrade: give the prologue its own timeline value
@@ -517,16 +572,17 @@ void Executor::retire(const u32 slot_, ref<driver::vk::VkTimeline> timeline_) {
 		queue->vkQueue().waitIdle();
 		slot->orphaned = false;
 	}
+
 	_pools.reset(slot_, timeline_, slot->last);
 	slot->pending = false;
 
 	concurrent::SpinLock guard { _lock };
 	for (auto& [key, list] : _buffers) {
 		if (key.first == slot_) {
-			list.used = 0uL;
-			if (list.desc != nullptr) {
-				list.desc->reset();
-				list.upload->reset();
+			list->used = 0uL;
+			if (list->desc != nullptr) {
+				list->desc->reset();
+				list->upload->reset();
 			}
 		}
 	}
@@ -541,22 +597,28 @@ void Executor::release(const u32 slot_, ref<driver::vk::VkTimeline> timeline_) {
 
 u64 Executor::bufferCount() const {
 	concurrent::SpinLock guard { _lock };
-	u64 total = 0uLL;
+	auto total = 0uLL;
 	for (const auto& [key, list] : _buffers) {
-		total += list.all.size();
+		total += list->all.size();
 	}
+
 	return total;
 }
 
 ref<engine::accel::AccelCommandBuffer> Executor::take(const u32 slot_, const u64 thread_, ref<graphics::CommandPool> pool_) {
-	BufferList* list;
-	{
+	ptr<BufferList> list; {
 		concurrent::SpinLock guard { _lock };
-		list = &_buffers[std::make_pair(slot_, thread_)];
+		auto& entry = _buffers[std::make_pair(slot_, thread_)];
+		if (entry == nullptr) {
+			entry = make_uptr<BufferList>();
+		}
+
+		list = entry.get();
 	}
+
 	/* a list is only touched by its own worker while recording, and by `retire` once the slot is idle */
 	if (list->used == list->all.size()) {
-		list->all.emplace_back(pool_.make());
+		list->all.push_back(pool_.make());
 	}
 	return list->all[list->used++];
 }
@@ -588,6 +650,7 @@ namespace {
 			if (external_) {
 				return external_(handle_);
 			}
+
 			return None;
 		};
 
@@ -596,6 +659,7 @@ namespace {
 			if (not resolved.has_value() || not resolved->image) {
 				continue;
 			}
+
 			into_.images.emplace_back(
 				vk::ImageMemoryBarrier2 {
 					barrier.srcStage, barrier.srcAccess, barrier.dstStage, barrier.dstAccess,
@@ -610,6 +674,7 @@ namespace {
 			if (not resolved.has_value() || not resolved->buffer) {
 				continue;
 			}
+
 			into_.buffers.emplace_back(
 				vk::BufferMemoryBarrier2 {
 					barrier.srcStage, barrier.srcAccess, barrier.dstStage, barrier.dstAccess,
