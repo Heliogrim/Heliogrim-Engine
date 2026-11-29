@@ -232,6 +232,9 @@ namespace hg::engine::render::cmd {
 		/** Graph-handle bindings: resolved when the translator records, never by the pass body. */
 		void bindImage(accel::lang::SymbolId symbolId_, graph::ResourceView view_) noexcept;
 
+		/** Material-class interface ids only (`mat-static-*`); see BindMaterialImageRCmd. */
+		void bindMaterialImage(accel::lang::SymbolId symbolId_, u64 nativeView_) noexcept;
+
 		void bindBuffer(accel::lang::SymbolId symbolId_, graph::ResourceHandle buffer_, u64 offset_, u64 size_) noexcept;
 
 		void bindSampler(accel::lang::SymbolId symbolId_, ref<const graphics::SamplerDesc> desc_) noexcept;

@@ -448,6 +448,10 @@ void RenderCommandBuffer::bindImage(const accel::lang::SymbolId symbolId_, const
 	link(_last, alloc().allocateCommand<BindImageRCmd>(symbolId_, view_).value());
 }
 
+void RenderCommandBuffer::bindMaterialImage(const accel::lang::SymbolId symbolId_, const u64 nativeView_) noexcept {
+	link(_last, alloc().allocateCommand<BindMaterialImageRCmd>(symbolId_, nativeView_).value());
+}
+
 void RenderCommandBuffer::bindBuffer(
 	const accel::lang::SymbolId symbolId_,
 	const graph::ResourceHandle buffer_,

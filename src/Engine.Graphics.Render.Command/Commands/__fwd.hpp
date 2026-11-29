@@ -39,6 +39,7 @@ namespace hg::engine::render::cmd {
     class AttachResourceRCmd;
     /**/
     class BindImageRCmd;
+    class BindMaterialImageRCmd;
     class BindBufferRCmd;
     class BindSamplerRCmd;
     class BindUniformDataRCmd;

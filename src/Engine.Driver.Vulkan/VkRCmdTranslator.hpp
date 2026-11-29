@@ -30,6 +30,11 @@ namespace hg::driver::vk {
         engine::render::graph::ResourceHandle handle;
     };
 
+    /** Raw VkImageView owned outside the graph (BindMaterialImageRCmd). */
+    struct VkExternalImage {
+        u64 native;
+    };
+
     class VkRCmdTranslator final :
         public engine::render::cmd::RenderCommandTranslator {
     public:
@@ -80,7 +85,8 @@ namespace hg::driver::vk {
                 engine::render::graph::ResourceView,
                 VkBufferRange,
                 engine::graphics::SamplerDesc,
-                VkUploadSlice
+                VkUploadSlice,
+                VkExternalImage
             >;
             InlineAutoArray<std::pair<u64, Binding>, 8uz> bindings;
 
@@ -163,6 +169,7 @@ namespace hg::driver::vk {
         void translate(ref<VkState> state_, const engine::render::cmd::AttachResourceRCmd& cmd_);
 
         void translate(ref<VkState> state_, const engine::render::cmd::BindImageRCmd& cmd_);
+        void translate(ref<VkState> state_, const engine::render::cmd::BindMaterialImageRCmd& cmd_);
 
         void translate(ref<VkState> state_, const engine::render::cmd::BindBufferRCmd& cmd_);
 
