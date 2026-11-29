@@ -52,10 +52,11 @@ namespace RenderGraph {
 		class FakeInterfaces final :
 			public InterfaceSource {
 		public:
-			std::map<String, ir::InterfaceDesc> interfaces;
-			std::map<String, Vector<String>> materials;
+			DenseMap<String, ir::InterfaceDesc> interfaces;
+			DenseMap<String, Vector<String>> materials;
 
-			Result<Vector<ir::InterfaceDesc>, engine::diag::Diagnostic> interfacesOf(EffectRef effect_, ref<const Specialisation>) override {
+			Result<Vector<ir::InterfaceDesc>, engine::diag::Diagnostic>
+			interfacesOf(EffectRef effect_, ref<const Specialisation>) override {
 				return Expected<Vector<ir::InterfaceDesc>> { Vector<ir::InterfaceDesc> { interfaces.at(effect_->getName()) } };
 			}
 
