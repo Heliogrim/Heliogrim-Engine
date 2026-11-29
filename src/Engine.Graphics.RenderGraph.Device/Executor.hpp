@@ -86,8 +86,9 @@ namespace hg::engine::render::graph {
 		uptr<render::cmd::RenderCommandTranslator> _translator;
 
 		mutable concurrent::SpinMutex _lock;
-		std::map<std::pair<u32, u64>, BufferList> _buffers;
-		std::map<u32, SlotState> _slots;
+		/* boxed: `record` and `take` keep the pointer after the lock drops, while other workers insert */
+		DenseMap<std::pair<u32, u64>, uptr<BufferList>> _buffers;
+		DenseMap<u32, uptr<SlotState>> _slots;
 
 	private:
 		void recordInto(
