@@ -367,7 +367,7 @@ namespace hg::test::gpu {
 				return out;
 			}
 
-			bool pump(ref<GraphRenderer> renderer_, const u64 frame_, ref<const ImportMap> imports_, const Settings settings_ = Settings {}) {
+			bool pump(ref<GraphRenderer> renderer_, const u64 frame_, ref<const ImportMap> imports_, const Settings settings_ = Settings {}, ref<const FrameSync> sync_ = noSync) {
 				const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 				while (std::chrono::steady_clock::now() < deadline) {
 					std::atomic<u32> done { 0uL };
@@ -375,7 +375,7 @@ namespace hg::test::gpu {
 					onFiber(
 						[&] {
 							result = renderer_.frame(
-								FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, settings_, frame_, SwitchState {}, imports_
+								FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, settings_, frame_, SwitchState {}, imports_, sync_
 							);
 							++done;
 						}
