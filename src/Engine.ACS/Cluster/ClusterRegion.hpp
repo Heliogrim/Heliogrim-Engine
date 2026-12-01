@@ -49,11 +49,11 @@ namespace hg::engine::acs {
 		~ClusterRegion();
 
 	public:
-		[[nodiscard]] ptr<std::byte> allocate(ref<Handle> out_);
+		[[nodiscard]] ptr<std::byte> allocate(Uid uid_, ref<Handle> out_);
 
 		/**
 		 * Panics if `out_` holds fewer than `count_` handles.
-		 * @returns the slots, valid until the next batch allocate
+		 * @returns the slots (fewer than `count_` if the domain is full), valid until the next batch allocate
 		 */
 		std::span<ptr<std::byte>> allocate(size_t count_, std::span<Handle> out_);
 

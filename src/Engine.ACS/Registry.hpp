@@ -252,7 +252,7 @@ namespace hg::engine::acs {
 			DenseMap<ptr<const ActorClass>, uptr<ClusterRegion>> regions;
 		};
 
-		struct Location {
+		struct SlotLocation {
 			ptr<Domain> domain;
 			ptr<ClusterRegion> region;
 			ptr<std::byte> slot;
@@ -264,7 +264,7 @@ namespace hg::engine::acs {
 		DenseMap<DomainId, uptr<Domain>> _domains;
 
 	private:
-		[[nodiscard]] Location locate(cref<Actor> actor_) const;
+		[[nodiscard]] SlotLocation locate(cref<Actor> actor_) const;
 
 		[[nodiscard]] ref<ClusterRegion> regionFor(DomainId domain_, ptr<const ActorClass> class_);
 

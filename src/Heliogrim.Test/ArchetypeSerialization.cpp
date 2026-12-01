@@ -599,12 +599,14 @@ namespace HeliogrimApi {
 
 	[[nodiscard]] engine::acs::Handle testHandle(const u32 index_) {
 		using namespace engine::acs;
-		return Handle::make(DomainId { 1u }, HandleGeneration { 0u }, SlotIndex { index_ });
+		return Handle::make(Uid { 0x10000uLL + index_ }, Location::make(DomainId { 1u }, SlotIndex { index_ }));
 	}
 
-	TEST(ArchetypeSer, LayoutFixupRestoresRefs) {
+	TEST(ArchetypeSer, LayoutRefsLoadEmptyAndWriteNoKeys) {
 		using access_t = ::hg::engine::acs::RefAccess;
+		static_assert(sizeof(::hg::engine::acs::LayoutFixup) == 8uLL);
 		constexpr u32 count = 4u;
+		constexpr u64 refCount = 2uLL;
 		ref<const ActorClass> linker = TestLinker::actorClass();
 		const Slots source { linker, count };
 		const Slots target { linker, count };
@@ -613,20 +615,30 @@ namespace HeliogrimApi {
 			access_t::handle(link(source.slot(index)).part) = testHandle(0x2000u + index);
 			access_t::offset(link(source.slot(index)).part) = 48 + static_cast<std::ptrdiff_t>(index);
 			link(source.slot(index)).tag = 7u * index;
+			access_t::handle(link(target.slot(index)).target) = testHandle(0x3000u + index);
 			access_t::epoch(link(target.slot(index)).target) = 5uLL;
 			access_t::epoch(link(target.slot(index)).part) = 5uLL;
 		}
 
 		Vector<std::byte> bytes {};
 		linker.ops().dumpLayout(source.slot(0u), count, source.stride(), bytes);
+
+		// Only {slot, field} per ref: no uid, location or offset reaches the stream.
+		::hg::engine::acs::LayoutHeader header {};
+		std::memcpy(&header, bytes.data(), sizeof(header));
+		EXPECT_EQ(
+			bytes.size(),
+			sizeof(::hg::engine::acs::LayoutHeader) + count * (header.slotSize + refCount * sizeof(::hg::engine::acs::LayoutFixup))
+		);
+
 		ASSERT_TRUE(linker.ops().loadLayout(target.slot(0u), count, target.stride(), bytes).has_value());
 
 		for (u32 index = 0u; index < count; ++index) {
-			EXPECT_EQ(link(target.slot(index)).target.handle(), testHandle(0x1000u + index));
+			EXPECT_EQ(link(target.slot(index)).target.handle(), Handle {});
 			EXPECT_EQ(access_t::epoch(link(target.slot(index)).target), ~0uLL);
 			EXPECT_EQ(access_t::cached(link(target.slot(index)).target), nullptr);
-			EXPECT_EQ(link(target.slot(index)).part.handle(), testHandle(0x2000u + index));
-			EXPECT_EQ(link(target.slot(index)).part.offset(), 48 + static_cast<std::ptrdiff_t>(index));
+			EXPECT_EQ(link(target.slot(index)).part.handle(), Handle {});
+			EXPECT_EQ(link(target.slot(index)).part.offset(), 0);
 			EXPECT_EQ(access_t::epoch(link(target.slot(index)).part), ~0uLL);
 			EXPECT_EQ(access_t::cached(link(target.slot(index)).part), nullptr);
 			EXPECT_EQ(link(target.slot(index)).tag, 7u * index);

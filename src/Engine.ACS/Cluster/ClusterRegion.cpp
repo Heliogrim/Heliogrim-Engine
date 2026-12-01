@@ -38,10 +38,19 @@ ClusterRegion::~ClusterRegion() {
 	releaseAll();
 }
 
-ptr<std::byte> ClusterRegion::allocate(ref<Handle> out_) {
+ptr<std::byte> ClusterRegion::allocate(const Uid uid_, ref<Handle> out_) {
 	const auto [chunk, index] = claim(nullptr);
 	auto* const slot = chunk->base + static_cast<size_t>(index) * _desc.stride;
-	out_ = _handles.acquire(slot + _desc.actorOffset);
+	out_ = _handles.acquire(slot + _desc.actorOffset, uid_);
+	if (out_ == Handle {}) {
+		// Domain full: undo the claim.
+		chunk->liveMask[index / 64u] &= ~(1uLL << (index % 64u));
+		if (--chunk->live == 0u && chunk->retired == 0u) {
+			release(chunk);
+		}
+		return nullptr;
+	}
+
 	chunk->handles[index] = out_;
 	return slot;
 }
@@ -49,10 +58,12 @@ ptr<std::byte> ClusterRegion::allocate(ref<Handle> out_) {
 std::span<ptr<std::byte>> ClusterRegion::allocate(const size_t count_, const std::span<Handle> out_) {
 	::hg::assertrt(out_.size() >= count_);
 	_batch.resize(count_);
-	for (size_t i = 0uLL; i < count_; ++i) {
-		_batch[i] = allocate(out_[i]);
+	size_t done = 0uLL;
+	// Stops early when the domain is full; the result then holds fewer than `count_` slots.
+	while (done < count_ && (_batch[done] = allocate(nextUid(), out_[done])) != nullptr) {
+		++done;
 	}
-	return _batch;
+	return std::span { _batch.data(), done };
 }
 
 void ClusterRegion::free(const ptr<std::byte> slot_) {

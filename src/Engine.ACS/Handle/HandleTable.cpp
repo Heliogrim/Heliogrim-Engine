@@ -1,29 +1,23 @@
 #include "HandleTable.hpp"
 
+#include <Engine.Common/__macro.hpp>
+
+import Engine.Asserts;
 import Engine.Common;
+import Engine.Logging;
 
 using namespace hg::engine::acs;
 using namespace hg;
 
 namespace {
 	std::mutex registryMtx {};
-	std::bitset<1uLL << Handle::domainBits> registry {};
-
-	// Highest generation ever handed out per domain id; a reused id seeds new tables above it.
-	std::atomic<u32> highWater[1uLL << Handle::domainBits] {};
-
-	void raiseHighWater(const DomainId domain_, const u32 generation_) noexcept {
-		auto& mark = highWater[static_cast<size_t>(domain_) & Handle::domainMask];
-		auto seen = mark.load(std::memory_order_relaxed);
-		while (seen < generation_ && not mark.compare_exchange_weak(seen, generation_, std::memory_order_relaxed)) {}
-	}
+	std::bitset<1uLL << Location::domainBits> registry {};
 }
 
 DomainId engine::acs::acquireDomain() {
 	const auto guard = std::scoped_lock { registryMtx };
 	for (size_t id = 1uLL; id < registry.size(); ++id) {
-		// A saturated id would seed every new table at the mask, making each index single-use, so it is never reissued.
-		if (not registry.test(id) && highWater[id].load(std::memory_order_relaxed) < Handle::generationMask) {
+		if (not registry.test(id)) {
 			registry.set(id);
 			return static_cast<DomainId>(id);
 		}
@@ -40,93 +34,85 @@ void engine::acs::releaseDomain(const DomainId domain_) {
 }
 
 HandleTable::HandleTable(const DomainId domain_) :
-	_domain(static_cast<DomainId>(static_cast<u64>(domain_) & Handle::domainMask)),
-	// Clamped, not wrapped: a seed past the mask would restart at 0 and alias handles of the previous table.
-	_seed(
-		static_cast<u32>(
-			std::min<u64>(highWater[static_cast<size_t>(_domain)].load(std::memory_order_relaxed) + 1uLL, Handle::generationMask)
-		)
-	) {}
+	_domain(static_cast<DomainId>(static_cast<u32>(domain_) & Location::domainMask)) {}
 
 DomainId HandleTable::domain() const noexcept {
 	return _domain;
 }
 
-Handle HandleTable::acquire(const ptr<void> address_) {
+Handle HandleTable::acquire(const ptr<void> address_, const Uid uid_) {
+	::hg::assertd(uid_ != invalidUid);
+
 	u32 index;
 	if (not _free.empty()) {
 		index = _free.back();
 		_free.pop_back();
 	} else {
+		// The slot value slotMask is reserved as "no slot" and is never issued.
+		if (_size >= Location::slotMask) {
+			IM_CORE_ERROR("Handle table of domain is full.");
+			::hg::assertd(false);
+			return Handle {};
+		}
+
 		index = _size++;
 		if (index / pageSize >= _pages.size()) {
-			auto page = std::make_unique<Page>();
-			for (auto& seeded : page->entries) {
-				seeded.generation = _seed;
-			}
-			_pages.emplace_back(::hg::move(page));
+			_pages.emplace_back(std::make_unique<Page>());
 		}
 	}
 
 	auto& entry = _pages[index / pageSize]->entries[index % pageSize];
 	entry.address = address_;
-	entry.live = true;
-	raiseHighWater(_domain, entry.generation);
-	return Handle::make(_domain, HandleGeneration { entry.generation }, SlotIndex { index });
+	entry.uid = uid_;
+	return Handle::make(uid_, Location::make(_domain, SlotIndex { index }));
 }
 
 void* HandleTable::resolve(const Handle handle_) const noexcept {
 	const auto* const entry = find(handle_);
-	return (entry != nullptr && entry->generation == handle_.generation()) ? entry->address : nullptr;
+	return entry != nullptr ? entry->address : nullptr;
 }
 
 void HandleTable::rebind(const Handle handle_, const ptr<void> address_) {
-	auto* const entry = find(handle_);
-	if (entry != nullptr && entry->generation == handle_.generation()) {
+	if (auto* const entry = find(handle_); entry != nullptr) {
 		entry->address = address_;
 	}
 }
 
 void HandleTable::release(const Handle handle_) {
 	auto* const entry = find(handle_);
-	if (entry == nullptr || entry->generation != handle_.generation()) {
+	if (entry == nullptr) {
 		return;
 	}
-	if (retireOrBump(*entry)) {
-		_free.emplace_back(handle_.slot());
-	}
+	*entry = Entry {};
+	_free.emplace_back(static_cast<u32>(handle_.slot()));
 }
 
 void HandleTable::releaseAll() {
 	_free.clear();
 	for (u32 index = 0u; index < _size; ++index) {
-		auto& entry = _pages[index / pageSize]->entries[index % pageSize];
-		if (entry.live) {
-			std::ignore = retireOrBump(entry);
-		}
-		if (not entry.retired) {
-			_free.emplace_back(index);
+		_pages[index / pageSize]->entries[index % pageSize] = Entry {};
+		_free.emplace_back(index);
+	}
+}
+
+void HandleTable::forEachLive(const FnRef<void(Handle, ptr<void>)> fn_) const {
+	for (u32 index = 0u; index < _size; ++index) {
+		const auto& entry = _pages[index / pageSize]->entries[index % pageSize];
+		if (entry.uid != invalidUid) {
+			fn_(Handle::make(entry.uid, Location::make(_domain, SlotIndex { index })), entry.address);
 		}
 	}
+}
+
+u32 HandleTable::liveCount() const noexcept {
+	return _size - static_cast<u32>(_free.size());
 }
 
 HandleTable::Entry* HandleTable::find(const Handle handle_) const noexcept {
-	if (handle_.domain() != _domain || handle_.slot() >= _size) {
+	const auto index = static_cast<u32>(handle_.slot());
+	if (handle_.domain() != _domain || index >= _size) {
 		return nullptr;
 	}
-	const auto index = handle_.slot();
 	auto* const entry = &_pages[index / pageSize]->entries[index % pageSize];
-	return entry->live ? entry : nullptr;
-}
-
-bool HandleTable::retireOrBump(ref<Entry> entry_) noexcept {
-	entry_.address = nullptr;
-	entry_.live = false;
-	// A wrapped generation would make old handles of this index resolve again, so the index is never reused.
-	if (entry_.generation >= Handle::generationMask) {
-		entry_.retired = true;
-		return false;
-	}
-	++entry_.generation;
-	return true;
+	return (entry->uid != invalidUid && entry->uid == handle_.uid()) ? entry : nullptr;
 }

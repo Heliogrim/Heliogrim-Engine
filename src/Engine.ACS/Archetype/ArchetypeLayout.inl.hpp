@@ -3,13 +3,14 @@
 /**
  * Binary layout dump of archetype slots; included by `ArchetypeDefinition.inl.hpp`.
  *
- * Format: `LayoutHeader`, then per slot and entry the payload, then one `LayoutFixup` per ActorRef/ComponentRef field.
+ * Format: `LayoutHeader`, then per slot and entry the payload, then one `LayoutFixup {slot, field}` per ActorRef/ComponentRef field.
  * Nothing in the stream depends on the in-memory layout (offsets, sizeof, stride), so it loads in every build config.
  *
  * Every slot type specializes `access::Layout<T>` with a constexpr `fields` array (HG_LAYOUT_RAW / HG_LAYOUT_MASK);
  * its copy plan streams the listed members only. Optional `assets` with `dumpAssets` / `resolveAsset` append asset
  * guids, resolved in a separate pass. The optional `refs` tuple of member pointers names the ActorRef and
- * ComponentRef fields; they travel through the fixup table.
+ * ComponentRef fields; the fixup table only marks them. Refs load empty: saved data never holds runtime keys
+ * (ruling 46); W02.20.6 resolves them by guid.
  */
 #include <Engine.Serialization/Access/__fwd.hpp>
 
@@ -80,8 +81,6 @@ namespace hg::engine::acs {
 		u32 slot;
 		// Ordinal of the ref field within its slot, in `visit_refs` order.
 		u32 field;
-		engine::acs::Handle handle;
-		s64 componentOffset;
 	};
 
 	template <typename Type_> requires std::is_trivially_copyable_v<Type_>
@@ -403,12 +402,8 @@ namespace hg::engine::acs {
 		for (u32 index = 0u; index < count_; ++index) {
 			visit_refs<Info_>(
 				slots_ + static_cast<size_t>(index) * stride_,
-				[&]<ref_field Ref_>(ref<const Ref_> field_, const u32 ordinal_) {
-					auto fixup = LayoutFixup { index, ordinal_, RefAccess::handle(field_), 0LL };
-					if constexpr (is_component_ref_v<std::remove_cvref_t<decltype(field_)>>) {
-						fixup.componentOffset = static_cast<s64>(RefAccess::offset(field_));
-					}
-					put_bytes(out_, fixup);
+				[&]<ref_field Ref_>(ref<const Ref_>, const u32 ordinal_) {
+					put_bytes(out_, LayoutFixup { index, ordinal_ });
 				}
 			);
 		}
@@ -436,12 +431,10 @@ namespace hg::engine::acs {
 
 	/**
 	 * Validates header, total size, the fixup table and every checked byte before writing; an error leaves slots_
-	 * untouched. Asset guids are left to `resolve_layout`. Component offsets are not checked here (no registry);
-	 * ComponentRef::get rejects one that is no component of the resolved actor's class.
+	 * untouched. Asset guids are left to `resolve_layout`. The stream holds no offsets or keys, so there is nothing
+	 * of those to check.
 	 *
-	 * shortcut: fixup handles and component offsets are restored verbatim, so refs only survive a load within the same
-	 * registry session and build config; remap them through the actor guid and an entry index once cross-session
-	 * layout loads exist.
+	 * refs load empty: saved data never holds runtime keys (ruling 46); W02.20.6 resolves them by guid
 	 */
 	template <typename Info_>
 	[[nodiscard]] Result<void, LayoutError> validate_layout(
@@ -542,11 +535,9 @@ namespace hg::engine::acs {
 				[&]<ref_field Ref_>(ref<Ref_> field_, u32) {
 					LayoutFixup fixup {};
 					std::ignore = take_bytes(cursor, fixup);
-					RefAccess::handle(field_) = fixup.handle;
+					RefAccess::handle(field_) = {};
 					if constexpr (is_component_ref_v<std::remove_cvref_t<decltype(field_)>>) {
-						RefAccess::offset(field_) = static_cast<::hg::meta::drop_ref_t<decltype(RefAccess::offset(field_))>>(
-							fixup.componentOffset
-						);
+						RefAccess::offset(field_) = 0;
 					}
 					RefAccess::cached(field_) = nullptr;
 					RefAccess::epoch(field_) = ~0uLL;

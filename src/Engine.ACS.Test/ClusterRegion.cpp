@@ -38,7 +38,7 @@ namespace Acs {
 		ClusterRegion region { testDesc, table };
 
 		Handle handle {};
-		auto* const slot = region.allocate(handle);
+		auto* const slot = region.allocate(nextUid(), handle);
 		ASSERT_NE(slot, nullptr);
 		EXPECT_EQ(reinterpret_cast<std::uintptr_t>(slot) % testDesc.align, 0u);
 		EXPECT_EQ(table.resolve(handle), slot + testDesc.actorOffset);
@@ -114,7 +114,7 @@ namespace Acs {
 		ClusterRegion region { testDesc, table };
 
 		Handle first {};
-		region.allocate(first);
+		region.allocate(nextUid(), first);
 		const auto capacity = region.stats(0u).capacity;
 
 		Vector<Handle> handles(capacity * 2u);
@@ -150,7 +150,7 @@ namespace Acs {
 		ClusterRegion region { testDesc, table };
 
 		Handle probe {};
-		region.allocate(probe);
+		region.allocate(nextUid(), probe);
 		const auto capacity = region.stats(0u).capacity;
 
 		// Fill chunk 0, then put a few slots into chunk 1 so chunk 0's live slots need free room elsewhere.
@@ -216,6 +216,9 @@ namespace Acs {
 			auto* const now = static_cast<std::byte*>(table.resolve(*handle)) - testDesc.actorOffset;
 			if (moved.contains(old)) {
 				EXPECT_EQ(now, copies.at(old));
+				// The key keeps its uid across the move; only its entry points elsewhere.
+				EXPECT_EQ(region.handleOf(now).uid(), handle->uid());
+				EXPECT_EQ(region.handleOf(now), *handle);
 				EXPECT_EQ(relocation.lookup(old), now);
 				// Interior pointer: the actor sub-object maps to the actor in the new slot.
 				EXPECT_EQ(relocation.lookup(old + testDesc.actorOffset), now + testDesc.actorOffset);
