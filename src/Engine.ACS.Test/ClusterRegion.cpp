@@ -13,12 +13,12 @@ using namespace hg;
 
 namespace Acs {
 	namespace {
-		/** Releases the space on scope exit, also after a failed ASSERT. */
-		struct SpaceGuard {
-			SpaceId id = acquireSpace();
+		/** Releases the domain on scope exit, also after a failed ASSERT. */
+		struct DomainGuard {
+			DomainId id = acquireDomain();
 
-			~SpaceGuard() {
-				releaseSpace(id);
+			~DomainGuard() {
+				releaseDomain(id);
 			}
 		};
 
@@ -33,8 +33,8 @@ namespace Acs {
 	}
 
 	TEST(Cluster, AllocateFree) {
-		const SpaceGuard space {};
-		HandleTable table { space.id };
+		const DomainGuard domain {};
+		HandleTable table { domain.id };
 		ClusterRegion region { testDesc, table };
 
 		Handle handle {};
@@ -54,8 +54,8 @@ namespace Acs {
 	}
 
 	TEST(Cluster, BatchAllocate) {
-		const SpaceGuard space {};
-		HandleTable table { space.id };
+		const DomainGuard domain {};
+		HandleTable table { domain.id };
 		ClusterRegion region { testDesc, table };
 
 		constexpr size_t n = 10'000uLL;
@@ -89,8 +89,8 @@ namespace Acs {
 	}
 
 	TEST(ClusterDeathTest, BatchAllocateRejectsShortOutput) {
-		const SpaceGuard space {};
-		HandleTable table { space.id };
+		const DomainGuard domain {};
+		HandleTable table { domain.id };
 		ClusterRegion region { testDesc, table };
 
 		Vector<Handle> handles(3u);
@@ -109,8 +109,8 @@ namespace Acs {
 	}
 
 	TEST(Cluster, ChunkReturnedWhenEmpty) {
-		const SpaceGuard space {};
-		HandleTable table { space.id };
+		const DomainGuard domain {};
+		HandleTable table { domain.id };
 		ClusterRegion region { testDesc, table };
 
 		Handle first {};
@@ -145,8 +145,8 @@ namespace Acs {
 	}
 
 	TEST(Cluster, DebugMoveChunk) {
-		const SpaceGuard space {};
-		HandleTable table { space.id };
+		const DomainGuard domain {};
+		HandleTable table { domain.id };
 		ClusterRegion region { testDesc, table };
 
 		Handle probe {};

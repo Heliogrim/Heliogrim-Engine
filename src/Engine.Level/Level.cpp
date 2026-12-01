@@ -39,8 +39,8 @@ engine::core::Level::~Level() {
 	_actors.clear();
 
 	// Frees the level's chunks and handle pages as a whole.
-	if (_space != acs::detachedSpace) {
-		actorRegistry().releaseSpace(_space);
+	if (_domain != acs::volatileDomain) {
+		actorRegistry().releaseDomain(_domain);
 	}
 }
 
@@ -81,18 +81,18 @@ void engine::core::Level::markUnknownData() noexcept {
 	_unknownData = true;
 }
 
-engine::acs::SpaceId engine::core::Level::space() {
-	if (_space == acs::detachedSpace) {
-		_space = actorRegistry().acquireSpace();
+engine::acs::DomainId engine::core::Level::domain() {
+	if (_domain == acs::volatileDomain) {
+		_domain = actorRegistry().acquireDomain();
 	}
-	return _space;
+	return _domain;
 }
 
 ptr<Actor> engine::core::Level::addActor(mref<VolatileActor<>> actor_) {
 
 	auto* actor = actor_.release();
 	if (actor->getArchetype() != nullptr) {
-		actor = actorRegistry().moveActor(actor, space());
+		actor = actorRegistry().moveActor(actor, domain());
 	}
 
 	_actors.emplace(actor);
@@ -124,7 +124,7 @@ Opt<VolatileActor<>> engine::core::Level::removeActor(const nmpt<Actor> actor_) 
 
 	auto* actor = actor_.get();
 	if (actor->getArchetype() != nullptr) {
-		actor = actorRegistry().moveActor(actor, acs::detachedSpace);
+		actor = actorRegistry().moveActor(actor, acs::volatileDomain);
 	}
 	return SomeVal<VolatileActor<>>(::hg::move(actor));
 }

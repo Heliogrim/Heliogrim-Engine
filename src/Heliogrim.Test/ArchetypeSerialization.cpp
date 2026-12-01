@@ -599,7 +599,7 @@ namespace HeliogrimApi {
 
 	[[nodiscard]] engine::acs::Handle testHandle(const u32 index_) {
 		using namespace engine::acs;
-		return Handle::make(SpaceId { 1u }, HandleGeneration { 0u }, HandleIndex { index_ });
+		return Handle::make(DomainId { 1u }, HandleGeneration { 0u }, SlotIndex { index_ });
 	}
 
 	TEST(ArchetypeSer, LayoutFixupRestoresRefs) {

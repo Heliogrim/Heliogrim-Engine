@@ -282,7 +282,7 @@ VolatileActor<> hg::CreateActor(ptr<const MetaClass> class_) noexcept {
 }
 
 VolatileActor<> hg::CreateActor(ptr<const ActorClass> class_) noexcept {
-	return VolatileActor<> { ::hg::move(actorRegistry().createActors(class_, 1uLL, engine::acs::detachedSpace).front()) };
+	return VolatileActor<> { ::hg::move(actorRegistry().createActors(class_, 1uLL, engine::acs::volatileDomain).front()) };
 }
 
 Future<VolatileActor<>> hg::CreateActor(
@@ -369,11 +369,11 @@ namespace {
 		}
 		auto* const level = level_.has_value() ? std::addressof(level_.value()) : root.get();
 
-		auto actors = actorRegistry().createActors(class_, count_, level->space());
+		auto actors = actorRegistry().createActors(class_, count_, level->domain());
 		for (size_t index = 0uLL; index < actors.size(); ++index) {
 			init_(*actors[index], index);
 		}
-		// Already in the level's space, so addActor mounts without relocating.
+		// Already in the level's domain, so addActor mounts without relocating.
 		Vector<ActorRef<>> refs {};
 		refs.reserve(actors.size());
 		for (auto& actor : actors) {

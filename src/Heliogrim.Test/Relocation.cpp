@@ -62,8 +62,8 @@ namespace HeliogrimApi {
 		protected:
 			void SetUp() override {
 				_engine = make_uptr<test_engine::SpawnEngine>();
-				_space = registry().acquireSpace();
-				_actors = registry().createActors(&Body::actorClass(), 3uLL, _space);
+				_domain = registry().acquireDomain();
+				_actors = registry().createActors(&Body::actorClass(), 3uLL, _domain);
 			}
 
 			void TearDown() override {
@@ -72,7 +72,7 @@ namespace HeliogrimApi {
 			}
 
 			uptr<test_engine::SpawnEngine> _engine;
-			engine::acs::SpaceId _space {};
+			engine::acs::DomainId _domain {};
 			Vector<ptr<Actor>> _actors;
 
 			[[nodiscard]] ref<engine::acs::Registry> registry() const noexcept {
@@ -81,7 +81,7 @@ namespace HeliogrimApi {
 
 			// Empties chunk 0, the only chunk, so every actor lands in a fresh chunk.
 			[[nodiscard]] engine::acs::RelocationTable moveAll() {
-				registry().relocation().enqueue(registry().debugMoveRequest(_space, &Body::actorClass(), 0u).value());
+				registry().relocation().enqueue(registry().debugMoveRequest(_domain, &Body::actorClass(), 0u).value());
 				auto tables = registry().relocation().apply();
 				EXPECT_EQ(tables.size(), 1uLL);
 				engine::acs::Epoch::bump();
@@ -112,7 +112,7 @@ namespace HeliogrimApi {
 		EXPECT_EQ(bytes(&componentRef.get().value()), table.lookup(bytes(root)));
 
 		// Detached handles are not forwarded: they go stale on mount by design.
-		const auto detached = registry().createActors(&Body::actorClass(), 1uLL, engine::acs::detachedSpace);
+		const auto detached = registry().createActors(&Body::actorClass(), 1uLL, engine::acs::volatileDomain);
 		const auto detachedRef = ActorRef<Body>::of(static_cast<ptr<const Body>>(detached.front())).value();
 		EXPECT_FALSE(detachedRef.get().has_value());
 	}
@@ -219,7 +219,7 @@ namespace HeliogrimApi {
 		ASSERT_TRUE(actorRef.get().has_value());
 		ASSERT_TRUE(componentRef.get().has_value());
 
-		const auto other = registry().acquireSpace();
+		const auto other = registry().acquireDomain();
 		auto* const moved = registry().moveActor(actor, other);
 		ASSERT_NE(moved, actor);
 		EXPECT_FALSE(actorRef.get().has_value());
@@ -227,10 +227,10 @@ namespace HeliogrimApi {
 	}
 
 	TEST_F(Relocation, MultiChunkApplySkipsStale) {
-		const auto* const region = registry().region(_space, &Body::actorClass());
+		const auto* const region = registry().region(_domain, &Body::actorClass());
 		ASSERT_NE(region, nullptr);
 		for (size_t guard = 0uLL; region->chunkCount() < 2u && guard < 100000uLL; ++guard) {
-			const auto more = registry().createActors(&Body::actorClass(), 1uLL, _space);
+			const auto more = registry().createActors(&Body::actorClass(), 1uLL, _domain);
 			_actors.insert(_actors.end(), more.begin(), more.end());
 		}
 		ASSERT_EQ(region->chunkCount(), 2u);
@@ -242,14 +242,14 @@ namespace HeliogrimApi {
 
 		// Ascending enqueue on purpose: apply must reorder so chunk 0's move cannot shift chunk 1.
 		auto& barrier = registry().relocation();
-		barrier.enqueue(registry().debugMoveRequest(_space, &Body::actorClass(), 0u).value());
-		barrier.enqueue(registry().debugMoveRequest(_space, &Body::actorClass(), 1u).value());
-		barrier.enqueue(registry().debugMoveRequest(_space, &Body::actorClass(), 1u).value());
-		barrier.enqueue(registry().debugMoveRequest(_space, &Body::actorClass(), 99u).value());
+		barrier.enqueue(registry().debugMoveRequest(_domain, &Body::actorClass(), 0u).value());
+		barrier.enqueue(registry().debugMoveRequest(_domain, &Body::actorClass(), 1u).value());
+		barrier.enqueue(registry().debugMoveRequest(_domain, &Body::actorClass(), 1u).value());
+		barrier.enqueue(registry().debugMoveRequest(_domain, &Body::actorClass(), 99u).value());
 		barrier.enqueue(engine::acs::MoveRequest { nullptr, 0u, nullptr, 0u });
 
-		// Absent class in a space creates no region.
-		const auto empty = registry().acquireSpace();
+		// Absent class in a domain creates no region.
+		const auto empty = registry().acquireDomain();
 		EXPECT_FALSE(registry().debugMoveRequest(empty, &Body::actorClass(), 0u).has_value());
 		EXPECT_EQ(registry().region(empty, &Body::actorClass()), nullptr);
 
@@ -265,9 +265,9 @@ namespace HeliogrimApi {
 		}
 	}
 
-	TEST_F(Relocation, ReleaseSpaceDropsPendingMoves) {
-		registry().relocation().enqueue(registry().debugMoveRequest(_space, &Body::actorClass(), 0u).value());
-		registry().releaseSpace(_space);
+	TEST_F(Relocation, ReleaseDomainDropsPendingMoves) {
+		registry().relocation().enqueue(registry().debugMoveRequest(_domain, &Body::actorClass(), 0u).value());
+		registry().releaseDomain(_domain);
 		_actors.clear();
 
 		size_t tables = 0uLL;
@@ -276,10 +276,10 @@ namespace HeliogrimApi {
 	}
 
 	TEST_F(Relocation, MoveAppliesBeforeReclaim) {
-		const auto* const region = registry().region(_space, &Body::actorClass());
+		const auto* const region = registry().region(_domain, &Body::actorClass());
 		ASSERT_NE(region, nullptr);
 		for (size_t guard = 0uLL; region->chunkCount() < 2u && guard < 100000uLL; ++guard) {
-			const auto more = registry().createActors(&Body::actorClass(), 1uLL, _space);
+			const auto more = registry().createActors(&Body::actorClass(), 1uLL, _domain);
 			_actors.insert(_actors.end(), more.begin(), more.end());
 		}
 		ASSERT_EQ(region->chunkCount(), 2u);
@@ -290,7 +290,7 @@ namespace HeliogrimApi {
 			registry().destroyArchetypeActor(_actors[index]);
 		}
 
-		registry().relocation().enqueue(registry().debugMoveRequest(_space, &Body::actorClass(), 1u).value());
+		registry().relocation().enqueue(registry().debugMoveRequest(_domain, &Body::actorClass(), 1u).value());
 		size_t tables = 0uLL;
 		registry().housekeep([&tables](ref<const engine::acs::RelocationTable>) { ++tables; });
 		EXPECT_EQ(tables, 1uLL);
@@ -308,11 +308,11 @@ namespace HeliogrimApi {
 		const auto actorRef = ActorRef<Body>::of(static_cast<ptr<const Body>>(actor)).value();
 		ASSERT_TRUE(actorRef.get().has_value());
 
-		auto* const outside = reinterpret_cast<ptr<HierarchyComponent>>(&_space);
+		auto* const outside = reinterpret_cast<ptr<HierarchyComponent>>(&_domain);
 		MockSceneSystem system {};
 		system.owners = { root, nullptr, outside };
 
-		registry().relocation().enqueue(registry().debugMoveRequest(_space, &Body::actorClass(), 0u).value());
+		registry().relocation().enqueue(registry().debugMoveRequest(_domain, &Body::actorClass(), 0u).value());
 		const auto before = engine::acs::Epoch::current();
 		engine::scene::SceneSystemBase& base = system;
 		registry().housekeep([&base](ref<const engine::acs::RelocationTable> table_) { base.relocate(table_); });
