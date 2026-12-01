@@ -1,10 +1,13 @@
 #include "Level.hpp"
 
+#include <Engine.Common/__macro.hpp>
+
 import Engine.ACS;
 import Engine.Assets;
 import Engine.Assets.Type;
 import Engine.Common;
 import Engine.Core;
+import Engine.Logging;
 import Engine.Scene;
 import Engine.Serialization;
 
@@ -38,9 +41,9 @@ engine::core::Level::~Level() {
 	}
 	_actors.clear();
 
-	// Frees the level's chunks and handle pages as a whole.
+	// Unmounted actors keep the domain alive; it is freed with the last of them.
 	if (_domain != acs::volatileDomain) {
-		actorRegistry().releaseDomain(_domain);
+		actorRegistry().retireDomain(_domain);
 	}
 }
 
@@ -90,10 +93,21 @@ engine::acs::DomainId engine::core::Level::domain() {
 
 ptr<Actor> engine::core::Level::addActor(mref<VolatileActor<>> actor_) {
 
-	auto* actor = actor_.release();
-	if (actor->getArchetype() != nullptr) {
-		actor = actorRegistry().moveActor(actor, domain());
+	auto* actor = actor_.get();
+	const auto home = domain();
+	if (home == acs::volatileDomain) {
+		// Every domain id is taken: no key can be issued, the actor is destroyed with the parameter.
+		IM_CORE_ERROR("Level cannot mount an actor: no handle domain is left.");
+		return nullptr;
 	}
+
+	actor = actorRegistry().moveActor(actor, home);
+	if (actorRegistry().handleOf(*actor).domain() != home) {
+		// Domain full: the actor is destroyed with the parameter.
+		return nullptr;
+	}
+
+	std::ignore = actor_.release();
 
 	_actors.emplace(actor);
 	actor->setOwnerLevel(Some(*this));
@@ -122,11 +136,7 @@ Opt<VolatileActor<>> engine::core::Level::removeActor(const nmpt<Actor> actor_) 
 	_actors.erase(actor_.get());
 	actor_->setOwnerLevel(None);
 
-	auto* actor = actor_.get();
-	if (actor->getArchetype() != nullptr) {
-		actor = actorRegistry().moveActor(actor, acs::volatileDomain);
-	}
-	return SomeVal<VolatileActor<>>(::hg::move(actor));
+	return SomeVal<VolatileActor<>>(actor_.get());
 }
 
 Arci<engine::core::Level> engine::core::make_root_like_level() {

@@ -195,8 +195,13 @@ namespace hg::engine::acs {
 		}
 
 	public:
+		/* Pooled creation takes a handle domain; the actor gets a key there. All of them return nullptr if the domain is full. */
 		template <ClassHasMeta ActorType_> requires std::derived_from<ActorType_, Actor>
-		[[nodiscard]] ptr<ActorType_> createActor(cref<ActorGuid> guid_, cref<ActorInitializer> initializer_) noexcept {
+		[[nodiscard]] ptr<ActorType_> createActor(
+			const DomainId domain_,
+			cref<ActorGuid> guid_,
+			cref<ActorInitializer> initializer_
+		) noexcept {
 
 			hackActorInit(initializer_, guid_);
 
@@ -205,28 +210,34 @@ namespace hg::engine::acs {
 
 			auto* actor { pool->get(guid_) };
 			actor->unsafe_set_guid(guid_);
+			if (not bindKey(actor, domain_)) {
+				pool->erase(guid_);
+				return nullptr;
+			}
 
 			return actor;
 		}
 
 		template <ClassHasMeta ActorType_> requires std::derived_from<ActorType_, Actor>
-		[[nodiscard]] ptr<ActorType_> createActor(cref<ActorInitializer> initializer_) noexcept {
-			return createActor<ActorType_>(generate_actor_guid(), initializer_);
+		[[nodiscard]] ptr<ActorType_> createActor(const DomainId domain_, cref<ActorInitializer> initializer_) noexcept {
+			return createActor<ActorType_>(domain_, generate_actor_guid(), initializer_);
 		}
 
 		[[nodiscard]] ptr<Actor> createActor(
+			DomainId domain_,
 			const ptr<const MetaClass> actorClass_,
 			cref<ActorInitializer> initializer_
 		);
 
 		[[nodiscard]] ptr<Actor> createActor(
+			DomainId domain_,
 			const ptr<const MetaClass> actorClass_,
 			cref<ActorInitializer> initializer_,
 			std::nothrow_t
 		) noexcept;
 
 	public:
-		[[nodiscard]] ptr<Actor> createActor(cref<ActorInitializer> initializer_) noexcept;
+		[[nodiscard]] ptr<Actor> createActor(DomainId domain_, cref<ActorInitializer> initializer_) noexcept;
 
 		void destroyActor(mref<ptr<Actor>> actor_);
 
@@ -239,6 +250,12 @@ namespace hg::engine::acs {
 	private:
 		void hackActorInit(cref<ActorInitializer> initializer_, cref<ActorGuid> guid_) const noexcept;
 
+		/* Takes a fresh key for a pooled actor in `domain_` and stores it in the actor; false if the domain is full. */
+		[[nodiscard]] bool bindKey(ptr<Actor> actor_, DomainId domain_) noexcept;
+
+		/* Misses of `resolve` end here. */
+		[[nodiscard]] ptr<Actor> relocated(Handle handle_) const noexcept;
+
 		#pragma endregion
 		#pragma region Archetype Clusters
 
@@ -250,6 +267,8 @@ namespace hg::engine::acs {
 			HandleTable handles;
 			// Declared after `handles`: regions release their handles on destruction.
 			DenseMap<ptr<const ActorClass>, uptr<ClusterRegion>> regions;
+			// Its level is gone; the domain is freed with its last live entry.
+			bool orphaned = false;
 		};
 
 		struct SlotLocation {
@@ -266,7 +285,12 @@ namespace hg::engine::acs {
 	private:
 		[[nodiscard]] SlotLocation locate(cref<Actor> actor_) const;
 
+		[[nodiscard]] ref<Domain> domainFor(DomainId domain_);
+
 		[[nodiscard]] ref<ClusterRegion> regionFor(DomainId domain_, ptr<const ActorClass> class_);
+
+		/* Frees an orphaned domain once it is empty. Call it as the last step: it invalidates references into the domain. */
+		void freeIfOrphaned(DomainId domain_);
 
 		void forEachSpan(
 			ptr<const void> tag_,
@@ -294,9 +318,21 @@ namespace hg::engine::acs {
 		[[nodiscard]] DomainId acquireDomain();
 
 		/**
-		 * Returns every chunk and the handle table of a domain. Slot contents must be destroyed already.
+		 * Returns every chunk and the handle table of a domain now. Strict: live actors are a bug, they are reported,
+		 * asserted on in debug builds and destroyed.
 		 */
 		void releaseDomain(DomainId domain_);
+
+		/**
+		 * Frees a domain whose owner is gone: now if it holds no live actor, else once its last actor is destroyed or
+		 * moved out. Unmounted actors keep their domain alive this way.
+		 */
+		void retireDomain(DomainId domain_);
+
+		/**
+		 * @returns the live entries (pooled and archetype actors) of a domain; for tests
+		 */
+		[[nodiscard]] u32 debugLiveEntries(DomainId domain_) const noexcept;
 
 		[[nodiscard]] bool hasDomain(DomainId domain_) const noexcept;
 
@@ -313,9 +349,10 @@ namespace hg::engine::acs {
 		[[nodiscard]] Vector<ptr<Actor>> createActors(ptr<const ActorClass> class_, size_t count_, DomainId domain_);
 
 		/**
-		 * Relocates an archetype actor into a region of `domain_`.
+		 * Homes an actor in `domain_`; an archetype actor is relocated into a region, a pooled one only takes a new key.
+		 * The uid stays, the location changes.
 		 *
-		 * @returns the actor's new address, or `actor_` if it is in that domain already
+		 * @returns the actor's new address, or `actor_` if it is in that domain already or the domain is full
 		 */
 		[[nodiscard]] ptr<Actor> moveActor(ptr<Actor> actor_, DomainId domain_);
 
@@ -325,7 +362,7 @@ namespace hg::engine::acs {
 		void destroyArchetypeActor(ptr<Actor> actor_);
 
 		/**
-		 * @returns the handle of an archetype actor, or an invalid handle
+		 * @returns the key of an actor, or an invalid handle
 		 */
 		[[nodiscard]] Handle handleOf(cref<Actor> actor_) const;
 
@@ -343,7 +380,7 @@ namespace hg::engine::acs {
 		[[nodiscard]] std::byte* resolveComponent(Handle handle_, std::ptrdiff_t offset_, type_id expected_) const noexcept;
 
 		/**
-		 * Visits the archetype regions of all levels (detached actors excluded): one span per contiguous
+		 * Visits the archetype regions of all levels (volatile domain excluded): one span per contiguous
 		 * run of live slots per layout entry whose type is `Type_` or derives from it.
 		 * shortcut: derivation is read from meta classes, so a `Type_` without its own meta class matches exactly;
 		 * give such a type `InheritMeta` once derived queries on it are needed.

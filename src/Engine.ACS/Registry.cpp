@@ -4,9 +4,11 @@
 #include <Engine.ACS/Actor/ActorInitializer.hpp>
 #include <Engine.ACS/Actor/Class/ActorClass.hpp>
 #include <Engine.ACS/Handle/Epoch.hpp>
+#include <Engine.Common/__macro.hpp>
 
 import Engine.Asserts;
 import Engine.Common;
+import Engine.Logging;
 
 using namespace hg::engine::acs;
 using namespace hg;
@@ -45,7 +47,11 @@ void Registry::releaseActorComponent(mref<VolatileComponent<>> component_) {
 	_housekeeping.storePendingRelease(::hg::move(component_));
 }
 
-ptr<Actor> Registry::createActor(const ptr<const MetaClass> actorClass_, cref<ActorInitializer> initializer_) {
+ptr<Actor> Registry::createActor(
+	const DomainId domain_,
+	const ptr<const MetaClass> actorClass_,
+	cref<ActorInitializer> initializer_
+) {
 
 	const auto guid = generate_actor_guid();
 	hackActorInit(initializer_, guid);
@@ -62,12 +68,18 @@ ptr<Actor> Registry::createActor(const ptr<const MetaClass> actorClass_, cref<Ac
 
 	::hg::assertd(actor->getMetaClass<>() == actorClass_);
 
+	if (not bindKey(actor, domain_)) {
+		pool->erase(guid);
+		return nullptr;
+	}
+
 	/**/
 
 	return actor;
 }
 
 ptr<Actor> Registry::createActor(
+	const DomainId domain_,
 	const ptr<const MetaClass> actorClass_,
 	cref<ActorInitializer> initializer_,
 	std::nothrow_t
@@ -96,13 +108,17 @@ ptr<Actor> Registry::createActor(
 	/**/
 
 	actor->unsafe_set_guid(guid);
+	if (not bindKey(actor, domain_)) {
+		pool->erase(guid);
+		return nullptr;
+	}
 
 	/**/
 
 	return actor;
 }
 
-ptr<Actor> Registry::createActor(cref<ActorInitializer> initializer_) noexcept {
+ptr<Actor> Registry::createActor(const DomainId domain_, cref<ActorInitializer> initializer_) noexcept {
 
 	const auto guid = generate_actor_guid();
 	hackActorInit(initializer_, guid);
@@ -122,15 +138,45 @@ ptr<Actor> Registry::createActor(cref<ActorInitializer> initializer_) noexcept {
 	/**/
 
 	actor->unsafe_set_guid(guid);
+	if (not bindKey(actor, domain_)) {
+		pool->erase(guid);
+		return nullptr;
+	}
 
 	/**/
 
 	return actor;
 }
 
+bool Registry::bindKey(const ptr<Actor> actor_, const DomainId domain_) noexcept {
+	// A full table reports itself.
+	const auto handle = domainFor(domain_).handles.acquire(actor_, nextUid());
+	if (handle == Handle {}) {
+		return false;
+	}
+
+	actor_->_handle = handle;
+	return true;
+}
+
+ptr<Actor> Registry::relocated(const Handle) const noexcept {
+	// W02.20.4: look up handle_.uid() in the uid-keyed move map (ruling 51).
+	return nullptr;
+}
+
 void Registry::destroyActor(mref<ptr<Actor>> actor_) {
 	auto* const pool { _actorPools.at(actor_->getMetaClass()->typeId()) };
-	pool->erase(actor_->guid());
+	const auto handle = actor_->_handle;
+	const auto guid = actor_->guid();
+
+	if (const auto where = _domains.find(handle.domain()); where != _domains.end()) {
+		where->second->handles.release(handle);
+	}
+	pool->erase(guid);
+	Epoch::bump();
+
+	// Last step: may free the domain.
+	freeIfOrphaned(handle.domain());
 }
 
 bool Registry::contains(ref<const ActorGuid> guid_) const noexcept {
@@ -142,7 +188,7 @@ bool Registry::contains(ref<const ActorGuid> guid_) const noexcept {
 		return true;
 	}
 
-	// Archetype actors carry no guid index: scan the live slots of every domain, detached included.
+	// Archetype actors carry no guid index: scan the live slots of every domain, the volatile one included.
 	bool found = false;
 	for (const auto& [id, domain] : _domains) {
 		for (const auto& [class_, region] : domain->regions) {
@@ -226,34 +272,44 @@ Registry::SlotLocation Registry::locate(cref<Actor> actor_) const {
 	}
 
 	auto* const slot = slotOf(actor_, *actorClass);
-	// shortcut: scans every domain for the actor's region, add a slot-to-domain index if domains grow past a few dozen
-	for (const auto& [id, domain] : _domains) {
-		const auto region = domain->regions.find(actorClass);
-		if (region == domain->regions.end()) {
-			continue;
-		}
-
-		const auto handle = region->second->handleOf(slot);
-		if (handle != Handle {}) {
-			return SlotLocation { domain.get(), region->second.get(), slot, handle };
+	const auto domain = _domains.find(actor_._handle.domain());
+	if (domain != _domains.end()) {
+		const auto region = domain->second->regions.find(actorClass);
+		if (region != domain->second->regions.end()) {
+			const auto handle = region->second->handleOf(slot);
+			if (handle != Handle {}) {
+				return SlotLocation { domain->second.get(), region->second.get(), slot, handle };
+			}
 		}
 	}
 
 	return SlotLocation { nullptr, nullptr, slot, Handle {} };
 }
 
-ref<ClusterRegion> Registry::regionFor(const DomainId domain_, const ptr<const ActorClass> class_) {
+ref<Registry::Domain> Registry::domainFor(const DomainId domain_) {
 	auto& domain = _domains[domain_];
 	if (domain == nullptr) {
 		domain = make_uptr<Domain>(domain_);
 	}
+	return *domain;
+}
 
-	auto& region = domain->regions[class_];
+ref<ClusterRegion> Registry::regionFor(const DomainId domain_, const ptr<const ActorClass> class_) {
+	auto& domain = domainFor(domain_);
+
+	auto& region = domain.regions[class_];
 	if (region == nullptr) {
-		region = make_uptr<ClusterRegion>(class_->desc(), domain->handles);
+		region = make_uptr<ClusterRegion>(class_->desc(), domain.handles);
 	}
 
 	return *region;
+}
+
+void Registry::freeIfOrphaned(const DomainId domain_) {
+	const auto where = _domains.find(domain_);
+	if (where != _domains.end() && where->second->orphaned && where->second->handles.liveCount() == 0u) {
+		releaseDomain(domain_);
+	}
 }
 
 void Registry::forEachSpan(
@@ -346,7 +402,31 @@ void Registry::releaseDomain(const DomainId domain_) {
 		return;
 	}
 
-	const auto where = _domains.find(domain_);
+	auto where = _domains.find(domain_);
+	if (where != _domains.end() && where->second->handles.liveCount() > 0u) {
+		IM_CORE_ERRORF(
+			"Releasing domain {} that still holds {} live actors; destroying them.",
+			static_cast<u64>(domain_),
+			where->second->handles.liveCount()
+		);
+		::hg::assertd(false && "domain released with live actors");
+
+		// Not orphaned anymore: the destroy paths below must not free the domain under us.
+		where->second->orphaned = false;
+		Vector<ptr<Actor>> live {};
+		where->second->handles.forEachLive([&live](Handle, const ptr<void> address_) {
+			live.emplace_back(static_cast<ptr<Actor>>(address_));
+		});
+		for (auto actor : live) {
+			if (actor->getArchetype() != nullptr) {
+				destroyArchetypeActor(actor);
+			} else {
+				destroyActor(::hg::move(actor));
+			}
+		}
+		where = _domains.find(domain_);
+	}
+
 	if (where != _domains.end()) {
 		// Pending moves would touch the freed regions; regions return their chunks, then the handle table goes.
 		for (const auto& [actorClass, region] : where->second->regions) {
@@ -358,6 +438,28 @@ void Registry::releaseDomain(const DomainId domain_) {
 		Epoch::bump();
 	}
 	engine::acs::releaseDomain(domain_);
+}
+
+void Registry::retireDomain(const DomainId domain_) {
+	if (domain_ == volatileDomain) {
+		return;
+	}
+
+	const auto where = _domains.find(domain_);
+	if (where == _domains.end()) {
+		return;
+	}
+
+	if (where->second->handles.liveCount() == 0u) {
+		releaseDomain(domain_);
+	} else {
+		where->second->orphaned = true;
+	}
+}
+
+u32 Registry::debugLiveEntries(const DomainId domain_) const noexcept {
+	const auto where = _domains.find(domain_);
+	return where != _domains.end() ? where->second->handles.liveCount() : 0u;
 }
 
 bool Registry::hasDomain(const DomainId domain_) const noexcept {
@@ -392,15 +494,39 @@ Vector<ptr<Actor>> Registry::createActors(const ptr<const ActorClass> class_, co
 		class_->ops().construct(slots[first], static_cast<u32>(last - first), stride, engine::acs::ArchetypeInit { *this });
 		for (; first < last; ++first) {
 			result.emplace_back(actorAt(slots[first], *class_));
+			result.back()->_handle = handles[first];
 		}
 	}
 	return result;
 }
 
 ptr<Actor> Registry::moveActor(const ptr<Actor> actor_, const DomainId domain_) {
+	if (actor_->getArchetype() == nullptr) {
+		// Pooled: the actor stays, its key moves; the uid is kept (ruling 54).
+		const auto old = actor_->_handle;
+		if (old.domain() == domain_) {
+			return actor_;
+		}
+
+		const auto fresh = domainFor(domain_).handles.acquire(actor_, old.uid());
+		if (fresh == Handle {}) {
+			return actor_;
+		}
+
+		if (const auto where = _domains.find(old.domain()); where != _domains.end()) {
+			where->second->handles.release(old);
+		}
+		actor_->_handle = fresh;
+		Epoch::bump();
+
+		freeIfOrphaned(old.domain());
+		return actor_;
+	}
+
 	const auto from = locate(*actor_);
 	::hg::assertrt(from.region != nullptr);
-	if (from.domain->handles.domain() == domain_) {
+	const auto fromDomain = from.domain->handles.domain();
+	if (fromDomain == domain_) {
 		return actor_;
 	}
 
@@ -418,7 +544,13 @@ ptr<Actor> Registry::moveActor(const ptr<Actor> actor_, const DomainId domain_) 
 	from.region->retire(from.slot);
 	// The old handle is gone now; cached refs must not serve the moved-from slot until housekeep.
 	Epoch::bump();
-	return actorAt(slot, *actorClass);
+
+	auto* const moved = actorAt(slot, *actorClass);
+	moved->_handle = handle;
+
+	// Last step: may free the domain the actor left.
+	freeIfOrphaned(fromDomain);
+	return moved;
 }
 
 void Registry::destroyArchetypeActor(const ptr<Actor> actor_) {
@@ -429,24 +561,28 @@ void Registry::destroyArchetypeActor(const ptr<Actor> actor_) {
 	actorClass->ops().destroy(at.slot, 1u, actorClass->desc().stride);
 	at.region->retire(at.slot);
 	Epoch::bump();
+
+	// Last step: may free the domain and `at`'s region with it.
+	freeIfOrphaned(at.domain->handles.domain());
 }
 
 Handle Registry::handleOf(cref<Actor> actor_) const {
-	return locate(actor_).handle;
+	return actor_._handle;
 }
 
 ptr<Actor> Registry::resolve(const Handle handle_) const noexcept {
 	const auto domain = _domains.find(handle_.domain());
 	if (domain == _domains.end()) {
-		return nullptr;
+		return relocated(handle_);
 	}
-	return static_cast<ptr<Actor>>(domain->second->handles.resolve(handle_));
+
+	auto* const actor = domain->second->handles.resolve(handle_);
+	return actor != nullptr ? static_cast<ptr<Actor>>(actor) : relocated(handle_);
 }
 
 ptr<Actor> Registry::resolve(const Handle handle_, const type_id expected_) const noexcept {
 	const auto actor = resolve(handle_);
-	const auto actorClass = actor != nullptr ? actor->getArchetype() : nullptr;
-	return actorClass != nullptr && actorClass->metaClass()->is(expected_) ? actor : nullptr;
+	return actor != nullptr && actor->getMetaClass()->is(expected_) ? actor : nullptr;
 }
 
 std::byte* Registry::resolveComponent(const Handle handle_, const std::ptrdiff_t offset_, const type_id expected_) const noexcept {
