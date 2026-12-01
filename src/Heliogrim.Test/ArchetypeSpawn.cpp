@@ -371,6 +371,7 @@ namespace HeliogrimApi {
 
 		EXPECT_NE(after, before);
 		const auto mounted = registry().handleOf(*after);
+		EXPECT_EQ(mounted.uid(), detached.uid());
 		EXPECT_EQ(added.value().handle(), mounted);
 		EXPECT_EQ(mounted.domain(), rootLevel().domain());
 		EXPECT_EQ(registry().resolve(mounted), after);
@@ -482,6 +483,25 @@ namespace HeliogrimApi {
 		EXPECT_EQ(registry().resolve(stale), nullptr);
 	}
 
+	TEST_F(Spawn, AddActorFailsWhenNoDomainIsLeft) {
+		auto internal = Arci<engine::core::Level>::create(generate_level_guid());
+
+		// 4095 ids: every one taken, so the level cannot get a home.
+		auto taken = Vector<engine::acs::DomainId> {};
+		for (auto id = registry().acquireDomain(); id != engine::acs::volatileDomain; id = registry().acquireDomain()) {
+			taken.push_back(id);
+		}
+
+		auto created = CreateActor<Body>();
+		EXPECT_EQ(internal->addActor(VolatileActor<> { ::hg::move(created) }), nullptr);
+		EXPECT_EQ(internal->domain(), engine::acs::volatileDomain);
+		EXPECT_TRUE(internal->getActors().empty());
+
+		for (const auto id : taken) {
+			registry().releaseDomain(id);
+		}
+	}
+
 	TEST_F(Spawn, LevelDestroyFreesAll) {
 		constexpr size_t count = 50uLL;
 		const auto& actorClass = CountedActor::actorClass();
@@ -520,24 +540,103 @@ namespace HeliogrimApi {
 		auto created = CreateActor();
 		auto* const raw = created.get();
 		ASSERT_NE(raw, nullptr);
-		// Contract: Some exactly for archetype actors; a legacy actor has no handle, so None, but it is still mounted.
+		// Contract: a ref names a mounted actor only; detached ones (volatile domain) give None.
 		EXPECT_FALSE(ActorRef<>::of(raw).has_value());
 
 		const auto added = _universe.addActor(VolatileActor<> { ::hg::move(created) });
-		EXPECT_FALSE(added.has_value());
+		ASSERT_TRUE(added.has_value());
+		EXPECT_EQ(added.value().handle(), registry().handleOf(*raw));
+		EXPECT_EQ(added.value().get().has_value() ? &added.value().get().value() : nullptr, raw);
 		EXPECT_EQ(rootLevel().getActors().size(), 1uLL);
 		EXPECT_EQ(raw->getLevel().address(), &rootLevel());
+	}
+
+	TEST_F(Spawn, PooledActorHasKey) {
+		auto created = CreateActor();
+		const auto key = registry().handleOf(*created.get());
+		EXPECT_NE(key, engine::acs::Handle {});
+		EXPECT_EQ(key.domain(), engine::acs::volatileDomain);
+		EXPECT_EQ(registry().resolve(key), created.get());
+		EXPECT_FALSE(ActorRef<>::of(created.get()).has_value());
+	}
+
+	TEST_F(Spawn, HomingKeepsUidBothKinds) {
+		auto pooled = CreateActor();
+		auto archetype = CreateActor<Body>();
+		const auto pooledKey = registry().handleOf(*pooled.get());
+		const auto archetypeKey = registry().handleOf(*archetype.get());
+
+		auto* const homedPooled = rootLevel().addActor(VolatileActor<> { ::hg::move(pooled) });
+		auto* const homedArchetype = rootLevel().addActor(VolatileActor<> { ::hg::move(archetype) });
+
+		const auto pooledHome = registry().handleOf(*homedPooled);
+		const auto archetypeHome = registry().handleOf(*homedArchetype);
+		EXPECT_TRUE(ActorRef<>::of(homedPooled).has_value());
+		EXPECT_EQ(pooledHome.uid(), pooledKey.uid());
+		EXPECT_EQ(archetypeHome.uid(), archetypeKey.uid());
+		EXPECT_EQ(pooledHome.domain(), rootLevel().domain());
+		EXPECT_EQ(archetypeHome.domain(), rootLevel().domain());
+		EXPECT_EQ(registry().resolve(pooledHome), homedPooled);
+		EXPECT_EQ(registry().resolve(archetypeHome), homedArchetype);
+		// The old keys are gone; there is no forwarding entry.
+		EXPECT_EQ(registry().resolve(pooledKey), nullptr);
+		EXPECT_EQ(registry().resolve(archetypeKey), nullptr);
+	}
+
+	TEST_F(Spawn, DestroyReleasesPooledEntry) {
+		const auto before = registry().debugLiveEntries(engine::acs::volatileDomain);
+		auto created = CreateActor();
+		const auto key = registry().handleOf(*created.get());
+		EXPECT_EQ(registry().debugLiveEntries(engine::acs::volatileDomain), before + 1u);
+
+		created.reset();
+		EXPECT_EQ(registry().resolve(key), nullptr);
+		EXPECT_EQ(registry().debugLiveEntries(engine::acs::volatileDomain), before);
+	}
+
+	TEST_F(Spawn, UnmountKeepsDomainAndKey) {
+		auto* const mounted = rootLevel().addActor(VolatileActor<> { CreateActor<Body>() });
+		auto* const pooled = rootLevel().addActor(VolatileActor<> { CreateActor() });
+		const auto key = registry().handleOf(*mounted);
+		const auto pooledKey = registry().handleOf(*pooled);
+
+		auto removed = rootLevel().removeActor(mounted);
+		auto removedPooled = rootLevel().removeActor(pooled);
+		ASSERT_TRUE(removed.has_value());
+		ASSERT_TRUE(removedPooled.has_value());
+
+		EXPECT_EQ(removed.value().get(), mounted);
+		EXPECT_EQ(registry().handleOf(*mounted), key);
+		EXPECT_EQ(registry().resolve(key), mounted);
+		EXPECT_EQ(registry().handleOf(*pooled), pooledKey);
+		EXPECT_EQ(registry().resolve(pooledKey), pooled);
+		EXPECT_EQ(key.domain(), rootLevel().domain());
+	}
+
+	TEST_F(Spawn, UnmountedActorKeepsOrphanedDomainAlive) {
+		auto* const mounted = rootLevel().addActor(VolatileActor<> { CreateActor<Body>() });
+		const auto key = registry().handleOf(*mounted);
+		const auto domain = key.domain();
+		auto removed = rootLevel().removeActor(mounted);
+		ASSERT_TRUE(removed.has_value());
+
+		// The level goes first; the unmounted actor keeps the domain until it is destroyed.
+		_universe = Universe {};
+		EXPECT_TRUE(registry().hasDomain(domain));
+		EXPECT_EQ(registry().resolve(key), mounted);
+
+		removed.reset();
+		EXPECT_FALSE(registry().hasDomain(domain));
+		EXPECT_EQ(registry().resolve(key), nullptr);
 	}
 
 	TEST_F(Spawn, RefFailurePathsAreEmpty) {
 		EXPECT_FALSE(ActorRef<>::of(nullptr).has_value());
 		EXPECT_FALSE(ActorRef<> {}.get().has_value());
 
-		// A detached actor has a handle, but its ref stays empty until mounted.
+		// A detached actor has a key, but no ref until mounted.
 		auto created = CreateActor<Body>();
-		const auto detached = ActorRef<>::of(created.get());
-		ASSERT_TRUE(detached.has_value());
-		EXPECT_FALSE(detached.value().get().has_value());
+		EXPECT_FALSE(ActorRef<>::of(created.get()).has_value());
 
 		const auto spawned = hg::await(SpawnActor(&Body::actorClass(), _universe)).value();
 		ASSERT_TRUE(spawned.has_value());

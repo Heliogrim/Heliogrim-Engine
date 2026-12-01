@@ -85,16 +85,15 @@ namespace hg::engine::core {
 		[[nodiscard]] acs::DomainId domain();
 
 		/**
-		 * Mounts an actor; an archetype actor from another domain (e.g. detached) is relocated into this level's region.
-		 *
-		 * @returns the actor's address after mounting
+		 * Mounts an actor; an actor from another domain is homed into this level's domain, keeping its uid.
+		 * @returns the actor's address after mounting, or nullptr if the domain is full (the actor stays volatile)
 		 */
 		ptr<Actor> addActor(_In_ mref<VolatileActor<>> actor_);
 
 		[[nodiscard]] std::span<const owner_ptr<Actor>> getActors() const noexcept;
 
 		/**
-		 * Unmounts an actor; an archetype actor is relocated to the volatile domain, so it outlives this level.
+		 * Unmounts an actor; it keeps its domain and its key, and the domain outlives this level while the actor lives.
 		 */
 		[[nodiscard]] Opt<VolatileActor<>> removeActor(nmpt<Actor> actor_);
 	};

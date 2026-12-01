@@ -182,8 +182,11 @@ namespace LoadBoundaryModule {
 
 	TEST_F(LoadBoundary, NewerRevisionActorSkippedAndRefused) {
 		writeLevel(3, {});
+		const auto live = registry()->debugLiveEntries(engine::acs::volatileDomain);
 		const auto level = hydrateLevel();
 
+		// A refused actor leaves no key behind.
+		EXPECT_EQ(registry()->debugLiveEntries(engine::acs::volatileDomain), live);
 		EXPECT_TRUE(level->getActors().empty());
 		EXPECT_TRUE(level->carriesUnknownData());
 		EXPECT_TRUE(hasCode(_sink, "revision-newer"));

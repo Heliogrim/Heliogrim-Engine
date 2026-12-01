@@ -268,21 +268,23 @@ Opt<ref<const ActorClass>> hg::FindActorClass(const type_id typeId_) noexcept {
 
 VolatileActor<> hg::CreateActor() {
 	auto& registry = *engine::ActorModule::get()->getRegistry();
-	return VolatileActor<> { registry.createActor(ActorInitializer { registry }) };
+	return VolatileActor<> { registry.createActor(engine::acs::volatileDomain, ActorInitializer { registry }) };
 }
 
 Future<VolatileActor<>> hg::CreateActor(async_t) {
 	auto& registry = *engine::ActorModule::get()->getRegistry();
-	return Future<VolatileActor<>>::ready(VolatileActor<> { registry.createActor(ActorInitializer { registry }) });
+	return Future<VolatileActor<>>::ready(VolatileActor<> { registry.createActor(engine::acs::volatileDomain, ActorInitializer { registry }) });
 }
 
 VolatileActor<> hg::CreateActor(ptr<const MetaClass> class_) noexcept {
 	auto& registry = *engine::ActorModule::get()->getRegistry();
-	return VolatileActor<> { registry.createActor(class_, ActorInitializer { registry }) };
+	return VolatileActor<> { registry.createActor(engine::acs::volatileDomain, class_, ActorInitializer { registry }) };
 }
 
 VolatileActor<> hg::CreateActor(ptr<const ActorClass> class_) noexcept {
-	return VolatileActor<> { ::hg::move(actorRegistry().createActors(class_, 1uLL, engine::acs::volatileDomain).front()) };
+	auto actors = actorRegistry().createActors(class_, 1uLL, engine::acs::volatileDomain);
+	// Empty when the domain is full.
+	return VolatileActor<> { actors.empty() ? ptr<Actor> { nullptr } : actors.front() };
 }
 
 Future<VolatileActor<>> hg::CreateActor(
@@ -294,6 +296,9 @@ Future<VolatileActor<>> hg::CreateActor(
 		return Future<VolatileActor<>>::ready(VolatileActor<> { ptr<Actor> { nullptr } });
 	}
 	auto actor = CreateActor(class_);
+	if (actor.get() == nullptr) {
+		return Future<VolatileActor<>>::ready(::hg::move(actor));
+	}
 	engine::serialization::access::Structure<Actor>::hydrate(serialized_.record, *actor);
 	return Future<VolatileActor<>>::ready(::hg::move(actor));
 }

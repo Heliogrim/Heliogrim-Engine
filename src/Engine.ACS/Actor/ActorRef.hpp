@@ -51,7 +51,7 @@ namespace hg {
 
 	public:
 		/**
-		 * @returns a ref to a mounted or detached archetype actor, None for nullptr or a non-archetype actor
+		 * @returns a ref to a keyed actor in a level's domain, None for nullptr or an actor still in the volatile domain
 		 */
 		[[nodiscard]] static Opt<ActorRef> of(const ptr<const Type_> actor_) {
 			if (actor_ == nullptr) {
@@ -62,7 +62,7 @@ namespace hg {
 				return None;
 			}
 			const auto handle = engine::ActorModule::get()->getRegistry()->handleOf(*actor_);
-			if (handle == engine::acs::Handle {}) {
+			if (handle == engine::acs::Handle {} || handle.domain() == engine::acs::volatileDomain) {
 				return None;
 			}
 			return Some(ActorRef { handle });
@@ -73,7 +73,7 @@ namespace hg {
 		}
 
 		[[nodiscard]] Opt<ref<Type_>> get() const noexcept {
-			// A detached handle goes stale on mount by design; the mounted actor gets a new handle.
+			// The volatile domain is no home for a ref.
 			if (_handle.domain() == engine::acs::volatileDomain) {
 				return None;
 			}

@@ -41,6 +41,17 @@ namespace HeliogrimApi {
 		releaseThroughDefaultDeleter<HierarchyComponent>();
 	}
 
+	TEST(PooledComponentRelease, DestroyedPooledActorKeyMisses) {
+		auto engine = make_uptr<SpawnEngine>();
+		auto& registry = *::hg::engine::ActorModule::get()->getRegistry();
+		auto actor = CreateActor();
+		const auto key = registry.handleOf(*actor.get());
+		EXPECT_EQ(registry.resolve(key), actor.get());
+
+		actor.reset();
+		EXPECT_EQ(registry.resolve(key), nullptr);
+	}
+
 	/* A pooled type without its own meta class: its pool is keyed by its static type id, not its meta class. */
 	TEST(PooledComponentRelease, DefaultDeleterFreesSlotOfInheritedMetaType) {
 		releaseThroughDefaultDeleter<BodyStub>();

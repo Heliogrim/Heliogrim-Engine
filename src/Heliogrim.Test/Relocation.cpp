@@ -111,10 +111,9 @@ namespace HeliogrimApi {
 		EXPECT_EQ(static_cast<ptr<Actor>>(&actorRef.get().value()), moved);
 		EXPECT_EQ(bytes(&componentRef.get().value()), table.lookup(bytes(root)));
 
-		// Detached handles are not forwarded: they go stale on mount by design.
+		// Detached actors have keys but no refs; refs name mounted actors only.
 		const auto detached = registry().createActors(&Body::actorClass(), 1uLL, engine::acs::volatileDomain);
-		const auto detachedRef = ActorRef<Body>::of(static_cast<ptr<const Body>>(detached.front())).value();
-		EXPECT_FALSE(detachedRef.get().has_value());
+		EXPECT_FALSE(ActorRef<Body>::of(static_cast<ptr<const Body>>(detached.front())).has_value());
 	}
 
 	TEST_F(Relocation, ComponentParentsValid) {
@@ -267,12 +266,46 @@ namespace HeliogrimApi {
 
 	TEST_F(Relocation, ReleaseDomainDropsPendingMoves) {
 		registry().relocation().enqueue(registry().debugMoveRequest(_domain, &Body::actorClass(), 0u).value());
+		// releaseDomain is strict: a domain with live actors asserts.
+		for (auto* const actor : _actors) {
+			registry().destroyArchetypeActor(actor);
+		}
 		registry().releaseDomain(_domain);
 		_actors.clear();
 
 		size_t tables = 0uLL;
 		registry().housekeep([&tables](ref<const engine::acs::RelocationTable>) { ++tables; });
 		EXPECT_EQ(tables, 0uLL);
+	}
+
+	TEST_F(Relocation, ResolveMissReturnsNull) {
+		const auto key = registry().handleOf(*_actors[0]);
+		ASSERT_NE(key, engine::acs::Handle {});
+
+		// A forged uid at a live location misses.
+		EXPECT_NE(registry().resolve(key), nullptr);
+		EXPECT_EQ(registry().resolve(engine::acs::Handle::make(engine::acs::nextUid(), key.location())), nullptr);
+
+		registry().destroyArchetypeActor(_actors[0]);
+		EXPECT_EQ(registry().resolve(key), nullptr);
+
+		// A key of a domain that does not exist misses the same way.
+		EXPECT_EQ(registry().resolve(engine::acs::Handle::make(engine::acs::nextUid(), engine::acs::Location::make(engine::acs::DomainId { 4000u }, engine::acs::SlotIndex { 1u }))), nullptr);
+	}
+
+	using RelocationDeathTest = Relocation;
+
+	TEST_F(RelocationDeathTest, ReleaseDomainWithLiveActorAsserts) {
+		const auto key = registry().handleOf(*_actors[0]);
+#if defined(NDEBUG)
+		registry().releaseDomain(_domain);
+		EXPECT_EQ(registry().debugLiveEntries(_domain), 0u);
+		EXPECT_EQ(registry().resolve(key), nullptr);
+#else
+		EXPECT_DEATH(registry().releaseDomain(_domain), "");
+#endif
+		// Release builds destroyed the actors already; debug builds died in the child and still hold them.
+		_actors.clear();
 	}
 
 	TEST_F(Relocation, MoveAppliesBeforeReclaim) {

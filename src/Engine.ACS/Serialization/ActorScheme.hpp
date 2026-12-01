@@ -26,6 +26,7 @@ namespace hg::engine::serialization {
 			auto&&... args_
 		) {
 			return allocator_->createActor<Type_>(
+				acs::volatileDomain,
 				guid_,
 				ActorInitializer { *allocator_.get(), { .autoInitialize = false } },
 				std::forward<decltype(args_)>(args_)...
@@ -118,9 +119,12 @@ namespace hg::engine::serialization {
 				actorGuid,
 				std::forward<decltype(args_)>(args_)...
 			);
+			if (target == nullptr) {
+				return static_cast<result_type>(nullptr);
+			}
 			AccessType_::hydrate(slot, *target);
 			if (ctx != nullptr && ctx->failed()) {
-				// shortcut: the half-hydrated actor leaks (known default-deleter crash); release it once that is fixed
+				allocator_->destroyActor(static_cast<ptr<Actor>>(target));
 				return static_cast<result_type>(nullptr);
 			}
 

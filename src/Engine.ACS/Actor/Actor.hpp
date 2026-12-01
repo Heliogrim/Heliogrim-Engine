@@ -5,6 +5,8 @@
 #include <Engine.Common/Sal.hpp>
 #include <Engine.Serialization/Access/__fwd.hpp>
 
+#include <Engine.ACS/Handle/Handle.hpp>
+
 #include "ActorGuid.hpp"
 #include "ActorInitializer.hpp"
 #include "ActorLabel.hpp"
@@ -61,6 +63,9 @@ namespace hg {
 
 		// Re-stamps the root component after an archetype slot moved.
 		friend class ::hg::ActorClass;
+
+		// Keys the actor on creation and homing.
+		friend class ::hg::engine::acs::Registry;
 
 	public:
 		using this_type = Actor;
@@ -150,6 +155,9 @@ namespace hg {
 		// Archetype actors: their class (components sit in front of the actor in the slot); dynamic actors: nullptr.
 		ptr<const ActorClass> _archetype;
 		CompactSet<ptr<HierarchyComponent>> _components;
+
+		// Key in a handle domain; written by the registry only.
+		engine::acs::Handle _handle {};
 
 	public:
 		/**
@@ -496,7 +504,9 @@ namespace hg {
 		} else {
 			// Typed path: the meta-class overload needs a pool registered beforehand; this one creates it on first use.
 			auto& registry = *engine::ActorModule::get()->getRegistry();
-			return VolatileActor<ActorType_> { registry.createActor<ActorType_>(ActorInitializer { registry }) };
+			return VolatileActor<ActorType_> {
+				registry.createActor<ActorType_>(engine::acs::volatileDomain, ActorInitializer { registry })
+			};
 		}
 	}
 
