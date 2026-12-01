@@ -9,6 +9,10 @@ LogicComponent::LogicComponent(mref<ComponentGuid> guid_, mref<ComponentTypeId> 
 	_guid(::hg::move(guid_)),
 	_label() {}
 
+engine::acs::ComponentSerial LogicComponent::serial() const noexcept {
+	return _serial;
+}
+
 cref<ComponentTypeId> LogicComponent::getTypeId() const noexcept {
 	return _typeId;
 }

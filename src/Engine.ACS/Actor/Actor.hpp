@@ -156,6 +156,9 @@ namespace hg {
 		ptr<const ActorClass> _archetype;
 		CompactSet<ptr<HierarchyComponent>> _components;
 
+		// Next serial handed to a component of this actor; never reused.
+		u32 _nextSerial = 0u;
+
 		// Key in a handle domain; written by the registry only.
 		engine::acs::Handle _handle {};
 
@@ -168,6 +171,10 @@ namespace hg {
 	private:
 		// Panics with `message_` on a sealed archetype actor; its component set is fixed (spec 11).
 		void rejectSealed(std::string_view message_) const;
+
+	public:
+		// Test-only: positions the serial counter to reach exhaustion.
+		void debugSetNextSerial(u32 next_) noexcept;
 
 	private:
 		template <typename Fnc_>
@@ -202,14 +209,16 @@ namespace hg {
 
 			// TODO: Rework
 			auto initializer = ActorInitializer { *engine::ActorModule::get()->getRegistry() };
-			return Some<ref<Component_>>(
-				*initializer.createComponent<Component_>(
-					*this,
-					::hg::move(options_),
-					std::forward<Arg0_>(arg0_),
-					std::forward<Args_>(args_)...
-				)
+			auto* const created = initializer.createComponent<Component_>(
+				*this,
+				::hg::move(options_),
+				std::forward<Arg0_>(arg0_),
+				std::forward<Args_>(args_)...
 			);
+			if (created == nullptr) {
+				return None;
+			}
+			return Some<ref<Component_>>(*created);
 		}
 
 		template <IsConstructibleComponent Component_>
@@ -217,7 +226,11 @@ namespace hg {
 
 			// TODO: Rework
 			auto initializer = ActorInitializer { *engine::ActorModule::get()->getRegistry() };
-			return Some<ref<Component_>>(*initializer.createComponent<Component_>(*this, ::hg::move(options_)));
+			auto* const created = initializer.createComponent<Component_>(*this, ::hg::move(options_));
+			if (created == nullptr) {
+				return None;
+			}
+			return Some<ref<Component_>>(*created);
 		}
 
 		template <IsConstructibleComponent Component_, typename Arg0_, typename... Args_>
@@ -246,7 +259,7 @@ namespace hg {
 			return addComponent<Component_>({ .parent = _rootComponent });
 		}
 
-		void addComponent(_In_ mref<VolatileComponent<HierarchyComponent>> component_, _In_ Opt<ref<const AddComponentOptions>> options_);
+		[[nodiscard]] bool addComponent(_In_ mref<VolatileComponent<HierarchyComponent>> component_, _In_ Opt<ref<const AddComponentOptions>> options_);
 
 		/**
 		 * Archetype actors: computed from the class layout; dynamic actors: a view of the stored set.

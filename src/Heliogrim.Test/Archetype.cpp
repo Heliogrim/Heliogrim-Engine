@@ -212,7 +212,7 @@ namespace HeliogrimApi {
 		auto& actor = span.actor<Body>(0u);
 
 		EXPECT_DEATH(
-			actor.addComponent(
+			std::ignore = actor.addComponent(
 				VolatileComponent<HierarchyComponent> {
 					new HierarchyComponent { generate_component_guid(), CachedActorPointer { actor.guid(), &actor }, nullptr }
 				},

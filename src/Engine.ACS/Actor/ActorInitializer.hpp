@@ -95,14 +95,18 @@ namespace hg {
 					/* Check: Failed to ensure no existing root component at referenced actor. */
 					not actor_.getRootComponent().has_value()
 				);
-				actor_.addComponent(::hg::move(component), options_);
+				if (not actor_.addComponent(::hg::move(component), options_)) {
+					return nullptr;
+				}
 
 			} else {
 				::hg::assertd(
 					/* Check: Failed to ensure existing parent component at referenced actor. */
 					actor_.getComponents().contains(std::addressof(options_.parent.value()))
 				);
-				actor_.addComponent(::hg::move(component), options_);
+				if (not actor_.addComponent(::hg::move(component), options_)) {
+					return nullptr;
+				}
 			}
 
 			return result;

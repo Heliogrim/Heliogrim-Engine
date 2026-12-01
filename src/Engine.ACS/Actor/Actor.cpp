@@ -57,6 +57,11 @@ Actor::Actor(cref<ActorInitializer> initializer_) noexcept :
 	if (_archetype != nullptr) {
 		// The root is entry 0, constructed in front of the actor before this constructor runs.
 		auto* const slot = reinterpret_cast<std::byte*>(this) - _archetype->desc().actorOffset;
+		const auto offsets = _archetype->componentOffsets();
+		for (auto i = 0uLL; i < offsets.size(); ++i) {
+			std::launder(reinterpret_cast<ptr<HierarchyComponent>>(slot + offsets[i]))->_serial = engine::acs::ComponentSerial { static_cast<u32>(i) };
+		}
+		_nextSerial = static_cast<u32>(offsets.size());
 		_rootComponent = Some<ref<HierarchyComponent>>(
 			*std::launder(reinterpret_cast<ptr<HierarchyComponent>>(slot + _archetype->componentOffsets().front()))
 		);
@@ -128,9 +133,18 @@ void Actor::scheduleComponentRelease(mref<ptr<LogicComponent>> component_) const
 	engine::ActorModule::get()->getRegistry()->releaseActorComponent(VolatileComponent<> { ::hg::move(component_) });
 }
 
-void Actor::addComponent(mref<VolatileComponent<HierarchyComponent>> component_, Opt<ref<const AddComponentOptions>> options_) {
+bool Actor::addComponent(mref<VolatileComponent<HierarchyComponent>> component_, Opt<ref<const AddComponentOptions>> options_) {
 
 	rejectSealed("Actor::addComponent: sealed archetype actor rejects runtime components");
+
+	if (_nextSerial == static_cast<u32>(engine::acs::invalidSerial)) {
+		IM_CORE_ERROR("component serials of actor exhausted");
+		::hg::assertd(false);
+		scheduleComponentRelease(::hg::move(component_).release());
+		return false;
+	}
+
+	component_->_serial = engine::acs::ComponentSerial { _nextSerial++ };
 
 	if (not options_.is_null() && options_->autoRegister && not _universe.is_null()) {
 		scheduleComponentRegister(component_.get());
@@ -141,7 +155,7 @@ void Actor::addComponent(mref<VolatileComponent<HierarchyComponent>> component_,
 		auto* const component = ::hg::move(component_).release();
 		_rootComponent = Some<ref<HierarchyComponent>>(*component);
 		_components.insert(component);
-		return;
+		return true;
 	}
 
 	::hg::assertrt(component_->getParentComponent() == options_->parent.address());
@@ -151,6 +165,7 @@ void Actor::addComponent(mref<VolatileComponent<HierarchyComponent>> component_,
 	);
 
 	_components.insert(::hg::move(component_).release());
+	return true;
 }
 
 ComponentRange Actor::getComponents() const noexcept {
@@ -374,6 +389,11 @@ namespace {
 		}
 		auto* const level = level_.has_value() ? std::addressof(level_.value()) : root.get();
 
+		if (level->domain() == engine::acs::volatileDomain) {
+			IM_CORE_ERROR("Cannot spawn actors: no handle domain is left for the level.");
+			return None;
+		}
+
 		auto actors = actorRegistry().createActors(class_, count_, level->domain());
 		for (size_t index = 0uLL; index < actors.size(); ++index) {
 			init_(*actors[index], index);
@@ -417,4 +437,8 @@ namespace {
 
 		return true;
 	}
+}
+
+void Actor::debugSetNextSerial(const u32 next_) noexcept {
+	_nextSerial = next_;
 }

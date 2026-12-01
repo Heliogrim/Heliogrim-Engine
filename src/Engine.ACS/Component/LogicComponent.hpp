@@ -3,6 +3,7 @@
 #include <Engine.ACS/Component/ComponentGuid.hpp>
 #include <Engine.ACS/Component/ComponentLabel.hpp>
 #include <Engine.ACS/Component/ComponentTypeId.hpp>
+#include <Engine.ACS/Handle/Handle.hpp>
 #include <Engine.ACS/Serialization/SelectScheme.hpp>
 #include <Engine.Serialization/Access/__fwd.hpp>
 
@@ -13,6 +14,9 @@ import Engine.Reflect;
 namespace hg {
 	class LogicComponent :
 		public InheritBase<LogicComponent> {
+	private:
+		friend class ::hg::Actor;
+
 	public:
 		ACCESS_LAYOUT
 		ACCESS_STRUCTURE
@@ -30,11 +34,15 @@ namespace hg {
 		~LogicComponent() override = default;
 
 	private:
+		// Per-actor, never reused; written by the owning actor only.
+		engine::acs::ComponentSerial _serial = engine::acs::invalidSerial;
 		ComponentTypeId _typeId;
 		ComponentGuid _guid;
 		ComponentLabel _label;
 
 	public:
+		[[nodiscard]] engine::acs::ComponentSerial serial() const noexcept;
+
 		[[nodiscard]] cref<ComponentTypeId> getTypeId() const noexcept;
 
 		[[nodiscard]] ref<const ComponentGuid> guid() const noexcept;
