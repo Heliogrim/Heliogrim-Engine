@@ -10,6 +10,9 @@ import Engine.Common;
 using namespace hg::engine::accel::lang;
 using namespace hg;
 
+/* the enumerations below fill the shared symbol table lazily; pipelines of one effect compile in parallel */
+static constinit concurrent::SpinMutex symbolTableLock {};
+
 Intermediate::Intermediate(cref<this_type> other_) = default;
 
 Intermediate::Intermediate(mref<this_type> other_) noexcept = default;
@@ -90,6 +93,8 @@ void Intermediate::applyMask(u8 mask_) {
 
 void Intermediate::enumerateOutboundSymbols(ref<Vector<nmpt<const Symbol>>> outbound_, u8 mask_) const noexcept {
 
+	auto guard = concurrent::SpinLock { symbolTableLock };
+
 	for (const auto& outVar : rep.globalScope.outbound) {
 
 		auto symbol = std::ranges::find_if(
@@ -134,6 +139,8 @@ void Intermediate::enumerateOutboundSymbols(ref<Vector<nmpt<const Symbol>>> outb
 }
 
 void Intermediate::enumerateInboundSymbols(ref<Vector<nmpt<const Symbol>>> inbound_, u8 mask_) const noexcept {
+
+	auto guard = concurrent::SpinLock { symbolTableLock };
 
 	for (const auto& inVar : rep.globalScope.inbound) {
 
