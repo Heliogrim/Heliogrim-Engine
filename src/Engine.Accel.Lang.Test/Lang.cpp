@@ -90,6 +90,39 @@ namespace AccelLang {
 		EXPECT_EQ(im.rep.symbolTable.size(), 1uLL);
 	}
 
+	TEST(IntermediateTest, ConcurrentEnumerationSharesOneSymbolPerVariable) {
+		constexpr auto threadCount = 8uLL;
+		// a fresh table per round; the latch releases all threads at once so their first fills overlap
+		for (auto round = 0u; round < 200u; ++round) {
+			Intermediate im {};
+			for (auto i = 0u; i < 16u; ++i) {
+				im.rep.globalScope.inbound.push_back(makeVariable(std::format("in{}", i)));
+				im.rep.globalScope.outbound.push_back(makeVariable(std::format("out{}", i)));
+			}
+
+			// pipelines of one effect compile in parallel and each enumerates the shared intermediate
+			auto results = Vector<Vector<nmpt<const Symbol>>>(threadCount);
+			auto start = std::latch { static_cast<std::ptrdiff_t>(threadCount) };
+			{
+				auto threads = Vector<std::jthread> {};
+				for (auto& result : results) {
+					threads.emplace_back(
+						[&im, &result, &start] {
+							start.arrive_and_wait();
+							im.enumerateInboundSymbols(result);
+							im.enumerateOutboundSymbols(result);
+						}
+					);
+				}
+			}
+
+			ASSERT_EQ(im.rep.symbolTable.size(), 32uLL) << "round " << round;
+			for (const auto& result : results) {
+				ASSERT_EQ(result, results.front()) << "round " << round;
+			}
+		}
+	}
+
 	TEST(IntermediateTest, EnumerationSkipsSymbolIdWrappedBehindOtherAnnotations) {
 		Intermediate im {};
 		im.rep.globalScope.inbound.push_back(
