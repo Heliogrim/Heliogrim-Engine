@@ -201,17 +201,9 @@ namespace HeliogrimApi {
 		static_assert(std::three_way_comparable<ComponentGuid>);
 		static_assert(not std::is_convertible_v<u16, engine::acs::DomainId>);
 		static_assert(not std::is_constructible_v<engine::acs::Handle, u64>);
-		static_assert(
-			std::is_invocable_v<
-				decltype(&engine::acs::Handle::make), engine::acs::DomainId, engine::acs::HandleGeneration, engine::acs::SlotIndex
-			>
-		);
-		static_assert(
-			not std::is_invocable_v<
-				decltype(&engine::acs::Handle::make), engine::acs::DomainId, engine::acs::SlotIndex, engine::acs::HandleGeneration
-			>
-		);
-		static_assert(not std::is_invocable_v<decltype(&engine::acs::Handle::make), u16, u32, u32>);
+		static_assert(std::is_invocable_v<decltype(&engine::acs::Handle::make), engine::acs::Uid, engine::acs::Location>);
+		static_assert(not std::is_invocable_v<decltype(&engine::acs::Handle::make), engine::acs::Location, engine::acs::Uid>);
+		static_assert(not std::is_invocable_v<decltype(&engine::acs::Handle::make), u64, u32>);
 		static_assert(not std::is_constructible_v<ActorRef<>, engine::acs::Handle>);
 		static_assert(not CrossComparable<ActorGuid, ComponentGuid>);
 		static_assert(not CrossComparable<ComponentGuid, ActorGuid>);

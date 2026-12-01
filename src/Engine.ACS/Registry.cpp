@@ -219,10 +219,10 @@ namespace {
 	}
 }
 
-Registry::Location Registry::locate(cref<Actor> actor_) const {
+Registry::SlotLocation Registry::locate(cref<Actor> actor_) const {
 	const auto* const actorClass = actor_.getArchetype();
 	if (actorClass == nullptr) {
-		return Location { nullptr, nullptr, nullptr, Handle {} };
+		return SlotLocation { nullptr, nullptr, nullptr, Handle {} };
 	}
 
 	auto* const slot = slotOf(actor_, *actorClass);
@@ -235,11 +235,11 @@ Registry::Location Registry::locate(cref<Actor> actor_) const {
 
 		const auto handle = region->second->handleOf(slot);
 		if (handle != Handle {}) {
-			return Location { domain.get(), region->second.get(), slot, handle };
+			return SlotLocation { domain.get(), region->second.get(), slot, handle };
 		}
 	}
 
-	return Location { nullptr, nullptr, slot, Handle {} };
+	return SlotLocation { nullptr, nullptr, slot, Handle {} };
 }
 
 ref<ClusterRegion> Registry::regionFor(const DomainId domain_, const ptr<const ActorClass> class_) {
@@ -382,10 +382,10 @@ Vector<ptr<Actor>> Registry::createActors(const ptr<const ActorClass> class_, co
 	const auto slots = region.allocate(count_, handles);
 
 	Vector<ptr<Actor>> result {};
-	result.reserve(count_);
-	for (size_t first = 0uLL; first < count_;) {
+	result.reserve(slots.size());
+	for (size_t first = 0uLL; first < slots.size();) {
 		auto last = first + 1uLL;
-		while (last < count_ && slots[last] == slots[last - 1uLL] + stride) {
+		while (last < slots.size() && slots[last] == slots[last - 1uLL] + stride) {
 			++last;
 		}
 
@@ -407,7 +407,11 @@ ptr<Actor> Registry::moveActor(const ptr<Actor> actor_, const DomainId domain_) 
 	const auto* const actorClass = actor_->getArchetype();
 	auto& target = regionFor(domain_, actorClass);
 	Handle handle {};
-	auto* const slot = target.allocate(handle);
+	auto* const slot = target.allocate(from.handle.uid(), handle);
+	if (slot == nullptr) {
+		// Target domain is full (already reported); the actor stays where it is.
+		return actor_;
+	}
 
 	actorClass->ops().relocate(from.slot, slot, 1u, actorClass->desc().stride);
 	// Retired, not freed: a pointer to the old address taken this frame must not alias a new occupant.
