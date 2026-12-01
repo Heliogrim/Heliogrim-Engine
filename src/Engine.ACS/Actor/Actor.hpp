@@ -5,6 +5,7 @@
 #include <Engine.Common/Sal.hpp>
 #include <Engine.Serialization/Access/__fwd.hpp>
 
+#include <Engine.ACS/Handle/Epoch.hpp>
 #include <Engine.ACS/Handle/Handle.hpp>
 
 #include "ActorGuid.hpp"
@@ -172,10 +173,6 @@ namespace hg {
 		// Panics with `message_` on a sealed archetype actor; its component set is fixed (spec 11).
 		void rejectSealed(std::string_view message_) const;
 
-	public:
-		// Test-only: positions the serial counter to reach exhaustion.
-		void debugSetNextSerial(u32 next_) noexcept;
-
 	private:
 		template <typename Fnc_>
 		void eachComponent(Fnc_&& fnc_) const {
@@ -218,6 +215,7 @@ namespace hg {
 			if (created == nullptr) {
 				return None;
 			}
+
 			return Some<ref<Component_>>(*created);
 		}
 
@@ -230,6 +228,7 @@ namespace hg {
 			if (created == nullptr) {
 				return None;
 			}
+
 			return Some<ref<Component_>>(*created);
 		}
 
@@ -304,7 +303,8 @@ namespace hg {
 				}
 			}
 
-			/**/
+			// The removed components die with `result`; cached component refs must not serve them.
+			engine::acs::Epoch::bump();
 
 			if (_universe.has_value()) {
 				for (const auto& removal : result) {
@@ -370,6 +370,9 @@ namespace hg {
 				scheduleComponentRemoval(clone(address));
 			}
 
+			// The component is released below; cached component refs must not serve it.
+			engine::acs::Epoch::bump();
+
 			scheduleComponentRelease(address);
 		}
 
@@ -386,6 +389,10 @@ namespace hg {
 		void registerComponents(_In_ ref<engine::core::Universe> universe_, _Inout_ ref<IComponentRegisterContext> context_);
 
 		void unregisterComponents(_Inout_ ref<IComponentRegisterContext> context_);
+
+	public:
+		// Test-only: positions the serial counter to reach exhaustion.
+		void debugSetNextSerial(const u32 next_) noexcept;
 	};
 
 	/**/

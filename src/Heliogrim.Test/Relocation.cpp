@@ -97,7 +97,7 @@ namespace HeliogrimApi {
 
 		const auto actorRef = ActorRef<Body>::of(static_cast<ptr<const Body>>(actor)).value();
 		const auto componentRef = ComponentRef<HierarchyComponent>::of(root).value();
-		ASSERT_EQ(componentRef.offset(), bytes(root) - bytes(actor));
+		ASSERT_EQ(componentRef.key().serial, root->serial());
 		ASSERT_TRUE(actorRef.get().has_value());
 		EXPECT_EQ(static_cast<ptr<Actor>>(&actorRef.get().value()), actor);
 		EXPECT_EQ(&componentRef.get().value(), root);
@@ -200,14 +200,31 @@ namespace HeliogrimApi {
 		EXPECT_FALSE(componentRef.get().has_value());
 	}
 
-	TEST_F(Relocation, CorruptComponentOffsetDoesNotResolve) {
+	TEST_F(Relocation, CorruptSerialDoesNotResolve) {
 		auto* const actor = _actors[1];
 		auto componentRef = ComponentRef<HierarchyComponent>::of(&actor->getRootComponent().value()).value();
 		ASSERT_TRUE(componentRef.get().has_value());
 
-		// As a corrupt layout fixup would restore it: same live handle, offset off the component grid.
-		::hg::engine::acs::RefAccess::offset(componentRef) += 1;
+		// As a corrupt layout fixup would restore it: same live actor, serial past the component list.
+		::hg::engine::acs::RefAccess::key(componentRef).serial = ::hg::engine::acs::ComponentSerial { 1000u };
 		::hg::engine::acs::RefAccess::epoch(componentRef) = ~0uLL;
+		EXPECT_FALSE(componentRef.get().has_value());
+	}
+
+	TEST_F(Relocation, ReusedSlotDoesNotResolveComponentKey) {
+		auto* const victim = _actors[2];
+		const auto componentRef = ComponentRef<HierarchyComponent>::of(&victim->getRootComponent().value()).value();
+		const auto key = componentRef.key();
+		ASSERT_TRUE(componentRef.get().has_value());
+
+		registry().destroyArchetypeActor(victim);
+		registry().housekeep([](ref<const engine::acs::RelocationTable>) {});
+		const auto fresh = registry().createActors(&Body::actorClass(), 1uLL, _domain);
+		ASSERT_EQ(fresh.size(), 1uLL);
+		ASSERT_EQ(registry().handleOf(*fresh.front()).location(), key.owner);
+		EXPECT_NE(registry().handleOf(*fresh.front()).uid(), key.actor);
+
+		EXPECT_EQ(registry().resolveComponent(key, refl::TypeId<HierarchyComponent>()), nullptr);
 		EXPECT_FALSE(componentRef.get().has_value());
 	}
 
@@ -379,19 +396,18 @@ namespace HeliogrimApi {
 		auto* const actor = _actors[1];
 		const auto root = ComponentRef<HierarchyComponent>::of(&actor->getRootComponent().value()).value();
 
-		// Right component offset, but the entry there is a BodyStub, not a CameraStub.
+		// Right serial, but the entry there is a BodyStub, not a CameraStub.
 		ComponentRef<CameraStub> forged {};
-		::hg::engine::acs::RefAccess::handle(forged) = root.handle();
-		::hg::engine::acs::RefAccess::offset(forged) = root.offset();
+		::hg::engine::acs::RefAccess::key(forged) = root.key();
 		EXPECT_FALSE(forged.get().has_value());
 	}
 
-	TEST_F(Relocation, ComponentOffsetExtremesDoNotResolve) {
-		for (const auto offset : { std::numeric_limits<std::ptrdiff_t>::max(), std::numeric_limits<std::ptrdiff_t>::min() }) {
+	TEST_F(Relocation, ComponentSerialExtremesDoNotResolve) {
+		const auto handle = registry().handleOf(*_actors[1]);
+		for (const auto serial : { ::hg::engine::acs::invalidSerial, ::hg::engine::acs::ComponentSerial { ~0u - 1u } }) {
 			ComponentRef<HierarchyComponent> forged {};
-			::hg::engine::acs::RefAccess::handle(forged) = registry().handleOf(*_actors[1]);
-			::hg::engine::acs::RefAccess::offset(forged) = offset;
-			EXPECT_FALSE(forged.get().has_value()) << offset;
+			::hg::engine::acs::RefAccess::key(forged) = { handle.uid(), handle.location(), serial };
+			EXPECT_FALSE(forged.get().has_value()) << static_cast<u32>(serial);
 		}
 	}
 }

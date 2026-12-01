@@ -429,20 +429,19 @@ namespace HeliogrimApi {
 		EXPECT_FALSE(static_cast<ptr<StaticGeometryActor>>(created.get())->get<"geometry">().getStaticGeometry().isValid());
 	}
 
-	TEST_F(ArchetypeSerPublic, ComponentOffsetMaxRejected) {
+	TEST_F(ArchetypeSerPublic, ComponentSerialOutOfRangeRejected) {
 		auto &registry = *engine::ActorModule::get()->getRegistry();
 		auto created = CreateActor<TestTank>();
 		const auto handle = registry.handleOf(*created.get());
 		constexpr auto componentId = refl::TypeId<HierarchyComponent>();
 		const auto &tank = TestTank::actorClass();
-		const auto valid = static_cast<std::ptrdiff_t>(tank.componentOffsets().front()) - static_cast<std::ptrdiff_t>(tank.desc().actorOffset);
-
-		EXPECT_NE(registry.resolveComponent(handle, valid, componentId), nullptr);
-		EXPECT_EQ(registry.resolveComponent(handle, std::numeric_limits<std::ptrdiff_t>::max(), componentId), nullptr);
-		EXPECT_EQ(registry.resolveComponent(handle, std::numeric_limits<std::ptrdiff_t>::min(), componentId), nullptr);
-		EXPECT_EQ(registry.resolveComponent(handle, -static_cast<std::ptrdiff_t>(tank.desc().actorOffset) - 1, componentId), nullptr);
-		// Right offset, wrong entry type.
-		EXPECT_EQ(registry.resolveComponent(handle, valid, refl::TypeId<LinkStub>()), nullptr);
+		using namespace engine::acs;
+		const auto keyOf = [&](const ComponentSerial serial_) { return ComponentKey { handle.uid(), handle.location(), serial_ }; };
+		EXPECT_NE(registry.resolveComponent(keyOf(ComponentSerial { 0u }), componentId), nullptr);
+		EXPECT_EQ(registry.resolveComponent(keyOf(invalidSerial), componentId), nullptr);
+		EXPECT_EQ(registry.resolveComponent(keyOf(ComponentSerial { static_cast<u32>(tank.componentOffsets().size()) }), componentId), nullptr);
+		// Right serial, wrong entry type.
+		EXPECT_EQ(registry.resolveComponent(keyOf(ComponentSerial { 0u }), refl::TypeId<LinkStub>()), nullptr);
 	}
 
 	TEST_F(ArchetypeSerPublic, ActorRefWrongClassResolvesNull) {
@@ -612,8 +611,7 @@ namespace HeliogrimApi {
 		const Slots target { linker, count };
 		for (u32 index = 0u; index < count; ++index) {
 			access_t::handle(link(source.slot(index)).target) = testHandle(0x1000u + index);
-			access_t::handle(link(source.slot(index)).part) = testHandle(0x2000u + index);
-			access_t::offset(link(source.slot(index)).part) = 48 + static_cast<std::ptrdiff_t>(index);
+			access_t::key(link(source.slot(index)).part) = { Uid { 0x2000uLL + index }, Location {}, engine::acs::ComponentSerial { index } };
 			link(source.slot(index)).tag = 7u * index;
 			access_t::handle(link(target.slot(index)).target) = testHandle(0x3000u + index);
 			access_t::epoch(link(target.slot(index)).target) = 5uLL;
@@ -637,8 +635,7 @@ namespace HeliogrimApi {
 			EXPECT_EQ(link(target.slot(index)).target.handle(), Handle {});
 			EXPECT_EQ(access_t::epoch(link(target.slot(index)).target), ~0uLL);
 			EXPECT_EQ(access_t::cached(link(target.slot(index)).target), nullptr);
-			EXPECT_EQ(link(target.slot(index)).part.handle(), Handle {});
-			EXPECT_EQ(link(target.slot(index)).part.offset(), 0);
+			EXPECT_EQ(link(target.slot(index)).part.key(), engine::acs::ComponentKey {});
 			EXPECT_EQ(access_t::epoch(link(target.slot(index)).part), ~0uLL);
 			EXPECT_EQ(access_t::cached(link(target.slot(index)).part), nullptr);
 			EXPECT_EQ(link(target.slot(index)).tag, 7u * index);

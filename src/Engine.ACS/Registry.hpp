@@ -199,8 +199,8 @@ namespace hg::engine::acs {
 		template <ClassHasMeta ActorType_> requires std::derived_from<ActorType_, Actor>
 		[[nodiscard]] ptr<ActorType_> createActor(
 			const DomainId domain_,
-			cref<ActorGuid> guid_,
-			cref<ActorInitializer> initializer_
+			ref<const ActorGuid> guid_,
+			ref<const ActorInitializer> initializer_
 		) noexcept {
 
 			hackActorInit(initializer_, guid_);
@@ -219,25 +219,25 @@ namespace hg::engine::acs {
 		}
 
 		template <ClassHasMeta ActorType_> requires std::derived_from<ActorType_, Actor>
-		[[nodiscard]] ptr<ActorType_> createActor(const DomainId domain_, cref<ActorInitializer> initializer_) noexcept {
+		[[nodiscard]] ptr<ActorType_> createActor(const DomainId domain_, ref<const ActorInitializer> initializer_) noexcept {
 			return createActor<ActorType_>(domain_, generate_actor_guid(), initializer_);
 		}
 
 		[[nodiscard]] ptr<Actor> createActor(
-			DomainId domain_,
+			const DomainId domain_,
 			const ptr<const MetaClass> actorClass_,
-			cref<ActorInitializer> initializer_
+			ref<const ActorInitializer> initializer_
 		);
 
 		[[nodiscard]] ptr<Actor> createActor(
-			DomainId domain_,
+			const DomainId domain_,
 			const ptr<const MetaClass> actorClass_,
-			cref<ActorInitializer> initializer_,
+			ref<const ActorInitializer> initializer_,
 			std::nothrow_t
 		) noexcept;
 
 	public:
-		[[nodiscard]] ptr<Actor> createActor(DomainId domain_, cref<ActorInitializer> initializer_) noexcept;
+		[[nodiscard]] ptr<Actor> createActor(const DomainId domain_, ref<const ActorInitializer> initializer_) noexcept;
 
 		void destroyActor(mref<ptr<Actor>> actor_);
 
@@ -321,18 +321,13 @@ namespace hg::engine::acs {
 		 * Returns every chunk and the handle table of a domain now. Strict: live actors are a bug, they are reported,
 		 * asserted on in debug builds and destroyed.
 		 */
-		void releaseDomain(DomainId domain_);
+		void releaseDomain(const DomainId domain_);
 
 		/**
 		 * Frees a domain whose owner is gone: now if it holds no live actor, else once its last actor is destroyed or
 		 * moved out. Unmounted actors keep their domain alive this way.
 		 */
-		void retireDomain(DomainId domain_);
-
-		/**
-		 * @returns the live entries (pooled and archetype actors) of a domain; for tests
-		 */
-		[[nodiscard]] u32 debugLiveEntries(DomainId domain_) const noexcept;
+		void retireDomain(const DomainId domain_);
 
 		[[nodiscard]] bool hasDomain(DomainId domain_) const noexcept;
 
@@ -354,7 +349,7 @@ namespace hg::engine::acs {
 		 *
 		 * @returns the actor's new address, or `actor_` if it is in that domain already or the domain is full
 		 */
-		[[nodiscard]] ptr<Actor> moveActor(ptr<Actor> actor_, DomainId domain_);
+		[[nodiscard]] ptr<Actor> moveActor(ptr<Actor> actor_, const DomainId domain_);
 
 		/**
 		 * Runs the destructors and releases the handle now; the slot is reused only after housekeeping.
@@ -374,10 +369,10 @@ namespace hg::engine::acs {
 		[[nodiscard]] ptr<Actor> resolve(Handle handle_, type_id expected_) const noexcept;
 
 		/**
-		 * @returns the component at offset_ from the resolved actor, or nullptr if the handle is stale or offset_ is not a
-		 *	component offset of the actor's class or the entry there is not of (or derived from) expected_
+		 * @returns the component of key_.serial in the resolved actor, or nullptr if the actor is gone, the serial is
+		 *	unknown or removed, or the component is not of (or derived from) expected_
 		 */
-		[[nodiscard]] std::byte* resolveComponent(Handle handle_, std::ptrdiff_t offset_, type_id expected_) const noexcept;
+		[[nodiscard]] ptr<LogicComponent> resolveComponent(ref<const ComponentKey> key_, type_id expected_) const noexcept;
 
 		/**
 		 * Visits the archetype regions of all levels (volatile domain excluded): one span per contiguous
@@ -419,7 +414,9 @@ namespace hg::engine::acs {
 		 *
 		 * @returns None if the class has no region in `domain_`; never creates one
 		 */
-		[[nodiscard]] Opt<MoveRequest> debugMoveRequest(DomainId domain_, ptr<const ActorClass> class_, u32 chunk_);
+		[[nodiscard]] Opt<MoveRequest> debugMoveRequest(const DomainId domain_, ptr<const ActorClass> class_, u32 chunk_);
+
+		[[nodiscard]] u32 debugLiveEntries(const DomainId domain_) const noexcept;
 
 		/**
 		 * Housekeeping point: commit, apply the barrier, hand each table to `relocate_` in order, then bump the

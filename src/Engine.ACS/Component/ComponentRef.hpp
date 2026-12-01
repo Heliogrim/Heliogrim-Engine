@@ -8,7 +8,7 @@ import std;
 
 namespace hg {
 	/**
-	 * Stable reference to a component inside an archetype slot: the owning actor's handle plus the byte offset from the actor.
+	 * Stable reference to a component of a keyed actor: the owning actor's key plus the component's serial.
 	 *
 	 * A default constructed ref is empty and never resolves; valid refs only come from `of` or the engine.
 	 */
@@ -21,14 +21,13 @@ namespace hg {
 		constexpr ComponentRef() noexcept = default;
 
 	private:
-		engine::acs::Handle _handle {};
-		std::ptrdiff_t _offset = 0;
+		engine::acs::ComponentKey _key {};
 		mutable ptr<Type_> _cached = nullptr;
 		mutable u64 _epoch = ~0uLL;
 
 	public:
 		/**
-		 * @returns a ref to a component of an archetype actor, None for nullptr, an unowned component or a non-archetype owner
+		 * @returns a ref to a component of a keyed actor, None for nullptr, an unowned component or an owner in the volatile domain
 		 */
 		[[nodiscard]] static Opt<ComponentRef> of(const ptr<const Type_> component_) {
 			if (component_ == nullptr) {
@@ -40,27 +39,21 @@ namespace hg {
 				return None;
 			}
 			ComponentRef result {};
-			result._handle = actor.value()._handle;
-			result._offset = reinterpret_cast<const std::byte*>(component_) - reinterpret_cast<const std::byte*>(owner);
+			result._key = { actor.value()._handle.uid(), actor.value()._handle.location(), component_->serial() };
 			return Some(result);
 		}
 
-		[[nodiscard]] engine::acs::Handle handle() const noexcept {
-			return _handle;
-		}
-
-		[[nodiscard]] std::ptrdiff_t offset() const noexcept {
-			return _offset;
+		[[nodiscard]] ref<const engine::acs::ComponentKey> key() const noexcept {
+			return _key;
 		}
 
 		[[nodiscard]] Opt<ref<Type_>> get() const noexcept {
 			if (_epoch != engine::acs::Epoch::current()) {
-				// The offset may come from a loaded layout; the registry rejects one that is no component of the actor's class.
+				// The key may come from a loaded layout; the registry rejects one that names no live component of the right type.
 				const auto core = engine::Engine::getEngine();
-				_cached = core && _handle.domain() != engine::acs::volatileDomain ?
-					reinterpret_cast<ptr<Type_>>(engine::ActorModule::get()->getRegistry()->resolveComponent(
-						_handle,
-						_offset,
+				_cached = core && _key.owner.domain() != engine::acs::volatileDomain ?
+					static_cast<ptr<Type_>>(engine::ActorModule::get()->getRegistry()->resolveComponent(
+						_key,
 						typename ::hg::refl::query_type_id<Type_>::result {}()
 					)) :
 					nullptr;
