@@ -51,8 +51,8 @@ namespace hg::engine::acs {
 		}
 
 		template <typename Ref_>
-		[[nodiscard]] static auto& offset(ref<Ref_> ref_) noexcept {
-			return ref_._offset;
+		[[nodiscard]] static auto& key(ref<Ref_> ref_) noexcept {
+			return ref_._key;
 		}
 
 		template <typename Ref_>
@@ -535,9 +535,10 @@ namespace hg::engine::acs {
 				[&]<ref_field Ref_>(ref<Ref_> field_, u32) {
 					LayoutFixup fixup {};
 					std::ignore = take_bytes(cursor, fixup);
-					RefAccess::handle(field_) = {};
 					if constexpr (is_component_ref_v<std::remove_cvref_t<decltype(field_)>>) {
-						RefAccess::offset(field_) = 0;
+						RefAccess::key(field_) = {};
+					} else {
+						RefAccess::handle(field_) = {};
 					}
 					RefAccess::cached(field_) = nullptr;
 					RefAccess::epoch(field_) = ~0uLL;

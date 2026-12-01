@@ -50,7 +50,7 @@ void Registry::releaseActorComponent(mref<VolatileComponent<>> component_) {
 ptr<Actor> Registry::createActor(
 	const DomainId domain_,
 	const ptr<const MetaClass> actorClass_,
-	cref<ActorInitializer> initializer_
+	ref<const ActorInitializer> initializer_
 ) {
 
 	const auto guid = generate_actor_guid();
@@ -118,7 +118,7 @@ ptr<Actor> Registry::createActor(
 	return actor;
 }
 
-ptr<Actor> Registry::createActor(const DomainId domain_, cref<ActorInitializer> initializer_) noexcept {
+ptr<Actor> Registry::createActor(const DomainId domain_, ref<const ActorInitializer> initializer_) noexcept {
 
 	const auto guid = generate_actor_guid();
 	hackActorInit(initializer_, guid);
@@ -146,22 +146,6 @@ ptr<Actor> Registry::createActor(const DomainId domain_, cref<ActorInitializer> 
 	/**/
 
 	return actor;
-}
-
-bool Registry::bindKey(const ptr<Actor> actor_, const DomainId domain_) noexcept {
-	// A full table reports itself.
-	const auto handle = domainFor(domain_).handles.acquire(actor_, nextUid());
-	if (handle == Handle {}) {
-		return false;
-	}
-
-	actor_->_handle = handle;
-	return true;
-}
-
-ptr<Actor> Registry::relocated(const Handle) const noexcept {
-	// W02.20.4: look up handle_.uid() in the uid-keyed move map (ruling 51).
-	return nullptr;
 }
 
 void Registry::destroyActor(mref<ptr<Actor>> actor_) {
@@ -237,6 +221,11 @@ Opt<MoveRequest> Registry::debugMoveRequest(const DomainId domain_, const ptr<co
 	}
 
 	return SomeVal<MoveRequest>(found, chunk_, class_->ops().relocate, class_->desc().stride);
+}
+
+u32 Registry::debugLiveEntries(const DomainId domain_) const noexcept {
+	const auto where = _domains.find(domain_);
+	return where != _domains.end() ? where->second->handles.liveCount() : 0u;
 }
 
 void Registry::housekeep(const FnRef<void(ref<const RelocationTable>)> relocate_) {
@@ -457,11 +446,6 @@ void Registry::retireDomain(const DomainId domain_) {
 	}
 }
 
-u32 Registry::debugLiveEntries(const DomainId domain_) const noexcept {
-	const auto where = _domains.find(domain_);
-	return where != _domains.end() ? where->second->handles.liveCount() : 0u;
-}
-
 bool Registry::hasDomain(const DomainId domain_) const noexcept {
 	return _domains.contains(domain_);
 }
@@ -513,6 +497,7 @@ ptr<Actor> Registry::moveActor(const ptr<Actor> actor_, const DomainId domain_) 
 			return actor_;
 		}
 
+		// shortcut: no move-map entry yet, refs into the old location read as dead; W02.20.4 inserts uid -> new location here.
 		if (const auto where = _domains.find(old.domain()); where != _domains.end()) {
 			where->second->handles.release(old);
 		}
@@ -540,6 +525,7 @@ ptr<Actor> Registry::moveActor(const ptr<Actor> actor_, const DomainId domain_) 
 	}
 
 	actorClass->ops().relocate(from.slot, slot, 1u, actorClass->desc().stride);
+	// shortcut: no move-map entry yet, refs into the old location read as dead; W02.20.4 inserts uid -> new location here.
 	// Retired, not freed: a pointer to the old address taken this frame must not alias a new occupant.
 	from.region->retire(from.slot);
 	// The old handle is gone now; cached refs must not serve the moved-from slot until housekeep.
@@ -585,30 +571,53 @@ ptr<Actor> Registry::resolve(const Handle handle_, const type_id expected_) cons
 	return actor != nullptr && actor->getMetaClass()->is(expected_) ? actor : nullptr;
 }
 
-std::byte* Registry::resolveComponent(const Handle handle_, const std::ptrdiff_t offset_, const type_id expected_) const noexcept {
-	auto* const actor = resolve(handle_);
-	const auto* const actorClass = actor != nullptr ? actor->getArchetype() : nullptr;
-	if (actorClass == nullptr) {
+ptr<LogicComponent> Registry::resolveComponent(const ref<const ComponentKey> key_, const type_id expected_) const noexcept {
+	auto* const actor = resolve(Handle::make(key_.actor, key_.owner));
+	if (actor == nullptr || key_.serial == invalidSerial) {
 		return nullptr;
 	}
 
-	// Component offsets are slot-relative, ref offsets actor-relative.
-	const auto actorOffset = static_cast<std::ptrdiff_t>(actorClass->desc().actorOffset);
-	if (offset_ < 0 ? offset_ < -actorOffset : offset_ > std::numeric_limits<std::ptrdiff_t>::max() - actorOffset) {
-		return nullptr;
+	ptr<LogicComponent> found = nullptr;
+	if (const auto* const actorClass = actor->getArchetype(); actorClass != nullptr) {
+		// The offset table is the cache: a sealed serial is the entry index.
+		const auto offsets = actorClass->componentOffsets();
+		const auto index = static_cast<size_t>(key_.serial);
+		if (index >= offsets.size()) {
+			return nullptr;
+		}
+
+		auto* const slot = reinterpret_cast<ptr<std::byte>>(actor) - actorClass->desc().actorOffset;
+		found = std::launder(reinterpret_cast<ptr<HierarchyComponent>>(slot + offsets[index]));
+	} else {
+		const auto range = actor->getComponents();
+		const auto where = FindIf(
+			range.begin(),
+			range.end(),
+			[&key_](const auto* const entry_) { return entry_->serial() == key_.serial; }
+		);
+		if (where != range.end()) {
+			found = *where;
+		}
 	}
 
-	const auto fromSlot = static_cast<std::uintptr_t>(offset_ + actorOffset);
-	const auto offsets = actorClass->componentOffsets();
-	const auto at = std::ranges::find(offsets, fromSlot);
-	if (at == offsets.end()) {
+	if (found == nullptr || found->serial() != key_.serial || not found->getMetaClass()->is(expected_)) {
 		return nullptr;
 	}
+	return found;
+}
 
-	const auto meta = actorClass->entryTypes()[static_cast<size_t>(at - offsets.begin())].meta;
-	if (meta == nullptr || not meta->is(expected_)) {
-		return nullptr;
+bool Registry::bindKey(const ptr<Actor> actor_, const DomainId domain_) noexcept {
+	// A full table reports itself.
+	const auto handle = domainFor(domain_).handles.acquire(actor_, nextUid());
+	if (handle == Handle {}) {
+		return false;
 	}
 
-	return reinterpret_cast<std::byte*>(actor) + offset_;
+	actor_->_handle = handle;
+	return true;
+}
+
+ptr<Actor> Registry::relocated(const Handle) const noexcept {
+	// W02.20.4: look up handle_.uid() in the uid-keyed move map (ruling 51).
+	return nullptr;
 }
