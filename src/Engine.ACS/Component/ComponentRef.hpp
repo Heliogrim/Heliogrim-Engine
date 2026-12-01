@@ -57,7 +57,7 @@ namespace hg {
 			if (_epoch != engine::acs::Epoch::current()) {
 				// The offset may come from a loaded layout; the registry rejects one that is no component of the actor's class.
 				const auto core = engine::Engine::getEngine();
-				_cached = core && _handle.space() != engine::acs::detachedSpace ?
+				_cached = core && _handle.domain() != engine::acs::volatileDomain ?
 					reinterpret_cast<ptr<Type_>>(engine::ActorModule::get()->getRegistry()->resolveComponent(
 						_handle,
 						_offset,

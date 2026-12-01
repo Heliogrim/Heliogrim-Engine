@@ -7,49 +7,49 @@ using namespace hg;
 
 namespace {
 	std::mutex registryMtx {};
-	std::bitset<1uLL << Handle::spaceBits> registry {};
+	std::bitset<1uLL << Handle::domainBits> registry {};
 
-	// Highest generation ever handed out per space id; a reused id seeds new tables above it.
-	std::atomic<u32> highWater[1uLL << Handle::spaceBits] {};
+	// Highest generation ever handed out per domain id; a reused id seeds new tables above it.
+	std::atomic<u32> highWater[1uLL << Handle::domainBits] {};
 
-	void raiseHighWater(const SpaceId space_, const u32 generation_) noexcept {
-		auto& mark = highWater[static_cast<size_t>(space_) & Handle::spaceMask];
+	void raiseHighWater(const DomainId domain_, const u32 generation_) noexcept {
+		auto& mark = highWater[static_cast<size_t>(domain_) & Handle::domainMask];
 		auto seen = mark.load(std::memory_order_relaxed);
 		while (seen < generation_ && not mark.compare_exchange_weak(seen, generation_, std::memory_order_relaxed)) {}
 	}
 }
 
-SpaceId engine::acs::acquireSpace() {
+DomainId engine::acs::acquireDomain() {
 	const auto guard = std::scoped_lock { registryMtx };
 	for (size_t id = 1uLL; id < registry.size(); ++id) {
 		// A saturated id would seed every new table at the mask, making each index single-use, so it is never reissued.
 		if (not registry.test(id) && highWater[id].load(std::memory_order_relaxed) < Handle::generationMask) {
 			registry.set(id);
-			return static_cast<SpaceId>(id);
+			return static_cast<DomainId>(id);
 		}
 	}
-	return detachedSpace;
+	return volatileDomain;
 }
 
-void engine::acs::releaseSpace(const SpaceId space_) {
-	if (space_ == detachedSpace) {
+void engine::acs::releaseDomain(const DomainId domain_) {
+	if (domain_ == volatileDomain) {
 		return;
 	}
 	const auto guard = std::scoped_lock { registryMtx };
-	registry.reset(static_cast<size_t>(space_));
+	registry.reset(static_cast<size_t>(domain_));
 }
 
-HandleTable::HandleTable(const SpaceId space_) :
-	_space(static_cast<SpaceId>(static_cast<u64>(space_) & Handle::spaceMask)),
+HandleTable::HandleTable(const DomainId domain_) :
+	_domain(static_cast<DomainId>(static_cast<u64>(domain_) & Handle::domainMask)),
 	// Clamped, not wrapped: a seed past the mask would restart at 0 and alias handles of the previous table.
 	_seed(
 		static_cast<u32>(
-			std::min<u64>(highWater[static_cast<size_t>(_space)].load(std::memory_order_relaxed) + 1uLL, Handle::generationMask)
+			std::min<u64>(highWater[static_cast<size_t>(_domain)].load(std::memory_order_relaxed) + 1uLL, Handle::generationMask)
 		)
 	) {}
 
-SpaceId HandleTable::space() const noexcept {
-	return _space;
+DomainId HandleTable::domain() const noexcept {
+	return _domain;
 }
 
 Handle HandleTable::acquire(const ptr<void> address_) {
@@ -71,8 +71,8 @@ Handle HandleTable::acquire(const ptr<void> address_) {
 	auto& entry = _pages[index / pageSize]->entries[index % pageSize];
 	entry.address = address_;
 	entry.live = true;
-	raiseHighWater(_space, entry.generation);
-	return Handle::make(_space, HandleGeneration { entry.generation }, HandleIndex { index });
+	raiseHighWater(_domain, entry.generation);
+	return Handle::make(_domain, HandleGeneration { entry.generation }, SlotIndex { index });
 }
 
 void* HandleTable::resolve(const Handle handle_) const noexcept {
@@ -93,7 +93,7 @@ void HandleTable::release(const Handle handle_) {
 		return;
 	}
 	if (retireOrBump(*entry)) {
-		_free.emplace_back(handle_.index());
+		_free.emplace_back(handle_.slot());
 	}
 }
 
@@ -111,10 +111,10 @@ void HandleTable::releaseAll() {
 }
 
 HandleTable::Entry* HandleTable::find(const Handle handle_) const noexcept {
-	if (handle_.space() != _space || handle_.index() >= _size) {
+	if (handle_.domain() != _domain || handle_.slot() >= _size) {
 		return nullptr;
 	}
-	const auto index = handle_.index();
+	const auto index = handle_.slot();
 	auto* const entry = &_pages[index / pageSize]->entries[index % pageSize];
 	return entry->live ? entry : nullptr;
 }

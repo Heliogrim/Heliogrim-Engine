@@ -199,16 +199,16 @@ namespace HeliogrimApi {
 		static_assert(CrossOrdered<ActorGuid, ActorGuid>);
 		static_assert(std::three_way_comparable<ActorGuid>);
 		static_assert(std::three_way_comparable<ComponentGuid>);
-		static_assert(not std::is_convertible_v<u16, engine::acs::SpaceId>);
+		static_assert(not std::is_convertible_v<u16, engine::acs::DomainId>);
 		static_assert(not std::is_constructible_v<engine::acs::Handle, u64>);
 		static_assert(
 			std::is_invocable_v<
-				decltype(&engine::acs::Handle::make), engine::acs::SpaceId, engine::acs::HandleGeneration, engine::acs::HandleIndex
+				decltype(&engine::acs::Handle::make), engine::acs::DomainId, engine::acs::HandleGeneration, engine::acs::SlotIndex
 			>
 		);
 		static_assert(
 			not std::is_invocable_v<
-				decltype(&engine::acs::Handle::make), engine::acs::SpaceId, engine::acs::HandleIndex, engine::acs::HandleGeneration
+				decltype(&engine::acs::Handle::make), engine::acs::DomainId, engine::acs::SlotIndex, engine::acs::HandleGeneration
 			>
 		);
 		static_assert(not std::is_invocable_v<decltype(&engine::acs::Handle::make), u16, u32, u32>);
@@ -279,7 +279,7 @@ namespace HeliogrimApi {
 		EXPECT_EQ(actor->getRootComponent().address(), &actor->get<"body">());
 
 		const auto handle = registry().handleOf(*actor);
-		EXPECT_EQ(handle.space(), engine::acs::detachedSpace);
+		EXPECT_EQ(handle.domain(), engine::acs::volatileDomain);
 		EXPECT_EQ(registry().resolve(handle), static_cast<ptr<Actor>>(actor.get()));
 	}
 
@@ -342,8 +342,8 @@ namespace HeliogrimApi {
 		ASSERT_EQ(actors.size(), count);
 		EXPECT_EQ(rootLevel().getActors().size(), count);
 
-		const auto space = rootLevel().space();
-		EXPECT_NE(space, engine::acs::detachedSpace);
+		const auto domain = rootLevel().domain();
+		EXPECT_NE(domain, engine::acs::volatileDomain);
 
 		std::unordered_set<Guid> guids {};
 		for (size_t index = 0uLL; index < count; ++index) {
@@ -352,7 +352,7 @@ namespace HeliogrimApi {
 			const auto handle = registry().handleOf(*actor);
 			ASSERT_NE(handle, engine::acs::Handle {});
 			EXPECT_EQ(actors[index].handle(), handle);
-			EXPECT_EQ(handle.space(), space);
+			EXPECT_EQ(handle.domain(), domain);
 			EXPECT_EQ(registry().resolve(handle), actor);
 			EXPECT_EQ(as<Body>(actor).get<"body">().mass, index);
 			EXPECT_EQ(actor->getLevel().address(), &rootLevel());
@@ -370,7 +370,7 @@ namespace HeliogrimApi {
 		auto created = CreateActor<Body>();
 		auto* const before = static_cast<ptr<Actor>>(created.get());
 		const auto detached = registry().handleOf(*before);
-		ASSERT_EQ(detached.space(), engine::acs::detachedSpace);
+		ASSERT_EQ(detached.domain(), engine::acs::volatileDomain);
 		created->get<"body">().mass = 7uLL;
 
 		const auto added = _universe.addActor(VolatileActor<> { ::hg::move(created) });
@@ -380,10 +380,10 @@ namespace HeliogrimApi {
 		EXPECT_NE(after, before);
 		const auto mounted = registry().handleOf(*after);
 		EXPECT_EQ(added.value().handle(), mounted);
-		EXPECT_EQ(mounted.space(), rootLevel().space());
+		EXPECT_EQ(mounted.domain(), rootLevel().domain());
 		EXPECT_EQ(registry().resolve(mounted), after);
-		// Intended: a handle taken before addActor goes stale on mount (handles belong to their space) and never aliases
-		// another actor; the new handle from the level space resolves.
+		// Intended: a handle taken before addActor goes stale on mount (handles belong to their domain) and never aliases
+		// another actor; the new handle from the level domain resolves.
 		EXPECT_EQ(registry().resolve(detached), nullptr);
 
 		auto& body = as<Body>(after);
@@ -501,9 +501,9 @@ namespace HeliogrimApi {
 		auto actors = hg::await(SpawnActors(&actorClass, count, noInit, _universe, Some(*internal))).value();
 		ASSERT_EQ(actors.size(), count);
 
-		const auto space = internal->space();
-		ASSERT_NE(space, engine::acs::detachedSpace);
-		ASSERT_NE(registry().region(space, &actorClass), nullptr);
+		const auto domain = internal->domain();
+		ASSERT_NE(domain, engine::acs::volatileDomain);
+		ASSERT_NE(registry().region(domain, &actorClass), nullptr);
 		const auto handle = actors.front().handle();
 		EXPECT_EQ(registry().handleOf(*deref(actors.front())), handle);
 		EXPECT_EQ(countedDestroyed, 0u);
@@ -511,8 +511,8 @@ namespace HeliogrimApi {
 		internal.reset();
 
 		EXPECT_EQ(countedDestroyed, count * perActor);
-		EXPECT_EQ(registry().region(space, &actorClass), nullptr);
-		EXPECT_FALSE(registry().hasSpace(space));
+		EXPECT_EQ(registry().region(domain, &actorClass), nullptr);
+		EXPECT_FALSE(registry().hasDomain(domain));
 		EXPECT_EQ(registry().resolve(handle), nullptr);
 		// Fresh refs never resolved before, so they re-resolve and see the freed handles.
 		ActorRef<> fresh {};

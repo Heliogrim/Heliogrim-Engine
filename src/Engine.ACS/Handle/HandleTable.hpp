@@ -8,22 +8,22 @@ import Engine.Common;
 
 namespace hg::engine::acs {
 	/**
-	 * Allocates a space id (1..4095). Ids whose generations reached the mask are permanently exhausted and skipped;
-	 * returns detachedSpace if no id is left.
+	 * Allocates a domain id (1..4095). Ids whose generations reached the mask are permanently exhausted and skipped;
+	 * returns volatileDomain if no id is left.
 	 */
-	[[nodiscard]] SpaceId acquireSpace();
+	[[nodiscard]] DomainId acquireDomain();
 
-	void releaseSpace(SpaceId space_);
+	void releaseDomain(DomainId domain_);
 
 	/**
-	 * Paged handle table of one space; not thread-safe.
-	 * Generations of a reused space id start above every generation issued for that id before, and an index whose
-	 * generation reaches the mask is retired instead of wrapped, so stale handles do not alias. Space ids above 4095
+	 * Paged handle table of one domain; not thread-safe.
+	 * Generations of a reused domain id start above every generation issued for that id before, and an index whose
+	 * generation reaches the mask is retired instead of wrapped, so stale handles do not alias. Domain ids above 4095
 	 * are masked into range.
 	 */
 	class HandleTable {
 	public:
-		explicit HandleTable(SpaceId space_ = detachedSpace);
+		explicit HandleTable(DomainId domain_ = volatileDomain);
 
 		HandleTable(const HandleTable&) = delete;
 
@@ -32,12 +32,12 @@ namespace hg::engine::acs {
 		~HandleTable() = default;
 
 	public:
-		[[nodiscard]] SpaceId space() const noexcept;
+		[[nodiscard]] DomainId domain() const noexcept;
 
 		[[nodiscard]] Handle acquire(const ptr<void> address_);
 
 		/**
-		 * @returns the bound address, or nullptr on space/generation mismatch or released handle
+		 * @returns the bound address, or nullptr on domain/generation mismatch or released handle
 		 */
 		[[nodiscard]] void* resolve(Handle handle_) const noexcept;
 
@@ -74,7 +74,7 @@ namespace hg::engine::acs {
 		 */
 		[[nodiscard]] static bool retireOrBump(ref<Entry> entry_) noexcept;
 
-		SpaceId _space;
+		DomainId _domain;
 		u32 _seed;
 		u32 _size = 0u;
 		Vector<std::unique_ptr<Page>> _pages;

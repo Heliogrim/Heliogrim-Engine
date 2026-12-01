@@ -479,7 +479,7 @@ namespace hg {
 	[[nodiscard]] extern VolatileActor<> CreateActor(_In_ ptr<const MetaClass> class_) noexcept;
 
 	/**
-	 * Creates a new archetype actor in the detached space
+	 * Creates a new archetype actor in the volatile domain
 	 *
 	 * @details This will not populate the scene; `addActor` relocates it into the level's region.
 	 *

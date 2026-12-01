@@ -230,7 +230,7 @@ namespace hg::engine::acs {
 
 		void destroyActor(mref<ptr<Actor>> actor_);
 
-		/* Checked lookup over the pooled actors and the live archetype slots of every space (linear scan). */
+		/* Checked lookup over the pooled actors and the live archetype slots of every domain (linear scan). */
 		[[nodiscard]] bool contains(ref<const ActorGuid> guid_) const noexcept;
 
 		/* Pooled components only; archetype components live inside their actor's slot and have no guid lookup. */
@@ -243,8 +243,8 @@ namespace hg::engine::acs {
 		#pragma region Archetype Clusters
 
 	private:
-		struct Space {
-			explicit Space(SpaceId id_) :
+		struct Domain {
+			explicit Domain(DomainId id_) :
 				handles(id_) {}
 
 			HandleTable handles;
@@ -253,20 +253,20 @@ namespace hg::engine::acs {
 		};
 
 		struct Location {
-			ptr<Space> space;
+			ptr<Domain> domain;
 			ptr<ClusterRegion> region;
 			ptr<std::byte> slot;
 			Handle handle;
 		};
 
 		DenseMap<type_id, ptr<const ActorClass>> _classes;
-		// Spaces with regions, including detachedSpace once used.
-		DenseMap<SpaceId, uptr<Space>> _spaces;
+		// Domains with regions, including volatileDomain once used.
+		DenseMap<DomainId, uptr<Domain>> _domains;
 
 	private:
 		[[nodiscard]] Location locate(cref<Actor> actor_) const;
 
-		[[nodiscard]] ref<ClusterRegion> regionFor(SpaceId space_, ptr<const ActorClass> class_);
+		[[nodiscard]] ref<ClusterRegion> regionFor(DomainId domain_, ptr<const ActorClass> class_);
 
 		void forEachSpan(
 			ptr<const void> tag_,
@@ -289,35 +289,35 @@ namespace hg::engine::acs {
 
 	public:
 		/**
-		 * Acquires a space for cluster regions (one per level).
+		 * Acquires a domain for cluster regions (one per level).
 		 */
-		[[nodiscard]] SpaceId acquireSpace();
+		[[nodiscard]] DomainId acquireDomain();
 
 		/**
-		 * Returns every chunk and the handle table of a space. Slot contents must be destroyed already.
+		 * Returns every chunk and the handle table of a domain. Slot contents must be destroyed already.
 		 */
-		void releaseSpace(SpaceId space_);
+		void releaseDomain(DomainId domain_);
 
-		[[nodiscard]] bool hasSpace(SpaceId space_) const noexcept;
+		[[nodiscard]] bool hasDomain(DomainId domain_) const noexcept;
 
 	public:
 		/**
-		 * @returns the region of `class_` in `space_`, or nullptr if none exists
+		 * @returns the region of `class_` in `domain_`, or nullptr if none exists
 		 */
-		[[nodiscard]] ptr<const ClusterRegion> region(SpaceId space_, ptr<const ActorClass> class_) const noexcept;
+		[[nodiscard]] ptr<const ClusterRegion> region(DomainId domain_, ptr<const ActorClass> class_) const noexcept;
 
 	public:
 		/**
-		 * Allocates and constructs `count_` archetype actors in `space_`, one construct call per contiguous run.
+		 * Allocates and constructs `count_` archetype actors in `domain_`, one construct call per contiguous run.
 		 */
-		[[nodiscard]] Vector<ptr<Actor>> createActors(ptr<const ActorClass> class_, size_t count_, SpaceId space_);
+		[[nodiscard]] Vector<ptr<Actor>> createActors(ptr<const ActorClass> class_, size_t count_, DomainId domain_);
 
 		/**
-		 * Relocates an archetype actor into a region of `space_`.
+		 * Relocates an archetype actor into a region of `domain_`.
 		 *
-		 * @returns the actor's new address, or `actor_` if it is in that space already
+		 * @returns the actor's new address, or `actor_` if it is in that domain already
 		 */
-		[[nodiscard]] ptr<Actor> moveActor(ptr<Actor> actor_, SpaceId space_);
+		[[nodiscard]] ptr<Actor> moveActor(ptr<Actor> actor_, DomainId domain_);
 
 		/**
 		 * Runs the destructors and releases the handle now; the slot is reused only after housekeeping.
@@ -378,11 +378,11 @@ namespace hg::engine::acs {
 		[[nodiscard]] ref<RelocationBarrier> relocation() noexcept;
 
 		/**
-		 * Builds a request that empties `chunk_` of the class's region in `space_`; for tests and compaction drivers.
+		 * Builds a request that empties `chunk_` of the class's region in `domain_`; for tests and compaction drivers.
 		 *
-		 * @returns None if the class has no region in `space_`; never creates one
+		 * @returns None if the class has no region in `domain_`; never creates one
 		 */
-		[[nodiscard]] Opt<MoveRequest> debugMoveRequest(SpaceId space_, ptr<const ActorClass> class_, u32 chunk_);
+		[[nodiscard]] Opt<MoveRequest> debugMoveRequest(DomainId domain_, ptr<const ActorClass> class_, u32 chunk_);
 
 		/**
 		 * Housekeeping point: commit, apply the barrier, hand each table to `relocate_` in order, then bump the

@@ -73,19 +73,19 @@ namespace hg::engine::core {
 		void markUnknownData() noexcept;
 
 	private:
-		// Space of this level's cluster regions and handles; acquired with the first archetype actor.
-		acs::SpaceId _space = acs::detachedSpace;
+		// Domain of this level's cluster regions and handles; acquired with the first archetype actor.
+		acs::DomainId _domain = acs::volatileDomain;
 
 		DenseSet<owner_ptr<Actor>> _actors;
 
 	public:
 		/**
-		 * @returns the space of this level, acquired on first use
+		 * @returns the domain of this level, acquired on first use
 		 */
-		[[nodiscard]] acs::SpaceId space();
+		[[nodiscard]] acs::DomainId domain();
 
 		/**
-		 * Mounts an actor; an archetype actor from another space (e.g. detached) is relocated into this level's region.
+		 * Mounts an actor; an archetype actor from another domain (e.g. detached) is relocated into this level's region.
 		 *
 		 * @returns the actor's address after mounting
 		 */
@@ -94,7 +94,7 @@ namespace hg::engine::core {
 		[[nodiscard]] std::span<const owner_ptr<Actor>> getActors() const noexcept;
 
 		/**
-		 * Unmounts an actor; an archetype actor is relocated to the detached space, so it outlives this level.
+		 * Unmounts an actor; an archetype actor is relocated to the volatile domain, so it outlives this level.
 		 */
 		[[nodiscard]] Opt<VolatileActor<>> removeActor(nmpt<Actor> actor_);
 	};

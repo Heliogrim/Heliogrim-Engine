@@ -74,7 +74,7 @@ namespace hg {
 
 		[[nodiscard]] Opt<ref<Type_>> get() const noexcept {
 			// A detached handle goes stale on mount by design; the mounted actor gets a new handle.
-			if (_handle.space() == engine::acs::detachedSpace) {
+			if (_handle.domain() == engine::acs::volatileDomain) {
 				return None;
 			}
 			if (_epoch != engine::acs::Epoch::current()) {

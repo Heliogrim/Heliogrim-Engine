@@ -142,10 +142,10 @@ bool Registry::contains(ref<const ActorGuid> guid_) const noexcept {
 		return true;
 	}
 
-	// Archetype actors carry no guid index: scan the live slots of every space, detached included.
+	// Archetype actors carry no guid index: scan the live slots of every domain, detached included.
 	bool found = false;
-	for (const auto& [id, space] : _spaces) {
-		for (const auto& [class_, region] : space->regions) {
+	for (const auto& [id, domain] : _domains) {
+		for (const auto& [class_, region] : domain->regions) {
 			region->forEachChunk(
 				[&](const ptr<std::byte> base_, const u32 count_, const u32 stride_, const ptr<const u64> live_) {
 					for (u32 idx = 0; not found && idx < count_; ++idx) {
@@ -183,9 +183,9 @@ ref<RelocationBarrier> Registry::relocation() noexcept {
 	return _relocation;
 }
 
-Opt<MoveRequest> Registry::debugMoveRequest(const SpaceId space_, const ptr<const ActorClass> class_, const u32 chunk_) {
+Opt<MoveRequest> Registry::debugMoveRequest(const DomainId domain_, const ptr<const ActorClass> class_, const u32 chunk_) {
 	// region() is the non-creating lookup; the region itself is owned by this non-const registry.
-	auto* const found = const_cast<ptr<ClusterRegion>>(region(space_, class_));
+	auto* const found = const_cast<ptr<ClusterRegion>>(region(domain_, class_));
 	if (found == nullptr) {
 		return None;
 	}
@@ -226,31 +226,31 @@ Registry::Location Registry::locate(cref<Actor> actor_) const {
 	}
 
 	auto* const slot = slotOf(actor_, *actorClass);
-	// shortcut: scans every space for the actor's region, add a slot-to-space index if spaces grow past a few dozen
-	for (const auto& [id, space] : _spaces) {
-		const auto region = space->regions.find(actorClass);
-		if (region == space->regions.end()) {
+	// shortcut: scans every domain for the actor's region, add a slot-to-domain index if domains grow past a few dozen
+	for (const auto& [id, domain] : _domains) {
+		const auto region = domain->regions.find(actorClass);
+		if (region == domain->regions.end()) {
 			continue;
 		}
 
 		const auto handle = region->second->handleOf(slot);
 		if (handle != Handle {}) {
-			return Location { space.get(), region->second.get(), slot, handle };
+			return Location { domain.get(), region->second.get(), slot, handle };
 		}
 	}
 
 	return Location { nullptr, nullptr, slot, Handle {} };
 }
 
-ref<ClusterRegion> Registry::regionFor(const SpaceId space_, const ptr<const ActorClass> class_) {
-	auto& space = _spaces[space_];
-	if (space == nullptr) {
-		space = make_uptr<Space>(space_);
+ref<ClusterRegion> Registry::regionFor(const DomainId domain_, const ptr<const ActorClass> class_) {
+	auto& domain = _domains[domain_];
+	if (domain == nullptr) {
+		domain = make_uptr<Domain>(domain_);
 	}
 
-	auto& region = space->regions[class_];
+	auto& region = domain->regions[class_];
 	if (region == nullptr) {
-		region = make_uptr<ClusterRegion>(class_->desc(), space->handles);
+		region = make_uptr<ClusterRegion>(class_->desc(), domain->handles);
 	}
 
 	return *region;
@@ -262,12 +262,12 @@ void Registry::forEachSpan(
 	const FnRef<void(std::byte*, u32, u32)> fn_
 ) const {
 	Vector<u32> offsets {};
-	for (const auto& [id, space] : _spaces) {
-		if (id == detachedSpace) {
+	for (const auto& [id, domain] : _domains) {
+		if (id == volatileDomain) {
 			continue;
 		}
 
-		for (const auto& [actorClass, region] : space->regions) {
+		for (const auto& [actorClass, region] : domain->regions) {
 			offsets.clear();
 			const auto types = actorClass->entryTypes();
 			for (size_t entry = 0uLL; entry < types.size(); ++entry) {
@@ -308,8 +308,8 @@ void Registry::forEachSpan(
 
 bool Registry::reclaimSlots() {
 	bool reclaimed = false;
-	for (const auto& [id, space] : _spaces) {
-		for (const auto& [actorClass, region] : space->regions) {
+	for (const auto& [id, domain] : _domains) {
+		for (const auto& [actorClass, region] : domain->regions) {
 			reclaimed = region->reclaim() || reclaimed;
 		}
 	}
@@ -334,48 +334,48 @@ Opt<ref<const ActorClass>> Registry::findActorClass(const type_id typeId_) const
 	return Some(*where->second);
 }
 
-SpaceId Registry::acquireSpace() {
-	const auto space = engine::acs::acquireSpace();
-	_spaces.try_emplace(space, make_uptr<Space>(space));
-	return space;
+DomainId Registry::acquireDomain() {
+	const auto domain = engine::acs::acquireDomain();
+	_domains.try_emplace(domain, make_uptr<Domain>(domain));
+	return domain;
 }
 
-void Registry::releaseSpace(const SpaceId space_) {
-	// The detached space lives as long as the registry.
-	if (space_ == detachedSpace) {
+void Registry::releaseDomain(const DomainId domain_) {
+	// The volatile domain lives as long as the registry.
+	if (domain_ == volatileDomain) {
 		return;
 	}
 
-	const auto where = _spaces.find(space_);
-	if (where != _spaces.end()) {
+	const auto where = _domains.find(domain_);
+	if (where != _domains.end()) {
 		// Pending moves would touch the freed regions; regions return their chunks, then the handle table goes.
 		for (const auto& [actorClass, region] : where->second->regions) {
 			_relocation.discard(region.get());
 		}
 		where->second->regions.clear();
 		where->second->handles.releaseAll();
-		_spaces.erase(where);
+		_domains.erase(where);
 		Epoch::bump();
 	}
-	engine::acs::releaseSpace(space_);
+	engine::acs::releaseDomain(domain_);
 }
 
-bool Registry::hasSpace(const SpaceId space_) const noexcept {
-	return _spaces.contains(space_);
+bool Registry::hasDomain(const DomainId domain_) const noexcept {
+	return _domains.contains(domain_);
 }
 
-ptr<const ClusterRegion> Registry::region(const SpaceId space_, const ptr<const ActorClass> class_) const noexcept {
-	const auto space = _spaces.find(space_);
-	if (space == _spaces.end()) {
+ptr<const ClusterRegion> Registry::region(const DomainId domain_, const ptr<const ActorClass> class_) const noexcept {
+	const auto domain = _domains.find(domain_);
+	if (domain == _domains.end()) {
 		return nullptr;
 	}
 
-	const auto region = space->second->regions.find(class_);
-	return region != space->second->regions.end() ? region->second.get() : nullptr;
+	const auto region = domain->second->regions.find(class_);
+	return region != domain->second->regions.end() ? region->second.get() : nullptr;
 }
 
-Vector<ptr<Actor>> Registry::createActors(const ptr<const ActorClass> class_, const size_t count_, const SpaceId space_) {
-	auto& region = regionFor(space_, class_);
+Vector<ptr<Actor>> Registry::createActors(const ptr<const ActorClass> class_, const size_t count_, const DomainId domain_) {
+	auto& region = regionFor(domain_, class_);
 	const auto stride = class_->desc().stride;
 
 	Vector<Handle> handles(count_);
@@ -397,15 +397,15 @@ Vector<ptr<Actor>> Registry::createActors(const ptr<const ActorClass> class_, co
 	return result;
 }
 
-ptr<Actor> Registry::moveActor(const ptr<Actor> actor_, const SpaceId space_) {
+ptr<Actor> Registry::moveActor(const ptr<Actor> actor_, const DomainId domain_) {
 	const auto from = locate(*actor_);
 	::hg::assertrt(from.region != nullptr);
-	if (from.space->handles.space() == space_) {
+	if (from.domain->handles.domain() == domain_) {
 		return actor_;
 	}
 
 	const auto* const actorClass = actor_->getArchetype();
-	auto& target = regionFor(space_, actorClass);
+	auto& target = regionFor(domain_, actorClass);
 	Handle handle {};
 	auto* const slot = target.allocate(handle);
 
@@ -432,11 +432,11 @@ Handle Registry::handleOf(cref<Actor> actor_) const {
 }
 
 ptr<Actor> Registry::resolve(const Handle handle_) const noexcept {
-	const auto space = _spaces.find(handle_.space());
-	if (space == _spaces.end()) {
+	const auto domain = _domains.find(handle_.domain());
+	if (domain == _domains.end()) {
 		return nullptr;
 	}
-	return static_cast<ptr<Actor>>(space->second->handles.resolve(handle_));
+	return static_cast<ptr<Actor>>(domain->second->handles.resolve(handle_));
 }
 
 ptr<Actor> Registry::resolve(const Handle handle_, const type_id expected_) const noexcept {
