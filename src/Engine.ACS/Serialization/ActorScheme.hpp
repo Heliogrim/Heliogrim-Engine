@@ -202,7 +202,7 @@ namespace hg::engine::serialization {
 				} else if (IsType<HierarchyComponent>(*next.get())) {
 					// Keep back-reference for parent resolving with pure pointers
 					instanced[idx] = next.get();
-					target->addComponent(
+					const auto added = target->addComponent(
 						VolatileComponent<HierarchyComponent> { ::hg::move(next) },
 						Some<ref<const typename Type_::AddComponentOptions>>(
 							{
@@ -211,6 +211,11 @@ namespace hg::engine::serialization {
 							}
 						)
 					);
+					if (not added) {
+						// The component was released; a later child must not pick it as parent.
+						instanced[idx] = nullptr;
+						unknown = true;
+					}
 
 				} else {
 					// Actors only attach hierarchy components; the dropped one must not vanish silently on save.
