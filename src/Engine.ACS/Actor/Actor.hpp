@@ -285,9 +285,9 @@ namespace hg {
 
 			rejectSealed("Actor::removeComponents: sealed archetype actor rejects runtime component removal");
 
-			auto result = AutoArray<VolatileComponent<HierarchyComponent>> {
-				VolatileComponent<Component_> { std::addressof(component_) }
-			};
+			// An initializer list would copy the move-only element.
+			auto result = AutoArray<VolatileComponent<HierarchyComponent>> {};
+			result.emplace_back(VolatileComponent<Component_> { std::addressof(component_) });
 
 			for (auto parentIndex = 0u, erasedIndex = 0u; parentIndex != result.size(); ++parentIndex) {
 
