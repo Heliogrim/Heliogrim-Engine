@@ -267,8 +267,8 @@ namespace hg::engine::acs {
 			HandleTable handles;
 			// Declared after `handles`: regions release their handles on destruction.
 			DenseMap<ptr<const ActorClass>, uptr<ClusterRegion>> regions;
-			// Its level is gone; the domain is freed with its last live entry.
-			bool orphaned = false;
+			// Set while releaseDomain force-destroys live entries; the domain must not be freed under it.
+			bool releasing = false;
 		};
 
 		struct SlotLocation {
@@ -281,6 +281,8 @@ namespace hg::engine::acs {
 		DenseMap<type_id, ptr<const ActorClass>> _classes;
 		// Domains with regions, including volatileDomain once used.
 		DenseMap<DomainId, uptr<Domain>> _domains;
+		// Domain that is kept empty for the next acquireDomain; volatileDomain if none.
+		DomainId _spare = volatileDomain;
 
 	private:
 		[[nodiscard]] SlotLocation locate(cref<Actor> actor_) const;
@@ -289,8 +291,8 @@ namespace hg::engine::acs {
 
 		[[nodiscard]] ref<ClusterRegion> regionFor(DomainId domain_, ptr<const ActorClass> class_);
 
-		/* Frees an orphaned domain once it is empty. Call it as the last step: it invalidates references into the domain. */
-		void freeIfOrphaned(DomainId domain_);
+		/* Frees an empty domain, or keeps it as the single spare. Call it as the last step: it invalidates references into the domain. */
+		void freeIfEmpty(DomainId domain_);
 
 		void forEachSpan(
 			ptr<const void> tag_,
@@ -313,7 +315,7 @@ namespace hg::engine::acs {
 
 	public:
 		/**
-		 * Acquires a domain for cluster regions (one per level).
+		 * Acquires a domain for cluster regions; hands out the spare first.
 		 */
 		[[nodiscard]] DomainId acquireDomain();
 
@@ -322,12 +324,6 @@ namespace hg::engine::acs {
 		 * asserted on in debug builds and destroyed.
 		 */
 		void releaseDomain(const DomainId domain_);
-
-		/**
-		 * Frees a domain whose owner is gone: now if it holds no live actor, else once its last actor is destroyed or
-		 * moved out. Unmounted actors keep their domain alive this way.
-		 */
-		void retireDomain(const DomainId domain_);
 
 		[[nodiscard]] bool hasDomain(DomainId domain_) const noexcept;
 
@@ -417,6 +413,9 @@ namespace hg::engine::acs {
 		[[nodiscard]] Opt<MoveRequest> debugMoveRequest(const DomainId domain_, ptr<const ActorClass> class_, u32 chunk_);
 
 		[[nodiscard]] u32 debugLiveEntries(const DomainId domain_) const noexcept;
+
+		/** Destroys every live actor of `domain_`; a missing domain is a no-op. For test teardown and releaseDomain. */
+		void debugDestroyLive(const DomainId domain_);
 
 		/**
 		 * Housekeeping point: commit, apply the barrier, hand each table to `relocate_` in order, then bump the

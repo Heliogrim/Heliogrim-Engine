@@ -85,8 +85,6 @@ namespace HeliogrimApi {
 		auto* const child = &actor->addComponent<HierarchyComponent>({ .parent = Some(*root) }).value();
 		const auto domain = registry.acquireDomain();
 		ASSERT_EQ(registry.moveActor(actor.get(), domain), actor.get());
-		// Freed with the actor's destruction.
-		registry.retireDomain(domain);
 
 		const auto ref = ComponentRef<HierarchyComponent>::of(child).value();
 		EXPECT_EQ(ref.key().serial, engine::acs::ComponentSerial { 1u });
@@ -102,8 +100,6 @@ namespace HeliogrimApi {
 		auto* const b = &actor->addComponent<HierarchyComponent>({ .parent = Some(*root) }).value();
 		const auto domain = registry.acquireDomain();
 		ASSERT_EQ(registry.moveActor(actor.get(), domain), actor.get());
-		// Freed with the actor's destruction.
-		registry.retireDomain(domain);
 
 		const auto ra = ComponentRef<HierarchyComponent>::of(a).value();
 		const auto rb = ComponentRef<HierarchyComponent>::of(b).value();
@@ -126,7 +122,6 @@ namespace HeliogrimApi {
 		auto* const child = &actor->addComponent<HierarchyComponent>({ .parent = Some(*root) }).value();
 		const auto domain = registry.acquireDomain();
 		ASSERT_EQ(registry.moveActor(actor.get(), domain), actor.get());
-		registry.retireDomain(domain);
 
 		const auto ref = ComponentRef<HierarchyComponent>::of(child).value();
 		ASSERT_TRUE(ref.get().has_value());
