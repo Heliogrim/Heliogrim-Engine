@@ -1,10 +1,10 @@
 #pragma once
 
-#include <atomic>
 #include <span>
 #include <thread>
 
 #include "Accumulator.hpp"
+#include "Apply.hpp"
 #include "MessageTable.hpp"
 #include "Record.hpp"
 #include "Target.hpp"
@@ -20,7 +20,7 @@ namespace hg::engine::acs {
 	};
 
 	/**
-	 * Installs itself for the calling thread; restores the previous scope on destruction. The source is the sending actor's uid (D7).
+	 * Installs itself for the calling thread; restores the previous scope on destruction. The source is the sending actor's key (D7).
 	 * shortcut: the send scope is thread-local, a tick that yields must not send; move the scope pointer onto the fiber when ticks are mounted (stage plan).
 	 */
 	class SendScope {
@@ -28,7 +28,7 @@ namespace hg::engine::acs {
 		SendScope(
 			ref<const MessageTable> table_,
 			ref<SendShard> shard_,
-			Uid source_,
+			const Target source_,
 			ref<SendCounters> counters_
 		) noexcept;
 
@@ -39,7 +39,7 @@ namespace hg::engine::acs {
 		~SendScope();
 
 		/** Leading key of [10] for the sends that follow. */
-		void setKey(u64 key_) noexcept;
+		void setKey(const u64 key_) noexcept;
 
 		/** nullptr if the calling thread has no open scope. */
 		[[nodiscard]] static ptr<SendScope> current() noexcept;
@@ -152,5 +152,14 @@ namespace hg::engine::acs {
 			*id,
 			std::as_bytes(std::span<const V_, 1> { &value_, 1uz })
 		);
+	}
+
+	template <typename C_, typename... Args_>
+	bool Target::answers(void (C_::*)(Args_...), ref<const Registry> registry_) const {
+		auto info = MessageInfo {};
+		info.component = std::addressof(detail::type_tag<C_>);
+		info.componentType = detail::componentTypeOf<C_>();
+		info.downcast = detail::downcastOf<C_>();
+		return resolveTarget(registry_, *this, info, 0u).component != nullptr;
 	}
 }
