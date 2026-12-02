@@ -75,9 +75,17 @@ namespace hg::engine::acs {
 			constexpr static auto key = K_;
 		};
 
+		/** The component has its own metaclass (InheritMeta<C_, X>); else getMetaClass() reports a base and the exact walk never matches. */
+		template <typename C_>
+		concept OwnsMetaClass = std::is_same_v<
+			std::remove_cvref_t<decltype(*std::declval<const C_&>().getMetaClass())>,
+			typename C_::template meta_class<C_>
+		>;
+
 		template <typename C_>
 		[[nodiscard]] constexpr type_id componentTypeOf() noexcept {
 			if constexpr (std::is_base_of_v<LogicComponent, C_>) {
+				static_assert(OwnsMetaClass<C_>, "component types must declare their metaclass via InheritMeta<C_, Base>");
 				return refl::TypeId<C_>();
 			} else {
 				return type_id {};
