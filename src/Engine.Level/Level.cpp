@@ -119,9 +119,9 @@ std::span<const owner_ptr<Actor>> engine::core::Level::getActors() const noexcep
 	return std::span { _actors.values() };
 }
 
-Opt<VolatileActor<>> engine::core::Level::removeActor(const nmpt<Actor> actor_) {
+bool engine::core::Level::destroyActor(const nmpt<Actor> actor_) {
 	if (not _actors.contains(actor_.get())) [[unlikely]] {
-		return None;
+		return false;
 	}
 
 	const auto attachedTo = actor_->getUniverse();
@@ -132,7 +132,8 @@ Opt<VolatileActor<>> engine::core::Level::removeActor(const nmpt<Actor> actor_) 
 	_actors.erase(actor_.get());
 	actor_->setOwnerLevel(None);
 
-	return SomeVal<VolatileActor<>>(actor_.get());
+	VolatileActor<>::destroy(actor_.get());
+	return true;
 }
 
 Arci<engine::core::Level> engine::core::make_root_like_level() {

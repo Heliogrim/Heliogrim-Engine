@@ -263,7 +263,7 @@ static void generateActorActions(ref<MenuBuilder> builder_, nmpt<Actor> actor_) 
 
 				const auto universe = sceneInstance.as<nmpt<engine::core::Universe>>();
 				if (universe != nullptr && actor_->getUniverse().address() == universe.get()) {
-					actor_->getLevel()->removeActor(actor_).reset();
+					actor_->getLevel()->destroyActor(actor_);
 				}
 				return true;
 			}
@@ -272,7 +272,7 @@ static void generateActorActions(ref<MenuBuilder> builder_, nmpt<Actor> actor_) 
 
 				const auto level = sceneInstance.as<nmpt<engine::core::Level>>();
 				if (level != nullptr && actor_->getLevel().address() == level.get()) {
-					level->removeActor(actor_).reset();
+					level->destroyActor(actor_);
 				}
 				return true;
 			}

@@ -65,32 +65,16 @@ Opt<ActorRef<>> Universe::addActor(mref<VolatileActor<>> actor_) {
 	return ActorRef<>::of(suitableLevel->addActor(::hg::move(actor_)));
 }
 
-Opt<VolatileActor<>> Universe::removeActor(ptr<Actor> actor_) {
-	const auto* const universe = _internal.get();
-	const auto level = universe->getRootLevel();
-	if (level == nullptr) {
-		return None;
-	}
+void Universe::destroyActor(mref<ptr<Actor>> actor_) {
 
-	return level->removeActor(actor_);
-}
-
-void Universe::dropActor(mref<ptr<Actor>> actor_) {
-
-	const auto* const universe = _internal.get();
-	const auto level = universe->getRootLevel();
-	if (level == nullptr) {
+	if (actor_ == nullptr) {
 		return;
 	}
 
-	auto removed = level->removeActor(actor_);
-	if (removed == None) {
-		return;
+	auto level = actor_->getLevel();
+	if (level != None) {
+		level->destroyActor(actor_);
 	}
-
-	/**/
-
-	removed.reset();
 }
 
 Future<Universe> hg::CreateUniverse() noexcept {

@@ -266,6 +266,45 @@ namespace HeliogrimApi {
 		EXPECT_TRUE(registry().hasDomain(first));
 
 		EXPECT_EQ(registry().acquireDomain(), first);
+		registry().releaseDomain(first);
+	}
+
+	TEST_F(DomainLifecycle, FilledSpareIsNotHandedOut) {
+		auto* const actor = rootLevel().addActor(VolatileActor<> { CreateActor() });
+		const auto spare = registry().handleOf(*actor).domain();
+		ASSERT_TRUE(rootLevel().destroyActor(actor));
+		ASSERT_TRUE(registry().hasDomain(spare));
+
+		// The level hint refills the spare.
+		auto* const refill = rootLevel().addActor(VolatileActor<> { CreateActor() });
+		ASSERT_EQ(registry().handleOf(*refill).domain(), spare);
+
+		const auto fresh = registry().acquireDomain();
+		EXPECT_NE(fresh, spare);
+		EXPECT_EQ(registry().debugLiveEntries(spare), 1u);
+		EXPECT_EQ(registry().debugLiveEntries(fresh), 0u);
+		registry().releaseDomain(fresh);
+	}
+
+	TEST_F(DomainLifecycle, FreedHintDomainIsReacquired) {
+		auto* const actor = rootLevel().addActor(VolatileActor<> { CreateActor() });
+		const auto hinted = registry().handleOf(*actor).domain();
+
+		// Occupy the spare slot first, so the hinted domain is freed when it empties.
+		const auto other = registry().acquireDomain();
+		auto filler = CreateActor();
+		ASSERT_EQ(registry().moveActor(filler.get(), other), filler.get());
+		filler.reset();
+		ASSERT_TRUE(registry().hasDomain(other));
+
+		ASSERT_TRUE(rootLevel().destroyActor(actor));
+		ASSERT_FALSE(registry().hasDomain(hinted));
+
+		auto* const next = rootLevel().addActor(VolatileActor<> { CreateActor() });
+		ASSERT_NE(next, nullptr);
+		const auto key = registry().handleOf(*next);
+		EXPECT_TRUE(registry().hasDomain(key.domain()));
+		EXPECT_EQ(registry().resolve(key), next);
 	}
 
 	TEST_F(Spawn, LookupNeedsRegistration) {
@@ -547,6 +586,7 @@ namespace HeliogrimApi {
 		EXPECT_EQ(countedDestroyed, count * perActor);
 		// The emptied domain stays as the spare; its entries are gone.
 		EXPECT_EQ(registry().debugLiveEntries(domain), 0u);
+		EXPECT_TRUE(registry().hasDomain(domain));
 		EXPECT_EQ(registry().resolve(handle), nullptr);
 		// Fresh refs never resolved before, so they re-resolve and see the freed handles.
 		ActorRef<> fresh {};
@@ -616,42 +656,47 @@ namespace HeliogrimApi {
 		EXPECT_EQ(registry().debugLiveEntries(engine::acs::volatileDomain), before);
 	}
 
-	TEST_F(Spawn, UnmountKeepsDomainAndKey) {
+	TEST_F(Spawn, DestroyActorFreesKey) {
 		auto* const mounted = rootLevel().addActor(VolatileActor<> { CreateActor<Body>() });
 		auto* const pooled = rootLevel().addActor(VolatileActor<> { CreateActor() });
 		const auto key = registry().handleOf(*mounted);
 		const auto pooledKey = registry().handleOf(*pooled);
+		ASSERT_EQ(registry().resolve(key), mounted);
+		ASSERT_EQ(registry().resolve(pooledKey), pooled);
+		std::vector<ptr<HierarchyComponent>> mountedComponents {};
+		for (auto* const component : mounted->getComponents()) {
+			mountedComponents.push_back(component);
+		}
+		ASSERT_FALSE(mountedComponents.empty());
+		for (auto* const component : mountedComponents) {
+			ASSERT_TRUE(_context->live.contains(component));
+		}
 
-		auto removed = rootLevel().removeActor(mounted);
-		auto removedPooled = rootLevel().removeActor(pooled);
-		ASSERT_TRUE(removed.has_value());
-		ASSERT_TRUE(removedPooled.has_value());
+		EXPECT_TRUE(rootLevel().destroyActor(mounted));
+		EXPECT_TRUE(rootLevel().destroyActor(pooled));
+		EXPECT_FALSE(rootLevel().destroyActor(pooled));
 
-		EXPECT_EQ(removed.value().get(), mounted);
-		EXPECT_EQ(registry().handleOf(*mounted), key);
-		EXPECT_EQ(registry().resolve(key), mounted);
-		EXPECT_EQ(registry().handleOf(*pooled), pooledKey);
-		EXPECT_EQ(registry().resolve(pooledKey), pooled);
-		EXPECT_EQ(key.domain(), rootLevel().domain());
+		EXPECT_EQ(registry().resolve(key), nullptr);
+		EXPECT_EQ(registry().resolve(pooledKey), nullptr);
+		for (auto* const component : mountedComponents) {
+			EXPECT_FALSE(_context->live.contains(component));
+		}
+		for (const auto& listed : rootLevel().getActors()) {
+			EXPECT_NE(listed, mounted);
+			EXPECT_NE(listed, pooled);
+		}
 	}
 
-	TEST_F(Spawn, UnmountedActorKeepsOrphanedDomainAlive) {
+	TEST_F(Spawn, LevelDeathLeavesDomainToRegistry) {
 		auto* const mounted = rootLevel().addActor(VolatileActor<> { CreateActor<Body>() });
 		const auto key = registry().handleOf(*mounted);
 		const auto domain = key.domain();
-		auto removed = rootLevel().removeActor(mounted);
-		ASSERT_TRUE(removed.has_value());
 
-		// The level goes first; the unmounted actor keeps the domain until it is destroyed.
+		// The level destroys its actors; the emptied domain stays as the spare.
 		_universe = Universe {};
-		EXPECT_TRUE(registry().hasDomain(domain));
-		EXPECT_EQ(registry().resolve(key), mounted);
-
-		// Empty now: the domain stays as the spare.
-		removed.reset();
-		EXPECT_TRUE(registry().hasDomain(domain));
-		EXPECT_EQ(registry().debugLiveEntries(domain), 0u);
 		EXPECT_EQ(registry().resolve(key), nullptr);
+		EXPECT_EQ(registry().debugLiveEntries(domain), 0u);
+		EXPECT_TRUE(registry().hasDomain(domain));
 	}
 
 	TEST_F(Spawn, RefFailurePathsAreEmpty) {
