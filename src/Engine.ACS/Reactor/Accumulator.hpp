@@ -5,6 +5,7 @@
 #include "Apply.hpp"
 #include "MessageTable.hpp"
 #include "Record.hpp"
+#include "RecordBuffer.hpp"
 #include "Target.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -45,7 +46,7 @@ namespace hg::engine::acs {
 
 		void add(
 			ref<Sender> sender_,
-			Target subject_,
+			const Target subject_,
 			MessageId field_,
 			std::span<const std::byte> value_,
 			u16 component_ = 0u
@@ -82,8 +83,14 @@ namespace hg::engine::acs {
 	void foldCombined(
 		ref<const MessageTable> table_,
 		ref<const CombinedSet> set_,
-		ComponentResolver resolve_,
+		const ComponentResolver resolve_,
 		FnRef<void(Target, ptr<const void>)> touched_,
 		ref<ApplyCounters> counters_
 	);
+
+	/** What one shard owns during a stage. */
+	struct SendShard {
+		RecordWriter records;
+		ref<AccumulatorWriter> accumulators;
+	};
 }

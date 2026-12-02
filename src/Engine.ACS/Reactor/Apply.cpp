@@ -1,5 +1,7 @@
 #include "Apply.hpp"
 
+#include "Accumulator.hpp"
+
 import std;
 import Engine.Common;
 
@@ -46,4 +48,28 @@ void hg::engine::acs::applyRecords(
 		touched_(header->subject, info.component);
 		++counters_.applied;
 	}
+}
+
+hg::engine::acs::BarrierResult hg::engine::acs::runApplyBarrier(
+	ref<const MessageTable> table_,
+	ref<ShardBuffers<std::byte>> records_,
+	std::span<AccumulatorWriter> accumulators_,
+	ComponentResolver resolve_,
+	FnRef<void(Target, ptr<const void>)> touched_
+) {
+	auto result = BarrierResult {};
+
+	const auto combined = combineShards(table_, accumulators_);
+	foldCombined(table_, combined, resolve_, touched_, result.counters);
+
+	records_.drain(
+		[&](const std::span<const std::span<std::byte>> shards_) {
+			result.bucketed = bucket(table_, shards_);
+			applyRecords(table_, result.bucketed.applied, resolve_, touched_, result.counters);
+		}
+	);
+
+	result.bucketed.applied.clear();
+	result.bucketed.domains.clear();
+	return result;
 }

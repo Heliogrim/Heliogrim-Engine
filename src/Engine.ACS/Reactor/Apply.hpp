@@ -2,6 +2,7 @@
 
 #include <span>
 
+#include "Bucket.hpp"
 #include "MessageTable.hpp"
 #include "Record.hpp"
 #include "ShardBuffers.hpp"
@@ -35,10 +36,10 @@ namespace hg::engine::acs {
 	 * The one resolve-drop-count step of applyRecords and foldCombined: a dropped message is counted and gives nullptr.
 	 */
 	[[nodiscard]] ptr<void> resolveOrCountDrop(
-		ComponentResolver resolve_,
-		Target subject_,
+		const ComponentResolver resolve_,
+		const Target subject_,
 		ref<const MessageInfo> info_,
-		u16 component_,
+		const u16 component_,
 		ref<ApplyCounters> counters_
 	);
 
@@ -49,8 +50,28 @@ namespace hg::engine::acs {
 	void applyRecords(
 		ref<const MessageTable> table_,
 		std::span<const ptr<RecordHeader>> records_,
-		ComponentResolver resolve_,
+		const ComponentResolver resolve_,
 		FnRef<void(Target subject_, ptr<const void> componentTag_)> touched_,
 		ref<ApplyCounters> counters_
+	);
+
+	class AccumulatorWriter;
+
+	struct BarrierResult {
+		/** `applied` and `domains` are emptied: they pointed into the drained bytes. Consumed runs own their payloads. */
+		Bucketed bucketed;
+		ApplyCounters counters;
+	};
+
+	/**
+	 * Single-threaded reference barrier: drain, combine, fold accumulators, bucket, apply applied records (accumulators before applied methods).
+	 * Consumed records stay in `bucketed`.
+	 */
+	[[nodiscard]] BarrierResult runApplyBarrier(
+		ref<const MessageTable> table_,
+		ref<ShardBuffers<std::byte>> records_,
+		std::span<AccumulatorWriter> accumulators_,
+		const ComponentResolver resolve_,
+		FnRef<void(Target, ptr<const void>)> touched_
 	);
 }
