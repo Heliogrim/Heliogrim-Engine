@@ -85,4 +85,21 @@ namespace hg::engine::acs {
 			...
 		);
 	}
+
+	/**
+	 * Packs into the layout of the method's own parameter types: each given argument is converted (send(&C::m, 5) into a u8 parameter).
+	 */
+	template <typename C_, typename... Params_, typename... Given_>
+	void packMethodPayload(void (C_::*)(Params_...), const std::span<std::byte> slot_, Given_&&... args_) noexcept {
+		static_assert(sizeof...(Params_) == sizeof...(Given_), "Argument count does not match the method.");
+		static_assert((std::is_convertible_v<Given_&&, Params_> && ...), "Argument is not implicitly convertible to the method's parameter.");
+		// Implicit conversion only: exactly what calling the method with these arguments accepts.
+		const auto convert = []<typename P_>(auto&& arg_) noexcept -> std::remove_cvref_t<P_> { return std::forward<decltype(arg_)>(arg_); };
+		packPayload(slot_, convert.template operator()<Params_>(std::forward<Given_>(args_))...);
+	}
+
+	template <auto Method_, typename... Given_>
+	void packPayload(const std::span<std::byte> slot_, Given_&&... args_) noexcept {
+		packMethodPayload(Method_, slot_, std::forward<Given_>(args_)...);
+	}
 }
