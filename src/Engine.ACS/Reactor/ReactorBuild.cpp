@@ -1,0 +1,252 @@
+#include "ReactorBuild.hpp"
+
+import Engine.Common;
+
+using namespace hg::engine::acs;
+using namespace hg;
+
+namespace {
+	using Kind = ReactorBuildError::Kind;
+	using Errors = Vector<ReactorBuildError>;
+
+	struct Resource {
+		Vector<u32> writers;
+		Vector<u32> readers;
+	};
+
+	[[nodiscard]] ReactorId idOf(const u32 index_) noexcept {
+		return ReactorId { static_cast<u16>(index_) };
+	}
+
+	void pushUnique(ref<Vector<u32>> into_, const u32 index_) {
+		if (into_.empty() || into_.back() != index_) {
+			into_.push_back(index_);
+		}
+	}
+}
+
+Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTables(
+	ref<const ReactorRegistry> registry_,
+	std::span<const ShapeDesc> shapes_
+) {
+	using Out = Result<ReactorTables, Errors>;
+	(void)shapes_;
+
+	const auto decls = registry_.decls();
+	const auto count = static_cast<u32>(decls.size());
+	auto errors = Errors {};
+	// ReactorId and ReactorRow::position are u16; the sentinel 0xffff stays free.
+	::hg::assertrt(count < 0xffffu);
+
+	// Declaration checks: identity, emits.
+	auto byFn = DenseMap<ptr<const void>, u32> {};
+	auto emitIds = Vector<Vector<MessageId>> (count);
+	for (u32 i = 0u; i < count; ++i) {
+		const auto& decl = decls[i];
+		const auto [it, fresh] = byFn.emplace(decl.fn, i);
+		if (not fresh) {
+			errors.push_back({ Kind::eDuplicateReactor, { idOf(it->second), idOf(i) }, decl.fn });
+		}
+		if (decl.feedbackWithoutEmit) {
+			errors.push_back({ Kind::eFeedbackWithoutEmit, { idOf(i) }, nullptr });
+		}
+		for (const auto& emit : decl.emits) {
+			auto message = emit.message;
+			if (message == unresolvedMessage) {
+				const auto found = registry_.messages().find(emit.member);
+				if (not found) {
+					errors.push_back({ Kind::eUnknownMessage, { idOf(i) }, emit.member.tag });
+					continue;
+				}
+				message = *found;
+			}
+			emitIds[i].push_back(message);
+		}
+	}
+	if (not errors.empty()) {
+		return Out::unexpected(std::move(errors));
+	}
+
+	// shortcut: n*n byte matrices and an O(n^3) closure, fine for hundreds of reactors; bitsets or adjacency lists when n reaches thousands.
+	// Declared edges.
+	auto declared = Vector<u8>(static_cast<size_t>(count) * count, u8 { 0u });
+	const auto declare = [&](const ptr<const void> first_, const ptr<const void> second_) {
+		const auto from = byFn.find(first_);
+		const auto to = byFn.find(second_);
+		if (from == byFn.end() || to == byFn.end()) {
+			auto error = ReactorBuildError { Kind::eUnknownReactor, {}, from == byFn.end() ? first_ : second_ };
+			if (from != byFn.end()) {
+				error.reactors.push_back(idOf(from->second));
+			} else if (to != byFn.end()) {
+				error.reactors.push_back(idOf(to->second));
+			}
+			errors.push_back(std::move(error));
+			return;
+		}
+		declared[static_cast<size_t>(from->second) * count + to->second] = 1u;
+	};
+	for (const auto& decl : decls) {
+		for (const auto other : decl.before) {
+			declare(decl.fn, other);
+		}
+	}
+	for (const auto& pair : registry_.orderPairs()) {
+		declare(pair.first, pair.second);
+	}
+	if (not errors.empty()) {
+		return Out::unexpected(std::move(errors));
+	}
+
+	// Transitive closure of the declared edges.
+	auto reach = declared;
+	for (u32 k = 0u; k < count; ++k) {
+		for (u32 i = 0u; i < count; ++i) {
+			if (not reach[static_cast<size_t>(i) * count + k]) {
+				continue;
+			}
+			for (u32 j = 0u; j < count; ++j) {
+				if (reach[static_cast<size_t>(k) * count + j]) {
+					reach[static_cast<size_t>(i) * count + j] = 1u;
+				}
+			}
+		}
+	}
+	const auto ordered = [&](const u32 a_, const u32 b_) {
+		return reach[static_cast<size_t>(a_) * count + b_] || reach[static_cast<size_t>(b_) * count + a_];
+	};
+
+	// Resources, in first-seen order.
+	auto resourceIndex = DenseMap<ptr<const void>, u32> {};
+	auto resources = Vector<std::pair<ptr<const void>, Resource>> {};
+	const auto resourceOf = [&](const ptr<const void> tag_) -> ref<Resource> {
+		const auto [it, fresh] = resourceIndex.emplace(tag_, static_cast<u32>(resources.size()));
+		if (fresh) {
+			resources.emplace_back(tag_, Resource {});
+		}
+		return resources[it->second].second;
+	};
+	for (u32 i = 0u; i < count; ++i) {
+		for (const auto& param : decls[i].params) {
+			if (param.kind == ParamKind::eSelf) {
+				continue;
+			}
+			auto& resource = resourceOf(param.type);
+			pushUnique(param.isMutable ? resource.writers : resource.readers, i);
+		}
+		for (const auto tag : decls[i].wakeOn) {
+			pushUnique(resourceOf(tag).readers, i);
+		}
+	}
+
+	// Unordered writers: all pairs.
+	for (const auto& [tag, resource] : resources) {
+		for (size_t a = 0uz; a < resource.writers.size(); ++a) {
+			for (size_t b = a + 1uz; b < resource.writers.size(); ++b) {
+				const auto first = resource.writers[a];
+				const auto second = resource.writers[b];
+				if (not ordered(first, second)) {
+					errors.push_back({ Kind::eUnorderedWriters, { idOf(first), idOf(second) }, tag });
+				}
+			}
+		}
+	}
+	if (not errors.empty()) {
+		return Out::unexpected(std::move(errors));
+	}
+
+	// Derived edges: writer before reader unless the declaration already orders them.
+	auto edge = declared;
+	for (const auto& [tag, resource] : resources) {
+		for (const auto writer : resource.writers) {
+			for (const auto reader : resource.readers) {
+				if (writer != reader && not ordered(writer, reader)) {
+					edge[static_cast<size_t>(writer) * count + reader] = 1u;
+				}
+			}
+		}
+	}
+
+	// Kahn; the ready reactor registered first goes first.
+	auto pending = Vector<u32>(count, 0u);
+	for (u32 i = 0u; i < count; ++i) {
+		for (u32 j = 0u; j < count; ++j) {
+			pending[j] += edge[static_cast<size_t>(i) * count + j];
+		}
+	}
+	auto level = Vector<u16>(count, u16 { 0u });
+	auto done = Vector<u8>(count, u8 { 0u });
+	auto sorted = Vector<u32> {};
+	sorted.reserve(count);
+	while (sorted.size() < count) {
+		auto next = count;
+		for (u32 i = 0u; i < count; ++i) {
+			if (not done[i] && pending[i] == 0u) {
+				next = i;
+				break;
+			}
+		}
+		if (next == count) {
+			break;
+		}
+		done[next] = 1u;
+		sorted.push_back(next);
+		for (u32 j = 0u; j < count; ++j) {
+			if (edge[static_cast<size_t>(next) * count + j]) {
+				--pending[j];
+				level[j] = std::max<u16>(level[j], static_cast<u16>(level[next] + 1u));
+			}
+		}
+	}
+
+	if (sorted.size() < count) {
+		// Every remaining node has a remaining predecessor: walk back until one repeats.
+		auto start = 0u;
+		while (done[start]) {
+			++start;
+		}
+		auto seen = Vector<u32>(count, count);
+		auto walk = Vector<u32> {};
+		auto at = start;
+		while (seen[at] == count) {
+			seen[at] = static_cast<u32>(walk.size());
+			walk.push_back(at);
+			for (u32 p = 0u; p < count; ++p) {
+				if (not done[p] && edge[static_cast<size_t>(p) * count + at]) {
+					at = p;
+					break;
+				}
+			}
+		}
+		auto error = ReactorBuildError { Kind::eOrderCycle, {}, nullptr };
+		// The walk follows predecessors; reversed it is in edge order.
+		for (auto k = walk.size(); k > seen[at]; --k) {
+			error.reactors.push_back(idOf(walk[k - 1uz]));
+		}
+		errors.push_back(std::move(error));
+		return Out::unexpected(std::move(errors));
+	}
+
+	auto tables = ReactorTables {};
+	tables.rows.reserve(count);
+	for (u32 position = 0u; position < count; ++position) {
+		const auto index = sorted[position];
+		const auto& decl = decls[index];
+		const auto begin = static_cast<u32>(tables.emitList.size());
+		for (size_t e = 0uz; e < decl.emits.size(); ++e) {
+			auto emit = decl.emits[e];
+			emit.message = emitIds[index][e];
+			tables.emitList.push_back(emit);
+		}
+		tables.rows.push_back(
+			ReactorRow {
+				idOf(index),
+				static_cast<u16>(position),
+				level[index],
+				decl.mounts,
+				decl.maxDt,
+				IdRange { begin, static_cast<u32>(decl.emits.size()) }
+			}
+		);
+	}
+	return Out { std::move(tables) };
+}
