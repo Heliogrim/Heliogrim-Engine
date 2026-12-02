@@ -40,13 +40,8 @@ Opt<ActorRef<>> Level::addActor(mref<VolatileActor<>> actor_) {
 	return ActorRef<>::of(_internal->addActor(::hg::move(actor_)));
 }
 
-Opt<VolatileActor<>> Level::removeActor(ptr<Actor> actor_) {
-	return _internal->removeActor(actor_);
-}
-
-void Level::dropActor(mref<ptr<Actor>> actor_) {
-	auto removed = _internal->removeActor(actor_);
-	::hg::discard(removed);
+void Level::destroyActor(mref<ptr<Actor>> actor_) {
+	_internal->destroyActor(actor_);
 }
 
 Future<Level> hg::CreateLevel() noexcept {

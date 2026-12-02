@@ -103,7 +103,7 @@ void despawnActorImpl(cref<ActorRef<>> actorRef_) {
 	if (actor == None) {
 		return;
 	}
-	universe.dropActor(std::addressof(actor.value()));
+	universe.destroyActor(std::addressof(actor.value()));
 
 	/**/
 

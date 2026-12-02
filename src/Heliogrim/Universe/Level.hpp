@@ -79,23 +79,11 @@ namespace hg {
 		}
 
 		/**
-		 * Removes an actor from this level
+		 * Destroys an actor of this level; its key dies with it.
 		 *
-		 * @author Julius
-		 * @date 01.12.2021
-		 *
-		 * @param actor_ A reference of the actor to remove.
-		 *
-		 * @returns A volatile actor handle of the removed actor.
+		 * @param actor_ The actor instance to destroy.
 		 */
-		Opt<VolatileActor<>> removeActor(_In_ ptr<Actor> actor_);
-
-		/**
-		 * Drops an actor instance from this level
-		 *
-		 * @param actor_ The actor instance to drop.
-		 */
-		void dropActor(_Inout_ mref<ptr<Actor>> actor_);
+		void destroyActor(_Inout_ mref<ptr<Actor>> actor_);
 	};
 
 	/**/

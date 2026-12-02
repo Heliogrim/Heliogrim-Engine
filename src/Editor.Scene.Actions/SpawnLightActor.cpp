@@ -89,7 +89,7 @@ void despawnLightActorImpl(mref<ActorGuid> actorGuid_) {
 	auto universe = GetUniverse(session);
 
 	auto* actor = engine::ActorModule::get()->getRegistry()->getOrCreateActorPool<Actor>()->get(actorGuid_);
-	universe.dropActor(::hg::move(actor));
+	universe.destroyActor(::hg::move(actor));
 
 	/**/
 

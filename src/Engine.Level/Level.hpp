@@ -93,9 +93,11 @@ namespace hg::engine::core {
 		[[nodiscard]] std::span<const owner_ptr<Actor>> getActors() const noexcept;
 
 		/**
-		 * Unmounts an actor; it keeps its domain and its key, and the domain outlives this level while the actor lives.
+		 * Destroys an actor of this level; its key dies with it.
+		 *
+		 * @returns false if the actor is not in this level
 		 */
-		[[nodiscard]] Opt<VolatileActor<>> removeActor(nmpt<Actor> actor_);
+		bool destroyActor(nmpt<Actor> actor_);
 	};
 
 	/**/
