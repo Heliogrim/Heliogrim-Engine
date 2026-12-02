@@ -1,5 +1,7 @@
 #include "ReactorBuild.hpp"
 
+#include "../Actor/Class/ActorClass.hpp"
+
 import Engine.Common;
 
 using namespace hg::engine::acs;
@@ -25,12 +27,32 @@ namespace {
 	}
 }
 
+ShapeDesc OwnedShapeDesc::view() const noexcept {
+	return { shape, std::span<const ShapeEntry> { entries } };
+}
+
+OwnedShapeDesc hg::engine::acs::describeShape(ref<const ::hg::ActorClass> class_) {
+	auto out = OwnedShapeDesc { std::addressof(class_), {} };
+	const auto entries = class_.entries();
+	const auto types = class_.entryTypes();
+	out.entries.reserve(entries.size());
+	for (const auto& entry : entries) {
+		const auto tag = types[entry.typeIndex].tag;
+		// shortcut: counts earlier entries per entry, quadratic in the entries of one class; fine for tens of entries.
+		const auto ordinal = std::ranges::count_if(
+			out.entries,
+			[&](const ShapeEntry& other_) { return other_.tag == tag; }
+		);
+		out.entries.push_back({ tag, entry.offset, static_cast<u16>(ordinal) });
+	}
+	return out;
+}
+
 Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTables(
 	ref<const ReactorRegistry> registry_,
 	std::span<const ShapeDesc> shapes_
 ) {
 	using Out = Result<ReactorTables, Errors>;
-	(void)shapes_;
 
 	const auto decls = registry_.decls();
 	const auto count = static_cast<u32>(decls.size());
@@ -39,6 +61,7 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 	::hg::assertrt(count < 0xffffu);
 
 	// Declaration checks: identity, emits.
+	// shortcut: reactors are keyed by function address; identical code folding can merge identical reactors, upgrade to an explicit id then.
 	auto byFn = DenseMap<ptr<const void>, u32> {};
 	auto emitIds = Vector<Vector<MessageId>> (count);
 	for (u32 i = 0u; i < count; ++i) {
@@ -348,6 +371,105 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 		}
 	}
 
+	// Per shape: tag -> offsets in ordinal order. Lookup only; every iteration below is over vectors.
+	auto shapeTags = Vector<DenseMap<ptr<const void>, Vector<u32>>>(shapes_.size());
+	auto knownTags = DenseSet<ptr<const void>> {};
+	for (size_t s = 0uz; s < shapes_.size(); ++s) {
+		for (const auto& entry : shapes_[s].entries) {
+			auto& offsets = shapeTags[s][entry.tag];
+			// Each<T> reads offsetList in ordinal order; the caller supplies it, nothing sorts here.
+			::hg::assertrt(entry.ordinal == offsets.size());
+			offsets.push_back(entry.offset);
+			knownTags.insert(entry.tag);
+		}
+	}
+	const auto isFlag = [&](const ptr<const void> tag_) { return std::ranges::contains(registry_.flags(), tag_); };
+
+	// shortcut: reactors x shapes with a linear scan of the params, fine for hundreds of each; index by tag when shapes reach thousands.
+	tables.requireFlags.reserve(count);
+	tables.excludeFlags.reserve(count);
+	auto perShape = Vector<Vector<u32>>(shapes_.size());
+	for (u32 position = 0u; position < count; ++position) {
+		const auto index = sorted[position];
+		const auto& decl = decls[index];
+
+		const auto flagsOf = [&](const Vector<ptr<const void>>& tags_, ref<Vector<IdRange>> into_) {
+			const auto begin = static_cast<u32>(tables.flagList.size());
+			for (const auto tag : tags_) {
+				if (isFlag(tag)) {
+					tables.flagList.push_back(tag);
+				} else if (not knownTags.contains(tag)) {
+					errors.push_back({ Kind::eUnknownTag, { idOf(index) }, tag });
+				}
+			}
+			into_.push_back({ begin, static_cast<u32>(tables.flagList.size()) - begin });
+		};
+		flagsOf(decl.require, tables.requireFlags);
+		flagsOf(decl.exclude, tables.excludeFlags);
+
+		for (size_t s = 0uz; s < shapes_.size(); ++s) {
+			const auto& tags = shapeTags[s];
+			const auto has = [&](const ptr<const void> tag_) { return tags.contains(tag_); };
+			auto match = true;
+			for (const auto& param : decl.params) {
+				switch (param.kind) {
+					case ParamKind::eComponent:
+					case ParamKind::eEach: match = match && has(param.type); break;
+					case ParamKind::eInbox: match = match && has(param.component); break;
+					case ParamKind::eSelf: break;
+				}
+			}
+			for (const auto tag : decl.wakeOn) {
+				match = match && has(tag);
+			}
+			for (const auto tag : decl.require) {
+				match = match && (isFlag(tag) || has(tag));
+			}
+			for (const auto tag : decl.exclude) {
+				match = match && (isFlag(tag) || not has(tag));
+			}
+			if (not match) {
+				continue;
+			}
+
+			const auto slotsBegin = static_cast<u32>(tables.slotList.size());
+			for (const auto& param : decl.params) {
+				if (param.kind == ParamKind::eComponent) {
+					const auto& offsets = tags.find(param.type)->second;
+					if (offsets.size() > 1uz) {
+						errors.push_back({ Kind::eAmbiguousComponent, { idOf(index) }, param.type, shapes_[s].shape });
+						tables.slotList.push_back({ 0u, 0u });
+					} else {
+						tables.slotList.push_back({ offsets.front(), 1u });
+					}
+				} else if (param.kind == ParamKind::eEach) {
+					const auto& offsets = tags.find(param.type)->second;
+					::hg::assertrt(offsets.size() <= 0xffffuz);
+					tables.slotList.push_back({ static_cast<u32>(tables.offsetList.size()), static_cast<u16>(offsets.size()) });
+					tables.offsetList.insert(tables.offsetList.end(), offsets.begin(), offsets.end());
+				} else {
+					tables.slotList.push_back({ 0u, 0u });
+				}
+			}
+			perShape[s].push_back(static_cast<u32>(tables.bindings.size()));
+			tables.bindings.push_back(
+				{ shapes_[s].shape, idOf(index), { slotsBegin, static_cast<u32>(tables.slotList.size()) - slotsBegin } }
+			);
+		}
+	}
+	if (not errors.empty()) {
+		return Out::unexpected(std::move(errors));
+	}
+	for (size_t s = 0uz; s < shapes_.size(); ++s) {
+		const auto [at, fresh] = tables.shapeBindings.emplace(
+			shapes_[s].shape,
+			IdRange { static_cast<u32>(tables.shapeBindingList.size()), static_cast<u32>(perShape[s].size()) }
+		);
+		// A shape given twice would double its bindings.
+		::hg::assertrt(fresh);
+		tables.shapeBindingList.insert(tables.shapeBindingList.end(), perShape[s].begin(), perShape[s].end());
+	}
+
 	tables.rows.reserve(count);
 	for (u32 position = 0u; position < count; ++position) {
 		const auto index = sorted[position];
@@ -358,6 +480,7 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 			emit.message = emitIds[index][e];
 			tables.emitList.push_back(emit);
 		}
+		::hg::assertrt(position <= 0xffffuz);
 		tables.rows.push_back(
 			ReactorRow {
 				idOf(index),

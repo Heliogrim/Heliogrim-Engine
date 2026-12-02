@@ -28,6 +28,21 @@ namespace hg::engine::acs {
 		IdRange emits;
 	};
 
+	/** One parameter of a bound reactor on one shape. */
+	struct ParamSlot {
+		/** eComponent: the offset; eEach: index into ReactorTables::offsetList. */
+		u32 firstOffset;
+		/** eComponent: 1; eEach: the number of entries; eInbox and eSelf: 0. */
+		u16 count;
+	};
+
+	struct ShapeBinding {
+		ptr<const void> shape;
+		ReactorId reactor;
+		/** Into ReactorTables::slotList, one ParamSlot per parameter. */
+		IdRange slots;
+	};
+
 	struct ReactorTables {
 		/** In linear order. */
 		Vector<ReactorRow> rows;
@@ -45,6 +60,17 @@ namespace hg::engine::acs {
 		bool hasFeedback = false;
 		/** No inbox, no wakeOn, no maxDt [25]; in registration order, for the editor. */
 		Vector<ReactorId> neverWoken;
+		/** Sorted (reactor position, shape order of the input). */
+		Vector<ShapeBinding> bindings;
+		Vector<ParamSlot> slotList;
+		/** Each<T>: the offsets of every T of the shape, in ordinal order. */
+		Vector<u32> offsetList;
+		/** Shape -> its bindings, a range of shapeBindingList (indices into bindings). */
+		DenseMap<ptr<const void>, IdRange> shapeBindings;
+		Vector<u32> shapeBindingList;
+		/** Per row: the runtime flags the runner looks up [40], ranges into flagList. */
+		Vector<IdRange> requireFlags, excludeFlags;
+		Vector<ptr<const void>> flagList;
 	};
 
 	/** Offset from the slot base; ordinal counts entries of one tag. */
@@ -54,6 +80,7 @@ namespace hg::engine::acs {
 		u16 ordinal;
 	};
 
+	/** Entries of one tag come in ordinal order (0, 1, ...); the build pass asserts it. */
 	struct ShapeDesc {
 		ptr<const void> shape;
 		std::span<const ShapeEntry> entries;

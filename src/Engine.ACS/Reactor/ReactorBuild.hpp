@@ -9,7 +9,21 @@
 import Engine.Common;
 #endif
 
+namespace hg {
+	class ActorClass;
+}
+
 namespace hg::engine::acs {
+	struct OwnedShapeDesc {
+		ptr<const void> shape;
+		Vector<ShapeEntry> entries;
+
+		[[nodiscard]] ShapeDesc view() const noexcept;
+	};
+
+	/** The shape is the class address; entries in entry order. */
+	[[nodiscard]] OwnedShapeDesc describeShape(ref<const ::hg::ActorClass> class_);
+
 	struct ReactorBuildError {
 		enum class Kind : u8 {
 			/** One function registered twice. */
