@@ -2,7 +2,6 @@
 
 #include <array>
 #include <cstring>
-#include <tuple>
 
 #include "Record.hpp"
 #include "../Archetype/LayoutInfo.hpp"
@@ -103,7 +102,7 @@ namespace hg::engine::acs {
 
 		/** Size of the stored partial of a by-operation: the record rounded to 8, then source (u64) and counter (u32, padded). */
 		[[nodiscard]] constexpr u32 byPartialSize(const u32 recordSize_) noexcept {
-			return ((recordSize_ + 7u) & ~7u) + 16u;
+			return align_up(recordSize_, 8u) + 16u;
 		}
 	}
 
@@ -229,6 +228,21 @@ namespace hg::engine::acs {
 		[[nodiscard]] ref<const MessageInfo> info(MessageId id_) const noexcept;
 
 		[[nodiscard]] u32 size() const noexcept;
+
+		/** The key find() looks a member up by; lets a declaration store the member until the table is complete. */
+		template <typename C_, typename... Args_>
+		[[nodiscard]] static MemberKey keyOf(void (C_::*method_)(Args_...)) noexcept {
+			return memberKey(method_);
+		}
+
+		template <typename C_, typename V_>
+		[[nodiscard]] static MemberKey keyOf(V_ C_::* field_) noexcept {
+			return fieldKey(field_);
+		}
+
+		[[nodiscard]] Opt<MessageId> find(const MemberKey& key_) const noexcept {
+			return lookup(key_);
+		}
 
 	private:
 		Vector<MessageInfo> _infos;

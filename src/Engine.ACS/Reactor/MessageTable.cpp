@@ -26,7 +26,7 @@ Result<MessageId, MessageError> MessageTable::add(const MemberKey& key_, const M
 	if (_ids.contains(key_)) {
 		return Result<MessageId, MessageError>::unexpected(MessageError::eDuplicate);
 	}
-	if (_infos.size() >= 0xffffuLL) {
+	if (_infos.size() >= static_cast<u32>(unresolvedMessage)) {
 		return Result<MessageId, MessageError>::unexpected(MessageError::eTableFull);
 	}
 
@@ -39,7 +39,7 @@ Result<MessageId, MessageError> MessageTable::add(const MemberKey& key_, const M
 Opt<MessageId> MessageTable::lookup(const MemberKey& key_) const noexcept {
 	const auto it = _ids.find(key_);
 	if (it == _ids.end()) {
-		return Opt<MessageId> {};
+		return None;
 	}
-	return Opt<MessageId> { it->second };
+	return SomeVal(it->second);
 }
