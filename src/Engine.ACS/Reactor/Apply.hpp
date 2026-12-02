@@ -32,6 +32,17 @@ namespace hg::engine::acs {
 	};
 
 	/**
+	 * The one resolve-drop-count step of applyRecords and foldCombined: a dropped message is counted and gives nullptr.
+	 */
+	[[nodiscard]] ptr<void> resolveOrCountDrop(
+		ComponentResolver resolve_,
+		Target subject_,
+		ref<const MessageInfo> info_,
+		u16 component_,
+		ref<ApplyCounters> counters_
+	);
+
+	/**
 	 * Applies one range of Bucketed::applied (a domain, or a chunk of cutBySubject), in the given (sorted) order.
 	 * Calls touched_ once per applied record.
 	 */
