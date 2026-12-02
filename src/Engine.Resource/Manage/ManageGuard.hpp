@@ -13,7 +13,7 @@ namespace hg::engine::resource {
 }
 
 namespace hg::engine::resource {
-	class macro_novtable ManageGuard {
+	class ManageGuard {
 	public:
 		using this_type = ManageGuard;
 

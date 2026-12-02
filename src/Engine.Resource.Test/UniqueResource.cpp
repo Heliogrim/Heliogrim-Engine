@@ -22,9 +22,7 @@ namespace ResourceModule {
 	}
 
 	TEST(UniqueResourceTest, WriteFlagGrantsMutableAccess) {
-		UniqueResource<int> res { 5 };
-
-		{
+		UniqueResource<int> res { 5 }; {
 			auto guard = res.acquire(ResourceUsageFlag::eWrite);
 			EXPECT_TRUE(guard.owns());
 			ASSERT_NE(guard.mut(), nullptr);
@@ -66,9 +64,7 @@ namespace ResourceModule {
 
 	TEST(UniqueResourceTest, TryAcquireSucceedsAfterRelease) {
 		UniqueResource<int> res { 1 };
-		auto out = emptyGuard(res);
-
-		{
+		auto out = emptyGuard(res); {
 			auto first = res.acquire(ResourceUsageFlag::eDefault);
 		}
 
@@ -89,5 +85,19 @@ namespace ResourceModule {
 	TEST(UniqueResourceTest, DefaultAssociationIsNull) {
 		UniqueResource<int> res { 1 };
 		EXPECT_EQ(res.getAssociation(), nullptr);
+	}
+
+	TEST(UniqueResourceTest, GuardsSurviveVectorGrowth) {
+		// one resource per guard: a unique resource grants one guard at a time
+		auto resources = Vector<UniqueResource<int>>(9uz);
+
+		// a plain ManageGuard is a most-derived object: growth destroys the moved-from ones through the virtual dtor
+		auto guards = Vector<ManageGuard> {};
+		for (auto i = 0u; i < 9u; ++i) {
+			guards.push_back(resources[i].acquire(ResourceUsageFlag::eRead));
+		}
+
+		EXPECT_EQ(guards.size(), 9uz);
+		EXPECT_TRUE(guards.back().owns());
 	}
 }
