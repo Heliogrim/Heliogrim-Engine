@@ -8,13 +8,37 @@ import Engine.Common;
 using namespace hg::engine::acs;
 using namespace hg;
 
+namespace {
+	/** Sender key from a numeric uid; any fixed location. */
+	[[nodiscard]] Target senderKey(const u64 uid_) noexcept {
+		return Target { Handle::make(Uid { uid_ }, Location::make(DomainId { 1u }, SlotIndex { 1u })) };
+	}
+}
+
 namespace Acs {
 	namespace {
+		struct LastHit {
+			u64 time;
+			Target source;
+			s32 amount;
+		};
+
+		/** No padding: record bytes take part in the tie-break. */
+		struct Plain {
+			u64 time;
+			u64 tag;
+		};
+
+		struct PlainHolder {
+			Plain rec;
+		};
+
 		struct Vitals {
 			s32 health;
 			s32 incomingHeal;
 			s32 lowest;
 			f32 warmth;
+			LastHit lastHit;
 		};
 
 		struct Wind {
@@ -61,14 +85,27 @@ namespace Acs {
 			w_.add(s_, to_, id_, bytes);
 		}
 
-		void fold(ref<const Fixture> fx_, ref<World> world_, ref<const CombinedSet> set_, ref<ApplyCounters> c_, u32& touched_) {
+		template <typename R_>
+		void addRec(ref<AccumulatorWriter> w_, ref<Sender> s_, Target to_, MessageId id_, const R_& v_) {
+			w_.add(s_, to_, id_, std::as_bytes(std::span { &v_, 1uz }));
+		}
+
+		[[nodiscard]] LastHit hit(u64 time_, s32 amount_) {
+			return LastHit { time_, target(1uLL, 0u), amount_ };
+		}
+
+		void foldTable(ref<const MessageTable> table_, ref<World> world_, ref<const CombinedSet> set_, ref<ApplyCounters> c_, u32& touched_) {
 			foldCombined(
-				fx_.table,
+				table_,
 				set_,
 				[&](Target subject_, ref<const MessageInfo>, u16) { return world_.resolve(subject_); },
 				[&](Target, ptr<const void>) { ++touched_; },
 				c_
 			);
+		}
+
+		void fold(ref<const Fixture> fx_, ref<World> world_, ref<const CombinedSet> set_, ref<ApplyCounters> c_, u32& touched_) {
+			foldTable(fx_.table, world_, set_, c_, touched_);
 		}
 	}
 
@@ -83,12 +120,23 @@ namespace Acs {
 		EXPECT_EQ(again.error(), MessageError::eDuplicate);
 		EXPECT_TRUE(table.find(&Vitals::incomingHeal).has_value());
 		EXPECT_FALSE(table.find(&Vitals::lowest).has_value());
+
+		EXPECT_TRUE((table.registerAccumulator<&Vitals::lastHit, MaxBy<&LastHit::time>>().has_value()));
+		const auto byConflict = table.registerAccumulator<&Vitals::lastHit, MaxBy<&LastHit::amount>>();
+		ASSERT_FALSE(byConflict.has_value());
+		EXPECT_EQ(byConflict.error(), MessageError::eOperationConflict);
+		const auto minConflict = table.registerAccumulator<&Vitals::lastHit, MinBy<&LastHit::time>>();
+		ASSERT_FALSE(minConflict.has_value());
+		EXPECT_EQ(minConflict.error(), MessageError::eOperationConflict);
+		const auto byAgain = table.registerAccumulator<&Vitals::lastHit, MaxBy<&LastHit::time>>();
+		ASSERT_FALSE(byAgain.has_value());
+		EXPECT_EQ(byAgain.error(), MessageError::eDuplicate);
 	}
 
 	TEST(Accumulator, CombinesPerShard) {
 		const auto fx = Fixture {};
 		auto w = AccumulatorWriter { fx.table };
-		auto s = Sender { Uid { 1uLL } };
+		auto s = Sender { senderKey(1uLL) };
 		for (auto i = 0; i < 500; ++i) {
 			add(w, s, target(1uLL, 3u), fx.heal, 1);
 		}
@@ -103,7 +151,7 @@ namespace Acs {
 			shards.emplace_back(fx.table);
 		}
 		for (auto i = 0u; i < 4u; ++i) {
-			auto s = Sender { Uid { 1uLL + i } };
+			auto s = Sender { senderKey(1uLL + i) };
 			for (auto n = 0; n < 250; ++n) {
 				add(shards[i], s, target(1uLL, 3u), fx.heal, 2);
 			}
@@ -123,7 +171,7 @@ namespace Acs {
 		auto world = World { 8u };
 		auto w = Vector<AccumulatorWriter> {};
 		w.emplace_back(fx.table);
-		auto s = Sender { Uid { 1uLL } };
+		auto s = Sender { senderKey(1uLL) };
 		for (const auto v : { 9, 4, 11 }) {
 			add(w[0], s, target(1uLL, 1u), fx.lowest, v);
 			add(w[0], s, target(1uLL, 1u), fx.health, v);
@@ -145,7 +193,7 @@ namespace Acs {
 		auto shards = Vector<AccumulatorWriter> {};
 		shards.emplace_back(fx.table);
 		shards.emplace_back(fx.table);
-		auto s = Sender { Uid { 1uLL } };
+		auto s = Sender { senderKey(1uLL) };
 		add(shards[0], s, target(1uLL, 9u), fx.heal, 1);
 		add(shards[1], s, target(1uLL, 3u), fx.heal, 1);
 		add(shards[0], s, target(1uLL, 5u), fx.heal, 1);
@@ -162,7 +210,7 @@ namespace Acs {
 		world.live[7] = Uid { 9uLL };
 		auto shards = Vector<AccumulatorWriter> {};
 		shards.emplace_back(fx.table);
-		auto s = Sender { Uid { 1uLL } };
+		auto s = Sender { senderKey(1uLL) };
 		add(shards[0], s, target(4uLL, 7u), fx.heal, 5);
 		const auto set = combineShards(fx.table, shards);
 		auto counters = ApplyCounters {};
@@ -180,7 +228,7 @@ namespace Acs {
 		auto shards = Vector<AccumulatorWriter> {};
 		shards.emplace_back(table);
 		shards.emplace_back(table);
-		auto s = Sender { Uid { 1uLL } };
+		auto s = Sender { senderKey(1uLL) };
 		const auto a = math::vec3 { 1.f, 2.f, 3.f };
 		const auto b = math::vec3 { 10.f, 20.f, 30.f };
 		shards[0].add(s, target(1uLL, 0u), id, std::as_bytes(std::span { &a, 1uz }));
@@ -196,5 +244,119 @@ namespace Acs {
 			counters
 		);
 		EXPECT_EQ(winds[0].drift, (math::vec3 { 111.f, 22.f, 33.f }));
+	}
+
+	namespace {
+		/** Runs the hits through `shards_` writers (assignment[i] = shard of hit i) and folds into slot 1. */
+		template <typename Op_>
+		[[nodiscard]] LastHit runBy(
+			const std::initializer_list<std::tuple<u32, u64, u64, s32>> hits_,
+			const LastHit initial_
+		) {
+			auto table = MessageTable {};
+			const auto id = *table.registerAccumulator<&Vitals::lastHit, Op_>();
+			auto shards = Vector<AccumulatorWriter> {};
+			for (auto i = 0; i < 3; ++i) {
+				shards.emplace_back(table);
+			}
+			auto counters = std::map<std::pair<u32, u64>, u32> {};
+			for (const auto& [shard, source, time, amount] : hits_) {
+				auto s = Sender { senderKey(source) };
+				s.counter = counters[{ shard, source }]++;
+				addRec(shards[shard], s, target(1uLL, 1u), id, hit(time, amount));
+			}
+			const auto set = combineShards(table, shards);
+			auto world = World { 4u };
+			world.components[1].lastHit = initial_;
+			auto c = ApplyCounters {};
+			auto touched = 0u;
+			foldTable(table, world, set, c, touched);
+			return world.components[1].lastHit;
+		}
+	}
+
+	TEST(Accumulator, MaxByKeepsLargestKey) {
+		const auto r = runBy<MaxBy<&LastHit::time>>({ { 0u, 1uLL, 5uLL, 50 }, { 1u, 2uLL, 9uLL, 90 }, { 2u, 3uLL, 7uLL, 70 } }, hit(0uLL, 0));
+		EXPECT_EQ(r.time, 9uLL);
+		EXPECT_EQ(r.amount, 90);
+	}
+
+	TEST(Accumulator, MaxByTieBySourceCounter) {
+		// Source B (2) wins over A (1), for both shard assignments.
+		const auto ab = runBy<MaxBy<&LastHit::time>>({ { 0u, 1uLL, 9uLL, 10 }, { 1u, 2uLL, 9uLL, 20 } }, hit(0uLL, 0));
+		const auto ba = runBy<MaxBy<&LastHit::time>>({ { 1u, 1uLL, 9uLL, 10 }, { 0u, 2uLL, 9uLL, 20 } }, hit(0uLL, 0));
+		EXPECT_EQ(ab.amount, 20);
+		EXPECT_EQ(ba.amount, 20);
+		// Same source, counters 0 (shard 0) and 1 (same shard, second add): counter 1 wins.
+		const auto sc = runBy<MaxBy<&LastHit::time>>({ { 0u, 1uLL, 9uLL, 10 }, { 0u, 1uLL, 9uLL, 30 } }, hit(0uLL, 0));
+		EXPECT_EQ(sc.amount, 30);
+	}
+
+	TEST(Accumulator, MaxByTieByRecordBytes) {
+		auto table = MessageTable {};
+		const auto id = *table.registerAccumulator<&PlainHolder::rec, MaxBy<&Plain::time>>();
+		for (const auto order : { 0u, 1u }) {
+			auto shards = Vector<AccumulatorWriter> {};
+			shards.emplace_back(table);
+			shards.emplace_back(table);
+			// Equal key, source and counter 0 in both shards: the larger record bytes win.
+			auto a = Sender { senderKey(1uLL) };
+			auto b = Sender { senderKey(1uLL) };
+			addRec(shards[order], a, target(1uLL, 0u), id, Plain { 9uLL, 3uLL });
+			addRec(shards[1u - order], b, target(1uLL, 0u), id, Plain { 9uLL, 8uLL });
+			const auto set = combineShards(table, shards);
+			auto holders = Vector<PlainHolder> { PlainHolder { Plain { 0uLL, 0uLL } } };
+			auto counters = ApplyCounters {};
+			foldCombined(
+				table,
+				set,
+				[&](Target, ref<const MessageInfo>, u16) { return ResolvedComponent { std::addressof(holders[0]), true }; },
+				[](Target, ptr<const void>) {},
+				counters
+			);
+			EXPECT_EQ(holders[0].rec.tag, 8uLL);
+		}
+	}
+
+	TEST(Accumulator, MinByMirror) {
+		const auto r = runBy<MinBy<&LastHit::time>>(
+			{ { 0u, 1uLL, 5uLL, 50 }, { 1u, 2uLL, 3uLL, 30 }, { 2u, 3uLL, 3uLL, 31 }, { 0u, 4uLL, 7uLL, 70 } },
+			hit(100uLL, 0)
+		);
+		EXPECT_EQ(r.time, 3uLL);
+		EXPECT_EQ(r.amount, 30);
+		const auto sc = runBy<MinBy<&LastHit::time>>({ { 0u, 1uLL, 4uLL, 10 }, { 0u, 1uLL, 4uLL, 30 } }, hit(100uLL, 0));
+		EXPECT_EQ(sc.amount, 10);
+	}
+
+	TEST(Accumulator, FieldWinsTie) {
+		const auto tie = runBy<MaxBy<&LastHit::time>>({ { 0u, 1uLL, 9uLL, 11 } }, hit(9uLL, 5));
+		EXPECT_EQ(tie.amount, 5);
+		const auto won = runBy<MaxBy<&LastHit::time>>({ { 0u, 1uLL, 10uLL, 11 } }, hit(9uLL, 5));
+		EXPECT_EQ(won.amount, 11);
+	}
+
+	TEST(Accumulator, ByAndSumOnOneSubject) {
+		auto table = MessageTable {};
+		const auto heal = *table.registerAccumulator<&Vitals::incomingHeal, Sum>();
+		const auto last = *table.registerAccumulator<&Vitals::lastHit, MaxBy<&LastHit::time>>();
+		auto shards = Vector<AccumulatorWriter> {};
+		shards.emplace_back(table);
+		shards.emplace_back(table);
+		auto s = Sender { senderKey(1uLL) };
+		add(shards[0], s, target(1uLL, 1u), heal, 4);
+		addRec(shards[0], s, target(1uLL, 1u), last, hit(5uLL, 1));
+		EXPECT_EQ(shards[0].size(), 2u);
+		auto t = Sender { senderKey(2uLL) };
+		add(shards[1], t, target(1uLL, 1u), heal, 6);
+		addRec(shards[1], t, target(1uLL, 1u), last, hit(8uLL, 2));
+		const auto set = combineShards(table, shards);
+		auto world = World { 4u };
+		auto counters = ApplyCounters {};
+		auto touched = 0u;
+		foldTable(table, world, set, counters, touched);
+		EXPECT_EQ(world.components[1].incomingHeal, 110);
+		EXPECT_EQ(world.components[1].lastHit.time, 8uLL);
+		EXPECT_EQ(world.components[1].lastHit.amount, 2);
 	}
 }

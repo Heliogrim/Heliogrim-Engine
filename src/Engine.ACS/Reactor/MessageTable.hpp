@@ -37,6 +37,43 @@ namespace hg::engine::acs {
 
 	struct Max {};
 
+	/**
+	 * Keeps the whole record whose KeyMember_ is largest (smallest), ties by the sender's (source uid, counter), then record bytes (D7).
+	 * V_ is the record type, KeyMember_ a member of V_. The stored partial value is the record, padded to 8 bytes, plus u64 source and u32 counter.
+	 */
+	template <auto KeyMember_>
+	struct MaxBy {};
+
+	template <auto KeyMember_>
+	struct MinBy {};
+
+	namespace detail {
+		template <typename>
+		struct ByOp {
+			constexpr static bool value = false;
+			constexpr static bool max = false;
+		};
+
+		template <auto K_>
+		struct ByOp<MaxBy<K_>> {
+			constexpr static bool value = true;
+			constexpr static bool max = true;
+			constexpr static auto key = K_;
+		};
+
+		template <auto K_>
+		struct ByOp<MinBy<K_>> {
+			constexpr static bool value = true;
+			constexpr static bool max = false;
+			constexpr static auto key = K_;
+		};
+
+		/** Size of the stored partial of a by-operation: the record rounded to 8, then source (u64) and counter (u32, padded). */
+		[[nodiscard]] constexpr u32 byPartialSize(const u32 recordSize_) noexcept {
+			return ((recordSize_ + 7u) & ~7u) + 16u;
+		}
+	}
+
 	enum class MessageError : u8 {
 		eDuplicate,
 		eOperationConflict,
@@ -58,6 +95,10 @@ namespace hg::engine::acs {
 		/** eAccumulator only. */
 		CombineFn combine;
 		AccumulatorOp op;
+		/** eAccumulator: &detail::type_tag<Op_>; operation identity (MaxBy<&A::x> differs from MaxBy<&A::y>). */
+		ptr<const void> opTag = nullptr;
+		/** eAccumulator: size of the value combine and apply take; payloadSize unless the operation stamps the sender. */
+		u16 partialSize = 0u;
 	};
 
 	/**
@@ -207,14 +248,47 @@ namespace hg::engine::acs {
 			static_assert(std::is_trivially_copyable_v<V_>, "Accumulated values are copied byte-wise [30].");
 			static_assert(sizeof(V_) <= 0xffffuLL, "Payload above 65'535 bytes.");
 			static_assert(alignof(V_) <= 8uLL, "Records are 8-byte aligned.");
-			constexpr auto op = std::is_same_v<Op_, Sum> ? AccumulatorOp::eSum :
+			constexpr auto by = detail::ByOp<Op_>::value;
+			static_assert(not by || sizeof(V_) <= 0xffffuLL - 23uLL, "Payload above 65'535 bytes.");
+			constexpr auto op = by ? (detail::ByOp<Op_>::max ? AccumulatorOp::eMaxBy : AccumulatorOp::eMinBy) :
+				std::is_same_v<Op_, Sum> ? AccumulatorOp::eSum :
 				std::is_same_v<Op_, Min> ? AccumulatorOp::eMin : AccumulatorOp::eMax;
+			constexpr auto opTag = std::addressof(detail::type_tag<Op_>);
 
 			const auto key = fieldKey(Field_);
 			if (const auto existing = lookup(key)) {
 				return Result<MessageId, MessageError>::unexpected(
-					info(*existing).op == op ? MessageError::eDuplicate : MessageError::eOperationConflict
+					info(*existing).opTag == opTag ? MessageError::eDuplicate : MessageError::eOperationConflict
 				);
+			}
+
+			auto apply = ApplyFn {};
+			auto combine = CombineFn {};
+			if constexpr (by) {
+				apply = [](ptr<void> component_, ptr<const std::byte> payload_) {
+					constexpr auto keyOf = detail::ByOp<Op_>::key;
+					auto& field = static_cast<ptr<C_>>(component_)->*Field_;
+					const auto incoming = load<V_>(payload_);
+					// The field has no sender: only the key is compared and the field stays on a tie.
+					if (detail::ByOp<Op_>::max ? field.*keyOf < incoming.*keyOf : incoming.*keyOf < field.*keyOf) {
+						field = incoming;
+					}
+				};
+				combine = [](ptr<std::byte> into_, ptr<const std::byte> from_) {
+					const auto c = comparePartial<Op_, V_>(from_, into_);
+					if (detail::ByOp<Op_>::max ? c > 0 : c < 0) {
+						std::memcpy(into_, from_, detail::byPartialSize(sizeof(V_)));
+					}
+				};
+			} else {
+				apply = [](ptr<void> component_, ptr<const std::byte> payload_) {
+					accumulate<Op_>(static_cast<ptr<C_>>(component_)->*Field_, load<V_>(payload_));
+				};
+				combine = [](ptr<std::byte> into_, ptr<const std::byte> from_) {
+					auto value = load<V_>(into_);
+					accumulate<Op_>(value, load<V_>(from_));
+					std::memcpy(into_, std::addressof(value), sizeof(V_));
+				};
 			}
 
 			return add(
@@ -224,17 +298,37 @@ namespace hg::engine::acs {
 					.component = std::addressof(detail::type_tag<C_>),
 					.payloadSize = static_cast<u16>(sizeof(V_)),
 					.payloadAlign = static_cast<u16>(alignof(V_)),
-					.apply = [](ptr<void> component_, ptr<const std::byte> payload_) {
-						accumulate<Op_>(static_cast<ptr<C_>>(component_)->*Field_, load<V_>(payload_));
-					},
-					.combine = [](ptr<std::byte> into_, ptr<const std::byte> from_) {
-						auto value = load<V_>(into_);
-						accumulate<Op_>(value, load<V_>(from_));
-						std::memcpy(into_, std::addressof(value), sizeof(V_));
-					},
-					.op = op
+					.apply = apply,
+					.combine = combine,
+					.op = op,
+					.opTag = opTag,
+					.partialSize = static_cast<u16>(by ? detail::byPartialSize(sizeof(V_)) : sizeof(V_))
 				}
 			);
+		}
+
+		/** Three-way over (key, source, counter, record bytes) of two stored partials: record, then u64 source, then u32 counter. */
+		template <typename Op_, typename V_>
+		[[nodiscard]] static int comparePartial(ptr<const std::byte> a_, ptr<const std::byte> b_) noexcept {
+			constexpr auto size = detail::byPartialSize(sizeof(V_));
+			const auto a = load<V_>(a_);
+			const auto b = load<V_>(b_);
+			const auto ka = a.*detail::ByOp<Op_>::key;
+			const auto kb = b.*detail::ByOp<Op_>::key;
+			if (ka != kb) {
+				return ka < kb ? -1 : 1;
+			}
+			const auto sa = load<u64>(a_ + size - 16uz);
+			const auto sb = load<u64>(b_ + size - 16uz);
+			if (sa != sb) {
+				return sa < sb ? -1 : 1;
+			}
+			const auto ca = load<u32>(a_ + size - 8uz);
+			const auto cb = load<u32>(b_ + size - 8uz);
+			if (ca != cb) {
+				return ca < cb ? -1 : 1;
+			}
+			return std::memcmp(a_, b_, sizeof(V_));
 		}
 
 		template <auto Method_, typename C_, typename... Args_>

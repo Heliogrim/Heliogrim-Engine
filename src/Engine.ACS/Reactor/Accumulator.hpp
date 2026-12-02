@@ -37,7 +37,7 @@ namespace hg::engine::acs {
 	};
 
 	/**
-	 * One per shard; combines as it goes [32]. Sum, Min and Max ignore the sender's source and counter.
+	 * One per shard; combines as it goes [32]. Sum, Min and Max ignore the sender's source and counter; MaxBy and MinBy store them with the record.
 	 */
 	class AccumulatorWriter {
 	public:
@@ -67,6 +67,8 @@ namespace hg::engine::acs {
 		Vector<Combined> _entries;
 		Vector<std::byte> _values;
 		DenseMap<AccumulatorKey, u32, AccumulatorKeyHash> _index;
+		/** Partial of the value being added, for MaxBy and MinBy. */
+		Vector<std::byte> _scratch;
 	};
 
 	/**

@@ -9,7 +9,7 @@ using namespace hg;
 namespace {
 	/** Each value starts 8-byte aligned. */
 	[[nodiscard]] u32 slotSize(const u32 payload_) noexcept {
-		return (payload_ + 7u) & ~7u;
+		return ::hg::engine::acs::detail::align_up(payload_, 8u);
 	}
 
 	/** Appends the value, or combines it into the one at the offset; returns the value's offset. */
@@ -47,16 +47,29 @@ void AccumulatorWriter::add(
 	::hg::assertrt(info.kind == MessageKind::eAccumulator);
 	::hg::assertrt(value_.size() == info.payloadSize);
 	// Sum, Min and Max ignore the stamp; the counter still advances like RecordWriter::write.
-	++sender_.counter;
+	::hg::assertd(sender_.counter != ~0u);
+	const auto counter = sender_.counter++;
+
+	auto partial = value_;
+	if (info.op == AccumulatorOp::eMaxBy || info.op == AccumulatorOp::eMinBy) {
+		// uid only: stable across a domain move [51]
+		const auto source = static_cast<u64>(sender_.source.handle.uid());
+		_scratch.clear();
+		_scratch.resize(info.partialSize);
+		std::memcpy(_scratch.data(), value_.data(), value_.size());
+		std::memcpy(_scratch.data() + info.partialSize - 16uz, std::addressof(source), sizeof(source));
+		std::memcpy(_scratch.data() + info.partialSize - 8uz, std::addressof(counter), sizeof(counter));
+		partial = _scratch;
+	}
 
 	const auto key = AccumulatorKey { subject_, field_, component_ };
 	if (const auto it = _index.find(key); it != _index.end()) {
-		info.combine(_values.data() + it->second, value_.data());
+		info.combine(_values.data() + it->second, partial.data());
 		return;
 	}
 
-	const auto offset = append(_values, info.payloadSize);
-	std::memcpy(_values.data() + offset, value_.data(), value_.size());
+	const auto offset = append(_values, info.partialSize);
+	std::memcpy(_values.data() + offset, partial.data(), partial.size());
 	_index.emplace(key, offset);
 	_entries.push_back(Combined { key, offset });
 }
@@ -92,8 +105,8 @@ CombinedSet hg::engine::acs::combineShards(ref<const MessageTable> table_, std::
 				info.combine(set.values.data() + it->second, from);
 				continue;
 			}
-			const auto offset = append(set.values, info.payloadSize);
-			std::memcpy(set.values.data() + offset, from, info.payloadSize);
+			const auto offset = append(set.values, info.partialSize);
+			std::memcpy(set.values.data() + offset, from, info.partialSize);
 			index.emplace(entry.key, offset);
 			set.entries.push_back(Combined { entry.key, offset });
 		}
