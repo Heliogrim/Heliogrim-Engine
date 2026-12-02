@@ -8,6 +8,20 @@ import Engine.Common;
 
 namespace hg::engine::acs {
 	/**
+	 * Marks a consumed message type for its component [20]; the message type itself carries component_type.
+	 */
+	template <typename Component_>
+	struct Message {
+		using component_type = Component_;
+	};
+
+	/**
+	 * Signature marker [18]: the range itself comes with the consumed-message plan.
+	 */
+	template <typename T_>
+	class Each;
+
+	/**
 	 * A view over one subject's consumed messages [41]: owns nothing, contiguous.
 	 */
 	template <typename M_>
@@ -17,6 +31,9 @@ namespace hg::engine::acs {
 
 		constexpr explicit Inbox(const std::span<M_> records_) noexcept :
 			_records(records_) {}
+
+	private:
+		std::span<M_> _records {};
 
 	public:
 		[[nodiscard]] constexpr auto begin() noexcept {
@@ -42,8 +59,5 @@ namespace hg::engine::acs {
 		[[nodiscard]] constexpr bool empty() const noexcept {
 			return _records.empty();
 		}
-
-	private:
-		std::span<M_> _records {};
 	};
 }
