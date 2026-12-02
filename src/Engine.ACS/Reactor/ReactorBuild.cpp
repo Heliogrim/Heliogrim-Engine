@@ -67,7 +67,7 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 		return Out::unexpected(std::move(errors));
 	}
 
-	// shortcut: n*n byte matrices and an O(n^3) closure, fine for hundreds of reactors; bitsets or adjacency lists when n reaches thousands.
+	// shortcut: n*n byte matrices and an O(n^3) closure, fine for hundreds of reactors; bitsets or adjacency lists when n reaches thousands. The flow DFS is recursive: stack depth = longest reactor chain.
 	// Declared edges.
 	auto declared = Vector<u8>(static_cast<size_t>(count) * count, u8 { 0u });
 	const auto declare = [&](const ptr<const void> first_, const ptr<const void> second_) {
@@ -227,6 +227,127 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 	}
 
 	auto tables = ReactorTables {};
+
+	const auto inboxesOf = [&](const u32 index_) {
+		auto out = Vector<MessageId> {};
+		for (const auto& param : decls[index_].params) {
+			if (param.kind == ParamKind::eInbox) {
+				if (const auto found = registry_.messages().find(MemberKey { param.type })) {
+					out.push_back(*found);
+				}
+			}
+		}
+		return out;
+	};
+	auto inboxes = Vector<Vector<MessageId>> {};
+	inboxes.reserve(count);
+	for (u32 i = 0u; i < count; ++i) {
+		inboxes.push_back(inboxesOf(i));
+	}
+
+	// Flow edges A -> B; hard ones carry no feedback mark. shortcut: n*n again.
+	auto hard = Vector<u8>(static_cast<size_t>(count) * count, u8 { 0u });
+	for (u32 a = 0u; a < count; ++a) {
+		for (size_t e = 0uz; e < decls[a].emits.size(); ++e) {
+			const auto message = emitIds[a][e];
+			const auto marked = decls[a].emits[e].feedback;
+			const auto info = registry_.messages().info(message);
+			for (u32 b = 0u; b < count; ++b) {
+				auto hit = false;
+				if (info.kind == MessageKind::eConsumed) {
+					hit = std::ranges::contains(inboxes[b], message);
+				} else {
+					hit = std::ranges::contains(decls[b].wakeOn, info.component);
+				}
+				if (hit && marked) {
+					tables.hasFeedback = true;
+				} else if (hit) {
+					hard[static_cast<size_t>(a) * count + b] = 1u;
+				}
+			}
+		}
+	}
+
+	// DFS over the hard edges: back edges are unmarked cycles, finish order gives the longest path.
+	auto state = Vector<u8>(count, u8 { 0u });
+	auto depth = Vector<u16>(count, u16 { 1u });
+	auto stack = Vector<u32> {};
+	const auto visit = [&](const auto& self_, const u32 at_) -> void {
+		state[at_] = 1u;
+		stack.push_back(at_);
+		for (u32 to = 0u; to < count; ++to) {
+			if (not hard[static_cast<size_t>(at_) * count + to]) {
+				continue;
+			}
+			if (state[to] == 1u) {
+				auto error = ReactorBuildError { Kind::eFlowCycle, {}, nullptr };
+				auto from = stack.begin();
+				while (*from != to) {
+					++from;
+				}
+				for (; from != stack.end(); ++from) {
+					error.reactors.push_back(idOf(*from));
+				}
+				errors.push_back(std::move(error));
+			} else if (state[to] == 0u) {
+				self_(self_, to);
+			}
+			if (state[to] == 2u) {
+				depth[at_] = std::max<u16>(depth[at_], static_cast<u16>(depth[to] + 1u));
+			}
+		}
+		stack.pop_back();
+		state[at_] = 2u;
+	};
+	for (u32 i = 0u; i < count; ++i) {
+		if (state[i] == 0u) {
+			visit(visit, i);
+		}
+	}
+	if (not errors.empty()) {
+		return Out::unexpected(std::move(errors));
+	}
+	// Consumers and watchers, groups in first-seen order, members in linear order.
+	const auto group = [&](auto&& keysOf_, ref<Vector<ReactorId>> list_, auto& map_) {
+		auto slot = DenseMap<std::decay_t<decltype(map_.begin()->first)>, u32> {};
+		auto keys = Vector<std::decay_t<decltype(map_.begin()->first)>> {};
+		auto members = Vector<Vector<ReactorId>> {};
+		for (const auto index : sorted) {
+			for (const auto key : keysOf_(index)) {
+				const auto [it, fresh] = slot.emplace(key, static_cast<u32>(keys.size()));
+				if (fresh) {
+					keys.push_back(key);
+					members.emplace_back();
+				}
+				if (members[it->second].empty() || members[it->second].back() != idOf(index)) {
+					members[it->second].push_back(idOf(index));
+				}
+			}
+		}
+		for (size_t k = 0uz; k < keys.size(); ++k) {
+			map_.emplace(keys[k], IdRange { static_cast<u32>(list_.size()), static_cast<u32>(members[k].size()) });
+			list_.insert(list_.end(), members[k].begin(), members[k].end());
+		}
+	};
+	group(
+		[&](const u32 index_) { return inboxes[index_]; },
+		tables.consumerList,
+		tables.consumers
+	);
+	group([&](const u32 index_) { return decls[index_].wakeOn; }, tables.watcherList, tables.watchers);
+
+	tables.microCycleBound = count == 0u ? u16 { 1u } : *std::ranges::max_element(depth);
+
+	for (u32 i = 0u; i < count; ++i) {
+		const auto hasInbox = std::ranges::any_of(
+			decls[i].params,
+			[](const ParamDecl& param_) { return param_.kind == ParamKind::eInbox; }
+		);
+		if (not hasInbox && decls[i].wakeOn.empty() && not decls[i].maxDt.has_value()) {
+			tables.neverWoken.push_back(idOf(i));
+		}
+	}
+
 	tables.rows.reserve(count);
 	for (u32 position = 0u; position < count; ++position) {
 		const auto index = sorted[position];

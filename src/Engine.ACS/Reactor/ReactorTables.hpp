@@ -32,6 +32,19 @@ namespace hg::engine::acs {
 		/** In linear order. */
 		Vector<ReactorRow> rows;
 		Vector<EmitDecl> emitList;
+		/** Flat; consumers and watchers index into these. */
+		Vector<ReactorId> consumerList;
+		/** Message -> reactors taking Inbox<M>, in linear order. */
+		DenseMap<MessageId, IdRange> consumers;
+		Vector<ReactorId> watcherList;
+		/** Component tag -> wakeOn reactors, in linear order. */
+		DenseMap<ptr<const void>, IdRange> watchers;
+		/** Longest path of the flow graph without feedback edges, plus 1 [24]. */
+		u16 microCycleBound = 1u;
+		/** Only then can the runtime cap be hit [24]. */
+		bool hasFeedback = false;
+		/** No inbox, no wakeOn, no maxDt [25]; in registration order, for the editor. */
+		Vector<ReactorId> neverWoken;
 	};
 
 	/** Offset from the slot base; ordinal counts entries of one tag. */
