@@ -9,7 +9,12 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Reflect;
 #endif
+
+namespace hg {
+	class LogicComponent;
+}
 
 namespace hg::engine::acs {
 	enum class MessageKind : u8 {
@@ -47,6 +52,8 @@ namespace hg::engine::acs {
 	template <auto KeyMember_>
 	struct MinBy {};
 
+	using DowncastFn = ptr<void> (*)(ptr<LogicComponent>);
+
 	namespace detail {
 		template <typename>
 		struct ByOp {
@@ -68,6 +75,24 @@ namespace hg::engine::acs {
 			constexpr static auto key = K_;
 		};
 
+		template <typename C_>
+		[[nodiscard]] constexpr type_id componentTypeOf() noexcept {
+			if constexpr (std::is_base_of_v<LogicComponent, C_>) {
+				return refl::TypeId<C_>();
+			} else {
+				return type_id {};
+			}
+		}
+
+		template <typename C_>
+		[[nodiscard]] constexpr DowncastFn downcastOf() noexcept {
+			if constexpr (std::is_base_of_v<LogicComponent, C_>) {
+				return [](ptr<LogicComponent> component_) -> ptr<void> { return static_cast<ptr<C_>>(component_); };
+			} else {
+				return nullptr;
+			}
+		}
+
 		/** Size of the stored partial of a by-operation: the record rounded to 8, then source (u64) and counter (u32, padded). */
 		[[nodiscard]] constexpr u32 byPartialSize(const u32 recordSize_) noexcept {
 			return ((recordSize_ + 7u) & ~7u) + 16u;
@@ -87,7 +112,10 @@ namespace hg::engine::acs {
 		MessageKind kind;
 		/** &detail::type_tag<C>, the tag ActorClass::entryTypes() uses. */
 		ptr<const void> component;
-		// Task 11 adds `type_id componentType` and `downcast` for the registry resolver
+		/** refl::TypeId<C>(); type_id {} if C is not a LogicComponent (plain test structs). */
+		type_id componentType;
+		/** static_cast<C*>; nullptr if C does not derive LogicComponent. */
+		DowncastFn downcast;
 		u16 payloadSize;
 		u16 payloadAlign;
 		/** eApplied: calls the method; eAccumulator: folds a combined value into the field. */
@@ -150,6 +178,8 @@ namespace hg::engine::acs {
 				MessageInfo {
 					.kind = MessageKind::eConsumed,
 					.component = std::addressof(detail::type_tag<typename M_::component_type>),
+					.componentType = detail::componentTypeOf<typename M_::component_type>(),
+					.downcast = detail::downcastOf<typename M_::component_type>(),
 					.payloadSize = static_cast<u16>(sizeof(M_)),
 					.payloadAlign = static_cast<u16>(alignof(M_)),
 					.apply = nullptr,
@@ -296,6 +326,8 @@ namespace hg::engine::acs {
 				MessageInfo {
 					.kind = MessageKind::eAccumulator,
 					.component = std::addressof(detail::type_tag<C_>),
+					.componentType = detail::componentTypeOf<C_>(),
+					.downcast = detail::downcastOf<C_>(),
 					.payloadSize = static_cast<u16>(sizeof(V_)),
 					.payloadAlign = static_cast<u16>(alignof(V_)),
 					.apply = apply,
@@ -346,6 +378,8 @@ namespace hg::engine::acs {
 				MessageInfo {
 					.kind = MessageKind::eApplied,
 					.component = std::addressof(detail::type_tag<C_>),
+					.componentType = detail::componentTypeOf<C_>(),
+					.downcast = detail::downcastOf<C_>(),
 					.payloadSize = static_cast<u16>(layout.size),
 					.payloadAlign = static_cast<u16>(layout.align),
 					.apply = [](ptr<void> component_, ptr<const std::byte> payload_) {
