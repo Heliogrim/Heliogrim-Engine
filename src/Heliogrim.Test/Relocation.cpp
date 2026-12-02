@@ -67,6 +67,8 @@ namespace HeliogrimApi {
 			}
 
 			void TearDown() override {
+				// Tests destroy and move actors, so `_actors` may be stale; destroy what the domain still holds.
+				registry().debugDestroyLive(_domain);
 				_actors.clear();
 				_engine.reset();
 			}
@@ -240,6 +242,8 @@ namespace HeliogrimApi {
 		ASSERT_NE(moved, actor);
 		EXPECT_FALSE(actorRef.get().has_value());
 		EXPECT_FALSE(componentRef.get().has_value());
+
+		registry().debugDestroyLive(other);
 	}
 
 	TEST_F(Relocation, MultiChunkApplySkipsStale) {

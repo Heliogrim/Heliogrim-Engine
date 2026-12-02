@@ -24,6 +24,16 @@ Registry::Registry() :
 
 Registry::~Registry() {
 	_housekeeping.commit();
+
+	// The registry owns its handle domains; release each strictly (the spare included), live actors are a bug.
+	Vector<DomainId> ids {};
+	for (const auto& [id, domain] : _domains) {
+		ids.emplace_back(id);
+	}
+	for (const auto id : ids) {
+		releaseDomain(id);
+	}
+	_housekeeping.commit();
 }
 
 void Registry::removeActorComponent(ref<const ComponentGuid> guid_, ref<const ComponentTypeId> typeId_) {
@@ -160,7 +170,7 @@ void Registry::destroyActor(mref<ptr<Actor>> actor_) {
 	Epoch::bump();
 
 	// Last step: may free the domain.
-	freeIfOrphaned(handle.domain());
+	freeIfEmpty(handle.domain());
 }
 
 bool Registry::contains(ref<const ActorGuid> guid_) const noexcept {
@@ -226,6 +236,25 @@ Opt<MoveRequest> Registry::debugMoveRequest(const DomainId domain_, const ptr<co
 u32 Registry::debugLiveEntries(const DomainId domain_) const noexcept {
 	const auto where = _domains.find(domain_);
 	return where != _domains.end() ? where->second->handles.liveCount() : 0u;
+}
+
+void Registry::debugDestroyLive(const DomainId domain_) {
+	const auto where = _domains.find(domain_);
+	if (where == _domains.end()) {
+		return;
+	}
+
+	Vector<ptr<Actor>> live {};
+	where->second->handles.forEachLive([&live](Handle, const ptr<void> address_) {
+		live.emplace_back(static_cast<ptr<Actor>>(address_));
+	});
+	for (auto actor : live) {
+		if (actor->getArchetype() != nullptr) {
+			destroyArchetypeActor(actor);
+		} else {
+			destroyActor(::hg::move(actor));
+		}
+	}
 }
 
 void Registry::housekeep(const FnRef<void(ref<const RelocationTable>)> relocate_) {
@@ -294,9 +323,26 @@ ref<ClusterRegion> Registry::regionFor(const DomainId domain_, const ptr<const A
 	return *region;
 }
 
-void Registry::freeIfOrphaned(const DomainId domain_) {
+void Registry::freeIfEmpty(const DomainId domain_) {
 	const auto where = _domains.find(domain_);
-	if (where != _domains.end() && where->second->orphaned && where->second->handles.liveCount() == 0u) {
+	if (domain_ == volatileDomain || where == _domains.end() || where->second->releasing) {
+		return;
+	}
+
+	// A spare that got occupied again is no spare anymore.
+	if (_spare != volatileDomain) {
+		if (const auto spare = _domains.find(_spare); spare == _domains.end() || spare->second->handles.liveCount() > 0u) {
+			_spare = volatileDomain;
+		}
+	}
+
+	if (where->second->handles.liveCount() != 0u || domain_ == _spare) {
+		return;
+	}
+
+	if (_spare == volatileDomain) {
+		_spare = domain_;
+	} else {
 		releaseDomain(domain_);
 	}
 }
@@ -380,6 +426,14 @@ Opt<ref<const ActorClass>> Registry::findActorClass(const type_id typeId_) const
 }
 
 DomainId Registry::acquireDomain() {
+	// A level hint may have filled the spare since; then the marker is stale.
+	if (_spare != volatileDomain) {
+		if (const auto spare = _domains.find(_spare); spare != _domains.end() && spare->second->handles.liveCount() == 0u) {
+			return std::exchange(_spare, volatileDomain);
+		}
+	}
+	_spare = volatileDomain;
+
 	const auto domain = engine::acs::acquireDomain();
 	_domains.try_emplace(domain, make_uptr<Domain>(domain));
 	return domain;
@@ -400,20 +454,14 @@ void Registry::releaseDomain(const DomainId domain_) {
 		);
 		::hg::assertd(false && "domain released with live actors");
 
-		// Not orphaned anymore: the destroy paths below must not free the domain under us.
-		where->second->orphaned = false;
-		Vector<ptr<Actor>> live {};
-		where->second->handles.forEachLive([&live](Handle, const ptr<void> address_) {
-			live.emplace_back(static_cast<ptr<Actor>>(address_));
-		});
-		for (auto actor : live) {
-			if (actor->getArchetype() != nullptr) {
-				destroyArchetypeActor(actor);
-			} else {
-				destroyActor(::hg::move(actor));
-			}
-		}
+		// The destroy paths below must not free the domain under us.
+		where->second->releasing = true;
+		debugDestroyLive(domain_);
 		where = _domains.find(domain_);
+	}
+
+	if (_spare == domain_) {
+		_spare = volatileDomain;
 	}
 
 	if (where != _domains.end()) {
@@ -427,23 +475,6 @@ void Registry::releaseDomain(const DomainId domain_) {
 		Epoch::bump();
 	}
 	engine::acs::releaseDomain(domain_);
-}
-
-void Registry::retireDomain(const DomainId domain_) {
-	if (domain_ == volatileDomain) {
-		return;
-	}
-
-	const auto where = _domains.find(domain_);
-	if (where == _domains.end()) {
-		return;
-	}
-
-	if (where->second->handles.liveCount() == 0u) {
-		releaseDomain(domain_);
-	} else {
-		where->second->orphaned = true;
-	}
 }
 
 bool Registry::hasDomain(const DomainId domain_) const noexcept {
@@ -504,7 +535,7 @@ ptr<Actor> Registry::moveActor(const ptr<Actor> actor_, const DomainId domain_) 
 		actor_->_handle = fresh;
 		Epoch::bump();
 
-		freeIfOrphaned(old.domain());
+		freeIfEmpty(old.domain());
 		return actor_;
 	}
 
@@ -535,7 +566,7 @@ ptr<Actor> Registry::moveActor(const ptr<Actor> actor_, const DomainId domain_) 
 	moved->_handle = handle;
 
 	// Last step: may free the domain the actor left.
-	freeIfOrphaned(fromDomain);
+	freeIfEmpty(fromDomain);
 	return moved;
 }
 
@@ -549,7 +580,7 @@ void Registry::destroyArchetypeActor(const ptr<Actor> actor_) {
 	Epoch::bump();
 
 	// Last step: may free the domain and `at`'s region with it.
-	freeIfOrphaned(at.domain->handles.domain());
+	freeIfEmpty(at.domain->handles.domain());
 }
 
 Handle Registry::handleOf(cref<Actor> actor_) const {

@@ -73,7 +73,7 @@ namespace hg::engine::core {
 		void markUnknownData() noexcept;
 
 	private:
-		// Domain of this level's cluster regions and handles; acquired with the first archetype actor.
+		// Placement hint for this level's actors; the registry owns the domain.
 		acs::DomainId _domain = acs::volatileDomain;
 
 		DenseSet<owner_ptr<Actor>> _actors;

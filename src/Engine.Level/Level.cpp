@@ -40,11 +40,6 @@ engine::core::Level::~Level() {
 		VolatileActor<>::destroy(actor);
 	}
 	_actors.clear();
-
-	// Unmounted actors keep the domain alive; it is freed with the last of them.
-	if (_domain != acs::volatileDomain) {
-		actorRegistry().retireDomain(_domain);
-	}
 }
 
 bool engine::core::Level::isRootLike() const noexcept {
@@ -85,7 +80,8 @@ void engine::core::Level::markUnknownData() noexcept {
 }
 
 engine::acs::DomainId engine::core::Level::domain() {
-	if (_domain == acs::volatileDomain) {
+	// `_domain` is only a hint; the registry frees emptied domains.
+	if (_domain == acs::volatileDomain || not actorRegistry().hasDomain(_domain)) {
 		_domain = actorRegistry().acquireDomain();
 	}
 	return _domain;

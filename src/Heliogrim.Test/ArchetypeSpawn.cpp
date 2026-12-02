@@ -246,6 +246,28 @@ namespace HeliogrimApi {
 		}
 	};
 
+	class DomainLifecycle :
+		public Spawn {};
+
+	TEST_F(DomainLifecycle, EmptyDomainKeptAsSingleSpare) {
+		const auto first = registry().acquireDomain();
+		const auto second = registry().acquireDomain();
+		auto a = CreateActor();
+		auto b = CreateActor();
+		ASSERT_EQ(registry().moveActor(a.get(), first), a.get());
+		ASSERT_EQ(registry().moveActor(b.get(), second), b.get());
+
+		a.reset();
+		EXPECT_TRUE(registry().hasDomain(first));
+		EXPECT_EQ(registry().debugLiveEntries(first), 0u);
+
+		b.reset();
+		EXPECT_FALSE(registry().hasDomain(second));
+		EXPECT_TRUE(registry().hasDomain(first));
+
+		EXPECT_EQ(registry().acquireDomain(), first);
+	}
+
 	TEST_F(Spawn, LookupNeedsRegistration) {
 		EXPECT_FALSE(FindActorClass(Body::typeId).has_value());
 
@@ -523,8 +545,8 @@ namespace HeliogrimApi {
 		internal.reset();
 
 		EXPECT_EQ(countedDestroyed, count * perActor);
-		EXPECT_EQ(registry().region(domain, &actorClass), nullptr);
-		EXPECT_FALSE(registry().hasDomain(domain));
+		// The emptied domain stays as the spare; its entries are gone.
+		EXPECT_EQ(registry().debugLiveEntries(domain), 0u);
 		EXPECT_EQ(registry().resolve(handle), nullptr);
 		// Fresh refs never resolved before, so they re-resolve and see the freed handles.
 		ActorRef<> fresh {};
@@ -625,8 +647,10 @@ namespace HeliogrimApi {
 		EXPECT_TRUE(registry().hasDomain(domain));
 		EXPECT_EQ(registry().resolve(key), mounted);
 
+		// Empty now: the domain stays as the spare.
 		removed.reset();
-		EXPECT_FALSE(registry().hasDomain(domain));
+		EXPECT_TRUE(registry().hasDomain(domain));
+		EXPECT_EQ(registry().debugLiveEntries(domain), 0u);
 		EXPECT_EQ(registry().resolve(key), nullptr);
 	}
 
