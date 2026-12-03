@@ -498,4 +498,22 @@ namespace HeliogrimApi {
 			EXPECT_FALSE(forged.get().has_value()) << static_cast<u32>(serial);
 		}
 	}
+
+	TEST_F(Relocation, RefsHealAfterTwoMoves) {
+		auto* const actor = _actors[1];
+		const auto actorRef = ActorRef<Body>::of(static_cast<ptr<const Body>>(actor)).value();
+		const auto componentRef = ComponentRef<HierarchyComponent>::of(&actor->getRootComponent().value()).value();
+		const auto b = registry().acquireDomain();
+		const auto c = registry().acquireDomain();
+		auto* const atC = registry().moveActor(registry().moveActor(actor, b), c);
+		ASSERT_TRUE(actorRef.get().has_value());
+		EXPECT_EQ(static_cast<ptr<Actor>>(&actorRef.get().value()), atC);
+		EXPECT_EQ(actorRef.handle().domain(), c);
+		ASSERT_TRUE(componentRef.get().has_value());
+		EXPECT_EQ(componentRef.key().owner, registry().handleOf(*atC).location());
+		registry().destroyArchetypeActor(atC);
+		EXPECT_FALSE(actorRef.get().has_value());
+		EXPECT_FALSE(componentRef.get().has_value());
+		registry().releaseDomain(b);
+	}
 }
