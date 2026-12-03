@@ -74,6 +74,7 @@ namespace hg::engine::acs {
 	 * Append-only buffer per shard index (never per thread: a fiber may resume on another worker), one writer each.
 	 * Protocol modelled in ShardBuffers.tla: the model's barrier waits for `live = 0`; here drain asserts it,
 	 * because the stage runner joins its shards before the barrier.
+	 * Release is two steps in this order: `claimed = false`, then `_live` decrement.
 	 */
 	template <typename Type_>
 	class ShardBuffers {
@@ -139,8 +140,9 @@ namespace hg::engine::acs {
 
 	private:
 		void release(const u16 shard_) noexcept {
-			_live.fetch_sub(1u);
+			// Claim first: once `_live` drops, a drain may finish and a later claim of this shard must not see a stale flag.
 			_shards[shard_].claimed.store(false);
+			_live.fetch_sub(1u);
 		}
 	};
 }

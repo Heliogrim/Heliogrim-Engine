@@ -11,6 +11,9 @@
 (* buffer, the consumer callback fn_ (one step in which writers may        *)
 (* interleave), clear of every buffer, and the store `_live := 0`.         *)
 (*                                                                         *)
+(* Release is two steps in the code's order: ReleaseClaim (`claimed :=    *)
+(* FALSE`), then ReleaseLive (`_live` decrement).                          *)
+(*                                                                         *)
 (* Difference to the code: the model barrier WAITS for `live = 0`; the     *)
 (* code ASSERTS it, because the stage runner joins its shards before the   *)
 (* barrier. The model has no join at all (writers run two rounds and may   *)
@@ -62,9 +65,10 @@ begin
         buf[sh] := Append(buf[sh], <<self, r, n>>);
         pushed := pushed \union {<<self, r, n>>};
       end while;
-  Release:
-      live := live - 1;
+  ReleaseClaim:
       claimed[sh] := FALSE;
+  ReleaseLive:
+      live := live - 1;
     end while;
   Finish:
     skip;
@@ -147,16 +151,21 @@ Push(self) == /\ pc[self] = "Push"
                          /\ buf' = [buf EXCEPT ![sh[self]] = Append(buf[sh[self]], <<self, r[self], n'[self]>>)]
                          /\ pushed' = (pushed \union {<<self, r[self], n'[self]>>})
                          /\ pc' = [pc EXCEPT ![self] = "Push"]
-                    ELSE /\ pc' = [pc EXCEPT ![self] = "Release"]
+                    ELSE /\ pc' = [pc EXCEPT ![self] = "ReleaseClaim"]
                          /\ UNCHANGED << buf, pushed, n >>
               /\ UNCHANGED << live, claimed, drained, aborted, r, target, sh >>
 
-Release(self) == /\ pc[self] = "Release"
-                 /\ live' = live - 1
-                 /\ claimed' = [claimed EXCEPT ![sh[self]] = FALSE]
-                 /\ pc' = [pc EXCEPT ![self] = "Loop"]
-                 /\ UNCHANGED << buf, pushed, drained, aborted, r, target, n, 
-                                 sh >>
+ReleaseClaim(self) == /\ pc[self] = "ReleaseClaim"
+                      /\ claimed' = [claimed EXCEPT ![sh[self]] = FALSE]
+                      /\ pc' = [pc EXCEPT ![self] = "ReleaseLive"]
+                      /\ UNCHANGED << live, buf, pushed, drained, aborted, r, 
+                                      target, n, sh >>
+
+ReleaseLive(self) == /\ pc[self] = "ReleaseLive"
+                     /\ live' = live - 1
+                     /\ pc' = [pc EXCEPT ![self] = "Loop"]
+                     /\ UNCHANGED << claimed, buf, pushed, drained, aborted, r, 
+                                     target, n, sh >>
 
 Finish(self) == /\ pc[self] = "Finish"
                 /\ TRUE
@@ -164,7 +173,8 @@ Finish(self) == /\ pc[self] = "Finish"
                 /\ UNCHANGED << live, claimed, buf, pushed, drained, aborted, 
                                 r, target, n, sh >>
 
-Writer(self) == Loop(self) \/ Claim(self) \/ Push(self) \/ Release(self)
+Writer(self) == Loop(self) \/ Claim(self) \/ Push(self)
+                   \/ ReleaseClaim(self) \/ ReleaseLive(self)
                    \/ Finish(self)
 
 Cas == /\ pc[0] = "Cas"
@@ -216,7 +226,8 @@ Termination == <>(\A self \in ProcSet: pc[self] = "Done")
 
 \* END TRANSLATION
 
-HoldsClaim(w) == pc[w] \in {"Push", "Release"}
+\* Holds its share of `live`: every step before the release fetch_sub.
+HoldsClaim(w) == pc[w] \in {"Push", "ReleaseClaim", "ReleaseLive"}
 
 NoDrainUnderWriter ==
   pc[0] \in {"DrainRead", "Fn", "DrainClear"} => \A w \in Writers : ~HoldsClaim(w)
@@ -224,6 +235,9 @@ NoDrainUnderWriter ==
 NoPushWhileDraining == Draining => \A w \in Writers : ~HoldsClaim(w)
 
 NoLostItem == pushed = drained \union BufItems
+
+\* The drain reads `claimed` nowhere, but a shard still flagged after the drain started fails the next claim.
+NoClaimedWhileDraining == Draining => \A s \in Shards : ~claimed[s]
 
 Drained == <>(pc[0] = "Done")
 =============================================================================
