@@ -21,7 +21,8 @@ namespace hg {
 		constexpr ComponentRef() noexcept = default;
 
 	private:
-		engine::acs::ComponentKey _key {};
+		// get() writes the cache and the location: a ref is single-thread like the registry, never read it from two fibers at once.
+		mutable engine::acs::ComponentKey _key {};
 		mutable ptr<Type_> _cached = nullptr;
 		mutable u64 _epoch = ~0uLL;
 
@@ -43,6 +44,7 @@ namespace hg {
 			return Some(result);
 		}
 
+		/** The location is healed on the next get(), so it can be stale and copies can differ; identity is the owner uid, compare uids, not keys. */
 		[[nodiscard]] ref<const engine::acs::ComponentKey> key() const noexcept {
 			return _key;
 		}
@@ -51,12 +53,17 @@ namespace hg {
 			if (_epoch != engine::acs::Epoch::current()) {
 				// The key may come from a loaded layout; the registry rejects one that names no live component of the right type.
 				const auto core = engine::Engine::getEngine();
-				_cached = core && _key.owner.domain() != engine::acs::volatileDomain ?
-					static_cast<ptr<Type_>>(engine::ActorModule::get()->getRegistry()->resolveComponent(
-						_key,
-						typename ::hg::refl::query_type_id<Type_>::result {}()
-					)) :
-					nullptr;
+				_cached = nullptr;
+				if (core && _key.owner.domain() != engine::acs::volatileDomain) {
+					const auto registry = engine::ActorModule::get()->getRegistry();
+					// Heal the owner location first; the uid stays, only the location may have changed [51].
+					if (const auto owner = registry->resolve(engine::acs::Handle::make(_key.actor, _key.owner)); owner != nullptr) {
+						_key.owner = registry->handleOf(*owner).location();
+						_cached = static_cast<ptr<Type_>>(
+							registry->resolveComponent(_key, typename ::hg::refl::query_type_id<Type_>::result {}())
+						);
+					}
+				}
 				_epoch = engine::acs::Epoch::current();
 			}
 			if (_cached == nullptr) {

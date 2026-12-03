@@ -45,7 +45,8 @@ namespace hg {
 			_handle(handle_) {}
 
 	private:
-		engine::acs::Handle _handle {};
+		// get() writes the cache and the location: a ref is single-thread like the registry, never read it from two fibers at once.
+		mutable engine::acs::Handle _handle {};
 		mutable ptr<Type_> _cached = nullptr;
 		mutable u64 _epoch = ~0uLL;
 
@@ -68,6 +69,7 @@ namespace hg {
 			return Some(ActorRef { handle });
 		}
 
+		/** The location is healed on the next get(), so it can be stale and copies can differ; identity is uid(), compare uids, not handles. */
 		[[nodiscard]] engine::acs::Handle handle() const noexcept {
 			return _handle;
 		}
@@ -83,6 +85,10 @@ namespace hg {
 				_cached = core ?
 					static_cast<ptr<Type_>>(engine::ActorModule::get()->getRegistry()->resolve(_handle, typename ::hg::refl::query_type_id<Type_>::result {}())) :
 					nullptr;
+				if (_cached != nullptr) {
+					// Same uid; only the location may have changed [51].
+					_handle = engine::ActorModule::get()->getRegistry()->handleOf(*_cached);
+				}
 				_epoch = engine::acs::Epoch::current();
 			}
 			if (_cached == nullptr) {
