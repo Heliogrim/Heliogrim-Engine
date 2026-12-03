@@ -108,11 +108,29 @@ namespace hg::engine::acs {
 
 		/**
 		 * Barrier phase. Asserts that no writer is live and blocks claims (assert) until it returns, hands every shard's items in shard order to fn_ at once,
-		 * then clears. The spans are invalid after fn_ returns.
+		 * then clears, also if fn_ throws. The spans are invalid after fn_ returns.
 		 */
 		void drain(const FnRef<void(::std::span<const ::std::span<Type_>>)> fn_) {
 			auto expected = 0u;
 			::hg::assertrt(_live.compare_exchange_strong(expected, drainingBit));
+
+			// Items handed to fn_ are dropped on throw, replaying them would double-apply; `Type_` destructors must not throw.
+			struct Tail {
+			public:
+				explicit Tail(ShardBuffers& self_) noexcept :
+					_self(self_) {}
+
+			public:
+				~Tail() {
+					for (u16 shard = 0u; shard < _self._count; ++shard) {
+						_self._shards[shard].items.clear();
+					}
+					_self._live.store(0u);
+				}
+
+			private:
+				ShardBuffers& _self;
+			} tail { *this };
 
 			auto spans = Vector<::std::span<Type_>> {};
 			spans.reserve(_count);
@@ -121,12 +139,6 @@ namespace hg::engine::acs {
 			}
 
 			fn_(::std::span<const ::std::span<Type_>> { spans });
-
-			for (u16 shard = 0u; shard < _count; ++shard) {
-				_shards[shard].items.clear();
-			}
-
-			_live.store(0u);
 		}
 
 		[[nodiscard]] u16 shards() const noexcept {
