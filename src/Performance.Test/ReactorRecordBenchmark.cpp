@@ -4,6 +4,8 @@
 
 #include <cstdio>
 
+#include "Timer.hpp"
+
 import Engine.ACS;
 import Engine.Common;
 import std;
@@ -57,27 +59,6 @@ namespace Performance {
 			MessageTable table;
 			MessageId damage;
 			MessageId heal;
-		};
-
-		struct Timer {
-		public:
-			u64 nanos = 0u;
-			std::chrono::steady_clock::time_point start;
-
-		public:
-			void begin() {
-				start = std::chrono::steady_clock::now();
-			}
-
-			void end() {
-				nanos += static_cast<u64>(
-					std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()
-				);
-			}
-
-			[[nodiscard]] double per(const u64 records_) const {
-				return static_cast<double>(nanos) / static_cast<double>(records_);
-			}
 		};
 
 		struct World {
