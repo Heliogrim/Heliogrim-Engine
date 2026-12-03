@@ -56,17 +56,18 @@ hg::engine::acs::BarrierResult hg::engine::acs::runApplyBarrier(
 	ref<const MessageTable> table_,
 	ref<ShardBuffers<std::byte>> records_,
 	const std::span<AccumulatorWriter> accumulators_,
+	ref<const MoveMap> moved_,
 	const ComponentResolver resolve_,
 	const FnRef<void(Target subject_, ComponentTag component_)> touched_
 ) {
 	auto result = BarrierResult {};
 
-	const auto combined = combineShards(table_, accumulators_);
+	const auto combined = combineShards(table_, accumulators_, moved_);
 	foldCombined(table_, combined, resolve_, touched_, result.counters);
 
 	records_.drain(
 		[&](const std::span<const std::span<std::byte>> shards_) {
-			result.bucketed = bucket(table_, shards_);
+			result.bucketed = bucket(table_, shards_, moved_);
 			applyRecords(table_, result.bucketed.applied, resolve_, touched_, result.counters);
 		}
 	);

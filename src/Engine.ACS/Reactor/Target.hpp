@@ -65,6 +65,9 @@ namespace hg::engine::acs {
 	/** Target { registry_.handleOf(actor_) }; Target {} for an actor without a key or in volatileDomain [54]. */
 	[[nodiscard]] Target targetOf(ref<const Registry> registry_, ref<const Actor> actor_) noexcept;
 
+	/** target_ with its location replaced by the one in moved_ [51]; unchanged if not moved. */
+	[[nodiscard]] Target rekeyed(Target target_, ref<const MoveMap> moved_) noexcept;
+
 	/** The registry-backed ComponentResolver: exact type match for the component_-th component of the message's type (D3). */
 	[[nodiscard]] ResolvedComponent resolveTarget(
 		ref<const Registry> registry_,

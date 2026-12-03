@@ -283,7 +283,7 @@ namespace Performance {
 
 						auto b = Timer {};
 						b.begin();
-						auto result = bucket(fx.table, shards_);
+						auto result = bucket(fx.table, shards_, MoveMap {});
 						b.end();
 						auto a = Timer {};
 						a.begin();
@@ -311,7 +311,7 @@ namespace Performance {
 					[&](const std::span<const std::span<std::byte>> shards_) {
 						auto g = Timer {};
 						g.begin();
-						auto result = bucket(fx.table, shards_);
+						auto result = bucket(fx.table, shards_, MoveMap {});
 						g.end();
 						acc += result.consumed.size();
 						if (timed) {
@@ -336,7 +336,7 @@ namespace Performance {
 					a.end();
 					auto c = Timer {};
 					c.begin();
-					const auto set = combineShards(fx.table, accs);
+					const auto set = combineShards(fx.table, accs, MoveMap {});
 					c.end();
 					auto f = Timer {};
 					auto counters = ApplyCounters {};

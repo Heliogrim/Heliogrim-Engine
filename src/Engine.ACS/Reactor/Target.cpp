@@ -19,6 +19,17 @@ Target hg::engine::acs::targetOf(ref<const Registry> registry_, ref<const Actor>
 	return handle.domain() == volatileDomain ? Target {} : Target { handle };
 }
 
+Target hg::engine::acs::rekeyed(Target target_, ref<const MoveMap> moved_) noexcept {
+	if (moved_.empty()) {
+		return target_;
+	}
+	const auto it = moved_.find(target_.handle.uid());
+	if (it == moved_.end() || it->second == target_.handle.location()) {
+		return target_;
+	}
+	return Target { Handle::make(target_.handle.uid(), it->second) };
+}
+
 ResolvedComponent hg::engine::acs::resolveTarget(
 	ref<const Registry> registry_,
 	const Target subject_,

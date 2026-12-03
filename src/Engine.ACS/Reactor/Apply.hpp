@@ -71,6 +71,7 @@ namespace hg::engine::acs {
 		ref<const MessageTable> table_,
 		ref<ShardBuffers<std::byte>> records_,
 		const std::span<AccumulatorWriter> accumulators_,
+		ref<const MoveMap> moved_,
 		const ComponentResolver resolve_,
 		const FnRef<void(Target subject_, ComponentTag component_)> touched_
 	);

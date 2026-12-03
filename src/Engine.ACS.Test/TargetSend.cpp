@@ -95,6 +95,7 @@ namespace Acs {
 					table,
 					buffers,
 					std::span<AccumulatorWriter> { &accumulator, 1uz },
+					MoveMap {},
 					[&](const Target subject_, ref<const MessageInfo>, u16) { return world_.resolve(subject_); },
 					[](Target, ComponentTag) {}
 				);
