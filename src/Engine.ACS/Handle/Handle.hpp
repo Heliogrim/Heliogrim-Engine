@@ -126,4 +126,6 @@ namespace hg::engine::acs {
 	};
 
 	static_assert(sizeof(ComponentKey) == 16uLL);
+
+	using MoveMap = DenseMap<Uid, Location>;
 }

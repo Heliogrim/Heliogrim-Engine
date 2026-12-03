@@ -230,20 +230,104 @@ namespace HeliogrimApi {
 		EXPECT_FALSE(componentRef.get().has_value());
 	}
 
-	TEST_F(Relocation, MoveInvalidatesRefsBeforeHousekeep) {
+	TEST_F(Relocation, MoveKeepsOldKeyResolvable) {
 		auto* const actor = _actors[1];
-		const auto actorRef = ActorRef<Body>::of(static_cast<ptr<const Body>>(actor)).value();
-		const auto componentRef = ComponentRef<HierarchyComponent>::of(&actor->getRootComponent().value()).value();
-		ASSERT_TRUE(actorRef.get().has_value());
-		ASSERT_TRUE(componentRef.get().has_value());
-
+		const auto key = registry().handleOf(*actor);
 		const auto other = registry().acquireDomain();
 		auto* const moved = registry().moveActor(actor, other);
 		ASSERT_NE(moved, actor);
-		EXPECT_FALSE(actorRef.get().has_value());
-		EXPECT_FALSE(componentRef.get().has_value());
-
+		EXPECT_EQ(registry().resolve(key), moved);
+		EXPECT_EQ(registry().handleOf(*moved).uid(), key.uid());
+		EXPECT_EQ(registry().handleOf(*moved).domain(), other);
 		registry().debugDestroyLive(other);
+	}
+
+	TEST_F(Relocation, TwoMovesResolveFromFirstKey) {
+		auto* const actor = _actors[0];
+		const auto key = registry().handleOf(*actor);
+		const auto b = registry().acquireDomain();
+		const auto c = registry().acquireDomain();
+		auto* const atC = registry().moveActor(registry().moveActor(actor, b), c);
+		EXPECT_EQ(registry().resolve(key), atC);
+		EXPECT_EQ(registry().debugMovedCount(), 1u);
+		registry().debugDestroyLive(c);
+		registry().releaseDomain(b);
+	}
+
+	TEST_F(Relocation, KeyIntoFreedDomainHeals) {
+		const auto target = registry().acquireDomain();
+		// Occupy the spare first, so emptying _domain really frees its id instead of keeping it as spare.
+		const auto decoy = registry().acquireDomain();
+		auto* const decoyActor = registry().createActors(&Body::actorClass(), 1uLL, decoy).front();
+		auto* const decoyMoved = registry().moveActor(decoyActor, target);
+		auto keys = Vector<engine::acs::Handle> {};
+		auto movedActors = Vector<ptr<Actor>> {};
+		for (auto* const actor : _actors) {
+			keys.push_back(registry().handleOf(*actor));
+			movedActors.push_back(registry().moveActor(actor, target));
+		}
+		// The spare is handed out first; the next acquire reissues the freed id as a new domain.
+		const auto spare = registry().acquireDomain();
+		const auto reused = registry().acquireDomain();
+		ASSERT_EQ(reused, _domain);
+		ASSERT_NE(spare, _domain);
+		const auto fresh = registry().createActors(&Body::actorClass(), 3uLL, reused);
+		for (auto i = 0uz; i < keys.size(); ++i) {
+			EXPECT_EQ(registry().resolve(keys[i]), movedActors[i]);
+		}
+		EXPECT_NE(decoyMoved, nullptr);
+		registry().debugDestroyLive(reused);
+		registry().debugDestroyLive(target);
+		_actors.clear();
+	}
+
+	TEST_F(Relocation, PooledHomingMakesNoMoveEntry) {
+		auto* const actor = registry().createActor<Actor>(engine::acs::volatileDomain, ActorInitializer { registry() });
+		auto* const homed = registry().moveActor(actor, _domain);
+		EXPECT_EQ(homed, actor);
+		EXPECT_EQ(registry().debugMovedCount(), 0u);
+		EXPECT_EQ(registry().resolve(registry().handleOf(*homed)), homed);
+		registry().destroyActor(ptr<Actor> { homed });
+	}
+
+	TEST_F(Relocation, RoundTripResolvesFromBothKeys) {
+		auto* const actor = _actors[2];
+		const auto keyA = registry().handleOf(*actor);
+		const auto other = registry().acquireDomain();
+		auto* const atB = registry().moveActor(actor, other);
+		const auto keyB = registry().handleOf(*atB);
+		auto* const backAtA = registry().moveActor(atB, _domain);
+		EXPECT_EQ(registry().resolve(keyA), backAtA);
+		EXPECT_EQ(registry().resolve(keyB), backAtA);
+		EXPECT_EQ(registry().debugMovedCount(), 1u);
+		registry().debugDestroyLive(other);
+	}
+
+	TEST_F(Relocation, PooledMoveResolvesOldKey) {
+		auto* const actor = registry().createActor<Actor>(_domain, ActorInitializer { registry() });
+		const auto key = registry().handleOf(*actor);
+		const auto other = registry().acquireDomain();
+		EXPECT_EQ(registry().moveActor(actor, other), actor);
+		EXPECT_EQ(registry().resolve(key), actor);
+		registry().destroyActor(ptr<Actor> { actor });
+		EXPECT_EQ(registry().resolve(key), nullptr);
+		EXPECT_EQ(registry().debugMovedCount(), 0u);
+	}
+
+	TEST_F(Relocation, HomingMakesNoMoveEntry) {
+		auto volatileActor = CreateActor(&Body::actorClass());
+		auto* const homed = registry().moveActor(volatileActor.get(), _domain);
+		EXPECT_EQ(registry().debugMovedCount(), 0u);
+		EXPECT_EQ(registry().resolve(registry().handleOf(*homed)), homed);
+		(void)volatileActor.release();
+	}
+
+	TEST_F(Relocation, MoveMapEmptyAfterDestroy) {
+		const auto other = registry().acquireDomain();
+		auto* const moved = registry().moveActor(_actors[2], other);
+		ASSERT_EQ(registry().debugMovedCount(), 1u);
+		registry().destroyArchetypeActor(moved);
+		EXPECT_EQ(registry().debugMovedCount(), 0u);
 	}
 
 	TEST_F(Relocation, MultiChunkApplySkipsStale) {

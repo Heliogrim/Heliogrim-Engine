@@ -253,7 +253,7 @@ namespace hg::engine::acs {
 		/* Takes a fresh key for a pooled actor in `domain_` and stores it in the actor; false if the domain is full. */
 		[[nodiscard]] bool bindKey(ptr<Actor> actor_, DomainId domain_) noexcept;
 
-		/* Misses of `resolve` end here. */
+		/* Misses of `resolve` end here: looks the uid up in the move map [51]. */
 		[[nodiscard]] ptr<Actor> relocated(Handle handle_) const noexcept;
 
 		#pragma endregion
@@ -283,6 +283,8 @@ namespace hg::engine::acs {
 		DenseMap<DomainId, uptr<Domain>> _domains;
 		// Domain that is kept empty for the next acquireDomain; volatileDomain if none.
 		DomainId _spare = volatileDomain;
+		// uid -> current location, only for actors that changed domain [51]; erased on destroy.
+		MoveMap _moved;
 
 	private:
 		[[nodiscard]] SlotLocation locate(cref<Actor> actor_) const;
@@ -413,6 +415,10 @@ namespace hg::engine::acs {
 		[[nodiscard]] Opt<MoveRequest> debugMoveRequest(const DomainId domain_, ptr<const ActorClass> class_, u32 chunk_);
 
 		[[nodiscard]] u32 debugLiveEntries(const DomainId domain_) const noexcept;
+
+		[[nodiscard]] ref<const MoveMap> moved() const noexcept;
+
+		[[nodiscard]] u32 debugMovedCount() const noexcept;
 
 		/** Destroys every live actor of `domain_`; a missing domain is a no-op. For test teardown and releaseDomain. */
 		void debugDestroyLive(const DomainId domain_);
