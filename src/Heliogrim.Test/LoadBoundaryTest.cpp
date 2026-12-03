@@ -295,11 +295,15 @@ namespace LoadBoundaryModule {
 	TEST_F(LoadBoundary, RegistryContainsCreatedActorOnly) {
 		const auto guid = generate_actor_guid();
 		const auto other = generate_actor_guid();
-		const auto* const actor = ActorScheme<Actor>::instantiate<void>(registry(), guid);
+		auto* const created = ActorScheme<Actor>::instantiate<void>(registry(), guid);
+		ASSERT_NE(created, nullptr);
+		const auto domain = registry()->acquireDomain();
+		const auto* const actor = registry()->moveActor(created, domain);
 
 		ASSERT_NE(actor, nullptr);
 		EXPECT_TRUE(registry()->contains(guid));
 		EXPECT_FALSE(registry()->contains(other));
+		registry()->debugDestroyLive(domain);
 	}
 
 	TEST_F(LoadBoundary, MigrationStepLandsInHydrate) {
@@ -393,7 +397,10 @@ namespace LoadBoundaryModule {
 
 	TEST_F(LoadBoundary, DuplicateGuidAgainstLiveActorRejected) {
 		const auto guid = generate_actor_guid();
-		const auto live = ActorScheme<Actor>::instantiate<void>(registry(), guid);
+		auto* const created = ActorScheme<Actor>::instantiate<void>(registry(), guid);
+		ASSERT_NE(created, nullptr);
+		const auto domain = registry()->acquireDomain();
+		const auto live = registry()->moveActor(created, domain);
 		ASSERT_NE(live, nullptr);
 
 		const ActorGuid guids[] { guid };
@@ -405,6 +412,7 @@ namespace LoadBoundaryModule {
 		EXPECT_TRUE(_sink.hasErrors());
 		EXPECT_TRUE(registry()->contains(guid));
 		EXPECT_EQ(live->guid(), guid);
+		registry()->debugDestroyLive(domain);
 	}
 
 	TEST_F(LoadBoundary, DuplicateGuidWithinLevelRejected) {
@@ -451,9 +459,14 @@ namespace LoadBoundaryModule {
 	}
 
 	TEST_F(LoadBoundary, RegistryContainsArchetypeActor) {
-		const auto actor = CreateActor(&HeliogrimApi::TestTank::actorClass());
+		auto actor = CreateActor(&HeliogrimApi::TestTank::actorClass());
 		ASSERT_NE(actor, nullptr);
-		EXPECT_TRUE(registry()->contains(actor->guid()));
+		const auto domain = registry()->acquireDomain();
+		const auto homed = registry()->moveActor(actor.get(), domain);
+		(void)actor.release();
+		ASSERT_NE(homed, nullptr);
+		EXPECT_TRUE(registry()->contains(homed->guid()));
+		registry()->debugDestroyLive(domain);
 	}
 
 	TEST_F(LoadBoundary, DuplicateGuidWithoutContextRejected) {
