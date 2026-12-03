@@ -11,8 +11,11 @@
 (* buffer, the consumer callback fn_ (one step in which writers may        *)
 (* interleave), clear of every buffer, and the store `_live := 0`.         *)
 (*                                                                         *)
-(* Release is two steps in the code's order: ReleaseClaim (`claimed :=    *)
-(* FALSE`), then ReleaseLive (`_live` decrement).                          *)
+(* Release is two steps in the code's order: ReleaseClaim (`claimed :=     *)
+(* FALSE`), then ReleaseLive (`_live` decrement). Both `either` branches   *)
+(* reach DrainClear: the RAII Tail guard runs on every exit, incl. throws  *)
+(* from spans.reserve/push_back before fn_. Mutation: throw branch `goto   *)
+(* Done` (no guard) fails UnlockedWhenDone.                                *)
 (*                                                                         *)
 (* Difference to the code: the model barrier WAITS for `live = 0`; the     *)
 (* code ASSERTS it, because the stage runner joins its shards before the   *)
@@ -32,7 +35,8 @@ variables
   buf = [s \in Shards |-> <<>>],
   pushed = {},
   drained = {},
-  aborted = {};
+  aborted = {},
+  thrown = FALSE;
 
 define
   Range(q) == {q[i] : i \in 1..Len(q)}
@@ -82,7 +86,8 @@ begin
   DrainRead:
     drained := drained \union BufItems;
   Fn:
-    skip;
+    \* fn_ may throw; drain's scope guard runs DrainClear and Unlock on both paths.
+    either skip; or thrown := TRUE; end either;
   DrainClear:
     buf := [x \in Shards |-> <<>>];
   Unlock:
@@ -91,7 +96,7 @@ end process;
 
 end algorithm; *)
 \* BEGIN TRANSLATION
-VARIABLES live, claimed, buf, pushed, drained, aborted, pc
+VARIABLES live, claimed, buf, pushed, drained, aborted, thrown, pc
 
 (* define statement *)
 Range(q) == {q[i] : i \in 1..Len(q)}
@@ -100,8 +105,8 @@ Draining == live >= Bit
 
 VARIABLES r, target, n, sh
 
-vars == << live, claimed, buf, pushed, drained, aborted, pc, r, target, n, sh
-        >>
+vars == << live, claimed, buf, pushed, drained, aborted, thrown, pc, r, 
+           target, n, sh >>
 
 ProcSet == (Writers) \cup {0}
 
@@ -112,6 +117,7 @@ Init == (* Global variables *)
         /\ pushed = {}
         /\ drained = {}
         /\ aborted = {}
+        /\ thrown = FALSE
         (* Process Writer *)
         /\ r = [self \in Writers |-> 0]
         /\ target = [self \in Writers |-> 0]
@@ -127,7 +133,7 @@ Loop(self) == /\ pc[self] = "Loop"
                     ELSE /\ pc' = [pc EXCEPT ![self] = "Finish"]
                          /\ r' = r
               /\ UNCHANGED << live, claimed, buf, pushed, drained, aborted, 
-                              target, n, sh >>
+                              thrown, target, n, sh >>
 
 Claim(self) == /\ pc[self] = "Claim"
                /\ \E c \in 0..MaxItems:
@@ -143,7 +149,7 @@ Claim(self) == /\ pc[self] = "Claim"
                                  /\ claimed' = [claimed EXCEPT ![t] = TRUE]
                                  /\ pc' = [pc EXCEPT ![self] = "Push"]
                                  /\ UNCHANGED aborted
-               /\ UNCHANGED << buf, pushed, drained, r >>
+               /\ UNCHANGED << buf, pushed, drained, thrown, r >>
 
 Push(self) == /\ pc[self] = "Push"
               /\ IF n[self] < target[self]
@@ -153,25 +159,26 @@ Push(self) == /\ pc[self] = "Push"
                          /\ pc' = [pc EXCEPT ![self] = "Push"]
                     ELSE /\ pc' = [pc EXCEPT ![self] = "ReleaseClaim"]
                          /\ UNCHANGED << buf, pushed, n >>
-              /\ UNCHANGED << live, claimed, drained, aborted, r, target, sh >>
+              /\ UNCHANGED << live, claimed, drained, aborted, thrown, r, 
+                              target, sh >>
 
 ReleaseClaim(self) == /\ pc[self] = "ReleaseClaim"
                       /\ claimed' = [claimed EXCEPT ![sh[self]] = FALSE]
                       /\ pc' = [pc EXCEPT ![self] = "ReleaseLive"]
-                      /\ UNCHANGED << live, buf, pushed, drained, aborted, r, 
-                                      target, n, sh >>
+                      /\ UNCHANGED << live, buf, pushed, drained, aborted, 
+                                      thrown, r, target, n, sh >>
 
 ReleaseLive(self) == /\ pc[self] = "ReleaseLive"
                      /\ live' = live - 1
                      /\ pc' = [pc EXCEPT ![self] = "Loop"]
-                     /\ UNCHANGED << claimed, buf, pushed, drained, aborted, r, 
-                                     target, n, sh >>
+                     /\ UNCHANGED << claimed, buf, pushed, drained, aborted, 
+                                     thrown, r, target, n, sh >>
 
 Finish(self) == /\ pc[self] = "Finish"
                 /\ TRUE
                 /\ pc' = [pc EXCEPT ![self] = "Done"]
                 /\ UNCHANGED << live, claimed, buf, pushed, drained, aborted, 
-                                r, target, n, sh >>
+                                thrown, r, target, n, sh >>
 
 Writer(self) == Loop(self) \/ Claim(self) \/ Push(self)
                    \/ ReleaseClaim(self) \/ ReleaseLive(self)
@@ -181,17 +188,19 @@ Cas == /\ pc[0] = "Cas"
        /\ live = 0
        /\ live' = Bit
        /\ pc' = [pc EXCEPT ![0] = "DrainRead"]
-       /\ UNCHANGED << claimed, buf, pushed, drained, aborted, r, target, n, 
-                       sh >>
+       /\ UNCHANGED << claimed, buf, pushed, drained, aborted, thrown, r, 
+                       target, n, sh >>
 
 DrainRead == /\ pc[0] = "DrainRead"
              /\ drained' = (drained \union BufItems)
              /\ pc' = [pc EXCEPT ![0] = "Fn"]
-             /\ UNCHANGED << live, claimed, buf, pushed, aborted, r, target, n, 
-                             sh >>
+             /\ UNCHANGED << live, claimed, buf, pushed, aborted, thrown, r, 
+                             target, n, sh >>
 
 Fn == /\ pc[0] = "Fn"
-      /\ TRUE
+      /\ \/ /\ TRUE
+            /\ UNCHANGED thrown
+         \/ /\ thrown' = TRUE
       /\ pc' = [pc EXCEPT ![0] = "DrainClear"]
       /\ UNCHANGED << live, claimed, buf, pushed, drained, aborted, r, target, 
                       n, sh >>
@@ -199,14 +208,14 @@ Fn == /\ pc[0] = "Fn"
 DrainClear == /\ pc[0] = "DrainClear"
               /\ buf' = [x \in Shards |-> <<>>]
               /\ pc' = [pc EXCEPT ![0] = "Unlock"]
-              /\ UNCHANGED << live, claimed, pushed, drained, aborted, r, 
-                              target, n, sh >>
+              /\ UNCHANGED << live, claimed, pushed, drained, aborted, thrown, 
+                              r, target, n, sh >>
 
 Unlock == /\ pc[0] = "Unlock"
           /\ live' = 0
           /\ pc' = [pc EXCEPT ![0] = "Done"]
-          /\ UNCHANGED << claimed, buf, pushed, drained, aborted, r, target, n, 
-                          sh >>
+          /\ UNCHANGED << claimed, buf, pushed, drained, aborted, thrown, r, 
+                          target, n, sh >>
 
 Barrier == Cas \/ DrainRead \/ Fn \/ DrainClear \/ Unlock
 
@@ -238,6 +247,9 @@ NoLostItem == pushed = drained \union BufItems
 
 \* The drain reads `claimed` nowhere, but a shard still flagged after the drain started fails the next claim.
 NoClaimedWhileDraining == Draining => \A s \in Shards : ~claimed[s]
+
+\* A throwing fn_ must not leave the draining bit set.
+UnlockedWhenDone == pc[0] = "Done" => live < Bit
 
 Drained == <>(pc[0] = "Done")
 =============================================================================

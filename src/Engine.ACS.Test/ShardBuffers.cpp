@@ -2,6 +2,8 @@
 
 /**/
 
+#include <stdexcept>
+
 import Engine.ACS;
 import Engine.Common;
 
@@ -118,6 +120,42 @@ namespace Acs {
 			EXPECT_EQ(count, static_cast<size_t>(shardCount) * perRound);
 			EXPECT_TRUE(ordered);
 		}
+	}
+
+	TEST(ShardBuffers, ThrowingDrainLeavesBuffersUsable) {
+		auto buffers = ShardBuffers<u32> { 2u };
+		{
+			auto writer = buffers.claim(0u);
+			writer.push(1u);
+		}
+		EXPECT_THROW(
+			buffers.drain([](std::span<const std::span<u32>>) { throw std::runtime_error { "fn" }; }),
+			std::runtime_error
+		);
+
+		{
+			auto writer = buffers.claim(0u);
+			writer.push(2u);
+		}
+		auto seen = Vector<u32> {};
+		buffers.drain(
+			[&](const std::span<const std::span<u32>> shards_) {
+				for (const auto& items : shards_) {
+					seen.insert(seen.end(), items.begin(), items.end());
+				}
+			}
+		);
+		EXPECT_EQ(seen, (Vector<u32> { 2u }));
+
+		auto stale = 0uz;
+		buffers.drain(
+			[&](const std::span<const std::span<u32>> shards_) {
+				for (const auto& items : shards_) {
+					stale += items.size();
+				}
+			}
+		);
+		EXPECT_EQ(stale, 0uz);
 	}
 
 	TEST(ShardBuffers, DrainWithLiveWriterAsserts) {
