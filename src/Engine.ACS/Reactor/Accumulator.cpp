@@ -86,13 +86,19 @@ void AccumulatorWriter::clear() noexcept {
 	_index.clear();
 }
 
-CombinedSet hg::engine::acs::combineShards(ref<const MessageTable> table_, const std::span<AccumulatorWriter> shards_) {
+CombinedSet hg::engine::acs::combineShards(
+	ref<const MessageTable> table_,
+	const std::span<AccumulatorWriter> shards_,
+	ref<const MoveMap> moved_
+) {
 	auto set = CombinedSet {};
 	auto index = DenseMap<AccumulatorKey, u32, AccumulatorKeyHash> {};
 
 	for (auto& shard : shards_) {
 		::hg::assertd(shard._table == std::addressof(table_));
-		for (const auto& entry : shard.entries()) {
+		for (const auto& stored : shard.entries()) {
+			auto entry = stored;
+			entry.key.subject = rekeyed(entry.key.subject, moved_);
 			const auto& info = table_.info(entry.key.field);
 			const auto from = shard.values().data() + entry.valueOffset;
 			if (const auto it = index.find(entry.key); it != index.end()) {

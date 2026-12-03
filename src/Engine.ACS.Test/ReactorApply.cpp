@@ -271,7 +271,7 @@ namespace Acs {
 
 		template <typename Fn_>
 		void barrier(ref<ShardBuffers<std::byte>> buffers_, ref<const Fixture> fx_, Fn_&& fn_) {
-			buffers_.drain([&](const std::span<const std::span<std::byte>> shards_) { fn_(bucket(fx_.table, shards_)); });
+			buffers_.drain([&](const std::span<const std::span<std::byte>> shards_) { fn_(bucket(fx_.table, shards_, MoveMap {})); });
 		}
 	}
 }

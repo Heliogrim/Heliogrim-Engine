@@ -262,6 +262,7 @@ namespace Acs {
 				fx_.table,
 				buffers,
 				accs,
+				MoveMap {},
 				[&](const Target subject_, ref<const MessageInfo>, u16) { return outcome.world.resolve(subject_); },
 				[](Target, ComponentTag) {}
 			);

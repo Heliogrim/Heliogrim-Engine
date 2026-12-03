@@ -21,7 +21,8 @@ namespace {
 
 Bucketed hg::engine::acs::bucket(
 	ref<const MessageTable> table_,
-	const std::span<const std::span<std::byte>> shardBytes_
+	const std::span<const std::span<std::byte>> shardBytes_,
+	ref<const MoveMap> moved_
 ) {
 	auto applied = Vector<SortEntry> {};
 	auto consumed = Vector<std::pair<u16, SortEntry>> {};
@@ -30,6 +31,7 @@ Bucketed hg::engine::acs::bucket(
 		forEachRecord(
 			shard,
 			[&](ref<RecordHeader> header_, const std::span<std::byte> payload_) {
+				header_.subject = rekeyed(header_.subject, moved_);
 				const auto entry = SortEntry { &header_, payload_.data() };
 				const auto& info = table_.info(header_.message);
 				switch (info.kind) {

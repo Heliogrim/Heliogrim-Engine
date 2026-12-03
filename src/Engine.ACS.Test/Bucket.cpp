@@ -66,7 +66,7 @@ namespace Acs {
 
 	TEST(Bucket, EmptyBarrier) {
 		const auto fx = Fixture {};
-		const auto result = bucket(fx.table, {});
+		const auto result = bucket(fx.table, {}, MoveMap {});
 		EXPECT_TRUE(result.applied.empty());
 		EXPECT_TRUE(result.domains.empty());
 		EXPECT_TRUE(result.consumed.empty());
@@ -128,6 +128,78 @@ namespace Acs {
 				EXPECT_EQ(runs[1].subject.handle.uid(), Uid { 8uLL });
 				EXPECT_EQ(runs[1].first, 1u);
 				EXPECT_EQ(runs[1].count, 2u);
+			}
+		);
+	}
+
+	TEST(Bucket, MovedSubjectRekeyed) {
+		const auto fx = Fixture {};
+		auto buffers = ShardBuffers<std::byte> { 1u };
+		{
+			auto w = RecordWriter { buffers.claim(0u) };
+			auto sender = Sender { senderKey(1uLL) };
+			send(w, sender, target(7uLL, 1u, 3u), fx.addHealth, 1);
+			send(w, sender, target(9uLL, 1u, 4u), fx.addHealth, 2);
+			send(w, sender, target(7uLL, 2u, 5u), fx.addHealth, 3);
+		}
+		const auto moved = MoveMap { { Uid { 7uLL }, Location::make(DomainId { 2u }, SlotIndex { 5u }) } };
+		buffers.drain(
+			[&](const std::span<const std::span<std::byte>> shards_) {
+				const auto result = bucket(fx.table, shards_, moved);
+				ASSERT_EQ(result.domains.size(), 2uz);
+				EXPECT_EQ(result.domains[0].domain, DomainId { 1u });
+				EXPECT_EQ(result.domains[0].count, 1u);
+				EXPECT_EQ(result.domains[1].domain, DomainId { 2u });
+				ASSERT_EQ(result.domains[1].count, 2u);
+				for (auto i = 0u; i < 2u; ++i) {
+					EXPECT_EQ(result.applied[result.domains[1].first + i]->subject.handle, target(7uLL, 2u, 5u).handle);
+				}
+			}
+		);
+	}
+
+	TEST(Bucket, MovedSubjectRekeyedConsumed) {
+		const auto fx = Fixture {};
+		auto buffers = ShardBuffers<std::byte> { 1u };
+		{
+			auto w = RecordWriter { buffers.claim(0u) };
+			auto sender = Sender { senderKey(1uLL) };
+			send(w, sender, target(7uLL, 1u, 3u), fx.damage, 10);
+			send(w, sender, target(7uLL, 2u, 5u), fx.damage, 20);
+		}
+		const auto moved = MoveMap { { Uid { 7uLL }, Location::make(DomainId { 2u }, SlotIndex { 5u }) } };
+		buffers.drain(
+			[&](const std::span<const std::span<std::byte>> shards_) {
+				const auto result = bucket(fx.table, shards_, moved);
+				ASSERT_EQ(result.consumed.size(), 1uz);
+				const auto& runs = result.consumed[0].runs;
+				ASSERT_EQ(runs.size(), 1uz);
+				EXPECT_EQ(runs[0].subject, target(7uLL, 2u, 5u));
+				EXPECT_EQ(runs[0].count, 2u);
+				ASSERT_EQ(result.consumed[0].payloads.size(), 2uz * sizeof(Vitals::Damage));
+				auto amounts = std::array<Vitals::Damage, 2uz> {};
+				std::memcpy(amounts.data(), result.consumed[0].payloads.data(), sizeof(amounts));
+				EXPECT_EQ(amounts[0].amount, 10);
+				EXPECT_EQ(amounts[1].amount, 20);
+			}
+		);
+	}
+
+	TEST(Bucket, EmptyMoveMapLeavesKeys) {
+		const auto fx = Fixture {};
+		auto buffers = ShardBuffers<std::byte> { 1u };
+		{
+			auto w = RecordWriter { buffers.claim(0u) };
+			auto sender = Sender { senderKey(1uLL) };
+			send(w, sender, target(7uLL, 1u, 3u), fx.addHealth, 1);
+			send(w, sender, target(7uLL, 2u, 5u), fx.addHealth, 3);
+		}
+		buffers.drain(
+			[&](const std::span<const std::span<std::byte>> shards_) {
+				const auto result = bucket(fx.table, shards_, MoveMap {});
+				ASSERT_EQ(result.domains.size(), 2uz);
+				EXPECT_EQ(result.domains[0].count, 1u);
+				EXPECT_EQ(result.domains[1].count, 1u);
 			}
 		);
 	}
@@ -317,7 +389,7 @@ namespace Acs {
 
 		template <typename Fn_>
 		void barrier(ref<ShardBuffers<std::byte>> buffers_, ref<const Fixture> fx_, Fn_&& fn_) {
-			buffers_.drain([&](const std::span<const std::span<std::byte>> shards_) { fn_(bucket(fx_.table, shards_)); });
+			buffers_.drain([&](const std::span<const std::span<std::byte>> shards_) { fn_(bucket(fx_.table, shards_, MoveMap {})); });
 		}
 
 		s32 firstArg(const ptr<RecordHeader> header_) {

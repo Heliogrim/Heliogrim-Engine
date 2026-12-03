@@ -54,8 +54,13 @@ namespace hg::engine::acs {
 	/**
 	 * Accumulator records are ignored here; the barrier folds them separately.
 	 * Pointers in `applied` point into shardBytes_ and live as long as those bytes.
+	 * Subjects of moved actors are re-keyed to their current location before sorting [51] (in the record bytes).
 	 */
-	[[nodiscard]] Bucketed bucket(ref<const MessageTable> table_, const std::span<const std::span<std::byte>> shardBytes_);
+	[[nodiscard]] Bucketed bucket(
+		ref<const MessageTable> table_,
+		const std::span<const std::span<std::byte>> shardBytes_,
+		ref<const MoveMap> moved_
+	);
 
 	/**
 	 * records_ is one domain range of Bucketed::applied; every chunk carries that domain, first is relative to records_.

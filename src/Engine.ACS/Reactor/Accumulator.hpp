@@ -45,7 +45,7 @@ namespace hg::engine::acs {
 	 */
 	class AccumulatorWriter {
 	private:
-		friend CombinedSet combineShards(ref<const MessageTable>, std::span<AccumulatorWriter>);
+		friend CombinedSet combineShards(ref<const MessageTable>, std::span<AccumulatorWriter>, ref<const MoveMap>);
 
 	public:
 		explicit AccumulatorWriter(ref<const MessageTable> table_);
@@ -81,7 +81,11 @@ namespace hg::engine::acs {
 	/**
 	 * Barrier: combines the shards' partial values, clears the writers.
 	 */
-	[[nodiscard]] CombinedSet combineShards(ref<const MessageTable> table_, const std::span<AccumulatorWriter> shards_);
+	[[nodiscard]] CombinedSet combineShards(
+		ref<const MessageTable> table_,
+		const std::span<AccumulatorWriter> shards_,
+		ref<const MoveMap> moved_
+	);
 
 	/**
 	 * Folds each combined value into its field; drops count in staleSubject / unanswered, folds in `folded`.

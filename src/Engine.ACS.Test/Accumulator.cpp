@@ -155,7 +155,7 @@ namespace Acs {
 				add(shards[i], s, target(1uLL, 3u), fx.heal, 2);
 			}
 		}
-		const auto set = combineShards(fx.table, shards);
+		const auto set = combineShards(fx.table, shards, MoveMap {});
 		EXPECT_EQ(shards[0].size(), 0u);
 		auto counters = ApplyCounters {};
 		auto touched = 0u;
@@ -163,6 +163,24 @@ namespace Acs {
 		EXPECT_EQ(world.components[3].incomingHeal, 100 + 2'000);
 		EXPECT_EQ(counters.folded, 1uLL);
 		EXPECT_EQ(touched, 1u);
+	}
+
+	TEST(Accumulator, MovedSubjectCombinesOnce) {
+		const auto fx = Fixture {};
+		auto w = Vector<AccumulatorWriter> {};
+		w.emplace_back(fx.table);
+		w.emplace_back(fx.table);
+		auto s = Sender { senderKey(1uLL) };
+		const auto after = Target { Handle::make(Uid { 7uLL }, Location::make(DomainId { 2u }, SlotIndex { 5u })) };
+		add(w[0], s, target(7uLL, 3u), fx.heal, 3);
+		add(w[1], s, after, fx.heal, 4);
+		const auto moved = MoveMap { { Uid { 7uLL }, after.handle.location() } };
+		const auto set = combineShards(fx.table, w, moved);
+		ASSERT_EQ(set.entries.size(), 1uz);
+		EXPECT_EQ(set.entries[0].key.subject.handle, after.handle);
+		auto value = 0;
+		std::memcpy(&value, set.values.data() + set.entries[0].valueOffset, sizeof(value));
+		EXPECT_EQ(value, 7);
 	}
 
 	TEST(Accumulator, MinMaxIncludeField) {
@@ -178,7 +196,7 @@ namespace Acs {
 		for (const auto v : { 9, 11 }) {
 			add(w[0], s, target(1uLL, 2u), fx.lowest, v);
 		}
-		const auto set = combineShards(fx.table, w);
+		const auto set = combineShards(fx.table, w, MoveMap {});
 		auto counters = ApplyCounters {};
 		auto touched = 0u;
 		fold(fx, world, set, counters, touched);
@@ -196,7 +214,7 @@ namespace Acs {
 		add(shards[0], s, target(1uLL, 9u), fx.heal, 1);
 		add(shards[1], s, target(1uLL, 3u), fx.heal, 1);
 		add(shards[0], s, target(1uLL, 5u), fx.heal, 1);
-		const auto set = combineShards(fx.table, shards);
+		const auto set = combineShards(fx.table, shards, MoveMap {});
 		ASSERT_EQ(set.entries.size(), 3uz);
 		EXPECT_EQ(set.entries[0].key.subject, target(1uLL, 3u));
 		EXPECT_EQ(set.entries[1].key.subject, target(1uLL, 5u));
@@ -211,7 +229,7 @@ namespace Acs {
 		shards.emplace_back(fx.table);
 		auto s = Sender { senderKey(1uLL) };
 		add(shards[0], s, target(4uLL, 7u), fx.heal, 5);
-		const auto set = combineShards(fx.table, shards);
+		const auto set = combineShards(fx.table, shards, MoveMap {});
 		auto counters = ApplyCounters {};
 		auto touched = 0u;
 		fold(fx, world, set, counters, touched);
@@ -232,7 +250,7 @@ namespace Acs {
 		const auto b = math::vec3 { 10.f, 20.f, 30.f };
 		shards[0].add(s, target(1uLL, 0u), id, std::as_bytes(std::span { &a, 1uz }));
 		shards[1].add(s, target(1uLL, 0u), id, std::as_bytes(std::span { &b, 1uz }));
-		const auto set = combineShards(table, shards);
+		const auto set = combineShards(table, shards, MoveMap {});
 		auto winds = Vector<Wind> { Wind { math::vec3 { 100.f, 0.f, 0.f } } };
 		auto counters = ApplyCounters {};
 		foldCombined(
@@ -274,7 +292,7 @@ namespace Acs {
 			auto b = Sender { senderKey(1uLL) };
 			addRec(shards[order], a, target(1uLL, 0u), id, Plain { 9uLL, 3uLL });
 			addRec(shards[1u - order], b, target(1uLL, 0u), id, Plain { 9uLL, 8uLL });
-			const auto set = combineShards(table, shards);
+			const auto set = combineShards(table, shards, MoveMap {});
 			auto holders = Vector<PlainHolder> { PlainHolder { Plain { 0uLL, 0uLL } } };
 			auto counters = ApplyCounters {};
 			foldCombined(
@@ -320,7 +338,7 @@ namespace Acs {
 		auto t = Sender { senderKey(2uLL) };
 		add(shards[1], t, target(1uLL, 1u), heal, 6);
 		addRec(shards[1], t, target(1uLL, 1u), last, hit(8uLL, 2));
-		const auto set = combineShards(table, shards);
+		const auto set = combineShards(table, shards, MoveMap {});
 		auto world = World { 4u };
 		auto counters = ApplyCounters {};
 		auto touched = 0u;
@@ -393,7 +411,7 @@ namespace Acs {
 				s.counter = counters[(source << 2uLL) | shard]++;
 				addRec(shards[shard], s, target(1uLL, 1u), id, hit(time, amount));
 			}
-			const auto set = combineShards(table, shards);
+			const auto set = combineShards(table, shards, MoveMap {});
 			auto world = World { 4u };
 			world.components[1].lastHit = initial_;
 			auto c = ApplyCounters {};

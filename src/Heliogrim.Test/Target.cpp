@@ -92,6 +92,7 @@ namespace {
 				_table,
 				_buffers,
 				std::span<AccumulatorWriter> { &_accumulator, 1uz },
+				registry().moved(),
 				[this](const Target subject_, ref<const MessageInfo> info_, const u16 component_) {
 					return resolveTarget(registry(), subject_, info_, component_);
 				},
@@ -116,6 +117,26 @@ TEST_F(TargetSuite, TargetOfVolatileIsEmpty) {
 	EXPECT_EQ(targetOf(registry(), *actor), Target {});
 	auto* const keyed = shielded();
 	EXPECT_EQ(targetOf(registry(), *keyed), Target { registry().handleOf(*keyed) });
+}
+
+TEST_F(TargetSuite, RecordSentBeforeMoveAppliesAfter) {
+	auto* const actor = shielded();
+	const auto before = vitalsOf(actor).health;
+	send([&](auto&) {
+		targetOf(registry(), *actor).send(&Vitals::addHealth, 5);
+		targetOf(registry(), *actor).send(Vitals::Damage { 1 });
+	});
+	const auto other = registry().acquireDomain();
+	auto* const moved = registry().moveActor(actor, other);
+	const auto result = barrier();
+	EXPECT_EQ(vitalsOf(moved).health, before + 5);
+	EXPECT_EQ(result.counters.applied, 1uLL);
+	EXPECT_EQ(result.counters.staleSubject, 0uLL);
+	// barrier() clears applied/domains; the consumed run keeps the re-keyed subject
+	ASSERT_EQ(result.bucketed.consumed.size(), 1uz);
+	ASSERT_EQ(result.bucketed.consumed.front().runs.size(), 1uz);
+	EXPECT_EQ(result.bucketed.consumed.front().runs.front().subject.handle.domain(), other);
+	registry().debugDestroyLive(other);
 }
 
 TEST_F(TargetSuite, SendAppliedReachesComponent) {
