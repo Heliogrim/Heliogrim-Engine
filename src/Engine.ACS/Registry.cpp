@@ -167,6 +167,7 @@ void Registry::destroyActor(mref<ptr<Actor>> actor_) {
 		where->second->handles.release(handle);
 	}
 	pool->erase(guid);
+	_moved.erase(handle.uid());
 	Epoch::bump();
 
 	// Last step: may free the domain.
@@ -236,6 +237,14 @@ Opt<MoveRequest> Registry::debugMoveRequest(const DomainId domain_, const ptr<co
 u32 Registry::debugLiveEntries(const DomainId domain_) const noexcept {
 	const auto where = _domains.find(domain_);
 	return where != _domains.end() ? where->second->handles.liveCount() : 0u;
+}
+
+ref<const MoveMap> Registry::moved() const noexcept {
+	return _moved;
+}
+
+u32 Registry::debugMovedCount() const noexcept {
+	return static_cast<u32>(_moved.size());
 }
 
 void Registry::debugDestroyLive(const DomainId domain_) {
@@ -514,6 +523,9 @@ Vector<ptr<Actor>> Registry::createActors(const ptr<const ActorClass> class_, co
 }
 
 ptr<Actor> Registry::moveActor(const ptr<Actor> actor_, const DomainId domain_) {
+	// Moving a mounted actor into volatileDomain would be detach (ruling 55).
+	::hg::assertd(domain_ != volatileDomain);
+
 	if (actor_->getArchetype() == nullptr) {
 		// Pooled: the actor stays, its key moves; the uid is kept (ruling 54).
 		const auto old = actor_->_handle;
@@ -526,11 +538,14 @@ ptr<Actor> Registry::moveActor(const ptr<Actor> actor_, const DomainId domain_) 
 			return actor_;
 		}
 
-		// shortcut: no move-map entry yet, refs into the old location read as dead; W02.20.4 inserts uid -> new location here.
 		if (const auto where = _domains.find(old.domain()); where != _domains.end()) {
 			where->second->handles.release(old);
 		}
 		actor_->_handle = fresh;
+		// Homing out of volatileDomain makes no entry (ruling 54).
+		if (old.domain() != volatileDomain) {
+			_moved.insert_or_assign(old.uid(), fresh.location());
+		}
 		Epoch::bump();
 
 		freeIfEmpty(old.domain());
@@ -554,7 +569,6 @@ ptr<Actor> Registry::moveActor(const ptr<Actor> actor_, const DomainId domain_) 
 	}
 
 	actorClass->ops().relocate(from.slot, slot, 1u, actorClass->desc().stride);
-	// shortcut: no move-map entry yet, refs into the old location read as dead; W02.20.4 inserts uid -> new location here.
 	// Retired, not freed: a pointer to the old address taken this frame must not alias a new occupant.
 	from.region->retire(from.slot);
 	// The old handle is gone now; cached refs must not serve the moved-from slot until housekeep.
@@ -562,6 +576,9 @@ ptr<Actor> Registry::moveActor(const ptr<Actor> actor_, const DomainId domain_) 
 
 	auto* const moved = actorAt(slot, *actorClass);
 	moved->_handle = handle;
+	if (fromDomain != volatileDomain) {
+		_moved.insert_or_assign(handle.uid(), handle.location());
+	}
 
 	// Last step: may free the domain the actor left.
 	freeIfEmpty(fromDomain);
@@ -575,6 +592,7 @@ void Registry::destroyArchetypeActor(const ptr<Actor> actor_) {
 	const auto* const actorClass = actor_->getArchetype();
 	actorClass->ops().destroy(at.slot, 1u, actorClass->desc().stride);
 	at.region->retire(at.slot);
+	_moved.erase(at.handle.uid());
 	Epoch::bump();
 
 	// Last step: may free the domain and `at`'s region with it.
@@ -646,7 +664,16 @@ bool Registry::bindKey(const ptr<Actor> actor_, const DomainId domain_) noexcept
 	return true;
 }
 
-ptr<Actor> Registry::relocated(const Handle) const noexcept {
-	// W02.20.4: look up handle_.uid() in the uid-keyed move map (ruling 51).
-	return nullptr;
+ptr<Actor> Registry::relocated(const Handle handle_) const noexcept {
+	const auto entry = _moved.find(handle_.uid());
+	if (entry == _moved.end()) {
+		return nullptr;
+	}
+
+	const auto domain = _domains.find(entry->second.domain());
+	auto* const actor = domain != _domains.end() ?
+		domain->second->handles.resolve(Handle::make(handle_.uid(), entry->second)) :
+		nullptr;
+	::hg::assertd(actor != nullptr && "stale move-map entry");
+	return actor;
 }
