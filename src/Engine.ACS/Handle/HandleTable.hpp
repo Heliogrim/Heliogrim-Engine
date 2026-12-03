@@ -6,6 +6,10 @@
 import Engine.Common;
 #endif
 
+namespace hg {
+	class Actor;
+}
+
 namespace hg::engine::acs {
 	/**
 	 * Allocates a domain id (1..4095); returns volatileDomain if no id is left. Reuse is safe: uids are never reused.
@@ -35,14 +39,14 @@ namespace hg::engine::acs {
 		/**
 		 * @returns the key of the new entry, or `Handle {}` if the domain is full
 		 */
-		[[nodiscard]] Handle acquire(const ptr<void> address_, Uid uid_);
+		[[nodiscard]] Handle acquire(const ptr<Actor> address_, Uid uid_);
 
 		/**
 		 * @returns the bound address, or nullptr on domain/uid mismatch or released handle
 		 */
-		[[nodiscard]] void* resolve(const Handle handle_) const noexcept;
+		[[nodiscard]] ptr<Actor> resolve(const Handle handle_) const noexcept;
 
-		void rebind(const Handle handle_, const ptr<void> address_);
+		void rebind(const Handle handle_, const ptr<Actor> address_);
 
 		void release(const Handle handle_);
 
@@ -51,7 +55,7 @@ namespace hg::engine::acs {
 		 */
 		void releaseAll();
 
-		void forEachLive(const FnRef<void(Handle, ptr<void>)> fn_) const;
+		void forEachLive(const FnRef<void(Handle, ptr<Actor>)> fn_) const;
 
 		[[nodiscard]] u32 liveCount() const noexcept;
 
@@ -59,9 +63,12 @@ namespace hg::engine::acs {
 		constexpr static u32 pageSize = 4096u;
 
 		struct Entry {
-			ptr<void> address = nullptr;
+			ptr<Actor> address = nullptr;
 			Uid uid = invalidUid;
 		};
+
+		// The typed address must keep entries as cheap as the former `ptr<void>`: trivial copy, no extra size.
+		static_assert(std::is_trivially_copyable_v<Entry> && sizeof(Entry) == sizeof(ptr<void>) + sizeof(Uid));
 
 		struct Page {
 			Entry entries[pageSize];

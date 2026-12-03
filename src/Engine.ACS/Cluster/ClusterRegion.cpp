@@ -41,7 +41,7 @@ ClusterRegion::~ClusterRegion() {
 ptr<std::byte> ClusterRegion::allocate(const Uid uid_, ref<Handle> out_) {
 	const auto [chunk, index] = claim(nullptr);
 	auto* const slot = chunk->base + static_cast<size_t>(index) * _desc.stride;
-	out_ = _handles.acquire(slot + _desc.actorOffset, uid_);
+	out_ = _handles.acquire(reinterpret_cast<ptr<Actor>>(slot + _desc.actorOffset), uid_);
 	if (out_ == Handle {}) {
 		// Domain full: undo the claim.
 		chunk->liveMask[index / 64u] &= ~(1uLL << (index % 64u));
@@ -170,7 +170,7 @@ RelocationTable ClusterRegion::debugMoveChunk(const u32 chunk_, const FnRef<void
 		relocate_(from, to);
 
 		chunk->handles[slot] = source->handles[index];
-		_handles.rebind(chunk->handles[slot], to + _desc.actorOffset);
+		_handles.rebind(chunk->handles[slot], reinterpret_cast<ptr<Actor>>(to + _desc.actorOffset));
 		moved.emplace_back(RelocationEntry { from, to });
 	}
 

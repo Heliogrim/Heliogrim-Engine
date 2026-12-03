@@ -251,7 +251,7 @@ namespace Performance {
 			auto keys = Vector<Handle> {};
 			keys.reserve(size);
 			for (u32 i = 0u; i < size; ++i) {
-				keys.push_back(table.acquire(reinterpret_cast<ptr<void>>(static_cast<std::uintptr_t>(0x1000u + i)), Uid { i + 1uLL }));
+				keys.push_back(table.acquire(reinterpret_cast<ptr<Actor>>(static_cast<std::uintptr_t>(0x1000u + i * alignof(Actor))) /* never dereferenced */, Uid { i + 1uLL }));
 			}
 			const auto rnd = shuffled(keys);
 			const auto run = [&](const Vector<Handle>& ks_) {
