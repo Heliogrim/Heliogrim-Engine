@@ -9,7 +9,7 @@ using namespace hg::engine::acs;
 using namespace hg;
 
 ptr<void> hg::engine::acs::resolveOrCountDrop(
-	ComponentResolver resolve_,
+	const ComponentResolver resolve_,
 	const Target subject_,
 	ref<const MessageInfo> info_,
 	const u16 component_,
@@ -22,18 +22,20 @@ ptr<void> hg::engine::acs::resolveOrCountDrop(
 		++counters_.staleSubject;
 		return nullptr;
 	}
+
 	if (resolved.component == nullptr) {
 		++counters_.unanswered;
 		return nullptr;
 	}
+
 	return resolved.component;
 }
 
 void hg::engine::acs::applyRecords(
 	ref<const MessageTable> table_,
-	std::span<const ptr<RecordHeader>> records_,
-	ComponentResolver resolve_,
-	FnRef<void(Target, ptr<const void>)> touched_,
+	const std::span<const ptr<RecordHeader>> records_,
+	const ComponentResolver resolve_,
+	const FnRef<void(Target subject_, ComponentTag component_)> touched_,
 	ref<ApplyCounters> counters_
 ) {
 	for (const auto header : records_) {
@@ -53,9 +55,9 @@ void hg::engine::acs::applyRecords(
 hg::engine::acs::BarrierResult hg::engine::acs::runApplyBarrier(
 	ref<const MessageTable> table_,
 	ref<ShardBuffers<std::byte>> records_,
-	std::span<AccumulatorWriter> accumulators_,
-	ComponentResolver resolve_,
-	FnRef<void(Target, ptr<const void>)> touched_
+	const std::span<AccumulatorWriter> accumulators_,
+	const ComponentResolver resolve_,
+	const FnRef<void(Target subject_, ComponentTag component_)> touched_
 ) {
 	auto result = BarrierResult {};
 

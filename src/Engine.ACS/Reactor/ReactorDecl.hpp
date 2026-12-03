@@ -19,9 +19,20 @@ namespace hg::engine::acs {
 		eAll = 7
 	};
 
+	/** A require/exclude tag may name a runtime flag or a fixed component of the shape; the builder cannot tell, so it keeps both. */
+	struct GateTag {
+		ComponentTag component;
+		FlagTag flag;
+
+		template <typename T_>
+		[[nodiscard]] static constexpr GateTag of() noexcept {
+			return { ComponentTag::of<T_>(), FlagTag::of<T_>() };
+		}
+	};
+
 	/**
 	 * message is resolved when the emit was stated by type or the member was registered already; otherwise
-	 * member holds the key (tag != nullptr) and the build pass resolves it.
+	 * member holds the key (a tag is set) and the build pass resolves it.
 	 */
 	struct EmitDecl {
 		MessageId message;
@@ -36,9 +47,9 @@ namespace hg::engine::acs {
 		std::source_location where;
 		InvokeFn invoke = nullptr;
 		Vector<ParamDecl> params;
-		Vector<ptr<const void>> require;
-		Vector<ptr<const void>> exclude;
-		Vector<ptr<const void>> wakeOn;
+		Vector<GateTag> require;
+		Vector<GateTag> exclude;
+		Vector<ComponentTag> wakeOn;
 		Vector<EmitDecl> emits;
 		/** Fn addresses of the reactors this one precedes [15]. */
 		Vector<ptr<const void>> before;

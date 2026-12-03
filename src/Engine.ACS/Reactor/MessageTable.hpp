@@ -117,8 +117,8 @@ namespace hg::engine::acs {
 
 	struct MessageInfo {
 		MessageKind kind;
-		/** &detail::type_tag<C>, the tag ActorClass::entryTypes() uses. */
-		ptr<const void> component;
+		/** The tag ActorClass::entryTypes() uses. */
+		ComponentTag component;
 		/** refl::TypeId<C>(); type_id {} if C is not a LogicComponent (plain test structs). */
 		type_id componentType;
 		/** static_cast<C*>; nullptr if C does not derive LogicComponent. */
@@ -130,17 +130,19 @@ namespace hg::engine::acs {
 		/** eAccumulator only. */
 		CombineFn combine;
 		AccumulatorOp op;
-		/** eAccumulator: &detail::type_tag<Op_>; operation identity (MaxBy<&A::x> differs from MaxBy<&A::y>). */
-		ptr<const void> opTag = nullptr;
+		/** eAccumulator: tag of Op_; operation identity (MaxBy<&A::x> differs from MaxBy<&A::y>). */
+		OpTag opTag {};
 		/** eAccumulator: size of the value combine and apply take; payloadSize unless the operation stamps the sender. */
 		u16 partialSize = 0u;
 	};
 
 	/**
-	 * The component tag plus the member pointer's bytes in a zeroed array; consumed messages use their own type tag and zero bytes.
+	 * Methods and fields: the component tag plus the member pointer's bytes in a zeroed array.
+	 * Consumed messages: the message tag and zero bytes. The other tag stays empty.
 	 */
 	struct MemberKey {
-		ptr<const void> tag = nullptr;
+		ComponentTag component {};
+		MessageTag message {};
 		std::array<std::byte, 24> bytes {};
 
 		[[nodiscard]] bool operator==(const MemberKey&) const noexcept = default;
@@ -179,12 +181,12 @@ namespace hg::engine::acs {
 			static_assert(alignof(M_) <= 8uLL, "Records are 8-byte aligned.");
 
 			auto key = MemberKey {};
-			key.tag = std::addressof(detail::type_tag<M_>);
+			key.message = MessageTag::of<M_>();
 			return add(
 				key,
 				MessageInfo {
 					.kind = MessageKind::eConsumed,
-					.component = std::addressof(detail::type_tag<typename M_::component_type>),
+					.component = ComponentTag::of<typename M_::component_type>(),
 					.componentType = detail::componentTypeOf<typename M_::component_type>(),
 					.downcast = detail::downcastOf<typename M_::component_type>(),
 					.payloadSize = static_cast<u16>(sizeof(M_)),
@@ -218,7 +220,7 @@ namespace hg::engine::acs {
 		template <typename M_>
 		[[nodiscard]] Opt<MessageId> find() const noexcept {
 			auto key = MemberKey {};
-			key.tag = std::addressof(detail::type_tag<M_>);
+			key.message = MessageTag::of<M_>();
 			return lookup(key);
 		}
 
@@ -260,7 +262,7 @@ namespace hg::engine::acs {
 				"Padded member-pointer models (multiple/virtual inheritance) are not supported as reactor methods."
 			);
 			auto key = MemberKey {};
-			key.tag = std::addressof(detail::type_tag<C_>);
+			key.component = ComponentTag::of<C_>();
 			std::memcpy(key.bytes.data(), std::addressof(method_), sizeof(method_));
 			return key;
 		}
@@ -274,7 +276,7 @@ namespace hg::engine::acs {
 				"Padded member-pointer models are not supported as accumulator fields."
 			);
 			auto key = MemberKey {};
-			key.tag = std::addressof(detail::type_tag<C_>);
+			key.component = ComponentTag::of<C_>();
 			std::memcpy(key.bytes.data(), std::addressof(field_), sizeof(field_));
 			key.bytes[23] = std::byte { 1u };
 			return key;
@@ -305,7 +307,7 @@ namespace hg::engine::acs {
 			constexpr auto op = by ? (detail::ByOp<Op_>::max ? AccumulatorOp::eMaxBy : AccumulatorOp::eMinBy) :
 				std::is_same_v<Op_, Sum> ? AccumulatorOp::eSum :
 				std::is_same_v<Op_, Min> ? AccumulatorOp::eMin : AccumulatorOp::eMax;
-			constexpr auto opTag = std::addressof(detail::type_tag<Op_>);
+			constexpr auto opTag = OpTag::of<Op_>();
 
 			const auto key = fieldKey(Field_);
 			if (const auto existing = lookup(key)) {
@@ -347,7 +349,7 @@ namespace hg::engine::acs {
 				key,
 				MessageInfo {
 					.kind = MessageKind::eAccumulator,
-					.component = std::addressof(detail::type_tag<C_>),
+					.component = ComponentTag::of<C_>(),
 					.componentType = detail::componentTypeOf<C_>(),
 					.downcast = detail::downcastOf<C_>(),
 					.payloadSize = static_cast<u16>(sizeof(V_)),
@@ -399,7 +401,7 @@ namespace hg::engine::acs {
 				memberKey(Method_),
 				MessageInfo {
 					.kind = MessageKind::eApplied,
-					.component = std::addressof(detail::type_tag<C_>),
+					.component = ComponentTag::of<C_>(),
 					.componentType = detail::componentTypeOf<C_>(),
 					.downcast = detail::downcastOf<C_>(),
 					.payloadSize = static_cast<u16>(layout.size),

@@ -34,10 +34,20 @@ namespace hg::engine::acs {
 
 		SendScope(const SendScope&) = delete;
 
-		SendScope& operator=(const SendScope&) = delete;
-
 		~SendScope();
 
+	public:
+		SendScope& operator=(const SendScope&) = delete;
+
+	private:
+		ptr<const MessageTable> _table;
+		ptr<SendShard> _shard;
+		ptr<SendCounters> _counters;
+		Sender _sender;
+		ptr<SendScope> _previous;
+		std::thread::id _thread;
+
+	public:
 		/** Leading key of [10] for the sends that follow. */
 		void setKey(const u64 key_) noexcept;
 
@@ -67,14 +77,6 @@ namespace hg::engine::acs {
 
 		/** assertd: a scope used from another thread than it was opened on. */
 		void checkThread() const noexcept;
-
-	private:
-		ptr<const MessageTable> _table;
-		ptr<SendShard> _shard;
-		ptr<SendCounters> _counters;
-		Sender _sender;
-		ptr<SendScope> _previous;
-		std::thread::id _thread;
 	};
 
 	namespace detail {
@@ -86,13 +88,14 @@ namespace hg::engine::acs {
 				SendScope::countNoScope();
 				return nullptr;
 			}
+
 			scope->checkThread();
 			return scope;
 		}
 	}
 
 	template <typename C_, typename... Args_, typename... Given_>
-	void Target::send(void (C_::*method_)(Args_...), Given_&&... args_) const {
+	void Target::send(void (C_::* const method_)(Args_...), Given_&&... args_) const {
 		static_assert(sizeof...(Args_) == sizeof...(Given_), "Argument count does not match the method.");
 
 		const auto scope = detail::sendScopeOrCount();
@@ -108,7 +111,7 @@ namespace hg::engine::acs {
 		}
 
 		constexpr auto layout = payloadLayout<Args_...>();
-		auto slot = std::array<std::byte, layout.size> {};
+		auto slot = Array<std::byte, layout.size> {};
 		packMethodPayload(method_, std::span<std::byte> { slot }, std::forward<Given_>(args_)...);
 		scope->shard().records.write(scope->sender(), *this, *id, slot);
 	}
@@ -133,14 +136,14 @@ namespace hg::engine::acs {
 	}
 
 	template <typename Op_, typename C_, typename V_>
-	void Target::accumulate(V_ C_::* field_, std::type_identity_t<V_> value_) const {
+	void Target::accumulate(V_ C_::* const field_, const std::type_identity_t<V_> value_) const {
 		const auto scope = detail::sendScopeOrCount();
 		if (scope == nullptr) {
 			return;
 		}
 
 		const auto id = scope->table().find(field_);
-		if (not id.has_value() || scope->table().info(*id).opTag != std::addressof(detail::type_tag<Op_>)) {
+		if (not id.has_value() || scope->table().info(*id).opTag != OpTag::of<Op_>()) {
 			::hg::assertd(false);
 			++scope->counters().unregistered;
 			return;
@@ -157,7 +160,7 @@ namespace hg::engine::acs {
 	template <typename C_, typename... Args_>
 	bool Target::answers(void (C_::*)(Args_...), ref<const Registry> registry_) const {
 		auto info = MessageInfo {};
-		info.component = std::addressof(detail::type_tag<C_>);
+		info.component = ComponentTag::of<C_>();
 		info.componentType = detail::componentTypeOf<C_>();
 		info.downcast = detail::downcastOf<C_>();
 		return resolveTarget(registry_, *this, info, 0u).component != nullptr;

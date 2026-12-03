@@ -9,73 +9,68 @@ using namespace hg::engine::acs;
 using namespace hg;
 
 namespace {
-	/** Sender key from a numeric uid; any fixed location. */
-	[[nodiscard]] Target senderKey(const u64 uid_) noexcept {
-		return Target { Handle::make(Uid { uid_ }, Location::make(DomainId { 1u }, SlotIndex { 1u })) };
-	}
+	[[nodiscard]] Target senderKey(const u64 uid_) noexcept;
 }
 
 namespace Acs {
 	namespace {
 		struct Vitals {
+		public:
 			s32 health;
 
-			void addHealth(s32 a_) {
+		public:
+			void addHealth(const s32 a_) {
 				health += a_;
 			}
 
-			void scale(s32 mul_, s32 div_) {
+			void scale(const s32 mul_, const s32 div_) {
 				health = health * mul_ / div_;
 			}
 		};
 
 		struct World {
-			Vector<Vitals> components;
-			Vector<Uid> live;
-
-			explicit World(u32 slots_, s32 health_ = 0) :
+		public:
+			explicit World(const u32 slots_, const s32 health_ = 0) :
 				components(slots_, Vitals { health_ }),
 				live(slots_, Uid { 1uLL }) {}
 
-			[[nodiscard]] ResolvedComponent resolve(Target subject_) {
+		public:
+			Vector<Vitals> components;
+			Vector<Uid> live;
+
+		public:
+			[[nodiscard]] ResolvedComponent resolve(const Target subject_) {
 				const auto slot = static_cast<u32>(subject_.handle.slot());
 				if (slot >= live.size() || live[slot] != subject_.handle.uid()) {
 					return { nullptr, false };
 				}
+
 				return { std::addressof(components[slot]), true };
 			}
 		};
 
-		[[nodiscard]] Target target(u64 uid_, u32 slot_) {
-			return Target { Handle::make(Uid { uid_ }, Location::make(DomainId { 1u }, SlotIndex { slot_ })) };
-		}
-
 		struct Fixture {
-			MessageTable table;
-			MessageId addHealth;
-			MessageId scale;
-
+		public:
 			Fixture() {
 				addHealth = *table.registerApplied<&Vitals::addHealth>();
 				scale = *table.registerApplied<&Vitals::scale>();
 			}
+
+		public:
+			MessageTable table;
+			MessageId addHealth;
+			MessageId scale;
 		};
-
-		void send(ref<RecordWriter> writer_, ref<Sender> sender_, Target to_, MessageId id_, s32 a_) {
-			std::byte slot[4];
-			packPayload(std::span<std::byte> { slot }, a_);
-			writer_.write(sender_, to_, id_, slot);
-		}
-
-		void send(ref<RecordWriter> writer_, ref<Sender> sender_, Target to_, MessageId id_, s32 a_, s32 b_) {
-			std::byte slot[8];
-			packPayload(std::span<std::byte> { slot }, a_, b_);
-			writer_.write(sender_, to_, id_, slot);
-		}
 
 		struct Touch {
-			Vector<std::pair<Target, ptr<const void>>> calls;
+			Vector<std::pair<Target, ComponentTag>> calls;
 		};
+
+		[[nodiscard]] Target target(const u64 uid_, const u32 slot_);
+
+		void send(ref<RecordWriter> writer_, ref<Sender> sender_, const Target to_, const MessageId id_, const s32 a_);
+
+		void send(ref<RecordWriter> writer_, ref<Sender> sender_, const Target to_, const MessageId id_, const s32 a_, const s32 b_);
 
 		void run(
 			ref<const Fixture> fx_,
@@ -83,24 +78,10 @@ namespace Acs {
 			ref<ApplyCounters> counters_,
 			ref<Touch> touch_,
 			std::span<const ptr<RecordHeader>> records_
-		) {
-			applyRecords(
-				fx_.table,
-				records_,
-				[&](Target subject_, ref<const MessageInfo>, u16) { return world_.resolve(subject_); },
-				[&](Target subject_, ptr<const void> tag_) { touch_.calls.emplace_back(subject_, tag_); },
-				counters_
-			);
-		}
+		);
 
 		template <typename Fn_>
-		void barrier(ref<ShardBuffers<std::byte>> buffers_, ref<const Fixture> fx_, Fn_&& fn_) {
-			buffers_.drain(
-				[&](const std::span<const std::span<std::byte>> shards_) {
-					fn_(bucket(fx_.table, shards_));
-				}
-			);
-		}
+		void barrier(ref<ShardBuffers<std::byte>> buffers_, ref<const Fixture> fx_, Fn_&& fn_);
 	}
 
 	TEST(ReactorApply, AppliesInSortedOrder) {
@@ -119,9 +100,7 @@ namespace Acs {
 		barrier(
 			buffers,
 			fx,
-			[&](const Bucketed& result_) {
-				run(fx, world, counters, touch, result_.applied);
-			}
+			[&](const Bucketed& result_) { run(fx, world, counters, touch, result_.applied); }
 		);
 		EXPECT_EQ(world.components[3].health, 25);
 		EXPECT_EQ(counters.applied, 2uLL);
@@ -142,9 +121,7 @@ namespace Acs {
 		barrier(
 			buffers,
 			fx,
-			[&](const Bucketed& result_) {
-				run(fx, world, counters, touch, result_.applied);
-			}
+			[&](const Bucketed& result_) { run(fx, world, counters, touch, result_.applied); }
 		);
 		EXPECT_EQ(counters.staleSubject, 1uLL);
 		EXPECT_EQ(counters.applied, 0uLL);
@@ -170,7 +147,7 @@ namespace Acs {
 					fx.table,
 					result_.applied,
 					[](Target, ref<const MessageInfo>, u16) { return ResolvedComponent { nullptr, true }; },
-					[&](Target, ptr<const void>) { ++touched; },
+					[&](Target, ComponentTag) { ++touched; },
 					counters
 				);
 			}
@@ -197,9 +174,7 @@ namespace Acs {
 		barrier(
 			buffers,
 			fx,
-			[&](const Bucketed& result_) {
-				run(fx, world, counters, touch, result_.applied);
-			}
+			[&](const Bucketed& result_) { run(fx, world, counters, touch, result_.applied); }
 		);
 		ASSERT_EQ(touch.calls.size(), 3uz);
 		for (const auto& [subject, tag] : touch.calls) {
@@ -220,6 +195,7 @@ namespace Acs {
 				const auto to = target(1uLL, (i * 13u) % subjects);
 				if (i % 3u == 0u) {
 					send(w, sender, to, fx.scale, 3, 2);
+
 				} else {
 					send(w, sender, to, fx.addHealth, static_cast<s32>(i % 11u));
 				}
@@ -256,5 +232,54 @@ namespace Acs {
 				EXPECT_NE(reference.components[0].health, 7);
 			}
 		);
+	}
+
+	/**/
+
+	namespace {
+		Target target(const u64 uid_, const u32 slot_) {
+			return Target { Handle::make(Uid { uid_ }, Location::make(DomainId { 1u }, SlotIndex { slot_ })) };
+		}
+
+		void send(ref<RecordWriter> writer_, ref<Sender> sender_, const Target to_, const MessageId id_, const s32 a_) {
+			std::byte slot[4];
+			packPayload(std::span<std::byte> { slot }, a_);
+			writer_.write(sender_, to_, id_, slot);
+		}
+
+		void send(ref<RecordWriter> writer_, ref<Sender> sender_, const Target to_, const MessageId id_, const s32 a_, const s32 b_) {
+			std::byte slot[8];
+			packPayload(std::span<std::byte> { slot }, a_, b_);
+			writer_.write(sender_, to_, id_, slot);
+		}
+
+		void run(
+			ref<const Fixture> fx_,
+			ref<World> world_,
+			ref<ApplyCounters> counters_,
+			ref<Touch> touch_,
+			std::span<const ptr<RecordHeader>> records_
+		) {
+			applyRecords(
+				fx_.table,
+				records_,
+				[&](const Target subject_, ref<const MessageInfo>, u16) { return world_.resolve(subject_); },
+				[&](const Target subject_, const ComponentTag tag_) { touch_.calls.emplace_back(subject_, tag_); },
+				counters_
+			);
+		}
+
+		template <typename Fn_>
+		void barrier(ref<ShardBuffers<std::byte>> buffers_, ref<const Fixture> fx_, Fn_&& fn_) {
+			buffers_.drain([&](const std::span<const std::span<std::byte>> shards_) { fn_(bucket(fx_.table, shards_)); });
+		}
+	}
+}
+
+/**/
+
+namespace {
+	Target senderKey(const u64 uid_) noexcept {
+		return Target { Handle::make(Uid { uid_ }, Location::make(DomainId { 1u }, SlotIndex { 1u })) };
 	}
 }

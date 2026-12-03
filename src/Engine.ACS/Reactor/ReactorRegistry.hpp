@@ -21,19 +21,19 @@ namespace hg::engine::acs {
 	public:
 		template <typename Tag_>
 		ref<ReactorBuilder> require() {
-			decl().require.push_back(detail::tag_of<Tag_>);
+			decl().require.push_back(GateTag::of<Tag_>());
 			return *this;
 		}
 
 		template <typename Tag_>
 		ref<ReactorBuilder> exclude() {
-			decl().exclude.push_back(detail::tag_of<Tag_>);
+			decl().exclude.push_back(GateTag::of<Tag_>());
 			return *this;
 		}
 
 		template <typename T_>
 		ref<ReactorBuilder> wakeOn() {
-			decl().wakeOn.push_back(detail::tag_of<T_>);
+			decl().wakeOn.push_back(ComponentTag::of<T_>());
 			return *this;
 		}
 
@@ -106,7 +106,7 @@ namespace hg::engine::acs {
 		/** Declares Tag_ a runtime flag [12]; any other require/exclude tag is a fixed tag of the shape. */
 		template <typename Tag_>
 		void flag() {
-			_flags.push_back(detail::tag_of<Tag_>);
+			_flags.push_back(FlagTag::of<Tag_>());
 		}
 
 		/** One entry of the project ordering asset. */
@@ -116,7 +116,7 @@ namespace hg::engine::acs {
 
 		[[nodiscard]] std::span<const OrderPair> orderPairs() const noexcept;
 
-		[[nodiscard]] std::span<const ptr<const void>> flags() const noexcept;
+		[[nodiscard]] std::span<const FlagTag> flags() const noexcept;
 
 		[[nodiscard]] ref<const MessageTable> messages() const noexcept;
 
@@ -128,7 +128,7 @@ namespace hg::engine::acs {
 		/** A deque: references to elements survive growth. */
 		std::deque<ReactorBuilder> _builders;
 		Vector<OrderPair> _order;
-		Vector<ptr<const void>> _flags;
+		Vector<FlagTag> _flags;
 	};
 
 	template <typename M_>

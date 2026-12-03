@@ -1,5 +1,7 @@
 #include "pch.h"
 
+/**/
+
 import Engine.ACS;
 import Engine.Common;
 
@@ -8,32 +10,32 @@ using namespace hg;
 
 namespace {
 	/** Sender key from a numeric uid; any fixed location. */
-	[[nodiscard]] Target senderKey(const u64 uid_) noexcept {
-		return Target { Handle::make(Uid { uid_ }, Location::make(DomainId { 1u }, SlotIndex { 1u })) };
-	}
+	[[nodiscard]] Target senderKey(const u64 uid_) noexcept;
 }
 
 namespace Acs {
 	namespace {
 		struct Vitals {
+		public:
 			s32 health;
 			s32 incomingHeal;
 			u8 small;
 			s64 wide;
 
-			void addHealth(s32 a_) {
+		public:
+			void addHealth(const s32 a_) {
 				health += a_;
 			}
 
-			void setHealth(s32 a_) {
+			void setHealth(const s32 a_) {
 				health = a_;
 			}
 
-			void unregistered(s32 a_) {
+			void unregistered(const s32 a_) {
 				health = a_;
 			}
 
-			void setSmall(u8 a_, s64 b_) {
+			void setSmall(const u8 a_, const s64 b_) {
 				small = a_;
 				wide = b_;
 			}
@@ -46,30 +48,26 @@ namespace Acs {
 		};
 
 		struct World {
-			Vector<Vitals> components;
-
-			explicit World(u32 slots_) :
+		public:
+			explicit World(const u32 slots_) :
 				components(slots_, Vitals { 10, 0, 0, 0 }) {}
 
-			[[nodiscard]] ResolvedComponent resolve(Target subject_) {
+		public:
+			Vector<Vitals> components;
+
+		public:
+			[[nodiscard]] ResolvedComponent resolve(const Target subject_) {
 				const auto slot = static_cast<u32>(subject_.handle.slot());
 				if (slot >= components.size()) {
 					return { nullptr, false };
 				}
+
 				return { std::addressof(components[slot]), true };
 			}
 		};
 
-		[[nodiscard]] Target target(u64 uid_, u32 slot_) {
-			return Target { Handle::make(Uid { uid_ }, Location::make(DomainId { 1u }, SlotIndex { slot_ })) };
-		}
-
 		struct Fixture {
-			MessageTable table;
-			ShardBuffers<std::byte> buffers { 1u };
-			AccumulatorWriter accumulator { table };
-			SendCounters counters {};
-
+		public:
 			Fixture() {
 				(void)table.registerApplied<&Vitals::addHealth>();
 				(void)table.registerApplied<&Vitals::setHealth>();
@@ -78,6 +76,13 @@ namespace Acs {
 				(void)table.registerAccumulator<&Vitals::incomingHeal, Sum>();
 			}
 
+		public:
+			MessageTable table;
+			ShardBuffers<std::byte> buffers { 1u };
+			AccumulatorWriter accumulator { table };
+			SendCounters counters {};
+
+		public:
 			template <typename Fn_>
 			void send(const Target source_, Fn_&& fn_) {
 				auto shard = SendShard { RecordWriter { buffers.claim(0u) }, accumulator };
@@ -90,13 +95,15 @@ namespace Acs {
 					table,
 					buffers,
 					std::span<AccumulatorWriter> { &accumulator, 1uz },
-					[&](Target subject_, ref<const MessageInfo>, u16) { return world_.resolve(subject_); },
-					[](Target, ptr<const void>) {}
+					[&](const Target subject_, ref<const MessageInfo>, u16) { return world_.resolve(subject_); },
+					[](Target, ComponentTag) {}
 				);
 				applied_ = result.counters;
 				return result;
 			}
 		};
+
+		[[nodiscard]] Target target(const u64 uid_, const u32 slot_);
 
 		constexpr bool assertsLive =
 		#if defined(_DEBUG) && !defined(NDEBUG)
@@ -247,5 +254,21 @@ namespace Acs {
 		(void)fx.barrier(world, applied);
 		EXPECT_EQ(fx.counters.unregistered, 1uLL);
 		EXPECT_EQ(applied.applied, 0uLL);
+	}
+
+	/**/
+
+	namespace {
+		Target target(const u64 uid_, const u32 slot_) {
+			return Target { Handle::make(Uid { uid_ }, Location::make(DomainId { 1u }, SlotIndex { slot_ })) };
+		}
+	}
+}
+
+/**/
+
+namespace {
+	Target senderKey(const u64 uid_) noexcept {
+		return Target { Handle::make(Uid { uid_ }, Location::make(DomainId { 1u }, SlotIndex { 1u })) };
 	}
 }

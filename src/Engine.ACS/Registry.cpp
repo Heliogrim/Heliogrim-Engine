@@ -348,7 +348,7 @@ void Registry::freeIfEmpty(const DomainId domain_) {
 }
 
 void Registry::forEachSpan(
-	const ptr<const void> tag_,
+	const ComponentTag tag_,
 	const ptr<const MetaClass> meta_,
 	const FnRef<void(std::byte*, u32, u32)> fn_
 ) const {

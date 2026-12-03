@@ -1,6 +1,7 @@
 #include "pch.h"
 
 /**/
+
 #include <cstdio>
 
 import Engine.ACS;
@@ -11,10 +12,7 @@ using namespace hg::engine::acs;
 using namespace hg;
 
 namespace {
-	/** Sender key from a numeric uid; any fixed location. */
-	[[nodiscard]] Target senderKey(const u64 uid_) noexcept {
-		return Target { Handle::make(Uid { uid_ }, Location::make(DomainId { 1u }, SlotIndex { 1u })) };
-	}
+	[[nodiscard]] Target senderKey(u64 uid_) noexcept;
 }
 
 /**
@@ -31,35 +29,42 @@ namespace Performance {
 		volatile u64 sink = 0u;
 
 		struct Unit {
-			s32 health;
-			s32 incomingHeal;
-
-			void addHealth(s32 a_) {
-				health += a_;
-			}
-
+		public:
 			struct Damage {
 				using component_type = Unit;
 				s32 amount;
 			};
+
+		public:
+			s32 health;
+			s32 incomingHeal;
+
+		public:
+			void addHealth(const s32 a_) {
+				health += a_;
+			}
 		};
 
 		struct Fixture {
-			MessageTable table;
-			MessageId damage;
-			MessageId heal;
-
+		public:
 			Fixture() {
 				std::ignore = table.registerApplied<&Unit::addHealth>();
 				damage = *table.registerConsumed<Unit::Damage>();
 				heal = *table.registerAccumulator<&Unit::incomingHeal, Sum>();
 			}
+
+		public:
+			MessageTable table;
+			MessageId damage;
+			MessageId heal;
 		};
 
 		struct Timer {
+		public:
 			u64 nanos = 0u;
 			std::chrono::steady_clock::time_point start;
 
+		public:
 			void begin() {
 				start = std::chrono::steady_clock::now();
 			}
@@ -75,7 +80,59 @@ namespace Performance {
 			}
 		};
 
-		void report(const char* name_, const u32 records_, const u16 shards_, const char* spread_, const double value_, const char* unit_) {
+		struct World {
+		public:
+			explicit World(const u32 subjects_) :
+				units(subjects_, Unit { 0, 0 }) {}
+
+		public:
+			Vector<Unit> units;
+
+		public:
+			[[nodiscard]] ResolvedComponent resolve(const Target subject_) {
+				const auto slot = static_cast<u32>(subject_.handle.slot());
+				if (slot >= units.size() || subject_.handle.uid() != Uid { slot + 1uLL }) {
+					return { nullptr, false };
+				}
+
+				return { std::addressof(units[slot]), true };
+			}
+		};
+
+		void report(ptr<const char> name_, u32 records_, u16 shards_, ptr<const char> spread_, double value_, ptr<const char> unit_);
+
+		[[nodiscard]] Target target(u32 slot_);
+
+		[[nodiscard]] Vector<Target> targets(u32 records_, u32 subjects_);
+
+		[[nodiscard]] bool before(ptr<const RecordHeader> a_, ptr<const RecordHeader> b_);
+
+		void sendAll(
+			ref<const Fixture> fx_,
+			ref<ShardBuffers<std::byte>> buffers_,
+			ref<const Vector<Target>> targets_,
+			MessageId id_,
+			bool lookup_,
+			ptr<Timer> timer_
+		);
+
+		void runConfig(u32 records_, u16 shards_, bool hot_);
+	}
+
+	TEST(ReactorRecordBenchmark, DISABLED_RecordPath) {
+		for (const auto records : { 10'000u, 1'000'000u }) {
+			for (const auto shards : { u16 { 1u }, u16 { 8u } }) {
+				for (const auto hot : { false, true }) {
+					runConfig(records, shards, hot);
+				}
+			}
+		}
+	}
+
+	/**/
+
+	namespace {
+		void report(const ptr<const char> name_, const u32 records_, const u16 shards_, const ptr<const char> spread_, const double value_, const ptr<const char> unit_) {
 			std::printf("[ BENCH    ] %-26s R=%-8u shards=%u %-5s %10.2f %s\n", name_, records_, shards_, spread_, value_, unit_);
 		}
 
@@ -100,41 +157,48 @@ namespace Performance {
 			return result;
 		}
 
-		[[nodiscard]] bool before(const ptr<RecordHeader> a_, const ptr<RecordHeader> b_) {
+		[[nodiscard]] bool before(const ptr<const RecordHeader> a_, const ptr<const RecordHeader> b_) {
 			const auto ha = a_->subject.handle;
 			const auto hb = b_->subject.handle;
 			if (ha.domain() != hb.domain()) {
 				return ha.domain() < hb.domain();
 			}
+
 			if (ha.slot() != hb.slot()) {
 				return ha.slot() < hb.slot();
 			}
+
 			if (ha.uid() != hb.uid()) {
 				return static_cast<u64>(ha.uid()) < static_cast<u64>(hb.uid());
 			}
+
 			if (a_->key != b_->key) {
 				return a_->key < b_->key;
 			}
+
 			if (a_->source.handle.uid() != b_->source.handle.uid()) {
 				return static_cast<u64>(a_->source.handle.uid()) < static_cast<u64>(b_->source.handle.uid());
 			}
+
 			if (a_->counter != b_->counter) {
 				return a_->counter < b_->counter;
 			}
+
 			if (a_->message != b_->message) {
 				return static_cast<u16>(a_->message) < static_cast<u16>(b_->message);
 			}
+
 			return std::memcmp(a_ + 1, b_ + 1, a_->size) < 0;
 		}
 
 		/** Fills the shard buffers round robin (the timed part when timer_ is set). */
 		void sendAll(
-			ref<const Fixture> fx_,
-			ref<ShardBuffers<std::byte>> buffers_,
-			const Vector<Target>& targets_,
+			const ref<const Fixture> fx_,
+			const ref<ShardBuffers<std::byte>> buffers_,
+			const ref<const Vector<Target>> targets_,
 			const MessageId id_,
 			const bool lookup_,
-			ptr<Timer> timer_
+			const ptr<Timer> timer_
 		) {
 			const auto shards = buffers_.shards();
 			auto writers = Vector<RecordWriter> {};
@@ -158,21 +222,6 @@ namespace Performance {
 				timer_->end();
 			}
 		}
-
-		struct World {
-			Vector<Unit> units;
-
-			explicit World(const u32 subjects_) :
-				units(subjects_, Unit { 0, 0 }) {}
-
-			[[nodiscard]] ResolvedComponent resolve(const Target subject_) {
-				const auto slot = static_cast<u32>(subject_.handle.slot());
-				if (slot >= units.size() || subject_.handle.uid() != Uid { slot + 1uLL }) {
-					return { nullptr, false };
-				}
-				return { std::addressof(units[slot]), true };
-			}
-		};
 
 		void runConfig(const u32 records_, const u16 shards_, const bool hot_) {
 			const auto fx = Fixture {};
@@ -198,11 +247,12 @@ namespace Performance {
 			auto addT = Timer {};
 			auto combineT = Timer {};
 			auto foldT = Timer {};
-			u64 bytes = 0u;
-			u64 acc = 0u;
+			auto bytes = u64 { 0u };
+			auto acc = u64 { 0u };
 
 			for (u32 rep = 0u; rep <= reps; ++rep) {
-				const auto timed = rep != 0u;	// rep 0 is the warm-up
+				const auto timed = rep != 0u; // rep 0 is the warm-up
+				/**/
 				// applied: send (with the member-pointer lookup per send)
 				sendAll(fx, buffers, to, applied, true, timed ? &send : nullptr);
 				buffers.drain(
@@ -214,14 +264,15 @@ namespace Performance {
 							total += bytesOfShard.size();
 							forEachRecord(
 								bytesOfShard,
-								[&](ref<RecordHeader> h_, std::span<std::byte>) { pointers.push_back(std::addressof(h_)); }
+								[&](const ref<RecordHeader> h_, const std::span<std::byte>) { pointers.push_back(std::addressof(h_)); }
 							);
 						}
 						bytes = total;
 
+						/**/
 						// std::sort alone, same key order, on the arrival order (untimed copy)
 						auto copy = pointers;
-						Timer s;
+						auto s = Timer {};
 						s.begin();
 						std::ranges::sort(copy, before);
 						s.end();
@@ -230,18 +281,18 @@ namespace Performance {
 						}
 						acc += reinterpret_cast<u64>(copy.front());
 
-						Timer b;
+						auto b = Timer {};
 						b.begin();
 						auto result = bucket(fx.table, shards_);
 						b.end();
-						Timer a;
+						auto a = Timer {};
 						a.begin();
 						auto counters = ApplyCounters {};
 						applyRecords(
 							fx.table,
 							result.applied,
-							[&](Target subject_, ref<const MessageInfo>, u16) { return world.resolve(subject_); },
-							[](Target, ptr<const void>) {},
+							[&](const Target subject_, const ref<const MessageInfo>, const u16) { return world.resolve(subject_); },
+							[](const Target, const ComponentTag) {},
 							counters
 						);
 						a.end();
@@ -253,11 +304,12 @@ namespace Performance {
 					}
 				);
 
+				/**/
 				// consumed bucket+gather: bucket over consumed records only (send untimed)
 				sendAll(fx, consumedBuffers, to, fx.damage, false, nullptr);
 				consumedBuffers.drain(
 					[&](const std::span<const std::span<std::byte>> shards_) {
-						Timer g;
+						auto g = Timer {};
 						g.begin();
 						auto result = bucket(fx.table, shards_);
 						g.end();
@@ -268,31 +320,32 @@ namespace Performance {
 					}
 				);
 
+				/**/
 				// accumulator: add, combine, fold
 				{
 					auto senders = Vector<Sender> {};
 					for (u32 s = 0u; s < 64u; ++s) {
 						senders.push_back(Sender { senderKey(1uLL + s) });
 					}
-					Timer a;
+					auto a = Timer {};
 					a.begin();
 					for (auto i = 0uz; i < to.size(); ++i) {
 						const auto v = static_cast<s32>(i & 15uz);
 						accs[i % shards_].add(senders[i & 63uz], to[i], fx.heal, std::as_bytes(std::span { &v, 1uz }));
 					}
 					a.end();
-					Timer c;
+					auto c = Timer {};
 					c.begin();
 					const auto set = combineShards(fx.table, accs);
 					c.end();
-					Timer f;
+					auto f = Timer {};
 					auto counters = ApplyCounters {};
 					f.begin();
 					foldCombined(
 						fx.table,
 						set,
-						[&](Target subject_, ref<const MessageInfo>, u16) { return world.resolve(subject_); },
-						[](Target, ptr<const void>) {},
+						[&](const Target subject_, const ref<const MessageInfo>, const u16) { return world.resolve(subject_); },
+						[](const Target, const ComponentTag) {},
 						counters
 					);
 					f.end();
@@ -319,14 +372,13 @@ namespace Performance {
 			report("bytes per record", records_, shards_, spread, static_cast<double>(bytes) / records_, "bytes");
 		}
 	}
+}
 
-	TEST(ReactorRecordBenchmark, DISABLED_RecordPath) {
-		for (const auto records : { 10'000u, 1'000'000u }) {
-			for (const auto shards : { u16 { 1u }, u16 { 8u } }) {
-				for (const auto hot : { false, true }) {
-					runConfig(records, shards, hot);
-				}
-			}
-		}
+/**/
+
+namespace {
+	/** Sender key from a numeric uid; any fixed location. */
+	[[nodiscard]] Target senderKey(const u64 uid_) noexcept {
+		return Target { Handle::make(Uid { uid_ }, Location::make(DomainId { 1u }, SlotIndex { 1u })) };
 	}
 }

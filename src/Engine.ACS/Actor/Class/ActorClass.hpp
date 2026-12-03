@@ -26,7 +26,7 @@ namespace hg {
 	 * `tag` identifies the exact type; `meta` is the nearest meta class (the type's own, or its closest base's).
 	 */
 	struct ArchetypeEntryType {
-		ptr<const void> tag;
+		engine::acs::ComponentTag tag;
 		ptr<const MetaClass> meta;
 	};
 

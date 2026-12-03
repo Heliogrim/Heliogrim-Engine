@@ -9,10 +9,7 @@ using namespace hg::engine::acs;
 using namespace hg;
 
 namespace {
-	/** Sender key from a numeric uid; any fixed location. */
-	[[nodiscard]] Target senderKey(const u64 uid_) noexcept {
-		return Target { Handle::make(Uid { uid_ }, Location::make(DomainId { 1u }, SlotIndex { 1u })) };
-	}
+	[[nodiscard]] Target senderKey(const u64 uid_) noexcept;
 }
 
 namespace Acs {
@@ -46,67 +43,69 @@ namespace Acs {
 		};
 
 		struct World {
-			Vector<Vitals> components;
-			Vector<Uid> live;
-
-			explicit World(u32 slots_) :
+		public:
+			explicit World(const u32 slots_) :
 				components(slots_, Vitals { 0, 100, 7, 0.f }),
 				live(slots_, Uid { 1uLL }) {}
 
-			[[nodiscard]] ResolvedComponent resolve(Target subject_) {
+		public:
+			Vector<Vitals> components;
+			Vector<Uid> live;
+
+		public:
+			[[nodiscard]] ResolvedComponent resolve(const Target subject_) {
 				const auto slot = static_cast<u32>(subject_.handle.slot());
 				if (slot >= live.size() || live[slot] != subject_.handle.uid()) {
 					return { nullptr, false };
 				}
+
 				return { std::addressof(components[slot]), true };
 			}
 		};
 
-		[[nodiscard]] Target target(u64 uid_, u32 slot_) {
-			return Target { Handle::make(Uid { uid_ }, Location::make(DomainId { 1u }, SlotIndex { slot_ })) };
-		}
-
 		struct Fixture {
-			MessageTable table;
-			MessageId heal;
-			MessageId lowest;
-			MessageId health;
-
+		public:
 			Fixture() {
 				heal = *table.registerAccumulator<&Vitals::incomingHeal, Sum>();
 				lowest = *table.registerAccumulator<&Vitals::lowest, Min>();
 				health = *table.registerAccumulator<&Vitals::health, Max>();
 			}
+
+		public:
+			MessageTable table;
+			MessageId heal;
+			MessageId lowest;
+			MessageId health;
 		};
 
-		void add(ref<AccumulatorWriter> w_, ref<Sender> s_, Target to_, MessageId id_, s32 v_) {
-			std::byte bytes[4];
-			std::memcpy(bytes, &v_, 4uz);
-			w_.add(s_, to_, id_, bytes);
-		}
+		[[nodiscard]] Target target(const u64 uid_, const u32 slot_);
+
+		void add(ref<AccumulatorWriter> w_, ref<Sender> s_, const Target to_, const MessageId id_, const s32 v_);
 
 		template <typename R_>
-		void addRec(ref<AccumulatorWriter> w_, ref<Sender> s_, Target to_, MessageId id_, const R_& v_) {
-			w_.add(s_, to_, id_, std::as_bytes(std::span { &v_, 1uz }));
-		}
+		void addRec(ref<AccumulatorWriter> w_, ref<Sender> s_, const Target to_, const MessageId id_, ref<const R_> v_);
 
-		[[nodiscard]] LastHit hit(u64 time_, s32 amount_) {
-			return LastHit { time_, target(1uLL, 0u), amount_ };
-		}
+		[[nodiscard]] LastHit hit(const u64 time_, const s32 amount_);
 
-		void foldTable(ref<const MessageTable> table_, ref<World> world_, ref<const CombinedSet> set_, ref<ApplyCounters> c_, u32& touched_) {
-			foldCombined(
-				table_,
-				set_,
-				[&](Target subject_, ref<const MessageInfo>, u16) { return world_.resolve(subject_); },
-				[&](Target, ptr<const void>) { ++touched_; },
-				c_
-			);
-		}
+		void foldTable(
+			ref<const MessageTable> table_,
+			ref<World> world_,
+			ref<const CombinedSet> set_,
+			ref<ApplyCounters> c_,
+			ref<u32> touched_
+		);
 
-		void fold(ref<const Fixture> fx_, ref<World> world_, ref<const CombinedSet> set_, ref<ApplyCounters> c_, u32& touched_) {
-			foldTable(fx_.table, world_, set_, c_, touched_);
-		}
+		void fold(
+			ref<const Fixture> fx_,
+			ref<World> world_,
+			ref<const CombinedSet> set_,
+			ref<ApplyCounters> c_,
+			ref<u32> touched_
+		);
+
+		/** Runs the hits through `shards_` writers (assignment[i] = shard of hit i) and folds into slot 1. */
+		template <typename Op_>
+		[[nodiscard]] LastHit runBy(const std::initializer_list<std::tuple<u32, u64, u64, s32>> hits_, ref<const LastHit> initial_);
 	}
 
 	TEST(Accumulator, OneOperationPerField) {
@@ -240,39 +239,10 @@ namespace Acs {
 			table,
 			set,
 			[&](Target, ref<const MessageInfo>, u16) { return ResolvedComponent { std::addressof(winds[0]), true }; },
-			[](Target, ptr<const void>) {},
+			[](Target, ComponentTag) {},
 			counters
 		);
 		EXPECT_EQ(winds[0].drift, (math::vec3 { 111.f, 22.f, 33.f }));
-	}
-
-	namespace {
-		/** Runs the hits through `shards_` writers (assignment[i] = shard of hit i) and folds into slot 1. */
-		template <typename Op_>
-		[[nodiscard]] LastHit runBy(
-			const std::initializer_list<std::tuple<u32, u64, u64, s32>> hits_,
-			const LastHit initial_
-		) {
-			auto table = MessageTable {};
-			const auto id = *table.registerAccumulator<&Vitals::lastHit, Op_>();
-			auto shards = Vector<AccumulatorWriter> {};
-			for (auto i = 0; i < 3; ++i) {
-				shards.emplace_back(table);
-			}
-			auto counters = std::map<std::pair<u32, u64>, u32> {};
-			for (const auto& [shard, source, time, amount] : hits_) {
-				auto s = Sender { senderKey(source) };
-				s.counter = counters[{ shard, source }]++;
-				addRec(shards[shard], s, target(1uLL, 1u), id, hit(time, amount));
-			}
-			const auto set = combineShards(table, shards);
-			auto world = World { 4u };
-			world.components[1].lastHit = initial_;
-			auto c = ApplyCounters {};
-			auto touched = 0u;
-			foldTable(table, world, set, c, touched);
-			return world.components[1].lastHit;
-		}
 	}
 
 	TEST(Accumulator, MaxByKeepsLargestKey) {
@@ -311,7 +281,7 @@ namespace Acs {
 				table,
 				set,
 				[&](Target, ref<const MessageInfo>, u16) { return ResolvedComponent { std::addressof(holders[0]), true }; },
-				[](Target, ptr<const void>) {},
+				[](Target, ComponentTag) {},
 				counters
 			);
 			EXPECT_EQ(holders[0].rec.tag, 8uLL);
@@ -358,5 +328,86 @@ namespace Acs {
 		EXPECT_EQ(world.components[1].incomingHeal, 110);
 		EXPECT_EQ(world.components[1].lastHit.time, 8uLL);
 		EXPECT_EQ(world.components[1].lastHit.amount, 2);
+	}
+
+	/**/
+
+	namespace {
+		Target target(const u64 uid_, const u32 slot_) {
+			return Target { Handle::make(Uid { uid_ }, Location::make(DomainId { 1u }, SlotIndex { slot_ })) };
+		}
+
+		void add(ref<AccumulatorWriter> w_, ref<Sender> s_, const Target to_, const MessageId id_, const s32 v_) {
+			std::byte bytes[4];
+			std::memcpy(bytes, &v_, 4uz);
+			w_.add(s_, to_, id_, bytes);
+		}
+
+		template <typename R_>
+		void addRec(ref<AccumulatorWriter> w_, ref<Sender> s_, const Target to_, const MessageId id_, ref<const R_> v_) {
+			w_.add(s_, to_, id_, std::as_bytes(std::span { &v_, 1uz }));
+		}
+
+		LastHit hit(const u64 time_, const s32 amount_) {
+			return LastHit { time_, target(1uLL, 0u), amount_ };
+		}
+
+		void foldTable(
+			ref<const MessageTable> table_,
+			ref<World> world_,
+			ref<const CombinedSet> set_,
+			ref<ApplyCounters> c_,
+			ref<u32> touched_
+		) {
+			foldCombined(
+				table_,
+				set_,
+				[&](const Target subject_, ref<const MessageInfo>, u16) { return world_.resolve(subject_); },
+				[&](Target, ComponentTag) { ++touched_; },
+				c_
+			);
+		}
+
+		void fold(
+			ref<const Fixture> fx_,
+			ref<World> world_,
+			ref<const CombinedSet> set_,
+			ref<ApplyCounters> c_,
+			ref<u32> touched_
+		) {
+			foldTable(fx_.table, world_, set_, c_, touched_);
+		}
+
+		template <typename Op_>
+		LastHit runBy(const std::initializer_list<std::tuple<u32, u64, u64, s32>> hits_, ref<const LastHit> initial_) {
+			auto table = MessageTable {};
+			const auto id = *table.registerAccumulator<&Vitals::lastHit, Op_>();
+			auto shards = Vector<AccumulatorWriter> {};
+			for (auto i = 0; i < 3; ++i) {
+				shards.emplace_back(table);
+			}
+			// shortcut: key packs the shard into the low 2 bits (3 shards), sources stay below 2^62.
+			auto counters = DenseMap<u64, u32> {};
+			for (const auto& [shard, source, time, amount] : hits_) {
+				auto s = Sender { senderKey(source) };
+				s.counter = counters[(source << 2uLL) | shard]++;
+				addRec(shards[shard], s, target(1uLL, 1u), id, hit(time, amount));
+			}
+			const auto set = combineShards(table, shards);
+			auto world = World { 4u };
+			world.components[1].lastHit = initial_;
+			auto c = ApplyCounters {};
+			auto touched = 0u;
+			foldTable(table, world, set, c, touched);
+			return world.components[1].lastHit;
+		}
+	}
+}
+
+/**/
+
+namespace {
+	Target senderKey(const u64 uid_) noexcept {
+		return Target { Handle::make(Uid { uid_ }, Location::make(DomainId { 1u }, SlotIndex { 1u })) };
 	}
 }

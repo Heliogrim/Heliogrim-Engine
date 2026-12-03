@@ -117,7 +117,7 @@ namespace hg::engine::acs {
 			[]<u32... Entries_>(std::integer_sequence<u32, Entries_...>) {
 				return Array<ArchetypeEntryType, info::entry_count> {
 					ArchetypeEntryType {
-						&engine::acs::detail::type_tag<slot_type_t<info, info::slot_of(Entries_)>>,
+						engine::acs::ComponentTag::of<slot_type_t<info, info::slot_of(Entries_)>>(),
 						static_cast<ptr<const MetaClass>>(slot_type_t<info, info::slot_of(Entries_)>::getStaticMetaClass())
 					}...
 				};
