@@ -78,7 +78,7 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 			if (message == unresolvedMessage) {
 				const auto found = registry_.messages().find(emit.member);
 				if (not found) {
-					errors.push_back({ Kind::eUnknownMessage, { idOf(i) }, emit.member.tag });
+					errors.push_back({ Kind::eUnknownMessage, { idOf(i) }, (emit.member.component.anchor != nullptr ? emit.member.component.get() : emit.member.message.get()) });
 					continue;
 				}
 				message = *found;
@@ -139,12 +139,16 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 	};
 
 	// Resources, in first-seen order.
-	auto resourceIndex = DenseMap<ptr<const void>, u32> {};
+	auto componentIndex = DenseMap<ComponentTag, u32> {};
+	auto messageIndex = DenseMap<MessageTag, u32> {};
 	auto resources = Vector<std::pair<ptr<const void>, Resource>> {};
-	const auto resourceOf = [&](const ptr<const void> tag_) -> ref<Resource> {
-		const auto [it, fresh] = resourceIndex.emplace(tag_, static_cast<u32>(resources.size()));
+	const auto resourceOf = [&](const auto tag_) -> ref<Resource> {
+		auto& index = [&]() -> auto& {
+			if constexpr (std::same_as<decltype(tag_), const ComponentTag>) { return componentIndex; } else { return messageIndex; }
+		}();
+		const auto [it, fresh] = index.emplace(tag_, static_cast<u32>(resources.size()));
 		if (fresh) {
-			resources.emplace_back(tag_, Resource {});
+			resources.emplace_back(tag_.get(), Resource {});
 		}
 		return resources[it->second].second;
 	};
@@ -153,7 +157,7 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 			if (param.kind == ParamKind::eSelf) {
 				continue;
 			}
-			auto& resource = resourceOf(param.type);
+			auto& resource = param.kind == ParamKind::eInbox ? resourceOf(param.message) : resourceOf(param.component);
 			pushUnique(param.isMutable ? resource.writers : resource.readers, i);
 		}
 		for (const auto tag : decls[i].wakeOn) {
@@ -255,7 +259,7 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 		auto out = Vector<MessageId> {};
 		for (const auto& param : decls[index_].params) {
 			if (param.kind == ParamKind::eInbox) {
-				if (const auto found = registry_.messages().find(MemberKey { param.type })) {
+				if (const auto found = registry_.messages().find(MemberKey { .message = param.message })) {
 					out.push_back(*found);
 				}
 			}
@@ -372,8 +376,8 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 	}
 
 	// Per shape: tag -> offsets in ordinal order. Lookup only; every iteration below is over vectors.
-	auto shapeTags = Vector<DenseMap<ptr<const void>, Vector<u32>>>(shapes_.size());
-	auto knownTags = DenseSet<ptr<const void>> {};
+	auto shapeTags = Vector<DenseMap<ComponentTag, Vector<u32>>>(shapes_.size());
+	auto knownTags = DenseSet<ComponentTag> {};
 	for (size_t s = 0uz; s < shapes_.size(); ++s) {
 		for (const auto& entry : shapes_[s].entries) {
 			auto& offsets = shapeTags[s][entry.tag];
@@ -383,7 +387,7 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 			knownTags.insert(entry.tag);
 		}
 	}
-	const auto isFlag = [&](const ptr<const void> tag_) { return std::ranges::contains(registry_.flags(), tag_); };
+	const auto isFlag = [&](const FlagTag tag_) { return std::ranges::contains(registry_.flags(), tag_); };
 
 	// shortcut: reactors x shapes with a linear scan of the params, fine for hundreds of each; index by tag when shapes reach thousands.
 	tables.requireFlags.reserve(count);
@@ -393,13 +397,13 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 		const auto index = sorted[position];
 		const auto& decl = decls[index];
 
-		const auto flagsOf = [&](const Vector<ptr<const void>>& tags_, ref<Vector<IdRange>> into_) {
+		const auto flagsOf = [&](const Vector<GateTag>& tags_, ref<Vector<IdRange>> into_) {
 			const auto begin = static_cast<u32>(tables.flagList.size());
 			for (const auto tag : tags_) {
-				if (isFlag(tag)) {
-					tables.flagList.push_back(tag);
-				} else if (not knownTags.contains(tag)) {
-					errors.push_back({ Kind::eUnknownTag, { idOf(index) }, tag });
+				if (isFlag(tag.flag)) {
+					tables.flagList.push_back(tag.flag);
+				} else if (not knownTags.contains(tag.component)) {
+					errors.push_back({ Kind::eUnknownTag, { idOf(index) }, tag.component.get() });
 				}
 			}
 			into_.push_back({ begin, static_cast<u32>(tables.flagList.size()) - begin });
@@ -409,12 +413,12 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 
 		for (size_t s = 0uz; s < shapes_.size(); ++s) {
 			const auto& tags = shapeTags[s];
-			const auto has = [&](const ptr<const void> tag_) { return tags.contains(tag_); };
+			const auto has = [&](const ComponentTag tag_) { return tags.contains(tag_); };
 			auto match = true;
 			for (const auto& param : decl.params) {
 				switch (param.kind) {
 					case ParamKind::eComponent:
-					case ParamKind::eEach: match = match && has(param.type); break;
+					case ParamKind::eEach: match = match && has(param.component); break;
 					case ParamKind::eInbox: match = match && has(param.component); break;
 					case ParamKind::eSelf: break;
 				}
@@ -423,10 +427,10 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 				match = match && has(tag);
 			}
 			for (const auto tag : decl.require) {
-				match = match && (isFlag(tag) || has(tag));
+				match = match && (isFlag(tag.flag) || has(tag.component));
 			}
 			for (const auto tag : decl.exclude) {
-				match = match && (isFlag(tag) || not has(tag));
+				match = match && (isFlag(tag.flag) || not has(tag.component));
 			}
 			if (not match) {
 				continue;
@@ -435,15 +439,15 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 			const auto slotsBegin = static_cast<u32>(tables.slotList.size());
 			for (const auto& param : decl.params) {
 				if (param.kind == ParamKind::eComponent) {
-					const auto& offsets = tags.find(param.type)->second;
+					const auto& offsets = tags.find(param.component)->second;
 					if (offsets.size() > 1uz) {
-						errors.push_back({ Kind::eAmbiguousComponent, { idOf(index) }, param.type, shapes_[s].shape });
+						errors.push_back({ Kind::eAmbiguousComponent, { idOf(index) }, param.component.get(), shapes_[s].shape });
 						tables.slotList.push_back({ 0u, 0u });
 					} else {
 						tables.slotList.push_back({ offsets.front(), 1u });
 					}
 				} else if (param.kind == ParamKind::eEach) {
-					const auto& offsets = tags.find(param.type)->second;
+					const auto& offsets = tags.find(param.component)->second;
 					::hg::assertrt(offsets.size() <= 0xffffuz);
 					tables.slotList.push_back({ static_cast<u32>(tables.offsetList.size()), static_cast<u16>(offsets.size()) });
 					tables.offsetList.insert(tables.offsetList.end(), offsets.begin(), offsets.end());

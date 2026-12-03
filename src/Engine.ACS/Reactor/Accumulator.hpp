@@ -14,14 +14,17 @@ import Engine.Common;
 
 namespace hg::engine::acs {
 	struct AccumulatorKey {
+	public:
+		[[nodiscard]] bool operator==(const AccumulatorKey&) const noexcept = default;
+
+	public:
 		Target subject;
 		MessageId field;
 		u16 component;
-
-		[[nodiscard]] bool operator==(const AccumulatorKey&) const noexcept = default;
 	};
 
 	struct AccumulatorKeyHash {
+	public:
 		[[nodiscard]] u64 operator()(const AccumulatorKey& key_) const noexcept;
 	};
 
@@ -41,41 +44,44 @@ namespace hg::engine::acs {
 	 * One per shard; combines as it goes [32]. Sum, Min and Max ignore the sender's source and counter; MaxBy and MinBy store them with the record.
 	 */
 	class AccumulatorWriter {
+	private:
+		friend CombinedSet combineShards(ref<const MessageTable>, std::span<AccumulatorWriter>);
+
 	public:
 		explicit AccumulatorWriter(ref<const MessageTable> table_);
 
+	public:
 		void add(
 			ref<Sender> sender_,
 			const Target subject_,
-			MessageId field_,
-			std::span<const std::byte> value_,
-			u16 component_ = 0u
+			const MessageId field_,
+			const std::span<const std::byte> value_,
+			const u16 component_ = 0u
 		);
 
 		/** Distinct (subject, field, component) triples. */
 		[[nodiscard]] u32 size() const noexcept;
 
 	private:
-		friend CombinedSet combineShards(ref<const MessageTable>, std::span<AccumulatorWriter>);
-
-		[[nodiscard]] std::span<const Combined> entries() const noexcept;
-
-		[[nodiscard]] std::span<const std::byte> values() const noexcept;
-
-		void clear() noexcept;
-
 		ptr<const MessageTable> _table;
 		Vector<Combined> _entries;
 		Vector<std::byte> _values;
 		DenseMap<AccumulatorKey, u32, AccumulatorKeyHash> _index;
 		/** Partial of the value being added, for MaxBy and MinBy. */
 		Vector<std::byte> _scratch;
+
+	private:
+		[[nodiscard]] std::span<const Combined> entries() const noexcept;
+
+		[[nodiscard]] std::span<const std::byte> values() const noexcept;
+
+		void clear() noexcept;
 	};
 
 	/**
 	 * Barrier: combines the shards' partial values, clears the writers.
 	 */
-	[[nodiscard]] CombinedSet combineShards(ref<const MessageTable> table_, std::span<AccumulatorWriter> shards_);
+	[[nodiscard]] CombinedSet combineShards(ref<const MessageTable> table_, const std::span<AccumulatorWriter> shards_);
 
 	/**
 	 * Folds each combined value into its field; drops count in staleSubject / unanswered, folds in `folded`.
@@ -84,7 +90,7 @@ namespace hg::engine::acs {
 		ref<const MessageTable> table_,
 		ref<const CombinedSet> set_,
 		const ComponentResolver resolve_,
-		FnRef<void(Target, ptr<const void>)> touched_,
+		const FnRef<void(Target subject_, ComponentTag component_)> touched_,
 		ref<ApplyCounters> counters_
 	);
 

@@ -53,7 +53,7 @@ namespace hg::engine::acs {
 		DenseMap<MessageId, IdRange> consumers;
 		Vector<ReactorId> watcherList;
 		/** Component tag -> wakeOn reactors, in linear order. */
-		DenseMap<ptr<const void>, IdRange> watchers;
+		DenseMap<ComponentTag, IdRange> watchers;
 		/** Longest path of the flow graph without feedback edges, plus 1 [24]. */
 		u16 microCycleBound = 1u;
 		/** Only then can the runtime cap be hit [24]. */
@@ -70,12 +70,12 @@ namespace hg::engine::acs {
 		Vector<u32> shapeBindingList;
 		/** Per row: the runtime flags the runner looks up [40], ranges into flagList. */
 		Vector<IdRange> requireFlags, excludeFlags;
-		Vector<ptr<const void>> flagList;
+		Vector<FlagTag> flagList;
 	};
 
 	/** Offset from the slot base; ordinal counts entries of one tag. */
 	struct ShapeEntry {
-		ptr<const void> tag;
+		ComponentTag tag;
 		u32 offset;
 		u16 ordinal;
 	};

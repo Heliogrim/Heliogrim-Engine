@@ -41,6 +41,7 @@ namespace {
 			_engine.reset();
 		}
 
+	protected:
 		uptr<HeliogrimApi::test_engine::SpawnEngine> _engine;
 		DomainId _domain {};
 		MessageTable _table;
@@ -48,6 +49,7 @@ namespace {
 		AccumulatorWriter _accumulator { _table };
 		SendCounters _counters {};
 
+	protected:
 		[[nodiscard]] ref<Registry> registry() const noexcept {
 			return *engine::ActorModule::get()->getRegistry();
 		}
@@ -66,14 +68,15 @@ namespace {
 			return actor;
 		}
 
-		[[nodiscard]] static ref<Vitals> vitalsOf(ptr<Actor> actor_) {
+		[[nodiscard]] static ref<Vitals> vitalsOf(const ptr<Actor> actor_) {
 			if (actor_->getArchetype() == nullptr) {
 				return static_cast<ref<Vitals>>(*actor_->getComponents().begin().operator*());
 			}
+
 			return static_cast<ptr<ShieldedActor>>(actor_)->get<"vitals">();
 		}
 
-		[[nodiscard]] static ref<Vitals> plainVitalsOf(ptr<Actor> actor_) {
+		[[nodiscard]] static ref<Vitals> plainVitalsOf(const ptr<Actor> actor_) {
 			return static_cast<ptr<PlainActor>>(actor_)->get<"vitals">();
 		}
 
@@ -89,10 +92,10 @@ namespace {
 				_table,
 				_buffers,
 				std::span<AccumulatorWriter> { &_accumulator, 1uz },
-				[this](Target subject_, ref<const MessageInfo> info_, u16 component_) {
+				[this](const Target subject_, ref<const MessageInfo> info_, const u16 component_) {
 					return resolveTarget(registry(), subject_, info_, component_);
 				},
-				[](Target, ptr<const void>) {}
+				[](Target, ComponentTag) {}
 			);
 		}
 	};

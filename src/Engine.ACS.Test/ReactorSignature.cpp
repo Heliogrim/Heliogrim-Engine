@@ -52,30 +52,27 @@ namespace Acs {
 		static_assert(A::params.size() == 2);
 		EXPECT_EQ(A::params[0].kind, ParamKind::eInbox);
 		EXPECT_TRUE(A::params[0].isMutable);
-		EXPECT_EQ(A::params[0].type, std::addressof(acs::detail::type_tag<Vitals::Damage>));
-		EXPECT_EQ(A::params[0].component, std::addressof(acs::detail::type_tag<Vitals>));
+		EXPECT_EQ(A::params[0].message, acs::MessageTag::of<Vitals::Damage>());
+		EXPECT_EQ(A::params[0].component, acs::ComponentTag::of<Vitals>());
 		EXPECT_EQ(A::params[1].kind, ParamKind::eComponent);
-		EXPECT_EQ(A::params[1].component, nullptr);
-		EXPECT_EQ(A::params[1].type, std::addressof(acs::detail::type_tag<Shield>));
+		EXPECT_EQ(A::params[1].component, acs::ComponentTag::of<Shield>());
 		EXPECT_TRUE(A::params[1].isMutable);
-		EXPECT_EQ(A::params[1].type, std::addressof(acs::detail::type_tag<Shield>));
+		EXPECT_EQ(A::params[1].component, acs::ComponentTag::of<Shield>());
 
 		using B = ReactorSignature<decltype(&checkDeath)>;
 		static_assert(B::params.size() == 2);
 		EXPECT_EQ(B::params[0].kind, ParamKind::eComponent);
 		EXPECT_FALSE(B::params[0].isMutable);
-		EXPECT_EQ(B::params[0].type, std::addressof(acs::detail::type_tag<Vitals>));
+		EXPECT_EQ(B::params[0].component, acs::ComponentTag::of<Vitals>());
 		EXPECT_EQ(B::params[1].kind, ParamKind::eSelf);
-		EXPECT_EQ(B::params[1].type, nullptr);
-		EXPECT_EQ(B::params[1].component, nullptr);
+		EXPECT_EQ(B::params[1].component, acs::ComponentTag {});
 		EXPECT_FALSE(B::params[1].isMutable);
-		EXPECT_EQ(B::params[0].component, nullptr);
 
 		using C = ReactorSignature<decltype(&spin)>;
 		static_assert(C::params.size() == 2);
 		EXPECT_EQ(C::params[0].kind, ParamKind::eEach);
 		EXPECT_TRUE(C::params[0].isMutable);
-		EXPECT_EQ(C::params[0].type, std::addressof(acs::detail::type_tag<Wheel>));
+		EXPECT_EQ(C::params[0].component, acs::ComponentTag::of<Wheel>());
 		EXPECT_EQ(C::params[1].kind, ParamKind::eComponent);
 		EXPECT_FALSE(C::params[1].isMutable);
 		EXPECT_EQ(C::invoke, nullptr);

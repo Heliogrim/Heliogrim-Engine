@@ -49,9 +49,9 @@ namespace hg::engine::acs {
 	 */
 	void applyRecords(
 		ref<const MessageTable> table_,
-		std::span<const ptr<RecordHeader>> records_,
+		const std::span<const ptr<RecordHeader>> records_,
 		const ComponentResolver resolve_,
-		FnRef<void(Target subject_, ptr<const void> componentTag_)> touched_,
+		const FnRef<void(Target subject_, ComponentTag component_)> touched_,
 		ref<ApplyCounters> counters_
 	);
 
@@ -70,8 +70,8 @@ namespace hg::engine::acs {
 	[[nodiscard]] BarrierResult runApplyBarrier(
 		ref<const MessageTable> table_,
 		ref<ShardBuffers<std::byte>> records_,
-		std::span<AccumulatorWriter> accumulators_,
+		const std::span<AccumulatorWriter> accumulators_,
 		const ComponentResolver resolve_,
-		FnRef<void(Target, ptr<const void>)> touched_
+		const FnRef<void(Target subject_, ComponentTag component_)> touched_
 	);
 }

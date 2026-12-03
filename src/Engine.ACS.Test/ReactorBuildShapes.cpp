@@ -55,7 +55,7 @@ namespace Acs {
 		int carId, soldierId, crateId;
 
 		template <typename T_>
-		constexpr ptr<const void> tag = ::hg::engine::acs::detail::tag_of<T_>;
+		constexpr auto tag = ::hg::engine::acs::ComponentTag::of<T_>();
 
 		const auto carEntries = std::array {
 			ShapeEntry { tag<Engine>, 0u, 0u },
@@ -147,7 +147,7 @@ namespace Acs {
 		EXPECT_EQ(error.kind, Kind::eAmbiguousComponent);
 		EXPECT_EQ(error.reactors, std::vector<ReactorId> { ReactorId { 0u } });
 		EXPECT_EQ(error.shape, &carId);
-		EXPECT_EQ(error.what, tag<Wheel>);
+		EXPECT_EQ(error.what, tag<Wheel>.get());
 	}
 
 	TEST(ReactorBuildShapes, FixedTagResolvedPerShape) {
@@ -185,7 +185,7 @@ namespace Acs {
 		EXPECT_EQ(built->bindings.size(), 3uz);
 		const auto range = built->excludeFlags[0];
 		ASSERT_EQ(range.count, 1u);
-		EXPECT_EQ(built->flagList[range.begin], tag<Dead>);
+		EXPECT_EQ(built->flagList[range.begin], ::hg::engine::acs::FlagTag::of<Dead>());
 		EXPECT_EQ(built->requireFlags[0].count, 0u);
 	}
 
@@ -200,7 +200,7 @@ namespace Acs {
 		const auto& error = built.error()[0];
 		EXPECT_EQ(error.kind, Kind::eUnknownTag);
 		EXPECT_EQ(error.reactors, std::vector<ReactorId> { ReactorId { 0u } });
-		EXPECT_EQ(error.what, tag<Typo>);
+		EXPECT_EQ(error.what, ::hg::engine::acs::ComponentTag::of<Typo>().get());
 		EXPECT_EQ(error.shape, nullptr);
 	}
 

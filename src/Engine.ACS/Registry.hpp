@@ -295,7 +295,7 @@ namespace hg::engine::acs {
 		void freeIfEmpty(DomainId domain_);
 
 		void forEachSpan(
-			ptr<const void> tag_,
+			ComponentTag tag_,
 			ptr<const MetaClass> meta_,
 			FnRef<void(std::byte* base_, u32 count_, u32 stride_)> fn_
 		) const;
@@ -383,7 +383,7 @@ namespace hg::engine::acs {
 				meta = Type_::getStaticMetaClass();
 			}
 			forEachSpan(
-				&detail::type_tag<Type_>,
+				ComponentTag::of<Type_>(),
 				meta,
 				[&fn_](std::byte* const base_, const u32 count_, const u32 stride_) {
 					fn_(ComponentSpan<Type_> { base_, count_, stride_ });

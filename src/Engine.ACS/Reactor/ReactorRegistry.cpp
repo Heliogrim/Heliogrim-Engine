@@ -9,18 +9,15 @@ ReactorBuilder::ReactorBuilder(ref<ReactorRegistry> registry_, const size_t inde
 	_registry(std::addressof(registry_)),
 	_index(index_) {}
 
-ref<ReactorDecl> ReactorBuilder::decl() const noexcept {
-	return _registry->_decls[_index];
-}
-
 ref<ReactorBuilder> ReactorBuilder::maxDt(const f32 seconds_) {
-	decl().maxDt = seconds_;
+	decl().maxDt = SomeVal<f32>(seconds_);
 	return *this;
 }
 
 ref<ReactorBuilder> ReactorBuilder::feedback() {
 	if (decl().emits.empty()) {
 		decl().feedbackWithoutEmit = true;
+
 	} else {
 		decl().emits.back().feedback = true;
 	}
@@ -32,16 +29,21 @@ ref<ReactorBuilder> ReactorBuilder::mount(const ReactorStage stages_) {
 	return *this;
 }
 
-ref<ReactorBuilder> ReactorBuilder::emitsResolved(const MessageId message_) {
-	decl().emits.push_back(EmitDecl { message_, false });
-	return *this;
+ref<ReactorDecl> ReactorBuilder::decl() const noexcept {
+	return _registry->_decls[_index];
 }
 
-ref<ReactorBuilder> ReactorBuilder::emitsMember(const MemberKey& key_) {
+ref<ReactorBuilder> ReactorBuilder::emitsMember(ref<const MemberKey> key_) {
 	if (const auto id = _registry->_messages->find(key_)) {
 		return emitsResolved(*id);
 	}
+
 	decl().emits.push_back(EmitDecl { unresolvedMessage, false, key_ });
+	return *this;
+}
+
+ref<ReactorBuilder> ReactorBuilder::emitsResolved(const MessageId message_) {
+	decl().emits.push_back(EmitDecl { message_, false });
 	return *this;
 }
 
@@ -60,7 +62,7 @@ std::span<const OrderPair> ReactorRegistry::orderPairs() const noexcept {
 	return _order;
 }
 
-std::span<const ptr<const void>> ReactorRegistry::flags() const noexcept {
+std::span<const FlagTag> ReactorRegistry::flags() const noexcept {
 	return _flags;
 }
 

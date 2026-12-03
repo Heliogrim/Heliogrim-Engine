@@ -6,7 +6,8 @@ using namespace hg::engine::acs;
 using namespace hg;
 
 u64 MemberKeyHash::operator()(const MemberKey& key_) const noexcept {
-	auto hash = 14695981039346656037uLL ^ reinterpret_cast<std::uintptr_t>(key_.tag);
+	auto hash = 14695981039346656037uLL ^ reinterpret_cast<std::uintptr_t>(key_.component.get()) * 31uLL +
+		reinterpret_cast<std::uintptr_t>(key_.message.get());
 	for (const auto byte : key_.bytes) {
 		hash = (hash ^ static_cast<u64>(byte)) * 1099511628211uLL;
 	}

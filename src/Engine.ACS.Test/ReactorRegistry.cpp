@@ -65,7 +65,7 @@ namespace Acs {
 		EXPECT_EQ(decls[0].params[0].kind, ParamKind::eInbox);
 		EXPECT_EQ(decls[0].params[1].kind, ParamKind::eComponent);
 		ASSERT_EQ(decls[1].wakeOn.size(), 1uz);
-		EXPECT_EQ(decls[1].wakeOn[0], std::addressof(acs::detail::type_tag<Vitals>));
+		EXPECT_EQ(decls[1].wakeOn[0], acs::ComponentTag::of<Vitals>());
 		EXPECT_EQ(decls[1].emits.size(), 1uz);
 		EXPECT_FALSE(decls[1].emits[0].feedback);
 		EXPECT_EQ(decls[2].require.size(), 1uz);
@@ -108,7 +108,7 @@ namespace Acs {
 		auto registry = ReactorRegistry { table };
 		registry.registerReactor(&checkDeath).emits(&Shield::points);
 		const auto& emit = registry.decls()[0].emits[0];
-		EXPECT_NE(emit.member.tag, nullptr);
+		EXPECT_TRUE(emit.member.component.anchor != nullptr or emit.member.message.anchor != nullptr);
 		EXPECT_EQ(emit.member, MessageTable::keyOf(&Shield::points));
 	}
 

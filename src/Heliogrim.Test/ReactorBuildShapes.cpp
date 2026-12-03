@@ -22,8 +22,8 @@ TEST(ReactorBuildShapes, DescribeRealClass) {
 	for (auto i = 0uz; i < entries.size(); ++i) {
 		EXPECT_EQ(owned.entries[i].offset, entries[i].offset);
 		EXPECT_EQ(owned.entries[i].tag, types[entries[i].typeIndex].tag);
-		vitals += owned.entries[i].tag == ::hg::engine::acs::detail::tag_of<Vitals>;
-		shield += owned.entries[i].tag == ::hg::engine::acs::detail::tag_of<Shield>;
+		vitals += owned.entries[i].tag == ::hg::engine::acs::ComponentTag::of<Vitals>();
+		shield += owned.entries[i].tag == ::hg::engine::acs::ComponentTag::of<Shield>();
 	}
 	EXPECT_EQ(vitals, 1uz);
 	EXPECT_EQ(shield, 1uz);

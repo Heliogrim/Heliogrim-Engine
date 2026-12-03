@@ -8,16 +8,10 @@ using namespace hg;
 
 namespace {
 	/** Each value starts 8-byte aligned. */
-	[[nodiscard]] u32 slotSize(const u32 payload_) noexcept {
-		return ::hg::engine::acs::detail::align_up(payload_, 8u);
-	}
-
+	[[nodiscard]] u32 slotSize(const u32 payload_) noexcept;
+	/** Reserves an 8-byte aligned slot at the end; returns its offset. */
 	/** Appends the value, or combines it into the one at the offset; returns the value's offset. */
-	u32 append(Vector<std::byte>& values_, const u32 size_) {
-		const auto offset = static_cast<u32>(values_.size());
-		values_.resize(offset + slotSize(size_));
-		return offset;
-	}
+	u32 append(ref<Vector<std::byte>> values_, const u32 size_);
 }
 
 u64 AccumulatorKeyHash::operator()(const AccumulatorKey& key_) const noexcept {
@@ -92,7 +86,7 @@ void AccumulatorWriter::clear() noexcept {
 	_index.clear();
 }
 
-CombinedSet hg::engine::acs::combineShards(ref<const MessageTable> table_, std::span<AccumulatorWriter> shards_) {
+CombinedSet hg::engine::acs::combineShards(ref<const MessageTable> table_, const std::span<AccumulatorWriter> shards_) {
 	auto set = CombinedSet {};
 	auto index = DenseMap<AccumulatorKey, u32, AccumulatorKeyHash> {};
 
@@ -105,6 +99,7 @@ CombinedSet hg::engine::acs::combineShards(ref<const MessageTable> table_, std::
 				info.combine(set.values.data() + it->second, from);
 				continue;
 			}
+
 			const auto offset = append(set.values, info.partialSize);
 			std::memcpy(set.values.data() + offset, from, info.partialSize);
 			index.emplace(entry.key, offset);
@@ -121,12 +116,15 @@ CombinedSet hg::engine::acs::combineShards(ref<const MessageTable> table_, std::
 			if (const auto c = l.subject.handle.location().bits <=> r.subject.handle.location().bits; c != 0) {
 				return c < 0;
 			}
+
 			if (l.subject.handle.uid() != r.subject.handle.uid()) {
 				return static_cast<u64>(l.subject.handle.uid()) < static_cast<u64>(r.subject.handle.uid());
 			}
+
 			if (l.field != r.field) {
 				return static_cast<u16>(l.field) < static_cast<u16>(r.field);
 			}
+
 			return l.component < r.component;
 		}
 	);
@@ -136,8 +134,8 @@ CombinedSet hg::engine::acs::combineShards(ref<const MessageTable> table_, std::
 void hg::engine::acs::foldCombined(
 	ref<const MessageTable> table_,
 	ref<const CombinedSet> set_,
-	ComponentResolver resolve_,
-	FnRef<void(Target, ptr<const void>)> touched_,
+	const ComponentResolver resolve_,
+	const FnRef<void(Target subject_, ComponentTag component_)> touched_,
 	ref<ApplyCounters> counters_
 ) {
 	for (const auto& entry : set_.entries) {
@@ -151,5 +149,19 @@ void hg::engine::acs::foldCombined(
 		info.apply(component, set_.values.data() + entry.valueOffset);
 		touched_(entry.key.subject, info.component);
 		++counters_.folded;
+	}
+}
+
+/**/
+
+namespace {
+	u32 slotSize(const u32 payload_) noexcept {
+		return ::hg::engine::acs::detail::align_up(payload_, 8u);
+	}
+
+	u32 append(ref<Vector<std::byte>> values_, const u32 size_) {
+		const auto offset = static_cast<u32>(values_.size());
+		values_.resize(offset + slotSize(size_));
+		return offset;
 	}
 }

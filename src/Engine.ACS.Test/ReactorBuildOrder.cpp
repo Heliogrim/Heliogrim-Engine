@@ -162,7 +162,7 @@ namespace Acs {
 		ASSERT_EQ(error.reactors.size(), 2uz);
 		EXPECT_EQ(error.reactors[0], id(0));
 		EXPECT_EQ(error.reactors[1], id(1));
-		EXPECT_EQ(error.what, std::addressof(acs::detail::type_tag<Mana>));
+		EXPECT_EQ(error.what, acs::ComponentTag::of<Mana>().get());
 	}
 
 	TEST(ReactorBuildOrder, DeclaredOrderResolvesWriters) {
@@ -203,7 +203,7 @@ namespace Acs {
 			ASSERT_EQ(error.reactors.size(), 2uz);
 			EXPECT_EQ(error.reactors[0], id(pairs[i][0]));
 			EXPECT_EQ(error.reactors[1], id(pairs[i][1]));
-			EXPECT_EQ(error.what, std::addressof(acs::detail::type_tag<Vitals>));
+			EXPECT_EQ(error.what, acs::ComponentTag::of<Vitals>().get());
 		}
 	}
 
@@ -300,7 +300,7 @@ namespace Acs {
 		EXPECT_EQ(built.error()[0].kind, Kind::eUnknownMessage);
 		ASSERT_EQ(built.error()[0].reactors.size(), 1uz);
 		EXPECT_EQ(built.error()[0].reactors[0], id(0));
-		EXPECT_EQ(built.error()[0].what, std::addressof(acs::detail::type_tag<Vitals>));
+		EXPECT_EQ(built.error()[0].what, acs::ComponentTag::of<Vitals>().get());
 	}
 
 	TEST(ReactorBuildOrder, FeedbackWithoutEmitStops) {

@@ -19,14 +19,56 @@ namespace hg::engine::acs {
 		u16 arrayIndex;
 	};
 
+	/** Role markers: a tag of one role cannot be passed where another is expected. */
+	struct ComponentRole {};
+
+	struct MessageRole {};
+
+	struct FlagRole {};
+
+	struct OpRole {};
+
+	namespace detail {
+		/** Anchor object per (role, type); its address is the identity, comparable in constant expressions. */
+		template <typename Role_>
+		struct TypeTagAnchor {
+			char unused = 0;
+		};
+
+		template <typename Role_, typename Type_>
+		// Writable on purpose: identical read-only data may be folded by /OPT:ICF (with /Gw), merging two identities.
+		inline TypeTagAnchor<Role_> type_tag {};
+	}
+
+	/** One type of one role, identified by the address of its anchor. Pointer-sized; keys DenseMap and DenseSet. */
+	template <typename Role_>
+	struct TypeTag {
+		ptr<const detail::TypeTagAnchor<Role_>> anchor = nullptr;
+
+		template <typename T_>
+		[[nodiscard]] static constexpr TypeTag of() noexcept {
+			return { std::addressof(detail::type_tag<Role_, std::remove_const_t<T_>>) };
+		}
+
+		/** Role-less address, for diagnostics only. */
+		[[nodiscard]] constexpr ptr<const void> get() const noexcept {
+			return anchor;
+		}
+
+		[[nodiscard]] constexpr bool operator==(const TypeTag&) const noexcept = default;
+	};
+
+	using ComponentTag = TypeTag<ComponentRole>;
+	using MessageTag = TypeTag<MessageRole>;
+	using FlagTag = TypeTag<FlagRole>;
+	using OpTag = TypeTag<OpRole>;
+
+	static_assert(sizeof(ComponentTag) == sizeof(void*));
+
 	namespace detail {
 		[[nodiscard]] constexpr u32 align_up(const u32 value_, const u32 align_) noexcept {
 			return (value_ + align_ - 1u) / align_ * align_;
 		}
-
-		// Address identity per type, comparable in constant expressions.
-		template <typename Type_>
-		inline constexpr char type_tag = 0;
 
 		template <u32 Entries_, u32 Slots_, u32 MaxPath_>
 		struct LayoutTable {
@@ -35,7 +77,7 @@ namespace hg::engine::acs {
 			Array<Array<char, MaxPath_>, Slots_> paths {};
 			Array<u32, Slots_> pathLength {};
 			Array<u32, Slots_> slotFirstEntry {};
-			Array<ptr<const void>, Slots_> slotType {};
+			Array<ComponentTag, Slots_> slotType {};
 
 			// True when two slots share one full path; consumed by a static_assert in LayoutInfo.
 			bool duplicatePath = false;
@@ -119,7 +161,7 @@ namespace hg::engine::acs {
 					for (const char c : Slot_::name.view()) { path[length++] = c; }
 					table_.pathLength[slot] = length;
 					table_.slotFirstEntry[slot] = entryCursor_;
-					table_.slotType[slot] = &type_tag<type>;
+					table_.slotType[slot] = ComponentTag::of<type>();
 				}
 
 				const u32 childSlots = slotCursor_;
@@ -689,3 +731,10 @@ namespace hg::engine::acs {
 		}
 	};
 }
+
+template <typename Role_>
+struct std::hash<hg::engine::acs::TypeTag<Role_>> {
+	[[nodiscard]] size_t operator()(const hg::engine::acs::TypeTag<Role_>& tag_) const noexcept {
+		return std::hash<const void*> {}(tag_.get());
+	}
+};

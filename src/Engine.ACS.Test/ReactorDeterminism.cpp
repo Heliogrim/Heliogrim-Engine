@@ -9,10 +9,7 @@ using namespace hg::engine::acs;
 using namespace hg;
 
 namespace {
-	/** Sender key from a numeric uid; any fixed location. */
-	[[nodiscard]] Target senderKey(const u64 uid_) noexcept {
-		return Target { Handle::make(Uid { uid_ }, Location::make(DomainId { 1u }, SlotIndex { 1u })) };
-	}
+	[[nodiscard]] Target senderKey(const u64 uid_) noexcept;
 }
 
 namespace Acs {
@@ -23,6 +20,13 @@ namespace Acs {
 		};
 
 		struct Unit {
+		public:
+			struct Damage {
+				using component_type = Unit;
+				s32 amount;
+			};
+
+		public:
 			s32 health;
 			s32 incomingHeal;
 			s32 lowest;
@@ -30,18 +34,14 @@ namespace Acs {
 			Plain last;
 			f32 warmth;
 
-			void addHealth(s32 a_) {
+		public:
+			void addHealth(const s32 a_) {
 				health += a_;
 			}
 
-			void scale(s32 mul_, s32 div_) {
+			void scale(const s32 mul_, const s32 div_) {
 				health = health * mul_ / div_;
 			}
-
-			struct Damage {
-				using component_type = Unit;
-				s32 amount;
-			};
 		};
 
 		constexpr auto subjects = 2'000u;
@@ -50,9 +50,7 @@ namespace Acs {
 		constexpr auto sends = 200'000u;
 
 		struct Fixture {
-			MessageTable table;
-			MessageId addHealth, scale, damage, heal, lowest, highest, last, warmth;
-
+		public:
 			Fixture() {
 				addHealth = *table.registerApplied<&Unit::addHealth>();
 				scale = *table.registerApplied<&Unit::scale>();
@@ -63,35 +61,34 @@ namespace Acs {
 				last = *table.registerAccumulator<&Unit::last, MaxBy<&Plain::time>>();
 				warmth = *table.registerAccumulator<&Unit::warmth, Sum>();
 			}
+
+		public:
+			MessageTable table;
+			MessageId addHealth, scale, damage, heal, lowest, highest, last, warmth;
 		};
 
 		struct World {
-			std::array<Vector<Unit>, domains> units;
-
+		public:
 			World() {
 				for (auto& d : units) {
 					d.assign(subjects / domains + 1u, Unit { 0, 0, 1'000'000, -1'000'000, Plain { 0uLL, 0uLL }, 0.f });
 				}
 			}
 
+		public:
+			Array<Vector<Unit>, domains> units;
+
+		public:
 			/** Uid of subject i is i + 1; every 97th send aims at a wrong uid (stale). */
-			[[nodiscard]] ResolvedComponent resolve(Target subject_) {
+			[[nodiscard]] ResolvedComponent resolve(const Target subject_) {
 				const auto i = static_cast<u32>(subject_.handle.slot()) * domains + (static_cast<u32>(subject_.handle.domain()) - 1u);
 				if (i >= subjects || subject_.handle.uid() != Uid { i + 1uLL }) {
 					return { nullptr, false };
 				}
+
 				return { std::addressof(units[static_cast<u32>(subject_.handle.domain()) - 1u][static_cast<u32>(subject_.handle.slot())]), true };
 			}
 		};
-
-		[[nodiscard]] Target subjectOf(u32 i_, bool stale_) {
-			return Target {
-				Handle::make(
-					Uid { i_ + 1uLL + (stale_ ? 1uLL : 0uLL) },
-					Location::make(DomainId { 1u + i_ % domains }, SlotIndex { i_ / domains })
-				)
-			};
-		}
 
 		struct Send {
 			u32 source;
@@ -132,8 +129,68 @@ namespace Acs {
 			Vector<ConsumedRuns> consumed;
 		};
 
+		[[nodiscard]] Target subjectOf(u32 i_, bool stale_);
 
-		[[nodiscard]] Outcome run(ref<const Fixture> fx_, std::span<const Send> all_, std::span<const u16> shardOf_, u16 shards_) {
+		[[nodiscard]] Outcome run(ref<const Fixture> fx_, std::span<const Send> all_, std::span<const u16> shardOf_, u16 shards_);
+
+		[[nodiscard]] Vector<u16> dealt(u16 shards_, u64 seed_ = 0uLL);
+
+		void expectNonTrivial(ref<const Outcome> o_);
+
+		void expectSame(ref<const Outcome> a_, ref<const Outcome> b_);
+	}
+
+	TEST(ReactorDeterminism, SameEndStateForOneAndManyShards) {
+		const auto fx = Fixture {};
+		const auto all = generate();
+		const auto reference = run(fx, all, dealt(1u), 1u);
+		expectNonTrivial(reference);
+		for (const auto n : { 2u, 3u, 8u }) {
+			expectSame(reference, run(fx, all, dealt(static_cast<u16>(n)), static_cast<u16>(n)));
+		}
+	}
+
+	TEST(ReactorDeterminism, ShuffledSourceAssignment) {
+		const auto fx = Fixture {};
+		const auto all = generate();
+		const auto reference = run(fx, all, dealt(1u), 1u);
+		expectNonTrivial(reference);
+		for (const auto seed : { 1uLL, 2uLL, 3uLL, 4uLL, 5uLL }) {
+			expectSame(reference, run(fx, all, dealt(8u, seed), 8u));
+		}
+	}
+
+	TEST(ReactorDeterminism, FloatSumIsNotCompared) {
+		const auto fx = Fixture {};
+		const auto all = generate();
+		const auto one = run(fx, all, dealt(1u), 1u);
+		const auto many = run(fx, all, dealt(8u, 9uLL), 8u);
+		expectNonTrivial(one);
+		expectNonTrivial(many);
+		// pitfall [32]: float addition is not associative, so no equality is asserted, only closeness
+		for (auto d = 0uz; d < domains; ++d) {
+			for (auto i = 0uz; i < one.world.units[d].size(); ++i) {
+				const auto a = one.world.units[d][i].warmth;
+				const auto b = many.world.units[d][i].warmth;
+				ASSERT_TRUE(std::isfinite(a) && std::isfinite(b));
+				EXPECT_NEAR(a, b, 1e-3f * std::max(1.f, std::abs(a)));
+			}
+		}
+	}
+
+	/**/
+
+	namespace {
+		[[nodiscard]] Target subjectOf(const u32 i_, const bool stale_) {
+			return Target {
+				Handle::make(
+					Uid { i_ + 1uLL + (stale_ ? 1uLL : 0uLL) },
+					Location::make(DomainId { 1u + i_ % domains }, SlotIndex { i_ / domains })
+				)
+			};
+		}
+
+		[[nodiscard]] Outcome run(ref<const Fixture> fx_, const std::span<const Send> all_, const std::span<const u16> shardOf_, const u16 shards_) {
 			auto buffers = ShardBuffers<std::byte> { shards_ };
 			auto accs = Vector<AccumulatorWriter> {};
 			for (u16 i = 0u; i < shards_; ++i) {
@@ -153,6 +210,7 @@ namespace Acs {
 								if (shardOf_[send.source] != shardIndex) {
 									continue;
 								}
+
 								auto& sender = senders[send.source];
 								sender.key = send.key;
 								const auto to = subjectOf(send.subject, send.stale);
@@ -204,15 +262,15 @@ namespace Acs {
 				fx_.table,
 				buffers,
 				accs,
-				[&](Target subject_, ref<const MessageInfo>, u16) { return outcome.world.resolve(subject_); },
-				[](Target, ptr<const void>) {}
+				[&](const Target subject_, ref<const MessageInfo>, u16) { return outcome.world.resolve(subject_); },
+				[](Target, ComponentTag) {}
 			);
 			outcome.counters = result.counters;
 			outcome.consumed = std::move(result.bucketed.consumed);
 			return outcome;
 		}
 
-		[[nodiscard]] Vector<u16> dealt(u16 shards_, u64 seed_ = 0uLL) {
+		[[nodiscard]] Vector<u16> dealt(const u16 shards_, const u64 seed_) {
 			auto result = Vector<u16> {};
 			for (auto s = 0u; s < sources; ++s) {
 				result.push_back(static_cast<u16>(s % shards_));
@@ -223,7 +281,7 @@ namespace Acs {
 			return result;
 		}
 
-		void expectNonTrivial(const Outcome& o_) {
+		void expectNonTrivial(ref<const Outcome> o_) {
 			EXPECT_GT(o_.counters.applied, 10'000uLL);
 			EXPECT_GT(o_.counters.staleSubject, 0uLL);
 			EXPECT_GT(o_.counters.folded, 1'000uLL);
@@ -232,7 +290,7 @@ namespace Acs {
 			EXPECT_NE(o_.world.units[0][0].warmth, 0.f);
 		}
 
-		void expectSame(const Outcome& a_, const Outcome& b_) {
+		void expectSame(ref<const Outcome> a_, ref<const Outcome> b_) {
 			EXPECT_EQ(a_.counters.applied, b_.counters.applied);
 			EXPECT_EQ(a_.counters.staleSubject, b_.counters.staleSubject);
 			EXPECT_EQ(a_.counters.unanswered, b_.counters.unanswered);
@@ -266,42 +324,13 @@ namespace Acs {
 			}
 		}
 	}
+}
 
-	TEST(ReactorDeterminism, SameEndStateForOneAndManyShards) {
-		const auto fx = Fixture {};
-		const auto all = generate();
-		const auto reference = run(fx, all, dealt(1u), 1u);
-		expectNonTrivial(reference);
-		for (const auto n : { 2u, 3u, 8u }) {
-			expectSame(reference, run(fx, all, dealt(static_cast<u16>(n)), static_cast<u16>(n)));
-		}
-	}
+/**/
 
-	TEST(ReactorDeterminism, ShuffledSourceAssignment) {
-		const auto fx = Fixture {};
-		const auto all = generate();
-		const auto reference = run(fx, all, dealt(1u), 1u);
-		expectNonTrivial(reference);
-		for (const auto seed : { 1uLL, 2uLL, 3uLL, 4uLL, 5uLL }) {
-			expectSame(reference, run(fx, all, dealt(8u, seed), 8u));
-		}
-	}
-
-	TEST(ReactorDeterminism, FloatSumIsNotCompared) {
-		const auto fx = Fixture {};
-		const auto all = generate();
-		const auto one = run(fx, all, dealt(1u), 1u);
-		const auto many = run(fx, all, dealt(8u, 9uLL), 8u);
-		expectNonTrivial(one);
-		expectNonTrivial(many);
-		// pitfall [32]: float addition is not associative, so no equality is asserted, only closeness
-		for (auto d = 0uz; d < domains; ++d) {
-			for (auto i = 0uz; i < one.world.units[d].size(); ++i) {
-				const auto a = one.world.units[d][i].warmth;
-				const auto b = many.world.units[d][i].warmth;
-				ASSERT_TRUE(std::isfinite(a) && std::isfinite(b));
-				EXPECT_NEAR(a, b, 1e-3f * std::max(1.f, std::abs(a)));
-			}
-		}
+namespace {
+	/** Sender key from a numeric uid; any fixed location. */
+	[[nodiscard]] Target senderKey(const u64 uid_) noexcept {
+		return Target { Handle::make(Uid { uid_ }, Location::make(DomainId { 1u }, SlotIndex { 1u })) };
 	}
 }

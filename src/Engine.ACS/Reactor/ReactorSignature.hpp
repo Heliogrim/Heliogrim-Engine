@@ -24,10 +24,10 @@ namespace hg::engine::acs {
 
 	struct ParamDecl {
 		ParamKind kind;
-		/** Component tag; for eInbox the tag of the message type; null for eSelf. */
-		ptr<const void> type;
-		/** eInbox: tag of M::component_type (counts for the match, not for access [19]). */
-		ptr<const void> component;
+		/** eComponent, eEach: the component; eInbox: M::component_type (counts for the match, not for access [19]); empty for eSelf. */
+		ComponentTag component;
+		/** eInbox: the message type; empty otherwise. */
+		MessageTag message;
 		bool isMutable;
 	};
 
@@ -62,9 +62,6 @@ namespace hg::engine::acs {
 			using type = M_;
 		};
 
-		template <typename T_>
-		inline constexpr ptr<const void> tag_of = std::addressof(type_tag<std::remove_const_t<T_>>);
-
 		template <typename>
 		inline constexpr bool always_false_v = false;
 
@@ -78,11 +75,11 @@ namespace hg::engine::acs {
 		template <size_t I_, typename P_>
 		[[nodiscard]] constexpr ParamDecl declOf() noexcept {
 			if constexpr (std::same_as<P_, Target>) {
-				return { ParamKind::eSelf, nullptr, nullptr, false };
+				return { ParamKind::eSelf, {}, {}, false };
 
 			} else if constexpr (is_each_v<P_>) {
 				using T = typename each_target<P_>::type;
-				return { ParamKind::eEach, tag_of<T>, nullptr, not std::is_const_v<T> };
+				return { ParamKind::eEach, ComponentTag::of<T>(), {}, not std::is_const_v<T> };
 
 			} else if constexpr (std::is_lvalue_reference_v<P_>) {
 				using U = std::remove_reference_t<P_>;
@@ -92,12 +89,12 @@ namespace hg::engine::acs {
 					using M = typename inbox_message<std::remove_const_t<U>>::type;
 					return {
 						ParamKind::eInbox,
-						tag_of<M>,
-						tag_of<typename M::component_type>,
+						ComponentTag::of<typename M::component_type>(),
+						MessageTag::of<M>(),
 						not std::is_const_v<U>
 					};
 				} else {
-					return { ParamKind::eComponent, tag_of<U>, nullptr, not std::is_const_v<U> };
+					return { ParamKind::eComponent, ComponentTag::of<U>(), {}, not std::is_const_v<U> };
 				}
 
 			} else {
@@ -124,7 +121,7 @@ namespace hg::engine::acs {
 				}
 				for (size_t j = i + 1; j < N_; ++j) {
 					if ((decls_[j].kind == ParamKind::eComponent || decls_[j].kind == ParamKind::eEach) &&
-						decls_[j].type == decls_[i].type) {
+						decls_[j].component == decls_[i].component) {
 						return false;
 					}
 				}
