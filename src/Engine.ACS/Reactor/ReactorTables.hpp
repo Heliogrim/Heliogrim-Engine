@@ -8,6 +8,10 @@
 import Engine.Common;
 #endif
 
+namespace hg {
+	class ActorClass;
+}
+
 namespace hg::engine::acs {
 	struct IdRange {
 		u32 begin = 0u;
@@ -37,7 +41,7 @@ namespace hg::engine::acs {
 	};
 
 	struct ShapeBinding {
-		ptr<const void> shape;
+		ptr<const ::hg::ActorClass> shape;
 		ReactorId reactor;
 		/** Into ReactorTables::slotList, one ParamSlot per parameter. */
 		IdRange slots;
@@ -66,7 +70,7 @@ namespace hg::engine::acs {
 		/** Each<T>: the offsets of every T of the shape, in ordinal order. */
 		Vector<u32> offsetList;
 		/** Shape -> its bindings, a range of shapeBindingList (indices into bindings). */
-		DenseMap<ptr<const void>, IdRange> shapeBindings;
+		DenseMap<ptr<const ::hg::ActorClass>, IdRange> shapeBindings;
 		Vector<u32> shapeBindingList;
 		/** Per row: the runtime flags the runner looks up [40], ranges into flagList. */
 		Vector<IdRange> requireFlags, excludeFlags;
@@ -82,7 +86,7 @@ namespace hg::engine::acs {
 
 	/** Entries of one tag come in ordinal order (0, 1, ...); the build pass asserts it. */
 	struct ShapeDesc {
-		ptr<const void> shape;
+		ptr<const ::hg::ActorClass> shape;
 		std::span<const ShapeEntry> entries;
 	};
 }

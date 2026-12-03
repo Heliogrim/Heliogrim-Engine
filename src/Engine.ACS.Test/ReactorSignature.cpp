@@ -12,12 +12,12 @@ namespace acs = hg::engine::acs;
 namespace Acs {
 	namespace {
 		struct Vitals {
-			s32 health;
-
 			struct Damage :
 				Message<Vitals> {
 				s32 amount;
 			};
+
+			s32 health;
 		};
 
 		struct Shield {
@@ -32,15 +32,9 @@ namespace Acs {
 			s32 spin;
 		};
 
-		void applyShield(ref<Inbox<Vitals::Damage>> damage_, ref<Shield> shield_) {
-			for (auto& d : damage_) {
-				const auto absorbed = d.amount < shield_.points ? d.amount : shield_.points;
-				shield_.points -= absorbed;
-				d.amount -= absorbed;
-			}
-		}
+		void applyShield(ref<Inbox<Vitals::Damage>> damage_, ref<Shield> shield_);
 
-		void checkDeath(ref<const Vitals>, const Target) {}
+		void checkDeath(ref<const Vitals>, const Target);
 
 		void spin(Each<Wheel>, ref<const Engine>);
 
@@ -79,17 +73,31 @@ namespace Acs {
 	}
 
 	TEST(ReactorSignature, InvokeCallsPlainFunction) {
-		Shield shield { 20 };
+		auto shield = Shield { 20 };
 		Vitals::Damage damage[2] { { {}, 12 }, { {}, 15 } };
-		Inbox<Vitals::Damage> inbox { std::span<Vitals::Damage> { damage } };
+		auto inbox = Inbox<Vitals::Damage> { std::span<Vitals::Damage> { damage } };
 
 		ptr<void> args[2] { &inbox, &shield };
 		using A = ReactorSignature<decltype(&applyShield)>;
 		ASSERT_NE(A::invoke, nullptr);
-		A::invoke(reinterpret_cast<const void*>(&applyShield), args);
+		A::invoke(ReactorFn::of(&applyShield), args);
 
 		EXPECT_EQ(shield.points, 0);
 		EXPECT_EQ(damage[0].amount, 0);
 		EXPECT_EQ(damage[1].amount, 7);
+	}
+
+	/**/
+
+	namespace {
+		void applyShield(ref<Inbox<Vitals::Damage>> damage_, ref<Shield> shield_) {
+			for (auto& d : damage_) {
+				const auto absorbed = d.amount < shield_.points ? d.amount : shield_.points;
+				shield_.points -= absorbed;
+				d.amount -= absorbed;
+			}
+		}
+
+		void checkDeath(ref<const Vitals>, const Target) {}
 	}
 }

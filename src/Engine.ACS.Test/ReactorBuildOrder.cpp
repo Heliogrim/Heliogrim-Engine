@@ -8,17 +8,18 @@ import Engine.Common;
 using namespace hg::engine::acs;
 using namespace hg;
 namespace acs = hg::engine::acs;
+using WhatOf = decltype(acs::ReactorBuildError::what);
 
 namespace Acs {
 	namespace {
 		struct Vitals {
-			s32 health;
-			s32 incomingHeal;
-
 			struct Damage :
 				Message<Vitals> {
 				s32 amount;
 			};
+
+			s32 health;
+			s32 incomingHeal;
 		};
 
 		struct Shield {
@@ -33,49 +34,35 @@ namespace Acs {
 
 		struct Spark {};
 
-		void applyShield(ref<Inbox<Vitals::Damage>>, ref<Shield>) {}
+		void applyShield(ref<Inbox<Vitals::Damage>>, ref<Shield>);
 
-		void takeDamage(ref<const Inbox<Vitals::Damage>>, ref<Vitals>) {}
+		void takeDamage(ref<const Inbox<Vitals::Damage>>, ref<Vitals>);
 
-		void clampHealth(ref<Vitals>) {}
+		void clampHealth(ref<Vitals>);
 
-		void healAgain(ref<Vitals>) {}
+		void healAgain(ref<Vitals>);
 
-		void checkDeath(ref<const Vitals>, const Target) {}
+		void checkDeath(ref<const Vitals>, const Target);
 
-		void drainMana(ref<Mana>) {}
+		void drainMana(ref<Mana>);
 
-		void grantMana(ref<Mana>) {}
+		void grantMana(ref<Mana>);
 
-		void glow(ref<Aura>) {}
+		void glow(ref<Aura>);
 
-		void fizzle(ref<Spark>) {}
+		void fizzle(ref<Spark>);
 
-		void writesXReadsY(ref<Shield>, ref<const Mana>) {}
+		void writesXReadsY(ref<Shield>, ref<const Mana>);
 
-		void writesYReadsX(ref<Mana>, ref<const Shield>) {}
+		void writesYReadsX(ref<Mana>, ref<const Shield>);
 
-		void notRegistered(ref<Aura>) {}
+		void notRegistered(ref<Aura>);
 
 		using Kind = ReactorBuildError::Kind;
 
-		[[nodiscard]] u16 positionOf(const ReactorTables& tables_, const ReactorId id_) {
-			for (const auto& row : tables_.rows) {
-				if (row.id == id_) {
-					return row.position;
-				}
-			}
-			return 0xffffu;
-		}
+		[[nodiscard]] u16 positionOf(ref<const ReactorTables> tables_, const ReactorId id_);
 
-		[[nodiscard]] u16 levelOf(const ReactorTables& tables_, const ReactorId id_) {
-			for (const auto& row : tables_.rows) {
-				if (row.id == id_) {
-					return row.level;
-				}
-			}
-			return 0xffffu;
-		}
+		[[nodiscard]] u16 levelOf(ref<const ReactorTables> tables_, const ReactorId id_);
 
 		constexpr auto id(const u16 i_) {
 			return ReactorId { i_ };
@@ -162,7 +149,7 @@ namespace Acs {
 		ASSERT_EQ(error.reactors.size(), 2uz);
 		EXPECT_EQ(error.reactors[0], id(0));
 		EXPECT_EQ(error.reactors[1], id(1));
-		EXPECT_EQ(error.what, acs::ComponentTag::of<Mana>().get());
+		EXPECT_EQ(error.what, WhatOf { acs::ComponentTag::of<Mana>() });
 	}
 
 	TEST(ReactorBuildOrder, DeclaredOrderResolvesWriters) {
@@ -180,7 +167,7 @@ namespace Acs {
 			auto registry = ReactorRegistry { table };
 			registry.registerReactor(&grantMana);
 			registry.registerReactor(&drainMana);
-			registry.order({ reinterpret_cast<const void*>(&drainMana), reinterpret_cast<const void*>(&grantMana) });
+			registry.order({ ReactorFn::of(&drainMana), ReactorFn::of(&grantMana) });
 			const auto built = buildReactorTables(registry, {});
 			ASSERT_TRUE(built.has_value());
 			EXPECT_LT(positionOf(*built, id(1)), positionOf(*built, id(0)));
@@ -196,14 +183,14 @@ namespace Acs {
 		const auto built = buildReactorTables(registry, {});
 		ASSERT_FALSE(built.has_value());
 		ASSERT_EQ(built.error().size(), 3uz);
-		const std::array<std::array<u16, 2>, 3> pairs { { { 0u, 1u }, { 0u, 2u }, { 1u, 2u } } };
+		const auto pairs = Array<Array<u16, 2>, 3> { { { 0u, 1u }, { 0u, 2u }, { 1u, 2u } } };
 		for (size_t i = 0uz; i < 3uz; ++i) {
 			const auto& error = built.error()[i];
 			EXPECT_EQ(error.kind, Kind::eUnorderedWriters);
 			ASSERT_EQ(error.reactors.size(), 2uz);
 			EXPECT_EQ(error.reactors[0], id(pairs[i][0]));
 			EXPECT_EQ(error.reactors[1], id(pairs[i][1]));
-			EXPECT_EQ(error.what, acs::ComponentTag::of<Vitals>().get());
+			EXPECT_EQ(error.what, WhatOf { acs::ComponentTag::of<Vitals>() });
 		}
 	}
 
@@ -270,7 +257,7 @@ namespace Acs {
 		ASSERT_FALSE(built.has_value());
 		ASSERT_EQ(built.error().size(), 1uz);
 		EXPECT_EQ(built.error()[0].kind, Kind::eUnknownReactor);
-		EXPECT_EQ(built.error()[0].what, reinterpret_cast<const void*>(&notRegistered));
+		EXPECT_EQ(built.error()[0].what, WhatOf { ReactorFn::of(&notRegistered) });
 		ASSERT_EQ(built.error()[0].reactors.size(), 1uz);
 		EXPECT_EQ(built.error()[0].reactors[0], id(0));
 	}
@@ -287,7 +274,7 @@ namespace Acs {
 		ASSERT_EQ(built.error()[0].reactors.size(), 2uz);
 		EXPECT_EQ(built.error()[0].reactors[0], id(0));
 		EXPECT_EQ(built.error()[0].reactors[1], id(1));
-		EXPECT_EQ(built.error()[0].what, reinterpret_cast<const void*>(&glow));
+		EXPECT_EQ(built.error()[0].what, WhatOf { ReactorFn::of(&glow) });
 	}
 
 	TEST(ReactorBuildOrder, EmitOfUnregisteredFieldStops) {
@@ -300,7 +287,7 @@ namespace Acs {
 		EXPECT_EQ(built.error()[0].kind, Kind::eUnknownMessage);
 		ASSERT_EQ(built.error()[0].reactors.size(), 1uz);
 		EXPECT_EQ(built.error()[0].reactors[0], id(0));
-		EXPECT_EQ(built.error()[0].what, acs::ComponentTag::of<Vitals>().get());
+		EXPECT_EQ(built.error()[0].what, WhatOf { acs::ComponentTag::of<Vitals>() });
 	}
 
 	TEST(ReactorBuildOrder, FeedbackWithoutEmitStops) {
@@ -313,15 +300,15 @@ namespace Acs {
 		EXPECT_EQ(built.error()[0].kind, Kind::eFeedbackWithoutEmit);
 		ASSERT_EQ(built.error()[0].reactors.size(), 1uz);
 		EXPECT_EQ(built.error()[0].reactors[0], id(0));
-		EXPECT_EQ(built.error()[0].what, nullptr);
+		EXPECT_TRUE(std::holds_alternative<std::monostate>(built.error()[0].what));
 	}
 
 	TEST(ReactorBuildOrder, OrderIndependentOfRegistrationWhereConstrained) {
-		auto perm = std::array<int, 3> { 0, 1, 2 };
+		auto perm = Array<int, 3> { 0, 1, 2 };
 		do {
 			auto table = MessageTable {};
 			auto registry = ReactorRegistry { table };
-			auto index = std::array<u16, 3> {};
+			auto index = Array<u16, 3> {};
 			for (u16 slot = 0u; slot < 3u; ++slot) {
 				index[perm[slot]] = slot;
 				switch (perm[slot]) {
@@ -335,5 +322,51 @@ namespace Acs {
 			EXPECT_LT(positionOf(*built, id(index[0])), positionOf(*built, id(index[1])));
 			EXPECT_LT(positionOf(*built, id(index[1])), positionOf(*built, id(index[2])));
 		} while (std::next_permutation(perm.begin(), perm.end()));
+	}
+
+	/**/
+
+	namespace {
+		void applyShield(ref<Inbox<Vitals::Damage>>, ref<Shield>) {}
+
+		void takeDamage(ref<const Inbox<Vitals::Damage>>, ref<Vitals>) {}
+
+		void clampHealth(ref<Vitals>) {}
+
+		void healAgain(ref<Vitals>) {}
+
+		void checkDeath(ref<const Vitals>, const Target) {}
+
+		void drainMana(ref<Mana>) {}
+
+		void grantMana(ref<Mana>) {}
+
+		void glow(ref<Aura>) {}
+
+		void fizzle(ref<Spark>) {}
+
+		void writesXReadsY(ref<Shield>, ref<const Mana>) {}
+
+		void writesYReadsX(ref<Mana>, ref<const Shield>) {}
+
+		void notRegistered(ref<Aura>) {}
+
+		u16 positionOf(ref<const ReactorTables> tables_, const ReactorId id_) {
+			for (const auto& row : tables_.rows) {
+				if (row.id == id_) {
+					return row.position;
+				}
+			}
+			return 0xffffu;
+		}
+
+		u16 levelOf(ref<const ReactorTables> tables_, const ReactorId id_) {
+			for (const auto& row : tables_.rows) {
+				if (row.id == id_) {
+					return row.level;
+				}
+			}
+			return 0xffffu;
+		}
 	}
 }

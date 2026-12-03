@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <concepts>
 #include <cstddef>
 #include <type_traits>
@@ -15,6 +14,22 @@ import Engine.Common;
 #endif
 
 namespace hg::engine::acs {
+	/**
+	 * Identity of a reactor: the address of its function, held as a plain function pointer (the round trip is guaranteed).
+	 * shortcut: identical code folding can merge identical functions, upgrade to an explicit id then.
+	 */
+	struct ReactorFn {
+		void (*address)() = nullptr;
+
+		template <typename Fn_>
+		requires (std::is_pointer_v<Fn_> && std::is_function_v<std::remove_pointer_t<Fn_>>)
+		[[nodiscard]] static ReactorFn of(const Fn_ fn_) noexcept {
+			return { reinterpret_cast<void (*)()>(fn_) };
+		}
+
+		[[nodiscard]] bool operator==(const ReactorFn&) const noexcept = default;
+	};
+
 	enum class ParamKind : u8 {
 		eComponent,
 		eEach,
@@ -31,7 +46,8 @@ namespace hg::engine::acs {
 		bool isMutable;
 	};
 
-	using InvokeFn = void (*)(ptr<const void> fn_, ptr<const ptr<void>> args_);
+	/** args_ is the one erased spot: slot i holds the address of Params_[i]. */
+	using InvokeFn = void (*)(ReactorFn fn_, ptr<const ptr<void>> args_);
 
 	namespace detail {
 		template <typename>
@@ -85,6 +101,7 @@ namespace hg::engine::acs {
 				using U = std::remove_reference_t<P_>;
 				if constexpr (std::same_as<std::remove_const_t<U>, Target> || is_each_v<std::remove_const_t<U>>) {
 					return unsupportedParam<I_, P_>();
+
 				} else if constexpr (is_inbox_v<std::remove_const_t<U>>) {
 					using M = typename inbox_message<std::remove_const_t<U>>::type;
 					return {
@@ -93,6 +110,7 @@ namespace hg::engine::acs {
 						MessageTag::of<M>(),
 						not std::is_const_v<U>
 					};
+
 				} else {
 					return { ParamKind::eComponent, ComponentTag::of<U>(), {}, not std::is_const_v<U> };
 				}
@@ -102,6 +120,7 @@ namespace hg::engine::acs {
 			}
 		}
 
+		/** Slot address of Params_[i] back to the parameter (see InvokeFn). */
 		template <typename P_>
 		[[nodiscard]] constexpr decltype(auto) argAt(const ptr<void> arg_) noexcept {
 			return *static_cast<ptr<std::remove_reference_t<P_>>>(arg_);
@@ -109,16 +128,17 @@ namespace hg::engine::acs {
 
 		template <typename... Params_, size_t... Is_>
 		[[nodiscard]] constexpr auto declsOf(std::index_sequence<Is_...>) noexcept {
-			return std::array<ParamDecl, sizeof...(Params_)> { declOf<Is_, Params_>()... };
+			return Array<ParamDecl, sizeof...(Params_)> { declOf<Is_, Params_>()... };
 		}
 
 		/** Component and Each tags must be unique: invoke would alias a mutable and a const reference. */
 		template <size_t N_>
-		[[nodiscard]] constexpr bool uniqueTags(const std::array<ParamDecl, N_>& decls_) noexcept {
+		[[nodiscard]] constexpr bool uniqueTags(ref<const Array<ParamDecl, N_>> decls_) noexcept {
 			for (size_t i = 0; i < N_; ++i) {
 				if (decls_[i].kind != ParamKind::eComponent && decls_[i].kind != ParamKind::eEach) {
 					continue;
 				}
+
 				for (size_t j = i + 1; j < N_; ++j) {
 					if ((decls_[j].kind == ParamKind::eComponent || decls_[j].kind == ParamKind::eEach) &&
 						decls_[j].component == decls_[i].component) {
@@ -157,10 +177,11 @@ namespace hg::engine::acs {
 		constexpr static InvokeFn invoke = []() constexpr -> InvokeFn {
 			if constexpr (detail::hasEach_v<Params_...>) {
 				return nullptr;
+
 			} else {
-				return +[](const ptr<const void> fn_, const ptr<const ptr<void>> args_) {
+				return +[](const ReactorFn fn_, const ptr<const ptr<void>> args_) {
 					using Fn = void (*)(Params_...);
-					const auto fn = reinterpret_cast<Fn>(const_cast<ptr<void>>(fn_));
+					const auto fn = reinterpret_cast<Fn>(fn_.address);
 					[&]<size_t... Is_>(std::index_sequence<Is_...>) {
 						fn(detail::argAt<Params_>(args_[Is_])...);
 					}(std::index_sequence_for<Params_...> {});
@@ -169,3 +190,10 @@ namespace hg::engine::acs {
 		}();
 	};
 }
+
+template <>
+struct std::hash<hg::engine::acs::ReactorFn> {
+	[[nodiscard]] size_t operator()(const hg::engine::acs::ReactorFn& fn_) const noexcept {
+		return std::hash<void (*)()> {}(fn_.address);
+	}
+};

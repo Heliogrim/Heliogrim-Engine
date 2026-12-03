@@ -20,12 +20,14 @@ namespace Acs {
 		};
 
 		struct Score {
-			s32 total;
-
+		public:
 			struct Add :
 				Message<Score> {
 				s32 amount;
 			};
+
+		public:
+			s32 total;
 		};
 
 		struct Deal {
@@ -37,8 +39,10 @@ namespace Acs {
 		};
 
 		struct Mana {
+		public:
 			s32 value;
 
+		public:
 			void add(s32) {}
 		};
 
@@ -47,27 +51,27 @@ namespace Acs {
 				Message<Echo> {};
 		};
 
-		void checkDeath(ref<const Vitals>, const Target) {}
+		void checkDeath(ref<const Vitals>, const Target);
 
-		void onDeath(ref<const Inbox<Life::Died>>) {}
+		void onDeath(ref<const Inbox<Life::Died>>);
 
-		void addScore(ref<const Inbox<Score::Add>>) {}
+		void addScore(ref<const Inbox<Score::Add>>);
 
-		void request(ref<const Inbox<Deal::Reply>>) {}
+		void request(ref<const Inbox<Deal::Reply>>);
 
-		void answer(ref<const Inbox<Deal::Offer>>) {}
+		void answer(ref<const Inbox<Deal::Offer>>);
 
-		void drainMana(ref<const Vitals>) {}
+		void drainMana(ref<const Vitals>);
 
-		void manaWatcher(ref<const Mana>) {}
+		void manaWatcher(ref<const Mana>);
 
-		void echo(ref<const Inbox<Echo::Ping>>) {}
+		void echo(ref<const Inbox<Echo::Ping>>);
 
-		void lonelyInbox(ref<const Inbox<Echo::Ping>>) {}
+		void lonelyInbox(ref<const Inbox<Echo::Ping>>);
 
-		void look(ref<const Vitals>) {}
+		void look(ref<const Vitals>);
 
-		void poke(ref<Vitals>) {}
+		void poke(ref<Vitals>);
 
 		using Kind = ReactorBuildError::Kind;
 
@@ -116,7 +120,7 @@ namespace Acs {
 		ASSERT_EQ(built.error()[0].reactors.size(), 2uz);
 		EXPECT_EQ(built.error()[0].reactors[0], id(0));
 		EXPECT_EQ(built.error()[0].reactors[1], id(1));
-		EXPECT_EQ(built.error()[0].what, nullptr);
+		EXPECT_TRUE(std::holds_alternative<std::monostate>(built.error()[0].what));
 	}
 
 	TEST(ReactorBuildFlow, FeedbackMarkAllows) {
@@ -157,7 +161,7 @@ namespace Acs {
 			EXPECT_EQ(built.error()[0].kind, Kind::eFlowCycle);
 			ASSERT_EQ(built.error()[0].reactors.size(), 1uz);
 			EXPECT_EQ(built.error()[0].reactors[0], id(0));
-			EXPECT_EQ(built.error()[0].what, nullptr);
+			EXPECT_TRUE(std::holds_alternative<std::monostate>(built.error()[0].what));
 		}
 		{
 			auto table = MessageTable {};
@@ -192,5 +196,31 @@ namespace Acs {
 		const auto built = buildReactorTables(registry, {});
 		ASSERT_TRUE(built.has_value());
 		EXPECT_TRUE(built->neverWoken.empty());
+	}
+
+	/**/
+
+	namespace {
+		void checkDeath(ref<const Vitals>, const Target) {}
+
+		void onDeath(ref<const Inbox<Life::Died>>) {}
+
+		void addScore(ref<const Inbox<Score::Add>>) {}
+
+		void request(ref<const Inbox<Deal::Reply>>) {}
+
+		void answer(ref<const Inbox<Deal::Offer>>) {}
+
+		void drainMana(ref<const Vitals>) {}
+
+		void manaWatcher(ref<const Mana>) {}
+
+		void echo(ref<const Inbox<Echo::Ping>>) {}
+
+		void lonelyInbox(ref<const Inbox<Echo::Ping>>) {}
+
+		void look(ref<const Vitals>) {}
+
+		void poke(ref<Vitals>) {}
 	}
 }

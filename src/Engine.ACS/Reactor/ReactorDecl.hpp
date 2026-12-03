@@ -42,7 +42,7 @@ namespace hg::engine::acs {
 
 	struct ReactorDecl {
 		/** Identity of the reactor: the function's address. */
-		ptr<const void> fn = nullptr;
+		ReactorFn fn {};
 		/** Names the reactor in errors. */
 		std::source_location where;
 		InvokeFn invoke = nullptr;
@@ -52,7 +52,7 @@ namespace hg::engine::acs {
 		Vector<ComponentTag> wakeOn;
 		Vector<EmitDecl> emits;
 		/** Fn addresses of the reactors this one precedes [15]. */
-		Vector<ptr<const void>> before;
+		Vector<ReactorFn> before;
 		/** feedback() was stated before any emit; the build pass reports it. */
 		bool feedbackWithoutEmit = false;
 		Opt<f32> maxDt;
@@ -61,7 +61,7 @@ namespace hg::engine::acs {
 
 	/** "first before second": one entry of the ordering asset [19]. */
 	struct OrderPair {
-		ptr<const void> first;
-		ptr<const void> second;
+		ReactorFn first;
+		ReactorFn second;
 	};
 }

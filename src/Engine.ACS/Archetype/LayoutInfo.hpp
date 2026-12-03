@@ -50,11 +50,6 @@ namespace hg::engine::acs {
 			return { std::addressof(detail::type_tag<Role_, std::remove_const_t<T_>>) };
 		}
 
-		/** Role-less address, for diagnostics only. */
-		[[nodiscard]] constexpr ptr<const void> get() const noexcept {
-			return anchor;
-		}
-
 		[[nodiscard]] constexpr bool operator==(const TypeTag&) const noexcept = default;
 	};
 
@@ -735,6 +730,6 @@ namespace hg::engine::acs {
 template <typename Role_>
 struct std::hash<hg::engine::acs::TypeTag<Role_>> {
 	[[nodiscard]] size_t operator()(const hg::engine::acs::TypeTag<Role_>& tag_) const noexcept {
-		return std::hash<const void*> {}(tag_.get());
+		return std::hash<const hg::engine::acs::detail::TypeTagAnchor<Role_>*> {}(tag_.anchor);
 	}
 };
