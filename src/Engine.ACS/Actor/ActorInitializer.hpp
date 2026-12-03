@@ -22,6 +22,7 @@ namespace hg {
 	template <typename Type_, typename... Args_>
 	concept IsConstructibleComponent = CompleteType<Type_> &&
 		std::derived_from<Type_, HierarchyComponent> &&
+		HasOwnMetaClass<Type_> &&
 		std::is_constructible_v<Type_, mref<ComponentGuid>, mref<CachedActorPointer>, mref<ptr<HierarchyComponent>>, Args_&&...>;
 
 	struct ActorInitializationFlags {

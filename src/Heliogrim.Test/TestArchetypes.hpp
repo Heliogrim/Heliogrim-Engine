@@ -13,40 +13,46 @@ namespace HeliogrimApi {
 
 	/* Component stubs: plain HierarchyComponents with a payload to write through. */
 
-	struct BodyStub : HierarchyComponent {
-		using HierarchyComponent::HierarchyComponent;
+	struct BodyStub : InheritMeta<BodyStub, HierarchyComponent> {
+		using InheritMeta::InheritMeta;
 		constexpr static ComponentTypeId typeId { "BodyStub"_typeId };
+		BodyStub() = delete;
 		u64 mass = 0uLL;
 	};
 
-	struct WheelComponentStub : HierarchyComponent {
-		using HierarchyComponent::HierarchyComponent;
+	struct WheelComponentStub : InheritMeta<WheelComponentStub, HierarchyComponent> {
+		using InheritMeta::InheritMeta;
 		constexpr static ComponentTypeId typeId { "WheelComponentStub"_typeId };
+		WheelComponentStub() = delete;
 		float radius = 0.F;
 	};
 
-	struct HubStub : HierarchyComponent {
-		using HierarchyComponent::HierarchyComponent;
+	struct HubStub : InheritMeta<HubStub, HierarchyComponent> {
+		using InheritMeta::InheritMeta;
 		constexpr static ComponentTypeId typeId { "HubStub"_typeId };
+		HubStub() = delete;
 		u32 bolts = 0u;
 	};
 
-	struct CameraStub : HierarchyComponent {
-		using HierarchyComponent::HierarchyComponent;
+	struct CameraStub : InheritMeta<CameraStub, HierarchyComponent> {
+		using InheritMeta::InheritMeta;
 		constexpr static ComponentTypeId typeId { "CameraStub"_typeId };
+		CameraStub() = delete;
 		u32 ticks = 0u;
 	};
 
 	// Larger than CameraStub, so overriding "camera" with it moves base slots.
-	struct BigCameraStub : CameraStub {
-		using CameraStub::CameraStub;
+	struct BigCameraStub : InheritMeta<BigCameraStub, CameraStub> {
+		using InheritMeta::InheritMeta;
 		constexpr static ComponentTypeId typeId { "BigCameraStub"_typeId };
+		BigCameraStub() = delete;
 		u64 zoom[8] {};
 	};
 
-	struct TurretStub : HierarchyComponent {
-		using HierarchyComponent::HierarchyComponent;
+	struct TurretStub : InheritMeta<TurretStub, HierarchyComponent> {
+		using InheritMeta::InheritMeta;
 		constexpr static ComponentTypeId typeId { "TurretStub"_typeId };
+		TurretStub() = delete;
 		u32 shells = 0u;
 	};
 

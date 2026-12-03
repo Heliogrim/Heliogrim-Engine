@@ -44,4 +44,8 @@ namespace hg {
 		(std::same_as<ClassMetaBase, Type_> || __DirectMetaInherit<Type_> || __IndirectMetaInherit<Type_>) &&
 		__HasInheritTypeList<Type_> &&
 		std::derived_from<Type_, ClassMetaBase>;
+
+	/** A type without its own InheritMeta reports its base's metaclass, so typed lookups miss it. */
+	template <typename Type_>
+	concept HasOwnMetaClass = std::same_as<typename Type_::template meta_class<>::target_type, Type_>;
 }

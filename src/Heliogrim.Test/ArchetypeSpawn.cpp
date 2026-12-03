@@ -30,8 +30,9 @@ namespace HeliogrimApi::spawn_fixture {
 
 	u32 countedDestroyed = 0u;
 
-	struct CountedStub : HierarchyComponent {
-		using HierarchyComponent::HierarchyComponent;
+	struct CountedStub : InheritMeta<CountedStub, HierarchyComponent> {
+		using InheritMeta::InheritMeta;
+		CountedStub() = delete;
 
 		CountedStub(mref<CountedStub> other_) noexcept = default;
 

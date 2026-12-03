@@ -15,9 +15,10 @@ using namespace hg::engine::acs;
 using namespace hg::engine::serialization;
 
 namespace {
-	struct FuzzLink : HierarchyComponent {
-		using HierarchyComponent::HierarchyComponent;
+	struct FuzzLink : InheritMeta<FuzzLink, HierarchyComponent> {
+		using InheritMeta::InheritMeta;
 		inline constexpr static ComponentTypeId typeId { "FuzzLink"_typeId };
+		FuzzLink() = delete;
 
 		ActorRef<Actor> target {};
 		ComponentRef<HierarchyComponent> part {};
