@@ -40,7 +40,7 @@ DomainId HandleTable::domain() const noexcept {
 	return _domain;
 }
 
-Handle HandleTable::acquire(const ptr<void> address_, const Uid uid_) {
+Handle HandleTable::acquire(const ptr<Actor> address_, const Uid uid_) {
 	::hg::assertd(uid_ != invalidUid);
 
 	u32 index;
@@ -67,12 +67,12 @@ Handle HandleTable::acquire(const ptr<void> address_, const Uid uid_) {
 	return Handle::make(uid_, Location::make(_domain, SlotIndex { index }));
 }
 
-void* HandleTable::resolve(const Handle handle_) const noexcept {
+ptr<Actor> HandleTable::resolve(const Handle handle_) const noexcept {
 	const auto* const entry = find(handle_);
 	return entry != nullptr ? entry->address : nullptr;
 }
 
-void HandleTable::rebind(const Handle handle_, const ptr<void> address_) {
+void HandleTable::rebind(const Handle handle_, const ptr<Actor> address_) {
 	if (auto* const entry = find(handle_); entry != nullptr) {
 		entry->address = address_;
 	}
@@ -95,7 +95,7 @@ void HandleTable::releaseAll() {
 	}
 }
 
-void HandleTable::forEachLive(const FnRef<void(Handle, ptr<void>)> fn_) const {
+void HandleTable::forEachLive(const FnRef<void(Handle, ptr<Actor>)> fn_) const {
 	for (u32 index = 0u; index < _size; ++index) {
 		const auto& entry = _pages[index / pageSize]->entries[index % pageSize];
 		if (entry.uid != invalidUid) {

@@ -41,7 +41,7 @@ namespace Acs {
 		auto* const slot = region.allocate(nextUid(), handle);
 		ASSERT_NE(slot, nullptr);
 		EXPECT_EQ(reinterpret_cast<std::uintptr_t>(slot) % testDesc.align, 0u);
-		EXPECT_EQ(table.resolve(handle), slot + testDesc.actorOffset);
+		EXPECT_EQ(table.resolve(handle), reinterpret_cast<ptr<Actor>>(slot + testDesc.actorOffset));
 		EXPECT_EQ(region.stats(0u).live, 1u);
 
 		// Pointers outside every chunk are ignored.
@@ -66,7 +66,7 @@ namespace Acs {
 		std::set<std::byte*> distinct {};
 		for (size_t i = 0; i < n; ++i) {
 			EXPECT_EQ(reinterpret_cast<std::uintptr_t>(slots[i]) % testDesc.align, 0u);
-			EXPECT_EQ(table.resolve(handles[i]), slots[i] + testDesc.actorOffset);
+			EXPECT_EQ(table.resolve(handles[i]), reinterpret_cast<ptr<Actor>>(slots[i] + testDesc.actorOffset));
 			distinct.insert(slots[i]);
 		}
 		EXPECT_EQ(distinct.size(), n);
@@ -131,7 +131,7 @@ namespace Acs {
 				}
 			}
 		);
-		region.free(static_cast<std::byte*>(table.resolve(first)) - testDesc.actorOffset);
+		region.free(reinterpret_cast<ptr<std::byte>>(table.resolve(first)) - testDesc.actorOffset);
 		for (auto* const slot : slots) {
 			if (slot >= firstBase && slot < firstBase + capacity * testDesc.stride) {
 				region.free(slot);
@@ -161,7 +161,7 @@ namespace Acs {
 		// Leave holes in chunk 0 so the move handles a sparse live mask.
 		std::map<Handle*, std::byte*> before {};
 		for (auto& handle : handles) {
-			before.emplace(&handle, static_cast<std::byte*>(table.resolve(handle)) - testDesc.actorOffset);
+			before.emplace(&handle, reinterpret_cast<ptr<std::byte>>(table.resolve(handle)) - testDesc.actorOffset);
 		}
 		std::byte* chunk0 = nullptr;
 		region.forEachChunk(
@@ -213,7 +213,7 @@ namespace Acs {
 		}
 
 		for (const auto& [handle, old] : before) {
-			auto* const now = static_cast<std::byte*>(table.resolve(*handle)) - testDesc.actorOffset;
+			auto* const now = reinterpret_cast<ptr<std::byte>>(table.resolve(*handle)) - testDesc.actorOffset;
 			if (moved.contains(old)) {
 				EXPECT_EQ(now, copies.at(old));
 				// The key keeps its uid across the move; only its entry points elsewhere.

@@ -245,9 +245,7 @@ void Registry::debugDestroyLive(const DomainId domain_) {
 	}
 
 	Vector<ptr<Actor>> live {};
-	where->second->handles.forEachLive([&live](Handle, const ptr<void> address_) {
-		live.emplace_back(static_cast<ptr<Actor>>(address_));
-	});
+	where->second->handles.forEachLive([&live](Handle, const ptr<Actor> address_) { live.emplace_back(address_); });
 	for (auto actor : live) {
 		if (actor->getArchetype() != nullptr) {
 			destroyArchetypeActor(actor);
@@ -594,7 +592,7 @@ ptr<Actor> Registry::resolve(const Handle handle_) const noexcept {
 	}
 
 	auto* const actor = domain->second->handles.resolve(handle_);
-	return actor != nullptr ? static_cast<ptr<Actor>>(actor) : relocated(handle_);
+	return actor != nullptr ? actor : relocated(handle_);
 }
 
 ptr<Actor> Registry::resolve(const Handle handle_, const type_id expected_) const noexcept {
