@@ -11,7 +11,7 @@ namespace hg {
 }
 
 namespace hg::engine::serialization {
-	template <CompleteType Type_> requires std::derived_from<Type_, LogicComponent>
+	template <CompleteType Type_> requires std::derived_from<Type_, LogicComponent> && HasOwnMetaClass<Type_>
 	struct ComponentScheme;
 
 	template <CompleteType Type_> requires std::derived_from<Type_, Actor>

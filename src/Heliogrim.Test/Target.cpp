@@ -20,7 +20,7 @@ namespace {
 }
 
 static_assert(std::is_trivially_copyable_v<Target> && sizeof(Target) == 16uLL);
-static_assert(::hg::engine::acs::detail::OwnsMetaClass<ReactorTest::Vitals> && ::hg::engine::acs::detail::OwnsMetaClass<ReactorTest::Shield>);
+static_assert(::hg::HasOwnMetaClass<ReactorTest::Vitals> && ::hg::HasOwnMetaClass<ReactorTest::Shield>);
 static_assert(refl::TypeId<Vitals>() != refl::TypeId<Shield>());
 
 namespace {

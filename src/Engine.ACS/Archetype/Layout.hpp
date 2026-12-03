@@ -2,6 +2,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Reflect;
 #endif
 
 namespace hg::engine::acs {
@@ -59,6 +60,10 @@ namespace hg::engine::acs {
 	 */
 	template <FixedString Name_, typename Type_, typename... Options_>
 	struct Slot {
+		static_assert(
+			(not std::derived_from<Type_, ClassMetaBase> || HasOwnMetaClass<Type_>),
+			"Slot component types must declare their own metaclass via InheritMeta<Self, Base>."
+		);
 		static_assert(Name_.size() > 0uLL, "Slot names must not be empty.");
 		static_assert(Name_.view().find('/') == std::string_view::npos, "Slot names must not contain '/'.");
 		static_assert(

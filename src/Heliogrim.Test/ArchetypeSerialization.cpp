@@ -23,9 +23,10 @@ using namespace HeliogrimApi;
 namespace HeliogrimApi {
 	/* Test-local component holding an ActorRef, to exercise the layout fixup table. */
 
-	struct LinkStub : HierarchyComponent {
-		using HierarchyComponent::HierarchyComponent;
+	struct LinkStub : InheritMeta<LinkStub, HierarchyComponent> {
+		using InheritMeta::InheritMeta;
 		constexpr static ComponentTypeId typeId { "LinkStub"_typeId };
+		LinkStub() = delete;
 
 		ActorRef<Actor> target {};
 		ComponentRef<HierarchyComponent> part {};
@@ -442,6 +443,21 @@ namespace HeliogrimApi {
 		EXPECT_EQ(registry.resolveComponent(keyOf(ComponentSerial { static_cast<u32>(tank.componentOffsets().size()) }), componentId), nullptr);
 		// Right serial, wrong entry type.
 		EXPECT_EQ(registry.resolveComponent(keyOf(ComponentSerial { 0u }), refl::TypeId<LinkStub>()), nullptr);
+	}
+
+	TEST_F(ArchetypeSerPublic, ResolveComponentByOwnStubType) {
+		struct NoOwnMeta : HierarchyComponent {};
+		static_assert(not HasOwnMetaClass<NoOwnMeta>);
+		static_assert(HasOwnMetaClass<BodyStub>);
+		static_assert(not IsConstructibleComponent<NoOwnMeta>);
+
+		auto &registry = *engine::ActorModule::get()->getRegistry();
+		auto created = CreateActor<TestTank>();
+		const auto handle = registry.handleOf(*created.get());
+		const auto key = engine::acs::ComponentKey { handle.uid(), handle.location(), engine::acs::ComponentSerial { 0u } };
+		const auto root = created->getRootComponent();
+		ASSERT_TRUE(root.has_value());
+		EXPECT_EQ(registry.resolveComponent(key, refl::TypeId<BodyStub>()), &root.value());
 	}
 
 	TEST_F(ArchetypeSerPublic, ActorRefWrongClassResolvesNull) {

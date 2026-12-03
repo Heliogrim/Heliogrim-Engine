@@ -27,9 +27,10 @@ namespace HeliogrimApi {
 
 	enum class BenchMode : u8 { eA, eB, eC, eD };
 
-	struct NumStub : HierarchyComponent {
-		using HierarchyComponent::HierarchyComponent;
+	struct NumStub : InheritMeta<NumStub, HierarchyComponent> {
+		using InheritMeta::InheritMeta;
 		inline constexpr static ComponentTypeId typeId { "BenchNumStub"_typeId };
+		NumStub() = delete;
 
 		u64 a = 0uLL;
 		u32 b = 0u;
@@ -37,9 +38,10 @@ namespace HeliogrimApi {
 		f32 d[120] {};
 	};
 
-	struct MixStub : HierarchyComponent {
-		using HierarchyComponent::HierarchyComponent;
+	struct MixStub : InheritMeta<MixStub, HierarchyComponent> {
+		using InheritMeta::InheritMeta;
 		inline constexpr static ComponentTypeId typeId { "BenchMixStub"_typeId };
+		MixStub() = delete;
 
 		u64 a = 0uLL;
 		u32 b = 0u;

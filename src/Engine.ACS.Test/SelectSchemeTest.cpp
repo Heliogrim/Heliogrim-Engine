@@ -11,7 +11,7 @@ using namespace hg;
 
 namespace Acs {
 	namespace {
-		class TestComponent : public LogicComponent {};
+		class TestComponent : public InheritMeta<TestComponent, LogicComponent> {};
 	}
 
 	static_assert(std::same_as<SelectScheme<Actor>::default_type, ActorScheme<Actor>>);
