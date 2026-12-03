@@ -1,5 +1,6 @@
 #include "HandleTable.hpp"
 
+#include <Engine.ACS/Actor/Actor.hpp>
 #include <Engine.Common/__macro.hpp>
 
 import Engine.Asserts;
@@ -69,7 +70,7 @@ Handle HandleTable::acquire(const ptr<Actor> address_, const Uid uid_) {
 
 ptr<Actor> HandleTable::resolve(const Handle handle_) const noexcept {
 	const auto* const entry = find(handle_);
-	return entry != nullptr ? entry->address : nullptr;
+	return entry != nullptr ? std::launder(entry->address) : nullptr;
 }
 
 void HandleTable::rebind(const Handle handle_, const ptr<Actor> address_) {
@@ -99,7 +100,7 @@ void HandleTable::forEachLive(const FnRef<void(Handle, ptr<Actor>)> fn_) const {
 	for (u32 index = 0u; index < _size; ++index) {
 		const auto& entry = _pages[index / pageSize]->entries[index % pageSize];
 		if (entry.uid != invalidUid) {
-			fn_(Handle::make(entry.uid, Location::make(_domain, SlotIndex { index })), entry.address);
+			fn_(Handle::make(entry.uid, Location::make(_domain, SlotIndex { index })), std::launder(entry.address));
 		}
 	}
 }

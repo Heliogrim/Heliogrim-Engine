@@ -42,7 +42,8 @@ namespace hg::engine::acs {
 		[[nodiscard]] Handle acquire(const ptr<Actor> address_, Uid uid_);
 
 		/**
-		 * @returns the bound address, or nullptr on domain/uid mismatch or released handle
+		 * @returns the bound actor, laundered and safe to dereference, or nullptr on domain/uid mismatch or released handle.
+		 *	Valid until the actor is destroyed or relocated; resolve again after a barrier instead of keeping it.
 		 */
 		[[nodiscard]] ptr<Actor> resolve(const Handle handle_) const noexcept;
 
@@ -55,6 +56,7 @@ namespace hg::engine::acs {
 		 */
 		void releaseAll();
 
+		/** Visits every live entry with a laundered actor address; same validity as resolve(). */
 		void forEachLive(const FnRef<void(Handle, ptr<Actor>)> fn_) const;
 
 		[[nodiscard]] u32 liveCount() const noexcept;
