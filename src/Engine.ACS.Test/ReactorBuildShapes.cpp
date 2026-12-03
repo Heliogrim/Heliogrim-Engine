@@ -7,6 +7,7 @@ import Engine.Common;
 
 using namespace hg::engine::acs;
 using namespace hg;
+using WhatOf = decltype(ReactorBuildError::what);
 
 namespace Acs::BuildShapes {
 	struct Wheel {
@@ -40,19 +41,23 @@ namespace Acs {
 			using component_type = Vitals;
 		};
 
-		void applyShield(ref<Inbox<Damage>>, ref<Shield>) {}
+		void applyShield(ref<Inbox<Damage>>, ref<Shield>);
 
-		void logDamage(ref<const Inbox<Damage>>) {}
+		void logDamage(ref<const Inbox<Damage>>);
 
-		void spin(Each<Wheel>, ref<const Engine>) {}
+		void spin(Each<Wheel>, ref<const Engine>);
 
-		void turn(ref<Wheel>) {}
+		void turn(ref<Wheel>);
 
-		void takeDamage(ref<Vitals>) {}
+		void takeDamage(ref<Vitals>);
 
 		using Kind = ReactorBuildError::Kind;
 
-		int carId, soldierId, crateId;
+		// Never dereferenced: aligned fake ids stand in for ActorClass addresses.
+		constexpr auto fakeClass = [](const std::uintptr_t id_) { return reinterpret_cast<ptr<const ::hg::ActorClass>>(id_ * 16uz); };
+		const auto carId = fakeClass(1uz);
+		const auto soldierId = fakeClass(2uz);
+		const auto crateId = fakeClass(3uz);
 
 		template <typename T_>
 		constexpr auto tag = ::hg::engine::acs::ComponentTag::of<T_>();
@@ -68,18 +73,11 @@ namespace Acs {
 		const auto soldierEntries = std::array { ShapeEntry { tag<Vitals>, 0u, 0u }, ShapeEntry { tag<Shield>, 16u, 0u } };
 		const auto crateEntries = std::array { ShapeEntry { tag<Vitals>, 0u, 0u } };
 
-		const auto car = ShapeDesc { &carId, carEntries };
-		const auto soldier = ShapeDesc { &soldierId, soldierEntries };
-		const auto crate = ShapeDesc { &crateId, crateEntries };
+		const auto car = ShapeDesc { carId, carEntries };
+		const auto soldier = ShapeDesc { soldierId, soldierEntries };
+		const auto crate = ShapeDesc { crateId, crateEntries };
 
-		std::vector<ShapeBinding> boundTo(const ReactorTables& t_, ptr<const void> shape_) {
-			auto out = std::vector<ShapeBinding> {};
-			const auto range = t_.shapeBindings.at(shape_);
-			for (auto i = range.begin; i < range.begin + range.count; ++i) {
-				out.push_back(t_.bindings[t_.shapeBindingList[i]]);
-			}
-			return out;
-		}
+		[[nodiscard]] Vector<ShapeBinding> boundTo(ref<const ReactorTables> t_, const ptr<const ::hg::ActorClass> shape_);
 	}
 
 	using namespace BuildShapes;
@@ -93,13 +91,13 @@ namespace Acs {
 		ASSERT_TRUE(built.has_value());
 		ASSERT_EQ(built->bindings.size(), 1uz);
 		const auto& binding = built->bindings[0];
-		EXPECT_EQ(binding.shape, &soldierId);
+		EXPECT_EQ(binding.shape, soldierId);
 		ASSERT_EQ(binding.slots.count, 2u);
 		EXPECT_EQ(built->slotList[binding.slots.begin].count, 0u);
 		EXPECT_EQ(built->slotList[binding.slots.begin + 1u].firstOffset, 16u);
 		EXPECT_EQ(built->slotList[binding.slots.begin + 1u].count, 1u);
-		EXPECT_EQ(built->shapeBindings.at(&carId).count, 0u);
-		EXPECT_EQ(boundTo(*built, &soldierId).size(), 1uz);
+		EXPECT_EQ(built->shapeBindings.at(carId).count, 0u);
+		EXPECT_EQ(boundTo(*built, soldierId).size(), 1uz);
 	}
 
 	TEST(ReactorBuildShapes, InboxComponentCountsForMatch) {
@@ -110,9 +108,9 @@ namespace Acs {
 		const auto built = buildReactorTables(registry, shapes);
 		ASSERT_TRUE(built.has_value());
 		ASSERT_EQ(built->bindings.size(), 3uz);
-		EXPECT_EQ(built->bindings[0].shape, &carId);
-		EXPECT_EQ(built->bindings[1].shape, &soldierId);
-		EXPECT_EQ(built->bindings[2].shape, &crateId);
+		EXPECT_EQ(built->bindings[0].shape, carId);
+		EXPECT_EQ(built->bindings[1].shape, soldierId);
+		EXPECT_EQ(built->bindings[2].shape, crateId);
 		EXPECT_TRUE(built->offsetList.empty());
 	}
 
@@ -145,9 +143,9 @@ namespace Acs {
 		ASSERT_EQ(built.error().size(), 1uz);
 		const auto& error = built.error()[0];
 		EXPECT_EQ(error.kind, Kind::eAmbiguousComponent);
-		EXPECT_EQ(error.reactors, std::vector<ReactorId> { ReactorId { 0u } });
-		EXPECT_EQ(error.shape, &carId);
-		EXPECT_EQ(error.what, tag<Wheel>.get());
+		EXPECT_EQ(error.reactors, Vector<ReactorId> { ReactorId { 0u } });
+		EXPECT_EQ(error.shape, carId);
+		EXPECT_EQ(error.what, WhatOf { tag<Wheel> });
 	}
 
 	TEST(ReactorBuildShapes, FixedTagResolvedPerShape) {
@@ -158,7 +156,7 @@ namespace Acs {
 		const auto built = buildReactorTables(registry, shapes);
 		ASSERT_TRUE(built.has_value());
 		ASSERT_EQ(built->bindings.size(), 1uz);
-		EXPECT_EQ(built->bindings[0].shape, &soldierId);
+		EXPECT_EQ(built->bindings[0].shape, soldierId);
 		EXPECT_EQ(built->requireFlags[0].count, 0u);
 	}
 
@@ -170,8 +168,8 @@ namespace Acs {
 		const auto built = buildReactorTables(registry, shapes);
 		ASSERT_TRUE(built.has_value());
 		ASSERT_EQ(built->bindings.size(), 2uz);
-		EXPECT_EQ(built->bindings[0].shape, &carId);
-		EXPECT_EQ(built->bindings[1].shape, &crateId);
+		EXPECT_EQ(built->bindings[0].shape, carId);
+		EXPECT_EQ(built->bindings[1].shape, crateId);
 	}
 
 	TEST(ReactorBuildShapes, RuntimeFlagGoesToRow) {
@@ -199,8 +197,8 @@ namespace Acs {
 		ASSERT_EQ(built.error().size(), 1uz);
 		const auto& error = built.error()[0];
 		EXPECT_EQ(error.kind, Kind::eUnknownTag);
-		EXPECT_EQ(error.reactors, std::vector<ReactorId> { ReactorId { 0u } });
-		EXPECT_EQ(error.what, ::hg::engine::acs::ComponentTag::of<Typo>().get());
+		EXPECT_EQ(error.reactors, Vector<ReactorId> { ReactorId { 0u } });
+		EXPECT_EQ(error.what, WhatOf { ::hg::engine::acs::ComponentTag::of<Typo>() });
 		EXPECT_EQ(error.shape, nullptr);
 	}
 
@@ -214,8 +212,31 @@ namespace Acs {
 		const auto second = buildReactorTables(registry, three);
 		ASSERT_TRUE(first.has_value() && second.has_value());
 		EXPECT_EQ(first->bindings.size(), 2uz);
-		EXPECT_EQ(first->shapeBindings.count(&crateId), 0uz);
+		EXPECT_EQ(first->shapeBindings.count(crateId), 0uz);
 		EXPECT_EQ(second->bindings.size(), 3uz);
-		EXPECT_EQ(second->shapeBindings.at(&crateId).count, 1u);
+		EXPECT_EQ(second->shapeBindings.at(crateId).count, 1u);
+	}
+
+	/**/
+
+	namespace BuildShapes {
+		void applyShield(ref<Inbox<Damage>>, ref<Shield>) {}
+
+		void logDamage(ref<const Inbox<Damage>>) {}
+
+		void spin(Each<Wheel>, ref<const Engine>) {}
+
+		void turn(ref<Wheel>) {}
+
+		void takeDamage(ref<Vitals>) {}
+
+		Vector<ShapeBinding> boundTo(ref<const ReactorTables> t_, const ptr<const ::hg::ActorClass> shape_) {
+			auto out = Vector<ShapeBinding> {};
+			const auto range = t_.shapeBindings.at(shape_);
+			for (auto i = range.begin; i < range.begin + range.count; ++i) {
+				out.push_back(t_.bindings[t_.shapeBindingList[i]]);
+			}
+			return out;
+		}
 	}
 }

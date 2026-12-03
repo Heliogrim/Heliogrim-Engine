@@ -9,15 +9,13 @@
 import Engine.Common;
 #endif
 
-namespace hg {
-	class ActorClass;
-}
-
 namespace hg::engine::acs {
 	struct OwnedShapeDesc {
-		ptr<const void> shape;
+	public:
+		ptr<const ::hg::ActorClass> shape;
 		Vector<ShapeEntry> entries;
 
+	public:
 		[[nodiscard]] ShapeDesc view() const noexcept;
 	};
 
@@ -46,14 +44,19 @@ namespace hg::engine::acs {
 		Kind kind;
 		/** The pair, or the cycle in edge order. */
 		Vector<ReactorId> reactors;
-		/** The component, message or function tag in question, or null. */
-		ptr<const void> what = nullptr;
-		ptr<const void> shape = nullptr;
+		/**
+		 * Per Kind: eDuplicateReactor, eUnknownReactor hold the ReactorFn; eUnknownMessage the ComponentTag, or the
+		 * MessageTag if the member names no component; eUnorderedWriters a ComponentTag or MessageTag (the contended
+		 * resource); eAmbiguousComponent and eUnknownTag the ComponentTag; the remaining Kinds set nothing (monostate).
+		 */
+		Variant<std::monostate, ComponentTag, MessageTag, ReactorFn> what {};
+		/** eAmbiguousComponent only: the shape; null otherwise. */
+		ptr<const ::hg::ActorClass> shape = nullptr;
 	};
 
 	/** Returns all errors of the first failing step and no tables. */
 	[[nodiscard]] Result<ReactorTables, Vector<ReactorBuildError>> buildReactorTables(
 		ref<const ReactorRegistry> registry_,
-		std::span<const ShapeDesc> shapes_
+		const std::span<const ShapeDesc> shapes_
 	);
 }

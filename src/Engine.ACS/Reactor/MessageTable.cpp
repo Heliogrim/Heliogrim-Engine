@@ -6,8 +6,8 @@ using namespace hg::engine::acs;
 using namespace hg;
 
 u64 MemberKeyHash::operator()(const MemberKey& key_) const noexcept {
-	auto hash = 14695981039346656037uLL ^ reinterpret_cast<std::uintptr_t>(key_.component.get()) * 31uLL +
-		reinterpret_cast<std::uintptr_t>(key_.message.get());
+	auto hash = 14695981039346656037uLL ^ ((reinterpret_cast<std::uintptr_t>(key_.component.anchor) * 31uLL) +
+		reinterpret_cast<std::uintptr_t>(key_.message.anchor));
 	for (const auto byte : key_.bytes) {
 		hash = (hash ^ static_cast<u64>(byte)) * 1099511628211uLL;
 	}
@@ -23,10 +23,11 @@ u32 MessageTable::size() const noexcept {
 	return static_cast<u32>(_infos.size());
 }
 
-Result<MessageId, MessageError> MessageTable::add(const MemberKey& key_, const MessageInfo& info_) {
+Result<MessageId, MessageError> MessageTable::add(ref<const MemberKey> key_, ref<const MessageInfo> info_) {
 	if (_ids.contains(key_)) {
 		return Result<MessageId, MessageError>::unexpected(MessageError::eDuplicate);
 	}
+
 	if (_infos.size() >= static_cast<u32>(unresolvedMessage)) {
 		return Result<MessageId, MessageError>::unexpected(MessageError::eTableFull);
 	}
@@ -37,10 +38,11 @@ Result<MessageId, MessageError> MessageTable::add(const MemberKey& key_, const M
 	return id;
 }
 
-Opt<MessageId> MessageTable::lookup(const MemberKey& key_) const noexcept {
+Opt<MessageId> MessageTable::lookup(ref<const MemberKey> key_) const noexcept {
 	const auto it = _ids.find(key_);
 	if (it == _ids.end()) {
 		return None;
 	}
-	return SomeVal(it->second);
+
+	return SomeVal<MessageId>(it->second);
 }

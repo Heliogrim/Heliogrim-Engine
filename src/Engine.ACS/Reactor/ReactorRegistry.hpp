@@ -1,6 +1,5 @@
 #pragma once
 
-#include <deque>
 #include <source_location>
 #include <span>
 
@@ -40,7 +39,7 @@ namespace hg::engine::acs {
 		template <typename Fn_>
 		ref<ReactorBuilder> before(const Fn_ other_) {
 			// shortcut: keyed by function address; identical code folding can merge identical functions, upgrade to an explicit id then.
-			decl().before.push_back(reinterpret_cast<ptr<const void>>(other_));
+			decl().before.push_back(ReactorFn::of(other_));
 			return *this;
 		}
 
@@ -55,33 +54,37 @@ namespace hg::engine::acs {
 		 * as its member key and resolved by the build pass.
 		 */
 		template <typename C_, typename... A_>
-		ref<ReactorBuilder> emits(void (C_::*method_)(A_...)) {
+		ref<ReactorBuilder> emits(void (C_::* const method_)(A_...)) {
 			return emitsMember(MessageTable::keyOf(method_));
 		}
 
 		/** Accumulator field: only looked up, the operation is fixed at the field's own registration. */
 		template <typename C_, typename V_>
-		ref<ReactorBuilder> emits(V_ C_::* field_) {
+		ref<ReactorBuilder> emits(V_ C_::* const field_) {
 			return emitsMember(MessageTable::keyOf(field_));
 		}
 
 		/** Marks the emit stated last [24]. */
 		ref<ReactorBuilder> feedback();
 
-		ref<ReactorBuilder> mount(ReactorStage stages_);
+		ref<ReactorBuilder> mount(const ReactorStage stages_);
 
 	private:
 		ptr<ReactorRegistry> _registry;
 		size_t _index;
 
+	private:
 		[[nodiscard]] ref<ReactorDecl> decl() const noexcept;
 
-		ref<ReactorBuilder> emitsMember(const MemberKey& key_);
+		ref<ReactorBuilder> emitsMember(ref<const MemberKey> key_);
 
 		ref<ReactorBuilder> emitsResolved(const MessageId message_);
 	};
 
 	class ReactorRegistry {
+	private:
+		friend class ReactorBuilder;
+
 	public:
 		explicit ReactorRegistry(ref<MessageTable> messages_);
 
@@ -96,7 +99,7 @@ namespace hg::engine::acs {
 			using Signature = ReactorSignature<Fn_>;
 			auto& decl = _decls.emplace_back();
 			// shortcut: keyed by function address; identical code folding can merge identical functions, upgrade to an explicit id then.
-			decl.fn = reinterpret_cast<ptr<const void>>(fn_);
+			decl.fn = ReactorFn::of(fn_);
 			decl.where = where_;
 			decl.invoke = Signature::invoke;
 			decl.params.assign(Signature::params.begin(), Signature::params.end());
@@ -110,7 +113,7 @@ namespace hg::engine::acs {
 		}
 
 		/** One entry of the project ordering asset. */
-		void order(OrderPair pair_);
+		void order(const OrderPair pair_);
 
 		[[nodiscard]] std::span<const ReactorDecl> decls() const noexcept;
 
@@ -121,12 +124,10 @@ namespace hg::engine::acs {
 		[[nodiscard]] ref<const MessageTable> messages() const noexcept;
 
 	private:
-		friend class ReactorBuilder;
-
 		ptr<MessageTable> _messages;
 		Vector<ReactorDecl> _decls;
 		/** A deque: references to elements survive growth. */
-		std::deque<ReactorBuilder> _builders;
+		Deque<ReactorBuilder> _builders;
 		Vector<OrderPair> _order;
 		Vector<FlagTag> _flags;
 	};

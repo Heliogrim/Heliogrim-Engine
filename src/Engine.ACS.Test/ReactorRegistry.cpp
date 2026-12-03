@@ -12,12 +12,12 @@ namespace acs = hg::engine::acs;
 namespace Acs {
 	namespace {
 		struct Vitals {
-			s32 health;
-
 			struct Damage :
 				Message<Vitals> {
 				s32 amount;
 			};
+
+			s32 health;
 		};
 
 		struct Life {
@@ -40,13 +40,13 @@ namespace Acs {
 
 		struct Dead {};
 
-		void applyShield(ref<Inbox<Vitals::Damage>> damage_, ref<Shield> shield_) {}
+		void applyShield(ref<Inbox<Vitals::Damage>> damage_, ref<Shield> shield_);
 
-		void applyArmour(ref<Shield>) {}
+		void applyArmour(ref<Shield>);
 
-		void checkDeath(ref<const Vitals>, const Target) {}
+		void checkDeath(ref<const Vitals>, const Target);
 
-		void bleed(ref<Vitals>) {}
+		void bleed(ref<Vitals>);
 	}
 
 	TEST(ReactorRegistry, DeclCarriesSignatureAndSettings) {
@@ -59,8 +59,8 @@ namespace Acs {
 		const auto decls = registry.decls();
 		ASSERT_EQ(decls.size(), 3uz);
 		ASSERT_EQ(decls[0].before.size(), 1uz);
-		EXPECT_EQ(decls[0].before[0], reinterpret_cast<const void*>(&applyArmour));
-		EXPECT_EQ(decls[0].fn, reinterpret_cast<const void*>(&applyShield));
+		EXPECT_EQ(decls[0].before[0], ReactorFn::of(&applyArmour));
+		EXPECT_EQ(decls[0].fn, ReactorFn::of(&applyShield));
 		ASSERT_EQ(decls[0].params.size(), 2uz);
 		EXPECT_EQ(decls[0].params[0].kind, ParamKind::eInbox);
 		EXPECT_EQ(decls[0].params[1].kind, ParamKind::eComponent);
@@ -130,5 +130,17 @@ namespace Acs {
 		const auto line = __LINE__ + 1;
 		registry.registerReactor(&checkDeath);
 		EXPECT_EQ(registry.decls()[0].where.line(), static_cast<u32>(line));
+	}
+
+	/**/
+
+	namespace {
+		void applyShield(ref<Inbox<Vitals::Damage>> damage_, ref<Shield> shield_) {}
+
+		void applyArmour(ref<Shield>) {}
+
+		void checkDeath(ref<const Vitals>, const Target) {}
+
+		void bleed(ref<Vitals>) {}
 	}
 }

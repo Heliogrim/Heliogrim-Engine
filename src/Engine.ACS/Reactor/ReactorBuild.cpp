@@ -10,21 +10,16 @@ using namespace hg;
 namespace {
 	using Kind = ReactorBuildError::Kind;
 	using Errors = Vector<ReactorBuildError>;
+	using What = decltype(ReactorBuildError::what);
 
 	struct Resource {
 		Vector<u32> writers;
 		Vector<u32> readers;
 	};
 
-	[[nodiscard]] ReactorId idOf(const u32 index_) noexcept {
-		return ReactorId { static_cast<u16>(index_) };
-	}
+	[[nodiscard]] ReactorId idOf(const u32 index_) noexcept;
 
-	void pushUnique(ref<Vector<u32>> into_, const u32 index_) {
-		if (into_.empty() || into_.back() != index_) {
-			into_.push_back(index_);
-		}
-	}
+	void pushUnique(ref<Vector<u32>> into_, const u32 index_);
 }
 
 ShapeDesc OwnedShapeDesc::view() const noexcept {
@@ -50,7 +45,7 @@ OwnedShapeDesc hg::engine::acs::describeShape(ref<const ::hg::ActorClass> class_
 
 Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTables(
 	ref<const ReactorRegistry> registry_,
-	std::span<const ShapeDesc> shapes_
+	const std::span<const ShapeDesc> shapes_
 ) {
 	using Out = Result<ReactorTables, Errors>;
 
@@ -60,27 +55,34 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 	// ReactorId and ReactorRow::position are u16; the sentinel 0xffff stays free.
 	::hg::assertrt(count < 0xffffu);
 
+	/**/
+
 	// Declaration checks: identity, emits.
 	// shortcut: reactors are keyed by function address; identical code folding can merge identical reactors, upgrade to an explicit id then.
-	auto byFn = DenseMap<ptr<const void>, u32> {};
+	auto byFn = DenseMap<ReactorFn, u32> {};
 	auto emitIds = Vector<Vector<MessageId>> (count);
 	for (u32 i = 0u; i < count; ++i) {
 		const auto& decl = decls[i];
 		const auto [it, fresh] = byFn.emplace(decl.fn, i);
 		if (not fresh) {
-			errors.push_back({ Kind::eDuplicateReactor, { idOf(it->second), idOf(i) }, decl.fn });
+			errors.push_back({ Kind::eDuplicateReactor, { idOf(it->second), idOf(i) }, What { decl.fn } });
 		}
 		if (decl.feedbackWithoutEmit) {
-			errors.push_back({ Kind::eFeedbackWithoutEmit, { idOf(i) }, nullptr });
+			errors.push_back({ Kind::eFeedbackWithoutEmit, { idOf(i) }, What {} });
 		}
 		for (const auto& emit : decl.emits) {
 			auto message = emit.message;
 			if (message == unresolvedMessage) {
 				const auto found = registry_.messages().find(emit.member);
 				if (not found) {
-					errors.push_back({ Kind::eUnknownMessage, { idOf(i) }, (emit.member.component.anchor != nullptr ? emit.member.component.get() : emit.member.message.get()) });
+					auto what = What { emit.member.message };
+					if (emit.member.component.anchor != nullptr) {
+						what = emit.member.component;
+					}
+					errors.push_back({ Kind::eUnknownMessage, { idOf(i) }, what });
 					continue;
 				}
+
 				message = *found;
 			}
 			emitIds[i].push_back(message);
@@ -90,22 +92,26 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 		return Out::unexpected(std::move(errors));
 	}
 
+	/**/
+
 	// shortcut: n*n byte matrices and an O(n^3) closure, fine for hundreds of reactors; bitsets or adjacency lists when n reaches thousands. The flow DFS is recursive: stack depth = longest reactor chain.
 	// Declared edges.
 	auto declared = Vector<u8>(static_cast<size_t>(count) * count, u8 { 0u });
-	const auto declare = [&](const ptr<const void> first_, const ptr<const void> second_) {
+	const auto declare = [&](const ReactorFn first_, const ReactorFn second_) {
 		const auto from = byFn.find(first_);
 		const auto to = byFn.find(second_);
 		if (from == byFn.end() || to == byFn.end()) {
-			auto error = ReactorBuildError { Kind::eUnknownReactor, {}, from == byFn.end() ? first_ : second_ };
+			auto error = ReactorBuildError { Kind::eUnknownReactor, {}, What { from == byFn.end() ? first_ : second_ } };
 			if (from != byFn.end()) {
 				error.reactors.push_back(idOf(from->second));
+
 			} else if (to != byFn.end()) {
 				error.reactors.push_back(idOf(to->second));
 			}
 			errors.push_back(std::move(error));
 			return;
 		}
+
 		declared[static_cast<size_t>(from->second) * count + to->second] = 1u;
 	};
 	for (const auto& decl : decls) {
@@ -120,6 +126,8 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 		return Out::unexpected(std::move(errors));
 	}
 
+	/**/
+
 	// Transitive closure of the declared edges.
 	auto reach = declared;
 	for (u32 k = 0u; k < count; ++k) {
@@ -127,6 +135,7 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 			if (not reach[static_cast<size_t>(i) * count + k]) {
 				continue;
 			}
+
 			for (u32 j = 0u; j < count; ++j) {
 				if (reach[static_cast<size_t>(k) * count + j]) {
 					reach[static_cast<size_t>(i) * count + j] = 1u;
@@ -138,17 +147,19 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 		return reach[static_cast<size_t>(a_) * count + b_] || reach[static_cast<size_t>(b_) * count + a_];
 	};
 
+	/**/
+
 	// Resources, in first-seen order.
 	auto componentIndex = DenseMap<ComponentTag, u32> {};
 	auto messageIndex = DenseMap<MessageTag, u32> {};
-	auto resources = Vector<std::pair<ptr<const void>, Resource>> {};
+	auto resources = Vector<std::pair<What, Resource>> {};
 	const auto resourceOf = [&](const auto tag_) -> ref<Resource> {
 		auto& index = [&]() -> auto& {
 			if constexpr (std::same_as<decltype(tag_), const ComponentTag>) { return componentIndex; } else { return messageIndex; }
 		}();
 		const auto [it, fresh] = index.emplace(tag_, static_cast<u32>(resources.size()));
 		if (fresh) {
-			resources.emplace_back(tag_.get(), Resource {});
+			resources.emplace_back(What { tag_ }, Resource {});
 		}
 		return resources[it->second].second;
 	};
@@ -157,6 +168,7 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 			if (param.kind == ParamKind::eSelf) {
 				continue;
 			}
+
 			auto& resource = param.kind == ParamKind::eInbox ? resourceOf(param.message) : resourceOf(param.component);
 			pushUnique(param.isMutable ? resource.writers : resource.readers, i);
 		}
@@ -164,6 +176,8 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 			pushUnique(resourceOf(tag).readers, i);
 		}
 	}
+
+	/**/
 
 	// Unordered writers: all pairs.
 	for (const auto& [tag, resource] : resources) {
@@ -181,6 +195,8 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 		return Out::unexpected(std::move(errors));
 	}
 
+	/**/
+
 	// Derived edges: writer before reader unless the declaration already orders them.
 	auto edge = declared;
 	for (const auto& [tag, resource] : resources) {
@@ -192,6 +208,8 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 			}
 		}
 	}
+
+	/**/
 
 	// Kahn; the ready reactor registered first goes first.
 	auto pending = Vector<u32>(count, 0u);
@@ -215,6 +233,7 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 		if (next == count) {
 			break;
 		}
+
 		done[next] = 1u;
 		sorted.push_back(next);
 		for (u32 j = 0u; j < count; ++j) {
@@ -244,7 +263,7 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 				}
 			}
 		}
-		auto error = ReactorBuildError { Kind::eOrderCycle, {}, nullptr };
+		auto error = ReactorBuildError { Kind::eOrderCycle, {}, What {} };
 		// The walk follows predecessors; reversed it is in edge order.
 		for (auto k = walk.size(); k > seen[at]; --k) {
 			error.reactors.push_back(idOf(walk[k - 1uz]));
@@ -272,6 +291,8 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 		inboxes.push_back(inboxesOf(i));
 	}
 
+	/**/
+
 	// Flow edges A -> B; hard ones carry no feedback mark. shortcut: n*n again.
 	auto hard = Vector<u8>(static_cast<size_t>(count) * count, u8 { 0u });
 	for (u32 a = 0u; a < count; ++a) {
@@ -283,17 +304,21 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 				auto hit = false;
 				if (info.kind == MessageKind::eConsumed) {
 					hit = std::ranges::contains(inboxes[b], message);
+
 				} else {
 					hit = std::ranges::contains(decls[b].wakeOn, info.component);
 				}
 				if (hit && marked) {
 					tables.hasFeedback = true;
+
 				} else if (hit) {
 					hard[static_cast<size_t>(a) * count + b] = 1u;
 				}
 			}
 		}
 	}
+
+	/**/
 
 	// DFS over the hard edges: back edges are unmarked cycles, finish order gives the longest path.
 	auto state = Vector<u8>(count, u8 { 0u });
@@ -306,8 +331,9 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 			if (not hard[static_cast<size_t>(at_) * count + to]) {
 				continue;
 			}
+
 			if (state[to] == 1u) {
-				auto error = ReactorBuildError { Kind::eFlowCycle, {}, nullptr };
+				auto error = ReactorBuildError { Kind::eFlowCycle, {}, What {} };
 				auto from = stack.begin();
 				while (*from != to) {
 					++from;
@@ -316,6 +342,7 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 					error.reactors.push_back(idOf(*from));
 				}
 				errors.push_back(std::move(error));
+
 			} else if (state[to] == 0u) {
 				self_(self_, to);
 			}
@@ -334,6 +361,9 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 	if (not errors.empty()) {
 		return Out::unexpected(std::move(errors));
 	}
+
+	/**/
+
 	// Consumers and watchers, groups in first-seen order, members in linear order.
 	const auto group = [&](auto&& keysOf_, ref<Vector<ReactorId>> list_, auto& map_) {
 		auto slot = DenseMap<std::decay_t<decltype(map_.begin()->first)>, u32> {};
@@ -375,6 +405,8 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 		}
 	}
 
+	/**/
+
 	// Per shape: tag -> offsets in ordinal order. Lookup only; every iteration below is over vectors.
 	auto shapeTags = Vector<DenseMap<ComponentTag, Vector<u32>>>(shapes_.size());
 	auto knownTags = DenseSet<ComponentTag> {};
@@ -389,6 +421,8 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 	}
 	const auto isFlag = [&](const FlagTag tag_) { return std::ranges::contains(registry_.flags(), tag_); };
 
+	/**/
+
 	// shortcut: reactors x shapes with a linear scan of the params, fine for hundreds of each; index by tag when shapes reach thousands.
 	tables.requireFlags.reserve(count);
 	tables.excludeFlags.reserve(count);
@@ -402,8 +436,9 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 			for (const auto tag : tags_) {
 				if (isFlag(tag.flag)) {
 					tables.flagList.push_back(tag.flag);
+
 				} else if (not knownTags.contains(tag.component)) {
-					errors.push_back({ Kind::eUnknownTag, { idOf(index) }, tag.component.get() });
+					errors.push_back({ Kind::eUnknownTag, { idOf(index) }, What { tag.component } });
 				}
 			}
 			into_.push_back({ begin, static_cast<u32>(tables.flagList.size()) - begin });
@@ -441,16 +476,19 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 				if (param.kind == ParamKind::eComponent) {
 					const auto& offsets = tags.find(param.component)->second;
 					if (offsets.size() > 1uz) {
-						errors.push_back({ Kind::eAmbiguousComponent, { idOf(index) }, param.component.get(), shapes_[s].shape });
+						errors.push_back({ Kind::eAmbiguousComponent, { idOf(index) }, What { param.component }, shapes_[s].shape });
 						tables.slotList.push_back({ 0u, 0u });
+
 					} else {
 						tables.slotList.push_back({ offsets.front(), 1u });
 					}
+
 				} else if (param.kind == ParamKind::eEach) {
 					const auto& offsets = tags.find(param.component)->second;
 					::hg::assertrt(offsets.size() <= 0xffffuz);
 					tables.slotList.push_back({ static_cast<u32>(tables.offsetList.size()), static_cast<u16>(offsets.size()) });
 					tables.offsetList.insert(tables.offsetList.end(), offsets.begin(), offsets.end());
+
 				} else {
 					tables.slotList.push_back({ 0u, 0u });
 				}
@@ -464,6 +502,7 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 	if (not errors.empty()) {
 		return Out::unexpected(std::move(errors));
 	}
+
 	for (size_t s = 0uz; s < shapes_.size(); ++s) {
 		const auto [at, fresh] = tables.shapeBindings.emplace(
 			shapes_[s].shape,
@@ -473,6 +512,8 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 		::hg::assertrt(fresh);
 		tables.shapeBindingList.insert(tables.shapeBindingList.end(), perShape[s].begin(), perShape[s].end());
 	}
+
+	/**/
 
 	tables.rows.reserve(count);
 	for (u32 position = 0u; position < count; ++position) {
@@ -497,4 +538,18 @@ Result<ReactorTables, Vector<ReactorBuildError>> hg::engine::acs::buildReactorTa
 		);
 	}
 	return Out { std::move(tables) };
+}
+
+/**/
+
+namespace {
+	ReactorId idOf(const u32 index_) noexcept {
+		return ReactorId { static_cast<u16>(index_) };
+	}
+
+	void pushUnique(ref<Vector<u32>> into_, const u32 index_) {
+		if (into_.empty() || into_.back() != index_) {
+			into_.push_back(index_);
+		}
+	}
 }

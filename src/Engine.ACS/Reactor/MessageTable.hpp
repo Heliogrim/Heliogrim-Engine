@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cstring>
 
 #include "Record.hpp"
@@ -51,6 +50,7 @@ namespace hg::engine::acs {
 	template <auto KeyMember_>
 	struct MinBy {};
 
+	/** The component's type is erased here: the cast to C_ happens only inside the thunks of the template that knows C_. */
 	using DowncastFn = ptr<void> (*)(ptr<LogicComponent>);
 
 	namespace detail {
@@ -86,6 +86,7 @@ namespace hg::engine::acs {
 			if constexpr (std::is_base_of_v<LogicComponent, C_>) {
 				static_assert(OwnsMetaClass<C_>, "component types must declare their metaclass via InheritMeta<C_, Base>");
 				return refl::TypeId<C_>();
+
 			} else {
 				return type_id {};
 			}
@@ -94,7 +95,8 @@ namespace hg::engine::acs {
 		template <typename C_>
 		[[nodiscard]] constexpr DowncastFn downcastOf() noexcept {
 			if constexpr (std::is_base_of_v<LogicComponent, C_>) {
-				return [](ptr<LogicComponent> component_) -> ptr<void> { return static_cast<ptr<C_>>(component_); };
+				return [](const ptr<LogicComponent> component_) -> ptr<void> { return static_cast<ptr<C_>>(component_); };
+
 			} else {
 				return nullptr;
 			}
@@ -112,6 +114,7 @@ namespace hg::engine::acs {
 		eTableFull
 	};
 
+	/** component_ is a C_ erased to ptr<void>; cast to C_ happens only inside the MessageTable thunks of the template that knows C_. */
 	using ApplyFn = void (*)(ptr<void> component_, ptr<const std::byte> payload_);
 	using CombineFn = void (*)(ptr<std::byte> into_, ptr<const std::byte> from_);
 
@@ -141,14 +144,17 @@ namespace hg::engine::acs {
 	 * Consumed messages: the message tag and zero bytes. The other tag stays empty.
 	 */
 	struct MemberKey {
+	public:
+		[[nodiscard]] bool operator==(const MemberKey&) const noexcept = default;
+
+	public:
 		ComponentTag component {};
 		MessageTag message {};
-		std::array<std::byte, 24> bytes {};
-
-		[[nodiscard]] bool operator==(const MemberKey&) const noexcept = default;
+		Array<std::byte, 24> bytes {};
 	};
 
 	struct MemberKeyHash {
+	public:
 		[[nodiscard]] u64 operator()(const MemberKey& key_) const noexcept;
 	};
 
@@ -198,11 +204,6 @@ namespace hg::engine::acs {
 			);
 		}
 
-		template <typename C_, typename... Args_>
-		[[nodiscard]] Opt<MessageId> find(void (C_::*method_)(Args_...)) const noexcept {
-			return lookup(memberKey(method_));
-		}
-
 		/**
 		 * The field is a template argument because the fold and combine thunks carry no state.
 		 * Sum needs `V_ += V_`; Min and Max need an arithmetic V_. A second operation on one field is eOperationConflict.
@@ -212,8 +213,26 @@ namespace hg::engine::acs {
 			return registerAccumulatorImpl<Field_, Op_>(Field_);
 		}
 
+	public:
+		/** The key find() looks a member up by; lets a declaration store the member until the table is complete. */
+		template <typename C_, typename... Args_>
+		[[nodiscard]] static MemberKey keyOf(void (C_::* const method_)(Args_...)) noexcept {
+			return memberKey(method_);
+		}
+
+		template <typename C_, typename V_>
+		[[nodiscard]] static MemberKey keyOf(V_ C_::* const field_) noexcept {
+			return fieldKey(field_);
+		}
+
+	public:
+		template <typename C_, typename... Args_>
+		[[nodiscard]] Opt<MessageId> find(void (C_::* const method_)(Args_...)) const noexcept {
+			return lookup(memberKey(method_));
+		}
+
 		template <typename C_, typename V_> requires (std::is_object_v<V_>)
-		[[nodiscard]] Opt<MessageId> find(V_ C_::* field_) const noexcept {
+		[[nodiscard]] Opt<MessageId> find(V_ C_::* const field_) const noexcept {
 			return lookup(fieldKey(field_));
 		}
 
@@ -224,38 +243,28 @@ namespace hg::engine::acs {
 			return lookup(key);
 		}
 
+		[[nodiscard]] Opt<MessageId> find(ref<const MemberKey> key_) const noexcept {
+			return lookup(key_);
+		}
+
 		/**
 		 * The reference is valid while no registration happens (D4: all registration precedes any send).
 		 */
-		[[nodiscard]] ref<const MessageInfo> info(MessageId id_) const noexcept;
+		[[nodiscard]] ref<const MessageInfo> info(const MessageId id_) const noexcept;
 
 		[[nodiscard]] u32 size() const noexcept;
-
-		/** The key find() looks a member up by; lets a declaration store the member until the table is complete. */
-		template <typename C_, typename... Args_>
-		[[nodiscard]] static MemberKey keyOf(void (C_::*method_)(Args_...)) noexcept {
-			return memberKey(method_);
-		}
-
-		template <typename C_, typename V_>
-		[[nodiscard]] static MemberKey keyOf(V_ C_::* field_) noexcept {
-			return fieldKey(field_);
-		}
-
-		[[nodiscard]] Opt<MessageId> find(const MemberKey& key_) const noexcept {
-			return lookup(key_);
-		}
 
 	private:
 		Vector<MessageInfo> _infos;
 		DenseMap<MemberKey, MessageId, MemberKeyHash> _ids;
 
-		Result<MessageId, MessageError> add(const MemberKey& key_, const MessageInfo& info_);
+	private:
+		Result<MessageId, MessageError> add(ref<const MemberKey> key_, ref<const MessageInfo> info_);
 
-		[[nodiscard]] Opt<MessageId> lookup(const MemberKey& key_) const noexcept;
+		[[nodiscard]] Opt<MessageId> lookup(ref<const MemberKey> key_) const noexcept;
 
 		template <typename C_, typename... Args_>
-		[[nodiscard]] static MemberKey memberKey(void (C_::*method_)(Args_...)) noexcept {
+		[[nodiscard]] static MemberKey memberKey(void (C_::* const method_)(Args_...)) noexcept {
 			static_assert(sizeof(method_) <= 24uLL, "Member pointer too large.");
 			static_assert(
 				std::has_unique_object_representations_v<decltype(method_)>,
@@ -269,7 +278,7 @@ namespace hg::engine::acs {
 
 		/** Marker in the last byte keeps a field key apart from a method key. */
 		template <typename C_, typename V_>
-		[[nodiscard]] static MemberKey fieldKey(V_ C_::* field_) noexcept {
+		[[nodiscard]] static MemberKey fieldKey(V_ C_::* const field_) noexcept {
 			static_assert(sizeof(field_) < 24uLL, "Member pointer too large.");
 			static_assert(
 				std::has_unique_object_representations_v<decltype(field_)>,
@@ -283,13 +292,15 @@ namespace hg::engine::acs {
 		}
 
 		template <typename Op_, typename V_>
-		static void accumulate(V_& into_, const V_& value_) noexcept {
+		static void accumulate(ref<V_> into_, ref<const V_> value_) noexcept {
 			if constexpr (std::is_same_v<Op_, Sum>) {
 				into_ += value_;
+
 			} else {
 				static_assert(std::is_arithmetic_v<V_>, "Min and Max need an arithmetic field.");
 				if constexpr (std::is_same_v<Op_, Min>) {
 					into_ = value_ < into_ ? value_ : into_;
+
 				} else {
 					static_assert(std::is_same_v<Op_, Max>, "Unknown accumulator operation.");
 					into_ = into_ < value_ ? value_ : into_;
@@ -319,7 +330,7 @@ namespace hg::engine::acs {
 			auto apply = ApplyFn {};
 			auto combine = CombineFn {};
 			if constexpr (by) {
-				apply = [](ptr<void> component_, ptr<const std::byte> payload_) {
+				apply = [](const ptr<void> component_, const ptr<const std::byte> payload_) {
 					constexpr auto keyOf = detail::ByOp<Op_>::key;
 					auto& field = static_cast<ptr<C_>>(component_)->*Field_;
 					const auto incoming = load<V_>(payload_);
@@ -328,17 +339,18 @@ namespace hg::engine::acs {
 						field = incoming;
 					}
 				};
-				combine = [](ptr<std::byte> into_, ptr<const std::byte> from_) {
+				combine = [](const ptr<std::byte> into_, const ptr<const std::byte> from_) {
 					const auto c = comparePartial<Op_, V_>(from_, into_);
 					if (detail::ByOp<Op_>::max ? c > 0 : c < 0) {
 						std::memcpy(into_, from_, detail::byPartialSize(sizeof(V_)));
 					}
 				};
+
 			} else {
-				apply = [](ptr<void> component_, ptr<const std::byte> payload_) {
+				apply = [](const ptr<void> component_, const ptr<const std::byte> payload_) {
 					accumulate<Op_>(static_cast<ptr<C_>>(component_)->*Field_, load<V_>(payload_));
 				};
-				combine = [](ptr<std::byte> into_, ptr<const std::byte> from_) {
+				combine = [](const ptr<std::byte> into_, const ptr<const std::byte> from_) {
 					auto value = load<V_>(into_);
 					accumulate<Op_>(value, load<V_>(from_));
 					std::memcpy(into_, std::addressof(value), sizeof(V_));
@@ -365,7 +377,7 @@ namespace hg::engine::acs {
 
 		/** Three-way over (key, source, counter, record bytes) of two stored partials: record, then u64 source, then u32 counter. */
 		template <typename Op_, typename V_>
-		[[nodiscard]] static int comparePartial(ptr<const std::byte> a_, ptr<const std::byte> b_) noexcept {
+		[[nodiscard]] static int comparePartial(const ptr<const std::byte> a_, const ptr<const std::byte> b_) noexcept {
 			constexpr auto size = detail::byPartialSize(sizeof(V_));
 			const auto a = load<V_>(a_);
 			const auto b = load<V_>(b_);
@@ -374,16 +386,19 @@ namespace hg::engine::acs {
 			if (ka != kb) {
 				return ka < kb ? -1 : 1;
 			}
+
 			const auto sa = load<u64>(a_ + size - 16uz);
 			const auto sb = load<u64>(b_ + size - 16uz);
 			if (sa != sb) {
 				return sa < sb ? -1 : 1;
 			}
+
 			const auto ca = load<u32>(a_ + size - 8uz);
 			const auto cb = load<u32>(b_ + size - 8uz);
 			if (ca != cb) {
 				return ca < cb ? -1 : 1;
 			}
+
 			return std::memcmp(a_, b_, sizeof(V_));
 		}
 
@@ -406,7 +421,7 @@ namespace hg::engine::acs {
 					.downcast = detail::downcastOf<C_>(),
 					.payloadSize = static_cast<u16>(layout.size),
 					.payloadAlign = static_cast<u16>(layout.align),
-					.apply = [](ptr<void> component_, ptr<const std::byte> payload_) {
+					.apply = [](const ptr<void> component_, const ptr<const std::byte> payload_) {
 						[&]<std::size_t... Is_>(std::index_sequence<Is_...>) {
 							(static_cast<ptr<C_>>(component_)->*Method_)(
 								load<std::remove_cvref_t<Args_>>(payload_ + layout.offsets[Is_])...
@@ -420,7 +435,7 @@ namespace hg::engine::acs {
 		}
 
 		template <typename Arg_>
-		[[nodiscard]] static Arg_ load(ptr<const std::byte> from_) noexcept {
+		[[nodiscard]] static Arg_ load(const ptr<const std::byte> from_) noexcept {
 			auto value = Arg_ {};
 			std::memcpy(std::addressof(value), from_, sizeof(Arg_));
 			return value;
