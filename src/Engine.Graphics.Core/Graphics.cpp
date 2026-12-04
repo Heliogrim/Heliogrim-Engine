@@ -181,14 +181,6 @@ void Graphics::setup() {
 	loader::register_importer(importer, *this);
 
 	/**
-	 * Create Renderer
-	 */
-	{
-		auto renderer = make_smr<render::legacy::TestRenderer>(_cacheCtrl.get(), _device->allocator());
-		_cachedRenderer.insert_or_assign("Test-Renderer", std::move(renderer));
-	}
-
-	/**
 	 * Scheduling Pipelines
 	 */
 	auto renderScenePipeline = make_uptr<graphics::schedule::RenderScenePipeline>();
