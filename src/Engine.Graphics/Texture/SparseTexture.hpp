@@ -204,6 +204,11 @@ namespace hg::engine::graphics {
 	public:
 		vk::ImageView _vkImageView;
 
+		/**
+		 * Device the view was built with, destroys the view
+		 */
+		sptr<Device> _vkDevice;
+
 	private:
 		CompactSet<nmpt<SparseTexturePage>> _changedPages;
 		CompactSet<nmpt<SparseTexturePage>> _changedOpaquePages;

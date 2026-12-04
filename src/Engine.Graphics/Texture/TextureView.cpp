@@ -1,6 +1,10 @@
 #include "TextureView.hpp"
 
+#include "../vkinc.hpp"
 #include "Texture.hpp"
+#include "../Device/Device.hpp"
+
+import Engine.Core;
 
 using namespace hg::engine::graphics;
 using namespace hg;
@@ -15,9 +19,16 @@ TextureView::TextureView(
     _layers(layers_),
     _extent(extent_),
     _mipLevels(mipLevels_),
-    _vkImageView(nullptr) {}
+    _vkImageView(nullptr),
+    _vkDevice(nullptr) {}
 
-TextureView::~TextureView() = default;
+TextureView::~TextureView() {
+	// the view is built lazily by the TextureFactory on the view itself, so the view owns it
+	if (_vkImageView != nullptr && _vkDevice != nullptr) {
+		_vkDevice->vkDevice().destroyImageView(vk::ImageView { reinterpret_cast<VkImageView>(_vkImageView) });
+		_vkImageView = nullptr;
+	}
+}
 
 const non_owning_rptr<const Texture> TextureView::owner() const noexcept {
     return _owner;

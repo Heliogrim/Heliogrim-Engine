@@ -1,7 +1,10 @@
 #include "SparseTextureView.hpp"
 
 #include "SparseTexture.hpp"
+#include "../vkinc.hpp"
+#include "../Device/Device.hpp"
 
+import Engine.Core;
 import std;
 
 using namespace hg::engine::graphics;
@@ -23,9 +26,16 @@ SparseTextureView::SparseTextureView(
 	_format(format_),
 	_mipLevels(mipLevels_),
 	_type(type_),
-	_vkImageView(nullptr) {}
+	_vkImageView(nullptr),
+	_vkDevice(nullptr) {}
 
-SparseTextureView::~SparseTextureView() = default;
+SparseTextureView::~SparseTextureView() {
+	// the view is built lazily by the TextureFactory on the view itself, so the view owns it
+	if (_vkImageView != nullptr && _vkDevice != nullptr) {
+		_vkDevice->vkDevice().destroyImageView(vk::ImageView { reinterpret_cast<VkImageView>(_vkImageView) });
+		_vkImageView = nullptr;
+	}
+}
 
 const nmpt<const SparseTexture> SparseTextureView::owner() const noexcept {
 	return _owner;
@@ -87,6 +97,7 @@ _::VkImageView SparseTextureView::vkImageView() const noexcept {
 	return _vkImageView;
 }
 
-_::VkImageView SparseTextureView::vkImageView(mref<_::VkImageView> nextView_) noexcept {
+_::VkImageView SparseTextureView::vkImageView(mref<_::VkImageView> nextView_, cref<sptr<Device>> device_) noexcept {
+	_vkDevice = device_;
 	return std::exchange(_vkImageView, nextView_);
 }

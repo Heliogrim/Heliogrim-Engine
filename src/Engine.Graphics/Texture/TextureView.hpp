@@ -9,6 +9,10 @@ import Engine.Common;
 #endif
 
 namespace hg::engine::graphics {
+	class Device;
+}
+
+namespace hg::engine::graphics {
 	class TextureView final :
 		public InheritMeta<TextureView, TextureLikeObject> {
 	public:
@@ -90,5 +94,11 @@ namespace hg::engine::graphics {
 	private:
 	public:
 		_::VkImageView _vkImageView;
+
+	public:
+		/**
+		 * Device the view was built with, destroys the view
+		 */
+		sptr<Device> _vkDevice;
 	};
 }
