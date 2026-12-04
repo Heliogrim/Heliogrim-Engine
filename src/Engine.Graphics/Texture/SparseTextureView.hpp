@@ -15,6 +15,10 @@ namespace hg::engine::graphics::loader {
 }
 
 namespace hg::engine::graphics {
+	class Device;
+}
+
+namespace hg::engine::graphics {
 	class SparseTextureView final :
 		public InheritMeta<SparseTextureView, TextureLikeObject> {
 	public:
@@ -111,6 +115,11 @@ namespace hg::engine::graphics {
 		 */
 		_::VkImageView _vkImageView;
 
+		/**
+		 * Device the view was built with, destroys the view
+		 */
+		sptr<Device> _vkDevice;
+
 	public:
 		/**
 		 * Query the stored internal vkImageView
@@ -118,10 +127,10 @@ namespace hg::engine::graphics {
 		[[nodiscard]] _::VkImageView vkImageView() const noexcept;
 
 		/**
-		 * Replaces the stored internal vkImageView
+		 * Replaces the stored internal vkImageView and the device it was built with
 		 *
 		 * @returns The previous vkImageView
 		 */
-		[[nodiscard]] _::VkImageView vkImageView(mref<_::VkImageView> nextView_) noexcept;
+		[[nodiscard]] _::VkImageView vkImageView(mref<_::VkImageView> nextView_, cref<sptr<Device>> device_) noexcept;
 	};
 }

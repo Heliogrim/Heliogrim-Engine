@@ -261,6 +261,7 @@ ref<TextureView> VkTextureFactory::buildView(ref<TextureView> texture_, TextureV
     assert(view);
 
     texture_._vkImageView = reinterpret_cast<_::VkImageView>(view.operator VkImageView());
+    texture_._vkDevice = _device;
     return texture_;
 }
 
@@ -307,6 +308,7 @@ ref<SparseTexture> VkTextureFactory::buildView(
     assert(view);
 
     texture_._vkImageView = view;
+    texture_._vkDevice = _device;
     return texture_;
 }
 
@@ -419,7 +421,7 @@ ref<SparseTextureView> VkTextureFactory::buildView(
     const vk::ImageView view = _device->vkDevice().createImageView(ivci);
     assert(view);
 
-    const auto prevView = texture_.vkImageView(reinterpret_cast<_::VkImageView>(view.operator VkImageView()));
+    const auto prevView = texture_.vkImageView(reinterpret_cast<_::VkImageView>(view.operator VkImageView()), _device);
 
     /**
      * Cleanup
@@ -597,6 +599,7 @@ ptr<SparseTexture> VkTextureFactory::buildVirtual(const SparseTextureBuildPayloa
         assert(view);
 
         texture->_vkImageView = view;
+        texture->_vkDevice = _device;
     }
 
     return texture;

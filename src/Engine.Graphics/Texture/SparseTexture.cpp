@@ -67,6 +67,11 @@ SparseTexture::~SparseTexture() {
 
 void SparseTexture::tidy() {
 
+	if (_vkImageView && _vkDevice != nullptr) {
+		_vkDevice->vkDevice().destroyImageView(_vkImageView);
+		_vkImageView = nullptr;
+	}
+
 	/**
 	 * Destroy Image before backing memory or pages
 	 */
