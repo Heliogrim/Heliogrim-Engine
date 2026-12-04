@@ -54,7 +54,6 @@ make_library_project(
 		${PROJECT_NAME}::Engine.Graphics.Material
 		${PROJECT_NAME}::Engine.Graphics.Render
 		${PROJECT_NAME}::Engine.Graphics.Render.Command
-		${PROJECT_NAME}::Engine.Graphics.Render.Graph.Scene
 		${PROJECT_NAME}::Engine.Graphics.Render.Predefined
 		${PROJECT_NAME}::Engine.Graphics.RenderGraph
 		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Legacy
