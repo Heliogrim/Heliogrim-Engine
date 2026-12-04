@@ -50,6 +50,41 @@ namespace {
 
 	[[nodiscard]] std::string pair(ptr<const char> xName_, f64 x_, ptr<const char> yName_, f64 y_);
 
+	// The functions under test, copied from assets/shader/shared/{math,pbr}.asl: assets/ is not in the repository.
+	inline constexpr static StringView pbrPrelude = R"(
+const PI: f32 = 3.1415926535897932384626433832795;
+const EPSILON_F32: f32 = 0.0000001;
+
+fn ndfGgx(ndh: f32, rough: f32) -> f32 {
+	let ap2 = (rough * rough) * (rough * rough);
+	let denom0 = (ndh * ndh) * (ap2 - 1.0) + 1.0;
+	let denom = PI * (denom0 * denom0);
+	return ap2 / max(denom, EPSILON_F32);
+}
+
+fn geoSchlickSmith(ndl: f32, ndv: f32, rough: f32) -> f32 {
+	let k = (rough * rough) / 2.0;
+	let ggxL = ndl / max((ndl * (1.0 - k) + k), EPSILON_F32);
+	let ggxV = ndv / max((ndv * (1.0 - k) + k), EPSILON_F32);
+	return ggxL * ggxV;
+}
+
+fn fresnelSchlick(ct: f32, f0: f32, f90: f32) -> f32 {
+	return f0 + (f90 - f0) * pow(1.0 - ct, 5.0);
+}
+
+fn disneyDiffuse(ndv: f32, ndl: f32, ldh: f32, rough: f32) -> f32 {
+	let bias = mix(0.0, 0.5, rough);
+	let fac = mix(1.0, 1.0 / 1.51, rough);
+	let fd90 = bias + 2.0 * ldh * ldh * rough;
+	let lightScatter = fresnelSchlick(ndl, 1.0, fd90);
+	let viewScatter = fresnelSchlick(ndv, 1.0, fd90);
+	return (lightScatter * viewScatter * fac) * (1.0 / PI);
+}
+)";
+
+	[[nodiscard]] String withPbr(StringView body_);
+
 	[[nodiscard]] Contract fresnelContract();
 
 	const InputsAt describeFresnel = [](const u32 x_, u32) { return "ct=" + std::to_string(centre(x_)) + " f0=0.04 f90=1"; };
@@ -63,10 +98,7 @@ TEST_F(Pbr, NdfGgx) {
 		device(),
 		FunctionTestDesc {
 			.name = "Pbr.NdfGgx",
-			.fragmentAsl = R"(
-#include <shared/math.asl>
-#include <shared/pbr.asl>
-
+			.fragmentAsl = withPbr(R"(
 @output (mode = forward, id = "color") f32vec4 color;
 
 fn main() {
@@ -74,7 +106,7 @@ fn main() {
 	let ndh = frag_coord.y / 64.0;
 	color = f32vec4(ndfGgx(ndh, rough), 0.0, 0.0, 1.0);
 }
-)",
+)"),
 			.extent = extent,
 			.expected = [](const u32 x_, const u32 y_) { return scalar(ggx(centre(y_), roughAt(x_))); },
 			.inputs = [](const u32 x_, const u32 y_) { return pair("rough", roughAt(x_), "ndh", centre(y_)); },
@@ -91,10 +123,7 @@ TEST_F(Pbr, GeoSchlickSmith) {
 		device(),
 		FunctionTestDesc {
 			.name = "Pbr.GeoSchlickSmith",
-			.fragmentAsl = R"(
-#include <shared/math.asl>
-#include <shared/pbr.asl>
-
+			.fragmentAsl = withPbr(R"(
 @output (mode = forward, id = "color") f32vec4 color;
 
 fn main() {
@@ -102,7 +131,7 @@ fn main() {
 	let ndv = frag_coord.y / 64.0;
 	color = f32vec4(geoSchlickSmith(ndl, ndv, 0.5), 0.0, 0.0, 1.0);
 }
-)",
+)"),
 			.extent = extent,
 			.expected = [](const u32 x_, const u32 y_) { return scalar(smith(centre(x_), centre(y_), geoRough)); },
 			.inputs = [](const u32 x_, const u32 y_) { return pair("ndl", centre(x_), "ndv", centre(y_)) + " rough=0.5"; },
@@ -119,17 +148,14 @@ TEST_F(Pbr, FresnelSchlickScalar) {
 		device(),
 		FunctionTestDesc {
 			.name = "Pbr.FresnelSchlickScalar",
-			.fragmentAsl = R"(
-#include <shared/math.asl>
-#include <shared/pbr.asl>
-
+			.fragmentAsl = withPbr(R"(
 @output (mode = forward, id = "color") f32vec4 color;
 
 fn main() {
 	let ct = frag_coord.x / 64.0;
 	color = f32vec4(fresnelSchlick(ct, 0.04, 1.0), 0.0, 0.0, 1.0);
 }
-)",
+)"),
 			.extent = extent,
 			.expected = fresnelExpected,
 			.inputs = describeFresnel,
@@ -146,10 +172,7 @@ TEST_F(Pbr, DisneyDiffuse) {
 		device(),
 		FunctionTestDesc {
 			.name = "Pbr.DisneyDiffuse",
-			.fragmentAsl = R"(
-#include <shared/math.asl>
-#include <shared/pbr.asl>
-
+			.fragmentAsl = withPbr(R"(
 @output (mode = forward, id = "color") f32vec4 color;
 
 fn main() {
@@ -157,7 +180,7 @@ fn main() {
 	let rough = frag_coord.y / 64.0;
 	color = f32vec4(disneyDiffuse(0.5, ndl, 0.5, rough), 0.0, 0.0, 1.0);
 }
-)",
+)"),
 			.extent = extent,
 			.expected = [](const u32 x_, const u32 y_) { return scalar(burley(diffuseNdv, centre(x_), diffuseLdh, centre(y_))); },
 			.inputs = [](const u32 x_, const u32 y_) { return pair("ndl", centre(x_), "rough", centre(y_)) + " ndv=0.5 ldh=0.5"; },
@@ -201,6 +224,28 @@ fn main() {
 	EXPECT_FALSE(abs->passed);
 	EXPECT_FALSE(abs->failingTexels.empty());
 	EXPECT_NE(report.text().find("(0, 0) ct=0.007812 f0=0.04 f90=1"), String::npos) << report.text();
+}
+
+TEST(PbrPrelude, MatchesSharedShaders) {
+
+	const auto root = std::filesystem::path { HG_TEST_SHADER_ROOT } / "shared";
+	auto shared = String {};
+	for (const auto name : { StringView { "math.asl" }, StringView { "pbr.asl" } }) {
+		auto in = std::ifstream { root / name, std::ios::binary };
+		if (not in) {
+			GTEST_SKIP() << "assets/shader/shared is not present";
+		}
+
+		shared.append(std::istreambuf_iterator<char> { in }, std::istreambuf_iterator<char> {});
+	}
+
+	// line by line: the prelude drops the comments and blank lines of the shipped files
+	auto lines = std::istringstream { String { pbrPrelude } };
+	for (auto line = String {}; std::getline(lines, line);) {
+		if (not line.empty()) {
+			EXPECT_NE(shared.find(line), String::npos) << line;
+		}
+	}
 }
 
 /**/
@@ -249,6 +294,10 @@ namespace {
 
 	[[nodiscard]] std::string pair(const ptr<const char> xName_, const f64 x_, const ptr<const char> yName_, const f64 y_) {
 		return std::string { xName_ } + "=" + std::to_string(x_) + " " + yName_ + "=" + std::to_string(y_);
+	}
+
+	[[nodiscard]] String withPbr(const StringView body_) {
+		return String { pbrPrelude } + String { body_ };
 	}
 
 	[[nodiscard]] Contract fresnelContract() {
