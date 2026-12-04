@@ -33,6 +33,6 @@ namespace hg::editor::scene::actions {
 		void claims(_Inout_ ref<Vector<ActionClaim>> out_) const override;
 
 	private:
-		Opt<ActorGuid> _actorGuid;
+		Opt<ActorRef<>> _actorRef;
 	};
 }

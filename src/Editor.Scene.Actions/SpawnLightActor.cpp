@@ -7,29 +7,30 @@ import Engine.Common;
 import Engine.Core;
 import Engine.Graphics.Components;
 import Heliogrim;
+import Heliogrim.Actors;
 
 using namespace hg::editor::scene::actions;
 using namespace hg;
 
 /**/
 
-[[nodiscard]] static Opt<ActorGuid> spawnLightActorImpl(
+[[nodiscard]] static Opt<ActorRef<>> spawnLightActorImpl(
 	ref<const math::Location> location_,
 	ref<const SpawnLightActorOptions> options_
 );
 
-static void despawnLightActorImpl(mref<ActorGuid> actorGuid_);
+static void despawnLightActorImpl(ref<const ActorRef<>> actorRef_);
 
 /**/
 
 SpawnLightActor::SpawnLightActor(mref<math::Location> location_, mref<SpawnLightActorOptions> options_) :
 	DelegateAction(
 		[this, location_, options_] {
-			_actorGuid = spawnLightActorImpl(location_, options_);
+			_actorRef = spawnLightActorImpl(location_, options_);
 		},
 		[this] {
-			if (_actorGuid != None) {
-				despawnLightActorImpl(*std::exchange(_actorGuid, None));
+			if (_actorRef != None) {
+				despawnLightActorImpl(*std::exchange(_actorRef, None));
 			}
 		}
 	) {}
@@ -47,7 +48,7 @@ void SpawnLightActor::claims(ref<Vector<ActionClaim>> out_) const {
 
 /**/
 
-Opt<ActorGuid> spawnLightActorImpl(ref<const math::Location> location_, ref<const SpawnLightActorOptions> options_) {
+Opt<ActorRef<>> spawnLightActorImpl(ref<const math::Location> location_, ref<const SpawnLightActorOptions> options_) {
 
 	::hg::assertrt(options_.is<SpawnDirectionalLightActorOptions>());
 	const auto& options = options_.as<SpawnDirectionalLightActorOptions>();
@@ -66,8 +67,7 @@ Opt<ActorGuid> spawnLightActorImpl(ref<const math::Location> location_, ref<cons
 	component->_direction = options.direction;
 
 	volatileActor->getRootComponent()->getLocalTransform().location() = location_;
-	const auto guid = volatileActor->guid();
-	static_cast<void>(universe.addActor(::hg::move(volatileActor)));
+	auto actorRef = universe.addActor(VolatileActor<> { ::hg::move(volatileActor) });
 
 	/**/
 
@@ -78,18 +78,21 @@ Opt<ActorGuid> spawnLightActorImpl(ref<const math::Location> location_, ref<cons
 
 	/**/
 
-	return Some(guid);
+	return actorRef;
 }
 
-void despawnLightActorImpl(mref<ActorGuid> actorGuid_) {
+void despawnLightActorImpl(ref<const ActorRef<>> actorRef_) {
 
 	/* Generate Actor */
 
 	auto session = GetSession();
 	auto universe = GetUniverse(session);
 
-	auto* actor = engine::ActorModule::get()->getRegistry()->getOrCreateActorPool<Actor>()->get(actorGuid_);
-	universe.destroyActor(::hg::move(actor));
+	auto actor = actorRef_.get();
+	if (actor == None) {
+		return;
+	}
+	universe.destroyActor(std::addressof(actor.value()));
 
 	/**/
 
