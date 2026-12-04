@@ -232,7 +232,7 @@ void SceneViewSource::fill(
 	);
 	frame.imports.emplace("sceneShadows", buffer("sceneShadows", shadowPool->buffer, shadowPool->size));
 
-	/* The sun's cascades, as the legacy TmpDirectionalShadowPass writes them. */
+	/* The sun's cascades, as the shadow pass computes them. */
 	if (sun != nullptr) {
 		const auto& shadowSourcePool = pool->shadowSourcePool;
 		static_assert(::hg::meta::drop_ref_t<decltype(shadowSourcePool)>::stride >= sizeof(graphics::GlslDirectionalShadow));
