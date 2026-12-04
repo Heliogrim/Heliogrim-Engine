@@ -1,12 +1,11 @@
 #pragma once
 
-#include <source_location>
-
 #include "MessageTable.hpp"
 #include "ReactorSignature.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import std;
 #endif
 
 namespace hg::engine::acs {

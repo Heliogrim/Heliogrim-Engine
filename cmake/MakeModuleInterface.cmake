@@ -27,6 +27,95 @@ function(_write_if_changed path content)
 	file(REMOVE "${tmp}")
 endfunction()
 
+# Textual std in a fragment clashes with `import std` (redefinition errors); own headers import std behind the HG_MODULE_INTERFACE_UNIT guard.
+set(__module_std_headers
+	algorithm
+	any
+	array
+	atomic
+	barrier
+	bit
+	bitset
+	charconv
+	chrono
+	codecvt
+	compare
+	complex
+	concepts
+	condition_variable
+	coroutine
+	deque
+	exception
+	execution
+	expected
+	filesystem
+	flat_map
+	flat_set
+	format
+	forward_list
+	fstream
+	functional
+	future
+	generator
+	initializer_list
+	iomanip
+	ios
+	iosfwd
+	iostream
+	istream
+	iterator
+	latch
+	limits
+	list
+	locale
+	map
+	mdspan
+	memory
+	memory_resource
+	mutex
+	new
+	numbers
+	numeric
+	optional
+	ostream
+	print
+	queue
+	random
+	ranges
+	ratio
+	regex
+	scoped_allocator
+	semaphore
+	set
+	shared_mutex
+	source_location
+	span
+	spanstream
+	sstream
+	stack
+	stacktrace
+	stdexcept
+	stdfloat
+	stop_token
+	streambuf
+	strstream
+	string
+	string_view
+	syncstream
+	system_error
+	thread
+	tuple
+	type_traits
+	typeindex
+	typeinfo
+	unordered_map
+	unordered_set
+	utility
+	valarray
+	variant
+	vector
+)
+
 function(_make_module_interface_content out)
 	set(__single_var_options MODULE_NAME BASE_DIR)
 	set(__multi_var_options HEADERS OWN_PREFIXES EXCLUDE)
@@ -102,7 +191,7 @@ function(_make_module_interface_content out)
 		foreach (line IN LISTS include_lines)
 			string(REGEX REPLACE "^[ \t]*#[ \t]*include[ \t]*<([^>]+)>.*$" "\\1" inc "${line}")
 			string(REGEX REPLACE "/.*$" "" first_segment "${inc}")
-			if (NOT first_segment IN_LIST args_OWN_PREFIXES)
+			if (NOT first_segment IN_LIST args_OWN_PREFIXES AND NOT inc IN_LIST __module_std_headers)
 				list(APPEND foreign_names "${inc}")
 			endif ()
 		endforeach ()

@@ -1,12 +1,12 @@
 #pragma once
 
-#include <cstring>
-#include <span>
+#include <string.h>
 
 #include "Target.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import std;
 #endif
 
 // Payload arguments are copied byte-wise as they are: padding inside one argument struct is copied too (P13), so

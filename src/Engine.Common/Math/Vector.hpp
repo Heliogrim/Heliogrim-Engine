@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cstring>
+#include <string.h>
 
 #include "Hash.hpp"
 #include "MathDefaultDefine.hpp"

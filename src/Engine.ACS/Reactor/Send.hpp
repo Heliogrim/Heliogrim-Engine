@@ -1,8 +1,5 @@
 #pragma once
 
-#include <span>
-#include <thread>
-
 #include "Accumulator.hpp"
 #include "Apply.hpp"
 #include "MessageTable.hpp"
@@ -11,6 +8,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import std;
 #endif
 
 namespace hg::engine::acs {

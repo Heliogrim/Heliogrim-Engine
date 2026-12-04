@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cassert>
+#include <assert.h>
 
 #include "InlineArray.hpp"
 #include "../__macro.hpp"

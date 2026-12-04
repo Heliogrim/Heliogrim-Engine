@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
 #include <Engine.ACS/Archetype/LayoutInfo.hpp>
 #include <Engine.ACS/Cluster/ClusterRegion.hpp>
 
