@@ -34,7 +34,42 @@ make_test_project(
 		${PROJECT_NAME}::External-ryml
 		${PROJECT_NAME}::Heliogrim
 		${PROJECT_NAME}::Engine.Storage.Package
+		# shortcut: temporary editor-scene test (owner ruling 2026-12-03), moves to the S61 scene-fixture suite (#141)
+		# the editor exe set: Editor.Boot needs all of it at link
+		${PROJECT_NAME}::Editor.Action
+		${PROJECT_NAME}::Editor.Assets.Actions
+		${PROJECT_NAME}::Editor.Assets.Default
+		${PROJECT_NAME}::Editor.Boot
+		${PROJECT_NAME}::Editor.Core
+		${PROJECT_NAME}::Editor.Graphics.Event
+		${PROJECT_NAME}::Editor.Graphics.Graphs
+		${PROJECT_NAME}::Editor.Graphics.IO
+		${PROJECT_NAME}::Editor.Graphics.Loader
+		${PROJECT_NAME}::Editor.Render
+		${PROJECT_NAME}::Editor.Scene
+		${PROJECT_NAME}::Editor.Scene.Actions
+		${PROJECT_NAME}::Editor.UI
+		${PROJECT_NAME}::Editor.UI.Init
+		${PROJECT_NAME}::Editor.UI.Main
+		${PROJECT_NAME}::Editor.UI.Panel
+		${PROJECT_NAME}::Editor.UI.Rx
+		${PROJECT_NAME}::Editor.UI.Service
+		${PROJECT_NAME}::Editor.UI.Theme
+		${PROJECT_NAME}::Editor.UI.View
+		${PROJECT_NAME}::Engine.ACS
+		${PROJECT_NAME}::Engine.Accel
+		${PROJECT_NAME}::Engine.Assets
+		${PROJECT_NAME}::Engine.Assets.Database
+		${PROJECT_NAME}::Engine.Assets.Type
+		${PROJECT_NAME}::Engine.Config.Providers
+		${PROJECT_NAME}::Engine.Graphics.IO
+		${PROJECT_NAME}::Engine.Graphics.Loader
+		${PROJECT_NAME}::Engine.Resource
+		${PROJECT_NAME}::Engine.Storage
 )
 
 name_to_target(__gpu_test_target "Engine.Graphics.Gpu.Test")
 target_compile_definitions(${__gpu_test_target} PRIVATE HG_TEST_SHADER_ROOT="${CMAKE_SOURCE_DIR}/assets/shader")
+# shortcut: temporary editor-scene test (owner ruling 2026-12-03), moves to the S61 scene-fixture suite (#141)
+# the dist copy beside the exe, as the editor reads it: those packages carry the checksum headers
+target_compile_definitions(${__gpu_test_target} PRIVATE HG_TEST_ASSET_ROOT="$<TARGET_FILE_DIR:${__gpu_test_target}>/assets")
