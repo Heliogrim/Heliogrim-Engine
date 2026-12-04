@@ -86,6 +86,10 @@ void access::Structure<Actor>::hydrate(cref<StructScopedSlot> record_, ref<Actor
 
 	/**/
 
+	// Loads run create -> hydrate in volatileDomain -> home (guid entry written at homing, ruling 54);
+	// an in-place (streaming) hydrate into a homed actor must re-index its guid entry instead.
+	// The guid table indexes homed actors; rewriting the guid is only valid before homing.
+	::hg::assertd(target_._handle.domain() == engine::acs::volatileDomain);
 	target_._guid = get_guid_slot<ActorGuid>(record_);
 	record_.getSlot<String>("label"sv) >> target_._label.text;
 

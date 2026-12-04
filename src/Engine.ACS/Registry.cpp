@@ -163,6 +163,7 @@ void Registry::destroyActor(mref<ptr<Actor>> actor_) {
 	const auto handle = actor_->_handle;
 	const auto guid = actor_->guid();
 
+	unindexGuid(*actor_);
 	if (const auto where = _domains.find(handle.domain()); where != _domains.end()) {
 		where->second->handles.release(handle);
 	}
@@ -175,33 +176,7 @@ void Registry::destroyActor(mref<ptr<Actor>> actor_) {
 }
 
 bool Registry::contains(ref<const ActorGuid> guid_) const noexcept {
-	const auto pooled = std::ranges::any_of(
-		_actorPools,
-		[&guid_](const auto& entry_) { return entry_.second != nullptr && entry_.second->get(guid_) != nullptr; }
-	);
-	if (pooled) {
-		return true;
-	}
-
-	// Archetype actors carry no guid index: scan the live slots of every domain, the volatile one included.
-	bool found = false;
-	for (const auto& [id, domain] : _domains) {
-		for (const auto& [class_, region] : domain->regions) {
-			region->forEachChunk(
-				[&](const ptr<std::byte> base_, const u32 count_, const u32 stride_, const ptr<const u64> live_) {
-					for (u32 idx = 0; not found && idx < count_; ++idx) {
-						found = ((live_[idx / 64u] >> (idx % 64u)) & 1uLL) != 0uLL &&
-							actorAt(base_ + static_cast<size_t>(idx) * stride_, *class_)->guid() == guid_;
-					}
-				}
-			);
-
-			if (found) {
-				return true;
-			}
-		}
-	}
-	return false;
+	return _guids.contains(guid_);
 }
 
 bool Registry::contains(ref<const ComponentGuid> guid_) const noexcept {
@@ -214,6 +189,14 @@ bool Registry::contains(ref<const ComponentGuid> guid_) const noexcept {
 void Registry::hackActorInit(cref<ActorInitializer> initializer_, cref<ActorGuid> guid_) const noexcept {
 	// Warning: Hotfix - Hack
 	const_cast<ref<ActorInitializer>>(initializer_)._guid = guid_;
+}
+
+ref<const MoveMap> Registry::moved() const noexcept {
+	return _moved;
+}
+
+u32 Registry::debugMovedCount() const noexcept {
+	return static_cast<u32>(_moved.size());
 }
 
 ref<Housekeeping> Registry::housekeeping() noexcept {
@@ -237,14 +220,6 @@ Opt<MoveRequest> Registry::debugMoveRequest(const DomainId domain_, const ptr<co
 u32 Registry::debugLiveEntries(const DomainId domain_) const noexcept {
 	const auto where = _domains.find(domain_);
 	return where != _domains.end() ? where->second->handles.liveCount() : 0u;
-}
-
-ref<const MoveMap> Registry::moved() const noexcept {
-	return _moved;
-}
-
-u32 Registry::debugMovedCount() const noexcept {
-	return static_cast<u32>(_moved.size());
 }
 
 void Registry::debugDestroyLive(const DomainId domain_) {
@@ -517,6 +492,7 @@ Vector<ptr<Actor>> Registry::createActors(const ptr<const ActorClass> class_, co
 		for (; first < last; ++first) {
 			result.emplace_back(actorAt(slots[first], *class_));
 			result.back()->_handle = handles[first];
+			indexGuid(*result.back());
 		}
 	}
 	return result;
@@ -542,9 +518,13 @@ ptr<Actor> Registry::moveActor(const ptr<Actor> actor_, const DomainId domain_) 
 			where->second->handles.release(old);
 		}
 		actor_->_handle = fresh;
-		// Homing out of volatileDomain makes no entry (ruling 54).
+		// Homing out of volatileDomain makes no move entry (ruling 54); it enters the guid table instead.
 		if (old.domain() != volatileDomain) {
 			_moved.insert_or_assign(old.uid(), fresh.location());
+			rehomeGuid(*actor_);
+
+		} else {
+			indexGuid(*actor_);
 		}
 		Epoch::bump();
 
@@ -578,6 +558,10 @@ ptr<Actor> Registry::moveActor(const ptr<Actor> actor_, const DomainId domain_) 
 	moved->_handle = handle;
 	if (fromDomain != volatileDomain) {
 		_moved.insert_or_assign(handle.uid(), handle.location());
+		rehomeGuid(*moved);
+
+	} else {
+		indexGuid(*moved);
 	}
 
 	// Last step: may free the domain the actor left.
@@ -589,6 +573,7 @@ void Registry::destroyArchetypeActor(const ptr<Actor> actor_) {
 	const auto at = locate(*actor_);
 	::hg::assertrt(at.region != nullptr);
 
+	unindexGuid(*actor_);
 	const auto* const actorClass = actor_->getArchetype();
 	actorClass->ops().destroy(at.slot, 1u, actorClass->desc().stride);
 	at.region->retire(at.slot);
@@ -661,7 +646,47 @@ bool Registry::bindKey(const ptr<Actor> actor_, const DomainId domain_) noexcept
 	}
 
 	actor_->_handle = handle;
+	indexGuid(*actor_);
 	return true;
+}
+
+void Registry::indexGuid(ref<const Actor> actor_) {
+	const auto handle = actor_._handle;
+	if (handle.domain() == volatileDomain || actor_.guid() == invalid_actor_guid) {
+		return;
+	}
+
+	const auto [at, inserted] = _guids.try_emplace(actor_.guid(), handle);
+	if (not inserted && at->second.uid() != handle.uid()) {
+		const auto& g = actor_.guid();
+		IM_CORE_ERRORF(
+			"Duplicate actor guid {:08x}-{:04x}-{:04x}-{:016x} in a homed actor (uid {} vs {}); keeping the first.",
+			g.pre,
+			g.c0,
+			g.c1,
+			g.post,
+			static_cast<u64>(at->second.uid()),
+			static_cast<u64>(handle.uid())
+		);
+		::hg::assertd(false && "duplicate actor guid");
+	}
+}
+
+void Registry::rehomeGuid(ref<const Actor> actor_) {
+	const auto at = _guids.find(actor_.guid());
+	if (at == _guids.end()) {
+		indexGuid(actor_);
+
+	} else if (at->second.uid() == actor_._handle.uid()) {
+		at->second = actor_._handle;
+	}
+}
+
+void Registry::unindexGuid(ref<const Actor> actor_) {
+	const auto at = _guids.find(actor_.guid());
+	if (at != _guids.end() && at->second.uid() == actor_._handle.uid()) {
+		_guids.erase(at);
+	}
 }
 
 ptr<Actor> Registry::relocated(const Handle handle_) const noexcept {
