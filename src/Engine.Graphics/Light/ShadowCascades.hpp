@@ -9,7 +9,7 @@ import Engine.Common;
 namespace hg::engine::graphics {
 	/**
 	 * The cascade view-projections and split depths of a directional light for the camera `view_` / `projection_`.
-	 * Shared by the legacy and the v2 shadow pass so both compute the same cascades.
+	 * Shared by the shadow pass and the scene view so both compute the same cascades.
 	 */
 	[[nodiscard]] GlslDirectionalShadow computeDirectionalCascades(
 		ref<const math::mat4> view_,
