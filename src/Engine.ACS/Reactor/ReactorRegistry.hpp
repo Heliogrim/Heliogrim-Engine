@@ -1,12 +1,10 @@
 #pragma once
 
-#include <source_location>
-#include <span>
-
 #include "ReactorDecl.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import std;
 #endif
 
 namespace hg::engine::acs {

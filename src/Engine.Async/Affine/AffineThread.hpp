@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
 
 #include "../Future/Future.hpp"
 #include "../Future/Promise.hpp"

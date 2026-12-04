@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cassert>
+#include <assert.h>
 
 #include "ConstantNodeParameterStorage.hpp"
 #include "../NodeLinkValueType.hpp"

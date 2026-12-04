@@ -1,8 +1,8 @@
 #pragma once
 
-#include <cstdint>
-#include <cstdlib>
-#include <cstring>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Common/Sal.hpp>
 

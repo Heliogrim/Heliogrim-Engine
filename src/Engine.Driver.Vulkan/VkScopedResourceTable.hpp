@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
 #include <Engine.Common/Sal.hpp>
 #include <Engine.Graphics/API/__vkFwd.hpp>
 

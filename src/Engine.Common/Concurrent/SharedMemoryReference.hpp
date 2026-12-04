@@ -1,7 +1,7 @@
 #pragma once
 
-#include <cassert>
-#include <cstdint>
+#include <assert.h>
+#include <stdint.h>
 #include <Engine.Common/Meta/Type.hpp>
 
 #include "../__macro.hpp"

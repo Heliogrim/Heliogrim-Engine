@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cassert>
+#include <assert.h>
 #include <Engine.Common/__macro.hpp>
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)

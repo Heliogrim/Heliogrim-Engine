@@ -58,8 +58,8 @@ STOP_SUPPRESS_WARNINGS
 #include <vulkan/vulkan_core.h>
 #else
 // As vulkan.hpp's own module mode: macros and C functions do not come through the import.
-#include <cassert>
-#include <cstring>
+#include <assert.h>
+#include <string.h>
 #include <vulkan/vulkan_hpp_macros.hpp>
 #include <vulkan/vulkan_core.h>
 import vulkan;
