@@ -1,15 +1,15 @@
-#include "VkDescriptorWriter.hpp"
+#include "VkBindingWriter.hpp"
 
 import Engine.Common;
 import Engine.Graphics;
 import Engine.Reflect;
 
-using namespace hg::engine::render::graph::legacy;
-using namespace hg::engine::render::graph;
+using namespace hg::driver::vk;
+using namespace hg::engine;
 using namespace hg::engine::graphics;
 using namespace hg;
 
-VkDescriptorWriter::VkDescriptorWriter(cref<vk::DescriptorSet> vkSet_) :
+VkBindingWriter::VkBindingWriter(cref<::vk::DescriptorSet> vkSet_) :
 	_vkSet(vkSet_),
 	_addressPatched(false),
 	_descriptorBufferInfos(),
@@ -17,37 +17,37 @@ VkDescriptorWriter::VkDescriptorWriter(cref<vk::DescriptorSet> vkSet_) :
 	_descriptorSamplerInfos(),
 	_writes() {}
 
-ptrdiff_t VkDescriptorWriter::emplaceBufferInfo(mref<vk::DescriptorBufferInfo> info_) {
+ptrdiff_t VkBindingWriter::emplaceBufferInfo(mref<::vk::DescriptorBufferInfo> info_) {
 	_descriptorBufferInfos.emplace_back(std::move(info_));
 	return _descriptorBufferInfos.size() - 1uLL;
 }
 
-ptrdiff_t VkDescriptorWriter::emplaceImageInfo(mref<vk::DescriptorImageInfo> info_) {
+ptrdiff_t VkBindingWriter::emplaceImageInfo(mref<::vk::DescriptorImageInfo> info_) {
 	_descriptorImageInfos.emplace_back(std::move(info_));
 	return _descriptorImageInfos.size() - 1uLL;
 }
 
-ptrdiff_t VkDescriptorWriter::emplaceSamplerInfo(mref<vk::DescriptorImageInfo> info_) {
+ptrdiff_t VkBindingWriter::emplaceSamplerInfo(mref<::vk::DescriptorImageInfo> info_) {
 	_descriptorSamplerInfos.emplace_back(std::move(info_));
 	return _descriptorSamplerInfos.size() - 1uLL;
 }
 
-void VkDescriptorWriter::patchInfoAddress() {
+void VkBindingWriter::patchInfoAddress() {
 
 	for (auto& write : _writes) {
 
 		switch (write.descriptorType) {
-			case vk::DescriptorType::eInlineUniformBlock:
-			case vk::DescriptorType::eStorageBuffer:
-			case vk::DescriptorType::eUniformBuffer: {
+			case ::vk::DescriptorType::eInlineUniformBlock:
+			case ::vk::DescriptorType::eStorageBuffer:
+			case ::vk::DescriptorType::eUniformBuffer: {
 				write.pBufferInfo = _descriptorBufferInfos.data() + reinterpret_cast<ptrdiff_t>(write.pBufferInfo);
 				break;
 			}
-			case vk::DescriptorType::eSampledImage: {
+			case ::vk::DescriptorType::eSampledImage: {
 				write.pImageInfo = _descriptorImageInfos.data() + reinterpret_cast<ptrdiff_t>(write.pImageInfo);
 				break;
 			}
-			case vk::DescriptorType::eSampler: {
+			case ::vk::DescriptorType::eSampler: {
 				write.pImageInfo = _descriptorSamplerInfos.data() + reinterpret_cast<ptrdiff_t>(write.pImageInfo);
 				break;
 			}
@@ -60,7 +60,7 @@ void VkDescriptorWriter::patchInfoAddress() {
 	_addressPatched = true;
 }
 
-void VkDescriptorWriter::update(cref<vk::Device> device_) {
+void VkBindingWriter::update(cref<::vk::Device> device_) {
 
 	if (not _addressPatched) {
 		patchInfoAddress();
@@ -74,7 +74,7 @@ void VkDescriptorWriter::update(cref<vk::Device> device_) {
 	);
 }
 
-void VkDescriptorWriter::reset(cref<vk::DescriptorSet> nextVkSet_) {
+void VkBindingWriter::reset(cref<::vk::DescriptorSet> nextVkSet_) {
 
 	_vkSet = nextVkSet_;
 
@@ -85,7 +85,7 @@ void VkDescriptorWriter::reset(cref<vk::DescriptorSet> nextVkSet_) {
 	_writes.clear();
 }
 
-void VkDescriptorWriter::storeUniform(index_type idx_, cref<Buffer> buffer_) {
+void VkBindingWriter::storeUniform(index_type idx_, cref<Buffer> buffer_) {
 
 	const auto marker = emplaceBufferInfo(
 		{
@@ -100,14 +100,14 @@ void VkDescriptorWriter::storeUniform(index_type idx_, cref<Buffer> buffer_) {
 		idx_,
 		0,
 		1,
-		vk::DescriptorType::eUniformBuffer,
+		::vk::DescriptorType::eUniformBuffer,
 		nullptr,
-		reinterpret_cast<ptr<vk::DescriptorBufferInfo>>(marker),
+		reinterpret_cast<ptr<::vk::DescriptorBufferInfo>>(marker),
 		nullptr
 	);
 }
 
-void VkDescriptorWriter::storeUniform(index_type idx_, cref<SparseBuffer> buffer_) {
+void VkBindingWriter::storeUniform(index_type idx_, cref<SparseBuffer> buffer_) {
 
 	const auto marker = emplaceBufferInfo(
 		{
@@ -122,15 +122,15 @@ void VkDescriptorWriter::storeUniform(index_type idx_, cref<SparseBuffer> buffer
 		idx_,
 		0,
 		1,
-		vk::DescriptorType::eUniformBuffer,
+		::vk::DescriptorType::eUniformBuffer,
 		nullptr,
-		reinterpret_cast<ptr<vk::DescriptorBufferInfo>>(marker),
+		reinterpret_cast<ptr<::vk::DescriptorBufferInfo>>(marker),
 		nullptr
 
 	);
 }
 
-void VkDescriptorWriter::storeUniform(index_type idx_, cref<SparseBufferView> view_) {
+void VkBindingWriter::storeUniform(index_type idx_, cref<SparseBufferView> view_) {
 
 	const auto marker = emplaceBufferInfo(
 		{
@@ -145,15 +145,15 @@ void VkDescriptorWriter::storeUniform(index_type idx_, cref<SparseBufferView> vi
 		idx_,
 		0,
 		1,
-		vk::DescriptorType::eUniformBuffer,
+		::vk::DescriptorType::eUniformBuffer,
 		nullptr,
-		reinterpret_cast<ptr<vk::DescriptorBufferInfo>>(marker),
+		reinterpret_cast<ptr<::vk::DescriptorBufferInfo>>(marker),
 		nullptr
 
 	);
 }
 
-void VkDescriptorWriter::storeUniform(index_type idx_, nmpt<const graphics::UniformBufferView> view_) {
+void VkBindingWriter::storeUniform(index_type idx_, nmpt<const engine::graphics::UniformBufferView> view_) {
 
 	const auto obj = view_->object();
 	auto write = switchType(
@@ -168,14 +168,14 @@ void VkDescriptorWriter::storeUniform(index_type idx_, nmpt<const graphics::Unif
 				}
 			);
 
-			return vk::WriteDescriptorSet {
+			return ::vk::WriteDescriptorSet {
 				_vkSet,
 				idx_,
 				0uL,
 				1uL,
-				vk::DescriptorType::eUniformBuffer,
+				::vk::DescriptorType::eUniformBuffer,
 				nullptr,
-				reinterpret_cast<ptr<vk::DescriptorBufferInfo>>(marker),
+				reinterpret_cast<ptr<::vk::DescriptorBufferInfo>>(marker),
 				nullptr
 			};
 		},
@@ -189,14 +189,14 @@ void VkDescriptorWriter::storeUniform(index_type idx_, nmpt<const graphics::Unif
 				}
 			);
 
-			return vk::WriteDescriptorSet {
+			return ::vk::WriteDescriptorSet {
 				_vkSet,
 				idx_,
 				0uL,
 				1uL,
-				vk::DescriptorType::eUniformBuffer,
+				::vk::DescriptorType::eUniformBuffer,
 				nullptr,
-				reinterpret_cast<ptr<vk::DescriptorBufferInfo>>(marker),
+				reinterpret_cast<ptr<::vk::DescriptorBufferInfo>>(marker),
 				nullptr
 			};
 		},
@@ -210,14 +210,14 @@ void VkDescriptorWriter::storeUniform(index_type idx_, nmpt<const graphics::Unif
 				}
 			);
 
-			return vk::WriteDescriptorSet {
+			return ::vk::WriteDescriptorSet {
 				_vkSet,
 				idx_,
 				0uL,
 				1uL,
-				vk::DescriptorType::eUniformBuffer,
+				::vk::DescriptorType::eUniformBuffer,
 				nullptr,
-				reinterpret_cast<ptr<vk::DescriptorBufferInfo>>(marker),
+				reinterpret_cast<ptr<::vk::DescriptorBufferInfo>>(marker),
 				nullptr
 			};
 		}
@@ -226,7 +226,7 @@ void VkDescriptorWriter::storeUniform(index_type idx_, nmpt<const graphics::Unif
 	_writes.emplace_back(write);
 }
 
-void VkDescriptorWriter::storeStorage(index_type idx_, cref<Buffer> buffer_) {
+void VkBindingWriter::storeStorage(index_type idx_, cref<Buffer> buffer_) {
 
 	const auto marker = emplaceBufferInfo(
 		{
@@ -241,14 +241,14 @@ void VkDescriptorWriter::storeStorage(index_type idx_, cref<Buffer> buffer_) {
 		idx_,
 		0,
 		1,
-		vk::DescriptorType::eStorageBuffer,
+		::vk::DescriptorType::eStorageBuffer,
 		nullptr,
-		reinterpret_cast<ptr<vk::DescriptorBufferInfo>>(marker),
+		reinterpret_cast<ptr<::vk::DescriptorBufferInfo>>(marker),
 		nullptr
 	);
 }
 
-void VkDescriptorWriter::storeStorage(index_type idx_, cref<SparseBuffer> buffer_) {
+void VkBindingWriter::storeStorage(index_type idx_, cref<SparseBuffer> buffer_) {
 
 	const auto marker = emplaceBufferInfo(
 		{
@@ -263,14 +263,14 @@ void VkDescriptorWriter::storeStorage(index_type idx_, cref<SparseBuffer> buffer
 		idx_,
 		0,
 		1,
-		vk::DescriptorType::eStorageBuffer,
+		::vk::DescriptorType::eStorageBuffer,
 		nullptr,
-		reinterpret_cast<ptr<vk::DescriptorBufferInfo>>(marker),
+		reinterpret_cast<ptr<::vk::DescriptorBufferInfo>>(marker),
 		nullptr
 	);
 }
 
-void VkDescriptorWriter::storeStorage(index_type idx_, cref<SparseBufferView> view_) {
+void VkBindingWriter::storeStorage(index_type idx_, cref<SparseBufferView> view_) {
 
 	const auto marker = emplaceBufferInfo(
 		{
@@ -285,14 +285,14 @@ void VkDescriptorWriter::storeStorage(index_type idx_, cref<SparseBufferView> vi
 		idx_,
 		0,
 		1,
-		vk::DescriptorType::eStorageBuffer,
+		::vk::DescriptorType::eStorageBuffer,
 		nullptr,
-		reinterpret_cast<ptr<vk::DescriptorBufferInfo>>(marker),
+		reinterpret_cast<ptr<::vk::DescriptorBufferInfo>>(marker),
 		nullptr
 	);
 }
 
-void VkDescriptorWriter::storeStorage(index_type idx_, nmpt<const graphics::StorageBufferView> view_) {
+void VkBindingWriter::storeStorage(index_type idx_, nmpt<const engine::graphics::StorageBufferView> view_) {
 
 	const auto obj = view_->object();
 	auto write = switchType(
@@ -307,14 +307,14 @@ void VkDescriptorWriter::storeStorage(index_type idx_, nmpt<const graphics::Stor
 				}
 			);
 
-			return vk::WriteDescriptorSet {
+			return ::vk::WriteDescriptorSet {
 				_vkSet,
 				idx_,
 				0uL,
 				1uL,
-				vk::DescriptorType::eStorageBuffer,
+				::vk::DescriptorType::eStorageBuffer,
 				nullptr,
-				reinterpret_cast<ptr<vk::DescriptorBufferInfo>>(marker),
+				reinterpret_cast<ptr<::vk::DescriptorBufferInfo>>(marker),
 				nullptr
 			};
 		},
@@ -328,14 +328,14 @@ void VkDescriptorWriter::storeStorage(index_type idx_, nmpt<const graphics::Stor
 				}
 			);
 
-			return vk::WriteDescriptorSet {
+			return ::vk::WriteDescriptorSet {
 				_vkSet,
 				idx_,
 				0uL,
 				1uL,
-				vk::DescriptorType::eStorageBuffer,
+				::vk::DescriptorType::eStorageBuffer,
 				nullptr,
-				reinterpret_cast<ptr<vk::DescriptorBufferInfo>>(marker),
+				reinterpret_cast<ptr<::vk::DescriptorBufferInfo>>(marker),
 				nullptr
 			};
 		},
@@ -349,14 +349,14 @@ void VkDescriptorWriter::storeStorage(index_type idx_, nmpt<const graphics::Stor
 				}
 			);
 
-			return vk::WriteDescriptorSet {
+			return ::vk::WriteDescriptorSet {
 				_vkSet,
 				idx_,
 				0uL,
 				1uL,
-				vk::DescriptorType::eStorageBuffer,
+				::vk::DescriptorType::eStorageBuffer,
 				nullptr,
-				reinterpret_cast<ptr<vk::DescriptorBufferInfo>>(marker),
+				reinterpret_cast<ptr<::vk::DescriptorBufferInfo>>(marker),
 				nullptr
 			};
 		}
@@ -365,7 +365,7 @@ void VkDescriptorWriter::storeStorage(index_type idx_, nmpt<const graphics::Stor
 	_writes.emplace_back(write);
 }
 
-void VkDescriptorWriter::storeTexture(index_type idx_, nmpt<const graphics::TextureLikeObject> texture_) {
+void VkBindingWriter::storeTexture(index_type idx_, nmpt<const engine::graphics::TextureLikeObject> texture_) {
 
 	auto write = switchType(
 		texture_.get(),
@@ -380,13 +380,13 @@ void VkDescriptorWriter::storeTexture(index_type idx_, nmpt<const graphics::Text
 				}
 			);
 
-			return vk::WriteDescriptorSet {
+			return ::vk::WriteDescriptorSet {
 				_vkSet,
 				idx_,
 				0uL,
 				1uL,
-				vk::DescriptorType::eSampledImage,
-				reinterpret_cast<ptr<vk::DescriptorImageInfo>>(marker),
+				::vk::DescriptorType::eSampledImage,
+				reinterpret_cast<ptr<::vk::DescriptorImageInfo>>(marker),
 				nullptr,
 				nullptr
 			};
@@ -404,13 +404,13 @@ void VkDescriptorWriter::storeTexture(index_type idx_, nmpt<const graphics::Text
 				}
 			);
 
-			return vk::WriteDescriptorSet {
+			return ::vk::WriteDescriptorSet {
 				_vkSet,
 				idx_,
 				0uL,
 				1uL,
-				vk::DescriptorType::eSampledImage,
-				reinterpret_cast<ptr<vk::DescriptorImageInfo>>(marker),
+				::vk::DescriptorType::eSampledImage,
+				reinterpret_cast<ptr<::vk::DescriptorImageInfo>>(marker),
 				nullptr,
 				nullptr
 			};
@@ -422,17 +422,17 @@ void VkDescriptorWriter::storeTexture(index_type idx_, nmpt<const graphics::Text
 					nullptr,
 					texture_->_vkImageView,
 					// Warning: Unsecure / Error prone
-					vk::ImageLayout::eUndefined
+					::vk::ImageLayout::eUndefined
 				}
 			);
 
-			return vk::WriteDescriptorSet {
+			return ::vk::WriteDescriptorSet {
 				_vkSet,
 				idx_,
 				0uL,
 				1uL,
-				vk::DescriptorType::eSampledImage,
-				reinterpret_cast<ptr<vk::DescriptorImageInfo>>(marker),
+				::vk::DescriptorType::eSampledImage,
+				reinterpret_cast<ptr<::vk::DescriptorImageInfo>>(marker),
 				nullptr,
 				nullptr
 			};
@@ -444,17 +444,17 @@ void VkDescriptorWriter::storeTexture(index_type idx_, nmpt<const graphics::Text
 					nullptr,
 					reinterpret_cast<::VkImageView>(texture_->vkImageView()),
 					// Warning: Unsecure / Error prone
-					vk::ImageLayout::eShaderReadOnlyOptimal
+					::vk::ImageLayout::eShaderReadOnlyOptimal
 				}
 			);
 
-			return vk::WriteDescriptorSet {
+			return ::vk::WriteDescriptorSet {
 				_vkSet,
 				idx_,
 				0uL,
 				1uL,
-				vk::DescriptorType::eSampledImage,
-				reinterpret_cast<ptr<vk::DescriptorImageInfo>>(marker),
+				::vk::DescriptorType::eSampledImage,
+				reinterpret_cast<ptr<::vk::DescriptorImageInfo>>(marker),
 				nullptr,
 				nullptr
 			};
@@ -464,13 +464,13 @@ void VkDescriptorWriter::storeTexture(index_type idx_, nmpt<const graphics::Text
 	_writes.emplace_back(write);
 }
 
-void VkDescriptorWriter::storeTextureSampler(index_type idx_, nmpt<const graphics::TextureSampler> sampler_) {
+void VkBindingWriter::storeTextureSampler(index_type idx_, nmpt<const engine::graphics::TextureSampler> sampler_) {
 
 	const auto marker = emplaceSamplerInfo(
 		{
 			sampler_->vkSampler(),
 			nullptr,
-			vk::ImageLayout {}
+			::vk::ImageLayout {}
 		}
 	);
 
@@ -479,22 +479,22 @@ void VkDescriptorWriter::storeTextureSampler(index_type idx_, nmpt<const graphic
 		idx_,
 		0uL,
 		1uL,
-		vk::DescriptorType::eSampler,
-		reinterpret_cast<ptr<vk::DescriptorImageInfo>>(marker),
+		::vk::DescriptorType::eSampler,
+		reinterpret_cast<ptr<::vk::DescriptorImageInfo>>(marker),
 		nullptr,
 		nullptr
 	);
 }
 
-void VkDescriptorWriter::store(index_type idx_, cref<Texture> texture_, cref<vk::Sampler> sampler_) {
+void VkBindingWriter::store(index_type idx_, cref<Texture> texture_, cref<::vk::Sampler> sampler_) {
 	storeAs(idx_, texture_, sampler_, texture_.buffer()._vkLayout);
 }
 
-void VkDescriptorWriter::storeAs(
+void VkBindingWriter::storeAs(
 	index_type idx_,
 	cref<Texture> texture_,
-	cref<vk::Sampler> sampler_,
-	cref<vk::ImageLayout> layout_
+	cref<::vk::Sampler> sampler_,
+	cref<::vk::ImageLayout> layout_
 ) {
 
 	const auto marker = emplaceImageInfo({ sampler_, texture_.vkView(), layout_ });
@@ -504,22 +504,22 @@ void VkDescriptorWriter::storeAs(
 		idx_,
 		0,
 		1,
-		vk::DescriptorType::eCombinedImageSampler,
-		reinterpret_cast<ptr<vk::DescriptorImageInfo>>(marker),
+		::vk::DescriptorType::eCombinedImageSampler,
+		reinterpret_cast<ptr<::vk::DescriptorImageInfo>>(marker),
 		nullptr,
 		nullptr
 	);
 }
 
-void VkDescriptorWriter::store(index_type idx_, const ptr<const SparseTexture> texture_, cref<vk::Sampler> sampler_) {
-	storeAs(idx_, texture_, sampler_, vk::ImageLayout::eShaderReadOnlyOptimal);
+void VkBindingWriter::store(index_type idx_, const ptr<const SparseTexture> texture_, cref<::vk::Sampler> sampler_) {
+	storeAs(idx_, texture_, sampler_, ::vk::ImageLayout::eShaderReadOnlyOptimal);
 }
 
-void VkDescriptorWriter::storeAs(
+void VkBindingWriter::storeAs(
 	index_type idx_,
 	const ptr<const SparseTexture> texture_,
-	cref<vk::Sampler> sampler_,
-	cref<vk::ImageLayout> layout_
+	cref<::vk::Sampler> sampler_,
+	cref<::vk::ImageLayout> layout_
 ) {
 
 	const auto marker = emplaceImageInfo({ sampler_, texture_->_vkImageView, layout_ });
@@ -529,23 +529,23 @@ void VkDescriptorWriter::storeAs(
 		idx_,
 		0,
 		1,
-		vk::DescriptorType::eCombinedImageSampler,
-		reinterpret_cast<ptr<vk::DescriptorImageInfo>>(marker),
+		::vk::DescriptorType::eCombinedImageSampler,
+		reinterpret_cast<ptr<::vk::DescriptorImageInfo>>(marker),
 		nullptr,
 		nullptr
 	);
 }
 
-void VkDescriptorWriter::store(
+void VkBindingWriter::store(
 	index_type idx_,
 	const ptr<const SparseTextureView> texture_,
-	cref<vk::Sampler> sampler_
+	cref<::vk::Sampler> sampler_
 ) {
 	const auto marker = emplaceImageInfo(
 		{
 			sampler_,
 			reinterpret_cast<VkImageView>(texture_->vkImageView()),
-			vk::ImageLayout::eShaderReadOnlyOptimal
+			::vk::ImageLayout::eShaderReadOnlyOptimal
 		}
 	);
 
@@ -554,8 +554,8 @@ void VkDescriptorWriter::store(
 		idx_,
 		0,
 		1,
-		vk::DescriptorType::eCombinedImageSampler,
-		reinterpret_cast<ptr<vk::DescriptorImageInfo>>(marker),
+		::vk::DescriptorType::eCombinedImageSampler,
+		reinterpret_cast<ptr<::vk::DescriptorImageInfo>>(marker),
 		nullptr,
 		nullptr
 	);

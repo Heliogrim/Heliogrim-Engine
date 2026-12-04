@@ -3,11 +3,12 @@
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Graphics/vkinc.hpp>
 
+#include "VkBindingWriter.hpp"
+
 import Engine.Accel.Pipeline;
 import Engine.Asserts;
 import Engine.Core;
 import Engine.Graphics.Core;
-import Engine.Graphics.RenderGraph.Legacy;
 import Engine.Logging;
 import std;
 
@@ -297,18 +298,15 @@ void driver::vk::VkScopedResourceTable::updateSets(
 	cref<engine::accel::BindLayout> layout_,
 	ref<Vector<_::VkDescriptorSet>> descriptorSets_
 ) {
-
-	using DescriptorWriter = engine::render::graph::legacy::VkDescriptorWriter;
-
 	const auto device = engine::Graphics::get()->getCurrentDevice()->vkDevice();
-	auto writer = DescriptorWriter { nullptr };
+	auto writer = VkBindingWriter { nullptr };
 
 	for (auto [group, set] : std::ranges::views::zip(layout_.groups, descriptorSets_)) {
 
 		writer.reset(reinterpret_cast<::VkDescriptorSet>(set));
 
 		u32 idx = 0;
-		// shortcut: SymbolId::from per legacy bind, hashed every frame; Task 18 deletes the legacy path
+		// shortcut: SymbolId::from per translator bind, hashed every frame; upgrade when the translator path is devirtualised/reworked
 		for (const engine::accel::BindElement& element : group.elements) {
 
 			switch (element.type) {
