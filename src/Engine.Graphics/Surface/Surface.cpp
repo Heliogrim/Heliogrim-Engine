@@ -4,9 +4,6 @@
 #include <Engine.Common/SDL3.hpp>
 #include <Engine.Common/stdafx.h>
 
-#ifdef _PROFILING
-#endif
-
 #include "../__macro.hpp"
 #include "../API/VkTranslate.hpp"
 #include "../Swapchain/Swapchain.hpp"
@@ -39,8 +36,6 @@ Surface::~Surface() {
 }
 
 void Surface::setup() {
-
-	SCOPED_STOPWATCH
 	try {
 		_surface = createApiSurface();
 	} catch (std::exception& ex) {
@@ -54,8 +49,6 @@ void Surface::setup() {
 }
 
 void Surface::destroy() {
-
-	SCOPED_STOPWATCH
 	if (_swapchain) {
 		_swapchain->destroy();
 		_swapchain.reset();

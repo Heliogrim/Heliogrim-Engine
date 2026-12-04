@@ -1,8 +1,5 @@
 #include "ResourceManager.hpp"
 
-#ifdef _PROFILING
-#endif
-
 #include <Engine.Common/__macro.hpp>
 
 import Engine.Common;
@@ -32,8 +29,6 @@ ResourceManager::~ResourceManager() noexcept {
 }
 
 void ResourceManager::setup() {
-	SCOPED_STOPWATCH
-
 	if (!_importer) {
 		_importer = make_uptr<res::ImporterManager>();
 	}

@@ -47,8 +47,6 @@ void ReflowFlowStage::staticDispatch(cref<StaticStageDispatcher> dispatcher_) {
 				const auto& wnds = manager->_windows;
 				for (const auto& boundWnd : wnds) {
 
-					SCOPED_STOPWATCH_V(__reflow__singleFlow)
-
 					/*
 					reflow::StyleKeyStack stack {};
 					boundWnd->window->flow(ctx, clientSize, clientSize, stack);

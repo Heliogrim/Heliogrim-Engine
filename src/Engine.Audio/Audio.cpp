@@ -1,8 +1,5 @@
 #include "Audio.hpp"
 
-#ifdef _PROFILING
-#endif
-
 #include <Engine.Common/__macro.hpp>
 
 #include "Importer/AudioFileTypes.hpp"
@@ -26,8 +23,6 @@ Audio::Audio(ref<Engine> engine_) noexcept :
 Audio::~Audio() noexcept = default;
 
 void Audio::setup() {
-	SCOPED_STOPWATCH
-
 	registerImporter();
 }
 

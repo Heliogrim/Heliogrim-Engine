@@ -10,7 +10,6 @@ make_library_project(
 		Engine.Common/String/Convert.hpp
 		Engine.Common/String/Text.hpp
 		Engine.Common/Math/Transform.hpp
-		Engine.Common/Profiling/Profiler.hpp
 		Engine.Common/StringLiterals.hpp
 		Engine.Common/stdafx.h
 )

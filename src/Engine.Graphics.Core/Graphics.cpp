@@ -121,8 +121,6 @@ void Graphics::unhookEngineState() {
 }
 
 void Graphics::setup() {
-	SCOPED_STOPWATCH
-
 	/**
 	 * Create a new application
 	 */
@@ -192,8 +190,6 @@ void Graphics::start() {}
 void Graphics::stop() {}
 
 void Graphics::destroy() {
-	SCOPED_STOPWATCH
-
 	/**
 	 * Unregister Hooks and consume EngineState
 	 */
