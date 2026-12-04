@@ -124,13 +124,14 @@ static smr<StaticGeometryResource> loadWithAssimp(
 			/**/
 
 			indices.reserve(indices.size() + fc * 3uL);
-			const auto idxOff = indices.size();
+			// face indices are mesh-local; they address this mesh's vertices, appended after the previous meshes'
+			const auto vertexBase = static_cast<u32>(vertices.size());
 
 			for (u32 j = 0; j < fc; ++j) {
 
 				const auto& face = mesh->mFaces[j];
 				for (u8 k = 0; k < face.mNumIndices; ++k) {
-					indices.push_back(idxOff + face.mIndices[k]);
+					indices.push_back(vertexBase + face.mIndices[k]);
 				}
 			}
 
