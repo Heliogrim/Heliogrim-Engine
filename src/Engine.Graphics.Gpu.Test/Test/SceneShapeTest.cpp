@@ -532,6 +532,30 @@ namespace hg::test::gpu {
 		EXPECT_TRUE(validation().messages().empty());
 	}
 
+	// Regression: block order was ranked from the declaration probed at registration, so a sky set later ranked last and failed the recompile.
+	TEST_F(SceneGpu, SkyAfterRegistrationRecompiles) {
+		const ShaderReader reader { readShader };
+		MaterialScene scene { device(), reader, FixedCamera {}.light, { .8F, .8F, .8F, 1.F }, false };
+		features = scene.features;
+
+		GraphRenderer renderer { makeSceneShape(), scene.registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+		ASSERT_TRUE(pump(renderer, 0uLL, scene.imports, Settings { .hash = 0uLL }));
+		const auto before = renderer.compiles();
+
+		scene.skyShape = scene.sky.shape;
+		scene.imports.insert_or_assign("skyEnvironment", ImportedResource { scene.sky.resource, contentSerial() });
+		const auto withSky = Settings { .hash = scene.sky.shape.edge };
+		for (auto frame = 1uLL; frame < 4uLL; ++frame) {
+			ASSERT_TRUE(pump(renderer, frame, scene.imports, withSky));
+		}
+
+		device()->vkDevice().waitIdle();
+
+		EXPECT_EQ(renderer.compiles(), before + 1uLL);
+		EXPECT_EQ(cache->counters().failures, 0uLL);
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
 	// The headless harness has no render scene system, so the frame a scene view yields is faked from the harness cube and camera.
 	TEST_F(SceneGpu, SceneViewSourceMatchesHandFilled) {
 		const ShaderReader reader { readShader };

@@ -57,7 +57,11 @@ Result<ExpandedGraph, Vector<engine::diag::Diagnostic>> hg::engine::render::grap
 	auto ordered = Vector<std::pair<u32, ptr<const EffectBlock>>> {};
 	for (const auto& block : registry_.blocks()) {
 		if (std::ranges::contains(declared, block.get())) {
-			ordered.emplace_back(rankOf(graph.slots, registry_.probe(*block)), block.get());
+			// a fresh probe, not the registration one: a block's passes may depend on inputs filled after registration (a sky arriving)
+			auto probe = Declaration {};
+			auto scratch = BlockBuilder { probe };
+			block->declare(scratch);
+			ordered.emplace_back(rankOf(graph.slots, probe), block.get());
 		}
 	}
 

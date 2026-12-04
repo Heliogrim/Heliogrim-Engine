@@ -687,12 +687,13 @@ namespace hg::test::gpu {
 		// both graphs compile up front, so no frame below waits on one; they differ in the device-scoped `lut`
 		declared = 0uL;
 		lutBytes = 256uLL;
+		// a compile declares each block twice: once to rank it, once into the graph
 		renderer.prewarm(features, first);
-		EXPECT_TRUE(eventually(declared, 1uL));
+		EXPECT_TRUE(eventually(declared, 2uL));
 
 		lutBytes = 512uLL;
 		renderer.prewarm(features, second);
-		EXPECT_TRUE(eventually(declared, 2uL));
+		EXPECT_TRUE(eventually(declared, 4uL));
 
 		ASSERT_EQ(renderer.compiles(), 2uLL);
 

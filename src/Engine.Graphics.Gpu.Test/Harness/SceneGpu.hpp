@@ -227,7 +227,7 @@ namespace hg::test::gpu {
 
 		/** The cube lit by one directional light under a constant white sky, every block of the forward material path registered. */
 		struct MaterialScene {
-			MaterialScene(ref<const sptr<graphics::Device>> device_, ref<const ShaderReader> reader_, const math::fvec3 light_, const std::array<float, 4> albedo_ = { .8F, .8F, .8F, 1.F }) :
+			MaterialScene(ref<const sptr<graphics::Device>> device_, ref<const ShaderReader> reader_, const math::fvec3 light_, const std::array<float, 4> albedo_ = { .8F, .8F, .8F, 1.F }, const bool skyAtRegistration_ = true) :
 				cube(device_),
 				sky(device_, { 1.F, 1.F, 1.F, 1.F }),
 				albedo(device_, albedo_),
@@ -237,7 +237,10 @@ namespace hg::test::gpu {
 				lightInfo(device_, 16uLL, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT), // 16 B keeps the next host buffer's bind offset aligned; the import is the production size
 				shadows(device_, sizeof(graphics::GlslDirectionalShadow), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) {
 				const FixedCamera camera {};
-				skyShape = sky.shape;
+				// without, the blocks register with an empty sky and the caller sets shape and import later
+				if (skyAtRegistration_) {
+					skyShape = sky.shape;
+				}
 				effect = makeBrdfMaterialEffect(reader_);
 				const auto shadowEffect = makeDirectionalShadowEffect(reader_);
 				const auto skyEffect = makeSkyEffect(reader_);
@@ -265,7 +268,9 @@ namespace hg::test::gpu {
 				const auto buffer = [](ref<const HostBuffer> host_, const u64 size_) {
 					return ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { host_.buffer.buffer }, .size = size_ }, contentSerial() };
 				};
-				imports.emplace("skyEnvironment", ImportedResource { sky.resource, contentSerial() });
+				if (skyAtRegistration_) {
+					imports.emplace("skyEnvironment", ImportedResource { sky.resource, contentSerial() });
+				}
 				imports.emplace("sceneShadows", buffer(shadows, sizeof(cascades)));
 				imports.emplace("sceneInstances", buffer(cube.instances, 16uLL * sizeof(float)));
 				imports.emplace("sceneLights", buffer(lights, sceneLightCapacity * sizeof(graphics::GlslLight)));
