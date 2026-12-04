@@ -241,7 +241,7 @@ namespace hg::engine::acs {
 
 		void destroyActor(mref<ptr<Actor>> actor_);
 
-		/* Checked lookup over the pooled actors and the live archetype slots of every domain (linear scan). */
+		/* O(1) lookup in the guid table; actors in volatileDomain have no stable identity and are not found [54]. */
 		[[nodiscard]] bool contains(ref<const ActorGuid> guid_) const noexcept;
 
 		/* Pooled components only; archetype components live inside their actor's slot and have no guid lookup. */
@@ -252,6 +252,13 @@ namespace hg::engine::acs {
 
 		/* Takes a fresh key for a pooled actor in `domain_` and stores it in the actor; false if the domain is full. */
 		[[nodiscard]] bool bindKey(ptr<Actor> actor_, DomainId domain_) noexcept;
+
+		/* Guid table [46, 54]: `indexGuid` skips volatileDomain, keeps the first entry on a duplicate; `rehomeGuid` updates the key of a moved actor; `unindexGuid` erases only the actor's own entry. */
+		void indexGuid(ref<const Actor> actor_);
+
+		void rehomeGuid(ref<const Actor> actor_);
+
+		void unindexGuid(ref<const Actor> actor_);
 
 		/* Misses of `resolve` end here: looks the uid up in the move map [51]. */
 		[[nodiscard]] ptr<Actor> relocated(Handle handle_) const noexcept;
@@ -283,8 +290,6 @@ namespace hg::engine::acs {
 		DenseMap<DomainId, uptr<Domain>> _domains;
 		// Domain that is kept empty for the next acquireDomain; volatileDomain if none.
 		DomainId _spare = volatileDomain;
-		// uid -> current location, only for actors that changed domain [51]; erased on destroy.
-		MoveMap _moved;
 
 	private:
 		[[nodiscard]] SlotLocation locate(cref<Actor> actor_) const;
@@ -396,6 +401,17 @@ namespace hg::engine::acs {
 		#pragma endregion
 
 	private:
+		// uid -> current location, only for actors that changed domain [51]; erased on destroy.
+		MoveMap _moved;
+		// guid -> key for actors outside volatileDomain [46, 54]; written when an actor enters a level domain.
+		DenseMap<ActorGuid, Handle> _guids;
+
+	public:
+		[[nodiscard]] ref<const MoveMap> moved() const noexcept;
+
+		[[nodiscard]] u32 debugMovedCount() const noexcept;
+
+	private:
 		Housekeeping _housekeeping;
 
 	public:
@@ -415,10 +431,6 @@ namespace hg::engine::acs {
 		[[nodiscard]] Opt<MoveRequest> debugMoveRequest(const DomainId domain_, ptr<const ActorClass> class_, u32 chunk_);
 
 		[[nodiscard]] u32 debugLiveEntries(const DomainId domain_) const noexcept;
-
-		[[nodiscard]] ref<const MoveMap> moved() const noexcept;
-
-		[[nodiscard]] u32 debugMovedCount() const noexcept;
 
 		/** Destroys every live actor of `domain_`; a missing domain is a no-op. For test teardown and releaseDomain. */
 		void debugDestroyLive(const DomainId domain_);
