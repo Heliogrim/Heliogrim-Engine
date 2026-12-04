@@ -4,8 +4,9 @@
 #include "Engine.Graphics.Render.Predefined/Symbols/SceneColor.hpp"
 #include "Engine.Graphics.Render.Predefined/Symbols/SkyboxTexture.hpp"
 
+#include "IrIntermediate.hpp"
+
 import Engine.Common;
-import Engine.Graphics.Render.Subpass;
 
 using namespace hg::engine::render;
 using namespace hg;

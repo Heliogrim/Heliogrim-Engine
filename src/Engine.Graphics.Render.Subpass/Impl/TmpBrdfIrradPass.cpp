@@ -489,7 +489,7 @@ void TmpBrdfIrradPass::execute(cref<graph::legacy::ScopedSymbolContext> symCtx_)
 
 /**/
 
-#include "__tmp_helper.hpp"
+import Engine.Graphics.Render.Predefined;
 
 smr<AccelerationEffect> build_test_effect() {
 

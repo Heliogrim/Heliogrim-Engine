@@ -1,7 +1,7 @@
 #pragma once
 
-#include <cassert>
 #include <Engine.Graphics/vkinc.hpp>
+#include <cassert>
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Accel.Lang;

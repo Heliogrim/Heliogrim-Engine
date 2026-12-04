@@ -2,9 +2,10 @@
 
 #include <Engine.Graphics/vkinc.hpp>
 
+#include "IrIntermediate.hpp"
+
 import Engine.Common;
 import Engine.Graphics;
-import Engine.Graphics.Render.Subpass;
 
 using namespace hg::engine::render;
 using namespace hg::engine::accel;
