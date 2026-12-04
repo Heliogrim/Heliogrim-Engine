@@ -45,7 +45,7 @@ namespace hg::engine::graphics::material {
 		[[nodiscard]] bool hasParam(string_view name_) const noexcept;
 
 		template <typename Type_>
-		bool setParam(string_view name_, Type_&& value_);
+		[[nodiscard]] bool setParam(string_view name_, Type_&& value_);
 
 		template <typename Type_>
 		std::optional<typename MaterialParameter::mpts_t<Type_>::trait_type::cref_type> getParam(
@@ -92,8 +92,11 @@ namespace hg::engine::graphics::material {
 		const auto diff = std::distance(mpp.begin(), iter);
 		const auto it = _parameters.begin() + diff;
 
-		if (it->getStorageClass()->template isExactType<MaterialParameterStorage<Type_>>()) {
-			it->template set<Type_>(std::forward<Type_>(value_));
+		using value_type = std::remove_cvref_t<Type_>;
+		if (const auto storage = it->getStorageClass(); storage != nullptr && storage->template exact<
+			MaterialParameter::mpts_t<value_type>>()) {
+			// a copy, so an lvalue of a non-trivially-copyable type (e.g. a texture handle) binds to the rvalue setter
+			it->template set<value_type>(value_type { std::forward<Type_>(value_) });
 			return true;
 		}
 
