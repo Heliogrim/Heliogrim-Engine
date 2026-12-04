@@ -244,13 +244,8 @@ static smr<StaticGeometryResource> loadWithAssimp(
 
 			const auto pageSize = std::min(indexSize - (page * alignment), alignment);
 
-			constexpr auto shift = 7uLL;
-			constexpr auto mask = 0b0111'1111uLL;
-
-			const auto aligned = ((pageSize >> shift) << shift) + ((pageSize & mask) ? +1uLL << shift : 0uLL);
-
-			auto memory = indexBuffer->pages()[page]->memory()->allocated();
-			const auto patchSize = std::min(static_cast<u64>(aligned), memory->size);
+			// exact: ranges in the pooled buffer are packed byte-exact, a rounded copy overwrites the next mesh; vkCmdCopyBuffer needs no alignment
+			const auto patchSize = static_cast<u64>(pageSize);
 
 			/**/
 
@@ -281,13 +276,8 @@ static smr<StaticGeometryResource> loadWithAssimp(
 
 			const auto pageSize = std::min(vertexSize - (page * alignment), alignment);
 
-			constexpr auto shift = 7uLL;
-			constexpr auto mask = 0b0111'1111uLL;
-
-			const auto aligned = ((pageSize >> shift) << shift) + ((pageSize & mask) ? +1uLL << shift : 0uLL);
-
-			auto memory = vertexBuffer->pages()[page]->memory()->allocated();
-			const auto patchSize = std::min(static_cast<u64>(aligned), memory->size);
+			// exact: ranges in the pooled buffer are packed byte-exact, a rounded copy overwrites the next mesh; vkCmdCopyBuffer needs no alignment
+			const auto patchSize = static_cast<u64>(pageSize);
 
 			/**/
 
