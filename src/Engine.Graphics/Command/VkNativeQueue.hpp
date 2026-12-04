@@ -1,5 +1,5 @@
 #pragma once
-#include <cassert>
+#include <assert.h>
 
 #include "NativeQueue.hpp"
 

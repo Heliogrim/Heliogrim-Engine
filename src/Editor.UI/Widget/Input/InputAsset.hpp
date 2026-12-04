@@ -2,6 +2,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Assets;
+import Engine.Common.Math;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 #endif

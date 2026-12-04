@@ -28,6 +28,7 @@ import Editor.Assets.Default;
 import Editor.Core;
 import Editor.UI.Main;
 import Engine.ACS;
+import Engine.Common.Math;
 import Heliogrim;
 import Heliogrim.Actors;
 

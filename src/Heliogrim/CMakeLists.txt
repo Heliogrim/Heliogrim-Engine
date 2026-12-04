@@ -33,7 +33,7 @@ make_library_project(
 		${PROJECT_NAME}::Engine.Assets.System
 		${PROJECT_NAME}::Engine.Assets.Type
 		${PROJECT_NAME}::Engine.Async
-		${PROJECT_NAME}::Engine.Common
+		${PROJECT_NAME}::Engine.Common ${PROJECT_NAME}::Engine.Common.Math
 		${PROJECT_NAME}::Engine.Config
 		${PROJECT_NAME}::Engine.Config.Providers
 		${PROJECT_NAME}::Engine.Core
@@ -98,6 +98,7 @@ make_library_project(
 		${PROJECT_NAME}::Engine.Scene.Preview
 		${PROJECT_NAME}::Engine.Scene.Schedule
 		${PROJECT_NAME}::Engine.Scheduler
+		${PROJECT_NAME}::Engine.Scheduler.Runtime
 		${PROJECT_NAME}::Engine.Serialization
 		${PROJECT_NAME}::Engine.Serialization.Layouts
 		${PROJECT_NAME}::Engine.Serialization.Structures

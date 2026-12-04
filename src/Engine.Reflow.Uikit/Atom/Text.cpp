@@ -2,6 +2,7 @@
 
 import Engine.Assets;
 import Engine.Assets.System;
+import Engine.Common.Math;
 import Engine.Core;
 import Engine.Graphics.Loader;
 import Engine.Reflect;

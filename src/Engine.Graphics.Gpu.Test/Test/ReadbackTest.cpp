@@ -5,6 +5,7 @@
 #include "../Harness/FunctionTarget.hpp"
 #include "../Harness/GpuTest.hpp"
 
+import Engine.Common.Math;
 import std;
 
 using namespace hg::test::gpu;

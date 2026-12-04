@@ -1,12 +1,11 @@
 #pragma once
 
-#include <span>
-
 #include "MessageTable.hpp"
 #include "Record.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import std;
 #endif
 
 // Subjects sort by location (domain in the high bits, then slot), then uid. This is for determinism only: it is NOT

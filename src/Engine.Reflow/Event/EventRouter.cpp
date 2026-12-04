@@ -7,6 +7,8 @@
 #include "../Window/LayerBand.hpp"
 #include "../Window/Window.hpp"
 
+import Engine.Common.Math;
+
 using namespace hg::engine::reflow;
 using namespace hg;
 

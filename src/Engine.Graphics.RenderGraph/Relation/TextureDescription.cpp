@@ -1,5 +1,6 @@
 #include "TextureDescription.hpp"
 
+import Engine.Common.Math;
 import Engine.Graphics;
 
 using namespace hg::engine::render::graph;

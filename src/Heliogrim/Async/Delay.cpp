@@ -3,6 +3,7 @@
 import Engine.Asserts;
 import Engine.Core;
 import Engine.Scheduler;
+import Engine.Scheduler.Runtime;
 
 void hg::delay(mref<execute_function_type> function_, ticks delay_) {
 	::hg::todo_panic();

@@ -1,7 +1,7 @@
 #pragma once
 
-#include <cassert>
-#include <cstdint>
+#include <assert.h>
+#include <stdint.h>
 
 #include "__macro.hpp"
 
@@ -31,4 +31,4 @@ using size64_t = uint64_t;
 #define SAFE_DELETE_ARR(var_) delete[] var_; var_ = nullptr;
 
 // Time
-#include <ctime>
+#include <time.h>

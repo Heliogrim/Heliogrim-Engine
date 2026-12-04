@@ -4,6 +4,7 @@
 
 import Engine.Assets.Type;
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Core;
 import Engine.Graphics;
 import Engine.Graphics.Components;

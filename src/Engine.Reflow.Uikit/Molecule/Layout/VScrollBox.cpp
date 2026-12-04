@@ -1,7 +1,8 @@
 #include "VScrollBox.hpp"
 
-#include <Engine.Common/Math/MathDefaultDefine.hpp>
+#include <Engine.Common.Math/MathDefaultDefine.hpp>
 
+import Engine.Common.Math;
 import Engine.Logging;
 import Engine.Reflow;
 

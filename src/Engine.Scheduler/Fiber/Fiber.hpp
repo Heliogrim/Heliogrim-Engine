@@ -4,6 +4,7 @@
 
 #include "Cancellation.hpp"
 #include "../Lane.hpp"
+#include "../Process/Schedule.hpp"
 #include "../Task/Task.hpp"
 #include "../Waitable/ParkQueue.hpp"
 
@@ -12,7 +13,6 @@ import Engine.Common;
 #endif
 
 namespace hg::engine::scheduler {
-	class Schedule;
 	struct BoostCell;
 }
 

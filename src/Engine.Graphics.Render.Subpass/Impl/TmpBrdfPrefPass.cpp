@@ -3,7 +3,7 @@
 /**/
 
 #include <Engine.Common/__macro.hpp>
-#include <Engine.Common/Math/Compat.inl>
+#include <Engine.Common.Math/Compat.inl>
 
 #include "TmpBrdfPrefPass.hpp"
 
@@ -12,6 +12,7 @@ import Engine.Accel.Compile;
 import Engine.Accel.Pass;
 import Engine.Accel.Pipeline;
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Core;
 import Engine.Driver.Vulkan;
 import Engine.Graphics;

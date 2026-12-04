@@ -1,6 +1,7 @@
 #include "TextureAsset.hpp"
 
 import Engine.Common;
+import Engine.Common.Math;
 
 using namespace hg::engine::assets;
 using namespace hg;

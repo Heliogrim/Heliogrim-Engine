@@ -1,8 +1,9 @@
-#include <Engine.Common/Math/Transform.hpp>
+#include <Engine.Common.Math/Transform.hpp>
 
 #include "fwd.hpp"
 
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Resource.Archive;
 import Engine.Serialization;
 

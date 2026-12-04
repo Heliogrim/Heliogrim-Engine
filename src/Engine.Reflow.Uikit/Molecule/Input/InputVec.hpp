@@ -1,11 +1,12 @@
 #pragma once
 
-#include "../../Atom/Layout/HorizontalLayout.hpp"
 #include "./InputFloat.hpp"
 #include "./InputIntegral.hpp"
+#include "../../Atom/Layout/HorizontalLayout.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Reflow;
 #endif
 

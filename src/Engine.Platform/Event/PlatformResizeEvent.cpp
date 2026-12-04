@@ -1,5 +1,7 @@
 #include "PlatformResizeEvent.hpp"
 
+import Engine.Common.Math;
+
 using namespace hg::engine::platform;
 using namespace hg;
 

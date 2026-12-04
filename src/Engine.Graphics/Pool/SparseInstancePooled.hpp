@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cstdlib>
+#include <stdlib.h>
 #include <Engine.Common/__macro.hpp>
 
 #include "../Buffer/SparseBuffer.hpp"

@@ -8,6 +8,7 @@ import Engine.Config;
 import Engine.Core;
 import Engine.Event;
 import Engine.Scheduler;
+import Engine.Scheduler.Runtime;
 #endif
 
 namespace hg::test {

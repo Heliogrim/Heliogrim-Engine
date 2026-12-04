@@ -5,6 +5,7 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Assets.Type;
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Graphics;
 #endif
 

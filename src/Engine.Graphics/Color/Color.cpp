@@ -1,5 +1,7 @@
 #include "Color.hpp"
 
+import Engine.Common.Math;
+
 using namespace hg::engine;
 using namespace hg::math;
 

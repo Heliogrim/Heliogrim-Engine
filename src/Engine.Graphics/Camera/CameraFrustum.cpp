@@ -1,8 +1,9 @@
 #include "CameraFrustum.hpp"
 
-#include <Engine.Common/Math/Compat.inl>
+#include <Engine.Common.Math/Compat.inl>
 
 import Engine.Common;
+import Engine.Common.Math;
 
 using namespace hg::engine::graphics;
 using namespace hg;

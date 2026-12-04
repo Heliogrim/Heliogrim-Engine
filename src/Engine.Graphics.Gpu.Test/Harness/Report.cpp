@@ -11,6 +11,7 @@
 #include <libloaderapi.h>
 #endif
 
+import Engine.Common.Math;
 import std;
 
 using namespace hg;

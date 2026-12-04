@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cassert>
+#include <assert.h>
 
 #include "IterationPassContext.hpp"
 #include "RenderGraphPass.hpp"

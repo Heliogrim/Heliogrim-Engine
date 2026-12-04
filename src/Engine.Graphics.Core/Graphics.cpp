@@ -8,9 +8,10 @@
 #endif
 
 #include <Engine.Common/__macro.hpp>
-#include <Engine.Common/Math/__default.inl>
+#include <Engine.Common.Math/__default.inl>
 
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Core;
 import Engine.Event;
 import Engine.Graphics;
@@ -24,6 +25,7 @@ import Engine.Render.Scene;
 import Engine.Resource;
 import Engine.Scene;
 import Engine.Scheduler;
+import Engine.Scheduler.Runtime;
 /**/
 
 using namespace hg::engine::graphics;
@@ -195,7 +197,7 @@ void Graphics::setup() {
 	 * Scheduling Pipelines
 	 */
 	auto renderScenePipeline = make_uptr<graphics::schedule::RenderScenePipeline>();
-	Scheduler::get()->getCompositePipeline()->addPipeline(std::move(renderScenePipeline));
+	CompScheduler::get()->getCompositePipeline()->addPipeline(std::move(renderScenePipeline));
 }
 
 void Graphics::start() {}

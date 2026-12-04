@@ -10,6 +10,7 @@
 #include "../Harness/Contract.hpp"
 #include "../Harness/Report.hpp"
 
+import Engine.Common.Math;
 import std;
 
 using namespace hg::test::gpu;

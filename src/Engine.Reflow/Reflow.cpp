@@ -11,6 +11,7 @@ import Engine.Core;
 import Engine.Core.Schedule;
 import Engine.Reflow.Schedule;
 import Engine.Scheduler;
+import Engine.Scheduler.Runtime;
 
 using namespace hg::engine::core;
 using namespace hg::engine;
@@ -49,7 +50,7 @@ void Reflow::setup() {
 	 * Scheduling Pipelines
 	 */
 	auto reflowPipeline = make_uptr<reflow::schedule::ReflowPipeline>();
-	Scheduler::get()->getCompositePipeline()->addPipeline(std::move(reflowPipeline));
+	CompScheduler::get()->getCompositePipeline()->addPipeline(std::move(reflowPipeline));
 }
 
 void Reflow::start() {

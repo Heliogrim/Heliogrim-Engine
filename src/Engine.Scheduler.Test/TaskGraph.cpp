@@ -11,6 +11,7 @@ import Engine.Physics.Schedule;
 import Engine.Reflow.Schedule;
 import Engine.Scene.Schedule;
 import Engine.Scheduler;
+import Engine.Scheduler.Runtime;
 
 using namespace hg::engine::scheduler::graph;
 using namespace hg;

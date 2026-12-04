@@ -10,6 +10,7 @@ import Engine.Accel.Lang;
 import Engine.Accel.Pass;
 import Engine.Accel.Pipeline;
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Diagnostics;
 import Engine.Driver.Vulkan;
 import Engine.Graphics;

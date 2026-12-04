@@ -10,6 +10,7 @@
 #include <Engine.Graphics/vkinc.hpp>
 
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Graphics;
 import Engine.Logging;
 import Engine.Resource;

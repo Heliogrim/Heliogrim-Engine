@@ -9,6 +9,7 @@ import Engine.Assets;
 import Engine.Assets.Database;
 import Engine.Assets.System;
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Core;
 import Engine.Filesystem;
 import Engine.Graphics;

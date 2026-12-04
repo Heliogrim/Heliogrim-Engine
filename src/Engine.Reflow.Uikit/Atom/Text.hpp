@@ -4,6 +4,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Assets.Type;
+import Engine.Common.Math;
 import Engine.Reflow;
 #endif
 

@@ -27,6 +27,6 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Assets.System
 		${PROJECT_NAME}::Engine.Assets.Type
 		${PROJECT_NAME}::Engine.Graphics.Types
-		${PROJECT_NAME}::Engine.Common
+		${PROJECT_NAME}::Engine.Common ${PROJECT_NAME}::Engine.Common.Math
 		${PROJECT_NAME}::Heliogrim
 )

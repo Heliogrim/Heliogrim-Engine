@@ -1,6 +1,7 @@
 #include "DirectionalLightComponent.hpp"
 
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Serialization;
 import Engine.Serialization.Structures;
 

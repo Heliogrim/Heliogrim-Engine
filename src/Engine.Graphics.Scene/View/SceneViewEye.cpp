@@ -1,4 +1,5 @@
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Graphics.Scene;
 
 using namespace hg::engine::graphics::scene;

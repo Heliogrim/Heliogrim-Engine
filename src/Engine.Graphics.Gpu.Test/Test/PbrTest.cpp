@@ -7,6 +7,7 @@
 #include "../Harness/GpuTest.hpp"
 
 import Engine.Common;
+import Engine.Common.Math;
 
 using namespace hg::test::gpu;
 using namespace hg;

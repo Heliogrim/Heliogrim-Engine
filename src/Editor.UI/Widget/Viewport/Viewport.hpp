@@ -5,6 +5,7 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.ACS;
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Graphics;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;

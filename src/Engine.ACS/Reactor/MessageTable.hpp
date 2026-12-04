@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cstring>
+#include <string.h>
 
 #include "Record.hpp"
 #include "../Archetype/LayoutInfo.hpp"

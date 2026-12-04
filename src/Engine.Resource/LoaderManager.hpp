@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cassert>
+#include <assert.h>
 #include <Engine.Common/Sal.hpp>
 
 #include "Loader/Loader.hpp"

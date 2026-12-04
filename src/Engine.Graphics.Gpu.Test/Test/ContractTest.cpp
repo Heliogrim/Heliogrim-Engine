@@ -4,6 +4,7 @@
 
 #include "../Harness/Contract.hpp"
 
+import Engine.Common.Math;
 import std;
 
 using namespace hg::test::gpu;

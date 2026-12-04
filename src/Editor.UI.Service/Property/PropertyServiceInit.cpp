@@ -12,6 +12,7 @@ import Engine.Assets.Database;
 import Engine.Assets.System;
 import Engine.Assets.Type;
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Core;
 import Engine.Graphics.Components;
 import Engine.Physics.Components;

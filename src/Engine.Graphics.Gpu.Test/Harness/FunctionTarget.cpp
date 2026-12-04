@@ -3,6 +3,7 @@
 #include <Engine.Graphics/vkinc.hpp>
 
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Graphics;
 
 using namespace hg::test::gpu;

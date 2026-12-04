@@ -11,6 +11,7 @@ import Engine.Accel.Pass;
 import Engine.Accel.Pipeline;
 import Engine.Assets.Type;
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Core;
 import Engine.Driver.Vulkan;
 import Engine.Graphics;

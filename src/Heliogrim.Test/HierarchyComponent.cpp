@@ -4,6 +4,7 @@
 
 import Engine.ACS;
 import Engine.Common;
+import Engine.Common.Math;
 
 using namespace hg;
 

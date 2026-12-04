@@ -3,6 +3,7 @@
 /**/
 
 import Engine.Common;
+import Engine.Common.Math;
 
 /* Config headers stay textual and may follow the import. */
 #include <Engine.Common/GLM.hpp>

@@ -15,6 +15,7 @@ import Engine.Core;
 import Engine.Physics;
 import Engine.Physics.Schedule;
 import Engine.Scheduler;
+import Engine.Scheduler.Runtime;
 
 using namespace hg::engine;
 using namespace hg;
@@ -45,7 +46,7 @@ void Physics::setup() {
 	 * Schedule Pipelines
 	 */
 	auto physicsPipeline = make_uptr<physics::schedule::PhysicsPipeline>();
-	Scheduler::get()->getCompositePipeline()->addPipeline(::hg::move(physicsPipeline));
+	CompScheduler::get()->getCompositePipeline()->addPipeline(::hg::move(physicsPipeline));
 }
 
 void Physics::start() {}

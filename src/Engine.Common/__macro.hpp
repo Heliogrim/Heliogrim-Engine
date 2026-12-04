@@ -92,7 +92,7 @@
 #define STRINGIZE(var_) #var_
 #define QUOTE(var_) STRINGIZE(var_)
 
-#define FLOAT_T(var_) static_cast<float_t>(var_)
+#define FLOAT_T(var_) static_cast<float>(var_)
 #define INT8_T(var_) static_cast<int8_t>(var_)
 #define UINT8_T(var_) static_cast<uint8_t>(var_)
 #define INT32_T(var_) static_cast<int32_t>(var_)

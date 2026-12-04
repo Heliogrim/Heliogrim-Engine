@@ -11,7 +11,6 @@ import Engine.Core;
 #endif
 
 namespace hg::engine::scheduler {
-	class CompositePipeline;
 	class Stage;
 	struct BoostCell;
 }
@@ -101,9 +100,6 @@ namespace hg::engine {
 			const_cast<ptr<task_type>>(task_)->cancellation() = std::move(token_);
 			exec(std::move(task_));
 		}
-
-	public:
-		[[nodiscard]] virtual const non_owning_rptr<scheduler::CompositePipeline> getCompositePipeline() const noexcept = 0;
 
 	public:
 		virtual bool execOnStage(

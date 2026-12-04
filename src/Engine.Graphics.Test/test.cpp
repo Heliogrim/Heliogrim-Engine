@@ -1,6 +1,7 @@
 #include "pch.h"
 /**/
 
+import Engine.Common.Math;
 import Engine.Event;
 import Engine.Graphics.Scene;
 import Engine.Render.Scene.Model;

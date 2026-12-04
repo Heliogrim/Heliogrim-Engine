@@ -2,6 +2,8 @@
 
 #include "fwd.hpp"
 
+import Engine.Common.Math;
+
 using namespace hg;
 
 namespace hg::engine::serialization {

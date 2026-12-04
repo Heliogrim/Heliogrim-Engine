@@ -3,6 +3,7 @@
 #include <cstring>
 
 import Engine.Common;
+import Engine.Common.Math;
 import Engine.Graphics;
 import Engine.Graphics.Components;
 import Engine.Reflect;
