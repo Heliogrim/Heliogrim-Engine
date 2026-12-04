@@ -38,20 +38,33 @@ cref<Vector<MaterialParameter>> Material::getParameters() const noexcept {
 }
 
 bool Material::hasParam(string_view name_) const noexcept {
-
-	assert(_prototype);
-	const auto& mpp = _prototype->getParameters();
-	const auto mppit = std::ranges::find(
-		mpp,
-		name_,
-		[](cref<MaterialPrototypeParameter> param_) {
-			return param_.getName();
-		}
-	);
-
-	return mppit != mpp.end();
+	return findParam(name_) != None;
 }
 
 Material Material::clone() const noexcept {
 	return Material {};
+}
+
+Opt<ParameterIdentifier> Material::findParam(const string_view name_) const noexcept {
+
+	if (_prototype == nullptr) {
+		return None;
+	}
+
+	const auto& mpp = _prototype->getParameters();
+	const auto iter = std::ranges::find(
+		mpp,
+		name_,
+		[](ref<const MaterialPrototypeParameter> param_) {
+			return param_.getName();
+		}
+	);
+
+	// a material built against another prototype revision may hold fewer parameters than the prototype names
+	const auto index = static_cast<size_t>(std::distance(mpp.begin(), iter));
+	if (iter == mpp.end() || index >= _parameters.size()) {
+		return None;
+	}
+
+	return SomeVal(ParameterIdentifier { static_cast<u16>(index) });
 }

@@ -83,6 +83,40 @@ namespace GraphicsMaterial {
 		EXPECT_EQ(material.getParam<float>("Scalar", traits::nothrow), None);
 	}
 
+	TEST(MaterialTest, NothrowGetParamRejectsUnknownName) {
+		const auto material = makeScalarMaterial();
+
+		EXPECT_EQ(material.getParam<u32>("Missing", traits::nothrow), None);
+	}
+
+	TEST(MaterialTest, NameLookupStopsAtTheMaterialsParameters) {
+		auto protoParams = Vector<MaterialPrototypeParameter> {};
+		for (const auto name : { StringView { "Scalar" }, StringView { "Extra" } }) {
+			protoParams.push_back(
+				MaterialPrototypeParameter {
+					ParameterIdentifier { static_cast<u16>(protoParams.size()) },
+					String { name },
+					hg::engine::accel::TransferDataType::eU32,
+					make_uptr<MaterialParameterStorage<u32>>()
+				}
+			);
+		}
+
+		// the material holds fewer parameters than its prototype names
+		auto params = Vector<MaterialParameter> {};
+		params.push_back(MaterialParameter { make_uptr<MaterialParameterStorage<u32>>() });
+
+		auto material = Material {
+			Guid {},
+			make_smr<MaterialPrototype>(Guid {}, String { "Proto" }, InlineAutoArray<MaterialEffect> {}, std::move(protoParams)),
+			std::move(params)
+		};
+
+		EXPECT_FALSE(material.setParam("Extra", 7u));
+		EXPECT_EQ(material.getParam<u32>("Extra", traits::nothrow), None);
+		EXPECT_TRUE(material.setParam("Scalar", 7u));
+	}
+
 	TEST(MaterialTest, SetParamRejectsUnknownName) {
 		auto material = makeScalarMaterial();
 
