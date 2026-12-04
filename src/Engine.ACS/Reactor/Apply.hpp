@@ -1,7 +1,5 @@
 #pragma once
 
-#include <span>
-
 #include "Bucket.hpp"
 #include "MessageTable.hpp"
 #include "Record.hpp"
@@ -10,6 +8,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import std;
 #endif
 
 namespace hg::engine::acs {

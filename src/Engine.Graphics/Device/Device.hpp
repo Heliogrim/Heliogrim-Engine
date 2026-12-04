@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
 
 #include "../API/__vkFwd.hpp"
 #include "../Application/Application.hpp"

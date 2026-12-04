@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
 
 #include "RelocationTable.hpp"
 #include "../Handle/HandleTable.hpp"

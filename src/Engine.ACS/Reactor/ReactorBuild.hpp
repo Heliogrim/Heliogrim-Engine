@@ -1,12 +1,11 @@
 #pragma once
 
-#include <span>
-
 #include "ReactorRegistry.hpp"
 #include "ReactorTables.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import std;
 #endif
 
 namespace hg::engine::acs {

@@ -1,12 +1,12 @@
 #pragma once
 
-#include <cstddef>
-#include <type_traits>
+#include <stddef.h>
 
 #include "PackageHeader.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import std;
 #endif
 
 namespace hg::engine::resource {
