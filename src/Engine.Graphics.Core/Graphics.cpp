@@ -234,14 +234,6 @@ void Graphics::destroy() {
 	_graphicsQueue->destroy();
 	_transferQueue->destroy();
 
-	/**
-	 * Renderer
-	 */
-	for (auto&& entry : _cachedRenderer) {
-		entry.second.reset();
-		// TODO: entry.second->destroy();
-	}
-	_cachedRenderer.clear();
 	// a render target still holding a driver would run ~GraphRenderer on a destroyed device
 	for (const auto& entry : _cachedDrivers) {
 		::hg::assertrt(entry.second.ctrlRefs() <= 1u);
@@ -368,28 +360,6 @@ const non_owning_rptr<graphics::cache::GlobalCacheCtrl> Graphics::cacheCtrl() co
 
 const non_owning_rptr<graphics::pool::GlobalResourcePool> Graphics::pool() const noexcept {
 	return _pool.get();
-}
-
-smr<render::legacy::Renderer> Graphics::getRenderer(StringView key_) const {
-	return _cachedRenderer.at(String { key_ });
-}
-
-smr<render::legacy::Renderer> Graphics::getRenderer(StringView key_, std::nothrow_t) const noexcept {
-	const auto it { _cachedRenderer.find(String { key_ }) };
-	return it != _cachedRenderer.end() ? it->second : nullptr;
-}
-
-bool Graphics::hasRenderer(cref<string> key_) {
-	return _cachedRenderer.contains(key_);
-}
-
-bool Graphics::addRenderer(StringView key_, mref<smr<render::legacy::Renderer>> renderer_) {
-	const auto result = _cachedRenderer.insert(std::make_pair(key_, std::move(renderer_)));
-	return result.second;
-}
-
-bool Graphics::removeRenderer(cref<string> key_) {
-	return _cachedRenderer.erase(key_);
 }
 
 smr<render::FrameDriver> Graphics::getDriver(StringView key_, std::nothrow_t) const noexcept {

@@ -100,28 +100,12 @@ void RenderTickStage::invokeRenderTarget(cref<smr<RenderTarget>> target_) const 
 		return;
 	}
 
-	if (target_->driven()) {
-		try {
-			(void)target_->drive(target_->nextFrame());
-		} catch (const std::exception& error_) {
-			// skip this target's frame; the render tick and the other targets go on
-			IM_CORE_ERRORF("Render target frame failed: {}", error_.what());
-		}
-
-		return;
+	try {
+		(void)target_->drive(target_->nextFrame());
+	} catch (const std::exception& error_) {
+		// skip this target's frame; the render tick and the other targets go on
+		IM_CORE_ERRORF("Render target frame failed: {}", error_.what());
 	}
-
-	const auto renderPass = target_->next();
-
-	if (not renderPass) {
-		IM_DEBUG_LOG("Skipping graphics tick due to missing RenderPass (No next Swapchain Image) at RenderTarget");
-		return;
-	}
-
-	target_->update();
-
-	const auto result = target_->finish({});
-	assert(result != RenderEnqueueResult::eFailed);
 }
 
 namespace hg::engine::scene {

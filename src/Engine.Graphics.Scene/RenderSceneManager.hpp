@@ -10,10 +10,6 @@ namespace hg {
 	class CameraComponent;
 }
 
-namespace hg::engine::render::legacy {
-	class Renderer;
-}
-
 namespace hg::engine::scene {
 	class SceneBase;
 }
