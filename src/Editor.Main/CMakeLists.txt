@@ -16,7 +16,6 @@ make_app_project(
 		${PROJECT_NAME}::Editor.Graphics.Graphs
 		${PROJECT_NAME}::Editor.Graphics.IO
 		${PROJECT_NAME}::Editor.Graphics.Loader
-		${PROJECT_NAME}::Editor.Render
 		${PROJECT_NAME}::Editor.Scene
 		${PROJECT_NAME}::Editor.Scene.Actions
 		${PROJECT_NAME}::Editor.UI
