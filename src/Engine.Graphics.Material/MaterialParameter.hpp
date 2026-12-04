@@ -34,6 +34,12 @@ namespace hg::engine::graphics::material {
 		[[nodiscard]] nmpt<const MetaClass> getStorageClass() const noexcept;
 
 		template <typename Type_>
+		[[nodiscard]] bool holds() const noexcept {
+			const auto storage = getStorageClass();
+			return storage != nullptr && storage->template exact<mpts_t<Type_>>();
+		}
+
+		template <typename Type_>
 		typename mpts_t<Type_>::trait_type::cref_type get() const {
 			assert(_storage->getMetaClass()->exact<mpts_t<Type_>>());
 			return static_cast<ptr<mpts_t<Type_>>>(_storage.get())->template get<Type_>();
