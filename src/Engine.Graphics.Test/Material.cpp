@@ -2,6 +2,7 @@
 
 /**/
 
+import Engine.Graphics;
 import Engine.Graphics.Material;
 import Engine.Graphics.Types;
 import std;
@@ -45,10 +46,41 @@ namespace GraphicsMaterial {
 		EXPECT_EQ(material.getParam<u32>("Scalar"), 5u);
 	}
 
+	TEST(MaterialTest, SetParamCopiesATextureHandle) {
+		using texture_type = smr<hg::engine::graphics::TextureResource>;
+		auto material = makeScalarMaterial(make_uptr<MaterialParameterStorage<texture_type>>());
+		const auto texture = texture_type {};
+
+		EXPECT_TRUE(material.setParam("Scalar", texture));
+
+		const auto stored = material.getParam<texture_type>(ParameterIdentifier { 0u }, traits::nothrow);
+		ASSERT_NE(stored, None);
+		EXPECT_EQ(*stored, nullptr);
+		EXPECT_FALSE(material.setParam("Scalar", 7u));
+	}
+
 	TEST(MaterialTest, SetParamRejectsMissingStorage) {
 		auto material = makeScalarMaterial(uptr<MaterialParameterStorageBase> {});
 
 		EXPECT_FALSE(material.setParam("Scalar", 7u));
+	}
+
+	TEST(MaterialTest, NothrowGetParamChecksTypeAndIndex) {
+		auto material = makeScalarMaterial();
+		ASSERT_TRUE(material.setParam("Scalar", 7u));
+
+		EXPECT_EQ(material.getParam<u32>(ParameterIdentifier { 0u }, traits::nothrow), 7u);
+		EXPECT_EQ(material.getParam<float>(ParameterIdentifier { 0u }, traits::nothrow), None);
+		EXPECT_EQ(material.getParam<u32>(ParameterIdentifier { 1u }, traits::nothrow), None);
+		EXPECT_EQ(material.getParam<smr<hg::engine::graphics::TextureResource>>(ParameterIdentifier { 0u }, traits::nothrow), None);
+	}
+
+	TEST(MaterialTest, NothrowGetParamByNameChecksType) {
+		auto material = makeScalarMaterial();
+		ASSERT_TRUE(material.setParam("Scalar", 7u));
+
+		EXPECT_EQ(material.getParam<u32>("Scalar", traits::nothrow), 7u);
+		EXPECT_EQ(material.getParam<float>("Scalar", traits::nothrow), None);
 	}
 
 	TEST(MaterialTest, SetParamRejectsUnknownName) {

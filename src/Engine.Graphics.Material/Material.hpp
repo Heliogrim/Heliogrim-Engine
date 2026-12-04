@@ -48,7 +48,7 @@ namespace hg::engine::graphics::material {
 		[[nodiscard]] bool setParam(string_view name_, Type_&& value_);
 
 		template <typename Type_>
-		std::optional<typename MaterialParameter::mpts_t<Type_>::trait_type::cref_type> getParam(
+		Opt<typename MaterialParameter::mpts_t<Type_>::trait_type::cref_type> getParam(
 			ParameterIdentifier identifier_,
 			nothrow_t
 		) const noexcept;
@@ -59,7 +59,7 @@ namespace hg::engine::graphics::material {
 		) const;
 
 		template <typename Type_>
-		std::optional<typename MaterialParameter::mpts_t<Type_>::trait_type::cref_type> getParam(
+		Opt<typename MaterialParameter::mpts_t<Type_>::trait_type::cref_type> getParam(
 			string_view name_,
 			nothrow_t
 		) const noexcept;
@@ -93,8 +93,7 @@ namespace hg::engine::graphics::material {
 		const auto it = _parameters.begin() + diff;
 
 		using value_type = std::remove_cvref_t<Type_>;
-		if (const auto storage = it->getStorageClass(); storage != nullptr && storage->template exact<
-			MaterialParameter::mpts_t<value_type>>()) {
+		if (it->template holds<value_type>()) {
 			// a copy, so an lvalue of a non-trivially-copyable type (e.g. a texture handle) binds to the rvalue setter
 			it->template set<value_type>(value_type { std::forward<Type_>(value_) });
 			return true;
@@ -104,35 +103,31 @@ namespace hg::engine::graphics::material {
 	}
 
 	template <typename Type_>
-	std::optional<typename MaterialParameter::mpts_t<Type_>::trait_type::cref_type> Material::getParam(
+	Opt<typename MaterialParameter::mpts_t<Type_>::trait_type::cref_type> Material::getParam(
 		ParameterIdentifier identifier_,
 		nothrow_t
 	) const noexcept {
 
-		using result_type = std::optional<typename MaterialParameter::mpts_t<Type_>::trait_type::cref_type>;
-
-		if (identifier_.data >= _parameters.size()) {
-			return result_type {};
+		if (identifier_.data >= _parameters.size() || not _parameters[identifier_.data].template holds<Type_>()) {
+			return None;
 		}
 
-		const auto it = _parameters.begin() + identifier_.data;
-		return result_type { it->get<Type_>() };
+		return Some(_parameters[identifier_.data].template get<Type_>());
 	}
 
 	template <typename Type_>
 	typename MaterialParameter::mpts_t<Type_>::trait_type::cref_type Material::getParam(
 		ParameterIdentifier identifier_
 	) const {
-		return (_parameters.begin() + identifier_.data)->get<Type_>();
+		::hg::assertrt(identifier_.data < _parameters.size() && _parameters[identifier_.data].template holds<Type_>());
+		return _parameters[identifier_.data].template get<Type_>();
 	}
 
 	template <typename Type_>
-	std::optional<typename MaterialParameter::mpts_t<Type_>::trait_type::cref_type> Material::getParam(
+	Opt<typename MaterialParameter::mpts_t<Type_>::trait_type::cref_type> Material::getParam(
 		string_view name_,
 		nothrow_t
 	) const noexcept {
-
-		using result_type = std::optional<typename MaterialParameter::mpts_t<Type_>::trait_type::cref_type>;
 
 		const auto& mpp = _prototype->getParameters();
 		const auto iter = std::ranges::find(
@@ -144,13 +139,17 @@ namespace hg::engine::graphics::material {
 		);
 
 		if (iter == mpp.end()) {
-			return result_type {};
+			return None;
 		}
 
 		const auto diff = std::distance(mpp.begin(), iter);
 		const auto it = _parameters.begin() + diff;
 
-		return result_type { it->template get<Type_>() };
+		if (not it->template holds<Type_>()) {
+			return None;
+		}
+
+		return Some(it->template get<Type_>());
 	}
 
 	template <typename Type_>
@@ -168,6 +167,7 @@ namespace hg::engine::graphics::material {
 		const auto diff = std::distance(mpp.begin(), iter);
 		const auto it = _parameters.begin() + diff;
 
+		::hg::assertrt(it->template holds<Type_>());
 		return it->template get<Type_>();
 	}
 }

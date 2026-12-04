@@ -353,24 +353,16 @@ namespace {
 		const u16 slot_
 	) {
 		// by slot, not name: the loader maps parameter id N to the shader symbol mat-static-N, names are the asset's ("Albedo", "Texture")
-		// bounds-checked here: the nothrow overload cannot hold the reference it returns
-		if (slot_ >= material_.getParameters().size()) {
-			return None;
-		}
-
-		// getParam only asserts the storage type; a scalar or vector parameter in this slot would be read as a texture
-		const auto& parameter = material_.getParameters()[slot_];
-		if (const auto storage = parameter.getStorageClass(); storage == nullptr || not storage->exact<
-			engine::graphics::material::MaterialParameter::mpts_t<smr<engine::graphics::TextureResource>>>()) {
-			return None;
-		}
-
-		const auto& texture = material_.getParam<smr<engine::graphics::TextureResource>>(
-			engine::graphics::material::ParameterIdentifier { slot_ }
+		// a slot past the parameters or holding a scalar or vector yields None
+		const auto slot = material_.getParam<smr<engine::graphics::TextureResource>>(
+			engine::graphics::material::ParameterIdentifier { slot_ },
+			::hg::traits::nothrow
 		);
-		if (texture == nullptr) {
+		if (slot == None || *slot == nullptr) {
 			return None;
 		}
+
+		const auto& texture = *slot;
 
 		const auto guard = texture->acquire(engine::resource::ResourceUsageFlag::eRead);
 		const auto* const object = guard.imm()->get();
