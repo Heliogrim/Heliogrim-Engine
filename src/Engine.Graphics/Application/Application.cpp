@@ -7,9 +7,6 @@
 
 #include "Application.hpp"
 
-#ifdef _PROFILING
-#endif
-
 #include <Engine.Common/__macro.hpp>
 
 import Engine.Common;
@@ -37,8 +34,6 @@ ref<Application::this_type> Application::operator=(mref<Application> other_) noe
 }
 
 void Application::setup(const bool headless_, const ptr<const void> instanceNext_) {
-
-	SCOPED_STOPWATCH
 
 	_headless = headless_;
 

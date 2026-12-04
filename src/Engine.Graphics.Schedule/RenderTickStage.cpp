@@ -3,9 +3,6 @@
 #include <cassert>
 #include <Engine.Graphics.Schedule/RenderScenePipeline.hpp>
 
-#ifdef _PROFILING
-#endif
-
 #include <Engine.Common/__macro.hpp>
 
 import Engine.Common;
@@ -91,8 +88,6 @@ void RenderTickStage::tickTargets() {
 }
 
 void RenderTickStage::invokeRenderTarget(cref<smr<RenderTarget>> target_) const {
-	SCOPED_STOPWATCH
-
 	/**
 	 * Tick RenderTarget
 	 */

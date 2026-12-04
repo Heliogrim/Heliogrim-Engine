@@ -4,9 +4,6 @@
 
 #include "../vkinc.hpp"
 
-#ifdef _PROFILING
-#endif
-
 #include <Engine.Common/__macro.hpp>
 
 #include "../Command/CommandQueue.hpp"
@@ -164,8 +161,6 @@ static vk::PhysicalDevice selectHeadless(ref<const std::vector<vk::PhysicalDevic
 }
 
 void Device::setup() {
-
-	SCOPED_STOPWATCH
 
 	const auto checkSurfaceSupport { _surface != nullptr };
 

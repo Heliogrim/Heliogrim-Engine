@@ -185,17 +185,6 @@
 #endif
 #endif
 
-// Profiling
-#ifdef _PROFILING
-//#define SCOPED_STOPWATCH_V(var_) hg::profiling::ScopedStopwatch var_ {__FUNCSIG__};
-//#define SCOPED_STOPWATCH SCOPED_STOPWATCH_V(DOUBLE(__stopwatch__, __LINE__))
-#define SCOPED_STOPWATCH_V(var_)
-#define SCOPED_STOPWATCH
-#else
-#define SCOPED_STOPWATCH_V(var_)
-#define SCOPED_STOPWATCH
-#endif
-
 #if defined(_DEBUG) || defined(_PROFILING)
 #define _EDITOR
 #endif

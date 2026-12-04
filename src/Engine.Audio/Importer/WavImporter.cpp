@@ -1,8 +1,5 @@
 #include "WavImporter.hpp"
 
-#ifdef _PROFILING
-#endif
-
 #define DR_WAV_IMPLEMENTATION
 #define DR_WAV_NO_WCHAR
 #include <dr_libs/dr_wav.h>
@@ -29,8 +26,6 @@ WavImporter::import_result_type WavImporter::import(
 	ref<const hg::fs::File> file_,
 	mref<res::ImportDestination> destination_
 ) const {
-
-	SCOPED_STOPWATCH
 
 	drwav wav;
 	if (!drwav_init_file(&wav, static_cast<std::string>(file_.path()).c_str(), nullptr)) {

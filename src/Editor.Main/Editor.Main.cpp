@@ -1,7 +1,3 @@
-#ifdef _PROFILING
-#include <Engine.Common/Profiling/Profiler.hpp>
-#endif
-
 #include <Engine.Common/__macro.hpp>
 
 import Editor.Core;
@@ -15,11 +11,6 @@ using namespace hg;
 using SignalShutdownEvent = ::hg::engine::core::SignalShutdownEvent;
 
 int main_impl() {
-	#ifdef _PROFILING
-	//profiling::Profiler::make().startSession("main");
-	//SCOPED_STOPWATCH_V(__main__stopwatch)
-	#endif
-
 	/**
 	 * Pre-Configure Engine Startup
 	 */
@@ -72,10 +63,6 @@ int main_impl() {
 	 */
 	Heliogrim::destroy();
 
-	#ifdef _PROFILING
-	//__main__stopwatch.stop();
-	//profiling::Profiler::destroy();
-	#endif
 	return 0;
 }
 

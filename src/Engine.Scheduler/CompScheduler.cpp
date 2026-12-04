@@ -1,8 +1,5 @@
 #include "CompScheduler.hpp"
 
-#ifdef _PROFILING
-#endif
-
 #include <cstdlib>
 #include <Engine.Common/__macro.hpp>
 
@@ -40,8 +37,6 @@ u32 scheduler::autoWorkerCount(const u32 logical_, const u32 reserve_) noexcept 
 }
 
 void CompScheduler::setup(u32 workers_, u32 reserve_, ref<const LanePolicyConfig> lanes_) {
-	SCOPED_STOPWATCH
-
 	_schedule = make_uptr<Schedule>();
 	_pipeline = make_uptr<CompositePipeline>(_schedule.get());
 
@@ -114,8 +109,6 @@ void waitReadyAll(u32 workerCount_, const ptr<const CompScheduler::aligned_worke
 }
 
 void CompScheduler::destroy() {
-	SCOPED_STOPWATCH
-
 	if (_workerCount) {
 		waitReadyAll(_workerCount, _workers);
 

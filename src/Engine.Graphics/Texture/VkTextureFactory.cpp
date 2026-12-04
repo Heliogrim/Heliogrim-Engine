@@ -1,8 +1,5 @@
 #include "VkTextureFactory.hpp"
 
-#ifdef _PROFILING
-#endif
-
 #include <Engine.Common/__macro.hpp>
 
 #include "SparseTextureView.hpp"
@@ -87,8 +84,6 @@ VkTextureFactory::VkTextureFactory(cref<sptr<Device>> device_) :
 VkTextureFactory::~VkTextureFactory() noexcept {}
 
 Texture VkTextureFactory::build(const TextureBuildPayload& payload_) const {
-
-    SCOPED_STOPWATCH
 
     vk::ImageCreateFlags create;
     u32 layers = 1;
@@ -182,8 +177,6 @@ Texture VkTextureFactory::build(const TextureBuildPayload& payload_) const {
 
 Texture& VkTextureFactory::buildView(Texture& texture_, TextureViewBuildOptions options_) const {
 
-    SCOPED_STOPWATCH
-
     /**
      * Prepare
      */
@@ -270,8 +263,6 @@ ref<SparseTexture> VkTextureFactory::buildView(
     TextureViewBuildOptions options_
 ) const {
 
-    SCOPED_STOPWATCH
-
     /**
      * Prepare
      */
@@ -316,8 +307,6 @@ ref<SparseTextureView> VkTextureFactory::buildView(
     ref<SparseTextureView> texture_,
     TextureViewBuildOptions options_
 ) const {
-
-    SCOPED_STOPWATCH
 
     auto owner = texture_.owner();
 
@@ -434,8 +423,6 @@ ref<SparseTextureView> VkTextureFactory::buildView(
 }
 
 ptr<SparseTexture> VkTextureFactory::buildVirtual(const SparseTextureBuildPayload& payload_) const {
-
-    SCOPED_STOPWATCH
 
     vk::ImageCreateFlags create { vk::ImageCreateFlagBits::eSparseBinding | vk::ImageCreateFlagBits::eSparseResidency };
 
