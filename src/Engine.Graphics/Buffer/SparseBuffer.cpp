@@ -220,7 +220,7 @@ void SparseBuffer::enqueueBinding(const ptr<CommandQueue> queue_) {
 	vk::BindSparseInfo bsi {
 		0,
 		nullptr,
-		1uL,
+		_bindings.empty() ? 0uL : 1uL,
 		&bindData,
 		0,
 		nullptr,
@@ -248,7 +248,7 @@ void SparseBuffer::enqueueBinding(
 	vk::BindSparseInfo bsi {
 		static_cast<u32>(waits_.size()),
 		waits_.data(),
-		1uL,
+		_bindings.empty() ? 0uL : 1uL,
 		&bindData,
 		0,
 		nullptr,
@@ -272,7 +272,7 @@ void SparseBuffer::enqueueBindingSync(const ptr<CommandQueue> queue_) {
 	vk::BindSparseInfo bsi {
 		0,
 		nullptr,
-		1uL,
+		_bindings.empty() ? 0uL : 1uL,
 		&bindData,
 		0,
 		nullptr,
