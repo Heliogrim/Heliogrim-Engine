@@ -2,7 +2,7 @@
 #include <Engine.Graphics/vkinc.hpp>
 /**/
 
-#include "__tmp_helper.hpp"
+import Engine.Graphics.Render.Predefined;
 #include "TriTestPass.hpp"
 
 import Engine.Accel.Compile;

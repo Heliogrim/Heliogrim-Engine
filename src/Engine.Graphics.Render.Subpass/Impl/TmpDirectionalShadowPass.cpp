@@ -463,7 +463,7 @@ void TmpDirectionalShadowPass::execute(cref<graph::legacy::ScopedSymbolContext> 
 
 /**/
 
-#include "__tmp_helper.hpp"
+import Engine.Graphics.Render.Predefined;
 
 using namespace hg::engine::accel::lang;
 

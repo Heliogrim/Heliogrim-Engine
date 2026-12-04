@@ -265,7 +265,7 @@ void TmpBrdfLutPass::execute(cref<graph::legacy::ScopedSymbolContext> symCtx_) n
 
 /**/
 
-#include "__tmp_helper.hpp"
+import Engine.Graphics.Render.Predefined;
 
 smr<AccelerationEffect> build_test_effect() {
 
