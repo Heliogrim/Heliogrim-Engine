@@ -34,7 +34,7 @@ namespace hg::engine::render {
 		Vector<vk::Semaphore> signals;
 	};
 
-	/** What a render target needs of a graph based renderer; the legacy `Renderer` path does not go through it. */
+	/** What a render target needs of a graph based renderer. */
 	class FrameDriver {
 	public:
 		using this_type = FrameDriver;

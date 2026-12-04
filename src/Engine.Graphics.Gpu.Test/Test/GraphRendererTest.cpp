@@ -21,6 +21,7 @@ import Engine.Graphics.Render;
 import Engine.Graphics.Render.Command;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
+import Engine.Graphics.Scene;
 import Engine.Scheduler;
 import std;
 

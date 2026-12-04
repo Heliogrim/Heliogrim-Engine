@@ -23,10 +23,6 @@ namespace hg::engine::graphics::cache {
 	class GlobalCacheCtrl;
 }
 
-namespace hg::engine::render::legacy {
-	class Renderer;
-}
-
 namespace hg::engine::render {
 	class FrameDriver;
 }
@@ -176,28 +172,7 @@ namespace hg::engine {
 		[[nodiscard]] const non_owning_rptr<graphics::pool::GlobalResourcePool> pool() const noexcept;
 
 	private:
-		/**
-		 *
-		 */
-		std::map<string, smr<render::legacy::Renderer>> _cachedRenderer;
-		// shortcut: graph drivers sit beside the legacy renderers until Task 18 replaces them; merge the maps then
 		DenseMap<string, smr<render::FrameDriver>> _cachedDrivers;
-
-	public:
-		[[nodiscard]] smr<render::legacy::Renderer> getRenderer(StringView key_) const;
-
-		[[nodiscard]] smr<render::legacy::Renderer> getRenderer(
-			StringView key_,
-			std::nothrow_t
-		) const noexcept;
-
-		[[nodiscard]] bool hasRenderer(cref<string> key_);
-
-		bool addRenderer(StringView key_, mref<smr<render::legacy::Renderer>> renderer_);
-
-		[[nodiscard, deprecated("Might create memory leak and not-freeable resources")]] bool removeRenderer(
-			cref<string> key_
-		);
 
 	public:
 		[[nodiscard]] smr<render::FrameDriver> getDriver(StringView key_, std::nothrow_t) const noexcept;

@@ -3,7 +3,6 @@
 #include <Engine.Common/Sal.hpp>
 #include <Engine.Graphics/vkinc.hpp>
 #include <Engine.Graphics.Render/FrameDriver.hpp>
-#include <Engine.Graphics.Render/Renderer.hpp>
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -31,9 +30,6 @@ namespace hg::engine::graphics {
 		using this_type = RenderTarget;
 
 	public:
-		RenderTarget(mref<sptr<Device>> device_, nmpt<const render::legacy::Renderer> renderer_);
-
-		/** Graph path: frames are driven through the driver instead of legacy render passes. */
 		RenderTarget(mref<sptr<Device>> device_, mref<smr<render::FrameDriver>> driver_);
 
 		RenderTarget(mref<this_type>) = delete;
@@ -43,11 +39,7 @@ namespace hg::engine::graphics {
 		~RenderTarget();
 
 	private:
-		void tidy();
-
-	private:
 		sptr<Device> _device;
-		nmpt<const render::legacy::Renderer> _renderer;
 
 	private:
 		smr<render::FrameDriver> _driver;
@@ -72,24 +64,18 @@ namespace hg::engine::graphics {
 		 */
 		[[nodiscard]] bool drive(const u64 frame_);
 
-		[[nodiscard]] bool driven() const noexcept;
-
 		/** The frame number for the next `drive`, counted per target. */
 		[[nodiscard]] u64 nextFrame() noexcept;
 
 	public:
 		[[nodiscard]] sptr<Device> device() const noexcept;
 
-		[[nodiscard]] nmpt<const render::legacy::Renderer> getRenderer() const noexcept;
-
 	private:
 		smr<const scene::SceneView> _sceneView;
-		Vector<uptr<render::legacy::RenderPass>> _renderPasses;
 
 		// Keeps the old object alive until the transition completes
 		smr<const scene::SceneView> _previousSceneView;
 		bool _sceneViewPending;
-		u8 _chainSceneViewMask;
 
 	public:
 		void transitionToSceneView(
@@ -105,7 +91,6 @@ namespace hg::engine::graphics {
 		// Keeps the old object alive until the transition completes
 		smr<Swapchain> _previousSwapchain;
 		bool _swapchainPending;
-		u8 _chainSwapChainMask;
 
 	public:
 		[[nodiscard]] Result<TransitionResult, std::runtime_error> transitionToTarget(
@@ -123,31 +108,9 @@ namespace hg::engine::graphics {
 
 	private:
 		/**
-		 * Internal semaphores for synchronization
-		 */
-		Vector<vk::Semaphore> _otfImage;
-		Vector<vk::Semaphore> _otfFinish;
-
-	private:
-		/**
-		 * Internal fences for synchronization
-		 */
-		Vector<vk::Fence> _otfCpuGpu;
-
-	private:
-		/**
 		 * Internal attributes for behaviour modification
 		 */
-		bool _enforceCpuGpuSync;
 		bool _onTheFlight;
-		u8 _syncIdx;
-
-	private:
-		u8 _swapIdx;
-		vk::Semaphore _swapSignal;
-
-	private:
-		void flipRenderSync();
 
 	private:
 		// Atomic for race freedom only: written by window/viewport teardown, read off-lock by the render tick; it publishes no data, so relaxed.
@@ -172,30 +135,5 @@ namespace hg::engine::graphics {
 
 	public:
 		void setup();
-
-		/**
-		 * 
-		 * @blocking
-		 */
-		void transitionImmediately();
-
-	public:
-		/**
-		 *
-		 * @blocking
-		 */
-		_Success_(return != nullptr) nmpt<render::legacy::RenderPass> next();
-
-		/**
-		 *
-		 * @blocking
-		 */
-		void update();
-
-		/**
-		 *
-		 * @non-blocking
-		 */
-		RenderEnqueueResult finish(cref<Vector<vk::Semaphore>> waits_/* , cref<Vector<vk::Semaphore>> signals_ */);
 	};
 }
