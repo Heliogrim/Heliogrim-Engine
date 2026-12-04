@@ -69,6 +69,9 @@ namespace hg::engine::graphics::material {
 
 	public:
 		[[nodiscard]] Material clone() const noexcept;
+
+	private:
+		[[nodiscard]] Opt<ParameterIdentifier> findParam(const string_view name_) const noexcept;
 	};
 
 	/**/
@@ -76,30 +79,16 @@ namespace hg::engine::graphics::material {
 	template <typename Type_>
 	bool Material::setParam(string_view name_, Type_&& value_) {
 
-		const auto& mpp = _prototype->getParameters();
-		const auto iter = std::ranges::find(
-			mpp,
-			name_,
-			[](cref<MaterialPrototypeParameter> param_) {
-				return param_.getName();
-			}
-		);
+		using value_type = std::remove_cvref_t<Type_>;
 
-		if (iter == mpp.end()) {
+		const auto identifier = findParam(name_);
+		if (identifier == None || not _parameters[identifier->data].template holds<value_type>()) {
 			return false;
 		}
 
-		const auto diff = std::distance(mpp.begin(), iter);
-		const auto it = _parameters.begin() + diff;
-
-		using value_type = std::remove_cvref_t<Type_>;
-		if (it->template holds<value_type>()) {
-			// a copy, so an lvalue of a non-trivially-copyable type (e.g. a texture handle) binds to the rvalue setter
-			it->template set<value_type>(value_type { std::forward<Type_>(value_) });
-			return true;
-		}
-
-		return false;
+		// a copy, so an lvalue of a non-trivially-copyable type (e.g. a texture handle) binds to the rvalue setter
+		_parameters[identifier->data].template set<value_type>(value_type { std::forward<Type_>(value_) });
+		return true;
 	}
 
 	template <typename Type_>
@@ -126,48 +115,23 @@ namespace hg::engine::graphics::material {
 	template <typename Type_>
 	Opt<typename MaterialParameter::mpts_t<Type_>::trait_type::cref_type> Material::getParam(
 		string_view name_,
-		nothrow_t
+		const nothrow_t tag_
 	) const noexcept {
 
-		const auto& mpp = _prototype->getParameters();
-		const auto iter = std::ranges::find(
-			mpp,
-			name_,
-			[](cref<MaterialPrototypeParameter> param_) {
-				return param_.getName();
-			}
-		);
-
-		if (iter == mpp.end()) {
+		const auto identifier = findParam(name_);
+		if (identifier == None) {
 			return None;
 		}
 
-		const auto diff = std::distance(mpp.begin(), iter);
-		const auto it = _parameters.begin() + diff;
-
-		if (not it->template holds<Type_>()) {
-			return None;
-		}
-
-		return Some(it->template get<Type_>());
+		return getParam<Type_>(*identifier, tag_);
 	}
 
 	template <typename Type_>
 	typename MaterialParameter::mpts_t<Type_>::trait_type::cref_type Material::getParam(string_view name_) const {
 
-		const auto& mpp = _prototype->getParameters();
-		const auto iter = std::ranges::find(
-			mpp,
-			name_,
-			[](cref<MaterialPrototypeParameter> param_) {
-				return param_.getName();
-			}
-		);
+		const auto identifier = findParam(name_);
+		::hg::assertrt(identifier != None);
 
-		const auto diff = std::distance(mpp.begin(), iter);
-		const auto it = _parameters.begin() + diff;
-
-		::hg::assertrt(it->template holds<Type_>());
-		return it->template get<Type_>();
+		return getParam<Type_>(*identifier);
 	}
 }
