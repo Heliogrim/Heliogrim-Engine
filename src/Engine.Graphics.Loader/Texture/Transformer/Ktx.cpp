@@ -580,9 +580,6 @@ void transformer::convertKtx10Gli(
 	auto format = vk::Format::eUndefined;
 	auto aspect = vk::ImageAspectFlags {};
 	auto create = vk::ImageCreateFlags();
-	vk::ImageUsageFlags usage = vk::ImageUsageFlagBits::eTransferSrc |
-		vk::ImageUsageFlagBits::eTransferDst |
-		vk::ImageUsageFlagBits::eSampled;
 
 	deduceFromFormat(lvlZeroForm, format, aspect);
 
@@ -1078,7 +1075,7 @@ void transformer::convertKtx20(
 		{
 			aspect,
 			0,
-			effectedLevels,
+			dst_->mipLevels(),
 			dst_->baseLayer(),
 			effectedLayers
 		}
@@ -1118,7 +1115,7 @@ void transformer::convertKtx20(
 		{
 			aspect,
 			0,
-			effectedLevels,
+			dst_->mipLevels(),
 			dst_->baseLayer(),
 			effectedLayers
 		}
@@ -1654,7 +1651,7 @@ void transformer::convertKtx20Partial(
 	vk::ImageMemoryBarrier simb {
 		vk::AccessFlags(),
 		vk::AccessFlags(),
-		vk::ImageLayout::eUndefined,
+		vk::ImageLayout::eShaderReadOnlyOptimal,
 		vk::ImageLayout::eTransferDstOptimal,
 		VK_QUEUE_FAMILY_IGNORED,
 		VK_QUEUE_FAMILY_IGNORED,

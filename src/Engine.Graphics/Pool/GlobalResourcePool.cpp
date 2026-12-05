@@ -1,9 +1,9 @@
 #include "GlobalResourcePool.hpp"
 
-#include "Engine.Graphics/Geometry/Vertex.hpp"
 #include "../Buffer/SparseBufferView.hpp"
 #include "../Texture/SparseTextureView.hpp"
 #include "../Texture/TextureFactory.hpp"
+#include "Engine.Graphics/Geometry/Vertex.hpp"
 
 import Engine.Asserts;
 
@@ -354,7 +354,7 @@ uptr<engine::graphics::SparseTextureView> GlobalResourcePool::allocateSparseText
 				allocation_.mipLevels,
 				payloadType,
 				vk::ImageAspectFlagBits::eColor,
-				vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst,
+				vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst | _extraImageUsage,
 				vk::MemoryPropertyFlagBits::eDeviceLocal,
 				vk::SharingMode::eExclusive
 			}
