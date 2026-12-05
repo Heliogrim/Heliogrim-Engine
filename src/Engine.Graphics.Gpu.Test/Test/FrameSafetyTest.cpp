@@ -1036,3 +1036,157 @@ TEST_F(EditorSceneBoot, TextureEvictWaitsForPublish) {
 	EXPECT_FALSE(pageLoaded()) << "the evicted pages were never unbound";
 	EXPECT_TRUE(validation().messages().empty());
 }
+
+// T14: mesh reloads, a stream-in and evict and material swaps leave nothing deferred behind once the queue is drained.
+// Default textures are not compared against their start count: they stay alive through the leaked material prototype wrapper (#352).
+TEST_F(EditorSceneBoot, ReplacedDataIsFreedAtTeardown) {
+	using namespace hg::engine;
+	using namespace hg::engine::render::graph;
+	using GeoCow = resource::CopyOnWriteResource<graphics::StaticGeometryResource::value_type>;
+	using MatCow = resource::CopyOnWriteResource<graphics::MaterialResource::value_type>;
+
+	const auto cubeQuery = Heliogrim::assets().find<StaticGeometryAssetHandle>(editor::assets::meshes::default_cube_guid);
+	const auto brdfQuery = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(editor::assets::materials::default_brdf_guid);
+	const auto skyQuery = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(editor::assets::materials::default_skybox_guid);
+	ASSERT_TRUE(static_cast<bool>(cubeQuery) && static_cast<bool>(brdfQuery) && static_cast<bool>(skyQuery));
+
+	DefaultScene scene { cubeQuery.value, brdfQuery.value, skyQuery.value };
+	std::atomic<u32> added { 0uL };
+	onFiber([&] { scene.addAll(); ++added; });
+	ASSERT_TRUE(eventually(added, 1uL));
+
+	auto geometry = smr<graphics::StaticGeometryResource> {};
+	auto material = smr<graphics::MaterialResource> {};
+	scene.system->getRegistry().forEach<graphics::scene::StaticGeometryModel>(
+		[&](const auto& model_) {
+			geometry = clone(model_.geometryResource());
+			material = clone(model_.material(0uL));
+		}
+	);
+	auto* const geoCow = dynamic_cast<GeoCow*>(geometry.get());
+	auto* const matCow = dynamic_cast<MatCow*>(material.get());
+	ASSERT_TRUE(geoCow != nullptr && matCow != nullptr);
+
+	const auto original = clone(matCow->peek()->getParam<smr<graphics::TextureResource>>(graphics::material::ParameterIdentifier { 0u }));
+	auto other = smr<graphics::TextureResource> {};
+	for (const auto& asset : { editor::assets::texture::get_default_diffuse(), editor::assets::texture::get_default_normal(), editor::assets::texture::get_default_roughness() }) {
+		if (not asset.has_value()) {
+			continue;
+		}
+		other = ResourceManager::get()->loader().loadImmediately<assets::TextureAsset, graphics::TextureResource>(
+			static_cast<hg::ptr<assets::TextureAsset>>(asset.value().get()),
+			graphics::loader::TextureLoadOptions {}
+		);
+		if (other.get() != nullptr && other.get() != original.get()) {
+			break;
+		}
+	}
+	ASSERT_TRUE(original.get() != nullptr && other.get() != nullptr && other.get() != original.get());
+
+	StreamedTexture tex {};
+	ASSERT_TRUE(loadStreamedTexture(tex));
+	ASSERT_LT(0uL, tex.k);
+
+	graphics::scene::SceneView view { nullptr, scene.system.get() };
+	view.updateProjection(FixedCamera {}.projection);
+	view.updateView(math::Location { 0.F, 0.F, -5.F }, math::Rotator {});
+
+	auto* const queue = device()->graphicsQueue();
+	const auto releasedBefore = _pool->releasedRanges();
+
+	{
+		const ShaderReader reader { readShader };
+		FlatImage target { device(), { 0.F, 0.F, 0.F, 0.F }, vk::Format::eB8G8R8A8Unorm, sceneSide };
+		const auto src = make_sptr<SceneViewSource>(device());
+		ImportMap imports {};
+		imports.emplace("target", ImportedResource { target.resource, contentSerial() });
+		imports["target"].resource.views = target.views.get();
+
+		auto spec = makeSceneViewRendererSpec("Editor-Viewport-Renderer", reader, sptr<SceneViewSource> { src });
+		ASSERT_NO_THROW(spec.blocks(registry));
+		features = spec.features;
+
+		{
+			GraphRenderer renderer { std::move(spec.shape), registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+			auto frame = 0uLL;
+			const auto frames = [&](const u32 count_) {
+				for (auto i = 0uL; i < count_; ++i, ++frame) {
+					Settings settings {};
+					src->fill(1uLL, view, imports, settings);
+					if (not pump(renderer, frame, imports, settings, noSync, static_cast<u32>(frame % 2uLL))) {
+						return false;
+					}
+				}
+				return true;
+			};
+			ASSERT_TRUE(frames(4uL));
+
+			const auto ref = cubeQuery.value.getAssetRef();
+			ASSERT_TRUE(ref.has_value());
+			const auto asset = static_cast<ptr<const engine::assets::StaticGeometry>>(std::addressof(*ref));
+			const auto base = ResourceManager::get()->loader().selectLoader(engine::assets::StaticGeometry::typeId, nullptr);
+			auto* const loader = dynamic_cast<graphics::loader::StaticGeometryLoader*>(base.get());
+			ASSERT_NE(loader, nullptr);
+
+			const auto versionStart = geoCow->version();
+			for (auto round = 0uL; round < 3uL; ++round) {
+				loader->cache.invalidate(editor::assets::meshes::default_cube_guid);
+				std::atomic<u32> loaded { 0uL };
+				onFiber([&] { std::ignore = ResourceManager::get()->loader().load(asset, nullptr).into<graphics::StaticGeometryResource>(); ++loaded; });
+				ASSERT_TRUE(eventually(loaded, 1uL));
+				ASSERT_TRUE(frames(3uL));
+				EXPECT_EQ(geoCow->version(), versionStart + round + 1uLL) << "reload " << round;
+			}
+
+			/* Two swaps: original -> other -> original. */
+			for (const auto& texture : { other, original }) {
+				auto next = matCow->peek()->clone();
+				ASSERT_NE(next, nullptr);
+				const auto name = String { next->getPrototype()->getParameters()[0uz].getName() };
+				ASSERT_TRUE(next->setParam(name, smr<graphics::TextureResource> { texture }));
+				matCow->stage(next.release());
+				ASSERT_TRUE(frames(3uL));
+			}
+
+			for (const auto& page : tex.pages) {
+				std::ignore = _cacheCtrl->markLoadedAsUsed(clone(tex.resource), hg::clone(page));
+			}
+			device()->vkDevice().waitIdle();
+			queue->extract();
+			for (const auto& page : tex.pages) {
+				_cacheCtrl->unmark(clone(tex.resource), hg::clone(page));
+			}
+
+			const auto pageLoaded = [&] {
+				auto* const sparse = hg::Cast<graphics::SparseTextureView>(tex.resource->peek()->get());
+				auto full = tex.atlas->makeView({ sparse->baseLayer(), sparse->baseLayer() }, { tex.k, tex.atlas->maxMipLevel() });
+				const auto loaded = std::ranges::any_of(
+					full->pages(),
+					[&](const auto& p_) { return p_->mipLevel() == tex.k && p_->memory()->state() == graphics::VirtualMemoryPageState::eLoaded; }
+				);
+				full.reset();
+				graphics::pool::GlobalResourcePool::releaseOwnedTexture(tex.atlas);
+				return loaded;
+			};
+			for (auto i = 0; i < 8 && (i == 0 || pageLoaded()); ++i) {
+				device()->vkDevice().waitIdle();
+				queue->extract();
+			}
+			EXPECT_FALSE(pageLoaded()) << "the evicted pages were never unbound";
+
+			// the frees defer further frees, so a nested defer needs further extracts
+			for (auto i = 0; i < 4; ++i) {
+				device()->vkDevice().waitIdle();
+				queue->extract();
+			}
+			EXPECT_EQ(queue->retire()->ran(), queue->retire()->deferred());
+			// the list holds unreused ranges: reloads 2 and 3 reused what 1 and 2 freed, so only the last old pair is left
+			EXPECT_EQ(_pool->releasedRanges(), releasedBefore + 2uLL) << "the old vertex and index ranges were not returned and reused";
+			EXPECT_EQ(cache->counters().failures, 0uLL);
+			EXPECT_TRUE(validation().messages().empty());
+		}
+	}
+
+	device()->vkDevice().waitIdle();
+	scene.teardown(device()->vkDevice());
+}
