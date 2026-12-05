@@ -335,7 +335,14 @@ static smr<StaticGeometryResource> loadWithAssimp(
 		new derived_type(
 			pool_->device()->graphicsQueue()->retire(),
 			new StaticGeometryResource::value_type(std::move(vertexBuffer), std::move(indexBuffer)),
-			[](ptr<StaticGeometryResource::value_type> value_) { delete value_; }
+			[](ptr<StaticGeometryResource::value_type> value_) {
+				// Ranges go back to the pool that owns them (found from the view, see releaseOwnedBuffer).
+				auto vertices = std::move(value_->vertices());
+				auto indices = std::move(value_->indices());
+				delete value_;
+				pool::GlobalResourcePool::releaseOwnedBuffer(std::move(vertices));
+				pool::GlobalResourcePool::releaseOwnedBuffer(std::move(indices));
+			}
 		)
 	);
 	dst->setAssociation(request_);

@@ -397,3 +397,105 @@ TEST_F(EditorSceneBoot, SkyImportSerialFollowsPublishedVersion) {
 	device()->vkDevice().waitIdle();
 	scene.teardown(device()->vkDevice());
 }
+
+// T10: a released range goes back to the pool and is handed out again.
+TEST_F(EditorSceneBoot, ReleasedVertexRangeIsReused) {
+	using namespace hg::engine::graphics::pool;
+
+	auto first = _pool->allocateVertexBuffer(VertexBufferAllocation { 4096uLL });
+	ASSERT_NE(first, nullptr);
+	const auto offset = first->offset();
+
+	_pool->releaseVertexBuffer(std::move(first));
+	const auto again = _pool->allocateVertexBuffer(VertexBufferAllocation { 4096uLL });
+	ASSERT_NE(again, nullptr);
+	EXPECT_EQ(again->offset(), offset);
+}
+
+TEST_F(EditorSceneBoot, SparseRangePooledConcurrentAcquireRelease) {
+	using namespace hg::engine::graphics::pool;
+
+	constexpr auto fibers = 4u;
+	constexpr auto rounds = 200u;
+	constexpr auto ring = 6u;
+
+	std::mutex liveLock;
+	std::map<u64, u64> live;
+	std::atomic<u32> overlaps { 0u };
+	std::atomic<u32> done { 0u };
+
+	for (auto f = 0u; f < fibers; ++f) {
+		onFiber(
+			[&] {
+				std::array<uptr<hg::engine::graphics::SparseBufferView>, ring> views {};
+
+				const auto retire = [&](uptr<hg::engine::graphics::SparseBufferView>& slot_) {
+					if (slot_ == nullptr) {
+						return;
+					}
+					{
+						std::scoped_lock guard { liveLock };
+						live.erase(slot_->offset());
+					}
+					_pool->releaseIndexBuffer(std::move(slot_));
+				};
+
+				for (auto i = 0u; i < rounds; ++i) {
+					auto& slot = views[i % ring];
+					retire(slot);
+
+					slot = _pool->allocateIndexBuffer(IndexBufferAllocation { 256uLL * (1uLL + (i % 3u)) });
+					const auto off = slot->offset();
+					const auto end = off + slot->size();
+					{
+						std::scoped_lock guard { liveLock };
+						const auto next = live.lower_bound(off);
+						const auto clash = (next != live.end() && next->first < end)
+							|| (next != live.begin() && std::prev(next)->second > off);
+						if (clash) {
+							++overlaps;
+						}
+						live[off] = end;
+					}
+				}
+
+				for (auto& slot : views) {
+					retire(slot);
+				}
+				++done;
+			}
+		);
+	}
+
+	ASSERT_TRUE(eventually(done, fibers));
+	EXPECT_EQ(overlaps.load(), 0u);
+}
+
+TEST_F(EditorSceneBoot, TextureAtlasReleasedWithResource) {
+	using namespace hg::engine;
+
+	auto* const queue = device()->graphicsQueue();
+	const auto before = _pool->liveSparseTextures();
+
+	auto view = _pool->allocateSparseTexture(
+		graphics::SparseTextureBuildPayload {
+			.layers = 1uL,
+			.extent = math::uivec3 { 16uL, 16uL, 1uL },
+			.format = graphics::TextureFormat::eR8G8B8A8Srgb,
+			.mipLevels = math::uivec2 { 0uL, 1uL },
+			.type = graphics::TextureType::e2d,
+			.vkAspect = vk::ImageAspectFlagBits::eColor
+		}
+	);
+	ASSERT_NE(view, nullptr);
+	EXPECT_EQ(_pool->liveSparseTextures(), before + 1uLL);
+
+	auto resource = graphics::make_cow_texture_resource(queue->retire(), view.release());
+	resource.reset();
+
+	for (auto i = 0; i < 8 && _pool->liveSparseTextures() > before; ++i) {
+		device()->vkDevice().waitIdle();
+		queue->extract();
+	}
+	EXPECT_EQ(_pool->liveSparseTextures(), before);
+}
