@@ -20,7 +20,7 @@ smr<TextureResource> hg::engine::graphics::make_cow_texture_resource(
 			new TextureResource::value_type(view_),
 			[](ptr<TextureResource::value_type> value_) {
 				// The atlas owner is found before the view dies; the pool is found from the atlas, not a singleton (tests own private pools).
-				// shortcut: frees the atlas with any view; valid only while one view per atlas, upgrade (live-view count) before T12
+				// The pool frees the atlas only with its last live view.
 				nmpt<const SparseTexture> atlas {};
 				if (const auto* const sparse = Cast<SparseTextureView>(value_->get()); sparse != nullptr) {
 					atlas = sparse->owner();

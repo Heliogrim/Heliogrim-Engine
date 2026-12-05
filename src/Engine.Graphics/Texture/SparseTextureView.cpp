@@ -35,6 +35,10 @@ SparseTextureView::~SparseTextureView() {
 		_vkDevice->vkDevice().destroyImageView(vk::ImageView { reinterpret_cast<VkImageView>(_vkImageView) });
 		_vkImageView = nullptr;
 	}
+	// last: the owner may be released once its live views reach zero
+	if (_owner != nullptr) {
+		--_owner->_liveViews;
+	}
 }
 
 const nmpt<const SparseTexture> SparseTextureView::owner() const noexcept {

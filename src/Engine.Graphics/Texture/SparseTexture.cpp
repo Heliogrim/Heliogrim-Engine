@@ -423,6 +423,7 @@ uptr<SparseTextureView> SparseTexture::makeView(math::uivec2 layers_, math::uive
 		)
 	};
 
+	++_liveViews;
 	return std::unique_ptr<SparseTextureView>(view);
 }
 

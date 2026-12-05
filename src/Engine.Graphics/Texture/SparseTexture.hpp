@@ -135,6 +135,17 @@ namespace hg::engine::graphics {
 		);
 
 	private:
+		friend class ::hg::engine::graphics::SparseTextureView;
+
+		std::atomic_uint32_t _liveViews { 0uL };
+
+	public:
+		/** Views created by makeView that are not destroyed yet; the atlas may be released only at zero. */
+		[[nodiscard]] u32 liveViews() const noexcept {
+			return _liveViews.load();
+		}
+
+	private:
 		u32 _layers;
 
 	public:

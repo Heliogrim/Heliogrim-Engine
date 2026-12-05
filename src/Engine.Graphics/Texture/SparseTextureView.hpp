@@ -53,6 +53,7 @@ namespace hg::engine::graphics {
 		ref<this_type> operator=(mref<this_type>) noexcept = delete;
 
 	private:
+		/** Not owned: the view must die before its GlobalResourcePool (asserted in the pool destructor). */
 		nmpt<SparseTexture> _owner;
 
 	public:
