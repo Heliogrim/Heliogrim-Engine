@@ -608,12 +608,9 @@ void SparseTexture::enqueueBindingSync(const ptr<CommandQueue> queue_) {
 
 	auto fence { queue_->device()->vkDevice().createFence(vk::FenceCreateInfo {}) };
 
-	#ifdef _DEBUG
-	auto res { queue_->vkQueue().bindSparse(1, &bsi, fence) };
+	// Vulkan external sync: the queue must not be used concurrently; the fence wait stays outside.
+	auto res = withLock(queue_->submitMutex(), [&] { return queue_->vkQueue().bindSparse(1, &bsi, fence); });
 	assert(res == vk::Result::eSuccess);
-	#else
-	[[maybe_unused]] auto res { queue_->vkQueue().bindSparse(1, &bsi, fence) };
-	#endif
 
 	res = queue_->device()->vkDevice().waitForFences(1uL, &fence, VK_TRUE, UINT64_MAX);
 	queue_->device()->vkDevice().destroyFence(fence);
