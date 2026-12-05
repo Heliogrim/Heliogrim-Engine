@@ -47,8 +47,7 @@ GraphRenderer::GraphRenderer(
 	_pool(_blocks, policy_),
 	_pools(_device),
 	_store(_device, _pool, _counts),
-	_executor(_device, scheduler_, _pools, &_store, make_uptr<driver::vk::VkRCmdTranslator>()),
-	_timeline(_device->vkDevice()) {}
+	_executor(_device, scheduler_, _pools, &_store, make_uptr<driver::vk::VkRCmdTranslator>()) {}
 
 GraphRenderer::~GraphRenderer() {
 	// the scheduler must outlive every GraphRenderer: queued compile tasks have to run for `_inflight` to reach zero
@@ -188,7 +187,7 @@ FrameResult GraphRenderer::frameUntimed(
 				batch.value = _lastValue;
 			}
 
-			if (batch.value != 0uLL && not _timeline.waitable(batch.value)->isSet()) {
+			if (batch.value != 0uLL && not vkTimeline().waitable(batch.value)->isSet()) {
 				break;
 			}
 
@@ -217,7 +216,7 @@ FrameResult GraphRenderer::frameUntimed(
 	}
 
 	// swap, remap and persistent replacement all need an idle slot
-	_executor.retire(target->execSlot, _timeline);
+	_executor.retire(target->execSlot, vkTimeline());
 	// hysteresis in renderer frames: blocks unused for `transientReleaseDelayFrames` frames go back to the device (design 9.2)
 	_pool.tick(id);
 
@@ -280,7 +279,7 @@ FrameResult GraphRenderer::frameUntimed(
 			}
 		}
 		for (const auto execSlot : own) {
-			_executor.retire(execSlot, _timeline);
+			_executor.retire(execSlot, vkTimeline());
 		}
 	}
 
@@ -507,7 +506,7 @@ FrameResult GraphRenderer::frameUntimed(
 		target->execSlot,
 		selection,
 		bodies,
-		_timeline,
+		vkTimeline(),
 		frame_,
 		written,
 		[map = std::move(external)](const ResourceHandle handle_) -> Opt<DeviceResource> {
@@ -646,7 +645,7 @@ void GraphRenderer::release(const u64 targetKey_) {
 	auto failed = std::exception_ptr {};
 	for (const auto& state : owned) {
 		try {
-			_executor.release(state->execSlot, _timeline);
+			_executor.release(state->execSlot, vkTimeline());
 		} catch (...) {
 			if (not failed) {
 				failed = std::current_exception();

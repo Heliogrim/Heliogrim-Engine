@@ -25,9 +25,19 @@ void CommandQueue::setup() {
 
 	_pool = new CommandPool(this);
 	_pool->setup();
+
+	// Ruled: only the graphics queue gets a timeline; compute and transfer none.
+	if (this == _device->graphicsQueue()) {
+		_timeline = make_uptr<driver::vk::VkTimeline>(_device->vkDevice());
+	}
 }
 
 void CommandQueue::destroy() {
+	if (_timeline) {
+		_timeline->shutdown();
+		_timeline.reset();
+	}
+
 	if (_pool) {
 		_pool->destroy();
 
@@ -36,6 +46,11 @@ void CommandQueue::destroy() {
 	}
 
 	_vkQueue = nullptr;
+}
+
+ref<driver::vk::VkTimeline> CommandQueue::timeline() noexcept {
+	::hg::assertrt(_timeline != nullptr);
+	return *_timeline;
 }
 
 CommandQueue::operator bool() const {

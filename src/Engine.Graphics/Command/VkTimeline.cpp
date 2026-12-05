@@ -1,7 +1,8 @@
 #include "VkTimeline.hpp"
 
 #include <Engine.Common/__macro.hpp>
-#include <Engine.Graphics/vkinc.hpp>
+
+#include "../vkinc.hpp"
 
 import Engine.Logging;
 import std;
@@ -37,6 +38,7 @@ VkTimeline::VkTimeline(ref<const ::vk::Device> device_, const u64 retainValues_)
 	_reached->set();
 	try {
 		_wake = makeTimeline(device_);
+		// shortcut: one completer thread per timeline; a combined WAIT_ANY waiter across queue timelines once a second queue gets one
 		_completer = std::thread { [this] { complete(); } };
 	} catch (...) {
 		if (_wake != nullptr) {

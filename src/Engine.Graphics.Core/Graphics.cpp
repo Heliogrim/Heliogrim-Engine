@@ -227,19 +227,19 @@ void Graphics::destroy() {
 		_device->transferQueue()->vkQueue().waitIdle();
 	}
 
-	/**
-	 * Destroy device queues
-	 */
-	_computeQueue->destroy();
-	_graphicsQueue->destroy();
-	_transferQueue->destroy();
-
 	// a render target still holding a driver would run ~GraphRenderer on a destroyed device
 	for (const auto& entry : _cachedDrivers) {
 		::hg::assertrt(entry.second.ctrlRefs() <= 1u);
 	}
 
 	_cachedDrivers.clear();
+
+	/**
+	 * Destroy device queues (after the drivers: their release reads the graphics queue's timeline)
+	 */
+	_computeQueue->destroy();
+	_graphicsQueue->destroy();
+	_transferQueue->destroy();
 
 	/**/
 	// TODO: ShaderStorage::destroy();
