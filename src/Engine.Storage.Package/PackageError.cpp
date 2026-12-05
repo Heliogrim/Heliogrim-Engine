@@ -2,6 +2,8 @@
 
 #include "Diagnostic/Codes.hpp"
 
+import Engine.Serialization;
+
 namespace hg::engine::storage::package {
 	diag::Diagnostic toDiagnostic(ref<const PackageError> error_, mref<String> blob_) {
 
@@ -30,6 +32,13 @@ namespace hg::engine::storage::package {
 	}
 
 	diag::Diagnostic toDiagnostic(ref<const io::CommitError> error_, mref<String> blob_) {
+		if (error_.kind == io::CommitError::Kind::eRefused) {
+			return diag::Diagnostic::error(
+				serialization::codes::ser("save-refused"),
+				std::format("package commit refused for `{}`", error_.path.empty() ? blob_ : error_.path)
+			);
+		}
+
 		const auto unconfirmed = error_.replaced && error_.kind == io::CommitError::Kind::eFlushFailed;
 		return diag::Diagnostic::error(
 			codes::sto("package-commit-failed"),
