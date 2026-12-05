@@ -1598,7 +1598,7 @@ void transformer::convertKtx20Partial(
 
 	/**/
 
-	if (not ioResult.has_value() || ioResult->memory == nullptr || static_cast<bool>(ioResult->buffer)) {
+	if (not ioResult.has_value() || ioResult->memory == nullptr || not static_cast<bool>(ioResult->buffer)) {
 		return;
 	}
 
