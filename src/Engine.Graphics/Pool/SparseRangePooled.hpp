@@ -215,7 +215,7 @@ namespace hg::engine::graphics {
 		[[nodiscard]] uptr<SparseBufferView> acquire(u64 requestSize_) {
 			concurrent::SpinLock guard { _lock };
 
-			auto mark = _releasedList.begin();
+			auto mark = _releasedList.end();
 			for (auto it = _releasedList.begin(); it != _releasedList.end(); ++it) {
 
 				const auto range = it->second - it->first;
@@ -223,12 +223,9 @@ namespace hg::engine::graphics {
 					continue;
 				}
 
-				const auto markRange = mark->second - mark->first;
-				if (range > markRange) {
-					continue;
+				if (mark == _releasedList.end() || range < (mark->second - mark->first)) {
+					mark = it;
 				}
-
-				mark = it;
 			}
 
 			if (mark != _releasedList.end() && (mark->second - mark->first) >= requestSize_) {
