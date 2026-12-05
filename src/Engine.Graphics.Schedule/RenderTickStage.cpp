@@ -46,6 +46,9 @@ void RenderTickStage::dynamicDispatch(cref<DynamicStageDispatcher> dispatcher_) 
 }
 
 void RenderTickStage::tickTargets() {
+	// PrevDone: tickTargets drives every target synchronously, so the previous tick's frames have all submitted or failed
+	engine::Graphics::get()->getCurrentDevice()->graphicsQueue()->extract();
+
 	const auto targets = engine::Graphics::get()->getSceneManager()->selectInvokeTargets();
 
 	for (const auto& target : targets) {
