@@ -52,10 +52,9 @@ namespace hg::engine::resource {
 	private:
 		StableUnorderedMap<AssetTypeId, sptr<loader::LoaderBase>> _loader;
 
-	private:
-		sptr<loader::LoaderBase> selectLoader(cref<AssetTypeId> typeId_, ptr<void> options_) const noexcept;
-
 	public:
+		[[nodiscard]] sptr<loader::LoaderBase> selectLoader(cref<AssetTypeId> typeId_, ptr<void> options_) const noexcept;
+
 		[[nodiscard]] bool hasLoader(cref<AssetTypeId> typeId_) const noexcept;
 
 		template <assets::IsAsset AssetType_, typename ResourceType_ = ResourceBase>
