@@ -50,6 +50,8 @@ namespace hg::engine::resource {
 
 		[[nodiscard]] Result<void, io::CommitError> finishReplace(mref<Rc<Blob>> replacement_) override;
 
+		[[nodiscard]] Result<void, io::CommitError> flush() override;
+
 		[[nodiscard]] u32 lastError() const noexcept override;
 
 	public:

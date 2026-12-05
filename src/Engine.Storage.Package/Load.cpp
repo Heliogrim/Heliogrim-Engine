@@ -317,6 +317,35 @@ Result<ActiveSlot, PackageError> engine::storage::package::readFallbackSlot(
 	return Result<ActiveSlot, PackageError>::unexpected(malformed(other * packageSlotSize, sizeof(PackageSlot)));
 }
 
+Result<ActiveSlot, PackageError> engine::storage::package::selectActiveSlot(
+	ref<const Blob> blob_,
+	ref<bool> fellBack_
+) noexcept {
+
+	fellBack_ = false;
+
+	auto active = readActiveSlot(blob_);
+	if (not active.has_value()) {
+		return active;
+	}
+
+	auto linker = readLinker(blob_, active.value());
+	if (linker.has_value()) {
+		return active;
+	}
+
+	// The newest slot's index is bad: the older generation is used when it passes its own checks.
+	if (auto older = readFallbackSlot(blob_, active.value()); older.has_value()) {
+		if (readLinker(blob_, older.value()).has_value()) {
+			fellBack_ = true;
+			return older;
+		}
+	}
+
+	// Both bad: report the newest slot's index error.
+	return Result<ActiveSlot, PackageError>::unexpected(linker.error());
+}
+
 /**/
 
 Result<u32, PackageError> engine::storage::package::computeChecksum(ref<const Blob> blob_, const streamsize length_) {

@@ -251,6 +251,24 @@ Result<void, io::CommitError> IoFileBlob::finishReplace(mref<Rc<Blob>> replaceme
 	return result;
 }
 
+Result<void, io::CommitError> IoFileBlob::flush() {
+	if (_file == nullptr) {
+		_lastError = io::error_invalid_handle;
+		return Result<void, io::CommitError>::unexpected(
+			io::CommitError { .kind = io::CommitError::Kind::eFlushFailed, .path = pathText(_path), .osError = io::error_invalid_handle }
+		);
+	}
+
+	auto res = await(_system.flush(_file));
+	if (not res.has_value()) {
+		_lastError = osErrorOf(res.error());
+		return Result<void, io::CommitError>::unexpected(
+			io::CommitError { .kind = io::CommitError::Kind::eFlushFailed, .path = pathText(_path), .osError = _lastError.load() }
+		);
+	}
+	return {};
+}
+
 streamsize IoFileBlob::size() const noexcept {
 	return _size;
 }
