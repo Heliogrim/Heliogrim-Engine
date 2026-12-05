@@ -80,6 +80,17 @@ namespace hg::engine::graphics::pool {
 
 		Vector<uptr<SparseTexture>> _textureAtlas;
 
+		/**
+		 * Test/tool hook: OR'ed into the atlas usage. Production leaves it empty
+		 * (redundant usage flags can cost barrier flushes / disable optimisations).
+		 */
+		vk::ImageUsageFlags _extraImageUsage {};
+
+	public:
+		void setExtraImageUsage(const vk::ImageUsageFlags usage_) noexcept {
+			_extraImageUsage = usage_;
+		}
+
 	public:
 		[[nodiscard]] _Success_(return != nullptr) uptr<SparseBufferView> allocateIndexBuffer(
 			_In_ mref<IndexBufferAllocation> allocation_

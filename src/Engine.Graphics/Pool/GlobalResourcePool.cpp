@@ -354,7 +354,7 @@ uptr<engine::graphics::SparseTextureView> GlobalResourcePool::allocateSparseText
 				allocation_.mipLevels,
 				payloadType,
 				vk::ImageAspectFlagBits::eColor,
-				vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst,
+				vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst | _extraImageUsage,
 				vk::MemoryPropertyFlagBits::eDeviceLocal,
 				vk::SharingMode::eExclusive
 			}
