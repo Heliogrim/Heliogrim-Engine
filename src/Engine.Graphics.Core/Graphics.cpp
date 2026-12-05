@@ -234,8 +234,12 @@ void Graphics::destroy() {
 
 	_cachedDrivers.clear();
 
+	// Before the queues: its teardown may defer GPU data, which the queue destroy below drains and closes
+	_cacheCtrl.reset();
+
 	/**
-	 * Destroy device queues (after the drivers: their release reads the graphics queue's timeline)
+	 * Destroy device queues (after the drivers: their release reads the graphics queue's timeline).
+	 * `CommandQueue::destroy` closes and drains the retire queue, so no explicit drain is needed here.
 	 */
 	_computeQueue->destroy();
 	_graphicsQueue->destroy();
@@ -249,7 +253,6 @@ void Graphics::destroy() {
 	 */
 	TextureFactory::destroy();
 	BufferFactory::destroy();
-	_cacheCtrl.reset();
 
 	_pool->destroy();
 	_pool.reset();
@@ -312,6 +315,11 @@ void Graphics::destroyHeadless(ref<const std::function<void()>> beforeInstance_)
 			auto submit = concurrent::SpinLock { _device->transferQueue()->submitMutex() };
 			static_cast<void>(vkQueueWaitIdle(_device->transferQueue()->vkQueue()));
 		}
+
+		// Retired items may free through the factories, the pool and the device: drain before any of them goes
+		// Close first: an item that defers during the drain then runs at once instead of after the factories went
+		_device->graphicsQueue()->retire()->close();
+		_device->graphicsQueue()->retire()->drain();
 
 		TextureFactory::destroy();
 		BufferFactory::destroy();
