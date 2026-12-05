@@ -14,6 +14,7 @@
 
 import Engine.Common;
 import Engine.Config;
+import Engine.Crypto;
 import Engine.Diagnostics;
 import Engine.IO.Dispatcher;
 import Engine.Resource.Archive;
@@ -124,6 +125,109 @@ namespace StorageModule {
 		[[nodiscard]] static std::string fileBytes(ref<const std::filesystem::path> path_) {
 			auto in = std::ifstream { path_, std::ios::binary };
 			return std::string { std::istreambuf_iterator<char> { in }, std::istreambuf_iterator<char> {} };
+		}
+
+		/**/
+
+		[[nodiscard]] static u32 crcOf(const char* data_, const size_t size_) {
+			return engine::crypto::crc32Of(std::span<const _::byte> { reinterpret_cast<const _::byte*>(data_), size_ });
+		}
+
+		/** A v1 file: archive `a_` (64 KiB of 'a') then archive `b_` (192 KiB of 'b'), index, footer with the whole-file crc. */
+		[[nodiscard]] static std::string makeV1Image(ref<const ArchiveGuid> a_, ref<const ArchiveGuid> b_) {
+			constexpr auto aSize = 64uz * 1024uz;
+			constexpr auto bSize = 192uz * 1024uz;
+			constexpr auto headerSize = sizeof(PackageHeader);
+			constexpr auto indexSize = 2uz * sizeof(resource::package::Indexed);
+
+			auto raw = std::string(headerSize + aSize + bSize + indexSize + sizeof(PackageFooter), '\0');
+			auto header = PackageHeader {
+				.magicBytes = PackageMagicBytes,
+				.magicVersion = PackageMagicVersion[0],
+				.endianness = PackageEndianness::eBigEndian,
+				.version = 1uLL,
+				.guid = {},
+				.compression = PackageCompression::eNone,
+				.__reserved__ = {},
+				.packageSize = aSize + bSize + indexSize,
+				.inflatedSize = 0uLL,
+				.indexOffset = headerSize + aSize + bSize,
+				.indexSize = indexSize,
+				.metaOffset = headerSize + aSize + bSize + indexSize,
+				.metaSize = 0uLL,
+				.compDataOffset = headerSize + aSize + bSize + indexSize,
+				.compDataSize = 0uLL
+			};
+			std::memcpy(raw.data(), &header, headerSize);
+			std::memset(raw.data() + headerSize, 'a', aSize);
+			std::memset(raw.data() + headerSize + aSize, 'b', bSize);
+
+			auto slot = 0uz;
+			for (const auto& [offset, size, guid] : { std::tuple { 0uz, aSize, a_ }, std::tuple { aSize, bSize, b_ } }) {
+				auto indexed = resource::package::Indexed {};
+				indexed.data.offset = static_cast<streamoff>(offset);
+				indexed.data.size = static_cast<streamsize>(size);
+				indexed.header.type = ArchiveType::eRaw;
+				indexed.header.guid = guid;
+				std::memcpy(raw.data() + header.indexOffset + (slot++) * sizeof(indexed), &indexed, sizeof(indexed));
+			}
+
+			auto footer = PackageFooter {
+				.crc32 = {},
+				.__reserved__ = {},
+				.magicBytes = PackageMagicBytes,
+				.magicVersion = PackageMagicVersion[0],
+				.endianess = PackageEndianness::eBigEndian
+			};
+			std::memcpy(raw.data() + headerSize + header.packageSize, &footer, sizeof(footer));
+			const u32 value = crcOf(raw.data(), headerSize + header.packageSize);
+			const u64 stored = std::endian::native == std::endian::little ? std::byteswap(value) : value;
+			std::memcpy(raw.data() + headerSize + header.packageSize, &stored, sizeof(stored));
+			return raw;
+		}
+
+		static void writeFile(ref<const std::filesystem::path> path_, ref<const std::string> bytes_) {
+			auto out = std::ofstream { path_, std::ios::binary | std::ios::trunc };
+			out.write(bytes_.data(), static_cast<std::streamsize>(bytes_.size()));
+		}
+
+		[[nodiscard]] static u8 versionOf(ref<const std::string> bytes_) {
+			auto slot = PackageSlot {};
+			std::memcpy(&slot, bytes_.data(), sizeof(slot));
+			return static_cast<u8>(slot.header.version);
+		}
+
+		/** Creates a v2 file holding `a_` and `b_`, then rewrites the type byte of `a_` in the active index to 0x7E (crcs resealed). */
+		void makeUnknownTypePackage(ref<const std::filesystem::path> path_, ref<const ArchiveGuid> a_, ref<const ArchiveGuid> b_) {
+			{
+				auto pack = packageAt(path_);
+				ASSERT_TRUE(link(pack, a_, "aaaa"sv).has_value());
+				ASSERT_TRUE(link(pack, b_, "bbbb"sv).has_value());
+			}
+
+			auto bytes = fileBytes(path_);
+			auto slots = std::array<PackageSlot, 2> {};
+			for (auto i = 0uz; i < 2uz; ++i) {
+				std::memcpy(&slots[i], bytes.data() + i * packageSlotSize, sizeof(PackageSlot));
+			}
+			const auto active = slots[1].sequence > slots[0].sequence ? 1uz : 0uz;
+			auto slot = slots[active];
+
+			const auto count = slot.header.indexSize / sizeof(resource::package::IndexedV2);
+			ASSERT_GE(count, 2uz);
+			for (auto i = 0uz; i < count; ++i) {
+				auto* at = bytes.data() + slot.header.indexOffset + i * sizeof(resource::package::IndexedV2);
+				auto entry = resource::package::IndexedV2 {};
+				std::memcpy(&entry, at, sizeof(entry));
+				if (entry.entry.header.guid == a_) {
+					entry.entry.header.type = static_cast<ArchiveType>(0x7E);
+					std::memcpy(at, &entry, sizeof(entry));
+				}
+			}
+			slot.indexCrc32 = crcOf(bytes.data() + slot.header.indexOffset, slot.header.indexSize);
+			slot.crc32 = storage::package::computeSlotCrc(slot);
+			std::memcpy(bytes.data() + active * packageSlotSize, &slot, sizeof(slot));
+			writeFile(path_, bytes);
 		}
 
 		[[nodiscard]] static bool hasTemp(ref<const std::filesystem::path> dir_) {
@@ -295,6 +399,68 @@ namespace StorageModule {
 		);
 		EXPECT_NE(text.find("STO0004"), String::npos) << text;
 		EXPECT_NE(text.find("disk-full"), String::npos) << text;
+	}
+
+	TEST_P(CommitIntegration, V1MigratesThenAppends) {
+		const auto path = _scratch.path / "v1.imp";
+		const auto other = ArchiveGuid::random();
+		writeFile(path, makeV1Image(_guid, other));
+		auto pack = packageAt(path);
+		EXPECT_EQ(read(pack, _guid), std::string(64uz * 1024uz, 'a'));
+
+		const auto first = std::string(64uz * 1024uz, '1');
+		ASSERT_TRUE(rewrite(pack, _guid, first).has_value());
+		const auto afterReplace = fileBytes(path);
+		EXPECT_EQ(versionOf(afterReplace), 2u);
+		EXPECT_EQ(read(pack, _guid), first);
+		EXPECT_EQ(read(pack, other), std::string(192uz * 1024uz, 'b'));
+
+		const auto second = std::string(64uz * 1024uz, '2');
+		ASSERT_TRUE(rewrite(pack, _guid, second).has_value());
+		const auto afterAppend = fileBytes(path);
+		EXPECT_EQ(afterAppend.compare(packageContentBaseV2, afterReplace.size() - packageContentBaseV2, afterReplace, packageContentBaseV2), 0) << "append rewrote content bytes";
+		EXPECT_GE(afterAppend.size(), afterReplace.size() + second.size());
+		EXPECT_LT(afterAppend.size(), afterReplace.size() + second.size() + 4096uz);
+		EXPECT_EQ(read(pack, _guid), second);
+		EXPECT_EQ(read(pack, other), std::string(192uz * 1024uz, 'b'));
+
+		auto reopened = packageAt(path);
+		EXPECT_EQ(read(reopened, _guid), second);
+		EXPECT_EQ(read(reopened, other), std::string(192uz * 1024uz, 'b'));
+	}
+
+	TEST_P(CommitIntegration, UnknownTypeQueryFailsCommitRefused) {
+		const auto path = _scratch.path / "unknown.imp";
+		const auto other = ArchiveGuid::random();
+		ASSERT_NO_FATAL_FAILURE(makeUnknownTypePackage(path, _guid, other));
+		const auto before = fileBytes(path);
+
+		auto pack = packageAt(path);
+		auto arch = _registry.insert(ArchiveStorageDescriptor { ArchiveUrl { _guid }, clone(pack).into<IStorage>() }).into<ArchiveStorage>();
+		const auto unavailable = _system.query(::hg::move(arch), [](_In_ ref<StorageReadonlyArchive>) {});
+		EXPECT_FALSE(unavailable.has_value());
+		EXPECT_EQ(read(pack, other), "bbbb");
+
+		auto refused = rewrite(pack, other, "cccc"sv);
+		ASSERT_FALSE(refused.has_value());
+		ASSERT_TRUE(refused.error().is<io::CommitError>());
+		EXPECT_EQ(refused.error().as<io::CommitError>().kind, io::CommitError::Kind::eRefused);
+		EXPECT_EQ(fileBytes(path), before);
+		EXPECT_FALSE(hasTemp(_scratch.path));
+	}
+
+	TEST_P(CommitIntegration, DiagnosticRendersRefused) {
+		const auto path = _scratch.path / "refused.imp";
+		const auto other = ArchiveGuid::random();
+		ASSERT_NO_FATAL_FAILURE(makeUnknownTypePackage(path, _guid, other));
+
+		auto pack = packageAt(path);
+		auto refused = rewrite(pack, other, "cccc"sv);
+		ASSERT_FALSE(refused.has_value());
+		ASSERT_TRUE(refused.error().is<io::CommitError>());
+
+		const auto text = diag::render(storage::package::toDiagnostic(refused.error().as<io::CommitError>(), "refused.imp"));
+		EXPECT_NE(text.find("SER0013"), String::npos) << text;
 	}
 
 	INSTANTIATE_TEST_SUITE_P(
