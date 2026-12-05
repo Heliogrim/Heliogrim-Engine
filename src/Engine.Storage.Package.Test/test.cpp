@@ -272,7 +272,7 @@ namespace PackageModule {
 
 		auto raw = Array<
 			_::byte,
-			sizeof(PackageHeader) + sizeof(PackageFooter) +
+			sizeof(PackageHeader) + sizeof(PackageFooter) + 8448uLL +
 			sizeof(package::Indexed) * 1uLL + data.size()
 		> {};
 		auto blob = ByteSpanBlob { raw };
@@ -314,7 +314,7 @@ namespace PackageModule {
 
 		/**/
 
-		std::span reintSpan = std::span { raw }.subspan(sizeof(PackageHeader), data.size());
+		std::span reintSpan = std::span { raw }.subspan(packageContentBaseV2, data.size());
 		auto reintArchive = MemoryReadonlyArchive { reintSpan };
 
 		auto recover = string {};
@@ -337,7 +337,7 @@ namespace PackageModule {
 
 		auto raw = Array<
 			_::byte,
-			sizeof(PackageHeader) + sizeof(PackageFooter) +
+			sizeof(PackageHeader) + sizeof(PackageFooter) + 8448uLL +
 			sizeof(package::Indexed) * 3uLL +
 			data0.size() + (std::max)(data1.size(), update1.size()) + data2.size()
 		> {};
@@ -417,7 +417,7 @@ namespace PackageModule {
 		/**/
 
 		auto recoverSize = data0.size();
-		std::span reintSpan = std::span { raw }.subspan(sizeof(PackageHeader) + package.getLinker()[guid0]->data.offset, recoverSize);
+		std::span reintSpan = std::span { raw }.subspan(packageContentBaseV2 + package.getLinker()[guid0]->data.offset, recoverSize);
 		auto reintArchive0 = MemoryReadonlyArchive { reintSpan };
 
 		auto recover = string {};
@@ -432,7 +432,7 @@ namespace PackageModule {
 		/**/
 
 		recoverSize = update1.size();
-		reintSpan = std::span { raw }.subspan(sizeof(PackageHeader) + package.getLinker()[guid1]->data.offset, recoverSize);
+		reintSpan = std::span { raw }.subspan(packageContentBaseV2 + package.getLinker()[guid1]->data.offset, recoverSize);
 		auto reintArchive1 = MemoryReadonlyArchive { reintSpan };
 
 		recover.clear();
@@ -447,7 +447,7 @@ namespace PackageModule {
 		/**/
 
 		recoverSize = data2.size();
-		reintSpan = std::span { raw }.subspan(sizeof(PackageHeader) + package.getLinker()[guid2]->data.offset, recoverSize);
+		reintSpan = std::span { raw }.subspan(packageContentBaseV2 + package.getLinker()[guid2]->data.offset, recoverSize);
 		auto reintArchive2 = MemoryReadonlyArchive { reintSpan };
 
 		recover.clear();
@@ -468,7 +468,7 @@ namespace PackageModule {
 
 		auto raw = Array<
 			_::byte,
-			sizeof(PackageHeader) + sizeof(PackageFooter) +
+			sizeof(PackageHeader) + sizeof(PackageFooter) + 8448uLL +
 			sizeof(package::Indexed) * 3uLL +
 			data0.size() + data1.size() + data2.size()
 		> {};
@@ -522,7 +522,7 @@ namespace PackageModule {
 		auto updateResult = commit_package_changes(package);
 		ASSERT_TRUE(updateResult.has_value());
 
-		const auto expectedSize = (prevSize - ar1->size()) - sizeof(package::Indexed);
+		const auto expectedSize = (prevSize - ar1->size()) - sizeof(package::IndexedV2);
 		EXPECT_EQ(package.getHeader().packageSize, expectedSize);
 
 		/**/
@@ -532,7 +532,7 @@ namespace PackageModule {
 		EXPECT_EQ(package.getLinker()[guid1], None);
 		EXPECT_EQ(package.getLinker()[guid2]->data.size, ar2->size());
 
-		const auto expectedBlobSize = sizeof(PackageHeader) + expectedSize + sizeof(PackageFooter);
+		const auto expectedBlobSize = packageContentBaseV2 + expectedSize;
 		EXPECT_EQ(blob.size(), expectedBlobSize);
 	}
 
@@ -547,7 +547,7 @@ namespace PackageModule {
 
 		auto raw = Array<
 			_::byte,
-			sizeof(PackageHeader) + sizeof(PackageFooter) +
+			sizeof(PackageHeader) + sizeof(PackageFooter) + 8448uLL +
 			sizeof(package::Indexed) * 3uLL +
 			data0.size() + (data1.size() + update1.size() + update2.size()) + data2.size()
 		> {};
@@ -623,7 +623,8 @@ namespace PackageModule {
 		ASSERT_TRUE(updateResult.has_value());
 
 		// Warning: We just require/assume that update1.size is bigger than data1.size ( unsigned type )s
-		constexpr auto expectedSize = 224;
+		// 224 for 32-byte v1 index entries, plus 16 bytes per entry for 48-byte v2 entries.
+		constexpr auto expectedSize = 272;
 		EXPECT_LE(package.getHeader().packageSize, expectedSize);
 
 		/**/
@@ -639,7 +640,7 @@ namespace PackageModule {
 		/**/
 
 		auto recoverSize = data0.size();
-		std::span reintSpan = std::span { raw }.subspan(sizeof(PackageHeader) + package.getLinker()[guid0]->data.offset, recoverSize);
+		std::span reintSpan = std::span { raw }.subspan(packageContentBaseV2 + package.getLinker()[guid0]->data.offset, recoverSize);
 		auto reintArchive0 = MemoryReadonlyArchive { reintSpan };
 
 		auto recover = string {};
@@ -654,7 +655,7 @@ namespace PackageModule {
 		/**/
 
 		recoverSize = merged1.size();
-		reintSpan = std::span { raw }.subspan(sizeof(PackageHeader) + package.getLinker()[guid1]->data.offset, recoverSize);
+		reintSpan = std::span { raw }.subspan(packageContentBaseV2 + package.getLinker()[guid1]->data.offset, recoverSize);
 		auto reintArchive1 = MemoryReadonlyArchive { reintSpan };
 
 		recover.clear();
@@ -669,7 +670,7 @@ namespace PackageModule {
 		/**/
 
 		recoverSize = data2.size();
-		reintSpan = std::span { raw }.subspan(sizeof(PackageHeader) + package.getLinker()[guid2]->data.offset, recoverSize);
+		reintSpan = std::span { raw }.subspan(packageContentBaseV2 + package.getLinker()[guid2]->data.offset, recoverSize);
 		auto reintArchive2 = MemoryReadonlyArchive { reintSpan };
 
 		recover.clear();
@@ -686,7 +687,7 @@ namespace PackageModule {
 namespace PackageModule {
 	TEST(PackageReadWriteArchive, PreloadOutOfRangeFails) {
 
-		auto raw = Array<_::byte, sizeof(PackageHeader) + sizeof(PackageFooter) + 16uLL> {};
+		auto raw = Array<_::byte, sizeof(PackageHeader) + sizeof(PackageFooter) + 8448uLL + 16uLL> {};
 		auto blob = ByteSpanBlob { raw };
 		auto package = make_read_write_package(blob);
 		auto& linked = package.getLinker().add({ .type = ArchiveType::eRaw, .guid = ArchiveGuid::random() });
@@ -746,7 +747,7 @@ namespace PackageModule {
 	TEST(PackageLinker, CommitFailsOnShortChecksumRead) {
 
 		constexpr auto dataSize = 512uLL;
-		auto raw = Array<_::byte, sizeof(PackageHeader) + sizeof(PackageFooter) + sizeof(package::Indexed) + dataSize> {};
+		auto raw = Array<_::byte, sizeof(PackageHeader) + sizeof(PackageFooter) + 8448uLL + 2uLL * sizeof(package::IndexedV2) + 2uLL * dataSize + 1024uLL> {};
 		ShortReadBlob blob { raw, raw.size() };
 
 		auto package = make_read_write_package(blob);
@@ -757,14 +758,23 @@ namespace PackageModule {
 		archive->setType(ArchiveType::eRaw);
 		for (size_t i = 0; i < dataSize; ++i) { *archive << static_cast<u8>(i); }
 
-		auto& linked = package.getLinker().add({ .type = ArchiveType::eUndefined, .guid = ArchiveGuid::random() });
-		linked.changes.emplace_back(package::ArchiveDeltaAdd { .where = streamoff {}, .sizedData = *archive });
+		auto& first = package.getLinker().add({ .type = ArchiveType::eUndefined, .guid = ArchiveGuid::random() });
+		first.changes.emplace_back(package::ArchiveDeltaAdd { .where = streamoff {}, .sizedData = *archive });
+		auto& second = package.getLinker().add({ .type = ArchiveType::eUndefined, .guid = ArchiveGuid::random() });
+		second.changes.emplace_back(package::ArchiveDeltaAdd { .where = streamoff {}, .sizedData = *archive });
 
 		ASSERT_TRUE(commit_package_changes(package).has_value());
 
-		// The next commit checksums the old content while streaming; a short read must not yield a checksum over stale bytes.
+		// The next commit copies the untouched archive while streaming; a short read must not yield a verified copy of stale bytes.
+		auto replacement = make_uptr<BufferArchive>();
+		replacement->reserve(8uLL);
+		replacement->setType(ArchiveType::eRaw);
+		for (size_t i = 0; i < 8uLL; ++i) {
+			*replacement << static_cast<u8>(i);
+		}
+
 		blob.limit = 256uLL;
-		linked.changes.emplace_back(package::ArchiveDeltaDrop { .where = streamoff {}, .byteCount = static_cast<streamsize>(dataSize) });
+		second.changes.emplace_back(package::ArchiveDeltaReplace { .where = 0, .byteCount = 8, .withSizedData = *replacement });
 		EXPECT_FALSE(commit_package_changes(package).has_value());
 	}
 }
