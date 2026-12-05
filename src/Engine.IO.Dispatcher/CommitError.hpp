@@ -31,6 +31,8 @@ namespace hg::engine::io {
 			eDamagedSource,
 			eDeviceError,
 			eFlushFailed,
+			// Refused before any write, e.g. an unknown archive type in the package.
+			eRefused,
 			eUnknown
 		};
 
