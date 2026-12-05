@@ -35,7 +35,7 @@ namespace {
 	}
 
 	// Fills stats_ as far as the commit got: oldSize always, newSize once planned, written up to a failure.
-	[[nodiscard]] Outcome replaceInto(ref<ReadWritePackage> package_, ref<CommitStats> stats_);
+	[[nodiscard]] Outcome replaceInto(ref<ReadWritePackage> package_, ref<CommitStats> stats_, const bool forceReplace_);
 
 	/**/
 
@@ -65,6 +65,14 @@ namespace {
 		u64 oldSize;
 		u32 crc;
 	};
+
+	[[nodiscard]] Outcome appendInto(
+		ref<ReadWritePackage> package_,
+		ref<CommitStats> stats_,
+		ref<Vector<ArchivePlan>> plans_,
+		const u64 live_,
+		const u64 blobSize_
+	);
 
 	/**/
 
@@ -179,7 +187,7 @@ Result<void, engine::io::CommitError> engine::storage::package::commit_package_c
 	ptr<CommitStats> stats_
 ) {
 	auto stats = CommitStats {};
-	auto result = replaceInto(package_, stats);
+	auto result = replaceInto(package_, stats, false);
 	if (stats_ != nullptr) { *stats_ = stats; }
 	return result;
 }
@@ -189,29 +197,33 @@ Result<void, engine::io::CommitError> engine::storage::package::compact_package(
 	ptr<CommitStats> stats_
 ) {
 	// The replace path rewrites exactly the live bytes, with or without pending changes.
-	return commit_package_changes(package_, stats_);
-}
+	auto stats = CommitStats {};
+	auto result = replaceInto(package_, stats, true);
+	if (stats_ != nullptr) {
+		*stats_ = stats;
+	}
 
-namespace {
-	constexpr u64 maxIndexBytes = 256uLL << 20;
+	return result;
 }
 
 Result<void, PackageError> engine::storage::package::verify_package_archives(
 	ref<const resource::Blob> blob_,
 	ref<const resource::ReadonlyPackageLinker> linker_
 ) {
-	// A v1 file has no per-archive crc; its whole-file crc is the check.
-	{
-		auto head = Array<_::byte, 16> {};
-		if (blob_.read(0LL, std::span<_::byte> { head.data(), head.size() }).size() == head.size()) {
-			auto probe = PackageHeader {};
-			std::memcpy(&probe, head.data(), head.size());
-			if (probe.magicBytes == PackageMagicBytes && probe.version < currentPackageVersion) {
-				return {};
-			}
-		}
+	// A v1 file has no per-archive crc; its whole-file crc is the check. Same decision as open.
+	if (isV1Package(blob_)) {
+		return {};
 	}
 
+	// Note: Crc ranges are bound by the packageSize of the slot open selects, not by the blob size (dead bytes follow it).
+	auto fellBack = false;
+	const auto active = selectActiveSlot(blob_, fellBack);
+	if (not active.has_value()) {
+		return Result<void, PackageError>::unexpected(active.error());
+	}
+
+	const auto activeHeader = active->slot.header;
+	const auto limit = checkedAdd(packageContentBaseV2, activeHeader.packageSize);
 	const auto total = blob_.size();
 	auto buffer = Vector<_::byte>(window);
 
@@ -221,7 +233,8 @@ Result<void, PackageError> engine::storage::package::verify_package_archives(
 		const auto start = offset < 0 ? Optional<u64> {} : checkedAdd(packageContentBaseV2, static_cast<u64>(offset));
 		const auto end = start ? checkedAdd(*start, crcSize) : Optional<u64> {};
 
-		auto ok = end && *end <= static_cast<u64>(std::numeric_limits<s64>::max()) && (total < 0 || *end <= static_cast<u64>(total));
+		auto ok = end && limit && *end <= *limit && *end <= static_cast<u64>(std::numeric_limits<s64>::max()) &&
+			(total < 0 || *end <= static_cast<u64>(total));
 		auto crc = engine::crypto::Crc32 {};
 		if (ok) {
 			auto at = *start;
@@ -242,14 +255,15 @@ Result<void, PackageError> engine::storage::package::verify_package_archives(
 
 		// The linker keeps no entry positions: find the entry in the active index; the index start is the fallback.
 		auto where = 0uLL;
-		if (const auto active = readActiveSlot(blob_); active.has_value()) {
-			const auto header = active->slot.header;
+		{
+			const auto header = activeHeader;
 			where = header.indexOffset;
 			const auto indexEnd = checkedAdd(header.indexOffset, header.indexSize);
 			// An unknown blob size gives no bound, so the index is capped on its own.
 			if (header.indexSize <= maxIndexBytes && indexEnd && (total < 0 || *indexEnd <= static_cast<u64>(total))) {
 				auto raw = Vector<_::byte>(static_cast<size_t>(header.indexSize));
-				if (blob_.read(static_cast<streamoff>(header.indexOffset), std::span<_::byte> { raw.data(), raw.size() }).size() == raw.size()) {
+				const auto rawRead = blob_.read(static_cast<streamoff>(header.indexOffset), std::span<_::byte> { raw.data(), raw.size() });
+				if (rawRead.size() == raw.size()) {
 					for (auto i = 0uLL; (i + 1uLL) * sizeof(IndexedV2) <= raw.size(); ++i) {
 						auto entry = IndexedV2 {};
 						std::memcpy(&entry, raw.data() + i * sizeof(IndexedV2), sizeof(IndexedV2));
@@ -273,7 +287,245 @@ Result<void, PackageError> engine::storage::package::verify_package_archives(
 /**/
 
 namespace {
-	[[nodiscard]] Outcome replaceInto(ref<ReadWritePackage> package_, ref<CommitStats> stats_) {
+	// The index of the new layout; with keepUnchanged_ an archive without changes keeps its stored entry (append).
+	[[nodiscard]] Vector<_::byte> buildIndex(ref<const Vector<ArchivePlan>> plans_, const u64 count_, const bool keepUnchanged_) {
+		auto index = Vector<_::byte>(count_ * sizeof(IndexedV2));
+		auto cursor = 0uLL;
+		for (const auto& plan : plans_) {
+			if (plan.dropped) {
+				continue;
+			}
+
+			const auto changed = not keepUnchanged_ || not plan.linked->changes.empty();
+
+			auto indexed = IndexedV2 {};
+			indexed.entry.data.offset = changed ? static_cast<streamoff>(plan.newOffset) : plan.linked->data.offset;
+			indexed.entry.data.size = changed ? static_cast<streamsize>(plan.newSize) : plan.linked->data.size;
+			indexed.entry.header.type = plan.type;
+			indexed.entry.header.guid = plan.guid;
+			indexed.crcSize = changed ? plan.newSize : plan.linked->check.crcSize;
+			indexed.crc32 = changed ? plan.crc : plan.linked->check.crc32;
+			indexed.__reserved__ = 0u;
+			std::memcpy(index.data() + cursor, &indexed, sizeof(IndexedV2));
+			cursor += sizeof(IndexedV2);
+		}
+		return index;
+	}
+
+	[[nodiscard]] PackageSlot buildSlot(
+		ref<const PackageHeader> header_,
+		ref<const SlotState> state_,
+		ref<const Vector<_::byte>> index_,
+		const u64 live_,
+		const u32 parentCrc_
+	) {
+		auto slot = PackageSlot {};
+		slot.header = header_;
+		slot.sequence = state_.sequence + 1uLL;
+		slot.liveBytes = live_;
+		slot.indexCrc32 = engine::crypto::crc32Of(std::span<const _::byte> { index_.data(), index_.size() });
+		slot.parentCrc32 = parentCrc_;
+		slot.signatureOffset = 0uLL;
+		slot.signatureSize = 0uLL;
+		slot.crc32 = computeSlotCrc(slot);
+		return slot;
+	}
+
+	// Append path only: checks the stored crc of every changed archive that keeps (copies) part of its old bytes.
+	[[nodiscard]] Outcome checkOldBytes(
+		ref<const Vector<ArchivePlan>> plans_,
+		ref<const Blob> blob_,
+		const u64 oldBase_,
+		const u64 oldContent_
+	) {
+		auto part = Vector<_::byte> {};
+		for (const auto& plan : plans_) {
+			if (plan.dropped) {
+				continue;
+			}
+
+			const auto& check = plan.linked->check;
+			if (plan.linked->changes.empty()) {
+				continue;
+			}
+
+			// A delta that replaces the archive completely copies nothing, so damaged old bytes do not matter.
+			const auto copies = std::ranges::any_of(
+				plan.segments,
+				[](ref<const Segment> segment_) { return segment_.delta == nullptr && segment_.size != 0uLL; }
+			);
+			if (not copies) {
+				continue;
+			}
+
+			const auto crcEnd = checkedAdd(plan.oldBase - oldBase_, check.crcSize);
+			if (not crcEnd || *crcEnd > oldContent_) {
+				return fail(Kind::eDamagedSource);
+			}
+
+			auto crc = engine::crypto::Crc32 {};
+			part.resize(std::min(window, check.crcSize));
+			auto at = plan.oldBase;
+			for (const auto& [_, length] : copyWindows(0uLL, check.crcSize)) {
+				const auto got = blob_.read(static_cast<streamoff>(at), std::span<_::byte> { part.data(), static_cast<size_t>(length) });
+				if (got.size() != length) {
+					return fail(Kind::eDamagedSource);
+				}
+
+				crc.update(got);
+				at += length;
+			}
+			if (::hg::move(crc).finalize() != check.crc32) {
+				return fail(Kind::eDamagedSource);
+			}
+		}
+		return {};
+	}
+
+	[[nodiscard]] Outcome appendInto(
+		ref<ReadWritePackage> package_,
+		ref<CommitStats> stats_,
+		ref<Vector<ArchivePlan>> plans_,
+		const u64 live_,
+		const u64 blobSize_
+	) {
+		auto& header = package_.getHeader();
+		auto& linker = package_.getLinker();
+		auto& blob = linker.getStorage();
+		const auto state = package_.getSlotState();
+
+		auto count = 0uLL;
+		auto appendData = 0uLL;
+		auto pending = false;
+		for (const auto& plan : plans_) {
+			if (plan.dropped) {
+				pending = true;
+				continue;
+			}
+			++count;
+			if (not plan.linked->changes.empty()) {
+				pending = true;
+				appendData += plan.newSize;
+			}
+		}
+
+		// Nothing changed: no write, no flip.
+		stats_.newSize = blobSize_;
+		if (not pending) {
+			return {};
+		}
+
+		stats_.newSize = blobSize_ + appendData + count * sizeof(IndexedV2);
+
+		// Only bytes at or past the current end are written, so every byte the active slot names stays intact.
+		auto writer = Writer { blob, stats_.written };
+		writer.seek(blobSize_);
+		auto source = Source { blob, false };
+		auto at = blobSize_;
+
+		auto buffer = Vector<_::byte> {};
+		for (auto& plan : plans_) {
+			if (plan.dropped || plan.linked->changes.empty()) {
+				continue;
+			}
+
+			plan.newOffset = at - packageContentBaseV2;
+			auto crc = engine::crypto::Crc32 {};
+			auto emit = [&](std::span<_::byte> bytes_) {
+				crc.update(bytes_);
+				return writer.write(bytes_);
+			};
+			for (const auto& segment : plan.segments) {
+				if (segment.delta == nullptr) {
+					if (auto r = source.copy(segment.oldOffset, segment.size, emit); not r.has_value()) {
+						return r;
+					}
+
+					continue;
+				}
+
+				segment.delta->seek(0);
+				buffer.resize(std::min(segment.size, window));
+				for (const auto& [_, length] : copyWindows(0uLL, segment.size)) {
+					std::span<_::byte> part { buffer.data(), static_cast<size_t>(length) };
+					segment.delta->serializeBytes(part, ArchiveStreamMode::eLoad);
+					if (segment.delta->hasError()) {
+						return fail(Kind::eDamagedSource);
+					}
+
+					if (auto r = emit(part); not r.has_value()) {
+						return r;
+					}
+				}
+			}
+			plan.crc = ::hg::move(crc).finalize();
+			at += plan.newSize;
+		}
+
+		auto index = buildIndex(plans_, count, true);
+		const auto indexOffset = at;
+		if (auto r = writer.write(index); not r.has_value()) {
+			return r;
+		}
+
+		at += index.size();
+		if (auto r = blob.flush(); not r.has_value()) {
+			return r;
+		}
+
+		auto newHeader = header;
+		newHeader.version = currentPackageVersion;
+		newHeader.indexOffset = indexOffset;
+		newHeader.indexSize = index.size();
+		newHeader.packageSize = at - packageContentBaseV2;
+
+		const auto slot = buildSlot(newHeader, state, index, live_, state.crc32);
+
+		// Reserved before the slot write so nothing after it allocates; memory then always follows the disk.
+		auto dropped = Vector<ArchiveGuid> {};
+		dropped.reserve(plans_.size());
+
+		// The slot is the one the active slot does not name; a torn write leaves it failing its crc.
+		const auto target = u8 { state.active == 0u ? u8 { 1u } : u8 { 0u } };
+		auto page = Vector<_::byte>(sizeof(PackageSlot));
+		std::memcpy(page.data(), &slot, sizeof(PackageSlot));
+		if (auto r = writer.writeAt(target * packageSlotSize, std::span<_::byte> { page.data(), page.size() }); not r.has_value()) {
+			return r;
+		}
+
+		// A failed flush leaves the slot's fate open: the in-memory state stays on the old generation.
+		if (auto r = blob.flush(); not r.has_value()) {
+			return r;
+		}
+
+		header = newHeader;
+		package_.getSlotState() = SlotState {
+			.sequence = slot.sequence, .liveBytes = slot.liveBytes, .crc32 = slot.crc32, .active = target
+		};
+		for (auto& plan : plans_) {
+			if (plan.dropped) {
+				dropped.push_back(plan.guid);
+				continue;
+			}
+			if (plan.linked->changes.empty()) {
+				continue;
+			}
+
+			plan.linked->data.offset = static_cast<streamoff>(plan.newOffset);
+			plan.linked->data.size = static_cast<streamsize>(plan.newSize);
+			plan.linked->header.type = plan.type;
+			plan.linked->check = ArchiveCheck { plan.newSize, plan.crc };
+			plan.linked->changes.clear();
+		}
+		for (const auto& guid : dropped) {
+			linker.drop(guid);
+		}
+
+		stats_.appended = true;
+		return {};
+	}
+
+	[[nodiscard]] Outcome replaceInto(ref<ReadWritePackage> package_, ref<CommitStats> stats_, const bool forceReplace_) {
 		auto& header = package_.getHeader();
 		auto& linker = package_.getLinker();
 		auto& blob = linker.getStorage();
@@ -348,7 +600,10 @@ namespace {
 			const auto end = checkedAdd(offset_, size_);
 			return end && offset_ >= rangeLow && *end <= rangeHigh;
 		};
-		if (not creation && (not oldRange(header.metaOffset, header.metaSize) || not oldRange(header.compDataOffset, header.compDataSize))) {
+		if (
+			not creation &&
+			(not oldRange(header.metaOffset, header.metaSize) || not oldRange(header.compDataOffset, header.compDataSize))
+		) {
 			return fail(Kind::eDamagedSource);
 		}
 
@@ -456,33 +711,6 @@ namespace {
 				return fail(Kind::eDamagedSource);
 			}
 
-			// A v2 entry whose crc range is not the data range is checked on its own before anything is written.
-			if (v2src) {
-				const auto& check = archive.check;
-				if (check.crcSize != static_cast<u64>(oldSize)) {
-					const auto crcEnd = checkedAdd(static_cast<u64>(oldOffset), check.crcSize);
-					if (not crcEnd || *crcEnd > oldContent) {
-						return fail(Kind::eDamagedSource);
-					}
-
-					auto crc = engine::crypto::Crc32 {};
-					auto part = Vector<_::byte>(window);
-					auto at = oldBase + static_cast<u64>(oldOffset);
-					for (const auto& [_, length] : copyWindows(0uLL, check.crcSize)) {
-						const auto got = blob.read(static_cast<streamoff>(at), std::span<_::byte> { part.data(), static_cast<size_t>(length) });
-						if (got.size() != length) {
-							return fail(Kind::eDamagedSource);
-						}
-
-						crc.update(got);
-						at += length;
-					}
-					if (::hg::move(crc).finalize() != check.crc32) {
-						return fail(Kind::eDamagedSource);
-					}
-				}
-			}
-
 			const auto next = checkedAdd(newContent, plan.newSize);
 			if (not next) {
 				return fail(Kind::eDamagedSource);
@@ -507,6 +735,29 @@ namespace {
 			return fail(Kind::eDamagedSource);
 		}
 
+		// Append unless it would leave more than half of the live bytes as dead space (decided before any byte is written).
+		if (v2src && not forceReplace_ && blob.size() > 0) {
+			auto appendData = 0uLL;
+			for (const auto& plan : plans) {
+				if (not plan.dropped && not plan.linked->changes.empty()) {
+					appendData += plan.newSize;
+				}
+			}
+			const auto blobSize = static_cast<u64>(blob.size());
+			const auto after = checkedAdd(blobSize, appendData).and_then([&](u64 v_) { return checkedAdd(v_, newIndexSize); });
+			if (after && *after <= static_cast<u64>(std::numeric_limits<s64>::max())) {
+				const auto deadAfter = *after > packageContentBaseV2 + *newPackage ? *after - packageContentBaseV2 - *newPackage : 0uLL;
+				if (deadAfter <= std::numeric_limits<u64>::max() / 2uLL && deadAfter * 2uLL <= *newPackage) {
+					// Replace checks the crcs while copying; append copies old bytes verbatim, so check them before any write.
+					if (auto r = checkOldBytes(plans, blob, oldBase, oldContent); not r.has_value()) {
+						return r;
+					}
+
+					return appendInto(package_, stats_, plans, *newPackage, blobSize);
+				}
+			}
+		}
+
 		const auto newIndexOffset = packageContentBaseV2 + newContent;
 		stats_.newSize = *newTotal;
 
@@ -521,7 +772,8 @@ namespace {
 		newHeader.compDataSize = compSize;
 
 		// v1 only: the whole-file crc is fed while copying when the old file is read front to back, else it is verified up front.
-		auto monotonic = true; {
+		auto monotonic = true;
+		{
 			auto previousEnd = 0uLL;
 			auto track = [&](const u64 offset_, const u64 size_) {
 				if (size_ == 0uLL) { return; }
@@ -646,25 +898,7 @@ namespace {
 			plan.crc = ::hg::move(newCrc).finalize();
 		}
 
-		auto index = Vector<_::byte>(newIndexSize); {
-			auto at = 0uLL;
-			for (const auto& plan : plans) {
-				if (plan.dropped) {
-					continue;
-				}
-
-				IndexedV2 indexed {};
-				indexed.entry.data.offset = static_cast<streamoff>(plan.newOffset);
-				indexed.entry.data.size = static_cast<streamsize>(plan.newSize);
-				indexed.entry.header.type = plan.type;
-				indexed.entry.header.guid = plan.guid;
-				indexed.crcSize = plan.newSize;
-				indexed.crc32 = plan.crc;
-				indexed.__reserved__ = 0u;
-				std::memcpy(index.data() + at, &indexed, sizeof(IndexedV2));
-				at += sizeof(IndexedV2);
-			}
-		}
+		auto index = buildIndex(plans, kept, false);
 
 		if (auto r = writer.write(index); not r.has_value()) {
 			return r;
@@ -688,19 +922,7 @@ namespace {
 
 		// Slot A carries the commit, slot B stays zero until a later commit alternates into it.
 		const auto state = package_.getSlotState();
-		auto slot = PackageSlot {};
-		slot.header = newHeader;
-		slot.sequence = state.sequence + 1uLL;
-		slot.liveBytes = *newPackage;
-		{
-			auto crc = engine::crypto::Crc32 {};
-			crc.update(std::span<const _::byte> { index.data(), index.size() });
-			slot.indexCrc32 = ::hg::move(crc).finalize();
-		}
-		slot.parentCrc32 = v2src ? state.crc32 : 0u;
-		slot.signatureOffset = 0uLL;
-		slot.signatureSize = 0uLL;
-		slot.crc32 = computeSlotCrc(slot);
+		const auto slot = buildSlot(newHeader, state, index, *newPackage, v2src ? state.crc32 : 0u);
 
 		auto pages = Vector<_::byte>(2uLL * packageSlotSize);
 		std::memcpy(pages.data(), &slot, sizeof(PackageSlot));

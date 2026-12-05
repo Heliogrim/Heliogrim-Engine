@@ -83,6 +83,14 @@ namespace hg::engine::storage::package {
 		_In_ ref<const ActiveSlot> active_
 	) noexcept;
 
+	/**
+	 * The slot open uses: the newest valid slot, or the other one when the newest slot's index is bad (`fellBack_` set).
+	 */
+	[[nodiscard]] Result<ActiveSlot, PackageError> selectActiveSlot(
+		_In_ ref<const resource::Blob> blob_,
+		_Out_ ref<bool> fellBack_
+	) noexcept;
+
 	/**/
 
 	/**

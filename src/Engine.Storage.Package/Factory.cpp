@@ -145,37 +145,26 @@ namespace {
 
 		if (not isV1Package(blob_)) {
 
-			auto active = readActiveSlot(blob_);
+			auto active = selectActiveSlot(blob_, fellBack_);
 			if (not active.has_value()) {
 				return Result<PackageType, PackageError>::unexpected(active.error());
 			}
 
-			// Note: No footer and no whole-file or per-archive crc, the slot and index crcs vouch for the structure.
-			const auto make = [](auto& slotState_, auto&& linker_) {
-				const auto& slot = slotState_.slot;
-				return Result<PackageType, PackageError>::expected(
-					PackageType {
-						PackageHeader { slot.header },
-						::hg::move(linker_),
-						make_package_footer(),
-						engine::resource::package::SlotState { slot.sequence, slot.liveBytes, slot.crc32, slotState_.index }
-					}
-				);
-			};
-
 			auto linker = readLinker(blob_, active.value());
-			if (linker.has_value()) {
-				return make(active.value(), linker.value());
+			if (not linker.has_value()) {
+				return Result<PackageType, PackageError>::unexpected(linker.error());
 			}
 
-			// The newest slot's index is bad: the older generation opens when it passes its own checks.
-			if (auto older = readFallbackSlot(blob_, active.value()); older.has_value()) {
-				if (auto olderLinker = readLinker(blob_, older.value()); olderLinker.has_value()) {
-					fellBack_ = true;
-					return make(older.value(), olderLinker.value());
+			// Note: No footer and no whole-file or per-archive crc, the slot and index crcs vouch for the structure.
+			const auto& slot = active->slot;
+			return Result<PackageType, PackageError>::expected(
+				PackageType {
+					PackageHeader { slot.header },
+					::hg::move(linker).value(),
+					make_package_footer(),
+					engine::resource::package::SlotState { slot.sequence, slot.liveBytes, slot.crc32, active->index }
 				}
-			}
-			return Result<PackageType, PackageError>::unexpected(linker.error());
+			);
 		}
 
 		/**/
