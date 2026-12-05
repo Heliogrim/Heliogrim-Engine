@@ -35,14 +35,15 @@ using namespace std::string_view_literals;
 namespace {
 	constexpr auto viewportColorFormat = vk::Format::eR16G16B16A16Sfloat;
 
-	/** The image a material texture parameter resolves to, dense or sparse, with the resource that keeps it alive. */
+	/** The image a material texture parameter resolves to, dense or sparse, with the identity of its resource: address and publish count. */
 	struct MaterialTexture {
 		vk::Image image;
 		VkImageView view;
 		engine::graphics::TextureFormat format;
 		u32 edge;
 		u32 mips;
-		smr<engine::graphics::TextureResource> resource;
+		const void* source;
+		u64 version;
 	};
 
 	/** The texture in parameter `slot_`, which the shaders read as `mat-static-<slot_>`; empty when unset or not an image view. */
@@ -78,11 +79,13 @@ nmpt<const MaterialTextures> SceneViewSource::textures() const noexcept {
 	return &_textures;
 }
 
-u64 SceneViewSource::serial(const u64 targetKey_, const StringView name_, const u64 handle_) {
-	// shortcut: identity counts handle changes, a recycled handle is missed; switch to the resource's content serial once it has one
-	auto& [handle, serial] = _serials[targetKey_][name_];
-	if (serial == 0uLL || handle != handle_) {
+u64 SceneViewSource::serial(const u64 targetKey_, const StringView name_, const u64 handle_, const u64 version_, const u64 extra_) {
+	// shortcut: pool buffers key on the handle alone (no publish count), a recycled handle is missed; give pool buffers a content serial once they have one
+	auto& [handle, version, extra, serial] = _serials[targetKey_][name_];
+	if (serial == 0uLL || handle != handle_ || version != version_ || extra != extra_) {
 		handle = handle_;
+		extra = extra_;
+		version = version_;
 		++serial;
 	}
 
@@ -99,12 +102,9 @@ void SceneViewSource::fill(
 	frame.inputs.view = view_.getViewMatrix();
 	frame.inputs.projection = view_.getProjectionMatrix();
 	frame.inputs.instanceCount = 0uL;
-	// the previous frame may still be in flight, so only the set before it drops
-	// shortcut: guards end with the fill (a unique resource's read lock is exclusive, a kept guard deadlocks the next fill) and the kept references only delay destruction; a writer may still change a resource a frame in flight reads, until frames retain GPU payloads and writers copy on write (design issue)
-	auto& kept = _kept[targetKey_];
-	kept.first = std::move(kept.second);
-	kept.second.clear();
-	auto& resources = kept.second;
+	// peek() reads the values the last extract published, so no guard and nothing to keep alive. Invariant: no extract runs between a fill and its frame's begin().
+	// RetireQueue::defer stamps newest = _lastId and a frame begins only in Recording after fill, so an extract in that window tags a dying value below this frame's value and frees it while the GPU reads it.
+	// shortcut: that window is not asserted (the fill caller cannot reach the graphics queue's RetireQueue without cross-layer coupling), add a debug open-window counter checked in extract() once it can
 
 	const auto system = view_.getRenderSceneSystem();
 	if (system == nullptr) {
@@ -132,25 +132,23 @@ void SceneViewSource::fill(
 				return;
 			}
 
-			const auto materialGuard = material->acquire(resource::ResourceUsageFlag::eRead);
-			const auto& effects = materialGuard->getPrototype()->getMaterialEffects();
+			// prototypes are plain unique resources without a writer, so peek() reads them like the published material
+			const auto& effects = material->peek()->getPrototype()->getMaterialEffects();
 			if (effects.empty()) {
 				return;
 			}
 
 			if (buffers.empty()) {
 				for (auto slot = 0uz; slot < frame.textures.views.size(); ++slot) {
-					auto texture = materialTexture(*materialGuard.imm(), static_cast<u16>(slot));
+					auto texture = materialTexture(*material->peek(), static_cast<u16>(slot));
 					if (texture.has_value()) {
 						frame.textures.views[slot] = reinterpret_cast<u64>(texture->view);
-						resources.push_back(smr<resource::ResourceBase> { std::move(texture->resource) });
 					}
 				}
 			}
 
-			const auto guard = geometry->acquire(resource::ResourceUsageFlag::eRead);
-			const auto& vertices = guard->vertices();
-			const auto& indices = guard->indices();
+			const auto& vertices = geometry->peek()->vertices();
+			const auto& indices = geometry->peek()->indices();
 			// shortcut: static vertex stride and u32 indices are fixed, take both from the geometry once it carries a layout; the pipeline already takes the stride from this view
 			buffers.push_back(
 				{
@@ -169,8 +167,6 @@ void SceneViewSource::fill(
 				}
 			);
 			instances.push_back({ static_cast<u32>(model_._sceneInstanceIndex), effects.front().effect });
-			resources.push_back(smr<resource::ResourceBase> { clone(material) });
-			resources.push_back(smr<resource::ResourceBase> { clone(geometry) });
 		}
 	);
 
@@ -188,8 +184,7 @@ void SceneViewSource::fill(
 	if (skybox != None) {
 		const auto material = skybox->material(0uL);
 		if (material != nullptr) {
-			const auto materialGuard = material->acquire(resource::ResourceUsageFlag::eRead);
-			auto texture = materialTexture(*materialGuard.imm(), 0u);
+			auto texture = materialTexture(*material->peek(), 0u);
 			if (texture.has_value()) {
 				const auto image = texture->image;
 				frame.sky = SkyShape { graphics::api::vkTranslateFormat(texture->format), texture->edge, texture->mips };
@@ -212,11 +207,9 @@ void SceneViewSource::fill(
 					"skyEnvironment",
 					ImportedResource {
 						DeviceResource { .image = image, .buffer = vk::Buffer {}, .views = views.get(), .size = 0uLL },
-						serial(targetKey_, "skyEnvironment", reinterpret_cast<u64>(static_cast<VkImage>(image)))
+						serial(targetKey_, "skyEnvironment", reinterpret_cast<u64>(texture->source), texture->version, reinterpret_cast<u64>(static_cast<VkImage>(image)))
 					}
 				);
-				resources.push_back(smr<resource::ResourceBase> { std::move(texture->resource) });
-				resources.push_back(smr<resource::ResourceBase> { clone(material) });
 			}
 		}
 	}
@@ -297,7 +290,6 @@ void SceneViewSource::fill(const u64 targetKey_, mref<SceneViewFrame> frame_, re
 }
 
 void SceneViewSource::release(const u64 targetKey_) {
-	_kept.erase(targetKey_);
 	_imported.erase(targetKey_);
 	_serials.erase(targetKey_);
 	_skyViews.erase(targetKey_);
@@ -380,8 +372,7 @@ namespace {
 
 		const auto& texture = *slot;
 
-		const auto guard = texture->acquire(engine::resource::ResourceUsageFlag::eRead);
-		const auto* const object = guard.imm()->get();
+		const auto* const object = texture->peek()->get();
 
 		auto image = vk::Image {};
 		auto format = engine::graphics::TextureFormat {};
@@ -404,6 +395,10 @@ namespace {
 			return None;
 		}
 
+		// shortcut: a texture that is not copy-on-write reports version 0, so its sky serial follows the address alone; every loader creates copy-on-write textures
+		const auto* const cow = dynamic_cast<const engine::resource::CopyOnWriteResource<engine::graphics::TextureResource::value_type>*>(texture.get());
+		const auto version = cow != nullptr ? cow->version() : 0uLL;
+
 		// the view is a lazily built cache on the texture, not its content
 		const auto view = std::bit_cast<VkImageView>(
 			viewOf(
@@ -414,6 +409,6 @@ namespace {
 			return None;
 		}
 
-		return Some(MaterialTexture { image, view, format, static_cast<u32>(edge), static_cast<u32>(mips), clone(texture) });
+		return Some(MaterialTexture { image, view, format, static_cast<u32>(edge), static_cast<u32>(mips), texture.get(), version });
 	}
 }
