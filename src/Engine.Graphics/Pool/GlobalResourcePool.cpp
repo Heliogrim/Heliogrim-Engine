@@ -26,8 +26,9 @@ GlobalResourcePool::GlobalResourcePool(cref<sptr<Device>> device_) :
 	_atlasMinSpatialExtent({ 0uL }) {}
 
 GlobalResourcePool::~GlobalResourcePool() {
-	concurrent::SpinLock guard { registryLock };
-	std::erase(registry, this);
+	withLock(registryLock, [&] { std::erase(registry, this); });
+	// Views do not own their atlas: each must be destroyed before the pool frees the atlases here.
+	// shortcut: no assert on liveViews() == 0, the default textures (#352) leak their views past teardown; assert once #352 is fixed
 }
 
 void GlobalResourcePool::setup() {
@@ -330,6 +331,7 @@ uptr<engine::graphics::SparseTextureView> GlobalResourcePool::allocateSparseText
 	 * Try find a suitable texture atlas
 	 */
 	ptr<SparseTexture> atlas { nullptr };
+	uptr<SparseTextureView> view {};
 
 	withLock(
 		_atlasLock,
@@ -354,7 +356,7 @@ uptr<engine::graphics::SparseTextureView> GlobalResourcePool::allocateSparseText
 	/**
 	 *
 	 */
-	// TODO:
+	// TODO: reuse needs the view made under the same _atlasLock hold as the pick (a release in between would free the atlas)
 	atlas = nullptr;
 	if (atlas == nullptr) {
 
@@ -382,11 +384,11 @@ uptr<engine::graphics::SparseTextureView> GlobalResourcePool::allocateSparseText
 		auto uatlas { std::unique_ptr<SparseTexture>(atlas) };
 		concurrent::SpinLock atlasGuard { _atlasLock };
 		_textureAtlas.push_back(std::move(uatlas));
+		// Pinned before the unlock: a release of a stale pointer to the same address must see a live view.
+		view = atlas->makeView({ 0uL, layers - 1uL }, allocation_.mipLevels);
 	}
 
 	/**/
-
-	auto view = atlas->makeView({ 0uL, layers - 1uL }, allocation_.mipLevels);
 
 	// Attention: This is just a workaround to prevent unfitting view bindings. We need to checkout a better solution...
 	if (allocation_.type == TextureType::e2d && atlas->type() == TextureType::e2dArray) {
@@ -410,7 +412,8 @@ uptr<engine::graphics::SparseTexture> GlobalResourcePool::releaseSparseTexture(n
 		_atlasLock,
 		[&] {
 			const auto it = std::ranges::find_if(_textureAtlas, [&](const auto& entry_) { return entry_.get() == atlas_.get(); });
-			if (it != _textureAtlas.end()) {
+			// Narrower views of the same atlas may outlive the freed one (texture streaming).
+			if (it != _textureAtlas.end() && (*it)->liveViews() == 0uL) {
 				released = std::move(*it);
 				_textureAtlas.erase(it);
 			}

@@ -518,6 +518,84 @@ TEST_F(EditorSceneBoot, TextureAtlasReleasedWithResource) {
 	EXPECT_EQ(_pool->liveSparseTextures(), before);
 }
 
+// Freeing an older view must not release an atlas a newer view still samples.
+TEST_F(EditorSceneBoot, TextureAtlasSurvivesOlderViewFree) {
+	using namespace hg::engine;
+	using Cow = resource::CopyOnWriteResource<graphics::TextureResource::value_type>;
+
+	auto* const queue = device()->graphicsQueue();
+	const auto before = _pool->liveSparseTextures();
+
+	auto view = _pool->allocateSparseTexture(
+		graphics::SparseTextureBuildPayload {
+			.layers = 1uL,
+			.extent = math::uivec3 { 16uL, 16uL, 1uL },
+			.format = graphics::TextureFormat::eR8G8B8A8Srgb,
+			.mipLevels = math::uivec2 { 0uL, 1uL },
+			.type = graphics::TextureType::e2d,
+			.vkAspect = vk::ImageAspectFlagBits::eColor
+		}
+	);
+	ASSERT_NE(view, nullptr);
+	auto second = view->owner()->makeView({ 0uL, 0uL }, { 0uL, 1uL });
+	ASSERT_NE(second, nullptr);
+
+	auto resource = graphics::make_cow_texture_resource(queue->retire(), view.release());
+	auto* const cow = dynamic_cast<Cow*>(resource.get());
+	ASSERT_NE(cow, nullptr);
+	cow->stage(new graphics::TextureResource::value_type(second.release()));
+
+	for (auto i = 0; i < 4; ++i) {
+		device()->vkDevice().waitIdle();
+		queue->extract();
+	}
+	EXPECT_EQ(cow->version(), 1uLL);
+	EXPECT_EQ(_pool->liveSparseTextures(), before + 1uLL);
+
+	resource.reset();
+	for (auto i = 0; i < 8 && _pool->liveSparseTextures() > before; ++i) {
+		device()->vkDevice().waitIdle();
+		queue->extract();
+	}
+	EXPECT_EQ(_pool->liveSparseTextures(), before);
+}
+
+// liveViews counts makeView results until they die; releaseOwnedTexture frees the atlas only at zero.
+TEST_F(EditorSceneBoot, TextureAtlasFreedOnlyAtZeroViews) {
+	using namespace hg::engine;
+
+	const auto before = _pool->liveSparseTextures();
+	auto view = _pool->allocateSparseTexture(
+		graphics::SparseTextureBuildPayload {
+			.layers = 1uL,
+			.extent = math::uivec3 { 16uL, 16uL, 1uL },
+			.format = graphics::TextureFormat::eR8G8B8A8Srgb,
+			.mipLevels = math::uivec2 { 0uL, 1uL },
+			.type = graphics::TextureType::e2d,
+			.vkAspect = vk::ImageAspectFlagBits::eColor
+		}
+	);
+	ASSERT_NE(view, nullptr);
+	const auto atlas = view->owner();
+	const auto base = atlas->liveViews();
+	EXPECT_EQ(base, 1uL);
+
+	auto second = atlas->makeView({ 0uL, 0uL }, { 0uL, 1uL });
+	ASSERT_NE(second, nullptr);
+	EXPECT_EQ(atlas->liveViews(), base + 1uL);
+
+	second.reset();
+	EXPECT_EQ(atlas->liveViews(), base);
+
+	graphics::pool::GlobalResourcePool::releaseOwnedTexture(atlas);
+	EXPECT_EQ(_pool->liveSparseTextures(), before + 1uLL);
+
+	view.reset();
+	EXPECT_EQ(atlas->liveViews(), 0uL);
+	graphics::pool::GlobalResourcePool::releaseOwnedTexture(atlas);
+	EXPECT_EQ(_pool->liveSparseTextures(), before);
+}
+
 // T11: reloading a mesh publishes a new version on the same resource; the old buffers are freed after the frames that bound them.
 TEST_F(EditorSceneBoot, MeshReloadKeepsFramesValid) {
 	using namespace hg::engine;
