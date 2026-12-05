@@ -31,4 +31,13 @@ namespace IoModule {
 			EXPECT_EQ(CommitError { .kind = kind }.scope(), CommitError::Scope::eFile);
 		}
 	}
+
+	TEST(CommitError, RefusedIsFileScope) {
+		EXPECT_EQ(CommitError { .kind = CommitError::Kind::eRefused }.scope(), CommitError::Scope::eFile);
+		EXPECT_EQ(kindName(CommitError::Kind::eRefused), "refused");
+	}
+
+	TEST(CommitError, OutOfRangeKindNameIsUnknown) {
+		EXPECT_EQ(kindName(static_cast<CommitError::Kind>(250)), "unknown");
+	}
 }

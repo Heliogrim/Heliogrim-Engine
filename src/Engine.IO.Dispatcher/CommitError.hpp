@@ -31,7 +31,9 @@ namespace hg::engine::io {
 			eDamagedSource,
 			eDeviceError,
 			eFlushFailed,
-			eUnknown
+			eUnknown,
+			// Refused before any write, e.g. an unknown archive type in the package.
+			eRefused
 		};
 
 		// Volume: retrying the same file elsewhere will not help. File: this file (or its state) is the problem.
