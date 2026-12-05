@@ -12,22 +12,9 @@ namespace hg::engine::graphics {
 
     /**
      * @details The resource owns the view: the retire queue deletes it (and its pointer cell) once the GPU is done.
-     * @note Header-only on purpose (no TextureResource.cpp exists); the free function is captureless.
      */
-    [[nodiscard]] inline smr<TextureResource> make_cow_texture_resource(
+    [[nodiscard]] smr<TextureResource> make_cow_texture_resource(
         Arc<resource::RetireSink> sink_,
         ptr<TextureLikeObject> view_
-    ) {
-        using derived_type = resource::CopyOnWriteResource<TextureResource::value_type>;
-        return make_smr<TextureResource, derived_type>(
-            new derived_type(
-                ::std::move(sink_),
-                new TextureResource::value_type(view_),
-                [](ptr<TextureResource::value_type> value_) {
-                    delete value_->get();
-                    delete value_;
-                }
-            )
-        );
-    }
+    );
 }
