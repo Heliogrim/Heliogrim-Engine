@@ -99,7 +99,7 @@ void SceneViewSource::fill(
 	}
 
 	auto& registry = system->getRegistry();
-	// shortcut: a scene without a directional light keeps a zero lightDirection (unlit), seed a default sun once scenes may omit one
+	// a scene without a directional light gets no direct light by design; new levels take their sun from the editor template (add_default_light)
 	auto sun = ptr<const graphics::scene::DirectionalLightModel> {};
 	registry.forEach<graphics::scene::DirectionalLightModel>(
 		[&frame, &sun](const graphics::scene::DirectionalLightModel& model_) {
