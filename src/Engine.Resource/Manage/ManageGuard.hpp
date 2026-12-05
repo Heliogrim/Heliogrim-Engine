@@ -21,7 +21,7 @@ namespace hg::engine::resource {
 		using value_type = void;
 
 	protected:
-		constexpr ManageGuard() noexcept;
+		ManageGuard() noexcept;
 
 		ManageGuard(const ptr<resource_type> resource_);
 
