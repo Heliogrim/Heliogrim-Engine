@@ -94,7 +94,7 @@ namespace hg::engine::graphics {
 		Vector<std::pair<u64, u64>> _releasedList;
 
 		/** Guards _monotonicOffset and _releasedList; never held across GPU work. */
-		concurrent::SpinMutex _lock {};
+		mutable concurrent::SpinMutex _lock {};
 		/** Serializes page growth and binding (waits on a fence); only taken by acquire. */
 		concurrent::SpinMutex _bindLock {};
 
@@ -269,6 +269,12 @@ namespace hg::engine::graphics {
 			/**/
 
 			return _buffer->makeView(range.first, requestSize_);
+		}
+
+		/** Test hook: ranges currently returned and not yet reused. */
+		[[nodiscard]] u64 releasedRanges() const {
+			concurrent::SpinLock guard { _lock };
+			return _releasedList.size();
 		}
 
 		void release(mref<uptr<SparseBufferView>> view_) {

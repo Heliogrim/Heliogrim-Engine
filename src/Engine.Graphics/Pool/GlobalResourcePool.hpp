@@ -115,6 +115,11 @@ namespace hg::engine::graphics::pool {
 
 		[[nodiscard]] u64 liveSparseTextures() const;
 
+		/** Test hook: returned vertex and index ranges not yet reused. */
+		[[nodiscard]] u64 releasedRanges() const {
+			return _globalVertexBuffer.releasedRanges() + _globalIndexBuffer.releasedRanges();
+		}
+
 	public:
 		/**
 		 * Free functions have no capture and tests own private pools: find the owning pool from the freed object.
