@@ -705,3 +705,200 @@ TEST_F(EditorSceneBoot, MeshReloadKeepsFramesValid) {
 	device()->vkDevice().waitIdle();
 	scene.teardown(device()->vkDevice());
 }
+
+namespace {
+	/** Lazily loaded default texture, its sparse atlas and the pages of mip k = tailFirstLod - 1. */
+	struct StreamedTexture {
+		hg::smr<hg::engine::graphics::TextureResource> resource;
+		hg::u32 k = 0uL;
+		hg::Vector<hg::engine::graphics::cache::TextureSubResource> pages;
+		hg::ptr<hg::engine::graphics::SparseTexture> atlas = nullptr;
+
+		[[nodiscard]] hg::u32 publishedBase() const {
+			const auto* const cow = dynamic_cast<const hg::engine::resource::CopyOnWriteResource<hg::engine::graphics::TextureResource::value_type>*>(resource.get());
+			return hg::Cast<hg::engine::graphics::SparseTextureView>(cow->peek()->get())->minMipLevel();
+		}
+	};
+
+	bool loadStreamedTexture(StreamedTexture& out_) {
+		using namespace hg::engine;
+		// Most defaults are single-mip; the skybox has a tail at mip 5.
+		using namespace editor::assets::texture;
+		for (const auto& asset : { get_default_skybox() }) {
+			if (not asset.has_value()) {
+				continue;
+			}
+
+			out_.resource = ResourceManager::get()->loader().loadImmediately<assets::TextureAsset, graphics::TextureResource>(
+				static_cast<hg::ptr<assets::TextureAsset>>(asset.value().get()),
+				graphics::loader::TextureLoadOptions { graphics::loader::TextureLoadDataFlagBits::eLazyDataLoading }
+			);
+			if (out_.resource.get() == nullptr) {
+				continue;
+			}
+			break;
+		}
+		if (out_.resource.get() == nullptr) {
+			return false;
+		}
+
+		const auto* const sparse = hg::Cast<graphics::SparseTextureView>(out_.resource->peek()->get());
+		out_.atlas = const_cast<hg::ptr<graphics::SparseTexture>>(sparse->owner().get());
+		const auto gran = out_.atlas->granularity();
+		out_.k = out_.atlas->mipTailFirstLod() - 1uL;
+		const auto ext = hg::math::compMax<hg::u32>(sparse->extent() >> out_.k, hg::math::uivec3 { 1 });
+		for (hg::u32 y = 0u; y < ext.y; y += gran.y) {
+			for (hg::u32 x = 0u; x < ext.x; x += gran.x) {
+				out_.pages.push_back(
+					graphics::cache::TextureSubResource {
+						0uL, out_.k, hg::math::uivec3 { x, y, 0uL },
+						hg::math::uivec3 { std::min<hg::u32>(gran.x, ext.x - x), std::min<hg::u32>(gran.y, ext.y - y), 1uL }
+					}
+				);
+			}
+		}
+		return not out_.pages.empty();
+	}
+}
+
+TEST_F(EditorSceneBoot, TextureStreamPublishesResidentMips) {
+	using namespace hg::engine;
+
+	StreamedTexture tex {};
+	ASSERT_TRUE(loadStreamedTexture(tex));
+	ASSERT_LT(0uL, tex.k);
+	auto* const queue = device()->graphicsQueue();
+
+	for (const auto& page : tex.pages) {
+		std::ignore = _cacheCtrl->markLoadedAsUsed(clone(tex.resource), hg::clone(page));
+	}
+	device()->vkDevice().waitIdle();
+
+	// The lazy initial view spans [0, max], so the base is below k until the resident range is published.
+	EXPECT_NE(tex.publishedBase(), tex.k);
+	queue->extract();
+	EXPECT_EQ(tex.publishedBase(), tex.k);
+	EXPECT_TRUE(validation().messages().empty());
+}
+
+TEST_F(EditorSceneBoot, TextureEvictRetiresPagesAfterFrames) {
+	using namespace hg::engine;
+
+	StreamedTexture tex {};
+	ASSERT_TRUE(loadStreamedTexture(tex));
+	ASSERT_LT(0uL, tex.k);
+	auto* const queue = device()->graphicsQueue();
+
+	for (const auto& page : tex.pages) {
+		std::ignore = _cacheCtrl->markLoadedAsUsed(clone(tex.resource), hg::clone(page));
+	}
+	device()->vkDevice().waitIdle();
+	queue->extract();
+	ASSERT_EQ(tex.publishedBase(), tex.k);
+
+	// shortcut: no in-flight frame check (needs the render driver with 2 slots pending); upgrade when a driver-backed streaming test exists.
+	std::atomic<u32> runs { 0uL };
+	queue->retire()->observe([&](const u64, const u64) { ++runs; });
+	struct ObserverReset {
+		hg::ref<decltype(*queue)> queue_;
+		~ObserverReset() { queue_.retire()->observe({}); }
+	} observerReset { *queue };
+
+	for (const auto& page : tex.pages) {
+		_cacheCtrl->unmark(clone(tex.resource), hg::clone(page));
+	}
+
+	auto tailLoaded = false;
+	const auto pageLoaded = [&] {
+		auto* const view = hg::Cast<graphics::SparseTextureView>(tex.resource->peek()->get());
+		auto full = tex.atlas->makeView({ view->baseLayer(), view->baseLayer() }, { tex.k, tex.atlas->maxMipLevel() });
+		const auto loaded = std::ranges::any_of(
+			full->pages(),
+			[&](const auto& p_) { return p_->mipLevel() == tex.k && p_->memory()->state() == graphics::VirtualMemoryPageState::eLoaded; }
+		);
+		// the mip tail is never evicted: its residency may only be what it was before
+		tailLoaded = std::ranges::all_of(
+			full->pages(),
+			[&](const auto& p_) {
+				return p_->mipLevel() < tex.atlas->mipTailFirstLod() || p_->memory()->state() == graphics::VirtualMemoryPageState::eLoaded;
+			}
+		);
+		full.reset();
+		// a transient view may have held the last count
+		graphics::pool::GlobalResourcePool::releaseOwnedTexture(tex.atlas);
+		return loaded;
+	};
+
+	std::ignore = pageLoaded();
+	const auto tailBefore = tailLoaded;
+
+	queue->extract();
+	EXPECT_EQ(tex.publishedBase(), tex.k + 1uL);
+
+	for (auto i = 0; i < 8 && pageLoaded(); ++i) {
+		device()->vkDevice().waitIdle();
+		queue->extract();
+	}
+	EXPECT_FALSE(pageLoaded()) << "the evicted pages were never unbound";
+	EXPECT_EQ(tailLoaded, tailBefore) << "eviction changed the mip tail residency";
+	EXPECT_LT(0uL, runs.load());
+	EXPECT_TRUE(validation().messages().empty());
+}
+
+// A guard held across publish keeps the wide view visible: the eviction must not unbind mip k until the narrower one is published.
+TEST_F(EditorSceneBoot, TextureEvictWaitsForPublish) {
+	using namespace hg::engine;
+
+	StreamedTexture tex {};
+	ASSERT_TRUE(loadStreamedTexture(tex));
+	ASSERT_LT(0uL, tex.k);
+	auto* const queue = device()->graphicsQueue();
+
+	for (const auto& page : tex.pages) {
+		std::ignore = _cacheCtrl->markLoadedAsUsed(clone(tex.resource), hg::clone(page));
+	}
+	device()->vkDevice().waitIdle();
+	queue->extract();
+	ASSERT_EQ(tex.publishedBase(), tex.k);
+
+	// held while publishAll runs, dropped before the first retired item so the hops can take it
+	using guard_type = decltype(tex.resource->acquire(resource::ResourceUsageFlag::eWrite));
+	std::optional<guard_type> held {};
+	queue->retire()->observe([&](const u64, const u64) { held.reset(); });
+	struct ObserverReset {
+		hg::ref<decltype(*queue)> queue_;
+		~ObserverReset() { queue_.retire()->observe({}); }
+	} observerReset { *queue };
+
+	for (const auto& page : tex.pages) {
+		_cacheCtrl->unmark(clone(tex.resource), hg::clone(page));
+	}
+
+	const auto pageLoaded = [&] {
+		auto full = tex.atlas->makeView({ 0uL, 0uL }, { tex.k, tex.atlas->maxMipLevel() });
+		const auto loaded = std::ranges::any_of(
+			full->pages(),
+			[&](const auto& p_) { return p_->mipLevel() == tex.k && p_->memory()->state() == graphics::VirtualMemoryPageState::eLoaded; }
+		);
+		full.reset();
+		graphics::pool::GlobalResourcePool::releaseOwnedTexture(tex.atlas);
+		return loaded;
+	};
+
+	for (auto i = 0; i < 8; ++i) {
+		device()->vkDevice().waitIdle();
+		held.emplace(tex.resource->acquire(resource::ResourceUsageFlag::eWrite));
+		queue->extract();
+		held.reset();
+		ASSERT_EQ(tex.publishedBase(), tex.k) << "published under a held guard";
+		ASSERT_TRUE(pageLoaded()) << "mip k unbound while the published view still covers it";
+	}
+
+	for (auto i = 0; i < 8 && pageLoaded(); ++i) {
+		device()->vkDevice().waitIdle();
+		queue->extract();
+	}
+	EXPECT_EQ(tex.publishedBase(), tex.k + 1uL);
+	EXPECT_FALSE(pageLoaded()) << "the evicted pages were never unbound";
+	EXPECT_TRUE(validation().messages().empty());
+}
