@@ -3,6 +3,7 @@
 #include "Package.hpp"
 #include "Footer/PackageFooter.hpp"
 #include "Header/PackageHeader.hpp"
+#include "Header/PackageSlot.hpp"
 #include "Linker/ReadonlyPackageLinker.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -21,12 +22,14 @@ namespace hg::engine::resource {
 		ReadonlyPackage(
 			_In_ mref<PackageHeader> header_,
 			_In_ mref<ReadonlyPackageLinker> linker_,
-			_In_ mref<PackageFooter> footer_
+			_In_ mref<PackageFooter> footer_,
+			_In_ ref<const package::SlotState> slot_ = {}
 		) noexcept :
 			InheritMeta(),
 			_header(::hg::move(header_)),
 			_linker(::hg::move(linker_)),
-			_footer(::hg::move(footer_)) {}
+			_footer(::hg::move(footer_)),
+			_slot(slot_) {}
 
 		ReadonlyPackage(cref<this_type>) = delete;
 
@@ -38,6 +41,7 @@ namespace hg::engine::resource {
 		PackageHeader _header;
 		ReadonlyPackageLinker _linker;
 		PackageFooter _footer;
+		package::SlotState _slot;
 
 	public:
 		[[nodiscard]] constexpr cref<PackageHeader> getHeader() const noexcept {
@@ -50,6 +54,10 @@ namespace hg::engine::resource {
 
 		[[nodiscard]] constexpr cref<PackageFooter> getFooter() const noexcept {
 			return _footer;
+		}
+
+		[[nodiscard]] constexpr ref<const package::SlotState> getSlotState() const noexcept {
+			return _slot;
 		}
 	};
 }

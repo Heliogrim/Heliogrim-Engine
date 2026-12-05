@@ -20,4 +20,9 @@ export namespace hg::engine::crypto {
 
 		[[nodiscard]] result_type finalize() &&;
 	};
+
+	/**
+	 * One-shot Crc32 over `data_`
+	 */
+	[[nodiscard]] Crc32::result_type crc32Of(_In_ std::span<const _::byte> data_);
 }
