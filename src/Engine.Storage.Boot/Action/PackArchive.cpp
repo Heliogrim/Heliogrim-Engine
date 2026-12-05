@@ -140,9 +140,13 @@ Result<
 		return Unexpected<Query::acq_error_type> { AccessError { "Requested archive does not exist within package." } };
 	}
 
+	if (not isKnownArchiveType(linked->header.type)) {
+		return Unexpected<Query::acq_error_type> { AccessError { "Archive type unknown to this build (STO0005)." } };
+	}
+
 	/**/
 
-	constexpr auto contentOffset = static_cast<streamoff>(sizeof(PackageHeader));
+	const auto contentOffset = ::hg::engine::resource::package::computeContentBase(accessor_->getHeader());
 	const auto& source = linker.getStorage();
 	// Relative to the content, so a corrupt offset cannot overflow the absolute base.
 	if (not windowFits(static_cast<streamsize>(source.size()) - contentOffset, linked->data.offset, linked->data.size)) {

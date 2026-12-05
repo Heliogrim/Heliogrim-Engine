@@ -2,6 +2,8 @@
 
 #include "Load.hpp"
 
+#include "Diagnostic/Codes.hpp"
+
 import Engine.Asserts;
 import Engine.Resource.Package;
 
@@ -12,6 +14,11 @@ using namespace hg;
 namespace {
 	template <typename PackageType, typename BlobType>
 	[[nodiscard]] Result<PackageType, PackageError> reconstruct(ref<BlobType> blob_);
+
+	[[nodiscard]] bool isV1(ref<const Blob> blob_) noexcept;
+
+	template <typename PackageType_>
+	void warnUnknownTypes(ref<const PackageType_> package_, ref<const String> blobName_, ref<engine::diag::DiagnosticSink> sink_);
 
 	template <class PackageType_>
 	[[nodiscard]] Result<PackageType_, engine::diag::Diagnostics> reject(
@@ -101,6 +108,7 @@ Result<ReadonlyPackage, engine::diag::Diagnostics> engine::storage::package::ope
 		return reject<ReadonlyPackage>(opened.error(), ::hg::move(blobName_), sink_);
 	}
 
+	warnUnknownTypes<ReadonlyPackage>(opened.value(), blobName_, sink_);
 	return Result<ReadonlyPackage, engine::diag::Diagnostics>::expected(::hg::move(opened).value());
 }
 
@@ -114,6 +122,7 @@ Result<ReadWritePackage, engine::diag::Diagnostics> engine::storage::package::op
 		return reject<ReadWritePackage>(opened.error(), ::hg::move(blobName_), sink_);
 	}
 
+	warnUnknownTypes<ReadWritePackage>(opened.value(), blobName_, sink_);
 	return Result<ReadWritePackage, engine::diag::Diagnostics>::expected(::hg::move(opened).value());
 }
 
@@ -122,6 +131,32 @@ Result<ReadWritePackage, engine::diag::Diagnostics> engine::storage::package::op
 namespace {
 	template <typename PackageType, typename BlobType>
 	Result<PackageType, PackageError> reconstruct(ref<BlobType> blob_) {
+
+		if (not isV1(blob_)) {
+
+			auto active = readActiveSlot(blob_);
+			if (not active.has_value()) {
+				return Result<PackageType, PackageError>::unexpected(active.error());
+			}
+
+			auto linker = readLinker(blob_, active.value());
+			if (not linker.has_value()) {
+				return Result<PackageType, PackageError>::unexpected(linker.error());
+			}
+
+			// Note: No footer and no whole-file or per-archive crc, the slot and index crcs vouch for the structure.
+			const auto& slot = active.value().slot;
+			return Result<PackageType, PackageError>::expected(
+				PackageType {
+					PackageHeader { slot.header },
+					::hg::move(linker).value(),
+					make_package_footer(),
+					engine::resource::package::SlotState { slot.sequence, slot.liveBytes, slot.crc32, active.value().index }
+				}
+			);
+		}
+
+		/**/
 
 		auto header = readHeader(blob_);
 		if (not header.has_value()) {
@@ -147,6 +182,43 @@ namespace {
 		return Result<PackageType, PackageError>::expected(
 			PackageType { ::hg::move(header).value(), ::hg::move(linker).value(), ::hg::move(footer).value() }
 		);
+	}
+
+	bool isV1(ref<const Blob> blob_) noexcept {
+
+		auto head = Array<_::byte, 16> {};
+		if (blob_.read(0LL, std::span<_::byte> { head.data(), head.size() }).size() != head.size()) {
+			return true;
+		}
+
+		auto header = PackageHeader {};
+		std::memcpy(&header, head.data(), head.size());
+		return header.magicBytes == PackageMagicBytes && header.magicVersion == PackageMagicVersion[0] && header.version == 1uLL;
+	}
+
+	template <typename PackageType_>
+	void warnUnknownTypes(ref<const PackageType_> package_, ref<const String> blobName_, ref<engine::diag::DiagnosticSink> sink_) {
+
+		if (package_.getHeader().version < 2uLL) {
+			return;
+		}
+
+		constexpr auto entrySize = static_cast<u64>(sizeof(engine::resource::package::IndexedV2));
+		const auto indexOffset = package_.getHeader().indexOffset;
+
+		// shortcut: located at the index start, hash-map order is not index order; upgrade when entry positions are kept.
+		for (const auto& [guid, archive] : package_.getLinker()) {
+			if (isKnownArchiveType(archive.header.type)) {
+				continue;
+			}
+
+			sink_.emit(
+				engine::diag::Diagnostic::warning(
+					codes::sto("archive-type-unknown"),
+					"index entry with an archive type this build does not know; the archive is unavailable"
+				).at(engine::diag::ByteOffset { blobName_, indexOffset, entrySize })
+			);
+		}
 	}
 
 	template <class PackageType_>

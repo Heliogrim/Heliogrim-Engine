@@ -26,3 +26,9 @@ ref<Crc32> Crc32::update(std::span<const _::byte> data_) {
 Crc32::result_type Crc32::finalize() && {
 	return _intermediate;
 }
+
+Crc32::result_type hg::engine::crypto::crc32Of(std::span<const _::byte> data_) {
+	auto crc = Crc32 {};
+	crc.update(data_);
+	return ::hg::move(crc).finalize();
+}
