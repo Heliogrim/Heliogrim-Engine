@@ -412,6 +412,24 @@ TEST_F(EditorSceneBoot, ReleasedVertexRangeIsReused) {
 	EXPECT_EQ(again->offset(), offset);
 }
 
+// A too-small released range must not block reuse of a larger one.
+TEST_F(EditorSceneBoot, ReleasedRangeBestFitSkipsTooSmall) {
+	using namespace hg::engine::graphics::pool;
+
+	auto small = _pool->allocateIndexBuffer(IndexBufferAllocation { 256uLL });
+	auto large = _pool->allocateIndexBuffer(IndexBufferAllocation { 1024uLL });
+	ASSERT_NE(small, nullptr);
+	ASSERT_NE(large, nullptr);
+	const auto largeOffset = large->offset();
+
+	_pool->releaseIndexBuffer(std::move(small));
+	_pool->releaseIndexBuffer(std::move(large));
+
+	const auto medium = _pool->allocateIndexBuffer(IndexBufferAllocation { 512uLL });
+	ASSERT_NE(medium, nullptr);
+	EXPECT_EQ(medium->offset(), largeOffset);
+}
+
 TEST_F(EditorSceneBoot, SparseRangePooledConcurrentAcquireRelease) {
 	using namespace hg::engine::graphics::pool;
 
