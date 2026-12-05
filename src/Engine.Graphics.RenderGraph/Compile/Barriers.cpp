@@ -252,7 +252,7 @@ RangeBarriers hg::engine::render::graph::deriveRange(
 	for (u32 position = 0u; position < passes_.size(); ++position) {
 		const auto& pass = decl.passes[passes_[position].index];
 
-		// Uses within one pass merge per subresource, a read and a write needing different layouts meet in GENERAL; each contiguous
+		// Uses within one pass merge per subresource, a read and a write needing different layouts meet in GENERAL (depth test plus depth write keep the attachment layout); each contiguous
 		// run of equal use becomes one transition, so no subresource is transitioned twice in one barrier set and untouched ones not at all.
 		auto uses = Vector<Uses> {};
 		for (const auto* accesses : { &pass.reads, &pass.writes }) {
@@ -279,12 +279,18 @@ RangeBarriers hg::engine::render::graph::deriveRange(
 				for (u32 mip = view.mips.first; mip < view.mips.first + view.mips.count; ++mip) {
 					for (u32 layer = view.layers.first; layer < view.layers.first + view.layers.count; ++layer) {
 						auto& slot = found->slots[mip * entry->layers + layer];
-						slot = slot.has_value() ?
-							Use {
-								slot->access | access.access, slot->layout == layout ? layout : vk::ImageLayout::eGeneral,
-								slot->aspect | view.aspect
-							} :
-							Use { access.access, layout, view.aspect };
+						if (not slot.has_value()) {
+							slot = Use { access.access, layout, view.aspect };
+							continue;
+						}
+
+						// depth test and depth write of one attachment share its attachment layout, which the rendering scope binds
+						const auto merged = slot->access | access.access;
+						const auto attachmentOnly = (merged.unwrap & ~(AccessFlags { Access::eDepthRead } | Access::eDepthWrite).unwrap) == 0;
+						slot = Use {
+							merged, slot->layout == layout ? layout : attachmentOnly ? layoutOf(merged) : vk::ImageLayout::eGeneral,
+							slot->aspect | view.aspect
+						};
 					}
 				}
 			}

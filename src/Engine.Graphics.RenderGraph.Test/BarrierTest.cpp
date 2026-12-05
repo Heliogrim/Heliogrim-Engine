@@ -476,6 +476,21 @@ namespace RenderGraph {
 		EXPECT_EQ(images[1].newLayout, vk::ImageLayout::eShaderReadOnlyOptimal);
 	}
 
+	TEST(Barrier, DepthReadAndWriteInOnePassStayAttachmentOptimal) {
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
+		const auto depth = builder.resource("depth", image(1u, None, vk::Format::eD32Sfloat), Lifetime::eTransient);
+		builder.pass<NoBody>("p0").reads(whole(depth), Access::eDepthRead).writes(whole(depth), Access::eDepthWrite);
+		const auto graph = graphOf(decl);
+		const auto barriers = deriveBarriers(order(graph), graph);
+
+		ASSERT_EQ(barriers.beforePass.size(), 1uz);
+		const auto images = imagesOf(barriers.beforePass[0], depth);
+		ASSERT_EQ(images.size(), 1uz);
+		// The rendering scope binds the attachment layout (VUID-vkCmdBeginRendering-pRenderingInfo-09588), so no GENERAL.
+		EXPECT_EQ(images.front().newLayout, vk::ImageLayout::eDepthStencilAttachmentOptimal);
+	}
+
 	TEST(Barrier, UntouchedSubresourcesAreNotTransitioned) {
 		auto decl = Declaration {};
 		auto builder = BlockBuilder { decl };
