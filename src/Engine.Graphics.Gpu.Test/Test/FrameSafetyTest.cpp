@@ -517,3 +517,113 @@ TEST_F(EditorSceneBoot, TextureAtlasReleasedWithResource) {
 	}
 	EXPECT_EQ(_pool->liveSparseTextures(), before);
 }
+
+// T11: reloading a mesh publishes a new version on the same resource; the old buffers are freed after the frames that bound them.
+TEST_F(EditorSceneBoot, MeshReloadKeepsFramesValid) {
+	using namespace hg::engine;
+	using namespace hg::engine::render::graph;
+	using Cow = resource::CopyOnWriteResource<graphics::StaticGeometryResource::value_type>;
+
+	const auto cubeQuery = Heliogrim::assets().find<StaticGeometryAssetHandle>(editor::assets::meshes::default_cube_guid);
+	const auto brdfQuery = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(editor::assets::materials::default_brdf_guid);
+	const auto skyQuery = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(editor::assets::materials::default_skybox_guid);
+	ASSERT_TRUE(static_cast<bool>(cubeQuery) && static_cast<bool>(brdfQuery) && static_cast<bool>(skyQuery));
+
+	DefaultScene scene { cubeQuery.value, brdfQuery.value, skyQuery.value };
+	std::atomic<u32> added { 0uL };
+	onFiber([&] { scene.addAll(); ++added; });
+	ASSERT_TRUE(eventually(added, 1uL));
+
+	auto geometry = smr<graphics::StaticGeometryResource> {};
+	scene.system->getRegistry().forEach<graphics::scene::StaticGeometryModel>(
+		[&](const auto& model_) { geometry = clone(model_.geometryResource()); }
+	);
+	ASSERT_NE(geometry.get(), nullptr);
+	auto* const cow = dynamic_cast<Cow*>(geometry.get());
+	ASSERT_NE(cow, nullptr);
+
+	graphics::scene::SceneView view { nullptr, scene.system.get() };
+	view.updateProjection(FixedCamera {}.projection);
+	view.updateView(math::Location { 0.F, 0.F, -5.F }, math::Rotator {});
+
+	auto* const queue = device()->graphicsQueue();
+	std::atomic<u32> early { 0uL };
+	std::atomic<bool> armed { false };
+	std::atomic<u64> lastBound { 0uLL };
+	queue->retire()->observe(
+		[&](const u64, const u64 completed_) {
+			if (armed.load() && completed_ < lastBound.load()) {
+				++early;
+			}
+		}
+	);
+	struct ObserverReset {
+		ref<decltype(*queue)> queue_;
+		~ObserverReset() { queue_.retire()->observe({}); }
+	} observerReset { *queue };
+
+	{
+		const ShaderReader reader { readShader };
+		FlatImage target { device(), { 0.F, 0.F, 0.F, 0.F }, vk::Format::eB8G8R8A8Unorm, sceneSide };
+		const auto src = make_sptr<SceneViewSource>(device());
+		ImportMap imports {};
+		imports.emplace("target", ImportedResource { target.resource, contentSerial() });
+		imports["target"].resource.views = target.views.get();
+
+		auto spec = makeSceneViewRendererSpec("Editor-Viewport-Renderer", reader, sptr<SceneViewSource> { src });
+		ASSERT_NO_THROW(spec.blocks(registry));
+		features = spec.features;
+
+		{
+			GraphRenderer renderer { std::move(spec.shape), registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+			auto frame = 0uLL;
+			const auto frames = [&](const u32 count_) {
+				for (auto i = 0uL; i < count_; ++i, ++frame) {
+					Settings settings {};
+					src->fill(1uLL, view, imports, settings);
+					if (not pump(renderer, frame, imports, settings, noSync, static_cast<u32>(frame % 2uLL))) {
+						return false;
+					}
+				}
+				return true;
+			};
+			ASSERT_TRUE(frames(4uL));
+
+			const auto versionBefore = cow->version();
+			const auto releasedBefore = _pool->releasedRanges();
+			armed = true;
+
+			/* Reload through the cache: same identity, a staged value. */
+			const auto ref = cubeQuery.value.getAssetRef();
+			ASSERT_TRUE(ref.has_value());
+			const auto asset = static_cast<ptr<const engine::assets::StaticGeometry>>(std::addressof(*ref));
+			const auto base = ResourceManager::get()->loader().selectLoader(engine::assets::StaticGeometry::typeId, nullptr);
+			auto* const loader = dynamic_cast<graphics::loader::StaticGeometryLoader*>(base.get());
+			ASSERT_NE(loader, nullptr);
+			loader->cache.invalidate(editor::assets::meshes::default_cube_guid);
+
+			std::atomic<u32> loaded { 0uL };
+			auto reloaded = smr<graphics::StaticGeometryResource> {};
+			onFiber([&] { reloaded = ResourceManager::get()->loader().load(asset, nullptr).into<graphics::StaticGeometryResource>(); ++loaded; });
+			ASSERT_TRUE(eventually(loaded, 1uL));
+			EXPECT_EQ(reloaded.get(), geometry.get()) << "a reload keeps the resource identity";
+			EXPECT_EQ(cow->version(), versionBefore) << "nothing is visible before extract";
+
+			ASSERT_TRUE(frames(1uL));
+			// The last timeline value reserved by the frame that still bound the old buffers.
+			lastBound = queue->timeline().reserved();
+			EXPECT_EQ(cow->version(), versionBefore + 1uLL);
+			ASSERT_TRUE(frames(3uL));
+
+			device()->vkDevice().waitIdle();
+			queue->extract();
+			EXPECT_EQ(_pool->releasedRanges(), releasedBefore + 2uLL) << "the old vertex and index ranges were not returned";
+			EXPECT_EQ(early.load(), 0u) << "an old buffer was freed before its last frame completed";
+			EXPECT_EQ(cache->counters().failures, 0uLL);
+			EXPECT_TRUE(validation().messages().empty());
+		}
+	}
+
+	device()->vkDevice().waitIdle();
+	scene.teardown(device()->vkDevice());
+}

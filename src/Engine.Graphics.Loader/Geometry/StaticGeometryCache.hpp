@@ -30,6 +30,13 @@ namespace hg::engine::graphics::loader {
 
     private:
         const non_owning_rptr<cache::GlobalCacheCtrl> _cacheCtrl;
+        // Shared so the stage stays copyable into the chain.
+        struct Reload { concurrent::SpinMutex mtx; Vector<AssetGuid> guids; };
+        sptr<Reload> _reload = make_sptr<Reload>();
+
+    public:
+        /** Any thread. The next request for the guid rebuilds the value and stages it on the cached resource. */
+        void invalidate(ref<const AssetGuid> guid_);
 
     public:
         [[nodiscard]] response_type::type operator()(
