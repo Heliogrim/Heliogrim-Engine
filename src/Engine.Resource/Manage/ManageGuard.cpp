@@ -7,7 +7,7 @@ import std;
 using namespace hg::engine::resource;
 using namespace hg;
 
-constexpr ManageGuard::ManageGuard() noexcept :
+ManageGuard::ManageGuard() noexcept :
 	_resource(nullptr),
 	_ownedFlags(ResourceUsageFlag::eNone) {}
 
