@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Engine.Graphics/API/__vkFwd.hpp>
+#include "../API/__vkFwd.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -84,6 +84,16 @@ namespace hg::driver::vk {
 		 * @returns The next value to signal; the submitter puts it into a submit's signal list.
 		 */
 		[[nodiscard]] u64 signal() noexcept;
+
+		/**
+		 * @returns The highest value signal() handed out, 0 if none.
+		 */
+		[[nodiscard]] u64 reserved() const noexcept;
+
+		/**
+		 * @returns The counter the GPU reached; 0 when the read fails (conservative).
+		 */
+		[[nodiscard]] u64 completed() const;
 
 		/**
 		 * @details Reads the counter under the lock and sets every pending Signal it reached, so a reached `value_`

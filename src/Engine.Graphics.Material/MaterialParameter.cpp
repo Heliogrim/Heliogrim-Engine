@@ -14,3 +14,7 @@ nmpt<const MetaClass> MaterialParameter::getStorageClass() const noexcept {
 	}
 	return {};
 }
+
+MaterialParameter MaterialParameter::clone() const {
+	return MaterialParameter { _storage ? _storage->clone() : uptr<MaterialParameterStorageBase> {} };
+}

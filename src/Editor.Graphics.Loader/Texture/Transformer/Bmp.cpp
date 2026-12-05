@@ -268,10 +268,7 @@ EditorBmpTextureTransformer::loader_traits::response::type EditorBmpTextureTrans
 
 	/**/
 
-	using derived_type = engine::resource::UniqueResource<engine::graphics::TextureResource::value_type>;
-	auto dst = make_smr<engine::graphics::TextureResource, derived_type>(
-		new derived_type(mpt<engine::graphics::TextureLikeObject>(view.release()))
-	);
+	auto dst = engine::graphics::make_cow_texture_resource(_pool->device()->graphicsQueue()->retire(), view.release());
 	dst->setAssociation(asset);
 
 	/**/

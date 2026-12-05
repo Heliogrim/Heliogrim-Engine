@@ -33,6 +33,8 @@ namespace hg::engine::graphics::material {
 	public:
 		[[nodiscard]] nmpt<const MetaClass> getStorageClass() const noexcept;
 
+		[[nodiscard]] MaterialParameter clone() const;
+
 		template <typename Type_>
 		[[nodiscard]] bool holds() const noexcept {
 			const auto storage = getStorageClass();

@@ -1,7 +1,7 @@
 #include "VkTimeline.hpp"
 
 #include <Engine.Common/__macro.hpp>
-#include <Engine.Graphics/vkinc.hpp>
+#include "../vkinc.hpp"
 
 import Engine.Logging;
 import std;
@@ -37,6 +37,7 @@ VkTimeline::VkTimeline(ref<const ::vk::Device> device_, const u64 retainValues_)
 	_reached->set();
 	try {
 		_wake = makeTimeline(device_);
+		// shortcut: one completer thread per timeline; a combined WAIT_ANY waiter across queue timelines once a second queue gets one
 		_completer = std::thread { [this] { complete(); } };
 	} catch (...) {
 		if (_wake != nullptr) {
@@ -62,6 +63,19 @@ VkSemaphore VkTimeline::semaphore() const noexcept {
 
 u64 VkTimeline::signal() noexcept {
 	return _next.fetch_add(1uLL, std::memory_order::relaxed) + 1uLL;
+}
+
+u64 VkTimeline::reserved() const noexcept {
+	return _next.load(std::memory_order::relaxed);
+}
+
+u64 VkTimeline::completed() const {
+	try {
+		return ::vk::Device { _device }.getSemaphoreCounterValue(_timeline);
+	} catch (const std::exception&) {
+		// Conservative: nothing counts as complete when the counter cannot be read.
+		return 0uLL;
+	}
 }
 
 sptr<engine::scheduler::Signal> VkTimeline::waitable(const u64 value_) {

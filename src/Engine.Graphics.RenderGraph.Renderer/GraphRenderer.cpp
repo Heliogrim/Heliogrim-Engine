@@ -47,8 +47,7 @@ GraphRenderer::GraphRenderer(
 	_pool(_blocks, policy_),
 	_pools(_device),
 	_store(_device, _pool, _counts),
-	_executor(_device, scheduler_, _pools, &_store, make_uptr<driver::vk::VkRCmdTranslator>()),
-	_timeline(_device->vkDevice()) {}
+	_executor(_device, scheduler_, _pools, &_store, make_uptr<driver::vk::VkRCmdTranslator>()) {}
 
 GraphRenderer::~GraphRenderer() {
 	// the scheduler must outlive every GraphRenderer: queued compile tasks have to run for `_inflight` to reach zero
@@ -62,8 +61,12 @@ GraphRenderer::~GraphRenderer() {
 		_device->vkDevice().waitIdle();
 	}
 
-	for (auto& entry : _deferred) {
-		_store.discard(std::move(entry.items));
+	// the device is idle, so only this renderer's retired entries run; other owners keep theirs
+	try {
+		_device->graphicsQueue()->retire()->drain(reinterpret_cast<u64>(this));
+	} catch (...) {
+		// a throwing discard must not terminate the destructor
+		::hg::assertd(false);
 	}
 
 	// the frame states hand their blocks back to the pool, which is destroyed before `_targets`
@@ -152,18 +155,19 @@ FrameResult GraphRenderer::frameUntimed(
 	public:
 		ref<GraphRenderer> self;
 		u64 id;
+		u64 retireId;
 		u64 target;
-		u64 value = 0uLL;
 
 		~Recording() {
 			auto guard = concurrent::SpinLock { self._lock };
 			--self._inUse[target];
-			std::erase(self._recording, id);
-			self._lastValue = std::max(self._lastValue, value);
+			// end only once the frame executed (timeline signal) or failed, never earlier: the tag must see this frame's value
+			self._device->graphicsQueue()->retire()->end(retireId);
 		}
 	};
 
 	auto id = 0uLL;
+	auto retireId = 0uLL;
 	auto target = ptr<TargetState> {}; {
 		auto guard = concurrent::SpinLock { _lock };
 		if (_releasing.contains(target_.key)) {
@@ -175,34 +179,14 @@ FrameResult GraphRenderer::frameUntimed(
 			throw std::logic_error("A render target cannot record two frames at once.");
 		}
 
-		// frees what every earlier frame is done with: stamp a batch once all frames that began before it submitted
-		// shortcut: isSet and discard run under `_lock`, which also guards `_store`; neither blocks. Upgrade: give the store its own lock and discard outside
-		while (not _deferred.empty()) {
-			auto& batch = _deferred.front();
-			if (batch.value == 0uLL) {
-				if (not _recording.empty() && _recording.front() < batch.began) {
-					break;
-				}
-
-				// nothing submitted at all leaves 0, which is free to go
-				batch.value = _lastValue;
-			}
-
-			if (batch.value != 0uLL && not _timeline.waitable(batch.value)->isSet()) {
-				break;
-			}
-
-			_store.discard(std::move(batch.items));
-			_deferred.pop_front();
-		}
-
 		id = _began++;
 		// the map insert first: a throwing push_back then leaves a count of 0, not a target locked forever
 		auto& inUse = _inUse[target_.key];
-		_recording.push_back(id);
+		// extract never overlaps a fill: begin() stays in Recording, and every snapshot/persistent read of this frame follows it, except GraphFrameDriver's inputs fill (see the shortcut there)
+		retireId = _device->graphicsQueue()->retire()->begin();
 		++inUse;
 	}
-	auto recording = Recording { *this, id, target_.key };
+	auto recording = Recording { *this, id, retireId, target_.key };
 	/**/
 	{
 		auto guard = concurrent::SpinLock { _lock };
@@ -217,7 +201,7 @@ FrameResult GraphRenderer::frameUntimed(
 	}
 
 	// swap, remap and persistent replacement all need an idle slot
-	_executor.retire(target->execSlot, _timeline);
+	_executor.retire(target->execSlot, vkTimeline());
 	// hysteresis in renderer frames: blocks unused for `transientReleaseDelayFrames` frames go back to the device (design 9.2)
 	_pool.tick(id);
 
@@ -280,7 +264,7 @@ FrameResult GraphRenderer::frameUntimed(
 			}
 		}
 		for (const auto execSlot : own) {
-			_executor.retire(execSlot, _timeline);
+			_executor.retire(execSlot, vkTimeline());
 		}
 	}
 
@@ -387,7 +371,8 @@ FrameResult GraphRenderer::frameUntimed(
 	auto undefinedHistory = std::make_shared<DenseSet<u32>>();
 	/* persistent backings: valid once the store saw a write */
 	auto persistents = std::make_shared<DenseMap<u32, ptr<const PersistentResource>>>();
-	auto fresh = Vector<Executor::Backing> {}; {
+	auto fresh = Vector<Executor::Backing> {};
+	auto replaced = Vector<uptr<PersistentResource>> {}; {
 		// the store is not thread safe; resources are only acquired here
 		auto guard = concurrent::SpinLock { _lock };
 		const auto& resources = declaration.resources;
@@ -425,9 +410,19 @@ FrameResult GraphRenderer::frameUntimed(
 			}
 		}
 
-		if (auto replaced = _store.takeReplaced(); not replaced.empty()) {
-			_deferred.push_back(Deferred { _began, 0uLL, std::move(replaced) });
-		}
+		replaced = _store.takeReplaced();
+	}
+
+	if (not replaced.empty()) {
+		// may still be read by every frame that began before now; freed once the timeline passes them
+		// outside `_lock`: a closed queue runs the item inline, which takes `_lock`
+		_device->graphicsQueue()->retire()->defer(
+			[this, items = std::move(replaced)]() mutable {
+				auto guard = concurrent::SpinLock { _lock };
+				_store.discard(std::move(items));
+			},
+			reinterpret_cast<u64>(this)
+		);
 	}
 
 	// a run policy skips the body while every persistent output was written; barriers stay (K2, shortcut: upgrade = barrier elision)
@@ -507,7 +502,7 @@ FrameResult GraphRenderer::frameUntimed(
 		target->execSlot,
 		selection,
 		bodies,
-		_timeline,
+		vkTimeline(),
 		frame_,
 		written,
 		[map = std::move(external)](const ResourceHandle handle_) -> Opt<DeviceResource> {
@@ -534,7 +529,6 @@ FrameResult GraphRenderer::frameUntimed(
 		sync_
 	);
 	submitted_ = true;
-	recording.value = value;
 	return FrameResult { .rendered = true, .key = compiled.key(), .value = value, .extent = target->extent, .skipped = skipped };
 }
 
@@ -646,7 +640,7 @@ void GraphRenderer::release(const u64 targetKey_) {
 	auto failed = std::exception_ptr {};
 	for (const auto& state : owned) {
 		try {
-			_executor.release(state->execSlot, _timeline);
+			_executor.release(state->execSlot, vkTimeline());
 		} catch (...) {
 			if (not failed) {
 				failed = std::current_exception();

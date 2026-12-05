@@ -25,9 +25,29 @@ void CommandQueue::setup() {
 
 	_pool = new CommandPool(this);
 	_pool->setup();
+
+	// Ruled: only the graphics queue gets a timeline; compute and transfer none.
+	if (this == _device->graphicsQueue()) {
+		_timeline = make_uptr<driver::vk::VkTimeline>(_device->vkDevice());
+	}
 }
 
 void CommandQueue::destroy() {
+	// Device idle by contract: close first so a racing defer runs at once, then run everything.
+	// A throwing item must not skip the shutdown below; the first exception is rethrown at the end.
+	std::exception_ptr err {};
+	try {
+		_retire->close();
+		_retire->drain();
+	} catch (...) {
+		err = std::current_exception();
+	}
+
+	if (_timeline) {
+		_timeline->shutdown();
+		_timeline.reset();
+	}
+
 	if (_pool) {
 		_pool->destroy();
 
@@ -36,6 +56,26 @@ void CommandQueue::destroy() {
 	}
 
 	_vkQueue = nullptr;
+
+	if (err) {
+		std::rethrow_exception(err);
+	}
+}
+
+ref<driver::vk::VkTimeline> CommandQueue::timeline() noexcept {
+	::hg::assertrt(_timeline != nullptr);
+	return *_timeline;
+}
+
+sptr<RetireQueue> CommandQueue::retire() const noexcept {
+	return _retire;
+}
+
+void CommandQueue::extract() {
+	// Only the graphics queue is extracted (Q-8).
+	::hg::assertrt(_timeline != nullptr);
+	_retire->publishAll();
+	_retire->extract([&]() { return _timeline->reserved(); }, _timeline->completed());
 }
 
 CommandQueue::operator bool() const {

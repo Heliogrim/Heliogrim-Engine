@@ -472,6 +472,7 @@ namespace hg::test::gpu {
 			while (std::chrono::steady_clock::now() < deadline) {
 				std::atomic<u32> done { 0uL };
 				FrameResult result {};
+				device()->graphicsQueue()->extract();
 				onFiber(
 					[&] {
 						result = renderer_.frame(
@@ -649,6 +650,7 @@ namespace hg::test::gpu {
 		const auto render = [&](const u64 key_, const u32 size_, const u64 frame_) {
 			std::atomic<u32> done { 0uL };
 			FrameResult result {};
+			device()->graphicsQueue()->extract();
 			onFiber(
 				[&] {
 					result = renderer.frame(FrameTarget { .key = key_, .extent = extentOf(size_), .slot = 0uL }, features, Settings {}, frame_, SwitchState {}, ImportMap {});
@@ -701,6 +703,7 @@ namespace hg::test::gpu {
 		const auto render = [&](const u64 key_, const Settings settings_, const u64 frame_) {
 			std::atomic<u32> done { 0uL };
 			FrameResult result {};
+			device()->graphicsQueue()->extract();
 			onFiber(
 				[&] {
 					result = renderer.frame(FrameTarget { .key = key_, .extent = extentOf(64uL), .slot = 0uL }, features, settings_, frame_, SwitchState {}, ImportMap {});
@@ -744,6 +747,7 @@ namespace hg::test::gpu {
 
 		// release refuses while a frame of the target runs: its slot is still in flight, so the frame waits in `retire`
 		std::atomic<u32> running { 0uL };
+		device()->graphicsQueue()->extract();
 		onFiber([&] { (void)renderer.frame(FrameTarget { .key = 3uLL, .extent = extentOf(64uL), .slot = 0uL }, features, second, frame++, SwitchState {}, ImportMap {}); ++running; });
 		// the frame parks in `retire` on the gated value, so once it counts as running it stays running
 		// shortcut: predicate spins on non-atomic state stay hand-rolled, `eventually` only counts atomics; generalise when a third caller appears
@@ -780,6 +784,92 @@ namespace hg::test::gpu {
 		}
 
 		EXPECT_EQ(renderer.persistentLive(), drained - 1uLL);
+	}
+
+	TEST_F(GraphRendererGpu, ReplacedPersistentFreedAfterValueCompletes) {
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+		const Settings first { .hash = 1uLL };
+		const Settings second { .hash = 2uLL };
+
+		declared = 0uL;
+		lutBytes = 256uLL;
+		renderer.prewarm(features, first);
+		EXPECT_TRUE(eventually(declared, 2uL));
+		lutBytes = 512uLL;
+		renderer.prewarm(features, second);
+		EXPECT_TRUE(eventually(declared, 4uL));
+
+		const auto render = [&](const Settings settings_, const u64 frame_) {
+			std::atomic<u32> done { 0uL };
+			FrameResult result {};
+			device()->graphicsQueue()->extract();
+			onFiber([&] { result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, settings_, frame_, SwitchState {}, ImportMap {}); ++done; });
+			EXPECT_TRUE(eventually(done, 1uL));
+			return result;
+		};
+
+		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+		u64 frame = 0uLL;
+		while (not render(first, frame++).rendered && std::chrono::steady_clock::now() < deadline) {}
+
+		const auto retire = device()->graphicsQueue()->retire();
+		std::atomic<u64> tagSeen { 0uLL };
+		std::atomic<u64> completedSeen { 0uLL };
+		retire->observe([&](const u64 tag_, const u64 completed_) { tagSeen = tag_; completedSeen = completed_; });
+
+		const auto live = renderer.persistentLive();
+		const auto swapped = render(second, frame++);
+		ASSERT_TRUE(swapped.rendered);
+		// the new `lut` is allocated, the old one waits in the retire queue
+		EXPECT_EQ(renderer.persistentLive(), live + 1uLL);
+
+		device()->graphicsQueue()->vkQueue().waitIdle();
+		device()->graphicsQueue()->extract();
+		EXPECT_EQ(renderer.persistentLive(), live);
+		EXPECT_GE(tagSeen.load(), swapped.value);
+		EXPECT_GE(completedSeen.load(), tagSeen.load());
+		retire->observe({});
+	}
+
+	TEST_F(GraphRendererGpu, DestroyedRendererDrainsOnlyItsEntries) {
+		const Settings first { .hash = 1uLL };
+		const Settings second { .hash = 2uLL };
+		auto a = make_uptr<GraphRenderer>(Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source);
+		auto b = make_uptr<GraphRenderer>(Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source);
+
+		declared = 0uL;
+		// the compile reads `lutBytes` asynchronously, so each prewarm finishes before the next changes it
+		u32 expected = 0uL;
+		for (auto* renderer : { a.get(), b.get() }) {
+			lutBytes = 256uLL;
+			renderer->prewarm(features, first);
+			EXPECT_TRUE(eventually(declared, expected += 2uL));
+			lutBytes = 512uLL;
+			renderer->prewarm(features, second);
+			EXPECT_TRUE(eventually(declared, expected += 2uL));
+		}
+
+		const auto retire = device()->graphicsQueue()->retire();
+		const auto pending = [&] { return retire->deferred() - retire->ran(); };
+		const auto base = pending();
+
+		const auto replace = [&](ref<GraphRenderer> renderer_) {
+			u64 frame = 0uLL;
+			for (const auto& settings : { first, second }) {
+				const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+				for (auto rendered = false; not rendered && std::chrono::steady_clock::now() < deadline;) {
+					std::atomic<u32> done { 0uL };
+					onFiber([&] { rendered = renderer_.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, settings, frame++, SwitchState {}, ImportMap {}).rendered; ++done; });
+					EXPECT_TRUE(eventually(done, 1uL));
+				}
+			}
+		};
+		replace(*a);
+		replace(*b);
+
+		EXPECT_EQ(pending() - base, 2uLL);
+		a.reset();
+		EXPECT_EQ(pending() - base, 1uLL);
 	}
 
 	TEST_F(GraphRendererGpu, MissingPipelineSkipsPass) {
@@ -1108,6 +1198,7 @@ namespace hg::test::gpu {
 			imports.emplace("trig", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { a.buffer.buffer }, .size = 256uLL }, identity_ });
 			std::atomic<u32> done { 0uL };
 			FrameResult result {};
+			device()->graphicsQueue()->extract();
 			onFiber([&] { result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, number++, SwitchState {}, imports); ++done; });
 			EXPECT_TRUE(eventually(done, 1uL));
 			return result;
@@ -1739,5 +1830,28 @@ namespace hg::test::gpu {
 		EXPECT_FALSE(retried);
 		EXPECT_EQ(raw->calls.load(), 0uL);
 		EXPECT_EQ(chain->presents, 0uL);
+	}
+
+	TEST_F(GraphRendererGpu, TwoRenderersShareQueueTimeline) {
+		GraphRenderer a { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+		GraphRenderer b { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+		EXPECT_EQ(a.timeline(), b.timeline());
+
+		std::vector<FrameResult> framesA {};
+		std::vector<FrameResult> framesB {};
+		ASSERT_TRUE(pump(a, 64uL, Settings {}, framesA, [](const auto& r_) { return r_.rendered; }));
+		ASSERT_TRUE(pump(b, 64uL, Settings {}, framesB, [](const auto& r_) { return r_.rendered; }));
+
+		std::vector<u64> values { framesA.back().value, framesB.back().value };
+		const FrameSync sync {};
+		for (auto i = 0uz; i < 4uz; ++i) {
+			const auto result = once(i % 2uz == 0uz ? a : b, sync, framesA.size() + framesB.size() + i);
+			ASSERT_TRUE(result.rendered);
+			values.push_back(result.value);
+		}
+
+		for (auto i = 1uz; i < values.size(); ++i) {
+			EXPECT_GT(values[i], values[i - 1uz]);
+		}
 	}
 }

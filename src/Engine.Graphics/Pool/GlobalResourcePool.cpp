@@ -10,6 +10,11 @@ import Engine.Asserts;
 using namespace hg::engine::graphics::pool;
 using namespace hg;
 
+namespace {
+	hg::concurrent::SpinMutex registryLock {};
+	Vector<ptr<hg::engine::graphics::pool::GlobalResourcePool>> registry {};
+}
+
 GlobalResourcePool::GlobalResourcePool(cref<sptr<Device>> device_) :
 	_device(device_),
 	_globalVertexBuffer(device_),
@@ -20,7 +25,14 @@ GlobalResourcePool::GlobalResourcePool(cref<sptr<Device>> device_) :
 	_atlasMaxSpatialExtent({ 0uL }),
 	_atlasMinSpatialExtent({ 0uL }) {}
 
-GlobalResourcePool::~GlobalResourcePool() = default;
+GlobalResourcePool::~GlobalResourcePool() {
+	{
+		concurrent::SpinLock guard { registryLock };
+		std::erase(registry, this);
+	}
+	// Views do not own their atlas: each must be destroyed before the pool frees the atlases here.
+	// shortcut: no assert on liveViews() == 0, the default textures (#352) leak their views past teardown; assert once #352 is fixed
+}
 
 void GlobalResourcePool::setup() {
 
@@ -43,9 +55,21 @@ void GlobalResourcePool::setup() {
 		| vk::BufferUsageFlagBits::eTransferSrc
 		| vk::BufferUsageFlagBits::eTransferDst;
 	_globalIndexBuffer.setup(preAllocatedIndexSize);
+
+	/**/
+
+	{
+		concurrent::SpinLock guard { registryLock };
+		registry.push_back(this);
+	}
 }
 
 void GlobalResourcePool::destroy() {
+
+	{
+		concurrent::SpinLock guard { registryLock };
+		std::erase(registry, this);
+	}
 
 	/**
 	 * Release unique pointers to virtual buffers for vertices
@@ -316,26 +340,30 @@ uptr<engine::graphics::SparseTextureView> GlobalResourcePool::allocateSparseText
 	 * Try find a suitable texture atlas
 	 */
 	ptr<SparseTexture> atlas { nullptr };
+	uptr<SparseTextureView> view {};
 
-	for (const auto& candidate : _textureAtlas) {
+	{
+		concurrent::SpinLock atlasGuard { _atlasLock };
+		for (const auto& candidate : _textureAtlas) {
 
-		const auto hasMip { candidate->mipLevels() > 1uL };
-		const auto isFormat { candidate->format() == allocation_.format };
-		const auto isExtent {
-			hasMip ?
-			(allocation_.extent.x <= candidate->width() && allocation_.extent.y <= candidate->height()) :
-			(allocation_.extent.x == candidate->width() && allocation_.extent.y == candidate->height())
-		};
+			const auto hasMip { candidate->mipLevels() > 1uL };
+			const auto isFormat { candidate->format() == allocation_.format };
+			const auto isExtent {
+				hasMip ?
+				(allocation_.extent.x <= candidate->width() && allocation_.extent.y <= candidate->height()) :
+				(allocation_.extent.x == candidate->width() && allocation_.extent.y == candidate->height())
+			};
 
-		if (isFormat && isExtent) {
-			atlas = candidate.get();
+			if (isFormat && isExtent) {
+				atlas = candidate.get();
+			}
 		}
 	}
 
 	/**
 	 *
 	 */
-	// TODO:
+	// TODO: reuse needs the view made under the same _atlasLock hold as the pick (a release in between would free the atlas)
 	atlas = nullptr;
 	if (atlas == nullptr) {
 
@@ -354,19 +382,20 @@ uptr<engine::graphics::SparseTextureView> GlobalResourcePool::allocateSparseText
 				allocation_.mipLevels,
 				payloadType,
 				vk::ImageAspectFlagBits::eColor,
-				vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst,
+				vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst | _extraImageUsage,
 				vk::MemoryPropertyFlagBits::eDeviceLocal,
 				vk::SharingMode::eExclusive
 			}
 		);
 
 		auto uatlas { std::unique_ptr<SparseTexture>(atlas) };
+		concurrent::SpinLock atlasGuard { _atlasLock };
 		_textureAtlas.push_back(std::move(uatlas));
+		// Pinned before the unlock: a release of a stale pointer to the same address must see a live view.
+		view = atlas->makeView({ 0uL, layers - 1uL }, allocation_.mipLevels);
 	}
 
 	/**/
-
-	auto view = atlas->makeView({ 0uL, layers - 1uL }, allocation_.mipLevels);
 
 	// Attention: This is just a workaround to prevent unfitting view bindings. We need to checkout a better solution...
 	if (allocation_.type == TextureType::e2d && atlas->type() == TextureType::e2dArray) {
@@ -374,4 +403,62 @@ uptr<engine::graphics::SparseTextureView> GlobalResourcePool::allocateSparseText
 	}
 
 	return view;
+}
+
+void GlobalResourcePool::releaseVertexBuffer(mref<uptr<SparseBufferView>> view_) {
+	_globalVertexBuffer.release(std::move(view_));
+}
+
+void GlobalResourcePool::releaseIndexBuffer(mref<uptr<SparseBufferView>> view_) {
+	_globalIndexBuffer.release(std::move(view_));
+}
+
+uptr<engine::graphics::SparseTexture> GlobalResourcePool::releaseSparseTexture(nmpt<const SparseTexture> atlas_) {
+	uptr<SparseTexture> released {};
+	{
+		concurrent::SpinLock guard { _atlasLock };
+		const auto it = std::ranges::find_if(_textureAtlas, [&](const auto& entry_) { return entry_.get() == atlas_.get(); });
+		// Narrower views of the same atlas may outlive the freed one (texture streaming).
+		if (it != _textureAtlas.end() && (*it)->liveViews() == 0uL) {
+			released = std::move(*it);
+			_textureAtlas.erase(it);
+		}
+	}
+	// destroyed by the caller, outside the lock
+	return released;
+}
+
+u64 GlobalResourcePool::liveSparseTextures() const {
+	concurrent::SpinLock guard { _atlasLock };
+	return _textureAtlas.size();
+}
+
+void GlobalResourcePool::releaseOwnedBuffer(mref<uptr<SparseBufferView>> view_) {
+	if (view_ == nullptr) {
+		return;
+	}
+
+	concurrent::SpinLock guard { registryLock };
+	for (auto* const pool : registry) {
+		if (pool->_globalVertexBuffer.owns(*view_)) {
+			return pool->releaseVertexBuffer(std::move(view_));
+		}
+		if (pool->_globalIndexBuffer.owns(*view_)) {
+			return pool->releaseIndexBuffer(std::move(view_));
+		}
+	}
+}
+
+void GlobalResourcePool::releaseOwnedTexture(nmpt<const SparseTexture> atlas_) {
+	uptr<SparseTexture> released {};
+	{
+		concurrent::SpinLock guard { registryLock };
+		for (auto* const pool : registry) {
+			if (auto owned = pool->releaseSparseTexture(atlas_); owned != nullptr) {
+				released = std::move(owned);
+				break;
+			}
+		}
+	}
+	// the image and memory are freed outside the registry lock
 }

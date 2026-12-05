@@ -423,6 +423,7 @@ uptr<SparseTextureView> SparseTexture::makeView(math::uivec2 layers_, math::uive
 		)
 	};
 
+	++_liveViews;
 	return std::unique_ptr<SparseTextureView>(view);
 }
 
@@ -608,12 +609,13 @@ void SparseTexture::enqueueBindingSync(const ptr<CommandQueue> queue_) {
 
 	auto fence { queue_->device()->vkDevice().createFence(vk::FenceCreateInfo {}) };
 
-	#ifdef _DEBUG
-	auto res { queue_->vkQueue().bindSparse(1, &bsi, fence) };
+	// Vulkan external sync: the queue must not be used concurrently; the fence wait stays outside.
+	vk::Result res {};
+	{
+		concurrent::SpinLock submitGuard { queue_->submitMutex() };
+		res = queue_->vkQueue().bindSparse(1, &bsi, fence);
+	}
 	assert(res == vk::Result::eSuccess);
-	#else
-	[[maybe_unused]] auto res { queue_->vkQueue().bindSparse(1, &bsi, fence) };
-	#endif
 
 	res = queue_->device()->vkDevice().waitForFences(1uL, &fence, VK_TRUE, UINT64_MAX);
 	queue_->device()->vkDevice().destroyFence(fence);

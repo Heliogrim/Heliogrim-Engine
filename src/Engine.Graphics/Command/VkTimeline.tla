@@ -1,5 +1,5 @@
 ------------------------------ MODULE VkTimeline ------------------------------
-(* Model of src/Engine.Driver.Vulkan/VkTimeline.cpp: one GPU advancing the
+(* Model of src/Engine.Graphics/Command/VkTimeline.cpp: one GPU advancing the
    timeline counter, the completer thread (complete()), N waiters calling
    waitable(v).wait(), and the owner running shutdown() then the destructor.
    lock is the SpinMutex _lock; sig is the Signal map; wake/wakeTarget model
@@ -367,7 +367,7 @@ completer == CAcq \/ CSet \/ CEval \/ CWait \/ CTry \/ CFail \/ CFailSet
 
 WAcq(self) == /\ pc[self] = "WAcq"
               /\ Assert(~destroyed, 
-                        "Failure of assertion at line 146, column 5.")
+                        "Failure of assertion at line 148, column 5.")
               /\ want' = want + 1
               /\ pc' = [pc EXCEPT ![self] = "WLock"]
               /\ UNCHANGED << counter, lock, sig, completed, waitingFor, wake, 
@@ -421,7 +421,7 @@ WReg(self) == /\ pc[self] = "WReg"
 
 WWait(self) == /\ pc[self] = "WWait"
                /\ Assert(~destroyed, 
-                         "Failure of assertion at line 183, column 5.")
+                         "Failure of assertion at line 185, column 5.")
                /\ reached[self] \/ sig[myv[self]] = "Set"
                /\ pc' = [pc EXCEPT ![self] = "Done"]
                /\ UNCHANGED << counter, lock, sig, completed, waitingFor, want, 

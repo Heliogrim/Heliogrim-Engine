@@ -62,9 +62,13 @@ MaterialTransformer::response_type::type MaterialTransformer::operator()(
 	material::MaterialFactory factory {};
 	auto fmat = factory.buildMaterial(clone(protoGuard->instance));
 
-	using derived_type = ::hg::engine::resource::UniqueResource<MaterialResource::value_type>;
+	using derived_type = ::hg::engine::resource::CopyOnWriteResource<MaterialResource::value_type>;
 	auto result = make_smr<MaterialResource, derived_type>(
-		new derived_type(fmat.release())
+		new derived_type(
+			_pool->device()->graphicsQueue()->retire(),
+			fmat.release(),
+			[](ptr<MaterialResource::value_type> value_) { delete value_; }
+		)
 	);
 
 	auto materialGuard = result->acquire(resource::ResourceUsageFlag::eAll);
