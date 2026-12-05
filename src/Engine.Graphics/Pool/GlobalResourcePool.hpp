@@ -79,6 +79,7 @@ namespace hg::engine::graphics::pool {
 		math::uivec2 _atlasMinSpatialExtent;
 
 		Vector<uptr<SparseTexture>> _textureAtlas;
+		mutable concurrent::SpinMutex _atlasLock {};
 
 		/**
 		 * Test/tool hook: OR'ed into the atlas usage. Production leaves it empty
@@ -103,5 +104,24 @@ namespace hg::engine::graphics::pool {
 		[[nodiscard]] _Success_(return != nullptr) uptr<SparseTextureView> allocateSparseTexture(
 			_In_ mref<SparseTextureAllocation> allocation_
 		);
+
+	public:
+		void releaseVertexBuffer(mref<uptr<SparseBufferView>> view_);
+
+		void releaseIndexBuffer(mref<uptr<SparseBufferView>> view_);
+
+		/** @returns the atlas when it was released (no live views); the caller destroys it, outside any pool lock. */
+		[[nodiscard]] uptr<SparseTexture> releaseSparseTexture(nmpt<const SparseTexture> atlas_);
+
+		[[nodiscard]] u64 liveSparseTextures() const;
+
+	public:
+		/**
+		 * Free functions have no capture and tests own private pools: find the owning pool from the freed object.
+		 * Released into nothing (leaked range, view just deleted) when no live pool owns it.
+		 */
+		static void releaseOwnedBuffer(mref<uptr<SparseBufferView>> view_);
+
+		static void releaseOwnedTexture(nmpt<const SparseTexture> atlas_);
 	};
 }
