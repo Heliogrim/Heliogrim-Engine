@@ -56,7 +56,7 @@ namespace StorageModule {
 			GuidGenerate(packGuid);
 			_packGuid = packGuid;
 
-			auto memStore = _registry.insert(MemoryStorageDescriptor { MemoryUrl { clone(memGuid) }, 4096uLL, MemoryProperty::eUndefined });
+			auto memStore = _registry.insert(MemoryStorageDescriptor { MemoryUrl { clone(memGuid) }, 32768uLL, MemoryProperty::eUndefined });
 			ASSERT_NE(memStore, nullptr);
 			_mem = memStore.get();
 			_pack = _registry.insert(
@@ -131,7 +131,7 @@ namespace StorageModule {
 
 		/* Standalone memory storage; nothing refers to it, so it can be removed. */
 		[[nodiscard]] Arci<IStorage> makeMemory(cref<Guid> guid_) {
-			return _registry.insert(MemoryStorageDescriptor { MemoryUrl { clone(guid_) }, 4096uLL, MemoryProperty::eUndefined });
+			return _registry.insert(MemoryStorageDescriptor { MemoryUrl { clone(guid_) }, 32768uLL, MemoryProperty::eUndefined });
 		}
 
 		[[nodiscard]] static Guid freshGuid() {

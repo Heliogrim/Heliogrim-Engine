@@ -2,6 +2,8 @@
 
 #include <Engine.Common/Sal.hpp>
 
+#include "PackageError.hpp"
+
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 import Engine.IO.Dispatcher;
@@ -14,7 +16,10 @@ namespace hg::engine::storage::package {
 	struct CommitStats {
 		u64 oldSize;
 		u64 newSize;
+		// Bytes of write I/O issued, including the slot reserve; not the file size.
 		u64 written;
+		// Set by the append path; false on every replace.
+		bool appended;
 	};
 
 	/**
@@ -32,5 +37,21 @@ namespace hg::engine::storage::package {
 	[[nodiscard]] Result<void, io::CommitError> commit_package_changes(
 		_Inout_ ref<resource::ReadWritePackage> package_,
 		_Out_opt_ ptr<CommitStats> stats_ = nullptr
+	);
+
+	/**
+	 * Rewrites the package to exactly its live bytes (replace path), even without pending changes; same failure contract as `commit_package_changes`.
+	 */
+	[[nodiscard]] Result<void, io::CommitError> compact_package(
+		_Inout_ ref<resource::ReadWritePackage> package_,
+		_Out_opt_ ptr<CommitStats> stats_ = nullptr
+	);
+
+	/**
+	 * Reads every archive's crc range once; the first mismatch is `eChecksum` at the entry's index offset. v1 packages carry no archive crcs and pass.
+	 */
+	[[nodiscard]] Result<void, PackageError> verify_package_archives(
+		_In_ ref<const resource::Blob> blob_,
+		_In_ ref<const resource::ReadonlyPackageLinker> linker_
 	);
 }
