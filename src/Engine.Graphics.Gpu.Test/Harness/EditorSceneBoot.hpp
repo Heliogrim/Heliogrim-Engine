@@ -137,6 +137,9 @@ namespace hg::test::gpu {
 			if (_pool && _cacheCtrl && _resources) {
 				graphics::loader::unregister_importer(_resources->importer(), graphics);
 				graphics::loader::unregister_loader(_resources->loader(), graphics, *_cacheCtrl, *_pool);
+				// Retired values destroy Vulkan objects: free them while the device is alive and before the loader chain goes
+				device()->vkDevice().waitIdle();
+				device()->graphicsQueue()->retire()->drain();
 				_pool->destroy();
 			}
 			_pool.reset();

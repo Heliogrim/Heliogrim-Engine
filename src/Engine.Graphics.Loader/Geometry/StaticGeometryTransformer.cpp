@@ -330,9 +330,13 @@ static smr<StaticGeometryResource> loadWithAssimp(
 
 	/**/
 
-	using derived_type = ::hg::engine::resource::UniqueResource<StaticGeometryResource::value_type>;
+	using derived_type = ::hg::engine::resource::CopyOnWriteResource<StaticGeometryResource::value_type>;
 	auto dst = make_smr<StaticGeometryResource, derived_type>(
-		new derived_type(std::move(vertexBuffer), std::move(indexBuffer))
+		new derived_type(
+			pool_->device()->graphicsQueue()->retire(),
+			new StaticGeometryResource::value_type(std::move(vertexBuffer), std::move(indexBuffer)),
+			[](ptr<StaticGeometryResource::value_type> value_) { delete value_; }
+		)
 	);
 	dst->setAssociation(request_);
 

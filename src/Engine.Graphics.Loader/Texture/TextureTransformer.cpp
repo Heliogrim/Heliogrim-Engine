@@ -40,11 +40,7 @@ smr<TextureResource> TextureTransformer::transpose(
 
 	/**/
 
-	using derived_type = resource::UniqueResource<TextureResource::value_type>;
-
-	auto dst = make_smr<TextureResource, derived_type>(
-		new derived_type(mpt<TextureLikeObject>(view.release()))
-	);
+	auto dst = make_cow_texture_resource(_pool->device()->graphicsQueue()->retire(), view.release());
 	dst->setAssociation(asset);
 
 	/**/
