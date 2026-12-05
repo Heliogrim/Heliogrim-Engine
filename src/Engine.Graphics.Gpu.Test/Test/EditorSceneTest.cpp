@@ -139,7 +139,7 @@ TEST_F(EditorSceneBoot, RendersDefaultScene) {
 	{
 		const ShaderReader reader { readShader };
 		FlatImage target { device(), { 0.F, 0.F, 0.F, 0.F }, vk::Format::eB8G8R8A8Unorm, sceneSide };
-		const auto src = make_sptr<SceneViewSource>(device(), make_sptr<ReflowCapture>(device()));
+		const auto src = make_sptr<SceneViewSource>(device());
 		ImportMap imports {};
 		imports.emplace("target", ImportedResource { target.resource, contentSerial() });
 		imports["target"].resource.views = target.views.get();

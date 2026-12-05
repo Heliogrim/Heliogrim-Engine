@@ -80,7 +80,7 @@ void ForwardMaterialPass::record(ref<PassContext> context_) {
 		}
 
 		for (auto i = 0uz; i < _textures->views.size(); ++i) {
-			const auto view = _textures->views[i] != 0uLL ? _textures->views[i] : _textures->fallback;
+			const auto view = _textures->views[i] != 0uLL ? _textures->views[i] : _textures->fallbacks[i];
 			if (view != 0uLL) {
 				commands.bindMaterialImage(materialImageIds[i], view);
 			}

@@ -15,6 +15,8 @@ namespace hg::engine::graphics::scene {
 }
 
 namespace hg::engine::render::graph {
+	class FallbackImage;
+
 	/** One run of UI triangles under one scissor and one image; `imageView` 0 samples `UiInputs::defaultImage`. */
 	struct UiDraw {
 		u32 firstIndex = 0uL;
@@ -83,11 +85,9 @@ namespace hg::engine::render::graph {
 			u32 next = 0uL;
 		};
 
-		struct WhiteImage;
-
 	private:
 		sptr<graphics::Device> _device;
-		uptr<WhiteImage> _white;
+		uptr<FallbackImage> _white;
 		/* ring buffers get their own device memory: pooled suballocations share one, which cannot be mapped twice */
 		uptr<graphics::memory::VkAllocator> _dedicated;
 		DenseMap<u64, uptr<Ring>> _rings;
