@@ -34,6 +34,7 @@ void SceneResourcePool::setup() {
 			vk::BufferUsageFlagBits::eUniformBuffer
 		}
 	);
+	sceneLightInfoBuffer.stamp();
 	lightSourcePool.setup(32uL);
 
 	sceneShadowInfo = { 0uL };

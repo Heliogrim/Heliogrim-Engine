@@ -82,6 +82,7 @@ namespace hg::engine::graphics {
 			buffer->updateBindingData();
 			buffer->enqueueBindingSync(_device->graphicsQueue());
 
+			buffer->stamp();
 			_buffer = std::move(buffer);
 		}
 
@@ -224,6 +225,7 @@ namespace hg::engine::graphics {
 
 			/**/
 
+			buffer->stamp();
 			_buffer = std::move(buffer);
 		}
 

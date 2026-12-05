@@ -38,6 +38,7 @@ SparseBuffer::SparseBuffer(
 	_changed(false) {}
 
 SparseBuffer::SparseBuffer(mref<this_type> other_) noexcept :
+	InheritMeta(std::move(other_)),
 	_bufferSize(std::exchange(other_._bufferSize, 0uLL)),
 	_memory(std::move(other_._memory)),
 	_pages(std::move(other_._pages)),
@@ -63,6 +64,7 @@ ref<SparseBuffer::this_type> SparseBuffer::operator=(mref<this_type> other_) noe
 		_vkBufferUsageFlags = std::exchange(other_._vkBufferUsageFlags, _vkBufferUsageFlags);
 		_changed = std::exchange(other_._changed, _changed);
 		_bindings = std::exchange(other_._bindings, _bindings);
+		swapGeneration(other_);
 	}
 
 	return *this;

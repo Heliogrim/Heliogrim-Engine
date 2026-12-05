@@ -516,6 +516,79 @@ namespace hg::test::gpu {
 		EXPECT_TRUE(validation().messages().empty());
 	}
 
+	/** The import identity is the sky's content serial: a swap changes it and reruns the `eOnChange` prefilter once, a frame without a swap does not. */
+	TEST_F(IblGpu, PrefilterRerunsOnceWhenTheIdentityChanges) {
+		const ShaderReader reader { readShader };
+		std::atomic<u32> prefilter { 0uL };
+		BlockRegistry local {};
+		ASSERT_TRUE(
+			local.add(
+				make_uptr<BrdfIblBlock>(
+					makeBrdfLutEffect(reader),
+					BrdfLutPass::OnRecord {},
+					makeBrdfPrefilterEffect(reader),
+					makeBrdfIrradianceEffect(reader),
+					[&prefilter] { ++prefilter; },
+					BrdfCubePass::OnRecord {},
+					SkyShape { vk::Format::eR16G16B16A16Sfloat, 1uL, 1uL }
+				)
+			).has_value()
+		);
+
+		GraphRenderer renderer { makeSceneShape(), local, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+		const SkyCube skyA { device(), { 0.2F, 0.4F, 0.6F, 1.F } };
+		const SkyCube skyB { device(), { 0.6F, 0.4F, 0.2F, 1.F } };
+		const auto frameOf = [&](const ImportedResource& sky_, const u64 frame_) {
+			const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+			while (std::chrono::steady_clock::now() < deadline) {
+				std::atomic<u32> done { 0uL };
+				FrameResult result {};
+				onFiber(
+					[&] {
+						ImportMap imports;
+						imports.emplace("skyEnvironment", sky_);
+						result = renderer.frame(
+							FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame_, SwitchState {}, std::move(imports)
+						);
+						++done;
+					}
+				);
+
+				if (not eventually(done, 1uL)) {
+					return false;
+				}
+
+				if (result.rendered && result.skipped == 0uL) {
+					return true;
+				}
+
+				if (cache->counters().failures > 0uLL) {
+					return false;
+				}
+
+				std::this_thread::yield();
+			}
+
+			return false;
+		};
+
+		const auto before = ImportedResource { skyA.resource, 11uLL };
+		const auto swapped = ImportedResource { skyB.resource, 12uLL };
+		ASSERT_TRUE(frameOf(before, 0uLL));
+		device()->vkDevice().waitIdle();
+		const auto first = prefilter.load();
+		ASSERT_TRUE(frameOf(before, 1uLL));
+		device()->vkDevice().waitIdle();
+		EXPECT_EQ(prefilter.load(), first);
+		ASSERT_TRUE(frameOf(swapped, 2uLL));
+		device()->vkDevice().waitIdle();
+		EXPECT_EQ(prefilter.load(), first + 1uL);
+		ASSERT_TRUE(frameOf(swapped, 3uLL));
+		device()->vkDevice().waitIdle();
+		EXPECT_EQ(prefilter.load(), first + 1uL);
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
 	TEST_F(IblGpu, MismatchedSkyImportThrows) {
 		const ShaderReader reader { readShader };
 		const auto prefilterEffect = makeBrdfPrefilterEffect(reader);

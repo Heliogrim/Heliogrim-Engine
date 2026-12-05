@@ -86,6 +86,7 @@ namespace hg::engine::resource {
 				old = this->exchangeValue(_staged);
 				_staged = nullptr;
 				++_version;
+				this->drawSerial(); // the serial is the import identity, a publish must move it
 			}
 			_lck.unlock();
 

@@ -23,6 +23,7 @@ namespace hg::engine::graphics {
 		constexpr Buffer() noexcept = default;
 
 		Buffer(mref<this_type> other_) noexcept :
+			InheritMeta(std::move(other_)),
 			memory(std::exchange(other_.memory, nullptr)),
 			buffer(std::exchange(other_.buffer, nullptr)),
 			device(other_.device),
@@ -39,6 +40,7 @@ namespace hg::engine::graphics {
 				device = other_.device;
 				size = other_.size;
 				usageFlags = other_.usageFlags;
+				BufferObject::operator=(std::move(other_));
 			}
 			return *this;
 		}
