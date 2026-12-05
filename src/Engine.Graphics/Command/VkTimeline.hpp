@@ -86,6 +86,16 @@ namespace hg::driver::vk {
 		[[nodiscard]] u64 signal() noexcept;
 
 		/**
+		 * @returns The highest value signal() handed out, 0 if none.
+		 */
+		[[nodiscard]] u64 reserved() const noexcept;
+
+		/**
+		 * @returns The counter the GPU reached; 0 when the read fails (conservative).
+		 */
+		[[nodiscard]] u64 completed() const;
+
+		/**
 		 * @details Reads the counter under the lock and sets every pending Signal it reached, so a reached `value_`
 		 *	returns set without waiting on the completer.
 		 * @returns The Signal set once the counter reaches `value_`; the caller's share keeps it alive.

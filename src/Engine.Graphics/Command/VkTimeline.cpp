@@ -65,6 +65,19 @@ u64 VkTimeline::signal() noexcept {
 	return _next.fetch_add(1uLL, std::memory_order::relaxed) + 1uLL;
 }
 
+u64 VkTimeline::reserved() const noexcept {
+	return _next.load(std::memory_order::relaxed);
+}
+
+u64 VkTimeline::completed() const {
+	try {
+		return ::vk::Device { _device }.getSemaphoreCounterValue(_timeline);
+	} catch (const std::exception&) {
+		// Conservative: nothing counts as complete when the counter cannot be read.
+		return 0uLL;
+	}
+}
+
 sptr<engine::scheduler::Signal> VkTimeline::waitable(const u64 value_) {
 	auto guard = ContendedLock { _lock, _contenders };
 
