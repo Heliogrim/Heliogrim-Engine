@@ -788,4 +788,11 @@ namespace Commit {
 		EXPECT_EQ(describe(kept).find("durability is unconfirmed"), String::npos);
 		EXPECT_NE(engine::diag::render(toDiagnostic(replaced, "p.hgpk")).find("durability is unconfirmed"), String::npos);
 	}
+
+	TEST(PackageDiagnostic, RefusedRendersSer0013) {
+		const engine::io::CommitError refused { .kind = Kind::eRefused, .path = "p.hgpk" };
+		const auto text = engine::diag::render(toDiagnostic(refused, "p.hgpk"));
+		EXPECT_NE(text.find("SER0013"), String::npos);
+		EXPECT_EQ(text.find("STO0004"), String::npos);
+	}
 }
