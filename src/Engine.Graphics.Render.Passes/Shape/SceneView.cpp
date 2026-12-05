@@ -35,15 +35,14 @@ using namespace std::string_view_literals;
 namespace {
 	constexpr auto viewportColorFormat = vk::Format::eR16G16B16A16Sfloat;
 
-	/** The image a material texture parameter resolves to, dense or sparse, with the identity of its resource: address and publish count. */
+	/** The image a material texture parameter resolves to, dense or sparse, with the content serial of its resource. */
 	struct MaterialTexture {
 		vk::Image image;
 		VkImageView view;
 		engine::graphics::TextureFormat format;
 		u32 edge;
 		u32 mips;
-		const void* source;
-		u64 version;
+		u64 serial;
 	};
 
 	/** The texture in parameter `slot_`, which the shaders read as `mat-static-<slot_>`; empty when unset or not an image view. */
@@ -77,19 +76,6 @@ nmpt<const SkyShape> SceneViewSource::skyShape() const noexcept {
 
 nmpt<const MaterialTextures> SceneViewSource::textures() const noexcept {
 	return &_textures;
-}
-
-u64 SceneViewSource::serial(const u64 targetKey_, const StringView name_, const u64 handle_, const u64 version_, const u64 extra_) {
-	// shortcut: pool buffers key on the handle alone (no publish count), a recycled handle is missed; give pool buffers a content serial once they have one
-	auto& [handle, version, extra, serial] = _serials[targetKey_][name_];
-	if (serial == 0uLL || handle != handle_ || version != version_ || extra != extra_) {
-		handle = handle_;
-		extra = extra_;
-		version = version_;
-		++serial;
-	}
-
-	return serial;
 }
 
 void SceneViewSource::fill(
@@ -207,7 +193,7 @@ void SceneViewSource::fill(
 					"skyEnvironment",
 					ImportedResource {
 						DeviceResource { .image = image, .buffer = vk::Buffer {}, .views = views.get(), .size = 0uLL },
-						serial(targetKey_, "skyEnvironment", reinterpret_cast<u64>(texture->source), texture->version, reinterpret_cast<u64>(static_cast<VkImage>(image)))
+						texture->serial
 					}
 				);
 			}
@@ -220,24 +206,24 @@ void SceneViewSource::fill(
 		return;
 	}
 
-	// serial bumps when the pool reallocates its buffer, so the renderer re-imports only then
-	const auto buffer = [this, targetKey_](const StringView name_, const vk::Buffer buffer_, const u64 size_) {
+	// the pool view's generation is redrawn when it reallocates its buffer, so the renderer re-imports only then
+	const auto buffer = [](const vk::Buffer buffer_, const u64 size_, const u64 generation_) {
 		return ImportedResource {
 			DeviceResource { .image = vk::Image {}, .buffer = buffer_, .size = size_ },
-			serial(targetKey_, name_, reinterpret_cast<u64>(static_cast<VkBuffer>(buffer_)))
+			generation_
 		};
 	};
 
 	const auto instancePool = pool->staticInstancePool.getPoolView();
 	const auto lightPool = pool->lightSourcePool.getPoolView();
 	const auto shadowPool = pool->shadowSourcePool.getPoolView();
-	frame.imports.emplace("sceneInstances", buffer("sceneInstances", instancePool->vkBuffer(), instancePool->size()));
-	frame.imports.emplace("sceneLights", buffer("sceneLights", lightPool->vkBuffer(), lightPool->size()));
+	frame.imports.emplace("sceneInstances", buffer(instancePool->vkBuffer(), instancePool->size(), instancePool->generation()));
+	frame.imports.emplace("sceneLights", buffer(lightPool->vkBuffer(), lightPool->size(), lightPool->generation()));
 	frame.imports.emplace(
 		"sceneLightInfo",
-		buffer("sceneLightInfo", pool->sceneLightInfoBuffer.buffer, pool->sceneLightInfoBuffer.size)
+		buffer(pool->sceneLightInfoBuffer.buffer, pool->sceneLightInfoBuffer.size, pool->sceneLightInfoBuffer.generation())
 	);
-	frame.imports.emplace("sceneShadows", buffer("sceneShadows", shadowPool->buffer, shadowPool->size));
+	frame.imports.emplace("sceneShadows", buffer(shadowPool->buffer, shadowPool->size, shadowPool->generation()));
 
 	/* The sun's cascades, as the shadow pass computes them. */
 	if (sun != nullptr) {
@@ -291,7 +277,6 @@ void SceneViewSource::fill(const u64 targetKey_, mref<SceneViewFrame> frame_, re
 
 void SceneViewSource::release(const u64 targetKey_) {
 	_imported.erase(targetKey_);
-	_serials.erase(targetKey_);
 	_skyViews.erase(targetKey_);
 }
 
@@ -395,10 +380,6 @@ namespace {
 			return None;
 		}
 
-		// shortcut: a texture that is not copy-on-write reports version 0, so its sky serial follows the address alone; every loader creates copy-on-write textures
-		const auto* const cow = dynamic_cast<const engine::resource::CopyOnWriteResource<engine::graphics::TextureResource::value_type>*>(texture.get());
-		const auto version = cow != nullptr ? cow->version() : 0uLL;
-
 		// the view is a lazily built cache on the texture, not its content
 		const auto view = std::bit_cast<VkImageView>(
 			viewOf(
@@ -409,6 +390,6 @@ namespace {
 			return None;
 		}
 
-		return Some(MaterialTexture { image, view, format, static_cast<u32>(edge), static_cast<u32>(mips), texture.get(), version });
+		return Some(MaterialTexture { image, view, format, static_cast<u32>(edge), static_cast<u32>(mips), texture->serial() });
 	}
 }

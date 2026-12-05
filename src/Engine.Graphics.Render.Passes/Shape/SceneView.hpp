@@ -48,8 +48,6 @@ namespace hg::engine::render::graph {
 
 		/* what the draws of `_inputs` point at, kept until the next fill */
 		Vector<std::pair<graphics::VertexBufferView, graphics::IndexBufferView>> _buffers;
-		/* per target key, per import name (a string literal, so the view stays valid): the handle, extra key and publish count last imported and the serial, bumped when either changes */
-		DenseMap<u64, DenseMap<StringView, std::array<u64, 4uz>>> _serials;
 		/* per target key: the import names of its last fill; the next fill erases those it no longer yields */
 		DenseMap<u64, Vector<String>> _imported;
 		/* per target key, per sky image: the views the sky and IBL passes sample it through */
@@ -71,11 +69,8 @@ namespace hg::engine::render::graph {
 		/** As above from what a scene view yields, for tests without a scene view; the draws of `frame_` must outlive the next fill. */
 		void fill(const u64 targetKey_, mref<SceneViewFrame> frame_, ref<ImportMap> imports_, ref<Settings> settings_);
 
-		/** Drops the import names and serials of `targetKey_`; its frames must have retired. */
+		/** Drops the import names of `targetKey_`; its frames must have retired. */
 		void release(const u64 targetKey_);
-
-	private:
-		[[nodiscard]] u64 serial(const u64 targetKey_, const StringView name_, const u64 handle_, const u64 version_ = 0uLL, const u64 extra_ = 0uLL);
 
 	public:
 		/** The image behind `textures()->fallbacks[index_]`, for readback. */

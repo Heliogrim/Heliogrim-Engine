@@ -53,6 +53,7 @@ namespace hg::engine::graphics {
 
 			const auto bufferFactor = BufferFactory::get();
 			_buffer = make_uptr<TypeBuffer<ValueType_>>(bufferFactor->build(clone(_buildPayload)));
+			_buffer->stamp();
 		}
 
 		void destroy() {
