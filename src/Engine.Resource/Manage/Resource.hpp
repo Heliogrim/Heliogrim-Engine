@@ -64,9 +64,20 @@ namespace hg::engine::resource {
 			return static_cast<loaded_flag_type>(_value != nullptr);
 		}
 
+		/** Tick thread after extract only; no guard. */
+		[[nodiscard]] ptr<const value_type> peek() const noexcept {
+			return _value;
+		}
+
 	protected:
 		[[nodiscard]] nmpt<void> value() const noexcept override {
 			return _value;
+		}
+
+		[[nodiscard]] ptr<value_type> exchangeValue(ptr<value_type> next_) noexcept {
+			const auto prev = _value;
+			_value = next_;
+			return prev;
 		}
 
 	public:
