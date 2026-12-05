@@ -9,6 +9,8 @@
 #include <filesystem>
 #include <limits>
 
+#include "V2Image.hpp"
+
 import Engine.Common;
 import Engine.Async;
 import Engine.Resource.Archive;
@@ -21,15 +23,13 @@ import Engine.IO.Dispatcher;
 import Engine.Filesystem;
 import Engine.Storage.Package;
 
-#include "V2Image.hpp"
-
 using namespace hg::engine::storage::package;
 using namespace hg::engine::resource;
 using namespace hg;
 
 namespace Commit {
 	namespace {
-		using Bytes = std::vector<_::byte>;
+		using Bytes = Vector<_::byte>;
 		using Kind = engine::io::CommitError::Kind;
 
 		constexpr auto headerSize = sizeof(PackageHeader);
@@ -167,7 +167,7 @@ namespace Commit {
 		};
 
 		struct Keep {
-			std::vector<uptr<BufferArchive>> archives;
+			Vector<uptr<BufferArchive>> archives;
 
 			ref<Archive> make(const std::string_view text_) {
 				auto archive = make_uptr<BufferArchive>();
@@ -227,98 +227,28 @@ namespace Commit {
 			return result;
 		}
 
-		PackageSlot readSlot(ref<const Bytes> raw_, const u8 index_) {
-			auto slot = PackageSlot {};
-			std::memcpy(&slot, raw_.data() + index_ * packageSlotSize, sizeof(slot));
-			return slot;
-		}
-
 		/* Appends 1 MiB of dead bytes and a second index, then points slot A at it. */
 		void addDeadSpace(ref<Bytes> raw_, const size_t used_) {
 			hg::test::V2Bytes image { raw_.begin(), raw_.begin() + static_cast<std::ptrdiff_t>(used_) };
-			auto index = std::vector<package::IndexedV2> {};
-			{
-				const auto slot = hg::test::readV2Slot(image, 0);
-				for (auto i = 0uLL; i < slot.header.indexSize / sizeof(package::IndexedV2); ++i) {
-					package::IndexedV2 entry {};
-					std::memcpy(&entry, image.data() + slot.header.indexOffset + i * sizeof(entry), sizeof(entry));
-					index.push_back(entry);
-				}
-			}
+			const auto index = hg::test::readV2Entries(image, 0);
 			image.resize(image.size() + (1uLL << 20uLL), static_cast<_::byte>(0x5A));
 			hg::test::pointV2SlotAtIndex(image, 0, index);
 			raw_.resize(std::max(raw_.size(), image.size() + 65536uLL));
 			std::ranges::copy(image, raw_.begin());
 		}
 
-		std::vector<std::string> sortedTexts(ref<Bytes> raw_, const size_t used_) {
-			std::vector<std::string> texts;
+		Vector<std::string> sortedTexts(ref<Bytes> raw_, const size_t used_) {
+			Vector<std::string> texts;
 			for (auto& [_, text] : contents(raw_, used_)) { texts.push_back(text); }
 			std::ranges::sort(texts);
 			return texts;
-		}
-
-		/* A v1 image: content y(8) at 0 and x(8) at 8, footer with the whole-file crc. `ordered_` lists y before x in the index. */
-		Bytes makeV1Image(const ArchiveGuid x_, const ArchiveGuid y_, const bool ordered_) {
-			constexpr auto indexSize = 2uLL * sizeof(package::Indexed);
-			Bytes raw(headerSize + 16uLL + indexSize + footerSize);
-			PackageHeader header {
-				.magicBytes = PackageMagicBytes,
-				.magicVersion = PackageMagicVersion[0],
-				.endianness = PackageEndianness::eBigEndian,
-				.version = 1uLL,
-				.guid = {},
-				.compression = PackageCompression::eNone,
-				.__reserved__ = {},
-				.packageSize = 16uLL + indexSize,
-				.inflatedSize = 0uLL,
-				.indexOffset = headerSize + 16uLL,
-				.indexSize = indexSize,
-				.metaOffset = headerSize + 16uLL + indexSize,
-				.metaSize = 0uLL,
-				.compDataOffset = headerSize + 16uLL + indexSize,
-				.compDataSize = 0uLL
-			};
-			PackageFooter footer {
-				.crc32 = {},
-				.__reserved__ = {},
-				.magicBytes = PackageMagicBytes,
-				.magicVersion = PackageMagicVersion[0],
-				.endianess = PackageEndianness::eBigEndian
-			};
-			std::memcpy(raw.data(), &header, headerSize);
-			for (auto i = 0uLL; i < 16uLL; ++i) {
-				raw[headerSize + i] = static_cast<_::byte>(i < 8uLL ? 'y' : 'x');
-			}
-
-			auto entries = std::array { std::pair { 8, x_ }, std::pair { 0, y_ } };
-			if (ordered_) {
-				std::swap(entries[0], entries[1]);
-			}
-
-			auto slot = 0uLL;
-			for (const auto& [offset, guid] : entries) {
-				package::Indexed indexed {};
-				indexed.data.offset = offset;
-				indexed.data.size = 8;
-				indexed.header.type = ArchiveType::eRaw;
-				indexed.header.guid = guid;
-				std::memcpy(raw.data() + header.indexOffset + (slot++) * sizeof(package::Indexed), &indexed, sizeof(indexed));
-			}
-			std::memcpy(raw.data() + headerSize + header.packageSize, &footer, footerSize);
-			auto crc = engine::crypto::Crc32 {};
-			crc.update({ raw.data(), static_cast<size_t>(headerSize + header.packageSize) });
-			const auto value = std::move(crc).finalize();
-			const u64 stored = std::endian::native == std::endian::little ? std::byteswap(value) : value;
-			std::memcpy(raw.data() + headerSize + header.packageSize, &stored, sizeof(stored));
-			return raw;
 		}
 
 		/* Loads a real v1 image, replaces y, and checks the committed file is a complete v2 file that reopens. */
 		void upgradeV1(const bool ordered_) {
 			const auto xGuid = ArchiveGuid::random();
 			const auto yGuid = ArchiveGuid::random();
-			const auto v1 = makeV1Image(xGuid, yGuid, ordered_);
+			const auto v1 = hg::test::makeV1Image(xGuid, yGuid, ordered_);
 			Bytes big(v1.size() + 16384uLL);
 			std::ranges::copy(v1, big.begin());
 			auto bigBlob = ByteSpanBlob { std::span<_::byte> { big.data(), big.size() }, v1.size() };
@@ -339,19 +269,19 @@ namespace Commit {
 
 			// Slot A is v2 at sequence 1, slot B stays zero; the file is the reserved pages plus the live bytes.
 			constexpr auto liveBytes = 8uLL + 3uLL + 2uLL * sizeof(package::IndexedV2);
-			const auto a = readSlot(big, 0);
+			const auto a = hg::test::readV2Slot(big, 0);
 			EXPECT_EQ(a.header.version, 2uLL);
 			EXPECT_EQ(a.sequence, 1uLL);
 			EXPECT_EQ(a.parentCrc32, 0u);
 			EXPECT_EQ(a.liveBytes, liveBytes);
 			EXPECT_EQ(a.crc32, computeSlotCrc(a));
-			const auto b = readSlot(big, 1);
+			const auto b = hg::test::readV2Slot(big, 1);
 			EXPECT_EQ(b.sequence, 0uLL);
 			EXPECT_EQ(b.crc32, 0u);
 			EXPECT_EQ(static_cast<u64>(bigBlob.size()), packageContentBaseV2 + liveBytes);
 
 			// The normal v2 open reads every archive back.
-			EXPECT_EQ(sortedTexts(big, static_cast<size_t>(bigBlob.size())), (std::vector<std::string> { "abc", "xxxxxxxx" }));
+			EXPECT_EQ(sortedTexts(big, static_cast<size_t>(bigBlob.size())), (Vector<std::string> { "abc", "xxxxxxxx" }));
 			auto reopenSink = engine::diag::CollectingSink {};
 			auto reopened = open_readonly_package(bigBlob, "t.hgpk", reopenSink);
 			ASSERT_TRUE(reopened.has_value());
@@ -367,7 +297,7 @@ namespace Commit {
 			Kind kind;
 			s64 index;
 		};
-		std::vector<Point> points { { FaultBlob::At::eBegin, Kind::eDiskFull, 0 }, { FaultBlob::At::eFinish, Kind::eFlushFailed, 0 }, { FaultBlob::At::eFinish, Kind::eLocked, 0 } };
+		Vector<Point> points { { FaultBlob::At::eBegin, Kind::eDiskFull, 0 }, { FaultBlob::At::eFinish, Kind::eFlushFailed, 0 }, { FaultBlob::At::eFinish, Kind::eLocked, 0 } };
 		for (auto k = 0; k < 64; ++k) { points.push_back({ FaultBlob::At::eWrite, Kind::eDiskFull, k }); }
 
 		auto cleanRuns = 0;
@@ -399,7 +329,7 @@ namespace Commit {
 			if (point.at == FaultBlob::At::eFinish) { EXPECT_EQ(stats.written, stats.newSize + packageContentBaseV2); } // the reserve is written, then overwritten by the real slot pages
 			EXPECT_EQ(raw, before);
 			EXPECT_TRUE(package.getLinker().hasChanges());
-			EXPECT_EQ(sortedTexts(raw, used), (std::vector<std::string> { "AAAA", "BBBBBB" }));
+			EXPECT_EQ(sortedTexts(raw, used), (Vector<std::string> { "AAAA", "BBBBBB" }));
 		}
 		EXPECT_EQ(cleanRuns, 1);
 	}
@@ -602,9 +532,9 @@ namespace Commit {
 			EXPECT_EQ(result.error().kind, Kind::eDamagedSource);
 		}
 
-		auto entries = std::vector<std::filesystem::path> {};
+		auto entries = Vector<std::filesystem::path> {};
 		for (const auto& entry : std::filesystem::directory_iterator { dir }) { entries.push_back(entry.path().filename()); }
-		EXPECT_EQ(entries, (std::vector<std::filesystem::path> { "t.hgpk" }));
+		EXPECT_EQ(entries, (Vector<std::filesystem::path> { "t.hgpk" }));
 		EXPECT_EQ(std::filesystem::file_size(path), seededSize);
 		std::filesystem::remove_all(dir);
 	}
@@ -623,7 +553,7 @@ namespace Commit {
 			SCOPED_TRACE(ordered);
 			const auto xGuid = ArchiveGuid::random();
 			const auto yGuid = ArchiveGuid::random();
-			const auto v1 = makeV1Image(xGuid, yGuid, ordered);
+			const auto v1 = hg::test::makeV1Image(xGuid, yGuid, ordered);
 			Bytes big(v1.size() + 16384uLL);
 			std::ranges::copy(v1, big.begin());
 			FaultBlob blob { std::span<_::byte> { big.data(), big.size() }, v1.size() };
@@ -655,7 +585,7 @@ namespace Commit {
 
 		for (const auto row : { eIndexBeforeHeader, eIndexOffsetHuge, eIndexSizePastFooter }) {
 			SCOPED_TRACE(static_cast<int>(row));
-			const auto v1 = makeV1Image(ArchiveGuid::random(), ArchiveGuid::random(), true);
+			const auto v1 = hg::test::makeV1Image(ArchiveGuid::random(), ArchiveGuid::random(), true);
 			Bytes big(v1.size() + 16384uLL);
 			std::ranges::copy(v1, big.begin());
 			FaultBlob blob { std::span<_::byte> { big.data(), big.size() }, v1.size() };
@@ -685,13 +615,13 @@ namespace Commit {
 		ASSERT_TRUE(commit_package_changes(package).has_value());
 		EXPECT_EQ(contents(raw, static_cast<size_t>(blob.size())).size(), 0uLL);
 		EXPECT_EQ(package.getHeader().version, currentPackageVersion);
-		EXPECT_EQ(blob.size(), static_cast<streamsize>(packageContentBaseV2 + readSlot(raw, 0).liveBytes));
+		EXPECT_EQ(blob.size(), static_cast<streamsize>(packageContentBaseV2 + hg::test::readV2Slot(raw, 0).liveBytes));
 
 		Keep keep;
 		auto& linked = package.getLinker().add({ .type = ArchiveType::eUndefined, .guid = ArchiveGuid::random() });
 		linked.changes.emplace_back(package::ArchiveDeltaAdd { .where = 0, .sizedData = keep.make("AAAA") });
 		ASSERT_TRUE(commit_package_changes(package).has_value());
-		EXPECT_EQ(sortedTexts(raw, static_cast<size_t>(blob.size())), (std::vector<std::string> { "AAAA" }));
+		EXPECT_EQ(sortedTexts(raw, static_cast<size_t>(blob.size())), (Vector<std::string> { "AAAA" }));
 	}
 
 	TEST(Commit, MemoryAndFileGiveSameBytes) {
@@ -765,9 +695,9 @@ namespace Commit {
 			EXPECT_EQ(result.error().kind, Kind::eDiskFull);
 		}
 
-		auto entries = std::vector<std::filesystem::path> {};
+		auto entries = Vector<std::filesystem::path> {};
 		for (const auto& entry : std::filesystem::directory_iterator { dir }) { entries.push_back(entry.path().filename()); }
-		EXPECT_EQ(entries, (std::vector<std::filesystem::path> { "t.hgpk" }));
+		EXPECT_EQ(entries, (Vector<std::filesystem::path> { "t.hgpk" }));
 		EXPECT_EQ(std::filesystem::file_size(path), seededSize);
 		std::filesystem::remove_all(dir);
 	}
@@ -839,8 +769,8 @@ namespace Commit {
 		const auto* const dir = std::getenv("HG_COMMIT_BENCH_DIR");
 		ASSERT_NE(dir, nullptr);
 
-		constexpr auto archiveSize = 64uz * 1024uz;
-		constexpr auto archiveCount = 1600uz;
+		constexpr auto archiveSize = 64uz * 1024uz * 1024uz;
+		constexpr auto archiveCount = 32uz;
 
 		std::filesystem::create_directories(dir);
 		const auto file = std::filesystem::path { dir } / "engine-commit-bench.hgpkg";
@@ -935,15 +865,15 @@ namespace Commit {
 		auto opened = open_read_write_package(image, "t.hgpk", sink);
 		ASSERT_TRUE(opened.has_value());
 		const auto before = sortedTexts(raw, imageSize);
-		const auto sequence = readSlot(raw, 0).sequence;
+		const auto sequence = hg::test::readV2Slot(raw, 0).sequence;
 		ASSERT_GT(image.size(), static_cast<streamsize>(1uLL << 20uLL));
 
 		ASSERT_TRUE(compact_package(opened.value()).has_value());
-		const auto live = readSlot(raw, 0).liveBytes;
+		const auto live = hg::test::readV2Slot(raw, 0).liveBytes;
 		// Archives "AAAA" + "BBBBBB" and two index entries are all that is live.
 		EXPECT_EQ(live, 4uLL + 6uLL + 2uLL * sizeof(package::IndexedV2));
 		EXPECT_EQ(static_cast<u64>(image.size()), packageContentBaseV2 + live);
-		EXPECT_EQ(readSlot(raw, 0).sequence, sequence + 1uLL);
+		EXPECT_EQ(hg::test::readV2Slot(raw, 0).sequence, sequence + 1uLL);
 		EXPECT_EQ(sortedTexts(raw, static_cast<size_t>(image.size())), before);
 	}
 
@@ -980,7 +910,7 @@ namespace Commit {
 		EXPECT_EQ(result.error().kind, PackageError::Kind::eChecksum);
 
 		// The reported offset is the index entry of the damaged archive.
-		const auto slot = readSlot(raw, 0);
+		const auto slot = hg::test::readV2Slot(raw, 0);
 		ASSERT_LT(result.error().offset + sizeof(package::IndexedV2), size + 1uLL);
 		EXPECT_GE(result.error().offset, slot.header.indexOffset);
 		EXPECT_LT(result.error().offset, slot.header.indexOffset + slot.header.indexSize);
@@ -1025,6 +955,21 @@ namespace Commit {
 		}
 	}
 
+	TEST(Commit, KnownArchiveTypes) {
+		for (const auto type : { ArchiveType::eUndefined, ArchiveType::eSerializedStructure, ArchiveType::eSerializedLayout, ArchiveType::eRaw }) {
+			EXPECT_TRUE(isKnownArchiveType(type));
+		}
+		EXPECT_FALSE(isKnownArchiveType(static_cast<ArchiveType>(0x7E)));
+	}
+
+	TEST(Commit, ContentBaseByVersion) {
+		auto header = PackageHeader {};
+		header.version = 1uLL;
+		EXPECT_EQ(package::computeContentBase(header), static_cast<streamoff>(sizeof(PackageHeader)));
+		header.version = 2uLL;
+		EXPECT_EQ(package::computeContentBase(header), static_cast<streamoff>(packageContentBaseV2));
+	}
+
 	TEST(Commit, UnknownTypeRefusesCommit) {
 		Bytes raw(65536uLL);
 		auto blob = ByteSpanBlob { std::span<_::byte> { raw.data(), raw.size() }, 0uLL };
@@ -1035,17 +980,10 @@ namespace Commit {
 		// The unknown type is written into the disk image, so the open reads it from the index.
 		const auto used = static_cast<size_t>(blob.size());
 		hg::test::V2Bytes image { raw.begin(), raw.begin() + static_cast<std::ptrdiff_t>(used) };
-		auto entries = std::vector<package::IndexedV2> {};
-		{
-			const auto slot = hg::test::readV2Slot(image, 0);
-			for (auto i = 0uLL; i < slot.header.indexSize / sizeof(package::IndexedV2); ++i) {
-				package::IndexedV2 entry {};
-				std::memcpy(&entry, image.data() + slot.header.indexOffset + i * sizeof(entry), sizeof(entry));
-				if (entry.entry.header.guid == ids.a) {
-					entry.entry.header.type = static_cast<ArchiveType>(0x7E);
-				}
-
-				entries.push_back(entry);
+		auto entries = hg::test::readV2Entries(image, 0);
+		for (auto& entry : entries) {
+			if (entry.entry.header.guid == ids.a) {
+				entry.entry.header.type = static_cast<ArchiveType>(0x7E);
 			}
 		}
 		hg::test::pointV2SlotAtIndex(image, 0, entries);
@@ -1090,7 +1028,7 @@ namespace Commit {
 		Keep keep;
 		seed(blob, ids, keep);
 
-		const auto slot = readSlot(raw, 0);
+		const auto slot = hg::test::readV2Slot(raw, 0);
 		const auto count = slot.header.indexSize / sizeof(package::IndexedV2);
 		ASSERT_EQ(count, 2uLL);
 		for (auto i = 0uLL; i < count; ++i) {
@@ -1114,12 +1052,89 @@ namespace Commit {
 		auto opened = open_read_write_package(blob, "t.hgpk", sink);
 		ASSERT_TRUE(opened.has_value());
 		replaceA(opened.value(), ids, keep);
-		const auto previous = readSlot(raw, 0);
+		const auto previous = hg::test::readV2Slot(raw, 0);
 		ASSERT_TRUE(commit_package_changes(opened.value()).has_value());
-		const auto now = readSlot(raw, 1).sequence > readSlot(raw, 0).sequence ? readSlot(raw, 1) : readSlot(raw, 0);
+		const auto now = hg::test::readV2Slot(raw, 1).sequence > hg::test::readV2Slot(raw, 0).sequence ? hg::test::readV2Slot(raw, 1) : hg::test::readV2Slot(raw, 0);
 		EXPECT_EQ(now.sequence, 3uLL);
 		EXPECT_EQ(now.parentCrc32, previous.crc32);
-		EXPECT_EQ(sortedTexts(raw, static_cast<size_t>(blob.size())), (std::vector<std::string> { "AxyzA", "BBBBBB" }));
+		EXPECT_EQ(sortedTexts(raw, static_cast<size_t>(blob.size())), (Vector<std::string> { "AxyzA", "BBBBBB" }));
+	}
+
+	// W03.10 cost check: replacing one 64 MiB archive by 64 KiB in a 2 GiB v2 package (32 x 64 MiB), append commit vs forced compact, 9 runs each.
+	// Set HG_COMMIT_BENCH_DIR to a directory on the drive under test.
+	TEST(PackageBench, DISABLED_CommitAppendVsCompact) {
+
+		const auto* const dir = std::getenv("HG_COMMIT_BENCH_DIR");
+		ASSERT_NE(dir, nullptr);
+
+		constexpr auto archiveSize = 64uz * 1024uz * 1024uz;
+		constexpr auto archiveCount = 32uz;
+		constexpr auto smallSize = 64uz * 1024uz;
+		constexpr auto runs = 9;
+
+		std::filesystem::create_directories(dir);
+		const auto base = std::filesystem::path { dir } / "engine-commit-base.hgpkg";
+		const auto file = std::filesystem::path { dir } / "engine-commit-bench.hgpkg";
+		std::filesystem::remove(base);
+		std::filesystem::remove(file);
+
+		auto target = ArchiveGuid {};
+		auto archives = Vector<uptr<BufferArchive>> {};
+		{
+			auto blob = LfsSyncBlob { fs::Path { base } };
+			auto package = make_read_write_package(blob);
+
+			for (auto index = 0uz; index < archiveCount; ++index) {
+				auto archive = make_uptr<BufferArchive>();
+				archive->resize(archiveSize);
+				archive->setType(ArchiveType::eRaw);
+				const auto guid = ArchiveGuid::random();
+				if (index == archiveCount / 2) {
+					target = guid;
+				}
+				auto& linked = package.getLinker().add({ .type = ArchiveType::eUndefined, .guid = guid });
+				linked.changes.emplace_back(package::ArchiveDeltaAdd { .where = streamoff {}, .sizedData = *archive });
+				archives.emplace_back(::hg::move(archive));
+			}
+			const auto built = commit_package_changes(package);
+			ASSERT_TRUE(built.has_value()) << "kind " << static_cast<int>(built.error().kind) << " os " << built.error().osError << " path " << built.error().path;
+		}
+
+		for (const auto forceCompact : { false, true }) {
+			auto times = Vector<double> {};
+			auto written = u64 {};
+			for (auto run = 0; run < runs; ++run) {
+				// Note: A committed file blob is spent, so every run starts from a fresh copy (not timed).
+				std::filesystem::copy_file(base, file, std::filesystem::copy_options::overwrite_existing);
+				auto blob = LfsSyncBlob { fs::Path { file } };
+				auto sink = engine::diag::CollectingSink {};
+				auto opened = open_read_write_package(blob, "bench.hgpkg", sink);
+				ASSERT_TRUE(opened.has_value());
+				auto& package = opened.value();
+
+				auto replacement = make_uptr<BufferArchive>();
+				replacement->resize(smallSize);
+				replacement->setType(ArchiveType::eRaw);
+				auto linked = package.getLinker()[target];
+				ASSERT_NE(linked, None);
+				linked->changes.emplace_back(
+					package::ArchiveDeltaReplace { .where = streamoff {}, .byteCount = static_cast<streamsize>(archiveSize), .withSizedData = *replacement }
+				);
+
+				auto stats = CommitStats {};
+				const auto start = std::chrono::steady_clock::now();
+				const auto result = forceCompact ? compact_package(package, &stats) : commit_package_changes(package, &stats);
+				const auto elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+				ASSERT_TRUE(result.has_value()) << "kind " << static_cast<int>(result.error().kind) << " os " << result.error().osError;
+				ASSERT_EQ(stats.appended, not forceCompact);
+				times.push_back(elapsed);
+				written = stats.written;
+			}
+			std::ranges::sort(times);
+			std::printf("%s: median %.2f ms (min %.2f, max %.2f), written %llu B\n", forceCompact ? "compact" : "append", times[runs / 2], times.front(), times.back(), static_cast<unsigned long long>(written));
+		}
+		std::filesystem::remove(base);
+		std::filesystem::remove(file);
 	}
 
 	TEST(Commit, ReplacedFlushFailureSaysDurabilityUnconfirmed) {
