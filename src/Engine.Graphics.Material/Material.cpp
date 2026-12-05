@@ -41,8 +41,13 @@ bool Material::hasParam(string_view name_) const noexcept {
 	return findParam(name_) != None;
 }
 
-Material Material::clone() const noexcept {
-	return Material {};
+uptr<Material> Material::clone() const {
+	auto params = Vector<MaterialParameter> {};
+	params.reserve(_parameters.size());
+	for (const auto& param : _parameters) {
+		params.push_back(param.clone());
+	}
+	return make_uptr<Material>(Guid { _guid }, smr<MaterialPrototype> { _prototype }, std::move(params));
 }
 
 Opt<ParameterIdentifier> Material::findParam(const string_view name_) const noexcept {

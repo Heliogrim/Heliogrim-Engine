@@ -38,6 +38,9 @@ namespace hg::engine::graphics::material {
 
 	public:
 		constexpr ~MaterialParameterStorageBase() noexcept override = default;
+
+	public:
+		[[nodiscard]] virtual uptr<MaterialParameterStorageBase> clone() const = 0;
 	};
 
 	template <typename StoredType_>
@@ -54,6 +57,17 @@ namespace hg::engine::graphics::material {
 		MaterialParameterStorage() noexcept = default;
 
 		~MaterialParameterStorage() noexcept override = default;
+
+	public:
+		[[nodiscard]] uptr<MaterialParameterStorageBase> clone() const override {
+			auto copy = make_uptr<this_type>();
+			if constexpr (std::is_copy_assignable_v<typename trait_type::store_type>) {
+				copy->_store = _store;
+			} else {
+				copy->_store.store(_store.load());// atomic
+			}
+			return copy;
+		}
 
 	private:
 		typename trait_type::store_type _store;
