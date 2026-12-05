@@ -269,6 +269,22 @@ Result<void, io::CommitError> LfsSyncBlob::finishReplace(mref<Rc<Blob>> replacem
 	return result;
 }
 
+Result<void, io::CommitError> LfsSyncBlob::flush() {
+	concurrent::UniqueLock guard { _streamLock };
+	const auto error = _handle != nullptr ? io::flushFile(_handle) : io::error_invalid_handle;
+	if (error != 0u) {
+		_lastError = error;
+		return Result<void, io::CommitError>::unexpected(
+			io::CommitError {
+				.kind = io::CommitError::Kind::eFlushFailed,
+				.path = pathText(static_cast<ref<const std::filesystem::path>>(_path)),
+				.osError = error
+			}
+		);
+	}
+	return {};
+}
+
 u32 LfsSyncBlob::lastError() const noexcept {
 	return _lastError.load();
 }
@@ -312,6 +328,12 @@ Result<void, io::CommitError> LfsSyncBlob::finishReplace(mref<Rc<Blob>>) {
 
 streamsize LfsSyncBlob::size() const noexcept {
 	return -1LL;
+}
+
+Result<void, io::CommitError> LfsSyncBlob::flush() {
+	return Result<void, io::CommitError>::unexpected(
+		io::CommitError { .kind = io::CommitError::Kind::eFlushFailed, .osError = io::error_not_supported }
+	);
 }
 
 u32 LfsSyncBlob::lastError() const noexcept {

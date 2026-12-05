@@ -212,6 +212,17 @@ namespace StorageModule {
 		EXPECT_EQ(slurp(*reopened), "first");
 	}
 
+	TYPED_TEST(FileReplace, FlushOnSpentBlobFails) {
+		put(this->_target, "old");
+		auto blob = this->_factory.open(this->_target);
+		ASSERT_TRUE(this->replaceWith(*blob, "first").has_value());
+
+		const auto flushed = blob->flush();
+		ASSERT_FALSE(flushed.has_value());
+		EXPECT_EQ(flushed.error().kind, CommitError::Kind::eFlushFailed);
+		EXPECT_EQ(flushed.error().osError, io::error_invalid_handle);
+	}
+
 	TYPED_TEST(FileReplace, DroppedLeavesTargetAndNoTemp) {
 		put(this->_target, "old"); {
 			auto blob = this->_factory.open(this->_target);

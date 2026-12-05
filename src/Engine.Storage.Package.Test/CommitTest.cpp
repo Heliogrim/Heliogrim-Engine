@@ -73,7 +73,7 @@ namespace Commit {
 		class FaultBlob final :
 			public InheritMeta<FaultBlob, Blob> {
 		public:
-			enum class At { eNone, eBegin, eWrite, eFinish, eFlushAfterSwap };
+			enum class At { eNone, eBegin, eWrite, eFinish, eFlushAfterSwap, eFlush };
 
 			FaultBlob(std::span<_::byte> bytes_, const size_t used_) :
 				_inner(bytes_, used_) {}
@@ -97,6 +97,16 @@ namespace Commit {
 			}
 
 			bool trim(size_t tailSize_) override { return _inner.trim(tailSize_); }
+
+			s64 flushIndex = 0;
+			s64 flushes = 0;
+
+			Result<void, engine::io::CommitError> flush() override {
+				if (at == At::eFlush && flushes++ == flushIndex) {
+					return Result<void, engine::io::CommitError>::unexpected(engine::io::CommitError { .kind = Kind::eFlushFailed });
+				}
+				return {};
+			}
 
 			streamsize size() const noexcept override { return _inner.size(); }
 
@@ -182,7 +192,8 @@ namespace Commit {
 				auto& linked = package.getLinker().add({ .type = ArchiveType::eUndefined, .guid = guid });
 				linked.changes.emplace_back(package::ArchiveDeltaAdd { .where = 0, .sizedData = keep_.make(text) });
 			}
-			EXPECT_TRUE(commit_package_changes(package).has_value());
+			// Fresh layout in slot A: the append path would flip to slot B.
+			EXPECT_TRUE(compact_package(package).has_value());
 			return package;
 		}
 
@@ -1093,8 +1104,9 @@ namespace Commit {
 		replaceA(opened.value(), ids, keep);
 		const auto previous = readSlot(raw, 0);
 		ASSERT_TRUE(commit_package_changes(opened.value()).has_value());
-		EXPECT_EQ(readSlot(raw, 0).sequence, 3uLL);
-		EXPECT_EQ(readSlot(raw, 0).parentCrc32, previous.crc32);
+		const auto now = readSlot(raw, 1).sequence > readSlot(raw, 0).sequence ? readSlot(raw, 1) : readSlot(raw, 0);
+		EXPECT_EQ(now.sequence, 3uLL);
+		EXPECT_EQ(now.parentCrc32, previous.crc32);
 		EXPECT_EQ(sortedTexts(raw, static_cast<size_t>(blob.size())), (std::vector<std::string> { "AxyzA", "BBBBBB" }));
 	}
 

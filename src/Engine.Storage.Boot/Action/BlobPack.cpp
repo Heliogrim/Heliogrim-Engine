@@ -108,8 +108,9 @@ Result<void, engine::io::CommitError> engine::storage::releaseStaticPackMutation
 			const auto name = storageName(*storage_);
 			if (result.has_value()) {
 				IM_CORE_INFOF(
-					"Package commit `{}`: {} -> {} bytes, {} written, {} ms.",
+					"Package commit `{}` ({}): {} -> {} bytes, {} written, {} ms.",
 					name,
+					stats.appended ? "append" : "replace",
 					stats.oldSize,
 					stats.newSize,
 					stats.written,

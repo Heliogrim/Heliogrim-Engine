@@ -31,6 +31,9 @@ namespace hg::engine::resource {
 
 		[[nodiscard]] virtual Result<void, io::CommitError> finishReplace(mref<Rc<Blob>> replacement_);
 
+		// Makes every completed write durable. Memory blobs are not durable, so the default succeeds.
+		[[nodiscard]] virtual Result<void, io::CommitError> flush();
+
 		// OS error of the last failed call, 0 if none.
 		[[nodiscard]] virtual u32 lastError() const noexcept {
 			return 0u;
