@@ -24,13 +24,7 @@ Image::Image(mref<ReflowClassList> classList_, mref<SharedPtr<Widget>> parent_) 
 	bindAttributeOwner(this);
 }
 
-Image::~Image() {
-	// Warning: Workaround which might cause an crash or error
-	if (getDataAttributes().valueOf<attr::ImageData::resource>() != nullptr) {
-		getDataAttributes().update<attr::ImageData::resource>(nullptr);
-		getDataAttributes().update<attr::ImageData::image>(nullptr);
-	}
-}
+Image::~Image() = default;
 
 string Image::getTag() const noexcept {
 	return std::format(R"(Image <{:#x}>)", reinterpret_cast<u64>(this));
@@ -41,6 +35,17 @@ void Image::render(const ptr<ReflowCommandBuffer> cmd_) {
 	const auto innerOffset = _layoutState.layoutOffset;
 	const auto innerSize = _layoutState.layoutSize;
 
+	// Resource wins; the plain image attribute is for callers that keep the view alive themselves (none in src today).
+	nmpt<graphics::TextureLikeObject> image = getDataAttributes().valueOf<attr::ImageData::image>();
+	if (_resource != nullptr) {
+		const auto* const value = _resource->peek();
+		image = value != nullptr ? nmpt<graphics::TextureLikeObject> { value->get() } : nmpt<graphics::TextureLikeObject> {};
+	}
+
+	if (image == nullptr) {
+		return;
+	}
+
 	cmd_->drawImage(
 		math::vec2 { innerOffset.x, innerOffset.y },
 		_uvs[0],
@@ -50,7 +55,7 @@ void Image::render(const ptr<ReflowCommandBuffer> cmd_) {
 		_uvs[2],
 		math::vec2 { innerOffset.x, innerOffset.y + innerSize.y },
 		_uvs[3],
-		getDataAttributes().valueOf<attr::ImageData::image>(),
+		image,
 		{
 			getStyleAttributes().valueOf<attr::ImageStyle::alpha>(),
 			getStyleAttributes().valueOf<attr::ImageStyle::tint>()
