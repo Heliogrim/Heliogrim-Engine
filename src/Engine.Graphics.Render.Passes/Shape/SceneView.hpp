@@ -48,15 +48,12 @@ namespace hg::engine::render::graph {
 
 		/* what the draws of `_inputs` point at, kept until the next fill */
 		Vector<std::pair<graphics::VertexBufferView, graphics::IndexBufferView>> _buffers;
-		/* per target key: the material, geometry and sky texture resources of the previous and the last fill; a fill drops the older set, whose frame the driver retired before recording the previous one (one slot per target) */
-		DenseMap<u64, std::pair<Vector<smr<resource::ResourceBase>>, Vector<smr<resource::ResourceBase>>>> _kept;
-
-		/* per target key, per import name (a string literal, so the view stays valid): the handle last imported and its serial, bumped when the handle changes */
-		DenseMap<u64, DenseMap<StringView, std::pair<u64, u64>>> _serials;
+		/* per target key, per import name (a string literal, so the view stays valid): the handle, extra key and publish count last imported and the serial, bumped when either changes */
+		DenseMap<u64, DenseMap<StringView, std::array<u64, 4uz>>> _serials;
 		/* per target key: the import names of its last fill; the next fill erases those it no longer yields */
 		DenseMap<u64, Vector<String>> _imported;
 		/* per target key, per sky image: the views the sky and IBL passes sample it through */
-		// shortcut: a replaced sky image keeps its views until release(targetKey), fine while no texture is freed; retire them through the frame retire queue (B) once textures are
+		// shortcut: keyed on the VkImage, so Vulkan handle reuse once T10 frees sparse textures can hand a new image a stale view cache; a replaced sky image also keeps its views until release(targetKey), fine while no texture is freed; retire them through RetireQueue::defer once a replaced sky image is freed
 		DenseMap<u64, DenseMap<VkImage, uptr<ViewCache>>> _skyViews;
 
 	public:
@@ -74,11 +71,11 @@ namespace hg::engine::render::graph {
 		/** As above from what a scene view yields, for tests without a scene view; the draws of `frame_` must outlive the next fill. */
 		void fill(const u64 targetKey_, mref<SceneViewFrame> frame_, ref<ImportMap> imports_, ref<Settings> settings_);
 
-		/** Drops the kept resources, import names and serials of `targetKey_`; its frames must have retired. */
+		/** Drops the import names and serials of `targetKey_`; its frames must have retired. */
 		void release(const u64 targetKey_);
 
 	private:
-		[[nodiscard]] u64 serial(const u64 targetKey_, const StringView name_, const u64 handle_);
+		[[nodiscard]] u64 serial(const u64 targetKey_, const StringView name_, const u64 handle_, const u64 version_ = 0uLL, const u64 extra_ = 0uLL);
 
 	public:
 		/** The image behind `textures()->fallbacks[index_]`, for readback. */
