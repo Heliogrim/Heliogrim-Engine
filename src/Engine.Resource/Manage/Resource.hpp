@@ -36,16 +36,24 @@ namespace hg::engine::resource {
 		template <typename Type_ = ManagedType_> requires std::is_default_constructible_v<Type_>
 		constexpr Resource(std::in_place_t) noexcept(std::is_nothrow_default_constructible_v<Type_>) :
 			ResourceBase(),
-			_value(make_ptr<value_type>()) {}
+			_value(make_ptr<value_type>()) {
+			this->drawSerial();
+		}
 
 		constexpr Resource(value_type* __restrict value_) noexcept :
 			ResourceBase(),
-			_value(value_) {}
+			_value(value_) {
+			if (_value != nullptr) {
+				this->drawSerial();
+			}
+		}
 
 		template <typename... Args_> requires std::is_constructible_v<value_type, Args_...>
 		constexpr Resource(Args_&&... args_) noexcept(std::is_nothrow_constructible_v<value_type, Args_...>) :
 			ResourceBase(),
-			_value(make_ptr<value_type, Args_...>(std::forward<Args_>(args_)...)) {}
+			_value(make_ptr<value_type, Args_...>(std::forward<Args_>(args_)...)) {
+			this->drawSerial();
+		}
 
 	public:
 		/**
@@ -78,6 +86,28 @@ namespace hg::engine::resource {
 			const auto prev = _value;
 			_value = next_;
 			return prev;
+		}
+
+	public:
+		/**
+		 * Replace the payload in place (holders keep their handle) and draw a new serial
+		 *
+		 * @details Does not wait for the device; the caller retires the returned payload when safe.
+		 *  Requires a loaded resource.
+		 *
+		 * @details The serial is drawn after the new payload is installed, under the write guard. `serial()` is only
+		 *  meaningful while holding an acquired guard: a reader without one may see the old serial with the new payload
+		 *  or the reverse, so compare serials only inside a guard.
+		 *
+		 * @returns The previous payload.
+		 */
+		[[nodiscard]] value_type swap(mref<value_type> next_) {
+			assertd(_value != nullptr);
+			auto guard = this->acquire(ResourceUsageFlag::eWrite);
+			auto old = value_type { std::move(*_value) };
+			*_value = std::move(next_);
+			this->drawSerial();
+			return old;
 		}
 
 	public:

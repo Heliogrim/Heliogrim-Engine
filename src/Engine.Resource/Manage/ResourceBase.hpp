@@ -32,6 +32,9 @@ namespace hg::engine::resource {
 	public:
 		virtual ~ResourceBase() = default;
 
+	private:
+		std::atomic_uint64_t _serial;
+
 	public:
 		/**
 		 * Get the current loading state of this resource
@@ -83,6 +86,18 @@ namespace hg::engine::resource {
 			_Out_ ref<ManageGuard> guard_,
 			const ResourceUsageFlags flags_ = ResourceUsageFlag::eDefault
 		) noexcept = 0;
+
+	public:
+		/**
+		 * Get the content serial, unique per load and per swap; 0 while unloaded
+		 */
+		[[nodiscard]] u64 serial() const noexcept;
+
+	protected:
+		/**
+		 * Draw a fresh content serial for a newly installed payload
+		 */
+		void drawSerial() noexcept;
 
 	protected:
 		/**
