@@ -103,3 +103,33 @@ TEST_F(EditorSceneBoot, PartialUploadKeepsEarlierPages) {
 	EXPECT_EQ(afterB, alone);
 	EXPECT_TRUE(validation().messages().empty());
 }
+
+namespace {
+	std::atomic<hg::u32> teardownRuns { 0uL };
+
+	// Checks after the fixture's teardown (destroyHeadless) that the retired item ran exactly once.
+	class EditorSceneTeardown : public EditorSceneBoot {
+	protected:
+		void TearDown() override {
+			EditorSceneBoot::TearDown();
+			EXPECT_EQ(teardownRuns.load(), 1uL) << "retired item did not run exactly once during teardown";
+		}
+	};
+}
+
+// Teardown drains retired GPU data while the factories and the device are still alive.
+TEST_F(EditorSceneTeardown, DrainsRetireQueue) {
+	using namespace hg::engine;
+
+	teardownRuns.store(0uL);
+
+	graphics::TextureFactory* factory = graphics::TextureFactory::get();
+	ASSERT_NE(factory, nullptr);
+
+	device()->graphicsQueue()->retire()->defer(
+		[]() {
+			EXPECT_NE(graphics::TextureFactory::get(), nullptr) << "retired item ran after the factories went";
+			teardownRuns.fetch_add(1uL);
+		}
+	);
+}
