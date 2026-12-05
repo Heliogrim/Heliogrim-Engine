@@ -45,9 +45,9 @@ CommitError::Kind hg::engine::io::commitKindOf(const u32 osError_) noexcept {
 }
 
 StringView hg::engine::io::kindName(const CommitError::Kind kind_) noexcept {
-	constexpr std::array<StringView, 9uz> names {
+	constexpr std::array<StringView, 10uz> names {
 		"disk-full", "locked", "access-denied", "read-only", "unsupported-volume", "damaged-source", "device-error",
-		"flush-failed", "unknown"
+		"flush-failed", "refused", "unknown"
 	};
 	const auto index = static_cast<size_t>(kind_);
 	return index < names.size() ? names[index] : names.back();
