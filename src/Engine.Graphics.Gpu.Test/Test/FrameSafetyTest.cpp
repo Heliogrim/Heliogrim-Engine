@@ -706,6 +706,140 @@ TEST_F(EditorSceneBoot, MeshReloadKeepsFramesValid) {
 	scene.teardown(device()->vkDevice());
 }
 
+// T13: a material parameter change is a staged copy; the old material value is freed after the frames that bound it (the old texture itself stays alive, #352).
+TEST_F(EditorSceneBoot, MaterialTextureSwapRetiresOldTexture) {
+	using namespace hg::engine;
+	using namespace hg::engine::render::graph;
+	using Cow = resource::CopyOnWriteResource<graphics::MaterialResource::value_type>;
+
+	const auto cubeQuery = Heliogrim::assets().find<StaticGeometryAssetHandle>(editor::assets::meshes::default_cube_guid);
+	const auto brdfQuery = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(editor::assets::materials::default_brdf_guid);
+	const auto skyQuery = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(editor::assets::materials::default_skybox_guid);
+	ASSERT_TRUE(static_cast<bool>(cubeQuery) && static_cast<bool>(brdfQuery) && static_cast<bool>(skyQuery));
+
+	DefaultScene scene { cubeQuery.value, brdfQuery.value, skyQuery.value };
+	std::atomic<u32> added { 0uL };
+	onFiber([&] { scene.addAll(); ++added; });
+	ASSERT_TRUE(eventually(added, 1uL));
+
+	auto material = smr<graphics::MaterialResource> {};
+	scene.system->getRegistry().forEach<graphics::scene::StaticGeometryModel>(
+		[&](const auto& model_) { material = clone(model_.material(0uL)); }
+	);
+	ASSERT_NE(material.get(), nullptr);
+	auto* const cow = dynamic_cast<Cow*>(material.get());
+	ASSERT_NE(cow, nullptr);
+
+	auto current = clone(cow->peek()->getParam<smr<graphics::TextureResource>>(graphics::material::ParameterIdentifier { 0u }));
+	ASSERT_NE(current.get(), nullptr);
+	auto swapped = smr<graphics::TextureResource> {};
+	for (const auto& asset : { editor::assets::texture::get_default_diffuse(), editor::assets::texture::get_default_normal(), editor::assets::texture::get_default_roughness() }) {
+		if (not asset.has_value()) {
+			continue;
+		}
+		swapped = ResourceManager::get()->loader().loadImmediately<assets::TextureAsset, graphics::TextureResource>(
+			static_cast<hg::ptr<assets::TextureAsset>>(asset.value().get()),
+			graphics::loader::TextureLoadOptions {}
+		);
+		if (swapped.get() != nullptr && swapped.get() != current.get()) {
+			break;
+		}
+	}
+	ASSERT_NE(swapped.get(), nullptr);
+	ASSERT_NE(swapped.get(), current.get());
+
+	graphics::scene::SceneView view { nullptr, scene.system.get() };
+	view.updateProjection(FixedCamera {}.projection);
+	view.updateView(math::Location { 0.F, 0.F, -5.F }, math::Rotator {});
+
+	auto* const queue = device()->graphicsQueue();
+	std::atomic<u32> early { 0uL };
+	std::atomic<u32> runs { 0uL };
+	std::atomic<bool> armed { false };
+	std::atomic<u64> lastBound { 0uLL };
+	queue->retire()->observe(
+		[&](const u64, const u64 completed_) {
+			if (armed.load()) {
+				++runs;
+				// Only the old material value retires in this window, so every retire must follow its last frame.
+				if (completed_ < lastBound.load()) {
+					++early;
+				}
+			}
+		}
+	);
+	struct ObserverReset {
+		ref<decltype(*queue)> queue_;
+		~ObserverReset() { queue_.retire()->observe({}); }
+	} observerReset { *queue };
+
+	{
+		const ShaderReader reader { readShader };
+		FlatImage target { device(), { 0.F, 0.F, 0.F, 0.F }, vk::Format::eB8G8R8A8Unorm, sceneSide };
+		const auto src = make_sptr<SceneViewSource>(device());
+		ImportMap imports {};
+		imports.emplace("target", ImportedResource { target.resource, contentSerial() });
+		imports["target"].resource.views = target.views.get();
+
+		auto spec = makeSceneViewRendererSpec("Editor-Viewport-Renderer", reader, sptr<SceneViewSource> { src });
+		ASSERT_NO_THROW(spec.blocks(registry));
+		features = spec.features;
+
+		{
+			GraphRenderer renderer { std::move(spec.shape), registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+			auto frame = 0uLL;
+			const auto frames = [&](const u32 count_) {
+				for (auto i = 0uL; i < count_; ++i, ++frame) {
+					Settings settings {};
+					src->fill(1uLL, view, imports, settings);
+					if (not pump(renderer, frame, imports, settings, noSync, static_cast<u32>(frame % 2uLL))) {
+						return false;
+					}
+				}
+				return true;
+			};
+			ASSERT_TRUE(frames(4uL));
+			const auto before = src->textures()->views[0];
+			ASSERT_NE(before, 0uLL);
+			armed = true;
+
+			/* The writer changes a staged copy, never the published value. */
+			auto next = cow->peek()->clone();
+			ASSERT_NE(next, nullptr);
+			const auto name = String { next->getPrototype()->getParameters()[0uz].getName() };
+			ASSERT_TRUE(next->setParam(name, smr<graphics::TextureResource> { swapped }));
+			cow->stage(next.release());
+			swapped.reset();
+
+			ASSERT_TRUE(frames(1uL));
+			// The last timeline value reserved by the frame that still bound the old material value.
+			lastBound = queue->timeline().reserved();
+			EXPECT_EQ(src->textures()->views[0], before) << "fill ran before the extract that publishes";
+			ASSERT_TRUE(frames(1uL));
+			EXPECT_NE(src->textures()->views[0], before) << "the next fill reads the published texture";
+			ASSERT_TRUE(frames(2uL));
+
+			// the material's free defers the texture frees, so a nested defer needs further extracts
+			for (auto i = 0; i < 4; ++i) {
+				device()->vkDevice().waitIdle();
+				queue->extract();
+			}
+			EXPECT_LT(0u, runs.load()) << "the old material value was never retired";
+			EXPECT_EQ(early.load(), 0u) << "the old material value was freed before its last frame completed";
+			EXPECT_EQ(cache->counters().failures, 0uLL);
+			EXPECT_TRUE(validation().messages().empty());
+			// shortcut: the old texture outlives Graphics::destroy like the ones DefaultScene::teardown walks, so its view is taken out (dropping its Device ref) and destroyed by hand; drop with that teardown (#352)
+			const auto guard = current->acquire(resource::ResourceUsageFlag::eRead);
+			auto* const sparse = const_cast<ptr<graphics::SparseTextureView>>(Cast<graphics::SparseTextureView>(guard.imm()->get()));
+			ASSERT_NE(sparse, nullptr);
+			device()->vkDevice().destroyImageView(vk::ImageView { reinterpret_cast<VkImageView>(sparse->vkImageView(nullptr, nullptr)) });
+		}
+	}
+
+	device()->vkDevice().waitIdle();
+	scene.teardown(device()->vkDevice());
+}
+
 namespace {
 	/** Lazily loaded default texture, its sparse atlas and the pages of mip k = tailFirstLod - 1. */
 	struct StreamedTexture {

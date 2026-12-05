@@ -44,6 +44,7 @@ namespace hg::engine::graphics::material {
 
 		[[nodiscard]] bool hasParam(string_view name_) const noexcept;
 
+		/** Call on a staged copy (see clone), never on a published value. One writer per material per frame: a clone of peek() taken while another value is staged loses that staged value. */
 		template <typename Type_>
 		[[nodiscard]] bool setParam(string_view name_, Type_&& value_);
 
@@ -68,7 +69,8 @@ namespace hg::engine::graphics::material {
 		typename MaterialParameter::mpts_t<Type_>::trait_type::cref_type getParam(string_view name_) const;
 
 	public:
-		[[nodiscard]] Material clone() const noexcept;
+		/** Deep copy for staging: parameters are copied, smr values share their target. */
+		[[nodiscard]] uptr<Material> clone() const;
 
 	private:
 		[[nodiscard]] Opt<ParameterIdentifier> findParam(const string_view name_) const noexcept;
