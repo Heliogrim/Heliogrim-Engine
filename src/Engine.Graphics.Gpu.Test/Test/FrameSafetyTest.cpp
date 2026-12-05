@@ -1190,3 +1190,71 @@ TEST_F(EditorSceneBoot, ReplacedDataIsFreedAtTeardown) {
 	device()->vkDevice().waitIdle();
 	scene.teardown(device()->vkDevice());
 }
+
+/** Timing only: validation layers distort it and are absent outside Debug. */
+class EditorSceneBench :
+	public EditorSceneBoot {
+protected:
+	[[nodiscard]] bool validated() const noexcept override {
+		return false;
+	}
+};
+
+TEST_F(EditorSceneBench, DISABLED_ExtractAndFillCost) {
+	using namespace hg::engine;
+	using namespace hg::engine::render::graph;
+
+	const auto cubeQuery = Heliogrim::assets().find<StaticGeometryAssetHandle>(editor::assets::meshes::default_cube_guid);
+	const auto brdfQuery = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(editor::assets::materials::default_brdf_guid);
+	const auto skyQuery = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(editor::assets::materials::default_skybox_guid);
+	ASSERT_TRUE(static_cast<bool>(cubeQuery) && static_cast<bool>(brdfQuery) && static_cast<bool>(skyQuery));
+
+	DefaultScene scene { cubeQuery.value, brdfQuery.value, skyQuery.value };
+	std::atomic<u32> added { 0uL };
+	onFiber([&] { scene.addAll(); ++added; });
+	ASSERT_TRUE(eventually(added, 1uL));
+
+	graphics::scene::SceneView view { nullptr, scene.system.get() };
+	view.updateProjection(FixedCamera {}.projection);
+	view.updateView(math::Location { 0.F, 0.F, -5.F }, math::Rotator {});
+
+	SceneViewSource source { device() };
+	ImportMap imports {};
+	Settings settings {};
+	auto* const queue = device()->graphicsQueue();
+
+	using Clock = std::chrono::steady_clock;
+	constexpr auto frames = 500uLL;
+	std::vector<double> extractUs {};
+	std::vector<double> fillUs {};
+	const auto us = [](const auto a_, const auto b_) { return std::chrono::duration<double, std::micro>(b_ - a_).count(); };
+
+	for (auto frame = 1uLL; frame <= frames; ++frame) {
+		const auto e0 = Clock::now();
+		queue->extract();
+		const auto e1 = Clock::now();
+		extractUs.push_back(us(e0, e1));
+
+		std::atomic<u32> done { 0uL };
+		onFiber(
+			[&] {
+				const auto f0 = Clock::now();
+				source.fill(frame, view, imports, settings);
+				fillUs.push_back(us(f0, Clock::now()));
+				++done;
+			}
+		);
+		ASSERT_TRUE(eventually(done, 1uL));
+		device()->vkDevice().waitIdle();
+	}
+
+	const auto report = [](const char* const name_, std::vector<double>& v_) {
+		std::ranges::sort(v_);
+		std::println("{}: median {:.1f} us, p95 {:.1f} us", name_, v_[v_.size() / 2uZ], v_[v_.size() * 95uZ / 100uZ]);
+	};
+	report("extract", extractUs);
+	report("fill", fillUs);
+
+	device()->vkDevice().waitIdle();
+	scene.teardown(device()->vkDevice());
+}
