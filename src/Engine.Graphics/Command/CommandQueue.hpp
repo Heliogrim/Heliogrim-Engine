@@ -1,5 +1,6 @@
 #pragma once
 
+#include "RetireQueue.hpp"
 #include "VkNativeQueue.hpp"
 #include "VkTimeline.hpp"
 #include "../API/__vkFwd.hpp"
@@ -115,6 +116,7 @@ namespace hg::engine::graphics {
 		sptr<Device> _device;
 		concurrent::SpinMutex _submitMutex;
 		uptr<driver::vk::VkTimeline> _timeline;
+		Arc<RetireQueue> _retire = make_smr<RetireQueue>();
 
 	public:
 		/**
@@ -136,6 +138,17 @@ namespace hg::engine::graphics {
 		 * The frame timeline; only the graphics queue owns one (valid between setup and destroy).
 		 */
 		[[nodiscard]] ref<driver::vk::VkTimeline> timeline() noexcept;
+
+		/**
+		 * The retire queue; shared, because resources may hold it past the queue (Q-7).
+		 * Only the graphics queue's sink is extracted.
+		 */
+		[[nodiscard]] Arc<RetireQueue> retire() const noexcept;
+
+		/**
+		 * Tick thread, start of a tick: publishes staged values, stamps and runs retired entries whose timeline value completed.
+		 */
+		void extract();
 
 	private:
 		/**
