@@ -101,9 +101,7 @@ SharedPtr<Widget> AssetBrowserView::makeItem(ref<const service::AssetBrowserEntr
 
 	auto previewOrIcon = make_sptr<uikit::Image>();
 
-	auto iconGuard = loadIcon->acquire(engine::resource::ResourceUsageFlag::eRead);
-	previewOrIcon->getDataAttributes().update<attr::ImageData::image>(*iconGuard.imm());
-	previewOrIcon->getDataAttributes().update<attr::ImageData::resource>(loadIcon.get());
+	previewOrIcon->setResource(::hg::move(loadIcon));
 
 	previewOrIcon->getLayoutAttributes().update<attr::BoxLayout::minWidth>(clone(wholeItemWidth));
 	previewOrIcon->getLayoutAttributes().update<attr::BoxLayout::maxWidth>(clone(wholeItemWidth));
