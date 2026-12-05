@@ -3,6 +3,7 @@
 #include "Atom.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Graphics;
 import Engine.Reflow;
 #endif
 
@@ -29,6 +30,14 @@ namespace hg::engine::reflow::uikit {
 
 	private:
 		std::array<math::vec2, 4> _uvs;
+
+		/** Owns the texture so the view outlives every render; render() reads the published value. */
+		smr<graphics::TextureResource> _resource;
+
+	public:
+		void setResource(mref<smr<graphics::TextureResource>> resource_) noexcept {
+			_resource = ::hg::move(resource_);
+		}
 
 	public:
 		void render(const ptr<ReflowCommandBuffer> cmd_) override;

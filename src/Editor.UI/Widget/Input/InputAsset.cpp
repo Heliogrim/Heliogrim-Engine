@@ -70,12 +70,7 @@ void InputAsset::setup() {
 	auto iconRes = ResourceManager::get()->loader().loadImmediately<assets::TextureAsset,
 		graphics::TextureResource>(std::move(previewAsset));
 
-	auto previewGuard = iconRes->acquire(resource::ResourceUsageFlag::eRead);
-
-	/**/
-
-	_preview->getDataAttributes().update<attr::ImageData::image>(*previewGuard.imm());
-	_preview->getDataAttributes().update<attr::ImageData::resource>(iconRes.get());
+	_preview->setResource(::hg::move(iconRes));
 	previewBox->setChild(_preview);
 
 	auto actions { make_sptr<uikit::VerticalLayout>() };
