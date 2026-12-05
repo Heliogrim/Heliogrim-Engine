@@ -5,15 +5,24 @@
 #include "../Harness/EditorSceneBoot.hpp"
 #include "../Harness/HostBuffer.hpp"
 
+#include <Editor.Assets.Default/GraphicsMaterials/Default.hpp>
 #include <Editor.Assets.Default/Meshes/Default.hpp>
 #include <Editor.Assets.Default/Textures/Default.hpp>
 
+import Engine.ACS;
 import Engine.Assets.Database;
 import Engine.Assets.Type;
 import Engine.Common;
 import Engine.Graphics;
+import Engine.Graphics.Components;
 import Engine.Graphics.Loader;
+import Engine.Graphics.Render.Passes;
+import Engine.Graphics.RenderGraph.Renderer;
+import Engine.Graphics.Scene;
+import Engine.Graphics.Scene.Model;
+import Engine.Render.Scene;
 import Engine.Resource;
+import Engine.Scene;
 import Heliogrim;
 import std;
 
@@ -175,4 +184,216 @@ TEST_F(EditorSceneBoot, CowResourcesPublishAtExtract) {
 		queue->extract();
 	}
 	EXPECT_EQ(cowFreed.load(), 2u);
+}
+
+// fill reads the values the last extract published and holds no resource guard.
+namespace {
+	/** The editor's default light, cube and skybox in a render scene; components outlive the system. */
+	struct DefaultScene {
+		DirectionalLightComponent light { ComponentGuid {}, CachedActorPointer {}, nullptr };
+		StaticGeometryComponent cube;
+		SkyboxComponent skybox;
+		uptr<engine::render::RenderSceneSystem> system = make_uptr<engine::render::RenderSceneSystem>();
+
+		DefaultScene(
+			ref<const StaticGeometryAssetHandle> cube_,
+			ref<const GraphicsMaterialAssetHandle> brdf_,
+			ref<const GraphicsMaterialAssetHandle> sky_
+		) :
+			cube(ComponentGuid {}, CachedActorPointer {}, nullptr, cube_, AutoArray<ptr<const GraphicsMaterialAssetHandle>> { &brdf_ }),
+			skybox(ComponentGuid {}, CachedActorPointer {}, nullptr, clone(cube_), clone(sky_)) {
+			system->prepare();
+			auto& rss = system->getRegistry();
+			rss.addTypeMapping<StaticGeometryComponent, engine::graphics::scene::StaticGeometryModel>();
+			rss.addTypeMapping<SkyboxComponent, engine::graphics::SkyboxModel>();
+			rss.addTypeMapping<DirectionalLightComponent, engine::graphics::scene::DirectionalLightModel>();
+		}
+
+		/** Fiber only. */
+		void addAll() {
+			const auto addOne = [this](auto& component_) {
+				const auto batch = std::array<ptr<SceneComponent>, 1uZ> { std::addressof(component_) };
+				system->add(component_.getMetaClass(), batch);
+			};
+			addOne(light);
+			addOne(cube);
+			addOne(skybox);
+			system->update({});
+		}
+
+		/** Destroys the sparse views Resource<T> never deletes, then drops the scene so TearDown validates clean. */
+		// shortcut: mirrors EditorSceneTest's teardown, drop once Resource<T> owns its value (#352)
+		void teardown(const vk::Device vkDevice) {
+			auto materials = Vector<Arc<graphics::MaterialResource>> {};
+			system->getRegistry().forEach<graphics::scene::StaticGeometryModel>(
+				[&](const auto& model_) {
+					if (materials.empty() && model_.material(0uL) != nullptr) {
+						materials.push_back(clone(model_.material(0uL)));
+					}
+				}
+			);
+			system->getRegistry().forEach<graphics::SkyboxModel>(
+				[&](const auto& model_) { materials.push_back(clone(model_.material(0uL))); }
+			);
+
+			for (const auto& material : materials) {
+				const auto materialGuard = material->acquire(resource::ResourceUsageFlag::eRead);
+				const auto slots = materialGuard.imm()->getParameters().size();
+				for (auto slot = 0uz; slot < slots; ++slot) {
+					const auto& texture = materialGuard.imm()->getParam<smr<graphics::TextureResource>>(graphics::material::ParameterIdentifier { static_cast<u16>(slot) });
+					if (texture == nullptr) {
+						continue;
+					}
+					const auto guard = texture->acquire(resource::ResourceUsageFlag::eRead);
+					auto* const sparse = const_cast<ptr<graphics::SparseTextureView>>(Cast<graphics::SparseTextureView>(guard.imm()->get()));
+					if (sparse != nullptr) {
+						if (const auto view = sparse->vkImageView(nullptr, nullptr); view != nullptr) {
+							vkDevice.destroyImageView(vk::ImageView { reinterpret_cast<VkImageView>(view) });
+						}
+					}
+				}
+			}
+
+			system->clear();
+			system->cleanup();
+			system.reset();
+		}
+	};
+}
+
+TEST_F(EditorSceneBoot, FillTakesNoResourceGuard) {
+	using namespace hg::engine;
+	using namespace hg::engine::render::graph;
+
+	const auto cubeQuery = Heliogrim::assets().find<StaticGeometryAssetHandle>(editor::assets::meshes::default_cube_guid);
+	const auto brdfQuery = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(editor::assets::materials::default_brdf_guid);
+	const auto skyQuery = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(editor::assets::materials::default_skybox_guid);
+	ASSERT_TRUE(static_cast<bool>(cubeQuery) && static_cast<bool>(brdfQuery) && static_cast<bool>(skyQuery));
+
+	DefaultScene scene { cubeQuery.value, brdfQuery.value, skyQuery.value };
+	std::atomic<u32> added { 0uL };
+	onFiber([&] { scene.addAll(); ++added; });
+	ASSERT_TRUE(eventually(added, 1uL));
+
+	auto geometry = smr<graphics::StaticGeometryResource> {};
+	scene.system->getRegistry().forEach<graphics::scene::StaticGeometryModel>(
+		[&](const auto& model_) { geometry = clone(model_.geometryResource()); }
+	);
+	ASSERT_NE(geometry.get(), nullptr);
+
+	auto cubeMaterial = smr<graphics::MaterialResource> {};
+	scene.system->getRegistry().forEach<graphics::scene::StaticGeometryModel>(
+		[&](const auto& model_) { cubeMaterial = clone(model_.material(0uL)); }
+	);
+	auto skyMaterial = smr<graphics::MaterialResource> {};
+	scene.system->getRegistry().forEach<graphics::SkyboxModel>(
+		[&](const auto& model_) { skyMaterial = clone(model_.material(0uL)); }
+	);
+	ASSERT_NE(cubeMaterial.get(), nullptr);
+	ASSERT_NE(skyMaterial.get(), nullptr);
+	auto skyTexture = clone(skyMaterial->peek()->getParam<smr<graphics::TextureResource>>(graphics::material::ParameterIdentifier { 0u }));
+	ASSERT_NE(skyTexture.get(), nullptr);
+
+	graphics::scene::SceneView view { nullptr, scene.system.get() };
+	view.updateProjection(FixedCamera {}.projection);
+	view.updateView(math::Location { 0.F, 0.F, -5.F }, math::Rotator {});
+
+	SceneViewSource source { device() };
+	ImportMap imports {};
+	Settings settings {};
+	std::atomic<u32> done { 0uL };
+
+	auto finished = false;
+	{
+		// the writers are released at scope end even when fill hangs, so the fiber can still finish
+		[[maybe_unused]] const auto writer = geometry->acquire(resource::ResourceUsageFlag::eWrite);
+		[[maybe_unused]] const auto cubeWriter = cubeMaterial->acquire(resource::ResourceUsageFlag::eWrite);
+		[[maybe_unused]] const auto skyWriter = skyMaterial->acquire(resource::ResourceUsageFlag::eWrite);
+		[[maybe_unused]] const auto textureWriter = skyTexture->acquire(resource::ResourceUsageFlag::eWrite);
+		onFiber([&] { source.fill(1uLL, view, imports, settings); ++done; });
+		finished = eventually(done, 1uL);
+	}
+
+	// shortcut: a failed run is waited out once more after the release, so the fiber never touches dead locals; a fill hung for another reason hangs the suite
+	std::ignore = eventually(done, 1uL);
+	EXPECT_TRUE(finished) << "fill waited on the geometry's resource guard";
+	device()->vkDevice().waitIdle();
+	scene.teardown(device()->vkDevice());
+}
+
+TEST_F(EditorSceneBoot, SkyImportSerialFollowsPublishedVersion) {
+	using namespace hg::engine;
+	using namespace hg::engine::render::graph;
+	using Cow = resource::CopyOnWriteResource<graphics::TextureResource::value_type>;
+
+	const auto cubeQuery = Heliogrim::assets().find<StaticGeometryAssetHandle>(editor::assets::meshes::default_cube_guid);
+	const auto brdfQuery = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(editor::assets::materials::default_brdf_guid);
+	const auto skyQuery = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(editor::assets::materials::default_skybox_guid);
+	ASSERT_TRUE(static_cast<bool>(cubeQuery) && static_cast<bool>(brdfQuery) && static_cast<bool>(skyQuery));
+
+	DefaultScene scene { cubeQuery.value, brdfQuery.value, skyQuery.value };
+	std::atomic<u32> added { 0uL };
+	onFiber([&] { scene.addAll(); ++added; });
+	ASSERT_TRUE(eventually(added, 1uL));
+
+	auto material = smr<graphics::MaterialResource> {};
+	scene.system->getRegistry().forEach<graphics::SkyboxModel>(
+		[&](const auto& model_) { material = clone(model_.material(0uL)); }
+	);
+	ASSERT_NE(material.get(), nullptr);
+
+	/* Slot 0 gets a resource of ours that borrows the sky's view, so a staged value is a fresh cell over the same image and only the version moves. */
+	auto original = smr<graphics::TextureResource> {};
+	auto* const queue = device()->graphicsQueue();
+	auto* cow = static_cast<ptr<Cow>>(nullptr);
+	{
+		// test-only in-place setParam on a published material: safe because no fill runs yet (T13 rules writers onto a staged copy)
+		auto guard = material->acquire(resource::ResourceUsageFlag::eWrite);
+		auto& mat = *guard.mut();
+		original = clone(mat.getParam<smr<graphics::TextureResource>>(graphics::material::ParameterIdentifier { 0u }));
+		ASSERT_NE(original.get(), nullptr);
+
+		cow = new Cow {
+			queue->retire(),
+			new graphics::TextureResource::value_type(original->peek()->get()),
+			[](ptr<graphics::TextureResource::value_type> value_) { delete value_; }
+		};
+		auto mine = smr<graphics::TextureResource> { make_smr<graphics::TextureResource, Cow>(ptr<Cow> { cow }) };
+		const auto name = String { mat.getPrototype()->getParameters()[0uz].getName() };
+		ASSERT_TRUE(mat.setParam(name, std::move(mine)));
+	}
+
+	graphics::scene::SceneView view { nullptr, scene.system.get() };
+	view.updateProjection(FixedCamera {}.projection);
+	view.updateView(math::Location { 0.F, 0.F, -5.F }, math::Rotator {});
+
+	SceneViewSource source { device() };
+	ImportMap imports {};
+	Settings settings {};
+	std::atomic<u32> done { 0uL };
+	const auto fillOnce = [&] {
+		done = 0uL;
+		onFiber([&] { source.fill(1uLL, view, imports, settings); ++done; });
+		return eventually(done, 1uL);
+	};
+
+	ASSERT_TRUE(fillOnce());
+	ASSERT_TRUE(imports.contains("skyEnvironment"));
+	const auto first = imports["skyEnvironment"].identity;
+	ASSERT_TRUE(fillOnce());
+	EXPECT_EQ(imports["skyEnvironment"].identity, first) << "nothing published, the serial must hold";
+
+	cow->stage(new graphics::TextureResource::value_type(original->peek()->get()));
+	ASSERT_TRUE(fillOnce());
+	EXPECT_EQ(imports["skyEnvironment"].identity, first) << "a staged value is not visible before extract";
+
+	queue->extract();
+	ASSERT_TRUE(fillOnce());
+	const auto second = imports["skyEnvironment"].identity;
+	EXPECT_NE(second, first);
+	ASSERT_TRUE(fillOnce());
+	EXPECT_EQ(imports["skyEnvironment"].identity, second) << "the serial changes once per publish";
+
+	device()->vkDevice().waitIdle();
+	scene.teardown(device()->vkDevice());
 }
