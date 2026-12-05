@@ -32,7 +32,7 @@ namespace StorageModule {
 		_In_ cref<Guid> memGuid_
 	) {
 		auto memUrl = MemoryUrl { clone(memGuid_) };
-		constexpr auto requestSize = 4096uLL;
+		constexpr auto requestSize = 16384uLL;
 		constexpr auto properties = MemoryProperty::eUndefined;
 
 		/**/
@@ -102,12 +102,7 @@ namespace StorageModule {
 				auto opened = ::hg::engine::storage::package::reconstruct_readonly_package(blob_);
 				ASSERT_TRUE(opened.has_value());
 
-				const auto& rp = opened.value();
-				const auto covered = static_cast<streamsize>(sizeof(PackageHeader) + rp.getHeader().packageSize);
-				EXPECT_EQ(
-					::hg::engine::storage::package::readChecksum(rp.getFooter()),
-					::hg::engine::storage::package::computeChecksum(blob_, covered).value()
-				);
+				EXPECT_TRUE(::hg::engine::storage::package::verify_package_archives(blob_, opened.value().getLinker()).has_value());
 			}
 		);
 	}
@@ -131,7 +126,7 @@ namespace StorageModule {
 			](_In_ cref<ReadonlyPackage> rp_) {
 
 				ASSERT_GE(rp_.getHeader().packageSize, initialArchiveSize_);
-				ASSERT_GE(rp_.getHeader().indexSize, sizeof(::hg::engine::resource::package::Indexed));
+				ASSERT_GE(rp_.getHeader().indexSize, sizeof(::hg::engine::resource::package::IndexedV2));
 
 
 				/**/
@@ -139,8 +134,14 @@ namespace StorageModule {
 				const auto& linker = rp_.getLinker();
 
 				EXPECT_EQ(linker.count(), 1uLL);
-				EXPECT_EQ(linker.computeArchiveSize(), rp_.getHeader().packageSize - sizeof(::hg::engine::resource::package::Indexed));
-				EXPECT_EQ(linker.computeArchiveSize(), ::hg::engine::resource::package::computeContentSize(rp_.getHeader()));
+				// v2 body: archives, one index entry each, then meta and comp data.
+				constexpr auto entrySize = sizeof(::hg::engine::resource::package::IndexedV2);
+				EXPECT_EQ(static_cast<u64>(linker.computeArchiveSize()), static_cast<u64>(initialArchiveSize_));
+				EXPECT_EQ(rp_.getHeader().indexSize, linker.count() * entrySize);
+				EXPECT_EQ(
+					rp_.getHeader().packageSize,
+					linker.computeArchiveSize() + linker.count() * entrySize + rp_.getHeader().metaSize + rp_.getHeader().compDataSize
+				);
 				EXPECT_TRUE(linker.contains(initialGuid));
 
 				/**/
@@ -153,7 +154,7 @@ namespace StorageModule {
 
 				/**/
 
-				constexpr auto contentOffset = sizeof(PackageHeader);
+				constexpr auto contentOffset = ::hg::engine::resource::packageContentBaseV2;
 				auto archive = StorageReadonlyArchive {
 					linker.getStorage(),
 					static_cast<streamoff>(contentOffset + linked->data.offset),
@@ -226,7 +227,7 @@ namespace StorageModule {
 			](_In_ ref<const ReadonlyPackage> rp_) {
 
 				ASSERT_GE(rp_.getHeader().packageSize, replaceArchiveSize_);
-				ASSERT_GE(rp_.getHeader().indexSize, sizeof(::hg::engine::resource::package::Indexed));
+				ASSERT_GE(rp_.getHeader().indexSize, sizeof(::hg::engine::resource::package::IndexedV2));
 
 
 				/**/
@@ -234,8 +235,14 @@ namespace StorageModule {
 				const auto& linker = rp_.getLinker();
 
 				EXPECT_EQ(linker.count(), 1uLL);
-				EXPECT_EQ(linker.computeArchiveSize(), rp_.getHeader().packageSize - sizeof(::hg::engine::resource::package::Indexed));
-				EXPECT_EQ(linker.computeArchiveSize(), ::hg::engine::resource::package::computeContentSize(rp_.getHeader()));
+				// v2 body: archives, one index entry each, then meta and comp data.
+				constexpr auto entrySize = sizeof(::hg::engine::resource::package::IndexedV2);
+				EXPECT_EQ(static_cast<u64>(linker.computeArchiveSize()), static_cast<u64>(replaceArchiveSize_));
+				EXPECT_EQ(rp_.getHeader().indexSize, linker.count() * entrySize);
+				EXPECT_EQ(
+					rp_.getHeader().packageSize,
+					linker.computeArchiveSize() + linker.count() * entrySize + rp_.getHeader().metaSize + rp_.getHeader().compDataSize
+				);
 				EXPECT_TRUE(linker.contains(initialGuid));
 
 				/**/
@@ -248,7 +255,7 @@ namespace StorageModule {
 
 				/**/
 
-				constexpr auto contentOffset = sizeof(PackageHeader);
+				constexpr auto contentOffset = ::hg::engine::resource::packageContentBaseV2;
 				auto archive = StorageReadonlyArchive {
 					linker.getStorage(),
 					static_cast<streamoff>(contentOffset + linked->data.offset),
@@ -315,7 +322,7 @@ namespace StorageModule {
 
 				EXPECT_EQ(linker.count(), 0uLL);
 				EXPECT_EQ(linker.computeArchiveSize(), 0uLL);
-				EXPECT_EQ(linker.computeArchiveSize(), ::hg::engine::resource::package::computeContentSize(rp_.getHeader()));
+				EXPECT_EQ(rp_.getHeader().indexSize, 0uLL);
 				EXPECT_FALSE(linker.contains(initialGuid));
 			}
 		);
@@ -369,7 +376,7 @@ namespace StorageModule {
 	[[nodiscard]] static Arci<IStorage> makeMemoryStorage(ref<MutationIntegrationFixture> self_) {
 		auto guid = Guid {};
 		GuidGenerate(guid);
-		auto storage = self_._registry.insert(MemoryStorageDescriptor { MemoryUrl { ::hg::move(guid) }, 512uLL, MemoryProperty::eUndefined });
+		auto storage = self_._registry.insert(MemoryStorageDescriptor { MemoryUrl { ::hg::move(guid) }, 9216uLL, MemoryProperty::eUndefined });
 		return storage;
 	}
 
@@ -413,7 +420,7 @@ namespace StorageModule {
 		const auto package = _system.requestPackage(RequestPackageStorageOptions { .storage = clone(memory).into<MemoryStorage>() });
 		ASSERT_TRUE(package.has_value());
 
-		// Note: The memory span holds 512 bytes; the archive does not fit.
+		// Note: The memory span holds 9216 bytes; the archive does not fit.
 		auto data = BufferArchive {};
 		const auto payload = std::string(4096uz, 'x');
 		data.reserve(payload.size());
