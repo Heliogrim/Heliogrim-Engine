@@ -1740,4 +1740,27 @@ namespace hg::test::gpu {
 		EXPECT_EQ(raw->calls.load(), 0uL);
 		EXPECT_EQ(chain->presents, 0uL);
 	}
+
+	TEST_F(GraphRendererGpu, TwoRenderersShareQueueTimeline) {
+		GraphRenderer a { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+		GraphRenderer b { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+		EXPECT_EQ(a.timeline(), b.timeline());
+
+		std::vector<FrameResult> framesA {};
+		std::vector<FrameResult> framesB {};
+		ASSERT_TRUE(pump(a, 64uL, Settings {}, framesA, [](const auto& r_) { return r_.rendered; }));
+		ASSERT_TRUE(pump(b, 64uL, Settings {}, framesB, [](const auto& r_) { return r_.rendered; }));
+
+		std::vector<u64> values { framesA.back().value, framesB.back().value };
+		const FrameSync sync {};
+		for (auto i = 0uz; i < 4uz; ++i) {
+			const auto result = once(i % 2uz == 0uz ? a : b, sync, framesA.size() + framesB.size() + i);
+			ASSERT_TRUE(result.rendered);
+			values.push_back(result.value);
+		}
+
+		for (auto i = 1uz; i < values.size(); ++i) {
+			EXPECT_GT(values[i], values[i - 1uz]);
+		}
+	}
 }

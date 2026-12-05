@@ -163,7 +163,6 @@ namespace hg::engine::render::graph {
 		CommandPools _pools;
 		PersistentStore _store;
 		Executor _executor;
-		driver::vk::VkTimeline _timeline;
 
 	private:
 		void request(ref<const GraphKey> key_, const FeatureSet features_, const Settings settings_);
@@ -224,8 +223,12 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] u64 compiles() const noexcept;
 
 		/** The timeline the frame submits signal; for tests. */
+		[[nodiscard]] ref<driver::vk::VkTimeline> vkTimeline() const noexcept {
+			return _device->graphicsQueue()->timeline();
+		}
+
 		[[nodiscard]] vk::Semaphore timeline() const noexcept {
-			return vk::Semaphore { _timeline.semaphore() };
+			return vk::Semaphore { vkTimeline().semaphore() };
 		}
 
 		[[nodiscard]] GraphCounters counters() const noexcept;
