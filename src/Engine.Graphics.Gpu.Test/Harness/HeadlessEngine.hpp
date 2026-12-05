@@ -44,7 +44,7 @@ namespace hg::test::gpu {
 		}
 
 		bool init() override {
-			_graphics.setupHeadless(onInstance, instanceNext);
+			_graphics.setupHeadless(onInstance ? SomeVal<FnRef<void(vk::Instance)>>(onInstance) : Opt<FnRef<void(vk::Instance)>> { None }, instanceNext);
 			return setEngineState(engine::core::EngineState::eInitialized);
 		}
 
