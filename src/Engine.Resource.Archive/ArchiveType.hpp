@@ -15,4 +15,9 @@ namespace hg::engine::resource {
 	};
 
 	static_assert(sizeof(ArchiveType) == 1uLL);
+
+	[[nodiscard]] constexpr bool isKnownArchiveType(const ArchiveType type_) noexcept {
+		return type_ == ArchiveType::eUndefined || type_ == ArchiveType::eSerializedStructure ||
+			type_ == ArchiveType::eSerializedLayout || type_ == ArchiveType::eRaw;
+	}
 }

@@ -6,4 +6,6 @@ import Engine.Common;
 
 namespace hg::engine::resource {
 	typedef u64 PackageVersion;
+
+	inline constexpr PackageVersion currentPackageVersion = 2uLL;
 }

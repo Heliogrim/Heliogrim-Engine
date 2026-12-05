@@ -13,7 +13,15 @@ namespace hg::engine::resource::package {
 		return static_cast<streamsize>(sizeof(PackageHeader) + header_.packageSize);
 	}
 
+	[[nodiscard]] constexpr streamoff computeContentBase(_In_ ref<const PackageHeader> header_) noexcept {
+		return header_.version >= 2uLL ? static_cast<streamoff>(8192LL) : static_cast<streamoff>(sizeof(PackageHeader));
+	}
+
 	[[nodiscard]] constexpr streamsize computeContentSize(_In_ ref<const PackageHeader> header_) noexcept {
+		if (header_.version >= 2uLL) {
+			return static_cast<streamsize>(header_.packageSize);
+		}
+
 		if (header_.indexOffset == 0) { return 0LL; }
 		return static_cast<streamsize>(header_.indexOffset - sizeof(PackageHeader));
 	}
