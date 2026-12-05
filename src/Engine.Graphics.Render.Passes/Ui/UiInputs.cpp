@@ -1,5 +1,6 @@
 #include "UiInputs.hpp"
 
+#include "../Material/FallbackImage.hpp"
 #include "../Shape/TextureViewOf.hpp"
 
 #include <cstring>
@@ -32,104 +33,9 @@ namespace {
 	[[nodiscard]] std::span<const std::byte> bytesOf(const auto& range_);
 }
 
-/** A 1x1 white image in shader-read layout, the view untextured draws sample; replaces the legacy `ensureDefaultImage` asset. */
-struct ReflowCapture::WhiteImage {
-	explicit WhiteImage(ref<const sptr<graphics::Device>> device_) :
-		device(device_),
-		blocks(device_),
-		sizes(device_, [](StringView) { return 0uLL; }) {
-		target = TargetExtent { .extent = math::uivec3 { 1uL, 1uL, 1uL } };
-		const auto desc = ResourceDesc {
-			ImageDesc {
-				.format = vk::Format::eR8G8B8A8Unorm,
-				.extent = ExtentRule { .mode = ExtentRule::Mode::eFixed, .fixed = math::uivec3 { 1uL, 1uL, 1uL }, .scale = 1.F },
-				.layers = 1,
-				.mips = 1,
-				.samples = vk::SampleCountFlagBits::e1,
-				.clear = None,
-				.cube = false
-			}
-		};
-		const auto need = sizes.of(desc, target);
-		block = blocks.allocate(need.size, need.alignment, need.memoryTypeBits);
-		if (not block.has_value()) {
-			throw std::runtime_error("The reflow capture could not allocate its default image.");
-		}
-
-		auto pool = graphics::CommandPool { device->graphicsQueue() };
-		try {
-			resource = sizes.create(desc, target);
-			device->vkDevice().bindImageMemory(resource.image, block->memory, block->offset);
-			views = make_uptr<ViewCache>(device, resource.image, std::get<ImageDesc>(desc), target);
-
-			pool.setup();
-			auto cmd = pool.make();
-			cmd.begin();
-			const auto range = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, 1uL, 0uL, 1uL };
-			const auto transition = [&](
-				const vk::ImageLayout from_,
-				const vk::ImageLayout to_,
-				const vk::AccessFlags2 srcAccess_,
-				const vk::AccessFlags2 dstAccess_
-			) {
-				const auto barrier = vk::ImageMemoryBarrier2 {
-					vk::PipelineStageFlagBits2::eAllCommands, srcAccess_, vk::PipelineStageFlagBits2::eAllCommands, dstAccess_,
-					from_, to_, vk::QueueFamilyIgnored, vk::QueueFamilyIgnored, resource.image, range
-				};
-				cmd.vkCommandBuffer().pipelineBarrier2(vk::DependencyInfo { {}, 0uL, nullptr, 0uL, nullptr, 1uL, &barrier });
-			};
-			transition(vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal, {}, vk::AccessFlagBits2::eTransferWrite);
-			const auto white = vk::ClearColorValue { std::array { 1.F, 1.F, 1.F, 1.F } };
-			cmd.vkCommandBuffer().clearColorImage(resource.image, vk::ImageLayout::eTransferDstOptimal, &white, 1uL, &range);
-			transition(
-				vk::ImageLayout::eTransferDstOptimal,
-				vk::ImageLayout::eShaderReadOnlyOptimal,
-				vk::AccessFlagBits2::eTransferWrite,
-				vk::AccessFlagBits2::eShaderRead
-			);
-			cmd.end();
-			cmd.submitWait();
-			cmd.release();
-			pool.destroy();
-
-			view = std::bit_cast<u64>(
-				views->get(ResourceView { ResourceHandle {}, Range { 0uL, 1uL }, Range { 0uL, 1uL }, vk::ImageAspectFlagBits::eColor })
-			);
-		} catch (...) {
-			// the destructor never runs for a throwing constructor, so release the pool, block and image here
-			pool.destroy();
-			views.reset();
-			if (resource.image) {
-				sizes.destroy(resource);
-			}
-
-			blocks.free(*block);
-			throw;
-		}
-	}
-
-	WhiteImage(ref<const WhiteImage>) = delete;
-
-	~WhiteImage() {
-		device->vkDevice().waitIdle();
-		views.reset();
-		sizes.destroy(resource);
-		blocks.free(*block);
-	}
-
-	sptr<graphics::Device> device;
-	DeviceBlockSource blocks;
-	DeviceSizeQuery sizes;
-	TargetExtent target {};
-	Opt<DeviceBlock> block {};
-	DeviceResource resource {};
-	uptr<ViewCache> views {};
-	u64 view = 0uLL;
-};
-
 ReflowCapture::ReflowCapture(sptr<graphics::Device> device_) :
 	_device(std::move(device_)),
-	_white(make_uptr<WhiteImage>(_device)),
+	_white(make_uptr<FallbackImage>(_device, vk::ClearColorValue { std::array { 1.F, 1.F, 1.F, 1.F } })),
 	_dedicated(make_uptr<graphics::memory::VkAllocator>(_device)) {}
 
 ReflowCapture::~ReflowCapture() {
@@ -168,7 +74,7 @@ void ReflowCapture::destroyRing(ref<Ring> ring_) {
 }
 
 u64 ReflowCapture::defaultImage() const noexcept {
-	return _white->view;
+	return _white->view();
 }
 
 void ReflowCapture::fill(const u64 targetKey_, ref<const graphics::scene::SceneView> view_, ref<UiInputs> inputs_, ref<FrameSync> sync_) {

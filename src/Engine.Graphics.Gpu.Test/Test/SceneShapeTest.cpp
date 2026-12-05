@@ -27,6 +27,69 @@ using namespace hg::engine::render::graph;
 using namespace hg::engine::accel;
 
 namespace hg::test::gpu {
+	TEST_F(SceneGpu, SceneViewSourceFillsDistinctMaterialFallbacks) {
+		SceneViewSource source { device() };
+		ImportMap imports {};
+		Settings settings {};
+		source.fill(1uLL, SceneViewFrame {}, imports, settings);
+
+		const auto& fallbacks = source.textures()->fallbacks;
+		EXPECT_NE(fallbacks[0], 0uLL);
+		EXPECT_NE(fallbacks[1], 0uLL);
+		EXPECT_NE(fallbacks[2], 0uLL);
+		EXPECT_NE(fallbacks[0], fallbacks[1]);
+		EXPECT_NE(fallbacks[1], fallbacks[2]);
+		EXPECT_NE(fallbacks[0], fallbacks[2]);
+
+		// albedo magenta, flat normal, AO/roughness/metalness (1, .5, 0); rounding may differ by one
+		constexpr std::array<std::array<u32, 4>, 3> expected {
+			std::array<u32, 4> { 255uL, 0uL, 255uL, 255uL }, std::array<u32, 4> { 128uL, 128uL, 255uL, 255uL },
+			std::array<u32, 4> { 255uL, 128uL, 0uL, 255uL }
+		};
+		for (auto i = 0uz; i < expected.size(); ++i) {
+			HostBuffer out { device(), 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+			const auto image = source.fallbackImage(i);
+			const auto range = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, 1uL, 0uL, 1uL };
+
+			auto pool = graphics::CommandPool { device()->graphicsQueue() };
+			pool.setup();
+			auto cmd = pool.make();
+			cmd.begin();
+			const auto toSrc = vk::ImageMemoryBarrier2 {
+				vk::PipelineStageFlagBits2::eAllCommands, vk::AccessFlagBits2::eShaderRead, vk::PipelineStageFlagBits2::eTransfer,
+				vk::AccessFlagBits2::eTransferRead, vk::ImageLayout::eShaderReadOnlyOptimal, vk::ImageLayout::eTransferSrcOptimal,
+				vk::QueueFamilyIgnored, vk::QueueFamilyIgnored, image, range
+			};
+			cmd.vkCommandBuffer().pipelineBarrier2(vk::DependencyInfo { {}, 0uL, nullptr, 0uL, nullptr, 1uL, &toSrc });
+			const auto region = vk::BufferImageCopy {
+				0uLL, 0uL, 0uL, vk::ImageSubresourceLayers { vk::ImageAspectFlagBits::eColor, 0uL, 0uL, 1uL },
+				vk::Offset3D { 0L, 0L, 0L }, vk::Extent3D { 1uL, 1uL, 1uL }
+			};
+			cmd.vkCommandBuffer().copyImageToBuffer(image, vk::ImageLayout::eTransferSrcOptimal, vk::Buffer { out.buffer.buffer }, 1uL, &region);
+			const auto toHost = vk::BufferMemoryBarrier2 {
+				vk::PipelineStageFlagBits2::eTransfer, vk::AccessFlagBits2::eTransferWrite, vk::PipelineStageFlagBits2::eHost,
+				vk::AccessFlagBits2::eHostRead, vk::QueueFamilyIgnored, vk::QueueFamilyIgnored, vk::Buffer { out.buffer.buffer }, 0uLL,
+				vk::WholeSize
+			};
+			cmd.vkCommandBuffer().pipelineBarrier2(vk::DependencyInfo { {}, 0uL, nullptr, 1uL, &toHost, 0uL, nullptr });
+			cmd.end();
+			cmd.submitWait();
+			cmd.release();
+			pool.destroy();
+
+			/**/
+
+			const auto texel = out.words()[0];
+			for (auto channel = 0uz; channel < 4uz; ++channel) {
+				const auto got = static_cast<s64>((texel >> (8uz * channel)) & 0xFFuL);
+				EXPECT_LE(std::abs(got - static_cast<s64>(expected[i][channel])), 1LL) << "fallback " << i << " channel " << channel;
+			}
+		}
+
+		const auto& messages = validation().messages();
+		EXPECT_TRUE(messages.empty()) << (messages.empty() ? String {} : messages.front());
+	}
+
 	TEST_F(SceneGpu, EmptySceneShapeCompiles) {
 		const UnitCube cube { device() };
 		ImportMap imports {};

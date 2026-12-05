@@ -4,8 +4,8 @@
 
 #include "SceneInputs.hpp"
 #include "../Ibl/BrdfIblBlock.hpp"
+#include "../Material/FallbackImage.hpp"
 #include "../Material/ForwardMaterialPass.hpp"
-#include "../Ui/UiInputs.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -33,14 +33,13 @@ namespace hg::engine::render::graph {
 	public:
 		SceneViewSource() = default;
 
-		/** A source whose material textures fall back to the white image of `white_` and whose sky views are made on `device_`. */
-		SceneViewSource(sptr<graphics::Device> device_, sptr<ReflowCapture> white_) :
-			_device(std::move(device_)),
-			_white(std::move(white_)) {}
+		/** A source whose sky views are made on `device_` and whose material textures fall back to debug images: magenta albedo, flat normal, AO/roughness/metalness (1, .5, 0). */
+		explicit SceneViewSource(sptr<graphics::Device> device_);
 
 	private:
 		sptr<graphics::Device> _device;
-		sptr<ReflowCapture> _white;
+		/* albedo, normal and arm fallback; none without a device */
+		std::array<uptr<FallbackImage>, 3uz> _fallbacks {};
 		SceneInputs _inputs {};
 		SkyShape _sky {};
 
@@ -80,6 +79,12 @@ namespace hg::engine::render::graph {
 
 	private:
 		[[nodiscard]] u64 serial(const u64 targetKey_, const StringView name_, const u64 handle_);
+
+	public:
+		/** The image behind `textures()->fallbacks[index_]`, for readback. */
+		[[nodiscard]] vk::Image fallbackImage(const size_t index_) const noexcept {
+			return _fallbacks[index_]->image();
+		}
 	};
 
 	/** "Editor-Viewport-Renderer"-like spec named `name_`: Depth, Sky, BrdfIbl, DirectionalShadow, ForwardMaterial and End over `makeSceneShape()`, filled from the request's scene view. */

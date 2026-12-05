@@ -52,6 +52,20 @@ namespace {
 	);
 }
 
+SceneViewSource::SceneViewSource(sptr<graphics::Device> device_) :
+	_device(std::move(device_)) {
+	if (_device == nullptr) {
+		return;
+	}
+
+	const auto colors = std::array {
+		std::array { 1.F, 0.F, 1.F, 1.F }, std::array { 0.5F, 0.5F, 1.F, 1.F }, std::array { 1.F, 0.5F, 0.F, 1.F }
+	};
+	for (auto i = 0uz; i < colors.size(); ++i) {
+		_fallbacks[i] = make_uptr<FallbackImage>(_device, vk::ClearColorValue { colors[i] });
+	}
+}
+
 nmpt<const SceneInputs> SceneViewSource::inputs() const noexcept {
 	return &_inputs;
 }
@@ -257,7 +271,9 @@ void SceneViewSource::fill(const u64 targetKey_, mref<SceneViewFrame> frame_, re
 	// compile tasks read the shape concurrently (SkyBlock, BrdfIblBlock declare)
 	std::atomic_ref { _sky }.store(frame_.sky);
 	_textures = frame_.textures;
-	_textures.fallback = _white != nullptr ? _white->defaultImage() : 0uLL;
+	for (auto i = 0uz; i < _fallbacks.size(); ++i) {
+		_textures.fallbacks[i] = _fallbacks[i] != nullptr ? _fallbacks[i]->view() : 0uLL;
+	}
 	// a sky or pool gone since the last fill must not leave its stale import behind
 	auto& imported = _imported[targetKey_];
 	for (const auto& name : imported) {
@@ -292,7 +308,7 @@ GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
 	ref<const ShaderReader> reader_,
 	sptr<graphics::Device> device_
 ) {
-	return makeSceneViewRendererSpec(name_, reader_, make_sptr<SceneViewSource>(device_, make_sptr<ReflowCapture>(device_)));
+	return makeSceneViewRendererSpec(name_, reader_, make_sptr<SceneViewSource>(device_));
 }
 
 GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
