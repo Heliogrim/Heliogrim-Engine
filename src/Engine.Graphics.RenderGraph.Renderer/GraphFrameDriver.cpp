@@ -151,6 +151,7 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 		}
 
 		if (_inputs) {
+			// shortcut: the inputs fill (UI capture) runs before GraphRenderer::frame opens its retire window, safe only while extract() runs solely at the render tick start ahead of every fill; open the window before the inputs once extract can run elsewhere
 			_inputs(request_, imports, settings, sync);
 		}
 
