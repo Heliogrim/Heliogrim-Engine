@@ -5,13 +5,16 @@
 #include "../Harness/EditorSceneBoot.hpp"
 #include "../Harness/HostBuffer.hpp"
 
+#include <Editor.Assets.Default/Meshes/Default.hpp>
 #include <Editor.Assets.Default/Textures/Default.hpp>
 
+import Engine.Assets.Database;
 import Engine.Assets.Type;
 import Engine.Common;
 import Engine.Graphics;
 import Engine.Graphics.Loader;
 import Engine.Resource;
+import Heliogrim;
 import std;
 
 using namespace hg;
@@ -132,4 +135,44 @@ TEST_F(EditorSceneTeardown, DrainsRetireQueue) {
 			teardownRuns.fetch_add(1uL);
 		}
 	);
+}
+
+// A GPU-carrying resource publishes staged values at extract and retires the old one after its tag completed.
+namespace {
+	std::atomic<u32> cowFreed { 0u };
+
+	void countFree(ptr<int> value_) {
+		delete value_;
+		++cowFreed;
+	}
+}
+
+TEST_F(EditorSceneBoot, CowResourcesPublishAtExtract) {
+	using namespace hg::engine;
+
+	auto* const queue = device()->graphicsQueue();
+	cowFreed = 0u;
+
+	auto* const first = new int { 1 };
+	auto* const next = new int { 2 };
+	auto* const cow = new resource::CopyOnWriteResource<int> { queue->retire(), first, &countFree };
+
+	cow->stage(next);
+	EXPECT_EQ(cow->peek(), first);
+
+	queue->extract();
+	EXPECT_EQ(cow->peek(), next);
+
+	for (auto i = 0; i < 8 && cowFreed < 1u; ++i) {
+		device()->vkDevice().waitIdle();
+		queue->extract();
+	}
+	EXPECT_EQ(cowFreed.load(), 1u) << "the replaced value was not freed exactly once";
+
+	delete cow;
+	for (auto i = 0; i < 8 && cowFreed < 2u; ++i) {
+		device()->vkDevice().waitIdle();
+		queue->extract();
+	}
+	EXPECT_EQ(cowFreed.load(), 2u);
 }
