@@ -1,6 +1,7 @@
 #pragma once
 
 #include "VkNativeQueue.hpp"
+#include "VkTimeline.hpp"
 #include "../API/__vkFwd.hpp"
 #include "../Device/Device.hpp"
 
@@ -113,6 +114,7 @@ namespace hg::engine::graphics {
 		 */
 		sptr<Device> _device;
 		concurrent::SpinMutex _submitMutex;
+		uptr<driver::vk::VkTimeline> _timeline;
 
 	public:
 		/**
@@ -129,6 +131,11 @@ namespace hg::engine::graphics {
 		 * Serialises every vkQueueSubmit/vkQueueWaitIdle on this queue; Vulkan needs external synchronisation, and several renderers share it.
 		 */
 		[[nodiscard]] ref<concurrent::SpinMutex> submitMutex() noexcept;
+
+		/**
+		 * The frame timeline; only the graphics queue owns one (valid between setup and destroy).
+		 */
+		[[nodiscard]] ref<driver::vk::VkTimeline> timeline() noexcept;
 
 	private:
 		/**
