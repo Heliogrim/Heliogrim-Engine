@@ -151,7 +151,7 @@ void SceneViewSource::fill(
 			const auto guard = geometry->acquire(resource::ResourceUsageFlag::eRead);
 			const auto& vertices = guard->vertices();
 			const auto& indices = guard->indices();
-			// shortcut: static vertex stride and u32 indices are fixed, take both from the geometry once it carries a layout (stride OWNER item, StageIr.cpp:526)
+			// shortcut: static vertex stride and u32 indices are fixed, take both from the geometry once it carries a layout; the pipeline already takes the stride from this view
 			buffers.push_back(
 				{
 					graphics::VertexBufferView {

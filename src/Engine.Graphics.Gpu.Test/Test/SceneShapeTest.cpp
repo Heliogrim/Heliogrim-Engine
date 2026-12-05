@@ -285,60 +285,64 @@ namespace hg::test::gpu {
 	}
 
 	TEST_F(SceneGpu, ShadowCascadesHoldCasterDepth) {
-		const ShaderReader reader { readShader };
-		const auto effect = makeDirectionalShadowEffect(reader);
-		ASSERT_NE(effect, nullptr);
+		// a padded vertex stride (+16 bytes) must draw the same cube: the bound stride comes from the view
+		for (const auto padding : { 0uLL, 16uLL }) {
+			const ShaderReader reader { readShader };
+			const auto effect = makeDirectionalShadowEffect(reader);
+			ASSERT_NE(effect, nullptr);
 
-		const FixedCamera camera {};
-		const UnitCube cube { device() };
-		SceneInputs inputs {};
-		inputs.view = camera.view;
-		inputs.projection = camera.projection;
-		inputs.lightDirection = camera.light;
-		inputs.draws.push_back(SceneDraw { &cube.vertexView, &cube.indexView, 36uL, 0uL, nullptr });
-		inputs.instanceCount = 1uL;
+			const FixedCamera camera {};
+			const UnitCube cube { device(), padding };
+			SceneInputs inputs {};
+			inputs.view = camera.view;
+			inputs.projection = camera.projection;
+			inputs.lightDirection = camera.light;
+			inputs.draws.push_back(SceneDraw { &cube.vertexView, &cube.indexView, 36uL, 0uL, nullptr });
+			inputs.instanceCount = 1uL;
 
-		const auto cascades = graphics::computeDirectionalCascades(camera.view, camera.projection, camera.light);
-		HostBuffer shadows { device(), sizeof(graphics::GlslDirectionalShadow), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
-		std::memcpy(shadows.words().data(), &cascades, sizeof(cascades));
+			const auto cascades = graphics::computeDirectionalCascades(camera.view, camera.projection, camera.light);
+			HostBuffer shadows { device(), sizeof(graphics::GlslDirectionalShadow), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
+			std::memcpy(shadows.words().data(), &cascades, sizeof(cascades));
 
-		ImportMap imports {};
-		imports.emplace(
-			"sceneShadows",
-			ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { shadows.buffer.buffer }, .size = sizeof(cascades) }, 1uLL }
-		);
-		imports.emplace(
-			"sceneInstances",
-			ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { cube.instances.buffer.buffer }, .size = 16uLL * sizeof(float) }, 1uLL }
-		);
-
-		const auto bytes = static_cast<u64>(directionalShadowEdge) * directionalShadowEdge * 4uLL;
-		for (auto layer = 0uL; layer < graphics::cascadeCount; ++layer) {
-			BlockRegistry local {};
-			ASSERT_TRUE(local.add(make_uptr<DirectionalShadowBlock>(effect, &inputs)).has_value());
-			ASSERT_TRUE(local.add(make_uptr<ShadowReadbackBlock>(layer)).has_value());
-			features = FeatureSet {};
-			features.push_back(feature("sceneShadow"));
-			features.push_back(feature("shadowReadback"));
-
-			auto out = make_uptr<HostBuffer>(device(), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
-			auto layerImports = imports;
-			layerImports.emplace(
-				"shadowReadback", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { out->buffer.buffer }, .size = bytes }, 1uLL }
+			ImportMap imports {};
+			imports.emplace(
+				"sceneShadows",
+				ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { shadows.buffer.buffer }, .size = sizeof(cascades) }, 1uLL }
 			);
-			ASSERT_TRUE(render(local, layerImports, 2uL)) << "layer " << layer;
+			imports.emplace(
+				"sceneInstances",
+				ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { cube.instances.buffer.buffer }, .size = 16uLL * sizeof(float) }, 1uLL }
+			);
 
-			// the cube centre is the origin; Vulkan framebuffer y follows ndc y
-			const auto clip = cascades.shadowViewProj[layer] * math::vec4 { 0.F, 0.F, 0.F, 1.F };
-			const auto x = std::clamp(static_cast<u32>((clip.x / clip.w * .5F + .5F) * directionalShadowEdge), u32 { 0 }, static_cast<u32>(directionalShadowEdge - 1uL));
-			const auto y = std::clamp(static_cast<u32>((clip.y / clip.w * .5F + .5F) * directionalShadowEdge), u32 { 0 }, static_cast<u32>(directionalShadowEdge - 1uL));
+			const auto bytes = static_cast<u64>(directionalShadowEdge) * directionalShadowEdge * 4uLL;
+			for (auto layer = 0uL; layer < graphics::cascadeCount; ++layer) {
+				BlockRegistry local {};
+				ASSERT_TRUE(local.add(make_uptr<DirectionalShadowBlock>(effect, &inputs)).has_value());
+				ASSERT_TRUE(local.add(make_uptr<ShadowReadbackBlock>(layer)).has_value());
+				features = FeatureSet {};
+				features.push_back(feature("sceneShadow"));
+				features.push_back(feature("shadowReadback"));
 
-			const auto words = out->words();
-			EXPECT_LT(std::bit_cast<float>(words[static_cast<size_t>(y) * directionalShadowEdge + x]), 1.F) << "layer " << layer;
-			EXPECT_EQ(words[0], std::bit_cast<u32>(1.F)) << "layer " << layer;
+				auto out = make_uptr<HostBuffer>(device(), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+				auto layerImports = imports;
+				layerImports.emplace(
+					"shadowReadback", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { out->buffer.buffer }, .size = bytes }, 1uLL }
+				);
+				ASSERT_TRUE(render(local, layerImports, 2uL)) << "layer " << layer;
+
+				// the cube centre is the origin; Vulkan framebuffer y follows ndc y
+				const auto clip = cascades.shadowViewProj[layer] * math::vec4 { 0.F, 0.F, 0.F, 1.F };
+				const auto x = std::clamp(static_cast<u32>((clip.x / clip.w * .5F + .5F) * directionalShadowEdge), u32 { 0 }, static_cast<u32>(directionalShadowEdge - 1uL));
+				const auto y = std::clamp(static_cast<u32>((clip.y / clip.w * .5F + .5F) * directionalShadowEdge), u32 { 0 }, static_cast<u32>(directionalShadowEdge - 1uL));
+
+				const auto words = out->words();
+				EXPECT_LT(std::bit_cast<float>(words[static_cast<size_t>(y) * directionalShadowEdge + x]), 1.F) << "layer " << layer;
+				EXPECT_EQ(words[0], std::bit_cast<u32>(1.F)) << "layer " << layer;
+			}
+
+			const auto& messages = validation().messages();
+			EXPECT_TRUE(messages.empty()) << (messages.empty() ? String {} : messages.front());
 		}
-
-		EXPECT_TRUE(validation().messages().empty());
 	}
 
 
