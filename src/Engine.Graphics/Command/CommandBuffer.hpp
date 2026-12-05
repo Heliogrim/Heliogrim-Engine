@@ -97,44 +97,6 @@ namespace hg::engine::graphics {
 		vk::PipelineBindPoint _pipelineBindPoint;
 
 	public:
-		/**
-		 * Bind vertex buffer
-		 *
-		 * @author Julius
-		 * @date 10.02.2021
-		 *
-		 * @param  binding_ The binding.
-		 * @param  buffer_ The buffer.
-		 * @param  offset_ The offset.
-		 */
-		void bindVertexBuffer(const u32 binding_, cref<Buffer> buffer_, u64 offset_);
-
-		/**
-		 * Bind vertex buffer
-		 *
-		 * @author Julius
-		 * @date 30.11.2020
-		 *
-		 * @param  binding_ The binding.
-		 * @param  buffer_ The buffer.
-		 * @param  offset_ The offset.
-		 */
-		void bindVertexBuffer(const u32 binding_, const VertexBuffer& buffer_, u64 offset_);
-
-		/**
-		 * Bind vertex buffer
-		 *
-		 * @author Julius
-		 * @date 18.06.2022
-		 *
-		 * @param   binding_ The binding.
-		 * @param   buffer_ The buffer to bind.
-		 * @param   offset_ The offset into the buffer.
-		 */
-		void bindVertexBuffer(const u32 binding_, const ptr<const SparseBuffer> buffer_, u64 offset_);
-
-		void bindVertexBuffer(const u32 binding_, const ptr<const SparseBufferView> bufferView_);
-
 		void bindVertexBuffer(const u32 index_, cref<VertexBufferView> vertexBufferView_);
 
 		/**

@@ -128,45 +128,13 @@ void CommandBuffer::bindIndexBuffer(cref<IndexBufferView> indexBufferView_) {
 	);
 }
 
-void CommandBuffer::bindVertexBuffer(const u32 binding_, cref<Buffer> buffer_, u64 offset_) {
-	const vk::Buffer buffer { buffer_.buffer };
-	_vkCmd.bindVertexBuffers(
-		binding_,
-		1,
-		&buffer,
-		&offset_
-	);
-}
-
-void CommandBuffer::bindVertexBuffer(const u32 binding_, const VertexBuffer& buffer_, u64 offset_) {
-	const vk::Buffer buffer { buffer_.buffer };
-	_vkCmd.bindVertexBuffers(
-		binding_,
-		1,
-		&buffer,
-		&offset_
-	);
-}
-
-void CommandBuffer::bindVertexBuffer(const u32 binding_, const ptr<const SparseBuffer> buffer_, u64 offset_) {
-	const auto buffer { buffer_->vkBuffer() };
-	_vkCmd.bindVertexBuffers(binding_, 1uL, &buffer, &offset_);
-}
-
-void CommandBuffer::bindVertexBuffer(const u32 binding_, const ptr<const SparseBufferView> bufferView_) {
-	const auto loff = bufferView_->offset();
-	const auto buffer { bufferView_->owner().vkBuffer() };
-	_vkCmd.bindVertexBuffers(binding_, 1uL, &buffer, &loff);
-}
-
 void CommandBuffer::bindVertexBuffer(const u32 index_, cref<VertexBufferView> vertexBufferView_) {
-	vkCmdBindVertexBuffers(
-		_vkCmd,
-		index_,
-		1uL,
-		&reinterpret_cast<const VkBuffer&>(vertexBufferView_.buffer),
-		&static_cast<const VkDeviceSize&>(vertexBufferView_.offset)
-	);
+	/* the pipelines take the stride as dynamic state */
+	const auto buffer = reinterpret_cast<VkBuffer>(vertexBufferView_.buffer);
+	const auto offset = static_cast<VkDeviceSize>(vertexBufferView_.offset);
+	const auto size = static_cast<VkDeviceSize>(vertexBufferView_.size);
+	const auto stride = static_cast<VkDeviceSize>(vertexBufferView_.stride);
+	vkCmdBindVertexBuffers2(_vkCmd, index_, 1uL, &buffer, &offset, &size, &stride);
 }
 
 void CommandBuffer::blit(vk::ImageBlit blit_, TextureBuffer& src_, TextureBuffer& dst_) {

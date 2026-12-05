@@ -523,7 +523,7 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 		}
 
 		if (not artifact.vertexInput.attributes.empty()) {
-			// shortcut: stride guessed from uivertex/vertex, upgrade when packed vertex layouts land (carry VertexBufferView.stride into the key)
+			// shortcut: stride guessed from uivertex/vertex only feeds the binding description and limit check, the bound stride is dynamic (VertexBufferView.stride); upgrade when packed vertex layouts land
 			const auto ui = std::ranges::any_of(
 				artifact.vertexInput.attributes,
 				[](ref<const VertexAttributeRecord> a_) { return a_.format == static_cast<u32>(vk::Format::eR8G8B8A8Unorm); }

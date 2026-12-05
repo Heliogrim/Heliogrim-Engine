@@ -247,12 +247,14 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 
 	/**/
 
-	Array<vk::DynamicState, 2uLL> dynamicStates {
+	Array<vk::DynamicState, 3uLL> dynamicStates {
 		vk::DynamicState::eScissor,
-		vk::DynamicState::eViewport
+		vk::DynamicState::eViewport,
+		vk::DynamicState::eVertexInputBindingStride
 	};
 
-	pdsci.dynamicStateCount = dynamicStates.size();
+	/* the vertex stride is bound per draw from the VertexBufferView, only when a vertex binding exists (set below) */
+	/* dynamicStateCount is set below, once the vertex bindings are known */
 	pdsci.pDynamicStates = dynamicStates.data();
 
 	/**/
@@ -322,6 +324,9 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 			vertexInput.rate == VertexRate::eInstance ? vk::VertexInputRate::eInstance : vk::VertexInputRate::eVertex
 		);
 	}
+
+	/* the vertex stride is bound per draw from the VertexBufferView, only when a vertex binding exists */
+	pdsci.dynamicStateCount = vertexBindings.empty() ? 2uL : 3uL;
 
 	pvisci.vertexBindingDescriptionCount = static_cast<u32>(vertexBindings.size());
 	pvisci.pVertexBindingDescriptions = vertexBindings.data();

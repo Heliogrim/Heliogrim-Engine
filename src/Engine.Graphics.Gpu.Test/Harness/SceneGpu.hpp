@@ -158,11 +158,12 @@ namespace hg::test::gpu {
 
 		/** A unit cube (8 corners, 36 indices) and one identity instance in host visible buffers. */
 		struct UnitCube {
-			UnitCube(ref<const sptr<graphics::Device>> device_) :
-				vertices(device_, 8uLL * sizeof(graphics::vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT),
+			/** `padding_` extra bytes per vertex: the pipeline must fetch with the view's stride. */
+			UnitCube(ref<const sptr<graphics::Device>> device_, const u64 padding_ = 0uLL) :
+				stride(sizeof(graphics::vertex) + padding_),
+				vertices(device_, 8uLL * stride, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT),
 				indices(device_, 36uLL * sizeof(u32), VK_BUFFER_USAGE_INDEX_BUFFER_BIT),
 				instances(device_, 16uLL * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) {
-				// the pipeline fetches with the engine's vertex stride (StageIr.cpp), not the view's
 				std::array<graphics::vertex, 8> corners {};
 				for (auto i = 0uz; i < corners.size(); ++i) {
 					corners[i].position = math::vec3 {
@@ -172,7 +173,9 @@ namespace hg::test::gpu {
 					corners[i].normal = math::vec3 { corners[i].position.x, corners[i].position.y, corners[i].position.z }.normalized();
 				}
 
-				std::memcpy(vertices.words().data(), corners.data(), sizeof(corners));
+				for (auto i = 0uz; i < corners.size(); ++i) {
+					std::memcpy(reinterpret_cast<ptr<std::byte>>(vertices.words().data()) + i * stride, &corners[i], sizeof(graphics::vertex));
+				}
 
 				constexpr std::array<u32, 36> order {
 					0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5
@@ -185,12 +188,13 @@ namespace hg::test::gpu {
 				}
 			}
 
+			u64 stride;
 			HostBuffer vertices;
 			HostBuffer indices;
 			HostBuffer instances;
 
 			graphics::VertexBufferView vertexView {
-				.stride = sizeof(graphics::vertex), .size = 8z * static_cast<s64>(sizeof(graphics::vertex)), .offset = 0z, .buffer = vertices.buffer.buffer
+				.stride = static_cast<decltype(graphics::VertexBufferView::stride)>(stride), .size = 8z * static_cast<s64>(stride), .offset = 0z, .buffer = vertices.buffer.buffer
 			};
 			graphics::IndexBufferView indexView {
 				.vertexIndexType = graphics::VertexIndexType::eU32, .size = 36z * sizeof(u32), .offset = 0z, .buffer = indices.buffer.buffer
