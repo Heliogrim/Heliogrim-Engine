@@ -305,90 +305,182 @@ TEST_F(EditorSceneBoot, RendersDefaultScene) {
 	system.reset();
 }
 
-/** Skybox only: the identity of `skyEnvironment` is the texture resource's content serial, stable across fills, new after a swap. */
-TEST_F(EditorSceneBoot, SkyIdentityIsTheContentSerial) {
-	const auto skyQuery = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(editor::assets::materials::default_skybox_guid);
-	const auto sphereQuery = Heliogrim::assets().find<StaticGeometryAssetHandle>(editor::assets::meshes::default_sphere_guid);
-	ASSERT_TRUE(static_cast<bool>(skyQuery) && static_cast<bool>(sphereQuery));
+/** Skybox-only scene on the editor defaults: waits for the default sky to import, tears the scene down cleanly. */
+class SkyShapeCheck :
+	public EditorSceneBoot {
+protected:
+	struct Rig {
+		SkyboxComponent skybox;
+		uptr<render::RenderSceneSystem> system;
+		graphics::scene::SceneView view;
+		SceneViewSource source;
+		ImportMap imports {};
+		Settings settings {};
+		smr<graphics::TextureResource> texture {};
+	};
 
-	auto skyHandle = clone(sphereQuery.value);
-	auto skyMaterial = clone(skyQuery.value);
-	SkyboxComponent skybox { ComponentGuid {}, CachedActorPointer {}, nullptr, ::hg::move(skyHandle), ::hg::move(skyMaterial) };
+	uptr<Rig> rig {};
 
-	auto system = make_uptr<render::RenderSceneSystem>();
-	system->prepare();
-	auto& rss = system->getRegistry();
-	rss.addTypeMapping<StaticGeometryComponent, graphics::scene::StaticGeometryModel>();
-	rss.addTypeMapping<DirectionalLightComponent, graphics::scene::DirectionalLightModel>();
-	rss.addTypeMapping<SkyboxComponent, graphics::SkyboxModel>();
-	{
-		std::atomic<u32> done { 0uL };
-		onFiber(
-			[&] {
-				const auto batch = std::array<ptr<SceneComponent>, 1uZ> { std::addressof(skybox) };
-				system->add(skybox.getMetaClass(), batch);
-				system->update({});
-				++done;
+	/** Builds `rig` with the sky imported and `rig->texture` set; asserts via `HasFatalFailure`. */
+	void setUpSky() {
+		const auto skyQuery = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(editor::assets::materials::default_skybox_guid);
+		const auto sphereQuery = Heliogrim::assets().find<StaticGeometryAssetHandle>(editor::assets::meshes::default_sphere_guid);
+		ASSERT_TRUE(static_cast<bool>(skyQuery) && static_cast<bool>(sphereQuery));
+
+		auto skyHandle = clone(sphereQuery.value);
+		auto skyMaterial = clone(skyQuery.value);
+		auto system = make_uptr<render::RenderSceneSystem>();
+		const auto systemPtr = system.get();
+		rig = uptr<Rig>(
+			new Rig {
+				SkyboxComponent { ComponentGuid {}, CachedActorPointer {}, nullptr, ::hg::move(skyHandle), ::hg::move(skyMaterial) },
+				::hg::move(system),
+				graphics::scene::SceneView { nullptr, systemPtr },
+				SceneViewSource { device() }
 			}
 		);
-		ASSERT_TRUE(eventually(done, 1uL));
+
+		rig->system->prepare();
+		auto& rss = rig->system->getRegistry();
+		rss.addTypeMapping<StaticGeometryComponent, graphics::scene::StaticGeometryModel>();
+		rss.addTypeMapping<DirectionalLightComponent, graphics::scene::DirectionalLightModel>();
+		rss.addTypeMapping<SkyboxComponent, graphics::SkyboxModel>();
+		{
+			std::atomic<u32> done { 0uL };
+			onFiber(
+				[&] {
+					const auto batch = std::array<ptr<SceneComponent>, 1uZ> { std::addressof(rig->skybox) };
+					rig->system->add(rig->skybox.getMetaClass(), batch);
+					rig->system->update({});
+					++done;
+				}
+			);
+			ASSERT_TRUE(eventually(done, 1uL));
+		}
+
+		rig->view.updateProjection(FixedCamera {}.projection);
+		rig->view.updateView(math::Location { 0.F, 0.F, -5.F }, math::Rotator {});
+
+		// the texture streams in; wait until the sky imports
+		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
+		while (not rig->imports.contains("skyEnvironment") && std::chrono::steady_clock::now() < deadline) {
+			rig->source.fill(1uLL, rig->view, rig->imports, rig->settings);
+			std::this_thread::yield();
+		}
+		ASSERT_TRUE(rig->imports.contains("skyEnvironment"));
+
+		const auto sky = rss.find<graphics::SkyboxModel>([](const auto& model_) { return model_.isValid(); });
+		ASSERT_NE(sky, None);
+		const auto material = clone(sky->material(0uL));
+		{
+			const auto guard = material->acquire(resource::ResourceUsageFlag::eRead);
+			rig->texture = guard.imm()->getParam<smr<graphics::TextureResource>>(graphics::material::ParameterIdentifier { 0u });
+		}
+		ASSERT_NE(rig->texture.get(), nullptr);
 	}
 
-	graphics::scene::SceneView view { nullptr, system.get() };
-	view.updateProjection(FixedCamera {}.projection);
-	view.updateView(math::Location { 0.F, 0.F, -5.F }, math::Rotator {});
-
-	SceneViewSource source { device(), make_sptr<ReflowCapture>(device()) };
-	ImportMap imports {};
-	Settings settings {};
-
-	// the texture streams in; wait until the sky imports
-	const auto deadline = std::chrono::steady_clock::now() + testDeadline;
-	while (not imports.contains("skyEnvironment") && std::chrono::steady_clock::now() < deadline) {
-		source.fill(1uLL, view, imports, settings);
-		std::this_thread::yield();
+	void fillSky() {
+		rig->source.fill(1uLL, rig->view, rig->imports, rig->settings);
 	}
-	ASSERT_TRUE(imports.contains("skyEnvironment"));
 
-	const auto sky = rss.find<graphics::SkyboxModel>([](const auto& model_) { return model_.isValid(); });
-	ASSERT_TRUE(sky != None);
-	const auto material = clone(sky->material(0uL));
-	auto texture = smr<graphics::TextureResource> {};
-	{
-		const auto guard = material->acquire(resource::ResourceUsageFlag::eRead);
-		texture = guard.imm()->getParam<smr<graphics::TextureResource>>(graphics::material::ParameterIdentifier { 0u });
+	/** Frees the original sparse texture's lazily built image view, then the scene. */
+	void tearDownSky() {
+		device()->vkDevice().waitIdle();
+		{
+			const auto guard = rig->texture->acquire(resource::ResourceUsageFlag::eRead);
+			auto* const sparse = const_cast<ptr<graphics::SparseTextureView>>(Cast<graphics::SparseTextureView>(guard.imm()->get()));
+			if (sparse != nullptr) {
+				if (const auto imageView = sparse->vkImageView(nullptr, nullptr); imageView != nullptr) {
+					device()->vkDevice().destroyImageView(vk::ImageView { reinterpret_cast<VkImageView>(imageView) });
+				}
+			}
+		}
+		rig->system->clear();
+		rig->system->cleanup();
+		rig.reset();
 	}
-	ASSERT_NE(texture.get(), nullptr);
 
-	const auto first = imports.at("skyEnvironment").identity;
+	/** Swaps the default sky's texture for a `type_` payload of `extent_` and expects the sky import to drop. */
+	void expectNoSky(const graphics::TextureType type_, const math::uivec3 extent_) {
+		setUpSky();
+		if (HasFatalFailure()) {
+			return;
+		}
+
+		const auto texture = rig->texture;
+
+		const auto factory = graphics::TextureFactory::get();
+		auto bad = factory->build(
+			graphics::TextureBuildPayload {
+				extent_,
+				graphics::TextureFormat::eR8G8B8A8Unorm,
+				1u,
+				type_,
+				vk::ImageAspectFlagBits::eColor,
+				vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst,
+				vk::MemoryPropertyFlagBits::eDeviceLocal,
+				vk::SharingMode::eExclusive
+			}
+		);
+		factory->buildView(bad);
+		auto badView = bad.makeView(math::uivec2 { 0uL, bad.layer() - 1uL }, math::Extent3u32 { extent_.x, extent_.y, extent_.z }, math::uivec2 { 0uL, 0uL });
+		auto* const badRaw = badView.get();
+
+		auto old = texture->swap(mpt<graphics::TextureLikeObject> { badRaw });
+		fillSky();
+		fillSky();
+		EXPECT_FALSE(rig->imports.contains("skyEnvironment"));
+
+		device()->vkDevice().waitIdle();
+		// the resource held the view as its payload; take it back before `badView` frees it
+		auto taken = texture->swap(::hg::move(old));
+		std::ignore = taken.release();
+		badView.reset();
+		bad.destroy();
+		tearDownSky();
+	}
+};
+
+/** Skybox only: the identity of `skyEnvironment` is the texture resource's content serial, stable across fills, new after a swap. */
+TEST_F(SkyShapeCheck, SkyIdentityIsTheContentSerial) {
+	setUpSky();
+	if (HasFatalFailure()) {
+		return;
+	}
+
+	const auto texture = rig->texture;
+
+	const auto first = rig->imports.at("skyEnvironment").identity;
 	EXPECT_EQ(first, texture->serial());
 	EXPECT_NE(first, 0uLL);
 
-	source.fill(1uLL, view, imports, settings);
-	EXPECT_EQ(imports.at("skyEnvironment").identity, first);
+	fillSky();
+	EXPECT_EQ(rig->imports.at("skyEnvironment").identity, first);
 
 	// swap the payload out and back: same object, new content serial
 	auto old = texture->swap(mpt<graphics::TextureLikeObject> {});
 	std::ignore = texture->swap(::hg::move(old));
 	EXPECT_NE(texture->serial(), first);
-	source.fill(1uLL, view, imports, settings);
-	EXPECT_EQ(imports.at("skyEnvironment").identity, texture->serial());
-	EXPECT_NE(imports.at("skyEnvironment").identity, first);
+	fillSky();
+	EXPECT_EQ(rig->imports.at("skyEnvironment").identity, texture->serial());
+	EXPECT_NE(rig->imports.at("skyEnvironment").identity, first);
 
-	device()->vkDevice().waitIdle();
-	{
-		const auto vkDevice = device()->vkDevice();
-		const auto guard = texture->acquire(resource::ResourceUsageFlag::eRead);
-		auto* const sparse = const_cast<ptr<graphics::SparseTextureView>>(Cast<graphics::SparseTextureView>(guard.imm()->get()));
-		if (sparse != nullptr) {
-			if (const auto imageView = sparse->vkImageView(nullptr, nullptr); imageView != nullptr) {
-				vkDevice.destroyImageView(vk::ImageView { reinterpret_cast<VkImageView>(imageView) });
-			}
-		}
-	}
-	system->clear();
-	system->cleanup();
-	system.reset();
+	tearDownSky();
+}
+
+/** A sky texture with one layer is not a cube: no import, no sky shape. */
+TEST_F(SkyShapeCheck, SkyWithOneLayerRendersNoSky) {
+	expectNoSky(graphics::TextureType::e2d, math::uivec3 { 64uL, 64uL, 1uL });
+}
+
+/** A six layer sky that is not square is not a cube: no import, no sky shape. */
+TEST_F(SkyShapeCheck, SkyNonSquareRendersNoSky) {
+	expectNoSky(graphics::TextureType::e2dArray, math::uivec3 { 256uL, 128uL, 6uL });
+}
+
+/** A six layer square sky that is not cube-compatible is no cube: no import, no sky shape. */
+TEST_F(SkyShapeCheck, SkySquareSixLayerNotCubeRendersNoSky) {
+	expectNoSky(graphics::TextureType::e2dArray, math::uivec3 { 256uL, 256uL, 6uL });
 }
 
 /** A pool view's generation is drawn at each allocation; the instance pool growing re-keys `sceneInstances`, an untouched pool keeps its identity. */
@@ -411,7 +503,7 @@ TEST_F(EditorSceneBoot, PoolIdentityChangesOnRealloc) {
 	view.updateProjection(FixedCamera {}.projection);
 	view.updateView(math::Location { 0.F, 0.F, -5.F }, math::Rotator {});
 
-	SceneViewSource source { device(), make_sptr<ReflowCapture>(device()) };
+	SceneViewSource source { device() };
 	ImportMap imports {};
 	Settings settings {};
 

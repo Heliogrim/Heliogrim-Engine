@@ -42,6 +42,11 @@ namespace {
 		engine::graphics::TextureFormat format;
 		u32 edge;
 		u32 mips;
+		u32 layers;
+		u32 height;
+		/** Only a cube-compatible image may get a cube view. */
+		bool cubeCompatible;
+		/** Content serial of the texture resource. */
 		u64 serial;
 	};
 
@@ -171,7 +176,9 @@ void SceneViewSource::fill(
 		const auto material = skybox->material(0uL);
 		if (material != nullptr) {
 			auto texture = materialTexture(*material->peek(), 0u);
-			if (texture.has_value()) {
+			// the cube views and IBL passes need six square faces; non-cube skies are rejected at authoring
+			const auto isCube = texture.has_value() && texture->layers == 6u && texture->edge == texture->height && texture->cubeCompatible;
+			if (isCube) {
 				const auto image = texture->image;
 				frame.sky = SkyShape { graphics::api::vkTranslateFormat(texture->format), texture->edge, texture->mips };
 				auto& views = _skyViews[targetKey_][static_cast<VkImage>(image)];
@@ -362,12 +369,18 @@ namespace {
 		auto image = vk::Image {};
 		auto format = engine::graphics::TextureFormat {};
 		auto edge = 0uL;
+		auto height = 0uL;
+		auto layers = 0uL;
 		auto mips = 0uL;
+		auto cubeCompatible = false;
 		if (const auto view = Cast<engine::graphics::TextureView>(object); view != nullptr && view->owner() != nullptr) {
 			const auto owner = view->owner();
 			image = owner->buffer().image();
 			format = owner->format();
 			edge = owner->width();
+			height = owner->height();
+			layers = owner->layer();
+			cubeCompatible = owner->type() == engine::graphics::TextureType::eCube;
 			mips = owner->mipLevels();
 		} else if (const auto sparse = Cast<engine::graphics::SparseTextureView>(object); sparse != nullptr && sparse->owner() != nullptr) {
 			/* loaded textures are sparse (TextureTransformer) */
@@ -375,6 +388,9 @@ namespace {
 			image = owner->vkImage();
 			format = owner->format();
 			edge = owner->width();
+			height = owner->height();
+			layers = owner->layers();
+			cubeCompatible = owner->type() == engine::graphics::TextureType::eCube;
 			mips = owner->mipLevels();
 		} else {
 			return None;
@@ -390,6 +406,18 @@ namespace {
 			return None;
 		}
 
-		return Some(MaterialTexture { image, view, format, static_cast<u32>(edge), static_cast<u32>(mips), texture->serial() });
+		return Some(
+			MaterialTexture {
+				.image = image,
+				.view = view,
+				.format = format,
+				.edge = static_cast<u32>(edge),
+				.mips = static_cast<u32>(mips),
+				.layers = static_cast<u32>(layers),
+				.height = static_cast<u32>(height),
+				.cubeCompatible = cubeCompatible,
+				.serial = texture->serial()
+			}
+		);
 	}
 }
