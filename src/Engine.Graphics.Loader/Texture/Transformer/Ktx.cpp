@@ -22,6 +22,10 @@ using namespace hg::engine::graphics::loader;
 using namespace hg::engine::graphics;
 using namespace hg;
 
+namespace {
+	[[nodiscard]] bool mulTo(const u64 a, const u64 b, ref<u64> out);
+}
+
 /**/
 #pragma region KTX Format Specification
 struct InternalKtxHeader {
@@ -162,6 +166,11 @@ namespace hg::external::ktx {
 
 /**/
 
+bool transformer::isValidKtx20(ref<const resource::Blob> blob_) {
+	external::ktx::InternalContext ctx { blob_ };
+	return external::ktx::readHeader(ctx);
+}
+
 void transformer::convertKtx(
 	const non_owning_rptr<const assets::TextureAsset> asset_,
 	mref<std::pair<ref<storage::StorageSystem>, Arci<storage::IStorage>>> src_,
@@ -177,7 +186,9 @@ void transformer::convertKtx(
 			constexpr auto chunkSize = MAX(sizeof(gli::detail::FOURCC_KTX10), sizeof(ktx20Identifier));
 
 			auto srcSize = blob_.size();
-			::hg::assertrt(srcSize > 0);
+			if (srcSize == 0) {
+				return Vector<_::byte> {};
+			}
 
 			Vector<_::byte> chunk {};
 			chunk.resize(chunkSize, _::byte {});
@@ -187,7 +198,10 @@ void transformer::convertKtx(
 		}
 	);
 
-	::hg::assertrt(ioResult.has_value());
+	if (not ioResult.has_value() || ioResult->empty()) {
+		::hg::Logger::error("Failed to read KTX data of `{}`.", asset_->getAssetName());
+		return;
+	}
 	auto chunk = ::hg::move(ioResult).value();
 
 	/**/
@@ -455,8 +469,10 @@ static Buffer createStageBuffer(cref<hg::external::ktx::InternalContext> ctx_, c
 			stage.memory
 		)
 	};
-	assert(stage.buffer);
-	assert(stage.memory);
+	if (stage.memory == nullptr) {
+		stage.destroy();
+		return Buffer {};
+	}
 
 	stage.size = stage.memory->size;
 	stage.usageFlags = vk::BufferUsageFlagBits::eTransferSrc;
@@ -477,9 +493,12 @@ static Buffer createStageBuffer(cref<hg::external::ktx::InternalContext> ctx_, c
 	for (u32 level = 0; level < ktx::getLevelCount(ctx_.header); ++level) {
 
 		const auto levelSize = ktx::getDataSize(ctx_, level);
-		if (ktx::readData(ctx_, level, std::span { cursor + offset, levelSize })) {
-			offset += levelSize;
+		if (not ktx::readData(ctx_, level, std::span { cursor + offset, levelSize })) {
+			stage.unmap();
+			stage.destroy();
+			return Buffer {};
 		}
+		offset += levelSize;
 	}
 
 	/**
@@ -521,8 +540,10 @@ static Buffer createStageBuffer(cref<sptr<Device>> device_, const u64 byteSize_)
 			stage.memory
 		)
 	};
-	assert(stage.buffer);
-	assert(stage.memory);
+	if (stage.memory == nullptr) {
+		stage.destroy();
+		return Buffer {};
+	}
 
 	stage.size = stage.memory->size;
 	stage.usageFlags = vk::BufferUsageFlagBits::eTransferSrc;
@@ -550,7 +571,9 @@ void transformer::convertKtx10Gli(
 		[](_In_ cref<engine::resource::Blob> blob_) {
 
 			auto srcSize = blob_.size();
-			::hg::assertrt(srcSize > 0);
+			if (srcSize == 0) {
+				return Vector<_::byte> {};
+			}
 
 			Vector<_::byte> chunk {};
 			chunk.resize(srcSize, _::byte {});
@@ -560,7 +583,10 @@ void transformer::convertKtx10Gli(
 		}
 	);
 
-	::hg::assertrt(ioResult.has_value());
+	if (not ioResult.has_value() || ioResult->empty()) {
+		::hg::Logger::error("Failed to read KTX data of `{}`.", asset_->getAssetName());
+		return;
+	}
 	auto chunk = ::hg::move(ioResult).value();
 
 	/**/
@@ -943,10 +969,6 @@ void transformer::convertKtx20(
 				return {};
 			}
 
-			Buffer stage = createStageBuffer(ctx, device_);
-
-			/**/
-
 			bool validType = false;
 			switch (dst_->type()) {
 				case TextureType::e2d: {
@@ -969,17 +991,32 @@ void transformer::convertKtx20(
 			}
 
 			if (not validType) {
-				stage.destroy();
-				::hg::panic();
+				IM_CORE_ERROR("Tried to load a KTX 2.0 texture with a type not matching the destination texture.");
+				return {};
 			}
-
-			/**/
 
 			vk::Format format {};
 			vk::ImageAspectFlags aspect {};
 			deduceFromFormat(ktx::getFormat(ctx.header), format, aspect);
 
 			const auto effectedLayers = MAX(ktx::getLayerCount(ctx.header), ktx::getFaceCount(ctx.header));
+
+			if (
+				dst_->format() != api::vkTranslateFormat(format) ||
+				ktx::getWidth(ctx.header) != dst_->width() ||
+				MAX(ktx::getHeight(ctx.header), 1u) != dst_->height() ||
+				MAX(ktx::getDepth(ctx.header), 1u) != dst_->depth() ||
+				effectedLayers > dst_->layers()
+			) {
+				IM_CORE_ERROR("Tried to load a KTX 2.0 texture with a format or extent not matching the destination texture.");
+				return {};
+			}
+
+			Buffer stage = createStageBuffer(ctx, device_);
+			if (stage.memory == nullptr || not static_cast<bool>(stage.buffer)) {
+				return {};
+			}
+
 			const auto effectedLevels = MIN(ktx::getLevelCount(ctx.header), dst_->mipLevels());
 
 			/**/
@@ -1171,7 +1208,7 @@ void transformer::convertKtx20Partial(
 	const math::uivec3 dstLeftExt = {
 		dstMipExtent.x - reqOffset.x,
 		dstMipExtent.y - reqOffset.y,
-		dstMipExtent.y - reqOffset.z
+		dstMipExtent.z - reqOffset.z
 	};
 	const math::uivec3 corrected = math::compMax<u32>(
 		dstLeftExt,
@@ -1418,6 +1455,9 @@ void transformer::convertKtx20Partial(
 			vk::Format format {};
 			vk::ImageAspectFlags aspect {};
 			deduceFromFormat(ktx::getFormat(ctx.header), format, aspect);
+			if (dst_->format() != api::vkTranslateFormat(format)) {
+				return Buffer {};
+			}
 
 			// Meta
 			const ktx::extent_type ktxExtent {
@@ -1435,7 +1475,9 @@ void transformer::convertKtx20Partial(
 			};
 			auto mipDiff = calcMipDiff(ktxExtent, ownerExtent);
 
-			assert(static_cast<s32>(options_.mip) + mipDiff >= 0);
+			if (static_cast<s64>(options_.mip) + mipDiff < 0) {
+				return Buffer {};
+			}
 
 			/**/
 
@@ -1443,7 +1485,11 @@ void transformer::convertKtx20Partial(
 			const u32 srcLayer { dst_->baseLayer() - options_.layer };
 			const u32 srcMip { options_.mip + mipDiff };
 
-			if (srcMip > ktx::getLevelCount(ctx.header)) {
+			if (options_.layer >= MAX(ktx::getLayerCount(ctx.header), 1u)) {
+				return Buffer {};
+			}
+
+			if (srcMip >= ktx::getLevelCount(ctx.header)) {
 				#ifdef _DEBUG
 				// We can't load data into a mip level which is not present within the source data
 				::hg::breakpoint();
@@ -1469,23 +1515,28 @@ void transformer::convertKtx20Partial(
 				return Buffer {};
 			}
 
-			/* Create stage buffer */
-
-			u64 stageSize = ~0;
-			if (options_.extent.zero()) {
-				stageSize = levelExtent.x * levelExtent.y * levelExtent.z * formatSize;
-			} else {
-				stageSize = reqExtent.x * reqExtent.y * reqExtent.z * formatSize;
-			}
-
-			#ifdef _DEBUG
-			if (stageSize <= 0 || stageSize >= ~0uLL) {
-				::hg::breakpoint();
+			if (formatSize <= 0) {
 				return Buffer {};
 			}
-			#endif
+
+			/* Create stage buffer */
+
+			const auto& stageExtent = options_.extent.zero() ? levelExtent : reqExtent;
+			u64 stageSize = static_cast<u64>(stageExtent.x) * static_cast<u64>(stageExtent.y);
+			stageSize *= static_cast<u64>(stageExtent.z);
+			stageSize *= static_cast<u64>(formatSize);
+
+			if (stageSize <= 0 || stageSize >= ~0uLL) {
+				#ifdef _DEBUG
+				::hg::breakpoint();
+				#endif
+				return Buffer {};
+			}
 
 			Buffer stage = createStageBuffer(device_, stageSize);
+			if (stage.memory == nullptr) {
+				return Buffer {};
+			}
 
 			/* Load data to stage */
 
@@ -1538,13 +1589,13 @@ void transformer::convertKtx20Partial(
 				const auto layerCount = ktx::getLayerCount(ctx.header);
 				const auto faceCount = ktx::getFaceCount(ctx.header);
 
-				const auto rowSize = levelExtent.x * formatSize;
-				const auto planeSize = levelExtent.y * rowSize;
-				const auto sliceSize = levelExtent.z * planeSize;
+				const u64 rowSize = static_cast<u64>(levelExtent.x) * formatSize;
+				const u64 planeSize = static_cast<u64>(levelExtent.y) * rowSize;
+				const u64 sliceSize = static_cast<u64>(levelExtent.z) * planeSize;
 				const auto faceSize = sliceSize;
 				const auto layerSize = faceSize * faceCount;
 
-				const auto layerOffset = options_.layer * layerSize;
+				const u64 layerOffset = static_cast<u64>(options_.layer) * layerSize;
 
 				/**/
 
@@ -1552,12 +1603,36 @@ void transformer::convertKtx20Partial(
 
 				/**/
 
+				// Offset and extent originate from options, so they must fit the level before any offset is derived.
+				if (
+					static_cast<u64>(reqOffset.x) + reqExtent.x > levelExtent.x ||
+					static_cast<u64>(reqOffset.y) + reqExtent.y > levelExtent.y ||
+					static_cast<u64>(reqOffset.z) + reqExtent.z > levelExtent.z
+				) {
+					stage.destroy();
+					return Buffer {};
+				}
+
 				const auto minExt { reqOffset };
 				const auto maxExt { reqOffset + reqExtent };
 
 				// the file is linearized at the x-dimension, so we can read the whole contiguous sequence
 				const streamsize seqRowSize = (maxExt.x - minExt.x) * formatSize;
 				const streamoff seqRowOff = minExt.x * formatSize;
+
+				const u64 lastRowEnd = static_cast<u64>(globalOffset) +
+					(static_cast<u64>(maxExt.z) - 1uLL) * planeSize +
+					(static_cast<u64>(maxExt.y) - 1uLL) * rowSize +
+					static_cast<u64>(seqRowOff) +
+					static_cast<u64>(seqRowSize);
+				const u64 totalWrite = static_cast<u64>(maxExt.z - minExt.z) *
+					static_cast<u64>(maxExt.y - minExt.y) *
+					static_cast<u64>(seqRowSize);
+
+				if (lastRowEnd > ktxLevel.byteOff + ktxLevel.byteSize || totalWrite > stage.memory->size) {
+					stage.destroy();
+					return Buffer {};
+				}
 
 				/**/
 
@@ -1576,10 +1651,16 @@ void transformer::convertKtx20Partial(
 
 						const streamoff planeOff = row * rowSize;
 
-						std::ignore = blob_.read(
+						const auto read = blob_.read(
 							static_cast<streamoff>(globalOffset + sliceOff + planeOff + seqRowOff),
 							std::span { memory + memPos, static_cast<size_t>(seqRowSize) }
 						);
+
+						if (read.size() != static_cast<size_t>(seqRowSize)) {
+							stage.unmap();
+							stage.destroy();
+							return Buffer {};
+						}
 
 						memPos += seqRowSize;
 					}
@@ -1904,7 +1985,7 @@ bool external::ktx::isArray(cref<header_type> header_) {
 
 u64 external::ktx::getDataSize(cref<InternalContext> ctx_, level_type level_) {
 
-	if (level_ >= ctx_.header.levelCount) {
+	if (level_ >= getLevelCount(ctx_.header)) {
 		return 0;
 	}
 
@@ -1975,8 +2056,13 @@ bool external::ktx::readHeader(ref<InternalContext> ctx_) {
 
 	/**/
 
-	if (ctx_.header.sgdSize > 0) {
+	if (ctx_.header.sgdSize > 0 || ctx_.header.ss != 0) {
 		IM_CORE_WARN("Tried to load ktx file with supercompression, which is currently not supported.");
+		return false;
+	}
+
+	if (getLevelCount(ctx_.header) > 32 || ctx_.header.pixelWidth == 0) {
+		IM_CORE_ERROR("Tried to load ktx file with invalid level count or zero width.");
 		return false;
 	}
 
@@ -1992,6 +2078,59 @@ bool external::ktx::readHeader(ref<InternalContext> ctx_) {
 
 	if (read.size() < levels_size) {
 		return false;
+	}
+
+	/**/
+
+	// shortcut: only core formats (1..184) are accepted, vk::blockSize asserts on anything else; extend when extension formats are supported
+	if (ctx_.header.vkFormat == 0 || ctx_.header.vkFormat > 184) {
+		IM_CORE_ERROR("Tried to load ktx file with unknown format.");
+		return false;
+	}
+
+	const auto format = getFormat(ctx_.header);
+	const u64 blockBytes = vk::blockSize(format);
+	const auto blockExt = vk::blockExtent(format);
+	if (blockBytes == 0 || blockExt[0] == 0 || blockExt[1] == 0 || blockExt[2] == 0) {
+		IM_CORE_ERROR("Tried to load ktx file with unknown format.");
+		return false;
+	}
+
+	const u64 blobSize = ctx_.blob.size();
+	const math::uivec3 baseExtent {
+		getWidth(ctx_.header), getHeight(ctx_.header), MAX(getDepth(ctx_.header), 1u)
+	};
+
+	for (u32 level = 0; level < ctx_.levels.size(); ++level) {
+
+		const auto& lvl = ctx_.levels[level];
+		if (
+			lvl.byteSize == 0 ||
+			lvl.byteSize != lvl.ucByteSize ||
+			lvl.byteSize % blockBytes != 0 ||
+			lvl.byteOff > blobSize ||
+			lvl.byteSize > blobSize - lvl.byteOff
+		) {
+			IM_CORE_ERROR("Tried to load ktx file with invalid level data range.");
+			return false;
+		}
+
+		const auto ext = calcLevelExtent(baseExtent, level);
+		u64 implied = (static_cast<u64>(ext.x) + blockExt[0] - 1uLL) / blockExt[0];
+		const u64 blocksY = (static_cast<u64>(ext.y) + blockExt[1] - 1uLL) / blockExt[1];
+		const u64 blocksZ = (static_cast<u64>(ext.z) + blockExt[2] - 1uLL) / blockExt[2];
+
+		if (
+			not mulTo(implied, blocksY, implied) ||
+			not mulTo(implied, blocksZ, implied) ||
+			not mulTo(implied, blockBytes, implied) ||
+			not mulTo(implied, MAX(ctx_.header.layerCount, 1u), implied) ||
+			not mulTo(implied, ctx_.header.faceCount, implied) ||
+			implied > lvl.byteSize
+		) {
+			IM_CORE_ERROR("Tried to load ktx file with level data smaller than the header implies.");
+			return false;
+		}
 	}
 
 	/**/
@@ -2077,3 +2216,15 @@ s32 calcMipDiff(cref<math::uivec3> left_, cref<math::uivec3> right_) {
 }
 
 #pragma endregion
+
+/**/
+
+namespace {
+	[[nodiscard]] bool mulTo(const u64 a, const u64 b, ref<u64> out) {
+		if (b != 0 && a > std::numeric_limits<u64>::max() / b) {
+			return false;
+		}
+		out = a * b;
+		return true;
+	}
+}
