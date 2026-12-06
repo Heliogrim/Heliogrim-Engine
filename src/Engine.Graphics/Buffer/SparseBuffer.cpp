@@ -7,6 +7,7 @@
 
 // TODO: Remove
 
+import Engine.Asserts;
 import Engine.Async;
 import Engine.Common;
 import Engine.Core;
@@ -232,12 +233,10 @@ void SparseBuffer::enqueueBinding(const ptr<CommandQueue> queue_) {
 		nullptr
 	};
 
-	#ifdef _DEBUG
-	const auto res { queue_->vkQueue().bindSparse(1, &bsi, nullptr) };
-	assert(res == vk::Result::eSuccess);
-	#else
-	[[maybe_unused]] const auto res { queue_->vkQueue().bindSparse(1, &bsi, nullptr) };
-	#endif
+	const auto res = withLock(queue_->submitMutex(), [&] { return queue_->vkQueue().bindSparse(1, &bsi, nullptr); });
+	if (res != vk::Result::eSuccess) {
+		::hg::panic("bindSparse failed: " + std::to_string(static_cast<VkResult>(res)));
+	}
 }
 
 void SparseBuffer::enqueueBinding(
@@ -260,12 +259,10 @@ void SparseBuffer::enqueueBinding(
 		nullptr
 	};
 
-	#ifdef _DEBUG
-	const auto res { queue_->vkQueue().bindSparse(1, &bsi, nullptr) };
-	assert(res == vk::Result::eSuccess);
-	#else
-	[[maybe_unused]] const auto res { queue_->vkQueue().bindSparse(1, &bsi, nullptr) };
-	#endif
+	const auto res = withLock(queue_->submitMutex(), [&] { return queue_->vkQueue().bindSparse(1, &bsi, nullptr); });
+	if (res != vk::Result::eSuccess) {
+		::hg::panic("bindSparse failed: " + std::to_string(static_cast<VkResult>(res)));
+	}
 }
 
 void SparseBuffer::enqueueBindingSync(const ptr<CommandQueue> queue_) {
@@ -288,10 +285,13 @@ void SparseBuffer::enqueueBindingSync(const ptr<CommandQueue> queue_) {
 
 	// Vulkan external sync: the queue must not be used concurrently; the fence wait stays outside.
 	auto res = withLock(queue_->submitMutex(), [&] { return queue_->vkQueue().bindSparse(1, &bsi, fence); });
-	assert(res == vk::Result::eSuccess);
+	if (res != vk::Result::eSuccess) {
+		::hg::panic("bindSparse failed: " + std::to_string(static_cast<VkResult>(res)));
+	}
 
 	res = queue_->device()->vkDevice().waitForFences(1uL, &fence, VK_TRUE, UINT64_MAX);
-	assert(res == vk::Result::eSuccess);
-
 	queue_->device()->vkDevice().destroyFence(fence);
+	if (res != vk::Result::eSuccess) {
+		::hg::panic("waitForFences failed: " + std::to_string(static_cast<VkResult>(res)));
+	}
 }
