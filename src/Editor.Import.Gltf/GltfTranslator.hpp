@@ -10,7 +10,7 @@ import std;
 namespace hg::editor::import {
 	/**
 	 * glTF 2.0 (`.gltf`, `.glb`); parses through cgltf from the `SourceSet`, never from disk.
-	 * Part A: meshes, materials, images, nodes. Draco is refused (`IMP0007`).
+	 * Meshes (meshopt decoded, skinning streams, morph targets), materials, images, nodes, skins, clips, camera and light names. Draco is refused (`IMP0007`).
 	 */
 	class GltfTranslator final :
 		public Translator {
