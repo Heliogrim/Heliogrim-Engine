@@ -87,6 +87,20 @@ void Application::setup(const bool headless_, const ptr<const void> instanceNext
 		featuresAppended = true;
 	}
 
+	// Validation requested by the caller enables the layer and its messenger extension in every build type
+	auto enabledLayers = _validation;
+	if (featuresAppended) {
+		const auto has = [](const auto& list_, const std::string_view name_) {
+			return std::ranges::any_of(list_, [&](ptr<const char> entry_) { return std::string_view { entry_ } == name_; });
+		};
+		if (not has(enabledLayers, "VK_LAYER_KHRONOS_validation")) {
+			enabledLayers.push_back("VK_LAYER_KHRONOS_validation");
+		}
+		if (not has(extensions, VK_EXT_DEBUG_UTILS_EXTENSION_NAME)) {
+			extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+		}
+	}
+
 	// Application
 	vk::ApplicationInfo appInfo {
 		"Project Game - Vulkan C++",
@@ -100,8 +114,8 @@ void Application::setup(const bool headless_, const ptr<const void> instanceNext
 	vk::InstanceCreateInfo instInfo {
 		vk::InstanceCreateFlags(),
 		&appInfo,
-		UINT32_T(_validation.size()),
-		_validation.data(),
+		UINT32_T(enabledLayers.size()),
+		enabledLayers.data(),
 		UINT32_T(extensions.size()),
 		extensions.data(),
 		// A skipped validation-features head keeps the rest of the caller's chain
