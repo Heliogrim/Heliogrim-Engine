@@ -26,6 +26,7 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Storage.Action
 		${PROJECT_NAME}::Engine.Storage.Boot
 		${PROJECT_NAME}::Engine.Storage.Package
+		${PROJECT_NAME}::Engine.Storage.Package.Support
 		${PROJECT_NAME}::Engine.Storage.Registry
 		${PROJECT_NAME}::Engine.Storage.System
 		${PROJECT_NAME}::Heliogrim

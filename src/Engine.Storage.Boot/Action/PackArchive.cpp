@@ -45,8 +45,13 @@ Result<
 		value = Rc<PackageReadWriteArchive>::create(accessor_.get(), nextLinked);
 
 	} else {
+		if (not isKnownArchiveType(linked->header.type)) {
+			return Unexpected<Mutation::acq_error_type> { AccessError { "Archive type is unknown to this engine." } };
+		}
+
 		value = Rc<PackageReadWriteArchive>::create(accessor_.get(), linked.value());
 		value->preload(linked->data.size);
+		value->setType(linked->header.type);
 	}
 
 	// Warning: Experimental control-flow
