@@ -12,6 +12,13 @@ namespace FileSystemModule {
 
 	/* Path */
 
+	TEST(PathHash, EqualPathsHashEqual) {
+		const Path a { "dir/file.txt"sv };
+		const Path b { "dir/file.txt"sv };
+
+		EXPECT_EQ(std::hash<Path> {}(a), std::hash<Path> {}(b));
+	}
+
 	TEST(PathBasics, DefaultIsEmpty) {
 		const Path path {};
 

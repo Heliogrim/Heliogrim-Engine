@@ -233,3 +233,12 @@ namespace hg::engine::fs {
 		return Path { std::filesystem::path { ::hg::forward<decltype(maybeDenormalized_)>(maybeDenormalized_) }.lexically_normal() };
 	}
 }
+
+namespace std {
+	template <>
+	struct hash<hg::engine::fs::Path> {
+		[[nodiscard]] size_t operator()(const hg::engine::fs::Path& value_) const noexcept {
+			return std::hash<hg::engine::fs::Path::string_type> {}(value_.native());
+		}
+	};
+}
