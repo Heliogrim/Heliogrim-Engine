@@ -69,11 +69,17 @@ namespace hg::editor::import {
 			Vector<u32> indices;
 			u32 materialSlot = 0;
 			Vector<MorphTarget> morphs;
+			/** Corner count per polygon, indexing `indices`; empty means plain triangles. Cleared by `Triangulate`. */
+			Vector<u32> faceSizes;
 		};
 
 		PartKey key;
 		String name;
 		Vector<Primitive> primitives;
+		/** Folded `UCX_` meshes; kept but not written (physics seam). */
+		Vector<Vector<Primitive>> collision;
+		/** Folded `_LOD<n>` meshes by level. */
+		DenseMap<u32, Vector<Primitive>> lods;
 	};
 
 	struct Skin {

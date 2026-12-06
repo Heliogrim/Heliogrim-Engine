@@ -17,7 +17,8 @@ namespace hg::editor::import::codes {
 		{ { { { "IMP" } }, 7 }, "compression-refused", "the source uses a compression the importer refuses" },
 		{ { { { "IMP" } }, 8 }, "uri-outside-source", "a referenced uri points outside the source's tree" },
 		{ { { { "IMP" } }, 9 }, "weights-renormalised", "skin weights did not sum to one and were renormalised" },
-		{ { { { "IMP" } }, 10 }, "source-missing", "a source or dependency file is missing" }
+		{ { { { "IMP" } }, 10 }, "source-missing", "a source or dependency file is missing" },
+		{ { { { "IMP" } }, 11 }, "polygons-triangulated", "polygons with more than three corners were split into triangles" }
 	};
 
 	consteval ref<const engine::diag::DiagnosticCodeInfo> imp(const StringView key_) {
