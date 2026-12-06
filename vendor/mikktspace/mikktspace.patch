@@ -1,0 +1,46 @@
+diff --git a/mikktspace.c b/mikktspace.c
+index 0342ae0..91dfc98 100644
+--- a/mikktspace.c
++++ b/mikktspace.c
+@@ -1457,7 +1457,7 @@ static void QuickSort(int* pSortBuffer, int iLeft, int iRight, unsigned int uSee
+ 
+ 	// Random
+ 	unsigned int t=uSeed&31;
+-	t=(uSeed<<t)|(uSeed>>(32-t));
++	t=t!=0 ? ((uSeed<<t)|(uSeed>>(32-t))) : uSeed;	// rotate; a shift by 32 is UB
+ 	uSeed=uSeed+t+3;
+ 	// Random end
+ 
+@@ -1521,9 +1521,9 @@ static void BuildNeighborsFast(STriInfo pTriInfos[], SEdge * pEdges, const int p
+ 	// with i0 as msb in the quicksort call above.
+ 	iEntries = iNrTrianglesIn*3;
+ 	iCurStartIndex = 0;
+-	for (i=1; i<iEntries; i++)
++	for (i=1; i<=iEntries; i++)	// i==iEntries flushes the last run
+ 	{
+-		if (pEdges[iCurStartIndex].i0 != pEdges[i].i0)
++		if (i==iEntries || pEdges[iCurStartIndex].i0 != pEdges[i].i0)
+ 		{
+ 			const int iL = iCurStartIndex;
+ 			const int iR = i-1;
+@@ -1537,9 +1537,9 @@ static void BuildNeighborsFast(STriInfo pTriInfos[], SEdge * pEdges, const int p
+ 	// this step is to remain compliant with BuildNeighborsSlow() when
+ 	// more than 2 triangles use the same edge (such as a butterfly topology).
+ 	iCurStartIndex = 0;
+-	for (i=1; i<iEntries; i++)
++	for (i=1; i<=iEntries; i++)	// i==iEntries flushes the last run
+ 	{
+-		if (pEdges[iCurStartIndex].i0 != pEdges[i].i0 || pEdges[iCurStartIndex].i1 != pEdges[i].i1)
++		if (i==iEntries || pEdges[iCurStartIndex].i0 != pEdges[i].i0 || pEdges[iCurStartIndex].i1 != pEdges[i].i1)
+ 		{
+ 			const int iL = iCurStartIndex;
+ 			const int iR = i-1;
+@@ -1664,7 +1664,7 @@ static void QuickSortEdges(SEdge * pSortBuffer, int iLeft, int iRight, const int
+ 
+ 	// Random
+ 	t=uSeed&31;
+-	t=(uSeed<<t)|(uSeed>>(32-t));
++	t=t!=0 ? ((uSeed<<t)|(uSeed>>(32-t))) : uSeed;	// rotate; a shift by 32 is UB
+ 	uSeed=uSeed+t+3;
+ 	// Random end
+ 
