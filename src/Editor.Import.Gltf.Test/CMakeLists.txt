@@ -8,4 +8,6 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Common
 		${PROJECT_NAME}::Engine.Diagnostics
 		${PROJECT_NAME}::Engine.Filesystem
+		${PROJECT_NAME}::External-cgltf
+		${PROJECT_NAME}::External-meshoptimizer
 )
