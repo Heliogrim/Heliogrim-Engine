@@ -11,6 +11,8 @@ namespace hg::engine::graphics {
 }
 
 namespace hg::engine::graphics::loader::transformer {
+	[[nodiscard]] bool isValidKtx20(ref<const resource::Blob> blob_);
+
 	void convertKtx(
 		const non_owning_rptr<const assets::TextureAsset> asset_,
 		mref<std::pair<ref<storage::StorageSystem>, Arci<storage::IStorage>>> src_,
