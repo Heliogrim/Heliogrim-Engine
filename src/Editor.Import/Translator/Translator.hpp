@@ -23,6 +23,7 @@ namespace hg::editor::import {
 		String exporter;
 		Axis up = Axis::eY;
 		f32 unitMetres = 1.F;
+		/** Mesh keys before the pipeline steps, for the import form only; not comparable with the part map (classify uses partKeysOf on the processed scene). */
 		Vector<PartKey> parts;
 		u64 vertices = 0;
 		u64 triangles = 0;
