@@ -2,6 +2,8 @@
 
 /**/
 
+#include <Engine.Storage.Package.Support/V2Image.hpp>
+
 #include "IntegrationFixture.hpp"
 
 /**/
@@ -378,6 +380,104 @@ namespace StorageModule {
 		GuidGenerate(guid);
 		auto storage = self_._registry.insert(MemoryStorageDescriptor { MemoryUrl { ::hg::move(guid) }, 9216uLL, MemoryProperty::eUndefined });
 		return storage;
+	}
+
+	[[nodiscard]] static Arci<PackageStorage> makePackageStorage(ref<MutationIntegrationFixture> self_) {
+		auto guid = Guid {};
+		GuidGenerate(guid);
+		auto memory = self_._registry.insert(MemoryStorageDescriptor { MemoryUrl { ::hg::move(guid) }, 9216uLL, MemoryProperty::eUndefined });
+		auto package = self_._system.requestPackage(RequestPackageStorageOptions { .storage = ::hg::move(memory).into<MemoryStorage>() });
+		EXPECT_TRUE(package.has_value());
+		return package.value();
+	}
+
+	[[nodiscard]] static BufferArchive typedBuffer(const ArchiveType type_) {
+		auto data = BufferArchive {};
+		const auto payload = StringView { "typed payload" };
+		data.reserve(payload.size());
+		data.serializeBytes(const_cast<ptr<char>>(payload.data()), payload.size(), ArchiveStreamMode::eStore);
+		data.setType(type_);
+		return data;
+	}
+
+	/** Reopens the package from its backing bytes and reads the indexed type */
+	[[nodiscard]] static ArchiveType reopenedType(ref<MutationIntegrationFixture> self_, ref<const Arci<PackageStorage>> package_, ref<const ArchiveGuid> guid_) {
+		auto type = ArchiveType::eUndefined;
+		self_._system.query(
+			static_cast<ref<const ISecondaryStorage>>(*package_).getBacking(),
+			[&](_In_ ref<const Blob> blob_) {
+				auto opened = ::hg::engine::storage::package::reconstruct_readonly_package(blob_);
+				ASSERT_TRUE(opened.has_value());
+				auto linked = opened.value().getLinker().get(guid_);
+				ASSERT_TRUE(linked.has_value());
+				type = linked->header.type;
+			}
+		);
+		return type;
+	}
+
+	TEST_F(MutationIntegrationFixture, PackageIndexAddKeepsArchiveType) {
+		auto package = makePackageStorage(*this);
+		auto layout = typedBuffer(ArchiveType::eSerializedLayout);
+		auto structure = typedBuffer(ArchiveType::eSerializedStructure);
+
+		auto first = _system.addArchiveToPackage(clone(package), layout);
+		auto second = _system.addArchiveToPackage(clone(package), structure);
+		ASSERT_TRUE(first.has_value());
+		ASSERT_TRUE(second.has_value());
+
+		EXPECT_EQ(reopenedType(*this, package, first.value()->getArchiveGuid()), ArchiveType::eSerializedLayout);
+		EXPECT_EQ(reopenedType(*this, package, second.value()->getArchiveGuid()), ArchiveType::eSerializedStructure);
+	}
+
+	TEST_F(MutationIntegrationFixture, PackArchiveLinksIndexedType) {
+		auto package = makePackageStorage(*this);
+		auto raw = typedBuffer(ArchiveType::eRaw);
+		auto added = _system.addArchiveToPackage(clone(package), raw);
+		ASSERT_TRUE(added.has_value());
+
+		// Note: Rewrites the archive through the pack mutation, which has to keep the indexed type.
+		const auto payload = StringView { "rewritten" };
+		const auto stored = _system.mutate(
+			clone(added.value()),
+			[&](_Inout_ ref<Archive> archive_) {
+				archive_.seek(0);
+				archive_.serializeBytes(const_cast<ptr<char>>(payload.data()), payload.size(), ArchiveStreamMode::eStore);
+			}
+		);
+		ASSERT_TRUE(stored.has_value());
+
+		EXPECT_EQ(reopenedType(*this, package, added.value()->getArchiveGuid()), ArchiveType::eRaw);
+	}
+
+	TEST_F(MutationIntegrationFixture, PackArchiveRefusesUnknownArchiveType) {
+		// Note: The commit path refuses to write unknown types, so the package comes from a crafted v2 image.
+		const auto guid = ArchiveGuid::random();
+		const auto archives = std::vector<::hg::test::V2Archive> { { guid, static_cast<ArchiveType>(0x42u), ::hg::test::V2Bytes(16uz) } };
+		auto image = ::hg::test::buildV2Image({ archives.data(), archives.size() }, 3uLL, 0uLL);
+
+		auto memory = makeMemoryStorage(*this);
+		const auto package = _system.requestPackage(RequestPackageStorageOptions { .storage = clone(memory).into<MemoryStorage>() });
+		ASSERT_TRUE(package.has_value());
+
+		// Note: The image replaces the renewed package bytes; its header carries no package guid, so it cannot be requested directly.
+		const auto written = _system.mutate(
+			clone(memory),
+			[&image](_In_ ref<Blob> blob_) {
+				return blob_.write(0, std::span<_::byte> { image.data(), image.size() }).size() == image.size();
+			}
+		);
+		ASSERT_TRUE(written.has_value());
+		ASSERT_TRUE(written.value());
+
+		auto added = _registry.insert(ArchiveStorageDescriptor { ArchiveUrl { guid }, clone(package.value()).into<IStorage>() });
+		ASSERT_NE(added, nullptr);
+
+		const auto stored = _system.mutate(clone(added).into<ArchiveStorage>(), [](_Inout_ ref<Archive>) {});
+
+		ASSERT_FALSE(stored.has_value());
+		ASSERT_TRUE(stored.error().is<engine::storage::AccessError>());
+		EXPECT_NE(String { stored.error().as<engine::storage::AccessError>().what() }.find("Archive type is unknown"), String::npos);
 	}
 
 	TEST_F(MutationIntegrationFixture, RequestPackageRenewsEmptyStorage) {
