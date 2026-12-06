@@ -50,11 +50,6 @@ struct Indexed {
 	Opt<Future<void>> scheduled;
 };
 
-struct RetryContext {
-	assets::AssetName baseName;
-	size_t retry;
-};
-
 /**/
 
 // @formatter:off
@@ -688,55 +683,30 @@ bool try_load_archived_asset(
 
 		/**/
 
-		auto success = false;
-		auto hard_failure = false;
-		Opt<RetryContext> retry_context = None;
-		// TODO: Add retry context to track e.g. the renaming suffix
-
-		do {
-
-			if (retry_context != None) {
-				auto next_asset_name = std::format("{} ({})", retry_context->baseName, retry_context->retry);
-				nextAsset = assets::rename(
-					::hg::move(nextAsset).template into<assets::Asset>(),
-					::hg::move(next_asset_name)
-				).template into<AssetType_>();
-				++retry_context->retry;
-			}
-
-			/**/
-
-			const auto result = registry->insertOrFail({ clone(nextAsset).template into<assets::Asset>() });
-
-			/**/
-
-			success = result.has_value();
-			hard_failure = not success && not result.error().template is<assets::system::IndexSoftFailure>();
-
-			if (not success && not hard_failure && not retry_context) {
-				IM_CORE_WARNF(
-					"Tried to load asset (`{}` -> `{}`) from package, but need to refactor asset, as it's already used.",
-					nextAsset->getAssetName(),
-					encodeGuid4228(guid_)
+		auto inserted = assets::insertRenamed(*registry.get(), ::hg::move(nextAsset).template into<assets::Asset>());
+		if (not inserted.has_value()) {
+			const auto& error = inserted.error();
+			if (error.template is<assets::system::IndexFailure>()) {
+				IM_CORE_ERRORF(
+					"Failed to register asset `{}` from package `{}`, as the asset `{}` is already present.",
+					encodeGuid4228(guid_),
+					archiveStorageUrl_.encode(),
+					encodeGuid4228(error.template as<assets::system::IndexFailure>().present)
 				);
 
-				retry_context = Some(RetryContext { .baseName = nextAsset->getAssetName(), .retry = 1uLL });
+			} else {
+				IM_CORE_ERRORF(
+					"Failed to register asset `{}` from package `{}`, as the repository rejected it.",
+					encodeGuid4228(guid_),
+					archiveStorageUrl_.encode()
+				);
 			}
-
-		} while (not success && not hard_failure);
-
-		/**/
-
-		if (not success && hard_failure) {
-			IM_CORE_WARNF(
-				"Tried to load asset (`{}` -> `{}`) from package, but it is already present.",
-				nextAsset->getAssetName(),
-				encodeGuid4228(guid_)
-			);
-			::hg::breakpoint();
-			nextAsset.reset();
 			return None;
 		}
+
+		nextAsset = ::hg::move(inserted).value().template into<AssetType_>();
+
+		/**/
 
 		IM_CORE_LOGF(
 			"Successfully loaded asset `{}` -> `{}` -> `{}` from package.",

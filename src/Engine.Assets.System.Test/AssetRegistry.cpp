@@ -73,6 +73,30 @@ namespace AssetsSystem {
 		EXPECT_TRUE(res.error().is<IndexFailure>());
 	}
 
+	TEST_F(AssetRegistryFixture, InsertOrFailReportsCollidingGuidAndPresent) {
+		const auto guid = generate_asset_guid();
+		ASSERT_TRUE(registry.insertOrFail(AssetDescriptor { makeAsset(guid, "a") }).has_value());
+
+		const auto res = registry.insertOrFail(AssetDescriptor { makeAsset(guid, "b") });
+
+		ASSERT_FALSE(res.has_value());
+		ASSERT_TRUE(res.error().is<IndexFailure>());
+		EXPECT_EQ(res.error().as<IndexFailure>().index, IndexKind::eGuid);
+		EXPECT_EQ(res.error().as<IndexFailure>().present, guid);
+	}
+
+	TEST_F(AssetRegistryFixture, InsertOrFailReportsUrlCollision) {
+		const auto guid = generate_asset_guid();
+		ASSERT_TRUE(registry.insertOrFail(AssetDescriptor { makeAsset(guid, "a") }).has_value());
+
+		const auto res = registry.insertOrFail(AssetDescriptor { makeAsset(generate_asset_guid(), "a") });
+
+		ASSERT_FALSE(res.has_value());
+		ASSERT_TRUE(res.error().is<IndexSoftFailure>());
+		EXPECT_EQ(res.error().as<IndexSoftFailure>().index, IndexKind::eUrl);
+		EXPECT_EQ(res.error().as<IndexSoftFailure>().present, guid);
+	}
+
 	TEST_F(AssetRegistryFixture, FindByVfsUrl) {
 		const auto guid = generate_asset_guid();
 		auto asset = makeAsset(guid, "named", "some/path");
