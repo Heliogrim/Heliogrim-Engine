@@ -19,7 +19,9 @@ namespace hg::editor::import::codes {
 		{ { { { "IMP" } }, 9 }, "weights-renormalised", "skin weights did not sum to one and were renormalised" },
 		{ { { { "IMP" } }, 10 }, "source-missing", "a source or dependency file is missing" },
 		{ { { { "IMP" } }, 11 }, "polygons-triangulated", "polygons with more than three corners were split into triangles" },
-		{ { { { "IMP" } }, 12 }, "tangents-skipped", "a primitive lacks normals or uv0, or its tangent solve failed, and keeps no tangents" }
+		{ { { { "IMP" } }, 12 }, "tangents-skipped", "a primitive lacks normals or uv0, or its tangent solve failed, and keeps no tangents" },
+		{ { { { "IMP" } }, 13 }, "record-unreadable", "an import record could not be read" },
+		{ { { { "IMP" } }, 14 }, "record-read-only", "an import record that loaded read-only cannot be saved" }
 	};
 
 	consteval ref<const engine::diag::DiagnosticCodeInfo> imp(const StringView key_) {

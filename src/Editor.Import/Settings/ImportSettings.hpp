@@ -20,5 +20,6 @@ namespace hg::editor::import {
 		 * Keeps only the values that differ from the schema default (the frost dot).
 		 */
 		[[nodiscard]] ImportSettings diffAgainst(ref<const SettingsSchema> schema_) const;
+		[[nodiscard]] bool operator==(ref<const ImportSettings>) const = default;
 	};
 }

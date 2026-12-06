@@ -15,6 +15,8 @@ make_library_project(
 		${PROJECT_NAME}::Editor.Graphics.Loader
 		${PROJECT_NAME}::Engine.Scheduler
 		${PROJECT_NAME}::Engine.Filesystem
+		${PROJECT_NAME}::Engine.Crypto
+		${PROJECT_NAME}::Engine.Resource.Archive
 		${PROJECT_NAME}::Engine.Asserts
 		${PROJECT_NAME}::External-meshoptimizer
 		${PROJECT_NAME}::External-mikktspace
