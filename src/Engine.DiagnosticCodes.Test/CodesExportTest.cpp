@@ -3,6 +3,7 @@
 /**/
 
 import Editor.Action;
+import Editor.Import;
 import Engine.Accel.Lang;
 import Engine.Common;
 import Engine.Diagnostics;
@@ -15,11 +16,12 @@ using namespace hg;
 
 namespace HgDiagCodes {
 	namespace {
-		const std::array<std::span<const DiagnosticCodeInfo>, 5uLL> tables {
+		const std::array<std::span<const DiagnosticCodeInfo>, 6uLL> tables {
 			std::span<const DiagnosticCodeInfo> { hg::engine::accel::lang::codes::table },
 			std::span<const DiagnosticCodeInfo> { hg::engine::storage::package::codes::table },
 			std::span<const DiagnosticCodeInfo> { hg::engine::serialization::codes::table },
 			std::span<const DiagnosticCodeInfo> { hg::editor::codes::table },
+			std::span<const DiagnosticCodeInfo> { hg::editor::import::codes::table },
 			std::span<const DiagnosticCodeInfo> { hg::engine::render::graph::codes::table }
 		};
 
