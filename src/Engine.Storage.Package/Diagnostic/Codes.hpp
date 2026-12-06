@@ -11,7 +11,9 @@ namespace hg::engine::storage::package::codes {
 		{ { { { "STO" } }, 1 }, "package-malformed", "package header, sizes, index or guids fail the open checks" },
 		{ { { { "STO" } }, 2 }, "package-checksum", "package CRC32 differs from the stored one" },
 		{ { { { "STO" } }, 3 }, "package-newer", "package header version is above the reader's" },
-		{ { { { "STO" } }, 4 }, "package-commit-failed", "package commit (temp write, flush or rename) failed; the old package is intact" }
+		{ { { { "STO" } }, 4 }, "package-commit-failed", "package commit (temp write, flush or rename) failed; the old package is intact" },
+		{ { { { "STO" } }, 5 }, "archive-type-unknown", "index entry with an archive type this build does not know; the archive is unavailable" },
+		{ { { { "STO" } }, 6 }, "package-slot-fallback", "newest package slot has a bad index; the package opened on the older generation" }
 	};
 
 	consteval ref<const diag::DiagnosticCodeInfo> sto(const StringView key_) {

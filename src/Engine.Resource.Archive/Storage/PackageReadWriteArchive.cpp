@@ -82,7 +82,7 @@ void PackageReadWriteArchive::preload(streamsize size_) {
 
 	/**/
 
-	constexpr streamoff contentOffset = sizeof(PackageHeader);
+	const streamoff contentOffset = package::computeContentBase(_package.getHeader());
 	auto result = _storage.read(contentOffset + _linked.data.offset, _buffer.getByteSpan());
 	if (static_cast<streamsize>(result.size()) < size_) {
 		setError();

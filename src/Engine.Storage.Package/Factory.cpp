@@ -2,6 +2,8 @@
 
 #include "Load.hpp"
 
+#include "Diagnostic/Codes.hpp"
+
 import Engine.Asserts;
 import Engine.Resource.Package;
 
@@ -11,7 +13,12 @@ using namespace hg;
 
 namespace {
 	template <typename PackageType, typename BlobType>
-	[[nodiscard]] Result<PackageType, PackageError> reconstruct(ref<BlobType> blob_);
+	[[nodiscard]] Result<PackageType, PackageError> reconstruct(ref<BlobType> blob_, ref<bool> fellBack_);
+
+	void warnSlotFallback(ref<const String> blobName_, ref<engine::diag::DiagnosticSink> sink_);
+
+	template <typename PackageType_>
+	void warnUnknownTypes(ref<const PackageType_> package_, ref<const String> blobName_, ref<engine::diag::DiagnosticSink> sink_);
 
 	template <class PackageType_>
 	[[nodiscard]] Result<PackageType_, engine::diag::Diagnostics> reject(
@@ -35,7 +42,7 @@ PackageHeader engine::storage::package::make_package_header() noexcept {
 		.magicBytes = PackageMagicBytes,
 		.magicVersion = PackageMagicVersion[0],
 		.endianness = PackageEndianness::eBigEndian,
-		.version = 0x1,
+		.version = currentPackageVersion,
 		// TODO: Check whether this is correct !?!
 		.guid = netGuid,
 		.compression = PackageCompression::eNone,
@@ -84,11 +91,13 @@ ReadWritePackage engine::storage::package::make_read_write_package(ref<Blob> blo
 }
 
 Result<ReadonlyPackage, PackageError> engine::storage::package::reconstruct_readonly_package(ref<const Blob> blob_) {
-	return reconstruct<ReadonlyPackage>(blob_);
+	auto fellBack = false;
+	return reconstruct<ReadonlyPackage>(blob_, fellBack);
 }
 
 Result<ReadWritePackage, PackageError> engine::storage::package::reconstruct_read_write_package(ref<Blob> blob_) {
-	return reconstruct<ReadWritePackage>(blob_);
+	auto fellBack = false;
+	return reconstruct<ReadWritePackage>(blob_, fellBack);
 }
 
 Result<ReadonlyPackage, engine::diag::Diagnostics> engine::storage::package::open_readonly_package(
@@ -96,11 +105,14 @@ Result<ReadonlyPackage, engine::diag::Diagnostics> engine::storage::package::ope
 	String blobName_,
 	ref<engine::diag::DiagnosticSink> sink_
 ) {
-	auto opened = reconstruct_readonly_package(blob_);
+	auto fellBack = false;
+	auto opened = reconstruct<ReadonlyPackage>(blob_, fellBack);
 	if (not opened.has_value()) {
 		return reject<ReadonlyPackage>(opened.error(), ::hg::move(blobName_), sink_);
 	}
 
+	if (fellBack) { warnSlotFallback(blobName_, sink_); }
+	warnUnknownTypes<ReadonlyPackage>(opened.value(), blobName_, sink_);
 	return Result<ReadonlyPackage, engine::diag::Diagnostics>::expected(::hg::move(opened).value());
 }
 
@@ -109,11 +121,14 @@ Result<ReadWritePackage, engine::diag::Diagnostics> engine::storage::package::op
 	String blobName_,
 	ref<engine::diag::DiagnosticSink> sink_
 ) {
-	auto opened = reconstruct_read_write_package(blob_);
+	auto fellBack = false;
+	auto opened = reconstruct<ReadWritePackage>(blob_, fellBack);
 	if (not opened.has_value()) {
 		return reject<ReadWritePackage>(opened.error(), ::hg::move(blobName_), sink_);
 	}
 
+	if (fellBack) { warnSlotFallback(blobName_, sink_); }
+	warnUnknownTypes<ReadWritePackage>(opened.value(), blobName_, sink_);
 	return Result<ReadWritePackage, engine::diag::Diagnostics>::expected(::hg::move(opened).value());
 }
 
@@ -121,7 +136,33 @@ Result<ReadWritePackage, engine::diag::Diagnostics> engine::storage::package::op
 
 namespace {
 	template <typename PackageType, typename BlobType>
-	Result<PackageType, PackageError> reconstruct(ref<BlobType> blob_) {
+	Result<PackageType, PackageError> reconstruct(ref<BlobType> blob_, ref<bool> fellBack_) {
+
+		if (not isV1Package(blob_)) {
+
+			auto active = selectActiveSlot(blob_, fellBack_);
+			if (not active.has_value()) {
+				return Result<PackageType, PackageError>::unexpected(active.error());
+			}
+
+			auto linker = readLinker(blob_, active.value());
+			if (not linker.has_value()) {
+				return Result<PackageType, PackageError>::unexpected(linker.error());
+			}
+
+			// Note: No footer and no whole-file or per-archive crc, the slot and index crcs vouch for the structure.
+			const auto& slot = active->slot;
+			return Result<PackageType, PackageError>::expected(
+				PackageType {
+					PackageHeader { slot.header },
+					::hg::move(linker).value(),
+					make_package_footer(),
+					engine::resource::package::SlotState { slot.sequence, slot.liveBytes, slot.crc32, active->index }
+				}
+			);
+		}
+
+		/**/
 
 		auto header = readHeader(blob_);
 		if (not header.has_value()) {
@@ -147,6 +188,40 @@ namespace {
 		return Result<PackageType, PackageError>::expected(
 			PackageType { ::hg::move(header).value(), ::hg::move(linker).value(), ::hg::move(footer).value() }
 		);
+	}
+
+	void warnSlotFallback(ref<const String> blobName_, ref<engine::diag::DiagnosticSink> sink_) {
+		sink_.emit(
+			engine::diag::Diagnostic::warning(
+				codes::sto("package-slot-fallback"),
+				"the newest package slot has a bad index; the package opened on the older generation"
+			).at(engine::diag::ByteOffset { blobName_, 0uLL, 2uLL * engine::resource::packageSlotSize })
+		);
+	}
+
+	template <typename PackageType_>
+	void warnUnknownTypes(ref<const PackageType_> package_, ref<const String> blobName_, ref<engine::diag::DiagnosticSink> sink_) {
+
+		if (package_.getHeader().version < 2uLL) {
+			return;
+		}
+
+		constexpr auto entrySize = static_cast<u64>(sizeof(engine::resource::package::IndexedV2));
+		const auto indexOffset = package_.getHeader().indexOffset;
+
+		// shortcut: located at the index start, hash-map order is not index order; upgrade when entry positions are kept.
+		for (const auto& [guid, archive] : package_.getLinker()) {
+			if (isKnownArchiveType(archive.header.type)) {
+				continue;
+			}
+
+			sink_.emit(
+				engine::diag::Diagnostic::warning(
+					codes::sto("archive-type-unknown"),
+					"index entry with an archive type this build does not know; the archive is unavailable"
+				).at(engine::diag::ByteOffset { blobName_, indexOffset, entrySize })
+			);
+		}
 	}
 
 	template <class PackageType_>

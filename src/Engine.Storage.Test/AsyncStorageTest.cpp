@@ -400,6 +400,7 @@ namespace StorageModule {
 
 			[&](nmpt<Scheduler>) {
 				const auto path = _scratch.path / "pack.imp";
+				// Shrinking the 10 MiB archive pushes dead space over half, forcing the replace path the lock blocks.
 				const auto newBytes = pattern(kSizeA, 'k');
 				auto buffer = bufferOfText(newBytes);
 
@@ -421,13 +422,13 @@ namespace StorageModule {
 				};
 
 				const auto start = std::chrono::steady_clock::now();
-				const auto result = await(rewriteAsync(_system, _pack, _guidA, buffer));
+				const auto result = await(rewriteAsync(_system, _pack, _guidB, buffer));
 				const auto elapsed = std::chrono::steady_clock::now() - start;
 				releaser.join();
 
 				ASSERT_TRUE(result.has_value());
 				EXPECT_GE(elapsed, std::chrono::milliseconds { 100 });
-				EXPECT_EQ(readArchive(_guidA), newBytes);
+				EXPECT_EQ(readArchive(_guidB), newBytes);
 			}
 
 		);

@@ -3,6 +3,7 @@
 #include "Package.hpp"
 #include "Footer/PackageFooter.hpp"
 #include "Header/PackageHeader.hpp"
+#include "Header/PackageSlot.hpp"
 #include "Linker/ReadWritePackageLinker.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -21,12 +22,14 @@ namespace hg::engine::resource {
 		ReadWritePackage(
 			_Inout_ mref<PackageHeader> header_,
 			_Inout_ mref<ReadWritePackageLinker> linker_,
-			_Inout_ mref<PackageFooter> footer_
+			_Inout_ mref<PackageFooter> footer_,
+			_In_ ref<const package::SlotState> slot_ = {}
 		) noexcept :
 			InheritMeta(),
 			_header(::hg::move(header_)),
 			_linker(::hg::move(linker_)),
-			_footer(::hg::move(footer_)) {}
+			_footer(::hg::move(footer_)),
+			_slot(slot_) {}
 
 		ReadWritePackage(cref<this_type>) = delete;
 
@@ -38,6 +41,7 @@ namespace hg::engine::resource {
 		PackageHeader _header;
 		ReadWritePackageLinker _linker;
 		PackageFooter _footer;
+		package::SlotState _slot;
 
 	public:
 		[[nodiscard]] constexpr cref<PackageHeader> getHeader() const noexcept {
@@ -62,6 +66,14 @@ namespace hg::engine::resource {
 
 		[[nodiscard]] constexpr ref<PackageFooter> getFooter() noexcept {
 			return _footer;
+		}
+
+		[[nodiscard]] constexpr ref<const package::SlotState> getSlotState() const noexcept {
+			return _slot;
+		}
+
+		[[nodiscard]] constexpr ref<package::SlotState> getSlotState() noexcept {
+			return _slot;
 		}
 	};
 }
