@@ -308,11 +308,18 @@ Result<std::true_type, AssetRegistryError> AssetRegistry::insertOrFail(mref<syst
 
 	// Note: If required, we may need to add a "primary" attribute to the index to support multiple non-recoverable indexes
 	if (_indexGuid->slowContains(descriptor_.asset.get())) {
-		return Unexpected<AssetRegistryError> { IndexFailure {} };
+		// The guid index is keyed by the guid itself, so the present asset holds the same guid.
+		return Unexpected<AssetRegistryError> {
+			IndexFailure { IndexKind::eGuid, descriptor_.asset->getAssetGuid() }
+		};
 	}
 
 	if (not canIndexAsset(descriptor_.asset.get())) {
-		return Unexpected<AssetRegistryError> { IndexSoftFailure {} };
+		// shortcut: the url index is the only other unique index, so a soft collision is a url collision, extend when another unique index appears
+		const auto present = static_cast<ptr<AutoIndexTable<UrlIndex>>>(_indexUrl)->get(descriptor_.asset->getAssetVfsUrl());
+		return Unexpected<AssetRegistryError> {
+			IndexSoftFailure { IndexKind::eUrl, present != nullptr ? present->getAssetGuid() : AssetGuid {} }
+		};
 	}
 
 	/**/
