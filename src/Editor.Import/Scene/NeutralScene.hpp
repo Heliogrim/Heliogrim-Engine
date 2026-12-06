@@ -152,7 +152,14 @@ namespace hg::editor::import {
 		eUnknown,
 		eColour,
 		eData,
-		eNormal
+		eNormal,
+		eCube
+	};
+
+	/** Pixel size of one decoded face of a cube image. */
+	struct ImageFace {
+		u32 width = 0;
+		u32 height = 0;
 	};
 
 	struct Image {
@@ -162,6 +169,9 @@ namespace hg::editor::import {
 		String file;
 		Vector<_::byte> embedded;
 		ImageUsage usage = ImageUsage::eUnknown;
+		/** shortcut: dimension-only faces, add per-face sources when a cube translator lands */
+		/** `eCube` only: one entry per face, a valid cube has six square, equal faces. */
+		Vector<ImageFace> faces;
 	};
 
 	struct Camera {
