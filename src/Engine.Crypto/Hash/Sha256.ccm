@@ -1,0 +1,46 @@
+module;
+
+#include <Engine.Common/Sal.hpp>
+
+export module Engine.Crypto:Hash.Sha256;
+
+import Engine.Common;
+
+export namespace hg::engine::crypto {
+	using Sha256Digest = std::array<u8, 32uLL>;
+
+	struct Sha256State;
+
+	class Sha256 {
+	public:
+		using this_type = Sha256;
+		using result_type = Sha256Digest;
+
+	private:
+		// Note: Platform hash state (CNG handle on Windows, heap portable state elsewhere); null once finalized or moved from.
+		uptr<Sha256State> _impl {};
+
+	public:
+		Sha256();
+		Sha256(_In_ ref<const Sha256> other_);
+		Sha256(_Inout_ mref<Sha256> other_) noexcept;
+		~Sha256() noexcept;
+
+		ref<Sha256> operator=(_In_ ref<const Sha256> other_);
+		ref<Sha256> operator=(_Inout_ mref<Sha256> other_) noexcept;
+
+	public:
+		ref<Sha256> update(_In_ const std::span<const _::byte> data_);
+
+		// Note: The object must not be reused after finalize.
+		[[nodiscard]] result_type finalize() &&;
+	};
+
+	[[nodiscard]] Sha256Digest sha256(_In_ const std::span<const _::byte> data_);
+
+	/** Lower-case hexadecimal spelling of a digest (64 characters). */
+	[[nodiscard]] String toHex(_In_ ref<const Sha256Digest> digest_);
+
+	/** Inverse of `toHex`: exactly 64 lower-case hexadecimal characters, otherwise none. */
+	[[nodiscard]] Opt<Sha256Digest> fromHex(_In_ const StringView hex_);
+}
