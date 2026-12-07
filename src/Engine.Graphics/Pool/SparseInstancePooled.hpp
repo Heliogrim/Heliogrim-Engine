@@ -247,7 +247,7 @@ namespace hg::engine::graphics {
 
 			auto index = _monotonicIndex++;
 
-			if (_buffer->memorySize() < index * stride) {
+			if (liveSize() < (index + 1uLL) * stride) {
 				grow(-1LL);
 			}
 
@@ -273,10 +273,10 @@ namespace hg::engine::graphics {
 
 			/**/
 
-			_monotonicIndex = MAX(_monotonicIndex, instance_);
+			_monotonicIndex = MAX(_monotonicIndex, instance_ + 1uL);
 
-			if (_buffer->memorySize() < instance_ * stride) {
-				grow(instance_ * stride);
+			if (liveSize() < (instance_ + 1uLL) * stride) {
+				grow(static_cast<s64>((instance_ + 1uLL) * stride));
 			}
 
 			return { instance_, _buffer->makeView(instance_ * stride, stride) };

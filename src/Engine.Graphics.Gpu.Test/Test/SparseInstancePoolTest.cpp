@@ -20,6 +20,8 @@ namespace {
 		public GpuTest {};
 
 	inline constexpr u32 pattern = 0xA5A5C0DEuL;
+
+	void fillView(ref<const sptr<Device>> device_, ref<SparseInstancePooled<math::mat4>> pool_, ref<const SparseBufferView> view_);
 }
 
 TEST_F(SparseInstancePoolGpu, GrowCopiesOnlyLiveRangeAndKeepsData) {
@@ -68,4 +70,67 @@ TEST_F(SparseInstancePoolGpu, GrowCopiesOnlyLiveRangeAndKeepsData) {
 	EXPECT_EQ(Vector<u32>(std::from_range, target.words()), Vector<u32>(target.words().size(), pattern));
 
 	pool.destroy();
+}
+
+TEST_F(SparseInstancePoolGpu, AcquireGrowsWhenSizeIsExactMultipleOfStride) {
+
+	using Pool = SparseInstancePooled<math::mat4>;
+	constexpr auto stride = Pool::stride;
+
+	Pool pool { device() };
+	pool.setup(1uL);
+
+	EXPECT_EQ(pool.acquire().instanceIndex, 0uL);
+	const auto second = pool.acquire();
+	EXPECT_EQ(second.instanceIndex, 1uL);
+
+	// Observable effect: size() covers the view; the fill additionally lets validation flag an out-of-range access.
+	EXPECT_GE(pool.getPoolView()->size(), 2uLL * stride);
+	EXPECT_LE(second.dataView->offset() + second.dataView->size(), pool.getPoolView()->size());
+	fillView(device(), pool, *second.dataView);
+
+	pool.destroy();
+}
+
+TEST_F(SparseInstancePoolGpu, AcquireIndexBeyondSizeGrowsToCoverIt) {
+
+	using Pool = SparseInstancePooled<math::mat4>;
+	constexpr auto stride = Pool::stride;
+
+	Pool pool { device() };
+	pool.setup(1uL);
+
+	constexpr u32 n = 1uL;
+	const auto res = pool.acquire(n);
+	EXPECT_GE(pool.getPoolView()->size(), (n + 1uLL) * stride);
+	fillView(device(), pool, *res.dataView);
+
+	pool.destroy();
+}
+
+TEST_F(SparseInstancePoolGpu, AcquireAfterExplicitIndexReturnsNewIndex) {
+
+	using Pool = SparseInstancePooled<math::mat4>;
+
+	Pool pool { device() };
+	pool.setup(4uL);
+
+	std::ignore = pool.acquire(5uL);
+	EXPECT_EQ(pool.acquire().instanceIndex, 6uL);
+
+	pool.destroy();
+}
+
+/**/
+
+namespace {
+	void fillView(ref<const sptr<Device>> device_, ref<SparseInstancePooled<math::mat4>> pool_, ref<const SparseBufferView> view_) {
+		const auto queue = device_->transferQueue();
+		auto cmd = queue->pool()->make();
+		cmd.begin();
+		cmd.vkCommandBuffer().fillBuffer(pool_.getPoolView()->vkBuffer(), view_.offset(), view_.size(), pattern);
+		cmd.end();
+		queue->submitWait(cmd);
+		cmd.release();
+	}
 }
