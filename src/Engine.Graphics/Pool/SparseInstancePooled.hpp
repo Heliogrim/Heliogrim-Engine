@@ -107,12 +107,16 @@ namespace hg::engine::graphics {
 		Vector<u32> _releasedList;
 
 	private:
+		[[nodiscard]] u64 liveSize() const {
+			return (std::min)(_buffer->memorySize(), _buffer->size());
+		}
+
 		void grow(s64 requiredBytes_) {
 
 			constexpr auto default_step_size = 1uLL;
 			constexpr auto default_sparse_buffer_align = 128uLL;
 
-			const auto prevSize = _buffer->memorySize();
+			const auto prevSize = liveSize();
 			const auto nextSize = (requiredBytes_ > 0) ?
 				(std::max)(static_cast<u64>(requiredBytes_), _buffer->memorySize()) :
 				_buffer->memorySize() + default_step_size * stride;
