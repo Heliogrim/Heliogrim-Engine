@@ -4,12 +4,14 @@
 (* bit, the per-shard `claimed` flag, claim/push/release of one writer,    *)
 (* and drain at the barrier.                                               *)
 (*                                                                         *)
-(* One label per atomic operation: claim (`_live.fetch_add` and the        *)
-(* `claimed` exchange folded; the code asserts on either failure, the      *)
-(* model aborts the writer, which is the same: it stops before touching    *)
-(* the buffer), push, release, drain CAS (`_live` 0 -> Bit), read of every *)
-(* buffer, the consumer callback fn_ (one step in which writers may        *)
-(* interleave), clear of every buffer, and the store `_live := 0`.         *)
+(* One label per atomic operation: Claim (`_live.fetch_add`), ClaimFlag    *)
+(* (`claimed` exchange), push, release, drain CAS (`_live` 0 -> Bit), read *)
+(* of every buffer, the consumer callback fn_ (one step in which writers   *)
+(* may interleave), clear of every buffer, and the store `_live := 0`.     *)
+(*                                                                         *)
+(* A failed claim assert panics the process: the writer joins `aborted`    *)
+(* after its fetch_add already counted, and the barrier stops too. Nothing *)
+(* after a panic is observable, so the invariants hold up to the first.    *)
 (*                                                                         *)
 (* Release is two steps in the code's order: ReleaseClaim (`claimed :=     *)
 (* FALSE`), then ReleaseLive (`_live` decrement). Both `either` branches   *)
@@ -42,6 +44,7 @@ define
   Range(q) == {q[i] : i \in 1..Len(q)}
   BufItems == UNION {Range(buf[s]) : s \in Shards}
   Draining == live >= Bit
+  Panicked == aborted # {}
 end define;
 
 fair process Writer \in Writers
@@ -51,18 +54,27 @@ begin
     while r < Rounds do
       r := r + 1;
   Claim:
+      \* `_live.fetch_add(1)` counts first; the assert then reads the old value.
       with c \in 0..MaxItems, t \in Shards do
         target := c;
         sh := t;
         n := 0;
-        if live >= Bit \/ claimed[t] then
+        if live >= Bit then
           aborted := aborted \union {self};
-          goto Finish;
-        else
-          live := live + 1;
-          claimed[t] := TRUE;
         end if;
+        live := live + 1;
       end with;
+      if self \in aborted then
+        goto Finish;
+      end if;
+  ClaimFlag:
+      \* `claimed.exchange(true)`: a second writer on the shard reads TRUE and asserts.
+      if claimed[sh] then
+        aborted := aborted \union {self};
+        goto Finish;
+      else
+        claimed[sh] := TRUE;
+      end if;
   Push:
       while n < target do
         n := n + 1;
@@ -81,8 +93,12 @@ end process;
 fair process Barrier = 0
 begin
   Cas:
-    await live = 0;
-    live := Bit;
+    await live = 0 \/ Panicked;
+    if Panicked then
+      goto Done;
+    else
+      live := Bit;
+    end if;
   DrainRead:
     drained := drained \union BufItems;
   Fn:
@@ -102,6 +118,7 @@ VARIABLES live, claimed, buf, pushed, drained, aborted, thrown, pc
 Range(q) == {q[i] : i \in 1..Len(q)}
 BufItems == UNION {Range(buf[s]) : s \in Shards}
 Draining == live >= Bit
+Panicked == aborted # {}
 
 VARIABLES r, target, n, sh
 
@@ -141,15 +158,26 @@ Claim(self) == /\ pc[self] = "Claim"
                       /\ target' = [target EXCEPT ![self] = c]
                       /\ sh' = [sh EXCEPT ![self] = t]
                       /\ n' = [n EXCEPT ![self] = 0]
-                      /\ IF live >= Bit \/ claimed[t]
+                      /\ IF live >= Bit
                             THEN /\ aborted' = (aborted \union {self})
-                                 /\ pc' = [pc EXCEPT ![self] = "Finish"]
-                                 /\ UNCHANGED << live, claimed >>
-                            ELSE /\ live' = live + 1
-                                 /\ claimed' = [claimed EXCEPT ![t] = TRUE]
-                                 /\ pc' = [pc EXCEPT ![self] = "Push"]
+                            ELSE /\ TRUE
                                  /\ UNCHANGED aborted
-               /\ UNCHANGED << buf, pushed, drained, thrown, r >>
+                      /\ live' = live + 1
+               /\ IF self \in aborted'
+                     THEN /\ pc' = [pc EXCEPT ![self] = "Finish"]
+                     ELSE /\ pc' = [pc EXCEPT ![self] = "ClaimFlag"]
+               /\ UNCHANGED << claimed, buf, pushed, drained, thrown, r >>
+
+ClaimFlag(self) == /\ pc[self] = "ClaimFlag"
+                   /\ IF claimed[sh[self]]
+                         THEN /\ aborted' = (aborted \union {self})
+                              /\ pc' = [pc EXCEPT ![self] = "Finish"]
+                              /\ UNCHANGED claimed
+                         ELSE /\ claimed' = [claimed EXCEPT ![sh[self]] = TRUE]
+                              /\ pc' = [pc EXCEPT ![self] = "Push"]
+                              /\ UNCHANGED aborted
+                   /\ UNCHANGED << live, buf, pushed, drained, thrown, r, 
+                                   target, n, sh >>
 
 Push(self) == /\ pc[self] = "Push"
               /\ IF n[self] < target[self]
@@ -180,14 +208,17 @@ Finish(self) == /\ pc[self] = "Finish"
                 /\ UNCHANGED << live, claimed, buf, pushed, drained, aborted, 
                                 thrown, r, target, n, sh >>
 
-Writer(self) == Loop(self) \/ Claim(self) \/ Push(self)
+Writer(self) == Loop(self) \/ Claim(self) \/ ClaimFlag(self) \/ Push(self)
                    \/ ReleaseClaim(self) \/ ReleaseLive(self)
                    \/ Finish(self)
 
 Cas == /\ pc[0] = "Cas"
-       /\ live = 0
-       /\ live' = Bit
-       /\ pc' = [pc EXCEPT ![0] = "DrainRead"]
+       /\ live = 0 \/ Panicked
+       /\ IF Panicked
+             THEN /\ pc' = [pc EXCEPT ![0] = "Done"]
+                  /\ live' = live
+             ELSE /\ live' = Bit
+                  /\ pc' = [pc EXCEPT ![0] = "DrainRead"]
        /\ UNCHANGED << claimed, buf, pushed, drained, aborted, thrown, r, 
                        target, n, sh >>
 
@@ -236,20 +267,20 @@ Termination == <>(\A self \in ProcSet: pc[self] = "Done")
 \* END TRANSLATION
 
 \* Holds its share of `live`: every step before the release fetch_sub.
-HoldsClaim(w) == pc[w] \in {"Push", "ReleaseClaim", "ReleaseLive"}
+HoldsClaim(w) == pc[w] \in {"ClaimFlag", "Push", "ReleaseClaim", "ReleaseLive"}
 
 NoDrainUnderWriter ==
-  pc[0] \in {"DrainRead", "Fn", "DrainClear"} => \A w \in Writers : ~HoldsClaim(w)
+  ~Panicked /\ pc[0] \in {"DrainRead", "Fn", "DrainClear"} => \A w \in Writers : ~HoldsClaim(w)
 
-NoPushWhileDraining == Draining => \A w \in Writers : ~HoldsClaim(w)
+NoPushWhileDraining == ~Panicked /\ Draining => \A w \in Writers : ~HoldsClaim(w)
 
-NoLostItem == pushed = drained \union BufItems
+NoLostItem == Panicked \/ pushed = drained \union BufItems
 
 \* The drain reads `claimed` nowhere, but a shard still flagged after the drain started fails the next claim.
-NoClaimedWhileDraining == Draining => \A s \in Shards : ~claimed[s]
+NoClaimedWhileDraining == ~Panicked /\ Draining => \A s \in Shards : ~claimed[s]
 
 \* A throwing fn_ must not leave the draining bit set.
-UnlockedWhenDone == pc[0] = "Done" => live < Bit
+UnlockedWhenDone == ~Panicked /\ pc[0] = "Done" => live < Bit
 
 Drained == <>(pc[0] = "Done")
 =============================================================================
