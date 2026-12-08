@@ -38,9 +38,13 @@ namespace {
 		std::atomic<u32> finished { 0uL };
 		std::atomic<bool> gate { true };
 		std::atomic<bool> fail { false };
+		/** Fails only graphics creates. */
+		std::atomic<bool> failGraphics { false };
 		std::atomic<bool> throws { false };
 		std::atomic<bool> failKey { false };
 		std::atomic<u32> keyCalls { 0uL };
+		std::atomic<PipelineKind> lastKeyKind { PipelineKind::eGraphics };
+		std::atomic<PipelineKind> lastCreateKind { PipelineKind::eGraphics };
 
 		/** Fills `capture` on a miss; counts requests that came with a stored artifact. */
 		std::atomic<bool> capturing { false };
@@ -65,6 +69,7 @@ namespace {
 	public:
 		[[nodiscard]] smr<const AccelerationPipeline> create(ref<const BackendRequest> request_) override {
 			++creates;
+			lastCreateKind = request_.kind;
 
 			if (const auto* const fiber = scheduler::fiber::self::current(); fiber != nullptr && fiber->task != nullptr) {
 				auto guard = std::lock_guard<std::mutex> { laneLock };
@@ -100,7 +105,7 @@ namespace {
 				throw std::runtime_error { "backend failure" };
 			}
 
-			if (fail.load()) {
+			if (fail.load() || (failGraphics.load() && request_.kind == PipelineKind::eGraphics)) {
 				return nullptr;
 			}
 
@@ -120,6 +125,7 @@ namespace {
 
 		[[nodiscard]] Opt<lang::ir::PipelineKey> shaderKeyOf(ref<const BackendRequest> request_) override {
 			++keyCalls;
+			lastKeyKind = request_.kind;
 			while (not keyGate.load()) {
 				std::this_thread::yield();
 			}
@@ -189,6 +195,90 @@ namespace AccelCompile {
 			Logger::setup();
 		}
 	};
+
+	TEST_F(PipelineCache, ComputeKindReachesBackendOnPrewarmAndVisible) {
+		withScheduler([](ref<Scheduler> scheduler_) {
+			auto backend = FakeBackend {};
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
+
+			auto a = descOf(effectOf("a"));
+			a.kind = PipelineKind::eCompute;
+			const auto handleA = cache.request(a, Urgency::ePrewarm);
+			waitFor([&] { return backend.finished.load() == 1uL; });
+			EXPECT_EQ(backend.lastKeyKind.load(), PipelineKind::eCompute);
+			EXPECT_EQ(backend.lastCreateKind.load(), PipelineKind::eCompute);
+
+			backend.lastKeyKind = PipelineKind::eGraphics;
+			backend.lastCreateKind = PipelineKind::eGraphics;
+			auto b = descOf(effectOf("b"));
+			b.kind = PipelineKind::eCompute;
+			const auto handleB = cache.request(b, Urgency::eVisible);
+			waitFor([&] { return cache.resolve(handleB) != nullptr; });
+			EXPECT_EQ(backend.lastKeyKind.load(), PipelineKind::eCompute);
+			EXPECT_EQ(backend.lastCreateKind.load(), PipelineKind::eCompute);
+
+			EXPECT_EQ(cache.request(a, Urgency::eVisible), handleA);
+			EXPECT_EQ(backend.creates.load(), 2uL);
+		});
+	}
+
+	TEST_F(PipelineCache, WorkGraphRequestFailsAndIsNotRetried) {
+		withScheduler([](ref<Scheduler> scheduler_) {
+			auto backend = FakeBackend {};
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
+
+			auto desc = descOf(effectOf("wg"));
+			desc.kind = PipelineKind::eWorkGraph;
+			const auto first = cache.request(desc, Urgency::eVisible);
+			const auto second = cache.request(desc, Urgency::eVisible);
+			EXPECT_EQ(first, second);
+			EXPECT_EQ(cache.resolve(first), nullptr);
+			EXPECT_EQ(backend.keyCalls.load(), 0uL);
+			EXPECT_EQ(backend.creates.load(), 0uL);
+			EXPECT_EQ(cache.counters().failures, 1uL);
+		});
+	}
+
+	TEST_F(PipelineCache, WorkGraphPrewarmFailsOnceAndIsNotRetried) {
+		withScheduler([](ref<Scheduler> scheduler_) {
+			auto backend = FakeBackend {};
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
+
+			auto desc = descOf(effectOf("wg"));
+			desc.kind = PipelineKind::eWorkGraph;
+			const auto first = cache.request(desc, Urgency::ePrewarm);
+			const auto second = cache.request(desc, Urgency::ePrewarm);
+			EXPECT_EQ(first, second);
+			EXPECT_EQ(cache.resolve(first), nullptr);
+			/* the work-graph path never reaches the backend at all, not even once */
+			EXPECT_EQ(backend.keyCalls.load(), 0uL);
+			EXPECT_EQ(backend.creates.load(), 0uL);
+			EXPECT_EQ(cache.counters().failures, 1uL);
+		});
+	}
+
+	TEST_F(PipelineCache, WrongKindOnlyFailsItsOwnEntry) {
+		withScheduler([](ref<Scheduler> scheduler_) {
+			auto backend = FakeBackend {};
+			backend.failGraphics = true;
+			auto artifacts = ArtifactStore {};
+			auto cache = Cache { scheduler_, backend, artifacts };
+
+			const auto asGraphics = descOf(effectOf("a"));
+			const auto graphics = cache.request(asGraphics, Urgency::ePrewarm);
+			waitFor([&] { return backend.finished.load() == 1uL; });
+
+			auto asCompute = asGraphics;
+			asCompute.kind = PipelineKind::eCompute;
+			const auto compute = cache.request(asCompute, Urgency::ePrewarm);
+			EXPECT_NE(graphics, compute);
+			waitFor([&] { return cache.resolve(compute) != nullptr; });
+			EXPECT_EQ(cache.resolve(graphics), nullptr);
+		});
+	}
 
 	TEST_F(PipelineCache, RequestNeverCompilesInline) {
 		withScheduler([](ref<Scheduler> scheduler_) {
