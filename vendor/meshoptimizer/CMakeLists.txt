@@ -29,9 +29,6 @@ function(library_meshoptimizer_init)
 	# Setup Library
 	add_library(${PROJECT_NAME}::${alias} ALIAS meshoptimizer)
 
-	# keeps the header warnings out of the consumers' build
-	set_target_properties(meshoptimizer PROPERTIES SYSTEM ON)
-
 	export(TARGETS meshoptimizer NAMESPACE External:: FILE ${PROJECT_BINARY_DIR}/cmake/${alias}/${alias}-export.cmake)
 
 	# Deployment
