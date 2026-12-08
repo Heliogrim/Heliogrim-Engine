@@ -7,6 +7,7 @@
 #include "RaytracingPassSpecification.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Accel.Effect;
 import Engine.Accel.Lang;
 #endif
 
@@ -38,6 +39,13 @@ namespace hg::engine::accel {
 		 */
 		[[nodiscard]] virtual ptr<const lang::ir::StageContract> stageContract() const noexcept {
 			return nullptr;
+		}
+
+		/**
+		 * @details The kind of pipeline the pass builds.
+		 */
+		[[nodiscard]] virtual PipelineKind pipelineKind() const noexcept {
+			return PipelineKind::eGraphics;
 		}
 
 	public:

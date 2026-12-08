@@ -20,7 +20,19 @@ smr<AccelerationPipeline> VkPassBuilder::build(
 	cref<smr<const class EffectProfile>> profile_
 ) const noexcept {
 	//assert(specifications_.getGraphicsSpec().renderPass);
-	return make_smr<VkGraphicsPipeline>(
-		new VkGraphicsPipeline(std::move(effect_), engine::Graphics::get()->getCurrentDevice())
-	);
+	switch (specifications_->pipelineKind()) {
+		case PipelineKind::eGraphics: {
+			return make_smr<VkGraphicsPipeline>(
+				new VkGraphicsPipeline(std::move(effect_), engine::Graphics::get()->getCurrentDevice())
+			);
+		}
+		case PipelineKind::eCompute: {
+			return make_smr<VkComputePipeline>(
+				new VkComputePipeline(std::move(effect_), engine::Graphics::get()->getCurrentDevice())
+			);
+		}
+		default: {
+			return nullptr;
+		}
+	}
 }

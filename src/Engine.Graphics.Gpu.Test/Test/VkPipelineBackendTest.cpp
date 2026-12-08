@@ -4,6 +4,7 @@
 
 #include <Engine.Graphics/vkinc.hpp>
 
+#include "../Harness/ComputeEffect.hpp"
 #include "../Harness/GpuTest.hpp"
 
 import Engine.Accel.Compile;
@@ -42,6 +43,110 @@ namespace hg::test::gpu {
 
 		class VkPipelineBackendGpu :
 			public GpuTest {};
+	}
+
+	TEST_F(VkPipelineBackendGpu, ComputeMissBuildsAComputePipeline) {
+		const auto state = FixedState {};
+		VkPipelineBackend backend {};
+		PipelineArtifact art {};
+		const auto result = backend.create(
+			BackendRequest { .effect = makeComputeEffect("smoke", smokeComputeSource), .state = state, .kind = PipelineKind::eCompute, .capture = &art }
+		);
+		ASSERT_NE(result, nullptr);
+		const auto* const compute = Cast<VkComputePipeline>(result.get());
+		ASSERT_NE(compute, nullptr);
+		EXPECT_NE(compute->_vkPipe, nullptr);
+
+		const auto& layout = compute->getBindingLayout();
+		ASSERT_EQ(layout.groups.size(), 1uLL);
+		ASSERT_EQ(layout.groups.front().elements.size(), 2uLL);
+		// binding order is the compiler's choice: look the elements up by id
+		const auto& elements = layout.groups.front().elements;
+		const auto byId = [&](const StringView id_) {
+			return std::ranges::find_if(elements, [&](const auto& e_) { return e_.id == id_; });
+		};
+		const auto dst = byId("dst");
+		const auto src = byId("src");
+		ASSERT_NE(dst, elements.end());
+		ASSERT_NE(src, elements.end());
+		EXPECT_EQ(dst->type, BindType::eStorageBuffer);
+		EXPECT_EQ(src->type, BindType::eStorageBuffer);
+		EXPECT_NE(layout.groups.front().drvAux, nullptr);
+		EXPECT_EQ(layout.constants.size(), 1uLL);
+		EXPECT_EQ(art.kind, PipelineKind::eCompute);
+		EXPECT_EQ(art.flags, Vector<StageFlagBits> { StageFlagBits::eCompute });
+	}
+
+	TEST_F(VkPipelineBackendGpu, ComputeHitBuildsWithoutCompose) {
+		const auto state = FixedState {};
+		const auto effect = makeComputeEffect("smoke", smokeComputeSource);
+		VkPipelineBackend first {};
+		PipelineArtifact art {};
+		ASSERT_NE(first.create(BackendRequest { .effect = effect, .state = state, .kind = PipelineKind::eCompute, .capture = &art }), nullptr);
+
+		VkPipelineBackend second {};
+		PipelineArtifact capture {};
+		const auto result = second.create(
+			BackendRequest { .effect = effect, .state = state, .kind = PipelineKind::eCompute, .hit = &art, .capture = &capture }
+		);
+		ASSERT_NE(result, nullptr);
+		EXPECT_NE(Cast<VkComputePipeline>(result.get()), nullptr);
+		EXPECT_TRUE(capture.stages.empty());
+	}
+
+	TEST_F(VkPipelineBackendGpu, ComputeShaderKeyIsStable) {
+		const auto state = FixedState {};
+		const auto effect = makeComputeEffect("smoke", smokeComputeSource);
+		VkPipelineBackend backend {};
+		const auto a = backend.shaderKeyOf(BackendRequest { .effect = effect, .state = state, .kind = PipelineKind::eCompute });
+		const auto b = backend.shaderKeyOf(BackendRequest { .effect = effect, .state = state, .kind = PipelineKind::eCompute });
+		ASSERT_TRUE(a.has_value() && b.has_value());
+		EXPECT_EQ(*a, *b);
+
+		const render::graph::ShaderReader reader { readShader };
+		const auto lut = render::graph::makeBrdfLutEffect(reader);
+		ASSERT_NE(lut, nullptr);
+		const FixedState lutState { .colorFormats = { graphics::TextureFormat::eR16G16Sfloat } };
+		const auto other = backend.shaderKeyOf(BackendRequest { .effect = lut, .state = lutState });
+		ASSERT_TRUE(other.has_value());
+		EXPECT_NE(*a, *other);
+	}
+
+	TEST_F(VkPipelineBackendGpu, WorkGraphKindCreatesNothing) {
+		const auto state = FixedState {};
+		const auto effect = makeComputeEffect("smoke", smokeComputeSource);
+		VkPipelineBackend backend {};
+		const BackendRequest request { .effect = effect, .state = state, .kind = PipelineKind::eWorkGraph };
+		EXPECT_EQ(backend.create(request), nullptr);
+		EXPECT_FALSE(backend.shaderKeyOf(request).has_value());
+	}
+
+	/**
+	 * A stored artifact that passes `isValidArtifact` (so it reaches the compute `linkVk` shape check) but is not a
+	 * compute pipeline is refused; the backend then composes in full, which the non-empty capture proves.
+	 */
+	TEST_F(VkPipelineBackendGpu, GraphicsArtifactForComputeKindIsRejected) {
+		const render::graph::ShaderReader reader { readShader };
+		const auto lut = render::graph::makeBrdfLutEffect(reader);
+		ASSERT_NE(lut, nullptr);
+		const FixedState lutState { .colorFormats = { graphics::TextureFormat::eR16G16Sfloat } };
+		VkPipelineBackend backend {};
+		PipelineArtifact graphics {};
+		ASSERT_NE(backend.create(BackendRequest { .effect = lut, .state = lutState, .capture = &graphics }), nullptr);
+		ASSERT_GE(graphics.stages.size(), 2uLL);
+
+		const auto effect = makeComputeEffect("smoke", smokeComputeSource);
+		ASSERT_NE(effect, nullptr);
+		for (const auto* const stored : { &graphics }) {
+			ASSERT_TRUE(isValidArtifact(*stored));
+			const auto state = FixedState {};
+			PipelineArtifact capture {};
+			const auto result = backend.create(
+				BackendRequest { .effect = effect, .state = state, .kind = PipelineKind::eCompute, .hit = stored, .capture = &capture }
+			);
+			EXPECT_NE(Cast<VkComputePipeline>(result.get()), nullptr);
+			EXPECT_FALSE(capture.stages.empty());
+		}
 	}
 
 	TEST_F(VkPipelineBackendGpu, InitialisedOnlyAfterFirstUse) {

@@ -21,6 +21,14 @@ void SimpleEffectSpecification::setStageContract(mref<lang::ir::StageContract> c
     _stageContract = std::move(contract_);
 }
 
+PipelineKind SimpleEffectSpecification::pipelineKind() const noexcept {
+    return _kind;
+}
+
+void SimpleEffectSpecification::setPipelineKind(const PipelineKind kind_) noexcept {
+    _kind = kind_;
+}
+
 ComputePassSpecification SimpleEffectSpecification::getComputeSpec() const {
     assert(_cps);
     return *_cps;

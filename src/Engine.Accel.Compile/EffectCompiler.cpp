@@ -103,6 +103,9 @@ EffectCompileResult EffectCompiler::compile(
 	}
 
 	auto pass = buildPass();
+	if (pass == nullptr) {
+		return { .flag = EffectCompileResultFlag::eFailed };
+	}
 
 	/* Compose a modified ordered list of stage */
 

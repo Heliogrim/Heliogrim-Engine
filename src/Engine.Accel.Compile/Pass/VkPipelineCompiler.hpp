@@ -61,7 +61,9 @@ namespace hg::engine::accel {
 	private:
 		smr<class VkComputePipeline> linkVk(
 			mref<struct ComputePassSpecification> specification_,
-			mref<smr<class VkComputePipeline>> pass_
+			mref<smr<class VkComputePipeline>> pass_,
+			ref<const PipelineArtifact> artifact_,
+			ptr<CreationFeedback> feedback_
 		) const;
 
 		smr<class VkGraphicsPipeline> linkVk(

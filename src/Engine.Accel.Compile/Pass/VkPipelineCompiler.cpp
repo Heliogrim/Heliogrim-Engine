@@ -5,6 +5,7 @@
 #include "../VkApi.hpp"
 #include "../Spec/EffectSpecification.hpp"
 
+import Engine.Accel.Effect;
 import Engine.Accel.Pass;
 import Engine.Accel.Pipeline;
 import Engine.Common;
@@ -22,6 +23,14 @@ namespace {
 	[[nodiscard]] vk::DescriptorType descriptorTypeOf(const BindType type_) noexcept;
 	[[nodiscard]] vk::ShaderStageFlagBits shaderStageOf(const StageFlagBits stage_) noexcept;
 	[[nodiscard]] bool resolvePushConstants(ref<const PipelineArtifact> artifact_, ref<Vector<vk::PushConstantRange>> ranges_);
+	[[nodiscard]] bool createLayouts(
+		ref<const vk::Device> device_,
+		ref<const vk::PhysicalDeviceLimits> limits_,
+		ref<const PipelineArtifact> artifact_,
+		ref<BindLayout> bindLayout_,
+		ref<Vector<vk::DescriptorSetLayout>> setLayouts_,
+		ref<vk::PipelineLayout> pipeLayout_
+	);
 }
 
 VkPipelineCompiler::VkPipelineCompiler() = default;
@@ -41,7 +50,7 @@ smr<const AccelerationPipeline> VkPipelineCompiler::compile(
 
 	switch (source_->getMetaClass()->typeId().data) {
 		case ::hg::refl::TypeId<VkComputePipeline>().data: {
-			return linkVk(specifications_->getPassSpec<ComputePassSpecification>(), source_.into<VkComputePipeline>());
+			return linkVk(specifications_->getPassSpec<ComputePassSpecification>(), source_.into<VkComputePipeline>(), artifact_, feedback_);
 		}
 		case ::hg::refl::TypeId<VkGraphicsPipeline>().data: {
 			return linkVk(specifications_->getPassSpec<GraphicsPassSpecification>(), source_.into<VkGraphicsPipeline>(), artifact_, feedback_);
@@ -62,8 +71,102 @@ smr<const AccelerationPipeline> VkPipelineCompiler::compile(
 
 smr<VkComputePipeline> VkPipelineCompiler::linkVk(
 	mref<struct ComputePassSpecification> specification_,
-	mref<smr<VkComputePipeline>> pass_
+	mref<smr<VkComputePipeline>> pass_,
+	ref<const PipelineArtifact> artifact_,
+	ptr<CreationFeedback> feedback_
 ) const {
+
+	if (
+		artifact_.stages.size() != 1uLL || artifact_.flags != Vector<StageFlagBits> { StageFlagBits::eCompute }
+		|| artifact_.interfaces.size() != 1uLL || artifact_.kind != PipelineKind::eCompute
+	) {
+		IM_CORE_ERROR("Pipeline artifact is not a compute pipeline.");
+		return nullptr;
+	}
+
+	const auto device = engine::Graphics::get()->getCurrentDevice();
+	const auto& limits = device->vkPhysicalDevice().getProperties().limits;
+
+	auto bindLayout = BindLayout {};
+	auto setLayouts = Vector<vk::DescriptorSetLayout> {};
+	auto pipeLayout = vk::PipelineLayout {};
+
+	/* the layout is sorted and dense: the last set bounds the group count; reserving here keeps the push_back after the handles non-throwing */
+	if (not artifact_.layout.empty()) {
+		pass_->_vkDescLayouts.reserve(artifact_.layout.back().set + 1uLL);
+	}
+
+	if (not createLayouts(device->vkDevice(), limits, artifact_, bindLayout, setLayouts, pipeLayout)) {
+		return nullptr;
+	}
+
+	auto vkModule = createModule(device->vkDevice(), artifact_.stages.front());
+	if (not vkModule) {
+		IM_CORE_ERROR("Vulkan rejected a shader module of the pipeline artifact.");
+		for (const auto setLayout : setLayouts) {
+			device->vkDevice().destroyDescriptorSetLayout(setLayout);
+		}
+		device->vkDevice().destroyPipelineLayout(pipeLayout);
+		return nullptr;
+	}
+
+	auto pipelineFeedback = vk::PipelineCreationFeedback {};
+	auto feedbackInfo = vk::PipelineCreationFeedbackCreateInfo {};
+	feedbackInfo.pPipelineCreationFeedback = &pipelineFeedback;
+	feedbackInfo.pipelineStageCreationFeedbackCount = 0uL;
+
+	auto cpci = vk::ComputePipelineCreateInfo {};
+	cpci.stage = vk::PipelineShaderStageCreateInfo {
+		vk::PipelineShaderStageCreateFlags {}, vk::ShaderStageFlagBits::eCompute, vkModule, "main", nullptr
+	};
+	cpci.layout = pipeLayout;
+	cpci.basePipelineHandle = nullptr;
+	cpci.basePipelineIndex = -1L;
+	cpci.pNext = &feedbackInfo;
+
+	auto pipeline = vk::Pipeline {};
+	auto result = vk::Result::eSuccess;
+	try {
+		const auto created = device->vkDevice().createComputePipeline(vk::PipelineCache { _cache }, cpci);
+		pipeline = created.value;
+		result = created.result;
+	} catch (const vk::SystemError& error) {
+		result = error.code() ? static_cast<vk::Result>(error.code().value()) : vk::Result::eErrorUnknown;
+	}
+
+	if (result != vk::Result::eSuccess) {
+		Logger::error("Failed to build the compute pipeline from the pipeline artifact: {}", static_cast<s32>(result));
+		if (pipeline) {
+			device->vkDevice().destroyPipeline(pipeline);
+		}
+		device->vkDevice().destroyShaderModule(vkModule);
+		for (const auto setLayout : setLayouts) {
+			device->vkDevice().destroyDescriptorSetLayout(setLayout);
+		}
+		device->vkDevice().destroyPipelineLayout(pipeLayout);
+		return nullptr;
+	}
+
+	device->vkDevice().destroyShaderModule(vkModule);
+
+	if (feedback_ != nullptr && (pipelineFeedback.flags & vk::PipelineCreationFeedbackFlagBits::eValid)) {
+		feedback_->valid = true;
+		feedback_->micros = pipelineFeedback.duration / 1000uLL;
+		feedback_->driverCacheHit = static_cast<bool>(
+			pipelineFeedback.flags & vk::PipelineCreationFeedbackFlagBits::eApplicationPipelineCacheHit
+		);
+	}
+
+	pass_->_vkPipeLayout = reinterpret_cast<_::VkComputePipelineLayout>(pipeLayout.operator VkPipelineLayout());
+	pass_->_vkPipe = reinterpret_cast<_::VkComputePipeline>(pipeline.operator VkPipeline());
+
+	for (auto idx = 0uLL; idx < bindLayout.groups.size(); ++idx) {
+		bindLayout.groups[idx].drvAux = setLayouts[idx].operator VkDescriptorSetLayout();
+		pass_->_vkDescLayouts.push_back(reinterpret_cast<_::VkDescriptorSetLayout>(setLayouts[idx].operator VkDescriptorSetLayout()));
+	}
+
+	pass_->setBindingLayout(std::move(bindLayout));
+
 	return std::move(pass_);
 }
 
@@ -103,7 +206,6 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 
 	Vector<vk::PipelineShaderStageCreateInfo> pssci {};
 
-	vk::PipelineLayoutCreateInfo plci {};
 	vk::GraphicsPipelineCreateInfo gpci {};
 
 	/**/
@@ -362,25 +464,7 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 		modules.clear();
 	};
 
-	// shortcut: stored layout/push/interfaces are not checked against the SPIR-V decorations (needs reflection), mismatch is UB in the driver; upgrade with the follow-up reflection check
-	/* the artifact's layout is sorted by (set, binding) and dense (isValidArtifact); it is the single source of the bind layout */
 	auto bindLayout = BindLayout {};
-	for (const auto& entry : artifact_.layout) {
-		if (bindLayout.groups.size() <= entry.set) {
-			bindLayout.groups.resize(entry.set + 1uLL);
-		}
-
-		bindLayout.groups[entry.set].elements.push_back(
-			BindElement { entry.id, entry.type }
-		);
-	}
-
-	bindLayout.constants = artifact_.constants;
-	if (bindLayout.groups.size() > limits.maxBoundDescriptorSets) {
-		IM_CORE_ERROR("Pipeline artifact exceeds the descriptor set limit of the device.");
-		return nullptr;
-	}
-
 	auto bindLayouts = Vector<_::VkDescriptorSetLayout> {};
 	auto setLayouts = Vector<vk::DescriptorSetLayout> {};
 	auto pipeLayout = vk::PipelineLayout {};
@@ -432,41 +516,15 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 
 		/**/
 
-		for (const auto& group : bindLayout.groups) {
-
-			auto vkBindings = Vector<vk::DescriptorSetLayoutBinding> {};
-			for (const auto& element : group.elements) {
-				vkBindings.emplace_back(
-					static_cast<u32>(vkBindings.size()),
-					descriptorTypeOf(element.type),
-					1uL,
-					vk::ShaderStageFlagBits::eAll,
-					nullptr
-				);
-			}
-
-			auto dslci = vk::DescriptorSetLayoutCreateInfo {};
-			dslci.setBindings(vkBindings);
-			const auto vkLayout = device->vkDevice().createDescriptorSetLayout(dslci);
-
-			setLayouts.push_back(vkLayout);
-			bindLayouts.push_back(reinterpret_cast<_::VkDescriptorSetLayout>(vkLayout.operator VkDescriptorSetLayout()));
-		}
-
-		plci.setLayoutCount = static_cast<u32>(setLayouts.size());
-		plci.pSetLayouts = setLayouts.data();
-
-		auto pushConstants = Vector<vk::PushConstantRange> {};
-		if (not resolvePushConstants(artifact_, pushConstants)) {
-			IM_CORE_ERROR("Pipeline artifact has a push constant range without stages.");
-			cleanup();
+		if (not createLayouts(device->vkDevice(), limits, artifact_, bindLayout, setLayouts, pipeLayout)) {
+			destroyModules();
 			return nullptr;
 		}
 
-		plci.pushConstantRangeCount = static_cast<u32>(pushConstants.size());
-		plci.pPushConstantRanges = pushConstants.data();
+		for (const auto setLayout : setLayouts) {
+			bindLayouts.push_back(reinterpret_cast<_::VkDescriptorSetLayout>(setLayout.operator VkDescriptorSetLayout()));
+		}
 
-		pipeLayout = device->vkDevice().createPipelineLayout(plci);
 		gpci.layout = pipeLayout;
 
 		/**/
@@ -642,6 +700,90 @@ namespace {
 			}
 
 			ranges_.emplace_back(vkShaderStages, constant.offset, constant.size);
+		}
+
+		return true;
+	}
+
+	// shortcut: stored layout/push/interfaces are not checked against the SPIR-V decorations (needs reflection), mismatch is UB in the driver; upgrade with the follow-up reflection check
+	/** Fills the bind layout from the artifact and creates the set layouts and the pipeline layout; on false nothing is left alive. */
+	[[nodiscard]] bool createLayouts(
+		ref<const vk::Device> device_,
+		ref<const vk::PhysicalDeviceLimits> limits_,
+		ref<const PipelineArtifact> artifact_,
+		ref<BindLayout> bindLayout_,
+		ref<Vector<vk::DescriptorSetLayout>> setLayouts_,
+		ref<vk::PipelineLayout> pipeLayout_
+	) {
+		/* the artifact's layout is sorted by (set, binding) and dense (isValidArtifact); it is the single source of the bind layout */
+		for (const auto& entry : artifact_.layout) {
+			if (bindLayout_.groups.size() <= entry.set) {
+				bindLayout_.groups.resize(entry.set + 1uLL);
+			}
+
+			bindLayout_.groups[entry.set].elements.push_back(
+				BindElement { entry.id, entry.type }
+			);
+		}
+
+		bindLayout_.constants = artifact_.constants;
+		if (bindLayout_.groups.size() > limits_.maxBoundDescriptorSets) {
+			IM_CORE_ERROR("Pipeline artifact exceeds the descriptor set limit of the device.");
+			return false;
+		}
+
+		/* reserved before the first handle so the push_back below cannot throw bad_alloc past a created layout */
+		setLayouts_.reserve(bindLayout_.groups.size());
+
+		const auto destroyAll = [&]() {
+			for (const auto setLayout : setLayouts_) {
+				device_.destroyDescriptorSetLayout(setLayout);
+			}
+
+			setLayouts_.clear();
+			if (pipeLayout_) {
+				device_.destroyPipelineLayout(pipeLayout_);
+				pipeLayout_ = nullptr;
+			}
+		};
+
+		try {
+			for (const auto& group : bindLayout_.groups) {
+
+				auto vkBindings = Vector<vk::DescriptorSetLayoutBinding> {};
+				for (const auto& element : group.elements) {
+					vkBindings.emplace_back(
+						static_cast<u32>(vkBindings.size()),
+						descriptorTypeOf(element.type),
+						1uL,
+						vk::ShaderStageFlagBits::eAll,
+						nullptr
+					);
+				}
+
+				auto dslci = vk::DescriptorSetLayoutCreateInfo {};
+				dslci.setBindings(vkBindings);
+				setLayouts_.push_back(device_.createDescriptorSetLayout(dslci));
+			}
+
+			auto pushConstants = Vector<vk::PushConstantRange> {};
+			if (not resolvePushConstants(artifact_, pushConstants)) {
+				IM_CORE_ERROR("Pipeline artifact has a push constant range without stages.");
+				destroyAll();
+				return false;
+			}
+
+			auto plci = vk::PipelineLayoutCreateInfo {};
+			plci.setLayoutCount = static_cast<u32>(setLayouts_.size());
+			plci.pSetLayouts = setLayouts_.data();
+			plci.pushConstantRangeCount = static_cast<u32>(pushConstants.size());
+			plci.pPushConstantRanges = pushConstants.data();
+			pipeLayout_ = device_.createPipelineLayout(plci);
+
+		} catch (const vk::SystemError& error) {
+			Logger::error("Failed to create the pipeline layouts of the pipeline artifact: {}", error.what());
+			destroyAll();
+			return false;
 		}
 
 		return true;

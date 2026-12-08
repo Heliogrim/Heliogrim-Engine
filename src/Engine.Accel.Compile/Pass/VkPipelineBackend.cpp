@@ -72,11 +72,16 @@ void VkPipelineBackend::release() {
 smr<const AccelerationPipeline> VkPipelineBackend::create(ref<const BackendRequest> request_) {
 	ensureInit();
 
+	auto spec = makeSpec(request_);
+	if (spec == nullptr) {
+		return nullptr;
+	}
+
 	auto result = _compiler->compile(
 		{
 			.effect = request_.effect,
 			.profile = makeProfile(),
-			.spec = makeSpec(request_),
+			.spec = std::move(spec),
 			.tier = request_.tier
 		},
 		request_.hit,
@@ -90,6 +95,10 @@ smr<const AccelerationPipeline> VkPipelineBackend::create(ref<const BackendReque
 Opt<lang::ir::PipelineKey> VkPipelineBackend::shaderKeyOf(ref<const BackendRequest> request_) {
 	const auto profile = makeProfile();
 	const smr<const EffectSpecification> spec = makeSpec(request_);
+	if (spec == nullptr) {
+		return None;
+	}
+
 	auto pass = VkPassBuilder {}.build(smr<const AccelerationEffect> { request_.effect }, spec, profile);
 	if (pass == nullptr) {
 		return None;
@@ -207,9 +216,20 @@ namespace {
 		return make_smr<EffectProfile>(EffectProfile { ._name = "pipeline-cache" });
 	}
 
+	/** Null for a kind this backend cannot build (mesh, raytracing, work graph reach here from a request). */
 	[[nodiscard]] smr<SimpleEffectSpecification> makeSpec(ref<const BackendRequest> request_) {
+		if (request_.kind != PipelineKind::eCompute && request_.kind != PipelineKind::eGraphics) {
+			return nullptr;
+		}
+
 		auto spec = make_smr<SimpleEffectSpecification>(Vector<smr<const lang::Symbol>> {});
-		spec->setPassSpec(make_uptr<GraphicsPassSpecification>(toVkSpecification(request_.state)));
+		spec->setPipelineKind(request_.kind);
+		if (request_.kind == PipelineKind::eCompute) {
+			spec->setPassSpec(make_uptr<ComputePassSpecification>());
+
+		} else {
+			spec->setPassSpec(make_uptr<GraphicsPassSpecification>(toVkSpecification(request_.state)));
+		}
 		return spec;
 	}
 
