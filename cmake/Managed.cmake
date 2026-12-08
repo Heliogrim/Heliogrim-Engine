@@ -571,12 +571,13 @@ function(CachedFetchContent_Declare content_name)
 
 
 	# Implementation
+	# Every declare passes SYSTEM: consumers see vendor headers as system headers, so vendor warnings stay out of our build.
 	string(TOUPPER "${content_name}" upper_content_name)
 	string(TOLOWER "${content_name}" lower_content_name)
 
 	cmake_parse_arguments(PARSE_ARGV 1 args "" "FETCHCONTENT_SOURCE_DIR_${upper_content_name}" "")
 	if (DEFINED ${args_FETCHCONTENT_SOURCE_DIR_${upper_content_name}})
-		FetchContent_Declare(${content_name} ${ARGN})
+		FetchContent_Declare(${content_name} SYSTEM ${ARGN})
 		return()
 	endif ()
 
@@ -636,7 +637,7 @@ function(CachedFetchContent_Declare content_name)
 			file(REMOVE_RECURSE "${FETCHCONTENT_BASE_DIR}/${lower_content_name}-subbuild")
 		endif ()
 
-		FetchContent_Declare(${content_name} ${INJECT_CMD_EXPORT_SIG} ${rest_command})
+		FetchContent_Declare(${content_name} SYSTEM ${INJECT_CMD_EXPORT_SIG} ${rest_command})
 		return()
 	endif ()
 
@@ -648,13 +649,13 @@ function(CachedFetchContent_Declare content_name)
 
 	if (${verify_signature} STREQUAL ${command_signature})
 		set(FETCHCONTENT_SOURCE_DIR_${upper_content_name} "${args_SOURCE_DIR}" CACHE PATH "" FORCE)
-		FetchContent_Declare(${content_name} ${rest_command})
+		FetchContent_Declare(${content_name} SYSTEM ${rest_command})
 		return()
 	endif ()
 
 	# Fallback to population due to mismatch
 	set(FETCHCONTENT_SOURCE_DIR_${upper_content_name} "" CACHE PATH "" FORCE)
 
-	FetchContent_Declare(${content_name} ${INJECT_CMD_EXPORT_SIG} ${rest_command})
+	FetchContent_Declare(${content_name} SYSTEM ${INJECT_CMD_EXPORT_SIG} ${rest_command})
 
 endfunction()
