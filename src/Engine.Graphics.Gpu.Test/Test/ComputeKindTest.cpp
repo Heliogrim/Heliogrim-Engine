@@ -90,6 +90,95 @@ namespace hg::test::gpu {
 				builder_.slot(slot("lighting")).contributes(dst);
 			}
 		};
+
+		/** Pass A writes `(3, 1, 1)` into the transient `args`; pass B dispatches indirect from it and marks each group. */
+		inline constexpr static StringView indirectProducerSource =
+			"@output (mode = bind, id = \"args\", class = storage, access = write) block args { u32[] values; };\n"
+			"@compute (local_size = [1, 1, 1])\n"
+			"fn main() {\n"
+			"\targs.values[0] = 3u;\n"
+			"\targs.values[1] = 1u;\n"
+			"\targs.values[2] = 1u;\n"
+			"}\n";
+
+		inline constexpr static StringView indirectConsumerSource =
+			"@output (mode = bind, id = \"marks\", class = storage, access = write) block marks { u32[] values; };\n"
+			"@compute (local_size = [4, 1, 1])\n"
+			"fn main() {\n"
+			"\tif (local_invocation_id.x == 0u) { marks.values[workgroup_id.x] = workgroup_id.x + 1u; }\n"
+			"}\n";
+
+		class IndirectChainBlock final :
+			public EffectBlock {
+		public:
+			IndirectChainBlock(EffectRef producer_, EffectRef consumer_) :
+				producer(std::move(producer_)),
+				consumer(std::move(consumer_)) {}
+
+		public:
+			EffectRef producer;
+			EffectRef consumer;
+
+		public:
+			[[nodiscard]] StringView name() const noexcept override {
+				return "indirect-chain";
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				builder_.provides(feature("sceneView"));
+				const auto size = [](const u64 bytes_) {
+					return SizeRule {
+						.mode = SizeRule::Mode::eFixed, .bytes = bytes_, .stride = 0uLL, .countName = {}, .capacity = 0uLL, .growth = 1.F
+					};
+				};
+				constexpr auto argsBytes = 12uLL;
+				constexpr auto marksBytes = 32uLL;
+				const auto args = builder_.resource("args", BufferDesc { .size = size(argsBytes) }, Lifetime::eTransient);
+				const auto marks = builder_.import("marks", BufferDesc { .size = size(marksBytes) }, RestingState { vk::ImageLayout::eUndefined, Access::eStorageWrite });
+				builder_.pass(
+					          "produce", [args] {
+						          return makeBody<LambdaBody>(
+							          [=](ref<PassContext> c_) {
+								          const auto pipeline = c_.pipeline();
+								          if (pipeline == nullptr) {
+									          return;
+								          }
+
+								          auto& cmd = c_.commands();
+								          cmd.bindPipeline(pipeline);
+								          cmd.bindBuffer(StringView { "args" }, args, 0uLL, argsBytes);
+								          cmd.dispatch(1uL, 1uL, 1uL);
+							          }
+						          );
+					          }
+				          )
+				        .effect(producer)
+				        .kind(PassKind::eCompute)
+				        .writes(args, Access::eStorageWrite);
+				builder_.pass(
+					          "consume", [args, marks] {
+						          return makeBody<LambdaBody>(
+							          [=](ref<PassContext> c_) {
+								          const auto pipeline = c_.pipeline();
+								          if (pipeline == nullptr) {
+									          return;
+								          }
+
+								          auto& cmd = c_.commands();
+								          cmd.bindPipeline(pipeline);
+								          cmd.bindBuffer(StringView { "marks" }, marks, 0uLL, marksBytes);
+								          cmd.dispatchIndirect(c_.buffer(args).buffer, 0uLL);
+							          }
+						          );
+					          }
+				          )
+				        .effect(consumer)
+				        .kind(PassKind::eCompute)
+				        .reads(args, Access::eIndirectRead)
+				        .writes(marks, Access::eStorageWrite);
+				builder_.slot(slot("lighting")).contributes(marks);
+			}
+		};
 	}
 
 	class ComputeKindGpu :
@@ -187,6 +276,30 @@ namespace hg::test::gpu {
 		check();
 		EXPECT_EQ(cache->counters().fullCompiles, compiles);
 		EXPECT_EQ(cache->counters().driverCreates, creates);
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	TEST_F(ComputeKindGpu, IndirectChainRunsThreeGroups) {
+		const auto producer = makeComputeEffect("indirect-produce", indirectProducerSource);
+		const auto consumer = makeComputeEffect("indirect-consume", indirectConsumerSource);
+		ASSERT_NE(producer, nullptr);
+		ASSERT_NE(consumer, nullptr);
+		ASSERT_TRUE(registry.add(make_uptr<IndirectChainBlock>(producer, consumer)).has_value());
+
+		HostBuffer marks { device(), 32uLL, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+		std::ranges::fill(marks.words(), 0uL);
+
+		ImportMap imports {};
+		imports.emplace("marks", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { marks.buffer.buffer }, .size = 32uLL }, 1uLL });
+
+		GraphRenderer renderer { makeSceneShape(), registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+		ASSERT_TRUE(pump(renderer, 0uLL, imports));
+		device()->vkDevice().waitIdle();
+		const std::array<u32, 8> expected { 1uL, 2uL, 3uL, 0uL, 0uL, 0uL, 0uL, 0uL };
+		for (u32 i = 0; i < 8uL; ++i) {
+			EXPECT_EQ(marks.words()[i], expected[i]) << "word " << i;
+		}
+
 		EXPECT_TRUE(validation().messages().empty());
 	}
 }
