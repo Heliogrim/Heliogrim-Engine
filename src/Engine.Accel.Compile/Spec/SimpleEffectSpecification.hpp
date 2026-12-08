@@ -36,6 +36,14 @@ namespace hg::engine::accel {
 		void setStageContract(mref<lang::ir::StageContract> contract_);
 
 	private:
+		PipelineKind _kind = PipelineKind::eGraphics;
+
+	public:
+		[[nodiscard]] PipelineKind pipelineKind() const noexcept override;
+
+		void setPipelineKind(const PipelineKind kind_) noexcept;
+
+	private:
 		uptr<ComputePassSpecification> _cps;
 		uptr<GraphicsPassSpecification> _gps;
 		uptr<MeshPassSpecification> _mps;
