@@ -1,19 +1,13 @@
 #pragma once
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Accel.Effect;
 import Engine.Accel.Lang;
 import Engine.Accel.Pipeline;
 import Engine.Common;
 #endif
 
 namespace hg::engine::accel {
-	enum class PipelineKind : u8 {
-		eGraphics,
-		eCompute,
-		eMesh,
-		eRaytracing
-	};
-
 	/**
 	 * @details What a pipeline is keyed by: the shader content key plus the pass's fixed state.
 	 */
