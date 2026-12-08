@@ -94,7 +94,9 @@ namespace {
 				{}, { {}, vk::PipelineShaderStageCreateInfo { {}, vk::ShaderStageFlagBits::eCompute, module, "main" }, layout }
 			).value;
 
-			compute = make_smr<engine::accel::VkComputePipeline>(smr<const engine::accel::AccelerationEffect> {});
+			compute = make_smr<engine::accel::VkComputePipeline>(
+				smr<const engine::accel::AccelerationEffect> {}, nullptr /* the rig owns and destroys the handles */
+			);
 			compute->_vkPipeLayout = reinterpret_cast<decltype(compute->_vkPipeLayout)>(static_cast<VkPipelineLayout>(layout));
 			compute->_vkPipe = reinterpret_cast<decltype(compute->_vkPipe)>(static_cast<VkPipeline>(pipeline));
 		}
