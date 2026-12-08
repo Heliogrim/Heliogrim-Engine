@@ -22,6 +22,7 @@ namespace hg::engine::accel {
 	struct BackendRequest {
 		smr<const AccelerationEffect> effect;
 		ref<const FixedState> state;
+		PipelineKind kind = PipelineKind::eGraphics;
 		lang::ir::Tier tier = lang::ir::Tier::eBuild;
 		/** T1a hit to build from (a backend that cannot use it compiles in full); never owned */
 		ptr<const PipelineArtifact> hit = nullptr;

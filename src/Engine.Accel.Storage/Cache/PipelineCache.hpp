@@ -35,12 +35,14 @@ namespace hg::engine::accel {
 	private:
 		struct Entry;
 
-		/** Identity of a request before the shader key is known: effect and fixed state. */
+		/** Identity of a request before the shader key is known: effect, fixed state and kind. */
 		struct PreKey {
 			smr<const AccelerationEffect> effect;
 			FixedState state;
+			/** A wrong kind must only fail its own entry. */
+			PipelineKind kind = PipelineKind::eGraphics;
 			[[nodiscard]] bool operator==(ref<const PreKey> other_) const noexcept {
-				return effect.get() == other_.effect.get() && state == other_.state;
+				return effect.get() == other_.effect.get() && state == other_.state && kind == other_.kind;
 			}
 		};
 

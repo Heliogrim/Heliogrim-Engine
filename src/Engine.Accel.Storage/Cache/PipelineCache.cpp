@@ -47,6 +47,7 @@ struct PipelineCache::Entry {
 size_t PipelineCache::PreKeyHash::operator()(ref<const PreKey> key_) const noexcept {
 	size_t seed = std::hash<const void*> {}(key_.effect.get());
 	hash::hashCombine(seed, hashOf(key_.state));
+	hash::hashCombine(seed, static_cast<size_t>(key_.kind));
 	return seed;
 }
 
@@ -83,9 +84,10 @@ PipelineCache::Handle PipelineCache::request(ref<const PassPipelineDesc> desc_, 
 
 	// Features reach the pipeline only through the shader key (toggles and outputs), so they are not keyed twice.
 	// shortcut: copies and hashes the request before the hit test and takes the spin lock per hop, intern the pre key when request cost shows in frame profiles
-	const auto pre = PreKey { .effect = desc_.effect, .state = desc_.state };
+	const auto pre = PreKey { .effect = desc_.effect, .state = desc_.state, .kind = desc_.kind };
 	auto result = Handle {};
 	auto deferred = ptr<Entry> { nullptr };
+	auto workGraph = bool { false };
 
 	/* all three need `_lock` */
 	const auto lookup = [&](const ptr<const PipelineStateKey> key_) -> bool {
@@ -132,14 +134,24 @@ PipelineCache::Handle PipelineCache::request(ref<const PassPipelineDesc> desc_, 
 			return result;
 		}
 
-		if (urgency_ == Urgency::eVisible) {
+		if (desc_.kind == PipelineKind::eWorkGraph) {
+			++_counters.failures;
+			result = Handle { makeEntry(PipelineStateKey { .kind = desc_.kind, .state = desc_.state }, eFailed).index };
+			workGraph = true;
+
+		} else if (urgency_ == Urgency::eVisible) {
 			// keyed by its own task: the pass build behind `shaderKeyOf` must not run on the frame lane
-			auto& entry = makeEntry(PipelineStateKey { .kind = PipelineKind::eGraphics, .state = desc_.state }, eQueued);
+			auto& entry = makeEntry(PipelineStateKey { .kind = desc_.kind, .state = desc_.state }, eQueued);
 			entry.keyed = false;
 			_pendingVisible.push_back(entry.index);
 			result = Handle { entry.index };
 			deferred = takeNextLocked();
 		}
+	}
+
+	if (workGraph) {
+		Logger::error("Pipeline kind work graph has no creation path; effect '{}' is not retried.", desc_.effect->getName());
+		return result;
 	}
 
 	if (urgency_ == Urgency::eVisible) {
@@ -150,7 +162,7 @@ PipelineCache::Handle PipelineCache::request(ref<const PassPipelineDesc> desc_, 
 		return result;
 	}
 
-	auto shaders = _backend.shaderKeyOf(BackendRequest { .effect = desc_.effect, .state = desc_.state });
+	auto shaders = _backend.shaderKeyOf(BackendRequest { .effect = desc_.effect, .state = desc_.state, .kind = desc_.kind });
 	if (not shaders.has_value()) {
 		{
 			auto guard = concurrent::SpinLock { _lock };
@@ -168,7 +180,7 @@ PipelineCache::Handle PipelineCache::request(ref<const PassPipelineDesc> desc_, 
 
 	PipelineStateKey key {
 		.shaders = std::move(shaders).value(),
-		.kind = PipelineKind::eGraphics,
+		.kind = desc_.kind,
 		.state = desc_.state
 	};
 
@@ -399,7 +411,7 @@ void PipelineCache::run(ref<Entry> entry_) {
 				}
 			} creating { _creating };
 			created = _backend.create(
-				BackendRequest { .effect = entry_.effect, .state = entry_.key.state, .hit = hit, .capture = std::addressof(capture), .feedback = std::addressof(feedback) }
+				BackendRequest { .effect = entry_.effect, .state = entry_.key.state, .kind = entry_.key.kind, .hit = hit, .capture = std::addressof(capture), .feedback = std::addressof(feedback) }
 			);
 			createMicros = microsSince(began);
 			// the driver's own measure excludes our wall-clock overhead (shader modules, layouts)
@@ -498,7 +510,7 @@ void PipelineCache::run(ref<Entry> entry_) {
 }
 
 bool PipelineCache::key(ref<Entry> entry_, ref<Vector<Promise<Result>>> waiters_) {
-	auto shaders = _backend.shaderKeyOf(BackendRequest { .effect = entry_.effect, .state = entry_.key.state });
+	auto shaders = _backend.shaderKeyOf(BackendRequest { .effect = entry_.effect, .state = entry_.key.state, .kind = entry_.key.kind });
 	if (not shaders.has_value()) {
 		{
 			auto guard = concurrent::SpinLock { _lock };

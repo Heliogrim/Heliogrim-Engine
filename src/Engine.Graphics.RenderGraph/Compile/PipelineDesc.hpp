@@ -28,5 +28,10 @@ namespace hg::engine::render::graph {
 
 		/** None for engine passes (Q13.3). */
 		Opt<PipelineHandle> fallback = None;
+
+		/** derived, never authored */
+		accel::PipelineKind kind = accel::PipelineKind::eGraphics;
+		/** seam: None until W16.1 */
+		Opt<accel::MaterialFunctionSetRef> material = None;
 	};
 }

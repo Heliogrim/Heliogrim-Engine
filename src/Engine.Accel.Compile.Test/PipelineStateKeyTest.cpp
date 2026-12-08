@@ -131,6 +131,12 @@ namespace AccelCompile {
 		EXPECT_NE(bytesOf(sampleKey()), bytesOf(other));
 	}
 
+	TEST(PipelineStateKey, KindChangesBytes) {
+		auto other = sampleKey();
+		other.kind = PipelineKind::eCompute;
+		EXPECT_NE(bytesOf(sampleKey()), bytesOf(other));
+	}
+
 	TEST(PipelineStateKey, SamplesChangeBytes) {
 		auto other = sampleKey();
 		other.state.samples = 4u;
