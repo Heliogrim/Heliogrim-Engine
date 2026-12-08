@@ -311,6 +311,8 @@ namespace {
 			writeLe(out_, flag);
 		}
 
+		writeLe(out_, artifact_.kind);
+
 		writeLe(out_, static_cast<u32>(artifact_.layout.size()));
 		for (const auto& entry : artifact_.layout) {
 			writeString(out_, entry.id);
@@ -499,6 +501,10 @@ namespace {
 		}
 
 		if (out_.flags.size() != out_.stages.size()) {
+			return false;
+		}
+
+		if (not in.read(out_.kind) || out_.kind > PipelineKind::eWorkGraph) {
 			return false;
 		}
 

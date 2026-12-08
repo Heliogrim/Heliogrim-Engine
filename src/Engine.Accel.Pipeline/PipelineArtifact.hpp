@@ -102,6 +102,7 @@ namespace hg::engine::accel {
 		VertexInputRecord vertexInput;
 		/* sorted by id, constantId == index */
 		Vector<SpecConstantRecord> specConstants;
+		PipelineKind kind = PipelineKind::eGraphics;
 	};
 
 	/** Cross-record rules of the loader: what a backend may rely on when it builds from the artifact. */

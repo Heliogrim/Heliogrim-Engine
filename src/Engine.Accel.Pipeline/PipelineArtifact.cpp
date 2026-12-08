@@ -25,6 +25,16 @@ bool hg::engine::accel::isValidArtifact(ref<const PipelineArtifact> in_) {
 		flagUnion |= static_cast<u8>(flag);
 	}
 
+	/* Plan 1 knows graphics and compute; compute is exactly one compute stage and has no vertex input */
+	if (in_.kind == PipelineKind::eCompute) {
+		if (flagUnion != static_cast<u8>(StageFlagBits::eCompute) || in_.vertexInput.stride != 0uL || not in_.vertexInput.attributes.empty()) {
+			return false;
+		}
+
+	} else if (in_.kind != PipelineKind::eGraphics || (flagUnion & static_cast<u8>(StageFlagBits::eCompute)) != 0) {
+		return false;
+	}
+
 	for (const auto& words : in_.stages) {
 		if (words.size() < 5uz || words.front() != spirvMagic) {
 			return false;

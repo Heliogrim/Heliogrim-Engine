@@ -550,6 +550,43 @@ namespace AccelCompile {
 		EXPECT_EQ(a->get(), b->get());
 	}
 
+	TEST(StageIrTest, ComputeEffectComposesToAComputeArtifact) {
+		auto cache = VariantCache {};
+		const auto stage = intermediateOf(
+			"@input (mode = bind, id = \"src\", class = storage, access = read) block src { u32[] values; };\n"
+			"@output (mode = bind, id = \"dst\", class = storage, access = write) block dst { u32[] values; };\n"
+			"@input (mode = bind, id = \"count\", class = push) block count { u32 n; };\n"
+			"@compute (local_size = [64, 1, 1])\n"
+			"fn main() {\n"
+			"\tlet i = global_invocation_id.x;\n"
+			"\tif (i < count.n) { dst.values[i] = src.values[i] * 3u + i; }\n"
+			"}\n",
+			EntryKind::eCompute
+		);
+		const auto profile = EffectProfile {};
+		const auto spec = TestSpecification { {} };
+
+		smr<const ResolvedPipeline> pipeline {};
+		const auto derivat = composeStageIr(stage, profile, spec, StageFlagBits::eCompute, cache, &pipeline);
+		ASSERT_TRUE(derivat.has_value()) << derivat.error().front().message();
+
+		ASSERT_NE(pipeline, nullptr);
+		const std::array<StageFlagBits, 1> computeFlags { StageFlagBits::eCompute };
+		const auto artifact = artifactOf(*pipeline, computeFlags);
+		ASSERT_TRUE(artifact.has_value());
+		EXPECT_EQ(artifact->kind, PipelineKind::eCompute);
+
+		const auto dst = std::ranges::find_if(artifact->layout, [](const auto& entry_) { return entry_.id == "dst"; });
+		ASSERT_NE(dst, artifact->layout.end());
+		EXPECT_EQ(dst->type, BindType::eStorageBuffer);
+
+		ASSERT_EQ(artifact->interfaces.size(), 1uz);
+		const auto out = std::ranges::find_if(artifact->interfaces.front().entries, [](const auto& entry_) { return entry_.id == "dst"; });
+		ASSERT_NE(out, artifact->interfaces.front().entries.end());
+		EXPECT_FALSE(out->input);
+		EXPECT_TRUE(isValidArtifact(*artifact));
+	}
+
 	TEST(StageIrTest, DifferentIdsInStagesGetDistinctSlots) {
 		auto cache = VariantCache {};
 		auto layouts = PipelineLayoutCache {};
