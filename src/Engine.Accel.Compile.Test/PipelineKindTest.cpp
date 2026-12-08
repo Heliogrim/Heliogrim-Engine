@@ -4,6 +4,7 @@
 
 import Engine.Accel.Effect;
 import Engine.Common;
+import std;
 
 using namespace hg::engine::accel;
 using namespace hg;

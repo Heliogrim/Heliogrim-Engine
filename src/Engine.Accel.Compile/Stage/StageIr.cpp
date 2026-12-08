@@ -391,6 +391,8 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 		artifact.interfaces.push_back(pipeline_.lowered[idx].interface);
 	}
 
+	artifact.kind = flags_.size() == 1uz && flags_.front() == StageFlagBits::eCompute ? PipelineKind::eCompute : PipelineKind::eGraphics;
+
 	/* every distinct slot of the pipeline, in (set, binding) order */
 	Vector<const SlotAssignment*> slots {};
 	for (const auto& layout : pipeline_.layouts) {

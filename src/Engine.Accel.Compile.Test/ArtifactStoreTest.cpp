@@ -73,6 +73,24 @@ namespace AccelCompile {
 			return artifact;
 		}
 
+		/* one compute stage; `seed_` is the second word */
+		[[nodiscard]] PipelineArtifact computeArtifactOf(const u32 seed_) {
+			auto artifact = PipelineArtifact {};
+			/* one OpEntryPoint with execution model 5 (GLCompute) */
+			artifact.stages.push_back({ spirvMagic, seed_, 3uL, 0uL, 0uL, (4uL << 16uL) | 15uL, 5uL, 1uL, 0uL });
+			artifact.flags = { StageFlagBits::eCompute };
+			artifact.layout.push_back({ "src", 0uL, 0uL, BindType::eStorageBuffer });
+			artifact.layout.push_back({ "dst", 0uL, 1uL, BindType::eStorageBuffer });
+
+			auto compute = InterfaceDesc {};
+			compute.stage = EntryKind::eCompute;
+			compute.entries.push_back(bindEntry("src", BindClass::eStorageBuffer, true));
+			compute.entries.push_back(bindEntry("dst", BindClass::eStorageBuffer, false));
+			artifact.interfaces.push_back(std::move(compute));
+			artifact.kind = PipelineKind::eCompute;
+			return artifact;
+		}
+
 		[[nodiscard]] Vector<u8> emptyFile() {
 			return ArtifactStore {}.serialize();
 		}
@@ -233,6 +251,78 @@ namespace AccelCompile {
 		EXPECT_EQ(found->constants.front().size, 16uL);
 		EXPECT_EQ(found->interfaces, artifactOf(2uL).interfaces);
 		EXPECT_EQ(loaded.find(keyOf(30uLL)), nullptr);
+	}
+
+	TEST(ArtifactStore, ComputeRoundTrip) {
+		auto store = ArtifactStore {};
+		store.insert(keyOf(10uLL), computeArtifactOf(1uL));
+		const auto loaded = ArtifactStore::load(store.serialize(), currentFingerprint());
+		const auto found = loaded.find(keyOf(10uLL));
+		ASSERT_NE(found, nullptr);
+		EXPECT_EQ(found->kind, PipelineKind::eCompute);
+		EXPECT_EQ(found->flags, Vector<StageFlagBits> { StageFlagBits::eCompute });
+		EXPECT_EQ(found->stages, computeArtifactOf(1uL).stages);
+	}
+
+	TEST(ArtifactStore, ComputeWithTwoStagesRejected) {
+		auto artifact = computeArtifactOf(1uL);
+		ASSERT_TRUE(isValidArtifact(artifact));
+		/* distinct flags, so only the kind rule can reject it */
+		artifact.stages.push_back({ spirvMagic, 1uL, 3uL, 0uL, 0uL, (4uL << 16uL) | 15uL, 0uL, 1uL, 0uL });
+		artifact.flags.push_back(StageFlagBits::eVertex);
+		auto vertex = InterfaceDesc {};
+		vertex.stage = EntryKind::eVertex;
+		artifact.interfaces.push_back(std::move(vertex));
+		EXPECT_FALSE(isValidArtifact(artifact));
+
+		auto store = ArtifactStore {};
+		store.insert(keyOf(10uLL), std::move(artifact));
+		EXPECT_EQ(ArtifactStore::load(store.serialize(), currentFingerprint()).size(), 0uz);
+	}
+
+	TEST(ArtifactStore, ComputeWithVertexInputRejected) {
+		auto strided = computeArtifactOf(1uL);
+		EXPECT_TRUE(isValidArtifact(strided));
+		strided.vertexInput.stride = 16uL;
+		EXPECT_FALSE(isValidArtifact(strided));
+
+		auto attributed = computeArtifactOf(1uL);
+		attributed.vertexInput.attributes.push_back({ "position", 0uL, 4uL, 109uL });
+		EXPECT_FALSE(isValidArtifact(attributed));
+	}
+
+	TEST(ArtifactStore, KindDisagreeingWithFlagsRejected) {
+		auto graphics = artifactOf(1uL);
+		EXPECT_TRUE(isValidArtifact(graphics));
+		graphics.kind = PipelineKind::eCompute;
+		EXPECT_FALSE(isValidArtifact(graphics));
+
+		auto compute = computeArtifactOf(1uL);
+		EXPECT_TRUE(isValidArtifact(compute));
+		compute.kind = PipelineKind::eGraphics;
+		EXPECT_FALSE(isValidArtifact(compute));
+		compute.kind = PipelineKind::eWorkGraph;
+		EXPECT_FALSE(isValidArtifact(compute));
+
+		for (const auto kind : { PipelineKind::eMesh, PipelineKind::eRaytracing }) {
+			auto other = artifactOf(1uL);
+			other.kind = kind;
+			EXPECT_FALSE(isValidArtifact(other));
+		}
+	}
+
+	TEST(ArtifactStore, FormatVersion5Rejected) {
+		auto bytes = fileOf(std::array<u32, 2> { 10uL, 20uL });
+		/* the version is the u32 right after the magic; one below the current format */
+		const u32 stale = cacheFormatVersion - 1uL;
+		std::memcpy(bytes.data() + 4uz, &stale, sizeof(stale));
+		EXPECT_EQ(ArtifactStore::load(bytes, currentFingerprint()).size(), 0uz);
+	}
+
+	TEST(ArtifactStore, OutOfRangeKindRejected) {
+		auto artifact = artifactOf(2uL);
+		artifact.kind = static_cast<PipelineKind>(0xFFuL);
+		expectMiddleRejected(payloadOf(artifact));
 	}
 
 	TEST(ArtifactStore, EmptyAndTruncatedLoadEmpty) {
