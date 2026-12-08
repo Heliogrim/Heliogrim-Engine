@@ -116,6 +116,12 @@ math::uivec3 PassContext::extent(const ResourceHandle handle_) const {
 	return resolve(std::get<ImageDesc>(desc).extent, _state.target());
 }
 
+DeviceResource PassContext::buffer(const ResourceHandle handle_) const {
+	const auto found = _state.resource(handle_);
+	::hg::assertrt(found.has_value() && found->buffer);
+	return *found;
+}
+
 u64 PassContext::frame() const noexcept {
 	return _frame;
 }

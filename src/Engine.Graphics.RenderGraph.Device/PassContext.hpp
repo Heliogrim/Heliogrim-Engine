@@ -84,6 +84,9 @@ namespace hg::engine::render::graph {
 		/** The resolved extent of the image `handle_` for the frame's target. */
 		[[nodiscard]] math::uivec3 extent(const ResourceHandle handle_) const;
 
+		/** The device buffer and size of a resource in the frame's resource map (pass declaration is not checked), for `dispatchIndirect`. */
+		[[nodiscard]] DeviceResource buffer(const ResourceHandle handle_) const;
+
 		[[nodiscard]] u64 frame() const noexcept;
 	};
 }
