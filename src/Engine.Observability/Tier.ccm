@@ -1,0 +1,17 @@
+module;
+export module Engine.Observability:Tier;
+
+import Engine.Common;
+
+export namespace hg::engine::obs {
+	enum class TraceTier : u8 {
+		eCoarse,
+		eLabeled,
+		eFull
+	};
+
+	/**
+	 * Set by `HELIOGRIM_TRACE_TIER` (0 Coarse, 1 Labeled, 2 Full).
+	 */
+	inline constexpr TraceTier traceTier = static_cast<TraceTier>(HELIOGRIM_TRACE_TIER);
+}
