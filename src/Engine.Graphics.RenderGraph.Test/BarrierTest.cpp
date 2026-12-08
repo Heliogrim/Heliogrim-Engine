@@ -112,21 +112,117 @@ namespace RenderGraph {
 		EXPECT_EQ(imagesOf(barriers.beforePass[2], b).size(), 1uz);
 	}
 
-	TEST(Barrier, IndirectArgsBarrierUsesDrawIndirectStage) {
+	struct BufferHandoff {
+		PassKind writerKind;
+		Access writerAccess;
+		PassKind readerKind;
+		Access readerAccess;
+		vk::PipelineStageFlagBits2 srcStage;
+		vk::AccessFlags2 srcAccess;
+		vk::PipelineStageFlagBits2 dstStage;
+		vk::AccessFlags2 dstAccess;
+	};
+
+	class BarrierBufferHandoff :
+		public ::testing::TestWithParam<BufferHandoff> {};
+
+	TEST_P(BarrierBufferHandoff, TwoPassBufferBarrierIsExact) {
+		const auto& p = GetParam();
 		auto decl = Declaration {};
 		auto builder = BlockBuilder { decl };
-		const auto args = builder.resource("args", BufferDesc { .size = fixed() }, Lifetime::eTransient);
-		builder.pass<NoBody>("cull").kind(PassKind::eCompute).writes(args, Access::eStorageWrite);
-		builder.pass<NoBody>("draw").kind(PassKind::eGraphics).reads(args, Access::eIndirectRead);
+		const auto buf = builder.resource("buf", BufferDesc { .size = fixed() }, Lifetime::eTransient);
+		builder.pass<NoBody>("first").kind(p.writerKind).writes(buf, p.writerAccess);
+		builder.pass<NoBody>("second").kind(p.readerKind).reads(buf, p.readerAccess);
 		const auto graph = graphOf(decl);
 		const auto barriers = deriveBarriers(order(graph), graph);
 
 		ASSERT_EQ(barriers.beforePass.size(), 2uz);
 		ASSERT_EQ(barriers.beforePass[1].buffers.size(), 1uz);
 		const auto& barrier = barriers.beforePass[1].buffers.front();
-		EXPECT_EQ(barrier.srcStage, vk::PipelineStageFlagBits2::eComputeShader);
-		EXPECT_EQ(barrier.dstStage, vk::PipelineStageFlagBits2::eDrawIndirect);
-		EXPECT_EQ(barrier.dstAccess, vk::AccessFlagBits2::eIndirectCommandRead);
+		EXPECT_EQ(barrier.srcStage, p.srcStage);
+		EXPECT_EQ(barrier.srcAccess, p.srcAccess);
+		EXPECT_EQ(barrier.dstStage, p.dstStage);
+		EXPECT_EQ(barrier.dstAccess, p.dstAccess);
+	}
+
+	INSTANTIATE_TEST_SUITE_P(
+		Barrier,
+		BarrierBufferHandoff,
+		::testing::Values(
+			// compute write -> indirect read
+			BufferHandoff {
+				PassKind::eCompute, Access::eStorageWrite, PassKind::eGraphics, Access::eIndirectRead,
+				vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite,
+				vk::PipelineStageFlagBits2::eDrawIndirect, vk::AccessFlagBits2::eIndirectCommandRead
+			},
+			// transfer write -> compute read
+			BufferHandoff {
+				PassKind::eTransfer, Access::eTransferDst, PassKind::eCompute, Access::eStorageRead,
+				vk::PipelineStageFlagBits2::eTransfer, vk::AccessFlagBits2::eTransferWrite,
+				vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderStorageRead
+			},
+			// compute write -> transfer read
+			BufferHandoff {
+				PassKind::eCompute, Access::eStorageWrite, PassKind::eTransfer, Access::eTransferSrc,
+				vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite,
+				vk::PipelineStageFlagBits2::eTransfer, vk::AccessFlagBits2::eTransferRead
+			}
+		)
+	);
+
+	TEST(Barrier, ComputeRepeatOverBufferPingPongGetsBarriersPerRound) {
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
+		auto written = std::array<ResourceHandle, 4> {};
+		builder.repeat(
+			4,
+			[&](ref<GroupBuilder> group_, const u32 i_) {
+				const auto pp = group_.pingPong("chain", BufferDesc { .size = fixed() });
+				if (i_ == 0u) {
+					group_.pass<NoBody>("seed").kind(PassKind::eCompute).writes(pp.read, Access::eStorageWrite);
+				}
+
+				group_.pass<NoBody>("round").kind(PassKind::eCompute).reads(pp.read, Access::eStorageRead).writes(pp.write, Access::eStorageWrite);
+				written[i_] = pp.write;
+			}
+		);
+		const auto graph = graphOf(decl);
+		const auto barriers = deriveBarriers(order(graph), graph);
+
+		ASSERT_EQ(barriers.beforePass.size(), 5uz);
+		const auto on = [&](const auto& set_, const ResourceHandle handle_) {
+			return std::ranges::find_if(set_.buffers, [&](const auto& b_) { return b_.view.handle == handle_; });
+		};
+
+		// Seed (writes handles[1]) -> round 0 (reads it).
+		{
+			const auto& set = barriers.beforePass[1];
+			ASSERT_EQ(set.buffers.size(), 2uz); // RAW on the seeded buffer plus first use of the round's own target.
+			const auto found = on(set, written[1]);
+			ASSERT_NE(found, set.buffers.end());
+			EXPECT_EQ(found->srcStage, vk::PipelineStageFlagBits2::eComputeShader);
+			EXPECT_EQ(found->dstStage, vk::PipelineStageFlagBits2::eComputeShader);
+			EXPECT_TRUE(has(found->srcAccess, vk::AccessFlagBits2::eShaderStorageWrite));
+			EXPECT_TRUE(has(found->dstAccess, vk::AccessFlagBits2::eShaderStorageRead));
+		}
+
+		for (auto r = 1uz; r < 4uz; ++r) {
+			const auto& set = barriers.beforePass[r + 1uz];
+			// Read-after-write on the buffer round `r - 1` wrote, write-after-read on the one it read.
+			ASSERT_EQ(set.buffers.size(), 2uz) << "round " << r;
+			const auto raw = on(set, written[r - 1uz]);
+			ASSERT_NE(raw, set.buffers.end()) << "round " << r;
+			EXPECT_EQ(raw->srcStage, vk::PipelineStageFlagBits2::eComputeShader);
+			EXPECT_EQ(raw->dstStage, vk::PipelineStageFlagBits2::eComputeShader);
+			EXPECT_TRUE(has(raw->srcAccess, vk::AccessFlagBits2::eShaderStorageWrite));
+			EXPECT_TRUE(has(raw->dstAccess, vk::AccessFlagBits2::eShaderStorageRead));
+
+			const auto war = on(set, written[r]);
+			ASSERT_NE(war, set.buffers.end()) << "round " << r;
+			EXPECT_EQ(war->srcStage, vk::PipelineStageFlagBits2::eComputeShader);
+			EXPECT_EQ(war->dstStage, vk::PipelineStageFlagBits2::eComputeShader);
+			EXPECT_TRUE(has(war->dstAccess, vk::AccessFlagBits2::eShaderStorageWrite));
+		}
 	}
 
 	TEST(Barrier, StorageAtomicIsReadWrite) {
