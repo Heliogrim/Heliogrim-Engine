@@ -7,9 +7,19 @@ import Engine.Diagnostics;
 
 import :Clock;
 import :Record;
+import :Tier;
 import :TraceRing;
 
 export namespace hg::engine::obs {
+	struct CaptureOptions {
+		/**
+		 * 0 keeps the span gate open for the whole capture. N > 0 keeps it closed except for the frames where
+		 * `markFrame`'s index is a multiple of N (one frame in N); the default is the tier's (Labeled 60, others 0).
+		 * Runtime option, so the sampling logic is the same in every tier.
+		 */
+		u32 sampleEveryFrames = traceTier == TraceTier::eLabeled ? 60u : 0u;
+	};
+
 	/**
 	 * Allocates `workers_` + 64 rings and resets thread-to-ring binding. A thread claims a ring slot on its first record and returns it when it exits, so short-lived threads do not exhaust the slots.
 	 * Ring storage is allocated once per process and never freed: clearing the scheduler hook does not wait for
@@ -17,7 +27,7 @@ export namespace hg::engine::obs {
 	 * it is large enough; `ringRecords_` is rounded up to a power of two and only ever grows. It must not run during a capture or while threads
 	 * that recorded in an earlier run are alive.
 	 */
-	void initObservability(u32 workers_, u32 ringRecords_ = 16384u);
+	void initObservability(const u32 workers_, const u32 ringRecords_ = 16384u);
 
 	/**
 	 * Marks the rings uninitialised again (storage is kept); `startCapture` then returns OBS0001.
@@ -34,7 +44,7 @@ export namespace hg::engine::obs {
 	 * Begin, spans open at stop have a Begin without an End, and Resume/Suspend records can appear without their
 	 * partner. The trace reader must accept all of these.
 	 */
-	[[nodiscard]] Result<void, diag::Diagnostic> startCapture();
+	[[nodiscard]] Result<void, diag::Diagnostic> startCapture(ref<const CaptureOptions> options_ = {});
 
 	/**
 	 * Closes the gate and clears the hook (relaxed store, does not wait for in-flight calls).
@@ -58,8 +68,25 @@ export namespace hg::engine::obs {
 	[[nodiscard]] std::span<TraceRing> rings() noexcept;
 }
 
-/* Module-internal, used by `traceBegin` and `traceEnd` in Span.cpp. */
+/* Module-internal, used by `markFrame`, `traceBegin` and `traceEnd`. */
 namespace hg::engine::obs {
+	/**
+	 * True from `startCapture` to `stopCapture`, also while a sampled capture has its span gate closed.
+	 */
+	[[nodiscard]] bool captureRunning() noexcept;
+
+	/**
+	 * Arms the span gate when `frameIndex_` is a sampled frame, disarms it otherwise; no-op for unsampled captures.
+	 * The gate itself stays the single relaxed `captureEpoch` load, so sampling adds nothing to the span path.
+	 * Capture identity and N are one atomic word loaded once; arming and disarming are CASes on the epoch of that capture, so a stale call from an earlier capture or a racing `stopCapture` never leaves or closes the gate of another run.
+	 */
+	void sampleGate(const u64 frameIndex_) noexcept;
+
+	/**
+	 * Writes one record of the calling thread's ring (same path as spans); lost if the thread has no ring.
+	 */
+	void traceEmit(const RecordKind kind_, const u64 id_, const u64 payload_) noexcept;
+
 	inline constexpr u32 noRing = ~0u;
 
 	/**
@@ -70,10 +97,10 @@ namespace hg::engine::obs {
 	/**
 	 * Next span id of a ring; never 0.
 	 */
-	[[nodiscard]] u64 nextSpanId(u32 ring_) noexcept;
+	[[nodiscard]] u64 nextSpanId(const u32 ring_) noexcept;
 
 	/**
 	 * Writes a record of the calling fiber's (or thread's) track into the given ring.
 	 */
-	void emitOnTrack(u32 ring_, RecordKind kind_, u64 id_, u64 payload_) noexcept;
+	void emitOnTrack(const u32 ring_, const RecordKind kind_, const u64 id_, const u64 payload_) noexcept;
 }
