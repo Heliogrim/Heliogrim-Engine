@@ -1,0 +1,20 @@
+module;
+export module Engine.Observability.Tool:Stats;
+
+import std;
+import Engine.Common;
+
+export namespace hg::engine::obs::tool {
+	struct FrameStats {
+		u64 count;
+		u64 p50Ns;
+		u64 p95Ns;
+		u64 p99Ns;
+		u64 maxNs;
+	};
+
+	/**
+	 * Nearest-rank percentiles: the value at rank `ceil(p / 100 * count)` of the sorted times; all zero when empty.
+	 */
+	[[nodiscard]] FrameStats frameStats(std::span<const u64> frameTimesNs_);
+}
