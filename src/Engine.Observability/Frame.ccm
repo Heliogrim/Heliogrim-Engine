@@ -10,4 +10,9 @@ export namespace hg::engine::obs {
 	 * counter or gauge (id = `Metric::id()`, payload = value). Does nothing otherwise.
 	 */
 	void markFrame(const u64 frameIndex_) noexcept;
+
+	/**
+	 * While a capture runs: submits `drainFrame` once as a Background-lane task, so the frame is never stalled by file I/O.
+	 */
+	void submitFrameDrain() noexcept;
 }

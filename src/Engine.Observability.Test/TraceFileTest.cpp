@@ -324,4 +324,39 @@ namespace hg::test {
 		EXPECT_EQ(read->spans()[0].name, "Test.Drained");
 		EXPECT_FALSE(read->spans()[0].openAtStop);
 	}
+
+	TEST(TraceFile, StopCaptureDrainsToFileAndNeverOverlapsFrameDrains) {
+		const TempFile file { "stop" };
+		const CaptureGuard guard { 0u };
+		ASSERT_TRUE(startCapture(CaptureOptions { .sampleEveryFrames = 0u, .file = file.path }).has_value());
+		std::atomic<bool> spin { true };
+		std::thread drainer { [&] {
+			while (spin.load()) {
+				drainFrame();
+			}
+		} };
+		{
+			CoarseSpan<"Test.StopDrained"> span {};
+		}
+		drainFrame();
+		stopCapture();
+		spin.store(false);
+		drainer.join();
+
+		const auto read = TraceReader::open(file.path);
+		ASSERT_TRUE(read.has_value());
+		ASSERT_EQ(read->spans().size(), 1uz);
+		EXPECT_EQ(read->spans()[0].name, "Test.StopDrained");
+		/* After stop a frame drain is a no-op and a second stop succeeds. */
+		drainFrame();
+		stopCapture();
+	}
+
+	TEST(TraceFile, UnwritableFileFailsStartWithOBS0007) {
+		const CaptureGuard guard { 0u };
+		const auto bad = std::filesystem::temp_directory_path() / "hg_obs_no_such_dir" / "x.hgtrace";
+		const auto started = startCapture(CaptureOptions { .sampleEveryFrames = 0u, .file = bad });
+		ASSERT_FALSE(started.has_value());
+		EXPECT_EQ(started.error().code()->code.number, 7);
+	}
 }
