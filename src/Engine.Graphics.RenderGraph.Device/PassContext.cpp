@@ -1,4 +1,5 @@
 #include "PassContext.hpp"
+import Engine.Accel.Effect;
 
 using namespace hg::engine::render::graph;
 using namespace hg::engine::render;
@@ -52,7 +53,15 @@ nmpt<const accel::AccelerationPipeline> PassContext::pipelineFor(const u32 viewM
 	auto state = _fixed;
 	state.viewMask = viewMask_;
 	_lastMask = viewMask_;
-	return _request(PassPipelineDesc { _effect, _specialisation, std::move(state) });
+	// shortcut: a mixed-stage effect is silent here, log once per effect when materials can produce compute stages (W16.1)
+	const auto kind = accel::pipelineKindOf(*_effect);
+	if (not kind.has_value()) {
+		return nullptr;
+	}
+
+	auto desc = PassPipelineDesc { _effect, _specialisation, std::move(state) };
+	desc.kind = *kind;
+	return _request(desc);
 }
 
 nmpt<const accel::AccelerationPipeline> PassContext::pipelineFor(EffectRef effect_) const {
@@ -60,7 +69,15 @@ nmpt<const accel::AccelerationPipeline> PassContext::pipelineFor(EffectRef effec
 		return nullptr;
 	}
 
-	return _request(PassPipelineDesc { std::move(effect_), _specialisation, _fixed });
+	// shortcut: a mixed-stage effect is silent here, log once per effect when materials can produce compute stages (W16.1)
+	const auto kind = accel::pipelineKindOf(*effect_);
+	if (not kind.has_value()) {
+		return nullptr;
+	}
+
+	auto desc = PassPipelineDesc { std::move(effect_), _specialisation, _fixed };
+	desc.kind = *kind;
+	return _request(desc);
 }
 
 void PassContext::beginRendering(cmd::RenderingInfo info_) const {
