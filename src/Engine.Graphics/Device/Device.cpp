@@ -544,3 +544,7 @@ uint32_t Device::getQueueFamilyIdx(const vk::QueueFlagBits& flag_) const {
 
 	throw std::runtime_error("Could not find matching queue family index.");
 }
+
+cref<Application> Device::application() const noexcept {
+	return *_application;
+}

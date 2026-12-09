@@ -6,6 +6,7 @@
 #include <Engine.Common/stdafx.h>
 
 #include "Application.hpp"
+#include "../Debug/CommandLabelSink.hpp"
 
 #include <Engine.Common/__macro.hpp>
 
@@ -96,6 +97,18 @@ void Application::setup(const bool headless_, const ptr<const void> instanceNext
 		}
 	}
 
+	// Optional: GPU labels (non-Coarse tiers) use debug utils when the loader offers it; absent means labels are no-ops
+	const auto hasName = [&](const std::string_view name_) {
+		return std::ranges::any_of(extensions, [&](ptr<const char> entry_) { return std::string_view { entry_ } == name_; });
+	};
+	#if HELIOGRIM_TRACE_TIER != 0
+	if (not hasName(VK_EXT_DEBUG_UTILS_EXTENSION_NAME) &&
+		std::ranges::any_of(ve, [](const auto& e_) { return std::string_view { e_.extensionName } == VK_EXT_DEBUG_UTILS_EXTENSION_NAME; })) {
+		extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+	}
+	#endif
+	_debugUtils = hasName(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+
 	// Application
 	vk::ApplicationInfo appInfo {
 		"Project Game - Vulkan C++",
@@ -125,6 +138,9 @@ void Application::setup(const bool headless_, const ptr<const void> instanceNext
 			throw std::runtime_error(std::to_string(static_cast<VkResult>(res)));
 		}
 		_instance = instance;
+		if (_debugUtils) {
+			CommandLabelSink::bind(_instance);
+		}
 
 		IM_DEBUG_LOG("Created vk::Instance successfully.");
 	} catch (const std::exception& e_) {
@@ -145,6 +161,10 @@ void Application::destroy() {
 
 Application::operator vk::Instance() const {
 	return _instance;
+}
+
+bool Application::debugUtils() const noexcept {
+	return _debugUtils;
 }
 
 bool Application::headless() const noexcept {

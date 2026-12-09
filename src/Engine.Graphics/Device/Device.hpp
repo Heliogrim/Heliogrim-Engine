@@ -76,6 +76,8 @@ namespace hg::engine::graphics {
 		 */
 		[[nodiscard]] vk::Device vkDevice() const noexcept;
 
+		[[nodiscard]] cref<Application> application() const noexcept;
+
 		/**
 		 * Gets the vk physical device
 		 *

@@ -9,6 +9,7 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Device
 		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Renderer
 		${PROJECT_NAME}::Engine.Logging
+		${PROJECT_NAME}::Engine.Observability
 		${PROJECT_NAME}::Engine.Async
 		${PROJECT_NAME}::Engine.Resource
 		${PROJECT_NAME}::Engine.Scheduler

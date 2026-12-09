@@ -54,7 +54,7 @@ namespace hg::test {
 			static const SpanSite site { "pass" };
 			EXPECT_TRUE(startCapture().has_value());
 			{ LabeledSpan span { site, sink_ }; }
-			stopCapture();
+			static_cast<void>(stopCapture());
 			return CaptureGuard::drain().size();
 		};
 		FakeSink live {};
