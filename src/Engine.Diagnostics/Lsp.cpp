@@ -1,10 +1,9 @@
 module;
 module Engine.Diagnostics;
 
+import :Lsp;
 import Engine.Asserts;
 import std;
-
-import :Lsp;
 
 using namespace hg::engine;
 using namespace hg;
@@ -33,6 +32,11 @@ String diag::toLspCodeActionsJson(ref<const Diagnostic> diagnostic_) {
 	String out { "[" };
 	bool firstAction = true;
 	for (const auto& fix : diagnostic_.fixes()) {
+		/* LSP has no shape for record edits */
+		if (fix.edits.empty() and not fix.recordEdits.empty()) {
+			continue;
+		}
+
 		if (not firstAction) {
 			out.push_back(',');
 		}
