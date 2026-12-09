@@ -1,10 +1,12 @@
 #pragma once
 
+#include "../Record/ImportRecord.hpp"
 #include "../Scene/NeutralScene.hpp"
 #include "../Scene/PartKey.hpp"
 #include "../Settings/ImportSettings.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Assets;
 import Engine.Common;
 import Engine.Diagnostics;
 import std;
@@ -13,6 +15,12 @@ import std;
 namespace hg::editor::import {
 	struct StepContext {
 		ref<engine::diag::DiagnosticSink> sink;
+		/** Project-relative path of the source, for record-path diagnostics. */
+		StringView source;
+		/** Guid a primitive without a material falls back to; unset: no fix is offered. */
+		Opt<AssetGuid> defaultMaterial;
+		/** The import record's overrides, if one exists; null: none. */
+		ptr<const DenseMap<PartKey, DenseMap<String, Override>>> overrides = nullptr;
 		/** The scene the step runs on, read by `reject` to check the key. */
 		ref<const NeutralScene> scene;
 		/** Parts to drop once the step returns; keys are `mesh:`, `skin:` or `image:` keys. */
