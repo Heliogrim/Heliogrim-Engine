@@ -4,10 +4,13 @@
 
 import Engine.Common;
 import Engine.Core;
+import Engine.Observability;
 
 using namespace hg::engine::scheduler;
 using namespace hg::engine::core;
 using namespace hg;
+
+namespace obs = hg::engine::obs;
 
 schedule::TeardownStage::TeardownStage(mref<identifier_type> identifier_, pipeline_handle_type pipeline_) :
 	PipelineStage(::hg::move(identifier_), pipeline_) {}
@@ -28,6 +31,7 @@ void schedule::TeardownStage::staticDispatch(cref<StaticStageDispatcher> dispatc
 	dispatcher_.enqueue(
 		task::make_repetitive_task(
 			[] {
+				const obs::CoarseSpan<"Loop.Teardown"> span {};
 				if (const auto engine = Engine::getEngine()) {
 					engine->drainRemovedUniverses();
 				}
