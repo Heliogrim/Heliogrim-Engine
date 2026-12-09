@@ -32,6 +32,7 @@ make_app_project(
 		${PROJECT_NAME}::Engine.Graphics.Render.Passes
 		${PROJECT_NAME}::Engine.Graphics.RenderGraph
 		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Device
+		${PROJECT_NAME}::Engine.Observability
 		${PROJECT_NAME}::Engine.Event
 		${PROJECT_NAME}::Heliogrim
 )
