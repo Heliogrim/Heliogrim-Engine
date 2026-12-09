@@ -1,0 +1,14 @@
+module;
+export module Engine.Observability.Tool:Convert;
+
+import std;
+import Engine.Common;
+import Engine.Observability;
+
+export namespace hg::engine::obs::tool {
+	/**
+	 * Chrome trace JSON (Perfetto): `M` names, `X` per span on its fiber track (tid = track id), `X` "Suspended" slices
+	 * nested in their spans, `C` per counter sample, `I` per frame marker and for dropped records. Timestamps in microseconds.
+	 */
+	[[nodiscard]] String toChromeJson(ref<const TraceReader> reader_);
+}
