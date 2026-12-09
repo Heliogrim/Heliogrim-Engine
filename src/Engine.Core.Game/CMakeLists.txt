@@ -10,8 +10,9 @@ make_library_project(
         LIB_NAME Engine.Core.Game
         MODULE
 		LIBRARIES
-        ${__support_libraries}
+		${__support_libraries}
 		${PROJECT_NAME}::Engine.Core.Schedule
+		${PROJECT_NAME}::Engine.Observability.Schedule
 		${PROJECT_NAME}::Engine.ACS.Schedule
 		${PROJECT_NAME}::Engine.Scene.Schedule
 		${PROJECT_NAME}::Engine.ACS
