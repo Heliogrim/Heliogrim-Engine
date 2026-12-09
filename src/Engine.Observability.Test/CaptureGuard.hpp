@@ -17,7 +17,9 @@ namespace hg::test {
 			}
 
 			~CaptureGuard() {
-				stopCapture();
+				try {
+					std::ignore = stopCapture();
+				} catch (...) {}
 				shutdownObservability();
 			}
 

@@ -23,6 +23,12 @@ export namespace hg::engine::obs {
 		 * Trace file to write; empty records into the rings only (nothing drains them). With a file, `stopCapture` does the final drain.
 		 */
 		std::filesystem::path file {};
+
+		/**
+		 * Positive: the capture ends itself once this much time has passed, checked by the first `drainFrame` after the deadline
+		 * (so it needs a frame driver); `stopCapture` afterwards is a no-op. Zero captures until `stopCapture`.
+		 */
+		std::chrono::nanoseconds duration {};
 	};
 
 	/**
@@ -54,10 +60,10 @@ export namespace hg::engine::obs {
 	/**
 	 * Closes the gate and clears the hook (relaxed store, does not wait for in-flight calls). With a trace file it then
 	 * waits for an in-flight `drainFrame` (so the two never overlap), drains once more, writes the End chunk and closes
-	 * the file. A no-op when nothing is capturing.
+	 * the file. Returns OBS0007 if the writer failed at any point; a no-op returning success when nothing is capturing.
 	 * The wait spins; a frame drain is one pass over the rings, so it is short.
 	 */
-	void stopCapture() noexcept;
+	[[nodiscard]] Result<void, diag::Diagnostic> stopCapture();
 
 	/**
 	 * One frame's drain of every ring into the trace file; the frame driver submits it once per frame as a Background-lane

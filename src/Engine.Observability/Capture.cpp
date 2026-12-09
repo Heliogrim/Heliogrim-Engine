@@ -44,6 +44,8 @@ namespace hg::engine::obs { namespace {
 	std::atomic<bool> ringlessReported { false };
 	u32 epochCounter = 0u;
 	std::atomic<bool> running { false };
+	/* steady_clock ticks at which the capture ends itself in `drainFrame`; 0 is open-ended. */
+	std::atomic<std::chrono::steady_clock::rep> deadline { 0 };
 	/* (epoch << 32) | sampleEveryFrames of the current capture; stored before `running`. */
 	std::atomic<u64> sampling { 0uLL };
 	ClockInfo clock {};
@@ -67,6 +69,8 @@ namespace hg::engine::obs { namespace {
 	};
 
 	u32 claimSlot() noexcept;
+	bool closeGate() noexcept;
+	bool finalise() noexcept;
 
 	u64 trackOf(const u32 ring_) noexcept;
 	void emit(const u32 ring_, const RecordKind kind_, const u64 id_, const u64 payload_, const u64 track_) noexcept;
@@ -130,7 +134,11 @@ void hg::engine::obs::initObservability(const u32 workers_, const u32 ringRecord
 }
 
 void hg::engine::obs::shutdownObservability() noexcept {
-	stopCapture();
+	try {
+		if (const auto stopped = stopCapture(); not stopped.has_value()) {
+			Logger::warn(diag::render(stopped.error()));
+		}
+	} catch (...) {}
 	initialised = false;
 }
 
@@ -152,6 +160,10 @@ Result<void, diag::Diagnostic> hg::engine::obs::startCapture(ref<const CaptureOp
 		writer.emplace(std::move(opened).value());
 	}
 	scheduler::traceSwitchHook.store(&onSwitch, std::memory_order_relaxed);
+	deadline.store(
+		options_.duration.count() > 0 ? (std::chrono::steady_clock::now() + options_.duration).time_since_epoch().count() : 0,
+		std::memory_order_relaxed
+	);
 	const auto epoch = ++epochCounter != 0u ? epochCounter : ++epochCounter;
 	sampling.store((static_cast<u64>(epoch) << 32uLL) | options_.sampleEveryFrames, std::memory_order_seq_cst);
 	running.store(true, std::memory_order_seq_cst);
@@ -161,40 +173,43 @@ Result<void, diag::Diagnostic> hg::engine::obs::startCapture(ref<const CaptureOp
 	return {};
 }
 
-void hg::engine::obs::stopCapture() noexcept {
-	const auto wasRunning = running.exchange(false, std::memory_order_seq_cst);
-	/* seq_cst pair with `sampleGate`'s arm-then-recheck: a racing arm is either undone there or ordered before this store. */
-	captureEpoch.store(0u, std::memory_order_seq_cst);
-	scheduler::traceSwitchHook.store(nullptr, std::memory_order_relaxed);
-	if (not wasRunning) {
-		return;
-	}
+Result<void, diag::Diagnostic> hg::engine::obs::stopCapture() {
+	closeGate();
 
-	/* A frame drain in flight finishes first; later ones find `running` false or the writer gone and skip. */
-	concurrent::SpinLock guard { draining };
-	if (writer.has_value()) {
-		try {
-			writer->drainOnce();
-			writer->finish(now(), ringlessThreads());
-		} catch (...) {
-			/* A failed stream is sticky; reporting it comes with the write-failure diagnostic. */
-		}
-		writer.reset();
+	/* A frame drain in flight (possibly ending a timed capture) finishes first; later ones find `running` false and skip. */
+	while (draining.test_and_set(std::memory_order_acquire)) {
+		std::this_thread::yield();
 	}
+	const auto failed = finalise();
+	draining.clear(std::memory_order_release);
+	if (failed) {
+		return diag::Diagnostic::error(codes::obs("trace-write-failed"), "the trace file could not be written");
+	}
+	return {};
 }
 
 void hg::engine::obs::drainFrame() noexcept {
-	concurrent::SpinLock guard { draining, concurrent::defer_lock };
-	if (not guard.try_lock()) {
+	// `SpinLock::try_lock` can throw, so take the flag directly
+	if (draining.test_and_set(std::memory_order_acquire)) {
 		return;
 	}
 	try {
-		if (writer.has_value() && running.load(std::memory_order_acquire)) {
-			writer->drainOnce();
+		if (running.load(std::memory_order_acquire)) {
+			const auto due = deadline.load(std::memory_order_relaxed);
+			if (due != 0 && std::chrono::steady_clock::now().time_since_epoch().count() >= due) {
+				/* A timed capture ends here, under the drain flag; a write failure is reported now, nobody stops it later. */
+				closeGate();
+				if (finalise()) {
+					Logger::warn(diag::render(diag::Diagnostic::error(codes::obs("trace-write-failed"), "the trace file could not be written")));
+				}
+			} else if (writer.has_value()) {
+				writer->drainOnce();
+			}
 		}
 	} catch (...) {
-		/* A failed stream is sticky and reported at stop. */
+		/* A failed stream is sticky and reported by `stopCapture`. */
 	}
+	draining.clear(std::memory_order_release);
 }
 
 ClockInfo hg::engine::obs::captureClock() noexcept {
@@ -303,5 +318,31 @@ namespace hg::engine::obs { namespace {
 			slot = next < slotLimit ? next : noRing;
 		}
 		return slot;
+	}
+
+	bool closeGate() noexcept {
+		const auto wasRunning = running.exchange(false, std::memory_order_seq_cst);
+		/* seq_cst pair with `sampleGate`'s arm-then-recheck: a racing arm is either undone there or ordered before this store. */
+		captureEpoch.store(0u, std::memory_order_seq_cst);
+		scheduler::traceSwitchHook.store(nullptr, std::memory_order_relaxed);
+		return wasRunning;
+	}
+
+	/* Caller holds `draining`. Drains once more, writes the End chunk and closes the file; true if the writer failed. */
+	bool finalise() noexcept {
+		bool failed = false;
+		if (writer.has_value()) {
+			try {
+				writer->drainOnce();
+				writer->finish(now(), ringlessThreads());
+			} catch (...) {
+				failed = true;
+			}
+			failed = failed || writer->failed();
+			try {
+				writer.reset();
+			} catch (...) {}
+		}
+		return failed;
 	}
 } }
