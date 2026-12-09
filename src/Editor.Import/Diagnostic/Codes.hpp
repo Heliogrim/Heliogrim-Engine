@@ -22,7 +22,8 @@ namespace hg::editor::import::codes {
 		{ { { { "IMP" } }, 12 }, "tangents-skipped", "a primitive lacks normals or uv0, or its tangent solve failed, and keeps no tangents" },
 		{ { { { "IMP" } }, 13 }, "record-unreadable", "an import record could not be read" },
 		{ { { { "IMP" } }, 14 }, "record-read-only", "an import record that loaded read-only cannot be saved" },
-		{ { { { "IMP" } }, 15 }, "material-missing", "a mesh primitive names no material; it gets the default material unless one is assigned" }
+		{ { { { "IMP" } }, 15 }, "material-missing", "a mesh primitive names no material; it gets the default material unless one is assigned" },
+		{ { { { "IMP" } }, 16 }, "record-path-unknown", "a fix names a record path the import record does not have" }
 	};
 
 	consteval ref<const engine::diag::DiagnosticCodeInfo> imp(const StringView key_) {
