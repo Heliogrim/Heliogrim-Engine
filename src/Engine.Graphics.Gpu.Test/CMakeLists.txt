@@ -37,6 +37,7 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Graphics.Render.Predefined
 		${PROJECT_NAME}::Engine.Logging
 		${PROJECT_NAME}::Engine.Memory
+		${PROJECT_NAME}::Engine.Observability
 		${__gate_libs}
 		${PROJECT_NAME}::Engine.Scheduler
 		${PROJECT_NAME}::External-c4core

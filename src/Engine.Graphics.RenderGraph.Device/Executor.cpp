@@ -1,5 +1,6 @@
 #include "Executor.hpp"
 
+#include <Engine.Graphics/Debug/CommandLabelSink.hpp>
 #include <Engine.Graphics/vkinc.hpp>
 
 import Engine.Asserts;
@@ -9,6 +10,30 @@ using namespace hg::engine;
 using namespace hg;
 
 namespace {
+	/** Passes recorded across all frames; sampled once per frame while a capture runs. */
+	constinit obs::Counter<u64> passesRecorded { "Render.PassesRecorded" };
+
+	/** Emits label begin/end as lambda commands; the translator runs them on the live Vulkan command buffer. */
+	struct RenderLabelSink final :
+		obs::LabelSink {
+		ref<render::cmd::RenderCommandBuffer> commands;
+
+		explicit RenderLabelSink(ref<render::cmd::RenderCommandBuffer> commands_) noexcept :
+			commands(commands_) {}
+
+		void beginLabel(ref<const obs::SpanSite> site_) noexcept override {
+			commands.lambda(
+				[site = &site_](ref<accel::AccelCommandBuffer> cmd_) {
+					graphics::CommandLabelSink { cmd_ }.beginLabel(*site);
+				}
+			);
+		}
+
+		void endLabel() noexcept override {
+			commands.lambda([](ref<accel::AccelCommandBuffer> cmd_) { graphics::CommandLabelSink { cmd_ }.endLabel(); });
+		}
+	};
+
 	/** Resolves graph handles against the frame state, falling back to the external resolver (imports). */
 	class GraphResolver final :
 		public driver::vk::VkGraphResolver {
@@ -348,9 +373,15 @@ u64 Executor::execute(
 		const auto watched = scheduler::fiber::self::WatchScope {};
 		const auto i = order[at_];
 
+		passesRecorded.add(1uLL);
 		auto bump = render::RecordingBump { _memory.frame(slot_) };
 		auto commands = render::cmd::RenderCommandBuffer { bump };
 		commands.begin();
+
+		/* Labels ride the command stream so they sit inside the Vulkan begin/end window; no sink without debug utils. */
+		auto labels = RenderLabelSink { commands };
+		auto span = std::optional<obs::LabeledSpan> {};
+		span.emplace(*compiled_.passSites()[i], _device->application().debugUtils() ? static_cast<ptr<obs::LabelSink>>(&labels) : nullptr);
 
 		/* one barrier per set: two layout transitions of one subresource in one barrier have no defined order */
 		for (const auto set : before[i]) {
@@ -396,6 +427,7 @@ u64 Executor::execute(
 			emitSet(bump, commands, *set);
 		}
 
+		span.reset();
 		commands.end();
 
 		/* acquired after the body: a body that parks resumes on any worker, and pools are keyed (slot, worker) */

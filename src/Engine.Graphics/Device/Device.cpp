@@ -489,8 +489,8 @@ vk::Device Device::vkDevice() const noexcept {
 	return _device;
 }
 
-ref<const vk::PhysicalDeviceLimits> Device::limits() const noexcept {
-	return *_limits;
+cref<Application> Device::application() const noexcept {
+	return *_application;
 }
 
 vk::PhysicalDevice Device::vkPhysicalDevice() const noexcept {
@@ -499,6 +499,10 @@ vk::PhysicalDevice Device::vkPhysicalDevice() const noexcept {
 
 u64 Device::maxBufferSize() const noexcept {
 	return _maxBufferSize;
+}
+
+ref<const vk::PhysicalDeviceLimits> Device::limits() const noexcept {
+	return *_limits;
 }
 
 nmpt<memory::GlobalPooledAllocator> Device::allocator() const noexcept {
