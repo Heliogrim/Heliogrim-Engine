@@ -34,8 +34,8 @@ export namespace hg::engine::obs {
 	/**
 	 * Allocates `workers_` + 64 rings and resets thread-to-ring binding. A thread claims a ring slot on its first record and returns it when it exits, so short-lived threads do not exhaust the slots.
 	 * Ring storage is allocated once per process and never freed: clearing the scheduler hook does not wait for
-	 * in-flight hook calls, so a ring may still be written after `stopCapture`. A later call reuses the storage when
-	 * it is large enough; `ringRecords_` is rounded up to a power of two and only ever grows. It must not run during a capture or while threads
+	 * in-flight hook calls, so a ring may still be written after `stopCapture`. A later call reuses the storage (emptying every ring)
+	 * when it is large enough; `ringRecords_` is rounded up to a power of two and only ever grows. It must not run during a capture or while threads
 	 * that recorded in an earlier run are alive.
 	 */
 	void initObservability(const u32 workers_, const u32 ringRecords_ = 16384u);
@@ -115,12 +115,8 @@ namespace hg::engine::obs {
 	[[nodiscard]] u32 ringOfThread() noexcept;
 
 	/**
-	 * Next span id of a ring; never 0.
+	 * Writes a record of the calling fiber's (or thread's) track. A zero `id_` allocates the next span id of the thread's ring
+	 * (never 0). Returns the id, or 0 if the thread has no ring and the record is lost.
 	 */
-	[[nodiscard]] u64 nextSpanId(const u32 ring_) noexcept;
-
-	/**
-	 * Writes a record of the calling fiber's (or thread's) track into the given ring.
-	 */
-	void emitOnTrack(const u32 ring_, const RecordKind kind_, const u64 id_, const u64 payload_) noexcept;
+	u64 emitSpan(const RecordKind kind_, const u64 id_, const u64 payload_) noexcept;
 }
