@@ -1,0 +1,43 @@
+module;
+export module Engine.Observability:TraceRing;
+
+import std;
+import Engine.Common;
+
+import :Record;
+
+export namespace hg::engine::obs {
+	/**
+	 * Single-producer overwrite-oldest ring over caller-provided storage; never allocates.
+	 * `push` is called by the owning thread only, `drain` by one drainer at a time.
+	 */
+	class TraceRing {
+	public:
+		/**
+		 * @param storage_ Memory owned by the caller; capacity is its size rounded down to a power of two.
+		 */
+		explicit TraceRing(std::span<Record> storage_) noexcept;
+
+	private:
+		std::span<Record> _storage;
+		u64 _capacity;
+
+		/* Published count of whole records. */
+		alignas(64) std::atomic<u64> _head { 0 };
+		/* Count of records started (>= head); lets the drainer see a write in progress. */
+		std::atomic<u64> _claim { 0 };
+		/* Drainer-owned: next record index not yet consumed. */
+		alignas(64) u64 _tail { 0 };
+
+	public:
+		void push(ref<const Record> record_) noexcept;
+
+		/**
+		 * Copies the pending records, oldest first, into `out_`; records overwritten meanwhile are discarded.
+		 *
+		 * @param dropped_ Incremented by every record lost since the previous drain.
+		 * @returns Number of records written to `out_`.
+		 */
+		[[nodiscard]] u64 drain(std::span<Record> out_, ref<u64> dropped_) noexcept;
+	};
+}
