@@ -18,6 +18,11 @@ export namespace hg::engine::obs {
 		 * Runtime option, so the sampling logic is the same in every tier.
 		 */
 		u32 sampleEveryFrames = traceTier == TraceTier::eLabeled ? 60u : 0u;
+
+		/**
+		 * Trace file to write; empty records into the rings only (nothing drains them). With a file, `stopCapture` does the final drain.
+		 */
+		std::filesystem::path file {};
 	};
 
 	/**
@@ -47,9 +52,18 @@ export namespace hg::engine::obs {
 	[[nodiscard]] Result<void, diag::Diagnostic> startCapture(ref<const CaptureOptions> options_ = {});
 
 	/**
-	 * Closes the gate and clears the hook (relaxed store, does not wait for in-flight calls).
+	 * Closes the gate and clears the hook (relaxed store, does not wait for in-flight calls). With a trace file it then
+	 * waits for an in-flight `drainFrame` (so the two never overlap), drains once more, writes the End chunk and closes
+	 * the file. A no-op when nothing is capturing.
+	 * The wait spins; a frame drain is one pass over the rings, so it is short.
 	 */
 	void stopCapture() noexcept;
+
+	/**
+	 * One frame's drain of every ring into the trace file; the frame driver submits it once per frame as a Background-lane
+	 * task. Skips (never waits) when another drain runs or no file capture is running. Never throws.
+	 */
+	void drainFrame() noexcept;
 
 	/**
 	 * Clock of the last `startCapture`, for the trace file header.
