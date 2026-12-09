@@ -25,13 +25,13 @@ bool hg::engine::accel::isValidArtifact(ref<const PipelineArtifact> in_) {
 		flagUnion |= static_cast<u8>(flag);
 	}
 
-	/* Plan 1 knows graphics and compute; compute is exactly one compute stage and has no vertex input */
-	if (in_.kind == PipelineKind::eCompute) {
-		if (flagUnion != static_cast<u8>(StageFlagBits::eCompute) || in_.vertexInput.stride != 0uL || not in_.vertexInput.attributes.empty()) {
-			return false;
-		}
+	/* the kind must be the one the flags derive; compute has no vertex input */
+	const auto derived = pipelineKindOf(in_.flags);
+	if (not derived.has_value() || *derived != in_.kind) {
+		return false;
+	}
 
-	} else if (in_.kind != PipelineKind::eGraphics || (flagUnion & static_cast<u8>(StageFlagBits::eCompute)) != 0) {
+	if (in_.kind == PipelineKind::eCompute && (in_.vertexInput.stride != 0uL || not in_.vertexInput.attributes.empty())) {
 		return false;
 	}
 

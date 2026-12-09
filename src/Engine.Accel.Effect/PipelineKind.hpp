@@ -19,9 +19,12 @@ namespace hg::engine::accel {
 	};
 
 	/**
-	 * @brief Derives the kind from the stage flags: one compute stage is eCompute, none or non-compute is eGraphics.
-	 * @returns None for a compute stage mixed with any other stage.
+	 * @brief The one kind rule: no stage or only non-compute stages is eGraphics, one compute stage alone is eCompute.
+	 * @returns None for a compute stage mixed with any other stage (or a repeated compute stage).
 	 */
+	[[nodiscard]] Opt<PipelineKind> pipelineKindOf(std::span<const StageFlagBits> flags_);
+
+	/** @brief Delegates to the flag overload with the effect's stage flags. */
 	[[nodiscard]] Opt<PipelineKind> pipelineKindOf(ref<const AccelerationEffect> effect_);
 
 	/**

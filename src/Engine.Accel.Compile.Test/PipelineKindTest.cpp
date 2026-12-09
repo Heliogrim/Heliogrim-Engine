@@ -41,6 +41,17 @@ namespace AccelCompile {
 		EXPECT_FALSE(pipelineKindOf(effectOf({ StageFlagBits::eCompute, StageFlagBits::eCompute })).has_value());
 	}
 
+	TEST(PipelineKind, FlagOverloadFollowsTheSameRule) {
+		using Flags = std::vector<StageFlagBits>;
+		const auto of = [](const Flags& flags_) { return pipelineKindOf(std::span<const StageFlagBits> { flags_ }); };
+
+		EXPECT_EQ(of({}).value(), PipelineKind::eGraphics);
+		EXPECT_EQ(of({ StageFlagBits::eVertex, StageFlagBits::eFragment }).value(), PipelineKind::eGraphics);
+		EXPECT_EQ(of({ StageFlagBits::eCompute }).value(), PipelineKind::eCompute);
+		EXPECT_FALSE(of({ StageFlagBits::eCompute, StageFlagBits::eVertex }).has_value());
+		EXPECT_FALSE(of({ StageFlagBits::eCompute, StageFlagBits::eFragment }).has_value());
+	}
+
 	TEST(PipelineKind, OrdinalsAreStable) {
 		EXPECT_EQ(static_cast<u8>(PipelineKind::eGraphics), 0u);
 		EXPECT_EQ(static_cast<u8>(PipelineKind::eCompute), 1u);
