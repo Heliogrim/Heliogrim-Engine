@@ -2,6 +2,7 @@
 
 #include <Engine.Graphics/vkinc.hpp>
 
+import Engine.Accel.Effect;
 import Engine.Diagnostics;
 import Engine.Logging;
 
@@ -101,13 +102,18 @@ void GraphRenderer::request(ref<const GraphKey> key_, FeatureSet features_, cons
 									const auto& pass = compiled.graph().declaration.passes[compiled.passes()[at].index];
 									// a record-time view range has no fixed mask to prewarm; its body asks `PassContext::pipelineFor`
 									if (pass.effect != nullptr && (pass.maxViews == 0uL || compiled.passStates()[at].viewMask != 0uL)) {
-										handles[at] = _gate->prepare(
-											PassPipelineDesc {
-												pass.effect, Specialisation { .features = compiled.graph().features },
-												compiled.passStates()[at]
-											},
-											Urgency::ePrewarm
-										);
+										const auto kind = accel::pipelineKindOf(*pass.effect);
+										if (not kind.has_value()) {
+											IM_CORE_ERRORF("Effect '{}' mixes compute with other stages; no pipeline.", pass.effect->getName());
+											continue;
+										}
+
+										auto desc = PassPipelineDesc {
+											pass.effect, Specialisation { .features = compiled.graph().features },
+											compiled.passStates()[at]
+										};
+										desc.kind = *kind;
+										handles[at] = _gate->prepare(desc, Urgency::ePrewarm);
 									}
 								}
 
