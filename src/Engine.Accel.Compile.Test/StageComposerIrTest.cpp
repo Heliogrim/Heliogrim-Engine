@@ -603,6 +603,18 @@ namespace AccelCompile {
 		EXPECT_EQ(artifact->layout[1].id, "b");
 	}
 
+	TEST(StageIrTest, MixedComputeEffectFailsTheArtifact) {
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
+		const auto composed = composeUsing("a", "b", cache, layouts);
+		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
+
+		const std::array<StageFlagBits, 2> mixed { StageFlagBits::eVertex, StageFlagBits::eCompute };
+		const auto artifact = artifactOf(*composed->pipeline, mixed);
+		ASSERT_FALSE(artifact.has_value());
+		EXPECT_EQ(artifact.error().front().message(), "a compute stage cannot be mixed with other stages");
+	}
+
 	TEST(StageIrTest, StageWithoutPrefixOfPipelineBindingsLaysOut) {
 		auto cache = VariantCache {};
 		auto layouts = PipelineLayoutCache {};
