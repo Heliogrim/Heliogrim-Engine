@@ -14,19 +14,9 @@ using namespace hg;
 std::atomic<hg::u32> hg::engine::obs::captureEpoch { 0 };
 
 u64 hg::engine::obs::traceBegin(ref<const SpanSite> site_) noexcept {
-	const auto ring = ringOfThread();
-	if (ring == noRing) {
-		return 0uLL;
-	}
-	const auto id = nextSpanId(ring);
-	emitOnTrack(ring, RecordKind::eBegin, id, std::bit_cast<u64>(&site_));
-	return id;
+	return emitSpan(RecordKind::eBegin, 0uLL, std::bit_cast<u64>(&site_));
 }
 
 void hg::engine::obs::traceEnd(const u64 spanId_) noexcept {
-	const auto ring = ringOfThread();
-	if (ring == noRing) {
-		return;
-	}
-	emitOnTrack(ring, RecordKind::eEnd, spanId_, 0uLL);
+	emitSpan(RecordKind::eEnd, spanId_, 0uLL);
 }
