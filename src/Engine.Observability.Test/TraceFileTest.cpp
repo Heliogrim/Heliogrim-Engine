@@ -253,6 +253,12 @@ namespace hg::test {
 		EXPECT_EQ(engine::diag::formatCode(read.error().code()->code), "OBS0006");
 	}
 
+	TEST(TraceFile, ImplausibleTickRateRejected) {
+		const auto read = readPatched("huge_tick_rate", [](String& b_) { b_[15] = ''; });
+		ASSERT_FALSE(read.has_value());
+		EXPECT_EQ(engine::diag::formatCode(read.error().code()->code), "OBS0005");
+	}
+
 	TEST(TraceFile, UnknownClockKindRejected) {
 		const auto read = readPatched("bad_clock", [](String& b_) { b_[6] = '\x7f'; });
 		ASSERT_FALSE(read.has_value());
@@ -311,7 +317,7 @@ namespace hg::test {
 		{
 			CoarseSpan<"Test.Drained"> span {};
 		}
-		stopCapture();
+		std::ignore = stopCapture();
 
 		{
 			auto writer = openWriter(file);
@@ -339,9 +345,10 @@ namespace hg::test {
 			CoarseSpan<"Test.StopDrained"> span {};
 		}
 		drainFrame();
-		stopCapture();
+		const auto stopped = stopCapture();
 		spin.store(false);
 		drainer.join();
+		ASSERT_TRUE(stopped.has_value());
 
 		const auto read = TraceReader::open(file.path);
 		ASSERT_TRUE(read.has_value());
@@ -349,7 +356,7 @@ namespace hg::test {
 		EXPECT_EQ(read->spans()[0].name, "Test.StopDrained");
 		/* After stop a frame drain is a no-op and a second stop succeeds. */
 		drainFrame();
-		stopCapture();
+		EXPECT_TRUE(stopCapture().has_value());
 	}
 
 	TEST(TraceFile, UnwritableFileFailsStartWithOBS0007) {

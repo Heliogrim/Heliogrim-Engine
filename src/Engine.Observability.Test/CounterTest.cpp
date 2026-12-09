@@ -29,7 +29,7 @@ namespace hg::test {
 		EXPECT_EQ(drawCalls.value(), before + 3uLL);
 
 		markFrame(41uLL);
-		stopCapture();
+		std::ignore = stopCapture();
 
 		u32 frames = 0u, counters = 0u, gauges = 0u;
 		for (const auto& [ring, record] : CaptureGuard::drain()) {
@@ -65,7 +65,7 @@ namespace hg::test {
 			markFrame(frame);
 			CoarseSpan<"Sampled"> span {};
 		}
-		stopCapture();
+		std::ignore = stopCapture();
 		EXPECT_EQ(captureEpoch.load(), 0u);
 
 		u32 begins = 0u, frames = 0u;
@@ -91,13 +91,13 @@ namespace hg::test {
 		u32 gateClosed = 0u;
 		for (auto i = 0u; i < rounds; ++i) {
 			ASSERT_TRUE(startCapture({ .sampleEveryFrames = 4u }).has_value());
-			stopCapture();
+			std::ignore = stopCapture();
 			ASSERT_TRUE(startCapture({ .sampleEveryFrames = 0u }).has_value());
 			gateClosed += captureEpoch.load() == 0u;
 			{
 				CoarseSpan<"After"> span {};
 			}
-			stopCapture();
+			std::ignore = stopCapture();
 		}
 		stop.store(true);
 		marker.join();
