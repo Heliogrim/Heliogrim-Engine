@@ -382,21 +382,32 @@ namespace hg::test::gpu {
 				auto first = true;
 				while (std::chrono::steady_clock::now() < deadline) {
 					const auto& sync = std::exchange(first, false) ? sync_ : noSync;
-					std::atomic<u32> done { 0uL };
-					FrameResult result {};
+					// the fiber outlives a timed-out wait, so everything it touches is owned by shared state, not this frame
+					struct Shared {
+						std::atomic<u32> done { 0uL };
+						FrameResult result {};
+						ImportMap imports;
+						Settings settings;
+						FrameSync sync;
+					};
+					const auto shared = std::make_shared<Shared>();
+					shared->imports = imports_;
+					shared->settings = settings_;
+					shared->sync = sync;
 					device()->graphicsQueue()->extract();
 					onFiber(
-						[&] {
-							result = renderer_.frame(
-								FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = slot_ }, features, settings_, frame_, SwitchState {}, imports_, sync
+						[this, shared, &renderer_, frame_, slot_] {
+							shared->result = renderer_.frame(
+								FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = slot_ }, features, shared->settings, frame_, SwitchState {}, shared->imports, shared->sync
 							);
-							++done;
+							++shared->done;
 						}
 					);
-					if (not eventually(done, 1uL)) {
+					if (not eventually(shared->done, 1uL)) {
 						return false;
 					}
 
+					const auto result = shared->result;
 					if (result.rendered && result.skipped == 0uL) {
 						return true;
 					}
