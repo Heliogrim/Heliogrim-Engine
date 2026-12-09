@@ -61,6 +61,7 @@ bool GameEngine::preInit() {
 	_modules.addRootModule(*_scheduler);
 	_modules.addRootModule(_serialization);
 	_modules.addRootModule(_storage);
+	_modules.addRootModule(_observability);
 
 	/* Every process that serializes assets writes UTF-8 source urls, so the revision tag must always be registered. */
 	assets::registerAssetMigrations(_serialization.migrations());
@@ -101,6 +102,7 @@ bool GameEngine::init() {
 		_config.getOrDefault<u32>(engine::cfg::SchedulerConfigProperty::eWorkerReserve, 0u).value_or(0u),
 		scheduler::LanePolicyConfig::fromConfig(_config)
 	);
+	_observability.setup(static_cast<u32>(_scheduler->getWorkerCount()));
 	_resources->setup();
 
 	/**/
@@ -267,7 +269,9 @@ bool GameEngine::stop() {
 	/**/
 	coreStoppedSignal.wait();
 
-	/**/
+	/* End the capture while the scheduler still drains it, so teardown does not overrun the rings. */
+	_observability.endCapture();
+
 	scheduler::Signal schedulerStoppedSignal;
 	scheduler::exec(
 		[this, &schedulerStoppedSignal] {
@@ -320,6 +324,9 @@ bool GameEngine::shutdown() {
 
 	/**/
 	coreShutdownCounter.wait();
+
+	/* Ends any capture; its drain tasks need the scheduler. */
+	_observability.destroy();
 
 	/**/
 	_universeContexts.front() = nullptr;

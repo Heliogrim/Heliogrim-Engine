@@ -4,13 +4,16 @@ import Editor.Core;
 import Engine.Common;
 import Engine.Core;
 import Engine.Event;
+import Engine.Logging;
+import Engine.Observability.Schedule;
 import Heliogrim;
+import std;
 
 using namespace hg;
 
 using SignalShutdownEvent = ::hg::engine::core::SignalShutdownEvent;
 
-int main_impl() {
+int main_impl(const int argc_, char** argv_) {
 	/**
 	 * Pre-Configure Engine Startup
 	 */
@@ -43,6 +46,11 @@ int main_impl() {
 	engine->init();
 	engine->postInit();
 
+	/**
+	 * A capture only when `--trace` asks for one; the observability module ends it by deadline.
+	 */
+	engine::ObservabilityModule::get()->captureFromArguments(argc_, argv_, std::filesystem::current_path() / "logs");
+
 	engine->start();
 
 	/**
@@ -66,8 +74,8 @@ int main_impl() {
 	return 0;
 }
 
-int main() {
-	return main_impl();
+int main(int argc_, char** argv_) {
+	return main_impl(argc_, argv_);
 }
 
 #if defined(_MSC_VER)
@@ -75,7 +83,7 @@ int main() {
 #include <Windows.h>
 
 int WinMain(HINSTANCE hInstance_, HINSTANCE hPrevInstance_, char*, int nsCmd_) {
-	return main_impl();
+	return main_impl(__argc, __argv);
 }
 
 #endif

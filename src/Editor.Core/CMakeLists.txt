@@ -13,6 +13,7 @@ make_library_project(
 		LIBRARIES
 		${__support_libraries}
 			${PROJECT_NAME}::Engine.Core.Schedule
+			${PROJECT_NAME}::Engine.Observability.Schedule
 			${PROJECT_NAME}::Engine.ACS.Schedule
 			${PROJECT_NAME}::Engine.Scene.Schedule
 			${PROJECT_NAME}::Engine.ACS
