@@ -4,6 +4,7 @@
 
 import std;
 import Engine.Common;
+import Engine.Logging;
 import Engine.Observability;
 
 using namespace hg::engine::obs;
@@ -11,14 +12,27 @@ using namespace hg;
 
 namespace hg::test {
 	namespace {
+		// Real capture path without a scheduler: the gate is opened directly, spans land in the thread's pool ring.
 		struct EpochGuard {
 			EpochGuard() {
-				stubReset();
+				initObservability(0u, 256u);
+				(void)drainAll();
 			}
 
 			~EpochGuard() {
 				captureEpoch.store(0);
-				stubReset();
+				shutdownObservability();
+			}
+
+			static Vector<Record> drainAll() {
+				Vector<Record> all {};
+				std::array<Record, 256> out {};
+				for (auto& ring : rings()) {
+					u64 dropped = 0uL;
+					const auto n = ring.drain(out, dropped);
+					all.insert(all.end(), out.begin(), out.begin() + n);
+				}
+				return all;
 			}
 		};
 	}
@@ -30,7 +44,7 @@ namespace hg::test {
 			CoarseSpan<"B"> b {};
 			CoarseSpan<"C"> c {};
 		}
-		EXPECT_EQ(stubCount.load(), 0u);
+		EXPECT_TRUE(EpochGuard::drainAll().empty());
 	}
 
 	TEST(Span, GateOnBalanced) {
@@ -40,14 +54,15 @@ namespace hg::test {
 			CoarseSpan<"A"> outer {};
 			CoarseSpan<"B"> inner {};
 		}
-		ASSERT_EQ(stubCount.load(), 4u);
-		EXPECT_TRUE(stubEvents[0].begin);
-		EXPECT_TRUE(stubEvents[1].begin);
-		EXPECT_FALSE(stubEvents[2].begin);
-		EXPECT_FALSE(stubEvents[3].begin);
-		EXPECT_EQ(stubEvents[2].id, stubEvents[1].id);
-		EXPECT_EQ(stubEvents[3].id, stubEvents[0].id);
-		EXPECT_NE(stubEvents[0].id, stubEvents[1].id);
+		const auto r = EpochGuard::drainAll();
+		ASSERT_EQ(r.size(), 4uz);
+		EXPECT_EQ(r[0].kind, RecordKind::eBegin);
+		EXPECT_EQ(r[1].kind, RecordKind::eBegin);
+		EXPECT_EQ(r[2].kind, RecordKind::eEnd);
+		EXPECT_EQ(r[3].kind, RecordKind::eEnd);
+		EXPECT_EQ(r[2].id, r[1].id);
+		EXPECT_EQ(r[3].id, r[0].id);
+		EXPECT_NE(r[0].id, r[1].id);
 	}
 
 	TEST(Span, StartMidSpanSkipsEnd) {
@@ -56,7 +71,7 @@ namespace hg::test {
 			CoarseSpan<"A"> a {};
 			captureEpoch.store(1);
 		}
-		EXPECT_EQ(stubCount.load(), 0u);
+		EXPECT_TRUE(EpochGuard::drainAll().empty());
 	}
 
 	TEST(Span, StopMidSpanKeepsEnd) {
@@ -66,10 +81,11 @@ namespace hg::test {
 			CoarseSpan<"A"> a {};
 			captureEpoch.store(0);
 		}
-		ASSERT_EQ(stubCount.load(), 2u);
-		EXPECT_TRUE(stubEvents[0].begin);
-		EXPECT_FALSE(stubEvents[1].begin);
-		EXPECT_EQ(stubEvents[0].id, stubEvents[1].id);
+		const auto r = EpochGuard::drainAll();
+		ASSERT_EQ(r.size(), 2uz);
+		EXPECT_EQ(r[0].kind, RecordKind::eBegin);
+		EXPECT_EQ(r[1].kind, RecordKind::eEnd);
+		EXPECT_EQ(r[0].id, r[1].id);
 	}
 
 	TEST(Span, SameNameSameSite) {
@@ -113,5 +129,21 @@ namespace hg::test {
 		EXPECT_EQ(&first, &second);
 		EXPECT_STREQ(first.name, "Runtime.Name");
 		EXPECT_NE(&first, &registerSite("Runtime.Other"));
+	}
+
+	TEST(Span, FullArenaFallsBackToUnregistered) {
+		// The arena is process-global and never reset: fill it in a child so later tests keep registering.
+		EXPECT_EXIT(
+			{
+				Logger::setup();// the arena-full warning needs the logger
+				bool fell = false;
+				for (auto i = 0; i < 4096 && not fell; ++i) {
+					fell = std::string_view { registerSite(std::format("Fill.Site.{}", i)).name } == "<unregistered>";
+				}
+				std::exit(fell ? 0 : 1);
+			},
+			::testing::ExitedWithCode(0),
+			""
+		);
 	}
 }

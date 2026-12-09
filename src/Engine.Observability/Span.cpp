@@ -4,37 +4,29 @@ module Engine.Observability;
 import std;
 import Engine.Common;
 
-import :Site;
+import :Capture;
+import :Record;
 import :Span;
 
 using namespace hg::engine::obs;
 using namespace hg;
 
-std::atomic<u32> hg::engine::obs::captureEpoch { 0 };
+std::atomic<hg::u32> hg::engine::obs::captureEpoch { 0 };
 
-StubEvent hg::engine::obs::stubEvents[stubCapacity] {};
-std::atomic<u32> hg::engine::obs::stubCount { 0 };
-
-namespace hg::engine::obs { namespace {
-	std::atomic<u64> nextSpanId { 1 };
-} }
-
-u64 hg::engine::obs::traceBegin(ref<const SpanSite>) noexcept {
-	const auto id = nextSpanId.fetch_add(1, std::memory_order_relaxed);
-	const auto at = stubCount.fetch_add(1, std::memory_order_relaxed);
-	if (at < stubCapacity) {
-		stubEvents[at] = { true, id };
+u64 hg::engine::obs::traceBegin(ref<const SpanSite> site_) noexcept {
+	const auto ring = ringOfThread();
+	if (ring == noRing) {
+		return 0uLL;
 	}
+	const auto id = nextSpanId(ring);
+	emitOnTrack(ring, RecordKind::eBegin, id, std::bit_cast<u64>(&site_));
 	return id;
 }
 
-void hg::engine::obs::traceEnd(u64 spanId_) noexcept {
-	const auto at = stubCount.fetch_add(1, std::memory_order_relaxed);
-	if (at < stubCapacity) {
-		stubEvents[at] = { false, spanId_ };
+void hg::engine::obs::traceEnd(const u64 spanId_) noexcept {
+	const auto ring = ringOfThread();
+	if (ring == noRing) {
+		return;
 	}
-}
-
-void hg::engine::obs::stubReset() noexcept {
-	stubCount.store(0, std::memory_order_relaxed);
+	emitOnTrack(ring, RecordKind::eEnd, spanId_, 0uLL);
 }
