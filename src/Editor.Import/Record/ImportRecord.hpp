@@ -43,7 +43,7 @@ namespace hg::editor::import {
 	};
 
 	/**
-	 * Keys: `slot:<n>` (material slot), `param:<label>` (instance parameter), `name` (rename), `type` (type change).
+	 * Keys: `slot:<n>` (material slot), `param:<label>` (instance parameter), `name` (rename), `type` (type change), `material` (the material for primitives that name none; per mesh default).
 	 */
 	using Override = Variant<AssetGuid, String, AssetTypeId, Variant<f32, math::vec3, math::vec4>>;
 

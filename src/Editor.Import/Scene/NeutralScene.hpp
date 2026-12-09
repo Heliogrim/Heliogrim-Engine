@@ -67,7 +67,8 @@ namespace hg::editor::import {
 		struct Primitive {
 			DenseMap<Attribute, Stream> streams;
 			Vector<u32> indices;
-			u32 materialSlot = 0;
+			/** `noIndex`: the source names no material. */
+			u32 materialSlot = noIndex;
 			Vector<MorphTarget> morphs;
 			/** Corner count per polygon, indexing `indices`; empty means plain triangles. Cleared by `Triangulate`. */
 			Vector<u32> faceSizes;

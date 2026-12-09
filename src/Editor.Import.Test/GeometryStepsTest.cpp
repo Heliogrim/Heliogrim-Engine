@@ -33,7 +33,7 @@ namespace ImportGeometry {
 			auto pipeline = ImportPipeline {};
 			pipeline.add(std::move(step_));
 			auto sink = engine::diag::CollectingSink {};
-			EXPECT_TRUE(pipeline.run(scene_, settings_, sink).has_value());
+			EXPECT_TRUE(pipeline.run(scene_, settings_, "", None, sink).has_value());
 			return sink.take();
 		}
 
@@ -164,7 +164,7 @@ namespace ImportGeometry {
 		pipeline.add(makeFoldPartsStep());
 		pipeline.add(makePartsModeStep());
 		auto sink = engine::diag::CollectingSink {};
-		ASSERT_TRUE(pipeline.run(s, with("partsMode", SettingValue { String { "merge" } }), sink).has_value());
+		ASSERT_TRUE(pipeline.run(s, with("partsMode", SettingValue { String { "merge" } }), "", None, sink).has_value());
 
 		ASSERT_EQ(s.meshes.size(), 1uz);
 		ASSERT_EQ(s.meshes[0].collision.size(), 1uz);

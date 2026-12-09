@@ -2,6 +2,7 @@
 
 #include "../../Diagnostic/Codes.hpp"
 
+import Engine.Assets;
 import Engine.Common;
 import Engine.Diagnostics;
 import std;
@@ -148,6 +149,15 @@ namespace {
 		return engine::diag::Diagnostic::error(codes::imp("part-invalid"), std::format("{}: {}", key_, why_));
 	}
 
+	/** A mesh whose record already holds a `material` override is not reported again. */
+	bool hasMaterialOverride(ref<const StepContext> ctx_, ref<const PartKey> key_) {
+		if (ctx_.overrides == nullptr) {
+			return false;
+		}
+		const auto part = ctx_.overrides->find(key_);
+		return part != ctx_.overrides->end() && part->second.contains("material");
+	}
+
 	void validate(ref<NeutralScene> scene_, ref<const ImportSettings>, ref<StepContext> ctx_) {
 
 		// smallest joint count over every node that pairs the mesh with a skin; no such node: unchecked
@@ -181,6 +191,20 @@ namespace {
 					codes::imp("weights-renormalised"),
 					std::format("{}: renormalised {} vertices", key, renormalised)
 				));
+			}
+
+			if (why.empty() && not hasMaterialOverride(ctx_, key) && std::ranges::any_of(mesh.primitives, [](ref<const Mesh::Primitive> p_) { return p_.materialSlot == noIndex; })) {
+				auto at = engine::diag::AssetPath { String { ctx_.source }, std::format("overrides/{}/material", key) };
+				auto builder = engine::diag::Diagnostic::warning(
+					codes::imp("material-missing"),
+					std::format("{}: a primitive names no material", key)
+				).at(at);
+				if (ctx_.defaultMaterial.has_value()) {
+					auto edits = Vector<engine::diag::RecordEdit> {};
+					edits.push_back({ at, encodeGuid4228(ctx_.defaultMaterial.value()) });
+					std::move(builder).fix({ "assign the default material", {}, engine::diag::Applicability::eMachineApplicable, std::move(edits) });
+				}
+				ctx_.sink.emit(std::move(builder));
 			}
 		}
 
