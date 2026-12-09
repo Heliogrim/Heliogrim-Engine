@@ -23,7 +23,8 @@ namespace hg::editor::import {
 
 		[[nodiscard]] Result<NeutralScene, engine::diag::Diagnostic> translate(
 			ref<const SourceSet> source_,
-			ref<const ImportSettings> settings_
+			ref<const ImportSettings> settings_,
+			ref<engine::diag::DiagnosticSink> sink_
 		) const override;
 	};
 }
