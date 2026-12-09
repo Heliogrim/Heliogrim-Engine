@@ -5,6 +5,7 @@ make_test_project(
 		${PROJECT_NAME}::Editor.Action
 		${PROJECT_NAME}::Editor.Import
 		${PROJECT_NAME}::Engine.Diagnostics
+		${PROJECT_NAME}::Engine.Observability
 		${PROJECT_NAME}::Engine.Storage.Package
 		${PROJECT_NAME}::Engine.Serialization
 		${PROJECT_NAME}::Engine.Accel.Lang
