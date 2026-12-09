@@ -91,10 +91,14 @@ void FiberPool::release(ref<ptr<Fiber>> fiber_) {
 	fiber_ = nullptr;
 }
 
+// Pooled fibers keep their track on reuse; only a newly created fiber gets a new id.
+static std::atomic<u32> nextTrack { 1 };
+
 ptr<Fiber> FiberPool::acquireNew() noexcept {
 
 	auto* fiber = new Fiber {};
 	Fiber::create(fiber, &FiberLaunchPad::launch);
+	fiber->traceTrack = nextTrack.fetch_add(1, std::memory_order::relaxed);
 
 	/**
 	 *

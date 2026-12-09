@@ -151,7 +151,15 @@ void Worker::handle(void* args_) {
 			launcher.self->parent = fiber;
 			const auto launchedAt = std::chrono::steady_clock::now();
 			launcher.self->sliceStart = launchedAt;
+			if (const auto hook = traceSwitchHook.load(std::memory_order::relaxed); hook != nullptr) [[unlikely]] {
+				hook(SwitchEvent::eResume, launcher.self);
+			}
 			launcher();
+			if (launcher.self->task == nullptr) {
+				if (const auto hook = traceSwitchHook.load(std::memory_order::relaxed); hook != nullptr) [[unlikely]] {
+					hook(SwitchEvent::eSuspendDone, launcher.self);
+				}
+			}
 			schedule->leave(lane);
 			if (lane != Lane::eFrame) {
 				const auto ran = std::chrono::steady_clock::now() - launchedAt;
