@@ -1,4 +1,5 @@
 #include "VkGraphicsPipeline.hpp"
+#include "VkPipelineTidy.hpp"
 
 #include <Engine.Accel.Pipeline/Stage/StageDerivat.hpp>
 
@@ -18,31 +19,7 @@ VkGraphicsPipeline::~VkGraphicsPipeline() {
 }
 
 void VkGraphicsPipeline::tidy() {
-
-	const auto& device = _device;
-
-	// The Device object can outlive Graphics::destroy(), which destroys the vk::Device and leaves it null.
-	if (device == nullptr || not device->vkDevice()) {
-		return;
-	}
-
-	if (_vkPipe) {
-		device->vkDevice().destroyPipeline(reinterpret_cast<VkPipeline>(_vkPipe));
-		_vkPipe = nullptr;
-	}
-
-	if (_vkPipeLayout) {
-		device->vkDevice().destroyPipelineLayout(reinterpret_cast<VkPipelineLayout>(_vkPipeLayout));
-		_vkPipeLayout = nullptr;
-	}
-
-	if (not _vkDescLayouts.empty()) {
-		for (auto&& layout : _vkDescLayouts) {
-			device->vkDevice().destroyDescriptorSetLayout(reinterpret_cast<VkDescriptorSetLayout>(layout));
-		}
-		_vkDescLayouts.clear();
-	}
-
+	tidyVkPipeline(_device, _vkPipe, _vkPipeLayout, _vkDescLayouts);
 }
 
 void VkGraphicsPipeline::setStageDerivat(const size_t idx_, mref<smr<StageDerivat>> derivat_) {
