@@ -1,0 +1,60 @@
+module;
+export module Engine.Observability:Label;
+
+import std;
+import Engine.Common;
+
+import :Site;
+import :Span;
+import :Tier;
+
+export namespace hg::engine::obs {
+	/**
+	 * Debugger-label sink (GPU command stream); implemented by the owner of the stream, never by observability.
+	 */
+	class LabelSink {
+	public:
+		virtual ~LabelSink() noexcept = default;
+
+		virtual void beginLabel(ref<const SpanSite> site_) noexcept = 0;
+
+		virtual void endLabel() noexcept = 0;
+	};
+
+	/**
+	 * Coarse span plus a paired begin/end label on the sink; labels ignore the capture gate.
+	 * Coarse: the label calls compile out. Otherwise, per scope: one null check, and with a sink one virtual call pair.
+	 */
+	class LabeledSpan final {
+	public:
+		LabeledSpan(ref<const SpanSite> site_, ptr<LabelSink> sink_) noexcept :
+			_span(site_),
+			_sink(sink_) {
+			if constexpr (traceTier != TraceTier::eCoarse) {
+				if (_sink != nullptr) {
+					_sink->beginLabel(site_);
+				}
+			}
+		}
+
+		LabeledSpan(ref<const SpanSite> site_, ref<LabelSink> sink_) noexcept :
+			LabeledSpan(site_, &sink_) {}
+
+		LabeledSpan(const LabeledSpan&) = delete;
+
+		~LabeledSpan() noexcept {
+			if constexpr (traceTier != TraceTier::eCoarse) {
+				if (_sink != nullptr) {
+					_sink->endLabel();
+				}
+			}
+		}
+
+	public:
+		LabeledSpan& operator=(const LabeledSpan&) = delete;
+
+	private:
+		CoarseSpan<> _span;
+		[[maybe_unused]] ptr<LabelSink> _sink;
+	};
+}
