@@ -234,6 +234,7 @@ namespace GltfTranslator_ {
 		ASSERT_TRUE(scene.has_value());
 		const auto& positions = scene->meshes.at(0).primitives.at(0).streams.at(Attribute::ePosition);
 		EXPECT_EQ(std::get<Vector<f32>>(positions.data), (Vector<f32> { 0.F, 0.F, 0.F, 0.F, 0.F, 0.F, 5.F, 6.F, 7.F }));
+		EXPECT_EQ(scene->meshes.at(0).primitives.at(0).materialSlot, noIndex);
 	}
 
 	TEST(GltfTranslator, RejectsUriOutsideSourceFolder) {

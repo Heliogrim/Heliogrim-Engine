@@ -756,7 +756,7 @@ namespace {
 			}
 			if (not toTriangleList(prim.type, out.indices, budget_)) { return Unexpected<String> { "allocation budget exceeded" }; }
 			if (out.indices.size() % 3u != 0u) { return Unexpected<String> { "index count is not a multiple of three" }; }
-			out.materialSlot = prim.material != nullptr ? static_cast<u32>(prim.material - data_.materials) : 0u;
+			out.materialSlot = prim.material != nullptr ? static_cast<u32>(prim.material - data_.materials) : noIndex;
 			mesh.primitives.push_back(std::move(out));
 		}
 		return mesh;
