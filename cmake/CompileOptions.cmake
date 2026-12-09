@@ -288,6 +288,9 @@ if ("${CMAKE_CXX_COMPILER_ID}" MATCHES "GNU" OR "${CMAKE_CXX_COMPILER_ID}" MATCH
 			-Wno-float-equal
 			-Wno-padded
 
+			# clang-cl reports ID Clang, so the MSVC-only /Ob3 never applies; follow CMake's /Ob1
+			$<$<AND:$<STREQUAL:${CMAKE_CXX_COMPILER_FRONTEND_VARIANT},MSVC>,$<CONFIG:Release,RelWithDebInfo,Profile>>:/Ob2>
+
 			$<$<CXX_COMPILER_ID:GNU>:
 			-Wmaybe-uninitialized
 
