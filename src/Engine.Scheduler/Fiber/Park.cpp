@@ -5,6 +5,8 @@
 using namespace hg::engine::scheduler;
 using namespace hg;
 
+std::atomic<TraceSwitchHook> hg::engine::scheduler::traceSwitchHook { nullptr };
+
 #ifdef _DEBUG
 worker::PostSwitchHook worker::debugPostSwitchHook = nullptr;
 #endif
@@ -22,6 +24,10 @@ ref<ParkNode> hg::engine::scheduler::currentParkNode() noexcept {
 
 void hg::engine::scheduler::park(ref<ParkNode> node_) {
 	if (auto* const f = fiber::self::current()) {
+		// Before the switch: the worker only requeues or marks the node parked after the fiber has switched out.
+		if (const auto hook = traceSwitchHook.load(std::memory_order::relaxed); hook != nullptr) [[unlikely]] {
+			hook(SwitchEvent::eSuspendPark, f);
+		}
 		f->yield();
 		node_.state.store(ParkNode::State::eIdle, std::memory_order::relaxed);
 		return;
