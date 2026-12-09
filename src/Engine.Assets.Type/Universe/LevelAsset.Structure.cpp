@@ -7,31 +7,6 @@ using namespace ::hg::engine::serialization;
 using namespace ::hg::engine::assets;
 using namespace ::hg;
 
-/* Non-throwing counterpart of decodeGuid4228 ("pre-c0-c1-post", decimal); file data reaches this. */
-static Opt<Guid> try_decode_guid4228(StringView str_) {
-	Guid guid {};
-	const auto part = [&str_](auto& out_, const bool last_) {
-		const auto end = last_ ? str_.size() : str_.find('-');
-		if (end == StringView::npos || end == 0uLL) {
-			return false;
-		}
-
-		const auto [ptr, ec] = std::from_chars(str_.data(), str_.data() + end, out_);
-		if (ec != std::errc {} || ptr != str_.data() + end) {
-			return false;
-		}
-
-		str_.remove_prefix(last_ ? end : end + 1uLL);
-		return true;
-	};
-
-	if (part(guid.pre, false) && part(guid.c0, false) && part(guid.c1, false) && part(guid.post, true)) {
-		return Some(guid);
-	}
-
-	return None;
-}
-
 template <>
 void access::Structure<LevelAsset>::serialize(const LevelAsset& self_, mref<StructScopedSlot> record_) {
 
