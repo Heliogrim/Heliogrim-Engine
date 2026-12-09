@@ -79,7 +79,7 @@ namespace hg::test {
 					unpark(parked.load()->parkNode);
 					finished.wait(round);
 				}
-				stopCapture();
+				std::ignore = stopCapture();
 			}
 		);
 
@@ -131,7 +131,7 @@ namespace hg::test {
 		}
 		for (auto& thread : threads) { thread.join(); }
 
-		stopCapture();
+		std::ignore = stopCapture();
 		EXPECT_EQ(ringlessThreads(), 1u);
 	}
 
@@ -146,7 +146,7 @@ namespace hg::test {
 			}.join();
 		}
 
-		stopCapture();
+		std::ignore = stopCapture();
 		EXPECT_EQ(ringlessThreads(), 0u);
 	}
 
@@ -176,7 +176,7 @@ namespace hg::test {
 						for (auto i = 0; i < 40; ++i) {
 							ASSERT_TRUE(startCapture().has_value());
 							std::this_thread::sleep_for(std::chrono::microseconds { 200 });
-							stopCapture();
+							std::ignore = stopCapture();
 							Vector<u64> lost {};
 							for (const auto& [ring, r] : CaptureGuard::drain(&lost)) {
 								if (r.kind == RecordKind::eBegin) { ++count[r.id].first; }
