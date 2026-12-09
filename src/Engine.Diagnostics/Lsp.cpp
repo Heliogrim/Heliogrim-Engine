@@ -33,6 +33,10 @@ String diag::toLspCodeActionsJson(ref<const Diagnostic> diagnostic_) {
 	String out { "[" };
 	bool firstAction = true;
 	for (const auto& fix : diagnostic_.fixes()) {
+		/* LSP has no shape for record edits */
+		if (fix.edits.empty() and not fix.recordEdits.empty()) {
+			continue;
+		}
 		if (not firstAction) {
 			out.push_back(',');
 		}

@@ -59,6 +59,13 @@ namespace HgDiag {
 		EXPECT_EQ(toLspCodeActionsJson(Diagnostic::error(c, "m")), "[]");
 	}
 
+	TEST(Lsp, RecordOnlyFixHasNoAction) {
+		const auto& c = findCode(testTable, "first-kind");
+		const Diagnostic d = Diagnostic::warning(c, "m")
+		                     .fix(Fix { "rec", {}, Applicability::eMaybeIncorrect, { RecordEdit { AssetPath { "asset://x", "overrides/a/material" }, "v" } } });
+		EXPECT_EQ(toLspCodeActionsJson(d), "[]");
+	}
+
 	TEST(Lsp, EscapesMessage) {
 		const Diagnostic d = Diagnostic::error(findCode(testTable, "first-kind"), "a\"b\\c\nd\te\x01");
 		EXPECT_NE(toLspJson(d).find(R"("message":"a\"b\\c\nd\te\u0001")"), String::npos);
