@@ -3,6 +3,8 @@
 
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Common/Sal.hpp>
+#include <Engine.Common/String/Convert.hpp>
+#include <Engine.Common/String/Utf8String.hpp>
 
 import Editor.Action;
 import Editor.Assets.Default;
@@ -53,7 +55,7 @@ struct Indexed {
 /**/
 
 // @formatter:off
-static void package_discover_assets(mref<Arci<storage::system::PackageStorage>> packStore_);
+static void package_discover_assets(mref<Arci<storage::system::PackageStorage>> packStore_, mref<String> packagePath_);
 static bool is_archived_asset(mref<serialization::RecordScopedSlot> record_);
 static bool try_load_archived_asset(ref<const storage::ArchiveUrl> assetStorageUrl_, mref<serialization::RecordScopedSlot> record_, ref<serialization::LoadContext> ctx_);
 static bool auto_import(ref<const IndexBase> indexBase_, ref<Indexed> indexed_);
@@ -178,6 +180,7 @@ using LoadAwait = Future<void>;
 
 // @formatter:off
 [[nodiscard]] static Opt<Indexed> buildIndexedFrom(cref<path> lfs_);
+[[nodiscard]] static String pathText(ref<const std::filesystem::path> path_);
 [[nodiscard]] static Opt<LoadAwait> enqueueIndexedLoad(cref<Indexed> indexed_);
 // @formatter:on
 
@@ -206,6 +209,12 @@ Opt<Indexed> buildIndexedFrom(cref<path> lfs_) {
 	}
 
 	return None;
+}
+
+/* log text only; never persisted */
+static String pathText(ref<const std::filesystem::path> path_) {
+	const auto text = toUtf8(path_);
+	return text.has_value() ? toByteString(*text) : String { "<path is not valid UTF-8>" };
 }
 
 Opt<LoadAwait> enqueueIndexedLoad(cref<Indexed> indexed_) {
@@ -253,8 +262,8 @@ Opt<LoadAwait> enqueueIndexedLoad(cref<Indexed> indexed_) {
 	/**/
 
 	// @formatter:off
-	return Some(::hg::async([storePack = std::move(maybePackStore).value()]() mutable {
-		package_discover_assets(std::move(storePack));
+	return Some(::hg::async([storePack = std::move(maybePackStore).value(), packagePath = pathText(indexed_.meta)]() mutable {
+		package_discover_assets(std::move(storePack), std::move(packagePath));
 	}));
 	// @formatter:on
 }
@@ -522,7 +531,7 @@ static s64 probe_archived_assets(ref<resource::StorageReadonlyArchive> archive_,
 	}
 	return count;
 }
-void package_discover_assets(mref<Arci<storage::system::PackageStorage>> packStore_) {
+void package_discover_assets(mref<Arci<storage::system::PackageStorage>> packStore_, mref<String> packagePath_) {
 
 	const auto engine = Engine::getEngine();
 	const auto storeSys = StorageModule::get()->getSystem();
@@ -531,21 +540,30 @@ void package_discover_assets(mref<Arci<storage::system::PackageStorage>> packSto
 	// Question: Do we need a global lock to iterate the stored storage objects?
 
 	// TODO: Check whether we want an option to filter for a certain (raw, structured, layout) arch-type?
+	auto sink = diag::CollectingSink {};
+	const auto packageName = ::hg::move(packagePath_);
 	auto maybeEnumArchives = storeSys->enumArchivesFromPackage(::hg::move(packStore_));
 
 	/* Check for stored archives */
 
-	if (not maybeEnumArchives.has_value() || maybeEnumArchives.value().empty()) {
+	if (not maybeEnumArchives.has_value()) {
+		auto diagnostic = storage::toDiagnostic(maybeEnumArchives.error(), diag::AssetPath { packageName, {} });
+		diagnostic.addNote(std::format("while loading package '{}'", packageName));
+		sink.emit(::hg::move(diagnostic));
+		diag::logDiagnostics(sink.items());
+		return;
+	}
+
+	if (maybeEnumArchives.value().empty()) {
 		return;
 	}
 
 	/* Index / Load data from archives */
 
-	auto sink = diag::CollectingSink {};
 	for (auto&& archive : maybeEnumArchives.value()) {
 		// @formatter:off
 		const auto storageUrl = storage::ArchiveUrl { archive->getArchiveGuid() };
-		storeSys->query(::hg::move(archive), [&storageUrl, &sink](_In_ ref<resource::StorageReadonlyArchive> archive_) {
+		const auto queried = storeSys->query(::hg::move(archive), [&storageUrl, &sink](_In_ ref<resource::StorageReadonlyArchive> archive_) {
 			// @formatter:on
 
 			if (archive_.type() != resource::ArchiveType::eSerializedStructure) {
@@ -567,6 +585,11 @@ void package_discover_assets(mref<Arci<storage::system::PackageStorage>> packSto
 			// @formatter:off
 		});
 		// @formatter:on
+		if (not queried.has_value()) {
+			auto diagnostic = storage::toDiagnostic(queried.error(), diag::AssetPath { packageName, storageUrl.encode() });
+			diagnostic.addNote(std::format("while loading archive '{}' of package '{}'", storageUrl.encode(), packageName));
+			sink.emit(::hg::move(diagnostic));
+		}
 	}
 
 	diag::logDiagnostics(sink.items());
