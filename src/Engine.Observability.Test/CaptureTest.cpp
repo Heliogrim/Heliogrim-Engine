@@ -26,6 +26,13 @@ namespace hg::test {
 		};
 	}
 
+	TEST(Capture, ReinitLeavesNoStaleRecords) {
+		CaptureGuard guard { 0u };
+		rings()[0].push(Record {});
+		initObservability(0u, 4096u);
+		EXPECT_TRUE(CaptureGuard::drain().empty());
+	}
+
 	TEST(Capture, StartWithoutInitIsDiagnostic) {
 		shutdownObservability();
 		const auto result = startCapture();
