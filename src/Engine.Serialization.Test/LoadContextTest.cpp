@@ -29,6 +29,15 @@ namespace HgTestLoadContext {
 		EXPECT_EQ(res.error().front().notes().size(), 2uLL);
 	}
 
+	TEST(LoadContext, TruncatedRenderIsPinned) {
+		LoadContext ctx { 100, "a.lvl" };
+		ctx.fail({ eTruncated, 12, 2, {} });
+		CollectingSink sink {};
+		const auto res = ctx.finish(sink, "while loading level 'X'");
+		ASSERT_FALSE(res.has_value());
+		EXPECT_EQ(render(res.error().front()), "error[SER0002]: data ends inside a slot, or the archive reported a read error\n  --> blob  @ 12+2\n  = note: while loading level 'X'\n");
+	}
+
 	TEST(LoadContext, FinishTwiceReportsOnce) {
 		LoadContext ctx { 100 };
 		ctx.warn({ eUnknownField, 0, 0, "k" });

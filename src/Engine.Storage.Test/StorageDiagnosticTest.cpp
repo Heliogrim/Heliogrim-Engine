@@ -74,4 +74,8 @@ namespace StorageModule {
 		const Variant<std::invalid_argument, AccessError, std::bad_alloc> error { AccessError { "locked" } };
 		expectMapped(toDiagnostic(error, here()), 7, "locked");
 	}
+
+	TEST(StorageDiagnostic, RenderPinsCodeLocationAndNote) {
+		EXPECT_EQ(diag::render(toDiagnostic(AccessError { "locked" }, here())), "error[STO0007]: storage access denied\n  --> asset asset://a/b#rec\n  = note: locked\n");
+	}
 }
