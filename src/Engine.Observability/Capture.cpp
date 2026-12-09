@@ -12,6 +12,7 @@ import :Clock;
 import :Codes;
 import :Record;
 import :Span;
+import :TraceFile;
 import :TraceRing;
 
 using namespace hg::engine::obs;
@@ -46,6 +47,9 @@ namespace hg::engine::obs { namespace {
 	/* (epoch << 32) | sampleEveryFrames of the current capture; stored before `running`. */
 	std::atomic<u64> sampling { 0uLL };
 	ClockInfo clock {};
+	/* Owned by whoever holds `draining`. */
+	Opt<TraceWriter> writer {};
+	concurrent::SpinMutex draining {};
 
 	/* Read only inside traceBegin, traceEnd and the switch hook. */
 	struct Binding {
@@ -139,6 +143,14 @@ Result<void, diag::Diagnostic> hg::engine::obs::startCapture(ref<const CaptureOp
 	}
 
 	clock = calibrate(hasInvariantTsc());
+	if (not options_.file.empty()) {
+		auto opened = TraceWriter::open(options_.file, clock);
+		if (not opened.has_value()) {
+			return Unexpected { std::move(opened).error() };
+		}
+		concurrent::SpinLock guard { draining };
+		writer.emplace(std::move(opened).value());
+	}
 	scheduler::traceSwitchHook.store(&onSwitch, std::memory_order_relaxed);
 	const auto epoch = ++epochCounter != 0u ? epochCounter : ++epochCounter;
 	sampling.store((static_cast<u64>(epoch) << 32uLL) | options_.sampleEveryFrames, std::memory_order_seq_cst);
@@ -150,10 +162,39 @@ Result<void, diag::Diagnostic> hg::engine::obs::startCapture(ref<const CaptureOp
 }
 
 void hg::engine::obs::stopCapture() noexcept {
+	const auto wasRunning = running.exchange(false, std::memory_order_seq_cst);
 	/* seq_cst pair with `sampleGate`'s arm-then-recheck: a racing arm is either undone there or ordered before this store. */
-	running.store(false, std::memory_order_seq_cst);
 	captureEpoch.store(0u, std::memory_order_seq_cst);
 	scheduler::traceSwitchHook.store(nullptr, std::memory_order_relaxed);
+	if (not wasRunning) {
+		return;
+	}
+
+	/* A frame drain in flight finishes first; later ones find `running` false or the writer gone and skip. */
+	concurrent::SpinLock guard { draining };
+	if (writer.has_value()) {
+		try {
+			writer->drainOnce();
+			writer->finish(now(), ringlessThreads());
+		} catch (...) {
+			/* A failed stream is sticky; reporting it comes with the write-failure diagnostic. */
+		}
+		writer.reset();
+	}
+}
+
+void hg::engine::obs::drainFrame() noexcept {
+	concurrent::SpinLock guard { draining, concurrent::defer_lock };
+	if (not guard.try_lock()) {
+		return;
+	}
+	try {
+		if (writer.has_value() && running.load(std::memory_order_acquire)) {
+			writer->drainOnce();
+		}
+	} catch (...) {
+		/* A failed stream is sticky and reported at stop. */
+	}
 }
 
 ClockInfo hg::engine::obs::captureClock() noexcept {
