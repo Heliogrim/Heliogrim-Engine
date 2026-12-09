@@ -26,3 +26,27 @@ Guid hg::decodeGuid4228(string_view str_) {
 
 	return tmp;
 }
+
+Opt<Guid> hg::try_decode_guid4228(string_view str_) {
+	Guid guid {};
+	const auto part = [&str_](auto& out_, const bool last_) {
+		const auto end = last_ ? str_.size() : str_.find('-');
+		if (end == StringView::npos || end == 0uLL) {
+			return false;
+		}
+
+		const auto [ptr, ec] = std::from_chars(str_.data(), str_.data() + end, out_);
+		if (ec != std::errc {} || ptr != str_.data() + end) {
+			return false;
+		}
+
+		str_.remove_prefix(last_ ? end : end + 1uLL);
+		return true;
+	};
+
+	if (part(guid.pre, false) && part(guid.c0, false) && part(guid.c1, false) && part(guid.post, true)) {
+		return Some(guid);
+	}
+
+	return None;
+}
