@@ -18,5 +18,6 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Event
 		${PROJECT_NAME}::Engine.Logging
 		${PROJECT_NAME}::Engine.Scheduler
+		${PROJECT_NAME}::Engine.Observability
 		${PROJECT_NAME}::Heliogrim
 )

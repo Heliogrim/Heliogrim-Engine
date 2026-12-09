@@ -2,10 +2,13 @@
 
 import Engine.Core;
 import Engine.Level;
+import Engine.Observability;
 
 using namespace hg::engine::acs::schedule;
 using namespace hg::engine::scheduler;
 using namespace hg;
+
+namespace obs = hg::engine::obs;
 
 ActorTickStage::ActorTickStage(
 	cref<StageIdentifier> identifier_,
@@ -19,6 +22,7 @@ void ActorTickStage::staticDispatch(cref<StaticStageDispatcher> dispatcher_) {
 	dispatcher_.enqueue(
 		task::make_repetitive_task(
 			[]() {
+				const obs::CoarseSpan<"Loop.ActorTick"> span {};
 
 				const auto engine = Engine::getEngine();
 				const auto& ctxs = engine->getUniverseContexts();
