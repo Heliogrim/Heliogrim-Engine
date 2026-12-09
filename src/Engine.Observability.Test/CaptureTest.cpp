@@ -2,6 +2,7 @@
 
 /**/
 
+#include "CaptureGuard.hpp"
 #include "../Engine.Scheduler.Test/SpinUntil.hpp"
 #include "../Engine.Scheduler.Test/TestSchedulerEngine.hpp"
 
@@ -22,43 +23,6 @@ namespace hg::test {
 		struct LoggerScope {
 			LoggerScope() { Logger::setup(); }
 			~LoggerScope() { Logger::destroy(); }
-		};
-	}
-	namespace {
-		struct CaptureGuard {
-			explicit CaptureGuard(const u32 workers_) {
-				shutdownObservability();
-				initObservability(workers_, 4096u);
-				(void)drain();
-			}
-
-			~CaptureGuard() {
-				stopCapture();
-				shutdownObservability();
-			}
-
-			/* `dropped_` receives the records lost per ring since the previous drain. */
-			static Vector<std::pair<u32, Record>> drain(Vector<u64>* dropped_ = nullptr) {
-				Vector<std::pair<u32, Record>> all {};
-				std::array<Record, 4096> out {};
-				auto index = 0u;
-				for (auto& ring : rings()) {
-					u64 dropped = 0uL;
-					for (auto n = ring.drain(out, dropped);; n = ring.drain(out, dropped)) {
-						for (auto i = 0uz; i < n; ++i) {
-							all.emplace_back(index, out[i]);
-						}
-						if (n < out.size()) {
-							break;
-						}
-					}
-					if (dropped_ != nullptr) {
-						dropped_->push_back(dropped);
-					}
-					++index;
-				}
-				return all;
-			}
 		};
 	}
 
