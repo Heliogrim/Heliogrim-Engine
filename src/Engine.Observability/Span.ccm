@@ -20,20 +20,6 @@ export namespace hg::engine::obs {
 	[[gnu::noinline]] u64 traceBegin(ref<const SpanSite> site_) noexcept;
 
 	[[gnu::noinline]] void traceEnd(const u64 spanId_) noexcept;
-
-	/* Test-visible stub sink, replaced by the capture rings. */
-
-	struct StubEvent {
-		bool begin;
-		u64 id;
-	};
-
-	inline constexpr u32 stubCapacity = 256;
-
-	extern StubEvent stubEvents[stubCapacity];
-	extern std::atomic<u32> stubCount;
-
-	void stubReset() noexcept;
 }
 
 namespace hg::engine::obs {
@@ -41,9 +27,6 @@ namespace hg::engine::obs {
 	class [[maybe_unused]] ActiveSpan {
 	public:
 		constexpr static SpanSite site { Name.value };
-
-	private:
-		u64 _token = 0;
 
 	public:
 		FORCE_INLINE ActiveSpan() noexcept requires (Name.value[0] != '\0') :
@@ -63,6 +46,9 @@ namespace hg::engine::obs {
 				traceEnd(_token);
 			}
 		}
+
+	private:
+		u64 _token = 0;
 	};
 
 	template <FixedString Name>

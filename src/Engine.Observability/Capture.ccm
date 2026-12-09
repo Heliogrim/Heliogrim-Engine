@@ -1,0 +1,79 @@
+module;
+export module Engine.Observability:Capture;
+
+import std;
+import Engine.Common;
+import Engine.Diagnostics;
+
+import :Clock;
+import :Record;
+import :TraceRing;
+
+export namespace hg::engine::obs {
+	/**
+	 * Allocates `workers_` + 64 rings and resets thread-to-ring binding. A thread claims a ring slot on its first record and returns it when it exits, so short-lived threads do not exhaust the slots.
+	 * Ring storage is allocated once per process and never freed: clearing the scheduler hook does not wait for
+	 * in-flight hook calls, so a ring may still be written after `stopCapture`. A later call reuses the storage when
+	 * it is large enough; `ringRecords_` is rounded up to a power of two and only ever grows. It must not run during a capture or while threads
+	 * that recorded in an earlier run are alive.
+	 */
+	void initObservability(u32 workers_, u32 ringRecords_ = 16384u);
+
+	/**
+	 * Marks the rings uninitialised again (storage is kept); `startCapture` then returns OBS0001.
+	 */
+	void shutdownObservability() noexcept;
+
+	/**
+	 * Calibrates the clock, installs the scheduler switch hook and opens the span gate.
+	 * `startCapture` and `stopCapture` assume a single controller thread; they are not safe to race each other.
+	 * A Begin record's payload is the address of its `SpanSite` (static storage), Resume's is the ring index and
+	 * Suspend's is 0 park, 1 yield, 2 done.
+	 *
+	 * Drained output may contain unmatched records at both ends: spans that began before start have an End without a
+	 * Begin, spans open at stop have a Begin without an End, and Resume/Suspend records can appear without their
+	 * partner. The trace reader must accept all of these.
+	 */
+	[[nodiscard]] Result<void, diag::Diagnostic> startCapture();
+
+	/**
+	 * Closes the gate and clears the hook (relaxed store, does not wait for in-flight calls).
+	 */
+	void stopCapture() noexcept;
+
+	/**
+	 * Clock of the last `startCapture`, for the trace file header.
+	 */
+	[[nodiscard]] ClockInfo captureClock() noexcept;
+
+	/**
+	 * Threads that found no ring since the last init (all slots taken at once);
+	 * their spans are lost, unlike `TraceRing::drain`'s dropped count which covers overwritten records.
+	 */
+	[[nodiscard]] u64 ringlessThreads() noexcept;
+
+	/**
+	 * All rings. Drain only while no other drainer runs.
+	 */
+	[[nodiscard]] std::span<TraceRing> rings() noexcept;
+}
+
+/* Module-internal, used by `traceBegin` and `traceEnd` in Span.cpp. */
+namespace hg::engine::obs {
+	inline constexpr u32 noRing = ~0u;
+
+	/**
+	 * The calling thread's ring, or `noRing`.
+	 */
+	[[nodiscard]] u32 ringOfThread() noexcept;
+
+	/**
+	 * Next span id of a ring; never 0.
+	 */
+	[[nodiscard]] u64 nextSpanId(u32 ring_) noexcept;
+
+	/**
+	 * Writes a record of the calling fiber's (or thread's) track into the given ring.
+	 */
+	void emitOnTrack(u32 ring_, RecordKind kind_, u64 id_, u64 payload_) noexcept;
+}
