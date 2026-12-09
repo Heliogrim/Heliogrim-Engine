@@ -1,0 +1,79 @@
+module;
+export module Engine.Observability:TraceFile;
+
+import std;
+import Engine.Common;
+import Engine.Diagnostics;
+
+import :Clock;
+import :Record;
+
+export namespace hg::engine::obs {
+	static_assert(std::endian::native == std::endian::little, "the trace file is little-endian and written raw");
+
+	inline constexpr u16 traceFormatVersion = 1u;
+
+	/**
+	 * Chunk header is `{ kind: u16, flags: u16, size: u32 }`; readers skip kinds they do not know (spec 8).
+	 * Payloads: Sites `u32 n, n * { u64 key, u16 len, name }`; Tracks `u32 n, n * { u32 id, u8 thread, u16 len, name }`;
+	 * Counters `u32 n, n * { u64 id, u8 valueKind, u16 len, name }`; Records `u32 ring, u32 n, n * Record`;
+	 * Dropped `u32 ring, u64 lost`; End `u64 stopTicks, u64 ringlessThreads`.
+	 */
+	enum class ChunkKind : u16 {
+		eSites = 1u,
+		eTracks,
+		eCounters,
+		eRecords,
+		eDropped,
+		eEnd
+	};
+
+	/**
+	 * Append-only writer of the `HGTR` file. Every chunk is flushed whole, so a killed process leaves a readable prefix.
+	 * Site keys are the in-process address of the static `SpanSite` (resolved here, only the opaque key and the name
+	 * reach the file); counter value types come from the metric list by id.
+	 */
+	class TraceWriter {
+	private:
+		std::ofstream _out;
+		std::unordered_set<u64> _sites;
+		std::unordered_set<u32> _tracks;
+		std::unordered_set<u64> _counters;
+		/* Reused by drainOnce so the fiber stack stays small. */
+		Vector<Record> _scratch;
+		Vector<Record> _block;
+
+	public:
+		/**
+		 * Writes the Sites, Tracks and Counters entries first seen in `records_`, then Records, then Dropped if `dropped_` > 0.
+		 */
+		void writeBlock(const u32 ring_, const std::span<const Record> records_, const u64 dropped_ = 0uLL);
+
+		/**
+		 * Drains every ring of `rings()` into one block each. This is the body of the per-frame Background-lane drain task;
+		 * the task wiring waits for the frame driver, which calls `markFrame`.
+		 * Single drainer: a frame drain and the final stop drain must never overlap.
+		 */
+		void drainOnce();
+
+		/**
+		 * Raw chunk; also the way to add kinds a newer writer would know.
+		 */
+		void writeChunk(const u16 kind_, const std::string_view payload_);
+
+		/**
+		 * Writes the End chunk.
+		 */
+		void finish(const u64 stopTicks_, const u64 ringlessThreads_);
+
+		/* Sticky stream error; the caller (stopCapture) must surface it as OBS0007, nothing else reports it. */
+		[[nodiscard]] bool failed() const noexcept;
+
+	public:
+		/**
+		 * @param clock_ Clock of the capture (`captureClock()`), stored in the header.
+		 * @param file_ Only the bytes of the file are written, never this path.
+		 */
+		[[nodiscard]] static Result<TraceWriter, diag::Diagnostic> open(ref<const std::filesystem::path> file_, ref<const ClockInfo> clock_);
+	};
+}
