@@ -11,4 +11,6 @@ export import :Site;
 export import :Record;
 export import :Span;
 export import :Tier;
+export import :TraceFile;
+export import :TraceReader;
 export import :TraceRing;
