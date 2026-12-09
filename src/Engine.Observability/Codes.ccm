@@ -11,6 +11,9 @@ export namespace hg::engine::obs::codes {
 		{ { { { "OBS" } }, 2 }, "already-capturing", "capture started while another capture runs" },
 		{ { { { "OBS" } }, 3 }, "name-arena-full", "span site registry is full, further runtime names share one fallback site" },
 		{ { { { "OBS" } }, 4 }, "ring-pool-exhausted", "a thread found no trace ring and records nothing, see ringlessThreads()" },
+		{ { { { "OBS" } }, 5 }, "trace-unreadable", "a trace file could not be read: missing, not a trace, or a whole chunk is malformed" },
+		{ { { { "OBS" } }, 6 }, "trace-newer", "the trace file's format version is above the reader's" },
+		{ { { { "OBS" } }, 7 }, "trace-write-failed", "the trace file could not be created" },
 	};
 
 	consteval ref<const diag::DiagnosticCodeInfo> obs(const StringView key_) {
