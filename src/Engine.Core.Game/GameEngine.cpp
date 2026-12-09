@@ -59,6 +59,7 @@ bool GameEngine::preInit() {
 	_modules.addRootModule(*_scheduler);
 	_modules.addRootModule(_serialization);
 	_modules.addRootModule(_storage);
+	_modules.addRootModule(_observability);
 
 	/**/
 
@@ -96,6 +97,7 @@ bool GameEngine::init() {
 		_config.getOrDefault<u32>(engine::cfg::SchedulerConfigProperty::eWorkerReserve, 0u).value_or(0u),
 		scheduler::LanePolicyConfig::fromConfig(_config)
 	);
+	_observability.setup(static_cast<u32>(_scheduler->getWorkerCount()));
 	_resources->setup();
 
 	/**/
@@ -261,6 +263,9 @@ bool GameEngine::stop() {
 
 	/**/
 	coreStoppedSignal.wait();
+
+	/* Captures end while the scheduler still runs the drain tasks. */
+	_observability.stop();
 
 	/**/
 	scheduler::Signal schedulerStoppedSignal;
