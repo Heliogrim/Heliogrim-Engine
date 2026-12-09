@@ -8,6 +8,11 @@ import std;
 
 using namespace hg;
 
+std::string hg::pathToUtf8(ref<const std::filesystem::path> path_) {
+	const auto u8 = path_.generic_u8string();
+	return std::string { reinterpret_cast<const char*>(u8.data()), u8.size() };
+}
+
 #ifdef WIN32
 
 std::wstring hg::stringToWString(ref<const std::string> string_) {

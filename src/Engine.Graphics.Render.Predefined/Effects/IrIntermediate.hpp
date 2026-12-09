@@ -9,6 +9,8 @@ import Engine.Asserts;
 import Engine.Common;
 import Engine.Config;
 import Engine.Core;
+import Engine.Diagnostics;
+import Engine.Logging;
 import Engine.Storage;
 import Engine.Storage.System;
 #endif
@@ -30,6 +32,7 @@ namespace hg::engine::render {
 		}
 
 		auto& system = *engine::StorageModule::get()->getSystem();
+		auto failures = engine::diag::Diagnostics {};
 		for (const auto& [scheme, base] : checks) {
 			// Note: Includes are module-controlled input; never resolve outside the shader base.
 			const auto candidate = (base / name_).lexically_normal();
@@ -39,11 +42,19 @@ namespace hg::engine::render {
 			}
 
 			auto text = storage::readTextViaStorage(system, scheme, fs::Path { candidate });
-			if (text.has_value()) {
-				return ::hg::move(text).value();
+			if (not text.has_value()) {
+				// a later candidate may still yield text; the errors only matter if none does
+				auto diagnostic = ::hg::move(text).error();
+				diagnostic.addNote(std::format("while reading shader '{}'", name_.generic_string()));
+				failures.emplace_back(::hg::move(diagnostic));
+				continue;
+			}
+			if (text.value().has_value()) {
+				return ::hg::move(text).value().value();
 			}
 		}
 
+		engine::diag::logDiagnostics(failures);
 		::hg::breakpoint();
 		return {};
 	}

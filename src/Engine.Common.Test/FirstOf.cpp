@@ -45,4 +45,12 @@ namespace Common {
 		EXPECT_EQ(stringToWString(""), L"");
 	}
 	#endif
+
+	TEST(StringConvert, PathToUtf8KeepsNonAnsiNames) {
+		const auto path = std::filesystem::path { u8"\u65e5\u672c/a.pkg" };
+		const auto text = pathToUtf8(path);
+		EXPECT_EQ(text, "\xE6\x97\xA5\xE6\x9C\xAC/a.pkg");
+		const auto back = std::filesystem::path { std::u8string { reinterpret_cast<const char8_t*>(text.data()), text.size() } };
+		EXPECT_EQ(back, path);
+	}
 }

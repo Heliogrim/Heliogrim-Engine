@@ -2,6 +2,8 @@ import Editor.Boot;
 import Engine.Common;
 import Engine.Config;
 import Engine.Core;
+import Engine.Diagnostics;
+import Engine.Logging;
 import Engine.Graphics.Render.Passes;
 import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Scheduler;
@@ -61,6 +63,7 @@ namespace {
 
 		auto& system = *StorageModule::get()->getSystem();
 
+		auto failures = engine::diag::Diagnostics {};
 		for (const auto& [scheme, base] : checks) {
 			const auto candidate = (base / name).lexically_normal();
 			const auto relative = candidate.lexically_relative(base);
@@ -69,11 +72,19 @@ namespace {
 			}
 
 			auto text = storage::readTextViaStorage(system, scheme, ::hg::fs::Path { candidate });
-			if (text.has_value()) {
-				return Opt<String> { ::hg::move(text).value() };
+			if (not text.has_value()) {
+				// a later candidate may still yield text; the errors only matter if none does
+				auto diagnostic = ::hg::move(text).error();
+				diagnostic.addNote(std::format("while reading shader '{}'", name.generic_string()));
+				failures.emplace_back(::hg::move(diagnostic));
+				continue;
+			}
+			if (text.value().has_value()) {
+				return Opt<String> { ::hg::move(text).value().value() };
 			}
 		}
 
+		engine::diag::logDiagnostics(failures);
 		return None;
 	}
 }
