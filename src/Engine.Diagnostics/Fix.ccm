@@ -17,9 +17,15 @@ export namespace hg::engine::diag {
 		String replacement;
 	};
 
+	struct RecordEdit {
+		AssetPath at;
+		String value;
+	};
+
 	struct Fix {
 		String title;
 		Vector<TextEdit> edits;
 		Applicability applicability;
+		Vector<RecordEdit> recordEdits;
 	};
 }
