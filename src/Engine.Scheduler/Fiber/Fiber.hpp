@@ -56,6 +56,9 @@ namespace hg::engine::scheduler::fiber {
 		u32 watchDepth = 0uL;
 #endif
 
+		/** Trace track id: a new id per created fiber; kept across pooled reuse; 0 = unstamped. */
+		u32 traceTrack = 0;
+
 	public:
 		#if defined(WIN32)
 		/**

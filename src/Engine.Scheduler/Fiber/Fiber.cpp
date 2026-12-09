@@ -1,6 +1,7 @@
 #include "Fiber.hpp"
 
 #include "FiberPool.hpp"
+#include "Park.hpp"
 #include "../Process/BoostCell.hpp"
 #include "../Process/Schedule.hpp"
 
@@ -118,6 +119,9 @@ ptr<Fiber> self::current() noexcept {
 void self::yield() {
 	const auto fiber = current();
 	::hg::assertd(fiber != nullptr);
+	if (const auto hook = traceSwitchHook.load(std::memory_order::relaxed); hook != nullptr) [[unlikely]] {
+		hook(SwitchEvent::eSuspendYield, fiber);
+	}
 	fiber->yield();
 }
 
@@ -157,7 +161,7 @@ void self::checkpoint() {
 	const auto lane = effectiveLane();
 	// Boosted above the lane it was popped from: yield now, pushBoostable re-queues it in the raised lane (design 7.3).
 	if (lane != fiber->task->lane()) {
-		fiber->yield();
+		yield();
 		return;
 	}
 
@@ -167,7 +171,7 @@ void self::checkpoint() {
 
 	const auto elapsed = std::chrono::steady_clock::now() - fiber->sliceStart;
 	if (elapsed >= std::chrono::microseconds { fiber->schedule->sliceMicros() }) {
-		fiber->yield();
+		yield();
 	}
 }
 
