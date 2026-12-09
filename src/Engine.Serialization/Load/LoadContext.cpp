@@ -1,6 +1,5 @@
 #include "LoadContext.hpp"
 
-
 #include "../Diagnostic/Codes.hpp"
 
 import std;
@@ -171,12 +170,22 @@ namespace {
 		const auto mapped = mapKind(error_.kind);
 		String message = error_.detail.empty() ? String { mapped.code.summary } : error_.detail;
 
+		const String fieldNote = (mapped.bytes && not path_.empty()) ? "at field '" + path_ + "'" : String {};
 		diag::Location at = mapped.bytes ?
-			diag::Location { diag::ByteOffset { ::hg::move(path_), static_cast<u64>(error_.offset), static_cast<u64>(error_.length) } } :
+			diag::Location { diag::ByteOffset {
+				url_.empty() ? path_ : url_,
+				static_cast<u64>(error_.offset),
+				static_cast<u64>(error_.length)
+			} } :
 			diag::Location { diag::AssetPath { url_, ::hg::move(path_) } };
 
-		return asError_ ?
+		auto b = asError_ ?
 			diag::Diagnostic::error(mapped.code, ::hg::move(message)).at(::hg::move(at)) :
 			diag::Diagnostic::warning(mapped.code, ::hg::move(message)).at(::hg::move(at));
+		if (not fieldNote.empty()) {
+			return diag::Diagnostic { ::hg::move(::hg::move(b).note(fieldNote)) };
+		}
+
+		return diag::Diagnostic { ::hg::move(b) };
 	}
 }
