@@ -82,6 +82,9 @@ namespace hg::test {
 		ASSERT_EQ(read->frameTimesNs().size(), 2uz);
 		EXPECT_EQ(read->frameTimesNs()[0], 1000uLL);
 		EXPECT_EQ(read->frameTimesNs()[1], 700uLL);
+		ASSERT_EQ(read->frameMarksNs().size(), 3uz);
+		EXPECT_EQ(read->frameMarksNs()[1] - read->frameMarksNs()[0], 1000uLL);
+		EXPECT_EQ(read->frameMarksNs()[2] - read->frameMarksNs()[1], 700uLL);
 		EXPECT_EQ(read->dropped(), 7uLL);
 		EXPECT_EQ(read->ringlessThreads(), 3uLL);
 		EXPECT_EQ(read->clock().startUtcNs, 1234uLL);
@@ -136,6 +139,9 @@ namespace hg::test {
 		}
 		const auto read = TraceReader::open(file.path);
 		ASSERT_TRUE(read.has_value());
+		ASSERT_EQ(read->suspends().size(), 1uz);
+		EXPECT_EQ(read->suspends()[0].beginNs, 10uLL);
+		EXPECT_EQ(read->suspends()[0].endNs, 20uLL);
 		ASSERT_EQ(read->spans().size(), 2uz);
 		EXPECT_EQ(read->spans()[0].activeNs, 30uLL);
 		EXPECT_EQ(read->spans()[1].activeNs, 10uLL);

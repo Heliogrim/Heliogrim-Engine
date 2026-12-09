@@ -5,7 +5,6 @@ import std;
 import Engine.Common;
 import Engine.Diagnostics;
 
-import Engine.Diagnostics;
 import :Clock;
 import :Codes;
 import :Counter;
@@ -17,55 +16,91 @@ using namespace hg::engine::obs;
 using namespace hg::engine;
 using namespace hg;
 
-namespace hg::engine::obs { namespace {
-	struct Cursor {
-		const char* at;
-		std::size_t left;
-		bool ok = true;
+namespace hg::engine::obs {
+	namespace {
+		struct Cursor {
+			ptr<const char> at;
+			std::size_t left;
+			bool ok = true;
 
-		template <typename T>
-		T get() {
-			T value {};
-			if (left < sizeof(T)) {
-				ok = false;
+			template <typename T>
+			T get() {
+				T value {};
+				if (left < sizeof(T)) {
+					ok = false;
+					return value;
+				}
+				std::memcpy(&value, at, sizeof(T));
+				at += sizeof(T);
+				left -= sizeof(T);
 				return value;
 			}
-			std::memcpy(&value, at, sizeof(T));
-			at += sizeof(T);
-			left -= sizeof(T);
-			return value;
-		}
 
-		std::string_view text() {
-			const auto length = get<u16>();
-			if (not ok || left < length) {
-				ok = false;
-				return {};
+			std::string_view text() {
+				const auto length = get<u16>();
+				if (not ok || left < length) {
+					ok = false;
+					return {};
+				}
+				const std::string_view view { at, length };
+				at += length;
+				left -= length;
+				return view;
 			}
-			const std::string_view view { at, length };
-			at += length;
-			left -= length;
-			return view;
-		}
-	};
-
-	Unexpected<diag::Diagnostic> unreadable(const std::string_view why_) {
-		return Unexpected<diag::Diagnostic> {
-			diag::Diagnostic::error(codes::obs("trace-unreadable"), String { why_ })
 		};
+
+		struct TrackState {
+			Vector<u32> open;
+			Opt<u64> suspendedSince;
+		};
+
+		Unexpected<diag::Diagnostic> unreadable(const std::string_view why_);
 	}
+}
 
-	struct TrackState {
-		Vector<u32> open;
-		Opt<u64> suspendedSince;
-	};
-} }
+std::span<const SpanEvent> TraceReader::spans() const noexcept {
+	return _spans;
+}
 
-Result<TraceReader, diag::Diagnostic> TraceReader::open(cref<std::filesystem::path> file_) {
+std::span<const u64> TraceReader::frameTimesNs() const noexcept {
+	return _frames;
+}
+
+std::span<const u64> TraceReader::frameMarksNs() const noexcept {
+	return _frameMarks;
+}
+
+std::span<const SuspendEvent> TraceReader::suspends() const noexcept {
+	return _suspends;
+}
+
+std::span<const CounterSample> TraceReader::counters() const noexcept {
+	return _counters;
+}
+
+u64 TraceReader::dropped() const noexcept {
+	return _dropped;
+}
+
+u64 TraceReader::ringlessThreads() const noexcept {
+	return _ringless;
+}
+
+ClockInfo TraceReader::clock() const noexcept {
+	return _clock;
+}
+
+std::string_view TraceReader::trackName(const u32 track_) const noexcept {
+	const auto it = _trackNames.find(track_);
+	return it != _trackNames.end() ? std::string_view { it->second } : std::string_view {};
+}
+
+Result<TraceReader, diag::Diagnostic> TraceReader::open(ref<const std::filesystem::path> file_) {
 	std::ifstream in { file_, std::ios::binary };
 	if (not in) {
 		return unreadable("trace file cannot be opened");
 	}
+
 	const String data { std::istreambuf_iterator<char> { in }, std::istreambuf_iterator<char> {} };
 
 	TraceReader reader {};
@@ -73,6 +108,7 @@ Result<TraceReader, diag::Diagnostic> TraceReader::open(cref<std::filesystem::pa
 	if (head.left < 4uz || std::string_view { data }.substr(0uz, 4uz) != "HGTR") {
 		return unreadable("not a trace file");
 	}
+
 	head.at += 4;
 	head.left -= 4uz;
 	const auto version = head.get<u16>();
@@ -83,9 +119,11 @@ Result<TraceReader, diag::Diagnostic> TraceReader::open(cref<std::filesystem::pa
 	reader._clock.startTicks = head.get<u64>();
 	reader._clock.startUtcNs = head.get<u64>();
 	(void)head.text();
-	if (not head.ok || version == 0u || clockKind > static_cast<u8>(ClockKind::eQpc) || reader._clock.ticksPerSecond == 0uLL) {
+	if (not head.ok || version == 0u || clockKind > static_cast<u8>(ClockKind::eQpc) || reader._clock.ticksPerSecond == 0uLL
+		|| reader._clock.ticksPerSecond > 10'000'000'000uLL) {
 		return unreadable("trace header is incomplete");
 	}
+
 	if (version > traceFormatVersion) {
 		const auto& info = codes::obs("trace-newer");
 		return Unexpected<diag::Diagnostic> { diag::Diagnostic::error(info, String { info.summary }) };
@@ -103,6 +141,7 @@ Result<TraceReader, diag::Diagnostic> TraceReader::open(cref<std::filesystem::pa
 		if (chunk.left < size) {
 			break;
 		}
+
 		Cursor body { chunk.at, size };
 		head.at = chunk.at + size;
 		head.left = chunk.left - size;
@@ -188,8 +227,9 @@ Result<TraceReader, diag::Diagnostic> TraceReader::open(cref<std::filesystem::pa
 	u64 lastNs = 0uLL;
 
 	/* A pending suspend ends here; Begin and End on a parked track imply the Resume (core skew). */
-	const auto closeParking = [&](ref<TrackState> track_, const u64 ns_) {
+	const auto closeParking = [&](const u32 trackId_, ref<TrackState> track_, const u64 ns_) {
 		if (track_.suspendedSince) {
+			reader._suspends.push_back(SuspendEvent { trackId_, *track_.suspendedSince, ns_ });
 			for (const auto index : track_.open) {
 				suspended[index] += ns_ - *track_.suspendedSince;
 			}
@@ -204,7 +244,7 @@ Result<TraceReader, diag::Diagnostic> TraceReader::open(cref<std::filesystem::pa
 
 		switch (record.kind) {
 			case RecordKind::eBegin: {
-				closeParking(track, ns);
+				closeParking(record.track, track, ns);
 				const auto index = static_cast<u32>(reader._spans.size());
 				reader._spans.push_back(
 					SpanEvent {
@@ -217,7 +257,7 @@ Result<TraceReader, diag::Diagnostic> TraceReader::open(cref<std::filesystem::pa
 				break;
 			}
 			case RecordKind::eEnd: {
-				closeParking(track, ns);
+				closeParking(record.track, track, ns);
 				const auto it = FindIf(
 					track.open.rbegin(),
 					track.open.rend(),
@@ -250,7 +290,7 @@ Result<TraceReader, diag::Diagnostic> TraceReader::open(cref<std::filesystem::pa
 			}
 			case RecordKind::eResume: {
 				/* Core skew can order a Resume before its Suspend; without a pending suspend it is a no-op. */
-				closeParking(track, ns);
+				closeParking(record.track, track, ns);
 				break;
 			}
 			case RecordKind::eFrame: {
@@ -258,6 +298,7 @@ Result<TraceReader, diag::Diagnostic> TraceReader::open(cref<std::filesystem::pa
 					reader._frames.push_back(ns - *lastFrame);
 				}
 				lastFrame = ns;
+				reader._frameMarks.push_back(ns);
 				break;
 			}
 			case RecordKind::eCounter: {
@@ -293,6 +334,8 @@ Result<TraceReader, diag::Diagnostic> TraceReader::open(cref<std::filesystem::pa
 		if (not track.suspendedSince) {
 			continue;
 		}
+
+		reader._suspends.push_back(SuspendEvent { id, *track.suspendedSince, std::max(stopNs, *track.suspendedSince) });
 		for (const auto index : track.open) {
 			auto& span = reader._spans[index];
 			span.activeNs -= std::min(span.activeNs, stopNs - std::max(*track.suspendedSince, span.beginNs));
@@ -302,31 +345,14 @@ Result<TraceReader, diag::Diagnostic> TraceReader::open(cref<std::filesystem::pa
 	return reader;
 }
 
-std::span<const SpanEvent> TraceReader::spans() const noexcept {
-	return _spans;
-}
+/**/
 
-std::span<const u64> TraceReader::frameTimesNs() const noexcept {
-	return _frames;
-}
-
-std::span<const CounterSample> TraceReader::counters() const noexcept {
-	return _counters;
-}
-
-u64 TraceReader::dropped() const noexcept {
-	return _dropped;
-}
-
-u64 TraceReader::ringlessThreads() const noexcept {
-	return _ringless;
-}
-
-ClockInfo TraceReader::clock() const noexcept {
-	return _clock;
-}
-
-std::string_view TraceReader::trackName(const u32 track_) const noexcept {
-	const auto it = _trackNames.find(track_);
-	return it != _trackNames.end() ? std::string_view { it->second } : std::string_view {};
+namespace hg::engine::obs {
+	namespace {
+		Unexpected<diag::Diagnostic> unreadable(const std::string_view why_) {
+			return Unexpected<diag::Diagnostic> {
+				diag::Diagnostic::error(codes::obs("trace-unreadable"), String { why_ })
+			};
+		}
+	}
 }

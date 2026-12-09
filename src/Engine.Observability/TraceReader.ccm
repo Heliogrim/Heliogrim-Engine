@@ -35,24 +35,60 @@ export namespace hg::engine::obs {
 		u64 bits;
 	};
 
+	/* A park of one track (Suspend until Resume); an open park ends at the stop time. */
+	struct SuspendEvent {
+		u32 track;
+		u64 beginNs;
+		u64 endNs;
+	};
+
 	/**
 	 * Reads the whole file, up to the last whole chunk, and merges the rings by time. Unmatched records at the
 	 * capture edges (End without Begin, Resume without Suspend, Begin without End) are accepted.
 	 */
 	class TraceReader {
+	private:
+		struct CounterInfo {
+			String name;
+			Metric::ValueKind kind;
+		};
+
 	public:
 		/* Names are string_views into the reader's own maps, so copies would dangle. */
 		TraceReader(const TraceReader&) = delete;
-		TraceReader& operator=(const TraceReader&) = delete;
 		TraceReader(TraceReader&&) noexcept = default;
+
+	private:
+		TraceReader() = default;
+
+	public:
+		TraceReader& operator=(const TraceReader&) = delete;
 		TraceReader& operator=(TraceReader&&) noexcept = default;
 
-		[[nodiscard]] static Result<TraceReader, diag::Diagnostic> open(cref<std::filesystem::path> file_);
+	private:
+		ClockInfo _clock {};
+		u64 _dropped = 0uLL;
+		u64 _ringless = 0uLL;
+		/* Stay std::unordered_map (not DenseMap): handed-out string_views rely on node stability. */
+		std::unordered_map<u64, String> _siteNames;
+		std::unordered_map<u32, String> _trackNames;
+		std::unordered_map<u64, CounterInfo> _counterInfos;
+		Vector<SpanEvent> _spans;
+		Vector<u64> _frames;
+		Vector<u64> _frameMarks;
+		Vector<SuspendEvent> _suspends;
+		Vector<CounterSample> _counters;
 
+	public:
 		[[nodiscard]] std::span<const SpanEvent> spans() const noexcept;
 
 		/* Distance between consecutive frame markers. */
 		[[nodiscard]] std::span<const u64> frameTimesNs() const noexcept;
+
+		/* Time of each frame marker. */
+		[[nodiscard]] std::span<const u64> frameMarksNs() const noexcept;
+
+		[[nodiscard]] std::span<const SuspendEvent> suspends() const noexcept;
 
 		[[nodiscard]] std::span<const CounterSample> counters() const noexcept;
 
@@ -64,25 +100,9 @@ export namespace hg::engine::obs {
 
 		[[nodiscard]] ClockInfo clock() const noexcept;
 
-		[[nodiscard]] std::string_view trackName(u32 track_) const noexcept;
+		[[nodiscard]] std::string_view trackName(const u32 track_) const noexcept;
 
-	private:
-		TraceReader() = default;
-
-		struct CounterInfo {
-			String name;
-			Metric::ValueKind kind;
-		};
-
-		ClockInfo _clock {};
-		u64 _dropped = 0uLL;
-		u64 _ringless = 0uLL;
-		/* Stay std::unordered_map (not DenseMap): handed-out string_views rely on node stability. */
-		std::unordered_map<u64, String> _siteNames;
-		std::unordered_map<u32, String> _trackNames;
-		std::unordered_map<u64, CounterInfo> _counterInfos;
-		Vector<SpanEvent> _spans;
-		Vector<u64> _frames;
-		Vector<CounterSample> _counters;
+	public:
+		[[nodiscard]] static Result<TraceReader, diag::Diagnostic> open(ref<const std::filesystem::path> file_);
 	};
 }
