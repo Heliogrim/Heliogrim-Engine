@@ -1,0 +1,13 @@
+module;
+export module Engine.Observability:Frame;
+
+import Engine.Common;
+
+export namespace hg::engine::obs {
+	/**
+	 * While a capture runs: arms or disarms the span gate for sampled captures (frame % sampleEveryFrames == 0),
+	 * writes an `eFrame` record (id = frame index) into the calling ring, then one `eCounter` record per registered
+	 * counter or gauge (id = `Metric::id()`, payload = value). Does nothing otherwise.
+	 */
+	void markFrame(const u64 frameIndex_) noexcept;
+}

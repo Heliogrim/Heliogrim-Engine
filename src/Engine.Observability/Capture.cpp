@@ -23,8 +23,8 @@ namespace hg::engine::obs { namespace {
 	constexpr u64 trackOffFiber = 0x8000'0000uLL;
 
 	struct Block {
-		TraceRing* rings = nullptr;
-		u64* sequence = nullptr;
+		ptr<TraceRing> rings = nullptr;
+		ptr<u64> sequence = nullptr;
 		u32 count = 0u;
 		u32 records = 0u;
 	};
@@ -42,6 +42,9 @@ namespace hg::engine::obs { namespace {
 	std::atomic<u64> ringless { 0u };
 	std::atomic<bool> ringlessReported { false };
 	u32 epochCounter = 0u;
+	std::atomic<bool> running { false };
+	/* (epoch << 32) | sampleEveryFrames of the current capture; stored before `running`. */
+	std::atomic<u64> sampling { 0uLL };
 	ClockInfo clock {};
 
 	/* Read only inside traceBegin, traceEnd and the switch hook. */
@@ -61,6 +64,153 @@ namespace hg::engine::obs { namespace {
 
 	u32 claimSlot() noexcept;
 
+	u64 trackOf(const u32 ring_) noexcept;
+	void emit(const u32 ring_, const RecordKind kind_, const u64 id_, const u64 payload_, const u64 track_) noexcept;
+	void onSwitch(const scheduler::SwitchEvent event_, const ptr<scheduler::fiber::Fiber> fiber_) noexcept;
+} }
+
+u32 hg::engine::obs::ringOfThread() noexcept {
+	if (binding.retired) {
+		return noRing;
+	}
+	const auto gen = generation.load(std::memory_order_acquire);
+	if (binding.generation != gen) {
+		binding.generation = gen;
+		binding.ring = claimSlot();
+		if (binding.ring != noRing) {
+			/* Constructing the guard registers the release for the thread's exit. */
+			thread_local const SlotGuard guard {};
+			(void)guard;
+		} else {
+			ringless.fetch_add(1u, std::memory_order_relaxed);
+			if (not ringlessReported.exchange(true, std::memory_order_relaxed)) {
+				const auto& info = codes::obs("ring-pool-exhausted");
+				const diag::Diagnostic warning = diag::Diagnostic::warning(info, "all ring slots are taken");
+				Logger::warn(diag::render(warning));
+			}
+		}
+	}
+	return binding.ring;
+}
+
+void hg::engine::obs::initObservability(const u32 workers_, const u32 ringRecords_) {
+	const auto count = workers_ + poolSlots;
+	if (block.count < count) {
+		/* The old block is leaked on purpose, see the header comment. */
+		const auto records = std::bit_ceil(std::max(ringRecords_, block.records));
+		/* One allocation: [rings][sequences][records]; no tagged-allocation facility exists in the engine yet (ADR 0009). */
+		const auto ringBytes = sizeof(TraceRing) * count;
+		const auto sequenceBytes = sizeof(u64) * count;
+		const auto recordsAt = (ringBytes + sequenceBytes + 63uz) & ~63uz;
+		auto* const base = static_cast<ptr<std::byte>>(
+			::operator new(recordsAt + sizeof(Record) * records * count, std::align_val_t { 64uz })
+		);
+		auto* const rings = reinterpret_cast<ptr<TraceRing>>(base);
+		auto* const sequence = reinterpret_cast<ptr<u64>>(base + ringBytes);
+		auto* const storage = reinterpret_cast<ptr<Record>>(base + recordsAt);
+		for (auto i = 0uz; i < count; ++i) {
+			new (rings + i) TraceRing { std::span<Record> { storage + i * records, records } };
+			sequence[i] = 0uLL;
+		}
+		block = { rings, sequence, count, records };
+	}
+
+	slotLimit = count;
+	freeSlots.clear();
+	freeSlots.reserve(count);
+	ringless.store(0uLL, std::memory_order_relaxed);
+	nextSlot.store(0u, std::memory_order_relaxed);
+	ringlessReported.store(false, std::memory_order_relaxed);
+	generation.fetch_add(1u, std::memory_order_release);
+	initialised = true;
+}
+
+void hg::engine::obs::shutdownObservability() noexcept {
+	stopCapture();
+	initialised = false;
+}
+
+Result<void, diag::Diagnostic> hg::engine::obs::startCapture(ref<const CaptureOptions> options_) {
+	if (not initialised) {
+		return diag::Diagnostic::error(codes::obs("not-initialised"), "startCapture called before initObservability");
+	}
+	if (running.load(std::memory_order_relaxed)) {
+		return diag::Diagnostic::error(codes::obs("already-capturing"), "startCapture called while a capture runs");
+	}
+
+	clock = calibrate(hasInvariantTsc());
+	scheduler::traceSwitchHook.store(&onSwitch, std::memory_order_relaxed);
+	const auto epoch = ++epochCounter != 0u ? epochCounter : ++epochCounter;
+	sampling.store((static_cast<u64>(epoch) << 32uLL) | options_.sampleEveryFrames, std::memory_order_seq_cst);
+	running.store(true, std::memory_order_seq_cst);
+	if (options_.sampleEveryFrames == 0u) {
+		captureEpoch.store(epoch, std::memory_order_release);
+	}
+	return {};
+}
+
+void hg::engine::obs::stopCapture() noexcept {
+	/* seq_cst pair with `sampleGate`'s arm-then-recheck: a racing arm is either undone there or ordered before this store. */
+	running.store(false, std::memory_order_seq_cst);
+	captureEpoch.store(0u, std::memory_order_seq_cst);
+	scheduler::traceSwitchHook.store(nullptr, std::memory_order_relaxed);
+}
+
+ClockInfo hg::engine::obs::captureClock() noexcept {
+	return clock;
+}
+
+u64 hg::engine::obs::ringlessThreads() noexcept {
+	return ringless.load(std::memory_order_relaxed);
+}
+
+std::span<TraceRing> hg::engine::obs::rings() noexcept {
+	return { block.rings, block.count };
+}
+
+u64 hg::engine::obs::nextSpanId(const u32 ring_) noexcept {
+	// ids are (ring << 48) | sequence; the sequence starts at 1 so a token is never 0
+	return (static_cast<u64>(ring_) << 48uLL) | ++block.sequence[ring_];
+}
+
+void hg::engine::obs::emitOnTrack(const u32 ring_, const RecordKind kind_, const u64 id_, const u64 payload_) noexcept {
+	emit(ring_, kind_, id_, payload_, trackOf(ring_));
+}
+
+bool hg::engine::obs::captureRunning() noexcept {
+	return running.load(std::memory_order_acquire);
+}
+
+void hg::engine::obs::sampleGate(const u64 frameIndex_) noexcept {
+	const auto packed = sampling.load(std::memory_order_seq_cst);
+	const auto every = static_cast<u32>(packed);
+	const auto epoch = static_cast<u32>(packed >> 32uLL);
+	if (every == 0u) {
+		return;
+	}
+	u32 expected = 0u;
+	if (frameIndex_ % every != 0uLL) {
+		expected = epoch;
+		captureEpoch.compare_exchange_strong(expected, 0u, std::memory_order_seq_cst);
+		return;
+	}
+	if (captureEpoch.compare_exchange_strong(expected, epoch, std::memory_order_seq_cst)
+		&& (not running.load(std::memory_order_seq_cst) || sampling.load(std::memory_order_seq_cst) != packed)) {
+		expected = epoch;
+		captureEpoch.compare_exchange_strong(expected, 0u, std::memory_order_seq_cst);
+	}
+}
+
+void hg::engine::obs::traceEmit(const RecordKind kind_, const u64 id_, const u64 payload_) noexcept {
+	const auto ring = ringOfThread();
+	if (ring != noRing) {
+		emit(ring, kind_, id_, payload_, trackOf(ring));
+	}
+}
+
+/**/
+
+namespace hg::engine::obs { namespace {
 	u64 trackOf(const u32 ring_) noexcept {
 		const auto* const fiber = scheduler::fiber::self::current();
 		return fiber != nullptr ? fiber->traceTrack : (trackOffFiber | ring_);
@@ -114,104 +264,3 @@ namespace hg::engine::obs { namespace {
 		return slot;
 	}
 } }
-
-u32 hg::engine::obs::ringOfThread() noexcept {
-	if (binding.retired) {
-		return noRing;
-	}
-	const auto gen = generation.load(std::memory_order_acquire);
-	if (binding.generation != gen) {
-		binding.generation = gen;
-		binding.ring = claimSlot();
-		if (binding.ring != noRing) {
-			/* Constructing the guard registers the release for the thread's exit. */
-			thread_local const SlotGuard guard {};
-			(void)guard;
-		} else {
-			ringless.fetch_add(1u, std::memory_order_relaxed);
-			if (not ringlessReported.exchange(true, std::memory_order_relaxed)) {
-				const auto& info = codes::obs("ring-pool-exhausted");
-				const diag::Diagnostic warning = diag::Diagnostic::warning(info, "all ring slots are taken");
-				Logger::warn(diag::render(warning));
-			}
-		}
-	}
-	return binding.ring;
-}
-
-void hg::engine::obs::initObservability(const u32 workers_, const u32 ringRecords_) {
-	const auto count = workers_ + poolSlots;
-	if (block.count < count) {
-		/* The old block is leaked on purpose, see the header comment. */
-		const auto records = std::bit_ceil(std::max(ringRecords_, block.records));
-		/* One allocation: [rings][sequences][records]; no tagged-allocation facility exists in the engine yet (ADR 0009). */
-		const auto ringBytes = sizeof(TraceRing) * count;
-		const auto sequenceBytes = sizeof(u64) * count;
-		const auto recordsAt = (ringBytes + sequenceBytes + 63uz) & ~63uz;
-		auto* const base = static_cast<std::byte*>(
-			::operator new(recordsAt + sizeof(Record) * records * count, std::align_val_t { 64uz })
-		);
-		auto* const rings = reinterpret_cast<TraceRing*>(base);
-		auto* const sequence = reinterpret_cast<u64*>(base + ringBytes);
-		auto* const storage = reinterpret_cast<Record*>(base + recordsAt);
-		for (auto i = 0uz; i < count; ++i) {
-			new (rings + i) TraceRing { std::span<Record> { storage + i * records, records } };
-			sequence[i] = 0uLL;
-		}
-		block = { rings, sequence, count, records };
-	}
-
-	slotLimit = count;
-	freeSlots.clear();
-	freeSlots.reserve(count);
-	ringless.store(0uLL, std::memory_order_relaxed);
-	nextSlot.store(0u, std::memory_order_relaxed);
-	ringlessReported.store(false, std::memory_order_relaxed);
-	generation.fetch_add(1u, std::memory_order_release);
-	initialised = true;
-}
-
-void hg::engine::obs::shutdownObservability() noexcept {
-	stopCapture();
-	initialised = false;
-}
-
-Result<void, diag::Diagnostic> hg::engine::obs::startCapture() {
-	if (not initialised) {
-		return diag::Diagnostic::error(codes::obs("not-initialised"), "startCapture called before initObservability");
-	}
-	if (captureEpoch.load(std::memory_order_relaxed) != 0u) {
-		return diag::Diagnostic::error(codes::obs("already-capturing"), "startCapture called while a capture runs");
-	}
-
-	clock = calibrate(hasInvariantTsc());
-	scheduler::traceSwitchHook.store(&onSwitch, std::memory_order_relaxed);
-	captureEpoch.store(++epochCounter != 0u ? epochCounter : ++epochCounter, std::memory_order_release);
-	return {};
-}
-
-void hg::engine::obs::stopCapture() noexcept {
-	captureEpoch.store(0u, std::memory_order_release);
-	scheduler::traceSwitchHook.store(nullptr, std::memory_order_relaxed);
-}
-
-ClockInfo hg::engine::obs::captureClock() noexcept {
-	return clock;
-}
-
-u64 hg::engine::obs::ringlessThreads() noexcept {
-	return ringless.load(std::memory_order_relaxed);
-}
-
-std::span<TraceRing> hg::engine::obs::rings() noexcept {
-	return { block.rings, block.count };
-}
-
-u64 hg::engine::obs::nextSpanId(const u32 ring_) noexcept {
-	// ids are (ring << 48) | sequence; the sequence starts at 1 so a token is never 0
-	return (static_cast<u64>(ring_) << 48uLL) | ++block.sequence[ring_];
-}
-
-void hg::engine::obs::emitOnTrack(const u32 ring_, const RecordKind kind_, const u64 id_, const u64 payload_) noexcept {
-	emit(ring_, kind_, id_, payload_, trackOf(ring_));
-}
