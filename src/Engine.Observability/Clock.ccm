@@ -1,0 +1,60 @@
+module;
+
+#if defined(_WIN32)
+#include <intrin.h>
+#endif
+
+export module Engine.Observability:Clock;
+
+import std;
+import Engine.Common;
+
+namespace hg::engine::obs {
+	/* Set once by `calibrate` before a capture starts; a relaxed load of it is a plain mov. */
+	inline std::atomic_bool qpcActive { false };
+
+	[[nodiscard]] u64 queryQpc() noexcept;
+}
+
+export namespace hg::engine::obs {
+	enum class ClockKind : u8 {
+		eTsc,
+		eQpc
+	};
+
+	struct ClockInfo {
+		ClockKind kind;
+		u64 ticksPerSecond;
+		u64 startTicks;
+		u64 startUtcNs;
+	};
+
+	/**
+	 * CPUID 0x80000007 EDX bit 8; false off x86 Windows.
+	 */
+	[[nodiscard]] bool hasInvariantTsc() noexcept;
+
+	/**
+	 * Selects the clock `now` reads and measures its tick rate (50 ms against QPC for TSC).
+	 * Not thread-safe: call before capture starts, with no spans being recorded.
+	 *
+	 * @param invariantTsc_ Result of `hasInvariantTsc()`; injectable so tests can force the fallback.
+	 */
+	[[nodiscard]] ClockInfo calibrate(const bool invariantTsc_);
+
+	/**
+	 * Trace timestamp in the ticks of the last `calibrate`. The TSC/QPC choice is one
+	 * relaxed load of a flag that is constant during a capture (well predicted, no call on the TSC path).
+	 */
+	[[nodiscard]] inline u64 now() noexcept {
+	#if defined(_WIN32) && (defined(_M_X64) || defined(_M_IX86))
+		// No lfence/rdtscp on purpose: tens of cycles of span-edge skew are fine.
+		if (qpcActive.load(std::memory_order_relaxed)) [[unlikely]] {
+			return queryQpc();
+		}
+		return __rdtsc();
+	#else
+		return queryQpc();
+	#endif
+	}
+}
