@@ -44,8 +44,27 @@ namespace hg::engine::accel {
 			}
 		};
 
+		/** A `PreKey` looked up without copying its fixed state. */
+		struct PreKeyView {
+			ptr<const AccelerationEffect> effect;
+			ref<const FixedState> state;
+		};
+
 		struct PreKeyHash {
+			using is_transparent = void;
 			[[nodiscard]] size_t operator()(ref<const PreKey> key_) const noexcept;
+			[[nodiscard]] size_t operator()(ref<const PreKeyView> key_) const noexcept;
+		};
+
+		struct PreKeyEqual {
+			using is_transparent = void;
+			[[nodiscard]] bool operator()(ref<const PreKey> l_, ref<const PreKey> r_) const noexcept { return l_ == r_; }
+
+			[[nodiscard]] bool operator()(ref<const PreKey> l_, ref<const PreKeyView> r_) const noexcept {
+				return l_.effect.get() == r_.effect && l_.state == r_.state;
+			}
+
+			[[nodiscard]] bool operator()(ref<const PreKeyView> l_, ref<const PreKey> r_) const noexcept { return (*this)(r_, l_); }
 		};
 
 	public:
@@ -69,7 +88,7 @@ namespace hg::engine::accel {
 		mutable concurrent::SpinMutex _lock;
 		DenseMap<PipelineStateKey, u32, PipelineStateKeyHash> _index;
 		/** Lets a hit skip the pass build `shaderKeyOf` costs. */
-		DenseMap<PreKey, u32, PreKeyHash> _preIndex;
+		DenseMap<PreKey, u32, PreKeyHash, PreKeyEqual> _preIndex;
 		Vector<uptr<Entry>> _entries;
 		Deque<u32> _pendingVisible;
 		Deque<u32> _pendingPrewarm;
