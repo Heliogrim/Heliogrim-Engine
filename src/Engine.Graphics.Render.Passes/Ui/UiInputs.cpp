@@ -93,13 +93,21 @@ void ReflowCapture::fill(const u64 targetKey_, ref<const graphics::scene::SceneV
 		return;
 	}
 
-	auto& window = model->getWindow();
+	fill(targetKey_, model->getWindow(), inputs_, sync_);
+}
+
+void ReflowCapture::fill(const u64 targetKey_, ref<reflow::Window> window_, ref<UiInputs> inputs_, ref<FrameSync> sync_) {
+	inputs_.opaque.clear();
+	inputs_.alpha.clear();
+
+	auto& window = window_;
 	const auto& layout = window.getLayoutState();
 	if (layout.layoutSize.anyZero()) {
 		return;
 	}
 
-	auto records = reflow::ReflowCommandBuffer {};
+	auto& records = recordsOf(targetKey_);
+	records.reset();
 	const auto scissor = math::Extent2f32 {
 		std::ceilf(layout.layoutSize.x), std::ceilf(layout.layoutSize.y), std::floorf(layout.layoutOffset.x),
 		std::floorf(layout.layoutOffset.y)
@@ -109,6 +117,14 @@ void ReflowCapture::fill(const u64 targetKey_, ref<const graphics::scene::SceneV
 	// like the legacy pass: popping the window scissor closes its span
 	[[maybe_unused]] const auto popped = records.popScissor();
 	fill(targetKey_, records, inputs_, sync_);
+}
+
+ref<reflow::ReflowCommandBuffer> ReflowCapture::recordsOf(const u64 targetKey_) {
+	auto& owned = _rings[targetKey_];
+	if (owned == nullptr) {
+		owned = make_uptr<Ring>();
+	}
+	return owned->records;
 }
 
 void ReflowCapture::fill(const u64 targetKey_, ref<reflow::ReflowCommandBuffer> records_, ref<UiInputs> inputs_, ref<FrameSync> sync_) {
