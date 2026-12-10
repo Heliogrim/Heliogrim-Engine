@@ -100,6 +100,8 @@ namespace GltfTranslator_ {
 		return set;
 	}
 
+	engine::diag::CollectingSink discard;
+
 	String codeOf(ref<const Result<NeutralScene, engine::diag::Diagnostic>> result_) {
 		return engine::diag::formatCode(result_.error().code()->code);
 	}
@@ -108,7 +110,7 @@ namespace GltfTranslator_ {
 		const auto json = triangleJson("\"uri\":\"" + dataUri(triangleBytes()) + "\"");
 		const auto set = makeSet("tri.gltf", json);
 
-		const auto scene = GltfTranslator {}.translate(set, ImportSettings {});
+		const auto scene = GltfTranslator {}.translate(set, ImportSettings {}, discard);
 		ASSERT_TRUE(scene.has_value());
 		ASSERT_EQ(scene->meshes.size(), 1u);
 		ASSERT_EQ(scene->meshes[0].primitives.size(), 1u);
@@ -166,7 +168,7 @@ namespace GltfTranslator_ {
 		set.main = path("tri.glb");
 		set.bytes.emplace(path("tri.glb"), std::move(glb));
 
-		const auto scene = GltfTranslator {}.translate(set, ImportSettings {});
+		const auto scene = GltfTranslator {}.translate(set, ImportSettings {}, discard);
 		ASSERT_TRUE(scene.has_value());
 		ASSERT_EQ(scene->images.size(), 1u);
 		EXPECT_EQ(scene->images[0].embedded, png);
@@ -182,7 +184,7 @@ namespace GltfTranslator_ {
 
 		const auto expected = Vector<std::filesystem::path> { "models/tri.bin", "models/tex a.png" };
 
-		const auto scene = GltfTranslator {}.translate(set, ImportSettings {});
+		const auto scene = GltfTranslator {}.translate(set, ImportSettings {}, discard);
 		ASSERT_TRUE(scene.has_value());
 		ASSERT_EQ(scene->dependencies.size(), 2u);
 		for (u64 i = 0; i < 2; ++i) {
@@ -204,7 +206,7 @@ namespace GltfTranslator_ {
 			{},
 			R"("extensionsUsed":["KHR_draco_mesh_compression"],"extensionsRequired":["KHR_draco_mesh_compression"],)"
 		);
-		const auto scene = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {});
+		const auto scene = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {}, discard);
 		ASSERT_FALSE(scene.has_value());
 		EXPECT_EQ(codeOf(scene), "IMP0007");
 	}
@@ -228,10 +230,11 @@ namespace GltfTranslator_ {
 			dataUri(bin) + R"(","byteLength":24}]})"
 		};
 
-		const auto scene = GltfTranslator {}.translate(makeSet("s.gltf", json), ImportSettings {});
+		const auto scene = GltfTranslator {}.translate(makeSet("s.gltf", json), ImportSettings {}, discard);
 		ASSERT_TRUE(scene.has_value());
 		const auto& positions = scene->meshes.at(0).primitives.at(0).streams.at(Attribute::ePosition);
 		EXPECT_EQ(std::get<Vector<f32>>(positions.data), (Vector<f32> { 0.F, 0.F, 0.F, 0.F, 0.F, 0.F, 5.F, 6.F, 7.F }));
+		EXPECT_EQ(scene->meshes.at(0).primitives.at(0).materialSlot, noIndex);
 	}
 
 	TEST(GltfTranslator, RejectsUriOutsideSourceFolder) {
@@ -247,7 +250,7 @@ namespace GltfTranslator_ {
 			auto set = makeSet("tri.gltf", json);
 			set.bytes.emplace(path("x.bin"), triangleBytes());
 
-			const auto scene = GltfTranslator {}.translate(set, ImportSettings {});
+			const auto scene = GltfTranslator {}.translate(set, ImportSettings {}, discard);
 			ASSERT_FALSE(scene.has_value()) << uri;
 			EXPECT_EQ(codeOf(scene), "IMP0008") << uri;
 		}
@@ -255,7 +258,7 @@ namespace GltfTranslator_ {
 
 	TEST(GltfTranslator, RejectsImageUriOutsideSourceFolder) {
 		const auto json = triangleJson("\"uri\":\"" + dataUri(triangleBytes()) + "\"", {}, {}, "\"count\":3", R"("uri":"../tex.png")");
-		const auto scene = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {});
+		const auto scene = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {}, discard);
 		ASSERT_FALSE(scene.has_value());
 		EXPECT_EQ(codeOf(scene), "IMP0008");
 	}
@@ -264,7 +267,7 @@ namespace GltfTranslator_ {
 		auto json = triangleJson("\"uri\":\"" + dataUri(triangleBytes()) + "\"");
 		const auto at = json.find(R"("indices":1)");
 		json.insert(at, R"("extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":0}}},)");
-		const auto scene = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {});
+		const auto scene = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {}, discard);
 		ASSERT_FALSE(scene.has_value());
 		EXPECT_EQ(codeOf(scene), "IMP0007");
 	}
@@ -288,8 +291,22 @@ namespace GltfTranslator_ {
 			std::to_string(valuesLength_) + R"(}],"buffers":[{"uri":")" + dataUri(bin) + R"(","byteLength":20}]})";
 	}
 
+	TEST(GltfTranslator, PointsPrimitiveWarnsAndRestTranslates) {
+		auto json = triangleJson("\"uri\":\"" + dataUri(triangleBytes()) + "\"");
+		const StringView tri = R"({"attributes":{"POSITION":0},"indices":1,"material":0})";
+		json.replace(json.find(tri), tri.size(), R"({"attributes":{"POSITION":0},"mode":0},)" + String { tri });
+		auto sink = engine::diag::CollectingSink {};
+		const auto scene = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {}, sink);
+		ASSERT_TRUE(scene.has_value());
+		ASSERT_EQ(scene->meshes.size(), 1u);
+		ASSERT_EQ(scene->meshes[0].primitives.size(), 1u);
+		EXPECT_FALSE(scene->meshes[0].primitives[0].streams.empty());
+		ASSERT_EQ(sink.items().size(), 1u);
+		EXPECT_EQ(engine::diag::formatCode(sink.items()[0].code()->code), "IMP0003");
+	}
+
 	TEST(GltfTranslator, RejectsHugeSparseAccessor) {
-		const auto scene = GltfTranslator {}.translate(makeSet("s.gltf", sparseJson(0x7FFFFFFF, 0, 12)), ImportSettings {});
+		const auto scene = GltfTranslator {}.translate(makeSet("s.gltf", sparseJson(0x7FFFFFFF, 0, 12)), ImportSettings {}, discard);
 		ASSERT_FALSE(scene.has_value());
 		EXPECT_EQ(codeOf(scene), "IMP0003");
 	}
@@ -305,7 +322,7 @@ namespace GltfTranslator_ {
 				R"("accessors":[{"componentType":5126,"count":67108864,"type":"VEC3"},)"
 				R"({"componentType":5126,"count":67108864,"type":"VEC3"},{"componentType":5126,"count":67108864,"type":"VEC3"}]})"
 			),
-			ImportSettings {}
+			ImportSettings {}, discard
 		);
 		ASSERT_FALSE(scene.has_value());
 		EXPECT_EQ(codeOf(scene), "IMP0003");
@@ -313,13 +330,13 @@ namespace GltfTranslator_ {
 
 	TEST(GltfTranslator, RejectsSparseValuesTooShort) {
 		// the view is 12 bytes, the sparse value starts at 4 and needs 12 more; cgltf_validate catches it first
-		const auto scene = GltfTranslator {}.translate(makeSet("s.gltf", sparseJson(3, 1, 12, 4)), ImportSettings {});
+		const auto scene = GltfTranslator {}.translate(makeSet("s.gltf", sparseJson(3, 1, 12, 4)), ImportSettings {}, discard);
 		ASSERT_FALSE(scene.has_value());
 		EXPECT_EQ(codeOf(scene), "IMP0002");
 	}
 
 	TEST(GltfTranslator, RejectsSparseIndexPastCount) {
-		const auto scene = GltfTranslator {}.translate(makeSet("s.gltf", sparseJson(3, 3, 12)), ImportSettings {});
+		const auto scene = GltfTranslator {}.translate(makeSet("s.gltf", sparseJson(3, 3, 12)), ImportSettings {}, discard);
 		ASSERT_FALSE(scene.has_value());
 		EXPECT_EQ(codeOf(scene), "IMP0003");
 	}
@@ -334,13 +351,13 @@ namespace GltfTranslator_ {
 		json.replace(json.find(R"("byteLength":6})"), 15, R"("byteLength":8})");
 		auto fan = json;
 		fan.replace(fan.find(R"("indices":1)"), 11, R"("indices":1,"mode":6)");
-		const auto fanScene = GltfTranslator {}.translate(makeSet("tri.gltf", fan), ImportSettings {});
+		const auto fanScene = GltfTranslator {}.translate(makeSet("tri.gltf", fan), ImportSettings {}, discard);
 		ASSERT_TRUE(fanScene.has_value());
 		EXPECT_EQ(fanScene->meshes[0].primitives[0].indices, (Vector<u32> { 0, 1, 2, 0, 2, 1 }));
 
 		auto strip = json;
 		strip.replace(strip.find(R"("indices":1)"), 11, R"("indices":1,"mode":5)");
-		const auto stripScene = GltfTranslator {}.translate(makeSet("tri.gltf", strip), ImportSettings {});
+		const auto stripScene = GltfTranslator {}.translate(makeSet("tri.gltf", strip), ImportSettings {}, discard);
 		ASSERT_TRUE(stripScene.has_value());
 		EXPECT_EQ(stripScene->meshes[0].primitives[0].indices, (Vector<u32> { 0, 1, 2, 2, 1, 1 }));
 	}
@@ -348,14 +365,14 @@ namespace GltfTranslator_ {
 	TEST(GltfTranslator, RejectsAccessorPastBuffer) {
 		// count 4 needs 48 bytes in a 36 byte view
 		const auto json = triangleJson("\"uri\":\"" + dataUri(triangleBytes()) + "\"", {}, {}, "\"count\":4");
-		const auto past = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {});
+		const auto past = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {}, discard);
 		ASSERT_FALSE(past.has_value());
 		EXPECT_EQ(codeOf(past), "IMP0002"); // cgltf_validate rejects it before checkRange
 
 		// the file holds fewer bytes than the declared byteLength
 		auto set = makeSet("tri.gltf", triangleJson(R"("uri":"tri.bin")"));
 		set.bytes.emplace(path("tri.bin"), toBytes("short"));
-		const auto shortFile = GltfTranslator {}.translate(set, ImportSettings {});
+		const auto shortFile = GltfTranslator {}.translate(set, ImportSettings {}, discard);
 		ASSERT_FALSE(shortFile.has_value());
 		EXPECT_EQ(codeOf(shortFile), "IMP0002");
 	}
@@ -395,11 +412,11 @@ namespace GltfTranslator_ {
 	}
 
 	TEST(GltfTranslator, MeshoptDecoded) {
-		const auto plain = GltfTranslator {}.translate(makeSet("tri.gltf", triangleJson("\"uri\":\"" + dataUri(triangleBytes()) + "\"")), ImportSettings {});
+		const auto plain = GltfTranslator {}.translate(makeSet("tri.gltf", triangleJson("\"uri\":\"" + dataUri(triangleBytes()) + "\"")), ImportSettings {}, discard);
 		ASSERT_TRUE(plain.has_value());
 
 		for (const auto* extension : { "EXT_meshopt_compression", "KHR_meshopt_compression" }) {
-			const auto scene = GltfTranslator {}.translate(makeSet("tri.gltf", meshoptJson(3, extension)), ImportSettings {});
+			const auto scene = GltfTranslator {}.translate(makeSet("tri.gltf", meshoptJson(3, extension)), ImportSettings {}, discard);
 			ASSERT_TRUE(scene.has_value()) << extension;
 			const auto& got = scene->meshes[0].primitives[0];
 			const auto& want = plain->meshes[0].primitives[0];
@@ -431,7 +448,7 @@ namespace GltfTranslator_ {
 			{ "size mismatch (EXT)", meshoptJson(4) },
 		};
 		for (const auto& [name, json] : cases) {
-			const auto scene = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {});
+			const auto scene = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {}, discard);
 			ASSERT_FALSE(scene.has_value()) << name;
 			EXPECT_EQ(codeOf(scene), "IMP0002") << name;
 		}
@@ -489,7 +506,7 @@ namespace GltfTranslator_ {
 	}
 
 	TEST(GltfTranslator, SkinsMorphsClipsInScene) {
-		const auto scene = GltfTranslator {}.translate(makeSet("skin.gltf", skinJson()), ImportSettings {});
+		const auto scene = GltfTranslator {}.translate(makeSet("skin.gltf", skinJson()), ImportSettings {}, discard);
 		ASSERT_TRUE(scene.has_value());
 		ASSERT_EQ(scene->skins.size(), 1u);
 		ASSERT_EQ(scene->animations.size(), 1u);
@@ -683,7 +700,7 @@ namespace GltfTranslator_ {
 		auto json = meshoptJson();
 		json.replace(json.rfind("}]"), 2, R"(},{"byteLength":4,"extensions":{"EXT_meshopt_compression":{"fallback":true}}}])");
 
-		const auto scene = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {});
+		const auto scene = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {}, discard);
 		EXPECT_TRUE(scene.has_value());
 	}
 
@@ -694,7 +711,7 @@ namespace GltfTranslator_ {
 		ASSERT_NE(views, String::npos);
 		json.insert(views, R"(,{"buffer":2,"byteLength":4})");
 
-		const auto scene = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {});
+		const auto scene = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {}, discard);
 		ASSERT_FALSE(scene.has_value());
 		EXPECT_EQ(codeOf(scene), "IMP0002");
 	}
@@ -705,7 +722,7 @@ namespace GltfTranslator_ {
 		ASSERT_NE(json.find(accessor), String::npos);
 		json.replace(json.find(accessor), accessor.size(), R"("count":3,"type":"VEC2")");
 
-		const auto scene = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {});
+		const auto scene = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {}, discard);
 		ASSERT_FALSE(scene.has_value());
 		EXPECT_EQ(codeOf(scene), "IMP0002");
 	}
@@ -713,11 +730,11 @@ namespace GltfTranslator_ {
 	TEST(GltfTranslator, MissingSourcesAreReported) {
 		auto empty = SourceSet {};
 		empty.main = path("tri.gltf");
-		const auto noMain = GltfTranslator {}.translate(empty, ImportSettings {});
+		const auto noMain = GltfTranslator {}.translate(empty, ImportSettings {}, discard);
 		ASSERT_FALSE(noMain.has_value());
 		EXPECT_EQ(codeOf(noMain), "IMP0010");
 
-		const auto noBuffer = GltfTranslator {}.translate(makeSet("tri.gltf", triangleJson(R"("uri":"tri.bin")")), ImportSettings {});
+		const auto noBuffer = GltfTranslator {}.translate(makeSet("tri.gltf", triangleJson(R"("uri":"tri.bin")")), ImportSettings {}, discard);
 		ASSERT_FALSE(noBuffer.has_value());
 		EXPECT_EQ(codeOf(noBuffer), "IMP0010");
 	}
@@ -728,11 +745,11 @@ namespace GltfTranslator_ {
 		json.replace(json.find(scalar), scalar.size(), R"("type":"SCALAR"},{"bufferView":0,"componentType":5126,"count":3,"type":"VEC2"})");
 		json.replace(json.find(R"("POSITION":0)"), 12, R"("POSITION":0,"TEXCOORD_0":2)");
 
-		const auto fits = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {});
+		const auto fits = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {}, discard);
 		EXPECT_TRUE(fits.has_value());
 
 		json.replace(json.find(R"("baseColorTexture":{"index":0})"), 30, R"("baseColorTexture":{"index":0,"texCoord":1})");
-		const auto beyond = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {});
+		const auto beyond = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {}, discard);
 		ASSERT_FALSE(beyond.has_value());
 		// cgltf validation rejects it first (IMP0002); texCoordsFit in buildMesh backs it up (IMP0003)
 		EXPECT_TRUE(codeOf(beyond) == "IMP0002" or codeOf(beyond) == "IMP0003");
@@ -745,7 +762,7 @@ namespace GltfTranslator_ {
 		json.replace(json.find(R"("POSITION":0)"), 12, R"("POSITION":0,"TEXCOORD_1":2)");
 		json.replace(json.find(R"("baseColorTexture":{"index":0})"), 30, R"("baseColorTexture":{"index":0,"texCoord":1})");
 
-		const auto scene = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {});
+		const auto scene = GltfTranslator {}.translate(makeSet("tri.gltf", json), ImportSettings {}, discard);
 		EXPECT_TRUE(scene.has_value());
 	}
 
@@ -756,7 +773,7 @@ namespace GltfTranslator_ {
 			const auto at = json.find(from_);
 			EXPECT_NE(at, String::npos) << from_;
 			json.replace(at, from_.size(), to_);
-			return GltfTranslator {}.translate(makeSet("skin.gltf", json), ImportSettings {});
+			return GltfTranslator {}.translate(makeSet("skin.gltf", json), ImportSettings {}, discard);
 		};
 
 		const auto normalizedJoints = replaced(R"("bufferView":3,"componentType":5121,"count":3)", R"("bufferView":3,"componentType":5121,"normalized":true,"count":3)");
@@ -777,7 +794,7 @@ namespace GltfTranslator_ {
 		const auto member = String { R"(,"inverseBindMatrices":5)" };
 		json.replace(json.find(member), member.size(), "");
 
-		const auto scene = GltfTranslator {}.translate(makeSet("skin.gltf", json), ImportSettings {});
+		const auto scene = GltfTranslator {}.translate(makeSet("skin.gltf", json), ImportSettings {}, discard);
 		ASSERT_TRUE(scene.has_value());
 		ASSERT_EQ(scene->skins.size(), 1u);
 		ASSERT_EQ(scene->skins[0].inverseBind.size(), 2u);

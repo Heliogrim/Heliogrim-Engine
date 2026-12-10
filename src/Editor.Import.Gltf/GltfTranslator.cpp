@@ -60,7 +60,7 @@ namespace {
 
 	Vector<u32> nodeOfMesh(ref<const cgltf_data> data_);
 
-	Vector<Material> buildMaterials(ref<const cgltf_data> data_, ref<Vector<Image>> images_);
+	Vector<Material> buildMaterials(ref<const cgltf_data> data_, ref<Vector<Image>> images_, ref<engine::diag::DiagnosticSink> sink_, ref<const fs::Path> source_);
 
 	Result<Stream, String> streamOf(ref<const cgltf_data> data_, ref<const BufferBytes> buffers_, ref<const cgltf_accessor> acc_, ref<AllocationBudget> budget_);
 
@@ -83,7 +83,7 @@ namespace {
 
 	Result<Vector<Animation>, String> buildAnimations(ref<const cgltf_data> data_, ref<const BufferBytes> buffers_, ref<AllocationBudget> budget_);
 
-	Result<Mesh, String> buildMesh(ref<const cgltf_data> data_, ref<const BufferBytes> buffers_, ref<const cgltf_mesh> src_, ref<AllocationBudget> budget_);
+	Result<Mesh, String> buildMesh(ref<const cgltf_data> data_, ref<const BufferBytes> buffers_, ref<const cgltf_mesh> src_, const cgltf_size index_, ref<AllocationBudget> budget_, ref<engine::diag::DiagnosticSink> sink_, ref<const fs::Path> source_);
 
 	bool texCoordsFit(ref<const cgltf_primitive> prim_);
 }
@@ -126,7 +126,7 @@ Result<ScenePreview, Diagnostic> GltfTranslator::preview(ref<const SourceSet> so
 	return out;
 }
 
-Result<NeutralScene, Diagnostic> GltfTranslator::translate(ref<const SourceSet> source_, ref<const ImportSettings>) const {
+Result<NeutralScene, Diagnostic> GltfTranslator::translate(ref<const SourceSet> source_, ref<const ImportSettings>, ref<engine::diag::DiagnosticSink> sink_) const {
 	auto opened = open(source_);
 	if (not opened) { return Unexpected<Diagnostic> { opened.error() }; }
 	auto& data = **opened;
@@ -202,11 +202,11 @@ Result<NeutralScene, Diagnostic> GltfTranslator::translate(ref<const SourceSet> 
 		}
 	}
 
-	scene.materials = buildMaterials(data, scene.images);
+	scene.materials = buildMaterials(data, scene.images, sink_, source_.main);
 	scene.nodes = buildNodes(data);
 	scene.meshes.reserve(data.meshes_count);
 	for (cgltf_size i = 0; i < data.meshes_count; ++i) {
-		auto mesh = buildMesh(data, buffers, data.meshes[i], budget);
+		auto mesh = buildMesh(data, buffers, data.meshes[i], i, budget, sink_, source_.main);
 		if (not mesh) { return FAIL("part-invalid", std::format("mesh {}: {}", i, mesh.error())); }
 		scene.meshes.push_back(std::move(mesh.value()));
 	}
@@ -227,6 +227,12 @@ Result<NeutralScene, Diagnostic> GltfTranslator::translate(ref<const SourceSet> 
 /**/
 
 namespace {
+	/** The source path as UTF-8 text; the narrow conversion would throw on non-ASCII names. */
+	String sourceUrl(ref<const fs::Path> source_) {
+		const auto u8 = stdfs::path { source_.native() }.generic_u8string();
+		return String { reinterpret_cast<ptr<const char>>(u8.data()), u8.size() };
+	}
+
 	String str(ptr<const char> text_) {
 		return text_ != nullptr ? String { text_ } : String {};
 	}
@@ -481,7 +487,7 @@ namespace {
 		return of;
 	}
 
-	Vector<Material> buildMaterials(ref<const cgltf_data> data_, ref<Vector<Image>> images_) {
+	Vector<Material> buildMaterials(ref<const cgltf_data> data_, ref<Vector<Image>> images_, ref<engine::diag::DiagnosticSink> sink_, ref<const fs::Path> source_) {
 		auto out = Vector<Material> {};
 		out.reserve(data_.materials_count);
 		for (cgltf_size i = 0; i < data_.materials_count; ++i) {
@@ -497,8 +503,14 @@ namespace {
 
 			const auto addSlot = [&](ptr<const char> name_, ref<const cgltf_texture_view> view_, const ImageUsage usage_) {
 				if (view_.texture == nullptr or view_.texture->image == nullptr) { return; }
-				// no sink here: a negative texCoord (unreferenced materials escape texCoordsFit) drops the slot
-				if (view_.texcoord < 0) { return; }
+				// a negative texCoord (unreferenced materials escape texCoordsFit) drops the slot
+				if (view_.texcoord < 0) {
+					sink_.emit(
+						Diagnostic::warning(codes::imp("part-invalid"), std::format("material '{}': texture slot '{}' has a negative texCoord and was dropped", mat.name, name_))
+							.at(engine::diag::AssetPath { sourceUrl(source_), std::format("materials/{}", mat.name) })
+					);
+					return;
+				}
 				auto slot = TextureSlot {};
 				slot.image = static_cast<u32>(view_.texture->image - data_.images);
 				slot.uvSet = static_cast<u32>(view_.texcoord);
@@ -699,14 +711,22 @@ namespace {
 		return out;
 	}
 
-	Result<Mesh, String> buildMesh(ref<const cgltf_data> data_, ref<const BufferBytes> buffers_, ref<const cgltf_mesh> src_, ref<AllocationBudget> budget_) {
+	Result<Mesh, String> buildMesh(
+		ref<const cgltf_data> data_, ref<const BufferBytes> buffers_, ref<const cgltf_mesh> src_, const cgltf_size index_, ref<AllocationBudget> budget_,
+		ref<engine::diag::DiagnosticSink> sink_, ref<const fs::Path> source_
+	) {
 		auto mesh = Mesh {};
 		mesh.name = str(src_.name);
 		for (cgltf_size p = 0; p < src_.primitives_count; ++p) {
 			const auto& prim = src_.primitives[p];
-			// shortcut: skipped silently, translate has no diagnostic sink; report once Translator gets one
 			const auto* position = findAttribute(prim, cgltf_attribute_type_position, 0);
-			if (not isTriangles(prim) or position == nullptr) { continue; }
+			if (not isTriangles(prim) or position == nullptr) {
+				sink_.emit(
+					Diagnostic::warning(codes::imp("part-invalid"), std::format("mesh '{}': primitive {} is not triangles or has no POSITION and was skipped", mesh.name, p))
+						.at(engine::diag::AssetPath { sourceUrl(source_), std::format("meshes/{}/primitives/{}", mesh.name.empty() ? std::to_string(index_) : mesh.name, p) })
+				);
+				continue;
+			}
 			if (not texCoordsFit(prim)) { return Unexpected<String> { "material texCoord names a TEXCOORD set the primitive lacks" }; }
 
 			auto out = Mesh::Primitive {};
@@ -736,7 +756,7 @@ namespace {
 			}
 			if (not toTriangleList(prim.type, out.indices, budget_)) { return Unexpected<String> { "allocation budget exceeded" }; }
 			if (out.indices.size() % 3u != 0u) { return Unexpected<String> { "index count is not a multiple of three" }; }
-			out.materialSlot = prim.material != nullptr ? static_cast<u32>(prim.material - data_.materials) : 0u;
+			out.materialSlot = prim.material != nullptr ? static_cast<u32>(prim.material - data_.materials) : noIndex;
 			mesh.primitives.push_back(std::move(out));
 		}
 		return mesh;

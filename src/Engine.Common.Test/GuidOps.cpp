@@ -114,6 +114,16 @@ namespace Common {
 		EXPECT_EQ(decodeGuid4228(encodeGuid4228(guid)), guid);
 	}
 
+	TEST(GuidFormatTest, TryDecodeIsStrict) {
+		const auto guid = Guid { 1u, 2u, 3u, 4uLL };
+		const auto ok = try_decode_guid4228(encodeGuid4228(guid));
+		ASSERT_TRUE(ok.has_value());
+		EXPECT_EQ(ok.value(), guid);
+		for (const auto* bad : { "12", "1.5", "2-sided", "1-2-3", "1-2-3-4-5", "", "-1-2-3-4", "1-2-3-" }) {
+			EXPECT_FALSE(try_decode_guid4228(bad).has_value()) << bad;
+		}
+	}
+
 	TEST(GuidFormatTest, DecodeGarbageThrows) {
 		EXPECT_ANY_THROW((void)decodeGuid4228("not-a-guid"));
 	}

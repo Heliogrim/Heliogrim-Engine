@@ -27,11 +27,14 @@ void ImportPipeline::add(mref<ImportStep> step_) {
 Result<void, engine::diag::Diagnostic> ImportPipeline::run(
 	ref<NeutralScene> scene_,
 	ref<const ImportSettings> settings_,
-	ref<engine::diag::DiagnosticSink> sink_
+	const StringView source_,
+	const Opt<AssetGuid> defaultMaterial_,
+	ref<engine::diag::DiagnosticSink> sink_,
+	ptr<const DenseMap<PartKey, DenseMap<String, Override>>> overrides_
 ) const {
 	fillKeys(scene_);
 	for (const auto& step : _steps) {
-		auto ctx = StepContext { .sink = sink_, .scene = scene_ };
+		auto ctx = StepContext { .sink = sink_, .source = source_, .defaultMaterial = defaultMaterial_, .overrides = overrides_, .scene = scene_ };
 		step.run(scene_, settings_, ctx);
 		removeRejected(scene_, ctx.rejected);
 		if (not ctx.fatal.empty()) {

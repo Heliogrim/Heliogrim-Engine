@@ -29,7 +29,8 @@ namespace ImportTranslatorRegistry {
 
 			Result<NeutralScene, engine::diag::Diagnostic> translate(
 				ref<const SourceSet>,
-				ref<const ImportSettings>
+				ref<const ImportSettings>,
+				ref<engine::diag::DiagnosticSink>
 			) const override {
 				return NeutralScene {};
 			}

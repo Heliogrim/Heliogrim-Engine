@@ -21,7 +21,7 @@ namespace ImportPipeline_ {
 		}
 		auto scene = NeutralScene {};
 		auto sink = engine::diag::CollectingSink {};
-		EXPECT_TRUE(pipeline.run(scene, ImportSettings {}, sink).has_value());
+		EXPECT_TRUE(pipeline.run(scene, ImportSettings {}, "", None, sink).has_value());
 		EXPECT_EQ(ran, (Vector<u32> { 100, 200, 300 }));
 	}
 
@@ -32,7 +32,7 @@ namespace ImportPipeline_ {
 		pipeline.add(ImportStep { "b", 2u, [&ran](ref<NeutralScene>, ref<const ImportSettings>, ref<StepContext>) { ++ran; } });
 		auto scene = NeutralScene {};
 		auto sink = engine::diag::CollectingSink {};
-		const auto result = pipeline.run(scene, ImportSettings {}, sink);
+		const auto result = pipeline.run(scene, ImportSettings {}, "", None, sink);
 		ASSERT_FALSE(result.has_value());
 		EXPECT_EQ(result.error().message(), "boom");
 		EXPECT_EQ(ran, 0u);

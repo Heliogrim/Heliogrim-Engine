@@ -3,6 +3,7 @@
 /**/
 
 import Editor.Import;
+import Engine.Assets;
 import Engine.Common;
 import Engine.Diagnostics;
 import std;
@@ -16,6 +17,7 @@ namespace ImportValidate {
 			auto p = Mesh::Primitive {};
 			p.streams[Attribute::ePosition] = Stream { 3, Vector<f32> { 0, 0, 0, 1, 0, 0, 0, 1, 0 } };
 			p.indices = { 0, 1, 2 };
+			p.materialSlot = 0;
 			return p;
 		}
 
@@ -30,11 +32,15 @@ namespace ImportValidate {
 			engine::diag::Diagnostics diagnostics;
 		};
 
-		Outcome validate(NeutralScene scene_) {
+		Outcome validate(
+			NeutralScene scene_,
+			Opt<AssetGuid> defaultMaterial_ = None,
+			ptr<const DenseMap<PartKey, DenseMap<String, Override>>> overrides_ = nullptr
+		) {
 			auto pipeline = ImportPipeline {};
 			pipeline.add(makeValidateStep());
 			auto sink = engine::diag::CollectingSink {};
-			const auto result = pipeline.run(scene_, ImportSettings {}, sink);
+			const auto result = pipeline.run(scene_, ImportSettings {}, "a/b.gltf", defaultMaterial_, sink, overrides_);
 			EXPECT_TRUE(result.has_value());
 			return Outcome { std::move(scene_), sink.take() };
 		}
@@ -258,5 +264,71 @@ namespace ImportValidate {
 		s.meshes.push_back(meshOf("m", triangle()));
 		auto out = validate(std::move(s));
 		EXPECT_EQ(out.scene.meshes[0].key, "mesh:/Triangle");
+	}
+
+	namespace {
+		NeutralScene twoMeshesOneUnassigned() {
+			auto bare = triangle();
+			bare.materialSlot = noIndex;
+			auto s = NeutralScene {};
+			s.nodes.push_back(Node { .name = "Bare", .mesh = 0 });
+			s.nodes.push_back(Node { .name = "Fine", .mesh = 1 });
+			auto m = meshOf("m", bare);
+			m.primitives.push_back(bare);
+			s.meshes.push_back(std::move(m));
+			s.meshes.push_back(meshOf("n", triangle()));
+			return s;
+		}
+	}
+
+	TEST(Validate, MissingMaterialWarnsOncePerMeshWithFix) {
+		const auto guid = AssetGuid { 1u, 2u, 3u, 4u };
+		auto out = validate(twoMeshesOneUnassigned(), guid);
+		ASSERT_EQ(out.scene.meshes.size(), 2uz);
+		ASSERT_EQ(out.diagnostics.size(), 1uz);
+		const auto& d = out.diagnostics.front();
+		EXPECT_EQ(codeOf(d), "IMP0015");
+		const auto* at = std::get_if<engine::diag::AssetPath>(&d.primary());
+		ASSERT_NE(at, nullptr);
+		EXPECT_EQ(at->url, "a/b.gltf");
+		EXPECT_EQ(at->recordPath, "overrides/mesh:/Bare/material");
+		ASSERT_EQ(d.fixes().size(), 1uz);
+		const auto& fix = d.fixes().front();
+		EXPECT_EQ(fix.title, "assign the default material");
+		EXPECT_TRUE(fix.edits.empty());
+		EXPECT_EQ(fix.applicability, engine::diag::Applicability::eMachineApplicable);
+		ASSERT_EQ(fix.recordEdits.size(), 1uz);
+		EXPECT_EQ(fix.recordEdits[0].at.recordPath, at->recordPath);
+		EXPECT_EQ(fix.recordEdits[0].value, encodeGuid4228(guid));
+		// golden: pinned text of the rendered diagnostic
+		EXPECT_EQ(engine::diag::render(d), "warning[IMP0015]: mesh:/Bare: a primitive names no material\n  --> asset a/b.gltf#overrides/mesh:/Bare/material\n  = help: assign the default material\n");
+	}
+
+	TEST(Validate, MissingMaterialWithoutDefaultCarriesNoFix) {
+		auto out = validate(twoMeshesOneUnassigned());
+		ASSERT_EQ(out.diagnostics.size(), 1uz);
+		EXPECT_EQ(codeOf(out.diagnostics.front()), "IMP0015");
+		EXPECT_TRUE(out.diagnostics.front().fixes().empty());
+	}
+
+	TEST(Validate, MissingMaterialSilentWithExistingOverride) {
+		auto overrides = DenseMap<PartKey, DenseMap<String, Override>> {};
+		overrides["mesh:/Bare"].insert_or_assign("material", Override { AssetGuid { 1u, 2u, 3u, 4u } });
+		auto out = validate(twoMeshesOneUnassigned(), AssetGuid { 1u, 2u, 3u, 4u }, &overrides);
+		EXPECT_TRUE(out.diagnostics.empty());
+	}
+
+	TEST(Validate, RejectedMeshWithUnassignedPrimitiveSkipsMissingMaterial) {
+		auto bare = triangle();
+		bare.materialSlot = noIndex;
+		auto bad = bare;
+		bad.indices = { 0, 1, 3 };
+		auto m = meshOf("m", bare);
+		m.primitives.push_back(std::move(bad));
+		auto s = NeutralScene {};
+		s.meshes.push_back(std::move(m));
+		auto out = validate(std::move(s), AssetGuid { 1u, 2u, 3u, 4u });
+		ASSERT_EQ(out.diagnostics.size(), 1uz);
+		EXPECT_EQ(codeOf(out.diagnostics.front()), "IMP0003");
 	}
 }

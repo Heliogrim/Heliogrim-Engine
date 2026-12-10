@@ -3,6 +3,7 @@
 #include "ImportStep.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Assets;
 import Engine.Common;
 import Engine.Diagnostics;
 import std;
@@ -23,7 +24,12 @@ namespace hg::editor::import {
 		[[nodiscard]] Result<void, engine::diag::Diagnostic> run(
 			ref<NeutralScene> scene_,
 			ref<const ImportSettings> settings_,
-			ref<engine::diag::DiagnosticSink> sink_
+			const StringView source_,
+			// the editor's import service is to pass `assets::materials::default_brdf_guid`
+			const Opt<AssetGuid> defaultMaterial_,
+			ref<engine::diag::DiagnosticSink> sink_,
+			// the import record's overrides, if one exists; null: none
+			ptr<const DenseMap<PartKey, DenseMap<String, Override>>> overrides_ = nullptr
 		) const;
 	};
 }

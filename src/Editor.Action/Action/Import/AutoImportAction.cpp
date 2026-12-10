@@ -2,6 +2,7 @@
 
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Common/Sal.hpp>
+#include <Engine.Common/String/Convert.hpp>
 
 import Engine.ACS;
 import Engine.Asserts;
@@ -523,6 +524,11 @@ Result<Arci<engine::storage::system::PackageStorage>, engine::diag::Diagnostics>
 	);
 
 	if (not maybePackage.has_value()) {
+		auto cause = engine::storage::toDiagnostic(
+			maybePackage.error(), engine::diag::AssetPath { pathToUtf8(packageFileUrl), {} }
+		);
+		cause.addNote(std::format("while requesting package '{}'", pathToUtf8(packageFileUrl)));
+		sink_.emit(::hg::move(cause));
 		return reject(
 			std::format("Failed to request newly generate package based on file url storage `{}`.", packageFileUrl.string())
 		);
@@ -570,6 +576,11 @@ Result<Arci<engine::storage::system::PackageStorage>, engine::diag::Diagnostics>
 		/**/
 
 		if (not result.has_value()) {
+			auto cause = engine::storage::toDiagnostic(
+				result.error(), engine::diag::AssetPath { pathToUtf8(packageFileUrl), {} }
+			);
+			cause.addNote(std::format("while storing asset '{}'", encodeGuid4228(assets_[idx]->getAssetGuid())));
+			sink_.emit(::hg::move(cause));
 			ioFailed = std::format(
 				"Failed to store serialized asset data of `{}` into auto generated package `{}`.",
 				encodeGuid4228(assets_[idx]->getAssetGuid()),

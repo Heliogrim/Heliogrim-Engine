@@ -89,6 +89,21 @@ namespace HgDiag {
 		EXPECT_EQ(copy.notes().size(), 1uLL);
 	}
 
+	TEST(Diagnostic, CopyKeepsRecordEdits) {
+		const Diagnostic original = Diagnostic::error(findCode(testTable, "first-kind"), "msg").fix(
+			Fix { "f", {}, Applicability::eMaybeIncorrect, { RecordEdit { AssetPath { "asset://x", "a/b" }, "v" } } }
+		);
+
+		auto copy = original;
+		copy.addNote("extra");
+
+		ASSERT_EQ(copy.fixes().size(), 1uLL);
+		ASSERT_EQ(copy.fixes()[0].recordEdits.size(), 1uLL);
+		EXPECT_EQ(copy.fixes()[0].recordEdits[0].value, "v");
+		EXPECT_EQ(copy.fixes()[0].recordEdits[0].at.recordPath, "a/b");
+		EXPECT_EQ(original.notes().size(), 0uLL);
+	}
+
 	TEST(Diagnostic, CopyAssignIsDeep) {
 		const auto original = make();
 

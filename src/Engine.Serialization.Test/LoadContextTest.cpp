@@ -29,6 +29,26 @@ namespace HgTestLoadContext {
 		EXPECT_EQ(res.error().front().notes().size(), 2uLL);
 	}
 
+	TEST(LoadContext, TruncatedRenderIsPinned) {
+		LoadContext ctx { 100, "a.lvl" };
+		ctx.fail({ eTruncated, 12, 2, {} });
+		CollectingSink sink {};
+		const auto res = ctx.finish(sink, "while loading level 'X'");
+		ASSERT_FALSE(res.has_value());
+		EXPECT_EQ(render(res.error().front()), "error[SER0002]: data ends inside a slot, or the archive reported a read error\n  --> blob a.lvl @ 12+2\n  = note: while loading level 'X'\n");
+	}
+
+	TEST(LoadContext, ByteOffsetFallsBackToFieldPathWithoutUrl) {
+		LoadContext ctx { 100 };
+		ctx.pushPath("Level");
+		ctx.fail({ eTruncated, 12, 2, {} });
+		CollectingSink sink {};
+		const auto res = ctx.finish(sink, "while loading level 'X'");
+		ASSERT_FALSE(res.has_value());
+		ASSERT_TRUE(std::holds_alternative<ByteOffset>(res.error().front().primary()));
+		EXPECT_EQ(std::get<ByteOffset>(res.error().front().primary()).blob, "Level");
+	}
+
 	TEST(LoadContext, FinishTwiceReportsOnce) {
 		LoadContext ctx { 100 };
 		ctx.warn({ eUnknownField, 0, 0, "k" });
@@ -134,7 +154,7 @@ namespace HgTestLoadContext {
 	}
 
 	TEST(LoadContext, WarningsReachSinkAndFinishMapsMalformed) {
-		LoadContext ctx { 100 };
+		LoadContext ctx { 100, "a.lvl" };
 		ctx.warn({ eUnknownField, 0, 0, "k" });
 		EXPECT_EQ(ctx.warningCount(), 1uLL);
 		ctx.fail({ eMalformed, 12, 4, {} });
@@ -150,6 +170,7 @@ namespace HgTestLoadContext {
 		EXPECT_EQ(d.severity(), Severity::eError);
 		ASSERT_TRUE(std::holds_alternative<ByteOffset>(d.primary()));
 		EXPECT_EQ(std::get<ByteOffset>(d.primary()).offset, 12uLL);
+		EXPECT_EQ(std::get<ByteOffset>(d.primary()).blob, "a.lvl");
 		EXPECT_EQ(d.notes().back(), "while loading level 'X'");
 	}
 }
