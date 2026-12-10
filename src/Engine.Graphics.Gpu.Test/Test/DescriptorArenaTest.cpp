@@ -197,3 +197,83 @@ TEST_F(DescriptorArenaGpu, WriterFlushesMoreThanEightDescriptors) {
 	vkDevice.destroyDescriptorSetLayout(layout);
 	EXPECT_TRUE(validation().messages().empty());
 }
+
+TEST_F(DescriptorArenaGpu, WriterKeepsCapacityAcrossFlushes) {
+	const auto vkDevice = device()->vkDevice();
+
+	constexpr auto count = 10uL;
+	std::array<::vk::DescriptorSetLayoutBinding, count> bindings {};
+	for (auto i = 0uL; i < count; ++i) {
+		bindings[i] = ::vk::DescriptorSetLayoutBinding { i, ::vk::DescriptorType::eUniformBuffer, 1uL, ::vk::ShaderStageFlagBits::eCompute };
+	}
+
+	const VkDescriptorSetLayout layout = makeLayout(bindings);
+
+	{
+		VkUploadArena upload { device()->vkPhysicalDevice(), vkDevice };
+		VkDescriptorArena arena { vkDevice };
+		auto set = VkDescriptorSet {};
+		arena.allocate(std::span { &layout, 1uz }, std::span { &set, 1uz });
+
+		VkDescriptorWriter writer {};
+		const auto fill = [&] {
+			for (auto i = 0uL; i < count; ++i) {
+				const auto slice = upload.allocate(16uLL, 16uLL);
+				writer.buffer(set, i, slice.buffer, slice.offset, 16uLL, ::vk::DescriptorType::eUniformBuffer);
+			}
+			writer.flush(vkDevice);
+		};
+
+		fill();
+		const auto capacity = writer.capacityFingerprint();
+		EXPECT_GE(capacity, 3uz * count);
+
+		fill();
+		EXPECT_EQ(writer.capacityFingerprint(), capacity);
+	}
+
+	vkDevice.destroyDescriptorSetLayout(layout);
+	EXPECT_TRUE(validation().messages().empty());
+}
+
+TEST_F(DescriptorArenaGpu, DeviceLimitsMatchProperties) {
+	EXPECT_EQ(
+		device()->limits().maxUniformBufferRange,
+		device()->vkPhysicalDevice().getProperties().limits.maxUniformBufferRange
+	);
+}
+
+TEST_F(DescriptorArenaGpu, WriterDiscardDropsAbandonedEntries) {
+	const auto vkDevice = device()->vkDevice();
+
+	std::array<::vk::DescriptorSetLayoutBinding, 2> bindings {
+		::vk::DescriptorSetLayoutBinding { 0uL, ::vk::DescriptorType::eUniformBuffer, 1uL, ::vk::ShaderStageFlagBits::eCompute },
+		::vk::DescriptorSetLayoutBinding { 1uL, ::vk::DescriptorType::eUniformBuffer, 1uL, ::vk::ShaderStageFlagBits::eCompute },
+	};
+	const VkDescriptorSetLayout layout = makeLayout(bindings);
+
+	{
+		VkUploadArena upload { device()->vkPhysicalDevice(), vkDevice };
+		VkDescriptorArena arena { vkDevice };
+		auto stale = VkDescriptorSet {};
+		arena.allocate(std::span { &layout, 1uz }, std::span { &stale, 1uz });
+
+		VkDescriptorWriter writer {};
+		const auto slice = upload.allocate(16uLL, 16uLL);
+		writer.buffer(stale, 0uL, slice.buffer, slice.offset, 16uLL, ::vk::DescriptorType::eUniformBuffer);
+		writer.buffer(stale, 1uL, slice.buffer, slice.offset, 16uLL, ::vk::DescriptorType::eUniformBuffer);
+
+		// the recording threw before flush, and the retire reset the pool the staged set came from
+		arena.reset();
+		writer.discard();
+
+		auto fresh = VkDescriptorSet {};
+		arena.allocate(std::span { &layout, 1uz }, std::span { &fresh, 1uz });
+		writer.buffer(fresh, 0uL, slice.buffer, slice.offset, 16uLL, ::vk::DescriptorType::eUniformBuffer);
+		writer.buffer(fresh, 1uL, slice.buffer, slice.offset, 16uLL, ::vk::DescriptorType::eUniformBuffer);
+		writer.flush(vkDevice);
+	}
+
+	vkDevice.destroyDescriptorSetLayout(layout);
+	EXPECT_TRUE(validation().messages().empty());
+}

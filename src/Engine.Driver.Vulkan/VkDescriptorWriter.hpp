@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Engine.Graphics/API/__vkFwd.hpp>
+#include <Engine.Graphics/vkinc.hpp>
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -32,6 +32,11 @@ namespace hg::driver::vk {
 	private:
 		Vector<Entry> _entries;
 
+		/* Retained across flushes; cleared at the end of flush, so no pointer into them outlives it. */
+		Vector<::vk::DescriptorImageInfo> _images;
+		Vector<::vk::DescriptorBufferInfo> _buffers;
+		Vector<::vk::WriteDescriptorSet> _writes;
+
 	public:
 		void image(
 			const VkDescriptorSet set_,
@@ -53,5 +58,12 @@ namespace hg::driver::vk {
 		);
 
 		void flush(ref<const ::vk::Device> device_);
+
+		/** Drops staged entries and scratch, keeping capacity; for a writer that may hold leftovers of an abandoned flush. */
+		void discard() noexcept;
+
+	public:
+		/** Sum of the four scratch capacities; for tests. */
+		[[nodiscard]] size_t capacityFingerprint() const noexcept;
 	};
 }

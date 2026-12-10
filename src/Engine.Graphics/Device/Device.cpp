@@ -196,6 +196,7 @@ void Device::setup() {
 		auto chain = vk::StructureChain<vk::PhysicalDeviceProperties2, vk::PhysicalDeviceVulkan13Properties> {};
 		vk::PhysicalDevice { _physicalDevice }.getProperties2(&chain.get<vk::PhysicalDeviceProperties2>());
 		_maxBufferSize = chain.get<vk::PhysicalDeviceVulkan13Properties>().maxBufferSize;
+		_limits = make_uptr<vk::PhysicalDeviceLimits>(chain.get<vk::PhysicalDeviceProperties2>().properties.limits);
 	}
 
 	constexpr float defaultQueuePriority = 0.0F;
@@ -486,6 +487,10 @@ void Device::destroy() {
 
 vk::Device Device::vkDevice() const noexcept {
 	return _device;
+}
+
+ref<const vk::PhysicalDeviceLimits> Device::limits() const noexcept {
+	return *_limits;
 }
 
 vk::PhysicalDevice Device::vkPhysicalDevice() const noexcept {
