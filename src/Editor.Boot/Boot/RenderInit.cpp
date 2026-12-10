@@ -1,3 +1,4 @@
+#include <Engine.Common/String/Utf8String.hpp>
 #include <Engine.Common/__macro.hpp>
 
 import Editor.Boot;
@@ -69,7 +70,14 @@ namespace {
 			}
 		}
 
-		const auto name = std::filesystem::path { String { name_ } };
+		const auto nameText = fromByteString(name_);
+		const auto nameOpt = nameText.has_value() ? pathFromUtf8(*nameText) : None;
+		if (not nameOpt.has_value()) {
+			IM_CORE_ERRORF("Shader name is not valid UTF-8.");
+			return None;
+		}
+
+		const auto& name = *nameOpt;
 
 		auto& system = *StorageModule::get()->getSystem();
 

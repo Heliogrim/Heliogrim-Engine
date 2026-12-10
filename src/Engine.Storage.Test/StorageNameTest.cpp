@@ -13,13 +13,13 @@ using namespace hg;
 
 namespace StorageModule {
 	TEST(StorageName, LocalFileNamesItsPath) {
-		auto storage = LocalFileStorage { hg::engine::fs::Path { std::filesystem::path { "some/pack.hgpk" } }, true, true, true, true };
-		EXPECT_EQ(storageName(storage), static_cast<String>(storage._lfsPath));
+		auto storage = LocalFileStorage { hg::engine::fs::Path { std::filesystem::path { u8"some/pack.hgpk" } }, true, true, true, true };
+		EXPECT_EQ(storageName(storage), "some/pack.hgpk");
 	}
 
 	TEST(StorageName, SecondaryNamesItsBacking) {
 		auto backing = Arci<LocalFileStorage>::create(
-			hg::engine::fs::Path { std::filesystem::path { "some/pack.hgpk" } }, true, true, true, true
+			hg::engine::fs::Path { std::filesystem::path { u8"some/pack.hgpk" } }, true, true, true, true
 		);
 		const auto expected = storageName(*backing);
 

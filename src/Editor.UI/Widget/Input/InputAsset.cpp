@@ -1,5 +1,6 @@
 #include "InputAsset.hpp"
 
+#include <Engine.Common/String/Utf8String.hpp>
 #include <Engine.Common/__macro.hpp>
 
 #include "../../Helper/AssetBrowserHelper.hpp"
@@ -137,9 +138,16 @@ EventReply InputAsset::invokeOnDrop(ref<const DragDropEvent> event_) {
 
 	static constexpr auto pathIdx = sizeof("asset://") - 1;
 
+	const auto pathText = fromByteString(text.substr(pathIdx));
+	auto pathValue = pathText.has_value() ? fs::Path::fromUtf8(*pathText) : None;
+	if (not pathValue.has_value()) {
+		IM_CORE_WARN("Invalid encoded asset url.");
+		return EventResponse::eConsumed;
+	}
+
 	fs::Url parsed {
 		"asset"sv,
-		fs::Path { text.substr(pathIdx) }
+		::hg::move(pathValue).value()
 	};
 
 	if (parsed.path().empty() || parsed.path().hasParent()) {
@@ -147,7 +155,16 @@ EventReply InputAsset::invokeOnDrop(ref<const DragDropEvent> event_) {
 		return EventResponse::eConsumed;
 	}
 
-	const AssetGuid guid = decodeGuid4228(static_cast<String>(parsed.path()));
+	// Note: Asset guids are ASCII; a path that is not UTF-8 cannot name one.
+	const auto guidText = parsed.path().toUtf8();
+	if (not guidText.has_value()) {
+		IM_CORE_WARN("Invalid asset guid.");
+		return EventResponse::eConsumed;
+	}
+
+	const auto guidBytes = toByteString(*guidText);
+
+	const AssetGuid guid = decodeGuid4228(guidBytes);
 	if (guid == invalid_asset_guid) {
 		IM_CORE_WARN("Invalid asset guid.");
 		return EventResponse::eConsumed;
@@ -158,7 +175,7 @@ EventReply InputAsset::invokeOnDrop(ref<const DragDropEvent> event_) {
 	const auto asset = Assets::get()->getRegistry()->findAssetByGuid(guid);
 
 	if (asset == None) {
-		IM_CORE_WARNF("Unknown asset guid `{}`.", static_cast<String>(parsed.path()));
+		IM_CORE_WARNF("Unknown asset guid `{}`.", guidBytes);
 		return EventResponse::eConsumed;
 	}
 

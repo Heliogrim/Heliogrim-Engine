@@ -120,10 +120,6 @@ void File::move(const File& dst_) {
 	std::filesystem::remove(_path);
 }
 
-File::operator std::string() const noexcept {
-	return static_cast<std::string>(_path);
-}
-
 bool File::operator==(cref<File> other_) const noexcept {
 	return _path == other_._path;
 }

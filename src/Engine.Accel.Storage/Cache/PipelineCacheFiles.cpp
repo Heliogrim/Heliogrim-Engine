@@ -12,6 +12,7 @@
 #include <Engine.Common/String/Utf8String.hpp>
 
 import Engine.Accel.Compile;
+import Engine.Filesystem;
 import Engine.Logging;
 import std;
 
@@ -21,7 +22,7 @@ using namespace hg;
 namespace {
 	constexpr auto artifactFile = "accel-artifacts.bin";
 
-	[[nodiscard]] Opt<String> utf8Of(ref<const std::filesystem::path> path_) noexcept;
+	[[nodiscard]] Opt<std::filesystem::path> fileOf(const StringView name_);
 	[[nodiscard]] bool readAll(ref<const std::filesystem::path> path_, const u64 cap_, ref<Vector<u8>> out_) noexcept;
 	[[nodiscard]] bool writeAtomic(ref<const std::filesystem::path> path_, const std::span<const u8> bytes_) noexcept;
 }
@@ -60,7 +61,11 @@ void accel::PipelineCacheFiles::load(ref<ArtifactStore> artifacts_, ref<Vector<u
 		}
 
 		auto blob = Vector<u8> {};
-		if (not driverFile_.empty() && readAll(_dir / std::filesystem::path { std::string { driverFile_ } }, _blobCap, blob)) {
+		const auto driverName = fileOf(driverFile_);
+		if (not driverName.has_value()) {
+			Logger::warn("The driver cache file name is not valid UTF-8; the driver blob is skipped.");
+
+		} else if (not driverFile_.empty() && readAll(_dir / *driverName, _blobCap, blob)) {
 			_loadedBlob = blob;
 			driverBlob_ = std::move(blob);
 		}
@@ -88,7 +93,7 @@ void accel::PipelineCacheFiles::save(ref<ArtifactStore> artifacts_, const std::s
 		if (ec) {
 			Logger::warn(
 				"Cannot create the pipeline cache directory '{}': {}",
-				utf8Of(_dir).value_or("<path is not valid UTF-8>"),
+				engine::fs::Path { _dir }.toUtf8Bytes().value_or("<path is not valid UTF-8>"),
 				ec.message()
 			);
 			return;
@@ -97,17 +102,26 @@ void accel::PipelineCacheFiles::save(ref<ArtifactStore> artifacts_, const std::s
 		if (artifacts.has_value() && not writeAtomic(_dir / artifactFile, *artifacts)) {
 			Logger::warn(
 				"Failed to write '{}'; the previous file is kept.",
-				utf8Of(_dir / artifactFile).value_or("<path is not valid UTF-8>")
+				engine::fs::Path { _dir / artifactFile }.toUtf8Bytes().value_or("<path is not valid UTF-8>")
 			);
 		}
 
 		if (blobChanged) {
-			const auto path = _dir / std::filesystem::path { std::string { driverFile_ } };
+			const auto driverName = fileOf(driverFile_);
+			if (not driverName.has_value()) {
+				Logger::warn("The driver cache file name is not valid UTF-8; the driver blob is not written.");
+				return;
+			}
+
+			const auto path = _dir / *driverName;
 			if (writeAtomic(path, driverBlob_)) {
 				_loadedBlob.assign(driverBlob_.begin(), driverBlob_.end());
 
 			} else {
-				Logger::warn("Failed to write '{}'; the previous file is kept.", utf8Of(path).value_or("<path is not valid UTF-8>"));
+				Logger::warn(
+					"Failed to write '{}'; the previous file is kept.",
+					engine::fs::Path { path }.toUtf8Bytes().value_or("<path is not valid UTF-8>")
+				);
 			}
 		}
 	} catch (...) {
@@ -120,14 +134,9 @@ void accel::PipelineCacheFiles::save(ref<ArtifactStore> artifacts_, const std::s
 /**/
 
 namespace {
-	/** None when the path has no UTF-8 form; the callers log a marker instead of the path. */
-	[[nodiscard]] Opt<String> utf8Of(ref<const std::filesystem::path> path_) noexcept {
-		try {
-			const auto utf8 = toUtf8(path_);
-			return utf8.has_value() ? Opt<String> { toByteString(*utf8) } : Opt<String> { None };
-		} catch (...) {
-			return None;
-		}
+	[[nodiscard]] Opt<std::filesystem::path> fileOf(const StringView name_) {
+		const auto text = fromByteString(name_);
+		return text.has_value() ? pathFromUtf8(*text) : None;
 	}
 
 	[[nodiscard]] bool readAll(ref<const std::filesystem::path> path_, const u64 cap_, ref<Vector<u8>> out_) noexcept {
@@ -139,7 +148,10 @@ namespace {
 			}
 
 			if (fileSize > cap_) {
-				Logger::warn("Ignoring the oversized pipeline cache file '{}'.", utf8Of(path_).value_or("<path is not valid UTF-8>"));
+				Logger::warn(
+					"Ignoring the oversized pipeline cache file '{}'.",
+					engine::fs::Path { path_ }.toUtf8Bytes().value_or("<path is not valid UTF-8>")
+				);
 				return false;
 			}
 
