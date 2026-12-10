@@ -24,8 +24,11 @@ namespace hg::engine::resource {
 	// Space check shared by beginReplace: no value means enough room for size_ plus margin.
 	[[nodiscard]] Opt<io::CommitError> checkReplaceSpace(ref<const std::filesystem::path> target_, const streamsize size_);
 
-	// UTF-8 text of a path, for CommitError.path.
-	[[nodiscard]] String pathText(ref<const std::filesystem::path> path_);
+	// UTF-8 text of a path; None when the path is not representable as UTF-8.
+	[[nodiscard]] Opt<String> pathText(ref<const std::filesystem::path> path_);
+
+	// For CommitError.path: the UTF-8 text, or a marker when the path has none.
+	[[nodiscard]] String commitPathText(ref<const std::filesystem::path> path_);
 
 	// Flush, rename with retries, flush again; `swapped_` is set once the temp took over the target's name.
 	[[nodiscard]] Result<void, io::CommitError> runReplaceSteps(

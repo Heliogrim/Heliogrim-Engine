@@ -1,5 +1,6 @@
 #include "ParseStage.hpp"
 
+#include <Engine.Common/String/Utf8String.hpp>
 #include <Engine.Graphics/vkinc.hpp>
 
 import Engine.Accel.Lang;
@@ -16,7 +17,13 @@ using namespace hg;
 namespace {
 	[[nodiscard]] Opt<String> readShaderInclude(const StringView include_) {
 		const auto base = std::filesystem::path { HG_TEST_SHADER_ROOT }.lexically_normal();
-		const auto name = std::filesystem::path { String { include_ } };
+		const auto utf8 = fromByteString(include_);
+		const auto decoded = utf8.has_value() ? pathFromUtf8(*utf8) : None;
+		if (not decoded.has_value()) {
+			return None;
+		}
+
+		const auto& name = *decoded;
 		// Note: Includes are module-controlled input; never resolve outside the shader base.
 		const auto candidate = (base / name).lexically_normal();
 		const auto relative = candidate.lexically_relative(base);

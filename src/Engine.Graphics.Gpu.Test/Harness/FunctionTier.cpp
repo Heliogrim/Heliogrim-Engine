@@ -5,8 +5,6 @@
 #include "FunctionTarget.hpp"
 #include "ParseStage.hpp"
 
-#include <Engine.Graphics/vkinc.hpp>
-
 import Engine.Accel.Compile;
 import Engine.Accel.Effect;
 import Engine.Accel.Lang;

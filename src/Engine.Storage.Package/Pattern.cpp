@@ -31,8 +31,8 @@ bool engine::storage::package::isPackageFileUrl(cref<FileUrl> fileUrl_) {
 		return false;
 	}
 
-	auto strExt = fileUrlExt.string();
-	if (strExt.empty() || (not strExt.ends_with(".imp"sv) && not strExt.ends_with(".impackage"sv))) {
+	// Note: Path comparison never converts the name, so non-ANSI names cannot fail here.
+	if (fileUrlExt != ".imp" && fileUrlExt != ".impackage") {
 		return false;
 	}
 

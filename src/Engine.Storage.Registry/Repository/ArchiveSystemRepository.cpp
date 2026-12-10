@@ -1,6 +1,6 @@
 #include "ArchiveSystemRepository.hpp"
 
-#include "Repository.inl.hpp"
+#include "Repository.hpp"
 #include "../IStorage.hpp"
 #include "../Options/StorageDescriptor.hpp"
 #include "../Provider/PackageSystemProvider.hpp"
