@@ -8,6 +8,7 @@
 #include "Win32Window.hpp"
 
 import Engine.Asserts;
+import Engine.Async;
 import Engine.Core;
 import Engine.Event;
 import Engine.Input;
@@ -22,6 +23,7 @@ using namespace hg;
 static_assert(input::key::enter == SDLK_RETURN);
 static_assert(input::key::escape == SDLK_ESCAPE);
 static_assert(input::key::tab == SDLK_TAB);
+static_assert(input::key::space == SDLK_SPACE);
 static_assert(input::key::f6 == SDLK_F6);
 static_assert(input::key::w == SDLK_W);
 static_assert(input::key::s == SDLK_S);
@@ -203,6 +205,7 @@ hg::Future<bool> WinPlatform::destroyNativeWindow(
 				if (Input::get()->releaseWindow(wnd_.get(), [this, self_, wnd_]() { _platformThread.postDetached([self_, wnd_]() { self_(wnd_); }); })) {
 					return;
 				}
+
 				_windows.erase(std::remove(_windows.begin(), _windows.end(), wnd_.get()));
 				SDL_DestroyWindow(static_cast<ptr<Win32Window>>(wnd_.get())->sdl());
 			};
@@ -211,6 +214,10 @@ hg::Future<bool> WinPlatform::destroyNativeWindow(
 			return true;
 		}
 	);
+}
+
+Vector<DisplayInfo> WinPlatform::displays() const {
+	return withLock(_displaysLock, [&] { return _displays; });
 }
 
 bool WinPlatform::eventWatch(ptr<void> self_, ptr<SDL_Event> event_) {
@@ -412,6 +419,43 @@ void WinPlatform::translateEvent(ref<const SDL_Event> event_) {
 	}
 }
 
+void WinPlatform::refreshDisplays() {
+	auto result = Vector<DisplayInfo> {};
+
+	auto count = 0;
+	auto* const ids = SDL_GetDisplays(&count);
+	if (ids == nullptr) {
+		return;
+	}
+
+	const auto primary = SDL_GetPrimaryDisplay();
+	for (auto idx = 0; idx < count; ++idx) {
+		const auto id = ids[idx];
+		auto bounds = SDL_Rect {};
+		auto usable = SDL_Rect {};
+		if (not SDL_GetDisplayBounds(id, &bounds) || not SDL_GetDisplayUsableBounds(id, &usable)) {
+			continue;
+		}
+
+		const auto* const name = SDL_GetDisplayName(id);
+		result.push_back(
+			DisplayInfo {
+				.name = String { name != nullptr ? name : "" },
+				.offset = math::ivec2 { bounds.x, bounds.y },
+				.size = math::ivec2 { bounds.w, bounds.h },
+				.workOffset = math::ivec2 { usable.x, usable.y },
+				.workSize = math::ivec2 { usable.w, usable.h },
+				.scale = SDL_GetDisplayContentScale(id),
+				.primary = id == primary
+			}
+		);
+	}
+
+	SDL_free(ids);
+
+	withLock(_displaysLock, [&] { _displays = std::move(result); });
+}
+
 /**/
 
 namespace {
@@ -463,47 +507,4 @@ namespace {
 
 		PostMessageW(capture, WM_MOUSEMOVE, keys, MAKELPARAM(point.x, point.y));
 	}
-}
-
-void WinPlatform::refreshDisplays() {
-	auto result = Vector<DisplayInfo> {};
-
-	auto count = 0;
-	auto* const ids = SDL_GetDisplays(&count);
-	if (ids == nullptr) {
-		return;
-	}
-
-	const auto primary = SDL_GetPrimaryDisplay();
-	for (auto idx = 0; idx < count; ++idx) {
-		const auto id = ids[idx];
-		auto bounds = SDL_Rect {};
-		auto usable = SDL_Rect {};
-		if (not SDL_GetDisplayBounds(id, &bounds) || not SDL_GetDisplayUsableBounds(id, &usable)) {
-			continue;
-		}
-
-		const auto* const name = SDL_GetDisplayName(id);
-		result.push_back(
-			DisplayInfo {
-				.name = String { name != nullptr ? name : "" },
-				.offset = math::ivec2 { bounds.x, bounds.y },
-				.size = math::ivec2 { bounds.w, bounds.h },
-				.workOffset = math::ivec2 { usable.x, usable.y },
-				.workSize = math::ivec2 { usable.w, usable.h },
-				.scale = SDL_GetDisplayContentScale(id),
-				.primary = id == primary
-			}
-		);
-	}
-
-	SDL_free(ids);
-
-	auto guard = concurrent::SpinLock { _displaysLock };
-	_displays = std::move(result);
-}
-
-Vector<DisplayInfo> WinPlatform::displays() const {
-	auto guard = concurrent::SpinLock { _displaysLock };
-	return _displays;
 }

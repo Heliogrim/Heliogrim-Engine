@@ -9,9 +9,13 @@ namespace hg::engine::input::key {
 	constexpr u32 enter = 0x0Du;
 	constexpr u32 escape = 0x1Bu;
 	constexpr u32 tab = 0x09u;
+	constexpr u32 space = 0x20u;
+
 	constexpr u32 f6 = 0x4000003Fu;
+
 	constexpr u32 w = 0x77u;
 	constexpr u32 s = 0x73u;
+
 	constexpr u32 right = 0x4000004Fu;
 	constexpr u32 left = 0x40000050u;
 	constexpr u32 down = 0x40000051u;
