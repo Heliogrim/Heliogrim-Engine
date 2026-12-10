@@ -1,5 +1,6 @@
 #include "FontImporter.hpp"
 
+#include <Engine.Common/String/Utf8String.hpp>
 #include <Engine.Common/__macro.hpp>
 
 import Engine.Common;
@@ -40,9 +41,13 @@ engine::res::Importer<AtomicRefCountedIntrusive<engine::assets::FontAsset>, void
 
 	/**/
 
-	const auto sourceFileName { static_cast<cref<std::filesystem::path>>(file_.path()).filename().string() };
-	const auto sourceExt { static_cast<cref<std::filesystem::path>>(file_.path()).extension().string() };
-	const auto sourceName { sourceFileName.substr(0, sourceFileName.size() - sourceExt.size()) };
+	const auto sourceStem = toUtf8(static_cast<ref<const std::filesystem::path>>(file_.path()).stem());
+	if (not sourceStem.has_value()) {
+		IM_CORE_ERROR("Failed to import the source file, as its name is not valid UTF-8.");
+		return makeImportResult({ nullptr });
+	}
+
+	const auto sourceName = toByteString(*sourceStem);
 
 	/**/
 

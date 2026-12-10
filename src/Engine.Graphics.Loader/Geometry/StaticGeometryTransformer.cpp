@@ -6,6 +6,7 @@
 
 #include "StaticGeometryTransformer.hpp"
 
+#include <Engine.Common/String/Utf8String.hpp>
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Graphics/vkinc.hpp>
 
@@ -84,11 +85,12 @@ static smr<StaticGeometryResource> loadWithAssimp(
 
 	// Attention: Temporary workaround, cause assimp can not fetch splitted files while using load from memory
 	const char* pHint = "";
-	if (static_cast<String>(request_->sources().front().path()).ends_with(R"(.obj)")) {
+	const auto sourceExt = static_cast<ref<const std::filesystem::path>>(request_->sources().front().path()).extension();
+	if (sourceExt == ".obj") {
 		pHint = "obj";
-	} else if (static_cast<String>(request_->sources().front().path()).ends_with(R"(.fbx)")) {
+	} else if (sourceExt == ".fbx") {
 		pHint = "fbx";
-	} else if (static_cast<String>(request_->sources().front().path()).ends_with(R"(.gltf)")) {
+	} else if (sourceExt == ".gltf") {
 		pHint = "gltf";
 	}
 

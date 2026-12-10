@@ -1,9 +1,10 @@
 /**/
 /**/
 
-#include <Engine.Common/__macro.hpp>
 #include <Engine.Common/Sal.hpp>
 #include <Engine.Common/String/Convert.hpp>
+#include <Engine.Common/String/Utf8String.hpp>
+#include <Engine.Common/__macro.hpp>
 
 #include "ConfigInit.hpp"
 
@@ -464,6 +465,18 @@ void editor::boot::initDefaultAssets() {
 
 /**/
 
+/** Log text of an url; a failed conversion is reported and replaced by a marker, as the text is diagnostic only. */
+template <class Url_>
+[[nodiscard]] static String encodedText(ref<const Url_> url_) {
+	const auto encoded = url_.encode();
+	if (not encoded.has_value()) {
+		IM_CORE_WARN("Failed to encode a storage url as UTF-8.");
+		return "<unencodable url>";
+	}
+
+	return toByteString(*encoded);
+}
+
 /* Every asset load gets its own context; its warnings and errors go to the caller's sink. */
 static Result<void, diag::Diagnostics> load_one_asset(
 	ref<resource::StorageReadonlyArchive> archive_,
@@ -471,7 +484,8 @@ static Result<void, diag::Diagnostics> load_one_asset(
 	const s64 seqIndex_,
 	ref<diag::DiagnosticSink> sink_
 ) {
-	auto ctx = serialization::LoadContext { static_cast<u64>(std::max(archive_.totalSize(), 0LL)), storageUrl_.encode() };
+	const auto urlText = encodedText(storageUrl_);
+	auto ctx = serialization::LoadContext { static_cast<u64>(std::max(archive_.totalSize(), 0LL)), urlText };
 	const auto valid = serialization::validate(archive_, 0LL, ctx).has_value();
 	archive_.seek(0LL);
 	if (valid) {
@@ -483,7 +497,7 @@ static Result<void, diag::Diagnostics> load_one_asset(
 			ctx.warn(serialization::ReadError { serialization::ReadError::Kind::eInvalidValue, 0LL, 0LL, "asset record was skipped" });
 		}
 	}
-	auto finished = ctx.finish(sink_, std::format("while loading asset '{}'", storageUrl_.encode()));
+	auto finished = ctx.finish(sink_, std::format("while loading asset '{}'", urlText));
 	if (not finished.has_value()) {
 		for (const auto& diagnostic : finished.error()) {
 			sink_.emit(diag::Diagnostic { diagnostic });
@@ -498,7 +512,7 @@ static Result<void, diag::Diagnostics> load_one_asset(
 static s64 probe_archived_assets(ref<resource::StorageReadonlyArchive> archive_, ref<const storage::ArchiveUrl> storageUrl_) {
 	const auto size = static_cast<u64>(std::max(archive_.totalSize(), 0LL));
 	{
-		auto ctx = serialization::LoadContext { size, storageUrl_.encode() };
+		auto ctx = serialization::LoadContext { size, encodedText(storageUrl_) };
 		archive_.seek(0LL);
 		const auto isAsset = is_archived_asset(
 			serialization::RootScopedSlot { archive_, serialization::ScopedSlotStateFlag::eClean, &ctx }
@@ -507,7 +521,7 @@ static s64 probe_archived_assets(ref<resource::StorageReadonlyArchive> archive_,
 			return -1LL;
 		}
 	}
-	auto ctx = serialization::LoadContext { size, storageUrl_.encode() };
+	auto ctx = serialization::LoadContext { size, encodedText(storageUrl_) };
 	archive_.seek(0LL);
 	auto root = serialization::RootScopedSlot { archive_, serialization::ScopedSlotStateFlag::eClean, &ctx };
 	root.slot()->readHeader();
@@ -580,8 +594,8 @@ void package_discover_assets(mref<Arci<storage::system::PackageStorage>> packSto
 		});
 		// @formatter:on
 		if (not queried.has_value()) {
-			auto diagnostic = storage::toDiagnostic(queried.error(), diag::AssetPath { packageName, storageUrl.encode() });
-			diagnostic.addNote(std::format("while loading archive '{}' of package '{}'", storageUrl.encode(), packageName));
+			auto diagnostic = storage::toDiagnostic(queried.error(), diag::AssetPath { packageName, encodedText(storageUrl) });
+			diagnostic.addNote(std::format("while loading archive '{}' of package '{}'", encodedText(storageUrl), packageName));
 			sink.emit(::hg::move(diagnostic));
 		}
 	}
@@ -707,7 +721,7 @@ bool try_load_archived_asset(
 				IM_CORE_ERRORF(
 					"Failed to register asset `{}` from package `{}`, as the asset `{}` is already present.",
 					encodeGuid4228(guid_),
-					archiveStorageUrl_.encode(),
+					encodedText(archiveStorageUrl_),
 					encodeGuid4228(error.template as<assets::system::IndexFailure>().present)
 				);
 
@@ -715,7 +729,7 @@ bool try_load_archived_asset(
 				IM_CORE_ERRORF(
 					"Failed to register asset `{}` from package `{}`, as the repository rejected it.",
 					encodeGuid4228(guid_),
-					archiveStorageUrl_.encode()
+					encodedText(archiveStorageUrl_)
 				);
 			}
 			return None;
@@ -729,7 +743,7 @@ bool try_load_archived_asset(
 			"Successfully loaded asset `{}` -> `{}` -> `{}` from package.",
 			nextAsset->getAssetName(),
 			StringView { nextAsset->getAssetVfsUrl().getAssetPath().asByteSpan() },
-			nextAsset->getAssetStorageUrl().encode()
+			encodedText(nextAsset->getAssetStorageUrl())
 		);
 		return Some(std::move(nextAsset));
 	};

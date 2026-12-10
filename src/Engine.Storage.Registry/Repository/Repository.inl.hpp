@@ -3,11 +3,18 @@
 #include "../IStorage.hpp"
 #include "../Url/StorageUrl.hpp"
 
+#include <Engine.Common/__macro.hpp>
+
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Filesystem;
+import Engine.Logging;
 #endif
 
 namespace hg::engine::storage::system {
+	/** Storage key: the UTF-8 bytes of the path; `None` for paths that are not valid UTF-8 (defined in Repository.cpp). */
+	[[nodiscard]] Opt<String> storageKey(ref<const hg::fs::Path> path_);
+
 	template <typename UrlType_>
 	[[nodiscard]] constexpr decltype(auto) inlineHasStorage(const auto& storages_, cref<StorageUrl> url_) {
 		return url_.is<UrlType_>() && storages_.contains(url_.as<UrlType_>().guid());

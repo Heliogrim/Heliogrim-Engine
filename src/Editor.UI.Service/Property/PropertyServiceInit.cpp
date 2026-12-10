@@ -6,6 +6,9 @@
 
 #include "PropertyService.hpp"
 
+#include <Engine.Common/String/Utf8String.hpp>
+#include <Engine.Common/__macro.hpp>
+
 import Editor.UI;
 import Engine.Assets;
 import Engine.Assets.Database;
@@ -14,6 +17,7 @@ import Engine.Assets.Type;
 import Engine.Common;
 import Engine.Core;
 import Engine.Graphics.Components;
+import Engine.Logging;
 import Engine.Physics.Components;
 import Engine.Reflect;
 import Engine.Reflow.Uikit;
@@ -24,6 +28,11 @@ using namespace hg::editor::ui;
 using namespace hg::engine::reflow;
 using namespace hg::engine;
 using namespace hg;
+
+namespace {
+	/** Item title: the asset name, else its storage url; falls back to the guid when the url is not valid UTF-8. */
+	[[nodiscard]] String assetTitle(const StringView name_, ref<const assets::AssetReferenceUrl> url_, ref<const AssetGuid> guid_);
+}
 
 void service::initPropertyService(ref<PropertyService> service_) {
 
@@ -1162,7 +1171,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 								const auto& url = geometry->getAssetStorageUrl();
 
 								auto item = builder.addItem(encodeGuid4228(geometry->getAssetGuid()));
-								item.setTitle(name.empty() ? url.encode() : name);
+								item.setTitle(assetTitle(name, url, geometry->getAssetGuid()));
 
 								item.setAction(
 									[component, geometryGuid = geometry->getAssetGuid()] {
@@ -1261,7 +1270,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 									const auto& url = material->getAssetStorageUrl();
 
 									auto item = builder.addItem(encodeGuid4228(material->getAssetGuid()));
-									item.setTitle(name.empty() ? url.encode() : name);
+									item.setTitle(assetTitle(name, url, material->getAssetGuid()));
 
 									item.setAction(
 										[component, materialGuid = material->getAssetGuid(), index = 0uL] {
@@ -1487,4 +1496,22 @@ void service::initPropertyService(ref<PropertyService> service_) {
 			}
 		}
 	);
+}
+
+/**/
+
+namespace {
+	String assetTitle(const StringView name_, ref<const assets::AssetReferenceUrl> url_, ref<const AssetGuid> guid_) {
+		if (not name_.empty()) {
+			return String { name_ };
+		}
+
+		const auto encoded = url_.encode();
+		if (not encoded.has_value()) {
+			IM_CORE_WARN("Failed to encode an asset storage url as UTF-8; using the asset guid as title.");
+			return encodeGuid4228(guid_);
+		}
+
+		return toByteString(*encoded);
+	}
 }

@@ -867,7 +867,7 @@ namespace LoadBoundaryModule {
 			}
 			return std::make_pair(hydrated, ctx.finish(_sink, "while loading asset 'levels/level'"));
 		};
-		const auto unset = engine::assets::LevelAsset {}.getLevelData().encode();
+		const auto unset = engine::assets::LevelAsset {}.getLevelData().encode().value();
 
 		for (const auto bad : {
 			     "file://nope", "archive://zz", "archive://99999999999999999999", "archive://1-2-3",
@@ -876,7 +876,7 @@ namespace LoadBoundaryModule {
 			engine::assets::LevelAsset asset {};
 			const auto [hydrated, finished] = load(bad, asset);
 			EXPECT_FALSE(hydrated) << bad;
-			EXPECT_EQ(asset.getLevelData().encode(), unset) << bad;
+			EXPECT_EQ(asset.getLevelData().encode().value(), unset) << bad;
 			ASSERT_FALSE(finished.has_value()) << bad;
 			EXPECT_EQ(finished.error().front().code()->key, "invalid-value") << bad;
 		}
@@ -885,7 +885,7 @@ namespace LoadBoundaryModule {
 		const auto [hydrated, finished] = load("archive://1-2-3-4", asset);
 		EXPECT_TRUE(hydrated);
 		EXPECT_TRUE(finished.has_value());
-		EXPECT_NE(asset.getLevelData().encode(), unset);
+		EXPECT_NE(asset.getLevelData().encode().value(), unset);
 	}
 }
 

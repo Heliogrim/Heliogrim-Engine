@@ -6,6 +6,8 @@
 #include "../Harness/FunctionTier.hpp"
 #include "../Harness/GpuTest.hpp"
 
+#include <Engine.Common/String/Utf8String.hpp>
+
 import std;
 
 using namespace hg::test::gpu;
@@ -119,11 +121,11 @@ TEST_F(FunctionTier, IncludeOutsideRootFails) {
 
 	// Both name the repository's CMakeLists.txt, which exists, so only the root guard can reject them.
 	const auto root = std::filesystem::path { HG_TEST_SHADER_ROOT };
-	const auto outside = (root.parent_path().parent_path() / "CMakeLists.txt").generic_string();
-	ASSERT_TRUE(std::filesystem::exists(outside)) << outside;
+	const auto outside = toByteString(toUtf8(root.parent_path().parent_path() / "CMakeLists.txt").value());
+	ASSERT_TRUE(std::filesystem::exists(pathFromUtf8(fromByteString(outside).value()).value())) << outside;
 
 	for (const auto& include : { String { "../../CMakeLists.txt" }, outside }) {
-		ASSERT_TRUE(std::filesystem::exists(root / include)) << include;
+		ASSERT_TRUE(std::filesystem::exists(root / pathFromUtf8(fromByteString(include).value()).value())) << include;
 
 		const String fragment = "#include <" + include + ">\n"
 			R"(@output (mode = forward, id = "color") f32vec4 color;
@@ -147,4 +149,37 @@ fn main() {
 		EXPECT_FALSE(report.passed()) << include;
 		EXPECT_NE(report.text().find("unknown include '" + include + "'"), String::npos) << report.text();
 	}
+}
+
+TEST_F(FunctionTier, IncludeNonAsciiNameResolvesUnderRoot) {
+	// The include is UTF-8 bytes; resolving it as ANSI text would look for a different file name.
+	const auto file = std::filesystem::path { HG_TEST_SHADER_ROOT } / pathFromUtf8(u8"\u00e9-include.asl").value();
+	{
+		std::ofstream out { file, std::ios::binary };
+		ASSERT_TRUE(out.is_open());
+	}
+
+	const String fragment = "#include <\xC3\xA9-include.asl>\n"
+		R"(@output (mode = forward, id = "color") f32vec4 color;
+
+fn main() {
+	color = f32vec4(0.0);
+}
+)";
+
+	const auto report = runFunction(
+		device(),
+		FunctionTestDesc {
+			.name = "FunctionTier.IncludeNonAsciiNameResolvesUnderRoot",
+			.fragmentAsl = fragment,
+			.extent = math::uivec2 { 4uL, 4uL },
+			.expected = [](u32, u32) { return math::fvec4 { 0.F }; },
+			.inputs = describe
+		}
+	);
+
+	std::filesystem::remove(file);
+
+	EXPECT_EQ(report.text().find("unknown include"), String::npos) << report.text();
+	EXPECT_TRUE(report.passed()) << report.text();
 }

@@ -9,6 +9,8 @@
 #pragma comment(lib, "Ole32.lib")
 #endif
 
+#include <Engine.Common/String/Utf8String.hpp>
+
 import Engine.Accel.Compile;
 import Engine.Logging;
 import std;
@@ -19,7 +21,7 @@ using namespace hg;
 namespace {
 	constexpr auto artifactFile = "accel-artifacts.bin";
 
-	[[nodiscard]] String textOf(ref<const std::filesystem::path> path_) noexcept;
+	[[nodiscard]] Opt<String> utf8Of(ref<const std::filesystem::path> path_) noexcept;
 	[[nodiscard]] bool readAll(ref<const std::filesystem::path> path_, const u64 cap_, ref<Vector<u8>> out_) noexcept;
 	[[nodiscard]] bool writeAtomic(ref<const std::filesystem::path> path_, const std::span<const u8> bytes_) noexcept;
 }
@@ -84,12 +86,19 @@ void accel::PipelineCacheFiles::save(ref<ArtifactStore> artifacts_, const std::s
 		auto ec = std::error_code {};
 		std::filesystem::create_directories(_dir, ec);
 		if (ec) {
-			Logger::warn("Cannot create the pipeline cache directory '{}': {}", textOf(_dir), ec.message());
+			Logger::warn(
+				"Cannot create the pipeline cache directory '{}': {}",
+				utf8Of(_dir).value_or("<path is not valid UTF-8>"),
+				ec.message()
+			);
 			return;
 		}
 
 		if (artifacts.has_value() && not writeAtomic(_dir / artifactFile, *artifacts)) {
-			Logger::warn("Failed to write '{}'; the previous file is kept.", textOf(_dir / artifactFile));
+			Logger::warn(
+				"Failed to write '{}'; the previous file is kept.",
+				utf8Of(_dir / artifactFile).value_or("<path is not valid UTF-8>")
+			);
 		}
 
 		if (blobChanged) {
@@ -98,7 +107,7 @@ void accel::PipelineCacheFiles::save(ref<ArtifactStore> artifacts_, const std::s
 				_loadedBlob.assign(driverBlob_.begin(), driverBlob_.end());
 
 			} else {
-				Logger::warn("Failed to write '{}'; the previous file is kept.", textOf(path));
+				Logger::warn("Failed to write '{}'; the previous file is kept.", utf8Of(path).value_or("<path is not valid UTF-8>"));
 			}
 		}
 	} catch (...) {
@@ -111,13 +120,13 @@ void accel::PipelineCacheFiles::save(ref<ArtifactStore> artifacts_, const std::s
 /**/
 
 namespace {
-	/** `path::string()` throws on MSVC for paths outside the ANSI code page; UTF-8 does not. */
-	[[nodiscard]] String textOf(ref<const std::filesystem::path> path_) noexcept {
+	/** None when the path has no UTF-8 form; the callers log a marker instead of the path. */
+	[[nodiscard]] Opt<String> utf8Of(ref<const std::filesystem::path> path_) noexcept {
 		try {
-			const auto utf8 = path_.u8string();
-			return String { reinterpret_cast<ptr<const char>>(utf8.data()), utf8.size() };
+			const auto utf8 = toUtf8(path_);
+			return utf8.has_value() ? Opt<String> { toByteString(*utf8) } : Opt<String> { None };
 		} catch (...) {
-			return "<path>";
+			return None;
 		}
 	}
 
@@ -130,7 +139,7 @@ namespace {
 			}
 
 			if (fileSize > cap_) {
-				Logger::warn("Ignoring the oversized pipeline cache file '{}'.", textOf(path_));
+				Logger::warn("Ignoring the oversized pipeline cache file '{}'.", utf8Of(path_).value_or("<path is not valid UTF-8>"));
 				return false;
 			}
 

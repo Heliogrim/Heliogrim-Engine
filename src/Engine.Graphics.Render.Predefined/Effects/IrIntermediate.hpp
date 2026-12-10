@@ -17,6 +17,18 @@ import Engine.Storage.System;
 #endif
 
 namespace hg::engine::render {
+	/** Generic (`/`) UTF-8 text of a shader name; `None` when the name is not representable as UTF-8. */
+	[[nodiscard]] inline Opt<String> shaderNameText(ref<const std::filesystem::path> name_) {
+		const auto utf8 = fs::Path { name_ }.toUtf8();
+		if (not utf8.has_value()) {
+			return None;
+		}
+
+		auto text = String { reinterpret_cast<ptr<const char>>(utf8->data()), utf8->size() };
+		std::ranges::replace(text, '\\', '/');
+		return Some(::hg::move(text));
+	}
+
 	inline string read_shader_file(std::filesystem::path name_) {
 
 		const auto& cfg = Engine::getEngine()->getConfig();
@@ -54,7 +66,7 @@ namespace hg::engine::render {
 			if (not text.has_value()) {
 				// a later candidate may still yield text; the errors only matter if none does
 				auto diagnostic = ::hg::move(text).error();
-				diagnostic.addNote(std::format("while reading shader '{}'", name_.generic_string()));
+				diagnostic.addNote(std::format("while reading shader '{}'", shaderNameText(name_).value_or("<non-UTF-8 name>")));
 				failures.emplace_back(::hg::move(diagnostic));
 				continue;
 			}
@@ -84,7 +96,14 @@ namespace hg::engine::render {
 	) {
 		using namespace accel::lang;
 
-		const auto name = name_.generic_string();
+		auto nameText = shaderNameText(name_);
+		if (not nameText.has_value()) {
+			IM_CORE_ERRORF("Shader name is not valid UTF-8.");
+			::hg::breakpoint();
+			return make_smr<Intermediate>();
+		}
+
+		const auto name = ::hg::move(*nameText);
 		auto parsed =
 			ir::parseModule(
 				name,

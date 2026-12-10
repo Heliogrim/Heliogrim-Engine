@@ -27,7 +27,7 @@ namespace hg::engine::assets {
 			return invoke_from_shared_type([](const auto& val_) { return val_.scheme(); });
 		}
 
-		[[nodiscard]] constexpr String encode() const {
+		[[nodiscard]] constexpr Opt<Utf8String> encode() const {
 			::hg::assertrt(not this->valueless_by_exception());
 			return invoke_from_shared_type([](const auto& val_) { return val_.encode(); });
 		}

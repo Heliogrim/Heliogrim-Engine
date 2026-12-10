@@ -1,5 +1,6 @@
 #include "ReplaceSequence.hpp"
 
+#include <Engine.Common/String/Utf8String.hpp>
 #include <Engine.Common/__macro.hpp>
 
 #if ENV_WIN
@@ -44,7 +45,7 @@ namespace {
 		const u32 retriedMs_ = 0u
 	) {
 		return Result<void, io::CommitError>::unexpected(
-			io::CommitError { .kind = kind_, .path = pathText(target_), .osError = osError_, .retriedMs = retriedMs_ }
+			io::CommitError { .kind = kind_, .path = commitPathText(target_), .osError = osError_, .retriedMs = retriedMs_ }
 		);
 	}
 }
@@ -61,7 +62,9 @@ Opt<io::CommitError> hg::engine::resource::checkReplaceSpace(ref<const std::file
 	if (ec) {
 		return SomeVal<io::CommitError>(
 			{
-				.kind = io::commitKindOf(static_cast<u32>(ec.value())), .path = pathText(target_), .osError = static_cast<u32>(ec.value())
+				.kind = io::commitKindOf(static_cast<u32>(ec.value())),
+				.path = commitPathText(target_),
+				.osError = static_cast<u32>(ec.value())
 			}
 		);
 	}
@@ -69,17 +72,24 @@ Opt<io::CommitError> hg::engine::resource::checkReplaceSpace(ref<const std::file
 	const auto size = static_cast<u64>((std::max)(size_, streamsize { 0 }));
 	const auto needed = size + (std::max)(1uLL << 20uLL, size / 64uLL);
 	if (info.available < needed) {
-		return SomeVal<io::CommitError>({ .kind = io::CommitError::Kind::eDiskFull, .path = pathText(target_), .bytesNeeded = needed });
+		return SomeVal<io::CommitError>(
+			{ .kind = io::CommitError::Kind::eDiskFull, .path = commitPathText(target_), .bytesNeeded = needed }
+		);
 	}
 	return None;
 }
 
-String hg::engine::resource::pathText(ref<const std::filesystem::path> path_) {
-	String out {};
-	for (const auto c : path_.u8string()) {
-		out.push_back(static_cast<char>(c));
+Opt<String> hg::engine::resource::pathText(ref<const std::filesystem::path> path_) {
+	auto utf8 = toUtf8(path_);
+	if (not utf8.has_value()) {
+		return None;
 	}
-	return out;
+	return Some(toByteString(*utf8));
+}
+
+String hg::engine::resource::commitPathText(ref<const std::filesystem::path> path_) {
+	auto text = pathText(path_);
+	return text.has_value() ? ::hg::move(*text) : String { "<path is not valid UTF-8>" };
 }
 
 Result<void, io::CommitError> hg::engine::resource::runReplaceSteps(
