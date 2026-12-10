@@ -169,6 +169,9 @@ namespace hg::engine::reflow {
 
 		[[nodiscard]] sptr<Widget> captured() const noexcept;
 
+		/** Drops the pointer capture, e.g. when the holder cancels a drag without a button release. */
+		void releaseCapture() noexcept;
+
 		/**
 		 * Window a pointer event outside every window belongs to: the capture's, else the one holding pressed widgets.
 		 */

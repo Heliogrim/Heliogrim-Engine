@@ -177,6 +177,7 @@ static Theme generate_base_theme() {
 
 	theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes { styles.base.normal.color_background, 0.F });
 	theme.addPaintStyle("[Test]"sv, PaintStyleAttributes { styles.lvl2.normal.color_background, 0.F });
+	theme.addPaintStyle("[DropMarkers]"sv, PaintStyleAttributes { styles.lvl2.normal.color_background, 0.F });
 
 	theme.addPaintStyle("[SceneHierarchy]"sv, PaintStyleAttributes { styles.root.hierarchy_background, 0.F });
 	theme.addPaintStyle("[SceneHierarchyItem]"sv, PaintStyleAttributes { styles.root.hierarchy_item_background, 0.F });

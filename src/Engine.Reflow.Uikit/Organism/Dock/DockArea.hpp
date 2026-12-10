@@ -38,6 +38,10 @@ namespace hg::engine::reflow::uikit {
 		Vector<std::pair<PanelId, sptr<Widget>>> _contents;
 		Vector<std::pair<u64, sptr<TabStack>>> _stacks;
 
+		Opt<PanelId> _drag;
+		sptr<Host> _markerHost;
+		Opt<u64> _markerStack;
+
 	private:
 		void detachContent(ref<const sptr<Widget>> content_);
 
@@ -59,8 +63,31 @@ namespace hg::engine::reflow::uikit {
 
 		void changed();
 
+		[[nodiscard]] Opt<u64> stackAt(math::vec2 point_) const;
+
+		void beginDrag(ref<const PanelId> panel_, math::vec2 pointer_);
+
+		void updateMarkers(math::vec2 pointer_);
+
+		/** Drops the marker overlay; the drag itself stays. */
+		void removeMarkers();
+
+		/** Ends a drag without a result: no markers, no capture left to this area's drag. */
+		void cancelDrag();
+
+		void finishDrag(math::vec2 pointer_);
+
+		/** The one place that turns window-local points into screen points. */
+		[[nodiscard]] math::vec2 toScreen(math::vec2 local_) const;
+
 	public:
 		std::function<void(ref<const PanelId>)> onCloseRequested;
+
+		/** Asked when a dragged tab is released outside the window; unset: no tear-out. */
+		std::function<bool(ref<const PanelId>)> canTearOut;
+
+		/** A dragged tab released outside the window; the position is in screen coordinates. */
+		std::function<void(ref<const PanelId>, math::vec2 screen_)> onTearOut;
 
 		/** Any structural, size, active or collapse change. */
 		std::function<void()> onChanged;
@@ -90,5 +117,9 @@ namespace hg::engine::reflow::uikit {
 
 	public:
 		EventReply invokeOnKeyDown(ref<const KeyboardEvent> event_) override;
+
+		EventReply invokeOnMouseMove(ref<const MouseMoveEvent> event_) override;
+
+		EventReply invokeOnMouseButtonUp(ref<const MouseEvent> event_) override;
 	};
 }
