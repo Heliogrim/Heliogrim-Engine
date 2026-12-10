@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EdgeStripBar.hpp"
 #include "TabStack.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -42,43 +43,10 @@ namespace hg::engine::reflow::uikit {
 		sptr<Host> _markerHost;
 		Opt<u64> _markerStack;
 
-	private:
-		void detachContent(ref<const sptr<Widget>> content_);
-
-		[[nodiscard]] sptr<Widget> contentFor(ref<const PanelId> panel_);
-
-		void releaseContent(ref<const PanelId> panel_);
-
-		void releaseAll();
-
-		void rebuild();
-
-		[[nodiscard]] sptr<Widget> build(const u64 node_, ref<const wptr<DockArea>> self_);
-
-		[[nodiscard]] sptr<TabStack> stackWidget(const u64 stack_) const;
-
-		void focusPanel(ref<const PanelId> panel_);
-
-		void requestClose(ref<const PanelId> panel_);
-
-		void changed();
-
-		[[nodiscard]] Opt<u64> stackAt(math::vec2 point_) const;
-
-		void beginDrag(ref<const PanelId> panel_, math::vec2 pointer_);
-
-		void updateMarkers(math::vec2 pointer_);
-
-		/** Drops the marker overlay; the drag itself stays. */
-		void removeMarkers();
-
-		/** Ends a drag without a result: no markers, no capture left to this area's drag. */
-		void cancelDrag();
-
-		void finishDrag(math::vec2 pointer_);
-
-		/** The one place that turns window-local points into screen points. */
-		[[nodiscard]] math::vec2 toScreen(math::vec2 local_) const;
+		Vector<sptr<EdgeStripBar>> _strips;
+		Opt<PopupHandle> _popup;
+		Opt<PanelId> _popupPanel;
+		sptr<ActionButton> _expand;
 
 	public:
 		std::function<void(ref<const PanelId>)> onCloseRequested;
@@ -87,7 +55,7 @@ namespace hg::engine::reflow::uikit {
 		std::function<bool(ref<const PanelId>)> canTearOut;
 
 		/** A dragged tab released outside the window; the position is in screen coordinates. */
-		std::function<void(ref<const PanelId>, math::vec2 screen_)> onTearOut;
+		std::function<void(ref<const PanelId>, const math::vec2 screen_)> onTearOut;
 
 		/** Any structural, size, active or collapse change. */
 		std::function<void()> onChanged;
@@ -115,11 +83,67 @@ namespace hg::engine::reflow::uikit {
 
 		[[nodiscard]] Opt<PanelId> focusedPanel() const;
 
+		/** Closes the collapsed-panel popup when open and ends a running drag; the editor calls it before it unmounts. */
+		void closeOverlays();
+
+		/** Edge strip button of a collapsed panel; null when the panel is not collapsed. */
+		[[nodiscard]] sptr<Widget> stripButtonOf(ref<const PanelId> panel_) const;
+
+		/** Expand action of the open popup; null while none is open. */
+		[[nodiscard]] sptr<Widget> expandButton() const;
+
 	public:
 		EventReply invokeOnKeyDown(ref<const KeyboardEvent> event_) override;
 
 		EventReply invokeOnMouseMove(ref<const MouseMoveEvent> event_) override;
 
 		EventReply invokeOnMouseButtonUp(ref<const MouseEvent> event_) override;
+
+	private:
+		void detachContent(ref<const sptr<Widget>> content_);
+
+		[[nodiscard]] sptr<Widget> contentFor(ref<const PanelId> panel_);
+
+		void releaseContent(ref<const PanelId> panel_);
+
+		void releaseAll();
+
+		void rebuild();
+
+		[[nodiscard]] sptr<Widget> build(const u64 node_, ref<const wptr<DockArea>> self_);
+
+		[[nodiscard]] sptr<TabStack> stackWidget(const u64 stack_) const;
+
+		void focusPanel(ref<const PanelId> panel_);
+
+		void requestClose(ref<const PanelId> panel_);
+
+		void changed();
+
+		[[nodiscard]] Opt<u64> stackAt(const math::vec2 point_) const;
+
+		void beginDrag(ref<const PanelId> panel_, const math::vec2 pointer_);
+
+		void updateMarkers(const math::vec2 pointer_);
+
+		/** Drops the marker overlay; the drag itself stays. */
+		void removeMarkers();
+
+		/** Ends a drag without a result: no markers, no capture left to this area's drag. */
+		void cancelDrag();
+
+		void openPopup(ref<const PanelId> panel_, ref<const sptr<EdgeStripBar>> strip_);
+
+		/** Returns the popup's content to the area's custody; no hook fires. */
+		void dropPopup();
+
+		void closePopup();
+
+		[[nodiscard]] EdgeStrip nearestEdge(ref<const sptr<TabStack>> stack_) const;
+
+		void finishDrag(const math::vec2 pointer_);
+
+		/** The one place that turns window-local points into screen points. */
+		[[nodiscard]] math::vec2 toScreen(const math::vec2 local_) const;
 	};
 }

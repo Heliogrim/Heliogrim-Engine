@@ -1,5 +1,8 @@
 #include "DockArea.hpp"
 #include "DropMarkers.hpp"
+#include <Engine.Reflow.Uikit/Atom/Text.hpp>
+#include <Engine.Reflow.Uikit/Atom/Layout/HorizontalLayout.hpp>
+#include <Engine.Reflow.Uikit/Atom/Layout/VerticalLayout.hpp>
 
 import Engine.Reflow;
 import Engine.Input;
@@ -8,6 +11,12 @@ import std;
 using namespace hg::engine::reflow::uikit;
 using namespace hg::engine::reflow;
 using namespace hg;
+
+namespace {
+	// shortcut: fixed popup size, take it from the theme once panels declare a preferred size.
+	constexpr float popupWidth = 320.F;
+	constexpr float popupHeight = 240.F;
+}
 
 DockArea::DockArea(
 	ref<EventRouter> router_,
@@ -23,6 +32,7 @@ DockArea::DockArea(
 	_tree() {}
 
 DockArea::~DockArea() {
+	closePopup();
 	cancelDrag();
 	releaseAll();
 }
@@ -80,6 +90,7 @@ void DockArea::releaseAll() {
 
 void DockArea::rebuild() {
 	// Before the old headers die, so the capture they hold is released with the drag.
+	closePopup();
 	cancelDrag();
 	// Must be read while the old stacks are still alive.
 	const auto focused = focusedPanel();
@@ -87,10 +98,62 @@ void DockArea::rebuild() {
 		detachContent(entry.second);
 	}
 	_stacks.clear();
+	_strips.clear();
 	replaceSingleChild(*this, _children, nullptr);
 
 	const wptr<DockArea> self = std::static_pointer_cast<DockArea>(shared_from_this());
-	auto root = build(_tree.root(), self);
+	sptr<Widget> root = build(_tree.root(), self);
+
+	if (not _tree.collapsedPanels().empty()) {
+		const auto grow = [](cref<sptr<Widget>> widget_) {
+			const auto apply = [&](const auto& typed_) {
+				typed_->template set<attr::BoxLayout::widthGrow>(1.F);
+				typed_->template set<attr::BoxLayout::heightGrow>(1.F);
+			};
+			if (const auto split = std::dynamic_pointer_cast<Split>(widget_)) {
+				apply(split);
+			} else if (const auto tabs = std::dynamic_pointer_cast<TabStack>(widget_)) {
+				apply(tabs);
+			}
+		};
+
+		sptr<EdgeStripBar> bars[3] { nullptr, nullptr, nullptr };
+		for (const auto& [panel, edge] : _tree.collapsedPanels()) {
+			const auto slot = edge == EdgeStrip::eLeft ? 0uz : (edge == EdgeStrip::eRight ? 1uz : 2uz);
+			if (bars[slot] == nullptr) {
+				bars[slot] = make_sptr<EdgeStripBar>(edge);
+				_strips.push_back(bars[slot]);
+			}
+			const auto bar = bars[slot];
+			bar->addPanel(panel, _title(panel), [self, panel, bar = wptr<EdgeStripBar> { bar }] {
+				const auto area = self.lock();
+				const auto strip = bar.lock();
+				if (area != nullptr && strip != nullptr) {
+					area->openPopup(panel, strip);
+				}
+			});
+		}
+
+		grow(root);
+		auto middle = make_sptr<HorizontalLayout>();
+		middle->set<attr::BoxLayout::widthGrow>(1.F);
+		middle->set<attr::BoxLayout::heightGrow>(1.F);
+		if (bars[0] != nullptr) {
+			middle->addChild(bars[0]);
+		}
+		middle->addChild(root);
+		if (bars[1] != nullptr) {
+			middle->addChild(bars[1]);
+		}
+		auto column = make_sptr<VerticalLayout>();
+		column->set<attr::BoxLayout::widthGrow>(1.F);
+		column->set<attr::BoxLayout::heightGrow>(1.F);
+		column->addChild(middle);
+		if (bars[2] != nullptr) {
+			column->addChild(bars[2]);
+		}
+		root = column;
+	}
 	replaceSingleChild(*this, _children, root);
 
 	// A focus target inside the dropped tree is orphaned; refocus the same panel when it is still its stack's active tab, else the active tab of the first stack.
@@ -152,6 +215,15 @@ sptr<Widget> DockArea::build(const u64 node_, ref<const wptr<DockArea>> self_) {
 			}
 			area->_tree.activate(panel_);
 			area->changed();
+		};
+
+		stack->onCollapseRequested = [self = self_, stackId = node_](cref<PanelId> panel_) {
+			const auto area = self.lock();
+			const auto widget = area != nullptr ? area->stackWidget(stackId) : nullptr;
+			if (widget != nullptr) {
+				const auto panel = panel_;
+				area->setCollapsed(panel, area->nearestEdge(widget));
+			}
 		};
 
 		stack->onTabDragStart = [self = self_](cref<PanelId> panel_, const math::vec2 pointer_) {
@@ -221,6 +293,7 @@ void DockArea::changed() {
 }
 
 void DockArea::setTree(mref<DockTree> tree_) {
+	closePopup();
 	cancelDrag();
 	releaseAll();
 	_tree = ::hg::move(tree_);
@@ -264,6 +337,7 @@ void DockArea::close(ref<const PanelId> panel_) {
 		return;
 	}
 	// Any structural change ends a drag; its target stack or dragged tab may be gone.
+	closePopup();
 	cancelDrag();
 
 	const auto focused = focusedPanel();
@@ -517,4 +591,104 @@ EventReply DockArea::invokeOnMouseButtonUp(ref<const MouseEvent> event_) {
 		return EventReply::consumed().withRelease();
 	}
 	return CompoundWidget::invokeOnMouseButtonUp(event_);
+}
+
+void DockArea::closeOverlays() {
+	closePopup();
+	cancelDrag();
+}
+
+sptr<Widget> DockArea::stripButtonOf(cref<PanelId> panel_) const {
+	for (const auto& strip : _strips) {
+		if (const auto button = strip->buttonOf(panel_)) {
+			return button;
+		}
+	}
+	return nullptr;
+}
+
+sptr<Widget> DockArea::expandButton() const {
+	return _expand;
+}
+
+void DockArea::openPopup(cref<PanelId> panel_, cref<sptr<EdgeStripBar>> strip_) {
+	const auto panel = panel_;
+	const auto window = _window.lock();
+	const auto content = this->content(panel);
+	if (window == nullptr || content == nullptr) {
+		return;
+	}
+	closePopup();
+
+	const auto unit = [](const float value_) { return ReflowUnit { .type = ReflowUnitType::eAbsolute, .value = value_ }; };
+	auto box = make_sptr<VerticalLayout>();
+	box->set<attr::BoxLayout::minWidth>(unit(popupWidth));
+	box->set<attr::BoxLayout::maxWidth>(unit(popupWidth));
+	box->set<attr::BoxLayout::minHeight>(unit(popupHeight));
+	box->set<attr::BoxLayout::maxHeight>(unit(popupHeight));
+
+	const wptr<DockArea> self = std::static_pointer_cast<DockArea>(shared_from_this());
+	auto expand = make_sptr<ActionButton>();
+	auto label = make_sptr<Text>();
+	label->setText("Expand");
+	expand->addChild(label);
+	expand->onClick = [self, panel] {
+		if (const auto area = self.lock()) {
+			area->setCollapsed(panel, EdgeStrip::eNone);
+		}
+	};
+	box->addChild(expand);
+
+	auto scope = make_sptr<FocusScope>(FocusScopeKind::ePanel);
+	scope->setContent(content);
+	box->addChild(scope);
+
+	const auto button = strip_->buttonOf(panel);
+	const auto& layout = button->getLayoutState();
+	const auto side = strip_->edge() == EdgeStrip::eLeft ? PopupSide::eRight
+		: (strip_->edge() == EdgeStrip::eRight ? PopupSide::eLeft : PopupSide::eAbove);
+	const PopupAnchor anchor { layout.layoutOffset, layout.layoutSize, side, PopupAlign::eStart };
+
+	_expand = expand;
+	_popupPanel = panel;
+	const auto handle = _router.openPopup(window, box, anchor, wptr<Widget> { button }, None, [self] {
+		// Outside click, Escape or router teardown: the content stays kept, only the overlay goes.
+		if (const auto area = self.lock()) {
+			area->dropPopup();
+		}
+	});
+	_popup = handle;
+}
+
+void DockArea::dropPopup() {
+	_popup = None;
+	_expand.reset();
+	if (const auto panel = std::exchange(_popupPanel, None); panel.has_value()) {
+		if (const auto kept = content(*panel); kept != nullptr) {
+			detachContent(kept);
+		}
+	}
+}
+
+void DockArea::closePopup() {
+	if (not _popup.has_value()) {
+		return;
+	}
+	// Router first: it restores focus only while the focused widget is still inside the popup; its onClosed runs dropPopup.
+	const auto handle = *_popup;
+	_router.closePopup(handle);
+	dropPopup();
+}
+
+EdgeStrip DockArea::nearestEdge(cref<sptr<TabStack>> stack_) const {
+	const auto& area = getLayoutState();
+	const auto& rect = stack_->getLayoutState();
+	const auto centre = rect.layoutOffset + rect.layoutSize * 0.5F;
+	const auto toLeft = centre.x - area.layoutOffset.x;
+	const auto toRight = area.layoutOffset.x + area.layoutSize.x - centre.x;
+	const auto toBottom = area.layoutOffset.y + area.layoutSize.y - centre.y;
+	if (toRight <= toLeft && toRight <= toBottom) {
+		return EdgeStrip::eRight;
+	}
+	return toLeft <= toBottom ? EdgeStrip::eLeft : EdgeStrip::eBottom;
 }
