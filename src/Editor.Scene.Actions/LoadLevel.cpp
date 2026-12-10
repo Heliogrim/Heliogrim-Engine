@@ -1,6 +1,7 @@
 #include "LoadLevel.hpp"
 
 #include <Engine.Common/Sal.hpp>
+#include <Engine.Common/String/Utf8String.hpp>
 
 import Engine.ACS;
 import Engine.Logging;
@@ -57,7 +58,16 @@ Result<Arci<engine::core::Level>, engine::diag::Diagnostics> editor::scene::acti
 		);
 	}
 
-	const auto archiveUrl = dataUrl.as<engine::storage::ArchiveUrl>().encode();
+	const auto archiveUrlUtf8 = dataUrl.as<engine::storage::ArchiveUrl>().encode();
+	if (not archiveUrlUtf8.has_value()) {
+		return reject_level(
+			sink_,
+			engine::serialization::codes::ser("invalid-value"),
+			std::format("level `{}`: level data archive url is not valid UTF-8", levelAsset_.getAssetName())
+		);
+	}
+
+	const auto archiveUrl = toByteString(*archiveUrlUtf8);
 	auto dataArchive = ssys->findArchive(clone(dataUrl.as<engine::storage::ArchiveUrl>()));
 	if (dataArchive == None) {
 		return reject_level(

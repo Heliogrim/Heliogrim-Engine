@@ -178,7 +178,7 @@ Result<Rc<Blob>, io::CommitError> IoFileBlob::beginReplace(const streamsize size
 	if (_file == nullptr) {
 		_lastError = io::error_invalid_handle;
 		return Result<Rc<Blob>, io::CommitError>::unexpected(
-			io::CommitError { .path = pathText(_path), .osError = io::error_invalid_handle }
+			io::CommitError { .path = commitPathText(_path), .osError = io::error_invalid_handle }
 		);
 	}
 
@@ -193,7 +193,7 @@ Result<Rc<Blob>, io::CommitError> IoFileBlob::beginReplace(const streamsize size
 		_lastError = osErrorOf(temp.error());
 		return Result<Rc<Blob>, io::CommitError>::unexpected(
 			io::CommitError {
-				.kind = io::commitKindOf(osErrorOf(temp.error())), .path = pathText(_path), .osError = osErrorOf(temp.error())
+				.kind = io::commitKindOf(osErrorOf(temp.error())), .path = commitPathText(_path), .osError = osErrorOf(temp.error())
 			}
 		);
 	}
@@ -212,7 +212,7 @@ Result<void, io::CommitError> IoFileBlob::finishReplace(mref<Rc<Blob>> replaceme
 
 	const auto repl = replacement_ != nullptr ? Cast<IoFileBlob>(replacement_.operator->()) : nullptr;
 	if (repl == nullptr || not repl->_temp || repl->_finished) {
-		return Result<void, io::CommitError>::unexpected(io::CommitError { .path = pathText(_path) });
+		return Result<void, io::CommitError>::unexpected(io::CommitError { .path = commitPathText(_path) });
 	}
 
 	const auto flushed = [this](ref<const Arci<io::IoFile>> file_) {
@@ -255,7 +255,9 @@ Result<void, io::CommitError> IoFileBlob::flush() {
 	if (_file == nullptr) {
 		_lastError = io::error_invalid_handle;
 		return Result<void, io::CommitError>::unexpected(
-			io::CommitError { .kind = io::CommitError::Kind::eFlushFailed, .path = pathText(_path), .osError = io::error_invalid_handle }
+			io::CommitError {
+				.kind = io::CommitError::Kind::eFlushFailed, .path = commitPathText(_path), .osError = io::error_invalid_handle
+			}
 		);
 	}
 
@@ -263,7 +265,9 @@ Result<void, io::CommitError> IoFileBlob::flush() {
 	if (not res.has_value()) {
 		_lastError = osErrorOf(res.error());
 		return Result<void, io::CommitError>::unexpected(
-			io::CommitError { .kind = io::CommitError::Kind::eFlushFailed, .path = pathText(_path), .osError = _lastError.load() }
+			io::CommitError {
+				.kind = io::CommitError::Kind::eFlushFailed, .path = commitPathText(_path), .osError = _lastError.load()
+			}
 		);
 	}
 	return {};

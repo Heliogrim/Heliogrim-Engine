@@ -49,7 +49,7 @@ namespace hg::engine::storage {
 			return _path;
 		}
 
-		[[nodiscard]] String encode() const;
+		[[nodiscard]] Opt<Utf8String> encode() const;
 
 		[[nodiscard]] constexpr bool empty() const noexcept {
 			// Note: We explicitly ignore the empty state of the `_scheme` value.

@@ -1,10 +1,14 @@
 #include "Tiff.hpp"
 
+#include <Engine.Common/String/Utf8String.hpp>
+#include <Engine.Common/__macro.hpp>
+
 import Engine.Asserts;
 import Engine.Assets;
 import Engine.Assets.System;
 import Engine.Assets.Type;
 import Engine.Core;
+import Engine.Logging;
 import Engine.Reflect;
 
 using namespace ::hg::editor::graphics::loader;
@@ -33,13 +37,18 @@ bool EditorTiffTextureTransformer::canUse(nmpt<const engine::assets::TextureAsse
 	/**/
 
 	for (const auto& source : image->sources()) {
+		const auto name = source.path().name();
+		if (not name.has_value()) {
+			IM_CORE_ERROR("source name is not expressible as UTF-8");
+			return false;
+		}
 
 		// /^(.+)\.(ti(f){1,2})$/gi
-		if (source.path().name().ends_with(".tif")) {
+		if (name->ends_with(u8".tif")) {
 			return true;
 		}
 
-		if (source.path().name().ends_with(".tiff")) {
+		if (name->ends_with(u8".tiff")) {
 			return true;
 		}
 	}

@@ -288,12 +288,22 @@ namespace AccelCompile {
 			unsetenv("GTEST_SHARD_INDEX");
 			unsetenv("GTEST_TOTAL_SHARDS");
 			#endif
+			#if defined(_WIN32)
+			// Note: narrow `std::system` reads the ANSI code page; the wide variant keeps non-ANSI paths intact.
+			const auto command = std::format(
+				L"\"\"{}\" --gtest_filter=PipelineStateKey.PrintIblKeyBytes --gtest_output= > \"{}\" 2>&1\"",
+				exe.native(),
+				out.native()
+			);
+			EXPECT_EQ(::_wsystem(command.c_str()), 0);
+			#else
 			const auto command = std::format(
 				"\"\"{}\" --gtest_filter=PipelineStateKey.PrintIblKeyBytes --gtest_output= > \"{}\" 2>&1\"",
-				exe.string(),
-				out.string()
+				exe.native(),
+				out.native()
 			);
 			EXPECT_EQ(std::system(command.c_str()), 0) << command;
+			#endif
 
 			auto file = std::ifstream { out };
 			auto text = std::stringstream {};

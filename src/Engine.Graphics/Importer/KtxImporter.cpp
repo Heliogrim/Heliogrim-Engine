@@ -11,8 +11,9 @@
 #include "../API/VkTranslate.hpp"
 
 /**/
-#include <Engine.Common/__macro.hpp>
 #include <Engine.Common/GLM.hpp>
+#include <Engine.Common/String/Utf8String.hpp>
+#include <Engine.Common/__macro.hpp>
 
 import Engine.Assets.Type;
 import Engine.Common;
@@ -152,9 +153,13 @@ KtxImporter::import_result_type KtxImporter::import(
 
 	/**/
 
-	const auto sourceFileName { static_cast<cref<std::filesystem::path>>(file_.path()).filename().string() };
-	const auto sourceExt { static_cast<cref<std::filesystem::path>>(file_.path()).extension().string() };
-	const auto sourceName { sourceFileName.substr(0, sourceFileName.size() - sourceExt.size()) };
+	const auto sourceStem = toUtf8(static_cast<ref<const std::filesystem::path>>(file_.path()).stem());
+	if (not sourceStem.has_value()) {
+		IM_CORE_ERROR("Failed to import the source file, as its name is not valid UTF-8.");
+		return makeImportResult({ nullptr, nullptr });
+	}
+
+	const auto sourceName = toByteString(*sourceStem);
 
 	const auto imageAssetUrlName = std::format("{} (Image)"sv, sourceName);
 	const auto textureAssetUrlName = std::format("{} (Texture)"sv, sourceName);
@@ -233,7 +238,12 @@ KtxImporter::import_result_type KtxImporter::import(
 
 		/**/
 
-		gli::texture glitex = gli::load_ktx(static_cast<std::string>(file_.path()));
+		gli::texture glitex = [&ifs]() {
+			ifs.clear();
+			ifs.seekg(0, std::ios::beg);
+			const Vector<char> encoded { std::istreambuf_iterator<char> { ifs }, std::istreambuf_iterator<char> {} };
+			return gli::load_ktx(encoded.data(), encoded.size());
+		}();
 		const auto lvlZeroExt = glitex.extent(0);
 		const auto lvlZeroForm = glitex.format();
 		const auto format = deduceFromFormat(lvlZeroForm);

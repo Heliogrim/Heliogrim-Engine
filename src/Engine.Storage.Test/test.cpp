@@ -4,6 +4,8 @@
 
 #include "Scratch.hpp"
 
+#include <Engine.Common/String/Utf8String.hpp>
+
 import Engine.Common;
 import Engine.Config;
 import Engine.Config.Providers;
@@ -31,7 +33,7 @@ namespace StorageModule {
 			auto& cfg = *_config;
 
 			const auto& baseRoot = scratchRoot();
-			_tmpRoot = clone(baseRoot).append("tmp"sv).concat(
+			_tmpRoot = clone(baseRoot).append("tmp"sv).append(u8"st\u00F6rage").concat(
 				std::to_string(std::chrono::high_resolution_clock::now().time_since_epoch().count())
 			);
 
@@ -47,7 +49,7 @@ namespace StorageModule {
 			/**/
 
 			{
-				String localCachePath = clone(_tmpRoot).append("cache"sv).generic_string();
+				auto localCachePath = toUtf8(clone(_tmpRoot).append("cache"sv)).value();
 				std::ignore = cfg.init(
 					engine::cfg::EditorConfigProperty::eLocalCachePath,
 					std::move(localCachePath),
@@ -56,7 +58,7 @@ namespace StorageModule {
 			}
 			/**/
 			{
-				String localProjectPath = clone(_tmpRoot).append("project"sv).generic_string();
+				auto localProjectPath = toUtf8(clone(_tmpRoot).append("project"sv)).value();
 				std::ignore = cfg.init(
 					engine::cfg::ProjectConfigProperty::eLocalBasePath,
 					std::move(localProjectPath),
@@ -65,7 +67,7 @@ namespace StorageModule {
 			}
 			/**/
 			{
-				String localRuntimePath = clone(_tmpRoot).append("runtime"sv).generic_string();
+				auto localRuntimePath = toUtf8(clone(_tmpRoot).append("runtime"sv)).value();
 				std::ignore = cfg.init(
 					engine::cfg::RuntimeConfigProperty::eLocalBasePath,
 					std::move(localRuntimePath),
@@ -74,7 +76,7 @@ namespace StorageModule {
 			}
 			/**/
 			{
-				String localEditorPath = clone(_tmpRoot).append("editor"sv).generic_string();
+				auto localEditorPath = toUtf8(clone(_tmpRoot).append("editor"sv)).value();
 				std::ignore = cfg.init(
 					engine::cfg::EditorConfigProperty::eLocalEditorPath,
 					std::move(localEditorPath),
@@ -129,16 +131,16 @@ namespace StorageModule {
 			/**/
 
 			auto cacheBasePath = hg::fs::File::path_type {
-				_config->getTyped<String>(engine::cfg::EditorConfigProperty::eLocalCachePath).value<>().value()
+				hg::fs::Path::fromUtf8(_config->getTyped<Utf8String>(engine::cfg::EditorConfigProperty::eLocalCachePath).value<>().value()).value()
 			};
 			auto projectBasePath = hg::fs::File::path_type {
-				_config->getTyped<String>(engine::cfg::ProjectConfigProperty::eLocalBasePath).value<>().value()
+				hg::fs::Path::fromUtf8(_config->getTyped<Utf8String>(engine::cfg::ProjectConfigProperty::eLocalBasePath).value<>().value()).value()
 			};
 			auto runtimeBasePath = hg::fs::File::path_type {
-				_config->getTyped<String>(engine::cfg::RuntimeConfigProperty::eLocalBasePath).value<>().value()
+				hg::fs::Path::fromUtf8(_config->getTyped<Utf8String>(engine::cfg::RuntimeConfigProperty::eLocalBasePath).value<>().value()).value()
 			};
 			auto editorBasePath = hg::fs::File::path_type {
-				_config->getTyped<String>(engine::cfg::EditorConfigProperty::eLocalEditorPath).value<>().value()
+				hg::fs::Path::fromUtf8(_config->getTyped<Utf8String>(engine::cfg::EditorConfigProperty::eLocalEditorPath).value<>().value()).value()
 			};
 
 			auto lfsOwned = make_uptr<engine::storage::system::LocalFileSystemProvider>();
@@ -169,6 +171,15 @@ namespace StorageModule {
 	/* Storage Registry Tests */
 
 	TEST_F(StorageRegistryFixture, BaseLifecycle) {}
+
+	TEST_F(StorageRegistryFixture, ProjectRootKeepsNonAsciiSegment) {
+		const auto stored = _config->getTyped<Utf8String>(engine::cfg::ProjectConfigProperty::eLocalBasePath).value().value();
+		EXPECT_EQ(
+			std::filesystem::path { hg::fs::Path::fromUtf8(stored).value() }.lexically_normal(),
+			clone(_tmpRoot).append("project"sv).lexically_normal()
+		);
+		EXPECT_NE(stored.find(u8"st\u00F6rage"), Utf8String::npos);
+	}
 
 	/* Filesystem Repository Tests */
 	#pragma region Filesystem Repository Tests

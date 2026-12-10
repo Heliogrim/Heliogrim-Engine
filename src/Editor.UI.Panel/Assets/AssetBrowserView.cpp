@@ -2,6 +2,8 @@
 
 #include "AssetBrowserController.hpp"
 
+#include <Engine.Common/String/Utf8String.hpp>
+
 import Editor.Action;
 import Editor.Assets.Actions;
 import Editor.UI;
@@ -22,7 +24,10 @@ using namespace hg::engine::reflow;
 using namespace hg::engine::input;
 using namespace hg;
 
-/**/
+namespace {
+	/* last path component of a UTF-8 asset path; empty (hidden label) when the text is not valid UTF-8 */
+	[[nodiscard]] String leafTitle(const StringView bytes_);
+}
 
 static std::pair<SharedPtr<uikit::VerticalLayout>, SharedPtr<AssetBrowserView::FilterTree>> make_browser_navigator(
 	ref<AssetBrowserController> controller_
@@ -65,13 +70,13 @@ SharedPtr<Widget> AssetBrowserView::makeItem(ref<const service::AssetBrowserEntr
 			break;
 		}
 		case service::AssetBrowserEntryType::eDirectory: {
-			title = std::filesystem::path { StringView { data_.url.getAssetPath().asByteSpan() } }.filename().string();
+			title = leafTitle(StringView { data_.url.getAssetPath().asByteSpan() });
 			label = "Directory"sv;
 			icon = helper->getItemIconForDirectory(title);
 			break;
 		}
 		case service::AssetBrowserEntryType::eFile: {
-			title = std::filesystem::path { StringView { data_.url.getAssetPath().asByteSpan() } }.filename().string();
+			title = leafTitle(StringView { data_.url.getAssetPath().asByteSpan() });
 			label = "File"sv;
 			icon = helper->getItemIconForDirectory(title);
 			break;
@@ -396,4 +401,20 @@ std::pair<SharedPtr<uikit::VerticalLayout>, SharedPtr<AssetBrowserView::FilterTr
 	navigator->addChild(navigatorContent);
 
 	return { navigator, navTree };
+}
+
+/**/
+
+namespace {
+	String leafTitle(const StringView bytes_) {
+		const auto text = fromByteString(String { bytes_ });
+		const auto path = text.has_value() ? pathFromUtf8(*text) : None;
+		const auto leaf = path.has_value() ? toUtf8(path->filename()) : None;
+		if (not leaf.has_value()) {
+			IM_CORE_WARNF("Asset browser entry `{}` is not valid UTF-8 and has no title.", bytes_);
+			return String {};
+		}
+
+		return toByteString(*leaf);
+	}
 }

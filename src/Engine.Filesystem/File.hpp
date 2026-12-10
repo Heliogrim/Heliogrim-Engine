@@ -130,13 +130,6 @@ namespace hg::fs {
 		 */
 		void move(const File& dst_);
 
-		/**
-		 * Cast that converts the given  to a string
-		 *
-		 * @return The result of the operation.
-		 */
-		[[nodiscard]] operator string() const noexcept;
-
 	protected:
 		path_type _path;
 

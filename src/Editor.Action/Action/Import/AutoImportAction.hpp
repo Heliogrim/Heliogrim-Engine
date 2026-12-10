@@ -7,6 +7,7 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Assets.Type;
 import Engine.Common;
+import Engine.Diagnostics;
 import Engine.Resource;
 import Engine.Storage.Registry;
 #endif
@@ -69,4 +70,13 @@ namespace hg::editor {
 	public:
 		[[nodiscard]] ref<Signal> finished() const noexcept override;
 	};
+
+	/**
+	 * Stores the assets as a new package next to `baseFileUrl_`; refuses (and emits to the sink) if an asset may not be stored.
+	 */
+	[[nodiscard]] Result<Arci<engine::storage::system::PackageStorage>, engine::diag::Diagnostics> autoStoreAssets(
+		_In_ ref<const engine::storage::FileUrl> baseFileUrl_,
+		_In_ ref<const Vector<Arci<engine::assets::Asset>>> assets_,
+		_Inout_ ref<engine::diag::DiagnosticSink> sink_
+	);
 }

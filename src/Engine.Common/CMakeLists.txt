@@ -9,6 +9,7 @@ make_library_project(
 		Engine.Common/Buffer.hpp
 		Engine.Common/String/Convert.hpp
 		Engine.Common/String/Text.hpp
+		Engine.Common/String/Utf8String.hpp
 		Engine.Common/Math/Transform.hpp
 		Engine.Common/StringLiterals.hpp
 		Engine.Common/stdafx.h

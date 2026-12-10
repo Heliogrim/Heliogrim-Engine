@@ -173,7 +173,7 @@ namespace hg::editor::import {
 		PartKey key;
 		String name;
 		/** A file in the `SourceSet` (project-relative), or empty when the bytes are embedded. */
-		String file;
+		Utf8String file;
 		Vector<_::byte> embedded;
 		ImageUsage usage = ImageUsage::eUnknown;
 		/** shortcut: dimension-only faces, add per-face sources when a cube translator lands */

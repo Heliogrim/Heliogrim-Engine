@@ -1,12 +1,16 @@
 #include "FlacImporter.hpp"
 
+#include <Engine.Common/Buffer.hpp>
+#include <Engine.Common/__macro.hpp>
+
 #define DR_FLAC_IMPLEMENTATION
 #include <dr_libs/dr_flac.h>
-#include <Engine.Common/Buffer.hpp>
 
 #include "AudioFileTypes.hpp"
 
 import Engine.Common;
+import Engine.Logging;
+import std;
 
 using namespace hg::engine::audio;
 using namespace hg;
@@ -25,10 +29,15 @@ FlacImporter::import_result_type FlacImporter::import(
 	mref<res::ImportDestination> destination_
 ) const {
 
-	const ptr<drflac> flac = drflac_open_file(static_cast<std::string>(file_.path()).c_str(), nullptr);
+	const std::filesystem::path sourcePath { file_.path() };
+#if defined(_WIN32)
+	const ptr<drflac> flac = drflac_open_file_w(sourcePath.c_str(), nullptr);
+#else
+	const ptr<drflac> flac = drflac_open_file(sourcePath.native().c_str(), nullptr);
+#endif
 	if (flac == nullptr) {
-		// Error opening
-		throw std::runtime_error("Could not open file to parse flac data.");
+		IM_CORE_ERROR("Could not open file to parse flac data.");
+		return import_result_type::ready(import_type {});
 	}
 
 	Buffer buffer {

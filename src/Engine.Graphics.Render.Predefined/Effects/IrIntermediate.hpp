@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Engine.Common/__macro.hpp>
 #include <Engine.Graphics/vkinc.hpp>
 #include <cassert>
 
@@ -16,19 +17,50 @@ import Engine.Storage.System;
 #endif
 
 namespace hg::engine::render {
-	inline string read_shader_file(std::filesystem::path name_) {
+	/** Display text of a shader name; a name that is not valid UTF-8 is labelled with a placeholder. */
+	[[nodiscard]] inline String shaderNameLabel(ref<const std::filesystem::path> name_) {
+		return fs::Path { name_ }.toUtf8Bytes().value_or(String { "<non-UTF-8 shader name>" });
+	}
+
+	/** Resolves a module include name (UTF-8 bytes) to its source; defined in IrIntermediate.cpp. */
+	[[nodiscard]] extern Opt<String> resolveShaderInclude(StringView include_);
+
+	/** `None` when no source was read; the reasons are logged as diagnostics. */
+	[[nodiscard]] inline Opt<String> read_shader_file(std::filesystem::path name_) {
+		// Note: Only resolving a file needs a valid UTF-8 name; labels fall back to a placeholder.
+		if (not fs::Path { name_ }.toUtf8Bytes().has_value()) {
+			auto nameFailure = engine::diag::Diagnostics {};
+			nameFailure.emplace_back(
+				engine::diag::Diagnostic::error(
+					accel::lang::codes::asl("unknown-include"),
+					"shader name is not valid UTF-8; its file cannot be resolved"
+				).at(engine::diag::AssetPath { shaderNameLabel(name_), {} })
+			);
+			engine::diag::logDiagnostics(nameFailure);
+			return None;
+		}
 
 		const auto& cfg = Engine::getEngine()->getConfig();
 		auto checks = Vector<std::pair<storage::UrlScheme, std::filesystem::path>> {};
 
-		const auto& projectPath = cfg.getTyped<String>(cfg::ProjectConfigProperty::eLocalAssetPath);
+		const auto& projectPath = cfg.getTyped<Utf8String>(cfg::ProjectConfigProperty::eLocalAssetPath);
 		if (projectPath.has_value() && projectPath->has_value()) {
-			checks.emplace_back(storage::FileProjectScheme, std::filesystem::path { **projectPath }.append(R"(shader)").lexically_normal());
+			if (auto root = fs::Path::fromUtf8(**projectPath); root.has_value()) {
+				checks.emplace_back(storage::FileProjectScheme, std::filesystem::path { ::hg::move(root).value() }.append(R"(shader)").lexically_normal());
+
+			} else {
+				IM_CORE_ERRORF("Config path `ProjectConfigProperty::eLocalAssetPath` is not a valid path.");
+			}
 		}
 
-		const auto& editorPath = cfg.getTyped<String>(cfg::EditorConfigProperty::eLocalAssetPath);
+		const auto& editorPath = cfg.getTyped<Utf8String>(cfg::EditorConfigProperty::eLocalAssetPath);
 		if (editorPath.has_value() && editorPath->has_value()) {
-			checks.emplace_back(storage::FileEditorScheme, std::filesystem::path { **editorPath }.append(R"(shader)").lexically_normal());
+			if (auto root = fs::Path::fromUtf8(**editorPath); root.has_value()) {
+				checks.emplace_back(storage::FileEditorScheme, std::filesystem::path { ::hg::move(root).value() }.append(R"(shader)").lexically_normal());
+
+			} else {
+				IM_CORE_ERRORF("Config path `EditorConfigProperty::eLocalAssetPath` is not a valid path.");
+			}
 		}
 
 		auto& system = *engine::StorageModule::get()->getSystem();
@@ -45,18 +77,18 @@ namespace hg::engine::render {
 			if (not text.has_value()) {
 				// a later candidate may still yield text; the errors only matter if none does
 				auto diagnostic = ::hg::move(text).error();
-				diagnostic.addNote(std::format("while reading shader '{}'", name_.generic_string()));
+				diagnostic.addNote(std::format("while reading shader '{}'", shaderNameLabel(name_)));
 				failures.emplace_back(::hg::move(diagnostic));
 				continue;
 			}
 			if (text.value().has_value()) {
-				return ::hg::move(text).value().value();
+				return SomeVal<String>(::hg::move(text).value().value());
 			}
 		}
 
 		engine::diag::logDiagnostics(failures);
 		::hg::breakpoint();
-		return {};
+		return None;
 	}
 
 	/**
@@ -75,17 +107,20 @@ namespace hg::engine::render {
 	) {
 		using namespace accel::lang;
 
-		const auto name = name_.generic_string();
+		const auto name = shaderNameLabel(name_);
+		auto source = read_shader_file(::hg::move(name_));
+		if (not source.has_value()) {
+			// the diagnostics are logged; nothing can be parsed without the source
+			return make_smr<Intermediate>();
+		}
+
 		auto parsed =
 			ir::parseModule(
 				name,
-				read_shader_file(std::move(name_)),
+				::hg::move(*source),
 				entry_,
 				ir::ModuleResolver {
-					[](StringView include_) -> Opt<String> {
-						auto source = read_shader_file(std::filesystem::path { String { include_ } });
-						return source.empty() ? None : Opt<String> { std::move(source) };
-					}
+					[](StringView include_) -> Opt<String> { return resolveShaderInclude(include_); }
 				}
 			);
 

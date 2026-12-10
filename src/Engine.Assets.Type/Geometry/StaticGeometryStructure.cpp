@@ -1,3 +1,4 @@
+#include "../AssetLoad.hpp"
 #include "StaticGeometry.hpp"
 
 /**/
@@ -17,7 +18,7 @@ void access::Structure<StaticGeometry>::serialize(cref<StaticGeometry> self_, mr
 	sources.reserve(self_._sources.size());
 
 	for (const auto& entry : self_._sources) {
-		sources.push_back(entry.encode());
+		sources.push_back(encodeSourceUrl(entry));
 	}
 
 	record_.insertSlot<string, Vector>("sources") << sources;
@@ -52,11 +53,9 @@ void access::Structure<StaticGeometry>::hydrate(cref<StructScopedSlot> record_, 
 	target_._sources.reserve(sources.size());
 	for (const auto& entry : sources) {
 
-		if (entry.size() < 8uLL) {
-			continue;
+		if (auto url = hydrateSourceUrl(record_, entry); url.has_value()) {
+			target_._sources.push_back(::hg::move(*url));
 		}
-
-		target_._sources.push_back(fs::Url { "file"sv, entry.substr(7uLL) });
 	}
 
 	if (record_.hasRecordSlot("materials")) {

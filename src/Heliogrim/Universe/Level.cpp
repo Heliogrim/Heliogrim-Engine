@@ -10,6 +10,7 @@ import Engine.Assets.Type;
 import Engine.Common;
 import Engine.Core;
 import Engine.Level;
+import Engine.Logging;
 
 using namespace hg;
 
@@ -118,7 +119,11 @@ Future<bool> SaveLevel(
 
 	::hg::assertrt(level_.valid());
 	::hg::assertrt(levelAsset_.isValid());
-	::hg::assertrt(not levelAsset_.getAssetRef()->getAssetStorageUrl().encode().empty());
+	const auto storageUrl = levelAsset_.getAssetRef()->getAssetStorageUrl().encode();
+	if (not storageUrl.has_value() || storageUrl->empty()) {
+		IM_CORE_ERROR("Cannot save a level whose asset storage url is not valid UTF-8.");
+		::hg::todo_panic();
+	}
 
 	::hg::todo_panic();
 }

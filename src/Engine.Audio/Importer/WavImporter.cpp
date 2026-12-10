@@ -1,14 +1,16 @@
 #include "WavImporter.hpp"
 
-#define DR_WAV_IMPLEMENTATION
-#define DR_WAV_NO_WCHAR
-#include <dr_libs/dr_wav.h>
-#include <Engine.Common/__macro.hpp>
 #include <Engine.Common/Buffer.hpp>
+#include <Engine.Common/__macro.hpp>
+
+#define DR_WAV_IMPLEMENTATION
+#include <dr_libs/dr_wav.h>
 
 #include "AudioFileTypes.hpp"
 
 import Engine.Common;
+import Engine.Logging;
+import std;
 
 using namespace hg::engine::audio;
 using namespace hg;
@@ -27,10 +29,16 @@ WavImporter::import_result_type WavImporter::import(
 	mref<res::ImportDestination> destination_
 ) const {
 
+	const std::filesystem::path sourcePath { file_.path() };
 	drwav wav;
-	if (!drwav_init_file(&wav, static_cast<std::string>(file_.path()).c_str(), nullptr)) {
-		// Error opening
-		throw std::runtime_error("Could not open file to parse wav data.");
+#if defined(_WIN32)
+	const bool opened = drwav_init_file_w(&wav, sourcePath.c_str(), nullptr);
+#else
+	const bool opened = drwav_init_file(&wav, sourcePath.native().c_str(), nullptr);
+#endif
+	if (!opened) {
+		IM_CORE_ERROR("Could not open file to parse wav data.");
+		return import_result_type::ready(import_type {});
 	}
 
 	Buffer buffer {

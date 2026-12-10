@@ -194,13 +194,13 @@ Result<Rc<Blob>, io::CommitError> LfsSyncBlob::beginReplace(const streamsize siz
 	if (_handle == nullptr) {
 		// A spent blob (after a replace) has no handle; reopen by path.
 		return Result<Rc<Blob>, io::CommitError>::unexpected(
-			io::CommitError { .path = pathText(target), .osError = io::error_invalid_handle }
+			io::CommitError { .path = commitPathText(target), .osError = io::error_invalid_handle }
 		);
 	}
 
 	if (_readonly) {
 		return Result<Rc<Blob>, io::CommitError>::unexpected(
-			io::CommitError { .kind = io::CommitError::Kind::eReadOnly, .path = pathText(target) }
+			io::CommitError { .kind = io::CommitError::Kind::eReadOnly, .path = commitPathText(target) }
 		);
 	}
 
@@ -214,7 +214,9 @@ Result<Rc<Blob>, io::CommitError> LfsSyncBlob::beginReplace(const streamsize siz
 	if (not temp.has_value()) {
 		_lastError = temp.error().osError;
 		return Result<Rc<Blob>, io::CommitError>::unexpected(
-			io::CommitError { .kind = io::commitKindOf(temp.error().osError), .path = pathText(target), .osError = temp.error().osError }
+			io::CommitError {
+				.kind = io::commitKindOf(temp.error().osError), .path = commitPathText(target), .osError = temp.error().osError
+			}
 		);
 	}
 
@@ -228,7 +230,7 @@ Result<void, io::CommitError> LfsSyncBlob::finishReplace(mref<Rc<Blob>> replacem
 	const auto repl = replacement_ != nullptr ? Cast<LfsSyncBlob>(replacement_.operator->()) : nullptr;
 	if (repl == nullptr || not repl->_temp || repl->_finished) {
 		return Result<void, io::CommitError>::unexpected(
-			io::CommitError { .path = pathText(static_cast<ref<const std::filesystem::path>>(_path)) }
+			io::CommitError { .path = commitPathText(static_cast<ref<const std::filesystem::path>>(_path)) }
 		);
 	}
 
@@ -277,7 +279,7 @@ Result<void, io::CommitError> LfsSyncBlob::flush() {
 		return Result<void, io::CommitError>::unexpected(
 			io::CommitError {
 				.kind = io::CommitError::Kind::eFlushFailed,
-				.path = pathText(static_cast<ref<const std::filesystem::path>>(_path)),
+				.path = commitPathText(static_cast<ref<const std::filesystem::path>>(_path)),
 				.osError = error
 			}
 		);

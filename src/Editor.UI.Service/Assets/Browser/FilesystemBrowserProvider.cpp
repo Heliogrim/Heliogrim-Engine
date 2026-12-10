@@ -2,6 +2,8 @@
 
 #include "AssetBrowserFilter.hpp"
 
+#include <Engine.Common/String/Utf8String.hpp>
+
 import Engine.Common;
 
 using namespace hg::editor::ui::service;
@@ -15,27 +17,6 @@ FilesystemBrowserProvider::FilesystemBrowserProvider() :
 			/* <root> */
 		}
 	) {}
-
-string FilesystemBrowserProvider::normalizeFsPath(cref<std::filesystem::path> unnormalized_) const {
-
-	const std::filesystem::path root = _root.path();
-
-	auto cpy = unnormalized_;
-	if (cpy.has_stem()) {
-
-		if (cpy.stem() == root.stem()) {
-			return "";
-		}
-
-		cpy = std::filesystem::relative(::hg::move(cpy), root);
-	}
-
-	if (cpy.wstring().starts_with(L"..")) {
-		return "";
-	}
-
-	return cpy.string();
-}
 
 std::filesystem::path FilesystemBrowserProvider::expandPath(mref<std::filesystem::path> normalized_) const {
 
@@ -54,7 +35,14 @@ bool FilesystemBrowserProvider::retrieveFs(
 	const bool directories_,
 	ref<Vector<AssetBrowserEntry>> entries_
 ) const {
-	const auto fsPath = expandPath(string { url_.path() });
+	const auto urlPath = url_.path().toUtf8();
+	const auto relative = urlPath.has_value() ? pathFromUtf8(*urlPath) : None;
+	if (not relative.has_value()) {
+		IM_CORE_WARN("Cannot browse a url, as its path is not valid UTF-8.");
+		return false;
+	}
+
+	const auto fsPath = expandPath(std::filesystem::path { *relative });
 	if (not std::filesystem::is_directory(fsPath)) {
 		return false;
 	}
@@ -74,7 +62,11 @@ bool FilesystemBrowserProvider::retrieveFs(
 			continue;
 		}
 
-		auto subPath = normalizeFsPath(fsEntry.path());
+		if (not toUtf8(fsEntry.path()).has_value()) {
+			IM_CORE_WARN("Hiding a directory entry, as its path is not valid UTF-8.");
+			continue;
+		}
+
 		entries_.push_back(
 			AssetBrowserEntry {
 				.type = (fsEntry.is_directory() ? AssetBrowserEntryType::eDirectory : AssetBrowserEntryType::eFile),

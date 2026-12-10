@@ -1,9 +1,12 @@
 /**/
 /**/
 
-#include <Engine.Common/__macro.hpp>
 #include <Engine.Common/Sal.hpp>
 #include <Engine.Common/String/Convert.hpp>
+#include <Engine.Common/String/Utf8String.hpp>
+#include <Engine.Common/__macro.hpp>
+
+#include "ConfigInit.hpp"
 
 import Editor.Action;
 import Editor.Assets.Default;
@@ -179,6 +182,7 @@ using LoadAwait = Future<void>;
 
 // @formatter:off
 [[nodiscard]] static Opt<Indexed> buildIndexedFrom(cref<path> lfs_);
+[[nodiscard]] static String pathText(ref<const std::filesystem::path> path_);
 [[nodiscard]] static Opt<LoadAwait> enqueueIndexedLoad(cref<Indexed> indexed_);
 // @formatter:on
 
@@ -209,6 +213,12 @@ Opt<Indexed> buildIndexedFrom(cref<path> lfs_) {
 	return None;
 }
 
+/* log text only; never persisted */
+static String pathText(ref<const std::filesystem::path> path_) {
+	const auto text = toUtf8(path_);
+	return text.has_value() ? toByteString(*text) : String { "<path is not valid UTF-8>" };
+}
+
 Opt<LoadAwait> enqueueIndexedLoad(cref<Indexed> indexed_) {
 
 	const auto engine = Engine::getEngine();
@@ -221,7 +231,7 @@ Opt<LoadAwait> enqueueIndexedLoad(cref<Indexed> indexed_) {
 	);
 
 	if (not maybeMetaFile.has_value()) {
-		IM_CORE_ERRORF("Failed to request indexed meta file `{}`.", indexed_.meta.string());
+		IM_CORE_ERRORF("Failed to request indexed meta file `{}`.", pathText(indexed_.meta));
 		return None;
 	}
 
@@ -237,7 +247,7 @@ Opt<LoadAwait> enqueueIndexedLoad(cref<Indexed> indexed_) {
 	if (not blobIsPack.has_value() || not blobIsPack.value()) {
 		IM_CORE_ERRORF(
 			"Encountered indexed meta file `{}` which is not identifiable as package upon inspection.",
-			indexed_.meta.string()
+			pathText(indexed_.meta)
 		);
 		return None;
 	}
@@ -247,15 +257,21 @@ Opt<LoadAwait> enqueueIndexedLoad(cref<Indexed> indexed_) {
 	auto maybePackStore = storeSys->requestPackage({ .storage = ::hg::move(maybeMetaFile).value() });
 
 	if (not maybePackStore.has_value()) {
-		IM_CORE_ERRORF("Failed to request package storage based on index meta file `{}`.", indexed_.meta.string());
+		IM_CORE_ERRORF("Failed to request package storage based on index meta file `{}`.", pathText(indexed_.meta));
 		return None;
 	}
 
 	/**/
 
+	auto packagePath = toUtf8(indexed_.meta);
+	if (not packagePath.has_value()) {
+		IM_CORE_ERRORF("Skipping package `{}`, as its path is not valid UTF-8.", pathText(indexed_.meta));
+		return None;
+	}
+
 	// @formatter:off
-	return Some(::hg::async([storePack = std::move(maybePackStore).value(), packagePath = pathToUtf8(indexed_.meta)]() mutable {
-		package_discover_assets(std::move(storePack), std::move(packagePath));
+	return Some(::hg::async([storePack = ::hg::move(maybePackStore).value(), packagePath = ::hg::move(packagePath).value()]() mutable {
+		package_discover_assets(::hg::move(storePack), toByteString(packagePath));
 	}));
 	// @formatter:on
 }
@@ -399,7 +415,7 @@ void autoIndex(ref<const storage::UrlScheme> baseScheme_, cref<path> root_) {
 
 		if (primaryExists && metaExists) {
 			indexed_.scheduled = enqueueIndexedLoad(indexed_);
-			IM_DEBUG_LOGF("Enqueued indexed loading of `{}`.", indexed_.primary.string());
+			IM_DEBUG_LOGF("Enqueued indexed loading of `{}`.", pathText(indexed_.primary));
 			return false;
 		}
 
@@ -410,7 +426,7 @@ void autoIndex(ref<const storage::UrlScheme> baseScheme_, cref<path> root_) {
 				return true;
 			}
 
-			IM_CORE_WARNF("Failed to auto-import `{}`.", indexed_.primary.string());
+			IM_CORE_WARNF("Failed to auto-import `{}`.", pathText(indexed_.primary));
 			return true;
 		}
 
@@ -438,14 +454,14 @@ void editor::boot::initAssets() {
 
 	const auto& cfg = engine::Engine::getEngine()->getConfig();
 
-	const auto& editorAssetPath = cfg.getTyped<String>(engine::cfg::EditorConfigProperty::eLocalAssetPath);
+	const auto& editorAssetPath = cfg.getTyped<Utf8String>(engine::cfg::EditorConfigProperty::eLocalAssetPath);
 	::hg::assertrt(editorAssetPath.has_value() && editorAssetPath->has_value());
 
-	const auto& projectAssetPath = cfg.getTyped<String>(engine::cfg::ProjectConfigProperty::eLocalAssetPath);
+	const auto& projectAssetPath = cfg.getTyped<Utf8String>(engine::cfg::ProjectConfigProperty::eLocalAssetPath);
 	::hg::assertrt(projectAssetPath.has_value() && projectAssetPath->has_value());
 
-	autoIndex(storage::FileEditorScheme, **editorAssetPath);
-	autoIndex(storage::FileProjectScheme, **projectAssetPath);
+	autoIndex(storage::FileEditorScheme, requireConfigPath(**editorAssetPath, "EditorConfigProperty::eLocalAssetPath"sv));
+	autoIndex(storage::FileProjectScheme, requireConfigPath(**projectAssetPath, "ProjectConfigProperty::eLocalAssetPath"sv));
 }
 
 void editor::boot::initDefaultAssets() {
@@ -462,6 +478,18 @@ void editor::boot::initDefaultAssets() {
 
 /**/
 
+/** Log text of an url; a failed conversion is reported and replaced by a marker, as the text is diagnostic only. */
+template <class Url_>
+[[nodiscard]] static String encodedText(ref<const Url_> url_) {
+	const auto encoded = url_.encode();
+	if (not encoded.has_value()) {
+		IM_CORE_WARN("Failed to encode a storage url as UTF-8.");
+		return "<unencodable url>";
+	}
+
+	return toByteString(*encoded);
+}
+
 /* Every asset load gets its own context; its warnings and errors go to the caller's sink. */
 static Result<void, diag::Diagnostics> load_one_asset(
 	ref<resource::StorageReadonlyArchive> archive_,
@@ -469,7 +497,8 @@ static Result<void, diag::Diagnostics> load_one_asset(
 	const s64 seqIndex_,
 	ref<diag::DiagnosticSink> sink_
 ) {
-	auto ctx = serialization::LoadContext { static_cast<u64>(std::max(archive_.totalSize(), 0LL)), storageUrl_.encode() };
+	const auto urlText = encodedText(storageUrl_);
+	auto ctx = serialization::LoadContext { static_cast<u64>(std::max(archive_.totalSize(), 0LL)), urlText };
 	const auto valid = serialization::validate(archive_, 0LL, ctx).has_value();
 	archive_.seek(0LL);
 	if (valid) {
@@ -481,7 +510,7 @@ static Result<void, diag::Diagnostics> load_one_asset(
 			ctx.warn(serialization::ReadError { serialization::ReadError::Kind::eInvalidValue, 0LL, 0LL, "asset record was skipped" });
 		}
 	}
-	auto finished = ctx.finish(sink_, std::format("while loading asset '{}'", storageUrl_.encode()));
+	auto finished = ctx.finish(sink_, std::format("while loading asset '{}'", urlText));
 	if (not finished.has_value()) {
 		for (const auto& diagnostic : finished.error()) {
 			sink_.emit(diag::Diagnostic { diagnostic });
@@ -496,7 +525,7 @@ static Result<void, diag::Diagnostics> load_one_asset(
 static s64 probe_archived_assets(ref<resource::StorageReadonlyArchive> archive_, ref<const storage::ArchiveUrl> storageUrl_) {
 	const auto size = static_cast<u64>(std::max(archive_.totalSize(), 0LL));
 	{
-		auto ctx = serialization::LoadContext { size, storageUrl_.encode() };
+		auto ctx = serialization::LoadContext { size, encodedText(storageUrl_) };
 		archive_.seek(0LL);
 		const auto isAsset = is_archived_asset(
 			serialization::RootScopedSlot { archive_, serialization::ScopedSlotStateFlag::eClean, &ctx }
@@ -505,7 +534,7 @@ static s64 probe_archived_assets(ref<resource::StorageReadonlyArchive> archive_,
 			return -1LL;
 		}
 	}
-	auto ctx = serialization::LoadContext { size, storageUrl_.encode() };
+	auto ctx = serialization::LoadContext { size, encodedText(storageUrl_) };
 	archive_.seek(0LL);
 	auto root = serialization::RootScopedSlot { archive_, serialization::ScopedSlotStateFlag::eClean, &ctx };
 	root.slot()->readHeader();
@@ -578,8 +607,8 @@ void package_discover_assets(mref<Arci<storage::system::PackageStorage>> packSto
 		});
 		// @formatter:on
 		if (not queried.has_value()) {
-			auto diagnostic = storage::toDiagnostic(queried.error(), diag::AssetPath { packageName, storageUrl.encode() });
-			diagnostic.addNote(std::format("while loading archive '{}' of package '{}'", storageUrl.encode(), packageName));
+			auto diagnostic = storage::toDiagnostic(queried.error(), diag::AssetPath { packageName, encodedText(storageUrl) });
+			diagnostic.addNote(std::format("while loading archive '{}' of package '{}'", encodedText(storageUrl), packageName));
 			sink.emit(::hg::move(diagnostic));
 		}
 	}
@@ -705,7 +734,7 @@ bool try_load_archived_asset(
 				IM_CORE_ERRORF(
 					"Failed to register asset `{}` from package `{}`, as the asset `{}` is already present.",
 					encodeGuid4228(guid_),
-					archiveStorageUrl_.encode(),
+					encodedText(archiveStorageUrl_),
 					encodeGuid4228(error.template as<assets::system::IndexFailure>().present)
 				);
 
@@ -713,7 +742,7 @@ bool try_load_archived_asset(
 				IM_CORE_ERRORF(
 					"Failed to register asset `{}` from package `{}`, as the repository rejected it.",
 					encodeGuid4228(guid_),
-					archiveStorageUrl_.encode()
+					encodedText(archiveStorageUrl_)
 				);
 			}
 			return None;
@@ -727,7 +756,7 @@ bool try_load_archived_asset(
 			"Successfully loaded asset `{}` -> `{}` -> `{}` from package.",
 			nextAsset->getAssetName(),
 			StringView { nextAsset->getAssetVfsUrl().getAssetPath().asByteSpan() },
-			nextAsset->getAssetStorageUrl().encode()
+			encodedText(nextAsset->getAssetStorageUrl())
 		);
 		return Some(std::move(nextAsset));
 	};
@@ -839,9 +868,9 @@ Opt<::hg::engine::fs::Path> find_best_match_relative(ref<const ::hg::engine::fs:
 
 	/**/
 
-	const auto& cfgEditorAssetPath = cfg.getTyped<String>(engine::cfg::EditorConfigProperty::eLocalAssetPath);
+	const auto& cfgEditorAssetPath = cfg.getTyped<Utf8String>(engine::cfg::EditorConfigProperty::eLocalAssetPath);
 	::hg::assertrt(cfgEditorAssetPath.has_value() && cfgEditorAssetPath->has_value());
-	const auto editorAssetPath = engine::fs::Path { **cfgEditorAssetPath }.normalized();
+	const auto editorAssetPath = requireConfigPath(**cfgEditorAssetPath, "EditorConfigProperty::eLocalAssetPath"sv).normalized();
 
 	Opt<engine::fs::Path> result = None;
 	if (lfsStoragePath_.isSubPathOf(editorAssetPath)) {
@@ -850,9 +879,9 @@ Opt<::hg::engine::fs::Path> find_best_match_relative(ref<const ::hg::engine::fs:
 
 	/**/
 
-	const auto& cfgProjectAssetPath = cfg.getTyped<String>(engine::cfg::ProjectConfigProperty::eLocalAssetPath);
+	const auto& cfgProjectAssetPath = cfg.getTyped<Utf8String>(engine::cfg::ProjectConfigProperty::eLocalAssetPath);
 	::hg::assertrt(cfgProjectAssetPath.has_value() && cfgProjectAssetPath->has_value());
-	const auto projectAssetPath = engine::fs::Path { **cfgProjectAssetPath }.normalized();
+	const auto projectAssetPath = requireConfigPath(**cfgProjectAssetPath, "ProjectConfigProperty::eLocalAssetPath"sv).normalized();
 
 	if (lfsStoragePath_.isSubPathOf(projectAssetPath)) {
 		auto next = engine::fs::Path { std::filesystem::relative(lfsStoragePath_, projectAssetPath) };

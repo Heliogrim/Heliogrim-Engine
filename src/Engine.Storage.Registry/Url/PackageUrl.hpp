@@ -41,6 +41,6 @@ namespace hg::engine::storage {
 			return _guid;
 		}
 
-		[[nodiscard]] String encode() const;
+		[[nodiscard]] Opt<Utf8String> encode() const;
 	};
 }

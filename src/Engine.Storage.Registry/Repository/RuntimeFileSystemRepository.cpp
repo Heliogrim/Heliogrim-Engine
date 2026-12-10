@@ -5,8 +5,12 @@
 #include "../Provider/LocalFileSystemProvider.hpp"
 #include "../Storage/LocalFileStorage.hpp"
 #include "../Url/StorageUrl.hpp"
+#include "Repository.inl.hpp"
+
+#include <Engine.Common/__macro.hpp>
 
 import Engine.Filesystem;
+import Engine.Logging;
 import Engine.Reflect;
 import std;
 
@@ -46,8 +50,13 @@ Arci<engine::storage::IStorage> RuntimeFileSystemRepository::createStorage(mref<
 	::hg::assertrt(std::holds_alternative<FileStorageDescriptor>(descriptor_));
 
 	auto lfsStore = descriptor_.as<FileStorageDescriptor>().url.path();
+	auto key = storageKey(lfsStore);
+	if (not key.has_value()) {
+		::hg::panic("Cannot create a file storage for a path that is not valid UTF-8.");
+	}
+
 	const auto [it, success] = _storages.emplace(
-		std::get<FileStorageDescriptor>(std::move(descriptor_)).url.path(),
+		::hg::move(*key),
 		_lfs->makeStorageObject(std::move(lfsStore))
 	);
 	return it->second.into<IStorage>();
@@ -57,7 +66,12 @@ bool RuntimeFileSystemRepository::hasStorage(cref<StorageUrl> url_) const {
 	if (not url_.is<FileUrl>())
 		return false;
 
-	const auto it = _storages.find(static_cast<String>(std::get<FileUrl>(url_).path()));
+	const auto key = storageKey(std::get<FileUrl>(url_).path());
+	if (not key.has_value()) {
+		return false;
+	}
+
+	const auto it = _storages.find(*key);
 	return it != _storages.end();
 }
 
@@ -65,7 +79,12 @@ Arci<engine::storage::IStorage> RuntimeFileSystemRepository::getStorageByUrl(cre
 	if (not url_.is<FileUrl>())
 		return {};
 
-	const auto it = _storages.find(static_cast<String>(std::get<FileUrl>(url_).path()));
+	const auto key = storageKey(std::get<FileUrl>(url_).path());
+	if (not key.has_value()) {
+		return {};
+	}
+
+	const auto it = _storages.find(*key);
 	return it != _storages.end() ? it->second.into<IStorage>() : Arci<engine::storage::IStorage> {};
 }
 

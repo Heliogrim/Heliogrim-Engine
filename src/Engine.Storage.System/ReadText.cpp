@@ -3,7 +3,7 @@
 #include "StorageDiagnostic.hpp"
 #include "StorageSystem.hpp"
 
-#include <Engine.Common/String/Convert.hpp>
+#include <Engine.Common/String/Utf8String.hpp>
 
 import Engine.Diagnostics;
 import Engine.Resource.Blob;
@@ -25,13 +25,18 @@ Result<Opt<String>, engine::diag::Diagnostic> engine::storage::readTextViaStorag
 		return Opt<String> { None };
 	}
 
+	const auto pathText = [&native]() {
+		const auto text = toUtf8(native);
+		return text.has_value() ? toByteString(*text) : String { "<path is not valid UTF-8>" };
+	};
+
 	auto url = FileUrl { scheme_, fs::Path { absolutePath_ } };
 
 	// Note: `requestStorage` returns the known storage, so no separate `hasStorage` branch is needed.
 	auto requested = system_.requestStorage({ .fileUrl = ::hg::move(url) });
 	// Note: An unknown scheme yields a null storage instead of an error.
 	if (not requested.has_value()) {
-		return Unexpected<diag::Diagnostic> { toDiagnostic(requested.error(), diag::AssetPath { pathToUtf8(native), {} }) };
+		return Unexpected<diag::Diagnostic> { toDiagnostic(requested.error(), diag::AssetPath { pathText(), {} }) };
 	}
 	if (requested.value() == nullptr) {
 		return Opt<String> { None };
@@ -57,7 +62,7 @@ Result<Opt<String>, engine::diag::Diagnostic> engine::storage::readTextViaStorag
 	);
 
 	if (not queried.has_value()) {
-		return Unexpected<diag::Diagnostic> { toDiagnostic(queried.error(), diag::AssetPath { pathToUtf8(native), {} }) };
+		return Unexpected<diag::Diagnostic> { toDiagnostic(queried.error(), diag::AssetPath { pathText(), {} }) };
 	}
 	return ::hg::move(text);
 }

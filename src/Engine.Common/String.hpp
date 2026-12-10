@@ -12,6 +12,10 @@ namespace hg {
 	using String = string;
 	using StringView = string_view;
 
+	/** Text that is valid UTF-8 by construction; conversions live in `String/Utf8String.hpp`. */
+	using Utf8String = std::u8string;
+	using Utf8StringView = std::u8string_view;
+
 	using namespace ::std::literals::string_view_literals;
 
 	[[nodiscard]] constexpr String make_string_from_repeated(const char ch_, const String::size_type count_) {

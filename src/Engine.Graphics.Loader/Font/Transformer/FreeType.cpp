@@ -8,12 +8,15 @@
 #include <ft2build.h>
 
 #include FT_FREETYPE_H
+
+#include <Engine.Common/String/Utf8String.hpp>
 #include <Engine.Common/__macro.hpp>
 
 import Engine.Asserts;
 import Engine.Common;
 import Engine.Graphics;
 import Engine.Logging;
+import std;
 /**/
 
 using namespace hg::engine::graphics::loader::transformer;
@@ -24,6 +27,7 @@ using namespace hg;
 static std::atomic_uint_fast8_t ftRefCount {};
 static FT_Library freeTypeLibrary {};
 static DenseMap<AssetGuid, FT_Face> freeTypeFaces {};
+static DenseMap<AssetGuid, Vector<char>> freeTypeFaceData {};
 
 constexpr static math::uivec2 font_texture_padding { 1uL };
 
@@ -266,11 +270,28 @@ void transformer::initFaceFromAsset(cref<assets::FontAsset> asset_) {
 
 	/**/
 
-	// error = FT_New_Face(freeTypeLibrary, srcPath.string().c_str(), -1, &cascadiaMonoFace);
-	auto error = FT_New_Face(freeTypeLibrary, static_cast<String>(srcPath.path()).c_str(), 0, &faceIt->second);
+	std::ifstream ifs { std::filesystem::path { srcPath.path() }, std::ios::in | std::ios::binary };
+	if (not ifs) {
+		IM_CORE_ERROR("FontAsset face file could not be opened.");
+		freeTypeFaces.erase(faceIt);
+		::hg::breakpoint();
+		return;
+	}
+
+	// The memory face borrows its bytes, so they live as long as the face does.
+	auto& faceData = freeTypeFaceData[asset_.getAssetGuid()];
+	faceData.assign(std::istreambuf_iterator<char> { ifs }, std::istreambuf_iterator<char> {});
+
+	auto error = FT_New_Memory_Face(
+		freeTypeLibrary,
+		reinterpret_cast<ptr<const FT_Byte>>(faceData.data()),
+		static_cast<FT_Long>(faceData.size()),
+		0,
+		&faceIt->second
+	);
 
 	if (error == FT_Err_Unknown_File_Format) {
-		IM_CORE_ERRORF("FontAsset face file `{}` has an unknown file format.", static_cast<String>(srcPath.path()));
+		IM_CORE_ERROR("FontAsset face file has an unknown file format.");
 		::hg::breakpoint();
 		return;
 	}
@@ -296,6 +317,7 @@ void transformer::cleanupFreeType() {
 		FT_Done_Face(face);
 	}
 	freeTypeFaces.clear();
+	freeTypeFaceData.clear();
 	FT_Done_FreeType(freeTypeLibrary);
 }
 

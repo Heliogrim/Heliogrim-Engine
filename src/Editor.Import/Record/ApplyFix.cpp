@@ -2,7 +2,7 @@
 
 #include "../Diagnostic/Codes.hpp"
 
-#include <Engine.Common/String/Convert.hpp>
+#include <Engine.Common/String/Utf8String.hpp>
 
 import Engine.Common;
 import Engine.Diagnostics;
@@ -18,8 +18,10 @@ namespace {
 		Override value;
 	};
 
-	[[nodiscard]] std::filesystem::path fromUtf8(const StringView text_) {
-		return std::filesystem::path { std::u8string { reinterpret_cast<ptr<const char8_t>>(text_.data()), text_.size() } };
+	/** `None` unless the bytes are valid UTF-8 naming a path. */
+	[[nodiscard]] Opt<std::filesystem::path> fromUtf8(const StringView text_) {
+		const auto text = fromByteString(text_);
+		return text.has_value() ? pathFromUtf8(*text) : None;
 	}
 
 	[[nodiscard]] bool isGuidKey(const StringView name_) {
@@ -41,7 +43,7 @@ Result<void, engine::diag::Diagnostic> hg::editor::import::applyFix(ref<ImportRe
 	}
 
 	constexpr StringView prefix = "overrides/";
-	const auto sourceUrl = pathToUtf8(std::filesystem::path { record_.source.path.native() });
+	const auto sourceNative = std::filesystem::path { record_.source.path.native() };
 
 	// check every path first, then write
 	auto targets = Vector<Target> {};
@@ -52,8 +54,15 @@ Result<void, engine::diag::Diagnostic> hg::editor::import::applyFix(ref<ImportRe
 			};
 		};
 
-		if (not sourceUrl.empty() && pathToUtf8(fromUtf8(edit.at.url)) != sourceUrl) {
-			return unknown("the url names another source");
+		if (not sourceNative.empty()) {
+			const auto named = fromUtf8(edit.at.url);
+			if (not named.has_value()) {
+				return unknown("the url is not valid UTF-8");
+			}
+
+			if (named->generic_u8string() != sourceNative.generic_u8string()) {
+				return unknown("the url names another source");
+			}
 		}
 
 		const StringView path = edit.at.recordPath;

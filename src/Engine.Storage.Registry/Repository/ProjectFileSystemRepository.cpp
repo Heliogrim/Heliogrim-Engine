@@ -5,10 +5,15 @@
 #include "../Provider/LocalFileSystemProvider.hpp"
 #include "../Storage/LocalFileStorage.hpp"
 #include "../Url/StorageUrl.hpp"
+#include "Repository.inl.hpp"
+
+#include <Engine.Common/String/Utf8String.hpp>
+#include <Engine.Common/__macro.hpp>
 
 import Engine.Common;
 import Engine.Env;
 import Engine.Filesystem;
+import Engine.Logging;
 import Engine.Reflect;
 
 using namespace hg::engine::storage::system;
@@ -53,8 +58,12 @@ Arci<engine::storage::IStorage> ProjectFileSystemRepository::createStorage(mref<
 	::hg::assertrt(std::holds_alternative<FileStorageDescriptor>(descriptor_));
 
 	auto lfsStore = descriptor_.as<FileStorageDescriptor>().url.path();
+	auto key = storageKey(lfsStore);
+	if (not key.has_value()) {
+		::hg::panic("Cannot create a file storage for a path that is not valid UTF-8.");
+	}
 	const auto [it, success] = _storages.emplace(
-		std::get<FileStorageDescriptor>(std::move(descriptor_)).url.path(),
+		::hg::move(*key),
 		_lfs->makeStorageObject(std::move(lfsStore))
 	);
 	return it->second.into<IStorage>();
@@ -64,7 +73,12 @@ bool ProjectFileSystemRepository::hasStorage(cref<StorageUrl> url_) const {
 	if (not url_.is<FileUrl>())
 		return false;
 
-	const auto it = _storages.find(static_cast<String>(url_.as<FileUrl>().path()));
+	const auto key = storageKey(url_.as<FileUrl>().path());
+	if (not key.has_value()) {
+		return false;
+	}
+
+	const auto it = _storages.find(*key);
 
 	/**/
 
@@ -78,7 +92,7 @@ bool ProjectFileSystemRepository::hasStorage(cref<StorageUrl> url_) const {
 			if (stdFsPath.is_absolute() && is_sub_path(basePath_, stdFsPath)) {
 				return stdFsPath;
 			}
-			return clone(static_cast<cref<std::filesystem::path>>(basePath_)).append(stdFsPath.string());
+			return std::filesystem::path { static_cast<ref<const std::filesystem::path>>(basePath_) } / stdFsPath;
 		}(url_, _basePath);
 
 		return std::filesystem::exists(lookup);
@@ -93,7 +107,12 @@ Arci<engine::storage::IStorage> ProjectFileSystemRepository::getStorageByUrl(cre
 	if (not url_.is<FileUrl>())
 		return {};
 
-	const auto it = _storages.find(static_cast<String>(url_.as<FileUrl>().path()));
+	const auto key = storageKey(url_.as<FileUrl>().path());
+	if (not key.has_value()) {
+		return {};
+	}
+
+	const auto it = _storages.find(*key);
 
 	/**/
 
@@ -108,7 +127,7 @@ Arci<engine::storage::IStorage> ProjectFileSystemRepository::getStorageByUrl(cre
 			if (stdFsPath.is_absolute() && is_sub_path(basePath_, stdFsPath)) {
 				return stdFsPath;
 			}
-			return clone(static_cast<cref<std::filesystem::path>>(basePath_)).append(stdFsPath.string());
+			return std::filesystem::path { static_cast<ref<const std::filesystem::path>>(basePath_) } / stdFsPath;
 		}(url_, _basePath);
 
 		if (std::filesystem::exists(lookup)) {

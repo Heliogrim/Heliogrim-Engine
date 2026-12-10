@@ -1,10 +1,14 @@
 #include "EditorTextureTransformer.hpp"
 
+#include <Engine.Common/String/Utf8String.hpp>
+#include <Engine.Common/__macro.hpp>
+
 import Engine.Asserts;
 import Engine.Assets;
 import Engine.Assets.System;
 import Engine.Assets.Type;
 import Engine.Core;
+import Engine.Logging;
 import Engine.Reflect;
 import std;
 
@@ -142,10 +146,16 @@ public:
 		/**/
 
 		for (const auto& source : image->sources()) {
-			if (source.path().name().ends_with(".ktx")) {
+			const auto name = source.path().name();
+			if (not name.has_value()) {
+				IM_CORE_ERROR("source name is not expressible as UTF-8");
+				return false;
+			}
+
+			if (name->ends_with(u8".ktx")) {
 				return true;
 			}
-			if (source.path().name().ends_with(".ktx2")) {
+			if (name->ends_with(u8".ktx2")) {
 				return true;
 			}
 		}

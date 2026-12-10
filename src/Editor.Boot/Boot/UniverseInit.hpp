@@ -5,7 +5,9 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Assets;
 import Engine.Assets.System;
+import Engine.Assets.Type;
 import Engine.Common;
+import Engine.Level;
 #endif
 
 namespace hg::editor::boot {
@@ -23,4 +25,9 @@ namespace hg::editor::boot {
 		_In_ mref<Arci<engine::assets::Asset>> asset_,
 		_In_ FnRef<bool()> save_
 	);
+
+	/**
+	 * Saves the level into its level data archive; refuses (false) before touching any module if the asset may not be stored.
+	 */
+	extern bool wantedSave(_In_ ref<const engine::core::Level> level_, _In_ ref<const engine::assets::LevelAsset> levelAsset_);
 }

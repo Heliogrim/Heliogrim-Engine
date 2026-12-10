@@ -58,6 +58,6 @@ namespace hg::engine::fs {
 		[[nodiscard]] bool empty() const noexcept;
 
 	public:
-		[[nodiscard]] string encode() const noexcept;
+		[[nodiscard]] Opt<Utf8String> encode() const;
 	};
 }

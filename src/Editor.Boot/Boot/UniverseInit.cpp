@@ -1,5 +1,8 @@
+#include <Engine.Assets.Type/AssetLoad.hpp>
 #include <Engine.Common/Sal.hpp>
+#include <Engine.Common/__macro.hpp>
 
+#include "ConfigInit.hpp"
 #include "UniverseInit.hpp"
 
 import Editor.Assets.Default;
@@ -18,6 +21,7 @@ import Engine.Core;
 import Engine.Graphics.Components;
 import Engine.IO.Dispatcher;
 import Engine.Level;
+import Engine.Logging;
 import Engine.Storage;
 import Engine.Storage.Package;
 import Engine.Storage.System;
@@ -227,7 +231,15 @@ static Result<Arci<core::Level>, diag::Diagnostics> reject_level(
 	return Unexpected<diag::Diagnostics> { ::hg::move(out) };
 }
 
-static bool wantedSave(_In_ cref<core::Level> level_, _In_ cref<assets::LevelAsset> levelAsset_) {
+bool editor::boot::wantedSave(_In_ ref<const engine::core::Level> level_, _In_ ref<const engine::assets::LevelAsset> levelAsset_) {
+
+	const nmpt<const engine::assets::Asset> checked[] { &levelAsset_ };
+	if (const auto allowed = engine::assets::checkStoreAllowed(checked); not allowed.has_value()) {
+		for (const auto& diagnostic : allowed.error()) {
+			IM_CORE_ERRORF("Failed to save level `{}`: {}.", levelAsset_.getAssetName(), diagnostic.message());
+		}
+		return false;
+	}
 
 	auto engine = Engine::getEngine();
 	const auto serial = SerializationModule::get();
@@ -279,7 +291,7 @@ static bool wantedSave(_In_ cref<core::Level> level_, _In_ cref<assets::LevelAss
 			archive_.setType(resource::ArchiveType::eSerializedStructure);
 			auto structured = serialization::StructuredArchive { archive_ };
 			auto record = structured.insertRootSlot().intoStruct();
-			serial->migrations().writeRevision(record, assets::LevelAsset::typeId);
+			serial->migrations().writeRevision(record, engine::assets::LevelAsset::typeId);
 			serial->serialize(levelAsset_, ::hg::move(record));
 		}
 	);
@@ -310,15 +322,15 @@ static storage::FileUrl experimentalResolveLevelFileUrl() {
 	/**/
 
 	// Note: We may not need the project root, as the storage engine will resolve the relative path based on the setup configuration by itself.
-	auto projectRoot = config.getTyped<String>(cfg::ProjectConfigProperty::eLocalAssetPath);
+	auto projectRoot = config.getTyped<Utf8String>(cfg::ProjectConfigProperty::eLocalAssetPath);
 	::hg::assertrt(projectRoot.has_value());
+	auto rootPath = requireConfigPath(projectRoot->value(), "ProjectConfigProperty::eLocalAssetPath"sv);
 
-	constexpr auto subpath = "/universe/default/"sv;
-	constexpr auto filename = "root.level.imp";
+	auto levelPath = std::filesystem::path { ::hg::move(rootPath) } / "universe/default/root.level.imp";
 
 	return storage::FileUrl {
 		clone(storage::FileProjectScheme),
-		engine::fs::Path { projectRoot->value().append(subpath).append(filename) }
+		engine::fs::Path { ::hg::move(levelPath) }
 	};
 }
 

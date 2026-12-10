@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Engine.Common/String/Utf8String.hpp>
+
 #include "gtest/gtest.h"
 
 /**/
@@ -201,7 +203,13 @@ namespace AccelCompile {
 
 	/* engine shader helpers: the shader root walk shared by the gate and the spirv-opt measurement */
 	[[nodiscard]] inline hg::Opt<hg::String> readShader(hg::StringView name_) {
-		std::ifstream file { std::filesystem::path { HG_TEST_SHADER_ROOT } / std::filesystem::path { std::string { name_ } } };
+		const auto nameText = hg::fromByteString(name_);
+		const auto namePath = nameText.has_value() ? hg::pathFromUtf8(*nameText) : hg::None;
+		if (not namePath.has_value()) {
+			return hg::None;
+		}
+
+		std::ifstream file { std::filesystem::path { HG_TEST_SHADER_ROOT } / *namePath };
 		if (not file) {
 			return hg::None;
 		}

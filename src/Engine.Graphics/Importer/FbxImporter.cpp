@@ -4,6 +4,7 @@
 
 /**/
 
+#include <Engine.Common/String/Utf8String.hpp>
 #include <Engine.Common/__macro.hpp>
 
 #include "ModelImporter.hpp"
@@ -62,9 +63,13 @@ FbxImporter::import_result_type FbxImporter::import(
 
 	/**/
 
-	const auto sourceFileName { static_cast<cref<std::filesystem::path>>(file_.path()).filename().string() };
-	const auto sourceExt { static_cast<cref<std::filesystem::path>>(file_.path()).extension().string() };
-	const auto sourceName { sourceFileName.substr(0, sourceFileName.size() - sourceExt.size()) };
+	const auto sourceStem = toUtf8(static_cast<ref<const std::filesystem::path>>(file_.path()).stem());
+	if (not sourceStem.has_value()) {
+		IM_CORE_ERROR("Failed to import the source file, as its name is not valid UTF-8.");
+		return makeImportResult({ nullptr });
+	}
+
+	const auto sourceName = toByteString(*sourceStem);
 
 	/**/
 
@@ -117,7 +122,13 @@ FbxAssimpImportData assimpGetImportData(cref<fs::File> file_) {
 		return {};
 	}
 
-	auto* const scene = importer.ReadFile(static_cast<std::string>(file_.path()), ppFlags);
+	const auto sourcePath = file_.path().toUtf8();
+	if (not sourcePath.has_value()) {
+		IM_CORE_ERROR("Failed to read the source file, as its path is not valid UTF-8.");
+		return {};
+	}
+
+	auto* const scene = importer.ReadFile(toByteString(*sourcePath), ppFlags);
 
 	if (scene == nullptr) {
 		::hg::breakpoint();

@@ -1,7 +1,11 @@
 #include "LevelAsset.hpp"
 
+#include <Engine.Common/String/Utf8String.hpp>
+
+import Engine.Asserts;
 import Engine.Common;
 import Engine.Serialization;
+import std;
 
 using namespace ::hg::engine::serialization;
 using namespace ::hg::engine::assets;
@@ -10,7 +14,13 @@ using namespace ::hg;
 template <>
 void access::Structure<LevelAsset>::serialize(const LevelAsset& self_, mref<StructScopedSlot> record_) {
 
-	record_.insertSlot<String>("levelData") << self_._levelData.encode();
+	const auto levelData = self_._levelData.encode();
+	// Callers pre-check `getLevelData().encode()`; a save must not silently lose the level data.
+	if (not levelData.has_value()) {
+		::hg::panic("Failed to serialize level data: not encodable; callers must precheck via checkStoreAllowed.");
+	}
+
+	record_.insertSlot<String>("levelData") << toByteString(*levelData);
 
 	/**/
 

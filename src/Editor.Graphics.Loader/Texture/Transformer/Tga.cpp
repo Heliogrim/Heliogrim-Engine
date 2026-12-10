@@ -1,5 +1,7 @@
 #include "Tga.hpp"
 
+#include <Engine.Common/String/Utf8String.hpp>
+#include <Engine.Common/__macro.hpp>
 #include <Engine.Graphics/vkinc.hpp>
 #include <stb/stb_image.h>
 
@@ -9,6 +11,7 @@ import Engine.Assets.System;
 import Engine.Assets.Type;
 import Engine.Core;
 import Engine.Graphics;
+import Engine.Logging;
 import Engine.Reflect;
 import Engine.Resource;
 import Engine.Storage.System;
@@ -48,9 +51,14 @@ bool EditorTgaTextureTransformer::canUse(nmpt<const engine::assets::TextureAsset
 	/**/
 
 	for (const auto& source : image->sources()) {
+		const auto name = source.path().name();
+		if (not name.has_value()) {
+			IM_CORE_ERROR("source name is not expressible as UTF-8");
+			return false;
+		}
 
 		// /^(.+)\.(tga)$/gi
-		if (source.path().name().ends_with(".tga")) {
+		if (name->ends_with(u8".tga")) {
 			return true;
 		}
 	}

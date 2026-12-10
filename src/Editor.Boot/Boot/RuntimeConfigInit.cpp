@@ -1,3 +1,7 @@
+#include <Engine.Common/__macro.hpp>
+
+#include "ConfigInit.hpp"
+
 import Editor.Boot;
 import Engine.Common;
 import Engine.Config;
@@ -22,11 +26,7 @@ void editor::boot::initRuntimeConfig(
 
 	{
 		auto runtimePath = getRuntimeRootPath();
-		std::ignore = cfg_.init(
-			engine::cfg::RuntimeConfigProperty::eLocalBasePath,
-			std::move(runtimePath).generic_string(),
-			engine::cfg::query_provider_id(provider_)
-		);
+		std::ignore = cfg_.init(engine::cfg::RuntimeConfigProperty::eLocalBasePath, requireConfigUtf8(runtimePath, "RuntimeConfigProperty::eLocalBasePath"sv), engine::cfg::query_provider_id(provider_));
 	}
 
 }

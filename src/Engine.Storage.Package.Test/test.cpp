@@ -777,4 +777,17 @@ namespace PackageModule {
 		second.changes.emplace_back(package::ArchiveDeltaReplace { .where = 0, .byteCount = 8, .withSizedData = *replacement });
 		EXPECT_FALSE(commit_package_changes(package).has_value());
 	}
+
+	TEST(Package, NonAsciiPackageFileUrlIsRecognized) {
+		const auto path = fs::Path::fromUtf8(u8"\u65E5\u672C.imp");
+		ASSERT_TRUE(path.has_value());
+		EXPECT_EQ(path->toUtf8().value(), u8"\u65E5\u672C.imp");
+		EXPECT_TRUE(isPackageFileUrl(engine::storage::FileUrl { "file"sv, fs::Path { *path } }));
+
+		// A non-ANSI extension is no package extension; the old string() conversion threw here.
+		const auto foreign = fs::Path::fromUtf8(u8"pkg.\u65E5\u672C");
+		ASSERT_TRUE(foreign.has_value());
+		EXPECT_FALSE(isPackageFileUrl(engine::storage::FileUrl { "file"sv, fs::Path { *foreign } }));
+		EXPECT_EQ(foreign->toUtf8().value(), u8"pkg.\u65E5\u672C");
+	}
 }

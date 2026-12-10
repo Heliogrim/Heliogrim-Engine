@@ -1,5 +1,7 @@
 #include "GameEngine.hpp"
 
+#include <Engine.Assets.Type/AssetLoad.hpp>
+
 #ifdef WIN32
 import Support.Platform.Win32;
 #else
@@ -59,6 +61,9 @@ bool GameEngine::preInit() {
 	_modules.addRootModule(*_scheduler);
 	_modules.addRootModule(_serialization);
 	_modules.addRootModule(_storage);
+
+	/* Every process that serializes assets writes UTF-8 source urls, so the revision tag must always be registered. */
+	assets::registerAssetMigrations(_serialization.migrations());
 
 	/**/
 
