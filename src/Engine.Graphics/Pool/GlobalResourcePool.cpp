@@ -6,6 +6,7 @@
 #include "Engine.Graphics/Geometry/Vertex.hpp"
 
 import Engine.Asserts;
+import Engine.Logging;
 
 using namespace hg::engine::graphics::pool;
 using namespace hg;
@@ -38,15 +39,12 @@ void GlobalResourcePool::setup() {
 
 	/**/
 
-	assert(_vertexBuffers.empty());
 	_globalVertexBuffer._vkBufferUsage = vk::BufferUsageFlagBits::eVertexBuffer
 		| vk::BufferUsageFlagBits::eTransferSrc
 		| vk::BufferUsageFlagBits::eTransferDst;
 	_globalVertexBuffer.setup(preAllocatedVertexSize);
 
 	/**/
-
-	assert(_indexBuffers.empty());
 
 	_globalIndexBuffer._vkBufferUsage = vk::BufferUsageFlagBits::eIndexBuffer
 		| vk::BufferUsageFlagBits::eTransferSrc
@@ -61,28 +59,6 @@ void GlobalResourcePool::setup() {
 void GlobalResourcePool::destroy() {
 
 	withLock(registryLock, [&] { std::erase(registry, this); });
-
-	/**
-	 * Release unique pointers to virtual buffers for vertices
-	 */
-	for (auto& entry : _vertexBuffers) {
-		entry.reset();
-	}
-
-	/**
-	 * Release unique pointers to virtual buffers for indices
-	 */
-	for (auto& entry : _indexBuffers) {
-		entry.reset();
-	}
-
-	/**
-	 * Clear lists
-	 */
-	_indexBuffers.clear();
-	_vertexBuffers.clear();
-
-	/**/
 
 	_globalVertexBuffer.destroy();
 	_globalIndexBuffer.destroy();
@@ -102,103 +78,13 @@ uptr<engine::graphics::SparseBufferView> GlobalResourcePool::allocateIndexBuffer
 		return result;
 	}
 
-	::hg::breakpoint();
-
-	/**/
-
-	/**
-	 * Create sparse vulkan buffer
-	 */
-	vk::BufferCreateInfo ci {
-		vk::BufferCreateFlagBits::eSparseBinding | vk::BufferCreateFlagBits::eSparseResidency,
+	IM_CORE_ERRORF(
+		"The global index buffer pool is exhausted: requested {} bytes, {} bytes left in its tail",
 		allocation_.size,
-		vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eTransferDst,
-		vk::SharingMode::eExclusive,
-		0uL,
-		nullptr,
-		nullptr
-	};
+		_globalIndexBuffer.tailSpace()
+	);
 
-	auto buffer { _device->vkDevice().createBuffer(ci) };
-
-	/**
-	 * Store page meta data and allocate
-	 */
-
-	// Warning: The following memory management only works as long as the requested data size is less or equal to the memory requirements alignment
-	const auto req { _device->vkDevice().getBufferMemoryRequirements(buffer) };
-	const memory::MemoryLayout layout {
-		req.alignment,
-		MemoryProperty::eDeviceLocal,
-		req.memoryTypeBits
-	};
-
-	/**
-	 * Get suitable virtual memory instance
-	 */
-	auto memory {
-		make_uptr<VirtualMemory>(
-			_device->allocator(),
-			layout,
-			req.size
-		)
-	};
-
-	/**
-	 * Gather virtual buffer instance
-	 */
-	auto vb {
-		make_uptr<SparseBuffer>(
-			std::move(memory),
-			allocation_.size,
-			buffer,
-			ci.usage
-		)
-	};
-
-	/*
-	u64 offset { 0uLL };
-	s64 leftPageSize { static_cast<s64>(req.alignment) };
-	for (const auto pageSize : pageSizes_) {
-
-	    if ((leftPageSize -= pageSize) > 0) {
-	        continue;
-	    }
-
-	    // TBD:
-		::hg::breakpoint();
-	}
-	 */
-
-	const auto required {
-		(allocation_.size / req.alignment) +
-		((allocation_.size % req.alignment) ? 1uLL : 0uLL)
-	};
-
-	for (u64 page { 0uLL }; page < required; ++page) {
-		auto vp { vb->addPage(req.alignment, req.alignment * page) };
-
-		#ifdef _DEBUG
-		assert(vp->load());
-		#else
-		vp->load();
-		#endif
-	}
-
-	/**
-	 * Bind buffer and allocated memory
-	 */
-	vb->updateBindingData();
-	vb->enqueueBindingSync(_device->graphicsQueue());
-
-	/**
-	 * Store and return virtual buffer
-	 */
-	auto* ptr { vb.get() };
-	_indexBuffers.push_back(std::move(vb));
-
-	//return ptr->makeView(/*offset*/0uLL, /*size*/ptr->memory()->size());
-	return ptr->makeView(/*offset*/0uLL, /*size*/allocation_.size);
+	return nullptr;
 }
 
 uptr<engine::graphics::SparseBufferView> GlobalResourcePool::allocateVertexBuffer(
@@ -211,103 +97,13 @@ uptr<engine::graphics::SparseBufferView> GlobalResourcePool::allocateVertexBuffe
 		return result;
 	}
 
-	::hg::breakpoint();
-
-	/**/
-
-	/**
-	 * Create sparse vulkan buffer
-	 */
-	vk::BufferCreateInfo ci {
-		vk::BufferCreateFlagBits::eSparseBinding | vk::BufferCreateFlagBits::eSparseResidency,
+	IM_CORE_ERRORF(
+		"The global vertex buffer pool is exhausted: requested {} bytes, {} bytes left in its tail",
 		allocation_.size,
-		vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eTransferDst,
-		vk::SharingMode::eExclusive,
-		0uL,
-		nullptr,
-		nullptr
-	};
+		_globalVertexBuffer.tailSpace()
+	);
 
-	auto buffer { _device->vkDevice().createBuffer(ci) };
-
-	/**
-	 * Store page meta data and allocate
-	 */
-
-	// Warning: The following memory management only works as long as the requested data size is less or equal to the memory requirements alignment
-	const auto req { _device->vkDevice().getBufferMemoryRequirements(buffer) };
-	const memory::MemoryLayout layout {
-		req.alignment,
-		MemoryProperty::eDeviceLocal,
-		req.memoryTypeBits
-	};
-
-	/**
-	 * Get suitable virtual memory instance
-	 */
-	auto memory {
-		make_uptr<VirtualMemory>(
-			_device->allocator(),
-			layout,
-			req.size
-		)
-	};
-
-	/**
-	 * Gather virtual buffer instance
-	 */
-	auto vb {
-		make_uptr<SparseBuffer>(
-			std::move(memory),
-			allocation_.size,
-			buffer,
-			ci.usage
-		)
-	};
-
-	/*
-	u64 offset { 0uLL };
-	s64 leftPageSize { static_cast<s64>(req.alignment) };
-	for (const auto pageSize : pageSizes_) {
-
-	    if ((leftPageSize -= pageSize) > 0) {
-	        continue;
-	    }
-
-	    // TBD:
-		::hg::breakpoint();
-	}
-	 */
-
-	const auto required {
-		(allocation_.size / req.alignment) +
-		((allocation_.size % req.alignment) ? 1uLL : 0uLL)
-	};
-
-	for (u64 page { 0uLL }; page < required; ++page) {
-		auto vp { vb->addPage(req.alignment, req.alignment * page) };
-
-		#ifdef _DEBUG
-		assert(vp->load());
-		#else
-		vp->load();
-		#endif
-	}
-
-	/**
-	 * Bind buffer and allocated memory
-	 */
-	vb->updateBindingData();
-	vb->enqueueBindingSync(_device->graphicsQueue());
-
-	/**
-	 * Store and return virtual buffer
-	 */
-	auto* ptr { vb.get() };
-	_vertexBuffers.push_back(std::move(vb));
-
-	//return ptr->makeView(/*offset*/0uLL, /*size*/ptr->memory()->size());
-	return ptr->makeView(/*offset*/0uLL, /*size*/allocation_.size);
+	return nullptr;
 }
 
 uptr<engine::graphics::SparseTextureView> GlobalResourcePool::allocateSparseTexture(

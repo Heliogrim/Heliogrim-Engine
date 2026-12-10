@@ -3,7 +3,6 @@
 #include <Engine.Common/Sal.hpp>
 
 #include "__fwd.hpp"
-#include "../Buffer/SparseBuffer.hpp"
 #include "../Device/Device.hpp"
 #include "../Texture/SparseTexture.hpp"
 
@@ -58,14 +57,12 @@ namespace hg::engine::graphics::pool {
 		 * Vertex Buffer
 		 */
 		SparseRangePooled<void> _globalVertexBuffer;
-		Vector<uptr<SparseBuffer>> _vertexBuffers;
 
 	private:
 		/**
 		 * Index Buffer
 		 */
 		SparseRangePooled<void> _globalIndexBuffer;
-		Vector<uptr<SparseBuffer>> _indexBuffers;
 
 	private:
 		/**

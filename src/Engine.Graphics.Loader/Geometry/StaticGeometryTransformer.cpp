@@ -192,6 +192,18 @@ static smr<StaticGeometryResource> loadWithAssimp(
 		vertexBuffer = pool_->allocateVertexBuffer({ vertexSize });
 	}
 
+	if (indexBuffer == nullptr || vertexBuffer == nullptr) {
+		// The pool already logged the exhaustion; hand back the half that succeeded.
+		if (indexBuffer != nullptr) {
+			pool::GlobalResourcePool::releaseOwnedBuffer(std::move(indexBuffer));
+		}
+		if (vertexBuffer != nullptr) {
+			pool::GlobalResourcePool::releaseOwnedBuffer(std::move(vertexBuffer));
+		}
+
+		return {};
+	}
+
 	/**/
 
 	auto* const cmdQueue = pool_->device()->transferQueue();
