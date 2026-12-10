@@ -1,0 +1,123 @@
+module;
+
+#include <Engine.Common/__macro.hpp>
+
+export module Engine.Memory:Bump;
+
+import std;
+import Engine.Common;
+import Engine.Asserts;
+
+import :Arena;
+import :PagePool;
+
+export namespace hg::engine::memory {
+	class BumpCore {
+	public:
+		explicit BumpCore(ref<ArenaCore> arena_) noexcept :
+			_arena(std::addressof(arena_)),
+			_live(true) {
+			arena_.openBump();
+		}
+
+		BumpCore(ref<const BumpCore>) = delete;
+
+		BumpCore(mref<BumpCore> other_) noexcept :
+			_arena(std::exchange(other_._arena, nullptr)),
+			_pages(std::exchange(other_._pages, nullptr)),
+			_pageStart(std::exchange(other_._pageStart, 0uz)),
+			_cursor(std::exchange(other_._cursor, 0uz)),
+			_end(std::exchange(other_._end, 0uz)),
+			_usedTotal(std::exchange(other_._usedTotal, 0uLL)),
+			_live(std::exchange(other_._live, false)) {}
+
+		ref<BumpCore> operator=(ref<const BumpCore>) = delete;
+
+		ref<BumpCore> operator=(mref<BumpCore>) = delete;
+
+	private:
+		ptr<ArenaCore> _arena;
+		ptr<PageHeader> _pages = nullptr;
+		std::uintptr_t _pageStart = 0uz;
+		std::uintptr_t _cursor = 0uz;
+		std::uintptr_t _end = 0uz;
+		u64 _usedTotal = 0uLL;
+		bool _live = false;
+
+	public:
+		[[nodiscard]] FORCE_INLINE ptr<void> allocate(const std::size_t size_, const std::size_t align_) {
+			assertd(size_ > 0uz);
+			const auto p = (_cursor + align_ - 1uz) & ~(align_ - 1uz);
+			if (p + size_ <= _end) {
+				_cursor = p + size_;
+				return reinterpret_cast<ptr<void>>(p);
+			}
+			return refill(size_, align_);
+		}
+
+		[[nodiscard]] ptr<void> refill(const std::size_t size_, const std::size_t align_);
+
+		void release() noexcept;
+
+		[[nodiscard]] u64 usedBytes() const noexcept;
+
+	private:
+		void closePage() noexcept;
+	};
+
+	template <typename Domain_>
+	class Bump {
+	public:
+		using domain_type = Domain_;
+
+	public:
+		explicit Bump(ref<Arena<Domain_>> arena_) noexcept :
+			_core(arena_.core()) {}
+
+		Bump(ref<const Bump>) = delete;
+
+		Bump(mref<Bump> other_) noexcept :
+			_core(std::move(other_._core)) {}
+
+		ref<Bump> operator=(ref<const Bump>) = delete;
+
+		ref<Bump> operator=(mref<Bump>) = delete;
+
+		~Bump() noexcept {
+			release();
+		}
+
+	private:
+		BumpCore _core;
+		#if defined(_DEBUG) && not defined(NDEBUG)
+		std::atomic_flag _busy {};
+		#endif
+
+	public:
+		[[nodiscard]] FORCE_INLINE ptr<void> allocate(const std::size_t size_, const std::size_t align_) {
+			#if defined(_DEBUG) && not defined(NDEBUG)
+			struct Guard {
+				ref<std::atomic_flag> flag;
+
+				~Guard() {
+					flag.clear(std::memory_order_release);
+				}
+			};
+			// two fibers inside one bump at once
+			assertd(not _busy.test_and_set(std::memory_order_acquire));
+			const Guard guard { _busy };
+			#endif
+			return _core.allocate(size_, align_);
+		}
+
+		void deallocate(ptr<void>, std::size_t, std::size_t) noexcept {}
+
+		void release() noexcept {
+			_core.release();
+		}
+
+		[[nodiscard]] u64 usedBytes() const noexcept {
+			return _core.usedBytes();
+		}
+	};
+}

@@ -1,0 +1,110 @@
+module;
+
+export module Engine.Memory:Arena;
+
+import std;
+import Engine.Common;
+import Engine.Asserts;
+
+import :PagePool;
+import :Tag;
+
+export namespace hg::engine::memory {
+	class ArenaCore {
+	public:
+		explicit ArenaCore(ref<PagePool> pool_) noexcept;
+
+		ArenaCore(ref<const ArenaCore>) = delete;
+
+		ArenaCore(mref<ArenaCore>) = delete;
+
+		ref<ArenaCore> operator=(ref<const ArenaCore>) = delete;
+
+		ref<ArenaCore> operator=(mref<ArenaCore>) = delete;
+
+		~ArenaCore() noexcept;
+
+	private:
+		ref<PagePool> _pool;
+		concurrent::SpinMutex _mtx;
+		ptr<PageHeader> _cache = nullptr;
+		ptr<PageHeader> _shared = nullptr;
+		ptr<PageHeader> _large = nullptr;
+		u64 _outstanding = 0uLL;
+		std::atomic<u64> _bumps { 0uLL };
+		std::uintptr_t _cursor = 0uz;
+		std::uintptr_t _end = 0uz;
+
+	public:
+		[[nodiscard]] ptr<PageHeader> takePage();
+
+		void returnPages(ptr<PageHeader> first_) noexcept;
+
+		[[nodiscard]] ptr<PageHeader> takeLarge(const u64 bytes_);
+
+		void reset() noexcept;
+
+		void openBump() noexcept;
+
+		void closeBump() noexcept;
+
+		[[nodiscard]] ptr<void> allocate(const std::size_t size_, const std::size_t align_);
+
+		[[nodiscard]] Tag tag() const noexcept;
+	};
+
+	template <typename Domain_>
+	class Arena {
+	public:
+		using domain_type = Domain_;
+
+		static_assert(std::same_as<std::remove_cv_t<decltype(Domain_::tag)>, Tag>);
+
+	public:
+		explicit Arena(ref<PagePool> pool_) noexcept :
+			_core(pool_) {
+			assertd(pool_.tag() == Domain_::tag);
+		}
+
+		Arena(ref<const Arena>) = delete;
+
+		ref<Arena> operator=(ref<const Arena>) = delete;
+
+		~Arena() noexcept {
+			reset();
+		}
+
+	private:
+		ArenaCore _core;
+
+	public:
+		[[nodiscard]] ref<ArenaCore> core() noexcept {
+			return _core;
+		}
+
+		[[nodiscard]] ptr<PageHeader> takePage() {
+			return _core.takePage();
+		}
+
+		void returnPages(ptr<PageHeader> first_) noexcept {
+			_core.returnPages(first_);
+		}
+
+		[[nodiscard]] ptr<PageHeader> takeLarge(const u64 bytes_) {
+			return _core.takeLarge(bytes_);
+		}
+
+		void reset() noexcept {
+			_core.reset();
+		}
+
+		/**
+		 * Locks per call; not for hot paths (use a Bump).
+		 */
+		[[nodiscard]] ptr<void> allocate(const std::size_t size_, const std::size_t align_) {
+			return _core.allocate(size_, align_);
+		}
+
+		void deallocate(ptr<void>, std::size_t, std::size_t) noexcept {}
+	};
+}

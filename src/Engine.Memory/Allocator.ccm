@@ -1,0 +1,64 @@
+module;
+export module Engine.Memory:Allocator;
+
+import std;
+import Engine.Common;
+
+export namespace hg::engine::memory {
+	template <typename T>
+	concept Allocator = requires(T& a, std::size_t s, std::size_t al, ptr<void> m) {
+		{ a.allocate(s, al) } -> std::same_as<ptr<void>>;
+		{ a.deallocate(m, s, al) } noexcept;
+	};
+
+	template <typename Value_, Allocator Source_>
+	class Alloc {
+	public:
+		using value_type = Value_;
+		using is_always_equal = std::false_type;
+		using propagate_on_container_copy_assignment = std::false_type;
+		using propagate_on_container_move_assignment = std::true_type;
+		using propagate_on_container_swap = std::true_type;
+
+	private:
+		template <typename, Allocator>
+		friend class Alloc;
+
+	public:
+		explicit Alloc(ptr<Source_> source_) noexcept :
+			_source(source_) {}
+
+		template <typename Other_>
+		Alloc(ref<const Alloc<Other_, Source_>> other_) noexcept :// NOLINT(*-explicit-constructor)
+			_source(other_._source) {}
+
+	private:
+		ptr<Source_> _source;
+
+	public:
+		[[nodiscard]] ptr<Value_> allocate(const std::size_t n_) {
+			return static_cast<ptr<Value_>>(_source->allocate(n_ * sizeof(Value_), alignof(Value_)));
+		}
+
+		void deallocate(ptr<Value_> p_, const std::size_t n_) noexcept {
+			_source->deallocate(static_cast<ptr<void>>(p_), n_ * sizeof(Value_), alignof(Value_));
+		}
+
+		[[nodiscard]] Alloc select_on_container_copy_construction() const {
+			return *this;
+		}
+
+		template <typename Other_>
+		[[nodiscard]] bool operator==(ref<const Alloc<Other_, Source_>> other_) const noexcept {
+			return _source == other_._source;
+		}
+	};
+
+	template <typename Value_, Allocator Source_>
+	[[nodiscard]] Alloc<Value_, Source_> alloc(ref<Source_> source_) noexcept {
+		return Alloc<Value_, Source_> { std::addressof(source_) };
+	}
+
+	template <typename Value_, Allocator Source_>
+	using ArenaVector = Vector<Value_, Alloc<Value_, Source_>>;
+}
