@@ -48,6 +48,8 @@ namespace hg::engine::reflow {
 			wptr<Widget> anchorWidget;
 			bool anchored;
 			bool placed;
+			// Active modal the opening event was routed inside, 0 if none.
+			u64 modal;
 			FocusSnapshot snapshot;
 			std::function<void()> onClosed;
 		};
@@ -60,6 +62,7 @@ namespace hg::engine::reflow {
 			bool placed;
 			FocusSnapshot snapshot;
 			std::function<void()> onClosed;
+			std::function<void()> onActivated;
 		};
 
 	public:
@@ -152,7 +155,12 @@ namespace hg::engine::reflow {
 		 * Opens the content in a dialog scope centred on the window, moves the focus into it and raises the window.
 		 * While a modal is active the request waits in order, unless it comes from an event routed inside the active modal.
 		 */
-		[[nodiscard]] ModalHandle openModal(ref<const sptr<Window>> window_, sptr<Widget> content_, std::function<void()> onClosed_);
+		[[nodiscard]] ModalHandle openModal(
+			ref<const sptr<Window>> window_,
+			sptr<Widget> content_,
+			std::function<void()> onClosed_,
+			std::function<void()> onActivated_ = {}
+		);
 
 		/**
 		 * Closes the modal after the ones nested above it, restores the focus from before it opened and opens the next queued one.
@@ -225,6 +233,9 @@ namespace hg::engine::reflow {
 		[[nodiscard]] bool blocked(ref<const sptr<Window>> window_) const;
 
 		[[nodiscard]] sptr<Window> mainWindow() const;
+
+		// Whether the event being routed targets the active modal, directly or through a popup recorded inside it.
+		[[nodiscard]] bool routedInsideActiveModal() const;
 
 		void activateModal(mref<Modal> modal_);
 	};

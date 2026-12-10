@@ -392,4 +392,171 @@ namespace ReflowModule {
 		EXPECT_FALSE(router.activeModal().has_value());
 		EXPECT_TRUE(router.hasOpenPopup(window.get()));
 	}
+
+	TEST_F(ModalFixture, OnActivatedRunsForQueuedModal) {
+		const auto first = router.openModal(window, modalLeaf("m1", &log), []() {});
+		const auto m2 = modalLeaf("m2", &log);
+		auto activated = 0;
+		auto focusedOnActivation = false;
+		const auto second = router.openModal(
+			window,
+			m2,
+			[]() {},
+			[&]() {
+				++activated;
+				focusedOnActivation = window->getFocusTarget() == m2;
+			}
+		);
+		EXPECT_EQ(activated, 0);
+
+		router.closeModal(first);
+		EXPECT_EQ(activated, 1);
+		EXPECT_TRUE(focusedOnActivation);
+
+		router.closeModal(second);
+		EXPECT_EQ(activated, 1);
+	}
+
+	TEST_F(ModalFixture, ModalFromMenuRestoresFocusToMenuOpener) {
+		c->focusable = true;
+		mouse(5, 5, true);
+		mouse(5, 5, false);
+		ASSERT_EQ(window->getFocusTarget(), c);
+
+		const auto p = modalLeaf("p", &log);
+		const auto& layout = c->getLayoutState();
+		const auto popup = router.openPopup(
+			window,
+			p,
+			PopupAnchor { .offset = layout.layoutOffset, .size = layout.layoutSize, .side = PopupSide::eBelow, .align = PopupAlign::eStart },
+			c,
+			None,
+			[]() {}
+		);
+		settle();
+
+		ModalHandle opened {};
+		p->downHook = [&]() {
+			opened = router.openModal(window, modalLeaf("m", &log), []() {});
+			router.closePopup(popup);
+		};
+		mouse(10, 30, true);
+		mouse(10, 30, false);
+
+		ASSERT_NE(opened.id, 0uLL);
+		ASSERT_TRUE(router.activeModal().has_value());
+		EXPECT_EQ(router.activeModal()->id, opened.id);
+
+		router.closeModal(opened);
+		EXPECT_EQ(window->getFocusTarget(), c);
+	}
+
+	TEST_F(ModalFixture, ModalFromPopupInsideModalNests) {
+		const auto m = modalLeaf("m", &log);
+		const auto p = modalLeaf("p", &log);
+		const auto outer = router.openModal(window, m, []() {});
+		settle();
+
+		PopupHandle popup {};
+		m->downHook = [&]() {
+			popup = router.openPopup(
+				window,
+				p,
+				PopupAnchor { .offset = math::vec2 { 10.F, 10.F }, .size = math::vec2 { 0.F }, .side = PopupSide::eBelow, .align = PopupAlign::eStart },
+				wptr<Widget> {},
+				None,
+				[]() {}
+			);
+		};
+		mouse(150, 110, true);
+		mouse(150, 110, false);
+		ASSERT_NE(popup.id, 0uLL);
+		settle();
+
+		ModalHandle nested {};
+		p->downHook = [&]() { nested = router.openModal(window, modalLeaf("inner", &log), []() {}); };
+		mouse(20, 20, true);
+		mouse(20, 20, false);
+
+		ASSERT_NE(nested.id, 0uLL);
+		ASSERT_TRUE(router.activeModal().has_value());
+		EXPECT_EQ(router.activeModal()->id, nested.id);
+
+		router.closeModal(nested);
+		router.closePopup(popup);
+		router.closeModal(outer);
+	}
+
+	TEST_F(ModalFixture, PopupFromModalIsClickable) {
+		const auto m = modalLeaf("m", &log);
+		const auto p = modalLeaf("p", &log);
+		const auto outer = router.openModal(window, m, []() {});
+		settle();
+
+		PopupHandle popup {};
+		m->downHook = [&]() {
+			popup = router.openPopup(
+				window,
+				p,
+				PopupAnchor { .offset = math::vec2 { 10.F, 10.F }, .size = math::vec2 { 0.F }, .side = PopupSide::eBelow, .align = PopupAlign::eStart },
+				wptr<Widget> {},
+				None,
+				[]() {}
+			);
+		};
+		mouse(150, 110, true);
+		mouse(150, 110, false);
+		ASSERT_NE(popup.id, 0uLL);
+		settle();
+
+		mouse(20, 20, true);
+		mouse(20, 20, false);
+		EXPECT_EQ(filtered("down:"), Vector<string> { "down:p" });
+
+		router.closePopup(popup);
+		router.closeModal(outer);
+	}
+
+	TEST_F(ModalFixture, PopupFromToastUnderModalDoesNotNest) {
+		const auto outer = router.openModal(window, modalLeaf("m", &log), []() {});
+
+		const auto n = modalLeaf("n", &log);
+		const auto host = make_sptr<Host>(n, math::vec2 { 0.F }, window->getClientSize());
+		discard = window->requestLayer(LayerBand::eNotification, host);
+		n->setParent(host);
+		host->markAsPending(true, true);
+		settle();
+
+		const auto p = modalLeaf("p", &log);
+		PopupHandle popup {};
+		n->downHook = [&]() {
+			const auto& layout = n->getLayoutState();
+			popup = router.openPopup(
+				window,
+				p,
+				PopupAnchor { .offset = layout.layoutOffset, .size = layout.layoutSize, .side = PopupSide::eBelow, .align = PopupAlign::eStart },
+				n,
+				None,
+				[]() {}
+			);
+		};
+		mouse(5, 5, true);
+		mouse(5, 5, false);
+		ASSERT_NE(popup.id, 0uLL);
+		settle();
+
+		ModalHandle other {};
+		p->downHook = [&]() { other = router.openModal(window, modalLeaf("other", &log), []() {}); };
+		mouse(10, 50, true);
+		mouse(10, 50, false);
+
+		ASSERT_NE(other.id, 0uLL);
+		ASSERT_TRUE(router.activeModal().has_value());
+		EXPECT_EQ(router.activeModal()->id, outer.id);
+
+		router.closePopup(popup);
+		window->dropLayer(host.get());
+		router.closeModal(outer);
+		router.closeModal(other);
+	}
 }
