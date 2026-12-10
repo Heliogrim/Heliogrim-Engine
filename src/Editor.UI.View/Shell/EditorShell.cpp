@@ -3,6 +3,7 @@
 import std;
 import Engine.Common;
 import Engine.Reflow;
+import Engine.Platform;
 import Engine.Reflow.Uikit;
 
 using namespace hg;
@@ -16,6 +17,9 @@ namespace {
 	[[nodiscard]] bool isDocument(cref<PanelRegistry> registry_, cref<PanelId> id_);
 
 	[[nodiscard]] sptr<Widget> makePlaceholder(cref<PanelId> id_);
+
+	void applyPlacement(ref<engine::platform::NativeWindow> native_, ref<const WindowRecord> record_);
+
 }
 
 /**/
@@ -124,6 +128,8 @@ void EditorShell::mount(ref<const sptr<Window>> window_) {
 		if (auto* entry = mounted(id); entry != nullptr) { changed(*entry); }
 	};
 
+	attachGeometry(*window_);
+
 	if (_ticker == 0uLL) {
 		// 0 after the queue was cleared: no ticker, no debounce, saveNow still works.
 		_ticker = _queue.addTicker([this]() { tick(std::chrono::steady_clock::now()); });
@@ -131,6 +137,9 @@ void EditorShell::mount(ref<const sptr<Window>> window_) {
 }
 
 void EditorShell::unmount() {
+
+	// Idempotent: the destructor runs it again after an explicit unmount.
+	detachGeometry();
 
 	if (_ticker != 0uLL) {
 		_queue.removeTicker(_ticker);
@@ -335,6 +344,7 @@ void EditorShell::resetLayout() {
 }
 
 void EditorShell::tick(std::chrono::steady_clock::time_point now_) {
+	drainGeometry(true);
 	if (_dirty) {
 		_dirty = false;
 		_deadline = now_ + std::chrono::seconds { 1 };
@@ -346,7 +356,10 @@ void EditorShell::tick(std::chrono::steady_clock::time_point now_) {
 	}
 }
 
-void EditorShell::saveNow() { capture(); }
+void EditorShell::saveNow() {
+	drainGeometry(false);
+	capture();
+}
 
 void EditorShell::capture() {
 	if (not _hasProject || _windows.empty()) { return; }
@@ -408,6 +421,86 @@ void editor::ui::unmountShellUi(ref<EditorShell> shell_, ref<NotificationHost> h
 	shell_.unmount();
 }
 
+void EditorShell::attachGeometry(ref<Window> window_) {
+	// Headless (no native window or no platform): nothing to record or restore.
+	auto native = window_.nativeWindow();
+	auto plat = engine::Platform::get();
+	if (native == nullptr || not plat.has_value()) { return; }
+
+	const auto stored = std::ranges::find_if(_layout.geometry, [](const auto& r_) { return r_.id == mainWindowId; });
+	if (stored != _layout.geometry.end()) { applyPlacement(*native, *stored); }
+
+	_geometryListener = native->geometryEmitter().on([this](ref<const engine::platform::PlatformWindowGeometryEvent> event_) {
+		auto lock = concurrent::SpinLock { _geometryMtx };
+		_geometryPending = GeometryUpdate { .offset = event_.offset, .size = event_.size, .maximized = event_.maximized };
+	});
+	_displayListener = plat.value().displayChangeEmitter().on([this](ref<const engine::platform::PlatformDisplayChangeEvent>) {
+		_displaysChanged.store(true);
+	});
+}
+
+void EditorShell::detachGeometry() {
+	drainGeometry(false);
+	// The NativeWindow is owned by the surface; WindowManager nulls it on the Window and destroys it (emitter included), so no stale handle is kept.
+	if (_geometryListener != 0uLL) {
+		const auto* main = mounted(mainWindowId);
+		const auto window = main != nullptr ? main->window.lock() : nullptr;
+		if (window != nullptr && window->nativeWindow() != nullptr) {
+			window->nativeWindow()->geometryEmitter().remove(_geometryListener);
+		}
+		_geometryListener = 0uLL;
+	}
+	if (_displayListener != 0uLL) {
+		if (auto plat = engine::Platform::get(); plat.has_value()) {
+			plat.value().displayChangeEmitter().remove(_displayListener);
+		}
+		_displayListener = 0uLL;
+	}
+	_geometryPending = None;
+	_displaysChanged.store(false);
+}
+
+void EditorShell::drainGeometry(const bool apply_) {
+	if (_geometryListener == 0uLL) { return; }
+
+	auto event = Opt<GeometryUpdate> { None };
+	{
+		auto lock = concurrent::SpinLock { _geometryMtx };
+		event = ::hg::move(_geometryPending);
+		_geometryPending = None;
+	}
+	const auto displaysChanged = _displaysChanged.exchange(false);
+	if (not event.has_value() && not displaysChanged) { return; }
+
+	const auto* main = mounted(mainWindowId);
+	const auto window = main != nullptr ? main->window.lock() : nullptr;
+	if (window == nullptr || window->nativeWindow() == nullptr) { return; }
+	auto native = window->nativeWindow();
+
+	const auto displays = engine::Platform::get().has_value() ? engine::Platform::get().value().displays() :
+		Vector<engine::platform::DisplayInfo> {};
+	const auto span = std::span<const engine::platform::DisplayInfo> { displays };
+
+	auto stored = std::ranges::find_if(_layout.geometry, [](const auto& r_) { return r_.id == mainWindowId; });
+	if (stored == _layout.geometry.end()) {
+		// Seed from the live window (monitor included); a maximised first drain leaves the normal rect 0x0, which is never restored.
+		_layout.geometry.push_back(WindowRecord { .id = String { mainWindowId } });
+		stored = std::prev(_layout.geometry.end());
+		mergeGeometry(
+			*stored,
+			GeometryUpdate { .offset = native->offset(), .size = native->size(), .maximized = native->maximized() },
+			span
+		);
+	}
+
+	auto rerun = displaysChanged;
+	if (event.has_value()) {
+		rerun = mergeGeometry(*stored, event.value(), span) || rerun;
+		_dirty = true;
+	}
+	if (apply_ && rerun) { applyPlacement(*native, *stored); }
+}
+
 ptr<EditorShell::Mounted> EditorShell::mounted(StringView windowId_) {
 	const auto it = std::ranges::find_if(_windows, [&](const auto& w_) { return w_.id == windowId_; });
 	return it == _windows.end() ? nullptr : std::addressof(*it);
@@ -437,5 +530,17 @@ namespace {
 		text->setText(string { "Unknown panel " } + string { id_.kind });
 		root->addChild(::hg::move(text));
 		return root;
+	}
+
+	void applyPlacement(ref<engine::platform::NativeWindow> native_, ref<const WindowRecord> record_) {
+		auto plat = engine::Platform::get();
+		if (not plat.has_value()) { return; }
+
+		const auto displays = plat.value().displays();
+		const auto placed = restorePlacement(record_, std::span<const engine::platform::DisplayInfo> { displays });
+		if (not placed.apply) { return; }
+		native_.setSize(placed.size);
+		native_.setOffset(placed.offset);
+		if (placed.maximized != native_.maximized()) { native_.setMaximized(placed.maximized); }
 	}
 }

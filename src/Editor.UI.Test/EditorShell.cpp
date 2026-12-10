@@ -819,4 +819,12 @@ namespace EditorShellModule {
 		runtime->shutdown();
 		runtime->exit();
 	}
+
+	TEST_F(EditorShell, NoNativeWindowSkipsGeometry) {
+		ASSERT_EQ(window->nativeWindow(), nullptr);
+		start("a");
+		shell->switchProject("b");
+		shell->saveNow();
+		EXPECT_TRUE(shell->layout().geometry.empty());
+	}
 }

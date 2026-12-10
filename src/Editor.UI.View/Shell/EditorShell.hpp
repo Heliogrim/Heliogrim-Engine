@@ -3,6 +3,7 @@
 #include "PanelRegistry.hpp"
 #include "ShellLayoutFile.hpp"
 #include "StatusFooter.hpp"
+#include "WindowRestore.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import std;
@@ -66,6 +67,13 @@ namespace hg::editor::ui {
 		bool _writeFailed = false;
 		Opt<std::chrono::steady_clock::time_point> _deadline = None;
 
+		/** Written by the listeners (Input tick stage, a scheduler worker), drained by tick: the listeners stay cheap. */
+		concurrent::SpinMutex _geometryMtx;
+		Opt<GeometryUpdate> _geometryPending = None;
+		std::atomic_bool _displaysChanged = false;
+		u64 _geometryListener = 0uLL;
+		u64 _displayListener = 0uLL;
+
 	public:
 		/** Called before mount; unset: the content is set as is. */
 		void setRootWrap(std::function<sptr<engine::reflow::Widget>(mref<sptr<engine::reflow::Widget>>)> wrap_);
@@ -109,6 +117,12 @@ namespace hg::editor::ui {
 		void capture();
 
 		[[nodiscard]] Opt<u64> placementFor(StringView kind_) const;
+
+		void attachGeometry(ref<engine::reflow::Window> window_);
+
+		void detachGeometry();
+
+		void drainGeometry(const bool apply_);
 	};
 
 	/** Saves, then unmounts host and shell: the one orderly path before the shell objects are destroyed. */
