@@ -142,6 +142,8 @@ void WinPlatform::setup() {
 
 	/**/
 
+	refreshDisplays();
+
 	setupThread();
 }
 
@@ -194,15 +196,17 @@ hg::Future<bool> WinPlatform::destroyNativeWindow(
 	mref<uptr<NativeWindow>> window_
 ) {
 	return _platformThread.post(
-		[this, window = std::move(window_)]() {
+		[this, window = sptr<NativeWindow> { std::move(window_) }]() {
 
-			/**/
-			Input::get()->releaseWindow(window.get());
-			_windows.erase(std::remove(_windows.begin(), _windows.end(), window.get()));
-			/**/
-
-			const auto sdlWnd { static_cast<ptr<Win32Window>>(window.get())->sdl() };
-			SDL_DestroyWindow(sdlWnd);
+			// Input may still emit this window: it then keeps it alive and re-runs this on the platform thread once the emit is over (and re-drops its events).
+			const auto attempt = [this](this const auto self_, const sptr<NativeWindow> wnd_) -> void {
+				if (Input::get()->releaseWindow(wnd_.get(), [this, self_, wnd_]() { _platformThread.postDetached([self_, wnd_]() { self_(wnd_); }); })) {
+					return;
+				}
+				_windows.erase(std::remove(_windows.begin(), _windows.end(), wnd_.get()));
+				SDL_DestroyWindow(static_cast<ptr<Win32Window>>(wnd_.get())->sdl());
+			};
+			attempt(window);
 
 			return true;
 		}
@@ -220,6 +224,12 @@ bool WinPlatform::eventWatch(ptr<void> self_, ptr<SDL_Event> event_) {
 	switch (event_->type) {
 		case SDL_EVENT_QUIT:
 		case SDL_EVENT_WINDOW_RESIZED:
+		case SDL_EVENT_WINDOW_MOVED:
+		case SDL_EVENT_WINDOW_MAXIMIZED:
+		case SDL_EVENT_WINDOW_RESTORED:
+		case SDL_EVENT_DISPLAY_ADDED:
+		case SDL_EVENT_DISPLAY_REMOVED:
+		case SDL_EVENT_DISPLAY_MOVED:
 		case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
 		case SDL_EVENT_KEY_UP:
 		case SDL_EVENT_KEY_DOWN:
@@ -270,6 +280,58 @@ void WinPlatform::translateEvent(ref<const SDL_Event> event_) {
 				PlatformResizeEvent::typeId,
 				make_uptr<PlatformResizeEvent>(*iter, math::ivec2 { event_.window.data1, event_.window.data2 })
 			);
+
+			auto* const wnd = static_cast<ptr<Win32Window>>(*iter);
+			wnd->refreshMaximized();
+
+			auto offset = math::ivec2 {};
+			auto size = math::ivec2 {};
+			SDL_GetWindowPosition(targetWnd, &offset.x, &offset.y);
+			SDL_GetWindowSize(targetWnd, &size.x, &size.y);
+
+			Input::get()->bufferEvent(
+				PlatformWindowGeometryEvent::typeId,
+				make_uptr<PlatformWindowGeometryEvent>(wnd, offset, size, wnd->maximized())
+			);
+			break;
+		}
+		case SDL_EventType::SDL_EVENT_WINDOW_MOVED:
+		case SDL_EventType::SDL_EVENT_WINDOW_MAXIMIZED:
+		case SDL_EventType::SDL_EVENT_WINDOW_RESTORED: {
+			auto* targetWnd = SDL_GetWindowFromID(event_.window.windowID);
+			const auto iter {
+				std::find_if(
+					_windows.begin(),
+					_windows.end(),
+					[targetWnd](const auto& entry_) {
+						return static_cast<ptr<Win32Window>>(entry_)->sdl() == targetWnd;
+					}
+				)
+			};
+
+			if (iter == _windows.end()) {
+				break;
+			}
+
+			auto* const wnd = static_cast<ptr<Win32Window>>(*iter);
+			wnd->refreshMaximized();
+
+			auto offset = math::ivec2 {};
+			auto size = math::ivec2 {};
+			SDL_GetWindowPosition(targetWnd, &offset.x, &offset.y);
+			SDL_GetWindowSize(targetWnd, &size.x, &size.y);
+
+			Input::get()->bufferEvent(
+				PlatformWindowGeometryEvent::typeId,
+				make_uptr<PlatformWindowGeometryEvent>(wnd, offset, size, wnd->maximized())
+			);
+			break;
+		}
+		case SDL_EventType::SDL_EVENT_DISPLAY_ADDED:
+		case SDL_EventType::SDL_EVENT_DISPLAY_REMOVED:
+		case SDL_EventType::SDL_EVENT_DISPLAY_MOVED: {
+			refreshDisplays();
+			Input::get()->bufferEvent(PlatformDisplayChangeEvent::typeId, make_uptr<PlatformDisplayChangeEvent>());
 			break;
 		}
 		case SDL_EventType::SDL_EVENT_WINDOW_CLOSE_REQUESTED: {
@@ -395,4 +457,47 @@ namespace {
 
 		PostMessageW(capture, WM_MOUSEMOVE, keys, MAKELPARAM(point.x, point.y));
 	}
+}
+
+void WinPlatform::refreshDisplays() {
+	auto result = Vector<DisplayInfo> {};
+
+	auto count = 0;
+	auto* const ids = SDL_GetDisplays(&count);
+	if (ids == nullptr) {
+		return;
+	}
+
+	const auto primary = SDL_GetPrimaryDisplay();
+	for (auto idx = 0; idx < count; ++idx) {
+		const auto id = ids[idx];
+		auto bounds = SDL_Rect {};
+		auto usable = SDL_Rect {};
+		if (not SDL_GetDisplayBounds(id, &bounds) || not SDL_GetDisplayUsableBounds(id, &usable)) {
+			continue;
+		}
+
+		const auto* const name = SDL_GetDisplayName(id);
+		result.push_back(
+			DisplayInfo {
+				.name = String { name != nullptr ? name : "" },
+				.offset = math::ivec2 { bounds.x, bounds.y },
+				.size = math::ivec2 { bounds.w, bounds.h },
+				.workOffset = math::ivec2 { usable.x, usable.y },
+				.workSize = math::ivec2 { usable.w, usable.h },
+				.scale = SDL_GetDisplayContentScale(id),
+				.primary = id == primary
+			}
+		);
+	}
+
+	SDL_free(ids);
+
+	auto guard = concurrent::SpinLock { _displaysLock };
+	_displays = std::move(result);
+}
+
+Vector<DisplayInfo> WinPlatform::displays() const {
+	auto guard = concurrent::SpinLock { _displaysLock };
+	return _displays;
 }

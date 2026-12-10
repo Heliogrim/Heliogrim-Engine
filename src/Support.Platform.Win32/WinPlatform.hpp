@@ -45,9 +45,18 @@ namespace hg::engine {
 			mref<uptr<platform::NativeWindow>> window_
 		) override;
 
+		// Returns the snapshot rebuilt on the platform thread; never touches SDL itself.
+		[[nodiscard]] Vector<platform::DisplayInfo> displays() const override;
+
+	private:
+		mutable concurrent::SpinMutex _displaysLock;
+		Vector<platform::DisplayInfo> _displays;
+
 	private:
 		static bool eventWatch(ptr<void> self_, ptr<SDL_Event> event_);
 
 		void translateEvent(ref<const SDL_Event> event_);
+
+		void refreshDisplays();
 	};
 }

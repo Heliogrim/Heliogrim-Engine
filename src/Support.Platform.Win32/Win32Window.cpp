@@ -3,6 +3,9 @@
 #include <Engine.Common/SDL3.hpp>
 #include <Engine.Common/stdafx.h>
 
+import Engine.Async;
+import Engine.Core;
+
 using namespace hg::engine::platform;
 using namespace hg;
 
@@ -46,14 +49,41 @@ math::ivec2 Win32Window::size() const noexcept {
 	return tmp;
 }
 
-void Win32Window::setOffset(const math::ivec2 offset_) {
-	SDL_SetWindowPosition(_sdlWnd, offset_.x, offset_.y);
-	_offset = offset_;
+void Win32Window::setOffset(ref<const math::ivec2> offset_) {
+	hg::engine::Platform::get()->platformThread().postDetached(
+		[this, offset_]() {
+			SDL_SetWindowPosition(_sdlWnd, offset_.x, offset_.y);
+		}
+	);
 }
 
-void Win32Window::setSize(const math::ivec2 size_) {
-	SDL_SetWindowSize(_sdlWnd, size_.x, size_.y);
-	_size = size_;
+void Win32Window::setSize(ref<const math::ivec2> size_) {
+	hg::engine::Platform::get()->platformThread().postDetached(
+		[this, size_]() {
+			SDL_SetWindowSize(_sdlWnd, size_.x, size_.y);
+		}
+	);
+}
+
+void Win32Window::setMaximized(const bool maximized_) {
+	hg::engine::Platform::get()->platformThread().postDetached(
+		[this, maximized_]() {
+			if (maximized_) {
+				SDL_MaximizeWindow(_sdlWnd);
+
+			} else {
+				SDL_RestoreWindow(_sdlWnd);
+			}
+		}
+	);
+}
+
+bool Win32Window::maximized() const noexcept {
+	return _maximized.load(std::memory_order::relaxed);
+}
+
+void Win32Window::refreshMaximized() noexcept {
+	_maximized.store((SDL_GetWindowFlags(_sdlWnd) & SDL_WINDOW_MAXIMIZED) != 0, std::memory_order::relaxed);
 }
 
 string_view Win32Window::title() const noexcept {

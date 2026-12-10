@@ -4,6 +4,7 @@
 
 #include "NativeWindowFlags.hpp"
 #include "Event/PlatformResizeEvent.hpp"
+#include "Event/PlatformWindowGeometryEvent.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -33,6 +34,15 @@ namespace hg::engine::platform {
 
 		[[nodiscard]] virtual math::ivec2 size() const noexcept = 0;
 
+		// Asynchronous: record geometry from geometryEmitter() events, never read offset() right after a set.
+		virtual void setOffset(ref<const math::ivec2> offset_) = 0;
+
+		virtual void setSize(ref<const math::ivec2> size_) = 0;
+
+		virtual void setMaximized(const bool maximized_) = 0;
+
+		[[nodiscard]] virtual bool maximized() const noexcept = 0;
+
 	public:
 		[[nodiscard]] virtual string_view title() const noexcept = 0;
 
@@ -43,6 +53,14 @@ namespace hg::engine::platform {
 		 * Brings the window to the front and gives it the input focus.
 		 */
 		virtual void raise() = 0;
+
+	private:
+		StatelessEventEmitter<PlatformWindowGeometryEvent> _geometryEmitter;
+
+	public:
+		[[nodiscard]] ref<const decltype(_geometryEmitter)> geometryEmitter() const noexcept;
+
+		[[nodiscard]] ref<decltype(_geometryEmitter)> geometryEmitter() noexcept;
 
 	private:
 		StatelessEventEmitter<PlatformResizeEvent> _resizeEmitter;

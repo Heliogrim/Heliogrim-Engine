@@ -2,6 +2,9 @@
 
 #include <Engine.Common/__macro.hpp>
 
+#include "Display.hpp"
+#include "Event/PlatformDisplayChangeEvent.hpp"
+
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Async;
 import Engine.Common;
@@ -67,5 +70,16 @@ namespace hg::engine {
 		[[nodiscard]] virtual ::hg::Future<bool> destroyNativeWindow(
 			mref<uptr<platform::NativeWindow>> window_
 		) = 0;
+
+	public:
+		[[nodiscard]] virtual Vector<platform::DisplayInfo> displays() const = 0;
+
+	private:
+		StatelessEventEmitter<platform::PlatformDisplayChangeEvent> _displayChangeEmitter;
+
+	public:
+		[[nodiscard]] ref<const decltype(_displayChangeEmitter)> displayChangeEmitter() const noexcept;
+
+		[[nodiscard]] ref<decltype(_displayChangeEmitter)> displayChangeEmitter() noexcept;
 	};
 }
