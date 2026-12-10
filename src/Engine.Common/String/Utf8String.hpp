@@ -11,6 +11,9 @@ namespace hg {
 	/** `None` unless the bytes are valid UTF-8. */
 	[[nodiscard]] extern Opt<Utf8String> fromByteString(const StringView bytes_);
 
+	/** Total windows-1252 decode (WHATWG table; undefined 0x81/0x8D/0x8F/0x90/0x9D map to the C1 code point). */
+	[[nodiscard]] extern Utf8String fromCp1252(const StringView bytes_);
+
 	/** UTF-8 with generic separators; `None` on lone surrogates or non-UTF-8 bytes. */
 	[[nodiscard]] extern Opt<Utf8String> toUtf8(ref<const std::filesystem::path> path_);
 

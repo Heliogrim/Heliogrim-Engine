@@ -136,12 +136,6 @@ using namespace hg::engine::resource;
 [[nodiscard]] static Opt<Vector<Arci<engine::assets::Asset>>> autoImportStaticGeometry(
 	_In_ mref<engine::res::FileTypeId> fileTypeId_, _In_ cref<engine::storage::FileUrl> fileUrl_, _In_ mref<engine::res::ImportDestination> importDestination_);
 
-[[nodiscard]] static Result<Arci<engine::storage::system::PackageStorage>, engine::diag::Diagnostics> autoStoreAssets(
-	_In_ cref<engine::storage::FileUrl> baseFileUrl_,
-	_In_ ref<const Vector<Arci<engine::assets::Asset>>> assets_,
-	_Inout_ ref<engine::diag::DiagnosticSink> sink_
-);
-
 [[nodiscard]] static BufferArchive autoStoreFont(_In_ nmpt<engine::assets::FontAsset> fontAsset_);
 [[nodiscard]] static BufferArchive autoStoreImage(_In_ nmpt<engine::assets::ImageAsset> imageAsset_);
 [[nodiscard]] static BufferArchive autoStoreTexture(_In_ nmpt<engine::assets::TextureAsset> textureAsset_);
@@ -475,8 +469,8 @@ constexpr static auto prefix_extension = '.';
 constexpr static auto packed_extension = std::string_view { R"(.imp)" };
 #endif
 
-Result<Arci<engine::storage::system::PackageStorage>, engine::diag::Diagnostics> autoStoreAssets(
-	cref<engine::storage::FileUrl> baseFileUrl_,
+Result<Arci<engine::storage::system::PackageStorage>, engine::diag::Diagnostics> editor::autoStoreAssets(
+	ref<const engine::storage::FileUrl> baseFileUrl_,
 	ref<const Vector<Arci<engine::assets::Asset>>> assets_,
 	ref<engine::diag::DiagnosticSink> sink_
 ) {

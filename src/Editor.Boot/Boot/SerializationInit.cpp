@@ -1,5 +1,6 @@
 /**/
 
+#include <Engine.Assets.Type/AssetLoad.hpp>
 #include <Engine.Common/__macro.hpp>
 
 import Editor.Boot;
@@ -13,6 +14,9 @@ import Heliogrim.Actors;
 using namespace hg;
 
 void editor::boot::initSerialization([[maybe_unused]] cref<engine::Config> cfg_, ref<engine::SerializationModule> module_) {
+
+	// The editor is the process that saves; it does not derive from GameEngine, so it registers the asset revisions itself.
+	engine::assets::registerAssetMigrations(module_.migrations());
 
 	/* Actor Schemes */
 

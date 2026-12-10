@@ -55,10 +55,3 @@ Opt<Utf8String> Url::encode() const {
 	scheme->append(u8"://").append(*text);
 	return scheme;
 }
-
-string Url::encodeNative() const {
-	if (not _scheme.empty()) {
-		return _scheme + "://" + static_cast<String>(_path);
-	}
-	return static_cast<String>(_path);
-}
