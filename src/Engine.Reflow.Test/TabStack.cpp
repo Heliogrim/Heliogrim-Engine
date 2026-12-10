@@ -101,6 +101,19 @@ namespace ReflowModule {
 		EXPECT_EQ(stack->activeTab(), ids[0]);
 	}
 
+	TEST_F(TabStackFixture, CollapseButtonRequestsCollapse) {
+		build();
+		Vector<PanelId> requested {};
+		stack->onCollapseRequested = [&](ref<const PanelId> id_) { requested.push_back(id_); };
+
+		ASSERT_NE(stack->collapseButtonOf(ids[1]), nullptr);
+		click(stack->collapseButtonOf(ids[1]));
+
+		EXPECT_EQ(requested, (Vector<PanelId> { ids[1] }));
+		EXPECT_NE(stack->scopeOf(ids[1]), nullptr);
+		EXPECT_EQ(stack->activeTab(), ids[0]);
+	}
+
 	TEST_F(TabStackFixture, ActivateFocusesRememberedWidget) {
 		build();
 		const auto pair = make_sptr<Container>("pair", &log);

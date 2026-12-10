@@ -2,15 +2,18 @@
 
 /**/
 
-#include "RouterFixture.hpp"
 #include <Engine.Platform/NativeWindow.hpp>
 #include <Engine.Reflow.Uikit/Organism/Dock/DockArea.hpp>
+#include <Engine.Reflow.Uikit/Organism/Dock/DropMarkers.hpp>
+#include <Engine.Reflow.Uikit/Organism/Dock/EdgeStripBar.hpp>
+
+#include "RouterFixture.hpp"
 
 import Engine.Common;
+import Engine.Event;
+import Engine.Input;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
-import Engine.Input;
-import Engine.Event;
 
 using namespace hg::engine::reflow;
 using namespace hg::engine::reflow::uikit;
@@ -25,8 +28,10 @@ namespace ReflowModule {
 		struct DockAreaFixture :
 			public RouterFixture {
 			sptr<DockArea> area;
+
 			Vector<string> made;
-			std::map<string, sptr<Leaf>> leaves;
+			DenseMap<string, sptr<Leaf>> leaves;
+
 			bool keepLeaves = true;
 			bool reuseLeaves = false;
 
@@ -41,6 +46,7 @@ namespace ReflowModule {
 								return it->second;
 							}
 						}
+
 						auto leaf = make_sptr<Leaf>("leaf" + id_.key, &log);
 						leaf->focusable = true;
 						if (keepLeaves) {
@@ -144,7 +150,7 @@ namespace ReflowModule {
 
 	TEST_F(DockAreaFixture, CtrlWRequestsCloseOfFocusedTab) {
 		build(pair());
-		Vector<PanelId> requested {};
+		auto requested = Vector<PanelId> {};
 		area->onCloseRequested = [&](ref<const PanelId> id_) { requested.push_back(id_); };
 		focusLeaf("B");
 
@@ -166,7 +172,7 @@ namespace ReflowModule {
 
 	TEST_F(DockAreaFixture, CtrlWAcceptsEitherCtrlKey) {
 		build(pair());
-		Vector<PanelId> requested {};
+		auto requested = Vector<PanelId> {};
 		area->onCloseRequested = [&](ref<const PanelId> id_) { requested.push_back(id_); };
 		focusLeaf("B");
 
@@ -178,7 +184,7 @@ namespace ReflowModule {
 
 	TEST_F(DockAreaFixture, CtrlWRequiresExactlyCtrl) {
 		build(pair());
-		Vector<PanelId> requested {};
+		auto requested = Vector<PanelId> {};
 		area->onCloseRequested = [&](ref<const PanelId> id_) { requested.push_back(id_); };
 		focusLeaf("B");
 
@@ -259,7 +265,7 @@ namespace ReflowModule {
 
 	TEST_F(DockAreaFixture, DroppedContentGoesToReleaseHook) {
 		build(pair());
-		Vector<string> released {};
+		auto released = Vector<string> {};
 		area->onContentReleased = [&](ref<const PanelId> id_, mref<sptr<Widget>> widget_) {
 			released.push_back(id_.key);
 			EXPECT_EQ(widget_, leaves.at(id_.key));
@@ -313,44 +319,133 @@ namespace ReflowModule {
 			}
 			return nullptr;
 		}
+
+		struct DockAreaCollapseFixture :
+			public DockAreaFixture {
+			u32 released = 0u;
+
+			void collapseB() {
+				build(pair());
+				area->onContentReleased = [this](ref<const PanelId>, mref<sptr<Widget>>) { ++released; };
+				area->setCollapsed(pid("B"), EdgeStrip::eRight);
+				tick(window);
+			}
+
+			void clickOn(ref<const sptr<Widget>> widget_) {
+				const auto& state = widget_->getLayoutState();
+				const auto x = static_cast<s32>(state.layoutOffset.x + 2.F);
+				const auto y = static_cast<s32>(state.layoutOffset.y + 2.F);
+				mouse(x, y, true, 1u);
+				mouse(x, y, false, 1u);
+				tick(window);
+			}
+		};
 	}
 
-	struct StubNativeWindow final :
-		public hg::engine::platform::NativeWindow {
-		math::ivec2 at;
+	TEST_F(DockAreaCollapseFixture, CollapsedPanelOpensAsOverlay) {
+		collapseB();
+		const auto strip = area->stripButtonOf(pid("B"));
+		ASSERT_NE(strip, nullptr);
+		EXPECT_EQ(strip->root(), window);
+		EXPECT_FALSE(router.hasOpenPopup(window.get()));
 
-		explicit StubNativeWindow(const math::ivec2 at_) :
-			at(at_) {}
+		clickOn(strip);
 
-		[[nodiscard]] hg::engine::platform::NativeWindowFlags flags() const noexcept override { return {}; }
-		[[nodiscard]] math::ivec2 offset() const noexcept override { return at; }
-		[[nodiscard]] math::ivec2 size() const noexcept override { return { 100, 100 }; }
-		[[nodiscard]] string_view title() const noexcept override { return {}; }
-		void setTitle(const string_view) override {}
-		void raise() override {}
-		void setOffset(ref<const math::ivec2>) override {}
-		void setSize(ref<const math::ivec2>) override {}
-		void setMaximized(bool) override {}
-		[[nodiscard]] bool maximized() const noexcept override { return false; }
-	};
+		EXPECT_TRUE(router.hasOpenPopup(window.get()));
+		EXPECT_EQ(area->content(pid("B")), leaves.at("B"));
+		EXPECT_EQ(leaves.at("B")->root(), window);
+		EXPECT_EQ(stackOfContent(leaves.at("B")), nullptr);
+		EXPECT_EQ(released, 0u);
+	}
 
-	struct DockAreaDragFixture :
-		public DockAreaFixture {
-		/** Presses tab A's header and moves past the drag threshold; returns the press point. */
-		math::ivec2 startDrag() {
-			build(pair());
-			const auto header = stackOfContent(area->content(pid("A")))->headerOf(pid("A"));
-			const auto& state = header->getLayoutState();
-			const auto at = math::ivec2 { static_cast<s32>(state.layoutOffset.x + 4.F), static_cast<s32>(state.layoutOffset.y + 4.F) };
-			mouse(at.x, at.y, true, 1u);
-			move(static_cast<float>(at.x + 10), static_cast<float>(at.y));
-			return at;
-		}
+	TEST_F(DockAreaCollapseFixture, ExpandRestoresPlace) {
+		collapseB();
+		clickOn(area->stripButtonOf(pid("B")));
+		const auto expand = area->expandButton();
+		ASSERT_NE(expand, nullptr);
 
-		[[nodiscard]] size_t overlays() const {
-			return std::ranges::count_if(window->layers(), [](const auto& layer_) { return layer_->band == LayerBand::eDockOverlay; });
-		}
-	};
+		clickOn(expand);
+
+		EXPECT_FALSE(router.hasOpenPopup(window.get()));
+		EXPECT_EQ(area->tree().collapsed(pid("B")), EdgeStrip::eNone);
+		EXPECT_EQ(area->content(pid("B")), leaves.at("B"));
+		EXPECT_NE(stackOfContent(leaves.at("B")), nullptr);
+		EXPECT_EQ(area->stripButtonOf(pid("B")), nullptr);
+		EXPECT_EQ(released, 0u);
+	}
+
+	TEST_F(DockAreaCollapseFixture, CloseOverlaysClosesPopup) {
+		collapseB();
+		clickOn(area->stripButtonOf(pid("B")));
+		ASSERT_TRUE(router.hasOpenPopup(window.get()));
+
+		area->closeOverlays();
+
+		EXPECT_FALSE(router.hasOpenPopup(window.get()));
+		EXPECT_EQ(router.captured(), nullptr);
+		EXPECT_EQ(area->content(pid("B")), leaves.at("B"));
+		EXPECT_EQ(released, 0u);
+	}
+
+	TEST_F(DockAreaCollapseFixture, CloseOverlaysRestoresFocusOutOfOverlay) {
+		collapseB();
+		clickOn(area->stripButtonOf(pid("B")));
+		ASSERT_TRUE(router.hasOpenPopup(window.get()));
+		router.focus(window, sptr<Widget> { leaves.at("B") });
+
+		area->closeOverlays();
+
+		const auto target = window->getFocusTarget();
+		ASSERT_NE(target, nullptr);
+		EXPECT_EQ(target->root(), window);
+		EXPECT_NE(target, leaves.at("B"));
+	}
+
+	TEST_F(DockAreaCollapseFixture, CollapseRequestCollapsesToNearestEdge) {
+		build(pair());
+		const auto stack = stackOfContent(area->content(pid("B")));
+		stack->onCollapseRequested(pid("B"));
+		EXPECT_EQ(area->tree().collapsed(pid("B")), EdgeStrip::eRight);
+	}
+
+	namespace {
+		struct StubNativeWindow final :
+			public hg::engine::platform::NativeWindow {
+			math::ivec2 at;
+
+			explicit StubNativeWindow(const math::ivec2 at_) :
+				at(at_) {}
+
+			[[nodiscard]] hg::engine::platform::NativeWindowFlags flags() const noexcept override { return {}; }
+			[[nodiscard]] math::ivec2 offset() const noexcept override { return at; }
+			[[nodiscard]] math::ivec2 size() const noexcept override { return { 100, 100 }; }
+			[[nodiscard]] string_view title() const noexcept override { return {}; }
+			void setTitle(const string_view) override {}
+			void raise() override {}
+			void setOffset(ref<const math::ivec2>) override {}
+			void setSize(ref<const math::ivec2>) override {}
+			void setMaximized(bool) override {}
+			[[nodiscard]] bool maximized() const noexcept override { return false; }
+		};
+
+		struct DockAreaDragFixture :
+			public DockAreaFixture {
+			/** Presses tab A's header and moves past the drag threshold; returns the press point. */
+			math::ivec2 startDrag() {
+				build(pair());
+				const auto header = stackOfContent(area->content(pid("A")))->headerOf(pid("A"));
+				const auto& state = header->getLayoutState();
+				const auto at = math::ivec2 { static_cast<s32>(state.layoutOffset.x + 4.F), static_cast<s32>(state.layoutOffset.y + 4.F) };
+				mouse(at.x, at.y, true, 1u);
+				move(static_cast<float>(at.x + 10), static_cast<float>(at.y));
+				return at;
+			}
+
+			[[nodiscard]] size_t overlays() const {
+				return std::ranges::count_if(window->layers(), [](const auto& layer_) { return layer_->band == LayerBand::eDockOverlay; });
+			}
+		};
+	}
 
 	TEST_F(DockAreaDragFixture, DragTabToRightMarkerSplits) {
 		startDrag();
@@ -374,6 +469,16 @@ namespace ReflowModule {
 		EXPECT_EQ(area->tree().stacks().size(), 2uz);
 	}
 
+	TEST_F(DockAreaDragFixture, CloseOverlaysEndsDrag) {
+		startDrag();
+		ASSERT_EQ(overlays(), 1uz);
+
+		area->closeOverlays();
+
+		EXPECT_EQ(overlays(), 0uz);
+		EXPECT_EQ(router.captured(), nullptr);
+	}
+
 	TEST_F(DockAreaDragFixture, DragEscapeCancels) {
 		startDrag();
 		EXPECT_EQ(overlays(), 1uz);
@@ -386,7 +491,7 @@ namespace ReflowModule {
 	}
 
 	TEST_F(DockAreaDragFixture, DragOutsideCallsTearOutOnlyWhenAllowed) {
-		Vector<std::pair<PanelId, math::vec2>> torn {};
+		auto torn = Vector<std::pair<PanelId, math::vec2>> {};
 		build(pair());
 		area->onTearOut = [&](ref<const PanelId> id_, const math::vec2 at_) { torn.emplace_back(id_, at_); };
 		const auto header = stackOfContent(area->content(pid("A")))->headerOf(pid("A"));
@@ -409,7 +514,7 @@ namespace ReflowModule {
 		EXPECT_EQ(router.captured(), nullptr);
 		EXPECT_NE(*area->tree().stackOf(pid("A")), *area->tree().stackOf(pid("B")));
 
-		StubNativeWindow native { { 100, 200 } };
+		auto native = StubNativeWindow { { 100, 200 } };
 		window->setNativeWindow(&native);
 		area->canTearOut = [](ref<const PanelId>) { return true; };
 		drag();
@@ -422,7 +527,7 @@ namespace ReflowModule {
 	}
 
 	TEST_F(DockAreaDragFixture, StructuralChangeMidDragEndsTheDrag) {
-		u32 changes = 0u;
+		auto changes = 0u;
 		const auto at = startDrag();
 		area->onChanged = [&] { ++changes; };
 
@@ -441,5 +546,37 @@ namespace ReflowModule {
 		area->setTree(pair());
 		EXPECT_EQ(overlays(), 0uz);
 		EXPECT_EQ(router.captured(), nullptr);
+	}
+
+	TEST(EdgeStripBar, AddsOneButtonPerPanel) {
+		auto bar = make_sptr<EdgeStripBar>(EdgeStrip::eRight);
+		auto clicks = 0;
+		bar->addPanel(pid("A"), "A", [&] { ++clicks; });
+		bar->addPanel(pid("B"), "B", [] {});
+
+		EXPECT_EQ(bar->edge(), EdgeStrip::eRight);
+		ASSERT_NE(bar->buttonOf(pid("A")), nullptr);
+		ASSERT_NE(bar->buttonOf(pid("B")), nullptr);
+		EXPECT_NE(bar->buttonOf(pid("A")), bar->buttonOf(pid("B")));
+		EXPECT_EQ(bar->buttonOf(pid("C")), nullptr);
+
+		const auto button = std::static_pointer_cast<ActionButton>(bar->buttonOf(pid("A")));
+		button->onClick();
+		EXPECT_EQ(clicks, 1);
+	}
+
+	TEST(DropMarkers, HitFindsEachMarkerAndMissesOutside) {
+		const auto offset = math::vec2 { 10.F, 20.F };
+		const auto size = math::vec2 { 200.F, 100.F };
+
+		for (const auto side : { DockSide::eLeft, DockSide::eRight, DockSide::eTop, DockSide::eBottom, DockSide::eCenter }) {
+			const auto [min, max] = DropMarkers::rectOf(side, offset, size);
+			const auto hit = DropMarkers::hit(offset, size, (min + max) * 0.5F);
+			ASSERT_TRUE(hit.has_value());
+			EXPECT_EQ(*hit, side);
+		}
+
+		EXPECT_FALSE(DropMarkers::hit(offset, size, offset + math::vec2 { 1.F, 1.F }).has_value());
+		EXPECT_FALSE(DropMarkers::hit(offset, size, offset + size + math::vec2 { 50.F }).has_value());
 	}
 }

@@ -1,4 +1,5 @@
 #include "TabStack.hpp"
+#include "EdgeStripBar.hpp"
 #include <Engine.Reflow.Uikit/Atom/Layout/HorizontalLayout.hpp>
 #include <Engine.Reflow.Uikit/Atom/Text.hpp>
 #include <Engine.Reflow.Uikit/Desc/Surface.hpp>
@@ -65,28 +66,6 @@ namespace {
 			return wasDragging ? EventReply::unhandled() : EventReply::handled();
 		}
 	};
-
-	/**
-	 * Swallows the press so it never reaches the header, requests the close on release.
-	 */
-	class TabClose final :
-		public Button {
-	public:
-		std::function<void()> onClick;
-
-		EventReply invokeOnMouseButtonDown(ref<const MouseEvent> event_) override {
-			Button::invokeOnMouseButtonDown(event_);
-			return EventReply::consumed();
-		}
-
-		EventReply invokeOnMouseButtonUp(ref<const MouseEvent> event_) override {
-			Button::invokeOnMouseButtonUp(event_);
-			if (const auto click = onClick) {
-				click();
-			}
-			return EventReply::consumed();
-		}
-	};
 }
 
 TabStack::TabStack(ref<EventRouter> router_) :
@@ -144,7 +123,16 @@ void TabStack::addTab(ref<const PanelId> id_, const StringView title_, sptr<Widg
 	auto row = make_sptr<HorizontalLayout>();
 	auto title = make_sptr<Text>();
 	title->setText(string { title_ });
-	auto close = make_sptr<TabClose>();
+	auto collapse = make_sptr<ActionButton>();
+	auto collapseGlyph = make_sptr<Text>();
+	collapseGlyph->setText("-");
+	collapse->addChild(collapseGlyph);
+	collapse->onClick = [self, id = id_] {
+		if (const auto stack = self.lock(); stack != nullptr && stack->onCollapseRequested) {
+			stack->onCollapseRequested(id);
+		}
+	};
+	auto close = make_sptr<ActionButton>();
 	auto glyph = make_sptr<Text>();
 	glyph->setText("x");
 	close->addChild(glyph);
@@ -154,11 +142,12 @@ void TabStack::addTab(ref<const PanelId> id_, const StringView title_, sptr<Widg
 		}
 	};
 	row->addChild(title);
+	row->addChild(collapse);
 	row->addChild(close);
 	header->addChild(row);
 
 	const auto index = std::min<size_t>(at_.value_or(static_cast<u32>(_tabs.size())), _tabs.size());
-	_tabs.insert(_tabs.begin() + static_cast<std::ptrdiff_t>(index), Tab { id_, ::hg::move(scope), header, close, background });
+	_tabs.insert(_tabs.begin() + static_cast<std::ptrdiff_t>(index), Tab { id_, ::hg::move(scope), header, close, collapse, background });
 	rebuildHeaders();
 
 	if (not _active.has_value()) {
@@ -237,6 +226,11 @@ sptr<Widget> TabStack::headerOf(ref<const PanelId> id_) const {
 sptr<Widget> TabStack::closeButtonOf(ref<const PanelId> id_) const {
 	const auto it = std::ranges::find_if(_tabs, [&](const Tab& tab_) { return tab_.id == id_; });
 	return it != _tabs.end() ? it->close : nullptr;
+}
+
+sptr<Widget> TabStack::collapseButtonOf(ref<const PanelId> id_) const {
+	const auto it = std::ranges::find_if(_tabs, [&](const Tab& tab_) { return tab_.id == id_; });
+	return it != _tabs.end() ? it->collapse : nullptr;
 }
 
 void TabStack::shift(const bool backwards_) {

@@ -1,10 +1,12 @@
 #pragma once
 
-#include "DockTree.hpp"
 #include <Engine.Reflow.Uikit/Atom/Layout/HorizontalLayout.hpp>
 #include <Engine.Reflow.Uikit/Atom/Layout/VerticalLayout.hpp>
 #include <Engine.Reflow.Uikit/Desc/Surface.hpp>
 #include <Engine.Reflow.Uikit/Exp/Button.hpp>
+
+#include "DockTree.hpp"
+#include "PanelId.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -28,12 +30,31 @@ namespace hg::engine::reflow::uikit {
 
 		~TabStack() override;
 
+	public:
+		/**
+		 * Fires when a close button is clicked; the stack never removes the tab by itself.
+		 */
+		std::function<void(ref<const PanelId>)> onCloseRequested;
+
+		/**
+		 * Fires when a collapse button is clicked; the stack never collapses the tab by itself.
+		 */
+		std::function<void(ref<const PanelId>)> onCollapseRequested;
+
+		std::function<void(ref<const PanelId>)> onActivated;
+
+		/**
+		 * Fires once the pointer moved past `dragThreshold` while pressed on a header.
+		 */
+		std::function<void(ref<const PanelId>, const math::vec2 pointer_)> onTabDragStart;
+
 	private:
 		struct Tab {
 			PanelId id;
 			sptr<FocusScope> scope;
 			sptr<Button> header;
 			sptr<Button> close;
+			sptr<Button> collapse;
 			sptr<Surface> background;
 		};
 
@@ -44,42 +65,32 @@ namespace hg::engine::reflow::uikit {
 		sptr<Stack> _content;
 		Opt<PanelId> _active;
 
-	private:
-		void rebuildHeaders();
-
-		void shift(bool backwards_);
-
 	public:
-		/**
-		 * Fires when a close button is clicked; the stack never removes the tab by itself.
-		 */
-		std::function<void(cref<PanelId>)> onCloseRequested;
+		void addTab(ref<const PanelId> id_, const StringView title_, sptr<Widget> content_, const Opt<u32> at_);
 
-		std::function<void(cref<PanelId>)> onActivated;
-
-		/**
-		 * Fires once the pointer moved past `dragThreshold` while pressed on a header.
-		 */
-		std::function<void(cref<PanelId>, math::vec2 pointer_)> onTabDragStart;
-
-		void addTab(cref<PanelId> id_, StringView title_, sptr<Widget> content_, Opt<u32> at_);
-
-		void removeTab(cref<PanelId> id_);
+		void removeTab(ref<const PanelId> id_);
 
 		/**
 		 * Shows the tab and focuses the remembered widget of its scope.
 		 */
-		void activate(cref<PanelId> id_);
+		void activate(ref<const PanelId> id_);
 
 		[[nodiscard]] Opt<PanelId> activeTab() const;
 
-		[[nodiscard]] sptr<FocusScope> scopeOf(cref<PanelId> id_) const;
+		[[nodiscard]] sptr<FocusScope> scopeOf(ref<const PanelId> id_) const;
 
-		[[nodiscard]] sptr<Widget> headerOf(cref<PanelId> id_) const;
+		[[nodiscard]] sptr<Widget> headerOf(ref<const PanelId> id_) const;
 
-		[[nodiscard]] sptr<Widget> closeButtonOf(cref<PanelId> id_) const;
+		[[nodiscard]] sptr<Widget> closeButtonOf(ref<const PanelId> id_) const;
+
+		[[nodiscard]] sptr<Widget> collapseButtonOf(ref<const PanelId> id_) const;
 
 	public:
 		EventReply invokeOnKeyDown(ref<const KeyboardEvent> event_) override;
+
+	private:
+		void rebuildHeaders();
+
+		void shift(const bool backwards_);
 	};
 }
