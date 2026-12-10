@@ -647,6 +647,30 @@ TEST_F(Commands, BindComputePipelineRecordsBoundState) {
 	EXPECT_EQ(boundLayout, rig.layout);
 }
 
+TEST_F(Commands, BindDescriptorSpanBindsTheSet) {
+
+	HostBuffer storage { device(), wordCount * sizeof(u32), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
+	std::ranges::fill(storage.words(), 0uL);
+
+	ComputeRig rig { device(), storage.buffer.buffer };
+
+	RenderCommandBuffer cmd {};
+	cmd.begin();
+	cmd.bindComputePipeline(clone(rig.compute).into<engine::accel::ComputePipeline>());
+	cmd.lambda(
+		[set = rig.set](ref<engine::accel::AccelCommandBuffer> c_) {
+			c_.bindDescriptor(std::span<const vk::DescriptorSet> { &set, 1uz });
+		}
+	);
+	cmd.dispatch(wordCount, 1uL, 1uL);
+	cmd.end();
+	run(device(), cmd);
+
+	for (const auto word : storage.words()) {
+		ASSERT_EQ(word, written);
+	}
+}
+
 TEST_F(Commands, DrawIndirectRecordsAndExecutes) {
 
 	HostBuffer args { device(), sizeof(vk::DrawIndirectCommand), VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT };

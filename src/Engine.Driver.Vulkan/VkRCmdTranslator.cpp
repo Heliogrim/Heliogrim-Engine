@@ -698,20 +698,25 @@ void VkRCmdTranslator::flush(ref<VkState> state_) {
 	auto& target = *state_.v2;
 	const auto& layout = state_.pipeline->getBindingLayout();
 
-	auto layouts = Vector<VkDescriptorSetLayout> {};
-	layouts.reserve(layout.groups.size());
-	for (const auto& group : layout.groups) {
-		layouts.push_back(static_cast<VkDescriptorSetLayout>(group.drvAux));
+	constexpr auto maxGroups = 8uz;
+	::hg::assertrt(layout.groups.size() <= maxGroups);
+
+	auto layouts = std::array<VkDescriptorSetLayout, maxGroups> {};
+	auto sets = std::array<VkDescriptorSet, maxGroups> {};
+	for (auto g = 0uz; g < layout.groups.size(); ++g) {
+		layouts[g] = static_cast<VkDescriptorSetLayout>(layout.groups[g].drvAux);
 	}
 
-	auto sets = Vector<VkDescriptorSet>(layouts.size());
-	if (not layouts.empty()) {
-		target.descriptors.allocate(layouts, sets);
+	const auto groupCount = layout.groups.size();
+	if (groupCount != 0uz) {
+		target.descriptors.allocate(std::span { layouts.data(), groupCount }, std::span { sets.data(), groupCount });
 	}
 
-	// shortcut: one properties copy per flush, not per buffer binding; cache the limits on the device once flushes show in a profile
-	const auto limits = target.device.vkPhysicalDevice().getProperties().limits;
-	auto writer = VkDescriptorWriter {};
+	const auto& limits = target.device.limits();
+	auto localWriter = VkDescriptorWriter {};
+	auto& writer = target.writer != nullptr ? *target.writer : localWriter;
+	// a previous flush on this retained writer may have been abandoned by a throw; its entries point at sets the retire already reset
+	writer.discard();
 	for (auto g = 0uz; g < layout.groups.size(); ++g) {
 		auto binding = 0u;
 		for (const auto& element : layout.groups[g].elements) {
@@ -789,13 +794,13 @@ void VkRCmdTranslator::flush(ref<VkState> state_) {
 	writer.flush(target.device.vkDevice());
 
 	auto active = state_.cmd.active();
-	if (not sets.empty()) {
-		auto bound = Vector<::vk::DescriptorSet> {};
-		for (const auto set : sets) {
-			bound.push_back(static_cast<::vk::DescriptorSet>(set));
+	if (groupCount != 0uz) {
+		auto bound = std::array<::vk::DescriptorSet, maxGroups> {};
+		for (auto g = 0uz; g < groupCount; ++g) {
+			bound[g] = static_cast<::vk::DescriptorSet>(sets[g]);
 		}
 
-		active->bindDescriptor(bound);
+		active->bindDescriptor(std::span<const ::vk::DescriptorSet> { bound.data(), groupCount });
 	}
 
 	state_.dirty = false;

@@ -86,6 +86,9 @@ namespace hg::engine::graphics {
 		 */
 		[[nodiscard]] vk::PhysicalDevice vkPhysicalDevice() const noexcept;
 
+		/** Cached once at setup. */
+		[[nodiscard]] ref<const vk::PhysicalDeviceLimits> limits() const noexcept;
+
 	private:
 		uptr<memory::GlobalPooledAllocator> _alloc;
 
@@ -158,6 +161,8 @@ namespace hg::engine::graphics {
 
 		VkDevice _device = nullptr;
 		VkPhysicalDevice _physicalDevice = nullptr;
+		/* heap-held: Device.hpp only sees forward declarations of vk:: structs */
+		uptr<vk::PhysicalDeviceLimits> _limits;
 
 		/**
 		 * Gets queue family index

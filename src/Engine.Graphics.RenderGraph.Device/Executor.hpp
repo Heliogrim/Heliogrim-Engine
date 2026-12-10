@@ -73,6 +73,8 @@ namespace hg::engine::render::graph {
 			u32 used = 0uL;
 			uptr<driver::vk::VkDescriptorArena> desc;
 			uptr<driver::vk::VkUploadArena> upload;
+			/* scratch retained across flushes; touched only by this (slot, worker) while recording */
+			driver::vk::VkDescriptorWriter writer;
 		};
 
 		struct SlotState {

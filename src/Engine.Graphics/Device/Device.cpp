@@ -192,6 +192,8 @@ void Device::setup() {
 		}
 	}
 
+	_limits = make_uptr<vk::PhysicalDeviceLimits>(vk::PhysicalDevice { _physicalDevice }.getProperties().limits);
+
 	constexpr float defaultQueuePriority = 0.0F;
 	std::vector<vk::DeviceQueueCreateInfo> dqcis {};
 
@@ -480,6 +482,10 @@ void Device::destroy() {
 
 vk::Device Device::vkDevice() const noexcept {
 	return _device;
+}
+
+ref<const vk::PhysicalDeviceLimits> Device::limits() const noexcept {
+	return *_limits;
 }
 
 vk::PhysicalDevice Device::vkPhysicalDevice() const noexcept {
