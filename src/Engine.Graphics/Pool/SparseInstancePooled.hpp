@@ -47,6 +47,12 @@ namespace hg::engine::graphics {
 			/**/
 
 			const auto reservedSize = stride * reservedInstances_;
+			if (reservedSize > _device->maxBufferSize()) {
+				::hg::panic(
+					"SparseInstancePooled reservation of " + std::to_string(reservedSize) + " bytes (stride " + std::to_string(stride) +
+					") exceeds maxBufferSize " + std::to_string(_device->maxBufferSize())
+				);
+			}
 
 			vk::BufferCreateInfo bci {
 				vk::BufferCreateFlagBits::eSparseBinding | vk::BufferCreateFlagBits::eSparseResidency,
@@ -123,7 +129,18 @@ namespace hg::engine::graphics {
 				_buffer->memorySize() + default_step_size * stride;
 
 			const auto dr = lldiv(nextSize, default_sparse_buffer_align);
-			const auto nextSizeAligned = (dr.quot + (dr.rem > 0 ? 1uLL : 0uLL)) * default_sparse_buffer_align;
+			const auto maxSize = _device->maxBufferSize();
+			const auto maxSizeAligned = (maxSize / default_sparse_buffer_align) * default_sparse_buffer_align;
+			const auto nextSizeAligned = (std::min)((dr.quot + (dr.rem > 0 ? 1uLL : 0uLL)) * default_sparse_buffer_align, maxSizeAligned);
+
+			// Without the check, a capped grow rebuilds at the same or a smaller size and the caller's view runs past the end.
+			if (nextSizeAligned <= prevSize || (requiredBytes_ > 0 && nextSizeAligned < static_cast<u64>(requiredBytes_))) {
+				::hg::panic(
+					"SparseInstancePooled cannot grow: stride " + std::to_string(stride) + ", live " + std::to_string(prevSize) +
+					" bytes, required " + std::to_string(requiredBytes_) +
+					" bytes, maxBufferSize " + std::to_string(maxSize)
+				);
+			}
 
 			/**/
 
