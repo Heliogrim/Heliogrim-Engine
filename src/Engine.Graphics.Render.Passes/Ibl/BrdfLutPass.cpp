@@ -64,14 +64,15 @@ void BrdfLutPass::record(ref<PassContext> context_) {
 	const auto lut = whole(_handle);
 	auto& cmd = context_.commands();
 
-	auto info = cmd::RenderingInfo {};
-	info.colors.push_back(
+	const auto colors = std::array {
 		cmd::RenderingAttachment {
 			lut, vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eStore, {}
 		}
-	);
-	info.area = vk::Rect2D { { 0L, 0L }, { brdfLutSize, brdfLutSize } };
-	context_.beginRendering(std::move(info));
+	};
+	context_.beginRendering(cmd::RenderingInfo {
+		.colors = colors,
+		.area = vk::Rect2D { { 0L, 0L }, { brdfLutSize, brdfLutSize } }
+	});
 	cmd.bindPipeline(pipeline);
 	cmd.drawDispatch(1uL, 0uL, 6uL, 0uL);
 	cmd.endRendering();

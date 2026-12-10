@@ -65,8 +65,7 @@ namespace {
 			};
 
 			const auto extent = context_.extent(_target);
-			auto info = render::cmd::RenderingInfo {};
-			info.colors.push_back(
+			const auto colors = std::array {
 				render::cmd::RenderingAttachment {
 					whole(_target),
 					vk::ImageLayout::eColorAttachmentOptimal,
@@ -74,9 +73,11 @@ namespace {
 					vk::AttachmentStoreOp::eStore,
 					vk::ClearValue { vk::ClearColorValue { 0.F, 0.F, 0.F, 1.F } }
 				}
-			);
-			info.area = vk::Rect2D { { 0L, 0L }, { extent.x, extent.y } };
-			context_.beginRendering(std::move(info));
+			};
+			context_.beginRendering(render::cmd::RenderingInfo {
+				.colors = colors,
+				.area = vk::Rect2D { { 0L, 0L }, { extent.x, extent.y } }
+			});
 
 			auto& commands = context_.commands();
 			const auto& draws = _alpha ? _inputs->alpha : _inputs->opaque;

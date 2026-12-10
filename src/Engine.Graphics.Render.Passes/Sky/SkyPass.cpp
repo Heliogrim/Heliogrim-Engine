@@ -44,12 +44,13 @@ void SkyPass::record(ref<PassContext> context_) {
 		.border = vk::BorderColor::eFloatOpaqueBlack
 	};
 
-	auto info = cmd::RenderingInfo {};
-	info.colors.push_back(context_.attachment(whole(_color), vk::ImageLayout::eColorAttachmentOptimal));
-	info.depth = context_.attachment(whole(_depth), vk::ImageLayout::eDepthStencilReadOnlyOptimal);
+	const auto colors = std::array {context_.attachment(whole(_color), vk::ImageLayout::eColorAttachmentOptimal)};
 	const auto extent = context_.extent(_color);
-	info.area = vk::Rect2D { { 0L, 0L }, { extent.x, extent.y } };
-	context_.beginRendering(std::move(info));
+	context_.beginRendering(cmd::RenderingInfo {
+		.colors = colors,
+		.depth = context_.attachment(whole(_depth), vk::ImageLayout::eDepthStencilReadOnlyOptimal),
+		.area = vk::Rect2D { { 0L, 0L }, { extent.x, extent.y } }
+	});
 
 	auto& commands = context_.commands();
 	commands.bindPipeline(pipeline);

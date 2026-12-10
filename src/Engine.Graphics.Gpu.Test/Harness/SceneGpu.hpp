@@ -73,8 +73,7 @@ namespace hg::test::gpu {
 
 		public:
 			void record(ref<PassContext> context_) override {
-				render::cmd::RenderingInfo info {};
-				info.colors.push_back(
+				const auto colors = std::array {
 					render::cmd::RenderingAttachment {
 						whole(image),
 						vk::ImageLayout::eColorAttachmentOptimal,
@@ -82,9 +81,11 @@ namespace hg::test::gpu {
 						vk::AttachmentStoreOp::eStore,
 						vk::ClearValue { vk::ClearColorValue { colour } }
 					}
-				);
-				info.area = vk::Rect2D { { 0L, 0L }, { sceneSide, sceneSide } };
-				context_.beginRendering(std::move(info));
+				};
+				context_.beginRendering(render::cmd::RenderingInfo {
+					.colors = colors,
+					.area = vk::Rect2D { { 0L, 0L }, { sceneSide, sceneSide } }
+				});
 				context_.commands().endRendering();
 			}
 		};

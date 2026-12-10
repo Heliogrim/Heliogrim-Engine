@@ -73,13 +73,14 @@ namespace hg::test::gpu {
 					return;
 				}
 
-				render::cmd::RenderingInfo info {};
-				info.colors.push_back(
+				const auto colors = std::array {
 					render::cmd::RenderingAttachment { whole(target), vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eStore, {} }
-				);
-				info.area = vk::Rect2D { { 0L, 0L }, { 64uL, 64uL } };
-				info.viewMask = mask;
-				context_.beginRendering(std::move(info));
+				};
+				context_.beginRendering(render::cmd::RenderingInfo {
+					.colors = colors,
+					.area = vk::Rect2D { { 0L, 0L }, { 64uL, 64uL } },
+					.viewMask = mask
+				});
 				auto& cb = context_.commands();
 				cb.bindPipeline(pipeline);
 				cb.drawDispatch(1uL, 0uL, 6uL, 0uL);

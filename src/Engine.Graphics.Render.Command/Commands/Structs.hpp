@@ -5,6 +5,7 @@ import Engine.Accel.Command;
 import Engine.Accel.Pass;
 import Engine.Common;
 import Engine.Graphics.RenderGraph;
+import std;
 #endif
 
 namespace hg::engine::render::cmd {
@@ -30,9 +31,12 @@ namespace hg::engine::render::cmd {
 		vk::ClearValue clear {};
 	};
 
-	/** The minimum for `vkCmdBeginRendering`; graph views resolved by the translator, no framebuffer. */
+	/**
+	 * The minimum for `vkCmdBeginRendering`; graph views resolved by the translator, no framebuffer.
+	 * `colors` is read during the `beginRendering` call only: the command copies it.
+	 */
 	struct RenderingInfo {
-		Vector<RenderingAttachment> colors;
+		std::span<const RenderingAttachment> colors;
 		Opt<RenderingAttachment> depth {};
 		vk::Rect2D area;
 		u32 layers = 1uL;
