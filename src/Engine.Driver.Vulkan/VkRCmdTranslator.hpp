@@ -83,6 +83,8 @@ namespace hg::driver::vk {
             ~VkState() noexcept = default;
 
         public:
+            using BindingList = Vector<std::pair<StringView, Binding>>;
+
             VkScopedCmdMgr cmd;
             VkScopedResourceTable srt;
 
@@ -92,7 +94,7 @@ namespace hg::driver::vk {
             bool dirty = true;
 
             /* keyed by the interface id; the bind commands own the views until `record` returns */
-            InlineAutoArray<std::pair<StringView, Binding>, 8uz> bindings;
+            BindingList bindings;
 
             [[nodiscard]] ptr<Binding> find(const StringView id_) noexcept {
                 for (auto& entry : bindings) {
@@ -210,6 +212,8 @@ namespace hg::driver::vk {
         StringView passName {};
         /** Null means a local writer, for callers outside the executor. */
         ptr<VkDescriptorWriter> writer = nullptr;
+        /** Optional retained storage for the binding table of one `record`; null allocates per record. */
+        ptr<VkRCmdTranslator::VkState::BindingList> bindings = nullptr;
 
         VkTarget(
             ref<engine::accel::AccelCommandBuffer> cmd_,
