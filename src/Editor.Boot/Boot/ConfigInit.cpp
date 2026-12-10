@@ -1,8 +1,10 @@
+#include <Engine.Common/String/Utf8String.hpp>
 #include <Engine.Common/__macro.hpp>
 
 import Editor.Boot;
 import Engine.Common;
 import Engine.Config;
+import Engine.Logging;
 import Engine.Scheduler;
 
 using namespace hg;
@@ -25,16 +27,31 @@ using namespace hg;
 
 /**/
 
+template <typename Key_, typename Provider_>
+static void initPath(
+	ref<engine::Config> cfg_,
+	const Key_ key_,
+	ref<const std::filesystem::path> path_,
+	const Provider_ provider_,
+	const StringView keyName_
+) {
+	std::ignore = cfg_.init(key_, editor::boot::requireConfigUtf8(path_, keyName_), provider_);
+}
+
+/**/
+
 void editor::boot::initProjectConfig(ref<engine::Config> cfg_, ref<engine::cfg::ProjectProvider> provider_) {
 
 	/**/
 
 	{
 		auto projectPath = getProjectRootPath();
-		std::ignore = cfg_.init(
+		initPath(
+			cfg_,
 			engine::cfg::ProjectConfigProperty::eLocalBasePath,
-			std::move(projectPath).generic_string(),
-			engine::cfg::query_provider_id(provider_)
+			projectPath,
+			engine::cfg::query_provider_id(provider_),
+			"ProjectConfigProperty::eLocalBasePath"sv
 		);
 	}
 
@@ -42,10 +59,12 @@ void editor::boot::initProjectConfig(ref<engine::Config> cfg_, ref<engine::cfg::
 
 	{
 		auto projectAssetPath = getProjectAssetPath();
-		std::ignore = cfg_.init(
+		initPath(
+			cfg_,
 			engine::cfg::ProjectConfigProperty::eLocalAssetPath,
-			std::move(projectAssetPath).generic_string(),
-			engine::cfg::query_provider_id(provider_)
+			projectAssetPath,
+			engine::cfg::query_provider_id(provider_),
+			"ProjectConfigProperty::eLocalAssetPath"sv
 		);
 	}
 
@@ -53,10 +72,12 @@ void editor::boot::initProjectConfig(ref<engine::Config> cfg_, ref<engine::cfg::
 
 	{
 		auto projectCachePath = getProjectCachePath();
-		std::ignore = cfg_.init(
+		initPath(
+			cfg_,
 			engine::cfg::ProjectConfigProperty::eLocalCachePath,
-			std::move(projectCachePath).generic_string(),
-			query_provider_id(provider_)
+			projectCachePath,
+			query_provider_id(provider_),
+			"ProjectConfigProperty::eLocalCachePath"sv
 		);
 	}
 
@@ -68,10 +89,12 @@ void editor::boot::initEditorConfig(ref<engine::Config> cfg_, ref<cfg::EditorPro
 
 	{
 		auto editorAssetPath = getEditorAssetPath();
-		std::ignore = cfg_.init(
+		initPath(
+			cfg_,
 			engine::cfg::EditorConfigProperty::eLocalAssetPath,
-			std::move(editorAssetPath).generic_string(),
-			query_provider_id(provider_)
+			editorAssetPath,
+			query_provider_id(provider_),
+			"EditorConfigProperty::eLocalAssetPath"sv
 		);
 	}
 
@@ -79,10 +102,12 @@ void editor::boot::initEditorConfig(ref<engine::Config> cfg_, ref<cfg::EditorPro
 
 	{
 		auto userCachePath = getEditorUserCachePath();
-		std::ignore = cfg_.init(
+		initPath(
+			cfg_,
 			engine::cfg::EditorConfigProperty::eLocalCachePath,
-			std::move(userCachePath).generic_string(),
-			query_provider_id(provider_)
+			userCachePath,
+			query_provider_id(provider_),
+			"EditorConfigProperty::eLocalCachePath"sv
 		);
 	}
 
@@ -90,10 +115,12 @@ void editor::boot::initEditorConfig(ref<engine::Config> cfg_, ref<cfg::EditorPro
 
 	{
 		auto editorPath = getEditorInstallPath();
-		std::ignore = cfg_.init(
+		initPath(
+			cfg_,
 			engine::cfg::EditorConfigProperty::eLocalEditorPath,
-			std::move(editorPath).generic_string(),
-			query_provider_id(provider_)
+			editorPath,
+			query_provider_id(provider_),
+			"EditorConfigProperty::eLocalEditorPath"sv
 		);
 	}
 
@@ -292,3 +319,21 @@ std::filesystem::path getProcessModulePath() {
 }
 
 #endif
+
+/**/
+
+engine::fs::Path editor::boot::requireConfigPath(const Utf8StringView text_, const StringView key_) {
+	auto path = engine::fs::Path::fromUtf8(text_);
+	if (not path.has_value()) {
+		::hg::panic(std::format("Config path `{}` is not a valid path.", key_));
+	}
+	return ::hg::move(path).value();
+}
+
+Utf8String editor::boot::requireConfigUtf8(ref<const std::filesystem::path> path_, const StringView key_) {
+	auto text = toUtf8(path_);
+	if (not text.has_value()) {
+		::hg::panic(std::format("Config path `{}` has no valid UTF-8 form.", key_));
+	}
+	return ::hg::move(text).value();
+}

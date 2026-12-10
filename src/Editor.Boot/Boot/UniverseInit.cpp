@@ -1,5 +1,7 @@
 #include <Engine.Common/Sal.hpp>
+#include <Engine.Common/__macro.hpp>
 
+#include "ConfigInit.hpp"
 #include "UniverseInit.hpp"
 
 import Editor.Assets.Default;
@@ -18,6 +20,7 @@ import Engine.Core;
 import Engine.Graphics.Components;
 import Engine.IO.Dispatcher;
 import Engine.Level;
+import Engine.Logging;
 import Engine.Storage;
 import Engine.Storage.Package;
 import Engine.Storage.System;
@@ -310,15 +313,15 @@ static storage::FileUrl experimentalResolveLevelFileUrl() {
 	/**/
 
 	// Note: We may not need the project root, as the storage engine will resolve the relative path based on the setup configuration by itself.
-	auto projectRoot = config.getTyped<String>(cfg::ProjectConfigProperty::eLocalAssetPath);
+	auto projectRoot = config.getTyped<Utf8String>(cfg::ProjectConfigProperty::eLocalAssetPath);
 	::hg::assertrt(projectRoot.has_value());
+	auto rootPath = requireConfigPath(projectRoot->value(), "ProjectConfigProperty::eLocalAssetPath"sv);
 
-	constexpr auto subpath = "/universe/default/"sv;
-	constexpr auto filename = "root.level.imp";
+	auto levelPath = std::filesystem::path { ::hg::move(rootPath) } / "universe/default/root.level.imp";
 
 	return storage::FileUrl {
 		clone(storage::FileProjectScheme),
-		engine::fs::Path { projectRoot->value().append(subpath).append(filename) }
+		engine::fs::Path { ::hg::move(levelPath) }
 	};
 }
 

@@ -7,6 +7,7 @@
 #include <Editor.Boot/Boot/AssetInit.hpp>
 #include <Editor.Boot/Boot/SerializationInit.hpp>
 #include <Editor.Boot/Boot/StorageInit.hpp>
+#include <Engine.Common/String/Utf8String.hpp>
 
 #include "SceneGpu.hpp"
 
@@ -54,7 +55,7 @@ namespace hg::test::gpu {
 			auto& config = engine.getConfig();
 			auto& modules = engine.getModules();
 
-			_tempRoot = std::filesystem::temp_directory_path() / "hg-editor-scene-boot";
+			_tempRoot = std::filesystem::temp_directory_path() / "hg-editor-scene-boot" / u8"sc\u00E8ne";
 			std::filesystem::create_directories(_tempRoot);
 
 			/* Config: editor assets are the repository assets, the project is a temp dir without assets. */
@@ -63,14 +64,14 @@ namespace hg::test::gpu {
 			const auto editorId = engine::cfg::query_provider_id(editorProvider);
 			const auto projectId = engine::cfg::query_provider_id(projectProvider);
 
-			const auto cache = (_tempRoot / ".cache").generic_string();
-			const auto projectAssets = (_tempRoot / "project-assets").generic_string();
-			std::ignore = config.init(engine::cfg::EditorConfigProperty::eLocalAssetPath, String { HG_TEST_ASSET_ROOT }, editorId);
-			std::ignore = config.init(engine::cfg::EditorConfigProperty::eLocalCachePath, String { cache }, editorId);
-			std::ignore = config.init(engine::cfg::EditorConfigProperty::eLocalEditorPath, String { _tempRoot.generic_string() }, editorId);
-			std::ignore = config.init(engine::cfg::ProjectConfigProperty::eLocalBasePath, String { _tempRoot.generic_string() }, projectId);
-			std::ignore = config.init(engine::cfg::ProjectConfigProperty::eLocalAssetPath, String { projectAssets }, projectId);
-			std::ignore = config.init(engine::cfg::ProjectConfigProperty::eLocalCachePath, String { cache }, projectId);
+			const auto cache = toUtf8(_tempRoot / ".cache").value();
+			const auto projectAssets = toUtf8(_tempRoot / "project-assets").value();
+			std::ignore = config.init(engine::cfg::EditorConfigProperty::eLocalAssetPath, fromByteString(String { HG_TEST_ASSET_ROOT }).value(), editorId);
+			std::ignore = config.init(engine::cfg::EditorConfigProperty::eLocalCachePath, cache, editorId);
+			std::ignore = config.init(engine::cfg::EditorConfigProperty::eLocalEditorPath, toUtf8(_tempRoot).value(), editorId);
+			std::ignore = config.init(engine::cfg::ProjectConfigProperty::eLocalBasePath, toUtf8(_tempRoot).value(), projectId);
+			std::ignore = config.init(engine::cfg::ProjectConfigProperty::eLocalAssetPath, projectAssets, projectId);
+			std::ignore = config.init(engine::cfg::ProjectConfigProperty::eLocalCachePath, cache, projectId);
 
 			/* Modules */
 			_resources = make_uptr<ResourceManager>();

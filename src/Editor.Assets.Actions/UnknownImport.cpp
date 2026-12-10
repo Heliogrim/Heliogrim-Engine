@@ -61,21 +61,34 @@ Result<void, std::runtime_error> actions::UnknownImport::apply() {
 		return Unexpected { std::runtime_error { "Unsupported url schema for import destination." } };
 	}
 
-	auto destination = [](ref<const FileUrl> importPath_) {
+	auto destination = [](ref<const FileUrl> importPath_) -> Opt<engine::res::ImportDestination> {
 
 		const auto& cfg = engine::Engine::getEngine()->getConfig();
-		const auto& projectPath = cfg.getTyped<String>(engine::cfg::ProjectConfigProperty::eLocalAssetPath);
+		const auto& projectPath = cfg.getTyped<Utf8String>(engine::cfg::ProjectConfigProperty::eLocalAssetPath);
 
 		::hg::assertrt(projectPath.has_value() && projectPath->has_value());
 
-		const auto projectParent = engine::fs::normalized_path_from(**projectPath);
+		auto projectRoot = engine::fs::Path::fromUtf8(**projectPath);
+		if (not projectRoot.has_value()) {
+			IM_CORE_ERRORF("Config path `ProjectConfigProperty::eLocalAssetPath` is not a valid path.");
+			return None;
+		}
+
+		const auto projectParent = engine::fs::normalized_path_from(projectRoot.value());
 		::hg::assertrt(importPath_.path().equals(projectParent) || importPath_.path().isSubPathOf(projectParent));
 
 		const auto relative = ::std::filesystem::relative(importPath_.path(), projectParent);
-		return engine::res::ImportDestination { .virtualBasePath = engine::fs::Path { relative }, .virtualRemapScheme = FileProjectScheme };
+		return SomeVal<engine::res::ImportDestination>(
+			engine::res::ImportDestination { .virtualBasePath = engine::fs::Path { relative }, .virtualRemapScheme = FileProjectScheme }
+		);
 	}(_importPath);
 
 	/**/
+
+	if (not destination.has_value()) {
+		setFinished();
+		return Unexpected { std::runtime_error { "Project asset path is not a valid path." } };
+	}
 
 	if (not std::filesystem::exists(_importPath.path())) {
 		std::filesystem::create_directories(_importPath.path());
@@ -106,7 +119,7 @@ Result<void, std::runtime_error> actions::UnknownImport::apply() {
 	/**/
 
 	// Follow-up action with its own log entry; nesting apply inside this body would deadlock under claims.
-	applyDeferred(Arci<AutoImportAction>::create(::hg::move(importFile), ::hg::move(destination)).into<Action>());
+	applyDeferred(Arci<AutoImportAction>::create(::hg::move(importFile), ::hg::move(destination).value()).into<Action>());
 	setFinished();
 
 	return Expected<void> {};
@@ -126,9 +139,15 @@ Result<Arci<actions::UnknownImport>, std::runtime_error> actions::makeUnknownWit
 
 	if (importPath_.path().empty()) {
 		const auto& cfg = engine::Engine::getEngine()->getConfig();
-		const auto& projectPath = cfg.getTyped<String>(engine::cfg::ProjectConfigProperty::eLocalAssetPath);
+		const auto& projectPath = cfg.getTyped<Utf8String>(engine::cfg::ProjectConfigProperty::eLocalAssetPath);
 		::hg::assertrt(projectPath.has_value() && projectPath->has_value());
-		importPath_ = FileUrl { clone(FileScheme), engine::fs::Path { **projectPath } };
+		auto projectRoot = engine::fs::Path::fromUtf8(**projectPath);
+		if (not projectRoot.has_value()) {
+			IM_CORE_ERRORF("Config path `ProjectConfigProperty::eLocalAssetPath` is not a valid path.");
+			return Unexpected { std::runtime_error { "Project asset path is not a valid path." } };
+		}
+
+		importPath_ = FileUrl { clone(FileScheme), ::hg::move(projectRoot).value() };
 	}
 
 	auto result = await(

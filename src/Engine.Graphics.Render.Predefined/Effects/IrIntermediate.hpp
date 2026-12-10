@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Engine.Common/__macro.hpp>
 #include <Engine.Graphics/vkinc.hpp>
 #include <cassert>
 
@@ -21,14 +22,22 @@ namespace hg::engine::render {
 		const auto& cfg = Engine::getEngine()->getConfig();
 		auto checks = Vector<std::pair<storage::UrlScheme, std::filesystem::path>> {};
 
-		const auto& projectPath = cfg.getTyped<String>(cfg::ProjectConfigProperty::eLocalAssetPath);
+		const auto& projectPath = cfg.getTyped<Utf8String>(cfg::ProjectConfigProperty::eLocalAssetPath);
 		if (projectPath.has_value() && projectPath->has_value()) {
-			checks.emplace_back(storage::FileProjectScheme, std::filesystem::path { **projectPath }.append(R"(shader)").lexically_normal());
+			if (auto root = fs::Path::fromUtf8(**projectPath); root.has_value()) {
+				checks.emplace_back(storage::FileProjectScheme, std::filesystem::path { ::hg::move(root).value() }.append(R"(shader)").lexically_normal());
+			} else {
+				IM_CORE_ERRORF("Config path `ProjectConfigProperty::eLocalAssetPath` is not a valid path.");
+			}
 		}
 
-		const auto& editorPath = cfg.getTyped<String>(cfg::EditorConfigProperty::eLocalAssetPath);
+		const auto& editorPath = cfg.getTyped<Utf8String>(cfg::EditorConfigProperty::eLocalAssetPath);
 		if (editorPath.has_value() && editorPath->has_value()) {
-			checks.emplace_back(storage::FileEditorScheme, std::filesystem::path { **editorPath }.append(R"(shader)").lexically_normal());
+			if (auto root = fs::Path::fromUtf8(**editorPath); root.has_value()) {
+				checks.emplace_back(storage::FileEditorScheme, std::filesystem::path { ::hg::move(root).value() }.append(R"(shader)").lexically_normal());
+			} else {
+				IM_CORE_ERRORF("Config path `EditorConfigProperty::eLocalAssetPath` is not a valid path.");
+			}
 		}
 
 		auto& system = *engine::StorageModule::get()->getSystem();
