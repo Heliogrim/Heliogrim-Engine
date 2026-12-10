@@ -78,6 +78,7 @@ u64 ReflowCapture::defaultImage() const noexcept {
 }
 
 void ReflowCapture::fill(const u64 targetKey_, ref<const graphics::scene::SceneView> view_, ref<UiInputs> inputs_, ref<FrameSync> sync_) {
+	const auto watched = scheduler::fiber::self::WatchScope {};
 	auto model = ptr<const reflow::UISceneModel> { nullptr };
 	if (const auto system = view_.getRenderSceneSystem(); system != nullptr) {
 		system->getRegistry().forEach<reflow::UISceneModel>(
@@ -97,6 +98,7 @@ void ReflowCapture::fill(const u64 targetKey_, ref<const graphics::scene::SceneV
 }
 
 void ReflowCapture::fill(const u64 targetKey_, ref<reflow::Window> window_, ref<UiInputs> inputs_, ref<FrameSync> sync_) {
+	const auto watched = scheduler::fiber::self::WatchScope {};
 	inputs_.opaque.clear();
 	inputs_.alpha.clear();
 
@@ -128,6 +130,7 @@ ref<reflow::ReflowCommandBuffer> ReflowCapture::recordsOf(const u64 targetKey_) 
 }
 
 void ReflowCapture::fill(const u64 targetKey_, ref<reflow::ReflowCommandBuffer> records_, ref<UiInputs> inputs_, ref<FrameSync> sync_) {
+	const auto watched = scheduler::fiber::self::WatchScope {};
 	inputs_.opaque.clear();
 	inputs_.alpha.clear();
 

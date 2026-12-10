@@ -50,6 +50,9 @@ namespace hg::engine::scheduler::fiber {
 		/** Stamped by the worker right before each launch or resume. */
 		std::chrono::steady_clock::time_point sliceStart {};
 
+		/** Open watched scopes (WatchScope) of the task on this fiber; lives here so a resume on another worker keeps it. */
+		u32 watchDepth = 0uL;
+
 	public:
 		#if defined(WIN32)
 		/**
