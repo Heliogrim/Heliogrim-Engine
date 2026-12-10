@@ -219,21 +219,18 @@ SharedPtr<uikit::Button> uikit::makeButton(
 	auto button = make_sptr<uikit::Button>();
 	const auto& theming = getRuntimeTheming();
 
+	// The theming is absent when no engine runs (tests): buttons stay unstyled.
+	const auto styleHover = [&](const auto level_) {
+		if (theming.has_value() && level_ <= 3u) {
+			button->setStateTheme(InteractiveStateFlagBits::eHover, theming->getStatedTheme(level_, { .hover = true }));
+		}
+	};
+
 	::hg::move(options_).apply(
 		Overloaded {
 			[&](TextButtonCreateOptions& textOptions_) {
 
-				switch (textOptions_.level) {
-					case 0: button->setStateTheme(InteractiveStateFlagBits::eHover, theming->getStatedTheme(0u, { .hover = true }));
-						break;
-					case 1: button->setStateTheme(InteractiveStateFlagBits::eHover, theming->getStatedTheme(1u, { .hover = true }));
-						break;
-					case 2: button->setStateTheme(InteractiveStateFlagBits::eHover, theming->getStatedTheme(2u, { .hover = true }));
-						break;
-					case 3: button->setStateTheme(InteractiveStateFlagBits::eHover, theming->getStatedTheme(3u, { .hover = true }));
-						break;
-					default: ;
-				}
+				styleHover(textOptions_.level);
 
 				/**/
 
@@ -243,33 +240,13 @@ SharedPtr<uikit::Button> uikit::makeButton(
 			},
 			[&](ImageButtonCreateOptions& imageOptions_) {
 
-				switch (imageOptions_.level) {
-					case 0: button->setStateTheme(InteractiveStateFlagBits::eHover, theming->getStatedTheme(0u, { .hover = true }));
-						break;
-					case 1: button->setStateTheme(InteractiveStateFlagBits::eHover, theming->getStatedTheme(1u, { .hover = true }));
-						break;
-					case 2: button->setStateTheme(InteractiveStateFlagBits::eHover, theming->getStatedTheme(2u, { .hover = true }));
-						break;
-					case 3: button->setStateTheme(InteractiveStateFlagBits::eHover, theming->getStatedTheme(3u, { .hover = true }));
-						break;
-					default: ;
-				}
+				styleHover(imageOptions_.level);
 
 				button->addChild(::hg::move(imageOptions_.image));
 			},
 			[&](ButtonCreateOptions& customOptions_) {
 
-				switch (customOptions_.level) {
-					case 0: button->setStateTheme(InteractiveStateFlagBits::eHover, theming->getStatedTheme(0u, { .hover = true }));
-						break;
-					case 1: button->setStateTheme(InteractiveStateFlagBits::eHover, theming->getStatedTheme(1u, { .hover = true }));
-						break;
-					case 2: button->setStateTheme(InteractiveStateFlagBits::eHover, theming->getStatedTheme(2u, { .hover = true }));
-						break;
-					case 3: button->setStateTheme(InteractiveStateFlagBits::eHover, theming->getStatedTheme(3u, { .hover = true }));
-						break;
-					default: ;
-				}
+				styleHover(customOptions_.level);
 
 				button->addChild(::hg::move(customOptions_.children));
 			}

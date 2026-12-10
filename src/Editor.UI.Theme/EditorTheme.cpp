@@ -159,6 +159,8 @@ static Theme generate_base_theme() {
 	theme.addPaintStyle("edge-strip"sv, PaintStyleAttributes { styles.root.hierarchy_background, flatRadius });
 	theme.addPaintStyle("dialog-scrim"sv, PaintStyleAttributes { styles.lvl3.normal.color_background, flatRadius });
 	theme.addPaintStyle("dialog-card"sv, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius });
+	theme.addPaintStyle("status-footer"sv, PaintStyleAttributes { styles.root.hierarchy_background, flatRadius });
+	theme.addPaintStyle("status-footer-menu"sv, PaintStyleAttributes { styles.root.menu_background, styles.root.structure_borderRadius });
 	theme.addPaintStyle("notification-history"sv, PaintStyleAttributes { styles.root.menu_background, styles.root.structure_borderRadius });
 	theme.addPaintStyle("panel-placeholder"sv, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius });
 	// Keys are StringViews; every key must be a literal so it outlives the theme.

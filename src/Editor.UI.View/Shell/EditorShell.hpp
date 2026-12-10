@@ -2,6 +2,7 @@
 
 #include "PanelRegistry.hpp"
 #include "ShellLayoutFile.hpp"
+#include "StatusFooter.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import std;
@@ -36,6 +37,7 @@ namespace hg::editor::ui {
 			String id;
 			wptr<engine::reflow::Window> window;
 			sptr<engine::reflow::uikit::DockArea> area;
+			sptr<StatusFooter> footer;
 			sptr<engine::reflow::Widget> content;
 			Vector<std::pair<engine::reflow::uikit::PanelId, u64>> known;
 		};
