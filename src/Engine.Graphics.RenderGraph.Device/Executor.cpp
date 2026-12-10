@@ -90,15 +90,19 @@ namespace {
 
 	[[nodiscard]] vk::ImageSubresourceRange rangeOf(ref<const ResourceView> view_) noexcept;
 
+	using ImageBarriers = engine::memory::ArenaVector<vk::ImageMemoryBarrier2, render::RecordingBump>;
+	using BufferBarriers = engine::memory::ArenaVector<vk::BufferMemoryBarrier2, render::RecordingBump>;
+
 	/** Handles that resolve to nothing (not backed this frame) are skipped. */
 	void convert(
 		ref<const BarrierSet> set_,
 		ref<const FrameState> state_,
 		ref<const Executor::ResolveFn> external_,
-		ref<engine::render::cmd::BarrierInfo> into_
+		ref<ImageBarriers> images_,
+		ref<BufferBarriers> buffers_
 	);
 
-	void emit(ref<engine::render::cmd::RenderCommandBuffer> commands_, render::cmd::BarrierInfo info_);
+	void emit(ref<engine::render::cmd::RenderCommandBuffer> commands_, ref<const ImageBarriers> images_, ref<const BufferBarriers> buffers_);
 }
 
 Executor::Executor(
@@ -327,10 +331,11 @@ u64 Executor::execute(
 	auto remaining = std::atomic<u32> { static_cast<u32>(order.size()) };
 	auto done = scheduler::Signal {};
 
-	const auto emitSet = [&](ref<render::cmd::RenderCommandBuffer> commands_, ref<const BarrierSet> set_) {
-		auto info = cmd::BarrierInfo {};
-		convert(set_, state_, external_, info);
-		emit(commands_, std::move(info));
+	const auto emitSet = [&](ref<render::RecordingBump> bump_, ref<render::cmd::RenderCommandBuffer> commands_, ref<const BarrierSet> set_) {
+		auto images = ImageBarriers { engine::memory::alloc<vk::ImageMemoryBarrier2>(bump_) };
+		auto buffers = BufferBarriers { engine::memory::alloc<vk::BufferMemoryBarrier2>(bump_) };
+		convert(set_, state_, external_, images, buffers);
+		emit(commands_, images, buffers);
 	};
 
 	assert(compiled_.passStates().size() == passes.size());
@@ -345,10 +350,10 @@ u64 Executor::execute(
 
 		/* one barrier per set: two layout transitions of one subresource in one barrier have no defined order */
 		for (const auto set : before[i]) {
-			emitSet(commands, *set);
+			emitSet(bump, commands, *set);
 		}
 
-		emitSet(commands, compiled_.barriers().beforePass[i]);
+		emitSet(bump, commands, compiled_.barriers().beforePass[i]);
 
 		/* the compiled binds first; a body may re-bind an id and the last bind wins */
 		const auto& declaration = compiled_.graph().declaration;
@@ -383,7 +388,7 @@ u64 Executor::execute(
 		}
 
 		for (const auto set : after[i]) {
-			emitSet(commands, *set);
+			emitSet(bump, commands, *set);
 		}
 
 		commands.end();
@@ -436,29 +441,38 @@ u64 Executor::execute(
 	}
 
 	/* the frame end barriers, plus the exit barriers of an empty branch that sits behind the last pass */
-	auto tail = Vector<cmd::BarrierInfo> {};
-	for (const auto set : before[count]) {
-		convert(*set, state_, external_, tail.emplace_back());
-	}
-
-	convert(compiled_.barriers().frameEnd, state_, external_, tail.emplace_back());
-	if (std::ranges::any_of(tail, [](const auto& info_) { return not info_.images.empty() || not info_.buffers.empty(); })) {
-		auto& pool = _pools.acquire(slot_);
-		const auto thread = scheduler::thread::self::getIdx();
-		auto& cmd = take(slot_, thread, pool);
-
+	{
 		auto bump = render::RecordingBump { _memory.frame(slot_) };
-		auto commands = render::cmd::RenderCommandBuffer { bump };
-		commands.begin();
-		for (auto& info : tail) {
-			emit(commands, std::move(info));
+		auto tail = Vector<std::pair<ImageBarriers, BufferBarriers>> {};
+		const auto convertTail = [&](ref<const BarrierSet> set_) {
+			auto& [images, buffers] = tail.emplace_back(
+				ImageBarriers { engine::memory::alloc<vk::ImageMemoryBarrier2>(bump) },
+				BufferBarriers { engine::memory::alloc<vk::BufferMemoryBarrier2>(bump) }
+			);
+			convert(set_, state_, external_, images, buffers);
+		};
+		for (const auto set : before[count]) {
+			convertTail(*set);
 		}
 
-		commands.end();
+		convertTail(compiled_.barriers().frameEnd);
+		if (std::ranges::any_of(tail, [](const auto& pair_) { return not pair_.first.empty() || not pair_.second.empty(); })) {
+			auto& pool = _pools.acquire(slot_);
+			const auto thread = scheduler::thread::self::getIdx();
+			auto& cmd = take(slot_, thread, pool);
 
-		recordInto(commands, cmd, slot_, thread, resolver);
-		buffers.push_back(&cmd);
-		assert(scheduler::thread::self::getIdx() == thread);
+			auto commands = render::cmd::RenderCommandBuffer { bump };
+			commands.begin();
+			for (const auto& [images, buffers] : tail) {
+				emit(commands, images, buffers);
+			}
+
+			commands.end();
+
+			recordInto(commands, cmd, slot_, thread, resolver);
+			buffers.push_back(&cmd);
+			assert(scheduler::thread::self::getIdx() == thread);
+		}
 	}
 
 	/* a fresh persistent image is in UNDEFINED, while the derived barriers assume its resting layout: transition it
@@ -497,7 +511,7 @@ u64 Executor::execute(
 			auto bump = render::RecordingBump { _memory.frame(slot_) };
 			auto commands = render::cmd::RenderCommandBuffer { bump };
 			commands.begin();
-			emitSet(commands, set);
+			emitSet(bump, commands, set);
 			commands.end();
 			recordInto(commands, cmd, slot_, thread, resolver);
 			assert(scheduler::thread::self::getIdx() == thread);
@@ -649,8 +663,12 @@ namespace {
 		ref<const BarrierSet> set_,
 		ref<const FrameState> state_,
 		ref<const Executor::ResolveFn> external_,
-		ref<engine::render::cmd::BarrierInfo> into_
+		ref<ImageBarriers> images_,
+		ref<BufferBarriers> buffers_
 	) {
+		images_.reserve(set_.images.size());
+		buffers_.reserve(set_.buffers.size());
+
 		const auto resolve = [&](const ResourceHandle handle_) -> Opt<DeviceResource> {
 			if (auto found = state_.resource(handle_); found.has_value()) {
 				return found;
@@ -668,7 +686,7 @@ namespace {
 				continue;
 			}
 
-			into_.images.emplace_back(
+			images_.emplace_back(
 				vk::ImageMemoryBarrier2 {
 					barrier.srcStage, barrier.srcAccess, barrier.dstStage, barrier.dstAccess,
 					barrier.oldLayout, barrier.newLayout, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
@@ -683,7 +701,7 @@ namespace {
 				continue;
 			}
 
-			into_.buffers.emplace_back(
+			buffers_.emplace_back(
 				vk::BufferMemoryBarrier2 {
 					barrier.srcStage, barrier.srcAccess, barrier.dstStage, barrier.dstAccess,
 					VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, resolved->buffer, 0uLL, VK_WHOLE_SIZE
@@ -692,9 +710,9 @@ namespace {
 		}
 	}
 
-	void emit(ref<engine::render::cmd::RenderCommandBuffer> commands_, render::cmd::BarrierInfo info_) {
-		if (not info_.images.empty() || not info_.buffers.empty()) {
-			commands_.barrier(std::move(info_));
+	void emit(ref<engine::render::cmd::RenderCommandBuffer> commands_, ref<const ImageBarriers> images_, ref<const BufferBarriers> buffers_) {
+		if (not images_.empty() || not buffers_.empty()) {
+			commands_.barrier(images_, buffers_);
 		}
 	}
 }
