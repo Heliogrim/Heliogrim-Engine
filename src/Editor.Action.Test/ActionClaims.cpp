@@ -17,8 +17,8 @@ import Engine.Scheduler;
 import Heliogrim;
 import std;
 
-using namespace hg;
 using namespace hg::editor;
+using namespace hg;
 
 namespace EditorAction {
 	namespace {
@@ -496,9 +496,9 @@ namespace EditorAction {
 	TEST_F(ActionClaims, ApplyDeferredWithoutModuleReportsFailure) {
 		withManager(
 			[](ref<ActionManager>) {
-				Watchdog dog {};
-				Signal reported {};
-				std::atomic_bool failed { false };
+				auto dog = Watchdog {};
+				auto reported = Signal {};
+				auto failed = std::atomic_bool { false };
 				applyDeferred(
 					make({}, [] {}),
 					[&](ref<const Result<void, std::runtime_error>> result_) {
@@ -513,11 +513,49 @@ namespace EditorAction {
 		);
 	}
 
+	TEST_F(ActionClaims, ApplyDeferredWithModuleAppliesAndReportsSuccess) {
+		auto dog = Watchdog {};
+
+		auto& modules = engine::Engine::getEngine()->getModules();
+		auto module = make_uptr<ActionManager>(*engine::Engine::getEngine());
+		module->setup();
+		std::ignore = modules.addSubModule(::hg::move(module));
+
+		// Unregisters even when an assertion below returns early.
+		const auto cleanup = std::shared_ptr<void> {
+			nullptr,
+			[&modules](void*) {
+				auto registered = modules.getSubModule(ActionDepKey);
+				EXPECT_NE(registered, nullptr);
+				if (registered != nullptr) {
+					EXPECT_TRUE(modules.removeSubModule(registered));
+				}
+			}
+		};
+
+		// Shared state: a timed-out wait leaves the late task writing to it, not to this frame.
+		auto reported = std::make_shared<std::promise<void>>();
+		auto ran = std::make_shared<std::atomic_int>(0);
+		auto succeeded = std::make_shared<std::atomic_bool>(false);
+		auto finished = reported->get_future();
+		applyDeferred(
+			make({}, [ran] { ++*ran; }),
+			[reported, succeeded](ref<const Result<void, std::runtime_error>> result_) {
+				*succeeded = result_.has_value();
+				reported->set_value();
+			}
+		);
+		ASSERT_EQ(finished.wait_for(std::chrono::seconds { 5 }), std::future_status::ready);
+		EXPECT_TRUE(succeeded->load());
+		EXPECT_EQ(ran->load(), 1);
+	}
+
 	TEST_F(ActionClaims, RefusedSaveThroughManagerReturnsError) {
 		withManager(
 			[](ref<ActionManager> mgr_) {
 				auto level = Arci<engine::core::Level>::create(LevelGuid { 1u, 2u, 3u, 4uLL });
 				level->markUnknownData();
+
 				const auto result = mgr_.apply(Arci<scene::actions::SaveLevel>::create(::hg::move(level)));
 				EXPECT_FALSE(result.has_value());
 			}
@@ -533,6 +571,7 @@ namespace EditorAction {
 					level->markUnknownData();
 					levels.emplace_back(::hg::move(level));
 				}
+
 				const auto result = mgr_.apply(Arci<scene::actions::SaveAllLevels>::create(::hg::move(levels)));
 				EXPECT_FALSE(result.has_value());
 			}
