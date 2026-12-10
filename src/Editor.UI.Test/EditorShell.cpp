@@ -3,13 +3,14 @@
 /**/
 
 #include <Engine.Common/__macro.hpp>
+
 #include "TestWindowManager.hpp"
 #include "../Engine.Scheduler.Test/TestSchedulerEngine.hpp"
 
 import Editor.Action;
+import Editor.UI;
 import Editor.UI.Service;
 import Editor.UI.View;
-import Editor.UI;
 import Engine.Common;
 import Engine.Input;
 import Engine.Reflow;
@@ -17,15 +18,16 @@ import Engine.Reflow.Uikit;
 import Engine.Scheduler;
 import std;
 
-using namespace hg;
 using namespace hg::editor::ui;
-using namespace hg::engine::reflow;
 using namespace hg::engine::reflow::uikit;
+using namespace hg::engine::reflow;
+using namespace hg;
 
-namespace EditorShellModule {
+namespace hg::test {
 	namespace {
-		namespace fs = std::filesystem;
 		using namespace std::chrono_literals;
+
+		namespace fs = std::filesystem;
 
 		constexpr auto keyEnter = 0x0DU;
 		constexpr auto keyEscape = 0x1BU;
@@ -37,9 +39,28 @@ namespace EditorShellModule {
 			String state;
 		};
 
-		[[nodiscard]] PanelId pid(StringView kind_, StringView key_ = {}) {
+		[[nodiscard]] PanelId pid(const StringView kind_, const StringView key_ = {}) {
 			return PanelId { String { kind_ }, String { key_ } };
 		}
+
+		/** Adds a stored document of test.doc to the stack of a project state. */
+		void addStored(ref<ProjectShellState> state_, const u64 stack_, const StringView key_);
+
+		[[nodiscard]] u64 defaultStack(const StringView kind_);
+
+		/** Records the keys it receives. */
+		class KeyWrapper final :
+			public InputBindingProvider {
+		public:
+			KeyWrapper() : InputBindingProvider(nullptr) {}
+
+			EventReply invokeOnKeyDown(ref<const KeyboardEvent>) override {
+				seen = true;
+				return EventReply {};
+			}
+
+			bool seen = false;
+		};
 
 		struct EditorShell :
 			public testing::Test {
@@ -53,10 +74,11 @@ namespace EditorShellModule {
 			Vector<wptr<Widget>> watched;
 			Vector<bool> expiredAtMake;
 			Vector<sptr<Widget>> collected;
-
-			void noteMake() {
-				expiredAtMake.push_back(std::ranges::all_of(watched, [](const auto& w_) { return w_.expired(); }));
-			}
+			Vector<std::pair<String, WindowRecord>> opened;
+			Vector<sptr<Window>> alive;
+			Vector<sptr<Window>> closedWindows;
+			Vector<sptr<DockArea>> closedAreas;
+			Vector<sptr<Window>> closedNow;
 			ReflowState state;
 			LayoutContext ctx {
 				.localOffset = math::vec2 { 0.F },
@@ -65,6 +87,46 @@ namespace EditorShellModule {
 			};
 			sptr<Window> window;
 			uptr<editor::ui::EditorShell> shell;
+
+			[[nodiscard]] editor::ui::ShellWindowFactory makeFactory() {
+				return editor::ui::ShellWindowFactory {
+					.open = [this](const StringView id_, ref<const WindowRecord> record_) -> sptr<Window> {
+						opened.emplace_back(String { id_ }, record_);
+						auto created = make_sptr<Window>();
+						created->setClientSize(math::vec2 { 320.F, 240.F });
+						alive.push_back(created);
+						return created;
+					},
+					.close = [this](mref<sptr<Window>> window_, mref<sptr<DockArea>> area_) {
+						closedWindows.push_back(::hg::move(window_));
+						closedAreas.push_back(::hg::move(area_));
+					},
+					.closeNow = [this](mref<sptr<Window>> window_) { closedNow.push_back(::hg::move(window_)); }
+				};
+			}
+
+			void useFactory() {
+				shell->setWindowFactory(makeFactory());
+			}
+
+			/** Tear-outs queue their window-open job in jobs_; the adoption then waits for queue.drain(). */
+			void useDeferredFactory(ref<Vector<std::function<void()>>> jobs_) {
+				auto factory = makeFactory();
+				factory.post = [&jobs_](std::function<void()> job_) { jobs_.push_back(::hg::move(job_)); };
+				shell->setWindowFactory(::hg::move(factory));
+			}
+
+			[[nodiscard]] bool hasRecord(const StringView id_) const {
+				return std::ranges::any_of(shell->layout().geometry, [&](const auto& r_) { return r_.id == id_; });
+			}
+
+			void tearOut(ref<const PanelId> panel_, const math::vec2 at_ = math::vec2 { 900.F, 100.F }) {
+				shell->area("main").onTearOut(panel_, at_);
+			}
+
+			void noteMake() {
+				expiredAtMake.push_back(std::ranges::all_of(watched, [](const auto& w_) { return w_.expired(); }));
+			}
 
 			[[nodiscard]] static ref<WindowManager> router() {
 				return *WindowManager::get();
@@ -95,14 +157,14 @@ namespace EditorShellModule {
 				tick();
 			}
 
-			void addTool(const char* id_, const bool scene_ = false) {
+			void addTool(const StringView id_, const bool scene_ = false) {
 				registry.add(
 					PanelKind {
-						.id = id_,
-						.title = id_,
+						.id = String { id_ },
+						.title = String { id_ },
 						.rendersScene = scene_,
 						.tool = true,
-						.make = [this](cref<PanelId>, StringView) -> sptr<Widget> {
+						.make = [this](ref<const PanelId>, StringView) -> sptr<Widget> {
 							noteMake();
 							auto widget = make_sptr<Paint>();
 							made.push_back(widget);
@@ -120,7 +182,7 @@ namespace EditorShellModule {
 				fs::create_directories(dir);
 				file = dir / "shell.yaml";
 
-				editor::ui::test::TestWindowManager::install();
+				TestWindowManager::install();
 
 				addTool("editor.scene-hierarchy");
 				addTool("editor.scene-viewport", true);
@@ -147,9 +209,12 @@ namespace EditorShellModule {
 						.title = "Doc",
 						.rendersScene = false,
 						.tool = false,
-						.make = [this](cref<PanelId> id_, StringView state_) -> sptr<Widget> {
+						.make = [this](ref<const PanelId> id_, const StringView state_) -> sptr<Widget> {
 							noteMake();
-							if (id_.key.starts_with("missing:")) { return nullptr; }
+							if (id_.key.starts_with("missing:")) {
+								return nullptr;
+							}
+
 							auto probe = make_sptr<Probe>();
 							probe->key = id_.key;
 							probe->state = String { state_ };
@@ -157,7 +222,7 @@ namespace EditorShellModule {
 							makeStates.push_back(probe->state);
 							return probe;
 						},
-						.saveState = [](cref<Widget> widget_) -> String { return static_cast<cref<Probe>>(widget_).state; }
+						.saveState = [](ref<const Widget> widget_) -> String { return static_cast<ref<const Probe>>(widget_).state; }
 					}
 				);
 
@@ -169,6 +234,10 @@ namespace EditorShellModule {
 
 			void TearDown() override {
 				shell.reset();
+				closedAreas.clear();
+				closedWindows.clear();
+				closedNow.clear();
+				alive.clear();
 				router().unregisterWindow(window.get());
 				window.reset();
 				WindowManager::destroy();
@@ -180,23 +249,23 @@ namespace EditorShellModule {
 				return make_uptr<editor::ui::EditorShell>(router(), registry, center, queue, file);
 			}
 
-			void start(const char* project_ = "a") {
+			void start(const StringView project_ = "a") {
 				shell->mount(window);
 				shell->switchProject(project_);
 				tick();
 			}
 
-			[[nodiscard]] static u32 activeIndexOf(cref<DockTree> tree_, const u64 stack_) {
+			[[nodiscard]] static u32 activeIndexOf(ref<const DockTree> tree_, const u64 stack_) {
 				return std::get<DockStack>(*tree_.node(stack_)).active;
 			}
 
-			[[nodiscard]] static u64 count(cref<DockTree> tree_) {
+			[[nodiscard]] static u64 count(ref<const DockTree> tree_) {
 				auto total = u64 { 0 };
 				for (const auto stack : tree_.stacks()) { total += std::get<DockStack>(*tree_.node(stack)).panels.size(); }
 				return total;
 			}
 
-			[[nodiscard]] u64 stackOfTool(const char* kind_) const {
+			[[nodiscard]] u64 stackOfTool(const StringView kind_) const {
 				return *shell->tree("main").stackOf(pid(kind_));
 			}
 		};
@@ -323,7 +392,7 @@ namespace EditorShellModule {
 
 		const auto other = dir / "other.yaml";
 		ASSERT_TRUE(writeShellLayout(other, shell->layout()).has_value());
-		const auto read = [](cref<fs::path> path_) {
+		const auto read = [](ref<const fs::path> path_) {
 			auto in = std::ifstream { path_, std::ios::binary };
 			return std::string { std::istreambuf_iterator<char> { in }, std::istreambuf_iterator<char> {} };
 		};
@@ -415,18 +484,6 @@ namespace EditorShellModule {
 		EXPECT_EQ(center.history().size(), 1uz);
 	}
 
-	namespace {
-		/** Adds a stored document of test.doc to the stack of a project state. */
-		void addStored(ProjectShellState& state_, const u64 stack_, const StringView key_) {
-			state_.windows.front().dock.insertIntoStack(stack_, pid("test.doc", key_), None);
-			state_.documents.push_back(DocumentRecord { .panel = pid("test.doc", key_), .state = String { "s:" } + String { key_ } });
-		}
-
-		[[nodiscard]] u64 defaultStack(const StringView kind_) {
-			return *makeDefaultProjectState().windows.front().dock.stackOf(pid(kind_));
-		}
-	}
-
 	TEST_F(EditorShell, SwitchProjectStoresAndRestores) {
 		start("a");
 		shell->openPanel("test.doc", "asset-1");
@@ -454,7 +511,10 @@ namespace EditorShellModule {
 		EXPECT_EQ(rootAfter.fractions, rootBefore.fractions);
 		for (const auto child : rootBefore.children) {
 			const auto* nestedBefore = std::get_if<DockSplit>(before.node(child));
-			if (nestedBefore == nullptr) { continue; }
+			if (nestedBefore == nullptr) {
+				continue;
+			}
+
 			const auto& nestedAfter = std::get<DockSplit>(*after.node(child));
 			EXPECT_EQ(nestedAfter.children, nestedBefore->children);
 			EXPECT_EQ(nestedAfter.fractions, nestedBefore->fractions);
@@ -553,22 +613,6 @@ namespace EditorShellModule {
 		for (const auto flag : expiredAtMake) { EXPECT_TRUE(flag); }
 	}
 
-	namespace {
-		/** Records the keys it receives. */
-		class KeyWrapper final :
-			public InputBindingProvider {
-		public:
-			bool seen = false;
-
-			KeyWrapper() : InputBindingProvider(nullptr) {}
-
-			EventReply invokeOnKeyDown(ref<const KeyboardEvent>) override {
-				seen = true;
-				return EventReply {};
-			}
-		};
-	}
-
 	TEST_F(EditorShell, UnknownKindShowsPlaceholderTab) {
 		auto stored = ShellLayout {};
 		stored.projects[String { "a" }] = makeDefaultProjectState();
@@ -652,11 +696,17 @@ namespace EditorShellModule {
 		}
 		const auto hostRef = wptr<NotificationHost> { host };
 		const auto findIn = [this](const StringView name_) {
-			for (const auto& root : *window->children()) { if (auto hit = find<Widget>(root, name_)) { return hit; } }
+			for (const auto& root : *window->children()) {
+				if (auto hit = find<Widget>(root, name_)) {
+					return hit;
+				}
+			}
+
 			return sptr<Widget> {};
 		};
 		const auto footerRef = wptr<Widget> { findIn("status-footer") };
 		ASSERT_FALSE(footerRef.expired());
+
 		const auto historyButton = findIn("footer-history");
 		ASSERT_NE(historyButton, nullptr);
 		click(historyButton);
@@ -755,6 +805,7 @@ namespace EditorShellModule {
 		const auto tabs = std::dynamic_pointer_cast<TabStack>(top);
 		ASSERT_TRUE(split != nullptr || tabs != nullptr);
 		EXPECT_GT(split != nullptr ? split->get<attr::BoxLayout::heightGrow>() : tabs->get<attr::BoxLayout::heightGrow>(), 0.F);
+
 		shell->openPanel("test.doc", "d");
 		settle();
 		press(0x41U);
@@ -781,14 +832,15 @@ namespace EditorShellModule {
 			}
 		);
 
-		auto done = std::make_shared<std::atomic_bool>(false);
+		auto done = std::make_shared<std::promise<void>>();
+		auto finished = done->get_future();
 		auto label = std::make_shared<String>();
 		auto provider = make_sptr<InputBindingProvider>(
 			Opt<ref<const editor::ui::service::InputBindingList>> { list },
 			std::function<void(mref<engine::diag::Diagnostic>)> {},
 			[done, label](const StringView label_, bool, StringView) {
 				*label = String { label_ };
-				*done = true;
+				done->set_value();
 			}
 		);
 		shell->setRootWrap(
@@ -807,11 +859,7 @@ namespace EditorShellModule {
 
 		router().route(window, engine::input::event::KeyboardEvent { 's', true, 0x00C0u });
 
-		const auto until = std::chrono::steady_clock::now() + 5s;
-		while (not done->load() && std::chrono::steady_clock::now() < until) {
-			std::this_thread::sleep_for(1ms);
-		}
-		EXPECT_TRUE(done->load());
+		EXPECT_EQ(finished.wait_for(5s), std::future_status::ready);
 		EXPECT_EQ(*label, "Save");
 
 		shell->unmount();
@@ -826,5 +874,353 @@ namespace EditorShellModule {
 		shell->switchProject("b");
 		shell->saveNow();
 		EXPECT_TRUE(shell->layout().geometry.empty());
+	}
+
+	TEST_F(EditorShell, ViewportCannotTearOut) {
+		start();
+		useFactory();
+		const auto& area = shell->area("main");
+		ASSERT_TRUE(static_cast<bool>(area.canTearOut));
+		EXPECT_FALSE(area.canTearOut(pid("editor.scene-viewport")));
+		EXPECT_TRUE(area.canTearOut(pid("editor.properties")));
+	}
+
+	TEST_F(EditorShell, TearOutCreatesWindowRecord) {
+		start();
+		useFactory();
+		tearOut(pid("editor.properties"));
+
+		ASSERT_EQ(opened.size(), 1uz);
+		EXPECT_EQ(opened[0].first, "w1");
+		EXPECT_EQ(opened[0].second.id, "w1");
+		EXPECT_EQ(opened[0].second.offset, (math::ivec2 { 900, 100 }));
+		EXPECT_GT(opened[0].second.size.x, 0);
+		EXPECT_TRUE(shell->tree("w1").stackOf(pid("editor.properties")).has_value());
+		EXPECT_FALSE(shell->tree("main").stackOf(pid("editor.properties")).has_value());
+		EXPECT_EQ(shell->layout().nextWindowId, 2uLL);
+		EXPECT_TRUE(std::ranges::any_of(shell->layout().geometry, [](const auto& r_) { return r_.id == "w1"; }));
+	}
+
+	TEST_F(EditorShell, TearOutIsDeferredThroughPoster) {
+		start();
+		useFactory();
+		Vector<std::function<void()>> jobs;
+		auto factory = editor::ui::ShellWindowFactory {
+			.open = [this](const StringView id_, ref<const WindowRecord> record_) -> sptr<Window> {
+				opened.emplace_back(String { id_ }, record_);
+				auto created = make_sptr<Window>();
+				created->setClientSize(math::vec2 { 320.F, 240.F });
+				alive.push_back(created);
+				return created;
+			},
+			.post = [&jobs](std::function<void()> job_) { jobs.push_back(::hg::move(job_)); }
+		};
+		shell->setWindowFactory(::hg::move(factory));
+
+		tearOut(pid("editor.properties"));
+		EXPECT_TRUE(opened.empty());
+		ASSERT_EQ(jobs.size(), 1uZ);
+		jobs.front()();
+		EXPECT_EQ(opened.size(), 1uZ);
+		// The job only opens the window; the shell adopts it on the UI queue.
+		EXPECT_TRUE(shell->tree("main").stackOf(pid("editor.properties")).has_value());
+		EXPECT_FALSE(hasRecord("w1"));
+		queue.drain();
+		EXPECT_TRUE(shell->tree("w1").stackOf(pid("editor.properties")).has_value());
+		EXPECT_FALSE(shell->tree("main").stackOf(pid("editor.properties")).has_value());
+		EXPECT_TRUE(hasRecord("w1"));
+	}
+
+	TEST_F(EditorShell, DeferredTearOutAfterUnmountIsNoop) {
+		start();
+		Vector<std::function<void()>> jobs;
+		shell->setWindowFactory(
+			editor::ui::ShellWindowFactory {
+				.open = [this](const StringView id_, ref<const WindowRecord> record_) -> sptr<Window> {
+					opened.emplace_back(String { id_ }, record_);
+					return make_sptr<Window>();
+				},
+				.post = [&jobs](std::function<void()> job_) { jobs.push_back(::hg::move(job_)); }
+			}
+		);
+		tearOut(pid("editor.properties"));
+		ASSERT_EQ(jobs.size(), 1uZ);
+		shell->unmount();
+		jobs.front()();
+		EXPECT_TRUE(opened.empty());
+	}
+
+	TEST_F(EditorShell, DoubleDeferredTearOutAdoptsOnce) {
+		start();
+		Vector<std::function<void()>> jobs;
+		useDeferredFactory(jobs);
+		tearOut(pid("editor.properties"));
+		tearOut(pid("editor.properties"));
+		ASSERT_EQ(jobs.size(), 2uZ);
+		for (const auto& job : jobs) { job(); }
+		queue.drain();
+
+		ASSERT_EQ(opened.size(), 2uZ);
+		EXPECT_TRUE(shell->tree("w1").stackOf(pid("editor.properties")).has_value());
+		EXPECT_FALSE(shell->tree("main").stackOf(pid("editor.properties")).has_value());
+		EXPECT_FALSE(hasRecord("w2"));
+		ASSERT_EQ(closedWindows.size(), 1uZ);
+		EXPECT_EQ(closedWindows.front(), alive.back());
+		ASSERT_EQ(closedAreas.size(), 1uZ);
+		EXPECT_EQ(closedAreas.front(), nullptr);
+	}
+
+	TEST_F(EditorShell, DeferredTearOutOfClosedPanelClosesWindow) {
+		start();
+		Vector<std::function<void()>> jobs;
+		useDeferredFactory(jobs);
+		tearOut(pid("editor.properties"));
+		ASSERT_EQ(jobs.size(), 1uZ);
+		shell->area("main").close(pid("editor.properties"));
+		jobs.front()();
+		queue.drain();
+
+		EXPECT_EQ(opened.size(), 1uZ);
+		EXPECT_FALSE(shell->tree("main").stackOf(pid("editor.properties")).has_value());
+		EXPECT_FALSE(hasRecord("w1"));
+		ASSERT_EQ(closedWindows.size(), 1uZ);
+		EXPECT_EQ(closedWindows.front(), alive.front());
+	}
+
+	TEST_F(EditorShell, UnmountBetweenTearOutPhasesDropsAdoption) {
+		start();
+		Vector<std::function<void()>> jobs;
+		auto factory = makeFactory();
+		factory.open = [this](const StringView id_, ref<const WindowRecord> record_) -> sptr<Window> {
+			// The shell goes away while the job is parked in the open.
+			shell->unmount();
+			shell.reset();
+			opened.emplace_back(String { id_ }, record_);
+			auto created = make_sptr<Window>();
+			alive.push_back(created);
+			return created;
+		};
+		factory.post = [&jobs](std::function<void()> job_) { jobs.push_back(::hg::move(job_)); };
+		shell->setWindowFactory(::hg::move(factory));
+
+		tearOut(pid("editor.properties"));
+		ASSERT_EQ(jobs.size(), 1uZ);
+		jobs.front()();
+		ASSERT_EQ(shell, nullptr);
+		queue.drain();
+
+		EXPECT_EQ(opened.size(), 1uZ);
+		ASSERT_EQ(closedWindows.size(), 1uZ);
+		EXPECT_EQ(closedWindows.front(), alive.front());
+	}
+
+	TEST_F(EditorShell, RemountDropsDeferredTearOut) {
+		start();
+		Vector<std::function<void()>> jobs;
+		useDeferredFactory(jobs);
+		tearOut(pid("editor.properties"));
+		tearOut(pid("editor.scene-hierarchy"));
+		ASSERT_EQ(jobs.size(), 2uZ);
+		// The first job opened its window before the unmount, the second runs after the remount.
+		jobs.front()();
+		EXPECT_EQ(opened.size(), 1uZ);
+		shell->unmount();
+		start();
+		jobs.back()();
+		queue.drain();
+
+		EXPECT_EQ(opened.size(), 1uZ);
+		EXPECT_TRUE(shell->tree("main").stackOf(pid("editor.properties")).has_value());
+		EXPECT_TRUE(shell->tree("main").stackOf(pid("editor.scene-hierarchy")).has_value());
+		EXPECT_FALSE(hasRecord("w1"));
+		EXPECT_FALSE(hasRecord("w2"));
+		ASSERT_EQ(closedWindows.size(), 1uZ);
+		EXPECT_EQ(closedWindows.front(), alive.front());
+	}
+
+	TEST_F(EditorShell, LastPanelLeavingClosesWindowKeepsRecord) {
+		start();
+		useFactory();
+		tearOut(pid("editor.properties"));
+		ASSERT_EQ(opened.size(), 1uz);
+		const auto weak = wptr<DockArea> { std::static_pointer_cast<DockArea>(shell->area("w1").shared_from_this()) };
+
+		// Ctrl+W on the focused panel of the secondary window.
+		auto second = alive.front();
+		router().registerWindow(second);
+		ReflowState secondState;
+		ReflowEngine::tick(secondState, second, clone(ctx));
+		router().route(second, engine::input::event::MouseMoveEvent { math::fvec2 { 1.F, 1.F }, math::fvec2 { 0.F }, 0u, 0u });
+		ReflowEngine::tick(secondState, second, clone(ctx));
+		ASSERT_TRUE(shell->area("w1").focusedPanel().has_value());
+		router().route(second, engine::input::event::KeyboardEvent { 'w', true, engine::input::mod::ctrl });
+		queue.drain();
+		router().unregisterWindow(second.get());
+
+		EXPECT_EQ(closedWindows.size(), 1uz);
+		EXPECT_EQ(closedAreas.size(), 1uz);
+		EXPECT_TRUE(closedNow.empty());
+		EXPECT_FALSE(weak.expired());
+		EXPECT_TRUE(std::ranges::any_of(shell->layout().geometry, [](const auto& r_) { return r_.id == "w1"; }));
+		closedAreas.clear();
+		EXPECT_TRUE(weak.expired());
+	}
+
+	TEST_F(EditorShell, RefilledWindowSurvivesPostedRetire) {
+		start();
+		useFactory();
+		shell->openPanel("test.doc", "a");
+		tearOut(pid("test.doc", "a"));
+		shell->area("w1").close(pid("test.doc", "a"));
+		// The retire is posted; the window is refilled before the queue runs.
+		shell->area("w1").open(pid("test.doc", "b"), None);
+		queue.drain();
+
+		EXPECT_TRUE(closedWindows.empty());
+		EXPECT_TRUE(shell->tree("w1").stackOf(pid("test.doc", "b")).has_value());
+	}
+
+	TEST_F(EditorShell, DocumentReopensClosedWindow) {
+		start();
+		useFactory();
+		shell->openPanel("test.doc", "a");
+		tearOut(pid("test.doc", "a"));
+		shell->area("w1").close(pid("test.doc", "a"));
+		queue.drain();
+		ASSERT_EQ(closedWindows.size(), 1uz);
+
+		shell->openPanel("test.doc", "b");
+		ASSERT_EQ(opened.size(), 2uz);
+		EXPECT_EQ(opened[1].first, "w1");
+		EXPECT_TRUE(shell->tree("w1").stackOf(pid("test.doc", "b")).has_value());
+		EXPECT_EQ(shell->layout().nextWindowId, 2uLL);
+	}
+
+	TEST_F(EditorShell, ClosedToolPanelReopensInMain) {
+		start();
+		useFactory();
+		tearOut(pid("editor.properties"));
+		shell->area("w1").close(pid("editor.properties"));
+		queue.drain();
+		ASSERT_EQ(closedWindows.size(), 1uz);
+
+		shell->openPanel("editor.properties", "");
+
+		EXPECT_EQ(opened.size(), 1uz);
+		EXPECT_TRUE(shell->tree("main").stackOf(pid("editor.properties")).has_value());
+	}
+
+	TEST_F(EditorShell, ShowToolPanelReturnsTornOutPanel) {
+		start();
+		useFactory();
+		tearOut(pid("editor.properties"));
+		ASSERT_EQ(opened.size(), 1uz);
+
+		shell->showToolPanel("editor.properties");
+		queue.drain();
+
+		EXPECT_EQ(closedWindows.size(), 1uz);
+		EXPECT_TRUE(shell->tree("main").stackOf(pid("editor.properties")).has_value());
+		EXPECT_EQ(opened.size(), 1uz);
+	}
+
+	TEST_F(EditorShell, StartRestoresSecondaryWindows) {
+		start();
+		useFactory();
+		tearOut(pid("editor.properties"));
+		shell->saveNow();
+		shell->unmount();
+		opened.clear();
+		closedNow.clear();
+
+		shell = makeShell();
+		useFactory();
+		start();
+
+		ASSERT_EQ(opened.size(), 1uz);
+		EXPECT_EQ(opened[0].first, "w1");
+		EXPECT_EQ(opened[0].second.offset, (math::ivec2 { 900, 100 }));
+		EXPECT_TRUE(shell->tree("w1").stackOf(pid("editor.properties")).has_value());
+		EXPECT_FALSE(shell->tree("main").stackOf(pid("editor.properties")).has_value());
+	}
+
+	// Single-window shells (no window factory, W43.15 pending) fold stored secondary windows into main.
+	TEST_F(EditorShell, StartWithoutFactoryFoldsSecondaryWindowsIntoMain) {
+		start();
+		useFactory();
+		tearOut(pid("editor.properties"));
+		shell->saveNow();
+		shell->unmount();
+		opened.clear();
+
+		shell = makeShell();
+		start();
+
+		EXPECT_TRUE(opened.empty());
+		EXPECT_TRUE(shell->tree("main").stackOf(pid("editor.properties")).has_value());
+		EXPECT_FALSE(shell->area("main").canTearOut(pid("editor.properties")));
+		const auto stack = shell->tree("main").stackOf(pid("editor.properties"));
+		ASSERT_TRUE(stack.has_value());
+		const auto& folded = std::get<DockStack>(*shell->tree("main").node(stack.value()));
+		EXPECT_NE(folded.panels[folded.active], pid("editor.properties"));
+	}
+
+	TEST_F(EditorShell, ResetClosesSecondaryWindows) {
+		start();
+		useFactory();
+		tearOut(pid("editor.properties"));
+
+		shell->resetLayout();
+		settle();
+		press(keyEnter);
+
+		EXPECT_EQ(closedWindows.size(), 1uz);
+		EXPECT_TRUE(shell->tree("main").stackOf(pid("editor.properties")).has_value());
+		EXPECT_EQ(count(shell->tree("main")), 4uz);
+	}
+
+	TEST_F(EditorShell, SwitchProjectSwapsSecondaryWindows) {
+		start("a");
+		useFactory();
+		tearOut(pid("editor.properties"));
+
+		shell->switchProject("b");
+		EXPECT_EQ(closedWindows.size(), 1uz);
+		EXPECT_TRUE(std::ranges::any_of(shell->layout().geometry, [](const auto& r_) { return r_.id == "w1"; }));
+		EXPECT_EQ(count(shell->tree("main")), 4uz);
+		EXPECT_EQ(opened.size(), 1uz);
+
+		shell->switchProject("a");
+		ASSERT_EQ(opened.size(), 2uz);
+		EXPECT_EQ(opened[1].first, "w1");
+		EXPECT_TRUE(shell->tree("w1").stackOf(pid("editor.properties")).has_value());
+	}
+
+	TEST_F(EditorShell, UnmountClosesSecondaryWindowsNow) {
+		start();
+		useFactory();
+		shell->openPanel("test.doc", "a");
+		tearOut(pid("editor.properties"));
+		tearOut(pid("test.doc", "a"));
+		ASSERT_EQ(opened.size(), 2uz);
+
+		shell->unmount();
+
+		EXPECT_EQ(closedNow.size(), 2uz);
+		EXPECT_TRUE(closedWindows.empty());
+		EXPECT_TRUE(closedAreas.empty());
+	}
+
+	/**/
+
+	namespace {
+		void addStored(ref<ProjectShellState> state_, const u64 stack_, const StringView key_) {
+			state_.windows.front().dock.insertIntoStack(stack_, pid("test.doc", key_), None);
+			state_.documents.push_back(DocumentRecord { .panel = pid("test.doc", key_), .state = String { "s:" } + String { key_ } });
+		}
+
+		[[nodiscard]] u64 defaultStack(const StringView kind_) {
+			return *makeDefaultProjectState().windows.front().dock.stackOf(pid(kind_));
+		}
 	}
 }

@@ -1,15 +1,17 @@
 #pragma once
 
+#include "GeometryUpdate.hpp"
 #include "PanelRegistry.hpp"
 #include "ShellLayoutFile.hpp"
+#include "ShellWindowFactory.hpp"
 #include "StatusFooter.hpp"
 #include "WindowRestore.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
-import std;
 import Engine.Common;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
+import std;
 #endif
 
 namespace hg::editor::ui {
@@ -43,6 +45,14 @@ namespace hg::editor::ui {
 			Vector<std::pair<engine::reflow::uikit::PanelId, u64>> known;
 		};
 
+		/** A tear-out in flight: the window id is reserved when it starts, the record joins the layout on adoption. */
+		struct TearOut {
+			engine::reflow::uikit::PanelId panel;
+			String source;
+			WindowRecord record;
+		};
+
+	private:
 		ref<engine::reflow::EventRouter> _router;
 		ref<PanelRegistry> _registry;
 		ref<engine::reflow::uikit::NotificationCenter> _center;
@@ -55,24 +65,19 @@ namespace hg::editor::ui {
 		DenseMap<String, PanelPlace> _placement;
 
 		std::function<sptr<engine::reflow::Widget>(mref<sptr<engine::reflow::Widget>>)> _wrap;
+		std::function<void(mref<sptr<engine::reflow::Widget>>)> _sceneRelease;
+		ShellWindowFactory _factory;
+
 		Vector<Mounted> _windows;
 		Vector<std::pair<engine::reflow::uikit::PanelId, sptr<engine::reflow::Widget>>> _pending;
 		Opt<engine::reflow::uikit::DialogHandle> _dialog;
-		std::function<void(mref<sptr<engine::reflow::Widget>>)> _sceneRelease;
+
+		/** Cleared by unmount; deferred jobs hold it weakly and do nothing once it is false or gone. */
+		sptr<std::atomic_bool> _live = make_sptr<std::atomic_bool>(false);
 		/** Records of kinds nobody registers, kept so a missing plugin loses nothing. */
 		Vector<DocumentRecord> _orphans;
+
 		u64 _ticker = 0uLL;
-
-		bool _dirty = false;
-		bool _writeFailed = false;
-		Opt<std::chrono::steady_clock::time_point> _deadline = None;
-
-		/** Written by the listeners (Input tick stage, a scheduler worker), drained by tick: the listeners stay cheap. */
-		concurrent::SpinMutex _geometryMtx;
-		Opt<GeometryUpdate> _geometryPending = None;
-		std::atomic_bool _displaysChanged = false;
-		u64 _geometryListener = 0uLL;
-		u64 _displayListener = 0uLL;
 
 	public:
 		/** Called before mount; unset: the content is set as is. */
@@ -80,6 +85,9 @@ namespace hg::editor::ui {
 
 		/** Receives widgets of rendersScene kinds the dock drops; unset: dropped inline. unmount() never calls it. */
 		void setSceneRelease(std::function<void(mref<sptr<engine::reflow::Widget>>)> release_);
+
+		/** Called before mount; unset: panels cannot be torn out and stored secondary windows stay closed. */
+		void setWindowFactory(mref<ShellWindowFactory> factory_);
 
 		void mount(ref<const sptr<engine::reflow::Window>> window_);
 
@@ -110,14 +118,63 @@ namespace hg::editor::ui {
 
 		[[nodiscard]] ptr<const Mounted> mounted(const StringView windowId_) const;
 
+		bool _dirty = false;
+		bool _writeFailed = false;
+		Opt<std::chrono::steady_clock::time_point> _deadline = None;
+
+	private:
 		void applyState(ref<const ProjectShellState> state_);
 
 		void changed(ref<Mounted> window_);
 
 		void capture();
 
-		[[nodiscard]] Opt<u64> placementFor(StringView kind_) const;
+		[[nodiscard]] Opt<PanelPlace> placementFor(const StringView kind_);
 
+		[[nodiscard]] sptr<engine::reflow::uikit::DockArea> makeArea(
+			ref<const sptr<engine::reflow::Window>> window_,
+			const StringView windowId_
+		);
+
+		/** Opens the native window through the factory and mounts an empty dock into it. */
+		[[nodiscard]] ptr<Mounted> openSecondary(const StringView windowId_, ref<const WindowRecord> record_);
+
+		/** Places an already opened window and mounts an empty dock into it; never fails. */
+		ptr<Mounted> adoptSecondary(
+			const StringView windowId_,
+			ref<const sptr<engine::reflow::Window>> window_,
+			ref<const WindowRecord> record_
+		);
+
+		/** The window the panel can be torn out of; nullptr: no factory, the kind stays docked or the panel is not there. */
+		[[nodiscard]] ptr<Mounted> tearOutSource(ref<const engine::reflow::uikit::PanelId> panel_, const StringView source_);
+
+		[[nodiscard]] TearOut reserveTearOut(
+			ref<const engine::reflow::uikit::PanelId> panel_,
+			const StringView source_,
+			const math::vec2 screen_
+		);
+
+		/** Inline path: opens the window and adopts it at once. */
+		void tearOut(ref<const engine::reflow::uikit::PanelId> panel_, const StringView source_, const math::vec2 screen_);
+
+		/** Deferred path: the posted job only opens the window, the adoption runs on the UI queue. */
+		void postTearOut(mref<TearOut> job_);
+
+		/** Moves the panel into the opened window; false: the tear-out is stale, the caller hands the window to close. */
+		[[nodiscard]] bool adoptTearOut(ref<const TearOut> job_, ref<const sptr<engine::reflow::Window>> window_);
+
+		/** Unhooks the window, keeps its record; now_: closeNow (shutdown) instead of the deferred close. */
+		void retireSecondary(const StringView windowId_, const bool now_);
+
+		/** Written by the listeners (Input tick stage, a scheduler worker), drained by tick: the listeners stay cheap. */
+		concurrent::SpinMutex _geometryMtx;
+		Opt<GeometryUpdate> _geometryPending = None;
+		std::atomic_bool _displaysChanged = false;
+		u64 _geometryListener = 0uLL;
+		u64 _displayListener = 0uLL;
+
+	private:
 		void attachGeometry(ref<engine::reflow::Window> window_);
 
 		void detachGeometry();
