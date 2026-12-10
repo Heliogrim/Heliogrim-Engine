@@ -150,6 +150,27 @@ static Theme generate_base_theme() {
 		"[Card] > background"sv,
 		PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius }
 	);
+	// shortcut: square corners for the full-bleed shell surfaces, move into the style set when the design defines it.
+	constexpr auto flatRadius = 0.F;
+	// Component styles of the shell widgets (docking, dialogs, notifications): neutral, existing values only.
+	// shortcut: neutral palette, no per-severity accent; give the toast severities their own colours with the notification design.
+	theme.addPaintStyle("tab-stack"sv, PaintStyleAttributes { styles.root.hierarchy_background, styles.root.structure_borderRadius });
+	theme.addPaintStyle("tab"sv, PaintStyleAttributes { styles.root.button_background, styles.root.interactive_borderRadius });
+	theme.addPaintStyle("edge-strip"sv, PaintStyleAttributes { styles.root.hierarchy_background, flatRadius });
+	theme.addPaintStyle("dialog-scrim"sv, PaintStyleAttributes { styles.lvl3.normal.color_background, flatRadius });
+	theme.addPaintStyle("dialog-card"sv, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius });
+	theme.addPaintStyle("notification-history"sv, PaintStyleAttributes { styles.root.menu_background, styles.root.structure_borderRadius });
+	theme.addPaintStyle("panel-placeholder"sv, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius });
+	// Keys are StringViews; every key must be a literal so it outlives the theme.
+	const auto toastStyle = [&](const StringView name_, const StringView icon_) {
+		theme.addPaintStyle(name_, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius });
+		theme.addPaintStyle(icon_, PaintStyleAttributes { styles.root.text_foreground, styles.root.interactive_borderRadius });
+	};
+	toastStyle("toast-info"sv, "toast-info-icon"sv);
+	toastStyle("toast-success"sv, "toast-success-icon"sv);
+	toastStyle("toast-warning"sv, "toast-warning-icon"sv);
+	toastStyle("toast-error"sv, "toast-error-icon"sv);
+
 	theme.addPaintStyle(
 		"[Input] > background"sv,
 		PaintStyleAttributes { styles.root.input_background, styles.root.interactive_borderRadius }

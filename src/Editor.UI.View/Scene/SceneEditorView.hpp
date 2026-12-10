@@ -11,10 +11,9 @@ namespace hg::editor::ui {
 
 namespace hg::editor::ui {
 	struct SceneEditorView {
-		SharedPtr<engine::reflow::Widget> main;
+		/** The scene viewport panel; the tool panels live in their controllers. */
+		SharedPtr<engine::reflow::Widget> viewport;
 	};
 
-	[[nodiscard]] extern UniquePtr<SceneEditorView> makeSceneEditorView(
-		ref<const SceneEditorController> controller_
-	);
+	[[nodiscard]] extern UniquePtr<SceneEditorView> makeSceneEditorView();
 }

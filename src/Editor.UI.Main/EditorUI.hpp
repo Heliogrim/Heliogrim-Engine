@@ -20,6 +20,13 @@ namespace hg::editor {
 
 namespace hg::editor::ui {
 	class SceneEditorController;
+	class EditorShell;
+	class PanelRegistry;
+}
+
+namespace hg::engine::reflow::uikit {
+	class NotificationCenter;
+	class NotificationHost;
 }
 
 namespace hg::engine::assets {
@@ -64,6 +71,13 @@ namespace hg::editor {
 	private:
 	public:
 		UniquePtr<ui::SceneEditorController> _sceneEditorController;
+		sptr<engine::reflow::uikit::NotificationCenter> _notificationCenter;
+		sptr<engine::reflow::uikit::NotificationHost> _notificationHost;
+		UniquePtr<ui::PanelRegistry> _panelRegistry;
+		UniquePtr<ui::EditorShell> _shell;
+
+	public:
+		[[nodiscard]] sptr<engine::reflow::uikit::NotificationCenter> notificationCenter() const noexcept;
 
 	public:
 		[[nodiscard]] ref<ui::EditorUiModel> getEditorModel() noexcept;
