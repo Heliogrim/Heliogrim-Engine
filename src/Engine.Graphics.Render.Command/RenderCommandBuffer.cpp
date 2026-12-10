@@ -414,16 +414,16 @@ void RenderCommandBuffer::drawDispatch(
 	link(_last, result.value());
 }
 
-void RenderCommandBuffer::drawIndirect(const vk::Buffer buffer_, const u64 offset_, const u32 count_) noexcept {
-	link(_last, alloc().allocateCommand<DrawDispatchIndirectRCmd>(buffer_, offset_, count_, false).value());
+void RenderCommandBuffer::drawIndirect(ref<const graphics::IndirectBufferView> view_) noexcept {
+	link(_last, alloc().allocateCommand<DrawDispatchIndirectRCmd>(view_, false).value());
 }
 
 void RenderCommandBuffer::dispatch(const u32 x_, const u32 y_, const u32 z_) noexcept {
 	link(_last, alloc().allocateCommand<DispatchRCmd>(x_, y_, z_).value());
 }
 
-void RenderCommandBuffer::dispatchIndirect(const vk::Buffer buffer_, const u64 offset_) noexcept {
-	link(_last, alloc().allocateCommand<DispatchIndirectRCmd>(buffer_, offset_).value());
+void RenderCommandBuffer::dispatchIndirect(ref<const graphics::IndirectBufferView> view_) noexcept {
+	link(_last, alloc().allocateCommand<DispatchIndirectRCmd>(view_).value());
 }
 
 void RenderCommandBuffer::beginRendering(mref<RenderingInfo> info_) noexcept {

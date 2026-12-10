@@ -210,7 +210,13 @@ namespace hg::test::gpu {
 								          auto& cmd = c_.commands();
 								          cmd.bindPipeline(pipeline);
 								          cmd.bindBuffer(StringView { "marks" }, marks, 0uLL, marksBytes);
-								          cmd.dispatchIndirect(c_.buffer(args).buffer, 0uLL);
+								          const auto argsBuffer = c_.buffer(args);
+								          const auto argsView = engine::graphics::IndirectBufferView::forDispatch(
+								          	argsBuffer.buffer,
+								          	argsBuffer.size,
+								          	0uLL
+								          );
+								          cmd.dispatchIndirect(argsView);
 							          }
 						          );
 					          }
