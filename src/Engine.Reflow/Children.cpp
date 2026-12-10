@@ -20,7 +20,7 @@ SingleChildren::SingleChildren(ref<const sptr<Widget>> nonNullChild_) {
 }
 
 sptr<Widget> SingleChildren::setChild(cref<sptr<Widget>> nextChild_) {
-	return std::exchange(front(), nextChild_);
+	return std::exchange(front(), nextChild_ != nullptr ? nextChild_ : NullWidget::instance());
 }
 
 sptr<Widget> SingleChildren::getChild() const noexcept {
