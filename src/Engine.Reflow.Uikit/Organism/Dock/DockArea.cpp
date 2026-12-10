@@ -1,4 +1,5 @@
 #include "DockArea.hpp"
+#include "DropMarkers.hpp"
 
 import Engine.Reflow;
 import Engine.Input;
@@ -22,6 +23,7 @@ DockArea::DockArea(
 	_tree() {}
 
 DockArea::~DockArea() {
+	cancelDrag();
 	releaseAll();
 }
 
@@ -77,6 +79,8 @@ void DockArea::releaseAll() {
 }
 
 void DockArea::rebuild() {
+	// Before the old headers die, so the capture they hold is released with the drag.
+	cancelDrag();
 	// Must be read while the old stacks are still alive.
 	const auto focused = focusedPanel();
 	for (const auto& entry : _contents) {
@@ -150,6 +154,12 @@ sptr<Widget> DockArea::build(const u64 node_, ref<const wptr<DockArea>> self_) {
 			area->changed();
 		};
 
+		stack->onTabDragStart = [self = self_](cref<PanelId> panel_, const math::vec2 pointer_) {
+			if (const auto area = self.lock()) {
+				area->beginDrag(panel_, pointer_);
+			}
+		};
+
 		_stacks.emplace_back(node_, stack);
 		return stack;
 	}
@@ -211,6 +221,7 @@ void DockArea::changed() {
 }
 
 void DockArea::setTree(mref<DockTree> tree_) {
+	cancelDrag();
 	releaseAll();
 	_tree = ::hg::move(tree_);
 	rebuild();
@@ -252,6 +263,8 @@ void DockArea::close(ref<const PanelId> panel_) {
 	if (not stackId.has_value()) {
 		return;
 	}
+	// Any structural change ends a drag; its target stack or dragged tab may be gone.
+	cancelDrag();
 
 	const auto focused = focusedPanel();
 	const auto wasFocused = focused.has_value() && *focused == panel;
@@ -360,6 +373,10 @@ Opt<PanelId> DockArea::focusedPanel() const {
 }
 
 EventReply DockArea::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
+	if (event_._key == input::key::escape && _drag.has_value()) {
+		cancelDrag();
+		return EventReply::consumed().withRelease();
+	}
 	if (event_._key == input::key::f6) {
 		focusNextPanel((event_._modifier & input::mod::shift) != 0u);
 		return EventReply::consumed();
@@ -372,4 +389,132 @@ EventReply DockArea::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 		}
 	}
 	return CompoundWidget::invokeOnKeyDown(event_);
+}
+
+Opt<u64> DockArea::stackAt(const math::vec2 point_) const {
+	for (const auto& [id, stack] : _stacks) {
+		const auto& layout = stack->getLayoutState();
+		if (point_.x >= layout.layoutOffset.x && point_.x < layout.layoutOffset.x + layout.layoutSize.x &&
+			point_.y >= layout.layoutOffset.y && point_.y < layout.layoutOffset.y + layout.layoutSize.y) {
+			return id;
+		}
+	}
+	return None;
+}
+
+void DockArea::beginDrag(cref<PanelId> panel_, const math::vec2 pointer_) {
+	// A press never moves focus; Escape only routes here through the focus path.
+	focusPanel(panel_);
+	_drag = panel_;
+	updateMarkers(pointer_);
+}
+
+void DockArea::updateMarkers(const math::vec2 pointer_) {
+	const auto target = stackAt(pointer_);
+	if (target.has_value() == _markerStack.has_value() && (not target.has_value() || *target == *_markerStack)) {
+		return;
+	}
+	removeMarkers();
+
+	const auto window = _window.lock();
+	const auto stack = target.has_value() ? stackWidget(*target) : nullptr;
+	if (window == nullptr || stack == nullptr) {
+		return;
+	}
+
+	const auto offset = stack->getLayoutState().layoutOffset;
+	const auto size = stack->getLayoutState().layoutSize;
+
+	auto markers = make_sptr<DropMarkers>();
+	const auto unit = [](const float value_) { return ReflowUnit { .type = ReflowUnitType::eAbsolute, .value = value_ }; };
+	markers->set<attr::BoxLayout::minWidth>(unit(size.x));
+	markers->set<attr::BoxLayout::maxWidth>(unit(size.x));
+	markers->set<attr::BoxLayout::minHeight>(unit(size.y));
+	markers->set<attr::BoxLayout::maxHeight>(unit(size.y));
+
+	sptr<Widget> content = markers;
+	_markerHost = make_sptr<Host>(content, offset, size);
+	content->setParent(_markerHost);
+	[[maybe_unused]] const auto layer = window->requestLayer(LayerBand::eDockOverlay, _markerHost);
+	content->markAsPending(true, true);
+	_markerStack = target;
+}
+
+void DockArea::removeMarkers() {
+	_markerStack = None;
+	if (_markerHost == nullptr) {
+		return;
+	}
+	if (const auto window = _window.lock()) {
+		window->dropLayer(nmpt<Host> { _markerHost.get() });
+	}
+	_markerHost.reset();
+}
+
+void DockArea::cancelDrag() {
+	_drag = None;
+	removeMarkers();
+	// Release only a capture held by a widget of this area.
+	for (auto held = _router.captured(); held != nullptr; held = held->parent()) {
+		if (held.get() == this) {
+			_router.releaseCapture();
+			break;
+		}
+	}
+}
+
+math::vec2 DockArea::toScreen(const math::vec2 local_) const {
+	// NativeWindow::offset() is the client-area origin on screen (SDL_GetWindowPosition); no native window means origin zero.
+	const auto window = _window.lock();
+	const auto native = window != nullptr ? window->nativeWindow() : nullptr;
+	if (native == nullptr) {
+		return local_;
+	}
+	const auto origin = native->offset();
+	return local_ + math::vec2 { static_cast<float>(origin.x), static_cast<float>(origin.y) };
+}
+
+void DockArea::finishDrag(const math::vec2 pointer_) {
+	const auto panel = *_drag;
+	const auto target = stackAt(pointer_);
+	const auto side = target.has_value()
+		? DropMarkers::hit(
+			stackWidget(*target)->getLayoutState().layoutOffset,
+			stackWidget(*target)->getLayoutState().layoutSize,
+			pointer_
+		)
+		: None;
+	const auto window = _window.lock();
+	const auto outside = window != nullptr &&
+		(pointer_.x < 0.F || pointer_.y < 0.F || pointer_.x >= window->getClientSize().x || pointer_.y >= window->getClientSize().y);
+
+	cancelDrag();
+	if (side.has_value()) {
+		move(panel, *target, *side);
+	} else if (outside && canTearOut && canTearOut(panel) && onTearOut) {
+		onTearOut(panel, toScreen(pointer_));
+	}
+}
+
+EventReply DockArea::invokeOnMouseMove(ref<const MouseMoveEvent> event_) {
+	// The capture can vanish without us (modal opened, header unmounted); the drag is then orphaned.
+	if (_drag.has_value() && _router.captured() == nullptr) {
+		cancelDrag();
+	}
+	if (_drag.has_value()) {
+		updateMarkers(math::vec2 { event_._pointer.x, event_._pointer.y });
+		return EventReply::handled();
+	}
+	return CompoundWidget::invokeOnMouseMove(event_);
+}
+
+EventReply DockArea::invokeOnMouseButtonUp(ref<const MouseEvent> event_) {
+	if (_drag.has_value() && _router.captured() == nullptr) {
+		cancelDrag();
+	}
+	if (_drag.has_value() && event_._button == ::hg::engine::input::mouse::left) {
+		finishDrag(math::vec2 { static_cast<float>(event_._pointer.x), static_cast<float>(event_._pointer.y) });
+		return EventReply::consumed().withRelease();
+	}
+	return CompoundWidget::invokeOnMouseButtonUp(event_);
 }

@@ -195,4 +195,16 @@ namespace ReflowModule {
 		key(engine::input::key::tab);
 		EXPECT_NE(window->getFocusTarget(), c);
 	}
+
+	TEST_F(RouterFixture, ReleaseCaptureDropsTheCapture) {
+		b->down = EventReply::handled().withCapture();
+		mouse(5, 5, true);
+		ASSERT_EQ(router.captured(), b);
+
+		router.releaseCapture();
+		EXPECT_EQ(router.captured(), nullptr);
+
+		router.releaseCapture();
+		EXPECT_EQ(router.captured(), nullptr);
+	}
 }

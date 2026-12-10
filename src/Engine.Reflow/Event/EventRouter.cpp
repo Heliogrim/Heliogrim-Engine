@@ -570,6 +570,10 @@ sptr<Widget> EventRouter::captured() const noexcept {
 	return _captured.lock();
 }
 
+void EventRouter::releaseCapture() noexcept {
+	_captured.reset();
+}
+
 sptr<Window> EventRouter::pointerOwner() {
 
 	// The capturing widget may have unmounted mid-drag, e.g. with its popup.
