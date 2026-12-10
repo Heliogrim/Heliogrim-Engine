@@ -549,7 +549,7 @@ EventReply Viewport::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 	}
 
 	auto response { EventResponse::eHandled };
-	switch (event_._key) {
+	switch (engine::input::key::lowerKey(event_._key)) {
 		case 'a': {
 			_cameraControls.left = true;
 			response = EventResponse::eConsumed;
@@ -605,7 +605,7 @@ EventReply Viewport::invokeOnKeyUp(ref<const KeyboardEvent> event_) {
 	}
 
 	auto response { EventResponse::eHandled };
-	switch (event_._key) {
+	switch (engine::input::key::lowerKey(event_._key)) {
 		case 'a': {
 			_cameraControls.left = false;
 			response = EventResponse::eConsumed;

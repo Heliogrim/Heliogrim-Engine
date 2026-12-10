@@ -19,6 +19,19 @@ using namespace hg::engine::platform;
 using namespace hg::engine;
 using namespace hg;
 
+static_assert(input::key::enter == SDLK_RETURN);
+static_assert(input::key::escape == SDLK_ESCAPE);
+static_assert(input::key::tab == SDLK_TAB);
+static_assert(input::key::f6 == SDLK_F6);
+static_assert(input::key::w == SDLK_W);
+static_assert(input::key::s == SDLK_S);
+static_assert(input::key::right == SDLK_RIGHT);
+static_assert(input::key::left == SDLK_LEFT);
+static_assert(input::key::down == SDLK_DOWN);
+static_assert(input::key::up == SDLK_UP);
+static_assert(input::mod::shift == SDL_KMOD_SHIFT);
+static_assert(input::mod::ctrl == SDL_KMOD_CTRL);
+
 namespace {
 	constexpr UINT WM_APP_DRAIN = WM_APP + 1u;
 	constexpr auto drain_class_name = L"Heliogrim Platform Drain";
@@ -274,7 +287,7 @@ void WinPlatform::translateEvent(ref<const SDL_Event> event_) {
 			Input::get()->bufferEvent(
 				input::event::KeyboardEvent::typeId,
 				make_uptr<input::event::KeyboardEvent>(
-					static_cast<char>(event_.key.key),
+					event_.key.key,
 					event_.type == SDL_EventType::SDL_EVENT_KEY_DOWN,
 					event_.key.mod
 				)

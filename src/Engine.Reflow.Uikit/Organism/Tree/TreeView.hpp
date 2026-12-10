@@ -755,21 +755,21 @@ namespace hg::engine::reflow {
 			// 81 :: Down
 			// 82 :: Up
 
-			if (event_._key == 82) {
+			if (event_._key == engine::input::key::up) {
 
 				const auto next { getPrevViewEntry(_cursor.first) };
 				handleCursor(_cursor.first, next, event_._modifier & 0x3 /* 0x1 || 0x1 */);
 
 				return TreeViewBase::invokeOnKeyDown(event_);
 
-			} else if (event_._key == 81) {
+			} else if (event_._key == engine::input::key::down) {
 
 				const auto next { getNextViewEntry(_cursor.first) };
 				handleCursor(_cursor.first, next, event_._modifier & 0x3 /* 0x1 || 0x1 */);
 
 				return TreeViewBase::invokeOnKeyDown(event_);
 
-			} else if (event_._key == 80) {
+			} else if (event_._key == engine::input::key::left) {
 
 				if (not closeTreeItem(_cursor.first)) {
 					const auto next { getPrevDepthViewEntry(_cursor.first) };
@@ -778,7 +778,7 @@ namespace hg::engine::reflow {
 
 				return TreeViewBase::invokeOnKeyDown(event_);
 
-			} else if (event_._key == 79) {
+			} else if (event_._key == engine::input::key::right) {
 
 				if (not openTreeItem(_cursor.first)) {
 					const auto next { getNextViewEntry(_cursor.first) };

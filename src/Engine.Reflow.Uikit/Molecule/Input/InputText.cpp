@@ -90,17 +90,19 @@ Widget::listen_handle_type InputText::onInputChange(listen_fn_type<InputChangeEv
 }
 
 EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
+	// Truncated to the low byte on purpose: the printable filters below predate wide key codes.
+	const auto key = static_cast<char>(event_._key);
 
 	if (not state().isFocus()) {
 		return EventResponse::eUnhandled;
 	}
 
 	// Tab belongs to focus navigation, Escape commits and still reaches the enclosing widgets.
-	if (event_._key == '\t') {
+	if (key == '\t') {
 		return EventResponse::eUnhandled;
 	}
 
-	if (event_._key == /* Escape */'\x1B') {
+	if (key == /* Escape */'\x1B') {
 		updateValueAndValidity(true, true);
 		return EventResponse::eUnhandled;
 	}
@@ -108,10 +110,10 @@ EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 	/**/
 
 	if (
-		not(event_._key >= 0x30 && event_._key <= 0x39) &&
-		not(event_._key >= 0x58 && event_._key <= 0x62 && event_._modifier == 4096) &&
-		not(event_._key != '-') &&
-		not(event_._key == '\b' || event_._key == '\r' || event_._key == '\x1B')
+		not(key >= 0x30 && key <= 0x39) &&
+		not(key >= 0x58 && key <= 0x62 && event_._modifier == 4096) &&
+		not(key != '-') &&
+		not(key == '\b' || key == '\r' || key == '\x1B')
 	) {
 		return EventResponse::eConsumed;
 	}
@@ -122,20 +124,20 @@ EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 
 	/**/
 
-	if (event_._key == /* Return */'\r' || event_._key == /* Escape */'\x1B') {
+	if (key == /* Return */'\r' || key == /* Escape */'\x1B') {
 
 		updateValueAndValidity(true, true);
 		return EventResponse::eConsumed;
 	}
 
-	if (event_._key == /* Backspace */'\b') {
+	if (key == /* Backspace */'\b') {
 
 		if (_stringified.empty()) {
 			return EventResponse::eConsumed;
 		}
 
 		_stringified = _stringified.substr(0, _stringified.size() - 1);
-	} else if (event_._key < 0x20 || event_._key > 0x7E) {
+	} else if (key < 0x20 || key > 0x7E) {
 		return EventResponse::eConsumed;
 
 	} else {
@@ -149,7 +151,7 @@ EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 
 		} else if (event_._modifier & 0x1 || event_._modifier & 0x2 /* Shift L/R */) {
 
-			char code { event_._key };
+			char code { key };
 			if (code >= 0x61 && code < 0x7A) {
 				code -= 32;
 			}
@@ -157,7 +159,7 @@ EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 			_stringified.append(&code, 1);
 
 		} else {
-			_stringified.append(&event_._key, 1);
+			_stringified.append(&key, 1);
 		}
 	}
 

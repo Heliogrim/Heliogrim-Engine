@@ -137,6 +137,13 @@ namespace ReflowModule {
 		EXPECT_EQ(log, (Log { "preview-key:a", "preview-key:b", "preview-key:c", "key-down:c", "key-down:b", "key-down:a" }));
 	}
 
+	TEST_F(RouterFixture, KeyCodeAboveByteRoutes) {
+		c->logKeyCode = true;
+		router.focus(window, c);
+		router.route(window, engine::input::event::KeyboardEvent { engine::input::key::f6, true, 0u });
+		EXPECT_EQ(filtered("keydown"), (Log { "keydown:" + std::to_string(engine::input::key::f6) }));
+	}
+
 	TEST_F(RouterFixture, CaptureFollowsAcrossWindows) {
 		auto other = make_sptr<engine::reflow::Window>();
 		other->setClientSize(math::vec2 { 320.F, 240.F });

@@ -3,7 +3,7 @@
 using namespace hg::engine::input::event;
 using namespace hg;
 
-KeyboardEvent::KeyboardEvent(const char key_, const bool down_, const u32 modifier_) noexcept :
+KeyboardEvent::KeyboardEvent(const u32 key_, const bool down_, const u32 modifier_) noexcept :
     StatelessEvent(),
     _key(key_),
     _down(down_),
