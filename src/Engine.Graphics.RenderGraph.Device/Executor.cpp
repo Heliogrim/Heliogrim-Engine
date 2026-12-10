@@ -164,6 +164,7 @@ void Executor::recordInto(
 	auto target = driver::vk::VkTarget { cmd_, resolver_, *list->desc, *list->upload, *_device };
 	target.passName = passName_;
 	target.writer = &list->writer;
+	target.bindings = &list->bindings;
 	_translator->record(&commands_, target);
 }
 

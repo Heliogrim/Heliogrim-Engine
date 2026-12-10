@@ -77,6 +77,24 @@ void VkRCmdTranslator::record(
 	auto& target = static_cast<VkTarget&>(target_);
 	auto state = VkState { VkScopedCmdMgr { 0u, target.cmd } };
 	state.v2 = std::addressof(target);
+	if (target.bindings != nullptr) {
+		state.bindings = std::move(*target.bindings);
+		state.bindings.clear();
+	}
+
+	// hands the scratch back even when a translate throws, so its capacity survives
+	struct Restore {
+		ref<VkTarget> target;
+		ref<VkState> state;
+
+		~Restore() {
+			if (target.bindings != nullptr) {
+				state.bindings.clear();
+				*target.bindings = std::move(state.bindings);
+			}
+		}
+	} restore { target, state };
+
 	auto iter = cmd::RenderCommandIterator { commands_->root().get() };
 
 	while (iter.valid()) {
