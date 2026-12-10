@@ -62,12 +62,13 @@ void ForwardMaterialPass::record(ref<PassContext> context_) {
 
 	const auto ready = std::ranges::any_of(batches, [](const auto& batch_) { return batch_.second != nullptr; });
 
-	auto info = cmd::RenderingInfo {};
-	info.colors.push_back(context_.attachment(whole(_color), vk::ImageLayout::eColorAttachmentOptimal));
-	info.depth = context_.attachment(whole(_depth), vk::ImageLayout::eDepthAttachmentOptimal);
+	const auto colors = std::array {context_.attachment(whole(_color), vk::ImageLayout::eColorAttachmentOptimal)};
 	const auto extent = context_.extent(_color);
-	info.area = vk::Rect2D { { 0L, 0L }, { extent.x, extent.y } };
-	context_.beginRendering(std::move(info));
+	context_.beginRendering(cmd::RenderingInfo {
+		.colors = colors,
+		.depth = context_.attachment(whole(_depth), vk::ImageLayout::eDepthAttachmentOptimal),
+		.area = vk::Rect2D { { 0L, 0L }, { extent.x, extent.y } }
+	});
 
 	auto& commands = context_.commands();
 	if (ready) {

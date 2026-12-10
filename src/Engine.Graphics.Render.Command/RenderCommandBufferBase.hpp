@@ -6,6 +6,7 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 import Engine.Graphics.RenderGraph;
+import std;
 #endif
 
 namespace hg::engine::accel {
@@ -204,6 +205,11 @@ namespace hg::engine::render::cmd {
 		virtual void endRendering() noexcept = 0;
 
 		virtual void barrier(mref<BarrierInfo> barriers_) noexcept = 0;
+
+		virtual void barrier(
+			std::span<const vk::ImageMemoryBarrier2> images_,
+			std::span<const vk::BufferMemoryBarrier2> buffers_
+		) noexcept = 0;
 
 	public:
 		virtual void lambda(

@@ -433,7 +433,9 @@ void RenderCommandBuffer::dispatchIndirect(const vk::Buffer buffer_, const u64 o
 }
 
 void RenderCommandBuffer::beginRendering(mref<RenderingInfo> info_) noexcept {
-	link(_last, alloc().allocateCommand<BeginRenderingRCmd>(std::move(info_)).value());
+	auto* const cmd = alloc().allocateCommandExtra<BeginRenderingRCmd>(info_.colors.size() * sizeof(RenderingAttachment), info_).value();
+	std::ranges::uninitialized_copy(info_.colors, std::span { cmd->data(), info_.colors.size() });
+	link(_last, cmd);
 }
 
 void RenderCommandBuffer::endRendering() noexcept {
@@ -441,7 +443,21 @@ void RenderCommandBuffer::endRendering() noexcept {
 }
 
 void RenderCommandBuffer::barrier(mref<BarrierInfo> barriers_) noexcept {
-	link(_last, alloc().allocateCommand<BarrierRCmd>(std::move(barriers_)).value());
+	barrier(std::span<const vk::ImageMemoryBarrier2> { barriers_.images }, std::span<const vk::BufferMemoryBarrier2> { barriers_.buffers });
+}
+
+void RenderCommandBuffer::barrier(
+	const std::span<const vk::ImageMemoryBarrier2> images_,
+	const std::span<const vk::BufferMemoryBarrier2> buffers_
+) noexcept {
+	auto* const cmd = alloc().allocateCommandExtra<BarrierRCmd>(
+		images_.size_bytes() + buffers_.size_bytes(),
+		static_cast<u32>(images_.size()),
+		static_cast<u32>(buffers_.size())
+	).value();
+	std::ranges::uninitialized_copy(images_, std::span { cmd->imageData(), images_.size() });
+	std::ranges::uninitialized_copy(buffers_, std::span { cmd->bufferData(), buffers_.size() });
+	link(_last, cmd);
 }
 
 void RenderCommandBuffer::lambda(mref<std::function<void(ref<accel::AccelCommandBuffer>)>> lambda_) noexcept {

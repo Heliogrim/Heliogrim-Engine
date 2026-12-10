@@ -326,18 +326,19 @@ TEST_F(Commands, BeginRenderingClearsAttachment) {
 	target.clear(math::fvec4 { sentinel });
 
 	const auto texture = target.texture();
-	RenderingInfo info {};
-	info.colors.push_back(
+	const auto colors = std::array {
 		RenderingAttachment {
 			engine::render::graph::ResourceView {}, vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eClear,
 			vk::AttachmentStoreOp::eStore, vk::ClearValue { vk::ClearColorValue { std::array<f32, 4> { 0.25F, 0.5F, 0.75F, 1.F } } }
 		}
-	);
-	info.area = vk::Rect2D { { 0L, 0L }, { extent.x, extent.y } };
+	};
 
 	RenderCommandBuffer cmd {};
 	cmd.begin();
-	cmd.beginRendering(std::move(info));
+	cmd.beginRendering(RenderingInfo {
+		.colors = colors,
+		.area = vk::Rect2D { { 0L, 0L }, { extent.x, extent.y } }
+	});
 	cmd.endRendering();
 	cmd.end();
 	recordWithView(device(), cmd, texture->vkView());
@@ -359,6 +360,105 @@ TEST_F(Commands, BarrierCommandOrdersFillThenCopy) {
 
 	for (const auto word : target.words()) {
 		ASSERT_EQ(word, written);
+	}
+}
+
+TEST_F(Commands, HugeBarrierSetRecords) {
+
+	HostBuffer storage { device(), wordCount * sizeof(u32), VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+
+	Vector<vk::BufferMemoryBarrier2> barriers {};
+	barriers.resize(
+		2000uz,
+		vk::BufferMemoryBarrier2 {
+			vk::PipelineStageFlagBits2::eCopy, vk::AccessFlagBits2::eTransferWrite,
+			vk::PipelineStageFlagBits2::eCopy, vk::AccessFlagBits2::eTransferWrite,
+			VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, storage.buffer.buffer, 0uLL, VK_WHOLE_SIZE
+		}
+	);
+
+	engine::render::RenderAllocator memory {};
+	auto bump = engine::render::RecordingBump { memory.frame(0uL) };
+	const auto before = engine::memory::snapshot(engine::memory::Tag::eRender);
+	RenderCommandBuffer cmd { bump };
+	cmd.begin();
+	cmd.barrier(std::span<const vk::ImageMemoryBarrier2> {}, std::span<const vk::BufferMemoryBarrier2> { barriers });
+	cmd.end();
+	run(device(), cmd);
+
+	ptr<const BarrierRCmd> recorded = nullptr;
+	for (auto node = cmd.root(); node != nullptr; node = node->next) {
+		if (node->kind == engine::render::cmd::indexOf<BarrierRCmd, engine::render::cmd::CommandSet>) {
+			recorded = static_cast<ptr<const BarrierRCmd>>(node.get());
+		}
+	}
+	ASSERT_NE(recorded, nullptr);
+	EXPECT_EQ(recorded->buffers().size(), 2000uz);
+	// beyond a page payload: the bump must have taken a large span
+	const auto after = engine::memory::snapshot(engine::memory::Tag::eRender);
+	EXPECT_GE(after.usedBytes - before.usedBytes, 2000uz * sizeof(vk::BufferMemoryBarrier2));
+}
+
+TEST_F(Commands, BarrierStorageIsInsideTheCommand) {
+
+	engine::render::RenderAllocator memory {};
+	auto bump = engine::render::RecordingBump { memory.frame(0uL) };
+
+	const std::array images {
+		vk::ImageMemoryBarrier2 {}, vk::ImageMemoryBarrier2 {}
+	};
+	const std::array buffers { vk::BufferMemoryBarrier2 {} };
+
+	RenderCommandBuffer cmd { bump };
+	cmd.begin();
+	cmd.barrier(std::span<const vk::ImageMemoryBarrier2> { images }, std::span<const vk::BufferMemoryBarrier2> { buffers });
+	cmd.end();
+
+	ptr<const BarrierRCmd> recorded = nullptr;
+	for (auto node = cmd.root(); node != nullptr; node = node->next) {
+		if (node->kind == engine::render::cmd::indexOf<BarrierRCmd, engine::render::cmd::CommandSet>) {
+			recorded = static_cast<ptr<const BarrierRCmd>>(node.get());
+		}
+	}
+	ASSERT_NE(recorded, nullptr);
+
+	const auto base = reinterpret_cast<std::uintptr_t>(recorded);
+	const auto first = reinterpret_cast<std::uintptr_t>(recorded->images().data());
+	const auto second = reinterpret_cast<std::uintptr_t>(recorded->buffers().data());
+	EXPECT_EQ(recorded->images().size(), 2uz);
+	EXPECT_EQ(recorded->buffers().size(), 1uz);
+	EXPECT_EQ(first, base + sizeof(BarrierRCmd));
+	EXPECT_EQ(second, first + 2uz * sizeof(vk::ImageMemoryBarrier2));
+}
+
+TEST_F(Commands, BeginRenderingCopiesColors) {
+
+	const math::uivec2 extent { 8uL, 4uL };
+	FunctionTarget target { device(), extent };
+	target.clear(math::fvec4 { sentinel });
+
+	const auto texture = target.texture();
+	auto colors = std::array {
+		RenderingAttachment {
+			engine::render::graph::ResourceView {}, vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eClear,
+			vk::AttachmentStoreOp::eStore, vk::ClearValue { vk::ClearColorValue { std::array<f32, 4> { 0.25F, 0.5F, 0.75F, 1.F } } }
+		}
+	};
+
+	RenderCommandBuffer cmd {};
+	cmd.begin();
+	cmd.beginRendering(RenderingInfo {
+		.colors = colors,
+		.area = vk::Rect2D { { 0L, 0L }, { extent.x, extent.y } }
+	});
+	colors[0].clear = vk::ClearValue { vk::ClearColorValue { std::array<f32, 4> { 0.F, 0.F, 0.F, 0.F } } };
+	cmd.endRendering();
+	cmd.end();
+	recordWithView(device(), cmd, texture->vkView());
+
+	const auto raster = target.read();
+	for (const auto& texel : raster.texels) {
+		ASSERT_EQ(texel, (math::fvec4 { 0.25F, 0.5F, 0.75F, 1.F }));
 	}
 }
 
@@ -559,9 +659,9 @@ TEST_F(Commands, DrawIndirectRecordsAndExecutes) {
 	RenderCommandBuffer cmd {};
 	cmd.begin();
 	cmd.bindGraphicsPipeline(clone(rig.graphics).into<engine::accel::GraphicsPipeline>());
-	RenderingInfo info {};
-	info.area = vk::Rect2D { { 0L, 0L }, { 8uL, 8uL } };
-	cmd.beginRendering(std::move(info));
+	cmd.beginRendering(RenderingInfo {
+		.area = vk::Rect2D { { 0L, 0L }, { 8uL, 8uL } }
+	});
 	cmd.drawIndirect(args.buffer.buffer, 0uLL, 1uL);
 	cmd.endRendering();
 	cmd.end();
@@ -656,14 +756,18 @@ namespace {
 		};
 	}
 
-	[[nodiscard]] RenderingInfo clearInto(const rg::ResourceHandle image_, const u32 side_, const std::array<f32, 4> color_) {
-		RenderingInfo info {};
-		info.colors.push_back(
+	[[nodiscard]] std::array<RenderingAttachment, 1uz> clearInto(const rg::ResourceHandle image_, const std::array<f32, 4> color_) {
+		return {
 			RenderingAttachment {
 				rg::whole(image_), vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eStore,
 				vk::ClearValue { vk::ClearColorValue { color_ } }
 			}
-		);
+		};
+	}
+
+	[[nodiscard]] RenderingInfo infoOf(const std::span<const RenderingAttachment> colors_, const u32 side_) {
+		RenderingInfo info {};
+		info.colors = colors_;
 		info.area = vk::Rect2D { { 0L, 0L }, { side_, side_ } };
 		return info;
 	}
@@ -746,7 +850,8 @@ TEST_F(CommandGpu, BlitConvertsFormat) {
 
 	LambdaBody clearBody {
 		[&](ref<rg::PassContext> c_) {
-			c_.beginRendering(clearInto(src, side, { 1.F, 0.5F, 0.F, 1.F }));
+			const auto colors = clearInto(src, { 1.F, 0.5F, 0.F, 1.F });
+			c_.beginRendering(infoOf(colors, side));
 			c_.commands().endRendering();
 		}
 	};
@@ -819,7 +924,8 @@ TEST_F(CommandGpu, BlitTargetsTheViewsMip) {
 
 	LambdaBody clearBody {
 		[&](ref<rg::PassContext> c_) {
-			c_.beginRendering(clearInto(src, side, { 1.F, 0.5F, 0.F, 1.F }));
+			const auto colors = clearInto(src, { 1.F, 0.5F, 0.F, 1.F });
+			c_.beginRendering(infoOf(colors, side));
 			c_.commands().endRendering();
 		}
 	};
@@ -887,7 +993,8 @@ TEST_F(CommandGpu, ScissorClipsClear) {
 
 	LambdaBody drawBody {
 		[&](ref<rg::PassContext> c_) {
-			c_.beginRendering(clearInto(color, side, { 1.F, 0.F, 0.F, 1.F }));
+			const auto colors = clearInto(color, { 1.F, 0.F, 0.F, 1.F });
+			c_.beginRendering(infoOf(colors, side));
 			c_.commands().scissor(vk::Rect2D { { 0L, 0L }, { 4uL, side } });
 			c_.commands().lambda(
 				[pipeline = green.pipeline](ref<engine::accel::AccelCommandBuffer> cmd_) {

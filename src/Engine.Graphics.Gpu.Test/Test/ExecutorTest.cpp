@@ -1981,8 +1981,7 @@ TEST_F(ExecutorGpu, MultiviewAttachmentOnCubeMipFillsAllFaces) {
 	// RGBA16F (0.5, 0.25, 0.75, 1.0)
 	LambdaBody renderBody {
 		[&](ref<PassContext> c_) {
-			engine::render::cmd::RenderingInfo info {};
-			info.colors.push_back(
+			const auto colors = std::array {
 				engine::render::cmd::RenderingAttachment {
 					ResourceView { cube, Range { 1uL, 1uL }, Range { 0uL, 6uL }, vk::ImageAspectFlagBits::eColor },
 					vk::ImageLayout::eColorAttachmentOptimal,
@@ -1990,9 +1989,11 @@ TEST_F(ExecutorGpu, MultiviewAttachmentOnCubeMipFillsAllFaces) {
 					vk::AttachmentStoreOp::eStore,
 					vk::ClearValue { vk::ClearColorValue { std::array { 0.5F, 0.25F, 0.75F, 1.F } } }
 				}
-			);
-			info.area = vk::Rect2D { { 0L, 0L }, { faceSide, faceSide } };
-			c_.beginRendering(std::move(info));
+			};
+			c_.beginRendering(engine::render::cmd::RenderingInfo {
+				.colors = colors,
+				.area = vk::Rect2D { { 0L, 0L }, { faceSide, faceSide } }
+			});
 			c_.commands().endRendering();
 		}
 	};

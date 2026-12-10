@@ -70,8 +70,7 @@ void BrdfCubePass::record(ref<PassContext> context_) {
 			u32 samples;
 		} push { _mips > 1uL ? static_cast<f32>(mip) / static_cast<f32>(_mips - 1uL) : 0.F, brdfPrefilterSamples };
 
-		auto info = cmd::RenderingInfo {};
-		info.colors.push_back(
+		const auto colors = std::array {
 			cmd::RenderingAttachment {
 				ResourceView { _handle, Range { mip, 1uL }, Range { 0uL, 6uL }, vk::ImageAspectFlagBits::eColor },
 				vk::ImageLayout::eColorAttachmentOptimal,
@@ -79,9 +78,11 @@ void BrdfCubePass::record(ref<PassContext> context_) {
 				vk::AttachmentStoreOp::eStore,
 				{}
 			}
-		);
-		info.area = vk::Rect2D { { 0L, 0L }, { edge, edge } };
-		context_.beginRendering(std::move(info));
+		};
+		context_.beginRendering(cmd::RenderingInfo {
+			.colors = colors,
+			.area = vk::Rect2D { { 0L, 0L }, { edge, edge } }
+		});
 		cmd.bindPipeline(pipeline);
 		cmd.bindUniformData(viewMatrixId, std::as_bytes(std::span { matrices }));
 		cmd.bindSampler(samplerId, sampler);

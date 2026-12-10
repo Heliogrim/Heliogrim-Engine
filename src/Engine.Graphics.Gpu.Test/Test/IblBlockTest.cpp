@@ -730,17 +730,18 @@ namespace hg::test::gpu {
 
 			engine::render::cmd::RenderCommandBuffer commands {};
 			PassContext context { state, commands, nullptr, fixed_, maxViews_, 0uLL };
-			engine::render::cmd::RenderingInfo info {};
-			info.colors.push_back(engine::render::cmd::RenderingAttachment {});
-			info.viewMask = mask_;
+			const auto colors = std::array {engine::render::cmd::RenderingAttachment {}};
 			commands.begin();
-			context.beginRendering(std::move(info));
+			context.beginRendering(engine::render::cmd::RenderingInfo {
+				.colors = colors,
+				.viewMask = mask_
+			});
 			commands.end();
 
 			u32 recorded = ~0uL;
 			for (auto node = commands.root(); node != nullptr; node = node->next) {
 				if (node->kind == engine::render::cmd::indexOf<engine::render::cmd::BeginRenderingRCmd, engine::render::cmd::CommandSet>) {
-					recorded = static_cast<ptr<const engine::render::cmd::BeginRenderingRCmd>>(node.get())->info.viewMask;
+					recorded = static_cast<ptr<const engine::render::cmd::BeginRenderingRCmd>>(node.get())->viewMask;
 				}
 			}
 

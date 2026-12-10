@@ -460,21 +460,23 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BeginRenderingR
 		};
 	};
 
-	auto colors = Vector<::vk::RenderingAttachmentInfo> {};
-	for (const auto& color : cmd_.info.colors) {
-		colors.push_back(convert(color));
+	const auto source = cmd_.colors();
+	::hg::assertrt(source.size() <= 8uz);
+	auto colors = std::array<::vk::RenderingAttachmentInfo, 8uz> {};
+	for (auto i = 0uz; i < source.size(); ++i) {
+		colors[i] = convert(source[i]);
 	}
 
-	const auto depth = cmd_.info.depth.has_value() ? convert(cmd_.info.depth.value()) : ::vk::RenderingAttachmentInfo {};
+	const auto depth = cmd_.depth.has_value() ? convert(cmd_.depth.value()) : ::vk::RenderingAttachmentInfo {};
 
 	auto info = ::vk::RenderingInfo {
-		::vk::RenderingFlags {}, cmd_.info.area, cmd_.info.layers, cmd_.info.viewMask, static_cast<u32>(colors.size()), colors.data(),
-		cmd_.info.depth.has_value() ? &depth : nullptr
+		::vk::RenderingFlags {}, cmd_.area, cmd_.layers, cmd_.viewMask, static_cast<u32>(source.size()), colors.data(),
+		cmd_.depth.has_value() ? &depth : nullptr
 	};
 
 	active->vkCommandBuffer().beginRendering(info);
 
-	const auto& a = cmd_.info.area;
+	const auto& a = cmd_.area;
 	const auto viewport = ::vk::Viewport { static_cast<float>(a.offset.x), static_cast<float>(a.offset.y), static_cast<float>(a.extent.width), static_cast<float>(a.extent.height), 0.F, 1.F };
 
 	active->vkCommandBuffer().setViewport(0u, viewport);
@@ -494,10 +496,11 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BarrierRCmd& cm
 	auto active = state_.cmd.active();
 	assert(active.has_value());
 
-	const auto& b = cmd_.barriers;
+	const auto images = cmd_.images();
+	const auto buffers = cmd_.buffers();
 	auto dep = ::vk::DependencyInfo {
-		::vk::DependencyFlags {}, 0uL, nullptr, static_cast<u32>(b.buffers.size()), b.buffers.data(),
-		static_cast<u32>(b.images.size()), b.images.data()
+		::vk::DependencyFlags {}, 0uL, nullptr, static_cast<u32>(buffers.size()), buffers.data(),
+		static_cast<u32>(images.size()), images.data()
 	};
 
 	active->vkCommandBuffer().pipelineBarrier2(dep);

@@ -279,16 +279,17 @@ namespace {
 		cmd.begin();
 		if (dynamic_) {
 			const auto extent = target_.extent();
-			render::cmd::RenderingInfo info {};
-			info.colors.push_back(
+			const auto colors = std::array {
 				render::cmd::RenderingAttachment {
 					render::graph::ResourceView {}, vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eLoad,
 					vk::AttachmentStoreOp::eStore, {}
 				}
-			);
-			info.viewMask = viewMask_;
-			info.area = vk::Rect2D { { 0L, 0L }, { extent.x, extent.y } };
-			cmd.beginRendering(std::move(info));
+			};
+			cmd.beginRendering(render::cmd::RenderingInfo {
+				.colors = colors,
+				.area = vk::Rect2D { { 0L, 0L }, { extent.x, extent.y } },
+				.viewMask = viewMask_
+			});
 			// v2 BeginRendering sets viewport and scissor from the area; the pipeline declares both dynamic.
 			cmd.bindGraphicsPipeline(clone(pipeline_).into<GraphicsPipeline>());
 			cmd.drawDispatch(1uL, 0uL, coverVertexCount, 0uL);

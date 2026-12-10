@@ -226,6 +226,11 @@ namespace hg::engine::render::cmd {
 
 		void barrier(mref<BarrierInfo> barriers_) noexcept override;
 
+		void barrier(
+			std::span<const vk::ImageMemoryBarrier2> images_,
+			std::span<const vk::BufferMemoryBarrier2> buffers_
+		) noexcept override;
+
 	public:
 		void lambda(
 			mref<std::function<void(ref<accel::AccelCommandBuffer>)>> lambda_
