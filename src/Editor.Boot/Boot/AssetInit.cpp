@@ -6,6 +6,8 @@
 #include <Engine.Common/String/Convert.hpp>
 #include <Engine.Common/String/Utf8String.hpp>
 
+#include "ConfigInit.hpp"
+
 import Editor.Action;
 import Editor.Assets.Default;
 import Editor.Boot;
@@ -446,14 +448,14 @@ void editor::boot::initAssets() {
 
 	const auto& cfg = engine::Engine::getEngine()->getConfig();
 
-	const auto& editorAssetPath = cfg.getTyped<String>(engine::cfg::EditorConfigProperty::eLocalAssetPath);
+	const auto& editorAssetPath = cfg.getTyped<Utf8String>(engine::cfg::EditorConfigProperty::eLocalAssetPath);
 	::hg::assertrt(editorAssetPath.has_value() && editorAssetPath->has_value());
 
-	const auto& projectAssetPath = cfg.getTyped<String>(engine::cfg::ProjectConfigProperty::eLocalAssetPath);
+	const auto& projectAssetPath = cfg.getTyped<Utf8String>(engine::cfg::ProjectConfigProperty::eLocalAssetPath);
 	::hg::assertrt(projectAssetPath.has_value() && projectAssetPath->has_value());
 
-	autoIndex(storage::FileEditorScheme, **editorAssetPath);
-	autoIndex(storage::FileProjectScheme, **projectAssetPath);
+	autoIndex(storage::FileEditorScheme, requireConfigPath(**editorAssetPath, "EditorConfigProperty::eLocalAssetPath"sv));
+	autoIndex(storage::FileProjectScheme, requireConfigPath(**projectAssetPath, "ProjectConfigProperty::eLocalAssetPath"sv));
 }
 
 void editor::boot::initDefaultAssets() {
@@ -847,9 +849,9 @@ Opt<::hg::engine::fs::Path> find_best_match_relative(ref<const ::hg::engine::fs:
 
 	/**/
 
-	const auto& cfgEditorAssetPath = cfg.getTyped<String>(engine::cfg::EditorConfigProperty::eLocalAssetPath);
+	const auto& cfgEditorAssetPath = cfg.getTyped<Utf8String>(engine::cfg::EditorConfigProperty::eLocalAssetPath);
 	::hg::assertrt(cfgEditorAssetPath.has_value() && cfgEditorAssetPath->has_value());
-	const auto editorAssetPath = engine::fs::Path { **cfgEditorAssetPath }.normalized();
+	const auto editorAssetPath = requireConfigPath(**cfgEditorAssetPath, "EditorConfigProperty::eLocalAssetPath"sv).normalized();
 
 	Opt<engine::fs::Path> result = None;
 	if (lfsStoragePath_.isSubPathOf(editorAssetPath)) {
@@ -858,9 +860,9 @@ Opt<::hg::engine::fs::Path> find_best_match_relative(ref<const ::hg::engine::fs:
 
 	/**/
 
-	const auto& cfgProjectAssetPath = cfg.getTyped<String>(engine::cfg::ProjectConfigProperty::eLocalAssetPath);
+	const auto& cfgProjectAssetPath = cfg.getTyped<Utf8String>(engine::cfg::ProjectConfigProperty::eLocalAssetPath);
 	::hg::assertrt(cfgProjectAssetPath.has_value() && cfgProjectAssetPath->has_value());
-	const auto projectAssetPath = engine::fs::Path { **cfgProjectAssetPath }.normalized();
+	const auto projectAssetPath = requireConfigPath(**cfgProjectAssetPath, "ProjectConfigProperty::eLocalAssetPath"sv).normalized();
 
 	if (lfsStoragePath_.isSubPathOf(projectAssetPath)) {
 		auto next = engine::fs::Path { std::filesystem::relative(lfsStoragePath_, projectAssetPath) };

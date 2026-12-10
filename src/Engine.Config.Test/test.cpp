@@ -142,6 +142,10 @@ namespace ConfigModule {
 		test_config_value_type(String { "String Payload" });
 	}
 
+	TEST(Config, ValueTypeUtf8String) {
+		test_config_value_type(Utf8String { u8"\u65E5\u672C/a" });
+	}
+
 	TEST(Config, UpdateValue) {
 		auto obj = make_uptr<engine::Config>();
 		const auto& prov = obj->registerProvider(make_uptr<engine::cfg::SystemProvider>());
