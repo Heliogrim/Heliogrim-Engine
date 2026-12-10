@@ -36,7 +36,13 @@ namespace hg::engine::assets {
 
 	private:
 		[[nodiscard]] constexpr static String normalizeOrThrow(mref<fs::Path> denormalized_) {
-			const auto converted = String { ::hg::move(denormalized_) };
+			const auto utf8 = denormalized_.toUtf8();
+			if (not utf8.has_value()) {
+				throw std::runtime_error("Failed to convert asset path to UTF-8.");
+			}
+
+			// Note: Asset paths are stored as byte strings of valid UTF-8.
+			auto converted = String { reinterpret_cast<ptr<const char>>(utf8->data()), utf8->size() };
 			if (converted.starts_with(".."sv) || converted.starts_with("/"sv)) {
 				throw std::runtime_error("Failed too consume denormalize path for asset path normalization.");
 			}

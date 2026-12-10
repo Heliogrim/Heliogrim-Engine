@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+import Engine.Filesystem;
 import Engine.Resource.Archive;
 import Engine.Serialization;
 
@@ -438,5 +439,13 @@ namespace BoundedReaderModule {
 		fx.root().getSlot<u64>("p") >> v;
 		EXPECT_FALSE(fx.ctx.failed());
 		EXPECT_EQ(v, 42uLL);
+	}
+
+	TEST(BoundedReader, UrlWithInvalidUtf8PathReportsInvalidValue) {
+		Fixture fx { structOf({ { "u", structOf({ { "scheme", str("file") }, { "path", str("\xFF\xFE") } }) } }) };
+		engine::fs::Url url {};
+		access::Structure<engine::fs::Url>::hydrate(fx.root().getStructSlot("u"), url);
+		EXPECT_TRUE(fx.ctx.failed());
+		EXPECT_EQ(fx.kind(), ReadError::Kind::eInvalidValue);
 	}
 }
