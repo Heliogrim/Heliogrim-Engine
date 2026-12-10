@@ -4,6 +4,8 @@
 
 #include <Engine.Common/__macro.hpp>
 
+#include "TestWindowManager.hpp"
+
 import Editor.UI;
 import Engine.Common;
 import Engine.Reflow;
@@ -73,14 +75,6 @@ namespace ReflowModule {
 	class PanelFocusFixture :
 		public testing::Test {
 	public:
-		struct TestWindowManager :
-			public engine::reflow::WindowManager {
-			static void install() {
-				_instance = sptr<engine::reflow::WindowManager>(new TestWindowManager());
-			}
-		};
-
-	public:
 		engine::reflow::LayoutContext ctx {
 			.localOffset = math::vec2 { 0.F },
 			.localSize = math::vec2 { 320.F, 240.F },
@@ -104,7 +98,7 @@ namespace ReflowModule {
 		}
 
 		void SetUp() override {
-			TestWindowManager::install();
+			::hg::test::TestWindowManager::install();
 
 			text = engine::reflow::uikit::makeInputText();
 			real = engine::reflow::uikit::makeInputFloat();
