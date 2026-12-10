@@ -2,6 +2,8 @@
 
 /**/
 
+#include <Engine.Common/String/Utf8String.hpp>
+
 import Engine.Filesystem;
 
 using namespace hg;
@@ -9,6 +11,8 @@ using namespace hg;
 namespace FileSystemModule {
 	using fs::Path;
 	using fs::Url;
+
+	const auto p = [](const Utf8StringView t_) { return Path::fromUtf8(t_).value(); };
 
 	/* Path */
 
@@ -36,7 +40,23 @@ namespace FileSystemModule {
 	}
 
 	TEST(PathBasics, NameWithoutSeparatorIsWholePath) {
-		EXPECT_EQ(Path { "file.txt"sv }.name(), "file.txt");
+		EXPECT_EQ(p(u8"file.txt").name().value(), u8"file.txt");
+	}
+
+	TEST(PathBasics, NameDropsParentAndSeparator) {
+		EXPECT_EQ(p(u8"dir/file.txt").name().value(), u8"file.txt");
+	}
+
+	TEST(PathBasics, NameKeepsNonAsciiCharacters) {
+		EXPECT_EQ(p(u8"d/\u65E5\u672C.png").name().value(), u8"\u65E5\u672C.png");
+	}
+
+	TEST(PathBasics, Utf8RoundTrip) {
+		EXPECT_EQ(p(u8"\u65E5\u672C/a.pkg").toUtf8().value(), u8"\u65E5\u672C/a.pkg");
+	}
+
+	TEST(PathBasics, FromInvalidUtf8IsNone) {
+		EXPECT_FALSE(Path::fromUtf8(Utf8String { u8'a', static_cast<char8_t>(0xFF) }).has_value());
 	}
 
 	TEST(PathBasics, SegmentsCountSeparators) {
@@ -56,9 +76,7 @@ namespace FileSystemModule {
 	}
 
 	TEST(PathParent, ParentNameIsNameOfParent) {
-		const auto name = Path { "a/b/c.txt"sv }.parentName();
-
-		EXPECT_NE(name.find('b'), string::npos);
+		EXPECT_EQ(p(u8"a/b/c.txt").parentName().value(), u8"b");
 	}
 
 	TEST(PathMutation, PushAppendsSegment) {
@@ -159,13 +177,17 @@ namespace FileSystemModule {
 
 	/* Url */
 
+	TEST(UrlTest, EncodeKeepsNonAsciiPath) {
+		EXPECT_EQ(Url("file"sv, p(u8"\u65E5\u672C/a.pkg")).encode().value(), u8"file://\u65E5\u672C/a.pkg");
+	}
+
 	TEST(UrlTest, DefaultIsEmpty) {
 		const Url url {};
 
 		EXPECT_TRUE(url.empty());
 		EXPECT_FALSE(url.hasScheme());
 		EXPECT_FALSE(url.hasPath());
-		EXPECT_EQ(url.encode(), "");
+		EXPECT_EQ(url.encode().value(), u8"");
 	}
 
 	TEST(UrlTest, EncodeWithSchemePrefixesIt) {
@@ -174,14 +196,14 @@ namespace FileSystemModule {
 		EXPECT_TRUE(url.hasScheme());
 		EXPECT_TRUE(url.hasPath());
 		EXPECT_EQ(url.scheme(), "file");
-		EXPECT_EQ(url.encode(), "file://a/b.txt");
+		EXPECT_EQ(url.encode().value(), u8"file://a/b.txt");
 	}
 
 	TEST(UrlTest, EncodeWithoutSchemeIsPathOnly) {
 		const Url url { ""sv, Path { "a/b.txt"sv } };
 
 		EXPECT_FALSE(url.hasScheme());
-		EXPECT_EQ(url.encode(), "a/b.txt");
+		EXPECT_EQ(url.encode().value(), u8"a/b.txt");
 	}
 
 	TEST(UrlTest, SettersReplaceParts) {
@@ -205,7 +227,7 @@ namespace FileSystemModule {
 	TEST(UrlTest, ConvenienceConstructorForwardsPathString) {
 		const Url url { "file"sv, "dir/x"sv };
 
-		EXPECT_EQ(url.encode(), "file://dir/x");
+		EXPECT_EQ(url.encode().value(), u8"file://dir/x");
 	}
 }
 
