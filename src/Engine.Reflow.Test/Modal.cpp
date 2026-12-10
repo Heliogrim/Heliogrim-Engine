@@ -2,7 +2,7 @@
 
 /**/
 
-#include "RouterFixture.hpp"
+#include "ModalFixture.hpp"
 
 import Engine.Common;
 import Engine.Reflow;
@@ -45,18 +45,6 @@ namespace ReflowModule {
 				fn();
 			}
 			return EventReply::handled();
-		}
-	};
-
-	class ModalFixture :
-		public RouterFixture {
-	public:
-		// Lays out the modal hosts and centres them, a 40x40 modal covers (140, 100) to (180, 140).
-		void settle() {
-			tick(window);
-			move(1.F, 1.F);
-			tick(window);
-			log.clear();
 		}
 	};
 
@@ -170,7 +158,7 @@ namespace ReflowModule {
 		const auto outer = router.openModal(window, m, []() {});
 		settle();
 
-		ModalHandle nested {};
+		auto nested = ModalHandle {};
 		m->downHook = [&]() { nested = router.openModal(window, inner, []() {}); };
 		mouse(150, 110, true);
 		mouse(150, 110, false);
@@ -273,7 +261,7 @@ namespace ReflowModule {
 		);
 		settle();
 
-		ModalHandle nested {};
+		auto nested = ModalHandle {};
 		p->downHook = [&]() { nested = router.openModal(window, modalLeaf("inner", &log), []() {}); };
 		mouse(150, 150, true);
 		mouse(150, 150, false);
@@ -435,7 +423,7 @@ namespace ReflowModule {
 		);
 		settle();
 
-		ModalHandle opened {};
+		auto opened = ModalHandle {};
 		p->downHook = [&]() {
 			opened = router.openModal(window, modalLeaf("m", &log), []() {});
 			router.closePopup(popup);
@@ -457,7 +445,7 @@ namespace ReflowModule {
 		const auto outer = router.openModal(window, m, []() {});
 		settle();
 
-		PopupHandle popup {};
+		auto popup = PopupHandle {};
 		m->downHook = [&]() {
 			popup = router.openPopup(
 				window,
@@ -473,7 +461,7 @@ namespace ReflowModule {
 		ASSERT_NE(popup.id, 0uLL);
 		settle();
 
-		ModalHandle nested {};
+		auto nested = ModalHandle {};
 		p->downHook = [&]() { nested = router.openModal(window, modalLeaf("inner", &log), []() {}); };
 		mouse(20, 20, true);
 		mouse(20, 20, false);
@@ -493,7 +481,7 @@ namespace ReflowModule {
 		const auto outer = router.openModal(window, m, []() {});
 		settle();
 
-		PopupHandle popup {};
+		auto popup = PopupHandle {};
 		m->downHook = [&]() {
 			popup = router.openPopup(
 				window,
@@ -528,7 +516,7 @@ namespace ReflowModule {
 		settle();
 
 		const auto p = modalLeaf("p", &log);
-		PopupHandle popup {};
+		auto popup = PopupHandle {};
 		n->downHook = [&]() {
 			const auto& layout = n->getLayoutState();
 			popup = router.openPopup(
@@ -545,7 +533,7 @@ namespace ReflowModule {
 		ASSERT_NE(popup.id, 0uLL);
 		settle();
 
-		ModalHandle other {};
+		auto other = ModalHandle {};
 		p->downHook = [&]() { other = router.openModal(window, modalLeaf("other", &log), []() {}); };
 		mouse(10, 50, true);
 		mouse(10, 50, false);
