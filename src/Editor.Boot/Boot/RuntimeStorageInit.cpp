@@ -1,3 +1,5 @@
+#include "ConfigInit.hpp"
+
 import Editor.Boot;
 import Engine.Common;
 import Engine.Config;
@@ -20,18 +22,18 @@ void editor::boot::initRuntimeStorage(cref<engine::Config> cfg_, ref<engine::Sto
 	/**/
 
 	{
-		auto cachePath = cfg_.getTyped<String>(engine::cfg::RuntimeConfigProperty::eLocalCachePath);
+		auto cachePath = cfg_.getTyped<Utf8String>(engine::cfg::RuntimeConfigProperty::eLocalCachePath);
 		::hg::assertrt(cachePath.has_value() && cachePath.value().has_value());
 
-		registry.addRepository(lfs->makeCacheRepository(fs::Path { cachePath->value() }));
+		registry.addRepository(lfs->makeCacheRepository(editor::boot::requireConfigPath(cachePath->value(), "RuntimeConfigProperty::eLocalCachePath"sv)));
 	}
 
 	/**/
 
 	{
-		auto runtimePath = cfg_.getTyped<String>(engine::cfg::RuntimeConfigProperty::eLocalBasePath);
+		auto runtimePath = cfg_.getTyped<Utf8String>(engine::cfg::RuntimeConfigProperty::eLocalBasePath);
 		::hg::assertrt(runtimePath.has_value() && runtimePath.value().has_value());
 
-		registry.addRepository(lfs->makeRuntimeRepository(fs::Path { runtimePath->value() }));
+		registry.addRepository(lfs->makeRuntimeRepository(editor::boot::requireConfigPath(runtimePath->value(), "RuntimeConfigProperty::eLocalBasePath"sv)));
 	}
 }
