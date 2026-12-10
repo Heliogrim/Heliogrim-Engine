@@ -18,7 +18,7 @@ namespace hg::engine::input::event {
 
 	public:
 		explicit KeyboardEvent(
-			const char key_,
+			const u32 key_,
 			const bool down_,
 			const u32 modifier_
 		) noexcept;
@@ -31,7 +31,7 @@ namespace hg::engine::input::event {
 
 		//private:
 	public:
-		char _key;
+		u32 _key;
 		bool _down;
 		u32 _modifier;
 	};

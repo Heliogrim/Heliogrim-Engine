@@ -13,8 +13,6 @@ using namespace hg;
 /**/
 
 namespace {
-	constexpr char escape = 0x1B;
-
 	// Restores the target of the enclosing route when a (nested) route returns.
 	struct RouteScope {
 		ref<wptr<Widget>> slot;
@@ -234,15 +232,13 @@ EventReply EventRouter::route(ref<const sptr<Window>> requested_, ref<const inpu
 	reply = merge(reply, bubble(path, event_, event_._down ? &Widget::invokeOnKeyDown : &Widget::invokeOnKeyUp));
 	apply(window_, reply, nullptr, 0uL);
 
-	if (event_._down && event_._key == '\t' && not reply.isConsumed()) {
-		// SDL_KMOD_SHIFT (left | right shift), Engine.Reflow does not see SDL.
-		constexpr u16 shiftModifier = 0x0003u;
+	if (event_._down && event_._key == input::key::tab && not reply.isConsumed()) {
 		const auto current = window_->getFocusTarget();
 		const sptr<Widget> scope = current != nullptr ? nearestScope(current) : nullptr;
 		const auto next = nextFocusable(
 			scope != nullptr ? scope : windowContent(window_),
 			current,
-			(event_._modifier & shiftModifier) != 0u
+			(event_._modifier & input::mod::shift) != 0u
 		);
 		if (next != nullptr && next != current) {
 			focus(window_, next);
@@ -250,7 +246,7 @@ EventReply EventRouter::route(ref<const sptr<Window>> requested_, ref<const inpu
 	}
 
 	// An Escape that closed a modal must not close the popups it uncovered as well.
-	if (event_._down && event_._key == escape && not reply.isConsumed() && _modals.size() == modals) {
+	if (event_._down && event_._key == input::key::escape && not reply.isConsumed() && _modals.size() == modals) {
 		for (auto it = _popups.rbegin(); it != _popups.rend(); ++it) {
 			if (it->window.lock() == window_ && not belowModal(*it)) {
 				closePopup(PopupHandle { it->id });

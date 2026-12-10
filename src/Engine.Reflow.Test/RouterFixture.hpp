@@ -45,6 +45,7 @@ namespace ReflowModule {
 		EventReply keyDown = EventReply::unhandled();
 
 		bool focusable = false;
+		bool logKeyCode = false;
 		std::function<void()> blurHook {};
 		std::function<void()> downHook {};
 
@@ -94,7 +95,10 @@ namespace ReflowModule {
 			return record("preview-key", previewKey);
 		}
 
-		EventReply invokeOnKeyDown(ref<const KeyboardEvent>) override {
+		EventReply invokeOnKeyDown(ref<const KeyboardEvent> event_) override {
+			if (logKeyCode) {
+				log->emplace_back("keydown:" + std::to_string(event_._key));
+			}
 			return record("key-down", keyDown);
 		}
 
@@ -181,7 +185,7 @@ namespace ReflowModule {
 			return router.route(window, engine::input::event::MouseButtonEvent { math::ivec2 { x_, y_ }, button_, down_, 0u });
 		}
 
-		engine::reflow::EventReply key(const char key_, const u16 modifier_ = 0u) {
+		engine::reflow::EventReply key(const u32 key_, const u16 modifier_ = 0u) {
 			return router.route(window, engine::input::event::KeyboardEvent { key_, true, modifier_ });
 		}
 

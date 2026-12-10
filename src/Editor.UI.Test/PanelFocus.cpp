@@ -145,7 +145,7 @@ namespace ReflowModule {
 			return router().route(window, engine::input::event::MouseButtonEvent { at_, 1u, down_, 0u });
 		}
 
-		engine::reflow::EventReply key(const char key_, const u16 modifier_ = 0u) {
+		engine::reflow::EventReply key(const u32 key_, const u16 modifier_ = 0u) {
 			return router().route(window, engine::input::event::KeyboardEvent { key_, true, modifier_ });
 		}
 	};

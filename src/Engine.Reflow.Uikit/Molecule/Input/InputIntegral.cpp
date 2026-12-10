@@ -154,23 +154,25 @@ Widget::listen_handle_type InputIntegral::onInputChange(listen_fn_type<InputChan
 }
 
 EventReply InputIntegral::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
+	// Truncated to the low byte on purpose: the printable filters below predate wide key codes.
+	const auto key = static_cast<char>(event_._key);
 
 	if (not state().isFocus()) {
 		return EventResponse::eUnhandled;
 	}
 
 	// Tab belongs to focus navigation.
-	if (event_._key == '\t') {
+	if (key == '\t') {
 		return EventResponse::eUnhandled;
 	}
 
 	/**/
 
 	if (
-		not(event_._key >= 0x30 && event_._key <= 0x39) &&
-		not(event_._key >= 0x58 && event_._key <= 0x62 && event_._modifier == 4096) &&
-		not(event_._key != '-') &&
-		not(event_._key == '\b' || event_._key == '\r' || event_._key == '\x1B')
+		not(key >= 0x30 && key <= 0x39) &&
+		not(key >= 0x58 && key <= 0x62 && event_._modifier == 4096) &&
+		not(key != '-') &&
+		not(key == '\b' || key == '\r' || key == '\x1B')
 	) {
 		return EventResponse::eConsumed;
 	}
@@ -181,19 +183,19 @@ EventReply InputIntegral::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 
 	/**/
 
-	if (event_._key >= 0x30 && event_._key <= 0x39) {
+	if (key >= 0x30 && key <= 0x39) {
 		const auto maxChars { static_cast<u64>(std::floor(std::log10(static_cast<long double>(limits.max)))) + 1uLL };
 
 		if (_stringified.size() >= maxChars) {
 			return EventResponse::eConsumed;
 		}
 
-		_stringified.append(&event_._key, 1);
+		_stringified.append(&key, 1);
 
-	} else if (event_._key >= 0x58 && event_._key <= 0x62 && event_._modifier == 4096) {
+	} else if (key >= 0x58 && key <= 0x62 && event_._modifier == 4096) {
 
 		const auto maxChars { static_cast<u64>(std::floor(std::log10(static_cast<long double>(limits.max)))) + 1uLL };
-		char numChar = event_._key < 0x62 ? event_._key - 0x28u : '0';
+		char numChar = key < 0x62 ? key - 0x28u : '0';
 
 		if (_stringified.size() >= maxChars) {
 			return EventResponse::eConsumed;
@@ -201,7 +203,7 @@ EventReply InputIntegral::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 
 		_stringified.append(&numChar, 1);
 
-	} else if (event_._key == '-') {
+	} else if (key == '-') {
 
 		const auto precision = getDataAttributes().valueOf<attr::InputData::precision>();
 		const auto allowSigned = precision == InputIntegralPrecision::eS8 ||
@@ -212,9 +214,9 @@ EventReply InputIntegral::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 			return EventResponse::eConsumed;
 		}
 
-		_stringified.append(&event_._key, 1);
+		_stringified.append(&key, 1);
 
-	} else if (event_._key == /* Backspace */'\b') {
+	} else if (key == /* Backspace */'\b') {
 
 		if (_stringified.empty()) {
 			return EventResponse::eConsumed;
@@ -222,7 +224,7 @@ EventReply InputIntegral::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 
 		_stringified = _stringified.substr(0, _stringified.size() - 1);
 
-	} else if (event_._key == /* Return */'\r' || event_._key == /* Escape */'\x1B') {
+	} else if (key == /* Return */'\r' || key == /* Escape */'\x1B') {
 
 		updateValueAndValidity(true, true);
 		return EventResponse::eConsumed;

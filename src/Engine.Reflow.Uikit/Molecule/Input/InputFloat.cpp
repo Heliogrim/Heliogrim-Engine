@@ -102,24 +102,26 @@ Widget::listen_handle_type InputFloat::onInputChange(listen_fn_type<InputChangeE
 }
 
 EventReply InputFloat::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
+	// Truncated to the low byte on purpose: the printable filters below predate wide key codes.
+	const auto key = static_cast<char>(event_._key);
 
 	if (not state().isFocus()) {
 		return EventResponse::eUnhandled;
 	}
 
 	// Tab belongs to focus navigation.
-	if (event_._key == '\t') {
+	if (key == '\t') {
 		return EventResponse::eUnhandled;
 	}
 
 	/**/
 
 	if (
-		not(event_._key >= 0x30 && event_._key <= 0x39) &&
-		not(event_._key >= 0x58 && event_._key <= 0x62 && event_._modifier == 4096) &&
-		not(event_._key >= 0x2C && event_._key <= 0x2E) &&
-		not(event_._key != '-') &&
-		not(event_._key == '\b' || event_._key == '\r' || event_._key == '\x1B')
+		not(key >= 0x30 && key <= 0x39) &&
+		not(key >= 0x58 && key <= 0x62 && event_._modifier == 4096) &&
+		not(key >= 0x2C && key <= 0x2E) &&
+		not(key != '-') &&
+		not(key == '\b' || key == '\r' || key == '\x1B')
 	) {
 		return EventResponse::eConsumed;
 	}
@@ -130,7 +132,7 @@ EventReply InputFloat::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 
 	/**/
 
-	if (event_._key == 0x2C || event_._key == 0x2E) {
+	if (key == 0x2C || key == 0x2E) {
 
 		if (_stringified.find(0x2C) != std::string::npos) {
 			return EventResponse::eConsumed;
@@ -140,26 +142,26 @@ EventReply InputFloat::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 			return EventResponse::eConsumed;
 		}
 
-		//_value.append(&event_._key, 1);
+		//_value.append(&key, 1);
 		constexpr char code { 0x2E };
 		_stringified.append(&code, 1);
 
-	} else if (event_._key >= 0x30 && event_._key <= 0x39) {
-		_stringified.append(&event_._key, 1);
+	} else if (key >= 0x30 && key <= 0x39) {
+		_stringified.append(&key, 1);
 
-	} else if (event_._key >= 0x58 && event_._key <= 0x62 && event_._modifier == 4096) {
-		char numChar = event_._key < 0x62 ? event_._key - 0x28u : '0';
+	} else if (key >= 0x58 && key <= 0x62 && event_._modifier == 4096) {
+		char numChar = key < 0x62 ? key - 0x28u : '0';
 		_stringified.append(&numChar, 1);
 
-	} else if (event_._key == '-') {
+	} else if (key == '-') {
 
 		if (not _stringified.empty()) {
 			return EventResponse::eConsumed;
 		}
 
-		_stringified.append(&event_._key, 1);
+		_stringified.append(&key, 1);
 
-	} else if (event_._key == /* Backspace */'\b') {
+	} else if (key == /* Backspace */'\b') {
 
 		if (_stringified.empty()) {
 			return EventResponse::eConsumed;
@@ -167,7 +169,7 @@ EventReply InputFloat::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 
 		_stringified = _stringified.substr(0, _stringified.size() - 1);
 
-	} else if (event_._key == /* Return */'\r' || event_._key == /* Escape */'\x1B') {
+	} else if (key == /* Return */'\r' || key == /* Escape */'\x1B') {
 
 		updateValueAndValidity(true, true);
 		return EventResponse::eConsumed;

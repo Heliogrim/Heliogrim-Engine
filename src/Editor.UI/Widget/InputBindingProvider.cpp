@@ -67,7 +67,7 @@ engine::reflow::EventReply InputBindingProvider::invokeOnKeyDown(ref<const engin
 	if (event_._modifier & SDL_KMOD_SHIFT) {
 		currentKeySet.emplace_back(SDL_KMOD_SHIFT);
 	}
-	currentKeySet.emplace_back(event_._key);
+	currentKeySet.emplace_back(engine::input::key::lowerKey(event_._key));
 
 	auto maybeAction = _input_bindings->invoke(currentKeySet);
 	if (maybeAction == None) {
