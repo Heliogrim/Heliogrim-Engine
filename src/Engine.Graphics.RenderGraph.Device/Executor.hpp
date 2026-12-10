@@ -75,6 +75,7 @@ namespace hg::engine::render::graph {
 			uptr<driver::vk::VkUploadArena> upload;
 			/* scratch retained across flushes; touched only by this (slot, worker) while recording */
 			driver::vk::VkDescriptorWriter writer;
+			driver::vk::VkRCmdTranslator::VkState::BindingList bindings;
 		};
 
 		struct SlotState {

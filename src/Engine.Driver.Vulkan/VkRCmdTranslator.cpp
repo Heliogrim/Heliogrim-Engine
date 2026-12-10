@@ -21,6 +21,20 @@ using namespace hg::engine::accel;
 using namespace hg;
 
 namespace {
+	/** Hands the scratch back even when a translate throws, so its capacity survives. */
+	template <typename State_>
+	struct TargetRestore {
+		ref<VkTarget> target;
+		ref<State_> state;
+
+		~TargetRestore() {
+			if (target.bindings != nullptr) {
+				state.bindings.clear();
+				*target.bindings = std::move(state.bindings);
+			}
+		}
+	};
+
 	template <typename State_>
 	void legacyOnly(const State_& state_, const char* name_);
 
@@ -77,6 +91,13 @@ void VkRCmdTranslator::record(
 	auto& target = static_cast<VkTarget&>(target_);
 	auto state = VkState { VkScopedCmdMgr { 0u, target.cmd } };
 	state.v2 = std::addressof(target);
+	if (target.bindings != nullptr) {
+		state.bindings = std::move(*target.bindings);
+		state.bindings.clear();
+	}
+
+	const TargetRestore restore { target, state };
+
 	auto iter = cmd::RenderCommandIterator { commands_->root().get() };
 
 	while (iter.valid()) {
