@@ -195,10 +195,7 @@ namespace hg::test::gpu {
 		FrameSync signal { .waits = {}, .waitStages = {}, .signals = { semaphore } };
 		{
 			concurrent::SpinLock submit { device()->graphicsQueue()->submitMutex() };
-			auto waitInfos = Vector<vk::SemaphoreSubmitInfo> {}, signalInfos = Vector<vk::SemaphoreSubmitInfo> {};
-			signal.waitInfos(waitInfos);
-			signal.signalInfos(signalInfos);
-			driver::vk::submit2(device()->graphicsQueue()->vkQueue(), {}, waitInfos, signalInfos);
+			signal.submit(device()->graphicsQueue()->vkQueue());
 		}
 
 		UiQuads quads { device(), { 255u, 128u, 0u, 255u }, { 0u, 0u, 0u, 0u } };
@@ -320,6 +317,29 @@ namespace hg::test::gpu {
 		ASSERT_TRUE(texels.has_value());
 		EXPECT_EQ((*texels)[0] & 0xFFFFFFuL, 0xFF0000uL);
 		EXPECT_EQ((*texels)[sceneSide - 1uL] & 0xFFFFFFuL, 0x00FF00uL);
+	}
+
+	TEST_F(UiGpu, FillRecordsIntoTheTargetsRetainedBuffer) {
+		const auto window = make_sptr<reflow::Window>();
+		window->setClientSize({ static_cast<float>(sceneSide), static_cast<float>(sceneSide) });
+		window->getLayoutState().layoutSize = { static_cast<float>(sceneSide), static_cast<float>(sceneSide) };
+
+		ReflowCapture capture { device() };
+		auto& retained = capture.recordsOf(7uLL);
+		for (auto i = 0uz; i < 100uz; ++i) {
+			retained.drawRect({ 0.F, 0.F }, { 1.F, 1.F }, { 255u, 0u, 0u, 128u });
+		}
+		const auto capacity = retained._alpha.vertices.capacity();
+		ASSERT_GT(capacity, 0uz);
+
+		UiInputs inputs {};
+		FrameSync sync {};
+		capture.fill(7uLL, *window, inputs, sync);
+
+		// the fill reset the target's buffer and kept its storage; a local buffer would leave the old frame in place
+		EXPECT_EQ(retained._alpha.vertices.size(), 0uz);
+		EXPECT_EQ(retained._alpha.vertices.capacity(), capacity);
+		EXPECT_EQ(capture.rings(), 1uz);
 	}
 
 	TEST_F(UiGpu, ReleaseFreesTheRing) {
