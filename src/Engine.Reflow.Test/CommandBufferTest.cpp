@@ -1,0 +1,95 @@
+#include "pch.h"
+
+/**/
+
+import Engine.Common;
+import Engine.Graphics;
+import Engine.Reflow;
+
+using namespace hg::engine::reflow;
+using namespace hg;
+
+namespace ReflowModule {
+	static void drawQuads(ref<ReflowCommandBuffer> buffer_, const u32 count_) {
+		for (u32 i = 0uL; i < count_; ++i) {
+			const auto o = static_cast<float>(i);
+			buffer_.drawQuad({ o, 0.F }, { o + 1.F, 0.F }, { o + 1.F, 1.F }, { o, 1.F }, hg::engine::color { 255.F, 0.F, 0.F, 128.F });
+		}
+	}
+
+	TEST(ReflowCommandBuffer, ResetKeepsCapacityAndZeroesLayer) {
+		ReflowCommandBuffer buffer {};
+		buffer.pushLayer(3u);
+		drawQuads(buffer, 100uL);
+
+		const auto capacity = buffer._alpha.vertices.capacity();
+		const void* const data = buffer._alpha.vertices.data();
+		ASSERT_GT(capacity, 0uz);
+
+		buffer.reset();
+
+		EXPECT_EQ(buffer._alpha.vertices.size(), 0uz);
+		EXPECT_EQ(buffer._alpha.vertices.capacity(), capacity);
+		EXPECT_EQ(buffer.getCurrentMaxLayer(), 0u);
+
+		// the current layer reads through the next vertex, there is no accessor
+		drawQuads(buffer, 100uL);
+		EXPECT_EQ(buffer._alpha.vertices[0].layer, 0u);
+		EXPECT_EQ(buffer._alpha.vertices.data(), data);
+	}
+
+	TEST(ReflowCommandBuffer, QuadsGrowGeometrically) {
+		ReflowCommandBuffer buffer {};
+		Vector<const void*> seen {};
+
+		for (u32 i = 0uL; i < 4096uL; ++i) {
+			drawQuads(buffer, 1uL);
+			if (seen.empty() || seen.back() != buffer._alpha.vertices.data()) {
+				seen.push_back(buffer._alpha.vertices.data());
+			}
+		}
+
+		EXPECT_LE(seen.size(), 32uz);
+	}
+
+	TEST(ReflowCommandBuffer, TextAroundAQuadKeepsTheQuadOutOfTheTextSpans) {
+		Font font {};
+		font._sizes.push_back(16uL);
+		const auto key = font.encodeKey(static_cast<GlyphCode>('a'), 16uL);
+		font._glyphs.insert({ key, new FontGlyph { { 4uL, 4uL }, { 0, 0 }, 4.F, { 0.F, 0.F }, { 1.F, 1.F } } });
+
+		ReflowCommandBuffer buffer {};
+		const auto white = hg::engine::color { 255.F, 255.F, 255.F, 128.F };
+		buffer.drawText({ 0.F, 0.F }, "a", font, 16.F, white);
+		drawQuads(buffer, 1uL);
+		buffer.drawText({ 0.F, 0.F }, "a", font, 16.F, white);
+
+		const auto& spans = buffer._alpha.imageSpan;
+		ASSERT_EQ(spans.size(), 2uz);
+		EXPECT_EQ(spans[0].first, 0u);
+		EXPECT_EQ(spans[0].last, 6u);
+		EXPECT_EQ(spans[1].first, 12u);
+		EXPECT_EQ(spans[1].last, 18u);
+		EXPECT_EQ(spans[0].idx, 0u);
+		EXPECT_EQ(spans[1].idx, 0u);
+		EXPECT_EQ(buffer._images.size(), 1uz);
+	}
+
+	TEST(ReflowCommandBuffer, AdjacentTextOnOneAtlasMergesIntoOneSpan) {
+		Font font {};
+		font._sizes.push_back(16uL);
+		const auto key = font.encodeKey(static_cast<GlyphCode>('a'), 16uL);
+		font._glyphs.insert({ key, new FontGlyph { { 4uL, 4uL }, { 0, 0 }, 4.F, { 0.F, 0.F }, { 1.F, 1.F } } });
+
+		ReflowCommandBuffer buffer {};
+		const auto white = hg::engine::color { 255.F, 255.F, 255.F, 128.F };
+		buffer.drawText({ 0.F, 0.F }, "a", font, 16.F, white);
+		buffer.drawText({ 0.F, 0.F }, "a", font, 16.F, white);
+
+		const auto& spans = buffer._alpha.imageSpan;
+		ASSERT_EQ(spans.size(), 1uz);
+		EXPECT_EQ(spans[0].first, 0u);
+		EXPECT_EQ(spans[0].last, 12u);
+		EXPECT_EQ(buffer._images.size(), 1uz);
+	}
+}
