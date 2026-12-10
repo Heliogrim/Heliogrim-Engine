@@ -18,6 +18,11 @@ namespace hg::editor::scene::actions {
 
 		void claims(_Inout_ ref<Vector<ActionClaim>> out_) const override;
 
+		Result<void, std::runtime_error> apply() override;
+
+		/** A failed save has nothing to roll back. */
+		Result<void, std::runtime_error> revoke() override;
+
 	private:
 		Arci<engine::core::Level> _level;
 		Arci<engine::assets::LevelAsset> _levelAsset;

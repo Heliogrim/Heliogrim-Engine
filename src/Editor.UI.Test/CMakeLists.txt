@@ -3,14 +3,10 @@
 make_test_project(
 		TEST_NAME Editor.UI.Test
 		LIBRARIES
-		${PROJECT_NAME}::Editor.Action ${PROJECT_NAME}::Engine.Reflow ${PROJECT_NAME}::Engine.Reflow.Uikit
+		${PROJECT_NAME}::Editor.Action
 		${PROJECT_NAME}::Editor.Assets.Actions
 		${PROJECT_NAME}::Editor.Assets.Default
 		${PROJECT_NAME}::Editor.Boot
-		${PROJECT_NAME}::Engine.Graphics.RenderGraph
-		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Device
-		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Renderer
-		${PROJECT_NAME}::Engine.Graphics.Render.Passes
 		${PROJECT_NAME}::Editor.Core
 		${PROJECT_NAME}::Editor.Graphics.Event
 		${PROJECT_NAME}::Editor.Graphics.Graphs
@@ -26,8 +22,19 @@ make_test_project(
 		${PROJECT_NAME}::Editor.UI.Service
 		${PROJECT_NAME}::Editor.UI.Theme
 		${PROJECT_NAME}::Editor.UI.View
-		${PROJECT_NAME}::Engine.Common
-		${PROJECT_NAME}::Engine.Config.Providers
-		${PROJECT_NAME}::Heliogrim
 		${PROJECT_NAME}::Engine.Assets
+		${PROJECT_NAME}::Engine.Async
+		${PROJECT_NAME}::Engine.Common
+		${PROJECT_NAME}::Engine.Config
+		${PROJECT_NAME}::Engine.Config.Providers
+		${PROJECT_NAME}::Engine.Core
+		${PROJECT_NAME}::Engine.Event
+		${PROJECT_NAME}::Engine.Graphics.Render.Passes
+		${PROJECT_NAME}::Engine.Graphics.RenderGraph
+		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Device
+		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Renderer
+		${PROJECT_NAME}::Engine.Reflow
+		${PROJECT_NAME}::Engine.Reflow.Uikit
+		${PROJECT_NAME}::Engine.Scheduler
+		${PROJECT_NAME}::Heliogrim
 )

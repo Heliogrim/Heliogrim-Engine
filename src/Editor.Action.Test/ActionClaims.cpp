@@ -492,4 +492,50 @@ namespace EditorAction {
 			}
 		);
 	}
+
+	TEST_F(ActionClaims, ApplyDeferredWithoutModuleReportsFailure) {
+		withManager(
+			[](ref<ActionManager>) {
+				Watchdog dog {};
+				Signal reported {};
+				std::atomic_bool failed { false };
+				applyDeferred(
+					make({}, [] {}),
+					[&](ref<const Result<void, std::runtime_error>> result_) {
+						failed = not result_.has_value();
+						reported.set();
+					}
+				);
+
+				reported.wait();
+				EXPECT_TRUE(failed.load());
+			}
+		);
+	}
+
+	TEST_F(ActionClaims, RefusedSaveThroughManagerReturnsError) {
+		withManager(
+			[](ref<ActionManager> mgr_) {
+				auto level = Arci<engine::core::Level>::create(LevelGuid { 1u, 2u, 3u, 4uLL });
+				level->markUnknownData();
+				const auto result = mgr_.apply(Arci<scene::actions::SaveLevel>::create(::hg::move(level)));
+				EXPECT_FALSE(result.has_value());
+			}
+		);
+	}
+
+	TEST_F(ActionClaims, FailedSaveAllThroughManagerReturnsError) {
+		withManager(
+			[](ref<ActionManager> mgr_) {
+				auto levels = Vector<Arci<engine::core::Level>> {};
+				for (const auto tag : { 1u, 2u }) {
+					auto level = Arci<engine::core::Level>::create(LevelGuid { tag, 2u, 3u, 4uLL });
+					level->markUnknownData();
+					levels.emplace_back(::hg::move(level));
+				}
+				const auto result = mgr_.apply(Arci<scene::actions::SaveAllLevels>::create(::hg::move(levels)));
+				EXPECT_FALSE(result.has_value());
+			}
+		);
+	}
 }

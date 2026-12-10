@@ -2,6 +2,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Editor.UI.Service;
+import Engine.Diagnostics;
 import Engine.Reflow;
 #endif
 
@@ -16,6 +17,12 @@ namespace hg::editor::ui {
 
 		explicit InputBindingProvider(mref<SharedPtr<Widget>> content_);
 
+		InputBindingProvider(
+			Opt<ref<const service::InputBindingList>> bindings_,
+			std::function<void(mref<engine::diag::Diagnostic>)> onError_,
+			std::function<void(const StringView label_, const bool ok_, const StringView error_)> onDone_
+		);
+
 		~InputBindingProvider() override;
 
 	public:
@@ -24,6 +31,8 @@ namespace hg::editor::ui {
 	private:
 		String _input_binding_key;
 		Opt<ref<const service::InputBindingList>> _input_bindings;
+		std::function<void(mref<engine::diag::Diagnostic>)> _onError;
+		std::function<void(const StringView label_, const bool ok_, const StringView error_)> _onDone;
 
 	public:
 		void setContent(mref<SharedPtr<Widget>> content_);

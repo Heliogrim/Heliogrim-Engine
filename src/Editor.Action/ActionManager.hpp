@@ -84,4 +84,9 @@ namespace hg::editor {
 	 * Applies the action from its own task through the registered ActionManager; logs and drops it without one.
 	 */
 	void applyDeferred(_In_ mref<Arci<Action>> action_);
+
+	/**
+	 * As above; done_ runs on the task with the apply result, or with an error when no action manager module is present.
+	 */
+	void applyDeferred(_In_ mref<Arci<Action>> action_, std::function<void(ref<const Result<void, std::runtime_error>>)> done_);
 }
