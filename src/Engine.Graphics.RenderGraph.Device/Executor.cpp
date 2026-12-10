@@ -339,7 +339,8 @@ u64 Executor::execute(
 	const auto recordPass = [&](const u32 at_) {
 		const auto i = order[at_];
 
-		auto commands = render::cmd::RenderCommandBuffer {};
+		auto bump = render::RecordingBump { _memory.frame(slot_) };
+		auto commands = render::cmd::RenderCommandBuffer { bump };
 		commands.begin();
 
 		/* one barrier per set: two layout transitions of one subresource in one barrier have no defined order */
@@ -446,7 +447,8 @@ u64 Executor::execute(
 		const auto thread = scheduler::thread::self::getIdx();
 		auto& cmd = take(slot_, thread, pool);
 
-		auto commands = render::cmd::RenderCommandBuffer {};
+		auto bump = render::RecordingBump { _memory.frame(slot_) };
+		auto commands = render::cmd::RenderCommandBuffer { bump };
 		commands.begin();
 		for (auto& info : tail) {
 			emit(commands, std::move(info));
@@ -492,7 +494,8 @@ u64 Executor::execute(
 			auto& pool = _pools.acquire(slot_);
 			const auto thread = scheduler::thread::self::getIdx();
 			auto& cmd = take(slot_, thread, pool);
-			auto commands = render::cmd::RenderCommandBuffer {};
+			auto bump = render::RecordingBump { _memory.frame(slot_) };
+			auto commands = render::cmd::RenderCommandBuffer { bump };
 			commands.begin();
 			emitSet(commands, set);
 			commands.end();
@@ -575,6 +578,9 @@ void Executor::retire(const u32 slot_, ref<driver::vk::VkTimeline> timeline_) {
 
 	_pools.reset(slot_, timeline_, slot->last);
 	slot->pending = false;
+	/* every recording's bump is gone by now (released at the end of its scope) */
+	_memory.frame(slot_).reset();
+	_memory.endFrame();
 
 	concurrent::SpinLock guard { _lock };
 	for (auto& [key, list] : _buffers) {
@@ -591,6 +597,8 @@ void Executor::retire(const u32 slot_, ref<driver::vk::VkTimeline> timeline_) {
 void Executor::release(const u32 slot_, ref<driver::vk::VkTimeline> timeline_) {
 	retire(slot_, timeline_);
 	// shortcut: the slot's command pools and buffers stay allocated, ids are never reused; free them with the pools in 12.2.
+	// the caller owns the slot here (retired, no recording left), so the arena release needs no `_lock`
+	_memory.release(slot_);
 	concurrent::SpinLock guard { _lock };
 	_slots.erase(slot_);
 }
