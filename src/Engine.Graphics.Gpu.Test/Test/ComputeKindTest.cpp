@@ -499,12 +499,12 @@ namespace hg::test::gpu {
 		const FixedState fixed {};
 
 		auto requests = 0uz;
-		const PassContext context {
-			state, commands, nullptr, fixed, 1uL, 0uLL, {}, mixed, Specialisation {}, [&](ref<const PassPipelineDesc>) {
-				++requests;
-				return nmpt<const AccelerationPipeline> {};
-			}
+		const Specialisation specialisation {};
+		const PassContext::RequestFn request = [&](ref<const PassPipelineDesc>) {
+			++requests;
+			return nmpt<const AccelerationPipeline> {};
 		};
+		const PassContext context { state, commands, nullptr, fixed, 1uL, 0uLL, nullptr, mixed, &specialisation, &request };
 		EXPECT_EQ(context.pipelineFor(1uL), nullptr);
 		EXPECT_EQ(context.pipelineFor(mixed), nullptr);
 		EXPECT_EQ(requests, 0uz);

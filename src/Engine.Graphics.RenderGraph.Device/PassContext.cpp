@@ -6,6 +6,15 @@ using namespace hg::engine::render;
 using namespace hg::engine;
 using namespace hg;
 
+namespace {
+	/** The retained desc must not keep the effect alive past the request, also when the request throws. */
+	struct EffectRelease {
+		ref<PassPipelineDesc> desc;
+
+		~EffectRelease() { desc.effect = {}; }
+	};
+}
+
 PassContext::PassContext(
 	ref<const FrameState> state_,
 	ref<cmd::RenderCommandBuffer> commands_,
@@ -13,11 +22,12 @@ PassContext::PassContext(
 	ref<const accel::FixedState> fixed_,
 	const u32 maxViews_,
 	const u64 frame_,
-	ValidFn valid_,
+	ptr<const ValidFn> valid_,
 	EffectRef effect_,
-	Specialisation specialisation_,
-	RequestFn request_,
-	ptr<const Vector<AttachmentOps>> attachments_
+	ptr<const Specialisation> specialisation_,
+	ptr<const RequestFn> request_,
+	ptr<const Vector<AttachmentOps>> attachments_,
+	ptr<PassPipelineDesc> scratch_
 ) noexcept :
 	_state(state_),
 	_commands(commands_),
@@ -25,14 +35,33 @@ PassContext::PassContext(
 	_fixed(fixed_),
 	_maxViews(maxViews_),
 	_frame(frame_),
-	_valid(std::move(valid_)),
+	_valid(valid_),
 	_effect(std::move(effect_)),
-	_specialisation(std::move(specialisation_)),
-	_request(std::move(request_)),
-	_attachments(attachments_) {}
+	_specialisation(specialisation_),
+	_request(request_),
+	_attachments(attachments_),
+	_scratch(scratch_) {}
+
+ref<PassPipelineDesc> PassContext::describe(EffectRef effect_) const {
+	auto& desc = _scratch != nullptr ? *_scratch : _fallback;
+	desc.effect = std::move(effect_);
+	if (_specialisation != nullptr) {
+		desc.specialisation.features = _specialisation->features;
+	} else {
+		desc.specialisation.features.clear();
+	}
+	desc.state = _fixed;
+	desc.fallback = None;
+	return desc;
+}
+
+nmpt<const accel::AccelerationPipeline> PassContext::request(ref<PassPipelineDesc> desc_) const {
+	const EffectRelease release { desc_ };
+	return (*_request)(desc_);
+}
 
 bool PassContext::valid(const ResourceHandle handle_) const {
-	return not _valid || _valid(handle_);
+	return _valid == nullptr || not *_valid || (*_valid)(handle_);
 }
 
 ref<cmd::RenderCommandBuffer> PassContext::commands() const noexcept {
@@ -46,12 +75,10 @@ nmpt<const accel::AccelerationPipeline> PassContext::pipeline() const noexcept {
 nmpt<const accel::AccelerationPipeline> PassContext::pipelineFor(const u32 viewMask_) const {
 	::hg::assertrt(_maxViews > 0uL && viewMask_ != 0uL && std::bit_width(viewMask_) <= _maxViews);
 
-	if (_effect == nullptr || not _request) {
+	if (_effect == nullptr || _request == nullptr || not *_request) {
 		return nullptr;
 	}
 
-	auto state = _fixed;
-	state.viewMask = viewMask_;
 	_lastMask = viewMask_;
 	// shortcut: a mixed-stage effect is silent here, log once per effect when materials can produce compute stages (W16.1)
 	const auto kind = accel::pipelineKindOf(*_effect);
@@ -59,13 +86,14 @@ nmpt<const accel::AccelerationPipeline> PassContext::pipelineFor(const u32 viewM
 		return nullptr;
 	}
 
-	auto desc = PassPipelineDesc { _effect, _specialisation, std::move(state) };
+	auto& desc = describe(_effect);
 	desc.kind = *kind;
-	return _request(desc);
+	desc.state.viewMask = viewMask_;
+	return request(desc);
 }
 
 nmpt<const accel::AccelerationPipeline> PassContext::pipelineFor(EffectRef effect_) const {
-	if (effect_ == nullptr || not _request) {
+	if (effect_ == nullptr || _request == nullptr || not *_request) {
 		return nullptr;
 	}
 
@@ -75,9 +103,9 @@ nmpt<const accel::AccelerationPipeline> PassContext::pipelineFor(EffectRef effec
 		return nullptr;
 	}
 
-	auto desc = PassPipelineDesc { std::move(effect_), _specialisation, _fixed };
+	auto& desc = describe(std::move(effect_));
 	desc.kind = *kind;
-	return _request(desc);
+	return request(desc);
 }
 
 void PassContext::beginRendering(cmd::RenderingInfo info_) const {
