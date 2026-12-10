@@ -1,4 +1,5 @@
 #include <Engine.Common/__macro.hpp>
+#include <Engine.Common/String/Utf8String.hpp>
 
 import Editor.Boot;
 import Engine.Common;
@@ -54,7 +55,10 @@ namespace {
 		const auto& projectPath = cfg.getTyped<Utf8String>(cfg::ProjectConfigProperty::eLocalAssetPath);
 		if (projectPath.has_value() && projectPath->has_value()) {
 			if (auto root = engine::fs::Path::fromUtf8(**projectPath); root.has_value()) {
-				checks.emplace_back(storage::FileProjectScheme, std::filesystem::path { ::hg::move(root).value() }.append(R"(shader)").lexically_normal());
+				checks.emplace_back(
+					storage::FileProjectScheme,
+					std::filesystem::path { ::hg::move(root).value() }.append(R"(shader)").lexically_normal()
+				);
 			} else {
 				IM_CORE_ERRORF("Config path `ProjectConfigProperty::eLocalAssetPath` is not a valid path.");
 			}
@@ -63,13 +67,23 @@ namespace {
 		const auto& editorPath = cfg.getTyped<Utf8String>(cfg::EditorConfigProperty::eLocalAssetPath);
 		if (editorPath.has_value() && editorPath->has_value()) {
 			if (auto root = engine::fs::Path::fromUtf8(**editorPath); root.has_value()) {
-				checks.emplace_back(storage::FileEditorScheme, std::filesystem::path { ::hg::move(root).value() }.append(R"(shader)").lexically_normal());
+				checks.emplace_back(
+					storage::FileEditorScheme,
+					std::filesystem::path { ::hg::move(root).value() }.append(R"(shader)").lexically_normal()
+				);
 			} else {
 				IM_CORE_ERRORF("Config path `EditorConfigProperty::eLocalAssetPath` is not a valid path.");
 			}
 		}
 
-		const auto name = std::filesystem::path { String { name_ } };
+		const auto nameText = fromByteString(name_);
+		const auto nameOpt = nameText.has_value() ? pathFromUtf8(*nameText) : None;
+		if (not nameOpt.has_value()) {
+			IM_CORE_ERRORF("Shader name is not valid UTF-8.");
+			return None;
+		}
+
+		const auto& name = *nameOpt;
 
 		auto& system = *StorageModule::get()->getSystem();
 
@@ -89,6 +103,7 @@ namespace {
 				failures.emplace_back(::hg::move(diagnostic));
 				continue;
 			}
+
 			if (text.value().has_value()) {
 				return Opt<String> { ::hg::move(text).value().value() };
 			}

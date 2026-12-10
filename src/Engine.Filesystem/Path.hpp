@@ -50,7 +50,8 @@ namespace hg::engine::fs {
 
 		template <typename StringType_> requires (
 			not std::is_same_v<StringType_, string_type> &&
-			not std::is_convertible_v<StringType_, Utf8StringView>
+			not std::is_convertible_v<StringType_, Utf8StringView> &&
+			not std::is_convertible_v<StringType_, StringView>
 		)
 		explicit Path(StringType_&& str_) noexcept :
 			_value(std::filesystem::path { std::forward<StringType_>(str_) }.native()) {}
@@ -203,11 +204,6 @@ namespace hg::engine::fs {
 		}
 
 	public:
-		template <class StringType_ = String> requires std::is_same_v<StringType_, String>
-		[[nodiscard]] explicit operator StringType_() const requires (not std::same_as<string_type, StringType_>) {
-			return std::filesystem::path { _value }.string();
-		}
-
 		[[nodiscard]] explicit constexpr operator string_type() const {
 			return _value;
 		}
