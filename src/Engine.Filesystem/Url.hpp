@@ -58,6 +58,10 @@ namespace hg::engine::fs {
 		[[nodiscard]] bool empty() const noexcept;
 
 	public:
-		[[nodiscard]] string encode() const noexcept;
+		[[nodiscard]] Opt<Utf8String> encode() const;
+
+		/** Persisted form until the UTF-8 switch: scheme and path as the narrow (ANSI) string. */
+		// shortcut: narrow ANSI bytes, removed when Task 6 switches the asset structures to encode().
+		[[nodiscard]] string encodeNative() const;
 	};
 }
