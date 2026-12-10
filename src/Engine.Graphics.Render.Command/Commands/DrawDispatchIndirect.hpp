@@ -3,6 +3,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Graphics;
 #endif
 
 namespace hg::engine::render::cmd {
@@ -13,22 +14,16 @@ namespace hg::engine::render::cmd {
 
 	public:
 		constexpr DrawDispatchIndirectRCmd(
-			const vk::Buffer buffer_,
-			const u64 offset_,
-			const u32 count_,
+			ref<const graphics::IndirectBufferView> view_,
 			const bool indexedPrimitive_
 		) noexcept :
-			buffer(buffer_),
-			offset(offset_),
-			count(count_),
+			view(view_),
 			indexedPrimitive(indexedPrimitive_) {}
 
 		constexpr ~DrawDispatchIndirectRCmd() noexcept = default;
 
 	public:
-		const vk::Buffer buffer;
-		const u64 offset;
-		const u32 count;
+		const graphics::IndirectBufferView view;
 		const bool indexedPrimitive;
 	};
 }

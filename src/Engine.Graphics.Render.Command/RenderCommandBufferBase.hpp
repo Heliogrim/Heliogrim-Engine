@@ -17,6 +17,7 @@ namespace hg::engine::graphics {
 	class MeshInstanceView;
 	class SkeletalBoneView;
 	class IndexBufferView;
+	struct IndirectBufferView;
 	class VertexBufferView;
 	class StorageBufferView;
 	class UniformBufferView;
@@ -193,11 +194,11 @@ namespace hg::engine::render::cmd {
 			u32 vertexOffset_
 		) noexcept = 0;
 
-		virtual void drawIndirect(const vk::Buffer buffer_, const u64 offset_, const u32 count_) noexcept = 0;
+		virtual void drawIndirect(ref<const graphics::IndirectBufferView> view_) noexcept = 0;
 
 		virtual void dispatch(const u32 x_, const u32 y_, const u32 z_) noexcept = 0;
 
-		virtual void dispatchIndirect(const vk::Buffer buffer_, const u64 offset_) noexcept = 0;
+		virtual void dispatchIndirect(ref<const graphics::IndirectBufferView> view_) noexcept = 0;
 
 		virtual void beginRendering(mref<RenderingInfo> info_) noexcept = 0;
 

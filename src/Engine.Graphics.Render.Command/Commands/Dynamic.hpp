@@ -5,6 +5,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Graphics;
 #endif
 
 namespace hg::engine::render::cmd {
@@ -25,13 +26,11 @@ namespace hg::engine::render::cmd {
 	class DispatchIndirectRCmd final :
 		public RenderCommand {
 	public:
-		constexpr DispatchIndirectRCmd(const vk::Buffer buffer_, const u64 offset_) noexcept :
-			buffer(buffer_),
-			offset(offset_) {}
+		constexpr DispatchIndirectRCmd(ref<const graphics::IndirectBufferView> view_) noexcept :
+			view(view_) {}
 
 	public:
-		vk::Buffer buffer;
-		u64 offset;
+		graphics::IndirectBufferView view;
 	};
 
 	class BeginRenderingRCmd final :

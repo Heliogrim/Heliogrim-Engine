@@ -408,10 +408,14 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::DrawDispatchInd
 
 	const auto vkCmd = active->vkCommandBuffer();
 
+	const auto& view = cmd_.view;
+	const auto buffer = static_cast<::vk::Buffer>(view.buffer);
+
 	if (cmd_.indexedPrimitive) {
-		vkCmd.drawIndexedIndirect(cmd_.buffer, cmd_.offset, cmd_.count, sizeof(::vk::DrawIndexedIndirectCommand));
+		// shortcut: the view's range check assumes non-indexed draws, add an indexed factory with the first indexed indirect draw (#95).
+		vkCmd.drawIndexedIndirect(buffer, view.offset, view.count, sizeof(::vk::DrawIndexedIndirectCommand));
 	} else {
-		vkCmd.drawIndirect(cmd_.buffer, cmd_.offset, cmd_.count, sizeof(::vk::DrawIndirectCommand));
+		vkCmd.drawIndirect(buffer, view.offset, view.count, view.stride);
 	}
 }
 
@@ -440,7 +444,7 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::DispatchIndirec
 		commitBindings(state_);
 	}
 
-	active->vkCommandBuffer().dispatchIndirect(cmd_.buffer, cmd_.offset);
+	active->vkCommandBuffer().dispatchIndirect(static_cast<::vk::Buffer>(cmd_.view.buffer), cmd_.view.offset);
 }
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BeginRenderingRCmd& cmd_) {

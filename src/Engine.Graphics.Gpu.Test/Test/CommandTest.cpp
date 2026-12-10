@@ -312,7 +312,7 @@ TEST_F(Commands, IndirectDispatchCountZeroSkipsWork) {
 	RenderCommandBuffer cmd {};
 	cmd.begin();
 	rig.bind(cmd);
-	cmd.dispatchIndirect(args.buffer.buffer, 0uLL);
+	cmd.dispatchIndirect(IndirectBufferView::forDispatch(args.buffer, 0uLL));
 	cmd.end();
 	run(device(), cmd);
 
@@ -393,7 +393,7 @@ TEST_F(Commands, IndirectDispatchCountWritesEveryWord) {
 	RenderCommandBuffer cmd {};
 	cmd.begin();
 	rig.bind(cmd);
-	cmd.dispatchIndirect(args.buffer.buffer, 0uLL);
+	cmd.dispatchIndirect(IndirectBufferView::forDispatch(args.buffer, 0uLL));
 	cmd.end();
 	run(device(), cmd);
 
@@ -564,7 +564,7 @@ TEST_F(Commands, DrawIndirectRecordsAndExecutes) {
 	RenderingInfo info {};
 	info.area = vk::Rect2D { { 0L, 0L }, { 8uL, 8uL } };
 	cmd.beginRendering(std::move(info));
-	cmd.drawIndirect(args.buffer.buffer, 0uLL, 1uL);
+	cmd.drawIndirect(IndirectBufferView::forDraw(args.buffer, 0uLL, 1uL));
 	cmd.endRendering();
 	cmd.end();
 
@@ -576,9 +576,10 @@ TEST_F(Commands, DrawIndirectRecordsAndExecutes) {
 	}
 
 	ASSERT_NE(recorded, nullptr);
-	EXPECT_EQ(recorded->buffer, args.buffer.buffer);
-	EXPECT_EQ(recorded->offset, 0uLL);
-	EXPECT_EQ(recorded->count, 1uL);
+	EXPECT_EQ(recorded->view.buffer, args.buffer.buffer);
+	EXPECT_EQ(recorded->view.offset, 0uLL);
+	EXPECT_EQ(recorded->view.count, 1uL);
+	EXPECT_EQ(recorded->view.stride, IndirectBufferView::drawCommandSize);
 	EXPECT_FALSE(recorded->indexedPrimitive);
 
 	// Translation and execution must be validation-clean, which GpuTest enforces
