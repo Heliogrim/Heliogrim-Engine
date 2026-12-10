@@ -1,0 +1,40 @@
+module;
+
+#include <Engine.Common/__macro.hpp>
+
+export module Engine.Memory:Stats;
+
+import std;
+import Engine.Common;
+
+import :Tag;
+
+export namespace hg::engine::memory {
+	struct alignas(CACHE_LINE_SIZE) TagStats {
+		std::atomic<u64> heldBytes;
+		std::atomic<u64> usedBytes;
+		std::atomic<u64> peakUsedBytes;
+		std::atomic<u64> pages;
+		std::atomic<u64> upstreamAllocs;
+		std::atomic<u64> upstreamFrees;
+		std::atomic<u64> arenaResets;
+		std::atomic<u64> retainedBytes;
+		std::atomic<u64> inPageWasteBytes;
+	};
+
+	struct TagSnapshot {
+		u64 heldBytes;
+		u64 usedBytes;
+		u64 peakUsedBytes;
+		u64 pages;
+		u64 upstreamAllocs;
+		u64 upstreamFrees;
+		u64 arenaResets;
+		u64 retainedBytes;
+		u64 inPageWasteBytes;
+	};
+
+	[[nodiscard]] ref<TagStats> stats(const Tag tag_) noexcept;
+
+	[[nodiscard]] TagSnapshot snapshot(const Tag tag_) noexcept;
+}

@@ -1,0 +1,58 @@
+module;
+export module Engine.Memory:PagePool;
+
+import std;
+import Engine.Common;
+
+import :Tag;
+
+export namespace hg::engine::memory {
+	struct PageHeader {
+		ptr<PageHeader> next;
+		u32 pages;
+		u32 pad;
+	};
+
+	static_assert(sizeof(PageHeader) == 16uz);
+
+	class PagePool {
+	public:
+		constexpr static u64 pageSize = 65536uLL;
+		constexpr static u64 payload = pageSize - sizeof(PageHeader);
+
+	private:
+		Tag _tag;
+		mutable concurrent::SpinMutex _mtx;
+		ptr<PageHeader> _free = nullptr;
+		u64 _heldPages = 0uLL;
+		u64 _freePages = 0uLL;
+
+	public:
+		explicit PagePool(const Tag tag_);
+
+		PagePool(cref<PagePool>) = delete;
+
+		PagePool(mref<PagePool>) = delete;
+
+		ref<PagePool> operator=(cref<PagePool>) = delete;
+
+		ref<PagePool> operator=(mref<PagePool>) = delete;
+
+		~PagePool();
+
+	public:
+		[[nodiscard]] ptr<PageHeader> acquire();
+
+		void release(ptr<PageHeader> page_) noexcept;
+
+		[[nodiscard]] ptr<PageHeader> acquireLarge(const u64 bytes_);
+
+		void releaseLarge(ptr<PageHeader> span_) noexcept;
+
+		[[nodiscard]] u64 heldPages() const noexcept;
+
+		[[nodiscard]] u64 outstandingPages() const noexcept;
+
+		[[nodiscard]] Tag tag() const noexcept;
+	};
+}
