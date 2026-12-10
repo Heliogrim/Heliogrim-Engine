@@ -53,7 +53,7 @@ void Watcher::setup() {
 	/**
 	 * Setup Notification Handle
 	 */
-	_handle = FindFirstChangeNotification(static_cast<std::string>(_root.path()).c_str(), TRUE, mask);
+	_handle = FindFirstChangeNotificationW(static_cast<std::filesystem::path>(_root.path()).c_str(), TRUE, mask);
 	assert(_handle != INVALID_HANDLE_VALUE);
 
 	/**
