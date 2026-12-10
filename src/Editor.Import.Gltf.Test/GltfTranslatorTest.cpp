@@ -190,7 +190,7 @@ namespace GltfTranslator_ {
 		for (u64 i = 0; i < 2; ++i) {
 			EXPECT_EQ(std::filesystem::path { scene->dependencies[i].native() }.lexically_normal(), expected[i].lexically_normal());
 		}
-		EXPECT_EQ(scene->images[0].file, "models/tex a.png");
+		EXPECT_EQ(scene->images[0].file, u8"models/tex a.png");
 
 		const auto preview = GltfTranslator {}.preview(set);
 		ASSERT_TRUE(preview.has_value());
@@ -737,6 +737,31 @@ namespace GltfTranslator_ {
 		const auto noBuffer = GltfTranslator {}.translate(makeSet("tri.gltf", triangleJson(R"("uri":"tri.bin")")), ImportSettings {}, discard);
 		ASSERT_FALSE(noBuffer.has_value());
 		EXPECT_EQ(codeOf(noBuffer), "IMP0010");
+	}
+
+	TEST(GltfTranslator, MissingSourceMessageKeepsNonAsciiName) {
+		auto empty = SourceSet {};
+		empty.main = fs::Path::fromUtf8(u8"\u65E5\u672C.gltf").value();
+		const auto scene = GltfTranslator {}.translate(empty, ImportSettings {}, discard);
+		ASSERT_FALSE(scene.has_value());
+		EXPECT_EQ(codeOf(scene), "IMP0010");
+		EXPECT_NE(scene.error().message().find("\xE6\x97\xA5\xE6\x9C\xAC.gltf"), String::npos);
+	}
+
+	TEST(GltfTranslator, NonAsciiUrisResolveToUtf8) {
+		const auto json = triangleJson("\"uri\":\"\xE6\x97\xA5\xE6\x9C\xAC.bin\"", {}, {}, "\"count\":3", R"("uri":"%C3%A9.png")");
+		auto set = SourceSet {};
+		set.main = fs::Path::fromUtf8(u8"models/tri.gltf").value();
+		set.bytes.emplace(set.main, toBytes(json));
+		set.bytes.emplace(fs::Path::fromUtf8(u8"models/\u65E5\u672C.bin").value(), triangleBytes());
+		set.bytes.emplace(fs::Path::fromUtf8(u8"models/\u00E9.png").value(), toBytes("png"));
+
+		const auto scene = GltfTranslator {}.translate(set, ImportSettings {}, discard);
+		ASSERT_TRUE(scene.has_value());
+		ASSERT_EQ(scene->images.size(), 1u);
+		EXPECT_EQ(scene->images[0].file, u8"models/\u00E9.png");
+		ASSERT_EQ(scene->dependencies.size(), 2u);
+		EXPECT_EQ(scene->dependencies[0].toUtf8().value(), u8"models/\u65E5\u672C.bin");
 	}
 
 	TEST(GltfTranslator, TexCoordNamesAnExistingSet) {
