@@ -56,7 +56,7 @@ namespace {
 		}
 	}
 
-	[[nodiscard]] std::expected<ir::ResolveResult, ir::Diagnostics> fix(
+	[[nodiscard]] Result<ir::ResolveResult, ir::Diagnostics> fix(
 		ref<const ir::Module> mod_,
 		ref<const ir::ToggleSources> sources_,
 		ref<const Labels> labels_
@@ -66,7 +66,7 @@ namespace {
 		validate(mod_, sources_.profile, labels_[1], diags);
 		validate(mod_, sources_.material, labels_[2], diags);
 		if (not diags.empty()) {
-			return std::unexpected(::hg::move(diags));
+			return Unexpected { ::hg::move(diags) };
 		}
 
 		ir::ResolveResult result {};
@@ -190,14 +190,14 @@ namespace {
 	}
 }
 
-std::expected<ir::ResolveResult, ir::Diagnostics> ir::fixToggles(ref<const Module> mod_, ref<const ToggleSources> sources_) {
+Result<ir::ResolveResult, ir::Diagnostics> ir::fixToggles(ref<const Module> mod_, ref<const ToggleSources> sources_) {
 	return fix(mod_, sources_, Labels { "the pass", "the profile", "the material" });
 }
 
-std::expected<ir::Module, ir::Diagnostics> ir::resolveToggles(ref<const Module> mod_, ref<const ToggleSet> toggles_) {
+Result<ir::Module, ir::Diagnostics> ir::resolveToggles(ref<const Module> mod_, ref<const ToggleSet> toggles_) {
 	auto fixed = fix(mod_, ToggleSources { .pass = toggles_, .profile = {}, .material = {} }, Labels { "the toggle set", "", "" });
 	if (not fixed.has_value()) {
-		return std::unexpected(::hg::move(fixed).error());
+		return Unexpected { ::hg::move(fixed).error() };
 	}
 	const auto& set = fixed->toggles;
 	const auto at = combination(mod_.toggles, set);
@@ -231,7 +231,7 @@ std::expected<ir::Module, ir::Diagnostics> ir::resolveToggles(ref<const Module> 
 	}
 
 	if (not diags.empty()) {
-		return std::unexpected(::hg::move(diags));
+		return Unexpected { ::hg::move(diags) };
 	}
 	std::ranges::sort(plan.functions);
 
@@ -282,7 +282,7 @@ std::expected<ir::Module, ir::Diagnostics> ir::resolveToggles(ref<const Module> 
 	}
 
 	if (not diags.empty()) {
-		return std::unexpected(::hg::move(diags));
+		return Unexpected { ::hg::move(diags) };
 	}
 
 	for (auto& binding : result.bindings) {

@@ -495,13 +495,13 @@ namespace {
 	}
 }
 
-std::expected<Vector<ir::Layout>, ir::Diagnostics> ir::assignPipelineLayout(
+Result<Vector<ir::Layout>, ir::Diagnostics> ir::assignPipelineLayout(
 	std::span<const Vector<InterfaceEntry>> stages_,
 	std::span<const Vector<TypeDesc>> types_,
 	ref<const LayoutWeights> weights_
 ) {
 	if (stages_.size() != types_.size()) {
-		return std::unexpected(failure(codes::asl("internal-inconsistent-layout"), "pipeline layout needs one type table per stage"));
+		return Unexpected { failure(codes::asl("internal-inconsistent-layout"), "pipeline layout needs one type table per stage") };
 	}
 
 	Vector<Layout> own {};
@@ -539,7 +539,7 @@ std::expected<Vector<ir::Layout>, ir::Diagnostics> ir::assignPipelineLayout(
 		}
 	}
 	if (not errors.empty()) {
-		return std::unexpected(std::move(errors));
+		return Unexpected { std::move(errors) };
 	}
 
 	// one pass over the union
@@ -579,14 +579,14 @@ std::expected<Vector<ir::Layout>, ir::Diagnostics> ir::assignPipelineLayout(
 	return result;
 }
 
-std::expected<Vector<Vector<ir::SpecConstant>>, ir::Diagnostics> ir::assignPipelineSpecConstants(
+Result<Vector<Vector<ir::SpecConstant>>, ir::Diagnostics> ir::assignPipelineSpecConstants(
 	std::span<const Vector<ConstantDecl>> constants_,
 	std::span<const Vector<TypeDesc>> types_
 ) {
 	if (constants_.size() != types_.size()) {
-		return std::unexpected(
+		return Unexpected {
 			failure(codes::asl("internal-inconsistent-layout"), "pipeline spec constants need one type table per stage")
-		);
+		};
 	}
 
 	struct Seen {
@@ -619,7 +619,7 @@ std::expected<Vector<Vector<ir::SpecConstant>>, ir::Diagnostics> ir::assignPipel
 		}
 	}
 	if (not errors.empty()) {
-		return std::unexpected(std::move(errors));
+		return Unexpected { std::move(errors) };
 	}
 
 	std::ranges::sort(seen, {}, &Seen::id);

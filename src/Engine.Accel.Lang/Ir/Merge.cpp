@@ -726,11 +726,11 @@ namespace {
 	};
 }
 
-std::expected<ir::Module, ir::Diagnostics> ir::merge(std::span<const Module* const> ordered_) {
+Result<ir::Module, ir::Diagnostics> ir::merge(std::span<const Module* const> ordered_) {
 	if (ordered_.empty()) {
-		return std::unexpected(
+		return Unexpected {
 			Diagnostics { ir::Diagnostic::error(codes::asl("internal-inconsistent-pipeline"), "no modules to combine") }
-		);
+		};
 	}
 
 	Diagnostics diags {};
@@ -751,14 +751,14 @@ std::expected<ir::Module, ir::Diagnostics> ir::merge(std::span<const Module* con
 	}
 
 	if (not diags.empty()) {
-		return std::unexpected(std::move(diags));
+		return Unexpected { std::move(diags) };
 	}
 
 	Merger merger { ordered_, {} };
 	merger.run();
 
 	if (not merger.diags.empty()) {
-		return std::unexpected(std::move(merger.diags));
+		return Unexpected { std::move(merger.diags) };
 	}
 
 	return std::move(merger.result);

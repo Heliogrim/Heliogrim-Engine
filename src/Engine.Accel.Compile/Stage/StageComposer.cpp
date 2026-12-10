@@ -92,7 +92,7 @@ Opt<PipelineArtifact> StageComposer::compose(
 	return std::move(*artifact);
 }
 
-std::expected<lang::ir::PipelineKey, lang::ir::Diagnostics> StageComposer::keyOf(
+Result<lang::ir::PipelineKey, lang::ir::Diagnostics> StageComposer::keyOf(
 	ref<const smr<const EffectProfile>> profile_,
 	ref<const smr<const EffectSpecification>> specifications_,
 	ref<const smr<AccelerationPipeline>> targetPass_,

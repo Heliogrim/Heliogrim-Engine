@@ -38,14 +38,14 @@ namespace {
 		explicit Lexer(StringView source_) :
 			_src(source_) {}
 
-		[[nodiscard]] std::expected<Vector<ir::Token>, ir::Diagnostics> run() {
+		[[nodiscard]] Result<Vector<ir::Token>, ir::Diagnostics> run() {
 			while (skipTrivia(), _pos < _src.size()) {
 				next();
 			}
 			_tokens.emplace_back(ir::Token { ir::TokenKind::eEof, _src.substr(_src.size()), here() });
 
 			if (not _diags.empty()) {
-				return std::unexpected(std::move(_diags));
+				return Unexpected { std::move(_diags) };
 			}
 			return std::move(_tokens);
 		}
@@ -345,6 +345,6 @@ namespace {
 	};
 }
 
-std::expected<Vector<ir::Token>, ir::Diagnostics> ir::lex(StringView source_) {
+Result<Vector<ir::Token>, ir::Diagnostics> ir::lex(StringView source_) {
 	return Lexer { source_ }.run();
 }

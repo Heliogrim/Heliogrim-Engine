@@ -18,7 +18,7 @@ namespace hg::engine::accel::lang::ir {
 	 * result first, so its declarations precede the includer's. Includes must precede all declarations of a module;
 	 * each module is included once per parse. Continues after errors and returns all diagnostics.
 	 */
-	[[nodiscard]] std::expected<Module, Diagnostics> parseModule(
+	[[nodiscard]] Result<Module, Diagnostics> parseModule(
 		StringView name_,
 		StringView source_,
 		EntryKind entry_,

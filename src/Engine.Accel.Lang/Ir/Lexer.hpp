@@ -93,5 +93,5 @@ namespace hg::engine::accel::lang::ir {
 	/**
 	 * Lexes the whole source without copying it. Continues after lexical errors and reports all of them.
 	 */
-	[[nodiscard]] std::expected<Vector<Token>, Diagnostics> lex(StringView source_);
+	[[nodiscard]] Result<Vector<Token>, Diagnostics> lex(StringView source_);
 }

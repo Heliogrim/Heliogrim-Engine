@@ -38,7 +38,7 @@ namespace {
 	);
 }
 
-std::expected<smr<const hg::engine::accel::lang::ir::Resolved>, Diagnostics> hg::engine::accel::resolveStageIr(
+Result<smr<const hg::engine::accel::lang::ir::Resolved>, Diagnostics> hg::engine::accel::resolveStageIr(
 	ref<const Intermediate> stage_,
 	ref<const EffectProfile> profile_,
 	ref<const EffectSpecification> spec_,
@@ -48,7 +48,7 @@ std::expected<smr<const hg::engine::accel::lang::ir::Resolved>, Diagnostics> hg:
 ) {
 
 	if (stage_.ir == nullptr) {
-		return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "stage has no shader code"));
+		return Unexpected { fail(codes::asl("internal-inconsistent-pipeline"), "stage has no shader code") };
 	}
 
 	auto [modules, outputs, skippedText, key] = stageInputs(stage_, profile_, spec_, flags_, exportStage_);
@@ -153,12 +153,12 @@ std::expected<smr<const hg::engine::accel::lang::ir::Resolved>, Diagnostics> hg:
 	);
 
 	if (resolved == nullptr) {
-		return std::unexpected(std::move(failure));
+		return Unexpected { std::move(failure) };
 	}
 	return resolved;
 }
 
-std::expected<PipelineKey, Diagnostics> hg::engine::accel::pipelineKeyOf(
+Result<PipelineKey, Diagnostics> hg::engine::accel::pipelineKeyOf(
 	const std::span<const ptr<const Intermediate>> stages_,
 	const std::span<const StageFlagBits> flags_,
 	ref<const EffectProfile> profile_,
@@ -168,18 +168,18 @@ std::expected<PipelineKey, Diagnostics> hg::engine::accel::pipelineKeyOf(
 	const Tier tier_
 ) {
 	if (stages_.empty()) {
-		return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "pipeline has no stages"));
+		return Unexpected { fail(codes::asl("internal-inconsistent-pipeline"), "pipeline has no stages") };
 	}
 
 	if (stages_.size() != flags_.size()) {
-		return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "stage and flag counts differ"));
+		return Unexpected { fail(codes::asl("internal-inconsistent-pipeline"), "stage and flag counts differ") };
 	}
 
 	auto key = PipelineKey { .tier = tier_ };
 	key.stages.reserve(stages_.size());
 	for (size_t idx = 0uLL; idx < stages_.size(); ++idx) {
 		if (stages_[idx] == nullptr || stages_[idx]->ir == nullptr) {
-			return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "stage has no shader code"));
+			return Unexpected { fail(codes::asl("internal-inconsistent-pipeline"), "stage has no shader code") };
 		}
 
 		/* target symbols are the effect's exports: only the effect's last stage is sliced to them */
@@ -196,7 +196,7 @@ std::expected<PipelineKey, Diagnostics> hg::engine::accel::pipelineKeyOf(
 	return key;
 }
 
-std::expected<Vector<smr<StageDerivat>>, Diagnostics> hg::engine::accel::composePipelineIr(
+Result<Vector<smr<StageDerivat>>, Diagnostics> hg::engine::accel::composePipelineIr(
 	std::span<const ptr<const Intermediate>> stages_,
 	std::span<const StageFlagBits> flags_,
 	ref<const EffectProfile> profile_,
@@ -210,16 +210,16 @@ std::expected<Vector<smr<StageDerivat>>, Diagnostics> hg::engine::accel::compose
 ) {
 
 	if (stages_.empty()) {
-		return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "pipeline has no stages"));
+		return Unexpected { fail(codes::asl("internal-inconsistent-pipeline"), "pipeline has no stages") };
 	}
 	if (stages_.size() != flags_.size()) {
-		return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "stage and flag counts differ"));
+		return Unexpected { fail(codes::asl("internal-inconsistent-pipeline"), "stage and flag counts differ") };
 	}
 
 	/* a pipeline hit needs only the stage keys: nothing is resolved or checked outside the build path */
 	auto keyed = pipelineKeyOf(stages_, flags_, profile_, spec_, exportLast_, follows_, tier_);
 	if (not keyed.has_value()) {
-		return std::unexpected(std::move(keyed).error());
+		return Unexpected { std::move(keyed).error() };
 	}
 
 	const auto key = std::move(keyed).value();
@@ -347,7 +347,7 @@ std::expected<Vector<smr<StageDerivat>>, Diagnostics> hg::engine::accel::compose
 	);
 
 	if (pipeline == nullptr) {
-		return std::unexpected(std::move(failure));
+		return Unexpected { std::move(failure) };
 	}
 
 	Vector<smr<StageDerivat>> derivats {};
@@ -369,26 +369,26 @@ std::expected<Vector<smr<StageDerivat>>, Diagnostics> hg::engine::accel::compose
 	return derivats;
 }
 
-std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
+Result<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 	ref<const ResolvedPipeline> pipeline_,
 	const std::span<const StageFlagBits> flags_
 ) {
 
 	if (pipeline_.lowered.empty() || pipeline_.lowered.size() != flags_.size() || pipeline_.layouts.size() != flags_.size()) {
-		return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "pipeline and flag counts differ"));
+		return Unexpected { fail(codes::asl("internal-inconsistent-pipeline"), "pipeline and flag counts differ") };
 	}
 
 	const auto kind = pipelineKindOf(flags_);
 	if (not kind.has_value()) {
-		return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "a compute stage cannot be mixed with other stages"));
+		return Unexpected { fail(codes::asl("internal-inconsistent-pipeline"), "a compute stage cannot be mixed with other stages") };
 	}
 
 	auto artifact = PipelineArtifact {};
 	for (size_t idx = 0uLL; idx < flags_.size(); ++idx) {
 		if (stageBitOf(pipeline_.lowered[idx].interface.stage) != flags_[idx]) {
-			return std::unexpected(
+			return Unexpected {
 				fail(codes::asl("internal-inconsistent-pipeline"), "stage flag " + std::to_string(idx) + " does not match its interface stage")
-			);
+			};
 		}
 
 		artifact.stages.push_back(pipeline_.lowered[idx].spirv);
@@ -424,9 +424,9 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 				}
 
 				if (cls.has_value() && *cls != entry.cls) {
-					return std::unexpected(
+					return Unexpected {
 						fail(codes::asl("internal-inconsistent-pipeline"), "binding '" + slot->id + "' has conflicting classes across stages")
-					);
+					};
 				}
 
 				cls = entry.cls;
@@ -434,15 +434,15 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 		}
 
 		if (not cls.has_value()) {
-			return std::unexpected(
+			return Unexpected {
 				fail(codes::asl("internal-inconsistent-pipeline"), "binding '" + slot->id + "' is declared by no stage interface")
-			);
+			};
 		}
 
 		if (*cls == BindClass::eNone || *cls == BindClass::ePushConstant || *cls == BindClass::eWorkgroup) {
-			return std::unexpected(
+			return Unexpected {
 				fail(codes::asl("internal-inconsistent-pipeline"), "binding '" + slot->id + "' is not a descriptor class")
-			);
+			};
 		}
 
 		artifact.layout.push_back(LayoutRecordEntry { slot->id, slot->set, slot->binding, bindTypeOfClass(*cls) });
@@ -476,7 +476,7 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 	std::ranges::sort(artifact.specConstants, {}, &SpecConstantRecord::id);
 	for (size_t idx = 0uLL; idx < artifact.specConstants.size(); ++idx) {
 		if (artifact.specConstants[idx].constantId != idx) {
-			return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "spec constant ids are not dense"));
+			return Unexpected { fail(codes::asl("internal-inconsistent-pipeline"), "spec constant ids are not dense") };
 		}
 	}
 
@@ -509,14 +509,16 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 
 			const auto offset = std::ranges::find(offsets, entry.id, [](const auto& o_) -> ref<const String> { return std::get<0>(o_); });
 			if (source == nullptr || index >= locations.size() || offset == offsets.end()) {
-				return std::unexpected(
+				return Unexpected {
 					fail(codes::asl("missing-vertex-offset"), "vertex input '" + entry.id + "' has no vertex location")
-				);
+				};
 			}
 
 			const auto format = vertexFormatOf(legacyType(stage.mod.types, source->type).scalarType, std::get<2>(*offset));
 			if (format == vk::Format::eUndefined) {
-				return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "vertex input '" + entry.id + "' has no vertex format"));
+				return Unexpected {
+					fail(codes::asl("internal-inconsistent-pipeline"), "vertex input '" + entry.id + "' has no vertex format")
+				};
 			}
 
 			artifact.vertexInput.attributes.emplace_back(
@@ -540,7 +542,7 @@ std::expected<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 	}
 
 	if (not isValidArtifact(artifact)) {
-		return std::unexpected(fail(codes::asl("internal-inconsistent-pipeline"), "the artifact violates the loader rules"));
+		return Unexpected { fail(codes::asl("internal-inconsistent-pipeline"), "the artifact violates the loader rules") };
 	}
 
 	return artifact;

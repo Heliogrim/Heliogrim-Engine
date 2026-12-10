@@ -22,5 +22,5 @@ namespace hg::engine::accel::lang::ir {
 	 * - Types are deduplicated structurally (incl. bits, struct names and fields); input types may only refer to
 	 *   earlier types. Any out-of-range ref in an input module is an error and nothing is merged.
 	 */
-	[[nodiscard]] std::expected<Module, Diagnostics> merge(std::span<const Module* const> ordered_);
+	[[nodiscard]] Result<Module, Diagnostics> merge(std::span<const Module* const> ordered_);
 }

@@ -27,5 +27,5 @@ namespace hg::engine::accel::lang::ir {
 	 *   indices remapped); kept functions have an empty `origin`.
 	 * Existing nodes keep their index; new nodes are appended.
 	 */
-	[[nodiscard]] std::expected<Module, Diagnostics> lowerReferences(ref<const Module> mod_);
+	[[nodiscard]] Result<Module, Diagnostics> lowerReferences(ref<const Module> mod_);
 }

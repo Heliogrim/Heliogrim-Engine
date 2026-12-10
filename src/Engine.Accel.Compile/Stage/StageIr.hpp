@@ -29,7 +29,7 @@ namespace hg::engine::accel {
 	 *   Without one the stage provides every bind input itself and requires nothing, so only a missing bind class and
 	 *   unknown target symbols fail.
 	 */
-	[[nodiscard]] std::expected<smr<const lang::ir::Resolved>, lang::ir::Diagnostics> resolveStageIr(
+	[[nodiscard]] Result<smr<const lang::ir::Resolved>, lang::ir::Diagnostics> resolveStageIr(
 		ref<const lang::Intermediate> stage_,
 		ref<const EffectProfile> profile_,
 		ref<const EffectSpecification> spec_,
@@ -43,7 +43,7 @@ namespace hg::engine::accel {
 	 * the effect's exports only if `exportLast_`), the follow mask and the tier. Hashes the stage inputs only; nothing
 	 * is resolved, so it is cheap on a hit and fails only on an empty or inconsistent stage list.
 	 */
-	[[nodiscard]] std::expected<lang::ir::PipelineKey, lang::ir::Diagnostics> pipelineKeyOf(
+	[[nodiscard]] Result<lang::ir::PipelineKey, lang::ir::Diagnostics> pipelineKeyOf(
 		const std::span<const ptr<const lang::Intermediate>> stages_,
 		const std::span<const StageFlagBits> flags_,
 		ref<const EffectProfile> profile_,
@@ -62,7 +62,7 @@ namespace hg::engine::accel {
 	 * `artifactOf`). `follows_[i]` (empty: all true) says stage i directly follows stage i-1 in the effect;
 	 * the stage-chain check skips a pair separated by a legacy text stage. `tier_` is the SPIR-V emission depth.
 	 */
-	[[nodiscard]] std::expected<Vector<smr<StageDerivat>>, lang::ir::Diagnostics> composePipelineIr(
+	[[nodiscard]] Result<Vector<smr<StageDerivat>>, lang::ir::Diagnostics> composePipelineIr(
 		std::span<const ptr<const lang::Intermediate>> stages_,
 		std::span<const StageFlagBits> flags_,
 		ref<const EffectProfile> profile_,
@@ -81,7 +81,7 @@ namespace hg::engine::accel {
 	 * spec constants and the vertex input read from the lowered vertex stage. Fails (and runs `isValidArtifact` last) when a
 	 * flag disagrees with its interface, a slot has no or conflicting classes, or a vertex input has no location or format.
 	 */
-	[[nodiscard]] std::expected<PipelineArtifact, lang::ir::Diagnostics> artifactOf(
+	[[nodiscard]] Result<PipelineArtifact, lang::ir::Diagnostics> artifactOf(
 		ref<const lang::ir::ResolvedPipeline> pipeline_,
 		const std::span<const StageFlagBits> flags_
 	);

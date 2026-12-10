@@ -1540,7 +1540,7 @@ namespace hg::engine::accel::lang::ir::detail {
 		shared_.done.emplace_back(name_);
 	}
 
-	[[nodiscard]] static std::expected<ir::Module, ir::Diagnostics> parseWhole(
+	[[nodiscard]] static Result<ir::Module, ir::Diagnostics> parseWhole(
 		StringView name_,
 		StringView source_,
 		ir::EntryKind entry_,
@@ -1558,7 +1558,7 @@ namespace hg::engine::accel::lang::ir::detail {
 
 		const auto failed = std::ranges::any_of(shared.diags, [](const auto& d_) { return d_.severity() == ir::Severity::eError; });
 		if (failed) {
-			return std::unexpected(std::move(shared.diags));
+			return Unexpected { std::move(shared.diags) };
 		}
 
 		shared.mod.warnings = std::move(shared.diags);
@@ -1566,7 +1566,7 @@ namespace hg::engine::accel::lang::ir::detail {
 	}
 }
 
-std::expected<ir::Module, ir::Diagnostics> ir::parseModule(
+Result<ir::Module, ir::Diagnostics> ir::parseModule(
 	StringView name_,
 	StringView source_,
 	EntryKind entry_,
