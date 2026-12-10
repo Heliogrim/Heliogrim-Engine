@@ -27,6 +27,9 @@ void ReflowCommandBuffer::end() {}
 
 void ReflowCommandBuffer::reset(const bool free_) {
 
+	_layer = 0;
+	_maxLayer = 0;
+
 	/**
 	 *
 	 */
@@ -367,10 +370,8 @@ void ReflowCommandBuffer::drawLine(math::vec2 p0_, math::vec2 p1_, const float s
 	 *
 	 */
 	constexpr u32 cqi[] { 0uL, 1uL, 2uL, 2uL, 3uL, 0uL };
-	capture.indices.reserve(capture.indices.size() + (sizeof(cqi) / sizeof(u32)));
 
 	const u32 baseIdx { static_cast<u32>(capture.vertices.size()) };
-	capture.vertices.reserve(baseIdx + 4uL);
 
 	/**
 	 *
@@ -546,9 +547,6 @@ void ReflowCommandBuffer::drawArc(
 	 */
 	const u32 baseIdx { static_cast<u32>(capture.indices.size()) };
 	const u32 baseVtx { static_cast<u32>(capture.vertices.size()) };
-
-	capture.indices.reserve(baseIdx + reqIdx);
-	capture.vertices.reserve(baseVtx + reqVtx);
 
 	/**/
 	capture.vertices.emplace_back(
@@ -742,8 +740,18 @@ void ReflowCommandBuffer::drawText(
 
 	/**/
 
-	_images.emplace_back(font_.atlas().get());
-	capture.imageSpan.emplace_back(baseIdx, cii, _images.size() - 1uL);
+	const auto atlas = nmpt<graphics::TextureLikeObject> { font_.atlas().get() };
+	if (_images.empty() || _images.back() != atlas) {
+		_images.emplace_back(atlas);
+	}
+
+	const auto imageIdx = static_cast<u32>(_images.size() - 1uL);
+	// adjacent only: untextured geometry recorded in between must not join the text span
+	if (not capture.imageSpan.empty() && capture.imageSpan.back().idx == imageIdx && capture.imageSpan.back().last == baseIdx) {
+		capture.imageSpan.back().last = cii;
+	} else {
+		capture.imageSpan.emplace_back(baseIdx, cii, imageIdx);
+	}
 }
 
 void ReflowCommandBuffer::drawImage(
