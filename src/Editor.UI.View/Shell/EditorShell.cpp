@@ -129,14 +129,21 @@ void EditorShell::unmount() {
 	// shortcut: secondary windows are not closed here, closeNow arrives with Task 13; the ticker removal belongs to 11c.
 	_windows.clear();
 	_pending.clear();
+	_hasProject = false;
+	_project.clear();
 	_wrap = nullptr;
 	_dirty = false;
 	_deadline = None;
 }
 
 void EditorShell::switchProject(StringView project_) {
-	// shortcut: store/close of a current project lands in Task 11b
-	::hg::assertd(not _windows.empty() && not _hasProject);
+	::hg::assertd(not _windows.empty());
+	if (_hasProject && _project == project_) { return; }
+
+	if (_hasProject) {
+		capture();
+		// shortcut: secondary windows (Task 13) are not closed here, closing them lands with Task 13.
+	}
 
 	_project = String { project_ };
 	_hasProject = true;
@@ -149,19 +156,37 @@ void EditorShell::applyState(cref<ProjectShellState> state_) {
 
 	_placement = state_.lastPlacement;
 
+	// Old widgets go before the first make (ruling C2); stored state makes a close prompt moot.
+	for (auto& entry : _windows) { entry.area->setTree(DockTree::single()); }
+	_pending.clear();
+
 	for (auto& entry : _windows) {
 		const auto dock = std::ranges::find_if(state_.windows, [&](const auto& w_) { return w_.id == entry.id; });
 		if (dock == state_.windows.end()) { continue; }
 
+		// Prepare every widget first: a document whose asset is gone (make == nullptr) leaves the tree.
+		auto tree = DockTree { dock->dock };
+		_pending.clear();
 		for (const auto& stackId : dock->dock.stacks()) {
-			const auto* node = dock->dock.node(stackId);
-			for (const auto& panel : std::get<DockStack>(*node).panels) {
-				::hg::assertd(_registry.find(panel.kind).has_value());
+			for (const auto& panel : std::get<DockStack>(*dock->dock.node(stackId)).panels) {
+				const auto kind = _registry.find(panel.kind);
+				::hg::assertd(kind.has_value());
+				// shortcut: an unregistered kind keeps an empty tab, the placeholder arrives with Task 11c.
+				if (not kind.has_value()) { continue; }
+
+				const auto record = std::ranges::find_if(state_.documents, [&](const auto& d_) { return d_.panel == panel; });
+				auto widget = kind->make(panel, record != state_.documents.end() ? StringView { record->state } : StringView {});
+				if (widget == nullptr) {
+					tree.remove(panel);
+					continue;
+				}
+				_pending.emplace_back(panel, ::hg::move(widget));
 			}
 		}
 
 		// Geometry is never touched here.
-		entry.area->setTree(DockTree { dock->dock });
+		entry.area->setTree(::hg::move(tree));
+		_pending.clear();
 
 		entry.known.clear();
 		for (const auto& stackId : entry.area->tree().stacks()) {

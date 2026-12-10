@@ -45,6 +45,12 @@ namespace EditorShellModule {
 			PanelRegistry registry;
 			Vector<wptr<Widget>> made;
 			Vector<String> makeStates;
+			Vector<wptr<Widget>> watched;
+			Vector<bool> expiredAtMake;
+
+			void noteMake() {
+				expiredAtMake.push_back(std::ranges::all_of(watched, [](const auto& w_) { return w_.expired(); }));
+			}
 			ReflowState state;
 			LayoutContext ctx {
 				.localOffset = math::vec2 { 0.F },
@@ -80,6 +86,7 @@ namespace EditorShellModule {
 						.rendersScene = scene_,
 						.tool = true,
 						.make = [this](cref<PanelId>, StringView) -> sptr<Widget> {
+							noteMake();
 							auto widget = make_sptr<Paint>();
 							made.push_back(widget);
 							return widget;
@@ -109,6 +116,7 @@ namespace EditorShellModule {
 						.rendersScene = false,
 						.tool = false,
 						.make = [this](cref<PanelId> id_, StringView state_) -> sptr<Widget> {
+							noteMake();
 							if (id_.key.starts_with("missing:")) { return nullptr; }
 							auto probe = make_sptr<Probe>();
 							probe->key = id_.key;
@@ -373,5 +381,143 @@ namespace EditorShellModule {
 		shell->saveNow();
 		queue.drain();
 		EXPECT_EQ(center.history().size(), 1uz);
+	}
+
+	namespace {
+		/** Adds a stored document of test.doc to the stack of a project state. */
+		void addStored(ProjectShellState& state_, const u64 stack_, const StringView key_) {
+			state_.windows.front().dock.insertIntoStack(stack_, pid("test.doc", key_), None);
+			state_.documents.push_back(DocumentRecord { .panel = pid("test.doc", key_), .state = String { "s:" } + String { key_ } });
+		}
+
+		[[nodiscard]] u64 defaultStack(const StringView kind_) {
+			return *makeDefaultProjectState().windows.front().dock.stackOf(pid(kind_));
+		}
+	}
+
+	TEST_F(EditorShell, SwitchProjectStoresAndRestores) {
+		start("a");
+		shell->openPanel("test.doc", "asset-1");
+		std::static_pointer_cast<Probe>(shell->area("main").content(pid("test.doc", "asset-1")))->state = "caret=5";
+		shell->area("main").move(pid("test.doc", "asset-1"), stackOfTool("editor.scene-hierarchy"), DockSide::eLeft);
+		const auto before = shell->tree("main");
+		const auto stack = *before.stackOf(pid("test.doc", "asset-1"));
+
+		shell->switchProject("b");
+		{
+			const auto written = readShellLayout(file);
+			ASSERT_TRUE(written.has_value());
+			EXPECT_TRUE(written.value().projects.at(String { "a" }).windows.front().dock.stackOf(pid("test.doc", "asset-1")).has_value());
+		}
+		EXPECT_EQ(shell->tree("main").stacks(), makeDefaultProjectState().windows.front().dock.stacks());
+		EXPECT_FALSE(shell->tree("main").stackOf(pid("test.doc", "asset-1")).has_value());
+
+		shell->switchProject("a");
+		const auto& after = shell->tree("main");
+		EXPECT_EQ(after.stacks(), before.stacks());
+		EXPECT_EQ(after.stackOf(pid("test.doc", "asset-1")).value_or(0uz), stack);
+		const auto& rootBefore = std::get<DockSplit>(*before.node(before.root()));
+		const auto& rootAfter = std::get<DockSplit>(*after.node(after.root()));
+		EXPECT_EQ(rootAfter.children, rootBefore.children);
+		EXPECT_EQ(rootAfter.fractions, rootBefore.fractions);
+		for (const auto child : rootBefore.children) {
+			const auto* nestedBefore = std::get_if<DockSplit>(before.node(child));
+			if (nestedBefore == nullptr) { continue; }
+			const auto& nestedAfter = std::get<DockSplit>(*after.node(child));
+			EXPECT_EQ(nestedAfter.children, nestedBefore->children);
+			EXPECT_EQ(nestedAfter.fractions, nestedBefore->fractions);
+		}
+		ASSERT_FALSE(makeStates.empty());
+		EXPECT_EQ(makeStates.back(), "caret=5");
+	}
+
+	TEST_F(EditorShell, SwitchProjectReplacesDocuments) {
+		auto stored = ShellLayout {};
+		stored.projects[String { "a" }] = makeDefaultProjectState();
+		addStored(stored.projects[String { "a" }], defaultStack("editor.scene-viewport"), "asset-a");
+		stored.projects[String { "b" }] = makeDefaultProjectState();
+		addStored(stored.projects[String { "b" }], defaultStack("editor.properties"), "asset-b");
+		ASSERT_TRUE(writeShellLayout(file, stored).has_value());
+		shell = makeShell();
+
+		start("a");
+		ASSERT_TRUE(shell->tree("main").stackOf(pid("test.doc", "asset-a")).has_value());
+		const auto aProbes = made;
+
+		shell->switchProject("b");
+		for (const auto& widget : aProbes) { EXPECT_TRUE(widget.expired()); }
+		EXPECT_FALSE(shell->tree("main").stackOf(pid("test.doc", "asset-a")).has_value());
+		EXPECT_EQ(shell->tree("main").stackOf(pid("test.doc", "asset-b")).value_or(0uz), defaultStack("editor.properties"));
+		EXPECT_EQ(count(shell->tree("main")), 5uz);
+
+		const auto& a = shell->layout().projects.at(String { "a" });
+		ASSERT_EQ(a.documents.size(), 1uz);
+		EXPECT_EQ(a.documents.front().panel, pid("test.doc", "asset-a"));
+	}
+
+	TEST_F(EditorShell, NewProjectGetsDefaultLayout) {
+		start("a");
+		shell->openPanel("test.doc", "asset-1");
+		shell->switchProject("fresh");
+		EXPECT_EQ(shell->project(), "fresh");
+		EXPECT_EQ(shell->tree("main").stacks(), makeDefaultProjectState().windows.front().dock.stacks());
+		EXPECT_EQ(count(shell->tree("main")), 4uz);
+
+		const auto& a = shell->layout().projects.at(String { "a" });
+		ASSERT_EQ(a.documents.size(), 1uz);
+		EXPECT_EQ(a.documents.front().panel, pid("test.doc", "asset-1"));
+	}
+
+	TEST_F(EditorShell, MissingAssetDropsDocumentTab) {
+		auto stored = ShellLayout {};
+		stored.projects[String { "a" }] = makeDefaultProjectState();
+		addStored(stored.projects[String { "a" }], defaultStack("editor.scene-viewport"), "missing:x");
+		addStored(stored.projects[String { "a" }], defaultStack("editor.scene-viewport"), "asset-ok");
+		ASSERT_TRUE(writeShellLayout(file, stored).has_value());
+		shell = makeShell();
+
+		start("a");
+		EXPECT_FALSE(shell->tree("main").stackOf(pid("test.doc", "missing:x")).has_value());
+		EXPECT_TRUE(shell->tree("main").stackOf(pid("test.doc", "asset-ok")).has_value());
+		EXPECT_EQ(count(shell->tree("main")), 5uz);
+	}
+
+	TEST_F(EditorShell, RemountAfterUnmountWorks) {
+		start("a");
+		shell->unmount();
+		start("a");
+		EXPECT_EQ(count(shell->tree("main")), 4uz);
+	}
+
+	TEST_F(EditorShell, MissingAloneInStackCollapsesIt) {
+		auto stored = ShellLayout {};
+		stored.projects[String { "a" }] = makeDefaultProjectState();
+		auto& dock = stored.projects[String { "a" }].windows.front().dock;
+		const auto target = dock.move(pid("editor.properties"), defaultStack("editor.scene-viewport"), DockSide::eRight);
+		addStored(stored.projects[String { "a" }], target, "missing:y");
+		dock.remove(pid("editor.properties"));
+		ASSERT_TRUE(dock.stackOf(pid("test.doc", "missing:y")).has_value());
+		ASSERT_TRUE(writeShellLayout(file, stored).has_value());
+		shell = makeShell();
+
+		start("a");
+		EXPECT_FALSE(shell->tree("main").stackOf(pid("test.doc", "missing:y")).has_value());
+		EXPECT_EQ(count(shell->tree("main")), 3uz);
+		for (const auto stack : shell->tree("main").stacks()) {
+			EXPECT_FALSE(std::get<DockStack>(*shell->tree("main").node(stack)).panels.empty());
+		}
+	}
+
+	TEST_F(EditorShell, ResetReleasesOldWidgetsBeforeMake) {
+		start("a");
+		shell->openPanel("test.doc", "a");
+		watched = made;
+		expiredAtMake.clear();
+
+		shell->resetLayout();
+		settle();
+		press(keyEnter);
+		ASSERT_FALSE(expiredAtMake.empty());
+		for (const auto flag : expiredAtMake) { EXPECT_TRUE(flag); }
 	}
 }
