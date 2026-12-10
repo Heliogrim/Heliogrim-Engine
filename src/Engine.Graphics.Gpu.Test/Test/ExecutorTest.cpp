@@ -20,6 +20,7 @@ import Engine.Graphics;
 import Engine.Graphics.Render.Command;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
+import Engine.Memory;
 import Engine.Scheduler;
 import std;
 
@@ -917,6 +918,102 @@ TEST_F(ExecutorGpu, ExceptionInBodyDoesNotHang) {
 	EXPECT_TRUE(again.finished);
 	EXPECT_FALSE(again.threw);
 	executor.retire(0uL, timeline);
+
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+}
+
+TEST_F(ExecutorGpu, SteadyFramesNeedNoUpstreamPages) {
+	namespace mem = hg::engine::memory;
+	auto compiled = fillGraph(3uz);
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+	const std::array<ptr<PassBody>, 3uz> bodies {};
+
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+
+	for (auto frame = 0uz; frame < 10uz; ++frame) {
+		const auto before = mem::snapshot(mem::Tag::eRender);
+		ASSERT_TRUE(runFrame(executor, *compiled, state, timeline, {}, bodies).finished);
+		executor.retire(0uL, timeline);
+		const auto after = mem::snapshot(mem::Tag::eRender);
+		EXPECT_GT(after.pages, 0uLL);
+		if (frame >= 3uz) {
+			EXPECT_EQ(after.upstreamAllocs - before.upstreamAllocs, 0uLL) << "frame " << frame;
+		}
+	}
+
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+}
+
+TEST_F(ExecutorGpu, ThrowingBodyReturnsBumpPages) {
+	namespace mem = hg::engine::memory;
+	auto compiled = fillGraph(3uz);
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+
+	LambdaBody thrower { [](ref<PassContext>) { throw std::runtime_error { "body failed" }; } };
+	std::array<ptr<PassBody>, 3uz> bodies { nullptr, &thrower, nullptr };
+	std::array<ptr<PassBody>, 3uz> healthy {};
+
+	PersistentStore store { device(), pool, [](StringView) { return 0uLL; } };
+	const ResourceDesc desc = squareImage();
+	const auto frame0 = store.history("taa", 7uLL, desc, target, 0uLL);
+	ASSERT_NE(frame0.write, nullptr);
+	const std::array<ptr<const PersistentResource>, 1uz> written { frame0.write };
+
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, &store, make_uptr<driver::vk::VkRCmdTranslator>() };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+
+	EXPECT_FALSE(runFrame(executor, *compiled, state, timeline, {}, healthy, written).threw);
+	executor.retire(0uL, timeline);
+	const auto good = mem::snapshot(mem::Tag::eRender).pages;
+	ASSERT_GT(good, 0uLL);
+
+	EXPECT_TRUE(runFrame(executor, *compiled, state, timeline, {}, bodies, written).threw);
+	executor.retire(0uL, timeline);
+	EXPECT_EQ(mem::snapshot(mem::Tag::eRender).pages, good);
+
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+}
+
+TEST_F(ExecutorGpu, DestroyReturnsAllPages) {
+	namespace mem = hg::engine::memory;
+	auto compiled = fillGraph(3uz);
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+	const std::array<ptr<PassBody>, 3uz> bodies {};
+	CommandPools pools { device() };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+
+	const auto base = mem::snapshot(mem::Tag::eRender).heldBytes;
+	{
+		Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
+		for (auto frame = 0uz; frame < 3uz; ++frame) {
+			ASSERT_TRUE(runFrame(executor, *compiled, state, timeline, {}, bodies).finished);
+			executor.retire(0uL, timeline);
+		}
+		EXPECT_GT(mem::snapshot(mem::Tag::eRender).heldBytes, base);
+		// the retention pool keeps pages held, so the release shows as the slot arena's own reset
+		const auto resets = mem::snapshot(mem::Tag::eRender).arenaResets;
+		executor.release(0uL, timeline);
+		EXPECT_GT(mem::snapshot(mem::Tag::eRender).arenaResets, resets + 1uLL); // retire resets once, the dropped arena again
+	}
+	EXPECT_EQ(mem::snapshot(mem::Tag::eRender).heldBytes, base);
 
 	timeline.shutdown();
 	EXPECT_TRUE(eventually(_finished, _spawned.load()));

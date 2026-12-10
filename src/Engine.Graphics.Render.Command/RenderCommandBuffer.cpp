@@ -58,6 +58,12 @@ RenderCommandBuffer::RenderCommandBuffer() noexcept :
 	_begin(nullptr),
 	_last(nullptr) {}
 
+RenderCommandBuffer::RenderCommandBuffer(ref<render::RecordingBump> bump_) noexcept :
+	RenderCommandBufferBase(),
+	RenderCommandAllocator(bump_),
+	_begin(nullptr),
+	_last(nullptr) {}
+
 RenderCommandBuffer::RenderCommandBuffer(mref<this_type> other_) noexcept :
 	RenderCommandAllocator(std::move(other_)),
 	_begin(std::exchange(other_._begin, nullptr)),

@@ -21,7 +21,10 @@ namespace hg::engine::render::cmd {
 		using this_type = RenderCommandBuffer;
 
 	public:
+		// shortcut: non-graph callers keep the pmr arena, move them when they record per frame
 		RenderCommandBuffer() noexcept;
+
+		explicit RenderCommandBuffer(ref<render::RecordingBump> bump_) noexcept;
 
 		RenderCommandBuffer(mref<this_type> other_) noexcept;
 

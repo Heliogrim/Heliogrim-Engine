@@ -32,13 +32,15 @@ namespace hg::engine::render::cmd {
 		[[nodiscard]] virtual bool deallocateUnique(mref<void*> memory_) = 0;
 
 	public:
+		// explicit object: the concrete allocator's `final` allocateUnique devirtualises on the per-command path
 		template <typename CommandType_, typename... Args_> requires
 			IsRenderCommand<CommandType_> &&
 			std::is_constructible_v<CommandType_, Args_...>
 		[[nodiscard]] tl::expected<const ptr<CommandType_>, AllocationError> allocateCommand(
+			this auto& self_,
 			Args_&&... args_
 		) {
-			if (const auto ar = allocateUnique(sizeof(CommandType_))) {
+			if (const auto ar = self_.allocateUnique(sizeof(CommandType_))) {
 				auto* const cmd = new(ar)CommandType_(std::forward<Args_>(args_)...);
 				cmd->kind = static_cast<u8>(indexOf<CommandType_, CommandSet>);
 				return cmd;
@@ -51,10 +53,11 @@ namespace hg::engine::render::cmd {
 			IsRenderCommand<CommandType_> &&
 			std::is_constructible_v<CommandType_, Args_...>
 		[[nodiscard]] tl::expected<const ptr<CommandType_>, AllocationError> allocateCommandExtra(
+			this auto& self_,
 			const size_type extra_,
 			Args_&&... args_
 		) {
-			if (const auto ar = allocateUnique(sizeof(CommandType_) + extra_)) {
+			if (const auto ar = self_.allocateUnique(sizeof(CommandType_) + extra_)) {
 				auto* const cmd = new(ar)CommandType_(std::forward<Args_>(args_)...);
 				cmd->kind = static_cast<u8>(indexOf<CommandType_, CommandSet>);
 				return cmd;
@@ -66,9 +69,10 @@ namespace hg::engine::render::cmd {
 			IsRenderCommand<std::remove_cvref_t<CommandType_>> &&
 			(std::is_move_constructible_v<std::remove_cvref_t<CommandType_>>)
 		[[nodiscard]] tl::expected<const ptr<std::remove_cvref_t<CommandType_>>, AllocationError> allocateCommand(
+			this auto& self_,
 			CommandType_&& command_
 		) {
-			const auto ar = allocateUnique(sizeof(CommandType_));
+			const auto ar = self_.allocateUnique(sizeof(CommandType_));
 			if (ar) {
 				using type = std::remove_cvref_t<CommandType_>;
 				auto* const cmd = new(ar)type(std::forward<CommandType_>(command_));
