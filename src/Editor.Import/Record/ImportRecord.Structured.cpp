@@ -5,6 +5,8 @@
 
 #include "../Diagnostic/Codes.hpp"
 
+#include <Engine.Common/String/Utf8String.hpp>
+
 import Engine.Assets;
 import Engine.Common;
 import Engine.Crypto;
@@ -295,8 +297,10 @@ namespace {
 
 	void writeStamp(mref<StructScopedSlot> s_, ref<const FileStamp> stamp_) {
 		auto s = std::move(s_);
-		const auto u8 = std::filesystem::path { stamp_.path.native() }.generic_u8string();
-		putString(s, "path", String { reinterpret_cast<ptr<const char>>(u8.data()), u8.size() });
+		// writeRecord refuses a record with a stamp path lacking UTF-8 form before it gets here
+		if (const auto text = stamp_.path.toUtf8(); text.has_value()) {
+			putString(s, "path", toByteString(*text));
+		}
 		put<u64>(s, "size", stamp_.size);
 		put<s64>(s, "mtime", stamp_.mtime);
 		putString(s, "hash", engine::crypto::toHex(stamp_.hash));
@@ -305,14 +309,20 @@ namespace {
 	void readStamp(ref<const StructScopedSlot> s_, ref<FileStamp> stamp_, ref<bool> readOnly_, ref<bool> ok_) {
 		auto path = String {};
 		takeString(s_, "path", path);
-		const auto u8 = std::u8string { reinterpret_cast<ptr<const char8_t>>(path.data()), path.size() };
-		// a stamp path is project-relative: absolute, rooted or escaping paths would let a crafted record read any file
-		const auto raw = std::filesystem::path { u8 };
-		const auto native = raw.lexically_normal();
-		if (native.has_root_name() || native.has_root_directory() || std::ranges::contains(native, std::filesystem::path { ".." })) {
+		const auto text = fromByteString(path);
+		auto parsed = text.has_value() ? fs::Path::fromUtf8(*text) : None;
+		if (not parsed.has_value()) {
 			ok_ = false;
+			stamp_.path = {};
+
+		} else {
+			// a stamp path is project-relative: absolute, rooted or escaping paths would let a crafted record read any file
+			const auto native = std::filesystem::path { parsed->native() }.lexically_normal();
+			if (native.has_root_name() || native.has_root_directory() || std::ranges::contains(native, std::filesystem::path { ".." })) {
+				ok_ = false;
+			}
+			stamp_.path = ::hg::move(parsed).value();
 		}
-		stamp_.path = fs::Path { raw.native() };
 		take<u64>(s_, "size", stamp_.size);
 		take<s64>(s_, "mtime", stamp_.mtime);
 		auto hex = String {};
@@ -320,6 +330,7 @@ namespace {
 		if (s_.hasRecordSlot("hash")) {
 			if (const auto digest = engine::crypto::fromHex(hex)) {
 				stamp_.hash = *digest;
+
 			} else {
 				ok_ = false;
 			}

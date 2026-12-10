@@ -25,6 +25,16 @@ Result<engine::resource::BufferArchive, engine::diag::Diagnostic> hg::editor::im
 		};
 	}
 
+	const auto textual = [](ref<const FileStamp> stamp_) { return stamp_.path.toUtf8().has_value(); };
+	if (not textual(record_.source) || not std::ranges::all_of(record_.dependencies, textual)) {
+		return Unexpected<engine::diag::Diagnostic> {
+			engine::diag::Diagnostic::error(
+				codes::imp("record-unreadable"),
+				"a source path of the import record is not valid UTF-8 and cannot be saved"
+			)
+		};
+	}
+
 	auto copy = record_;
 	copy.storedVersion = ImportRecord::version;
 	auto archive = engine::resource::BufferArchive {};

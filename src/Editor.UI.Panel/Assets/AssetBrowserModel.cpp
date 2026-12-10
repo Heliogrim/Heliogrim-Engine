@@ -2,6 +2,8 @@
 
 #include "AssetBrowserView.hpp"
 
+#include <Engine.Common/String/Utf8String.hpp>
+
 import Editor.UI.Service;
 import Engine.Assets.Type;
 import std;
@@ -10,6 +12,16 @@ using namespace hg::editor::ui;
 using namespace hg;
 
 /**/
+
+[[nodiscard]] static Opt<String> textOf(cref<std::filesystem::path> path_) {
+	const auto text = toUtf8(path_);
+	if (not text.has_value()) {
+		IM_CORE_WARNF("Asset browser path is not valid UTF-8 and is hidden.");
+		return None;
+	}
+
+	return Some(toByteString(*text));
+}
 
 static const auto defaultFilterData = Array {
 	service::AssetBrowserFilterEntry { "All", None, {} },
@@ -92,21 +104,34 @@ void AssetBrowserModel::changeDirectory(ref<const fs::Path> nextPath_) {
 
 	auto proxyUrl = std::filesystem::path { nextPath_ };
 	Vector<string> proxyParts {};
+	auto hidden = false;
 
 	while (not proxyUrl
 		.
 		empty() && proxyUrl != proxyUrl.parent_path()
 	) {
-		proxyParts.emplace_back(proxyUrl.filename().string());
+		auto part = textOf(proxyUrl.filename());
+		if (not part.has_value()) {
+			hidden = true;
+			break;
+		}
+
+		proxyParts.emplace_back(::hg::move(part).value());
 		proxyUrl = proxyUrl.parent_path();
 	}
 
-	if (proxyUrl.has_root_name() && proxyUrl.root_name().native().size() != basePath.nativeName().size()) {
-		proxyParts.push_back(
-			proxyUrl.root_name().string().substr(
-				static_cast<String>(basePath).size() + 1/* Separator Size */
-			)
-		);
+	if (not hidden && proxyUrl.has_root_name() && proxyUrl.root_name().native().size() != basePath.nativeName().size()) {
+		const auto root = textOf(proxyUrl.root_name());
+		const auto skip = static_cast<String>(basePath).size() + 1/* Separator Size */;
+		if (not root.has_value()) {
+			hidden = true;
+		} else {
+			proxyParts.push_back(root->size() > skip ? root->substr(skip) : String {});
+		}
+	}
+
+	if (hidden) {
+		return;
 	}
 
 	proxyParts.emplace_back(basePath);

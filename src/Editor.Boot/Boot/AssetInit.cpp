@@ -182,6 +182,7 @@ using LoadAwait = Future<void>;
 
 // @formatter:off
 [[nodiscard]] static Opt<Indexed> buildIndexedFrom(cref<path> lfs_);
+[[nodiscard]] static String pathText(ref<const std::filesystem::path> path_);
 [[nodiscard]] static Opt<LoadAwait> enqueueIndexedLoad(cref<Indexed> indexed_);
 // @formatter:on
 
@@ -212,6 +213,12 @@ Opt<Indexed> buildIndexedFrom(cref<path> lfs_) {
 	return None;
 }
 
+/* log text only; never persisted */
+static String pathText(ref<const std::filesystem::path> path_) {
+	const auto text = toUtf8(path_);
+	return text.has_value() ? toByteString(*text) : String { "<path is not valid UTF-8>" };
+}
+
 Opt<LoadAwait> enqueueIndexedLoad(cref<Indexed> indexed_) {
 
 	const auto engine = Engine::getEngine();
@@ -224,7 +231,7 @@ Opt<LoadAwait> enqueueIndexedLoad(cref<Indexed> indexed_) {
 	);
 
 	if (not maybeMetaFile.has_value()) {
-		IM_CORE_ERRORF("Failed to request indexed meta file `{}`.", indexed_.meta.string());
+		IM_CORE_ERRORF("Failed to request indexed meta file `{}`.", pathText(indexed_.meta));
 		return None;
 	}
 
@@ -240,7 +247,7 @@ Opt<LoadAwait> enqueueIndexedLoad(cref<Indexed> indexed_) {
 	if (not blobIsPack.has_value() || not blobIsPack.value()) {
 		IM_CORE_ERRORF(
 			"Encountered indexed meta file `{}` which is not identifiable as package upon inspection.",
-			indexed_.meta.string()
+			pathText(indexed_.meta)
 		);
 		return None;
 	}
@@ -250,15 +257,21 @@ Opt<LoadAwait> enqueueIndexedLoad(cref<Indexed> indexed_) {
 	auto maybePackStore = storeSys->requestPackage({ .storage = ::hg::move(maybeMetaFile).value() });
 
 	if (not maybePackStore.has_value()) {
-		IM_CORE_ERRORF("Failed to request package storage based on index meta file `{}`.", indexed_.meta.string());
+		IM_CORE_ERRORF("Failed to request package storage based on index meta file `{}`.", pathText(indexed_.meta));
 		return None;
 	}
 
 	/**/
 
+	auto packagePath = toUtf8(indexed_.meta);
+	if (not packagePath.has_value()) {
+		IM_CORE_ERRORF("Skipping package `{}`, as its path is not valid UTF-8.", pathText(indexed_.meta));
+		return None;
+	}
+
 	// @formatter:off
-	return Some(::hg::async([storePack = std::move(maybePackStore).value(), packagePath = pathToUtf8(indexed_.meta)]() mutable {
-		package_discover_assets(std::move(storePack), std::move(packagePath));
+	return Some(::hg::async([storePack = ::hg::move(maybePackStore).value(), packagePath = ::hg::move(packagePath).value()]() mutable {
+		package_discover_assets(::hg::move(storePack), toByteString(packagePath));
 	}));
 	// @formatter:on
 }
@@ -402,7 +415,7 @@ void autoIndex(ref<const storage::UrlScheme> baseScheme_, cref<path> root_) {
 
 		if (primaryExists && metaExists) {
 			indexed_.scheduled = enqueueIndexedLoad(indexed_);
-			IM_DEBUG_LOGF("Enqueued indexed loading of `{}`.", indexed_.primary.string());
+			IM_DEBUG_LOGF("Enqueued indexed loading of `{}`.", pathText(indexed_.primary));
 			return false;
 		}
 
@@ -413,7 +426,7 @@ void autoIndex(ref<const storage::UrlScheme> baseScheme_, cref<path> root_) {
 				return true;
 			}
 
-			IM_CORE_WARNF("Failed to auto-import `{}`.", indexed_.primary.string());
+			IM_CORE_WARNF("Failed to auto-import `{}`.", pathText(indexed_.primary));
 			return true;
 		}
 
