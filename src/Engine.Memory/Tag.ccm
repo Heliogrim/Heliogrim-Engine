@@ -1,0 +1,13 @@
+module;
+export module Engine.Memory:Tag;
+
+import Engine.Common;
+
+export namespace hg::engine::memory {
+	enum class Tag : u8 {
+		eUntagged,
+		eRender
+	};
+
+	constexpr inline auto tagCount = 2uz;
+}
