@@ -35,15 +35,23 @@ namespace hg::engine::platform {
 	private:
 		math::ivec2 _offset;
 		math::ivec2 _size;
+		std::atomic<bool> _maximized { false };
 
 	public:
 		[[nodiscard]] math::ivec2 offset() const noexcept override;
 
 		[[nodiscard]] math::ivec2 size() const noexcept override;
 
-		void setOffset(const math::ivec2 offset_);
+		void setOffset(ref<const math::ivec2> offset_) override;
 
-		void setSize(const math::ivec2 size_);
+		void setSize(ref<const math::ivec2> size_) override;
+
+		void setMaximized(const bool maximized_) override;
+
+		[[nodiscard]] bool maximized() const noexcept override;
+
+		// Platform thread only: refreshes the cached maximized state from the SDL window flags.
+		void refreshMaximized() noexcept;
 
 	private:
 		string _title;

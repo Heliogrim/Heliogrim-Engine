@@ -14,3 +14,11 @@ std::atomic<bool>& platform::dragActive() noexcept {
 Platform::Platform() noexcept = default;
 
 Platform::~Platform() = default;
+
+ref<const decltype(Platform::_displayChangeEmitter)> Platform::displayChangeEmitter() const noexcept {
+	return _displayChangeEmitter;
+}
+
+ref<decltype(Platform::_displayChangeEmitter)> Platform::displayChangeEmitter() noexcept {
+	return _displayChangeEmitter;
+}

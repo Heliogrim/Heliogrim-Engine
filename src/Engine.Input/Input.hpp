@@ -55,6 +55,12 @@ namespace hg::engine {
 
 		std::mutex _bufferMtx;
 		Vector<std::pair<event_type_id, uptr<Event>>> _buffered;
+		// Both guarded by _bufferMtx: a batch is being emitted; windows released meanwhile wait here (never block the platform thread) until it ends.
+		bool _emitting = false;
+		Vector<std::pair<non_owning_rptr<platform::NativeWindow>, std::function<void()>>> _deferred;
+
+	private:
+		void dropBuffered(const non_owning_rptr<platform::NativeWindow> nativeWindow_);
 
 	public:
 		[[nodiscard]] cref<GlobalEventEmitter> emitter() const noexcept;
@@ -76,6 +82,9 @@ namespace hg::engine {
 	public:
 		void captureWindow(const non_owning_rptr<platform::NativeWindow> nativeWindow_);
 
-		void releaseWindow(const non_owning_rptr<platform::NativeWindow> nativeWindow_);
+		/**
+		 * @returns true if an emit is in flight: the window must stay alive and deferredDestroy_ (callable from any thread, ends the window) is run once it is over
+		 */
+		[[nodiscard]] bool releaseWindow(const non_owning_rptr<platform::NativeWindow> nativeWindow_, std::function<void()> deferredDestroy_);
 	};
 }

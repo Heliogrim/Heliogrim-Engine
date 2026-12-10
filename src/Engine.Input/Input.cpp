@@ -72,12 +72,29 @@ void Input::destroy() {
 
 void Input::tick() {
 
-	// Emit outside the lock: a listener may await the platform thread, whose modal loops buffer new events.
+	// Emit outside _bufferMtx: the platform thread's modal loops (and resize retries) buffer new events meanwhile.
 	decltype(_buffered) buffered {};
 	{
 		std::unique_lock<std::mutex> lck { _bufferMtx };
 		buffered.swap(_buffered);
+		_emitting = true;
 	}
+
+	// Windows released during the emit were kept alive for it; drop their re-buffered events, then let the platform destroy them.
+	struct EndEmit {
+		Input& self;
+
+		~EndEmit() {
+			auto deferred = decltype(self._deferred) {};
+			{
+				std::unique_lock<std::mutex> lck { self._bufferMtx };
+				self._emitting = false;
+				deferred.swap(self._deferred);
+				for (const auto& entry : deferred) { self.dropBuffered(entry.first); }
+			}
+			for (auto& entry : deferred) { entry.second(); }
+		}
+	} const endEmit { *this };
 
 	for (auto it = buffered.begin(); it != buffered.end(); ++it) {
 		const auto& entry = *it;
@@ -125,6 +142,22 @@ void Input::tick() {
 				event->getWindow()->resizeEmitter().emit(event);
 
 				_emitter.emit<platform::PlatformResizeEvent>(*event);
+				break;
+			}
+			case platform::PlatformWindowGeometryEvent::typeId.data: {
+				auto* const event = static_cast<const ptr<platform::PlatformWindowGeometryEvent>>(entry.second.get());
+				event->window->geometryEmitter().emit(event);
+
+				_emitter.emit<platform::PlatformWindowGeometryEvent>(*event);
+				break;
+			}
+			case platform::PlatformDisplayChangeEvent::typeId.data: {
+				auto* const event = static_cast<const ptr<platform::PlatformDisplayChangeEvent>>(entry.second.get());
+				if (auto platform = engine::Platform::get()) {
+					platform->displayChangeEmitter().emit(event);
+				}
+
+				_emitter.emit<platform::PlatformDisplayChangeEvent>(*event);
 				break;
 			}
 			default: {}
@@ -192,11 +225,40 @@ void Input::captureWindow(const non_owning_rptr<platform::NativeWindow> nativeWi
 	#endif
 }
 
-void Input::releaseWindow(const non_owning_rptr<platform::NativeWindow> nativeWindow_) {
+void Input::dropBuffered(const non_owning_rptr<platform::NativeWindow> nativeWindow_) {
+	// Buffered window events hold the raw pointer; drop them before the window dies. Caller holds _bufferMtx.
+	std::erase_if(
+		_buffered,
+		[nativeWindow_](const auto& entry_) {
+			if (entry_.first == platform::PlatformResizeEvent::typeId) {
+				return static_cast<ptr<platform::PlatformResizeEvent>>(entry_.second.get())->getWindow() == nativeWindow_;
+			}
+			if (entry_.first == platform::PlatformWindowGeometryEvent::typeId) {
+				return static_cast<ptr<platform::PlatformWindowGeometryEvent>>(entry_.second.get())->window == nativeWindow_;
+			}
+			return false;
+		}
+	);
+}
+
+bool Input::releaseWindow(const non_owning_rptr<platform::NativeWindow> nativeWindow_, std::function<void()> deferredDestroy_) {
+	auto deferred = false;
+	{
+		std::unique_lock<std::mutex> lck { _bufferMtx };
+		dropBuffered(nativeWindow_);
+		// Never wait on the emit: a listener may await the platform thread (window creation), so the window outlives the emit instead.
+		if (_emitting) {
+			_deferred.emplace_back(nativeWindow_, ::hg::move(deferredDestroy_));
+			deferred = true;
+		}
+	}
+
 	if (_dragDropReceiver) {
 		_dragDropReceiver->destroy();
 
 		delete _dragDropReceiver;
 		_dragDropReceiver = nullptr;
 	}
+
+	return deferred;
 }
