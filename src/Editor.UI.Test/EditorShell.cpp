@@ -80,6 +80,17 @@ namespace EditorShellModule {
 				router().route(window, engine::input::event::KeyboardEvent { key_, true, 0u });
 			}
 
+			void click(ref<const sptr<Widget>> widget_) {
+				const auto& layout = widget_->getLayoutState();
+				const auto at = math::ivec2 {
+					static_cast<s32>(layout.layoutOffset.x + layout.layoutSize.x * 0.5F),
+					static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y * 0.5F)
+				};
+				router().route(window, engine::input::event::MouseButtonEvent { at, 1u, true, 0u });
+				router().route(window, engine::input::event::MouseButtonEvent { at, 1u, false, 0u });
+				tick();
+			}
+
 			void addTool(const char* id_, const bool scene_ = false) {
 				registry.add(
 					PanelKind {
@@ -636,6 +647,16 @@ namespace EditorShellModule {
 			sceneRef = scene;
 		}
 		const auto hostRef = wptr<NotificationHost> { host };
+		const auto findIn = [this](const StringView name_) {
+			for (const auto& root : *window->children()) { if (auto hit = find<Widget>(root, name_)) { return hit; } }
+			return sptr<Widget> {};
+		};
+		const auto footerRef = wptr<Widget> { findIn("status-footer") };
+		ASSERT_FALSE(footerRef.expired());
+		const auto historyButton = findIn("footer-history");
+		ASSERT_NE(historyButton, nullptr);
+		click(historyButton);
+		ASSERT_TRUE(router().hasOpenPopup(window.get()));
 		auto hadLayer = false;
 		for (const auto& layer : window->layers()) { hadLayer = hadLayer || layer->band == LayerBand::eNotification; }
 		EXPECT_TRUE(hadLayer);
@@ -656,6 +677,8 @@ namespace EditorShellModule {
 		ASSERT_EQ(window->children()->back(), NullWidget::instance());
 		for (const auto& layer : window->layers()) { EXPECT_NE(layer->band, LayerBand::eNotification); }
 		EXPECT_TRUE(hostRef.expired());
+		EXPECT_TRUE(footerRef.expired());
+		EXPECT_FALSE(router().hasOpenPopup(window.get()));
 		const auto read = readShellLayout(file);
 		ASSERT_TRUE(read.has_value());
 		const auto& saved = read.value().projects.at(String { "a" });
@@ -718,7 +741,16 @@ namespace EditorShellModule {
 		);
 		start("a");
 		EXPECT_EQ(window->children()->back(), wrapper);
-		EXPECT_EQ(shell->area("main").parent(), wrapper);
+		EXPECT_EQ(shell->area("main").parent()->parent(), wrapper);
+		// The area fills the column above the footer.
+		const auto column = shell->area("main").parent();
+		EXPECT_EQ(column->children()->front().get(), &shell->area("main"));
+		EXPECT_EQ(column->children()->back()->getName(), "status-footer");
+		const auto top = shell->area("main").children()->front();
+		const auto split = std::dynamic_pointer_cast<Split>(top);
+		const auto tabs = std::dynamic_pointer_cast<TabStack>(top);
+		ASSERT_TRUE(split != nullptr || tabs != nullptr);
+		EXPECT_GT(split != nullptr ? split->get<attr::BoxLayout::heightGrow>() : tabs->get<attr::BoxLayout::heightGrow>(), 0.F);
 		shell->openPanel("test.doc", "d");
 		settle();
 		press(0x41U);

@@ -105,12 +105,19 @@ void EditorShell::mount(ref<const sptr<Window>> window_) {
 		if (kind.has_value() && kind->rendersScene && _sceneRelease) { _sceneRelease(::hg::move(widget_)); }
 	};
 
-	auto content = sptr<Widget> { area };
+	auto footer = StatusFooter::make(_router, wptr<Window> { window_ }, _center, *this, _registry);
+	auto column = make_sptr<VerticalLayout>();
+	column->set<attr::BoxLayout::widthGrow>(1.F);
+	column->set<attr::BoxLayout::heightGrow>(1.F);
+	column->addChild(area);
+	column->addChild(footer);
+
+	auto content = sptr<Widget> { column };
 	if (_wrap) { content = _wrap(::hg::move(content)); }
 	window_->setContent(content);
 
 	_windows.push_back(
-		Mounted { .id = String { mainWindowId }, .window = window_, .area = area, .content = ::hg::move(content), .known = {} }
+		Mounted { .id = String { mainWindowId }, .window = window_, .area = area, .footer = footer, .content = ::hg::move(content), .known = {} }
 	);
 	// The window id, not a reference: _windows grows with secondary windows.
 	area->onChanged = [this, id = String { mainWindowId }]() {
@@ -139,12 +146,13 @@ void EditorShell::unmount() {
 	for (auto& entry : _windows) {
 		auto host = sptr<Widget> { entry.area };
 		_router.closePopupOf(host);
-		// shortcut: StatusFooter::closePopups() is not called here, it arrives with Task 11d (ruling C4).
+		if (entry.footer != nullptr) { entry.footer->closePopups(); }
 		entry.area->closeOverlays();
 		entry.area->onContentReleased = nullptr;
 		entry.area->onChanged = nullptr;
 		if (const auto window = entry.window.lock()) { window->setContent(NullWidget::instance()); }
 		entry.content.reset();
+		entry.footer.reset();
 		entry.area.reset();
 		entry.window.reset();
 	}
