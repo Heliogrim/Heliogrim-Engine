@@ -232,7 +232,8 @@ EventReply EventRouter::route(ref<const sptr<Window>> requested_, ref<const inpu
 	reply = merge(reply, bubble(path, event_, event_._down ? &Widget::invokeOnKeyDown : &Widget::invokeOnKeyUp));
 	apply(window_, reply, nullptr, 0uL);
 
-	if (event_._down && event_._key == input::key::tab && not reply.isConsumed()) {
+	// Ctrl+Tab belongs to tab switching, never to focus traversal.
+	if (event_._down && event_._key == input::key::tab && (event_._modifier & input::mod::ctrl) == 0u && not reply.isConsumed()) {
 		const auto current = window_->getFocusTarget();
 		const sptr<Widget> scope = current != nullptr ? nearestScope(current) : nullptr;
 		const auto next = nextFocusable(

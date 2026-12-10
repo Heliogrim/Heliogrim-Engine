@@ -182,4 +182,17 @@ namespace ReflowModule {
 		EXPECT_EQ(router.pointerOwner(), window);
 		EXPECT_EQ(router.captured(), nullptr);
 	}
+
+	TEST_F(RouterFixture, CtrlTabIsNotFocusTraversal) {
+		c->focusable = true;
+		b->focusable = true;
+		router.focus(window, sptr<Widget> { c });
+		ASSERT_EQ(window->getFocusTarget(), c);
+
+		key(engine::input::key::tab, engine::input::mod::ctrl);
+		EXPECT_EQ(window->getFocusTarget(), c);
+
+		key(engine::input::key::tab);
+		EXPECT_NE(window->getFocusTarget(), c);
+	}
 }
