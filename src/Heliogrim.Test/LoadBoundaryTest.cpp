@@ -747,7 +747,13 @@ namespace LoadBoundaryModule {
 	}
 
 	/* Writes a font asset record by hand so tests control `@rev` and stray keys. */
-	void writeFont(ref<BufferArchive> archive_, const u16 rev_, const StringView sourcesKey_, const bool strayKey_) {
+	void writeFont(
+		ref<BufferArchive> archive_,
+		const u16 rev_,
+		const StringView sourcesKey_,
+		const bool strayKey_,
+		const Vector<String> sources_ = {}
+	) {
 		auto structured = StructuredArchive { archive_ };
 		auto root = structured.insertRootSlot().intoStruct();
 		if (rev_ > 0) {
@@ -756,7 +762,7 @@ namespace LoadBoundaryModule {
 		insert_guid_slot(root, AssetGuid {});
 		insert_typeId_slot(root, FontAsset::typeId);
 		root.insertSlot<String>("name") << String { "font" };
-		root.insertSlot<String, Vector>(sourcesKey_) << Vector<String> {};
+		root.insertSlot<String, Vector>(sourcesKey_) << sources_;
 		if (strayKey_) {
 			root.insertSlot<u32>("futureField") << 1u;
 		}
@@ -798,6 +804,103 @@ namespace LoadBoundaryModule {
 		EXPECT_TRUE(ctx.finish(_sink, "while loading asset 'levels/legacy'").has_value());
 		EXPECT_EQ(static_cast<Guid>(asset.getAssetGuid()), guid);
 		EXPECT_EQ(asset.getAssetName(), "legacy");
+	}
+
+	TEST_F(LoadBoundary, Cp1252SourceMigratesToUtf8) {
+		engine::assets::registerAssetMigrations(_engine->_serialization->migrations());
+		writeFont(_archive, 0, "sources", false, { "file://C:\\caf\xE9\\f.ttf" });
+		FontLoad load {};
+		loadFont(_archive, _engine->_serialization->migrations(), _sink, load);
+
+		ASSERT_EQ(load.font.sources().size(), 1uLL);
+		const auto text = load.font.sources()[0].path().toUtf8();
+		ASSERT_TRUE(text.has_value());
+		EXPECT_EQ(*text, Utf8String { u8"C:/caf\u00E9/f.ttf" });
+		EXPECT_FALSE(_sink.hasErrors());
+	}
+
+	TEST_F(LoadBoundary, Utf8SourceSavesWithRevisionOne) {
+		engine::assets::registerAssetMigrations(_engine->_serialization->migrations());
+		Vector<engine::fs::Url> urls {};
+		urls.push_back(engine::fs::Url { "file"sv, *engine::fs::Path::fromUtf8(u8"caf\u00E9/f.ttf") });
+		const FontAsset font {
+			AssetGuid {}, "font"sv, engine::assets::AssetReferenceUrl {}, engine::assets::AssetUrl {}, ::hg::move(urls)
+		};
+		{
+			auto structured = StructuredArchive { _archive };
+			auto record = structured.insertRootSlot().intoStruct();
+			_engine->_serialization->migrations().writeRevision(record, FontAsset::typeId);
+			access::Structure<FontAsset>::serialize(font, ::hg::move(record));
+		}
+		_archive.seek(0);
+		auto structured = StructuredArchive { _archive };
+		const auto root = structured.getRootSlot().asStruct();
+		EXPECT_EQ(root.revision(), 1u);
+		Vector<String> stored {};
+		root.getSlot<String, Vector>("sources") >> stored;
+		ASSERT_EQ(stored.size(), 1uLL);
+		EXPECT_EQ(stored[0], "file://caf\xC3\xA9/f.ttf");
+	}
+
+	#ifdef _WIN32
+	// A lone surrogate is a legal Windows path, but has no UTF-8 form.
+	static engine::fs::Path unencodablePath() {
+		return engine::fs::Path { std::wstring { L"a\xD800.ttf" } };
+	}
+
+	TEST_F(LoadBoundary, UnencodableSourceRefusesSave) {
+		Vector<engine::fs::Url> urls {};
+		urls.push_back(engine::fs::Url { "file"sv, unencodablePath() });
+		const FontAsset font {
+			AssetGuid {}, "font"sv, engine::assets::AssetReferenceUrl {}, engine::assets::AssetUrl {}, ::hg::move(urls)
+		};
+
+		const nmpt<const engine::assets::Asset> assets[] { &font };
+		const auto store = engine::assets::checkStoreAllowed(assets);
+		ASSERT_FALSE(store.has_value());
+		EXPECT_EQ(store.error().front().code()->key, "save-refused");
+	}
+
+	TEST_F(LoadBoundary, UnencodableLevelDataRefusesStore) {
+		engine::assets::LevelAsset asset {};
+		asset.setLevelData(engine::assets::AssetReferenceUrl { engine::storage::FileUrl { "file"sv, unencodablePath() } });
+
+		const nmpt<const engine::assets::Asset> assets[] { &asset };
+		const auto store = engine::assets::checkStoreAllowed(assets);
+		ASSERT_FALSE(store.has_value());
+		EXPECT_EQ(store.error().front().code()->key, "save-refused");
+	}
+	#endif
+
+	TEST_F(LoadBoundary, AssetMigrationsTagRevisionOnce) {
+		// Every process registers these at engine boot; without them a save writes untagged UTF-8 that reads back as cp1252.
+		MigrationRegistry registry {};
+		engine::assets::registerAssetMigrations(registry);
+		for (const auto type : {
+			FontAsset::typeId,
+			engine::assets::ImageAsset::typeId,
+			engine::assets::StaticGeometry::typeId
+		}) {
+			auto archive = BufferArchive {};
+			{
+				auto structured = StructuredArchive { archive };
+				auto record = structured.insertRootSlot().intoStruct();
+				registry.writeRevision(record, type);
+			}
+			archive.seek(0);
+			auto structured = StructuredArchive { archive };
+			EXPECT_EQ(structured.getRootSlot().asStruct().revision(), 1u);
+		}
+	}
+
+	TEST_F(LoadBoundary, InvalidUtf8SourceWarnsAndIsDropped) {
+		engine::assets::registerAssetMigrations(_engine->_serialization->migrations());
+		writeFont(_archive, 1, "sources", false, { "file://caf\xE9.ttf" });
+		FontLoad load {};
+		loadFont(_archive, _engine->_serialization->migrations(), _sink, load);
+
+		EXPECT_TRUE(load.font.sources().empty());
+		EXPECT_TRUE(hasCode(_sink, "invalid-value"));
 	}
 
 	TEST_F(LoadBoundary, AssetUnreadKeyMarksAndRefusesStore) {

@@ -16,7 +16,7 @@ namespace {
 }
 
 String hg::toByteString(const Utf8StringView text_) {
-	return String { reinterpret_cast<const char*>(text_.data()), text_.size() };
+	return String { reinterpret_cast<ptr<const char>>(text_.data()), text_.size() };
 }
 
 Opt<Utf8String> hg::fromByteString(const StringView bytes_) {
@@ -25,14 +25,38 @@ Opt<Utf8String> hg::fromByteString(const StringView bytes_) {
 		return None;
 	}
 
-	return Opt<Utf8String> { Utf8String { reinterpret_cast<const char8_t*>(view.data()), view.size() } };
+	return SomeVal<Utf8String>(Utf8String { reinterpret_cast<ptr<const char8_t>>(view.data()), view.size() });
+}
+
+Utf8String hg::fromCp1252(const StringView bytes_) {
+	constexpr static char16_t high[32] = {
+		0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
+		0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178
+	};
+	Utf8String out {};
+	out.reserve(bytes_.size());
+	for (const auto raw : bytes_) {
+		const auto b = static_cast<unsigned char>(raw);
+		const auto cp = (b >= 0x80u && b <= 0x9Fu) ? static_cast<char32_t>(high[b - 0x80u]) : static_cast<char32_t>(b);
+		if (cp < 0x80u) {
+			out.push_back(static_cast<char8_t>(cp));
+		} else if (cp < 0x800u) {
+			out.push_back(static_cast<char8_t>(0xC0u | (cp >> 6u)));
+			out.push_back(static_cast<char8_t>(0x80u | (cp & 0x3Fu)));
+		} else {
+			out.push_back(static_cast<char8_t>(0xE0u | (cp >> 12u)));
+			out.push_back(static_cast<char8_t>(0x80u | ((cp >> 6u) & 0x3Fu)));
+			out.push_back(static_cast<char8_t>(0x80u | (cp & 0x3Fu)));
+		}
+	}
+	return out;
 }
 
 #if defined(_WIN32)
 Opt<Utf8String> hg::toUtf8(ref<const std::filesystem::path> path_) {
 	const auto& wide = path_.native();
 	if (wide.empty()) {
-		return Opt<Utf8String> { Utf8String {} };
+		return SomeVal<Utf8String>(Utf8String {});
 	}
 
 	if (wide.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
@@ -49,19 +73,19 @@ Opt<Utf8String> hg::toUtf8(ref<const std::filesystem::path> path_) {
 	auto result = Utf8String(static_cast<std::size_t>(size), u8'\0');
 	const auto written = ::WideCharToMultiByte(
 		CP_UTF8, WC_ERR_INVALID_CHARS, wide.c_str(), static_cast<int>(wide.size()),
-		reinterpret_cast<char*>(result.data()), size, nullptr, nullptr
+		reinterpret_cast<ptr<char>>(result.data()), size, nullptr, nullptr
 	);
 	if (written != size) {
 		return None;
 	}
 
 	std::ranges::replace(result, u8'\\', u8'/');
-	return Opt<Utf8String> { std::move(result) };
+	return SomeVal<Utf8String>(::hg::move(result));
 }
 
 Opt<std::filesystem::path> hg::pathFromUtf8(const Utf8StringView text_) {
 	if (text_.empty()) {
-		return Opt<std::filesystem::path> { std::filesystem::path {} };
+		return SomeVal<std::filesystem::path>(std::filesystem::path {});
 	}
 
 	if (text_.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
@@ -69,7 +93,7 @@ Opt<std::filesystem::path> hg::pathFromUtf8(const Utf8StringView text_) {
 	}
 
 	const auto size = ::MultiByteToWideChar(
-		CP_UTF8, MB_ERR_INVALID_CHARS, reinterpret_cast<const char*>(text_.data()), static_cast<int>(text_.size()), nullptr, 0
+		CP_UTF8, MB_ERR_INVALID_CHARS, reinterpret_cast<ptr<const char>>(text_.data()), static_cast<int>(text_.size()), nullptr, 0
 	);
 	if (size <= 0) {
 		return None;
@@ -77,14 +101,14 @@ Opt<std::filesystem::path> hg::pathFromUtf8(const Utf8StringView text_) {
 
 	auto wide = std::wstring(static_cast<std::size_t>(size), L'\0');
 	const auto written = ::MultiByteToWideChar(
-		CP_UTF8, MB_ERR_INVALID_CHARS, reinterpret_cast<const char*>(text_.data()), static_cast<int>(text_.size()),
+		CP_UTF8, MB_ERR_INVALID_CHARS, reinterpret_cast<ptr<const char>>(text_.data()), static_cast<int>(text_.size()),
 		wide.data(), size
 	);
 	if (written != size) {
 		return None;
 	}
 
-	return Opt<std::filesystem::path> { std::filesystem::path { std::move(wide) } };
+	return SomeVal<std::filesystem::path>(std::filesystem::path { ::hg::move(wide) });
 }
 #else
 Opt<Utf8String> hg::toUtf8(ref<const std::filesystem::path> path_) {
@@ -98,7 +122,7 @@ Opt<std::filesystem::path> hg::pathFromUtf8(const Utf8StringView text_) {
 		return None;
 	}
 
-	return Opt<std::filesystem::path> { std::filesystem::path { bytes } };
+	return SomeVal<std::filesystem::path>(std::filesystem::path { bytes });
 }
 #endif
 

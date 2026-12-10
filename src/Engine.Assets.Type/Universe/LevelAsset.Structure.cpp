@@ -1,12 +1,11 @@
 #include "LevelAsset.hpp"
 
 #include <Engine.Common/String/Utf8String.hpp>
-#include <Engine.Common/__macro.hpp>
 
 import Engine.Asserts;
 import Engine.Common;
-import Engine.Logging;
 import Engine.Serialization;
+import std;
 
 using namespace ::hg::engine::serialization;
 using namespace ::hg::engine::assets;
@@ -16,11 +15,12 @@ template <>
 void access::Structure<LevelAsset>::serialize(const LevelAsset& self_, mref<StructScopedSlot> record_) {
 
 	const auto levelData = self_._levelData.encode();
-	if (levelData.has_value()) {
-		record_.insertSlot<String>("levelData") << toByteString(*levelData);
-	} else {
-		IM_CORE_ERROR("Skipping the level data of a level asset, as its storage url is not valid UTF-8.");
+	// Callers pre-check `getLevelData().encode()`; a save must not silently lose the level data.
+	if (not levelData.has_value()) {
+		::hg::panic("Failed to serialize level data: not encodable; callers must precheck via checkStoreAllowed.");
 	}
+
+	record_.insertSlot<String>("levelData") << toByteString(*levelData);
 
 	/**/
 

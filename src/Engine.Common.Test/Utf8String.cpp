@@ -3,12 +3,13 @@
 /**/
 
 #include <Engine.Common/String/Text.hpp>
+#include <Engine.Common/String/Utf8String.hpp>
 
 import Engine.Common;
 
 using namespace hg;
 
-namespace Common {
+namespace hg::test {
 	static_assert(std::is_same_v<Text, Utf8String> && std::is_same_v<TextView, Utf8StringView>);
 
 	// `Opt == Opt` is ambiguous for these payloads in tl::optional, so compare the unwrapped values.
@@ -22,6 +23,11 @@ namespace Common {
 		ASSERT_TRUE(path.has_value());
 		EXPECT_EQ(*path, std::filesystem::path { u8"\u65E5\u672C/a.pkg" });
 		expectUtf8(toUtf8(*path), u8"\u65E5\u672C/a.pkg");
+	}
+
+	TEST(Utf8String, Cp1252DecodesToUtf8) {
+		EXPECT_EQ(fromCp1252("caf\xE9 \x80"), Utf8String { u8"caf\u00E9 \u20AC" });
+		EXPECT_EQ(fromCp1252("\x81"), Utf8String { u8"\u0081" });
 	}
 
 	TEST(Utf8String, EmptyStaysEmpty) {

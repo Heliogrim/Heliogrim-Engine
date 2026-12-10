@@ -1,3 +1,4 @@
+#include <Engine.Assets.Type/AssetLoad.hpp>
 #include <Engine.Common/Sal.hpp>
 #include <Engine.Common/__macro.hpp>
 
@@ -230,7 +231,15 @@ static Result<Arci<core::Level>, diag::Diagnostics> reject_level(
 	return Unexpected<diag::Diagnostics> { ::hg::move(out) };
 }
 
-static bool wantedSave(_In_ cref<core::Level> level_, _In_ cref<assets::LevelAsset> levelAsset_) {
+bool editor::boot::wantedSave(_In_ ref<const engine::core::Level> level_, _In_ ref<const engine::assets::LevelAsset> levelAsset_) {
+
+	const nmpt<const engine::assets::Asset> checked[] { &levelAsset_ };
+	if (const auto allowed = engine::assets::checkStoreAllowed(checked); not allowed.has_value()) {
+		for (const auto& diagnostic : allowed.error()) {
+			IM_CORE_ERRORF("Failed to save level `{}`: {}.", levelAsset_.getAssetName(), diagnostic.message());
+		}
+		return false;
+	}
 
 	auto engine = Engine::getEngine();
 	const auto serial = SerializationModule::get();
@@ -282,7 +291,7 @@ static bool wantedSave(_In_ cref<core::Level> level_, _In_ cref<assets::LevelAss
 			archive_.setType(resource::ArchiveType::eSerializedStructure);
 			auto structured = serialization::StructuredArchive { archive_ };
 			auto record = structured.insertRootSlot().intoStruct();
-			serial->migrations().writeRevision(record, assets::LevelAsset::typeId);
+			serial->migrations().writeRevision(record, engine::assets::LevelAsset::typeId);
 			serial->serialize(levelAsset_, ::hg::move(record));
 		}
 	);

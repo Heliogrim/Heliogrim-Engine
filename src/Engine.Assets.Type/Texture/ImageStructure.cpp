@@ -1,3 +1,4 @@
+#include "../AssetLoad.hpp"
 #include "ImageAsset.hpp"
 
 import Engine.Serialization;
@@ -14,7 +15,7 @@ void access::Structure<ImageAsset>::serialize(const ImageAsset& self_, mref<Stru
 	sources.reserve(self_._sources.size());
 
 	for (const auto& entry : self_._sources) {
-		sources.push_back(string { entry.encodeNative() });
+		sources.push_back(encodeSourceUrl(entry));
 	}
 
 	record_.insertSlot<string, Vector>("sources") << sources;
@@ -37,11 +38,9 @@ void access::Structure<ImageAsset>::hydrate(ref<const StructScopedSlot> record_,
 	target_._sources.reserve(sources.size());
 	for (const auto& entry : sources) {
 
-		if (entry.size() < 8uLL) {
-			continue;
+		if (auto url = hydrateSourceUrl(record_, entry); url.has_value()) {
+			target_._sources.push_back(::hg::move(*url));
 		}
-
-		target_._sources.push_back(fs::Url { "file"sv, entry.substr(7uLL) });
 	}
 
 }

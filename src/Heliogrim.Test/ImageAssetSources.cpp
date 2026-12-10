@@ -2,6 +2,7 @@
 
 /**/
 
+#include <Engine.Assets.Type/AssetLoad.hpp>
 #include <Engine.Assets.Type/Texture/ImageAsset.hpp>
 
 import Engine.Common;
@@ -15,18 +16,21 @@ using namespace hg::engine::resource;
 using namespace hg::engine::assets;
 using namespace hg;
 
-// The persisted source form is the narrow (ANSI) string until the UTF-8 switch; it must round trip unchanged.
+// The persisted source form is UTF-8 (revision 1); a non-ASCII name must round trip.
 TEST(ImageAssetSources, NonAsciiSourceRoundTrips) {
 	ImageAsset source {};
-	// 0xE9 is 'e acute' in cp1252.
-	const auto original = fs::Url { "file"sv, fs::Path { String { "textures/caf\xE9.png" } } };
+	const auto original = fs::Url { "file"sv, *fs::Path::fromUtf8(u8"textures/caf\u00E9.png") };
 	source.addSource(original);
 
 	ImageAsset target {};
+	MigrationRegistry registry {};
+	registerAssetMigrations(registry);
 	auto archive = BufferArchive {};
 	{
 		auto structured = StructuredArchive { archive };
-		access::Structure<ImageAsset>::serialize(source, structured.insertRootSlot().intoStruct());
+		auto record = structured.insertRootSlot().intoStruct();
+		registry.writeRevision(record, ImageAsset::typeId);
+		access::Structure<ImageAsset>::serialize(source, ::hg::move(record));
 	}
 	archive.seek(0);
 	auto structured = StructuredArchive { archive };

@@ -5,6 +5,7 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import std;
 import Engine.Diagnostics;
+import Engine.Filesystem;
 import Engine.Serialization;
 #endif
 
@@ -41,4 +42,13 @@ namespace hg::engine::assets {
 	 * Store boundary check: refuses (`save-refused`, one note per marked asset) when any asset carries unknown data.
 	 */
 	[[nodiscard]] extern Result<void, diag::Diagnostics> checkStoreAllowed(std::span<const nmpt<const Asset>> assets_);
+
+	/** Boot time: native step 0 -> 1 (cp1252 to UTF-8 source urls) for the font, image and static geometry assets. */
+	extern void registerAssetMigrations(ref<serialization::MigrationRegistry> registry_);
+
+	/** Persisted form of a source url (`scheme://` + UTF-8 path, '/' separators). Precondition: the url encodes (`checkStoreAllowed`). */
+	[[nodiscard]] extern String encodeSourceUrl(ref<const fs::Url> url_);
+
+	/** Revision 0 decodes cp1252 with '\\' separators, revision >= 1 requires UTF-8; warns and returns `None` on invalid input. */
+	[[nodiscard]] extern Opt<fs::Url> hydrateSourceUrl(ref<const serialization::StructScopedSlot> record_, const StringView stored_);
 }

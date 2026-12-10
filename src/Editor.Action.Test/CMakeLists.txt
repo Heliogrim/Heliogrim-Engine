@@ -26,11 +26,18 @@ make_test_project(
 		${PROJECT_NAME}::Editor.UI.Service
 		${PROJECT_NAME}::Editor.UI.Theme
 		${PROJECT_NAME}::Editor.UI.View
+		${PROJECT_NAME}::Engine.ACS
+		${PROJECT_NAME}::Engine.Assets
+		${PROJECT_NAME}::Engine.Assets.Type
 		${PROJECT_NAME}::Engine.Async
 		${PROJECT_NAME}::Engine.Common
 		${PROJECT_NAME}::Engine.Config
 		${PROJECT_NAME}::Engine.Core
+		${PROJECT_NAME}::Engine.Diagnostics
 		${PROJECT_NAME}::Engine.Event
+		${PROJECT_NAME}::Engine.Level
 		${PROJECT_NAME}::Engine.Scheduler
+		${PROJECT_NAME}::Engine.Serialization
+		${PROJECT_NAME}::Engine.Storage
 		${PROJECT_NAME}::Heliogrim
 )

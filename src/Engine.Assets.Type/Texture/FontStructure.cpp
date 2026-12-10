@@ -1,3 +1,4 @@
+#include "../AssetLoad.hpp"
 #include "FontAsset.hpp"
 
 import Engine.Serialization;
@@ -13,7 +14,7 @@ void access::Structure<FontAsset>::serialize(const FontAsset& self_, mref<Struct
 	sources.reserve(self_._sources.size());
 
 	for (const auto& entry : self_._sources) {
-		sources.push_back(string { entry.encodeNative() });
+		sources.push_back(encodeSourceUrl(entry));
 	}
 
 	record_.insertSlot<string, Vector>("sources") << sources;
@@ -36,11 +37,9 @@ void access::Structure<FontAsset>::hydrate(cref<StructScopedSlot> record_, FontA
 	target_._sources.reserve(sources.size());
 	for (const auto& entry : sources) {
 
-		if (entry.size() < 8uLL) {
-			continue;
+		if (auto url = hydrateSourceUrl(record_, entry); url.has_value()) {
+			target_._sources.push_back(::hg::move(*url));
 		}
-
-		target_._sources.emplace_back("file"sv, entry.substr(7uLL));
 	}
 
 }
