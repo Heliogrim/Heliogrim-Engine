@@ -14,7 +14,7 @@ namespace AccelLang {
 			return None;
 		}
 
-		[[nodiscard]] std::expected<Module, Diagnostics> parse(StringView body_) {
+		[[nodiscard]] Result<Module, Diagnostics> parse(StringView body_) {
 			return parseModule("M", "fn main() {\n" + String { body_ } + "\n}\n", EntryKind::eFragment, ModuleResolver { noIncludes });
 		}
 

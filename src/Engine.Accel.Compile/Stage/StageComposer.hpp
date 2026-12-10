@@ -41,7 +41,7 @@ namespace hg::engine::accel {
 		/**
 		 * The key `compose` caches the effect's pipeline under; hashes the stages only, resolves nothing.
 		 */
-		[[nodiscard]] std::expected<lang::ir::PipelineKey, lang::ir::Diagnostics> keyOf(
+		[[nodiscard]] Result<lang::ir::PipelineKey, lang::ir::Diagnostics> keyOf(
 			ref<const smr<const class EffectProfile>> profile_,
 			ref<const smr<const class EffectSpecification>> specifications_,
 			ref<const smr<AccelerationPipeline>> targetPass_,

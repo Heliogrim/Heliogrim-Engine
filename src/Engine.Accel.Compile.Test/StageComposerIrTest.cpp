@@ -119,7 +119,7 @@ namespace AccelCompile {
 		}
 
 		/* a single stage is its own pipeline; a fresh layout cache unless one is given */
-		[[nodiscard]] std::expected<smr<StageDerivat>, Diagnostics> composeStageIr(
+		[[nodiscard]] Result<smr<StageDerivat>, Diagnostics> composeStageIr(
 			ref<const Intermediate> stage_,
 			ref<const EffectProfile> profile_,
 			ref<const EffectSpecification> spec_,
@@ -133,7 +133,7 @@ namespace AccelCompile {
 			auto composed = composePipelineIr(stages, flags, profile_, spec_, cache_, layouts, pipeline_);
 
 			if (not composed.has_value()) {
-				return std::unexpected(std::move(composed).error());
+				return Unexpected { std::move(composed).error() };
 			}
 			return composed->front();
 		}
@@ -351,7 +351,7 @@ namespace AccelCompile {
 		};
 
 		/* vertex ids, then fragment ids, as one pipeline */
-		[[nodiscard]] std::expected<Composed, Diagnostics> composeUsing(
+		[[nodiscard]] Result<Composed, Diagnostics> composeUsing(
 			StringView vertexIds_,
 			StringView fragmentIds_,
 			ref<VariantCache> cache_,
@@ -374,7 +374,7 @@ namespace AccelCompile {
 			);
 
 			if (not composed.has_value()) {
-				return std::unexpected(std::move(composed).error());
+				return Unexpected { std::move(composed).error() };
 			}
 
 			result.derivats = std::move(composed).value();
@@ -384,7 +384,7 @@ namespace AccelCompile {
 
 	namespace {
 		/* the stages as one pipeline under a specification declaring `contract_` */
-		[[nodiscard]] std::expected<Vector<smr<StageDerivat>>, Diagnostics> composeDeclared(
+		[[nodiscard]] Result<Vector<smr<StageDerivat>>, Diagnostics> composeDeclared(
 			std::span<const Intermediate* const> stages_,
 			std::span<const StageFlagBits> flags_,
 			StageContract contract_,
@@ -876,7 +876,7 @@ namespace AccelCompile {
 
 	namespace {
 		/* vertex with two attributes (color as rgba8 at location 1 / offset 8, position as f32vec3 at location 0 / offset 0) and a fragment writing a storage buffer */
-		[[nodiscard]] std::expected<Composed, Diagnostics> composeVertexAndStorage(
+		[[nodiscard]] Result<Composed, Diagnostics> composeVertexAndStorage(
 			ref<VariantCache> cache_,
 			ref<PipelineLayoutCache> layouts_,
 			const s32 colorOffset_ = 8L
@@ -916,7 +916,7 @@ namespace AccelCompile {
 			auto result = Composed {};
 			auto composed = composePipelineIr(stages, flags, EffectProfile {}, TestSpecification { {} }, cache_, layouts_, &result.pipeline);
 			if (not composed.has_value()) {
-				return std::unexpected(std::move(composed).error());
+				return Unexpected { std::move(composed).error() };
 			}
 
 			result.derivats = std::move(composed).value();

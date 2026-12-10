@@ -24,7 +24,7 @@ namespace hg::engine::accel::lang::ir {
 	 * - `vertexOffsets_` only validates: every forward vertex input needs an offset by id.
 	 * Errors: every emitter error, a vertex input without offset. Emitter warnings land in `warnings`.
 	 */
-	[[nodiscard]] std::expected<Intermediate, Diagnostics> lowerToIntermediate(
+	[[nodiscard]] Result<Intermediate, Diagnostics> lowerToIntermediate(
 		ref<const Module> resolved_,
 		ref<const Layout> layout_,
 		Tier tier_,

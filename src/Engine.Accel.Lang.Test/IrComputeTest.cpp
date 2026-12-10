@@ -17,7 +17,7 @@ namespace AccelLang {
 			return None;
 		}
 
-		[[nodiscard]] std::expected<Module, Diagnostics> parse(StringView source_, EntryKind entry_ = EntryKind::eCompute) {
+		[[nodiscard]] Result<Module, Diagnostics> parse(StringView source_, EntryKind entry_ = EntryKind::eCompute) {
 			return parseModule("M", source_, entry_, ModuleResolver { noIncludes });
 		}
 

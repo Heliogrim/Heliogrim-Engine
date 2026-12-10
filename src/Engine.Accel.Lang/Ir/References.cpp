@@ -690,7 +690,7 @@ namespace {
 	};
 }
 
-std::expected<Module, Diagnostics> ir::lowerReferences(ref<const Module> mod_) {
+Result<Module, Diagnostics> ir::lowerReferences(ref<const Module> mod_) {
 	Module out { mod_ };
 	Diagnostics diags {};
 	Specs specs {};
@@ -708,7 +708,7 @@ std::expected<Module, Diagnostics> ir::lowerReferences(ref<const Module> mod_) {
 	}
 
 	if (not diags.empty()) {
-		return std::unexpected(::hg::move(diags));
+		return Unexpected { ::hg::move(diags) };
 	}
 
 	// originals taking references are dropped (specialisations may keep a local-root `&`); `function` indices are remapped

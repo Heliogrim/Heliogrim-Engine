@@ -65,7 +65,7 @@ namespace AccelCompile {
 	};
 
 	/* parses and composes the stages as one pipeline; one stage is its own pipeline */
-	[[nodiscard]] inline std::expected<hg::Vector<hg::smr<hg::engine::accel::StageDerivat>>, std::string> composeStages(
+	[[nodiscard]] inline ::hg::Result<hg::Vector<hg::smr<hg::engine::accel::StageDerivat>>, std::string> composeStages(
 		std::span<const GateStage> stages_,
 		hg::ref<const hg::engine::accel::lang::ir::ToggleSet> toggles_,
 		hg::ref<const GateResolver> resolver_,
@@ -87,7 +87,7 @@ namespace AccelCompile {
 				for (const auto& d : parsed.error()) {
 					failure += "\n" + std::string { hg::engine::diag::render(d) };
 				}
-				return std::unexpected(std::move(failure));
+				return ::hg::Unexpected { std::move(failure) };
 			}
 
 			auto& stage = stages.emplace_back();
@@ -152,7 +152,7 @@ namespace AccelCompile {
 			for (const auto& d : composed.error()) {
 				failure += "\n" + std::string { hg::engine::diag::render(d) };
 			}
-			return std::unexpected(std::move(failure));
+			return ::hg::Unexpected { std::move(failure) };
 		}
 
 		return std::move(composed).value();

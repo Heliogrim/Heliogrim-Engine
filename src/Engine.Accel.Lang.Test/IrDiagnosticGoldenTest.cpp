@@ -28,7 +28,7 @@ namespace AccelLang {
 		}
 
 		/* the errors of a failed parse, else the warnings of the parsed module */
-		[[nodiscard]] Diagnostics diagsOf(std::expected<Module, Diagnostics>&& res_) {
+		[[nodiscard]] Diagnostics diagsOf(Result<Module, Diagnostics>&& res_) {
 			return res_.has_value() ? res_->warnings : std::move(res_).error();
 		}
 

@@ -118,7 +118,7 @@ namespace {
 		"@input (mode = bind, id = \"other\", class = storage, access = read_write) block other { u32[] data; };\n"
 		"fn bump(v: &mut u32) { v += 1u; }\n";
 
-	[[nodiscard]] std::expected<Module, Diagnostics> lowered(StringView main_) {
+	[[nodiscard]] Result<Module, Diagnostics> lowered(StringView main_) {
 		auto parsed = parseModule(
 			"M",
 			String { globals } + "fn main() {\nlet i: u32 = local_invocation_index;\n" + String { main_ } + "\n}\n",

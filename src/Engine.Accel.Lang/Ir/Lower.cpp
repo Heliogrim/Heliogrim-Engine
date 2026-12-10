@@ -112,7 +112,7 @@ Type ir::legacyType(ref<const Vector<TypeDesc>> types_, const TypeRef ref_) {
 	}
 }
 
-std::expected<Intermediate, ir::Diagnostics> ir::lowerToIntermediate(
+Result<Intermediate, ir::Diagnostics> ir::lowerToIntermediate(
 	ref<const Module> resolved_,
 	ref<const Layout> layout_,
 	Tier tier_,
@@ -121,7 +121,7 @@ std::expected<Intermediate, ir::Diagnostics> ir::lowerToIntermediate(
 
 	auto lowered = lowerReferences(resolved_);
 	if (not lowered.has_value()) {
-		return std::unexpected(std::move(lowered.error()));
+		return Unexpected { std::move(lowered.error()) };
 	}
 
 	// lowering appends nodes and drops or remaps reference-taking functions; interface and layout never index functions, so those of `resolved_` still apply
@@ -139,7 +139,7 @@ std::expected<Intermediate, ir::Diagnostics> ir::lowerToIntermediate(
 
 	// emitter warnings pass through; only errors fail lowering
 	if (std::ranges::any_of(diags, [](const auto& d_) { return d_.severity() == ir::Severity::eError; })) {
-		return std::unexpected(std::move(diags));
+		return Unexpected { std::move(diags) };
 	}
 
 	im.ir = make_smr<const Module>(new Module { resolved_ });
