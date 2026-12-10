@@ -32,6 +32,9 @@ void ReflowFlowStage::staticDispatch(cref<StaticStageDispatcher> dispatcher_) {
 				auto& reflow = *static_cast<Reflow* const>(engine->getModules().getSubModule(ReflowDepKey).get());
 				const auto& manager = ::hg::engine::reflow::WindowManager::get();
 
+				// Above the manager check: must still run after Reflow::stop destroyed the WindowManager.
+				::hg::engine::reflow::UiQueue::get().drain();
+
 				ReflowEngine::updateTickVersion();
 				reflow.getDataWatcher().tick();
 
