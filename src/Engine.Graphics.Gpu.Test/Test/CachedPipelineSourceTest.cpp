@@ -2,6 +2,7 @@
 
 /**/
 
+#include <Engine.Common/String/Utf8String.hpp>
 #include <Engine.Graphics/vkinc.hpp>
 
 #include "../Harness/ExecutorGpu.hpp"
@@ -14,14 +15,14 @@ import Engine.Accel.Pipeline;
 import Engine.Accel.Storage;
 import Engine.Common;
 import Engine.Core;
-import Engine.Driver.Vulkan;
 import Engine.Diagnostics;
+import Engine.Driver.Vulkan;
 import Engine.Graphics;
-import Engine.Graphics.Render.Passes;
-import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Graphics.Render;
+import Engine.Graphics.Render.Passes;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
+import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Scheduler;
 import std;
 
@@ -34,7 +35,13 @@ namespace hg::test::gpu {
 	namespace {
 		[[nodiscard]] Opt<String> readShader(const StringView include_) {
 			const auto base = std::filesystem::path { HG_TEST_SHADER_ROOT }.lexically_normal();
-			const auto name = std::filesystem::path { String { include_ } };
+			const auto nameText = fromByteString(include_);
+			const auto namePath = nameText.has_value() ? pathFromUtf8(*nameText) : None;
+			if (not namePath.has_value()) {
+				return None;
+			}
+
+			const auto& name = *namePath;
 			const auto candidate = (base / name).lexically_normal();
 			const auto relative = candidate.lexically_relative(base);
 			if (name.is_absolute() || relative.empty() || *relative.begin() == "..") {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Engine.Common/String/Utf8String.hpp>
 #include <Engine.Graphics/vkinc.hpp>
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -19,7 +20,13 @@ namespace hg::test::gpu {
 	/** Reads a shader include below `HG_TEST_SHADER_ROOT`; refuses anything that escapes it. */
 	[[nodiscard]] inline Opt<String> readShader(const StringView include_) {
 		const auto base = std::filesystem::path { HG_TEST_SHADER_ROOT }.lexically_normal();
-		const auto name = std::filesystem::path { String { include_ } };
+		const auto nameText = fromByteString(include_);
+		const auto namePath = nameText.has_value() ? pathFromUtf8(*nameText) : None;
+		if (not namePath.has_value()) {
+			return None;
+		}
+
+		const auto& name = *namePath;
 		const auto candidate = (base / name).lexically_normal();
 		const auto relative = candidate.lexically_relative(base);
 		if (name.is_absolute() || relative.empty() || *relative.begin() == "..") {

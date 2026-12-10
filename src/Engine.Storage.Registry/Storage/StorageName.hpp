@@ -16,7 +16,8 @@ namespace hg::engine::storage {
 	 */
 	[[nodiscard]] inline String storageName(_In_ ref<const IStorage> storage_) {
 		if (IsType<system::LocalFileStorage>(storage_)) {
-			return static_cast<String>(static_cast<ref<const system::LocalFileStorage>>(storage_)._lfsPath);
+			const auto& lfs = static_cast<ref<const system::LocalFileStorage>>(storage_);
+			return lfs._lfsPath.toUtf8Bytes().value_or(String { "<storage path is not valid UTF-8>" });
 		}
 
 		if (not storage_.isPrimaryStorage()) {
