@@ -1,5 +1,7 @@
 #include "GltfTranslator.hpp"
 
+#include <Engine.Common/String/Utf8String.hpp>
+
 #include "GltfAccessors.hpp"
 
 import Engine.Common;
@@ -24,17 +26,21 @@ namespace {
 
 	using DataPtr = uptr<cgltf_data, DataDeleter>;
 
+	Diagnostic located(engine::diag::DiagnosticBuilder diagnostic_, ref<const fs::Path> source_, String record_);
+
 	String str(ptr<const char> text_);
 
 	bool isDataUri(ptr<const char> uri_);
 
 	stdfs::path mainPath(ref<const SourceSet> set_);
 
+	Opt<stdfs::path> pathFromUtf8Bytes(ref<const String> bytes_);
+
 	String decodeUri(ptr<const char> uri_);
 
 	bool uriContained(ptr<const char> uri_);
 
-	stdfs::path resolve(ref<const SourceSet> set_, ptr<const char> uri_);
+	Opt<stdfs::path> resolve(ref<const SourceSet> set_, ptr<const char> uri_);
 
 	ptr<const Vector<_::byte>> findBytes(ref<const SourceSet> set_, ref<const stdfs::path> path_);
 
@@ -60,7 +66,12 @@ namespace {
 
 	Vector<u32> nodeOfMesh(ref<const cgltf_data> data_);
 
-	Vector<Material> buildMaterials(ref<const cgltf_data> data_, ref<Vector<Image>> images_, ref<engine::diag::DiagnosticSink> sink_, ref<const fs::Path> source_);
+	Vector<Material> buildMaterials(
+		ref<const cgltf_data> data_,
+		ref<Vector<Image>> images_,
+		ref<engine::diag::DiagnosticSink> sink_,
+		ref<const fs::Path> source_
+	);
 
 	Result<Stream, String> streamOf(ref<const cgltf_data> data_, ref<const BufferBytes> buffers_, ref<const cgltf_accessor> acc_, ref<AllocationBudget> budget_);
 
@@ -83,7 +94,15 @@ namespace {
 
 	Result<Vector<Animation>, String> buildAnimations(ref<const cgltf_data> data_, ref<const BufferBytes> buffers_, ref<AllocationBudget> budget_);
 
-	Result<Mesh, String> buildMesh(ref<const cgltf_data> data_, ref<const BufferBytes> buffers_, ref<const cgltf_mesh> src_, const cgltf_size index_, ref<AllocationBudget> budget_, ref<engine::diag::DiagnosticSink> sink_, ref<const fs::Path> source_);
+	Result<Mesh, String> buildMesh(
+		ref<const cgltf_data> data_,
+		ref<const BufferBytes> buffers_,
+		ref<const cgltf_mesh> src_,
+		const cgltf_size index_,
+		ref<AllocationBudget> budget_,
+		ref<engine::diag::DiagnosticSink> sink_,
+		ref<const fs::Path> source_
+	);
 
 	bool texCoordsFit(ref<const cgltf_primitive> prim_);
 }
@@ -126,7 +145,11 @@ Result<ScenePreview, Diagnostic> GltfTranslator::preview(ref<const SourceSet> so
 	return out;
 }
 
-Result<NeutralScene, Diagnostic> GltfTranslator::translate(ref<const SourceSet> source_, ref<const ImportSettings>, ref<engine::diag::DiagnosticSink> sink_) const {
+Result<NeutralScene, Diagnostic> GltfTranslator::translate(
+	ref<const SourceSet> source_,
+	ref<const ImportSettings>,
+	ref<engine::diag::DiagnosticSink> sink_
+) const {
 	auto opened = open(source_);
 	if (not opened) { return Unexpected<Diagnostic> { opened.error() }; }
 	auto& data = **opened;
@@ -166,8 +189,16 @@ Result<NeutralScene, Diagnostic> GltfTranslator::translate(ref<const SourceSet> 
 			buffers[i] = Bytes { owned.back() };
 		} else {
 			const auto path = resolve(source_, buffer.uri);
-			const auto* found = findBytes(source_, path);
-			if (found == nullptr) { return FAIL("source-missing", std::format("{} is not in the source set", path.generic_string())); }
+			if (not path.has_value()) { return FAIL("source-unreadable", "a buffer uri is not valid UTF-8"); }
+
+			const auto* found = findBytes(source_, *path);
+			if (found == nullptr) {
+				const auto shown = toUtf8(*path);
+				if (not shown.has_value()) { return FAIL("source-unreadable", "a buffer path is not valid UTF-8"); }
+
+				return FAIL("source-missing", std::format("{} is not in the source set", toByteString(*shown)));
+			}
+
 			buffers[i] = Bytes { *found };
 		}
 		if (buffers[i].size() < buffer.size) {
@@ -198,7 +229,11 @@ Result<NeutralScene, Diagnostic> GltfTranslator::translate(ref<const SourceSet> 
 			if (not budget.charge(base64Of(src.uri).size() / 4 * 3)) { return FAIL("part-invalid", "allocation budget exceeded"); }
 			if (not decodeDataUri(src.uri, image.embedded)) { return FAIL("part-invalid", "bad data uri in an image"); }
 		} else if (src.uri != nullptr) {
-			image.file = resolve(source_, src.uri).generic_string();
+			const auto resolved = resolve(source_, src.uri);
+			auto file = resolved.has_value() ? toUtf8(*resolved) : None;
+			if (not file.has_value()) { return FAIL("source-unreadable", "an image path is not valid UTF-8"); }
+
+			image.file = ::hg::move(file).value();
 		}
 	}
 
@@ -227,10 +262,13 @@ Result<NeutralScene, Diagnostic> GltfTranslator::translate(ref<const SourceSet> 
 /**/
 
 namespace {
-	/** The source path as UTF-8 text; the narrow conversion would throw on non-ASCII names. */
-	String sourceUrl(ref<const fs::Path> source_) {
-		const auto u8 = stdfs::path { source_.native() }.generic_u8string();
-		return String { reinterpret_cast<ptr<const char>>(u8.data()), u8.size() };
+	/** Attaches the source as location; the diagnostic stays unlocated when the source has no UTF-8 form. */
+	Diagnostic located(engine::diag::DiagnosticBuilder diagnostic_, ref<const fs::Path> source_, String record_) {
+		if (auto url = source_.toUtf8(); url.has_value()) {
+			return ::hg::move(diagnostic_).at(engine::diag::AssetPath { toByteString(*url), ::hg::move(record_) });
+		}
+
+		return ::hg::move(diagnostic_);
 	}
 
 	String str(ptr<const char> text_) {
@@ -243,6 +281,11 @@ namespace {
 
 	stdfs::path mainPath(ref<const SourceSet> set_) {
 		return stdfs::path { set_.main.native() };
+	}
+
+	Opt<stdfs::path> pathFromUtf8Bytes(ref<const String> bytes_) {
+		const auto text = fromByteString(bytes_);
+		return text.has_value() ? pathFromUtf8(*text) : None;
 	}
 
 	/** Percent-decodes in place, then cuts at the decoded length (`cgltf_decode_uri` leaves the tail behind). */
@@ -260,12 +303,22 @@ namespace {
 		if (copy.empty() or copy.find(':') != String::npos or copy.front() == '/') {
 			return false;
 		}
-		const auto normal = stdfs::path { copy }.lexically_normal();
+		const auto path = pathFromUtf8Bytes(copy);
+		if (not path.has_value()) {
+			return false;
+		}
+
+		const auto normal = path->lexically_normal();
 		return not normal.empty() and *normal.begin() != "..";
 	}
 
-	stdfs::path resolve(ref<const SourceSet> set_, ptr<const char> uri_) {
-		return (mainPath(set_).parent_path() / stdfs::path { decodeUri(uri_) }).lexically_normal();
+	Opt<stdfs::path> resolve(ref<const SourceSet> set_, ptr<const char> uri_) {
+		const auto path = pathFromUtf8Bytes(decodeUri(uri_));
+		if (not path.has_value()) {
+			return None;
+		}
+
+		return (mainPath(set_).parent_path() / *path).lexically_normal();
 	}
 
 	/** shortcut: linear scan with normalised comparison, index the set when sources grow large */
@@ -326,7 +379,10 @@ namespace {
 	Result<DataPtr, Diagnostic> open(ref<const SourceSet> set_) {
 		const auto* main = findBytes(set_, mainPath(set_));
 		if (main == nullptr) {
-			return FAIL("source-missing", std::format("{} is not in the source set", mainPath(set_).generic_string()));
+			const auto shown = set_.main.toUtf8();
+			if (not shown.has_value()) { return FAIL("source-unreadable", "the main source path is not valid UTF-8"); }
+
+			return FAIL("source-missing", std::format("{} is not in the source set", toByteString(*shown)));
 		}
 
 		auto options = cgltf_options {};
@@ -338,12 +394,20 @@ namespace {
 
 		for (cgltf_size i = 0; i < data->buffers_count; ++i) {
 			const auto* uri = data->buffers[i].uri;
+			if (uri != nullptr and not isDataUri(uri) and not pathFromUtf8Bytes(decodeUri(uri)).has_value()) {
+				return FAIL("source-unreadable", "a buffer uri is not valid UTF-8");
+			}
+
 			if (uri != nullptr and not isDataUri(uri) and not uriContained(uri)) {
 				return FAIL("uri-outside-source", std::format("buffer uri '{}' leaves the source folder", uri));
 			}
 		}
 		for (cgltf_size i = 0; i < data->images_count; ++i) {
 			const auto* uri = data->images[i].uri;
+			if (uri != nullptr and not isDataUri(uri) and not pathFromUtf8Bytes(decodeUri(uri)).has_value()) {
+				return FAIL("source-unreadable", "an image uri is not valid UTF-8");
+			}
+
 			if (uri != nullptr and not isDataUri(uri) and not uriContained(uri)) {
 				return FAIL("uri-outside-source", std::format("image uri '{}' leaves the source folder", uri));
 			}
@@ -374,11 +438,15 @@ namespace {
 		auto deps = Vector<fs::Path> {};
 		for (cgltf_size i = 0; i < data_.buffers_count; ++i) {
 			const auto* uri = data_.buffers[i].uri;
-			if (uri != nullptr and not isDataUri(uri)) { deps.push_back(fs::Path { resolve(set_, uri) }); }
+			if (const auto path = uri != nullptr and not isDataUri(uri) ? resolve(set_, uri) : None; path.has_value()) {
+				deps.emplace_back(*path);
+			}
 		}
 		for (cgltf_size i = 0; i < data_.images_count; ++i) {
 			const auto* uri = data_.images[i].uri;
-			if (uri != nullptr and not isDataUri(uri)) { deps.push_back(fs::Path { resolve(set_, uri) }); }
+			if (const auto path = uri != nullptr and not isDataUri(uri) ? resolve(set_, uri) : None; path.has_value()) {
+				deps.emplace_back(*path);
+			}
 		}
 		auto unique = Vector<fs::Path> {};
 		for (auto& dep : deps) {
@@ -487,7 +555,12 @@ namespace {
 		return of;
 	}
 
-	Vector<Material> buildMaterials(ref<const cgltf_data> data_, ref<Vector<Image>> images_, ref<engine::diag::DiagnosticSink> sink_, ref<const fs::Path> source_) {
+	Vector<Material> buildMaterials(
+		ref<const cgltf_data> data_,
+		ref<Vector<Image>> images_,
+		ref<engine::diag::DiagnosticSink> sink_,
+		ref<const fs::Path> source_
+	) {
 		auto out = Vector<Material> {};
 		out.reserve(data_.materials_count);
 		for (cgltf_size i = 0; i < data_.materials_count; ++i) {
@@ -505,12 +578,17 @@ namespace {
 				if (view_.texture == nullptr or view_.texture->image == nullptr) { return; }
 				// a negative texCoord (unreferenced materials escape texCoordsFit) drops the slot
 				if (view_.texcoord < 0) {
-					sink_.emit(
-						Diagnostic::warning(codes::imp("part-invalid"), std::format("material '{}': texture slot '{}' has a negative texCoord and was dropped", mat.name, name_))
-							.at(engine::diag::AssetPath { sourceUrl(source_), std::format("materials/{}", mat.name) })
-					);
+					sink_.emit(located(
+						Diagnostic::warning(
+							codes::imp("part-invalid"),
+							std::format("material '{}': texture slot '{}' has a negative texCoord and was dropped", mat.name, name_)
+						),
+						source_,
+						std::format("materials/{}", mat.name)
+					));
 					return;
 				}
+
 				auto slot = TextureSlot {};
 				slot.image = static_cast<u32>(view_.texture->image - data_.images);
 				slot.uvSet = static_cast<u32>(view_.texcoord);
@@ -712,8 +790,13 @@ namespace {
 	}
 
 	Result<Mesh, String> buildMesh(
-		ref<const cgltf_data> data_, ref<const BufferBytes> buffers_, ref<const cgltf_mesh> src_, const cgltf_size index_, ref<AllocationBudget> budget_,
-		ref<engine::diag::DiagnosticSink> sink_, ref<const fs::Path> source_
+		ref<const cgltf_data> data_,
+		ref<const BufferBytes> buffers_,
+		ref<const cgltf_mesh> src_,
+		const cgltf_size index_,
+		ref<AllocationBudget> budget_,
+		ref<engine::diag::DiagnosticSink> sink_,
+		ref<const fs::Path> source_
 	) {
 		auto mesh = Mesh {};
 		mesh.name = str(src_.name);
@@ -721,12 +804,17 @@ namespace {
 			const auto& prim = src_.primitives[p];
 			const auto* position = findAttribute(prim, cgltf_attribute_type_position, 0);
 			if (not isTriangles(prim) or position == nullptr) {
-				sink_.emit(
-					Diagnostic::warning(codes::imp("part-invalid"), std::format("mesh '{}': primitive {} is not triangles or has no POSITION and was skipped", mesh.name, p))
-						.at(engine::diag::AssetPath { sourceUrl(source_), std::format("meshes/{}/primitives/{}", mesh.name.empty() ? std::to_string(index_) : mesh.name, p) })
-				);
+				sink_.emit(located(
+					Diagnostic::warning(
+						codes::imp("part-invalid"),
+						std::format("mesh '{}': primitive {} is not triangles or has no POSITION and was skipped", mesh.name, p)
+					),
+					source_,
+					std::format("meshes/{}/primitives/{}", mesh.name.empty() ? std::to_string(index_) : mesh.name, p)
+				));
 				continue;
 			}
+
 			if (not texCoordsFit(prim)) { return Unexpected<String> { "material texCoord names a TEXCOORD set the primitive lacks" }; }
 
 			auto out = Mesh::Primitive {};

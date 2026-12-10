@@ -85,7 +85,7 @@ namespace {
 			if (not text.has_value()) {
 				// a later candidate may still yield text; the errors only matter if none does
 				auto diagnostic = ::hg::move(text).error();
-				diagnostic.addNote(std::format("while reading shader '{}'", name.generic_string()));
+				diagnostic.addNote(std::format("while reading shader '{}'", name_));
 				failures.emplace_back(::hg::move(diagnostic));
 				continue;
 			}

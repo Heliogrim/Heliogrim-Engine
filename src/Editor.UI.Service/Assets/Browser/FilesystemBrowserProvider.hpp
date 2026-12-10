@@ -20,8 +20,6 @@ namespace hg::editor::ui::service {
 		fs::Url _root;
 
 	private:
-		string normalizeFsPath(cref<std::filesystem::path> unnormalized_) const;
-
 		std::filesystem::path expandPath(mref<std::filesystem::path> normalized_) const;
 
 		bool retrieveFs(

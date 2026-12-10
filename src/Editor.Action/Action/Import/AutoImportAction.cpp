@@ -159,8 +159,12 @@ struct BundleFileType {
 /**/
 
 [[nodiscard]] static Opt<engine::res::FileTypeId> queryFileTypeId(_In_ cref<std::filesystem::path> path_) {
-	const auto extension = path_.extension().string();
-	auto registered = engine::res::FileTypeRegister::make().getByExt(extension);
+	const auto extension = toUtf8(path_.extension());
+	if (not extension.has_value()) {
+		return None;
+	}
+
+	auto registered = engine::res::FileTypeRegister::make().getByExt(toByteString(*extension));
 	return registered.valid() ? Some(std::move(registered)) : None;
 }
 
@@ -179,6 +183,11 @@ struct BundleFileType {
 
 	Vector<BundleFileType> types {};
 	for (const auto& directoryEntry : range) {
+
+		if (not toUtf8(directoryEntry.path()).has_value()) {
+			IM_CORE_WARN("Skipping a directory entry, as its path is not valid UTF-8.");
+			continue;
+		}
 
 		auto fileTypeId = queryFileTypeId(directoryEntry.path());
 		if (not fileTypeId) {
@@ -303,6 +312,18 @@ Opt<AutoImportInternalResult> autoImportFile(
 	cref<engine::storage::FileUrl> fileUrl_,
 	mref<engine::res::ImportDestination> importDestination_
 ) {
+
+	if (not toUtf8(std::filesystem::path { fileUrl_.path() }.extension()).has_value()) {
+		auto rejected = engine::diag::CollectingSink {};
+		rejected.emit(
+			engine::diag::Diagnostic::error(
+				engine::serialization::codes::ser("invalid-value"),
+				"Failed to auto import file, cause its extension is not valid UTF-8."
+			)
+		);
+		engine::diag::logDiagnostics(rejected.items());
+		return None;
+	}
 
 	auto fileTypeId = queryFileTypeId(fileUrl_.path());
 	if (not fileTypeId.has_value()) {
@@ -473,13 +494,17 @@ Result<Arci<engine::storage::system::PackageStorage>, engine::diag::Diagnostics>
 	};
 
 	const auto packageUtf8 = toUtf8(packageFileUrl);
-	const auto packageText = packageUtf8.has_value() ? toByteString(*packageUtf8) : String { "<path is not valid UTF-8>" };
+	if (not packageUtf8.has_value()) {
+		return reject("Failed to auto generate the package file, cause its path is not valid UTF-8.");
+	}
+
+	const auto packageText = toByteString(*packageUtf8);
 
 	if (std::filesystem::exists(packageFileUrl)) {
 		return reject(
 			std::format(
 				"Failed to auto generate the package file `{}`, cause the targeted package file does already exist.",
-				packageFileUrl.string()
+				packageText
 			)
 		);
 	}
@@ -517,7 +542,7 @@ Result<Arci<engine::storage::system::PackageStorage>, engine::diag::Diagnostics>
 
 	if (storageUnit == nullptr) {
 		return reject(
-			std::format("Failed to auto generate the package storage unit with backing file `{}`.", packageFileUrl.string())
+			std::format("Failed to auto generate the package storage unit with backing file `{}`.", packageText)
 		);
 	}
 
@@ -534,7 +559,7 @@ Result<Arci<engine::storage::system::PackageStorage>, engine::diag::Diagnostics>
 		cause.addNote(std::format("while requesting package '{}'", packageText));
 		sink_.emit(::hg::move(cause));
 		return reject(
-			std::format("Failed to request newly generate package based on file url storage `{}`.", packageFileUrl.string())
+			std::format("Failed to request newly generate package based on file url storage `{}`.", packageText)
 		);
 	}
 
@@ -588,7 +613,7 @@ Result<Arci<engine::storage::system::PackageStorage>, engine::diag::Diagnostics>
 			ioFailed = std::format(
 				"Failed to store serialized asset data of `{}` into auto generated package `{}`.",
 				encodeGuid4228(assets_[idx]->getAssetGuid()),
-				packageFileUrl.string()
+				packageText
 			);
 			break;
 		}
