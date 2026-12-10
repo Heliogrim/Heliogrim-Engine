@@ -9,6 +9,7 @@ import Engine.Audio;
 import Engine.Common;
 import Engine.Config;
 import Engine.Core;
+import Engine.Core.Schedule;
 import Engine.Event;
 import Engine.Graphics.Core;
 import Engine.Input;
@@ -62,6 +63,7 @@ namespace hg::engine {
 		uptr<Scheduler> _scheduler;
 		SerializationModule _serialization;
 		StorageModule _storage;
+		core::schedule::ObservabilityModule _observability;
 
 		/**/
 

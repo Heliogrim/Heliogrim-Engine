@@ -3,11 +3,14 @@
 #include <Engine.Scene.Schedule/ScenePipeline.hpp>
 
 import Engine.Core;
+import Engine.Observability;
 import Engine.Scene;
 
 using namespace hg::engine::scene::schedule;
 using namespace hg::engine::scheduler;
 using namespace hg;
+
+namespace obs = hg::engine::obs;
 
 SceneUpdateStage::SceneUpdateStage(
 	cref<StageIdentifier> identifier_,
@@ -28,6 +31,7 @@ void SceneUpdateStage::staticDispatch(cref<StaticStageDispatcher> dispatcher_) {
 		dispatcher_.enqueue(
 			task::make_repetitive_task(
 				[this, ctx = context]() {
+					const obs::CoarseSpan<"Loop.SceneUpdate"> span {};
 					if (const auto& universe = ctx->getCurrentUniverse()) {
 						universe->getScene()->update(_options.flags);
 					}

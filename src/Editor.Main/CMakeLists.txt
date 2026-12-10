@@ -32,6 +32,9 @@ make_app_project(
 		${PROJECT_NAME}::Engine.Graphics.Render.Passes
 		${PROJECT_NAME}::Engine.Graphics.RenderGraph
 		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Device
+		${PROJECT_NAME}::Engine.Core.Schedule
+		${PROJECT_NAME}::Engine.Logging
+		${PROJECT_NAME}::Engine.Diagnostics
 		${PROJECT_NAME}::Engine.Event
 		${PROJECT_NAME}::Heliogrim
 )

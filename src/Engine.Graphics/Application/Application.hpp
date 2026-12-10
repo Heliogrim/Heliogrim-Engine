@@ -45,6 +45,7 @@ namespace hg::engine::graphics {
 	private:
 		VkInstance _instance = nullptr;
 		bool _headless = false;
+		bool _debugUtils = false;
 
 	public:
 		/**
@@ -58,6 +59,9 @@ namespace hg::engine::graphics {
 		operator vk::Instance() const;
 
 		[[nodiscard]] bool headless() const noexcept;
+
+		/** Whether VK_EXT_debug_utils was enabled on the instance. */
+		[[nodiscard]] bool debugUtils() const noexcept;
 
 	private:
 		static Vector<const char*> _validation;

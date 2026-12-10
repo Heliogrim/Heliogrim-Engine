@@ -1,0 +1,18 @@
+module;
+export module Engine.Observability:Site;
+
+import std;
+import Engine.Common;
+
+export namespace hg::engine::obs {
+	struct SpanSite {
+		/* static storage, UTF-8, "Domain.Stage.Step" */
+		ptr<const char> name;
+	};
+
+	/**
+	 * Copies the name into the name arena once (cold path), interned by content.
+	 * When the arena is full, returns the shared `<unregistered>` site.
+	 */
+	[[nodiscard]] ref<const SpanSite> registerSite(const std::string_view name_);
+}

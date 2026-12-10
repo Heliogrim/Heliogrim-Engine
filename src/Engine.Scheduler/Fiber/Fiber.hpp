@@ -50,6 +50,9 @@ namespace hg::engine::scheduler::fiber {
 		/** Stamped by the worker right before each launch or resume. */
 		std::chrono::steady_clock::time_point sliceStart {};
 
+		/** Trace track id: a new id per created fiber; kept across pooled reuse; 0 = unstamped. */
+		u32 traceTrack = 0;
+
 	public:
 		#if defined(WIN32)
 		/**

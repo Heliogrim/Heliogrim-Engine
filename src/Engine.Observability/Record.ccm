@@ -1,0 +1,32 @@
+module;
+export module Engine.Observability:Record;
+
+import std;
+import Engine.Common;
+
+export namespace hg::engine::obs {
+	enum class RecordKind : u8 {
+		eBegin,
+		eEnd,
+		eSuspend,
+		eResume,
+		eCounter,
+		eFrame,
+		eInstant
+	};
+
+	/**
+	 * Fixed 32-byte trace record (spec 7); meaning of `id` and `payload` depends on `kind`.
+	 */
+	struct Record {
+		u64 time;
+		u64 id;
+		u64 payload;
+		u32 track;
+		RecordKind kind;
+		u8 reserved[3] {};
+	};
+
+	static_assert(sizeof(Record) == 32uz);
+	static_assert(std::is_trivially_copyable_v<Record>);
+}

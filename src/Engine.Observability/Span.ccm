@@ -1,0 +1,90 @@
+module;
+
+#include <Engine.Common/__macro.hpp>
+#include <Engine.Common/Meta/FixedString.hpp>
+
+export module Engine.Observability:Span;
+
+import std;
+import Engine.Common;
+
+import :Site;
+import :Tier;
+
+export namespace hg::engine::obs {
+	/**
+	 * Non-zero while a capture runs; spans only begin when it is.
+	 */
+	extern std::atomic<u32> captureEpoch;
+
+	[[gnu::noinline]] u64 traceBegin(ref<const SpanSite> site_) noexcept;
+
+	[[gnu::noinline]] void traceEnd(const u64 spanId_) noexcept;
+}
+
+namespace hg::engine::obs {
+	template <FixedString Name>
+	class [[maybe_unused]] ActiveSpan {
+	public:
+		constexpr static SpanSite site { Name.value };
+
+	public:
+		FORCE_INLINE ActiveSpan() noexcept requires (Name.value[0] != '\0') :
+			ActiveSpan(site) {}
+
+		FORCE_INLINE explicit ActiveSpan(ref<const SpanSite> site_) noexcept {
+			if (captureEpoch.load(std::memory_order_relaxed) != 0) [[unlikely]] {
+				_token = traceBegin(site_);
+			}
+		}
+
+		ActiveSpan(const ActiveSpan&) = delete;
+		ActiveSpan(ActiveSpan&&) = delete;
+
+		FORCE_INLINE ~ActiveSpan() noexcept {
+			if (_token != 0) [[unlikely]] {
+				traceEnd(_token);
+			}
+		}
+
+	private:
+		u64 _token = 0;
+	};
+
+	template <FixedString Name>
+	class [[maybe_unused]] EmptySpan {
+	public:
+		constexpr static SpanSite site { Name.value };
+
+		EmptySpan() noexcept requires (Name.value[0] != '\0') = default;
+
+		explicit EmptySpan(ref<const SpanSite>) noexcept {}
+
+		EmptySpan(const EmptySpan&) = delete;
+		EmptySpan(EmptySpan&&) = delete;
+	};
+}
+
+export namespace hg::engine::obs {
+	/* Compiled in every tier. */
+	template <FixedString Name = FixedString { "" }>
+	class [[maybe_unused]] CoarseSpan final :
+		public ActiveSpan<Name> {
+	private:
+		using Base = ActiveSpan<Name>;
+
+	public:
+		using Base::Base;
+	};
+
+	/* Full tier only; an empty type with trivial ctor and dtor otherwise. */
+	template <FixedString Name = FixedString { "" }>
+	class [[maybe_unused]] DetailSpan final :
+		public std::conditional_t<traceTier == TraceTier::eFull, ActiveSpan<Name>, EmptySpan<Name>> {
+	private:
+		using Base = std::conditional_t<traceTier == TraceTier::eFull, ActiveSpan<Name>, EmptySpan<Name>>;
+
+	public:
+		using Base::Base;
+	};
+}

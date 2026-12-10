@@ -1,0 +1,108 @@
+module;
+export module Engine.Observability:TraceReader;
+
+import std;
+import Engine.Common;
+import Engine.Diagnostics;
+
+import :Clock;
+import :Counter;
+
+export namespace hg::engine::obs {
+	inline constexpr u32 noParent = ~0u;
+
+	struct SpanEvent {
+		u64 id;
+		u32 track;
+		std::string_view name;
+		/* Nanoseconds since capture start. */
+		u64 beginNs;
+		u64 endNs;
+		/* Wall time minus the suspended intervals of the track inside the span. */
+		u64 activeNs;
+		/* Index into `spans()`, `noParent` for a root. */
+		u32 parentIndex;
+		/* No End record: the span was open at stop (or the file was cut). `endNs` is the stop time. */
+		bool openAtStop;
+	};
+
+	struct CounterSample {
+		u64 timeNs;
+		std::string_view name;
+		/* From the metric list in the file, not from the record. */
+		Metric::ValueKind kind;
+		/* Raw value bits as `Metric::read` produced them. */
+		u64 bits;
+	};
+
+	/* A park of one track (Suspend until Resume); an open park ends at the stop time. */
+	struct SuspendEvent {
+		u32 track;
+		u64 beginNs;
+		u64 endNs;
+	};
+
+	/**
+	 * Reads the whole file, up to the last whole chunk, and merges the rings by time. Unmatched records at the
+	 * capture edges (End without Begin, Resume without Suspend, Begin without End) are accepted.
+	 */
+	class TraceReader {
+	private:
+		struct CounterInfo {
+			String name;
+			Metric::ValueKind kind;
+		};
+
+	public:
+		/* Names are string_views into the reader's own maps, so copies would dangle. */
+		TraceReader(const TraceReader&) = delete;
+		TraceReader(TraceReader&&) noexcept = default;
+
+	private:
+		TraceReader() = default;
+
+	public:
+		TraceReader& operator=(const TraceReader&) = delete;
+		TraceReader& operator=(TraceReader&&) noexcept = default;
+
+	private:
+		ClockInfo _clock {};
+		u64 _dropped = 0uLL;
+		u64 _ringless = 0uLL;
+		/* Stay std::unordered_map (not DenseMap): handed-out string_views rely on node stability. */
+		std::unordered_map<u64, String> _siteNames;
+		std::unordered_map<u32, String> _trackNames;
+		std::unordered_map<u64, CounterInfo> _counterInfos;
+		Vector<SpanEvent> _spans;
+		Vector<u64> _frames;
+		Vector<u64> _frameMarks;
+		Vector<SuspendEvent> _suspends;
+		Vector<CounterSample> _counters;
+
+	public:
+		[[nodiscard]] std::span<const SpanEvent> spans() const noexcept;
+
+		/* Distance between consecutive frame markers. */
+		[[nodiscard]] std::span<const u64> frameTimesNs() const noexcept;
+
+		/* Time of each frame marker. */
+		[[nodiscard]] std::span<const u64> frameMarksNs() const noexcept;
+
+		[[nodiscard]] std::span<const SuspendEvent> suspends() const noexcept;
+
+		[[nodiscard]] std::span<const CounterSample> counters() const noexcept;
+
+		/* Records lost to ring overrun (Dropped chunks). */
+		[[nodiscard]] u64 dropped() const noexcept;
+
+		/* Threads that had no ring (`ringlessThreads()` at stop); 0 without an End chunk. */
+		[[nodiscard]] u64 ringlessThreads() const noexcept;
+
+		[[nodiscard]] ClockInfo clock() const noexcept;
+
+		[[nodiscard]] std::string_view trackName(const u32 track_) const noexcept;
+
+	public:
+		[[nodiscard]] static Result<TraceReader, diag::Diagnostic> open(ref<const std::filesystem::path> file_);
+	};
+}

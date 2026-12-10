@@ -9,6 +9,7 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Accel.Effect;
 import Engine.Common;
+import Engine.Observability;
 #endif
 
 namespace hg::engine::render::graph {
@@ -65,6 +66,7 @@ namespace hg::engine::render::graph {
 		Vector<accel::FixedState> _passStates;
 		Vector<diag::Diagnostic> _warnings;
 		Vector<Vector<AttachmentOps>> _attachments;
+		Vector<ptr<const obs::SpanSite>> _passSites;
 
 	public:
 		[[nodiscard]] ref<const GraphKey> key() const noexcept;
@@ -90,5 +92,8 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] ref<const Vector<Vector<AttachmentOps>>> attachments() const noexcept;
 
 		[[nodiscard]] ref<const Vector<DeclaredHostTask>> hostTasks() const noexcept;
+
+		/** Per position in `passes()`: label site registered once at compile. */
+		[[nodiscard]] ref<const Vector<ptr<const obs::SpanSite>>> passSites() const noexcept;
 	};
 }

@@ -1,0 +1,139 @@
+module;
+export module Engine.Observability:Counter;
+
+import std;
+import Engine.Common;
+
+export namespace hg::engine::obs {
+	/**
+	 * Node of the intrusive metric list, shared by counters and gauges. Objects must have static storage duration:
+	 * the list keeps their address for the rest of the process.
+	 *
+	 * Registration is lazy, on the first `add` or `set` (a constant-initialised object cannot link itself in a
+	 * constructor, which keeps `constinit` and static-init order out of the picture; the list head is constant-initialised).
+	 * It is a lock-free push (release CAS), nodes are never removed, so a walk concurrent with registration, including
+	 * one from `markFrame` during a capture, sees either the old or the new list, never a torn one. A metric registered
+	 * mid-walk is simply sampled from the next frame on.
+	 */
+	class Metric {
+	public:
+		enum class ValueKind : u8 {
+			eUnsigned,
+			eSigned,
+			eFloat
+		};
+
+		using Read = u64 (*)(ref<const Metric>) noexcept;
+
+	public:
+		constexpr Metric(ptr<const char> name_, const ValueKind kind_, const Read read_) noexcept :
+			name(name_),
+			kind(kind_),
+			read(read_) {}
+
+		Metric(const Metric&) = delete;
+
+	public:
+		Metric& operator=(const Metric&) = delete;
+
+	public:
+		ptr<const char> name;
+		ValueKind kind;
+		Read read;
+
+		std::atomic<bool> registered { false };
+		std::atomic<ptr<const Metric>> next { nullptr };
+
+	public:
+
+		/** Stable identity used as `Record::id` of `eCounter` records. */
+		[[nodiscard]] u64 id() const noexcept {
+			return std::bit_cast<u64>(this);
+		}
+	};
+
+	/** First registered metric (newest first); follow `Metric::next`. */
+	[[nodiscard]] ptr<const Metric> firstMetric() noexcept;
+
+	/** Cold path of `add`/`set`; idempotent and safe to race. */
+	void registerMetric(ref<Metric> metric_) noexcept;
+}
+
+namespace hg::engine::obs {
+	template <typename T>
+	concept MetricValue = (std::integral<T> && not std::same_as<T, bool>) || std::floating_point<T>;
+
+	template <MetricValue T>
+	class MetricCell : public Metric {
+	protected:
+		constexpr explicit MetricCell(ptr<const char> name_) noexcept :
+			Metric(
+				name_,
+				std::floating_point<T> ? ValueKind::eFloat : std::signed_integral<T> ? ValueKind::eSigned : ValueKind::eUnsigned,
+				&MetricCell::sample
+			) {}
+
+	private:
+		std::atomic<T> _value { T {} };
+
+	protected:
+		void touch() noexcept {
+			if (not registered.load(std::memory_order_relaxed)) [[unlikely]] {
+				registerMetric(*this);
+			}
+		}
+
+		[[nodiscard]] ref<std::atomic<T>> cell() noexcept {
+			return _value;
+		}
+
+	public:
+		[[nodiscard]] T value() const noexcept {
+			return _value.load(std::memory_order_relaxed);
+		}
+
+	private:
+		static u64 sample(ref<const Metric> self_) noexcept {
+			const auto value = static_cast<const MetricCell&>(self_)._value.load(std::memory_order_relaxed);
+			if constexpr (std::floating_point<T>) {
+				return std::bit_cast<u64>(static_cast<double>(value));
+			} else {
+				return static_cast<u64>(value);
+			}
+		}
+	};
+}
+
+export namespace hg::engine::obs {
+	/**
+	 * Monotonic sum. `add` is one relaxed `fetch_add` plus one relaxed flag load; always on in every tier.
+	 */
+	template <typename T>
+	class Counter final :
+		public MetricCell<T> {
+	public:
+		constexpr explicit Counter(ptr<const char> name_) noexcept :
+			MetricCell<T>(name_) {}
+
+		void add(const T delta_) noexcept {
+			this->cell().fetch_add(delta_, std::memory_order_relaxed);
+			this->touch();
+		}
+	};
+
+	/**
+	 * Last-value metric. `set` is one relaxed store plus one relaxed flag load; always on in every tier.
+	 */
+	template <typename T>
+	class Gauge final :
+		public MetricCell<T> {
+	public:
+		constexpr explicit Gauge(ptr<const char> name_) noexcept :
+			MetricCell<T>(name_) {}
+
+		void set(const T value_) noexcept {
+			this->cell().store(value_, std::memory_order_relaxed);
+			this->touch();
+		}
+	};
+}

@@ -718,6 +718,36 @@ namespace RenderGraph {
 		EXPECT_EQ(compiled.warnings()[0].code()->key, "invalid-resource-size");
 	}
 
+	TEST(CompileFront, CompiledGraphHasOneSitePerPassNamedAfterIt) {
+		auto registry = BlockRegistry {};
+		ASSERT_TRUE(
+			registry.add(make_uptr<FnBlock>("sky", [](ref<BlockBuilder> builder_) {
+				builder_.provides(feature("sky"));
+				const auto color = builder_.resource("sceneColor", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+				builder_.pass<NoBody>("sky").before(slot("lighting")).writes(color, Access::eColorWrite);
+			})).has_value()
+		);
+		ASSERT_TRUE(
+			registry.add(make_uptr<FnBlock>("depth", [](ref<BlockBuilder> builder_) {
+				builder_.provides(feature("depth"));
+				const auto color = builder_.resource("sceneColor", makeImage(), Lifetime::eTransient, Unwritten::eClear);
+				builder_.pass<NoBody>("depth").in(slot("depth")).writes(color, Access::eColorWrite);
+			})).has_value()
+		);
+		const auto shape = Shape { "forward", { slot("depth"), slot("lighting") } };
+		auto graph = expand(shape, registry, FeatureSet { feature("sky"), feature("depth") });
+		ASSERT_TRUE(graph.has_value());
+		ASSERT_EQ(graph->declaration.passes.size(), 2uLL);
+
+		const auto compiled = CompiledGraph {
+			GraphKey {}, std::move(graph).value(), { PassHandle { 1u }, PassHandle { 0u } }, Lifetimes {}, FrameBarriers {}, {}, {}
+		};
+
+		ASSERT_EQ(compiled.passSites().size(), 2uz);
+		EXPECT_EQ(std::string_view { compiled.passSites()[0]->name }, "sky");
+		EXPECT_EQ(std::string_view { compiled.passSites()[1]->name }, "depth");
+	}
+
 	TEST(CompileFront, TwoBlockWriteChain) {
 		auto registry = BlockRegistry {};
 		ASSERT_TRUE(
