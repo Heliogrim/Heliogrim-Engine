@@ -86,6 +86,11 @@ namespace hg::engine::graphics {
 		 */
 		[[nodiscard]] vk::PhysicalDevice vkPhysicalDevice() const noexcept;
 
+		/**
+		 * Largest size a single vk::Buffer may have (Vulkan 1.3 maxBufferSize), read once during setup.
+		 */
+		[[nodiscard]] u64 maxBufferSize() const noexcept;
+
 	private:
 		uptr<memory::GlobalPooledAllocator> _alloc;
 
@@ -158,6 +163,7 @@ namespace hg::engine::graphics {
 
 		VkDevice _device = nullptr;
 		VkPhysicalDevice _physicalDevice = nullptr;
+		u64 _maxBufferSize = 0uLL;
 
 		/**
 		 * Gets queue family index

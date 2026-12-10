@@ -192,6 +192,12 @@ void Device::setup() {
 		}
 	}
 
+	{
+		auto chain = vk::StructureChain<vk::PhysicalDeviceProperties2, vk::PhysicalDeviceVulkan13Properties> {};
+		vk::PhysicalDevice { _physicalDevice }.getProperties2(&chain.get<vk::PhysicalDeviceProperties2>());
+		_maxBufferSize = chain.get<vk::PhysicalDeviceVulkan13Properties>().maxBufferSize;
+	}
+
 	constexpr float defaultQueuePriority = 0.0F;
 	std::vector<vk::DeviceQueueCreateInfo> dqcis {};
 
@@ -484,6 +490,10 @@ vk::Device Device::vkDevice() const noexcept {
 
 vk::PhysicalDevice Device::vkPhysicalDevice() const noexcept {
 	return _physicalDevice;
+}
+
+u64 Device::maxBufferSize() const noexcept {
+	return _maxBufferSize;
 }
 
 nmpt<memory::GlobalPooledAllocator> Device::allocator() const noexcept {

@@ -44,9 +44,11 @@ namespace hg::engine::graphics {
 
 			/**/
 
+			const auto reservedSize = (std::min)(reserved_, _device->maxBufferSize());
+
 			vk::BufferCreateInfo bci {
 				vk::BufferCreateFlagBits::eSparseBinding | vk::BufferCreateFlagBits::eSparseResidency | _vkBufferCreate,
-				reserved_,
+				reservedSize,
 				_vkBufferUsage,
 				vk::SharingMode::eExclusive,
 				0uL,
@@ -64,7 +66,7 @@ namespace hg::engine::graphics {
 			};
 
 			auto memory = make_uptr<VirtualMemory>(_allocator, layout, req.size);
-			auto buffer = make_uptr<SparseBuffer>(std::move(memory), reserved_, vkBuffer, bci.usage);
+			auto buffer = make_uptr<SparseBuffer>(std::move(memory), reservedSize, vkBuffer, bci.usage);
 
 			buffer->updateBindingData();
 			buffer->enqueueBindingSync(_device->graphicsQueue());
@@ -237,10 +239,12 @@ namespace hg::engine::graphics {
 
 			/**/
 
+			if (requestSize_ > _buffer->size() - _monotonicOffset) {
+				return nullptr;
+			}
+
 			_monotonicOffset += requestSize_;
 			const auto range = std::pair(_monotonicOffset - requestSize_, _monotonicOffset);
-
-			assert(_buffer->memorySize() > _monotonicOffset);
 			guard.unlock();
 
 			/**/
@@ -269,6 +273,12 @@ namespace hg::engine::graphics {
 			/**/
 
 			return _buffer->makeView(range.first, requestSize_);
+		}
+
+		/** Bytes left behind the monotonic offset; released ranges are not counted. */
+		[[nodiscard]] u64 tailSpace() const {
+			concurrent::SpinLock guard { _lock };
+			return _buffer->size() - _monotonicOffset;
 		}
 
 		/** Test hook: ranges currently returned and not yet reused. */
