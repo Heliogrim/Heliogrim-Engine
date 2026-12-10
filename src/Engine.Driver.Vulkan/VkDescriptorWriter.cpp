@@ -48,32 +48,41 @@ void VkDescriptorWriter::flush(ref<const ::vk::Device> device_) {
 	}
 
 	// Contiguous storage: Vulkan reads the writes as one array, and infos are filled before any write points into them.
-	auto images = Vector<::vk::DescriptorImageInfo> {};
-	auto buffers = Vector<::vk::DescriptorBufferInfo> {};
 	for (const auto& entry : _entries) {
 		if (entry.isBuffer) {
-			buffers.emplace_back(entry.buffer, entry.offset, entry.range);
+			_buffers.emplace_back(entry.buffer, entry.offset, entry.range);
 
 		} else {
-			images.emplace_back(entry.sampler, entry.view, entry.layout);
+			_images.emplace_back(entry.sampler, entry.view, entry.layout);
 		}
 	}
 
-	auto writes = Vector<::vk::WriteDescriptorSet> {};
 	auto imageIdx = 0uz;
 	auto bufferIdx = 0uz;
 	for (const auto& entry : _entries) {
 		auto write = ::vk::WriteDescriptorSet { entry.set, entry.binding, 0uL, 1uL, entry.type };
 		if (entry.isBuffer) {
-			write.pBufferInfo = &buffers[bufferIdx++];
+			write.pBufferInfo = &_buffers[bufferIdx++];
 
 		} else {
-			write.pImageInfo = &images[imageIdx++];
+			write.pImageInfo = &_images[imageIdx++];
 		}
 
-		writes.push_back(write);
+		_writes.push_back(write);
 	}
 
-	device_.updateDescriptorSets(static_cast<u32>(writes.size()), writes.data(), 0uL, nullptr);
+	device_.updateDescriptorSets(static_cast<u32>(_writes.size()), _writes.data(), 0uL, nullptr);
+
+	discard();
+}
+
+void VkDescriptorWriter::discard() noexcept {
 	_entries.clear();
+	_images.clear();
+	_buffers.clear();
+	_writes.clear();
+}
+
+size_t VkDescriptorWriter::capacityFingerprint() const noexcept {
+	return _entries.capacity() + _images.capacity() + _buffers.capacity() + _writes.capacity();
 }

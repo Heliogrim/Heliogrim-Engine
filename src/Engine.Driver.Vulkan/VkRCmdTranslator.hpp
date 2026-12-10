@@ -22,6 +22,7 @@ import std;
 
 namespace hg::driver::vk {
     struct VkTarget;
+    class VkDescriptorWriter;
 
     struct VkBufferRange {
         VkBuffer buffer;
@@ -207,6 +208,8 @@ namespace hg::driver::vk {
         ref<engine::graphics::Device> device;
         /** Optional, for diagnostics only; non-owning. */
         StringView passName {};
+        /** Null means a local writer, for callers outside the executor. */
+        ptr<VkDescriptorWriter> writer = nullptr;
 
         VkTarget(
             ref<engine::accel::AccelCommandBuffer> cmd_,

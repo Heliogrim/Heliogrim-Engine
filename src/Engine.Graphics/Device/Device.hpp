@@ -91,6 +91,9 @@ namespace hg::engine::graphics {
 		 */
 		[[nodiscard]] u64 maxBufferSize() const noexcept;
 
+		/** Cached once at setup. */
+		[[nodiscard]] ref<const vk::PhysicalDeviceLimits> limits() const noexcept;
+
 	private:
 		uptr<memory::GlobalPooledAllocator> _alloc;
 
@@ -164,6 +167,8 @@ namespace hg::engine::graphics {
 		VkDevice _device = nullptr;
 		VkPhysicalDevice _physicalDevice = nullptr;
 		u64 _maxBufferSize = 0uLL;
+		/* heap-held: Device.hpp only sees forward declarations of vk:: structs */
+		uptr<vk::PhysicalDeviceLimits> _limits;
 
 		/**
 		 * Gets queue family index
