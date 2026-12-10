@@ -1,0 +1,24 @@
+module;
+export module Engine.Memory.Gate:Counts;
+
+import Engine.Common;
+
+export namespace hg::engine::memory::gate {
+	struct Counts {
+		u64 watchedAllocs;
+		u64 watchedBytes;
+		u64 totalAllocs;
+	};
+
+	/** Process-wide counts since the last reset. */
+	[[nodiscard]] Counts global() noexcept;
+
+	/** Counts of allocations made by the calling thread. */
+	[[nodiscard]] Counts thisThread() noexcept;
+
+	/** Zeroes the process-wide counts and the calling thread's; other threads keep theirs, so compare deltas of `thisThread` there. */
+	void resetCounts() noexcept;
+
+	/** Records one allocation; the hook calls this, relaxed atomics only, never allocates. */
+	void record(const u64 bytes_, const bool watched_) noexcept;
+}

@@ -44,6 +44,10 @@ macro(get_dist_base_path out)
 	else ()
 		set(${out} "${PROJECT_SOURCE_DIR}/dist")
 	endif ()
+	# The gate tree must not clobber the RelWithDebInfo outputs of other trees
+	if (HELIOGRIM_ALLOC_GATE AND "${${out}}" STREQUAL "${PROJECT_SOURCE_DIR}/dist")
+		set(${out} "${PROJECT_SOURCE_DIR}/dist-allocgate")
+	endif ()
 endmacro()
 
 macro(get_shared_dist_path out)

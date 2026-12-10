@@ -41,6 +41,7 @@
 /cmake-build-*/
 [Bb]uild/
 [Dd]ist/
+/dist-allocgate/
 
 # Don't fetch assets
 [Aa]ssets/

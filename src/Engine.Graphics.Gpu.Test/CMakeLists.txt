@@ -1,5 +1,11 @@
 
 # Setup
+# The counting operator-new hook exists only in the gate tree
+set(__gate_libs)
+if (HELIOGRIM_ALLOC_GATE)
+	set(__gate_libs ${PROJECT_NAME}::Engine.Memory.Gate)
+endif ()
+
 # Headless GPU function harness; excluded from AllTests as it needs a device
 make_test_project(
 		TEST_NAME Engine.Graphics.Gpu.Test
@@ -30,6 +36,7 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Graphics.Render.Passes
 		${PROJECT_NAME}::Engine.Logging
 		${PROJECT_NAME}::Engine.Memory
+		${__gate_libs}
 		${PROJECT_NAME}::Engine.Scheduler
 		${PROJECT_NAME}::External-c4core
 		${PROJECT_NAME}::External-ryml

@@ -131,6 +131,14 @@ set(DEFAULT_COMPILE_DEFINITIONS
 		SYSTEM_${SYSTEM_NAME_UPPER}
 )
 
+option(HELIOGRIM_ALLOC_GATE "Counting operator new for the allocation gate; never shipped" OFF)
+if (HELIOGRIM_ALLOC_GATE)
+	if (NOT "${CMAKE_BUILD_TYPE}" STREQUAL "RelWithDebInfo")
+		message(FATAL_ERROR "HELIOGRIM_ALLOC_GATE requires CMAKE_BUILD_TYPE=RelWithDebInfo (iterator debugging off, matches the vendor binaries).")
+	endif ()
+	list(APPEND DEFAULT_COMPILE_DEFINITIONS HG_ALLOC_GATE)
+endif ()
+
 if (${CMAKE_BUILD_TYPE} MATCHES "Debug")
 	set(DEFAULT_COMPILE_DEFINITIONS ${DEFAULT_COMPILE_DEFINITIONS}
 			_DEBUG # Custom Debug Preprocessor Flag
