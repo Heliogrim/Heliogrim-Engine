@@ -53,7 +53,8 @@ void ForwardMaterialPass::record(ref<PassContext> context_) {
 	};
 
 	// Pipelines first: a material not ready this frame draws nothing; without any ready one the pass only clears its targets.
-	auto batches = Vector<std::pair<EffectRef, nmpt<const accel::AccelerationPipeline>>> {};
+	// shortcut: more than 16 distinct materials in one pass spills to the heap, retain per-slot storage when scenes need it
+	auto batches = InlineAutoArray<std::pair<EffectRef, nmpt<const accel::AccelerationPipeline>>, 16uL> {};
 	for (const auto& draw : _inputs->draws) {
 		if (draw.material == nullptr || std::ranges::contains(batches, draw.material, &decltype(batches)::value_type::first)) { continue; }
 
