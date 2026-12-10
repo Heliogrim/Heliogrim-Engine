@@ -9,5 +9,5 @@ export namespace hg::engine::memory {
 		eRender
 	};
 
-	constexpr inline auto tagCount = 2uz;
+	inline constexpr auto tagCount = 2uz;
 }
