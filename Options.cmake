@@ -11,6 +11,7 @@ make_option(VAR "HELIOGRIM_FULL_STATIC_LINKING" NAME "FULL_STATIC_LINKING" CALLB
 # ------------------------------
 
 make_option(VAR "HELIOGRIM_DEBUG_EXT" NAME "DEBUG_EXT" DEFAULT OFF)
+make_option(VAR "HELIOGRIM_ALLOC_GATE" NAME "Counting operator new for the allocation gate; never shipped" DEFAULT OFF)
 
 # ------------------------------
 
