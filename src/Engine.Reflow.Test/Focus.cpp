@@ -2,6 +2,8 @@
 
 /**/
 
+#include <Engine.Reflow/Widget/NullWidget.hpp>
+
 #include "RouterFixture.hpp"
 
 import Engine.Common;
@@ -314,5 +316,18 @@ namespace ReflowModule {
 
 		inner->setContent(nullptr);
 		EXPECT_EQ(nearestScope(leaf), nullptr);
+	}
+
+	TEST_F(RouterFixture, ClearingMountedSingleChildStoresNullWidget) {
+		auto leaf = focusableLeaf("leaf", &log);
+		auto scope = mountPanel(*this, leaf);
+
+		scope->setContent(nullptr);
+
+		ASSERT_EQ(scope->children()->size(), 1uz);
+		EXPECT_EQ(scope->children()->front(), NullWidget::instance());
+		// Cascades over the cleared slot; a raw nullptr there used to be dereferenced.
+		scope->setParent(nullptr);
+		tick(window);
 	}
 }
