@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Memory/RenderMemory.hpp"
 #include "RenderCommandAllocatorBase.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -19,6 +20,9 @@ namespace hg::engine::render::cmd {
     protected:
         RenderCommandAllocator() noexcept;
 
+        explicit RenderCommandAllocator(ref<render::RecordingBump> bump_) noexcept;
+
+    protected:
         RenderCommandAllocator(mref<this_type> other_) noexcept;
 
     public:
@@ -31,12 +35,13 @@ namespace hg::engine::render::cmd {
 
     protected:
         InlineAutoArray<uptr<memory_type>> _memory;
+        ptr<render::RecordingBump> _bump = nullptr;
 
     public:
         void release();
 
     public:
-        [[nodiscard]] void* allocateUnique(const size_type size_) override;
+        [[nodiscard]] void* allocateUnique(const size_type size_) final;
 
         [[nodiscard]] bool deallocateUnique(mref<void*> memory_) override;
     };

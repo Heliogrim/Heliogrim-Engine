@@ -82,6 +82,8 @@ namespace hg::engine::render::graph {
 		sptr<graphics::Device> _device;
 		ref<engine::Scheduler> _scheduler;
 		ref<CommandPools> _pools;
+		/* before `_slots`: per-slot frame arenas outlive the slot state */
+		render::RenderAllocator _memory;
 		ptr<PersistentStore> _store;
 		uptr<render::cmd::RenderCommandTranslator> _translator;
 
