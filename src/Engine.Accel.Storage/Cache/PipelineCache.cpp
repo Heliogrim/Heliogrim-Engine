@@ -45,7 +45,11 @@ struct PipelineCache::Entry {
 };
 
 size_t PipelineCache::PreKeyHash::operator()(ref<const PreKey> key_) const noexcept {
-	size_t seed = std::hash<const void*> {}(key_.effect.get());
+	return (*this)(PreKeyView { key_.effect.get(), key_.state, key_.kind });
+}
+
+size_t PipelineCache::PreKeyHash::operator()(ref<const PreKeyView> key_) const noexcept {
+	size_t seed = std::hash<const void*> {}(key_.effect);
 	hash::hashCombine(seed, hashOf(key_.state));
 	hash::hashCombine(seed, static_cast<size_t>(key_.kind));
 	return seed;
@@ -83,8 +87,8 @@ PipelineCache::~PipelineCache() {
 PipelineCache::Handle PipelineCache::request(ref<const PassPipelineDesc> desc_, const Urgency urgency_) {
 
 	// Features reach the pipeline only through the shader key (toggles and outputs), so they are not keyed twice.
-	// shortcut: copies and hashes the request before the hit test and takes the spin lock per hop, intern the pre key when request cost shows in frame profiles
-	const auto pre = PreKey { .effect = desc_.effect, .state = desc_.state, .kind = desc_.kind };
+	// shortcut: hashes the request before the hit test and takes the spin lock per hop, intern the pre key when request cost shows in frame profiles
+	const auto pre = PreKeyView { desc_.effect.get(), desc_.state, desc_.kind };
 	auto result = Handle {};
 	auto deferred = ptr<Entry> { nullptr };
 	auto workGraph = bool { false };
@@ -102,7 +106,7 @@ PipelineCache::Handle PipelineCache::request(ref<const PassPipelineDesc> desc_, 
 			}
 
 			index = byKey->second;
-			_preIndex.insert_or_assign(pre, index);
+			_preIndex.insert_or_assign(PreKey { desc_.effect, desc_.state, desc_.kind }, index);
 
 		} else {
 			return false;
@@ -123,7 +127,7 @@ PipelineCache::Handle PipelineCache::request(ref<const PassPipelineDesc> desc_, 
 		entry->fallback = (desc_.fallback.has_value() && desc_.fallback->index < _entries.size()) ? desc_.fallback : None;
 		entry->urgency = urgency_;
 		entry->state.store(initial_, std::memory_order::relaxed);
-		_preIndex.insert_or_assign(pre, entry->index);
+		_preIndex.insert_or_assign(PreKey { desc_.effect, desc_.state, desc_.kind }, entry->index);
 		_entries.push_back(std::move(entry));
 		return *_entries.back();
 	};
@@ -219,7 +223,7 @@ PipelineCache::Handle PipelineCache::request(ref<const PassPipelineDesc> desc_, 
 
 		} else if (aliased != _index.end()) {
 			const auto target = aliased->second;
-			_preIndex.insert_or_assign(pre, target);
+			_preIndex.insert_or_assign(PreKey { desc_.effect, desc_.state, desc_.kind }, target);
 			_index.insert_or_assign(std::move(key), target);
 			result = Handle { target };
 
