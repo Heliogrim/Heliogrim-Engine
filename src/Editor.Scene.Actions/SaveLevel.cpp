@@ -16,25 +16,13 @@ using namespace hg;
 
 /**/
 
-static Arci<engine::assets::LevelAsset> save_level_in_asset(_In_ ref<const engine::core::Level> level_);
+static Result<Arci<engine::assets::LevelAsset>, std::runtime_error> save_level_in_asset(_In_ ref<const engine::core::Level> level_);
 
 /**/
 
 SaveLevel::SaveLevel(mref<Arci<engine::core::Level>> level_) :
-	DelegateAction(
-		[this] {
-			if (this->_level == nullptr)
-				return;
-
-			if (not engine::core::checkSaveAllowed(*_level).has_value()) {
-				IM_CORE_ERRORF("Refused to save level: it carries data this build did not understand.");
-				return;
-			}
-
-			_levelAsset = save_level_in_asset(*_level);
-		},
-		[] { ::hg::todo_panic(); }
-	),
+	// The delegates are unused: apply() is overridden to report errors.
+	DelegateAction([] {}, [] { ::hg::todo_panic(); }),
 	_level(::hg::move(level_)),
 	_levelAsset() {}
 
@@ -51,7 +39,38 @@ void SaveLevel::claims(ref<Vector<ActionClaim>> out_) const {
 
 /**/
 
-static Arci<engine::assets::LevelAsset> save_level_in_asset(_In_ ref<const engine::core::Level> level_) {
+Result<void, std::runtime_error> SaveLevel::apply() {
+	setRunning();
+	auto result = [this]() -> Result<void, std::runtime_error> {
+		if (_level == nullptr) {
+			return Unexpected { std::runtime_error { "Cannot save: no level given." } };
+		}
+
+		if (not engine::core::checkSaveAllowed(*_level).has_value()) {
+			return Unexpected {
+				std::runtime_error { std::format("Refused to save level {}: it carries data this build did not understand.", encodeGuid4228(_level->assetGuid())) }
+			};
+		}
+
+		auto saved = save_level_in_asset(*_level);
+		if (not saved.has_value()) {
+			return Unexpected { ::hg::move(saved.error()) };
+		}
+
+		_levelAsset = ::hg::move(saved).value();
+		return Expected<void> {};
+	}();
+	setFinished();
+	return result;
+}
+
+Result<void, std::runtime_error> SaveLevel::revoke() {
+	return Expected<void> {};
+}
+
+/**/
+
+static Result<Arci<engine::assets::LevelAsset>, std::runtime_error> save_level_in_asset(_In_ ref<const engine::core::Level> level_) {
 
 	auto engine = engine::Engine::getEngine();
 	auto assets = ::hg::engine::Assets::get();
@@ -62,21 +81,24 @@ static Arci<engine::assets::LevelAsset> save_level_in_asset(_In_ ref<const engin
 
 	auto asset = assets->getRegistry()->findAssetByGuid(level_.assetGuid());
 	if (asset == None || not IsType<engine::assets::LevelAsset>(**asset)) {
-		IM_CORE_ERRORF("Failed to save level: no level asset is registered for it.");
-		return nullptr;
+		auto message = std::format("Failed to save level: no level asset is registered for level {}.", encodeGuid4228(level_.assetGuid()));
+		IM_CORE_ERRORF("{}", message);
+		return Unexpected { std::runtime_error { ::hg::move(message) } };
 	}
 
 	auto levelAsset = ::hg::move(asset).value().into<engine::assets::LevelAsset>();
 	const auto& dataUrl = levelAsset->getLevelData();
 	if (not dataUrl.is<engine::storage::ArchiveUrl>()) {
-		IM_CORE_ERRORF("Failed to save level `{}`: it has no level data archive.", levelAsset->getAssetName());
-		return nullptr;
+		auto message = std::format("Failed to save level `{}`: it has no level data archive.", levelAsset->getAssetName());
+		IM_CORE_ERRORF("{}", message);
+		return Unexpected { std::runtime_error { ::hg::move(message) } };
 	}
 
 	auto dataArchive = ssys->findArchive(clone(dataUrl.as<engine::storage::ArchiveUrl>()));
 	if (dataArchive == None) {
-		IM_CORE_ERRORF("Failed to save level `{}`: its level data archive is missing.", levelAsset->getAssetName());
-		return nullptr;
+		auto message = std::format("Failed to save level `{}`: its level data archive is missing.", levelAsset->getAssetName());
+		IM_CORE_ERRORF("{}", message);
+		return Unexpected { std::runtime_error { ::hg::move(message) } };
 	}
 
 	auto saved = ssys->mutate(
@@ -88,12 +110,13 @@ static Arci<engine::assets::LevelAsset> save_level_in_asset(_In_ ref<const engin
 		}
 	);
 	if (not saved.has_value()) {
-		IM_CORE_ERRORF(
+		auto message = std::format(
 			"Failed to save `{}`: {}.",
 			levelAsset->getAssetName(),
 			engine::storage::package::describeMutationFailure(saved.error())
 		);
-		return nullptr;
+		IM_CORE_ERRORF("{}", message);
+		return Unexpected { std::runtime_error { ::hg::move(message) } };
 	}
 
 	/**/
@@ -114,12 +137,13 @@ static Arci<engine::assets::LevelAsset> save_level_in_asset(_In_ ref<const engin
 		}
 	);
 	if (not saved.has_value()) {
-		IM_CORE_ERRORF(
+		auto message = std::format(
 			"Failed to save `{}`: {}.",
 			levelAsset->getAssetName(),
 			engine::storage::package::describeMutationFailure(saved.error())
 		);
-		return nullptr;
+		IM_CORE_ERRORF("{}", message);
+		return Unexpected { std::runtime_error { ::hg::move(message) } };
 	}
 
 	return levelAsset;

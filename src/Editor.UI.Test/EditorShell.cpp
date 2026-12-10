@@ -4,13 +4,17 @@
 
 #include <Engine.Common/__macro.hpp>
 #include "TestWindowManager.hpp"
+#include "../Engine.Scheduler.Test/TestSchedulerEngine.hpp"
 
+import Editor.Action;
+import Editor.UI.Service;
 import Editor.UI.View;
 import Editor.UI;
 import Engine.Common;
 import Engine.Input;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
+import Engine.Scheduler;
 import std;
 
 using namespace hg;
@@ -758,5 +762,61 @@ namespace EditorShellModule {
 
 		shell->unmount();
 		EXPECT_EQ(window->children()->back(), NullWidget::instance());
+	}
+
+	TEST_F(EditorShell, BoundKeyReachesBindingAfterMount) {
+		auto runtime = make_uptr<hg::test::TestSchedulerEngine>(2u);
+		runtime->preInit();
+		runtime->init();
+		runtime->postInit();
+		runtime->start();
+
+		auto list = editor::ui::service::InputBindingList {};
+		list.addBinding(
+			editor::ui::service::InputBinding {
+				.label = "Save",
+				.binding = { 0x00C0u, 's' },
+				.condition = {},
+				.invoke = [] { return Arci<editor::DelegateAction>::create([] {}, [] {}).into<editor::Action>(); }
+			}
+		);
+
+		auto done = std::make_shared<std::atomic_bool>(false);
+		auto label = std::make_shared<String>();
+		auto provider = make_sptr<InputBindingProvider>(
+			Opt<ref<const editor::ui::service::InputBindingList>> { list },
+			std::function<void(mref<engine::diag::Diagnostic>)> {},
+			[done, label](const StringView label_, bool, StringView) {
+				*label = String { label_ };
+				*done = true;
+			}
+		);
+		shell->setRootWrap(
+			[provider](mref<sptr<Widget>> content_) -> sptr<Widget> {
+				provider->setContent(std::move(content_));
+				return provider;
+			}
+		);
+		start("a");
+		shell->openPanel("test.doc", "d");
+		settle();
+		// openPanel focuses the new tab; the key is routed to the focused panel.
+		const auto focused = shell->area("main").focusedPanel();
+		ASSERT_TRUE(focused.has_value());
+		EXPECT_TRUE(*focused == pid("test.doc", "d"));
+
+		router().route(window, engine::input::event::KeyboardEvent { 's', true, 0x00C0u });
+
+		const auto until = std::chrono::steady_clock::now() + 5s;
+		while (not done->load() && std::chrono::steady_clock::now() < until) {
+			std::this_thread::sleep_for(1ms);
+		}
+		EXPECT_TRUE(done->load());
+		EXPECT_EQ(*label, "Save");
+
+		shell->unmount();
+		runtime->stop();
+		runtime->shutdown();
+		runtime->exit();
 	}
 }
