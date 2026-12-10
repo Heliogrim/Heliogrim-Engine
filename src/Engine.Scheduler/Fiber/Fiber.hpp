@@ -3,6 +3,7 @@
 #include <Engine.Common/Sal.hpp>
 
 #include "Cancellation.hpp"
+#include "Watch.hpp"
 #include "../Lane.hpp"
 #include "../Task/Task.hpp"
 #include "../Waitable/ParkQueue.hpp"
@@ -49,6 +50,11 @@ namespace hg::engine::scheduler::fiber {
 
 		/** Stamped by the worker right before each launch or resume. */
 		std::chrono::steady_clock::time_point sliceStart {};
+
+#if not defined(NDEBUG) || defined(HG_ALLOC_GATE)
+		/** Open watched scopes (WatchScope) of the task on this fiber; lives here so a resume on another worker keeps it. */
+		u32 watchDepth = 0uL;
+#endif
 
 	public:
 		#if defined(WIN32)
