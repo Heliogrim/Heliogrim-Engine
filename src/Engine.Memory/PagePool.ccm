@@ -15,10 +15,29 @@ export namespace hg::engine::memory {
 
 	static_assert(sizeof(PageHeader) == 16uz);
 
+	struct RetentionSettings {
+		u32 grace = 3uL;
+		float decay = 0.25F;
+		u32 smoothingShift = 3uL;
+	};
+
 	class PagePool {
 	public:
 		constexpr static u64 pageSize = 65536uLL;
 		constexpr static u64 payload = pageSize - sizeof(PageHeader);
+
+	public:
+		explicit PagePool(const Tag tag_, ref<const RetentionSettings> settings_ = RetentionSettings {});
+
+		PagePool(ref<const PagePool>) = delete;
+
+		PagePool(mref<PagePool>) = delete;
+
+		ref<PagePool> operator=(ref<const PagePool>) = delete;
+
+		ref<PagePool> operator=(mref<PagePool>) = delete;
+
+		~PagePool();
 
 	private:
 		Tag _tag;
@@ -27,18 +46,11 @@ export namespace hg::engine::memory {
 		u64 _heldPages = 0uLL;
 		u64 _freePages = 0uLL;
 
-	public:
-		explicit PagePool(const Tag tag_);
-
-		PagePool(cref<PagePool>) = delete;
-
-		PagePool(mref<PagePool>) = delete;
-
-		ref<PagePool> operator=(cref<PagePool>) = delete;
-
-		ref<PagePool> operator=(mref<PagePool>) = delete;
-
-		~PagePool();
+		RetentionSettings _settings;
+		s64 _baselineQ8 = 0LL;
+		u64 _cyclePeak = 0uLL;
+		u32 _graceLeft = 0uL;
+		bool _burst = false;
 
 	public:
 		[[nodiscard]] ptr<PageHeader> acquire();
@@ -54,5 +66,15 @@ export namespace hg::engine::memory {
 		[[nodiscard]] u64 outstandingPages() const noexcept;
 
 		[[nodiscard]] Tag tag() const noexcept;
+
+		void endCycle() noexcept;
+
+		void expectBurst() noexcept;
+
+		void settled() noexcept;
+
+		void trimToBaseline() noexcept;
+
+		[[nodiscard]] u64 baselinePages() const noexcept;
 	};
 }
