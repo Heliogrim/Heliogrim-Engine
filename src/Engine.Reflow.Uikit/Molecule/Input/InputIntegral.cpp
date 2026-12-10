@@ -1,7 +1,9 @@
 #include "InputIntegral.hpp"
+
 #include "../../Atom/Paint.hpp"
 
 import Engine.Common;
+import Engine.Input;
 import Engine.Reflow;
 
 using namespace hg::engine::reflow::uikit;
@@ -158,6 +160,11 @@ EventReply InputIntegral::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 	const auto key = static_cast<char>(event_._key);
 
 	if (not state().isFocus()) {
+		return EventResponse::eUnhandled;
+	}
+
+	// F6 belongs to the dock area's panel cycling.
+	if (event_._key == input::key::f6) {
 		return EventResponse::eUnhandled;
 	}
 

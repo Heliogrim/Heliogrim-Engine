@@ -1,0 +1,375 @@
+#include "DockArea.hpp"
+
+import Engine.Reflow;
+import Engine.Input;
+import std;
+
+using namespace hg::engine::reflow::uikit;
+using namespace hg::engine::reflow;
+using namespace hg;
+
+DockArea::DockArea(
+	ref<EventRouter> router_,
+	wptr<Window> window_,
+	std::function<sptr<Widget>(ref<const PanelId>)> makeContent_,
+	std::function<String(ref<const PanelId>)> title_
+) :
+	CompoundWidget(ReflowClassList {}, nullptr),
+	_router(router_),
+	_window(::hg::move(window_)),
+	_makeContent(::hg::move(makeContent_)),
+	_title(::hg::move(title_)),
+	_tree() {}
+
+DockArea::~DockArea() {
+	releaseAll();
+}
+
+string DockArea::getTag() const noexcept {
+	return std::format(R"(DockArea <{:#x}>)", reinterpret_cast<u64>(this));
+}
+
+void DockArea::detachContent(ref<const sptr<Widget>> content_) {
+	if (const auto scope = std::dynamic_pointer_cast<FocusScope>(content_->parent()); scope != nullptr) {
+		scope->setContent(nullptr);
+	} else {
+		content_->setParent(nullptr);
+	}
+}
+
+sptr<Widget> DockArea::contentFor(ref<const PanelId> panel_) {
+	if (const auto existing = content(panel_); existing != nullptr) {
+		return existing;
+	}
+	auto made = _makeContent(panel_);
+	if (made == nullptr) {
+		::hg::panic("DockArea: makeContent returned no widget.");
+	}
+	_contents.emplace_back(panel_, made);
+	return made;
+}
+
+void DockArea::releaseContent(ref<const PanelId> panel_) {
+	const auto it = ::hg::FindIf(_contents, [&](const auto& entry_) { return entry_.first == panel_; });
+	if (it == _contents.end()) {
+		return;
+	}
+	auto entry = ::hg::move(*it);
+	_contents.erase(it);
+	detachContent(entry.second);
+	if (onContentReleased) {
+		onContentReleased(entry.first, ::hg::move(entry.second));
+	}
+}
+
+void DockArea::releaseAll() {
+	// All detach before any hook runs or any content is made again.
+	for (const auto& entry : _contents) {
+		detachContent(entry.second);
+	}
+	auto contents = ::hg::move(_contents);
+	_contents.clear();
+	for (auto& entry : contents) {
+		if (onContentReleased) {
+			onContentReleased(entry.first, ::hg::move(entry.second));
+		}
+	}
+}
+
+void DockArea::rebuild() {
+	// Must be read while the old stacks are still alive.
+	const auto focused = focusedPanel();
+	for (const auto& entry : _contents) {
+		detachContent(entry.second);
+	}
+	_stacks.clear();
+	replaceSingleChild(*this, _children, nullptr);
+
+	const wptr<DockArea> self = std::static_pointer_cast<DockArea>(shared_from_this());
+	auto root = build(_tree.root(), self);
+	replaceSingleChild(*this, _children, root);
+
+	// A focus target inside the dropped tree is orphaned; refocus the same panel when it is still its stack's active tab, else the active tab of the first stack.
+	if (const auto window = _window.lock(); window != nullptr) {
+		const auto target = window->getFocusTarget();
+		if ((target == nullptr && focused.has_value()) || (target != nullptr && target->root() != window)) {
+			// A panel which is no longer its stack's active tab stays hidden; do not switch tabs behind the tree's back.
+			const auto stackOfFocused = focused.has_value() ? _tree.stackOf(*focused) : None;
+			if (stackOfFocused.has_value()) {
+				const auto& data = std::get<DockStack>(*_tree.node(*stackOfFocused));
+				if (data.active < data.panels.size() && data.panels[data.active] == *focused && _tree.collapsed(*focused) == EdgeStrip::eNone) {
+					focusPanel(*focused);
+					return;
+				}
+			}
+			for (const auto stackId : _tree.stacks()) {
+				const auto& data = std::get<DockStack>(*_tree.node(stackId));
+				if (data.active < data.panels.size() && _tree.collapsed(data.panels[data.active]) == EdgeStrip::eNone) {
+					focusPanel(data.panels[data.active]);
+					return;
+				}
+			}
+		}
+	}
+}
+
+sptr<Widget> DockArea::build(const u64 node_, ref<const wptr<DockArea>> self_) {
+	const auto* node = _tree.node(node_);
+	if (node == nullptr) {
+		::hg::panic("DockArea: dock tree references a missing node.");
+	}
+
+	if (const auto* stackNode = std::get_if<DockStack>(node)) {
+		auto stack = make_sptr<TabStack>(_router);
+		for (const auto& panel : stackNode->panels) {
+			auto content = contentFor(panel);
+			if (_tree.collapsed(panel) == EdgeStrip::eNone) {
+				stack->addTab(panel, _title(panel), ::hg::move(content), None);
+			}
+		}
+		if (stackNode->active < stackNode->panels.size() && _tree.collapsed(stackNode->panels[stackNode->active]) == EdgeStrip::eNone) {
+			stack->activate(stackNode->panels[stackNode->active]);
+		}
+
+		stack->onCloseRequested = [self = self_](ref<const PanelId> panel_) {
+			if (const auto area = self.lock()) {
+				area->requestClose(PanelId { panel_ });
+			}
+		};
+		stack->onActivated = [self = self_, stackId = node_](ref<const PanelId> panel_) {
+			const auto area = self.lock();
+			if (area == nullptr) {
+				return;
+			}
+			const auto* current = area->_tree.node(stackId);
+			const auto* data = current != nullptr ? std::get_if<DockStack>(current) : nullptr;
+			if (data != nullptr && data->active < data->panels.size() && data->panels[data->active] == panel_) {
+				return;
+			}
+			area->_tree.activate(panel_);
+			area->changed();
+		};
+
+		_stacks.emplace_back(node_, stack);
+		return stack;
+	}
+
+	const auto splitNode = std::get<DockSplit>(*node);
+	auto split = make_sptr<Split>(splitNode.axis);
+	for (size_t idx = 0uz; idx < splitNode.children.size(); ++idx) {
+		split->addChild(build(splitNode.children[idx], self_), splitNode.fractions[idx]);
+	}
+	split->onResized = [self = self_, splitId = node_](std::span<const float> fractions_) {
+		if (const auto area = self.lock()) {
+			area->_tree.setFractions(splitId, fractions_);
+			area->changed();
+		}
+	};
+	return split;
+}
+
+sptr<TabStack> DockArea::stackWidget(const u64 stack_) const {
+	const auto it = std::ranges::find_if(_stacks, [&](const auto& entry_) { return entry_.first == stack_; });
+	return it != _stacks.end() ? it->second : nullptr;
+}
+
+void DockArea::focusPanel(ref<const PanelId> panel_) {
+	const auto stackId = _tree.stackOf(panel_);
+	const auto window = _window.lock();
+	const auto stack = stackId.has_value() ? stackWidget(*stackId) : nullptr;
+	if (stack == nullptr || window == nullptr) {
+		return;
+	}
+
+	stack->activate(panel_);
+	const auto scope = stack->scopeOf(panel_);
+	if (scope == nullptr) {
+		return;
+	}
+	auto target = scope->remembered();
+	if (target == nullptr) {
+		const auto inner = content(panel_);
+		target = (inner != nullptr && inner->isFocusable()) ? inner : sptr<Widget> { scope };
+	}
+	_router.focus(window, target);
+}
+
+void DockArea::requestClose(ref<const PanelId> panel_) {
+	// The caller may hand a reference into a widget which is about to be released.
+	const auto panel = panel_;
+	if (onCloseRequested) {
+		onCloseRequested(panel);
+	} else {
+		close(panel);
+	}
+}
+
+void DockArea::changed() {
+	if (onChanged) {
+		onChanged();
+	}
+}
+
+void DockArea::setTree(mref<DockTree> tree_) {
+	releaseAll();
+	_tree = ::hg::move(tree_);
+	rebuild();
+}
+
+ref<const DockTree> DockArea::tree() const {
+	return _tree;
+}
+
+void DockArea::open(mref<PanelId> panel_, const Opt<u64> stack_) {
+	const auto panel = ::hg::move(panel_);
+	if (_tree.stackOf(panel).has_value()) {
+		focusPanel(panel);
+		return;
+	}
+
+	const auto stacks = _tree.stacks();
+	const auto target = stack_.value_or(stacks.front());
+	const auto* data = std::get_if<DockStack>(_tree.node(target));
+	if (data == nullptr) {
+		::hg::panic("DockArea::open: target is not a stack.");
+	}
+	const auto at = data->panels.empty() ? 0u : data->active + 1u;
+
+	auto copy = panel;
+	_tree.insertIntoStack(target, ::hg::move(copy), SomeVal(at));
+	if (const auto stack = stackWidget(target); stack != nullptr) {
+		stack->addTab(panel, _title(panel), contentFor(panel), SomeVal(at));
+	} else {
+		rebuild();
+	}
+	focusPanel(panel);
+	changed();
+}
+
+void DockArea::close(ref<const PanelId> panel_) {
+	const auto panel = panel_;
+	const auto stackId = _tree.stackOf(panel);
+	if (not stackId.has_value()) {
+		return;
+	}
+
+	const auto focused = focusedPanel();
+	const auto wasFocused = focused.has_value() && *focused == panel;
+	const auto* data = std::get_if<DockStack>(_tree.node(*stackId));
+	const auto incremental = data != nullptr && data->panels.size() > 1uz;
+
+	const auto next = _tree.remove(panel);
+	if (incremental) {
+		if (const auto stack = stackWidget(*stackId)) {
+			stack->removeTab(panel);
+		}
+		releaseContent(panel);
+	} else {
+		releaseContent(panel);
+		rebuild();
+	}
+
+	if (wasFocused && next.has_value()) {
+		focusPanel(*next);
+	}
+	changed();
+}
+
+u64 DockArea::move(ref<const PanelId> panel_, const u64 targetStack_, const DockSide side_) {
+	const auto panel = panel_;
+	const auto focused = focusedPanel();
+	const auto wasFocused = focused.has_value() && *focused == panel;
+
+	const auto result = _tree.move(panel, targetStack_, side_);
+	rebuild();
+	if (wasFocused) {
+		focusPanel(panel);
+	}
+	changed();
+	return result;
+}
+
+void DockArea::setCollapsed(ref<const PanelId> panel_, const EdgeStrip strip_) {
+	const auto panel = panel_;
+	_tree.setCollapsed(panel, strip_);
+	rebuild();
+	if (strip_ == EdgeStrip::eNone) {
+		focusPanel(panel);
+	}
+	changed();
+}
+
+sptr<Widget> DockArea::content(ref<const PanelId> panel_) const {
+	const auto it = ::hg::FindIf(_contents, [&](const auto& entry_) { return entry_.first == panel_; });
+	return it != _contents.end() ? it->second : nullptr;
+}
+
+void DockArea::focusNextPanel(const bool backwards_) {
+	Vector<PanelId> active {};
+	for (const auto& [id, stack] : _stacks) {
+		if (const auto tab = stack->activeTab(); tab.has_value()) {
+			active.push_back(*tab);
+		}
+	}
+	if (active.empty()) {
+		return;
+	}
+
+	const auto current = focusedPanel();
+	auto index = std::numeric_limits<size_t>::max();
+	if (current.has_value()) {
+		if (const auto it = std::ranges::find(active, *current); it != active.end()) {
+			index = static_cast<size_t>(it - active.begin());
+		}
+	}
+
+	const auto count = active.size();
+	size_t next;
+	if (index == std::numeric_limits<size_t>::max()) {
+		next = backwards_ ? count - 1uz : 0uz;
+	} else {
+		next = backwards_ ? (index + count - 1uz) % count : (index + 1uz) % count;
+	}
+	focusPanel(active[next]);
+}
+
+Opt<PanelId> DockArea::focusedPanel() const {
+	const auto window = _window.lock();
+	if (window == nullptr) {
+		return None;
+	}
+
+	for (auto widget = window->getFocusTarget(); widget != nullptr; widget = widget->parent()) {
+		const auto scope = std::dynamic_pointer_cast<FocusScope>(widget);
+		if (scope == nullptr || scope->kind() != FocusScopeKind::ePanel) {
+			continue;
+		}
+		for (const auto& [id, stack] : _stacks) {
+			const auto* data = std::get_if<DockStack>(_tree.node(id));
+			if (data == nullptr) {
+				continue;
+			}
+			for (const auto& panel : data->panels) {
+				if (stack->scopeOf(panel) == scope) {
+					return panel;
+				}
+			}
+		}
+	}
+	return None;
+}
+
+EventReply DockArea::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
+	if (event_._key == input::key::f6) {
+		focusNextPanel((event_._modifier & input::mod::shift) != 0u);
+		return EventReply::consumed();
+	}
+	if (input::key::lowerKey(event_._key) == input::key::w && (event_._modifier & input::mod::ctrl) != 0u &&
+		(event_._modifier & ~input::mod::ctrl) == 0u) {
+		if (const auto focused = focusedPanel(); focused.has_value()) {
+			requestClose(*focused);
+			return EventReply::consumed();
+		}
+	}
+	return CompoundWidget::invokeOnKeyDown(event_);
+}

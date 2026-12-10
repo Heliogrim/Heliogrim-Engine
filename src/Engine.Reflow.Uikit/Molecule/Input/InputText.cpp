@@ -1,7 +1,9 @@
 #include "InputText.hpp"
+
 #include "../../Atom/Paint.hpp"
 
 import Engine.Common;
+import Engine.Input;
 import Engine.Reflow;
 
 using namespace hg::engine::reflow::uikit;
@@ -97,6 +99,11 @@ EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 		return EventResponse::eUnhandled;
 	}
 
+	// F6 belongs to the dock area's panel cycling.
+	if (event_._key == input::key::f6) {
+		return EventResponse::eUnhandled;
+	}
+
 	// Tab belongs to focus navigation, Escape commits and still reaches the enclosing widgets.
 	if (key == '\t') {
 		return EventResponse::eUnhandled;
@@ -137,6 +144,7 @@ EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 		}
 
 		_stringified = _stringified.substr(0, _stringified.size() - 1);
+
 	} else if (key < 0x20 || key > 0x7E) {
 		return EventResponse::eConsumed;
 
