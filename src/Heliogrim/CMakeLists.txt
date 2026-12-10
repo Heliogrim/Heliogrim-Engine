@@ -65,6 +65,7 @@ make_library_project(
 		${PROJECT_NAME}::Engine.IO.Dispatcher
 		${PROJECT_NAME}::Engine.Level
 		${PROJECT_NAME}::Engine.Logging
+		${PROJECT_NAME}::Engine.Memory
 		${PROJECT_NAME}::Engine.Network
 		${PROJECT_NAME}::Engine.Pedantic
 		${PROJECT_NAME}::Engine.Pedantic.Resource
