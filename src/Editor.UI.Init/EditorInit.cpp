@@ -7,6 +7,7 @@ import Editor.UI.Theme;
 import Editor.UI.View;
 import Editor.UI;
 import Engine.ACS;
+import Engine.Common;
 import Engine.Config;
 import Engine.Core.Schedule;
 import Engine.Core;
@@ -25,6 +26,8 @@ using namespace hg;
 /**/
 
 static void initDefaultUi(ref<editor::EditorUI> editorUi_, ref<const sptr<Window>> window_);
+
+static void destroyShellWindow(mref<sptr<Window>> window_, mref<sptr<uikit::DockArea>> area_);
 
 /**/
 
@@ -140,6 +143,22 @@ static void initDefaultUi(ref<editor::EditorUI> editorUi_, ref<const sptr<Window
 		}
 	);
 
+	// Secondary windows of torn-out panels; the shell hands both over unhooked and never destroys them itself.
+	// No `.open` (and so no tear-out) until the engine draws and routes input per window (W43.15): the shell
+	// keeps a single window and folds stored secondary windows into main.
+	editorUi_._shell->setWindowFactory(
+		ShellWindowFactory {
+			.close = [](mref<sptr<Window>> window_, mref<sptr<uikit::DockArea>> area_) {
+				// Close runs from an input handler: the destroy parks its fiber, so it goes to the Teardown stage.
+				engine::scheduler::execOnStage(
+					[w = ::hg::move(window_), a = ::hg::move(area_)]() mutable { destroyShellWindow(::hg::move(w), ::hg::move(a)); },
+					engine::core::schedule::CorePipeline::Teardown
+				);
+			},
+			.closeNow = [](mref<sptr<Window>> window_) { destroyShellWindow(::hg::move(window_), nullptr); }
+		}
+	);
+
 	editorUi_._shell->mount(window_);
 	editorUi_._notificationHost = uikit::NotificationHost::mount(
 		*WindowManager::get(),
@@ -162,4 +181,48 @@ Opt<std::filesystem::path> hg::editor::ui::readProjectBasePath(ref<const engine:
 	auto path = engine::fs::Path::fromUtf8(text->value());
 	if (not path.has_value()) { return {}; }
 	return std::filesystem::path { static_cast<const std::filesystem::path&>(path.value()) };
+}
+
+/**/
+
+static void destroyShellWindow(mref<sptr<Window>> window_, mref<sptr<uikit::DockArea>> area_) {
+	area_.reset();
+
+	// Destroying a window parks its fiber, so no lock may be held across it: entries queue under a spin lock and the first
+	// caller drains them FIFO outside the lock. Every caller returns only once its own window is destroyed (signal waited outside the lock).
+	struct Entry {
+		sptr<Window> window;
+		engine::scheduler::Signal* done;
+	};
+	static concurrent::SpinMutex mtx {};
+	static Vector<Entry> pending {};
+	static bool draining = false;
+
+	auto done = engine::scheduler::Signal {};
+	bool drainer = false;
+	{
+		auto lock = concurrent::SpinLock { mtx };
+		pending.push_back(Entry { ::hg::move(window_), &done });
+		if (not draining) {
+			draining = true;
+			drainer = true;
+		}
+	}
+
+	while (drainer) {
+		auto next = Entry {};
+		{
+			auto lock = concurrent::SpinLock { mtx };
+			if (pending.empty()) {
+				draining = false;
+				break;
+			}
+			next = ::hg::move(pending.front());
+			pending.erase(pending.begin());
+		}
+		if (const auto& wm = WindowManager::get()) { wm->destroyWindow(::hg::move(next.window)); }
+		next.done->set();
+	}
+
+	done.wait();
 }

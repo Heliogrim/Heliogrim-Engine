@@ -2,8 +2,8 @@
 
 import std;
 
-using namespace hg;
 using namespace hg::editor::ui;
+using namespace hg;
 
 void PanelRegistry::add(mref<PanelKind> kind_) {
 	::hg::assertd(not find(kind_.id).has_value());
@@ -20,5 +20,11 @@ Vector<nmpt<const PanelKind>> PanelRegistry::toolPanels() const {
 	for (const auto& kind : _kinds) {
 		if (kind->tool) { tools.emplace_back(nmpt<const PanelKind> { kind.get() }); }
 	}
+
 	return tools;
+}
+
+bool PanelRegistry::canTearOut(const StringView id_) const {
+	const auto kind = find(id_);
+	return kind.has_value() && not kind->rendersScene;
 }
