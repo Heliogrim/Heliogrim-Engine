@@ -12,6 +12,7 @@
 #include <Engine.Common/String/Utf8String.hpp>
 
 import Engine.Accel.Compile;
+import Engine.Common;
 import Engine.Filesystem;
 import Engine.Logging;
 import std;
@@ -24,7 +25,6 @@ namespace {
 
 	[[nodiscard]] Opt<std::filesystem::path> fileOf(const StringView name_);
 	[[nodiscard]] bool readAll(ref<const std::filesystem::path> path_, const u64 cap_, ref<Vector<u8>> out_) noexcept;
-	[[nodiscard]] bool writeAtomic(ref<const std::filesystem::path> path_, const std::span<const u8> bytes_) noexcept;
 }
 
 std::filesystem::path accel::defaultPipelineCacheDir() {
@@ -170,42 +170,6 @@ namespace {
 			return true;
 		} catch (...) {
 			out_.clear();
-			return false;
-		}
-	}
-
-	/** `<name>.tmp` then rename over the target; the old file survives any failure. */
-	[[nodiscard]] bool writeAtomic(ref<const std::filesystem::path> path_, const std::span<const u8> bytes_) noexcept {
-		try {
-			auto tmp = path_;
-#ifdef _WIN32
-			// per-process name, so concurrent writers never share a temp file
-			// shortcut: no fsync before rename and stale <name>.<pid>.tmp files are never swept, add both when torn caches are seen (load already rejects torn files)
-			tmp += "." + std::to_string(::GetCurrentProcessId()) + ".tmp";
-#else
-			tmp += ".tmp";
-#endif
-			{
-				auto out = std::ofstream { tmp, std::ios::binary | std::ios::trunc };
-				out.write(reinterpret_cast<ptr<const char>>(bytes_.data()), static_cast<std::streamsize>(bytes_.size()));
-				out.flush();
-				out.close();
-				if (not out) {
-					auto removeEc = std::error_code {};
-					std::filesystem::remove(tmp, removeEc);
-					return false;
-				}
-			}
-
-			auto ec = std::error_code {};
-			std::filesystem::rename(tmp, path_, ec);
-			if (ec) {
-				std::filesystem::remove(tmp, ec);
-				return false;
-			}
-
-			return true;
-		} catch (...) {
 			return false;
 		}
 	}
