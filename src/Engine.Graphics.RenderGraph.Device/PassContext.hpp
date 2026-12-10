@@ -25,11 +25,13 @@ namespace hg::engine::render::graph {
 			ref<const accel::FixedState> fixed_,
 			const u32 maxViews_,
 			const u64 frame_,
-			ValidFn valid_ = {},
+			ptr<const ValidFn> valid_ = nullptr,
 			EffectRef effect_ = {},
-			Specialisation specialisation_ = {},
-			RequestFn request_ = {},
-			ptr<const Vector<AttachmentOps>> attachments_ = nullptr
+			ptr<const Specialisation> specialisation_ = nullptr,
+			ptr<const RequestFn> request_ = nullptr,
+			ptr<const Vector<AttachmentOps>> attachments_ = nullptr,
+			/* retained request storage, so `pipelineFor` copies into capacity instead of allocating; null allocates per call */
+			ptr<PassPipelineDesc> scratch_ = nullptr
 		) noexcept;
 
 	private:
@@ -39,14 +41,21 @@ namespace hg::engine::render::graph {
 		ref<const accel::FixedState> _fixed;
 		u32 _maxViews;
 		u64 _frame;
-		ValidFn _valid;
+		ptr<const ValidFn> _valid;
 		EffectRef _effect;
-		Specialisation _specialisation;
-		RequestFn _request;
+		ptr<const Specialisation> _specialisation;
+		ptr<const RequestFn> _request;
 		ptr<const Vector<AttachmentOps>> _attachments;
+		ptr<PassPipelineDesc> _scratch;
+		/* only used without a scratch */
+		mutable PassPipelineDesc _fallback;
 
 		/** The mask of the last `pipelineFor`; `beginRendering` must record with the pipeline it asked for. */
 		mutable u32 _lastMask = ~0u;
+
+	private:
+		[[nodiscard]] ref<PassPipelineDesc> describe(EffectRef effect_) const;
+		[[nodiscard]] nmpt<const accel::AccelerationPipeline> request(ref<PassPipelineDesc> desc_) const;
 
 	public:
 		/** A persistent resource whose contents a frame wrote since its allocation; transients are always `true`. */

@@ -94,6 +94,9 @@ namespace hg::engine::render::graph {
 			Vector<vk::CommandBufferSubmitInfo> infos, prologue;
 			Vector<ptr<const PersistentResource>> transitioned;
 			Vector<vk::SemaphoreSubmitInfo> waits, signals;
+			/* request storage per pass, so `pipelineFor` copies into retained capacity */
+			Vector<PassPipelineDesc> descs;
+			Specialisation specialisation;
 		};
 
 	private:

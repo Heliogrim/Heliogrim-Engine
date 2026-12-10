@@ -2377,3 +2377,45 @@ TEST_F(ExecutorGpu, MissingBindingThrowsWithSymbolName) {
 	EXPECT_TRUE(eventually(_finished, _spawned.load()));
 	device()->graphicsQueue()->vkQueue().waitIdle();
 }
+
+TEST_F(ExecutorGpu, PipelineForWithoutScratchRequestsAndSurvivesThrowingRequest) {
+	Declaration decl {};
+	BlockBuilder builder { decl };
+	const auto color = builder.resource("color", squareImage(), Lifetime::eTransient, Unwritten::eClear);
+	builder.pass<NoBody>("draw").kind(PassKind::eGraphics).writes(color, Access::eColorWrite);
+	auto compiled = compile(std::move(decl));
+
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+
+	StubPipeline stub {};
+	const auto effect = make_smr<const engine::accel::AccelerationEffect>(
+		new engine::accel::AccelerationEffect { Guid {}, String { "probe" }, Vector<smr<engine::accel::Stage>> {} }
+	);
+	auto throws = false;
+	auto seen = static_cast<const void*>(nullptr);
+	const PassContext::RequestFn request = [&](ref<const PassPipelineDesc> desc_) -> nmpt<const engine::accel::AccelerationPipeline> {
+		seen = desc_.effect.get();
+		if (throws) {
+			throw std::runtime_error { "request failed" };
+		}
+		return &stub;
+	};
+
+	engine::render::cmd::RenderCommandBuffer commands {};
+	const engine::accel::FixedState fixed {};
+	// no scratch: the request goes through the context's own fallback desc
+	const PassContext context { state, commands, nullptr, fixed, 0uL, 0uLL, nullptr, nullptr, nullptr, &request };
+	const auto baseline = effect.ctrlRefs();
+	EXPECT_EQ(context.pipelineFor(effect).get(), &stub);
+	EXPECT_EQ(seen, effect.get());
+	// the fallback desc must not keep the effect alive past the request
+	EXPECT_EQ(effect.ctrlRefs(), baseline);
+
+	throws = true;
+	EXPECT_THROW(std::ignore = context.pipelineFor(effect), std::runtime_error);
+	EXPECT_EQ(effect.ctrlRefs(), baseline);
+	throws = false;
+	EXPECT_EQ(context.pipelineFor(effect).get(), &stub);
+}

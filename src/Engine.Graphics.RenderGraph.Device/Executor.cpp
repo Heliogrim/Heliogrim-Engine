@@ -365,6 +365,10 @@ u64 Executor::execute(
 	assert(compiled_.passStates().size() == passes.size());
 
 	auto failure = std::exception_ptr {};
+	/* shared by every pass of the frame; assigned into retained capacity */
+	slot->specialisation.features = compiled_.graph().features;
+	const auto& specialisation = slot->specialisation;
+	slot->descs.resize(std::max<size_t>(slot->descs.size(), count));
 	const auto recordPass = [&](const u32 at_) {
 		const auto watched = scheduler::fiber::self::WatchScope {};
 		const auto i = order[at_];
@@ -403,11 +407,12 @@ u64 Executor::execute(
 				states[i],
 				declaration.passes[passes[i].index].maxViews,
 				frame_,
-				valid_,
+				&valid_,
 				declaration.passes[passes[i].index].effect,
-				Specialisation { .features = compiled_.graph().features },
-				request_,
-				i < compiled_.attachments().size() ? &compiled_.attachments()[i] : nullptr
+				&specialisation,
+				&request_,
+				i < compiled_.attachments().size() ? &compiled_.attachments()[i] : nullptr,
+				&slot->descs[i]
 			};
 			bodies_[i]->record(context);
 		}
@@ -470,13 +475,13 @@ u64 Executor::execute(
 	/* the frame end barriers, plus the exit barriers of an empty branch that sits behind the last pass */
 	{
 		auto bump = render::RecordingBump { _memory.frame(slot_) };
-		auto tail = Vector<std::pair<ImageBarriers, BufferBarriers>> {};
+		/* one set per branch behind the last pass plus the frame end: inline, so the common case never allocates */
+		auto tail = InlineAutoArray<std::pair<ImageBarriers, BufferBarriers>, 4uL> {};
 		const auto convertTail = [&](ref<const BarrierSet> set_) {
-			auto& [images, buffers] = tail.emplace_back(
-				ImageBarriers { engine::memory::alloc<vk::ImageMemoryBarrier2>(bump) },
-				BufferBarriers { engine::memory::alloc<vk::BufferMemoryBarrier2>(bump) }
-			);
+			auto images = ImageBarriers { engine::memory::alloc<vk::ImageMemoryBarrier2>(bump) };
+			auto buffers = BufferBarriers { engine::memory::alloc<vk::BufferMemoryBarrier2>(bump) };
 			convert(set_, state_, external_, images, buffers);
+			tail.emplace_back(std::move(images), std::move(buffers));
 		};
 		for (const auto set : before[count]) {
 			convertTail(*set);
