@@ -45,40 +45,40 @@ namespace ChangeDetectionTests {
 		struct Fixture {
 			TranslatorRegistry registry;
 			ImportRecord record;
-			DenseMap<String, std::pair<u64, s64>> disk;
-			DenseMap<String, Sha256Digest> hashes;
-			DenseSet<String> locked;
+			DenseMap<Utf8String, std::pair<u64, s64>> disk;
+			DenseMap<Utf8String, Sha256Digest> hashes;
+			DenseSet<Utf8String> locked;
 			u32 hashCalls = 0u;
 
-			Fixture() {
+			explicit Fixture(const Utf8StringView source_ = u8"a.gltf") {
 				registry.add(std::make_unique<FakeTranslator>());
 				record.translatorId = "gltf";
 				record.translatorVersion = 2u;
-				stamp(record.source, "a.gltf", 10uLL, 100LL, 1u);
+				stamp(record.source, source_, 10uLL, 100LL, 1u);
 				auto& dep = record.dependencies.emplace_back();
-				stamp(dep, "a.bin", 20uLL, 200LL, 2u);
+				stamp(dep, u8"a.bin", 20uLL, 200LL, 2u);
 			}
 
-			void stamp(ref<FileStamp> s_, const String name_, const u64 size_, const s64 mtime_, const u8 h_) {
-				s_.path = fs::Path { name_ };
+			void stamp(ref<FileStamp> s_, const Utf8StringView name_, const u64 size_, const s64 mtime_, const u8 h_) {
+				s_.path = fs::Path::fromUtf8(name_).value();
 				s_.size = size_;
 				s_.mtime = mtime_;
 				s_.hash.fill(h_);
-				disk.insert_or_assign(name_, std::pair<u64, s64> { size_, mtime_ });
-				hashes.insert_or_assign(name_, s_.hash);
+				disk.insert_or_assign(Utf8String { name_ }, std::pair<u64, s64> { size_, mtime_ });
+				hashes.insert_or_assign(Utf8String { name_ }, s_.hash);
 			}
 
 			Staleness run() {
 				const auto stat = [this](ref<const fs::Path> p_) -> Opt<std::pair<u64, s64>> {
-					const auto it = disk.find(std::filesystem::path { p_.native() }.string());
+					const auto it = disk.find(p_.toUtf8().value());
 					return it == disk.end() ? Opt<std::pair<u64, s64>> { None } : SomeVal<std::pair<u64, s64>>(it->second);
 				};
 				const auto hash = [this](ref<const fs::Path> p_) -> Result<Sha256Digest, OpenFailure> {
 					++hashCalls;
-					if (locked.contains(std::filesystem::path { p_.native() }.string())) {
+					if (locked.contains(p_.toUtf8().value())) {
 						return Unexpected<OpenFailure> { OpenFailure { true } };
 					}
-					const auto it = hashes.find(std::filesystem::path { p_.native() }.string());
+					const auto it = hashes.find(p_.toUtf8().value());
 					if (it == hashes.end()) {
 						return Unexpected<OpenFailure> { OpenFailure { false } };
 					}
@@ -96,9 +96,17 @@ namespace ChangeDetectionTests {
 		EXPECT_EQ(fx.hashCalls, 0u);
 	}
 
+	TEST(ChangeDetection, NonAsciiSourceUnchangedIsCurrent) {
+		auto fx = Fixture { u8"\u65E5\u672C/a.gltf" };
+		ASSERT_TRUE(fx.record.source.path.toUtf8().has_value());
+		EXPECT_EQ(fx.record.source.path.toUtf8().value(), u8"\u65E5\u672C/a.gltf");
+		EXPECT_EQ(fx.run(), Staleness::eCurrent);
+		EXPECT_EQ(fx.hashCalls, 0u);
+	}
+
 	TEST(ChangeDetection, TouchedSameHashRefreshesMtime) {
 		auto fx = Fixture {};
-		fx.disk.insert_or_assign("a.gltf", std::pair<u64, s64> { 10uLL, 999LL });
+		fx.disk.insert_or_assign(u8"a.gltf", std::pair<u64, s64> { 10uLL, 999LL });
 		EXPECT_EQ(fx.run(), Staleness::eCurrent);
 		EXPECT_EQ(fx.hashCalls, 1u);
 		EXPECT_EQ(fx.record.source.mtime, 999LL);
@@ -106,15 +114,15 @@ namespace ChangeDetectionTests {
 
 	TEST(ChangeDetection, ContentChanged) {
 		auto fx = Fixture {};
-		fx.disk.insert_or_assign("a.gltf", std::pair<u64, s64> { 11uLL, 101LL });
-		fx.hashes.at("a.gltf").fill(9u);
+		fx.disk.insert_or_assign(u8"a.gltf", std::pair<u64, s64> { 11uLL, 101LL });
+		fx.hashes.at(u8"a.gltf").fill(9u);
 		EXPECT_EQ(fx.run(), Staleness::eContentChanged);
 	}
 
 	TEST(ChangeDetection, DependencyChanged) {
 		auto fx = Fixture {};
-		fx.disk.insert_or_assign("a.bin", std::pair<u64, s64> { 21uLL, 201LL });
-		fx.hashes.at("a.bin").fill(9u);
+		fx.disk.insert_or_assign(u8"a.bin", std::pair<u64, s64> { 21uLL, 201LL });
+		fx.hashes.at(u8"a.bin").fill(9u);
 		EXPECT_EQ(fx.run(), Staleness::eContentChanged);
 	}
 
@@ -126,23 +134,23 @@ namespace ChangeDetectionTests {
 
 	TEST(ChangeDetection, MissingSetsState) {
 		auto fx = Fixture {};
-		fx.disk.erase("a.bin");
+		fx.disk.erase(u8"a.bin");
 		EXPECT_EQ(fx.run(), Staleness::eSourceMissing);
 		EXPECT_EQ(fx.record.state, RecordState::eSourceMissing);
 	}
 
 	TEST(ChangeDetection, LockedIsNotMissing) {
 		auto fx = Fixture {};
-		fx.disk.insert_or_assign("a.gltf", std::pair<u64, s64> { 10uLL, 999LL });
-		fx.locked.insert("a.gltf");
+		fx.disk.insert_or_assign(u8"a.gltf", std::pair<u64, s64> { 10uLL, 999LL });
+		fx.locked.insert(u8"a.gltf");
 		EXPECT_EQ(fx.run(), Staleness::eSourceLocked);
 		EXPECT_EQ(fx.record.state, RecordState::eNormal);
 	}
 
 	TEST(ChangeDetection, HashFailureNotLockedIsMissing) {
 		auto fx = Fixture {};
-		fx.disk.insert_or_assign("a.gltf", std::pair<u64, s64> { 10uLL, 999LL });
-		fx.hashes.erase("a.gltf");
+		fx.disk.insert_or_assign(u8"a.gltf", std::pair<u64, s64> { 10uLL, 999LL });
+		fx.hashes.erase(u8"a.gltf");
 		EXPECT_EQ(fx.run(), Staleness::eSourceMissing);
 		EXPECT_EQ(fx.record.state, RecordState::eNormal);
 	}
