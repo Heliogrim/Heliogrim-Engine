@@ -48,7 +48,10 @@ namespace hg::engine::fs {
 		explicit constexpr Path(const std::basic_string_view<string_type::value_type> str_) noexcept :
 			_value(str_) {}
 
-		template <typename StringType_> requires (not std::is_same_v<StringType_, string_type>)
+		template <typename StringType_> requires (
+			not std::is_same_v<StringType_, string_type> &&
+			not std::is_convertible_v<StringType_, Utf8StringView>
+		)
 		explicit Path(StringType_&& str_) noexcept :
 			_value(std::filesystem::path { std::forward<StringType_>(str_) }.native()) {}
 
@@ -81,22 +84,21 @@ namespace hg::engine::fs {
 			return _value.substr(last, string_type::npos);
 		}
 
-		[[nodiscard]] constexpr String name() const {
+		[[nodiscard]] static Opt<Path> fromUtf8(const Utf8StringView text_);
 
-			// TODO: Check whether we can skip conversion if string_type equals String
-			const auto tmp = nativeName();
-			auto result = String(tmp.size(), 0);
-			// TODO: Replace with actual narrow conversion
-			TransformTo(tmp, result.begin(), [](const string_type::value_type ch_) { return static_cast<char>(ch_); });
-			return result;
-		}
+		[[nodiscard]] Opt<Utf8String> toUtf8() const;
+
+		/** The UTF-8 bytes of `toUtf8` ('/' separators) as a byte string; `None` when the path is not valid UTF-8. */
+		[[nodiscard]] Opt<String> toUtf8Bytes() const;
+
+		[[nodiscard]] Opt<Utf8String> name() const;
 
 	public:
 		[[nodiscard]] bool hasParent() const noexcept;
 
 		[[nodiscard]] this_type parentPath() const;
 
-		[[nodiscard]] string parentName() const;
+		[[nodiscard]] Opt<Utf8String> parentName() const;
 
 	public:
 		[[nodiscard]] constexpr ref<const string_type> native() const noexcept {

@@ -70,7 +70,7 @@ Vector<File> File::files() const {
 
 	for (const auto& entry : iter) {
 		if (entry.is_regular_file()) {
-			files.push_back(File { entry.path().string() });
+			files.push_back(File { path_type { entry.path() } });
 		}
 	}
 
