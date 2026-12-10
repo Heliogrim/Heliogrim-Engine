@@ -9,12 +9,16 @@ String editor::ui::projectIdOf(ref<const std::filesystem::path> projectRoot_) {
 	auto path = std::filesystem::weakly_canonical(projectRoot_, ec);
 	if (ec) { path = projectRoot_.lexically_normal(); }
 
-	// string() throws on MSVC for paths outside the ANSI code page; UTF-8 does not
-	const auto utf8 = path.generic_u8string();
-	auto id = String { reinterpret_cast<ptr<const char>>(utf8.data()), utf8.size() };
+	auto id = utf8Text(path.generic_u8string());
 	while (not id.empty() && id.back() == '/') { id.pop_back(); }
 	for (auto& ch : id) {
 		if (ch >= 'A' && ch <= 'Z') { ch = static_cast<char>(ch - 'A' + 'a'); }
 	}
+
 	return id;
+}
+
+// shortcut: duplicates the path-to-UTF-8 conversion of the pipeline cache files, fold into the Utf8String/pathToUtf8 helper (PR #435)
+String editor::ui::utf8Text(ref<const std::u8string> text_) {
+	return String { reinterpret_cast<ptr<const char>>(text_.data()), text_.size() };
 }
