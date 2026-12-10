@@ -161,7 +161,7 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 		// GraphRenderer::frame consumes the sync on its own throws; this covers the steps before it
 		if (not sync.waits.empty() || not sync.signals.empty()) {
 			auto submit = concurrent::SpinLock { _device->graphicsQueue()->submitMutex() };
-			driver::vk::submit2(_device->graphicsQueue()->vkQueue(), {}, sync.waitInfos(), sync.signalInfos());
+			sync.submit(_device->graphicsQueue()->vkQueue());
 		}
 
 		throw;

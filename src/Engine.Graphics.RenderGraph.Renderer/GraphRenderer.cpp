@@ -551,7 +551,7 @@ FrameResult GraphRenderer::frame(
 		}
 
 		auto submit = concurrent::SpinLock { _device->graphicsQueue()->submitMutex() };
-		driver::vk::submit2(_device->graphicsQueue()->vkQueue(), {}, sync_.waitInfos(), sync_.signalInfos());
+		sync_.submit(_device->graphicsQueue()->vkQueue());
 	};
 
 	auto result = FrameResult {};

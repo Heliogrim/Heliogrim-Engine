@@ -102,6 +102,15 @@ namespace {
 		ref<BufferBarriers> buffers_
 	);
 
+	/** Keeps the capacity of the outer and every inner vector. */
+	template <typename T>
+	void resetNested(ref<Vector<Vector<T>>> into_, const size_t size_) {
+		into_.resize(size_);
+		for (auto& inner : into_) {
+			inner.clear();
+		}
+	}
+
 	void emit(ref<engine::render::cmd::RenderCommandBuffer> commands_, ref<const ImageBarriers> images_, ref<const BufferBarriers> buffers_);
 }
 
@@ -157,27 +166,30 @@ void Executor::recordInto(
 	_translator->record(&commands_, target);
 }
 
-Vector<vk::SemaphoreSubmitInfo> FrameSync::waitInfos() const {
+void FrameSync::waitInfos(ref<Vector<vk::SemaphoreSubmitInfo>> out_) const {
 	assert(waitStages.empty() || waitStages.size() == waits.size());
-	auto infos = Vector<vk::SemaphoreSubmitInfo> {};
+	out_.clear();
 	for (auto at = 0uz; at < waits.size(); ++at) {
-		infos.emplace_back(waits[at], 0uLL, waitStages.empty() ? vk::PipelineStageFlagBits2::eColorAttachmentOutput : waitStages[at]);
+		out_.emplace_back(waits[at], 0uLL, waitStages.empty() ? vk::PipelineStageFlagBits2::eColorAttachmentOutput : waitStages[at]);
 	}
-
-	return infos;
 }
 
-Vector<vk::SemaphoreSubmitInfo> FrameSync::signalInfos(Opt<vk::SemaphoreSubmitInfo> head_) const {
-	auto infos = Vector<vk::SemaphoreSubmitInfo> {};
+void FrameSync::signalInfos(ref<Vector<vk::SemaphoreSubmitInfo>> out_, Opt<vk::SemaphoreSubmitInfo> head_) const {
+	out_.clear();
 	if (head_.has_value()) {
-		infos.push_back(*head_);
+		out_.push_back(*head_);
 	}
 
 	for (const auto semaphore : signals) {
-		infos.emplace_back(semaphore, 0uLL, vk::PipelineStageFlagBits2::eAllCommands);
+		out_.emplace_back(semaphore, 0uLL, vk::PipelineStageFlagBits2::eAllCommands);
 	}
+}
 
-	return infos;
+void FrameSync::submit(ref<const vk::Queue> queue_) const {
+	auto waitInfos = Vector<vk::SemaphoreSubmitInfo> {}, signalInfos = Vector<vk::SemaphoreSubmitInfo> {};
+	this->waitInfos(waitInfos);
+	this->signalInfos(signalInfos);
+	driver::vk::submit2(queue_, {}, waitInfos, signalInfos);
 }
 
 u64 Executor::execute(
@@ -217,14 +229,20 @@ u64 Executor::execute(
 		throw std::logic_error("Executor::execute on a slot that was not retired.");
 	}
 
-	auto active = Vector<bool>(count, true);
-	auto before = Vector<Vector<ptr<const BarrierSet>>>(count + 1uL);
-	auto after = Vector<Vector<ptr<const BarrierSet>>>(count);
+	auto& active = slot->active;
+	active.assign(count, true);
+	auto& before = slot->before;
+	resetNested(before, count + 1uL);
+	auto& after = slot->after;
+	resetNested(after, count);
 
 	// Tables are ordered outer before inner: reachable by containment, only deselected branches of reachable tables deactivate passes.
-	auto reachable = Vector<bool>(tables.size(), false);
-	auto children = Vector<Vector<u32>>(tables.size());
-	auto roots = Vector<u32> {};
+	auto& reachable = slot->reachable;
+	reachable.assign(tables.size(), false);
+	auto& children = slot->children;
+	resetNested(children, tables.size());
+	auto& roots = slot->roots;
+	roots.clear();
 	for (u32 s = 0uL; s < tables.size(); ++s) {
 		const auto& table = tables[s];
 		const auto picked = selection_[s];
@@ -319,14 +337,16 @@ u64 Executor::execute(
 
 	/**/
 
-	auto order = Vector<u32> {};
+	auto& order = slot->order;
+	order.clear();
 	for (u32 i = 0uL; i < count; ++i) {
 		if (active[i]) {
 			order.push_back(i);
 		}
 	}
 
-	auto buffers = Vector<ptr<engine::accel::AccelCommandBuffer>>(order.size(), nullptr);
+	auto& buffers = slot->buffers;
+	buffers.assign(order.size(), nullptr);
 	const auto resolver = GraphResolver { state_, external_ ? std::addressof(external_) : nullptr };
 	auto remaining = std::atomic<u32> { static_cast<u32>(order.size()) };
 	auto done = scheduler::Signal {};
@@ -477,16 +497,24 @@ u64 Executor::execute(
 
 	/* a fresh persistent image is in UNDEFINED, while the derived barriers assume its resting layout: transition it
 	 * in its own one-shot submit, outside the frame, so a throwing pass cannot leave it half-initialised */
-	auto fresh = Vector<std::pair<ptr<const PersistentResource>, ptr<engine::accel::AccelCommandBuffer>>> {};
+	auto& fresh = slot->fresh;
+	fresh.clear();
 	if (_store != nullptr) {
 		const auto& decl = compiled_.graph().declaration;
-		const auto states = initialStates(compiled_.graph());
+		auto lazy = Opt<std::decay_t<decltype(initialStates(compiled_.graph()))>> {};
 		for (const auto& backing : backings_) {
+			if (_store->initialised(backing.resource)) {
+				continue;
+			}
+
+			if (not lazy.has_value()) {
+				lazy = initialStates(compiled_.graph());
+			}
+
+			const auto& states = *lazy;
 			const auto index = backing.handle.index % static_cast<u32>(decl.resources.size());
 			const auto& resting = decl.resources[index].resting;
-			if (not states[index].has_value() || not states[index]->image || not resting.has_value() || _store->initialised(
-				backing.resource
-			)) {
+			if (not states[index].has_value() || not states[index]->image || not resting.has_value()) {
 				continue;
 			}
 
@@ -519,7 +547,8 @@ u64 Executor::execute(
 		}
 	}
 
-	auto infos = Vector<vk::CommandBufferSubmitInfo> {};
+	auto& infos = slot->infos;
+	infos.clear();
 	infos.reserve(buffers.size());
 	for (const auto cmd : buffers) {
 		infos.emplace_back(cmd->vkCommandBuffer());
@@ -529,15 +558,17 @@ u64 Executor::execute(
 		/* the queue's own lock: sibling executors and the legacy queue submits share it, and values must reach it in order */
 		concurrent::SpinLock submit { _device->graphicsQueue()->submitMutex() };
 		value = timeline_.signal();
-		const auto signals = sync_.signalInfos(
-			vk::SemaphoreSubmitInfo { timeline_.semaphore(), value, vk::PipelineStageFlagBits2::eAllCommands }
-		);
-		const auto waits = sync_.waitInfos();
+		auto& signals = slot->signals;
+		sync_.signalInfos(signals, vk::SemaphoreSubmitInfo { timeline_.semaphore(), value, vk::PipelineStageFlagBits2::eAllCommands });
+		auto& waits = slot->waits;
+		sync_.waitInfos(waits);
 		const auto queue = _device->graphicsQueue()->vkQueue();
 
 		/* checked under the submit lock: a sibling target sharing the backing either went first or comes after */
-		auto prologue = Vector<vk::CommandBufferSubmitInfo> {};
-		auto transitioned = Vector<ptr<const PersistentResource>> {};
+		auto& prologue = slot->prologue;
+		prologue.clear();
+		auto& transitioned = slot->transitioned;
+		transitioned.clear();
 		for (const auto& [resource, cmd] : fresh) {
 			if (not _store->initialised(resource)) {
 				prologue.emplace_back(cmd->vkCommandBuffer());
@@ -594,6 +625,7 @@ void Executor::retire(const u32 slot_, ref<driver::vk::VkTimeline> timeline_) {
 	slot->pending = false;
 	/* every recording's bump is gone by now (released at the end of its scope) */
 	_memory.frame(slot_).reset();
+	/* one retention cycle per slot retire, not per frame: the decay in `RenderAllocator` is tuned to this cadence */
 	_memory.endFrame();
 
 	concurrent::SpinLock guard { _lock };
@@ -625,6 +657,19 @@ u64 Executor::bufferCount() const {
 	}
 
 	return total;
+}
+
+std::array<ptr<const void>, 3uz> Executor::scratchFingerprint(const u32 slot_) const {
+	concurrent::SpinLock guard { _lock };
+	const auto found = _slots.find(slot_);
+	if (found == _slots.end() || found->second == nullptr) {
+		return {};
+	}
+
+	const auto& slot = *found->second;
+	/* the first filled entry: an exit anchors at `before[0]` only for a table without passes, which the compiler drops */
+	const auto filled = FindIf(slot.before.begin(), slot.before.end(), [](const auto& set_) { return not set_.empty(); });
+	return { slot.order.data(), filled == slot.before.end() ? nullptr : filled->data(), slot.infos.data() };
 }
 
 ref<engine::accel::AccelCommandBuffer> Executor::take(const u32 slot_, const u64 thread_, ref<graphics::CommandPool> pool_) {

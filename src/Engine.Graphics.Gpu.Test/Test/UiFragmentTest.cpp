@@ -195,7 +195,10 @@ namespace hg::test::gpu {
 		FrameSync signal { .waits = {}, .waitStages = {}, .signals = { semaphore } };
 		{
 			concurrent::SpinLock submit { device()->graphicsQueue()->submitMutex() };
-			driver::vk::submit2(device()->graphicsQueue()->vkQueue(), {}, signal.waitInfos(), signal.signalInfos());
+			auto waitInfos = Vector<vk::SemaphoreSubmitInfo> {}, signalInfos = Vector<vk::SemaphoreSubmitInfo> {};
+			signal.waitInfos(waitInfos);
+			signal.signalInfos(signalInfos);
+			driver::vk::submit2(device()->graphicsQueue()->vkQueue(), {}, waitInfos, signalInfos);
 		}
 
 		UiQuads quads { device(), { 255u, 128u, 0u, 255u }, { 0u, 0u, 0u, 0u } };

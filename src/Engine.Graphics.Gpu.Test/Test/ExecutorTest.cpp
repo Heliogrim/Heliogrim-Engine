@@ -953,6 +953,49 @@ TEST_F(ExecutorGpu, SteadyFramesNeedNoUpstreamPages) {
 	device()->graphicsQueue()->vkQueue().waitIdle();
 }
 
+TEST_F(ExecutorGpu, SteadyFrameKeepsScratchStorage) {
+	// the empty branch is selected: its exit anchors before `tail`, so a `before` entry is filled
+	Declaration decl {};
+	BlockBuilder builder { decl };
+	const auto desc = BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = 256uLL } };
+	const auto buffer = builder.resource("buffer", desc, Lifetime::eTransient, Unwritten::eClear);
+	builder.switch_("quality", 2u)
+	       .branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("a").kind(PassKind::eTransfer).writes(buffer, Access::eTransferDst); })
+	       .branch(1u, [](ref<GroupBuilder>) {});
+	builder.pass<NoBody>("tail").kind(PassKind::eTransfer).writes(buffer, Access::eTransferDst);
+	auto compiled = compile(std::move(decl), true);
+	ASSERT_EQ(compiled->switchTables().size(), 1uz);
+	ASSERT_EQ(compiled->passes().size(), 2uz);
+	const std::array<u32, 1uz> selection { 1uL };
+	DeviceBlockSource source { device() };
+	ResourcePool pool { source };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+	const std::array<ptr<PassBody>, 2uz> bodies {};
+
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+
+	auto steady = std::array<ptr<const void>, 3uz> {};
+	for (auto frame = 0uz; frame < 5uz; ++frame) {
+		ASSERT_TRUE(runFrame(executor, *compiled, state, timeline, selection, bodies).finished);
+		executor.retire(0uL, timeline);
+		if (frame == 1uz) {
+			steady = executor.scratchFingerprint(0uL);
+			EXPECT_NE(steady[0], nullptr);
+			EXPECT_NE(steady[1], nullptr);
+			EXPECT_NE(steady[2], nullptr);
+		} else if (frame > 1uz) {
+			EXPECT_EQ(executor.scratchFingerprint(0uL), steady) << "frame " << frame;
+		}
+	}
+
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+}
+
 TEST_F(ExecutorGpu, ThrowingBodyReturnsBumpPages) {
 	namespace mem = hg::engine::memory;
 	auto compiled = fillGraph(3uz);

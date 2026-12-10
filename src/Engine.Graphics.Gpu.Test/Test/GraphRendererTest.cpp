@@ -525,7 +525,7 @@ namespace hg::test::gpu {
 			if (signal_) { sync.signals.push_back(signal_); }
 
 			concurrent::SpinLock submit { device()->graphicsQueue()->submitMutex() };
-			driver::vk::submit2(device()->graphicsQueue()->vkQueue(), {}, sync.waitInfos(), sync.signalInfos());
+			sync.submit(device()->graphicsQueue()->vkQueue());
 		}
 	};
 
@@ -1551,7 +1551,7 @@ namespace hg::test::gpu {
 				if (consumes && not waits_.empty()) {
 					FrameSync sync { .waits = waits_, .waitStages = {}, .signals = {} };
 					concurrent::SpinLock submit { _device->graphicsQueue()->submitMutex() };
-					driver::vk::submit2(_device->graphicsQueue()->vkQueue(), {}, sync.waitInfos(), sync.signalInfos());
+					sync.submit(_device->graphicsQueue()->vkQueue());
 				}
 
 				return vk::Result::eSuccess;
