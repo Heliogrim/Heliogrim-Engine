@@ -5,6 +5,7 @@
 #include "FiberLaunchPad.hpp"
 #include "../Thread/Thread.hpp"
 
+import Engine.Asserts;
 import Engine.Logging;
 import std;
 
@@ -132,6 +133,9 @@ ptr<Fiber> FiberPool::acquireReuse() noexcept {
 }
 
 bool FiberPool::restore(ptr<Fiber> fiber_) noexcept {
+#if not defined(NDEBUG) || defined(HG_ALLOC_GATE)
+	::hg::assertd(fiber_->watchDepth == 0uL);
+#endif
 
 	/**
 	 *

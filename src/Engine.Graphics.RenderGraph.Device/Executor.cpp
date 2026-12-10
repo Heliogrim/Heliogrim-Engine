@@ -209,6 +209,8 @@ u64 Executor::execute(
 	PassContext::RequestFn request_,
 	ref<const FrameSync> sync_
 ) {
+	/* watched outside the fiber fan-out; the pass bodies open their own scope on the fibers */
+	auto watch = std::optional<scheduler::fiber::self::WatchScope> { std::in_place };
 	const auto& passes = compiled_.passes();
 	const auto& tables = compiled_.switchTables();
 	const auto count = static_cast<u32>(passes.size());
@@ -363,6 +365,7 @@ u64 Executor::execute(
 
 	auto failure = std::exception_ptr {};
 	const auto recordPass = [&](const u32 at_) {
+		const auto watched = scheduler::fiber::self::WatchScope {};
 		const auto i = order[at_];
 
 		auto bump = render::RecordingBump { _memory.frame(slot_) };
@@ -424,6 +427,7 @@ u64 Executor::execute(
 	};
 
 	if (not order.empty()) {
+		watch.reset();
 		/* the queued tasks use this stack frame: a throwing `exec` drops the unqueued count and joins them before unwinding */
 		for (u32 at = 0uL; at < order.size(); ++at)
 			try {
@@ -454,6 +458,7 @@ u64 Executor::execute(
 			}
 
 		done.wait();
+		watch.emplace();
 	}
 
 	if (failure) {
