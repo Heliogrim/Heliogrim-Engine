@@ -1,0 +1,147 @@
+#include "IndirectBufferView.hpp"
+
+#include "../vkinc.hpp"
+#include "Buffer.hpp"
+
+using namespace hg::engine::graphics;
+using namespace hg;
+
+namespace {
+	bool hasIndirectUsage(ref<const Buffer> buffer_) noexcept;
+
+	void require(
+		ptr<const char> what_,
+		const IndirectViewError error_,
+		const u64 bufferSize_,
+		const u64 offset_,
+		const u32 count_,
+		const u32 stride_
+	);
+}
+
+static_assert(IndirectBufferView::drawCommandSize == sizeof(vk::DrawIndirectCommand));
+
+IndirectViewError hg::engine::graphics::checkIndirect(
+	const u64 bufferSize_,
+	const bool indirectUsage_,
+	const u64 offset_,
+	const u32 count_,
+	const u32 stride_,
+	const u32 commandSize_
+) noexcept {
+
+	if (not indirectUsage_) {
+		return IndirectViewError::eMissingIndirectUsage;
+	}
+
+	if (offset_ % 4uLL != 0uLL) {
+		return IndirectViewError::eMisalignedOffset;
+	}
+
+	if (count_ == 0uL) {
+		return IndirectViewError::eNone;
+	}
+
+	if (count_ > 1uL) {
+		if (stride_ % 4uL != 0uL) {
+			return IndirectViewError::eMisalignedStride;
+		}
+
+		if (stride_ < commandSize_) {
+			return IndirectViewError::eStrideTooSmall;
+		}
+	}
+
+	if (offset_ > bufferSize_) {
+		return IndirectViewError::eOutOfRange;
+	}
+
+	// stride * (count - 1) cannot overflow u64 (both fit u32), and the sum is compared against the remainder
+	const auto span = (count_ > 1uL ? static_cast<u64>(stride_) * (count_ - 1uL) : 0uLL) + commandSize_;
+	if (span > bufferSize_ - offset_) {
+		return IndirectViewError::eOutOfRange;
+	}
+
+	return IndirectViewError::eNone;
+}
+
+IndirectBufferView IndirectBufferView::forDraw(
+	ref<const Buffer> buffer_,
+	const u64 offset_,
+	const u32 count_,
+	const u32 stride_
+) {
+	const bool usage = hasIndirectUsage(buffer_);
+	require(
+		"IndirectBufferView::forDraw",
+		checkIndirect(buffer_.size, usage, offset_, count_, stride_, drawCommandSize),
+		buffer_.size,
+		offset_,
+		count_,
+		stride_
+	);
+	return IndirectBufferView { buffer_.buffer, offset_, count_, stride_ };
+}
+
+IndirectBufferView IndirectBufferView::forDispatch(_::VkBuffer buffer_, const u64 bufferSize_, const u64 offset_) {
+	constexpr auto size = static_cast<u32>(sizeof(vk::DispatchIndirectCommand));
+	require(
+		"IndirectBufferView::forDispatch",
+		checkIndirect(bufferSize_, true, offset_, 1uL, size, size),
+		bufferSize_,
+		offset_,
+		1uL,
+		size
+	);
+	return IndirectBufferView { buffer_, offset_, 1uL, size };
+}
+
+IndirectBufferView IndirectBufferView::forDispatch(ref<const Buffer> buffer_, const u64 offset_) {
+	constexpr auto size = static_cast<u32>(sizeof(vk::DispatchIndirectCommand));
+	const bool usage = hasIndirectUsage(buffer_);
+	require(
+		"IndirectBufferView::forDispatch",
+		checkIndirect(buffer_.size, usage, offset_, 1uL, size, size),
+		buffer_.size,
+		offset_,
+		1uL,
+		size
+	);
+	return IndirectBufferView { buffer_.buffer, offset_, 1uL, size };
+}
+
+/**/
+
+namespace {
+	bool hasIndirectUsage(ref<const Buffer> buffer_) noexcept {
+		return (buffer_.usageFlags.mask & static_cast<VkFlags>(vk::BufferUsageFlagBits::eIndirectBuffer)) != 0;
+	}
+
+	void require(
+		ptr<const char> what_,
+		const IndirectViewError error_,
+		const u64 bufferSize_,
+		const u64 offset_,
+		const u32 count_,
+		const u32 stride_
+	) {
+		if (error_ == IndirectViewError::eNone) {
+			return;
+		}
+
+		constexpr static ptr<const char> rules[] {
+			"none",
+			"offset is not a multiple of 4 (VUID-vkCmdDispatchIndirect-offset-02710)",
+			"stride is not a multiple of 4 (VUID-vkCmdDrawIndirect-drawCount-00476)",
+			"stride is smaller than the command (VUID-vkCmdDrawIndirect-drawCount-00476)",
+			"arguments exceed the buffer (VUID-vkCmdDispatchIndirect-offset-00407, VUID-vkCmdDrawIndirect-drawCount-00487/00488)",
+			"buffer lacks indirect usage (VUID-vkCmdDispatchIndirect-buffer-02709)"
+		};
+
+		::hg::panic(
+			std::string { what_ } + " rejected: " + rules[static_cast<u8>(error_)] + " [bufferSize " + std::to_string(bufferSize_) +
+			", offset " + std::to_string(offset_) + ", count " + std::to_string(count_) + ", stride " + std::to_string(stride_) +
+			"]"
+		);
+	}
+}

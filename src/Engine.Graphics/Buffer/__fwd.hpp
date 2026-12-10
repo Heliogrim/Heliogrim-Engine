@@ -10,5 +10,6 @@ namespace hg::engine::graphics {
     class SparseBufferView;
     /**/
     class IndexBufferView;
+    struct IndirectBufferView;
     class VertexBufferView;
 }
