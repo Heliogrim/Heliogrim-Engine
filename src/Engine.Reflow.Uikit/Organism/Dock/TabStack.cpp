@@ -1,0 +1,262 @@
+#include "TabStack.hpp"
+#include <Engine.Reflow.Uikit/Atom/Layout/HorizontalLayout.hpp>
+#include <Engine.Reflow.Uikit/Atom/Text.hpp>
+#include <Engine.Reflow.Uikit/Desc/Surface.hpp>
+
+import Engine.Reflow;
+import Engine.Input;
+import std;
+
+using namespace hg::engine::reflow::uikit;
+using namespace hg::engine::reflow;
+using namespace hg;
+
+namespace {
+
+
+	/**
+	 * Tab header; presses start a pointer capture and, past the threshold, a tab drag.
+	 */
+	class TabHeader final :
+		public Button {
+	public:
+		std::function<void()> onPress;
+		std::function<void(math::vec2)> onDragStart;
+
+		bool pressed = false;
+		bool dragging = false;
+		math::vec2 origin { 0.F };
+
+		EventReply invokeOnMouseButtonDown(ref<const MouseEvent> event_) override {
+			if (event_._button != ::hg::engine::input::mouse::left) {
+				return EventReply::unhandled();
+			}
+			Button::invokeOnMouseButtonDown(event_);
+			pressed = true;
+			dragging = false;
+			origin = math::vec2 { static_cast<float>(event_._pointer.x), static_cast<float>(event_._pointer.y) };
+			onPress();
+			return EventReply::handled().withCapture();
+		}
+
+		EventReply invokeOnMouseMove(ref<const MouseMoveEvent> event_) override {
+			if (not pressed) {
+				return Button::invokeOnMouseMove(event_);
+			}
+			// Once dragging, the move bubbles on to the dock area.
+			if (dragging) {
+				return EventReply::unhandled();
+			}
+			const auto delta = event_._pointer - origin;
+			if (std::sqrt(delta.x * delta.x + delta.y * delta.y) < TabStack::dragThreshold) {
+				return EventReply::consumed();
+			}
+			dragging = true;
+			onDragStart(event_._pointer);
+			return EventReply::unhandled();
+		}
+
+		EventReply invokeOnMouseButtonUp(ref<const MouseEvent> event_) override {
+			Button::invokeOnMouseButtonUp(event_);
+			const auto wasDragging = std::exchange(dragging, false);
+			if (not std::exchange(pressed, false)) {
+				return EventReply::unhandled();
+			}
+			return wasDragging ? EventReply::unhandled() : EventReply::handled();
+		}
+	};
+
+	/**
+	 * Swallows the press so it never reaches the header, requests the close on release.
+	 */
+	class TabClose final :
+		public Button {
+	public:
+		std::function<void()> onClick;
+
+		EventReply invokeOnMouseButtonDown(ref<const MouseEvent> event_) override {
+			Button::invokeOnMouseButtonDown(event_);
+			return EventReply::consumed();
+		}
+
+		EventReply invokeOnMouseButtonUp(ref<const MouseEvent> event_) override {
+			Button::invokeOnMouseButtonUp(event_);
+			if (const auto click = onClick) {
+				click();
+			}
+			return EventReply::consumed();
+		}
+	};
+}
+
+TabStack::TabStack(ref<EventRouter> router_) :
+	VerticalLayout(ReflowClassList {}, nullptr),
+	_router(router_),
+	_bar(make_sptr<Stack>()),
+	_headers(make_sptr<HorizontalLayout>()),
+	_content(make_sptr<Stack>()) {
+
+	// The bar background takes its look from the "tab-stack" component style.
+	auto background = make_sptr<Surface>();
+	background->component = "tab-stack"sv;
+	_bar->addChild(::hg::move(background));
+	_bar->addChild(_headers);
+}
+
+TabStack::~TabStack() = default;
+
+void TabStack::rebuildHeaders() {
+	_headers->clearChildren();
+	for (const auto& tab : _tabs) {
+		_headers->addChild(tab.header);
+	}
+}
+
+void TabStack::addTab(ref<const PanelId> id_, const StringView title_, sptr<Widget> content_, const Opt<u32> at_) {
+
+	// Lazy: children can only be attached once shared_from_this is valid.
+	if (children()->empty()) {
+		addChild(_bar);
+		addChild(_content);
+	}
+
+	auto scope = make_sptr<FocusScope>(FocusScopeKind::ePanel);
+	scope->setContent(content_);
+
+	auto header = make_sptr<TabHeader>();
+	auto background = make_sptr<Surface>();
+	background->component = "tab"sv;
+	header->addChild(background);
+
+	// Weak: a router-captured header may outlive the stack.
+	const wptr<TabStack> self = std::static_pointer_cast<TabStack>(shared_from_this());
+	header->onPress = [self, id = id_] {
+		if (const auto stack = self.lock()) {
+			stack->activate(id);
+		}
+	};
+	header->onDragStart = [self, id = id_](const math::vec2 pointer_) {
+		if (const auto stack = self.lock(); stack != nullptr && stack->onTabDragStart) {
+			stack->onTabDragStart(id, pointer_);
+		}
+	};
+
+	auto row = make_sptr<HorizontalLayout>();
+	auto title = make_sptr<Text>();
+	title->setText(string { title_ });
+	auto close = make_sptr<TabClose>();
+	auto glyph = make_sptr<Text>();
+	glyph->setText("x");
+	close->addChild(glyph);
+	close->onClick = [self, id = id_] {
+		if (const auto stack = self.lock(); stack != nullptr && stack->onCloseRequested) {
+			stack->onCloseRequested(id);
+		}
+	};
+	row->addChild(title);
+	row->addChild(close);
+	header->addChild(row);
+
+	const auto index = std::min<size_t>(at_.value_or(static_cast<u32>(_tabs.size())), _tabs.size());
+	_tabs.insert(_tabs.begin() + static_cast<std::ptrdiff_t>(index), Tab { id_, ::hg::move(scope), header, close, background });
+	rebuildHeaders();
+
+	if (not _active.has_value()) {
+		activate(id_);
+	}
+}
+
+void TabStack::removeTab(ref<const PanelId> id_) {
+
+	const auto it = std::ranges::find_if(_tabs, [&](const Tab& tab_) { return tab_.id == id_; });
+	if (it == _tabs.end()) {
+		return;
+	}
+
+	const auto index = static_cast<size_t>(it - _tabs.begin());
+	const auto wasActive = _active.has_value() && *_active == id_;
+	_tabs.erase(it);
+	rebuildHeaders();
+
+	if (not wasActive) {
+		return;
+	}
+
+	_content->clearChildren();
+	_active.reset();
+	if (not _tabs.empty()) {
+		activate(_tabs[std::min(index, _tabs.size() - 1uz)].id);
+	}
+}
+
+void TabStack::activate(ref<const PanelId> id_) {
+
+	const auto it = std::ranges::find_if(_tabs, [&](const Tab& tab_) { return tab_.id == id_; });
+	if (it == _tabs.end()) {
+		return;
+	}
+
+	const auto changed = not _active.has_value() || not(*_active == id_);
+	if (changed) {
+		_active = id_;
+		_content->clearChildren();
+		_content->addChild(it->scope);
+		for (const auto& tab : _tabs) {
+			tab.header->setStyleState(InteractiveStateFlagBits::eSelected, tab.id == id_);
+			tab.background->setStyleState(InteractiveStateFlagBits::eSelected, tab.id == id_);
+		}
+	}
+
+	if (const auto window = std::dynamic_pointer_cast<Window>(root()); window != nullptr) {
+		auto target = it->scope->remembered();
+		if (target == nullptr) {
+			target = it->scope;
+		}
+		_router.focus(window, target);
+	}
+
+	if (changed && onActivated) {
+		onActivated(id_);
+	}
+}
+
+Opt<PanelId> TabStack::activeTab() const {
+	return _active;
+}
+
+sptr<FocusScope> TabStack::scopeOf(ref<const PanelId> id_) const {
+	const auto it = std::ranges::find_if(_tabs, [&](const Tab& tab_) { return tab_.id == id_; });
+	return it != _tabs.end() ? it->scope : nullptr;
+}
+
+sptr<Widget> TabStack::headerOf(ref<const PanelId> id_) const {
+	const auto it = std::ranges::find_if(_tabs, [&](const Tab& tab_) { return tab_.id == id_; });
+	return it != _tabs.end() ? it->header : nullptr;
+}
+
+sptr<Widget> TabStack::closeButtonOf(ref<const PanelId> id_) const {
+	const auto it = std::ranges::find_if(_tabs, [&](const Tab& tab_) { return tab_.id == id_; });
+	return it != _tabs.end() ? it->close : nullptr;
+}
+
+void TabStack::shift(const bool backwards_) {
+
+	if (_tabs.size() < 2uz || not _active.has_value()) {
+		return;
+	}
+
+	const auto it = std::ranges::find_if(_tabs, [&](const Tab& tab_) { return tab_.id == *_active; });
+	const auto index = static_cast<size_t>(it - _tabs.begin());
+	const auto next = backwards_ ? (index + _tabs.size() - 1uz) % _tabs.size() : (index + 1uz) % _tabs.size();
+	activate(_tabs[next].id);
+}
+
+EventReply TabStack::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
+
+	if (event_._key == input::key::tab && (event_._modifier & input::mod::ctrl) != 0u) {
+		shift((event_._modifier & input::mod::shift) != 0u);
+		return EventReply::consumed();
+	}
+
+	return VerticalLayout::invokeOnKeyDown(event_);
+}

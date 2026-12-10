@@ -1,0 +1,85 @@
+#pragma once
+
+#include "DockTree.hpp"
+#include <Engine.Reflow.Uikit/Atom/Layout/HorizontalLayout.hpp>
+#include <Engine.Reflow.Uikit/Atom/Layout/VerticalLayout.hpp>
+#include <Engine.Reflow.Uikit/Desc/Surface.hpp>
+#include <Engine.Reflow.Uikit/Exp/Button.hpp>
+
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Common;
+import Engine.Reflow;
+#endif
+
+namespace hg::engine::reflow::uikit {
+	/**
+	 * Tab header row above the content of the active tab; each tab's content sits in its own panel focus scope.
+	 */
+	class TabStack :
+		public VerticalLayout {
+	public:
+		using this_type = TabStack;
+
+		/** Pointer travel in px before a pressed header turns into a tab drag. */
+		inline constexpr static float dragThreshold = 6.F;
+
+	public:
+		explicit TabStack(ref<EventRouter> router_);
+
+		~TabStack() override;
+
+	private:
+		struct Tab {
+			PanelId id;
+			sptr<FocusScope> scope;
+			sptr<Button> header;
+			sptr<Button> close;
+			sptr<Surface> background;
+		};
+
+		ref<EventRouter> _router;
+		Vector<Tab> _tabs;
+		sptr<Stack> _bar;
+		sptr<HorizontalLayout> _headers;
+		sptr<Stack> _content;
+		Opt<PanelId> _active;
+
+	private:
+		void rebuildHeaders();
+
+		void shift(bool backwards_);
+
+	public:
+		/**
+		 * Fires when a close button is clicked; the stack never removes the tab by itself.
+		 */
+		std::function<void(cref<PanelId>)> onCloseRequested;
+
+		std::function<void(cref<PanelId>)> onActivated;
+
+		/**
+		 * Fires once the pointer moved past `dragThreshold` while pressed on a header.
+		 */
+		std::function<void(cref<PanelId>, math::vec2 pointer_)> onTabDragStart;
+
+		void addTab(cref<PanelId> id_, StringView title_, sptr<Widget> content_, Opt<u32> at_);
+
+		void removeTab(cref<PanelId> id_);
+
+		/**
+		 * Shows the tab and focuses the remembered widget of its scope.
+		 */
+		void activate(cref<PanelId> id_);
+
+		[[nodiscard]] Opt<PanelId> activeTab() const;
+
+		[[nodiscard]] sptr<FocusScope> scopeOf(cref<PanelId> id_) const;
+
+		[[nodiscard]] sptr<Widget> headerOf(cref<PanelId> id_) const;
+
+		[[nodiscard]] sptr<Widget> closeButtonOf(cref<PanelId> id_) const;
+
+	public:
+		EventReply invokeOnKeyDown(ref<const KeyboardEvent> event_) override;
+	};
+}
