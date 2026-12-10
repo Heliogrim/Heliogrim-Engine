@@ -23,10 +23,14 @@ namespace hg::engine::render::graph {
 		Vector<vk::PipelineStageFlags2> waitStages;
 		Vector<vk::Semaphore> signals;
 
-		[[nodiscard]] Vector<vk::SemaphoreSubmitInfo> waitInfos() const;
+		/** Clears `out_`, then fills it. */
+		void waitInfos(ref<Vector<vk::SemaphoreSubmitInfo>> out_) const;
 
-		/** The binary signals after `head_` (the timeline signal). */
-		[[nodiscard]] Vector<vk::SemaphoreSubmitInfo> signalInfos(Opt<vk::SemaphoreSubmitInfo> head_ = None) const;
+		/** Clears `out_`, then fills it with `head_` (the timeline signal) and the binary signals. */
+		void signalInfos(ref<Vector<vk::SemaphoreSubmitInfo>> out_, Opt<vk::SemaphoreSubmitInfo> head_ = None) const;
+
+		/** Submits the waits and signals alone, without a timeline value; the caller holds the queue's submit lock. */
+		void submit(ref<const vk::Queue> queue_) const;
 	};
 
 	inline const FrameSync noSync {};
@@ -76,6 +80,17 @@ namespace hg::engine::render::graph {
 			bool pending = false;
 			/* a prologue is in flight without a timeline value: `retire` must drain the queue before it resets the pool */
 			bool orphaned = false;
+
+			/* per-frame scratch, cleared per frame so the capacity stays; never holds pointers into bump memory */
+			Vector<bool> active, reachable;
+			Vector<Vector<ptr<const BarrierSet>>> before, after;
+			Vector<Vector<u32>> children;
+			Vector<u32> roots, order;
+			Vector<ptr<engine::accel::AccelCommandBuffer>> buffers;
+			Vector<std::pair<ptr<const PersistentResource>, ptr<engine::accel::AccelCommandBuffer>>> fresh;
+			Vector<vk::CommandBufferSubmitInfo> infos, prologue;
+			Vector<ptr<const PersistentResource>> transitioned;
+			Vector<vk::SemaphoreSubmitInfo> waits, signals;
 		};
 
 	private:
@@ -142,5 +157,9 @@ namespace hg::engine::render::graph {
 
 		/** Command buffers created so far; for tests. */
 		[[nodiscard]] u64 bufferCount() const;
+
+	public:
+		/** Data pointers of the slot's `order`, first filled `before` entry and `infos` scratch; for tests. */
+		[[nodiscard]] std::array<ptr<const void>, 3uz> scratchFingerprint(const u32 slot_) const;
 	};
 }
