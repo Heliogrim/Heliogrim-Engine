@@ -116,7 +116,7 @@ void Viewport::tick() {
 }
 
 void Viewport::tidy() {
-	// Runs inside CorePipeline::Teardown at stop (holds the RenderSceneManager write); at runtime after RenderTick via Housekeeping::commit.
+	// Runs inside CorePipeline::Teardown (holds the RenderSceneManager write): at stop and through the EditorShell scene release at run time.
 	if (_renderTarget != nullptr) {
 		const auto gfx = engine::Graphics::get();
 		const auto sceneManager = gfx.has_value() ? gfx->getSceneManager() : nullptr;

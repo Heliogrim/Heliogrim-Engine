@@ -23,7 +23,7 @@ namespace hg::editor::ui {
 			ref<engine::reflow::EventRouter> router_,
 			ref<PanelRegistry> registry_,
 			ref<engine::reflow::uikit::NotificationCenter> center_,
-			ref<engine::reflow::UiQueue> /*queue_*/,
+			ref<engine::reflow::UiQueue> queue_,
 			std::filesystem::path layoutFile_
 		);
 
@@ -43,6 +43,7 @@ namespace hg::editor::ui {
 		ref<engine::reflow::EventRouter> _router;
 		ref<PanelRegistry> _registry;
 		ref<engine::reflow::uikit::NotificationCenter> _center;
+		ref<engine::reflow::UiQueue> _queue;
 		std::filesystem::path _file;
 
 		ShellLayout _layout;
@@ -54,6 +55,10 @@ namespace hg::editor::ui {
 		Vector<Mounted> _windows;
 		Vector<std::pair<engine::reflow::uikit::PanelId, sptr<engine::reflow::Widget>>> _pending;
 		Opt<engine::reflow::uikit::DialogHandle> _dialog;
+		std::function<void(mref<sptr<engine::reflow::Widget>>)> _sceneRelease;
+		/** Records of kinds nobody registers, kept so a missing plugin loses nothing. */
+		Vector<DocumentRecord> _orphans;
+		u64 _ticker = 0uLL;
 
 		bool _dirty = false;
 		bool _writeFailed = false;
@@ -62,6 +67,9 @@ namespace hg::editor::ui {
 	public:
 		/** Called before mount; unset: the content is set as is. */
 		void setRootWrap(std::function<sptr<engine::reflow::Widget>(mref<sptr<engine::reflow::Widget>>)> wrap_);
+
+		/** Receives widgets of rendersScene kinds the dock drops; unset: dropped inline. unmount() never calls it. */
+		void setSceneRelease(std::function<void(mref<sptr<engine::reflow::Widget>>)> release_);
 
 		void mount(ref<const sptr<engine::reflow::Window>> window_);
 
@@ -100,4 +108,7 @@ namespace hg::editor::ui {
 
 		[[nodiscard]] Opt<u64> placementFor(StringView kind_) const;
 	};
+
+	/** Saves, then unmounts host and shell: the one orderly path before the shell objects are destroyed. */
+	extern void unmountShellUi(ref<EditorShell> shell_, ref<engine::reflow::uikit::NotificationHost> host_);
 }

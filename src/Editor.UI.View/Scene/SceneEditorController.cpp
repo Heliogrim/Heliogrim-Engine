@@ -22,5 +22,5 @@ void SceneEditorController::setup() {
 
 	/**/
 
-	_view = makeSceneEditorView(*this);
+	_view = makeSceneEditorView();
 }

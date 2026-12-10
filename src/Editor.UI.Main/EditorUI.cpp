@@ -14,9 +14,12 @@ import Engine.Assets;
 import Engine.Assets.System;
 import Engine.Assets.Type;
 import Engine.Common;
+import Engine.Core.Schedule;
 import Engine.Graphics.Loader;
 import Engine.Reflow;
+import Engine.Reflow.Uikit;
 import Engine.Resource;
+import Engine.Scheduler;
 
 using namespace hg::editor::ui;
 using namespace hg::engine::core;
@@ -31,6 +34,12 @@ editor::EditorUI::EditorUI(ref<EditorEngine> engine_) :
 		{
 			SubModuleDependency {
 				EditorDepKey,
+				SubModuleOrder::eSuccessor,
+				true
+			},
+			// Stops before Reflow: the shell must be unmounted while windows and the router are alive.
+			SubModuleDependency {
+				ReflowDepKey,
 				SubModuleOrder::eSuccessor,
 				true
 			}
@@ -89,7 +98,28 @@ void editor::EditorUI::start() {
 
 void editor::EditorUI::stop() {
 
+	// Teardown order: save and unmount the shell UI and drop the panels on the Teardown stage, then the queue, then the owners.
+	if (_shell != nullptr) {
+		// EditorEngine::stop runs the module stops on a scheduler task and stops the CorePipeline last, so the Teardown stage still advances here.
+		auto unmounted = scheduler::Signal {};
+		scheduler::execOnStage(
+			[this, &unmounted] {
+				unmountShellUi(*_shell, *_notificationHost);
+				_sceneEditorController.reset();
+				unmounted.set();
+			},
+			core::schedule::CorePipeline::Teardown
+		);
+		unmounted.wait();
+	}
+
 	_sceneEditorController.reset();
+
+	reflow::UiQueue::get().clear();
+	_shell.reset();
+	_notificationHost.reset();
+	_panelRegistry.reset();
+	_notificationCenter.reset();
 
 	_uiServices.sceneHierarchyService.reset();
 	_uiServices.propertyService.reset();
@@ -112,6 +142,10 @@ ref<const EditorUiModel> editor::EditorUI::getEditorModel() const noexcept {
 
 ref<const EditorUiServices> editor::EditorUI::getEditorServices() const noexcept {
 	return _uiServices;
+}
+
+sptr<reflow::uikit::NotificationCenter> editor::EditorUI::notificationCenter() const noexcept {
+	return _notificationCenter;
 }
 
 ref<const AssetGuid> editor::EditorUI::getDefaultFontGuid() const noexcept {

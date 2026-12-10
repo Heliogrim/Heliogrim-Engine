@@ -6,6 +6,7 @@
 #include "TestWindowManager.hpp"
 
 import Editor.UI.View;
+import Editor.UI;
 import Engine.Common;
 import Engine.Input;
 import Engine.Reflow;
@@ -47,6 +48,7 @@ namespace EditorShellModule {
 			Vector<String> makeStates;
 			Vector<wptr<Widget>> watched;
 			Vector<bool> expiredAtMake;
+			Vector<sptr<Widget>> collected;
 
 			void noteMake() {
 				expiredAtMake.push_back(std::ranges::all_of(watched, [](const auto& w_) { return w_.expired(); }));
@@ -109,6 +111,21 @@ namespace EditorShellModule {
 				addTool("editor.scene-viewport", true);
 				addTool("editor.properties");
 				addTool("editor.asset-browser");
+				registry.add(
+					PanelKind {
+						.id = "test.scene",
+						.title = "Scene",
+						.rendersScene = true,
+						.tool = true,
+						.make = [this](ref<const PanelId>, StringView) -> sptr<Widget> {
+							noteMake();
+							auto probe = make_sptr<Probe>();
+							made.push_back(probe);
+							return probe;
+						},
+						.saveState = {}
+					}
+				);
 				registry.add(
 					PanelKind {
 						.id = "test.doc",
@@ -519,5 +536,195 @@ namespace EditorShellModule {
 		press(keyEnter);
 		ASSERT_FALSE(expiredAtMake.empty());
 		for (const auto flag : expiredAtMake) { EXPECT_TRUE(flag); }
+	}
+
+	namespace {
+		/** Records the keys it receives. */
+		class KeyWrapper final :
+			public InputBindingProvider {
+		public:
+			bool seen = false;
+
+			KeyWrapper() : InputBindingProvider(nullptr) {}
+
+			EventReply invokeOnKeyDown(ref<const KeyboardEvent>) override {
+				seen = true;
+				return EventReply {};
+			}
+		};
+	}
+
+	TEST_F(EditorShell, UnknownKindShowsPlaceholderTab) {
+		auto stored = ShellLayout {};
+		stored.projects[String { "a" }] = makeDefaultProjectState();
+		auto& project = stored.projects[String { "a" }];
+		project.windows.front().dock.insertIntoStack(defaultStack("editor.scene-viewport"), pid("test.gone"), None);
+		project.documents.push_back(DocumentRecord { .panel = pid("test.gone"), .state = "x" });
+		ASSERT_TRUE(writeShellLayout(file, stored).has_value());
+		shell = makeShell();
+
+		start("a");
+		ASSERT_TRUE(shell->tree("main").stackOf(pid("test.gone")).has_value());
+		const auto content = shell->area("main").content(pid("test.gone"));
+		ASSERT_NE(content, nullptr);
+		EXPECT_EQ(std::dynamic_pointer_cast<Probe>(content), nullptr);
+
+		shell->saveNow();
+		const auto& saved = shell->layout().projects.at(String { "a" });
+		EXPECT_TRUE(saved.windows.front().dock.stackOf(pid("test.gone")).has_value());
+		const auto record = std::ranges::find_if(saved.documents, [](const auto& d_) { return d_.panel == pid("test.gone"); });
+		ASSERT_NE(record, saved.documents.end());
+		EXPECT_EQ(record->state, "x");
+
+		const auto read = readShellLayout(file);
+		ASSERT_TRUE(read.has_value());
+		const auto& docs = read.value().projects.at(String { "a" }).documents;
+		EXPECT_TRUE(std::ranges::any_of(docs, [](const auto& d_) { return d_.panel == pid("test.gone") && d_.state == "x"; }));
+	}
+
+	TEST_F(EditorShell, UnknownKindSurvivesProjectSwitch) {
+		auto stored = ShellLayout {};
+		stored.projects[String { "a" }] = makeDefaultProjectState();
+		auto& project = stored.projects[String { "a" }];
+		project.windows.front().dock.insertIntoStack(defaultStack("editor.scene-viewport"), pid("test.gone"), None);
+		project.documents.push_back(DocumentRecord { .panel = pid("test.gone"), .state = "x" });
+		ASSERT_TRUE(writeShellLayout(file, stored).has_value());
+		shell = makeShell();
+
+		start("a");
+		shell->switchProject("b");
+		EXPECT_FALSE(shell->tree("main").stackOf(pid("test.gone")).has_value());
+		shell->switchProject("a");
+		EXPECT_TRUE(shell->tree("main").stackOf(pid("test.gone")).has_value());
+		shell->saveNow();
+		const auto& saved = shell->layout().projects.at(String { "a" });
+		const auto record = std::ranges::find_if(saved.documents, [](const auto& d_) { return d_.panel == pid("test.gone"); });
+		ASSERT_NE(record, saved.documents.end());
+		EXPECT_EQ(record->state, "x");
+	}
+
+	TEST_F(EditorShell, TeardownOrderLeavesNoShellWidgets) {
+		auto centre = make_sptr<NotificationCenter>(queue);
+		auto host = NotificationHost::mount(router(), window, *centre, queue);
+		shell.reset();
+		auto local = make_uptr<editor::ui::EditorShell>(router(), registry, *centre, queue, file);
+		local->setSceneRelease([this](mref<sptr<Widget>> w_) { collected.push_back(std::move(w_)); });
+		local->mount(window);
+		local->switchProject("a");
+		local->openPanel("test.doc", "d");
+		local->openPanel("test.scene", "");
+		centre->post(
+			Notice {
+				.id = 0uLL, .severity = NoticeSeverity::eInfo, .origin = NoticeOrigin::eUser, .title = "t", .description = "d",
+				.actions = {}, .progress = nullptr, .group = {}, .posted = std::chrono::steady_clock::now()
+			}
+		);
+		queue.drain();
+		tick();
+		queue.drain();
+		tick();
+
+		const auto areaRef = wptr<Widget> { window->children()->back() };
+		auto docRef = wptr<Widget> {};
+		auto sceneRef = wptr<Widget> {};
+		{
+			const auto doc = local->area("main").content(pid("test.doc", "d"));
+			const auto scene = local->area("main").content(pid("test.scene"));
+			ASSERT_NE(doc, nullptr);
+			ASSERT_NE(scene, nullptr);
+			docRef = doc;
+			sceneRef = scene;
+		}
+		const auto hostRef = wptr<NotificationHost> { host };
+		auto hadLayer = false;
+		for (const auto& layer : window->layers()) { hadLayer = hadLayer || layer->band == LayerBand::eNotification; }
+		EXPECT_TRUE(hadLayer);
+
+		unmountShellUi(*local, *host);
+		EXPECT_TRUE(areaRef.expired());
+		EXPECT_TRUE(docRef.expired());
+		EXPECT_TRUE(sceneRef.expired());
+		EXPECT_TRUE(collected.empty());
+
+		const auto weak = wptr<NotificationCenter> { centre };
+		queue.clear();
+		local.reset();
+		host.reset();
+		registry = PanelRegistry {};
+		centre.reset();
+
+		ASSERT_EQ(window->children()->back(), NullWidget::instance());
+		for (const auto& layer : window->layers()) { EXPECT_NE(layer->band, LayerBand::eNotification); }
+		EXPECT_TRUE(hostRef.expired());
+		const auto read = readShellLayout(file);
+		ASSERT_TRUE(read.has_value());
+		const auto& saved = read.value().projects.at(String { "a" });
+		EXPECT_TRUE(saved.windows.front().dock.stackOf(pid("test.doc", "d")).has_value());
+		EXPECT_TRUE(saved.windows.front().dock.stackOf(pid("test.scene")).has_value());
+
+		auto reached = false;
+		queue.post([weak, &reached] { reached = weak.lock() != nullptr; });
+		queue.drain();
+		EXPECT_FALSE(reached);
+		tick();
+		router().route(window, engine::input::event::MouseButtonEvent { math::ivec2 { 300, 220 }, 1u, true, 0u });
+		router().route(window, engine::input::event::MouseButtonEvent { math::ivec2 { 300, 220 }, 1u, false, 0u });
+	}
+
+	TEST_F(EditorShell, ClosedSceneTabGoesThroughRelease) {
+		shell->setSceneRelease([this](mref<sptr<Widget>> w_) { collected.push_back(std::move(w_)); });
+		start("a");
+		shell->openPanel("test.scene", "");
+		auto ref = wptr<Widget> {};
+		{
+			const auto scene = shell->area("main").content(pid("test.scene"));
+			ASSERT_NE(scene, nullptr);
+			ref = scene;
+		}
+
+		shell->area("main").close(pid("test.scene"));
+		EXPECT_FALSE(ref.expired());
+		ASSERT_EQ(collected.size(), 1uz);
+		EXPECT_EQ(collected.front(), ref.lock());
+		EXPECT_EQ(collected.front()->parent(), nullptr);
+		collected.clear();
+		EXPECT_TRUE(ref.expired());
+
+		shell->openPanel("test.scene", "");
+		const auto reopened = wptr<Widget> { shell->area("main").content(pid("test.scene")) };
+		EXPECT_FALSE(reopened.expired());
+		shell->resetLayout();
+		settle();
+		press(keyEnter);
+		// the default layout's scene viewport fixture is a scene panel too
+		ASSERT_GE(collected.size(), 1uz);
+		EXPECT_NE(std::ranges::find(collected, reopened.lock()), collected.end());
+		collected.clear();
+
+		shell->openPanel("test.doc", "d");
+		const auto doc = wptr<Widget> { shell->area("main").content(pid("test.doc", "d")) };
+		shell->area("main").close(pid("test.doc", "d"));
+		EXPECT_TRUE(collected.empty());
+		EXPECT_TRUE(doc.expired());
+	}
+
+	TEST_F(EditorShell, RootWrapKeepsKeysReachable) {
+		auto wrapper = make_sptr<KeyWrapper>();
+		shell->setRootWrap(
+			[wrapper](mref<sptr<Widget>> content_) -> sptr<Widget> {
+				wrapper->setContent(std::move(content_));
+				return wrapper;
+			}
+		);
+		start("a");
+		EXPECT_EQ(window->children()->back(), wrapper);
+		EXPECT_EQ(shell->area("main").parent(), wrapper);
+		shell->openPanel("test.doc", "d");
+		settle();
+		press(0x41U);
+		EXPECT_TRUE(wrapper->seen);
+
+		shell->unmount();
+		EXPECT_EQ(window->children()->back(), NullWidget::instance());
 	}
 }

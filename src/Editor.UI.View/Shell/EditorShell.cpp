@@ -14,6 +14,8 @@ using namespace hg::engine::reflow::uikit;
 
 namespace {
 	[[nodiscard]] bool isDocument(cref<PanelRegistry> registry_, cref<PanelId> id_);
+
+	[[nodiscard]] sptr<Widget> makePlaceholder(cref<PanelId> id_);
 }
 
 /**/
@@ -51,12 +53,13 @@ EditorShell::EditorShell(
 	ref<EventRouter> router_,
 	ref<PanelRegistry> registry_,
 	ref<NotificationCenter> center_,
-	ref<UiQueue>,
+	ref<UiQueue> queue_,
 	std::filesystem::path layoutFile_
 ) :
 	_router(router_),
 	_registry(registry_),
 	_center(center_),
+	_queue(queue_),
 	_file(::hg::move(layoutFile_)) {
 	if (not _file.empty()) { _layout = loadOrEmpty(_file, _center); }
 }
@@ -67,6 +70,10 @@ EditorShell::~EditorShell() {
 
 void EditorShell::setRootWrap(std::function<sptr<Widget>(mref<sptr<Widget>>)> wrap_) {
 	_wrap = ::hg::move(wrap_);
+}
+
+void EditorShell::setSceneRelease(std::function<void(mref<sptr<Widget>>)> release_) {
+	_sceneRelease = ::hg::move(release_);
 }
 
 void EditorShell::mount(ref<const sptr<Window>> window_) {
@@ -83,15 +90,20 @@ void EditorShell::mount(ref<const sptr<Window>> window_) {
 				return widget;
 			}
 			const auto kind = _registry.find(id_.kind);
-			return kind.has_value() ? kind->make(id_, StringView {}) : sptr<Widget> {};
+			return kind.has_value() ? kind->make(id_, StringView {}) : makePlaceholder(id_);
 		},
 		[this](cref<PanelId> id_) -> String {
 			const auto kind = _registry.find(id_.kind);
 			if (kind.has_value() && kind->tool) { return kind->title; }
-			return id_.key.empty() && kind.has_value() ? kind->title : id_.key;
+			if (not kind.has_value()) { return id_.key.empty() ? id_.kind : id_.key; }
+			return id_.key.empty() ? kind->title : id_.key;
 		}
 	);
 	area->setTree(DockTree::single());
+	area->onContentReleased = [this](cref<PanelId> id_, mref<sptr<Widget>> widget_) {
+		const auto kind = _registry.find(id_.kind);
+		if (kind.has_value() && kind->rendersScene && _sceneRelease) { _sceneRelease(::hg::move(widget_)); }
+	};
 
 	auto content = sptr<Widget> { area };
 	if (_wrap) { content = _wrap(::hg::move(content)); }
@@ -104,9 +116,19 @@ void EditorShell::mount(ref<const sptr<Window>> window_) {
 	area->onChanged = [this, id = String { mainWindowId }]() {
 		if (auto* entry = mounted(id); entry != nullptr) { changed(*entry); }
 	};
+
+	if (_ticker == 0uLL) {
+		// 0 after the queue was cleared: no ticker, no debounce, saveNow still works.
+		_ticker = _queue.addTicker([this]() { tick(std::chrono::steady_clock::now()); });
+	}
 }
 
 void EditorShell::unmount() {
+
+	if (_ticker != 0uLL) {
+		_queue.removeTicker(_ticker);
+		_ticker = 0uLL;
+	}
 
 	if (_dialog.has_value()) {
 		auto handle = ::hg::move(_dialog).value();
@@ -126,9 +148,10 @@ void EditorShell::unmount() {
 		entry.area.reset();
 		entry.window.reset();
 	}
-	// shortcut: secondary windows are not closed here, closeNow arrives with Task 13; the ticker removal belongs to 11c.
+	// shortcut: secondary windows are not closed here, closeNow arrives with Task 13.
 	_windows.clear();
 	_pending.clear();
+	_orphans.clear();
 	_hasProject = false;
 	_project.clear();
 	_wrap = nullptr;
@@ -159,6 +182,7 @@ void EditorShell::applyState(cref<ProjectShellState> state_) {
 	// Old widgets go before the first make (ruling C2); stored state makes a close prompt moot.
 	for (auto& entry : _windows) { entry.area->setTree(DockTree::single()); }
 	_pending.clear();
+	_orphans.clear();
 
 	for (auto& entry : _windows) {
 		const auto dock = std::ranges::find_if(state_.windows, [&](const auto& w_) { return w_.id == entry.id; });
@@ -170,11 +194,12 @@ void EditorShell::applyState(cref<ProjectShellState> state_) {
 		for (const auto& stackId : dock->dock.stacks()) {
 			for (const auto& panel : std::get<DockStack>(*dock->dock.node(stackId)).panels) {
 				const auto kind = _registry.find(panel.kind);
-				::hg::assertd(kind.has_value());
-				// shortcut: an unregistered kind keeps an empty tab, the placeholder arrives with Task 11c.
-				if (not kind.has_value()) { continue; }
-
 				const auto record = std::ranges::find_if(state_.documents, [&](const auto& d_) { return d_.panel == panel; });
+				if (not kind.has_value()) {
+					if (record != state_.documents.end()) { _orphans.push_back(*record); }
+					_pending.emplace_back(panel, makePlaceholder(panel));
+					continue;
+				}
 				auto widget = kind->make(panel, record != state_.documents.end() ? StringView { record->state } : StringView {});
 				if (widget == nullptr) {
 					tree.remove(panel);
@@ -325,6 +350,11 @@ void EditorShell::capture() {
 		const auto& tree = entry.area->tree();
 		for (const auto& stackId : tree.stacks()) {
 			for (const auto& panel : std::get<DockStack>(*tree.node(stackId)).panels) {
+				if (not _registry.find(panel.kind).has_value()) {
+					const auto orphan = std::ranges::find_if(_orphans, [&](const auto& d_) { return d_.panel == panel; });
+					if (orphan != _orphans.end()) { state.documents.push_back(*orphan); }
+					continue;
+				}
 				if (isDocument(_registry, panel)) {
 					const auto kind = _registry.find(panel.kind);
 					const auto content = entry.area->content(panel);
@@ -364,6 +394,12 @@ void EditorShell::capture() {
 
 cref<ShellLayout> EditorShell::layout() const noexcept { return _layout; }
 
+void editor::ui::unmountShellUi(ref<EditorShell> shell_, ref<NotificationHost> host_) {
+	shell_.saveNow();
+	host_.unmount();
+	shell_.unmount();
+}
+
 ptr<EditorShell::Mounted> EditorShell::mounted(StringView windowId_) {
 	const auto it = std::ranges::find_if(_windows, [&](const auto& w_) { return w_.id == windowId_; });
 	return it == _windows.end() ? nullptr : std::addressof(*it);
@@ -380,5 +416,18 @@ namespace {
 	bool isDocument(cref<PanelRegistry> registry_, cref<PanelId> id_) {
 		const auto kind = registry_.find(id_.kind);
 		return kind.has_value() && not kind->tool;
+	}
+
+	sptr<Widget> makePlaceholder(cref<PanelId> id_) {
+		auto root = make_sptr<uikit::Stack>();
+
+		auto background = make_sptr<Surface>();
+		background->component = "panel-placeholder"sv;
+		root->addChild(::hg::move(background));
+
+		auto text = make_sptr<Text>();
+		text->setText(string { "Unknown panel " } + string { id_.kind });
+		root->addChild(::hg::move(text));
+		return root;
 	}
 }
