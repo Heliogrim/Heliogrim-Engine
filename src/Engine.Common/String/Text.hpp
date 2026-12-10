@@ -1,10 +1,8 @@
 #pragma once
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
-import Engine.Common;
-#endif
+#include "Utf8String.hpp"
 
 namespace hg {
-	using Text = std::basic_string<u8>;
-	using TextView = std::basic_string_view<u8>;
+	using Text = Utf8String;
+	using TextView = Utf8StringView;
 }
