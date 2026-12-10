@@ -1,5 +1,6 @@
 #include "Png.hpp"
 
+#include <Engine.Common/String/Utf8String.hpp>
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Graphics/vkinc.hpp>
 
@@ -12,6 +13,7 @@ import Engine.Assets.System;
 import Engine.Assets.Type;
 import Engine.Core;
 import Engine.Graphics;
+import Engine.Logging;
 import Engine.Reflect;
 import Engine.Resource;
 import Engine.Storage.System;
@@ -55,7 +57,13 @@ bool EditorPngTextureTransformer::canUse(nmpt<const engine::assets::TextureAsset
 	/**/
 
 	for (const auto& source : image->sources()) {
-		if (source.path().name().ends_with(".png")) {
+		const auto name = source.path().name();
+		if (not name.has_value()) {
+			IM_CORE_ERROR("source name is not expressible as UTF-8");
+			return false;
+		}
+
+		if (name->ends_with(u8".png")) {
 			return true;
 		}
 	}

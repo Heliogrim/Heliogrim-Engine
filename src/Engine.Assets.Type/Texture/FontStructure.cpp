@@ -13,7 +13,7 @@ void access::Structure<FontAsset>::serialize(const FontAsset& self_, mref<Struct
 	sources.reserve(self_._sources.size());
 
 	for (const auto& entry : self_._sources) {
-		sources.push_back(string { entry.encode() });
+		sources.push_back(string { entry.encodeNative() });
 	}
 
 	record_.insertSlot<string, Vector>("sources") << sources;

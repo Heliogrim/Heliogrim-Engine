@@ -17,7 +17,7 @@ void access::Structure<StaticGeometry>::serialize(cref<StaticGeometry> self_, mr
 	sources.reserve(self_._sources.size());
 
 	for (const auto& entry : self_._sources) {
-		sources.push_back(entry.encode());
+		sources.push_back(entry.encodeNative());
 	}
 
 	record_.insertSlot<string, Vector>("sources") << sources;

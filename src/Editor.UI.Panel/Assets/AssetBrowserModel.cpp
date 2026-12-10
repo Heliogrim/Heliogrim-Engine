@@ -101,7 +101,7 @@ void AssetBrowserModel::changeDirectory(ref<const fs::Path> nextPath_) {
 		proxyUrl = proxyUrl.parent_path();
 	}
 
-	if (proxyUrl.has_root_name() && proxyUrl.root_name().native().size() != basePath.name().size()) {
+	if (proxyUrl.has_root_name() && proxyUrl.root_name().native().size() != basePath.nativeName().size()) {
 		proxyParts.push_back(
 			proxyUrl.root_name().string().substr(
 				static_cast<String>(basePath).size() + 1/* Separator Size */

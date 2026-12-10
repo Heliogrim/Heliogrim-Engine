@@ -5,9 +5,6 @@ import Engine.Common;
 #endif
 
 namespace hg {
-	using Utf8String = std::u8string;
-	using Utf8StringView = std::u8string_view;
-
 	/** Raw bytes of the text; the byte string is only valid UTF-8 if it came from one. */
 	[[nodiscard]] extern String toByteString(const Utf8StringView text_);
 
