@@ -94,6 +94,7 @@ void AffineThread::drain() {
 		}
 
 		// A throwing item already destroyed its closure, which drops its promise (eDropped).
+		_running.fetch_add(1uL, std::memory_order::release);
 		try {
 			std::move(item)();
 		} catch (const std::exception& exc_) {
@@ -101,6 +102,7 @@ void AffineThread::drain() {
 		} catch (...) {
 			IM_CORE_ERRORF("Affine thread `{}` item threw an unknown exception.", _name);
 		}
+		_running.fetch_sub(1uL, std::memory_order::release);
 	}
 }
 
@@ -124,6 +126,12 @@ void AffineThread::stop() {
 		_joined.wait(false, std::memory_order::acquire);
 		return;
 	}
+	// design: a modal (file dialog) is not cancelled; say why shutdown waits
+	if (_running.load(std::memory_order::acquire) != 0uL) {
+		_warnings.fetch_add(1uLL, std::memory_order::relaxed);
+		IM_CORE_WARNF("Affine thread `{}` is stopping while an item (e.g. a modal dialog) still runs; waiting for it to return.", _name);
+	}
+
 	_thread.join();
 	_joined.store(true, std::memory_order::release);
 	_joined.notify_all();
@@ -199,5 +207,9 @@ void AffineThread::warnRejected() {
 #ifdef _DEBUG
 u64 AffineThread::warningsIssued() const noexcept {
 	return _warnings.load(std::memory_order::relaxed);
+}
+
+u32 AffineThread::itemsRunning() const noexcept {
+	return _running.load(std::memory_order::acquire);
 }
 #endif
