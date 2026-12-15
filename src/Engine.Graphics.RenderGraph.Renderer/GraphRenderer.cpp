@@ -3,6 +3,7 @@
 #include <Engine.Graphics/vkinc.hpp>
 
 import Engine.Accel.Effect;
+import Engine.Asserts;
 import Engine.Diagnostics;
 import Engine.Logging;
 
@@ -53,6 +54,11 @@ GraphRenderer::GraphRenderer(
 GraphRenderer::~GraphRenderer() {
 	// the scheduler must outlive every GraphRenderer: queued compile tasks have to run for `_inflight` to reach zero
 	while (_inflight.load() != 0uL) {
+		// a stopped scheduler leaks its queue unrun, so the count can never reach zero
+		if (_scheduler.getWorkerCount() == 0uz) {
+			::hg::panic("GraphRenderer destroyed after its scheduler stopped with compile tasks in flight");
+		}
+
 		std::this_thread::yield();
 	}
 

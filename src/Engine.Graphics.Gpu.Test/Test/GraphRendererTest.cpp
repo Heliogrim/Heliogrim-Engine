@@ -51,6 +51,51 @@ namespace hg::test::gpu {
 			}
 		};
 
+		/** Leaks every task unrun and reports no workers, like `CompScheduler::destroy` leaves its queue. */
+		class DroppingScheduler final :
+			public engine::Scheduler {
+		public:
+			void setup(u32, u32, ref<const engine::scheduler::LanePolicyConfig>) override {}
+
+			void finalize() override {}
+
+			void destroy() override {}
+
+			void delay(mref<task_handle_type>, const u32) override {}
+
+			void exec(mref<task_handle_type>) override {}
+
+			void execResolved(mref<task_handle_type>) override {}
+
+			void execBoostable(mref<task_handle_type>, ptr<engine::scheduler::BoostCell>) override {}
+
+			[[nodiscard]] const non_owning_rptr<engine::scheduler::CompositePipeline> getCompositePipeline() const noexcept override {
+				return nullptr;
+			}
+
+			bool execOnStage(mref<task_handle_type>, const non_owning_rptr<const engine::scheduler::Stage>) override {
+				return false;
+			}
+
+			bool execOnStages(
+				mref<task_handle_type>,
+				const non_owning_rptr<const engine::scheduler::Stage>,
+				const non_owning_rptr<const engine::scheduler::Stage>
+			) override {
+				return false;
+			}
+
+			[[nodiscard]] size_t getWorkerCount() const override {
+				return 0uz;
+			}
+
+			[[nodiscard]] u64 queued(const engine::scheduler::Lane) const override {
+				return 0uLL;
+			}
+
+			void wait() const override {}
+		};
+
 		std::atomic<u32> bodyRuns { 0uL };
 
 		class CountBody final :
@@ -648,6 +693,16 @@ namespace hg::test::gpu {
 		device()->vkDevice().destroySemaphore(presentable);
 		device()->vkDevice().destroySemaphore(acquired);
 		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	TEST_F(GraphRendererGpu, DroppedCompileTaskPanicsInsteadOfHanging) {
+		// the lambda keeps the commas of the constructor call out of the macro arguments
+		const auto dropAndDestroy = [&] {
+			DroppingScheduler dropping {};
+			GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), dropping, source };
+			(void)once(renderer, FrameSync {}, 0uLL);
+		};
+		EXPECT_DEATH(dropAndDestroy(), "scheduler stopped");
 	}
 
 	TEST_F(GraphRendererGpu, SettingChangeSwapsAtFrameBoundary) {
