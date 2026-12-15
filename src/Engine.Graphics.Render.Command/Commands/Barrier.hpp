@@ -17,18 +17,43 @@ namespace hg::engine::render::cmd {
 		Vector<vk::BufferMemoryBarrier2> buffers;
 	};
 
-	/** Images, then buffers, live right behind the command (`allocateCommandExtra`). */
+	class RenderCommandAllocator;
+
+	/** Images, then buffers, live right behind the command; only `make` sizes and fills them. */
 	class BarrierRCmd final :
 		public RenderCommand {
 	public:
-		BarrierRCmd(const u32 imageCount_, const u32 bufferCount_) noexcept :
+		using this_type = BarrierRCmd;
+
+		/** Passkey: only `make` can name one, so the command never exists without its trailing storage. */
+		class Key {
+		private:
+			friend BarrierRCmd;
+
+		private:
+			constexpr Key() noexcept = default;
+		};
+
+	public:
+		BarrierRCmd(const Key, const u32 imageCount_, const u32 bufferCount_) noexcept :
 			imageCount(imageCount_),
 			bufferCount(bufferCount_) {}
+
+	public:
+		BarrierRCmd(cref<this_type>) = delete;
+
+		BarrierRCmd(mref<this_type>) = delete;
+
+	public:
+		ref<this_type> operator=(cref<this_type>) = delete;
+
+		ref<this_type> operator=(mref<this_type>) = delete;
 
 	public:
 		u32 imageCount;
 		u32 bufferCount;
 
+	private:
 		[[nodiscard]] ptr<vk::ImageMemoryBarrier2> imageData() noexcept {
 			return reinterpret_cast<ptr<vk::ImageMemoryBarrier2>>(this + 1);
 		}
@@ -37,6 +62,7 @@ namespace hg::engine::render::cmd {
 			return reinterpret_cast<ptr<vk::BufferMemoryBarrier2>>(imageData() + imageCount);
 		}
 
+	public:
 		[[nodiscard]] std::span<const vk::ImageMemoryBarrier2> images() const noexcept {
 			return { reinterpret_cast<ptr<const vk::ImageMemoryBarrier2>>(this + 1), imageCount };
 		}
@@ -44,6 +70,14 @@ namespace hg::engine::render::cmd {
 		[[nodiscard]] std::span<const vk::BufferMemoryBarrier2> buffers() const noexcept {
 			return { reinterpret_cast<ptr<const vk::BufferMemoryBarrier2>>(images().data() + imageCount), bufferCount };
 		}
+
+	public:
+		/** Allocates the command with room for both spans and copies them behind it. */
+		[[nodiscard]] static ptr<this_type> make(
+			ref<RenderCommandAllocator> alloc_,
+			const std::span<const vk::ImageMemoryBarrier2> images_,
+			const std::span<const vk::BufferMemoryBarrier2> buffers_
+		);
 	};
 
 	static_assert(sizeof(BarrierRCmd) % alignof(vk::ImageMemoryBarrier2) == 0uz);
