@@ -2428,7 +2428,20 @@ TEST_F(ExecutorGpu, ComputePushConstantsReachShader) {
 	EXPECT_TRUE(validation().messages().empty());
 }
 
-TEST_F(ExecutorGpu, BodyBindsUniformData) {
+namespace {
+/** Shared body of the `bind*Data` tests: writes `{ .25, .5, .75, 1 }` through a bound `params` block and reads the pixels back. */
+template <typename Run_, typename Drained_, typename Clean_, typename Bind_>
+void expectBodyBindsData(
+	ref<const sptr<engine::graphics::Device>> device,
+	ref<engine::Scheduler> scheduler,
+	const std::span<const u32> spirv,
+	const vk::DescriptorType descriptorType,
+	const BindType bindType,
+	Run_&& run,
+	Drained_&& drained,
+	Clean_&& validationClean,
+	Bind_&& bind
+) {
 	Declaration decl {};
 	BlockBuilder builder { decl };
 	const auto dest = builder.resource("dest", squareImage(), Lifetime::eTransient, Unwritten::eClear);
@@ -2437,28 +2450,28 @@ TEST_F(ExecutorGpu, BodyBindsUniformData) {
 	auto compiled = compile(std::move(decl));
 	ASSERT_EQ(compiled->passes().size(), 2uz);
 
-	DeviceBlockSource blockSource { device() };
+	DeviceBlockSource blockSource { device };
 	ResourcePool pool { blockSource };
-	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	FrameState state { device, pool, compiled, [](StringView) { return 0uLL; }, target };
 	state.activate();
 	const auto destImage = state.resource(dest)->image;
 
 	const auto bindings = std::array {
 		vk::DescriptorSetLayoutBinding { 0uL, vk::DescriptorType::eStorageImage, 1uL, vk::ShaderStageFlagBits::eCompute },
-		vk::DescriptorSetLayoutBinding { 1uL, vk::DescriptorType::eUniformBuffer, 1uL, vk::ShaderStageFlagBits::eCompute }
+		vk::DescriptorSetLayoutBinding { 1uL, descriptorType, 1uL, vk::ShaderStageFlagBits::eCompute }
 	};
-	const auto types = std::array { BindType::eStorageImage, BindType::eUniformBuffer };
+	const auto types = std::array { BindType::eStorageImage, bindType };
 	const auto names = std::array<const char*, 2> { "outImg", "params" };
-	BoundCompute rig { device()->vkDevice(), uniformSpirv, bindings, 0u, types, names };
+	BoundCompute rig { device->vkDevice(), spirv, bindings, 0u, types, names };
 
-	HostBuffer out { device(), side * side * 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+	HostBuffer out { device, side * side * 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
 	const std::array<f32, 4> value { 0.25F, 0.5F, 0.75F, 1.F };
 	LambdaBody writeBody {
 		[&](ref<PassContext> c_) {
 			auto& cmd = c_.commands();
 			cmd.bindComputePipeline(rig.handle());
 			cmd.bindImage(StringView { "outImg" }, whole(dest));
-			cmd.bindUniformData(StringView { "params" }, std::as_bytes(std::span { value }));
+			bind(cmd, std::as_bytes(std::span { value }));
 			cmd.dispatch(side / 4uL, side / 4uL, 1uL);
 		}
 	};
@@ -2472,15 +2485,15 @@ TEST_F(ExecutorGpu, BodyBindsUniformData) {
 		ordered[i] = pipes[compiled->passes()[i].index];
 	}
 
-	CommandPools pools { device() };
-	Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
-	driver::vk::VkTimeline timeline { device()->vkDevice() };
-	const auto outcome = runFrame(executor, *compiled, state, timeline, {}, bodies, {}, ordered);
+	CommandPools pools { device };
+	Executor executor { device, scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
+	driver::vk::VkTimeline timeline { device->vkDevice() };
+	const auto outcome = run(executor, *compiled, state, timeline, bodies, ordered);
 	EXPECT_TRUE(outcome.finished);
 	EXPECT_FALSE(outcome.threw);
 	timeline.shutdown();
-	EXPECT_TRUE(eventually(_finished, _spawned.load()));
-	device()->graphicsQueue()->vkQueue().waitIdle();
+	EXPECT_TRUE(drained());
+	device->graphicsQueue()->vkQueue().waitIdle();
 	ASSERT_TRUE(outcome.finished);
 
 	const auto words = out.words();
@@ -2493,7 +2506,60 @@ TEST_F(ExecutorGpu, BodyBindsUniformData) {
 	}
 
 	executor.retire(0uL, timeline);
-	EXPECT_TRUE(validation().messages().empty());
+	EXPECT_TRUE(validationClean());
+}
+}
+
+TEST_F(ExecutorGpu, BodyBindsUniformData) {
+	expectBodyBindsData(
+		device(),
+		*_scheduler,
+		uniformSpirv,
+		vk::DescriptorType::eUniformBuffer,
+		BindType::eUniformBuffer,
+		[&](auto& executor_, auto& compiled_, auto& state_, auto& timeline_, const auto bodies_, const auto pipelines_) {
+			return runFrame(executor_, compiled_, state_, timeline_, {}, bodies_, {}, pipelines_);
+		},
+		[&] { return eventually(_finished, _spawned.load()); },
+		[&] { return validation().messages().empty(); },
+		[](ref<engine::render::cmd::RenderCommandBuffer> cmd_, const std::span<const std::byte> data_) {
+			cmd_.bindData(StringView { "params" }, data_);
+		}
+	);
+}
+
+TEST_F(ExecutorGpu, BodyBindsStorageData) {
+	// SPIR-V 1.0 storage buffers are Uniform + BufferBlock: patch the one `OpDecorate %block Block`.
+	constexpr auto storageSpirv = [] {
+		auto code = std::to_array(uniformSpirv);
+		auto patched = 0uz;
+		for (auto i = 0uz; i + 2uz < code.size(); ++i) {
+			if (code[i] == 0x00030047uL && code[i + 2uz] == 0x00000002uL) {
+				code[i + 2uz] = 0x00000003uL;
+				++patched;
+			}
+		}
+		if (patched != 1uz) {
+			throw "expected exactly one OpDecorate Block"; // compile error when evaluated at compile time
+		}
+		return code;
+	}();
+
+	expectBodyBindsData(
+		device(),
+		*_scheduler,
+		storageSpirv,
+		vk::DescriptorType::eStorageBuffer,
+		BindType::eStorageBuffer,
+		[&](auto& executor_, auto& compiled_, auto& state_, auto& timeline_, const auto bodies_, const auto pipelines_) {
+			return runFrame(executor_, compiled_, state_, timeline_, {}, bodies_, {}, pipelines_);
+		},
+		[&] { return eventually(_finished, _spawned.load()); },
+		[&] { return validation().messages().empty(); },
+		[](ref<engine::render::cmd::RenderCommandBuffer> cmd_, const std::span<const std::byte> data_) {
+			cmd_.bindData(StringView { "params" }, data_);
+		}
+	);
 }
 
 TEST_F(ExecutorGpu, UploadBufferCopiesRegions) {

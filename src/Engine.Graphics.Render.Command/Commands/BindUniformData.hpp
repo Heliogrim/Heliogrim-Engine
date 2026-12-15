@@ -11,7 +11,7 @@ import std;
 #endif
 
 namespace hg::engine::render::cmd {
-	/** The `size` bytes live right behind the command in the same arena allocation (`allocateCommandExtra`). */
+	/** Serves uniform and storage elements (`RenderCommandBuffer::bindData`). The `size` bytes live right behind the command in the same arena allocation (`allocateCommandExtra`). */
 	class BindUniformDataRCmd final :
 		public RenderCommand {
 	public:
