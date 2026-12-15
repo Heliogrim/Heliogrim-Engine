@@ -155,7 +155,9 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 		}
 
 		if (_inputs) {
-			// shortcut: the inputs fill (UI capture) runs before GraphRenderer::frame opens its retire window, safe only while extract() runs solely at the render tick start ahead of every fill; open the window before the inputs once extract can run elsewhere
+			// shortcut: the inputs fill (UI capture) runs before GraphRenderer::frame opens its retire window, safe only while extract()
+			// runs solely at the render tick start ahead of every fill (the pool take/import and the grow retire tag rely on it too); open
+			// the window before the inputs once extract can run elsewhere
 			_inputs(request_, imports, settings, sync);
 		}
 
@@ -175,10 +177,11 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 		throw;
 	}
 
-	// shortcut: one slot per target, the frame retires it before reuse; use the swapchain image index once the scene blocks record (Task 14)
+	// alternating slots; the renderer's per-slot retire makes a third frame wait for the first
+	const auto slot = static_cast<u32>(_slots[request_.targetKey]++ % frameSlots);
 	try {
 		result = _renderer.frame(
-			FrameTarget { .key = request_.targetKey, .extent = extent, .slot = 0uL },
+			FrameTarget { .key = request_.targetKey, .extent = extent, .slot = slot },
 			_features,
 			settings,
 			request_.frame,
@@ -203,13 +206,24 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 		_rendered(request_.targetKey);
 	}
 
-	// a new identity is a new image or a recreated swapchain: the frame retired the slot, so the older swapchain's views go now
-	std::erase_if(
-		_views[request_.targetKey],
-		[serial = request_.targetIdentity >> targetIdentityIndexBits](const auto& entry_) {
-			return (entry_.first >> targetIdentityIndexBits) != serial;
+	// a new identity is a new image or a recreated swapchain: a frame of the other slot may still read the older views
+	auto dropped = Vector<uptr<ViewCache>> {};
+	auto& cached = _views[request_.targetKey];
+	const auto serial = request_.targetIdentity >> targetIdentityIndexBits;
+
+	for (auto it = cached.begin(); it != cached.end();) {
+		if ((it->first >> targetIdentityIndexBits) != serial) {
+			dropped.push_back(std::move(it->second));
+			it = cached.erase(it);
+		} else {
+			++it;
 		}
-	);
+	}
+
+	if (not dropped.empty()) {
+		_device->graphicsQueue()->retire()->defer([dropped = std::move(dropped)]() mutable { dropped.clear(); });
+	}
+
 	return result.rendered;
 }
 
@@ -235,6 +249,7 @@ void GraphFrameDriver::drainReleases() {
 		try {
 			_renderer.release(key);
 			_views.erase(key);
+			_slots.erase(key);
 			if (_release) {
 				_release(key);
 			}

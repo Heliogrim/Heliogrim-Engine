@@ -691,8 +691,12 @@ TEST_F(ExecutorGpu, HistoryReadBindsPreviousFramesWrite) {
 		}
 
 		const auto picked = slot->resource;
-		concurrent::SpinLock lock { guard };
-		(previous_ ? reads : writes).insert(static_cast<VkImage>(picked.image));
+		withLock(
+			guard,
+			[&] {
+				(previous_ ? reads : writes).insert(static_cast<VkImage>(picked.image));
+			}
+		);
 		return picked;
 	};
 
@@ -724,6 +728,110 @@ TEST_F(ExecutorGpu, HistoryReadBindsPreviousFramesWrite) {
 			EXPECT_EQ(reads.size(), 1uz);
 			EXPECT_TRUE(std::ranges::none_of(reads, [&](const auto image_) { return writes.contains(image_); }));
 		}
+	}
+
+	timeline.shutdown();
+	EXPECT_TRUE(eventually(_finished, _spawned.load()));
+	device()->graphicsQueue()->vkQueue().waitIdle();
+}
+
+TEST_F(ExecutorGpu, HistoryReadBindsPreviousSlotAcrossAlternatingSlots) {
+	// shortcut: frames overlap on the GPU but only binding identity is checked, no value is written or read back through the history image,
+	// upgrade when a LambdaBody pass can write and copy out a per-frame value
+	auto decl = Declaration {};
+	auto builder = BlockBuilder { decl };
+	const auto taa = builder.resource(
+		"taa",
+		squareImage(),
+		Lifetime::eHistory,
+		Unwritten::eKeepLast,
+		RestingState { vk::ImageLayout::eColorAttachmentOptimal, Access::eColorWrite }
+	);
+	const auto out = builder.resource("out", squareImage(), Lifetime::eTransient, Unwritten::eClear);
+	// reads last frame's version while another pass writes the current one
+	builder.pass<NoBody>("resolve")
+		.kind(PassKind::eGraphics)
+		.reads(builder.previous(taa), Access::eSampled)
+		.writes(out, Access::eColorWrite);
+	builder.pass<NoBody>("store").kind(PassKind::eGraphics).writes(taa, Access::eColorWrite);
+	auto compiled = compile(std::move(decl));
+
+	auto source = DeviceBlockSource { device() };
+	auto pool = ResourcePool { source };
+	auto state = FrameState { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+	auto bodies = std::array<ptr<PassBody>, 2uz> {};
+
+	auto store = PersistentStore { device(), pool, [](StringView) { return 0uLL; } };
+	const ResourceDesc desc = squareImage();
+	auto pools = CommandPools { device() };
+	auto executor = Executor { device(), *_scheduler, pools, &store, make_uptr<driver::vk::VkRCmdTranslator>() };
+	auto timeline = driver::vk::VkTimeline { device()->vkDevice() };
+
+	// the resolver runs on recording workers
+	auto guard = concurrent::SpinMutex {};
+	u64 frame = 0uLL;
+	auto reads = DenseSet<VkImage> {};
+	auto writes = DenseSet<VkImage> {};
+	// the read of the frame-start version tracks as the pseudo resource `taa + N`
+	const auto readHandle = ResourceHandle { taa.index + 2u };
+	const Executor::ResolveFn resolve = [&](const ResourceHandle handle_) -> Opt<DeviceResource> {
+		if (handle_ != taa && handle_ != readHandle) {
+			return {};
+		}
+
+		const bool previous_ = handle_ == readHandle;
+		const auto slots = store.history("taa", 7uLL, desc, target, frame);
+		const auto* slot = previous_ ? slots.read : slots.write;
+		if (slot == nullptr) {
+			return {};
+		}
+
+		const auto picked = slot->resource;
+		concurrent::SpinLock lock { guard };
+		(previous_ ? reads : writes).insert(static_cast<VkImage>(picked.image));
+		return picked;
+	};
+
+	auto written = std::array<DenseSet<VkImage>, 4uz> {};
+	auto readSets = std::array<DenseSet<VkImage>, 4uz> {};
+	auto values = std::array<u64, 4uz> {};
+	for (; frame < 4uLL; ++frame) {
+		const auto slot = static_cast<u32>(frame % 2uLL);
+		if (frame >= 2uLL) {
+			// the slot's previous frame is still in flight until retired
+			executor.retire(slot, timeline);
+		}
+
+		reads.clear();
+		writes.clear();
+		auto done = std::atomic<u32> { 0uL };
+		onFiber(
+			[&] {
+				const auto slots = store.history("taa", 7uLL, desc, target, frame);
+				auto backings = std::vector<Executor::Backing> { { slots.write, taa } };
+				if (slots.read != nullptr) {
+					backings.push_back({ slots.read, readHandle });
+				}
+
+				const auto wrote = std::array<ptr<const PersistentResource>, 1uz> { slots.write };
+				// recording finished on return, the resolver state is free for the next frame; the GPU work is not waited on
+				values[frame] = executor.execute(*compiled, state, slot, {}, bodies, timeline, frame, wrote, resolve, backings);
+				++done;
+			}
+		);
+		ASSERT_TRUE(eventually(done, 1uL));
+
+		written[frame] = writes;
+		readSets[frame] = reads;
+	}
+
+	timeline.waitable(values[3uz])->wait();
+	for (auto frame_ = 1uz; frame_ < 4uz; ++frame_) {
+		// the previous-frame binding is the previous frame's write slot, never the slot this frame writes
+		EXPECT_EQ(readSets[frame_], written[frame_ - 1uz]);
+		EXPECT_EQ(readSets[frame_].size(), 1uz);
+		EXPECT_TRUE(std::ranges::none_of(readSets[frame_], [&](const auto image_) { return written[frame_].contains(image_); }));
 	}
 
 	timeline.shutdown();
@@ -1537,10 +1645,13 @@ namespace {
 		const std::span<const std::byte> bytes_,
 		const u32 fillWord_
 	) {
-		Declaration decl {};
-		BlockBuilder builder { decl };
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
 		const auto buffer = builder.resource(
-			"buffer", BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = size_ } }, Lifetime::eTransient, Unwritten::eClear
+			"buffer",
+			BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = size_ } },
+			Lifetime::eTransient,
+			Unwritten::eClear
 		);
 		builder.pass<NoBody>("fill").kind(PassKind::eTransfer).writes(buffer, Access::eTransferDst);
 		builder.pass<NoBody>("upload").kind(PassKind::eTransfer).writes(buffer, Access::eTransferDst);
@@ -1548,14 +1659,14 @@ namespace {
 		auto compiled = compile(std::move(decl));
 		EXPECT_EQ(compiled->passes().size(), 3uz);
 
-		DeviceBlockSource blockSource { device_ };
-		ResourcePool pool { blockSource };
-		FrameState state { device_, pool, compiled, [](StringView) { return 0uLL; }, target };
+		auto blockSource = DeviceBlockSource { device_ };
+		auto pool = ResourcePool { blockSource };
+		auto state = FrameState { device_, pool, compiled, [](StringView) { return 0uLL; }, target };
 		state.activate();
 		const auto graphBuffer = state.resource(buffer)->buffer;
-		HostBuffer out { device_, size_, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+		auto out = HostBuffer { device_, size_, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
 
-		LambdaBody fillBody {
+		auto fillBody = LambdaBody {
 			[&](ref<PassContext> c_) {
 				c_.commands().lambda(
 					[=](ref<engine::accel::AccelCommandBuffer> cmd_) {
@@ -1564,8 +1675,8 @@ namespace {
 				);
 			}
 		};
-		LambdaBody uploadBody { [&](ref<PassContext> c_) { c_.commands().uploadBuffer(buffer, regions_, bytes_); } };
-		LambdaBody readBody {
+		auto uploadBody = LambdaBody { [&](ref<PassContext> c_) { c_.commands().uploadBuffer(buffer, regions_, bytes_); } };
+		auto readBody = LambdaBody {
 			[&](ref<PassContext> c_) {
 				c_.commands().lambda(
 					[=, target = out.buffer.buffer](ref<engine::accel::AccelCommandBuffer> cmd_) {
@@ -1575,14 +1686,14 @@ namespace {
 			}
 		};
 		const auto all = std::array<ptr<PassBody>, 3> { &fillBody, &uploadBody, &readBody };
-		std::array<ptr<PassBody>, 3> bodies {};
+		auto bodies = std::array<ptr<PassBody>, 3> {};
 		for (auto i = 0uz; i < 3uz; ++i) {
 			bodies[i] = all[compiled->passes()[i].index];
 		}
 
-		CommandPools pools { device_ };
-		Executor executor { device_, scheduler_, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
-		driver::vk::VkTimeline timeline { device_->vkDevice() };
+		auto pools = CommandPools { device_ };
+		auto executor = Executor { device_, scheduler_, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
+		auto timeline = driver::vk::VkTimeline { device_->vkDevice() };
 		frame_(executor, *compiled, state, timeline, std::span<ptr<PassBody>> { bodies });
 
 		const ptr<const std::byte> raw = reinterpret_cast<ptr<const std::byte>>(out.words().data());
@@ -2251,16 +2362,25 @@ TEST_F(ExecutorGpu, UploadBufferCopiesRegions) {
 		bytes[i] = static_cast<std::byte>(i + 1uz);
 	}
 
-	const auto got = uploadAndReadBack(device(), *_scheduler, [&](auto& executor_, auto& compiled_, auto& state_, auto& timeline_, const std::span<ptr<PassBody>> bodies_) {
-		const auto outcome = runFrame(executor_, compiled_, state_, timeline_, {}, bodies_);
-		EXPECT_TRUE(outcome.finished);
-		EXPECT_FALSE(outcome.threw);
-		timeline_.shutdown();
-		EXPECT_TRUE(eventually(_finished, _spawned.load()));
-		device()->graphicsQueue()->vkQueue().waitIdle();
-	}, 512uLL, regions, bytes, 0xA5A5A5A5uL);
+	const auto got = uploadAndReadBack(
+		device(),
+		*_scheduler,
+		[&](auto& executor_, auto& compiled_, auto& state_, auto& timeline_, const std::span<ptr<PassBody>> bodies_) {
+			const auto outcome = runFrame(executor_, compiled_, state_, timeline_, {}, bodies_);
+			EXPECT_TRUE(outcome.finished);
+			EXPECT_FALSE(outcome.threw);
+			timeline_.shutdown();
+			EXPECT_TRUE(eventually(_finished, _spawned.load()));
+			device()->graphicsQueue()->vkQueue().waitIdle();
+		},
+		512uLL,
+		regions,
+		bytes,
+		0xA5A5A5A5uL
+	);
 	EXPECT_TRUE(validation().messages().empty());
 	ASSERT_EQ(got.size(), 512uz);
+
 	for (auto i = 0uz; i < got.size(); ++i) {
 		const auto expected = i < 64uz ? bytes[i] : (i >= 256uz && i < 320uz ? bytes[64uz + (i - 256uz)] : std::byte { 0xA5u });
 		ASSERT_EQ(got[i], expected) << "byte " << i;
@@ -2268,16 +2388,25 @@ TEST_F(ExecutorGpu, UploadBufferCopiesRegions) {
 }
 
 TEST_F(ExecutorGpu, UploadBufferWithoutRegionsRecordsNothing) {
-	const auto got = uploadAndReadBack(device(), *_scheduler, [&](auto& executor_, auto& compiled_, auto& state_, auto& timeline_, const std::span<ptr<PassBody>> bodies_) {
-		const auto outcome = runFrame(executor_, compiled_, state_, timeline_, {}, bodies_);
-		EXPECT_TRUE(outcome.finished);
-		EXPECT_FALSE(outcome.threw);
-		timeline_.shutdown();
-		EXPECT_TRUE(eventually(_finished, _spawned.load()));
-		device()->graphicsQueue()->vkQueue().waitIdle();
-	}, 64uLL, std::span<const engine::graphics::BufferRegion> {}, std::span<const std::byte> {}, 0xA5A5A5A5uL);
+	const auto got = uploadAndReadBack(
+		device(),
+		*_scheduler,
+		[&](auto& executor_, auto& compiled_, auto& state_, auto& timeline_, const std::span<ptr<PassBody>> bodies_) {
+			const auto outcome = runFrame(executor_, compiled_, state_, timeline_, {}, bodies_);
+			EXPECT_TRUE(outcome.finished);
+			EXPECT_FALSE(outcome.threw);
+			timeline_.shutdown();
+			EXPECT_TRUE(eventually(_finished, _spawned.load()));
+			device()->graphicsQueue()->vkQueue().waitIdle();
+		},
+		64uLL,
+		std::span<const engine::graphics::BufferRegion> {},
+		std::span<const std::byte> {},
+		0xA5A5A5A5uL
+	);
 	EXPECT_TRUE(validation().messages().empty());
 	ASSERT_EQ(got.size(), 64uz);
+
 	for (auto i = 0uz; i < got.size(); ++i) {
 		ASSERT_EQ(got[i], std::byte { 0xA5u }) << "byte " << i;
 	}
@@ -2291,16 +2420,25 @@ TEST_F(ExecutorGpu, UploadLargerThanChunkCopiesAll) {
 		bytes[i] = static_cast<std::byte>((i * 7uz) & 0xFFuz);
 	}
 
-	const auto got = uploadAndReadBack(device(), *_scheduler, [&](auto& executor_, auto& compiled_, auto& state_, auto& timeline_, const std::span<ptr<PassBody>> bodies_) {
-		const auto outcome = runFrame(executor_, compiled_, state_, timeline_, {}, bodies_);
-		EXPECT_TRUE(outcome.finished);
-		EXPECT_FALSE(outcome.threw);
-		timeline_.shutdown();
-		EXPECT_TRUE(eventually(_finished, _spawned.load()));
-		device()->graphicsQueue()->vkQueue().waitIdle();
-	}, size, regions, bytes, 0xA5A5A5A5uL);
+	const auto got = uploadAndReadBack(
+		device(),
+		*_scheduler,
+		[&](auto& executor_, auto& compiled_, auto& state_, auto& timeline_, const std::span<ptr<PassBody>> bodies_) {
+			const auto outcome = runFrame(executor_, compiled_, state_, timeline_, {}, bodies_);
+			EXPECT_TRUE(outcome.finished);
+			EXPECT_FALSE(outcome.threw);
+			timeline_.shutdown();
+			EXPECT_TRUE(eventually(_finished, _spawned.load()));
+			device()->graphicsQueue()->vkQueue().waitIdle();
+		},
+		size,
+		regions,
+		bytes,
+		0xA5A5A5A5uL
+	);
 	EXPECT_TRUE(validation().messages().empty());
 	ASSERT_EQ(got.size(), size);
+
 	for (auto i = 0uz; i < size; ++i) {
 		EXPECT_EQ(got[i], bytes[i]) << "byte " << i;
 	}

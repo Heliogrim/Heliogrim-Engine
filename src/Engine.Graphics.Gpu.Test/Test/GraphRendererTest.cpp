@@ -502,13 +502,13 @@ namespace hg::test::gpu {
 		}
 
 		/** One frame of target 1 at 64 carrying `sync_`. */
-		FrameResult once(ref<GraphRenderer> renderer_, ref<const FrameSync> sync_, const u64 frame_) {
+		FrameResult once(ref<GraphRenderer> renderer_, ref<const FrameSync> sync_, const u64 frame_, const u32 slot_ = 0uL) {
 			std::atomic<u32> done { 0uL };
 			FrameResult result {};
 			onFiber(
 				[&] {
 					result = renderer_.frame(
-						FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame_, SwitchState {}, ImportMap {}, sync_
+						FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = slot_ }, features, Settings {}, frame_, SwitchState {}, ImportMap {}, sync_
 					);
 					++done;
 				}
@@ -572,6 +572,54 @@ namespace hg::test::gpu {
 		submitEmpty(semaphore, nullptr);
 		device()->graphicsQueue()->vkQueue().waitIdle();
 		device()->vkDevice().destroySemaphore(semaphore);
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	TEST_F(GraphRendererGpu, ThirdFrameWaitsForSlotOfFirst) {
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+		std::vector<FrameResult> frames {};
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
+
+		// a slot's first frame builds its state and retires every slot of the key, so warm slot 1 before holding slot 0
+		ASSERT_TRUE(once(renderer, FrameSync {}, frames.size(), 1uL).rendered);
+		const auto base = frames.size() + 1uz;
+
+		HostGate hold { device(), validation() };
+		const FrameSync gated { .waits = { hold.semaphore }, .waitStages = {}, .signals = {} };
+		const auto first = once(renderer, gated, base, 0uL);
+		ASSERT_TRUE(first.rendered);
+		ASSERT_TRUE(once(renderer, FrameSync {}, base + 1uz, 1uL).rendered);
+
+		// the third frame reuses slot 0: it has to retire the first, which the host holds back
+		std::atomic<u32> started { 0uL };
+		std::atomic<u32> done { 0uL };
+		std::atomic<u64> completedAtReturn { 0uLL };
+		FrameResult third {};
+		onFiber(
+			[&] {
+				++started;
+				third = renderer.frame(
+					FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL },
+					features,
+					Settings {},
+					base + 2uz,
+					SwitchState {},
+					ImportMap {},
+					FrameSync {}
+				);
+				completedAtReturn = device()->vkDevice().getSemaphoreCounterValue(renderer.timeline());
+				++done;
+			}
+		);
+		ASSERT_TRUE(eventually(started, 1uL));
+		// shortcut: a frame parked in the retire wait is not observable without new production API; a skipped wait shows only as a return before the release or ahead of the first frame, upgrade when the executor exposes a retire-wait hook or counter
+		EXPECT_EQ(done.load(), 0uL);
+
+		hold.release();
+		ASSERT_TRUE(eventually(done, 1uL));
+		// the frame came back only after the first one completed
+		EXPECT_GE(completedAtReturn.load(), first.value);
+		EXPECT_TRUE(third.rendered);
 		EXPECT_TRUE(validation().messages().empty());
 	}
 
@@ -1803,6 +1851,77 @@ namespace hg::test::gpu {
 		EXPECT_TRUE(driveOnce());
 		EXPECT_EQ(releases, 2uL);
 
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	TEST_F(GraphRendererGpu, SwapchainRecreateKeepsOldViewsUntilRetire) {
+		BlockRegistry clearRegistry {};
+		ASSERT_TRUE(clearRegistry.add(make_uptr<ClearTargetBlock>()).has_value());
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, clearRegistry, GraphPolicy {}, device(), *_scheduler, source };
+		engine::graphics::RenderTarget target { device(), make_smr<GraphFrameDriver>(device(), renderer, features, Settings {}, InputsFn {}, [](u64) {}) };
+
+		const auto range = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, 1uL, 0uL, 1uL };
+		const auto makeChain = [&] {
+			auto chain = make_smr<FakeSwapchain>(device());
+			chain->consumes = true;
+			auto pool = engine::graphics::CommandPool { device()->graphicsQueue() };
+			pool.setup();
+			auto cmd = pool.make();
+			cmd.begin();
+			for (const auto idx : { 0uLL, 1uLL }) {
+				const auto rest = vk::ImageMemoryBarrier2 {
+					vk::PipelineStageFlagBits2::eNone, vk::AccessFlagBits2::eNone, vk::PipelineStageFlagBits2::eAllCommands,
+					vk::AccessFlagBits2::eShaderRead, vk::ImageLayout::eUndefined, vk::ImageLayout::eShaderReadOnlyOptimal,
+					vk::QueueFamilyIgnored, vk::QueueFamilyIgnored, chain->at(idx)->buffer().image(), range
+				};
+				cmd.vkCommandBuffer().pipelineBarrier2(vk::DependencyInfo { {}, 0uL, nullptr, 0uL, nullptr, 1uL, &rest });
+			}
+
+			cmd.end();
+			cmd.submitWait();
+			device()->graphicsQueue()->vkQueue().waitIdle();
+			cmd.release();
+			pool.destroy();
+			return chain;
+		};
+
+		const auto driveOnce = [&] {
+			std::atomic<u32> done { 0uL };
+			bool rendered = false;
+			onFiber(
+				[&] {
+					rendered = target.drive(target.nextFrame());
+					++done;
+				}
+			);
+			EXPECT_TRUE(eventually(done, 1uL));
+			return rendered;
+		};
+
+		// a drive returns false while the graph of its key still compiles; bounded by attempts like pump(), not by a clock
+		const auto driveRendered = [&] {
+			for (auto attempt = 0uz; attempt < 100'000uz; ++attempt) {
+				if (driveOnce()) {
+					return true;
+				}
+			}
+
+			return false;
+		};
+
+		ASSERT_TRUE(target.transitionToTarget(makeChain()).has_value());
+		ASSERT_TRUE(driveRendered());
+		EXPECT_TRUE(driveRendered());
+
+		// the recreate happens with frames of the old chain still in flight; its views must outlive them
+		ASSERT_TRUE(target.transitionToTarget(makeChain()).has_value());
+		for (auto i = 0; i < 4; ++i) {
+			EXPECT_TRUE(driveRendered());
+		}
+
+		device()->vkDevice().waitIdle();
+		// the dropped views leave through the retire queue, as the render tick drains it
+		device()->graphicsQueue()->extract();
 		EXPECT_TRUE(validation().messages().empty());
 	}
 

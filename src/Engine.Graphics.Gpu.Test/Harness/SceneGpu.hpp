@@ -3,11 +3,11 @@
 #include <Engine.Graphics/vkinc.hpp>
 
 #include "ExecutorGpu.hpp"
+#include "FlatImage.hpp"
 #include "GpuTest.hpp"
 #include "HostBuffer.hpp"
 #include "IblHelpers.hpp"
 #include "SkyCube.hpp"
-#include "FlatImage.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Accel.Effect;
@@ -16,11 +16,11 @@ import Engine.Common;
 import Engine.Core;
 import Engine.Diagnostics;
 import Engine.Graphics;
-import Engine.Graphics.Render.Passes;
-import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Graphics.Render;
+import Engine.Graphics.Render.Passes;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
+import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Graphics.Scene;
 import Engine.Scheduler;
 import std;
@@ -63,13 +63,14 @@ namespace hg::test::gpu {
 		class ClearColorBody final :
 			public PassBody {
 		public:
-			ClearColorBody(const ResourceHandle image_, const std::array<float, 4> colour_) :
+			ClearColorBody(const ResourceHandle image_, const ptr<const std::array<float, 4>> colour_) :
 				image(image_),
 				colour(colour_) {}
 
 		public:
 			ResourceHandle image;
-			std::array<float, 4> colour;
+			/** Read at record time, so a test can change it between frames. */
+			ptr<const std::array<float, 4>> colour;
 
 		public:
 			void record(ref<PassContext> context_) override {
@@ -80,7 +81,7 @@ namespace hg::test::gpu {
 						vk::ImageLayout::eColorAttachmentOptimal,
 						vk::AttachmentLoadOp::eClear,
 						vk::AttachmentStoreOp::eStore,
-						vk::ClearValue { vk::ClearColorValue { colour } }
+						vk::ClearValue { vk::ClearColorValue { *colour } }
 					}
 				);
 				info.area = vk::Rect2D { { 0L, 0L }, { sceneSide, sceneSide } };
@@ -108,7 +109,7 @@ namespace hg::test::gpu {
 				builder_.provides(feature("sceneClear"));
 				const auto targets = declareSceneTargets(builder_, sceneColorFormat);
 				const auto color = targets.color;
-				builder_.pass("sceneClearColor", [color, colour = colour] { return makeBody<ClearColorBody>(color, colour); })
+				builder_.pass("sceneClearColor", [color, live = &colour] { return makeBody<ClearColorBody>(color, live); })
 				        .kind(PassKind::eGraphics)
 				        .writes(color, Access::eColorWrite);
 				builder_.slot(slot("lighting")).contributes(color);
