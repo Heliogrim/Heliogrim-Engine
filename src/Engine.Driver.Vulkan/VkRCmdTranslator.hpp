@@ -1,12 +1,12 @@
 #pragma once
 
 #include "VkCmdMgr.hpp"
-#include "VkNativeBatch.hpp"
-#include "VkScopedCmdMgr.hpp"
-#include "VkResourceTable.hpp"
-#include "VkScopedResourceTable.hpp"
 #include "VkDescriptorArena.hpp"
 #include "VkGraphResolver.hpp"
+#include "VkNativeBatch.hpp"
+#include "VkResourceTable.hpp"
+#include "VkScopedCmdMgr.hpp"
+#include "VkScopedResourceTable.hpp"
 #include "VkUploadArena.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -14,8 +14,8 @@ import Engine.Accel.Command;
 import Engine.Accel.Pipeline;
 import Engine.Common;
 import Engine.Graphics;
-import Engine.Graphics.RenderGraph;
 import Engine.Graphics.Render.Command;
+import Engine.Graphics.RenderGraph;
 import Engine.Graphics.Types;
 import std;
 #endif
@@ -189,6 +189,8 @@ namespace hg::driver::vk {
         void translate(ref<VkState> state_, const engine::render::cmd::PushConstantsRCmd& cmd_);
 
         void translate(ref<VkState> state_, const engine::render::cmd::CopyRCmd& cmd_);
+
+        void translate(ref<VkState> state_, const engine::render::cmd::UploadBufferRCmd& cmd_);
 
         void translate(ref<VkState> state_, const engine::render::cmd::BlitRCmd& cmd_);
 

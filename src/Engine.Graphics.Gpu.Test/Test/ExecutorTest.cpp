@@ -1666,6 +1666,71 @@ namespace {
 		);
 	}
 
+	/** Fills the buffer with a word pattern (own pass), uploads in the next transfer pass, copies back to the host in the last. */
+	template <typename Frame_>
+	std::vector<std::byte> uploadAndReadBack(
+		ref<const sptr<engine::graphics::Device>> device_,
+		ref<engine::Scheduler> scheduler_,
+		Frame_&& frame_,
+		const u64 size_,
+		const std::span<const engine::graphics::BufferRegion> regions_,
+		const std::span<const std::byte> bytes_,
+		const u32 fillWord_
+	) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const auto buffer = builder.resource(
+			"buffer", BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = size_ } }, Lifetime::eTransient, Unwritten::eClear
+		);
+		builder.pass<NoBody>("fill").kind(PassKind::eTransfer).writes(buffer, Access::eTransferDst);
+		builder.pass<NoBody>("upload").kind(PassKind::eTransfer).writes(buffer, Access::eTransferDst);
+		builder.pass<NoBody>("readback").kind(PassKind::eTransfer).reads(buffer, Access::eTransferSrc);
+		auto compiled = compile(std::move(decl));
+		EXPECT_EQ(compiled->passes().size(), 3uz);
+
+		DeviceBlockSource blockSource { device_ };
+		ResourcePool pool { blockSource };
+		FrameState state { device_, pool, compiled, [](StringView) { return 0uLL; }, target };
+		state.activate();
+		const auto graphBuffer = state.resource(buffer)->buffer;
+		HostBuffer out { device_, size_, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+
+		LambdaBody fillBody {
+			[&](ref<PassContext> c_) {
+				c_.commands().lambda(
+					[=](ref<engine::accel::AccelCommandBuffer> cmd_) {
+						cmd_.vkCommandBuffer().fillBuffer(graphBuffer, 0uLL, size_, fillWord_);
+					}
+				);
+			}
+		};
+		LambdaBody uploadBody { [&](ref<PassContext> c_) { c_.commands().uploadBuffer(buffer, regions_, bytes_); } };
+		LambdaBody readBody {
+			[&](ref<PassContext> c_) {
+				c_.commands().lambda(
+					[=, target = out.buffer.buffer](ref<engine::accel::AccelCommandBuffer> cmd_) {
+						cmd_.vkCommandBuffer().copyBuffer(graphBuffer, target, vk::BufferCopy { 0uLL, 0uLL, size_ });
+					}
+				);
+			}
+		};
+		const auto all = std::array<ptr<PassBody>, 3> { &fillBody, &uploadBody, &readBody };
+		std::array<ptr<PassBody>, 3> bodies {};
+		for (auto i = 0uz; i < 3uz; ++i) {
+			bodies[i] = all[compiled->passes()[i].index];
+		}
+
+		CommandPools pools { device_ };
+		Executor executor { device_, scheduler_, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
+		driver::vk::VkTimeline timeline { device_->vkDevice() };
+		frame_(executor, *compiled, state, timeline, std::span<ptr<PassBody>> { bodies });
+
+		const ptr<const std::byte> raw = reinterpret_cast<ptr<const std::byte>>(out.words().data());
+		auto result = std::vector<std::byte>(raw, raw + size_);
+		executor.retire(0uL, timeline);
+		return result;
+	}
+
 	void storeReadback(ref<PassContext> c_, vk::Image image_, vk::Buffer buffer_) {
 		c_.commands().lambda(
 			[=](ref<engine::accel::AccelCommandBuffer> cmd_) {
@@ -2318,6 +2383,68 @@ TEST_F(ExecutorGpu, BodyBindsUniformData) {
 
 	executor.retire(0uL, timeline);
 	EXPECT_TRUE(validation().messages().empty());
+}
+
+TEST_F(ExecutorGpu, UploadBufferCopiesRegions) {
+	const auto regions = std::array<engine::graphics::BufferRegion, 2> { { { 0uLL, 64uLL }, { 256uLL, 64uLL } } };
+	auto bytes = std::array<std::byte, 128uz> {};
+	for (auto i = 0uz; i < bytes.size(); ++i) {
+		bytes[i] = static_cast<std::byte>(i + 1uz);
+	}
+
+	const auto got = uploadAndReadBack(device(), *_scheduler, [&](auto& executor_, auto& compiled_, auto& state_, auto& timeline_, const std::span<ptr<PassBody>> bodies_) {
+		const auto outcome = runFrame(executor_, compiled_, state_, timeline_, {}, bodies_);
+		EXPECT_TRUE(outcome.finished);
+		EXPECT_FALSE(outcome.threw);
+		timeline_.shutdown();
+		EXPECT_TRUE(eventually(_finished, _spawned.load()));
+		device()->graphicsQueue()->vkQueue().waitIdle();
+	}, 512uLL, regions, bytes, 0xA5A5A5A5uL);
+	EXPECT_TRUE(validation().messages().empty());
+	ASSERT_EQ(got.size(), 512uz);
+	for (auto i = 0uz; i < got.size(); ++i) {
+		const auto expected = i < 64uz ? bytes[i] : (i >= 256uz && i < 320uz ? bytes[64uz + (i - 256uz)] : std::byte { 0xA5u });
+		ASSERT_EQ(got[i], expected) << "byte " << i;
+	}
+}
+
+TEST_F(ExecutorGpu, UploadBufferWithoutRegionsRecordsNothing) {
+	const auto got = uploadAndReadBack(device(), *_scheduler, [&](auto& executor_, auto& compiled_, auto& state_, auto& timeline_, const std::span<ptr<PassBody>> bodies_) {
+		const auto outcome = runFrame(executor_, compiled_, state_, timeline_, {}, bodies_);
+		EXPECT_TRUE(outcome.finished);
+		EXPECT_FALSE(outcome.threw);
+		timeline_.shutdown();
+		EXPECT_TRUE(eventually(_finished, _spawned.load()));
+		device()->graphicsQueue()->vkQueue().waitIdle();
+	}, 64uLL, std::span<const engine::graphics::BufferRegion> {}, std::span<const std::byte> {}, 0xA5A5A5A5uL);
+	EXPECT_TRUE(validation().messages().empty());
+	ASSERT_EQ(got.size(), 64uz);
+	for (auto i = 0uz; i < got.size(); ++i) {
+		ASSERT_EQ(got[i], std::byte { 0xA5u }) << "byte " << i;
+	}
+}
+
+TEST_F(ExecutorGpu, UploadLargerThanChunkCopiesAll) {
+	constexpr auto size = 80uz * 1024uz;
+	const auto regions = std::array<engine::graphics::BufferRegion, 1> { { { 0uLL, size } } };
+	auto bytes = std::vector<std::byte>(size);
+	for (auto i = 0uz; i < size; ++i) {
+		bytes[i] = static_cast<std::byte>((i * 7uz) & 0xFFuz);
+	}
+
+	const auto got = uploadAndReadBack(device(), *_scheduler, [&](auto& executor_, auto& compiled_, auto& state_, auto& timeline_, const std::span<ptr<PassBody>> bodies_) {
+		const auto outcome = runFrame(executor_, compiled_, state_, timeline_, {}, bodies_);
+		EXPECT_TRUE(outcome.finished);
+		EXPECT_FALSE(outcome.threw);
+		timeline_.shutdown();
+		EXPECT_TRUE(eventually(_finished, _spawned.load()));
+		device()->graphicsQueue()->vkQueue().waitIdle();
+	}, size, regions, bytes, 0xA5A5A5A5uL);
+	EXPECT_TRUE(validation().messages().empty());
+	ASSERT_EQ(got.size(), size);
+	for (auto i = 0uz; i < size; ++i) {
+		EXPECT_EQ(got[i], bytes[i]) << "byte " << i;
+	}
 }
 
 TEST_F(ExecutorGpu, MissingBindingThrowsWithSymbolName) {

@@ -663,6 +663,36 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::CopyRCmd& cmd_)
 	);
 }
 
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::UploadBufferRCmd& cmd_) {
+	v2Only(state_, "UploadBuffer");
+
+	if (cmd_.regions.empty()) {
+		return;
+	}
+
+	auto& uploads = state_.v2->uploads;
+	const auto slice = uploads.allocate(cmd_.bytes.size(), uploads.minAlignment());
+	std::memcpy(slice.mapped, cmd_.bytes.data(), cmd_.bytes.size());
+
+	auto copies = Vector<::vk::BufferCopy2> {};
+	copies.reserve(cmd_.regions.size());
+	auto running = 0uLL;
+	for (const auto& region : cmd_.regions) {
+		::hg::assertrt(region.size > 0uLL && "UploadBuffer region must not be empty (Vulkan needs size > 0).");
+		::hg::assertrt(
+			region.size % 4uLL == 0uLL && region.dstOffset % 4uLL == 0uLL && "UploadBuffer regions need 4-byte aligned size and dst offset."
+		);
+		copies.push_back(::vk::BufferCopy2 { slice.offset + running, region.dstOffset, region.size });
+		running += region.size;
+	}
+	::hg::assertrt(running == cmd_.bytes.size() && "UploadBuffer bytes must equal the sum of region sizes.");
+
+	const auto info = ::vk::CopyBufferInfo2 {
+		static_cast<::vk::Buffer>(slice.buffer), static_cast<::vk::Buffer>(state_.v2->resolver.buffer(cmd_.dst)), copies
+	};
+	state_.cmd.active()->vkCommandBuffer().copyBuffer2(info);
+}
+
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BlitRCmd& cmd_) {
 	if (state_.v2 == nullptr) {
 		throw std::runtime_error("Blit needs a graph resolver");
