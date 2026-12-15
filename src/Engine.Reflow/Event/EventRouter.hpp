@@ -47,7 +47,6 @@ namespace hg::engine::reflow {
 			PopupAnchor anchor;
 			wptr<Widget> anchorWidget;
 			bool anchored;
-			bool placed;
 			// Active modal the opening event was routed inside, 0 if none.
 			u64 modal;
 			FocusSnapshot snapshot;
@@ -59,7 +58,6 @@ namespace hg::engine::reflow {
 			wptr<Window> window;
 			sptr<Widget> content;
 			sptr<Host> host;
-			bool placed;
 			FocusSnapshot snapshot;
 			std::function<void()> onClosed;
 			std::function<void()> onActivated;

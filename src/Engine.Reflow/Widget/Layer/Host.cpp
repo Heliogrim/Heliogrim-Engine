@@ -41,6 +41,14 @@ math::vec2 Host::getHostSize() const noexcept {
 	return _hostSize;
 }
 
+void Host::setPlacement(std::function<math::vec2(math::vec2)> placement_) {
+	_placement = ::hg::move(placement_);
+}
+
+math::vec2 Host::placeFor(const math::vec2 size_) const {
+	return _placement ? _placement(size_) : _hostOffset;
+}
+
 void Host::render(const ptr<ReflowCommandBuffer> cmd_) {
 	_layout.front()->render(cmd_);
 }

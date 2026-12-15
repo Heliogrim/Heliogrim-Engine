@@ -315,7 +315,6 @@ PopupHandle EventRouter::openPopup(
 ) {
 	auto snapshot = snapshotFocus(window_);
 
-	// The content has no layout size before its first pass; maintainPopups re-places it once it has one.
 	const auto size = content_->getLayoutState().layoutSize;
 	const auto scope = make_sptr<FocusScope>(FocusScopeKind::ePopup);
 	scope->setContent(::hg::move(content_));
@@ -326,6 +325,11 @@ PopupHandle EventRouter::openPopup(
 	const auto band = std::max(LayerBand::ePopup, anchorBand(window_, anchorWidget_.lock()));
 	discard = window_->requestLayer(modal != 0uLL ? std::max(band, LayerBand::eDialog) : band, host);
 	scope->setParent(host);
+	// Placed from the host's computed size during layout, the content has none yet.
+	host->setPlacement([anchor = anchor_, window = wptr<Window>(window_)](const math::vec2 size_) {
+		const auto locked = window.lock();
+		return locked != nullptr ? placePopup(anchor, size_, locked->getClientSize()) : math::vec2 {};
+	});
 	host->markAsPending(true, true);
 
 	const auto id = ++_popupIds;
@@ -340,7 +344,6 @@ PopupHandle EventRouter::openPopup(
 			.anchor = anchor_,
 			.anchorWidget = ::hg::move(anchorWidget_),
 			.anchored = anchored,
-			.placed = size.x > 0.F && size.y > 0.F,
 			.modal = modal,
 			.snapshot = ::hg::move(snapshot),
 			.onClosed = ::hg::move(onClosed_)
@@ -423,7 +426,6 @@ ModalHandle EventRouter::openModal(
 		.window = window_,
 		.content = ::hg::move(content_),
 		.host = nullptr,
-		.placed = false,
 		.snapshot = {},
 		.onClosed = ::hg::move(onClosed_),
 		.onActivated = ::hg::move(onActivated_)
@@ -436,10 +438,12 @@ ModalHandle EventRouter::openModal(
 		if (popup == _popups.end()) {
 			break;
 		}
+
 		if (popup->parent == 0uLL) {
 			modal.snapshot = popup->snapshot;
 			break;
 		}
+
 		id = popup->parent;
 	}
 
@@ -768,13 +772,6 @@ void EventRouter::maintainPopups() {
 			stale.push_back(popup.id);
 			continue;
 		}
-
-		const auto size = popup.host->getLayoutState().layoutSize;
-		if (not popup.placed && size.x > 0.F && size.y > 0.F) {
-			popup.host->setHostOffset(placePopup(popup.anchor, size, window->getClientSize()));
-			popup.host->markAsPending(true, true);
-			popup.placed = true;
-		}
 	}
 
 	closePopups(stale);
@@ -786,13 +783,6 @@ void EventRouter::maintainPopups() {
 		if (window == nullptr) {
 			gone.push_back(modal.id);
 			continue;
-		}
-
-		const auto size = modal.host->getLayoutState().layoutSize;
-		if (not modal.placed && size.x > 0.F && size.y > 0.F) {
-			modal.host->setHostOffset(centred(window->getClientSize(), size));
-			modal.host->markAsPending(true, true);
-			modal.placed = true;
 		}
 	}
 
@@ -886,16 +876,37 @@ sptr<Window> EventRouter::mainWindow() const {
 	return nullptr;
 }
 
+bool EventRouter::routedInsideActiveModal() const {
+	if (_modals.empty()) {
+		return false;
+	}
+
+	// Popups opened inside the modal count as inside it, the walk continues from their anchor.
+	for (auto next = _routeTarget.lock(); next != nullptr;) {
+		if (next == _modals.back().host) {
+			return true;
+		}
+
+		const auto popup = std::ranges::find_if(_popups, [&next](const auto& popup_) { return popup_.host == next; });
+		if (popup != _popups.end() && popup->modal == _modals.back().id) {
+			return true;
+		}
+
+		next = popup != _popups.end() ? popup->anchorWidget.lock() : next->parent();
+	}
+	return false;
+}
+
 void EventRouter::activateModal(mref<Modal> modal_) {
 
 	const auto window = modal_.window.lock();
 	if (modal_.snapshot.path.empty()) {
 		modal_.snapshot = snapshotFocus(window);
 	}
+
 	// A drag must not continue into a window the modal blocks.
 	_captured.reset();
 
-	// The content has no layout size before its first pass; maintainPopups centres it once it has one.
 	const auto size = modal_.content->getLayoutState().layoutSize;
 	const auto scope = make_sptr<FocusScope>(FocusScopeKind::eDialog);
 	scope->setContent(::hg::move(modal_.content));
@@ -904,7 +915,10 @@ void EventRouter::activateModal(mref<Modal> modal_) {
 	discard = window->requestLayer(LayerBand::eDialog, modal_.host);
 	scope->setParent(modal_.host);
 	modal_.host->markAsPending(true, true);
-	modal_.placed = size.x > 0.F && size.y > 0.F;
+	modal_.host->setPlacement([window = wptr<Window>(window)](const math::vec2 size_) {
+		const auto locked = window.lock();
+		return locked != nullptr ? centred(locked->getClientSize(), size_) : math::vec2 {};
+	});
 	auto activated = ::hg::move(modal_.onActivated);
 	_modals.emplace_back(::hg::move(modal_));
 
@@ -919,25 +933,6 @@ void EventRouter::activateModal(mref<Modal> modal_) {
 	if (activated) {
 		activated();
 	}
-}
-
-bool EventRouter::routedInsideActiveModal() const {
-	if (_modals.empty()) {
-		return false;
-	}
-
-	// Popups opened inside the modal count as inside it, the walk continues from their anchor.
-	for (auto next = _routeTarget.lock(); next != nullptr;) {
-		if (next == _modals.back().host) {
-			return true;
-		}
-		const auto popup = std::ranges::find_if(_popups, [&next](const auto& popup_) { return popup_.host == next; });
-		if (popup != _popups.end() && popup->modal == _modals.back().id) {
-			return true;
-		}
-		next = popup != _popups.end() ? popup->anchorWidget.lock() : next->parent();
-	}
-	return false;
 }
 
 /**/
