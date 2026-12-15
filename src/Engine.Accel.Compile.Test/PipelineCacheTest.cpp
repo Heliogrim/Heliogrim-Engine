@@ -904,7 +904,8 @@ namespace AccelCompile {
 			auto artifacts = ArtifactStore {};
 			auto cache = Cache { scheduler_, backend, artifacts };
 			const auto handle = cache.request(descOf(effectOf("a")), Urgency::ePrewarm);
-			// shortcut: a sleep bounds the negative check, no hook says "not yet resolved"; replace once the cache exposes one
+			// the cache's clock runs once the worker picked the job up, so the sleep starts inside the create, not at `request`
+			waitFor([&] { return backend.creates.load() == 1uL; });
 			std::this_thread::sleep_for(std::chrono::milliseconds(20));
 			backend.gate = true;
 			waitFor([&] { return cache.resolve(handle) != nullptr; });
