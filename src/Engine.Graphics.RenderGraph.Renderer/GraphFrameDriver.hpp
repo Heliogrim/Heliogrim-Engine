@@ -26,11 +26,17 @@ namespace hg::engine::render::graph {
 		InputsFn inputs;
 		/* runs after the renderer released a target, so the owner frees what it keeps per target key; empty: nothing to free */
 		std::function<void(u64)> release;
-		/* a frame of the target key threw or did not render, so the owner takes back what the frame consumed (uploads); empty: nothing to take back */
+		/*
+		 * a frame of the target key threw or did not render, so the owner takes back what the frame consumed (uploads); empty: nothing to
+		 * take back
+		 */
 		std::function<void(u64)> failed {};
 		/* a frame of the target key rendered, so the owner drops what it kept to take back after a failure; empty: nothing to drop */
 		std::function<void(u64)> rendered {};
 	};
+
+	/** Frame slots per target; the CPU records frame f+1 while the GPU runs frame f. */
+	constexpr u32 frameSlots = 2uL;
 
 	/** Drives one `GraphRenderer` for render targets, with fixed features and settings. */
 	class GraphFrameDriver :
@@ -62,6 +68,8 @@ namespace hg::engine::render::graph {
 		std::function<void(u64)> _rendered;
 		/* views of the imported `target`, per target key and target identity; one frame per key at a time, so no lock */
 		DenseMap<u64, DenseMap<u64, uptr<ViewCache>>> _views;
+		/* frames issued per target key; the slot is the count modulo `frameSlots` */
+		DenseMap<u64, u64> _slots;
 		concurrent::SpinMutex _pendingLock;
 		Vector<u64> _pending;
 
