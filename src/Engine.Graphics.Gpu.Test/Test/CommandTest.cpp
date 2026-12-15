@@ -433,6 +433,99 @@ TEST_F(Commands, BarrierStorageIsInsideTheCommand) {
 	EXPECT_EQ(second, first + 2uz * sizeof(vk::ImageMemoryBarrier2));
 }
 
+namespace {
+	/** Opens the protected allocator so `make()` can be called without a command buffer. */
+	class ArenaAllocator :
+		public RenderCommandAllocator {
+	public:
+		explicit ArenaAllocator(ref<engine::render::RecordingBump> bump_) noexcept :
+			RenderCommandAllocator(bump_) {}
+	};
+
+	static_assert(not std::is_constructible_v<BarrierRCmd, u32, u32>);
+	static_assert(not std::is_default_constructible_v<BarrierRCmd::Key>);
+	static_assert(not std::is_copy_constructible_v<BarrierRCmd> && not std::is_move_constructible_v<BarrierRCmd>);
+	static_assert(not std::is_copy_assignable_v<BarrierRCmd> && not std::is_move_assignable_v<BarrierRCmd>);
+
+	static_assert(not std::is_constructible_v<BeginRenderingRCmd, ref<const RenderingInfo>>);
+	static_assert(not std::is_default_constructible_v<BeginRenderingRCmd::Key>);
+	static_assert(not std::is_copy_constructible_v<BeginRenderingRCmd> && not std::is_move_constructible_v<BeginRenderingRCmd>);
+	static_assert(not std::is_copy_assignable_v<BeginRenderingRCmd> && not std::is_move_assignable_v<BeginRenderingRCmd>);
+}
+
+TEST_F(Commands, BarrierMakeRoundTrips) {
+
+	engine::render::RenderAllocator memory {};
+	auto bump = engine::render::RecordingBump { memory.frame(0uL) };
+	auto alloc = ArenaAllocator { bump };
+
+	auto images = std::array { vk::ImageMemoryBarrier2 {}, vk::ImageMemoryBarrier2 {}, vk::ImageMemoryBarrier2 {} };
+	auto buffers = std::array { vk::BufferMemoryBarrier2 {}, vk::BufferMemoryBarrier2 {} };
+	for (auto idx = 0uz; idx < images.size(); ++idx) {
+		images[idx].subresourceRange.baseMipLevel = static_cast<u32>(idx + 1uz);
+	}
+	for (auto idx = 0uz; idx < buffers.size(); ++idx) {
+		buffers[idx].size = 16uLL * (idx + 1uz);
+	}
+
+	const auto both = BarrierRCmd::make(alloc, images, buffers);
+	ASSERT_EQ(both->images().size(), images.size());
+	ASSERT_EQ(both->buffers().size(), buffers.size());
+	for (auto idx = 0uz; idx < images.size(); ++idx) {
+		EXPECT_EQ(both->images()[idx].subresourceRange.baseMipLevel, images[idx].subresourceRange.baseMipLevel);
+	}
+	for (auto idx = 0uz; idx < buffers.size(); ++idx) {
+		EXPECT_EQ(both->buffers()[idx].size, buffers[idx].size);
+	}
+
+	const auto onlyBuffers = BarrierRCmd::make(alloc, {}, buffers);
+	EXPECT_TRUE(onlyBuffers->images().empty());
+	ASSERT_EQ(onlyBuffers->buffers().size(), buffers.size());
+	EXPECT_EQ(onlyBuffers->buffers()[1].size, buffers[1].size);
+
+	const auto onlyImages = BarrierRCmd::make(alloc, images, {});
+	EXPECT_TRUE(onlyImages->buffers().empty());
+	ASSERT_EQ(onlyImages->images().size(), images.size());
+	EXPECT_EQ(onlyImages->images()[2].subresourceRange.baseMipLevel, images[2].subresourceRange.baseMipLevel);
+}
+
+TEST_F(Commands, BeginRenderingMakeRoundTrips) {
+
+	engine::render::RenderAllocator memory {};
+	auto bump = engine::render::RecordingBump { memory.frame(0uL) };
+	auto alloc = ArenaAllocator { bump };
+
+	const auto colors = std::array {
+		RenderingAttachment {
+			engine::render::graph::ResourceView {}, vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eClear,
+			vk::AttachmentStoreOp::eStore
+		},
+		RenderingAttachment {
+			engine::render::graph::ResourceView {}, vk::ImageLayout::eGeneral, vk::AttachmentLoadOp::eLoad,
+			vk::AttachmentStoreOp::eDontCare
+		}
+	};
+	const auto area = vk::Rect2D { { 1L, 2L }, { 3uL, 4uL } };
+
+	const auto withColors = BeginRenderingRCmd::make(
+		alloc,
+		RenderingInfo { .colors = colors, .area = area, .layers = 2uL, .viewMask = 0b11uL }
+	);
+	ASSERT_EQ(withColors->colors().size(), colors.size());
+	for (auto idx = 0uz; idx < colors.size(); ++idx) {
+		EXPECT_EQ(withColors->colors()[idx].layout, colors[idx].layout);
+		EXPECT_EQ(withColors->colors()[idx].load, colors[idx].load);
+		EXPECT_EQ(withColors->colors()[idx].store, colors[idx].store);
+	}
+	EXPECT_EQ(withColors->area, area);
+	EXPECT_EQ(withColors->layers, 2uL);
+	EXPECT_EQ(withColors->viewMask, 0b11uL);
+
+	const auto withoutColors = BeginRenderingRCmd::make(alloc, RenderingInfo { .colors = {}, .area = area });
+	EXPECT_TRUE(withoutColors->colors().empty());
+	EXPECT_EQ(withoutColors->area, area);
+}
+
 TEST_F(Commands, BeginRenderingCopiesColors) {
 
 	const math::uivec2 extent { 8uL, 4uL };

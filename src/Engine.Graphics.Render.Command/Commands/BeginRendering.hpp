@@ -29,16 +29,40 @@ namespace hg::engine::render::cmd {
 		u32 viewMask = 0uL;
 	};
 
-	/** The `colorCount` colour attachments live right behind the command (`allocateCommandExtra`). */
+	class RenderCommandAllocator;
+
+	/** The `colorCount` colour attachments live right behind the command; only `make` sizes and fills them. */
 	class BeginRenderingRCmd final :
 		public RenderCommand {
 	public:
-		BeginRenderingRCmd(ref<const RenderingInfo> info_) noexcept :
+		using this_type = BeginRenderingRCmd;
+
+		/** Passkey: only `make` can name one, so the command never exists without its trailing storage. */
+		class Key {
+		private:
+			friend BeginRenderingRCmd;
+
+		private:
+			constexpr Key() noexcept = default;
+		};
+
+	public:
+		BeginRenderingRCmd(const Key, ref<const RenderingInfo> info_) noexcept :
 			colorCount(static_cast<u32>(info_.colors.size())),
 			depth(info_.depth),
 			area(info_.area),
 			layers(info_.layers),
 			viewMask(info_.viewMask) {}
+
+	public:
+		BeginRenderingRCmd(cref<this_type>) = delete;
+
+		BeginRenderingRCmd(mref<this_type>) = delete;
+
+	public:
+		ref<this_type> operator=(cref<this_type>) = delete;
+
+		ref<this_type> operator=(mref<this_type>) = delete;
 
 	public:
 		u32 colorCount;
@@ -47,13 +71,19 @@ namespace hg::engine::render::cmd {
 		u32 layers;
 		u32 viewMask;
 
+	private:
 		[[nodiscard]] ptr<RenderingAttachment> data() noexcept {
 			return reinterpret_cast<ptr<RenderingAttachment>>(this + 1);
 		}
 
+	public:
 		[[nodiscard]] std::span<const RenderingAttachment> colors() const noexcept {
 			return { reinterpret_cast<ptr<const RenderingAttachment>>(this + 1), colorCount };
 		}
+
+	public:
+		/** Allocates the command with room for `info_.colors` and copies them behind it. */
+		[[nodiscard]] static ptr<this_type> make(ref<RenderCommandAllocator> alloc_, ref<const RenderingInfo> info_);
 	};
 
 	static_assert(sizeof(BeginRenderingRCmd) % alignof(RenderingAttachment) == 0uz);
