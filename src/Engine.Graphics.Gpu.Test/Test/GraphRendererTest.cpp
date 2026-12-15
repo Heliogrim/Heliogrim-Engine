@@ -13,14 +13,14 @@ import Engine.Accel.Lang;
 import Engine.Accel.Pipeline;
 import Engine.Common;
 import Engine.Core;
-import Engine.Driver.Vulkan;
 import Engine.Diagnostics;
+import Engine.Driver.Vulkan;
 import Engine.Graphics;
-import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Graphics.Render;
 import Engine.Graphics.Render.Command;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
+import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Graphics.Scene;
 import Engine.Scheduler;
 import std;
@@ -508,7 +508,13 @@ namespace hg::test::gpu {
 			onFiber(
 				[&] {
 					result = renderer_.frame(
-						FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = slot_ }, features, Settings {}, frame_, SwitchState {}, ImportMap {}, sync_
+						FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = slot_ },
+						features,
+						Settings {},
+						frame_,
+						SwitchState {},
+						ImportMap {},
+						sync_
 					);
 					++done;
 				}
@@ -576,25 +582,26 @@ namespace hg::test::gpu {
 	}
 
 	TEST_F(GraphRendererGpu, ThirdFrameWaitsForSlotOfFirst) {
-		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
-		std::vector<FrameResult> frames {};
+		auto renderer = GraphRenderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+		auto frames = std::vector<FrameResult> {};
 		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
 
 		// a slot's first frame builds its state and retires every slot of the key, so warm slot 1 before holding slot 0
 		ASSERT_TRUE(once(renderer, FrameSync {}, frames.size(), 1uL).rendered);
+
 		const auto base = frames.size() + 1uz;
 
-		HostGate hold { device(), validation() };
-		const FrameSync gated { .waits = { hold.semaphore }, .waitStages = {}, .signals = {} };
+		auto hold = HostGate { device(), validation() };
+		const auto gated = FrameSync { .waits = { hold.semaphore }, .waitStages = {}, .signals = {} };
 		const auto first = once(renderer, gated, base, 0uL);
 		ASSERT_TRUE(first.rendered);
 		ASSERT_TRUE(once(renderer, FrameSync {}, base + 1uz, 1uL).rendered);
 
 		// the third frame reuses slot 0: it has to retire the first, which the host holds back
-		std::atomic<u32> started { 0uL };
-		std::atomic<u32> done { 0uL };
-		std::atomic<u64> completedAtReturn { 0uLL };
-		FrameResult third {};
+		auto started = std::atomic<u32> { 0uL };
+		auto done = std::atomic<u32> { 0uL };
+		auto completedAtReturn = std::atomic<u64> { 0uLL };
+		auto third = FrameResult {};
 		onFiber(
 			[&] {
 				++started;
@@ -612,7 +619,8 @@ namespace hg::test::gpu {
 			}
 		);
 		ASSERT_TRUE(eventually(started, 1uL));
-		// shortcut: a frame parked in the retire wait is not observable without new production API; a skipped wait shows only as a return before the release or ahead of the first frame, upgrade when the executor exposes a retire-wait hook or counter
+		// shortcut: a frame parked in the retire wait is not observable without new production API; a skipped wait shows only as a return
+		// before the release or ahead of the first frame, upgrade when the executor exposes a retire-wait hook or counter
 		EXPECT_EQ(done.load(), 0uL);
 
 		hold.release();
@@ -1732,6 +1740,7 @@ namespace hg::test::gpu {
 
 		// the owner's release throws once, so the drain must requeue it without failing the frame
 		u32 releases = 0uL;
+		auto renderedHooks = std::atomic<u32> { 0uL };
 		auto driver = make_smr<GraphFrameDriver>(
 			device(),
 			renderer,
@@ -1742,7 +1751,9 @@ namespace hg::test::gpu {
 				if (++releases == 1uL) {
 					throw std::runtime_error("release in flight");
 				}
-			}
+			},
+			std::function<void(u64)> {},
+			[&renderedHooks](u64) { ++renderedHooks; }
 		);
 		auto* rawDriver = driver.get();
 		engine::graphics::RenderTarget target { device(), std::move(driver) };
@@ -1805,6 +1816,8 @@ namespace hg::test::gpu {
 		}
 
 		EXPECT_EQ(chain->acquires - acquired, 3uL);
+		// once per rendered frame: the warm-up frame and the three above, never for a compile-only frame
+		EXPECT_EQ(renderedHooks.load(), 4uL);
 		ASSERT_EQ(chain->presents - presented, 3uL);
 		for (const auto count : chain->waitCounts) {
 			EXPECT_EQ(count, 1uLL);
@@ -1856,10 +1869,14 @@ namespace hg::test::gpu {
 	}
 
 	TEST_F(GraphRendererGpu, SwapchainRecreateKeepsOldViewsUntilRetire) {
-		BlockRegistry clearRegistry {};
+		auto clearRegistry = BlockRegistry {};
 		ASSERT_TRUE(clearRegistry.add(make_uptr<ClearTargetBlock>()).has_value());
-		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, clearRegistry, GraphPolicy {}, device(), *_scheduler, source };
-		engine::graphics::RenderTarget target { device(), make_smr<GraphFrameDriver>(device(), renderer, features, Settings {}, InputsFn {}, [](u64) {}) };
+
+		auto renderer = GraphRenderer { Shape { "forward", { slot("lighting") } }, clearRegistry, GraphPolicy {}, device(), *_scheduler, source };
+		auto target = engine::graphics::RenderTarget {
+			device(),
+			make_smr<GraphFrameDriver>(device(), renderer, features, Settings {}, InputsFn {}, [](u64) {})
+		};
 
 		const auto range = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, 1uL, 0uL, 1uL };
 		const auto makeChain = [&] {
@@ -1887,7 +1904,7 @@ namespace hg::test::gpu {
 		};
 
 		const auto driveOnce = [&] {
-			std::atomic<u32> done { 0uL };
+			auto done = std::atomic<u32> { 0uL };
 			bool rendered = false;
 			onFiber(
 				[&] {
@@ -1914,8 +1931,13 @@ namespace hg::test::gpu {
 		ASSERT_TRUE(driveRendered());
 		EXPECT_TRUE(driveRendered());
 
+		const auto retire = device()->graphicsQueue()->retire();
+		const auto deferredBefore = retire->deferred();
+		const auto ranBefore = retire->ran();
+
 		// the recreate happens with frames of the old chain still in flight; its views must outlive them
 		ASSERT_TRUE(target.transitionToTarget(makeChain()).has_value());
+
 		for (auto i = 0; i < 4; ++i) {
 			EXPECT_TRUE(driveRendered());
 		}
@@ -1923,6 +1945,8 @@ namespace hg::test::gpu {
 		device()->vkDevice().waitIdle();
 		// the dropped views leave through the retire queue, as the render tick drains it
 		device()->graphicsQueue()->extract();
+		EXPECT_GT(retire->deferred(), deferredBefore);
+		EXPECT_EQ(retire->ran() - ranBefore, retire->deferred() - deferredBefore);
 		EXPECT_TRUE(validation().messages().empty());
 	}
 
