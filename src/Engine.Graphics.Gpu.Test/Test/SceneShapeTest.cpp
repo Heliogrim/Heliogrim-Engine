@@ -458,8 +458,8 @@ namespace hg::test::gpu {
 
 				// the cube centre is the origin; Vulkan framebuffer y follows ndc y
 				const auto clip = cascades.shadowViewProj[layer] * math::vec4 { 0.F, 0.F, 0.F, 1.F };
-				const auto x = std::clamp(static_cast<u32>((clip.x / clip.w * .5F + .5F) * directionalShadowEdge), u32 { 0 }, static_cast<u32>(directionalShadowEdge - 1uL));
-				const auto y = std::clamp(static_cast<u32>((clip.y / clip.w * .5F + .5F) * directionalShadowEdge), u32 { 0 }, static_cast<u32>(directionalShadowEdge - 1uL));
+				const auto x = static_cast<u32>(std::clamp((clip.x / clip.w * .5F + .5F) * directionalShadowEdge, 0.F, static_cast<float>(directionalShadowEdge - 1uL)));
+				const auto y = static_cast<u32>(std::clamp((clip.y / clip.w * .5F + .5F) * directionalShadowEdge, 0.F, static_cast<float>(directionalShadowEdge - 1uL)));
 
 				const auto words = out->words();
 				EXPECT_LT(std::bit_cast<float>(words[static_cast<size_t>(y) * directionalShadowEdge + x]), 1.F) << "layer " << layer;
