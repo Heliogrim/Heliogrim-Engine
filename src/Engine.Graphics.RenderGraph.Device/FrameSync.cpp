@@ -1,14 +1,15 @@
 #include "FrameSync.hpp"
 
 #include <Engine.Graphics/vkinc.hpp>
-#include <cassert>
+
+import Engine.Asserts;
 
 using namespace hg::engine::render::graph;
 using namespace hg::engine;
 using namespace hg;
 
 void FrameSync::waitInfos(ref<Vector<vk::SemaphoreSubmitInfo>> out_) const {
-	assert(waitStages.empty() || waitStages.size() == waits.size());
+	::hg::assertd(waitStages.empty() || waitStages.size() == waits.size());
 	out_.clear();
 	for (auto at = 0uz; at < waits.size(); ++at) {
 		out_.emplace_back(waits[at], 0uLL, waitStages.empty() ? vk::PipelineStageFlagBits2::eColorAttachmentOutput : waitStages[at]);
