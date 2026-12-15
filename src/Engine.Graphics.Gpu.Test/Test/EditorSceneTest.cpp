@@ -528,3 +528,50 @@ TEST_F(EditorSceneBoot, PoolIdentityChangesOnRealloc) {
 	system->cleanup();
 	system.reset();
 }
+
+/** The registry-reading fill hands the shadow pass the sun's cascades, and a zeroed block without a sun. */
+TEST_F(EditorSceneBoot, SceneViewSourceFillsSunShadow) {
+	DirectionalLightComponent light { ComponentGuid {}, CachedActorPointer {}, nullptr };
+	light._luminance = { 0.74F, 0.67F, 0.71F };
+	light._direction = { 0.26F, 0.5236F, 0.F };
+
+	auto system = make_uptr<render::RenderSceneSystem>();
+	system->prepare();
+	auto& rss = system->getRegistry();
+	rss.addTypeMapping<StaticGeometryComponent, graphics::scene::StaticGeometryModel>();
+	rss.addTypeMapping<SkyboxComponent, graphics::SkyboxModel>();
+	rss.addTypeMapping<DirectionalLightComponent, graphics::scene::DirectionalLightModel>();
+
+	graphics::scene::SceneView view { nullptr, system.get() };
+	view.updateProjection(FixedCamera {}.projection);
+	view.updateView(math::Location { 0.F, 0.F, -5.F }, math::Rotator {});
+
+	SceneViewSource source { device() };
+	ImportMap imports {};
+	Settings settings {};
+
+	source.fill(1uLL, view, imports, settings);
+	const graphics::GlslDirectionalShadow none {};
+	EXPECT_EQ(std::memcmp(&source.inputs()->sunShadow, &none, sizeof(none)), 0);
+
+	std::atomic<u32> done { 0uL };
+	onFiber(
+		[&] {
+			const auto batch = std::array<ptr<SceneComponent>, 1uZ> { std::addressof(light) };
+			system->add(light.getMetaClass(), batch);
+			system->update({});
+			++done;
+		}
+	);
+	ASSERT_TRUE(eventually(done, 1uL));
+
+	source.fill(1uLL, view, imports, settings);
+	const auto& inputs = *source.inputs();
+	const auto expected = graphics::computeDirectionalCascades(inputs.view, inputs.projection, inputs.lightDirection);
+	EXPECT_EQ(std::memcmp(&inputs.sunShadow, &expected, sizeof(expected)), 0);
+	EXPECT_NE(std::memcmp(&inputs.sunShadow, &none, sizeof(none)), 0);
+
+	system->clear();
+	system->cleanup();
+	system.reset();
+}

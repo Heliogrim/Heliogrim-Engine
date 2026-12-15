@@ -19,9 +19,6 @@ namespace hg::engine::render::graph {
 	 */
 	[[nodiscard]] ResourceHandle declareShadowMap(ref<BlockBuilder> builder_);
 
-	/** Imports `sceneShadows`, the `GlslDirectionalShadow` the shadow shader reads as `view`. */
-	[[nodiscard]] ResourceHandle importSceneShadows(ref<BlockBuilder> builder_);
-
 	/** Renders every scene draw into each cascade layer of `shadowDir`, before the lighting slot. */
 	class DirectionalShadowBlock final :
 		public EffectBlock {

@@ -432,14 +432,9 @@ namespace hg::test::gpu {
 			inputs.instanceCount = 1uL;
 
 			const auto cascades = graphics::computeDirectionalCascades(camera.view, camera.projection, camera.light);
-			HostBuffer shadows { device(), sizeof(graphics::GlslDirectionalShadow), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
-			std::memcpy(shadows.words().data(), &cascades, sizeof(cascades));
+			inputs.sunShadow = cascades;
 
 			ImportMap imports {};
-			imports.emplace(
-				"sceneShadows",
-				ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { shadows.buffer.buffer }, .size = sizeof(cascades) }, 1uLL }
-			);
 			imports.emplace(
 				"sceneInstances",
 				ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { cube.instances.buffer.buffer }, .size = 16uLL * sizeof(float) }, 1uLL }
@@ -474,6 +469,82 @@ namespace hg::test::gpu {
 			const auto& messages = validation().messages();
 			EXPECT_TRUE(messages.empty()) << (messages.empty() ? String {} : messages.front());
 		}
+	}
+
+
+	TEST_F(TwoSlotScene, HeldFrameSamplesItsOwnCascades) {
+		const ShaderReader reader { readShader };
+		const auto effect = makeDirectionalShadowEffect(reader);
+		ASSERT_NE(effect, nullptr);
+
+		const FixedCamera camera {};
+		const UnitCube cube { device(), 0uLL };
+		SceneInputs inputs {};
+		inputs.view = camera.view;
+		inputs.projection = camera.projection;
+		inputs.lightDirection = camera.light;
+		inputs.draws.push_back(SceneDraw { &cube.vertexView, &cube.indexView, 36uL, 0uL, nullptr });
+		inputs.instanceCount = 1uL;
+
+		ASSERT_TRUE(registry.add(make_uptr<DirectionalShadowBlock>(effect, &inputs)).has_value());
+		ASSERT_TRUE(registry.add(make_uptr<ShadowReadbackBlock>(0uL)).has_value());
+		features.push_back(feature("sceneShadow"));
+		features.push_back(feature("shadowReadback"));
+
+		const auto bytes = static_cast<u64>(directionalShadowEdge) * directionalShadowEdge * 4uLL;
+		std::array<uptr<HostBuffer>, 2uz> shadowOuts {};
+		for (auto slot = 0uz; slot < 2uz; ++slot) {
+			shadowOuts[slot] = make_uptr<HostBuffer>(device(), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+			imports[slot].emplace(
+				"sceneInstances",
+				ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { cube.instances.buffer.buffer }, .size = 16uLL * sizeof(float) }, 1uLL }
+			);
+			imports[slot].emplace(
+				"shadowReadback",
+				ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { shadowOuts[slot]->buffer.buffer }, .size = bytes }, 1uLL }
+			);
+		}
+
+		const auto a = graphics::computeDirectionalCascades(camera.view, camera.projection, camera.light);
+		// clip x += 4w: cascade 0 of `b` draws nothing
+		auto t = math::mat4 { 1.F };
+		t[3][0] = 4.F;
+		auto b = a;
+		b.shadowViewProj[0] = t * a.shadowViewProj[0];
+
+		auto renderer = GraphRenderer { makeSceneShape(), registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+		inputs.sunShadow = a;
+		ASSERT_TRUE(frameOf(renderer, 0uLL, 0uL));
+		ASSERT_TRUE(frameOf(renderer, 1uLL, 1uL));
+
+		device()->vkDevice().waitIdle();
+		for (const auto& out : shadowOuts) {
+			std::ranges::fill(out->words(), 0uL);
+		}
+
+		auto hold = HostGate { device(), validation() };
+		const auto gated = FrameSync { .waits = { hold.semaphore }, .waitStages = {}, .signals = {} };
+		ASSERT_TRUE(frameOf(renderer, 2uLL, 0uL, gated));
+		inputs.sunShadow = b;
+		ASSERT_TRUE(frameOf(renderer, 3uLL, 1uL));
+		EXPECT_EQ(shadowOuts[0]->words()[0uz], 0uL);
+
+		hold.release();
+		device()->vkDevice().waitIdle();
+
+		// the held frame still draws `a`'s cube; the later frame's `b` draws nothing
+		const auto clip = a.shadowViewProj[0] * math::vec4 { 0.F, 0.F, 0.F, 1.F };
+		const auto x = static_cast<u32>(std::clamp((clip.x / clip.w * .5F + .5F) * directionalShadowEdge, 0.F, static_cast<float>(directionalShadowEdge - 1uL)));
+		const auto y = static_cast<u32>(std::clamp((clip.y / clip.w * .5F + .5F) * directionalShadowEdge, 0.F, static_cast<float>(directionalShadowEdge - 1uL)));
+		EXPECT_LT(std::bit_cast<float>(shadowOuts[0]->words()[static_cast<size_t>(y) * directionalShadowEdge + x]), 1.F);
+		for (const auto word : shadowOuts[1]->words()) {
+			ASSERT_EQ(word, std::bit_cast<u32>(1.F));
+		}
+
+		inputs.sunShadow = {};
+		EXPECT_TRUE(frameOf(renderer, 4uLL, 0uL));
+		device()->vkDevice().waitIdle();
+		EXPECT_TRUE(validation().messages().empty());
 	}
 
 

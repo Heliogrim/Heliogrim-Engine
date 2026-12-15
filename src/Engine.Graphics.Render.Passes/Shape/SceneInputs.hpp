@@ -32,6 +32,8 @@ namespace hg::engine::render::graph {
 		graphics::SparseInstancePooled<math::mat4>::InstanceUploads instanceUploads {};
 		/** The changed light ranges `sceneLightsUpload` writes, borrowed the same way. */
 		graphics::SparseInstancePooled<graphics::GlslLight>::InstanceUploads lightUploads {};
+		/** The sun's cascades for this frame; zero without a sun. Bodies copy them into the slot's upload arena at record time. */
+		graphics::GlslDirectionalShadow sunShadow {};
 	};
 
 	/** The persistent target-relative scene images every scene block shares. */
