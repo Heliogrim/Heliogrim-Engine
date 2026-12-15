@@ -34,6 +34,10 @@ Input::Input(ref<Engine> engine_) noexcept :
 
 Input::~Input() {
 	Input::destroy();
+
+	// deleted only after the platform thread joined: a queued or running drag item still calls into it
+	delete _dragDropSender;
+	_dragDropSender = nullptr;
 }
 
 void Input::setup() {
@@ -63,9 +67,6 @@ void Input::destroy() {
 
 	if (_dragDropSender) {
 		_dragDropSender->destroy();
-
-		delete _dragDropSender;
-		_dragDropSender = nullptr;
 	}
 }
 
