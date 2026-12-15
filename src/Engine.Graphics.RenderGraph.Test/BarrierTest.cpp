@@ -145,6 +145,43 @@ namespace RenderGraph {
 		EXPECT_EQ(barrier.dstAccess, p.dstAccess);
 	}
 
+	// The scene's instance upload: only the pass that reads the buffer waits on the transfer; an unrelated pass between gets none.
+	TEST(Barrier, ImportedBufferTransferWriteThenStorageReadIsExact) {
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
+		// imported like the scene's pools, so the import's initial barrier is part of what is checked
+		const auto buf = builder.import(
+			"buf",
+			BufferDesc { .size = fixed() },
+			RestingState { vk::ImageLayout::eUndefined, Access::eStorageRead }
+		);
+		const auto other = builder.resource("other", BufferDesc { .size = fixed() }, Lifetime::eTransient);
+		builder.pass<NoBody>("upload").kind(PassKind::eTransfer).writes(buf, Access::eTransferDst);
+		builder.pass<NoBody>("unrelated").kind(PassKind::eCompute).writes(other, Access::eStorageWrite);
+		builder.pass<NoBody>("reader").kind(PassKind::eCompute).reads(buf, Access::eStorageRead);
+		const auto graph = graphOf(decl);
+		const auto barriers = deriveBarriers(order(graph), graph);
+
+		ASSERT_EQ(barriers.beforePass.size(), 3uz);
+		const auto onBuf = [&](const size_t pass_) {
+			auto result = Vector<BufferBarrier> {};
+			for (const auto& candidate : barriers.beforePass[pass_].buffers) {
+				if (candidate.view.handle == buf) {
+					result.push_back(candidate);
+				}
+			}
+			return result;
+		};
+		EXPECT_TRUE(onBuf(1uz).empty());
+		const auto atReader = onBuf(2uz);
+		ASSERT_EQ(atReader.size(), 1uz);
+		const auto& barrier = atReader.front();
+		EXPECT_EQ(barrier.srcStage, vk::PipelineStageFlagBits2::eTransfer);
+		EXPECT_EQ(barrier.srcAccess, vk::AccessFlagBits2::eTransferWrite);
+		EXPECT_EQ(barrier.dstStage, vk::PipelineStageFlagBits2::eComputeShader);
+		EXPECT_EQ(barrier.dstAccess, vk::AccessFlagBits2::eShaderStorageRead);
+	}
+
 	INSTANTIATE_TEST_SUITE_P(
 		Barrier,
 		BarrierBufferHandoff,

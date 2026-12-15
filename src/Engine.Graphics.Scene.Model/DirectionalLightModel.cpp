@@ -53,13 +53,7 @@ void DirectionalLightModel::create(const ptr<render::RenderSceneSystem> system_)
 
 		/**/
 
-		const auto page = result.dataView->pages().front();
-		auto allocated = page->memory()->allocated();
-
-		allocated->map(allocated->size);
-		const auto innerOffset = result.dataView->offset() - page->resourceOffset();
-		std::memcpy(static_cast<ptr<char>>(allocated->mapping) + innerOffset, &storeLight, sizeof(storeLight));
-		allocated->unmap();
+		srp->lightSourcePool.write(_sceneLightIndex, storeLight);
 	}
 
 	/**/
@@ -106,14 +100,7 @@ void DirectionalLightModel::update(const ptr<render::RenderSceneSystem> system_)
 
 	/**/
 
-	const auto view = srp->lightSourcePool.getDataView(_sceneLightIndex);
-	const auto page = view->pages().front();
-	auto allocated = page->memory()->allocated();
-
-	allocated->map(allocated->size);
-	const auto innerOffset = view->offset() - page->resourceOffset();
-	std::memcpy(static_cast<ptr<char>>(allocated->mapping) + innerOffset, &storeLight, sizeof(storeLight));
-	allocated->unmap();
+	srp->lightSourcePool.write(_sceneLightIndex, storeLight);
 }
 
 void DirectionalLightModel::destroy(const ptr<render::RenderSceneSystem> system_) {

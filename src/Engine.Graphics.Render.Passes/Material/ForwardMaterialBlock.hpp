@@ -15,7 +15,7 @@ namespace hg::engine::render::graph {
 	inline inline constexpr u32 sceneLightCapacity = 8uL;
 
 	/** Imports `sceneLights`, `sceneLightCapacity` `GlslLight` the shaders read as `lights`. */
-	[[nodiscard]] ResourceHandle importSceneLights(ref<BlockBuilder> builder_);
+	[[nodiscard]] ResourceHandle importSceneLights(ref<BlockBuilder> builder_, const nmpt<const SceneInputs> inputs_);
 
 	/** Imports `sceneLightInfo`, the light count (a u32) the shaders read as `light-info`. */
 	[[nodiscard]] ResourceHandle importSceneLightInfo(ref<BlockBuilder> builder_);

@@ -1,17 +1,18 @@
 #pragma once
 
 #include <cstdlib>
+#include <cstring>
 #include <Engine.Common/__macro.hpp>
 
+#include "../Buffer/BufferRegion.hpp"
 #include "../Buffer/SparseBuffer.hpp"
 #include "../Buffer/SparseBufferView.hpp"
-#include "../Command/CommandBuffer.hpp"
-#include "../Command/CommandPool.hpp"
 #include "../Command/CommandQueue.hpp"
 #include "../Memory/GlobalPooledAllocator.hpp"
 #include "../Memory/VirtualMemory.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Async;
 import Engine.Common;
 import Engine.Logging;
 #endif
@@ -70,7 +71,7 @@ namespace hg::engine::graphics {
 			const auto req = _device->vkDevice().getBufferMemoryRequirements(vkBuffer);
 			const auto layout = memory::MemoryLayout {
 				req.alignment,
-				MemoryProperty::eHostVisible,
+				MemoryProperty::eDeviceLocal,
 				req.memoryTypeBits
 			};
 
@@ -90,6 +91,14 @@ namespace hg::engine::graphics {
 
 			buffer->stamp();
 			_buffer = std::move(buffer);
+
+			withLock(
+				_lock,
+				[&] {
+					_mirror.assign(liveSize(), _::byte {});
+					_dirtyBits.assign(wordCount(), 0uLL);
+				}
+			);
 		}
 
 		void destroy() {
@@ -98,7 +107,14 @@ namespace hg::engine::graphics {
 				return;
 			}
 
-			_buffer.reset();
+			withLock(
+				_lock,
+				[&] {
+					_buffer.reset();
+					_mirror.clear();
+					_dirtyBits.clear();
+				}
+			);
 			_monotonicIndex = 0uL;
 			_releasedList.clear();
 		}
@@ -113,7 +129,24 @@ namespace hg::engine::graphics {
 		u32 _monotonicIndex;
 		Vector<u32> _releasedList;
 
+		// Guards the mirror and the dirty bits; write() is any-thread.
+		mutable concurrent::SpinMutex _lock {};
+		Vector<_::byte> _mirror;
+		// One bit per instance slot of the mirror.
+		Vector<u64> _dirtyBits;
+
 	private:
+		[[nodiscard]] u64 wordCount() const {
+			return (_mirror.size() / stride + 63uLL) / 64uLL;
+		}
+
+		void markDirty(const u64 firstInstance_, const u64 count_) {
+			// Caller holds _lock.
+			for (auto instance = firstInstance_; instance < firstInstance_ + count_; ++instance) {
+				_dirtyBits[instance / 64uLL] |= 1uLL << (instance % 64uLL);
+			}
+		}
+
 		[[nodiscard]] u64 liveSize() const {
 			return (std::min)(_buffer->memorySize(), _buffer->size());
 		}
@@ -160,7 +193,7 @@ namespace hg::engine::graphics {
 			const auto req = _device->vkDevice().getBufferMemoryRequirements(vkBuffer);
 			const auto layout = memory::MemoryLayout {
 				req.alignment,
-				MemoryProperty::eHostVisible,
+				MemoryProperty::eDeviceLocal,
 				req.memoryTypeBits
 			};
 
@@ -182,68 +215,22 @@ namespace hg::engine::graphics {
 
 			/**/
 
-			const auto cmdPool = _device->transferQueue()->pool();
-			cmdPool->lck().lock();
-			auto cmd = cmdPool->make();
-
-			cmd.begin();
-			std::array<vk::BufferMemoryBarrier, 2uLL> before {
-				vk::BufferMemoryBarrier {
-					vk::AccessFlagBits::eShaderRead, vk::AccessFlagBits::eTransferRead, 0uL, 0uL, _buffer->vkBuffer(),
-					0uL, prevSize
-				},
-				vk::BufferMemoryBarrier {
-					vk::AccessFlags {}, vk::AccessFlagBits::eTransferWrite, 0uL, 0uL, buffer->vkBuffer(), 0uL,
-					nextSizeAligned
-				}
-			};
-			cmd.vkCommandBuffer().pipelineBarrier(
-				vk::PipelineStageFlagBits::eAllCommands,
-				vk::PipelineStageFlagBits::eTransfer,
-				vk::DependencyFlagBits::eByRegion,
-				0uL,
-				nullptr,
-				static_cast<u32>(before.size()),
-				before.data(),
-				0uL,
-				nullptr
-			);
-
-			const vk::BufferCopy region { 0uL, 0uL, prevSize };
-			cmd.vkCommandBuffer().copyBuffer(_buffer->vkBuffer(), buffer->vkBuffer(), 1uL, &region);
-
-			std::array<vk::BufferMemoryBarrier, 2uLL> after {
-				vk::BufferMemoryBarrier {
-					vk::AccessFlagBits::eTransferRead, vk::AccessFlagBits::eShaderRead, 0uL, 0uL, _buffer->vkBuffer(),
-					0uL, prevSize
-				},
-				vk::BufferMemoryBarrier {
-					vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eShaderRead, 0uL, 0uL, buffer->vkBuffer(),
-					0uL, nextSizeAligned
-				}
-			};
-			cmd.vkCommandBuffer().pipelineBarrier(
-				vk::PipelineStageFlagBits::eTransfer,
-				vk::PipelineStageFlagBits::eAllCommands,
-				vk::DependencyFlagBits::eByRegion,
-				0uL,
-				nullptr,
-				static_cast<u32>(after.size()),
-				after.data(),
-				0uL,
-				nullptr
-			);
-			cmd.end();
-
-			_device->transferQueue()->submitWait(cmd);
-
-			cmd.release();
-			cmdPool->lck().unlock();
-
-			/**/
-
 			buffer->stamp();
-			_buffer = std::move(buffer);
+
+			// Swap under the lock, so takeUploads() sees a buffer together with the ranges that target it.
+			auto old = withLock(
+				_lock,
+				[&] {
+					auto prev = std::exchange(_buffer, std::move(buffer));
+					_mirror.resize(liveSize(), _::byte {});
+					_dirtyBits.resize(wordCount(), 0uLL);
+					markDirty(0uLL, _mirror.size() / stride);
+					return prev;
+				}
+			);
+
+			// An in-flight frame may still read the old buffer; the retire queue frees it once that frame completed.
+			_device->graphicsQueue()->retire()->defer([old = std::move(old)]() mutable { old.reset(); });
 		}
 
 	public:
@@ -306,8 +293,98 @@ namespace hg::engine::graphics {
 		}
 
 	public:
-		[[nodiscard]] uptr<SparseBufferView> getDataView(const u32 instanceIndex_) const {
-			return _buffer->makeView(instanceIndex_ * stride, stride);
+		/** Any thread. */
+		void write(const u32 instance_, ref<const ValueType_> value_) {
+			concurrent::SpinLock guard { _lock };
+
+			const auto offset = static_cast<u64>(instance_) * stride;
+			if (offset + stride > _mirror.size()) {
+				::hg::panic(
+					"SparseInstancePooled::write out of range: instance " + std::to_string(instance_) + ", stride " +
+					std::to_string(stride) +
+					", mirror " + std::to_string(_mirror.size()) + " bytes"
+				);
+			}
+
+			std::memcpy(_mirror.data() + offset, std::addressof(value_), stride);
+			markDirty(instance_, 1uLL);
+		}
+
+		struct InstanceUploads {
+			Vector<BufferRegion> regions;
+			Vector<_::byte> bytes;
+			// The buffer the regions were taken for; a later grow() makes it stale.
+			vk::Buffer target {};
+			u64 generation = 0uLL;
+			// The target's size when taken, so the import and the ranges cannot disagree after a grow.
+			u64 targetSize = 0uLL;
+		};
+
+		[[nodiscard]] InstanceUploads takeUploads() {
+			concurrent::SpinLock guard { _lock };
+
+			auto out = InstanceUploads {
+				{},
+				{},
+				_buffer ? _buffer->vkBuffer() : vk::Buffer {},
+				_buffer ? _buffer->generation() : 0uLL,
+				_buffer ? liveSize() : 0uLL
+			};
+
+			/**/
+
+			auto runStart = 0uLL;
+			auto runLength = 0uLL;
+			const auto flush = [&] {
+				if (runLength > 0uLL) {
+					out.regions.push_back(BufferRegion { runStart * stride, runLength * stride });
+					runLength = 0uLL;
+				}
+			};
+
+			for (u64 wordIdx = 0uLL; wordIdx < _dirtyBits.size(); ++wordIdx) {
+				const auto word = _dirtyBits[wordIdx];
+				if (word == 0uLL) {
+					flush();
+					continue;
+				}
+
+				for (u64 bit = 0uLL; bit < 64uLL; ++bit) {
+					if (not ((word >> bit) & 1uLL)) {
+						flush();
+						continue;
+					}
+
+					if (runLength == 0uLL) {
+						runStart = wordIdx * 64uLL + bit;
+					}
+					++runLength;
+				}
+			}
+
+			flush();
+
+			std::ranges::fill(_dirtyBits, 0uLL);
+
+			/**/
+
+			for (const auto& region : out.regions) {
+				out.bytes.insert(
+					out.bytes.end(),
+					_mirror.begin() + region.dstOffset,
+					_mirror.begin() + region.dstOffset + region.size
+				);
+			}
+
+			return out;
+		}
+
+		/** Bytes come from the mirror on the next take, so a newer write wins. */
+		void requeue(mref<InstanceUploads> uploads_) {
+			concurrent::SpinLock guard { _lock };
+			for (const auto& region : uploads_.regions) {
+				markDirty(region.dstOffset / stride, region.size / stride);
+			}
 		}
 
 		[[nodiscard]] nmpt<SparseBuffer> getPoolView() const {

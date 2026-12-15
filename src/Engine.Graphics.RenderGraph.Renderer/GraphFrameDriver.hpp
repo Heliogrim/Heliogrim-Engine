@@ -26,6 +26,10 @@ namespace hg::engine::render::graph {
 		InputsFn inputs;
 		/* runs after the renderer released a target, so the owner frees what it keeps per target key; empty: nothing to free */
 		std::function<void(u64)> release;
+		/* a frame of the target key threw or did not render, so the owner takes back what the frame consumed (uploads); empty: nothing to take back */
+		std::function<void(u64)> failed {};
+		/* a frame of the target key rendered, so the owner drops what it kept to take back after a failure; empty: nothing to drop */
+		std::function<void(u64)> rendered {};
 	};
 
 	/** Drives one `GraphRenderer` for render targets, with fixed features and settings. */
@@ -41,7 +45,9 @@ namespace hg::engine::render::graph {
 			const FeatureSet features_,
 			Settings settings_,
 			InputsFn inputs_ = {},
-			std::function<void(u64)> release_ = {}
+			std::function<void(u64)> release_ = {},
+			std::function<void(u64)> failed_ = {},
+			std::function<void(u64)> rendered_ = {}
 		);
 
 	private:
@@ -52,6 +58,8 @@ namespace hg::engine::render::graph {
 		InputsFn _inputs;
 		/* release() only queues the key; frame() and the destructor drain it on the tick, so ~RenderTarget may run on any thread */
 		std::function<void(u64)> _release;
+		std::function<void(u64)> _failed;
+		std::function<void(u64)> _rendered;
 		/* views of the imported `target`, per target key and target identity; one frame per key at a time, so no lock */
 		DenseMap<u64, DenseMap<u64, uptr<ViewCache>>> _views;
 		concurrent::SpinMutex _pendingLock;

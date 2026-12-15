@@ -23,6 +23,9 @@ namespace hg::engine::render::graph {
 		ImportMap imports {};
 		SkyShape sky {};
 		MaterialTextures textures {};
+		/** The pools `inputs.instanceUploads` and `inputs.lightUploads` were taken from; a failed frame hands them back. */
+		nmpt<graphics::SparseInstancePooled<math::mat4>> instancePool {};
+		nmpt<graphics::SparseInstancePooled<graphics::GlslLight>> lightPool {};
 	};
 
 	/**
@@ -42,6 +45,8 @@ namespace hg::engine::render::graph {
 		std::array<uptr<FallbackImage>, 3uz> _fallbacks {};
 		SceneInputs _inputs {};
 		SkyShape _sky {};
+		nmpt<graphics::SparseInstancePooled<math::mat4>> _instancePool {};
+		nmpt<graphics::SparseInstancePooled<graphics::GlslLight>> _lightPool {};
 
 		/* mat-static-0..2 of the first drawn material, what `textures()` hands the forward material block */
 		MaterialTextures _textures {};
@@ -68,6 +73,12 @@ namespace hg::engine::render::graph {
 
 		/** As above from what a scene view yields, for tests without a scene view; the draws of `frame_` must outlive the next fill. */
 		void fill(const u64 targetKey_, mref<SceneViewFrame> frame_, ref<ImportMap> imports_, ref<Settings> settings_);
+
+		/** Hands the uploads taken for the frame in flight back to their pools, once; a no-op after `settleUploads`. */
+		void requeueUploads();
+
+		/** Forgets the last frame's batches: it translated before its `frame` returned, so a later failure must not requeue it. */
+		void settleUploads();
 
 		/** Drops the import names of `targetKey_`; its frames must have retired. */
 		void release(const u64 targetKey_);

@@ -86,14 +86,18 @@ GraphFrameDriver::GraphFrameDriver(
 	FeatureSet features_,
 	const Settings settings_,
 	InputsFn inputs_,
-	std::function<void(u64)> release_
+	std::function<void(u64)> release_,
+	std::function<void(u64)> failed_,
+	std::function<void(u64)> rendered_
 ) :
 	_device(std::move(device_)),
 	_renderer(renderer_),
 	_features(std::move(features_)),
 	_settings(settings_),
 	_inputs(std::move(inputs_)),
-	_release(std::move(release_)) {}
+	_release(std::move(release_)),
+	_failed(std::move(failed_)),
+	_rendered(std::move(rendered_)) {}
 
 bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 	const auto extent = TargetExtent { .extent = math::uivec3 { request_.extent.x, request_.extent.y, 1 } };
@@ -158,6 +162,10 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 		sync.waitStages.resize(sync.waits.size(), vk::PipelineStageFlagBits2::eColorAttachmentOutput);
 	} catch (...) {
 		sync.waitStages.resize(sync.waits.size(), vk::PipelineStageFlagBits2::eAllCommands);
+		if (_failed) {
+			_failed(request_.targetKey);
+		}
+
 		// GraphRenderer::frame consumes the sync on its own throws; this covers the steps before it
 		if (not sync.waits.empty() || not sync.signals.empty()) {
 			auto submit = concurrent::SpinLock { _device->graphicsQueue()->submitMutex() };
@@ -168,16 +176,33 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 	}
 
 	// shortcut: one slot per target, the frame retires it before reuse; use the swapchain image index once the scene blocks record (Task 14)
-	result = _renderer.frame(
-		FrameTarget { .key = request_.targetKey, .extent = extent, .slot = 0uL },
-		_features,
-		settings,
-		request_.frame,
-		// shortcut: no producer of game events yet, so every switch renders branch 0; feed the state from them later
-		SwitchState {},
-		imports,
-		sync
-	);
+	try {
+		result = _renderer.frame(
+			FrameTarget { .key = request_.targetKey, .extent = extent, .slot = 0uL },
+			_features,
+			settings,
+			request_.frame,
+			// shortcut: no producer of game events yet, so every switch renders branch 0; feed the state from them later
+			SwitchState {},
+			imports,
+			sync
+		);
+	} catch (...) {
+		if (_failed) {
+			_failed(request_.targetKey);
+		}
+
+		throw;
+	}
+
+	if (not result.rendered && _failed) {
+		_failed(request_.targetKey);
+	}
+
+	if (result.rendered && _rendered) {
+		_rendered(request_.targetKey);
+	}
+
 	// a new identity is a new image or a recreated swapchain: the frame retired the slot, so the older swapchain's views go now
 	std::erase_if(
 		_views[request_.targetKey],
@@ -312,7 +337,9 @@ namespace {
 				std::move(spec_.features),
 				Settings {},
 				std::move(spec_.inputs),
-				std::move(spec_.release)
+				std::move(spec_.release),
+				std::move(spec_.failed),
+				std::move(spec_.rendered)
 			) {}
 	};
 
