@@ -53,14 +53,11 @@ namespace hg::engine {
 	private:
 		GlobalEventEmitter _emitter;
 
-		std::mutex _bufferMtx;
+		concurrent::SpinMutex _bufferMtx;
 		Vector<std::pair<event_type_id, uptr<Event>>> _buffered;
 		// Both guarded by _bufferMtx: a batch is being emitted; windows released meanwhile wait here (never block the platform thread) until it ends.
 		bool _emitting = false;
-		Vector<std::pair<non_owning_rptr<platform::NativeWindow>, std::function<void()>>> _deferred;
-
-	private:
-		void dropBuffered(const non_owning_rptr<platform::NativeWindow> nativeWindow_);
+		Vector<std::pair<nmpt<platform::NativeWindow>, std::function<void()>>> _deferred;
 
 	public:
 		[[nodiscard]] cref<GlobalEventEmitter> emitter() const noexcept;
@@ -73,7 +70,8 @@ namespace hg::engine {
 		void bufferEvent(const event_type_id eventType_, mref<uptr<Event>> event_);
 
 	private:
-		ptr<input::DragDropReceiver> _dragDropReceiver;
+		// One receiver per captured window (platform thread only); a window release drops only its own.
+		Vector<std::pair<nmpt<platform::NativeWindow>, ptr<input::DragDropReceiver>>> _dragDropReceivers;
 		ptr<input::DragDropSender> _dragDropSender;
 
 	public:
@@ -85,6 +83,9 @@ namespace hg::engine {
 		/**
 		 * @returns true if an emit is in flight: the window must stay alive and deferredDestroy_ (callable from any thread, ends the window) is run once it is over
 		 */
-		[[nodiscard]] bool releaseWindow(const non_owning_rptr<platform::NativeWindow> nativeWindow_, std::function<void()> deferredDestroy_);
+		[[nodiscard]] bool releaseWindow(const nmpt<platform::NativeWindow> nativeWindow_, mref<std::function<void()>> deferredDestroy_);
+
+	private:
+		void dropBuffered(const nmpt<platform::NativeWindow> nativeWindow_);
 	};
 }
