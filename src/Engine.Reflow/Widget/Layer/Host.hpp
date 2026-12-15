@@ -23,6 +23,7 @@ namespace hg::engine::reflow {
 		SingleChildren _layout;
 		math::vec2 _hostOffset;
 		math::vec2 _hostSize;
+		std::function<math::vec2(math::vec2)> _placement;
 
 	public:
 		[[nodiscard]] const ptr<const SingleChildren> children() const override;
@@ -34,6 +35,11 @@ namespace hg::engine::reflow {
 		void setHostOffset(const math::vec2 hostOffset_) noexcept;
 
 		[[nodiscard]] math::vec2 getHostSize() const noexcept;
+
+		/** Maps the computed host size to its offset during layout, so placement never lags a pass behind. */
+		void setPlacement(std::function<math::vec2(math::vec2)> placement_);
+
+		[[nodiscard]] math::vec2 placeFor(math::vec2 size_) const;
 
 	public:
 		void render(const ptr<ReflowCommandBuffer> cmd_) override;

@@ -275,8 +275,8 @@ void Window::applyLayout(ref<ReflowState> state_) {
 		const auto state = state_.getStateOf(*iter);
 		const auto* const host = static_cast<const ptr<const Host>>(iter->get());
 
-		state->layoutOffset = local.layoutOffset + host->getHostOffset();
 		state->layoutSize = state->computeSize;
+		state->layoutOffset = local.layoutOffset + host->placeFor(state->layoutSize);
 	}
 }
 
