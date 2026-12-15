@@ -92,4 +92,17 @@ namespace ReflowModule {
 		EXPECT_EQ(spans[0].last, 12u);
 		EXPECT_EQ(buffer._images.size(), 1uz);
 	}
+
+	TEST(ReflowCommandBuffer, OpaqueAfterAlphaKeepsPaintOrder) {
+		ReflowCommandBuffer buffer {};
+		const auto opaque = hg::engine::color { 0.F, 0.F, 255.F, 255.F };
+		buffer.drawRect({ 0.F, 0.F }, { 4.F, 4.F }, opaque);
+		drawQuads(buffer, 1uL);
+		// a popup background painted over translucent content must not move into the earlier opaque pass
+		buffer.drawRect({ 0.F, 0.F }, { 4.F, 4.F }, opaque);
+
+		EXPECT_EQ(buffer._opaque.indices.size(), 6uz);
+		ASSERT_EQ(buffer._alpha.indices.size(), 12uz);
+		EXPECT_EQ(buffer._alpha.vertices[4].color.a, 255u);
+	}
 }

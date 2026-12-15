@@ -349,6 +349,11 @@ bool ReflowCommandBuffer::isAnyAlpha(std::span<graphics::uivertex> vertices_) co
 	);
 }
 
+ref<CaptureData> ReflowCommandBuffer::captureFor(const bool opaque_) noexcept {
+	// The opaque pass draws before the alpha pass, so opaque geometry may only go there while it still precedes all alpha geometry.
+	return opaque_ && _alpha.indices.empty() ? _opaque : _alpha;
+}
+
 u32 ReflowCommandBuffer::encodeLayerAndInstance(const layer_value_type layer_, const instance_value_type instance_) {
 	return (static_cast<u32>(layer_) << 16uL | static_cast<u32>(instance_));
 }
@@ -364,7 +369,7 @@ void ReflowCommandBuffer::drawLine(math::vec2 p0_, math::vec2 p1_, const float s
 
 	/**/
 
-	auto& capture = strokeColor.a >= 255.F ? _opaque : _alpha;
+	auto& capture = captureFor(strokeColor.a >= 255.F);
 
 	/**
 	 *
@@ -425,7 +430,7 @@ void ReflowCommandBuffer::drawQuad(math::vec2 p0_, math::vec2 p1_, math::vec2 p2
 	/**/
 
 	constexpr u32 cqi[] { 0uL, 1uL, 2uL, 2uL, 3uL, 0uL };
-	auto& capture = color_.a >= 255.F ? _opaque : _alpha;
+	auto& capture = captureFor(color_.a >= 255.F);
 
 	/**/
 
@@ -540,7 +545,7 @@ void ReflowCommandBuffer::drawArc(
 	const u32 reqVtx { 1uL + segments + 1uL };
 	const u32 reqIdx { segments * 3uL };
 
-	auto& capture = color_.a >= 255.F ? _opaque : _alpha;
+	auto& capture = captureFor(color_.a >= 255.F);
 
 	/**
 	 *
@@ -800,7 +805,7 @@ void ReflowCommandBuffer::drawImageAsync(
 	/**/
 	constexpr u32 cqi[] { 0uL, 1uL, 2uL, 2uL, 3uL, 0uL };
 	const auto handleAlpha = (options_.alpha == ReflowAlphaMode::eEnable) || (options_.tint.a < 255u);
-	auto& capture = handleAlpha ? _opaque : _alpha;
+	auto& capture = captureFor(handleAlpha);
 
 	/**/
 

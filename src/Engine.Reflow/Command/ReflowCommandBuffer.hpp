@@ -122,6 +122,9 @@ namespace hg::engine::reflow {
 	private:
 		[[nodiscard]] bool isAnyAlpha(std::span<graphics::uivertex> vertices_) const noexcept;
 
+		/** The capture to append to in paint order: `_opaque` only while no alpha geometry precedes it. */
+		[[nodiscard]] ref<CaptureData> captureFor(const bool opaque_) noexcept;
+
 		[[nodiscard]] u32 encodeLayerAndInstance(const layer_value_type layer_, const instance_value_type instance_);
 
 	public:
