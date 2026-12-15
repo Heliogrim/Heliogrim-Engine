@@ -471,6 +471,11 @@ namespace ReflectModule {
 		EXPECT_TRUE(ffe);
 		EXPECT_TRUE(fme);
 		EXPECT_TRUE(fle);
+
+		for (const auto missing : { "g"sv, "k"sv, "l"sv, "mass"sv, "mass-entry-"sv, "m"sv }) {
+			EXPECT_EQ(mass_hash_map.find(missing), mass_hash_map.end());
+			EXPECT_FALSE(mass_hash_map.contains(missing));
+		}
 	}
 
 	TEST(CompileHashMap, Contains) { {
@@ -539,6 +544,23 @@ namespace ReflectModule {
 			pairs[idx] = { (idx * 37) % 64, idx };
 		}
 		return make_compile_map<int, int>(pairs);
+	}
+
+	static consteval auto test_gen_mass_even_int_map() {
+		std::pair<int, int> pairs[64] {};
+		for (int idx = 0; idx < 64; ++idx) {
+			pairs[idx] = { idx * 2, idx };
+		}
+		return make_compile_map<int, int>(pairs);
+	}
+
+	TEST(CompileMap, MassFindMissingKeyIsEnd) {
+		constexpr auto evenMap = test_gen_mass_even_int_map();
+
+		EXPECT_EQ(evenMap.find(3), evenMap.end());
+		EXPECT_FALSE(evenMap.contains(3));
+		EXPECT_EQ(evenMap.count(3), 0uz);
+		EXPECT_EQ(evenMap.find(4)->data.first, 4);
 	}
 
 	TEST(CompileMap, MassFindUsesBinarySearch) {
