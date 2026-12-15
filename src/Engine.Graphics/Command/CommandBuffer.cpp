@@ -62,10 +62,6 @@ void CommandBuffer::begin(vk::CommandBufferInheritanceInfo* inheritanceInfo_) {
 	_recording = true;
 }
 
-void CommandBuffer::bindDescriptor(const Vector<vk::DescriptorSet>& descriptors_) {
-	bindDescriptor(std::span<const vk::DescriptorSet> { descriptors_ });
-}
-
 void CommandBuffer::bindDescriptor(std::span<const vk::DescriptorSet> descriptors_) {
 	if (descriptors_.empty()) {
 		return;
