@@ -1,11 +1,12 @@
 #include "TabStack.hpp"
-#include "EdgeStripBar.hpp"
-#include <Engine.Reflow.Uikit/Atom/Layout/HorizontalLayout.hpp>
-#include <Engine.Reflow.Uikit/Atom/Text.hpp>
-#include <Engine.Reflow.Uikit/Desc/Surface.hpp>
 
-import Engine.Reflow;
+#include <Engine.Reflow.Uikit/Atom/Text.hpp>
+#include <Engine.Reflow.Uikit/Atom/Layout/HorizontalLayout.hpp>
+#include <Engine.Reflow.Uikit/Desc/Surface.hpp>
+#include <Engine.Reflow.Uikit/Exp/ActionButton.hpp>
+
 import Engine.Input;
+import Engine.Reflow;
 import std;
 
 using namespace hg::engine::reflow::uikit;
@@ -13,8 +14,6 @@ using namespace hg::engine::reflow;
 using namespace hg;
 
 namespace {
-
-
 	/**
 	 * Tab header; presses start a pointer capture and, past the threshold, a tab drag.
 	 */
@@ -32,6 +31,7 @@ namespace {
 			if (event_._button != ::hg::engine::input::mouse::left) {
 				return EventReply::unhandled();
 			}
+
 			Button::invokeOnMouseButtonDown(event_);
 			pressed = true;
 			dragging = false;
@@ -44,14 +44,17 @@ namespace {
 			if (not pressed) {
 				return Button::invokeOnMouseMove(event_);
 			}
+
 			// Once dragging, the move bubbles on to the dock area.
 			if (dragging) {
 				return EventReply::unhandled();
 			}
+
 			const auto delta = event_._pointer - origin;
 			if (std::sqrt(delta.x * delta.x + delta.y * delta.y) < TabStack::dragThreshold) {
 				return EventReply::consumed();
 			}
+
 			dragging = true;
 			onDragStart(event_._pointer);
 			return EventReply::unhandled();
@@ -63,6 +66,7 @@ namespace {
 			if (not std::exchange(pressed, false)) {
 				return EventReply::unhandled();
 			}
+
 			return wasDragging ? EventReply::unhandled() : EventReply::handled();
 		}
 	};
@@ -80,16 +84,13 @@ TabStack::TabStack(ref<EventRouter> router_) :
 	background->component = "tab-stack"sv;
 	_bar->addChild(::hg::move(background));
 	_bar->addChild(_headers);
+
+	// The content area takes all space below the bar; without it, panel content shrinks to its desired size (zero for the viewport).
+	_content->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
+	_content->getLayoutAttributes().update<attr::BoxLayout::heightGrow>(1.F);
 }
 
 TabStack::~TabStack() = default;
-
-void TabStack::rebuildHeaders() {
-	_headers->clearChildren();
-	for (const auto& tab : _tabs) {
-		_headers->addChild(tab.header);
-	}
-}
 
 void TabStack::addTab(ref<const PanelId> id_, const StringView title_, sptr<Widget> content_, const Opt<u32> at_) {
 
@@ -108,7 +109,7 @@ void TabStack::addTab(ref<const PanelId> id_, const StringView title_, sptr<Widg
 	header->addChild(background);
 
 	// Weak: a router-captured header may outlive the stack.
-	const wptr<TabStack> self = std::static_pointer_cast<TabStack>(shared_from_this());
+	const auto self = wptr<TabStack> { std::static_pointer_cast<TabStack>(shared_from_this()) };
 	header->onPress = [self, id = id_] {
 		if (const auto stack = self.lock()) {
 			stack->activate(id);
@@ -233,6 +234,23 @@ sptr<Widget> TabStack::collapseButtonOf(ref<const PanelId> id_) const {
 	return it != _tabs.end() ? it->collapse : nullptr;
 }
 
+EventReply TabStack::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
+
+	if (event_._key == input::key::tab && (event_._modifier & input::mod::ctrl) != 0u) {
+		shift((event_._modifier & input::mod::shift) != 0u);
+		return EventReply::consumed();
+	}
+
+	return VerticalLayout::invokeOnKeyDown(event_);
+}
+
+void TabStack::rebuildHeaders() {
+	_headers->clearChildren();
+	for (const auto& tab : _tabs) {
+		_headers->addChild(tab.header);
+	}
+}
+
 void TabStack::shift(const bool backwards_) {
 
 	if (_tabs.size() < 2uz || not _active.has_value()) {
@@ -243,14 +261,4 @@ void TabStack::shift(const bool backwards_) {
 	const auto index = static_cast<size_t>(it - _tabs.begin());
 	const auto next = backwards_ ? (index + _tabs.size() - 1uz) % _tabs.size() : (index + 1uz) % _tabs.size();
 	activate(_tabs[next].id);
-}
-
-EventReply TabStack::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
-
-	if (event_._key == input::key::tab && (event_._modifier & input::mod::ctrl) != 0u) {
-		shift((event_._modifier & input::mod::shift) != 0u);
-		return EventReply::consumed();
-	}
-
-	return VerticalLayout::invokeOnKeyDown(event_);
 }
