@@ -79,7 +79,16 @@ void Win32DragDropSender::startDragDrop() {
 	/**/
 
 	DWORD resEffect { NULL };
-	platform::dragActive().store(true, std::memory_order_release);
+	platform::dragActive().store(true);
+	// pairs with the fence in nudgeDragCapture: either stop() sees the flag or this load sees the close
+	std::atomic_thread_fence(std::memory_order_seq_cst);
+	// stop() before capture: its wake found no capture window to nudge
+	if (async::AffineThread::current()->stopping()) {
+		platform::dragActive().store(false, std::memory_order_release);
+		tidyDragDrop();
+		return;
+	}
+
 	const auto result = DoDragDrop(static_cast<ptr<Win32DragDropObject>>(_cur), this, DROPEFFECT_COPY, &resEffect);
 	platform::dragActive().store(false, std::memory_order_release);
 
