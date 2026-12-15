@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Commands/Barrier.hpp"
+#include "Commands/BeginRendering.hpp"
 #include "Commands/Structs.hpp"
 #include "Resource/ResourceTable.hpp"
 
