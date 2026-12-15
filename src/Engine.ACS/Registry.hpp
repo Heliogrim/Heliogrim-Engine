@@ -195,7 +195,7 @@ namespace hg::engine::acs {
 		}
 
 	public:
-		/* Pooled creation takes a handle domain; the actor gets a key there. All of them return nullptr if the domain is full. */
+		/* Pooled creation takes a handle domain; the actor gets a key there. All of them return nullptr if the domain is full, or if `guid_` is already live in this actor type's pool (debug asserts). */
 		template <ClassHasMeta ActorType_> requires std::derived_from<ActorType_, Actor>
 		[[nodiscard]] ptr<ActorType_> createActor(
 			const DomainId domain_,
@@ -206,9 +206,12 @@ namespace hg::engine::acs {
 			hackActorInit(initializer_, guid_);
 
 			auto* const pool { getOrCreateActorPool<ActorType_>() };
-			pool->insert(guid_, initializer_);
+			const auto [actor, inserted] = pool->emplace(guid_, initializer_);
+			if (not inserted) {
+				::hg::assertd(false && "duplicate actor guid");
+				return nullptr;
+			}
 
-			auto* actor { pool->get(guid_) };
 			actor->unsafe_set_guid(guid_);
 			if (not bindKey(actor, domain_)) {
 				pool->erase(guid_);

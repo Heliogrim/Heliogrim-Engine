@@ -132,4 +132,18 @@ namespace HeliogrimApi {
 	#endif
 		EXPECT_TRUE(registry().contains(guid));
 	}
+
+	TEST_F(GuidTableDeathTest, CreateActorWithLiveGuidKeepsFirst) {
+		auto* const first = registry().createActor<Actor>(_domain, ActorInitializer { registry() });
+		const auto guid = first->guid();
+		const auto handle = registry().handleOf(*first);
+		ptr<Actor> second = nullptr;
+		EXPECT_DEBUG_DEATH({ second = registry().createActor<Actor>(_domain, guid, ActorInitializer { registry() }); }, "");
+	#if defined(NDEBUG)
+		EXPECT_EQ(second, nullptr);
+	#endif
+		EXPECT_EQ(registry().handleOf(*first), handle);
+		EXPECT_EQ(registry().resolve(handle), first);
+		EXPECT_TRUE(registry().contains(guid));
+	}
 }
