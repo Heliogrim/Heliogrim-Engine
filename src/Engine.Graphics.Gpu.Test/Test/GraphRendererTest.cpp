@@ -854,6 +854,12 @@ namespace hg::test::gpu {
 		lutBytes = 512uLL;
 		renderer.prewarm(features, second);
 		EXPECT_TRUE(eventually(declared, 4uL));
+		// `declared` counts declares, not finished compiles: a frame before the cache holds `second` keeps rendering `first`
+		const auto compileDeadline = std::chrono::steady_clock::now() + testDeadline;
+		while (not (renderer.ready(features, first) && renderer.ready(features, second)) && std::chrono::steady_clock::now() < compileDeadline) {
+			std::this_thread::yield();
+		}
+		ASSERT_TRUE(renderer.ready(features, first) && renderer.ready(features, second)) << "the graphs never compiled";
 
 		const auto render = [&](const Settings settings_, const u64 frame_) {
 			std::atomic<u32> done { 0uL };
@@ -864,9 +870,9 @@ namespace hg::test::gpu {
 			return result;
 		};
 
-		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 		u64 frame = 0uLL;
-		while (not render(first, frame++).rendered && std::chrono::steady_clock::now() < deadline) {}
+		const auto initial = render(first, frame++);
+		ASSERT_TRUE(initial.rendered);
 
 		const auto retire = device()->graphicsQueue()->retire();
 		std::atomic<u64> tagSeen { 0uLL };
@@ -876,11 +882,16 @@ namespace hg::test::gpu {
 		const auto live = renderer.persistentLive();
 		const auto swapped = render(second, frame++);
 		ASSERT_TRUE(swapped.rendered);
+		ASSERT_NE(swapped.key, initial.key) << "the frame did not swap to the second graph";
 		// the new `lut` is allocated, the old one waits in the retire queue
 		EXPECT_EQ(renderer.persistentLive(), live + 1uLL);
 
 		device()->graphicsQueue()->vkQueue().waitIdle();
-		device()->graphicsQueue()->extract();
+		// one extract can run before the replaced value reaches the retire queue; extract until the observer saw the swapped frame
+		const auto retireDeadline = std::chrono::steady_clock::now() + testDeadline;
+		do {
+			device()->graphicsQueue()->extract();
+		} while (tagSeen.load() < swapped.value && std::chrono::steady_clock::now() < retireDeadline);
 		EXPECT_EQ(renderer.persistentLive(), live);
 		EXPECT_GE(tagSeen.load(), swapped.value);
 		EXPECT_GE(completedSeen.load(), tagSeen.load());
