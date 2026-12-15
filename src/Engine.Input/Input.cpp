@@ -14,6 +14,7 @@ import Support.Input.Win32;
 import Support.Platform.Win32;
 #endif
 
+import Engine.Async;
 import Engine.Core;
 import Engine.Event;
 import Engine.Input.Schedule;
@@ -29,7 +30,6 @@ static_assert(engine::core::ModuleSlotAccess::published<engine::Input>);
 
 Input::Input(ref<Engine> engine_) noexcept :
 	CoreModule(engine_),
-	_dragDropReceiver(nullptr),
 	_dragDropSender(nullptr) {}
 
 Input::~Input() {
@@ -54,12 +54,11 @@ void Input::start() {}
 void Input::stop() {}
 
 void Input::destroy() {
-	if (_dragDropReceiver) {
-		_dragDropReceiver->destroy();
-
-		delete _dragDropReceiver;
-		_dragDropReceiver = nullptr;
+	for (auto& [window, receiver] : _dragDropReceivers) {
+		receiver->destroy();
+		delete receiver;
 	}
+	_dragDropReceivers.clear();
 
 	if (_dragDropSender) {
 		_dragDropSender->destroy();
@@ -73,11 +72,13 @@ void Input::tick() {
 
 	// Emit outside _bufferMtx: the platform thread's modal loops (and resize retries) buffer new events meanwhile.
 	decltype(_buffered) buffered {};
-	{
-		std::unique_lock<std::mutex> lck { _bufferMtx };
-		buffered.swap(_buffered);
-		_emitting = true;
-	}
+	withLock(
+		_bufferMtx,
+		[&] {
+			buffered.swap(_buffered);
+			_emitting = true;
+		}
+	);
 
 	// Windows released during the emit were kept alive for it; drop their re-buffered events, then let the platform destroy them.
 	struct EndEmit {
@@ -85,12 +86,14 @@ void Input::tick() {
 
 		~EndEmit() {
 			auto deferred = decltype(self._deferred) {};
-			{
-				std::unique_lock<std::mutex> lck { self._bufferMtx };
-				self._emitting = false;
-				deferred.swap(self._deferred);
-				for (const auto& entry : deferred) { self.dropBuffered(entry.first); }
-			}
+			withLock(
+				self._bufferMtx,
+				[&] {
+					self._emitting = false;
+					deferred.swap(self._deferred);
+					for (const auto& entry : deferred) { self.dropBuffered(entry.first); }
+				}
+			);
 			for (auto& entry : deferred) { entry.second(); }
 		}
 	} const endEmit { *this };
@@ -176,7 +179,7 @@ ref<GlobalEventEmitter> Input::emitter() noexcept {
 
 bool Input::tryBufferEvent(const event_type_id eventType_, mref<uptr<Event>> event_) {
 
-	std::unique_lock<std::mutex> lck { _bufferMtx, std::defer_lock };
+	auto lck = concurrent::SpinLock { _bufferMtx, concurrent::defer_lock };
 	if (not lck.try_lock()) {
 		return false;
 	}
@@ -186,8 +189,7 @@ bool Input::tryBufferEvent(const event_type_id eventType_, mref<uptr<Event>> eve
 }
 
 void Input::bufferEvent(const event_type_id eventType_, mref<uptr<Event>> event_) {
-	std::unique_lock<std::mutex> lck { _bufferMtx };
-	_buffered.emplace_back(eventType_, std::move(event_));
+	withLock(_bufferMtx, [&] { _buffered.emplace_back(eventType_, std::move(event_)); });
 }
 
 const ptr<input::DragDropSender> Input::dragDropSender() const noexcept {
@@ -195,7 +197,9 @@ const ptr<input::DragDropSender> Input::dragDropSender() const noexcept {
 }
 
 void Input::captureWindow(const non_owning_rptr<platform::NativeWindow> nativeWindow_) {
-	::hg::assertd(not _dragDropReceiver);
+	::hg::assertd(
+		std::ranges::find(_dragDropReceivers, nativeWindow_, [](const auto& entry_) { return entry_.first.get(); }) == _dragDropReceivers.end()
+	);
 
 	#ifdef WIN32
 	auto* sdlWnd = static_cast<ptr<platform::Win32Window>>(nativeWindow_)->sdl();
@@ -207,12 +211,13 @@ void Input::captureWindow(const non_owning_rptr<platform::NativeWindow> nativeWi
 
 	::hg::assertrt(hWnd != nullptr);
 
-	_dragDropReceiver = new Win32DragDropReceiver(hWnd);
-	_dragDropReceiver->setup();
+	auto* const receiver = new Win32DragDropReceiver(hWnd);
+	receiver->setup();
+	_dragDropReceivers.emplace_back(nativeWindow_, receiver);
 
 	/**/
 
-	_dragDropReceiver->setOnDrop(
+	receiver->setOnDrop(
 		[this](mref<uptr<event::DragDropEvent>> event_) {
 			// Attention: This function callback is actual external thread context
 			// Attention: Not allowed to use default/fiber control flow
@@ -224,40 +229,47 @@ void Input::captureWindow(const non_owning_rptr<platform::NativeWindow> nativeWi
 	#endif
 }
 
-void Input::dropBuffered(const non_owning_rptr<platform::NativeWindow> nativeWindow_) {
+bool Input::releaseWindow(const nmpt<platform::NativeWindow> nativeWindow_, mref<std::function<void()>> deferredDestroy_) {
+	const auto deferred = withLock(
+		_bufferMtx,
+		[&] {
+			dropBuffered(nativeWindow_);
+			// Never wait on the emit: a listener may await the platform thread (window creation), so the window outlives the emit instead.
+			if (_emitting) {
+				_deferred.emplace_back(nativeWindow_, ::hg::move(deferredDestroy_));
+				return true;
+			}
+
+			return false;
+		}
+	);
+
+	if (
+		const auto it = std::ranges::find(_dragDropReceivers, nativeWindow_.get(), [](const auto& entry_) { return entry_.first.get(); });
+		it != _dragDropReceivers.end()
+	) {
+		it->second->destroy();
+		delete it->second;
+		_dragDropReceivers.erase(it);
+	}
+
+	return deferred;
+}
+
+void Input::dropBuffered(const nmpt<platform::NativeWindow> nativeWindow_) {
 	// Buffered window events hold the raw pointer; drop them before the window dies. Caller holds _bufferMtx.
 	std::erase_if(
 		_buffered,
 		[nativeWindow_](const auto& entry_) {
 			if (entry_.first == platform::PlatformResizeEvent::typeId) {
-				return static_cast<ptr<platform::PlatformResizeEvent>>(entry_.second.get())->getWindow() == nativeWindow_;
+				return static_cast<ptr<platform::PlatformResizeEvent>>(entry_.second.get())->getWindow() == nativeWindow_.get();
 			}
+
 			if (entry_.first == platform::PlatformWindowGeometryEvent::typeId) {
 				return static_cast<ptr<platform::PlatformWindowGeometryEvent>>(entry_.second.get())->window == nativeWindow_;
 			}
+
 			return false;
 		}
 	);
-}
-
-bool Input::releaseWindow(const non_owning_rptr<platform::NativeWindow> nativeWindow_, std::function<void()> deferredDestroy_) {
-	auto deferred = false;
-	{
-		std::unique_lock<std::mutex> lck { _bufferMtx };
-		dropBuffered(nativeWindow_);
-		// Never wait on the emit: a listener may await the platform thread (window creation), so the window outlives the emit instead.
-		if (_emitting) {
-			_deferred.emplace_back(nativeWindow_, ::hg::move(deferredDestroy_));
-			deferred = true;
-		}
-	}
-
-	if (_dragDropReceiver) {
-		_dragDropReceiver->destroy();
-
-		delete _dragDropReceiver;
-		_dragDropReceiver = nullptr;
-	}
-
-	return deferred;
 }
