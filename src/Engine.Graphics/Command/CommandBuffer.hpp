@@ -56,8 +56,6 @@ namespace hg::engine::graphics {
 		 */
 		void begin(vk::CommandBufferInheritanceInfo* = nullptr);
 
-		void bindDescriptor(const Vector<vk::DescriptorSet>& descriptors_);
-
 		void bindDescriptor(std::span<const vk::DescriptorSet> descriptors_);
 
 		void bindDescriptor(const u32 id_, cref<vk::DescriptorSet> descriptor_);
