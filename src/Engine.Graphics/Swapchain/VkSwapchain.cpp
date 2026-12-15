@@ -30,7 +30,7 @@ void VkSwapchain::setup(cref<sptr<Device>> device_) {
 
 	assert(_extent.x > 0uL && _extent.y > 0uL);
 	assert(_format != TextureFormat::eUndefined);
-	assert(_desiredImages > 0uL && _desiredImages <= 2uL);
+	::hg::assertrt(_desiredImages > 0uL && _desiredImages <= 2uL);
 
 	/**/
 	auto* factory { TextureFactory::get() };
@@ -90,11 +90,7 @@ void VkSwapchain::setup(cref<sptr<Device>> device_) {
 		assert(_images[i].image->buffer().image());
 
 		/**/
-		#ifdef _DEBUG
-		assert(_rQueue.try_push(i));
-		#else
-		_rQueue.try_push(i);
-		#endif
+		::hg::assertrt(_rQueue.try_push(i));
 	}
 
 	/* consumers import the images resting in eShaderReadOnlyOptimal, so fresh images must start there */
@@ -268,6 +264,7 @@ s64 VkSwapchain::imageCount() const noexcept {
 }
 
 void VkSwapchain::setDesiredImages(const u32 desired_) {
+	::hg::assertrt(desired_ > 0uL && desired_ <= 2uL);
 	_desiredImages = desired_;
 }
 
