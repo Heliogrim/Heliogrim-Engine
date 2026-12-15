@@ -1,20 +1,20 @@
 #include "EditorInit.hpp"
 
 import Editor.Core;
+import Editor.UI;
 import Editor.UI.Main;
 import Editor.UI.Panel;
 import Editor.UI.Theme;
 import Editor.UI.View;
-import Editor.UI;
 import Engine.ACS;
 import Engine.Common;
 import Engine.Config;
-import Engine.Core.Schedule;
 import Engine.Core;
+import Engine.Core.Schedule;
 import Engine.Graphics.Core;
+import Engine.Reflow;
 import Engine.Reflow.Components;
 import Engine.Reflow.Uikit;
-import Engine.Reflow;
 import Engine.Scheduler;
 import Heliogrim;
 import std;
@@ -64,6 +64,22 @@ void editor::ui::initEditor(ref<EditorUI> editorUi_) {
 
 /**/
 
+Opt<std::filesystem::path> hg::editor::ui::readProjectBasePath(ref<const engine::Config> cfg_) {
+	const auto text = cfg_.getTyped<Utf8String>(engine::cfg::ProjectConfigProperty::eLocalBasePath);
+	if (not text.has_value() || not text->has_value()) {
+		return {};
+	}
+
+	auto path = engine::fs::Path::fromUtf8(text->value());
+	if (not path.has_value()) {
+		return {};
+	}
+
+	return std::filesystem::path { static_cast<const std::filesystem::path&>(path.value()) };
+}
+
+/**/
+
 static void initDefaultUi(ref<editor::EditorUI> editorUi_, ref<const sptr<Window>> window_) {
 
 	window_->setProviderThemes({ getEditorTheming().getBaseTheme().value() });
@@ -80,6 +96,12 @@ static void initDefaultUi(ref<editor::EditorUI> editorUi_, ref<const sptr<Window
 
 	auto& controller = *editorUi_._sceneEditorController;
 	editorUi_._panelRegistry = make_uptr<PanelRegistry>();
+
+	// Docked panels fill their tab; the cards only take their desired size otherwise.
+	for (const auto& card : { controller.sceneHierarchy->getView().main, controller.properties->getView().main, controller.assetBrowser->getView().main }) {
+		card->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
+		card->getLayoutAttributes().update<attr::BoxLayout::heightGrow>(1.F);
+	}
 
 	// The controllers own the tool panels; every make re-parents the same widget (after a close or a setTree).
 	editorUi_._panelRegistry->add(
@@ -168,59 +190,68 @@ static void initDefaultUi(ref<editor::EditorUI> editorUi_, ref<const sptr<Window
 	);
 
 	const auto basePath = readProjectBasePath(engine::Engine::getEngine()->getConfig());
-	if (not basePath.has_value()) { ::hg::panic("Editor shell: the project base path is not configured."); }
+	if (not basePath.has_value()) {
+		::hg::panic("Editor shell: the project base path is not configured.");
+	}
+
 	editorUi_._shell->switchProject(projectIdOf(*basePath));
 }
 
 /**/
 
-Opt<std::filesystem::path> hg::editor::ui::readProjectBasePath(ref<const engine::Config> cfg_) {
-	const auto text = cfg_.getTyped<Utf8String>(engine::cfg::ProjectConfigProperty::eLocalBasePath);
-	if (not text.has_value() || not text->has_value()) { return {}; }
-
-	auto path = engine::fs::Path::fromUtf8(text->value());
-	if (not path.has_value()) { return {}; }
-	return std::filesystem::path { static_cast<const std::filesystem::path&>(path.value()) };
+namespace {
+	struct Entry {
+		sptr<Window> window;
+		ptr<engine::scheduler::Signal> done;
+	};
 }
-
-/**/
 
 static void destroyShellWindow(mref<sptr<Window>> window_, mref<sptr<uikit::DockArea>> area_) {
 	area_.reset();
 
 	// Destroying a window parks its fiber, so no lock may be held across it: entries queue under a spin lock and the first
 	// caller drains them FIFO outside the lock. Every caller returns only once its own window is destroyed (signal waited outside the lock).
-	struct Entry {
-		sptr<Window> window;
-		engine::scheduler::Signal* done;
-	};
-	static concurrent::SpinMutex mtx {};
-	static Vector<Entry> pending {};
-	static bool draining = false;
+	static auto mtx = concurrent::SpinMutex {};
+	static auto pending = Vector<Entry> {};
+	static auto draining = false;
 
 	auto done = engine::scheduler::Signal {};
-	bool drainer = false;
-	{
-		auto lock = concurrent::SpinLock { mtx };
-		pending.push_back(Entry { ::hg::move(window_), &done });
-		if (not draining) {
-			draining = true;
-			drainer = true;
+	const auto drainer = withLock(
+		mtx,
+		[&] {
+			pending.push_back(Entry { ::hg::move(window_), &done });
+			if (not draining) {
+				draining = true;
+				return true;
+			}
+
+			return false;
 		}
-	}
+	);
 
 	while (drainer) {
 		auto next = Entry {};
-		{
-			auto lock = concurrent::SpinLock { mtx };
-			if (pending.empty()) {
-				draining = false;
-				break;
+		const auto more = withLock(
+			mtx,
+			[&] {
+				if (pending.empty()) {
+					draining = false;
+					return false;
+				}
+
+				next = ::hg::move(pending.front());
+				pending.erase(pending.begin());
+				return true;
 			}
-			next = ::hg::move(pending.front());
-			pending.erase(pending.begin());
+		);
+		if (not more) {
+			break;
 		}
-		if (const auto& wm = WindowManager::get()) { wm->destroyWindow(::hg::move(next.window)); }
+
+		if (const auto& wm = WindowManager::get()) {
+			wm->destroyWindow(::hg::move(next.window));
+		}
+
 		next.done->set();
 	}
 
