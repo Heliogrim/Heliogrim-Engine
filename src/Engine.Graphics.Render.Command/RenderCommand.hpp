@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Commands/__fwd.hpp"
 #include "RenderCommandTranslator.hpp"
+#include "Commands/__fwd.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -57,7 +57,8 @@ namespace hg::engine::render::cmd {
 		PushConstantsRCmd,
 		CopyRCmd,
 		BlitRCmd,
-		ScissorRCmd
+		ScissorRCmd,
+		UploadBufferRCmd
 	>;
 
 	static_assert(CommandSet::size < 0xFFuz, "kind 0xFF is the unset sentinel");

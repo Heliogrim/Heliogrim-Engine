@@ -242,6 +242,17 @@ namespace hg::engine::render::cmd {
 		/** Copies the bytes into the command arena; at most 4 KiB. */
 		void bindUniformData(const StringView id_, const std::span<const std::byte> data_) noexcept;
 
+		/**
+		 * Uploads packed bytes (region order, `bytes_.size() == sum(size)`) into the buffer;
+		 * both spans must outlive translation of the frame.
+		 * Sizes and offsets are multiples of 4; no regions records nothing.
+		 */
+		void uploadBuffer(
+			const graph::ResourceHandle dst_,
+			const std::span<const graphics::BufferRegion> regions_,
+			const std::span<const std::byte> bytes_
+		);
+
 		void pushConstants(const u32 offset_, const std::span<const std::byte> data_) noexcept;
 
 		/** Image to buffer, tightly packed. */

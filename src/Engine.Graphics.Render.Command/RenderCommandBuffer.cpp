@@ -34,6 +34,7 @@
 #include "Commands/NextSubpass.hpp"
 #include "Commands/PushConstants.hpp"
 #include "Commands/Scissor.hpp"
+#include "Commands/UploadBuffer.hpp"
 
 import Engine.Accel.Pipeline;
 import Engine.Graphics.Geometry;
@@ -472,6 +473,25 @@ void RenderCommandBuffer::bindUniformData(const StringView id_, const std::span<
 	auto* const cmd = alloc().allocateCommandExtra<BindUniformDataRCmd>(data_.size(), id_, static_cast<u32>(data_.size())).value();
 	std::memcpy(cmd->data(), data_.data(), data_.size());
 	link(_last, cmd);
+}
+
+void RenderCommandBuffer::uploadBuffer(
+	const graph::ResourceHandle dst_,
+	const std::span<const graphics::BufferRegion> regions_,
+	const std::span<const std::byte> bytes_
+) {
+	if (regions_.empty()) {
+		return;
+	}
+
+	auto total = 0uLL;
+	for (const auto& region : regions_) {
+		assertrt(region.size > 0uLL && "UploadBuffer region must not be empty (Vulkan needs size > 0).");
+		total += region.size;
+	}
+	assertrt(total == bytes_.size() && "UploadBuffer bytes must equal the sum of region sizes.");
+
+	link(_last, alloc().allocateCommand<UploadBufferRCmd>(dst_, regions_, bytes_).value());
 }
 
 void RenderCommandBuffer::pushConstants(const u32 offset_, const std::span<const std::byte> data_) noexcept {
