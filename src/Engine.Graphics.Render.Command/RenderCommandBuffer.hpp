@@ -249,8 +249,12 @@ namespace hg::engine::render::cmd {
 
 		void bindSampler(const StringView id_, ref<const graphics::SamplerDesc> desc_) noexcept;
 
-		/** Copies the bytes into the command arena; at most 4 KiB. */
-		void bindUniformData(const StringView id_, const std::span<const std::byte> data_) noexcept;
+		/**
+		 * Copies the bytes into the command arena; the translator moves them into the frame slot's upload arena
+		 * and binds that slice to the symbol as a uniform or storage buffer, whichever the shader declares;
+		 * at most `BindUniformDataRCmd::maxSize`.
+		 */
+		void bindData(const StringView id_, const std::span<const std::byte> data_) noexcept;
 
 		/**
 		 * Uploads packed bytes (region order, `bytes_.size() == sum(size)`) into the buffer;

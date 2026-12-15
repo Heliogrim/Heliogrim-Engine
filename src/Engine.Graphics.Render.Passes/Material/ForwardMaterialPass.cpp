@@ -73,7 +73,7 @@ void ForwardMaterialPass::record(ref<PassContext> context_) {
 
 	auto& commands = context_.commands();
 	if (ready) {
-		commands.bindUniformData("view"sv, std::as_bytes(std::span { &camera, 1uz }));
+		commands.bindData("view"sv, std::as_bytes(std::span { &camera, 1uz }));
 		for (const auto id : {
 			     "brdf-lut-sampler"sv, "brdf-pref-sampler"sv, "brdf-irrad-sampler"sv, "shadow-dir-sampler"sv,
 			     "mat-static-0-sampler"sv, "mat-static-1-sampler"sv, "mat-static-2-sampler"sv
