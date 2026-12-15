@@ -1,7 +1,8 @@
 #include "Executor.hpp"
 
 #include <Engine.Graphics/vkinc.hpp>
-#include <cassert>
+
+import Engine.Asserts;
 
 using namespace hg::engine::render::graph;
 using namespace hg::engine;
@@ -126,7 +127,7 @@ Executor::Executor(
 	_pools(pools_),
 	_store(store_),
 	_translator(std::move(translator_)) {
-	assert(_translator != nullptr);
+	::hg::assertd(_translator != nullptr);
 }
 
 Executor::~Executor() {
@@ -189,9 +190,9 @@ u64 Executor::execute(
 	const auto& passes = compiled_.passes();
 	const auto& tables = compiled_.switchTables();
 	const auto count = static_cast<u32>(passes.size());
-	assert(selection_.size() == tables.size());
-	assert(bodies_.size() == passes.size());
-	assert(pipelines_.empty() || pipelines_.size() == passes.size());
+	::hg::assertd(selection_.size() == tables.size());
+	::hg::assertd(bodies_.size() == passes.size());
+	::hg::assertd(pipelines_.empty() || pipelines_.size() == passes.size());
 
 	ptr<SlotState> slot; {
 		concurrent::SpinLock guard { _lock };
@@ -224,14 +225,14 @@ u64 Executor::execute(
 	for (u32 s = 0uL; s < tables.size(); ++s) {
 		const auto& table = tables[s];
 		const auto picked = selection_[s];
-		assert(picked < table.branchPasses.size());
-		assert(picked < table.branchExit.size());
+		::hg::assertd(picked < table.branchPasses.size());
+		::hg::assertd(picked < table.branchExit.size());
 		if (picked >= table.branchPasses.size() || picked >= table.branchExit.size()) {
 			continue;
 		}
 
 		if (table.parentTable.has_value()) {
-			assert(*table.parentTable < s);
+			::hg::assertd(*table.parentTable < s);
 			children[*table.parentTable].push_back(s);
 			reachable[s] = reachable[*table.parentTable] && selection_[*table.parentTable] == table.parentBranch.value();
 		} else {
@@ -336,7 +337,7 @@ u64 Executor::execute(
 		emit(commands_, images, buffers);
 	};
 
-	assert(compiled_.passStates().size() == passes.size());
+	::hg::assertd(compiled_.passStates().size() == passes.size());
 
 	auto failure = std::exception_ptr {};
 	/* shared by every pass of the frame; assigned into retained capacity */
@@ -368,7 +369,7 @@ u64 Executor::execute(
 				commands.bindBuffer(resolved.id, resolved.view.handle, 0uLL, ~0uLL);
 			} else {
 				// shortcut: no accel/set bind command yet, add one when a pass needs it
-				assert(false && "pre-fill has no bind command for accel or set resources");
+				::hg::assertd(false);
 			}
 		}
 
@@ -403,7 +404,7 @@ u64 Executor::execute(
 		auto& cmd = take(slot_, thread, pool);
 		recordInto(commands, cmd, slot_, thread, resolver, StringView { compiled_.graph().declaration.passes[passes[i].index].name });
 		buffers[at_] = &cmd;
-		assert(scheduler::thread::self::getIdx() == thread);
+		::hg::assertd(scheduler::thread::self::getIdx() == thread);
 	};
 
 	if (not order.empty()) {
@@ -477,7 +478,7 @@ u64 Executor::execute(
 
 			recordInto(commands, cmd, slot_, thread, resolver);
 			buffers.push_back(&cmd);
-			assert(scheduler::thread::self::getIdx() == thread);
+			::hg::assertd(scheduler::thread::self::getIdx() == thread);
 		}
 	}
 
@@ -528,7 +529,7 @@ u64 Executor::execute(
 			emitSet(bump, commands, set);
 			commands.end();
 			recordInto(commands, cmd, slot_, thread, resolver);
-			assert(scheduler::thread::self::getIdx() == thread);
+			::hg::assertd(scheduler::thread::self::getIdx() == thread);
 			fresh.emplace_back(backing.resource, &cmd);
 		}
 	}
