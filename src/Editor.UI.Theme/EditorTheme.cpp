@@ -150,22 +150,31 @@ static Theme generate_base_theme() {
 		"[Card] > background"sv,
 		PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius }
 	);
+
 	// shortcut: square corners for the full-bleed shell surfaces, move into the style set when the design defines it.
 	constexpr auto flatRadius = 0.F;
+
 	// Component styles of the shell widgets (docking, dialogs, notifications): neutral, existing values only.
+	// Surface resolves only component styles; the paint entry stays for plain Paint widgets using the same class.
+	const auto shellSurface = [&](const StringView name_, ref<const PaintStyleAttributes> paint_) {
+		theme.addPaintStyle(name_, PaintStyleAttributes(paint_));
+		theme.addComponentStyle(name_, ComponentStyle { .paint = StyleRule<PaintStyleAttributes>::full(paint_) });
+	};
+
 	// shortcut: neutral palette, no per-severity accent; give the toast severities their own colours with the notification design.
-	theme.addPaintStyle("tab-stack"sv, PaintStyleAttributes { styles.root.hierarchy_background, styles.root.structure_borderRadius });
-	theme.addPaintStyle("tab"sv, PaintStyleAttributes { styles.root.button_background, styles.root.interactive_borderRadius });
-	theme.addPaintStyle("edge-strip"sv, PaintStyleAttributes { styles.root.hierarchy_background, flatRadius });
-	theme.addPaintStyle("dialog-scrim"sv, PaintStyleAttributes { styles.lvl3.normal.color_background, flatRadius });
-	theme.addPaintStyle("dialog-card"sv, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius });
-	theme.addPaintStyle("status-footer"sv, PaintStyleAttributes { styles.root.hierarchy_background, flatRadius });
-	theme.addPaintStyle("notification-history"sv, PaintStyleAttributes { styles.root.menu_background, styles.root.structure_borderRadius });
-	theme.addPaintStyle("panel-placeholder"sv, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius });
+	shellSurface("tab-stack"sv, PaintStyleAttributes { styles.root.hierarchy_background, styles.root.structure_borderRadius });
+	shellSurface("tab"sv, PaintStyleAttributes { styles.root.button_background, styles.root.interactive_borderRadius });
+	shellSurface("edge-strip"sv, PaintStyleAttributes { styles.root.hierarchy_background, flatRadius });
+	shellSurface("dialog-scrim"sv, PaintStyleAttributes { styles.lvl3.normal.color_background, flatRadius });
+	shellSurface("dialog-card"sv, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius });
+	shellSurface("status-footer"sv, PaintStyleAttributes { styles.root.hierarchy_background, flatRadius });
+	shellSurface("notification-history"sv, PaintStyleAttributes { styles.root.menu_background, styles.root.structure_borderRadius });
+	shellSurface("panel-placeholder"sv, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius });
+
 	// Keys are StringViews; every key must be a literal so it outlives the theme.
 	const auto toastStyle = [&](const StringView name_, const StringView icon_) {
-		theme.addPaintStyle(name_, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius });
-		theme.addPaintStyle(icon_, PaintStyleAttributes { styles.root.text_foreground, styles.root.interactive_borderRadius });
+		shellSurface(name_, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius });
+		shellSurface(icon_, PaintStyleAttributes { styles.root.text_foreground, styles.root.interactive_borderRadius });
 	};
 	toastStyle("toast-info"sv, "toast-info-icon"sv);
 	toastStyle("toast-success"sv, "toast-success-icon"sv);
