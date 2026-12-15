@@ -31,11 +31,6 @@ namespace AsyncModule {
 			return flag_.load();
 		}
 
-		void spinFor(const clock::duration span_) {
-			const auto until = clock::now() + span_;
-			while (clock::now() < until) {}
-		}
-
 		void pushIn(ref<Schedule> schedule_, const Lane lane_, std::function<void()>&& fn_) {
 			EXPECT_TRUE(schedule_.push(task::make_task(std::move(fn_), lane_)));
 		}
@@ -55,9 +50,19 @@ namespace AsyncModule {
 			EXPECT_TRUE(waitUntil(5'000ms, held_));
 		}
 
-		void flood(ref<Schedule> schedule_, const clock::duration span_) {
+		// A started flood job blocks the only worker until `release_`: a missed boost shows as started jobs, not as a drain race.
+		void flood(ref<Schedule> schedule_, ref<std::atomic<u32>> started_, ref<const std::atomic_bool> release_) {
 			for (u32 n = 0; n < floodCount; ++n) {
-				pushIn(schedule_, Lane::eBackground, [span_] { spinFor(span_); });
+				pushIn(
+					schedule_,
+					Lane::eBackground,
+					[&started_, &release_] {
+						started_.fetch_add(1u);
+						while (not release_.load()) {
+							std::this_thread::yield();
+						}
+					}
+				);
 			}
 		}
 
@@ -81,27 +86,32 @@ namespace AsyncModule {
 				std::atomic_bool gate { false };
 				holdWorker(schedule, held, gate);
 
-				flood(schedule, 50us);
+				std::atomic<u32> floodStarted { 0u };
+				std::atomic_bool release { false };
+				flood(schedule, floodStarted, release);
 				auto produced = std::make_shared<Future<int>>(async([] { return 7; }, Lane::eBackground));
 
 				std::atomic_bool returned { false };
-				std::atomic<u64> queuedAtReturn { 0uLL };
+				std::atomic<u32> startedAtReturn { 0u };
 				std::atomic<int> value { 0 };
 				pushIn(
 					schedule,
 					Lane::eFrame,
 					[&, produced] {
 						auto result = await(std::move(*produced));
-						queuedAtReturn.store(schedule.queued(Lane::eBackground));
+						startedAtReturn.store(floodStarted.load());
 						value.store(result.has_value() ? result.value() : -1);
 						returned.store(true);
 					}
 				);
 				gate.store(true);
 
+				// a missed boost blocks the worker in a flood job, so the waiter returns only after the release
+				(void)waitUntil(10'000ms, returned);
+				release.store(true);
 				ASSERT_TRUE(waitUntil(10'000ms, returned));
 				EXPECT_EQ(value.load(), 7);
-				EXPECT_GE(queuedAtReturn.load(), 900uLL);
+				EXPECT_EQ(startedAtReturn.load(), 0u);
 				while (schedule.queued() != 0uLL) {
 					std::this_thread::yield();
 				}
@@ -191,26 +201,31 @@ namespace AsyncModule {
 						Lane::eBackground
 					)
 				);
-				flood(schedule, 50us);
+				std::atomic<u32> floodStarted { 0u };
+				std::atomic_bool release { false };
+				flood(schedule, floodStarted, release);
 
 				std::atomic_bool returned { false };
-				std::atomic<u64> queuedAtReturn { 0uLL };
+				std::atomic<u32> startedAtReturn { 0u };
 				std::atomic<int> value { 0 };
 				pushIn(
 					schedule,
 					Lane::eFrame,
 					[&, produced] {
 						auto result = await(std::move(*produced));
-						queuedAtReturn.store(schedule.queued(Lane::eBackground));
+						startedAtReturn.store(floodStarted.load());
 						value.store(result.has_value() ? result.value() : -1);
 						returned.store(true);
 					}
 				);
 				gate.store(true);
 
+				// a missed boost blocks the worker in a flood job, so the waiter returns only after the release
+				(void)waitUntil(10'000ms, returned);
+				release.store(true);
 				ASSERT_TRUE(waitUntil(10'000ms, returned));
 				EXPECT_EQ(value.load(), 6);
-				EXPECT_GE(queuedAtReturn.load(), 900uLL);
+				EXPECT_EQ(startedAtReturn.load(), 0u);
 				while (schedule.queued() != 0uLL) {
 					std::this_thread::yield();
 				}
@@ -241,17 +256,19 @@ namespace AsyncModule {
 						Lane::eBackground
 					)
 				);
-				flood(schedule, 200us);
+				std::atomic<u32> floodStarted { 0u };
+				std::atomic_bool release { false };
+				flood(schedule, floodStarted, release);
 
 				std::atomic_bool returned { false };
-				std::atomic<u64> queuedAtReturn { 0uLL };
+				std::atomic<u32> startedAtReturn { 0u };
 				std::atomic<int> value { 0 };
 				pushIn(
 					schedule,
 					Lane::eFrame,
 					[&, produced] {
 						auto result = await(std::move(*produced));
-						queuedAtReturn.store(schedule.queued(Lane::eBackground));
+						startedAtReturn.store(floodStarted.load());
 						value.store(result.has_value() ? result.value() : -1);
 						returned.store(true);
 					}
@@ -259,11 +276,18 @@ namespace AsyncModule {
 				gate.store(true);
 
 				ASSERT_TRUE(waitUntil(10'000ms, forwarded));
+				// the idle worker blocks in the first flood job, so the resolve lands while Background work is queued
+				const auto blockedBy = clock::now() + 10'000ms;
+				while (floodStarted.load() == 0u && clock::now() < blockedBy) {
+					std::this_thread::yield();
+				}
 				std::thread { [&promise] { promise.resolve(11); } }.join();
+				release.store(true);
 
 				ASSERT_TRUE(waitUntil(10'000ms, returned));
 				EXPECT_EQ(value.load(), 11);
-				EXPECT_GE(queuedAtReturn.load(), 900uLL);
+				// only the job that blocked the worker at the resolve ran before the waiter; a lower-lane hop queues behind the rest
+				EXPECT_EQ(startedAtReturn.load(), 1u);
 				while (schedule.queued() != 0uLL) {
 					std::this_thread::yield();
 				}
@@ -300,6 +324,11 @@ namespace AsyncModule {
 						plainValue.store(plain.has_value() ? plain.value() : -1);
 					}
 				};
+				// the held worker keeps the producer queued once pushed; the sleep after only bounds the negative check (no boost)
+				const auto pushedBy = clock::now() + 5'000ms;
+				while (schedule.queued() == 0uLL && clock::now() < pushedBy) {
+					std::this_thread::yield();
+				}
 				thread::self::sleepFor(20);
 				EXPECT_EQ(schedule.queued(Lane::eFrame), 0uLL);
 				EXPECT_EQ(schedule.queued(Lane::eBackground), 1uLL);
