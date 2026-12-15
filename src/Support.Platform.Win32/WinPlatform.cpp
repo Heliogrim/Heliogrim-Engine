@@ -344,6 +344,10 @@ namespace {
 		// Also dispatched by modal loops and nested inside SDL_PollEvent, so posted work runs there too.
 		if (msg_ == WM_APP_DRAIN) {
 			async::AffineThread::current()->drain();
+			// a stop wake that came before DoDragDrop took capture is dispatched here, inside its modal loop
+			if (async::AffineThread::current()->stopping()) {
+				nudgeDragCapture(GetCurrentThreadId());
+			}
 			return 0;
 		}
 
@@ -353,6 +357,8 @@ namespace {
 	// DoDragDrop only wakes on input, so poke its capture window with the current cursor (and button) state.
 	// Looks the capture up via the platform thread's GUI info, so a stop() before the first QueryContinueDrag still nudges.
 	void nudgeDragCapture(const DWORD platformThreadId_) {
+		// pairs with the fence after the store in startDragDrop: the close (stop) and the flag cannot both be missed
+		std::atomic_thread_fence(std::memory_order_seq_cst);
 		if (not dragActive().load(std::memory_order_acquire)) {
 			return;
 		}
