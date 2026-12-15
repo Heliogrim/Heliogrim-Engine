@@ -233,28 +233,14 @@ void SceneViewSource::fill(
 		const auto& lights = frame.inputs.lightUploads;
 		frame.imports.emplace("sceneInstances", buffer(instances.target, instances.targetSize, instances.generation));
 		frame.imports.emplace("sceneLights", buffer(lights.target, lights.targetSize, lights.generation));
-		const auto shadowPool = pool->shadowSourcePool.getPoolView();
 		frame.imports.emplace(
 			"sceneLightInfo",
 			buffer(pool->sceneLightInfoBuffer.buffer, pool->sceneLightInfoBuffer.size, pool->sceneLightInfoBuffer.generation())
 		);
-		frame.imports.emplace("sceneShadows", buffer(shadowPool->buffer, shadowPool->size, shadowPool->generation()));
 
 		/* The sun's cascades, as the shadow pass computes them. */
 		if (sun != nullptr) {
-			const auto& shadowSourcePool = pool->shadowSourcePool;
-			static_assert(::hg::meta::drop_ref_t<decltype(shadowSourcePool)>::stride >= sizeof(graphics::GlslDirectionalShadow));
-			const auto offset = shadowSourcePool.stride * sun->_sceneShadowIndex;
-			if (offset + shadowSourcePool.stride <= shadowPool->size) {
-				const auto cascades = graphics::computeDirectionalCascades(
-					frame.inputs.view,
-					frame.inputs.projection,
-					frame.inputs.lightDirection
-				);
-				shadowPool->map(shadowSourcePool.stride, offset);
-				shadowPool->write<graphics::GlslDirectionalShadow>(&cascades, 1uL);
-				shadowPool->unmap();
-			}
+			frame.inputs.sunShadow = graphics::computeDirectionalCascades(frame.inputs.view, frame.inputs.projection, frame.inputs.lightDirection);
 		}
 
 		fill(targetKey_, std::move(frame), imports_, settings_);

@@ -33,6 +33,7 @@ void DirectionalShadowPass::record(ref<PassContext> context_) {
 	}
 
 	auto& commands = context_.commands();
+	commands.bindData("view"sv, std::as_bytes(std::span { &_inputs->sunShadow, 1uz }));
 
 	for (auto cascade = 0uL; cascade < graphics::cascadeCount; ++cascade) {
 		struct Push {

@@ -240,8 +240,7 @@ namespace hg::test::gpu {
 				normal(device_, { .5F, .5F, 1.F, 1.F }),
 				arm(device_, { 1.F, .5F, 0.F, 1.F }),
 				lights(device_, sceneLightCapacity * sizeof(graphics::GlslLight), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT),
-				lightInfo(device_, 16uLL, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT), // 16 B keeps the next host buffer's bind offset aligned; the import is the production size
-				shadows(device_, sizeof(graphics::GlslDirectionalShadow), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) {
+				lightInfo(device_, 16uLL, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT) { // 16 B keeps the next host buffer's bind offset aligned; the import is the production size
 				const FixedCamera camera {};
 				// without, the blocks register with an empty sky and the caller sets shape and import later
 				if (skyAtRegistration_) {
@@ -267,9 +266,7 @@ namespace hg::test::gpu {
 				std::memcpy(lights.words().data(), &light, sizeof(light));
 				lightInfo.words()[0] = 1uL;
 
-				// shortcut: the test fills `sceneShadows` itself until host tasks execute (Task 17)
-				const auto cascades = graphics::computeDirectionalCascades(camera.view, camera.projection, light_);
-				std::memcpy(shadows.words().data(), &cascades, sizeof(cascades));
+				inputs.sunShadow = graphics::computeDirectionalCascades(camera.view, camera.projection, light_);
 
 				const auto buffer = [](ref<const HostBuffer> host_, const u64 size_) {
 					return ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { host_.buffer.buffer }, .size = size_ }, contentSerial() };
@@ -277,7 +274,6 @@ namespace hg::test::gpu {
 				if (skyAtRegistration_) {
 					imports.emplace("skyEnvironment", ImportedResource { sky.resource, contentSerial() });
 				}
-				imports.emplace("sceneShadows", buffer(shadows, sizeof(cascades)));
 				imports.emplace("sceneInstances", buffer(cube.instances, 16uLL * sizeof(float)));
 				imports.emplace("sceneLights", buffer(lights, sceneLightCapacity * sizeof(graphics::GlslLight)));
 				imports.emplace("sceneLightInfo", buffer(lightInfo, sizeof(graphics::GlslSceneLightInfo)));
@@ -311,7 +307,6 @@ namespace hg::test::gpu {
 			MaterialTextures textures {};
 			HostBuffer lights;
 			HostBuffer lightInfo;
-			HostBuffer shadows;
 			EffectRef effect;
 			SceneInputs inputs {};
 			/** Records of the lut, prefilter and irradiance passes. */

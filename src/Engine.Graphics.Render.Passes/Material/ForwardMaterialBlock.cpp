@@ -60,7 +60,6 @@ void ForwardMaterialBlock::declare(ref<BlockBuilder> builder_) const {
 	const auto targets = declareSceneTargets(builder_, _colorFormat);
 	const auto images = declareBrdfImages(builder_);
 	const auto shadow = declareShadowMap(builder_);
-	const auto shadows = importSceneShadows(builder_);
 	const auto instances = importSceneInstances(builder_, _inputs);
 	const auto lights = importSceneLights(builder_, _inputs);
 	const auto lightInfo = importSceneLightInfo(builder_);
@@ -76,7 +75,6 @@ void ForwardMaterialBlock::declare(ref<BlockBuilder> builder_) const {
 	pass.reads(images.prefilter, Access::eSampled);
 	pass.reads(images.irradiance, Access::eSampled);
 	pass.reads(shadow, Access::eSampled);
-	pass.reads(shadows, Access::eStorageRead);
 	pass.reads(instances, Access::eStorageRead);
 	pass.reads(lights, Access::eStorageRead);
 	pass.bind("brdf-lut", images.lut);
@@ -86,7 +84,7 @@ void ForwardMaterialBlock::declare(ref<BlockBuilder> builder_) const {
 	pass.bind("model", instances);
 	pass.bind("lights", lights);
 	pass.bind("light-info", lightInfo);
-	pass.bind("shadows", shadows);
+	pass.provides("shadows");
 	pass.provides("view");
 	for (const auto id : {
 		     "brdf-lut-sampler"sv, "brdf-pref-sampler"sv, "brdf-irrad-sampler"sv, "shadow-dir-sampler"sv,
