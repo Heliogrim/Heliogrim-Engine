@@ -201,11 +201,6 @@ void Graphics::destroy() {
 	unhookEngineState();
 
 	/**
-	 * Surfaces
-	 */
-	_surfaceManager.reset();
-
-	/**
 	 * Wait until graphics queues stopped execution
 	 */
 	{
@@ -222,6 +217,11 @@ void Graphics::destroy() {
 		auto submit = concurrent::SpinLock { _device->transferQueue()->submitMutex() };
 		_device->transferQueue()->vkQueue().waitIdle();
 	}
+
+	/**
+	 * Surfaces
+	 */
+	_surfaceManager.reset();
 
 	// a render target still holding a driver would run ~GraphRenderer on a destroyed device
 	for (const auto& entry : _cachedDrivers) {
