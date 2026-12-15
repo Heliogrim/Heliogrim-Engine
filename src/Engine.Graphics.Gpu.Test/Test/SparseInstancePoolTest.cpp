@@ -19,55 +19,235 @@ namespace {
 	class SparseInstancePoolGpu :
 		public GpuTest {};
 
+	class SparseInstancePoolDeathTest :
+		public GpuTest {};
+
 	inline constexpr u32 pattern = 0xA5A5C0DEuL;
 
 	void fillView(ref<const sptr<Device>> device_, ref<SparseInstancePooled<math::mat4>> pool_, ref<const SparseBufferView> view_);
 }
 
-TEST_F(SparseInstancePoolGpu, GrowCopiesOnlyLiveRangeAndKeepsData) {
+TEST_F(SparseInstancePoolDeathTest, WriteOutOfRangePanics) {
+	using Pool = SparseInstancePooled<math::mat4>;
+
+	auto pool = Pool { device() };
+	pool.setup(8uL);
+
+	EXPECT_DEATH(pool.write(1024uL, math::mat4 { 1.F }), "");
+
+	pool.destroy();
+}
+
+TEST_F(SparseInstancePoolGpu, WriteMarksOneRangeAndTakeClears) {
 
 	using Pool = SparseInstancePooled<math::mat4>;
 	constexpr auto stride = Pool::stride;
 
 	Pool pool { device() };
-	pool.setup(1uL);
+	pool.setup(8uL);
 
-	// grow() copies on the transfer queue; the same queue needs no ownership transfer
-	const auto queue = device()->transferQueue();
-	const auto cmdPool = queue->pool();
+	const auto value = math::mat4 { 3.F };
+	pool.write(3uL, value);
 
-	{
-		const auto first = pool.acquire(0uL);
-		ASSERT_EQ(first.instanceIndex, 0uL);
+	const auto taken = pool.takeUploads();
+	ASSERT_EQ(taken.regions.size(), 1uLL);
+	EXPECT_EQ(taken.regions.front().dstOffset, 3uLL * stride);
+	EXPECT_EQ(taken.regions.front().size, stride);
+	ASSERT_EQ(taken.bytes.size(), stride);
+	EXPECT_EQ(std::memcmp(taken.bytes.data(), &value, stride), 0);
 
-		auto cmd = cmdPool->make();
-		cmd.begin();
-		cmd.vkCommandBuffer().fillBuffer(pool.getPoolView()->vkBuffer(), 0uLL, stride, pattern);
-		cmd.end();
-		queue->submitWait(cmd);
-		cmd.release();
+	EXPECT_TRUE(pool.takeUploads().regions.empty());
+
+	pool.destroy();
+}
+
+TEST_F(SparseInstancePoolGpu, AdjacentWritesMerge) {
+
+	using Pool = SparseInstancePooled<math::mat4>;
+	constexpr auto stride = Pool::stride;
+
+	auto pool = Pool { device() };
+	pool.setup(8uL);
+
+	pool.write(5uL, math::mat4 { 1.F });
+	pool.write(4uL, math::mat4 { 2.F });
+
+	const auto taken = pool.takeUploads();
+	ASSERT_EQ(taken.regions.size(), 1uLL);
+	EXPECT_EQ(taken.regions.front().dstOffset, 4uLL * stride);
+	EXPECT_EQ(taken.regions.front().size, 2uLL * stride);
+	EXPECT_EQ(taken.bytes.size(), 2uLL * stride);
+
+	pool.destroy();
+}
+
+TEST_F(SparseInstancePoolGpu, RewriteBeforeTakeKeepsLastValue) {
+
+	using Pool = SparseInstancePooled<math::mat4>;
+	constexpr auto stride = Pool::stride;
+
+	auto pool = Pool { device() };
+	pool.setup(8uL);
+
+	const auto last = math::mat4 { 7.F };
+	pool.write(2uL, math::mat4 { 1.F });
+	pool.write(2uL, last);
+
+	const auto taken = pool.takeUploads();
+	ASSERT_EQ(taken.regions.size(), 1uLL);
+	ASSERT_EQ(taken.bytes.size(), stride);
+	EXPECT_EQ(std::memcmp(taken.bytes.data(), &last, stride), 0);
+
+	pool.destroy();
+}
+
+TEST_F(SparseInstancePoolGpu, RequeueReturnsRangesWithNewestBytes) {
+
+	using Pool = SparseInstancePooled<math::mat4>;
+	constexpr auto stride = Pool::stride;
+
+	auto pool = Pool { device() };
+	pool.setup(8uL);
+
+	pool.write(1uL, math::mat4 { 1.F });
+	auto taken = pool.takeUploads();
+
+	const auto newest = math::mat4 { 9.F };
+	pool.write(1uL, newest);
+	pool.requeue(std::move(taken));
+
+	const auto again = pool.takeUploads();
+	ASSERT_EQ(again.regions.size(), 1uLL);
+	EXPECT_EQ(again.regions.front().dstOffset, stride);
+	ASSERT_EQ(again.bytes.size(), stride);
+	EXPECT_EQ(std::memcmp(again.bytes.data(), &newest, stride), 0);
+
+	pool.destroy();
+}
+
+TEST_F(SparseInstancePoolGpu, ShuffledWritesOverAllInstancesGiveOneRegion) {
+
+	using Pool = SparseInstancePooled<math::mat4>;
+	constexpr auto stride = Pool::stride;
+	constexpr auto count = 8uL;
+
+	auto pool = Pool { device() };
+	pool.setup(count);
+
+	for (const auto instance : { 5uL, 0uL, 7uL, 2uL, 6uL, 1uL, 4uL, 3uL }) {
+		pool.write(instance, math::mat4 { 1.F });
 	}
 
-	const auto n = static_cast<u32>(pool.getPoolView()->memorySize() / stride) + 1uL;
+	const auto taken = pool.takeUploads();
+	ASSERT_EQ(taken.regions.size(), 1uLL);
+	EXPECT_EQ(taken.regions.front().dstOffset, 0uLL);
+	EXPECT_EQ(taken.regions.front().size, count * stride);
+	EXPECT_EQ(taken.bytes.size(), count * stride);
+
+	pool.destroy();
+}
+
+TEST_F(SparseInstancePoolGpu, GappedWritesGiveOneRegionPerRun) {
+
+	using Pool = SparseInstancePooled<math::mat4>;
+	constexpr auto stride = Pool::stride;
+
+	auto pool = Pool { device() };
+	pool.setup(8uL);
+
+	for (const auto instance : { 7uL, 2uL, 1uL, 3uL }) {
+		pool.write(instance, math::mat4 { 1.F });
+	}
+
+	const auto taken = pool.takeUploads();
+	ASSERT_EQ(taken.regions.size(), 2uLL);
+	EXPECT_EQ(taken.regions[0].dstOffset, 1uLL * stride);
+	EXPECT_EQ(taken.regions[0].size, 3uLL * stride);
+	EXPECT_EQ(taken.regions[1].dstOffset, 7uLL * stride);
+	EXPECT_EQ(taken.regions[1].size, stride);
+	EXPECT_EQ(taken.bytes.size(), 4uLL * stride);
+
+	pool.destroy();
+}
+
+TEST_F(SparseInstancePoolGpu, RequeuedBatchMergesWithNewerWrite) {
+
+	using Pool = SparseInstancePooled<math::mat4>;
+	constexpr auto stride = Pool::stride;
+
+	auto pool = Pool { device() };
+	pool.setup(8uL);
+
+	pool.write(1uL, math::mat4 { 1.F });
+	pool.write(2uL, math::mat4 { 1.F });
+	auto taken = pool.takeUploads();
+
+	const auto newer = math::mat4 { 9.F };
+	pool.write(3uL, newer);
+	pool.requeue(std::move(taken));
+
+	const auto again = pool.takeUploads();
+	ASSERT_EQ(again.regions.size(), 1uLL);
+	EXPECT_EQ(again.regions.front().dstOffset, 1uLL * stride);
+	EXPECT_EQ(again.regions.front().size, 3uLL * stride);
+	ASSERT_EQ(again.bytes.size(), 3uLL * stride);
+	EXPECT_EQ(std::memcmp(again.bytes.data() + 2uLL * stride, &newer, stride), 0);
+
+	pool.destroy();
+}
+
+TEST_F(SparseInstancePoolGpu, GrowDefersOldBufferAndMarksLiveRangeDirty) {
+
+	using Pool = SparseInstancePooled<math::mat4>;
+
+	auto pool = Pool { device() };
+	pool.setup(1uL);
+	std::ignore = pool.takeUploads();
+
+	const auto retire = device()->graphicsQueue()->retire();
+	const auto deferred = retire->deferred();
+	const auto ran = retire->ran();
+
+	const auto n = static_cast<u32>(pool.getPoolView()->memorySize() / Pool::stride) + 1uL;
+	const auto oldBuffer = pool.getPoolView()->vkBuffer();
+	std::ignore = pool.acquire(n);
+	EXPECT_NE(pool.getPoolView()->vkBuffer(), oldBuffer);
+
+	// The old buffer is parked, not destroyed, while a frame could still read it.
+	EXPECT_EQ(retire->deferred(), deferred + 1uLL);
+	EXPECT_EQ(retire->ran(), ran);
+
+	// A frame begun after the defer cannot gate it; once that frame ended and completed passed the tag, the buffer is released.
+	const auto frame = retire->begin();
+	retire->end(frame);
+	retire->extract([]() -> u64 { return 1uLL; }, 1uLL);
+	EXPECT_EQ(retire->ran(), ran + 1uLL);
+
+	const auto taken = pool.takeUploads();
+	ASSERT_EQ(taken.regions.size(), 1uLL);
+	EXPECT_EQ(taken.regions.front().dstOffset, 0uLL);
+	EXPECT_EQ(taken.regions.front().size, (std::min)(pool.getPoolView()->memorySize(), pool.getPoolView()->size()));
+
+	pool.destroy();
+}
+
+TEST_F(SparseInstancePoolGpu, TakeAfterGrowTargetsNewBufferWithFullRange) {
+
+	using Pool = SparseInstancePooled<math::mat4>;
+
+	auto pool = Pool { device() };
+	pool.setup(1uL);
+	pool.write(0uL, math::mat4 { 1.F });
+
+	const auto n = static_cast<u32>(pool.getPoolView()->memorySize() / Pool::stride) + 1uL;
 	std::ignore = pool.acquire(n);
 
-	// The copy and barrier range of grow() is checked by the fixture's validation capture.
-	HostBuffer target { device(), stride, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
-	std::ranges::fill(target.words(), 0uL);
-
-	auto cmd = cmdPool->make();
-	cmd.begin();
-	cmd.vkCommandBuffer().copyBuffer(pool.getPoolView()->vkBuffer(), target.buffer.buffer, vk::BufferCopy { 0uLL, 0uLL, stride });
-	const vk::MemoryBarrier2 toHost {
-		vk::PipelineStageFlagBits2::eCopy, vk::AccessFlagBits2::eTransferWrite,
-		vk::PipelineStageFlagBits2::eHost, vk::AccessFlagBits2::eHostRead
-	};
-	cmd.vkCommandBuffer().pipelineBarrier2(vk::DependencyInfo { {}, toHost });
-	cmd.end();
-	queue->submitWait(cmd);
-	cmd.release();
-
-	EXPECT_EQ(Vector<u32>(std::from_range, target.words()), Vector<u32>(target.words().size(), pattern));
+	const auto taken = pool.takeUploads();
+	EXPECT_EQ(taken.target, pool.getPoolView()->vkBuffer());
+	EXPECT_EQ(taken.generation, pool.getPoolView()->generation());
+	ASSERT_EQ(taken.regions.size(), 1uLL);
+	EXPECT_EQ(taken.regions.front().dstOffset, 0uLL);
+	EXPECT_EQ(taken.regions.front().size, (std::min)(pool.getPoolView()->memorySize(), pool.getPoolView()->size()));
 
 	pool.destroy();
 }

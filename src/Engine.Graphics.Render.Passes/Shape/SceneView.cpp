@@ -221,39 +221,54 @@ void SceneViewSource::fill(
 		};
 	};
 
-	const auto instancePool = pool->staticInstancePool.getPoolView();
-	const auto lightPool = pool->lightSourcePool.getPoolView();
-	const auto shadowPool = pool->shadowSourcePool.getPoolView();
-	frame.imports.emplace("sceneInstances", buffer(instancePool->vkBuffer(), instancePool->size(), instancePool->generation()));
-	frame.imports.emplace("sceneLights", buffer(lightPool->vkBuffer(), lightPool->size(), lightPool->generation()));
-	frame.imports.emplace(
-		"sceneLightInfo",
-		buffer(pool->sceneLightInfoBuffer.buffer, pool->sceneLightInfoBuffer.size, pool->sceneLightInfoBuffer.generation())
-	);
-	frame.imports.emplace("sceneShadows", buffer(shadowPool->buffer, shadowPool->size, shadowPool->generation()));
+	// take first, import from the batch's target and size: a grow in between cannot split the ranges from the buffer they are for
+	frame.instancePool = std::addressof(pool->staticInstancePool);
+	frame.lightPool = std::addressof(pool->lightSourcePool);
 
-	/* The sun's cascades, as the shadow pass computes them. */
-	if (sun != nullptr) {
-		const auto& shadowSourcePool = pool->shadowSourcePool;
-		static_assert(::hg::meta::drop_ref_t<decltype(shadowSourcePool)>::stride >= sizeof(graphics::GlslDirectionalShadow));
-		const auto offset = shadowSourcePool.stride * sun->_sceneShadowIndex;
-		if (offset + shadowSourcePool.stride <= shadowPool->size) {
-			const auto cascades = graphics::computeDirectionalCascades(
-				frame.inputs.view,
-				frame.inputs.projection,
-				frame.inputs.lightDirection
-			);
-			shadowPool->map(shadowSourcePool.stride, offset);
-			shadowPool->write<graphics::GlslDirectionalShadow>(&cascades, 1uL);
-			shadowPool->unmap();
+	// a throw before the frame is handed over would lose the batches: the driver's `failed` only sees what `fill` stored
+	try {
+		frame.inputs.instanceUploads = pool->staticInstancePool.takeUploads();
+		frame.inputs.lightUploads = pool->lightSourcePool.takeUploads();
+		const auto& instances = frame.inputs.instanceUploads;
+		const auto& lights = frame.inputs.lightUploads;
+		frame.imports.emplace("sceneInstances", buffer(instances.target, instances.targetSize, instances.generation));
+		frame.imports.emplace("sceneLights", buffer(lights.target, lights.targetSize, lights.generation));
+		const auto shadowPool = pool->shadowSourcePool.getPoolView();
+		frame.imports.emplace(
+			"sceneLightInfo",
+			buffer(pool->sceneLightInfoBuffer.buffer, pool->sceneLightInfoBuffer.size, pool->sceneLightInfoBuffer.generation())
+		);
+		frame.imports.emplace("sceneShadows", buffer(shadowPool->buffer, shadowPool->size, shadowPool->generation()));
+
+		/* The sun's cascades, as the shadow pass computes them. */
+		if (sun != nullptr) {
+			const auto& shadowSourcePool = pool->shadowSourcePool;
+			static_assert(::hg::meta::drop_ref_t<decltype(shadowSourcePool)>::stride >= sizeof(graphics::GlslDirectionalShadow));
+			const auto offset = shadowSourcePool.stride * sun->_sceneShadowIndex;
+			if (offset + shadowSourcePool.stride <= shadowPool->size) {
+				const auto cascades = graphics::computeDirectionalCascades(
+					frame.inputs.view,
+					frame.inputs.projection,
+					frame.inputs.lightDirection
+				);
+				shadowPool->map(shadowSourcePool.stride, offset);
+				shadowPool->write<graphics::GlslDirectionalShadow>(&cascades, 1uL);
+				shadowPool->unmap();
+			}
 		}
-	}
 
-	fill(targetKey_, std::move(frame), imports_, settings_);
+		fill(targetKey_, std::move(frame), imports_, settings_);
+	} catch (...) {
+		pool->staticInstancePool.requeue(std::move(frame.inputs.instanceUploads));
+		pool->lightSourcePool.requeue(std::move(frame.inputs.lightUploads));
+		throw;
+	}
 }
 
 void SceneViewSource::fill(const u64 targetKey_, mref<SceneViewFrame> frame_, ref<ImportMap> imports_, ref<Settings> settings_) {
 	_inputs = std::move(frame_.inputs);
+	_instancePool = frame_.instancePool;
+	_lightPool = frame_.lightPool;
 	// compile tasks read the shape concurrently (SkyBlock, BrdfIblBlock declare)
 	std::atomic_ref { _sky }.store(frame_.sky);
 	_textures = frame_.textures;
@@ -280,6 +295,23 @@ void SceneViewSource::fill(const u64 targetKey_, mref<SceneViewFrame> frame_, re
 	hash::hash_combine(hash, static_cast<size_t>(_sky.edge));
 	hash::hash_combine(hash, static_cast<size_t>(_sky.mips));
 	settings_.hash = hash;
+}
+
+void SceneViewSource::requeueUploads() {
+	if (_instancePool != nullptr) {
+		_instancePool->requeue(std::move(_inputs.instanceUploads));
+	}
+	if (_lightPool != nullptr) {
+		_lightPool->requeue(std::move(_inputs.lightUploads));
+	}
+	settleUploads();
+}
+
+void SceneViewSource::settleUploads() {
+	_instancePool = nullptr;
+	_lightPool = nullptr;
+	_inputs.instanceUploads = {};
+	_inputs.lightUploads = {};
 }
 
 void SceneViewSource::release(const u64 targetKey_) {
@@ -337,11 +369,15 @@ GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
 		.blocks = blocks,
 		.features = std::move(features),
 		.inputs = [source](ref<render::FrameRequest> request_, ref<ImportMap> imports_, ref<Settings> settings_, ref<FrameSync>) {
+			// the last frame translated before its `frame` returned; a failure from here on is this frame's
+			source->settleUploads();
 			if (request_.sceneView != nullptr) {
 				source->fill(request_.targetKey, *request_.sceneView, imports_, settings_);
 			}
 		},
-		.release = [source](const u64 targetKey_) { source->release(targetKey_); }
+		.release = [source](const u64 targetKey_) { source->release(targetKey_); },
+		.failed = [source](const u64) { source->requeueUploads(); },
+		.rendered = [source](const u64) { source->settleUploads(); }
 	};
 }
 

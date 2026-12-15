@@ -23,8 +23,11 @@ namespace {
 	);
 }
 
-ResourceHandle hg::engine::render::graph::importSceneLights(ref<BlockBuilder> builder_) {
-	return importFixed(builder_, "sceneLights", static_cast<u64>(sceneLightCapacity) * sizeof(graphics::GlslLight));
+ResourceHandle hg::engine::render::graph::importSceneLights(ref<BlockBuilder> builder_, const nmpt<const SceneInputs> inputs_) {
+	const auto lights = importFixed(builder_, "sceneLights", static_cast<u64>(sceneLightCapacity) * sizeof(graphics::GlslLight));
+	// before any reader, so only the passes declared after it wait for the upload
+	declareSceneLightUpload(builder_, lights, inputs_);
+	return lights;
 }
 
 ResourceHandle hg::engine::render::graph::importSceneLightInfo(ref<BlockBuilder> builder_) {
@@ -58,8 +61,8 @@ void ForwardMaterialBlock::declare(ref<BlockBuilder> builder_) const {
 	const auto images = declareBrdfImages(builder_);
 	const auto shadow = declareShadowMap(builder_);
 	const auto shadows = importSceneShadows(builder_);
-	const auto instances = importSceneInstances(builder_, *_inputs);
-	const auto lights = importSceneLights(builder_);
+	const auto instances = importSceneInstances(builder_, _inputs);
+	const auto lights = importSceneLights(builder_, _inputs);
 	const auto lightInfo = importSceneLightInfo(builder_);
 
 	auto pass = builder_.pass(

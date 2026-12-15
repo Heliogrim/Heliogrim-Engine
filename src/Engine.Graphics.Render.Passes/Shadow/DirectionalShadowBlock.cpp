@@ -65,7 +65,7 @@ void DirectionalShadowBlock::declare(ref<BlockBuilder> builder_) const {
 
 	// shortcut: the caller fills `sceneShadows` from `computeDirectionalCascades` until host tasks execute (Task 17), then a `shadowCascades` host task writes it
 	const auto shadows = importSceneShadows(builder_);
-	const auto instances = importSceneInstances(builder_, *_inputs);
+	const auto instances = importSceneInstances(builder_, _inputs);
 
 	auto pass = builder_.pass("directionalShadow", [shadow, inputs = _inputs] { return makeBody<DirectionalShadowPass>(shadow, inputs); });
 	pass.kind(PassKind::eGraphics).effect(_effect);

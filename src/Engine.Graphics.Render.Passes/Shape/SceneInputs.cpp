@@ -3,11 +3,24 @@
 #include <Engine.Graphics/vkinc.hpp>
 
 import Engine.Common;
+import Engine.Graphics.Render.Command;
 import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Device;
 import std;
 
 using namespace hg::engine::render::graph;
 using namespace hg;
+
+namespace {
+	template <class Uploads_>
+	void declareUpload(
+		ref<BlockBuilder> builder_,
+		const StringView name_,
+		const ResourceHandle target_,
+		const nmpt<const SceneInputs> inputs_,
+		Uploads_ SceneInputs::* const member_
+	);
+}
 
 SceneTargets hg::engine::render::graph::declareSceneTargets(ref<BlockBuilder> builder_, const vk::Format colorFormat_) {
 	const auto relative = ExtentRule { .mode = ExtentRule::Mode::eTargetRelative, .fixed = math::uivec3 { 0, 0, 0 }, .scale = 1.F };
@@ -43,11 +56,10 @@ SceneTargets hg::engine::render::graph::declareSceneTargets(ref<BlockBuilder> bu
 	return SceneTargets { color, depth };
 }
 
-ResourceHandle hg::engine::render::graph::importSceneInstances(ref<BlockBuilder> builder_, ref<const SceneInputs> inputs_) {
+ResourceHandle hg::engine::render::graph::importSceneInstances(ref<BlockBuilder> builder_, const nmpt<const SceneInputs> inputs_) {
 	// a floor, not the count: declare runs before the first fill and the count must not key the compile; the import binds its whole buffer
-	std::ignore = inputs_;
 	const auto bytes = static_cast<u64>(sizeof(math::mat4));
-	return builder_.import(
+	const auto instances = builder_.import(
 		"sceneInstances",
 		BufferDesc {
 			.size = SizeRule {
@@ -56,4 +68,61 @@ ResourceHandle hg::engine::render::graph::importSceneInstances(ref<BlockBuilder>
 		},
 		RestingState { vk::ImageLayout::eUndefined, Access::eStorageRead }
 	);
+	declareUpload(builder_, "sceneInstancesUpload", instances, inputs_, &SceneInputs::instanceUploads);
+	return instances;
+}
+
+void hg::engine::render::graph::declareSceneLightUpload(
+	ref<BlockBuilder> builder_,
+	const ResourceHandle lights_,
+	const nmpt<const SceneInputs> inputs_
+) {
+	declareUpload(builder_, "sceneLightsUpload", lights_, inputs_, &SceneInputs::lightUploads);
+}
+
+/**/
+namespace {
+	/** Records the batch `fill` took; an empty batch records nothing. */
+	template <class Uploads_>
+	class UploadBody final :
+		public PassBody {
+	public:
+		UploadBody(const ResourceHandle target_, const nmpt<const SceneInputs> inputs_, Uploads_ SceneInputs::* const member_) :
+			target(target_),
+			inputs(inputs_),
+			member(member_) {}
+
+	public:
+		ResourceHandle target;
+		nmpt<const SceneInputs> inputs;
+		Uploads_ SceneInputs::* member;
+
+	public:
+		void record(ref<PassContext> context_) override {
+			const auto& uploads = (*inputs).*member;
+			context_.commands().uploadBuffer(
+				target,
+				std::span { uploads.regions },
+				std::span<const std::byte> { reinterpret_cast<ptr<const std::byte>>(uploads.bytes.data()), uploads.bytes.size() }
+			);
+		}
+	};
+
+	template <class Uploads_>
+	void declareUpload(
+		ref<BlockBuilder> builder_,
+		const StringView name_,
+		const ResourceHandle target_,
+		const nmpt<const SceneInputs> inputs_,
+		Uploads_ SceneInputs::* const member_
+	) {
+		// blocks share the import helper: the first declares, so the pass precedes every reader of the target
+		if (builder_.hasPass(name_)) {
+			return;
+		}
+
+		builder_.pass(name_, [target_, inputs_, member_] { return makeBody<UploadBody<Uploads_>>(target_, inputs_, member_); })
+			.kind(PassKind::eTransfer)
+			.writes(target_, Access::eTransferDst);
+	}
 }

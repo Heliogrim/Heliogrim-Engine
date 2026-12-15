@@ -25,6 +25,13 @@ namespace hg::engine::render::graph {
 		Vector<SceneDraw> draws;
 		/** Model matrices in the imported `sceneInstances`, the one size source for every block importing it. */
 		u32 instanceCount;
+		/**
+		 * The changed instance ranges `sceneInstancesUpload` writes; the spans are borrowed from the pool and read only while the frame
+		 * records; the source drops them once the frame rendered or failed.
+		 */
+		graphics::SparseInstancePooled<math::mat4>::InstanceUploads instanceUploads {};
+		/** The changed light ranges `sceneLightsUpload` writes, borrowed the same way. */
+		graphics::SparseInstancePooled<graphics::GlslLight>::InstanceUploads lightUploads {};
 	};
 
 	/** The persistent target-relative scene images every scene block shares. */
@@ -39,6 +46,15 @@ namespace hg::engine::render::graph {
 	 */
 	[[nodiscard]] SceneTargets declareSceneTargets(ref<BlockBuilder> builder_, const vk::Format colorFormat_);
 
-	/** Imports `sceneInstances`, the `inputs_.instanceCount` model matrices the shaders read as `model`. */
-	[[nodiscard]] ResourceHandle importSceneInstances(ref<BlockBuilder> builder_, ref<const SceneInputs> inputs_);
+	/**
+	 * Imports `sceneInstances`, the `inputs_.instanceCount` model matrices the shaders read as `model`.
+	 * The first import in a declaration also declares the `sceneInstancesUpload` transfer pass, so it precedes every reader.
+	 */
+	[[nodiscard]] ResourceHandle importSceneInstances(ref<BlockBuilder> builder_, const nmpt<const SceneInputs> inputs_);
+
+	/**
+	 * Declares `sceneLightsUpload` writing `inputs_.lightUploads` into `lights_` unless declared; call it right after importing
+	 * `sceneLights`, before any reader.
+	 */
+	void declareSceneLightUpload(ref<BlockBuilder> builder_, const ResourceHandle lights_, const nmpt<const SceneInputs> inputs_);
 }

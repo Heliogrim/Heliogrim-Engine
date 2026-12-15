@@ -98,6 +98,11 @@ namespace hg::engine::render::graph {
 			const std::source_location where_ = std::source_location::current()
 		);
 
+		/** Whether a pass of this name is declared, for a helper shared by blocks that must declare its pass once. */
+		[[nodiscard]] bool hasPass(const StringView name_) const noexcept {
+			return std::ranges::any_of(_declaration->passes, [&](const auto& pass_) { return pass_.name == name_; });
+		}
+
 		/** A pass whose bodies come from `body_`, for bodies that carry per-declaration state. */
 		[[nodiscard]] PassBuilder pass(
 			const StringView name_,

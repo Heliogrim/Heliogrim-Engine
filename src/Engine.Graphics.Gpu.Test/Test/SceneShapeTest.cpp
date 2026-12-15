@@ -12,11 +12,11 @@ import Engine.Common;
 import Engine.Core;
 import Engine.Diagnostics;
 import Engine.Graphics;
-import Engine.Graphics.Render.Passes;
-import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Graphics.Render;
+import Engine.Graphics.Render.Passes;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
+import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Graphics.Scene;
 import Engine.Scheduler;
 import std;
@@ -88,6 +88,22 @@ namespace hg::test::gpu {
 
 		const auto& messages = validation().messages();
 		EXPECT_TRUE(messages.empty()) << (messages.empty() ? String {} : messages.front());
+	}
+
+	TEST(SceneLightUpload, DeclaresOneTransferPassAndIsIdempotent) {
+		Declaration decl {};
+		BlockBuilder builder { decl };
+		const SceneInputs inputs {};
+
+		const auto lights = importSceneLights(builder, &inputs);
+		ASSERT_EQ(decl.passes.size(), 1uz);
+		EXPECT_EQ(decl.passes[0].name, "sceneLightsUpload");
+		ASSERT_EQ(decl.passes[0].writes.size(), 1uz);
+		EXPECT_EQ(decl.passes[0].writes[0].view.handle, lights);
+		EXPECT_TRUE(decl.passes[0].writes[0].access & Access::eTransferDst);
+
+		declareSceneLightUpload(builder, lights, &inputs);
+		EXPECT_EQ(decl.passes.size(), 1uz);
 	}
 
 	TEST_F(SceneGpu, EmptySceneShapeCompiles) {
@@ -742,5 +758,248 @@ namespace hg::test::gpu {
 		const ShaderReader reader { readShader };
 		auto spec = makeSceneViewRendererSpec("Editor-Viewport-Renderer", reader, make_sptr<SceneViewSource>());
 		EXPECT_NO_THROW(spec.blocks(registry));
+	}
+
+	namespace {
+		using InstancePool = graphics::SparseInstancePooled<math::mat4>;
+
+		/** Points the scene's instances at the pool's buffer and hands it the pool's pending batch, as SceneViewSource::fill does. */
+		void bindPool(ref<MaterialScene> scene_, ref<InstancePool> pool_) {
+			auto uploads = pool_.takeUploads();
+			scene_.imports["sceneInstances"] = ImportedResource {
+				DeviceResource { .image = vk::Image {}, .buffer = uploads.target, .size = pool_.getPoolView()->size() }, uploads.generation
+			};
+			scene_.inputs.instanceUploads = std::move(uploads);
+		}
+
+		float centreDelta(const std::array<float, 3>& a_, const std::array<float, 3>& b_) {
+			return std::abs(a_[0] - b_[0]) + std::abs(a_[1] - b_[1]) + std::abs(a_[2] - b_[2]);
+		}
+
+		math::mat4 movedBy(const float x_) {
+			auto model = math::mat4 { 1.F };
+			std::array<float, 16> words {};
+			std::memcpy(words.data(), &model, sizeof(model));
+			words[12] = x_;
+			std::memcpy(&model, words.data(), sizeof(model));
+			return model;
+		}
+	}
+
+	TEST_F(SceneGpu, MovedInstanceRendersAtNewTransform) {
+		const ShaderReader reader { readShader };
+		const auto bytes = static_cast<u64>(sceneSide) * sceneSide * 8uLL;
+
+		const auto centreWith = [&](const std::optional<math::mat4> model_) {
+			MaterialScene scene { device(), reader, FixedCamera {}.light };
+			features = scene.features;
+			InstancePool pool { device() };
+			pool.setup(8uL);
+			if (model_) {
+				pool.write(0uL, *model_);
+				bindPool(scene, pool);
+			}
+			const auto out = readImage(scene.registry, scene.imports, "sceneColor", bytes, 3uL);
+			pool.destroy();
+			return out != nullptr ? centreOf(*out) : std::array<float, 3> { -1.F, -1.F, -1.F };
+		};
+
+		const auto baseline = centreWith(std::nullopt);
+		const auto identity = centreWith(math::mat4 { 1.F });
+		const auto moved = centreWith(movedBy(10.F));
+
+		// the uploaded identity lands where the host-filled one renders; the moved one leaves the centre
+		EXPECT_LT(centreDelta(identity, baseline), 1e-3F);
+		EXPECT_GT(centreDelta(moved, baseline), 1e-2F);
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	// A range update of an instance that was uploaded before: same buffer, no grow, only the changed range travels.
+	TEST_F(SceneGpu, RewrittenInstanceRendersAtNewTransform) {
+		const ShaderReader reader { readShader };
+		const auto bytes = static_cast<u64>(sceneSide) * sceneSide * 8uLL;
+
+		MaterialScene scene { device(), reader, FixedCamera {}.light };
+		features = scene.features;
+		InstancePool pool { device() };
+		pool.setup(8uL);
+		pool.write(0uL, math::mat4 { 1.F });
+
+		bindPool(scene, pool);
+		const auto buffer = scene.imports["sceneInstances"].resource.buffer;
+		const auto first = readImage(scene.registry, scene.imports, "sceneColor", bytes, 3uL);
+		ASSERT_NE(first, nullptr);
+		const auto before = centreOf(*first);
+
+		// a registry renders once, so the second frame is a new scene over the same pool buffer
+		MaterialScene next { device(), reader, FixedCamera {}.light };
+		features = next.features;
+		pool.write(0uL, movedBy(10.F));
+		bindPool(next, pool);
+		ASSERT_EQ(next.inputs.instanceUploads.regions.size(), 1uz);
+		EXPECT_EQ(next.imports["sceneInstances"].resource.buffer, buffer);
+		const auto second = readImage(next.registry, next.imports, "sceneColor", bytes, 3uL);
+		ASSERT_NE(second, nullptr);
+		const auto after = centreOf(*second);
+		pool.destroy();
+
+		EXPECT_GT(centreDelta(after, before), 1e-2F);
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	// A light written by a light model reaches the GPU: the pool's light replaces the host-filled one.
+	TEST_F(SceneGpu, WrittenLightReachesTheGpu) {
+		const ShaderReader reader { readShader };
+		const auto bytes = static_cast<u64>(sceneSide) * sceneSide * 8uLL;
+
+		const auto centreWith = [&](const bool pooled_) {
+			MaterialScene scene { device(), reader, FixedCamera {}.light };
+			features = scene.features;
+			graphics::SparseInstancePooled<graphics::GlslLight> pool { device() };
+			pool.setup(sceneLightCapacity);
+			if (pooled_) {
+				graphics::GlslLight light {};
+				light.luminance = math::fvec4 { 0.F, 0.F, 0.F, 1.F };
+				light.direction = math::fvec4 { FixedCamera {}.light.x, FixedCamera {}.light.y, FixedCamera {}.light.z, 0.F };
+				light.limit = 0.F;
+				pool.write(0uL, light);
+				auto uploads = pool.takeUploads();
+				scene.imports["sceneLights"] = ImportedResource {
+					DeviceResource {
+						.image = vk::Image {}, .buffer = uploads.target, .size = static_cast<u64>(sceneLightCapacity) * sizeof(graphics::GlslLight)
+					},
+					uploads.generation
+				};
+				scene.inputs.lightUploads = std::move(uploads);
+			}
+			const auto out = readImage(scene.registry, scene.imports, "sceneColor", bytes, 3uL);
+			pool.destroy();
+			return out != nullptr ? centreOf(*out) : std::array<float, 3> { -1.F, -1.F, -1.F };
+		};
+
+		const auto lit = centreWith(false);
+		const auto dark = centreWith(true);
+		EXPECT_GT(centreDelta(dark, lit), 1e-2F);
+		EXPECT_LT(dark[0] + dark[1] + dark[2], lit[0] + lit[1] + lit[2]);
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	TEST_F(SceneGpu, SecondTargetSeesUploadOfFirst) {
+		const ShaderReader reader { readShader };
+		const auto bytes = static_cast<u64>(sceneSide) * sceneSide * 8uLL;
+
+		const auto centreWith = [&](const std::optional<math::mat4> model_) {
+			MaterialScene scene { device(), reader, FixedCamera {}.light };
+			features = scene.features;
+			InstancePool pool { device() };
+			pool.setup(8uL);
+			if (model_) {
+				pool.write(0uL, *model_);
+				bindPool(scene, pool);
+			}
+			const auto out = readImage(scene.registry, scene.imports, "sceneColor", bytes, 3uL);
+			pool.destroy();
+			return out != nullptr ? centreOf(*out) : std::array<float, 3> { -1.F, -1.F, -1.F };
+		};
+		const auto baseline = centreWith(std::nullopt);
+		const auto expected = centreWith(movedBy(10.F));
+		ASSERT_GT(centreDelta(expected, baseline), 1e-2F);
+
+		InstancePool pool { device() };
+		pool.setup(8uL);
+		pool.write(0uL, movedBy(10.F));
+
+		for (auto target = 0uz; target < 2uz; ++target) {
+			MaterialScene scene { device(), reader, FixedCamera {}.light };
+			features = scene.features;
+			bindPool(scene, pool);
+			// the first target took the batch; the second one's is empty and still sees the instance
+			EXPECT_EQ(scene.inputs.instanceUploads.regions.empty(), target != 0uz);
+			const auto out = readImage(scene.registry, scene.imports, "sceneColor", bytes, 3uL);
+			ASSERT_NE(out, nullptr) << "target " << target;
+			EXPECT_LT(centreDelta(centreOf(*out), expected), 1e-3F) << "target " << target;
+		}
+		pool.destroy();
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	// The driver gives the batch back when the inputs callback throws, and the next frame uploads it.
+	TEST_F(SceneGpu, FailureAfterRenderedFrameRequeuesNothing) {
+		const ShaderReader reader { readShader };
+
+		InstancePool pool { device() };
+		pool.setup(8uL);
+		pool.write(0uL, movedBy(10.F));
+
+		const auto filled = make_sptr<SceneViewSource>();
+		ImportMap imports {};
+		Settings settings {};
+		SceneViewFrame frame {};
+		frame.inputs.instanceUploads = pool.takeUploads();
+		frame.instancePool = std::addressof(pool);
+		filled->fill(0uLL, std::move(frame), imports, settings);
+
+		auto spec = makeSceneViewRendererSpec("Editor-Viewport-Renderer", reader, sptr<SceneViewSource> { filled });
+		ASSERT_TRUE(static_cast<bool>(spec.rendered));
+
+		// the frame rendered, then a later frame fails before its inputs ran: the settled batch must not come back
+		spec.rendered(0uLL);
+		spec.failed(0uLL);
+		EXPECT_TRUE(pool.takeUploads().regions.empty());
+		pool.destroy();
+	}
+
+	TEST_F(SceneGpu, DriverFailureRequeuesInstanceUploads) {
+		const ShaderReader reader { readShader };
+		const auto bytes = static_cast<u64>(sceneSide) * sceneSide * 8uLL;
+
+		InstancePool pool { device() };
+		pool.setup(8uL);
+		pool.write(0uL, movedBy(10.F));
+
+		const auto filled = make_sptr<SceneViewSource>();
+		ImportMap imports {};
+		Settings settings {};
+		SceneViewFrame frame {};
+		frame.inputs.instanceUploads = pool.takeUploads();
+		frame.instancePool = std::addressof(pool);
+		filled->fill(0uLL, std::move(frame), imports, settings);
+		EXPECT_TRUE(pool.takeUploads().regions.empty());
+
+		auto spec = makeSceneViewRendererSpec("Editor-Viewport-Renderer", reader, sptr<SceneViewSource> { filled });
+		ASSERT_TRUE(static_cast<bool>(spec.failed));
+		ASSERT_NO_THROW(spec.blocks(registry));
+		features = spec.features;
+
+		GraphRenderer renderer { std::move(spec.shape), registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+		u32 hooks = 0uL;
+		GraphFrameDriver driver {
+			device(), renderer, features, Settings {},
+			[](ref<render::FrameRequest>, ref<ImportMap>, ref<Settings>, ref<FrameSync>) { throw std::runtime_error("inputs failed"); },
+			{},
+			[&](const u64 key_) {
+				++hooks;
+				spec.failed(key_);
+			}
+		};
+		render::FrameRequest request {};
+		EXPECT_THROW((void)driver.frame(request), std::runtime_error);
+		EXPECT_EQ(hooks, 1uL);
+
+		// the batch is back: the next frame takes it and shows the new transform
+		MaterialScene scene { device(), reader, FixedCamera {}.light };
+		features = scene.features;
+		bindPool(scene, pool);
+		ASSERT_EQ(scene.inputs.instanceUploads.regions.size(), 1uz);
+		EXPECT_EQ(scene.inputs.instanceUploads.regions.front().dstOffset, 0uLL);
+		const auto out = readImage(scene.registry, scene.imports, "sceneColor", bytes, 3uL);
+		ASSERT_NE(out, nullptr);
+		MaterialScene baselineScene { device(), reader, FixedCamera {}.light };
+		features = baselineScene.features;
+		const auto base = readImage(baselineScene.registry, baselineScene.imports, "sceneColor", bytes, 3uL);
+		ASSERT_NE(base, nullptr);
+		EXPECT_GT(centreDelta(centreOf(*out), centreOf(*base)), 1e-2F);
+		pool.destroy();
+		EXPECT_TRUE(validation().messages().empty());
 	}
 }

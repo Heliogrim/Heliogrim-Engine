@@ -65,16 +65,8 @@ void StaticGeometryModel::create(const ptr<render::RenderSceneSystem> system_) {
 
 	const auto transform = _owner->getUniverseMatrix();
 
-	const auto page = result.dataView->pages().front();
-	auto allocated = page->memory()->allocated();
-
-	const auto innerOffset = result.dataView->offset() - page->resourceOffset();
-	allocated->map(allocated->size);
-	std::memcpy(static_cast<ptr<char>>(allocated->mapping) + innerOffset, &transform, sizeof(transform));
-	allocated->unmap();
+	srp->staticInstancePool.write(_sceneInstanceIndex, transform);
 }
-
-static bool isDirty = true;
 
 void StaticGeometryModel::update(const ptr<render::RenderSceneSystem> system_) {
 
@@ -128,23 +120,7 @@ void StaticGeometryModel::update(const ptr<render::RenderSceneSystem> system_) {
 
 	/* Transform Changes */
 
-	if (isDirty) {
-
-		const auto transform = _owner->getUniverseMatrix();
-		const auto dataView = srp->staticInstancePool.getDataView(_sceneInstanceIndex);
-
-		const auto page = dataView->pages().front();
-		auto allocated = page->memory()->allocated();
-
-		const auto innerOffset = dataView->offset() - page->resourceOffset();
-		allocated->map(allocated->size);
-		std::memcpy(static_cast<ptr<char>>(allocated->mapping) + innerOffset, &transform, sizeof(transform));
-		allocated->unmap();
-
-		/**/
-
-		auto aabbStore = srp->staticAabbPool.getDataView(_sceneInstanceIndex);
-	}
+	srp->staticInstancePool.write(_sceneInstanceIndex, _owner->getUniverseMatrix());
 }
 
 void StaticGeometryModel::destroy(const ptr<render::RenderSceneSystem> system_) {

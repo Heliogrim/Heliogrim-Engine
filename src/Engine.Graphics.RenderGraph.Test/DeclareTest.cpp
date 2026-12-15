@@ -84,6 +84,17 @@ namespace RenderGraph {
 		EXPECT_TRUE(overlaps(pass.writes[0].view, whole(dst)));
 	}
 
+	TEST(Declare, HasPassSeesOnlyDeclaredNames) {
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
+
+		EXPECT_FALSE(builder.hasPass("copy"));
+
+		(void)builder.pass<NoBody>("copy");
+		EXPECT_TRUE(builder.hasPass("copy"));
+		EXPECT_FALSE(builder.hasPass("other"));
+	}
+
 	TEST(Declare, RepeatUnrollsWithPingPong) {
 		auto decl = Declaration {};
 		auto builder = BlockBuilder { decl };
