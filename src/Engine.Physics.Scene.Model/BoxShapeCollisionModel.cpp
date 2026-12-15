@@ -114,5 +114,7 @@ void BoxShapeCollisionModel::destroy(ref<PhysicsSceneSystem> system_) {
 		_body = None;
 	}
 
-	_boxShape->Release();
+	// the Ref owns the count; a manual Release() would be repeated by its destructor once the model is erased
+	_boxShape = nullptr;
+	_owner = nullptr;
 }

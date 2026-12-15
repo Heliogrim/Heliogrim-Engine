@@ -105,5 +105,7 @@ void SphereShapeCollisionModel::destroy(ref<PhysicsSceneSystem> system_) {
 		_body = None;
 	}
 
-	_sphereShape->Release();
+	// the Ref owns the count; a manual Release() would be repeated by its destructor once the model is erased
+	_sphereShape = nullptr;
+	_owner = nullptr;
 }
