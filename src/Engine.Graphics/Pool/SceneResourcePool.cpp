@@ -11,8 +11,7 @@ SceneResourcePool::SceneResourcePool(cref<sptr<Device>> device_) :
 	_system(nullptr),
 	staticInstancePool(device_),
 	staticAabbPool(_device),
-	lightSourcePool(_device),
-	shadowSourcePool(_device) {}
+	lightSourcePool(_device) {}
 
 SceneResourcePool::~SceneResourcePool() = default;
 
@@ -36,24 +35,9 @@ void SceneResourcePool::setup() {
 	);
 	sceneLightInfoBuffer.stamp();
 	lightSourcePool.setup(32uL);
-
-	sceneShadowInfo = { 0uL };
-	sceneShadowInfoBuffer = bufferFactory->build(
-		{
-			sizeof(GlslDirectionalShadowInfo),
-			alignof(GlslDirectionalShadowInfo),
-			MemoryProperty::eHostVisible,
-			vk::BufferCreateFlags {},
-			vk::BufferUsageFlagBits::eUniformBuffer
-		}
-	);
-	shadowSourcePool.setup(32uL);
 }
 
 void SceneResourcePool::destroy() {
-	shadowSourcePool.destroy();
-	sceneShadowInfoBuffer.destroy();
-
 	lightSourcePool.destroy();
 	sceneLightInfoBuffer.destroy();
 
