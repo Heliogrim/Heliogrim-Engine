@@ -71,7 +71,15 @@ void PhysicsSceneSystem::broadcast(scene::SceneBroadcastFlags flags_) {}
 
 void PhysicsSceneSystem::update(scene::SceneUpdateFlags flags_) {
 	for (auto& storage : _registry.getTypeStorages()) {
-		storage->forEachMut([this](ref<PhysicsSceneSystemModel> model_) { model_.update(*this); });
+		storage->forEachMut(
+			[this](ref<PhysicsSceneSystemModel> model_) {
+				if (model_.owner() == nullptr) {
+					return;
+				}
+
+				model_.update(*this);
+			}
+		);
 	}
 }
 
@@ -128,7 +136,15 @@ void PhysicsSceneSystem::remove(const ptr<const MetaClass> meta_, std::span<cons
 
 void PhysicsSceneSystem::clear() {
 	for (auto& storage : _registry.getTypeStorages()) {
-		storage->forEachMut([this](ref<PhysicsSceneSystemModel> model_) { model_.destroy(*this); });
+		storage->forEachMut(
+			[this](ref<PhysicsSceneSystemModel> model_) {
+				if (model_.owner() == nullptr) {
+					return;
+				}
+
+				model_.destroy(*this);
+			}
+		);
 	}
 }
 
