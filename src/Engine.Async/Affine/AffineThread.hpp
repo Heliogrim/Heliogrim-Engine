@@ -93,6 +93,8 @@ namespace hg::engine::async {
 
 		#ifdef _DEBUG
 		[[nodiscard]] u64 warningsIssued() const noexcept;
+
+		[[nodiscard]] u32 itemsRunning() const noexcept;
 		#endif
 
 	private:
@@ -124,6 +126,7 @@ namespace hg::engine::async {
 		ptr<Node> _pending = nullptr;
 
 		std::atomic<u64> _depth { 0uLL };
+		std::atomic<u32> _running { 0uL };
 		std::atomic<u64> _warnings { 0uLL };
 		std::atomic_bool _depthArmed { true };
 		std::atomic_bool _joining { false };

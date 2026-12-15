@@ -358,6 +358,33 @@ namespace AsyncModule {
 		}
 	}
 
+	TEST(AffineThread, StopWhileItemRunsWarnsOnce) {
+		Harness h {};
+		Gate gate {};
+		h.start();
+		h.thread.postDetached([&gate] { gate.block(); });
+		ASSERT_TRUE(waitUntil([&] { return gate.entered.load(); }));
+
+		std::thread stopper { [&] { h.thread.stop(); } };
+		ASSERT_TRUE(waitUntil([&] { return h.thread.warningsIssued() == 1uLL; }));
+		gate.open = true;
+		stopper.join();
+
+		EXPECT_EQ(h.thread.warningsIssued(), 1uLL);
+	}
+
+	TEST(AffineThread, StopWhenIdleDoesNotWarn) {
+		Harness h {};
+		h.start();
+		auto future = h.thread.post([] {});
+		ASSERT_TRUE(waitReady(future));
+		// the future resolves inside the item, before drain() counts it finished
+		ASSERT_TRUE(waitUntil([&] { return h.thread.itemsRunning() == 0u; }));
+		h.thread.stop();
+
+		EXPECT_EQ(h.thread.warningsIssued(), 0uLL);
+	}
+
 	TEST(AffineThread, StopFromItselfAsserts) {
 		EXPECT_DEATH(
 			{
