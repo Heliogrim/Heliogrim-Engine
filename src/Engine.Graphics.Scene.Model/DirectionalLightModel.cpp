@@ -13,8 +13,7 @@ using namespace hg;
 
 DirectionalLightModel::DirectionalLightModel(const ptr<SceneComponent> owner_) :
 	InheritMeta(owner_),
-	_sceneLightIndex(),
-	_sceneShadowIndex(~0) {}
+	_sceneLightIndex() {}
 
 DirectionalLightModel::~DirectionalLightModel() = default;
 
@@ -56,31 +55,6 @@ void DirectionalLightModel::create(const ptr<render::RenderSceneSystem> system_)
 		srp->lightSourcePool.write(_sceneLightIndex, storeLight);
 	}
 
-	/**/
-
-	{
-		auto result = srp->shadowSourcePool.acquire();
-		_sceneShadowIndex = result.instanceIndex;
-
-		/**/
-
-		const GlslDirectionalShadow storeShadow {
-			{
-				math::mat4::make_identity(),
-				math::mat4::make_identity(),
-				math::mat4::make_identity(),
-				math::mat4::make_identity()
-			}
-		};
-
-		/**/
-
-		const auto offset = sizeof(GlslDirectionalShadow) * result.instanceIndex;
-		result.dataView.map(sizeof(GlslDirectionalShadow), offset);
-		result.dataView.write<GlslDirectionalShadow>(&storeShadow, 1uL);
-		result.dataView.unmap();
-	}
-
 }
 
 void DirectionalLightModel::update(const ptr<render::RenderSceneSystem> system_) {
@@ -107,7 +81,6 @@ void DirectionalLightModel::destroy(const ptr<render::RenderSceneSystem> system_
 
 	const auto srp = system_->getSceneResourcePool();
 	srp->lightSourcePool.release(_sceneLightIndex);
-	srp->shadowSourcePool.release(_sceneShadowIndex);
 }
 
 void DirectionalLightModel::capture(nmpt<render::LightCaptureInterface> lci_) const noexcept {}

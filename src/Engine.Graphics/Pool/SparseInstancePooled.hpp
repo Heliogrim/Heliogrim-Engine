@@ -4,6 +4,7 @@
 #include <cstring>
 #include <Engine.Common/__macro.hpp>
 
+#include "../vkinc.hpp"
 #include "../Buffer/BufferRegion.hpp"
 #include "../Buffer/SparseBuffer.hpp"
 #include "../Buffer/SparseBufferView.hpp"

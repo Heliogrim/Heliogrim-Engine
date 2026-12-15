@@ -25,7 +25,6 @@ namespace hg::engine::graphics::scene {
 	private:
 	public:
 		u32 _sceneLightIndex;
-		u32 _sceneShadowIndex;
 
 	public:
 		[[nodiscard]] math::fvec3 getLightDirection() const noexcept;
