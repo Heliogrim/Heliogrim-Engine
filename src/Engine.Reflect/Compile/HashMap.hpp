@@ -173,7 +173,7 @@ namespace hg {
 				);
 			} else {
 				// TODO: Rework hashing for constexpr tables
-				return LowerBound(
+				const auto where = LowerBound(
 					_table,
 					key_,
 					CompileLess<key_type> {},
@@ -181,6 +181,7 @@ namespace hg {
 						return node_->first;
 					}
 				);
+				return (where != end() && (*where)->first == key_) ? where : end();
 			}
 		}
 
