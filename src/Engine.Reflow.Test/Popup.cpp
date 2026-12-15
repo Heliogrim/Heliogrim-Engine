@@ -276,4 +276,37 @@ namespace ReflowModule {
 		EXPECT_EQ(filtered("down"), (Vector<string> { "down:popup" }));
 		window->dropLayer(host.get());
 	}
+
+	TEST_F(RouterFixture, PopupAndModalPlacedDuringFirstLayout) {
+		const auto modal = make_sptr<Leaf>("modal", &log);
+		const auto fill = [](const float extent_) { return ReflowUnit { .type = ReflowUnitType::eAbsolute, .value = extent_ }; };
+		auto& attributes = modal->getLayoutAttributes();
+		attributes.update<attr::BoxLayout::minWidth>(fill(320.F));
+		attributes.update<attr::BoxLayout::maxWidth>(fill(320.F));
+		attributes.update<attr::BoxLayout::minHeight>(fill(240.F));
+		attributes.update<attr::BoxLayout::maxHeight>(fill(240.F));
+		discard = router.openModal(window, modal, []() {});
+		const auto anchor = PopupAnchor {
+			.offset = math::vec2 { 100.F, 50.F }, .size = math::vec2 { 20.F, 10.F }, .side = PopupSide::eBelow, .align = PopupAlign::eStart
+		};
+		const auto popup = router.openPopup(window, popupLeaf("p", &log), anchor, c, None, []() {});
+
+		// No input between opening and the single tick.
+		tick(window);
+
+		ASSERT_EQ(window->layers().size(), 2uLL);
+		for (const auto& layer : window->layers()) {
+			const auto host = layer->host.lock();
+			ASSERT_NE(host, nullptr);
+			const auto& layout = host->getLayoutState();
+			if (layer->band == LayerBand::eDialog) {
+				EXPECT_EQ(layout.layoutOffset, math::vec2(0.F));
+				EXPECT_EQ(layout.layoutSize, window->getClientSize());
+
+			} else {
+				EXPECT_EQ(layout.layoutOffset, math::vec2(100.F, 60.F));
+			}
+		}
+		router.closePopup(popup);
+	}
 }
