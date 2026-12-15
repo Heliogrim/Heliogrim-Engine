@@ -49,13 +49,6 @@ using namespace hg;
 
 static void link(ref<nmpt<RenderCommand>> prev_, mref<ptr<RenderCommand>> next_);
 
-static void linkBytes(
-	ref<RenderCommandAllocator> alloc_,
-	ref<nmpt<RenderCommand>> last_,
-	const StringView id_,
-	const std::span<const std::byte> data_
-);
-
 static void linkSafe(
 	ref<nmpt<RenderCommand>> begin_,
 	ref<nmpt<RenderCommand>> last_,
@@ -492,7 +485,7 @@ void RenderCommandBuffer::bindSampler(const StringView id_, ref<const graphics::
 }
 
 void RenderCommandBuffer::bindData(const StringView id_, const std::span<const std::byte> data_) noexcept {
-	linkBytes(alloc(), _last, id_, data_);
+	link(_last, BindUniformDataRCmd::make(alloc(), id_, data_));
 }
 
 void RenderCommandBuffer::uploadBuffer(
@@ -515,12 +508,7 @@ void RenderCommandBuffer::uploadBuffer(
 }
 
 void RenderCommandBuffer::pushConstants(const u32 offset_, const std::span<const std::byte> data_) noexcept {
-	// shortcut: 4 KiB inline cap is assert-only, move larger data to graph buffers when a body needs it
-	/* 128 bytes is the guaranteed maxPushConstantsSize floor */
-	assert(data_.size() <= 128uz);
-	auto* const cmd = alloc().allocateCommandExtra<PushConstantsRCmd>(data_.size(), offset_, static_cast<u32>(data_.size())).value();
-	std::memcpy(cmd->data(), data_.data(), data_.size());
-	link(_last, cmd);
+	link(_last, PushConstantsRCmd::make(alloc(), offset_, data_));
 }
 
 void RenderCommandBuffer::copy(
@@ -564,18 +552,4 @@ void linkSafe(
 	}
 
 	last_ = next_;
-}
-
-/**/
-
-static void linkBytes(
-	ref<RenderCommandAllocator> alloc_,
-	ref<nmpt<RenderCommand>> last_,
-	const StringView id_,
-	const std::span<const std::byte> data_
-) {
-	assertrt(data_.size() <= BindUniformDataRCmd::maxSize);
-	auto* const cmd = alloc_.allocateCommandExtra<BindUniformDataRCmd>(data_.size(), id_, static_cast<u32>(data_.size())).value();
-	std::memcpy(cmd->data(), data_.data(), data_.size());
-	link(last_, cmd);
 }

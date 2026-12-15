@@ -489,6 +489,52 @@ TEST_F(Commands, BarrierMakeRoundTrips) {
 	EXPECT_EQ(onlyImages->images()[2].subresourceRange.baseMipLevel, images[2].subresourceRange.baseMipLevel);
 }
 
+TEST_F(Commands, BindUniformDataMakeRoundTrips) {
+
+	engine::render::RenderAllocator memory {};
+	auto bump = engine::render::RecordingBump { memory.frame(0uL) };
+	auto alloc = ArenaAllocator { bump };
+
+	auto input = std::array<std::byte, 37uz> {};
+	for (auto idx = 0uz; idx < input.size(); ++idx) {
+		input[idx] = static_cast<std::byte>(idx * 7uz + 3uz);
+	}
+
+	const auto cmd = BindUniformDataRCmd::make(alloc, "u_data", input);
+
+	const auto empty = BindUniformDataRCmd::make(alloc, "u_empty", {});
+	EXPECT_EQ(empty->id, "u_empty");
+	EXPECT_EQ(empty->size, 0u);
+	EXPECT_TRUE(empty->bytes().empty());
+
+	EXPECT_EQ(cmd->id, "u_data");
+	EXPECT_EQ(cmd->size, input.size());
+	EXPECT_TRUE(std::ranges::equal(cmd->bytes(), input));
+}
+
+TEST_F(Commands, PushConstantsMakeRoundTrips) {
+
+	engine::render::RenderAllocator memory {};
+	auto bump = engine::render::RecordingBump { memory.frame(0uL) };
+	auto alloc = ArenaAllocator { bump };
+
+	auto input = std::array<std::byte, 20uz> {};
+	for (auto idx = 0uz; idx < input.size(); ++idx) {
+		input[idx] = static_cast<std::byte>(idx * 5uz + 1uz);
+	}
+
+	const auto cmd = PushConstantsRCmd::make(alloc, 16u, input);
+
+	const auto empty = PushConstantsRCmd::make(alloc, 4u, {});
+	EXPECT_EQ(empty->offset, 4u);
+	EXPECT_EQ(empty->size, 0u);
+	EXPECT_TRUE(empty->bytes().empty());
+
+	EXPECT_EQ(cmd->offset, 16u);
+	EXPECT_EQ(cmd->size, input.size());
+	EXPECT_TRUE(std::ranges::equal(cmd->bytes(), input));
+}
+
 TEST_F(Commands, BeginRenderingMakeRoundTrips) {
 
 	engine::render::RenderAllocator memory {};
