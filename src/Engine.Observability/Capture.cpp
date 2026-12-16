@@ -305,6 +305,7 @@ namespace hg::engine::obs {
 			}
 
 			/* Runs on the switching thread, so the record lands in the ring of the worker doing the switch. */
+			static_assert(static_cast<u64>(scheduler::SwitchEvent::eSuspendDone) - 1uLL == suspendDonePayload);
 			const auto resume = event_ == scheduler::SwitchEvent::eResume;
 			const auto payload = resume ? static_cast<u64>(ring) : static_cast<u64>(event_) - 1uLL;
 			emit(ring, resume ? RecordKind::eResume : RecordKind::eSuspend, 0uLL, payload, fiber_->traceTrack);
