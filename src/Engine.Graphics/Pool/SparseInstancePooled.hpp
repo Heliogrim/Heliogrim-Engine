@@ -114,6 +114,7 @@ namespace hg::engine::graphics {
 					_buffer.reset();
 					_mirror.clear();
 					_dirtyBits.clear();
+					_liveCount = 0uL;
 				}
 			);
 			_monotonicIndex = 0uL;
@@ -130,11 +131,12 @@ namespace hg::engine::graphics {
 		u32 _monotonicIndex;
 		Vector<u32> _releasedList;
 
-		// Guards the mirror and the dirty bits; write() is any-thread.
+		// Guards the mirror, the dirty bits and the live count; write() is any-thread.
 		mutable concurrent::SpinMutex _lock {};
 		Vector<_::byte> _mirror;
 		// One bit per instance slot of the mirror.
 		Vector<u64> _dirtyBits;
+		u32 _liveCount = 0uL;
 
 	private:
 		[[nodiscard]] u64 wordCount() const {
@@ -309,6 +311,8 @@ namespace hg::engine::graphics {
 
 			std::memcpy(_mirror.data() + offset, std::addressof(value_), stride);
 			markDirty(instance_, 1uLL);
+			// grow-only: a release does not lower it
+			_liveCount = std::max(_liveCount, static_cast<u32>(instance_ + 1uL));
 		}
 
 		struct InstanceUploads {
@@ -319,6 +323,8 @@ namespace hg::engine::graphics {
 			u64 generation = 0uLL;
 			// The target's size when taken, so the import and the ranges cannot disagree after a grow.
 			u64 targetSize = 0uLL;
+			// One past the highest instance written so far, taken with the bytes so a slot is never counted before its data.
+			u32 liveCount = 0uL;
 		};
 
 		[[nodiscard]] InstanceUploads takeUploads() {
@@ -329,7 +335,8 @@ namespace hg::engine::graphics {
 				{},
 				_buffer ? _buffer->vkBuffer() : vk::Buffer {},
 				_buffer ? _buffer->generation() : 0uLL,
-				_buffer ? liveSize() : 0uLL
+				_buffer ? liveSize() : 0uLL,
+				_liveCount
 			};
 
 			/**/

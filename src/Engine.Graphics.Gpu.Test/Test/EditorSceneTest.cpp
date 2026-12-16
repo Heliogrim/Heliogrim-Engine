@@ -529,7 +529,7 @@ TEST_F(EditorSceneBoot, PoolIdentityChangesOnRealloc) {
 	system.reset();
 }
 
-/** The registry-reading fill hands the shadow pass the sun's cascades, and a zeroed block without a sun. */
+/** The registry-reading fill hands the shadow pass the sun's cascades, and a zeroed block without a sun; the light count follows the pool. */
 TEST_F(EditorSceneBoot, SceneViewSourceFillsSunShadow) {
 	DirectionalLightComponent light { ComponentGuid {}, CachedActorPointer {}, nullptr };
 	light._luminance = { 0.74F, 0.67F, 0.71F };
@@ -553,6 +553,7 @@ TEST_F(EditorSceneBoot, SceneViewSourceFillsSunShadow) {
 	source.fill(1uLL, view, imports, settings);
 	const graphics::GlslDirectionalShadow none {};
 	EXPECT_EQ(std::memcmp(&source.inputs()->sunShadow, &none, sizeof(none)), 0);
+	EXPECT_EQ(source.inputs()->lightInfo.lightCount, 0uL);
 
 	std::atomic<u32> done { 0uL };
 	onFiber(
@@ -570,6 +571,7 @@ TEST_F(EditorSceneBoot, SceneViewSourceFillsSunShadow) {
 	const auto expected = graphics::computeDirectionalCascades(inputs.view, inputs.projection, inputs.lightDirection);
 	EXPECT_EQ(std::memcmp(&inputs.sunShadow, &expected, sizeof(expected)), 0);
 	EXPECT_NE(std::memcmp(&inputs.sunShadow, &none, sizeof(none)), 0);
+	EXPECT_EQ(inputs.lightInfo.lightCount, 1uL);
 
 	system->clear();
 	system->cleanup();

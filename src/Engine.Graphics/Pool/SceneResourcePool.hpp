@@ -2,7 +2,6 @@
 
 #include "SparseInstancePooled.hpp"
 #include "../Aabb.hpp"
-#include "../Buffer/Buffer.hpp"
 #include "../Device/Device.hpp"
 #include "../Light/Light.hpp"
 
@@ -49,9 +48,6 @@ namespace hg::engine::graphics {
 
 	private:
 	public:
-		GlslSceneLightInfo sceneLightInfo;
-
-		TypeBuffer<GlslSceneLightInfo> sceneLightInfoBuffer;
 		SparseInstancePooled<GlslLight> lightSourcePool;
 	};
 }

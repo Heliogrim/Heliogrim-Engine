@@ -17,9 +17,6 @@ namespace hg::engine::render::graph {
 	/** Imports `sceneLights`, `sceneLightCapacity` `GlslLight` the shaders read as `lights`. */
 	[[nodiscard]] ResourceHandle importSceneLights(ref<BlockBuilder> builder_, const nmpt<const SceneInputs> inputs_);
 
-	/** Imports `sceneLightInfo`, the light count (a u32) the shaders read as `light-info`. */
-	[[nodiscard]] ResourceHandle importSceneLightInfo(ref<BlockBuilder> builder_);
-
 	// shortcut: forward material path kept until W15; Q15.4 moves opaque work to the visibility buffer
 	/**
 	 * Draws every scene draw lit by `brdf-*`, `shadow-dir`, the lights and the shadows into `sceneColor` and `sceneDepth`, in the lighting slot.
