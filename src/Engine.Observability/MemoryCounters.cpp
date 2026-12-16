@@ -26,7 +26,7 @@ namespace {
 	constinit std::array<Row, fieldCount> renderGauges {
 		Row { Gauge<u64> { "mem.render.heldBytes" }, &TagSnapshot::heldBytes },
 		Row { Gauge<u64> { "mem.render.usedBytes" }, &TagSnapshot::usedBytes },
-		Row { Gauge<u64> { "mem.render.peakUsedBytes" }, &TagSnapshot::peakUsedBytes },
+		Row { Gauge<u64> { "mem.render.lastCycleUsedBytes" }, &TagSnapshot::lastCycleUsedBytes },
 		Row { Gauge<u64> { "mem.render.pages" }, &TagSnapshot::pages },
 		Row { Gauge<u64> { "mem.render.upstreamAllocs" }, &TagSnapshot::upstreamAllocs },
 		Row { Gauge<u64> { "mem.render.upstreamFrees" }, &TagSnapshot::upstreamFrees },

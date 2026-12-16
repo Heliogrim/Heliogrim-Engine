@@ -33,7 +33,7 @@ namespace hg::test {
 		const auto rows = std::array<std::pair<std::string_view, u64>, 9uz> {{
 			{ "mem.render.heldBytes", expected.heldBytes },
 			{ "mem.render.usedBytes", expected.usedBytes },
-			{ "mem.render.peakUsedBytes", expected.peakUsedBytes },
+			{ "mem.render.lastCycleUsedBytes", expected.lastCycleUsedBytes },
 			{ "mem.render.pages", expected.pages },
 			{ "mem.render.upstreamAllocs", expected.upstreamAllocs },
 			{ "mem.render.upstreamFrees", expected.upstreamFrees },

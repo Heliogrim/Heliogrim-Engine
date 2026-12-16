@@ -144,14 +144,17 @@ namespace HgMemory {
 		Arena<BumpDomain> arena { pool };
 		// drop what earlier tests left in the tag-wide counter
 		pool.endCycle();
+		const auto baseline = snapshot(Tag::eRender);
 
 		Bump<BumpDomain> bump { arena };
 		(void)bump.allocate(100uz, 8uz);
 		(void)bump.allocate(200uz, 8uz);
 		bump.release();
+		EXPECT_GT(snapshot(Tag::eRender).inPageWasteBytes - baseline.inPageWasteBytes, 0uLL);
 		pool.endCycle();
 
-		EXPECT_EQ(snapshot(Tag::eRender).peakUsedBytes, 304uLL);
+		EXPECT_EQ(snapshot(Tag::eRender).inPageWasteBytes, 0uLL);
+		EXPECT_EQ(snapshot(Tag::eRender).lastCycleUsedBytes, 304uLL);
 		EXPECT_EQ(snapshot(Tag::eRender).usedBytes, 0uLL);
 		arena.reset();
 	}
