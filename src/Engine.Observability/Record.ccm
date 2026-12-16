@@ -15,6 +15,9 @@ export namespace hg::engine::obs {
 		eInstant
 	};
 
+	/** eSuspend payload: 0 = park, 1 = yield, 2 = done (the fiber finished its task and ends its track activity). */
+	inline constexpr u64 suspendDonePayload = 2uLL;
+
 	/**
 	 * Fixed 32-byte trace record (spec 7); meaning of `id` and `payload` depends on `kind`.
 	 */

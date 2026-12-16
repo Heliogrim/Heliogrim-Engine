@@ -122,6 +122,28 @@ namespace hg::test {
 		EXPECT_EQ(read->spans()[0].activeNs, 30uLL);
 	}
 
+	TEST(TraceFile, DoneSuspendEndsTrackWithoutParking) {
+		const TempFile file { "suspenddone" };
+		{
+			auto writer = openWriter(file);
+			const Vector<Record> records {
+				rec(0uLL, RecordKind::eResume, 0uLL, 0uLL, 1u),
+				rec(10uLL, RecordKind::eSuspend, 0uLL, suspendDonePayload, 1u),
+				rec(20uLL, RecordKind::eResume, 0uLL, 0uLL, 2u),
+				rec(30uLL, RecordKind::eSuspend, 0uLL, 0uLL, 2u),
+				rec(40uLL, RecordKind::eResume, 0uLL, 0uLL, 2u),
+				rec(50uLL, RecordKind::eInstant, 0uLL, 0uLL, 3u),
+			};
+			writer.writeBlock(0u, records);
+			writer.finish(60uLL, 0uLL);
+		}
+		const auto read = TraceReader::open(file.path);
+		ASSERT_TRUE(read.has_value());
+		ASSERT_EQ(read->suspends().size(), 1uz);
+		EXPECT_EQ(read->suspends()[0].beginNs, 30uLL);
+		EXPECT_EQ(read->suspends()[0].endNs, 40uLL);
+	}
+
 	TEST(TraceFile, BeginAndEndCloseLostResume) {
 		const TempFile file { "lostresume" };
 		const auto& site = registerSite("Test.Skew");
