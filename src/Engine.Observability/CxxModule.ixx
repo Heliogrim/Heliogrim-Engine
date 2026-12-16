@@ -8,6 +8,7 @@ export import :Codes;
 export import :Counter;
 export import :Frame;
 export import :Label;
+export import :MemoryCounters;
 export import :Record;
 export import :Site;
 export import :Span;

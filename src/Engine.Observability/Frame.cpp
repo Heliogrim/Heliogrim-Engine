@@ -8,6 +8,7 @@ import Engine.Scheduler;
 import :Capture;
 import :Counter;
 import :Frame;
+import :MemoryCounters;
 import :Record;
 
 namespace {
@@ -19,6 +20,7 @@ void hg::engine::obs::markFrame(const u64 frameIndex_) noexcept {
 		return;
 	}
 
+	publishMemoryCounters();
 	sampleGate(frameIndex_);
 	traceEmit(RecordKind::eFrame, frameIndex_, 0uLL);
 	for (const auto* metric = firstMetric(); metric != nullptr; metric = metric->next.load(std::memory_order_acquire)) {
