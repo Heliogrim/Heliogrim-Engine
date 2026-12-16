@@ -30,11 +30,6 @@ ResourceHandle hg::engine::render::graph::importSceneLights(ref<BlockBuilder> bu
 	return lights;
 }
 
-ResourceHandle hg::engine::render::graph::importSceneLightInfo(ref<BlockBuilder> builder_) {
-	// a uniform read: bind() declares it as eSampled
-	return importFixed(builder_, "sceneLightInfo", sizeof(graphics::GlslSceneLightInfo), Access::eSampled);
-}
-
 ForwardMaterialBlock::ForwardMaterialBlock(
 	EffectRef effect_,
 	const nmpt<const SceneInputs> inputs_,
@@ -62,7 +57,6 @@ void ForwardMaterialBlock::declare(ref<BlockBuilder> builder_) const {
 	const auto shadow = declareShadowMap(builder_);
 	const auto instances = importSceneInstances(builder_, _inputs);
 	const auto lights = importSceneLights(builder_, _inputs);
-	const auto lightInfo = importSceneLightInfo(builder_);
 
 	auto pass = builder_.pass(
 		"forwardMaterial",
@@ -83,8 +77,8 @@ void ForwardMaterialBlock::declare(ref<BlockBuilder> builder_) const {
 	pass.bind("shadow-dir", shadow);
 	pass.bind("model", instances);
 	pass.bind("lights", lights);
-	pass.bind("light-info", lightInfo);
 	pass.provides("shadows");
+	pass.provides("light-info");
 	pass.provides("view");
 	for (const auto id : {
 		     "brdf-lut-sampler"sv, "brdf-pref-sampler"sv, "brdf-irrad-sampler"sv, "shadow-dir-sampler"sv,

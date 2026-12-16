@@ -229,14 +229,13 @@ void SceneViewSource::fill(
 	try {
 		frame.inputs.instanceUploads = pool->staticInstancePool.takeUploads();
 		frame.inputs.lightUploads = pool->lightSourcePool.takeUploads();
+		// from the same locked snapshot as the light bytes
+		// the pool holds more slots than the bound light range: a count past it would read out of bounds
+		frame.inputs.lightInfo.lightCount = std::min(frame.inputs.lightUploads.liveCount, sceneLightCapacity);
 		const auto& instances = frame.inputs.instanceUploads;
 		const auto& lights = frame.inputs.lightUploads;
 		frame.imports.emplace("sceneInstances", buffer(instances.target, instances.targetSize, instances.generation));
 		frame.imports.emplace("sceneLights", buffer(lights.target, lights.targetSize, lights.generation));
-		frame.imports.emplace(
-			"sceneLightInfo",
-			buffer(pool->sceneLightInfoBuffer.buffer, pool->sceneLightInfoBuffer.size, pool->sceneLightInfoBuffer.generation())
-		);
 
 		/* The sun's cascades, as the shadow pass computes them. */
 		if (sun != nullptr) {

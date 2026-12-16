@@ -30,14 +30,6 @@ void SpotLightModel::create(const ptr<render::RenderSceneSystem> system_) {
 
 	/**/
 
-	auto& sceneLightInfo = srp->sceneLightInfo;
-	if (sceneLightInfo.lightCount <= _sceneLightIndex) {
-		sceneLightInfo.lightCount = _sceneLightIndex + 1uL;
-		srp->sceneLightInfoBuffer.write<GlslSceneLightInfo>(&sceneLightInfo, 1uL);
-	}
-
-	/**/
-
 	const GlslLight storeLight {
 		// origin->_luminance,
 		// _owner->getUniverseTransform().location().into(),

@@ -548,6 +548,58 @@ namespace hg::test::gpu {
 	}
 
 
+	TEST_F(TwoSlotScene, HeldFrameKeepsItsLightCount) {
+		const auto reader = ShaderReader { readShader };
+		auto scene = MaterialScene { device(), reader, math::fvec3 { 0.F, 0.F, 1.F } };
+		ASSERT_TRUE(scene.registry.add(make_uptr<SceneReadbackBlock>(false, sceneSide, sceneSide, bytes)).has_value());
+		features = scene.features;
+		features.push_back(feature("sceneReadback"));
+		for (auto slot = 0uz; slot < 2uz; ++slot) {
+			imports[slot] = scene.imports;
+			imports[slot].emplace(
+				"sceneReadback",
+				ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { outs[slot]->buffer.buffer }, .size = bytes }, 1uLL }
+			);
+		}
+
+		auto renderer = GraphRenderer { makeSceneShape(), scene.registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+		const auto record = [&](const u64 frame_, const u32 slot_, ref<const FrameSync> sync_ = noSync) {
+			return pump(renderer, frame_, imports[slot_], Settings {}, sync_, slot_);
+		};
+
+		// one light: the lit reference, slot 1 holds it after the warm frames
+		scene.inputs.lightInfo.lightCount = 1uL;
+		ASSERT_TRUE(record(0uLL, 0uL));
+		ASSERT_TRUE(record(1uLL, 1uL));
+		device()->vkDevice().waitIdle();
+		const auto lit = centreOf(*outs[1]);
+		std::ranges::fill(outs[0]->words(), 0uL);
+
+		auto hold = HostGate { device(), validation() };
+		const auto gated = FrameSync { .waits = { hold.semaphore }, .waitStages = {}, .signals = {} };
+		ASSERT_TRUE(record(2uLL, 0uL, gated));
+		scene.inputs.lightInfo.lightCount = 0uL;
+		ASSERT_TRUE(record(3uLL, 1uL));
+
+		hold.release();
+		device()->vkDevice().waitIdle();
+
+		// the held frame keeps its one light; the later frame records none
+		const auto held = centreOf(*outs[0]);
+		const auto later = centreOf(*outs[1]);
+		for (auto channel = 0uz; channel < 3uz; ++channel) {
+			EXPECT_NEAR(held[channel], lit[channel], 1e-2F) << "channel " << channel;
+		}
+
+		EXPECT_GT(centreDelta(later, lit), 1e-2F);
+
+		auto joined = String {};
+		for (const auto& m : validation().messages()) { joined.append(m).append(" | "); }
+
+		EXPECT_TRUE(validation().messages().empty()) << joined;
+	}
+
+
 	TEST_F(SceneGpu, MaterialPipelineArrivesInBackground) {
 		const ShaderReader reader { readShader };
 		MaterialScene scene { device(), reader, math::fvec3 { 0.F, 0.F, 1.F } };

@@ -34,6 +34,8 @@ namespace hg::engine::render::graph {
 		graphics::SparseInstancePooled<graphics::GlslLight>::InstanceUploads lightUploads {};
 		/** The sun's cascades for this frame; zero without a sun. Bodies copy them into the slot's upload arena at record time. */
 		graphics::GlslDirectionalShadow sunShadow {};
+		/** The scene's light count for this frame. Bodies copy it into the slot's upload arena at record time. */
+		graphics::GlslSceneLightInfo lightInfo {};
 	};
 
 	/** The persistent target-relative scene images every scene block shares. */
