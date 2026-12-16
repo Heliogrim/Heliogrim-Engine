@@ -8,10 +8,14 @@ import Engine.Common;
 import :Tag;
 
 export namespace hg::engine::memory {
+	/**
+	 * usedBytes, lastCycleUsedBytes and inPageWasteBytes are per render cycle (reset in `PagePool::endCycle`).
+	 * upstreamAllocs, upstreamFrees and arenaResets are lifetime totals; the rest are current values.
+	 */
 	struct TagStats {
 		std::atomic<u64> heldBytes;
 		std::atomic<u64> usedBytes;
-		std::atomic<u64> peakUsedBytes;
+		std::atomic<u64> lastCycleUsedBytes;
 		std::atomic<u64> pages;
 		std::atomic<u64> upstreamAllocs;
 		std::atomic<u64> upstreamFrees;
@@ -23,7 +27,7 @@ export namespace hg::engine::memory {
 	struct TagSnapshot {
 		u64 heldBytes;
 		u64 usedBytes;
-		u64 peakUsedBytes;
+		u64 lastCycleUsedBytes;
 		u64 pages;
 		u64 upstreamAllocs;
 		u64 upstreamFrees;

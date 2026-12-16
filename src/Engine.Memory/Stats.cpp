@@ -24,7 +24,7 @@ TagSnapshot engine::memory::snapshot(const Tag tag_) noexcept {
 	return TagSnapshot {
 		s.heldBytes.load(relaxed),
 		s.usedBytes.load(relaxed),
-		s.peakUsedBytes.load(relaxed),
+		s.lastCycleUsedBytes.load(relaxed),
 		s.pages.load(relaxed),
 		s.upstreamAllocs.load(relaxed),
 		s.upstreamFrees.load(relaxed),

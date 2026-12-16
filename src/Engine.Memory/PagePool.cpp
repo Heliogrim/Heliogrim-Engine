@@ -130,8 +130,9 @@ void PagePool::endCycle() noexcept {
 
 		auto& s = stats(_tag);
 		s.retainedBytes.store(_freePages * pageSize, std::memory_order_relaxed);
-		s.peakUsedBytes.store(s.usedBytes.load(std::memory_order_relaxed), std::memory_order_relaxed);
+		s.lastCycleUsedBytes.store(s.usedBytes.load(std::memory_order_relaxed), std::memory_order_relaxed);
 		s.usedBytes.store(0uLL, std::memory_order_relaxed);
+		s.inPageWasteBytes.store(0uLL, std::memory_order_relaxed);
 	}
 
 	while (dead != nullptr) {
