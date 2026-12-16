@@ -9,5 +9,6 @@ make_library_project(
 		${PROJECT_NAME}::Engine.Common
 		${PROJECT_NAME}::Engine.Diagnostics
 		${PROJECT_NAME}::Engine.Logging
+		${PROJECT_NAME}::Engine.Memory
 		${PROJECT_NAME}::Engine.Scheduler
 )

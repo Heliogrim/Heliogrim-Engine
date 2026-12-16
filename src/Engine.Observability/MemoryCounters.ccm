@@ -1,0 +1,11 @@
+module;
+export module Engine.Observability:MemoryCounters;
+
+export namespace hg::engine::obs {
+	/**
+	 * Sets the `mem.<tag>.<field>` gauges from `memory::snapshot` for every tag except `eUntagged`.
+	 * Called by `markFrame` only while a capture runs, so the gauges are stale outside captures.
+	 * Fields are read independently and need not agree within a frame (usedBytes may briefly exceed heldBytes).
+	 */
+	void publishMemoryCounters() noexcept;
+}
