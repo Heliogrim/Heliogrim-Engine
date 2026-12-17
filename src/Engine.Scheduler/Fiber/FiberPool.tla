@@ -24,14 +24,17 @@
 (* and nothing destroys them at shutdown (as before this pool). Only the   *)
 (* idle fibers must all be destroyed.                                      *)
 (*                                                                         *)
+(* An idle worker (no task popped) trims its local list to Reserve.      *)
+(*                                                                         *)
 (* Mutations checked (scratch copies): Drain removed (Local destructor     *)
 (* does not spill) fails AllDestroyed; spill keeping every fiber fails     *)
 (* GlobalBounded; refill copying instead of moving fails Partition; Tidy   *)
-(* not awaiting the workers fails AllDestroyed.                           *)
+(* not awaiting the workers fails AllDestroyed; an idle trim that keeps  *)
+(* the spilled fibers local fails Partition.                             *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Workers, Rounds, LocalCap, Batch, GlobalCap
+CONSTANTS Workers, Rounds, LocalCap, Batch, GlobalCap, Reserve
 
 (* --algorithm FiberPool
 
@@ -122,6 +125,16 @@ begin
         local[self] := local[self] \cup held[self];
         held[self] := {};
       or
+        \* Local::idle before waitForWork: spill all but Reserve fibers (which ones is free here).
+        await Cardinality(local[self]) > Reserve;
+        with hot \in Subsets(local[self], Reserve) do
+          spill(local[self] \ hot);
+          local[self] := hot;
+        end with;
+  DestroyIdle:
+        destroyed := destroyed \cup doomed[self];
+        doomed[self] := {};
+      or
         \* `_interrupt` set: Worker::handle leaves its loop, parked tasks or not.
         goto Drain;
       end either;
@@ -145,7 +158,7 @@ begin
 end process;
 
 end algorithm; *)
-\* BEGIN TRANSLATION (chksum(pcal) = "da04ac3f" /\ chksum(tla) = "50da663")
+\* BEGIN TRANSLATION (chksum(pcal) = "a866c4dc" /\ chksum(tla) = "f84d109a")
 VARIABLES local, doomed, held, global, inUse, destroyed, created, pc
 
 (* define statement *)
@@ -193,7 +206,7 @@ Loop(self) == /\ pc[self] = "Loop"
                                /\ IF local[self] = {}
                                      THEN /\ pc' = [pc EXCEPT ![self] = "Refill"]
                                      ELSE /\ pc' = [pc EXCEPT ![self] = "Pop"]
-                               /\ UNCHANGED <<held, inUse>>
+                               /\ UNCHANGED <<local, doomed, held, global, inUse>>
                             \/ /\ inUse # {}
                                /\ \E f \in inUse:
                                     /\ inUse' = inUse \ {f}
@@ -201,12 +214,20 @@ Loop(self) == /\ pc[self] = "Loop"
                                /\ IF Cardinality(local[self]) = LocalCap
                                      THEN /\ pc' = [pc EXCEPT ![self] = "Spill"]
                                      ELSE /\ pc' = [pc EXCEPT ![self] = "Push"]
-                               /\ r' = r
-                            \/ /\ pc' = [pc EXCEPT ![self] = "Drain"]
+                               /\ UNCHANGED <<local, doomed, global, r>>
+                            \/ /\ Cardinality(local[self]) > Reserve
+                               /\ \E hot \in Subsets(local[self], Reserve):
+                                    /\ \E keep \in Subsets((local[self] \ hot), Min(Cardinality((local[self] \ hot)), GlobalCap - Cardinality(global))):
+                                         /\ global' = (global \cup keep)
+                                         /\ doomed' = [doomed EXCEPT ![self] = (local[self] \ hot) \ keep]
+                                    /\ local' = [local EXCEPT ![self] = hot]
+                               /\ pc' = [pc EXCEPT ![self] = "DestroyIdle"]
                                /\ UNCHANGED <<held, inUse, r>>
+                            \/ /\ pc' = [pc EXCEPT ![self] = "Drain"]
+                               /\ UNCHANGED <<local, doomed, held, global, inUse, r>>
                     ELSE /\ pc' = [pc EXCEPT ![self] = "Drain"]
-                         /\ UNCHANGED << held, inUse, r >>
-              /\ UNCHANGED << local, doomed, global, destroyed, created >>
+                         /\ UNCHANGED << local, doomed, held, global, inUse, r >>
+              /\ UNCHANGED << destroyed, created >>
 
 Refill(self) == /\ pc[self] = "Refill"
                 /\ \E take \in Subsets(global, Min(Batch, Cardinality(global))):
@@ -248,6 +269,12 @@ Push(self) == /\ pc[self] = "Push"
               /\ pc' = [pc EXCEPT ![self] = "Loop"]
               /\ UNCHANGED << doomed, global, inUse, destroyed, created, r >>
 
+DestroyIdle(self) == /\ pc[self] = "DestroyIdle"
+                     /\ destroyed' = (destroyed \cup doomed[self])
+                     /\ doomed' = [doomed EXCEPT ![self] = {}]
+                     /\ pc' = [pc EXCEPT ![self] = "Loop"]
+                     /\ UNCHANGED << local, held, global, inUse, created, r >>
+
 Drain(self) == /\ pc[self] = "Drain"
                /\ \E keep \in Subsets((local[self]), Min(Cardinality((local[self])), GlobalCap - Cardinality(global))):
                     /\ global' = (global \cup keep)
@@ -263,7 +290,8 @@ DestroyDrained(self) == /\ pc[self] = "DestroyDrained"
                         /\ UNCHANGED << local, held, global, inUse, created, r >>
 
 Worker(self) == Loop(self) \/ Refill(self) \/ Pop(self) \/ Spill(self)
-                   \/ DestroySpilled(self) \/ Push(self) \/ Drain(self)
+                   \/ DestroySpilled(self) \/ Push(self)
+                   \/ DestroyIdle(self) \/ Drain(self)
                    \/ DestroyDrained(self)
 
 Tidy == /\ pc[0] = "Tidy"
