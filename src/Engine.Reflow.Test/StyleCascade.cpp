@@ -62,7 +62,12 @@ namespace ReflowModule {
 
 			theming::Theme theme {};
 			const auto name = matching ? "[Paint]"sv : "other"sv;
-			theme.addPaintStyle(name, PaintStyleAttributes { engine::color { 0.F, 1.F, 0.F, 1.F }, math::fvec4 { 2.F, 3.F, 4.F, 5.F } });
+			theme.addPaintStyle(
+				name,
+				PaintStyleAttributes {
+					engine::color { 0.F, 1.F, 0.F, 1.F }, math::fvec4 { 2.F, 3.F, 4.F, 5.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F
+				}
+			);
 			theme.addBoxLayout(name, legacyBox(10.F));
 			const auto provider = mountThemed(paint, ::hg::move(theme));
 
@@ -155,12 +160,42 @@ namespace ReflowModule {
 		}
 	}
 
+	TEST(StyleCascade, ComponentBorderReachesPlainPaint) {
+		auto paint = make_sptr<uikit::Paint>();
+
+		auto theme = theming::Theme {};
+		auto component = theming::ComponentStyle {};
+		component.paint.with<attr::PaintStyle::borderColor>(blue());
+		component.paint.with<attr::PaintStyle::borderWidth>(1.F);
+		theme.addComponentStyle("[Paint]"sv, ::hg::move(component));
+		const auto provider = mountThemed(paint, ::hg::move(theme));
+		provider->cascadeContextChange(false);
+
+		EXPECT_EQ(paint->getStyleAttributes().valueOf<attr::PaintStyle::borderColor>(), blue());
+		EXPECT_EQ(paint->getStyleAttributes().valueOf<attr::PaintStyle::borderWidth>(), 1.F);
+	}
+
+	TEST(StyleCascade, LegacyBorderSlotsIgnored) {
+		auto paint = make_sptr<uikit::Paint>();
+
+		auto theme = theming::Theme {};
+		theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes { green(), math::fvec4 { 2.F }, red(), 3.F });
+		const auto provider = mountThemed(paint, ::hg::move(theme));
+
+		EXPECT_EQ(paint->getStyleAttributes().valueOf<attr::PaintStyle::tint>(), green());
+		EXPECT_EQ(paint->getStyleAttributes().valueOf<attr::PaintStyle::borderWidth>(), 0.F);
+		EXPECT_EQ(paint->getStyleAttributes().valueOf<attr::PaintStyle::borderColor>(), (engine::color { 0.F, 0.F, 0.F, 0.F }));
+	}
+
 	TEST(StyleCascade, LegacyThemeStillOverridesStoredValue) {
 		auto paint = make_sptr<uikit::Paint>();
 		paint->getStyleAttributes() = storedPaint();
 
 		theming::Theme theme {};
-		theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes { green(), math::fvec4 { 2.F, 2.F, 2.F, 2.F } });
+		theme.addPaintStyle(
+			"[Paint]"sv,
+			PaintStyleAttributes { green(), math::fvec4 { 2.F, 2.F, 2.F, 2.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
+		);
 		const auto provider = mountThemed(paint, ::hg::move(theme));
 
 		EXPECT_EQ(paint->getStyleAttributes().valueOf<attr::PaintStyle::tint>(), green());
@@ -172,9 +207,15 @@ namespace ReflowModule {
 		paint->getStyleAttributes() = storedPaint();
 
 		theming::Theme outer {};
-		outer.addPaintStyle("[Paint]"sv, PaintStyleAttributes { green(), math::fvec4 { 2.F, 2.F, 2.F, 2.F } });
+		outer.addPaintStyle(
+			"[Paint]"sv,
+			PaintStyleAttributes { green(), math::fvec4 { 2.F, 2.F, 2.F, 2.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
+		);
 		theming::Theme inner {};
-		inner.addPaintStyle("other"sv, PaintStyleAttributes { blue(), math::fvec4 { 3.F, 3.F, 3.F, 3.F } });
+		inner.addPaintStyle(
+			"other"sv,
+			PaintStyleAttributes { blue(), math::fvec4 { 3.F, 3.F, 3.F, 3.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
+		);
 		const auto provider = mountNested(paint, ::hg::move(outer), ::hg::move(inner));
 
 		EXPECT_EQ(paint->getStyleAttributes().valueOf<attr::PaintStyle::tint>(), green());
@@ -186,9 +227,15 @@ namespace ReflowModule {
 		paint->getStyleAttributes() = storedPaint();
 
 		theming::Theme outer {};
-		outer.addPaintStyle("[Paint]"sv, PaintStyleAttributes { green(), math::fvec4 { 2.F, 2.F, 2.F, 2.F } });
+		outer.addPaintStyle(
+			"[Paint]"sv,
+			PaintStyleAttributes { green(), math::fvec4 { 2.F, 2.F, 2.F, 2.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
+		);
 		theming::Theme inner {};
-		inner.addPaintStyle("[Paint]"sv, PaintStyleAttributes { blue(), math::fvec4 { 3.F, 3.F, 3.F, 3.F } });
+		inner.addPaintStyle(
+			"[Paint]"sv,
+			PaintStyleAttributes { blue(), math::fvec4 { 3.F, 3.F, 3.F, 3.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
+		);
 		const auto provider = mountNested(paint, ::hg::move(outer), ::hg::move(inner));
 
 		EXPECT_EQ(paint->getStyleAttributes().valueOf<attr::PaintStyle::tint>(), blue());
@@ -197,7 +244,10 @@ namespace ReflowModule {
 
 	TEST(StyleCascade, NoMatchKeepsStoredValue) {
 		theming::Theme theme {};
-		theme.addPaintStyle("other"sv, PaintStyleAttributes { green(), math::fvec4 { 2.F, 2.F, 2.F, 2.F } });
+		theme.addPaintStyle(
+			"other"sv,
+			PaintStyleAttributes { green(), math::fvec4 { 2.F, 2.F, 2.F, 2.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
+		);
 		theme.addComponentStyle("other"sv, withLayers({ hoverTint(InteractiveStateFlagBits::eHover, green()) }));
 
 		auto style = storedPaint();
@@ -269,7 +319,10 @@ namespace ReflowModule {
 
 	TEST(StyleCascade, InstanceOverrideWins) {
 		theming::Theme theme {};
-		theme.addPaintStyle("[Btn]"sv, PaintStyleAttributes { gray(), math::fvec4 { 2.F, 2.F, 2.F, 2.F } });
+		theme.addPaintStyle(
+			"[Btn]"sv,
+			PaintStyleAttributes { gray(), math::fvec4 { 2.F, 2.F, 2.F, 2.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
+		);
 		theme.addComponentStyle("[Btn]"sv, withLayers({ hoverTint(InteractiveStateFlagBits::eDisable, green()) }));
 
 		theming::StyleRule<PaintStyleAttributes> instance {};
@@ -312,7 +365,10 @@ namespace ReflowModule {
 
 	TEST_F(StyleCascadeTree, UnchangedResolveMarksNothing) {
 		theming::Theme theme {};
-		theme.addPaintStyle("[Btn]"sv, PaintStyleAttributes { green(), math::fvec4 { 2.F, 2.F, 2.F, 2.F } });
+		theme.addPaintStyle(
+			"[Btn]"sv,
+			PaintStyleAttributes { green(), math::fvec4 { 2.F, 2.F, 2.F, 2.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
+		);
 		theme.addComponentStyle("[Btn]"sv, withLayers({ hoverTint(InteractiveStateFlagBits::eHover, blue()) }));
 
 		const auto probe = make_sptr<ProbePaint>();
@@ -406,7 +462,7 @@ namespace ReflowModule {
 		}
 
 		PaintStyleAttributes storedPaint() {
-			return PaintStyleAttributes { red(), math::fvec4 { 1.F, 1.F, 1.F, 1.F } };
+			return PaintStyleAttributes { red(), math::fvec4 { 1.F, 1.F, 1.F, 1.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F };
 		}
 
 		theming::StateLayer hoverTint(const InteractiveStateFlagBits bit_, ref<const engine::color> tint_) {
