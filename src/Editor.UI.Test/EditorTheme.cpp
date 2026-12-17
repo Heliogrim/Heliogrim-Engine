@@ -56,6 +56,30 @@ namespace hg::test {
 		}
 	}
 
+	TEST(EditorTheme, RowHeightsAreFixed) {
+		const auto heightOf = [](const StringView component_) {
+			auto surface = make_sptr<uikit::Surface>();
+			surface->component = String { component_ };
+			Vector<theming::Theme> themes {};
+			themes.emplace_back(editor::ui::makeEditorTheme({}));
+			auto provider = make_sptr<uikit::ThemeProvider>();
+			provider->setChild(surface);
+			provider->setProviderThemes(::hg::move(themes));
+			provider->cascadeContextChange(false);
+			const auto& box = surface->getLayoutAttributes();
+			return std::pair { box.valueOf<attr::BoxLayout::minHeight>(), box.valueOf<attr::BoxLayout::maxHeight>() };
+		};
+
+		const auto tree = heightOf("tree-row"sv);
+		EXPECT_EQ(tree.first.type, ReflowUnitType::eAbsolute);
+		EXPECT_FLOAT_EQ(tree.first.value, 28.F);
+		EXPECT_FLOAT_EQ(tree.second.value, 28.F);
+		const auto menu = heightOf("menu-item"sv);
+		EXPECT_EQ(menu.first.type, ReflowUnitType::eAbsolute);
+		EXPECT_FLOAT_EQ(menu.first.value, 26.F);
+		EXPECT_FLOAT_EQ(menu.second.value, 26.F);
+	}
+
 	TEST(EditorTheme, TokensMatchBrandPalette) {
 		const auto& t = editor::ui::editorTokens;
 		EXPECT_EQ(t.coal.n0, (engine::color { 6.F, 6.F, 7.F, 255.F }));

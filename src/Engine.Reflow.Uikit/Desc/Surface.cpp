@@ -41,6 +41,7 @@ void Surface::restyle() {
 	auto states = styleStates();
 	if (stateHost) {
 		states = states | stateHost->styleStates();
+
 	} else if (inheritStates) {
 		if (const auto host = parent()) {
 			states = states | host->styleStates();
@@ -58,6 +59,16 @@ void Surface::restyle() {
 			instance,
 			next
 		);
+
+		// Box rules are state-free: a state must never resize a row. Only the slots the rule sets are written.
+		theming::resolveStyle<BoxLayoutAttributes>(
+			getEffectiveProvisioner()->getContext(),
+			classes,
+			StyleStates {},
+			theming::StyleRule<BoxLayoutAttributes> {},
+			getLayoutAttributes()
+		);
+
 	} else {
 		instance.applyTo(next);
 	}

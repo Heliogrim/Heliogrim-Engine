@@ -95,11 +95,22 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		"ghost-button"sv,
 		interactive(surface(clear, t.radius.menuItem), n.n5, n.n4, n.n5, None, t.frost.v500)
 	);
-	theme.addComponentStyle("menu-item"sv, interactive(surface(clear, t.radius.menuItem), n.n5, n.n4, n.n5, n.n5, None));
-	theme.addComponentStyle(
-		"tree-row"sv,
-		interactive(surface(clear, t.radius.menuItem), n.n4, n.n3, t.frost.v800, None, t.frost.v500, t.frost.v500)
-	);
+	{
+		auto menuItem = interactive(surface(clear, t.radius.menuItem), n.n5, n.n4, n.n5, n.n5, None);
+		menuItem.box.with<attr::BoxLayout::minHeight>(ReflowUnit { ReflowUnitType::eAbsolute, t.size.menuRow });
+		menuItem.box.with<attr::BoxLayout::maxHeight>(ReflowUnit { ReflowUnitType::eAbsolute, t.size.menuRow });
+		menuItem.box.with<attr::BoxLayout::widthGrow>(1.F);
+		theme.addComponentStyle("menu-item"sv, ::hg::move(menuItem));
+	}
+	{
+		auto treeRow = interactive(
+			surface(clear, t.radius.menuItem), n.n4, n.n3, t.frost.v800, None, t.frost.v500, t.frost.v500
+		);
+		treeRow.box.with<attr::BoxLayout::minHeight>(ReflowUnit { ReflowUnitType::eAbsolute, t.size.listRow });
+		treeRow.box.with<attr::BoxLayout::maxHeight>(ReflowUnit { ReflowUnitType::eAbsolute, t.size.listRow });
+		treeRow.box.with<attr::BoxLayout::widthGrow>(1.F);
+		theme.addComponentStyle("tree-row"sv, ::hg::move(treeRow));
+	}
 	theme.addComponentStyle(
 		"asset-tile"sv,
 		interactive(surface(n.n2, t.radius.menuItem), n.n4, n.n3, t.frost.v800, None, t.frost.v500)
