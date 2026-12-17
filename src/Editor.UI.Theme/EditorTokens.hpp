@@ -1,0 +1,103 @@
+#pragma once
+
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Common;
+import Engine.Graphics;
+#endif
+
+namespace hg::editor::ui {
+	[[nodiscard]] constexpr engine::color hex(const u32 rgb_, const f32 alpha_ = 1.F) noexcept {
+		return engine::color {
+			static_cast<f32>((rgb_ >> 16uL) & 0xFFuL),
+			static_cast<f32>((rgb_ >> 8uL) & 0xFFuL),
+			static_cast<f32>(rgb_ & 0xFFuL),
+			alpha_ * 255.F
+		};
+	}
+
+	[[nodiscard]] constexpr engine::color withAlpha(const engine::color color_, const f32 alpha_) noexcept {
+		return engine::color { color_.x, color_.y, color_.z, alpha_ * 255.F };
+	}
+
+	struct CoalRamp {
+		engine::color n0, n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11, n12;
+	};
+
+	struct AccentRamp {
+		engine::color v900, v800, v700, v600, v500, v400, v300, v200;
+	};
+
+	struct SemanticColors {
+		engine::color success, warning, danger, info;
+	};
+
+	struct AxisColors {
+		engine::color x, y, z;
+	};
+
+	struct RadiusTokens {
+		f32 checkbox = 4.F;
+		f32 tooltip = 5.F;
+		f32 field = 6.F;
+		f32 menuItem = 6.F;
+		f32 segment = 7.F;
+		f32 tabBand = 8.F;
+		f32 popup = 10.F;
+		f32 island = 10.F;
+		f32 chip = 11.F;
+		f32 modal = 12.F;
+	};
+
+	struct TypeTokens {
+		f32 caps = 10.5F;
+		f32 small = 11.5F;
+		f32 secondary = 12.F;
+		f32 base = 13.F;
+		f32 title = 15.F;
+	};
+
+	struct SizeTokens {
+		f32 border = 1.F;
+		f32 rowGap = 4.F;
+		f32 islandGap = 8.F;
+		f32 menuRow = 26.F;
+		f32 footer = 26.F;
+		f32 control = 28.F;
+		f32 listRow = 28.F;
+		f32 islandHeader = 34.F;
+		f32 tabBand = 36.F;
+		f32 header = 38.F;
+		f32 toastWidth = 340.F;
+	};
+
+	struct EditorTokens {
+		CoalRamp coal;
+		AccentRamp ember;
+		AccentRamp frost;
+		SemanticColors semantic;
+		AxisColors axis;
+		RadiusTokens radius;
+		TypeTokens type;
+		SizeTokens size;
+	};
+
+	inline constexpr EditorTokens editorTokens {
+		.coal = {
+			hex(0x060607), hex(0x0b0b0d), hex(0x111113), hex(0x151518), hex(0x1b1b1f), hex(0x232328), hex(0x2e2e34),
+			hex(0x3d3d44), hex(0x55555d), hex(0x75757e), hex(0x9a9aa2), hex(0xc4c4ca), hex(0xececee)
+		},
+		.ember = {
+			hex(0x2a0e05), hex(0x4d1907), hex(0x7a2609), hex(0xb5390d), hex(0xff6a1f), hex(0xff8a4a), hex(0xffab7a),
+			hex(0xffd3b8)
+		},
+		.frost = {
+			hex(0x06202f), hex(0x0b3550), hex(0x115079), hex(0x1f7cb5), hex(0x5cc8ff), hex(0x86d7ff), hex(0xb3e7ff),
+			hex(0xdaf3ff)
+		},
+		.semantic = { hex(0x3fbf7f), hex(0xf2c94c), hex(0xf0555a), hex(0x5cc8ff) },
+		.axis = { hex(0xf0564f), hex(0x7cc24f), hex(0x4a8ff0) },
+		.radius = {},
+		.type = {},
+		.size = {}
+	};
+}
