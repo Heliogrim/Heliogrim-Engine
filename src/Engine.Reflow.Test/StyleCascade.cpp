@@ -65,7 +65,8 @@ namespace ReflowModule {
 			theme.addPaintStyle(
 				name,
 				PaintStyleAttributes {
-					engine::color { 0.F, 1.F, 0.F, 1.F }, math::fvec4 { 2.F, 3.F, 4.F, 5.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F
+					engine::color { 0.F, 1.F, 0.F, 1.F }, math::fvec4 { 2.F, 3.F, 4.F, 5.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F,
+					engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F
 				}
 			);
 			theme.addBoxLayout(name, legacyBox(10.F));
@@ -175,11 +176,38 @@ namespace ReflowModule {
 		EXPECT_EQ(paint->getStyleAttributes().valueOf<attr::PaintStyle::borderWidth>(), 1.F);
 	}
 
+	TEST(StyleCascade, ComponentRingAndBarReachPaint) {
+		auto paint = make_sptr<uikit::Paint>();
+
+		theming::Theme theme {};
+		theming::ComponentStyle component {};
+		component.paint.with<attr::PaintStyle::ringWidth>(3.F);
+		component.paint.with<attr::PaintStyle::barWidth>(2.F);
+		theme.addComponentStyle("[Paint]"sv, ::hg::move(component));
+		const auto provider = mountThemed(paint, ::hg::move(theme));
+		provider->cascadeContextChange(false);
+
+		EXPECT_EQ(paint->getStyleAttributes().valueOf<attr::PaintStyle::ringWidth>(), 3.F);
+		EXPECT_EQ(paint->getStyleAttributes().valueOf<attr::PaintStyle::barWidth>(), 2.F);
+	}
+
 	TEST(StyleCascade, LegacyBorderSlotsIgnored) {
 		auto paint = make_sptr<uikit::Paint>();
 
 		auto theme = theming::Theme {};
-		theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes { green(), math::fvec4 { 2.F }, red(), 3.F });
+		theme.addPaintStyle(
+			"[Paint]"sv,
+			PaintStyleAttributes {
+				green(),
+				math::fvec4 { 2.F },
+				red(),
+				3.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F
+			}
+		);
 		const auto provider = mountThemed(paint, ::hg::move(theme));
 
 		EXPECT_EQ(paint->getStyleAttributes().valueOf<attr::PaintStyle::tint>(), green());
@@ -194,7 +222,16 @@ namespace ReflowModule {
 		theming::Theme theme {};
 		theme.addPaintStyle(
 			"[Paint]"sv,
-			PaintStyleAttributes { green(), math::fvec4 { 2.F, 2.F, 2.F, 2.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
+			PaintStyleAttributes {
+				green(),
+				math::fvec4 { 2.F, 2.F, 2.F, 2.F },
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F
+			}
 		);
 		const auto provider = mountThemed(paint, ::hg::move(theme));
 
@@ -209,12 +246,30 @@ namespace ReflowModule {
 		theming::Theme outer {};
 		outer.addPaintStyle(
 			"[Paint]"sv,
-			PaintStyleAttributes { green(), math::fvec4 { 2.F, 2.F, 2.F, 2.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
+			PaintStyleAttributes {
+				green(),
+				math::fvec4 { 2.F, 2.F, 2.F, 2.F },
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F
+			}
 		);
 		theming::Theme inner {};
 		inner.addPaintStyle(
 			"other"sv,
-			PaintStyleAttributes { blue(), math::fvec4 { 3.F, 3.F, 3.F, 3.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
+			PaintStyleAttributes {
+				blue(),
+				math::fvec4 { 3.F, 3.F, 3.F, 3.F },
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F
+			}
 		);
 		const auto provider = mountNested(paint, ::hg::move(outer), ::hg::move(inner));
 
@@ -229,12 +284,30 @@ namespace ReflowModule {
 		theming::Theme outer {};
 		outer.addPaintStyle(
 			"[Paint]"sv,
-			PaintStyleAttributes { green(), math::fvec4 { 2.F, 2.F, 2.F, 2.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
+			PaintStyleAttributes {
+				green(),
+				math::fvec4 { 2.F, 2.F, 2.F, 2.F },
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F
+			}
 		);
 		theming::Theme inner {};
 		inner.addPaintStyle(
 			"[Paint]"sv,
-			PaintStyleAttributes { blue(), math::fvec4 { 3.F, 3.F, 3.F, 3.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
+			PaintStyleAttributes {
+				blue(),
+				math::fvec4 { 3.F, 3.F, 3.F, 3.F },
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F
+			}
 		);
 		const auto provider = mountNested(paint, ::hg::move(outer), ::hg::move(inner));
 
@@ -246,7 +319,16 @@ namespace ReflowModule {
 		theming::Theme theme {};
 		theme.addPaintStyle(
 			"other"sv,
-			PaintStyleAttributes { green(), math::fvec4 { 2.F, 2.F, 2.F, 2.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
+			PaintStyleAttributes {
+				green(),
+				math::fvec4 { 2.F, 2.F, 2.F, 2.F },
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F
+			}
 		);
 		theme.addComponentStyle("other"sv, withLayers({ hoverTint(InteractiveStateFlagBits::eHover, green()) }));
 
@@ -321,7 +403,16 @@ namespace ReflowModule {
 		theming::Theme theme {};
 		theme.addPaintStyle(
 			"[Btn]"sv,
-			PaintStyleAttributes { gray(), math::fvec4 { 2.F, 2.F, 2.F, 2.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
+			PaintStyleAttributes {
+				gray(),
+				math::fvec4 { 2.F, 2.F, 2.F, 2.F },
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F
+			}
 		);
 		theme.addComponentStyle("[Btn]"sv, withLayers({ hoverTint(InteractiveStateFlagBits::eDisable, green()) }));
 
@@ -367,7 +458,16 @@ namespace ReflowModule {
 		theming::Theme theme {};
 		theme.addPaintStyle(
 			"[Btn]"sv,
-			PaintStyleAttributes { green(), math::fvec4 { 2.F, 2.F, 2.F, 2.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
+			PaintStyleAttributes {
+				green(),
+				math::fvec4 { 2.F, 2.F, 2.F, 2.F },
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F
+			}
 		);
 		theme.addComponentStyle("[Btn]"sv, withLayers({ hoverTint(InteractiveStateFlagBits::eHover, blue()) }));
 
@@ -462,7 +562,16 @@ namespace ReflowModule {
 		}
 
 		PaintStyleAttributes storedPaint() {
-			return PaintStyleAttributes { red(), math::fvec4 { 1.F, 1.F, 1.F, 1.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F };
+			return PaintStyleAttributes {
+				red(),
+				math::fvec4 { 1.F, 1.F, 1.F, 1.F },
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F,
+				engine::color { 0.F, 0.F, 0.F, 0.F },
+				0.F
+			};
 		}
 
 		theming::StateLayer hoverTint(const InteractiveStateFlagBits bit_, ref<const engine::color> tint_) {
