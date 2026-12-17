@@ -144,11 +144,11 @@ static Theme generate_base_theme() {
 
 	theme.addPaintStyle(
 		"[Button] > background"sv,
-		PaintStyleAttributes { styles.root.button_background, styles.root.interactive_borderRadius }
+		PaintStyleAttributes { styles.root.button_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
 	);
 	theme.addPaintStyle(
 		"[Card] > background"sv,
-		PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius }
+		PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
 	);
 
 	// shortcut: square corners for the full-bleed shell surfaces, move into the style set when the design defines it.
@@ -162,19 +162,19 @@ static Theme generate_base_theme() {
 	};
 
 	// shortcut: neutral palette, no per-severity accent; give the toast severities their own colours with the notification design.
-	shellSurface("tab-stack"sv, PaintStyleAttributes { styles.root.hierarchy_background, styles.root.structure_borderRadius });
-	shellSurface("tab"sv, PaintStyleAttributes { styles.root.button_background, styles.root.interactive_borderRadius });
-	shellSurface("edge-strip"sv, PaintStyleAttributes { styles.root.hierarchy_background, flatRadius });
-	shellSurface("dialog-scrim"sv, PaintStyleAttributes { styles.lvl3.normal.color_background, flatRadius });
-	shellSurface("dialog-card"sv, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius });
-	shellSurface("status-footer"sv, PaintStyleAttributes { styles.root.hierarchy_background, flatRadius });
-	shellSurface("notification-history"sv, PaintStyleAttributes { styles.root.menu_background, styles.root.structure_borderRadius });
-	shellSurface("panel-placeholder"sv, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius });
+	shellSurface("tab-stack"sv, PaintStyleAttributes { styles.root.hierarchy_background, styles.root.structure_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
+	shellSurface("tab"sv, PaintStyleAttributes { styles.root.button_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
+	shellSurface("edge-strip"sv, PaintStyleAttributes { styles.root.hierarchy_background, flatRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
+	shellSurface("dialog-scrim"sv, PaintStyleAttributes { styles.lvl3.normal.color_background, flatRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
+	shellSurface("dialog-card"sv, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
+	shellSurface("status-footer"sv, PaintStyleAttributes { styles.root.hierarchy_background, flatRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
+	shellSurface("notification-history"sv, PaintStyleAttributes { styles.root.menu_background, styles.root.structure_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
+	shellSurface("panel-placeholder"sv, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
 
 	// Keys are StringViews; every key must be a literal so it outlives the theme.
 	const auto toastStyle = [&](const StringView name_, const StringView icon_) {
-		shellSurface(name_, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius });
-		shellSurface(icon_, PaintStyleAttributes { styles.root.text_foreground, styles.root.interactive_borderRadius });
+		shellSurface(name_, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
+		shellSurface(icon_, PaintStyleAttributes { styles.root.text_foreground, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
 	};
 	toastStyle("toast-info"sv, "toast-info-icon"sv);
 	toastStyle("toast-success"sv, "toast-success-icon"sv);
@@ -183,35 +183,35 @@ static Theme generate_base_theme() {
 
 	theme.addPaintStyle(
 		"[Input] > background"sv,
-		PaintStyleAttributes { styles.root.input_background, styles.root.interactive_borderRadius }
+		PaintStyleAttributes { styles.root.input_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
 	);
 	theme.addPaintStyle(
 		"[PropertySectionHeader]"sv,
-		PaintStyleAttributes { styles.root.button_background, styles.root.interactive_borderRadius }
+		PaintStyleAttributes { styles.root.button_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
 	);
 	theme.addPaintStyle(
 		"[Menu] > background"sv,
-		PaintStyleAttributes { styles.root.menu_background, styles.root.structure_borderRadius }
+		PaintStyleAttributes { styles.root.menu_background, styles.root.structure_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
 	);
 	theme.addPaintStyle(
 		"[MenuSpacer] > line"sv,
-		PaintStyleAttributes { styles.root.button_foreground, 0.F }
+		PaintStyleAttributes { styles.root.button_foreground, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
 	);
 	theme.addPaintStyle(
 		"[AssetBrowser]"sv,
-		PaintStyleAttributes { styles.root.browser_background, styles.root.interactive_borderRadius }
+		PaintStyleAttributes { styles.root.browser_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
 	);
 	theme.addPaintStyle(
 		"[AssetBrowserItem]"sv,
-		PaintStyleAttributes { styles.root.browser_item_background, styles.root.interactive_borderRadius }
+		PaintStyleAttributes { styles.root.browser_item_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
 	);
 
-	theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes { styles.base.normal.color_background, 0.F });
-	theme.addPaintStyle("[Test]"sv, PaintStyleAttributes { styles.lvl2.normal.color_background, 0.F });
-	theme.addPaintStyle("[DropMarkers]"sv, PaintStyleAttributes { styles.lvl2.normal.color_background, 0.F });
+	theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes { styles.base.normal.color_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
+	theme.addPaintStyle("[Test]"sv, PaintStyleAttributes { styles.lvl2.normal.color_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
+	theme.addPaintStyle("[DropMarkers]"sv, PaintStyleAttributes { styles.lvl2.normal.color_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
 
-	theme.addPaintStyle("[SceneHierarchy]"sv, PaintStyleAttributes { styles.root.hierarchy_background, 0.F });
-	theme.addPaintStyle("[SceneHierarchyItem]"sv, PaintStyleAttributes { styles.root.hierarchy_item_background, 0.F });
+	theme.addPaintStyle("[SceneHierarchy]"sv, PaintStyleAttributes { styles.root.hierarchy_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
+	theme.addPaintStyle("[SceneHierarchyItem]"sv, PaintStyleAttributes { styles.root.hierarchy_item_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
 
 	theme.addTextStyle(
 		"[Text]"sv,
@@ -278,19 +278,19 @@ static theming::Theme generate_base_hover_theme() {
 
 	theme.addPaintStyle(
 		"[Button] > background"sv,
-		PaintStyleAttributes { styles.root.button_active_background, styles.root.interactive_borderRadius }
+		PaintStyleAttributes { styles.root.button_active_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
 	);
 	theme.addPaintStyle(
 		"[Input] > background"sv,
-		PaintStyleAttributes { styles.root.input_active_background, styles.root.interactive_borderRadius }
+		PaintStyleAttributes { styles.root.input_active_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
 	);
 	theme.addPaintStyle(
 		"[PropertySectionHeader]"sv,
-		PaintStyleAttributes { styles.root.button_active_background, styles.root.interactive_borderRadius }
+		PaintStyleAttributes { styles.root.button_active_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
 	);
 	theme.addPaintStyle(
 		"[AssetBrowserItem]"sv,
-		PaintStyleAttributes { styles.root.browser_active_item_background, styles.root.interactive_borderRadius }
+		PaintStyleAttributes { styles.root.browser_active_item_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
 	);
 
 	/**/
@@ -312,7 +312,7 @@ static theming::Theme generate_lvl1_theme() {
 
 	/**/
 
-	theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes { styles.lvl2.normal.color_background, 0.F });
+	theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes { styles.lvl2.normal.color_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
 
 	/**/
 
@@ -337,9 +337,9 @@ static Theme generate_lvl2_theme() {
 
 	/**/
 
-	theme.addPaintStyle("[TreeViewItem] > background"sv, PaintStyleAttributes { styles.lvl2.normal.color_background, 0.F });
+	theme.addPaintStyle("[TreeViewItem] > background"sv, PaintStyleAttributes { styles.lvl2.normal.color_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
 
-	theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes { styles.lvl2.normal.color_background, 0.F });
+	theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes { styles.lvl2.normal.color_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
 
 	/**/
 
@@ -361,7 +361,7 @@ static Theme generate_lvl2_selected_theme() {
 
 	/**/
 
-	theme.addPaintStyle("[TreeViewItem] > background"sv, PaintStyleAttributes { styles.lvl2.select.color_background, 0.F });
+	theme.addPaintStyle("[TreeViewItem] > background"sv, PaintStyleAttributes { styles.lvl2.select.color_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
 
 	/**/
 
@@ -372,7 +372,7 @@ static Theme generate_lvl2_focus_theme() {
 	auto theme = theming::Theme();
 	/**/
 
-	theme.addPaintStyle("[TreeViewItem] > background"sv, PaintStyleAttributes { styles.root.hierarchy_active_item_background, 0.F });
+	theme.addPaintStyle("[TreeViewItem] > background"sv, PaintStyleAttributes { styles.root.hierarchy_active_item_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
 
 	/**/
 	return theme;
@@ -390,7 +390,7 @@ static Theme generate_lvl3_theme() {
 
 	auto theme = theming::Theme {};
 
-	theme.addPaintStyle("[Card] > background"sv, PaintStyleAttributes { styles.lvl3.normal.color_background, 8.F });
+	theme.addPaintStyle("[Card] > background"sv, PaintStyleAttributes { styles.lvl3.normal.color_background, 8.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
 
 	return theme;
 }
