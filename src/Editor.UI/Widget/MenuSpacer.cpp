@@ -22,7 +22,7 @@ SharedPtr<MenuSpacer> editor::ui::makeMenuSpacer() {
 
 	auto spacer = make_sptr<MenuSpacer>();
 	spacer->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-	spacer->getLayoutAttributes().update<attr::BoxLayout::padding>(Padding { 2.F });
+	spacer->getLayoutAttributes().update<attr::BoxLayout::padding>(Padding { 4.F, 4.F });
 
 	/**/
 
