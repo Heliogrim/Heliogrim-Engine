@@ -15,6 +15,16 @@ ref<MenuBuilderSubItem> MenuBuilderSubItem::setTitle(StringView title_) & {
 	return *this;
 }
 
+ref<MenuBuilderSubItem> MenuBuilderSubItem::setShortcut(const StringView shortcut_) & {
+	_self.second.shortcut = String { shortcut_ };
+	return *this;
+}
+
+ref<MenuBuilderSubItem> MenuBuilderSubItem::setDestructive(const bool destructive_) & {
+	_self.second.destructive = destructive_;
+	return *this;
+}
+
 ref<MenuBuilderSubItem> MenuBuilderSubItem::setIcon(mref<TypedAssetGuid<engine::assets::TextureAsset>> icon_) & {
 	_self.second.icon = ::hg::move(icon_);
 	return *this;
@@ -51,6 +61,22 @@ ref<MenuBuilderItem> MenuBuilderItem::setTitle(StringView title_) & {
 	const auto iter = _builder._items.find(key);
 
 	iter->second.title = ::hg::move(title_);
+	return *this;
+}
+
+ref<MenuBuilderItem> MenuBuilderItem::setShortcut(const StringView shortcut_) & {
+	const auto key = String { _itemId };
+	const auto iter = _builder._items.find(key);
+
+	iter->second.shortcut = String { shortcut_ };
+	return *this;
+}
+
+ref<MenuBuilderItem> MenuBuilderItem::setDestructive(const bool destructive_) & {
+	const auto key = String { _itemId };
+	const auto iter = _builder._items.find(key);
+
+	iter->second.destructive = destructive_;
 	return *this;
 }
 
@@ -119,24 +145,37 @@ MenuBuilderSubItem MenuBuilder::addSubItem(StringView parentItemId_, StringView 
 
 SharedPtr<MenuItem> MenuBuilder::setupMenuItem(mref<SharedPtr<MenuItem>> item_, ref<const MenuItemData> data_) const {
 
-	auto text = make_sptr<uikit::Text>(ReflowClassList { "[MenuItem] > title"sv }, nullptr);
-	text->getLayoutAttributes().update<attr::BoxLayout::padding>(Padding { 4.F, 2.F });
+	auto text = make_sptr<uikit::Text>(
+		ReflowClassList { data_.destructive ? "[MenuItem] > title-danger"sv : "[MenuItem] > title"sv },
+		nullptr
+	);
 	text->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-
-	auto content = uikit::makeButton(uikit::TextButtonCreateOptions { .component = EditorUiComponentNames::menuItem, .text = clone(text) });
-	content->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-
-	if (data_.icon.valid()) {
-		const auto icon = make_sptr<uikit::Paint>();
-		icon->getLayoutAttributes().update<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, 16.F });
-		icon->getLayoutAttributes().update<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, 16.F });
-		icon->getLayoutAttributes().update<attr::BoxLayout::minHeight>({ ReflowUnitType::eAbsolute, 16.F });
-		icon->getLayoutAttributes().update<attr::BoxLayout::maxHeight>({ ReflowUnitType::eAbsolute, 16.F });
-	}
-
 	if (not data_.title.empty()) {
 		text->setText(data_.title);
 	}
+
+	// Icon column: a fixed 16 x 16 slot keeps titles aligned whether or not an icon exists.
+	auto slot = make_sptr<uikit::BoxLayout>();
+	slot->getLayoutAttributes().update<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, 16.F });
+	slot->getLayoutAttributes().update<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, 16.F });
+	slot->getLayoutAttributes().update<attr::BoxLayout::minHeight>({ ReflowUnitType::eAbsolute, 16.F });
+	slot->getLayoutAttributes().update<attr::BoxLayout::maxHeight>({ ReflowUnitType::eAbsolute, 16.F });
+
+	auto row = make_sptr<uikit::HorizontalLayout>();
+	row->set<attr::BoxLayout::padding>(Padding { 10.F, 0.F });
+	row->set<attr::FlexLayout::colGap>(8.F);
+	row->set<attr::BoxLayout::widthGrow>(1.F);
+	row->addChild(::hg::move(slot));
+	row->addChild(::hg::move(text));
+
+	if (not data_.shortcut.empty()) {
+		auto shortcut = make_sptr<uikit::Text>(ReflowClassList { "[MenuItem] > shortcut"sv }, nullptr);
+		shortcut->setText(data_.shortcut);
+		row->addChild(::hg::move(shortcut));
+	}
+
+	auto content = uikit::makeButton(uikit::ButtonCreateOptions { .component = EditorUiComponentNames::menuItem, .children = ::hg::move(row) });
+	content->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 
 	if (data_.action != nullptr) {
 		item_->onClick(

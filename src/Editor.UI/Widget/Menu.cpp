@@ -59,11 +59,13 @@ SharedPtr<editor::ui::Menu> editor::ui::makeMenu() {
 
 	auto stack = make_sptr<uikit::Stack>();
 
-	auto paint = make_sptr<uikit::Paint>(ReflowClassList { "[Menu] > background"sv }, nullptr);
-	stack->addChild(::hg::move(paint));
+	auto background = make_sptr<uikit::Surface>();
+	background->component = "[Menu] > background";
+	stack->addChild(::hg::move(background));
 
 	auto layout = make_sptr<uikit::VerticalLayout>();
 	layout->set<attr::BoxLayout::padding>(Padding { 4.F });
+	layout->set<attr::BoxLayout::widthGrow>(1.F);
 	stack->addChild(clone(layout));
 
 	auto menu = make_sptr<Menu>(clone(stack), hg::move(layout));

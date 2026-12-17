@@ -16,9 +16,11 @@ namespace hg::editor::ui {
 	struct MenuItemData {
 		bool beforeSpacer : 1;
 		bool afterSpacer : 1;
+		bool destructive : 1;
 		u16 precedence;
 
 		String title;
+		String shortcut;
 		TypedAssetGuid<engine::assets::TextureAsset> icon;
 
 		/**
@@ -50,6 +52,10 @@ namespace hg::editor::ui {
 	public:
 		ref<MenuBuilderSubItem> setTitle(StringView title_) &;
 
+		ref<MenuBuilderSubItem> setShortcut(const StringView shortcut_) &;
+
+		ref<MenuBuilderSubItem> setDestructive(const bool destructive_) &;
+
 		ref<MenuBuilderSubItem> setIcon(mref<TypedAssetGuid<engine::assets::TextureAsset>> icon_) &;
 
 		/**
@@ -79,6 +85,10 @@ namespace hg::editor::ui {
 		ref<MenuBuilderItem> setPrecedence(u16 precedence_) &;
 
 		ref<MenuBuilderItem> setTitle(StringView title_) &;
+
+		ref<MenuBuilderItem> setShortcut(const StringView shortcut_) &;
+
+		ref<MenuBuilderItem> setDestructive(const bool destructive_) &;
 
 		ref<MenuBuilderItem> setIcon(mref<TypedAssetGuid<engine::assets::TextureAsset>> icon_) &;
 
