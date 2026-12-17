@@ -28,7 +28,7 @@ namespace hg::editor::ui {
 	};
 
 	struct SemanticColors {
-		engine::color success, warning, danger, info;
+		engine::color success, warning, danger, info, dangerText;
 	};
 
 	struct AxisColors {
@@ -94,7 +94,7 @@ namespace hg::editor::ui {
 			hex(0x06202f), hex(0x0b3550), hex(0x115079), hex(0x1f7cb5), hex(0x5cc8ff), hex(0x86d7ff), hex(0xb3e7ff),
 			hex(0xdaf3ff)
 		},
-		.semantic = { hex(0x3fbf7f), hex(0xf2c94c), hex(0xf0555a), hex(0x5cc8ff) },
+		.semantic = { hex(0x3fbf7f), hex(0xf2c94c), hex(0xf0555a), hex(0x5cc8ff), hex(0xf7a3a6) },
 		.axis = { hex(0xf0564f), hex(0x7cc24f), hex(0x4a8ff0) },
 		.radius = {},
 		.type = {},
