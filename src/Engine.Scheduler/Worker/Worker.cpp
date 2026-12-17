@@ -110,7 +110,8 @@ void Worker::handle(void* args_) {
 	/**
 	 * Resolve required objects
 	 */
-	fiber::FiberPool& pool { *worker->_fiberPool };
+	// owner-only free list; drains into the shared pool when this frame ends
+	fiber::FiberPool::Local fibers { *worker->_fiberPool };
 	fiber::FiberLaunchPad launcher { nullptr };
 	non_owning_rptr<const task::TaskDelegate> task = nullptr;
 	Lane lane = Lane::eFrame;
@@ -137,7 +138,7 @@ void Worker::handle(void* args_) {
 			 * Check for new task
 			 */
 			if (launcher.self == nullptr) {
-				launcher.self = pool.acquire();
+				launcher.self = fibers.acquire();
 				launcher.self->task = task;
 				launcher.self->boost = nullptr;
 				launcher.self->schedule = schedule;
@@ -198,7 +199,7 @@ void Worker::handle(void* args_) {
 				 */
 				launcher.self->cancellation.reset();
 				launcher.self->boost = nullptr;
-				pool.release(std::move(launcher.self));
+				fibers.release(std::move(launcher.self));
 			}
 
 		} else {

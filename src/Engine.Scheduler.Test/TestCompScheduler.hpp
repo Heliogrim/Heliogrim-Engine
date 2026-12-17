@@ -17,5 +17,9 @@ namespace hg::engine {
 		[[nodiscard]] ptr<scheduler::Schedule> testGetSchedule() const noexcept {
 			return _schedule.get();
 		}
+
+		[[nodiscard]] ref<scheduler::fiber::FiberPool> testGetFiberPool() noexcept {
+			return _fiberPool;
+		}
 	};
 }

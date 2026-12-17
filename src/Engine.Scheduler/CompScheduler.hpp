@@ -123,7 +123,7 @@ namespace hg::engine {
 		u32 _workerCount;
 		aligned_worker* _workers;
 
-	private:
+	protected:
 		/** The fiber pool */
 		fiber_pool_type _fiberPool;
 

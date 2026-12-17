@@ -9,13 +9,48 @@ import Engine.Common;
 #endif
 
 namespace hg::engine::scheduler::fiber {
+	/**
+	 * Global overflow list of idle fibers; each worker holds a lock-free `Local` list in front of it.
+	 * Idle fibers are retained at most `globalCap + localCap` per Local (worker); there is no trimming.
+	 */
 	class FiberPool {
 	public:
 		using value_type = FiberPool;
 		using reference_type = ref<value_type>;
 		using const_reference_type = cref<value_type>;
 
-		using pool_container_type = concurrent::RingBuffer<ptr<Fiber>>;
+		constexpr static u32 localCap = 64;
+		constexpr static u32 batch = 32;
+
+	public:
+		/** Owner-only free list: no lock, no atomic; drains into the pool on destruction. */
+		class Local {
+		public:
+			explicit Local(ref<FiberPool> pool_) noexcept;
+
+			Local(ref<const Local>) = delete;
+
+			Local(mref<Local>) noexcept = delete;
+
+			~Local();
+
+		public:
+			ref<Local> operator=(ref<const Local>) = delete;
+
+			ref<Local> operator=(mref<Local>) noexcept = delete;
+
+		private:
+			ptr<FiberPool> _pool;
+			u32 _count;
+			std::array<ptr<Fiber>, localCap> _fibers;
+
+		public:
+			/** Pops the newest local fiber, refills a batch from the pool, or creates one */
+			[[nodiscard]] ptr<Fiber> acquire();
+
+			/** Pushes a finished fiber; a full list spills its oldest half to the pool first */
+			void release(_In_ mref<ptr<Fiber>> fiber_);
+		};
 
 	public:
 		/**
@@ -24,10 +59,9 @@ namespace hg::engine::scheduler::fiber {
 		 * @author Julius
 		 * @date 21.10.2021
 		 *
-		 * @param  reserved_ (Optional) The reserved amount of slots.
-		 *                   If value of reserved_ equals null, fiber pool will determine pool size by itself
+		 * @param  globalCap_ (Optional) The capacity of the global list; 0 selects native thread count * localCap.
 		 */
-		FiberPool(_In_opt_ pool_container_type::size_type reserved_ = 0uL);
+		explicit FiberPool(_In_opt_ size_t globalCap_ = 0uL);
 
 		/**
 		 * Copy Constructor
@@ -84,34 +118,23 @@ namespace hg::engine::scheduler::fiber {
 		void tidy();
 
 	private:
-		std::atomic_flag _acqMtx;
-		std::atomic_flag _relMtx;
-		concurrent::RingBuffer<ptr<Fiber>> _pool;
+		concurrent::SpinMutex _mtx;
+		Vector<ptr<Fiber>> _free;
+		size_t _cap;
+		std::atomic<u64> _created;
 
 	public:
-		/**
-		 * Gets the capacity
-		 *
-		 * @author Julius
-		 * @date 22.10.2021
-		 *
-		 * @returns A pool_container_type::size_type.
-		 */
-		[[nodiscard]] pool_container_type::size_type capacity() const noexcept;
-
-	public:
-		[[nodiscard]] ptr<Fiber> acquire();
-
-		void release(_In_ mref<ptr<Fiber>> fiber_);
-
-		void release(_In_ ref<ptr<Fiber>> fiber_);
+		/** Fibers created over the lifetime of this pool */
+		[[nodiscard]] u64 created() const noexcept;
 
 	protected:
 		[[nodiscard]] _Success_(return != nullptr) ptr<Fiber> acquireNew() noexcept;
 
-		[[nodiscard]] _Success_(return != nullptr) ptr<Fiber> acquireReuse() noexcept;
+	private:
+		/** Moves up to out_.size() fibers from the global list into out_ (one locked batch) */
+		[[nodiscard]] u32 refill(std::span<ptr<Fiber>> out_) noexcept;
 
-	protected:
-		[[nodiscard]] _Success_(return != false) bool restore(_Out_ ptr<Fiber> fiber_) noexcept;
+		/** Appends in_ to the global list up to its capacity (one locked batch) and destroys the rest */
+		void spill(std::span<const ptr<Fiber>> in_) noexcept;
 	};
 }
