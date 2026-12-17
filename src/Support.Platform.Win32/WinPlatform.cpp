@@ -260,7 +260,6 @@ void WinPlatform::translateEvent(ref<const SDL_Event> event_) {
 			break;
 		}
 		case SDL_EventType::SDL_EVENT_WINDOW_CLOSE_REQUESTED: {
-			// TODO:
 			break;
 		}
 		case SDL_EventType::SDL_EVENT_KEY_UP:

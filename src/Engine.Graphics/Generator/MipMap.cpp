@@ -15,7 +15,6 @@ void MipMapGenerator::generate(Texture& texture_, cref<sptr<Device>> device_, Co
 	const u32 extent = MAX(texture_.width(), texture_.height());
 	texture_.mipLevels() = calcMipLevel(extent);
 
-	// TODO:
 	TextureBuffer dst {};
 
 	/**
@@ -32,7 +31,6 @@ void MipMapGenerator::generate(Texture& texture_, cref<sptr<Device>> device_, Co
 	/**
 	 * Translate Image Memory Layout to Transfer Src and Transfer Dst
 	 */
-	// TODO:
 
 	/**
 	 * Copy Level 0
@@ -82,7 +80,6 @@ void MipMapGenerator::generate(Texture& texture_, cref<sptr<Device>> device_, Co
 	/**
 	 * Translate Image Memory Layout from Transfer Dst to Src Texture original layout
 	 */
-	// TODO:
 
 	/**
 	 * Release Pool and Execute Command Buffer

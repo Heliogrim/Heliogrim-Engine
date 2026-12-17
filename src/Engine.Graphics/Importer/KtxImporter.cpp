@@ -394,7 +394,6 @@ Opt<vk::Format> deduceFromFormat(cref<gli::format> format_) {
 			return Some(vk::Format::eEtc2R8G8B8UnormBlock);
 		}
 		case gli::FORMAT_RGBA_DXT5_UNORM_BLOCK16: {
-			// TODO: Temporary
 			return Some(vk::Format::eBc2UnormBlock);
 		}
 		default: {

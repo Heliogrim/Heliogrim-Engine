@@ -209,7 +209,6 @@ static void associateBundle(
 	_Inout_ ref<Vector<Arci<engine::assets::Asset>>> assets_,
 	_In_ mref<Vector<BundleFileType>> bundle_
 ) {
-	// TODO:
 }
 
 Opt<AutoImportInternalResult> autoImportBundle(

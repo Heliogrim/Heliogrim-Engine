@@ -13,11 +13,9 @@ cref<StagePipeline::identifier_type> StagePipeline::identifier() const noexcept 
 }
 
 bool StagePipeline::isSharedTask(const non_owning_rptr<const task_type> task_) const noexcept {
-	// TODO:
 	return false;
 }
 
 bool StagePipeline::isExclusiveTask(const non_owning_rptr<const task_type> task_) const noexcept {
-	// TODO:
 	return false;
 }

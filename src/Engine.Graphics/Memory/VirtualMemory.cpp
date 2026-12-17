@@ -17,7 +17,6 @@ VirtualMemory::VirtualMemory(
 	_size(size_) {}
 
 VirtualMemory::~VirtualMemory() {
-	// TODO:
 	for (auto&& page : _pages) {
 		page.reset();
 	}

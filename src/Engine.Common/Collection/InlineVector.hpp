@@ -155,37 +155,26 @@ namespace hg {
 		}
 
 		[[nodiscard]] constexpr auto begin() const noexcept {
-			// Warning:
-			// TODO:
 			return inline_begin();
 		}
 
 		[[nodiscard]] constexpr auto begin() noexcept {
-			// Warning:
-			// TODO:
 			return inline_begin();
 		}
 
 		[[nodiscard]] constexpr auto cbegin() noexcept {
-			// Warning:
-			// TODO:
 			return inline_begin();
 		}
 
 		[[nodiscard]] constexpr auto end() const noexcept {
-			// Warning:
-			// TODO:
 			return _inlineEnd;
 		}
 
 		[[nodiscard]] constexpr auto end() noexcept {
-			// Warning:
-			// TODO:
 			return _inlineEnd;
 		}
 
 		[[nodiscard]] constexpr auto cend() noexcept {
-			// Warning:
 			// TODO:
 			return _inlineEnd;
 		}
@@ -223,7 +212,6 @@ namespace hg {
 
 		constexpr void reserve(size_type reserved_) {
 			if (reserved_ > size()) {
-				// TODO:
 			}
 		}
 

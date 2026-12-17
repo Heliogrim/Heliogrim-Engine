@@ -332,8 +332,6 @@ namespace hg::engine::assets::system {
 
 			using trait_type = IndexTrait<IndexType_>;
 
-			// TODO: Optimize
-
 			const auto end = _table.end();
 			auto iter = _table.begin();
 			for (; iter != end; ++iter) {
@@ -367,8 +365,6 @@ namespace hg::engine::assets::system {
 		) const {
 
 			using index_trait_type = IndexTrait<IndexType_>;
-
-			// TODO: Optimize
 
 			const auto end = _table.end();
 			auto iter = _table.begin();
@@ -422,8 +418,6 @@ namespace hg::engine::assets::system {
 		) const {
 
 			using index_trait_type = IndexTrait<IndexType_>;
-
-			// TODO: Optimize
 
 			const auto end = _table.end();
 			auto iter = _table.begin();

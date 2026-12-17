@@ -617,7 +617,6 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 
 	pass_->setBindingLayout(std::move(bindLayout));
 
-	// Warning: Temporary
 	pass_->_vkDescLayouts = std::move(bindLayouts);
 
 	return std::move(pass_);

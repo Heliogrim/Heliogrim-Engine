@@ -5,8 +5,6 @@
 #include "../Command/CommandQueue.hpp"
 #include "../Memory/VirtualMemory.hpp"
 
-// TODO: Remove
-
 import Engine.Asserts;
 import Engine.Async;
 import Engine.Common;

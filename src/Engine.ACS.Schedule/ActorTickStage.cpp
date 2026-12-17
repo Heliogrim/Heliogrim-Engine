@@ -51,5 +51,4 @@ void ActorTickStage::staticDispatch(cref<StaticStageDispatcher> dispatcher_) {
 }
 
 void ActorTickStage::dynamicDispatch(cref<DynamicStageDispatcher> dispatcher_) {
-	// TODO:
 }

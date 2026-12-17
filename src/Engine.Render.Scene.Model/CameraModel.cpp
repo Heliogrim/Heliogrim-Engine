@@ -27,7 +27,6 @@ void CameraModel::create(const ptr<RenderSceneSystem> system_) {
 
 void CameraModel::update(const ptr<RenderSceneSystem> system_) {
 
-	// TODO: !!
 	constexpr float ZNEAR = 0.5F;
 	constexpr float ZFAR = 48.F;
 

@@ -142,6 +142,5 @@ void hg::SetUniverse(ref<Session> session_, cref<Universe> universe_) {
 }
 
 void hg::TransitionToUniverse(ref<Session> session_, cref<Universe> universe_) {
-	// TODO:
 	SetUniverse(session_, universe_);
 }

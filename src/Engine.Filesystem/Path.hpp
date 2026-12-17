@@ -177,7 +177,6 @@ namespace hg::engine::fs {
 
 		template <class Type_ = Path>
 		[[nodiscard]] bool equivalent(cref<Type_> check_) const {
-			// TODO:
 			return equals(check_);
 		}
 

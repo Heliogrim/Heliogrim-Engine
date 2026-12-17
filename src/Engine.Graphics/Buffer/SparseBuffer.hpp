@@ -80,7 +80,6 @@ namespace hg::engine::graphics {
 		[[nodiscard]] vk::BufferUsageFlags vkBufferUsageFlags() const noexcept;
 
 	private:
-		// TODO:
 		bool _changed;
 
 	public:

@@ -9,8 +9,6 @@ using namespace hg;
 template <>
 void access::Structure<GraphicsMaterial>::serialize(cref<GraphicsMaterial> self_, mref<StructScopedSlot> record_) {
 
-	// TODO:
-
 	/**/
 
 	Structure<Asset>::serialize(self_, ::hg::move(record_));
@@ -22,6 +20,4 @@ void access::Structure<GraphicsMaterial>::hydrate(cref<StructScopedSlot> record_
 	Structure<Asset>::hydrate(record_, target_);
 
 	/**/
-
-	// TODO:
 }

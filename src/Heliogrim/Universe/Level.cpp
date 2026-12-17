@@ -97,7 +97,6 @@ Future<bool> SaveLevel(
 	::hg::todo_panic();
 }
 
-/* TODO: Move */
 /**/
 
 Future<bool> SaveLevel(

@@ -41,12 +41,10 @@ namespace hg::engine::acs {
 		}
 
 		bool canConsolidate() const {
-			// TODO:
 			return false;
 		}
 
 		void consolidate() {
-			// TODO:
 		}
 
 	private:

@@ -46,7 +46,6 @@ nmpt<RepType_> LocalFileSystemProvider::makeUniqueRepository(
 }
 
 Arci<LocalFileStorage> LocalFileSystemProvider::makeStorageObject(mref<fs::Path> storagePath_) const noexcept {
-	// TODO: Rework
 	constexpr bool writeable = true;
 	constexpr bool readable = true;
 	return Arci<LocalFileStorage>::create(std::move(storagePath_), readable, writeable, readable, writeable);

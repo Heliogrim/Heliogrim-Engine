@@ -410,8 +410,6 @@ Opt<ref<ActionResolutionFactory<Query>>> StorageActionResolver::resolveQuery(
 		return Some(*existing->second);
 	}
 
-	// TODO:
-
 	// Note: If we have a cache break, we need to build a new action to comply with the type requirements
 	return buildQuery(actionTypeInfo_);
 }

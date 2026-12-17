@@ -68,7 +68,6 @@ bool LoaderManager::unregisterLoader(cref<AssetTypeId> typeId_) noexcept {
 }
 
 LoaderManager::response_base_type LoaderManager::preload(const ptr<const assets::Asset> asset_, ptr<void> options_) const {
-	// TODO:
 	return load(asset_, options_);
 }
 
@@ -90,6 +89,5 @@ LoaderManager::response_base_type LoaderManager::loadImmediately(
 	const ptr<const assets::Asset> asset_,
 	ptr<void> options_
 ) const {
-	// TODO:
 	return load(asset_, options_);
 }

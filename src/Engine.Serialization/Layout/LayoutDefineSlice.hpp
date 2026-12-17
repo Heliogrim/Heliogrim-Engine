@@ -134,8 +134,6 @@ namespace hg::engine::serialization::layout {
 				free(tmp);
 			}
 
-			// TODO:
-
 			return archive_;
 		}
 
@@ -184,8 +182,6 @@ namespace hg::engine::serialization::layout {
 			archive_ << count;
 
 			archive_.seek(cursor);
-
-			// TODO:
 
 			return archive_;
 		}

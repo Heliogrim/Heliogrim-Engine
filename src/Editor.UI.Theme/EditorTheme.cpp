@@ -134,7 +134,6 @@ static Theme generate_base_theme() {
 		engine::Engine::getEngine()->getModules().getSubModule(editor::EditorUIDepKey).get()
 	)->getDefaultFontGuid();
 
-	// TODO: Cleanup!?
 	auto fontTypedGuid = TypedAssetGuid<engine::assets::FontAsset> {};
 	*static_cast<AssetGuid*>(static_cast<void*>(&fontTypedGuid)) = fontGuid;
 

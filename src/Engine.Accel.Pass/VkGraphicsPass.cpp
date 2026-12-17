@@ -32,6 +32,5 @@ bool VkGraphicsPass::compatible(cref<AccelerationPipeline> pipeline_) const noex
 		return false;
 	}
 
-	// TODO:
 	return true;
 }

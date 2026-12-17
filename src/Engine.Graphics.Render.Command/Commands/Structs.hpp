@@ -15,7 +15,6 @@ namespace hg::engine::render::cmd {
 
 		/**/
 
-		// TODO: Rework
 		Vector<vk::ClearValue> clearValues {};
 	};
 

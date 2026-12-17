@@ -35,7 +35,6 @@ namespace hg::engine::reflow {
 
 	private:
 		void setup() {
-			// TODO: ...
 		}
 
 	private:

@@ -218,7 +218,6 @@ MaterialPrototypeTransformer::response_type::type MaterialPrototypeTransformer::
 
 		for (const auto& param : params) {
 
-			// Warning:
 			auto composed = string { "mat-static-" + std::to_string(param.getId().data) };
 			auto maySymId = accel::lang::SymbolId::from(std::move(composed));
 
@@ -235,7 +234,6 @@ MaterialPrototypeTransformer::response_type::type MaterialPrototypeTransformer::
 
 		for (const auto& import : imports) {
 
-			// Warning:
 			constexpr auto viewId = accel::lang::SymbolId::from("view"sv);
 			if (import.symbol->symbolId == viewId) {
 				usagePattern->ctx.pairs.emplace_back(render::makeSceneViewDescription(), import.symbol->symbolId);

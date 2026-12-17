@@ -39,7 +39,6 @@ void RenderTickStage::staticDispatch(cref<StaticStageDispatcher> dispatcher_) {
 }
 
 void RenderTickStage::dynamicDispatch(cref<DynamicStageDispatcher> dispatcher_) {
-	// TODO:
 }
 
 void RenderTickStage::tickTargets() {

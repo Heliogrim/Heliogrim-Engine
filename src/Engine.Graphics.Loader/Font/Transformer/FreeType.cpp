@@ -140,7 +140,6 @@ void transformer::convertFreeType(
 	font->_fontSize = 16uL;
 	font->_glyphCount = 0;
 
-	// Warning: !!Important!!
 	font->_ftFace = freeTypeFaces.at(assets_->getAssetGuid());
 
 	/**/
@@ -256,7 +255,6 @@ void transformer::prepareFreeType() {
 		return;
 	}
 
-	// Warning: Temporary
 	return;
 }
 

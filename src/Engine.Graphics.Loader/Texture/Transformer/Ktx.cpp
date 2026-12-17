@@ -404,7 +404,6 @@ void deduceFromFormat(cref<gli::format> format_, ref<vk::Format> vkFormat_, ref<
 			break;
 		}
 		case gli::FORMAT_RGBA_DXT5_UNORM_BLOCK16: {
-			// TODO: Temporary
 			vkFormat_ = vk::Format::eBc2UnormBlock;
 			aspect_ = vk::ImageAspectFlagBits::eColor;
 			break;
@@ -1063,7 +1062,6 @@ void transformer::convertKtx20(
 
 	/**/
 
-	// Warning: Temporary
 	for (const auto& page : dst_->pages()) {
 
 		if (IS_LOCKED_SEGMENT) {

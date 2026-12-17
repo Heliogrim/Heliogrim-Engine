@@ -130,7 +130,6 @@ void LayoutManager::tidy() {
 }
 
 void LayoutManager::optimize(cref<sptr<DataLayoutBase>> layout_) const {
-    // TODO:
 }
 
 bool LayoutManager::storeLayout(cref<string> symbol_, cref<sptr<DataLayoutBase>> layout_) {

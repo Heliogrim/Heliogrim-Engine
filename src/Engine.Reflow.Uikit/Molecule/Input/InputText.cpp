@@ -145,8 +145,6 @@ EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 		}
 
 		if (event_._modifier & 0x40 || event_._modifier & 0x80 /* Ctrl + <> */) {
-			// TODO:
-
 		} else if (event_._modifier & 0x1 || event_._modifier & 0x2 /* Shift L/R */) {
 
 			char code { event_._key };

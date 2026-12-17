@@ -343,8 +343,6 @@ tl::expected<smr<const GraphicsPass>, AccelerationPassFactoryError> VkAccelerati
 
 	/**/
 
-	// Warning: Replace
-
 	const auto& device = engine::Graphics::get()->getCurrentDevice()->vkDevice();
 	result->_vkGraphicsPass = reinterpret_cast<_::VkGraphicsRenderPass>(
 		device.createRenderPass(rpci).operator VkRenderPass()

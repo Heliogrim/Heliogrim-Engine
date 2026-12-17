@@ -1557,7 +1557,6 @@ namespace hg::engine::scene {
 		) noexcept(
 			std::is_nothrow_move_constructible_v<ValueType>
 		) {
-			// TODO: Replace
 			// Warning: Using reverse iterator will speed up linear insertion but slow down reusage or pages
 			auto possiblePage = std::find_if(
 				_pages.rbegin(),

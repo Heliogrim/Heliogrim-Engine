@@ -12,8 +12,6 @@ void access::Structure<GraphicsMaterialPrototype>::serialize(
 	mref<StructScopedSlot> record_
 ) {
 
-	// TODO:
-
 	/**/
 
 	Structure<Asset>::serialize(self_, ::hg::move(record_));
@@ -28,6 +26,4 @@ void access::Structure<GraphicsMaterialPrototype>::hydrate(
 	Structure<Asset>::hydrate(record_, target_);
 
 	/**/
-
-	// TODO:
 }

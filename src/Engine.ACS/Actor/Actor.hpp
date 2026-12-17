@@ -204,7 +204,6 @@ namespace hg {
 			requires IsConstructibleComponent<Component_, Arg0_&&, Args_&&...>
 		Opt<ref<Component_>> addComponent(_In_ mref<AddComponentOptions> options_, Arg0_&& arg0_, Args_&&... args_) {
 
-			// TODO: Rework
 			auto initializer = ActorInitializer { *engine::ActorModule::get()->getRegistry() };
 			auto* const created = initializer.createComponent<Component_>(
 				*this,
@@ -222,7 +221,6 @@ namespace hg {
 		template <IsConstructibleComponent Component_>
 		Opt<ref<Component_>> addComponent(_In_ mref<AddComponentOptions> options_) {
 
-			// TODO: Rework
 			auto initializer = ActorInitializer { *engine::ActorModule::get()->getRegistry() };
 			auto* const created = initializer.createComponent<Component_>(*this, ::hg::move(options_));
 			if (created == nullptr) {

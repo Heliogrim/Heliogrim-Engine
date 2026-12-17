@@ -72,7 +72,6 @@ namespace hg::engine::accel {
 
 		/**/
 
-		// TODO: Rework
 		Vector<BlendState> blendState;
 	};
 }

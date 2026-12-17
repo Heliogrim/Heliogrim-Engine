@@ -3,8 +3,6 @@
 #include "SparseTexturePage.hpp"
 #include "SparseTextureView.hpp"
 
-// TODO: Remove
-
 import Engine.Asserts;
 import Engine.Common;
 import Engine.Core;
@@ -231,7 +229,6 @@ nmpt<SparseTexturePage> SparseTexture::makeOpaquePage(u32 layer_) {
 	return result;
 }
 
-// Warning: TODO: Rewrite !?!
 void SparseTexture::assureTiledPages(u32 layer_, math::uivec2 mipLevels_, math::uivec3 offset_, math::uivec3 extent_) {
 
 	assert(offset_.zero());

@@ -361,7 +361,6 @@ bool driver::vk::VkScopedResourceTable::isDirty() const noexcept {
 }
 
 bool driver::vk::VkScopedResourceTable::isEffectivelyDirty(cref<engine::accel::BindLayout> layout_) const noexcept {
-	// TODO:
 	return isDirty();
 }
 

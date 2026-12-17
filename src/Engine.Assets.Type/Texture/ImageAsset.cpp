@@ -33,7 +33,6 @@ void ImageAsset::removeSource(cref<fs::Url> sourceUrl_) {
 		_sources.end(),
 		sourceUrl_.path(),
 		[](cref<fs::Url> url_) {
-			// TODO:
 			return url_.path();
 		}
 	);
