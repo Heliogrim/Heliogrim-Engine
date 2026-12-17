@@ -2,6 +2,7 @@
 
 #include "Themes.hpp"
 #include "../Atom/Paint.hpp"
+#include "../Desc/Surface.hpp"
 #include "../Atom/Layout/BoxLayout.hpp"
 
 import Engine.Common;
@@ -210,6 +211,17 @@ EventReply uikit::Button::invokeOnMouseLeave(ref<const MouseMoveEvent> event_) {
 	}
 
 	return response;
+}
+
+void uikit::Button::onStyleStatesChanged() {
+	Stack::onStyleStatesChanged();
+
+	// Surfaces which follow their host re-resolve against the changed states.
+	for (const auto& child : *children()) {
+		if (const auto surface = std::dynamic_pointer_cast<Surface>(child); surface && surface->inheritStates) {
+			surface->onStyleStatesChanged();
+		}
+	}
 }
 
 SharedPtr<uikit::Button> uikit::makeButton(
