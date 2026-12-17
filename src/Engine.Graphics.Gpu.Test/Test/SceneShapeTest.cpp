@@ -680,6 +680,93 @@ namespace hg::test::gpu {
 	}
 
 
+	// A pool destroyed while a frame reading its buffer is still in flight: the buffer is retired, not freed under the frame.
+	TEST_F(TwoSlotScene, HeldFrameKeepsDestroyedPoolBuffer) {
+		const auto reader = ShaderReader { readShader };
+		auto scene = MaterialScene { device(), reader, FixedCamera {}.light };
+		ASSERT_TRUE(scene.registry.add(make_uptr<SceneReadbackBlock>(false, sceneSide, sceneSide, bytes)).has_value());
+		features = scene.features;
+		features.push_back(feature("sceneReadback"));
+		for (auto slot = 0uz; slot < 2uz; ++slot) {
+			imports[slot] = scene.imports;
+			imports[slot].emplace(
+				"sceneReadback",
+				ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { outs[slot]->buffer.buffer }, .size = bytes }, 1uLL }
+			);
+		}
+
+		auto pool = graphics::SparseInstancePooled<graphics::GlslLight> { device() };
+		pool.setup(sceneLightCapacity);
+
+		auto renderer = GraphRenderer { makeSceneShape(), scene.registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+		const auto record = [&](const u64 frame_, const u32 slot_, ref<const FrameSync> sync_ = noSync) {
+			auto uploads = pool.takeUploads();
+			imports[slot_].insert_or_assign(
+				"sceneLights",
+				ImportedResource {
+					DeviceResource {
+						.image = vk::Image {},
+						.buffer = uploads.target,
+						.size = static_cast<u64>(sceneLightCapacity) * sizeof(graphics::GlslLight)
+					},
+					uploads.generation
+				}
+			);
+			scene.inputs.lightUploads = std::move(uploads);
+			return pump(renderer, frame_, imports[slot_], Settings {}, sync_, slot_);
+		};
+
+		std::ignore = pool.acquire(0uL);
+
+		// the dark reference: the pool's only light is all zero
+		pool.write(0uL, graphics::GlslLight {});
+		ASSERT_TRUE(record(0uLL, 0uL));
+		ASSERT_TRUE(record(1uLL, 1uL));
+		device()->vkDevice().waitIdle();
+		const auto dark = centreOf(*outs[1]);
+		device()->graphicsQueue()->extract();
+		std::ranges::fill(outs[0]->words(), 0uL);
+		std::ranges::fill(outs[1]->words(), 0uL);
+		const auto blank = centreOf(*outs[0]);
+		ASSERT_GT(centreDelta(dark, blank), 1e-3F);
+
+		auto light = graphics::GlslLight {};
+		light.luminance = math::fvec4 { 1.F, 1.F, 1.F, 1.F };
+		light.direction = math::fvec4 { FixedCamera {}.light.x, FixedCamera {}.light.y, FixedCamera {}.light.z, 0.F };
+		light.limit = 0.F;
+		pool.write(0uL, light);
+
+		auto hold = HostGate { device(), validation() };
+		const auto gated = FrameSync { .waits = { hold.semaphore }, .waitStages = {}, .signals = {} };
+		ASSERT_TRUE(record(2uLL, 0uL, gated));
+
+		// counts every retire, the held frame's own items included; the warm-up's items drained at the waitIdle + extract above.
+		// An inline free bypasses the queue, so the validation check below is its real guard
+		auto* const queue = device()->graphicsQueue();
+		auto runs = std::atomic<u32> { 0uL };
+		queue->retire()->observe([&](const u64, const u64) { ++runs; });
+		pool.destroy();
+		queue->extract();
+		EXPECT_EQ(runs.load(), 0uL) << "the destroyed buffer was retired while a frame reading it was held";
+
+		hold.release();
+		device()->vkDevice().waitIdle();
+		queue->extract();
+		queue->retire()->observe({});
+		EXPECT_GE(runs.load(), 1uL) << "nothing retired after the held frame completed";
+
+		// the held frame still lights the scene although its pool buffer was destroyed
+		const auto held = centreOf(*outs[0]);
+
+		EXPECT_GT(centreDelta(held, dark), 1e-2F);
+
+		auto joined = String {};
+		for (const auto& m : validation().messages()) { joined.append(m).append(" | "); }
+
+		EXPECT_TRUE(validation().messages().empty()) << joined;
+	}
+
+
 	TEST_F(SceneGpu, MaterialPipelineArrivesInBackground) {
 		const ShaderReader reader { readShader };
 		MaterialScene scene { device(), reader, math::fvec3 { 0.F, 0.F, 1.F } };

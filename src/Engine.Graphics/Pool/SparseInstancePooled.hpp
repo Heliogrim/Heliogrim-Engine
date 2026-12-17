@@ -110,20 +110,23 @@ namespace hg::engine::graphics {
 				return;
 			}
 
-			withLock(
+			auto old = withLock(
 				_lock,
 				[&] {
-					_buffer.reset();
 					_mirror.clear();
 					_dirtyBits.clear();
 #if defined(_DEBUG) && not defined(NDEBUG)
 					_heldBits.clear();
 #endif
 					_liveCount = 0uL;
+					return std::exchange(_buffer, nullptr);
 				}
 			);
 			_monotonicIndex = 0uL;
 			_releasedList.clear();
+
+			// An in-flight frame may still read the buffer; the retire queue frees it once that frame completed.
+			_device->graphicsQueue()->retire()->defer([old = std::move(old)]() mutable { old.reset(); });
 		}
 
 	private:
