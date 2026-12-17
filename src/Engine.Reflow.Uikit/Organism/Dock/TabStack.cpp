@@ -104,8 +104,7 @@ void TabStack::addTab(ref<const PanelId> id_, const StringView title_, sptr<Widg
 	scope->setContent(content_);
 
 	auto header = make_sptr<TabHeader>();
-	auto background = make_sptr<Surface>();
-	background->component = "tab"sv;
+	auto background = makeStateSurface("tab"sv);
 	header->addChild(background);
 
 	// Weak: a router-captured header may outlive the stack.
@@ -193,7 +192,6 @@ void TabStack::activate(ref<const PanelId> id_) {
 		_content->addChild(it->scope);
 		for (const auto& tab : _tabs) {
 			tab.header->setStyleState(InteractiveStateFlagBits::eSelected, tab.id == id_);
-			tab.background->setStyleState(InteractiveStateFlagBits::eSelected, tab.id == id_);
 		}
 	}
 
