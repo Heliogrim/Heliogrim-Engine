@@ -86,7 +86,6 @@ namespace hg::engine::graphics {
 	public:
 		struct AcquireResult {
 			u32 instanceIndex;
-			ref<TypeBuffer<ValueType_>> dataView;
 		};
 
 		[[nodiscard]] AcquireResult acquire() {
@@ -96,7 +95,7 @@ namespace hg::engine::graphics {
 				const auto index = _releasedList.back();
 				_releasedList.pop_back();
 
-				return { index, *_buffer };
+				return { index };
 			}
 
 			/**/
@@ -107,7 +106,7 @@ namespace hg::engine::graphics {
 				grow(-1LL);
 			}
 
-			return { index, *_buffer };
+			return { index };
 		}
 
 		[[nodiscard]] AcquireResult acquire(const u32 instance_) {
@@ -123,7 +122,7 @@ namespace hg::engine::graphics {
 
 				if (iter != _releasedList.rend()) {
 					_releasedList.erase(iter.base() - 1uL);
-					return { instance_, *_buffer };
+					return { instance_ };
 				}
 			}
 
@@ -135,7 +134,7 @@ namespace hg::engine::graphics {
 				grow(instance_ * stride);
 			}
 
-			return { instance_, *_buffer };
+			return { instance_ };
 		}
 
 		void release(u32 instanceIndex_) {

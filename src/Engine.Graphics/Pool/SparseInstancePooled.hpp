@@ -7,7 +7,6 @@
 #include "../vkinc.hpp"
 #include "../Buffer/BufferRegion.hpp"
 #include "../Buffer/SparseBuffer.hpp"
-#include "../Buffer/SparseBufferView.hpp"
 #include "../Command/CommandQueue.hpp"
 #include "../Memory/GlobalPooledAllocator.hpp"
 #include "../Memory/VirtualMemory.hpp"
@@ -271,7 +270,6 @@ namespace hg::engine::graphics {
 	public:
 		struct AcquireResult {
 			u32 instanceIndex;
-			uptr<SparseBufferView> dataView;
 		};
 
 		[[nodiscard]] AcquireResult acquire() {
@@ -282,7 +280,7 @@ namespace hg::engine::graphics {
 				_releasedList.pop_back();
 				markHeld(index);
 
-				return { index, _buffer->makeView(index * stride, stride) };
+				return { index };
 			}
 
 			/**/
@@ -294,7 +292,7 @@ namespace hg::engine::graphics {
 			}
 
 			markHeld(index);
-			return { index, _buffer->makeView(index * stride, stride) };
+			return { index };
 		}
 
 		[[nodiscard]] AcquireResult acquire(const u32 instance_) {
@@ -311,7 +309,7 @@ namespace hg::engine::graphics {
 				if (iter != _releasedList.rend()) {
 					_releasedList.erase(iter.base() - 1uL);
 					markHeld(instance_);
-					return { instance_, _buffer->makeView(instance_ * stride, stride) };
+					return { instance_ };
 				}
 			}
 
@@ -324,7 +322,7 @@ namespace hg::engine::graphics {
 			}
 
 			markHeld(instance_);
-			return { instance_, _buffer->makeView(instance_ * stride, stride) };
+			return { instance_ };
 		}
 
 		/**
@@ -470,6 +468,7 @@ namespace hg::engine::graphics {
 			}
 		}
 
+		/** The returned view is invalid after the next grow(); hold an index, not a view. */
 		[[nodiscard]] nmpt<SparseBuffer> getPoolView() const {
 			return _buffer.get();
 		}
