@@ -600,6 +600,84 @@ namespace hg::test::gpu {
 	}
 
 
+	// A light released while a frame holding it is still in flight: the held frame keeps the light, the later frame sees none.
+	TEST_F(TwoSlotScene, HeldFrameKeepsReleasedLight) {
+		const auto reader = ShaderReader { readShader };
+		auto scene = MaterialScene { device(), reader, FixedCamera {}.light };
+		ASSERT_TRUE(scene.registry.add(make_uptr<SceneReadbackBlock>(false, sceneSide, sceneSide, bytes)).has_value());
+		features = scene.features;
+		features.push_back(feature("sceneReadback"));
+		for (auto slot = 0uz; slot < 2uz; ++slot) {
+			imports[slot] = scene.imports;
+			imports[slot].emplace(
+				"sceneReadback",
+				ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { outs[slot]->buffer.buffer }, .size = bytes }, 1uLL }
+			);
+		}
+
+		auto pool = graphics::SparseInstancePooled<graphics::GlslLight> { device() };
+		pool.setup(sceneLightCapacity);
+
+		auto renderer = GraphRenderer { makeSceneShape(), scene.registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+		const auto record = [&](const u64 frame_, const u32 slot_, ref<const FrameSync> sync_ = noSync) {
+			auto uploads = pool.takeUploads();
+			imports[slot_].insert_or_assign(
+				"sceneLights",
+				ImportedResource {
+					DeviceResource {
+						.image = vk::Image {},
+						.buffer = uploads.target,
+						.size = static_cast<u64>(sceneLightCapacity) * sizeof(graphics::GlslLight)
+					},
+					uploads.generation
+				}
+			);
+			scene.inputs.lightUploads = std::move(uploads);
+			return pump(renderer, frame_, imports[slot_], Settings {}, sync_, slot_);
+		};
+
+		// the dark reference: the pool's only light is all zero
+		pool.write(0uL, graphics::GlslLight {});
+		ASSERT_TRUE(record(0uLL, 0uL));
+		ASSERT_TRUE(record(1uLL, 1uL));
+		device()->vkDevice().waitIdle();
+		const auto dark = centreOf(*outs[1]);
+		std::ranges::fill(outs[0]->words(), 0uL);
+		std::ranges::fill(outs[1]->words(), 0uL);
+		const auto blank = centreOf(*outs[0]);
+		ASSERT_GT(centreDelta(dark, blank), 1e-3F);
+
+		auto light = graphics::GlslLight {};
+		light.luminance = math::fvec4 { 1.F, 1.F, 1.F, 1.F };
+		light.direction = math::fvec4 { FixedCamera {}.light.x, FixedCamera {}.light.y, FixedCamera {}.light.z, 0.F };
+		light.limit = 0.F;
+		pool.write(0uL, light);
+
+		auto hold = HostGate { device(), validation() };
+		const auto gated = FrameSync { .waits = { hold.semaphore }, .waitStages = {}, .signals = {} };
+		ASSERT_TRUE(record(2uLL, 0uL, gated));
+		pool.release(0uL);
+		ASSERT_TRUE(record(3uLL, 1uL));
+
+		hold.release();
+		device()->vkDevice().waitIdle();
+
+		// the held frame still lights the scene; the later frame sees the zeroed slot
+		const auto held = centreOf(*outs[0]);
+		const auto later = centreOf(*outs[1]);
+		pool.destroy();
+
+		EXPECT_GT(centreDelta(held, dark), 1e-2F);
+		EXPECT_GT(centreDelta(held, blank), 1e-2F);
+		EXPECT_LT(centreDelta(later, dark), 1e-3F);
+
+		auto joined = String {};
+		for (const auto& m : validation().messages()) { joined.append(m).append(" | "); }
+
+		EXPECT_TRUE(validation().messages().empty()) << joined;
+	}
+
+
 	TEST_F(SceneGpu, MaterialPipelineArrivesInBackground) {
 		const ShaderReader reader { readShader };
 		MaterialScene scene { device(), reader, math::fvec3 { 0.F, 0.F, 1.F } };

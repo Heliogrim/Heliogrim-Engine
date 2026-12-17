@@ -291,9 +291,33 @@ namespace hg::engine::graphics {
 			return { instance_, _buffer->makeView(instance_ * stride, stride) };
 		}
 
+		/**
+		 * A released slot reads as zero on the next take, so readers past the release see no data.
+		 */
 		void release(u32 instanceIndex_) {
-			const auto destroyed = withLock(_lock, [&] { return _mirror.empty(); });
-			// destroy() cleared the mirror; a stale index must not reach the fresh free list
+			const auto destroyed = withLock(
+				_lock,
+				[&] {
+					// destroy() cleared the mirror; a stale index must not reach the fresh free list
+					if (_mirror.empty()) {
+						return true;
+					}
+
+					const auto offset = static_cast<u64>(instanceIndex_) * stride;
+					if (offset + stride > _mirror.size()) {
+						::hg::panic(
+							"SparseInstancePooled::release out of range: instance " + std::to_string(instanceIndex_) + ", stride " +
+							std::to_string(stride) +
+							", mirror " + std::to_string(_mirror.size()) + " bytes"
+						);
+					}
+
+					std::memset(_mirror.data() + offset, 0, stride);
+					markDirty(instanceIndex_, 1uLL);
+					return false;
+				}
+			);
+
 			if (destroyed) {
 				return;
 			}
