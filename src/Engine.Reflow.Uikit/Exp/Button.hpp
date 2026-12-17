@@ -12,8 +12,7 @@ import Engine.Reflow;
 
 namespace hg::engine::reflow::uikit {
 	class Button :
-		public uikit::Stack,
-		public theming::ThemeProvisioner {
+		public uikit::Stack {
 	public:
 		using this_type = Button;
 
@@ -26,13 +25,6 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] string getTag() const noexcept override;
 
 		[[nodiscard]] bool isFocusable() const noexcept override;
-
-	public:
-		[[nodiscard]] Opt<ref<const ThemeProvisioner>> findParentProvisioner() const noexcept override;
-
-		[[nodiscard]] Opt<ref<const ThemeProvisioner>> cachedUpdateNearestProvisioner(
-			bool localInvalidate_
-		) noexcept override;
 
 	public:
 		void onStyleStatesChanged() override;

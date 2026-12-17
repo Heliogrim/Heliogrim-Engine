@@ -44,7 +44,7 @@ namespace ReflowModule {
 			field.states.emplace_back(::hg::move(disabled));
 
 			theming::Theme theme {};
-			theme.addComponentStyle("field"sv, ::hg::move(field));
+			theme.addComponentStyle(uikit::UikitComponentNames::field, ::hg::move(field));
 
 			Vector<theming::Theme> themes {};
 			themes.emplace_back(::hg::move(theme));
@@ -118,7 +118,7 @@ namespace ReflowModule {
 		[[nodiscard]] uikit::Desc describedTree() {
 			return uikit::desc::Column { .padding = Padding { 4.F }, .colGap = 2.F, .name = "root" }(
 				uikit::desc::Label { .minHeight = abs(12.F), .text = String { "a" }, .name = "label" },
-				uikit::desc::Surface { .minHeight = abs(20.F), .tint = focusTint(), .name = "field", .component = "field" }
+				uikit::desc::Surface { .minHeight = abs(20.F), .tint = focusTint(), .name = "field", .component = String { uikit::UikitComponentNames::field } }
 			);
 		}
 
@@ -132,7 +132,7 @@ namespace ReflowModule {
 			surface->set<attr::BoxLayout::minHeight>(abs(20.F));
 			surface->set<attr::PaintStyle::tint>(focusTint());
 			surface->instance.with<attr::PaintStyle::tint>(focusTint());
-			surface->component = "field"sv;
+			surface->component = uikit::UikitComponentNames::field;
 			surface->setName("field"sv);
 
 			auto column = make_sptr<uikit::VerticalLayout>();
@@ -201,7 +201,12 @@ namespace ReflowModule {
 	TEST_F(RouterFixture, DescriptionSurfaceShowsCombinedStates) {
 		sptr<uikit::Surface> field = nullptr;
 		auto provider = make_sptr<uikit::ThemeProvider>();
-		provider->setChild(uikit::mount(uikit::desc::Surface { .minWidth = abs(50.F), .minHeight = abs(20.F), .ref = &field, .component = "field" }));
+		provider->setChild(uikit::mount(uikit::desc::Surface {
+			.minWidth = abs(50.F),
+			.minHeight = abs(20.F),
+			.ref = &field,
+			.component = String { uikit::UikitComponentNames::field }
+		}));
 		provider->setProviderThemes(fieldTheme());
 		mount(provider);
 		provider->cascadeContextChange(false);
@@ -329,8 +334,26 @@ namespace ReflowModule {
 		const engine::color legacyTint { 0.F, 1.F, 0.F, 1.F };
 		const math::fvec4 legacyRadius { 7.F, 7.F, 7.F, 7.F };
 		theming::Theme theme {};
-		theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes { legacyTint, legacyRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-		theme.addPaintStyle("[Surface]"sv, PaintStyleAttributes { legacyTint, legacyRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
+		theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes {
+			legacyTint,
+			legacyRadius,
+			engine::color { 0.F, 0.F, 0.F, 0.F },
+			0.F,
+			engine::color { 0.F, 0.F, 0.F, 0.F },
+			0.F,
+			engine::color { 0.F, 0.F, 0.F, 0.F },
+			0.F
+		});
+		theme.addPaintStyle("[Surface]"sv, PaintStyleAttributes {
+			legacyTint,
+			legacyRadius,
+			engine::color { 0.F, 0.F, 0.F, 0.F },
+			0.F,
+			engine::color { 0.F, 0.F, 0.F, 0.F },
+			0.F,
+			engine::color { 0.F, 0.F, 0.F, 0.F },
+			0.F
+		});
 		Vector<theming::Theme> themes {};
 		themes.emplace_back(::hg::move(theme));
 
@@ -536,14 +559,38 @@ namespace ReflowModule {
 		const auto surface = uikit::makeFieldSurface(*input);
 		ASSERT_NE(surface, nullptr);
 		EXPECT_EQ(surface->stateHost.get(), input.get());
-		EXPECT_EQ(surface->component, String { "field" });
+		EXPECT_EQ(surface->component, String { uikit::UikitComponentNames::field });
 	}
 
 	TEST(Description, MakeInputFloatHasFieldSurface) {
 		const auto input = uikit::makeInputFloat();
 		const auto surface = std::dynamic_pointer_cast<uikit::Surface>(input->getContent()->children()->front());
 		ASSERT_NE(surface, nullptr);
-		EXPECT_EQ(surface->component, String { "field" });
+		EXPECT_EQ(surface->component, String { uikit::UikitComponentNames::field });
 		EXPECT_EQ(surface->stateHost.get(), input.get());
+	}
+
+	TEST(Description, TextInButtonAndCardResolvesProviderTheme) {
+		const engine::color blue { 0.F, 0.F, 1.F, 1.F };
+
+		theming::Theme theme {};
+		TextStyleAttributes textStyle {};
+		textStyle.update<attr::TextStyle::color>(blue);
+		theme.addTextStyle("[Text]"sv, ::hg::move(textStyle));
+		Vector<theming::Theme> themes {};
+		themes.emplace_back(::hg::move(theme));
+
+		auto text = make_sptr<uikit::Text>();
+		const auto card = uikit::makeCard(
+			uikit::CardCreateOptions {
+				.children = uikit::makeButton(uikit::TextButtonCreateOptions { .text = SharedPtr<uikit::Text> { text } })
+			}
+		);
+		const auto provider = make_sptr<uikit::ThemeProvider>();
+		provider->setChild(card);
+		provider->setProviderThemes(::hg::move(themes));
+		provider->cascadeContextChange(false);
+
+		EXPECT_EQ(text->get<attr::TextStyle::color>(), blue);
 	}
 }

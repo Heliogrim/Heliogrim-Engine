@@ -22,20 +22,6 @@ bool uikit::Button::isFocusable() const noexcept {
 	return true;
 }
 
-Opt<ref<const theming::ThemeProvisioner>> uikit::Button::findParentProvisioner() const noexcept {
-	return hasParent() ? parent()->cachedUpdateNearestProvisioner(false) : None;
-}
-
-Opt<ref<const theming::ThemeProvisioner>> uikit::Button::cachedUpdateNearestProvisioner(
-	[[maybe_unused]] bool localInvalidate_
-) noexcept {
-
-	const auto parentProvisioner = findParentProvisioner();
-	setLocalContextParent(parentProvisioner.has_value() ? Some(parentProvisioner->getContext()) : None);
-
-	return Some(*this);
-}
-
 void uikit::Button::onStyleStatesChanged() {
 	Stack::onStyleStatesChanged();
 
