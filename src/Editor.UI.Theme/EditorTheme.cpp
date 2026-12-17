@@ -14,12 +14,12 @@ using namespace hg;
 /**/
 
 namespace {
-	[[nodiscard]] ComponentStyle surface(ref<const engine::color> tint_, const f32 radius_, Opt<engine::color> border_ = None);
+	[[nodiscard]] ComponentStyle surface(ref<const engine::color> tint_, const f32 radius_, const Opt<engine::color> border_ = None);
 
 	[[nodiscard]] StateLayer layer(
 		const StyleStates mask_,
-		Opt<engine::color> tint_,
-		Opt<engine::color> border_ = None,
+		const Opt<engine::color> tint_,
+		const Opt<engine::color> border_ = None,
 		const Opt<engine::color> ring_ = None,
 		const Opt<engine::color> bar_ = None
 	);
@@ -29,8 +29,8 @@ namespace {
 		ref<const engine::color> hover_,
 		ref<const engine::color> press_,
 		ref<const engine::color> selected_,
-		Opt<engine::color> focus_,
-		Opt<engine::color> focusBorder_,
+		const Opt<engine::color> focus_,
+		const Opt<engine::color> focusBorder_,
 		const Opt<engine::color> selectedBar_ = None
 	);
 
@@ -74,7 +74,11 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 
 	theme.addComponentStyle("popover"sv, surface(n.n4, t.radius.popup, n.n6));
 	theme.addComponentStyle("notification-history"sv, surface(n.n4, t.radius.popup, n.n6));
-	theme.addComponentStyle("[Menu] > background"sv, surface(n.n4, t.radius.popup, n.n6));
+	{
+		auto menu = surface(n.n4, t.radius.popup, n.n6);
+		menu.box.with<attr::BoxLayout::minWidth>(ReflowUnit { ReflowUnitType::eAbsolute, 220.F });
+		theme.addComponentStyle("[Menu] > background"sv, ::hg::move(menu));
+	}
 
 	theme.addComponentStyle("tooltip"sv, surface(n.n5, t.radius.tooltip, n.n7));
 
@@ -138,6 +142,8 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 
 	theme.addComponentStyle("[Text]"sv, text(font_, t.type.base, TextAlign::eTopLeft, n.n11));
 	theme.addComponentStyle("[MenuItem] > title"sv, text(font_, t.type.base, TextAlign::eMiddleLeft, n.n11));
+	theme.addComponentStyle("[MenuItem] > shortcut"sv, text(font_, t.type.small, TextAlign::eMiddleRight, n.n8));
+	theme.addComponentStyle("[MenuItem] > title-danger"sv, text(font_, t.type.base, TextAlign::eMiddleLeft, t.semantic.dangerText));
 	theme.addComponentStyle(
 		"[AssetBrowserItem] > title"sv,
 		text(font_, t.type.base, TextAlign::eTopLeft, n.n12, 1uL, ReflowWrap::eNoWrap)
@@ -150,7 +156,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 
 	{
 		// Identity tint (Ruling 13): the image keeps its own colours.
-		ComponentStyle image {};
+		auto image = ComponentStyle {};
 		image.image = StyleRule<ImageStyleAttributes>::full(
 			ImageStyleAttributes { ReflowAlphaMode::eNone, engine::color { 255.F, 255.F, 255.F, 255.F } }
 		);
@@ -185,38 +191,44 @@ namespace {
 	constexpr f32 focusRingWidth = 3.F;
 	constexpr f32 selectionBarWidth = 2.F;
 
-	ComponentStyle surface(ref<const engine::color> tint_, const f32 radius_, Opt<engine::color> border_) {
-		ComponentStyle style {};
+	ComponentStyle surface(ref<const engine::color> tint_, const f32 radius_, const Opt<engine::color> border_) {
+		auto style = ComponentStyle {};
 		style.paint.with<attr::PaintStyle::tint>(tint_);
 		style.paint.with<attr::PaintStyle::borderRadius>(math::fvec4 { radius_ });
 		style.paint.with<attr::PaintStyle::borderColor>(border_.value_or(withAlpha(editorTokens.coal.n0, 0.F)));
 		style.paint.with<attr::PaintStyle::borderWidth>(border_.has_value() ? editorTokens.size.border : 0.F);
+
 		return style;
 	}
 
 	StateLayer layer(
 		const StyleStates mask_,
-		Opt<engine::color> tint_,
-		Opt<engine::color> border_,
+		const Opt<engine::color> tint_,
+		const Opt<engine::color> border_,
 		const Opt<engine::color> ring_,
 		const Opt<engine::color> bar_
 	) {
-		StateLayer result { .mask = mask_ };
+		auto result = StateLayer { .mask = mask_ };
+
 		if (tint_.has_value()) {
 			result.paint.with<attr::PaintStyle::tint>(tint_.value());
 		}
+
 		if (border_.has_value()) {
 			result.paint.with<attr::PaintStyle::borderColor>(border_.value());
 			result.paint.with<attr::PaintStyle::borderWidth>(editorTokens.size.border);
 		}
+
 		if (ring_.has_value()) {
 			result.paint.with<attr::PaintStyle::ringColor>(ring_.value());
 			result.paint.with<attr::PaintStyle::ringWidth>(focusRingWidth);
 		}
+
 		if (bar_.has_value()) {
 			result.paint.with<attr::PaintStyle::barColor>(bar_.value());
 			result.paint.with<attr::PaintStyle::barWidth>(selectionBarWidth);
 		}
+
 		return result;
 	}
 
@@ -225,11 +237,12 @@ namespace {
 		ref<const engine::color> hover_,
 		ref<const engine::color> press_,
 		ref<const engine::color> selected_,
-		Opt<engine::color> focus_,
-		Opt<engine::color> focusBorder_,
+		const Opt<engine::color> focus_,
+		const Opt<engine::color> focusBorder_,
 		const Opt<engine::color> selectedBar_
 	) {
 		using enum InteractiveStateFlagBits;
+
 		// selected|hover keeps the selected fill: single-bit precedence would put hover above selected.
 		// Press ranks above hover, so a hover|press layer is not needed.
 		style_.states.emplace_back(layer(StyleStates { eHover }, hover_));
@@ -237,6 +250,7 @@ namespace {
 		style_.states.emplace_back(layer(StyleStates { eSelected }, selected_, None, None, selectedBar_));
 		style_.states.emplace_back(layer(StyleStates { eSelected } | StyleStates { eHover }, selected_, None, None, selectedBar_));
 		style_.states.emplace_back(layer(StyleStates { eFocus }, focus_, focusBorder_));
+
 		return style_;
 	}
 
@@ -248,8 +262,9 @@ namespace {
 		const u32 ellipsis_,
 		const ReflowWrap wrap_
 	) {
-		ComponentStyle style {};
+		auto style = ComponentStyle {};
 		style.text = StyleRule<TextStyleAttributes>::full(TextStyleAttributes { font_, size_, 1.F, align_, ellipsis_, wrap_, color_ });
+
 		return style;
 	}
 }
