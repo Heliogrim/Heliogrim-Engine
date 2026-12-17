@@ -101,8 +101,6 @@ void access::Structure<::SerializationModule::FlatTestWithArgsClass>::serialize(
 	const ::SerializationModule::FlatTestWithArgsClass& self_,
 	mref<StructScopedSlot> record_
 ) {
-	// Note: Will be supplied by the constructor arguments
-	// slot.insertSlot<String>("name") << self_->name;
 	Structure<::SerializationModule::TrivialTestClass>::serialize(self_.subclass, record_.insertStructSlot("subclass"));
 }
 
@@ -111,8 +109,6 @@ void access::Structure<::SerializationModule::FlatTestWithArgsClass>::hydrate(
 	cref<StructScopedSlot> record_,
 	ref<::SerializationModule::FlatTestWithArgsClass> target_
 ) {
-	// Note: Will be supplied by the constructor arguments
-	// slot.getSlot<String>("name") >> target_.name;
 	Structure<::SerializationModule::TrivialTestClass>::hydrate(record_.getStructSlot("subclass"), target_.subclass);
 }
 
@@ -159,8 +155,6 @@ void access::Structure<::SerializationModule::NestedTestWithArgsClass>::serializ
 	const ::SerializationModule::NestedTestWithArgsClass& self_,
 	mref<StructScopedSlot> record_
 ) {
-	// Note: Will be supplied by the constructor arguments
-	// slot.insertSlot<String>("data") << self_->data;
 	Structure<::SerializationModule::FlatTestWithArgsClass>::serialize(*self_.nested, record_.insertStructSlot("nested"));
 }
 
@@ -169,8 +163,6 @@ void access::Structure<::SerializationModule::NestedTestWithArgsClass>::hydrate(
 	cref<StructScopedSlot> record_,
 	ref<::SerializationModule::NestedTestWithArgsClass> target_
 ) {
-	// Note: Will be supplied by the constructor arguments
-	// slot.getSlot<String>("data") >> target_.data;
 }
 
 template <>

@@ -83,8 +83,6 @@ static void configureCtrls(cref<sptr<uikit::HorizontalLayout>> parent_) {
 static void configureViewport(cref<sptr<uikit::HorizontalLayout>> parent_) {
 	auto viewport = make_sptr<EditorSceneViewport>();
 	// TODO: Handle Viewport UI Scaling
-	//viewport->attr.width.setValue({ ReflowUnitType::eRelative, 1.F });
-	//viewport->attr.height.setValue({ ReflowUnitType::eRelative, 1.F });
 	viewport->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 	viewport->getLayoutAttributes().update<attr::BoxLayout::heightGrow>(1.F);
 	parent_->addChild(viewport);
@@ -123,10 +121,8 @@ static void configureViewport(cref<sptr<uikit::HorizontalLayout>> parent_) {
 
 	/**/
 
-	//auto viewportOverlay = make_sptr<Overlay>();
 	auto viewOverBox = make_sptr<uikit::HorizontalLayout>();
 
-	//parent_->addChild(viewportOverlay);
 	/*viewportOverlay->setContent(viewOverBox);*/ {
 		auto statsWrapper = make_sptr<uikit::VerticalLayout>();
 

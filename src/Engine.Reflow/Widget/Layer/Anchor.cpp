@@ -57,7 +57,6 @@ const ptr<const NullChildren> Anchor::children() const {
 }
 
 void Anchor::render(ptr<ReflowCommandBuffer> cmd_) {
-	// __noop();
 }
 
 PrefetchSizing Anchor::prefetchSizing(ReflowAxis axis_, ref<const ReflowState> state_) const {

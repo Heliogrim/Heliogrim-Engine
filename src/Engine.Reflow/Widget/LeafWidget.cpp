@@ -17,9 +17,7 @@ math::fvec2 LeafWidget::computeReferenceSize(ReflowAxis axis_) const {
 }
 
 void LeafWidget::computeSizing(ReflowAxis axis_, ref<const ReflowPassState> passState_) {
-	// __noop();
 }
 
 void LeafWidget::applyLayout(ref<ReflowState> state_) {
-	// __noop();
 }

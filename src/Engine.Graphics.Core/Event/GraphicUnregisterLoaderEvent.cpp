@@ -19,7 +19,6 @@ bool GraphicUnregisterLoaderEvent::canceled() const noexcept {
 }
 
 void GraphicUnregisterLoaderEvent::cancel() noexcept {
-	// __noop;
 }
 
 ref<engine::resource::LoaderManager> GraphicUnregisterLoaderEvent::getLoaderManager() const noexcept {

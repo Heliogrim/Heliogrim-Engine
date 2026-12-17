@@ -91,18 +91,8 @@ void BoxShapeCollisionModel::readback(ref<PhysicsSceneSystem> system_) {
 	}
 
 	const auto read = _body->GetWorldTransform();
+	// TODO: Read back parent-first so the relative pose is derived from the parent's world pose.
 	origin->setRelativeLocationAndRotator(::into<math::Location>(read.GetTranslation()), ::into<math::Rotator>(read.GetQuaternion()));
-	#if FALSE
-	// TODO: Required Root(Parent) to Child ordered readback update.
-	const auto read = _body->GetWorldTransform();
-	const auto& parent = origin->getParentComponent()->getLocalTransform();
-
-	const auto relTranslation = parent.location() - read.GetTranslation();
-	const auto relRotation = parent.rotator() - read.GetQuaternion();
-
-	origin->getLocalTransform().setLocation(relTranslation);
-	origin->getLocalTransform().setRotator(relRotation);
-	#endif
 }
 
 void BoxShapeCollisionModel::destroy(ref<PhysicsSceneSystem> system_) {

@@ -14,11 +14,6 @@ UnfairSpinLock::UnfairSpinLock() :
 
 UnfairSpinLock::~UnfairSpinLock() noexcept {
 	// Assuming that spin lock is used while destroying is erroneous
-	/*
-	u64 expect { 0 };
-	if (_gate != expect && !try_release())
-	    throw std::runtime_error("Can not destroy spin lock while gate is locked by other thread");
-	 */
 }
 
 void UnfairSpinLock::acquire() noexcept {

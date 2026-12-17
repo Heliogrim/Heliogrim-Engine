@@ -43,7 +43,6 @@ bool EditorTiffTextureTransformer::canUse(nmpt<const engine::assets::TextureAsse
 			return false;
 		}
 
-		// /^(.+)\.(ti(f){1,2})$/gi
 		if (name->ends_with(u8".tif")) {
 			return true;
 		}

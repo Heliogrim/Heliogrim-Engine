@@ -68,12 +68,6 @@ TextureFormat Surface::getImageFormat(const Device& device_) const {
 
 	vk::Format format = vk::Format::eUndefined;
 	for (auto& entry : candidates) {
-		/*
-		if (entry.format == vk::Format::eR8G8B8A8Srgb && entry.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear) {
-		    format = vk::Format::eR8G8B8A8Srgb;
-		}
-		 */
-
 		if (entry.format == vk::Format::eB8G8R8A8Unorm && entry.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear) {
 			format = vk::Format::eB8G8R8A8Unorm;
 			break;

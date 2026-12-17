@@ -92,8 +92,6 @@ tl::expected<smr<const GraphicsPass>, AccelerationPassFactoryError> VkAccelerati
 			hasDepthStencil = true;
 		} else {
 			targetLayout = vk::ImageLayout::eColorAttachmentOptimal;
-			//targetLayout = vk::ImageLayout::ePresentSrcKHR;
-			// Warning: targetLayout = vk::ImageLayout::eAttachmentOptimal;
 		}
 
 		if (not inputSymbol.empty()) {
@@ -108,7 +106,6 @@ tl::expected<smr<const GraphicsPass>, AccelerationPassFactoryError> VkAccelerati
 				sourceLayout = vk::ImageLayout::eStencilAttachmentOptimal;
 			} else {
 				sourceLayout = vk::ImageLayout::eColorAttachmentOptimal;
-				// Warning: sourceLayout = vk::ImageLayout::eAttachmentOptimal;
 			}
 
 			loadOp = vk::AttachmentLoadOp::eLoad;
@@ -173,7 +170,6 @@ tl::expected<smr<const GraphicsPass>, AccelerationPassFactoryError> VkAccelerati
 			hasDepthStencil = true;
 		} else {
 			sourceLayout = vk::ImageLayout::eColorAttachmentOptimal;
-			// Warning: sourceLayout = vk::ImageLayout::eAttachmentOptimal;
 		}
 
 		// Enforce no transition to input only symbols

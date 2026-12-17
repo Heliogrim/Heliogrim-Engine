@@ -30,10 +30,6 @@
 #undef VK_USE_PLATFORM_XCB_KHR
 #endif
 
-// #define VULKAN_HPP_DISABLE_ENHANCED_MODE
-// #define VULKAN_HPP_NO_CONSTRUCTORS
-// #define VULKAN_HPP_NO_SETTERS
-// #define VULKAN_HPP_NO_STRUCT_CONSTRUCTORS
 #define VULKAN_HPP_NO_SPACESHIP_OPERATOR
 // Compile-time trim: vk::to_string and Unique/Shared handles are unused
 #define VULKAN_HPP_NO_TO_STRING

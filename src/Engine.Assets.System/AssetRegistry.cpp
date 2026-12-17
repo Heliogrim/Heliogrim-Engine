@@ -225,8 +225,6 @@ void AssetRegistry::findAssetsByPath(
 
 	_SCTRL_SGATE(_mtx);
 
-	//const auto encoded = path_.encode();
-
 	const auto* const table = static_cast<const ptr<const AutoIndexTable<UrlIndex>>>(_indexUrl);
 	table->get(url, options_, assets_);
 }

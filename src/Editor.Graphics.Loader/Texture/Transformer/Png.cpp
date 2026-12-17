@@ -93,7 +93,7 @@ EditorPngTextureTransformer::loader_traits::response::type EditorPngTextureTrans
 			.layers = 1uL,
 			.extent = asset->getExtent(),
 			.format = asset->getTextureFormat(),
-			.mipLevels = { 0uL, /* asset->getMipLevelCount() - 1uL */ 0uL },
+			.mipLevels = { 0uL, 0uL },
 			.type = asset->getTextureType()
 		}
 	);

@@ -7,8 +7,6 @@ using namespace hg;
 
 namespace Common::Collection {
 	TEST(InlineAutoArray, ZeroSize) {
-		//InlineAutoArray<size_t, 0> tmp {};
-		// Result: Will not compile due to min capacity constraint
 	}
 
 	TEST(InlineAutoArray, SingleSize) {

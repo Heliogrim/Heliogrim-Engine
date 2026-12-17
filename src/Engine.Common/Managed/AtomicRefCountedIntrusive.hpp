@@ -234,10 +234,6 @@ namespace hg {
 		template <typename... Args_> requires std::is_constructible_v<Ty_, Args_...>
 		[[nodiscard]] constexpr static this_type create(Args_&&... args_) noexcept {
 
-			// TODO: auto alloc = std::allocator<Ty_> {};
-			// TODO: auto alloc_traits = std::allocator_traits<std::allocator<Ty_>> {};
-
-			// TODO: auto obj = alloc.allocate(1);
 			// TODO: alloc_traits.construct(alloc, obj, std::forward<Args_>(args_)...);
 
 			using alloc_type = std::remove_const_t<Ty_>;

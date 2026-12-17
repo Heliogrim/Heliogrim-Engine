@@ -180,7 +180,7 @@ EventReply VScrollBox::invokeOnWheel(ref<const WheelEvent> event_) {
 	}
 
 	constexpr float scrollInvSpeed = 32.F;
-	const auto diff { event_._value * (/* _overflow /  */scrollInvSpeed) };
+	const auto diff { event_._value * (scrollInvSpeed) };
 	const auto normalized { diff.y / _overflow };
 
 	_scrollValue -= normalized;

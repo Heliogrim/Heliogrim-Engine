@@ -29,8 +29,6 @@ sptr<Widget> TreeViewBase::generateRow(cref<TreeViewItem> view_, cref<sptr<Widge
 	wrapper->setStateTheme(InteractiveStateFlagBits::eSelected, theming->getStatedTheme(2u, { .selected = true }));
 
 	// TODO: Warning: This will break the tree view
-	//wrapper->style()->minHeight = ReflowUnit { ReflowUnitType::eAbsolute, row_min_height };
-	//wrapper->style()->margin = Margin { static_cast<float>(view_.depth) * ident_per_level, 0.F, 0.F, 0.F };
 	wrapper->getLayoutAttributes().update<attr::BoxLayout::placement>(ReflowPlacement::eMiddleLeft);
 	wrapper->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 	wrapper->getLayoutAttributes().update<attr::BoxLayout::minHeight>(

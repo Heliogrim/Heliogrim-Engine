@@ -13,33 +13,17 @@ DataLayoutReflect::DataLayoutReflect() :
 DataLayoutReflect::~DataLayoutReflect() noexcept = default;
 
 ptr<ClassMetaBase> DataLayoutReflect::instantiate() const {
-    // TODO:
-    // WARNING:
-    // ERROR:
-    //return _rclass->instantiate();
     return nullptr;
 }
 
 void DataLayoutReflect::destroy(mref<ptr<ClassMetaBase>> obj_) const {
-    // TODO:
-    // WARNING:
-    // ERROR:
-    //_rclass->destroy(std::move(obj_));
 }
 
 void DataLayoutReflect::constructInPlace(const ptr<void> dst_) const {
-    // TODO:
-    // WARNING:
-    // ERROR:
-    //hasClass() ? _rclass->construct(dst_) : _ipc(dst_);
     _ipc(dst_);
 }
 
 void DataLayoutReflect::destroyInPlace(const ptr<void> dst_) const {
-    // TODO:
-    // WARNING:
-    // ERROR:
-    //hasClass() ? _rclass->destruct(static_cast<const ptr<ClassMetaBase>>(dst_)) : _ipd(dst_);
     _ipd(dst_);
 }
 

@@ -23,7 +23,6 @@ void SkyboxModel::create(const ptr<render::RenderSceneSystem> system_) {
 
 	auto origin = Cast<SkyboxComponent>(owner());
 
-	//_boundary = origin->getBoundaries();
 	if (origin->getSkyboxGeometry().isValid()) {
 		_skyboxGeometryAsset = origin->getSkyboxGeometry().getAssetRef();
 		_skyboxGeometryResource = engine::ResourceManager::get()->loader().load(std::addressof(*_skyboxGeometryAsset), nullptr);

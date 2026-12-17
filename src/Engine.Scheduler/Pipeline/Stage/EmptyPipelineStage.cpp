@@ -16,11 +16,9 @@ EmptyPipelineStage::EmptyPipelineStage(
 EmptyPipelineStage::~EmptyPipelineStage() noexcept = default;
 
 void EmptyPipelineStage::staticDispatch([[maybe_unused]] cref<StaticStageDispatcher> dispatcher_) {
-	// __noop();
 }
 
 void EmptyPipelineStage::dynamicDispatch([[maybe_unused]] cref<DynamicStageDispatcher> dispatcher_) {
-	// __noop();
 }
 
 graph::StageDecl EmptyPipelineStage::decl() const noexcept {

@@ -130,7 +130,6 @@ Result<void, IoQueryGuard<void>::error_type> ExtendedStorageSystem::execQuery(
 	}
 	const auto release = ReleaseOnExit { .action = query_, .context = context };
 
-	/* auto execResult = */
 	query_.exec(::hg::move(queryFn_));
 	// Warning: query_.cleanup() should be auto called after guard release.
 

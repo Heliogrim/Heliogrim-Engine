@@ -26,26 +26,12 @@ namespace hg {
 		return uptr<Ty_>(new Ty_ { std::forward<Args_>(args_)... });
 	}
 
-	/*
-	template <class Ty, class... Args>
-	uptr<Ty> make_uptr(Args&&... args_) {
-	    return std::make_unique<Ty>(std::forward<Args>(args_)...);
-	}
-	 */
-
 	/* Shared Pointer (STD) */
 
 	template <CompleteType Ty_, class... Args_> requires std::is_constructible_v<Ty_, Args_...>
 	sptr<Ty_> make_sptr(Args_&&... args_) {
 		return std::make_shared<Ty_>(std::forward<Args_>(args_)...);
 	}
-
-	/*
-	template <class Ty_, class... Args_> requires std::is_constructible_v<sptr<Ty_>, Args_...>
-	sptr<Ty_> make_sptr(Args_&&... args_) {
-	    return std::make_shared<Ty_>(std::forward<Args_>(args_)...);
-	}
-	 */
 
 	/* Shared Memory References */
 

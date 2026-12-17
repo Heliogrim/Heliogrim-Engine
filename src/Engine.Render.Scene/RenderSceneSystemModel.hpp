@@ -51,9 +51,9 @@ namespace hg::engine::render {
 		void relocate(ref<const acs::RelocationTable> table_) noexcept;
 
 	public:
-		virtual void create(const ptr<RenderSceneSystem> system_/* const ptr<SceneComponent> origin_ */) = 0;
+		virtual void create(const ptr<RenderSceneSystem> system_) = 0;
 
-		virtual void update(const ptr<RenderSceneSystem> system_/* const ptr<SceneComponent> origin_ */) = 0;
+		virtual void update(const ptr<RenderSceneSystem> system_) = 0;
 
 		virtual void destroy(const ptr<RenderSceneSystem> system_) = 0;
 

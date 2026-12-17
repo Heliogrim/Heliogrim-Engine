@@ -57,7 +57,6 @@ bool EditorHdrTextureTransformer::canUse(nmpt<const engine::assets::TextureAsset
 			return false;
 		}
 
-		// /^(.+)\.(hdr)$/gi
 		if (name->ends_with(u8".hdr")) {
 			return true;
 		}
@@ -88,7 +87,7 @@ EditorHdrTextureTransformer::loader_traits::response::type EditorHdrTextureTrans
 			.layers = 1uL,
 			.extent = asset->getExtent(),
 			.format = asset->getTextureFormat(),
-			.mipLevels = { 0uL, /* asset->getMipLevelCount() - 1uL */ 0uL },
+			.mipLevels = { 0uL, 0uL },
 			.type = asset->getTextureType()
 		}
 	);

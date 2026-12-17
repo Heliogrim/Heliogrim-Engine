@@ -140,7 +140,6 @@ EventReply InputFloat::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 			return EventResponse::eConsumed;
 		}
 
-		//_value.append(&event_._key, 1);
 		constexpr char code { 0x2E };
 		_stringified.append(&code, 1);
 

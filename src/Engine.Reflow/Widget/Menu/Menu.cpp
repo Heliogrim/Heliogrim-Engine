@@ -14,7 +14,6 @@ Menu::Menu() :
 	_content() {
 	/**/
 	_anchor = make_sptr<Anchor>();
-	//_anchor->setParent(shared_from_this());
 	_anchor->state().unset(WidgetStateFlagBits::eVisible);
 }
 

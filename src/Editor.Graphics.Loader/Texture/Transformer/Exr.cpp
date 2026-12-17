@@ -68,7 +68,6 @@ bool EditorExrTextureTransformer::canUse(nmpt<const engine::assets::TextureAsset
 			return false;
 		}
 
-		// /^(.+)\.(exr)$/gi
 		if (name->ends_with(u8".exr")) {
 			return true;
 		}
@@ -99,7 +98,7 @@ EditorExrTextureTransformer::loader_traits::response::type EditorExrTextureTrans
 			.layers = 1uL,
 			.extent = asset->getExtent(),
 			.format = asset->getTextureFormat(),
-			.mipLevels = { 0uL, /* asset->getMipLevelCount() - 1uL */ 0uL },
+			.mipLevels = { 0uL, 0uL },
 			.type = asset->getTextureType()
 		}
 	);

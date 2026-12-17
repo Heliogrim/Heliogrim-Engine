@@ -50,7 +50,6 @@ namespace hg::engine::render::graph {
 			mref<DescriptionValue<graphics::TextureType>> textureType_,
 			mref<DescriptionValue<graphics::TextureFormat>> textureFormat_,
 			mref<DescriptionValue<u32>> textureLayers_,
-			//mref<DescriptionValue<math::uivec3>> textureExtent_,
 			mref<DescriptionValue<ActiveMipBitMask>> textureMips_
 		) noexcept;
 
@@ -67,7 +66,6 @@ namespace hg::engine::render::graph {
 		DescriptionValue<graphics::TextureFormat> _textureFormat;
 
 		DescriptionValue<u32> _textureLayers;
-		//DescriptionValue<math::uivec3> _textureExtent;
 
 		DescriptionValue<ActiveMipBitMask> _textureMips;
 

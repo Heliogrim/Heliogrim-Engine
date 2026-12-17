@@ -17,14 +17,12 @@ TextureDescription::TextureDescription(
     mref<DescriptionValue<TextureType>> textureType_,
     mref<DescriptionValue<TextureFormat>> textureFormat_,
     mref<DescriptionValue<u32>> textureLayers_,
-    //mref<DescriptionValue<math::uivec3>> textureExtent_,
     mref<DescriptionValue<ActiveMipBitMask>> textureMips_
 ) noexcept :
     InheritMeta(),
     _textureType(textureType_),
     _textureFormat(textureFormat_),
     _textureLayers(textureLayers_),
-    //_textureExtent(textureExtent_),
     _textureMips(std::move(textureMips_)) {}
 
 TextureDescription::~TextureDescription() noexcept = default;

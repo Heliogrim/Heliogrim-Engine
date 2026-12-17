@@ -57,7 +57,6 @@ bool EditorJpegTextureTransformer::canUse(nmpt<const engine::assets::TextureAsse
 			return false;
 		}
 
-		// /^(.+)\.(jp(e){0,1}g)$/gi
 		if (name->ends_with(u8".jpg")) {
 			return true;
 		}
@@ -92,7 +91,7 @@ EditorJpegTextureTransformer::loader_traits::response::type EditorJpegTextureTra
 			.layers = 1uL,
 			.extent = asset->getExtent(),
 			.format = asset->getTextureFormat(),
-			.mipLevels = { 0uL, /* asset->getMipLevelCount() - 1uL */ 0uL },
+			.mipLevels = { 0uL, 0uL },
 			.type = asset->getTextureType()
 		}
 	);

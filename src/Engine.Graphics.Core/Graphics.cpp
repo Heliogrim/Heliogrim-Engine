@@ -48,12 +48,6 @@ void Graphics::hookEngineState() {
 
 			const auto scene = event_.getUniverse()->getScene();
 
-			/*
-			if (not sceneClass->isType<scene::IRenderScene>()) {
-			    return;
-			}
-			 */
-
 			if (not scene->hasSceneSystem(render::RenderSceneSystem::getStaticMetaClass())) {
 				return;
 			}
@@ -68,12 +62,6 @@ void Graphics::hookEngineState() {
 
 			const auto scene { event_.getUniverse()->getScene() };
 			const auto* const sceneClass { scene->getMetaClass() };
-
-			/*
-			if (not sceneClass->isType<scene::IRenderScene>()) {
-			    return;
-			}
-			 */
 
 			if (not scene->hasSceneSystem(render::RenderSceneSystem::getStaticMetaClass())) {
 				return;

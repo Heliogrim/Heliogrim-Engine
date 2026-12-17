@@ -34,8 +34,6 @@ namespace ReflectModule {
 	};
 
 	TEST(HeliogrimObject, Create) {
-		//
-		//auto obj { HeliogrimObject::create<TestBase01>() };
 		auto obj = new TestBase01();
 
 		//
@@ -46,8 +44,6 @@ namespace ReflectModule {
 	}
 
 	TEST(HeliogrimObject, FinalIdentity) {
-		//
-		//auto obj { HeliogrimObject::create<TestDerived01F>() };
 		auto obj = new TestDerived01F();
 
 		// Same Class Check
@@ -60,8 +56,6 @@ namespace ReflectModule {
 		EXPECT_FALSE(obj->getMetaClass()->exact<TestDerived02F>());
 		EXPECT_NE(::hg::refl::TypeId<TestDerived02F>(), obj->getMetaClass()->typeId());
 
-		// Base Class Check
-		//EXPECT_TRUE(obj->getMetaClass()->isType<TestBase01>());
 		EXPECT_FALSE(obj->getMetaClass()->exact<TestBase01>());
 		EXPECT_NE(::hg::refl::TypeId<TestBase01>(), obj->getMetaClass()->typeId());
 

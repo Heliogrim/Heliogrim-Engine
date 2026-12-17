@@ -45,7 +45,6 @@ namespace hg::engine::graphics {
 	public:
 		[[nodiscard]] VirtualMemoryPageState state() const noexcept;
 
-		//private:
 	public:
 		uptr<memory::AllocatedMemory> _memory;
 

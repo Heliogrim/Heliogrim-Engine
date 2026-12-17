@@ -124,7 +124,6 @@ namespace hg::engine::scene {
 		inline constexpr static size_t key_size = sizeof(key_type);
 		inline constexpr static size_t value_size = sizeof(value_type);
 
-		// inline constexpr static size_t page_size = 32786;// 32kB Memory Blocks
 		inline constexpr static size_t page_size = 1 << 20;// 1MB Memory Blocks
 		inline constexpr static size_t per_page = page_size / (key_size + value_size);
 
@@ -224,9 +223,6 @@ namespace hg::engine::scene {
 		 */
 		void tidy() noexcept {
 			if (_mem != nullptr) {
-				// TODO:
-				// destroy_values(ptr<value_type> from_, ptr<value_type> to_);
-				// destroy_keys(ptr<key_type> from_, ptr<key_type> to_);
 				for (auto entry : *this) {
 
 					ptr<key_type> key = const_cast<ptr<key_type>>(entry.first);

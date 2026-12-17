@@ -200,7 +200,6 @@ nmpt<SparseTexturePage> SparseTexture::makeOpaquePage(u32 layer_) {
 	for (u32 mip { 0 }; mip < _mipTailFirstLod; ++mip) {
 		extent.x >>= 1uL;
 		extent.y >>= 1uL;
-		//extent.z >>= 1uL;
 	}
 
 	/**

@@ -430,7 +430,6 @@ void autoIndex(ref<const storage::UrlScheme> baseScheme_, cref<path> root_) {
 			return true;
 		}
 
-		// IM_CORE_WARNF("Encountered auto-indexed meta file without an associated primary object.");
 		return true;
 	};
 

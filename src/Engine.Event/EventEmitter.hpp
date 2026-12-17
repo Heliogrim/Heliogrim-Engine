@@ -193,21 +193,6 @@ namespace hg {
 		using function_type = std::function<void(cref<EventType_>)>;
 
 	public:
-		/*
-		template <typename MtxType = MtxType_, typename = std::enable_if_t<!ExternalMtx_>>
-		StatelessEventEmitterBase() :
-		    _lhc(0),
-		    _listener(),
-		    _mtx() {}
-		 */
-
-		/*
-		template <typename MtxType = MtxType_, typename = std::enable_if_t<ExternalMtx_>>
-		StatelessEventEmitterBase(ref<std::remove_cvref_t<MtxType>> mtx_) :
-		    _lhc(0),
-		    _listener(),
-		    _mtx(mtx_) {}
-		 */
 
 		StatelessEventEmitterBase() :
 			_lhc(0),

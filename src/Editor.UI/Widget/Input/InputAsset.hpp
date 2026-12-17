@@ -38,7 +38,6 @@ namespace hg::editor::ui {
 		engine::reflow::SingleChildren _children;
 
 	public:
-		//[[nodiscard]] const ptr<const engine::reflow::Children> children() const override;
 
 	public:
 		void render(

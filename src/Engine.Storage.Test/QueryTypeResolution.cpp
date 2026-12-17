@@ -30,11 +30,9 @@ namespace StorageModule {
 
 	public:
 		void SetUp() override {
-			// __noop();
 		}
 
 		void TearDown() override {
-			// __noop();
 		}
 	};
 }
@@ -84,21 +82,12 @@ namespace StorageModule {
 
 		/**/
 
-		//const auto result = system.query(
-		//	clone(dist),
-		//	[](ref<engine::resource::StorageReadonlyArchive> archive_) {
-		//		archive_.flush();
-		//	}
-		//);
 		const auto factory = _resolver.resolveQuery(signature);
 		EXPECT_TRUE(factory.has_value());
 
 		auto query = (*factory)();
 
 		const auto preResult = query->prepare(clone(dist).into<IStorage>());
-		//const auto acqResult = query->acquire(context);
-		//query->exec([](const auto&) -> void {});
-		//query->release(context);
 		query->cleanup();
 	}
 

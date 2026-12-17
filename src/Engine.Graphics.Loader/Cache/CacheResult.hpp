@@ -27,7 +27,7 @@ namespace hg::engine::graphics::cache {
 
 	enum class StreamCacheResultType : u8 {
 		eUndefined = 0x0,
-		eResidential/* eStable | eSealed | eLocked */ = 0x1,
+		eResidential = 0x1,
 		eTransient/* eVolatile */ = 0x2,
 	};
 
@@ -44,7 +44,7 @@ namespace hg::engine::graphics::cache {
 		using result_type = ResultTypeType_;
 		using value_type = ValueType_;
 
-		using store_cnd_type = std::conjunction<std::is_void<ValueType_>/*, std::is_empty<ValueType_>*/>;
+		using store_cnd_type = std::conjunction<std::is_void<ValueType_>>;
 
 		using store_type = std::conditional_t<store_cnd_type::value,
 			std::type_identity_t<ResultTypeType_>,

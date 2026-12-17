@@ -104,7 +104,6 @@ namespace hg {
 		consteval CompileTable(const node_type (&entries_)[Size_], std::index_sequence<Idx_...>) noexcept :
 			_data { { entries_[Idx_] }... } {
 			static_assert(sizeof...(Idx_) == Size_, "Size of index sequence has to match the element count.");
-			//compile_sort(std::begin(_data), std::end(_data), Comparator_ {});
 		}
 
 		template <typename Type_, size_t... Idx_> requires std::is_nothrow_convertible_v<Type_, NodeType_>

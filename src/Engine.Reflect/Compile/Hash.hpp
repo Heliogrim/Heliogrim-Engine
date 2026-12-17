@@ -27,8 +27,6 @@ namespace hg {
 		}
 	};
 
-	// static_assert(std::_Always_false<const char*>, "Please use std::string_view instead.");
-
 	template <>
 	struct CompileHash<string_view> {
 		[[nodiscard]] constexpr size_t operator()(const string_view& value_) const noexcept {

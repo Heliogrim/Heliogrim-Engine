@@ -13,7 +13,6 @@ bool EditorGraphicsRegisterTransformerEvent::canceled() const noexcept {
 }
 
 void EditorGraphicsRegisterTransformerEvent::cancel() noexcept {
-	// __noop;
 }
 
 ref<editor::graphics::loader::EditorTextureTransformer> EditorGraphicsRegisterTransformerEvent::getProxy() const noexcept {

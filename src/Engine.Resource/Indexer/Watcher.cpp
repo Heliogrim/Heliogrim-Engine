@@ -36,9 +36,6 @@ void Watcher::tidy() {
 		 */
 		UnregisterWait(_waitHandle);
 
-		/**
-		 * Close Handle
-		 */
 		// FindCloseChangeNotification(_handle);
 		_handle = nullptr;
 	}
@@ -56,9 +53,6 @@ void Watcher::setup() {
 	_handle = FindFirstChangeNotificationW(static_cast<std::filesystem::path>(_root.path()).c_str(), TRUE, mask);
 	assert(_handle != INVALID_HANDLE_VALUE);
 
-	/**
-	 * Submit Waiting
-	 */
 	// WaitForSingleObject(_handle, 500000);
 	// WaitForMultipleObjects(1, &_handle, FALSE, 500000);
 	RegisterWaitForSingleObject(

@@ -104,7 +104,6 @@ ref<driver::vk::VkScopedResourceTable::this_type> driver::vk::VkScopedResourceTa
 }
 
 void driver::vk::VkScopedResourceTable::attach(mref<Holder> obj_) {
-	// TODO: _mayOwned.emplace_back(std::move(obj_));
 	_owned.emplace_back(std::move(obj_));
 }
 
@@ -416,12 +415,6 @@ bool driver::vk::VkScopedResourceTable::commit(
 		&dsai,
 		reinterpret_cast<ptr<::vk::DescriptorSet>>(descriptorSets_.data())
 	);
-
-	// assert(result == ::vk::Result::eSuccess);
-	// assert(result == ::vk::Result::eErrorOutOfHostMemory);/* Non-Recoverable */
-	// assert(result == ::vk::Result::eErrorOutOfDeviceMemory);/* Non-Recoverable */
-	// assert(result == ::vk::Result::eErrorFragmentation);/* Not-Expected */
-	// assert(result == ::vk::Result::eErrorOutOfPoolMemory);
 
 	if (result == ::vk::Result::eErrorOutOfPoolMemory) {
 		return allocateAndCommit(nextAllocSizes(), layout, descriptorSets_);

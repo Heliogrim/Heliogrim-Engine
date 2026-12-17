@@ -57,7 +57,6 @@ bool EditorTgaTextureTransformer::canUse(nmpt<const engine::assets::TextureAsset
 			return false;
 		}
 
-		// /^(.+)\.(tga)$/gi
 		if (name->ends_with(u8".tga")) {
 			return true;
 		}
@@ -88,7 +87,7 @@ EditorTgaTextureTransformer::loader_traits::response::type EditorTgaTextureTrans
 			.layers = 1uL,
 			.extent = asset->getExtent(),
 			.format = asset->getTextureFormat(),
-			.mipLevels = { 0uL, /* asset->getMipLevelCount() - 1uL */ 0uL },
+			.mipLevels = { 0uL, 0uL },
 			.type = asset->getTextureType()
 		}
 	);

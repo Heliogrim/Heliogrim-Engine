@@ -309,13 +309,6 @@ namespace hg::engine::storage::system {
 				// Problem:		therefore we are not able to pre-check the meta type id.
 				// Problem: `TypeId< Rc<Accessor< T >> >` vs `TypeId< T >`
 
-				//if (
-				//	(iter->inputTypeInfo.meta != nullptr && input_.value == nullptr) ||
-				//	(input_.typeId != iter->inputTypeInfo.meta->typeId())
-				//) {
-				//	continue;
-				//}
-
 				if (iter->inputTypeInfo.meta != nullptr && input_.value == nullptr) {
 					continue;
 				}

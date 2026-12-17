@@ -135,14 +135,4 @@ namespace hg {
 			std::forward<Rfn_>(rest_)...
 		);
 	}
-
-	/*
-	template <ClassHasMeta Ty_, reflect::TypeQueryable ...Types_, typename ReturnType_>
-	ReturnType_ switchType(Ty_* value_, std::function<ReturnType_(Types_*)>... fn_) {
-	    return switchTypeImpl<Ty_, ReturnType_, Types_...>(
-	        value_,
-	        std::forward<std::function<ReturnType_(Types_*)>>(fn_)...
-	    );
-	}
-	*/
 }

@@ -229,14 +229,6 @@ namespace hg::math {
 			return *this;
 		}
 
-		// reference_type conjunct(const reference_type other_) {
-		// 	return *this;
-		// }
-		//
-		// type conjuncted(const reference_type other_) const {
-		// 	return {};
-		// }
-
 	private:
 		vec3 _rotation;
 

@@ -85,7 +85,7 @@ GlobalCacheCtrl::stream_result_type<> GlobalCacheCtrl::markLoadedAsUsed(
 		ctrls.insert_or_assign(subresource_, new SubjectType { std::move(subresource_), 1uL });
 	}
 
-	return { StreamCacheResultType::eTransient /* eResidential */ };
+	return { StreamCacheResultType::eTransient };
 }
 
 GlobalCacheCtrl::stream_result_type<> GlobalCacheCtrl::markLoadedAsUsed(

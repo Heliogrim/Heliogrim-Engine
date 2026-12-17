@@ -15,7 +15,6 @@ bool GraphicRegisterImporterEvent::canceled() const noexcept {
 }
 
 void GraphicRegisterImporterEvent::cancel() noexcept {
-	// __noop;
 }
 
 ref<engine::res::ImporterManager> GraphicRegisterImporterEvent::getLoaderManager() const noexcept {

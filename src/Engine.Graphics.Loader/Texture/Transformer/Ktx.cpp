@@ -1266,7 +1266,6 @@ void transformer::convertKtx20Partial(
 
 	if (options_.mip < dst_->owner()->mipTailFirstLod()) {
 
-		//constexpr auto pageExt { 128uL };
 		const math::uivec3 pageExt { dst_->owner()->granularity() };
 
 		const math::uivec3 acc {
@@ -1327,92 +1326,6 @@ void transformer::convertKtx20Partial(
 
 		}
 	}
-
-	#if FALSE
-	/* (Optimization II :: Early-Exit Iterator Loop) */
-	bool changedMemory { false };
-	for (; pageIter != dst_->pages().end() && (*pageIter)->mipLevel() == options_.mip; ++pageIter) {
-
-		auto* page { *pageIter };
-
-		if (page->layer() != options_.layer) {
-			continue;
-		}
-
-		// Assuming the pages are sorted by there mip and linearized as grid, we can compute some `bounding box` to check
-		//bool testLower { false };
-		bool testUpper { false };
-
-	/*
-	 *              |                   |
-	 *   Offset     |   Y-Skip (ax*dy)  |
-	 *              |                   |
-	 *  ------------|-------------------|-------
-	 *              |                   |
-	 *  X-Skip (dx) |   Extent          |   X-Break (ix >= ox+ex)
-	 *              |                   |
-	 *  ------------|-------------------|-------
-	 *              |                   |
-	 *              |   Y-Break (iy >= oy+ey) | Exit
-	 *              |                   |
-	 */
-
-	#if FALSE
-	constexpr auto pageExt { 128uL };
-	const math::uivec3 acc { (dst_->width() >> options_.mip) / pageExt };
-	const math::uivec3 off { options_.offset / pageExt };
-	const math::uivec3 ext { options_.extent / pageExt };
-
-	u32 oi { off.x + off.y * acc.x };
-	const auto out { (off.x + ext.x) + (off.y + ext.y) * acc.x };
-
-	while (oi < out) {
-		for (u32 ix { 0uL }; ix < ext.x; ++ix) {
-			u32 idx { oi + ix };
-		}
-		oi += acc.x;
-	}
-	#endif
-
-	bool effected { false };
-	if (page->flags() & SparseTexturePageFlag::eOpaqueTail) {
-		effected = page->mipLevel() <= options_.mip;
-
-	} else {
-
-		if (page->mipLevel() != options_.mip) {
-			continue;
-		}
-
-		const auto minPage { page->offset() };
-		const auto maxPage { page->offset() + page->extent() };
-
-		const auto minDst { options_.offset };
-		const auto maxDst { options_.offset + options_.extent };
-
-		const auto pX { minPage.x >= maxDst.x || maxPage.x <= minDst.x };
-		const auto pY { minPage.y >= maxDst.y || maxPage.y <= minDst.y };
-		const auto pZ { minPage.z >= maxDst.z || maxPage.z <= minDst.z };
-
-		effected = !(pX || pY || pZ);
-
-		// Upper `bounding box` check for early exit
-		if (maxPage.x >= maxDst.x && maxPage.y >= maxDst.y && maxPage.z >= maxDst.z) {
-			testUpper = true;
-		}
-	}
-
-	if (effected && page->memory()->state() != VirtualMemoryPageState::eLoaded) {
-		dst_->owner()->load(page);
-		changedMemory = true;
-	}
-
-	// Early-Exit on last effected element
-	if (testUpper) {
-		break;
-	}
-    }
-	#endif
 
 	// TODO: !!! Move dirty flagging and update tracking into virtual texture itself !!!
 	if (changedMemory) {
@@ -1640,7 +1553,6 @@ void transformer::convertKtx20Partial(
 				const ptr<_::byte> memory = reinterpret_cast<ptr<_::byte>>(stage.memory->mapping);
 				streampos memPos = 0;
 
-				// for (u32 face { 0uL }; face < faceCount; ++face) {
 				for (u32 slice { minExt.z }; slice < maxExt.z; ++slice) {
 
 					const streamoff sliceOff = slice * planeSize;
@@ -1662,7 +1574,6 @@ void transformer::convertKtx20Partial(
 						memPos += seqRowSize;
 					}
 				}
-				// }
 
 				stage.flushAligned();
 				stage.unmap();
@@ -1844,7 +1755,7 @@ void transformer::unloadPartialTmp(
 
 		bool effected { false };
 		if (page->flags() & SparseTexturePageFlag::eOpaqueTail) {
-			// TODO: effected = page->mipLevel() <= options_->mip;
+			// TODO: restrict effected pages to options_->mip
 
 		} else {
 

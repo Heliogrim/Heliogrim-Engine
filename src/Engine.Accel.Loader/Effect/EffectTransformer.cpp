@@ -18,7 +18,6 @@ EffectTransformer::response_type::type EffectTransformer::operator()(
 ) const {
 
     // TODO: Request source data to load/parse serialized acceleration effects
-    //auto source = next_(next_type::next_request_type::type {}, next_type::next_request_type::options {});
 
     /**/
 

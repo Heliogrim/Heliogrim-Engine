@@ -6,7 +6,6 @@ import Engine.Resource;
 #endif
 
 namespace hg::engine::accel {
-	//class EffectResource; -> Typedef
 }
 
 namespace hg::engine::accel::loader {

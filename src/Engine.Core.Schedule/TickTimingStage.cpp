@@ -39,7 +39,6 @@ void schedule::TickTimingStage::staticDispatch(cref<StaticStageDispatcher> dispa
 }
 
 void schedule::TickTimingStage::dynamicDispatch(cref<DynamicStageDispatcher> dispatcher_) {
-	// __noop();
 }
 
 namespace hg::engine::core {

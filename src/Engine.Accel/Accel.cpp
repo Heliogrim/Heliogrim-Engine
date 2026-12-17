@@ -40,7 +40,6 @@ void Accel::setup() {
 	 */
 	auto& loader = ResourceManager::get()->loader();
 	accel::register_loader(loader, clone(_globalStorage));
-	// accel::register_importer(...);
 }
 
 void Accel::start() {}

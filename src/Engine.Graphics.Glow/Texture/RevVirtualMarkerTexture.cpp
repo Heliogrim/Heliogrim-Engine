@@ -372,7 +372,6 @@ s32 RevVirtualMarkerTexture::tileIndex(const math::uivec3 uvw_, const u32 level_
 	idx |= (colTile << internal_uvw_bit_per_dim);
 
 	// Warning: Z-Collapse :: Suppress third dimension
-	//idx += (layerTile * tilesPerCol * tilesPerRow);
 
 	return { result | idx };
 }
@@ -390,7 +389,6 @@ std::pair<s32, math::uivec3> RevVirtualMarkerTexture::tileFromIndex(const u16 in
 
 	const auto tilesPerRow { (extent.x / _tileExtent.x) + ((extent.x % _tileExtent.x) ? 1uL : 0uL) };
 	const auto tilesPerCol { (extent.y / _tileExtent.y) + ((extent.y % _tileExtent.y) ? 1uL : 0uL) };
-	// Warning: Z-Collapsed :: const auto tilesPerLayer { (extent.z / _tileExtent.z) + ((extent.z % _tileExtent.z) ? 1uL : 0uL) };
 
 	if (not isSupportedMip(mip) || dx >= tilesPerRow || dy >= tilesPerCol) {
 		return std::make_pair(-1L, math::uivec3 {});
@@ -669,7 +667,6 @@ Vector<u16> RevVirtualMarkerTexture::tileBitToIndex(const ptr<const u32> bitmask
 
 				__m256i idcv = _mm256_i32gather_epi32(reinterpret_cast<int const*>(cursor), ibod, 1);
 				idcv = _mm256_srav_epi32(idcv, iibod);
-				//const __mmask8 irv = _mm256_test_epi32_mask(idcv, mask); // Warning: Requires AVX512-F
 				auto irv = _mm256_and_epi32(idcv, mask);
 
 				for (u32 i = 0; i < 8; ++i) {

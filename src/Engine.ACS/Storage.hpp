@@ -288,7 +288,6 @@ namespace hg::engine::acs {
 		 */
 		void erase(const index_type& idx_) {
 
-			// destruct_inplace<key_type>(&_keys[idx_]);
 			_keys[idx_] = InvalidKey;
 			destruct_inplace<value_type>(&_values[idx_]);
 
@@ -1571,13 +1570,6 @@ namespace hg::engine::acs {
 				return ++(*this), origin;
 			}
 
-			/*
-			this_type operator--(int) {
-			    auto origin = *this;
-			    return --(*this), origin;
-			}
-			 */
-
 			/**
 			 * Addition operator
 			 *
@@ -1593,14 +1585,6 @@ namespace hg::engine::acs {
 				target += range_;
 				return target;
 			}
-
-			/*
-			this_type operator-(const index_type range_) const {
-			    auto target { *this };
-			    target -= range_;
-			    return target;
-			}
-			 */
 
 			/**
 			 * Addition assignment operator

@@ -15,7 +15,7 @@ PackageReadWriteArchive::PackageReadWriteArchive(
 	InheritMeta(
 		package_.getLinker().getStorage(),
 		linked_.data.offset,
-		streamsize {}/*linked_.data.size*/
+		streamsize {}
 	),
 	_package(package_),
 	_linked(linked_),

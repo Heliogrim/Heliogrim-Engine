@@ -31,16 +31,12 @@ NativeWindowFlags Win32Window::flags() const noexcept {
 }
 
 math::ivec2 Win32Window::offset() const noexcept {
-	//return _offset;
-
 	math::ivec2 tmp {};
 	SDL_GetWindowPosition(_sdlWnd, &tmp.x, &tmp.y);
 	return tmp;
 }
 
 math::ivec2 Win32Window::size() const noexcept {
-	//return _size;
-
 	math::ivec2 tmp {};
 	SDL_GetWindowSize(_sdlWnd, &tmp.x, &tmp.y);
 	return tmp;

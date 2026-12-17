@@ -40,7 +40,6 @@ namespace StorageModule {
 			/**/
 
 			// Note: Just guarantee for the test, that we do not interfere with anything
-			//ASSERT_TRUE(not std::filesystem::exists(root));
 			if (std::filesystem::exists(_tmpRoot)) {
 				std::filesystem::remove_all(_tmpRoot);
 			}

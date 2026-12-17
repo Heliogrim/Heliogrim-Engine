@@ -312,7 +312,6 @@ UniquePtr<SceneHierarchyView> editor::ui::makeSceneHierarchyView(ref<SceneHierar
 	const auto contentStack = make_sptr<uikit::Stack>();
 	const auto contentBg = make_sptr<uikit::Paint>(ReflowClassList { "[Test]"sv }, nullptr);
 
-	//const auto content = make_sptr<uikit::VScrollBox>();
 	const auto tree = make_sptr<TreeView<service::SceneHierarchyEntry, std::type_identity_t>>();
 
 	contentStack->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
@@ -321,7 +320,6 @@ UniquePtr<SceneHierarchyView> editor::ui::makeSceneHierarchyView(ref<SceneHierar
 	tree->set<attr::BoxLayout::widthGrow>(1.F);
 	tree->set<attr::BoxLayout::heightGrow>(1.F);
 
-	//content->addChild(clone(tree));
 	contentStack->addChild(::hg::move(contentBg));
 	contentStack->addChild(clone(tree));
 

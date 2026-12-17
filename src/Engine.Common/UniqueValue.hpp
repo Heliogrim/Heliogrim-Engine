@@ -14,7 +14,6 @@ namespace hg {
 	struct UniqueValueDefaultDestroyer {
 		template <CompleteType Type_>
 		constexpr void operator()([[maybe_unused]] const ptr<Type_> obj_) const noexcept {
-			// __noop();
 		}
 	};
 

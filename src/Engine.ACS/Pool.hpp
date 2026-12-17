@@ -49,22 +49,6 @@ namespace hg::engine::acs {
 			// TODO:
 		}
 
-		//void each(const each_lambda_const& lambda_) const {
-		//    auto it = _storage.begin();
-		//    const auto end = _storage.end();
-		//    for (; it != _storage.end(); ++it) {
-		//        lambda_(it.entity_id(), it.component());
-		//    }
-		//}
-		//
-		//void transform(const each_lambda& lambda_) {
-		//    auto it = _storage.begin();
-		//    const auto end = _storage.end();
-		//    for (; it != _storage.end(); ++it) {
-		//        lambda_(it.entity_id(), it.component());
-		//    }
-		//}
-
 	private:
 		static ptr_type _this;
 

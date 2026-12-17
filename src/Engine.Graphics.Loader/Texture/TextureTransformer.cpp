@@ -292,5 +292,4 @@ engine::resource::loader::CacheStreamResponse<engine::assets::TextureAsset>::typ
 
 	auto cpy = request_;
 	partialTranspose(std::move(request_), std::move(options_), std::move(src), cpy.into<TextureResource>());
-	// return (void);
 }

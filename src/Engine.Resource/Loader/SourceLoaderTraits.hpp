@@ -68,7 +68,6 @@ namespace hg::engine::resource::loader {
 
 		template <typename Type_>
 		using wrapper_type = std::type_identity_t<Type_>;
-		//using value_type = storage::AccessBlobReadonly;
 		using value_type = std::pair<ref<storage::StorageSystem>, Arci<storage::IStorage>>;
 
 		using type = wrapper_type<value_type>;
@@ -101,7 +100,6 @@ namespace hg::engine::resource::loader {
 
 		template <typename Type_>
 		using wrapper_type = std::type_identity_t<Type_>;
-		//using value_type = storage::AccessBlobReadonly;
 		using value_type = std::pair<ref<storage::StorageSystem>, Arci<storage::IStorage>>;
 
 		using type = wrapper_type<value_type>;

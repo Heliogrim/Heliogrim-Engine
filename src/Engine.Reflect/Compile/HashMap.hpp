@@ -203,7 +203,6 @@ namespace hg {
 			auto it = start;
 			const auto end = this->end();
 			for (; it != end && (*it)->first == key_; ++it) {
-				// __noop();
 			}
 
 			return static_cast<size_t>(std::distance(start, it));

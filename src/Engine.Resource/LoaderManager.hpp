@@ -80,13 +80,6 @@ namespace hg::engine::resource {
 			return this->registerLoader(AssetType_::typeId, loader_);
 		}
 
-		/*
-		template <assets::IsStreamableAsset AssetType_>
-		bool registerLoader(cref<sptr<StreamLoader<AssetType_>>> loader_) noexcept {
-		    return this->registerLoader(AssetType_::typeId, loader_);
-		}
-		 */
-
 		/**
 		 * Unregisters the given loader for all typeIds
 		 *
@@ -118,9 +111,6 @@ namespace hg::engine::resource {
 
 	public:
 		// TODO: Future<ptr<res::Resource>> `preload|load|loadImmediately` (typeId_, guid_, ...args_?)
-
-		// template<typename ...Args_>
-		// Future<ptr<res::Resource>> load(cref<type_id> typeId_, cref<asset_guid> guid_, mref<Args_> ...args_);
 
 		/**
 		 * Preloads the requested resource underlying of given asset

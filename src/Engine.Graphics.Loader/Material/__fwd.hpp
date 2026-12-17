@@ -6,7 +6,6 @@ import Engine.Resource;
 #endif
 
 namespace hg::engine::graphics {
-	//class MaterialResource; -> Typedef
 }
 
 namespace hg::engine::graphics::loader {

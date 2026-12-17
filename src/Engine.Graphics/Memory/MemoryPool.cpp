@@ -57,7 +57,6 @@ void MemoryPool::tidy() {
 			poolContains(entry->parent) &&
 			free(entry)
 		) {
-			// __noop();
 		} else {
 			AllocatedMemory::free(std::move(entry));
 		}
@@ -81,7 +80,6 @@ void MemoryPool::tidy() {
 			}
 		}
 		#endif
-		//::hg::assertrt((++lastChangeTrack) < lastChangeSize);
 	}
 
 	_memory.clear();
@@ -371,7 +369,6 @@ bool MemoryPool::free(ref<uptr<AllocatedMemory>> mem_, bool cascade_) {
 		std::ranges::distance(ube, lbe) > 0LL &&
 		treeMerge(ube, lbe, mem_)
 	) {
-		// __noop();
 	} else {
 		_memory.insert(ube, std::move(mem_));
 	}

@@ -623,8 +623,6 @@ void supportAddArchiveStoreMutationStages(ref<StorageActionResolver> resolver_) 
 		::hg::forward<decltype(val_)>(val_).value.reset();
 
 		// Problem: We need to identify resources and cached access to invalidate them.
-		// Warning: ctx_.store.map.clear();
-		// Warning: ctx_.caches.map.clear();
 	};
 
 	auto stageTypeInfo = StageTypeInfo {

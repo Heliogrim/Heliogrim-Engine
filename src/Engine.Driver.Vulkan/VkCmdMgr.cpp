@@ -86,8 +86,6 @@ void VkCmdMgr::commit() {
 
 	queue->submit(batch, fence);
 
-	// TODO: committed.push_back(std::move(batch));
-
 	// Warning: Temporary
 	[[maybe_unused]] const auto waitResult = device->vkDevice().waitForFences(1, &fence, true, UINT64_MAX);
 	device->vkDevice().destroyFence(fence);

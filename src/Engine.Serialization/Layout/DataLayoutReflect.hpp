@@ -26,8 +26,6 @@ namespace hg::engine::serialization {
 		unary_fnc<void, const ptr<void>> _ipd;
 
 		// TODO: check whether we want to store more helper functions like `indirect resize` or `indirect shrink_to_fit` for container optimization
-		// binary_fnc<void, const ptr<void>, const u64> _pre; // `self->resize(const u64 count_)`
-		// unary_fnc<void, const ptr<void>> _post; // `self->shrink_to_fit()` | `self->clear()`
 
 	public:
 		[[nodiscard]] ptr<ClassMetaBase> instantiate() const;

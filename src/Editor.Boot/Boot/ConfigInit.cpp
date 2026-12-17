@@ -167,7 +167,6 @@ std::filesystem::path getProjectCachePath() {
 
 std::filesystem::path getEditorInstallPath() {
 	return getProcessModulePath();
-	//return getCommonInstallPath().value<>().append(R"(Heliogrim\Editor)");
 }
 
 std::filesystem::path getEditorAssetPath() {
@@ -282,7 +281,6 @@ std::filesystem::path getEditorAssetPath() {
 
 std::filesystem::path getEditorInstallPath() {
 	return getProcessModulePath();
-	//return getCommonInstallPath().value<>().append(R"(Heliogrim\Editor)");
 }
 
 std::filesystem::path getEditorUserCachePath() {

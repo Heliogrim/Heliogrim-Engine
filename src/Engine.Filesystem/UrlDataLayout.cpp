@@ -13,7 +13,5 @@ namespace hg::engine::serialization {
         u8Layout->describe();
 
         /**/
-        //defineSlice<string>(offsetof(fs::Url, _scheme), u8Layout);
-        //defineSlice<string>(offsetof(fs::Url, _path), u8Layout);
     }
 }

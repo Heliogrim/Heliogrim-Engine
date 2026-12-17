@@ -258,7 +258,6 @@ void Device::setup() {
 	dCi.pEnabledFeatures = &features;
 
 	#ifdef _DEBUG
-	//deviceExtensions.push_back(VK_EXT_DEBUG_MARKER_EXTENSION_NAME);
 	#endif
 
 	if (!deviceExtensions.empty()) {

@@ -37,8 +37,6 @@ ScopedSlotGuard::~ScopedSlotGuard() {
 	slot->leave();
 
 	if (_mode == ScopedSlotGuardMode::eRead) {
-		// __noop();
-
 	} else {
 		slot->writeHeader();
 	}

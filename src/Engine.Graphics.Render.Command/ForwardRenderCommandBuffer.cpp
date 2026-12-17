@@ -40,30 +40,7 @@ GraphicsPipelineRComRef ForwardRenderCommandBuffer::createGraphicsPipelineImmedi
 	GraphicsPipelineRComRef rtr {};
 	if (pipeline.empty()) {
 
-		/*
-		 rtr = _resourceTable.allocate<
-		    const acc::GraphicsPipeline,
-		    //ConcurrentSharedResource
-		    smr
-		>();
-		 */
-
-		// TODO: Compilation Request
-		// auto compiler = ...;
-		// auto result = compiler.compile( request { ... } );
-		// store( rtr, result.value );
-
 	} else {
-
-		/*
-		rtr = _resourceTable.allocate<
-		    const acc::GraphicsPipeline,
-		    //ConcurrentSharedResource
-		    smr
-		>(
-		    pipeline.into<acc::GraphicsPipeline>()
-		);
-		 */
 
 	}
 

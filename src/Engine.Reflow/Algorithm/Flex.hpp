@@ -29,8 +29,6 @@ namespace hg::engine::reflow::algorithm {
 	};
 
 	struct PrefetchResult : PrefetchSizing {
-		// Inherit math::fvec2 min;
-		// Inherit math::fvec2 size;
 	};
 
 	struct ComputeBox {
@@ -280,14 +278,8 @@ namespace hg::engine::reflow::algorithm {
 			if (axis_ == ReflowAxis::eXAxis) {
 				layout.computeSize.x = layout.prefetchSize.x + crossAxisChange;
 
-				// Attention: May hard limit for cross-axis scaling, forcing max-extend
-				//layout.computeSize.x = std::min(layout.computeSize.x, space.x);
-
 			} else {
 				layout.computeSize.y = layout.prefetchSize.y + crossAxisChange;
-
-				// Attention: May hard limit for cross-axis scaling, forcing max-extend
-				//layout.computeSize.y = std::min(layout.computeSize.y, space.y);
 			}
 
 			/**/

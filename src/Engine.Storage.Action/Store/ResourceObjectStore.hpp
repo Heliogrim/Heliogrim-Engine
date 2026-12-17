@@ -170,8 +170,7 @@ namespace hg::engine::storage {
 			// The entry dies after the guard is released; its destructors may reach back into this store.
 			std::optional<decltype(map.extract(key_))> node {}; {
 				concurrent::SpinLock guard { mtx };
-				// Error: We need to maintain the Rc<T> until all references got removed
-				//::hg::assertrt(map.contains(key_));
+				// Note: The Rc<T> must stay alive until all references are removed, so a missing key is tolerated.
 				if (map.contains(key_)) {
 					node.emplace(map.extract(key_));
 				}

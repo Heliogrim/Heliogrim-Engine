@@ -142,8 +142,6 @@ namespace hg::engine::render::cmd {
 			return;
 
 			auto* tmp = static_cast<ptr<engine::render::ResourceTable>>(nullptr);
-			//tmp->bind(list_);
-			//bind(std::move(tmp));
 		}
 
 		template <typename... Types_>
@@ -153,15 +151,6 @@ namespace hg::engine::render::cmd {
 			return;
 
 			auto* tmp = static_cast<ptr<engine::render::ResourceTable>>(nullptr);
-
-			//(tmp->bind(
-			//    std::make_pair<accel::lang::SymbolId, Resource>(
-			//        std::move(args_.first),
-			//        Resource(std::move(args_.second))
-			//    )
-			//), ...);
-
-			//bind(std::move(tmp));
 		}
 
 	public:

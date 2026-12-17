@@ -38,9 +38,6 @@ void Physics::setup() {
 
 	/**/
 
-	// TODO: physicsSystem.SetBodyActivationListener(static_cast<JPH::BodyActivationListener*>(nullptr));
-	// TODO: physicsSystem.SetContactListener(static_cast<JPH::ContactListener*>(nullptr));
-
 	/**
 	 * Schedule Pipelines
 	 */

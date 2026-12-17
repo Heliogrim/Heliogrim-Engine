@@ -56,7 +56,6 @@ bool EditorBmpTextureTransformer::canUse(nmpt<const engine::assets::TextureAsset
 			return false;
 		}
 
-		// /^(.+)\.(bmp)$/gi
 		if (name->ends_with(u8".bmp")) {
 			return true;
 		}
@@ -87,7 +86,7 @@ EditorBmpTextureTransformer::loader_traits::response::type EditorBmpTextureTrans
 			.layers = 1uL,
 			.extent = asset->getExtent(),
 			.format = asset->getTextureFormat(),
-			.mipLevels = { 0uL, /* asset->getMipLevelCount() - 1uL */ 0uL },
+			.mipLevels = { 0uL, 0uL },
 			.type = asset->getTextureType()
 		}
 	);
