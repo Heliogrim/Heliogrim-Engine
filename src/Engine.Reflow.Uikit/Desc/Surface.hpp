@@ -25,6 +25,11 @@ namespace hg::engine::reflow::uikit {
 		String component;
 		theming::StyleRule<PaintStyleAttributes> instance;
 
+		/**
+		 * When set, the style resolves with the parent's states merged in, so the surface follows its host.
+		 */
+		bool inheritStates = false;
+
 	public:
 		void onStyleStatesChanged() override;
 
@@ -33,4 +38,9 @@ namespace hg::engine::reflow::uikit {
 	private:
 		void restyle();
 	};
+
+	/**
+	 * A surface of the given component style which follows its parent's interactive states.
+	 */
+	[[nodiscard]] sptr<Surface> makeStateSurface(const StringView component_);
 }
