@@ -182,4 +182,39 @@ namespace hg::test {
 		EXPECT_GT(state.layoutSize.y, 200.F);
 		EXPECT_EQ(state.layoutOffset.y + state.layoutSize.y, 300.F);
 	}
+
+	TEST_F(TabStackFixture, FocusedHeaderResolvesTabFocusLayer) {
+		const auto focusTint = engine::color { 0.1F, 0.2F, 0.3F, 1.F };
+
+		auto tab = theming::ComponentStyle {};
+		auto focus = theming::StateLayer { .mask = StyleStates { InteractiveStateFlagBits::eFocus } };
+		focus.paint.with<attr::PaintStyle::tint>(focusTint);
+		tab.states.emplace_back(::hg::move(focus));
+
+		auto theme = theming::Theme {};
+		theme.addComponentStyle("tab"sv, ::hg::move(tab));
+
+		auto themes = Vector<theming::Theme> {};
+		themes.emplace_back(::hg::move(theme));
+
+		stack = make_sptr<TabStack>(router);
+		size(stack, 300.F);
+		const auto leaf = make_sptr<Leaf>("leaf", &log);
+		leaf->focusable = true;
+		stack->addTab(PanelId { "kind", "0" }, "tab", leaf, None);
+
+		const auto provider = make_sptr<ThemeProvider>();
+		provider->setChild(stack);
+		provider->setProviderThemes(::hg::move(themes));
+		mount(provider);
+
+		const auto header = stack->headerOf(PanelId { "kind", "0" });
+		const auto surface = std::dynamic_pointer_cast<Surface>(header->children()->front());
+		ASSERT_NE(surface, nullptr);
+
+		EXPECT_NE(surface->get<attr::PaintStyle::tint>(), focusTint);
+
+		router.focus(window, header);
+		EXPECT_EQ(surface->get<attr::PaintStyle::tint>(), focusTint);
+	}
 }

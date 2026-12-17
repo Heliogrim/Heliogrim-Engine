@@ -1,5 +1,6 @@
 #include "TabStack.hpp"
 
+#include <Engine.Reflow.Uikit/UikitComponentNames.hpp>
 #include <Engine.Reflow.Uikit/Atom/Text.hpp>
 #include <Engine.Reflow.Uikit/Atom/Layout/HorizontalLayout.hpp>
 #include <Engine.Reflow.Uikit/Desc/Surface.hpp>
@@ -81,7 +82,7 @@ TabStack::TabStack(ref<EventRouter> router_) :
 
 	// The bar background takes its look from the "tab-stack" component style.
 	auto background = make_sptr<Surface>();
-	background->component = "tab-stack"sv;
+	background->component = UikitComponentNames::tabStack;
 	_bar->addChild(::hg::move(background));
 	_bar->addChild(_headers);
 
@@ -104,8 +105,7 @@ void TabStack::addTab(ref<const PanelId> id_, const StringView title_, sptr<Widg
 	scope->setContent(content_);
 
 	auto header = make_sptr<TabHeader>();
-	auto background = make_sptr<Surface>();
-	background->component = "tab"sv;
+	auto background = makeStateSurface(UikitComponentNames::tab);
 	header->addChild(background);
 
 	// Weak: a router-captured header may outlive the stack.
@@ -193,7 +193,6 @@ void TabStack::activate(ref<const PanelId> id_) {
 		_content->addChild(it->scope);
 		for (const auto& tab : _tabs) {
 			tab.header->setStyleState(InteractiveStateFlagBits::eSelected, tab.id == id_);
-			tab.background->setStyleState(InteractiveStateFlagBits::eSelected, tab.id == id_);
 		}
 	}
 
