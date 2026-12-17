@@ -229,7 +229,7 @@ bool GameEngine::stop() {
 			// with frames running again, before any core module stops; the pipeline itself stops last.
 			_scheduler->getCompositePipeline()->runBetweenFrames(
 				[this] {
-					for (const auto& subModule : _modules.getSubModules()) {
+					for (const auto& subModule : _modules.getSubModules() | std::views::reverse) {
 						subModule->stop();
 					}
 
@@ -291,9 +291,8 @@ bool GameEngine::shutdown() {
 	scheduler::exec(
 		[this, &subShutdownSignal] {
 
-			const auto& modules = _modules.getSubModules();
-			for (auto iter = modules.rbegin(); iter != modules.rend(); ++iter) {
-				(*iter)->destroy();
+			for (const auto& subModule : _modules.getSubModules() | std::views::reverse) {
+				subModule->destroy();
 			}
 
 			subShutdownSignal.set();
