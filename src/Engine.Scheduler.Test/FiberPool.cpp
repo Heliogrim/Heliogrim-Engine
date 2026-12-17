@@ -99,6 +99,46 @@ namespace hg::test {
 		releaseAll(b, held);
 	}
 
+	TEST(FiberPool, IdleSpillReachesOtherWorkers) {
+		fiber::FiberPool pool;
+		fiber::FiberPool::Local a { pool };
+		fiber::FiberPool::Local b { pool };
+		Vector<ptr<fiber::Fiber>> held;
+
+		auto round = [&] {
+			acquireInto(a, 16uLL, held);
+			releaseAll(b, held);
+			b.idle();
+		};
+
+		round();
+		round();
+		const auto created = pool.created();
+
+		for (u32 i = 0; i < 10; ++i) {
+			round();
+		}
+
+		EXPECT_EQ(pool.created(), created);
+	}
+
+	TEST(FiberPool, IdleKeepsReserveLocal) {
+		fiber::FiberPool pool;
+		fiber::FiberPool::Local c { pool };
+		fiber::FiberPool::Local d { pool };
+		Vector<ptr<fiber::Fiber>> held;
+
+		acquireInto(c, fiber::FiberPool::reserve, held);
+		releaseAll(c, held);
+		c.idle();
+
+		// nothing was spilled, so another Local finds the pool empty and creates
+		acquireInto(d, 1uLL, held);
+		EXPECT_EQ(pool.created(), fiber::FiberPool::reserve + 1uLL);
+
+		releaseAll(d, held);
+	}
+
 	TEST(FiberPool, StressCrossWorkerRelease) {
 		fiber::FiberPool pool { trackBound };
 		std::mutex mtx;

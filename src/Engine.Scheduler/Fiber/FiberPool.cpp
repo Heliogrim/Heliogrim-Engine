@@ -56,6 +56,18 @@ void FiberPool::Local::release(mref<ptr<Fiber>> fiber_) {
 	_fibers[_count++] = fiber_;
 }
 
+void FiberPool::Local::idle() noexcept {
+
+	if (_count <= reserve) {
+		return;
+	}
+
+	const auto surplus = _count - reserve;
+	_pool->spill({ _fibers.data(), surplus });
+	::hg::CopyTo(_fibers.begin() + surplus, _fibers.begin() + _count, _fibers.begin());
+	_count = reserve;
+}
+
 FiberPool::FiberPool(size_t globalCap_) :
 	_mtx(),
 	_free(),

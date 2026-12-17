@@ -206,6 +206,9 @@ void Worker::handle(void* args_) {
 			if (worker->_interrupt.load(std::memory_order::acquire)) {
 				break;
 			}
+
+			// hand surplus fibers to workers that start more tasks than they finish
+			fibers.idle();
 			// bounded while lower work is queued (a floor only falls due for a worker that pops); skipped while a Frame push is in flight
 			schedule->waitForWork(epoch, schedule->parkTimeoutMillis(std::chrono::steady_clock::now()));
 		}
