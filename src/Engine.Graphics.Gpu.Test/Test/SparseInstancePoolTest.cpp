@@ -38,6 +38,17 @@ TEST_F(SparseInstancePoolDeathTest, WriteOutOfRangePanics) {
 	pool.destroy();
 }
 
+TEST_F(SparseInstancePoolDeathTest, ReleaseOutOfRangePanics) {
+	using Pool = SparseInstancePooled<math::mat4>;
+
+	auto pool = Pool { device() };
+	pool.setup(8uL);
+
+	EXPECT_DEATH(pool.release(1024uL), "");
+
+	pool.destroy();
+}
+
 TEST_F(SparseInstancePoolGpu, WriteMarksOneRangeAndTakeClears) {
 
 	using Pool = SparseInstancePooled<math::mat4>;
@@ -85,6 +96,29 @@ TEST_F(SparseInstancePoolGpu, LiveCountIsGrowOnlyHighWaterMark) {
 	pool.destroy();
 	pool.setup(8uL);
 	EXPECT_EQ(pool.takeUploads().liveCount, 0uL);
+
+	pool.destroy();
+}
+
+TEST_F(SparseInstancePoolGpu, ReleaseZeroesSlotOnNextTake) {
+
+	using Pool = SparseInstancePooled<math::mat4>;
+	constexpr auto stride = Pool::stride;
+
+	auto pool = Pool { device() };
+	pool.setup(8uL);
+
+	pool.write(2uL, math::mat4 { 3.F });
+	const auto first = pool.takeUploads();
+	ASSERT_EQ(first.regions.size(), 1uLL);
+
+	pool.release(2uL);
+	const auto taken = pool.takeUploads();
+	ASSERT_EQ(taken.regions.size(), 1uLL);
+	EXPECT_EQ(taken.regions[0].dstOffset, 2uLL * stride);
+	ASSERT_EQ(taken.regions[0].size, stride);
+	EXPECT_EQ(taken.bytes, Vector<_::byte>(stride));
+	EXPECT_EQ(taken.liveCount, first.liveCount);
 
 	pool.destroy();
 }
