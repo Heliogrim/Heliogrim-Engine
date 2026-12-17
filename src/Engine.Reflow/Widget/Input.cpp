@@ -19,7 +19,21 @@ bool InputBase::isTouched() const noexcept {
 	return _touched;
 }
 
+void InputBase::setStateFollower(const nmpt<Widget> follower_) noexcept {
+	_stateFollower = follower_;
+}
+
+void InputBase::onStyleStatesChanged() {
+	CompoundWidget::onStyleStatesChanged();
+
+	if (_stateFollower) {
+		_stateFollower->onStyleStatesChanged();
+	}
+}
+
 void InputBase::enable() {
+	setStyleState(InteractiveStateFlagBits::eDisable, false);
+
 	if (_status != InputControlStatus::eDisabled) {
 		return;
 	}
@@ -30,6 +44,7 @@ void InputBase::enable() {
 }
 
 void InputBase::disable() {
+	setStyleState(InteractiveStateFlagBits::eDisable, true);
 	_status = InputControlStatus::eDisabled;
 }
 
@@ -54,7 +69,7 @@ void InputBase::reset() {
 }
 
 void InputBase::updateValueAndValidity(const bool propagate_, const bool emit_) {
-	_status = InputControlStatus::eValid;
+	settleStatus(InputControlStatus::eValid);
 
 	// TODO: Propagation and Emitting
 }
@@ -73,4 +88,13 @@ EventReply InputBase::invokeOnBlur(cref<FocusEvent> event_) {
 	markAsPending(true, true);
 
 	return Widget::invokeOnBlur(event_);
+}
+
+void InputBase::settleStatus(const InputControlStatus next_) noexcept {
+	setStyleState(InteractiveStateFlagBits::eInvalid, next_ == InputControlStatus::eInvalid);
+
+	// A disabled input stays disabled until enable() lifts it.
+	if (_status != InputControlStatus::eDisabled) {
+		_status = next_;
+	}
 }
