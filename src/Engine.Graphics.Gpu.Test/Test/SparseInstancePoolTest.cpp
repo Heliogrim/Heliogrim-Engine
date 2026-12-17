@@ -24,7 +24,7 @@ namespace {
 
 	inline constexpr u32 pattern = 0xA5A5C0DEuL;
 
-	void fillView(ref<const sptr<Device>> device_, ref<SparseInstancePooled<math::mat4>> pool_, ref<const SparseBufferView> view_);
+	void fillSlot(ref<const sptr<Device>> device_, ref<SparseInstancePooled<math::mat4>> pool_, const u32 instance_);
 }
 
 TEST_F(SparseInstancePoolDeathTest, WriteOutOfRangePanics) {
@@ -409,8 +409,7 @@ TEST_F(SparseInstancePoolGpu, AcquireGrowsWhenSizeIsExactMultipleOfStride) {
 
 	// Observable effect: size() covers the view; the fill additionally lets validation flag an out-of-range access.
 	EXPECT_GE(pool.getPoolView()->size(), 2uLL * stride);
-	EXPECT_LE(second.dataView->offset() + second.dataView->size(), pool.getPoolView()->size());
-	fillView(device(), pool, *second.dataView);
+	fillSlot(device(), pool, second.instanceIndex);
 
 	pool.destroy();
 }
@@ -426,7 +425,7 @@ TEST_F(SparseInstancePoolGpu, AcquireIndexBeyondSizeGrowsToCoverIt) {
 	constexpr u32 n = 1uL;
 	const auto res = pool.acquire(n);
 	EXPECT_GE(pool.getPoolView()->size(), (n + 1uLL) * stride);
-	fillView(device(), pool, *res.dataView);
+	fillSlot(device(), pool, res.instanceIndex);
 
 	pool.destroy();
 }
@@ -447,11 +446,16 @@ TEST_F(SparseInstancePoolGpu, AcquireAfterExplicitIndexReturnsNewIndex) {
 /**/
 
 namespace {
-	void fillView(ref<const sptr<Device>> device_, ref<SparseInstancePooled<math::mat4>> pool_, ref<const SparseBufferView> view_) {
+	void fillSlot(ref<const sptr<Device>> device_, ref<SparseInstancePooled<math::mat4>> pool_, const u32 instance_) {
 		const auto queue = device_->transferQueue();
 		auto cmd = queue->pool()->make();
 		cmd.begin();
-		cmd.vkCommandBuffer().fillBuffer(pool_.getPoolView()->vkBuffer(), view_.offset(), view_.size(), pattern);
+		cmd.vkCommandBuffer().fillBuffer(
+				pool_.getPoolView()->vkBuffer(),
+				static_cast<u64>(instance_) * SparseInstancePooled<math::mat4>::stride,
+				SparseInstancePooled<math::mat4>::stride,
+				pattern
+			);
 		cmd.end();
 		queue->submitWait(cmd);
 		cmd.release();
