@@ -144,6 +144,33 @@ namespace hg::test {
 		EXPECT_EQ(read->suspends()[0].endNs, 40uLL);
 	}
 
+	TEST(TraceFile, DoneSuspendDropsSkewedPark) {
+		const TempFile file { "suspenddoneskew" };
+		const auto& site = registerSite("Test.Pooled");
+		{
+			auto writer = openWriter(file);
+			/* The second Resume sorts before its Suspend; the done Suspend must not leave that park pending. */
+			const Vector<Record> records {
+				rec(0uLL, RecordKind::eResume, 0uLL, 0uLL, 1u),
+				rec(10uLL, RecordKind::eSuspend, 0uLL, 0uLL, 1u),
+				rec(20uLL, RecordKind::eResume, 0uLL, 0uLL, 1u),
+				rec(30uLL, RecordKind::eSuspend, 0uLL, 0uLL, 1u),
+				rec(40uLL, RecordKind::eSuspend, 0uLL, suspendDonePayload, 1u),
+				rec(1000uLL, RecordKind::eBegin, 1uLL, key(site), 1u),
+				rec(1010uLL, RecordKind::eEnd, 1uLL, 0uLL, 1u),
+			};
+			writer.writeBlock(0u, records);
+			writer.finish(2000uLL, 0uLL);
+		}
+		const auto read = TraceReader::open(file.path);
+		ASSERT_TRUE(read.has_value());
+		ASSERT_EQ(read->suspends().size(), 1uz);
+		EXPECT_EQ(read->suspends()[0].beginNs, 10uLL);
+		EXPECT_EQ(read->suspends()[0].endNs, 20uLL);
+		ASSERT_EQ(read->spans().size(), 1uz);
+		EXPECT_EQ(read->spans()[0].activeNs, 10uLL);
+	}
+
 	TEST(TraceFile, BeginAndEndCloseLostResume) {
 		const TempFile file { "lostresume" };
 		const auto& site = registerSite("Test.Skew");

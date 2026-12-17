@@ -283,8 +283,10 @@ Result<TraceReader, diag::Diagnostic> TraceReader::open(ref<const std::filesyste
 				break;
 			}
 			case RecordKind::eSuspend: {
-				/* A finished fiber never resumes; parking it would draw a suspend to the end of the trace. */
-				if (record.payload != suspendDonePayload && not track.suspendedSince) {
+				/* A finished fiber never resumes; drop a skew-pending park too, or the pooled fiber's next Begin closes it as a bogus suspend. */
+				if (record.payload == suspendDonePayload) {
+					track.suspendedSince.reset();
+				} else if (not track.suspendedSince) {
 					track.suspendedSince = ns;
 				}
 				break;
