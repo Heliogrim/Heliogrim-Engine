@@ -279,6 +279,52 @@ namespace ReflowModule {
 		EXPECT_EQ(surface->get<attr::PaintStyle::tint>(), before);
 	}
 
+	TEST(Description, SurfaceAppliesComponentBox) {
+		theming::Theme theme {};
+		theming::ComponentStyle row {};
+		row.box.with<attr::BoxLayout::minHeight>(abs(28.F));
+		row.box.with<attr::BoxLayout::maxHeight>(abs(28.F));
+		theme.addComponentStyle("row"sv, ::hg::move(row));
+		Vector<theming::Theme> themes {};
+		themes.emplace_back(::hg::move(theme));
+
+		auto surface = make_sptr<uikit::Surface>();
+		surface->component = String { "row"sv };
+		auto provider = make_sptr<uikit::ThemeProvider>();
+		provider->setChild(surface);
+		provider->setProviderThemes(::hg::move(themes));
+		provider->cascadeContextChange(false);
+
+		const auto& box = surface->getLayoutAttributes();
+		EXPECT_EQ(box.valueOf<attr::BoxLayout::minHeight>().type, ReflowUnitType::eAbsolute);
+		EXPECT_FLOAT_EQ(box.valueOf<attr::BoxLayout::minHeight>().value, 28.F);
+		EXPECT_FLOAT_EQ(box.valueOf<attr::BoxLayout::maxHeight>().value, 28.F);
+	}
+
+	TEST(Description, SurfaceBoxRuleIgnoresStates) {
+		theming::Theme theme {};
+		theming::ComponentStyle row {};
+		row.box.with<attr::BoxLayout::minHeight>(abs(28.F));
+		theming::StateLayer hover {};
+		hover.mask = StyleStates { InteractiveStateFlagBits::eHover };
+		hover.box.with<attr::BoxLayout::minHeight>(abs(40.F));
+		row.states.emplace_back(::hg::move(hover));
+		theme.addComponentStyle("row"sv, ::hg::move(row));
+		Vector<theming::Theme> themes {};
+		themes.emplace_back(::hg::move(theme));
+
+		auto surface = make_sptr<uikit::Surface>();
+		surface->component = String { "row"sv };
+		auto provider = make_sptr<uikit::ThemeProvider>();
+		provider->setChild(surface);
+		provider->setProviderThemes(::hg::move(themes));
+		provider->cascadeContextChange(false);
+
+		surface->setStyleState(InteractiveStateFlagBits::eSelected, true);
+		surface->setStyleState(InteractiveStateFlagBits::eHover, true);
+		EXPECT_FLOAT_EQ(surface->getLayoutAttributes().valueOf<attr::BoxLayout::minHeight>().value, 28.F);
+	}
+
 	TEST(Description, SurfaceIgnoresLegacyClassThemes) {
 		const engine::color legacyTint { 0.F, 1.F, 0.F, 1.F };
 		const math::fvec4 legacyRadius { 7.F, 7.F, 7.F, 7.F };
