@@ -75,7 +75,7 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(ref<PropertyController> con
 	container->set<attr::BoxLayout::heightGrow>(1.F);
 	container->set<attr::BoxLayout::padding>(Padding { 8.F });
 
-	auto card = uikit::makeCard({ .level = 1, .children = clone(container) });
+	auto card = uikit::makeCard({ .children = clone(container) });
 
 	return make_uptr<PropertyView>(controller_, ::hg::move(card), container);
 }

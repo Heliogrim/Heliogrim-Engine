@@ -22,14 +22,6 @@ namespace hg::engine::reflow::uikit {
 	public:
 		[[nodiscard]] string getTag() const noexcept override;
 
-	private:
-		Opt<theming::Theme> _theme;
-
-	public:
-		[[nodiscard]] ref<const Opt<theming::Theme>> getCardTheme() const noexcept;
-
-		void setCardTheme(mref<Opt<theming::Theme>> theme_);
-
 	public:
 		[[nodiscard]] Opt<ref<const ThemeProvisioner>> findParentProvisioner() const noexcept override;
 
@@ -39,7 +31,6 @@ namespace hg::engine::reflow::uikit {
 	/**/
 
 	struct CardCreateOptions {
-		u8 level;
 		SharedPtr<Widget>&& children;
 	};
 

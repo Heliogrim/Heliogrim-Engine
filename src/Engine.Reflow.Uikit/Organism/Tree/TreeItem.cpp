@@ -34,16 +34,6 @@ void TreeItem::setSelected(const bool selected_) {
 		this->markAsPending(false, true);
 	}
 
-	if (_themeStateMap.selected.has_value()) {
-		const auto addr = std::addressof(_themeStateMap.selected.value());
-		if (selected_) {
-			(void)getLocalContext().addLocalTheme(addr);
-		} else {
-			(void)getLocalContext().dropLocalTheme(addr);
-		}
-		notifyContextChange();
-	}
-
 	_selected = selected_;
 	setStyleState(InteractiveStateFlagBits::eSelected, selected_);
 }
