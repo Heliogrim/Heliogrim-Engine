@@ -85,7 +85,7 @@ void StatusFooter::build() {
 	setName("status-footer");
 
 	auto background = make_sptr<Surface>();
-	background->component = "status-footer"sv;
+	background->component = EditorUiComponentNames::statusFooter;
 	addChild(::hg::move(background));
 
 	auto row = make_sptr<HorizontalLayout>();
