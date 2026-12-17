@@ -201,7 +201,12 @@ namespace ReflowModule {
 	TEST_F(RouterFixture, DescriptionSurfaceShowsCombinedStates) {
 		sptr<uikit::Surface> field = nullptr;
 		auto provider = make_sptr<uikit::ThemeProvider>();
-		provider->setChild(uikit::mount(uikit::desc::Surface { .minWidth = abs(50.F), .minHeight = abs(20.F), .ref = &field, .component = "field" }));
+		provider->setChild(uikit::mount(uikit::desc::Surface {
+			.minWidth = abs(50.F),
+			.minHeight = abs(20.F),
+			.ref = &field,
+			.component = "field"
+		}));
 		provider->setProviderThemes(fieldTheme());
 		mount(provider);
 		provider->cascadeContextChange(false);
@@ -329,8 +334,26 @@ namespace ReflowModule {
 		const engine::color legacyTint { 0.F, 1.F, 0.F, 1.F };
 		const math::fvec4 legacyRadius { 7.F, 7.F, 7.F, 7.F };
 		theming::Theme theme {};
-		theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes { legacyTint, legacyRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-		theme.addPaintStyle("[Surface]"sv, PaintStyleAttributes { legacyTint, legacyRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
+		theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes {
+			legacyTint,
+			legacyRadius,
+			engine::color { 0.F, 0.F, 0.F, 0.F },
+			0.F,
+			engine::color { 0.F, 0.F, 0.F, 0.F },
+			0.F,
+			engine::color { 0.F, 0.F, 0.F, 0.F },
+			0.F
+		});
+		theme.addPaintStyle("[Surface]"sv, PaintStyleAttributes {
+			legacyTint,
+			legacyRadius,
+			engine::color { 0.F, 0.F, 0.F, 0.F },
+			0.F,
+			engine::color { 0.F, 0.F, 0.F, 0.F },
+			0.F,
+			engine::color { 0.F, 0.F, 0.F, 0.F },
+			0.F
+		});
 		Vector<theming::Theme> themes {};
 		themes.emplace_back(::hg::move(theme));
 
@@ -545,5 +568,29 @@ namespace ReflowModule {
 		ASSERT_NE(surface, nullptr);
 		EXPECT_EQ(surface->component, String { "field" });
 		EXPECT_EQ(surface->stateHost.get(), input.get());
+	}
+
+	TEST(Description, TextInButtonAndCardResolvesProviderTheme) {
+		const engine::color blue { 0.F, 0.F, 1.F, 1.F };
+
+		theming::Theme theme {};
+		TextStyleAttributes textStyle {};
+		textStyle.update<attr::TextStyle::color>(blue);
+		theme.addTextStyle("[Text]"sv, ::hg::move(textStyle));
+		Vector<theming::Theme> themes {};
+		themes.emplace_back(::hg::move(theme));
+
+		auto text = make_sptr<uikit::Text>();
+		const auto card = uikit::makeCard(
+			uikit::CardCreateOptions {
+				.children = uikit::makeButton(uikit::TextButtonCreateOptions { .text = SharedPtr<uikit::Text> { text } })
+			}
+		);
+		const auto provider = make_sptr<uikit::ThemeProvider>();
+		provider->setChild(card);
+		provider->setProviderThemes(::hg::move(themes));
+		provider->cascadeContextChange(false);
+
+		EXPECT_EQ(text->get<attr::TextStyle::color>(), blue);
 	}
 }
