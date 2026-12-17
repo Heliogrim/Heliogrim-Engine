@@ -2,11 +2,9 @@
 
 #include "EditorTokens.hpp"
 
-import Editor.UI;
 import Editor.UI.Main;
 import Engine.Core;
 import Engine.Reflow;
-import Engine.Reflow.Uikit;
 
 using namespace hg::editor::ui;
 using namespace hg::engine::reflow::theming;
@@ -16,17 +14,24 @@ using namespace hg;
 /**/
 
 namespace {
-	[[nodiscard]] ComponentStyle surface(ref<const engine::color> tint_, const f32 radius_, const Opt<engine::color> border_ = None);
+	[[nodiscard]] ComponentStyle surface(ref<const engine::color> tint_, const f32 radius_, Opt<engine::color> border_ = None);
 
-	[[nodiscard]] StateLayer layer(const StyleStates mask_, const Opt<engine::color> tint_, const Opt<engine::color> border_ = None);
+	[[nodiscard]] StateLayer layer(
+		const StyleStates mask_,
+		Opt<engine::color> tint_,
+		Opt<engine::color> border_ = None,
+		const Opt<engine::color> ring_ = None,
+		const Opt<engine::color> bar_ = None
+	);
 
 	[[nodiscard]] ComponentStyle interactive(
 		ComponentStyle style_,
 		ref<const engine::color> hover_,
 		ref<const engine::color> press_,
 		ref<const engine::color> selected_,
-		const Opt<engine::color> focus_,
-		const Opt<engine::color> focusBorder_
+		Opt<engine::color> focus_,
+		Opt<engine::color> focusBorder_,
+		const Opt<engine::color> selectedBar_ = None
 	);
 
 	[[nodiscard]] ComponentStyle text(
@@ -47,16 +52,16 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 
 	auto theme = Theme {};
 
-	// Theme stores the caller's StringView, so every key below must have static storage.
-	theme.addComponentStyle(uikit::UikitComponentNames::tabStack, surface(n.n0, t.radius.tabBand, n.n5));
+	// Theme stores the caller's StringView, so every key below must be a string literal.
+	theme.addComponentStyle("tab-stack"sv, surface(n.n0, t.radius.tabBand, n.n5));
 	theme.addComponentStyle(
-		uikit::UikitComponentNames::tab,
-		interactive(surface(clear, t.radius.menuItem), n.n2, n.n1, n.n4, n.n2, t.frost.v500)
+		"tab"sv,
+		interactive(surface(clear, t.radius.menuItem), n.n2, n.n1, n.n4, None, t.frost.v500)
 	);
-	theme.addComponentStyle(uikit::UikitComponentNames::edgeStrip, surface(n.n1, 0.F));
-	theme.addComponentStyle(EditorUiComponentNames::statusFooter, surface(n.n1, 0.F));
+	theme.addComponentStyle("edge-strip"sv, surface(n.n1, 0.F));
+	theme.addComponentStyle("status-footer"sv, surface(n.n1, 0.F));
 
-	theme.addComponentStyle(EditorUiComponentNames::panelPlaceholder, surface(n.n3, t.radius.island, n.n5));
+	theme.addComponentStyle("panel-placeholder"sv, surface(n.n3, t.radius.island, n.n5));
 	theme.addComponentStyle("[Card] > background"sv, surface(n.n3, t.radius.island, n.n5));
 
 	theme.addComponentStyle("[Paint]"sv, surface(n.n3, 0.F));
@@ -64,43 +69,57 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 	theme.addComponentStyle("[SceneHierarchy]"sv, surface(n.n3, 0.F));
 	theme.addComponentStyle("[PropertySectionHeader]"sv, surface(n.n3, 6.F));
 
-	theme.addComponentStyle(uikit::UikitComponentNames::dialogScrim, surface(withAlpha(n.n0, 0.62F), 0.F));
-	theme.addComponentStyle(uikit::UikitComponentNames::dialogCard, surface(n.n3, t.radius.modal, n.n6));
+	theme.addComponentStyle("dialog-scrim"sv, surface(withAlpha(n.n0, 0.62F), 0.F));
+	theme.addComponentStyle("dialog-card"sv, surface(n.n3, t.radius.modal, n.n6));
 
-	theme.addComponentStyle(EditorUiComponentNames::popover, surface(n.n4, t.radius.popup, n.n6));
-	theme.addComponentStyle(uikit::UikitComponentNames::notificationHistory, surface(n.n4, t.radius.popup, n.n6));
+	theme.addComponentStyle("popover"sv, surface(n.n4, t.radius.popup, n.n6));
+	theme.addComponentStyle("notification-history"sv, surface(n.n4, t.radius.popup, n.n6));
 	theme.addComponentStyle("[Menu] > background"sv, surface(n.n4, t.radius.popup, n.n6));
 
-	theme.addComponentStyle(EditorUiComponentNames::tooltip, surface(n.n5, t.radius.tooltip, n.n7));
+	theme.addComponentStyle("tooltip"sv, surface(n.n5, t.radius.tooltip, n.n7));
 
-	theme.addComponentStyle(uikit::UikitComponentNames::toastInfo, surface(n.n2, 10.F, n.n7));
-	theme.addComponentStyle(uikit::UikitComponentNames::toastSuccess, surface(n.n2, 10.F, n.n7));
-	theme.addComponentStyle(uikit::UikitComponentNames::toastWarning, surface(n.n2, 10.F, n.n7));
-	theme.addComponentStyle(uikit::UikitComponentNames::toastError, surface(n.n2, 10.F, n.n7));
-	theme.addComponentStyle(uikit::UikitComponentNames::toastInfoIcon, surface(t.semantic.info, t.radius.checkbox));
-	theme.addComponentStyle(uikit::UikitComponentNames::toastSuccessIcon, surface(t.semantic.success, t.radius.checkbox));
-	theme.addComponentStyle(uikit::UikitComponentNames::toastWarningIcon, surface(t.semantic.warning, t.radius.checkbox));
-	theme.addComponentStyle(uikit::UikitComponentNames::toastErrorIcon, surface(t.semantic.danger, t.radius.checkbox));
+	theme.addComponentStyle("toast-info"sv, surface(n.n2, 10.F, n.n7));
+	theme.addComponentStyle("toast-success"sv, surface(n.n2, 10.F, n.n7));
+	theme.addComponentStyle("toast-warning"sv, surface(n.n2, 10.F, n.n7));
+	theme.addComponentStyle("toast-error"sv, surface(n.n2, 10.F, n.n7));
+	theme.addComponentStyle("toast-info-icon"sv, surface(t.semantic.info, t.radius.checkbox));
+	theme.addComponentStyle("toast-success-icon"sv, surface(t.semantic.success, t.radius.checkbox));
+	theme.addComponentStyle("toast-warning-icon"sv, surface(t.semantic.warning, t.radius.checkbox));
+	theme.addComponentStyle("toast-error-icon"sv, surface(t.semantic.danger, t.radius.checkbox));
 
 	theme.addComponentStyle(
-		uikit::UikitComponentNames::button,
+		"button"sv,
 		interactive(surface(n.n5, t.radius.field, n.n6), n.n6, n.n5, t.frost.v800, None, t.frost.v500)
 	);
 	theme.addComponentStyle(
-		uikit::UikitComponentNames::ghostButton,
-		interactive(surface(clear, t.radius.menuItem), n.n5, n.n4, n.n5, n.n5, t.frost.v500)
+		"ghost-button"sv,
+		interactive(surface(clear, t.radius.menuItem), n.n5, n.n4, n.n5, None, t.frost.v500)
 	);
-	theme.addComponentStyle(EditorUiComponentNames::menuItem, interactive(surface(clear, t.radius.menuItem), n.n5, n.n4, n.n5, n.n5, None));
+	theme.addComponentStyle("menu-item"sv, interactive(surface(clear, t.radius.menuItem), n.n5, n.n4, n.n5, n.n5, None));
 	theme.addComponentStyle(
-		uikit::UikitComponentNames::treeRow,
-		interactive(surface(clear, t.radius.menuItem), n.n4, n.n3, t.frost.v800, n.n4, t.frost.v500)
+		"tree-row"sv,
+		interactive(surface(clear, t.radius.menuItem), n.n4, n.n3, t.frost.v800, None, t.frost.v500, t.frost.v500)
 	);
 	theme.addComponentStyle(
-		EditorUiComponentNames::assetTile,
-		interactive(surface(n.n2, t.radius.menuItem), n.n4, n.n3, t.frost.v800, n.n4, t.frost.v500)
+		"asset-tile"sv,
+		interactive(surface(n.n2, t.radius.menuItem), n.n4, n.n3, t.frost.v800, None, t.frost.v500)
 	);
 
-	theme.addComponentStyle("[Input] > background"sv, surface(n.n2, t.radius.field, n.n6));
+	{
+		using enum InteractiveStateFlagBits;
+		auto field = surface(n.n2, t.radius.field, n.n6);
+		field.states.emplace_back(layer(StyleStates { eHover }, n.n4, n.n7));
+		field.states.emplace_back(
+			layer(StyleStates { eFocus }, n.n2, t.frost.v500, withAlpha(t.frost.v500, 0.18F))
+		);
+		field.states.emplace_back(
+			layer(StyleStates { eInvalid }, None, t.semantic.danger, withAlpha(t.semantic.danger, 0.15F))
+		);
+		auto disabled = layer(StyleStates { eDisable }, withAlpha(n.n2, 0.45F), withAlpha(n.n6, 0.45F));
+		disabled.paint.with<attr::PaintStyle::ringWidth>(0.F);
+		field.states.emplace_back(::hg::move(disabled));
+		theme.addComponentStyle("field"sv, ::hg::move(field));
+	}
 	theme.addComponentStyle("[MenuSpacer] > line"sv, surface(n.n6, 0.F));
 	theme.addComponentStyle("[DropMarkers]"sv, surface(withAlpha(t.frost.v500, 0.35F), 0.F));
 
@@ -116,11 +135,11 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		"[AssetBrowserItem] > label"sv,
 		text(font_, t.type.secondary, TextAlign::eTopLeft, n.n9, 1uL, ReflowWrap::eNoWrap)
 	);
-	theme.addComponentStyle(EditorUiComponentNames::viewportStat, text(font_, t.type.secondary, TextAlign::eTopLeft, n.n11));
+	theme.addComponentStyle("viewport-stat"sv, text(font_, t.type.secondary, TextAlign::eTopLeft, n.n11));
 
 	{
 		// Identity tint (Ruling 13): the image keeps its own colours.
-		auto image = ComponentStyle {};
+		ComponentStyle image {};
 		image.image = StyleRule<ImageStyleAttributes>::full(
 			ImageStyleAttributes { ReflowAlphaMode::eNone, engine::color { 255.F, 255.F, 255.F, 255.F } }
 		);
@@ -152,28 +171,41 @@ ref<const Theming> editor::ui::getEditorTheming() {
 /**/
 
 namespace {
-	ComponentStyle surface(ref<const engine::color> tint_, const f32 radius_, const Opt<engine::color> border_) {
-		auto style = ComponentStyle {};
+	constexpr f32 focusRingWidth = 3.F;
+	constexpr f32 selectionBarWidth = 2.F;
+
+	ComponentStyle surface(ref<const engine::color> tint_, const f32 radius_, Opt<engine::color> border_) {
+		ComponentStyle style {};
 		style.paint.with<attr::PaintStyle::tint>(tint_);
 		style.paint.with<attr::PaintStyle::borderRadius>(math::fvec4 { radius_ });
 		style.paint.with<attr::PaintStyle::borderColor>(border_.value_or(withAlpha(editorTokens.coal.n0, 0.F)));
 		style.paint.with<attr::PaintStyle::borderWidth>(border_.has_value() ? editorTokens.size.border : 0.F);
-
 		return style;
 	}
 
-	StateLayer layer(const StyleStates mask_, const Opt<engine::color> tint_, const Opt<engine::color> border_) {
-		auto result = StateLayer { .mask = mask_ };
-
+	StateLayer layer(
+		const StyleStates mask_,
+		Opt<engine::color> tint_,
+		Opt<engine::color> border_,
+		const Opt<engine::color> ring_,
+		const Opt<engine::color> bar_
+	) {
+		StateLayer result { .mask = mask_ };
 		if (tint_.has_value()) {
 			result.paint.with<attr::PaintStyle::tint>(tint_.value());
 		}
-
 		if (border_.has_value()) {
 			result.paint.with<attr::PaintStyle::borderColor>(border_.value());
 			result.paint.with<attr::PaintStyle::borderWidth>(editorTokens.size.border);
 		}
-
+		if (ring_.has_value()) {
+			result.paint.with<attr::PaintStyle::ringColor>(ring_.value());
+			result.paint.with<attr::PaintStyle::ringWidth>(focusRingWidth);
+		}
+		if (bar_.has_value()) {
+			result.paint.with<attr::PaintStyle::barColor>(bar_.value());
+			result.paint.with<attr::PaintStyle::barWidth>(selectionBarWidth);
+		}
 		return result;
 	}
 
@@ -182,24 +214,18 @@ namespace {
 		ref<const engine::color> hover_,
 		ref<const engine::color> press_,
 		ref<const engine::color> selected_,
-		const Opt<engine::color> focus_,
-		const Opt<engine::color> focusBorder_
+		Opt<engine::color> focus_,
+		Opt<engine::color> focusBorder_,
+		const Opt<engine::color> selectedBar_
 	) {
 		using enum InteractiveStateFlagBits;
-
 		// selected|hover keeps the selected fill: single-bit precedence would put hover above selected.
 		// Press ranks above hover, so a hover|press layer is not needed.
 		style_.states.emplace_back(layer(StyleStates { eHover }, hover_));
 		style_.states.emplace_back(layer(StyleStates { ePress }, press_));
-		style_.states.emplace_back(layer(StyleStates { eSelected }, selected_));
-		style_.states.emplace_back(layer(StyleStates { eSelected } | StyleStates { eHover }, selected_));
+		style_.states.emplace_back(layer(StyleStates { eSelected }, selected_, None, None, selectedBar_));
+		style_.states.emplace_back(layer(StyleStates { eSelected } | StyleStates { eHover }, selected_, None, None, selectedBar_));
 		style_.states.emplace_back(layer(StyleStates { eFocus }, focus_, focusBorder_));
-
-		// Focus outranks selected, so a focused selected control needs its own layer to keep the selected fill.
-		if (focusBorder_.has_value() && (not focus_.has_value() || focus_.value() != selected_)) {
-			style_.states.emplace_back(layer(StyleStates { eSelected } | StyleStates { eFocus }, selected_, focusBorder_));
-		}
-
 		return style_;
 	}
 
@@ -211,9 +237,8 @@ namespace {
 		const u32 ellipsis_,
 		const ReflowWrap wrap_
 	) {
-		auto style = ComponentStyle {};
+		ComponentStyle style {};
 		style.text = StyleRule<TextStyleAttributes>::full(TextStyleAttributes { font_, size_, 1.F, align_, ellipsis_, wrap_, color_ });
-
 		return style;
 	}
 }
