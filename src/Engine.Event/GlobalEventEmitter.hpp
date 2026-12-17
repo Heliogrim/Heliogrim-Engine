@@ -33,17 +33,12 @@ namespace hg {
 		using reference_type = ref<value_type>;
 		using const_reference_type = cref<value_type>;
 
-		using emitter_mtx_value_type = std::recursive_mutex;
-		using emitter_mtx_type = emitter_mtx_value_type;
-
 		template <IsStatefulEvent EventType_>
-		using stateful_emitter_type = StatefulEventEmitterBase<EventType_, emitter_mtx_type, true>;
+		using stateful_emitter_type = StatefulEventEmitterBase<EventType_>;
 
 		template <IsStatelessEvent EventType_>
 		using stateless_emitter_type = StatelessEventEmitterBase<
-			EventType_,
-			emitter_mtx_type,
-			true
+			EventType_
 			// TODO: GlobalStatelessEventExecutor<EventType_>
 		>;
 
@@ -112,60 +107,67 @@ namespace hg {
 
 	private:
 		/**
-		 * The shared mutex for the emitter
+		 * Guards the map only; every emitter guards its own listeners and is never erased before tidy()
 		 */
-		emitter_mtx_value_type _emitterMtx;
 
-	private:
-		template <IsStatelessEvent EventType_>
-		[[nodiscard]] ptr<stateless_emitter_type<EventType_>> makeEmitter() {
-			using emitter_type = stateless_emitter_type<EventType_>;
-			return new emitter_type(_emitterMtx);
-		}
-
-		template <IsStatefulEvent EventType_>
-		[[nodiscard]] ptr<stateful_emitter_type<EventType_>> makeEmitter() {
-			using emitter_type = stateful_emitter_type<EventType_>;
-			return new emitter_type(_emitterMtx);
-		}
-
-	private:
 		/** The emitter */
 		DenseMap<event_type_id, ptr<EventEmitter>> _emitter;
+
+	private:
+		template <typename Emitter_>
+		[[nodiscard]] ptr<Emitter_> lookup(const event_type_id typeId_) const {
+
+			const auto it = _emitter.find(typeId_);
+			return it == _emitter.end() ? nullptr : static_cast<ptr<Emitter_>>(it->second);
+		}
+
+		template <typename Emitter_>
+		[[nodiscard]] ptr<Emitter_> lookupOrCreate(const event_type_id typeId_) {
+
+			auto it = _emitter.find(typeId_);
+			if (it == _emitter.end()) {
+				auto result = _emitter.insert(std::make_pair(typeId_, static_cast<ptr<EventEmitter>>(new Emitter_())));
+				::hg::assertd(result.second);// "Insert should be successful"
+
+				it = result.first;
+			}
+
+			return static_cast<ptr<Emitter_>>(it->second);
+		}
 
 	public:
 		template <IsStatefulEvent EventType_>
 		void emit(ref<EventType_> event_) const {
 
-			const auto it = _emitter.find(EventType_::typeId);
-			if (it == _emitter.end()) {
+			const auto emitter = lookup<stateful_emitter_type<EventType_>>(EventType_::typeId);
+			if (emitter == nullptr) {
 				return;
 			}
 
-			static_cast<ptr<stateful_emitter_type<EventType_>>>(it->second)->emit(event_);
+			emitter->emit(event_);
 		}
 
 		template <IsStatefulEvent EventType_> requires std::is_trivially_default_constructible_v<EventType_>
 		void emit() const {
 
-			const auto it = _emitter.find(EventType_::typeId);
-			if (it == _emitter.end()) {
+			const auto emitter = lookup<stateful_emitter_type<EventType_>>(EventType_::typeId);
+			if (emitter == nullptr) {
 				return;
 			}
 
-			static_cast<ptr<stateful_emitter_type<EventType_>>>(it->second)->emit(EventType_ {});
+			emitter->emit(EventType_ {});
 		}
 
 		template <IsStatefulEvent EventType_, typename Arg0_, typename... Args_> requires std::is_constructible_v<
 			EventType_, Arg0_, Args_...>
 		void emit(Arg0_&& arg0_, Args_&&... args_) const {
 
-			const auto it = _emitter.find(EventType_::typeId);
-			if (it == _emitter.end()) {
+			const auto emitter = lookup<stateful_emitter_type<EventType_>>(EventType_::typeId);
+			if (emitter == nullptr) {
 				return;
 			}
 
-			static_cast<ptr<stateful_emitter_type<EventType_>>>(it->second)->emit(
+			emitter->emit(
 				EventType_ {
 					std::forward<Arg0_>(arg0_),
 					std::forward<Args_>(args_)...
@@ -176,35 +178,35 @@ namespace hg {
 		template <IsStatelessEvent EventType_>
 		void emit(cref<EventType_> event_) const {
 
-			const auto it = _emitter.find(EventType_::typeId);
-			if (it == _emitter.end()) {
+			const auto emitter = lookup<stateless_emitter_type<EventType_>>(EventType_::typeId);
+			if (emitter == nullptr) {
 				return;
 			}
 
-			static_cast<ptr<stateless_emitter_type<EventType_>>>(it->second)->emit(event_);
+			emitter->emit(event_);
 		}
 
 		template <IsStatelessEvent EventType_> requires std::is_trivially_default_constructible_v<EventType_>
 		void emit() const {
 
-			const auto it = _emitter.find(EventType_::typeId);
-			if (it == _emitter.end()) {
+			const auto emitter = lookup<stateless_emitter_type<EventType_>>(EventType_::typeId);
+			if (emitter == nullptr) {
 				return;
 			}
 
-			static_cast<ptr<stateless_emitter_type<EventType_>>>(it->second)->emit(EventType_ {});
+			emitter->emit(EventType_ {});
 		}
 
 		template <IsStatelessEvent EventType_, typename Arg0_, typename... Args_> requires std::is_constructible_v<
 			EventType_, Arg0_, Args_...>
 		void emit(Arg0_&& arg0_, Args_&&... args_) const {
 
-			const auto it = _emitter.find(EventType_::typeId);
-			if (it == _emitter.end()) {
+			const auto emitter = lookup<stateless_emitter_type<EventType_>>(EventType_::typeId);
+			if (emitter == nullptr) {
 				return;
 			}
 
-			static_cast<ptr<stateless_emitter_type<EventType_>>>(it->second)->emit(
+			emitter->emit(
 				EventType_ {
 					std::forward<Arg0_>(arg0_),
 					std::forward<Args_>(args_)...
@@ -228,15 +230,9 @@ namespace hg {
 			mref<typename stateful_emitter_type<EventType_>::function_type> fnc_
 		) {
 
-			auto it = _emitter.find(EventType_::typeId);
-			if (it == _emitter.end()) {
-				auto result = _emitter.insert(std::make_pair(EventType_::typeId, makeEmitter<EventType_>()));
-				::hg::assertd(result.second);// "Insert should be successful"
+			const auto emitter = lookupOrCreate<stateful_emitter_type<EventType_>>(EventType_::typeId);
 
-				it = result.first;
-			}
-
-			return static_cast<ptr<stateful_emitter_type<EventType_>>>(it->second)->on(
+			return emitter->on(
 				std::forward<typename stateful_emitter_type<EventType_>::function_type>(fnc_)
 			);
 		}
@@ -246,15 +242,9 @@ namespace hg {
 			mref<typename stateless_emitter_type<EventType_>::function_type> fnc_
 		) {
 
-			auto it = _emitter.find(EventType_::typeId);
-			if (it == _emitter.end()) {
-				auto result = _emitter.insert(std::make_pair(EventType_::typeId, makeEmitter<EventType_>()));
-				::hg::assertd(result.second);// "Insert should be successful"
+			const auto emitter = lookupOrCreate<stateless_emitter_type<EventType_>>(EventType_::typeId);
 
-				it = result.first;
-			}
-
-			return static_cast<ptr<stateless_emitter_type<EventType_>>>(it->second)->on(
+			return emitter->on(
 				std::forward<typename stateless_emitter_type<EventType_>::function_type>(fnc_)
 			);
 		}
@@ -263,23 +253,23 @@ namespace hg {
 		template <IsStatefulEvent EventType_>
 		bool remove(cref<typename stateful_emitter_type<EventType_>::handle_type> handle_) {
 
-			auto it = _emitter.find(EventType_::typeId);
-			if (it == _emitter.end()) {
+			const auto emitter = lookup<stateful_emitter_type<EventType_>>(EventType_::typeId);
+			if (emitter == nullptr) {
 				return false;
 			}
 
-			return static_cast<ptr<stateful_emitter_type<EventType_>>>(it->second)->remove(handle_);
+			return emitter->remove(handle_);
 		}
 
 		template <IsStatelessEvent EventType_>
 		bool remove(cref<typename stateless_emitter_type<EventType_>::handle_type> handle_) {
 
-			auto it = _emitter.find(EventType_::typeId);
-			if (it == _emitter.end()) {
+			const auto emitter = lookup<stateless_emitter_type<EventType_>>(EventType_::typeId);
+			if (emitter == nullptr) {
 				return false;
 			}
 
-			return static_cast<ptr<stateless_emitter_type<EventType_>>>(it->second)->remove(handle_);
+			return emitter->remove(handle_);
 		}
 	};
 }
