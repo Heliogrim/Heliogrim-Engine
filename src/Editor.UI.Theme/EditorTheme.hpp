@@ -8,6 +8,10 @@ import Engine.Reflow;
 #endif
 
 namespace hg::editor::ui {
+	[[nodiscard]] extern engine::reflow::theming::Theme makeEditorTheme(
+		ref<const TypedAssetGuid<engine::assets::FontAsset>> font_
+	);
+
 	extern void setupEditorTheme(_Inout_ ref<engine::reflow::theming::Theming> theming_);
 
 	extern ref<const engine::reflow::theming::Theming> getEditorTheming();
