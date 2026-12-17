@@ -86,12 +86,12 @@ void InputAsset::setup() {
 
 	auto txt { make_sptr<uikit::Text>() };
 	txt->setText("S");
-	_search = makeButton(uikit::TextButtonCreateOptions { .level = 2, .text = hg::move(txt) });
+	_search = makeButton(uikit::TextButtonCreateOptions { .component = "ghost-button"sv, .text = hg::move(txt) });
 	actions->addChild(_search);
 
 	txt = make_sptr<uikit::Text>();
 	txt->setText("R");
-	_reset = makeButton(uikit::TextButtonCreateOptions { .level = 2, .text = hg::move(txt) });
+	_reset = makeButton(uikit::TextButtonCreateOptions { .component = "ghost-button"sv, .text = hg::move(txt) });
 	actions->addChild(_reset);
 
 	/**/

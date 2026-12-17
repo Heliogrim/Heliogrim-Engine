@@ -7,16 +7,6 @@ import Engine.Common;
 #endif
 
 namespace hg::engine::reflow::theming {
-	struct ThemeStateOptions {
-		bool focus : 1;
-		bool hover : 1;
-		bool disabled : 1;
-		bool pressed : 1;
-		bool dragged : 1;
-		bool selected : 1;
-		u8 pad0 : 2;
-	};
-
 	class Theming {
 	public:
 		using this_type = Theming;
@@ -42,14 +32,8 @@ namespace hg::engine::reflow::theming {
 		>
 		getTheme(StringView key_) const noexcept;
 
-		[[nodiscard]] Opt<ref < const Theme>
-		>
-		getStatedTheme(u8 level_, ThemeStateOptions states_) const noexcept;
-
 		void storeBaseTheme(mref<Theme> theme_);
 
 		void storeTheme(StringView key_, mref<Theme> theme_);
-
-		void storeStatedTheme(u8 level_, ThemeStateOptions states_, mref<Theme> theme_);
 	};
 }

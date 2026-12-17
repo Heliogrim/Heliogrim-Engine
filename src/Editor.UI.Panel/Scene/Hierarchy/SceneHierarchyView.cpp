@@ -310,7 +310,7 @@ UniquePtr<SceneHierarchyView> editor::ui::makeSceneHierarchyView(ref<SceneHierar
 	/**/
 
 	const auto contentStack = make_sptr<uikit::Stack>();
-	const auto contentBg = make_sptr<uikit::Paint>(ReflowClassList { "[Test]"sv }, nullptr);
+	const auto contentBg = make_sptr<uikit::Paint>(ReflowClassList { "[SceneHierarchy]"sv }, nullptr);
 
 	//const auto content = make_sptr<uikit::VScrollBox>();
 	const auto tree = make_sptr<TreeView<service::SceneHierarchyEntry, std::type_identity_t>>();
@@ -344,7 +344,7 @@ UniquePtr<SceneHierarchyView> editor::ui::makeSceneHierarchyView(ref<SceneHierar
 		}
 	);
 
-	auto card = uikit::makeCard({ .level = 1, .children = ::hg::move(ctxMenu) });
+	auto card = uikit::makeCard({ .children = ::hg::move(ctxMenu) });
 
 	return make_uptr<SceneHierarchyView>(
 		controller_,
