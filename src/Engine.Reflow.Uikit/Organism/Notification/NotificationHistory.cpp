@@ -1,5 +1,6 @@
 #include "NotificationHistory.hpp"
 
+#include <Engine.Reflow.Uikit/UikitComponentNames.hpp>
 #include <Engine.Reflow.Uikit/Atom/Text.hpp>
 #include <Engine.Reflow.Uikit/Atom/Layout/HorizontalLayout.hpp>
 #include <Engine.Reflow.Uikit/Atom/Layout/VerticalLayout.hpp>
@@ -32,7 +33,7 @@ sptr<Widget> hg::engine::reflow::uikit::makeNotificationHistory(ref<EventRouter>
 	root->set<attr::BoxLayout::maxWidth>(absolute(historyWidth));
 
 	auto background = make_sptr<Surface>();
-	background->component = "notification-history"sv;
+	background->component = UikitComponentNames::notificationHistory;
 	root->addChild(std::move(background));
 
 	auto column = make_sptr<VerticalLayout>();
@@ -62,6 +63,7 @@ sptr<Widget> hg::engine::reflow::uikit::makeNotificationHistory(ref<EventRouter>
 			for (auto idx = 0uz; idx < it->actions.size() && idx < 2uz; ++idx) {
 				auto button = make_sptr<ActionButton>();
 				button->setName("history-action-" + std::to_string(idx));
+				button->addChild(makeStateSurface(UikitComponentNames::button));
 				auto label = make_sptr<Text>();
 				label->setText(string { it->actions[idx].label });
 				button->addChild(std::move(label));

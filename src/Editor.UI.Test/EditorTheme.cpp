@@ -5,14 +5,15 @@
 #include <Editor.UI.Theme/EditorTheme.hpp>
 #include <Editor.UI.Theme/EditorTokens.hpp>
 
+import Editor.UI;
 import Engine.Common;
 import Engine.Graphics;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import std;
 
-using namespace hg;
 using namespace hg::engine::reflow;
+using namespace hg;
 
 namespace hg::test {
 	namespace {
@@ -30,12 +31,14 @@ namespace hg::test {
 				}
 			}
 
-			Vector<theming::Theme> themes {};
+			auto themes = Vector<theming::Theme> {};
 			themes.emplace_back(editor::ui::makeEditorTheme({}));
+
 			auto provider = make_sptr<uikit::ThemeProvider>();
 			provider->setChild(surface);
 			provider->setProviderThemes(::hg::move(themes));
 			provider->cascadeContextChange(false);
+
 			return surface->getStyleAttributes();
 		}
 
@@ -44,10 +47,11 @@ namespace hg::test {
 		}
 
 		[[nodiscard]] StyleStates states(const std::initializer_list<InteractiveStateFlagBits> bits_) {
-			StyleStates result {};
+			auto result = StyleStates {};
 			for (const auto bit : bits_) {
 				result = result | StyleStates { bit };
 			}
+
 			return result;
 		}
 	}
@@ -68,7 +72,7 @@ namespace hg::test {
 	}
 
 	TEST(EditorTheme, DialogCardResolvesThemeTint) {
-		const auto p = resolvedPaint("dialog-card"sv, {});
+		const auto p = resolvedPaint(uikit::UikitComponentNames::dialogCard, {});
 		EXPECT_EQ(p.valueOf<attr::PaintStyle::tint>(), editor::ui::editorTokens.coal.n3);
 		EXPECT_EQ(p.valueOf<attr::PaintStyle::borderColor>(), editor::ui::editorTokens.coal.n6);
 		EXPECT_FLOAT_EQ(p.valueOf<attr::PaintStyle::borderWidth>(), 1.F);
@@ -76,27 +80,43 @@ namespace hg::test {
 	}
 
 	TEST(EditorTheme, ScrimIsTranslucentCoal) {
-		const auto p = resolvedPaint("dialog-scrim"sv, {});
+		const auto p = resolvedPaint(uikit::UikitComponentNames::dialogScrim, {});
 		EXPECT_EQ(p.valueOf<attr::PaintStyle::tint>(), editor::ui::withAlpha(editor::ui::editorTokens.coal.n0, 0.62F));
 		EXPECT_FLOAT_EQ(p.valueOf<attr::PaintStyle::borderWidth>(), 0.F);
 	}
 
 	TEST(EditorTheme, ToastIconsTakeSeverityColour) {
 		const auto& t = editor::ui::editorTokens;
-		EXPECT_EQ(resolvedTint("toast-error-icon"sv, {}), t.semantic.danger);
-		EXPECT_EQ(resolvedTint("toast-info-icon"sv, {}), t.semantic.info);
-		EXPECT_EQ(resolvedTint("toast-success-icon"sv, {}), t.semantic.success);
-		EXPECT_EQ(resolvedTint("toast-warning-icon"sv, {}), t.semantic.warning);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::toastErrorIcon, {}), t.semantic.danger);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::toastInfoIcon, {}), t.semantic.info);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::toastSuccessIcon, {}), t.semantic.success);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::toastWarningIcon, {}), t.semantic.warning);
+	}
+
+	TEST(EditorTheme, ViewportStatTextUsesTheme) {
+		auto text = make_sptr<uikit::Text>(ReflowClassList { editor::ui::EditorUiComponentNames::viewportStat }, nullptr);
+
+		auto themes = Vector<theming::Theme> {};
+		themes.emplace_back(editor::ui::makeEditorTheme({}));
+
+		auto provider = make_sptr<uikit::ThemeProvider>();
+		provider->setChild(text);
+		provider->setProviderThemes(::hg::move(themes));
+		provider->cascadeContextChange(false);
+
+		const auto& style = text->getStyleAttributes();
+		EXPECT_EQ(style.valueOf<attr::TextStyle::color>(), editor::ui::editorTokens.coal.n11);
+		EXPECT_FLOAT_EQ(style.valueOf<attr::TextStyle::fontSize>(), 12.F);
 	}
 
 	TEST(EditorTheme, InteractiveStatesResolve) {
 		const auto& t = editor::ui::editorTokens;
-		EXPECT_EQ(resolvedTint("tab"sv, states({ InteractiveStateFlagBits::eHover })), t.coal.n2);
-		EXPECT_EQ(resolvedTint("tab"sv, states({ InteractiveStateFlagBits::eSelected })), t.coal.n4);
-		EXPECT_EQ(resolvedTint("menu-item"sv, states({ InteractiveStateFlagBits::eHover })), t.coal.n5);
-		EXPECT_EQ(resolvedTint("tree-row"sv, states({ InteractiveStateFlagBits::eSelected })), t.frost.v800);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::tab, states({ InteractiveStateFlagBits::eHover })), t.coal.n2);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::tab, states({ InteractiveStateFlagBits::eSelected })), t.coal.n4);
+		EXPECT_EQ(resolvedTint(editor::ui::EditorUiComponentNames::menuItem, states({ InteractiveStateFlagBits::eHover })), t.coal.n5);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::treeRow, states({ InteractiveStateFlagBits::eSelected })), t.frost.v800);
 		EXPECT_EQ(
-			resolvedPaint("button"sv, states({ InteractiveStateFlagBits::eFocus })).valueOf<attr::PaintStyle::borderColor>(),
+			resolvedPaint(uikit::UikitComponentNames::button, states({ InteractiveStateFlagBits::eFocus })).valueOf<attr::PaintStyle::borderColor>(),
 			t.frost.v500
 		);
 	}
@@ -104,26 +124,27 @@ namespace hg::test {
 	TEST(EditorTheme, PressAndSelectionWinOverHover) {
 		const auto& t = editor::ui::editorTokens;
 		using enum InteractiveStateFlagBits;
-		EXPECT_EQ(resolvedTint("menu-item"sv, states({ eHover, ePress })), t.coal.n4);
-		EXPECT_EQ(resolvedTint("button"sv, states({ eHover, ePress })), t.coal.n5);
-		EXPECT_EQ(resolvedTint("tree-row"sv, states({ eSelected, eHover })), t.frost.v800);
-		EXPECT_EQ(resolvedTint("tab"sv, states({ eSelected, eHover })), t.coal.n4);
-		EXPECT_EQ(resolvedTint("button"sv, states({ eFocus, eHover })), t.coal.n6);
-		const auto focusedSelectedButton = resolvedPaint("button"sv, states({ eFocus, eSelected }));
+		EXPECT_EQ(resolvedTint(editor::ui::EditorUiComponentNames::menuItem, states({ eHover, ePress })), t.coal.n4);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::button, states({ eHover, ePress })), t.coal.n5);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::treeRow, states({ eSelected, eHover })), t.frost.v800);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::tab, states({ eSelected, eHover })), t.coal.n4);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::button, states({ eFocus, eHover })), t.coal.n6);
+
+		const auto focusedSelectedButton = resolvedPaint(uikit::UikitComponentNames::button, states({ eFocus, eSelected }));
 		EXPECT_EQ(focusedSelectedButton.valueOf<attr::PaintStyle::tint>(), t.frost.v800);
 		EXPECT_EQ(focusedSelectedButton.valueOf<attr::PaintStyle::borderColor>(), t.frost.v500);
-		EXPECT_EQ(resolvedTint("tab"sv, states({ eFocus, eSelected })), t.coal.n4);
-		EXPECT_EQ(resolvedTint("tree-row"sv, states({ eFocus, eSelected })), t.frost.v800);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::tab, states({ eFocus, eSelected })), t.coal.n4);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::treeRow, states({ eFocus, eSelected })), t.frost.v800);
 	}
 
 	TEST(EditorTheme, BorderedStylesAreOpaque) {
 		using enum InteractiveStateFlagBits;
 		constexpr auto keys = std::array {
-			"tab-stack"sv, "tab"sv, "edge-strip"sv, "status-footer"sv, "panel-placeholder"sv, "dialog-scrim"sv,
-			"dialog-card"sv, "popover"sv, "notification-history"sv, "tooltip"sv, "toast-info"sv, "toast-success"sv,
-			"toast-warning"sv, "toast-error"sv, "button"sv, "ghost-button"sv, "menu-item"sv, "tree-row"sv,
-			"asset-tile"sv, "[Card] > background"sv, "[Menu] > background"sv, "[Input] > background"sv,
-			"toast-info-icon"sv, "toast-success-icon"sv, "toast-warning-icon"sv, "toast-error-icon"sv, "[Paint]"sv,
+			uikit::UikitComponentNames::tabStack, uikit::UikitComponentNames::tab, uikit::UikitComponentNames::edgeStrip, editor::ui::EditorUiComponentNames::statusFooter, editor::ui::EditorUiComponentNames::panelPlaceholder, uikit::UikitComponentNames::dialogScrim,
+			uikit::UikitComponentNames::dialogCard, editor::ui::EditorUiComponentNames::popover, uikit::UikitComponentNames::notificationHistory, editor::ui::EditorUiComponentNames::tooltip, uikit::UikitComponentNames::toastInfo, uikit::UikitComponentNames::toastSuccess,
+			uikit::UikitComponentNames::toastWarning, uikit::UikitComponentNames::toastError, uikit::UikitComponentNames::button, uikit::UikitComponentNames::ghostButton, editor::ui::EditorUiComponentNames::menuItem, uikit::UikitComponentNames::treeRow,
+			editor::ui::EditorUiComponentNames::assetTile, "[Card] > background"sv, "[Menu] > background"sv, "[Input] > background"sv,
+			uikit::UikitComponentNames::toastInfoIcon, uikit::UikitComponentNames::toastSuccessIcon, uikit::UikitComponentNames::toastWarningIcon, uikit::UikitComponentNames::toastErrorIcon, "[Paint]"sv,
 			"[AssetBrowser]"sv, "[SceneHierarchy]"sv, "[PropertySectionHeader]"sv, "[MenuSpacer] > line"sv,
 			"[DropMarkers]"sv
 		};
@@ -144,12 +165,12 @@ namespace hg::test {
 	TEST(EditorTheme, EveryShellComponentIsRegistered) {
 		const auto theme = editor::ui::makeEditorTheme({});
 		for (const auto key : std::array {
-			     "tab-stack"sv, "tab"sv, "edge-strip"sv, "status-footer"sv, "panel-placeholder"sv, "dialog-scrim"sv,
-			     "dialog-card"sv, "popover"sv, "notification-history"sv, "tooltip"sv, "toast-info"sv, "toast-success"sv,
-			     "toast-warning"sv, "toast-error"sv, "toast-info-icon"sv, "toast-success-icon"sv,
-			     "toast-warning-icon"sv, "toast-error-icon"sv, "button"sv, "ghost-button"sv, "menu-item"sv,
-			     "tree-row"sv, "asset-tile"sv, "[Card] > background"sv, "[Menu] > background"sv,
-			     "[Input] > background"sv, "[MenuSpacer] > line"sv, "[DropMarkers]"sv, "viewport-stat"sv
+			     uikit::UikitComponentNames::tabStack, uikit::UikitComponentNames::tab, uikit::UikitComponentNames::edgeStrip, editor::ui::EditorUiComponentNames::statusFooter, editor::ui::EditorUiComponentNames::panelPlaceholder, uikit::UikitComponentNames::dialogScrim,
+			     uikit::UikitComponentNames::dialogCard, editor::ui::EditorUiComponentNames::popover, uikit::UikitComponentNames::notificationHistory, editor::ui::EditorUiComponentNames::tooltip, uikit::UikitComponentNames::toastInfo, uikit::UikitComponentNames::toastSuccess,
+			     uikit::UikitComponentNames::toastWarning, uikit::UikitComponentNames::toastError, uikit::UikitComponentNames::toastInfoIcon, uikit::UikitComponentNames::toastSuccessIcon,
+			     uikit::UikitComponentNames::toastWarningIcon, uikit::UikitComponentNames::toastErrorIcon, uikit::UikitComponentNames::button, uikit::UikitComponentNames::ghostButton, editor::ui::EditorUiComponentNames::menuItem,
+			     uikit::UikitComponentNames::treeRow, editor::ui::EditorUiComponentNames::assetTile, "[Card] > background"sv, "[Menu] > background"sv,
+			     "[Input] > background"sv, "[MenuSpacer] > line"sv, "[DropMarkers]"sv, editor::ui::EditorUiComponentNames::viewportStat
 		     }) {
 			EXPECT_NE(theme.getComponentStyle(key), None) << key;
 		}
