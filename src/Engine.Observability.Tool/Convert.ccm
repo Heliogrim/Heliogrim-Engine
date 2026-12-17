@@ -8,7 +8,8 @@ import Engine.Observability;
 export namespace hg::engine::obs::tool {
 	/**
 	 * Chrome trace JSON (Perfetto): `M` names, `X` per span on its fiber track (tid = track id), `X` "Suspended" slices
-	 * nested in their spans, `C` per counter sample, `I` per frame marker and for dropped records. Timestamps in microseconds.
+	 * nested in their spans, pid 2 "Workers" with one tid per worker (ring): a "Run" `X` per fiber run and the fiber's
+	 * spans cut into those runs, `C` per counter sample, `I` per frame marker and for dropped records. Timestamps in microseconds.
 	 */
 	[[nodiscard]] String toChromeJson(ref<const TraceReader> reader_);
 }

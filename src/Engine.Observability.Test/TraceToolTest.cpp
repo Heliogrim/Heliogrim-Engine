@@ -34,16 +34,44 @@ namespace hg::test {
 			return n;
 		}
 
-		String convert(ref<const TempFile> file_, const Vector<Record>& records_) {
+		String convert(ref<const TempFile> file_, const Vector<Vector<Record>>& rings_) {
 			{
 				auto writer = TraceWriter::open(file_.path, testClock);
 				EXPECT_TRUE(writer.has_value());
-				writer->writeBlock(0u, records_);
+				for (auto i = 0uz; i < rings_.size(); ++i) {
+					writer->writeBlock(static_cast<u32>(i), rings_[i]);
+				}
 				writer->finish(100'000uLL, 0uLL);
 			}
 			const auto read = TraceReader::open(file_.path);
 			EXPECT_TRUE(read.has_value());
 			return toChromeJson(*read);
+		}
+
+		String convert(ref<const TempFile> file_, const Vector<Record>& records_) {
+			return convert(file_, Vector<Vector<Record>> { records_ });
+		}
+
+		/* Every slice on a tid must either start after the open one ends or end inside it. */
+		bool nestsProperly(const std::string_view json_) {
+			const std::regex pattern { R"("pid":2,"tid":(\d+),"ts":(\d+)\.(\d+),"dur":(\d+)\.(\d+))" };
+			std::map<u64, Vector<u64>> open {};
+			const std::string text { json_ };
+			for (auto it = std::sregex_iterator { text.begin(), text.end(), pattern }; it != std::sregex_iterator {}; ++it) {
+				const auto& m = *it;
+				const auto begin = std::stoull(m[2].str()) * 1000uLL + std::stoull(m[3].str());
+				const auto end = begin + std::stoull(m[4].str()) * 1000uLL + std::stoull(m[5].str());
+				auto& stack = open[std::stoull(m[1].str())];
+				while (not stack.empty() && begin >= stack.back()) {
+					stack.pop_back();
+				}
+				if (not stack.empty() && end > stack.back()) {
+					return false;
+				}
+
+				stack.push_back(end);
+			}
+			return true;
 		}
 	}
 
@@ -103,5 +131,92 @@ namespace hg::test {
 		EXPECT_NE(json.find("\"name\":\"Tool.Parked\",\"ph\":\"X\",\"pid\":1,\"tid\":1,\"ts\":1.000,\"dur\":49.000"), String::npos);
 		/* Outer slice is written before the slice it contains. */
 		EXPECT_LT(json.find("Tool.Parked\",\"ph\":\"X\""), json.find("\"Suspended\",\"ph\":\"X\""));
+	}
+
+	TEST(TraceTool, JsonCutsSpanAtParkAcrossWorkers) {
+		const TempFile file { "tool_workers" };
+		const auto& hop = registerSite("Tool.Hop");
+		const auto& inner = registerSite("Tool.Inner");
+		const auto json = convert(
+			file,
+			Vector<Vector<Record>> {
+				{
+					rec(1000uLL, RecordKind::eResume, 0uLL, 0uLL, 1u),
+					rec(2000uLL, RecordKind::eBegin, 1uLL, key(hop), 1u),
+					rec(3000uLL, RecordKind::eBegin, 2uLL, key(inner), 1u),
+					rec(10'000uLL, RecordKind::eSuspend, 0uLL, 0uLL, 1u),
+					rec(70'000uLL, RecordKind::eBegin, 3uLL, key(hop), 7u),
+					rec(71'000uLL, RecordKind::eEnd, 3uLL, 0uLL, 7u),
+				},
+				{
+					rec(30'000uLL, RecordKind::eResume, 0uLL, 1uLL, 1u),
+					rec(40'000uLL, RecordKind::eEnd, 2uLL, 0uLL, 1u),
+					rec(50'000uLL, RecordKind::eEnd, 1uLL, 0uLL, 1u),
+					rec(60'000uLL, RecordKind::eSuspend, 0uLL, 2uLL, 1u),
+				},
+			}
+		);
+		EXPECT_NE(json.find("\"name\":\"process_name\",\"ph\":\"M\",\"pid\":2,\"args\":{\"name\":\"Workers\"}"), String::npos);
+		EXPECT_NE(json.find("\"pid\":2,\"tid\":1,\"args\":{\"name\":\"Worker 0\"}"), String::npos);
+		EXPECT_NE(json.find("\"pid\":2,\"tid\":2,\"args\":{\"name\":\"Worker 1\"}"), String::npos);
+		EXPECT_NE(json.find("\"name\":\"Run\",\"ph\":\"X\",\"pid\":2,\"tid\":1,\"ts\":1.000,\"dur\":9.000"), String::npos);
+		EXPECT_NE(json.find("\"name\":\"Run\",\"ph\":\"X\",\"pid\":2,\"tid\":2,\"ts\":30.000,\"dur\":30.000"), String::npos);
+		EXPECT_NE(json.find("\"name\":\"Tool.Hop\",\"ph\":\"X\",\"pid\":2,\"tid\":1,\"ts\":2.000,\"dur\":8.000"), String::npos);
+		EXPECT_NE(json.find("\"name\":\"Tool.Hop\",\"ph\":\"X\",\"pid\":2,\"tid\":2,\"ts\":30.000,\"dur\":20.000"), String::npos);
+		EXPECT_NE(json.find("\"name\":\"Tool.Inner\",\"ph\":\"X\",\"pid\":2,\"tid\":1,\"ts\":3.000,\"dur\":7.000"), String::npos);
+		EXPECT_NE(json.find("\"name\":\"Tool.Inner\",\"ph\":\"X\",\"pid\":2,\"tid\":2,\"ts\":30.000,\"dur\":10.000"), String::npos);
+		EXPECT_EQ(count(json, "\"pid\":2,\"tid\":7,"), 0uz);
+		EXPECT_NE(json.find("\"name\":\"Tool.Hop\",\"ph\":\"X\",\"pid\":1,\"tid\":1,\"ts\":2.000,\"dur\":48.000"), String::npos);
+		EXPECT_TRUE(nestsProperly(json));
+	}
+
+	TEST(TraceTool, JsonWorkerEdgeCases) {
+		const TempFile file { "tool_edges" };
+		const auto& edge = registerSite("Tool.Edge");
+		const auto json = convert(
+			file,
+			Vector<Vector<Record>> {
+				{
+					rec(1000uLL, RecordKind::eResume, 0uLL, 0uLL, 1u),
+					rec(1000uLL, RecordKind::eSuspend, 0uLL, 0uLL, 1u),
+					rec(2000uLL, RecordKind::eResume, 0uLL, 0uLL, 1u),
+					rec(3000uLL, RecordKind::eSuspend, 0uLL, 0uLL, 1u),
+					/* A run ends and the next starts at 3000: the zero-length span belongs to the one that starts. */
+					rec(3000uLL, RecordKind::eResume, 0uLL, 0uLL, 1u),
+					rec(3000uLL, RecordKind::eBegin, 1uLL, key(edge), 1u),
+					rec(3000uLL, RecordKind::eEnd, 1uLL, 0uLL, 1u),
+					rec(4000uLL, RecordKind::eSuspend, 0uLL, 2uLL, 1u),
+				},
+			}
+		);
+		EXPECT_EQ(count(json, "\"name\":\"Run\""), 2uz);
+		EXPECT_EQ(count(json, "\"name\":\"Run\",\"ph\":\"X\",\"pid\":2,\"tid\":1,\"ts\":1.000"), 0uz);
+		EXPECT_EQ(count(json, "\"pid\":2,\"tid\":1,\"ts\":3.000,\"dur\":0.000"), 1uz);
+		EXPECT_TRUE(nestsProperly(json));
+	}
+
+	TEST(TraceTool, JsonCutsSpanAgainstNonMonotonicRunEnds) {
+		const TempFile file { "tool_nonmonotonic" };
+		const auto& site = registerSite("Tool.Late");
+		const auto json = convert(
+			file,
+			Vector<Vector<Record>> {
+				{},
+				{
+					rec(10'000uLL, RecordKind::eResume, 0uLL, 1uLL, 5u),
+					rec(18'000uLL, RecordKind::eBegin, 1uLL, key(site), 5u),
+					rec(20'000uLL, RecordKind::eSuspend, 0uLL, 0uLL, 5u),
+					rec(25'000uLL, RecordKind::eEnd, 1uLL, 0uLL, 5u),
+				},
+				{
+					/* Lost Suspend: the run on ring 2 ends at 14'000, before the earlier-starting run on ring 1. */
+					rec(12'000uLL, RecordKind::eResume, 0uLL, 2uLL, 5u),
+					rec(14'000uLL, RecordKind::eResume, 0uLL, 2uLL, 6u),
+					rec(15'000uLL, RecordKind::eSuspend, 0uLL, 2uLL, 6u),
+				},
+			}
+		);
+		EXPECT_EQ(count(json, "\"pid\":2,\"tid\":2,\"ts\":18.000,\"dur\":2.000"), 1uz);
+		EXPECT_TRUE(nestsProperly(json));
 	}
 }

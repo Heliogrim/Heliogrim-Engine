@@ -11,13 +11,16 @@ using namespace hg;
 namespace hg::engine::obs::tool {
 	namespace {
 		struct Slice {
+			u32 pid;
+			/* Fiber track on pid 1, worker ring + 1 on pid 2: Perfetto reserves tid 0 for its idle thread. */
 			u32 track;
 			u64 beginNs;
 			u64 endNs;
 			std::string_view name;
-			/* Spans sort before a suspension that starts at the same time, so the park nests inside. */
-			bool suspended;
+			/* At equal bounds a run is written before its span pieces, those before a park, so each nests inside the former. */
+			u8 rank;
 			ptr<const SpanEvent> span;
+			ptr<const RunEvent> run;
 		};
 
 		void appendEscaped(ref<String> out_, const std::string_view text_);
@@ -45,12 +48,55 @@ String hg::engine::obs::tool::toChromeJson(ref<const TraceReader> reader_) {
 
 	Vector<Slice> slices {};
 	std::set<u32> tracks {};
+	std::set<u32> workers {};
+	/* Per fiber track, its runs by begin; zero-length runs carry nothing to draw. */
+	std::map<u32, Vector<ptr<const RunEvent>>> runsByTrack {};
+	/* Per fiber track, the running maximum of run ends, so a lookup can bisect even when ends are not rising. */
+	std::map<u32, Vector<u64>> maxEndByTrack {};
+	for (const auto& run : reader_.runs()) {
+		if (run.beginNs == run.endNs) {
+			continue;
+		}
+
+		runsByTrack[run.track].push_back(&run);
+		workers.insert(run.worker);
+		slices.push_back(Slice { 2u, run.worker + 1u, run.beginNs, run.endNs, "Run", 0u, nullptr, &run });
+	}
+	for (auto& [track, list] : runsByTrack) {
+		std::ranges::stable_sort(list, [](const auto l_, const auto r_) { return l_->beginNs < r_->beginNs; });
+
+		auto& maxEnd = maxEndByTrack[track];
+		for (const auto run_ : list) {
+			maxEnd.push_back(maxEnd.empty() ? run_->endNs : std::max(maxEnd.back(), run_->endNs));
+		}
+	}
 	for (const auto& span : reader_.spans()) {
-		slices.push_back(Slice { span.track, span.beginNs, span.endNs, span.name, false, &span });
+		slices.push_back(Slice { pid, span.track, span.beginNs, span.endNs, span.name, 1u, &span, nullptr });
 		tracks.insert(span.track);
+		const auto found = runsByTrack.find(span.track);
+		if (found == runsByTrack.end()) {
+			continue;
+		}
+
+		/* Cut the span at run edges, so a park never leaves a worker slice crossing its neighbours. */
+		const auto& list = found->second;
+		/* A lost Suspend closes a run late, so ends are not sorted: bisect the prefix maximum, not the ends. */
+		const auto& maxEnd = maxEndByTrack.at(span.track);
+		const auto first = LowerBound(maxEnd.begin(), maxEnd.end(), span.beginNs, [](const u64 end_, const u64 begin_) { return end_ <= begin_; });
+		auto at = list.begin() + (first - maxEnd.begin());
+		for (; at != list.end() && (*at)->beginNs <= span.endNs; ++at) {
+			const auto& run = **at;
+			const auto lo = std::max(span.beginNs, run.beginNs);
+			const auto hi = std::min(span.endNs, run.endNs);
+			/* Half-open, so a zero-length span on a run edge belongs to the run that starts there only. */
+			const auto inside = span.beginNs == span.endNs && run.beginNs <= span.beginNs && span.beginNs < run.endNs;
+			if (lo < hi || inside) {
+				slices.push_back(Slice { 2u, run.worker + 1u, lo, hi, span.name, 1u, &span, nullptr });
+			}
+		}
 	}
 	for (const auto& park : reader_.suspends()) {
-		slices.push_back(Slice { park.track, park.beginNs, park.endNs, "Suspended", true, nullptr });
+		slices.push_back(Slice { pid, park.track, park.beginNs, park.endNs, "Suspended", 2u, nullptr, nullptr });
 		tracks.insert(park.track);
 	}
 
@@ -66,12 +112,27 @@ String hg::engine::obs::tool::toChromeJson(ref<const TraceReader> reader_) {
 		line += "\"}}";
 	}
 
+	if (not workers.empty()) {
+		std::format_to(
+			std::back_inserter(next()),
+			"{{\"name\":\"process_name\",\"ph\":\"M\",\"pid\":2,\"args\":{{\"name\":\"Workers\"}}}}"
+		);
+		for (const auto worker : workers) {
+			std::format_to(
+				std::back_inserter(next()),
+				"{{\"name\":\"thread_name\",\"ph\":\"M\",\"pid\":2,\"tid\":{},\"args\":{{\"name\":\"Worker {}\"}}}}",
+				worker + 1u,
+				worker
+			);
+		}
+	}
+
 	/* Per track by begin time, longer slice first, so the outer slice is written before what it contains. */
 	std::ranges::stable_sort(
 		slices,
 		[](ref<const Slice> l_, ref<const Slice> r_) {
-			return std::tuple { l_.track, l_.beginNs, ~(l_.endNs - l_.beginNs), l_.suspended } <
-				std::tuple { r_.track, r_.beginNs, ~(r_.endNs - r_.beginNs), r_.suspended };
+			return std::tuple { l_.pid, l_.track, l_.beginNs, ~(l_.endNs - l_.beginNs), l_.rank } <
+				std::tuple { r_.pid, r_.track, r_.beginNs, ~(r_.endNs - r_.beginNs), r_.rank };
 		}
 	);
 	for (const auto& slice : slices) {
@@ -81,11 +142,14 @@ String hg::engine::obs::tool::toChromeJson(ref<const TraceReader> reader_) {
 		std::format_to(
 			std::back_inserter(line),
 			"\",\"ph\":\"X\",\"pid\":{},\"tid\":{},\"ts\":{},\"dur\":{}",
-			pid,
+			slice.pid,
 			slice.track,
 			micros(slice.beginNs),
 			micros(slice.endNs - slice.beginNs)
 		);
+		if (slice.run != nullptr) {
+			std::format_to(std::back_inserter(line), ",\"args\":{{\"fiber\":{}}}", slice.run->track);
+		}
 		if (slice.span != nullptr) {
 			std::format_to(std::back_inserter(line), ",\"args\":{{\"activeUs\":{},\"openAtStop\":{}}}", micros(slice.span->activeNs), slice.span->openAtStop);
 		}
