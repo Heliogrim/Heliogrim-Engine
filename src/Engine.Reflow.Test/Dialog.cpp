@@ -47,6 +47,23 @@ namespace ReflowModule {
 		};
 	}
 
+	TEST_F(DialogFixture, DialogButtonsCarryStateSurface) {
+		const auto handle = show();
+		settle();
+
+		for (auto idx = 0u; idx < 2u; ++idx) {
+			const auto button = find<ActionButton>(handle.widget.lock(), "dialog-button-" + std::to_string(idx));
+			ASSERT_NE(button, nullptr);
+
+			const auto surface = std::dynamic_pointer_cast<Surface>(button->children()->front());
+			ASSERT_NE(surface, nullptr);
+			EXPECT_EQ(surface->component, String { "button" });
+			EXPECT_TRUE(surface->inheritStates);
+		}
+
+		closeDialog(router, handle);
+	}
+
 	TEST_F(DialogFixture, ScrimFollowsWindowResize) {
 		const auto handle = show();
 		settle();

@@ -62,6 +62,7 @@ sptr<Widget> hg::engine::reflow::uikit::makeNotificationHistory(ref<EventRouter>
 			for (auto idx = 0uz; idx < it->actions.size() && idx < 2uz; ++idx) {
 				auto button = make_sptr<ActionButton>();
 				button->setName("history-action-" + std::to_string(idx));
+				button->addChild(makeStateSurface("button"sv));
 				auto label = make_sptr<Text>();
 				label->setText(string { it->actions[idx].label });
 				button->addChild(std::move(label));

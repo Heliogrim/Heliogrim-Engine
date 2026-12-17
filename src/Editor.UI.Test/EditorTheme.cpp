@@ -11,8 +11,8 @@ import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import std;
 
-using namespace hg;
 using namespace hg::engine::reflow;
+using namespace hg;
 
 namespace hg::test {
 	namespace {
@@ -30,12 +30,14 @@ namespace hg::test {
 				}
 			}
 
-			Vector<theming::Theme> themes {};
+			auto themes = Vector<theming::Theme> {};
 			themes.emplace_back(editor::ui::makeEditorTheme({}));
+
 			auto provider = make_sptr<uikit::ThemeProvider>();
 			provider->setChild(surface);
 			provider->setProviderThemes(::hg::move(themes));
 			provider->cascadeContextChange(false);
+
 			return surface->getStyleAttributes();
 		}
 
@@ -44,10 +46,11 @@ namespace hg::test {
 		}
 
 		[[nodiscard]] StyleStates states(const std::initializer_list<InteractiveStateFlagBits> bits_) {
-			StyleStates result {};
+			auto result = StyleStates {};
 			for (const auto bit : bits_) {
 				result = result | StyleStates { bit };
 			}
+
 			return result;
 		}
 	}
@@ -89,6 +92,22 @@ namespace hg::test {
 		EXPECT_EQ(resolvedTint("toast-warning-icon"sv, {}), t.semantic.warning);
 	}
 
+	TEST(EditorTheme, ViewportStatTextUsesTheme) {
+		auto text = make_sptr<uikit::Text>(ReflowClassList { "viewport-stat"sv }, nullptr);
+
+		auto themes = Vector<theming::Theme> {};
+		themes.emplace_back(editor::ui::makeEditorTheme({}));
+
+		auto provider = make_sptr<uikit::ThemeProvider>();
+		provider->setChild(text);
+		provider->setProviderThemes(::hg::move(themes));
+		provider->cascadeContextChange(false);
+
+		const auto& style = text->getStyleAttributes();
+		EXPECT_EQ(style.valueOf<attr::TextStyle::color>(), editor::ui::editorTokens.coal.n11);
+		EXPECT_FLOAT_EQ(style.valueOf<attr::TextStyle::fontSize>(), 12.F);
+	}
+
 	TEST(EditorTheme, InteractiveStatesResolve) {
 		const auto& t = editor::ui::editorTokens;
 		EXPECT_EQ(resolvedTint("tab"sv, states({ InteractiveStateFlagBits::eHover })), t.coal.n2);
@@ -109,6 +128,7 @@ namespace hg::test {
 		EXPECT_EQ(resolvedTint("tree-row"sv, states({ eSelected, eHover })), t.frost.v800);
 		EXPECT_EQ(resolvedTint("tab"sv, states({ eSelected, eHover })), t.coal.n4);
 		EXPECT_EQ(resolvedTint("button"sv, states({ eFocus, eHover })), t.coal.n6);
+
 		const auto focusedSelectedButton = resolvedPaint("button"sv, states({ eFocus, eSelected }));
 		EXPECT_EQ(focusedSelectedButton.valueOf<attr::PaintStyle::tint>(), t.frost.v800);
 		EXPECT_EQ(focusedSelectedButton.valueOf<attr::PaintStyle::borderColor>(), t.frost.v500);

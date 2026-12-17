@@ -123,6 +123,7 @@ sptr<ToastCard> ToastCard::make(ref<NotificationCenter> center_, ref<const Notic
 		for (auto idx = 0uz; idx < notice_.actions.size() && idx < 2uz; ++idx) {
 			auto button = make_sptr<ActionButton>();
 			button->setName("toast-action-" + std::to_string(idx));
+			button->addChild(makeStateSurface("button"sv));
 			auto label = make_sptr<Text>();
 			label->setText(string { notice_.actions[idx].label });
 			button->addChild(std::move(label));
@@ -133,6 +134,7 @@ sptr<ToastCard> ToastCard::make(ref<NotificationCenter> center_, ref<const Notic
 
 	auto dismiss = make_sptr<ActionButton>();
 	dismiss->setName("toast-dismiss-" + std::to_string(notice_.id));
+	dismiss->addChild(makeStateSurface("ghost-button"sv));
 	auto cross = make_sptr<Text>();
 	cross->setText(string { "x" });
 	dismiss->addChild(std::move(cross));
