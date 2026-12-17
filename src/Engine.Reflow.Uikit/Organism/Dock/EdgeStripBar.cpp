@@ -1,5 +1,6 @@
 #include "EdgeStripBar.hpp"
 
+#include <Engine.Reflow.Uikit/UikitComponentNames.hpp>
 #include <Engine.Reflow.Uikit/Atom/Text.hpp>
 #include <Engine.Reflow.Uikit/Desc/Surface.hpp>
 
@@ -45,7 +46,7 @@ void EdgeStripBar::addPanel(ref<const PanelId> panel_, const StringView title_, 
 	if (children()->empty()) {
 		// The strip takes its look from the "edge-strip" component style; without one it still lays out.
 		auto background = make_sptr<Surface>();
-		background->component = "edge-strip"sv;
+		background->component = UikitComponentNames::edgeStrip;
 		addChild(::hg::move(background));
 		addChild(_row);
 	}

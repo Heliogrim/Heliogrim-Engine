@@ -1,5 +1,6 @@
 #include "EditorShell.hpp"
 
+import Editor.UI;
 import Engine.Common;
 import Engine.Platform;
 import Engine.Reflow;
@@ -875,7 +876,7 @@ namespace {
 		auto root = make_sptr<uikit::Stack>();
 
 		auto background = make_sptr<Surface>();
-		background->component = "panel-placeholder"sv;
+		background->component = EditorUiComponentNames::panelPlaceholder;
 		root->addChild(::hg::move(background));
 
 		auto text = make_sptr<Text>();

@@ -2,14 +2,56 @@
 
 /**/
 
+#include <Editor.UI.Theme/EditorTheme.hpp>
 #include <Editor.UI.Theme/EditorTokens.hpp>
 
 import Engine.Common;
 import Engine.Graphics;
+import Engine.Reflow;
+import Engine.Reflow.Uikit;
+import std;
 
 using namespace hg;
+using namespace hg::engine::reflow;
 
 namespace hg::test {
+	namespace {
+		[[nodiscard]] PaintStyleAttributes resolvedPaint(const StringView component_, const StyleStates states_) {
+			auto surface = make_sptr<uikit::Surface>();
+			surface->component = String { component_ };
+
+			constexpr auto bits = std::array {
+				InteractiveStateFlagBits::eSelected, InteractiveStateFlagBits::eHover,
+				InteractiveStateFlagBits::eFocus, InteractiveStateFlagBits::ePress
+			};
+			for (const auto bit : bits) {
+				if (states_.unwrap & static_cast<u8>(bit)) {
+					surface->setStyleState(bit, true);
+				}
+			}
+
+			Vector<theming::Theme> themes {};
+			themes.emplace_back(editor::ui::makeEditorTheme({}));
+			auto provider = make_sptr<uikit::ThemeProvider>();
+			provider->setChild(surface);
+			provider->setProviderThemes(::hg::move(themes));
+			provider->cascadeContextChange(false);
+			return surface->getStyleAttributes();
+		}
+
+		[[nodiscard]] engine::color resolvedTint(const StringView component_, const StyleStates states_) {
+			return resolvedPaint(component_, states_).valueOf<attr::PaintStyle::tint>();
+		}
+
+		[[nodiscard]] StyleStates states(const std::initializer_list<InteractiveStateFlagBits> bits_) {
+			StyleStates result {};
+			for (const auto bit : bits_) {
+				result = result | StyleStates { bit };
+			}
+			return result;
+		}
+	}
+
 	TEST(EditorTheme, TokensMatchBrandPalette) {
 		const auto& t = editor::ui::editorTokens;
 		EXPECT_EQ(t.coal.n0, (engine::color { 6.F, 6.F, 7.F, 255.F }));
@@ -23,5 +65,100 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(editor::ui::withAlpha(t.coal.n0, 0.62F).w, 0.62F * 255.F);
 		EXPECT_FLOAT_EQ(t.radius.modal, 12.F);
 		EXPECT_FLOAT_EQ(t.type.base, 13.F);
+	}
+
+	TEST(EditorTheme, DialogCardResolvesThemeTint) {
+		const auto p = resolvedPaint("dialog-card"sv, {});
+		EXPECT_EQ(p.valueOf<attr::PaintStyle::tint>(), editor::ui::editorTokens.coal.n3);
+		EXPECT_EQ(p.valueOf<attr::PaintStyle::borderColor>(), editor::ui::editorTokens.coal.n6);
+		EXPECT_FLOAT_EQ(p.valueOf<attr::PaintStyle::borderWidth>(), 1.F);
+		EXPECT_EQ(p.valueOf<attr::PaintStyle::borderRadius>(), math::fvec4 { 12.F });
+	}
+
+	TEST(EditorTheme, ScrimIsTranslucentCoal) {
+		const auto p = resolvedPaint("dialog-scrim"sv, {});
+		EXPECT_EQ(p.valueOf<attr::PaintStyle::tint>(), editor::ui::withAlpha(editor::ui::editorTokens.coal.n0, 0.62F));
+		EXPECT_FLOAT_EQ(p.valueOf<attr::PaintStyle::borderWidth>(), 0.F);
+	}
+
+	TEST(EditorTheme, ToastIconsTakeSeverityColour) {
+		const auto& t = editor::ui::editorTokens;
+		EXPECT_EQ(resolvedTint("toast-error-icon"sv, {}), t.semantic.danger);
+		EXPECT_EQ(resolvedTint("toast-info-icon"sv, {}), t.semantic.info);
+		EXPECT_EQ(resolvedTint("toast-success-icon"sv, {}), t.semantic.success);
+		EXPECT_EQ(resolvedTint("toast-warning-icon"sv, {}), t.semantic.warning);
+	}
+
+	TEST(EditorTheme, InteractiveStatesResolve) {
+		const auto& t = editor::ui::editorTokens;
+		EXPECT_EQ(resolvedTint("tab"sv, states({ InteractiveStateFlagBits::eHover })), t.coal.n2);
+		EXPECT_EQ(resolvedTint("tab"sv, states({ InteractiveStateFlagBits::eSelected })), t.coal.n4);
+		EXPECT_EQ(resolvedTint("menu-item"sv, states({ InteractiveStateFlagBits::eHover })), t.coal.n5);
+		EXPECT_EQ(resolvedTint("tree-row"sv, states({ InteractiveStateFlagBits::eSelected })), t.frost.v800);
+		EXPECT_EQ(
+			resolvedPaint("button"sv, states({ InteractiveStateFlagBits::eFocus })).valueOf<attr::PaintStyle::borderColor>(),
+			t.frost.v500
+		);
+	}
+
+	TEST(EditorTheme, PressAndSelectionWinOverHover) {
+		const auto& t = editor::ui::editorTokens;
+		using enum InteractiveStateFlagBits;
+		EXPECT_EQ(resolvedTint("menu-item"sv, states({ eHover, ePress })), t.coal.n4);
+		EXPECT_EQ(resolvedTint("button"sv, states({ eHover, ePress })), t.coal.n5);
+		EXPECT_EQ(resolvedTint("tree-row"sv, states({ eSelected, eHover })), t.frost.v800);
+		EXPECT_EQ(resolvedTint("tab"sv, states({ eSelected, eHover })), t.coal.n4);
+		EXPECT_EQ(resolvedTint("button"sv, states({ eFocus, eHover })), t.coal.n6);
+		const auto focusedSelectedButton = resolvedPaint("button"sv, states({ eFocus, eSelected }));
+		EXPECT_EQ(focusedSelectedButton.valueOf<attr::PaintStyle::tint>(), t.frost.v800);
+		EXPECT_EQ(focusedSelectedButton.valueOf<attr::PaintStyle::borderColor>(), t.frost.v500);
+		EXPECT_EQ(resolvedTint("tab"sv, states({ eFocus, eSelected })), t.coal.n4);
+		EXPECT_EQ(resolvedTint("tree-row"sv, states({ eFocus, eSelected })), t.frost.v800);
+	}
+
+	TEST(EditorTheme, BorderedStylesAreOpaque) {
+		using enum InteractiveStateFlagBits;
+		constexpr auto keys = std::array {
+			"tab-stack"sv, "tab"sv, "edge-strip"sv, "status-footer"sv, "panel-placeholder"sv, "dialog-scrim"sv,
+			"dialog-card"sv, "popover"sv, "notification-history"sv, "tooltip"sv, "toast-info"sv, "toast-success"sv,
+			"toast-warning"sv, "toast-error"sv, "button"sv, "ghost-button"sv, "menu-item"sv, "tree-row"sv,
+			"asset-tile"sv, "[Card] > background"sv, "[Menu] > background"sv, "[Input] > background"sv,
+			"toast-info-icon"sv, "toast-success-icon"sv, "toast-warning-icon"sv, "toast-error-icon"sv, "[Paint]"sv,
+			"[AssetBrowser]"sv, "[SceneHierarchy]"sv, "[PropertySectionHeader]"sv, "[MenuSpacer] > line"sv,
+			"[DropMarkers]"sv
+		};
+		const std::array combos {
+			states({}), states({ eHover }), states({ ePress }), states({ eSelected }), states({ eFocus }),
+			states({ eSelected, eHover }), states({ eSelected, eFocus }), states({ eHover, eFocus })
+		};
+		for (const auto key : keys) {
+			for (const auto combo : combos) {
+				const auto p = resolvedPaint(key, combo);
+				if (p.valueOf<attr::PaintStyle::borderWidth>() > 0.F) {
+					EXPECT_FLOAT_EQ(p.valueOf<attr::PaintStyle::tint>().w, 255.F) << key;
+				}
+			}
+		}
+	}
+
+	TEST(EditorTheme, EveryShellComponentIsRegistered) {
+		const auto theme = editor::ui::makeEditorTheme({});
+		for (const auto key : std::array {
+			     "tab-stack"sv, "tab"sv, "edge-strip"sv, "status-footer"sv, "panel-placeholder"sv, "dialog-scrim"sv,
+			     "dialog-card"sv, "popover"sv, "notification-history"sv, "tooltip"sv, "toast-info"sv, "toast-success"sv,
+			     "toast-warning"sv, "toast-error"sv, "toast-info-icon"sv, "toast-success-icon"sv,
+			     "toast-warning-icon"sv, "toast-error-icon"sv, "button"sv, "ghost-button"sv, "menu-item"sv,
+			     "tree-row"sv, "asset-tile"sv, "[Card] > background"sv, "[Menu] > background"sv,
+			     "[Input] > background"sv, "[MenuSpacer] > line"sv, "[DropMarkers]"sv, "viewport-stat"sv
+		     }) {
+			EXPECT_NE(theme.getComponentStyle(key), None) << key;
+		}
+	}
+
+	TEST(EditorTheme, ThemeHasNoLegacyEntries) {
+		const auto theme = editor::ui::makeEditorTheme({});
+		EXPECT_TRUE(theme._paintStyles.empty()) << "legacy paint styles";
+		EXPECT_TRUE(theme._textStyles.empty()) << "legacy text styles";
+		EXPECT_TRUE(theme._imageStyles.empty()) << "legacy image styles";
 	}
 }
