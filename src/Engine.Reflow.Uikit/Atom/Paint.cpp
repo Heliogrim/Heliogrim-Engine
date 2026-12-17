@@ -37,6 +37,15 @@ namespace {
 		ref<const engine::color> color_
 	);
 
+	void fillBar(
+		const ptr<ReflowCommandBuffer> cmd_,
+		const math::vec2 offset_,
+		const math::vec2 size_,
+		const math::fvec4 radius_,
+		const f32 width_,
+		ref<const engine::color> color_
+	);
+
 	[[nodiscard]] math::fvec4 insetRadius(const math::fvec4 radius_, const f32 by_) noexcept;
 }
 
@@ -81,11 +90,19 @@ void Paint::render(const ptr<ReflowCommandBuffer> cmd_) {
 	auto offset = _layoutState.layoutOffset;
 	auto size = _layoutState.layoutSize;
 
+	const auto& style = getStyleAttributes();
+	const auto ringWidth = style.valueOf<attr::PaintStyle::ringWidth>();
+	const auto barWidth = std::min(style.valueOf<attr::PaintStyle::barWidth>(), _layoutState.layoutSize.x - (padding.x + padding.z));
+
 	offset.x += padding.x;
 	offset.y += padding.y;
 
 	size.x -= (padding.x + padding.z);
 	size.y -= (padding.y + padding.w);
+
+	if (size.x <= 0.F || size.y <= 0.F) {
+		return;
+	}
 
 	borderRadius = math::fvec4 {
 		std::min(borderRadius.x, std::min(size.x, size.y) * 0.5F), std::min(borderRadius.y, std::min(size.x, size.y) * 0.5F),
@@ -93,6 +110,16 @@ void Paint::render(const ptr<ReflowCommandBuffer> cmd_) {
 	};
 
 	/**/
+
+	if (ringWidth > 0.F) {
+		// CSS spread: the ring lies outside the box, square corners stay square.
+		const auto outer = [ringWidth](const f32 r_) { return r_ > 0.F ? r_ + ringWidth : 0.F; };
+		strokeRounded(
+			cmd_, offset - math::vec2 { ringWidth }, size + math::vec2 { 2.F * ringWidth },
+			math::fvec4 { outer(borderRadius.x), outer(borderRadius.y), outer(borderRadius.z), outer(borderRadius.w) },
+			ringWidth, style.valueOf<attr::PaintStyle::ringColor>()
+		);
+	}
 
 	if (borderWidth > 0.F) {
 		const auto innerSize = size - math::vec2 { borderWidth * 2.F };
@@ -103,10 +130,14 @@ void Paint::render(const ptr<ReflowCommandBuffer> cmd_) {
 		strokeRounded(
 			cmd_, offset, size, borderRadius, borderWidth, getStyleAttributes().valueOf<attr::PaintStyle::borderColor>()
 		);
-		return;
+
+	} else {
+		fillRounded(cmd_, offset, size, borderRadius, tint);
 	}
 
-	fillRounded(cmd_, offset, size, borderRadius, tint);
+	if (barWidth > 0.F) {
+		fillBar(cmd_, offset, size, borderRadius, barWidth, style.valueOf<attr::PaintStyle::barColor>());
+	}
 }
 
 void Paint::cascadeContextChange(bool invalidate_) {
@@ -310,6 +341,7 @@ namespace {
 		const auto corner = [&](const math::vec2 box_, const math::vec2 centre_, const f32 r_, const f32 from_) {
 			if (r_ >= w) {
 				strokeArc(cmd_, centre_, r_ - w, r_, from_ * math::pi, (from_ + 0.5F) * math::pi, color_);
+
 			} else {
 				cmd_->drawRect(box_, box_ + math::vec2 { w }, color_);
 			}
@@ -330,7 +362,8 @@ namespace {
 		const f32 toTheta_,
 		ref<const engine::color> color_
 	) {
-		// shortcut: segments follow the inner radius so the inner chords match the tint fan drawn by drawArc and the outer edge stays inscribed, upgrade when the outer edge needs a smoother curve than the inner.
+		// shortcut: segments follow the inner radius so the inner chords match the tint fan drawn by drawArc and the outer edge stays
+		// inscribed, upgrade when the outer edge needs a smoother curve than the inner.
 		const auto basis = innerRadius_ > 0.F ? innerRadius_ : outerRadius_;
 		const auto segments = math::clamp(static_cast<u32>(basis * (toTheta_ - fromTheta_) * 0.5F), 3u, 50u);
 		const auto step = (toTheta_ - fromTheta_) / static_cast<f32>(segments);
@@ -338,8 +371,8 @@ namespace {
 		for (u32 i = 0u; i < segments; ++i) {
 			const auto t0 = fromTheta_ + static_cast<f32>(i) * step;
 			const auto t1 = std::min(fromTheta_ + static_cast<f32>(i + 1u) * step, toTheta_);
-			const math::vec2 d0 { math::cosf(t0), math::sinf(t0) };
-			const math::vec2 d1 { math::cosf(t1), math::sinf(t1) };
+			const auto d0 = math::vec2 { math::cosf(t0), math::sinf(t0) };
+			const auto d1 = math::vec2 { math::cosf(t1), math::sinf(t1) };
 
 			cmd_->drawQuad(
 				centre_ + d0 * innerRadius_, centre_ + d0 * outerRadius_,
@@ -347,6 +380,48 @@ namespace {
 				color_
 			);
 		}
+	}
+
+	void fillBar(
+		const ptr<ReflowCommandBuffer> cmd_,
+		const math::vec2 offset_,
+		const math::vec2 size_,
+		const math::fvec4 radius_,
+		const f32 width_,
+		ref<const engine::color> color_
+	) {
+		// CSS `inset w 0`: the strip x in [0, w] clipped by the left corner curves.
+		cmd_->drawRect(
+			{ offset_.x, offset_.y + radius_.x }, { offset_.x + width_, offset_.y + size_.y - radius_.w }, color_
+		);
+
+		const auto corner = [&](const f32 r_, const f32 sy_) {
+			if (r_ <= 0.F) {
+				return;
+			}
+
+			const auto centre = math::vec2 { offset_.x + r_, sy_ > 0.F ? offset_.y + r_ : offset_.y + size_.y - r_ };
+			const auto apex = math::vec2 { offset_.x + width_, centre.y };
+			const auto from = width_ < r_ ? 2.F * math::pi - std::acos((width_ - r_) / r_) : 1.5F * math::pi;
+			const auto segments = math::clamp(static_cast<u32>(r_ * (from - math::pi) * 0.5F), 3u, 50u);
+			const auto step = (math::pi - from) / static_cast<f32>(segments);
+			const auto at = [&](const f32 t_) { return centre + math::vec2 { math::cosf(t_), sy_ * math::sinf(t_) } * r_; };
+
+			// drawTriangle is a stub, so a degenerate quad stands in.
+			const auto tri = [&](const math::vec2 a_, const math::vec2 b_, const math::vec2 c_) { cmd_->drawQuad(a_, b_, c_, c_, color_); };
+
+			// Convex fan around the strip edge at the corner centre height.
+			if (width_ >= r_) {
+				tri(apex, { offset_.x + width_, centre.y - sy_ * r_ }, at(from));
+			}
+
+			for (u32 i = 0u; i < segments; ++i) {
+				tri(apex, at(from + static_cast<f32>(i) * step), at(from + static_cast<f32>(i + 1u) * step));
+			}
+		};
+
+		corner(radius_.x, 1.F);
+		corner(radius_.w, -1.F);
 	}
 
 	math::fvec4 insetRadius(const math::fvec4 radius_, const f32 by_) noexcept {
