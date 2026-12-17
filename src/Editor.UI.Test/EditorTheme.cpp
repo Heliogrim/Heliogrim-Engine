@@ -5,6 +5,7 @@
 #include <Editor.UI.Theme/EditorTheme.hpp>
 #include <Editor.UI.Theme/EditorTokens.hpp>
 
+import Editor.UI;
 import Engine.Common;
 import Engine.Graphics;
 import Engine.Reflow;
@@ -56,6 +57,30 @@ namespace hg::test {
 		}
 	}
 
+	TEST(EditorTheme, RowHeightsAreFixed) {
+		const auto heightOf = [](const StringView component_) {
+			auto surface = make_sptr<uikit::Surface>();
+			surface->component = String { component_ };
+			Vector<theming::Theme> themes {};
+			themes.emplace_back(editor::ui::makeEditorTheme({}));
+			auto provider = make_sptr<uikit::ThemeProvider>();
+			provider->setChild(surface);
+			provider->setProviderThemes(::hg::move(themes));
+			provider->cascadeContextChange(false);
+			const auto& box = surface->getLayoutAttributes();
+			return std::pair { box.valueOf<attr::BoxLayout::minHeight>(), box.valueOf<attr::BoxLayout::maxHeight>() };
+		};
+
+		const auto tree = heightOf(uikit::UikitComponentNames::treeRow);
+		EXPECT_EQ(tree.first.type, ReflowUnitType::eAbsolute);
+		EXPECT_FLOAT_EQ(tree.first.value, 28.F);
+		EXPECT_FLOAT_EQ(tree.second.value, 28.F);
+		const auto menu = heightOf(editor::ui::EditorUiComponentNames::menuItem);
+		EXPECT_EQ(menu.first.type, ReflowUnitType::eAbsolute);
+		EXPECT_FLOAT_EQ(menu.first.value, 26.F);
+		EXPECT_FLOAT_EQ(menu.second.value, 26.F);
+	}
+
 	TEST(EditorTheme, TokensMatchBrandPalette) {
 		const auto& t = editor::ui::editorTokens;
 		EXPECT_EQ(t.coal.n0, (engine::color { 6.F, 6.F, 7.F, 255.F }));
@@ -72,7 +97,7 @@ namespace hg::test {
 	}
 
 	TEST(EditorTheme, DialogCardResolvesThemeTint) {
-		const auto p = resolvedPaint("dialog-card"sv, {});
+		const auto p = resolvedPaint(uikit::UikitComponentNames::dialogCard, {});
 		EXPECT_EQ(p.valueOf<attr::PaintStyle::tint>(), editor::ui::editorTokens.coal.n3);
 		EXPECT_EQ(p.valueOf<attr::PaintStyle::borderColor>(), editor::ui::editorTokens.coal.n6);
 		EXPECT_FLOAT_EQ(p.valueOf<attr::PaintStyle::borderWidth>(), 1.F);
@@ -80,21 +105,21 @@ namespace hg::test {
 	}
 
 	TEST(EditorTheme, ScrimIsTranslucentCoal) {
-		const auto p = resolvedPaint("dialog-scrim"sv, {});
+		const auto p = resolvedPaint(uikit::UikitComponentNames::dialogScrim, {});
 		EXPECT_EQ(p.valueOf<attr::PaintStyle::tint>(), editor::ui::withAlpha(editor::ui::editorTokens.coal.n0, 0.62F));
 		EXPECT_FLOAT_EQ(p.valueOf<attr::PaintStyle::borderWidth>(), 0.F);
 	}
 
 	TEST(EditorTheme, ToastIconsTakeSeverityColour) {
 		const auto& t = editor::ui::editorTokens;
-		EXPECT_EQ(resolvedTint("toast-error-icon"sv, {}), t.semantic.danger);
-		EXPECT_EQ(resolvedTint("toast-info-icon"sv, {}), t.semantic.info);
-		EXPECT_EQ(resolvedTint("toast-success-icon"sv, {}), t.semantic.success);
-		EXPECT_EQ(resolvedTint("toast-warning-icon"sv, {}), t.semantic.warning);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::toastErrorIcon, {}), t.semantic.danger);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::toastInfoIcon, {}), t.semantic.info);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::toastSuccessIcon, {}), t.semantic.success);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::toastWarningIcon, {}), t.semantic.warning);
 	}
 
 	TEST(EditorTheme, ViewportStatTextUsesTheme) {
-		auto text = make_sptr<uikit::Text>(ReflowClassList { "viewport-stat"sv }, nullptr);
+		auto text = make_sptr<uikit::Text>(ReflowClassList { editor::ui::EditorUiComponentNames::viewportStat }, nullptr);
 
 		auto themes = Vector<theming::Theme> {};
 		themes.emplace_back(editor::ui::makeEditorTheme({}));
@@ -111,12 +136,12 @@ namespace hg::test {
 
 	TEST(EditorTheme, InteractiveStatesResolve) {
 		const auto& t = editor::ui::editorTokens;
-		EXPECT_EQ(resolvedTint("tab"sv, states({ InteractiveStateFlagBits::eHover })), t.coal.n2);
-		EXPECT_EQ(resolvedTint("tab"sv, states({ InteractiveStateFlagBits::eSelected })), t.coal.n4);
-		EXPECT_EQ(resolvedTint("menu-item"sv, states({ InteractiveStateFlagBits::eHover })), t.coal.n5);
-		EXPECT_EQ(resolvedTint("tree-row"sv, states({ InteractiveStateFlagBits::eSelected })), t.frost.v800);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::tab, states({ InteractiveStateFlagBits::eHover })), t.coal.n2);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::tab, states({ InteractiveStateFlagBits::eSelected })), t.coal.n4);
+		EXPECT_EQ(resolvedTint(editor::ui::EditorUiComponentNames::menuItem, states({ InteractiveStateFlagBits::eHover })), t.coal.n5);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::treeRow, states({ InteractiveStateFlagBits::eSelected })), t.frost.v800);
 		EXPECT_EQ(
-			resolvedPaint("button"sv, states({ InteractiveStateFlagBits::eFocus })).valueOf<attr::PaintStyle::borderColor>(),
+			resolvedPaint(uikit::UikitComponentNames::button, states({ InteractiveStateFlagBits::eFocus })).valueOf<attr::PaintStyle::borderColor>(),
 			t.frost.v500
 		);
 	}
@@ -124,17 +149,17 @@ namespace hg::test {
 	TEST(EditorTheme, PressAndSelectionWinOverHover) {
 		const auto& t = editor::ui::editorTokens;
 		using enum InteractiveStateFlagBits;
-		EXPECT_EQ(resolvedTint("menu-item"sv, states({ eHover, ePress })), t.coal.n4);
-		EXPECT_EQ(resolvedTint("button"sv, states({ eHover, ePress })), t.coal.n5);
-		EXPECT_EQ(resolvedTint("tree-row"sv, states({ eSelected, eHover })), t.frost.v800);
-		EXPECT_EQ(resolvedTint("tab"sv, states({ eSelected, eHover })), t.coal.n4);
-		EXPECT_EQ(resolvedTint("button"sv, states({ eFocus, eHover })), t.coal.n6);
+		EXPECT_EQ(resolvedTint(editor::ui::EditorUiComponentNames::menuItem, states({ eHover, ePress })), t.coal.n4);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::button, states({ eHover, ePress })), t.coal.n5);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::treeRow, states({ eSelected, eHover })), t.frost.v800);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::tab, states({ eSelected, eHover })), t.coal.n4);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::button, states({ eFocus, eHover })), t.coal.n6);
 
-		const auto focusedSelectedButton = resolvedPaint("button"sv, states({ eFocus, eSelected }));
+		const auto focusedSelectedButton = resolvedPaint(uikit::UikitComponentNames::button, states({ eFocus, eSelected }));
 		EXPECT_EQ(focusedSelectedButton.valueOf<attr::PaintStyle::tint>(), t.frost.v800);
 		EXPECT_EQ(focusedSelectedButton.valueOf<attr::PaintStyle::borderColor>(), t.frost.v500);
-		EXPECT_EQ(resolvedTint("tab"sv, states({ eFocus, eSelected })), t.coal.n4);
-		EXPECT_EQ(resolvedTint("tree-row"sv, states({ eFocus, eSelected })), t.frost.v800);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::tab, states({ eFocus, eSelected })), t.coal.n4);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::treeRow, states({ eFocus, eSelected })), t.frost.v800);
 	}
 
 	TEST(EditorTheme, FieldStateStrip) {
@@ -144,42 +169,42 @@ namespace hg::test {
 		const auto ringFocus = editor::ui::withAlpha(t.frost.v500, 0.18F);
 		const auto ringBad = editor::ui::withAlpha(t.semantic.danger, 0.15F);
 
-		const auto idle = resolvedPaint("field"sv, {});
+		const auto idle = resolvedPaint(uikit::UikitComponentNames::field, {});
 		EXPECT_EQ(idle.valueOf<P::tint>(), t.coal.n2);
 		EXPECT_EQ(idle.valueOf<P::borderColor>(), t.coal.n6);
 		EXPECT_FLOAT_EQ(idle.valueOf<P::ringWidth>(), 0.F);
 
-		const auto hover = resolvedPaint("field"sv, states({ eHover }));
+		const auto hover = resolvedPaint(uikit::UikitComponentNames::field, states({ eHover }));
 		EXPECT_EQ(hover.valueOf<P::tint>(), t.coal.n4);
 		EXPECT_EQ(hover.valueOf<P::borderColor>(), t.coal.n7);
 
 		for (const auto mask : { states({ eFocus }), states({ eFocus, eHover }) }) {
-			const auto p = resolvedPaint("field"sv, mask);
+			const auto p = resolvedPaint(uikit::UikitComponentNames::field, mask);
 			EXPECT_EQ(p.valueOf<P::tint>(), t.coal.n2);
 			EXPECT_EQ(p.valueOf<P::borderColor>(), t.frost.v500);
 			EXPECT_EQ(p.valueOf<P::ringColor>(), ringFocus);
 			EXPECT_FLOAT_EQ(p.valueOf<P::ringWidth>(), 3.F);
 		}
 
-		const auto bad = resolvedPaint("field"sv, states({ eInvalid }));
+		const auto bad = resolvedPaint(uikit::UikitComponentNames::field, states({ eInvalid }));
 		EXPECT_EQ(bad.valueOf<P::tint>(), t.coal.n2);
 		EXPECT_EQ(bad.valueOf<P::borderColor>(), t.semantic.danger);
 		EXPECT_EQ(bad.valueOf<P::ringColor>(), ringBad);
 		EXPECT_FLOAT_EQ(bad.valueOf<P::ringWidth>(), 3.F);
 
-		const auto badFocus = resolvedPaint("field"sv, states({ eFocus, eInvalid }));
+		const auto badFocus = resolvedPaint(uikit::UikitComponentNames::field, states({ eFocus, eInvalid }));
 		EXPECT_EQ(badFocus.valueOf<P::tint>(), t.coal.n2);
 		EXPECT_EQ(badFocus.valueOf<P::borderColor>(), t.semantic.danger);
 		EXPECT_EQ(badFocus.valueOf<P::ringColor>(), ringBad);
 		EXPECT_FLOAT_EQ(badFocus.valueOf<P::ringWidth>(), 3.F);
 
-		const auto badHover = resolvedPaint("field"sv, states({ eHover, eInvalid }));
+		const auto badHover = resolvedPaint(uikit::UikitComponentNames::field, states({ eHover, eInvalid }));
 		EXPECT_EQ(badHover.valueOf<P::tint>(), t.coal.n4);
 		EXPECT_EQ(badHover.valueOf<P::borderColor>(), t.semantic.danger);
 		EXPECT_EQ(badHover.valueOf<P::ringColor>(), ringBad);
 		EXPECT_FLOAT_EQ(badHover.valueOf<P::ringWidth>(), 3.F);
 
-		const auto off = resolvedPaint("field"sv, states({ eDisable, eHover, eFocus }));
+		const auto off = resolvedPaint(uikit::UikitComponentNames::field, states({ eDisable, eHover, eFocus }));
 		EXPECT_EQ(off.valueOf<P::tint>(), editor::ui::withAlpha(t.coal.n2, 0.45F));
 		EXPECT_EQ(off.valueOf<P::borderColor>(), editor::ui::withAlpha(t.coal.n6, 0.45F));
 		EXPECT_FLOAT_EQ(off.valueOf<P::ringWidth>(), 0.F);
@@ -189,29 +214,29 @@ namespace hg::test {
 		using enum InteractiveStateFlagBits;
 		const auto& t = editor::ui::editorTokens;
 		using P = attr::PaintStyle;
-		const auto base = resolvedTint("tree-row"sv, {});
+		const auto base = resolvedTint(uikit::UikitComponentNames::treeRow, {});
 
-		const auto sel = resolvedPaint("tree-row"sv, states({ eSelected }));
+		const auto sel = resolvedPaint(uikit::UikitComponentNames::treeRow, states({ eSelected }));
 		EXPECT_EQ(sel.valueOf<P::tint>(), t.frost.v800);
 		EXPECT_EQ(sel.valueOf<P::barColor>(), t.frost.v500);
 		EXPECT_FLOAT_EQ(sel.valueOf<P::barWidth>(), 2.F);
 
-		const auto selHover = resolvedPaint("tree-row"sv, states({ eSelected, eHover }));
+		const auto selHover = resolvedPaint(uikit::UikitComponentNames::treeRow, states({ eSelected, eHover }));
 		EXPECT_EQ(selHover.valueOf<P::tint>(), t.frost.v800);
 		EXPECT_FLOAT_EQ(selHover.valueOf<P::barWidth>(), 2.F);
 
-		const auto focus = resolvedPaint("tree-row"sv, states({ eFocus }));
+		const auto focus = resolvedPaint(uikit::UikitComponentNames::treeRow, states({ eFocus }));
 		EXPECT_EQ(focus.valueOf<P::tint>(), base);
 		EXPECT_EQ(focus.valueOf<P::borderColor>(), t.frost.v500);
 		EXPECT_FLOAT_EQ(focus.valueOf<P::borderWidth>(), t.size.border);
 		EXPECT_FLOAT_EQ(focus.valueOf<P::barWidth>(), 0.F);
 
-		const auto both = resolvedPaint("tree-row"sv, states({ eFocus, eSelected }));
+		const auto both = resolvedPaint(uikit::UikitComponentNames::treeRow, states({ eFocus, eSelected }));
 		EXPECT_EQ(both.valueOf<P::tint>(), t.frost.v800);
 		EXPECT_EQ(both.valueOf<P::borderColor>(), t.frost.v500);
 		EXPECT_FLOAT_EQ(both.valueOf<P::barWidth>(), 2.F);
 
-		const auto all = resolvedPaint("tree-row"sv, states({ eFocus, eSelected, eHover }));
+		const auto all = resolvedPaint(uikit::UikitComponentNames::treeRow, states({ eFocus, eSelected, eHover }));
 		EXPECT_EQ(all.valueOf<P::tint>(), t.frost.v800);
 		EXPECT_EQ(all.valueOf<P::borderColor>(), t.frost.v500);
 		EXPECT_EQ(all.valueOf<P::barColor>(), t.frost.v500);
@@ -221,8 +246,8 @@ namespace hg::test {
 	TEST(EditorTheme, FocusKeepsTabFill) {
 		using enum InteractiveStateFlagBits;
 		const auto& t = editor::ui::editorTokens;
-		EXPECT_EQ(resolvedTint("tab"sv, states({ eFocus })), resolvedTint("tab"sv, {}));
-		EXPECT_EQ(resolvedTint("tab"sv, states({ eFocus, eSelected })), t.coal.n4);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::tab, states({ eFocus })), resolvedTint(uikit::UikitComponentNames::tab, {}));
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::tab, states({ eFocus, eSelected })), t.coal.n4);
 	}
 
 	TEST(EditorTheme, DangerTextToken) {
@@ -232,12 +257,12 @@ namespace hg::test {
 	TEST(EditorTheme, EveryShellComponentIsRegistered) {
 		const auto theme = editor::ui::makeEditorTheme({});
 		for (const auto key : std::array {
-			     "tab-stack"sv, "tab"sv, "edge-strip"sv, "status-footer"sv, "panel-placeholder"sv, "dialog-scrim"sv,
-			     "dialog-card"sv, "popover"sv, "notification-history"sv, "tooltip"sv, "toast-info"sv, "toast-success"sv,
-			     "toast-warning"sv, "toast-error"sv, "toast-info-icon"sv, "toast-success-icon"sv,
-			     "toast-warning-icon"sv, "toast-error-icon"sv, "button"sv, "ghost-button"sv, "menu-item"sv,
-			     "tree-row"sv, "asset-tile"sv, "[Card] > background"sv, "[Menu] > background"sv,
-			     "field"sv, "[MenuSpacer] > line"sv, "[DropMarkers]"sv, "viewport-stat"sv
+			     uikit::UikitComponentNames::tabStack, uikit::UikitComponentNames::tab, uikit::UikitComponentNames::edgeStrip, editor::ui::EditorUiComponentNames::statusFooter, editor::ui::EditorUiComponentNames::panelPlaceholder, uikit::UikitComponentNames::dialogScrim,
+			     uikit::UikitComponentNames::dialogCard, editor::ui::EditorUiComponentNames::popover, uikit::UikitComponentNames::notificationHistory, editor::ui::EditorUiComponentNames::tooltip, uikit::UikitComponentNames::toastInfo, uikit::UikitComponentNames::toastSuccess,
+			     uikit::UikitComponentNames::toastWarning, uikit::UikitComponentNames::toastError, uikit::UikitComponentNames::toastInfoIcon, uikit::UikitComponentNames::toastSuccessIcon,
+			     uikit::UikitComponentNames::toastWarningIcon, uikit::UikitComponentNames::toastErrorIcon, uikit::UikitComponentNames::button, uikit::UikitComponentNames::ghostButton, editor::ui::EditorUiComponentNames::menuItem,
+			     uikit::UikitComponentNames::treeRow, editor::ui::EditorUiComponentNames::assetTile, "[Card] > background"sv, "[Menu] > background"sv,
+			     uikit::UikitComponentNames::field, "[MenuSpacer] > line"sv, "[DropMarkers]"sv, editor::ui::EditorUiComponentNames::viewportStat
 		     }) {
 			EXPECT_NE(theme.getComponentStyle(key), None) << key;
 		}
