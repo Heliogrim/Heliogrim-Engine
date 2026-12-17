@@ -260,8 +260,8 @@ namespace ReflowModule {
 		const engine::color legacyTint { 0.F, 1.F, 0.F, 1.F };
 		const math::fvec4 legacyRadius { 7.F, 7.F, 7.F, 7.F };
 		theming::Theme theme {};
-		theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes { legacyTint, legacyRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-		theme.addPaintStyle("[Surface]"sv, PaintStyleAttributes { legacyTint, legacyRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
+		theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes { legacyTint, legacyRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
+		theme.addPaintStyle("[Surface]"sv, PaintStyleAttributes { legacyTint, legacyRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
 		Vector<theming::Theme> themes {};
 		themes.emplace_back(::hg::move(theme));
 
