@@ -151,7 +151,6 @@ namespace hg::engine::resource::loader {
 			cacheLink(feedback, feedbackLink) {}
 
 	private:
-		/* Stage Invoker Helper */
 
 		template <typename Stage_, typename Result_, typename... Args_>
 		[[nodiscard]] static Result_ invoke_stage(cref<std::decay_t<Stage_>> stage_, Args_&&... args_) {
@@ -181,8 +180,6 @@ namespace hg::engine::resource::loader {
 		) {
 			return invoke_stage<Stage_, Result_, Args_...>(*stage_, std::forward<Args_>(args_)...);
 		}
-
-		/* Chain Link Implementations */
 
 		template <typename FwdType_, bool Streamable_>
 		struct TransformerChainLink :
@@ -453,11 +450,6 @@ namespace hg::engine::resource::loader {
 		CacheChainLink<RequestType_, assets::IsStreamableAsset<RequestType_>> cacheLink;
 	};
 
-	/* Loader Chain Template Selector */
-
-	/**
-	 * Non-Streamable template class
-	 */
 	template <
 		IsRequestValueType RequestType_,
 		IsResponseValueType ResponseType_ = ResourceBase,
@@ -540,9 +532,6 @@ namespace hg::engine::resource::loader {
 		}
 	};
 
-	/**
-	 * Streamable template class
-	 */
 	template <
 		IsRequestValueType RequestType_,
 		IsResponseValueType ResponseType_,

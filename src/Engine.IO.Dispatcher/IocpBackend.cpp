@@ -81,7 +81,6 @@ void IocpBackend::harvest(ref<const IoPortEntry> entry_) {
 
 	const auto token = slot->token;
 	const auto size = slot->size;
-	// Releases the slot.
 	_slots.erase(token);
 	_sink(token, translate(error, bytes, size));
 }

@@ -72,8 +72,6 @@ SourceLoaderStreamResponse<void>::type SourceLoader::operator()(
 	::hg::todo_panic();
 }
 
-/* Asset Specific Implementation */
-
 engine::storage::FileUrl getLfsUrl(const non_owning_rptr<const engine::assets::Asset> asset_) {
 
 	switch (asset_->getTypeId().data) {

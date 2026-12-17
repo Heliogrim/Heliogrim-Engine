@@ -58,33 +58,12 @@ namespace hg::engine::graphics {
 		/** Equals `VK_WHOLE_SIZE`, which needs the full Vulkan headers. */
 		constexpr static u64 whole_size = ~0uLL;
 
-		/**
-		 * Binds
-		 *
-		 * @param  size_ (Optional) The size.
-		 * @param  offset_ (Optional) The offset.
-		 */
 		void bind(const u64 size_ = whole_size, const u64 offset_ = 0);
 
-		/**
-		 * Destroys this
-		 */
 		void destroy();
 
-		/**
-		 * Flushes this
-		 *
-		 * @param  size_ (Optional) The size.
-		 * @param  offset_ (Optional) The offset.
-		 */
 		void flushAligned(const u64 size_ = whole_size, const u64 offset_ = 0);
 
-		/**
-		 * Maps
-		 *
-		 * @param  size_ (Optional) The size.
-		 * @param  offset_ (Optional) The offset.
-		 */
 		void map(const u64 size_ = whole_size, const u64 offset_ = 0);
 
 		/**
@@ -95,17 +74,8 @@ namespace hg::engine::graphics {
 		 */
 		void mapAligned(const u64 size_ = whole_size, const u64 offset_ = 0);
 
-		/**
-		 * Unmaps this
-		 */
 		void unmap() noexcept;
 
-		/**
-		 * Writes
-		 *
-		 * @param  data_ The data.
-		 * @param  size_ The size.
-		 */
 		void write(const ptr<void> data_, const u64 size_);
 
 		/**

@@ -8,7 +8,6 @@ using namespace hg;
 
 template <>
 void access::Structure<GraphicsMaterial>::serialize(cref<GraphicsMaterial> self_, mref<StructScopedSlot> record_) {
-
 	/**/
 
 	Structure<Asset>::serialize(self_, ::hg::move(record_));

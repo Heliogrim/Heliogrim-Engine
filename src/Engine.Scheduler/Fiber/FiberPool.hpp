@@ -38,9 +38,6 @@ namespace hg::engine::scheduler::fiber {
 		reference_type operator=(mref<FiberPool>) noexcept = delete;
 
 	public:
-		/**
-		 * Tidies this
-		 */
 		void tidy();
 
 	private:

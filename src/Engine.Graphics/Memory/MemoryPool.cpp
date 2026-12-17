@@ -301,9 +301,6 @@ AllocationResult MemoryPool::allocate(const u64 size_, const bool bestFit_, ref<
 		auto mem = std::move(*lbe);
 		_memory.erase(lbe.base() - 1LL);
 
-		/**
-		 * Update metrics
-		 */
 		_totalUsedMemory += mem->size;
 		++_totalAlloc;
 
@@ -353,9 +350,6 @@ bool MemoryPool::free(ref<uptr<AllocatedMemory>> mem_, bool cascade_) {
 		}
 	);
 
-	/**
-	 * Update metrics
-	 */
 	_totalUsedMemory -= mem_->size;
 	--_totalAlloc;
 

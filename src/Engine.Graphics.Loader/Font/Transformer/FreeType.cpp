@@ -187,8 +187,6 @@ void transformer::convertFreeType(
 		preTrans.data()
 	);
 
-	/* Copy buffer to texture */
-
 	font->_atlas->buffer()._vkLayout = vk::ImageLayout::eTransferDstOptimal;
 	cmd.copyBufferToImage(
 		buffer,

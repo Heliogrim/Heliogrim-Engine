@@ -77,7 +77,6 @@ namespace hg::test::gpu {
 			std::ignore = config.init(engine::cfg::ProjectConfigProperty::eLocalAssetPath, projectAssets, projectId);
 			std::ignore = config.init(engine::cfg::ProjectConfigProperty::eLocalCachePath, cache, projectId);
 
-			/* Modules */
 			_resources = make_uptr<ResourceManager>();
 			_storage = make_uptr<StorageModule>(engine);
 			modules.addRootModule(*_resources);

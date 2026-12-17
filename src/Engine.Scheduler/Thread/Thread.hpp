@@ -26,60 +26,18 @@ namespace hg::engine::scheduler::thread {
 
 		~Thread();
 
-		/**
-		 * Starts this
-		 *
-		 * @param [in,out] fnc_ The function.
-		 * @param [in]     args_ If non-null, the arguments.
-		 *
-		 * @returns True if it succeeds, false if it fails.
-		 */
 		[[nodiscard]] bool start(const std::function<void(void*)>& fnc_, IN void* args_);
 
-		/**
-		 * Joins this
-		 *
-		 * @returns True if it succeeds, false if it fails.
-		 */
 		[[nodiscard]] bool join();
 
-		/**
-		 * Destroys this
-		 *
-		 * @returns True if it succeeds, false if it fails.
-		 */
 		bool destroy();
 
-		/**
-		 * Gets the identifier
-		 *
-		 * @returns The identifier.
-		 */
 		[[nodiscard]] thread_id getId() const noexcept;
 
-		/**
-		 * Sets an affinity
-		 *
-		 * @param  mask_ The mask.
-		 *
-		 * @returns An affinity_mask.
-		 */
 		affinity_mask setAffinity(affinity_mask mask_);
 
-		/**
-		 * Sets a priority
-		 *
-		 * @param  priority_ The priority.
-		 *
-		 * @returns True if it succeeds, false if it fails.
-		 */
 		bool setPriority(priority priority_);
 
-		/**
-		 * Sets a name
-		 *
-		 * @param  name_ The name.
-		 */
 		void setName(cstr name_);
 
 	private:
@@ -106,23 +64,10 @@ namespace hg::engine::scheduler::thread {
 		 */
 		bool setPriority(priority priority_) noexcept;
 
-		/**
-		 * Yields this
-		 */
 		void yield();
 
-		/**
-		 * Sleep for
-		 *
-		 * @param  milliseconds_ The milliseconds.
-		 */
 		void sleepFor(u64 milliseconds_);
 
-		/**
-		 * Gets the identifier
-		 *
-		 * @returns The identifier.
-		 */
 		[[nodiscard]] thread_id getId() noexcept;
 
 		/**
@@ -134,10 +79,5 @@ namespace hg::engine::scheduler::thread {
 		[[nodiscard]] u64 getIdx() noexcept;
 	}
 
-	/**
-	 * Gets native thread count
-	 *
-	 * @returns The native thread count.
-	 */
 	u32 getNativeThreadCount();
 }

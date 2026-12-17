@@ -125,7 +125,6 @@ namespace hg::test {
 					}
 				).Else(
 					[light, radiance, ndl, normal](auto fn) {
-
 						radiance = math::vec3 { 0.F };
 						ndl = fn.Saturate(fn.Dot(normal, fn.Normalize(light.direction)));
 

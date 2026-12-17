@@ -111,19 +111,10 @@ namespace hg::engine::acs {
 		 */
 		template <typename... Args_>
 		bool emplace(const key_type& key_, Args_&&... args_, index_type& idx_) {
-			/**
-			 * Get empty slot
-			 */
 			idx_ = pop_slot();
 
-			/**
-			 * Place new key value relation to local storage
-			 */
 			place<Args_...>(idx_, key_, std::forward<Args_>(args_)...);
 
-			/**
-			 * Return whether successful
-			 */
 			return idx_ > per_page;
 		}
 
@@ -207,23 +198,11 @@ namespace hg::engine::acs {
 		 * @param [in,out] value_ The value.
 		 */
 		void insert(const index_type& idx_, const key_type& key_, IN value_type&& value_) {
-			/**
-			 * Check if key exists
-			 */
 			if (_keys[idx_]) {
-				/**
-				 * If index in range, override stored element
-				 */
 				replace(idx_, key_, std::forward<value_type>(value_));
 			} else {
-				/**
-				 * reserve slot from sequence
-				 */
 				pop_slot(idx_);
 
-				/**
-				 * Place the new key and value to local storage
-				 */
 				place(idx_, key_, std::forward<value_type>(value_));
 			}
 		}
@@ -234,7 +213,6 @@ namespace hg::engine::acs {
 		 * @param  idx_ The key.
 		 */
 		void erase(const index_type& idx_) {
-
 			_keys[idx_] = InvalidKey;
 			destruct_inplace<value_type>(&_values[idx_]);
 
@@ -249,9 +227,6 @@ namespace hg::engine::acs {
 				}
 			);
 
-			/**
-			 * If no mergable sequence, create a new one
-			 */
 			if (fi == _seq.rend()) {
 				_seq.push_back({ idx_, idx_ });
 				std::sort(_seq.begin(), _seq.end(), page_sequence_range_comparator());
@@ -269,28 +244,13 @@ namespace hg::engine::acs {
 				}
 			);
 
-			/**
-			 * If only one sequence can merge idx_
-			 */
 			if (*fi == *ri) {
-				/**
-				 * Merge the index to the only available sequence
-				 */
 				fi->merge(idx_);
 			} else {
-				/**
-				 * Merge the index to the smaller sequence
-				 */
 				fi->merge(idx_);
 
-				/**
-				 * Copy smaller sequence to hold value to temporary
-				 */
 				auto v = *fi;
 
-				/**
-				 * Merge the bigger sequence with the smaller one
-				 */
 				v.merge(*ri);
 
 				/**
@@ -300,9 +260,6 @@ namespace hg::engine::acs {
 				_seq.erase(fi.base());
 				_seq.erase(ri);
 
-				/**
-				 * Push the new sequence to list
-				 */
 				_seq.push_back(v);
 				std::sort(_seq.begin(), _seq.end(), page_sequence_range_comparator());
 			}
@@ -892,10 +849,6 @@ namespace hg::engine::acs {
 		 * @returns An index_type.
 		 */
 		[[nodiscard]] FORCE_INLINE index_type pop_slot() {
-
-			/**
-			 * Check whether sequence is available
-			 */
 			if (_seq.empty()) {
 				constexpr auto invalid = static_cast<index_type>(~0);
 				return invalid;
@@ -906,14 +859,8 @@ namespace hg::engine::acs {
 			 */
 			auto& s = _seq.back();
 
-			/**
-			 * Get front index and remove from sequence
-			 */
 			const auto idx = s.pop_front();
 
-			/**
-			 * If sequence is invalid after reducing, pop from sequence collection
-			 */
 			if (!s.valid()) {
 				_seq.pop_back();
 			}
@@ -927,10 +874,6 @@ namespace hg::engine::acs {
 		 * @param  idx_ Zero-based index of the.
 		 */
 		FORCE_INLINE void pop_slot(const index_type& idx_) {
-
-			/**
-			 * Find sequence
-			 */
 			auto s = std::find_if(
 				_seq.rbegin(),
 				_seq.rend(),
@@ -939,9 +882,6 @@ namespace hg::engine::acs {
 				}
 			);
 
-			/**
-			 * Check whether idx_ containing sequence was found
-			 */
 			if (s == _seq.end()) {
 				return;
 			}
@@ -968,9 +908,6 @@ namespace hg::engine::acs {
 					_seq.erase(s);
 				}
 			} else {
-				/**
-				 * If idx_ is between, splice sequence and exclude idx_
-				 */
 				auto ul = s.resect(idx_);
 
 				/**
@@ -978,9 +915,6 @@ namespace hg::engine::acs {
 				 */
 				_seq.erase(s);
 
-				/**
-				 * Push new sequences to list
-				 */
 				_seq.push_back(ul.first);
 				_seq.push_back(ul.second);
 				std::sort(_seq.begin(), _seq.end(), page_sequence_range_comparator());
@@ -1329,29 +1263,14 @@ namespace hg::engine::acs {
 			 * @returns The result of the operation.
 			 */
 			this_type& operator+=(const index_type range_) {
-				/**
-				 * Get total offset of on-page iterator plus requested range
-				 */
 				index_type diff = range_ + (storage_page_type::per_page - _pairIterator.diff(_pairEndIterator));
 
-				/**
-				 * Get amount of pages to jump
-				 */
 				const index_type pageRange = range_ % storage_page_type::per_page;
 
-				/**
-				 * Get left offset for on-page iterator
-				 */
 				diff -= pageRange * storage_page_type::per_page;
 
-				/**
-				 * Move page iterator
-				 */
 				_pageIterator += pageRange;
 
-				/**
-				 * Restore pair iterator from new page with left offset
-				 */
 				_pairIterator = (*_pageIterator).begin() += diff;
 				_pairEndIterator = (*_pageIterator).end();
 
@@ -1436,29 +1355,14 @@ namespace hg::engine::acs {
 			);
 			storage_kv_pair& inp = const_cast<storage_kv_pair&>(*er.first);
 
-			/**
-			 * Check whether emplace at indirection failed
-			 */
 			StoredType_* ptr;
 			if (er.second == false) {
-				/**
-				 * If emplace failed, get reference of already existing element
-				 */
 				ptr = &_pages[unmask_page_index(inp.idx)].get_value(unmask_value_index(inp.idx));
 			} else {
-				/**
-				 * If emplace succeeded, construct element in pages compressed storage
-				 */
 				const index_type cidx = pages_insert_default(key_);
 
-				/**
-				 * Store cidx to indirection entry
-				 */
 				inp.idx = cidx;
 
-				/**
-				 * Get reference to existing element
-				 */
 				ptr = &_pages[unmask_page_index(cidx)].get_value(unmask_value_index(cidx));
 			}
 
@@ -1487,30 +1391,15 @@ namespace hg::engine::acs {
 
 			storage_kv_pair& inp { const_cast<storage_kv_pair&>(*er.first) };
 
-			/**
-			 * Check whether emplace at indirection failed
-			 */
 			StoredType_* stp;
 			if (er.second == false) {
-				/**
-				 * If emplace failed, lookup existing element and return pointer
-				 */
 				stp = &_pages[unmask_page_index(inp.idx)].get_value(unmask_value_index(inp.idx));
 
 			} else {
-				/**
-				 * If emplace succeeded, construct element inplace at page
-				 */
 				const index_type cidx { pages_insert_pair<Args_...>(key_, std::forward<Args_>(args_)...) };
 
-				/**
-				 * Store cidx to indirection entry
-				 */
 				inp.idx = cidx;
 
-				/**
-				 * Get reference to existing element
-				 */
 				stp = &_pages[unmask_page_index(cidx)].get_value(unmask_value_index(cidx));
 			}
 
@@ -1559,39 +1448,18 @@ namespace hg::engine::acs {
 			);
 			storage_kv_pair& inp = ioar.first.value();
 
-			/**
-			 * Check whether emplace failed
-			 */
 			StoredType_* ptr;
 			if (inp.second == false) {
-				/**
-				 * If emplace failed, replace existing value
-				 */
 				storage_page_type& page = _pages[unmask_page_index(inp.idx)];
 
-				/**
-				 * Replace existing value and key at storage page
-				 */
 				page.replace(unmask_value_index(inp.idx), key_, std::forward<StoredType_>(value_));
 
-				/**
-				 * Get reference to existing element
-				 */
 				ptr = &page.get_value(unmask_value_index(inp.idx));
 			} else {
-				/**
-				 * If emplace succeeded, insert key component pair to storage page
-				 */
 				const index_type cidx = pages_insert_pair(key_, std::forward<StoredType_>(value_));
 
-				/**
-				 * Stored cidx to indirection entry
-				 */
 				inp.idx = cidx;
 
-				/**
-				 * Get reference to existing element
-				 */
 				ptr = &_pages[unmask_page_index(cidx)].get_value(unmask_value_index(cidx));
 			}
 
@@ -1779,26 +1647,14 @@ namespace hg::engine::acs {
 			// TODO: check whether we should just return without mutation
 			// TODO: if immutable check, could optimize for concurrent locking, cause existing check is read only, and does not require to lock whole structure
 
-			/**
-			 * If key_ does not exist, catch error case
-			 */
 			if (cit == _indirection.end()) {
 				throw std::out_of_range("Can not erase element from storage, while key does not link to one");
 			}
 
-			/**
-			 * Get mutation reference to storage page
-			 */
 			storage_page_type& page = _pages[unmask_page_index(cit->idx)];
 
-			/**
-			 * Erase value and key pair form storage page
-			 */
 			page.erase(unmask_value_index(cit->idx));
 
-			/**
-			 * Cleanup key storage
-			 */
 			_indirection.erase(cit);
 		}
 
@@ -1957,38 +1813,19 @@ namespace hg::engine::acs {
 				}
 			);
 
-			/**
-			 * Check whether there is a page with empty space to store data
-			 */
 			if (s == _pages.rend()) {
-
-				/**
-				 * If no space found, create new page and try again
-				 */
 				_pages.push_back(storage_page_type {});
 
-				/**
-				 * Recursive try again
-				 */
 				return pages_insert_pair(key_, value_);
 			}
 
-			/**
-			 * Get mutation reference to storage page
-			 */
 			storage_page_type& page = *s;
 
-			/**
-			 * Emplace data to page
-			 */
 			index_type vidx;
 			[[maybe_unused]] const bool success = page.emplace(key_, value_, vidx);
 
 			const index_type pidx = std::distance(_pages.begin(), s.base()) - 1;
 
-			/**
-			 * Composite index_type
-			 */
 			return (vidx | (pidx << index_page_shift));
 		}
 
@@ -2004,38 +1841,19 @@ namespace hg::engine::acs {
 				}
 			);
 
-			/**
-			 * Check whether there is a page with empty space to store data
-			 */
 			if (s == _pages.rend()) {
-
-				/**
-				 * If no space found, create new page and try again
-				 */
 				_pages.push_back(storage_page_type {});
 
-				/**
-				 * Recursive try again
-				 */
 				return pages_insert_default(key_);
 			}
 
-			/**
-			 * Get mutation reference to storage page
-			 */
 			storage_page_type& page = *s;
 
-			/**
-			 * Emplace data to page
-			 */
 			value_index_type vidx;
 			[[maybe_unused]] const bool success = page.template emplace<>(key_, vidx);
 
 			const page_index_type pidx = std::distance(_pages.begin(), s.base()) - 1;
 
-			/**
-			 * Composite index_type
-			 */
 			return (index_type { vidx } | (index_type { pidx } << index_page_shift));
 		}
 
@@ -2052,38 +1870,19 @@ namespace hg::engine::acs {
 				}
 			);
 
-			/**
-			 * Check whether there is a page with empty space to store data
-			 */
 			if (s == _pages.rend()) {
-
-				/**
-				 * If no space found, create new page and try again
-				 */
 				_pages.push_back(storage_page_type {});
 
-				/**
-				 * Recursive try again
-				 */
 				return pages_insert_pair(key_, std::forward<Args_>(args_)...);
 			}
 
-			/**
-			 * Get mutation reference to storage page
-			 */
 			storage_page_type& page = *s;
 
-			/**
-			 * Emplace data to page
-			 */
 			value_index_type vidx;
 			[[maybe_unused]] const bool r = page.template emplace<Args_...>(key_, std::forward<Args_>(args_)..., vidx);
 
 			const page_index_type pidx { static_cast<page_index_type>(std::distance(_pages.begin(), s.base()) - 1) };
 
-			/**
-			 * Composite index_type
-			 */
 			return (index_type { vidx } | (index_type { pidx } << index_page_shift));
 		}
 	};

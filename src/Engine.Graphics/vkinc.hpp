@@ -5,9 +5,6 @@
 // Included first, so the real headers below verify every forward declaration
 #include "API/__vkFwd.hpp"
 
-/**
- * Graphic includes
- */
 #if defined(VK_IMPL_PLATFORM)
 
 #if not(defined(VK_USE_PLATFORM_ANDROID_KHR) || defined(VK_USE_PLATFORM_XLIB_KHR) || defined(VK_USE_PLATFORM_WAYLAND_KHR) || defined(VK_USE_PLATFORM_WIN32_KHR))

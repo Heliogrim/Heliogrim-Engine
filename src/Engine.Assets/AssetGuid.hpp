@@ -12,9 +12,6 @@ namespace hg {
 			Guid(other_) {}
 	};
 
-	/**
-	 * Identifier for the invalid asset
-	 */
 	inline constexpr AssetGuid invalid_asset_guid {};
 
 	/**

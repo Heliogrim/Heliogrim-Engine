@@ -318,7 +318,6 @@ void Viewport::remountRenderTarget() {
 }
 
 void Viewport::rebuildView() {
-
 	auto extent { actualViewExtent() };
 	if (extent.anyZero()) {
 		IM_CORE_WARNF(

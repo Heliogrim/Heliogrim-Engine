@@ -80,7 +80,6 @@ void StaticGeometryModel::update(const ptr<render::RenderSceneSystem> system_) {
 		const auto inner = _staticGeometryAsset->getAssetGuid();
 
 		if (outerHandle != inner) {
-
 			::hg::assertrt(outerHandle.isValid());
 
 			_staticGeometryAsset = std::addressof(*outerHandle.getAssetRef());

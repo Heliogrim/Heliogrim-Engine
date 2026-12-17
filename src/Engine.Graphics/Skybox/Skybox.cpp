@@ -40,9 +40,6 @@ Skybox::Skybox(cref<sptr<Device>> device_) :
 	CommandBuffer cmd = pool->make();
 	cmd.begin();
 
-	/**
-	 * Transform Layout
-	 */
 	vk::ImageMemoryBarrier imb {
 		vk::AccessFlags(),
 		vk::AccessFlags(),

@@ -11,14 +11,6 @@ import std;
 #endif
 
 namespace hg::math {
-	/**
-	 * \brief
-	 * \tparam Ly
-	 * \tparam Ry
-	 * \param x
-	 * \param eps
-	 * \return
-	 */
 	template <typename Ly, typename Ry>
 	inline bool is_scalar_zero(Ly x, Ry eps = 0) {
 		typedef typename std::common_type<Ly, Ry>::type Ty;
@@ -35,13 +27,9 @@ namespace hg::math {
 	template <typename T>
 	class quaternion_t {
 	public:
-		/** Defines an alias representing type of the value */
 		typedef T value_type;
-		/** Defines an alias representing the type */
 		typedef quaternion_t<value_type> type;
-		/** Defines an alias representing type of the reference */
 		typedef type& reference_type;
-		/** Defines an alias representing type of the constant reference */
 		typedef const type& const_reference_type;
 
 		/**
@@ -175,73 +163,31 @@ namespace hg::math {
 			return type { 0, 0, 0, 1 };
 		}
 
-		/**
-		 * Addition assignment operator
-		 *
-		 * @param  other_ The other.
-		 *
-		 * @returns The result of the operation.
-		 */
 		type operator +=(const_reference_type other_) {
 			_quat += other_._quat;
 			return *this;
 		}
 
-		/**
-		 * Subtraction assignment operator
-		 *
-		 * @param  other_ The other.
-		 *
-		 * @returns The result of the operation.
-		 */
 		type operator -=(const_reference_type other_) {
 			_quat -= other_._quat;
 			return *this;
 		}
 
-		/**
-		 * Multiplication assignment operator
-		 *
-		 * @param  other_ The other.
-		 *
-		 * @returns The result of the operation.
-		 */
 		type operator *=(const_reference_type other_) {
 			_quat *= other_._quat;
 			return *this;
 		}
 
-		/**
-		 * Division assignment operator
-		 *
-		 * @param  other_ The other.
-		 *
-		 * @returns The result of the operation.
-		 */
 		type operator /=(const_reference_type other_) {
 			_quat /= other_._quat;
 			return *this;
 		}
 
-		/**
-		 * Multiplication operator
-		 *
-		 * @param  other_ The other.
-		 *
-		 * @returns The result of the operation.
-		 */
 		type operator *(const_reference_type other_) const {
 			type result = *this;
 			return result *= other_;
 		}
 
-		/**
-		 * Division operator
-		 *
-		 * @param  other_ The other.
-		 *
-		 * @returns The result of the operation.
-		 */
 		type operator /(const_reference_type other_) const {
 			type result = *this;
 			return result /= other_;

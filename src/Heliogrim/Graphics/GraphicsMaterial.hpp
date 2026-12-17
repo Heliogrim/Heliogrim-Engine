@@ -7,9 +7,6 @@ import Engine.Common;
 namespace hg {
 	class GraphicsMaterial {
 	private:
-		/**
-		 * Internal
-		 */
 		SharedPtr<void> _internal;
 
 	public:

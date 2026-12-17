@@ -247,17 +247,10 @@ void transformer::convertKtxPartial(
 ) {
 
 	if (options_.op == TextureStreamOp::eUnload) {
-
-		/**
-		 * Unload targeted segment and return
-		 */
 		unloadPartialTmp(asset_, std::move(src_), dst_, device_, options_);
 		return;
 	}
 
-	/**
-	 * Load the targeted segment
-	 */
 	convertKtx20Partial(asset_, std::move(src_), dst_, device_, options_);
 }
 
@@ -444,9 +437,6 @@ static Buffer createStageBuffer(cref<hg::external::ktx::InternalContext> ctx_, c
 		totalSize += ktx::getDataSize(ctx_, level);
 	}
 
-	/**
-	 * Setup vulkan stage buffer to eager load texture
-	 */
 	vk::BufferCreateInfo bci {
 		vk::BufferCreateFlags(),
 		MAX(totalSize, 128uLL),
@@ -483,9 +473,6 @@ static Buffer createStageBuffer(cref<hg::external::ktx::InternalContext> ctx_, c
 	stage.mapAligned();
 	assert(stage.memory->mapping);
 
-	/**
-	 * Copy Data
-	 */
 	ptrdiff_t offset = 0;
 	const ptr<_::byte> cursor = reinterpret_cast<ptr<_::byte>>(stage.memory->mapping);
 
@@ -515,9 +502,6 @@ static Buffer createStageBuffer(cref<sptr<Device>> device_, const u64 byteSize_)
 
 	Buffer stage {};
 
-	/**
-	 * Setup vulkan stage buffer to eager load texture
-	 */
 	vk::BufferCreateInfo bci {
 		vk::BufferCreateFlags(),
 		MAX(byteSize_, 128uLL),
@@ -613,7 +597,6 @@ void transformer::convertKtx10Gli(
 		create = vk::ImageCreateFlagBits::eCubeCompatible;
 	}
 
-	/* Validate Matching Descriptor */
 	#ifdef _DEBUG
 
 	if (dst_->format() != api::vkTranslateFormat(format)) {
@@ -630,9 +613,6 @@ void transformer::convertKtx10Gli(
 
 	#endif
 
-	/**
-	 * Staging Buffer
-	 */
 	Buffer stage {};
 
 	vk::BufferCreateInfo bci {
@@ -669,9 +649,6 @@ void transformer::convertKtx10Gli(
 	stage.map();
 	assert(stage.memory->mapping);
 
-	/**
-	 * Copy Data
-	 */
 	stage.write(glitex.data(), glitex.size());
 
 	/**
@@ -774,9 +751,6 @@ void transformer::convertKtx10Gli(
 
 	}
 
-	/**
-	* Update virtual binding data
-	*/
 	auto tex { dst_->owner() };
 	const_cast<SparseTexture*>(tex.get())->updateBindingData();
 	const_cast<SparseTexture*>(tex.get())->enqueueBindingSync(device_->graphicsQueue());
@@ -821,10 +795,6 @@ void transformer::convertKtx10Gli(
 		1,
 		&simb
 	);
-
-	/**
-	 * Copy data from buffer to image
-	 */
 
 	cmd.vkCommandBuffer().copyBufferToImage(
 		stage.buffer,
@@ -876,9 +846,6 @@ void transformer::convertKtx10Gli(
 
 	pool->lck().unlock();
 
-	/**
-	 * Cleanup
-	 */
 	stage.destroy();
 	glitex.clear();
 
@@ -894,10 +861,6 @@ void transformer::convertKtx20(
 ) {
 
 	if (options_.dataFlag & TextureLoadDataFlagBits::eLazyDataLoading) {
-
-		/**
-		* Transform and data transfer
-		*/
 		auto* const pool = device_->transferQueue()->pool();
 		pool->lck().lock();
 		CommandBuffer cmd = pool->make();
@@ -1073,16 +1036,10 @@ void transformer::convertKtx20(
 		}
 	}
 
-	/**
-	* Update virtual binding data
-	*/
 	const auto tex { dst_->owner() };
 	const_cast<SparseTexture*>(tex.get())->updateBindingData();
 	const_cast<SparseTexture*>(tex.get())->enqueueBindingSync(device_->graphicsQueue());
 
-	/**
-	* Transform and data transfer
-	*/
 	auto* const pool = device_->transferQueue()->pool();
 	pool->lck().lock();
 	CommandBuffer cmd = pool->make();
@@ -1171,9 +1128,6 @@ void transformer::convertKtx20(
 
 	pool->lck().unlock();
 
-	/**
-	* Cleanup
-	*/
 	stage.destroy();
 }
 
@@ -1263,7 +1217,6 @@ void transformer::convertKtx20Partial(
 	}
 
 	if (options_.mip < dst_->owner()->mipTailFirstLod()) {
-
 		const math::uivec3 pageExt { dst_->owner()->granularity() };
 
 		const math::uivec3 acc {
@@ -1359,7 +1312,6 @@ void transformer::convertKtx20Partial(
 				return Buffer {};
 			}
 
-			// Format
 			vk::Format format {};
 			vk::ImageAspectFlags aspect {};
 			deduceFromFormat(ktx::getFormat(ctx.header), format, aspect);
@@ -1427,8 +1379,6 @@ void transformer::convertKtx20Partial(
 				return Buffer {};
 			}
 
-			/* Create stage buffer */
-
 			const auto& stageExtent = options_.extent.zero() ? levelExtent : reqExtent;
 			u64 stageSize = static_cast<u64>(stageExtent.x) * static_cast<u64>(stageExtent.y);
 			stageSize *= static_cast<u64>(stageExtent.z);
@@ -1445,8 +1395,6 @@ void transformer::convertKtx20Partial(
 			if (stage.memory == nullptr) {
 				return Buffer {};
 			}
-
-			/* Load data to stage */
 
 			const bool useFastCopy { options_.extent.zero() || options_.extent == levelExtent };
 			if (useFastCopy) {
@@ -1710,9 +1658,6 @@ void transformer::convertKtx20Partial(
 
 	pool->lck().unlock();
 
-	/**
-	* Cleanup
-	*/
 	::hg::move(ioResult).value().destroy();
 }
 
@@ -1754,7 +1699,6 @@ void transformer::unloadPartialTmp(
 		bool effected { false };
 		if (page->flags() & SparseTexturePageFlag::eOpaqueTail) {
 			// TODO: restrict effected pages to options_->mip
-
 		} else {
 
 			if (page->mipLevel() != options_.mip) {

@@ -47,7 +47,6 @@ namespace hg::engine::acs {
 	private:
 		static ptr_type _this;
 
-		/** The storage */
 		storage_type _storage;
 
 		Pool() :

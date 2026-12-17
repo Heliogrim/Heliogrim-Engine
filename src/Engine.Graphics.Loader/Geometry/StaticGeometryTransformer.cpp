@@ -47,8 +47,6 @@ StaticGeometryTransformer::response_type::type StaticGeometryTransformer::operat
 	return loadWithAssimp(std::move(request_), std::move(src), _pool, std::move(options_));
 }
 
-/* Assimp Implementation */
-
 static smr<StaticGeometryResource> loadWithAssimp(
 	const non_owning_rptr<const engine::assets::StaticGeometry> request_,
 	mref<engine::resource::loader::SourceLoaderResponse<void>::type> src_,

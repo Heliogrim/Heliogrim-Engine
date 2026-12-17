@@ -56,9 +56,6 @@ namespace hg::math {
 		 * Mutations
 		 */
 		void resolveMatrix() {
-			/**
-			 * Reset Matrix
-			 */
 			_matrix.identity();
 
 			/**
@@ -76,105 +73,54 @@ namespace hg::math {
 		 * Getters & Setters
 		 */
 
-		/**
-		 * \brief
-		 * \return
-		 */
 		[[nodiscard]] const vec3& position() const {
 			return _position;
 		}
 
-		/**
-		 * \brief
-		 * \return
-		 */
 		[[nodiscard]] vec3& position() {
 			return _position;
 		}
 
-		/**
-		 * \brief
-		 * \return
-		 */
 		[[nodiscard]] const vec3& rotation() const {
 			return _rotation;
 		}
 
-		/**
-		 * \brief
-		 * \return
-		 */
 		[[nodiscard]] vec3& rotation() {
 			return _rotation;
 		}
 
-		/**
-		 * \brief
-		 * \return
-		 */
 		[[nodiscard]] const ::hg::math::quaternion& quaternion() const {
 			return _quaternion;
 		}
 
-		/**
-		 * \brief
-		 * \return
-		 */
 		[[nodiscard]] ::hg::math::quaternion& quaternion() {
 			return _quaternion;
 		}
 
-		/**
-		 * \brief
-		 * \return
-		 */
 		[[nodiscard]] const vec3& scale() const {
 			return _scale;
 		}
 
-		/**
-		 * \brief
-		 * \return
-		 */
 		[[nodiscard]] vec3& scale() {
 			return _scale;
 		}
 
-		/**
-		 * \brief
-		 * \return
-		 */
 		[[nodiscard]] const mat4& matrix() const {
 			return _matrix;
 		}
 
-		/**
-		 * \brief
-		 * \return
-		 */
 		[[nodiscard]] mat4& matrix() {
 			return _matrix;
 		}
 
-		/**
-		 * \brief
-		 */
 		operator const mat4&() const {
 			return _matrix;
 		}
 
-		/**
-		 * \brief
-		 */
 		operator mat4&() {
 			return _matrix;
 		}
 
-		/**
-		 * \brief
-		 * \param other_
-		 * \return
-		 */
 		reference_type operator =(const_reference_type other_) {
 			_rotation = other_._rotation;
 			_matrix = other_._matrix;
@@ -210,12 +156,6 @@ namespace hg::math {
 		vec3 _scale;
 	};
 
-	/**
-	 * \brief
-	 * \param left_
-	 * \param right_
-	 * \return
-	 */
 	inline mat4 operator *(const mat4& left_, const Transformation& right_) {
 		return left_ * right_.matrix();
 	}
@@ -223,9 +163,6 @@ namespace hg::math {
 	class ZeroTransformation :
 		public Transformation {
 	public:
-		/**
-		 * \brief
-		 */
 		ZeroTransformation() :
 			Transformation(vec3(), vec3(), vec3(1.F)) {}
 	};

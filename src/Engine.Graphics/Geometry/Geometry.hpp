@@ -19,11 +19,6 @@ namespace hg::engine::graphics {
         Geometry() = default;
 
     public:
-        /**
-         * Gets the convert
-         *
-         * @returns A Mesh.
-         */
         [[nodiscard]] virtual ptr<Mesh> convert() const = 0;
     };
 }

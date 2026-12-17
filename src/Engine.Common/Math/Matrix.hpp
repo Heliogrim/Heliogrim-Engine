@@ -23,34 +23,15 @@ namespace hg::math {
 		typedef vec2_t<T> col_type;
 		using row_type = col_type;
 
-		/**
-		* Constructor
-		*
-		* @param r0_ The 0.
-		* @param r1_ The 1.
-		*/
 		matq2_t(const row_type& r0_, const row_type& r1_) :
 			value { r0_, r1_ } {}
 
-		/**
-		* Constructor
-		*
-		* @param scalar_ The scalar.
-		*/
 		matq2_t(const T& scalar_) :
 			matq2_t(row_type(scalar_), row_type(scalar_)) {}
 
-		/** Default constructor */
 		matq2_t() :
 			matq2_t(static_cast<T>(0)) {}
 
-		/**
-		* Array indexer operator
-		*
-		* @param index_ Zero-based index of the.
-		*
-		* @return The indexed value.
-		*/
 		row_type& operator[](const size_t index_) const {
 			return value[index_];
 		}
@@ -67,46 +48,19 @@ namespace hg::math {
 		typedef vec3_t<T> col_type;
 		using row_type = col_type;
 
-		/**
-		 * Constructor
-		 *
-		 * @param r0_ The 0.
-		 * @param r1_ The 1.
-		 * @param r2_ The 2.
-		 */
 		matq3_t(const row_type& r0_, const row_type& r1_, const row_type& r2_) :
 			value { r0_, r1_, r2_ } {}
 
-		/**
-		 * Constructor
-		 *
-		 * @param scalar_ The scalar.
-		 */
 		matq3_t(const T& scalar_) :
 			matq3_t(row_type(scalar_), row_type(scalar_), row_type(scalar_)) {}
 
-		/** Default constructor */
 		matq3_t() :
 			matq3_t(static_cast<T>(0)) {}
 
-		/**
-		 * Array indexer operator
-		 *
-		 * @param index_ Zero-based index of the.
-		 *
-		 * @return The indexed value.
-		 */
 		const row_type& operator[](const size_t index_) const {
 			return value[index_];
 		}
 
-		/**
-		 * Array indexer operator
-		 *
-		 * @param index_ Zero-based index of the.
-		 *
-		 * @return The indexed value.
-		 */
 		row_type& operator[](const size_t index_) {
 			return value[index_];
 		}
@@ -123,26 +77,6 @@ namespace hg::math {
 		typedef vec4_t<T> col_type;
 		using row_type = col_type;
 
-		/**
-		 * Constructor
-		 *
-		 * @param v00_ The 00.
-		 * @param v01_ The 01.
-		 * @param v02_ The 02.
-		 * @param v03_ The 03.
-		 * @param v10_ The 10.
-		 * @param v11_ The 11.
-		 * @param v12_ The 12.
-		 * @param v13_ The 13.
-		 * @param v20_ The 20.
-		 * @param v21_ The 21.
-		 * @param v22_ The 22.
-		 * @param v23_ The 23.
-		 * @param v30_ The 30.
-		 * @param v31_ The 31.
-		 * @param v32_ The 32.
-		 * @param v33_ The 33.
-		 */
 		constexpr matq4_t(
 			const T& v00_,
 			const T& v01_,
@@ -168,22 +102,9 @@ namespace hg::math {
 				{ v30_, v31_, v32_, v33_ }
 			} {}
 
-		/**
-		 * Constructor
-		 *
-		 * @param r0_ The 0.
-		 * @param r1_ The 1.
-		 * @param r2_ The 2.
-		 * @param r3_ The 3.
-		 */
 		constexpr matq4_t(const row_type& r0_, const row_type& r1_, const row_type& r2_, const row_type& r3_) :
 			value { r0_, r1_, r2_, r3_ } {}
 
-		/**
-		 * Constructor
-		 *
-		 * @param scalar_ The scalar.
-		 */
 		constexpr matq4_t(const T& scalar_) :
 			value {
 				row_type(scalar_, 0, 0, 0),
@@ -192,7 +113,6 @@ namespace hg::math {
 				row_type(0, 0, 0, scalar_)
 			} {}
 
-		/** Default constructor */
 		constexpr matq4_t() :
 			matq4_t(0) {}
 
@@ -209,13 +129,6 @@ namespace hg::math {
 				row_type { 0, 0, 0, 1 }
 			} {}
 
-		/**
-		 * Scales the given scalar
-		 *
-		 * @param scalar_ The scalar.
-		 *
-		 * @return A matq4_t&lt;T&gt;
-		 */
 		matq4_t<T>& scale(const T& scalar_) {
 			value[0] *= scalar_;
 			value[1] *= scalar_;
@@ -225,13 +138,6 @@ namespace hg::math {
 			return *this;
 		}
 
-		/**
-		 * Scaled the given scalar
-		 *
-		 * @param scalar_ The scalar.
-		 *
-		 * @return A matq4_t&lt;T&gt;
-		 */
 		matq4_t<T> scaled(const T& scalar_) const {
 			matq4_t<T> res = matq4_t<T>(*this);
 			return res.scale(scalar_);
@@ -250,28 +156,12 @@ namespace hg::math {
 			return res.unchecked_scale(scale_);
 		}
 
-		/**
-		 * Rotates
-		 *
-		 * @param angle_ The angle.
-		 * @param vec_   The vector.
-		 *
-		 * @return A matq4_t&lt;T&gt;
-		 */
 		matq4_t<T>& rotate(const T& angle_, const vec3_t<T> vec_) {
 			auto rm = rotated(angle_, vec_);
 			*this = std::move(rm);
 			return *this;
 		}
 
-		/**
-		 * Rotates
-		 *
-		 * @param angle_ The angle.
-		 * @param vec_   The vector.
-		 *
-		 * @return A matq4_t&lt;T&gt;
-		 */
 		matq4_t<T> rotated(const T& angle_, const vec3_t<T> vec_) const {
 			const T a = angle_;
 			const T c = std::cos(a);
@@ -302,35 +192,16 @@ namespace hg::math {
 			return res;
 		}
 
-		/**
-		 * Translates the given vector
-		 *
-		 * @param vec_ The vector.
-		 *
-		 * @return A reference to a matq4_t&lt;T&gt;
-		 */
 		matq4_t<T>& translate(const vec3_t<T>& vec_) {
 			value[3] = value[0] * vec_[0] + value[1] * vec_[1] + value[2] * vec_[2] + value[3];
 			return *this;
 		}
 
-		/**
-		 * Translated the given vector
-		 *
-		 * @param vec_ The vector.
-		 *
-		 * @return A matq4_t&lt;T&gt;
-		 */
 		matq4_t<T> translated(const vec3_t<T>& vec_) const {
 			matq4_t<T> res = matq4_t<T>(*this);
 			return res.translate(vec_);
 		}
 
-		/**
-		 * Gets the inverse
-		 *
-		 * @return A matq4_t&lt;T&gt;
-		 */
 		matq4_t<T> inverse() const {
 			T c00 = value[2][2] * value[3][3] - value[3][2] * value[2][3];
 			T c02 = value[1][2] * value[3][3] - value[3][2] * value[1][3];
@@ -385,9 +256,6 @@ namespace hg::math {
 			return (inv * ood);
 		}
 
-		/**
-		 * @return The result of the operation.
-		 */
 		matq4_t<T>& identity() {
 			value[0] = row_type(1, 0, 0, 0);
 			value[1] = row_type(0, 1, 0, 0);
@@ -403,35 +271,14 @@ namespace hg::math {
 			return matq4_t(1);
 		}
 
-		/**
-		 * Array indexer operator
-		 *
-		 * @param index_ Zero-based index of the.
-		 *
-		 * @return The indexed value.
-		 */
 		constexpr const row_type& operator[](const size_t index_) const {
 			return value[index_];
 		}
 
-		/**
-		 * Array indexer operator
-		 *
-		 * @param index_ Zero-based index of the.
-		 *
-		 * @return The indexed value.
-		 */
 		constexpr row_type& operator[](const size_t index_) {
 			return value[index_];
 		}
 
-		/**
-		 * Multiplication operator
-		 *
-		 * @param other_ The other.
-		 *
-		 * @return The result of the operation.
-		 */
 		matq4_t<T> operator*(const matq4_t<T>& other_) const {
 			return matq4_t<T>(
 				value[0] * other_[0][0] + value[1] * other_[0][1] + value[2] * other_[0][2] + value[3] * other_[0][3],
@@ -441,13 +288,6 @@ namespace hg::math {
 			);
 		}
 
-		/**
-		 * Multiplication assignment operator
-		 *
-		 * @param scalar_ The scalar.
-		 *
-		 * @return The result of the operation.
-		 */
 		matq4_t<T>& operator*=(const T& scalar_) {
 			value[0] *= scalar_;
 			value[1] *= scalar_;
@@ -456,20 +296,10 @@ namespace hg::math {
 			return *this;
 		}
 
-		/**
-		 *
-		 */
 		matq4_t<T>& operator*=(const matq4_t<T>& right_) {
 			todo_panic();
 		}
 
-		/**
-		 * Division assignment operator
-		 *
-		 * @param scalar_ The scalar.
-		 *
-		 * @return The result of the operation.
-		 */
 		matq4_t<T>& operator/=(const T& scalar_) {
 			value[0] /= scalar_;
 			value[1] /= scalar_;

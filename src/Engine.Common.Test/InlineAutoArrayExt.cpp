@@ -212,7 +212,6 @@ namespace Common::Collection {
 		EXPECT_EQ(array.front(), 5uLL);
 	}
 
-
 	TEST(InlineAutoArrayExt, MoveConstructTransfersInlineElements) {
 		InlineAutoArray<size_t, 4> source {};
 		source.emplace_back(1);

@@ -31,7 +31,6 @@ static Opt<vk::Format> deduceFromFormat(cref<gli::format> format_);
 /**/
 #pragma region KTX Format Specification
 struct InternalKtxHeader {
-	// Meta
 	u32 vkFormat;
 	u32 typeSize;
 	u32 pixelWidth;
@@ -42,7 +41,6 @@ struct InternalKtxHeader {
 	u32 levelCount;
 	u32 ss;
 
-	// Indices
 	u32 dfdOff;
 	u32 dfdSize;
 	u32 kvdOff;

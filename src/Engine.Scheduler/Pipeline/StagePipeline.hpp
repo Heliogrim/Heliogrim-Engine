@@ -26,9 +26,6 @@ namespace hg::engine::scheduler {
 		virtual ~StagePipeline() noexcept;
 
 	protected:
-		/**
-		 * Unique Identifier
-		 */
 		const identifier_type _identifier;
 
 	public:

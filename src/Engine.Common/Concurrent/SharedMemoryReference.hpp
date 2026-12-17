@@ -181,11 +181,6 @@ namespace hg {
 			return 0u;
 		}
 
-		/**
-		 * Will get the stored pointer
-		 *
-		 * @returns The stored pointer or nullptr.
-		 */
 		[[nodiscard]] non_owning_rptr<value_type> get() const noexcept {
 			return reinterpret_cast<non_owning_rptr<value_type>>(_packed >> detail::packed_shift);
 		}
@@ -457,11 +452,6 @@ namespace hg {
 			}
 		}
 
-		/**
-		 * Will store the pointer internally
-		 *
-		 * @param ptr_ The pointer to store into this ctrl block
-		 */
 		void store(_In_ const ptr<vty> ptr_) {
 			const auto original = reinterpret_cast<detail::packed_type>(ptr_);
 			const auto packed = original << detail::packed_shift;

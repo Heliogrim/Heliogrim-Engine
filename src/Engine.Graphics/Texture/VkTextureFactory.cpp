@@ -101,9 +101,6 @@ Texture VkTextureFactory::build(const TextureBuildPayload& payload_) const {
         depth = payload_.extent.z;
     }
 
-    /**
-     * Vk Image
-     */
     const vk::ImageCreateInfo ici {
         create,
         vkTranslate(payload_.type),
@@ -128,9 +125,6 @@ Texture VkTextureFactory::build(const TextureBuildPayload& payload_) const {
     const vk::Image image = _device->vkDevice().createImage(ici);
     assert(image);
 
-    /**
-     * Image Memory
-     */
     const vk::MemoryRequirements mr = _device->vkDevice().getImageMemoryRequirements(image);
     const vk::MemoryAllocateInfo mai {
         mr.size,
@@ -139,9 +133,6 @@ Texture VkTextureFactory::build(const TextureBuildPayload& payload_) const {
 
     const vk::DeviceMemory memory = _device->vkDevice().allocateMemory(mai);
 
-    /**
-     * Bind Image and Memory
-     */
     _device->vkDevice().bindImageMemory(image, memory, 0);
 
     /**
@@ -176,10 +167,6 @@ Texture VkTextureFactory::build(const TextureBuildPayload& payload_) const {
 }
 
 Texture& VkTextureFactory::buildView(Texture& texture_, TextureViewBuildOptions options_) const {
-
-    /**
-     * Prepare
-     */
     const bool spanRSw { texture_.format() == TextureFormat::eR8Unorm };
 
     const vk::ComponentMapping cm {
@@ -206,9 +193,6 @@ Texture& VkTextureFactory::buildView(Texture& texture_, TextureViewBuildOptions 
         isr
     };
 
-    /**
-     * Create
-     */
     const vk::ImageView view = _device->vkDevice().createImageView(ivci);
     assert(view);
 
@@ -217,10 +201,6 @@ Texture& VkTextureFactory::buildView(Texture& texture_, TextureViewBuildOptions 
 }
 
 ref<TextureView> VkTextureFactory::buildView(ref<TextureView> texture_, TextureViewBuildOptions options_) const {
-
-    /**
-     * Prepare
-     */
     const bool spanRSw { texture_.owner()->format() == TextureFormat::eR8Unorm };
 
     const vk::ComponentMapping cm {
@@ -247,9 +227,6 @@ ref<TextureView> VkTextureFactory::buildView(ref<TextureView> texture_, TextureV
         isr
     };
 
-    /**
-     * Create
-     */
     const vk::ImageView view = _device->vkDevice().createImageView(ivci);
     assert(view);
 
@@ -262,10 +239,6 @@ ref<SparseTexture> VkTextureFactory::buildView(
     ref<SparseTexture> texture_,
     TextureViewBuildOptions options_
 ) const {
-
-    /**
-     * Prepare
-     */
     const bool spanRSw { texture_.format() == TextureFormat::eR8Unorm };
 
     const vk::ComponentMapping cm {
@@ -292,9 +265,6 @@ ref<SparseTexture> VkTextureFactory::buildView(
         isr
     };
 
-    /**
-     * Create
-     */
     const vk::ImageView view = _device->vkDevice().createImageView(ivci);
     assert(view);
 
@@ -310,9 +280,6 @@ ref<SparseTextureView> VkTextureFactory::buildView(
 
     auto owner = texture_.owner();
 
-    /**
-     * Prepare
-     */
     const bool spanRSw { owner->format() == TextureFormat::eR8Unorm };
 
     const vk::ComponentMapping cm {
@@ -362,7 +329,6 @@ ref<SparseTextureView> VkTextureFactory::buildView(
             }
             case TextureType::e2d: {
                 assert(type == TextureType::e2d);
-                // Ensure single / planar image layer
                 assert(layers.min == layers.max);
                 break;
             }
@@ -376,7 +342,6 @@ ref<SparseTextureView> VkTextureFactory::buildView(
             }
             case TextureType::eCube: {
                 assert(type == TextureType::eCube);
-                // Ensure 6 planar image layers
                 assert((layers.max - layers.max) == 5uL);
                 break;
             }
@@ -404,17 +369,11 @@ ref<SparseTextureView> VkTextureFactory::buildView(
         isr
     };
 
-    /**
-     * Create
-     */
     const vk::ImageView view = _device->vkDevice().createImageView(ivci);
     assert(view);
 
     const auto prevView = texture_.vkImageView(reinterpret_cast<_::VkImageView>(view.operator VkImageView()), _device);
 
-    /**
-     * Cleanup
-     */
     if (prevView) {
         _device->vkDevice().destroyImageView(vk::ImageView { std::move(reinterpret_cast<VkImageView>(prevView)) });
     }
@@ -456,9 +415,6 @@ ptr<SparseTexture> VkTextureFactory::buildVirtual(const SparseTextureBuildPayloa
         layers = payload_.layers;
     }
 
-    /**
-     * Vk Image
-     */
     const vk::ImageCreateInfo ici {
         create,
         vkTranslate(payload_.type),
@@ -483,9 +439,6 @@ ptr<SparseTexture> VkTextureFactory::buildVirtual(const SparseTextureBuildPayloa
     const vk::Image image = _device->vkDevice().createImage(ici);
     assert(image);
 
-    /**
-     * Get meta data of required memory and sparse image
-     */
     const vk::MemoryRequirements mr = _device->vkDevice().getImageMemoryRequirements(image);
 
     u32 simReqCount { 16uL };
@@ -502,16 +455,12 @@ ptr<SparseTexture> VkTextureFactory::buildVirtual(const SparseTextureBuildPayloa
     const auto queryDeviceSupport = _device->vkPhysicalDevice().getImageFormatProperties2(pdif);
     assert(queryDeviceSupport.imageFormatProperties.maxMipLevels);
 
-    // Select requested sparse image requirements
     const ptr<vk::SparseImageMemoryRequirements> simReq {
         &simReqs[0]
     };
 
     assert(simReq->formatProperties.imageGranularity.width > 0);
 
-    /**
-     * Get suitable virtual memory instance
-     */
     auto memory {
         make_uptr<VirtualMemory>(
             _device->allocator(),

@@ -27,25 +27,16 @@ void LocalCacheCtrl::reset(const bool fully_) {
 
 	auto global { _cache->_global };
 
-	/**
-	 * Reset all texture marks
-	 */
 	for (auto&& entry : _textures) {
 		global->unmark(entry.subject, entry.subResource);
 	}
 	_textures.clear();
 
-	/**
-	 * Reset all geometry marks
-	 */
 	for (auto&& entry : _staticGeometries) {
 		global->unmark(entry.subject, std::move(entry.subResource));
 	}
 	_staticGeometries.clear();
 
-	/**
-	 * Propagate reset
-	 */
 	_cache->reset(fully_);
 }
 

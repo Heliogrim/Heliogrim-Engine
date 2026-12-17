@@ -14,9 +14,6 @@ namespace hg::engine::acs {
 }
 
 namespace hg {
-	/**
-	 * Forward Declaration
-	 */
 	class Actor;
 	class ActorClass;
 

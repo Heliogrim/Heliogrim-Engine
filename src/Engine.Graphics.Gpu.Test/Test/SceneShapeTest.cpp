@@ -471,7 +471,6 @@ namespace hg::test::gpu {
 		}
 	}
 
-
 	TEST_F(TwoSlotScene, HeldFrameSamplesItsOwnCascades) {
 		const ShaderReader reader { readShader };
 		const auto effect = makeDirectionalShadowEffect(reader);
@@ -547,7 +546,6 @@ namespace hg::test::gpu {
 		EXPECT_TRUE(validation().messages().empty());
 	}
 
-
 	TEST_F(TwoSlotScene, HeldFrameKeepsItsLightCount) {
 		const auto reader = ShaderReader { readShader };
 		auto scene = MaterialScene { device(), reader, math::fvec3 { 0.F, 0.F, 1.F } };
@@ -598,7 +596,6 @@ namespace hg::test::gpu {
 
 		EXPECT_TRUE(validation().messages().empty()) << joined;
 	}
-
 
 	TEST_F(SceneGpu, MaterialPipelineArrivesInBackground) {
 		const ShaderReader reader { readShader };

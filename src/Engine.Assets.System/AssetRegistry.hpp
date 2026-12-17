@@ -35,9 +35,6 @@ namespace hg::engine::assets {
 	private:
 		mutable _SCTRL_OBJ(_mtx);
 
-		/**
-		 * Repositories
-		 */
 	private:
 		Vector<uptr<system::AssetRepository>> _repositories;
 
@@ -124,9 +121,6 @@ namespace hg::engine::assets {
 
 		bool removeAssetsByPaths(std::span<AssetUrl> paths_, system::RemovePathsOptions options_ = {}) override;
 
-		/**
-		 * Index Tables
-		 */
 	private:
 		Vector<uptr<system::IndexTableBase>> _indexes;
 

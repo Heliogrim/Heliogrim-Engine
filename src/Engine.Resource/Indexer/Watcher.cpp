@@ -31,9 +31,6 @@ Watcher::~Watcher() {
 void Watcher::tidy() {
 
 	if (_handle) {
-		/**
-		 * Unregister Wait
-		 */
 		UnregisterWait(_waitHandle);
 
 		// FindCloseChangeNotification(_handle);
@@ -47,9 +44,6 @@ void Watcher::setup() {
 	constexpr auto mask = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE |
 		FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_CREATION;
 
-	/**
-	 * Setup Notification Handle
-	 */
 	_handle = FindFirstChangeNotificationW(static_cast<std::filesystem::path>(_root.path()).c_str(), TRUE, mask);
 	assert(_handle != INVALID_HANDLE_VALUE);
 
@@ -118,9 +112,6 @@ void Watcher::notify(const bool publish_) {
 		const ::hg::fs::File file { fs::Path { entry.path() } };
 		const auto lastWrite = std::filesystem::last_write_time(entry);
 
-		/**
-		 * Check for new files
-		 */
 		if (!_state.contains(file)) {
 			_state[file] = lastWrite;
 			if (publish_ && _createCallback) {

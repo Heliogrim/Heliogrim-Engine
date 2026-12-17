@@ -35,16 +35,8 @@ namespace hg::engine::graphics {
 		> _surfaces;
 
 	public:
-		/**
-		 *
-		 * @returns A pointer to the bound surface, otherwise nullptr.
-		 */
 		[[nodiscard]] nmpt<Surface> getSurface(nmpt<platform::NativeWindow> window_);
 
-		/**
-		 *
-		 * @returns A pointer to the newly create surface, otherwise nullptr.
-		 */
 		[[nodiscard]] nmpt<Surface> makeSurface(mref<uptr<platform::NativeWindow>> window_);
 
 	private:

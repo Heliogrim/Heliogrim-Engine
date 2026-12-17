@@ -335,7 +335,6 @@ namespace hg::engine::assets::system {
 			const auto end = _table.end();
 			auto iter = _table.begin();
 			for (; iter != end; ++iter) {
-
 				const auto& projected = iter->first;
 				const auto compared = trait_type::compare(index_, projected);
 
@@ -369,7 +368,6 @@ namespace hg::engine::assets::system {
 			const auto end = _table.end();
 			auto iter = _table.begin();
 			for (; iter != end; ++iter) {
-
 				auto projected = iter->first;
 				const auto compared = index_trait_type::compare(index_, projected, options_);
 
@@ -422,7 +420,6 @@ namespace hg::engine::assets::system {
 			const auto end = _table.end();
 			auto iter = _table.begin();
 			for (; iter != end; ++iter) {
-
 				auto projected = iter->first;
 				const auto compared = index_trait_type::compare(index_, projected, options_);
 

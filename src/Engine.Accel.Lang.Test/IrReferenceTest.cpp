@@ -61,7 +61,6 @@ namespace {
 		const std::array<u32, 5> em { mainFn, static_cast<u32>(spv::ExecutionMode::LocalSize), 1uL, 1uL, 1uL };
 		w.executionMode(spv::Op::OpExecutionMode, em);
 
-		// callee
 		const std::array<u32, 4> calleeHead { voidT, callee, 0uL, calleeT };
 		w.function(spv::Op::OpFunction, calleeHead);
 		const auto param = w.id();
@@ -85,7 +84,6 @@ namespace {
 		w.function(spv::Op::OpReturn, {});
 		w.function(spv::Op::OpFunctionEnd, {});
 
-		// main
 		const std::array<u32, 4> mainHead { voidT, mainFn, 0uL, mainT };
 		w.function(spv::Op::OpFunction, mainHead);
 		const std::array<u32, 1> mainLabel { w.id() };

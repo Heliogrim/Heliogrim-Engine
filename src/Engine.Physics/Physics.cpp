@@ -38,9 +38,6 @@ void Physics::setup() {
 
 	/**/
 
-	/**
-	 * Schedule Pipelines
-	 */
 	auto physicsPipeline = make_uptr<physics::schedule::PhysicsPipeline>();
 	Scheduler::get()->getCompositePipeline()->addPipeline(::hg::move(physicsPipeline));
 }

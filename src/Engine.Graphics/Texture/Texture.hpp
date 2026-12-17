@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include "__fwd.hpp"
 #include "TextureBuffer.hpp"
 #include "TextureObject.hpp"
@@ -23,11 +22,6 @@ namespace hg::engine::graphics {
 
 		Texture(cref<value_type>) = delete;
 
-		/**
-		 * Move Constructor
-		 *
-		 * @param [in,out] other_ The other.
-		 */
 		Texture(value_type&& other_) noexcept;
 
 		~Texture() override;
@@ -43,16 +37,8 @@ namespace hg::engine::graphics {
 		 */
 		Texture& operator=(value_type&& other_) noexcept;
 
-		/**
-		 * Cast that converts the given  to a bool
-		 *
-		 * @returns The result of the operation.
-		 */
 		explicit operator bool() const noexcept;
 
-		/**
-		 * Destroys this 
-		 */
 		void destroy();
 
 	public:
@@ -70,155 +56,59 @@ namespace hg::engine::graphics {
 		);
 
 	private:
-		/**
-		 * Buffer
-		 */
 		TextureBuffer _buffer;
 
 	public:
-		/**
-		 * Gets a const reference to the buffer
-		 *
-		 * @returns A reference to a const texture::TextureBuffer.
-		 */
 		[[nodiscard]] const TextureBuffer& buffer() const noexcept;
 
-		/**
-		 * Gets a mutable reference to the buffer
-		 *
-		 * @returns A reference to a texture::TextureBuffer.
-		 */
 		[[nodiscard]] TextureBuffer& buffer() noexcept;
 
 	protected:
-		/**
-		 * Extent
-		 */
 		math::uivec3 _extent;
 
 	public:
-		/**
-		 * Gets the extent
-		 *
-		 * @returns A types::uivec3.
-		 */
 		[[nodiscard]] math::uivec3 extent() const noexcept;
 
-		/**
-		 * Gets the extent
-		 */
 		[[nodiscard]] math::uivec3& extent() noexcept;
 
-		/**
-		 * Gets the depth
-		 *
-		 * @returns A types::uivec3::value_type.
-		 */
 		[[nodiscard]] math::uivec3::value_type depth() const noexcept;
 
-		/**
-		 * Gets the height
-		 *
-		 * @returns A types::uivec3::value_type.
-		 */
 		[[nodiscard]] math::uivec3::value_type height() const noexcept;
 
-		/**
-		 * Gets the width
-		 *
-		 * @returns A types::uivec3::value_type.
-		 */
 		[[nodiscard]] math::uivec3::value_type width() const noexcept;
 
-		/**
-		 * Gets the amount of layers
-		 *
-		 * @return A types::uivec3::value_type.
-		 */
 		[[nodiscard]] math::uivec3::value_type layer() const noexcept;
 
 	private:
-		/**
-		 * Format
-		 */
 		TextureFormat _format;
 
 	public:
-		/**
-		 * Gets the format
-		 *
-		 * @returns The formatted value.
-		 */
 		[[nodiscard]] TextureFormat format() const noexcept;
 
-		/**
-		 * Gets the format
-		 *
-		 * @returns The formatted value.
-		 */
 		[[nodiscard]] TextureFormat& format() noexcept;
 
 	private:
-		/**
-		 * Mip Levels
-		 */
 		u32 _mipLevels;
 
 	public:
-		/**
-		 * Gets MIP-level
-		 *
-		 * @returns An u32.
-		 */
 		[[nodiscard]] u32 mipLevels() const noexcept;
 
-		/**
-		 * Gets mutable reference to Mip levels
-		 *
-		 * @returns A reference to an u32.
-		 */
 		[[nodiscard]] u32& mipLevels() noexcept;
 
 	private:
-		/**
-		 * Texture Type
-		 */
 		TextureType _type;
 
 	public:
-		/**
-		 * Gets the type
-		 *
-		 * @returns A texture::TextureType.
-		 */
 		[[nodiscard]] TextureType type() const noexcept;
 
-		/**
-		 * Gets the type
-		 *
-		 * @returns A reference to a texture::TextureType.
-		 */
 		[[nodiscard]] TextureType& type() noexcept;
 
 	private:
-		/**
-		 * View
-		 */
 		VkImageView _view = nullptr;
 
 	public:
-		/**
-		 * Vk view
-		 *
-		 * @returns The vk::ImageView.
-		 */
 		[[nodiscard]] vk::ImageView vkView() const noexcept;
 
-		/**
-		 * Vk view
-		 *
-		 * @returns A reference to the VkImageView.
-		 */
 		[[nodiscard]] ref<VkImageView> vkView() noexcept;
 	};
 }

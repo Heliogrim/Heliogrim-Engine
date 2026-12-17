@@ -71,16 +71,10 @@ void CompScheduler::setup(u32 workers_, u32 reserve_, ref<const LanePolicyConfig
 	_schedule->setup(workers_, lanes_);
 	_workers = static_cast<aligned_worker*>(calloc(workers_, sizeof(aligned_worker)));
 
-	/**
-	 * Construct every worker over the shared schedule
-	 */
 	for (u32 i = 0; i < workers_; ++i) {
 		::new(&_workers[i]) aligned_worker(_schedule.get(), &_fiberPool);
 	}
 
-	/**
-	 * Start Workers
-	 */
 	for (u32 idx = 0; idx < workers_; ++idx) {
 		#ifdef _DEBUG
 		assert(_workers[idx].start());
@@ -129,21 +123,12 @@ void CompScheduler::destroy() {
 			#endif
 		}
 
-		/**
-		 * Destruct workers
-		 */
 		for (u32 idx = 0; idx < _workerCount; ++idx) {
 			(&_workers[idx])->~Worker();
 		}
 
-		/**
-		 * Free allocated memory
-		 */
 		free(_workers);
 
-		/**
-		 * Reset variable to be safe
-		 */
 		_workerCount = 0;
 		_workers = nullptr;
 	}

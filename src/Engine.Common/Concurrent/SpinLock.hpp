@@ -81,28 +81,12 @@ namespace hg::concurrent {
 
 		~UnfairSpinLock() noexcept;
 
-		/**
-		 * Acquires this 
-		 */
 		void acquire() noexcept;
 
-		/**
-		 * Attempts to acquire
-		 *
-		 * @returns True if it succeeds, false if it fails.
-		 */
 		bool try_acquire() noexcept;
 
-		/**
-		 * Releases this
-		 */
 		void release();
 
-		/**
-		 * Attempts to release
-		 *
-		 * @returns True if it succeeds, false if it fails.
-		 */
 		bool try_release() noexcept;
 
 		UnfairSpinLock& operator=(const UnfairSpinLock&) = delete;
@@ -121,12 +105,8 @@ namespace hg::concurrent {
 		void unlock();
 
 	private:
-		/** The gate */
 		std::atomic<u64> _gate;
 
-		/**
-		 * Spins this 
-		 */
 		void spin() noexcept;
 	};
 }

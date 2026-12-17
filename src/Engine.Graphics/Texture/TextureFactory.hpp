@@ -16,42 +16,22 @@ namespace hg::engine::graphics {
 		 */
 		math::uivec3 extent { 0uL };
 
-		/**
-		 * Format
-		 */
 		TextureFormat format = TextureFormat::eUndefined;
 
-		/**
-		 * Mip Level
-		 */
 		u32 mipLevels = { 1 };
 
-		/**
-		 * Type
-		 */
 		TextureType type = TextureType::eUndefined;
 
-		/**
-		 * Vulkan API
-		 */
 		vk::ImageAspectFlags vkAspect;
 		vk::ImageUsageFlags vkUsage;
 
 		vk::MemoryPropertyFlags vkMemoryFlags;
 		vk::SharingMode vkSharing;
 
-		/**
-		 * Cast that converts the given to a bool
-		 *
-		 * @returns The result of the operation.
-		 */
 		explicit operator bool() const;
 	};
 
 	struct SparseTextureBuildPayload {
-		/**
-		 * Number of layers
-		 */
 		u32 layers;
 
 		/**
@@ -59,9 +39,6 @@ namespace hg::engine::graphics {
 		 */
 		math::uivec3 extent;
 
-		/**
-		 * Format
-		 */
 		TextureFormat format = TextureFormat::eUndefined;
 
 		/**
@@ -69,25 +46,14 @@ namespace hg::engine::graphics {
 		 */
 		math::uivec2 mipLevels;
 
-		/**
-		 * Type
-		 */
 		TextureType type = TextureType::eUndefined;
 
-		/**
-		 * Vulkan API
-		 */
 		vk::ImageAspectFlags vkAspect;
 		vk::ImageUsageFlags vkUsage;
 
 		vk::MemoryPropertyFlags vkMemoryFlags;
 		vk::SharingMode vkSharing;
 
-		/**
-		 * Cast that converts the given  to a bool
-		 *
-		 * @returns The result of the operation.
-		 */
 		explicit operator bool() const;
 	};
 
@@ -131,24 +97,13 @@ namespace hg::engine::graphics {
 
 	class TextureFactory {
 	public:
-		/**
-		 * Gets the singleton instance
-		 *
-		 * @returns A ptr&lt;Ty&gt;
-		 */
 		[[nodiscard]] static ptr<TextureFactory> get() {
 			return TextureFactory::_instance;
 		}
 
-		/**
-		 * Destroys this
-		 */
 		static void destroy();
 
 	protected:
-		/**
-		 * Singleton Instance
-		 */
 		static ptr<TextureFactory> _instance;
 
 		TextureFactory(cref<sptr<Device>> device_);
@@ -156,39 +111,16 @@ namespace hg::engine::graphics {
 		virtual ~TextureFactory() noexcept;
 
 	protected:
-		/**
-		 * Device
-		 */
 		sptr<Device> _device;
 
 	public:
-		/**
-		 * Gets the device
-		 *
-		 * @returns A const.
-		 */
 		[[nodiscard]] cref<sptr<Device>> device() const noexcept;
 
 	public:
-		/**
-		 * Builds a Texture
-		 *
-		 * @param  payload_ The payload.
-		 *
-		 * @returns A Texture.
-		 */
 		[[nodiscard]] virtual Texture build(
 			const TextureBuildPayload& payload_
 		) const = 0;
 
-		/**
-		 * Builds internal Texture View
-		 *
-		 * @param [in,out] texture_ The texture.
-		 * @param options_ The options to take into account ( default will use auto-deduction from texture )
-		 *
-		 * @returns A reference to a Texture.
-		 */
 		virtual Texture& buildView(
 			Texture& texture_,
 			TextureViewBuildOptions options_ = {}
@@ -209,13 +141,6 @@ namespace hg::engine::graphics {
 			TextureViewBuildOptions options_ = {}
 		) const = 0;
 
-		/**
-		 * Builds a virtual Texture
-		 *
-		 * @param  payload_ The payload.
-		 *
-		 * @returns A Texture.
-		 */
 		[[nodiscard]] virtual ptr<SparseTexture> buildVirtual(
 			const SparseTextureBuildPayload& payload_
 		) const = 0;

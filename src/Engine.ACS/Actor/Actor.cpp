@@ -231,9 +231,6 @@ void Actor::registerComponents(ref<engine::core::Universe> universe_, ref<ICompo
 			continue;
 		}
 
-		/**
-		 * Insert component
-		 */
 		context_.add(entry);
 
 		/**

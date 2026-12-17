@@ -15,39 +15,18 @@ namespace hg::engine::graphics {
 
         ~Plane() override;
 
-        /**
-         * Convert parametric Plane to Mesh
-         *
-         * @returns A pointer to a Mesh.
-         */
         [[nodiscard]] ptr<Mesh> convert() const override;
 
     private:
-        /**
-         * Gridding
-         */
         math::uivec2 _grid;
 
     public:
-        /**
-         * Gets the grid
-         *
-         * @returns A ref&lt;math::uivec2&gt;
-         */
         [[nodiscard]] ref<math::uivec2> grid() noexcept;
 
     private:
-        /**
-         * Scale
-         */
         math::fvec2 _scale;
 
     public:
-        /**
-         * Gets the scale
-         *
-         * @returns A ref&lt;math::fvec2&gt;
-         */
         [[nodiscard]] ref<math::fvec2> scale() noexcept;
     };
 }

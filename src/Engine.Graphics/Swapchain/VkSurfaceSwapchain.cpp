@@ -188,17 +188,11 @@ bool VkSurfaceSwapchain::acquireNext(ref<s64> idx_, ref<smr<Texture>> image_, re
 		)
 	};
 
-	/**
-	 * Store local
-	 */
 	restoreSignal(_images[nextIdx].readySignal);
 
 	_images[nextIdx].readySignal = nxtSig;
 	_images[nextIdx].presentWaits.clear();
 
-	/**
-	 * Store output
-	 */
 	idx_ = static_cast<s64>(nextIdx);
 	image_ = clone(_images[nextIdx].image);
 	signal_ = nxtSig;
@@ -354,9 +348,6 @@ void pretransform(cref<sptr<Device>> device_, cref<Vector<SwapchainImage>> textu
 	CommandBuffer cmd = pool->make();
 	cmd.begin();
 
-	/**
-	 * Transform
-	 */
 	cmd.vkCommandBuffer().pipelineBarrier(
 		vk::PipelineStageFlagBits::eAllCommands,
 		vk::PipelineStageFlagBits::eAllCommands,

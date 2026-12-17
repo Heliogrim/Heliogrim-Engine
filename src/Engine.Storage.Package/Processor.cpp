@@ -798,8 +798,6 @@ namespace {
 
 		/**/
 
-		// Stream
-
 		auto begun = blob.beginReplace(static_cast<streamsize>(*newTotal));
 		if (not begun.has_value()) {
 			return Outcome::unexpected(::hg::move(begun).error());
@@ -941,8 +939,6 @@ namespace {
 		}
 
 		/**/
-
-		// Apply
 
 		header = newHeader;
 		package_.getSlotState() = SlotState { .sequence = slot.sequence, .liveBytes = slot.liveBytes, .crc32 = slot.crc32, .active = 0u };

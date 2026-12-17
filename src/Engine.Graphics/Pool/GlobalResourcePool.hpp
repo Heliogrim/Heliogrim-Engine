@@ -53,21 +53,12 @@ namespace hg::engine::graphics::pool {
 		[[nodiscard]] cref<sptr<Device>> device() const noexcept;
 
 	private:
-		/**
-		 * Vertex Buffer
-		 */
 		SparseRangePooled<void> _globalVertexBuffer;
 
 	private:
-		/**
-		 * Index Buffer
-		 */
 		SparseRangePooled<void> _globalIndexBuffer;
 
 	private:
-		/**
-		 * Texture Atlas
-		 */
 		u32 _atlasMaxLayers;
 		math::uivec2 _atlasMaxLayerExtent;
 		math::uivec2 _atlasMinLayerExtent;

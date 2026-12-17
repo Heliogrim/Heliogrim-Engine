@@ -41,16 +41,12 @@ namespace hg::engine::graphics {
             normal(normal_),
             tangent(tangent_) { }
 
-        /** The position */
         position_type position;
 
-        /** The color */
         color_type color;
 
-        /** The uvm */
         uvm_type uvm;
 
-        /** The normal */
         normal_type normal;
 
         /**/
@@ -65,6 +61,5 @@ namespace hg::engine::graphics {
             left_.normal == right_.normal;
     }
 
-    /** Defines an alias representing the vertex */
     typedef vertex_t<float, u8, float, float> vertex;
 }

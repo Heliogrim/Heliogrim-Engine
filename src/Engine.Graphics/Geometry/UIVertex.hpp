@@ -36,13 +36,10 @@ namespace hg::engine::graphics {
 			uvm(uvm_),
 			layer(layer_) {}
 
-		/** The position */
 		position_type position;
 
-		/** The color */
 		color_type color;
 
-		/** The uvm */
 		uvm_type uvm;
 
 		layer_type layer;
@@ -56,6 +53,5 @@ namespace hg::engine::graphics {
 			left_.layer == right_.layer;
 	}
 
-	/** Defines an alias representing the vertex */
 	typedef uivertex_t<float, u8, float> uivertex;
 }

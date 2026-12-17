@@ -8,16 +8,6 @@ import Engine.Common;
 #endif
 
 namespace hg::engine::scene {
-	/**
-	 * Construct inplace
-	 *
-	 * @tparam Ty Type of the ty.
-	 * @tparam Alloc_ Type of the allocate.
-	 * @param  dst_ Destination for the.
-	 * @param  allocator_ (Optional) The allocator.
-	 *
-	 * @returns A ptr&lt;Ty&gt;
-	 */
 	template <typename Ty, typename Alloc_ = std::allocator<Ty>>
 	constexpr ptr<Ty> construct_inplace(ptr<void> dst_, Alloc_ allocator_ = Alloc_ {}) {
 		using allocator_trait = std::allocator_traits<Alloc_>;
@@ -25,17 +15,6 @@ namespace hg::engine::scene {
 		return static_cast<ptr<Ty>>(dst_);
 	}
 
-	/**
-	 * Copy Construct inplace
-	 *
-	 * @tparam Ty Type of the ty.
-	 * @tparam Alloc_ Type of the allocate.
-	 * @param  dst_ Destination for the.
-	 * @param  src_ Source for the.
-	 * @param  allocator_ (Optional) The allocator.
-	 *
-	 * @returns A ptr&lt;Ty&gt;
-	 */
 	template <typename Ty, typename Alloc_ = std::allocator<Ty>>
 	constexpr ptr<Ty> construct_inplace(ptr<void> dst_, cref<Ty> src_, Alloc_ allocator_ = Alloc_ {}) {
 		using allocator_trait = std::allocator_traits<Alloc_>;
@@ -43,17 +22,6 @@ namespace hg::engine::scene {
 		return static_cast<ptr<Ty>>(dst_);
 	}
 
-	/**
-	 * Move Construct inplace
-	 *
-	 * @tparam Ty Type of the ty.
-	 * @tparam Alloc_ Type of the allocate.
-	 * @param  dst_ Destination for the.
-	 * @param  src_ Source for the.
-	 * @param  allocator_ (Optional) The allocator.
-	 *
-	 * @returns A ptr&lt;Ty&gt;
-	 */
 	template <typename Ty, typename Alloc_ = std::allocator<Ty>>
 	constexpr ptr<Ty> construct_inplace(ptr<void> dst_, mref<Ty> src_, Alloc_ allocator_ = Alloc_ {}) {
 		using allocator_trait = std::allocator_traits<Alloc_>;
@@ -61,14 +29,6 @@ namespace hg::engine::scene {
 		return static_cast<ptr<Ty>>(dst_);
 	}
 
-	/**
-	 * Destruct inplace
-	 *
-	 * @tparam Ty Type of the ty.
-	 * @tparam Alloc_ Type of the allocate.
-	 * @param  dst_ Destination for the.
-	 * @param  allocator_ (Optional) The allocator.
-	 */
 	template <typename Ty, typename Alloc_ = std::allocator<Ty>>
 	constexpr void destruct_inplace(
 		ptr<Ty> dst_,
@@ -78,12 +38,6 @@ namespace hg::engine::scene {
 		allocator_trait::destroy(allocator_, dst_);
 	}
 
-	/**
-	 * Forward declaration for scene_node_storage
-	 *
-	 * @tparam ValueType Type of the value type.
-	 * @tparam KeyType Type of the key type.
-	 */
 	template <typename ValueType, typename KeyType>
 	class scene_node_storage;
 
@@ -180,9 +134,6 @@ namespace hg::engine::scene {
 			return page;
 		}
 
-		/**
-		 * Tidies this
-		 */
 		void tidy() noexcept {
 			if (_mem != nullptr) {
 				for (auto entry : *this) {
@@ -210,48 +161,20 @@ namespace hg::engine::scene {
 			index_type first;
 			index_type last;
 
-			/**
-			 * Merges the given index into this sequence
-			 *
-			 * @param  index_ Zero-based index of the.
-			 *
-			 * @returns A reference_type.
-			 */
 			reference_type merge(cref<index_type> index_) noexcept {
 				return index_ < first ? --first : ++last, *this;
 			}
 
-			/**
-			 * Merges the given and this sequence into one
-			 *
-			 * @param  other_ The other.
-			 *
-			 * @returns A reference_type.
-			 */
 			reference_type merge(const_reference_type other_) noexcept {
 				first = MIN(first, other_.first);
 				last = MAX(last, other_.last);
 				return *this;
 			}
 
-			/**
-			 * Check whether given index can be merged into sequence
-			 *
-			 * @param  index_ Zero-based index of the.
-			 *
-			 * @returns True if it succeeds, false if it fails.
-			 */
 			[[nodiscard]] bool mergable(cref<index_type> index_) const noexcept {
 				return (last + 1u == index_) || (first - 1u == index_);
 			}
 
-			/**
-			 * Check whether given sequence can be merged into sequence
-			 *
-			 * @param  other_ The other.
-			 *
-			 * @returns True if it succeeds, false if it fails.
-			 */
 			[[nodiscard]] bool mergable(const_reference_type other_) const noexcept {
 				return (last + 1u <= other_.first) || (first - 1u >= other_.last);
 			}
@@ -270,93 +193,43 @@ namespace hg::engine::scene {
 				};
 			}
 
-			/**
-			 * Check whether this described a valid forward sequence
-			 *
-			 * @returns True if it succeeds, false if it fails.
-			 */
 			[[nodiscard]] bool valid() const noexcept {
 				return first <= last;
 			}
 
-			/**
-			 * Get the amount of elements described by this sequence
-			 *
-			 * @returns An index_type.
-			 */
 			[[nodiscard]] index_type length() const noexcept {
 				return (last + 1u) - first;
 			}
 
-			/**
-			 * Query if this contains the given index_
-			 *
-			 * @param  index_ The cref&lt;index_type&gt; to test for containment.
-			 *
-			 * @returns True if the object is in this collection, false if not.
-			 */
 			[[nodiscard]] bool contains(cref<index_type> index_) const noexcept {
 				return index_ >= first && index_ <= last;
 			}
 
-			/**
-			 * Increment the first index
-			 *
-			 * @returns The result of the operation.
-			 */
 			reference_type operator++() noexcept {
 				return ++first, *this;
 			}
 
-			/**
-			 * Decrement the first index
-			 *
-			 * @returns The result of the operation.
-			 */
 			reference_type operator--() noexcept {
 				return --first, *this;
 			}
 
-			/**
-			 * Increment the last index
-			 *
-			 * @returns The result of the operation.
-			 */
 			reference_type operator++(int) noexcept {
 				return ++last, *this;
 			}
 
-			/**
-			 * Decrement the last index
-			 *
-			 * @returns The result of the operation.
-			 */
 			reference_type operator--(int) noexcept {
 				return --last, *this;
 			}
 
-			/**
-			 * Removes and returns the first element
-			 *
-			 * @returns An index_type.
-			 */
 			[[nodiscard]] index_type pop_front() noexcept {
 				return first++;
 			}
 
-			/**
-			 * Removes and return the last element
-			 *
-			 * @returns An index_type.
-			 */
 			[[nodiscard]] index_type pop_back() noexcept {
 				return last--;
 			}
 		};
 
-		/**
-		 * A sequence range comparator.
-		 */
 		struct sequence_range_comparator {
 			[[nodiscard]] bool operator()(
 				typename sequence::const_reference_type left_,
@@ -366,9 +239,6 @@ namespace hg::engine::scene {
 			}
 		};
 
-		/**
-		 * A sequence start comparator.
-		 */
 		struct sequence_start_comparator {
 			[[nodiscard]] bool operator()(
 				typename sequence::const_reference_type left_,
@@ -378,7 +248,6 @@ namespace hg::engine::scene {
 			}
 		};
 
-		/** Type of the sequence comparator */
 		using sequence_comparator_type = sequence_start_comparator;
 
 	private:
@@ -504,26 +373,14 @@ namespace hg::engine::scene {
 		 * @returns An index_type.
 		 */
 		[[nodiscard]] index_type pop_slot() noexcept {
-			/**
-			 * Check whether sequence is available
-			 */
 			if (_seq.empty()) {
 				return static_cast<index_type>(~0);
 			}
 
-			/**
-			 * Get upper bound sequence
-			 */
 			auto& bit = _seq.back();
 
-			/**
-			 * Get first element from sequence and pop it
-			 */
 			const auto slot = bit.pop_front();
 
-			/**
-			 * If sequence got invalid, erase from collection
-			 */
 			if (!bit.valid()) {
 				_seq.pop_back();
 			}
@@ -537,9 +394,6 @@ namespace hg::engine::scene {
 		 * @param  idx_ Zero-based index of the.
 		 */
 		void pop_slot(cref<index_type> idx_) noexcept {
-			/**
-			 * Find sequence containing idx_
-			 */
 			auto sit = std::find_if(
 				_seq.rbegin(),
 				_seq.rend(),
@@ -548,9 +402,6 @@ namespace hg::engine::scene {
 				}
 			);
 
-			/**
-			 * Check whether sequence with idx_ was found
-			 */
 			if (sit == _seq.rend()) {
 				return;
 			}
@@ -559,43 +410,22 @@ namespace hg::engine::scene {
 			 *
 			 */
 			if (sit->first == idx_) {
-				/**
-				 * If idx_ is first element, pre-decrement
-				 */
 				--(*sit);
 
-				/**
-				 * If sequence got invalid, erase from collection
-				 */
 				if (!sit->valid()) {
 					_seq.erase(sit);
 				}
 			} else if (sit->last == idx_) {
-				/**
-				 * If idx_ is last element, post-decrement
-				 */
 				(*sit)--;
 
-				/**
-				 * If sequence got invalid, erase from collection
-				 */
 				if (!sit->valid()) {
 					_seq.erase(sit);
 				}
 			} else {
-				/**
-				 * If idx_ is not boundary of sequence, exclude idx_
-				 */
 				auto sub = sit->split(idx_);
 
-				/**
-				 * Erase old sequence from sequence collection
-				 */
 				_seq.erase(sit);
 
-				/**
-				 * Push new sub-sequences to collection
-				 */
 				_seq.push_back(std::move(sub.first));
 				_seq.push_back(std::move(sub.last));
 
@@ -632,23 +462,14 @@ namespace hg::engine::scene {
 			cref<key_type> key_,
 			IN mref<value_type> value_
 		) noexcept(std::is_nothrow_move_assignable_v<value_type>) {
-			/**
-			 * Check whether key exists
-			 */
 			if (_keys[idx_]) {
 				/**
 				 * Key exists: override the stored element.
 				 */
 				replace(idx_, key_, std::forward<value_type>(value_));
 			} else {
-				/**
-				 * Reserve Slot from sequence
-				 */
 				pop_slot(idx_);
 
-				/**
-				 * Place the new key-value pair to local storage
-				 */
 				place(idx_, key_, std::forward<value_type>(value_));
 			}
 		}
@@ -667,26 +488,14 @@ namespace hg::engine::scene {
 			IN mref<value_type> value_,
 			OUT ref<index_type> idx_
 		) noexcept (std::is_nothrow_move_assignable_v<value_type>) {
-			/**
-			 * Get empty slot
-			 */
 			idx_ = pop_slot();
 
-			/**
-			 * Guard from invalid slots
-			 */
 			if (idx_ > per_page) {
 				return false;
 			}
 
-			/**
-			 * Place key and value to local storage
-			 */
 			place(idx_, key_, std::forward<value_type>(value_));
 
-			/**
-			 * Return succeeded operation
-			 */
 			return true;
 		}
 
@@ -708,18 +517,12 @@ namespace hg::engine::scene {
 				}
 			);
 
-			/**
-			 * If no mergable sequence, create a new one
-			 */
 			if (uit == _seq.end()) {
 				uit = _seq.emplace(_seq.end(), { idx_, idx_ });
 				std::sort(_seq.begin(), _seq.end(), sequence_comparator_type {});
 				return;
 			}
 
-			/**
-			 * Find lower bound sequence where index can be merged
-			 */
 			auto lit = std::find_if(
 				_seq.begin(),
 				_seq.end(),
@@ -728,28 +531,13 @@ namespace hg::engine::scene {
 				}
 			);
 
-			/**
-			 * If only one sequence can merge idx_
-			 */
 			if (uit == lit) {
-				/**
-				 * Merge index into only available sequence
-				 */
 				uit->merge(idx_);
 			} else {
-				/**
-				 * Merge index into upper bound sequence
-				 */
 				uit->merge(idx_);
 
-				/**
-				 * Copy upper bound sequence temporary
-				 */
 				auto uitv = *uit;
 
-				/**
-				 * Merge lower bound sequence with upper bound
-				 */
 				uitv.merge(*lit);
 
 				/**
@@ -758,9 +546,6 @@ namespace hg::engine::scene {
 				_seq.erase(uit);
 				_seq.erase(lit);
 
-				/**
-				 * Push new combined sequence to sequence collection
-				 */
 				_seq.push_back(std::move(uitv));
 			}
 
@@ -774,15 +559,9 @@ namespace hg::engine::scene {
 		 * @param  idx_ Zero-based index of the.
 		 */
 		void erase(cref<index_type> idx_) noexcept(std::is_nothrow_destructible_v<value_type>) {
-			/**
-			 * Destroy key-value pair
-			 */
 			destruct_inplace<key_type, key_allocator_type>(&_keys[idx_]);
 			destruct_inplace<value_type, value_allocator_type>(&_values[idx_]);
 
-			/**
-			 * Restore used slot to sequences
-			 */
 			restore_slot(idx_);
 		}
 
@@ -1178,11 +957,6 @@ namespace hg::engine::scene {
 		using iterator = page_key_value_iterator<false>;
 		using const_iterator = page_key_value_iterator<true>;
 
-		/**
-		 * Gets the begin
-		 *
-		 * @returns An iterator.
-		 */
 		[[nodiscard]] iterator begin() noexcept {
 			return iterator {
 				_keys,
@@ -1190,11 +964,6 @@ namespace hg::engine::scene {
 			};
 		}
 
-		/**
-		 * Gets the end
-		 *
-		 * @returns An iterator.
-		 */
 		[[nodiscard]] iterator end() noexcept {
 			return iterator {
 				_keys,
@@ -1202,11 +971,6 @@ namespace hg::engine::scene {
 			} += per_page;
 		}
 
-		/**
-		 * Gets the begin
-		 *
-		 * @returns A const_iterator.
-		 */
 		[[nodiscard]] const_iterator begin() const noexcept {
 			return const_iterator {
 				_keys,
@@ -1214,11 +978,6 @@ namespace hg::engine::scene {
 			};
 		}
 
-		/**
-		 * Gets the end
-		 *
-		 * @returns A const_iterator.
-		 */
 		[[nodiscard]] const_iterator end() const noexcept {
 			return const_iterator {
 				_keys,
@@ -1226,11 +985,6 @@ namespace hg::engine::scene {
 			} += per_page;
 		}
 
-		/**
-		 * Gets the begin
-		 *
-		 * @returns A const_iterator.
-		 */
 		[[nodiscard]] const_iterator cbegin() noexcept {
 			return const_iterator {
 				_keys,
@@ -1238,11 +992,6 @@ namespace hg::engine::scene {
 			};
 		}
 
-		/**
-		 * Gets the end
-		 *
-		 * @returns A const_iterator.
-		 */
 		[[nodiscard]] const_iterator cend() noexcept {
 			return const_iterator {
 				_keys,
@@ -1250,11 +999,6 @@ namespace hg::engine::scene {
 			} += per_page;
 		}
 
-		/**
-		 * Gets the begin
-		 *
-		 * @returns A const_iterator.
-		 */
 		[[nodiscard]] const_iterator cbegin() const noexcept {
 			return const_iterator {
 				_keys,
@@ -1262,11 +1006,6 @@ namespace hg::engine::scene {
 			};
 		}
 
-		/**
-		 * Gets the end
-		 *
-		 * @returns A const_iterator.
-		 */
 		[[nodiscard]] const_iterator cend() const noexcept {
 			return const_iterator {
 				_keys,
@@ -1358,25 +1097,12 @@ namespace hg::engine::scene {
 				}
 			);
 
-			/**
-			 * Check whether there is a page with space left to store data
-			 */
 			if (possiblePage == _pages.rend()) {
-
-				/**
-				 * If no page was found, create a new page and retry
-				 */
 				_pages.push_back(storage_page_type {});
 
-				/**
-				 * Recursive retry
-				 */
 				return pages_insert_pair(key_, std::forward<ValueType>(value_));
 			}
 
-			/**
-			 * Get mutation reference to storage page
-			 */
 			typename storage_page_type::reference_type page = *possiblePage;
 
 			/**
@@ -1400,29 +1126,14 @@ namespace hg::engine::scene {
 
 			auto& skip = *(ir.first);
 
-			/**
-			 * Check whether emplace at mapping failed
-			 */
 			ptr<ValueType> pptr;
 			if (ir.second == false) {
-				/**
-				 * If emplace failed, get reference to already existing element
-				 */
 				pptr = _pages[unmask_page_index(skip.second)].value_at(unmask_value_index(skip.second));
 			} else {
-				/**
-				 * If emplace succeeded, default construct element in page compressed storage
-				 */
 				const index_type pidx = page_insert_pair(key_, {});
 
-				/**
-				 * Store pidx to mapping entry
-				 */
 				skip.second = pidx;
 
-				/**
-				 * Get reference to existing element
-				 */
 				pptr = _pages[unmask_page_index(skip.second)].value_at(unmask_value_index(skip.second));
 			}
 
@@ -1434,29 +1145,14 @@ namespace hg::engine::scene {
 
 			auto& skip = *(ir.first);
 
-			/**
-			 * Check whether emplace at mapping failed
-			 */
 			ptr<ValueType> pptr;
 			if (ir.second == false) {
-				/**
-				 * If emplace failed, get reference to already existing element
-				 */
 				pptr = _pages[unmask_page_index(skip.second)].value_at(unmask_value_index(skip.second));
 			} else {
-				/**
-				 * If emplace succeeded, move construct element in page compressed storage
-				 */
 				const index_type pidx = pages_insert_pair(key_, std::forward<ValueType>(value_));
 
-				/**
-				 * Store pidx to mapping entry
-				 */
 				skip.second = pidx;
 
-				/**
-				 * Get reference to stored element
-				 */
 				pptr = _pages[unmask_page_index(skip.second)].value_at(unmask_value_index(skip.second));
 			}
 
@@ -1468,39 +1164,18 @@ namespace hg::engine::scene {
 
 			auto& skip = *(ir.first);
 
-			/**
-			 * Check whether emplace at mapping failed
-			 */
 			ptr<ValueType> pptr;
 			if (ir.second == false) {
-				/**
-				 * If emplace failed, replace already existing element
-				 */
 				ref<storage_page_type> page = _pages[unmask_page_index(skip.second)];
 
-				/**
-				 * Replace existing key-value pair
-				 */
 				page.replace(unmask_value_index(skip.second), key_, std::forward<ValueType>(value_));
 
-				/**
-				 * Get reference to stored element
-				 */
 				pptr = page.value_at(unmask_value_index(skip.second));
 			} else {
-				/**
-				 * If emplace succeeded, move construct element in page compressed storage
-				 */
 				const index_type pidx = page_insert_pair(key_, std::forward<ValueType>(value_));
 
-				/**
-				 * Store pidx to mapping entry
-				 */
 				skip.second = pidx;
 
-				/**
-				 * Get reference to stored element
-				 */
 				pptr = _pages[unmask_page_index(skip.second)].value_at(unmask_value_index(skip.second));
 			}
 
@@ -1551,28 +1226,16 @@ namespace hg::engine::scene {
 		void erase(cref<KeyType> key_) {
 			typename storage_map_container::const_iterator it = _mapping.find(key_);
 
-			/**
-			 * If key_ does not exist, throw
-			 */
 			if (it == _mapping.end()) {
 				throw std::out_of_range(
 					"Can not erase element from storage, while key_ does not exist in hybrid structure"
 				);
 			}
 
-			/**
-			 * Get mutation reference to storage page
-			 */
 			ref<storage_page_type> page = _pages[unmask_page_index(it->second)];
 
-			/**
-			 * Erase key-value pair from storage page
-			 */
 			page.erase(unmask_value_index(it->second));
 
-			/**
-			 * Tidy mapping
-			 */
 			_mapping.erase(it);
 		}
 

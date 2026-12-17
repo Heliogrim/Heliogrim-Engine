@@ -87,9 +87,6 @@ namespace hg::engine {
 
 		[[nodiscard]] u64 queued(const scheduler::Lane lane_) const override;
 
-		/**
-		 * Waits this 
-		 */
 		void wait() const override;
 
 	private:

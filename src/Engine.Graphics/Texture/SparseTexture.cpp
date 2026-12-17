@@ -234,14 +234,8 @@ void SparseTexture::assureTiledPages(u32 layer_, math::uivec2 mipLevels_, math::
 	assert(offset_.zero());
 	assert(extent_ == _extent);
 
-	/**
-	 * Sanitize request values
-	 */
 	const u32 maxTiledMipLevel { std::min(mipLevels_.max + 1u, _mipTailFirstLod) };
 
-	/**
-	 * Collect pages of targeted region
-	 */
 	Vector<Vector<nmpt<SparseTexturePage>>> tiledPages {};
 	tiledPages.resize(maxTiledMipLevel);
 
@@ -258,9 +252,6 @@ void SparseTexture::assureTiledPages(u32 layer_, math::uivec2 mipLevels_, math::
 		tiledPages[entry->mipLevel()].emplace_back(entry.get());
 	}
 
-	/**
-	 * Assure every mip has it's desired tiling pages
-	 */
 	for (u32 mip { mipLevels_.min }; mip < maxTiledMipLevel; ++mip) {
 
 		math::uivec3 mipSize { _extent.x >> mip, _extent.y >> mip, 1uL };
@@ -308,9 +299,6 @@ void SparseTexture::assureTiledPages(u32 layer_, math::uivec2 mipLevels_, math::
 		}
 	}
 
-	/**
-	 * Assure every mip has it's desired opaque pages within miptail
-	 */
 	bool hasOpaque { false };
 
 	for (const auto& entry : _opaquePages) {
@@ -349,9 +337,6 @@ void SparseTexture::selectPages(
 		pages_.emplace_back(entry.get());
 	}
 
-	/**
-	 * Handle mip levels which intersect the mip tail
-	 */
 	if (mipLevels_.max > _mipTailFirstLod) {
 		for (const auto& entry : _opaquePages) {
 
@@ -384,9 +369,6 @@ uptr<SparseTextureView> SparseTexture::makeView(math::uivec2 layers_, math::uive
 		mipLevels.max = _mipLevels.max;
 	}
 
-	/**
-	 * Assure view will be fully backed by virtual texture pages
-	 */
 	for (auto layer { layers_.min }; layer <= layers_.max; ++layer) {
 		assureTiledPages(layer, mipLevels, {}, _extent);
 	}
@@ -492,10 +474,6 @@ cref<vk::Image> SparseTexture::vkImage() const noexcept {
 }
 
 bool SparseTexture::load(nmpt<SparseTexturePage> page_) {
-
-	/**
-	 * Track Changes
-	 */
 	if (page_->flags() & SparseTexturePageFlag::eOpaqueTail) {
 		_changedOpaquePages.insert(page_);
 	} else {
@@ -509,10 +487,6 @@ bool SparseTexture::load(nmpt<SparseTexturePage> page_) {
 }
 
 bool SparseTexture::unload(nmpt<SparseTexturePage> page_) {
-
-	/**
-	 * Track Changes
-	 */
 	if (page_->flags() & SparseTexturePageFlag::eOpaqueTail) {
 		_changedOpaquePages.insert(page_);
 	} else {

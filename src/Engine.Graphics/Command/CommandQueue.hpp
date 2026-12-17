@@ -33,64 +33,27 @@ namespace hg::engine::graphics {
 		using reference_type = CommandQueue&;
 		using const_reference_type = const CommandQueue&;
 
-		/**
-		 * Constructor
-		 *
-		 * @param  device_ The device.
-		 * @param  idx_ Zero-based index of the.
-		 * @param  familyIdx_ Zero-based index of the family.
-		 */
 		CommandQueue(cref<sptr<Device>> device_, const u32 idx_, const u32 familyIdx_);
 
 		~CommandQueue() = default;
 
-		/**
-		 * Setups this
-		 */
 		void setup();
 
-		/**
-		 * Destroys this 
-		 */
 		void destroy();
 
-		/**
-		 * Cast that converts the given  to a bool
-		 *
-		 * @returns The result of the operation.
-		 */
 		explicit operator bool() const;
 
-		/**
-		 * Submits the given batch
-		 *
-		 * @param  batch_ The batch.
-		 * @param  fence_ (Optional) The fence.
-		 */
 		void submit(const CommandBatch& batch_, VkFence fence_ = nullptr);
 
-		/**
-		 * Submit the given buffer and waits
-		 *
-		 * @param buffer_ The buffer.
-		 */
 		void submitWait(const CommandBuffer& buffer_);
 
 	private:
-		/**
-		 * Device
-		 */
 		sptr<Device> _device;
 		concurrent::SpinMutex _submitMutex;
 		uptr<driver::vk::VkTimeline> _timeline;
 		Arc<RetireQueue> _retire = make_smr<RetireQueue>();
 
 	public:
-		/**
-		 * Gets the device
-		 *
-		 * @returns A const.
-		 */
 		[[nodiscard]] const sptr<Device>& device() const noexcept;
 
 		/**
@@ -115,41 +78,20 @@ namespace hg::engine::graphics {
 		void extract();
 
 	private:
-		/**
-		 * Vulkan API
-		 */
 		u32 _idx = ~0uL;
 		u32 _familyIdx = ~0uL;
 
 		VkQueue _vkQueue = nullptr;
 
 	public:
-		/**
-		 * Family index
-		 *
-		 * @returns An u32.
-		 */
 		[[nodiscard]] u32 familyIdx() const noexcept;
 
-		/**
-		 * Vk queue
-		 *
-		 * @returns The vk::Queue.
-		 */
 		[[nodiscard]] vk::Queue vkQueue() const noexcept;
 
 	private:
-		/**
-		 * Pools
-		 */
 		ptr<CommandPool> _pool;
 
 	public:
-		/**
-		 * Gets the pool
-		 *
-		 * @returns A reference to a CommandPool.
-		 */
 		[[nodiscard]] ptr<CommandPool> pool() const noexcept;
 	};
 }

@@ -233,7 +233,6 @@ namespace hg {
 	public:
 		template <typename... Args_> requires std::is_constructible_v<Ty_, Args_...>
 		[[nodiscard]] constexpr static this_type create(Args_&&... args_) noexcept {
-
 			// TODO: alloc_traits.construct(alloc, obj, std::forward<Args_>(args_)...);
 
 			using alloc_type = std::remove_const_t<Ty_>;
@@ -410,9 +409,6 @@ namespace hg {
 		}
 
 	public:
-		/**
-		 * Pedantic Support
-		 */
 		template <IsAtomicIntrusiveRefCountable ToType_> requires ArciConvertibleTo<Ty_, ToType_>
 		[[nodiscard]] AtomicRefCountedIntrusive<ToType_, Policy_> into() const & noexcept {
 			return clone(*this).template into<ToType_>();

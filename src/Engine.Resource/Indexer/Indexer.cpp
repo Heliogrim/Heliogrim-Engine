@@ -62,16 +62,10 @@ void Indexer::scan(cref<::hg::fs::File> root_) {
 		const ::hg::fs::File entry = backlog.front();
 
 		if (entry.isDirectory()) {
-			/**
-			 * If current node is directory, push every subnode to backlog
-			 */
 			for (auto file : entry.files()) {
 				backlog.push(file);
 			}
 		} else {
-			/**
-			 * If current node is file, index current node
-			 */
 			reindex(entry);
 		}
 

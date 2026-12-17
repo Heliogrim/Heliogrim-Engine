@@ -340,10 +340,6 @@ MaterialTransformer::response_type::type MaterialTransformer::operator()(
 
 	}
 
-	/**
-	 * Cleanup and Return
-	 */
-
 	result->setAssociation(request_);
 	return result;
 }
@@ -353,10 +349,6 @@ smr<engine::graphics::TextureResource> resolveTexture(
 	nmpt<const engine::assets::IAssetRegistry> registry_,
 	const non_owning_rptr<const engine::resource::LoaderManager> loader_
 ) {
-
-	/**
-	 * Resolve texture asset from database
-	 */
 	const auto asset = registry_->findAssetByGuid(guid_);
 	::hg::assertrt(asset != None);
 
@@ -390,10 +382,6 @@ smr<MaterialPrototypeResource> resolvePrototype(
 	nmpt<const engine::assets::IAssetRegistry> registry_,
 	const non_owning_rptr<const engine::resource::LoaderManager> loader_
 ) {
-
-	/**
-	 * Resolve material prototype asset from database
-	 */
 	const auto asset = registry_->findAssetByGuid(guid_);
 	::hg::assertrt(asset != None);
 

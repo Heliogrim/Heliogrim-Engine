@@ -11,9 +11,6 @@ import Engine.Common;
 #endif
 
 namespace hg {
-	/**
-	 * Forward Declaration
-	 */
 	class Actor;
 	class ActorClass;
 	class HierarchyComponent;

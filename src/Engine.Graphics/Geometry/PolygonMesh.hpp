@@ -18,45 +18,19 @@ namespace hg::engine::graphics {
         ~PolygonMesh();
 
     protected:
-        /**
-         * Vertex Buffer
-         */
         vertex_buffer_type _vertices;
 
     public:
-        /**
-         * Gets the vertices
-         *
-         * @returns A const reference to the vertex buffer
-         */
         [[nodiscard]] cref<vertex_buffer_type> vertices() const noexcept;
 
-        /**
-         * Gets the vertices
-         *
-         * @returns A ref&lt;VertexBuffer&gt;
-         */
         [[nodiscard]] ref<vertex_buffer_type> vertices() noexcept;
 
     protected:
-        /**
-         * Index Buffer
-         */
         index_buffer_type _indices;
 
     public:
-        /**
-         * Gets the indices
-         *
-         * @returns A const reference to the index buffer
-         */
         [[nodiscard]] cref<index_buffer_type> indices() const noexcept;
 
-        /**
-         * Gets the indices
-         *
-         * @returns A ref&lt;IndexBuffer&gt;
-         */
         [[nodiscard]] ref<index_buffer_type> indices() noexcept;
     };
 }

@@ -33,9 +33,6 @@ namespace hg::engine::assets {
 		constexpr ~Asset() noexcept override = default;
 
 	protected:
-		/**
-		 * Guid
-		 */
 		AssetGuid _guid;
 
 	public:
@@ -47,9 +44,6 @@ namespace hg::engine::assets {
 		[[nodiscard]] AssetGuid getAssetGuid() const noexcept;
 
 	protected:
-		/**
-		 * Type Identifier
-		 */
 		AssetTypeId _type;
 
 	public:
@@ -61,9 +55,6 @@ namespace hg::engine::assets {
 		[[nodiscard]] AssetTypeId getTypeId() const noexcept;
 
 	protected:
-		/**
-		 * Asset Name
-		 */
 		AssetName _assetName;
 
 	public:

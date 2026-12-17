@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include "__fwd.hpp"
 #include "SparseTexturePageFlag.hpp"
 #include "../vkinc.hpp"

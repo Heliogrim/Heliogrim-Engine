@@ -31,10 +31,6 @@ namespace hg::engine::graphics::cache {
 			// Error: Race-Condition? TODO: Rework !?
 			marks(std::move(other_.marks).load()),
 			locked() {
-
-			/**
-			 * Copy lock state
-			 */
 			if (other_.locked.test(std::memory_order::consume)) {
 				locked.test_and_set(std::memory_order::relaxed);
 			}

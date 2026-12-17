@@ -14,12 +14,6 @@ import Engine.Common;
 namespace hg::engine::scheduler::worker {
 	class Worker final {
 	public:
-		/**
-		 * Constructor
-		 *
-		 * @param schedule_ The schedule to work with.
-		 * @param fiberPool_ The fiber pool.
-		 */
 		Worker(
 			_In_ non_owning_rptr<Schedule> schedule_,
 			_In_ ptr<fiber::FiberPool> fiberPool_
@@ -27,38 +21,16 @@ namespace hg::engine::scheduler::worker {
 
 		~Worker();
 
-		/**
-		 * Copy - Constructor
-		 *
-		 * @param  other_ The other.
-		 */
 		Worker(const Worker& other_) = delete;
 
 		Worker(const Worker&& other_) = delete;
 
 		Worker& operator=(const Worker& other_) = delete;
 
-		/**
-		 * Move assignment operator
-		 *
-		 * @param [in,out] other_ The other.
-		 *
-		 * @returns A shallow copy of this.
-		 */
 		Worker& operator=(Worker&& other_) = delete;
 
-		/**
-		 * Starts this 
-		 *
-		 * @returns True if it succeeds, false if it fails.
-		 */
 		[[nodiscard]] bool start();
 
-		/**
-		 * Check whether worker is ready
-		 *
-		 * @returns True if this is ready, otherwise false.
-		 */
 		[[nodiscard]] bool ready() const noexcept;
 
 		/**
@@ -66,25 +38,10 @@ namespace hg::engine::scheduler::worker {
 		 */
 		void requestStop() noexcept;
 
-		/**
-		 * Joins this 
-		 *
-		 * @returns True if it succeeds, false if it fails.
-		 */
 		[[nodiscard]] bool join();
 
-		/**
-		 * Destroys this 
-		 *
-		 * @returns True if it succeeds, false if it fails.
-		 */
 		[[nodiscard]] bool destroy();
 
-		/**
-		 * Gets the underlying schedule
-		 *
-		 * @returns A const pointer to a schedule object.
-		 */
 		[[nodiscard]] const non_owning_rptr<Schedule> schedule() const noexcept;
 
 	private:
@@ -95,22 +52,12 @@ namespace hg::engine::scheduler::worker {
 		fiber::Fiber::handle_type _fiber;
 
 	private:
-		/**
-		 * Sets fiber handle
-		 *
-		 * @param  fiber_ The fiber.
-		 */
 		void setFiberHandle(fiber::Fiber::handle_type fiber_) noexcept;
 
 	private:
 		ptr<fiber::FiberPool> _fiberPool;
 
 	public:
-		/**
-		 * Get the fiber pool
-		 *
-		 * @returns A ptr&lt;fiber::FiberPool&gt;
-		 */
 		[[nodiscard]] ptr<fiber::FiberPool> fiberPool() const noexcept;
 
 	private:

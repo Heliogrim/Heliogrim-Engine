@@ -32,30 +32,14 @@ namespace hg::engine::graphics {
          */
         [[nodiscard]] bool empty() const noexcept;
 
-        /**
-         * Resets this
-         */
         void reset();
 
     private:
-        /**
-         * Buffers
-         */
         Vector<CommandBuffer> _buffers;
 
     public:
-        /**
-         * Gets the buffers
-         *
-         * @returns A list of.
-         */
         [[nodiscard]] const Vector<CommandBuffer>& buffers() const noexcept;
 
-        /**
-         * Pushes an object onto this fifo
-         *
-         * @param [in,out] buffer_ The buffer to push.
-         */
         void push(CommandBuffer&& buffer_);
 
     private:
@@ -65,34 +49,15 @@ namespace hg::engine::graphics {
         Vector<vk::Semaphore> _barriers;
 
     public:
-        /**
-         * Gets the barriers
-         *
-         * @returns A list of.
-         */
         [[nodiscard]] const Vector<vk::Semaphore>& barriers() const noexcept;
 
     private:
-        /**
-         * Barrier Stages
-         */
         Vector<vk::PipelineStageFlags> _barrierStages;
 
     public:
-        /**
-         * Barrier stages
-         *
-         * @returns A const reference to the Collection of vk::PipelineStageFlags.
-         */
         [[nodiscard]] const Vector<vk::PipelineStageFlags>& barrierStages() const noexcept;
 
     public:
-        /**
-         * Pushes a barrier
-         *
-         * @param  barrier_ The semaphore.
-         * @param  stage_ The barrier stage.
-         */
         void pushBarrier(const vk::Semaphore& barrier_, cref<vk::PipelineStageFlags> stage_);
 
     private:
@@ -102,18 +67,8 @@ namespace hg::engine::graphics {
         Vector<vk::Semaphore> _signals;
 
     public:
-        /**
-         * Gets the signals
-         *
-         * @returns A list of.
-         */
         [[nodiscard]] const Vector<vk::Semaphore>& signals() const noexcept;
 
-        /**
-         * Pushes a signal
-         *
-         * @param  signal_ The signal.
-         */
         void pushSignal(const vk::Semaphore& signal_);
     };
 }

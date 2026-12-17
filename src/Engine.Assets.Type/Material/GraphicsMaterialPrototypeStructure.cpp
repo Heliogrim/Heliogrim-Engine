@@ -11,7 +11,6 @@ void access::Structure<GraphicsMaterialPrototype>::serialize(
 	cref<GraphicsMaterialPrototype> self_,
 	mref<StructScopedSlot> record_
 ) {
-
 	/**/
 
 	Structure<Asset>::serialize(self_, ::hg::move(record_));

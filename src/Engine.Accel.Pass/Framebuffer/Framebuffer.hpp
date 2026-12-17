@@ -38,49 +38,23 @@ namespace hg::engine::graphics {
 		[[nodiscard]] cref<Vector<smr<TextureLikeObject>>> attachments() const noexcept;
 
 	private:
-		/**
-		 * Extent
-		 */
 		math::uivec2 _extent;
 		u32 _layer;
 
 	public:
-		/**
-		 * Gets the extent
-		 *
-		 * @returns A cref&lt;math::uivec2&gt;
-		 */
 		[[nodiscard]] cref<math::uivec2> extent() const noexcept;
 
-		/**
-		 * Gets the width
-		 *
-		 * @returns An u32.
-		 */
 		[[nodiscard]] u32 width() const noexcept;
 
-		/**
-		 * Gets the height
-		 *
-		 * @returns An u32.
-		 */
 		[[nodiscard]] u32 height() const noexcept;
 
 		[[nodiscard]] u32 layer() const noexcept;
 
-		/**
-		 * Sets an extent
-		 *
-		 * @param  extent_ The extent.
-		 */
 		void setExtent(cref<math::uivec2> extent_) noexcept;
 
 		void setLayer(u32 layer_) noexcept;
 
 	private:
-		/**
-		 * Device
-		 */
 		sptr<Device> _device;
 
 	public:
@@ -92,9 +66,6 @@ namespace hg::engine::graphics {
 		[[nodiscard]] cref<sptr<Device>> device() const noexcept;
 
 	private:
-		/**
-		 * Render Pass
-		 */
 		smr<const accel::AccelerationPass> _renderPass;
 
 	public:
@@ -103,9 +74,6 @@ namespace hg::engine::graphics {
 		void setRenderPass(mref<smr<const accel::AccelerationPass>> renderPass_);
 
 	private:
-		/**
-		 * Vulkan API
-		 */
 		vk::Framebuffer _vkFramebuffer;
 
 	public:

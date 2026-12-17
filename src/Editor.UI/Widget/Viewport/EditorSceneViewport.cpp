@@ -1,6 +1,5 @@
 #include "EditorSceneViewport.hpp"
 
-
 using namespace hg::editor::ui;
 using namespace hg::engine::reflow;
 using namespace hg;
@@ -32,16 +31,11 @@ import Heliogrim;
 import Heliogrim.Actors;
 
 void experimental_add_actor(math::Transform baseTransform_) {
-
-	/* Generate actor */
-
 	auto session = GetSession();
 	auto universe = GetUniverse(session);
 
 	auto actor = CreateActor<StaticGeometryActor>();
 	auto* const component = &actor->get<"geometry">();
-
-	/* Configure components */
 
 	const auto meshQuery = Heliogrim::assets().find<StaticGeometryAssetHandle>(editor::assets::meshes::default_sphere_guid);
 	::hg::assertrt(meshQuery.flags & AssetDatabaseResultType::eSuccess);

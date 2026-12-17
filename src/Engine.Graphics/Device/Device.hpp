@@ -29,30 +29,14 @@ namespace hg::engine::graphics {
 
 		~Device();
 
-		/**
-		 * Setups this
-		 */
 		void setup();
 
-		/**
-		 * Destroys this
-		 */
 		void destroy();
 
-		/**
-		 * Gets the vk device
-		 *
-		 * @returns The vk::Device.
-		 */
 		[[nodiscard]] vk::Device vkDevice() const noexcept;
 
 		[[nodiscard]] cref<Application> application() const noexcept;
 
-		/**
-		 * Gets the vk physical device
-		 *
-		 * @returns The vk::PhysicalDevice.
-		 */
 		[[nodiscard]] vk::PhysicalDevice vkPhysicalDevice() const noexcept;
 
 		/**
@@ -70,45 +54,21 @@ namespace hg::engine::graphics {
 		[[nodiscard]] nmpt<memory::GlobalPooledAllocator> allocator() const noexcept;
 
 	private:
-		/**
-		 * Compute Queue
-		 */
 		ptr<CommandQueue> _computeQueue;
 
 	public:
-		/**
-		 * Calculates the queue
-		 *
-		 * @returns The calculated queue.
-		 */
 		ptr<CommandQueue> computeQueue() const noexcept;
 
 	private:
-		/**
-		 * Graphics Queue
-		 */
 		ptr<CommandQueue> _graphicsQueue;
 
 	public:
-		/**
-		 * Graphics queue
-		 *
-		 * @returns A ptr&lt;CommandQueue&gt;
-		 */
 		ptr<CommandQueue> graphicsQueue() const noexcept;
 
 	private:
-		/**
-		 * Transfer Queue
-		 */
 		ptr<CommandQueue> _transferQueue;
 
 	public:
-		/**
-		 * Transfer queue
-		 *
-		 * @returns A ptr&lt;CommandQueue&gt;
-		 */
 		ptr<CommandQueue> transferQueue() const noexcept;
 
 	public:
@@ -130,13 +90,6 @@ namespace hg::engine::graphics {
 		/* heap-held: Device.hpp only sees forward declarations of vk:: structs */
 		uptr<vk::PhysicalDeviceLimits> _limits;
 
-		/**
-		 * Gets queue family index
-		 *
-		 * @param  flag_ The flag.
-		 *
-		 * @returns The queue family index.
-		 */
 		uint32_t getQueueFamilyIdx(const vk::QueueFlagBits& flag_) const;
 	};
 }

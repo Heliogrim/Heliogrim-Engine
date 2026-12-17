@@ -148,9 +148,7 @@ namespace hg::engine::resource {
 
 			const auto loader = selectLoader(AssetType_::typeId, nullptr);
 
-			// Internal Cast
 			return static_cast<const ptr<type_base>>(
-				// External Loader Cast
 				static_cast<const ptr<loader_type>>(loader.get())
 			)->operator()(
 				// Use type base to dispatch correct operator() overload
@@ -171,9 +169,7 @@ namespace hg::engine::resource {
 			const auto loader = selectLoader(AssetType_::typeId, nullptr);
 			assert(loader != nullptr);
 
-			// Internal Cast
 			return static_cast<const ptr<type_base>>(
-				// External Loader Cast
 				static_cast<const ptr<loader_type>>(loader.get())
 			)->operator()(
 				// Use type base to dispatch correct operator() overload
@@ -198,9 +194,7 @@ namespace hg::engine::resource {
 			const auto loader = selectLoader(AssetType_::typeId, nullptr);
 			assert(loader != nullptr);
 
-			// Internal Cast
 			return static_cast<const ptr<type_base>>(
-				// External Loader Cast
 				static_cast<const ptr<loader_type>>(loader.get())
 			)->operator()(
 				// Use type base to dispatch correct operator() overload

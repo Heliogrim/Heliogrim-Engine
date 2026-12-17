@@ -20,9 +20,6 @@ int main_impl(const int argc_, char** argv_) {
 	HeliogrimStatic::useEngine<editor::EditorEngine>();
 	HeliogrimStatic::useSessionGetter<editor::EditorEngine>(&editor::EditorEngine::getPrimaryGameSession);
 
-	/**
-	 * Instantiate Engine
-	 */
 	Heliogrim::instantiate();
 	auto engine { Heliogrim::getEngine() };
 
@@ -53,9 +50,6 @@ int main_impl(const int argc_, char** argv_) {
 
 	engine->start();
 
-	/**
-	 * Set thread asleep
-	 */
 	sleepFlag.wait(true, std::memory_order::consume);
 
 	/**
@@ -66,9 +60,6 @@ int main_impl(const int argc_, char** argv_) {
 	engine->shutdown();
 	engine->exit();
 
-	/**
-	 * Destroy Engine
-	 */
 	Heliogrim::destroy();
 
 	return 0;

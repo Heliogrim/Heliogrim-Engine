@@ -15,7 +15,6 @@ namespace hg {
 	struct Flag {
 		static_assert(std::is_enum_v<Ty>, "Enumeration required.");
 
-		/** Type of the value */
 		using value_type = UTy;
 
 		constexpr Flag() noexcept = default;

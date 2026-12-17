@@ -564,8 +564,6 @@ void package_discover_assets(mref<Arci<storage::system::PackageStorage>> packSto
 	const auto packageName = ::hg::move(packagePath_);
 	auto maybeEnumArchives = storeSys->enumArchivesFromPackage(::hg::move(packStore_));
 
-	/* Check for stored archives */
-
 	if (not maybeEnumArchives.has_value()) {
 		auto diagnostic = storage::toDiagnostic(maybeEnumArchives.error(), diag::AssetPath { packageName, {} });
 		diagnostic.addNote(std::format("while loading package '{}'", packageName));

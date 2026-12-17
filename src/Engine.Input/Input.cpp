@@ -42,9 +42,6 @@ void Input::setup() {
 	_dragDropSender->setup();
 	#endif
 
-	/**
-	 * Scheduling Pipelines
-	 */
 	auto inputPipeline = make_uptr<schedule::InputPipeline>();
 	Scheduler::get()->getCompositePipeline()->addPipeline(std::move(inputPipeline));
 }

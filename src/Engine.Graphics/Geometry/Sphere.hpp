@@ -10,11 +10,6 @@ namespace hg::engine::graphics {
 
         ~Sphere() override;
 
-        /**
-         * Convert parametric Sphere to Mesh
-         *
-         * @returns A pointer to a Mesh.
-         */
         [[nodiscard]] ptr<Mesh> convert() const override;
     };
 }

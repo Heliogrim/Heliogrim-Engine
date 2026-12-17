@@ -277,7 +277,6 @@ namespace hg::engine::reflow::algorithm {
 
 			if (axis_ == ReflowAxis::eXAxis) {
 				layout.computeSize.x = layout.prefetchSize.x + crossAxisChange;
-
 			} else {
 				layout.computeSize.y = layout.prefetchSize.y + crossAxisChange;
 			}

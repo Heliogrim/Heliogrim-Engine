@@ -364,7 +364,6 @@ void Device::setup() {
 	 * Setup Queues
 	 */
 
-	// Graphic Queue
 	_graphicsQueue = new CommandQueue(shared_from_this(), 0, UINT32_T(qFamIndices.graphicsFamily));
 
 	if (qFamIndices.graphicsFamily == qFamIndices.computeFamily)
@@ -373,7 +372,6 @@ void Device::setup() {
 	if (qFamIndices.graphicsFamily == qFamIndices.transferFamily)
 		_transferQueue = _graphicsQueue;
 
-	// Compute Queue
 	if (!_computeQueue) {
 		_computeQueue = new CommandQueue(shared_from_this(), 0, UINT32_T(qFamIndices.computeFamily));
 	}
@@ -382,20 +380,15 @@ void Device::setup() {
 		_transferQueue = _computeQueue;
 	}
 
-	// Transfer Queue
 	if (!_transferQueue) {
 		_transferQueue = new CommandQueue(shared_from_this(), 0, UINT32_T(qFamIndices.transferFamily));
 	}
 
-	// Validate Queues
 	assert(_graphicsQueue);
 	assert(_computeQueue);
 	assert(_transferQueue);
 	IM_DEBUG_LOG("Created vk::Queue's successfully.");
 
-	/**
-	 * Setup
-	 */
 	_graphicsQueue->setup();
 
 	if (!_computeQueue->vkQueue()) {

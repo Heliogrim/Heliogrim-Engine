@@ -9,7 +9,6 @@ import Engine.Common;
 #endif
 
 namespace hg {
-	/** The event emitter */
 	class macro_novtable EventEmitter {
 	public:
 		/**
@@ -48,9 +47,6 @@ namespace hg {
 		>;
 
 	public:
-		/**
-		 * Type of the callback function to invoke
-		 */
 		using function_type = std::function<void(ref<EventType_>)>;
 
 	public:
@@ -270,11 +266,9 @@ namespace hg {
 		mtx_type _mtx;
 	};
 
-	/** Defines an alias representing the stateful event emitter */
 	template <IsStatefulEvent EventType_>
 	using StatefulEventEmitter = StatefulEventEmitterBase<EventType_, std::recursive_mutex>;
 
-	/** Defines an alias representing the stateless event emitter */
 	template <IsStatelessEvent EventType_>
 	using StatelessEventEmitter = StatelessEventEmitterBase<EventType_, std::recursive_mutex>;
 }

@@ -198,9 +198,6 @@ namespace hg::engine::graphics {
 		[[nodiscard]] const decltype(_mipTailStride) mipTailStride() const noexcept;
 
 	private:
-		/**
-		 * Vulkan Virtual Texture
-		 */
 		vk::Image _vkImage;
 
 	public:

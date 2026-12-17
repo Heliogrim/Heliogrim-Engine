@@ -6,36 +6,14 @@
 #include "Pipeline/Stage/StageIdentifier.hpp"
 
 namespace hg::engine::scheduler {
-	/**
-	 * Delays
-	 *
-	 * @param [in] task_ The task.
-	 * @param 	   ticks_ The ticks.
-	 */
 	void delay(_In_ mref<non_owning_rptr<const task::TaskDelegate>> task_, const hg::u32 ticks_);
 
-	/**
-	 * Delays
-	 *
-	 * @param [in] fnc_ The function.
-	 * @param 	   ticks_ The ticks.
-	 */
 	void delay(_In_ mref<task::Task::function_type> fnc_, const hg::u32 ticks_);
 
-	/**
-	 * Executes the given task
-	 *
-	 * @param [in] task_ The task.
-	 */
 	void exec(_In_ mref<non_owning_rptr<const task::TaskDelegate>> task_);
 
 	void exec(_In_ mref<non_owning_rptr<const task::TaskDelegate>> task_, fiber::CancellationToken token_);
 
-	/**
-	 * Executes the given function as task
-	 *
-	 * @param [in] fnc_ The function.
-	 */
 	void exec(_In_ mref<task::Task::function_type> fnc_);
 
 	void execOnStage(

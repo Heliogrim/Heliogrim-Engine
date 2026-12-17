@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include "__fwd.hpp"
 #include "TextureLikeObject.hpp"
 #include "../API/__vkFwd.hpp"
@@ -111,9 +110,6 @@ namespace hg::engine::graphics {
 		[[nodiscard]] TextureType type() const noexcept;
 
 	private:
-		/**
-		 * Vulkan Virtual Texture (-View)
-		 */
 		_::VkImageView _vkImageView;
 
 		/**
@@ -122,9 +118,6 @@ namespace hg::engine::graphics {
 		sptr<Device> _vkDevice;
 
 	public:
-		/**
-		 * Query the stored internal vkImageView
-		 */
 		[[nodiscard]] _::VkImageView vkImageView() const noexcept;
 
 		/**

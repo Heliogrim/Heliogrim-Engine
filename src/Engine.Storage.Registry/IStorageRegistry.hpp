@@ -34,9 +34,6 @@ namespace hg::engine::storage {
 
 		constexpr virtual ~IStorageRegistry() = default;
 
-		/**
-		 * Providers
-		 */
 	public:
 		virtual void addProvider(_In_ mref<uptr<system::IStorageProvider>> provider_) = 0;
 
@@ -44,9 +41,6 @@ namespace hg::engine::storage {
 			_In_ mref<std::function<bool(nmpt<system::IStorageProvider> provider_)>> selector_
 		) = 0;
 
-		/**
-		 * Repositories
-		 */
 	public:
 		virtual void addRepository(_In_ nmpt<system::IStorageRepository> repository_) = 0;
 

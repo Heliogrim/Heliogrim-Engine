@@ -16,55 +16,24 @@ namespace hg {
 		using this_type = TaskBase;
 
 	protected:
-		/**
-		 * Constructor
-		 *
-		 * @param type_ The type mask entry for this task
-		 */
 		TaskBase(cref<TaskType> type_) noexcept;
 
-		/**
-		 * Move Constructor
-		 *
-		 * @param other_ The instance to move.
-		 */
 		TaskBase(mref<TaskBase> other_) noexcept;
 
 		~TaskBase() noexcept;
 
 	protected:
-		/**
-		 * The tasks type identifier
-		 */
 		TaskType _type;
 
 	public:
-		/**
-		 * Get the tasks type
-		 *
-		 * @returns The TaskType of this task.
-		 */
 		[[nodiscard]] TaskType type() const noexcept;
 
 	protected:
-		/**
-		 * The lane of this task
-		 */
 		Lane _lane;
 
 	public:
-		/**
-		 * Get the tasks lane
-		 *
-		 * @returns The Lane of this task.
-		 */
 		[[nodiscard]] Lane lane() const noexcept;
 
-		/**
-		 * Get the tasks lane
-		 *
-		 * @returns A reference to the Lane of this task.
-		 */
 		[[nodiscard]] ref<Lane> lane() noexcept;
 	};
 
@@ -78,48 +47,20 @@ namespace hg {
 	public:
 		Task() noexcept;
 
-		/**
-		 * Constructor
-		 *
-		 * @param fnc_ The function to handle as task
-		 */
 		Task(_Inout_ mref<function_type> fnc_) noexcept;
 
-		/**
-		 * Copy Constructor
-		 *
-		 * @param other_ The task to copy from
-		 */
 		Task(cref<Task> other_) noexcept;
 
-		/**
-		 * Move Constructor
-		 *
-		 * @param other_ The task to move from
-		 */
 		Task(mref<Task> other_) noexcept;
 
 		~Task() noexcept;
 
 	private:
-		/**
-		 * The function handled as task
-		 */
 		function_type _fnc;
 
 	public:
-		/**
-		 * Get the handled function
-		 *
-		 * @returns A const reference to the handled function
-		 */
 		[[nodiscard]] cref<function_type> fnc() const noexcept;
 
-		/**
-		 * Get the handled function
-		 *
-		 * @returns A reference to the handled function
-		 */
 		[[nodiscard]] ref<function_type> fnc() noexcept;
 	};
 
@@ -133,48 +74,20 @@ namespace hg {
 	public:
 		RepetitiveTask() noexcept;
 
-		/**
-		 * Constructor
-		 *
-		 * @param fnc_ The function to handle as task
-		 */
 		RepetitiveTask(_Inout_ mref<function_type> fnc_) noexcept;
 
-		/**
-		 * Copy Constructor
-		 *
-		 * @param other_ The repetitive task to copy from
-		 */
 		RepetitiveTask(cref<RepetitiveTask> other_) noexcept;
 
-		/**
-		 * Move Constructor
-		 *
-		 * @param other_ The repetitive task to move from
-		 */
 		RepetitiveTask(mref<RepetitiveTask> other_) noexcept;
 
 		~RepetitiveTask() noexcept;
 
 	private:
-		/**
-		 * The function handled as task
-		 */
 		function_type _fnc;
 
 	public:
-		/**
-		 * Get the handled function
-		 *
-		 * @returns A const reference to the handled function
-		 */
 		[[nodiscard]] cref<function_type> fnc() const noexcept;
 
-		/**
-		 * Get the handled function
-		 *
-		 * @returns A reference to the handled function
-		 */
 		[[nodiscard]] ref<function_type> fnc() noexcept;
 	};
 
@@ -188,48 +101,20 @@ namespace hg {
 	public:
 		TickTask() noexcept;
 
-		/**
-		 * Constructor
-		 *
-		 * @param fnc_ The function to handle as task
-		 */
 		TickTask(_Inout_ mref<function_type> fnc_) noexcept;
 
-		/**
-		 * Copy Constructor
-		 *
-		 * @param other_ The tick task to copy from
-		 */
 		TickTask(cref<TickTask> other_) noexcept;
 
-		/**
-		 * Move Constructor
-		 *
-		 * @param other_ The tick task to move from
-		 */
 		TickTask(mref<TickTask> other_) noexcept;
 
 		~TickTask() noexcept;
 
 	private:
-		/**
-		 * The function handled as task
-		 */
 		function_type _fnc;
 
 	public:
-		/**
-		 * Get the handled function
-		 *
-		 * @returns A const reference to the handled function
-		 */
 		[[nodiscard]] cref<function_type> fnc() const noexcept;
 
-		/**
-		 * Get the handled function
-		 *
-		 * @returns A reference to the handled function
-		 */
 		[[nodiscard]] ref<function_type> fnc() noexcept;
 	};
 }

@@ -1485,47 +1485,29 @@ namespace hg::math {
 	using Vector16s32 = Vector<s32, 16u>;
 	using Vector16u32 = Vector<u32, 16u>;
 
-	/** Defines an alias representing the second dvec */
 	typedef vec2_t<double_t> dvec2;
-	/** Defines an alias representing the second fvec */
 	typedef vec2_t<float_t> fvec2;
-	/** Defines an alias representing the second ivec */
 	typedef vec2_t<s32> ivec2;
-	/** Defines an alias representing the second uivec */
 	typedef vec2_t<u32> uivec2;
 
-	/** Defines an alias representing the third dvec */
 	typedef vec3_t<double_t> dvec3;
-	/** Defines an alias representing the third fvec */
 	typedef vec3_t<float_t> fvec3;
-	/** Defines an alias representing the third ivec */
 	typedef vec3_t<s32> ivec3;
-	/** Defines an alias representing the third uivec */
 	typedef vec3_t<u32> uivec3;
 
-	/** Defines an alias representing the fourth dvec */
 	typedef vec4_t<double_t> dvec4;
-	/** Defines an alias representing the fourth fvec */
 	typedef vec4_t<float_t> fvec4;
-	/** Defines an alias representing the fourth ivec */
 	typedef vec4_t<s32> ivec4;
-	/** Defines an alias representing the fourth uivec */
 	typedef vec4_t<u32> uivec4;
 
 	#ifdef MATH_DEFAULT_SINGLE_PRECISION
-	/** The second vector */
 	using vec2 = fvec2;
-	/** The third vector */
 	using vec3 = fvec3;
-	/** The fourth vector */
 	using vec4 = fvec4;
 	#endif
 	#ifdef MATH_DEFAULT_DOUBLE_PRECISION
-	/** The second vector */
 	using vec2 = dvec2;
-	/** The third vector */
 	using vec3 = dvec3;
-	/** The fourth vector */
 	using vec4 = dvec4;
 	#endif
 

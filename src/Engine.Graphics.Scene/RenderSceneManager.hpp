@@ -30,9 +30,6 @@ namespace hg::engine::graphics::scene {
 		using this_type = RenderSceneManager;
 
 	private:
-		/**
-		 * Singleton Instance
-		 */
 		static uptr<RenderSceneManager> _instance;
 
 	public:

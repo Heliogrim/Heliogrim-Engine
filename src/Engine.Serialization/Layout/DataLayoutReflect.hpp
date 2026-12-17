@@ -68,7 +68,6 @@ namespace hg::engine::serialization {
 				this_type::_ipc = this_type::sipch<SubjectType_>;
 				this_type::_ipd = this_type::sipdh<SubjectType_>;
 			}
-
 		}
 	};
 }

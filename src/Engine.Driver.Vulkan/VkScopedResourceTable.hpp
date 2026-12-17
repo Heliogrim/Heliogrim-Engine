@@ -100,11 +100,7 @@ namespace hg::driver::vk {
 
 		[[nodiscard]] bool isEffectivelyDirty(cref<engine::accel::BindLayout> layout_) const noexcept;
 
-		/**
-		 * @details
-		 *
-		 * @returns true if the binding layout was exhaustively committed.
-		 */
+		/** @returns True if the binding layout was exhaustively committed. */
 		[[nodiscard]] bool commit(
 			_Out_ ref<Vector<_::VkDescriptorSet>> descriptorSets_
 		) noexcept;

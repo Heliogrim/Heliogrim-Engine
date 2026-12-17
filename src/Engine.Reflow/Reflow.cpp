@@ -45,9 +45,6 @@ void Reflow::setup() {
 	_theming = make_uptr<reflow::theming::Theming>();
 	_watcher = make_uptr<reflow::DataWatcher>();
 
-	/**
-	 * Scheduling Pipelines
-	 */
 	auto reflowPipeline = make_uptr<reflow::schedule::ReflowPipeline>();
 	Scheduler::get()->getCompositePipeline()->addPipeline(std::move(reflowPipeline));
 }

@@ -9,22 +9,13 @@ using namespace hg::engine::graphics;
 using namespace hg;
 
 void MipMapGenerator::generate(Texture& texture_, cref<sptr<Device>> device_, CommandQueue& queue_) {
-	/**
-	 * Get count of mip levels
-	 */
 	const u32 extent = MAX(texture_.width(), texture_.height());
 	texture_.mipLevels() = calcMipLevel(extent);
 
 	TextureBuffer dst {};
 
-	/**
-	 * Build Command Buffer
-	 */
 	CommandBuffer cmd = queue_.pool()->make();
 
-	/**
-	 * Acquire Pool and Begin Recording
-	 */
 	cmd.lck().lock();
 	cmd.begin();
 
@@ -81,16 +72,10 @@ void MipMapGenerator::generate(Texture& texture_, cref<sptr<Device>> device_, Co
 	 * Translate Image Memory Layout from Transfer Dst to Src Texture original layout
 	 */
 
-	/**
-	 * Release Pool and Execute Command Buffer
-	 */
 	cmd.lck().unlock();
 	queue_.submitWait({ cmd });
 	cmd.release();
 
-	/**
-	 * Replace Texture internal buffer
-	 */
 	texture_.buffer().destroy();
 	texture_.buffer() = dst;
 }

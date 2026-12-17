@@ -55,10 +55,6 @@ void LocalResourceCache::reset(const bool fully_) {
 }
 
 CacheResult LocalResourceCache::fetch(cref<std::ptrdiff_t> key_, _Out_ ref<ptr<ModelBatch>> dst_) {
-
-    /**
-     * Check if current cache has object already stored
-     */
     if (_shifting.front()->get(key_, dst_) == CacheResult::eHit) {
         return CacheResult::eHit;
     }
@@ -81,10 +77,6 @@ void LocalResourceCache::store(cref<std::ptrdiff_t> key_, mref<ptr<ModelBatch>> 
 }
 
 void LocalResourceCache::shift() {
-
-    /**
-     * Swap primary and secondary
-     */
     std::swap(_shifting.front(), _shifting.back());
 
     /**

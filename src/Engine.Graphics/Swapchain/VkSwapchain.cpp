@@ -172,9 +172,6 @@ bool VkSwapchain::acquireNext(ref<s64> idx_, ref<smr<Texture>> image_, ref<vk::S
 	 */
 	_images[ridx].presentWaits.clear();
 
-	/**
-	 * Resolve
-	 */
 	idx_ = ridx;
 	image_ = clone(_images[ridx].image);
 	signal_ = (_images[ridx].readySignal) ? _images[ridx].readySignal : VK_NULL_HANDLE;
@@ -227,23 +224,14 @@ bool VkSwapchain::consumeNext(
 		return false;
 	}
 
-	/**
-	 * Ensure signal
-	 */
 	if (not _images[pidx].readySignal) {
 		_images[pidx].readySignal = nextSignal();
 	}
 
-	/**
-	 * Resolve
-	 */
 	image_ = clone(_images[pidx].image);
 	signal_ = _images[pidx].readySignal;
 	waits_ = _images[pidx].presentWaits;
 
-	/**
-	 * Rebind
-	 */
 	// setup pushes at most capacity - 1 = 2 indices, so at most two circulate and the one just popped from _pQueue always fits
 	const bool rebound = _rQueue.try_push(u64 { pidx });
 	::hg::assertrt(rebound);

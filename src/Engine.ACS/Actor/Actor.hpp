@@ -34,9 +34,6 @@ namespace hg {
 	template <typename Type_>
 	struct ActorRef;
 
-	/**
-	 * Forward Declaration
-	 */
 	class ActorClass;
 	struct CachedActorPointer;
 	class HierarchyComponent;
@@ -80,14 +77,8 @@ namespace hg {
 		~Actor() noexcept override;
 
 	public:
-		/**
-		 * Move Assignment
-		 */
 		ref<Actor> operator=(mref<Actor>) noexcept = delete;
 
-		/**
-		 * Copy Assignment
-		 */
 		ref<Actor> operator=(cref<Actor>) = delete;
 
 	private:
@@ -179,7 +170,6 @@ namespace hg {
 		template <IsConstructibleComponent Component_, typename Arg0_, typename... Args_>
 			requires IsConstructibleComponent<Component_, Arg0_&&, Args_&&...>
 		Opt<ref<Component_>> addComponent(_In_ mref<AddComponentOptions> options_, Arg0_&& arg0_, Args_&&... args_) {
-
 			auto initializer = ActorInitializer { *engine::ActorModule::get()->getRegistry() };
 			auto* const created = initializer.createComponent<Component_>(
 				*this,
@@ -196,7 +186,6 @@ namespace hg {
 
 		template <IsConstructibleComponent Component_>
 		Opt<ref<Component_>> addComponent(_In_ mref<AddComponentOptions> options_) {
-
 			auto initializer = ActorInitializer { *engine::ActorModule::get()->getRegistry() };
 			auto* const created = initializer.createComponent<Component_>(*this, ::hg::move(options_));
 			if (created == nullptr) {

@@ -20,7 +20,6 @@ namespace hg::engine::graphics {
         constexpr BufferObject(mref<this_type> other_) noexcept :
             _generation(other_._generation) {}
 
-        /** Takes the generation of `other_`. */
         constexpr ref<this_type> operator=(mref<this_type> other_) noexcept {
             _generation = other_._generation;
             return *this;

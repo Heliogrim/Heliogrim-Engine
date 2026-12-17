@@ -121,9 +121,6 @@ GlobalCacheCtrl::stream_result_type<> GlobalCacheCtrl::markAsUsed(
 		resEntry = std::move(entry);
 	}
 
-	/**
-	 * Check for existing derived subresource
-	 */
 	auto& ctrls { const_cast<SubMapType&>(resEntry->second) };
 	const auto existing { ctrls.find(subresource_) };
 
@@ -189,23 +186,14 @@ void GlobalCacheCtrl::unmark(mref<smr<TextureResource>> resource_, cref<AssocKey
 	using SubjectType = CacheCtrlSubject<CacheTextureSubject>;
 	using SubMapType = DenseMap<AssocKey<CacheTextureSubject>, ptr<SubjectType>>;
 
-	/**
-	 * Check whether resource is present within controls
-	 */
 	auto resEntry { _textures.find(resource_.get()) };
 	if (resEntry == _textures.end()) {
 		return;
 	}
 
-	/**
-	 * Check for existing derived subresource
-	 */
 	auto& ctrls { const_cast<SubMapType&>(resEntry->second) };
 	const auto existing { ctrls.find(subresource_) };
 
-	/**
-	 * Early exit if ctrl object is not present
-	 */
 	if (existing == ctrls.end()) {
 		return;
 	}

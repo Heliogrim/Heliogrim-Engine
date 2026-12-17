@@ -214,10 +214,7 @@ MaterialPrototypeTransformer::response_type::type MaterialPrototypeTransformer::
 		Vector<accel::StageInput> imports {};
 		resolved->enumerateImportSymbols(imports);
 
-		/* Iterate Parameters */
-
 		for (const auto& param : params) {
-
 			auto composed = string { "mat-static-" + std::to_string(param.getId().data) };
 			auto maySymId = accel::lang::SymbolId::from(std::move(composed));
 
@@ -230,10 +227,7 @@ MaterialPrototypeTransformer::response_type::type MaterialPrototypeTransformer::
 
 		}
 
-		/* Iterate contextuals */
-
 		for (const auto& import : imports) {
-
 			constexpr auto viewId = accel::lang::SymbolId::from("view"sv);
 			if (import.symbol->symbolId == viewId) {
 				usagePattern->ctx.pairs.emplace_back(render::makeSceneViewDescription(), import.symbol->symbolId);
@@ -243,10 +237,6 @@ MaterialPrototypeTransformer::response_type::type MaterialPrototypeTransformer::
 
 		effects.emplace_back(std::move(resolved), std::move(usagePattern));
 	}
-
-	/**
-	 * Cleanup and Return
-	 */
 
 	using derived_type = ::hg::engine::resource::UniqueResource<MaterialPrototypeResource::value_type>;
 	auto dst = make_smr<derived_type>(
@@ -270,10 +260,6 @@ smr<engine::graphics::TextureResource> resolveTexture(
 	nmpt<const engine::assets::IAssetRegistry> registry_,
 	const non_owning_rptr<const engine::resource::LoaderManager> loader_
 ) {
-
-	/**
-	 * Resolve texture asset from database
-	 */
 	const auto asset = registry_->findAssetByGuid(guid_);
 	::hg::assertrt(asset != None);
 
@@ -307,10 +293,6 @@ smr<MaterialPrototypeResource> resolvePrototype(
 	nmpt<const engine::assets::IAssetRegistry> registry_,
 	const non_owning_rptr<const engine::resource::LoaderManager> loader_
 ) {
-
-	/**
-	 * Resolve material prototype asset from database
-	 */
 	const auto asset = registry_->findAssetByGuid(guid_);
 	::hg::assertrt(asset != None);
 
@@ -333,10 +315,6 @@ smr<const engine::accel::AccelerationEffect> resolveEffect(
 	nmpt<const engine::assets::IAssetRegistry> registry_,
 	const non_owning_rptr<const engine::resource::LoaderManager> loader_
 ) {
-
-	/**
-	 * Resolve effect asset from database
-	 */
 	const auto asset = registry_->findAssetByGuid(guid_);
 	::hg::assertrt(asset != None);
 

@@ -7,9 +7,6 @@ import Engine.Common;
 #endif
 
 namespace hg {
-	/**
-	 * Forward Declaration
-	 */
 	class Actor;
 
 	struct CachedActorPointer {

@@ -121,9 +121,6 @@ namespace hg::engine {
 		 */
 		[[nodiscard]] virtual u64 queued(const scheduler::Lane lane_) const = 0;
 
-		/**
-		 * Waits this 
-		 */
 		virtual void wait() const = 0;
 	};
 }

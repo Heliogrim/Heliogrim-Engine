@@ -62,7 +62,6 @@ void Application::setup(const bool headless_, const ptr<const void> instanceNext
 
 	free(props);
 
-	// Extensions
 	auto extensions = getExtensions();
 
 	// Chained validation features are only legal with the instance extension; skip it where the layer is missing
@@ -109,7 +108,6 @@ void Application::setup(const bool headless_, const ptr<const void> instanceNext
 	#endif
 	_debugUtils = hasName(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
 
-	// Application
 	vk::ApplicationInfo appInfo {
 		"Project Game - Vulkan C++",
 		0,
@@ -118,7 +116,6 @@ void Application::setup(const bool headless_, const ptr<const void> instanceNext
 		VK_API_VERSION_1_3
 	};
 
-	// Instance
 	vk::InstanceCreateInfo instInfo {
 		vk::InstanceCreateFlags(),
 		&appInfo,

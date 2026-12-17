@@ -46,12 +46,7 @@ namespace hg {
 
 	protected:
 		constexpr void tidy() {
-
-			/* Destroy inline allocated objects */
-
 			destroy_range(inline_begin(), _inlineEnd, _alloc);
-
-			/* Destroy external allocated objects */
 
 			destroy_range(external_begin(), _externalLast, _alloc);
 			_traits.deallocate(_alloc, _externalStorage, std::distance(external_begin(), _externalEnd));

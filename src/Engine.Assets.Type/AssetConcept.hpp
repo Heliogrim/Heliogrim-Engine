@@ -7,9 +7,6 @@ import Engine.Common;
 #endif
 
 namespace hg::engine::assets {
-	/**
-	 * The Concept for assets
-	 */
 	template <class Ty>
 	concept IsAsset = requires(const Ty obj) {
 		{ obj.getAssetGuid() } -> std::same_as<AssetGuid>;

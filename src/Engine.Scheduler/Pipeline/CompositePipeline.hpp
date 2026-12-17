@@ -39,9 +39,6 @@ namespace hg::engine::scheduler {
 		void destroy();
 
 	private:
-		/**
-		 * Schedule
-		 */
 		non_owning_rptr<class Schedule> _schedule;
 		std::atomic_flag _stopping;
 		Signal _stopped;

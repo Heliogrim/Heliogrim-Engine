@@ -89,10 +89,6 @@ EditorExrTextureTransformer::loader_traits::response::type EditorExrTextureTrans
 	const auto* const asset = static_cast<ptr<const engine::assets::TextureAsset>>(request_);
 	auto src = next_(asset, next_type::next_request_type::options {});
 
-	/**
-	 * Prepare target texture
-	 */
-
 	auto view = _pool->allocateSparseTexture(
 		engine::graphics::pool::SparseTextureAllocation {
 			.layers = 1uL,
@@ -102,10 +98,6 @@ EditorExrTextureTransformer::loader_traits::response::type EditorExrTextureTrans
 			.type = asset->getTextureType()
 		}
 	);
-
-	/**
-	 * Read meta data and acquire buffers
-	 */
 
 	const auto ioResult = src.first.query(
 		::hg::move(src.second),
@@ -203,10 +195,6 @@ EditorExrTextureTransformer::loader_traits::response::type EditorExrTextureTrans
 
 	const auto device = _pool->device();
 	engine::graphics::Buffer stageBuffer = createStageBuffer(device, mapTextureFormat(*header), width, height);
-
-	/**
-	 * Store image data to buffer
-	 */
 
 	stageBuffer.mapAligned();
 	stageBuffer.write<_::byte>(decoded.get(), width * height * desiredChannels);
@@ -308,17 +296,12 @@ EditorExrTextureTransformer::loader_traits::response::type EditorExrTextureTrans
 		&after
 	);
 
-	/* Enqueue */
-
 	cmd.end();
 	cmd.submitWait();
 	cmd.release();
 
 	pool->lck().unlock();
 
-	/**
-	 * Cleanup
-	 */
 	stageBuffer.destroy();
 
 	/**/

@@ -271,7 +271,6 @@ bool Schedule::pop(const time_point now_, ref<non_owning_rptr<const task::TaskDe
 
 	/**/
 
-	// Frame
 	if (_workSets[frameIdx]->pop(task_)) {
 		// running before depth, so a push never reads a Frame sum below the real demand
 		_frameRunning.fetch_add(1uL, std::memory_order::relaxed);

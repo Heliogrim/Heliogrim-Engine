@@ -36,9 +36,6 @@ void Framebuffer::destroy() {
 	_device->vkDevice().destroyFramebuffer(_vkFramebuffer);
 	_vkFramebuffer = nullptr;
 
-	/**
-	 * Cleanup Attachments
-	 */
 	_attachments.clear();
 	_attachments.shrink_to_fit();
 }
@@ -51,9 +48,6 @@ void Framebuffer::setup() {
 	assert(not _renderPass.empty());
 	const auto* const renderPass = Cast<accel::VkGraphicsPass>(_renderPass.get());
 
-	/**
-	 * Prepare
-	 */
 	Vector<vk::ImageView> attachments {};
 
 	for (const auto& entry : _attachments) {
@@ -91,9 +85,6 @@ void Framebuffer::setup() {
 		_layer
 	};
 
-	/**
-	 * Create
-	 */
 	_vkFramebuffer = _device->vkDevice().createFramebuffer(info);
 }
 

@@ -7,9 +7,6 @@ import Engine.Common;
 namespace hg {
 	class TextureBuffer {
 	private:
-		/**
-		 * Internal
-		 */
 		SharedPtr<void> _internal;
 
 	public:

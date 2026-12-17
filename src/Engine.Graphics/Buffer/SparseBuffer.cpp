@@ -78,9 +78,6 @@ void SparseBuffer::tidy() {
 		_bufferSize = 0uLL;
 	}
 
-	/**
-	 * Cleanup Pages
-	 */
 	for (auto& entry : _pages) {
 		/* Memory Pages are getting freed by follow-up memory destructor */
 		::hg::discard = entry->release();
@@ -89,9 +86,6 @@ void SparseBuffer::tidy() {
 
 	_pages.clear();
 
-	/**
-	 * Cleanup Memory
-	 */
 	_memory.reset();
 }
 

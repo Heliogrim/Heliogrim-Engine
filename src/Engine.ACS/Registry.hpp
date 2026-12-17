@@ -22,9 +22,6 @@ import Engine.Reflect;
 #endif
 
 namespace hg {
-	/**
-	 * Forward Declaration
-	 */
 	class Actor;
 	class ActorClass;
 	class ActorInitializer;
@@ -91,7 +88,6 @@ namespace hg::engine::acs {
 
 			auto ptr = &pool_type::getOrCreate();
 
-			// Temporary
 			constexpr auto typeId = refl::TypeId<ComponentType_>();
 			auto mapped = _pools[typeId];
 

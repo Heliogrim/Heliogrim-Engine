@@ -39,9 +39,7 @@ GraphicsPipelineRComRef ForwardRenderCommandBuffer::createGraphicsPipelineImmedi
 
 	GraphicsPipelineRComRef rtr {};
 	if (pipeline.empty()) {
-
 	} else {
-
 	}
 
 	return rtr;

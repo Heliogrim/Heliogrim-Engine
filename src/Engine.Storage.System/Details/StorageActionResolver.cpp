@@ -40,7 +40,6 @@ Opt<cref<std::pair<StageTypeInfo, UniquePtr<StageResolutionFactory<ComposeStageT
 	cref<StageTypeInfo> actionTypeInfo_,
 	cref<StageTypeInfo> providingTypeInfo_
 ) const noexcept {
-
 	// Warning: `actionTypeInfo_.input` is tainted by the previously failing resolver cycle
 	// Warning: `providingTypeInfo_.resource` is tainted by the previously failing resolver cycle
 

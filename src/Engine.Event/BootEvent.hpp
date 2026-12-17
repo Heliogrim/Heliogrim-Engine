@@ -33,7 +33,6 @@ namespace hg {
 		BootEvent& operator=(BootEvent&& other_) noexcept = default;
 
 	private:
-		/** The session */
 		ptr<void> _session;
 
 	public:

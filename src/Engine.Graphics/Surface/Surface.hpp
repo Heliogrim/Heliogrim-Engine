@@ -28,31 +28,14 @@ namespace hg::engine::graphics {
 
 		Surface() noexcept;
 
-		/**
-		 * Constructor
-		 *
-		 * @param  window_ The platform used.
-		 * @param  application_ The application.
-		 */
 		Surface(mref<uptr<platform::NativeWindow>> window_, _In_ ref<Application> application_);
 
 		~Surface();
 
-		/**
-		 * Setups this
-		 */
 		void setup();
 
-		/**
-		 * Destroys this
-		 */
 		void destroy();
 
-		/**
-		 * Gets image format
-		 *
-		 * @returns The image format.
-		 */
 		[[nodiscard]] TextureFormat getImageFormat(const Device& device_) const;
 
 		[[nodiscard]] nmpt<Application> getApplication() const noexcept;
@@ -61,11 +44,6 @@ namespace hg::engine::graphics {
 
 		[[nodiscard]] vk::SurfaceKHR getVkSurfaceKhr() const noexcept;
 
-		/**
-		 * Cast that converts the given  to a SurfaceKHR
-		 *
-		 * @returns The result of the operation.
-		 */
 		operator vk::SurfaceKHR() const;
 
 	private:
@@ -74,11 +52,6 @@ namespace hg::engine::graphics {
 
 		VkSurfaceKHR _surface = nullptr;
 
-		/**
-		 * Creates API surface
-		 *
-		 * @returns The new API surface.
-		 */
 		vk::SurfaceKHR createApiSurface();
 
 	private:

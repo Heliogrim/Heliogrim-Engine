@@ -46,7 +46,6 @@ void ReflowFlowStage::staticDispatch(cref<StaticStageDispatcher> dispatcher_) {
 
 				const auto& wnds = manager->_windows;
 				for (const auto& boundWnd : wnds) {
-
 					const math::vec2 clientSize = boundWnd->window->getClientSize();
 
 					ReflowState state {};

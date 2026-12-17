@@ -63,7 +63,6 @@ namespace PackageModule {
 			header.compDataOffset = 0uLL;
 			header.compDataSize = 0uLL;
 
-			// Write Package data
 			EXPECT_TRUE(engine::storage::package::writeLinker(header, package.getLinker(), blob));
 			EXPECT_TRUE(engine::storage::package::writeHeader(header, blob));
 			EXPECT_TRUE(engine::storage::package::writeFooter(header, footer, blob));
@@ -75,7 +74,6 @@ namespace PackageModule {
 			ASSERT_GE(memory.size_bytes(), sizeof(PackageHeader));
 			const auto* const storedHeader = reinterpret_cast<const ptr<const PackageHeader>>(memory.data());
 
-			// Check Magic Bytes
 			{
 				for (auto i = 0; i < PackageMagicBytes.size(); ++i) {
 					EXPECT_EQ(storedHeader->magicBytes[i], PackageMagicBytes[i]);
@@ -85,7 +83,6 @@ namespace PackageModule {
 				EXPECT_EQ(storedHeader->endianness, PackageEndianness::eLittleEndian);
 			}
 
-			// Check Package Version
 			{
 				if (std::endian::native != std::endian::little) {
 					auto tmp = std::byteswap(version);
@@ -95,24 +92,20 @@ namespace PackageModule {
 				}
 			}
 
-			// Check Package Guid
 			{
 				auto storedGuid = PackageGuid::networkToHost(storedHeader->guid);
 				EXPECT_EQ(storedGuid, guid);
 			}
 
-			// Check Package Compression
 			{
 				EXPECT_EQ(storedHeader->compression, PackageCompression::eNone);
 			}
 
-			// Check Package/Inflate Size
 			{
 				EXPECT_EQ(storedHeader->packageSize, 0);
 				EXPECT_EQ(storedHeader->inflatedSize, 0);
 			}
 
-			// Check Index, Meta and Compression Segment
 			{
 				if (std::endian::native != std::endian::little) {
 
@@ -198,7 +191,6 @@ namespace PackageModule {
 			auto package = ::hg::move(opened).value();
 			const auto& header = package.getHeader();
 
-			// Check Magic Bytes
 			{
 				for (decltype(PackageMagicBytes)::size_type i = 0; i < PackageMagicBytes.size(); ++i) {
 					EXPECT_EQ(_::byte { header.magicBytes[i] }, PackageMagicBytes[i]);
@@ -208,7 +200,6 @@ namespace PackageModule {
 				EXPECT_EQ(header.endianness, PackageEndianness::eBigEndian);
 			}
 
-			// Check Package Version
 			{
 				if (std::endian::native != std::endian::little) {
 					auto tmp = std::byteswap(version);
@@ -218,24 +209,20 @@ namespace PackageModule {
 				}
 			}
 
-			// Check Package Guid
 			{
 				auto cmpGuid = PackageGuid::networkToHost(header.guid);
 				EXPECT_EQ(cmpGuid, guid);
 			}
 
-			// Check Package Compression
 			{
 				EXPECT_EQ(header.compression, PackageCompression::eNone);
 			}
 
-			// Check Package/Inflate Size
 			{
 				EXPECT_EQ(header.packageSize, 0);
 				EXPECT_EQ(header.inflatedSize, 0);
 			}
 
-			// Check Index, Meta and Compression Segment
 			{
 				if (std::endian::native != std::endian::little) {
 

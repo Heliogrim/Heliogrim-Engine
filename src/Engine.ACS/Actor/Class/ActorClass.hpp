@@ -12,9 +12,6 @@ import Engine.Reflect;
 #endif
 
 namespace hg {
-	/**
-	 * Forward Declaration
-	 */
 	class Actor;
 	class HierarchyComponent;
 

@@ -1,5 +1,4 @@
 /* Note: Why-so-ever, this is order dependent... */
-/* Note: Why-so-ever, this is order dependent... */
 
 #include "DefaultAssetInit.hpp"
 

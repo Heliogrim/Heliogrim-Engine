@@ -221,7 +221,6 @@ namespace hg::engine::reflow {
 		}
 
 		void refreshTreeViewData() {
-
 			_linearizedData.clear();
 			_linearizedView.clear();
 			decltype(_mapping) nextMapping {};

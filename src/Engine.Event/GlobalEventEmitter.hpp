@@ -71,7 +71,6 @@ namespace hg {
 		}
 
 	private:
-		/** The emitter */
 		DenseMap<event_type_id, ptr<EventEmitter>> _emitter;
 
 	public:

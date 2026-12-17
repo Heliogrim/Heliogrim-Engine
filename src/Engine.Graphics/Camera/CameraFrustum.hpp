@@ -16,21 +16,8 @@ namespace hg::engine::graphics {
             eFront = 0x5
         };
 
-        /**
-         * Updates the given src_
-         *
-         * @param  src_ Source for the.
-         */
         void update(math::mat4 src_);
 
-        /**
-         * Check spherical
-         *
-         * @param  origin_ The origin.
-         * @param  radius_ The radius.
-         *
-         * @returns True if it succeeds, false if it fails.
-         */
         [[nodiscard]] bool checkSpherical(const math::vec3& origin_, const float radius_) const noexcept;
 
     private:

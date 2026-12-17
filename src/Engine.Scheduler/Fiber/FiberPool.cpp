@@ -42,17 +42,11 @@ FiberPool::pool_container_type::size_type FiberPool::capacity() const noexcept {
 }
 
 ptr<Fiber> FiberPool::acquire() {
-	/**
-	 * Try reuse existing fibers
-	 */
 	ptr<Fiber> fiber { nullptr };
 	if ((fiber = acquireReuse()) != nullptr) {
 		return fiber;
 	}
 
-	/**
-	 * If reuse failed, acquire new fiber
-	 */
 	if ((fiber = acquireNew()) != nullptr) {
 		return fiber;
 	}
@@ -61,9 +55,6 @@ ptr<Fiber> FiberPool::acquire() {
 }
 
 void FiberPool::release(mref<ptr<Fiber>> fiber_) {
-	/**
-	 * Try to store fiber for reuse
-	 */
 	if (restore(fiber_)) {
 		return;
 	}
@@ -76,9 +67,6 @@ void FiberPool::release(mref<ptr<Fiber>> fiber_) {
 }
 
 void FiberPool::release(ref<ptr<Fiber>> fiber_) {
-	/**
-	 * Try to store fiber for reuse
-	 */
 	if (restore(fiber_)) {
 		return;
 	}

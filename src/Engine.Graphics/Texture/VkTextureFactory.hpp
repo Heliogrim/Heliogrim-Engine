@@ -5,13 +5,6 @@ namespace hg::engine::graphics {
     class VkTextureFactory final :
         public TextureFactory {
     public:
-        /**
-         * Gets the make
-         *
-         * @param  device_ The device.
-         *
-         * @returns A ptr&lt;TextureFactory&gt;
-         */
         static ptr<TextureFactory> make(cref<sptr<Device>> device_);
 
     private:
@@ -20,25 +13,10 @@ namespace hg::engine::graphics {
         ~VkTextureFactory() noexcept override;
 
     public:
-        /**
-         * Builds the given payload
-         *
-         * @param  payload_ The payload.
-         *
-         * @returns A Texture.
-         */
         [[nodiscard]] Texture build(
             const TextureBuildPayload& payload_
         ) const override;
 
-        /**
-         * Builds internal Texture View
-         *
-         * @param [in,out] texture_ The texture.
-         * @param options_ The options to take into account ( default will use auto-deduction from texture )
-         *
-         * @returns A reference to a Texture.
-         */
         Texture& buildView(
             Texture& texture_,
             TextureViewBuildOptions options_ = {}
@@ -59,13 +37,6 @@ namespace hg::engine::graphics {
             TextureViewBuildOptions options_
         ) const override;
 
-        /**
-         * Builds a virtual
-         *
-         * @param  payload_ The payload.
-         *
-         * @returns A Texture.
-         */
         [[nodiscard]] ptr<SparseTexture> buildVirtual(
             const SparseTextureBuildPayload& payload_
         ) const override;

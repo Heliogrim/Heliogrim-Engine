@@ -37,9 +37,6 @@ namespace hg {
 		[[nodiscard]] bool valid() const noexcept;
 
 	private:
-		/**
-		 * Internal
-		 */
 		SharedPtr<::hg::engine::core::Session> _internal;
 
 	public:

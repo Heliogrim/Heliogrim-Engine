@@ -27,20 +27,9 @@ namespace hg::engine::resource {
 	public:
 		constexpr TypedManageGuard() noexcept = default;
 
-		/**
-		 * Constructor
-		 *
-		 * @param resource_ The resource to guard.
-		 */
 		[[nodiscard]] TypedManageGuard(const ptr<typed_resource_type> resource_) :
 			ManageGuard(resource_, ResourceUsageFlag::eNone) {}
 
-		/**
-		 * Constructor
-		 *
-		 * @param resource_ The resource to guard.
-		 * @param flags_ The guarding flags to apply while acquiring.
-		 */
 		TypedManageGuard(const ptr<typed_resource_type> resource_, const ResourceUsageFlags flags_) :
 			ManageGuard(resource_, flags_) {}
 
@@ -61,12 +50,6 @@ namespace hg::engine::resource {
 		) :
 			ManageGuard(resource_, flags_, ::hg::concurrent::adopt_lock) {}
 
-		/**
-		 * Constructor
-		 *
-		 * @param resource_ The resource to guard.
-		 * @param flags_ The guarding flags to apply while acquiring.
-		 */
 		TypedManageGuard(
 			const ptr<typed_resource_type> resource_,
 			const ResourceUsageFlags flags_,

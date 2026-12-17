@@ -7,5 +7,4 @@ import std23.function_ref;
 namespace hg {
 	template <typename Fn_, typename... Args_>
 	using FnRef = std23::function_ref<Fn_, Args_...>;
-
 }

@@ -9,9 +9,6 @@ import Engine.Common;
 #endif
 
 namespace hg {
-	/**
-	 * Forward Declaration
-	 */
 	class HierarchyComponent;
 
 	/**

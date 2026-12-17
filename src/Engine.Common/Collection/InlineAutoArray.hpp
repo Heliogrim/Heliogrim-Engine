@@ -300,13 +300,8 @@ namespace hg {
 
 	protected:
 		constexpr void tidy() {
-
-			/* Destroy inline allocated objects */
-
 			destroy_range(inline_begin(), _inlineEnd, _alloc);
 			_inlineEnd = inline_begin();
-
-			/* Destroy external allocated objects */
 
 			destroy_range(external_begin(), _externalEnd, _alloc);
 			_traits.deallocate(

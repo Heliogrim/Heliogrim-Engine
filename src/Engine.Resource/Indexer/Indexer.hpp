@@ -21,9 +21,6 @@ namespace hg::engine::res {
 		~Indexer() noexcept;
 
 	public:
-		/**
-		 * Tidies this
-		 */
 		void tidy();
 
 	private:
