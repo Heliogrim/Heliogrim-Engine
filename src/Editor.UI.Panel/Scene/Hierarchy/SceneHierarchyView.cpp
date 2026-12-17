@@ -249,6 +249,7 @@ static void generateActorActions(ref<MenuBuilder> builder_, nmpt<Actor> actor_) 
 
 	auto deleteItem = builder_.addItem("RemoveActor"sv);
 	deleteItem.setTitle("Remove");
+	deleteItem.setDestructive(true);
 	deleteItem.setAction(
 		[actor_]() {
 			const auto& sceneInstance = editor::EditorUI::getEditorUI()->getEditorModel().scene.instance.peek();
@@ -301,6 +302,7 @@ static void generateComponentActions(ref<MenuBuilder> builder_, nmpt<HierarchyCo
 
 	auto deleteItem = builder_.addItem("RemoveComponent"sv);
 	deleteItem.setTitle("Remove"sv);
+	deleteItem.setDestructive(true);
 }
 
 UniquePtr<SceneHierarchyView> editor::ui::makeSceneHierarchyView(ref<SceneHierarchyController> controller_) {
