@@ -59,8 +59,6 @@ void StaticGeometryModel::create(const ptr<render::RenderSceneSystem> system_) {
 	auto result = srp->staticInstancePool.acquire();
 	_sceneInstanceIndex = result.instanceIndex;
 
-	auto aabbStore = srp->staticAabbPool.acquire(_sceneInstanceIndex);
-
 	/**/
 
 	const auto transform = _owner->getUniverseMatrix();
@@ -127,7 +125,6 @@ void StaticGeometryModel::destroy(const ptr<render::RenderSceneSystem> system_) 
 
 	const auto srp = system_->getSceneResourcePool();
 
-	srp->staticAabbPool.release(_sceneInstanceIndex);
 	srp->staticInstancePool.release(_sceneInstanceIndex);
 }
 

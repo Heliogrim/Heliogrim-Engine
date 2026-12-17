@@ -9,7 +9,6 @@ SceneResourcePool::SceneResourcePool(cref<sptr<Device>> device_) :
 	_device(device_),
 	_system(nullptr),
 	staticInstancePool(device_),
-	staticAabbPool(_device),
 	lightSourcePool(_device) {}
 
 SceneResourcePool::~SceneResourcePool() = default;
@@ -19,7 +18,6 @@ void SceneResourcePool::setup() {
 	const auto textureFactory = TextureFactory::get();
 
 	staticInstancePool.setup(128uL);
-	staticAabbPool.setup(128uL);
 
 	lightSourcePool.setup(32uL);
 }
@@ -27,7 +25,6 @@ void SceneResourcePool::setup() {
 void SceneResourcePool::destroy() {
 	lightSourcePool.destroy();
 
-	staticAabbPool.destroy();
 	staticInstancePool.destroy();
 }
 

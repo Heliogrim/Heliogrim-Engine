@@ -1,7 +1,6 @@
 #pragma once
 
 #include "SparseInstancePooled.hpp"
-#include "../Aabb.hpp"
 #include "../Device/Device.hpp"
 #include "../Light/Light.hpp"
 
@@ -44,7 +43,6 @@ namespace hg::engine::graphics {
 	private:
 	public:
 		SparseInstancePooled<math::mat4> staticInstancePool;
-		SparseInstancePooled<Aabb3d> staticAabbPool;
 
 	private:
 	public:
