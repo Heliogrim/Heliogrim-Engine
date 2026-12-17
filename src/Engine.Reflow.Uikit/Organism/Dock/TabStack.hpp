@@ -2,7 +2,6 @@
 
 #include <Engine.Reflow.Uikit/Atom/Layout/HorizontalLayout.hpp>
 #include <Engine.Reflow.Uikit/Atom/Layout/VerticalLayout.hpp>
-#include <Engine.Reflow.Uikit/Desc/Surface.hpp>
 #include <Engine.Reflow.Uikit/Exp/Button.hpp>
 
 #include "DockTree.hpp"
@@ -55,7 +54,6 @@ namespace hg::engine::reflow::uikit {
 			sptr<Button> header;
 			sptr<Button> close;
 			sptr<Button> collapse;
-			sptr<Surface> background;
 		};
 
 		ref<EventRouter> _router;

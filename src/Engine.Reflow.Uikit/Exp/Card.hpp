@@ -9,8 +9,7 @@ import Engine.Reflow;
 
 namespace hg::engine::reflow::uikit {
 	class Card :
-		public uikit::Stack,
-		public theming::ThemeProvisioner {
+		public uikit::Stack {
 	public:
 		using this_type = Card;
 
@@ -22,10 +21,6 @@ namespace hg::engine::reflow::uikit {
 	public:
 		[[nodiscard]] string getTag() const noexcept override;
 
-	public:
-		[[nodiscard]] Opt<ref<const ThemeProvisioner>> findParentProvisioner() const noexcept override;
-
-		Opt<ref<const theming::ThemeProvisioner>> cachedUpdateNearestProvisioner(bool localInvalidate_) noexcept override;
 	};
 
 	/**/

@@ -105,8 +105,7 @@ void TabStack::addTab(ref<const PanelId> id_, const StringView title_, sptr<Widg
 	scope->setContent(content_);
 
 	auto header = make_sptr<TabHeader>();
-	auto background = makeStateSurface(UikitComponentNames::tab);
-	header->addChild(background);
+	header->addChild(makeStateSurface(UikitComponentNames::tab));
 
 	// Weak: a router-captured header may outlive the stack.
 	const auto self = wptr<TabStack> { std::static_pointer_cast<TabStack>(shared_from_this()) };
@@ -148,7 +147,7 @@ void TabStack::addTab(ref<const PanelId> id_, const StringView title_, sptr<Widg
 	header->addChild(row);
 
 	const auto index = std::min<size_t>(at_.value_or(static_cast<u32>(_tabs.size())), _tabs.size());
-	_tabs.insert(_tabs.begin() + static_cast<std::ptrdiff_t>(index), Tab { id_, ::hg::move(scope), header, close, collapse, background });
+	_tabs.insert(_tabs.begin() + static_cast<std::ptrdiff_t>(index), Tab { id_, ::hg::move(scope), header, close, collapse });
 	rebuildHeaders();
 
 	if (not _active.has_value()) {
