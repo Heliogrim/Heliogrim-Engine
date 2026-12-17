@@ -97,6 +97,10 @@ void RenderSceneSystem::remove(const ptr<const MetaClass> meta_, std::span<const
 		auto* const storage = _storage.storageMap.at(mapping.second).get();
 		storage->forEachMut(
 			[this, &batch_](ref<RenderSceneSystemModel> model_) {
+				if (model_.markedAsDeleted()) {
+					return;
+				}
+
 				if (std::ranges::contains(batch_, model_.owner().get())) {
 					model_.destroy(this);
 					model_.markAsDeleted();
@@ -110,6 +114,10 @@ void RenderSceneSystem::clear() {
 	for (auto& storage : _storage.storageMap.values()) {
 		storage.second->forEachMut(
 			[this](auto& model_) {
+				if (model_.markedAsDeleted()) {
+					return;
+				}
+
 				model_.destroy(this);
 				model_.markAsDeleted();
 			}
