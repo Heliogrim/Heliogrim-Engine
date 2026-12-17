@@ -11,7 +11,8 @@ import Engine.Common;
 namespace hg::engine::scheduler::fiber {
 	/**
 	 * Global overflow list of idle fibers; each worker holds a lock-free `Local` list in front of it.
-	 * Idle fibers are retained at most `globalCap + localCap` per Local (worker); there is no trimming.
+	 * Idle fibers are retained at most `globalCap + localCap` per Local (worker).
+	 * Each Local is trimmed to `reserve` when its worker idles; the global list itself is never trimmed.
 	 */
 	class FiberPool {
 	public:
@@ -21,6 +22,8 @@ namespace hg::engine::scheduler::fiber {
 
 		constexpr static u32 localCap = 64;
 		constexpr static u32 batch = 32;
+		/** Fibers a worker keeps when it idles */
+		constexpr static u32 reserve = 8;
 
 	public:
 		/** Owner-only free list: no lock, no atomic; drains into the pool on destruction. */
@@ -50,6 +53,9 @@ namespace hg::engine::scheduler::fiber {
 
 			/** Pushes a finished fiber; a full list spills its oldest half to the pool first */
 			void release(_In_ mref<ptr<Fiber>> fiber_);
+
+			/** Spills all but the newest `reserve` fibers to the pool; called when the worker runs out of work */
+			void idle() noexcept;
 		};
 
 	public:
