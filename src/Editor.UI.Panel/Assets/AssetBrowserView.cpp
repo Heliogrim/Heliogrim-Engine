@@ -8,7 +8,6 @@ import Editor.Action;
 import Editor.Assets.Actions;
 import Editor.UI;
 import Editor.UI.Service;
-import Editor.UI.Theme;
 import Engine.Assets;
 import Engine.Assets.System;
 import Engine.Common;
@@ -141,8 +140,6 @@ SharedPtr<Widget> AssetBrowserView::makeItem(ref<const service::AssetBrowserEntr
 	wholeItemLayout->addChild(::hg::move(detailsLayout));
 
 	/**/
-
-	const auto& theming = getEditorTheming();
 
 	auto button = uikit::makeButton(uikit::ButtonCreateOptions { .component = EditorUiComponentNames::assetTile, .children = ::hg::move(wholeItemLayout) });
 

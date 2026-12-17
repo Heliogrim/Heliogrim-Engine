@@ -18,18 +18,6 @@ string uikit::Card::getTag() const noexcept {
 	return std::format(R"(Card <{:#x}>)", reinterpret_cast<u64>(this));
 }
 
-Opt<ref<const theming::ThemeProvisioner>> uikit::Card::findParentProvisioner() const noexcept {
-	return hasParent() ? parent()->cachedUpdateNearestProvisioner(false) : None;
-}
-
-Opt<ref<const theming::ThemeProvisioner>> uikit::Card::cachedUpdateNearestProvisioner(bool localInvalidate_) noexcept {
-
-	const auto parentProvisioner = findParentProvisioner();
-	setLocalContextParent(parentProvisioner.has_value() ? Some(parentProvisioner->getContext()) : None);
-
-	return Some(*this);
-}
-
 /**/
 
 SharedPtr<uikit::Card> uikit::makeCard(mref<CardCreateOptions> options_) {
