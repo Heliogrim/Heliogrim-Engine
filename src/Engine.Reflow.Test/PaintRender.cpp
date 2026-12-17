@@ -23,6 +23,14 @@ namespace hg::test {
 		[[nodiscard]] engine::color green();
 
 		[[nodiscard]] PaintStyleAttributes style(ref<const engine::color> tint_, const math::fvec4 radius_, const f32 width_);
+
+		[[nodiscard]] PaintStyleAttributes ornamented(
+			const math::fvec4 radius_,
+			ref<const engine::color> ring_,
+			const f32 ringWidth_,
+			ref<const engine::color> bar_,
+			const f32 barWidth_
+		);
 	}
 
 	TEST(PaintRender, BorderIsARing) {
@@ -38,7 +46,7 @@ namespace hg::test {
 	}
 
 	TEST(PaintRender, TranslucentTintLeavesBorderBandClear) {
-		const engine::color tint { 0.F, 255.F, 0.F, 128.F };
+		const auto tint = engine::color { 0.F, 255.F, 0.F, 128.F };
 		const auto buffer = render({ 10.F, 10.F }, { 40.F, 20.F }, style(tint, {}, 2.F));
 		EXPECT_EQ(coverCount(buffer, { 11.F, 20.F }, tint), 0u);
 		EXPECT_EQ(coverCount(buffer, { 11.F, 20.F }, red()), 1u);
@@ -84,6 +92,7 @@ namespace hg::test {
 				EXPECT_LE(v.position.y, 14.F);
 			}
 		}
+
 		EXPECT_EQ(coverCount(buffer, { 30.F, 12.F }, red()), 1u);
 		EXPECT_EQ(coverCount(buffer, { 30.F, 12.F }, green()), 0u);
 	}
@@ -115,16 +124,104 @@ namespace hg::test {
 		EXPECT_EQ(coverCount(buffer, { 12.F, 12.F }, green()), 0u);
 	}
 
+	TEST(PaintRender, FocusRingSitsOutsideTheBox) {
+		const auto blue = engine::color { 0.F, 0.F, 255.F, 46.F };
+		const auto buffer = render({ 10.F, 10.F }, { 40.F, 20.F }, ornamented(math::fvec4 { 6.F }, blue, 3.F, red(), 0.F));
+		EXPECT_EQ(coverCount(buffer, { 8.5F, 20.F }, blue), 1u);
+		EXPECT_EQ(coverCount(buffer, { 11.F, 20.F }, blue), 0u);
+		EXPECT_EQ(coverCount(buffer, { 30.F, 8.5F }, blue), 1u);
+
+		for (const auto* capture : { &buffer._opaque, &buffer._alpha }) {
+			for (const auto& v : capture->vertices) {
+				if (v.color.z == 255u && v.color.w == 46u) {
+					EXPECT_GE(v.position.x, 7.F - 1e-3F);
+					EXPECT_LE(v.position.x, 53.F + 1e-3F);
+					EXPECT_GE(v.position.y, 7.F - 1e-3F);
+					EXPECT_LE(v.position.y, 33.F + 1e-3F);
+				}
+			}
+		}
+	}
+
+	TEST(PaintRender, InsetBarHugsLeftEdge) {
+		const auto frost = engine::color { 92.F, 200.F, 255.F, 255.F };
+		const auto buffer = render({ 10.F, 10.F }, { 40.F, 20.F }, ornamented(math::fvec4 { 6.F }, red(), 0.F, frost, 2.F));
+		EXPECT_EQ(coverCount(buffer, { 11.F, 20.F }, frost), 1u);
+		EXPECT_EQ(coverCount(buffer, { 13.F, 20.F }, frost), 0u);
+		EXPECT_EQ(coverCount(buffer, { 10.5F, 15.F }, frost), 1u);
+		EXPECT_EQ(coverCount(buffer, { 10.2F, 10.2F }, frost), 0u);
+		EXPECT_EQ(coverCount(buffer, { 10.5F, 25.F }, frost), 1u);
+		EXPECT_EQ(coverCount(buffer, { 10.2F, 29.8F }, frost), 0u);
+	}
+
+	TEST(PaintRender, ZeroSizeDrawsNothing) {
+		const auto blue = engine::color { 0.F, 0.F, 255.F, 46.F };
+		for (const auto size : { math::vec2 { 0.F, 20.F }, math::vec2 { 40.F, 0.F }, math::vec2 { 0.F, 0.F } }) {
+			const auto buffer = render({ 10.F, 10.F }, size, ornamented(math::fvec4 { 6.F }, blue, 3.F, red(), 2.F));
+			EXPECT_TRUE(buffer._opaque.vertices.empty());
+			EXPECT_TRUE(buffer._alpha.vertices.empty());
+		}
+	}
+
+	TEST(PaintRender, RingWithRadiusZeroKeepsSquareOuterCorner) {
+		const auto blue = engine::color { 0.F, 0.F, 255.F, 46.F };
+		const auto buffer = render({ 10.F, 10.F }, { 40.F, 20.F }, ornamented(math::fvec4 { 0.F }, blue, 3.F, red(), 0.F));
+		EXPECT_EQ(coverCount(buffer, { 7.5F, 7.5F }, blue), 1u);
+		EXPECT_EQ(coverCount(buffer, { 52.5F, 32.5F }, blue), 1u);
+		EXPECT_EQ(coverCount(buffer, { 30.F, 20.F }, blue), 0u);
+	}
+
+	TEST(PaintRender, BarWithRadiusZeroIsAPlainStrip) {
+		const auto frost = engine::color { 92.F, 200.F, 255.F, 255.F };
+		const auto buffer = render({ 10.F, 10.F }, { 40.F, 20.F }, ornamented(math::fvec4 { 0.F }, red(), 0.F, frost, 2.F));
+		EXPECT_EQ(coverCount(buffer, { 10.5F, 10.5F }, frost), 1u);
+		EXPECT_EQ(coverCount(buffer, { 11.5F, 29.5F }, frost), 1u);
+		EXPECT_EQ(coverCount(buffer, { 13.F, 20.F }, frost), 0u);
+	}
+
+	TEST(PaintRender, BarWiderThanCornerRadiusStaysInsideTheBox) {
+		const auto frost = engine::color { 92.F, 200.F, 255.F, 255.F };
+		const auto buffer = render({ 10.F, 10.F }, { 40.F, 20.F }, ornamented(math::fvec4 { 2.F }, red(), 0.F, frost, 5.F));
+		EXPECT_EQ(coverCount(buffer, { 12.F, 20.F }, frost), 1u);
+		EXPECT_EQ(coverCount(buffer, { 14.F, 20.F }, frost), 1u);
+		EXPECT_EQ(coverCount(buffer, { 16.F, 20.F }, frost), 0u);
+		EXPECT_EQ(coverCount(buffer, { 10.1F, 10.1F }, frost), 0u);
+
+		for (const auto* capture : { &buffer._opaque, &buffer._alpha }) {
+			for (const auto& v : capture->vertices) {
+				if (v.color.x == 92u) {
+					EXPECT_GE(v.position.x, 10.F - 1e-3F);
+					EXPECT_LE(v.position.x, 15.F + 1e-3F);
+					EXPECT_GE(v.position.y, 10.F - 1e-3F);
+					EXPECT_LE(v.position.y, 30.F + 1e-3F);
+				}
+			}
+		}
+	}
+
+	TEST(PaintRender, NoRingOrBarByDefault) {
+		const auto buffer = render({ 10.F, 10.F }, { 40.F, 20.F }, style(green(), {}, 0.F));
+		EXPECT_EQ(coverCount(buffer, { 30.F, 20.F }, green()), 1u);
+
+		for (const auto* capture : { &buffer._opaque, &buffer._alpha }) {
+			for (const auto& v : capture->vertices) {
+				EXPECT_EQ(v.color.x, 0u);
+				EXPECT_EQ(v.color.y, 255u);
+				EXPECT_EQ(v.color.z, 0u);
+			}
+		}
+	}
+
 	namespace {
 		u32 coverCount(ref<const ReflowCommandBuffer> buffer_, const math::vec2 point_, ref<const engine::color> color_) {
 			// Nudge the probe off exact quad diagonals and seams, which no triangle strictly contains.
-			const math::vec2 p { point_.x + 1e-3F, point_.y + 7e-4F };
+			const auto p = math::vec2 { point_.x + 1e-3F, point_.y + 7e-4F };
 			const auto channel = [](const f32 v_) { return static_cast<u8>(std::lround(v_)); };
 			const auto cross = [](const math::vec2 a_, const math::vec2 b_, const math::vec2 p_) {
 				return (b_.x - a_.x) * (p_.y - a_.y) - (b_.y - a_.y) * (p_.x - a_.x);
 			};
 
-			u32 count = 0u;
+			auto count = 0u;
 			for (const auto* capture : { &buffer_._opaque, &buffer_._alpha }) {
 				for (auto i = 0uz; i + 2uz < capture->indices.size(); i += 3uz) {
 					const auto& v0 = capture->vertices[capture->indices[i]];
@@ -144,6 +241,7 @@ namespace hg::test {
 					}
 				}
 			}
+
 			return count;
 		}
 
@@ -156,7 +254,7 @@ namespace hg::test {
 		}
 
 		ReflowCommandBuffer render(const math::vec2 offset_, const math::vec2 size_, ref<const PaintStyleAttributes> style_) {
-			ReflowCommandBuffer buffer {};
+			auto buffer = ReflowCommandBuffer {};
 			placedPaint(offset_, size_, style_)->render(&buffer);
 			return buffer;
 		}
@@ -170,7 +268,21 @@ namespace hg::test {
 		}
 
 		PaintStyleAttributes style(ref<const engine::color> tint_, const math::fvec4 radius_, const f32 width_) {
-			return PaintStyleAttributes { tint_, radius_, red(), width_ };
+			return PaintStyleAttributes {
+				tint_, radius_, red(), width_, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F
+			};
+		}
+
+		PaintStyleAttributes ornamented(
+			const math::fvec4 radius_,
+			ref<const engine::color> ring_,
+			const f32 ringWidth_,
+			ref<const engine::color> bar_,
+			const f32 barWidth_
+		) {
+			return PaintStyleAttributes {
+				green(), radius_, red(), 0.F, ring_, ringWidth_, bar_, barWidth_
+			};
 		}
 	}
 }
