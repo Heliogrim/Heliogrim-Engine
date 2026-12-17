@@ -38,6 +38,13 @@ void Surface::restyle() {
 	// Resolve onto fresh defaults, so a state removed since the last resolve gives its slots back to the base.
 	PaintStyleAttributes next {};
 
+	auto states = styleStates();
+	if (inheritStates) {
+		if (const auto host = parent()) {
+			states = states | host->styleStates();
+		}
+	}
+
 	if (getEffectiveProvisioner() != None && not component.empty()) {
 		ReflowClassList classes {};
 		classes.add(component);
@@ -45,7 +52,7 @@ void Surface::restyle() {
 		theming::resolveStyle<PaintStyleAttributes>(
 			getEffectiveProvisioner()->getContext(),
 			classes,
-			styleStates(),
+			states,
 			instance,
 			next
 		);
@@ -55,4 +62,11 @@ void Surface::restyle() {
 
 	// Per-slot update marks only the slots whose value changed.
 	theming::StyleRule<PaintStyleAttributes>::full(next).applyTo(getStyleAttributes());
+}
+
+sptr<uikit::Surface> uikit::makeStateSurface(const StringView component_) {
+	auto surface = make_sptr<Surface>();
+	surface->component = String { component_ };
+	surface->inheritStates = true;
+	return surface;
 }

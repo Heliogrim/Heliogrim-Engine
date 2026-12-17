@@ -44,6 +44,51 @@ namespace ReflowModule {
 			return themes;
 		}
 
+		[[nodiscard]] engine::color selectedTint() {
+			return engine::color { 0.9F, 0.4F, 0.1F, 1.F };
+		}
+
+		[[nodiscard]] Vector<theming::Theme> buttonTheme() {
+			theming::ComponentStyle btn {};
+			btn.paint.with<attr::PaintStyle::tint>(baseTint());
+
+			theming::StateLayer hover { .mask = StyleStates { InteractiveStateFlagBits::eHover } };
+			hover.paint.with<attr::PaintStyle::tint>(focusTint());
+			theming::StateLayer selected { .mask = StyleStates { InteractiveStateFlagBits::eSelected } };
+			selected.paint.with<attr::PaintStyle::tint>(selectedTint());
+			btn.states.emplace_back(::hg::move(hover));
+			btn.states.emplace_back(::hg::move(selected));
+
+			theming::Theme theme {};
+			theme.addComponentStyle("btn"sv, ::hg::move(btn));
+
+			Vector<theming::Theme> themes {};
+			themes.emplace_back(::hg::move(theme));
+			return themes;
+		}
+
+		struct HostedButton {
+			sptr<uikit::Button> button;
+			sptr<uikit::Surface> surface;
+			sptr<uikit::ThemeProvider> provider;
+		};
+
+		[[nodiscard]] HostedButton hostedButton() {
+			HostedButton hosted {};
+			hosted.button = make_sptr<uikit::Button>();
+			hosted.button->set<attr::BoxLayout::minWidth>(abs(50.F));
+			hosted.button->set<attr::BoxLayout::minHeight>(abs(20.F));
+			hosted.button->set<attr::BoxLayout::maxWidth>(abs(50.F));
+			hosted.button->set<attr::BoxLayout::maxHeight>(abs(20.F));
+			hosted.surface = uikit::makeStateSurface("btn"sv);
+			hosted.button->addChild(hosted.surface);
+			hosted.button->addChild(make_sptr<uikit::Text>());
+			hosted.provider = make_sptr<uikit::ThemeProvider>();
+			hosted.provider->setChild(hosted.button);
+			hosted.provider->setProviderThemes(buttonTheme());
+			return hosted;
+		}
+
 		[[nodiscard]] uikit::Desc describedTree() {
 			return uikit::desc::Column { .padding = Padding { 4.F }, .colGap = 2.F, .name = "root" }(
 				uikit::desc::Label { .minHeight = abs(12.F), .text = String { "a" }, .name = "label" },
@@ -148,6 +193,44 @@ namespace ReflowModule {
 		EXPECT_FALSE(field->styleStates() & InteractiveStateFlagBits::eFocus);
 		EXPECT_EQ(style.valueOf<attr::PaintStyle::tint>(), baseTint());
 		EXPECT_EQ(style.valueOf<attr::PaintStyle::borderRadius>(), invalidRadius());
+	}
+
+	TEST_F(RouterFixture, InheritingSurfaceFollowsHostHover) {
+		auto hosted = hostedButton();
+		mount(hosted.provider);
+		hosted.provider->cascadeContextChange(false);
+		EXPECT_EQ(hosted.surface->get<attr::PaintStyle::tint>(), baseTint());
+
+		move(5.F, 5.F);
+		EXPECT_EQ(hosted.surface->get<attr::PaintStyle::tint>(), focusTint());
+	}
+
+	TEST_F(RouterFixture, InheritingSurfaceDropsHoverOnLeave) {
+		auto hosted = hostedButton();
+		mount(hosted.provider);
+		hosted.provider->cascadeContextChange(false);
+
+		move(5.F, 5.F);
+		ASSERT_EQ(hosted.surface->get<attr::PaintStyle::tint>(), focusTint());
+		move(200.F, 200.F);
+		EXPECT_EQ(hosted.surface->get<attr::PaintStyle::tint>(), baseTint());
+	}
+
+	TEST(Description, InheritingSurfaceFollowsStoredHostState) {
+		auto hosted = hostedButton();
+		hosted.provider->cascadeContextChange(false);
+
+		hosted.button->setStyleState(InteractiveStateFlagBits::eSelected, true);
+		EXPECT_EQ(hosted.surface->get<attr::PaintStyle::tint>(), selectedTint());
+		hosted.button->setStyleState(InteractiveStateFlagBits::eSelected, false);
+		EXPECT_EQ(hosted.surface->get<attr::PaintStyle::tint>(), baseTint());
+	}
+
+	TEST(Description, InheritingSurfaceWithoutParent) {
+		const auto surface = uikit::makeStateSurface("btn"sv);
+		const auto before = surface->get<attr::PaintStyle::tint>();
+		surface->onStyleStatesChanged();
+		EXPECT_EQ(surface->get<attr::PaintStyle::tint>(), before);
 	}
 
 	TEST(Description, SurfaceIgnoresLegacyClassThemes) {

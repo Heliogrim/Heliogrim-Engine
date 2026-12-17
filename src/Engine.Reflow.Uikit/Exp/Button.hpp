@@ -65,6 +65,9 @@ namespace hg::engine::reflow::uikit {
 		EventReply invokeOnMouseEnter(ref<const MouseMoveEvent> event_) override;
 
 		EventReply invokeOnMouseLeave(ref<const MouseMoveEvent> event_) override;
+
+	public:
+		void onStyleStatesChanged() override;
 	};
 
 	/**/
