@@ -157,6 +157,4 @@ namespace hg::engine::graphics {
 			};
 		}
 	};
-
-	using Aabb3d = Aabb;
 }
