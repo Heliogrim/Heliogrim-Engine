@@ -1,5 +1,7 @@
 #include "EditorTheme.hpp"
 
+#include "EditorTokens.hpp"
+
 import Editor.UI.Main;
 import Engine.Core;
 import Engine.Reflow;
@@ -11,125 +13,123 @@ using namespace hg;
 
 /**/
 
-constexpr static struct Colors {
-	engine::color night { 17.F, 21.F, 23.F, 255.F };
-	engine::color stygian { 26.F, 32.F, 35.F, 255.F };
-	engine::color gunmetal { 35.F, 43.F, 47.F, 255.F };
-	engine::color metallic_charcoal { 50.F, 62.F, 67.F, 255.F };
-	engine::color caribbean { 22.F, 99.F, 116.F, 255.F };
-	engine::color french_grey { 195.F, 195.F, 201.F, 255.F };
-	engine::color ghost_white { 249.F, 249.F, 255.F, 255.F };
-} colors;
+namespace {
+	[[nodiscard]] ComponentStyle surface(ref<const engine::color> tint_, const f32 radius_, const Opt<engine::color> border_ = None);
 
-constexpr static struct StyleSystem {
-	struct RootStyles {
-		engine::color window_background = colors.gunmetal;
-		engine::color card_background = colors.stygian;
+	[[nodiscard]] StateLayer layer(const StyleStates mask_, const Opt<engine::color> tint_, const Opt<engine::color> border_ = None);
 
-		engine::color input_background = colors.gunmetal;
-		engine::color input_active_background = colors.night;
-		engine::color input_foreground = colors.french_grey;
-		engine::color input_active_foreground = colors.ghost_white;
+	[[nodiscard]] ComponentStyle interactive(
+		ComponentStyle style_,
+		ref<const engine::color> hover_,
+		ref<const engine::color> press_,
+		ref<const engine::color> selected_,
+		const Opt<engine::color> focus_,
+		const Opt<engine::color> focusBorder_
+	);
 
-		engine::color button_background = colors.gunmetal;
-		engine::color button_active_background = colors.night;
-		engine::color button_foreground = colors.french_grey;
-		engine::color button_active_foreground = colors.ghost_white;
+	[[nodiscard]] ComponentStyle text(
+		ref<const TypedAssetGuid<engine::assets::FontAsset>> font_,
+		const f32 size_,
+		const TextAlign align_,
+		ref<const engine::color> color_,
+		const u32 ellipsis_ = 0uL,
+		const ReflowWrap wrap_ = ReflowWrap::eNone
+	);
+}
 
-		engine::color menu_background = button_background;
+Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontAsset>> font_) {
 
-		engine::color browser_background = colors.gunmetal;
-		engine::color browser_item_background = colors.night;
-		engine::color browser_active_item_background = colors.caribbean;
-		engine::color browser_item_foreground = colors.french_grey;
-		engine::color browser_active_item_foreground = colors.ghost_white;
+	const auto& t = editorTokens;
+	const auto& n = t.coal;
+	const auto clear = withAlpha(n.n0, 0.F);
 
-		engine::color hierarchy_background = colors.stygian;
-		engine::color hierarchy_item_background = colors.stygian;
-		engine::color hierarchy_active_item_background = colors.caribbean;
-		engine::color hierarchy_selected_item_background = colors.metallic_charcoal;
+	auto theme = Theme {};
 
-		engine::color text_foreground = colors.ghost_white;
+	// Theme stores the caller's StringView, so every key below must be a string literal.
+	theme.addComponentStyle("tab-stack"sv, surface(n.n0, t.radius.tabBand, n.n5));
+	theme.addComponentStyle(
+		"tab"sv,
+		interactive(surface(clear, t.radius.menuItem), n.n2, n.n1, n.n4, n.n2, t.frost.v500)
+	);
+	theme.addComponentStyle("edge-strip"sv, surface(n.n1, 0.F));
+	theme.addComponentStyle("status-footer"sv, surface(n.n1, 0.F));
 
-		/**/
+	theme.addComponentStyle("panel-placeholder"sv, surface(n.n3, t.radius.island, n.n5));
+	theme.addComponentStyle("[Card] > background"sv, surface(n.n3, t.radius.island, n.n5));
 
-		f32 structure_borderRadius = 8.F;
-		f32 interactive_borderRadius = 4.F;
-	} root;
+	theme.addComponentStyle("[Paint]"sv, surface(n.n3, 0.F));
+	theme.addComponentStyle("[AssetBrowser]"sv, surface(n.n3, 0.F));
+	theme.addComponentStyle("[SceneHierarchy]"sv, surface(n.n3, 0.F));
+	theme.addComponentStyle("[PropertySectionHeader]"sv, surface(n.n3, 6.F));
 
-	struct BaseStyles {
-		struct Normal {
-			engine::color color_background { 33.F, 37.F, 43.F, 255.F };
-			engine::color color_font { 255.F, 255.F, 255.F, 255.F };
+	theme.addComponentStyle("dialog-scrim"sv, surface(withAlpha(n.n0, 0.62F), 0.F));
+	theme.addComponentStyle("dialog-card"sv, surface(n.n3, t.radius.modal, n.n6));
 
-			Padding box_padding = Padding { 8.F };
-			ReflowPlacement box_placement = ReflowPlacement::eMiddleCenter;
+	theme.addComponentStyle("popover"sv, surface(n.n4, t.radius.popup, n.n6));
+	theme.addComponentStyle("notification-history"sv, surface(n.n4, t.radius.popup, n.n6));
+	theme.addComponentStyle("[Menu] > background"sv, surface(n.n4, t.radius.popup, n.n6));
 
-			ReflowAlignment flex_align = ReflowAlignment::eCenter;
-			ReflowSpacing flex_spacing = ReflowSpacing::eStart;
-			Padding flex_padding = Padding { 0.F };
+	theme.addComponentStyle("tooltip"sv, surface(n.n5, t.radius.tooltip, n.n7));
 
-			f32 font_size = 12.F;
-			f32 text_line_height = 1.F;
-			TextAlign text_align = TextAlign::eTopLeft;
-			ReflowWrap text_wrap = ReflowWrap::eNone;
+	theme.addComponentStyle("toast-info"sv, surface(n.n2, 10.F, n.n7));
+	theme.addComponentStyle("toast-success"sv, surface(n.n2, 10.F, n.n7));
+	theme.addComponentStyle("toast-warning"sv, surface(n.n2, 10.F, n.n7));
+	theme.addComponentStyle("toast-error"sv, surface(n.n2, 10.F, n.n7));
+	theme.addComponentStyle("toast-info-icon"sv, surface(t.semantic.info, t.radius.checkbox));
+	theme.addComponentStyle("toast-success-icon"sv, surface(t.semantic.success, t.radius.checkbox));
+	theme.addComponentStyle("toast-warning-icon"sv, surface(t.semantic.warning, t.radius.checkbox));
+	theme.addComponentStyle("toast-error-icon"sv, surface(t.semantic.danger, t.radius.checkbox));
 
-			ReflowAlphaMode image_alpha = ReflowAlphaMode::eNone;
-			engine::color image_tint = engine::color { 255.F, 255.F, 255.F, 255.F };
+	theme.addComponentStyle(
+		"button"sv,
+		interactive(surface(n.n5, t.radius.field, n.n6), n.n6, n.n5, t.frost.v800, None, t.frost.v500)
+	);
+	theme.addComponentStyle(
+		"ghost-button"sv,
+		interactive(surface(clear, t.radius.menuItem), n.n5, n.n4, n.n5, n.n5, t.frost.v500)
+	);
+	theme.addComponentStyle("menu-item"sv, interactive(surface(clear, t.radius.menuItem), n.n5, n.n4, n.n5, n.n5, None));
+	theme.addComponentStyle(
+		"tree-row"sv,
+		interactive(surface(clear, t.radius.menuItem), n.n4, n.n3, t.frost.v800, n.n4, t.frost.v500)
+	);
+	theme.addComponentStyle(
+		"asset-tile"sv,
+		interactive(surface(n.n2, t.radius.menuItem), n.n4, n.n3, t.frost.v800, n.n4, t.frost.v500)
+	);
 
-			Padding input_padding = Padding { 4.F };
-			TextAlign input_text_align = TextAlign::eMiddleLeft;
-		} normal;
+	theme.addComponentStyle("[Input] > background"sv, surface(n.n2, t.radius.field, n.n6));
+	theme.addComponentStyle("[MenuSpacer] > line"sv, surface(n.n6, 0.F));
+	theme.addComponentStyle("[DropMarkers]"sv, surface(withAlpha(t.frost.v500, 0.35F), 0.F));
 
-		struct Hover {} hover;
-	} base;
+	/**/
 
-	struct Lvl1Styles {
-		struct Normal {
-			engine::color color_background { 57.F, 67.F, 81.F, 255.F };
-		} normal;
+	theme.addComponentStyle("[Text]"sv, text(font_, t.type.base, TextAlign::eTopLeft, n.n11));
+	theme.addComponentStyle("[MenuItem] > title"sv, text(font_, t.type.base, TextAlign::eMiddleLeft, n.n11));
+	theme.addComponentStyle(
+		"[AssetBrowserItem] > title"sv,
+		text(font_, t.type.base, TextAlign::eTopLeft, n.n12, 1uL, ReflowWrap::eNoWrap)
+	);
+	theme.addComponentStyle(
+		"[AssetBrowserItem] > label"sv,
+		text(font_, t.type.secondary, TextAlign::eTopLeft, n.n9, 1uL, ReflowWrap::eNoWrap)
+	);
+	theme.addComponentStyle("viewport-stat"sv, text(font_, t.type.secondary, TextAlign::eTopLeft, n.n11));
 
-		struct Hover {
-			engine::color color_background { 42.F, 49.F, 59.F, 255.F };
-		} hover;
-	} lvl1;
+	{
+		// Identity tint (Ruling 13): the image keeps its own colours.
+		auto image = ComponentStyle {};
+		image.image = StyleRule<ImageStyleAttributes>::full(
+			ImageStyleAttributes { ReflowAlphaMode::eNone, engine::color { 255.F, 255.F, 255.F, 255.F } }
+		);
+		theme.addComponentStyle("[Image]"sv, ::hg::move(image));
+	}
 
-	struct Lvl2Styles {
-		struct Normal {
-			engine::color color_background = colors.stygian;
-		} normal;
+	return theme;
+}
 
-		struct Hover {
-			engine::color color_background { 61.F, 69.F, 80.F, 255.F };
-		} hover;
+void editor::ui::setupEditorTheme(ref<Theming> theming_) {
 
-		struct Select {
-			engine::color color_background = colors.metallic_charcoal;
-		} select;
-	} lvl2;
-
-	struct Lvl3Styles {
-		struct Normal {
-			engine::color color_background { 25.F, 27.F, 31.F, 255.F };
-		} normal;
-
-		struct Hover {
-			engine::color color_background { 33.F, 36.F, 41.F, 255.F };
-		} hover;
-	} lvl3;
-} styles;
-
-/**/
-
-/**
- * Section : Basis
- */
-
-#pragma region Base
-
-static Theme generate_base_theme() {
-
-	auto theme = theming::Theme {};
 	const auto fontGuid = static_cast<ptr<editor::EditorUI>>(
 		engine::Engine::getEngine()->getModules().getSubModule(editor::EditorUIDepKey).get()
 	)->getDefaultFontGuid();
@@ -138,299 +138,80 @@ static Theme generate_base_theme() {
 	auto fontTypedGuid = TypedAssetGuid<engine::assets::FontAsset> {};
 	*static_cast<AssetGuid*>(static_cast<void*>(&fontTypedGuid)) = fontGuid;
 
-	/**/
-
-	theme.addImageStyle("[Image]"sv, ImageStyleAttributes { styles.base.normal.image_alpha, styles.base.normal.image_tint });
-
-	theme.addPaintStyle(
-		"[Button] > background"sv,
-		PaintStyleAttributes { styles.root.button_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
-	);
-	theme.addPaintStyle(
-		"[Card] > background"sv,
-		PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
-	);
-
-	// shortcut: square corners for the full-bleed shell surfaces, move into the style set when the design defines it.
-	constexpr auto flatRadius = 0.F;
-
-	// Component styles of the shell widgets (docking, dialogs, notifications): neutral, existing values only.
-	// Surface resolves only component styles; the paint entry stays for plain Paint widgets using the same class.
-	const auto shellSurface = [&](const StringView name_, ref<const PaintStyleAttributes> paint_) {
-		theme.addPaintStyle(name_, PaintStyleAttributes(paint_));
-		theme.addComponentStyle(name_, ComponentStyle { .paint = StyleRule<PaintStyleAttributes>::full(paint_) });
-	};
-
-	// shortcut: neutral palette, no per-severity accent; give the toast severities their own colours with the notification design.
-	shellSurface("tab-stack"sv, PaintStyleAttributes { styles.root.hierarchy_background, styles.root.structure_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-	shellSurface("tab"sv, PaintStyleAttributes { styles.root.button_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-	shellSurface("edge-strip"sv, PaintStyleAttributes { styles.root.hierarchy_background, flatRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-	shellSurface("dialog-scrim"sv, PaintStyleAttributes { styles.lvl3.normal.color_background, flatRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-	shellSurface("dialog-card"sv, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-	shellSurface("status-footer"sv, PaintStyleAttributes { styles.root.hierarchy_background, flatRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-	shellSurface("notification-history"sv, PaintStyleAttributes { styles.root.menu_background, styles.root.structure_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-	shellSurface("panel-placeholder"sv, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-
-	// Keys are StringViews; every key must be a literal so it outlives the theme.
-	const auto toastStyle = [&](const StringView name_, const StringView icon_) {
-		shellSurface(name_, PaintStyleAttributes { styles.root.card_background, styles.root.structure_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-		shellSurface(icon_, PaintStyleAttributes { styles.root.text_foreground, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-	};
-	toastStyle("toast-info"sv, "toast-info-icon"sv);
-	toastStyle("toast-success"sv, "toast-success-icon"sv);
-	toastStyle("toast-warning"sv, "toast-warning-icon"sv);
-	toastStyle("toast-error"sv, "toast-error-icon"sv);
-
-	theme.addPaintStyle(
-		"[Input] > background"sv,
-		PaintStyleAttributes { styles.root.input_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
-	);
-	theme.addPaintStyle(
-		"[PropertySectionHeader]"sv,
-		PaintStyleAttributes { styles.root.button_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
-	);
-	theme.addPaintStyle(
-		"[Menu] > background"sv,
-		PaintStyleAttributes { styles.root.menu_background, styles.root.structure_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
-	);
-	theme.addPaintStyle(
-		"[MenuSpacer] > line"sv,
-		PaintStyleAttributes { styles.root.button_foreground, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
-	);
-	theme.addPaintStyle(
-		"[AssetBrowser]"sv,
-		PaintStyleAttributes { styles.root.browser_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
-	);
-	theme.addPaintStyle(
-		"[AssetBrowserItem]"sv,
-		PaintStyleAttributes { styles.root.browser_item_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
-	);
-
-	theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes { styles.base.normal.color_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-	theme.addPaintStyle("[Test]"sv, PaintStyleAttributes { styles.lvl2.normal.color_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-	theme.addPaintStyle("[DropMarkers]"sv, PaintStyleAttributes { styles.lvl2.normal.color_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-
-	theme.addPaintStyle("[SceneHierarchy]"sv, PaintStyleAttributes { styles.root.hierarchy_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-	theme.addPaintStyle("[SceneHierarchyItem]"sv, PaintStyleAttributes { styles.root.hierarchy_item_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-
-	theme.addTextStyle(
-		"[Text]"sv,
-		TextStyleAttributes {
-			fontTypedGuid,
-			styles.base.normal.font_size,
-			styles.base.normal.text_line_height,
-			styles.base.normal.text_align,
-			0uL,
-			styles.base.normal.text_wrap,
-			styles.base.normal.color_font
-		}
-	);
-
-	theme.addTextStyle(
-		"[MenuItem] > title"sv,
-		TextStyleAttributes {
-			fontTypedGuid,
-			styles.base.normal.font_size,
-			styles.base.normal.text_line_height,
-			TextAlign::eMiddleLeft,
-			0uL,
-			ReflowWrap::eNone,
-			styles.base.normal.color_font
-		}
-	);
-
-	theme.addTextStyle(
-		"[AssetBrowserItem] > title"sv,
-		TextStyleAttributes {
-			fontTypedGuid,
-			styles.base.normal.font_size,
-			styles.base.normal.text_line_height,
-			styles.base.normal.text_align,
-			1uL,
-			ReflowWrap::eNoWrap,
-			styles.root.browser_active_item_foreground
-		}
-	);
-
-	theme.addTextStyle(
-		"[AssetBrowserItem] > label"sv,
-		TextStyleAttributes {
-			fontTypedGuid,
-			styles.base.normal.font_size,
-			styles.base.normal.text_line_height,
-			styles.base.normal.text_align,
-			1uL,
-			ReflowWrap::eNoWrap,
-			styles.root.browser_item_foreground
-		}
-	);
-
-	/**/
-
-	return theme;
-}
-
-static theming::Theme generate_base_hover_theme() {
-
-	auto theme = theming::Theme {};
-
-	/**/
-
-	theme.addPaintStyle(
-		"[Button] > background"sv,
-		PaintStyleAttributes { styles.root.button_active_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
-	);
-	theme.addPaintStyle(
-		"[Input] > background"sv,
-		PaintStyleAttributes { styles.root.input_active_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
-	);
-	theme.addPaintStyle(
-		"[PropertySectionHeader]"sv,
-		PaintStyleAttributes { styles.root.button_active_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
-	);
-	theme.addPaintStyle(
-		"[AssetBrowserItem]"sv,
-		PaintStyleAttributes { styles.root.browser_active_item_background, styles.root.interactive_borderRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F }
-	);
-
-	/**/
-
-	return theme;
-}
-
-#pragma endregion Base
-
-/**
- * Section : Elevation I
- */
-
-#pragma region Lvl1
-
-static theming::Theme generate_lvl1_theme() {
-
-	auto theme = theming::Theme {};
-
-	/**/
-
-	theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes { styles.lvl2.normal.color_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-
-	/**/
-
-	return theme;
-}
-
-static Theme generate_lvl1_hover_theme() {
-	return theming::Theme {};
-}
-
-#pragma endregion Lvl1
-
-/**
- * Section : Elevation II
- */
-
-#pragma region Lvl2
-
-static Theme generate_lvl2_theme() {
-
-	auto theme = theming::Theme {};
-
-	/**/
-
-	theme.addPaintStyle("[TreeViewItem] > background"sv, PaintStyleAttributes { styles.lvl2.normal.color_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-
-	theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes { styles.lvl2.normal.color_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-
-	/**/
-
-	return theme;
-}
-
-static Theme generate_lvl2_hover_theme() {
-	auto theme = theming::Theme {};
-
-	/**/
-
-	/**/
-
-	return theme;
-}
-
-static Theme generate_lvl2_selected_theme() {
-	auto theme = theming::Theme {};
-
-	/**/
-
-	theme.addPaintStyle("[TreeViewItem] > background"sv, PaintStyleAttributes { styles.lvl2.select.color_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-
-	/**/
-
-	return theme;
-}
-
-static Theme generate_lvl2_focus_theme() {
-	auto theme = theming::Theme();
-	/**/
-
-	theme.addPaintStyle("[TreeViewItem] > background"sv, PaintStyleAttributes { styles.root.hierarchy_active_item_background, 0.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-
-	/**/
-	return theme;
-}
-
-#pragma endregion
-
-/**
- * Section : Elevation III
- */
-
-#pragma region Lvl3
-
-static Theme generate_lvl3_theme() {
-
-	auto theme = theming::Theme {};
-
-	theme.addPaintStyle("[Card] > background"sv, PaintStyleAttributes { styles.lvl3.normal.color_background, 8.F, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-
-	return theme;
-}
-
-static Theme generate_lvl3_hover_theme() {
-	auto theme = theming::Theme {};
-	return theme;
-}
-
-#pragma endregion Lvl3
-
-/**/
-
-void editor::ui::setupEditorTheme(ref<Theming> theming_) {
-
-	theming_.storeBaseTheme(generate_base_theme());
-
-	theming_.storeStatedTheme(0u, { .hover = true }, generate_base_hover_theme());
-
-	/**/
-
-	theming_.storeStatedTheme(1u, {}, generate_lvl1_theme());
-	theming_.storeStatedTheme(1u, { .hover = true }, generate_lvl1_hover_theme());
-
-	/**/
-
-	theming_.storeStatedTheme(2u, {}, generate_lvl2_theme());
-	theming_.storeStatedTheme(2u, { .focus = true }, generate_lvl2_focus_theme());
-	theming_.storeStatedTheme(2u, { .hover = true }, generate_lvl2_hover_theme());
-	theming_.storeStatedTheme(2u, { .selected = true }, generate_lvl2_selected_theme());
-
-	/**/
-
-	theming_.storeStatedTheme(3u, {}, generate_lvl3_theme());
-	theming_.storeStatedTheme(3u, { .hover = true }, generate_lvl3_hover_theme());
-
+	theming_.storeBaseTheme(makeEditorTheme(fontTypedGuid));
 }
 
 ref<const Theming> editor::ui::getEditorTheming() {
 	const auto reflowModule = engine::Engine::getEngine()->getModules().getSubModule(engine::ReflowDepKey);
 	::hg::assertrt(reflowModule != nullptr);
 	return static_cast<ref<const engine::Reflow>>(*reflowModule).getTheming();
+}
+
+/**/
+
+namespace {
+	ComponentStyle surface(ref<const engine::color> tint_, const f32 radius_, const Opt<engine::color> border_) {
+		auto style = ComponentStyle {};
+		style.paint.with<attr::PaintStyle::tint>(tint_);
+		style.paint.with<attr::PaintStyle::borderRadius>(math::fvec4 { radius_ });
+		style.paint.with<attr::PaintStyle::borderColor>(border_.value_or(withAlpha(editorTokens.coal.n0, 0.F)));
+		style.paint.with<attr::PaintStyle::borderWidth>(border_.has_value() ? editorTokens.size.border : 0.F);
+
+		return style;
+	}
+
+	StateLayer layer(const StyleStates mask_, const Opt<engine::color> tint_, const Opt<engine::color> border_) {
+		auto result = StateLayer { .mask = mask_ };
+
+		if (tint_.has_value()) {
+			result.paint.with<attr::PaintStyle::tint>(tint_.value());
+		}
+
+		if (border_.has_value()) {
+			result.paint.with<attr::PaintStyle::borderColor>(border_.value());
+			result.paint.with<attr::PaintStyle::borderWidth>(editorTokens.size.border);
+		}
+
+		return result;
+	}
+
+	ComponentStyle interactive(
+		ComponentStyle style_,
+		ref<const engine::color> hover_,
+		ref<const engine::color> press_,
+		ref<const engine::color> selected_,
+		const Opt<engine::color> focus_,
+		const Opt<engine::color> focusBorder_
+	) {
+		using enum InteractiveStateFlagBits;
+
+		// selected|hover keeps the selected fill: single-bit precedence would put hover above selected.
+		// Press ranks above hover, so a hover|press layer is not needed.
+		style_.states.emplace_back(layer(StyleStates { eHover }, hover_));
+		style_.states.emplace_back(layer(StyleStates { ePress }, press_));
+		style_.states.emplace_back(layer(StyleStates { eSelected }, selected_));
+		style_.states.emplace_back(layer(StyleStates { eSelected } | StyleStates { eHover }, selected_));
+		style_.states.emplace_back(layer(StyleStates { eFocus }, focus_, focusBorder_));
+
+		// Focus outranks selected, so a focused selected control needs its own layer to keep the selected fill.
+		if (focusBorder_.has_value() && (not focus_.has_value() || focus_.value() != selected_)) {
+			style_.states.emplace_back(layer(StyleStates { eSelected } | StyleStates { eFocus }, selected_, focusBorder_));
+		}
+
+		return style_;
+	}
+
+	ComponentStyle text(
+		ref<const TypedAssetGuid<engine::assets::FontAsset>> font_,
+		const f32 size_,
+		const TextAlign align_,
+		ref<const engine::color> color_,
+		const u32 ellipsis_,
+		const ReflowWrap wrap_
+	) {
+		auto style = ComponentStyle {};
+		style.text = StyleRule<TextStyleAttributes>::full(TextStyleAttributes { font_, size_, 1.F, align_, ellipsis_, wrap_, color_ });
+
+		return style;
+	}
 }
