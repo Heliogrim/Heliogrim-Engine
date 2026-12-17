@@ -529,6 +529,38 @@ TEST_F(EditorSceneBoot, PoolIdentityChangesOnRealloc) {
 	system.reset();
 }
 
+/** A model removed twice before the postprocess releases its pool slot once, so the free list never hands one index to two models. */
+TEST_F(EditorSceneBoot, RemovingAModelTwiceReleasesItsSlotOnce) {
+	DirectionalLightComponent light { ComponentGuid {}, CachedActorPointer {}, nullptr };
+
+	auto system = make_uptr<render::RenderSceneSystem>();
+	system->prepare();
+	system->getRegistry().addTypeMapping<DirectionalLightComponent, graphics::scene::DirectionalLightModel>();
+	const auto pool = system->getSceneResourcePool();
+	ASSERT_NE(pool, nullptr);
+
+	std::atomic<u32> done { 0uL };
+	onFiber(
+		[&] {
+			const auto batch = std::array<ptr<SceneComponent>, 1uZ> { std::addressof(light) };
+			const auto removal = std::array<ptr<const SceneComponent>, 1uZ> { std::addressof(light) };
+			system->add(light.getMetaClass(), batch);
+			system->remove(light.getMetaClass(), removal);
+			system->remove(light.getMetaClass(), removal);
+			system->clear();
+			++done;
+		}
+	);
+	ASSERT_TRUE(eventually(done, 1uL));
+
+	const auto first = pool->lightSourcePool.acquire().instanceIndex;
+	const auto second = pool->lightSourcePool.acquire().instanceIndex;
+	EXPECT_NE(first, second);
+
+	system->cleanup();
+	system.reset();
+}
+
 /** The registry-reading fill hands the shadow pass the sun's cascades, and a zeroed block without a sun; the light count follows the pool. */
 TEST_F(EditorSceneBoot, SceneViewSourceFillsSunShadow) {
 	DirectionalLightComponent light { ComponentGuid {}, CachedActorPointer {}, nullptr };
