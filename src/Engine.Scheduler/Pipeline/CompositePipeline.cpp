@@ -16,6 +16,7 @@ using namespace hg;
 CompositePipeline::CompositePipeline(const non_owning_rptr<Schedule> schedule_) :
 	_schedule(schedule_),
 	_stopping(),
+	_running(),
 	_remaining(0u),
 	_maxInFlight(0uL),
 	_activeCalls(0uL) {}
@@ -126,6 +127,8 @@ void CompositePipeline::start() {
 }
 
 void CompositePipeline::stop() {
+	// a pipeline that is not running never ends a frame, so the wait below would hang
+	::hg::assertrt(_running.test());
 	::hg::assertrt(not _stopping.test());
 
 	_stopping.test_and_set();
@@ -136,6 +139,23 @@ void CompositePipeline::stop() {
 
 	_activeCalls.store(0uL, std::memory_order::relaxed);
 	_stopped.reset();
+}
+
+void CompositePipeline::runBetweenFrames(FnRef<void()> fn_) {
+	// pipeline must be started and no stop or window may be in flight (no re-entry)
+	::hg::assertrt(not _graph.nodes.empty());
+	::hg::assertrt(_running.test());
+	::hg::assertrt(not _stopping.test());
+
+	stop();
+	try {
+		fn_();
+	} catch (...) {
+		// the pipeline is stopped and nobody can act on this; resuming would run frames on half-stopped state
+		::hg::panic("Exception escaped runBetweenFrames window.");
+	}
+	// static tasks stay in their slots, so startFrame() (not start()) resumes
+	startFrame();
 }
 
 void CompositePipeline::destroy() {
@@ -272,6 +292,8 @@ void CompositePipeline::complete(const non_owning_rptr<CompositeSlot> slot_) {
 
 	if (prevRemaining == 1u) {
 		if (_stopping.test()) {
+			// frames end here, so stop() and runBetweenFrames() are no longer valid
+			_running.clear();
 			_stopping.clear();
 			// this call is still counted, so the releaser below is the last call to leave
 			_activeCalls.fetch_or(stoppedBit, std::memory_order::relaxed);
@@ -300,6 +322,7 @@ void CompositePipeline::pushTask(
 }
 
 void CompositePipeline::startFrame() {
+	_running.test_and_set();
 	_schedule->rollFrame();
 
 	// no node is in flight here; pushing the first root task publishes these stores to the workers

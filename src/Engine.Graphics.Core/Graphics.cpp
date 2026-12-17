@@ -79,7 +79,8 @@ void Graphics::hookEngineState() {
 				return;
 			}
 
-			// Runs inside the Teardown drain; the target tables are guarded by _targetsMtx, scene registration only mutates here.
+			// Runs from the Teardown drain and after pipeline stop, so not always on the frame thread; the target tables are
+			// guarded by _targetsMtx, scene registration only mutates from these paths.
 			_sceneManager->unregisterScene(scene);
 			cleanupTargetsByScene(scene);
 		}

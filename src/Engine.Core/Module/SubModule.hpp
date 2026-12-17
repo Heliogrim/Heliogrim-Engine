@@ -34,6 +34,13 @@ namespace hg::engine::core {
 
 		virtual void start() = 0;
 
+		/**
+		 * Stop the module.
+		 *
+		 * @details Runs between frames (`CompositePipeline::runBetweenFrames`); no stage executes meanwhile. All work of the
+		 *  stop must be finished when this returns: core modules stop after it without draining other stages, so work
+		 *  posted to a stage or task here may run after core modules stopped, and waiting on a stage here deadlocks.
+		 */
 		virtual void stop() = 0;
 
 		virtual void destroy() = 0;

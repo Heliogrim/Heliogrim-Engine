@@ -221,53 +221,46 @@ bool GameEngine::stop() {
 		return false;
 	}
 
-	// Problem: Due to the destructive behaviour of the stop functions, we need to execute them between `TickEnd` -> `TickBegin`
-	//	as we have to maintain the the constraints, data-integrity and immutability while within the bound cycle state.
-
 	/**/
-	scheduler::Signal subStoppedSignal;
+	scheduler::Signal modulesStoppedSignal;
 	scheduler::exec(
-		[this, &subStoppedSignal] {
+		[this, &modulesStoppedSignal] {
+			// Destructive phases run between frames, never inside a bound tick. Sub-modules stop first and the removed universes drain
+			// with frames running again, before any core module stops; the pipeline itself stops last.
+			_scheduler->getCompositePipeline()->runBetweenFrames(
+				[this] {
+					for (const auto& subModule : _modules.getSubModules()) {
+						subModule->stop();
+					}
 
-			for (const auto& subModule : _modules.getSubModules()) {
-				subModule->stop();
-			}
+					/**/
 
-			/**/
-
-			auto prevUniverse = _gameSession->getUniverseContext().getCurrentUniverse();
-			_gameSession->getUniverseContext().setCurrentUniverse(nullptr);
-			removeUniverse(clone(prevUniverse));
-			prevUniverse.reset();
-
-			/**/
-
-			subStoppedSignal.set();
-		}
-	);
-
-	/**/
-	subStoppedSignal.wait();
-
-	// Teardown still runs (the pipeline stops last) and destroys the universes removed above.
-	core::schedule::TeardownStage::waitRemovedUniversesDrained(*this);
-
-	/**/
-	scheduler::Signal coreStoppedSignal;
-	scheduler::exec(
-		[this, &coreStoppedSignal] {
-			_modules.forEachCoreModule(
-				[](ref<CoreModule> module_) {
-					module_.stop();
+					auto prevUniverse = _gameSession->getUniverseContext().getCurrentUniverse();
+					_gameSession->getUniverseContext().setCurrentUniverse(nullptr);
+					removeUniverse(clone(prevUniverse));
+					prevUniverse.reset();
 				}
 			);
 
-			coreStoppedSignal.set();
+			// Frames run again; wait until Teardown has destroyed the universes removed above. Sub-module stops are synchronous.
+			core::schedule::TeardownStage::waitRemovedUniversesDrained(*this);
+
+			_scheduler->getCompositePipeline()->runBetweenFrames(
+				[this] {
+					_modules.forEachCoreModule(
+						[](ref<CoreModule> module_) {
+							module_.stop();
+						}
+					);
+				}
+			);
+
+			modulesStoppedSignal.set();
 		}
 	);
 
 	/**/
-	coreStoppedSignal.wait();
+	modulesStoppedSignal.wait();
 
 	/* End the capture while the scheduler still drains it, so teardown does not overrun the rings. */
 	_observability.endCapture();
