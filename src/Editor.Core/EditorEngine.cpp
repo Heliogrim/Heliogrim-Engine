@@ -263,57 +263,52 @@ bool EditorEngine::stop() {
 	}
 
 	/**/
-	scheduler::Signal subStoppedSignal;
+	scheduler::Signal modulesStoppedSignal;
 	scheduler::exec(
-		[this, &subStoppedSignal] {
+		[this, &modulesStoppedSignal] {
+			// Destructive phases run between frames, never inside a bound tick. Sub-modules stop first and the removed universes drain
+			// with frames running again, before any core module stops; the pipeline itself stops last.
+			_scheduler->getCompositePipeline()->runBetweenFrames(
+				[this] {
+					for (const auto& subModule : _modules.getSubModules() | std::views::reverse) {
+						subModule->stop();
+					}
 
-			const auto& modules = _modules.getSubModules();
-			for (auto iter = modules.rbegin(); iter != modules.rend(); ++iter) {
-				(*iter)->stop();
-			}
+					/**/
 
-			/**/
+					auto prevEditorUniverse = _editorSession->getUniverseContext().getCurrentUniverse();
+					_editorSession->getUniverseContext().setCurrentUniverse(nullptr);
+					removeUniverse(clone(prevEditorUniverse));
+					prevEditorUniverse.reset();
 
-			auto prevEditorUniverse = _editorSession->getUniverseContext().getCurrentUniverse();
-			_editorSession->getUniverseContext().setCurrentUniverse(nullptr);
-			removeUniverse(clone(prevEditorUniverse));
-			prevEditorUniverse.reset();
+					/**/
 
-			/**/
-
-			auto prevPrimaryUniverse = _primaryGameSession->getUniverseContext().getCurrentUniverse();
-			_primaryGameSession->getUniverseContext().setCurrentUniverse(nullptr);
-			removeUniverse(clone(prevPrimaryUniverse));
-			prevPrimaryUniverse.reset();
-
-			/**/
-
-			subStoppedSignal.set();
-		}
-	);
-
-	/**/
-	subStoppedSignal.wait();
-
-	// Teardown still runs (the pipeline stops last) and destroys the universes removed above.
-	core::schedule::TeardownStage::waitRemovedUniversesDrained(*this);
-
-	/**/
-	scheduler::Signal coreStoppedSignal;
-	scheduler::exec(
-		[this, &coreStoppedSignal] {
-			_modules.forEachCoreModule(
-				[](ref<CoreModule> module_) {
-					module_.stop();
+					auto prevPrimaryUniverse = _primaryGameSession->getUniverseContext().getCurrentUniverse();
+					_primaryGameSession->getUniverseContext().setCurrentUniverse(nullptr);
+					removeUniverse(clone(prevPrimaryUniverse));
+					prevPrimaryUniverse.reset();
 				}
 			);
 
-			coreStoppedSignal.set();
+			// Frames run again; wait until Teardown has destroyed the universes removed above. Sub-module stops are synchronous.
+			core::schedule::TeardownStage::waitRemovedUniversesDrained(*this);
+
+			_scheduler->getCompositePipeline()->runBetweenFrames(
+				[this] {
+					_modules.forEachCoreModule(
+						[](ref<CoreModule> module_) {
+							module_.stop();
+						}
+					);
+				}
+			);
+
+			modulesStoppedSignal.set();
 		}
 	);
 
 	/**/
-	coreStoppedSignal.wait();
+	modulesStoppedSignal.wait();
 
 	/* End the capture while the scheduler still drains it, so teardown does not overrun the rings. */
 	_observability.endCapture();

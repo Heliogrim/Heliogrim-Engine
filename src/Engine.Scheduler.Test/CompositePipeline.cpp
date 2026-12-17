@@ -692,6 +692,112 @@ namespace SchedulerModule {
 		);
 	}
 
+	TEST(CompositePipelineTest, RunBetweenFramesRunsNoStage) {
+		withComposite(
+			[](ref<CompositePipeline> composite_) {
+				std::atomic<u32> started { 0uL };
+				std::atomic<u32> ended { 0uL };
+				std::atomic<u32> stageRuns { 0uL };
+				std::atomic_bool windowDone { false };
+				std::atomic_flag firstSeen {};
+				std::atomic_flag resumedSeen {};
+				Signal firstFrame {};
+				Signal resumed {};
+				const auto run = [&] { stageRuns.fetch_add(1uL); };
+				addDiamond(
+					composite_,
+					DiamondBodies {
+						.a = [&] {
+							run();
+							started.fetch_add(1uL);
+						},
+						.b = run,
+						.c = run,
+						.d = [&] {
+							run();
+							ended.fetch_add(1uL);
+							if (not firstSeen.test_and_set()) { firstFrame.set(); }
+							if (windowDone.load() && not resumedSeen.test_and_set()) { resumed.set(); }
+						}
+					}
+				);
+				composite_.setup();
+
+				u32 inFn = 0uL;
+				withWatchdog(
+					[&] {
+						composite_.start();
+						firstFrame.wait();
+
+						composite_.runBetweenFrames(
+							[&] {
+								// no frame is in flight: every started frame has ended
+								EXPECT_EQ(started.load(), ended.load());
+								inFn = ended.load();
+								const auto before = stageRuns.load();
+
+								// workers are alive meanwhile: a general-lane task completes, yet no stage ran
+								Signal hopped {};
+								exec([&hopped] { hopped.set(); });
+								hopped.wait();
+								EXPECT_EQ(stageRuns.load(), before);
+								windowDone.store(true);
+							}
+						);
+
+						// frames resume after the window
+						resumed.wait();
+						composite_.stop();
+					}
+				);
+				composite_.destroy();
+
+				EXPECT_GT(ended.load(), inFn);
+			}
+		);
+	}
+
+	TEST(CompositePipelineTest, StopAfterRunBetweenFramesStops) {
+		withComposite(
+			[](ref<CompositePipeline> composite_) {
+				std::atomic<u32> frames { 0uL };
+				std::atomic_flag firstSeen {};
+				Signal firstFrame {};
+				addDiamond(
+					composite_,
+					DiamondBodies {
+						.a = [] {},
+						.b = [] {},
+						.c = [] {},
+						.d = [&] {
+							frames.fetch_add(1uL);
+							if (not firstSeen.test_and_set()) { firstFrame.set(); }
+						}
+					}
+				);
+				composite_.setup();
+
+				withWatchdog(
+					[&] {
+						composite_.start();
+						firstFrame.wait();
+						composite_.runBetweenFrames([] {});
+						composite_.stop();
+						EXPECT_FALSE(composite_.isStopping());
+
+						// no frame runs once stop() returned; checked before destroy, after a general-lane hop
+						const auto stopped = frames.load();
+						Signal hopped {};
+						exec([&hopped] { hopped.set(); });
+						hopped.wait();
+						EXPECT_EQ(frames.load(), stopped);
+					}
+				);
+				composite_.destroy();
+			}
+		);
+	}
+
 	TEST(CompositePipelineTest, ExecOnStageRunsNextFrame) {
 		withComposite(
 			[](ref<CompositePipeline> composite_) {

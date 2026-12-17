@@ -36,6 +36,14 @@ namespace hg::engine::scheduler {
 
 		void stop();
 
+		/**
+		 * Runs fn_ between TickEnd and the next TickBegin, then resumes the frames.
+		 *
+		 * @details Call from a general-lane fiber, never a stage task (not enforced). Requires a started pipeline;
+		 *  must not re-enter or race stop().
+		 */
+		void runBetweenFrames(FnRef<void()> fn_);
+
 		void destroy();
 
 	private:
@@ -44,6 +52,8 @@ namespace hg::engine::scheduler {
 		 */
 		non_owning_rptr<class Schedule> _schedule;
 		std::atomic_flag _stopping;
+		// set by startFrame(), cleared by the frame end that stops; stop() and runBetweenFrames() require it
+		std::atomic_flag _running;
 		Signal _stopped;
 
 	public:
