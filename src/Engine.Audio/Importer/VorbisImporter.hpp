@@ -15,20 +15,8 @@ namespace hg::engine::audio {
 		using base_type::import_result_type;
 
 	public:
-		/**
-		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 13.09.2021
-		 */
 		VorbisImporter() noexcept = default;
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 13.09.2021
-		 */
 		~VorbisImporter() noexcept override = default;
 
 	public:

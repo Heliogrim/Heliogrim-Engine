@@ -25,19 +25,10 @@ namespace hg::engine::resource {
 		using typed_resource_type = Resource<ValueType_>;
 
 	public:
-		/**
-		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 27.08.2021
-		 */
 		constexpr TypedManageGuard() noexcept = default;
 
 		/**
 		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 28.08.2021
 		 *
 		 * @param resource_ The resource to guard.
 		 */
@@ -46,9 +37,6 @@ namespace hg::engine::resource {
 
 		/**
 		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 28.08.2021
 		 *
 		 * @param resource_ The resource to guard.
 		 * @param flags_ The guarding flags to apply while acquiring.
@@ -63,9 +51,6 @@ namespace hg::engine::resource {
 		 *  behaviour flags are already acquired by the caller and stored exclusively
 		 *  to this instance.
 		 *
-		 * @author Julius
-		 * @date 20.02.2023
-		 *
 		 * @param resource_ The resource to guard.
 		 * @param flags_ The acquired guarding flags_
 		 */
@@ -79,9 +64,6 @@ namespace hg::engine::resource {
 		/**
 		 * Constructor
 		 *
-		 * @author Julius
-		 * @date 28.08.2021
-		 *
 		 * @param resource_ The resource to guard.
 		 * @param flags_ The guarding flags to apply while acquiring.
 		 */
@@ -92,31 +74,11 @@ namespace hg::engine::resource {
 		) :
 			ManageGuard(resource_, flags_, ::hg::concurrent::defer_lock) {}
 
-		/**
-		 * Copy Constructor
-		 *
-		 * @author Julius
-		 * @date 28.08.2021
-		 */
 		TypedManageGuard(cref<this_type>) = delete;
 
-		/**
-		 * Move Constructor
-		 *
-		 * @author Julius
-		 * @date 28.08.2021
-		 *
-		 * @param  other_ The other.
-		 */
 		[[nodiscard]] TypedManageGuard(mref<this_type> other_) noexcept :
 			ManageGuard(std::move(other_)) {}
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 28.08.2021
-		 */
 		~TypedManageGuard() noexcept override = default;
 
 	public:

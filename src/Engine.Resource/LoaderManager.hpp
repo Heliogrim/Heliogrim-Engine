@@ -27,20 +27,8 @@ namespace hg::engine::resource {
 		using response_base_type = smr<ResourceBase>;
 
 	public:
-		/**
-		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 30.08.2021
-		 */
 		explicit LoaderManager(_In_ cref<StorageModule> storageModule_);
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 30.08.2021
-		 */
 		~LoaderManager();
 
 	private:
@@ -65,9 +53,6 @@ namespace hg::engine::resource {
 		/**
 		 * Registers the given loader for the referenced typeId
 		 *
-		 * @author Julius
-		 * @date 30.08.2021
-		 *
 		 * @param  typeId_ The asset_type_id.
 		 * @param  loader_ The loader.
 		 *
@@ -83,9 +68,6 @@ namespace hg::engine::resource {
 		/**
 		 * Unregisters the given loader for all typeIds
 		 *
-		 * @author Julius
-		 * @date 30.08.2021
-		 *
 		 * @param  loader_ The loader.
 		 *
 		 * @returns True if any succeeds, false if it fails.
@@ -94,9 +76,6 @@ namespace hg::engine::resource {
 
 		/**
 		 * Unregisters the given loader for the referenced typeId
-		 *
-		 * @author Julius
-		 * @date 30.08.2021
 		 *
 		 * @param  typeId_ Identifier for the type.
 		 *
@@ -115,9 +94,6 @@ namespace hg::engine::resource {
 		/**
 		 * Preloads the requested resource underlying of given asset
 		 *
-		 * @author Julius
-		 * @date 07.12.2021
-		 *
 		 * @param asset_ The asset from where to load the underlying resource.
 		 * @param options_ (Optional) Options for controlling the loading operation.
 		 *
@@ -128,9 +104,6 @@ namespace hg::engine::resource {
 		/**
 		 * Loads the requested resource underlying of given asset
 		 *
-		 * @author Julius
-		 * @date 07.12.2021
-		 *
 		 * @param asset_ The asset from where to load the underlying resource.
 		 * @param options_ (Optional) Options for controlling the loading operation.
 		 *
@@ -140,9 +113,6 @@ namespace hg::engine::resource {
 
 		/**
 		 * Loads the requested resource underlying of given asset immediately
-		 *
-		 * @author Julius
-		 * @date 07.12.2021
 		 *
 		 * @param asset_ The asset from where to load the underlying resource.
 		 * @param options_ (Optional) Options for controlling the loading operation.

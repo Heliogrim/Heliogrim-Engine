@@ -6,21 +6,10 @@
 namespace hg::engine::graphics {
     class Skybox {
     public:
-        /**
-         * Constructor
-         *
-         * @author Julius
-         * @date 23.12.2020
-         *
-         * @param  device_ The device.
-         */
         Skybox(cref<sptr<Device>> device_);
 
         /**
          * Gets the geometry
-         *
-         * @author Julius
-         * @date 23.12.2020
          *
          * @returns A ptr&lt;const Mesh&gt;
          */
@@ -29,9 +18,6 @@ namespace hg::engine::graphics {
         /**
          * Gets the geometry
          *
-         * @author Julius
-         * @date 23.12.2020
-         *
          * @returns A ptr&lt;const Mesh&gt;
          */
         ptr<const Mesh> geometry();
@@ -39,18 +25,12 @@ namespace hg::engine::graphics {
         /**
          * Gets the cubemap
          *
-         * @author Julius
-         * @date 23.12.2020
-         *
          * @returns A cref&lt;Texture&gt;
          */
         cref<Texture> cubemap() const;
 
         /**
          * Gets the cubemap
-         *
-         * @author Julius
-         * @date 23.12.2020
          *
          * @returns A ref&lt;Texture&gt;
          */

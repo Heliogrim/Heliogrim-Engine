@@ -28,17 +28,11 @@ namespace hg::engine::graphics {
 	public:
 		/**
 		 * Setups this
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 */
 		void setup(const bool headless_ = false, const ptr<const void> instanceNext_ = nullptr);
 
 		/**
 		 * Destroys this
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 */
 		void destroy();
 
@@ -50,9 +44,6 @@ namespace hg::engine::graphics {
 	public:
 		/**
 		 * Instance casting operator
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 *
 		 * @returns The result of the operation.
 		 */
@@ -68,9 +59,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Get available extensions for api driver
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 */
 		static Vector<const char*> getExtensions();
 	};

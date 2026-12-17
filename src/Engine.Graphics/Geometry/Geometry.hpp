@@ -13,29 +13,14 @@ namespace hg::engine::graphics {
         using reference_type = Geometry&;
         using const_reference_type = const Geometry&;
 
-        /**
-         * Destructor
-         *
-         * @author Julius
-         * @date 19.02.2021
-         */
         virtual ~Geometry() = default;
 
     protected:
-        /**
-         * Default constructor
-         *
-         * @author Julius
-         * @date 19.02.2021
-         */
         Geometry() = default;
 
     public:
         /**
          * Gets the convert
-         *
-         * @author Julius
-         * @date 19.02.2021
          *
          * @returns A Mesh.
          */

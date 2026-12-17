@@ -18,12 +18,6 @@ namespace hg::math {
 		using scale_type = Vector3f32;
 
 	public:
-		/**
-		 * Default Constructor
-		 *
-		 * @author Julius
-		 * @date 26.11.2021
-		 */
 		constexpr Transform() noexcept :
 			_location(),
 			_rotator(),
@@ -34,9 +28,6 @@ namespace hg::math {
 		/**
 		 * Move Constructor
 		 *
-		 * @author Julius
-		 * @date 26.11.2021
-		 *
 		 * @param other_ The transform to move from.
 		 */
 		Transform(mref<Transform> other_) noexcept = default;
@@ -44,27 +35,15 @@ namespace hg::math {
 		/**
 		 * Copy Constructor
 		 *
-		 * @author Julius
-		 * @date 26.11.2021
-		 *
 		 * @param other_ The transform to copy from.
 		 */
 		Transform(cref<Transform> other_) = default;
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 26.11.2021
-		 */
 		~Transform() = default;
 
 	public:
 		/**
 		 * Move Assignment
-		 *
-		 * @author Julius
-		 * @date 02.12.2021
 		 *
 		 * @param other_ The transform to move from.
 		 *
@@ -74,9 +53,6 @@ namespace hg::math {
 
 		/**
 		 * Copy Assignment
-		 *
-		 * @author Julius
-		 * @date 02.12.2021
 		 *
 		 * @param other_ The transform to copy from.
 		 *

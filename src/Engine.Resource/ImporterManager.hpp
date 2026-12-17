@@ -15,20 +15,8 @@ namespace hg::engine::res {
 		using const_reference_type = cref<value_type>;
 
 	public:
-		/**
-		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 12.09.2021
-		 */
 		ImporterManager() noexcept = default;
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 12.09.2021
-		 */
 		~ImporterManager() noexcept;
 
 	private:
@@ -45,9 +33,6 @@ namespace hg::engine::res {
 		/**
 		 * Registers the given importer for the referenced fileTypeId_
 		 *
-		 * @author Julius
-		 * @date 12.09.2021
-		 *
 		 * @param  fileTypeId_ Identifier for the file type.
 		 * @param  importer_ The importer.
 		 *
@@ -58,9 +43,6 @@ namespace hg::engine::res {
 		/**
 		 * Unregisters the given importer for all FileTypeIds
 		 *
-		 * @author Julius
-		 * @date 12.09.2021
-		 *
 		 * @param  importer_ The importer.
 		 *
 		 * @returns True if it succeeds, false if it fails.
@@ -69,9 +51,6 @@ namespace hg::engine::res {
 
 		/**
 		 * Unregisters the importer for the referenced fileTypeId_
-		 *
-		 * @author Julius
-		 * @date 12.09.2021
 		 *
 		 * @param  fileTypeId_ Identifier for the file type.
 		 *
@@ -82,9 +61,6 @@ namespace hg::engine::res {
 	private:
 		/**
 		 * Query for a suitable importer based on FileTypeId and File
-		 *
-		 * @author Julius
-		 * @date 22.09.2021
 		 *
 		 * @param  fileType_ Type of the file.
 		 * @param  file_ The file.

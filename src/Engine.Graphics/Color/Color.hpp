@@ -8,19 +8,10 @@ namespace hg::engine {
 	class color :
 		public math::fvec4 {
 	public:
-		/**
-		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 31.08.2020
-		 */
 		color();
 
 		/**
 		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 31.08.2020
 		 *
 		 * @param  r_ The r.
 		 * @param  g_ The g.
@@ -33,29 +24,15 @@ namespace hg::engine {
 		/**
 		 * Constructor
 		 *
-		 * @author Julius
-		 * @date 31.08.2020
-		 *
 		 * @param  rgb_ The RGB.
 		 * @param  a_ (Optional) A.
 		 */
 		color(const math::fvec3& rgb_, const float a_ = 1.F);
 
-		/**
-		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 31.08.2020
-		 *
-		 * @param  rgba_ The RGBA.
-		 */
 		color(const math::fvec4& rgba_);
 
 		/**
 		 * Gets the RGB space values
-		 *
-		 * @author Julius
-		 * @date 31.08.2020
 		 *
 		 * @returns A types::fvec3.
 		 */
@@ -64,18 +41,12 @@ namespace hg::engine {
 		/**
 		 * Gets the RGBA space values
 		 *
-		 * @author Julius
-		 * @date 31.08.2020
-		 *
 		 * @returns A types::fvec4.
 		 */
 		[[nodiscard]] math::fvec4 rgba() const;
 
 		/**
 		 * Gets the HSL space values
-		 *
-		 * @author Julius
-		 * @date 31.08.2020
 		 *
 		 * @returns A types::fvec3.
 		 */
@@ -84,9 +55,6 @@ namespace hg::engine {
 		/**
 		 * Gets the HSLA space values
 		 *
-		 * @author Julius
-		 * @date 31.08.2020
-		 *
 		 * @returns A types::fvec4.
 		 */
 		[[nodiscard]] math::fvec4 hsla() const;
@@ -94,18 +62,12 @@ namespace hg::engine {
 		/**
 		 * Converts this to a vector 3
 		 *
-		 * @author Julius
-		 * @date 17.11.2020
-		 *
 		 * @returns The result of the operation.
 		 */
 		operator math::fvec3() const;
 
 		/**
 		 * Converts this to a vector 4
-		 *
-		 * @author Julius
-		 * @date 17.11.2020
 		 *
 		 * @returns The result of the operation.
 		 */

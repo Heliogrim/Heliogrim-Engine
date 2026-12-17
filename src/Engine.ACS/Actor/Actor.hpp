@@ -52,9 +52,6 @@ namespace hg {
 
 	/**
 	 * The base class of every actor
-	 *
-	 * @author Julius
-	 * @date 25.11.2021
 	 */
 	class Actor :
 		public InheritBase<Actor> {
@@ -74,40 +71,22 @@ namespace hg {
 		inline constexpr static type_id typeId { "Actor"_typeId };
 
 	public:
-		/**
-		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 25.11.2021
-		 */
 		Actor(cref<ActorInitializer> initializer_) noexcept;
 
 		Actor(cref<this_type>) = delete;
 
 		Actor(mref<this_type>) noexcept = delete;
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 25.11.2021
-		 */
 		~Actor() noexcept override;
 
 	public:
 		/**
 		 * Move Assignment
-		 *
-		 * @author Julius
-		 * @date 25.11.2021
 		 */
 		ref<Actor> operator=(mref<Actor>) noexcept = delete;
 
 		/**
 		 * Copy Assignment
-		 *
-		 * @author Julius
-		 * @date 25.11.2021
 		 */
 		ref<Actor> operator=(cref<Actor>) = delete;
 
@@ -119,9 +98,6 @@ namespace hg {
 	public:
 		/**
 		 * Gets the unique identifier of this actor object
-		 *
-		 * @author Julius
-		 * @date 25.11.2021
 		 *
 		 * @returns The actor_guid of this actor object.
 		 */
@@ -314,9 +290,6 @@ namespace hg {
 		/**
 		 * Callback to register all related components of this actor
 		 *
-		 * @author Julius
-		 * @date 01.12.2021
-		 *
 		 * @param universe_ The universe where is actor will be committed to.
 		 * @param context_ The context where to register components.
 		 */
@@ -365,9 +338,6 @@ namespace hg {
 	/**
 	 * Registers a new ActorClass to the engine
 	 *
-	 * @author Julius
-	 * @date 25.11.2021
-	 *
 	 * @param class_ The reflected actor class instance to register.
 	 *
 	 * @returns True if register succeeded, otherwise false
@@ -376,9 +346,6 @@ namespace hg {
 
 	/**
 	 * Registers a new ActorType to the engine
-	 *
-	 * @author Julius
-	 * @date 25.11.2021
 	 *
 	 * @details This template invocation will automatically generate a reflected ActorClass to register to the engine
 	 *
@@ -407,9 +374,6 @@ namespace hg {
 	 *
 	 * @details This will not populate the scene like calling a actor spawn function.
 	 *
-	 * @author Julius
-	 * @date 25.11.2021
-	 *
 	 * @returns A pointer to the newly created actor if succeeded, otherwise nullptr
 	 */
 	[[nodiscard]] extern VolatileActor<> CreateActor();
@@ -419,9 +383,6 @@ namespace hg {
 	 *
 	 * @details This will not populate the scene like calling a actor spawn function.
 	 *
-	 * @author Julius
-	 * @date 25.11.2021
-	 *
 	 * @returns A future, containing the newly created actor if succeeded, otherwise nullptr
 	 */
 	[[nodiscard]] extern Future<VolatileActor<>> CreateActor(async_t);
@@ -430,9 +391,6 @@ namespace hg {
 	 * Creates a new actor object based on given actor class
 	 *
 	 * @details This will not populate the scene like calling a actor spawn function.
-	 *
-	 * @author Julius
-	 * @date 25.11.2021
 	 *
 	 * @param class_ The meta class of the (dynamic, pooled) actor type to instantiate
 	 *
@@ -469,9 +427,6 @@ namespace hg {
 	 *
 	 * @details This will not populate the scene like calling a actor spawn function.
 	 *
-	 * @author Julius
-	 * @date 26.11.2021
-	 *
 	 * @param class_ The actor class to instantiate.
 	 * @param serialized_ The serialized data to use.
 	 *
@@ -487,9 +442,6 @@ namespace hg {
 	 *
 	 * @details This will not populate the scene like calling a actor spawn function.
 	 *
-	 * @author Julius
-	 * @date 25.11.2021
-	 *
 	 * @param actor_ The actor to clone from.
 	 * @param universe_ The universe where to create the new actor
 	 *
@@ -503,9 +455,6 @@ namespace hg {
 	/**
 	 * Creates a new actor object based on given actor class and mounts it
 	 *
-	 * @author Julius
-	 * @date 25.11.2021
-	 *
 	 * @param class_ The actor class to instantiate.
 	 * @param universe_ The universe where to create and place the new actor
 	 *
@@ -518,9 +467,6 @@ namespace hg {
 
 	/**
 	 * Creates a new actor object based on given actor class and mounts it
-	 *
-	 * @author Julius
-	 * @date 25.11.2021
 	 *
 	 * @details Will populate the instantiated actor by given serialized data
 	 *

@@ -29,12 +29,6 @@ namespace hg::engine::graphics {
 		);
 
 	public:
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 20.11.2020
-		 */
 		~SparseTexturePage() noexcept;
 
 	private:
@@ -53,18 +47,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Get the underlying paged virtual memory
 		 *
-		 * @author Julius
-		 * @date 19.06.2022
-		 *
 		 * @returns A non owning pointer to the const VirtualMemoryPage.
 		 */
 		[[nodiscard]] nmpt<VirtualMemoryPage> memory() const noexcept;
 
 		/**
 		 * Check whether this is currently residential
-		 *
-		 * @author Julius
-		 * @date 20.11.2020
 		 *
 		 * @returns True if it succeeds, false if it fails.
 		 */

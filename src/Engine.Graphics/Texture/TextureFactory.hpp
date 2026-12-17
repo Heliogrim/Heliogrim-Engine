@@ -43,9 +43,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Cast that converts the given to a bool
 		 *
-		 * @author Julius
-		 * @date 07.12.2020
-		 *
 		 * @returns The result of the operation.
 		 */
 		explicit operator bool() const;
@@ -88,9 +85,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Cast that converts the given  to a bool
-		 *
-		 * @author Julius
-		 * @date 07.12.2020
 		 *
 		 * @returns The result of the operation.
 		 */
@@ -140,9 +134,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the singleton instance
 		 *
-		 * @author Julius
-		 * @date 14.12.2020
-		 *
 		 * @returns A ptr&lt;Ty&gt;
 		 */
 		[[nodiscard]] static ptr<TextureFactory> get() {
@@ -151,9 +142,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Destroys this
-		 *
-		 * @author Julius
-		 * @date 04.12.2020
 		 */
 		static void destroy();
 
@@ -163,22 +151,8 @@ namespace hg::engine::graphics {
 		 */
 		static ptr<TextureFactory> _instance;
 
-		/**
-		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 04.12.2020
-		 *
-		 * @param  device_ The device.
-		 */
 		TextureFactory(cref<sptr<Device>> device_);
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 04.12.2020
-		 */
 		virtual ~TextureFactory() noexcept;
 
 	protected:
@@ -191,9 +165,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the device
 		 *
-		 * @author Julius
-		 * @date 04.12.2020
-		 *
 		 * @returns A const.
 		 */
 		[[nodiscard]] cref<sptr<Device>> device() const noexcept;
@@ -201,9 +172,6 @@ namespace hg::engine::graphics {
 	public:
 		/**
 		 * Builds a Texture
-		 *
-		 * @author Julius
-		 * @date 04.12.2020
 		 *
 		 * @param  payload_ The payload.
 		 *
@@ -215,9 +183,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Builds internal Texture View
-		 *
-		 * @author Julius
-		 * @date 14.12.2020
 		 *
 		 * @param [in,out] texture_ The texture.
 		 * @param options_ The options to take into account ( default will use auto-deduction from texture )
@@ -246,9 +211,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Builds a virtual Texture
-		 *
-		 * @author Julius
-		 * @date 04.12.2020
 		 *
 		 * @param  payload_ The payload.
 		 *

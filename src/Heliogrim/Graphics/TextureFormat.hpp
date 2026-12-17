@@ -10,9 +10,6 @@ namespace hg {
 	/**
 	 * Query if 'format_' is depth format
 	 *
-	 * @author Julius
-	 * @date 07.01.2021
-	 *
 	 * @param  format_ The format to check
 	 *
 	 * @returns True if depth format, false if not.
@@ -22,9 +19,6 @@ namespace hg {
 	/**
 	 * Query if 'format_' is stencil format
 	 *
-	 * @author Julius
-	 * @date 07.01.2021
-	 *
 	 * @param  format_ The format to check
 	 *
 	 * @returns True if stencil format, false if not.
@@ -33,9 +27,6 @@ namespace hg {
 
 	/**
 	 * Query if 'format_' is depth stencil format
-	 *
-	 * @author Julius
-	 * @date 07.01.2021
 	 *
 	 * @param  format_ The format to check
 	 *

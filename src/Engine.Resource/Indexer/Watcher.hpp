@@ -17,43 +17,15 @@ namespace hg::engine::res {
 	public:
 		Watcher(cref<::hg::fs::File> root_);
 
-		/**
-		 * Copy Constructor
-		 *
-		 * @author Julius
-		 * @date 23.09.2021
-		 */
 		Watcher(const_reference_type) = delete;
 
-		/**
-		 * Move Constructor
-		 *
-		 * @author Julius
-		 * @date 23.09.2021
-		 */
 		Watcher(mref<value_type>) = delete;
 
 		~Watcher();
 
 	public:
-		/**
-		 * Copy Assignment operator
-		 *
-		 * @author Julius
-		 * @date 23.09.2021
-		 *
-		 * @returns A shallow copy of this.
-		 */
 		reference_type operator=(const_reference_type) = delete;
 
-		/**
-		 * Move Assignment operator
-		 *
-		 * @author Julius
-		 * @date 23.09.2021
-		 *
-		 * @returns A shallow copy of this.
-		 */
 		reference_type operator=(mref<value_type>) = delete;
 
 	public:

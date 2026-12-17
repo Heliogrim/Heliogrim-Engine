@@ -30,20 +30,8 @@ namespace hg::engine {
 		using const_reference_type = cref<value_type>;
 
 	public:
-		/**
-		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 30.08.2021
-		 */
 		ResourceManager() noexcept;
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 30.08.2021
-		 */
 		~ResourceManager() noexcept;
 
 	private:
@@ -57,9 +45,6 @@ namespace hg::engine {
 	public:
 		/**
 		 * Run setup routine for resource module
-		 *
-		 * @author Julius
-		 * @date 30.08.2021
 		 */
 		void setup();
 
@@ -67,9 +52,6 @@ namespace hg::engine {
 
 		/**
 		 * Schedules this
-		 *
-		 * @author Julius
-		 * @date 22.09.2021
 		 */
 		void schedule();
 

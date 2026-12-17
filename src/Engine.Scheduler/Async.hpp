@@ -9,9 +9,6 @@ namespace hg::engine::scheduler {
 	/**
 	 * Delays
 	 *
-	 * @author Julius
-	 * @date 16.11.2020
-	 *
 	 * @param [in] task_ The task.
 	 * @param 	   ticks_ The ticks.
 	 */
@@ -19,9 +16,6 @@ namespace hg::engine::scheduler {
 
 	/**
 	 * Delays
-	 *
-	 * @author Julius
-	 * @date 16.11.2020
 	 *
 	 * @param [in] fnc_ The function.
 	 * @param 	   ticks_ The ticks.
@@ -31,9 +25,6 @@ namespace hg::engine::scheduler {
 	/**
 	 * Executes the given task
 	 *
-	 * @author Julius
-	 * @date 16.11.2020
-	 *
 	 * @param [in] task_ The task.
 	 */
 	void exec(_In_ mref<non_owning_rptr<const task::TaskDelegate>> task_);
@@ -42,9 +33,6 @@ namespace hg::engine::scheduler {
 
 	/**
 	 * Executes the given function as task
-	 *
-	 * @author Julius
-	 * @date 16.11.2020
 	 *
 	 * @param [in] fnc_ The function.
 	 */

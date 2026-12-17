@@ -19,18 +19,12 @@ namespace hg::engine::graphics {
         /**
          * Updates the given src_
          *
-         * @author Julius
-         * @date 20.11.2020
-         *
          * @param  src_ Source for the.
          */
         void update(math::mat4 src_);
 
         /**
          * Check spherical
-         *
-         * @author Julius
-         * @date 20.11.2020
          *
          * @param  origin_ The origin.
          * @param  radius_ The radius.

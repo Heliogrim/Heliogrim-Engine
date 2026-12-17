@@ -36,9 +36,6 @@ namespace hg::fs {
 		/**
 		 * Constructor
 		 *
-		 * @author Julius
-		 * @date 16.09.2021
-		 *
 		 * @param  url_ URL_ of the resource.
 		 */
 		File(cref<string_view> url_);

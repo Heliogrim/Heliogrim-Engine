@@ -8,9 +8,6 @@ namespace hg::math {
     /**
      * A fast ceiling 2.
      *
-     * @author Julius
-     * @date 27.08.2021
-     *
      * @tparam Type_ Type of the type.
      */
     template <std::integral Type_>

@@ -27,22 +27,8 @@ namespace hg::engine::graphics::cache {
 		using store_result_type = Result<StoreResultType, cache_value_type>;
 
 	public:
-		/**
-		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 18.06.2022
-		 *
-		 * @param   device_ The device.
-		 */
 		GlobalResourceCache(cref<sptr<Device>> device_);
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 18.06.2022
-		 */
 		~GlobalResourceCache();
 
 	private:

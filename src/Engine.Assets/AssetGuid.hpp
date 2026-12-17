@@ -20,18 +20,12 @@ namespace hg {
 	/**
 	 * Generates an unstable asset unique identifier
 	 *
-	 * @author Julius
-	 * @date 23.10.2020
-	 *
 	 * @returns The asset unique identifier.
 	 */
 	extern AssetGuid generate_unstable_asset_guid();
 
 	/**
 	 * Generates an asset unique identifier
-	 *
-	 * @author Julius
-	 * @date 02.03.2020
 	 *
 	 * @returns The asset unique identifier.
 	 */

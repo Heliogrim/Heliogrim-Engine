@@ -30,9 +30,6 @@ namespace hg {
 
 	/**
 	 * A stateful event emitter.
-	 *
-	 * @author Julius
-	 * @date 18.01.2020
 	 */
 	template <
 		IsStatefulEvent EventType_,
@@ -75,9 +72,6 @@ namespace hg {
 		/**
 		 * Register a listener function and returns a handle
 		 *
-		 * @author Julius
-		 * @date 07.10.2021
-		 *
 		 * @param  fnc_ The function.
 		 *
 		 * @returns An u64.
@@ -94,9 +88,6 @@ namespace hg {
 
 		/**
 		 * Removes a listener by the given handle
-		 *
-		 * @author Julius
-		 * @date 07.10.2021
 		 *
 		 * @param  handle_ The handle to remove.
 		 *
@@ -157,9 +148,6 @@ namespace hg {
 
 	/**
 	 * The stateless event emitter base.
-	 *
-	 * @author Julius
-	 * @date 19.01.2020
 	 */
 	template <
 		IsStatelessEvent EventType_,
@@ -209,36 +197,13 @@ namespace hg {
 		~StatelessEventEmitterBase() override = default;
 
 	public:
-		/**
-		 * Copy Assignment operator
-		 *
-		 * @author Julius
-		 * @date 12.10.2021
-		 *
-		 * @param  other_ The other.
-		 *
-		 * @returns A reference to this.
-		 */
 		ref<this_type> operator=(cref<this_type> other_) = delete;
 
-		/**
-		 * Move Assignment operator
-		 *
-		 * @author Julius
-		 * @date 12.10.2021
-		 *
-		 * @param  other_ The other.
-		 *
-		 * @returns A reference to this.
-		 */
 		ref<this_type> operator=(mref<this_type> other_) noexcept = delete;
 
 	public:
 		/**
 		 * Register a listener function and returns a handle
-		 *
-		 * @author Julius
-		 * @date 07.10.2021
 		 *
 		 * @param  fnc_ The function.
 		 *
@@ -258,9 +223,6 @@ namespace hg {
 
 		/**
 		 * Removes a listener by the given handle
-		 *
-		 * @author Julius
-		 * @date 07.10.2021
 		 *
 		 * @param  handle_ The handle to remove.
 		 *

@@ -11,55 +11,21 @@ import Engine.Graphics;
 namespace hg::engine::graphics {
 	class Framebuffer {
 	public:
-		/**
-		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 21.11.2020
-		 *
-		 * @param  device_ The device.
-		 */
 		Framebuffer(cref<sptr<Device>> device_);
 
-		/**
-		 * Copy constructor
-		 *
-		 * @author Julius
-		 * @date 12.12.2020
-		 */
 		Framebuffer(cref<Framebuffer>) = delete;
 
-		/**
-		 * Move Constructor
-		 *
-		 * @author Julius
-		 * @date 01.02.2021
-		 *
-		 * @param  other_ The other.
-		 */
 		Framebuffer(mref<Framebuffer> other_) noexcept;
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 21.11.2020
-		 */
 		~Framebuffer() noexcept;
 
 		/**
 		 * Destroys this
-		 *
-		 * @author Julius
-		 * @date 21.11.2020
 		 */
 		void destroy();
 
 		/**
 		 * Setups this
-		 *
-		 * @author Julius
-		 * @date 21.11.2020
 		 */
 		void setup();
 
@@ -82,9 +48,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the extent
 		 *
-		 * @author Julius
-		 * @date 31.01.2021
-		 *
 		 * @returns A cref&lt;math::uivec2&gt;
 		 */
 		[[nodiscard]] cref<math::uivec2> extent() const noexcept;
@@ -92,18 +55,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the width
 		 *
-		 * @author Julius
-		 * @date 21.11.2020
-		 *
 		 * @returns An u32.
 		 */
 		[[nodiscard]] u32 width() const noexcept;
 
 		/**
 		 * Gets the height
-		 *
-		 * @author Julius
-		 * @date 21.11.2020
 		 *
 		 * @returns An u32.
 		 */
@@ -113,9 +70,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Sets an extent
-		 *
-		 * @author Julius
-		 * @date 03.12.2020
 		 *
 		 * @param  extent_ The extent.
 		 */
@@ -132,9 +86,6 @@ namespace hg::engine::graphics {
 	public:
 		/**
 		 * Gets the device
-		 *
-		 * @author Julius
-		 * @date 21.11.2020
 		 *
 		 * @returns A const.
 		 */
@@ -161,18 +112,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the framebuffer
 		 *
-		 * @author Julius
-		 * @date 21.11.2020
-		 *
 		 * @returns A reference to a const vk::Framebuffer.
 		 */
 		[[nodiscard]] const vk::Framebuffer& vkFramebuffer() const noexcept;
 
 		/**
 		 * Cast that converts this to a vk::Framebuffer
-		 *
-		 * @author Julius
-		 * @date 21.11.2020
 		 *
 		 * @returns The result of the operation.
 		 */

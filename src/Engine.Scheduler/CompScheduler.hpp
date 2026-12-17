@@ -26,28 +26,13 @@ namespace hg::engine {
 		using task_type = ::hg::engine::scheduler::task::TaskDelegate;
 
 	public:
-		/**
-		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 14.11.2020
-		 */
 		CompScheduler() noexcept;
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 13.11.2020
-		 */
 		~CompScheduler() override;
 
 	public:
 		/**
 		 * Setups the given workers
-		 *
-		 * @author Julius
-		 * @date 13.11.2020
 		 *
 		 * @param  workers_ The workers (0 derives the count from the reserve).
 		 * @param  reserve_ Logical threads left to non-worker threads (0 selects the default).
@@ -62,9 +47,6 @@ namespace hg::engine {
 		/**
 		 * Delays a task_ for ticks_
 		 *
-		 * @author Julius
-		 * @date 13.11.2020
-		 *
 		 * @param [in] task_ The task.
 		 * @param 	   ticks_ The ticks.
 		 */
@@ -72,9 +54,6 @@ namespace hg::engine {
 
 		/**
 		 * Executes the given task
-		 *
-		 * @author Julius
-		 * @date 16.11.2020
 		 *
 		 * @param [in] task_ The task.
 		 */
@@ -102,9 +81,6 @@ namespace hg::engine {
 		/**
 		 * Gets worker count
 		 *
-		 * @author Julius
-		 * @date 13.11.2020
-		 *
 		 * @returns The worker count.
 		 */
 		[[nodiscard]] size_t getWorkerCount() const override;
@@ -113,9 +89,6 @@ namespace hg::engine {
 
 		/**
 		 * Waits this 
-		 *
-		 * @author Julius
-		 * @date 13.11.2020
 		 */
 		void wait() const override;
 

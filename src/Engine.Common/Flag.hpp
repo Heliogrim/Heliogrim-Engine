@@ -18,69 +18,32 @@ namespace hg {
 		/** Type of the value */
 		using value_type = UTy;
 
-		/**
-		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 20.12.2020
-		 */
 		constexpr Flag() noexcept = default;
 
-		/**
-		 * Copy constructor
-		 *
-		 * @author Julius
-		 * @date 20.12.2020
-		 *
-		 * @param  other_ The other.
-		 */
 		constexpr Flag(const Flag& other_) noexcept = default;
 
 		/**
 		 * Move constructor
 		 *
-		 * @author Julius
-		 * @date 20.12.2020
-		 *
 		 * @param [in,out] other_ The other.
 		 */
 		constexpr Flag(Flag&& other_) noexcept = default;
 
-		/**
-		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 20.12.2020
-		 *
-		 * @param  initial_ The initial.
-		 */
 		constexpr Flag(const Ty& initial_) noexcept :
 			unwrap(static_cast<value_type>(initial_)) {}
 
 		/**
 		 * Constructor
 		 *
-		 * @author Julius
-		 * @date 14.11.2022
-		 *
 		 * @param initial_ The initial underlying value
 		 */
 		constexpr Flag(const value_type& initial_) noexcept :
 			unwrap(initial_) {}
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 20.12.2020
-		 */
 		constexpr ~Flag() noexcept = default;
 
 		/**
 		 * Bitwise 'or' assignment operator
-		 *
-		 * @author Julius
-		 * @date 20.12.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -94,9 +57,6 @@ namespace hg {
 		/**
 		 * Bitwise 'or' assignment operator
 		 *
-		 * @author Julius
-		 * @date 20.12.2020
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns The result of the operation.
@@ -108,9 +68,6 @@ namespace hg {
 
 		/**
 		 * Bitwise 'or' operator
-		 *
-		 * @author Julius
-		 * @date 20.12.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -124,9 +81,6 @@ namespace hg {
 		/**
 		 * Bitwise 'or' operator
 		 *
-		 * @author Julius
-		 * @date 20.12.2020
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns The result of the operation.
@@ -139,9 +93,6 @@ namespace hg {
 		/**
 		 * Bitwise 'and' operator
 		 *
-		 * @author Julius
-		 * @date 20.12.2020
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns The result of the operation.
@@ -153,9 +104,6 @@ namespace hg {
 		/**
 		 * Bitwise 'and' operator
 		 *
-		 * @author Julius
-		 * @date 20.12.2020
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns The result of the operation.
@@ -164,30 +112,10 @@ namespace hg {
 			return unwrap & static_cast<value_type>(other_);
 		}
 
-		/**
-		 * Assignment operator
-		 *
-		 * @author Julius
-		 * @date 20.12.2020
-		 *
-		 * @param  other_ The other.
-		 *
-		 * @returns A shallow copy of this.
-		 */
 		Flag operator=(const Ty& other_) const noexcept {
 			return Flag { other_ };
 		}
 
-		/**
-		 * Assignment operator
-		 *
-		 * @author Julius
-		 * @date 20.12.2020
-		 *
-		 * @param  other_ The other.
-		 *
-		 * @returns A shallow copy of this.
-		 */
 		Flag& operator=(const Ty& other_) noexcept {
 			unwrap = static_cast<value_type>(other_);
 			return *this;
@@ -195,9 +123,6 @@ namespace hg {
 
 		/**
 		 * Copy Assignment operator
-		 *
-		 * @author Julius
-		 * @date 07.11.2021
 		 *
 		 * @param other_ The other flag.
 		 *
@@ -215,9 +140,6 @@ namespace hg {
 		/**
 		 * Move Assignment operator
 		 *
-		 * @author Julius
-		 * @date 07.11.2021
-		 *
 		 * @param other_ The other flag.
 		 *
 		 * @returns A shallow copy of this.
@@ -234,9 +156,6 @@ namespace hg {
 		/**
 		 * Equality operator
 		 *
-		 * @author Julius
-		 * @date 06.10.2021
-		 *
 		 * @param  value_ The value.
 		 *
 		 * @returns True if the parameters are considered equivalent.
@@ -247,9 +166,6 @@ namespace hg {
 
 		/**
 		 * Inequality operator
-		 *
-		 * @author Julius
-		 * @date 18.06.2022
 		 *
 		 * @param   value_ The value.
 		 *

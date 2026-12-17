@@ -21,65 +21,25 @@ namespace hg::engine::scheduler::fiber {
 		/**
 		 * Constructor
 		 *
-		 * @author Julius
-		 * @date 21.10.2021
-		 *
 		 * @param  reserved_ (Optional) The reserved amount of slots.
 		 *                   If value of reserved_ equals null, fiber pool will determine pool size by itself
 		 */
 		FiberPool(_In_opt_ pool_container_type::size_type reserved_ = 0uL);
 
-		/**
-		 * Copy Constructor
-		 *
-		 * @author Julius
-		 * @date 21.10.2021
-		 */
 		FiberPool(const_reference_type) = delete;
 
-		/**
-		 * Move Constructor
-		 *
-		 * @author Julius
-		 * @date 21.10.2021
-		 */
 		FiberPool(mref<value_type>) noexcept = delete;
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 21.10.2021
-		 */
 		~FiberPool();
 
 	public:
-		/**
-		 * Copy Assignment operator
-		 *
-		 * @author Julius
-		 * @date 21.10.2021
-		 *
-		 * @returns A shallow copy of this.
-		 */
 		reference_type operator=(const_reference_type) = delete;
 
-		/**
-		 * Move Assignment operator
-		 *
-		 * @author Julius
-		 * @date 21.10.2021
-		 *
-		 * @returns A shallow copy of this.
-		 */
 		reference_type operator=(mref<FiberPool>) noexcept = delete;
 
 	public:
 		/**
 		 * Tidies this
-		 *
-		 * @author Julius
-		 * @date 22.10.2021
 		 */
 		void tidy();
 
@@ -91,9 +51,6 @@ namespace hg::engine::scheduler::fiber {
 	public:
 		/**
 		 * Gets the capacity
-		 *
-		 * @author Julius
-		 * @date 22.10.2021
 		 *
 		 * @returns A pool_container_type::size_type.
 		 */

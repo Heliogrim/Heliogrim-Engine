@@ -30,12 +30,6 @@ namespace hg::engine::assets {
 		);
 
 	public:
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 09.01.2021
-		 */
 		constexpr ~Asset() noexcept override = default;
 
 	protected:
@@ -47,9 +41,6 @@ namespace hg::engine::assets {
 	public:
 		/**
 		 * Gets the unique identifier
-		 *
-		 * @author Julius
-		 * @date 09.01.2021
 		 *
 		 * @returns The unique identifier.
 		 */
@@ -64,9 +55,6 @@ namespace hg::engine::assets {
 	public:
 		/**
 		 * Gets type identifier
-		 *
-		 * @author Julius
-		 * @date 03.10.2021
 		 *
 		 * @returns The type identifier.
 		 */

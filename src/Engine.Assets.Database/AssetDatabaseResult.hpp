@@ -38,9 +38,6 @@ namespace hg {
 		/**
 		 * Checks whether the result type is successful
 		 *
-		 * @author Julius
-		 * @date 03.10.2021
-		 *
 		 * @returns True if the result type is successful, otherwise false.
 		 */
 		[[nodiscard]] explicit operator bool() const noexcept {

@@ -7,27 +7,12 @@
 namespace hg::engine::graphics::generator {
     class MipMapGenerator {
     public:
-        /**
-         * Default constructor
-         *
-         * @author Julius
-         * @date 25.11.2020
-         */
         MipMapGenerator() = default;
 
-        /**
-         * Destructor
-         *
-         * @author Julius
-         * @date 25.11.2020
-         */
         ~MipMapGenerator() noexcept = default;
 
         /**
          * Generates
-         *
-         * @author Julius
-         * @date 25.11.2020
          *
          * @param [in,out] texture_ The texture.
          * @param 		   device_ The device.
@@ -37,9 +22,6 @@ namespace hg::engine::graphics::generator {
 
         /**
          * Calculates the mip level
-         *
-         * @author Julius
-         * @date 25.11.2020
          *
          * @param  extent_ The extent.
          *

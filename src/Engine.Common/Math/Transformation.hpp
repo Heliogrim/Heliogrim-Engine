@@ -17,12 +17,6 @@ namespace hg::math {
 		using reference_type = ref<value_type>;
 		using const_reference_type = cref<value_type>;
 
-		/**
-		 * Default Constructor
-		 *
-		 * @author Julius
-		 * @date 30.10.2021
-		 */
 		constexpr Transformation() noexcept :
 			_rotation(),
 			_matrix(),
@@ -43,14 +37,6 @@ namespace hg::math {
 			_position(position_),
 			_scale(scale_) {}
 
-		/**
-		 * Copy Constructor
-		 *
-		 * @author Julius
-		 * @date 03.08.2021
-		 *
-		 * @param  other_ The other.
-		 */
 		Transformation(const_reference_type other_) :
 			_rotation(other_._rotation),
 			_matrix(other_._matrix),
@@ -58,14 +44,6 @@ namespace hg::math {
 			_position(other_._position),
 			_scale(other_._scale) {}
 
-		/**
-		 * Move Constructor
-		 *
-		 * @author Julius
-		 * @date 03.08.2021
-		 *
-		 * @param  other_ The other.
-		 */
 		Transformation(mref<Transformation> other_) noexcept :
 			_rotation(std::exchange(other_._rotation, {})),
 			_matrix(std::exchange(other_._matrix, {})),
@@ -207,16 +185,6 @@ namespace hg::math {
 			return *this;
 		}
 
-		/**
-		 * Move Assignment operator
-		 *
-		 * @author Julius
-		 * @date 03.08.2021
-		 *
-		 * @param  other_ The other.
-		 *
-		 * @returns A shallow copy of this.
-		 */
 		reference_type operator=(mref<Transformation> other_) noexcept {
 			if (this != &other_) {
 				_rotation = std::exchange(other_._rotation, {});

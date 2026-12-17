@@ -12,27 +12,12 @@ namespace hg::engine::graphics {
 	class TextureSampler :
 		public InheritBase<TextureSampler> {
 	public:
-		/**
-		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 20.11.2020
-		 */
 		TextureSampler() noexcept;
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 20.11.2020
-		 */
 		~TextureSampler() noexcept override;
 
 		/**
 		 * Setups with given device
-		 *
-		 * @author Julius
-		 * @date 14.12.2020
 		 *
 		 * @param  device_ The device.
 		 */
@@ -40,9 +25,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Destroys this 
-		 *
-		 * @author Julius
-		 * @date 14.12.2020
 		 */
 		void destroy();
 
@@ -62,18 +44,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the anisotropy
 		 *
-		 * @author Julius
-		 * @date 20.11.2020
-		 *
 		 * @returns A float.
 		 */
 		[[nodiscard]] float anisotropy() const noexcept;
 
 		/**
 		 * Gets the anisotropy
-		 *
-		 * @author Julius
-		 * @date 20.11.2020
 		 *
 		 * @returns A reference to the float.
 		 */
@@ -89,18 +65,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the lod count
 		 *
-		 * @author Julius
-		 * @date 20.11.2020
-		 *
 		 * @returns An u8.
 		 */
 		[[nodiscard]] u8 lods() const noexcept;
 
 		/**
 		 * Gets the lod count
-		 *
-		 * @author Julius
-		 * @date 14.12.2020
 		 *
 		 * @returns A reference to an u8.
 		 */
@@ -115,9 +85,6 @@ namespace hg::engine::graphics {
 	public:
 		/**
 		 * Gets the magnification
-		 *
-		 * @author Julius
-		 * @date 20.11.2020
 		 *
 		 * @returns A vk::Filter.
 		 */
@@ -135,9 +102,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the minification
 		 *
-		 * @author Julius
-		 * @date 20.11.2020
-		 *
 		 * @returns A vk::Filter.
 		 */
 		[[nodiscard]] vk::Filter minification() const noexcept;
@@ -153,9 +117,6 @@ namespace hg::engine::graphics {
 	public:
 		/**
 		 * Sampler Mipmap Mode
-		 *
-		 * @author Julius
-		 * @date 20.11.2020
 		 *
 		 * @returns A reference to the vk::SamplerMipmapMode.
 		 */
@@ -173,18 +134,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Address mode u
 		 *
-		 * @author Julius
-		 * @date 20.11.2020
-		 *
 		 * @returns A vk::SamplerAddressMode.
 		 */
 		[[nodiscard]] vk::SamplerAddressMode addressModeU() const noexcept;
 
 		/**
 		 * Address mode u
-		 *
-		 * @author Julius
-		 * @date 22.12.2020
 		 *
 		 * @returns A reference to a vk::SamplerAddressMode.
 		 */
@@ -193,18 +148,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Address mode v
 		 *
-		 * @author Julius
-		 * @date 20.11.2020
-		 *
 		 * @returns A vk::SamplerAddressMode.
 		 */
 		[[nodiscard]] vk::SamplerAddressMode addressModeV() const noexcept;
 
 		/**
 		 * Address mode v
-		 *
-		 * @author Julius
-		 * @date 22.12.2020
 		 *
 		 * @returns A reference to a vk::SamplerAddressMode.
 		 */
@@ -213,18 +162,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Address mode w
 		 *
-		 * @author Julius
-		 * @date 20.11.2020
-		 *
 		 * @returns A vk::SamplerAddressMode.
 		 */
 		[[nodiscard]] vk::SamplerAddressMode addressModeW() const noexcept;
 
 		/**
 		 * Address mode w
-		 *
-		 * @author Julius
-		 * @date 22.12.2020
 		 *
 		 * @returns A reference to a vk::SamplerAddressMode.
 		 */

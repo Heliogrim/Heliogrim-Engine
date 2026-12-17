@@ -23,12 +23,6 @@ namespace hg::engine::resource {
 		using loaded_flag_type = u8;
 
 	protected:
-		/**
-		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 27.08.2021
-		 */
 		constexpr Resource() noexcept:
 			ResourceBase(),
 			_value(nullptr) {}
@@ -56,12 +50,6 @@ namespace hg::engine::resource {
 		}
 
 	public:
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 27.08.2021
-		 */
 		~Resource() override = default;
 
 	private:
@@ -114,9 +102,6 @@ namespace hg::engine::resource {
 		/**
 		 * Acquire this resource to use
 		 *
-		 * @author Julius
-		 * @date 28.08.2021
-		 *
 		 * @param  flags_ (Optional) The flags.
 		 *
 		 * @returns A TypedManageGuard instance.
@@ -131,9 +116,6 @@ namespace hg::engine::resource {
 
 		/**
 		 * Attempts to acquire this resource to use
-		 *
-		 * @author Julius
-		 * @date 28.08.2021
 		 *
 		 * @param  guard_ The guard.
 		 * @param  flags_ (Optional) The flags.

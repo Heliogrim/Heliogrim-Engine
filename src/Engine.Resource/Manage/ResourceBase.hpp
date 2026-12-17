@@ -39,18 +39,12 @@ namespace hg::engine::resource {
 		/**
 		 * Get the current loading state of this resource
 		 *
-		 * @author Julius
-		 * @date 27.08.2021
-		 *
 		 * @returns The loaded_flag_type value.
 		 */
 		[[nodiscard]] virtual loaded_flag_type loaded() const noexcept = 0;
 
 		/**
 		 * Check whether this is loaded
-		 *
-		 * @author Julius
-		 * @date 27.08.2021
 		 *
 		 * @returns True if loaded, false if not.
 		 */
@@ -59,9 +53,6 @@ namespace hg::engine::resource {
 	public:
 		/**
 		 * Acquire this resource to use
-		 *
-		 * @author Julius
-		 * @date 28.08.2021
 		 *
 		 * @param  flags_ (Optional) The flags.
 		 *
@@ -73,9 +64,6 @@ namespace hg::engine::resource {
 
 		/**
 		 * Attempts to acquire this resource to use
-		 *
-		 * @author Julius
-		 * @date 28.08.2021
 		 *
 		 * @param  guard_ The guard.
 		 * @param  flags_ (Optional) The flags.
@@ -105,9 +93,6 @@ namespace hg::engine::resource {
 		 *
 		 * @details Should be guarded or only used with caution, cause most locks
 		 *  or resource handlers won't save the acquirer signature.
-		 *
-		 * @author Julius
-		 * @date 28.08.2021
 		 */
 		virtual void release(const ResourceUsageFlags flags_) = 0;
 
@@ -132,9 +117,6 @@ namespace hg::engine::resource {
 		 * Store a suitable association for this resource
 		 *
 		 * @note Previously defined as origin
-		 *
-		 * @author Julius
-		 * @date 09.02.2023
 		 *
 		 * @param association_ A pointer used as association for this resource.
 		 */

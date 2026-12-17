@@ -61,12 +61,6 @@ namespace hg::engine::acs {
 	public:
 		explicit Registry();
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 29.10.2021
-		 */
 		~Registry();
 
 		#pragma region Component Pooling

@@ -60,9 +60,6 @@ namespace hg::engine::graphics::scene {
 		/**
 		 * Calculate the projected universe space position into ui space
 		 *
-		 * @author Julius
-		 * @date 03.12.2022
-		 *
 		 * @param universeLocation_ The universe space position to project into ui space
 		 *
 		 * @returns A vector in normalized space `[0.0 ... 1.0]` when  succeeded, otherwise {-1, -1}
@@ -71,9 +68,6 @@ namespace hg::engine::graphics::scene {
 
 		/**
 		 * Calculate the trace origin and direction un-projected from ui position to universe space
-		 *
-		 * @author Julius
-		 * @date 03.12.2022
 		 *
 		 * @param screenPosition_ The ui space position in normalized space `[0.0 ... 1.0]`
 		 * @param [Out] universeOrigin_ The universe space origin position for the trace

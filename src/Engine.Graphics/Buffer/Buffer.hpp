@@ -61,9 +61,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Binds
 		 *
-		 * @author Julius
-		 * @date 20.11.2020
-		 *
 		 * @param  size_ (Optional) The size.
 		 * @param  offset_ (Optional) The offset.
 		 */
@@ -71,17 +68,11 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Destroys this
-		 *
-		 * @author Julius
-		 * @date 20.11.2020
 		 */
 		void destroy();
 
 		/**
 		 * Flushes this
-		 *
-		 * @author Julius
-		 * @date 20.11.2020
 		 *
 		 * @param  size_ (Optional) The size.
 		 * @param  offset_ (Optional) The offset.
@@ -91,9 +82,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Maps
 		 *
-		 * @author Julius
-		 * @date 20.11.2020
-		 *
 		 * @param  size_ (Optional) The size.
 		 * @param  offset_ (Optional) The offset.
 		 */
@@ -102,9 +90,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Map the buffer memory aligned (non coherent atom size) to host
 		 *
-		 * @author Julius
-		 * @date 01.08.20222
-		 *
 		 * @param  size_ (Optional) The size.
 		 * @param  offset_ (Optional) The offset.
 		 */
@@ -112,17 +97,11 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Unmaps this
-		 *
-		 * @author Julius
-		 * @date 20.11.2020
 		 */
 		void unmap() noexcept;
 
 		/**
 		 * Writes
-		 *
-		 * @author Julius
-		 * @date 20.11.2020
 		 *
 		 * @param  data_ The data.
 		 * @param  size_ The size.

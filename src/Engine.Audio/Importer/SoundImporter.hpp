@@ -21,21 +21,9 @@ namespace hg::engine::audio {
         using base_type::import_result_type;
 
     protected:
-        /**
-         * Default constructor
-         *
-         * @author Julius
-         * @date 12.09.2021
-         */
         SoundImporter() noexcept = default;
 
     public:
-        /**
-         * Destructor
-         *
-         * @author Julius
-         * @date 12.09.2021
-         */
         ~SoundImporter() noexcept override = default;
     };
 }

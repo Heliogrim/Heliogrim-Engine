@@ -34,9 +34,6 @@ namespace hg {
 		/**
 		 * Query if database contains the given guid_
 		 *
-		 * @author Julius
-		 * @date 06.10.2021
-		 *
 		 * @param  guid_ The cref&lt;asset_guid&gt; to test for containment.
 		 *
 		 * @returns True if the object is in the database, false if not.

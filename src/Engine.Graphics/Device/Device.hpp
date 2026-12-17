@@ -14,63 +14,33 @@ import Engine.Graphics.Types;
 namespace hg::engine::graphics {
 	/**
 	 * Forward Declaration CommandQueue.
-	 *
-	 * @author Julius
-	 * @date 11.12.2020
 	 */
 	class CommandQueue;
 
 	/**
 	 * Forward Declaration Surface.
-	 *
-	 * @author Julius
-	 * @date 11.12.2020
 	 */
 	class Surface;
 
 	class Device final :
 		public std::enable_shared_from_this<Device> {
 	public:
-		/**
-		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 17.11.2020
-		 *
-		 * @param  application_ The application.
-		 * @param  surface_ The surface.
-		 */
 		explicit Device(cref<Application> application_, ptr<Surface> surface_ = nullptr) noexcept;
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
-		 */
 		~Device();
 
 		/**
 		 * Setups this
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 */
 		void setup();
 
 		/**
 		 * Destroys this
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 */
 		void destroy();
 
 		/**
 		 * Gets the vk device
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 *
 		 * @returns The vk::Device.
 		 */
@@ -80,9 +50,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Gets the vk physical device
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 *
 		 * @returns The vk::PhysicalDevice.
 		 */
@@ -112,9 +79,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Calculates the queue
 		 *
-		 * @author Julius
-		 * @date 08.12.2020
-		 *
 		 * @returns The calculated queue.
 		 */
 		ptr<CommandQueue> computeQueue() const noexcept;
@@ -129,9 +93,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Graphics queue
 		 *
-		 * @author Julius
-		 * @date 08.12.2020
-		 *
 		 * @returns A ptr&lt;CommandQueue&gt;
 		 */
 		ptr<CommandQueue> graphicsQueue() const noexcept;
@@ -145,9 +106,6 @@ namespace hg::engine::graphics {
 	public:
 		/**
 		 * Transfer queue
-		 *
-		 * @author Julius
-		 * @date 08.12.2020
 		 *
 		 * @returns A ptr&lt;CommandQueue&gt;
 		 */
@@ -174,9 +132,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Gets queue family index
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 *
 		 * @param  flag_ The flag.
 		 *

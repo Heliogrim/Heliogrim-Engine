@@ -19,9 +19,6 @@ namespace hg {
 		/**
 		 * Constructor
 		 *
-		 * @author Julius
-		 * @date 20.11.2021
-		 *
 		 * @param type_ The type mask entry for this task
 		 */
 		TaskBase(cref<TaskType> type_) noexcept;
@@ -29,19 +26,10 @@ namespace hg {
 		/**
 		 * Move Constructor
 		 *
-		 * @author Julius
-		 * @date 20.05.2022
-		 *
 		 * @param other_ The instance to move.
 		 */
 		TaskBase(mref<TaskBase> other_) noexcept;
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 20.11.2021
-		 */
 		~TaskBase() noexcept;
 
 	protected:
@@ -53,9 +41,6 @@ namespace hg {
 	public:
 		/**
 		 * Get the tasks type
-		 *
-		 * @author Julius
-		 * @date 20.11.2021
 		 *
 		 * @returns The TaskType of this task.
 		 */
@@ -71,18 +56,12 @@ namespace hg {
 		/**
 		 * Get the tasks lane
 		 *
-		 * @author Julius
-		 * @date 20.11.2021
-		 *
 		 * @returns The Lane of this task.
 		 */
 		[[nodiscard]] Lane lane() const noexcept;
 
 		/**
 		 * Get the tasks lane
-		 *
-		 * @author Julius
-		 * @date 20.11.2021
 		 *
 		 * @returns A reference to the Lane of this task.
 		 */
@@ -97,19 +76,10 @@ namespace hg {
 		using function_type = std::function<void()>;
 
 	public:
-		/**
-		 * Default Constructor
-		 *
-		 * @author Julius
-		 * @date 20.11.2021
-		 */
 		Task() noexcept;
 
 		/**
 		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 20.11.2021
 		 *
 		 * @param fnc_ The function to handle as task
 		 */
@@ -118,9 +88,6 @@ namespace hg {
 		/**
 		 * Copy Constructor
 		 *
-		 * @author Julius
-		 * @date 20.11.2021
-		 *
 		 * @param other_ The task to copy from
 		 */
 		Task(cref<Task> other_) noexcept;
@@ -128,19 +95,10 @@ namespace hg {
 		/**
 		 * Move Constructor
 		 *
-		 * @author Julius
-		 * @date 20.11.2021
-		 *
 		 * @param other_ The task to move from
 		 */
 		Task(mref<Task> other_) noexcept;
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 20.11.2021
-		 */
 		~Task() noexcept;
 
 	private:
@@ -153,18 +111,12 @@ namespace hg {
 		/**
 		 * Get the handled function
 		 *
-		 * @author Julius
-		 * @date 20.11.2021
-		 *
 		 * @returns A const reference to the handled function
 		 */
 		[[nodiscard]] cref<function_type> fnc() const noexcept;
 
 		/**
 		 * Get the handled function
-		 *
-		 * @author Julius
-		 * @date 20.11.2021
 		 *
 		 * @returns A reference to the handled function
 		 */
@@ -179,19 +131,10 @@ namespace hg {
 		using function_type = std::function<bool()>;
 
 	public:
-		/**
-		 * Default Constructor
-		 *
-		 * @author Julius
-		 * @date 20.11.2021
-		 */
 		RepetitiveTask() noexcept;
 
 		/**
 		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 20.11.2021
 		 *
 		 * @param fnc_ The function to handle as task
 		 */
@@ -200,9 +143,6 @@ namespace hg {
 		/**
 		 * Copy Constructor
 		 *
-		 * @author Julius
-		 * @date 20.11.2021
-		 *
 		 * @param other_ The repetitive task to copy from
 		 */
 		RepetitiveTask(cref<RepetitiveTask> other_) noexcept;
@@ -210,19 +150,10 @@ namespace hg {
 		/**
 		 * Move Constructor
 		 *
-		 * @author Julius
-		 * @date 20.11.2021
-		 *
 		 * @param other_ The repetitive task to move from
 		 */
 		RepetitiveTask(mref<RepetitiveTask> other_) noexcept;
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 20.11.2021
-		 */
 		~RepetitiveTask() noexcept;
 
 	private:
@@ -235,18 +166,12 @@ namespace hg {
 		/**
 		 * Get the handled function
 		 *
-		 * @author Julius
-		 * @date 20.11.2021
-		 *
 		 * @returns A const reference to the handled function
 		 */
 		[[nodiscard]] cref<function_type> fnc() const noexcept;
 
 		/**
 		 * Get the handled function
-		 *
-		 * @author Julius
-		 * @date 20.11.2021
 		 *
 		 * @returns A reference to the handled function
 		 */
@@ -261,19 +186,10 @@ namespace hg {
 		using function_type = std::function<void()>;
 
 	public:
-		/**
-		 * Default Constructor
-		 *
-		 * @author Julius
-		 * @date 20.11.2021
-		 */
 		TickTask() noexcept;
 
 		/**
 		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 20.11.2021
 		 *
 		 * @param fnc_ The function to handle as task
 		 */
@@ -282,9 +198,6 @@ namespace hg {
 		/**
 		 * Copy Constructor
 		 *
-		 * @author Julius
-		 * @date 20.11.2021
-		 *
 		 * @param other_ The tick task to copy from
 		 */
 		TickTask(cref<TickTask> other_) noexcept;
@@ -292,19 +205,10 @@ namespace hg {
 		/**
 		 * Move Constructor
 		 *
-		 * @author Julius
-		 * @date 20.11.2021
-		 *
 		 * @param other_ The tick task to move from
 		 */
 		TickTask(mref<TickTask> other_) noexcept;
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 20.11.2021
-		 */
 		~TickTask() noexcept;
 
 	private:
@@ -317,18 +221,12 @@ namespace hg {
 		/**
 		 * Get the handled function
 		 *
-		 * @author Julius
-		 * @date 20.11.2021
-		 *
 		 * @returns A const reference to the handled function
 		 */
 		[[nodiscard]] cref<function_type> fnc() const noexcept;
 
 		/**
 		 * Get the handled function
-		 *
-		 * @author Julius
-		 * @date 20.11.2021
 		 *
 		 * @returns A reference to the handled function
 		 */

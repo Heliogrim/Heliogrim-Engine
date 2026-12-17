@@ -5,9 +5,6 @@
 namespace hg::engine::acs {
     /**
      * A view.
-     *
-     * @author Julius
-     * @date 05.09.2020
      */
     template <typename...>
     class view;

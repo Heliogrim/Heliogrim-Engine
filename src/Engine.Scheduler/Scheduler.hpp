@@ -47,9 +47,6 @@ namespace hg::engine {
 		/**
 		 * Setups the given workers
 		 *
-		 * @author Julius
-		 * @date 13.11.2020
-		 *
 		 * @param  workers_ The workers (0 derives the count from the reserve).
 		 * @param  reserve_ Logical threads left to non-worker threads (0 selects the default).
 		 * @param  lanes_   The lane policy (floors, lane reserve, Frame wait limit).
@@ -64,9 +61,6 @@ namespace hg::engine {
 		/**
 		 * Delays a task_ for ticks_
 		 *
-		 * @author Julius
-		 * @date 13.11.2020
-		 *
 		 * @param [in] task_ The task.
 		 * @param 	   ticks_ The ticks.
 		 */
@@ -74,9 +68,6 @@ namespace hg::engine {
 
 		/**
 		 * Executes the given task
-		 *
-		 * @author Julius
-		 * @date 16.11.2020
 		 *
 		 * @param [in] task_ The task.
 		 */
@@ -121,9 +112,6 @@ namespace hg::engine {
 		/**
 		 * Gets worker count
 		 *
-		 * @author Julius
-		 * @date 13.11.2020
-		 *
 		 * @returns The worker count.
 		 */
 		[[nodiscard]] virtual size_t getWorkerCount() const = 0;
@@ -135,9 +123,6 @@ namespace hg::engine {
 
 		/**
 		 * Waits this 
-		 *
-		 * @author Julius
-		 * @date 13.11.2020
 		 */
 		virtual void wait() const = 0;
 	};

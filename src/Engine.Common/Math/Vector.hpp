@@ -23,9 +23,6 @@ namespace hg::math {
 	/**
 	 * A two-component vector template.
 	 *
-	 * @author Julius
-	 * @date 16.01.2020
-	 *
 	 * @tparam T Generic type parameter.
 	 */
 	template <typename T>
@@ -34,9 +31,6 @@ namespace hg::math {
 	/**
 	 * A three-component vector template.
 	 *
-	 * @author Julius
-	 * @date 16.01.2020
-	 *
 	 * @tparam T Generic type parameter.
 	 */
 	template <typename T>
@@ -44,9 +38,6 @@ namespace hg::math {
 
 	/**
 	 * A four-component vector template.
-	 *
-	 * @author Julius
-	 * @date 16.01.2020
 	 *
 	 * @tparam T Generic type parameter.
 	 */
@@ -57,9 +48,6 @@ namespace hg::math {
 
 	/**
 	 * A two-component vector template.
-	 *
-	 * @author Julius
-	 * @date 16.01.2020
 	 *
 	 * @tparam T Generic type parameter.
 	 */
@@ -75,21 +63,12 @@ namespace hg::math {
 		/** Defines an alias representing type of the constant reference */
 		typedef const type& const_reference_type;
 
-		/**
-		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 */
 		constexpr vec2_t() noexcept :
 			x(0),
 			y(0) {}
 
 		/**
 		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 27.03.2021
 		 *
 		 * @param  value_ The x and y coordinate.
 		 */
@@ -99,9 +78,6 @@ namespace hg::math {
 
 		/**
 		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  x_ The x coordinate.
 		 * @param  y_ The y coordinate.
@@ -113,9 +89,6 @@ namespace hg::math {
 		/**
 		 * Constructor
 		 *
-		 * @author Julius
-		 * @date 03.11.2021
-		 *
 		 * @param x_ The x coordinate.
 		 * @param y_ The y coordinate.
 		 */
@@ -123,26 +96,10 @@ namespace hg::math {
 			x(x_),
 			y(y_) {}
 
-		/**
-		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
-		 * @param  xyz_ The xyz.
-		 */
 		constexpr vec2_t(const vec3_t<T>& xyz_) noexcept :
 			x(xyz_.x),
 			y(xyz_.y) {}
 
-		/**
-		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
-		 * @param  xyzw_ The xyzw.
-		 */
 		constexpr vec2_t(const vec4_t<T>& xyzw_) noexcept :
 			x(xyzw_.x),
 			y(xyzw_.y) {}
@@ -160,9 +117,6 @@ namespace hg::math {
 		/**
 		 * Sets an x coordinate
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  x_ The x coordinate.
 		 *
 		 * @returns A vec2&lt;T&gt;
@@ -174,9 +128,6 @@ namespace hg::math {
 
 		/**
 		 * Sets a y coordinate
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  y_ The y coordinate.
 		 *
@@ -190,9 +141,6 @@ namespace hg::math {
 		/**
 		 * Gets the length
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @returns A T.
 		 */
 		constexpr value_type length() const {
@@ -201,9 +149,6 @@ namespace hg::math {
 
 		/**
 		 * Dots the given other
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -216,9 +161,6 @@ namespace hg::math {
 
 		/**
 		 * Distances the given other
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -233,9 +175,6 @@ namespace hg::math {
 		/**
 		 * Scales the given scale
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  scale_ The scale.
 		 *
 		 * @returns A vec2&lt;T&gt;
@@ -248,9 +187,6 @@ namespace hg::math {
 
 		/**
 		 * Gets the normalize
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @returns A vec2&lt;T&gt;
 		 */
@@ -273,9 +209,6 @@ namespace hg::math {
 		/**
 		 * Multiplication assignment operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  scalar_ The scalar.
 		 *
 		 * @returns The result of the operation.
@@ -287,9 +220,6 @@ namespace hg::math {
 		/**
 		 * Division assignment operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  scalar_ The scalar.
 		 *
 		 * @returns The result of the operation.
@@ -300,9 +230,6 @@ namespace hg::math {
 
 		/**
 		 * Addition assignment operator
-		 *
-		 * @author Julius
-		 * @date 30.09.2022
 		 *
 		 * @param  other_ The other.
 		 *
@@ -317,9 +244,6 @@ namespace hg::math {
 		/**
 		 * Subtraction assignment operator
 		 *
-		 * @author Julius
-		 * @date 30.09.2022
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns The result of the operation.
@@ -333,9 +257,6 @@ namespace hg::math {
 		/**
 		 * Addition operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns The result of the operation.
@@ -346,9 +267,6 @@ namespace hg::math {
 
 		/**
 		 * Subtraction operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -361,9 +279,6 @@ namespace hg::math {
 		/**
 		 * Negation operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @returns The result of the operation.
 		 */
 		constexpr type operator-() const {
@@ -372,9 +287,6 @@ namespace hg::math {
 
 		/**
 		 * Multiplication operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -387,9 +299,6 @@ namespace hg::math {
 		/**
 		 * Multiplication operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  scalar_ The scalar.
 		 *
 		 * @returns The result of the operation.
@@ -400,9 +309,6 @@ namespace hg::math {
 
 		/**
 		 * Division operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -415,9 +321,6 @@ namespace hg::math {
 		/**
 		 * Division operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  scalar_ The scalar.
 		 *
 		 * @returns The result of the operation.
@@ -428,9 +331,6 @@ namespace hg::math {
 
 		/**
 		 * Equality operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -443,9 +343,6 @@ namespace hg::math {
 		/**
 		 * Inequality operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns True if the parameters are not considered equivalent.
@@ -456,9 +353,6 @@ namespace hg::math {
 
 		/**
 		 * Array indexer operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  index_ Zero-based index of the.
 		 *
@@ -471,9 +365,6 @@ namespace hg::math {
 		/**
 		 * Array indexer operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  index_ Zero-based index of the.
 		 *
 		 * @returns The indexed value.
@@ -484,16 +375,10 @@ namespace hg::math {
 
 		/**
 		 * An unnamed.
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 */
 		union {
 			/**
 			 * An unnamed.
-			 *
-			 * @author Julius
-			 * @date 16.01.2020
 			 */
 			struct {
 				T x, y;
@@ -501,9 +386,6 @@ namespace hg::math {
 
 			/**
 			 * An unnamed.
-			 *
-			 * @author Julius
-			 * @date 16.01.2020
 			 */
 			struct {
 				T s, t;
@@ -511,9 +393,6 @@ namespace hg::math {
 
 			/**
 			 * An unnamed.
-			 *
-			 * @author Julius
-			 * @date 16.01.2020
 			 */
 			struct {
 				T u, v;
@@ -521,9 +400,6 @@ namespace hg::math {
 
 			/**
 			 * An unnamed.
-			 *
-			 * @author Julius
-			 * @date 07.02.2020
 			 */
 			struct {
 				T min, max;
@@ -533,9 +409,6 @@ namespace hg::math {
 
 	/**
 	 * A three-component vector template.
-	 *
-	 * @author Julius
-	 * @date 16.01.2020
 	 *
 	 * @tparam T Generic type parameter.
 	 */
@@ -552,12 +425,6 @@ namespace hg::math {
 		/** Defines an alias representing type of the constant reference */
 		typedef const type& const_reference_type;
 
-		/**
-		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 */
 		constexpr vec3_t() noexcept :
 			x(0),
 			y(0),
@@ -565,9 +432,6 @@ namespace hg::math {
 
 		/**
 		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 27.03.2021
 		 *
 		 * @param  value_ The x, y and z coordinate.
 		 */
@@ -578,9 +442,6 @@ namespace hg::math {
 
 		/**
 		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  x_ The x coordinate.
 		 * @param  y_ The y coordinate.
@@ -594,9 +455,6 @@ namespace hg::math {
 		/**
 		 * Constructor
 		 *
-		 * @author Julius
-		 * @date 03.11.2021
-		 *
 		 * @param x_ The x coordinate.
 		 * @param y_ The y coordinate.
 		 * @param z_ The z coordinate.
@@ -609,9 +467,6 @@ namespace hg::math {
 		/**
 		 * Constructor
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  xy_ The xy.
 		 * @param  z_  The z coordinate.
 		 */
@@ -620,14 +475,6 @@ namespace hg::math {
 			y(xy_.y),
 			z(z_) {}
 
-		/**
-		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
-		 * @param  xyzw_ The xyzw.
-		 */
 		constexpr vec3_t(const vec4_t<value_type>& xyzw_) noexcept :
 			x(xyzw_.x),
 			y(xyzw_.y),
@@ -635,9 +482,6 @@ namespace hg::math {
 
 		/**
 		 * Cast Constructor
-		 *
-		 * @author Julius
-		 * @date 05.03.2023
 		 */
 		template <typename Ty_> requires std::is_integral_v<Ty_> || std::is_floating_point_v<Ty_>
 		explicit constexpr vec3_t(const Ty_& x_, const Ty_& y_, const Ty_& z_) :
@@ -647,9 +491,6 @@ namespace hg::math {
 
 		/**
 		 * Cast Constructor
-		 *
-		 * @author Julius
-		 * @date 02.02.2023
 		 *
 		 * @tparam Ty_ The typename to cast the values from
 		 *
@@ -664,9 +505,6 @@ namespace hg::math {
 		/**
 		 * Cast Constructor
 		 *
-		 * @author Julius
-		 * @date 02.02.2023
-		 *
 		 * @tparam Ty_ The typename to cast the values from
 		 *
 		 * @param other_ The foreign vector to cast the values from.
@@ -679,9 +517,6 @@ namespace hg::math {
 
 		/**
 		 * Sets an x coordinate
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  x_ The x coordinate.
 		 *
@@ -700,9 +535,6 @@ namespace hg::math {
 		/**
 		 * Sets a y coordinate
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  y_ The y coordinate.
 		 *
 		 * @returns A reference to a vec3&lt;T&gt;
@@ -714,9 +546,6 @@ namespace hg::math {
 
 		/**
 		 * Sets a z coordinate
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  z_ The z coordinate.
 		 *
@@ -730,9 +559,6 @@ namespace hg::math {
 		/**
 		 * Gets the length
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @returns A T.
 		 */
 		constexpr value_type length() const {
@@ -742,9 +568,6 @@ namespace hg::math {
 		/**
 		 * Gets the square length
 		 *
-		 * @author Julius
-		 * @date 27.03.2021
-		 *
 		 * @returns A value_type.
 		 */
 		constexpr value_type sqrLength() const {
@@ -753,9 +576,6 @@ namespace hg::math {
 
 		/**
 		 * Dots the given other
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -769,9 +589,6 @@ namespace hg::math {
 		/**
 		 * Distances the given other
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns A mathGenericType.
@@ -784,9 +601,6 @@ namespace hg::math {
 
 		/**
 		 * Scales the given scale
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  scale_ The scale.
 		 *
@@ -802,9 +616,6 @@ namespace hg::math {
 		/**
 		 * Gets the normalize
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @returns A vec3&lt;T&gt;
 		 */
 		constexpr reference_type normalize() {
@@ -818,9 +629,6 @@ namespace hg::math {
 		/**
 		 * Gets the normalized
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @returns A vec3_t&lt;T&gt;
 		 */
 		constexpr type normalized() const {
@@ -832,9 +640,6 @@ namespace hg::math {
 
 		/**
 		 * Gets the cross
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -857,9 +662,6 @@ namespace hg::math {
 		/**
 		 * Cross the given other
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns A vec3_t&lt;T&gt;
@@ -877,9 +679,6 @@ namespace hg::math {
 		/**
 		 * Check zero vector
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @returns whether vector is zero.
 		 */
 		[[nodiscard]] constexpr bool zero() const {
@@ -889,9 +688,6 @@ namespace hg::math {
 
 		/**
 		 * Multiplication assignment operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  scalar_ The scalar.
 		 *
@@ -904,9 +700,6 @@ namespace hg::math {
 		/**
 		 * Division assignment operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  scalar_ The scalar.
 		 *
 		 * @returns The result of the operation.
@@ -918,9 +711,6 @@ namespace hg::math {
 		/**
 		 * Addition operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns The result of the operation.
@@ -931,9 +721,6 @@ namespace hg::math {
 
 		/**
 		 * Addition assignment operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -956,9 +743,6 @@ namespace hg::math {
 		/**
 		 * Subtraction operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns The result of the operation.
@@ -970,9 +754,6 @@ namespace hg::math {
 		/**
 		 * Negation operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @returns The result of the operation.
 		 */
 		constexpr type operator-() const {
@@ -981,9 +762,6 @@ namespace hg::math {
 
 		/**
 		 * Subtraction assignment operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -999,9 +777,6 @@ namespace hg::math {
 		/**
 		 * Multiplication operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns The result of the operation.
@@ -1012,9 +787,6 @@ namespace hg::math {
 
 		/**
 		 * Multiplication operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  scalar_ The scalar.
 		 *
@@ -1027,9 +799,6 @@ namespace hg::math {
 		/**
 		 * Division operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns The result of the operation.
@@ -1040,9 +809,6 @@ namespace hg::math {
 
 		/**
 		 * Division operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  scalar_ The scalar.
 		 *
@@ -1055,9 +821,6 @@ namespace hg::math {
 		/**
 		 * Equality operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns True if the parameters are considered equivalent.
@@ -1068,9 +831,6 @@ namespace hg::math {
 
 		/**
 		 * Inequality operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -1092,9 +852,6 @@ namespace hg::math {
 		/**
 		 * Array indexer operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  index_ Zero-based index of the.
 		 *
 		 * @returns The indexed value.
@@ -1106,9 +863,6 @@ namespace hg::math {
 		/**
 		 * Array indexer operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  index_ Zero-based index of the.
 		 *
 		 * @returns The indexed value.
@@ -1119,16 +873,10 @@ namespace hg::math {
 
 		/**
 		 * An unnamed.
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 */
 		union {
 			/**
 			 * An unnamed.
-			 *
-			 * @author Julius
-			 * @date 16.01.2020
 			 */
 			struct {
 				T x, y, z;
@@ -1136,9 +884,6 @@ namespace hg::math {
 
 			/**
 			 * An unnamed.
-			 *
-			 * @author Julius
-			 * @date 16.01.2020
 			 */
 			struct {
 				T r, g, b;
@@ -1146,9 +891,6 @@ namespace hg::math {
 
 			/**
 			 * An unnamed.
-			 *
-			 * @author Julius
-			 * @date 16.01.2020
 			 */
 			struct {
 				T u, v, w;
@@ -1158,9 +900,6 @@ namespace hg::math {
 
 	/**
 	 * A four-component vector template.
-	 *
-	 * @author Julius
-	 * @date 16.01.2020
 	 *
 	 * @tparam T Generic type parameter.
 	 */
@@ -1176,12 +915,6 @@ namespace hg::math {
 		/** Defines an alias representing type of the constant reference */
 		typedef const type& const_reference_type;
 
-		/**
-		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 */
 		constexpr vec4_t() noexcept :
 			x(0),
 			y(0),
@@ -1190,9 +923,6 @@ namespace hg::math {
 
 		/**
 		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  x_ The x coordinate.
 		 * @param  y_ The y coordinate.
@@ -1210,14 +940,6 @@ namespace hg::math {
 			z(z_),
 			w(w_) {}
 
-		/**
-		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
-		 * @param  scalar_ The scalar.
-		 */
 		explicit constexpr vec4_t(const value_type& scalar_) noexcept :
 			x(scalar_),
 			y(scalar_),
@@ -1226,9 +948,6 @@ namespace hg::math {
 
 		/**
 		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  p0_ The scalar paired value to store first.
 		 * @param  p1_ The scalar paired value to store second.
@@ -1239,15 +958,6 @@ namespace hg::math {
 			z(p0_),
 			w(p1_) {}
 
-		/**
-		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
-		 * @param  xy_ The xy.
-		 * @param  zw_ The zw.
-		 */
 		constexpr vec4_t(
 			typename vec2_t<value_type>::const_reference_type xy_,
 			typename vec2_t<value_type>::const_reference_type zw_
@@ -1257,15 +967,6 @@ namespace hg::math {
 			z(zw_.x),
 			w(zw_.y) {}
 
-		/**
-		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
-		 * @param  xyz_ The xyz.
-		 * @param  w_   The w.
-		 */
 		constexpr vec4_t(typename vec3_t<value_type>::const_reference_type& xyz_, const value_type& w_) noexcept :
 			x(xyz_.x),
 			y(xyz_.y),
@@ -1274,9 +975,6 @@ namespace hg::math {
 
 		/**
 		 * Cast Constructor
-		 *
-		 * @author Julius
-		 * @date 03.06.2023
 		 *
 		 * @tparam Ty_ The typename to cast the values from
 		 *
@@ -1292,9 +990,6 @@ namespace hg::math {
 		/**
 		 * Sets an x coordinate
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  x_ The x coordinate.
 		 *
 		 * @returns A vec4&lt;T&gt;
@@ -1306,9 +1001,6 @@ namespace hg::math {
 
 		/**
 		 * Sets a y coordinate
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  y_ The y coordinate.
 		 *
@@ -1322,9 +1014,6 @@ namespace hg::math {
 		/**
 		 * Sets a z coordinate
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  z_ The z coordinate.
 		 *
 		 * @returns A reference to a vec4&lt;T&gt;
@@ -1337,9 +1026,6 @@ namespace hg::math {
 		/**
 		 * Sets a w
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  w_ The w.
 		 *
 		 * @returns A reference to a vec4&lt;T&gt;
@@ -1351,9 +1037,6 @@ namespace hg::math {
 
 		/**
 		 * Sets xyz to given vec3 values
-		 *
-		 * @author Julius
-		 * @date 23.05.2020
 		 *
 		 * @param  xyz_ The vec3 with xyz.
 		 *
@@ -1369,9 +1052,6 @@ namespace hg::math {
 		/**
 		 * Gets the length
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @returns A T.
 		 */
 		value_type length() const {
@@ -1380,9 +1060,6 @@ namespace hg::math {
 
 		/**
 		 * Dots the given other
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -1395,9 +1072,6 @@ namespace hg::math {
 
 		/**
 		 * Distances the given other
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -1413,9 +1087,6 @@ namespace hg::math {
 		/**
 		 * Scales the given scale
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  scale_ The scale.
 		 *
 		 * @returns A vec4&lt;T&gt;
@@ -1430,9 +1101,6 @@ namespace hg::math {
 
 		/**
 		 * Gets the normalize
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @returns A vec4&lt;T&gt;
 		 */
@@ -1455,9 +1123,6 @@ namespace hg::math {
 		/**
 		 * Multiplication assignment operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  scalar_ The scalar.
 		 *
 		 * @returns The result of the operation.
@@ -1468,9 +1133,6 @@ namespace hg::math {
 
 		/**
 		 * Division assignment operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  scalar_ The scalar.
 		 *
@@ -1483,9 +1145,6 @@ namespace hg::math {
 		/**
 		 * Addition operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns The result of the operation.
@@ -1496,9 +1155,6 @@ namespace hg::math {
 
 		/**
 		 * Subtraction operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -1511,9 +1167,6 @@ namespace hg::math {
 		/**
 		 * Negation operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @returns The result of the operation.
 		 */
 		type operator-() const {
@@ -1522,9 +1175,6 @@ namespace hg::math {
 
 		/**
 		 * Multiplication operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -1537,9 +1187,6 @@ namespace hg::math {
 		/**
 		 * Multiplication operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  scalar_ The scalar.
 		 *
 		 * @returns The result of the operation.
@@ -1550,9 +1197,6 @@ namespace hg::math {
 
 		/**
 		 * Division operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -1565,9 +1209,6 @@ namespace hg::math {
 		/**
 		 * Division operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  scalar_ The scalar.
 		 *
 		 * @returns The result of the operation.
@@ -1578,9 +1219,6 @@ namespace hg::math {
 
 		/**
 		 * Equality operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -1593,9 +1231,6 @@ namespace hg::math {
 		/**
 		 * Inequality operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns True if the parameters are not considered equivalent.
@@ -1606,9 +1241,6 @@ namespace hg::math {
 
 		/**
 		 * Array indexer operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  index_ Zero-based index of the.
 		 *
@@ -1621,9 +1253,6 @@ namespace hg::math {
 		/**
 		 * Array indexer operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  index_ Zero-based index of the.
 		 *
 		 * @returns The indexed value.
@@ -1635,9 +1264,6 @@ namespace hg::math {
 		/**
 		 * Gets the xyz
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @returns A vec3_t&lt;T&gt;::type.
 		 */
 		typename vec3_t<T>::type xyz() const {
@@ -1646,16 +1272,10 @@ namespace hg::math {
 
 		/**
 		 * An unnamed.
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 */
 		union {
 			/**
 			 * An unnamed.
-			 *
-			 * @author Julius
-			 * @date 16.01.2020
 			 */
 			struct {
 				T x, y, z, w;
@@ -1663,9 +1283,6 @@ namespace hg::math {
 
 			/**
 			 * An unnamed.
-			 *
-			 * @author Julius
-			 * @date 16.01.2020
 			 */
 			struct {
 				T r, g, b, a;
@@ -1915,9 +1532,6 @@ namespace hg::math {
 	/**
 	 * Subtraction operator
 	 *
-	 * @author Julius
-	 * @date 16.01.2020
-	 *
 	 * @param  l_ The first value.
 	 * @param  r_ A value to subtract from it.
 	 *
@@ -1930,9 +1544,6 @@ namespace hg::math {
 
 	/**
 	 * Addition operator
-	 *
-	 * @author Julius
-	 * @date 16.01.2020
 	 *
 	 * @param  l_ The first value.
 	 * @param  r_ A value to add to it.
@@ -1947,9 +1558,6 @@ namespace hg::math {
 	/**
 	 * Multiplication operator
 	 *
-	 * @author Julius
-	 * @date 16.01.2020
-	 *
 	 * @param  l_ The first value to multiply.
 	 * @param  r_ The second value to multiply.
 	 *
@@ -1962,9 +1570,6 @@ namespace hg::math {
 
 	/**
 	 * Multiplication operator
-	 *
-	 * @author Julius
-	 * @date 16.01.2020
 	 *
 	 * @param  vec_    The first value to multiply.
 	 * @param  scalar_ The second value to multiply.
@@ -1979,9 +1584,6 @@ namespace hg::math {
 	/**
 	 * Multiplication operator
 	 *
-	 * @author Julius
-	 * @date 16.01.2020
-	 *
 	 * @param  scalar_ The first value to multiply.
 	 * @param  vec_    The second value to multiply.
 	 *
@@ -1994,9 +1596,6 @@ namespace hg::math {
 
 	/**
 	 * Componentwise max operation
-	 *
-	 * @author Julius
-	 * @date 09.09.2022
 	 *
 	 * @param vec0_ The first vector
 	 * @param vec1_ The second vector
@@ -2016,9 +1615,6 @@ namespace hg::math {
 
 	/**
 	 * Componentwise max operation
-	 *
-	 * @author Julius
-	 * @date 09.09.2022
 	 *
 	 * @param vec0_ The first vector
 	 * @param vec1_ The second vector
@@ -2040,9 +1636,6 @@ namespace hg::math {
 	/**
 	 * Componentwise min operation
 	 *
-	 * @author Julius
-	 * @date 09.09.2022
-	 *
 	 * @param vec0_ The first vector
 	 * @param vec1_ The second vector
 	 *
@@ -2061,9 +1654,6 @@ namespace hg::math {
 
 	/**
 	 * Componentwise min operation
-	 *
-	 * @author Julius
-	 * @date 09.09.2022
 	 *
 	 * @param vec0_ The first vector
 	 * @param vec1_ The second vector
@@ -2097,18 +1687,12 @@ namespace std {
 	/**
 	 * A hash functor for two-component vectors.
 	 *
-	 * @author Julius
-	 * @date 16.01.2020
-	 *
 	 * @tparam T Generic type parameter.
 	 */
 	template <typename T>
 	struct hash<::hg::math::vec2_t<T>> {
 		/**
 		 * Function call operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  vec_ The vector.
 		 *
@@ -2128,18 +1712,12 @@ namespace std {
 	/**
 	 * A hash functor for three-component vectors.
 	 *
-	 * @author Julius
-	 * @date 16.01.2020
-	 *
 	 * @tparam T Generic type parameter.
 	 */
 	template <typename T>
 	struct hash<::hg::math::vec3_t<T>> {
 		/**
 		 * Function call operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  vec_ The vector.
 		 *
@@ -2160,18 +1738,12 @@ namespace std {
 	/**
 	 * A hash functor for four-component vectors.
 	 *
-	 * @author Julius
-	 * @date 16.01.2020
-	 *
 	 * @tparam T Generic type parameter.
 	 */
 	template <typename T>
 	struct hash<::hg::math::vec4_t<T>> {
 		/**
 		 * Function call operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  vec_ The vector.
 		 *

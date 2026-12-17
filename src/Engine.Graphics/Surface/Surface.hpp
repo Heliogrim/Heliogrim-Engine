@@ -26,54 +26,30 @@ namespace hg::engine::graphics {
 		using reference_type = value_type&;
 		using const_reference_type = const value_type&;
 
-		/**
-		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 08.12.2020
-		 */
 		Surface() noexcept;
 
 		/**
 		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 *
 		 * @param  window_ The platform used.
 		 * @param  application_ The application.
 		 */
 		Surface(mref<uptr<platform::NativeWindow>> window_, _In_ ref<Application> application_);
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
-		 */
 		~Surface();
 
 		/**
 		 * Setups this
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 */
 		void setup();
 
 		/**
 		 * Destroys this
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 */
 		void destroy();
 
 		/**
 		 * Gets image format
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 *
 		 * @returns The image format.
 		 */
@@ -88,9 +64,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Cast that converts the given  to a SurfaceKHR
 		 *
-		 * @author Julius
-		 * @date 09.11.2020
-		 *
 		 * @returns The result of the operation.
 		 */
 		operator vk::SurfaceKHR() const;
@@ -103,9 +76,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Creates API surface
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 *
 		 * @returns The new API surface.
 		 */

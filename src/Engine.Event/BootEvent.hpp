@@ -16,65 +16,20 @@ namespace hg {
 		/**
 		 * Constructor taking the session.
 		 *
-		 * @author Julius
-		 * @date 11.10.2021
-		 *
 		 * @param  session_ The session.
 		 */
 		explicit BootEvent(cref<ptr<void>> session_) noexcept :
 			_session(session_) {}
 
-		/**
-		 * Copy Constructor
-		 *
-		 * @author Julius
-		 * @date 11.10.2021
-		 *
-		 * @param  other_ The other.
-		 */
 		BootEvent(cref<BootEvent> other_) noexcept = default;
 
-		/**
-		 * Move Constructor
-		 *
-		 * @author Julius
-		 * @date 11.10.2021
-		 *
-		 * @param  other_ The other.
-		 */
 		BootEvent(mref<BootEvent> other_) noexcept = default;
 
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 11.10.2021
-		 */
 		~BootEvent() noexcept override = default;
 
 	public:
-		/**
-		 * Copy Assignment operator
-		 *
-		 * @author Julius
-		 * @date 11.10.2021
-		 *
-		 * @param  other_ The other.
-		 *
-		 * @returns A reference to this.
-		 */
 		BootEvent& operator=(cref<BootEvent> other_) = default;
 
-		/**
-		 * Move Assignment operator
-		 *
-		 * @author Julius
-		 * @date 11.10.2021
-		 *
-		 * @param  other_ The other.
-		 *
-		 * @returns A reference to this.
-		 */
 		BootEvent& operator=(BootEvent&& other_) noexcept = default;
 
 	private:

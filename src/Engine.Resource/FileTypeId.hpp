@@ -47,21 +47,9 @@ namespace hg::engine::res {
 
 	class FileTypeRegister {
 	private:
-		/**
-		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 23.09.2021
-		 */
 		FileTypeRegister() noexcept;
 
 	public:
-		/**
-		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 23.09.2021
-		 */
 		~FileTypeRegister() noexcept;
 
 	private:
@@ -70,9 +58,6 @@ namespace hg::engine::res {
 	public:
 		/**
 		 * Gets a reference to the static internal stored instance
-		 *
-		 * @author Julius
-		 * @date 23.09.2021
 		 *
 		 * @returns A ref&lt;FileTypeRegister&gt;
 		 */
