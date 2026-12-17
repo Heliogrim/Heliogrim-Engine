@@ -1,5 +1,7 @@
 #include "Paint.hpp"
 
+#include <Engine.Common/Math/MathDefaultDefine.hpp>
+
 import Engine.Reflow;
 import std;
 
@@ -15,6 +17,27 @@ namespace {
 		const math::fvec4 radius_,
 		ref<const engine::color> color_
 	);
+
+	void strokeRounded(
+		const ptr<ReflowCommandBuffer> cmd_,
+		const math::vec2 offset_,
+		const math::vec2 size_,
+		const math::fvec4 radius_,
+		const f32 width_,
+		ref<const engine::color> color_
+	);
+
+	void strokeArc(
+		const ptr<ReflowCommandBuffer> cmd_,
+		const math::vec2 centre_,
+		const f32 innerRadius_,
+		const f32 outerRadius_,
+		const f32 fromTheta_,
+		const f32 toTheta_,
+		ref<const engine::color> color_
+	);
+
+	[[nodiscard]] math::fvec4 insetRadius(const math::fvec4 radius_, const f32 by_) noexcept;
 }
 
 Paint::Paint() :
@@ -52,7 +75,7 @@ string Paint::getTag() const noexcept {
 void Paint::render(const ptr<ReflowCommandBuffer> cmd_) {
 
 	const auto padding = getLayoutAttributes().valueOf<attr::BoxLayout::padding>();
-	const auto borderRadius = getStyleAttributes().valueOf<attr::PaintStyle::borderRadius>();
+	auto borderRadius = getStyleAttributes().valueOf<attr::PaintStyle::borderRadius>();
 	const auto borderWidth = getStyleAttributes().valueOf<attr::PaintStyle::borderWidth>();
 	const auto tint = getStyleAttributes().valueOf<attr::PaintStyle::tint>();
 	auto offset = _layoutState.layoutOffset;
@@ -64,28 +87,22 @@ void Paint::render(const ptr<ReflowCommandBuffer> cmd_) {
 	size.x -= (padding.x + padding.z);
 	size.y -= (padding.y + padding.w);
 
+	borderRadius = math::fvec4 {
+		std::min(borderRadius.x, std::min(size.x, size.y) * 0.5F), std::min(borderRadius.y, std::min(size.x, size.y) * 0.5F),
+		std::min(borderRadius.z, std::min(size.x, size.y) * 0.5F), std::min(borderRadius.w, std::min(size.x, size.y) * 0.5F)
+	};
+
 	/**/
 
 	if (borderWidth > 0.F) {
-		// shortcut: border = outer fill + inset fill, wrong under a translucent tint; C2 replaces it with a ring.
-		fillRounded(cmd_, offset, size, borderRadius, getStyleAttributes().valueOf<attr::PaintStyle::borderColor>());
-
-		const auto inset = math::vec2 { borderWidth };
-		const auto innerSize = math::vec2 { std::max(size.x - inset.x * 2.F, 0.F), std::max(size.y - inset.y * 2.F, 0.F) };
-
+		const auto innerSize = size - math::vec2 { borderWidth * 2.F };
 		if (innerSize.x > 0.F && innerSize.y > 0.F) {
-			fillRounded(
-				cmd_,
-				offset + inset,
-				innerSize,
-				math::fvec4 {
-					std::max(borderRadius.x - borderWidth, 0.F), std::max(borderRadius.y - borderWidth, 0.F),
-					std::max(borderRadius.z - borderWidth, 0.F), std::max(borderRadius.w - borderWidth, 0.F)
-				},
-				tint
-			);
+			fillRounded(cmd_, offset + math::vec2 { borderWidth }, innerSize, insetRadius(borderRadius, borderWidth), tint);
 		}
 
+		strokeRounded(
+			cmd_, offset, size, borderRadius, borderWidth, getStyleAttributes().valueOf<attr::PaintStyle::borderColor>()
+		);
 		return;
 	}
 
@@ -216,7 +233,7 @@ namespace {
 		// Top-Right Corner
 		cmd_->drawArc(
 			offset_ + math::fvec2 { size_.x - radius_.y, radius_.y },
-			radius_.x,
+			radius_.y,
 			1.5F * math::pi,
 			2.F * math::pi,
 			color_
@@ -231,7 +248,7 @@ namespace {
 		// Bottom-Right Corner
 		cmd_->drawArc(
 			offset_ + size_ - math::fvec2 { radius_.z },
-			radius_.x,
+			radius_.z,
 			0.F * math::pi,
 			0.5F * math::pi,
 			color_
@@ -246,7 +263,7 @@ namespace {
 		// Bottom-Left Corner
 		cmd_->drawArc(
 			offset_ + math::fvec2 { radius_.w, size_.y - radius_.w },
-			radius_.x,
+			radius_.w,
 			0.5F * math::pi,
 			1.F * math::pi,
 			color_
@@ -257,5 +274,85 @@ namespace {
 			math::fvec2 { offset_.x + std::max(radius_.x, radius_.w), offset_.y + size_.y - radius_.w },
 			color_
 		);
+	}
+
+	void strokeRounded(
+		const ptr<ReflowCommandBuffer> cmd_,
+		const math::vec2 offset_,
+		const math::vec2 size_,
+		const math::fvec4 radius_,
+		const f32 width_,
+		ref<const engine::color> color_
+	) {
+		// A ring at least as wide as half the box covers all of it.
+		if (width_ * 2.F >= std::min(size_.x, size_.y)) {
+			fillRounded(cmd_, offset_, size_, radius_, color_);
+			return;
+		}
+
+		/**/
+
+		const auto w = width_;
+		const auto end = offset_ + size_;
+
+		// Corner box edge length: a corner with r < w is square (w x w).
+		const auto box = [w](const f32 r_) { return r_ >= w ? r_ : w; };
+		const auto kx = box(radius_.x);
+		const auto ky = box(radius_.y);
+		const auto kz = box(radius_.z);
+		const auto kw = box(radius_.w);
+
+		cmd_->drawRect({ offset_.x + kx, offset_.y }, { end.x - ky, offset_.y + w }, color_);
+		cmd_->drawRect({ offset_.x + kw, end.y - w }, { end.x - kz, end.y }, color_);
+		cmd_->drawRect({ offset_.x, offset_.y + kx }, { offset_.x + w, end.y - kw }, color_);
+		cmd_->drawRect({ end.x - w, offset_.y + ky }, { end.x, end.y - kz }, color_);
+
+		const auto corner = [&](const math::vec2 box_, const math::vec2 centre_, const f32 r_, const f32 from_) {
+			if (r_ >= w) {
+				strokeArc(cmd_, centre_, r_ - w, r_, from_ * math::pi, (from_ + 0.5F) * math::pi, color_);
+			} else {
+				cmd_->drawRect(box_, box_ + math::vec2 { w }, color_);
+			}
+		};
+
+		corner(offset_, offset_ + math::vec2 { radius_.x }, radius_.x, 1.F);
+		corner({ end.x - w, offset_.y }, { end.x - radius_.y, offset_.y + radius_.y }, radius_.y, 1.5F);
+		corner(end - math::vec2 { w }, end - math::vec2 { radius_.z }, radius_.z, 0.F);
+		corner({ offset_.x, end.y - w }, { offset_.x + radius_.w, end.y - radius_.w }, radius_.w, 0.5F);
+	}
+
+	void strokeArc(
+		const ptr<ReflowCommandBuffer> cmd_,
+		const math::vec2 centre_,
+		const f32 innerRadius_,
+		const f32 outerRadius_,
+		const f32 fromTheta_,
+		const f32 toTheta_,
+		ref<const engine::color> color_
+	) {
+		// shortcut: segments follow the inner radius so the inner chords match the tint fan drawn by drawArc and the outer edge stays inscribed, upgrade when the outer edge needs a smoother curve than the inner.
+		const auto basis = innerRadius_ > 0.F ? innerRadius_ : outerRadius_;
+		const auto segments = math::clamp(static_cast<u32>(basis * (toTheta_ - fromTheta_) * 0.5F), 3u, 50u);
+		const auto step = (toTheta_ - fromTheta_) / static_cast<f32>(segments);
+
+		for (u32 i = 0u; i < segments; ++i) {
+			const auto t0 = fromTheta_ + static_cast<f32>(i) * step;
+			const auto t1 = std::min(fromTheta_ + static_cast<f32>(i + 1u) * step, toTheta_);
+			const math::vec2 d0 { math::cosf(t0), math::sinf(t0) };
+			const math::vec2 d1 { math::cosf(t1), math::sinf(t1) };
+
+			cmd_->drawQuad(
+				centre_ + d0 * innerRadius_, centre_ + d0 * outerRadius_,
+				centre_ + d1 * outerRadius_, centre_ + d1 * innerRadius_,
+				color_
+			);
+		}
+	}
+
+	math::fvec4 insetRadius(const math::fvec4 radius_, const f32 by_) noexcept {
+		return {
+			std::max(radius_.x - by_, 0.F), std::max(radius_.y - by_, 0.F),
+			std::max(radius_.z - by_, 0.F), std::max(radius_.w - by_, 0.F)
+		};
 	}
 }
