@@ -292,6 +292,12 @@ namespace hg::engine::graphics {
 		}
 
 		void release(u32 instanceIndex_) {
+			const auto destroyed = withLock(_lock, [&] { return _mirror.empty(); });
+			// destroy() cleared the mirror; a stale index must not reach the fresh free list
+			if (destroyed) {
+				return;
+			}
+
 			_releasedList.emplace_back(instanceIndex_);
 		}
 

@@ -89,6 +89,24 @@ TEST_F(SparseInstancePoolGpu, LiveCountIsGrowOnlyHighWaterMark) {
 	pool.destroy();
 }
 
+TEST_F(SparseInstancePoolGpu, ReleaseAfterDestroyIsIgnored) {
+
+	using Pool = SparseInstancePooled<math::mat4>;
+
+	auto pool = Pool { device() };
+	pool.setup(8uL);
+	EXPECT_EQ(pool.acquire().instanceIndex, 0uL);
+
+	pool.destroy();
+	pool.release(0uL);
+
+	pool.setup(8uL);
+	EXPECT_EQ(pool.acquire().instanceIndex, 0uL);
+	EXPECT_EQ(pool.acquire().instanceIndex, 1uL);
+
+	pool.destroy();
+}
+
 TEST_F(SparseInstancePoolGpu, AdjacentWritesMerge) {
 
 	using Pool = SparseInstancePooled<math::mat4>;
