@@ -42,6 +42,14 @@ export namespace hg::engine::obs {
 		u64 endNs;
 	};
 
+	/* One stretch a fiber ran on a worker: Resume until its next Suspend in the same ring; an open run ends at stop. */
+	struct RunEvent {
+		u32 track;
+		u32 worker;
+		u64 beginNs;
+		u64 endNs;
+	};
+
 	/**
 	 * Reads the whole file, up to the last whole chunk, and merges the rings by time. Unmatched records at the
 	 * capture edges (End without Begin, Resume without Suspend, Begin without End) are accepted.
@@ -77,6 +85,7 @@ export namespace hg::engine::obs {
 		Vector<u64> _frames;
 		Vector<u64> _frameMarks;
 		Vector<SuspendEvent> _suspends;
+		Vector<RunEvent> _runs;
 		Vector<CounterSample> _counters;
 
 	public:
@@ -89,6 +98,9 @@ export namespace hg::engine::obs {
 		[[nodiscard]] std::span<const u64> frameMarksNs() const noexcept;
 
 		[[nodiscard]] std::span<const SuspendEvent> suspends() const noexcept;
+
+		/* One stretch a fiber ran on a worker; in global begin order. */
+		[[nodiscard]] std::span<const RunEvent> runs() const noexcept;
 
 		[[nodiscard]] std::span<const CounterSample> counters() const noexcept;
 

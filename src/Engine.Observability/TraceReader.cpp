@@ -54,6 +54,12 @@ namespace hg::engine::obs {
 			Opt<u64> suspendedSince;
 		};
 
+		/* A record with the ring (worker) whose chunk it came from. */
+		struct Tagged {
+			Record record;
+			u32 ring;
+		};
+
 		Unexpected<diag::Diagnostic> unreadable(const std::string_view why_);
 	}
 }
@@ -72,6 +78,10 @@ std::span<const u64> TraceReader::frameMarksNs() const noexcept {
 
 std::span<const SuspendEvent> TraceReader::suspends() const noexcept {
 	return _suspends;
+}
+
+std::span<const RunEvent> TraceReader::runs() const noexcept {
+	return _runs;
 }
 
 std::span<const CounterSample> TraceReader::counters() const noexcept {
@@ -129,7 +139,7 @@ Result<TraceReader, diag::Diagnostic> TraceReader::open(ref<const std::filesyste
 		return Unexpected<diag::Diagnostic> { diag::Diagnostic::error(info, String { info.summary }) };
 	}
 
-	Vector<Record> records {};
+	Vector<Tagged> records {};
 	Opt<u64> stopTicks {};
 
 	/* Whole chunks only: a chunk that does not fit ends the read. */
@@ -176,13 +186,14 @@ Result<TraceReader, diag::Diagnostic> TraceReader::open(ref<const std::filesyste
 				break;
 			}
 			case ChunkKind::eRecords: {
-				(void)body.get<u32>();
+				const auto ring = body.get<u32>();
 				const auto count = body.get<u32>();
 				if (body.ok && body.left == static_cast<std::size_t>(count) * sizeof(Record)) {
 					const auto from = records.size();
 					records.resize(from + count);
-					if (count > 0u) {
-						std::memcpy(records.data() + from, body.at, body.left);
+					for (auto n = 0uz; n < count; ++n) {
+						std::memcpy(&records[from + n].record, body.at + n * sizeof(Record), sizeof(Record));
+						records[from + n].ring = ring;
 					}
 				} else {
 					body.ok = false;
@@ -209,7 +220,7 @@ Result<TraceReader, diag::Diagnostic> TraceReader::open(ref<const std::filesyste
 	}
 
 	/* Merge the rings by time; stable keeps file order for equal timestamps. */
-	std::ranges::stable_sort(records, {}, &Record::time);
+	std::ranges::stable_sort(records, {}, [](const Tagged& tagged_) { return tagged_.record.time; });
 
 	const auto toNs = [&clock = reader._clock](const u64 ticks_) {
 		const auto delta = ticks_ > clock.startTicks ? ticks_ - clock.startTicks : 0uLL;
@@ -237,7 +248,17 @@ Result<TraceReader, diag::Diagnostic> TraceReader::open(ref<const std::filesyste
 		}
 	};
 
-	for (const auto& record : records) {
+	/* ring -> index into _runs of the run still open on that worker. */
+	std::unordered_map<u32, std::size_t> openRun {};
+	const auto closeRun = [&](const u32 ring_, const u64 ns_) {
+		const auto it = openRun.find(ring_);
+		if (it != openRun.end()) {
+			reader._runs[it->second].endNs = ns_;
+			openRun.erase(it);
+		}
+	};
+
+	for (const auto& [record, ring] : records) {
 		const auto ns = toNs(record.time);
 		lastNs = std::max(lastNs, ns);
 		auto& track = tracks[record.track];
@@ -289,9 +310,18 @@ Result<TraceReader, diag::Diagnostic> TraceReader::open(ref<const std::filesyste
 				} else if (not track.suspendedSince) {
 					track.suspendedSince = ns;
 				}
+				/* Only the run this ring has open for the track ends; a skewed Suspend for another track is ignored. */
+				const auto run = openRun.find(ring);
+				if (run != openRun.end() && reader._runs[run->second].track == record.track) {
+					closeRun(ring, ns);
+				}
 				break;
 			}
 			case RecordKind::eResume: {
+				/* A Resume while the ring still has a run open means the Suspend was lost; end it here. */
+				closeRun(ring, ns);
+				openRun[ring] = reader._runs.size();
+				reader._runs.push_back(RunEvent { record.track, ring, ns, ns });
 				/* Core skew can order a Resume before its Suspend; without a pending suspend it is a no-op. */
 				closeParking(record.track, track, ns);
 				break;
@@ -331,6 +361,9 @@ Result<TraceReader, diag::Diagnostic> TraceReader::open(ref<const std::filesyste
 			span.endNs = stopNs;
 			span.activeNs = (stopNs - span.beginNs) - std::min(suspended[index], stopNs - span.beginNs);
 		}
+	}
+	for (const auto& [ring, index] : openRun) {
+		reader._runs[index].endNs = stopNs;
 	}
 	/* A park that never resumed inside the capture still counts as suspended. */
 	for (const auto& [id, track] : tracks) {

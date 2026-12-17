@@ -171,6 +171,99 @@ namespace hg::test {
 		EXPECT_EQ(read->spans()[0].activeNs, 10uLL);
 	}
 
+	TEST(TraceFile, RunsFollowFiberAcrossWorkers) {
+		const TempFile file { "runsacross" };
+		{
+			auto writer = openWriter(file);
+			const Vector<Record> ring0 {
+				rec(5uLL, RecordKind::eSuspend, 0uLL, 0uLL, 9u),
+				rec(10uLL, RecordKind::eResume, 0uLL, 0uLL, 1u),
+				rec(20uLL, RecordKind::eSuspend, 0uLL, 0uLL, 1u),
+			};
+			const Vector<Record> ring1 {
+				rec(40uLL, RecordKind::eResume, 0uLL, 1uLL, 1u),
+				rec(50uLL, RecordKind::eSuspend, 0uLL, suspendDonePayload, 1u),
+				rec(60uLL, RecordKind::eResume, 0uLL, 1uLL, 2u),
+			};
+			writer.writeBlock(0u, ring0);
+			writer.writeBlock(1u, ring1);
+			writer.finish(100uLL, 0uLL);
+		}
+		const auto read = TraceReader::open(file.path);
+		ASSERT_TRUE(read.has_value());
+		Vector<RunEvent> runs { read->runs().begin(), read->runs().end() };
+		std::ranges::sort(runs, {}, &RunEvent::beginNs);
+		ASSERT_EQ(runs.size(), 3uz);
+		EXPECT_EQ(runs[0].track, 1u);
+		EXPECT_EQ(runs[0].worker, 0u);
+		EXPECT_EQ(runs[0].beginNs, 10uLL);
+		EXPECT_EQ(runs[0].endNs, 20uLL);
+		EXPECT_EQ(runs[1].track, 1u);
+		EXPECT_EQ(runs[1].worker, 1u);
+		EXPECT_EQ(runs[1].beginNs, 40uLL);
+		EXPECT_EQ(runs[1].endNs, 50uLL);
+		EXPECT_EQ(runs[2].track, 2u);
+		EXPECT_EQ(runs[2].worker, 1u);
+		EXPECT_EQ(runs[2].beginNs, 60uLL);
+		EXPECT_EQ(runs[2].endNs, 100uLL);
+	}
+
+	TEST(TraceFile, RunsSurviveResumeBeforeSuspendSkew) {
+		const TempFile file { "runsskew" };
+		{
+			auto writer = openWriter(file);
+			/* The next worker's Resume lands before the previous worker's Suspend. */
+			const Vector<Record> ring0 {
+				rec(10uLL, RecordKind::eResume, 0uLL, 0uLL, 1u),
+				rec(30uLL, RecordKind::eSuspend, 0uLL, 0uLL, 1u),
+			};
+			const Vector<Record> ring1 {
+				rec(25uLL, RecordKind::eResume, 0uLL, 1uLL, 1u),
+				rec(40uLL, RecordKind::eSuspend, 0uLL, suspendDonePayload, 1u),
+			};
+			writer.writeBlock(0u, ring0);
+			writer.writeBlock(1u, ring1);
+			writer.finish(100uLL, 0uLL);
+		}
+		const auto read = TraceReader::open(file.path);
+		ASSERT_TRUE(read.has_value());
+		Vector<RunEvent> runs { read->runs().begin(), read->runs().end() };
+		std::ranges::sort(runs, {}, &RunEvent::beginNs);
+		ASSERT_EQ(runs.size(), 2uz);
+		EXPECT_EQ(runs[0].worker, 0u);
+		EXPECT_EQ(runs[0].beginNs, 10uLL);
+		EXPECT_EQ(runs[0].endNs, 30uLL);
+		EXPECT_EQ(runs[1].worker, 1u);
+		EXPECT_EQ(runs[1].beginNs, 25uLL);
+		EXPECT_EQ(runs[1].endNs, 40uLL);
+	}
+
+	TEST(TraceFile, RunsIgnoreForeignSuspendAndCloseOnLostSuspend) {
+		const TempFile file { "runsforeign" };
+		{
+			auto writer = openWriter(file);
+			const Vector<Record> ring0 {
+				rec(10uLL, RecordKind::eResume, 0uLL, 0uLL, 1u),
+				rec(15uLL, RecordKind::eSuspend, 0uLL, 0uLL, 2u),
+				rec(30uLL, RecordKind::eResume, 0uLL, 0uLL, 3u),
+				rec(40uLL, RecordKind::eSuspend, 0uLL, 0uLL, 3u),
+			};
+			writer.writeBlock(0u, ring0);
+			writer.finish(100uLL, 0uLL);
+		}
+		const auto read = TraceReader::open(file.path);
+		ASSERT_TRUE(read.has_value());
+		ASSERT_EQ(read->runs().size(), 2uz);
+		EXPECT_EQ(read->runs()[0].track, 1u);
+		EXPECT_EQ(read->runs()[0].worker, 0u);
+		EXPECT_EQ(read->runs()[0].beginNs, 10uLL);
+		EXPECT_EQ(read->runs()[0].endNs, 30uLL);
+		EXPECT_EQ(read->runs()[1].track, 3u);
+		EXPECT_EQ(read->runs()[1].worker, 0u);
+		EXPECT_EQ(read->runs()[1].beginNs, 30uLL);
+		EXPECT_EQ(read->runs()[1].endNs, 40uLL);
+	}
+
 	TEST(TraceFile, BeginAndEndCloseLostResume) {
 		const TempFile file { "lostresume" };
 		const auto& site = registerSite("Test.Skew");
