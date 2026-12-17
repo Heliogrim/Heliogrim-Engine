@@ -1,5 +1,6 @@
 #include "ToastCard.hpp"
 
+#include <Engine.Reflow.Uikit/UikitComponentNames.hpp>
 #include <Engine.Reflow.Uikit/Atom/Text.hpp>
 #include <Engine.Reflow.Uikit/Atom/Layout/HorizontalLayout.hpp>
 #include <Engine.Reflow.Uikit/Atom/Layout/VerticalLayout.hpp>
@@ -22,7 +23,9 @@ namespace {
 	constexpr float iconSize = 16.F;
 
 	[[nodiscard]] ReflowUnit absolute(const float value_);
-	[[nodiscard]] String componentOf(const NoticeSeverity severity_);
+	[[nodiscard]] StringView componentOf(const NoticeSeverity severity_);
+
+	[[nodiscard]] StringView iconComponentOf(const NoticeSeverity severity_);
 }
 
 ToastCard::ToastCard() = default;
@@ -95,7 +98,7 @@ sptr<ToastCard> ToastCard::make(ref<NotificationCenter> center_, ref<const Notic
 	card->addChild(row);
 
 	auto icon = make_sptr<Surface>();
-	icon->component = componentOf(notice_.severity) + "-icon";
+	icon->component = iconComponentOf(notice_.severity);
 	icon->setName("toast-icon");
 	icon->set<attr::BoxLayout::minWidth>(absolute(iconSize));
 	icon->set<attr::BoxLayout::maxWidth>(absolute(iconSize));
@@ -123,6 +126,7 @@ sptr<ToastCard> ToastCard::make(ref<NotificationCenter> center_, ref<const Notic
 		for (auto idx = 0uz; idx < notice_.actions.size() && idx < 2uz; ++idx) {
 			auto button = make_sptr<ActionButton>();
 			button->setName("toast-action-" + std::to_string(idx));
+			button->addChild(makeStateSurface(UikitComponentNames::button));
 			auto label = make_sptr<Text>();
 			label->setText(string { notice_.actions[idx].label });
 			button->addChild(std::move(label));
@@ -133,6 +137,7 @@ sptr<ToastCard> ToastCard::make(ref<NotificationCenter> center_, ref<const Notic
 
 	auto dismiss = make_sptr<ActionButton>();
 	dismiss->setName("toast-dismiss-" + std::to_string(notice_.id));
+	dismiss->addChild(makeStateSurface(UikitComponentNames::ghostButton));
 	auto cross = make_sptr<Text>();
 	cross->setText(string { "x" });
 	dismiss->addChild(std::move(cross));
@@ -153,12 +158,21 @@ namespace {
 		return ReflowUnit { .type = ReflowUnitType::eAbsolute, .value = value_ };
 	}
 
-	[[nodiscard]] String componentOf(const NoticeSeverity severity_) {
+	[[nodiscard]] StringView componentOf(const NoticeSeverity severity_) {
 		switch (severity_) {
-			case NoticeSeverity::eSuccess: return "toast-success";
-			case NoticeSeverity::eWarning: return "toast-warning";
-			case NoticeSeverity::eError: return "toast-error";
-			default: return "toast-info";
+			case NoticeSeverity::eSuccess: return UikitComponentNames::toastSuccess;
+			case NoticeSeverity::eWarning: return UikitComponentNames::toastWarning;
+			case NoticeSeverity::eError: return UikitComponentNames::toastError;
+			default: return UikitComponentNames::toastInfo;
+		}
+	}
+
+	[[nodiscard]] StringView iconComponentOf(const NoticeSeverity severity_) {
+		switch (severity_) {
+			case NoticeSeverity::eSuccess: return UikitComponentNames::toastSuccessIcon;
+			case NoticeSeverity::eWarning: return UikitComponentNames::toastWarningIcon;
+			case NoticeSeverity::eError: return UikitComponentNames::toastErrorIcon;
+			default: return UikitComponentNames::toastInfoIcon;
 		}
 	}
 }

@@ -1,5 +1,6 @@
 #include "Dialog.hpp"
 
+#include <Engine.Reflow.Uikit/UikitComponentNames.hpp>
 #include <Engine.Reflow.Uikit/Atom/Text.hpp>
 #include <Engine.Reflow.Uikit/Atom/Layout/HorizontalLayout.hpp>
 #include <Engine.Reflow.Uikit/Atom/Layout/VerticalLayout.hpp>
@@ -101,7 +102,7 @@ DialogHandle hg::engine::reflow::uikit::showDialog(
 		root->set<attr::BoxLayout::maxHeight>(relative(1.F));
 
 		auto scrim = make_sptr<Surface>();
-		scrim->component = "dialog-scrim"sv;
+		scrim->component = UikitComponentNames::dialogScrim;
 		scrim->setName("dialog-scrim");
 		scrim->set<attr::BoxLayout::minWidth>(relative(1.F));
 		scrim->set<attr::BoxLayout::minHeight>(relative(1.F));
@@ -114,7 +115,7 @@ DialogHandle hg::engine::reflow::uikit::showDialog(
 	card->set<attr::BoxLayout::maxWidth>(absolute(cardWidth));
 
 	auto background = make_sptr<Surface>();
-	background->component = "dialog-card"sv;
+	background->component = UikitComponentNames::dialogCard;
 	card->addChild(::hg::move(background));
 
 	auto column = make_sptr<VerticalLayout>();
@@ -134,11 +135,12 @@ DialogHandle hg::engine::reflow::uikit::showDialog(
 	row->set<attr::FlexLayout::colGap>(buttonGap);
 	column->addChild(row);
 
-	// shortcut: roles are kept on the spec only, every button looks alike until the theme has per-role button styles.
+	// Every role uses the secondary button look until C4 adds variants.
 	auto buttons = Vector<sptr<Widget>> {};
 	for (auto idx = 0uz; idx < spec_.buttons.size(); ++idx) {
 		auto button = make_sptr<ActionButton>();
 		button->setName("dialog-button-" + std::to_string(idx));
+		button->addChild(makeStateSurface(UikitComponentNames::button));
 		auto text = make_sptr<Text>();
 		text->setText(string { spec_.buttons[idx].label });
 		button->addChild(::hg::move(text));
