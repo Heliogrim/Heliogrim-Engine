@@ -27,6 +27,8 @@ namespace hg::engine::reflow {
 		bool _dirty = false;
 		bool _touched = false;
 
+		nmpt<Widget> _stateFollower {};
+
 	public:
 		[[nodiscard]] bool isEnabled() const noexcept;
 
@@ -35,6 +37,14 @@ namespace hg::engine::reflow {
 		[[nodiscard]] bool isDirty() const noexcept;
 
 		[[nodiscard]] bool isTouched() const noexcept;
+
+	public:
+		/**
+		 * Forwards style state changes to the follower, which cannot see them through its parent.
+		 */
+		void setStateFollower(const nmpt<Widget> follower_) noexcept;
+
+		void onStyleStatesChanged() override;
 
 	public:
 		virtual void enable();
@@ -58,6 +68,12 @@ namespace hg::engine::reflow {
 		EventReply invokeOnFocus(cref<FocusEvent> event_) override;
 
 		EventReply invokeOnBlur(cref<FocusEvent> event_) override;
+
+	protected:
+		/**
+		 * Applies a validation result: syncs the invalid style bit and keeps a disabled input disabled.
+		 */
+		void settleStatus(const InputControlStatus next_) noexcept;
 	};
 
 	template <typename InputType_>
