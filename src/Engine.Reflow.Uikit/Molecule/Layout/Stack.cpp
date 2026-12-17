@@ -216,7 +216,6 @@ math::fvec2 uikit::Stack::computeReferenceSize(ReflowAxis axis_) const {
 
 void uikit::Stack::computeSizing(ReflowAxis axis_, ref<const ReflowPassState> passState_) {
 
-	// TODO: Padding
 	const auto& layout = getLayoutAttributes();
 	const auto& padding = layout.valueOf<attr::BoxLayout::padding>();
 

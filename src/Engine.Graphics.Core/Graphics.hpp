@@ -86,7 +86,7 @@ namespace hg::engine {
 		 * Instance and device only: no window, surface, swapchain, cache, pool, loaders or renderer
 		 */
 		/**
-		 * @param onInstance_
+		 * @param onInstance_ Optional callback receiving the created vk::Instance.
 		 * @param instanceNext_ Chained into `vk::InstanceCreateInfo::pNext`, e.g. validation features of a test harness.
 		 */
 		void setupHeadless(Opt<FnRef<void(vk::Instance)>> onInstance_ = None, const ptr<const void> instanceNext_ = nullptr);

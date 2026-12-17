@@ -27,7 +27,6 @@ bool ImporterManager::unregisterImporter(sptr<ImporterBase> importer_) noexcept 
 		return false;
 	}
 
-	// Warning: Potential Memory Leak
 	_mapping.erase(iter);
 	return true;
 }
@@ -39,7 +38,6 @@ bool ImporterManager::unregisterImporter(cref<FileTypeId> fileTypeId_) noexcept 
 		return false;
 	}
 
-	// Warning: Memory Leak
 	_mapping.erase(iter);
 	return true;
 }

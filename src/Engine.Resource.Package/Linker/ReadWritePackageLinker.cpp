@@ -71,8 +71,7 @@ Opt<ref<ReadWritePackageLinker::archive_link_type>> ReadWritePackageLinker::get(
 }
 
 void ReadWritePackageLinker::drop(cref<ArchiveGuid> archiveGuid_) noexcept {
-	// TODO:
-	// Question: Are we safe to assume that dropping a archive from this package linker, will not result in use-after-free?
+	// Question: Are we safe to assume that dropping an archive from this package linker will not result in use-after-free?
 	_links.erase(archiveGuid_);
 }
 

@@ -224,7 +224,7 @@ namespace hg::engine::storage::system {
 
 			const auto& storage = reinterpret_cast<cref<Arci<StorageType_>>>(storage_);
 
-			// Question: Should we protected against empty Rc<...> accessors?
+			// Question: Should we protect against empty Rc<...> accessors?
 			(RelFn_ {})(ctx_, storage, ::hg::move(*accessor.value));
 			::hg::move(accessor).value.reset();
 		}

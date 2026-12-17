@@ -1024,8 +1024,7 @@ namespace hg::engine::acs {
 		};
 
 		/**
-		 * A page sequence range comparator.
-		 *	Comparator for will return true for sequence with bigger range
+		 * A page sequence range comparator; returns true for the sequence with the bigger range.
 		 *
 		 * @author Julius
 		 * @date 25.10.2020
@@ -2311,7 +2310,7 @@ namespace hg::engine::acs {
 		 * @author Julius
 		 * @date 30.10.2020
 		 *
-		 * @returns A list of.
+		 * @returns The indirection mapping.
 		 */
 		const mapping_container& keys() const noexcept {
 			return _indirection;

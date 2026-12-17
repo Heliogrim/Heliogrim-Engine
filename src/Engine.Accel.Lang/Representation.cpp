@@ -12,9 +12,7 @@ lang::Representation::Representation(cref<this_type> other_) :
 	globalScope(),
 	mainEntry(),
 	symbolTable() {
-	// TODO: Deep copy global scope
 	// TODO: Query mainEntry in new scope
-	// TODO: Rebuild symbol table
 
 	for (const auto& outbound : other_.globalScope.outbound) {
 		globalScope.outbound.emplace_back(make_uptr<Variable>(*outbound));

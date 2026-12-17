@@ -408,7 +408,6 @@ PrefetchSizing Text::prefetchSizing(ReflowAxis axis_, ref<const ReflowState> sta
 	if (const auto font = loadFont(style.valueOf<attr::TextStyle::font>()); font != nullptr) {
 		if (axis_ == ReflowAxis::eXAxis) {
 
-			// TODO: Measure text requirements
 			const auto textSizing = measure1DimText(*font);
 
 			base.minSizing.x += textSizing.min;

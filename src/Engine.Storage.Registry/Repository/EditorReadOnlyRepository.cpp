@@ -38,7 +38,7 @@ std::span<const engine::storage::UrlScheme> EditorReadOnlyRepository::getUrlSche
 }
 
 std::span<const u64> EditorReadOnlyRepository::getRegisteredUrlScheme() const noexcept {
-	// Warning: We just assume that we register the "mem" scheme with the fnv1a compile-time hash...
+	// Warning: We just assume that we register the "file+editor" and "file" schemes with the fnv1a compile-time hash...
 	constexpr auto scheme = std::array<u64, 2uLL> { "file+editor"_cs.hash(), "file"_cs.hash() };
 	return std::span { scheme.data(), 2uLL };
 }

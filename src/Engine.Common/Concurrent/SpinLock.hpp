@@ -129,24 +129,8 @@ namespace hg::concurrent {
 		 */
 		bool try_release() noexcept;
 
-		/**
-		 * Copy Assignment operator
-		 *
-		 * @author Julius
-		 * @date 25.11.2020
-		 *
-		 * @returns A shallow copy of this.
-		 */
 		UnfairSpinLock& operator=(const UnfairSpinLock&) = delete;
 
-		/**
-		 * Move assignment operator
-		 *
-		 * @author Julius
-		 * @date 25.11.2020
-		 *
-		 * @returns A shallow copy of this.
-		 */
 		UnfairSpinLock& operator=(UnfairSpinLock&&) = delete;
 
 	public:

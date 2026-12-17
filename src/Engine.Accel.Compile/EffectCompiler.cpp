@@ -43,7 +43,6 @@ EffectCompileResult EffectCompiler::compile(
 ) const {
 
 	/* Assure request data to be present */
-	/* Discover all tokens and resource dependencies */
 
 	::hg::assertrt(not request_.effect.empty());
 	::hg::assertrt(not request_.profile.empty());
@@ -122,7 +121,7 @@ EffectCompileResult EffectCompiler::compile(
 	//  end up in a situation where we could strip down a complex shader-staging to a single compute instance.
 
 	// Warning: We need to parse the shader code before the composing, cause composing is used to restructure and reduce the input.
-	// Warning: Do we need to double parse the shader code? Using visual graph programming would give a an ir graph representation,
+	// Warning: Do we need to double parse the shader code? Using visual graph programming would give an ir graph representation,
 	// Warning:     which should be already enough; But textual shader input might not be transformable beforehand...
 
 	// Accel Graph          -> IR \/
@@ -141,7 +140,7 @@ EffectCompileResult EffectCompiler::compile(
 		request_.tier
 	);
 
-	// An empty artifact signals a failed compose (already logged by the composer).
+	// A missing artifact signals a failed compose (already logged by the composer).
 	if (not artifact.has_value()) {
 		return { .flag = EffectCompileResultFlag::eFailed };
 	}

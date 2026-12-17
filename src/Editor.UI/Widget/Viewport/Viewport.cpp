@@ -319,8 +319,6 @@ void Viewport::remountRenderTarget() {
 
 void Viewport::rebuildView() {
 
-	// Error: Will cause nullpointer exceptions
-	// TODO: Introduce Empty/Null-Swapchain or deal with zero-dimension case
 	auto extent { actualViewExtent() };
 	if (extent.anyZero()) {
 		IM_CORE_WARNF(
@@ -595,7 +593,7 @@ EventReply Viewport::invokeOnKeyUp(ref<const KeyboardEvent> event_) {
 		return EventResponse::eUnhandled;
 	}
 
-	// Early exit on ESC Key to drop focus and ctrl
+	// Consume the ESC key release; focus is dropped on key down.
 	if (event_._key == '\x1B') {
 		return EventResponse::eConsumed;
 	}

@@ -88,7 +88,6 @@ void MipMapGenerator::generate(Texture& texture_, cref<sptr<Device>> device_, Co
 	 * Release Pool and Execute Command Buffer
 	 */
 	cmd.lck().unlock();
-	// TODO: Replace with sync command, cause submit is async submitting of command batch with signals
 	queue_.submitWait({ cmd });
 	cmd.release();
 

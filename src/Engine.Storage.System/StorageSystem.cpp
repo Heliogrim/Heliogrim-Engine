@@ -239,9 +239,6 @@ Result<Arci<system::PackageStorage>, request_package_error> StorageSystem::reque
 
 	/**/
 
-	// TODO: Create a new package storage based on the provided storage unit
-	// TODO: Load data from underlying storage and recover the package meta data (e.g. package guid)
-
 	using recover_data = std::pair<resource::PackageGuid, Vector<ArchiveStorageDescriptor>>;
 	auto sink = diag::CollectingSink {};
 	auto backingName = storageName(*genericStore);

@@ -45,7 +45,7 @@ std::span<const engine::storage::UrlScheme> ProjectFileSystemRepository::getUrlS
 }
 
 std::span<const u64> ProjectFileSystemRepository::getRegisteredUrlScheme() const noexcept {
-	// Warning: We just assume that we register the "mem" scheme with the fnv1a compile-time hash...
+	// Warning: We just assume that we register the "file+project" and "file" schemes with the fnv1a compile-time hash...
 	constexpr static auto scheme = std::array<u64, 2uLL> { "file+project"_cs.hash(), "file"_cs.hash() };
 	return std::span { scheme.data(), 2uLL };
 }

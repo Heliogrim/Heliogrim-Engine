@@ -59,7 +59,7 @@ namespace hg::engine::graphics {
 		 * @author Julius
 		 * @date 07.12.2020
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		Texture& operator=(cref<value_type>) = delete;
 
@@ -71,7 +71,7 @@ namespace hg::engine::graphics {
 		 *
 		 * @param [in,out] other_ The other.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		Texture& operator=(value_type&& other_) noexcept;
 

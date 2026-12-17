@@ -629,9 +629,6 @@ void transformer::convertKtx10Gli(
 		::hg::breakpoint();
 	}
 
-	// Validate Aspect Flag Bits
-	// Validate Usage Flag Bits
-
 	#endif
 
 	/**
@@ -769,7 +766,7 @@ void transformer::convertKtx10Gli(
 	for (const auto& page : dst_->pages()) {
 
 		if (IS_LOCKED_SEGMENT) {
-			// TODO: Lock effected memory and texture pages!
+			// TODO: Lock affected memory and texture pages!
 		}
 
 		if (page->memory()->state() != VirtualMemoryPageState::eLoaded) {
@@ -1070,7 +1067,7 @@ void transformer::convertKtx20(
 	for (const auto& page : dst_->pages()) {
 
 		if (IS_LOCKED_SEGMENT) {
-			// TODO: Lock effected memory and texture pages!!!
+			// TODO: Lock affected memory and texture pages!!!
 		}
 
 		if (page->memory()->state() != VirtualMemoryPageState::eLoaded) {

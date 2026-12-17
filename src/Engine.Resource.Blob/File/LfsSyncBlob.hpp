@@ -26,7 +26,7 @@ namespace hg::engine::resource {
 		~LfsSyncBlob() override;
 
 	private:
-		// Note: We need this for resizing operations on the target file...
+		// Note: Kept for resizing operations on the target file.
 		fs::Path _path;
 		// Note: Native handle sharing read, write and delete, so a commit can rename over the file while it is open.
 		ptr<void> _handle = nullptr;

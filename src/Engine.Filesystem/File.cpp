@@ -60,7 +60,7 @@ File File::parent() const {
 }
 
 Vector<File> File::files() const {
-	// Could return without effect
+	// Throws when this is not a directory.
 	if (!isDirectory()) {
 		throw std::runtime_error("URL is not a directory. Can not fetch files.");
 	}

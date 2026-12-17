@@ -41,8 +41,8 @@ Opt<cref<std::pair<StageTypeInfo, UniquePtr<StageResolutionFactory<ComposeStageT
 	cref<StageTypeInfo> providingTypeInfo_
 ) const noexcept {
 
-	// Warning: `actionTypeInfo_.input` is stained by the previously failing resolver cycle
-	// Warning: `providingTypeInfo_.resource` is stained by the previously failing resolver cycle
+	// Warning: `actionTypeInfo_.input` is tainted by the previously failing resolver cycle
+	// Warning: `providingTypeInfo_.resource` is tainted by the previously failing resolver cycle
 
 	[[maybe_unused]] const auto& stageStorage = actionTypeInfo_.storage;
 	[[maybe_unused]] const auto& stageResource = actionTypeInfo_.resource;

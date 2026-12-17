@@ -14,7 +14,7 @@ namespace hg {
 
 	public:
 		/**
-		 * Default constructor
+		 * Constructor taking the module pointer.
 		 *
 		 * @author Julius
 		 * @date 11.10.2021
@@ -59,7 +59,7 @@ namespace hg {
 		 *
 		 * @param  other_ The other.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		EcsStartupEvent& operator=(cref<EcsStartupEvent> other_) noexcept = default;
 
@@ -71,7 +71,7 @@ namespace hg {
 		 *
 		 * @param  other_ The other.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		EcsStartupEvent& operator=(EcsStartupEvent&& other_) noexcept = default;
 

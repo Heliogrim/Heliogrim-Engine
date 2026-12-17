@@ -232,7 +232,7 @@ namespace hg {
 		 *
 		 * @param  other_ The other.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		ref<this_type> operator=(cref<this_type> other_) = delete;
 
@@ -244,7 +244,7 @@ namespace hg {
 		 *
 		 * @param  other_ The other.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		ref<this_type> operator=(mref<this_type> other_) noexcept = delete;
 

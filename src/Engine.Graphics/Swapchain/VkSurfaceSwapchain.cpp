@@ -144,7 +144,7 @@ void VkSurfaceSwapchain::destroy() {
 	_signals.clear();
 
 	/**
-	 * We are must not destroy/delete the swapchain acquired images
+	 * We must not destroy/delete the swapchain acquired images
 	 */
 	for (auto& entry : _images) {
 		entry.image->buffer().image() = VK_NULL_HANDLE;

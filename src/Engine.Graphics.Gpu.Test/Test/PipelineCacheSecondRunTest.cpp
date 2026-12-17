@@ -169,7 +169,6 @@ namespace hg::test::gpu {
 		ASSERT_TRUE(std::ranges::any_of(second.lut, [](const u32 word_) { return word_ != 0uL; }));
 		EXPECT_EQ(second.lut, first.lut);
 		EXPECT_GT(second.loadedBlobBytes, 0uz);
-		// the composer's PipelineLayoutCache no longer exists after Task 9 option C, so there is nothing to check for emptiness
 		EXPECT_TRUE(validation().messages().empty());
 	}
 

@@ -197,12 +197,12 @@ namespace hg {
 		}
 
 		/**
-		 * Check whether this atomic ctrl ptr has a stored state
+		 * Check whether this atomic ctrl ptr is empty (no stored state)
 		 *
 		 * @author Julius
 		 * @date 15.11.2021
 		 *
-		 * @returns True is any state is present, otherwise false
+		 * @returns True if empty, otherwise false
 		 */
 		[[nodiscard]] _Success_(return == true) bool empty() const noexcept {
 			return _ctrlBlock == nullptr;

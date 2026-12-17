@@ -758,14 +758,14 @@ namespace hg::engine::reflow {
 			if (event_._key == 82) {
 
 				const auto next { getPrevViewEntry(_cursor.first) };
-				handleCursor(_cursor.first, next, event_._modifier & 0x3 /* 0x1 || 0x1 */);
+				handleCursor(_cursor.first, next, event_._modifier & 0x3 /* 0x1 || 0x2 */);
 
 				return TreeViewBase::invokeOnKeyDown(event_);
 
 			} else if (event_._key == 81) {
 
 				const auto next { getNextViewEntry(_cursor.first) };
-				handleCursor(_cursor.first, next, event_._modifier & 0x3 /* 0x1 || 0x1 */);
+				handleCursor(_cursor.first, next, event_._modifier & 0x3 /* 0x1 || 0x2 */);
 
 				return TreeViewBase::invokeOnKeyDown(event_);
 
@@ -773,7 +773,7 @@ namespace hg::engine::reflow {
 
 				if (not closeTreeItem(_cursor.first)) {
 					const auto next { getPrevDepthViewEntry(_cursor.first) };
-					handleCursor(_cursor.first, next, event_._modifier & 0x3 /* 0x1 || 0x1 */);
+					handleCursor(_cursor.first, next, event_._modifier & 0x3 /* 0x1 || 0x2 */);
 				}
 
 				return TreeViewBase::invokeOnKeyDown(event_);
@@ -782,7 +782,7 @@ namespace hg::engine::reflow {
 
 				if (not openTreeItem(_cursor.first)) {
 					const auto next { getNextViewEntry(_cursor.first) };
-					handleCursor(_cursor.first, next, event_._modifier & 0x3 /* 0x1 || 0x1 */);
+					handleCursor(_cursor.first, next, event_._modifier & 0x3 /* 0x1 || 0x2 */);
 				}
 
 				return TreeViewBase::invokeOnKeyDown(event_);

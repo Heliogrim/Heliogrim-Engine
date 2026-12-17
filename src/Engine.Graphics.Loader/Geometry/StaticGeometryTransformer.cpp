@@ -371,7 +371,7 @@ static Buffer createStageBuffer(cref<sptr<Device>> device_, const u64 byteSize_)
 	Buffer stage {};
 
 	/**
-	 * Setup vulkan stage buffer to eager load texture
+	 * Setup vulkan stage buffer to eager load geometry
 	 */
 	vk::BufferCreateInfo bci {
 		vk::BufferCreateFlags(),

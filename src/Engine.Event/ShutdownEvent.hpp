@@ -58,7 +58,7 @@ namespace hg {
 		 *
 		 * @param  other_ The other.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		ref<ShutdownEvent> operator=(cref<ShutdownEvent> other_) noexcept = default;
 
@@ -70,7 +70,7 @@ namespace hg {
 		 *
 		 * @param  other_ The other.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		ref<ShutdownEvent> operator=(ShutdownEvent&& other_) noexcept = default;
 	};

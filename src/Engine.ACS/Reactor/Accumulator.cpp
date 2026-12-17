@@ -9,7 +9,6 @@ using namespace hg;
 namespace {
 	/** Each value starts 8-byte aligned. */
 	[[nodiscard]] u32 slotSize(const u32 payload_) noexcept;
-	/** Reserves an 8-byte aligned slot at the end; returns its offset. */
 	/** Appends the value, or combines it into the one at the offset; returns the value's offset. */
 	u32 append(ref<Vector<std::byte>> values_, const u32 size_);
 }

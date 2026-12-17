@@ -346,7 +346,7 @@ smr<const engine::accel::AccelerationEffect> resolveEffect(
 	::hg::assertrt(asset != None);
 
 	/**
-	 * Load material prototype to get the internal resource handle
+	 * Load effect asset to get the internal resource handle
 	 */
 	auto* effectAsset = Cast<engine::assets::AccelEffect>(asset->get());
 	auto loaded = loader_->loadImmediately<engine::assets::AccelEffect, engine::accel::EffectResource>(

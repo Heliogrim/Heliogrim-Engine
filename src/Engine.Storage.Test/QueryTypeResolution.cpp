@@ -46,8 +46,6 @@ namespace StorageModule {
 		// TODO: Upsert `PackageStorage` + `const LfsSyncBlob` -(static)-> `const Package`
 		// TODO: Upsert `ArchiveStorage` + `const Package` -(static)-> `StorageReadonlyArchive`
 
-		// TODO: Request `ArchiveStorage` -> `StorageReadonlyArchive`
-
 		using namespace ::hg::engine::storage;
 
 		/**/

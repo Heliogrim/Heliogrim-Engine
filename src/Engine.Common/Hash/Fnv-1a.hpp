@@ -12,17 +12,7 @@ import std;
 namespace hg::hash {
 	namespace detail {
 		START_SUPPRESS_WARNINGS
-		/**
-		 * Fnv-1a 86
-		 *
-		 * @author Julius
-		 * @date 06.09.2020
-		 *
-		 * @param  str_ The.
-		 * @param  count_ Number of.
-		 *
-		 * @returns A type_id.
-		 */
+		/** FNV-1a hash of count_ bytes starting at str_. */
 		constexpr u64 fnv1a_86(const char* str_, const std::size_t count_) {
 			u64 acc = 2166136261uLL;
 			for (size_t idx = 0; idx < count_; ++idx) {

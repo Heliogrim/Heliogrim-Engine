@@ -74,7 +74,7 @@ namespace hg::engine::res {
 		 * @author Julius
 		 * @date 23.09.2021
 		 *
-		 * @returns A cref&lt;FileTypeRegister&gt;
+		 * @returns A ref&lt;FileTypeRegister&gt;
 		 */
 		[[nodiscard]] static ref<FileTypeRegister> make();
 

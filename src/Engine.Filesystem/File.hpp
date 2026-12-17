@@ -126,7 +126,7 @@ namespace hg::fs {
 		 *
 		 * @exception std::exception Thrown when an exception error condition occurs.
 		 *
-		 * @param dst_ Destination for the.
+		 * @param dst_ Destination to move the file to.
 		 */
 		void move(const File& dst_);
 

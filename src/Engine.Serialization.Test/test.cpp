@@ -270,7 +270,6 @@ namespace hg::engine::serialization {
 		using namespace ::SerializationModule;
 		using namespace ::hg::engine::serialization::layout;
 
-		// TODO: make define for sub objects
 		defineValue<LayoutDefineValueType::eUInt64>(offsetof(TestSubTypePayload, p0));
 		defineValue<LayoutDefineValueType::eUInt64>(offsetof(TestSubTypePayload, p1));
 		defineValue<LayoutDefineValueType::eFloat>(offsetof(TestSubTypePayload, f0));
@@ -435,7 +434,6 @@ namespace hg::engine::serialization {
 		subLayout->reflect().storeType<TestSubTypePayload>();
 		subLayout->describe();
 
-		// TODO: make define for sub objects
 		defineSlice<std::list<TestSubTypePayload>>(offsetof(TestSerialSubTypeSliceAsset, payload), subLayout);
 	}
 }
@@ -508,7 +506,6 @@ namespace hg::engine::serialization {
 		subLayout->reflect().storeType<TestSubTypePayload>();
 		subLayout->describe();
 
-		// TODO: make define for sub objects
 		defineSlice<Vector<TestSubTypePayload>>(offsetof(TestSerialSubTypeVectorizedSliceAsset, payload), subLayout);
 	}
 }
@@ -593,7 +590,6 @@ namespace hg::engine::serialization {
 		subLayout->reflect().storeType<u8>();
 		subLayout->describe();
 
-		// TODO: make define for sub objects
 		defineSlice<string>(offsetof(TestSerialSubTypeStringAsset, payload), subLayout);
 	}
 }
