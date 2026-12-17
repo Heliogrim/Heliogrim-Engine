@@ -134,20 +134,17 @@ static void configureViewport(cref<sptr<uikit::HorizontalLayout>> parent_) {
 
 		/**/
 
-		auto sceneName = make_sptr<uikit::Text>();
-		sceneName->getStyleAttributes().update<attr::TextStyle::color>(engine::color { 229.F, 190.F, 1.F, 255.F });
+		auto sceneName = make_sptr<uikit::Text>(ReflowClassList { "viewport-stat"sv }, nullptr);
 		sceneName->setText("Test Scene");
 
 		statsWrapper->addChild(sceneName);
 
-		auto sceneCalcTime = make_sptr<uikit::Text>();
-		sceneCalcTime->getStyleAttributes().update<attr::TextStyle::color>(engine::color { 229.F, 190.F, 1.F, 255.F });
+		auto sceneCalcTime = make_sptr<uikit::Text>(ReflowClassList { "viewport-stat"sv }, nullptr);
 		sceneCalcTime->setText("<$ftime> ms");
 
 		statsWrapper->addChild(sceneCalcTime);
 
-		auto sceneFrames = make_sptr<uikit::Text>();
-		sceneFrames->getStyleAttributes().update<attr::TextStyle::color>(engine::color { 229.F, 190.F, 1.F, 255.F });
+		auto sceneFrames = make_sptr<uikit::Text>(ReflowClassList { "viewport-stat"sv }, nullptr);
 		sceneFrames->setText("<$frames> FPS");
 
 		statsWrapper->addChild(sceneFrames);
