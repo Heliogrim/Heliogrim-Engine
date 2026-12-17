@@ -1,5 +1,6 @@
 #include "MenuBuilder.hpp"
 
+#include <Editor.UI/EditorUiComponentNames.hpp>
 #include <Widget/MenuSpacer.hpp>
 
 import Engine.Reflow;
@@ -122,7 +123,7 @@ SharedPtr<MenuItem> MenuBuilder::setupMenuItem(mref<SharedPtr<MenuItem>> item_, 
 	text->getLayoutAttributes().update<attr::BoxLayout::padding>(Padding { 4.F, 2.F });
 	text->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 
-	auto content = uikit::makeButton(uikit::TextButtonCreateOptions { .level = 2u, .text = clone(text) });
+	auto content = uikit::makeButton(uikit::TextButtonCreateOptions { .component = EditorUiComponentNames::menuItem, .text = clone(text) });
 	content->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 
 	if (data_.icon.valid()) {

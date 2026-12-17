@@ -49,20 +49,20 @@ namespace ReflowModule {
 		}
 
 		[[nodiscard]] Vector<theming::Theme> buttonTheme() {
-			theming::ComponentStyle btn {};
+			auto btn = theming::ComponentStyle {};
 			btn.paint.with<attr::PaintStyle::tint>(baseTint());
 
-			theming::StateLayer hover { .mask = StyleStates { InteractiveStateFlagBits::eHover } };
+			auto hover = theming::StateLayer { .mask = StyleStates { InteractiveStateFlagBits::eHover } };
 			hover.paint.with<attr::PaintStyle::tint>(focusTint());
-			theming::StateLayer selected { .mask = StyleStates { InteractiveStateFlagBits::eSelected } };
+			auto selected = theming::StateLayer { .mask = StyleStates { InteractiveStateFlagBits::eSelected } };
 			selected.paint.with<attr::PaintStyle::tint>(selectedTint());
 			btn.states.emplace_back(::hg::move(hover));
 			btn.states.emplace_back(::hg::move(selected));
 
-			theming::Theme theme {};
+			auto theme = theming::Theme {};
 			theme.addComponentStyle("btn"sv, ::hg::move(btn));
 
-			Vector<theming::Theme> themes {};
+			auto themes = Vector<theming::Theme> {};
 			themes.emplace_back(::hg::move(theme));
 			return themes;
 		}
@@ -74,18 +74,21 @@ namespace ReflowModule {
 		};
 
 		[[nodiscard]] HostedButton hostedButton() {
-			HostedButton hosted {};
+			auto hosted = HostedButton {};
 			hosted.button = make_sptr<uikit::Button>();
 			hosted.button->set<attr::BoxLayout::minWidth>(abs(50.F));
 			hosted.button->set<attr::BoxLayout::minHeight>(abs(20.F));
 			hosted.button->set<attr::BoxLayout::maxWidth>(abs(50.F));
 			hosted.button->set<attr::BoxLayout::maxHeight>(abs(20.F));
+
 			hosted.surface = uikit::makeStateSurface("btn"sv);
 			hosted.button->addChild(hosted.surface);
 			hosted.button->addChild(make_sptr<uikit::Text>());
+
 			hosted.provider = make_sptr<uikit::ThemeProvider>();
 			hosted.provider->setChild(hosted.button);
 			hosted.provider->setProviderThemes(buttonTheme());
+
 			return hosted;
 		}
 
@@ -226,9 +229,29 @@ namespace ReflowModule {
 		EXPECT_EQ(hosted.surface->get<attr::PaintStyle::tint>(), baseTint());
 	}
 
+	TEST(Description, MakeButtonAddsStateSurface) {
+		auto text = make_sptr<uikit::Text>();
+		const auto button = uikit::makeButton(uikit::TextButtonCreateOptions { .component = "menu-item"sv, .text = ::hg::move(text) });
+		const auto surface = std::dynamic_pointer_cast<uikit::Surface>(button->children()->front());
+		ASSERT_NE(surface, nullptr);
+
+		EXPECT_EQ(surface->component, String { "menu-item" });
+		EXPECT_TRUE(surface->inheritStates);
+	}
+
+	TEST(Description, MakeButtonWithoutComponentAddsNoSurface) {
+		auto text = make_sptr<uikit::Text>();
+		const auto button = uikit::makeButton(uikit::TextButtonCreateOptions { .component = ""sv, .text = ::hg::move(text) });
+		for (const auto& child : *button->children()) {
+			EXPECT_EQ(std::dynamic_pointer_cast<uikit::Surface>(child), nullptr);
+		}
+		EXPECT_EQ(button->children()->size(), 1uz);
+	}
+
 	TEST(Description, InheritingSurfaceWithoutParent) {
 		const auto surface = uikit::makeStateSurface("btn"sv);
 		const auto before = surface->get<attr::PaintStyle::tint>();
+
 		surface->onStyleStatesChanged();
 		EXPECT_EQ(surface->get<attr::PaintStyle::tint>(), before);
 	}

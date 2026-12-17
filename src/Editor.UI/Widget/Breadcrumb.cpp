@@ -51,7 +51,7 @@ void Breadcrumb::addNavEntry(cref<AssocKey<string>> key_, cref<string> title_, c
 
 	auto title = make_sptr<uikit::Text>();
 	title->setText(title_);
-	auto button = uikit::makeButton(uikit::TextButtonCreateOptions { .level = 0, .text = ::hg::move(title) });
+	auto button = uikit::makeButton(uikit::TextButtonCreateOptions { .component = uikit::UikitComponentNames::ghostButton, .text = ::hg::move(title) });
 
 	/**/
 

@@ -95,7 +95,6 @@ SharedPtr<Widget> AssetBrowserView::makeItem(ref<const service::AssetBrowserEntr
 	constexpr auto iconHeight = ReflowUnit { ReflowUnitType::eAbsolute, 86.F };
 	constexpr auto detailsHeight = ReflowUnit { ReflowUnitType::eAbsolute, wholeItemHeight.value - iconHeight.value };
 
-	auto wholeItemBackground = make_sptr<uikit::Paint>(ReflowClassList { "[AssetBrowserItem]"sv }, nullptr);
 	auto wholeItemLayout = make_sptr<uikit::VerticalLayout>();
 
 	wholeItemLayout->set<attr::BoxLayout::minWidth>(clone(wholeItemWidth));
@@ -145,8 +144,7 @@ SharedPtr<Widget> AssetBrowserView::makeItem(ref<const service::AssetBrowserEntr
 
 	const auto& theming = getEditorTheming();
 
-	auto button = uikit::makeButton(uikit::ButtonCreateOptions { .level = 0, .children = ::hg::move(wholeItemBackground) });
-	button->addChild(::hg::move(wholeItemLayout));
+	auto button = uikit::makeButton(uikit::ButtonCreateOptions { .component = EditorUiComponentNames::assetTile, .children = ::hg::move(wholeItemLayout) });
 
 	::hg::discard = button->onClick(
 		[&ctrl = _controller, data = data_](ref<const engine::reflow::MouseEvent> event_) {
@@ -343,7 +341,7 @@ UniquePtr<AssetBrowserView> editor::ui::makeAssetBrowserView(ref<AssetBrowserCon
 	composition->addChild(::hg::move(navigator));
 	composition->addChild(::hg::move(browserContent));
 
-	auto card = uikit::makeCard({ .level = 1, .children = ::hg::move(composition) });
+	auto card = uikit::makeCard({ .children = ::hg::move(composition) });
 
 	return make_uptr<AssetBrowserView>(
 		controller_,
