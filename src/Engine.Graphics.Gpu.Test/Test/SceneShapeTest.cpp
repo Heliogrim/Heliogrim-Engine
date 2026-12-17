@@ -636,6 +636,8 @@ namespace hg::test::gpu {
 			return pump(renderer, frame_, imports[slot_], Settings {}, sync_, slot_);
 		};
 
+		std::ignore = pool.acquire(0uL);
+
 		// the dark reference: the pool's only light is all zero
 		pool.write(0uL, graphics::GlslLight {});
 		ASSERT_TRUE(record(0uLL, 0uL));

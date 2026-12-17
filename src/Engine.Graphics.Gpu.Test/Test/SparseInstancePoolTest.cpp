@@ -49,6 +49,67 @@ TEST_F(SparseInstancePoolDeathTest, ReleaseOutOfRangePanics) {
 	pool.destroy();
 }
 
+// The held bits exist in debug builds only.
+#if defined(_DEBUG) && not defined(NDEBUG)
+TEST_F(SparseInstancePoolDeathTest, DoubleReleasePanics) {
+	using Pool = SparseInstancePooled<math::mat4>;
+
+	auto pool = Pool { device() };
+	pool.setup(8uL);
+
+	const auto slot = pool.acquire().instanceIndex;
+	pool.release(slot);
+
+	EXPECT_DEATH(pool.release(slot), "");
+
+	pool.destroy();
+}
+
+TEST_F(SparseInstancePoolDeathTest, DoubleAcquirePanics) {
+	using Pool = SparseInstancePooled<math::mat4>;
+
+	auto pool = Pool { device() };
+	pool.setup(8uL);
+
+	const auto slot = pool.acquire().instanceIndex;
+
+	EXPECT_DEATH((void)pool.acquire(slot), "");
+
+	pool.destroy();
+}
+
+TEST_F(SparseInstancePoolGpu, ReleaseWorksForSlotsBeforeAndAfterGrow) {
+	using Pool = SparseInstancePooled<math::mat4>;
+
+	auto pool = Pool { device() };
+	pool.setup(1uL);
+
+	auto last = 0uL;
+	for (auto i = 0uL; i < 70uL; ++i) {
+		last = pool.acquire().instanceIndex;
+	}
+
+	pool.release(0uL);
+	pool.release(last);
+
+	pool.destroy();
+}
+#endif
+
+TEST_F(SparseInstancePoolGpu, ReleaseAfterReacquireOfTheSameIndexWorks) {
+	using Pool = SparseInstancePooled<math::mat4>;
+
+	auto pool = Pool { device() };
+	pool.setup(8uL);
+
+	const auto slot = pool.acquire().instanceIndex;
+	pool.release(slot);
+	ASSERT_EQ(pool.acquire().instanceIndex, slot);
+	pool.release(slot);
+
+	pool.destroy();
+}
+
 TEST_F(SparseInstancePoolGpu, WriteMarksOneRangeAndTakeClears) {
 
 	using Pool = SparseInstancePooled<math::mat4>;
@@ -81,6 +142,7 @@ TEST_F(SparseInstancePoolGpu, LiveCountIsGrowOnlyHighWaterMark) {
 
 	EXPECT_EQ(pool.takeUploads().liveCount, 0uL);
 
+	std::ignore = pool.acquire(4uL);
 	pool.write(4uL, math::mat4 { 1.F });
 	pool.write(1uL, math::mat4 { 2.F });
 
@@ -108,6 +170,7 @@ TEST_F(SparseInstancePoolGpu, ReleaseZeroesSlotOnNextTake) {
 	auto pool = Pool { device() };
 	pool.setup(8uL);
 
+	std::ignore = pool.acquire(2uL);
 	pool.write(2uL, math::mat4 { 3.F });
 	const auto first = pool.takeUploads();
 	ASSERT_EQ(first.regions.size(), 1uLL);

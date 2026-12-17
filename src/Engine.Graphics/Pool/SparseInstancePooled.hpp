@@ -98,6 +98,9 @@ namespace hg::engine::graphics {
 				[&] {
 					_mirror.assign(liveSize(), _::byte {});
 					_dirtyBits.assign(wordCount(), 0uLL);
+#if defined(_DEBUG) && not defined(NDEBUG)
+					_heldBits.assign(wordCount(), 0uLL);
+#endif
 				}
 			);
 		}
@@ -114,6 +117,9 @@ namespace hg::engine::graphics {
 					_buffer.reset();
 					_mirror.clear();
 					_dirtyBits.clear();
+#if defined(_DEBUG) && not defined(NDEBUG)
+					_heldBits.clear();
+#endif
 					_liveCount = 0uL;
 				}
 			);
@@ -131,11 +137,15 @@ namespace hg::engine::graphics {
 		u32 _monotonicIndex;
 		Vector<u32> _releasedList;
 
-		// Guards the mirror, the dirty bits and the live count; write() is any-thread.
+		// Guards the mirror, the dirty bits and the live count (and the debug-only held bits); write() is any-thread.
 		mutable concurrent::SpinMutex _lock {};
 		Vector<_::byte> _mirror;
 		// One bit per instance slot of the mirror.
 		Vector<u64> _dirtyBits;
+#if defined(_DEBUG) && not defined(NDEBUG)
+		// One bit per instance slot of the mirror; set while the slot is acquired.
+		Vector<u64> _heldBits;
+#endif
 		u32 _liveCount = 0uL;
 
 	private:
@@ -149,6 +159,25 @@ namespace hg::engine::graphics {
 				_dirtyBits[instance / 64uLL] |= 1uLL << (instance % 64uLL);
 			}
 		}
+
+#if defined(_DEBUG) && not defined(NDEBUG)
+		void markHeld(const u32 instance_) {
+			withLock(
+				_lock,
+				[&] {
+					auto& held = _heldBits[instance_ / 64uLL];
+					const auto bit = 1uLL << (instance_ % 64uLL);
+					if ((held & bit) != 0uLL) {
+						::hg::panic("SparseInstancePooled::acquire of a slot that is already held: instance " + std::to_string(instance_));
+					}
+
+					held |= bit;
+				}
+			);
+		}
+#else
+		void markHeld(const u32) {}
+#endif
 
 		[[nodiscard]] u64 liveSize() const {
 			return (std::min)(_buffer->memorySize(), _buffer->size());
@@ -227,6 +256,9 @@ namespace hg::engine::graphics {
 					auto prev = std::exchange(_buffer, std::move(buffer));
 					_mirror.resize(liveSize(), _::byte {});
 					_dirtyBits.resize(wordCount(), 0uLL);
+#if defined(_DEBUG) && not defined(NDEBUG)
+					_heldBits.resize(wordCount(), 0uLL);
+#endif
 					markDirty(0uLL, _mirror.size() / stride);
 					return prev;
 				}
@@ -248,6 +280,7 @@ namespace hg::engine::graphics {
 
 				const auto index = _releasedList.back();
 				_releasedList.pop_back();
+				markHeld(index);
 
 				return { index, _buffer->makeView(index * stride, stride) };
 			}
@@ -260,6 +293,7 @@ namespace hg::engine::graphics {
 				grow(-1LL);
 			}
 
+			markHeld(index);
 			return { index, _buffer->makeView(index * stride, stride) };
 		}
 
@@ -276,6 +310,7 @@ namespace hg::engine::graphics {
 
 				if (iter != _releasedList.rend()) {
 					_releasedList.erase(iter.base() - 1uL);
+					markHeld(instance_);
 					return { instance_, _buffer->makeView(instance_ * stride, stride) };
 				}
 			}
@@ -288,6 +323,7 @@ namespace hg::engine::graphics {
 				grow(static_cast<s64>((instance_ + 1uLL) * stride));
 			}
 
+			markHeld(instance_);
 			return { instance_, _buffer->makeView(instance_ * stride, stride) };
 		}
 
@@ -312,6 +348,15 @@ namespace hg::engine::graphics {
 						);
 					}
 
+#if defined(_DEBUG) && not defined(NDEBUG)
+					auto& held = _heldBits[instanceIndex_ / 64uLL];
+					const auto bit = 1uLL << (instanceIndex_ % 64uLL);
+					if ((held & bit) == 0uLL) {
+						::hg::panic("SparseInstancePooled::release of a slot that is not held: instance " + std::to_string(instanceIndex_));
+					}
+
+					held &= ~bit;
+#endif
 					std::memset(_mirror.data() + offset, 0, stride);
 					markDirty(instanceIndex_, 1uLL);
 					return false;
