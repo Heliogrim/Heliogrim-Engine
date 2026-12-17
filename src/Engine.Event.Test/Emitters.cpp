@@ -89,12 +89,45 @@ namespace EventModule {
 	}
 
 	TEST(StatelessEmitterTest, ListenerMayMutateEmitterWhileEmitting) {
-		// The emitter holds a recursive mutex, so reentrant registration from a listener must not deadlock.
+		// Listeners run outside the emitter lock, so reentrant on/remove must not deadlock.
 		StatelessEventEmitter<TickEvent> emitter {};
 		int calls = 0;
-		(void)emitter.on([&](cref<TickEvent>) { ++calls; });
+		u64 other = 0uLL;
+		const auto self = emitter.on([&](cref<TickEvent>) {
+			++calls;
+			other = emitter.on([](cref<TickEvent>) {});
+		});
 
 		EXPECT_NO_THROW(emitter.emit(TickEvent { 1uLL }));
+		EXPECT_EQ(calls, 1);
+		EXPECT_NE(other, 0uLL);
+		EXPECT_TRUE(emitter.remove(self));
+		EXPECT_TRUE(emitter.remove(other));
+	}
+
+	TEST(StatelessEmitterTest, AddDuringEmitIsNotCalledByThatEmit) {
+		StatelessEventEmitter<TickEvent> emitter {};
+		int added = 0;
+		(void)emitter.on([&](cref<TickEvent>) { (void)emitter.on([&](cref<TickEvent>) { ++added; }); });
+
+		emitter.emit(TickEvent { 1uLL });
+		EXPECT_EQ(added, 0);
+	}
+
+	TEST(StatelessEmitterTest, RemovedBeforeItsTurnIsNotCalled) {
+		StatelessEventEmitter<TickEvent> emitter {};
+		int calls = 0;
+		u64 a = 0uLL, b = 0uLL;
+		const auto kill = [&](cref<TickEvent>) {
+			++calls;
+			(void)emitter.remove(a);
+			(void)emitter.remove(b);
+		};
+		a = emitter.on(kill);
+		b = emitter.on(kill);
+
+		emitter.emit(TickEvent { 1uLL });
+		// Whichever ran first removed both (itself re-entrantly, sibling not running): exactly one call.
 		EXPECT_EQ(calls, 1);
 	}
 

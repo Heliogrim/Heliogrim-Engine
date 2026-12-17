@@ -3,7 +3,6 @@ import Engine.Event;
 using namespace hg;
 
 GlobalEventEmitter::GlobalEventEmitter() noexcept :
-    _emitterMtx(),
     _emitter() {}
 
 GlobalEventEmitter::~GlobalEventEmitter() noexcept {
