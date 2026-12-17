@@ -1,6 +1,6 @@
 #include "InputFloat.hpp"
 
-#include "../../Atom/Paint.hpp"
+#include "../../Desc/Surface.hpp"
 
 import Engine.Common;
 import Engine.Input;
@@ -86,13 +86,13 @@ void InputFloat::updateValueAndValidity(const bool propagate_, const bool emit_)
 
 	const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
 	if (next < limits.min || limits.max < next) {
-		_status = InputControlStatus::eInvalid;
+		settleStatus(InputControlStatus::eInvalid);
 		return;
 	}
 
 	/**/
 
-	_status = InputControlStatus::eValid;
+	settleStatus(InputControlStatus::eValid);
 	setValue(next);
 	::hg::discard = _emitter.emit(ReflowEventNames::InputChangeEvent, InputChangeEvent { shared_from_this() });
 
@@ -211,13 +211,13 @@ SharedPtr<InputFloat> uikit::makeInputFloat() {
 
 	const auto content = make_sptr<uikit::Stack>();
 	content->getLayoutAttributes().update<engine::reflow::attr::BoxLayout::placement>(ReflowPlacement::eMiddleLeft);
-	content->addChild(make_sptr<uikit::Paint>(ReflowClassList { "[Input] > background"sv }, nullptr));
 
 	auto text = make_sptr<uikit::Text>();
-	content->addChild(clone(text));
 
-	auto result = make_sptr<InputFloat>(clone(content), hg::move(text));
+	auto result = make_sptr<InputFloat>(clone(content), clone(text));
 	content->setParent(result);
+	content->addChild(uikit::makeFieldSurface(*result));
+	content->addChild(hg::move(text));
 
 	return result;
 }
