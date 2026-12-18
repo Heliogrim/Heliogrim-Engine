@@ -109,6 +109,7 @@ namespace hg {
 		/**
 		 * Guards the map only; every emitter guards its own listeners and is never erased before tidy()
 		 */
+		mutable concurrent::SpinMutex _mapMtx;
 
 		/** The emitter */
 		DenseMap<event_type_id, ptr<EventEmitter>> _emitter;
@@ -116,6 +117,7 @@ namespace hg {
 	private:
 		template <typename Emitter_>
 		[[nodiscard]] ptr<Emitter_> lookup(const event_type_id typeId_) const {
+			concurrent::SpinLock lck { _mapMtx };
 
 			const auto it = _emitter.find(typeId_);
 			return it == _emitter.end() ? nullptr : static_cast<ptr<Emitter_>>(it->second);
@@ -123,16 +125,25 @@ namespace hg {
 
 		template <typename Emitter_>
 		[[nodiscard]] ptr<Emitter_> lookupOrCreate(const event_type_id typeId_) {
-
-			auto it = _emitter.find(typeId_);
-			if (it == _emitter.end()) {
-				auto result = _emitter.insert(std::make_pair(typeId_, static_cast<ptr<EventEmitter>>(new Emitter_())));
-				::hg::assertd(result.second);// "Insert should be successful"
-
-				it = result.first;
+			if (const auto found = lookup<Emitter_>(typeId_)) {
+				return found;
 			}
 
-			return static_cast<ptr<Emitter_>>(it->second);
+			// Allocate the emitter outside the lock; the owner frees it if another thread registered the type first or insert throws.
+			// The map insert itself may still allocate under the lock.
+			auto created = make_uptr<Emitter_>();
+
+			concurrent::SpinLock lck { _mapMtx };
+
+			const auto it = _emitter.find(typeId_);
+			if (it != _emitter.end()) {
+				return static_cast<ptr<Emitter_>>(it->second);
+			}
+
+			const auto result = _emitter.insert(std::make_pair(typeId_, static_cast<ptr<EventEmitter>>(created.get())));
+			::hg::assertd(result.second);// "Insert should successful"
+
+			return static_cast<ptr<Emitter_>>(created.release());
 		}
 
 	public:

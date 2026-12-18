@@ -3,6 +3,7 @@ import Engine.Event;
 using namespace hg;
 
 GlobalEventEmitter::GlobalEventEmitter() noexcept :
+    _mapMtx(),
     _emitter() {}
 
 GlobalEventEmitter::~GlobalEventEmitter() noexcept {
@@ -10,10 +11,15 @@ GlobalEventEmitter::~GlobalEventEmitter() noexcept {
 }
 
 void GlobalEventEmitter::tidy() noexcept {
-    for (auto entry : _emitter) {
-        delete entry.second;
-        entry.second = nullptr;
+    DenseMap<event_type_id, ptr<EventEmitter>> dead {};
+
+    {
+        concurrent::SpinLock lck { _mapMtx };
+        dead.swap(_emitter);
     }
 
-    _emitter.clear();
+    // Emitter destructors run outside the lock.
+    for (const auto& entry : dead) {
+        delete entry.second;
+    }
 }

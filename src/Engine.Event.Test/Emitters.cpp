@@ -548,6 +548,6 @@ namespace EventModule {
 		}
 		go.store(true);
 		for (auto& t : threads) { t.join(); }
-		EXPECT_GT(seen.load(), 0uLL);
+		EXPECT_GE(seen.load(), 4uLL * 1000uLL);
 	}
 }
