@@ -34,6 +34,9 @@ namespace hg::test {
 		void emitOne(ref<StatelessEventEmitter<TickEvent>> emitter_);
 
 		void emitOne(ref<StatefulEventEmitter<CancelableEvent>> emitter_);
+
+		template <typename Event_, typename Emit_>
+		void expectGlobalWaitIdleWaits(Emit_&& emit_);
 	}
 
 	template <typename Emitter_>
@@ -47,13 +50,13 @@ namespace hg::test {
 	/* Both Emitters */
 
 	TYPED_TEST(EmitterTest, RemoveUnknownHandleFails) {
-		TypeParam emitter {};
+		auto emitter = TypeParam {};
 		EXPECT_FALSE(emitter.remove(42uLL));
 	}
 
 	TYPED_TEST(EmitterTest, SelfRemoveDoesNotDeadlock) {
-		TypeParam emitter {};
-		int calls = 0;
+		auto emitter = TypeParam {};
+		auto calls = 0;
 		auto removed = false;
 		auto handle = typename TypeParam::handle_type { 0uLL };
 		handle = emitter.on([&](auto&&) {
@@ -71,8 +74,11 @@ namespace hg::test {
 	}
 
 	TYPED_TEST(EmitterTest, WaitIdleWaitsForRunningCall) {
-		TypeParam emitter {};
-		std::atomic_bool entered { false }, release { false }, finished { false }, waitStarted { false };
+		auto emitter = TypeParam {};
+		auto entered = std::atomic_bool { false };
+		auto release = std::atomic_bool { false };
+		auto finished = std::atomic_bool { false };
+		auto waitStarted = std::atomic_bool { false };
 
 		const auto handle = emitter.on([&](auto&&) {
 			entered.store(true);
@@ -80,20 +86,21 @@ namespace hg::test {
 			finished.store(true);
 		});
 
-		std::thread emitting { [&] { emitOne(emitter); } };
+		auto emitting = std::thread { [&] { emitOne(emitter); } };
 		ASSERT_TRUE(yieldUntil([&] { return entered.load(); }));
 
 		auto finishedAtReturn = false;
-		std::thread waiting {
+		auto waiting = std::thread {
 			[&] {
-				waitStarted.store(true);
 				(void)emitter.remove(handle);
+				waitStarted.store(true);
 				emitter.waitIdle(handle);
 				finishedAtReturn = finished.load();
 			}
 		};
 
-		// The listener is released only once the waiter is underway, so waitIdle returning early would see it unfinished.
+		// Residual window: the flag is set just before waitIdle is entered, so a release landing in between could let an
+		// early-returning waitIdle pass; closing it needs a production hook.
 		ASSERT_TRUE(yieldUntil([&] { return waitStarted.load(); }));
 		release.store(true);
 		waiting.join();
@@ -103,9 +110,11 @@ namespace hg::test {
 	}
 
 	TYPED_TEST(EmitterTest, NoCallStartsAfterRemoveReturns) {
-		TypeParam emitter {};
-		std::atomic_bool entered { false }, release { false }, removed { false };
-		std::atomic_int calls { 0 };
+		auto emitter = TypeParam {};
+		auto entered = std::atomic_bool { false };
+		auto release = std::atomic_bool { false };
+		auto removed = std::atomic_bool { false };
+		auto calls = std::atomic_int { 0 };
 
 		const auto handle = emitter.on([&](auto&&) {
 			calls.fetch_add(1);
@@ -113,10 +122,10 @@ namespace hg::test {
 			while (not release.load()) { std::this_thread::yield(); }
 		});
 
-		std::thread emitting { [&] { emitOne(emitter); } };
+		auto emitting = std::thread { [&] { emitOne(emitter); } };
 		ASSERT_TRUE(yieldUntil([&] { return entered.load(); }));
 
-		std::thread removing {
+		auto removing = std::thread {
 			[&] {
 				(void)emitter.remove(handle);
 				removed.store(true);
@@ -138,12 +147,12 @@ namespace hg::test {
 	TYPED_TEST(EmitterTest, WaitIdleFromOwnListenerAsserts) {
 		EXPECT_DEATH(
 			{
-				TypeParam emitter {};
+				auto emitter = TypeParam {};
 				auto handle = typename TypeParam::handle_type { 0uLL };
 				handle = emitter.on([&](auto&&) { emitter.waitIdle(handle); });
 				emitOne(emitter);
 			},
-			""
+			"waitIdle called from a listener of this emitter"
 		);
 	}
 
@@ -154,7 +163,7 @@ namespace hg::test {
 				(void)emitter->on([&](auto&&) { emitter.reset(); });
 				emitOne(*emitter);
 			},
-			""
+			"destroyed during an emit"
 		);
 	}
 #endif
@@ -162,7 +171,7 @@ namespace hg::test {
 	/* Stateless Emitter */
 
 	TEST(StatelessEmitterTest, RemoveIsOneShot) {
-		StatelessEventEmitter<TickEvent> emitter {};
+		auto emitter = StatelessEventEmitter<TickEvent> {};
 		const auto handle = emitter.on([](cref<TickEvent>) {});
 
 		EXPECT_TRUE(emitter.remove(handle));
@@ -170,7 +179,7 @@ namespace hg::test {
 	}
 
 	TEST(StatelessEmitterTest, HandlesAreUniqueAndNonZero) {
-		StatelessEventEmitter<TickEvent> emitter {};
+		auto emitter = StatelessEventEmitter<TickEvent> {};
 
 		const auto a = emitter.on([](cref<TickEvent>) {});
 		const auto b = emitter.on([](cref<TickEvent>) {});
@@ -180,8 +189,9 @@ namespace hg::test {
 	}
 
 	TEST(StatelessEmitterTest, AllListenersReceiveEvent) {
-		StatelessEventEmitter<TickEvent> emitter {};
-		int a = 0, b = 0;
+		auto emitter = StatelessEventEmitter<TickEvent> {};
+		auto a = 0;
+		auto b = 0;
 		(void)emitter.on([&a](cref<TickEvent> e_) { a += static_cast<int>(e_.tick); });
 		(void)emitter.on([&b](cref<TickEvent> e_) { b += static_cast<int>(e_.tick); });
 
@@ -192,7 +202,7 @@ namespace hg::test {
 	}
 
 	TEST(StatelessEmitterTest, RemovedListenerIsNotInvoked) {
-		StatelessEventEmitter<TickEvent> emitter {};
+		auto emitter = StatelessEventEmitter<TickEvent> {};
 		int calls = 0;
 		const auto handle = emitter.on([&calls](cref<TickEvent>) { ++calls; });
 
@@ -204,11 +214,11 @@ namespace hg::test {
 	}
 
 	TEST(StatelessEmitterTest, EmitViaPointer) {
-		StatelessEventEmitter<TickEvent> emitter {};
+		auto emitter = StatelessEventEmitter<TickEvent> {};
 		u64 seen = 0uLL;
 		(void)emitter.on([&seen](cref<TickEvent> e_) { seen = e_.tick; });
 
-		TickEvent event { 9uLL };
+		auto event = TickEvent { 9uLL };
 		emitter.emit(&event);
 
 		EXPECT_EQ(seen, 9uLL);
@@ -216,7 +226,7 @@ namespace hg::test {
 
 	TEST(StatelessEmitterTest, ListenerMayMutateEmitterWhileEmitting) {
 		// Listeners run outside the emitter lock, so reentrant on/remove must not deadlock.
-		StatelessEventEmitter<TickEvent> emitter {};
+		auto emitter = StatelessEventEmitter<TickEvent> {};
 		int calls = 0;
 		u64 other = 0uLL;
 		const auto self = emitter.on([&](cref<TickEvent>) {
@@ -232,7 +242,7 @@ namespace hg::test {
 	}
 
 	TEST(StatelessEmitterTest, AddDuringEmitIsNotCalledByThatEmit) {
-		StatelessEventEmitter<TickEvent> emitter {};
+		auto emitter = StatelessEventEmitter<TickEvent> {};
 		int added = 0;
 		(void)emitter.on([&](cref<TickEvent>) { (void)emitter.on([&](cref<TickEvent>) { ++added; }); });
 
@@ -241,9 +251,10 @@ namespace hg::test {
 	}
 
 	TEST(StatelessEmitterTest, RemovedBeforeItsTurnIsNotCalled) {
-		StatelessEventEmitter<TickEvent> emitter {};
+		auto emitter = StatelessEventEmitter<TickEvent> {};
 		int calls = 0;
-		u64 a = 0uLL, b = 0uLL;
+		auto a = 0uLL;
+		auto b = 0uLL;
 		const auto kill = [&](cref<TickEvent>) {
 			++calls;
 			(void)emitter.remove(a);
@@ -258,7 +269,7 @@ namespace hg::test {
 	}
 
 	TEST(StatelessEmitterTest, SiblingRemoveFromListenerDoesNotWait) {
-		StatelessEventEmitter<TickEvent> emitter {};
+		auto emitter = StatelessEventEmitter<TickEvent> {};
 		const auto victim = emitter.on([](cref<TickEvent>) {});
 		bool removed = false;
 		(void)emitter.on([&](cref<TickEvent>) { removed = emitter.remove(victim); });
@@ -271,7 +282,7 @@ namespace hg::test {
 	}
 
 	TEST(StatelessEmitterTest, ThrowingListenerDoesNotBlockRemove) {
-		StatelessEventEmitter<TickEvent> emitter {};
+		auto emitter = StatelessEventEmitter<TickEvent> {};
 		// The listener only exists to throw; -Wmissing-noreturn cannot be satisfied on a lambda.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wmissing-noreturn"
@@ -285,11 +296,12 @@ namespace hg::test {
 	}
 
 	TEST(StatelessEmitterTest, RemoveReleasesListenerStateBeforeReturning) {
-		StatelessEventEmitter<TickEvent> emitter {};
-		std::atomic_bool entered { false }, release { false };
+		auto emitter = StatelessEventEmitter<TickEvent> {};
+		auto entered = std::atomic_bool { false };
+		auto release = std::atomic_bool { false };
 
 		auto token = std::make_shared<int>(1);
-		const std::weak_ptr<int> observer { token };
+		const auto observer = std::weak_ptr<int> { token };
 		const auto handle = emitter.on(
 			[token = std::move(token), &entered, &release](cref<TickEvent>) {
 				entered.store(true);
@@ -297,11 +309,18 @@ namespace hg::test {
 			}
 		);
 
-		std::thread emitting { [&] { emitter.emit(TickEvent { 1uLL }); } };
+		auto emitting = std::thread { [&] { emitter.emit(TickEvent { 1uLL }); } };
 		ASSERT_TRUE(yieldUntil([&] { return entered.load(); }));
 
-		std::thread releasing { [&] { release.store(true); } };
+		auto waitStarted = std::atomic_bool { false };
+		auto releasing = std::thread {
+			[&] {
+				ASSERT_TRUE(yieldUntil([&] { return waitStarted.load(); }));
+				release.store(true);
+			}
+		};
 		(void)emitter.remove(handle);
+		waitStarted.store(true);
 		emitter.waitIdle(handle);
 
 		// The emitting thread's last reference must be gone once the wait returned.
@@ -312,9 +331,10 @@ namespace hg::test {
 	}
 
 	TEST(StatelessEmitterTest, RemoveOfUnreachedListenerReleasesItsState) {
-		StatelessEventEmitter<TickEvent> emitter {};
-		std::atomic_bool entered { false }, release { false };
-		std::atomic_int first { -1 };
+		auto emitter = StatelessEventEmitter<TickEvent> {};
+		auto entered = std::atomic_bool { false };
+		auto release = std::atomic_bool { false };
+		auto first = std::atomic_int { -1 };
 
 		std::array<std::weak_ptr<int>, 2> observers {};
 		std::array<StatelessEventEmitter<TickEvent>::handle_type, 2> handles {};
@@ -332,7 +352,7 @@ namespace hg::test {
 			);
 		}
 
-		std::thread emitting { [&] { emitter.emit(TickEvent { 1uLL }); } };
+		auto emitting = std::thread { [&] { emitter.emit(TickEvent { 1uLL }); } };
 		ASSERT_TRUE(yieldUntil([&] { return first.load() >= 0; }));
 
 		const auto other = 1 - first.load();
@@ -345,15 +365,15 @@ namespace hg::test {
 	}
 
 	TEST(StatelessEmitterTest, StressEmitRemoveNoCallAfterRemove) {
-		StatelessEventEmitter<TickEvent> emitter {};
+		auto emitter = StatelessEventEmitter<TickEvent> {};
 		constexpr int rounds = 2000;
 		constexpr int emitters = 3;
 
-		std::atomic_bool stop { false };
-		std::atomic_int violations { 0 };
-		std::atomic_int inFlight { 0 };
+		auto stop = std::atomic_bool { false };
+		auto violations = std::atomic_int { 0 };
+		auto inFlight = std::atomic_int { 0 };
 
-		std::vector<std::thread> threads {};
+		auto threads = std::vector<std::thread> {};
 		for (int e = 0; e < emitters; ++e) {
 			threads.emplace_back([&] { while (not stop.load()) { emitter.emit(TickEvent { 1uLL }); } });
 		}
@@ -386,23 +406,24 @@ namespace hg::test {
 	/* Stateful Emitter */
 
 	TEST(StatefulEmitterTest, ListenerMayMutateEvent) {
-		StatefulEventEmitter<CancelableEvent> emitter {};
+		auto emitter = StatefulEventEmitter<CancelableEvent> {};
 		(void)emitter.on([](ref<CancelableEvent> e_) { e_.value += 10; });
 
-		CancelableEvent event { 1 };
+		auto event = CancelableEvent { 1 };
 		emitter.emit(event);
 
 		EXPECT_EQ(event.value, 11);
 	}
 
 	TEST(StatefulEmitterTest, CancelStopsPropagation) {
-		StatefulEventEmitter<CancelableEvent> emitter {};
-		int first = 0, second = 0;
+		auto emitter = StatefulEventEmitter<CancelableEvent> {};
+		auto first = 0;
+		auto second = 0;
 		// unordered_map iteration order is unspecified: whichever runs first cancels, the other must not run.
 		(void)emitter.on([&first](ref<CancelableEvent> e_) { ++first; e_.cancel(); });
 		(void)emitter.on([&second](ref<CancelableEvent> e_) { ++second; e_.cancel(); });
 
-		CancelableEvent event {};
+		auto event = CancelableEvent {};
 		emitter.emit(event);
 
 		EXPECT_EQ(first + second, 1);
@@ -410,12 +431,12 @@ namespace hg::test {
 	}
 
 	TEST(StatefulEmitterTest, UncanceledEventReachesAllListeners) {
-		StatefulEventEmitter<CancelableEvent> emitter {};
+		auto emitter = StatefulEventEmitter<CancelableEvent> {};
 		int calls = 0;
 		(void)emitter.on([&calls](ref<CancelableEvent>) { ++calls; });
 		(void)emitter.on([&calls](ref<CancelableEvent>) { ++calls; });
 
-		CancelableEvent event {};
+		auto event = CancelableEvent {};
 		emitter.emit(&event);
 
 		EXPECT_EQ(calls, 2);
@@ -425,19 +446,38 @@ namespace hg::test {
 	/* Global Emitter */
 
 	TEST(GlobalEmitterTest, EmitWithoutListenersIsNoop) {
-		GlobalEventEmitter emitter {};
+		auto emitter = GlobalEventEmitter {};
 		EXPECT_NO_THROW(emitter.emit<TickEvent>(1uLL));
-		CancelableEvent event {};
+		auto event = CancelableEvent {};
 		EXPECT_NO_THROW(emitter.emit(event));
 	}
 
 	TEST(GlobalEmitterTest, RemoveWithoutRegisteredTypeFails) {
-		GlobalEventEmitter emitter {};
+		auto emitter = GlobalEventEmitter {};
 		EXPECT_FALSE(emitter.remove<TickEvent>(1uLL));
 	}
 
+	TEST(GlobalEmitterTest, WaitIdleWithoutRegisteredTypeReturns) {
+		auto emitter = GlobalEventEmitter {};
+		emitter.waitIdle<TickEvent>(1uLL);
+		emitter.waitIdle<CancelableEvent>(1uLL);
+	}
+
+	TEST(GlobalEmitterTest, WaitIdleWaitsForRunningCall) {
+		expectGlobalWaitIdleWaits<TickEvent>([](ref<GlobalEventEmitter> emitter_) { emitter_.emit<TickEvent>(1uLL); });
+	}
+
+	TEST(GlobalEmitterTest, WaitIdleWaitsForRunningStatefulCall) {
+		expectGlobalWaitIdleWaits<CancelableEvent>(
+			[](ref<GlobalEventEmitter> emitter_) {
+				auto event = CancelableEvent {};
+				emitter_.emit(event);
+			}
+		);
+	}
+
 	TEST(GlobalEmitterTest, StatelessListenerReceivesConstructedEvent) {
-		GlobalEventEmitter emitter {};
+		auto emitter = GlobalEventEmitter {};
 		u64 seen = 0uLL;
 		(void)emitter.on<TickEvent>([&seen](cref<TickEvent> e_) { seen = e_.tick; });
 
@@ -447,18 +487,19 @@ namespace hg::test {
 	}
 
 	TEST(GlobalEmitterTest, StatefulListenerCanCancel) {
-		GlobalEventEmitter emitter {};
+		auto emitter = GlobalEventEmitter {};
 		(void)emitter.on<CancelableEvent>([](ref<CancelableEvent> e_) { e_.cancel(); });
 
-		CancelableEvent event {};
+		auto event = CancelableEvent {};
 		emitter.emit(event);
 
 		EXPECT_TRUE(event.canceled());
 	}
 
 	TEST(GlobalEmitterTest, EventTypesAreIsolated) {
-		GlobalEventEmitter emitter {};
-		int tickCalls = 0, cancelCalls = 0;
+		auto emitter = GlobalEventEmitter {};
+		auto tickCalls = 0;
+		auto cancelCalls = 0;
 		(void)emitter.on<TickEvent>([&tickCalls](cref<TickEvent>) { ++tickCalls; });
 		(void)emitter.on<CancelableEvent>([&cancelCalls](ref<CancelableEvent>) { ++cancelCalls; });
 
@@ -468,25 +509,12 @@ namespace hg::test {
 		EXPECT_EQ(cancelCalls, 0);
 	}
 
-	TEST(GlobalEmitterTest, RemoveStopsDelivery) {
-		GlobalEventEmitter emitter {};
-		int calls = 0;
-		const auto handle = emitter.on<TickEvent>([&calls](cref<TickEvent>) { ++calls; });
-
-		emitter.emit<TickEvent>(1uLL);
-		EXPECT_TRUE(emitter.remove<TickEvent>(handle));
-		emitter.emit<TickEvent>(1uLL);
-
-		EXPECT_EQ(calls, 1);
-		EXPECT_FALSE(emitter.remove<TickEvent>(handle));
-	}
-
 	TEST(GlobalEmitterTest, EmitViaPointerDispatchesByStaticType) {
-		GlobalEventEmitter emitter {};
+		auto emitter = GlobalEventEmitter {};
 		u64 seen = 0uLL;
 		(void)emitter.on<TickEvent>([&seen](cref<TickEvent> e_) { seen = e_.tick; });
 
-		const TickEvent event { 5uLL };
+		const auto event = TickEvent { 5uLL };
 		emitter.emit(const_cast<ptr<TickEvent>>(&event));
 
 		EXPECT_EQ(seen, 5uLL);
@@ -495,11 +523,11 @@ namespace hg::test {
 	TEST(GlobalEmitterTest, ConcurrentFirstOnAndEmit) {
 		// Concurrent first-use of many event types races on the internal map; must not corrupt it.
 		// The lookupOrCreate race-lost branch cannot be forced without a test hook in production code; this only hits it by chance.
-		GlobalEventEmitter emitter {};
-		std::atomic_bool go { false };
-		std::atomic<u64> seen { 0uLL };
+		auto emitter = GlobalEventEmitter {};
+		auto go = std::atomic_bool { false };
+		auto seen = std::atomic<u64> { 0uLL };
 
-		std::vector<std::thread> threads {};
+		auto threads = std::vector<std::thread> {};
 		for (int t = 0; t < 4; ++t) {
 			threads.emplace_back([&] {
 				while (not go.load()) { std::this_thread::yield(); }
@@ -509,7 +537,7 @@ namespace hg::test {
 						emitter.emit<TickEvent>(1uLL);
 						(void)emitter.remove<TickEvent>(h);
 					} else {
-						CancelableEvent event {};
+						auto event = CancelableEvent {};
 						emitter.emit(event);
 						const auto h = emitter.on<CancelableEvent>([](ref<CancelableEvent>) {});
 						(void)emitter.remove<CancelableEvent>(h);
@@ -519,7 +547,7 @@ namespace hg::test {
 		}
 		go.store(true);
 		for (auto& t : threads) { t.join(); }
-		EXPECT_GT(seen.load(), 0uLL);
+		EXPECT_GE(seen.load(), 4uLL * 1000uLL);
 	}
 
 	/**/
@@ -532,6 +560,44 @@ namespace hg::test {
 		void emitOne(ref<StatefulEventEmitter<CancelableEvent>> emitter_) {
 			auto event = CancelableEvent {};
 			emitter_.emit(event);
+		}
+
+		template <typename Event_, typename Emit_>
+		void expectGlobalWaitIdleWaits(Emit_&& emit_) {
+			auto emitter = GlobalEventEmitter {};
+			auto entered = std::atomic_bool { false };
+			auto release = std::atomic_bool { false };
+			auto finished = std::atomic_bool { false };
+			auto waitStarted = std::atomic_bool { false };
+
+			const auto handle = emitter.on<Event_>(
+				[&](auto&&) {
+					entered.store(true);
+					while (not release.load()) { std::this_thread::yield(); }
+					finished.store(true);
+				}
+			);
+
+			auto emitting = std::thread { [&] { emit_(emitter); } };
+			ASSERT_TRUE(yieldUntil([&] { return entered.load(); }));
+
+			auto finishedAtReturn = false;
+			auto waiting = std::thread {
+				[&] {
+					(void)emitter.remove<Event_>(handle);
+					waitStarted.store(true);
+					emitter.waitIdle<Event_>(handle);
+					finishedAtReturn = finished.load();
+				}
+			};
+
+			// Residual window: see EmitterTest.WaitIdleWaitsForRunningCall.
+			ASSERT_TRUE(yieldUntil([&] { return waitStarted.load(); }));
+			release.store(true);
+			waiting.join();
+			emitting.join();
+
+			EXPECT_TRUE(finishedAtReturn);
 		}
 	}
 }

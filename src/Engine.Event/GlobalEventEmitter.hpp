@@ -7,6 +7,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Asserts;
+import Engine.Async;
 import Engine.Common;
 #endif
 
@@ -109,30 +110,46 @@ namespace hg {
 		/**
 		 * Guards the map only; every emitter guards its own listeners and is never erased before tidy()
 		 */
-
+		mutable concurrent::SpinMutex _mapMtx;
 		/** The emitter */
 		DenseMap<event_type_id, ptr<EventEmitter>> _emitter;
 
 	private:
 		template <typename Emitter_>
-		[[nodiscard]] ptr<Emitter_> lookup(const event_type_id typeId_) const {
-
-			const auto it = _emitter.find(typeId_);
-			return it == _emitter.end() ? nullptr : static_cast<ptr<Emitter_>>(it->second);
+		[[nodiscard]] ptr<Emitter_> lookup(const event_type_id typeId_) const noexcept {
+			return withLock(
+				_mapMtx,
+				[&] {
+					const auto it = _emitter.find(typeId_);
+					return it == _emitter.end() ? nullptr : static_cast<ptr<Emitter_>>(it->second);
+				}
+			);
 		}
 
 		template <typename Emitter_>
 		[[nodiscard]] ptr<Emitter_> lookupOrCreate(const event_type_id typeId_) {
-
-			auto it = _emitter.find(typeId_);
-			if (it == _emitter.end()) {
-				auto result = _emitter.insert(std::make_pair(typeId_, static_cast<ptr<EventEmitter>>(new Emitter_())));
-				::hg::assertd(result.second);// "Insert should be successful"
-
-				it = result.first;
+			if (const auto found = lookup<Emitter_>(typeId_)) {
+				return found;
 			}
 
-			return static_cast<ptr<Emitter_>>(it->second);
+			// Allocate the emitter outside the lock; the owner frees it if another thread registered the type first or insert throws.
+			// The map insert itself may still allocate under the lock.
+			auto created = make_uptr<Emitter_>();
+
+			return withLock(
+				_mapMtx,
+				[&] {
+					const auto it = _emitter.find(typeId_);
+					if (it != _emitter.end()) {
+						return static_cast<ptr<Emitter_>>(it->second);
+					}
+
+					const auto result = _emitter.insert(std::make_pair(typeId_, static_cast<ptr<EventEmitter>>(created.get())));
+					::hg::assertd(result.second);// "Insert should succeed"
+
+					return static_cast<ptr<Emitter_>>(created.release());
+				}
+			);
 		}
 
 	public:
@@ -251,7 +268,7 @@ namespace hg {
 
 	public:
 		template <IsStatefulEvent EventType_>
-		bool remove(cref<typename stateful_emitter_type<EventType_>::handle_type> handle_) {
+		bool remove(cref<typename stateful_emitter_type<EventType_>::handle_type> handle_) noexcept {
 
 			const auto emitter = lookup<stateful_emitter_type<EventType_>>(EventType_::typeId);
 			if (emitter == nullptr) {
@@ -262,7 +279,7 @@ namespace hg {
 		}
 
 		template <IsStatelessEvent EventType_>
-		bool remove(cref<typename stateless_emitter_type<EventType_>::handle_type> handle_) {
+		bool remove(cref<typename stateless_emitter_type<EventType_>::handle_type> handle_) noexcept {
 
 			const auto emitter = lookup<stateless_emitter_type<EventType_>>(EventType_::typeId);
 			if (emitter == nullptr) {
@@ -270,6 +287,28 @@ namespace hg {
 			}
 
 			return emitter->remove(handle_);
+		}
+
+		template <IsStatefulEvent EventType_>
+		void waitIdle(ref<const typename stateful_emitter_type<EventType_>::handle_type> handle_) noexcept {
+
+			const auto emitter = lookup<stateful_emitter_type<EventType_>>(EventType_::typeId);
+			if (emitter == nullptr) {
+				return;
+			}
+
+			emitter->waitIdle(handle_);
+		}
+
+		template <IsStatelessEvent EventType_>
+		void waitIdle(ref<const typename stateless_emitter_type<EventType_>::handle_type> handle_) noexcept {
+
+			const auto emitter = lookup<stateless_emitter_type<EventType_>>(EventType_::typeId);
+			if (emitter == nullptr) {
+				return;
+			}
+
+			emitter->waitIdle(handle_);
 		}
 	};
 }
