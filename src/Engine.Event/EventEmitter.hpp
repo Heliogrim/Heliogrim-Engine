@@ -26,7 +26,13 @@ namespace hg {
 	 * Listener registry shared by the stateful and stateless emitter.
 	 *
 	 * @details Holds no lock while a listener runs, so a listener may park and resume on another thread, and may
-	 *	call on() or remove() on its own emitter.
+	 *	call on() or remove() on its own emitter. A running call is recorded as {context, handle} in _active.
+	 *
+	 * @note The snapshot holds handles only; a call takes its listener reference together with its _active entry and
+	 *	drops it right after the call, so the captured state of a removed listener is gone before remove() returns.
+	 *
+	 * @warning A remove() that has to wait polls with concurrent::relax(). It must not be called while holding a lock
+	 *	the running listener needs, and two emitters must not remove from each other concurrently (both wait forever).
 	 */
 	template <typename FunctionType_>
 	class EmitterCore {
@@ -35,9 +41,41 @@ namespace hg {
 		using function_type = FunctionType_;
 
 	private:
-		struct Entry {
+		struct Active {
+			u64 ctx;
 			handle_type handle;
-			sptr<function_type> fn;
+		};
+
+		/** Releases the active entry on every exit path, including a throwing listener */
+		class ActiveGuard {
+		public:
+			ActiveGuard(ref<EmitterCore> core_, const Active active_, ref<sptr<function_type>> fn_) noexcept :
+				_core(core_),
+				_active(active_),
+				_fn(fn_) {}
+
+			ActiveGuard(ref<const ActiveGuard>) = delete;
+
+			~ActiveGuard() {
+				// Drop the listener reference while still registered as running, so remove() cannot return before it.
+				_fn.reset();
+
+				concurrent::SpinLock lck { _core._mtx };
+				const auto it = FindIf(
+					_core._active,
+					[this](ref<const Active> entry_) {
+						return entry_.ctx == _active.ctx && entry_.handle == _active.handle;
+					}
+				);
+				if (it != _core._active.end()) {
+					_core._active.erase(it);
+				}
+			}
+
+		private:
+			ref<EmitterCore> _core;
+			Active _active;
+			ref<sptr<function_type>> _fn;
 		};
 
 	public:
@@ -45,7 +83,12 @@ namespace hg {
 
 		EmitterCore(ref<const EmitterCore>) = delete;
 
-		~EmitterCore() = default;
+		~EmitterCore() {
+			concurrent::SpinLock lck { _mtx };
+
+			// A running call here means the emitter is destroyed during an emit.
+			::hg::assertrt(_active.empty());
+		}
 
 	public:
 		[[nodiscard]] handle_type on(mref<function_type> fnc_) {
@@ -57,18 +100,44 @@ namespace hg {
 			return handle;
 		}
 
+		/**
+		 * Removes a listener; unless called from inside an emit of this emitter on the same execution context,
+		 * returns only once no call of the handle is running, and the handle never runs again.
+		 */
 		bool remove(const handle_type handle_) {
-			sptr<function_type> dead {};
+			const auto ctx = concurrent::executionContextId();
 
-			concurrent::SpinLock lck { _mtx };
-			const auto it = _listener.find(handle_);
-			if (it == _listener.end()) {
-				return false;
+			bool erased = false;
+			sptr<function_type> dead {};
+			{
+				concurrent::SpinLock lck { _mtx };
+
+				const auto it = _listener.find(handle_);
+				if (it != _listener.end()) {
+					dead = std::move(it->second);
+					_listener.erase(it);
+					erased = true;
+				}
+
+				// Self or sibling removal from inside a call: waiting would wait on ourselves.
+				if (std::ranges::any_of(_active, [ctx](ref<const Active> entry_) { return entry_.ctx == ctx; })) {
+					return erased;
+				}
+
+				if (not isActive(handle_)) {
+					return erased;
+				}
 			}
 
-			dead = std::move(it->second);
-			_listener.erase(it);
-			return true;
+			// shortcut: poll with relax() instead of parking; Engine.Event cannot import the scheduler.
+			for (;;) {
+				concurrent::relax();
+
+				concurrent::SpinLock lck { _mtx };
+				if (not isActive(handle_)) {
+					return erased;
+				}
+			}
 		}
 
 		/**
@@ -76,30 +145,36 @@ namespace hg {
 		 */
 		template <typename Invoke_>
 		void forEach(Invoke_&& invoke_) {
-			Vector<Entry> snapshot {};
+
+			// Handles only: a listener not yet reached must not be kept alive by the snapshot.
+			Vector<handle_type> snapshot {};
 
 			{
 				concurrent::SpinLock lck { _mtx };
 				snapshot.reserve(_listener.size());
-				for (const auto& [handle, fn] : _listener) {
-					snapshot.push_back(Entry { handle, fn });
+				for (const auto& entry : _listener) {
+					snapshot.push_back(entry.first);
 				}
 			}
 
-			for (auto& entry : snapshot) {
+			const auto ctx = concurrent::executionContextId();
+
+			for (const auto handle : snapshot) {
+				// Taking the reference and registering the call happen together, so remove() sees either neither or both.
+				sptr<function_type> fn {};
 				{
 					concurrent::SpinLock lck { _mtx };
-					if (not _listener.contains(entry.handle)) {
+					const auto it = _listener.find(handle);
+					if (it == _listener.end()) {
 						continue;
 					}
+
+					fn = it->second;
+					_active.push_back(Active { ctx, handle });
 				}
 
-				const auto proceed = invoke_(*entry.fn);
-
-				// Drop our reference before moving on, the listener's state must not outlive its call by the snapshot.
-				entry.fn.reset();
-
-				if (not proceed) {
+				const ActiveGuard guard { *this, Active { ctx, handle }, fn };
+				if (not invoke_(*fn)) {
 					break;
 				}
 			}
@@ -109,6 +184,12 @@ namespace hg {
 		concurrent::SpinMutex _mtx {};
 		handle_type _lhc = 0;
 		std::unordered_map<handle_type, sptr<function_type>> _listener {};
+		Vector<Active> _active {};
+
+	private:
+		[[nodiscard]] bool isActive(const handle_type handle_) const noexcept {
+			return std::ranges::any_of(_active, [handle_](ref<const Active> entry_) { return entry_.handle == handle_; });
+		}
 	};
 
 	template <IsStatefulEvent EventType_>
@@ -153,6 +234,10 @@ namespace hg {
 
 		/**
 		 * Removes a listener by the given handle
+		 *
+		 * @details Returns only once the listener is not running and never runs again, except when called from a
+		 *	listener of this emitter on the same execution context (then the running call finishes on its own).
+		 *	Calling it while holding a lock the running listener needs deadlocks.
 		 *
 		 * @param  handle_ The handle to remove.
 		 *
@@ -221,6 +306,10 @@ namespace hg {
 
 		/**
 		 * Removes a listener by the given handle
+		 *
+		 * @details Returns only once the listener is not running and never runs again, except when called from a
+		 *	listener of this emitter on the same execution context (then the running call finishes on its own).
+		 *	Calling it while holding a lock the running listener needs deadlocks.
 		 *
 		 * @param  handle_ The handle to remove.
 		 *
