@@ -753,25 +753,6 @@ TEST_F(EditorSceneBoot, MaterialTextureSwapRetiresOldTexture) {
 	view.updateView(math::Location { 0.F, 0.F, -5.F }, math::Rotator {});
 
 	auto* const queue = device()->graphicsQueue();
-	std::atomic<u32> early { 0uL };
-	std::atomic<u32> runs { 0uL };
-	std::atomic<bool> armed { false };
-	std::atomic<u64> lastBound { 0uLL };
-	queue->retire()->observe(
-		[&](const u64, const u64 completed_) {
-			if (armed.load()) {
-				++runs;
-				// Only the old material value retires in this window, so every retire must follow its last frame.
-				if (completed_ < lastBound.load()) {
-					++early;
-				}
-			}
-		}
-	);
-	struct ObserverReset {
-		ref<decltype(*queue)> queue_;
-		~ObserverReset() { queue_.retire()->observe({}); }
-	} observerReset { *queue };
 
 	{
 		const ShaderReader reader { readShader };
@@ -788,11 +769,13 @@ TEST_F(EditorSceneBoot, MaterialTextureSwapRetiresOldTexture) {
 		{
 			GraphRenderer renderer { std::move(spec.shape), registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
 			auto frame = 0uLL;
-			const auto frames = [&](const u32 count_) {
+			const auto frames = [&](const u32 count_, ref<const FrameSync> sync_ = noSync) {
 				for (auto i = 0uL; i < count_; ++i, ++frame) {
 					Settings settings {};
+					// tick order: the extract publishes before the fill; pump's own extract then has nothing staged left to publish
+					queue->extract();
 					src->fill(1uLL, view, imports, settings);
-					if (not pump(renderer, frame, imports, settings, noSync, static_cast<u32>(frame % 2uLL))) {
+					if (not pump(renderer, frame, imports, settings, sync_, static_cast<u32>(frame % 2uLL))) {
 						return false;
 					}
 				}
@@ -801,7 +784,17 @@ TEST_F(EditorSceneBoot, MaterialTextureSwapRetiresOldTexture) {
 			ASSERT_TRUE(frames(4uL));
 			const auto before = src->textures()->views[0];
 			ASSERT_NE(before, 0uLL);
-			armed = true;
+
+			// the warm-up's own retires run before the held frame
+			for (auto i = 0; i < 4; ++i) {
+				device()->vkDevice().waitIdle();
+				queue->extract();
+			}
+
+			// the last frame that binds the old material value stays in flight until released
+			auto hold = HostGate { device(), validation() };
+			const auto gated = FrameSync { .waits = { hold.semaphore }, .waitStages = {}, .signals = {} };
+			ASSERT_TRUE(frames(1uL, gated));
 
 			/* The writer changes a staged copy, never the published value. */
 			auto next = cow->peek()->clone();
@@ -810,22 +803,26 @@ TEST_F(EditorSceneBoot, MaterialTextureSwapRetiresOldTexture) {
 			ASSERT_TRUE(next->setParam(name, smr<graphics::TextureResource> { swapped }));
 			cow->stage(next.release());
 			swapped.reset();
+			EXPECT_EQ(cow->peek()->getParam<smr<graphics::TextureResource>>(graphics::material::ParameterIdentifier { 0u }).get(), current.get())
+				<< "staging changed the published value";
+
+			// the old material value holds one reference to the old texture
+			const auto baseline = current.ctrlRefs();
 
 			ASSERT_TRUE(frames(1uL));
-			// The last timeline value reserved by the frame that still bound the old material value.
-			lastBound = queue->timeline().reserved();
-			EXPECT_EQ(src->textures()->views[0], before) << "fill ran before the extract that publishes";
-			ASSERT_TRUE(frames(1uL));
-			EXPECT_NE(src->textures()->views[0], before) << "the next fill reads the published texture";
-			ASSERT_TRUE(frames(2uL));
+			queue->extract();
+			EXPECT_EQ(current.ctrlRefs(), baseline) << "the old material value was freed while a frame binding it was held";
+			EXPECT_NE(src->textures()->views[0], before) << "the fill after the publishing extract reads the new texture";
+
+			hold.release();
+			device()->vkDevice().waitIdle();
 
 			// the material's free defers the texture frees, so a nested defer needs further extracts
 			for (auto i = 0; i < 4; ++i) {
 				device()->vkDevice().waitIdle();
 				queue->extract();
 			}
-			EXPECT_LT(0u, runs.load()) << "the old material value was never retired";
-			EXPECT_EQ(early.load(), 0u) << "the old material value was freed before its last frame completed";
+			EXPECT_EQ(current.ctrlRefs(), static_cast<decltype(baseline)>(baseline - 1u)) << "the old material value was never retired";
 			EXPECT_EQ(cache->counters().failures, 0uLL);
 			EXPECT_TRUE(validation().messages().empty());
 			// shortcut: the old texture outlives Graphics::destroy like the ones DefaultScene::teardown walks, so its view is taken out (dropping its Device ref) and destroyed by hand; drop with that teardown (#352)
