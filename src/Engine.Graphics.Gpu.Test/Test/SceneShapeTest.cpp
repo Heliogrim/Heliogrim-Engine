@@ -141,6 +141,14 @@ namespace hg::test::gpu {
 
 	// Two slots of one target alternate with their own readback: the device-wide transient pool recycles between them.
 	namespace {
+		using LightPool = graphics::SparseInstancePooled<graphics::GlslLight>;
+
+		/** The scene centre of the two slots with the pool's light zeroed, and of a zeroed readback. */
+		struct DarkReference {
+			std::array<float, 3> dark;
+			std::array<float, 3> blank;
+		};
+
 		/** Two frame slots of one target, each clearing `sceneColor` to its own colour and reading it back into its own buffer. */
 		class TwoSlotScene :
 			public SceneGpu {
@@ -195,6 +203,17 @@ namespace hg::test::gpu {
 				clear->colour = colours[slot_];
 				return pump(renderer_, frame_, imports[slot_], Settings {}, sync_, slot_);
 			}
+
+			/** Registers the readback block on `scene_` and points both slots' imports at it. */
+			void readbackScene(ref<MaterialScene> scene_);
+
+			/** One frame in `slot_`, recorded with the pool's current light upload. */
+			bool recordLit(ref<GraphRenderer> renderer_, ref<LightPool> pool_, ref<MaterialScene> scene_, u64 frame_, u32 slot_, ref<const FrameSync> sync_ = noSync);
+
+			/** Records frames 0 and 1 with the pool's only light zeroed, then zeroes both outputs. */
+			void darkReference(ref<GraphRenderer> renderer_, ref<LightPool> pool_, ref<MaterialScene> scene_, ref<DarkReference> out_);
+
+			[[nodiscard]] static graphics::GlslLight litLight();
 
 			[[nodiscard]] bool holds(const u32 slot_) const {
 				const auto out = outs[slot_]->words();
@@ -284,6 +303,61 @@ namespace hg::test::gpu {
 		[[nodiscard]] float skyOf(const float src_) {
 			const auto aces = std::clamp((src_ * (2.51F * src_ + 0.03F)) / (src_ * (2.43F * src_ + 0.59F) + 0.14F), 0.F, 1.F);
 			return std::pow(aces, 1.F / 2.2F);
+		}
+	}
+
+	namespace {
+		void TwoSlotScene::readbackScene(ref<MaterialScene> scene_) {
+			ASSERT_TRUE(scene_.registry.add(make_uptr<SceneReadbackBlock>(false, sceneSide, sceneSide, bytes)).has_value());
+			features = scene_.features;
+			features.push_back(feature("sceneReadback"));
+			for (auto slot = 0uz; slot < 2uz; ++slot) {
+				imports[slot] = scene_.imports;
+				imports[slot].emplace(
+					"sceneReadback",
+					ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { outs[slot]->buffer.buffer }, .size = bytes }, 1uLL }
+				);
+			}
+		}
+
+		bool TwoSlotScene::recordLit(ref<GraphRenderer> renderer_, ref<LightPool> pool_, ref<MaterialScene> scene_, const u64 frame_, const u32 slot_, ref<const FrameSync> sync_) {
+			auto uploads = pool_.takeUploads();
+			imports[slot_].insert_or_assign(
+				"sceneLights",
+				ImportedResource {
+					DeviceResource {
+						.image = vk::Image {},
+						.buffer = uploads.target,
+						.size = static_cast<u64>(sceneLightCapacity) * sizeof(graphics::GlslLight)
+					},
+					uploads.generation
+				}
+			);
+			scene_.inputs.lightUploads = std::move(uploads);
+			return pump(renderer_, frame_, imports[slot_], Settings {}, sync_, slot_);
+		}
+
+		void TwoSlotScene::darkReference(ref<GraphRenderer> renderer_, ref<LightPool> pool_, ref<MaterialScene> scene_, ref<DarkReference> out_) {
+			std::ignore = pool_.acquire(0uL);
+
+			// the dark reference: the pool's only light is all zero
+			pool_.write(0uL, graphics::GlslLight {});
+			ASSERT_TRUE(recordLit(renderer_, pool_, scene_, 0uLL, 0uL));
+			ASSERT_TRUE(recordLit(renderer_, pool_, scene_, 1uLL, 1uL));
+			device()->vkDevice().waitIdle();
+			out_.dark = centreOf(*outs[1]);
+			std::ranges::fill(outs[0]->words(), 0uL);
+			std::ranges::fill(outs[1]->words(), 0uL);
+			out_.blank = centreOf(*outs[0]);
+			ASSERT_GT(centreDelta(out_.dark, out_.blank), 1e-3F);
+		}
+
+		graphics::GlslLight TwoSlotScene::litLight() {
+			auto light = graphics::GlslLight {};
+			light.luminance = math::fvec4 { 1.F, 1.F, 1.F, 1.F };
+			light.direction = math::fvec4 { FixedCamera {}.light.x, FixedCamera {}.light.y, FixedCamera {}.light.z, 0.F };
+			light.limit = 0.F;
+			return light;
 		}
 	}
 
@@ -551,16 +625,7 @@ namespace hg::test::gpu {
 	TEST_F(TwoSlotScene, HeldFrameKeepsItsLightCount) {
 		const auto reader = ShaderReader { readShader };
 		auto scene = MaterialScene { device(), reader, math::fvec3 { 0.F, 0.F, 1.F } };
-		ASSERT_TRUE(scene.registry.add(make_uptr<SceneReadbackBlock>(false, sceneSide, sceneSide, bytes)).has_value());
-		features = scene.features;
-		features.push_back(feature("sceneReadback"));
-		for (auto slot = 0uz; slot < 2uz; ++slot) {
-			imports[slot] = scene.imports;
-			imports[slot].emplace(
-				"sceneReadback",
-				ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { outs[slot]->buffer.buffer }, .size = bytes }, 1uLL }
-			);
-		}
+		ASSERT_NO_FATAL_FAILURE(readbackScene(scene));
 
 		auto renderer = GraphRenderer { makeSceneShape(), scene.registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
 		const auto record = [&](const u64 frame_, const u32 slot_, ref<const FrameSync> sync_ = noSync) {
@@ -604,56 +669,21 @@ namespace hg::test::gpu {
 	TEST_F(TwoSlotScene, HeldFrameKeepsReleasedLight) {
 		const auto reader = ShaderReader { readShader };
 		auto scene = MaterialScene { device(), reader, FixedCamera {}.light };
-		ASSERT_TRUE(scene.registry.add(make_uptr<SceneReadbackBlock>(false, sceneSide, sceneSide, bytes)).has_value());
-		features = scene.features;
-		features.push_back(feature("sceneReadback"));
-		for (auto slot = 0uz; slot < 2uz; ++slot) {
-			imports[slot] = scene.imports;
-			imports[slot].emplace(
-				"sceneReadback",
-				ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { outs[slot]->buffer.buffer }, .size = bytes }, 1uLL }
-			);
-		}
+		ASSERT_NO_FATAL_FAILURE(readbackScene(scene));
 
 		auto pool = graphics::SparseInstancePooled<graphics::GlslLight> { device() };
 		pool.setup(sceneLightCapacity);
 
 		auto renderer = GraphRenderer { makeSceneShape(), scene.registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
 		const auto record = [&](const u64 frame_, const u32 slot_, ref<const FrameSync> sync_ = noSync) {
-			auto uploads = pool.takeUploads();
-			imports[slot_].insert_or_assign(
-				"sceneLights",
-				ImportedResource {
-					DeviceResource {
-						.image = vk::Image {},
-						.buffer = uploads.target,
-						.size = static_cast<u64>(sceneLightCapacity) * sizeof(graphics::GlslLight)
-					},
-					uploads.generation
-				}
-			);
-			scene.inputs.lightUploads = std::move(uploads);
-			return pump(renderer, frame_, imports[slot_], Settings {}, sync_, slot_);
+			return recordLit(renderer, pool, scene, frame_, slot_, sync_);
 		};
 
-		std::ignore = pool.acquire(0uL);
-
-		// the dark reference: the pool's only light is all zero
-		pool.write(0uL, graphics::GlslLight {});
-		ASSERT_TRUE(record(0uLL, 0uL));
-		ASSERT_TRUE(record(1uLL, 1uL));
-		device()->vkDevice().waitIdle();
-		const auto dark = centreOf(*outs[1]);
-		std::ranges::fill(outs[0]->words(), 0uL);
-		std::ranges::fill(outs[1]->words(), 0uL);
-		const auto blank = centreOf(*outs[0]);
-		ASSERT_GT(centreDelta(dark, blank), 1e-3F);
-
-		auto light = graphics::GlslLight {};
-		light.luminance = math::fvec4 { 1.F, 1.F, 1.F, 1.F };
-		light.direction = math::fvec4 { FixedCamera {}.light.x, FixedCamera {}.light.y, FixedCamera {}.light.z, 0.F };
-		light.limit = 0.F;
-		pool.write(0uL, light);
+		auto reference = DarkReference {};
+		ASSERT_NO_FATAL_FAILURE(darkReference(renderer, pool, scene, reference));
+		const auto dark = reference.dark;
+		const auto blank = reference.blank;
+		pool.write(0uL, litLight());
 
 		auto hold = HostGate { device(), validation() };
 		const auto gated = FrameSync { .waits = { hold.semaphore }, .waitStages = {}, .signals = {} };
@@ -684,57 +714,22 @@ namespace hg::test::gpu {
 	TEST_F(TwoSlotScene, HeldFrameKeepsDestroyedPoolBuffer) {
 		const auto reader = ShaderReader { readShader };
 		auto scene = MaterialScene { device(), reader, FixedCamera {}.light };
-		ASSERT_TRUE(scene.registry.add(make_uptr<SceneReadbackBlock>(false, sceneSide, sceneSide, bytes)).has_value());
-		features = scene.features;
-		features.push_back(feature("sceneReadback"));
-		for (auto slot = 0uz; slot < 2uz; ++slot) {
-			imports[slot] = scene.imports;
-			imports[slot].emplace(
-				"sceneReadback",
-				ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { outs[slot]->buffer.buffer }, .size = bytes }, 1uLL }
-			);
-		}
+		ASSERT_NO_FATAL_FAILURE(readbackScene(scene));
 
 		auto pool = graphics::SparseInstancePooled<graphics::GlslLight> { device() };
 		pool.setup(sceneLightCapacity);
 
 		auto renderer = GraphRenderer { makeSceneShape(), scene.registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
 		const auto record = [&](const u64 frame_, const u32 slot_, ref<const FrameSync> sync_ = noSync) {
-			auto uploads = pool.takeUploads();
-			imports[slot_].insert_or_assign(
-				"sceneLights",
-				ImportedResource {
-					DeviceResource {
-						.image = vk::Image {},
-						.buffer = uploads.target,
-						.size = static_cast<u64>(sceneLightCapacity) * sizeof(graphics::GlslLight)
-					},
-					uploads.generation
-				}
-			);
-			scene.inputs.lightUploads = std::move(uploads);
-			return pump(renderer, frame_, imports[slot_], Settings {}, sync_, slot_);
+			return recordLit(renderer, pool, scene, frame_, slot_, sync_);
 		};
 
-		std::ignore = pool.acquire(0uL);
-
-		// the dark reference: the pool's only light is all zero
-		pool.write(0uL, graphics::GlslLight {});
-		ASSERT_TRUE(record(0uLL, 0uL));
-		ASSERT_TRUE(record(1uLL, 1uL));
-		device()->vkDevice().waitIdle();
-		const auto dark = centreOf(*outs[1]);
+		auto reference = DarkReference {};
+		ASSERT_NO_FATAL_FAILURE(darkReference(renderer, pool, scene, reference));
+		const auto dark = reference.dark;
 		device()->graphicsQueue()->extract();
-		std::ranges::fill(outs[0]->words(), 0uL);
-		std::ranges::fill(outs[1]->words(), 0uL);
-		const auto blank = centreOf(*outs[0]);
-		ASSERT_GT(centreDelta(dark, blank), 1e-3F);
 
-		auto light = graphics::GlslLight {};
-		light.luminance = math::fvec4 { 1.F, 1.F, 1.F, 1.F };
-		light.direction = math::fvec4 { FixedCamera {}.light.x, FixedCamera {}.light.y, FixedCamera {}.light.z, 0.F };
-		light.limit = 0.F;
-		pool.write(0uL, light);
+		pool.write(0uL, litLight());
 
 		auto hold = HostGate { device(), validation() };
 		const auto gated = FrameSync { .waits = { hold.semaphore }, .waitStages = {}, .signals = {} };
