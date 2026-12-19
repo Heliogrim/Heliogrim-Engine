@@ -116,7 +116,7 @@ namespace hg::test::gpu {
 						onFiber(
 							[&] {
 								result = renderer.frame(
-									FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame, SwitchState {}, imports
+									FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame, SwitchState {}, imports
 								);
 								++done;
 							}

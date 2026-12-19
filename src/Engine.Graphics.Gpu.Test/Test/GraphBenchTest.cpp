@@ -194,7 +194,7 @@ namespace hg::test::gpu {
 					[&] {
 						const auto begin = clock::now();
 						[[maybe_unused]] const auto result = renderer.frame(
-							FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features,
+							FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features,
 							Settings { .hash = changing_ ? frame : 0uLL }, frame, SwitchState {}, scene.imports
 						);
 						frames.push_back(microsSince(begin));

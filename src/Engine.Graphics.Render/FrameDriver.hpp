@@ -2,6 +2,8 @@
 
 #include <Engine.Graphics/vkinc.hpp>
 
+#include "RenderTargetKey.hpp"
+
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 #endif
@@ -16,7 +18,7 @@ namespace hg::engine::render {
 
 	/** One frame of a render target, as its driver records it. */
 	struct FrameRequest {
-		u64 targetKey;
+		RenderTargetKey targetKey;
 		math::uivec2 extent;
 		u64 frame;
 		/* the acquired swapchain image; rests in `targetLayout` after the frame */
@@ -51,6 +53,6 @@ namespace hg::engine::render {
 		[[nodiscard]] virtual bool frame(ref<FrameRequest> request_) = 0;
 
 		/** Frees what the driver keeps for the target; no frame of it may run. */
-		virtual void release(const u64 targetKey_) = 0;
+		virtual void release(const RenderTargetKey targetKey_) = 0;
 	};
 }

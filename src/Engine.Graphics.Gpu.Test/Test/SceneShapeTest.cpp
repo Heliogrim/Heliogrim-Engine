@@ -39,7 +39,7 @@ namespace hg::test::gpu {
 		SceneViewSource source { device() };
 		ImportMap imports {};
 		Settings settings {};
-		source.fill(1uLL, SceneViewFrame {}, imports, settings);
+		source.fill(targetKey, SceneViewFrame {}, imports, settings);
 
 		const auto& fallbacks = source.textures()->fallbacks;
 		EXPECT_NE(fallbacks[0], 0uLL);
@@ -774,7 +774,7 @@ namespace hg::test::gpu {
 			FrameResult result {};
 			onFiber(
 				[&] {
-					result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame_, SwitchState {}, scene.imports);
+					result = renderer.frame(FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame_, SwitchState {}, scene.imports);
 					++done;
 				}
 			);
@@ -1054,7 +1054,7 @@ namespace hg::test::gpu {
 		SceneViewSource source {};
 		ImportMap imports {};
 		Settings settings {};
-		source.fill(0uLL, std::move(frame), imports, settings);
+		source.fill(targetKey, std::move(frame), imports, settings);
 
 		const auto& inputs = *source.inputs();
 		ASSERT_EQ(inputs.draws.size(), 1uz);
@@ -1066,14 +1066,14 @@ namespace hg::test::gpu {
 		EXPECT_EQ(source.skyShape()->edge, 64uL);
 
 		const auto first = settings.hash;
-		source.fill(0uLL, SceneViewFrame { .sky = SkyShape { vk::Format::eR16G16B16A16Sfloat, 128uL, 1uL } }, imports, settings);
+		source.fill(targetKey, SceneViewFrame { .sky = SkyShape { vk::Format::eR16G16B16A16Sfloat, 128uL, 1uL } }, imports, settings);
 		EXPECT_NE(settings.hash, first);
 
 		// the registry-reading fill over a view without a render scene system: the camera only, no sky inherited from earlier fills
 		graphics::scene::SceneView view { nullptr, nullptr };
 		view.updateProjection(camera.projection);
 		view.updateView(math::Location { 0.F, 0.F, -1.3F }, math::Rotator {});
-		source.fill(0uLL, view, imports, settings);
+		source.fill(targetKey, view, imports, settings);
 		EXPECT_TRUE(source.inputs()->draws.empty());
 		EXPECT_EQ(source.inputs()->instanceCount, 0uL);
 		EXPECT_EQ(std::memcmp(&source.inputs()->view, &view.getViewMatrix(), sizeof(math::mat4)), 0);
@@ -1089,16 +1089,17 @@ namespace hg::test::gpu {
 
 		SceneViewFrame sky {};
 		sky.imports.emplace("skyEnvironment", ImportedResource { DeviceResource {}, contentSerial() });
-		source.fill(0uLL, std::move(sky), imports, settings);
+		source.fill(targetKey, std::move(sky), imports, settings);
 		ASSERT_TRUE(imports.contains("skyEnvironment"));
 
-		source.fill(0uLL, SceneViewFrame {}, imports, settings);
+		source.fill(targetKey, SceneViewFrame {}, imports, settings);
 		EXPECT_FALSE(imports.contains("skyEnvironment"));
 		// what the source never imported stays
 		EXPECT_TRUE(imports.contains("target"));
 	}
 
 	TEST_F(SceneGpu, SceneViewSourcePrunesPerTarget) {
+		const auto otherKey = engine::render::generate_render_target_key();
 		SceneViewSource source {};
 		ImportMap withSky {};
 		ImportMap withoutSky {};
@@ -1106,20 +1107,20 @@ namespace hg::test::gpu {
 
 		SceneViewFrame sky {};
 		sky.imports.emplace("skyEnvironment", ImportedResource { DeviceResource {}, contentSerial() });
-		source.fill(1uLL, std::move(sky), withSky, settings);
-		source.fill(2uLL, SceneViewFrame {}, withoutSky, settings);
+		source.fill(targetKey, std::move(sky), withSky, settings);
+		source.fill(otherKey, SceneViewFrame {}, withoutSky, settings);
 		ASSERT_TRUE(withSky.contains("skyEnvironment"));
 
 		// the other target's fill must not reset what this target imported
-		source.fill(1uLL, SceneViewFrame {}, withSky, settings);
+		source.fill(targetKey, SceneViewFrame {}, withSky, settings);
 		EXPECT_FALSE(withSky.contains("skyEnvironment"));
 
 		// a released target starts over: nothing of its last fill is pruned
 		SceneViewFrame again {};
 		again.imports.emplace("skyEnvironment", ImportedResource { DeviceResource {}, contentSerial() });
-		source.fill(1uLL, std::move(again), withSky, settings);
-		source.release(1uLL);
-		source.fill(1uLL, SceneViewFrame {}, withSky, settings);
+		source.fill(targetKey, std::move(again), withSky, settings);
+		source.release(targetKey);
+		source.fill(targetKey, SceneViewFrame {}, withSky, settings);
 		EXPECT_TRUE(withSky.contains("skyEnvironment"));
 	}
 
@@ -1131,7 +1132,7 @@ namespace hg::test::gpu {
 		const auto filled = make_sptr<SceneViewSource>();
 		ImportMap imports {};
 		Settings settings {};
-		filled->fill(0uLL, SceneViewFrame { .inputs = scene.inputs, .imports = scene.imports, .sky = scene.skyShape, .textures = scene.textures }, imports, settings);
+		filled->fill(targetKey, SceneViewFrame { .inputs = scene.inputs, .imports = scene.imports, .sky = scene.skyShape, .textures = scene.textures }, imports, settings);
 		imports.emplace("target", ImportedResource { target.resource, contentSerial() });
 		imports["target"].resource.views = target.views.get();
 
@@ -1338,14 +1339,14 @@ namespace hg::test::gpu {
 		auto frame = SceneViewFrame {};
 		frame.inputs.instanceUploads = pool.takeUploads();
 		frame.instancePool = std::addressof(pool);
-		filled->fill(0uLL, std::move(frame), imports, settings);
+		filled->fill(targetKey, std::move(frame), imports, settings);
 
 		auto spec = makeSceneViewRendererSpec("Editor-Viewport-Renderer", reader, sptr<SceneViewSource> { filled });
 		ASSERT_TRUE(static_cast<bool>(spec.rendered));
 
 		// the frame rendered, then a later frame fails before its inputs ran: the settled batch must not come back
-		spec.rendered(0uLL);
-		spec.failed(0uLL);
+		spec.rendered(targetKey);
+		spec.failed(targetKey);
 		EXPECT_TRUE(pool.takeUploads().regions.empty());
 		pool.destroy();
 	}
@@ -1364,7 +1365,7 @@ namespace hg::test::gpu {
 		auto frame = SceneViewFrame {};
 		frame.inputs.instanceUploads = pool.takeUploads();
 		frame.instancePool = std::addressof(pool);
-		filled->fill(0uLL, std::move(frame), imports, settings);
+		filled->fill(targetKey, std::move(frame), imports, settings);
 		EXPECT_TRUE(pool.takeUploads().regions.empty());
 
 		auto spec = makeSceneViewRendererSpec("Editor-Viewport-Renderer", reader, sptr<SceneViewSource> { filled });
@@ -1379,12 +1380,12 @@ namespace hg::test::gpu {
 			device(), renderer, features, Settings {},
 			[](ref<render::FrameRequest>, ref<ImportMap>, ref<Settings>, ref<FrameSync>) { throw std::runtime_error("inputs failed"); },
 			{},
-			[&](const u64 key_) {
+			[&](const engine::render::RenderTargetKey key_) {
 				++hooks;
 				spec.failed(key_);
 			}
 		};
-		auto request = render::FrameRequest {};
+		auto request = render::FrameRequest { .targetKey = targetKey };
 		EXPECT_THROW((void)driver.frame(request), std::runtime_error);
 		EXPECT_EQ(hooks, 1uL);
 

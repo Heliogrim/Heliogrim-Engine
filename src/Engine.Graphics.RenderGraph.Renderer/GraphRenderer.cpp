@@ -168,7 +168,7 @@ FrameResult GraphRenderer::frameUntimed(
 		ref<GraphRenderer> self;
 		u64 id;
 		u64 retireId;
-		u64 target;
+		RenderTargetKey target;
 
 		~Recording() {
 			auto guard = concurrent::SpinLock { self._lock };
@@ -380,12 +380,12 @@ FrameResult GraphRenderer::frameUntimed(
 				const auto scope = identity != identityScopes.end() ?
 					identity->second :
 					PersistentStore::isTargetRelative(resource.desc) ?
-					PersistentStore::targetScope(target_.key) :
+					PersistentStore::targetScope(target_.key.value()) :
 					PersistentStore::deviceScope;
 				backing = _store.acquire(resource.name, scope, resource.desc, target->extent, id);
 				persistents->emplace(static_cast<u32>(index), backing);
 			} else if (resource.lifetime == Lifetime::eHistory) {
-				const auto history = _store.history(resource.name, target_.key, resource.desc, target->extent, frame_);
+				const auto history = _store.history(resource.name, target_.key.value(), resource.desc, target->extent, frame_);
 				backing = history.write;
 				if (history.read == nullptr || not history.readValid) {
 					undefinedHistory->insert(static_cast<u32>(index));
@@ -592,7 +592,7 @@ FrameResult GraphRenderer::frame(
 	return result;
 }
 
-void GraphRenderer::release(const u64 targetKey_) {
+void GraphRenderer::release(const RenderTargetKey targetKey_) {
 	auto owned = Vector<uptr<TargetState>> {}; {
 		auto guard = concurrent::SpinLock { _lock };
 		if (const auto running = _inUse.find(targetKey_); running != _inUse.end() && running->second != 0uL) {
@@ -608,7 +608,7 @@ void GraphRenderer::release(const u64 targetKey_) {
 	struct Releasing {
 	public:
 		ref<GraphRenderer> self;
-		u64 target;
+		RenderTargetKey target;
 
 		~Releasing() {
 			auto guard = concurrent::SpinLock { self._lock };
@@ -644,7 +644,7 @@ void GraphRenderer::release(const u64 targetKey_) {
 
 	owned.clear(); {
 		auto guard = concurrent::SpinLock { _lock };
-		_store.releaseTarget(targetKey_);
+		_store.releaseTarget(targetKey_.value());
 	}
 
 	if (failed) {
@@ -652,7 +652,7 @@ void GraphRenderer::release(const u64 targetKey_) {
 	}
 }
 
-u32 GraphRenderer::running(const u64 targetKey_) {
+u32 GraphRenderer::running(const RenderTargetKey targetKey_) {
 	auto guard = concurrent::SpinLock { _lock };
 	const auto entry = _inUse.find(targetKey_);
 	return entry != _inUse.end() ? entry->second : 0uL;

@@ -45,7 +45,7 @@ ReflowCapture::~ReflowCapture() {
 	}
 }
 
-void ReflowCapture::release(const u64 targetKey_) {
+void ReflowCapture::release(const RenderTargetKey targetKey_) {
 	const auto it = _rings.find(targetKey_);
 	if (it == _rings.end()) {
 		return;
@@ -77,7 +77,7 @@ u64 ReflowCapture::defaultImage() const noexcept {
 	return _white->view();
 }
 
-void ReflowCapture::fill(const u64 targetKey_, ref<const graphics::scene::SceneView> view_, ref<UiInputs> inputs_, ref<FrameSync> sync_) {
+void ReflowCapture::fill(const RenderTargetKey targetKey_, ref<const graphics::scene::SceneView> view_, ref<UiInputs> inputs_, ref<FrameSync> sync_) {
 	const auto watched = scheduler::fiber::self::WatchScope {};
 	auto model = ptr<const reflow::UISceneModel> { nullptr };
 	if (const auto system = view_.getRenderSceneSystem(); system != nullptr) {
@@ -97,7 +97,7 @@ void ReflowCapture::fill(const u64 targetKey_, ref<const graphics::scene::SceneV
 	fill(targetKey_, model->getWindow(), inputs_, sync_);
 }
 
-void ReflowCapture::fill(const u64 targetKey_, ref<reflow::Window> window_, ref<UiInputs> inputs_, ref<FrameSync> sync_) {
+void ReflowCapture::fill(const RenderTargetKey targetKey_, ref<reflow::Window> window_, ref<UiInputs> inputs_, ref<FrameSync> sync_) {
 	const auto watched = scheduler::fiber::self::WatchScope {};
 	inputs_.opaque.clear();
 	inputs_.alpha.clear();
@@ -121,7 +121,7 @@ void ReflowCapture::fill(const u64 targetKey_, ref<reflow::Window> window_, ref<
 	fill(targetKey_, records, inputs_, sync_);
 }
 
-ref<reflow::ReflowCommandBuffer> ReflowCapture::recordsOf(const u64 targetKey_) {
+ref<reflow::ReflowCommandBuffer> ReflowCapture::recordsOf(const RenderTargetKey targetKey_) {
 	auto& owned = _rings[targetKey_];
 	if (owned == nullptr) {
 		owned = make_uptr<Ring>();
@@ -129,7 +129,7 @@ ref<reflow::ReflowCommandBuffer> ReflowCapture::recordsOf(const u64 targetKey_) 
 	return owned->records;
 }
 
-void ReflowCapture::fill(const u64 targetKey_, ref<reflow::ReflowCommandBuffer> records_, ref<UiInputs> inputs_, ref<FrameSync> sync_) {
+void ReflowCapture::fill(const RenderTargetKey targetKey_, ref<reflow::ReflowCommandBuffer> records_, ref<UiInputs> inputs_, ref<FrameSync> sync_) {
 	const auto watched = scheduler::fiber::self::WatchScope {};
 	inputs_.opaque.clear();
 	inputs_.alpha.clear();

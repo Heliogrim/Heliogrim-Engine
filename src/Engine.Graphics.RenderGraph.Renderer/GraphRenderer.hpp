@@ -6,6 +6,7 @@
 import Engine.Common;
 import Engine.Driver.Vulkan;
 import Engine.Graphics;
+import Engine.Graphics.Render;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
 import Engine.Scheduler;
@@ -16,7 +17,7 @@ namespace hg::engine::render::graph {
 	/** One render target and frame slot the renderer draws into. */
 	struct FrameTarget {
 		/* names the target to the persistent store and the per-target state */
-		u64 key = 0uLL;
+		RenderTargetKey key;
 
 		TargetExtent extent {};
 
@@ -131,16 +132,16 @@ namespace hg::engine::render::graph {
 		/* written by the compile task before the graph is cached, read when a target activates it; shortcut: never erased, `_cache` has no eviction yet, erase with it */
 		DenseMap<GraphKey, Vector<PipelineHandle>, GraphKeyHash> _handles;
 		DenseSet<std::tuple<u64, u64, u64>> _requested;
-		DenseMap<std::pair<u64, u32>, uptr<TargetState>> _targets;
+		DenseMap<std::pair<RenderTargetKey, u32>, uptr<TargetState>> _targets;
 		u32 _nextSlot = 0uL;
 
 		u64 _began = 0uLL;
 
 		/* frames inside `frame` per target key; `release` refuses while one runs */
-		DenseMap<u64, u32> _inUse;
+		DenseMap<RenderTargetKey, u32> _inUse;
 
 		/* target keys inside `release`; `frame` refuses them so no frame re-creates state that is being freed */
-		DenseSet<u64> _releasing;
+		DenseSet<RenderTargetKey> _releasing;
 
 		/* identity-scoped persistents unused for this many frames are released */
 		u32 _identityDelay;
@@ -186,7 +187,7 @@ namespace hg::engine::render::graph {
 		);
 
 		/** Retires the target's slots, then frees its frame states and persistent resources. Throws `std::logic_error` while a frame of the target runs; `frame` throws for the target until it returns. */
-		void release(const u64 targetKey_);
+		void release(const RenderTargetKey targetKey_);
 
 		/** Whether the key's compiled graph is cached; for tests. */
 		[[nodiscard]] bool ready(ref<const FeatureSet> features_, ref<const Settings> settings_);
@@ -204,7 +205,7 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] u64 persistentWritten();
 
 		/** Frames of the target inside `frame`; for tests. */
-		[[nodiscard]] u32 running(const u64 targetKey_);
+		[[nodiscard]] u32 running(const RenderTargetKey targetKey_);
 
 		/** Compiles started so far; for tests and counters. */
 		[[nodiscard]] u64 compiles() const noexcept;

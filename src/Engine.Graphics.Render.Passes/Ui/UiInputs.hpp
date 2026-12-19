@@ -6,6 +6,7 @@
 import Engine.Common;
 import Engine.Graphics;
 import Engine.Graphics.RenderGraph.Device;
+import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Reflow;
 import std;
 #endif
@@ -55,19 +56,19 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] u64 defaultImage() const noexcept;
 
 		/** Captures the whole window each frame, since the fragment clears its target; no draws when the view has no `UISceneModel`. */
-		void fill(const u64 targetKey_, ref<const graphics::scene::SceneView> view_, ref<UiInputs> inputs_, ref<FrameSync> sync_);
+		void fill(const RenderTargetKey targetKey_, ref<const graphics::scene::SceneView> view_, ref<UiInputs> inputs_, ref<FrameSync> sync_);
 
 		/** Captures `window_` into the target's retained record buffer; `fill` from a view goes through it. */
-		void fill(const u64 targetKey_, ref<reflow::Window> window_, ref<UiInputs> inputs_, ref<FrameSync> sync_);
+		void fill(const RenderTargetKey targetKey_, ref<reflow::Window> window_, ref<UiInputs> inputs_, ref<FrameSync> sync_);
 
 		/**
 		 * Uploads recorded reflow commands; `fill` from a view goes through it, so a test can feed commands without a window.
 		 * Appends the image waits (fragment stage) and signals of `records_` to `sync_`.
 		 */
-		void fill(const u64 targetKey_, ref<reflow::ReflowCommandBuffer> records_, ref<UiInputs> inputs_, ref<FrameSync> sync_);
+		void fill(const RenderTargetKey targetKey_, ref<reflow::ReflowCommandBuffer> records_, ref<UiInputs> inputs_, ref<FrameSync> sync_);
 
 		/** Frees the upload ring of `targetKey_`; its frames must have retired. */
-		void release(const u64 targetKey_);
+		void release(const RenderTargetKey targetKey_);
 
 	private:
 		struct Upload {
@@ -92,7 +93,7 @@ namespace hg::engine::render::graph {
 		uptr<FallbackImage> _white;
 		/* ring buffers get their own device memory: pooled suballocations share one, which cannot be mapped twice */
 		uptr<graphics::memory::VkAllocator> _dedicated;
-		DenseMap<u64, uptr<Ring>> _rings;
+		DenseMap<RenderTargetKey, uptr<Ring>> _rings;
 
 	private:
 		static void destroyRing(ref<Ring> ring_);
@@ -101,7 +102,7 @@ namespace hg::engine::render::graph {
 
 	public:
 		/** The target's retained record buffer, created on first use; test-only seam for pinning its retention. */
-		[[nodiscard]] ref<reflow::ReflowCommandBuffer> recordsOf(const u64 targetKey_);
+		[[nodiscard]] ref<reflow::ReflowCommandBuffer> recordsOf(const RenderTargetKey targetKey_);
 
 		/** How many targets hold an upload ring, for tests. */
 		[[nodiscard]] size_t rings() const noexcept;

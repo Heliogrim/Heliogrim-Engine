@@ -84,7 +84,7 @@ nmpt<const MaterialTextures> SceneViewSource::textures() const noexcept {
 }
 
 void SceneViewSource::fill(
-	const u64 targetKey_,
+	const RenderTargetKey targetKey_,
 	ref<const graphics::scene::SceneView> view_,
 	ref<ImportMap> imports_,
 	ref<Settings> settings_
@@ -250,7 +250,7 @@ void SceneViewSource::fill(
 	}
 }
 
-void SceneViewSource::fill(const u64 targetKey_, mref<SceneViewFrame> frame_, ref<ImportMap> imports_, ref<Settings> settings_) {
+void SceneViewSource::fill(const RenderTargetKey targetKey_, mref<SceneViewFrame> frame_, ref<ImportMap> imports_, ref<Settings> settings_) {
 	_inputs = std::move(frame_.inputs);
 	_instancePool = frame_.instancePool;
 	_lightPool = frame_.lightPool;
@@ -299,7 +299,7 @@ void SceneViewSource::settleUploads() {
 	_inputs.lightUploads = {};
 }
 
-void SceneViewSource::release(const u64 targetKey_) {
+void SceneViewSource::release(const RenderTargetKey targetKey_) {
 	_imported.erase(targetKey_);
 	_skyViews.erase(targetKey_);
 }
@@ -360,9 +360,9 @@ GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
 				source->fill(request_.targetKey, *request_.sceneView, imports_, settings_);
 			}
 		},
-		.release = [source](const u64 targetKey_) { source->release(targetKey_); },
-		.failed = [source](const u64) { source->requeueUploads(); },
-		.rendered = [source](const u64) { source->settleUploads(); }
+		.release = [source](const RenderTargetKey targetKey_) { source->release(targetKey_); },
+		.failed = [source](const RenderTargetKey) { source->requeueUploads(); },
+		.rendered = [source](const RenderTargetKey) { source->settleUploads(); }
 	};
 }
 

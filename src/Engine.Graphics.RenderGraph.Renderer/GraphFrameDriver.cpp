@@ -86,9 +86,9 @@ GraphFrameDriver::GraphFrameDriver(
 	FeatureSet features_,
 	const Settings settings_,
 	InputsFn inputs_,
-	std::function<void(u64)> release_,
-	std::function<void(u64)> failed_,
-	std::function<void(u64)> rendered_
+	std::function<void(RenderTargetKey)> release_,
+	std::function<void(RenderTargetKey)> failed_,
+	std::function<void(RenderTargetKey)> rendered_
 ) :
 	_device(std::move(device_)),
 	_renderer(renderer_),
@@ -126,7 +126,6 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 		// the drain may erase this key's views, so look them up after it
 		drainReleases();
 
-		// shortcut: a frame for an already-queued key re-creates its state until the driver dtor drains it, fine while release() precedes the last frame; guard with a closed-key set when targets are recycled
 		auto& views = _views[request_.targetKey];
 
 		// a request without an image (no swapchain yet) imports nothing; a graph that needs "target" fails validation
@@ -227,7 +226,7 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 	return result.rendered;
 }
 
-void GraphFrameDriver::release(const u64 targetKey_) {
+void GraphFrameDriver::release(const RenderTargetKey targetKey_) {
 	const auto lock = concurrent::SpinLock { _pendingLock };
 	_pending.push_back(targetKey_);
 }
@@ -237,14 +236,14 @@ GraphFrameDriver::~GraphFrameDriver() {
 }
 
 void GraphFrameDriver::drainReleases() {
-	auto keys = Vector<u64> {};
+	auto keys = Vector<RenderTargetKey> {};
 	/**/
 	{
 		const auto lock = concurrent::SpinLock { _pendingLock };
 		keys.swap(_pending);
 	}
 
-	auto failed = Vector<u64> {};
+	auto failed = Vector<RenderTargetKey> {};
 	for (const auto key : keys) {
 		try {
 			_renderer.release(key);
@@ -256,7 +255,7 @@ void GraphFrameDriver::drainReleases() {
 		} catch (const std::exception& error_) {
 			// a target with a frame in flight or mid-release retries on the next drain; never fail an unrelated frame
 			// shortcut: logs once per retried frame without rate limit, throttle with the compile backoff (B2 M18)
-			Logger::warn("Failed to release render target {}, retrying next frame: {}", key, error_.what());
+			Logger::warn("Failed to release render target {}, retrying next frame: {}", key.value(), error_.what());
 			failed.push_back(key);
 		}
 	}
