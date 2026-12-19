@@ -39,6 +39,7 @@
 /.cache
 /.idea
 /cmake-build-*/
+/CMakeUserPresets.json
 [Bb]uild/
 [Dd]ist/
 
