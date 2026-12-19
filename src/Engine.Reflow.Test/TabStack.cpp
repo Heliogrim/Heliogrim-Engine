@@ -107,12 +107,14 @@ namespace hg::test {
 		auto requested = Vector<PanelId> {};
 		stack->onCollapseRequested = [&](ref<const PanelId> id_) { requested.push_back(id_); };
 
+		stack->activate(ids[1]);
+		EXPECT_EQ(stack->collapseButtonOf(ids[0]), nullptr);
 		ASSERT_NE(stack->collapseButtonOf(ids[1]), nullptr);
 		click(stack->collapseButtonOf(ids[1]));
 
 		EXPECT_EQ(requested, (Vector<PanelId> { ids[1] }));
 		EXPECT_NE(stack->scopeOf(ids[1]), nullptr);
-		EXPECT_EQ(stack->activeTab(), ids[0]);
+		EXPECT_EQ(stack->activeTab(), ids[1]);
 	}
 
 	TEST_F(TabStackFixture, ActivateFocusesRememberedWidget) {
@@ -178,9 +180,89 @@ namespace hg::test {
 		mount(parent);
 
 		const auto& state = content->getLayoutState();
-		EXPECT_EQ(state.layoutSize.x, 300.F);
+		EXPECT_EQ(state.layoutOffset.x, 4.F);
+		EXPECT_EQ(state.layoutOffset.x + state.layoutSize.x, 296.F);
 		EXPECT_GT(state.layoutSize.y, 200.F);
-		EXPECT_EQ(state.layoutOffset.y + state.layoutSize.y, 300.F);
+		EXPECT_EQ(state.layoutOffset.y + state.layoutSize.y, 296.F);
+	}
+
+	TEST_F(TabStackFixture, HeaderHeightFromTheme) {
+		const auto absolute = [](const float value_) { return ReflowUnit { ReflowUnitType::eAbsolute, value_ }; };
+		auto band = theming::ComponentStyle {};
+		band.box.with<attr::BoxLayout::minHeight>(absolute(34.F));
+		band.box.with<attr::BoxLayout::maxHeight>(absolute(34.F));
+		auto divider = theming::ComponentStyle {};
+		divider.box.with<attr::BoxLayout::minHeight>(absolute(1.F));
+		divider.box.with<attr::BoxLayout::maxHeight>(absolute(1.F));
+
+		auto theme = theming::Theme {};
+		theme.addComponentStyle(UikitComponentNames::tabStack, ::hg::move(band));
+		theme.addComponentStyle(UikitComponentNames::islandDivider, ::hg::move(divider));
+		auto themes = Vector<theming::Theme> {};
+		themes.emplace_back(::hg::move(theme));
+
+		const auto leaf = make_sptr<Leaf>("content", &log);
+		leaf->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
+		leaf->getLayoutAttributes().update<attr::BoxLayout::heightGrow>(1.F);
+		stack = make_sptr<TabStack>(router);
+		size(stack, 300.F);
+		stack->addTab(PanelId { "kind", "0" }, "tab", leaf, None);
+
+		const auto provider = make_sptr<ThemeProvider>();
+		provider->setChild(stack);
+		provider->setProviderThemes(::hg::move(themes));
+		mount(provider);
+
+		const auto top = stack->getLayoutState().layoutOffset.y;
+		EXPECT_EQ(leaf->getLayoutState().layoutOffset.y, top + 34.F);
+
+		auto line_ = sptr<Widget> { nullptr };
+		const auto visit = [&](this auto&& self_, ref<const sptr<Widget>> widget_) -> void {
+			const auto surface = std::dynamic_pointer_cast<Surface>(widget_);
+			if (surface != nullptr && surface->component == UikitComponentNames::islandDivider) {
+				line_ = widget_;
+			}
+			for (const auto& child : *widget_->children()) {
+				self_(child);
+			}
+		};
+		visit(sptr<Widget> { stack });
+		ASSERT_NE(line_, nullptr);
+		const auto& line = line_->getLayoutState();
+		EXPECT_EQ(line.layoutOffset.y, top + 33.F);
+		EXPECT_EQ(line.layoutSize.x, stack->getLayoutState().layoutSize.x);
+		EXPECT_EQ(line.layoutSize.y, 1.F);
+	}
+
+	TEST_F(TabStackFixture, IslandFrameResolvesTheme) {
+		const auto tint = engine::color { 0.1F, 0.2F, 0.3F, 1.F };
+		const auto border = engine::color { 0.4F, 0.5F, 0.6F, 1.F };
+
+		auto island = theming::ComponentStyle {};
+		island.paint.with<attr::PaintStyle::tint>(tint);
+		island.paint.with<attr::PaintStyle::borderColor>(border);
+		island.paint.with<attr::PaintStyle::borderRadius>(math::vec4 { 10.F });
+		auto theme = theming::Theme {};
+		theme.addComponentStyle(UikitComponentNames::island, ::hg::move(island));
+		auto themes = Vector<theming::Theme> {};
+		themes.emplace_back(::hg::move(theme));
+
+		stack = make_sptr<TabStack>(router);
+		size(stack, 300.F);
+		stack->addTab(PanelId { "kind", "0" }, "tab", make_sptr<Leaf>("leaf", &log), None);
+
+		const auto provider = make_sptr<ThemeProvider>();
+		provider->setChild(stack);
+		provider->setProviderThemes(::hg::move(themes));
+		mount(provider);
+
+		const auto frame = std::dynamic_pointer_cast<Surface>(stack->children()->front());
+		ASSERT_NE(frame, nullptr);
+		EXPECT_EQ(frame->get<attr::PaintStyle::tint>(), tint);
+		EXPECT_EQ(frame->get<attr::PaintStyle::borderColor>(), border);
+		EXPECT_EQ(frame->get<attr::PaintStyle::borderRadius>(), math::vec4 { 10.F });
+		EXPECT_EQ(frame->getLayoutState().layoutOffset, stack->getLayoutState().layoutOffset);
+		EXPECT_EQ(frame->getLayoutState().layoutSize, stack->getLayoutState().layoutSize);
 	}
 
 	TEST_F(TabStackFixture, FocusedHeaderResolvesTabFocusLayer) {

@@ -71,34 +71,92 @@ namespace {
 			return wasDragging ? EventReply::unhandled() : EventReply::handled();
 		}
 	};
+
+	// shortcut: fixed island metrics (left, top, right, bottom), the theme has no padding slot for them yet, move them to the island component style once it has.
+	constexpr auto headerRowPadding = Padding { 12.F, 0.F, 10.F, 0.F };
+	constexpr auto pillGap = 4.F;
+
+	// shortcut: the content is inset by hand because there is no rounded clip, drop the padding once the island clips its content.
+	constexpr auto contentPadding = Padding { 4.F, 0.F, 4.F, 4.F };
 }
 
 TabStack::TabStack(ref<EventRouter> router_) :
-	VerticalLayout(ReflowClassList {}, nullptr),
+	Stack(),
 	_router(router_),
-	_bar(make_sptr<Stack>()),
+	_column(make_sptr<VerticalLayout>()),
+	_header(make_sptr<Stack>()),
+	_collapse(make_sptr<ActionButton>()),
 	_headers(make_sptr<HorizontalLayout>()),
 	_content(make_sptr<Stack>()) {
 
-	// The bar background takes its look from the "tab-stack" component style.
-	auto background = make_sptr<Surface>();
-	background->component = UikitComponentNames::tabStack;
-	_bar->addChild(::hg::move(background));
-	_bar->addChild(_headers);
+	// The column lays the header band and the content below one another.
+	_column->set<attr::BoxLayout::widthGrow>(1.F);
+	_column->set<attr::BoxLayout::heightGrow>(1.F);
+	_column->set<attr::FlexLayout::rowGap>(0.F);
 
-	// The content area takes all space below the bar; without it, panel content shrinks to its desired size (zero for the viewport).
+	// The band takes its height from the "tab-stack" box rule; the divider sits on its bottom edge through the bottom placement.
+	_header->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
+	_header->getLayoutAttributes().update<attr::BoxLayout::heightGrow>(0.F);
+	_header->getLayoutAttributes().update<attr::BoxLayout::placement>(ReflowPlacement::eBottomLeft);
+
+	auto background = make_sptr<Surface>();
+	background->component = String { UikitComponentNames::tabStack };
+	_header->addChild(::hg::move(background));
+
+	auto divider = make_sptr<Surface>();
+	divider->component = String { UikitComponentNames::islandDivider };
+	_header->addChild(::hg::move(divider));
+
+	// The row holds the pills, a spacer and the collapse button.
+	auto row = make_sptr<HorizontalLayout>();
+	row->set<attr::BoxLayout::widthGrow>(1.F);
+	row->set<attr::BoxLayout::heightGrow>(1.F);
+	row->set<attr::BoxLayout::padding>(headerRowPadding);
+	_headers->set<attr::FlexLayout::colGap>(pillGap);
+	row->addChild(_headers);
+
+	auto spacer = make_sptr<Stack>();
+	spacer->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
+	row->addChild(::hg::move(spacer));
+
+	auto collapseGlyph = make_sptr<Text>();
+	collapseGlyph->setText("-");
+	_collapse->addChild(makeStateSurface(UikitComponentNames::islandAction));
+	_collapse->addChild(::hg::move(collapseGlyph));
+	row->addChild(_collapse);
+	_header->addChild(::hg::move(row));
+
+	_column->addChild(_header);
+
+	// The content area takes all space below the band; without it, panel content shrinks to its desired size (zero for the viewport).
 	_content->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 	_content->getLayoutAttributes().update<attr::BoxLayout::heightGrow>(1.F);
+	_content->getLayoutAttributes().update<attr::BoxLayout::padding>(contentPadding);
+	_column->addChild(_content);
 }
 
 TabStack::~TabStack() = default;
 
 void TabStack::addTab(ref<const PanelId> id_, const StringView title_, sptr<Widget> content_, const Opt<u32> at_) {
 
+	const auto self = wptr<TabStack> { std::static_pointer_cast<TabStack>(shared_from_this()) };
+
 	// Lazy: children can only be attached once shared_from_this is valid.
 	if (children()->empty()) {
-		addChild(_bar);
-		addChild(_content);
+		// The island frame covers the whole stack.
+		auto island = make_sptr<Surface>();
+		island->component = String { UikitComponentNames::island };
+		Stack::addChild(::hg::move(island));
+		Stack::addChild(_column);
+
+		_collapse->onClick = [self] {
+			const auto stack = self.lock();
+			if (stack == nullptr || not stack->_active.has_value() || not stack->onCollapseRequested) {
+				return;
+			}
+
+			stack->onCollapseRequested(*stack->_active);
+		};
 	}
 
 	auto scope = make_sptr<FocusScope>(FocusScopeKind::ePanel);
@@ -108,7 +166,6 @@ void TabStack::addTab(ref<const PanelId> id_, const StringView title_, sptr<Widg
 	header->addChild(makeStateSurface(UikitComponentNames::tab));
 
 	// Weak: a router-captured header may outlive the stack.
-	const auto self = wptr<TabStack> { std::static_pointer_cast<TabStack>(shared_from_this()) };
 	header->onPress = [self, id = id_] {
 		if (const auto stack = self.lock()) {
 			stack->activate(id);
@@ -123,15 +180,6 @@ void TabStack::addTab(ref<const PanelId> id_, const StringView title_, sptr<Widg
 	auto row = make_sptr<HorizontalLayout>();
 	auto title = make_sptr<Text>();
 	title->setText(string { title_ });
-	auto collapse = make_sptr<ActionButton>();
-	auto collapseGlyph = make_sptr<Text>();
-	collapseGlyph->setText("-");
-	collapse->addChild(collapseGlyph);
-	collapse->onClick = [self, id = id_] {
-		if (const auto stack = self.lock(); stack != nullptr && stack->onCollapseRequested) {
-			stack->onCollapseRequested(id);
-		}
-	};
 	auto close = make_sptr<ActionButton>();
 	auto glyph = make_sptr<Text>();
 	glyph->setText("x");
@@ -142,12 +190,11 @@ void TabStack::addTab(ref<const PanelId> id_, const StringView title_, sptr<Widg
 		}
 	};
 	row->addChild(title);
-	row->addChild(collapse);
 	row->addChild(close);
 	header->addChild(row);
 
 	const auto index = std::min<size_t>(at_.value_or(static_cast<u32>(_tabs.size())), _tabs.size());
-	_tabs.insert(_tabs.begin() + static_cast<std::ptrdiff_t>(index), Tab { id_, ::hg::move(scope), header, close, collapse });
+	_tabs.insert(_tabs.begin() + static_cast<std::ptrdiff_t>(index), Tab { id_, ::hg::move(scope), header, close });
 	rebuildHeaders();
 
 	if (not _active.has_value()) {
@@ -228,8 +275,7 @@ sptr<Widget> TabStack::closeButtonOf(ref<const PanelId> id_) const {
 }
 
 sptr<Widget> TabStack::collapseButtonOf(ref<const PanelId> id_) const {
-	const auto it = std::ranges::find_if(_tabs, [&](const Tab& tab_) { return tab_.id == id_; });
-	return it != _tabs.end() ? it->collapse : nullptr;
+	return _active.has_value() && *_active == id_ ? _collapse : nullptr;
 }
 
 EventReply TabStack::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
@@ -239,7 +285,7 @@ EventReply TabStack::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 		return EventReply::consumed();
 	}
 
-	return VerticalLayout::invokeOnKeyDown(event_);
+	return Stack::invokeOnKeyDown(event_);
 }
 
 void TabStack::rebuildHeaders() {
