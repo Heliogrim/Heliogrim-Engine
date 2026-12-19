@@ -49,7 +49,25 @@ void DockArea::setTree(mref<DockTree> tree_) {
 	cancelDrag();
 	releaseAll();
 	_tree = ::hg::move(tree_);
+
+	// A panel gone from the new tree must not come back dirty when it is reopened.
+	std::erase_if(_dirty, [&](ref<const PanelId> panel_) { return not _tree.stackOf(panel_).has_value(); });
+
 	rebuild();
+}
+
+void DockArea::setDirty(ref<const PanelId> panel_, const bool dirty_) {
+	const auto it = std::ranges::find(_dirty, panel_);
+	if (dirty_ && it == _dirty.end()) {
+		_dirty.push_back(panel_);
+
+	} else if (not dirty_ && it != _dirty.end()) {
+		_dirty.erase(it);
+	}
+
+	for (const auto& entry : _stacks) {
+		entry.second->setDirty(panel_, dirty_);
+	}
 }
 
 ref<const DockTree> DockArea::tree() const {
@@ -76,6 +94,7 @@ void DockArea::open(mref<PanelId> panel_, const Opt<u64> stack_) {
 	_tree.insertIntoStack(target, ::hg::move(copy), SomeVal(at));
 	if (const auto stack = stackWidget(target); stack != nullptr) {
 		stack->addTab(panel, _title(panel), contentFor(panel), SomeVal(at));
+		stack->setDirty(panel, std::ranges::contains(_dirty, panel));
 
 	} else {
 		rebuild();
@@ -101,6 +120,7 @@ void DockArea::close(ref<const PanelId> panel_) {
 	const auto incremental = data != nullptr && data->panels.size() > 1uz;
 
 	const auto next = _tree.remove(panel);
+	std::erase(_dirty, panel);
 	if (incremental) {
 		if (const auto stack = stackWidget(*stackId)) {
 			stack->removeTab(panel);
@@ -423,10 +443,12 @@ sptr<Widget> DockArea::build(const u64 node_, ref<const wptr<DockArea>> self_) {
 
 	if (const auto* stackNode = std::get_if<DockStack>(node)) {
 		auto stack = make_sptr<TabStack>(_router);
+		stack->makeIcon = makeTabIcon;
 		for (const auto& panel : stackNode->panels) {
 			auto content = contentFor(panel);
 			if (_tree.collapsed(panel) == EdgeStrip::eNone) {
 				stack->addTab(panel, _title(panel), ::hg::move(content), None);
+				stack->setDirty(panel, std::ranges::contains(_dirty, panel));
 			}
 		}
 		if (stackNode->active < stackNode->panels.size() && _tree.collapsed(stackNode->panels[stackNode->active]) == EdgeStrip::eNone) {

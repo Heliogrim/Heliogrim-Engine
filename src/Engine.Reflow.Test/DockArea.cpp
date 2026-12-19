@@ -25,6 +25,20 @@ namespace ReflowModule {
 			return PanelId { "kind", String { key_ } };
 		}
 
+		[[nodiscard]] sptr<TabStack> findStack(ref<const sptr<Widget>> root_) {
+			auto found = sptr<TabStack> { nullptr };
+			const auto visit = [&](this auto&& self_, ref<const sptr<Widget>> widget_) -> void {
+				if (const auto tabs = std::dynamic_pointer_cast<TabStack>(widget_)) {
+					found = tabs;
+				}
+				for (const auto& child : *widget_->children()) {
+					self_(child);
+				}
+			};
+			visit(root_);
+			return found;
+		}
+
 		struct DockAreaFixture :
 			public RouterFixture {
 			sptr<DockArea> area;
@@ -95,6 +109,47 @@ namespace ReflowModule {
 		EXPECT_EQ(area->content(pid("B"))->root(), window);
 		EXPECT_EQ(made.size(), 3uz);
 		EXPECT_EQ(area->content(pid("X")), nullptr);
+	}
+
+	TEST_F(DockAreaFixture, DirtySurvivesRebuild) {
+		build(stack({ "A", "B" }));
+
+		area->setDirty(pid("B"), true);
+		ASSERT_NE(findStack(area), nullptr);
+		EXPECT_TRUE(findStack(area)->isDirty(pid("B")));
+
+		area->setTree(stack({ "A", "B" }));
+		tick(window);
+
+		ASSERT_NE(findStack(area), nullptr);
+		EXPECT_TRUE(findStack(area)->isDirty(pid("B")));
+		EXPECT_FALSE(findStack(area)->isDirty(pid("A")));
+	}
+
+	TEST_F(DockAreaFixture, CloseForgetsDirty) {
+		build(stack({ "A", "B" }));
+		area->setDirty(pid("B"), true);
+		area->close(pid("B"));
+		area->open(pid("B"), None);
+
+		ASSERT_NE(findStack(area), nullptr);
+		EXPECT_FALSE(findStack(area)->isDirty(pid("B")));
+
+		area->setTree(stack({ "A", "B" }));
+		tick(window);
+		EXPECT_FALSE(findStack(area)->isDirty(pid("B")));
+	}
+
+	TEST_F(DockAreaFixture, SetTreeForgetsDirtyOfDroppedPanels) {
+		build(stack({ "A", "B" }));
+		area->setDirty(pid("B"), true);
+
+		area->setTree(stack({ "A" }));
+		tick(window);
+		area->open(pid("B"), None);
+
+		ASSERT_NE(findStack(area), nullptr);
+		EXPECT_FALSE(findStack(area)->isDirty(pid("B")));
 	}
 
 	TEST_F(DockAreaFixture, CloseFocusesNextTab) {

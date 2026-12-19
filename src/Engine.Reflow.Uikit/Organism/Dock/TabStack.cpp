@@ -28,6 +28,64 @@ namespace {
 		bool dragging = false;
 		math::vec2 origin { 0.F };
 
+		sptr<Text> title;
+		sptr<Widget> icon;
+		sptr<ActionButton> slot;
+		sptr<Surface> dirtyDot;
+		sptr<Text> closeGlyph;
+		bool dirty = false;
+
+	public:
+		void setDirty(const bool dirty_) {
+			dirty = dirty_;
+			updateSlot();
+		}
+
+		void onStyleStatesChanged() override {
+			Button::onStyleStatesChanged();
+
+			if (title != nullptr) {
+				title->onStyleStatesChanged();
+			}
+
+			if (icon != nullptr) {
+				icon->onStyleStatesChanged();
+			}
+
+			updateSlot();
+		}
+
+		// The router reaches the pill through a weak hover path, so a tab removed mid-hover just stops receiving state changes.
+		/** Attaches the close glyph while hovered or selected, else the dirty dot, else nothing; the slot box never changes. */
+		void updateSlot() {
+			if (slot == nullptr) {
+				return;
+			}
+
+			const auto states = styleStates();
+			const auto next = (states & InteractiveStateFlagBits::eHover) || (states & InteractiveStateFlagBits::eSelected) ?
+				SlotContent::eClose :
+				(dirty ? SlotContent::eDirty : SlotContent::eNone);
+
+			if (_shown == next) {
+				return;
+			}
+
+			_shown = next;
+			auto surface = slot->children()->empty() ? nullptr : slot->children()->front();
+			slot->clearChildren();
+			if (surface != nullptr) {
+				slot->addChild(::hg::move(surface));
+			}
+
+			if (next == SlotContent::eClose) {
+				slot->addChild(closeGlyph);
+
+			} else if (next == SlotContent::eDirty) {
+				slot->addChild(dirtyDot);
+			}
+		}
+
 		EventReply invokeOnMouseButtonDown(ref<const MouseEvent> event_) override {
 			if (event_._button != ::hg::engine::input::mouse::left) {
 				return EventReply::unhandled();
@@ -70,11 +128,24 @@ namespace {
 
 			return wasDragging ? EventReply::unhandled() : EventReply::handled();
 		}
+
+	private:
+		enum class SlotContent : u8 {
+			eNone,
+			eDirty,
+			eClose
+		};
+
+		Opt<SlotContent> _shown;
 	};
 
-	// shortcut: fixed island metrics (left, top, right, bottom), the theme has no padding slot for them yet, move them to the island component style once it has.
+	// shortcut: fixed island metrics (left, top, right, bottom), layouts do not resolve component box rules; move into the island style once they do.
 	constexpr auto headerRowPadding = Padding { 12.F, 0.F, 10.F, 0.F };
 	constexpr auto pillGap = 4.F;
+
+	// shortcut: fixed pill metrics (left, top, right, bottom), layouts do not resolve component box rules; move into the tab style once they do.
+	constexpr auto pillPadding = Padding { 11.F, 5.F, 11.F, 5.F };
+	constexpr auto pillContentGap = 6.F;
 
 	// shortcut: the content is inset by hand because there is no rounded clip, drop the padding once the island clips its content.
 	constexpr auto contentPadding = Padding { 4.F, 0.F, 4.F, 4.F };
@@ -178,20 +249,43 @@ void TabStack::addTab(ref<const PanelId> id_, const StringView title_, sptr<Widg
 	};
 
 	auto row = make_sptr<HorizontalLayout>();
-	auto title = make_sptr<Text>();
-	title->setText(string { title_ });
+	row->set<attr::BoxLayout::padding>(pillPadding);
+	row->set<attr::FlexLayout::colGap>(pillContentGap);
+
+	if (makeIcon) {
+		header->icon = makeIcon(id_, *header);
+		if (header->icon != nullptr) {
+			row->addChild(header->icon);
+		}
+	}
+
+	header->title = make_sptr<Text>(ReflowClassList { UikitComponentNames::tabTitle }, nullptr);
+	header->title->stateHost = header;
+	header->title->setText(string { title_ });
+	// The pill sizes to its title; a shrinking title would wrap onto a second line and overflow the header.
+	header->title->getLayoutAttributes().update<attr::BoxLayout::widthShrink>(0.F);
+	row->addChild(header->title);
+
 	auto close = make_sptr<ActionButton>();
-	auto glyph = make_sptr<Text>();
-	glyph->setText("x");
-	close->addChild(glyph);
+	close->addChild(makeStateSurface(UikitComponentNames::tabSlot));
 	close->onClick = [self, id = id_] {
 		if (const auto stack = self.lock(); stack != nullptr && stack->onCloseRequested) {
 			stack->onCloseRequested(id);
 		}
 	};
-	row->addChild(title);
+
+	header->dirtyDot = make_sptr<Surface>();
+	header->dirtyDot->component = String { UikitComponentNames::tabDirty };
+	header->dirtyDot->getLayoutAttributes().update<attr::BoxLayout::placement>(ReflowPlacement::eMiddleCenter);
+
+	header->closeGlyph = make_sptr<Text>(ReflowClassList { UikitComponentNames::tabClose }, nullptr);
+	header->closeGlyph->setText("x");
+	header->closeGlyph->getLayoutAttributes().update<attr::BoxLayout::placement>(ReflowPlacement::eMiddleCenter);
+
+	header->slot = close;
 	row->addChild(close);
 	header->addChild(row);
+	header->updateSlot();
 
 	const auto index = std::min<size_t>(at_.value_or(static_cast<u32>(_tabs.size())), _tabs.size());
 	_tabs.insert(_tabs.begin() + static_cast<std::ptrdiff_t>(index), Tab { id_, ::hg::move(scope), header, close });
@@ -204,7 +298,7 @@ void TabStack::addTab(ref<const PanelId> id_, const StringView title_, sptr<Widg
 
 void TabStack::removeTab(ref<const PanelId> id_) {
 
-	const auto it = std::ranges::find_if(_tabs, [&](const Tab& tab_) { return tab_.id == id_; });
+	const auto it = std::ranges::find(_tabs, id_, &Tab::id);
 	if (it == _tabs.end()) {
 		return;
 	}
@@ -227,7 +321,7 @@ void TabStack::removeTab(ref<const PanelId> id_) {
 
 void TabStack::activate(ref<const PanelId> id_) {
 
-	const auto it = std::ranges::find_if(_tabs, [&](const Tab& tab_) { return tab_.id == id_; });
+	const auto it = std::ranges::find(_tabs, id_, &Tab::id);
 	if (it == _tabs.end()) {
 		return;
 	}
@@ -260,17 +354,29 @@ Opt<PanelId> TabStack::activeTab() const {
 }
 
 sptr<FocusScope> TabStack::scopeOf(ref<const PanelId> id_) const {
-	const auto it = std::ranges::find_if(_tabs, [&](const Tab& tab_) { return tab_.id == id_; });
+	const auto it = std::ranges::find(_tabs, id_, &Tab::id);
 	return it != _tabs.end() ? it->scope : nullptr;
 }
 
 sptr<Widget> TabStack::headerOf(ref<const PanelId> id_) const {
-	const auto it = std::ranges::find_if(_tabs, [&](const Tab& tab_) { return tab_.id == id_; });
+	const auto it = std::ranges::find(_tabs, id_, &Tab::id);
 	return it != _tabs.end() ? it->header : nullptr;
 }
 
+void TabStack::setDirty(ref<const PanelId> id_, const bool dirty_) {
+	const auto it = std::ranges::find(_tabs, id_, &Tab::id);
+	if (it != _tabs.end()) {
+		static_cast<TabHeader&>(*it->header).setDirty(dirty_);
+	}
+}
+
+bool TabStack::isDirty(ref<const PanelId> id_) const {
+	const auto it = std::ranges::find(_tabs, id_, &Tab::id);
+	return it != _tabs.end() && static_cast<const TabHeader&>(*it->header).dirty;
+}
+
 sptr<Widget> TabStack::closeButtonOf(ref<const PanelId> id_) const {
-	const auto it = std::ranges::find_if(_tabs, [&](const Tab& tab_) { return tab_.id == id_; });
+	const auto it = std::ranges::find(_tabs, id_, &Tab::id);
 	return it != _tabs.end() ? it->close : nullptr;
 }
 
@@ -301,7 +407,7 @@ void TabStack::shift(const bool backwards_) {
 		return;
 	}
 
-	const auto it = std::ranges::find_if(_tabs, [&](const Tab& tab_) { return tab_.id == *_active; });
+	const auto it = std::ranges::find(_tabs, *_active, &Tab::id);
 	const auto index = static_cast<size_t>(it - _tabs.begin());
 	const auto next = backwards_ ? (index + _tabs.size() - 1uz) % _tabs.size() : (index + 1uz) % _tabs.size();
 	activate(_tabs[next].id);

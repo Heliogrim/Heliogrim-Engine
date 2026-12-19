@@ -14,6 +14,10 @@ namespace hg::engine::reflow::uikit {
 
 		constexpr static auto tab = "tab"sv;
 		constexpr static auto tabStack = "tab-stack"sv;
+		constexpr static auto tabTitle = "tab-title"sv;
+		constexpr static auto tabSlot = "tab-slot"sv;
+		constexpr static auto tabDirty = "tab-dirty"sv;
+		constexpr static auto tabClose = "tab-close"sv;
 		constexpr static auto island = "island"sv;
 		constexpr static auto islandDivider = "island-divider"sv;
 		constexpr static auto islandAction = "island-action"sv;
