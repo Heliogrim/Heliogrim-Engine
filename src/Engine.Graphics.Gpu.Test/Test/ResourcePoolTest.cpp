@@ -142,6 +142,48 @@ TEST(ResourcePool, ReuseRequiresAlignment) {
 	pool.release(*second);
 }
 
+TEST(ResourcePool, ReleaseFromAnotherThreadWhileTicking) {
+	FakeSource source {};
+	ResourcePool pool { source, policy(1'000'000) };
+
+	constexpr auto count = 4096uz;
+	auto blocks = Vector<HeapBlockRef> {};
+	for (auto idx = 0uz; idx < count; ++idx) {
+		const auto block = pool.acquireBlock(256, 256, 1u);
+		ASSERT_TRUE(block.has_value());
+		blocks.push_back(*block);
+	}
+
+	// a retire queue drain hands blocks back while the frame path ticks the pool
+	std::atomic<bool> released { false };
+	std::thread releaser {
+		[&] {
+			for (const auto& block : blocks) {
+				pool.release(block);
+			}
+			released = true;
+		}
+	};
+	for (auto frame = 1uLL; not released.load(); ++frame) {
+		pool.tick(frame);
+	}
+	releaser.join();
+
+	// every block was taken back, so all of them serve again without a new allocation
+	auto again = Vector<HeapBlockRef> {};
+	for (auto idx = 0uz; idx < count; ++idx) {
+		const auto block = pool.acquireBlock(256, 256, 1u);
+		ASSERT_TRUE(block.has_value());
+		again.push_back(*block);
+	}
+	EXPECT_EQ(pool.blockCount(), count);
+	EXPECT_EQ(source.nextToken, count + 1uLL);
+
+	for (const auto& block : again) {
+		pool.release(block);
+	}
+}
+
 TEST_F(ResourcePoolGpu, HistoryReturnsPreviousFrame) {
 	DeviceBlockSource source { device() };
 	ResourcePool pool { source };

@@ -94,11 +94,20 @@ namespace hg::engine::render::graph {
 		/* the render tick drives a renderer's targets one after another; this catches a second caller in debug */
 		std::atomic_flag _busy {};
 
+		/* blocks handed back from any thread (a retire queue drain, a target release); folded in on the frame path */
+		concurrent::SpinMutex _returnLock;
+		Vector<std::pair<u64, bool>> _returned;
+		/* swapped with `_returned` on the frame path, so both keep their capacity and a release rarely allocates */
+		Vector<std::pair<u64, bool>> _folding;
+
 	public:
 		/** `None` when the device refuses the block even after eviction. */
 		[[nodiscard]] Opt<HeapBlockRef> acquireBlock(const u64 size_, const u64 alignment_, const u32 memoryTypeBits_);
 
-		/** Hands the block back; `switchedOff` marks that its branch did not run, so eviction takes it first. */
+		/**
+		 * Hands the block back from any thread; it counts as in use until the next `acquireBlock`, `tick` or `evict` takes it
+		 * in. `switchedOff` marks that its branch did not run, so eviction takes it first.
+		 */
 		void release(ref<const HeapBlockRef> block_, const bool switchedOff_ = false);
 
 		/** Releases blocks unused for `transientReleaseDelayFrames` frames. */
@@ -110,6 +119,9 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] std::size_t blockCount() const noexcept;
 
 	private:
+		/* frame path only */
+		void takeReturned();
+
 		void drop(std::size_t index_);
 	};
 }
