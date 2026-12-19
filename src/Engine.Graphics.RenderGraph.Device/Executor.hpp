@@ -63,8 +63,6 @@ namespace hg::engine::render::graph {
 		struct SlotState {
 			u64 last = 0uLL;
 			bool pending = false;
-			/* a prologue is in flight without a timeline value: `retire` must drain the queue before it resets the pool */
-			bool orphaned = false;
 
 			/* per-frame scratch, cleared per frame so the capacity stays; never holds pointers into bump memory */
 			Vector<bool> active, reachable;
