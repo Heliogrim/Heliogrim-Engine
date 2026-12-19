@@ -3,7 +3,7 @@
 /**/
 
 import Engine.Common;
-import Engine.Core;
+import Engine.Module;
 
 using namespace hg;
 using namespace hg::engine::core;
