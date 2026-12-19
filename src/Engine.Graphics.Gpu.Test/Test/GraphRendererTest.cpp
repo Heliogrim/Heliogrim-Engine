@@ -631,10 +631,7 @@ namespace hg::test::gpu {
 		auto frames = std::vector<FrameResult> {};
 		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
 
-		// a slot's first frame builds its state and retires every slot of the key, so warm slot 1 before holding slot 0
-		ASSERT_TRUE(once(renderer, FrameSync {}, frames.size(), 1uL).rendered);
-
-		const auto base = frames.size() + 1uz;
+		const auto base = frames.size();
 
 		auto hold = HostGate { device(), validation() };
 		const auto gated = FrameSync { .waits = { hold.semaphore }, .waitStages = {}, .signals = {} };
