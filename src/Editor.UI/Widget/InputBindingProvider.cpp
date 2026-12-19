@@ -141,14 +141,14 @@ engine::reflow::EventReply InputBindingProvider::invokeOnKeyDown(ref<const engin
 Opt<ref<const service::InputBindingList>> resolveInputBindings(ref<const String> key_) {
 	const auto subModule = engine::Engine::getEngine()->getModules().getSubModule(editor::EditorUIDepKey);
 	return subModule != nullptr ?
-		static_cast<const ptr<const editor::EditorUI>>(subModule.get())->getEditorServices().inputService->getInputBindings(key_) :
+		static_cast<const ptr<const editor::EditorUI>>(subModule)->getEditorServices().inputService->getInputBindings(key_) :
 		None;
 }
 
 wptr<uikit::NotificationCenter> resolveNotificationCenter() {
 	const auto subModule = engine::Engine::getEngine()->getModules().getSubModule(editor::EditorUIDepKey);
 	return subModule != nullptr ?
-		wptr<uikit::NotificationCenter> { static_cast<const ptr<const editor::EditorUI>>(subModule.get())->notificationCenter() } :
+		wptr<uikit::NotificationCenter> { static_cast<const ptr<const editor::EditorUI>>(subModule)->notificationCenter() } :
 		wptr<uikit::NotificationCenter> {};
 }
 

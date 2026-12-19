@@ -171,7 +171,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 void editor::ui::setupEditorTheme(ref<Theming> theming_) {
 
 	const auto fontGuid = static_cast<ptr<editor::EditorUI>>(
-		engine::Engine::getEngine()->getModules().getSubModule(editor::EditorUIDepKey).get()
+		engine::Engine::getEngine()->getModules().getSubModule(editor::EditorUIDepKey)
 	)->getDefaultFontGuid();
 
 	// TODO: Cleanup!?

@@ -337,7 +337,7 @@ sptr<Window> WindowManager::requestWindow(
 
 	auto platform = engine::Platform::get();
 	auto gfx = engine::Graphics::get();
-	auto& reflow = *static_cast<Reflow* const>(Engine::getEngine()->getModules().getSubModule(ReflowDepKey).get());
+	auto& reflow = *static_cast<const ptr<Reflow>>(Engine::getEngine()->getModules().getSubModule(ReflowDepKey));
 
 	auto window = await(platform->makeNativeWindow(title_, math::Extent2i32 { size_.x, size_.y }));
 	::hg::assertrt(window.has_value() && *window != nullptr);

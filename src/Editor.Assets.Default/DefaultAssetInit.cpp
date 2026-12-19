@@ -33,7 +33,7 @@ void editor::boot::initDefaultGraphicsMaterialAssets(ref<const engine::Engine> e
 	auto accelSubmodule = engine_.getModules().getSubModule(AccelDepKey);
 
 	auto& registry = *Assets::get()->getRegistry();
-	auto& accelGlobalStorage = *static_cast<ptr<engine::Accel>>(accelSubmodule.get())->getGlobalStorage();
+	auto& accelGlobalStorage = *static_cast<ptr<engine::Accel>>(accelSubmodule)->getGlobalStorage();
 
 	const auto materialDefaultBrdfPath = engine::assets::AssetPath { "materials/default-brdf"sv };
 	const auto materialDefaultSkyboxPath = engine::assets::AssetPath { "materials/default-skybox"sv };

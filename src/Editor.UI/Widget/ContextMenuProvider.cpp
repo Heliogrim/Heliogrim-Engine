@@ -69,7 +69,7 @@ EventReply ContextMenuProvider::invokeOnMouseButtonUp(ref<const MouseEvent> even
 	const auto window = std::static_pointer_cast<Window>(root());
 	::hg::assertd(window != nullptr);
 
-	const auto& service = *static_cast<const ptr<const EditorUI>>(subModule.get())->getEditorServices().contextService;
+	const auto& service = *static_cast<const ptr<const EditorUI>>(subModule)->getEditorServices().contextService;
 
 	_menu = WindowManager::get()->openPopup(
 		window,
