@@ -216,12 +216,10 @@ ptr<PersistentResource> PersistentStore::slot(
 		_entries,
 		[&](auto& item_) {
 			if (std::get<0>(item_.first) == std::get<0>(key) && std::get<1>(item_.first) == scope_) {
-				// a device-scoped resource is shared, so the caller frees it once every target's frames are done with it
-				if (scope_ == deviceScope || isIdentityScope(scope_)) {
-					_replaced.push_back(std::move(item_.second));
-				} else {
-					drop(*item_.second);
-				}
+				// frames in flight may read it, other slots of a target too; the caller frees it once they are done
+				// shortcut: a resize holds the old block until the retire runs, so the new one cannot reuse it;
+				// reuse it when no frame of the key is pending once pool pressure shows
+				_replaced.push_back(std::move(item_.second));
 				return true;
 			}
 			return false;

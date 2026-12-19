@@ -212,12 +212,11 @@ FrameResult GraphRenderer::frameUntimed(
 		target = entry.get();
 	}
 
-	// swap, remap and persistent replacement all need an idle slot
+	// this slot's pools are reset and a swap or remap replaces its state; replaced persistents are retired instead
 	_executor.retire(target->execSlot, vkTimeline());
 	// hysteresis in renderer frames: blocks unused for `transientReleaseDelayFrames` frames go back to the device (design 9.2)
 	_pool.tick(id);
 
-	auto changed = false;
 	const auto ready = _cache.find(key);
 	if (ready.get() == nullptr) {
 		request(key, features_, settings_);
@@ -243,7 +242,6 @@ FrameResult GraphRenderer::frameUntimed(
 			target->state = std::move(next);
 			target->active = Arci<const CompiledGraph> { ready };
 			target->extent = target_.extent;
-			changed = true;
 		}
 	}
 
@@ -258,25 +256,9 @@ FrameResult GraphRenderer::frameUntimed(
 		if (next->activate()) {
 			target->state = std::move(next);
 			target->extent = target_.extent;
-			changed = true;
 		} else {
 			IM_CORE_ERROR("Render graph remap failed; the frame is skipped.");
 			return FrameResult { .rendered = false, .key = GraphKey {}, .value = 0uLL, .extent = TargetExtent {} };
-		}
-	}
-
-	if (changed) {
-		// an acquire below may replace a per-target resource that this target's other frame slots still read
-		auto own = Vector<u32> {}; {
-			auto guard = concurrent::SpinLock { _lock };
-			for (const auto& entry : _targets) {
-				if (entry.first.first == target_.key) {
-					own.push_back(entry.second->execSlot);
-				}
-			}
-		}
-		for (const auto execSlot : own) {
-			_executor.retire(execSlot, vkTimeline());
 		}
 	}
 
@@ -427,6 +409,8 @@ FrameResult GraphRenderer::frameUntimed(
 
 	if (not replaced.empty()) {
 		// may still be read by every frame that began before now; freed once the timeline passes them
+		// shortcut: the discard releases into `_pool`, which recording frames use without a lock; safe while no extract
+		// overlaps a recording frame (RenderTickStage extracts first), upgrade = one pool lock (#488)
 		// outside `_lock`: a closed queue runs the item inline, which takes `_lock`
 		_device->graphicsQueue()->retire()->defer(
 			[this, items = std::move(replaced)]() mutable {

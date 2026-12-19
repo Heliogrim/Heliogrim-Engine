@@ -108,20 +108,20 @@ namespace hg::engine::render::graph {
 		DenseMap<std::tuple<String, u64, u64>, uptr<PersistentResource>, KeyHash> _entries;
 		u64 _writeTick = 0uLL;
 
-		/* replaced device-scoped resources, kept alive for the caller to `discard` */
+		/* replaced resources, kept alive for the caller to `discard` */
 		Vector<uptr<PersistentResource>> _replaced;
 
 	public:
 		/** Whether the resource follows the target's extent, and so must not be device-scoped. */
 		[[nodiscard]] static bool isTargetRelative(ref<const ResourceDesc> desc_) noexcept;
 
-		/** The device-scoped resources replaced since the last call; frames of any target may still read them. */
+		/** The resources replaced since the last call; frames still in flight may read them. */
 		[[nodiscard]] Vector<uptr<PersistentResource>> takeReplaced();
 
 		/** Frees resources from `takeReplaced` once no frame reads them. */
 		void discard(mref<Vector<uptr<PersistentResource>>> resources_);
 
-		/** The frames reading a replaced resource must be retired. `scope_` is `deviceScope` or an `identityScope` (extent-independent resources only, else this throws) or a `targetScope`; `frame_` stamps identity-scoped entries for `evictIdentities`; `nullptr` when the pool cannot back it or the description needs no bytes. */
+		/** A replaced resource moves to `takeReplaced`. `scope_` is `deviceScope` or an `identityScope` (extent-independent resources only, else this throws) or a `targetScope`; `frame_` stamps identity-scoped entries for `evictIdentities`; `nullptr` when the pool cannot back it or the description needs no bytes. */
 		[[nodiscard]] ptr<const PersistentResource> acquire(
 			const StringView name_,
 			const u64 scope_,
@@ -166,7 +166,7 @@ namespace hg::engine::render::graph {
 		/** Called by the executor after that transition was submitted. */
 		void markInitialised(ptr<const PersistentResource> resource_);
 
-		/** A ring of two per `RenderTarget`, flipped every frame; the frame slot of a replaced slot must be idle. */
+		/** A ring of two per `RenderTarget`, flipped every frame; a replaced slot moves to `takeReplaced`. */
 		[[nodiscard]] History history(
 			const StringView name_,
 			const u64 targetKey_,
