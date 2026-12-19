@@ -1,7 +1,6 @@
 #include "TreeView.hpp"
 
-#include <Engine.Reflow.Uikit/Themes.hpp>
-#include <Engine.Reflow.Uikit/Atom/Paint.hpp>
+#include <Engine.Reflow.Uikit/Desc/Surface.hpp>
 
 #include "TreeItem.hpp"
 
@@ -23,11 +22,6 @@ sptr<Widget> TreeViewBase::generateRow(cref<TreeViewItem> view_, cref<sptr<Widge
 	auto wrapper = make_sptr<TreeItem>();
 	::hg::assertrt(view_.depth >= 0LL);
 
-	const auto& theming = uikit::getRuntimeTheming();
-	wrapper->setBaseTheme(theming->getStatedTheme(2u, {}));
-	wrapper->setStateTheme(InteractiveStateFlagBits::eHover, theming->getStatedTheme(2u, { .hover = true }));
-	wrapper->setStateTheme(InteractiveStateFlagBits::eSelected, theming->getStatedTheme(2u, { .selected = true }));
-
 	// TODO: Warning: This will break the tree view
 	//wrapper->style()->minHeight = ReflowUnit { ReflowUnitType::eAbsolute, row_min_height };
 	//wrapper->style()->margin = Margin { static_cast<float>(view_.depth) * ident_per_level, 0.F, 0.F, 0.F };
@@ -40,7 +34,7 @@ sptr<Widget> TreeViewBase::generateRow(cref<TreeViewItem> view_, cref<sptr<Widge
 
 	/**/
 
-	auto background = make_sptr<uikit::Paint>(ReflowClassList { "[TreeViewItem] > background"sv }, nullptr);
+	auto background = uikit::makeStateSurface("tree-row"sv);
 
 	/**/
 

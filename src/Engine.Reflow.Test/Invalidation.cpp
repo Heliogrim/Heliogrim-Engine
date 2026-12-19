@@ -396,7 +396,7 @@ namespace ReflowModule {
 		Vector<theming::Theme> panelThemes(const float padding_, const engine::color tint_) {
 			theming::Theme theme {};
 			theme.addBoxLayout("panel"sv, panelBox(padding_));
-			theme.addPaintStyle("panel"sv, PaintStyleAttributes { tint_, math::fvec4 { 0.F } });
+			theme.addPaintStyle("panel"sv, PaintStyleAttributes { tint_, math::fvec4 { 0.F }, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
 
 			Vector<theming::Theme> themes {};
 			themes.emplace_back(::hg::move(theme));

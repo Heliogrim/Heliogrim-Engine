@@ -27,7 +27,7 @@ static void configureCtrls(cref<sptr<uikit::HorizontalLayout>> parent_) {
 
 	auto viewText = make_sptr<uikit::Text>();
 	viewText->setText("View");
-	auto viewButton = uikit::makeButton(uikit::TextButtonCreateOptions { .level = 2, .text = ::hg::move(viewText) });
+	auto viewButton = uikit::makeButton(uikit::TextButtonCreateOptions { .component = "ghost-button"sv, .text = ::hg::move(viewText) });
 	::hg::discard = viewButton->onClick(
 		[]([[maybe_unused]] const auto&) {
 			IM_CORE_INFO("View Button Clicked.");
@@ -41,7 +41,7 @@ static void configureCtrls(cref<sptr<uikit::HorizontalLayout>> parent_) {
 
 	auto selectText = make_sptr<uikit::Text>();
 	selectText->setText("Select");
-	auto selectButton = uikit::makeButton(uikit::TextButtonCreateOptions { .level = 2, .text = ::hg::move(selectText) });
+	auto selectButton = uikit::makeButton(uikit::TextButtonCreateOptions { .component = "ghost-button"sv, .text = ::hg::move(selectText) });
 	::hg::discard = selectButton->onClick(
 		[]([[maybe_unused]] const auto&) {
 			IM_CORE_INFO("Select Button Clicked.");
@@ -55,7 +55,7 @@ static void configureCtrls(cref<sptr<uikit::HorizontalLayout>> parent_) {
 
 	auto addText = make_sptr<uikit::Text>();
 	addText->setText("Add");
-	auto addButton = uikit::makeButton(uikit::TextButtonCreateOptions { .level = 2, .text = ::hg::move(addText) });
+	auto addButton = uikit::makeButton(uikit::TextButtonCreateOptions { .component = "ghost-button"sv, .text = ::hg::move(addText) });
 	::hg::discard = addButton->onClick(
 		[]([[maybe_unused]] const auto&) {
 			IM_CORE_INFO("Add Button Clicked.");
@@ -69,7 +69,7 @@ static void configureCtrls(cref<sptr<uikit::HorizontalLayout>> parent_) {
 
 	auto objectText = make_sptr<uikit::Text>();
 	objectText->setText("Object");
-	auto objectButton = uikit::makeButton(uikit::TextButtonCreateOptions { .level = 2, .text = ::hg::move(objectText) });
+	auto objectButton = uikit::makeButton(uikit::TextButtonCreateOptions { .component = "ghost-button"sv, .text = ::hg::move(objectText) });
 	::hg::discard = objectButton->onClick(
 		[]([[maybe_unused]] const auto&) {
 			IM_CORE_INFO("Object Button Clicked.");
@@ -134,20 +134,17 @@ static void configureViewport(cref<sptr<uikit::HorizontalLayout>> parent_) {
 
 		/**/
 
-		auto sceneName = make_sptr<uikit::Text>();
-		sceneName->getStyleAttributes().update<attr::TextStyle::color>(engine::color { 229.F, 190.F, 1.F, 255.F });
+		auto sceneName = make_sptr<uikit::Text>(ReflowClassList { "viewport-stat"sv }, nullptr);
 		sceneName->setText("Test Scene");
 
 		statsWrapper->addChild(sceneName);
 
-		auto sceneCalcTime = make_sptr<uikit::Text>();
-		sceneCalcTime->getStyleAttributes().update<attr::TextStyle::color>(engine::color { 229.F, 190.F, 1.F, 255.F });
+		auto sceneCalcTime = make_sptr<uikit::Text>(ReflowClassList { "viewport-stat"sv }, nullptr);
 		sceneCalcTime->setText("<$ftime> ms");
 
 		statsWrapper->addChild(sceneCalcTime);
 
-		auto sceneFrames = make_sptr<uikit::Text>();
-		sceneFrames->getStyleAttributes().update<attr::TextStyle::color>(engine::color { 229.F, 190.F, 1.F, 255.F });
+		auto sceneFrames = make_sptr<uikit::Text>(ReflowClassList { "viewport-stat"sv }, nullptr);
 		sceneFrames->setText("<$frames> FPS");
 
 		statsWrapper->addChild(sceneFrames);
@@ -174,7 +171,7 @@ sptr<EditorSceneViewportPanel> EditorSceneViewportPanel::make() {
 
 	/**/
 
-	auto ctrlCard = uikit::makeCard({ .level = 1, .children = ::hg::move(ctrls) });
+	auto ctrlCard = uikit::makeCard({ .children = ::hg::move(ctrls) });
 	ctrlCard->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 
 	/**/

@@ -134,11 +134,12 @@ DialogHandle hg::engine::reflow::uikit::showDialog(
 	row->set<attr::FlexLayout::colGap>(buttonGap);
 	column->addChild(row);
 
-	// shortcut: roles are kept on the spec only, every button looks alike until the theme has per-role button styles.
+	// Every role uses the secondary button look until C4 adds variants.
 	auto buttons = Vector<sptr<Widget>> {};
 	for (auto idx = 0uz; idx < spec_.buttons.size(); ++idx) {
 		auto button = make_sptr<ActionButton>();
 		button->setName("dialog-button-" + std::to_string(idx));
+		button->addChild(makeStateSurface("button"sv));
 		auto text = make_sptr<Text>();
 		text->setText(string { spec_.buttons[idx].label });
 		button->addChild(::hg::move(text));
