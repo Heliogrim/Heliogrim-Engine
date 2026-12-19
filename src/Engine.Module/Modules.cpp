@@ -1,4 +1,4 @@
-import Engine.Module;
+module Engine.Module;
 
 import Engine.Asserts;
 import Engine.Common;

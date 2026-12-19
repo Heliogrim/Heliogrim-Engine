@@ -13,8 +13,6 @@ import Engine.Reflect;
 namespace hg::engine::core {
 	enum class EngineState : u8;
 
-	class Modules;
-
 	class Session;
 	class SessionState;
 

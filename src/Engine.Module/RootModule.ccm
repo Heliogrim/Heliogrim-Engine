@@ -6,20 +6,18 @@ export module Engine.Module:RootModule;
 
 import std;
 
-export extern "C++" {
-	namespace hg::engine::core {
-		class RootModule;
+export namespace hg::engine::core {
+	class RootModule;
 
-		template <class Type_>
-		concept IsRootModule = std::derived_from<Type_, RootModule>;
+	template <class Type_>
+	concept IsRootModule = std::derived_from<Type_, RootModule>;
 
-		/**/
+	/**/
 
-		class macro_novtable RootModule {
-		public:
-			explicit constexpr RootModule() noexcept = default;
+	class macro_novtable RootModule {
+	public:
+		explicit constexpr RootModule() noexcept = default;
 
-			constexpr ~RootModule() = default;
-		};
-	}
+		constexpr ~RootModule() = default;
+	};
 }
