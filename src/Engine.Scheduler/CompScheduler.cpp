@@ -7,14 +7,20 @@ import Engine.Asserts;
 import Engine.Common;
 import Engine.Logging;
 
-namespace {
-	/* Reserved for dedicated non-worker threads; raise when the audio device thread lands. */
-	inline constexpr hg::u32 hot_thread_count = 0uL;
-}
-
 using namespace hg::engine::scheduler;
 using namespace hg::engine;
 using namespace hg;
+
+namespace {
+	/* Reserved for dedicated non-worker threads; raise when the audio device thread lands. */
+	inline constexpr hg::u32 hot_thread_count = 0uL;
+
+	hg::u64 currentContextId() noexcept;
+
+	void relaxContext();
+
+	const hg::concurrent::ExecutionContextHooks contextHooks { .id = &currentContextId, .relax = &relaxContext };
+}
 
 CompScheduler::CompScheduler() noexcept :
 	_workerCount(0),
@@ -37,6 +43,8 @@ u32 scheduler::autoWorkerCount(const u32 logical_, const u32 reserve_) noexcept 
 }
 
 void CompScheduler::setup(u32 workers_, u32 reserve_, ref<const LanePolicyConfig> lanes_) {
+	hg::concurrent::installExecutionContextHooks(contextHooks);
+
 	_schedule = make_uptr<Schedule>();
 	_pipeline = make_uptr<CompositePipeline>(_schedule.get());
 
@@ -225,5 +233,27 @@ void CompScheduler::wait() const {
 		#else
 		_workers[i].join();
 		#endif
+	}
+}
+
+/**/
+
+namespace {
+	hg::u64 currentContextId() noexcept {
+		// A migrating fiber keeps its identity; a plain thread or a worker's root fiber never migrates.
+		if (const auto* fiber = hg::engine::scheduler::fiber::self::current(); fiber != nullptr) {
+			return reinterpret_cast<hg::u64>(fiber);
+		}
+
+		return hg::concurrent::threadExecutionContextId();
+	}
+
+	void relaxContext() {
+		if (hg::engine::scheduler::fiber::self::current() != nullptr) {
+			hg::engine::scheduler::fiber::self::yield();
+			return;
+		}
+
+		hg::engine::scheduler::thread::self::yield();
 	}
 }
