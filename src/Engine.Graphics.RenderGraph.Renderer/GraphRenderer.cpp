@@ -409,8 +409,6 @@ FrameResult GraphRenderer::frameUntimed(
 
 	if (not replaced.empty()) {
 		// may still be read by every frame that began before now; freed once the timeline passes them
-		// shortcut: the discard releases into `_pool`, which recording frames use without a lock; safe while no extract
-		// overlaps a recording frame (RenderTickStage extracts first), upgrade = one pool lock (#488)
 		// outside `_lock`: a closed queue runs the item inline, which takes `_lock`
 		_device->graphicsQueue()->retire()->defer(
 			[this, items = std::move(replaced)]() mutable {
