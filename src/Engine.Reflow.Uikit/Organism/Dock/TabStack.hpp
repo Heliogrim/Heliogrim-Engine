@@ -2,6 +2,8 @@
 
 #include <Engine.Reflow.Uikit/Atom/Layout/HorizontalLayout.hpp>
 #include <Engine.Reflow.Uikit/Atom/Layout/VerticalLayout.hpp>
+#include <Engine.Reflow.Uikit/Molecule/Layout/Stack.hpp>
+#include <Engine.Reflow.Uikit/Exp/ActionButton.hpp>
 #include <Engine.Reflow.Uikit/Exp/Button.hpp>
 
 #include "DockTree.hpp"
@@ -14,10 +16,10 @@ import Engine.Reflow;
 
 namespace hg::engine::reflow::uikit {
 	/**
-	 * Tab header row above the content of the active tab; each tab's content sits in its own panel focus scope.
+	 * An island: a framed header band with the tab pills above the content of the active tab; each tab's content sits in its own panel focus scope.
 	 */
 	class TabStack :
-		public VerticalLayout {
+		public Stack {
 	public:
 		using this_type = TabStack;
 
@@ -36,7 +38,7 @@ namespace hg::engine::reflow::uikit {
 		std::function<void(ref<const PanelId>)> onCloseRequested;
 
 		/**
-		 * Fires when a collapse button is clicked; the stack never collapses the tab by itself.
+		 * Fires with the active tab when the collapse button is clicked; the stack never collapses the tab by itself.
 		 */
 		std::function<void(ref<const PanelId>)> onCollapseRequested;
 
@@ -53,12 +55,13 @@ namespace hg::engine::reflow::uikit {
 			sptr<FocusScope> scope;
 			sptr<Button> header;
 			sptr<Button> close;
-			sptr<Button> collapse;
 		};
 
 		ref<EventRouter> _router;
 		Vector<Tab> _tabs;
-		sptr<Stack> _bar;
+		sptr<VerticalLayout> _column;
+		sptr<Stack> _header;
+		sptr<ActionButton> _collapse;
 		sptr<HorizontalLayout> _headers;
 		sptr<Stack> _content;
 		Opt<PanelId> _active;
@@ -81,6 +84,9 @@ namespace hg::engine::reflow::uikit {
 
 		[[nodiscard]] sptr<Widget> closeButtonOf(ref<const PanelId> id_) const;
 
+		/**
+		 * The island's single collapse button for the active tab; null for any other tab.
+		 */
 		[[nodiscard]] sptr<Widget> collapseButtonOf(ref<const PanelId> id_) const;
 
 	public:
