@@ -7,7 +7,7 @@
 #include "Task/Task.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
-import Engine.Core;
+import Engine.Module;
 #endif
 
 namespace hg::engine::scheduler {

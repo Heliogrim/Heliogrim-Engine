@@ -5,7 +5,7 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Asserts;
 import Engine.Common;
-import Engine.Core;
+import Engine.Module;
 import Engine.Scheduler;
 #endif
 
