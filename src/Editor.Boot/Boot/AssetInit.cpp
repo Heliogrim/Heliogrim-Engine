@@ -789,7 +789,7 @@ bool auto_import(ref<const IndexBase> indexBase_, ref<Indexed> indexed_) {
 
 	const auto actions = nmpt<editor::ActionManager> {
 		static_cast<ptr<editor::ActionManager>>(
-			Engine::getEngine()->getModules().getSubModule(editor::ActionDepKey).get()
+			Engine::getEngine()->getModules().getSubModule(editor::ActionDepKey)
 		)
 	};
 

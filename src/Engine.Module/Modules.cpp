@@ -17,7 +17,7 @@ Modules::~Modules() {
 	}
 }
 
-bool Modules::validateDependency(cref<SubModuleDependency> dependency_) const noexcept {
+bool Modules::validateDependency(ref<const SubModuleDependency> dependency_) const noexcept {
 
 	if (not std::ranges::contains(_coreModules, dependency_.key, [](const auto& entry_) { return entry_.key; })) {
 		return true;
@@ -26,7 +26,7 @@ bool Modules::validateDependency(cref<SubModuleDependency> dependency_) const no
 	return dependency_.order != SubModuleOrder::ePredecessor;
 }
 
-void Modules::addRootModule(mref<type_id> baseTypeId_, nmpt<RootModule> rootModule_, retract_fn retract_) {
+void Modules::addRootModule(mref<type_id> baseTypeId_, ptr<RootModule> rootModule_, retract_fn retract_) {
 	::hg::assertrt(
 		std::ranges::find_if(
 			_rootModules,
@@ -38,7 +38,7 @@ void Modules::addRootModule(mref<type_id> baseTypeId_, nmpt<RootModule> rootModu
 	_rootModules.emplace_back(std::move(baseTypeId_), std::move(rootModule_), retract_);
 }
 
-nmpt<RootModule> Modules::getRootModule(mref<type_id> baseTypeId_) const noexcept {
+ptr<RootModule> Modules::getRootModule(mref<type_id> baseTypeId_) const noexcept {
 	const auto it = std::ranges::find_if(
 		_rootModules,
 		[baseTypeId_](const auto& entry_) {
@@ -48,7 +48,7 @@ nmpt<RootModule> Modules::getRootModule(mref<type_id> baseTypeId_) const noexcep
 	return (it != std::ranges::end(_rootModules)) ? it->module : nullptr;
 }
 
-void Modules::removeRootModule(mref<type_id> baseTypeId_, nmpt<RootModule> rootModule_) {
+void Modules::removeRootModule(mref<type_id> baseTypeId_, ptr<RootModule> rootModule_) {
 
 	// TODO: Validate internal dependency state, instead of force requiring non-coremodule/non-submodule state
 	::hg::assertrt(_coreModules.empty());
@@ -72,9 +72,9 @@ size_t Modules::getRootModuleCount() const noexcept {
 }
 
 void Modules::addCoreModule(
-	cref<DependencyKey> key_,
+	ref<const DependencyKey> key_,
 	mref<type_id> baseTypeId_,
-	nmpt<CoreModule> coreModule_,
+	ptr<CoreModule> coreModule_,
 	retract_fn retract_
 ) {
 	::hg::assertrt(
@@ -88,8 +88,8 @@ void Modules::addCoreModule(
 	_coreModules.emplace_back(key_, std::move(baseTypeId_), std::move(coreModule_), retract_);
 }
 
-nmpt<CoreModule> Modules::getCoreModule(
-	cref<decltype(std::declval<decltype(_coreModules)::value_type>().key)> key_
+ptr<CoreModule> Modules::getCoreModule(
+	ref<const decltype(std::declval<decltype(_coreModules)::value_type>().key)> key_
 ) const noexcept {
 	const auto it = std::ranges::find_if(
 		_coreModules,
@@ -100,7 +100,7 @@ nmpt<CoreModule> Modules::getCoreModule(
 	return (it != std::ranges::end(_coreModules)) ? it->module : nullptr;
 }
 
-nmpt<CoreModule> Modules::getCoreModule(
+ptr<CoreModule> Modules::getCoreModule(
 	mref<decltype(std::declval<decltype(_coreModules)::value_type>().baseTypeId)> baseTypeId_
 ) const noexcept {
 	const auto it = std::ranges::find_if(
@@ -112,7 +112,7 @@ nmpt<CoreModule> Modules::getCoreModule(
 	return (it != std::ranges::end(_coreModules)) ? it->module : nullptr;
 }
 
-void Modules::removeCoreModule(mref<type_id> baseTypeId_, nmpt<CoreModule> coreModule_) {
+void Modules::removeCoreModule(mref<type_id> baseTypeId_, ptr<CoreModule> coreModule_) {
 
 	// TODO: Validate internal dependency state, instead of force requiring non-submodule state
 	::hg::assertrt(_subModules.empty());
@@ -143,7 +143,7 @@ DependencyValidationResult Modules::addSubModule(mref<uptr<SubModule>> subModule
 	const auto where = std::ranges::find(
 		_subModules,
 		subModule_->moduleKey(),
-		[](cref<uptr<SubModule>> module_) {
+		[](ref<const uptr<SubModule>> module_) {
 			return module_->moduleKey();
 		}
 	);
@@ -180,7 +180,7 @@ DependencyValidationResult Modules::addSubModule(mref<uptr<SubModule>> subModule
 		const auto where = std::ranges::find(
 			_subModules,
 			dependency.key,
-			[](cref<uptr<SubModule>> module_) {
+			[](ref<const uptr<SubModule>> module_) {
 				return module_->moduleKey();
 			}
 		);
@@ -209,7 +209,7 @@ DependencyValidationResult Modules::addSubModule(mref<uptr<SubModule>> subModule
 		const auto where = std::ranges::find(
 			deps,
 			subModule_->moduleKey(),
-			[](cref<SubModuleDependency> entry_) {
+			[](ref<const SubModuleDependency> entry_) {
 				return entry_.key;
 			}
 		);
@@ -256,7 +256,7 @@ DependencyValidationResult Modules::addSubModule(mref<uptr<SubModule>> subModule
 	return DependencyValidationResult::eSuccess;
 }
 
-nmpt<SubModule> Modules::getSubModule(cref<DependencyKey> moduleKey_) const noexcept {
+ptr<SubModule> Modules::getSubModule(ref<const DependencyKey> moduleKey_) const noexcept {
 	const auto iter = std::ranges::find_if(
 		_subModules,
 		[moduleKey_](const uptr<SubModule>& module_) {
@@ -271,16 +271,16 @@ nmpt<SubModule> Modules::getSubModule(cref<DependencyKey> moduleKey_) const noex
 	return nullptr;
 }
 
-cref<Deque<uptr<SubModule>>> Modules::getSubModules() const noexcept {
+ref<const Deque<uptr<SubModule>>> Modules::getSubModules() const noexcept {
 	return _subModules;
 }
 
-bool Modules::removeSubModule(nmpt<SubModule> subModule_) {
+bool Modules::removeSubModule(ptr<SubModule> subModule_) {
 
 	const auto rem = std::ranges::remove(
 		_subModules,
-		subModule_.get(),
-		[](cref<uptr<SubModule>> module_) {
+		subModule_,
+		[](ref<const uptr<SubModule>> module_) {
 			return module_.get();
 		}
 	);

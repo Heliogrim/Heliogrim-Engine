@@ -301,7 +301,7 @@ void editor::applyDeferred(mref<Arci<Action>> action_, std::function<void(ref<co
 				return;
 			}
 
-			const auto result = static_cast<ptr<ActionManager>>(module.get())->apply(::hg::move(action));
+			const auto result = static_cast<ptr<ActionManager>>(module)->apply(::hg::move(action));
 			if (not result.has_value()) {
 				IM_CORE_ERRORF("Deferred action failed: {}", result.error().what());
 			}
