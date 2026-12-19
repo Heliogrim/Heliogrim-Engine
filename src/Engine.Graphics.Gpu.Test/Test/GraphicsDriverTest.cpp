@@ -23,7 +23,7 @@ namespace {
 			return true;
 		}
 
-		void release(u64) override {}
+		void release(engine::render::RenderTargetKey) override {}
 	};
 }
 

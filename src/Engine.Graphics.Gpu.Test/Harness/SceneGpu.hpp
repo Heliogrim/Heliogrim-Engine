@@ -392,7 +392,7 @@ namespace hg::test::gpu {
 					onFiber(
 						[this, shared, &renderer_, frame_, slot_] {
 							shared->result = renderer_.frame(
-								FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = slot_ }, features, shared->settings, frame_, SwitchState {}, shared->imports, shared->sync
+								FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = slot_ }, features, shared->settings, frame_, SwitchState {}, shared->imports, shared->sync
 							);
 							++shared->done;
 						}

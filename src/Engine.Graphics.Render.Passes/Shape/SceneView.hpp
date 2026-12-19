@@ -54,10 +54,10 @@ namespace hg::engine::render::graph {
 		/* what the draws of `_inputs` point at, kept until the next fill */
 		Vector<std::pair<graphics::VertexBufferView, graphics::IndexBufferView>> _buffers;
 		/* per target key: the import names of its last fill; the next fill erases those it no longer yields */
-		DenseMap<u64, Vector<String>> _imported;
+		DenseMap<RenderTargetKey, Vector<String>> _imported;
 		/* per target key, per sky image: the views the sky and IBL passes sample it through */
 		// shortcut: keyed on the VkImage, so Vulkan handle reuse once T10 frees sparse textures can hand a new image a stale view cache; a replaced sky image also keeps its views until release(targetKey), fine while no texture is freed; retire them through RetireQueue::defer once a replaced sky image is freed
-		DenseMap<u64, DenseMap<VkImage, uptr<ViewCache>>> _skyViews;
+		DenseMap<RenderTargetKey, DenseMap<VkImage, uptr<ViewCache>>> _skyViews;
 
 	public:
 		[[nodiscard]] nmpt<const SceneInputs> inputs() const noexcept;
@@ -69,10 +69,10 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] nmpt<const MaterialTextures> textures() const noexcept;
 
 		/** Rebuilds inputs and imports; changes `Settings::hash` when the sky's image shape changed (recompile, design 5.3). */
-		void fill(const u64 targetKey_, ref<const graphics::scene::SceneView> view_, ref<ImportMap> imports_, ref<Settings> settings_);
+		void fill(const RenderTargetKey targetKey_, ref<const graphics::scene::SceneView> view_, ref<ImportMap> imports_, ref<Settings> settings_);
 
 		/** As above from what a scene view yields, for tests without a scene view; the draws of `frame_` must outlive the next fill. */
-		void fill(const u64 targetKey_, mref<SceneViewFrame> frame_, ref<ImportMap> imports_, ref<Settings> settings_);
+		void fill(const RenderTargetKey targetKey_, mref<SceneViewFrame> frame_, ref<ImportMap> imports_, ref<Settings> settings_);
 
 		/** Hands the uploads taken for the frame in flight back to their pools, once; a no-op after `settleUploads`. */
 		void requeueUploads();
@@ -81,7 +81,7 @@ namespace hg::engine::render::graph {
 		void settleUploads();
 
 		/** Drops the import names of `targetKey_`; its frames must have retired. */
-		void release(const u64 targetKey_);
+		void release(const RenderTargetKey targetKey_);
 
 	public:
 		/** The image behind `textures()->fallbacks[index_]`, for readback. */

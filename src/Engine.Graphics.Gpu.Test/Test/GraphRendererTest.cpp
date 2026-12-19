@@ -521,7 +521,7 @@ namespace hg::test::gpu {
 				onFiber(
 					[&] {
 						result = renderer_.frame(
-							FrameTarget { .key = 1uLL, .extent = extentOf(size_), .slot = 0uL },
+							FrameTarget { .key = targetKey, .extent = extentOf(size_), .slot = 0uL },
 							features_ != nullptr ? *features_ : features,
 							settings_,
 							out_.size(),
@@ -553,7 +553,7 @@ namespace hg::test::gpu {
 			onFiber(
 				[&] {
 					result = renderer_.frame(
-						FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = slot_ },
+						FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = slot_ },
 						features,
 						Settings {},
 						frame_,
@@ -648,7 +648,7 @@ namespace hg::test::gpu {
 			[&] {
 				++started;
 				third = renderer.frame(
-					FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL },
+					FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL },
 					features,
 					Settings {},
 					base + 2uz,
@@ -688,7 +688,7 @@ namespace hg::test::gpu {
 		onFiber(
 			[&] {
 				second = renderer.frame(
-					FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 1uL },
+					FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 1uL },
 					features,
 					Settings {},
 					frames.size() + 1uz,
@@ -725,7 +725,7 @@ namespace hg::test::gpu {
 		onFiber(
 			[&] {
 				resized = renderer.frame(
-					FrameTarget { .key = 1uLL, .extent = extentOf(128uL), .slot = 1uL },
+					FrameTarget { .key = targetKey, .extent = extentOf(128uL), .slot = 1uL },
 					features,
 					Settings {},
 					frames.size() + 1uz,
@@ -830,8 +830,9 @@ namespace hg::test::gpu {
 
 	TEST_F(GraphRendererGpu, TwoTargetsAtDifferentExtentsKeepTheirPersistents) {
 		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+		const auto otherKey = engine::render::generate_render_target_key();
 
-		const auto render = [&](const u64 key_, const u32 size_, const u64 frame_) {
+		const auto render = [&](const engine::render::RenderTargetKey key_, const u32 size_, const u64 frame_) {
 			std::atomic<u32> done { 0uL };
 			FrameResult result {};
 			device()->graphicsQueue()->extract();
@@ -848,26 +849,28 @@ namespace hg::test::gpu {
 		// the first frames wait for the compile
 		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 		u64 frame = 0uLL;
-		while (not render(1uLL, 64uL, frame++).rendered && std::chrono::steady_clock::now() < deadline) {}
+		while (not render(targetKey, 64uL, frame++).rendered && std::chrono::steady_clock::now() < deadline) {}
 
-		ASSERT_TRUE(render(2uLL, 128uL, frame++).rendered);
+		ASSERT_TRUE(render(otherKey, 128uL, frame++).rendered);
 
 		const auto allocations = renderer.persistentAllocations();
 		EXPECT_GT(allocations, 0uLL);
 		for (auto round = 0uL; round < 4uL; ++round) {
-			EXPECT_TRUE(render(1uLL, 64uL, frame++).rendered);
-			EXPECT_TRUE(render(2uLL, 128uL, frame++).rendered);
+			EXPECT_TRUE(render(targetKey, 64uL, frame++).rendered);
+			EXPECT_TRUE(render(otherKey, 128uL, frame++).rendered);
 		}
 
 		EXPECT_EQ(renderer.persistentAllocations(), allocations);
 
-		onFiber([&] { renderer.release(1uLL); });
-		EXPECT_TRUE(render(2uLL, 128uL, frame++).rendered);
+		onFiber([&] { renderer.release(targetKey); });
+		EXPECT_TRUE(render(otherKey, 128uL, frame++).rendered);
 		EXPECT_EQ(renderer.persistentAllocations(), allocations);
 	}
 
 	TEST_F(GraphRendererGpu, SharedReplacementWaitsForAnotherTargetsFrame) {
 		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+		const auto otherKey = engine::render::generate_render_target_key();
+		const auto thirdKey = engine::render::generate_render_target_key();
 		const Settings first { .hash = 1uLL };
 		const Settings second { .hash = 2uLL };
 
@@ -884,7 +887,7 @@ namespace hg::test::gpu {
 
 		ASSERT_EQ(renderer.compiles(), 2uLL);
 
-		const auto render = [&](const u64 key_, const Settings settings_, const u64 frame_) {
+		const auto render = [&](const engine::render::RenderTargetKey key_, const Settings settings_, const u64 frame_) {
 			std::atomic<u32> done { 0uL };
 			FrameResult result {};
 			device()->graphicsQueue()->extract();
@@ -899,7 +902,7 @@ namespace hg::test::gpu {
 		};
 		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 		u64 frame = 0uLL;
-		const auto renderedOnce = [&](const u64 key_, const Settings settings_) {
+		const auto renderedOnce = [&](const engine::render::RenderTargetKey key_, const Settings settings_) {
 			while (std::chrono::steady_clock::now() < deadline) {
 				if (render(key_, settings_, frame++).rendered) {
 					return true;
@@ -908,7 +911,7 @@ namespace hg::test::gpu {
 
 			return false;
 		};
-		ASSERT_TRUE(renderedOnce(1uLL, first));
+		ASSERT_TRUE(renderedOnce(targetKey, first));
 		const auto beforeOthers = renderer.persistentLive();
 
 		// the gate holds every later submit on the queue, so the next frames stay in flight until it is signalled
@@ -917,36 +920,36 @@ namespace hg::test::gpu {
 		driver::vk::submit2(device()->graphicsQueue()->vkQueue(), {}, waits, {});
 
 		// target 2 renders the old `lut` and stays in flight; target 1 then swaps to the graph that replaces it
-		ASSERT_TRUE(render(2uLL, first, frame++).rendered);
+		ASSERT_TRUE(render(otherKey, first, frame++).rendered);
 		const auto inFlight = renderer.persistentLive();
 		EXPECT_EQ(inFlight, beforeOthers + 1uLL);
-		ASSERT_TRUE(render(1uLL, second, frame++).rendered);
+		ASSERT_TRUE(render(targetKey, second, frame++).rendered);
 		// the new `lut` is allocated; the old one lives on in the deferred queue
 		EXPECT_EQ(renderer.persistentLive(), inFlight + 1uLL);
 
 		// a later frame drains the queue only up to values the GPU reached, which the gate keeps from happening
-		ASSERT_TRUE(render(3uLL, second, frame++).rendered);
+		ASSERT_TRUE(render(thirdKey, second, frame++).rendered);
 		const auto held = renderer.persistentLive();
 		EXPECT_EQ(held, inFlight + 2uLL);
 
 		// release refuses while a frame of the target runs: its slot is still in flight, so the frame waits in `retire`
 		std::atomic<u32> running { 0uL };
 		device()->graphicsQueue()->extract();
-		onFiber([&] { (void)renderer.frame(FrameTarget { .key = 3uLL, .extent = extentOf(64uL), .slot = 0uL }, features, second, frame++, SwitchState {}, ImportMap {}); ++running; });
+		onFiber([&] { (void)renderer.frame(FrameTarget { .key = thirdKey, .extent = extentOf(64uL), .slot = 0uL }, features, second, frame++, SwitchState {}, ImportMap {}); ++running; });
 		// the frame parks in `retire` on the gated value, so once it counts as running it stays running
 		// shortcut: predicate spins on non-atomic state stay hand-rolled, `eventually` only counts atomics; generalise when a third caller appears
 		const auto runDeadline = std::chrono::steady_clock::now() + testDeadline;
-		while (renderer.running(3uLL) == 0uL && std::chrono::steady_clock::now() < runDeadline) {
+		while (renderer.running(thirdKey) == 0uL && std::chrono::steady_clock::now() < runDeadline) {
 			std::this_thread::yield();
 		}
 
-		if (renderer.running(3uLL) != 1uL) {
+		if (renderer.running(thirdKey) != 1uL) {
 			// open the gate first, or teardown waits on the held frames forever
 			device()->vkDevice().signalSemaphore(vk::SemaphoreSignalInfo { gate.semaphore(), 1uLL });
 			FAIL() << "the frame of target 3 never started";
 		}
 
-		EXPECT_THROW(renderer.release(3uLL), std::logic_error);
+		EXPECT_THROW(renderer.release(thirdKey), std::logic_error);
 
 		device()->vkDevice().signalSemaphore(vk::SemaphoreSignalInfo { gate.semaphore(), 1uLL });
 		ASSERT_TRUE(eventually(running, 1uL));
@@ -954,14 +957,14 @@ namespace hg::test::gpu {
 		// with the frames done, the old `lut` is freed by a later frame
 		const auto drainDeadline = std::chrono::steady_clock::now() + testDeadline;
 		while (renderer.persistentLive() >= held && std::chrono::steady_clock::now() < drainDeadline) {
-			(void)render(3uLL, second, frame++);
+			(void)render(thirdKey, second, frame++);
 		}
 
 		const auto drained = renderer.persistentLive();
 		EXPECT_EQ(drained, held - 1uLL);
 
 		// releasing a target frees its own persistents, not the shared ones
-		onFiber([&] { renderer.release(1uLL); });
+		onFiber([&] { renderer.release(targetKey); });
 		const auto releaseDeadline = std::chrono::steady_clock::now() + testDeadline;
 		while (renderer.persistentLive() >= drained && std::chrono::steady_clock::now() < releaseDeadline) {
 			std::this_thread::yield();
@@ -993,7 +996,7 @@ namespace hg::test::gpu {
 			std::atomic<u32> done { 0uL };
 			FrameResult result {};
 			device()->graphicsQueue()->extract();
-			onFiber([&] { result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, settings_, frame_, SwitchState {}, ImportMap {}); ++done; });
+			onFiber([&] { result = renderer.frame(FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, settings_, frame_, SwitchState {}, ImportMap {}); ++done; });
 			EXPECT_TRUE(eventually(done, 1uL));
 			return result;
 		};
@@ -1054,7 +1057,7 @@ namespace hg::test::gpu {
 				const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 				for (auto rendered = false; not rendered && std::chrono::steady_clock::now() < deadline;) {
 					std::atomic<u32> done { 0uL };
-					onFiber([&] { rendered = renderer_.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, settings, frame++, SwitchState {}, ImportMap {}).rendered; ++done; });
+					onFiber([&] { rendered = renderer_.frame(FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, settings, frame++, SwitchState {}, ImportMap {}).rendered; ++done; });
 					EXPECT_TRUE(eventually(done, 1uL));
 				}
 			}
@@ -1263,7 +1266,7 @@ namespace hg::test::gpu {
 						try {
 							ImportMap imports {};
 							imports.emplace("trig", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { a.buffer.buffer }, .size = size_ }, 1uLL });
-							std::ignore = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame, SwitchState {}, std::move(imports));
+							std::ignore = renderer.frame(FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame, SwitchState {}, std::move(imports));
 						} catch (const std::invalid_argument& error_) {
 							caught = std::string_view { error_.what() }.contains(expected_);
 						}
@@ -1298,7 +1301,7 @@ namespace hg::test::gpu {
 			imports.emplace("trig", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { a.buffer.buffer }, .size = 256uLL }, identity_ });
 			std::atomic<u32> done { 0uL };
 			FrameResult result {};
-			onFiber([&] { result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, 0uLL, SwitchState {}, imports); ++done; });
+			onFiber([&] { result = renderer.frame(FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, 0uLL, SwitchState {}, imports); ++done; });
 			EXPECT_TRUE(eventually(done, 1uL));
 			return result;
 		};
@@ -1319,7 +1322,7 @@ namespace hg::test::gpu {
 		std::atomic<u32> threw { 0uL };
 		onFiber([&] {
 			try {
-				(void)renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, 0uLL, SwitchState {}, ImportMap {});
+				(void)renderer.frame(FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, 0uLL, SwitchState {}, ImportMap {});
 			} catch (const std::invalid_argument&) {
 				++threw;
 			}
@@ -1350,7 +1353,7 @@ namespace hg::test::gpu {
 			onFiber(
 				[&] {
 					try {
-						result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, 0uLL, SwitchState {}, imports_, sync_);
+						result = renderer.frame(FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, 0uLL, SwitchState {}, imports_, sync_);
 					} catch (const std::invalid_argument&) {
 						threw = true;
 					}
@@ -1394,7 +1397,7 @@ namespace hg::test::gpu {
 			std::atomic<u32> done { 0uL };
 			FrameResult result {};
 			device()->graphicsQueue()->extract();
-			onFiber([&] { result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, number++, SwitchState {}, imports); ++done; });
+			onFiber([&] { result = renderer.frame(FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, number++, SwitchState {}, imports); ++done; });
 			EXPECT_TRUE(eventually(done, 1uL));
 			return result;
 		};
@@ -1433,7 +1436,7 @@ namespace hg::test::gpu {
 			state.select(name_, branch_);
 			std::atomic<u32> done { 0uL };
 			FrameResult result {};
-			onFiber([&] { result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame++, state, ImportMap {}); ++done; });
+			onFiber([&] { result = renderer.frame(FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame++, state, ImportMap {}); ++done; });
 			EXPECT_TRUE(eventually(done, 1uL));
 			return result;
 		};
@@ -1475,7 +1478,7 @@ namespace hg::test::gpu {
 			state.select(name_, branch_);
 			std::atomic<u32> done { 0uL };
 			FrameResult result {};
-			onFiber([&] { result = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame++, state, ImportMap {}); ++done; });
+			onFiber([&] { result = renderer.frame(FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame++, state, ImportMap {}); ++done; });
 			EXPECT_TRUE(eventually(done, 1uL));
 			return result;
 		};
@@ -1562,7 +1565,7 @@ namespace hg::test::gpu {
 			std::atomic<u32> done { 0uL };
 			onFiber(
 				[&] {
-					auto request = engine::render::FrameRequest { .targetKey = 7uLL, .extent = math::uivec2 { 64uL, 64uL }, .frame = 0uLL };
+					auto request = engine::render::FrameRequest { .targetKey = targetKey, .extent = math::uivec2 { 64uL, 64uL }, .frame = 0uLL };
 					rendered = driver->frame(request);
 					++done;
 				}
@@ -1571,14 +1574,14 @@ namespace hg::test::gpu {
 		}
 
 		EXPECT_TRUE(rendered);
-		driver->release(7uLL);
+		driver->release(targetKey);
 	}
 
 	TEST_F(GraphRendererGpu, ReleaseHookRunsOnceAfterRelease) {
 		std::atomic<u32> released { 0uL };
 		auto specs = defaultGraphRendererSpecs();
-		specs[1].release = [&released](const u64 targetKey_) {
-			EXPECT_EQ(targetKey_, 7uLL);
+		specs[1].release = [&released, key = targetKey](const engine::render::RenderTargetKey targetKey_) {
+			EXPECT_TRUE(targetKey_ == key);
 			++released;
 		};
 		auto drivers = makeGraphRenderers(device(), *_scheduler, std::move(specs), std::filesystem::path {});
@@ -1590,7 +1593,7 @@ namespace hg::test::gpu {
 			std::atomic<u32> done { 0uL };
 			onFiber(
 				[&] {
-					auto request = engine::render::FrameRequest { .targetKey = 7uLL, .extent = math::uivec2 { 64uL, 64uL }, .frame = 0uLL };
+					auto request = engine::render::FrameRequest { .targetKey = targetKey, .extent = math::uivec2 { 64uL, 64uL }, .frame = 0uLL };
 					rendered = driver->frame(request);
 					++done;
 				}
@@ -1601,7 +1604,7 @@ namespace hg::test::gpu {
 		ASSERT_TRUE(rendered);
 		EXPECT_EQ(released.load(), 0uL);
 
-		driver->release(7uLL);
+		driver->release(targetKey);
 		EXPECT_EQ(released.load(), 0uL);
 
 		driver.reset();
@@ -1615,8 +1618,8 @@ namespace hg::test::gpu {
 		std::thread::id frameThread {};
 		bool hookOnFrameThread = false;
 		auto specs = defaultGraphRendererSpecs();
-		specs[1].release = [&](const u64 targetKey_) {
-			EXPECT_EQ(targetKey_, 7uLL);
+		specs[1].release = [&, key = targetKey](const engine::render::RenderTargetKey targetKey_) {
+			EXPECT_TRUE(targetKey_ == key);
 			hookThread = std::this_thread::get_id();
 			hookOnFrameThread = hookThread == frameThread;
 			++released;
@@ -1629,7 +1632,7 @@ namespace hg::test::gpu {
 			onFiber(
 				[&] {
 					frameThread = std::this_thread::get_id();
-					auto request = engine::render::FrameRequest { .targetKey = 7uLL, .extent = math::uivec2 { 64uL, 64uL }, .frame = 0uLL };
+					auto request = engine::render::FrameRequest { .targetKey = targetKey, .extent = math::uivec2 { 64uL, 64uL }, .frame = 0uLL };
 					std::ignore = driver->frame(request);
 					++done;
 				}
@@ -1638,7 +1641,7 @@ namespace hg::test::gpu {
 		};
 
 		ASSERT_TRUE(runFrame());
-		std::thread releaser { [&] { driver->release(7uLL); } };
+		std::thread releaser { [&] { driver->release(targetKey); } };
 		const auto releaserId = releaser.get_id();
 		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 		while (released.load() == 0uL && std::chrono::steady_clock::now() < deadline) {
@@ -1668,7 +1671,7 @@ namespace hg::test::gpu {
 				return true;
 			}
 
-			void release(u64) override {}
+			void release(engine::render::RenderTargetKey) override {}
 		};
 
 		/** Keeps the request a frame received, so a test can check what the target handed over. */
@@ -1676,7 +1679,8 @@ namespace hg::test::gpu {
 			public engine::render::FrameDriver {
 		public:
 			std::atomic<u32> calls { 0uL };
-			engine::render::FrameRequest last {};
+			engine::render::FrameRequest last { .targetKey = engine::render::generate_render_target_key() };
+			Vector<engine::render::RenderTargetKey> released {};
 
 			bool frame(ref<engine::render::FrameRequest> request_) override {
 				++calls;
@@ -1684,7 +1688,9 @@ namespace hg::test::gpu {
 				return true;
 			}
 
-			void release(u64) override {}
+			void release(const engine::render::RenderTargetKey targetKey_) override {
+				released.push_back(targetKey_);
+			}
 		};
 
 		/** Two device images without a surface; acquire hands them out in turn and counts the presents. */
@@ -1813,6 +1819,45 @@ namespace hg::test::gpu {
 		EXPECT_EQ(raw->calls.load(), 1uL);
 	}
 
+	TEST_F(GraphRendererGpu, TargetAtReusedAddressGetsItsOwnKey) {
+		auto driver = make_smr<RecordingDriver>();
+		auto* const raw = driver.get();
+		auto target = Opt<engine::graphics::RenderTarget> {};
+
+		// empty on a timeout, so the caller stops before it frees a target the fiber may still drive
+		const auto keyOfDrive = [&] -> Opt<engine::render::RenderTargetKey> {
+			target->transitionToTarget(make_smr<FakeSwapchain>(device())).value();
+			auto done = std::atomic<u32> { 0uL };
+			onFiber(
+				[&] {
+					(void)target->drive(0uLL);
+					++done;
+				}
+			);
+			if (not eventually(done, 1uL)) {
+				return None;
+			}
+
+			return SomeVal<engine::render::RenderTargetKey>(raw->last.targetKey);
+		};
+
+		target.emplace(device(), smr<engine::render::FrameDriver> { smr<RecordingDriver> { driver } });
+		const auto* const address = std::addressof(*target);
+		const auto first = keyOfDrive();
+		ASSERT_TRUE(first.has_value());
+		target.reset();
+
+		// the same storage: a key taken from the address would meet the release still queued for the first target
+		target.emplace(device(), smr<engine::render::FrameDriver> { smr<RecordingDriver> { driver } });
+		ASSERT_EQ(std::addressof(*target), address);
+		const auto second = keyOfDrive();
+		ASSERT_TRUE(second.has_value());
+		target.reset();
+
+		EXPECT_NE(*first, *second);
+		EXPECT_EQ(raw->released, (Vector<engine::render::RenderTargetKey> { *first, *second }));
+	}
+
 	namespace {
 		/** Clears the imported `target` to (0, 1, 0, 1) over the fake swapchain's 8x8. */
 		class ClearTargetBody final :
@@ -1886,13 +1931,13 @@ namespace hg::test::gpu {
 			features,
 			Settings {},
 			InputsFn {},
-			[&releases](u64) {
+			[&releases](engine::render::RenderTargetKey) {
 				if (++releases == 1uL) {
 					throw std::runtime_error("release in flight");
 				}
 			},
-			std::function<void(u64)> {},
-			[&renderedHooks](u64) { ++renderedHooks; }
+			std::function<void(engine::render::RenderTargetKey)> {},
+			[&renderedHooks](engine::render::RenderTargetKey) { ++renderedHooks; }
 		);
 		auto* rawDriver = driver.get();
 		engine::graphics::RenderTarget target { device(), std::move(driver) };
@@ -1996,7 +2041,7 @@ namespace hg::test::gpu {
 		}
 
 		// an unrelated key; the throwing release neither fails this frame nor gets lost
-		rawDriver->release(0xF00DuLL);
+		rawDriver->release(targetKey);
 		EXPECT_TRUE(driveOnce());
 		EXPECT_EQ(releases, 1uL);
 		EXPECT_TRUE(driveOnce());
@@ -2014,7 +2059,7 @@ namespace hg::test::gpu {
 		auto renderer = GraphRenderer { Shape { "forward", { slot("lighting") } }, clearRegistry, GraphPolicy {}, device(), *_scheduler, source };
 		auto target = engine::graphics::RenderTarget {
 			device(),
-			make_smr<GraphFrameDriver>(device(), renderer, features, Settings {}, InputsFn {}, [](u64) {})
+			make_smr<GraphFrameDriver>(device(), renderer, features, Settings {}, InputsFn {}, [](engine::render::RenderTargetKey) {})
 		};
 
 		const auto range = vk::ImageSubresourceRange { vk::ImageAspectFlagBits::eColor, 0uL, 1uL, 0uL, 1uL };

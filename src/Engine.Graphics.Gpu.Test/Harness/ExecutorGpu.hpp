@@ -8,6 +8,7 @@
 import Engine.Accel.Pipeline;
 import Engine.Async;
 import Engine.Core;
+import Engine.Graphics.Render;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
 import Engine.Scheduler;
@@ -131,6 +132,9 @@ namespace hg::test::gpu {
 		};
 
 	protected:
+		/** The render target a test draws into; fresh per test, like the fixture. */
+		const engine::render::RenderTargetKey targetKey = engine::render::generate_render_target_key();
+
 		engine::core::Modules _modules;
 		uptr<engine::Scheduler> _scheduler;
 		std::atomic<u32> _spawned { 0uL };

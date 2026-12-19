@@ -42,6 +42,6 @@ GraphRendererSpec hg::engine::render::graph::makeEditorRendererSpec(
 			inputs->opaque.clear();
 			inputs->alpha.clear();
 		},
-		.release = [capture](const u64 targetKey_) { capture->release(targetKey_); }
+		.release = [capture](const RenderTargetKey targetKey_) { capture->release(targetKey_); }
 	};
 }

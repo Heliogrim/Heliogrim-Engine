@@ -310,7 +310,7 @@ TEST_F(EditorSceneBoot, FillTakesNoResourceGuard) {
 		[[maybe_unused]] const auto cubeWriter = cubeMaterial->acquire(resource::ResourceUsageFlag::eWrite);
 		[[maybe_unused]] const auto skyWriter = skyMaterial->acquire(resource::ResourceUsageFlag::eWrite);
 		[[maybe_unused]] const auto textureWriter = skyTexture->acquire(resource::ResourceUsageFlag::eWrite);
-		onFiber([&] { source.fill(1uLL, view, imports, settings); ++done; });
+		onFiber([&] { source.fill(targetKey, view, imports, settings); ++done; });
 		finished = eventually(done, 1uL);
 	}
 
@@ -373,7 +373,7 @@ TEST_F(EditorSceneBoot, SkyImportSerialFollowsPublishedVersion) {
 	std::atomic<u32> done { 0uL };
 	const auto fillOnce = [&] {
 		done = 0uL;
-		onFiber([&] { source.fill(1uLL, view, imports, settings); ++done; });
+		onFiber([&] { source.fill(targetKey, view, imports, settings); ++done; });
 		return eventually(done, 1uL);
 	};
 
@@ -658,7 +658,7 @@ TEST_F(EditorSceneBoot, MeshReloadKeepsFramesValid) {
 			const auto frames = [&](const u32 count_) {
 				for (auto i = 0uL; i < count_; ++i, ++frame) {
 					Settings settings {};
-					src->fill(1uLL, view, imports, settings);
+					src->fill(targetKey, view, imports, settings);
 					if (not pump(renderer, frame, imports, settings, noSync, static_cast<u32>(frame % 2uLL))) {
 						return false;
 					}
@@ -774,7 +774,7 @@ TEST_F(EditorSceneBoot, MaterialTextureSwapRetiresOldTexture) {
 					Settings settings {};
 					// tick order: the extract publishes before the fill; pump's own extract then has nothing staged left to publish
 					queue->extract();
-					src->fill(1uLL, view, imports, settings);
+					src->fill(targetKey, view, imports, settings);
 					if (not pump(renderer, frame, imports, settings, sync_, static_cast<u32>(frame % 2uLL))) {
 						return false;
 					}
@@ -1109,7 +1109,7 @@ TEST_F(EditorSceneBoot, ReplacedDataIsFreedAtTeardown) {
 			const auto frames = [&](const u32 count_) {
 				for (auto i = 0uL; i < count_; ++i, ++frame) {
 					Settings settings {};
-					src->fill(1uLL, view, imports, settings);
+					src->fill(targetKey, view, imports, settings);
 					if (not pump(renderer, frame, imports, settings, noSync, static_cast<u32>(frame % 2uLL))) {
 						return false;
 					}
@@ -1236,7 +1236,7 @@ TEST_F(EditorSceneBench, DISABLED_ExtractAndFillCost) {
 		onFiber(
 			[&] {
 				const auto f0 = Clock::now();
-				source.fill(frame, view, imports, settings);
+				source.fill(targetKey, view, imports, settings);
 				fillUs.push_back(us(f0, Clock::now()));
 				++done;
 			}

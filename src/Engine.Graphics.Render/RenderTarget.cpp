@@ -17,6 +17,7 @@ using namespace hg;
 RenderTarget::RenderTarget(mref<sptr<Device>> device_, mref<smr<render::FrameDriver>> driver_) :
 	_device(std::move(device_)),
 	_driver(std::move(driver_)),
+	_key(generate_render_target_key()),
 	_driving(),
 	_presentSignals(),
 	_swapchainSerial(0uLL),
@@ -34,7 +35,7 @@ RenderTarget::RenderTarget(mref<sptr<Device>> device_, mref<smr<render::FrameDri
 RenderTarget::~RenderTarget() {
 	if (_driver) {
 		try {
-			_driver->release(reinterpret_cast<u64>(this));
+			_driver->release(_key);
 		} catch (const std::exception& e) {
 			IM_CORE_ERRORF("Failed to release the frame driver of a render target: {}", e.what());
 		} catch (...) {
@@ -81,7 +82,7 @@ bool RenderTarget::drive(const u64 frame_) {
 		}
 
 		auto request = FrameRequest {
-			.targetKey = reinterpret_cast<u64>(this),
+			.targetKey = _key,
 			.extent = _swapchain->extent(),
 			.frame = frame_,
 			.targetImage = image->buffer().image(),

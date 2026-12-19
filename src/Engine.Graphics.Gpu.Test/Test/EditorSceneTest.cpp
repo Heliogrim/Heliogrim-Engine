@@ -151,7 +151,7 @@ TEST_F(EditorSceneBoot, RendersDefaultScene) {
 		{
 			GraphRenderer renderer { std::move(spec.shape), registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
 			const auto frameOnce = [&](const u64 frame_, ref<Settings> settings_) {
-				src->fill(1uLL, view, imports, settings_);
+				src->fill(targetKey, view, imports, settings_);
 				return pump(renderer, frame_, imports, settings_);
 			};
 
@@ -364,7 +364,7 @@ protected:
 		// the texture streams in; wait until the sky imports
 		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 		while (not rig->imports.contains("skyEnvironment") && std::chrono::steady_clock::now() < deadline) {
-			rig->source.fill(1uLL, rig->view, rig->imports, rig->settings);
+			rig->source.fill(targetKey, rig->view, rig->imports, rig->settings);
 			std::this_thread::yield();
 		}
 		ASSERT_TRUE(rig->imports.contains("skyEnvironment"));
@@ -380,7 +380,7 @@ protected:
 	}
 
 	void fillSky() {
-		rig->source.fill(1uLL, rig->view, rig->imports, rig->settings);
+		rig->source.fill(targetKey, rig->view, rig->imports, rig->settings);
 	}
 
 	/** Frees the original sparse texture's lazily built image view, then the scene. */
@@ -507,18 +507,18 @@ TEST_F(EditorSceneBoot, PoolIdentityChangesOnRealloc) {
 	ImportMap imports {};
 	Settings settings {};
 
-	source.fill(1uLL, view, imports, settings);
+	source.fill(targetKey, view, imports, settings);
 	const auto first = imports.at("sceneInstances").identity;
 	const auto lights = imports.at("sceneLights").identity;
 	EXPECT_EQ(first, pool->staticInstancePool.getPoolView()->generation());
 	EXPECT_NE(first, 0uLL);
 
-	source.fill(1uLL, view, imports, settings);
+	source.fill(targetKey, view, imports, settings);
 	EXPECT_EQ(imports.at("sceneInstances").identity, first);
 
 	// past the reserved 128 instances
 	std::ignore = pool->staticInstancePool.acquire(4096uL);
-	source.fill(1uLL, view, imports, settings);
+	source.fill(targetKey, view, imports, settings);
 	EXPECT_NE(imports.at("sceneInstances").identity, first);
 	EXPECT_GT(imports.at("sceneInstances").identity, first);
 	EXPECT_EQ(imports.at("sceneLights").identity, lights);
@@ -582,7 +582,7 @@ TEST_F(EditorSceneBoot, SceneViewSourceFillsSunShadow) {
 	ImportMap imports {};
 	Settings settings {};
 
-	source.fill(1uLL, view, imports, settings);
+	source.fill(targetKey, view, imports, settings);
 	const graphics::GlslDirectionalShadow none {};
 	EXPECT_EQ(std::memcmp(&source.inputs()->sunShadow, &none, sizeof(none)), 0);
 	EXPECT_EQ(source.inputs()->lightInfo.lightCount, 0uL);
@@ -598,7 +598,7 @@ TEST_F(EditorSceneBoot, SceneViewSourceFillsSunShadow) {
 	);
 	ASSERT_TRUE(eventually(done, 1uL));
 
-	source.fill(1uLL, view, imports, settings);
+	source.fill(targetKey, view, imports, settings);
 	const auto& inputs = *source.inputs();
 	const auto expected = graphics::computeDirectionalCascades(inputs.view, inputs.projection, inputs.lightDirection);
 	EXPECT_EQ(std::memcmp(&inputs.sunShadow, &expected, sizeof(expected)), 0);

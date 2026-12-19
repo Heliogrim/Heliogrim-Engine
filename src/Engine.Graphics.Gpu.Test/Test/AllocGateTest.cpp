@@ -203,7 +203,7 @@ TEST_F(AllocGate, UiFramesAllocateNothingWatched) {
 	imports.emplace("uiReadback", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { out.buffer.buffer }, .size = 4uLL * sceneSide * sceneSide }, contentSerial() });
 
 	GraphRenderer renderer { Shape { "editor", { slot("ui"), slot("present") } }, registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
-	constexpr auto key = 1uLL;
+	const auto key = targetKey;
 	constexpr auto side = static_cast<float>(sceneSide);
 	const math::Extent2f32 full { side, side, 0.F, 0.F };
 

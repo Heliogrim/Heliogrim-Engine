@@ -181,7 +181,7 @@ namespace hg::test::gpu {
 		FrameSync sync { .waits = {}, .waitStages = {}, .signals = {} };
 		{
 			ReflowCapture capture { device() };
-			capture.fill(0uLL, records, inputs, sync);
+			capture.fill(targetKey, records, inputs, sync);
 
 			ASSERT_EQ(sync.waits.size(), 1uz);
 			EXPECT_EQ(sync.waits[0], semaphore);
@@ -222,7 +222,7 @@ namespace hg::test::gpu {
 		UiInputs inputs {};
 		FrameSync sync { .waits = {}, .waitStages = {}, .signals = {} };
 		ReflowCapture capture { device() };
-		capture.fill(0uLL, records, inputs, sync);
+		capture.fill(targetKey, records, inputs, sync);
 
 		ASSERT_EQ(inputs.opaque.size(), 2uz);
 		EXPECT_EQ(inputs.opaque[0].scissor.extent.width, sceneSide);
@@ -247,7 +247,7 @@ namespace hg::test::gpu {
 		UiInputs inputs {};
 		FrameSync sync { .waits = {}, .waitStages = {}, .signals = {} };
 		ReflowCapture capture { device() };
-		capture.fill(0uLL, records, inputs, sync);
+		capture.fill(targetKey, records, inputs, sync);
 
 		ASSERT_EQ(inputs.opaque.size(), 1uz);
 		EXPECT_EQ(inputs.opaque[0].scissor.extent.width, sceneSide);
@@ -267,7 +267,7 @@ namespace hg::test::gpu {
 		UiInputs inputs {};
 		FrameSync sync { .waits = {}, .waitStages = {}, .signals = {} };
 		ReflowCapture capture { device() };
-		capture.fill(0uLL, records, inputs, sync);
+		capture.fill(targetKey, records, inputs, sync);
 
 		ASSERT_EQ(inputs.opaque.size(), 1uz);
 		EXPECT_GE(inputs.opaque[0].scissor.offset.x, 0);
@@ -302,7 +302,7 @@ namespace hg::test::gpu {
 		UiInputs inputs {};
 		FrameSync sync { .waits = {}, .waitStages = {}, .signals = {} };
 		ReflowCapture capture { device() };
-		capture.fill(0uLL, records, inputs, sync);
+		capture.fill(targetKey, records, inputs, sync);
 
 		// opaque images land in the alpha capture (legacy `drawImageAsync` picks the capture inverted)
 		auto runs = inputs.opaque;
@@ -325,7 +325,7 @@ namespace hg::test::gpu {
 		window->getLayoutState().layoutSize = { static_cast<float>(sceneSide), static_cast<float>(sceneSide) };
 
 		ReflowCapture capture { device() };
-		auto& retained = capture.recordsOf(7uLL);
+		auto& retained = capture.recordsOf(targetKey);
 		for (auto i = 0uz; i < 100uz; ++i) {
 			retained.drawRect({ 0.F, 0.F }, { 1.F, 1.F }, { 255u, 0u, 0u, 128u });
 		}
@@ -334,7 +334,7 @@ namespace hg::test::gpu {
 
 		UiInputs inputs {};
 		FrameSync sync {};
-		capture.fill(7uLL, *window, inputs, sync);
+		capture.fill(targetKey, *window, inputs, sync);
 
 		// the fill reset the target's buffer and kept its storage; a local buffer would leave the old frame in place
 		EXPECT_EQ(retained._alpha.vertices.size(), 0uz);
@@ -343,6 +343,7 @@ namespace hg::test::gpu {
 	}
 
 	TEST_F(UiGpu, ReleaseFreesTheRing) {
+		const auto otherKey = engine::render::generate_render_target_key();
 		reflow::ReflowCommandBuffer records {};
 		const math::Extent2f32 full { static_cast<float>(sceneSide), static_cast<float>(sceneSide), 0.F, 0.F };
 		records.pushRootScissor(full);
@@ -353,14 +354,14 @@ namespace hg::test::gpu {
 		UiInputs inputs {};
 		FrameSync sync {};
 		ReflowCapture capture { device() };
-		capture.fill(1uLL, records, inputs, sync);
-		capture.fill(2uLL, records, inputs, sync);
+		capture.fill(targetKey, records, inputs, sync);
+		capture.fill(otherKey, records, inputs, sync);
 		ASSERT_EQ(capture.rings(), 2uz);
 
-		capture.release(1uLL);
+		capture.release(targetKey);
 		EXPECT_EQ(capture.rings(), 1uz);
 		// a key without a ring is a no-op
-		capture.release(1uLL);
+		capture.release(targetKey);
 		EXPECT_EQ(capture.rings(), 1uz);
 	}
 

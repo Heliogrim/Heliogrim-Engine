@@ -294,7 +294,7 @@ namespace hg::test::gpu {
 				onFiber(
 					[&] {
 						result = renderer_.frame(
-							FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame_, SwitchState {}, imports_
+							FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame_, SwitchState {}, imports_
 						);
 						++done;
 					}
@@ -363,7 +363,7 @@ namespace hg::test::gpu {
 		onFiber(
 			[&] {
 				next = renderer.frame(
-					FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, 1uLL, SwitchState {}, imports
+					FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, 1uLL, SwitchState {}, imports
 				);
 				++done;
 			}
@@ -470,7 +470,8 @@ namespace hg::test::gpu {
 		GraphRenderer renderer { makeSceneShape(), local, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
 		const SkyCube skyA { device(), { 0.2F, 0.4F, 0.6F, 1.F } };
 		const SkyCube skyB { device(), { 0.6F, 0.4F, 0.2F, 1.F } };
-		const auto frameOf = [&](const u64 key_, const u64 identity_, const u64 frame_) {
+		const auto otherKey = engine::render::generate_render_target_key();
+		const auto frameOf = [&](const engine::render::RenderTargetKey key_, const u64 identity_, const u64 frame_) {
 			const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 			while (std::chrono::steady_clock::now() < deadline) {
 				std::atomic<u32> done { 0uL };
@@ -505,10 +506,10 @@ namespace hg::test::gpu {
 			return false;
 		};
 
-		ASSERT_TRUE(frameOf(1uLL, 11uLL, 0uLL));
-		ASSERT_TRUE(frameOf(2uLL, 22uLL, 1uLL));
-		ASSERT_TRUE(frameOf(1uLL, 11uLL, 2uLL));
-		ASSERT_TRUE(frameOf(2uLL, 22uLL, 3uLL));
+		ASSERT_TRUE(frameOf(targetKey, 11uLL, 0uLL));
+		ASSERT_TRUE(frameOf(otherKey, 22uLL, 1uLL));
+		ASSERT_TRUE(frameOf(targetKey, 11uLL, 2uLL));
+		ASSERT_TRUE(frameOf(otherKey, 22uLL, 3uLL));
 		device()->vkDevice().waitIdle();
 		EXPECT_EQ(lut.load(), 1uL);
 		EXPECT_EQ(prefilter.load(), 2uL);
@@ -548,7 +549,7 @@ namespace hg::test::gpu {
 						ImportMap imports;
 						imports.emplace("skyEnvironment", sky_);
 						result = renderer.frame(
-							FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame_, SwitchState {}, std::move(imports)
+							FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame_, SwitchState {}, std::move(imports)
 						);
 						++done;
 					}
@@ -613,7 +614,7 @@ namespace hg::test::gpu {
 					try {
 						ImportMap imports;
 						imports.emplace("skyEnvironment", ImportedResource { sky.resource, 1uLL });
-						std::ignore = renderer.frame(FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame, SwitchState {}, std::move(imports));
+						std::ignore = renderer.frame(FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame, SwitchState {}, std::move(imports));
 					} catch (const std::invalid_argument&) {
 						caught = true;
 					}

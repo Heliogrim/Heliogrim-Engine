@@ -43,6 +43,8 @@ namespace hg::engine::graphics {
 
 	private:
 		smr<render::FrameDriver> _driver;
+		/* the driver's target key; generated, never an address, so a later target never meets a release still queued for this one */
+		render::RenderTargetKey _key;
 		std::atomic_flag _driving;
 
 		/** One present wait per swapchain image, signalled by the driver's frame. */

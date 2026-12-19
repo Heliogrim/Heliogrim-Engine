@@ -171,7 +171,7 @@ namespace hg::test::gpu {
 				onFiber(
 					[&] {
 						std::ignore = renderer_.frame(
-							FrameTarget { .key = 1uLL, .extent = TargetExtent { .extent = math::uivec3 { 64, 64, 1 } }, .slot = 0uL }, features, Settings {}, frame,
+							FrameTarget { .key = targetKey, .extent = TargetExtent { .extent = math::uivec3 { 64, 64, 1 } }, .slot = 0uL }, features, Settings {}, frame,
 							SwitchState {}, ImportMap {}
 						);
 						++done;
