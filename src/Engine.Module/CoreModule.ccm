@@ -7,37 +7,38 @@ export module Engine.Module:CoreModule;
 import Engine.Common;
 import std;
 
-export extern "C++" {
+// Engine.Core is header-based (global module); the forward declaration must attach there too.
+extern "C++" {
 	namespace hg::engine {
 		class Engine;
 	}
+}
 
-	namespace hg::engine::core {
-		class CoreModule;
+export namespace hg::engine::core {
+	class CoreModule;
 
-		template <class Type_>
-		concept IsCoreModule = std::derived_from<Type_, CoreModule>;
+	template <class Type_>
+	concept IsCoreModule = std::derived_from<Type_, CoreModule>;
 
-		/**/
+	/**/
 
-		class macro_novtable CoreModule {
-		public:
-			explicit constexpr CoreModule(ref<Engine> engine_) :
-				_engine(std::addressof(engine_)) {}
+	class macro_novtable CoreModule {
+	public:
+		explicit constexpr CoreModule(ref<Engine> engine_) :
+			_engine(std::addressof(engine_)) {}
 
-			constexpr virtual ~CoreModule() = default;
+		constexpr virtual ~CoreModule() = default;
 
-		protected:
-			ptr<Engine> _engine;
+	protected:
+		ptr<Engine> _engine;
 
-		public:
-			virtual void setup() = 0;
+	public:
+		virtual void setup() = 0;
 
-			virtual void start() = 0;
+		virtual void start() = 0;
 
-			virtual void stop() = 0;
+		virtual void stop() = 0;
 
-			virtual void destroy() = 0;
-		};
-	}
+		virtual void destroy() = 0;
+	};
 }

@@ -5,8 +5,6 @@ export module Engine.Module:DependencyKey;
 import Engine.Common;
 import std;
 
-export extern "C++" {
-	namespace hg::engine::core {
-		using DependencyKey = string_view;
-	}
+export namespace hg::engine::core {
+	using DependencyKey = string_view;
 }
