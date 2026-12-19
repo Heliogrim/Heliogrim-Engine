@@ -63,18 +63,26 @@ void Image::render(const ptr<ReflowCommandBuffer> cmd_) {
 	);
 }
 
+void Image::onStyleStatesChanged() {
+	Widget::onStyleStatesChanged();
+
+	if (stateHost.expired()) {
+		return;
+	}
+
+	const AttributeBatch batch { *this };
+
+	if (getEffectiveProvisioner() != None) {
+		resolveImageStyle();
+	}
+}
+
 void Image::cascadeContextChange(bool invalidate_) {
 	const AttributeBatch batch { *this };
 
 	if (getEffectiveProvisioner() != None) {
 		// TODO: Image layout is not taken from the theme yet; resolve BoxLayoutAttributes here once it is.
-		theming::resolveStyle<ImageStyleAttributes, attr::ImageStyle::alpha, attr::ImageStyle::tint>(
-			getEffectiveProvisioner()->getContext(),
-			_staticClassList,
-			{},
-			theming::StyleRule<ImageStyleAttributes> {},
-			getStyleAttributes()
-		);
+		resolveImageStyle();
 	}
 
 	/**/
@@ -139,4 +147,23 @@ math::fvec2 Image::getGrowFactor() const noexcept {
 		getLayoutAttributes().valueOf<attr::BoxLayout::widthGrow>(),
 		getLayoutAttributes().valueOf<attr::BoxLayout::heightGrow>()
 	};
+}
+
+void Image::resolveImageStyle() {
+	// A hosted image resolves onto fresh defaults, so a state removed since the last resolve gives its slots back to the base.
+	ImageStyleAttributes next {};
+	const auto host = stateHost.lock();
+	auto& target = host ? next : getStyleAttributes();
+
+	theming::resolveStyle<ImageStyleAttributes, attr::ImageStyle::alpha, attr::ImageStyle::tint>(
+		getEffectiveProvisioner()->getContext(),
+		_staticClassList,
+		host ? host->styleStates() | styleStates() : StyleStates {},
+		theming::StyleRule<ImageStyleAttributes> {},
+		target
+	);
+
+	if (host) {
+		theming::StyleRule<ImageStyleAttributes>::full(next).applyTo(getStyleAttributes());
+	}
 }
