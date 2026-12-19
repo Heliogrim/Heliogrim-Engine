@@ -1,0 +1,142 @@
+{
+	"version": 6,
+	"cmakeMinimumRequired": {
+		"major": 4,
+		"minor": 3,
+		"patch": 1
+	},
+	"configurePresets": [
+		{
+			"name": "base",
+			"hidden": true,
+			"generator": "Ninja",
+			"binaryDir": "${sourceDir}/cmake-build-${presetName}"
+		},
+		{
+			"name": "windows",
+			"hidden": true,
+			"inherits": "base",
+			"condition": {
+				"type": "equals",
+				"lhs": "${hostSystemName}",
+				"rhs": "Windows"
+			},
+			"architecture": {
+				"value": "x64",
+				"strategy": "external"
+			},
+			"toolset": {
+				"value": "host=x64",
+				"strategy": "external"
+			}
+		},
+		{
+			"name": "msvc",
+			"hidden": true,
+			"inherits": "windows",
+			"cacheVariables": {
+				"CMAKE_C_COMPILER": "cl.exe",
+				"CMAKE_CXX_COMPILER": "cl.exe"
+			}
+		},
+		{
+			"name": "clang-cl",
+			"hidden": true,
+			"inherits": "windows",
+			"cacheVariables": {
+				"CMAKE_C_COMPILER": "clang-cl.exe",
+				"CMAKE_CXX_COMPILER": "clang-cl.exe",
+				"CMAKE_RC_COMPILER": "llvm-rc.exe",
+				"CMAKE_RC_FLAGS": "/C 1252"
+			}
+		},
+		{
+			"name": "debug",
+			"hidden": true,
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Debug"
+			}
+		},
+		{
+			"name": "relwithdebinfo",
+			"hidden": true,
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "RelWithDebInfo"
+			}
+		},
+		{
+			"name": "release",
+			"hidden": true,
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Release"
+			}
+		},
+		{
+			"name": "debug-visual-studio",
+			"displayName": "Debug (MSVC)",
+			"inherits": [ "msvc", "debug" ]
+		},
+		{
+			"name": "debug-visual-studio-clang",
+			"displayName": "Debug (clang-cl)",
+			"inherits": [ "clang-cl", "debug" ]
+		},
+		{
+			"name": "relwithdebinfo-visual-studio",
+			"displayName": "RelWithDebInfo (MSVC)",
+			"inherits": [ "msvc", "relwithdebinfo" ]
+		},
+		{
+			"name": "relwithdebinfo-visual-studio-clang",
+			"displayName": "RelWithDebInfo (clang-cl)",
+			"inherits": [ "clang-cl", "relwithdebinfo" ]
+		},
+		{
+			"name": "release-visual-studio",
+			"displayName": "Release (MSVC)",
+			"inherits": [ "msvc", "release" ]
+		},
+		{
+			"name": "release-visual-studio-clang",
+			"displayName": "Release (clang-cl)",
+			"inherits": [ "clang-cl", "release" ]
+		}
+	],
+	"buildPresets": [
+		{
+			"name": "build-base",
+			"hidden": true,
+			"jobs": 7
+		},
+		{
+			"name": "debug-visual-studio",
+			"configurePreset": "debug-visual-studio",
+			"inherits": "build-base"
+		},
+		{
+			"name": "debug-visual-studio-clang",
+			"configurePreset": "debug-visual-studio-clang",
+			"inherits": "build-base"
+		},
+		{
+			"name": "relwithdebinfo-visual-studio",
+			"configurePreset": "relwithdebinfo-visual-studio",
+			"inherits": "build-base"
+		},
+		{
+			"name": "relwithdebinfo-visual-studio-clang",
+			"configurePreset": "relwithdebinfo-visual-studio-clang",
+			"inherits": "build-base"
+		},
+		{
+			"name": "release-visual-studio",
+			"configurePreset": "release-visual-studio",
+			"inherits": "build-base"
+		},
+		{
+			"name": "release-visual-studio-clang",
+			"configurePreset": "release-visual-studio-clang",
+			"inherits": "build-base"
+		}
+	]
+}
