@@ -242,9 +242,7 @@ namespace hg::test::gpu {
 
 	TEST_F(TwoSlotScene, SecondFrameRecordsWhileFirstRuns) {
 		auto renderer = GraphRenderer { makeSceneShape(), registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
-		// a slot's first frame retires every slot of the key, so warm both before holding slot 0
 		ASSERT_TRUE(frameOf(renderer, 0uLL, 0uL));
-		ASSERT_TRUE(frameOf(renderer, 1uLL, 1uL));
 
 		device()->vkDevice().waitIdle();
 		for (const auto& out : outs) {
@@ -254,7 +252,7 @@ namespace hg::test::gpu {
 		auto hold = HostGate { device(), validation() };
 		const auto gated = FrameSync { .waits = { hold.semaphore }, .waitStages = {}, .signals = {} };
 		ASSERT_TRUE(frameOf(renderer, 2uLL, 0uL, gated));
-		// the other slot records and submits while the first frame is still held; the held frame has written nothing yet
+		// the other slot records its first frame and submits while the first frame is still held; the held frame has written nothing yet
 		ASSERT_TRUE(frameOf(renderer, 3uLL, 1uL));
 		EXPECT_EQ(outs[0]->words()[0uz], 0uL);
 
@@ -343,9 +341,8 @@ namespace hg::test::gpu {
 			// the dark reference: the pool's only light is all zero
 			pool_.write(0uL, graphics::GlslLight {});
 			ASSERT_TRUE(recordLit(renderer_, pool_, scene_, 0uLL, 0uL));
-			ASSERT_TRUE(recordLit(renderer_, pool_, scene_, 1uLL, 1uL));
 			device()->vkDevice().waitIdle();
-			out_.dark = centreOf(*outs[1]);
+			out_.dark = centreOf(*outs[0]);
 			std::ranges::fill(outs[0]->words(), 0uL);
 			std::ranges::fill(outs[1]->words(), 0uL);
 			out_.blank = centreOf(*outs[0]);
@@ -589,7 +586,6 @@ namespace hg::test::gpu {
 		auto renderer = GraphRenderer { makeSceneShape(), registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
 		inputs.sunShadow = a;
 		ASSERT_TRUE(frameOf(renderer, 0uLL, 0uL));
-		ASSERT_TRUE(frameOf(renderer, 1uLL, 1uL));
 
 		device()->vkDevice().waitIdle();
 		for (const auto& out : shadowOuts) {
@@ -632,12 +628,11 @@ namespace hg::test::gpu {
 			return pump(renderer, frame_, imports[slot_], Settings {}, sync_, slot_);
 		};
 
-		// one light: the lit reference, slot 1 holds it after the warm frames
+		// one light: the lit reference
 		scene.inputs.lightInfo.lightCount = 1uL;
 		ASSERT_TRUE(record(0uLL, 0uL));
-		ASSERT_TRUE(record(1uLL, 1uL));
 		device()->vkDevice().waitIdle();
-		const auto lit = centreOf(*outs[1]);
+		const auto lit = centreOf(*outs[0]);
 		std::ranges::fill(outs[0]->words(), 0uL);
 
 		auto hold = HostGate { device(), validation() };
