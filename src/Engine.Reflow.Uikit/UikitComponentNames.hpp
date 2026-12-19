@@ -14,7 +14,8 @@ namespace hg::engine::reflow::uikit {
 
 		constexpr static auto tab = "tab"sv;
 		constexpr static auto tabStack = "tab-stack"sv;
-		constexpr static auto edgeStrip = "edge-strip"sv;
+		constexpr static auto splitHandle = "split-handle"sv;
+constexpr static auto edgeStrip = "edge-strip"sv;
 		constexpr static auto treeRow = "tree-row"sv;
 
 		constexpr static auto field = "field"sv;

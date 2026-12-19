@@ -19,6 +19,7 @@ namespace hg::engine::reflow::uikit {
 	public:
 		using this_type = Split;
 
+		/** Fallback gap when the theme gives the handle no box. */
 		inline constexpr static float splitHandleSize = 4.F;
 		inline constexpr static float minPanelExtent = 64.F;
 
@@ -92,6 +93,11 @@ namespace hg::engine::reflow::uikit {
 		void endDrag();
 
 		[[nodiscard]] float mainLength() const noexcept;
+
+		/**
+		 * The gap between panels: the theme's handle box, or splitHandleSize without one.
+		 */
+		[[nodiscard]] float handleExtent() const noexcept;
 
 		[[nodiscard]] Vector<float> extents(const float total_, std::span<const float> fractions_) const;
 	};
