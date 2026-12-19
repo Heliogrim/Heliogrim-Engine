@@ -1,11 +1,13 @@
-#pragma once
+module;
 
 #include <Engine.Common/__macro.hpp>
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
-import Engine.Common;
-#endif
+export module Engine.Module:CoreModule;
 
+import Engine.Common;
+import std;
+
+export extern "C++" {
 namespace hg::engine {
 	class Engine;
 }
@@ -37,4 +39,5 @@ namespace hg::engine::core {
 
 		virtual void destroy() = 0;
 	};
+}
 }

@@ -1,11 +1,12 @@
-#pragma once
+module;
 
 #include <Engine.Common/__macro.hpp>
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
-import std;
-#endif
+export module Engine.Module:RootModule;
 
+import std;
+
+export extern "C++" {
 namespace hg::engine::core {
 	class RootModule;
 
@@ -20,4 +21,5 @@ namespace hg::engine::core {
 
 		constexpr ~RootModule() = default;
 	};
+}
 }

@@ -1,19 +1,21 @@
-#pragma once
+module;
 
 #include <Engine.Common/Sal.hpp>
 
-#include "CoreModule.hpp"
-#include "DependencyKey.hpp"
-#include "DependencyValidationResult.hpp"
-#include "ModuleSlotAccess.hpp"
-#include "RootModule.hpp"
-#include "SubModule.hpp"
+export module Engine.Module:Modules;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import std;
 import Engine.Reflect;
-#endif
+import :CoreModule;
+import :DependencyKey;
+import :DependencyValidationResult;
+import :ModuleSlotAccess;
+import :RootModule;
+import :SubModule;
+import :SubModuleDependency;
 
+export extern "C++" {
 namespace hg::engine::core {
 	class Modules {
 	public:
@@ -171,4 +173,5 @@ namespace hg::engine::core {
 	void Modules::removeCoreModule(ref<ModuleType_> module_) {
 		removeCoreModule(::hg::refl::TypeId<ModuleType_>(), std::addressof(module_));
 	}
+}
 }

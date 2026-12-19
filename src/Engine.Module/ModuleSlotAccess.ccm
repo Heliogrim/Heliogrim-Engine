@@ -1,10 +1,13 @@
-#pragma once
+module;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
+#include <Engine.Common/Sal.hpp>
+
+export module Engine.Module:ModuleSlotAccess;
+
 import Engine.Common;
 import std;
-#endif
 
+export extern "C++" {
 namespace hg::engine::core {
 	class Modules;
 
@@ -69,4 +72,5 @@ namespace hg::engine {
 		const auto slot = core::ModuleSlotAccess::load<Type_>();
 		return (slot != nullptr) ? Some(*slot) : None;
 	}
+}
 }

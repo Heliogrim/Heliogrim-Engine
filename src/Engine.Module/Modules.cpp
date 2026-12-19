@@ -1,5 +1,8 @@
+import Engine.Module;
+
 import Engine.Asserts;
-import Engine.Core;
+import Engine.Common;
+import Engine.Reflect;
 import std;
 
 using namespace hg::engine::core;
