@@ -1438,9 +1438,10 @@ TEST_F(ExecutorGpu, PersistentViewFollowsReplacement) {
 	const auto view = second.write->resource.views->get(whole(ResourceHandle { 0 }));
 	EXPECT_TRUE(view);
 	EXPECT_NE(view, oldView);
-	// a target-scoped entry is dropped at replacement, its cache with it
-	EXPECT_GT(ViewCache::destroyedCount(), destroyedBefore);
+	// a replaced entry, target-scoped too, lives until its discard: frames still in flight may read it
+	EXPECT_EQ(ViewCache::destroyedCount(), destroyedBefore);
 	store.discard(store.takeReplaced());
+	EXPECT_GT(ViewCache::destroyedCount(), destroyedBefore);
 	EXPECT_TRUE(second.write->resource.views->get(whole(ResourceHandle { 0 })) == view);
 	device()->graphicsQueue()->vkQueue().waitIdle();
 	EXPECT_TRUE(validation().messages().empty());

@@ -676,6 +676,82 @@ namespace hg::test::gpu {
 		EXPECT_TRUE(validation().messages().empty());
 	}
 
+	TEST_F(GraphRendererGpu, FirstFrameOfSlotDoesNotWaitForOtherSlots) {
+		auto renderer = GraphRenderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+		auto frames = std::vector<FrameResult> {};
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
+
+		auto hold = HostGate { device(), validation() };
+		const auto gated = FrameSync { .waits = { hold.semaphore }, .waitStages = {}, .signals = {} };
+		ASSERT_TRUE(once(renderer, gated, frames.size(), 0uL).rendered);
+
+		// slot 1 builds its frame state while slot 0's frame is held; the store entries it acquires already exist, so nothing ties it to that frame
+		auto done = std::atomic<u32> { 0uL };
+		auto second = FrameResult {};
+		onFiber(
+			[&] {
+				second = renderer.frame(
+					FrameTarget { .key = 1uLL, .extent = extentOf(64uL), .slot = 1uL },
+					features,
+					Settings {},
+					frames.size() + 1uz,
+					SwitchState {},
+					ImportMap {},
+					FrameSync {}
+				);
+				++done;
+			}
+		);
+		const auto returned = eventually(done, 1uL);
+		// released before asserting, so a frame parked on the held one finishes inside the test
+		hold.release();
+		ASSERT_TRUE(eventually(done, 1uL));
+
+		EXPECT_TRUE(returned) << "slot 1's first frame waited for slot 0's held frame";
+		EXPECT_TRUE(second.rendered);
+		device()->graphicsQueue()->vkQueue().waitIdle();
+		EXPECT_TRUE(validation().messages().empty());
+	}
+
+	TEST_F(GraphRendererGpu, ResizeOnOtherSlotKeepsPersistentsOfHeldFrame) {
+		auto renderer = GraphRenderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+		auto frames = std::vector<FrameResult> {};
+		ASSERT_TRUE(pump(renderer, 64uL, Settings {}, frames, [](const auto& r_) { return r_.rendered; }));
+
+		auto hold = HostGate { device(), validation() };
+		const auto gated = FrameSync { .waits = { hold.semaphore }, .waitStages = {}, .signals = {} };
+		ASSERT_TRUE(once(renderer, gated, frames.size(), 0uL).rendered);
+
+		// slot 1 renders at another extent: it replaces the target-relative persistents that the held frame on slot 0 reads
+		auto done = std::atomic<u32> { 0uL };
+		auto resized = FrameResult {};
+		onFiber(
+			[&] {
+				resized = renderer.frame(
+					FrameTarget { .key = 1uLL, .extent = extentOf(128uL), .slot = 1uL },
+					features,
+					Settings {},
+					frames.size() + 1uz,
+					SwitchState {},
+					ImportMap {},
+					FrameSync {}
+				);
+				++done;
+			}
+		);
+		const auto returned = eventually(done, 1uL);
+		hold.release();
+		ASSERT_TRUE(eventually(done, 1uL));
+
+		EXPECT_TRUE(returned) << "the resize on slot 1 waited for slot 0's held frame";
+		EXPECT_TRUE(resized.rendered);
+		device()->graphicsQueue()->vkQueue().waitIdle();
+		device()->graphicsQueue()->extract();
+		// a replaced persistent freed while the held frame still read it shows as a destroy-in-use error
+		const auto& messages = validation().messages();
+		EXPECT_TRUE(messages.empty()) << (messages.empty() ? String {} : messages.front());
+	}
+
 	TEST_F(GraphRendererGpu, UnrenderedFrameStillConsumesSync) {
 		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
 		holdCompile = true;
