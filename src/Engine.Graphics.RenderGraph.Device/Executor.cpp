@@ -576,11 +576,6 @@ u64 Executor::execute(
 	auto value = 0uLL; {
 		/* the queue's own lock: sibling executors and the legacy queue submits share it, and values must reach it in order */
 		concurrent::SpinLock submit { _device->graphicsQueue()->submitMutex() };
-		value = timeline_.signal();
-		auto& signals = slot->signals;
-		sync_.signalInfos(signals, vk::SemaphoreSubmitInfo { timeline_.semaphore(), value, vk::PipelineStageFlagBits2::eAllCommands });
-		auto& waits = slot->waits;
-		sync_.waitInfos(waits);
 		const auto queue = _device->graphicsQueue()->vkQueue();
 
 		/* checked under the submit lock: a sibling target sharing the backing either went first or comes after */
@@ -596,17 +591,27 @@ u64 Executor::execute(
 		}
 
 		if (not prologue.empty()) {
-			driver::vk::submit2(queue, prologue, {}, {});
-			/* until the frame submit lands, the prologue has no timeline value */
-			slot->orphaned = true;
+			/* its own value below the frame's, so `retire` waits on it even when the frame submit throws */
+			const auto prologueValue = timeline_.signal();
+			const std::array prologueSignal {
+				vk::SemaphoreSubmitInfo { timeline_.semaphore(), prologueValue, vk::PipelineStageFlagBits2::eAllCommands }
+			};
+			driver::vk::submit2(queue, prologue, {}, prologueSignal);
+			slot->last = prologueValue;
+			slot->pending = true;
 			for (const auto resource : transitioned) {
 				_store->markInitialised(resource);
 			}
 		}
 
+		value = timeline_.signal();
+		auto& signals = slot->signals;
+		sync_.signalInfos(signals, vk::SemaphoreSubmitInfo { timeline_.semaphore(), value, vk::PipelineStageFlagBits2::eAllCommands });
+		auto& waits = slot->waits;
+		sync_.waitInfos(waits);
+
 		/* a throwing submit leaves `value` unsignalled: it never escapes this function, so nothing waits on it, and the next submit's higher value passes it. No host signal: earlier submits are still pending (VUID-vkSignalSemaphore-pSignalInfo-03259) */
 		driver::vk::submit2(queue, infos, waits, signals);
-		slot->orphaned = false;
 	}
 
 	slot->last = value;
@@ -630,14 +635,6 @@ void Executor::retire(const u32 slot_, ref<driver::vk::VkTimeline> timeline_) {
 		}
 
 		slot = entry.get();
-	}
-
-	if (slot->orphaned) {
-		const auto queue = _device->graphicsQueue();
-		// shortcut: vkQueueWaitIdle needs the queue's host sync, so it blocks under its spin lock; only after a throwing frame submit. Upgrade: give the prologue its own timeline value
-		concurrent::SpinLock submit { queue->submitMutex() };
-		queue->vkQueue().waitIdle();
-		slot->orphaned = false;
 	}
 
 	_pools.reset(slot_, timeline_, slot->last);
