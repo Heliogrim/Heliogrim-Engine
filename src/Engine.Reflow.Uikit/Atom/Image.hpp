@@ -26,6 +26,12 @@ namespace hg::engine::reflow::uikit {
 		~Image() override;
 
 	public:
+		/**
+		 * When set, the image style resolves with this widget's states merged in. The host calls onStyleStatesChanged itself.
+		 */
+		wptr<const Widget> stateHost {};
+
+	public:
 		[[nodiscard]] string getTag() const noexcept override;
 
 	private:
@@ -43,6 +49,8 @@ namespace hg::engine::reflow::uikit {
 		void render(const ptr<ReflowCommandBuffer> cmd_) override;
 
 	public:
+		void onStyleStatesChanged() override;
+
 		void cascadeContextChange(bool invalidate_) override;
 
 		PrefetchSizing prefetchSizing(ReflowAxis axis_, ref<const ReflowState> state_) const override;
@@ -52,5 +60,8 @@ namespace hg::engine::reflow::uikit {
 		math::fvec2 getShrinkFactor() const noexcept override;
 
 		math::fvec2 getGrowFactor() const noexcept override;
+
+	private:
+		void resolveImageStyle();
 	};
 }

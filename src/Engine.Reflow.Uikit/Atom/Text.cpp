@@ -355,6 +355,20 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 	cmd_->popScissor();
 }
 
+void Text::onStyleStatesChanged() {
+	Widget::onStyleStatesChanged();
+
+	if (stateHost.expired()) {
+		return;
+	}
+
+	const AttributeBatch batch { *this };
+
+	if (getEffectiveProvisioner() != None) {
+		resolveTextStyle();
+	}
+}
+
 void Text::cascadeContextChange(bool invalidate_) {
 	const AttributeBatch batch { *this };
 
@@ -373,16 +387,7 @@ void Text::cascadeContextChange(bool invalidate_) {
 			attr::BoxLayout::padding,
 			attr::BoxLayout::placement
 		>(context, _staticClassList, {}, theming::StyleRule<BoxLayoutAttributes> {}, getLayoutAttributes());
-		theming::resolveStyle<
-			TextStyleAttributes,
-			attr::TextStyle::font,
-			attr::TextStyle::fontSize,
-			attr::TextStyle::lineHeight,
-			attr::TextStyle::textAlign,
-			attr::TextStyle::textEllipse,
-			attr::TextStyle::textWrap,
-			attr::TextStyle::color
-		>(context, _staticClassList, {}, theming::StyleRule<TextStyleAttributes> {}, getStyleAttributes());
+		resolveTextStyle();
 	}
 
 	/**/
@@ -473,6 +478,34 @@ math::fvec2 Text::getShrinkFactor() const noexcept {
 		getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(),
 		getLayoutAttributes().valueOf<attr::BoxLayout::heightShrink>()
 	};
+}
+
+void Text::resolveTextStyle() {
+	// A hosted text resolves onto fresh defaults, so a state removed since the last resolve gives its slots back to the base.
+	TextStyleAttributes next {};
+	const auto host = stateHost.lock();
+	auto& target = host ? next : getStyleAttributes();
+
+	theming::resolveStyle<
+		TextStyleAttributes,
+		attr::TextStyle::font,
+		attr::TextStyle::fontSize,
+		attr::TextStyle::lineHeight,
+		attr::TextStyle::textAlign,
+		attr::TextStyle::textEllipse,
+		attr::TextStyle::textWrap,
+		attr::TextStyle::color
+	>(
+		getEffectiveProvisioner()->getContext(),
+		_staticClassList,
+		host ? host->styleStates() | styleStates() : StyleStates {},
+		theming::StyleRule<TextStyleAttributes> {},
+		target
+	);
+
+	if (host) {
+		theming::StyleRule<TextStyleAttributes>::full(next).applyTo(getStyleAttributes());
+	}
 }
 
 /**/

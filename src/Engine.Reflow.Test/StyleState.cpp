@@ -81,4 +81,127 @@ namespace ReflowModule {
 		probe.setStyleState(InteractiveStateFlagBits::eDisable, false);
 		EXPECT_EQ(probe.calls, 2u);
 	}
+
+	namespace {
+		[[nodiscard]] engine::color followBase() {
+			return engine::color { 0.1F, 0.2F, 0.3F, 1.F };
+		}
+
+		[[nodiscard]] engine::color followSelected() {
+			return engine::color { 0.7F, 0.6F, 0.5F, 1.F };
+		}
+
+		[[nodiscard]] sptr<uikit::ThemeProvider> mountFollower(ref<const sptr<Widget>> child_) {
+			auto style = theming::ComponentStyle {};
+			style.text.with<attr::TextStyle::color>(followBase());
+			style.image.with<attr::ImageStyle::tint>(followBase());
+
+			auto selected = theming::StateLayer { .mask = StyleStates { InteractiveStateFlagBits::eSelected } };
+			selected.text.with<attr::TextStyle::color>(followSelected());
+			selected.image.with<attr::ImageStyle::tint>(followSelected());
+			style.states.emplace_back(::hg::move(selected));
+
+			auto theme = theming::Theme {};
+			theme.addComponentStyle("t"sv, ::hg::move(style));
+			auto themes = Vector<theming::Theme> {};
+			themes.emplace_back(::hg::move(theme));
+
+			auto provider = make_sptr<uikit::ThemeProvider>();
+			provider->setChild(child_);
+			provider->setProviderThemes(::hg::move(themes));
+			provider->cascadeContextChange(false);
+			return provider;
+		}
+	}
+
+	TEST(StyleState, TextFollowsHostSelected) {
+		const auto button = make_sptr<uikit::Button>();
+		const auto text = make_sptr<uikit::Text>();
+		text->getStaticClassList().add("t"sv);
+		text->stateHost = button;
+		const auto provider = mountFollower(text);
+
+		ASSERT_EQ(text->get<attr::TextStyle::color>(), followBase());
+
+		button->setStyleState(InteractiveStateFlagBits::eSelected, true);
+		text->onStyleStatesChanged();
+		EXPECT_EQ(text->get<attr::TextStyle::color>(), followSelected());
+
+		button->setStyleState(InteractiveStateFlagBits::eSelected, false);
+		text->onStyleStatesChanged();
+		EXPECT_EQ(text->get<attr::TextStyle::color>(), followBase());
+	}
+
+	TEST(StyleState, ImageFollowsHostSelected) {
+		const auto button = make_sptr<uikit::Button>();
+		const auto image = make_sptr<uikit::Image>();
+		image->getStaticClassList().add("t"sv);
+		image->stateHost = button;
+		const auto provider = mountFollower(image);
+
+		ASSERT_EQ(image->get<attr::ImageStyle::tint>(), followBase());
+
+		button->setStyleState(InteractiveStateFlagBits::eSelected, true);
+		image->onStyleStatesChanged();
+		EXPECT_EQ(image->get<attr::ImageStyle::tint>(), followSelected());
+
+		button->setStyleState(InteractiveStateFlagBits::eSelected, false);
+		image->onStyleStatesChanged();
+		EXPECT_EQ(image->get<attr::ImageStyle::tint>(), followBase());
+	}
+
+	TEST(StyleState, TextWithoutHostIgnoresParentStates) {
+		const auto button = make_sptr<uikit::Button>();
+		const auto text = make_sptr<uikit::Text>();
+		text->getStaticClassList().add("t"sv);
+		button->addChild(text);
+		const auto provider = mountFollower(button);
+
+		button->setStyleState(InteractiveStateFlagBits::eSelected, true);
+		text->onStyleStatesChanged();
+		EXPECT_EQ(text->get<attr::TextStyle::color>(), followBase());
+	}
+
+	TEST(StyleState, HostedTextResetsLayerOnlySlot) {
+		auto selected = theming::StateLayer { .mask = StyleStates { InteractiveStateFlagBits::eSelected } };
+		selected.text.with<attr::TextStyle::color>(followSelected());
+		selected.image.with<attr::ImageStyle::tint>(followSelected());
+		auto style = theming::ComponentStyle {};
+		style.states.emplace_back(::hg::move(selected));
+		auto theme = theming::Theme {};
+		theme.addComponentStyle("t"sv, ::hg::move(style));
+		auto themes = Vector<theming::Theme> {};
+		themes.emplace_back(::hg::move(theme));
+
+		const auto button = make_sptr<uikit::Button>();
+		const auto text = make_sptr<uikit::Text>();
+		text->getStaticClassList().add("t"sv);
+		text->stateHost = button;
+		const auto image = make_sptr<uikit::Image>();
+		image->getStaticClassList().add("t"sv);
+		image->stateHost = button;
+		const auto box = make_sptr<uikit::HorizontalLayout>();
+		box->addChild(text);
+		box->addChild(image);
+
+		const auto provider = make_sptr<uikit::ThemeProvider>();
+		provider->setChild(box);
+		provider->setProviderThemes(::hg::move(themes));
+		provider->cascadeContextChange(false);
+
+		const auto textDefault = text->get<attr::TextStyle::color>();
+		const auto imageDefault = image->get<attr::ImageStyle::tint>();
+
+		button->setStyleState(InteractiveStateFlagBits::eSelected, true);
+		text->onStyleStatesChanged();
+		image->onStyleStatesChanged();
+		ASSERT_EQ(text->get<attr::TextStyle::color>(), followSelected());
+		ASSERT_EQ(image->get<attr::ImageStyle::tint>(), followSelected());
+
+		button->setStyleState(InteractiveStateFlagBits::eSelected, false);
+		text->onStyleStatesChanged();
+		image->onStyleStatesChanged();
+		EXPECT_EQ(text->get<attr::TextStyle::color>(), textDefault);
+		EXPECT_EQ(image->get<attr::ImageStyle::tint>(), imageDefault);
+	}
 }
