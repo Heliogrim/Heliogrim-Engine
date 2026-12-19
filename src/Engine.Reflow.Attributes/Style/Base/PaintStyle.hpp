@@ -10,10 +10,14 @@ import Engine.Graphics;
 namespace hg::engine::reflow {
 	namespace attr {
 		struct PaintStyle {
-			constexpr static inline auto tint = "tint"sv;
-			constexpr static inline auto borderRadius = "borderRadius"sv;
+			inline constexpr static auto tint = "tint"sv;
+			inline constexpr static auto borderRadius = "borderRadius"sv;
 			inline constexpr static auto borderColor = "borderColor"sv;
 			inline constexpr static auto borderWidth = "borderWidth"sv;
+			inline constexpr static auto ringColor = "ringColor"sv;
+			inline constexpr static auto ringWidth = "ringWidth"sv;
+			inline constexpr static auto barColor = "barColor"sv;
+			inline constexpr static auto barWidth = "barWidth"sv;
 		};
 	}
 
@@ -21,8 +25,12 @@ namespace hg::engine::reflow {
 		StyleAttributes<
 			NamedAttribute<attr::PaintStyle::tint, StyleAttribute<color>>,
 			NamedAttribute<attr::PaintStyle::borderRadius, StyleAttribute<math::fvec4>>,
-				NamedAttribute<attr::PaintStyle::borderColor, StyleAttribute<color>>,
-				NamedAttribute<attr::PaintStyle::borderWidth, StyleAttribute<f32>>
+			NamedAttribute<attr::PaintStyle::borderColor, StyleAttribute<color>>,
+			NamedAttribute<attr::PaintStyle::borderWidth, StyleAttribute<f32>>,
+			NamedAttribute<attr::PaintStyle::ringColor, StyleAttribute<color>>,
+			NamedAttribute<attr::PaintStyle::ringWidth, StyleAttribute<f32>>,
+			NamedAttribute<attr::PaintStyle::barColor, StyleAttribute<color>>,
+			NamedAttribute<attr::PaintStyle::barWidth, StyleAttribute<f32>>
 		> {
 		using StyleAttributes::StyleAttributes;
 	};

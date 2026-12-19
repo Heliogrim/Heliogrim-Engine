@@ -16,7 +16,13 @@ using namespace hg;
 namespace {
 	[[nodiscard]] ComponentStyle surface(ref<const engine::color> tint_, const f32 radius_, const Opt<engine::color> border_ = None);
 
-	[[nodiscard]] StateLayer layer(const StyleStates mask_, const Opt<engine::color> tint_, const Opt<engine::color> border_ = None);
+	[[nodiscard]] StateLayer layer(
+		const StyleStates mask_,
+		const Opt<engine::color> tint_,
+		const Opt<engine::color> border_ = None,
+		const Opt<engine::color> ring_ = None,
+		const Opt<engine::color> bar_ = None
+	);
 
 	[[nodiscard]] ComponentStyle interactive(
 		ComponentStyle style_,
@@ -24,7 +30,8 @@ namespace {
 		ref<const engine::color> press_,
 		ref<const engine::color> selected_,
 		const Opt<engine::color> focus_,
-		const Opt<engine::color> focusBorder_
+		const Opt<engine::color> focusBorder_,
+		const Opt<engine::color> selectedBar_ = None
 	);
 
 	[[nodiscard]] ComponentStyle text(
@@ -49,7 +56,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 	theme.addComponentStyle("tab-stack"sv, surface(n.n0, t.radius.tabBand, n.n5));
 	theme.addComponentStyle(
 		"tab"sv,
-		interactive(surface(clear, t.radius.menuItem), n.n2, n.n1, n.n4, n.n2, t.frost.v500)
+		interactive(surface(clear, t.radius.menuItem), n.n2, n.n1, n.n4, None, t.frost.v500)
 	);
 	theme.addComponentStyle("edge-strip"sv, surface(n.n1, 0.F));
 	theme.addComponentStyle("status-footer"sv, surface(n.n1, 0.F));
@@ -67,7 +74,11 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 
 	theme.addComponentStyle("popover"sv, surface(n.n4, t.radius.popup, n.n6));
 	theme.addComponentStyle("notification-history"sv, surface(n.n4, t.radius.popup, n.n6));
-	theme.addComponentStyle("[Menu] > background"sv, surface(n.n4, t.radius.popup, n.n6));
+	{
+		auto menu = surface(n.n4, t.radius.popup, n.n6);
+		menu.box.with<attr::BoxLayout::minWidth>(ReflowUnit { ReflowUnitType::eAbsolute, 220.F });
+		theme.addComponentStyle("[Menu] > background"sv, ::hg::move(menu));
+	}
 
 	theme.addComponentStyle("tooltip"sv, surface(n.n5, t.radius.tooltip, n.n7));
 
@@ -86,19 +97,44 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 	);
 	theme.addComponentStyle(
 		"ghost-button"sv,
-		interactive(surface(clear, t.radius.menuItem), n.n5, n.n4, n.n5, n.n5, t.frost.v500)
+		interactive(surface(clear, t.radius.menuItem), n.n5, n.n4, n.n5, None, t.frost.v500)
 	);
-	theme.addComponentStyle("menu-item"sv, interactive(surface(clear, t.radius.menuItem), n.n5, n.n4, n.n5, n.n5, None));
-	theme.addComponentStyle(
-		"tree-row"sv,
-		interactive(surface(clear, t.radius.menuItem), n.n4, n.n3, t.frost.v800, n.n4, t.frost.v500)
-	);
+	{
+		auto menuItem = interactive(surface(clear, t.radius.menuItem), n.n5, n.n4, n.n5, n.n5, None);
+		menuItem.box.with<attr::BoxLayout::minHeight>(ReflowUnit { ReflowUnitType::eAbsolute, t.size.menuRow });
+		menuItem.box.with<attr::BoxLayout::maxHeight>(ReflowUnit { ReflowUnitType::eAbsolute, t.size.menuRow });
+		menuItem.box.with<attr::BoxLayout::widthGrow>(1.F);
+		theme.addComponentStyle("menu-item"sv, ::hg::move(menuItem));
+	}
+	{
+		auto treeRow = interactive(
+			surface(clear, t.radius.menuItem), n.n4, n.n3, t.frost.v800, None, t.frost.v500, t.frost.v500
+		);
+		treeRow.box.with<attr::BoxLayout::minHeight>(ReflowUnit { ReflowUnitType::eAbsolute, t.size.listRow });
+		treeRow.box.with<attr::BoxLayout::maxHeight>(ReflowUnit { ReflowUnitType::eAbsolute, t.size.listRow });
+		treeRow.box.with<attr::BoxLayout::widthGrow>(1.F);
+		theme.addComponentStyle("tree-row"sv, ::hg::move(treeRow));
+	}
 	theme.addComponentStyle(
 		"asset-tile"sv,
-		interactive(surface(n.n2, t.radius.menuItem), n.n4, n.n3, t.frost.v800, n.n4, t.frost.v500)
+		interactive(surface(n.n2, t.radius.menuItem), n.n4, n.n3, t.frost.v800, None, t.frost.v500)
 	);
 
-	theme.addComponentStyle("[Input] > background"sv, surface(n.n2, t.radius.field, n.n6));
+	{
+		using enum InteractiveStateFlagBits;
+		auto field = surface(n.n2, t.radius.field, n.n6);
+		field.states.emplace_back(layer(StyleStates { eHover }, n.n4, n.n7));
+		field.states.emplace_back(
+			layer(StyleStates { eFocus }, n.n2, t.frost.v500, withAlpha(t.frost.v500, 0.18F))
+		);
+		field.states.emplace_back(
+			layer(StyleStates { eInvalid }, None, t.semantic.danger, withAlpha(t.semantic.danger, 0.15F))
+		);
+		auto disabled = layer(StyleStates { eDisable }, withAlpha(n.n2, 0.45F), withAlpha(n.n6, 0.45F));
+		disabled.paint.with<attr::PaintStyle::ringWidth>(0.F);
+		field.states.emplace_back(::hg::move(disabled));
+		theme.addComponentStyle("field"sv, ::hg::move(field));
+	}
 	theme.addComponentStyle("[MenuSpacer] > line"sv, surface(n.n6, 0.F));
 	theme.addComponentStyle("[DropMarkers]"sv, surface(withAlpha(t.frost.v500, 0.35F), 0.F));
 
@@ -106,6 +142,8 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 
 	theme.addComponentStyle("[Text]"sv, text(font_, t.type.base, TextAlign::eTopLeft, n.n11));
 	theme.addComponentStyle("[MenuItem] > title"sv, text(font_, t.type.base, TextAlign::eMiddleLeft, n.n11));
+	theme.addComponentStyle("[MenuItem] > shortcut"sv, text(font_, t.type.small, TextAlign::eMiddleRight, n.n8));
+	theme.addComponentStyle("[MenuItem] > title-danger"sv, text(font_, t.type.base, TextAlign::eMiddleLeft, t.semantic.dangerText));
 	theme.addComponentStyle(
 		"[AssetBrowserItem] > title"sv,
 		text(font_, t.type.base, TextAlign::eTopLeft, n.n12, 1uL, ReflowWrap::eNoWrap)
@@ -150,6 +188,9 @@ ref<const Theming> editor::ui::getEditorTheming() {
 /**/
 
 namespace {
+	constexpr f32 focusRingWidth = 3.F;
+	constexpr f32 selectionBarWidth = 2.F;
+
 	ComponentStyle surface(ref<const engine::color> tint_, const f32 radius_, const Opt<engine::color> border_) {
 		auto style = ComponentStyle {};
 		style.paint.with<attr::PaintStyle::tint>(tint_);
@@ -160,7 +201,13 @@ namespace {
 		return style;
 	}
 
-	StateLayer layer(const StyleStates mask_, const Opt<engine::color> tint_, const Opt<engine::color> border_) {
+	StateLayer layer(
+		const StyleStates mask_,
+		const Opt<engine::color> tint_,
+		const Opt<engine::color> border_,
+		const Opt<engine::color> ring_,
+		const Opt<engine::color> bar_
+	) {
 		auto result = StateLayer { .mask = mask_ };
 
 		if (tint_.has_value()) {
@@ -172,6 +219,16 @@ namespace {
 			result.paint.with<attr::PaintStyle::borderWidth>(editorTokens.size.border);
 		}
 
+		if (ring_.has_value()) {
+			result.paint.with<attr::PaintStyle::ringColor>(ring_.value());
+			result.paint.with<attr::PaintStyle::ringWidth>(focusRingWidth);
+		}
+
+		if (bar_.has_value()) {
+			result.paint.with<attr::PaintStyle::barColor>(bar_.value());
+			result.paint.with<attr::PaintStyle::barWidth>(selectionBarWidth);
+		}
+
 		return result;
 	}
 
@@ -181,7 +238,8 @@ namespace {
 		ref<const engine::color> press_,
 		ref<const engine::color> selected_,
 		const Opt<engine::color> focus_,
-		const Opt<engine::color> focusBorder_
+		const Opt<engine::color> focusBorder_,
+		const Opt<engine::color> selectedBar_
 	) {
 		using enum InteractiveStateFlagBits;
 
@@ -189,14 +247,9 @@ namespace {
 		// Press ranks above hover, so a hover|press layer is not needed.
 		style_.states.emplace_back(layer(StyleStates { eHover }, hover_));
 		style_.states.emplace_back(layer(StyleStates { ePress }, press_));
-		style_.states.emplace_back(layer(StyleStates { eSelected }, selected_));
-		style_.states.emplace_back(layer(StyleStates { eSelected } | StyleStates { eHover }, selected_));
+		style_.states.emplace_back(layer(StyleStates { eSelected }, selected_, None, None, selectedBar_));
+		style_.states.emplace_back(layer(StyleStates { eSelected } | StyleStates { eHover }, selected_, None, None, selectedBar_));
 		style_.states.emplace_back(layer(StyleStates { eFocus }, focus_, focusBorder_));
-
-		// Focus outranks selected, so a focused selected control needs its own layer to keep the selected fill.
-		if (focusBorder_.has_value() && (not focus_.has_value() || focus_.value() != selected_)) {
-			style_.states.emplace_back(layer(StyleStates { eSelected } | StyleStates { eFocus }, selected_, focusBorder_));
-		}
 
 		return style_;
 	}

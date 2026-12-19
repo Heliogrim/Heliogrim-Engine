@@ -39,7 +39,10 @@ void Surface::restyle() {
 	PaintStyleAttributes next {};
 
 	auto states = styleStates();
-	if (inheritStates) {
+	if (stateHost) {
+		states = states | stateHost->styleStates();
+
+	} else if (inheritStates) {
 		if (const auto host = parent()) {
 			states = states | host->styleStates();
 		}
@@ -56,6 +59,16 @@ void Surface::restyle() {
 			instance,
 			next
 		);
+
+		// Box rules are state-free: a state must never resize a row. Only the slots the rule sets are written.
+		theming::resolveStyle<BoxLayoutAttributes>(
+			getEffectiveProvisioner()->getContext(),
+			classes,
+			StyleStates {},
+			theming::StyleRule<BoxLayoutAttributes> {},
+			getLayoutAttributes()
+		);
+
 	} else {
 		instance.applyTo(next);
 	}
@@ -68,5 +81,13 @@ sptr<uikit::Surface> uikit::makeStateSurface(const StringView component_) {
 	auto surface = make_sptr<Surface>();
 	surface->component = String { component_ };
 	surface->inheritStates = true;
+	return surface;
+}
+
+sptr<uikit::Surface> uikit::makeFieldSurface(ref<InputBase> host_) {
+	auto surface = make_sptr<Surface>();
+	surface->component = String { "field"sv };
+	surface->stateHost = &host_;
+	host_.setStateFollower(surface.get());
 	return surface;
 }

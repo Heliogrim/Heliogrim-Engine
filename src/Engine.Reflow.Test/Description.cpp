@@ -25,6 +25,10 @@ namespace ReflowModule {
 			return math::fvec4 { 3.F, 3.F, 3.F, 3.F };
 		}
 
+		[[nodiscard]] engine::color disabledTint() {
+			return engine::color { 0.5F, 0.5F, 0.5F, 1.F };
+		}
+
 		[[nodiscard]] Vector<theming::Theme> fieldTheme() {
 			theming::ComponentStyle field {};
 			field.paint.with<attr::PaintStyle::tint>(baseTint());
@@ -35,6 +39,9 @@ namespace ReflowModule {
 			invalid.paint.with<attr::PaintStyle::borderRadius>(invalidRadius());
 			field.states.emplace_back(::hg::move(focus));
 			field.states.emplace_back(::hg::move(invalid));
+			theming::StateLayer disabled { .mask = StyleStates { InteractiveStateFlagBits::eDisable } };
+			disabled.paint.with<attr::PaintStyle::tint>(disabledTint());
+			field.states.emplace_back(::hg::move(disabled));
 
 			theming::Theme theme {};
 			theme.addComponentStyle("field"sv, ::hg::move(field));
@@ -89,6 +96,22 @@ namespace ReflowModule {
 			hosted.provider->setChild(hosted.button);
 			hosted.provider->setProviderThemes(buttonTheme());
 
+			return hosted;
+		}
+
+		struct HostedInput {
+			sptr<uikit::InputText> input;
+			sptr<uikit::Surface> surface;
+			sptr<uikit::ThemeProvider> provider;
+		};
+
+		[[nodiscard]] HostedInput hostedInput() {
+			HostedInput hosted {};
+			hosted.input = uikit::makeInputText();
+			hosted.surface = std::dynamic_pointer_cast<uikit::Surface>(hosted.input->getContent()->children()->front());
+			hosted.provider = make_sptr<uikit::ThemeProvider>();
+			hosted.provider->setChild(hosted.input);
+			hosted.provider->setProviderThemes(fieldTheme());
 			return hosted;
 		}
 
@@ -178,7 +201,12 @@ namespace ReflowModule {
 	TEST_F(RouterFixture, DescriptionSurfaceShowsCombinedStates) {
 		sptr<uikit::Surface> field = nullptr;
 		auto provider = make_sptr<uikit::ThemeProvider>();
-		provider->setChild(uikit::mount(uikit::desc::Surface { .minWidth = abs(50.F), .minHeight = abs(20.F), .ref = &field, .component = "field" }));
+		provider->setChild(uikit::mount(uikit::desc::Surface {
+			.minWidth = abs(50.F),
+			.minHeight = abs(20.F),
+			.ref = &field,
+			.component = "field"
+		}));
 		provider->setProviderThemes(fieldTheme());
 		mount(provider);
 		provider->cascadeContextChange(false);
@@ -256,12 +284,76 @@ namespace ReflowModule {
 		EXPECT_EQ(surface->get<attr::PaintStyle::tint>(), before);
 	}
 
+	TEST(Description, SurfaceAppliesComponentBox) {
+		theming::Theme theme {};
+		theming::ComponentStyle row {};
+		row.box.with<attr::BoxLayout::minHeight>(abs(28.F));
+		row.box.with<attr::BoxLayout::maxHeight>(abs(28.F));
+		theme.addComponentStyle("row"sv, ::hg::move(row));
+		Vector<theming::Theme> themes {};
+		themes.emplace_back(::hg::move(theme));
+
+		auto surface = make_sptr<uikit::Surface>();
+		surface->component = String { "row"sv };
+		auto provider = make_sptr<uikit::ThemeProvider>();
+		provider->setChild(surface);
+		provider->setProviderThemes(::hg::move(themes));
+		provider->cascadeContextChange(false);
+
+		const auto& box = surface->getLayoutAttributes();
+		EXPECT_EQ(box.valueOf<attr::BoxLayout::minHeight>().type, ReflowUnitType::eAbsolute);
+		EXPECT_FLOAT_EQ(box.valueOf<attr::BoxLayout::minHeight>().value, 28.F);
+		EXPECT_FLOAT_EQ(box.valueOf<attr::BoxLayout::maxHeight>().value, 28.F);
+	}
+
+	TEST(Description, SurfaceBoxRuleIgnoresStates) {
+		theming::Theme theme {};
+		theming::ComponentStyle row {};
+		row.box.with<attr::BoxLayout::minHeight>(abs(28.F));
+		theming::StateLayer hover {};
+		hover.mask = StyleStates { InteractiveStateFlagBits::eHover };
+		hover.box.with<attr::BoxLayout::minHeight>(abs(40.F));
+		row.states.emplace_back(::hg::move(hover));
+		theme.addComponentStyle("row"sv, ::hg::move(row));
+		Vector<theming::Theme> themes {};
+		themes.emplace_back(::hg::move(theme));
+
+		auto surface = make_sptr<uikit::Surface>();
+		surface->component = String { "row"sv };
+		auto provider = make_sptr<uikit::ThemeProvider>();
+		provider->setChild(surface);
+		provider->setProviderThemes(::hg::move(themes));
+		provider->cascadeContextChange(false);
+
+		surface->setStyleState(InteractiveStateFlagBits::eSelected, true);
+		surface->setStyleState(InteractiveStateFlagBits::eHover, true);
+		EXPECT_FLOAT_EQ(surface->getLayoutAttributes().valueOf<attr::BoxLayout::minHeight>().value, 28.F);
+	}
+
 	TEST(Description, SurfaceIgnoresLegacyClassThemes) {
 		const engine::color legacyTint { 0.F, 1.F, 0.F, 1.F };
 		const math::fvec4 legacyRadius { 7.F, 7.F, 7.F, 7.F };
 		theming::Theme theme {};
-		theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes { legacyTint, legacyRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
-		theme.addPaintStyle("[Surface]"sv, PaintStyleAttributes { legacyTint, legacyRadius, engine::color { 0.F, 0.F, 0.F, 0.F }, 0.F });
+		theme.addPaintStyle("[Paint]"sv, PaintStyleAttributes {
+			legacyTint,
+			legacyRadius,
+			engine::color { 0.F, 0.F, 0.F, 0.F },
+			0.F,
+			engine::color { 0.F, 0.F, 0.F, 0.F },
+			0.F,
+			engine::color { 0.F, 0.F, 0.F, 0.F },
+			0.F
+		});
+		theme.addPaintStyle("[Surface]"sv, PaintStyleAttributes {
+			legacyTint,
+			legacyRadius,
+			engine::color { 0.F, 0.F, 0.F, 0.F },
+			0.F,
+			engine::color { 0.F, 0.F, 0.F, 0.F },
+			0.F,
+			engine::color { 0.F, 0.F, 0.F, 0.F },
+			0.F
+		});
 		Vector<theming::Theme> themes {};
 		themes.emplace_back(::hg::move(theme));
 
@@ -319,5 +411,186 @@ namespace ReflowModule {
 		EXPECT_EQ(leftSurface->get<attr::PaintStyle::borderRadius>(), rightSurface->get<attr::PaintStyle::borderRadius>());
 		EXPECT_EQ(leftSurface->component, rightSurface->component);
 		EXPECT_EQ(leftSurface->getName(), rightSurface->getName());
+	}
+
+	TEST_F(RouterFixture, FieldSurfaceFollowsInputFocus) {
+		auto hosted = hostedInput();
+		ASSERT_NE(hosted.surface, nullptr);
+		size(hosted.input->getContent(), 80.F);
+		mount(hosted.provider);
+		hosted.provider->cascadeContextChange(false);
+		ASSERT_EQ(hosted.surface->get<attr::PaintStyle::tint>(), baseTint());
+
+		mouse(5, 5, true);
+		mouse(5, 5, false);
+		EXPECT_EQ(hosted.surface->get<attr::PaintStyle::tint>(), focusTint());
+
+		router.blur(window);
+		EXPECT_EQ(hosted.surface->get<attr::PaintStyle::tint>(), baseTint());
+	}
+
+	TEST(Description, FieldSurfaceShowsStoredInvalid) {
+		auto hosted = hostedInput();
+		ASSERT_NE(hosted.surface, nullptr);
+		hosted.provider->cascadeContextChange(false);
+
+		hosted.input->setStyleState(InteractiveStateFlagBits::eInvalid, true);
+		EXPECT_EQ(hosted.surface->get<attr::PaintStyle::borderRadius>(), invalidRadius());
+		hosted.input->setStyleState(InteractiveStateFlagBits::eInvalid, false);
+		EXPECT_EQ(hosted.surface->get<attr::PaintStyle::tint>(), baseTint());
+		EXPECT_NE(hosted.surface->get<attr::PaintStyle::borderRadius>(), invalidRadius());
+	}
+
+	TEST(Description, DisableSyncsFieldSurface) {
+		auto hosted = hostedInput();
+		ASSERT_NE(hosted.surface, nullptr);
+		hosted.provider->cascadeContextChange(false);
+
+		hosted.input->disable();
+		EXPECT_TRUE(hosted.input->styleStates() & InteractiveStateFlagBits::eDisable);
+		EXPECT_EQ(hosted.surface->get<attr::PaintStyle::tint>(), disabledTint());
+
+		hosted.input->enable();
+		EXPECT_FALSE(hosted.input->styleStates() & InteractiveStateFlagBits::eDisable);
+		EXPECT_EQ(hosted.surface->get<attr::PaintStyle::tint>(), baseTint());
+	}
+
+	TEST_F(RouterFixture, DisableKeepsFocusAndHoverButShowsDisabledLook) {
+		auto hosted = hostedInput();
+		ASSERT_NE(hosted.surface, nullptr);
+		size(hosted.input->getContent(), 80.F);
+		mount(hosted.provider);
+		hosted.provider->cascadeContextChange(false);
+
+		move(5.F, 5.F);
+		mouse(5, 5, true);
+		mouse(5, 5, false);
+		ASSERT_EQ(hosted.surface->get<attr::PaintStyle::tint>(), focusTint());
+
+		// The disable layer sorts last in the theme, so it wins over the focus and hover that stay set.
+		hosted.input->disable();
+		EXPECT_TRUE(hosted.input->styleStates() & InteractiveStateFlagBits::eFocus);
+		EXPECT_EQ(hosted.surface->get<attr::PaintStyle::tint>(), disabledTint());
+
+		hosted.input->enable();
+		EXPECT_FALSE(hosted.input->styleStates() & InteractiveStateFlagBits::eDisable);
+		EXPECT_EQ(hosted.surface->get<attr::PaintStyle::tint>(), focusTint());
+	}
+
+	TEST_F(RouterFixture, ReenabledInputStaysFocusedAndAcceptsKeys) {
+		auto hosted = hostedInput();
+		size(hosted.input->getContent(), 80.F);
+		mount(hosted.provider);
+		hosted.provider->cascadeContextChange(false);
+
+		mouse(5, 5, true);
+		mouse(5, 5, false);
+		ASSERT_TRUE(hosted.input->state().isFocus());
+
+		hosted.input->disable();
+		hosted.input->enable();
+
+		EXPECT_TRUE(hosted.input->state().isFocus());
+		EXPECT_TRUE(hosted.input->styleStates() & InteractiveStateFlagBits::eFocus);
+		EXPECT_TRUE(key(0x31u).isConsumed());
+	}
+
+	TEST(Description, RejectedValueShowsInvalidLayerUntilFixed) {
+		auto hosted = hostedInput();
+		ASSERT_NE(hosted.surface, nullptr);
+		hosted.provider->cascadeContextChange(false);
+		EXPECT_NE(hosted.surface->get<attr::PaintStyle::borderRadius>(), invalidRadius());
+
+		const auto max = std::numeric_limits<String::size_type>::max();
+		hosted.input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<String::size_type> { 1uz, max });
+		hosted.input->updateValueAndValidity(false, false);
+		EXPECT_TRUE(hosted.input->styleStates() & InteractiveStateFlagBits::eInvalid);
+		EXPECT_EQ(hosted.surface->get<attr::PaintStyle::borderRadius>(), invalidRadius());
+
+		hosted.input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<String::size_type> { 0uz, max });
+		hosted.input->updateValueAndValidity(false, false);
+		EXPECT_FALSE(hosted.input->styleStates() & InteractiveStateFlagBits::eInvalid);
+		EXPECT_NE(hosted.surface->get<attr::PaintStyle::borderRadius>(), invalidRadius());
+	}
+
+	TEST(Description, ValidationKeepsDisabledInputDisabled) {
+		auto hosted = hostedInput();
+		hosted.input->disable();
+		ASSERT_FALSE(hosted.input->isEnabled());
+
+		hosted.input->updateValueAndValidity(false, false);
+		EXPECT_FALSE(hosted.input->isEnabled());
+
+		const auto max = std::numeric_limits<String::size_type>::max();
+		hosted.input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<String::size_type> { 1uz, max });
+		hosted.input->updateValueAndValidity(false, false);
+		EXPECT_FALSE(hosted.input->isEnabled());
+		EXPECT_TRUE(hosted.input->styleStates() & InteractiveStateFlagBits::eInvalid);
+	}
+
+	namespace {
+		struct FollowerProbe final :
+			public uikit::Surface {
+			u32 notified = 0u;
+
+			void onStyleStatesChanged() override {
+				++notified;
+				uikit::Surface::onStyleStatesChanged();
+			}
+		};
+	}
+
+	TEST(Description, StateFollowerRestylesWithInput) {
+		const auto input = uikit::makeInputText();
+		const auto follower = make_sptr<FollowerProbe>();
+		input->setStateFollower(follower.get());
+
+		input->setStyleState(InteractiveStateFlagBits::eInvalid, true);
+		EXPECT_GT(follower->notified, 0u);
+
+		input->setStateFollower(nmpt<Widget> {});
+		const auto seen = follower->notified;
+		input->setStyleState(InteractiveStateFlagBits::eInvalid, false);
+		EXPECT_EQ(follower->notified, seen);
+	}
+
+	TEST(Description, MakeFieldSurfaceHostsInputInFieldComponent) {
+		const auto input = uikit::makeInputText();
+		const auto surface = uikit::makeFieldSurface(*input);
+		ASSERT_NE(surface, nullptr);
+		EXPECT_EQ(surface->stateHost.get(), input.get());
+		EXPECT_EQ(surface->component, String { "field" });
+	}
+
+	TEST(Description, MakeInputFloatHasFieldSurface) {
+		const auto input = uikit::makeInputFloat();
+		const auto surface = std::dynamic_pointer_cast<uikit::Surface>(input->getContent()->children()->front());
+		ASSERT_NE(surface, nullptr);
+		EXPECT_EQ(surface->component, String { "field" });
+		EXPECT_EQ(surface->stateHost.get(), input.get());
+	}
+
+	TEST(Description, TextInButtonAndCardResolvesProviderTheme) {
+		const engine::color blue { 0.F, 0.F, 1.F, 1.F };
+
+		theming::Theme theme {};
+		TextStyleAttributes textStyle {};
+		textStyle.update<attr::TextStyle::color>(blue);
+		theme.addTextStyle("[Text]"sv, ::hg::move(textStyle));
+		Vector<theming::Theme> themes {};
+		themes.emplace_back(::hg::move(theme));
+
+		auto text = make_sptr<uikit::Text>();
+		const auto card = uikit::makeCard(
+			uikit::CardCreateOptions {
+				.children = uikit::makeButton(uikit::TextButtonCreateOptions { .text = SharedPtr<uikit::Text> { text } })
+			}
+		);
+		const auto provider = make_sptr<uikit::ThemeProvider>();
+		provider->setChild(card);
+		provider->setProviderThemes(::hg::move(themes));
+		provider->cascadeContextChange(false);
+
+		EXPECT_EQ(text->get<attr::TextStyle::color>(), blue);
 	}
 }

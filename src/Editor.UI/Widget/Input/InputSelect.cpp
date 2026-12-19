@@ -1,5 +1,7 @@
 #include "InputSelect.hpp"
 
+#include <Engine.Reflow.Uikit/Desc/Surface.hpp>
+
 #include "EditorUiEventNames.hpp"
 #include "Builder/MenuBuilder.hpp"
 
@@ -149,13 +151,13 @@ SharedPtr<InputSelect> editor::ui::makeInputSelect() {
 
 	const auto content = make_sptr<uikit::Stack>();
 	content->getLayoutAttributes().update<engine::reflow::attr::BoxLayout::placement>(ReflowPlacement::eMiddleLeft);
-	content->addChild(make_sptr<uikit::Paint>(ReflowClassList { "[Input] > background"sv }, nullptr));
 
 	auto text = make_sptr<uikit::Text>();
-	content->addChild(clone(text));
 
-	auto result = make_sptr<InputSelect>(clone(content), hg::move(text));
+	auto result = make_sptr<InputSelect>(clone(content), clone(text));
 	content->setParent(result);
+	content->addChild(uikit::makeFieldSurface(*result));
+	content->addChild(hg::move(text));
 
 	return result;
 }
