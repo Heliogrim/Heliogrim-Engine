@@ -39,6 +39,37 @@ namespace hg::test {
 				mount(parent);
 			}
 
+			/** Slot and dirty dot get fixed theme boxes (14 and 6), so the slot has a hit area. */
+			void buildThemed(const u32 count_ = 2u) {
+				const auto absolute = [](const float value_) { return ReflowUnit { ReflowUnitType::eAbsolute, value_ }; };
+				const auto fixed = [&](const float extent_) {
+					auto style = theming::ComponentStyle {};
+					style.box.with<attr::BoxLayout::minWidth>(absolute(extent_));
+					style.box.with<attr::BoxLayout::maxWidth>(absolute(extent_));
+					style.box.with<attr::BoxLayout::minHeight>(absolute(extent_));
+					style.box.with<attr::BoxLayout::maxHeight>(absolute(extent_));
+					return style;
+				};
+
+				auto theme = theming::Theme {};
+				theme.addComponentStyle(UikitComponentNames::tabSlot, fixed(14.F));
+				theme.addComponentStyle(UikitComponentNames::tabDirty, fixed(6.F));
+				auto themes = Vector<theming::Theme> {};
+				themes.emplace_back(::hg::move(theme));
+
+				stack = make_sptr<TabStack>(router);
+				size(stack, 300.F);
+				for (u32 idx = 0u; idx < count_; ++idx) {
+					ids.push_back(PanelId { "kind", std::to_string(idx) });
+					stack->addTab(ids.back(), "tab", make_sptr<Leaf>("leaf", &log), None);
+				}
+
+				const auto provider = make_sptr<ThemeProvider>();
+				provider->setChild(stack);
+				provider->setProviderThemes(::hg::move(themes));
+				mount(provider);
+			}
+
 			[[nodiscard]] math::ivec2 centerOf(ref<const sptr<Widget>> widget_) const {
 				const auto& state = widget_->getLayoutState();
 				return math::ivec2 {
@@ -91,7 +122,7 @@ namespace hg::test {
 	}
 
 	TEST_F(TabStackFixture, CloseButtonRequestsClose) {
-		build();
+		buildThemed(3u);
 		auto requested = Vector<PanelId> {};
 		stack->onCloseRequested = [&](ref<const PanelId> id_) { requested.push_back(id_); };
 
@@ -100,6 +131,117 @@ namespace hg::test {
 		EXPECT_EQ(requested, (Vector<PanelId> { ids[1] }));
 		EXPECT_NE(stack->scopeOf(ids[1]), nullptr);
 		EXPECT_EQ(stack->activeTab(), ids[0]);
+	}
+
+	namespace {
+		[[nodiscard]] bool hasSurface(ref<const sptr<Widget>> slot_, const StringView component_) {
+			return std::ranges::any_of(*slot_->children(), [&](ref<const sptr<Widget>> child_) {
+				const auto surface = std::dynamic_pointer_cast<Surface>(child_);
+				return surface != nullptr && surface->component == component_;
+			});
+		}
+
+		[[nodiscard]] bool hasText(ref<const sptr<Widget>> slot_) {
+			return std::ranges::any_of(*slot_->children(), [](ref<const sptr<Widget>> child_) {
+				return std::dynamic_pointer_cast<Text>(child_) != nullptr;
+			});
+		}
+	}
+
+	TEST_F(TabStackFixture, SlotShowsDirtyOnIdleTab) {
+		build();
+		stack->setDirty(ids[1], true);
+
+		const auto slot = stack->closeButtonOf(ids[1]);
+		EXPECT_TRUE(stack->isDirty(ids[1]));
+		EXPECT_TRUE(hasSurface(slot, UikitComponentNames::tabDirty));
+		EXPECT_FALSE(hasText(slot));
+	}
+
+	TEST_F(TabStackFixture, SlotShowsCloseOnActiveTab) {
+		build();
+		stack->setDirty(ids[0], true);
+
+		const auto slot = stack->closeButtonOf(ids[0]);
+		EXPECT_TRUE(hasText(slot));
+		EXPECT_FALSE(hasSurface(slot, UikitComponentNames::tabDirty));
+	}
+
+	TEST_F(TabStackFixture, SlotKeepsSizeAcrossStates) {
+		buildThemed();
+
+		const auto slot = stack->closeButtonOf(ids[1]);
+		const auto empty = slot->getLayoutState().layoutSize;
+		EXPECT_EQ(empty.x, 14.F);
+		EXPECT_EQ(empty.y, 14.F);
+
+		stack->setDirty(ids[1], true);
+		tick(window);
+		EXPECT_TRUE(hasSurface(slot, UikitComponentNames::tabDirty));
+		EXPECT_EQ(slot->getLayoutState().layoutSize, empty);
+
+		stack->activate(ids[1]);
+		tick(window);
+		EXPECT_TRUE(hasText(slot));
+		EXPECT_EQ(slot->getLayoutState().layoutSize, empty);
+	}
+
+	TEST_F(TabStackFixture, HoverSwapsDirtyDotForCloseGlyph) {
+		buildThemed();
+		stack->setDirty(ids[1], true);
+		tick(window);
+
+		const auto slot = stack->closeButtonOf(ids[1]);
+		ASSERT_TRUE(hasSurface(slot, UikitComponentNames::tabDirty));
+
+		const auto at = centerOf(stack->headerOf(ids[1]));
+		move(static_cast<float>(at.x), static_cast<float>(at.y));
+		EXPECT_TRUE(hasText(slot));
+		EXPECT_FALSE(hasSurface(slot, UikitComponentNames::tabDirty));
+
+		move(150.F, static_cast<float>(at.y));
+		EXPECT_FALSE(hasText(slot));
+		EXPECT_TRUE(hasSurface(slot, UikitComponentNames::tabDirty));
+	}
+
+	TEST_F(TabStackFixture, TitleStaysOneLineInNarrowStack) {
+		stack = make_sptr<TabStack>(router);
+		size(stack, 220.F);
+		const auto id = PanelId { "kind", "0" };
+		stack->addTab(id, "Scene Hierarchy", make_sptr<Leaf>("leaf", &log), None);
+		parent = make_sptr<Container>("parent", &log);
+		size(parent, 220.F);
+		parent->addChild(stack);
+		mount(parent);
+
+		const auto header = stack->headerOf(id);
+		const auto row = header->children()->back();
+		const auto title = std::dynamic_pointer_cast<Text>(
+			*std::ranges::find_if(*row->children(), [](ref<const sptr<Widget>> child_) {
+				return std::dynamic_pointer_cast<Text>(child_) != nullptr;
+			})
+		);
+		ASSERT_NE(title, nullptr);
+
+		// Title keeps its intrinsic width, so the text never wraps onto a second line.
+		EXPECT_EQ(title->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 0.F);
+		EXPECT_LE(header->getLayoutState().layoutSize.y, 34.F);
+	}
+
+	TEST_F(TabStackFixture, IconHookGetsHeaderAsHost) {
+		stack = make_sptr<TabStack>(router);
+		size(stack, 300.F);
+		auto hosts = Vector<const Widget*> {};
+		stack->makeIcon = [&](ref<const PanelId>, ref<const Widget> host_) -> sptr<Widget> {
+			hosts.push_back(&host_);
+			return make_sptr<Leaf>("icon", &log);
+		};
+
+		const auto id = PanelId { "kind", "0" };
+		stack->addTab(id, "tab", make_sptr<Leaf>("leaf", &log), None);
+
+		ASSERT_EQ(hosts.size(), 1uz);
+		EXPECT_EQ(hosts[0], stack->headerOf(id).get());
 	}
 
 	TEST_F(TabStackFixture, CollapseButtonRequestsCollapse) {

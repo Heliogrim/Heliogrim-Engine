@@ -2,9 +2,9 @@
 
 #include <Engine.Reflow.Uikit/Atom/Layout/HorizontalLayout.hpp>
 #include <Engine.Reflow.Uikit/Atom/Layout/VerticalLayout.hpp>
-#include <Engine.Reflow.Uikit/Molecule/Layout/Stack.hpp>
 #include <Engine.Reflow.Uikit/Exp/ActionButton.hpp>
 #include <Engine.Reflow.Uikit/Exp/Button.hpp>
+#include <Engine.Reflow.Uikit/Molecule/Layout/Stack.hpp>
 
 #include "DockTree.hpp"
 #include "PanelId.hpp"
@@ -49,6 +49,11 @@ namespace hg::engine::reflow::uikit {
 		 */
 		std::function<void(ref<const PanelId>, const math::vec2 pointer_)> onTabDragStart;
 
+		/**
+		 * Makes the icon of a tab pill; the pill is passed as the state host. Unset: no icon.
+		 */
+		std::function<sptr<Widget>(ref<const PanelId>, ref<const Widget> host_)> makeIcon;
+
 	private:
 		struct Tab {
 			PanelId id;
@@ -82,6 +87,16 @@ namespace hg::engine::reflow::uikit {
 
 		[[nodiscard]] sptr<Widget> headerOf(ref<const PanelId> id_) const;
 
+		/**
+		 * Marks the tab as having unsaved changes; the pill shows a dot in its slot while it is neither hovered nor selected.
+		 */
+		void setDirty(ref<const PanelId> id_, const bool dirty_);
+
+		[[nodiscard]] bool isDirty(ref<const PanelId> id_) const;
+
+		/**
+		 * The slot of the pill, which requests the close on click.
+		 */
 		[[nodiscard]] sptr<Widget> closeButtonOf(ref<const PanelId> id_) const;
 
 		/**

@@ -46,7 +46,11 @@ namespace hg::engine::reflow::uikit {
 		Vector<sptr<EdgeStripBar>> _strips;
 		Opt<PopupHandle> _popup;
 		Opt<PanelId> _popupPanel;
+
 		sptr<ActionButton> _expand;
+
+		// shortcut: PanelId has no hash, so the dirty set is a linear Vector; use a DenseSet once PanelId hashes.
+		Vector<PanelId> _dirty;
 
 	public:
 		std::function<void(ref<const PanelId>)> onCloseRequested;
@@ -63,8 +67,14 @@ namespace hg::engine::reflow::uikit {
 		/** Every kept content widget the area drops, after it left its layout; unset: dropped inline. */
 		std::function<void(ref<const PanelId>, mref<sptr<Widget>>)> onContentReleased;
 
+		/** Makes the icon of a tab pill, handed to every tab stack the area builds; unset: no icons. */
+		std::function<sptr<Widget>(ref<const PanelId>, ref<const Widget>)> makeTabIcon;
+
 	public:
 		void setTree(mref<DockTree> tree_);
+
+		/** Marks the panel's tab as dirty; kept across rebuilds, not persisted. */
+		void setDirty(ref<const PanelId> panel_, const bool dirty_);
 
 		[[nodiscard]] ref<const DockTree> tree() const;
 
