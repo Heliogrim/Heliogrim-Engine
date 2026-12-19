@@ -3,7 +3,7 @@
 #include "Pipeline/CompositePipeline.hpp"
 
 import Engine.Asserts;
-import Engine.Core;
+import Engine.Module;
 
 using namespace hg::engine::scheduler;
 using namespace hg::engine;

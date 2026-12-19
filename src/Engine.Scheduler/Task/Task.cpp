@@ -2,7 +2,7 @@
 
 #include "../Scheduler.hpp"
 
-import Engine.Core;
+import Engine.Module;
 
 using namespace hg::engine::scheduler::task;
 using namespace hg;
