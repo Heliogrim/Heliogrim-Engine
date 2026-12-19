@@ -1,9 +1,12 @@
-#pragma once
+module;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
+export module Engine.Module:DependencyKey;
+
 import Engine.Common;
-#endif
+import std;
 
+export extern "C++" {
 namespace hg::engine::core {
 	using DependencyKey = string_view;
+}
 }

@@ -1,14 +1,15 @@
-#pragma once
+module;
 
 #include <Engine.Common/__macro.hpp>
 
-#include "DependencyKey.hpp"
-#include "SubModuleDependency.hpp"
+export module Engine.Module:SubModule;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
-#endif
+import std;
+import :DependencyKey;
+import :SubModuleDependency;
 
+export extern "C++" {
 namespace hg::engine {
 	class Engine;
 }
@@ -45,4 +46,5 @@ namespace hg::engine::core {
 
 		virtual void destroy() = 0;
 	};
+}
 }

@@ -1,7 +1,12 @@
-#pragma once
+module;
 
-#include "DependencyKey.hpp"
+export module Engine.Module:CoreDependencies;
 
+import Engine.Common;
+import std;
+import :DependencyKey;
+
+export extern "C++" {
 namespace hg::engine::core {
 	/**/
 	inline constexpr DependencyKey ActorDepKey { "::hg::engine::ActorModule"sv };
@@ -11,4 +16,5 @@ namespace hg::engine::core {
 	inline constexpr DependencyKey InputDepKey { "::hg::engine::Input"sv };
 	inline constexpr DependencyKey NetworkDepKey { "::hg::engine::Network"sv };
 	inline constexpr DependencyKey PhysicsDepKey { "::hg::engine::Physics"sv };
+}
 }

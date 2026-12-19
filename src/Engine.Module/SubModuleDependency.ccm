@@ -1,11 +1,12 @@
-#pragma once
+module;
 
-#include "DependencyKey.hpp"
+export module Engine.Module:SubModuleDependency;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
-#endif
+import std;
+import :DependencyKey;
 
+export extern "C++" {
 namespace hg::engine::core {
 	enum class SubModuleOrder : u8 {
 		eUndefined = 0x0,
@@ -50,4 +51,5 @@ namespace std {
 			return static_cast<hg::cref<equal_to<string_view>>>(*this)(left_.key, right_.key);
 		}
 	};
+}
 }

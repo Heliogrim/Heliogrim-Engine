@@ -6,6 +6,7 @@
 import Engine.Common;
 import Engine.Config;
 import Engine.Event;
+import Engine.Module;
 import Engine.Reflect;
 #endif
 
