@@ -1,6 +1,7 @@
 #include "Split.hpp"
 
-#include <Engine.Reflow.Uikit/Atom/Paint.hpp>
+#include <Engine.Reflow.Uikit/UikitComponentNames.hpp>
+#include <Engine.Reflow.Uikit/Desc/Surface.hpp>
 
 import Engine.Reflow;
 import std;
@@ -14,11 +15,13 @@ namespace {
 	 * Grab area between two panels; reports pointer positions along the split axis.
 	 */
 	class SplitHandle final :
-		public Paint {
+		public Surface {
 	public:
 		SplitHandle(const bool horizontal_) :
-			Paint(),
-			horizontal(horizontal_) {}
+			Surface(),
+			horizontal(horizontal_) {
+			component = UikitComponentNames::splitHandle;
+		}
 
 		bool horizontal;
 
@@ -40,7 +43,7 @@ namespace {
 				return EventReply::handled();
 			}
 
-			return Paint::invokeOnMouseMove(event_);
+			return Surface::invokeOnMouseMove(event_);
 		}
 
 		EventReply invokeOnMouseButtonUp(ref<const MouseEvent> event_) override {
@@ -49,7 +52,7 @@ namespace {
 				return EventReply::handled();
 			}
 
-			return Paint::invokeOnMouseButtonUp(event_);
+			return Surface::invokeOnMouseButtonUp(event_);
 		}
 	};
 }
@@ -223,6 +226,7 @@ void Split::computeSizing(const ReflowAxis axis_, ref<const ReflowPassState> pas
 	const auto isMain = (axis_ == ReflowAxis::eXAxis) == horizontal;
 	const auto own = axis_ == ReflowAxis::eXAxis ? passState_.computeSize.x : passState_.computeSize.y;
 	const auto panelExtents = extents(own, _fractions);
+	const auto handle = handleExtent();
 
 	for (u32 idx = 0; idx < _children.size(); ++idx) {
 
@@ -233,7 +237,7 @@ void Split::computeSizing(const ReflowAxis axis_, ref<const ReflowPassState> pas
 			target = own;
 
 		} else {
-			target = (idx % 2uL == 0uL) ? panelExtents[idx / 2uL] : splitHandleSize;
+			target = (idx % 2uL == 0uL) ? panelExtents[idx / 2uL] : handle;
 		}
 	}
 }
@@ -325,12 +329,29 @@ float Split::mainLength() const noexcept {
 	return _axis == SplitAxis::eHorizontal ? _layoutState.layoutSize.x : _layoutState.layoutSize.y;
 }
 
+float Split::handleExtent() const noexcept {
+	// The handles share one component style, so the first one speaks for all.
+	if (_children.size() < 2uz) {
+		return splitHandleSize;
+	}
+
+	// Odd children are always the SplitHandles built in rebuild().
+	::hg::assertd(dynamic_cast<const SplitHandle*>(_children[1].get()) != nullptr);
+	const auto& box = static_cast<const SplitHandle&>(*_children[1]).getLayoutAttributes();
+	const auto horizontal = _axis == SplitAxis::eHorizontal;
+	const auto min = horizontal ? box.valueOf<attr::BoxLayout::minWidth>() : box.valueOf<attr::BoxLayout::minHeight>();
+
+	return (min.type == ReflowUnitType::eAbsolute && min.value > 0.F) ? min.value : splitHandleSize;
+}
+
 Vector<float> Split::extents(const float total_, std::span<const float> fractions_) const {
 
 	auto result = Vector<float> {};
+	const auto handle = handleExtent();
+
 	for (u32 idx = 0; idx < fractions_.size(); ++idx) {
 		const auto adjacent = (idx > 0 ? 1.F : 0.F) + (idx + 1 < fractions_.size() ? 1.F : 0.F);
-		result.push_back(std::max(minPanelExtent, fractions_[idx] * total_ - adjacent * splitHandleSize / 2.F));
+		result.push_back(std::max(minPanelExtent, fractions_[idx] * total_ - adjacent * handle / 2.F));
 	}
 	return result;
 }

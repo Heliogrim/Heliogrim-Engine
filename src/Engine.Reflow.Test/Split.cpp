@@ -18,16 +18,41 @@ namespace hg::test {
 			public ReflowModule::RouterFixture {
 			sptr<Split> split;
 			Vector<sptr<RouterFixture::Leaf>> panels;
+			Vector<theming::Theme> themes;
 
-			void build(std::span<const float> fractions_, const float length_ = 400.F) {
-				split = make_sptr<Split>(SplitAxis::eHorizontal);
+			void build(std::span<const float> fractions_, const float length_ = 400.F, const SplitAxis axis_ = SplitAxis::eHorizontal) {
+				split = make_sptr<Split>(axis_);
 				size(split, length_);
 				for (const auto fraction : fractions_) {
 					panels.push_back(make_sptr<RouterFixture::Leaf>("p", &log));
 					split->addChild(panels.back(), fraction);
 				}
-				window->setClientSize(math::vec2 { length_, 200.F });
-				mount(split);
+				window->setClientSize(axis_ == SplitAxis::eHorizontal ? math::vec2 { length_, 200.F } : math::vec2 { 200.F, length_ });
+
+				if (themes.empty()) {
+					mount(split);
+					return;
+				}
+
+				const auto provider = make_sptr<ThemeProvider>();
+				provider->setChild(split);
+				provider->setProviderThemes(::hg::move(themes));
+				provider->cascadeContextChange(false);
+				mount(provider);
+			}
+
+			void themeHandleExtent(const float extent_) {
+				const auto absolute = ReflowUnit { ReflowUnitType::eAbsolute, extent_ };
+
+				auto style = theming::ComponentStyle {};
+				style.box.with<attr::BoxLayout::minWidth>(absolute);
+				style.box.with<attr::BoxLayout::maxWidth>(absolute);
+				style.box.with<attr::BoxLayout::minHeight>(absolute);
+				style.box.with<attr::BoxLayout::maxHeight>(absolute);
+
+				auto theme = theming::Theme {};
+				theme.addComponentStyle(UikitComponentNames::splitHandle, ::hg::move(style));
+				themes.emplace_back(::hg::move(theme));
 			}
 
 			[[nodiscard]] float widthOf(const size_t idx_) const {
@@ -94,5 +119,39 @@ namespace hg::test {
 		ASSERT_EQ(split->fractions().size(), 2uz);
 		EXPECT_NEAR(split->fractions()[0], 0.2857F, 1e-4F);
 		EXPECT_NEAR(split->fractions()[1], 0.7143F, 1e-4F);
+	}
+
+	TEST_F(SplitFixture, ThemeSetsGap) {
+		themeHandleExtent(8.F);
+		build(std::array { 0.5F, 0.5F }, 300.F);
+		EXPECT_FLOAT_EQ(widthOf(0), 146.F);
+		EXPECT_FLOAT_EQ(widthOf(1), 146.F);
+		EXPECT_FLOAT_EQ(
+			panels[1]->getLayoutState().layoutOffset.x,
+			panels[0]->getLayoutState().layoutOffset.x + widthOf(0) + 8.F
+		);
+	}
+
+	TEST_F(SplitFixture, HandleKeepsDragAreaAtThemeGap) {
+		themeHandleExtent(8.F);
+		build(std::array { 0.5F, 0.5F }, 300.F);
+		auto fired = 0;
+		split->onResized = [&](std::span<const float>) { ++fired; };
+
+		mouse(153, 100, true);
+		move(170.F, 100.F);
+		mouse(170, 100, false);
+
+		EXPECT_EQ(fired, 1);
+	}
+
+	TEST_F(SplitFixture, ThemeSetsGapOnVerticalAxis) {
+		themeHandleExtent(8.F);
+		build(std::array { 0.5F, 0.5F }, 300.F, SplitAxis::eVertical);
+		EXPECT_FLOAT_EQ(panels[0]->getLayoutState().layoutSize.y, 146.F);
+		EXPECT_FLOAT_EQ(
+			panels[1]->getLayoutState().layoutOffset.y,
+			panels[0]->getLayoutState().layoutOffset.y + 146.F + 8.F
+		);
 	}
 }
