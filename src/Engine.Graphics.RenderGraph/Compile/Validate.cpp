@@ -275,7 +275,9 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 				return decl.resources[write_.view.handle.index].lifetime == Lifetime::ePersistent;
 			}
 		);
-		if (not persistentWrite) {
+		const auto readbackWrite = pass.runs == RunPolicy::eWhenReadbackSlotFree &&
+			std::ranges::contains(decl.readbacks, static_cast<u32>(std::addressof(pass) - decl.passes.data()), [](const auto& r_) { return r_.pass.index; });
+		if (not persistentWrite && not readbackWrite) {
 			diags.push_back(
 				diag::Diagnostic::error(
 					codes::rg("run-policy-needs-persistent-output"),
@@ -291,6 +293,19 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 					codes::rg("on-change-needs-imported-trigger"),
 					std::format("on-change pass '{}' has no imported trigger resource", pass.name)
 				).note("the trigger's content serial is the identity the pass reruns by")
+			);
+		}
+	}
+
+	for (u32 index = 0; index < decl.resources.size(); ++index) {
+		const auto& resource = decl.resources[index];
+		if (resource.lifetime == Lifetime::eReadback &&
+			not std::ranges::any_of(decl.readbacks, [&](const auto& r_) { return r_.target.index == index; })) {
+			diags.push_back(
+				diag::Diagnostic::error(
+					codes::rg("readback-lifetime-without-readback"),
+					std::format("resource '{}' has the readback lifetime but is the target of no readback", resource.name)
+				).at(locate(resource.where))
 			);
 		}
 	}
