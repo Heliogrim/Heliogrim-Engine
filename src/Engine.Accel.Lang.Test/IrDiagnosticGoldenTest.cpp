@@ -877,6 +877,62 @@ namespace AccelLang {
 )GOLD"
 			},
 			{
+				"missing-nonuniform",
+				"@input (mode = bind, id = \"p\", class = push) block p { u32 k; };\n@input (mode = bind, id = \"textures\", class = texture) texture2d[4] textures;\n@input (mode = bind, id = \"smp\", class = sampler) sampler smp;\n@input (mode = forward, id = \"material\") u32 material;\nfn main() {\n\tlet c = sample(textures[u32(material)], smp, f32vec2(0.5, 0.5));\n}\n", parseD<EntryKind::eFragment>,
+				R"GOLD(error[ASL0077]: index into 'textures' can differ between invocations but is not marked 'nonuniform'
+  --> M:6:26
+  |
+6 | 	let c = sample(textures[u32(material)], smp, f32vec2(0.5, 0.5));
+  |                          ^^^^^^^^^^^^^
+  --> M:6:30: 'material' is a forward input, its value differs per invocation
+  |
+6 | 	let c = sample(textures[u32(material)], smp, f32vec2(0.5, 0.5));
+  |                              ^^^^^^^^
+  = note: write 'textures[nonuniform(u32(material))]'
+)GOLD"
+			},
+			{
+				"invalid-descriptor-array",
+				"@input (mode = forward, id = \"t\") texture2d[4] t;\nfn main() {}\n", parseD<EntryKind::eFragment>,
+				R"GOLD(error[ASL0078]: an array of descriptors is only valid as a bound resource of a single dimension
+  --> M:1:35
+  |
+1 | @input (mode = forward, id = "t") texture2d[4] t;
+  |                                   ^^^^^^^^^
+)GOLD"
+			},
+			{
+				"misplaced-nonuniform",
+				"fn main() {\n\tlet i = 1u;\n\tlet x = nonuniform(i);\n}\n", parseD<EntryKind::eFragment>,
+				R"GOLD(error[ASL0079]: 'nonuniform' only marks the index of a descriptor array
+  --> M:3:10
+  |
+3 | 	let x = nonuniform(i);
+  |          ^^^^^^^^^^
+)GOLD"
+			},
+			{
+				"needless-nonuniform",
+				"@input (mode = bind, id = \"p\", class = push) block p { u32 k; };\n@input (mode = bind, id = \"textures\", class = texture) texture2d[4] textures;\n@input (mode = bind, id = \"smp\", class = sampler) sampler smp;\n@input (mode = forward, id = \"material\") u32 material;\nfn main() {\n\tlet c = sample(textures[nonuniform(p.k)], smp, f32vec2(0.5, 0.5));\n}\n", parseD<EntryKind::eFragment>,
+				R"GOLD(warning[ASL0080]: 'nonuniform' marks an index that is the same in every invocation
+  --> M:6:26
+  |
+6 | 	let c = sample(textures[nonuniform(p.k)], smp, f32vec2(0.5, 0.5));
+  |                          ^^^^^^^^^^
+)GOLD"
+			},
+			{
+				"opaque-value-escape",
+				"@input (mode = bind, id = \"tex\", class = texture) texture2d tex;\nfn main() {\n\tlet t = tex;\n}\n",
+				parseD<EntryKind::eFragment>,
+				R"GOLD(error[ASL0081]: a texture, sampler or image can only be used directly
+  --> M:3:10
+  |
+3 | 	let t = tex;
+  |          ^^^
+)GOLD"
+			},
+			{
 				"missing-vertex-offset", shadowVertex, [](StringView s_) {
 					const auto mod = mk(s_, EntryKind::eVertex);
 					auto res = lowerToIntermediate(mod, layoutOf(mod), Tier::eDev);
@@ -931,6 +987,6 @@ namespace AccelLang {
 			const auto exempt = StringView { info.key }.starts_with("internal-") || StringView { info.key }.starts_with("retired-");
 			EXPECT_EQ(count, exempt ? 0 : 1) << info.key;
 		}
-		EXPECT_EQ(std::size(table), 68uz);
+		EXPECT_EQ(std::size(table), 73uz);
 	}
 }

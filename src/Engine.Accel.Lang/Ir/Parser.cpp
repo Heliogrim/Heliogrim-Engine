@@ -153,8 +153,6 @@ namespace hg::engine::accel::lang::ir::detail {
 	/* One limit for every recursive production (conditions, @when blocks, includes, statements, expressions):
 	 * bad input must not overflow the stack */
 	constexpr u32 maxDepth = 256uL;
-	/* descriptor array count bound; the artifact reader enforces the same value */
-	constexpr u32 maxLayoutDescriptorCount = 1024uL;
 
 	static void parseSource(StringView name_, StringView source_, ref<Shared> shared_);
 
@@ -962,7 +960,7 @@ namespace hg::engine::accel::lang::ir::detail {
 	}
 
 	/* `Name` or `Name[N]` / `Name[]` (repeatable); reports and returns None on failure */
-	Opt<ir::TypeRef> Parser::type() {
+	Opt<ir::TypeRef> Parser::type(const bool descriptorArrayOk_) {
 		if (not at(TokenKind::eIdentifier)) {
 			syntaxError("a type");
 			return None;
@@ -1024,8 +1022,7 @@ namespace hg::engine::accel::lang::ir::detail {
 			const auto& open = take();
 			u32 count = 0uL;
 			const auto elementKind = _shared.mod.types[result->index].kind;
-			const auto opaque = elementKind == ir::TypeKind::eTexture || elementKind == ir::TypeKind::eSampler
-				|| elementKind == ir::TypeKind::eImage;
+			const auto opaque = ir::isOpaque(elementKind);
 			if (at(TokenKind::eIdentifier)) {
 				const auto& nameToken = take();
 				const auto& mod = _shared.mod;
@@ -1061,6 +1058,24 @@ namespace hg::engine::accel::lang::ir::detail {
 			desc.element = *result;
 			desc.count = count;
 			result = SomeVal(intern(std::move(desc)));
+		}
+
+		// an array of descriptors is only a binding; arrays of those never are
+		{
+			size_t depth = 0uz;
+			auto inner = *result;
+			while (_shared.mod.types[inner.index].kind == ir::TypeKind::eArray) {
+				inner = _shared.mod.types[inner.index].element;
+				++depth;
+			}
+			const auto innerKind = _shared.mod.types[inner.index].kind;
+			if (ir::isOpaque(innerKind) && depth > (descriptorArrayOk_ ? 1uz : 0uz)) {
+				error(
+					codes::asl("invalid-descriptor-array"),
+					name,
+					"an array of descriptors is only valid as a bound resource of a single dimension"
+				);
+			}
 		}
 
 		return SomeVal(*result);
@@ -1455,7 +1470,7 @@ namespace hg::engine::accel::lang::ir::detail {
 			decl.type = ir::TypeRef { static_cast<u32>(_shared.mod.types.size() - 1uz) };
 
 		} else {
-			const auto declType = type();
+			const auto declType = type(decl.mode == ir::BindMode::eBind);
 			if (not declType.has_value()) {
 				return recover();
 			}
@@ -1484,8 +1499,7 @@ namespace hg::engine::accel::lang::ir::detail {
 			decl.localName = nameToken.text;
 			const auto kind = _shared.mod.types[declType->index].kind;
 
-			if (decl.packing != ir::Packing::eDefault && (kind == ir::TypeKind::eTexture || kind == ir::TypeKind::eSampler || kind ==
-				ir::TypeKind::eImage)) {
+			if (decl.packing != ir::Packing::eDefault && ir::isOpaque(kind)) {
 				error(codes::asl("misplaced-qualifier"), nameToken, "'packing' is not allowed on opaque binding '" + decl.localName + "'");
 			}
 

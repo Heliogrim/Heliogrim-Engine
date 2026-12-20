@@ -84,6 +84,11 @@ namespace hg::engine::accel::lang::codes {
 		{ { { { "ASL" } }, 74 }, "internal-spirv-optimize", "compiler bug: spirv-opt failed on the generated module, it ships unoptimized" },
 		{ { { { "ASL" } }, 75 }, "contract-class-mismatch", "binding class differs from the class the stage provides" },
 		{ { { { "ASL" } }, 76 }, "contract-type-mismatch", "output type differs from the type the stage requires" },
+		{ { { { "ASL" } }, 77 }, "missing-nonuniform", "descriptor array index can differ between invocations but is not marked nonuniform" },
+		{ { { { "ASL" } }, 78 }, "invalid-descriptor-array", "array of descriptors is declared where only a single resource or plain data can go" },
+		{ { { { "ASL" } }, 79 }, "misplaced-nonuniform", "nonuniform marks something other than a descriptor array index" },
+		{ { { { "ASL" } }, 80 }, "needless-nonuniform", "nonuniform marks an index that is the same in every invocation" },
+		{ { { { "ASL" } }, 81 }, "opaque-value-escape", "texture, sampler or image value is stored, returned or passed instead of used directly" },
 	};
 
 	consteval ref<const diag::DiagnosticCodeInfo> asl(const StringView key_) {

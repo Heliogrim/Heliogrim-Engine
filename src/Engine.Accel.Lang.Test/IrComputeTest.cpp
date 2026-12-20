@@ -129,6 +129,21 @@ namespace AccelLang {
 		expectCovers(d.labels().front().at, source, "local_invocation_id.x == 0u");
 	}
 
+	TEST(ComputeTest, BarrierUnderWritableStorageConditionIsError) {
+		const String source = String { buffer } + "fn main() {\n\tif (buf.data[0] > 3u) {\n\t\tbarrier();\n\t}\n}\n";
+		EXPECT_EQ(
+			errorOf(source),
+			"'barrier' needs every invocation of a group together but runs under a condition that can differ between invocations"
+		);
+	}
+
+	TEST(ComputeTest, BarrierUnderReadOnlyStorageConditionIsValid) {
+		const String source =
+			"@input (mode = bind, id = \"buf\", class = storage, access = read) block buf { u32[] data; };\n"
+			"fn main() {\n\tif (buf.data[0] > 3u) {\n\t\tbarrier();\n\t}\n}\n";
+		EXPECT_EQ(errorOf(source), "");
+	}
+
 	TEST(ComputeTest, BarrierUnderWorkgroupIdBranchIsValid) {
 		EXPECT_EQ(errorOf("fn main() {\n\tif (workgroup_id.x > 3u) {\n\t\tbarrier();\n\t}\n}\n"), "");
 	}
@@ -159,10 +174,14 @@ namespace AccelLang {
 		EXPECT_EQ(errorOf(String { buffer } + "fn main() {\n\tlet old = atomic_add(buf.data[1], 1u);\n}\n"), "");
 	}
 
+	/* `let c = img` is itself an opaque escape (ASL0081), but the store through the local is still diagnosed after it */
 	TEST(ComputeTest, ImageStoreOnNonImageIsRejected) {
 		const auto writable = String { "@input (mode = bind, id = \"img\", class = image, access = write) image2d<rgba16f> img;\n" };
-		const auto message = errorOf(writable + "fn main() {\n\tlet c = img;\n\timage_store(c, s32vec2(0, 0), f32vec4(1.0));\n}\n");
-		EXPECT_EQ(message, "'image_store' needs a storage image variable, got local 'c'");
+		const auto res = parse(writable + "fn main() {\n\tlet c = img;\n\timage_store(c, s32vec2(0, 0), f32vec4(1.0));\n}\n");
+		ASSERT_FALSE(res.has_value());
+		const auto found = std::ranges::find(res.error(), "not-storage-resource", [](const auto& d) { return d.code()->key; });
+		ASSERT_NE(found, res.error().end());
+		EXPECT_EQ(found->message(), "'image_store' needs a storage image variable, got local 'c'");
 	}
 
 	TEST(ComputeTest, ImageStoreOnNonImageHasItsCode) {
@@ -170,7 +189,7 @@ namespace AccelLang {
 		const auto res = parse(writable + "fn main() {\n\tlet c = img;\n\timage_store(c, s32vec2(0, 0), f32vec4(1.0));\n}\n");
 		ASSERT_FALSE(res.has_value());
 		ASSERT_FALSE(res.error().empty());
-		EXPECT_EQ(res.error().front().code()->key, "not-storage-resource");
+		EXPECT_TRUE(std::ranges::any_of(res.error(), [](const auto& d) { return d.code()->key == "not-storage-resource"; }));
 	}
 
 	TEST(ComputeTest, UnsizedPushConstantHasItsCode) {

@@ -131,6 +131,8 @@ namespace {
 		u32 _loops = 0uL;
 		/* range expressions whose context is a borrow (alias initializer or call argument) */
 		Vector<u32> _borrowed;
+		/* index operands of descriptor-array accesses, the only places a `nonuniform(...)` mark is valid */
+		Vector<ExprRef> _markedIndices;
 		/* lhs of the compound assignment being checked: its conversion help goes on the rhs, the target cannot change */
 		size_t _compound = ~0uz;
 
@@ -476,6 +478,7 @@ namespace {
 					auto type = declared;
 					if (lhs.index < _mod.exprs.size()) {
 						const auto init = expr(lhs);
+						opaqueEscape(init);
 						if (valid(declared)) {
 							if (valid(init) && not coerce(lhs, declared)) {
 								incompatible(
@@ -506,7 +509,11 @@ namespace {
 
 					const auto type = expr(lhs);
 					const auto writes = _mod.stmts[ref_.index].mutable_;
-					if (lhs.index >= _mod.exprs.size() || not ir::isPlace(_mod, lhs)) {
+					opaqueEscape(type);
+					if (opaqueArray(type)) {
+						error(codes::asl("not-borrowable"), "a descriptor array cannot be borrowed");
+
+					} else if (lhs.index >= _mod.exprs.size() || not ir::isPlace(_mod, lhs)) {
 						error(codes::asl("not-borrowable"), "'&' needs a variable, a field or an element");
 
 					} else if (writes) {
@@ -641,6 +648,7 @@ namespace {
 				case StmtKind::eReturn: {
 					if (lhs.index < _mod.exprs.size()) {
 						const auto value = expr(lhs);
+						opaqueEscape(value);
 						if (valid(_ret) && valid(value) && not coerce(lhs, _ret)) {
 							incompatible(
 								"cannot return " + ir::quotedType(_mod.types, value) + " from a function returning " + ir::quotedType(
@@ -811,6 +819,12 @@ namespace {
 						construct(type, operands, types);
 					}
 					return type;
+				}
+				case ExprKind::eNonUniform: {
+					if (std::ranges::find(_markedIndices, ref_.index, &ExprRef::index) == _markedIndices.end()) {
+						error(codes::asl("misplaced-nonuniform"), "'nonuniform' only marks the index of a descriptor array");
+					}
+					return operands.empty() ? TypeRef {} : expr(operands[0]);
 				}
 				default: return {};
 			}
@@ -1280,6 +1294,11 @@ namespace {
 				}
 
 				const auto arg = expr(operands_.front());
+				if (opaqueArray(arg)) {
+					error(codes::asl("no-matching-overload"), "no overload of 'len' takes a descriptor array");
+					return {};
+				}
+
 				if (valid(arg) && not isKind(arg, TypeKind::eRegion)) {
 					error(codes::asl("type-mismatch"), "'len' needs a region, got " + ir::quotedType(_mod.types, arg));
 					return {};
@@ -1538,6 +1557,15 @@ namespace {
 			}
 
 			const auto base = expr(operands_[0]);
+			if (_mod.exprs[operands_[1].index].kind == ExprKind::eNonUniform && valid(base)) {
+				const auto& baseDesc = _mod.types[base.index];
+				if (baseDesc.kind == TypeKind::eArray) {
+					const auto elementKind = _mod.types[baseDesc.element.index].kind;
+					if (isOpaque(elementKind)) {
+						_markedIndices.emplace_back(operands_[1]);
+					}
+				}
+			}
 			const auto at = expr(operands_[1]);
 			if (valid(at) && not isInteger(at)) {
 				error(codes::asl("type-mismatch"), "index has type " + ir::quotedType(_mod.types, at) + ", expected an integer");
@@ -1839,6 +1867,33 @@ namespace {
 				);
 		}
 
+		/* array or region of textures, samplers or images */
+		[[nodiscard]] bool opaqueArray(const TypeRef type_) const {
+			if (not valid(type_)) {
+				return false;
+			}
+
+			const auto& desc = _mod.types[type_.index];
+			if (desc.kind != TypeKind::eArray && desc.kind != TypeKind::eRegion) {
+				return false;
+			}
+
+			const auto kind = _mod.types[desc.element.index].kind;
+			return isOpaque(kind);
+		}
+
+		/* textures, samplers and images are only used directly, never stored, returned or passed */
+		void opaqueEscape(const TypeRef type_) {
+			if (not valid(type_)) {
+				return;
+			}
+
+			const auto kind = _mod.types[type_.index].kind;
+			if (isOpaque(kind)) {
+				error(codes::asl("opaque-value-escape"), "a texture, sampler or image can only be used directly");
+			}
+		}
+
 		[[nodiscard]] TypeRef call(ExprRef ref_, ref<const String> name_, ref<const Vector<ExprRef>> operands_) {
 			Vector<TypeRef> args {};
 			auto known = true;
@@ -1939,6 +1994,10 @@ namespace {
 				if (regionArgument(args[i], params[i].type) && _mod.types[args[i].index].count == 0uL) {
 					error(codes::asl("type-mismatch"), "unsized array needs an explicit range");
 				}
+			}
+
+			for (const auto arg : args) {
+				opaqueEscape(arg);
 			}
 
 			refArguments(name_, _mod.functions[*chosen], operands_);
@@ -2083,6 +2142,8 @@ namespace {
 			_warned(mod_.exprs.size(), false) {}
 
 		[[nodiscard]] ir::Diagnostics run() {
+			checkDescriptorIndices();
+
 			/* via-chain reports first (they win the per-call dedupe), then direct ones */
 			for (const auto recurse : { true, false }) {
 				for (auto f = 0uz; f < _mod.functions.size(); ++f) {
@@ -2102,6 +2163,51 @@ namespace {
 		bool _recurse = false;
 		/* the divergent condition behind the statement being walked */
 		ir::SourceLoc _cause {};
+
+		/* source-like spelling of an index expression for the `nonuniform(...)` hint */
+		[[nodiscard]] String spell(const ir::ExprRef ref_) const {
+			if (ref_.index >= _mod.exprs.size()) {
+				return "...";
+			}
+
+			const auto& e = _mod.exprs[ref_.index];
+			const auto operand = [&](size_t at_) {
+				return at_ < e.operands.size() ? spell(e.operands[at_]) : String { "..." };
+			};
+			switch (e.kind) {
+				case ir::ExprKind::eLiteral: return ir::literalText(e.literal);
+				case ir::ExprKind::eNameRef: return e.name;
+				case ir::ExprKind::eField: return operand(0uz) + "." + e.name;
+				case ir::ExprKind::eIndex: return operand(0uz) + "[" + operand(1uz) + "]";
+				case ir::ExprKind::eUnary: return String { ir::spelling(e.op) } + operand(0uz);
+				case ir::ExprKind::eBinary: return "(" + operand(0uz) + " " + String { ir::spelling(e.op) } + " " + operand(1uz) + ")";
+				case ir::ExprKind::eCall:
+				case ir::ExprKind::eConstruct:
+				case ir::ExprKind::eBuiltin: {
+					String args {};
+					for (auto i = 0uz; i < e.operands.size(); ++i) {
+						args += (i == 0uz ? "" : ", ") + operand(i);
+					}
+					return e.name + "(" + args + ")";
+				}
+				case ir::ExprKind::eNonUniform: return operand(0uz);
+				default: return "...";
+			}
+		}
+
+		[[nodiscard]] static String laneWhat(const ir::LaneSource kind_) {
+			switch (kind_) {
+				case ir::LaneSource::eForwardInput: return "a forward input";
+				case ir::LaneSource::eBuiltinVariable: return "a builtin variable";
+				case ir::LaneSource::eBuiltinCall: return "a builtin result";
+				case ir::LaneSource::eUserCall: return "a function result";
+				case ir::LaneSource::eParameter: return "a parameter";
+				case ir::LaneSource::eStorageRead: return "a writable storage buffer";
+				case ir::LaneSource::eLocal: return "a local that holds a per-invocation value";
+				case ir::LaneSource::eWorkgroup: return "a workgroup variable";
+				default: return "a per-invocation value";
+			}
+		}
 
 		void warn(ir::ExprRef at_) {
 			if (_warned[at_.index]) {
@@ -2188,6 +2294,70 @@ namespace {
 
 			_recurse = recurse_;
 			walkStmt(fn.body->root, whole_);
+		}
+
+		/* B5: descriptor array indices must be marked `nonuniform` exactly when they can differ between invocations */
+		void checkDescriptorIndices() {
+			for (auto i = 0uz; i < _mod.exprs.size(); ++i) {
+				const auto& e = _mod.exprs[i];
+				if (e.kind != ir::ExprKind::eIndex || e.operands.size() != 2uz || e.operands[0].index >= _mod.exprs.size()) {
+					continue;
+				}
+
+				const auto baseType = _mod.exprs[e.operands[0].index].type;
+				if (baseType.index >= _mod.types.size() || _mod.types[baseType.index].kind != ir::TypeKind::eArray) {
+					continue;
+				}
+
+				const auto elementKind = _mod.types[_mod.types[baseType.index].element.index].kind;
+				if (elementKind != ir::TypeKind::eTexture && elementKind != ir::TypeKind::eSampler && elementKind != ir::TypeKind::eImage) {
+					continue;
+				}
+
+				const auto index = e.operands[1];
+				if (index.index >= _mod.exprs.size()) {
+					continue;
+				}
+
+				const auto& at = _mod.exprs[index.index];
+				if (at.kind == ir::ExprKind::eNonUniform) {
+					if (not at.operands.empty() && at.operands[0].index < _mod.exprs.size() && _uniformity.uniformExpr[at.operands[0].index]) {
+						_diags.emplace_back(
+							ir::Diagnostic::warning(codes::asl("needless-nonuniform"), "'nonuniform' marks an index that is the same in every invocation")
+							.at(spanIn(_mod, at.loc))
+						);
+					}
+					continue;
+				}
+
+				if (_uniformity.uniformExpr[index.index]) {
+					continue;
+				}
+
+				const auto leaf = _uniformity.laneLeaf[index.index];
+				const auto leafName = leaf.index < _mod.exprs.size() ? _mod.exprs[leaf.index].name : String {};
+				const auto baseName = spell(e.operands[0]);
+				const auto message = "index into '" + baseName + "' can differ between invocations but is not marked 'nonuniform'";
+				/* a top-level binary is spelled parenthesised; the call parentheses already group it */
+				auto spelled = spell(index);
+				if (_mod.exprs[index.index].kind == ir::ExprKind::eBinary) {
+					spelled = spelled.substr(1uz, spelled.size() - 2uz);
+				}
+				const auto hint = "write '" + baseName + "[nonuniform(" + spelled + ")]'";
+				const auto where = spanIn(_mod, ir::exprRange(_mod, index, e.loc));
+				if (leaf.index < _mod.exprs.size()) {
+					_diags.emplace_back(
+						ir::Diagnostic::error(codes::asl("missing-nonuniform"), message).at(where)
+						.label(
+							spanIn(_mod, _uniformity.laneSource[index.index]),
+							"'" + leafName + "' is " + laneWhat(_uniformity.laneKind[index.index]) + ", its value differs per invocation"
+						)
+						.note(hint)
+					);
+				} else {
+					_diags.emplace_back(ir::Diagnostic::error(codes::asl("missing-nonuniform"), message).at(where).note(hint));
+				}
+			}
 		}
 	};
 }

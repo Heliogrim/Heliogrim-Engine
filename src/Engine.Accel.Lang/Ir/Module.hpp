@@ -257,6 +257,14 @@ namespace hg::engine::accel::lang::ir {
 		e2DArray
 	};
 
+	/* textures, samplers and storage images: bound as descriptors, never stored or passed by value */
+	[[nodiscard]] constexpr bool isOpaque(const TypeKind kind_) noexcept {
+		return kind_ == TypeKind::eTexture || kind_ == TypeKind::eSampler || kind_ == TypeKind::eImage;
+	}
+
+	/* descriptor array count bound shared by the parser and the artifact reader */
+	constexpr u32 maxLayoutDescriptorCount = 1024uL;
+
 	struct FieldDesc {
 		String name;
 		TypeRef type;

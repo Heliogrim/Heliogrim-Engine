@@ -603,4 +603,83 @@ namespace AccelLang {
 		const auto message = firstMessage("fn F(a: f32) -> f32vec3 {\n\treturn a > 0.5 ? f32vec3(1.0) : f32vec2(1.0);\n}\n");
 		EXPECT_TRUE(message.contains("branches of '?:' have types")) << message;
 	}
+
+	namespace {
+		constexpr auto arrayTextures = "@input (mode = bind, id = \"textures\", class = texture) texture2d[4] textures;\n";
+		constexpr auto singleTexture = "@input (mode = bind, id = \"tex\", class = texture) texture2d tex;\n";
+
+		/* key of the first error, "" when the module checks */
+		[[nodiscard]] String keyOf(const StringView source_, const EntryKind entry_ = EntryKind::eFragment) {
+			auto res = parseModule("M", source_, entry_, ModuleResolver { noIncludes });
+			return res.has_value() || res.error().empty() ? String {} : String { res.error().front().code()->key };
+		}
+	}
+
+	TEST(TypecheckTest, OpaqueValueEscapes) {
+		const String head { singleTexture };
+		EXPECT_EQ(keyOf(head + "fn main() {\n\tlet t = tex;\n}\n"), "opaque-value-escape");
+		EXPECT_EQ(keyOf(head + "fn f() -> texture2d {\n\treturn tex;\n}\nfn main() {}\n"), "opaque-value-escape");
+		EXPECT_EQ(keyOf(head + "fn g(t: texture2d) {}\nfn main() {\n\tg(tex);\n}\n"), "opaque-value-escape");
+		EXPECT_EQ(keyOf(head + "fn main() {\n\tlet t = &tex;\n}\n"), "opaque-value-escape");
+	}
+
+	TEST(TypecheckTest, InvalidDescriptorArrayCases) {
+		const String forward { "@input (mode = forward, id = \"t\") texture2d[4] t;\nfn main() {}\n" };
+		const String workgroup { "workgroup t: texture2d[4];\nfn main() {}\n" };
+		const String member { "@input (mode = bind, id = \"u\", class = uniform) block u { texture2d[2] t; };\nfn main() {}\n" };
+		const String push { "@input (mode = bind, id = \"p\", class = push) block p { texture2d[2] t; };\nfn main() {}\n" };
+		const String local { "fn main() {\n\tlet a: texture2d[2];\n}\n" };
+		const String param { "fn f(t: texture2d[4]) {}\nfn main() {}\n" };
+		const String nested { "@input (mode = bind, id = \"t\", class = texture) texture2d[2][2] t;\nfn main() {}\n" };
+		EXPECT_EQ(keyOf(workgroup, EntryKind::eCompute), "invalid-descriptor-array");
+		for (const auto& source : { forward, member, push, local, param, nested }) {
+			EXPECT_EQ(keyOf(source), "invalid-descriptor-array") << source;
+		}
+		EXPECT_EQ(keyOf(String { arrayTextures } + "fn main() {}\n"), "");
+	}
+
+	TEST(TypecheckTest, MisplacedNonuniformCases) {
+		const String head { arrayTextures };
+		const String buffer { "@input (mode = bind, id = \"buf\", class = storage) block buf { u32[4] data; };\n" };
+		EXPECT_EQ(keyOf(buffer + "fn main() {\n\tlet i = 1u;\n\tlet x = buf.data[nonuniform(i)];\n}\n"), "misplaced-nonuniform");
+		EXPECT_EQ(keyOf("fn main() {\n\tlet i = 1u;\n\tlet a = u32[4](0u, 0u, 0u, 0u);\n\tlet x = a[nonuniform(i)];\n}\n"), "misplaced-nonuniform");
+		EXPECT_EQ(keyOf("fn main() {\n\tlet i = 1u;\n\tlet v = f32vec4(1.0);\n\tlet x = v[nonuniform(i)];\n}\n"), "misplaced-nonuniform");
+		EXPECT_EQ(keyOf("fn main() {\n\tlet i = 1u;\n\tlet x = nonuniform(i);\n}\n"), "misplaced-nonuniform");
+		auto res = parseModule(
+			"M",
+			head + "fn main() {\n\tlet i = 1u;\n\tlet t = textures[nonuniform(nonuniform(i))];\n}\n",
+			EntryKind::eFragment,
+			ModuleResolver { noIncludes }
+		);
+		ASSERT_FALSE(res.has_value());
+		EXPECT_EQ(std::ranges::count_if(res.error(), [](const auto& d_) { return d_.code()->key == StringView { "misplaced-nonuniform" }; }), 1);
+	}
+
+	TEST(TypecheckTest, DescriptorArrayElementEscapes) {
+		const String head { arrayTextures };
+		EXPECT_EQ(keyOf(head + "fn main() {\n\tlet t = textures[0u];\n}\n"), "opaque-value-escape");
+		EXPECT_EQ(keyOf(head + "fn f() -> texture2d {\n\treturn textures[0u];\n}\nfn main() {}\n"), "opaque-value-escape");
+		EXPECT_EQ(keyOf(head + "fn g(t: texture2d) {}\nfn main() {\n\tg(textures[0u]);\n}\n"), "opaque-value-escape");
+		EXPECT_EQ(keyOf(head + "fn main() {\n\tlet t = &textures[0u];\n}\n"), "opaque-value-escape");
+	}
+
+	TEST(TypecheckTest, DescriptorArrayIsNotBorrowable) {
+		const String head { arrayTextures };
+		EXPECT_EQ(keyOf(head + "fn main() {\n\tlet t = &textures;\n}\n"), "not-borrowable");
+		EXPECT_EQ(keyOf(head + "fn main() {\n\tlet t = &textures[0 .. 4];\n}\n"), "not-borrowable");
+	}
+
+	TEST(TypecheckTest, DescriptorArrayIndexMustBeInteger) {
+		EXPECT_EQ(keyOf(String { arrayTextures } + "fn main() {\n\tlet i = textures[1.0];\n}\n"), "type-mismatch");
+	}
+
+	TEST(TypecheckTest, LenOfDescriptorArrayIsNoMatchingOverload) {
+		EXPECT_EQ(keyOf(String { arrayTextures } + "fn main() {\n\tlet n = len(textures);\n}\n"), "no-matching-overload");
+	}
+
+	TEST(TypecheckTest, ImageStoreIntoNonuniformElementIsAccepted) {
+		const auto source = "@input (mode = bind, id = \"images\", class = image, access = write) image2d<rgba16f>[4] images;\n"
+			"fn main() {\n\tlet k = local_invocation_id.x;\n\timage_store(images[nonuniform(k)], s32vec2(0, 0), f32vec4(1.0));\n}\n";
+		EXPECT_EQ(keyOf(source, EntryKind::eCompute), "");
+	}
 }

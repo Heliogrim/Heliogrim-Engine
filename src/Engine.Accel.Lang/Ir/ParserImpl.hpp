@@ -231,7 +231,7 @@ namespace hg::engine::accel::lang::ir::detail {
 
 		[[nodiscard]] Opt<ir::TypeRef> namedType(StringView name_);
 
-		[[nodiscard]] Opt<ir::TypeRef> type();
+		[[nodiscard]] Opt<ir::TypeRef> type(const bool descriptorArrayOk_ = false);
 
 		[[nodiscard]] Opt<Vector<ir::FieldDesc>> fields();
 
