@@ -1,7 +1,7 @@
 #pragma once
 
 #include "BufferObject.hpp"
-#include "../API/__vkFwd.hpp"
+#include "../API/VkFlagStore.hpp"
 #include "../Geometry/Vertex.hpp"
 #include "../Memory/AllocatedMemory.hpp"
 

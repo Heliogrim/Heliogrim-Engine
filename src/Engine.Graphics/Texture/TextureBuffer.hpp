@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../API/__vkFwd.hpp"
+#include "../API/VkFlagStore.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
