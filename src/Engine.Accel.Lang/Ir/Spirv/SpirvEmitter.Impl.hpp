@@ -69,6 +69,8 @@ namespace hg::engine::accel::lang::ir::spirv {
 			bool std140 = false;
 			u32 basePointee = 0uL;
 			TypeRef type {};
+			/* marked `nonuniform(...)` index into a descriptor array: the access chain and its load are decorated */
+			bool nonUniform = false;
 		};
 
 	public:
@@ -85,6 +87,8 @@ namespace hg::engine::accel::lang::ir::spirv {
 		SpirvWriter w {};
 		Diagnostics diagnostics {};
 		std::set<spv::Capability> capabilities {};
+		/* ids already decorated `NonUniform` */
+		std::set<u32> nonUniformIds {};
 
 		/* value type ids by TypeRef (0 = not yet declared) */
 		Vector<u32> valueTypes {};
@@ -145,6 +149,9 @@ namespace hg::engine::accel::lang::ir::spirv {
 		[[nodiscard]] bool literalWords(ref<const TypeDesc> scalar_, ref<const LiteralValue> literal_, ref<Ops> out_, const SourceLoc loc_);
 
 		void require(const spv::Capability capability_);
+
+		/* `OpDecorate NonUniform` once per id; requires ShaderNonUniform */
+		void decorateNonUniform(const u32 id_);
 
 		void fail(ref<const DiagnosticCodeInfo> code_, SourceLoc loc_, String message_);
 

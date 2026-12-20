@@ -61,6 +61,12 @@ namespace hg::engine::accel::lang::ir::spirv {
 			}
 			case TypeKind::eArray: {
 				const auto element = type(desc.element);
+				if (desc.count == 0uL) {
+					const auto* el = desc.element.index < mod.types.size() ? &mod.types[desc.element.index] : nullptr;
+					if (el != nullptr && isOpaque(el->kind)) {
+						require(spv::Capability::RuntimeDescriptorArray);
+					}
+				}
 				id = desc.count > 0uL ?
 					w.type(spv::Op::OpTypeArray, Ops { element, u32Constant(desc.count) }) :
 					w.type(spv::Op::OpTypeRuntimeArray, Ops { element });
@@ -331,6 +337,13 @@ namespace hg::engine::accel::lang::ir::spirv {
 
 	void Impl::require(const spv::Capability capability_) {
 		capabilities.emplace(capability_);
+	}
+
+	void Impl::decorateNonUniform(const u32 id_) {
+		if (nonUniformIds.emplace(id_).second) {
+			require(spv::Capability::ShaderNonUniform);
+			w.annotation(spv::Op::OpDecorate, Ops { id_, w32(spv::Decoration::NonUniform) });
+		}
 	}
 
 	void Impl::fail(ref<const DiagnosticCodeInfo> code_, SourceLoc loc_, String message_) {

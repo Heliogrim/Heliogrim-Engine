@@ -213,6 +213,9 @@ namespace hg::engine::accel::lang::ir::spirv {
 			case ExprKind::eTernary: {
 				return ternary(e);
 			}
+			case ExprKind::eNonUniform: {
+				return value(e.operands[0]);
+			}
 			default: {
 				internal(*this, e.loc, "expression kind not lowered before SPIR-V emission");
 				return 0uL;
@@ -284,6 +287,32 @@ namespace hg::engine::accel::lang::ir::spirv {
 					return {};
 				}
 
+				const auto at = [&](const TypeRef ref_) -> ptr<const TypeDesc> { return ref_.index < mod.types.size() ? &mod.types[ref_.index] : nullptr; };
+				const auto* baseDesc = at(mod.exprs[e.operands[0].index].type);
+				if (p.storage == spv::StorageClass::UniformConstant && baseDesc != nullptr && baseDesc->kind == TypeKind::eArray) {
+					const auto& marker = mod.exprs[e.operands[1].index];
+					const auto marked = marker.kind == ExprKind::eNonUniform;
+					const auto& index = marked ? mod.exprs[marker.operands[0].index] : marker;
+					// a spec constant is not constant for the capability rule
+					const auto constant = index.kind == ExprKind::eLiteral ||
+						(index.kind == ExprKind::eNameRef && index.constant.index != none &&
+							index.constant.index < mod.constants.size() && not mod.constants[index.constant.index].specId.has_value());
+					const auto* el = at(baseDesc->element);
+					const auto storageImage = el != nullptr && el->kind == TypeKind::eImage;
+					if (marked) {
+						require(storageImage ?
+							spv::Capability::StorageImageArrayNonUniformIndexing :
+							spv::Capability::SampledImageArrayNonUniformIndexing);
+						p.nonUniform = true;
+					}
+
+					if (not constant) {
+						require(storageImage ?
+							spv::Capability::StorageImageArrayDynamicIndexing :
+							spv::Capability::SampledImageArrayDynamicIndexing);
+					}
+				}
+
 				p.indices.emplace_back(value(e.operands[1]));
 				p.type = e.type;
 				return p;
@@ -302,6 +331,10 @@ namespace hg::engine::accel::lang::ir::spirv {
 		const auto ptr = pointerOf(place_);
 		const auto pointee = pointeeOf(place_);
 		const auto v = op(spv::Op::OpLoad, pointee, Ops { ptr });
+		if (place_.nonUniform) {
+			decorateNonUniform(ptr);
+			decorateNonUniform(v);
+		}
 		return fromLaid(place_.type, pointee, v, place_.std140);
 	}
 
@@ -446,6 +479,9 @@ namespace hg::engine::accel::lang::ir::spirv {
 					0uL;
 				const auto sampledType = w.type(spv::Op::OpTypeSampledImage, Ops { type(mod.exprs[texture.index].type) });
 				const auto sampled = op(spv::Op::OpSampledImage, sampledType, Ops { img, smp });
+				if (nonUniformIds.contains(img) || nonUniformIds.contains(smp)) {
+					decorateNonUniform(sampled);
+				}
 				const auto vec4 = shaped(ScalarKind::eFloat, 32uL, 4uL);
 				// implicit lod needs derivatives (fragment only); elsewhere GLSL texture() samples lod 0
 				const auto implicit = mod.entry == EntryKind::eFragment;

@@ -111,19 +111,17 @@ namespace hg::engine::accel::lang::ir::spirv {
 			}
 
 			const auto* desc = at(binding.type);
-			const auto isOpaque = [](const auto* d_) {
-				return d_ != nullptr && (d_->kind == TypeKind::eTexture || d_->kind == TypeKind::eSampler || d_->kind == TypeKind::eImage);
-			};
+			const auto isOpaqueDesc = [](const auto* d_) { return d_ != nullptr && isOpaque(d_->kind); };
 			// a descriptor array: one array level over an opaque element
 			const auto* element = desc != nullptr && desc->kind == TypeKind::eArray ? at(desc->element) : nullptr;
-			const auto* leaf = isOpaque(element) ? element : desc;
+			const auto* leaf = isOpaqueDesc(element) ? element : desc;
 			const auto fits = binding.bindClass == BindClass::eTexture ?
 				leaf != nullptr && leaf->kind == TypeKind::eTexture :
 				binding.bindClass == BindClass::eSampler ?
 				leaf != nullptr && leaf->kind == TypeKind::eSampler :
 				binding.bindClass == BindClass::eStorageImage ?
 				leaf != nullptr && leaf->kind == TypeKind::eImage :
-				desc != nullptr && not isOpaque(leaf);
+				desc != nullptr && not isOpaqueDesc(leaf);
 			if (not fits) {
 				user(codes::asl("binding-class-mismatch"), binding.loc, "type of binding '" + binding.id + "' does not fit its class");
 				continue;

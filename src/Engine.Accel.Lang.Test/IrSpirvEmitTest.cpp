@@ -1022,3 +1022,134 @@ TEST(IrSpirvEmitTest, MatrixStrideFollowsLayout) {
 	);
 	EXPECT_TRUE(has(storage.text, "MatrixStride 8")) << storage.text;
 }
+
+namespace {
+	constexpr StringView arrayBindings =
+		"@input (mode = bind, id = \"p\", class = push) block p { u32 k; };\n"
+		"@input (mode = bind, id = \"textures\", class = texture) texture2d[4] textures;\n"
+		"@input (mode = bind, id = \"samplers\", class = sampler) sampler[2] samplers;\n"
+		"@input (mode = forward, id = \"m\") u32 m;\n"
+		"@input (mode = forward, id = \"uv\") f32vec2 uv;\n";
+
+	/* opcodes of the instructions that define the ids carrying `OpDecorate <id> NonUniform`, in decoration order */
+	[[nodiscard]] Vector<String> nonUniformOps(ref<const String> text_) {
+		Vector<String> out {};
+		std::size_t at = 0uz;
+		while ((at = text_.find("OpDecorate %", at)) != String::npos) {
+			const auto end = text_.find('\n', at);
+			const auto line = text_.substr(at, end == String::npos ? String::npos : end - at);
+			at = end == String::npos ? text_.size() : end;
+			if (not line.ends_with(" NonUniform")) {
+				continue;
+			}
+
+			const auto id = line.substr(12uz, line.size() - 12uz - 11uz);
+			const auto def = text_.find("%" + id + " = Op");
+			out.emplace_back(def == String::npos ? "<undefined>" : text_.substr(def + id.size() + 4uz, text_.find(' ', def + id.size() + 4uz) - (def + id.size() + 4uz)));
+		}
+		return out;
+	}
+}
+
+TEST(IrSpirvEmitTest, NonUniformOnSampleLodPath) {
+	const auto out = emitOf(
+		String { arrayBindings } +
+		"fn main() {\n\tlet c = sample_lod(textures[nonuniform(m)], samplers[0u], uv, 0.0);\n}\n",
+		EntryKind::eFragment
+	);
+	EXPECT_EQ(nonUniformOps(out.text), (Vector<String> { "OpAccessChain", "OpLoad", "OpSampledImage" })) << out.text;
+}
+
+TEST(IrSpirvEmitTest, NonUniformOnSamplePath) {
+	const auto out = emitOf(
+		String { arrayBindings } + "fn main() {\n\tlet c = sample(textures[nonuniform(m)], samplers[0u], uv);\n}\n",
+		EntryKind::eFragment
+	);
+	EXPECT_EQ(nonUniformOps(out.text), (Vector<String> { "OpAccessChain", "OpLoad", "OpSampledImage" })) << out.text;
+}
+
+TEST(IrSpirvEmitTest, NonUniformOnTextureSizePath) {
+	const auto out = emitOf(
+		String { arrayBindings } + "fn main() {\n\tlet s = texture_size(textures[nonuniform(m)], samplers[0u], 0);\n}\n",
+		EntryKind::eFragment
+	);
+	EXPECT_EQ(nonUniformOps(out.text), (Vector<String> { "OpAccessChain", "OpLoad" })) << out.text;
+}
+
+TEST(IrSpirvEmitTest, NonUniformOnSamplerArrayIndex) {
+	const auto out = emitOf(
+		String { arrayBindings } + "fn main() {\n\tlet c = sample(textures[0u], samplers[nonuniform(m)], uv);\n}\n",
+		EntryKind::eFragment
+	);
+	EXPECT_EQ(nonUniformOps(out.text), (Vector<String> { "OpAccessChain", "OpLoad", "OpSampledImage" })) << out.text;
+	EXPECT_TRUE(has(out.text, "OpCapability SampledImageArrayNonUniformIndexing")) << out.text;
+}
+
+TEST(IrSpirvEmitTest, NonUniformOnStorageImagePaths) {
+	const auto out = emitOf(
+		"@input (mode = bind, id = \"images\", class = image, access = read_write) image2d<rgba8>[4] images;\n"
+		"@compute (local_size = [4, 1, 1])\nfn main() {\n"
+		"\tlet i = local_invocation_id.x;\n"
+		"\tlet v = image_load(images[nonuniform(i)], s32vec2(0, 0));\n"
+		"\timage_store(images[nonuniform(i)], s32vec2(0, 0), v);\n"
+		"\tlet s = image_size(images[nonuniform(i)]);\n}\n",
+		EntryKind::eCompute
+	);
+	EXPECT_EQ(
+		nonUniformOps(out.text),
+		(Vector<String> { "OpAccessChain", "OpLoad", "OpAccessChain", "OpLoad", "OpAccessChain", "OpLoad" })
+	) << out.text;
+	EXPECT_TRUE(has(out.text, "OpCapability StorageImageArrayNonUniformIndexing")) << out.text;
+	EXPECT_TRUE(has(out.text, "OpCapability StorageImageArrayDynamicIndexing")) << out.text;
+	EXPECT_FALSE(has(out.text, "OpCapability SampledImageArray")) << out.text;
+}
+
+TEST(IrSpirvEmitTest, UnmarkedUniformIndexHasNoNonUniform) {
+	const auto out = emitOf(
+		String { arrayBindings } + "fn main() {\n\tlet c = sample(textures[p.k], samplers[0u], uv);\n}\n",
+		EntryKind::eFragment
+	);
+	EXPECT_TRUE(nonUniformOps(out.text).empty()) << out.text;
+	EXPECT_FALSE(has(out.text, "ShaderNonUniform")) << out.text;
+	EXPECT_TRUE(has(out.text, "OpCapability SampledImageArrayDynamicIndexing")) << out.text;
+}
+
+TEST(IrSpirvEmitTest, ConstantIndexIntoTextureArrayNeedsNoIndexingCapability) {
+	const auto out = emitOf(
+		String { arrayBindings } + "fn main() {\n\tlet c = sample(textures[2u], samplers[0u], uv);\n}\n",
+		EntryKind::eFragment
+	);
+	EXPECT_EQ(count(out.text, "ArrayDynamicIndexing") + count(out.text, "ArrayNonUniformIndexing") + count(out.text, "ShaderNonUniform"), 0uz)
+		<< out.text;
+	EXPECT_FALSE(has(out.text, "RuntimeDescriptorArray")) << out.text;
+}
+
+TEST(IrSpirvEmitTest, RuntimeTextureArrayDeclaresRuntimeDescriptorArray) {
+	const auto runtime = emitOf(
+		"@input (mode = bind, id = \"textures\", class = texture) texture2d[] textures;\n"
+		"@input (mode = bind, id = \"samplers\", class = sampler) sampler smp;\n"
+		"fn main() {\n\tlet c = sample(textures[1u], smp, f32vec2(0.5));\n}\n",
+		EntryKind::eFragment
+	);
+	EXPECT_TRUE(has(runtime.text, "OpTypeRuntimeArray")) << runtime.text;
+	EXPECT_TRUE(has(runtime.text, "OpCapability RuntimeDescriptorArray")) << runtime.text;
+	EXPECT_TRUE(has(runtime.text, "DescriptorSet 0")) << runtime.text;
+
+	const auto sized = emitOf(
+		String { arrayBindings } + "fn main() {\n\tlet c = sample(textures[2u], samplers[0u], uv);\n}\n",
+		EntryKind::eFragment
+	);
+	EXPECT_FALSE(has(sized.text, "RuntimeDescriptorArray")) << sized.text;
+}
+
+TEST(IrSpirvEmitTest, CapabilitySetIsExactlyTheNeededRows) {
+	const auto out = emitOf(
+		String { arrayBindings } + "fn main() {\n\tlet c = sample_lod(textures[nonuniform(m)], samplers[0u], uv, 0.0);\n}\n",
+		EntryKind::eFragment
+	);
+	EXPECT_TRUE(has(out.text, "OpCapability ShaderNonUniform")) << out.text;
+	EXPECT_TRUE(has(out.text, "OpCapability SampledImageArrayNonUniformIndexing")) << out.text;
+	EXPECT_TRUE(has(out.text, "OpCapability SampledImageArrayDynamicIndexing")) << out.text;
+	EXPECT_FALSE(has(out.text, "StorageImageArray")) << out.text;
+	EXPECT_FALSE(has(out.text, "RuntimeDescriptorArray")) << out.text;
+}
