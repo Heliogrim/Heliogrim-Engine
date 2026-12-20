@@ -1,3 +1,7 @@
+#if defined(_MSC_VER)
+#include <Windows.h>
+#endif
+
 #include <Engine.Common/__macro.hpp>
 
 import Editor.Core;
@@ -79,8 +83,6 @@ int main(int argc_, char** argv_) {
 }
 
 #if defined(_MSC_VER)
-
-#include <Windows.h>
 
 int WinMain(HINSTANCE hInstance_, HINSTANCE hPrevInstance_, char*, int nsCmd_) {
 	return main_impl(__argc, __argv);

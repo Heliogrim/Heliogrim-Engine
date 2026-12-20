@@ -1,8 +1,10 @@
-#include "Surface.hpp"
-
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Common/SDL3.hpp>
 #include <Engine.Common/stdafx.h>
+
+/**/
+
+#include "Surface.hpp"
 
 #include "../__macro.hpp"
 #include "../API/VkTranslate.hpp"
