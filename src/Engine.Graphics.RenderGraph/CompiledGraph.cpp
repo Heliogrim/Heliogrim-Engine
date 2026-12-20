@@ -38,7 +38,8 @@ CompiledGraph::CompiledGraph(
 	Vector<SwitchRange> switchTables_,
 	Vector<accel::FixedState> passStates_,
 	Vector<engine::diag::Diagnostic> warnings_,
-	Vector<Vector<AttachmentOps>> attachments_
+	Vector<Vector<AttachmentOps>> attachments_,
+	Vector<CompiledReadback> readbacks_
 ) :
 	_key(key_),
 	_graph(std::move(graph_)),
@@ -48,7 +49,8 @@ CompiledGraph::CompiledGraph(
 	_switchTables(std::move(switchTables_)),
 	_passStates(std::move(passStates_)),
 	_warnings(std::move(warnings_)),
-	_attachments(std::move(attachments_)) {
+	_attachments(std::move(attachments_)),
+	_readbacks(std::move(readbacks_)) {
 	_passSites.reserve(_passes.size());
 	for (const auto& pass : _passes) {
 		_passSites.push_back(&obs::registerSite(std::string_view { _graph.declaration.passes[pass.index].name }));
@@ -95,6 +97,10 @@ ref<const Vector<Vector<AttachmentOps>>> CompiledGraph::attachments() const noex
 
 ref<const Vector<DeclaredHostTask>> CompiledGraph::hostTasks() const noexcept {
 	return _graph.declaration.hostTasks;
+}
+
+ref<const Vector<CompiledReadback>> CompiledGraph::readbacks() const noexcept {
+	return _readbacks;
 }
 
 ref<const Vector<ptr<const obs::SpanSite>>> CompiledGraph::passSites() const noexcept {

@@ -73,6 +73,23 @@ Result<Arci<const CompiledGraph>, Vector<engine::diag::Diagnostic>> GraphCompile
 		return result_type::unexpected(std::move(diags));
 	}
 
+	Vector<CompiledReadback> readbacks;
+	readbacks.reserve(graph.declaration.readbacks.size());
+	for (u32 i = 0u; i < graph.declaration.readbacks.size(); ++i) {
+		const auto& declared = graph.declaration.readbacks[i];
+		const auto at = std::ranges::find(ordered, declared.pass);
+		assertrt(at != ordered.end());
+		readbacks.push_back(
+			CompiledReadback {
+				.handle = ReadbackHandle { i },
+				.name = declared.name,
+				.source = declared.source,
+				.target = declared.target,
+				.position = static_cast<u32>(at - ordered.begin())
+			}
+		);
+	}
+
 	return result_type::expected(
 		Arci<const CompiledGraph> {
 			Arci<CompiledGraph>::create(
@@ -84,7 +101,8 @@ Result<Arci<const CompiledGraph>, Vector<engine::diag::Diagnostic>> GraphCompile
 				std::move(switches),
 				std::move(*states),
 				std::move(diags),
-				std::move(attachments)
+				std::move(attachments),
+				std::move(readbacks)
 			)
 		}
 	);
