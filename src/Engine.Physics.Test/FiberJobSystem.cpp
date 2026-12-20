@@ -64,6 +64,75 @@ namespace hg::test {
 
 			waiter.join();
 		}
+
+		constexpr auto stressWidth = 3u;
+		constexpr auto stressParents = 4u;
+		constexpr auto stressChildren = 2u;
+		constexpr auto stressRounds = 150u;
+
+		struct StressShared {
+			std::atomic<u32> running { 0u };
+			std::atomic<u32> peakInBody { 0u };
+			std::atomic<u32> badRounds { 0u };
+			std::atomic<u32> finished { 0u };
+		};
+
+		struct StressContext {
+			std::array<std::atomic<u32>, stressParents * (1u + stressChildren)> ran {};
+		};
+
+		void enterBody(ref<StressShared> shared_) {
+			const auto now = shared_.running.fetch_add(1u) + 1u;
+			auto seen = shared_.peakInBody.load();
+			while (seen < now && not shared_.peakInBody.compare_exchange_weak(seen, now)) {}
+			std::this_thread::yield();
+		}
+
+		/** One queuing context: parents queue their children from the body, one barrier, reused for every round. */
+		void runStressContext(ref<FiberJobSystem> jobSystem_, ref<StressContext> context_, ref<StressShared> shared_) {
+			auto* const barrier = jobSystem_.CreateBarrier();
+			for (auto round = 0u; round < stressRounds; ++round) {
+				for (auto p = 0u; p < stressParents; ++p) {
+					barrier->AddJob(
+						jobSystem_.CreateJob(
+							"parent",
+							jobColor,
+							[&, p, barrier] {
+								enterBody(shared_);
+								context_.ran[p].fetch_add(1u);
+								for (auto c = 0u; c < stressChildren; ++c) {
+									barrier->AddJob(
+										jobSystem_.CreateJob(
+											"child",
+											jobColor,
+											[&, p, c] {
+												enterBody(shared_);
+												context_.ran[stressParents + p * stressChildren + c].fetch_add(1u);
+												shared_.running.fetch_sub(1u);
+											}
+										)
+									);
+								}
+								shared_.running.fetch_sub(1u);
+							}
+						)
+					);
+				}
+
+				jobSystem_.WaitForJobs(barrier);
+
+				auto exact = true;
+				for (auto& ran : context_.ran) {
+					exact = ran.exchange(0u) == 1u && exact;
+				}
+				if (not exact) {
+					shared_.badRounds.fetch_add(1u);
+				}
+			}
+
+			jobSystem_.DestroyBarrier(barrier);
+			shared_.finished.fetch_add(1u);
+		}
 	}
 
 	class FiberJobSystemTest :
@@ -290,6 +359,46 @@ namespace hg::test {
 				EXPECT_TRUE(overlapped);
 				EXPECT_EQ(peakInBody.load(), 3u);
 				EXPECT_EQ(jobSystem.peakInFlight(), 3u);
+			}
+		);
+	}
+
+	TEST_F(FiberJobSystemTest, StressCapUnderNestedQueueing) {
+		SchedulerModule::structuredRuntimeTest(
+			8u,
+			[](nmpt<engine::Scheduler> scheduler_) {
+				auto jobSystem = FiberJobSystem { *scheduler_, stressWidth };
+				auto shared = StressShared {};
+				auto contexts = std::array<StressContext, 4u> {};
+
+				/* Two plain threads and two fibers queue at once; every parent queues children from its own body. */
+				auto helpers = std::array<std::thread, 2u> {};
+				for (auto i = 0u; i < helpers.size(); ++i) {
+					helpers[i] = std::thread { [&, i] { runStressContext(jobSystem, contexts[i], shared); } };
+				}
+				for (auto i = 2u; i < contexts.size(); ++i) {
+					scheduler_->exec(task::make_task([&, i] { runStressContext(jobSystem, contexts[i], shared); }));
+				}
+
+				if (not spinUntil([&] { return shared.finished.load() == contexts.size(); }, std::chrono::seconds { 20 })) {
+					ADD_FAILURE() << "Stress contexts did not finish within the bound.";
+					std::fflush(stdout);
+					std::quick_exit(1);
+				}
+
+				for (auto& helper : helpers) {
+					helper.join();
+				}
+
+				EXPECT_EQ(shared.badRounds.load(), 0u);
+				EXPECT_LE(shared.peakInBody.load(), stressWidth);
+				EXPECT_LE(jobSystem.peakInFlight(), stressWidth);
+
+				/* The destructor waits unbounded for _inFlight == 0 and would hang forever on broken accounting. */
+				if (HasFailure()) {
+					std::fflush(stdout);
+					std::quick_exit(1);
+				}
 			}
 		);
 	}
