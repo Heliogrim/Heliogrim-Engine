@@ -33,7 +33,8 @@ namespace hg::driver::vk {
 
     /** Raw VkImageView owned outside the graph (BindMaterialImageRCmd). */
     struct VkExternalImage {
-        u64 native;
+        /** One view per array element, held by the command; a plain texture holds one. */
+        std::span<const u64> natives;
     };
 
     class VkRCmdTranslator final :

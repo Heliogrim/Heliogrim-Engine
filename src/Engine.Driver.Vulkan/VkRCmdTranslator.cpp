@@ -555,7 +555,7 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindImageRCmd& 
 }
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindMaterialImageRCmd& cmd_) {
-	state_.bind(cmd_.id, VkExternalImage { cmd_.nativeView });
+	state_.bind(cmd_.id, VkExternalImage { cmd_.views() });
 }
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindBufferRCmd& cmd_) {
@@ -764,7 +764,22 @@ void VkRCmdTranslator::flush(ref<VkState> state_) {
 
 	const auto groupCount = layout.groups.size();
 	if (groupCount != 0uz) {
-		target.descriptors.allocate(std::span { layouts.data(), groupCount }, std::span { sets.data(), groupCount });
+		// Largest per-type descriptor count of any one set, so a fresh pool fits an array binding.
+		auto demand = VkDescriptorDemand {};
+		for (const auto& group : layout.groups) {
+			auto perSet = VkDescriptorDemand {};
+			for (const auto& element : group.elements) {
+				const auto type = element.type == BindType::eStorageBuffer ? 4uz : element.type == BindType::eTexture ? 0uz :
+					element.type == BindType::eTextureSampler ? 1uz : element.type == BindType::eStorageImage ? 5uz : 3uz;
+				perSet[type] += element.boundCount();
+			}
+
+			for (auto t = 0uz; t < demand.size(); ++t) {
+				demand[t] = std::max(demand[t], perSet[t]);
+			}
+		}
+
+		target.descriptors.allocate(std::span { layouts.data(), groupCount }, std::span { sets.data(), groupCount }, demand);
 	}
 
 	const auto& limits = target.device.limits();
@@ -802,8 +817,32 @@ void VkRCmdTranslator::flush(ref<VkState> state_) {
 						);
 					}
 
+					const auto count = element.boundCount();
+					const auto bound = external != nullptr ? external->natives.size() : view != nullptr ? 1uz : 0uz;
+					if (bound < count) {
+						throw std::runtime_error(
+							std::format(
+								"No binding for symbol {} in pass '{}' at draw or dispatch: the array binding has {} of {} views.",
+								id, target.passName, bound, count
+							)
+						);
+					}
+
+					if (bound > count) {
+						throw std::runtime_error(
+							std::format("Symbol {} in pass '{}' has {} views bound for {} elements.", id, target.passName, bound, count)
+						);
+					}
+
+					if (external != nullptr) {
+						writer.images(
+							set, at, external->natives, ::vk::ImageLayout::eShaderReadOnlyOptimal, ::vk::DescriptorType::eSampledImage
+						);
+						break;
+					}
+
 					writer.image(
-						set, at, view != nullptr ? target.resolver.view(*view) : reinterpret_cast<VkImageView>(external->native),
+						set, at, target.resolver.view(*view),
 						element.type == eTexture ? ::vk::ImageLayout::eShaderReadOnlyOptimal : ::vk::ImageLayout::eGeneral,
 						element.type == eTexture ? ::vk::DescriptorType::eSampledImage : ::vk::DescriptorType::eStorageImage
 					);
@@ -815,7 +854,7 @@ void VkRCmdTranslator::flush(ref<VkState> state_) {
 						throw std::runtime_error(std::format("Symbol {} is not bound to a sampler.", id));
 					}
 
-					writer.sampler(set, at, target.device.sampler(*desc));
+					writer.sampler(set, at, target.device.sampler(*desc), element.boundCount());
 					break;
 				}
 				case eUniformBuffer:
