@@ -1,7 +1,6 @@
 #include "RenderTarget.hpp"
 
 #include <Engine.Common/__macro.hpp>
-#include <Engine.Graphics/API/VkTranslate.hpp>
 
 import Engine.Common;
 import Engine.Graphics;

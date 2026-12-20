@@ -12,7 +12,6 @@
 
 /**/
 #include <Engine.Common/__macro.hpp>
-#include <Engine.Common/GLM.hpp>
 #include <Engine.Common/String/Utf8String.hpp>
 
 import Engine.Assets.Type;

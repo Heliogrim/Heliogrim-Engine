@@ -2,8 +2,7 @@
 
 #include <cassert>
 
-#include <Engine.Graphics/API/VkTranslate.hpp>
-
+import Engine.Graphics;
 import Engine.Graphics.Types;
 
 using namespace hg::engine::accel;

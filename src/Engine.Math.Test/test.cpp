@@ -2,7 +2,7 @@
 
 /**/
 
-#include <Engine.Common/Math/__default.inl>
+import Engine.Common;
 
 using namespace hg;
 

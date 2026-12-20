@@ -1,7 +1,5 @@
 #include "GameEngine.hpp"
 
-#include <Engine.Assets.Type/AssetLoad.hpp>
-
 #ifdef WIN32
 import Support.Platform.Win32;
 #else
@@ -11,6 +9,7 @@ import Support.Platform.Win32;
 import Engine.ACS;
 import Engine.ACS.Schedule;
 import Engine.Assets;
+import Engine.Assets.Type;
 import Engine.Audio;
 import Engine.Config;
 import Engine.Core;
