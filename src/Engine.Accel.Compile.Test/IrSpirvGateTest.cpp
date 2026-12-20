@@ -2,6 +2,10 @@
 
 /**/
 
+#include <spirv-tools/libspirv.hpp>
+
+/**/
+
 #include "IrSpirvGate.hpp"
 
 import std;
@@ -296,6 +300,56 @@ namespace AccelCompile {
 				EntryKind::eFragment
 			)
 		);
+	}
+
+	/* regression: the gate already accepted these before the set layouts used the count */
+	namespace {
+		constexpr hg::StringView bindlessFragment =
+			"@input (mode = bind, id = \"p\", class = push) block p { u32 k; };\n"
+			"@input (mode = bind, id = \"textures\", class = texture) texture2d[] textures;\n"
+			"@input (mode = bind, id = \"samplers\", class = sampler) sampler[4] samplers;\n"
+			"@input (mode = forward, id = \"material\") u32 material;\n"
+			"@input (mode = forward, id = \"uv\") f32vec2 uv;\n"
+			"@output (mode = forward, id = \"color\") f32vec4 color;\n"
+			"fn main() {\n"
+			"\tcolor = sample(textures[nonuniform(material)], samplers[p.k], uv);\n"
+			"}\n";
+	}
+
+	TEST(IrSpirvGateTest, BindlessFragmentDevTier) {
+		EXPECT_TRUE(compilesToSpirv(bindlessFragment, EntryKind::eFragment));
+	}
+
+	TEST(IrSpirvGateTest, BindlessFragmentBuildTierKeepsNonUniform) {
+		const std::array stages { GateStage { bindlessFragment, EntryKind::eFragment } };
+		const GateResolver resolver = [](hg::StringView) -> hg::Opt<hg::String> { return hg::None; };
+		const auto composed = composeStages(stages, {}, resolver, Tier::eBuild);
+		ASSERT_TRUE(composed.has_value()) << composed.error();
+
+		const auto& lowered = *composed->front()->getIntermediate();
+		EXPECT_TRUE(spirvValid(lowered));
+
+		std::string text {};
+		ASSERT_TRUE(
+			spvtools::SpirvTools { SPV_ENV_VULKAN_1_3 }.Disassemble(
+				lowered.spirv,
+				&text,
+				SPV_BINARY_TO_TEXT_OPTION_NO_HEADER | SPV_BINARY_TO_TEXT_OPTION_FRIENDLY_NAMES
+			)
+		);
+		EXPECT_NE(text.find("OpCapability ShaderNonUniform"), std::string::npos) << text;
+		EXPECT_NE(text.find("OpCapability SampledImageArrayNonUniformIndexing"), std::string::npos) << text;
+		EXPECT_NE(text.find("OpCapability RuntimeDescriptorArray"), std::string::npos) << text;
+
+		/* the decorated OpSampledImage takes its image operand from a decorated OpLoad */
+		const auto decorated = [&](hg::ref<const std::string> id_) { return text.contains("OpDecorate " + id_ + " NonUniform"); };
+		const auto sampled = std::regex { "(%\\S+) = OpSampledImage %\\S+ (%\\S+) " };
+		bool tied = false;
+		for (auto it = std::sregex_iterator { text.begin(), text.end(), sampled }; it != std::sregex_iterator {}; ++it) {
+			const auto load = std::regex { (*it)[2].str() + " = OpLoad " };
+			tied = tied || (decorated((*it)[1].str()) && decorated((*it)[2].str()) && std::regex_search(text, load));
+		}
+		EXPECT_TRUE(tied) << text;
 	}
 
 	TEST(IrSpirvGateTest, ForWithOmittedInitAndStep) {

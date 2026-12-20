@@ -11,6 +11,7 @@ import Engine.Graphics;
 #endif
 
 namespace vk {
+	struct PhysicalDeviceLimits;
 	struct PushConstantRange;
 }
 
@@ -57,6 +58,10 @@ namespace hg::engine::accel {
 			ref<const PipelineArtifact> artifact_,
 			ptr<CreationFeedback> feedback_
 		) const override;
+
+	public:
+		/** Pure comparison of the layout's descriptor counts (runtime arrays count as their bound) against the limits. */
+		[[nodiscard]] static bool fitsDescriptorLimits(ref<const vk::PhysicalDeviceLimits> limits_, ref<const struct BindLayout> layout_) noexcept;
 
 	private:
 		smr<class VkComputePipeline> linkVk(

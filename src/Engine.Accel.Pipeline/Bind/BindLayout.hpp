@@ -15,9 +15,23 @@ namespace hg::engine::accel {
         eStorageImage
     };
 
+    /**
+     * @details Descriptors bound for a runtime-sized array (count 0), applied where the set layout is created and written.
+     *	4 is the storage-image per-stage minimum, so another storage image in the same stage exceeds a minimum-spec device.
+     *	The layout record keeps count 0; W15.1 declares the real bound (design 8.8 item 2).
+     */
+    inline constexpr u32 runtimeArrayBound = 4uL;
+
     struct BindElement {
         String id;
         BindType type;
+        /** @details Descriptor count; 0 is a runtime array. */
+        u32 count = 1uL;
+
+        /** @returns The descriptor count the set layout and writes use. */
+        [[nodiscard]] constexpr u32 boundCount() const noexcept {
+            return count == 0uL ? runtimeArrayBound : count;
+        }
     };
 
     struct BindGroup {
