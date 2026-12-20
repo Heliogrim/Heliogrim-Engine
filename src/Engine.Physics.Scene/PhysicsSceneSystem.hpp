@@ -4,6 +4,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Physics;
 import Engine.Physics.Jolt;
 import Engine.Scene;
 #endif
@@ -22,11 +23,17 @@ namespace hg::engine::physics {
 	private:
 		PhysicsSceneRegistry _registry;
 		UniquePtr<PhysicsWorld> _world;
+		PhysicsEvents _events;
 
 	public:
 		[[nodiscard]] ref<PhysicsSceneRegistry> getRegistry() noexcept;
 
 		[[nodiscard]] Opt<ref<PhysicsWorld>> world() noexcept;
+
+		/**
+		 * The batch sealed by the last `readback`; empty with `epoch == 0` while there is no world or no readback yet.
+		 */
+		[[nodiscard]] ref<const PhysicsEvents> events() const noexcept;
 
 	public:
 		void prepare() override;

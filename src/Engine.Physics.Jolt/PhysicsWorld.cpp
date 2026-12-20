@@ -11,8 +11,12 @@
 
 /**/
 
+#include <Engine.Common/__macro.hpp>
+
+#include "ContactBuffers.hpp"
 #include "FiberJobSystem.hpp"
 #include "LayerHooks.hpp"
+#include "Listeners.hpp"
 #include "PhysicsTempAllocator.hpp"
 #include "ShapeFactoryState.hpp"
 
@@ -26,13 +30,17 @@
 
 import Engine.Asserts;
 import Engine.Common;
+import Engine.Logging;
 import Engine.Physics;
+import Engine.Scheduler;
 import std;
 
 using namespace hg::engine::physics;
 using namespace hg;
 
 namespace {
+	[[nodiscard]] u32 workerCount() noexcept;
+
 	[[nodiscard]] JPH::RVec3 toJolt(ref<const math::WorldPosition> position_, ref<const math::WorldPosition> origin_);
 
 	[[nodiscard]] math::WorldPosition fromJolt(JPH::RVec3Arg position_, ref<const math::WorldPosition> origin_);
@@ -51,7 +59,13 @@ struct PhysicsWorld::State {
 		backend(backend_),
 		origin(desc_.origin),
 		limits(desc_.limits),
-		temp(desc_.limits.tempBlockBytes()) {
+		temp(desc_.limits.tempBlockBytes()),
+		optIn(desc_.limits.maxBodies, 0u),
+		contacts(workerCount(), desc_.limits.maxContactEventsPerStep),
+		// A body flips at most once per step per direction; twice maxBodies per slot cannot overflow.
+		activations(workerCount(), 2u * desc_.limits.maxBodies),
+		contactListener(optIn, contacts),
+		activationListener(activations) {
 		system.Init(
 			limits.maxBodies,
 			limits.maxBodyMutexes,
@@ -61,6 +75,8 @@ struct PhysicsWorld::State {
 			hooks.getInterface<ObjectVsBroadPhaseLayerFilterImpl>(),
 			hooks.getInterface<ObjectLayerPairFilterImpl>()
 		);
+		system.SetContactListener(&contactListener);
+		system.SetBodyActivationListener(&activationListener);
 	}
 
 public:
@@ -71,6 +87,13 @@ public:
 	JphPhysicsSystemHooks hooks = JphPhysicsSystemHooks {};
 	PhysicsTempAllocator temp;
 	JPH::PhysicsSystem system = JPH::PhysicsSystem {};
+	u64 stepCounter = 0uLL;
+	/** Contact-event opt-in per body index; written by `createBody`, never cleared, read during `Update` only. */
+	Vector<u8> optIn;
+	ContactBuffers<ContactRecord> contacts;
+	ContactBuffers<ActivationRecord> activations;
+	ContactListenerImpl contactListener;
+	ActivationListenerImpl activationListener;
 };
 
 PhysicsWorld::PhysicsWorld(ref<PhysicsBackend> backend_, ref<const PhysicsWorldDesc> desc_) :
@@ -114,6 +137,7 @@ BodyHandle PhysicsWorld::createBody(ref<const BodyDesc> desc_) {
 		::hg::panic("PhysicsWorld::createBody() ran out of bodies.");
 	}
 	const auto id = body->GetID();
+	_state->optIn[id.GetIndex()] = desc_.contactEvents ? 1u : 0u;
 
 	// A frozen body exists but stays out of the broad phase until a tier switch adds it.
 	if (desc_.tier != BodyTier::eFrozen) {
@@ -181,6 +205,82 @@ void PhysicsWorld::step(float deltaSeconds_, u32 collisionSteps_) {
 	::hg::panic(
 		std::format("PhysicsWorld::step() exceeded PhysicsWorldLimits::maxContactConstraints ({}).", limits.maxContactConstraints)
 	);
+}
+
+void PhysicsWorld::drainEvents(ref<PhysicsEvents> out_) {
+
+	auto& state = *_state;
+
+	out_.records.clear();
+	auto activations = Vector<ActivationRecord> {};
+	out_.overflowCount = state.contacts.drain(out_.records);
+	::hg::assertrt(state.activations.drain(activations) == 0uLL);
+
+	// Points were stored origin-relative; they get their world position here, through the helper of `transform`.
+	// An `eRemoved` record has no point and keeps `WorldPosition {}`.
+	for (auto& record : out_.records) {
+		if (record.kind == ContactKind::eRemoved) {
+			continue;
+		}
+		const auto& relative = record.point.asDouble();
+		record.point = fromJolt(
+			JPH::RVec3 { static_cast<JPH::Real>(relative.x), static_cast<JPH::Real>(relative.y), static_cast<JPH::Real>(relative.z) },
+			state.origin
+		);
+	}
+
+	// Sleep rule: Jolt reports the removal one step after the pair fell asleep; a removal with an active or destroyed body is real.
+	const auto& bodies = state.system.GetBodyInterface();
+	const auto resting = [&](const BodyHandle body_) {
+		const auto id = JPH::BodyID { body_.bits };
+		return alive(body_) && (bodies.GetMotionType(id) == JPH::EMotionType::Static || not bodies.IsActive(id));
+	};
+	std::erase_if(
+		out_.records,
+		[&](ref<const ContactRecord> record_) {
+			return record_.kind == ContactKind::eRemoved && resting(record_.a) && resting(record_.b);
+		}
+	);
+
+	// Drain runs in the creation context, so `alive` holds its context contract.
+	for (auto& record : out_.records) {
+		record.aDestroyed = not alive(record.a);
+		record.bDestroyed = not alive(record.b);
+	}
+
+	// Total order on the record content: (kind, a, b, point x/y/z bits, normal x/y/z bits); floats compare as their bit patterns.
+	const auto key = [](ref<const ContactRecord> record_) {
+		const auto& point = record_.point.asDouble();
+		return std::make_tuple(
+			record_.kind,
+			record_.a.bits,
+			record_.b.bits,
+			std::bit_cast<u64>(point.x),
+			std::bit_cast<u64>(point.y),
+			std::bit_cast<u64>(point.z),
+			std::bit_cast<u32>(record_.normal.x),
+			std::bit_cast<u32>(record_.normal.y),
+			std::bit_cast<u32>(record_.normal.z)
+		);
+	};
+	std::ranges::sort(out_.records, [&](ref<const ContactRecord> l_, ref<const ContactRecord> r_) { return key(l_) < key(r_); });
+
+	// The cap of a batch; the writer slots only bound memory.
+	if (out_.records.size() > state.limits.maxContactEventsPerStep) {
+		out_.overflowCount += out_.records.size() - state.limits.maxContactEventsPerStep;
+		out_.records.resize(state.limits.maxContactEventsPerStep);
+	}
+
+	out_.epoch = ++state.stepCounter;
+
+	if (out_.overflowCount > 0uLL) {
+		IM_CORE_WARNF(
+			"Physics events: {} records were dropped in step {} (cap {} per step).",
+			out_.overflowCount,
+			out_.epoch,
+			state.limits.maxContactEventsPerStep
+		);
+	}
 }
 
 ref<const math::WorldPosition> PhysicsWorld::origin() const noexcept {
@@ -308,6 +408,11 @@ void PhysicsWorld::overlap(
 /**/
 
 namespace {
+	u32 workerCount() noexcept {
+		const auto scheduler = engine::Scheduler::get();
+		return scheduler.has_value() ? static_cast<u32>(scheduler.value().getWorkerCount()) : 0u;
+	}
+
 	JPH::RVec3 toJolt(ref<const math::WorldPosition> position_, ref<const math::WorldPosition> origin_) {
 		#if defined(JPH_DOUBLE_PRECISION)
 		const auto offset = position_.asDouble() - origin_.asDouble();

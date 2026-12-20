@@ -16,11 +16,13 @@ namespace hg::engine::physics {
 		u32 maxBodyMutexes = 0u;
 		u32 maxBodyPairs = 65536u;
 		u32 maxContactConstraints = 10240u;
+		/** Contact records per sealed `PhysicsEvents` batch; the excess is counted in `overflowCount` and dropped. */
+		u32 maxContactEventsPerStep = 65'536u;
 
 	public:
 		/**
 		 * Temp block of one world: 880 B per contact constraint + 64 B per body + 1 MiB, at least 10 MiB, in whole MiB.
-		 * The contact buffer dominates and is constant per Update; the pair limit is not part of the term (E5).
+		 * The contact buffer dominates and is constant per Update; the pair limit is not part of the term.
 		 */
 		[[nodiscard]] u64 tempBlockBytes() const noexcept;
 	};

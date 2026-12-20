@@ -60,6 +60,15 @@ namespace hg::engine::physics {
 
 		[[nodiscard]] bool alive(BodyHandle body_) const noexcept;
 
+		/**
+		 * Seals the contact records of the last `step` into `out_`: merged over all writer slots, sorted by
+		 * `(kind, a, b, point, normal)` and with `a < b`; `epoch` counts the drains of this world. Dropped records are
+		 * summed into `overflowCount` and logged once; the batch holds at most `maxContactEventsPerStep` records. A body that fell asleep keeps its contacts, so its `eRemoved` is dropped.
+		 * Belongs to the creation context, after `step` returned: that is also the context `alive` needs for the
+		 * `aDestroyed` / `bDestroyed` tombstones.
+		 */
+		void drainEvents(ref<PhysicsEvents> out_);
+
 	public:
 		/**
 		 * Casts a ray from `from_` along `delta_` (the ray ends at `from_ + delta_`) and returns the closest hit.

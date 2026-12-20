@@ -38,7 +38,7 @@ void PhysicsReadbackStage::staticDispatch(ref<const StaticStageDispatcher> dispa
 	);
 }
 
-void PhysicsReadbackStage::dynamicDispatch(ref<const DynamicStageDispatcher> dispatcher_) {}
+void PhysicsReadbackStage::dynamicDispatch(ref<const DynamicStageDispatcher>) {}
 
 namespace hg::engine::acs {
 	class Registry;
@@ -51,10 +51,10 @@ namespace hg::engine::physics {
 }
 
 namespace {
-	static constexpr graph::AccessKey Reads[] = {
-		graph::AccessKey::of<engine::scene::SceneBase>(), graph::AccessKey::of<engine::physics::PhysicsSceneSystem>()
+	constexpr graph::AccessKey Reads[] = { graph::AccessKey::of<engine::scene::SceneBase>() };
+	constexpr graph::AccessKey Writes[] = {
+		graph::AccessKey::of<engine::acs::Registry>(), graph::AccessKey::of<engine::physics::PhysicsSceneSystem>()
 	};
-	static constexpr graph::AccessKey Writes[] = { graph::AccessKey::of<engine::acs::Registry>() };
 }
 
 graph::StageDecl PhysicsReadbackStage::decl() const noexcept {
@@ -63,6 +63,7 @@ graph::StageDecl PhysicsReadbackStage::decl() const noexcept {
 		.name = engine::physics::schedule::PhysicsPipeline::PhysicsReadback,
 		.reads = Reads,
 		.writes = Writes,
-		.after = after
+		.after = after,
+		.before = {}
 	};
 }

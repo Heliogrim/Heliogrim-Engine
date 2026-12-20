@@ -28,6 +28,10 @@ Opt<ref<PhysicsWorld>> PhysicsSceneSystem::world() noexcept {
 	return _world.get() == nullptr ? None : Some(*_world);
 }
 
+ref<const PhysicsEvents> PhysicsSceneSystem::events() const noexcept {
+	return _events;
+}
+
 void PhysicsSceneSystem::prepare() {
 
 	// shortcut: the world origin is the universe origin until a spawn-point source exists (P7)
@@ -52,6 +56,7 @@ void PhysicsSceneSystem::cleanup() {
 	}
 
 	_world.reset();
+	_events = PhysicsEvents {};
 }
 
 void PhysicsSceneSystem::broadcast(scene::SceneBroadcastFlags) {}
@@ -71,6 +76,11 @@ void PhysicsSceneSystem::update(scene::SceneUpdateFlags) {
 }
 
 void PhysicsSceneSystem::readback() {
+
+	if (_world != nullptr) {
+		_world->drainEvents(_events);
+	}
+
 	for (auto& storage : _registry.getTypeStorages()) {
 		storage->forEachMut([this](ref<PhysicsSceneSystemModel> model_) { model_.readback(*this); });
 	}
