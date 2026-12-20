@@ -45,6 +45,7 @@ namespace hg::engine::render::cmd {
     class BindUniformDataRCmd;
     class PushConstantsRCmd;
     class CopyRCmd;
+    class CopyBufferRCmd;
     class BlitRCmd;
     class ScissorRCmd;
     class UploadBufferRCmd;

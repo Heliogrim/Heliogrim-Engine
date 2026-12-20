@@ -36,4 +36,19 @@ namespace hg::engine::render::cmd {
 		u32 height;
 		u32 depth;
 	};
+
+	/** Buffer to buffer from offset 0. */
+	class CopyBufferRCmd final :
+		public RenderCommand {
+	public:
+		CopyBufferRCmd(const graph::ResourceHandle src_, const graph::ResourceHandle dst_, const u64 bytes_) noexcept :
+			src(src_),
+			dst(dst_),
+			bytes(bytes_) {}
+
+	public:
+		graph::ResourceHandle src;
+		graph::ResourceHandle dst;
+		u64 bytes;
+	};
 }

@@ -281,6 +281,9 @@ namespace hg::engine::render::cmd {
 			const u32 depth_ = 1u
 		) noexcept;
 
+		/** Buffer to buffer from offset 0; `bytes_` > 0 and within both buffers (the caller guarantees it; the resolver has no sizes). */
+		void copyBuffer(const graph::ResourceHandle src_, const graph::ResourceHandle dst_, const u64 bytes_) noexcept;
+
 		/** Image to image, whole mip 0, linear filter; `src_` in TransferSrc, `dst_` in TransferDst. */
 		void blit(const graph::ResourceView src_, const graph::ResourceView dst_) noexcept;
 

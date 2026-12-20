@@ -2766,3 +2766,65 @@ TEST_F(ExecutorGpu, AwaitOnFiberReturnsAfterTheFiber) {
 
 	EXPECT_THROW(awaitOnFiber([] { throw std::runtime_error { "boom" }; }), std::runtime_error);
 }
+
+TEST_F(ExecutorGpu, CopyBufferCopiesBytes) {
+	constexpr auto words = 16uz;
+	constexpr auto bytes = words * 4uLL;
+
+	Declaration decl {};
+	BlockBuilder builder { decl };
+	const auto desc = BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = bytes } };
+	const auto src = builder.resource("src", desc, Lifetime::eTransient, Unwritten::eClear);
+	const auto dst = builder.resource(
+		"dst", desc, Lifetime::eImported, Unwritten::eClear, RestingState { vk::ImageLayout::eUndefined, Access::eHostRead }
+	);
+	builder.pass<NoBody>("upload").kind(PassKind::eTransfer).writes(src, Access::eTransferDst);
+	builder.pass<NoBody>("copy").kind(PassKind::eTransfer).reads(src, Access::eTransferSrc).writes(dst, Access::eTransferDst);
+	auto compiled = compile(std::move(decl));
+	ASSERT_EQ(compiled->passes().size(), 2uz);
+
+	DeviceBlockSource blockSource { device() };
+	ResourcePool pool { blockSource };
+	FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, target };
+	state.activate();
+
+	HostBuffer out { device(), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+	auto values = std::array<u32, words> {};
+	std::iota(values.begin(), values.end(), 0uL);
+	const auto regions = std::array<engine::graphics::BufferRegion, 1> { { { 0uLL, bytes } } };
+
+	LambdaBody uploadBody {
+		[&](ref<PassContext> c_) {
+			c_.commands().uploadBuffer(src, regions, std::as_bytes(std::span<const u32> { values }));
+		}
+	};
+	LambdaBody copyBody { [&](ref<PassContext> c_) { c_.commands().copyBuffer(src, dst, bytes); } };
+	const auto all = std::array<ptr<PassBody>, 2> { &uploadBody, &copyBody };
+	std::array<ptr<PassBody>, 2> bodies {};
+	for (auto i = 0uz; i < 2uz; ++i) {
+		bodies[i] = all[compiled->passes()[i].index];
+	}
+
+	const Executor::ResolveFn resolve = [&](const ResourceHandle handle_) -> Opt<DeviceResource> {
+		if (handle_ != dst) {
+			return {};
+		}
+		return DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { out.buffer.buffer }, .size = bytes };
+	};
+
+	CommandPools pools { device() };
+	Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+	awaitOnFiber(
+		[&] {
+			const auto value = executor.execute(*compiled, state, 0uL, {}, bodies, timeline, 0uLL, {}, resolve);
+			timeline.waitable(value)->wait();
+		}
+	);
+
+	for (auto i = 0uz; i < words; ++i) {
+		EXPECT_EQ(out.words()[i], static_cast<u32>(i)) << "word " << i;
+	}
+	EXPECT_TRUE(validation().messages().empty());
+	executor.retire(0uL, timeline);
+}

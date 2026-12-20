@@ -663,6 +663,22 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::CopyRCmd& cmd_)
 	);
 }
 
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::CopyBufferRCmd& cmd_) {
+	v2Only(state_, "CopyBuffer");
+
+	const auto& resolver = state_.v2->resolver;
+	::hg::assertrt(cmd_.bytes > 0uLL && "CopyBuffer bytes must not be empty (Vulkan needs size > 0).");
+	::hg::assertrt(
+		cmd_.bytes <= resolver.bufferSize(cmd_.src) && cmd_.bytes <= resolver.bufferSize(cmd_.dst) && "CopyBuffer bytes exceed a buffer."
+	);
+
+	const auto region = ::vk::BufferCopy2 { 0uLL, 0uLL, cmd_.bytes };
+	const auto info = ::vk::CopyBufferInfo2 {
+		static_cast<::vk::Buffer>(resolver.buffer(cmd_.src)), static_cast<::vk::Buffer>(resolver.buffer(cmd_.dst)), region
+	};
+	state_.cmd.active()->vkCommandBuffer().copyBuffer2(info);
+}
+
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::UploadBufferRCmd& cmd_) {
 	v2Only(state_, "UploadBuffer");
 
