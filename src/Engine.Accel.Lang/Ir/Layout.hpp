@@ -27,6 +27,8 @@ namespace hg::engine::accel::lang::ir {
 		u32 binding = 0uL;
 		/* identity for reuse across shaders: class and structural type key (empty: type not laid out, never reused) */
 		String identity;
+		/* descriptors in the slot: 1 for a single binding, N for a sized array, 0 for a runtime array */
+		u32 count = 1uL;
 
 		[[nodiscard]] bool operator==(const SlotAssignment&) const noexcept = default;
 	};

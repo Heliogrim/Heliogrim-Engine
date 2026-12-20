@@ -154,6 +154,17 @@ namespace AccelLang {
 		) << diags[0].message();
 	}
 
+	/* regression pin: the merge already reports a differing array type as a conflict */
+TEST(MergeTest, DescriptorArrayCountConflictNamesBothModules) {
+		const auto a = parse("A", "@input (mode = bind, id = \"t\", class = texture) texture2d[8] t;\n");
+		const auto b = parse("B", "@input (mode = bind, id = \"t\", class = texture) texture2d[] t;\n");
+		const auto diags = mergeFail({ &a, &b });
+		ASSERT_EQ(diags.size(), 1uz);
+		EXPECT_EQ(diags[0].code()->key, "merge-conflict");
+		EXPECT_TRUE(mentions(diags[0], "'A'")) << diags[0].message();
+		EXPECT_TRUE(mentions(diags[0], "'B'")) << diags[0].message();
+	}
+
 	TEST(MergeTest, SameBindingSameTypeCollapses) {
 		const auto a = parse("A", String(cameraMat4) + "fn GetViewProj() -> f32mat4 { return camera.vp; }\n");
 		// camera is binding 1 in B, so B's reads must be re-pointed to the surviving binding 0

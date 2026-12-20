@@ -111,15 +111,19 @@ namespace hg::engine::accel::lang::ir::spirv {
 			}
 
 			const auto* desc = at(binding.type);
-			const auto opaque = desc != nullptr &&
-				(desc->kind == TypeKind::eTexture || desc->kind == TypeKind::eSampler || desc->kind == TypeKind::eImage);
+			const auto isOpaque = [](const auto* d_) {
+				return d_ != nullptr && (d_->kind == TypeKind::eTexture || d_->kind == TypeKind::eSampler || d_->kind == TypeKind::eImage);
+			};
+			// a descriptor array: one array level over an opaque element
+			const auto* element = desc != nullptr && desc->kind == TypeKind::eArray ? at(desc->element) : nullptr;
+			const auto* leaf = isOpaque(element) ? element : desc;
 			const auto fits = binding.bindClass == BindClass::eTexture ?
-				desc != nullptr && desc->kind == TypeKind::eTexture :
+				leaf != nullptr && leaf->kind == TypeKind::eTexture :
 				binding.bindClass == BindClass::eSampler ?
-				desc != nullptr && desc->kind == TypeKind::eSampler :
+				leaf != nullptr && leaf->kind == TypeKind::eSampler :
 				binding.bindClass == BindClass::eStorageImage ?
-				desc != nullptr && desc->kind == TypeKind::eImage :
-				desc != nullptr && not opaque;
+				leaf != nullptr && leaf->kind == TypeKind::eImage :
+				desc != nullptr && not isOpaque(leaf);
 			if (not fits) {
 				user(codes::asl("binding-class-mismatch"), binding.loc, "type of binding '" + binding.id + "' does not fit its class");
 				continue;

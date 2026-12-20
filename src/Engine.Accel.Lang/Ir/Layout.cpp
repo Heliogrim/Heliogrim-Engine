@@ -23,8 +23,12 @@ namespace {
 		u64 valid : 1 = 0uLL;
 		u64 unsized : 1 = 0uLL;
 		u64 opaque : 1 = 0uLL;
+		/* an array of opaque elements: a descriptor array, valid at the binding's top level only */
+		u64 descriptorArray : 1 = 0uLL;
 		/* at most maxSize */
-		u64 locations : 61 = 1uLL;
+		u64 locations : 60 = 1uLL;
+		/* descriptors of a slot: 1 for a single binding, N for a sized array, 0 for a runtime array */
+		u32 count = 1uL;
 		u64 size = 0uLL;
 		u64 align = 1uLL;
 		String key;
@@ -127,6 +131,18 @@ namespace {
 
 		[[nodiscard]] Info array(ref<const ir::TypeDesc> desc_, u32 depth_) {
 			const auto& element = info(desc_.element.index, depth_ + 1uL);
+			const auto key = element.key.empty() ?
+				String {} :
+				element.key + "[" + (desc_.count == 0uL ? String {} : std::to_string(desc_.count)) + "]";
+			if (element.valid && element.opaque && not element.descriptorArray) {
+				return Info {
+					.valid = true,
+					.opaque = true,
+					.descriptorArray = true,
+					.count = desc_.count,
+					.key = key
+				};
+			}
 			if (not element.valid || element.unsized || element.opaque) {
 				return Info {};
 			}
@@ -139,9 +155,7 @@ namespace {
 				.locations = std::min(count * element.locations, maxSize),
 				.size = desc_.count * stride,
 				.align = _std140 ? roundUp(element.align, 16uLL) : element.align,
-				.key = element.key.empty() ?
-				String {} :
-				element.key + "[" + (desc_.count == 0uL ? String {} : std::to_string(desc_.count)) + "]"
+				.key = key
 			};
 		}
 
@@ -395,7 +409,7 @@ ir::Layout ir::assignLayout(
 	const auto take = [&](ref<const std::pair<Item, String>> slot_, u32 set_, u32 binding_) {
 		taken.insert(std::ranges::lower_bound(taken, std::pair { set_, binding_ }), { set_, binding_ });
 		tops.raise(set_, binding_ + 1uL);
-		layout.slots.emplace_back(SlotAssignment { slot_.first.entry->id, set_, binding_, slot_.second });
+		layout.slots.emplace_back(SlotAssignment { slot_.first.entry->id, set_, binding_, slot_.second, slot_.first.info->count });
 	};
 
 	// 1. reuse, globally fewest skips first, so a reuse is not charged for a hole a later reuse fills

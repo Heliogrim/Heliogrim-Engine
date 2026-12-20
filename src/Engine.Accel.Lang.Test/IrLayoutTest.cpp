@@ -585,6 +585,69 @@ namespace AccelLang {
 		EXPECT_EQ(res.error().front().code()->key, "binding-slot-conflict");
 	}
 
+	namespace {
+		[[nodiscard]] String textureDecl(const StringView id_, const StringView type_, const StringView cls_ = "texture") {
+			return "@input (mode = bind, id = \"" + String(id_) + "\", class = " + String(cls_) + ") " + String(type_) + " " + String(id_) +
+				";\n";
+		}
+	}
+
+	TEST(LayoutTest, DescriptorArraySlotCarriesCount) {
+		const auto layout = layoutOf(
+			parse(
+				textureDecl("a", "texture2d[4]") + textureDecl("b", "sampler[16]", "sampler") + textureDecl("c", "texture2d[]") +
+				textureDecl("d", "texture2d")
+			)
+		);
+		ASSERT_EQ(layout.slots.size(), 4uz);
+		EXPECT_EQ(slotOf(layout, "a")->count, 4u);
+		EXPECT_EQ(slotOf(layout, "b")->count, 16u);
+		EXPECT_EQ(slotOf(layout, "c")->count, 0u);
+		EXPECT_EQ(slotOf(layout, "d")->count, 1u);
+		for (const auto& slot : layout.slots) {
+			EXPECT_FALSE(slot.identity.empty()) << slot.id;
+		}
+	}
+
+	TEST(LayoutTest, SlotsWithDifferentCountsAreNotShared) {
+		const auto first = layoutOf(parse(textureDecl("a", "texture2d[4]")));
+		const auto second = layoutOf(parse(textureDecl("a", "texture2d[8]")), {}, Vector<Layout> { first });
+		EXPECT_NE(slotOf(first, "a")->identity, slotOf(second, "a")->identity);
+		EXPECT_EQ(slotOf(second, "a")->count, 8u);
+		const auto same = layoutOf(parse(textureDecl("a", "texture2d[4]")), {}, Vector<Layout> { first });
+		EXPECT_EQ(slotOf(same, "a")->identity, slotOf(first, "a")->identity);
+
+		// reuse must not hand out the [4] slot to a [8] binding, even at the same id
+		const auto both = layoutOf(
+			parse(textureDecl("a", "texture2d[4]") + textureDecl("b", "texture2d[8]")),
+			LayoutWeights { 1.0f, 4.0f, 8.0f },
+			Vector<Layout> { first }
+		);
+		EXPECT_EQ(slotOf(both, "a")->binding, slotOf(first, "a")->binding);
+		EXPECT_NE(slotOf(both, "b")->binding, slotOf(both, "a")->binding);
+	}
+
+	TEST(LayoutTest, RuntimeArrayKeepsItsPlace) {
+		const auto layout = layoutOf(parse(textureDecl("a", "texture2d[]") + textureDecl("b", "texture2d")));
+		EXPECT_EQ(slotOf(layout, "a")->binding, 0u);
+		EXPECT_EQ(slotOf(layout, "b")->binding, 1u);
+		EXPECT_EQ(slotOf(layout, "a")->count, 0u);
+	}
+
+	TEST(LayoutTest, SharedDescriptorArrayCountMismatchNamesStages) {
+		const auto vertex = parse(textureDecl("a", "texture2d[4]"), EntryKind::eVertex);
+		const auto fragment = parse(textureDecl("a", "texture2d[]"), EntryKind::eFragment);
+		const std::array stages { computeInterface(vertex), computeInterface(fragment) };
+		const std::array types { vertex.types, fragment.types };
+		const auto res = assignPipelineLayout(stages, types, {});
+		ASSERT_FALSE(res.has_value());
+		ASSERT_FALSE(res.error().empty());
+		EXPECT_EQ(res.error().front().code()->key, "binding-slot-conflict");
+		expectWording(res.error().front());
+		EXPECT_NE(res.error().front().message().find("stage 0"), String::npos);
+		EXPECT_NE(res.error().front().message().find("stage 1"), String::npos);
+	}
+
 	TEST(LayoutTest, SpecConstantTypeClashHasItsCode) {
 		const auto types = cameraTypes(false);
 		ConstantDecl x {};
@@ -766,5 +829,19 @@ namespace AccelLang {
 		auto other = *src;
 		other.access = StorageAccess::eReadWrite;
 		EXPECT_FALSE(other == *src);
+	}
+
+	/* regression pin: Task 3 already passes this through the interface, the slot count must stay intact */
+	TEST(InterfaceTest, DescriptorArrayEntryCarriesCount) {
+		const auto four = computeInterface(parse(textureDecl("a", "texture2d[4]")));
+		const auto runtime = computeInterface(parse(textureDecl("a", "texture2d[]")));
+		const auto eight = computeInterface(parse(textureDecl("a", "texture2d[8]")));
+		ASSERT_EQ(four.size(), 1uz);
+		ASSERT_EQ(runtime.size(), 1uz);
+		ASSERT_EQ(eight.size(), 1uz);
+		EXPECT_EQ(four[0].typeName, "texture2d[4]");
+		EXPECT_EQ(runtime[0].typeName, "texture2d[]");
+		EXPECT_NE(four[0], eight[0]);
+		EXPECT_NE(four[0], runtime[0]);
 	}
 }
