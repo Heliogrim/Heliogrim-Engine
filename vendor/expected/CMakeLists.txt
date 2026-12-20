@@ -16,7 +16,10 @@ function(library_expected_init)
             GIT_SUBMODULES_RECURSE FALSE
             GIT_SHALLOW TRUE
             SOURCE_DIR "${vendor_src_path}"
-            PATCH_COMMAND ${CMAKE_COMMAND} -E rm -f -- "${vendor_src_path}/CMakeLists.txt"
+            # `static constexpr` tags have internal linkage, which MSVC refuses to export from the `tl.expected` module.
+            PATCH_COMMAND git restore include/tl/expected.hpp
+            COMMAND git apply ../expected.patch --ignore-space-change
+            COMMAND ${CMAKE_COMMAND} -E rm -f -- "${vendor_src_path}/CMakeLists.txt"
             EXCLUDE_FROM_ALL
             OVERRIDE_FIND_PACKAGE
     )
