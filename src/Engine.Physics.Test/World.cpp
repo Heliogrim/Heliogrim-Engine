@@ -2,6 +2,8 @@
 
 /**/
 
+#include <Jolt/Jolt.h>
+#include <Jolt/Core/Core.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
 /**/
@@ -273,5 +275,42 @@ namespace hg::test {
 		world.reset();
 		backend.shapes().release(shape);
 		backend.destroy();
+	}
+
+	TEST(PhysicsWorldTest, CreateBodyWithUnknownLayerPanics) {
+
+		auto backend = PhysicsBackend {};
+		backend.setup();
+
+		const auto shape = backend.shapes().acquire(ShapeDesc {});
+		auto world = backend.makeWorld(PhysicsWorldDesc {});
+
+		const auto desc = BodyDesc { .shape = shape, .layer = static_cast<ObjectLayer>(7u) };
+		EXPECT_DEATH(std::ignore = world->createBody(desc), "outside ObjectLayer");
+
+		world.reset();
+		backend.shapes().release(shape);
+		backend.destroy();
+	}
+
+	TEST(PhysicsWorldTest, ZeroLimitPanics) {
+
+		auto backend = PhysicsBackend {};
+		backend.setup();
+
+		EXPECT_DEATH(
+			std::ignore = backend.makeWorld(PhysicsWorldDesc { .limits = PhysicsWorldLimits { .maxBodyPairs = 0u } }),
+			"maxBodyPairs"
+		);
+
+		backend.destroy();
+	}
+
+	TEST(PhysicsBackend, JoltConfigMatches) {
+		EXPECT_TRUE(JPH::VerifyJoltVersionID());
+	}
+
+	TEST(PhysicsBackend, PrecisionFollowsOption) {
+		EXPECT_EQ(PhysicsBackend::doublePrecision(), HG_TEST_EXPECT_DOUBLE_PRECISION == 1);
 	}
 }
