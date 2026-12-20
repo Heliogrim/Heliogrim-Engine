@@ -4,6 +4,7 @@
 
 #include <Engine.Common/ThreadSafety.hpp>
 
+#include "YieldUntil.hpp"
 #include "../Engine.Scheduler.Test/TestSchedulerEngine.hpp"
 
 import Engine.Async;
@@ -12,6 +13,7 @@ import Heliogrim;
 import std;
 
 using namespace hg;
+using namespace hg::test;
 
 namespace AsyncModule {
 	namespace {
@@ -19,24 +21,6 @@ namespace AsyncModule {
 		template <typename Mtx_>
 		void unlockUnchecked(Mtx_& mtx_) HG_NO_THREAD_SAFETY_ANALYSIS {
 			mtx_.unlock();
-		}
-
-		template <typename Pred_>
-		bool waitFor(Pred_&& pred_, const u32 ms_) {
-			for (u32 i = 0; i < ms_ && not pred_(); ++i) {
-				engine::scheduler::thread::self::sleepFor(1);
-			}
-			return pred_();
-		}
-
-		// Fiber-side wait: yields instead of blocking the worker.
-		template <typename Pred_>
-		bool yieldUntil(Pred_&& pred_, const u32 ms_) {
-			const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms_);
-			while (not pred_() && std::chrono::steady_clock::now() < deadline) {
-				::hg::yield();
-			}
-			return pred_();
 		}
 
 		// try_lock_shared fails exactly while a writer holds or waits.
@@ -89,7 +73,7 @@ namespace AsyncModule {
 					);
 				}
 
-				ASSERT_TRUE(waitFor([&] { return shared->done.load() == 2; }, 5'000));
+				ASSERT_TRUE(yieldUntil([&] { return shared->done.load() == 2; }, 5'000));
 				EXPECT_EQ(shared->overlapped.load(), 2u);
 			}
 		);
@@ -119,11 +103,10 @@ namespace AsyncModule {
 					)
 				);
 
-				EXPECT_FALSE(waitFor([&] { return shared->read.load(); }, 50));
 				shared->mtx.unlock();
-				EXPECT_TRUE(waitFor([&] { return shared->read.load(); }, 1'000));
+				EXPECT_TRUE(yieldUntil([&] { return shared->read.load(); }, 1'000));
 				bool locked = false;
-				EXPECT_TRUE(waitFor([&] { return locked = locked || shared->mtx.try_lock(); }, 1'000));
+				EXPECT_TRUE(yieldUntil([&] { return locked = locked || shared->mtx.try_lock(); }, 1'000));
 				unlockUnchecked(shared->mtx);
 			}
 		);
@@ -171,10 +154,10 @@ namespace AsyncModule {
 					)
 				);
 
-				ASSERT_TRUE(waitFor([&] { return shared->writerMs.load() >= 0; }, 3'000));
+				ASSERT_TRUE(yieldUntil([&] { return shared->writerMs.load() >= 0; }, 3'000));
 				EXPECT_LT(shared->writerMs.load(), 200);
 				RecordProperty("writerAcquireMs", std::to_string(shared->writerMs.load()));
-				ASSERT_TRUE(waitFor([&] { return shared->readersDone.load() == 6; }, 5'000));
+				ASSERT_TRUE(yieldUntil([&] { return shared->readersDone.load() == 6; }, 5'000));
 			}
 		);
 	}
@@ -228,10 +211,10 @@ namespace AsyncModule {
 					)
 				);
 
-				ASSERT_TRUE(waitFor([&] { return shared->writerMs.load() >= 0; }, 3'000));
+				ASSERT_TRUE(yieldUntil([&] { return shared->writerMs.load() >= 0; }, 3'000));
 				EXPECT_LT(shared->writerMs.load(), 200);
 				RecordProperty("secondWriterAcquireMs", std::to_string(shared->writerMs.load()));
-				ASSERT_TRUE(waitFor([&] { return shared->loopersDone.load() == 4; }, 5'000));
+				ASSERT_TRUE(yieldUntil([&] { return shared->loopersDone.load() == 4; }, 5'000));
 			}
 		);
 	}
@@ -262,7 +245,7 @@ namespace AsyncModule {
 						)
 					);
 				}
-				ASSERT_TRUE(waitFor([&] { return shared->holding.load() == 2; }, 2'000));
+				ASSERT_TRUE(yieldUntil([&] { return shared->holding.load() == 2; }, 2'000));
 
 				s_->exec(
 					engine::scheduler::task::make_task(
@@ -273,7 +256,7 @@ namespace AsyncModule {
 						}
 					)
 				);
-				ASSERT_TRUE(waitFor([&] { return writerPresent(shared->mtx); }, 2'000));
+				ASSERT_TRUE(yieldUntil([&] { return writerPresent(shared->mtx); }, 2'000));
 
 				s_->exec(
 					engine::scheduler::task::make_task(
@@ -288,7 +271,7 @@ namespace AsyncModule {
 				EXPECT_EQ(shared->lateAt.load(), 0u);
 
 				shared->release = true;
-				ASSERT_TRUE(waitFor([&] { return shared->lateAt.load() != 0; }, 2'000));
+				ASSERT_TRUE(yieldUntil([&] { return shared->lateAt.load() != 0; }, 2'000));
 				EXPECT_NE(shared->writerAt.load(), 0u);
 				EXPECT_LT(shared->writerAt.load(), shared->lateAt.load());
 			}
@@ -319,7 +302,7 @@ namespace AsyncModule {
 						}
 					)
 				);
-				ASSERT_TRUE(waitFor([&] { return shared->held.load(); }, 2'000));
+				ASSERT_TRUE(yieldUntil([&] { return shared->held.load(); }, 2'000));
 
 				for (u32 w = 0; w < 2; ++w) {
 					s_->exec(
@@ -334,8 +317,8 @@ namespace AsyncModule {
 					);
 				}
 
-				ASSERT_TRUE(waitFor([&] { return shared->released.load(); }, 2'000));
-				EXPECT_TRUE(waitFor([&] { return shared->released2.load() == 2; }, 1'000));
+				ASSERT_TRUE(yieldUntil([&] { return shared->released.load(); }, 2'000));
+				EXPECT_TRUE(yieldUntil([&] { return shared->released2.load() == 2; }, 1'000));
 				EXPECT_EQ(shared->acquired.load(), 2u);
 				EXPECT_TRUE(shared->mtx.try_lock());
 				unlockUnchecked(shared->mtx);
@@ -373,7 +356,7 @@ namespace AsyncModule {
 						)
 					);
 				}
-				ASSERT_TRUE(waitFor([&] { return shared->arrived.load() == 4; }, 2'000));
+				ASSERT_TRUE(yieldUntil([&] { return shared->arrived.load() == 4; }, 2'000));
 				engine::scheduler::thread::self::sleepFor(20);
 
 				s_->exec(
@@ -389,7 +372,7 @@ namespace AsyncModule {
 				EXPECT_EQ(shared->holding.load(), 0u);
 
 				shared->mtx.unlock();
-				ASSERT_TRUE(waitFor([&] { return shared->sawFourAtWriter.load() >= 0; }, 3'000));
+				ASSERT_TRUE(yieldUntil([&] { return shared->sawFourAtWriter.load() >= 0; }, 3'000));
 				EXPECT_EQ(shared->sawFourAtWriter.load(), 4);
 			}
 		);

@@ -4,6 +4,7 @@
 
 #include <Engine.Common/ThreadSafety.hpp>
 
+#include "YieldUntil.hpp"
 #include "../Engine.Scheduler.Test/TestSchedulerEngine.hpp"
 
 import Engine.Async;
@@ -12,6 +13,7 @@ import Heliogrim;
 import std;
 
 using namespace hg;
+using namespace hg::test;
 
 // Manual check (not a gtest): a function calling unlock() on a never-locked FiberMutex must warn
 // "releasing mutex 'm' that was not held [-Wthread-safety-analysis]" under clang-cl.
@@ -22,14 +24,6 @@ namespace AsyncModule {
 		template <typename Mtx_>
 		void unlockUnchecked(Mtx_& mtx_) HG_NO_THREAD_SAFETY_ANALYSIS {
 			mtx_.unlock();
-		}
-
-		template <typename Pred_>
-		bool waitFor(Pred_&& pred_, const u32 ms_) {
-			for (u32 i = 0; i < ms_ && not pred_(); ++i) {
-				engine::scheduler::thread::self::sleepFor(1);
-			}
-			return pred_();
 		}
 	}
 
@@ -79,7 +73,7 @@ namespace AsyncModule {
 					);
 				}
 
-				ASSERT_TRUE(waitFor([&] { return shared->done.load() == 8; }, 20'000));
+				ASSERT_TRUE(yieldUntil([&] { return shared->done.load() == 8; }, 20'000));
 				shared->mtx.lock();
 				EXPECT_EQ(shared->counter, 80'000u);
 				shared->mtx.unlock();
@@ -131,7 +125,7 @@ namespace AsyncModule {
 				}
 
 				ASSERT_EQ(taken, turns);
-				ASSERT_TRUE(waitFor([&] { return shared->done.load(); }, 5'000));
+				ASSERT_TRUE(yieldUntil([&] { return shared->done.load(); }, 5'000));
 				EXPECT_FALSE(shared->parityBroken.load());
 				EXPECT_EQ(shared->counter, 2 * turns);
 			}
@@ -161,7 +155,7 @@ namespace AsyncModule {
 						}
 					)
 				);
-				ASSERT_TRUE(waitFor([&] { return shared->held.load(); }, 2'000));
+				ASSERT_TRUE(yieldUntil([&] { return shared->held.load(); }, 2'000));
 
 				for (u32 w = 0; w < 3; ++w) {
 					s_->exec(
@@ -175,8 +169,8 @@ namespace AsyncModule {
 					);
 				}
 
-				ASSERT_TRUE(waitFor([&] { return shared->released.load(); }, 2'000));
-				EXPECT_TRUE(waitFor([&] { return shared->acquired.load() == 3; }, 1'000));
+				ASSERT_TRUE(yieldUntil([&] { return shared->released.load(); }, 2'000));
+				EXPECT_TRUE(yieldUntil([&] { return shared->acquired.load() == 3; }, 1'000));
 			}
 		);
 	}
