@@ -61,11 +61,10 @@ void InputSelect::openMenu() {
 	const auto result = invokeOnSelectMenu(builderEvent);
 	::hg::assertrt(result == EventResponse::eHandled || result == EventResponse::eConsumed);
 
-	const auto& layout = getLayoutState();
 	_menu = WindowManager::get()->openPopup(
 		window,
 		menuBuilder.construct(),
-		PopupAnchor { .offset = layout.layoutOffset, .size = layout.layoutSize, .side = PopupSide::eBelow, .align = PopupAlign::eStart },
+		anchorOf(*this, PopupSide::eBelow, PopupAlign::eStart),
 		weak_from_this(),
 		None,
 		[this, self = weak_from_this()]() {

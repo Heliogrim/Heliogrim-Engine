@@ -24,8 +24,6 @@ namespace hg::test {
 	namespace {
 		namespace fs = std::filesystem;
 
-		constexpr auto keyEscape = 0x1BU;
-
 		struct StatusFooter :
 			public testing::Test {
 			fs::path dir;
@@ -104,48 +102,6 @@ namespace hg::test {
 				return nullptr;
 			}
 
-			[[nodiscard]] static sptr<Text> textIn(ref<const sptr<Widget>> from_, const StringView text_) {
-				if (from_ == nullptr) {
-					return nullptr;
-				}
-
-				if (const auto text = std::dynamic_pointer_cast<Text>(from_); text != nullptr && text->getText() == text_) {
-					return text;
-				}
-
-				if (const auto children = from_->children(); children != nullptr) {
-					for (const auto& child : *children) {
-						if (auto hit = textIn(child, text_)) {
-							return hit;
-						}
-					}
-				}
-
-				return nullptr;
-			}
-
-			[[nodiscard]] sptr<Text> titled(const StringView text_) const {
-				for (const auto& layer : window->layers()) {
-					if (auto hit = textIn(static_cast<sptr<Widget>>(layer->host.lock()), text_)) {
-						return hit;
-					}
-				}
-
-				return nullptr;
-			}
-
-			void hover(ref<const sptr<Widget>> widget_) {
-				const auto& layout = widget_->getLayoutState();
-				router().route(
-					window,
-					engine::input::event::MouseMoveEvent {
-						math::fvec2 { layout.layoutOffset.x + layout.layoutSize.x * 0.5F, layout.layoutOffset.y + layout.layoutSize.y * 0.5F },
-						math::fvec2 { 0.F }, 0u, 0u
-					}
-				);
-				tick();
-			}
-
 			void click(ref<const sptr<Widget>> widget_) {
 				const auto& layout = widget_->getLayoutState();
 				const auto at = math::ivec2 {
@@ -174,14 +130,14 @@ namespace hg::test {
 	TEST_F(StatusFooter, RebuildsDoNotGrowTheHookChain) {
 		const auto base = center.subscriberCount();
 		for (auto i = 0; i < 5; ++i) {
-			auto footer = editor::ui::StatusFooter::make(router(), window, center, *shell, registry);
+			auto footer = editor::ui::StatusFooter::make(router(), window, center);
 			EXPECT_EQ(center.subscriberCount(), base + 1uz);
 		}
 
 		EXPECT_EQ(center.subscriberCount(), base);
 
-		const auto first = editor::ui::StatusFooter::make(router(), window, center, *shell, registry);
-		const auto second = editor::ui::StatusFooter::make(router(), window, center, *shell, registry);
+		const auto first = editor::ui::StatusFooter::make(router(), window, center);
+		const auto second = editor::ui::StatusFooter::make(router(), window, center);
 		EXPECT_EQ(center.subscriberCount(), base + 2uz);
 		post();
 		EXPECT_EQ(center.unread(), 1u);
@@ -279,46 +235,5 @@ namespace hg::test {
 		EXPECT_NE(label->getText().find("Export"), string::npos);
 		EXPECT_NE(label->getText().find("50"), string::npos);
 		EXPECT_EQ(label->getText().find("25"), string::npos);
-	}
-
-	// The menu is a MenuBuilder menu, which has no keyboard navigation yet: the tests drive it by hover and click.
-	TEST_F(StatusFooter, MenuListsToolPanelsAndShowsOne) {
-		click(named<ActionButton>("footer-menu"));
-		const auto panels = titled("Panels >");
-		ASSERT_NE(panels, nullptr);
-		hover(panels);
-		tick();
-		const auto entry = titled("editor.properties");
-		ASSERT_NE(entry, nullptr);
-		shell->area("main").setCollapsed(PanelId { "editor.properties", String {} }, EdgeStrip::eRight);
-		hover(entry);
-		click(entry);
-		EXPECT_EQ(shell->tree("main").collapsed(PanelId { "editor.properties", String {} }), EdgeStrip::eNone);
-		EXPECT_FALSE(router().hasOpenPopup(window.get()));
-	}
-
-	TEST_F(StatusFooter, ResetFromMenuAsksAndRestoresFocus) {
-		const auto menu = named<ActionButton>("footer-menu");
-		ASSERT_NE(menu, nullptr);
-		// A collapsed panel is the marker: a reset would bring it back.
-		const auto marked = PanelId { "editor.properties", String {} };
-		shell->area("main").setCollapsed(marked, EdgeStrip::eRight);
-		const auto before = shell->tree("main").nodes().size();
-		click(menu);
-		const auto reset = titled("Reset layout...");
-		ASSERT_NE(reset, nullptr);
-		hover(reset);
-		click(reset);
-		tick();
-		// The confirm dialog is open on top of the shell.
-		EXPECT_TRUE(router().activeModal().has_value());
-		router().route(window, engine::input::event::MouseMoveEvent { math::fvec2 { 1.F, 1.F }, math::fvec2 { 0.F }, 0u, 0u });
-		tick();
-		router().route(window, engine::input::event::KeyboardEvent { keyEscape, true, 0u });
-		tick();
-		EXPECT_FALSE(router().activeModal().has_value());
-		EXPECT_EQ(window->getFocusTarget(), menu);
-		EXPECT_EQ(shell->tree("main").nodes().size(), before);
-		EXPECT_EQ(shell->tree("main").collapsed(marked), EdgeStrip::eRight);
 	}
 }

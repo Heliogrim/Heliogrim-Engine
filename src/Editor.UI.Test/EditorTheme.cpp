@@ -276,7 +276,9 @@ namespace hg::test {
 			     uikit::UikitComponentNames::toastWarningIcon, uikit::UikitComponentNames::toastErrorIcon, uikit::UikitComponentNames::button, uikit::UikitComponentNames::ghostButton, editor::ui::EditorUiComponentNames::menuItem,
 			     uikit::UikitComponentNames::treeRow, editor::ui::EditorUiComponentNames::assetTile, "[Card] > background"sv, "[Menu] > background"sv,
 			     uikit::UikitComponentNames::field, "[MenuSpacer] > line"sv, "[DropMarkers]"sv, editor::ui::EditorUiComponentNames::viewportStat,
-			     editor::ui::EditorUiComponentNames::shellBase, editor::ui::EditorUiComponentNames::statusFooterDivider, editor::ui::EditorUiComponentNames::statusFooterText
+			     editor::ui::EditorUiComponentNames::shellBase, editor::ui::EditorUiComponentNames::statusFooterDivider, editor::ui::EditorUiComponentNames::statusFooterText,
+			     editor::ui::EditorUiComponentNames::headerBar, editor::ui::EditorUiComponentNames::headerMenuText, editor::ui::EditorUiComponentNames::ctrlkField,
+			     editor::ui::EditorUiComponentNames::ctrlkText, editor::ui::EditorUiComponentNames::kbd, editor::ui::EditorUiComponentNames::kbdText
 		     }) {
 			EXPECT_NE(theme.getComponentStyle(key), None) << key;
 		}
@@ -317,6 +319,31 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(divider.first.value, 1.F);
 		EXPECT_FLOAT_EQ(divider.second.value, 1.F);
 		EXPECT_EQ(resolvedTint(EditorUiComponentNames::shellBase, {}), t.coal.n1);
+	}
+
+	TEST(EditorTheme, HeaderMetrics) {
+		const auto& t = editor::ui::editorTokens;
+		using editor::ui::EditorUiComponentNames;
+		const auto bar = heightOf(EditorUiComponentNames::headerBar);
+		EXPECT_FLOAT_EQ(bar.first.value, 38.F);
+		EXPECT_FLOAT_EQ(bar.second.value, 38.F);
+		EXPECT_EQ(resolvedTint(EditorUiComponentNames::headerBar, {}), t.coal.n1);
+
+		const auto field = boxOf(EditorUiComponentNames::ctrlkField);
+		EXPECT_FLOAT_EQ(field.minWidth.value, 360.F);
+		EXPECT_FLOAT_EQ(field.maxWidth.value, 360.F);
+		EXPECT_FLOAT_EQ(field.minHeight.value, 26.F);
+		EXPECT_FLOAT_EQ(field.maxHeight.value, 26.F);
+		const auto fieldPaint = resolvedPaint(EditorUiComponentNames::ctrlkField, {});
+		EXPECT_EQ(fieldPaint.valueOf<attr::PaintStyle::tint>(), t.coal.n3);
+		EXPECT_EQ(fieldPaint.valueOf<attr::PaintStyle::borderColor>(), t.coal.n5);
+		EXPECT_EQ(fieldPaint.valueOf<attr::PaintStyle::borderRadius>(), math::fvec4 { 6.F });
+		EXPECT_FLOAT_EQ(fieldPaint.valueOf<attr::PaintStyle::borderWidth>(), 1.F);
+
+		const auto kbd = resolvedPaint(EditorUiComponentNames::kbd, {});
+		EXPECT_EQ(kbd.valueOf<attr::PaintStyle::tint>(), t.coal.n6);
+		EXPECT_EQ(kbd.valueOf<attr::PaintStyle::borderRadius>(), math::fvec4 { 4.F });
+		EXPECT_FLOAT_EQ(kbd.valueOf<attr::PaintStyle::borderWidth>(), 0.F);
 	}
 
 	TEST(EditorTheme, IslandFrame) {

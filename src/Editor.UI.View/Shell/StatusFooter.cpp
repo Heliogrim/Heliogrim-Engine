@@ -1,7 +1,5 @@
 #include "StatusFooter.hpp"
 
-#include "EditorShell.hpp"
-
 import Editor.UI;
 import Engine.Common;
 import Engine.Reflow;
@@ -22,7 +20,6 @@ namespace {
 
 	[[nodiscard]] sptr<ActionButton> makeLabelButton(string name_, string label_);
 
-	[[nodiscard]] PopupAnchor anchorOf(ref<const Widget> widget_, const PopupSide side_, const PopupAlign align_);
 }
 
 /**/
@@ -30,16 +27,12 @@ namespace {
 StatusFooter::StatusFooter(
 	ref<EventRouter> router_,
 	wptr<Window> window_,
-	ref<NotificationCenter> center_,
-	ref<EditorShell> shell_,
-	ref<PanelRegistry> registry_
+	ref<NotificationCenter> center_
 ) :
 	_router(router_),
 	_window(::hg::move(window_)),
 	_center(&center_),
-	_alive(center_.aliveToken()),
-	_shell(shell_),
-	_registry(registry_) {}
+	_alive(center_.aliveToken()) {}
 
 StatusFooter::~StatusFooter() {
 	if (_subscription != 0uLL && not _alive.expired()) {
@@ -48,13 +41,10 @@ StatusFooter::~StatusFooter() {
 }
 
 void StatusFooter::closePopups() {
-	// The panel list is a sub popup of the menu item, closing the menu takes it along.
-	for (auto* slot : { &_menu, &_history }) {
-		if (slot->has_value()) {
-			const auto handle = **slot;
-			*slot = None;
-			_router.closePopup(handle);
-		}
+	if (_history.has_value()) {
+		const auto handle = *_history;
+		_history = None;
+		_router.closePopup(handle);
 	}
 }
 
@@ -108,13 +98,6 @@ void StatusFooter::build() {
 	::hg::assertd(self != nullptr);
 	const auto weak = wptr<StatusFooter> { self };
 
-	auto menu = makeLabelButton("footer-menu", "View");
-	menu->onClick = [weak]() {
-		if (const auto locked = weak.lock()) { locked->openMenu(); }
-	};
-	_menuButton = menu;
-	row->addChild(::hg::move(menu));
-
 	auto spacer = make_sptr<HorizontalLayout>();
 	spacer->set<attr::BoxLayout::widthGrow>(1.F);
 	row->addChild(::hg::move(spacer));
@@ -153,60 +136,12 @@ void StatusFooter::openHistory() {
 	refresh();
 }
 
-void StatusFooter::openMenu() {
-	const auto window = _window.lock();
-	if (_menu.has_value() || window == nullptr) { return; }
-
-	const auto weak = wptr<StatusFooter> { std::static_pointer_cast<StatusFooter>(shared_from_this()) };
-
-	auto builder = MenuBuilder {};
-	auto panels = builder.addItem("panels");
-	panels.setTitle("Panels >"sv).setPrecedence(1100u);
-	for (const auto& kind : _registry.toolPanels()) {
-		auto entry = panels.addSubItem("panel-" + string { kind->id });
-		entry.setTitle(kind->title).setAction(
-			[weak, id = String { kind->id }]() {
-				if (const auto locked = weak.lock()) { locked->_shell.showToolPanel(id); }
-
-				return true;
-			}
-		);
-	}
-
-	auto reset = builder.addItem("reset");
-	reset.setTitle("Reset layout..."sv).setPrecedence(1200u).setAction(
-		[weak]() {
-			const auto locked = weak.lock();
-			if (locked == nullptr) { return true; }
-
-			// Focus lands on the menu button first: the dialog restores it on close.
-			if (const auto win = locked->_window.lock()) { locked->_router.focus(win, locked->_menuButton); }
-			locked->_shell.resetLayout();
-
-			return true;
-		}
-	);
-
-	_menu = _router.openPopup(
-		window,
-		builder.construct(),
-		anchorOf(*_menuButton, PopupSide::eAbove, PopupAlign::eStart),
-		wptr<Widget> { _menuButton },
-		None,
-		[weak]() {
-			if (const auto locked = weak.lock()) { locked->_menu = None; }
-		}
-	);
-}
-
 sptr<StatusFooter> StatusFooter::make(
 	ref<EventRouter> router_,
 	wptr<Window> window_,
-	ref<NotificationCenter> center_,
-	ref<EditorShell> shell_,
-	ref<PanelRegistry> registry_
+	ref<NotificationCenter> center_
 ) {
-	auto self = make_sptr<StatusFooter>(router_, ::hg::move(window_), center_, shell_, registry_);
+	auto self = make_sptr<StatusFooter>(router_, ::hg::move(window_), center_);
 	self->build();
 
 	self->_subscription = center_.subscribe([weak = wptr<StatusFooter> { self }]() {
@@ -228,11 +163,5 @@ namespace {
 		button->addChild(::hg::move(label));
 
 		return button;
-	}
-
-	PopupAnchor anchorOf(ref<const Widget> widget_, const PopupSide side_, const PopupAlign align_) {
-		const auto& layout = widget_.getLayoutState();
-
-		return PopupAnchor { .offset = layout.layoutOffset, .size = layout.layoutSize, .side = side_, .align = align_ };
 	}
 }

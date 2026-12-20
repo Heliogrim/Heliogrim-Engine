@@ -1,8 +1,8 @@
 #include "PopupPlacement.hpp"
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
+#include "../Widget.hpp"
+
 import std;
-#endif
 
 using namespace hg::engine::reflow;
 using namespace hg;
@@ -18,6 +18,12 @@ using namespace hg;
 		case PopupSide::eRight: return PopupSide::eLeft;
 		default: return PopupSide::eRight;
 	}
+}
+
+PopupAnchor hg::engine::reflow::anchorOf(ref<const Widget> widget_, const PopupSide side_, const PopupAlign align_) {
+	const auto& layout = widget_.getLayoutState();
+
+	return PopupAnchor { .offset = layout.layoutOffset, .size = layout.layoutSize, .side = side_, .align = align_ };
 }
 
 math::vec2 hg::engine::reflow::placePopup(

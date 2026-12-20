@@ -5,6 +5,8 @@ import Engine.Common;
 #endif
 
 namespace hg::engine::reflow {
+	class Widget;
+
 	enum class PopupSide : u8 {
 		eBelow,
 		eAbove,
@@ -24,6 +26,11 @@ namespace hg::engine::reflow {
 		PopupSide side;
 		PopupAlign align;
 	};
+
+	/**
+	 * Anchors a popup to the laid-out rect of the widget.
+	 */
+	[[nodiscard]] PopupAnchor anchorOf(ref<const Widget> widget_, PopupSide side_, PopupAlign align_);
 
 	/**
 	 * Places a popup next to its anchor; flips, shifts and clamps so the top-left stays inside the client area.

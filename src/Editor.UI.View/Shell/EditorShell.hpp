@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GeometryUpdate.hpp"
+#include "HeaderBar.hpp"
 #include "PanelRegistry.hpp"
 #include "ShellLayoutFile.hpp"
 #include "ShellWindowFactory.hpp"
@@ -40,6 +41,7 @@ namespace hg::editor::ui {
 			String id;
 			wptr<engine::reflow::Window> window;
 			sptr<engine::reflow::uikit::DockArea> area;
+			sptr<HeaderBar> header;
 			sptr<StatusFooter> footer;
 			sptr<engine::reflow::Widget> content;
 			Vector<std::pair<engine::reflow::uikit::PanelId, u64>> known;
@@ -105,7 +107,8 @@ namespace hg::editor::ui {
 
 		void showToolPanel(const StringView kind_);
 
-		void resetLayout();
+		/** Focus moves to restoreFocus_ only when the dialog actually opens; closing the dialog restores it. */
+		void resetLayout(sptr<engine::reflow::Widget> restoreFocus_ = nullptr);
 
 		void tick(const std::chrono::steady_clock::time_point now_);
 

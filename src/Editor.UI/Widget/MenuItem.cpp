@@ -40,11 +40,10 @@ void MenuItem::showSubMenu() {
 	auto window = std::static_pointer_cast<Window>(root());
 	::hg::assertrt(window != nullptr);
 
-	const auto& layout = getLayoutState();
 	_subMenuPopup = WindowManager::get()->openPopup(
 		window,
 		_subMenu,
-		PopupAnchor { .offset = layout.layoutOffset, .size = layout.layoutSize, .side = PopupSide::eRight, .align = PopupAlign::eStart },
+		anchorOf(*this, PopupSide::eRight, PopupAlign::eStart),
 		weak_from_this(),
 		None,
 		[this, self = weak_from_this()]() {
