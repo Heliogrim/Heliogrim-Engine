@@ -170,6 +170,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		fixedSize(field, t.size.ctrlkWidth, t.size.ctrlkHeight);
 		theme.addComponentStyle(EditorUiComponentNames::ctrlkField, ::hg::move(field));
 
+		theme.addComponentStyle(EditorUiComponentNames::kitGalleryCaption, text(font_, t.type.base, TextAlign::eMiddleLeft, n.n8));
 		theme.addComponentStyle(EditorUiComponentNames::ctrlkText, text(font_, t.type.secondary, TextAlign::eMiddleLeft, n.n8));
 	}
 

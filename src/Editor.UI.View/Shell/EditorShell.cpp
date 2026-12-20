@@ -135,6 +135,16 @@ void EditorShell::mount(ref<const sptr<Window>> window_) {
 		// 0 after the queue was cleared: no ticker, no debounce, saveNow still works.
 		_ticker = _queue.addTicker([this]() { tick(std::chrono::steady_clock::now()); });
 	}
+
+	if (not _tooltipsObserved) {
+		_router.addObserver(&_tooltips);
+		_tooltipsObserved = true;
+	}
+
+	if (_tooltipTicker == 0uLL) {
+		// 0 after the queue was cleared: the bubble never opens, the observer is still removed on unmount.
+		_tooltipTicker = _queue.addTicker([this]() { _tooltips.tick(std::chrono::steady_clock::now()); });
+	}
 }
 
 void EditorShell::unmount() {
@@ -146,6 +156,19 @@ void EditorShell::unmount() {
 	if (_ticker != 0uLL) {
 		_queue.removeTicker(_ticker);
 		_ticker = 0uLL;
+	}
+
+	if (_tooltipTicker != 0uLL) {
+		// Waits for a running tick first, so nothing touches the service while it is torn down below.
+		_queue.removeTicker(_tooltipTicker);
+		_tooltipTicker = 0uLL;
+	}
+
+	if (_tooltipsObserved) {
+		// The destructor of the service cannot deregister; clear closes the open bubble.
+		_router.removeObserver(&_tooltips);
+		_tooltips.clear();
+		_tooltipsObserved = false;
 	}
 
 	if (_dialog.has_value()) {
@@ -326,6 +349,8 @@ void EditorShell::saveNow() {
 }
 
 ref<const ShellLayout> EditorShell::layout() const noexcept { return _layout; }
+
+ref<TooltipService> EditorShell::tooltips() noexcept { return _tooltips; }
 
 ptr<EditorShell::Mounted> EditorShell::mounted(const StringView windowId_) {
 	const auto it = ::hg::FindIf(_windows, [&](const auto& w_) { return w_.id == windowId_; });

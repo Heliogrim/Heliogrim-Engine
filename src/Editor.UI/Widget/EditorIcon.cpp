@@ -30,7 +30,9 @@ namespace {
 		IconEntry { "panel.properties"sv, invalid_asset_guid },
 		IconEntry { "panel.assets"sv, invalid_asset_guid },
 		IconEntry { "tab.close"sv, invalid_asset_guid },
-		IconEntry { "header.search"sv, invalid_asset_guid }
+		IconEntry { "header.search"sv, invalid_asset_guid },
+		IconEntry { "kit.info"sv, invalid_asset_guid },
+		IconEntry { "kit.warn"sv, invalid_asset_guid }
 	};
 }
 
