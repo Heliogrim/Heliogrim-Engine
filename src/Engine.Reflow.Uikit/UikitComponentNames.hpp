@@ -103,6 +103,10 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto toggleKnob = "toggle-knob"sv;
 		constexpr static auto togglePad = "toggle-pad"sv;
 		constexpr static auto tooltip = "tooltip"sv;
+		constexpr static auto tooltipText = "tooltip-text"sv;
+		constexpr static auto tooltipPadX = "tooltip-pad-x"sv;
+		constexpr static auto tooltipPadY = "tooltip-pad-y"sv;
+		constexpr static auto tooltipKbdGap = "tooltip-kbd-gap"sv;
 
 		constexpr static auto tab = "tab"sv;
 		constexpr static auto tabStack = "tab-stack"sv;

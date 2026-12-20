@@ -410,7 +410,27 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		theme.addComponentStyle("[Menu] > background"sv, ::hg::move(menu));
 	}
 
-	theme.addComponentStyle(uikit::UikitComponentNames::tooltip, surface(n.n5, t.radius.tooltip, n.n7));
+	{
+		using Names = uikit::UikitComponentNames;
+		const auto& sz = t.size;
+
+		theme.addComponentStyle(Names::tooltip, surface(n.n4, t.radius.tooltip, n.n6));
+		theme.addComponentStyle(
+			Names::tooltipText, text(font_, t.type.small, TextAlign::eMiddleLeft, n.n12, 1uL, ReflowWrap::eNoWrap)
+		);
+
+		auto padX = surface(clear, 0.F);
+		fixedSize(padX, sz.tooltipPadX, None);
+		theme.addComponentStyle(Names::tooltipPadX, ::hg::move(padX));
+
+		auto padY = surface(clear, 0.F);
+		fixedSize(padY, None, sz.tooltipPadY);
+		theme.addComponentStyle(Names::tooltipPadY, ::hg::move(padY));
+
+		auto kbdGap = surface(clear, 0.F);
+		fixedSize(kbdGap, sz.tooltipKbdGap, None);
+		theme.addComponentStyle(Names::tooltipKbdGap, ::hg::move(kbdGap));
+	}
 
 	theme.addComponentStyle(uikit::UikitComponentNames::toastInfo, surface(n.n2, 10.F, n.n7));
 	theme.addComponentStyle(uikit::UikitComponentNames::toastSuccess, surface(n.n2, 10.F, n.n7));

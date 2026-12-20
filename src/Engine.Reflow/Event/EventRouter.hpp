@@ -6,6 +6,7 @@
 #include "KeyboardEvent.hpp"
 #include "MouseEvent.hpp"
 #include "MouseMoveEvent.hpp"
+#include "RouterObserver.hpp"
 #include "WheelEvent.hpp"
 #include "../Widget/__fwd.hpp"
 #include "../Widget/Layer/PopupPlacement.hpp"
@@ -92,6 +93,13 @@ namespace hg::engine::reflow {
 
 		// Deepest widget of the event being routed, lets a modal opened from inside the active one nest.
 		wptr<Widget> _routeTarget;
+
+		Vector<nmpt<RouterObserver>> _observers;
+
+	public:
+		void addObserver(nmpt<RouterObserver> observer_);
+
+		void removeObserver(nmpt<RouterObserver> observer_);
 
 	public:
 		void registerWindow(ref<const sptr<Window>> window_);
@@ -236,5 +244,8 @@ namespace hg::engine::reflow {
 		[[nodiscard]] bool routedInsideActiveModal() const;
 
 		void activateModal(mref<Modal> modal_);
+
+		// Iterates a copy, an observer may remove itself while notified.
+		void notifyDismiss(ref<const sptr<Window>> window_);
 	};
 }
