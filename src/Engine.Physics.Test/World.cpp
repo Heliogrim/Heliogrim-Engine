@@ -6,15 +6,70 @@
 
 /**/
 
+import Engine.Common;
+import Engine.Physics;
 import Engine.Physics.Jolt;
 
 using namespace hg::engine::physics;
+using namespace hg;
 
 namespace hg::test {
 	namespace {
 		[[nodiscard]] bool canCreateJoltShape() {
 			const auto settings = JPH::BoxShapeSettings { JPH::Vec3 { 0.5F, 0.5F, 0.5F } };
 			return settings.Create().IsValid();
+		}
+
+		/** Drops a dynamic unit box from 5 m onto a static floor, 120 steps at 1/60, and returns its end position relative to `origin_`. */
+		[[nodiscard]] math::dvec3 dropBox(ref<const math::WorldPosition> origin_) {
+
+			auto end = math::dvec3 {};
+			SchedulerModule::structuredRuntimeTest(
+				4u,
+				[&](nmpt<engine::Scheduler>) {
+					auto backend = PhysicsBackend {};
+					backend.setup();
+					backend.start(4u);
+
+					const auto boxShape = backend.shapes().acquire(ShapeDesc {});
+					const auto floorShape = backend.shapes().acquire(
+						ShapeDesc { .kind = ShapeKind::eBox, .halfExtent = math::fvec3 { 50.F, 0.5F, 50.F }, .radius = 0.F }
+					);
+
+					{
+						auto world = backend.makeWorld(PhysicsWorldDesc { .origin = origin_ });
+
+						std::ignore = world->createBody(
+							BodyDesc {
+								.shape = floorShape,
+								.motion = MotionType::eStatic,
+								.layer = ObjectLayer::eStatic,
+								.position = origin_ + math::dvec3 { 0.0, -0.5, 0.0 }
+							}
+						);
+						const auto box = world->createBody(
+							BodyDesc {
+								.shape = boxShape,
+								.motion = MotionType::eDynamic,
+								.layer = ObjectLayer::eMoving,
+								.tier = BodyTier::eFull,
+								.position = origin_ + math::dvec3 { 0.0, 5.0, 0.0 }
+							}
+						);
+
+						for (auto step = 0; step < 120; ++step) {
+							world->step(1.F / 60.F, 1u);
+						}
+
+						end = world->transform(box).first - origin_;
+					}
+
+					backend.shapes().release(boxShape);
+					backend.shapes().release(floorShape);
+					backend.destroy();
+				}
+			);
+			return end;
 		}
 	}
 
@@ -96,5 +151,127 @@ namespace hg::test {
 		next.setup();
 		EXPECT_NE(JPH::Factory::sInstance, nullptr);
 		next.destroy();
+	}
+
+	TEST(ShapeFactoryTest, EqualDescSharesHandle) {
+
+		auto backend = PhysicsBackend {};
+		backend.setup();
+
+		const auto first = backend.shapes().acquire(ShapeDesc {});
+		const auto second = backend.shapes().acquire(ShapeDesc {});
+		EXPECT_EQ(first, second);
+		EXPECT_EQ(backend.shapes().liveShapes(), 1u);
+
+		backend.shapes().release(first);
+		EXPECT_EQ(backend.shapes().liveShapes(), 1u);
+
+		backend.shapes().release(second);
+		EXPECT_EQ(backend.shapes().liveShapes(), 0u);
+
+		backend.destroy();
+	}
+
+	TEST(ShapeFactoryTest, DifferentDescsGetDifferentHandles) {
+
+		auto backend = PhysicsBackend {};
+		backend.setup();
+
+		const auto box = backend.shapes().acquire(ShapeDesc {});
+		const auto sphere = backend.shapes().acquire(ShapeDesc { .kind = ShapeKind::eSphere, .radius = 1.F });
+		EXPECT_NE(box, sphere);
+		EXPECT_EQ(backend.shapes().liveShapes(), 2u);
+
+		backend.shapes().release(box);
+		backend.shapes().release(sphere);
+		EXPECT_EQ(backend.shapes().liveShapes(), 0u);
+
+		backend.destroy();
+	}
+
+	TEST(PhysicsWorldTest, BodyFallsOntoFloor) {
+
+		const auto end = dropBox(math::WorldPosition {});
+
+		EXPECT_GE(end.y, 0.4);
+		EXPECT_LE(end.y, 0.6);
+	}
+
+	TEST(PhysicsWorldTest, OriginOffsetIsInvisible) {
+
+		const auto near = dropBox(math::WorldPosition {});
+		const auto far = dropBox(math::WorldPosition { math::dvec3 { 3000.0, 0.0, 0.0 } });
+
+		EXPECT_NEAR(far.x, near.x, 1e-4);
+		EXPECT_NEAR(far.y, near.y, 1e-4);
+		EXPECT_NEAR(far.z, near.z, 1e-4);
+	}
+
+	TEST(PhysicsWorldTest, HandleIsStableAndDies) {
+
+		auto backend = PhysicsBackend {};
+		backend.setup();
+
+		const auto shape = backend.shapes().acquire(ShapeDesc {});
+		auto world = backend.makeWorld(PhysicsWorldDesc {});
+
+		EXPECT_FALSE(world->alive(invalidBody));
+
+		const auto first = world->createBody(BodyDesc { .shape = shape, .motion = MotionType::eStatic, .layer = ObjectLayer::eStatic });
+		EXPECT_TRUE(world->alive(first));
+
+		world->destroyBody(first);
+		EXPECT_FALSE(world->alive(first));
+
+		// The recycled index must not revive the old handle.
+		const auto second = world->createBody(BodyDesc { .shape = shape, .motion = MotionType::eStatic, .layer = ObjectLayer::eStatic });
+		EXPECT_TRUE(world->alive(second));
+		constexpr auto indexMask = 0x7FFFFFu;
+		EXPECT_EQ(second.bits & indexMask, first.bits & indexMask);
+		EXPECT_NE(second, first);
+		EXPECT_FALSE(world->alive(first));
+		EXPECT_FALSE(world->alive(BodyHandle { 0x80000001u }));
+
+		world.reset();
+		backend.shapes().release(shape);
+		backend.destroy();
+	}
+
+	TEST(PhysicsWorldTest, StepAfterBackendStopPanics) {
+
+		SchedulerModule::structuredRuntimeTest(
+			2u,
+			[](nmpt<engine::Scheduler>) {
+				auto backend = PhysicsBackend {};
+				backend.setup();
+				backend.start(2u);
+
+				auto world = backend.makeWorld(PhysicsWorldDesc {});
+				backend.stop();
+
+				EXPECT_DEATH(world->step(1.F / 60.F, 1u), "requires a started backend");
+
+				world.reset();
+				backend.destroy();
+			}
+		);
+	}
+
+	TEST(PhysicsWorldTest, CreateBodyBeyondMaxBodiesPanics) {
+
+		auto backend = PhysicsBackend {};
+		backend.setup();
+
+		const auto shape = backend.shapes().acquire(ShapeDesc {});
+		auto world = backend.makeWorld(PhysicsWorldDesc { .limits = PhysicsWorldLimits { .maxBodies = 2u } });
+
+		const auto desc = BodyDesc { .shape = shape, .motion = MotionType::eStatic, .layer = ObjectLayer::eStatic };
+		std::ignore = world->createBody(desc);
+		std::ignore = world->createBody(desc);
+		EXPECT_DEATH(std::ignore = world->createBody(desc), "maxBodies");
+
+		world.reset();
+		backend.shapes().release(shape);
+		backend.destroy();
 	}
 }

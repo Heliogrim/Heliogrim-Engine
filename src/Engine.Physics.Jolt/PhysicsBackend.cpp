@@ -2,7 +2,12 @@
 
 #include <Jolt/Core/Factory.h>
 #include <Jolt/RegisterTypes.h>
+
+/**/
+
 #include "FiberJobSystem.hpp"
+#include "PhysicsWorld.hpp"
+#include "ShapeFactory.hpp"
 
 /**/
 
@@ -17,10 +22,12 @@ import Engine.Scheduler;
 using namespace hg::engine::physics;
 using namespace hg;
 
-PhysicsBackend::PhysicsBackend() noexcept :
+PhysicsBackend::PhysicsBackend() :
 	_registered(false),
 	_width(0u),
-	_jobSystem(nullptr) {}
+	_jobSystem(nullptr),
+	_shapes(make_uptr<ShapeFactory>()),
+	_liveWorlds(0u) {}
 
 PhysicsBackend::~PhysicsBackend() {
 	destroy();
@@ -43,7 +50,7 @@ void PhysicsBackend::setup() {
 	JPH::RegisterTypes();
 }
 
-void PhysicsBackend::start(u32 width_) {
+void PhysicsBackend::start(const u32 width_) {
 
 	::hg::assertrt(_jobSystem == nullptr);
 
@@ -63,6 +70,10 @@ void PhysicsBackend::stop() {
 
 void PhysicsBackend::destroy() {
 
+	// A live world would outlive Jolt's type registry and factory.
+	::hg::assertrt(_liveWorlds == 0u);
+	::hg::assertrt(_shapes->liveShapes() == 0u);
+
 	_jobSystem.reset();
 
 	if (not _registered) {
@@ -76,6 +87,19 @@ void PhysicsBackend::destroy() {
 	delete std::exchange(JPH::Factory::sInstance, nullptr);
 }
 
+UniquePtr<PhysicsWorld> PhysicsBackend::makeWorld(ref<const PhysicsWorldDesc> desc_) {
+
+	if (desc_.policy != OriginPolicy::eFixed) {
+		::hg::panic("PhysicsBackend::makeWorld() does not implement OriginPolicy::ePerRegion.");
+	}
+
+	if (not _registered) {
+		::hg::panic("PhysicsBackend::makeWorld() requires a set up backend.");
+	}
+
+	return make_uptr<PhysicsWorld>(*this, desc_);
+}
+
 u32 PhysicsBackend::width() const noexcept {
 	return _width;
 }
@@ -87,6 +111,10 @@ ref<FiberJobSystem> PhysicsBackend::jobSystem() {
 	}
 
 	return *_jobSystem;
+}
+
+ref<ShapeFactory> PhysicsBackend::shapes() noexcept {
+	return *_shapes;
 }
 
 bool PhysicsBackend::doublePrecision() noexcept {

@@ -8,6 +8,7 @@ make_library_project(
 		Engine.Physics.Jolt/JoltConvert.hpp
 		Engine.Physics.Jolt/FiberJobSystem.hpp
 		Engine.Physics.Jolt/PhysicsTempAllocator.hpp
+		Engine.Physics.Jolt/ShapeFactoryState.hpp
 		LIB_FOLDER "${IDE_FOLDER}/Engine/Physics"
 		LIBRARIES ${PROJECT_NAME}::Engine.Common ${PROJECT_NAME}::Engine.Asserts ${PROJECT_NAME}::Engine.Logging ${PROJECT_NAME}::Engine.Scheduler ${PROJECT_NAME}::Engine.Physics
 )
