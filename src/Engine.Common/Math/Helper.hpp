@@ -31,7 +31,7 @@ namespace hg::math {
                 return 1;
 
             --value_;
-            for (value_type i = 1; i < sizeof(value_type) * CHAR_BIT; i <<= 1) {
+            for (value_type i = 1; i < sizeof(value_type) * std::numeric_limits<unsigned char>::digits; i <<= 1) {
                 value_ |= value_ >> i;
             }
 

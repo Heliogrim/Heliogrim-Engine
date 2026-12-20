@@ -1,5 +1,3 @@
-#include "Compat.inl"
-
 import Engine.Common;
 import std;
 
