@@ -38,5 +38,6 @@ namespace hg::engine::physics {
 	private:
 		bool _registered;
 		u32 _width;
+		UniquePtr<FiberJobSystem> _jobSystem;
 	};
 }
