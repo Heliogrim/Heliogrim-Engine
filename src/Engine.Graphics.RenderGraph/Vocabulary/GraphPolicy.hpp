@@ -8,7 +8,8 @@ namespace hg::engine::render::graph {
 	enum class RunPolicy : u8 {
 		eEveryFrame,
 		eOnceUntilInvalidated,
-		eOnChange
+		eOnChange,
+		eWhenReadbackSlotFree
 	};
 
 	struct GraphPolicy {

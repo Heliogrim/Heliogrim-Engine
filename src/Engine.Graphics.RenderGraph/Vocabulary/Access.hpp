@@ -19,7 +19,8 @@ namespace hg::engine::render::graph {
 		eAccelBuild = 0x0400,
 		eAccelRead = 0x0800,
 		ePresent = 0x1000,
-		eAccelBuildInput = 0x2000
+		eAccelBuildInput = 0x2000,
+		eHostRead = 0x4000
 	};
 
 	using AccessFlags = Flag<Access>;
