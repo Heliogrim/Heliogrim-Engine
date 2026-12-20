@@ -1,9 +1,11 @@
-#include "WinPlatform.hpp"
-
 #include <ole2.h>
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Common/SDL3.hpp>
 #include <Engine.Common/stdafx.h>
+
+/**/
+
+#include "WinPlatform.hpp"
 
 #include "Win32Window.hpp"
 

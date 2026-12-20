@@ -1,7 +1,9 @@
-#include "Win32Window.hpp"
-
 #include <Engine.Common/SDL3.hpp>
 #include <Engine.Common/stdafx.h>
+
+/**/
+
+#include "Win32Window.hpp"
 
 import Engine.Async;
 import Engine.Core;
