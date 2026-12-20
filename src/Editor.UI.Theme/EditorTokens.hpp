@@ -43,6 +43,11 @@ namespace hg::editor::ui {
 
 	struct RadiusTokens {
 		f32 checkbox = 4.F;
+		f32 lampGlyph = 2.F;
+		f32 mixedGlyph = 1.F;
+		f32 tickGlyph = 1.F;
+		f32 toggleTrack = 8.F;
+		f32 toggleKnob = 6.F;
 		f32 tabSlot = 4.F;
 		f32 kbd = 4.F;
 		f32 badge = 4.F;
@@ -99,8 +104,23 @@ namespace hg::editor::ui {
 		f32 noticePadX = 9.F;
 		f32 noticePadY = 6.F;
 		f32 noticeIconGap = 7.F;
+		f32 toastIcon = 16.F;
 		f32 segmentPad = 2.F;
 		f32 segmentGap = 2.F;
+		f32 checkbox = 14.F;
+		f32 checkboxGap = 7.F;
+		f32 checkboxRing = 1.5F;
+		// Whole pixels around the box, so the box itself stays pixel-aligned under the 1.5 px ring.
+		f32 checkboxRingSpace = 2.F;
+		f32 lampGlyph = 8.F;
+		f32 mixedGlyphWidth = 10.F;
+		f32 mixedGlyphHeight = 2.F;
+		f32 tickGlyph = 10.F;
+		f32 toggleWidth = 30.F;
+		f32 toggleHeight = 16.F;
+		f32 toggleKnob = 12.F;
+		f32 togglePad = 2.F;
+		f32 toggleHalo = 3.F;
 	};
 
 	/** Alpha of the tinted button fills, borders and states over the surface below. */
@@ -120,6 +140,7 @@ namespace hg::editor::ui {
 		f32 noticeInfoFill = 0.07F;
 		f32 noticeInfoBorder = 0.25F;
 		f32 segmentRing = 0.18F;
+		f32 toggleRing = 0.18F;
 	};
 
 	/** Fill and text of the tinted badges; the neutral badge and the info text use the coal and frost ramps. */

@@ -342,7 +342,13 @@ namespace hg::test {
 			     uikit::UikitComponentNames::noticeGreyText, uikit::UikitComponentNames::noticeIconGap,
 			     uikit::UikitComponentNames::noticePadX, uikit::UikitComponentNames::noticePadY,
 			     uikit::UikitComponentNames::segment, uikit::UikitComponentNames::segmentItem, uikit::UikitComponentNames::segmentText,
-			     uikit::UikitComponentNames::segmentPad, uikit::UikitComponentNames::segmentGap
+			     uikit::UikitComponentNames::segmentPad, uikit::UikitComponentNames::segmentGap,
+			     uikit::UikitComponentNames::checkboxLamp, uikit::UikitComponentNames::checkboxTick,
+			     uikit::UikitComponentNames::checkboxText, uikit::UikitComponentNames::checkboxGap,
+			     uikit::UikitComponentNames::checkboxGlyphOff, uikit::UikitComponentNames::checkboxLampOn,
+			     uikit::UikitComponentNames::checkboxMixed, uikit::UikitComponentNames::checkboxTickOn,
+			     uikit::UikitComponentNames::toggleTrack, uikit::UikitComponentNames::toggleKnob, uikit::UikitComponentNames::togglePad,
+			     uikit::UikitComponentNames::checkboxBox, uikit::UikitComponentNames::toggleHost
 		     }) {
 			EXPECT_NE(theme.getComponentStyle(key), None) << key;
 		}
@@ -678,5 +684,82 @@ namespace hg::test {
 		const auto press = resolvedTint(uikit::UikitComponentNames::primaryButton, states({ InteractiveStateFlagBits::ePress }));
 		EXPECT_EQ(press, editor::ui::withAlpha(t.ember.v600, 0.20F));
 		EXPECT_NE(press, editor::ui::withAlpha(t.ember.v500, 0.20F));
+	}
+
+	TEST(EditorTheme, CheckboxBoxStates) {
+		using enum InteractiveStateFlagBits;
+		const auto& t = editor::ui::editorTokens;
+		using P = attr::PaintStyle;
+		using N = uikit::UikitComponentNames;
+
+		const auto lamp = resolvedPaint(N::checkboxLamp, {});
+		EXPECT_EQ(lamp.valueOf<P::tint>(), t.coal.n2);
+		EXPECT_EQ(lamp.valueOf<P::borderColor>(), t.coal.n7);
+		EXPECT_EQ(lamp.valueOf<P::borderRadius>(), math::fvec4 { 4.F });
+		EXPECT_EQ(resolvedPaint(N::checkboxLamp, states({ ePress })).valueOf<P::borderColor>(), t.coal.n8);
+		EXPECT_EQ(resolvedPaint(N::checkboxLamp, states({ eHover, ePress })).valueOf<P::borderColor>(), t.coal.n8);
+		EXPECT_EQ(resolvedPaint(N::checkboxLamp, states({ eSelected, ePress })).valueOf<P::borderColor>(), t.frost.v600);
+		EXPECT_EQ(resolvedPaint(N::checkboxLamp, states({ eSelected, eHover, ePress })).valueOf<P::borderColor>(), t.frost.v600);
+		EXPECT_EQ(resolvedPaint(N::checkboxLamp, states({ eHover })).valueOf<P::borderColor>(), t.coal.n9);
+		EXPECT_EQ(resolvedPaint(N::checkboxLamp, states({ eSelected })).valueOf<P::borderColor>(), t.frost.v600);
+		EXPECT_EQ(resolvedPaint(N::checkboxLamp, states({ eSelected, eHover })).valueOf<P::borderColor>(), t.frost.v500);
+
+		const auto focus = resolvedPaint(N::checkboxLamp, states({ eFocus }));
+		EXPECT_EQ(focus.valueOf<P::ringColor>(), t.frost.v500);
+		EXPECT_FLOAT_EQ(focus.valueOf<P::ringWidth>(), 1.5F);
+
+		const auto disabled = resolvedPaint(N::checkboxLamp, states({ eDisable }));
+		EXPECT_EQ(disabled.valueOf<P::tint>(), editor::ui::dimmed(t.coal.n2));
+		EXPECT_EQ(disabled.valueOf<P::borderColor>(), editor::ui::dimmed(t.coal.n7));
+
+		const auto tick = resolvedPaint(N::checkboxTick, states({ eSelected }));
+		EXPECT_EQ(tick.valueOf<P::tint>(), t.coal.n6);
+		EXPECT_EQ(tick.valueOf<P::borderColor>(), t.coal.n8);
+		const auto tickHover = resolvedPaint(N::checkboxTick, states({ eSelected, eHover }));
+		EXPECT_EQ(tickHover.valueOf<P::tint>(), t.coal.n7);
+		EXPECT_EQ(tickHover.valueOf<P::borderColor>(), t.coal.n8);
+		const auto tickPress = resolvedPaint(N::checkboxTick, states({ eSelected, eHover, ePress }));
+		EXPECT_EQ(tickPress.valueOf<P::tint>(), t.coal.n6);
+		EXPECT_EQ(tickPress.valueOf<P::borderColor>(), t.coal.n7);
+		EXPECT_EQ(resolvedPaint(N::checkboxTick, states({ ePress })).valueOf<P::borderColor>(), t.coal.n8);
+
+		EXPECT_EQ(resolvedTextColor(N::checkboxText, {}), t.coal.n11);
+		EXPECT_EQ(resolvedTextColor(N::checkboxText, states({ eDisable })), editor::ui::dimmed(t.coal.n11));
+	}
+
+	TEST(EditorTheme, CheckboxGlyphsAndToggleCascade) {
+		using enum InteractiveStateFlagBits;
+		const auto& t = editor::ui::editorTokens;
+		using P = attr::PaintStyle;
+		using N = uikit::UikitComponentNames;
+
+		EXPECT_EQ(resolvedPaint(N::checkboxLampOn, {}).valueOf<P::tint>(), t.frost.v500);
+		EXPECT_EQ(resolvedPaint(N::checkboxLampOn, {}).valueOf<P::borderRadius>(), math::fvec4 { 2.F });
+		EXPECT_EQ(resolvedPaint(N::checkboxMixed, {}).valueOf<P::borderRadius>(), math::fvec4 { 1.F });
+		EXPECT_EQ(resolvedPaint(N::checkboxTickOn, {}).valueOf<P::tint>(), t.frost.v200);
+		EXPECT_EQ(resolvedPaint(N::checkboxLampOn, states({ eDisable })).valueOf<P::tint>(), editor::ui::dimmed(t.frost.v500));
+
+		const auto glyphSize = [](const StringView key_) {
+			const auto box = boxOf(key_);
+			return std::pair { box.minWidth.value, box.minHeight.value };
+		};
+		EXPECT_EQ(glyphSize(N::checkboxGlyphOff), (std::pair { 0.F, 0.F }));
+		EXPECT_EQ(glyphSize(N::checkboxLampOn), (std::pair { 8.F, 8.F }));
+		EXPECT_EQ(glyphSize(N::checkboxMixed), (std::pair { 10.F, 2.F }));
+		EXPECT_EQ(glyphSize(N::checkboxTickOn), (std::pair { 10.F, 10.F }));
+		EXPECT_EQ(glyphSize(N::toggleTrack), (std::pair { 30.F, 16.F }));
+		EXPECT_EQ(glyphSize(N::toggleKnob), (std::pair { 12.F, 12.F }));
+
+		EXPECT_EQ(resolvedPaint(N::toggleTrack, {}).valueOf<P::tint>(), t.coal.n6);
+		EXPECT_EQ(resolvedPaint(N::toggleTrack, states({ eSelected })).valueOf<P::tint>(), t.frost.v700);
+		EXPECT_EQ(resolvedPaint(N::toggleTrack, {}).valueOf<P::borderRadius>(), math::fvec4 { 8.F });
+		const auto focus = resolvedPaint(N::toggleTrack, states({ eFocus }));
+		EXPECT_EQ(focus.valueOf<P::ringColor>(), editor::ui::withAlpha(t.frost.v500, 0.18F));
+		EXPECT_FLOAT_EQ(focus.valueOf<P::ringWidth>(), 3.F);
+		EXPECT_EQ(resolvedPaint(N::toggleTrack, states({ eDisable })).valueOf<P::tint>(), editor::ui::dimmed(t.coal.n6));
+
+		EXPECT_EQ(resolvedPaint(N::toggleKnob, {}).valueOf<P::tint>(), t.coal.n10);
+		EXPECT_EQ(resolvedPaint(N::toggleKnob, states({ eSelected })).valueOf<P::tint>(), t.frost.v500);
+		EXPECT_EQ(resolvedPaint(N::toggleKnob, {}).valueOf<P::borderRadius>(), math::fvec4 { 6.F });
 	}
 }

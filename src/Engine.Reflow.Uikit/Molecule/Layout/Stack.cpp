@@ -30,6 +30,11 @@ uikit::Stack::Stack() :
 	bindAttributeOwner(this);
 }
 
+uikit::Stack::Stack(mref<ReflowClassList> classList_) :
+	Stack() {
+	_staticClassList = ::hg::move(classList_);
+}
+
 uikit::Stack::~Stack() = default;
 
 string uikit::Stack::getTag() const noexcept {
@@ -113,30 +118,16 @@ void uikit::Stack::cascadeContextChange(bool invalidate_) {
 	const AttributeBatch batch { *this };
 
 	if (getEffectiveProvisioner() != None) {
-
-		const auto& theme = getEffectiveProvisioner()->getContext();
-
-		Opt<ref<const BoxLayoutAttributes>> layout = None;
-		for (const auto& className : _staticClassList) {
-			if (className.is<StringView>() && (layout = theme.getBoxLayout(className.as<StringView>())) != None) {
-				break;
-			}
-		}
-
-		if (layout != None) {
-			auto& stored = getLayoutAttributes();
-
-			stored.update<attr::BoxLayout::minWidth>(layout->valueOf<attr::BoxLayout::minWidth>());
-			stored.update<attr::BoxLayout::maxWidth>(layout->valueOf<attr::BoxLayout::maxWidth>());
-			stored.update<attr::BoxLayout::widthGrow>(layout->valueOf<attr::BoxLayout::widthGrow>());
-			stored.update<attr::BoxLayout::widthShrink>(layout->valueOf<attr::BoxLayout::widthShrink>());
-			stored.update<attr::BoxLayout::minHeight>(layout->valueOf<attr::BoxLayout::minHeight>());
-			stored.update<attr::BoxLayout::maxHeight>(layout->valueOf<attr::BoxLayout::maxHeight>());
-			stored.update<attr::BoxLayout::heightGrow>(layout->valueOf<attr::BoxLayout::heightGrow>());
-			stored.update<attr::BoxLayout::heightShrink>(layout->valueOf<attr::BoxLayout::heightShrink>());
-			stored.update<attr::BoxLayout::padding>(layout->valueOf<attr::BoxLayout::padding>());
-			stored.update<attr::BoxLayout::placement>(layout->valueOf<attr::BoxLayout::placement>());
-		}
+		theming::resolveStyle<
+			BoxLayoutAttributes, attr::BoxLayout::minWidth, attr::BoxLayout::maxWidth, attr::BoxLayout::widthGrow,
+			attr::BoxLayout::widthShrink, attr::BoxLayout::minHeight, attr::BoxLayout::maxHeight, attr::BoxLayout::heightGrow,
+			attr::BoxLayout::heightShrink, attr::BoxLayout::padding, attr::BoxLayout::placement>(
+			getEffectiveProvisioner()->getContext(),
+			_staticClassList,
+			{},
+			theming::StyleRule<BoxLayoutAttributes> {},
+			getLayoutAttributes()
+		);
 
 	}
 
