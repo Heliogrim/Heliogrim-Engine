@@ -1,0 +1,22 @@
+diff --git a/include/tl/optional.hpp b/include/tl/optional.hpp
+index e9c59c2..e69651a 100644
+--- a/include/tl/optional.hpp
++++ b/include/tl/optional.hpp
+@@ -114,7 +114,7 @@ struct in_place_t {
+   explicit in_place_t() = default;
+ };
+ /// A tag to tell optional to construct its value in-place
+-static constexpr in_place_t in_place{};
++inline constexpr in_place_t in_place{};
+ #endif
+ 
+ template <class T> class optional;
+@@ -661,7 +661,7 @@ struct nullopt_t {
+   constexpr explicit nullopt_t(do_not_use, do_not_use) noexcept {}
+ };
+ /// Represents an empty optional
+-static constexpr nullopt_t nullopt{nullopt_t::do_not_use{},
++inline constexpr nullopt_t nullopt{nullopt_t::do_not_use{},
+                                    nullopt_t::do_not_use{}};
+ 
+ class bad_optional_access : public std::exception {
