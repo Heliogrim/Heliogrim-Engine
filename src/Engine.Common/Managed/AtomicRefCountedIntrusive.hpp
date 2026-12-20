@@ -22,9 +22,6 @@ namespace hg {
 		{ obj_.ref_count() } -> std::convertible_to<u32>;
 	};
 
-	template <typename Ty_>
-	concept IncompleteOrAtomicIntrusiveRefCountable = (not CompleteType<Ty_>) || (IsAtomicIntrusiveRefCountable<Ty_>);
-
 	// Pointer conversion or downcast, never dropping const from the handled type.
 	template <typename From_, typename To_>
 	concept ArciConvertibleTo = std::is_convertible_v<ptr<From_>, ptr<To_>> ||
@@ -49,7 +46,7 @@ namespace hg {
 
 	/**/
 
-	template <IncompleteOrAtomicIntrusiveRefCountable Ty_, class Policy_ = StdAtomicPolicy>
+	template <typename Ty_, class Policy_ = StdAtomicPolicy>
 	class AtomicRefCountedIntrusive;
 
 	/**/
@@ -57,7 +54,7 @@ namespace hg {
 	template <class Derived_, class Policy_ = StdAtomicPolicy>
 	class ArcFromThis {
 	public:
-		template <IncompleteOrAtomicIntrusiveRefCountable Ux_, class Px_>
+		template <typename Ux_, class Px_>
 		friend class ::hg::AtomicRefCountedIntrusive;
 
 	public:
@@ -130,10 +127,10 @@ namespace hg {
 	 * Attention: `get()`, `operator->`, `operator*`, `ref_count()` and `ref_unique()` dereference a plain-loaded
 	 *	pointer, unsafe against a concurrent reassign of the same slot.
 	 */
-	template <IncompleteOrAtomicIntrusiveRefCountable Ty_, class Policy_>
+	template <typename Ty_, class Policy_>
 	class AtomicRefCountedIntrusive final {
 	public:
-		template <IncompleteOrAtomicIntrusiveRefCountable Ux_, class Px_>
+		template <typename Ux_, class Px_>
 		friend class ::hg::AtomicRefCountedIntrusive;
 
 	public:
