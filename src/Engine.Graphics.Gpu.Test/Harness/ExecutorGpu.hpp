@@ -165,6 +165,28 @@ namespace hg::test::gpu {
 			);
 		}
 
+		/** Runs `fn_` on a fiber and blocks the test thread on a latch; a throw is rethrown here. Test thread only: blocks the caller. */
+		void awaitOnFiber(mref<std::function<void()>> fn_) {
+			std::latch done { 1 };
+			std::exception_ptr error {};
+			onFiber(
+				[&, fn = std::move(fn_)]() mutable {
+					try {
+						fn();
+					} catch (...) {
+						error = std::current_exception();
+					}
+					// Captures must die before the test thread resumes.
+					fn = nullptr;
+					done.count_down();
+				}
+			);
+			done.wait();
+			if (error) {
+				std::rethrow_exception(error);
+			}
+		}
+
 		[[nodiscard]] Outcome runFrame(
 			ref<rg::Executor> executor_,
 			ref<const rg::CompiledGraph> compiled_,
