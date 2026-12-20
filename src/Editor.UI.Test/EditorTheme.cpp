@@ -176,6 +176,31 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(style.valueOf<attr::TextStyle::fontSize>(), 12.F);
 	}
 
+	TEST(EditorTheme, TooltipTextAndSpacersUseTheme) {
+		using N = uikit::UikitComponentNames;
+		const auto& t = editor::ui::editorTokens;
+
+		auto text = make_sptr<uikit::Text>(ReflowClassList { N::tooltipText }, nullptr);
+
+		auto themes = Vector<theming::Theme> {};
+		themes.emplace_back(editor::ui::makeEditorTheme({}));
+
+		auto provider = make_sptr<uikit::ThemeProvider>();
+		provider->setChild(text);
+		provider->setProviderThemes(::hg::move(themes));
+		provider->cascadeContextChange(false);
+
+		const auto& style = text->getStyleAttributes();
+		EXPECT_FLOAT_EQ(style.valueOf<attr::TextStyle::fontSize>(), 11.5F);
+		EXPECT_EQ(style.valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eNoWrap);
+
+		EXPECT_EQ(resolvedPaint(N::tooltip, {}).valueOf<attr::PaintStyle::borderRadius>(), math::fvec4 { 6.F });
+		EXPECT_FLOAT_EQ(boxOf(N::tooltipPadX).minWidth.value, 8.F);
+		EXPECT_FLOAT_EQ(boxOf(N::tooltipPadY).minHeight.value, 4.F);
+		EXPECT_FLOAT_EQ(boxOf(N::tooltipKbdGap).minWidth.value, 6.F);
+		EXPECT_FLOAT_EQ(t.size.tooltipKbdGap, 6.F);
+	}
+
 	TEST(EditorTheme, InteractiveStatesResolve) {
 		const auto& t = editor::ui::editorTokens;
 		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::tab, states({ InteractiveStateFlagBits::eHover })), t.coal.n2);
@@ -304,6 +329,7 @@ namespace hg::test {
 			     uikit::UikitComponentNames::splitHandle, uikit::UikitComponentNames::tabTitle, uikit::UikitComponentNames::tabSlot, uikit::UikitComponentNames::tabDirty, uikit::UikitComponentNames::tabClose, editor::ui::EditorUiComponentNames::tabIcon, uikit::UikitComponentNames::edgeStrip, editor::ui::EditorUiComponentNames::statusFooter, editor::ui::EditorUiComponentNames::panelPlaceholder, uikit::UikitComponentNames::dialogScrim,
 			     uikit::UikitComponentNames::dialogCard, editor::ui::EditorUiComponentNames::popover,
 			     uikit::UikitComponentNames::notificationHistory, uikit::UikitComponentNames::tooltip,
+			     uikit::UikitComponentNames::tooltipText, uikit::UikitComponentNames::tooltipPadX, uikit::UikitComponentNames::tooltipPadY, uikit::UikitComponentNames::tooltipKbdGap,
 			     uikit::UikitComponentNames::toastInfo, uikit::UikitComponentNames::toastSuccess,
 			     uikit::UikitComponentNames::toastWarning, uikit::UikitComponentNames::toastError, uikit::UikitComponentNames::toastInfoIcon, uikit::UikitComponentNames::toastSuccessIcon,
 			     uikit::UikitComponentNames::toastWarningIcon, uikit::UikitComponentNames::toastErrorIcon, uikit::UikitComponentNames::button, uikit::UikitComponentNames::ghostButton, 
@@ -429,6 +455,7 @@ namespace hg::test {
 		};
 
 		expectSurface(N::kbd, t.coal.n6);
+		expectSurface(N::tooltip, t.coal.n4, t.coal.n6);
 		expectSurface(N::chip, t.coal.n4, t.coal.n5);
 		expectSurface(N::badge, t.coal.n5);
 		expectSurface(N::badgeBad, t.badge.badFill);
@@ -467,6 +494,7 @@ namespace hg::test {
 		using N = uikit::UikitComponentNames;
 
 		EXPECT_EQ(resolvedTextColor(N::kbdText, {}), t.coal.n11);
+		EXPECT_EQ(resolvedTextColor(N::tooltipText, {}), t.coal.n12);
 		EXPECT_EQ(resolvedTextColor(N::chipText, {}), t.coal.n10);
 		EXPECT_EQ(resolvedTextColor(N::chipText, states({ InteractiveStateFlagBits::eSelected })), t.coal.n12);
 		EXPECT_EQ(resolvedTextColor(N::badgeText, {}), t.coal.n10);

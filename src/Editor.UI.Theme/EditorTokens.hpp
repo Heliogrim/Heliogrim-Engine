@@ -52,7 +52,7 @@ namespace hg::editor::ui {
 		f32 kbd = 4.F;
 		f32 badge = 4.F;
 		f32 notice = 6.F;
-		f32 tooltip = 5.F;
+		f32 tooltip = 6.F;
 		f32 field = 6.F;
 		f32 menuItem = 6.F;
 		f32 segment = 7.F;
@@ -101,6 +101,9 @@ namespace hg::editor::ui {
 		f32 badgePadX = 6.F;
 		f32 badgePadY = 1.F;
 		f32 dot = 6.F;
+		f32 tooltipPadX = 8.F;
+		f32 tooltipPadY = 4.F;
+		f32 tooltipKbdGap = 6.F;
 		f32 noticePadX = 9.F;
 		f32 noticePadY = 6.F;
 		f32 noticeIconGap = 7.F;

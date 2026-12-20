@@ -41,6 +41,17 @@ namespace {
 
 /**/
 
+void EventRouter::addObserver(nmpt<RouterObserver> observer_) {
+	if (std::ranges::find(_observers, observer_) == _observers.end()) {
+		_observers.push_back(observer_);
+	}
+}
+
+void EventRouter::removeObserver(nmpt<RouterObserver> observer_) {
+	const auto removed = std::ranges::remove(_observers, observer_);
+	_observers.erase(removed.begin(), removed.end());
+}
+
 void EventRouter::registerWindow(ref<const sptr<Window>> window_) {
 	if (findRoute(window_.get()) == nullptr) {
 		_routes.emplace_back(WindowRoute { .window = window_, .hover = {} });
@@ -48,11 +59,29 @@ void EventRouter::registerWindow(ref<const sptr<Window>> window_) {
 }
 
 void EventRouter::unregisterWindow(nmpt<const Window> window_) {
+	auto removed = Vector<sptr<Window>> {};
+	for (const auto& route : _routes) {
+		if (const auto window = route.window.lock(); window != nullptr && window.get() == window_.get()) {
+			removed.push_back(window);
+		}
+	}
+
 	const auto remove = std::ranges::remove_if(
 		_routes,
 		[window_](const auto& entry_) { return entry_.window.expired() || entry_.window.lock().get() == window_.get(); }
 	);
 	_routes.erase(remove.begin(), remove.end());
+
+	for (const auto& window : removed) {
+		const auto observers = _observers;
+		for (const auto observer : observers) {
+			if (std::ranges::find(_observers, observer) == _observers.end()) {
+				continue;
+			}
+
+			observer->onWindowRemoved(window);
+		}
+	}
 }
 
 EventReply EventRouter::route(ref<const sptr<Window>> requested_, ref<const input::event::MouseButtonEvent> event_) {
@@ -61,6 +90,10 @@ EventReply EventRouter::route(ref<const sptr<Window>> requested_, ref<const inpu
 
 	// A held capture receives the pointer whichever window reported it.
 	const auto window_ = captureWindow(requested_);
+
+	if (event_._down) {
+		notifyDismiss(window_);
+	}
 
 	if (event_._down && blocked(window_)) {
 		if (const auto native = modalWindow()->nativeWindow(); native != nullptr) {
@@ -173,7 +206,16 @@ EventReply EventRouter::route(ref<const sptr<Window>> requested_, ref<const inpu
 		}
 
 		if (auto* const current = findRoute(window_.get())) {
-			current->hover = ::hg::move(hover);
+			current->hover = hover;
+		}
+
+		const auto observers = _observers;
+		for (const auto observer : observers) {
+			if (std::ranges::find(_observers, observer) == _observers.end()) {
+				continue;
+			}
+
+			observer->onHoverPath(window_, hover);
 		}
 	}
 
@@ -190,6 +232,7 @@ EventReply EventRouter::route(ref<const sptr<Window>> requested_, ref<const inpu
 
 EventReply EventRouter::route(ref<const sptr<Window>> window_, ref<const input::event::MouseWheelEvent> event_) {
 	maintainPopups();
+	notifyDismiss(window_);
 	const auto path = hitPath(window_, math::vec2 { static_cast<float>(event_._pointer.x), static_cast<float>(event_._pointer.y) });
 	const RouteScope routing { _routeTarget, std::exchange(_routeTarget, deepest(path)) };
 	const auto reply = bubble(path, event_, &Widget::invokeOnWheel);
@@ -204,6 +247,10 @@ EventReply EventRouter::route(ref<const sptr<Window>> requested_, ref<const inpu
 	// Keys go to the active modal whichever window has the OS focus.
 	const auto modal = modalWindow();
 	const auto& window_ = modal != nullptr ? modal : requested_;
+
+	if (event_._down) {
+		notifyDismiss(requested_);
+	}
 
 	const auto modals = _modals.size();
 
@@ -932,6 +979,17 @@ void EventRouter::activateModal(mref<Modal> modal_) {
 
 	if (activated) {
 		activated();
+	}
+}
+
+void EventRouter::notifyDismiss(ref<const sptr<Window>> window_) {
+	const auto observers = _observers;
+	for (const auto observer : observers) {
+		if (std::ranges::find(_observers, observer) == _observers.end()) {
+			continue;
+		}
+
+		observer->onDismissInput(window_);
 	}
 }
 
