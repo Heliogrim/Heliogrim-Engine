@@ -115,5 +115,7 @@ namespace hg {
 
 /**/
 
-template <class T>
-struct tl::detail::is_optional_impl<::hg::Opt<T>> : std::true_type {};
+namespace tl::detail {
+	template <class T>
+	struct is_optional_impl<::hg::Opt<T>> : std::true_type {};
+}

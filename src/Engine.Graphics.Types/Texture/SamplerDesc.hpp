@@ -32,7 +32,9 @@ namespace hg::engine::graphics {
 	};
 }
 
-template <>
-struct std::hash<::hg::engine::graphics::SamplerDesc> {
-	[[nodiscard]] std::size_t operator()(::hg::ref<const ::hg::engine::graphics::SamplerDesc> desc_) const noexcept;
-};
+namespace std {
+	template <>
+	struct hash<::hg::engine::graphics::SamplerDesc> {
+		[[nodiscard]] std::size_t operator()(::hg::ref<const ::hg::engine::graphics::SamplerDesc> desc_) const noexcept;
+	};
+}

@@ -41,14 +41,16 @@ namespace hg::engine::storage {
 	};
 }
 
-template <>
-struct ankerl::unordered_dense::hash<hg::engine::storage::StageKey> {
-	using is_avalanching = void;
+namespace ankerl::unordered_dense {
+	template <>
+	struct hash<hg::engine::storage::StageKey> {
+		using is_avalanching = void;
 
-	[[nodiscard]] auto operator()(const hg::engine::storage::StageKey& key_) const noexcept -> hg::u64 {
-		return detail::hash_impl::mix(
-			static_cast<hg::u64>(reinterpret_cast<std::uintptr_t>(key_.storage)),
-			static_cast<hg::u64>(key_.resource.data)
-		);
-	}
-};
+		[[nodiscard]] auto operator()(const hg::engine::storage::StageKey& key_) const noexcept -> hg::u64 {
+			return detail::hash_impl::mix(
+				static_cast<hg::u64>(reinterpret_cast<std::uintptr_t>(key_.storage)),
+				static_cast<hg::u64>(key_.resource.data)
+			);
+		}
+	};
+}

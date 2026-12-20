@@ -92,14 +92,16 @@ namespace hg::engine::accel::lang::ir {
 	};
 }
 
-template <>
-struct std::hash<::hg::engine::accel::lang::ir::VariantKey> {
-	[[nodiscard]] size_t operator()(const ::hg::engine::accel::lang::ir::VariantKey& key_) const noexcept {
-		size_t seed = key_.mod;
-		::hg::hash::hashCombine(seed, key_.toggles, key_.outputs);
-		return seed;
-	}
-};
+namespace std {
+	template <>
+	struct hash<::hg::engine::accel::lang::ir::VariantKey> {
+		[[nodiscard]] size_t operator()(const ::hg::engine::accel::lang::ir::VariantKey& key_) const noexcept {
+			size_t seed = key_.mod;
+			::hg::hash::hashCombine(seed, key_.toggles, key_.outputs);
+			return seed;
+		}
+	};
+}
 
 namespace hg::engine::accel::lang::ir {
 	/**

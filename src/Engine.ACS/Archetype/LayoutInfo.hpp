@@ -727,9 +727,11 @@ namespace hg::engine::acs {
 	};
 }
 
-template <typename Role_>
-struct std::hash<hg::engine::acs::TypeTag<Role_>> {
-	[[nodiscard]] size_t operator()(const hg::engine::acs::TypeTag<Role_>& tag_) const noexcept {
-		return std::hash<const hg::engine::acs::detail::TypeTagAnchor<Role_>*> {}(tag_.anchor);
-	}
-};
+namespace std {
+	template <typename Role_>
+	struct hash<hg::engine::acs::TypeTag<Role_>> {
+		[[nodiscard]] size_t operator()(const hg::engine::acs::TypeTag<Role_>& tag_) const noexcept {
+			return std::hash<const hg::engine::acs::detail::TypeTagAnchor<Role_>*> {}(tag_.anchor);
+		}
+	};
+}

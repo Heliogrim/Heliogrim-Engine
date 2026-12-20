@@ -54,5 +54,7 @@ namespace hg {
 }
 
 // Every component carries a String label; a debug-STL string proxy points back at the old slot, so a byte copy leaves it stale.
-template <class Type_> requires std::derived_from<Type_, ::hg::LogicComponent>
-struct hg::relocatable<Type_> : std::false_type {};
+namespace hg {
+	template <class Type_> requires std::derived_from<Type_, ::hg::LogicComponent>
+	struct relocatable<Type_> : std::false_type {};
+}
