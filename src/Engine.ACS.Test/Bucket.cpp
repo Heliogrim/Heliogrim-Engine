@@ -372,7 +372,7 @@ namespace Acs {
 
 	namespace {
 		Target target(const u64 uid_, const u32 domain_, const u32 slot_) {
-			return Target { Handle::make(Uid { uid_ }, Location::make(DomainId { domain_ }, SlotIndex { slot_ })) };
+			return Target { Handle::make(Uid { uid_ }, Location::make(static_cast<DomainId>(domain_), SlotIndex { slot_ })) };
 		}
 
 		void send(ref<RecordWriter> writer_, ref<Sender> sender_, const Target to_, const MessageId id_, const s32 a_) {
