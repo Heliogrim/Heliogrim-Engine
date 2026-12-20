@@ -67,4 +67,49 @@ namespace AccelCompile {
 		b.viewMask = 0xFuL;
 		EXPECT_NE(a, b);
 	}
+
+	namespace {
+		[[nodiscard]] bool fits(const hg::ref<const vk::PhysicalDeviceLimits> limits_, const u32 count_) {
+			BindLayout layout {};
+			layout.groups.emplace_back().elements.push_back(BindElement { String { "t" }, BindType::eTexture, count_ });
+			return VkPipelineCompiler::fitsDescriptorLimits(limits_, layout);
+		}
+	}
+
+	TEST(VkPipelineLimits, ComparesCountsAgainstTheLimits) {
+		auto limits = vk::PhysicalDeviceLimits {};
+		limits.maxDescriptorSetSampledImages = 8uL;
+		limits.maxPerStageDescriptorSampledImages = 8uL;
+		limits.maxPerStageResources = 8uL;
+
+		EXPECT_TRUE(fits(limits, 8uL));
+		EXPECT_FALSE(fits(limits, 9uL));
+		/* a runtime array counts as its bound of 4 */
+		EXPECT_TRUE(fits(limits, 0uL));
+
+		limits.maxPerStageResources = 3uL;
+		EXPECT_FALSE(fits(limits, 0uL));
+
+		limits.maxPerStageResources = 8uL;
+		limits.maxPerStageDescriptorSampledImages = 3uL;
+		EXPECT_FALSE(fits(limits, 4uL));
+	}
+
+	TEST(VkPipelineLimits, ComparesTheSetLimitAcrossSets) {
+		auto limits = vk::PhysicalDeviceLimits {};
+		limits.maxDescriptorSetSampledImages = 5uL;
+		limits.maxPerStageDescriptorSampledImages = 100uL;
+		limits.maxPerStageResources = 100uL;
+
+		BindLayout layout {};
+		for (auto i = 0uz; i < 2uz; ++i) {
+			layout.groups.emplace_back().elements.push_back(BindElement { String { "t" }, BindType::eTexture, 3uL });
+		}
+
+		/* 3 + 3 sampled images fit no single set, and the set limit covers the whole layout */
+		EXPECT_FALSE(VkPipelineCompiler::fitsDescriptorLimits(limits, layout));
+
+		limits.maxDescriptorSetSampledImages = 6uL;
+		EXPECT_TRUE(VkPipelineCompiler::fitsDescriptorLimits(limits, layout));
+	}
 }

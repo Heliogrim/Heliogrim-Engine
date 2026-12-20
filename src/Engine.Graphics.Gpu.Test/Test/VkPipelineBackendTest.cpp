@@ -362,4 +362,105 @@ namespace hg::test::gpu {
 		EXPECT_NE(backend.create(BackendRequest { .effect = effect, .state = state, .feedback = &feedback }), nullptr);
 		EXPECT_GT(feedback.micros, 0uLL);
 	}
+
+	TEST_F(VkPipelineBackendGpu, DescriptorArrayLayoutHasItsCount) {
+		const auto state = FixedState {};
+		VkPipelineBackend backend {};
+		// constant index only: no descriptor-indexing feature is needed for texture2d[4]
+		const auto result = backend.create(
+			BackendRequest {
+				.effect = makeComputeEffect(
+					"texture-array",
+					"@input (mode = bind, id = \"textures\", class = texture) texture2d[4] textures;\n"
+					"@input (mode = bind, id = \"smp\", class = sampler) sampler smp;\n"
+					"@output (mode = bind, id = \"dst\", class = storage, access = write) block dst { f32[] values; };\n"
+					"@compute (local_size = [1, 1, 1])\n"
+					"fn main() {\n"
+					"\tlet c = sample_lod(textures[2u], smp, f32vec2(0.5, 0.5), 0.0);\n"
+					"\tdst.values[0] = c.x;\n"
+					"}\n"
+				),
+				.state = state,
+				.kind = PipelineKind::eCompute
+			}
+		);
+		ASSERT_NE(result, nullptr);
+
+		const auto& elements = result->getBindingLayout().groups.front().elements;
+		const auto textures = std::ranges::find_if(elements, [](const auto& e_) { return e_.id == "textures"; });
+		const auto sampler = std::ranges::find_if(elements, [](const auto& e_) { return e_.id == "smp"; });
+		ASSERT_NE(textures, elements.end());
+		ASSERT_NE(sampler, elements.end());
+		EXPECT_EQ(textures->count, 4uL);
+		EXPECT_EQ(sampler->count, 1uL);
+	}
+
+	TEST_F(VkPipelineBackendGpu, OverLimitDescriptorCountsFailCleanly) {
+		const auto& limits = device()->vkPhysicalDevice().getProperties().limits;
+		constexpr auto perArray = 1024uLL;
+		const auto arrays = (static_cast<u64>(limits.maxPerStageDescriptorSampledImages) / perArray) + 1uLL;
+		if (arrays > 64uLL) {
+			GTEST_SKIP() << "the device limit needs " << arrays << " image arrays to exceed";
+		}
+
+		auto source = String {};
+		auto body = String {};
+		for (auto i = 0uLL; i < arrays; ++i) {
+			const auto name = "t" + std::to_string(i);
+			source += "@input (mode = bind, id = \"" + name + "\", class = texture) texture2d[1024] " + name + ";\n";
+			body += "\tc = c + sample_lod(" + name + "[0u], smp, f32vec2(0.5, 0.5), 0.0);\n";
+		}
+
+		VkPipelineBackend backend {};
+		const auto result = backend.create(
+			BackendRequest {
+				.effect = makeComputeEffect(
+					"over-limit-arrays",
+					source +
+					"@input (mode = bind, id = \"smp\", class = sampler) sampler smp;\n"
+					"@output (mode = bind, id = \"dst\", class = storage, access = write) block dst { f32[] values; };\n"
+					"@compute (local_size = [1, 1, 1])\n"
+					"fn main() {\n"
+					"\tvar c = f32vec4(0.0);\n" + body +
+					"\tdst.values[0] = c.x;\n"
+					"}\n"
+				),
+				.state = FixedState {},
+				.kind = PipelineKind::eCompute
+			}
+		);
+		EXPECT_EQ(result, nullptr);
+	}
+
+	TEST_F(VkPipelineBackendGpu, RuntimeArrayPipelineHasCountZero) {
+		const auto state = FixedState {};
+		VkPipelineBackend backend {};
+		// A runtime array declares RuntimeDescriptorArray and reports count 0; the validation capture fails the test if the feature is off.
+		const auto result = backend.create(
+			BackendRequest {
+				.effect = makeComputeEffect(
+					"texture-runtime-array",
+					"@input (mode = bind, id = \"textures\", class = texture) texture2d[] textures;\n"
+					"@input (mode = bind, id = \"smp\", class = sampler) sampler smp;\n"
+					"@output (mode = bind, id = \"dst\", class = storage, access = write) block dst { f32[] values; };\n"
+					"@compute (local_size = [1, 1, 1])\n"
+					"fn main() {\n"
+					"\tlet c = sample_lod(textures[2u], smp, f32vec2(0.5, 0.5), 0.0);\n"
+					"\tdst.values[0] = c.x;\n"
+					"}\n"
+				),
+				.state = state,
+				.kind = PipelineKind::eCompute
+			}
+		);
+		ASSERT_NE(result, nullptr);
+
+		const auto& elements = result->getBindingLayout().groups.front().elements;
+		const auto textures = std::ranges::find_if(elements, [](const auto& e_) { return e_.id == "textures"; });
+		const auto sampler = std::ranges::find_if(elements, [](const auto& e_) { return e_.id == "smp"; });
+		ASSERT_NE(textures, elements.end());
+		ASSERT_NE(sampler, elements.end());
+		EXPECT_EQ(textures->count, 0uL);
+		EXPECT_EQ(sampler->count, 1uL);
+	}
 }

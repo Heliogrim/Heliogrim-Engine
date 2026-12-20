@@ -67,6 +67,47 @@ smr<const AccelerationPipeline> VkPipelineCompiler::compile(
 	}
 }
 
+/** Stages are eAll and the maxDescriptorSet* limits cover the whole pipeline layout, so both are compared with the totals over every set. */
+bool VkPipelineCompiler::fitsDescriptorLimits(ref<const vk::PhysicalDeviceLimits> limits_, ref<const BindLayout> layout_) noexcept {
+	/* samplers, sampled images, storage images, uniform buffers, storage buffers */
+	const auto setLimits = std::array<u64, 5uz> {
+		limits_.maxDescriptorSetSamplers, limits_.maxDescriptorSetSampledImages, limits_.maxDescriptorSetStorageImages,
+		limits_.maxDescriptorSetUniformBuffers, limits_.maxDescriptorSetStorageBuffers
+	};
+	const auto stageLimits = std::array<u64, 5uz> {
+		limits_.maxPerStageDescriptorSamplers, limits_.maxPerStageDescriptorSampledImages, limits_.maxPerStageDescriptorStorageImages,
+		limits_.maxPerStageDescriptorUniformBuffers, limits_.maxPerStageDescriptorStorageBuffers
+	};
+
+	auto total = std::array<u64, 5uz> {};
+	for (const auto& group : layout_.groups) {
+		for (const auto& element : group.elements) {
+			const auto at = [&] {
+				switch (element.type) {
+					case BindType::eStorageBuffer: return 4uz;
+					case BindType::eTexture: return 1uz;
+					case BindType::eTextureSampler: return 0uz;
+					case BindType::eStorageImage: return 2uz;
+					default: return 3uz;
+				}
+			}();
+
+			total[at] += element.boundCount();
+		}
+	}
+
+	auto resources = u64 { 0uLL };
+	for (auto t = 0uz; t < total.size(); ++t) {
+		if (total[t] > setLimits[t] || total[t] > stageLimits[t]) {
+			return false;
+		}
+
+		resources += total[t];
+	}
+
+	return resources <= limits_.maxPerStageResources;
+}
+
 #pragma region Vk Compute Pipeline
 
 smr<VkComputePipeline> VkPipelineCompiler::linkVk(
@@ -722,13 +763,18 @@ namespace {
 			}
 
 			bindLayout_.groups[entry.set].elements.push_back(
-				BindElement { entry.id, entry.type }
+				BindElement { entry.id, entry.type, entry.count }
 			);
 		}
 
 		bindLayout_.constants = artifact_.constants;
 		if (bindLayout_.groups.size() > limits_.maxBoundDescriptorSets) {
 			IM_CORE_ERROR("Pipeline artifact exceeds the descriptor set limit of the device.");
+			return false;
+		}
+
+		if (not VkPipelineCompiler::fitsDescriptorLimits(limits_, bindLayout_)) {
+			IM_CORE_ERROR("Pipeline artifact exceeds the descriptor count limits of the device.");
 			return false;
 		}
 
@@ -755,7 +801,7 @@ namespace {
 					vkBindings.emplace_back(
 						static_cast<u32>(vkBindings.size()),
 						descriptorTypeOf(element.type),
-						1uL,
+						element.boundCount(),
 						vk::ShaderStageFlagBits::eAll,
 						nullptr
 					);
