@@ -15,9 +15,48 @@ using namespace hg;
 
 namespace {
 	class FunctionTier :
-		public GpuTest {};
+		public GpuTest {
+	protected:
+		void runNonUniform(ref<const String> name_, ref<const String> type_);
+	};
 
 	const InputsAt describe = [](const u32 x_, const u32 y_) { return "x=" + std::to_string(x_) + " y=" + std::to_string(y_); };
+}
+
+void FunctionTier::runNonUniform(ref<const String> name_, ref<const String> type_) {
+	// Exact raster: 1x1 f32 textures uploaded by exact clearColorImage, nearest filtering, sample_lod at lod 0, k / 4 exact in f32,
+	// and an f32 target.
+	auto colours = Vector<math::fvec4> {};
+	for (auto k = 0uL; k < 4uL; ++k) {
+		const auto f = static_cast<f32>(k) / 4.F;
+		colours.push_back(math::fvec4 { f, 1.F - f, 0.25F, 1.F });
+	}
+
+	const auto report = runFunction(
+		device(),
+		FunctionTestDesc {
+			.name = "FunctionTier." + name_,
+			.fragmentAsl = "@input (mode = bind, id = \"gpu-test.textures\", class = texture) " + type_ + R"( textures;
+@input (mode = bind, id = "gpu-test.sampler", class = sampler) sampler smp;
+@output (mode = forward, id = "color") f32vec4 color;
+
+fn main() {
+	let x = u32(frag_coord.x);
+	let y = u32(frag_coord.y);
+	let k = (x ^ y) & 3u;
+	color = sample_lod(textures[nonuniform(k)], smp, f32vec2(0.5, 0.5), 0.0);
+}
+)",
+			.extent = math::uivec2 { 32uL, 32uL },
+			.expected = [colours](const u32 x_, const u32 y_) { return colours[(x_ ^ y_) & 3u]; },
+			.inputs = describe,
+			.contract = { { absEpsilon(0.F) } },
+			.dynamicRendering = true,
+			.textures = colours
+		}
+	);
+
+	EXPECT_TRUE(report.passed()) << report.text();
 }
 
 TEST_F(FunctionTier, TexelCoordinates) {
@@ -70,6 +109,45 @@ fn main() {
 	);
 
 	EXPECT_TRUE(report.passed()) << report.text();
+}
+
+TEST_F(FunctionTier, SamplerArrayWritesEveryElement) {
+
+	const auto colour = math::fvec4 { 0.25F, 0.5F, 0.75F, 1.F };
+	const auto report = runFunction(
+		device(),
+		FunctionTestDesc {
+			.name = "FunctionTier.SamplerArrayWritesEveryElement",
+			.fragmentAsl = R"(
+@input (mode = bind, id = "gpu-test.textures", class = texture) texture2d tex;
+@input (mode = bind, id = "gpu-test.sampler", class = sampler) sampler[4] smp;
+@output (mode = forward, id = "color") f32vec4 color;
+
+fn main() {
+	let k = (u32(frag_coord.x) ^ u32(frag_coord.y)) & 3u;
+	color = sample_lod(tex, smp[nonuniform(k)], f32vec2(0.5, 0.5), 0.0);
+}
+)",
+			.extent = math::uivec2 { 8uL, 8uL },
+			.expected = [colour](u32, u32) { return colour; },
+			.inputs = describe,
+			.contract = { { absEpsilon(0.F) } },
+			.dynamicRendering = true,
+			.textures = { colour }
+		}
+	);
+
+	EXPECT_TRUE(report.passed()) << report.text();
+	EXPECT_TRUE(validation().messages().empty());
+}
+
+TEST_F(FunctionTier, NonUniformSizedTextureArray) {
+	runNonUniform("NonUniformSizedTextureArray", "texture2d[4]");
+}
+
+TEST_F(FunctionTier, NonUniformRuntimeTextureArray) {
+	// The runtime bound is 4, so the 4 textures fill it exactly.
+	runNonUniform("NonUniformRuntimeTextureArray", "texture2d[]");
 }
 
 TEST_F(FunctionTier, UnwrittenTargetFails) {
@@ -210,34 +288,4 @@ fn main() {
 
 	EXPECT_EQ(report.text().find("unknown include"), String::npos) << report.text();
 	EXPECT_TRUE(report.passed()) << report.text();
-}
-
-TEST_F(FunctionTier, SamplerArrayWritesEveryElement) {
-
-	const auto colour = math::fvec4 { 0.25F, 0.5F, 0.75F, 1.F };
-	const auto report = runFunction(
-		device(),
-		FunctionTestDesc {
-			.name = "FunctionTier.SamplerArrayWritesEveryElement",
-			.fragmentAsl = R"(
-@input (mode = bind, id = "gpu-test.textures", class = texture) texture2d tex;
-@input (mode = bind, id = "gpu-test.sampler", class = sampler) sampler[4] smp;
-@output (mode = forward, id = "color") f32vec4 color;
-
-fn main() {
-	let k = (u32(frag_coord.x) ^ u32(frag_coord.y)) & 3u;
-	color = sample_lod(tex, smp[nonuniform(k)], f32vec2(0.5, 0.5), 0.0);
-}
-)",
-			.extent = math::uivec2 { 8uL, 8uL },
-			.expected = [colour](u32, u32) { return colour; },
-			.inputs = describe,
-			.contract = { { absEpsilon(0.F) } },
-			.dynamicRendering = true,
-			.textures = { colour }
-		}
-	);
-
-	EXPECT_TRUE(report.passed()) << report.text();
-	EXPECT_TRUE(validation().messages().empty());
 }

@@ -1,16 +1,15 @@
 #include "Device.hpp"
 
 #include <cctype>
-
-#include "../vkinc.hpp"
-
 #include <Engine.Common/__macro.hpp>
 
+#include "../vkinc.hpp"
 #include "../Command/CommandQueue.hpp"
 #include "../Library/Types.hpp"
 #include "../Memory/VkAllocator.hpp"
 #include "../Surface/Surface.hpp"
 
+import Engine.Asserts;
 import Engine.Common;
 import Engine.Logging;
 
@@ -274,10 +273,27 @@ void Device::setup() {
 	vk::PhysicalDeviceMultiviewFeatures pdmf {};
 	pdmf.multiview = VK_TRUE;
 
+	// With descriptorIndexing, shaderSampledImageArrayNonUniformIndexing and runtimeDescriptorArray are required by Vulkan; only
+	// shaderStorageImageArrayNonUniformIndexing stays optional, and the engine requires it because the ASL emitter uses it.
+	const auto supportedChain { physicalDevice.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan12Features>() };
+	const auto& supported { supportedChain.get<vk::PhysicalDeviceVulkan12Features>() };
+	if (not supported.shaderSampledImageArrayNonUniformIndexing) {
+		::hg::panic("the GPU lacks the Vulkan 1.2 feature shaderSampledImageArrayNonUniformIndexing, which the engine requires");
+	}
+	if (not supported.shaderStorageImageArrayNonUniformIndexing) {
+		::hg::panic("the GPU lacks the Vulkan 1.2 feature shaderStorageImageArrayNonUniformIndexing, which the engine requires");
+	}
+	if (not supported.runtimeDescriptorArray) {
+		::hg::panic("the GPU lacks the Vulkan 1.2 feature runtimeDescriptorArray, which the engine requires");
+	}
+
 	vk::PhysicalDeviceVulkan12Features pdv12f {};
 	pdv12f.shaderInt8 = VK_TRUE;
 	pdv12f.separateDepthStencilLayouts = VK_TRUE;
 	pdv12f.timelineSemaphore = VK_TRUE;
+	pdv12f.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+	pdv12f.shaderStorageImageArrayNonUniformIndexing = VK_TRUE;
+	pdv12f.runtimeDescriptorArray = VK_TRUE;
 
 	auto pdv13f = vk::PhysicalDeviceVulkan13Features {};
 	pdv13f.synchronization2 = VK_TRUE;
