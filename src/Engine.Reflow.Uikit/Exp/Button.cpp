@@ -1,5 +1,7 @@
 #include "Button.hpp"
 
+#include "../Atom/Image.hpp"
+#include "../Atom/Text.hpp"
 #include "../Atom/Layout/BoxLayout.hpp"
 #include "../Desc/Surface.hpp"
 
@@ -8,6 +10,10 @@ import Engine.Reflow;
 
 using namespace hg::engine::reflow;
 using namespace hg;
+
+namespace {
+	void forwardStates(ref<const hg::engine::reflow::Widget> host_, ref<hg::engine::reflow::Widget> widget_);
+}
 
 uikit::Button::Button() = default;
 
@@ -18,19 +24,22 @@ string uikit::Button::getTag() const noexcept {
 }
 
 bool uikit::Button::isFocusable() const noexcept {
-	// Buttons keep no disabled state.
-	return true;
+	return isEnabled();
+}
+
+void uikit::Button::setEnabled(const bool enabled_) {
+	setStyleState(InteractiveStateFlagBits::eDisable, not enabled_);
+}
+
+bool uikit::Button::isEnabled() const noexcept {
+	return not (styleStates() & InteractiveStateFlagBits::eDisable);
 }
 
 void uikit::Button::onStyleStatesChanged() {
 	Stack::onStyleStatesChanged();
 
-	// Surfaces which follow their host re-resolve against the changed states.
-	for (const auto& child : *children()) {
-		if (const auto surface = std::dynamic_pointer_cast<Surface>(child); surface && surface->inheritStates) {
-			surface->onStyleStatesChanged();
-		}
-	}
+	// Surfaces, texts and images which follow this host re-resolve against the changed states.
+	forwardStates(*this, *this);
 }
 
 SharedPtr<uikit::Button> uikit::makeButton(
@@ -62,4 +71,23 @@ SharedPtr<uikit::Button> uikit::makeButton(
 	);
 
 	return button;
+}
+
+/**/
+
+namespace {
+	void forwardStates(ref<const hg::engine::reflow::Widget> host_, ref<hg::engine::reflow::Widget> widget_) {
+		for (const auto& child : *widget_.children()) {
+			if (const auto surface = std::dynamic_pointer_cast<uikit::Surface>(child); surface && surface->inheritStates) {
+				surface->onStyleStatesChanged();
+			} else if (const auto text = std::dynamic_pointer_cast<uikit::Text>(child); text && text->stateHost.lock().get() == &host_) {
+				text->onStyleStatesChanged();
+			} else if (const auto image = std::dynamic_pointer_cast<uikit::Image>(child);
+				image && image->stateHost.lock().get() == &host_) {
+				image->onStyleStatesChanged();
+			}
+
+			forwardStates(host_, *child);
+		}
+	}
 }

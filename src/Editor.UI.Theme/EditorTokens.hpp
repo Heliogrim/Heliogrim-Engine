@@ -19,6 +19,12 @@ namespace hg::editor::ui {
 		return engine::color { color_.x, color_.y, color_.z, alpha_ * 255.F };
 	}
 
+	inline constexpr f32 disabledOpacity = 0.4F;
+
+	[[nodiscard]] constexpr engine::color dimmed(const engine::color color_) noexcept {
+		return engine::color { color_.x, color_.y, color_.z, color_.w * disabledOpacity };
+	}
+
 	struct CoalRamp {
 		engine::color n0, n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11, n12;
 	};
@@ -64,6 +70,10 @@ namespace hg::editor::ui {
 		f32 menuRow = 26.F;
 		f32 footer = 26.F;
 		f32 control = 28.F;
+		f32 controlSmall = 24.F;
+		f32 buttonPad = 12.F;
+		f32 buttonPadSmall = 9.F;
+		f32 buttonIconGap = 6.F;
 		f32 listRow = 28.F;
 		f32 islandHeader = 34.F;
 		f32 header = 38.F;
@@ -76,6 +86,18 @@ namespace hg::editor::ui {
 		f32 ctrlkHeight = 26.F;
 	};
 
+	/** Alpha of the tinted button fills, borders and states over the surface below. */
+	struct TintTokens {
+		f32 primaryFill = 0.13F;
+		f32 primaryBorder = 0.45F;
+		f32 primaryHover = 0.20F;
+		f32 primaryPress = 0.20F;
+		f32 dangerFill = 0.08F;
+		f32 dangerBorder = 0.35F;
+		f32 dangerHover = 0.14F;
+		f32 dangerPress = 0.10F;
+	};
+
 	struct EditorTokens {
 		CoalRamp coal;
 		AccentRamp ember;
@@ -85,6 +107,7 @@ namespace hg::editor::ui {
 		RadiusTokens radius;
 		TypeTokens type;
 		SizeTokens size;
+		TintTokens tint;
 	};
 
 	inline constexpr EditorTokens editorTokens {

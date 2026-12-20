@@ -47,6 +47,33 @@ namespace hg::test {
 			return resolvedPaint(component_, states_).valueOf<attr::PaintStyle::tint>();
 		}
 
+		[[nodiscard]] engine::color resolvedTextColor(const StringView component_, const StyleStates states_) {
+			auto host = make_sptr<uikit::Surface>();
+			for (const auto bit : { InteractiveStateFlagBits::eHover, InteractiveStateFlagBits::ePress, InteractiveStateFlagBits::eDisable }) {
+				if (states_.unwrap & static_cast<u8>(bit)) {
+					host->setStyleState(bit, true);
+				}
+			}
+
+			auto label = make_sptr<uikit::Text>(ReflowClassList { component_ }, nullptr);
+			label->stateHost = host;
+
+			auto themes = Vector<theming::Theme> {};
+			themes.emplace_back(editor::ui::makeEditorTheme({}));
+
+			auto provider = make_sptr<uikit::ThemeProvider>();
+			provider->setChild(label);
+			provider->setProviderThemes(::hg::move(themes));
+			provider->cascadeContextChange(false);
+
+			return label->getStyleAttributes().valueOf<attr::TextStyle::color>();
+		}
+
+		struct ButtonExpectation {
+			uikit::ButtonVariant variant;
+			engine::color fill, border, hover, press, text, textHover;
+		};
+
 		struct Box {
 			ReflowUnit minWidth, maxWidth, minHeight, maxHeight;
 		};
@@ -167,8 +194,9 @@ namespace hg::test {
 		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::tab, states({ eSelected, eHover })), t.coal.n4);
 		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::button, states({ eFocus, eHover })), t.coal.n6);
 
+		// Buttons carry no selected layer.
 		const auto focusedSelectedButton = resolvedPaint(uikit::UikitComponentNames::button, states({ eFocus, eSelected }));
-		EXPECT_EQ(focusedSelectedButton.valueOf<attr::PaintStyle::tint>(), t.frost.v800);
+		EXPECT_EQ(focusedSelectedButton.valueOf<attr::PaintStyle::tint>(), t.coal.n5);
 		EXPECT_EQ(focusedSelectedButton.valueOf<attr::PaintStyle::borderColor>(), t.frost.v500);
 		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::tab, states({ eFocus, eSelected })), t.coal.n4);
 		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::treeRow, states({ eFocus, eSelected })), t.frost.v800);
@@ -273,7 +301,25 @@ namespace hg::test {
 			     uikit::UikitComponentNames::splitHandle, uikit::UikitComponentNames::tabTitle, uikit::UikitComponentNames::tabSlot, uikit::UikitComponentNames::tabDirty, uikit::UikitComponentNames::tabClose, editor::ui::EditorUiComponentNames::tabIcon, uikit::UikitComponentNames::edgeStrip, editor::ui::EditorUiComponentNames::statusFooter, editor::ui::EditorUiComponentNames::panelPlaceholder, uikit::UikitComponentNames::dialogScrim,
 			     uikit::UikitComponentNames::dialogCard, editor::ui::EditorUiComponentNames::popover, uikit::UikitComponentNames::notificationHistory, editor::ui::EditorUiComponentNames::tooltip, uikit::UikitComponentNames::toastInfo, uikit::UikitComponentNames::toastSuccess,
 			     uikit::UikitComponentNames::toastWarning, uikit::UikitComponentNames::toastError, uikit::UikitComponentNames::toastInfoIcon, uikit::UikitComponentNames::toastSuccessIcon,
-			     uikit::UikitComponentNames::toastWarningIcon, uikit::UikitComponentNames::toastErrorIcon, uikit::UikitComponentNames::button, uikit::UikitComponentNames::ghostButton, editor::ui::EditorUiComponentNames::menuItem,
+			     uikit::UikitComponentNames::toastWarningIcon, uikit::UikitComponentNames::toastErrorIcon, uikit::UikitComponentNames::button, uikit::UikitComponentNames::ghostButton, 
+			     uikit::UikitComponentNames::buttonText,
+			     uikit::UikitComponentNames::buttonPad,
+			     uikit::UikitComponentNames::buttonPadSmall,
+			     uikit::UikitComponentNames::buttonIconGap,
+			     uikit::UikitComponentNames::buttonSmall,
+			     uikit::UikitComponentNames::buttonTextSmall,
+			     uikit::UikitComponentNames::primaryButton,
+			     uikit::UikitComponentNames::primaryButtonText,
+			     uikit::UikitComponentNames::primaryButtonSmall,
+			     uikit::UikitComponentNames::primaryButtonTextSmall,
+			     uikit::UikitComponentNames::destructiveButton,
+			     uikit::UikitComponentNames::destructiveButtonText,
+			     uikit::UikitComponentNames::destructiveButtonSmall,
+			     uikit::UikitComponentNames::destructiveButtonTextSmall,
+			     uikit::UikitComponentNames::ghostButtonText,
+			     uikit::UikitComponentNames::ghostButtonSmall,
+			     uikit::UikitComponentNames::ghostButtonTextSmall,
+			     editor::ui::EditorUiComponentNames::menuItem,
 			     uikit::UikitComponentNames::treeRow, editor::ui::EditorUiComponentNames::assetTile, "[Card] > background"sv, "[Menu] > background"sv,
 			     uikit::UikitComponentNames::field, "[MenuSpacer] > line"sv, "[DropMarkers]"sv, editor::ui::EditorUiComponentNames::viewportStat,
 			     editor::ui::EditorUiComponentNames::shellBase, editor::ui::EditorUiComponentNames::statusFooterDivider, editor::ui::EditorUiComponentNames::statusFooterText,
@@ -439,5 +485,61 @@ namespace hg::test {
 		EXPECT_TRUE(theme._paintStyles.empty()) << "legacy paint styles";
 		EXPECT_TRUE(theme._textStyles.empty()) << "legacy text styles";
 		EXPECT_TRUE(theme._imageStyles.empty()) << "legacy image styles";
+	}
+
+	TEST(EditorTheme, ButtonVariantStates) {
+		using enum InteractiveStateFlagBits;
+		const auto& t = editor::ui::editorTokens;
+		const auto& n = t.coal;
+		const auto clear = editor::ui::withAlpha(n.n0, 0.F);
+
+		const auto table = std::array {
+			ButtonExpectation { uikit::ButtonVariant::eSecondary, n.n5, n.n6, n.n6, n.n5, n.n11, n.n12 },
+			ButtonExpectation {
+				uikit::ButtonVariant::ePrimary, editor::ui::withAlpha(t.ember.v500, 0.13F), editor::ui::withAlpha(t.ember.v500, 0.45F),
+				editor::ui::withAlpha(t.ember.v500, 0.20F), editor::ui::withAlpha(t.ember.v600, 0.20F), t.ember.v300, t.ember.v300
+			},
+			ButtonExpectation {
+				uikit::ButtonVariant::eDestructive, editor::ui::withAlpha(t.semantic.danger, 0.08F),
+				editor::ui::withAlpha(t.semantic.danger, 0.35F), editor::ui::withAlpha(t.semantic.danger, 0.14F),
+				editor::ui::withAlpha(t.semantic.danger, 0.10F), t.semantic.dangerText, t.semantic.dangerText
+			},
+			ButtonExpectation { uikit::ButtonVariant::eGhost, clear, clear, n.n6, n.n5, n.n10, n.n12 }
+		};
+
+		for (const auto& row : table) {
+			for (const auto size : { uikit::ButtonSize::eDefault, uikit::ButtonSize::eSmall }) {
+				const auto keys = uikit::buttonKeys(row.variant, size);
+				const auto isGhost = row.variant == uikit::ButtonVariant::eGhost;
+				const auto dim = [](const engine::color c_) { return editor::ui::dimmed(c_); };
+
+				EXPECT_EQ(resolvedTint(keys.surface, {}), row.fill) << keys.surface;
+				EXPECT_EQ(resolvedTint(keys.surface, states({ eHover })), row.hover) << keys.surface;
+				EXPECT_EQ(resolvedTint(keys.surface, states({ ePress })), row.press) << keys.surface;
+				EXPECT_EQ(resolvedTint(keys.surface, states({ eHover, ePress })), row.press) << keys.surface;
+				EXPECT_EQ(
+					resolvedPaint(keys.surface, states({ eFocus })).valueOf<attr::PaintStyle::borderColor>(), t.frost.v500
+				) << keys.surface;
+
+				const auto disabled = resolvedPaint(keys.surface, states({ eDisable, eHover, ePress }));
+				EXPECT_EQ(disabled.valueOf<attr::PaintStyle::tint>(), dim(row.fill)) << keys.surface;
+				EXPECT_EQ(disabled.valueOf<attr::PaintStyle::borderColor>(), isGhost ? row.border : dim(row.border)) << keys.surface;
+
+				EXPECT_EQ(resolvedTextColor(keys.text, {}), row.text) << keys.text;
+				EXPECT_EQ(resolvedTextColor(keys.text, states({ eHover })), row.textHover) << keys.text;
+				EXPECT_EQ(resolvedTextColor(keys.text, states({ eDisable, eHover })), dim(row.text)) << keys.text;
+
+				const auto theme = editor::ui::makeEditorTheme({});
+				EXPECT_NE(theme.getComponentStyle(keys.surface), None) << keys.surface;
+				EXPECT_NE(theme.getComponentStyle(keys.text), None) << keys.text;
+			}
+		}
+	}
+
+	TEST(EditorTheme, PrimaryPressIsOneEmberStepDarker) {
+		const auto& t = editor::ui::editorTokens;
+		const auto press = resolvedTint(uikit::UikitComponentNames::primaryButton, states({ InteractiveStateFlagBits::ePress }));
+		EXPECT_EQ(press, editor::ui::withAlpha(t.ember.v600, 0.20F));
+		EXPECT_NE(press, editor::ui::withAlpha(t.ember.v500, 0.20F));
 	}
 }

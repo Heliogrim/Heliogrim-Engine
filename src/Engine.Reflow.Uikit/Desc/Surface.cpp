@@ -86,6 +86,12 @@ sptr<uikit::Surface> uikit::makeStateSurface(const StringView component_) {
 	return surface;
 }
 
+sptr<uikit::Surface> uikit::makeSpacer(const StringView component_) {
+	auto spacer = make_sptr<Surface>();
+	spacer->component = String { component_ };
+	return spacer;
+}
+
 sptr<uikit::Surface> uikit::makeFieldSurface(ref<InputBase> host_) {
 	auto surface = make_sptr<Surface>();
 	surface->component = String { UikitComponentNames::field };
