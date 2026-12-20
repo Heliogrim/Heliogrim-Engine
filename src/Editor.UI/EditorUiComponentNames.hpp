@@ -25,6 +25,7 @@ namespace hg::editor::ui {
 		constexpr static auto statusFooterText = "status-footer-text"sv;
 		constexpr static auto viewportStat = "viewport-stat"sv;
 
+		constexpr static auto kitGalleryCaption = "kit-gallery-caption"sv;
 		constexpr static auto popover = "popover"sv;
 	};
 }

@@ -81,6 +81,11 @@ namespace hg::editor::ui {
 
 		u64 _ticker = 0uLL;
 
+		/** Registered with the router and ticked from mount to unmount; the service cannot deregister itself. */
+		engine::reflow::uikit::TooltipService _tooltips;
+		u64 _tooltipTicker = 0uLL;
+		bool _tooltipsObserved = false;
+
 	public:
 		/** Called before mount; unset: the content is set as is. */
 		void setRootWrap(std::function<sptr<engine::reflow::Widget>(mref<sptr<engine::reflow::Widget>>)> wrap_);
@@ -115,6 +120,8 @@ namespace hg::editor::ui {
 		void saveNow();
 
 		[[nodiscard]] ref<const ShellLayout> layout() const noexcept;
+
+		[[nodiscard]] ref<engine::reflow::uikit::TooltipService> tooltips() noexcept;
 
 	private:
 		[[nodiscard]] ptr<Mounted> mounted(const StringView windowId_);
