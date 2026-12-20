@@ -78,41 +78,39 @@ namespace hg::engine::assets::system {
 
 	/**/
 
-	namespace {
-		template <typename TypeTraits_, bool TestUnique_, bool TestMultiple_>
-		struct AutoMappingSelector;
+	template <typename TypeTraits_, bool TestUnique_, bool TestMultiple_>
+	struct AutoMappingSelector;
 
-		template <typename TypeTraits_>
-		struct AutoMappingSelector<TypeTraits_, true, false> {
-			using table_type = DenseMap<
-				typename TypeTraits_::data_type,
-				nmpt<Asset>,
-				typename TypeTraits_::hash_type
-			>;
-		};
+	template <typename TypeTraits_>
+	struct AutoMappingSelector<TypeTraits_, true, false> {
+		using table_type = DenseMap<
+			typename TypeTraits_::data_type,
+			nmpt<Asset>,
+			typename TypeTraits_::hash_type
+		>;
+	};
 
-		template <typename TypeTraits_>
-		struct AutoMappingSelector<TypeTraits_, true, true> {
-			using table_type = std::map<
-				typename TypeTraits_::data_type,
-				nmpt<Asset>,
-				typename TypeTraits_::relation_type
-			>;
-		};
+	template <typename TypeTraits_>
+	struct AutoMappingSelector<TypeTraits_, true, true> {
+		using table_type = std::map<
+			typename TypeTraits_::data_type,
+			nmpt<Asset>,
+			typename TypeTraits_::relation_type
+		>;
+	};
 
-		template <typename TypeTraits_>
-		struct AutoMappingSelector<TypeTraits_, false, true> {
-			using table_type = std::map<
-				typename TypeTraits_::data_type,
-				Vector<nmpt<Asset>>,
-				typename TypeTraits_::relation_type
-			>;
-		};
+	template <typename TypeTraits_>
+	struct AutoMappingSelector<TypeTraits_, false, true> {
+		using table_type = std::map<
+			typename TypeTraits_::data_type,
+			Vector<nmpt<Asset>>,
+			typename TypeTraits_::relation_type
+		>;
+	};
 
-		template <typename TypeTraits_>
-		struct AutoMappingSelector<TypeTraits_, false, false> {
-			static_assert(TypeTraits_::unique || TypeTraits_::multiple);
-		};
+	template <typename TypeTraits_>
+	struct AutoMappingSelector<TypeTraits_, false, false> {
+		static_assert(TypeTraits_::unique || TypeTraits_::multiple);
 	};
 
 	/**/
