@@ -107,28 +107,28 @@ static void initDefaultUi(ref<editor::EditorUI> editorUi_, ref<const sptr<Window
 	editorUi_._panelRegistry->add(
 		// The make lambdas capture &controller: safe, as EditorUI::stop unmounts the shell before the controller is reset.
 		PanelKind {
-			.id = String { "editor.scene-hierarchy" }, .title = String { "Scene Hierarchy" }, .rendersScene = false, .tool = true,
+			.id = String { "editor.scene-hierarchy" }, .title = String { "Scene Hierarchy" }, .icon = String { "panel.scene-hierarchy" }, .rendersScene = false, .tool = true,
 			.make = [&controller](ref<const uikit::PanelId>, StringView) { return controller.sceneHierarchy->getView().main; },
 			.saveState = {}
 		}
 	);
 	editorUi_._panelRegistry->add(
 		PanelKind {
-			.id = String { "editor.scene-viewport" }, .title = String { "Viewport" }, .rendersScene = true, .tool = true,
+			.id = String { "editor.scene-viewport" }, .title = String { "Viewport" }, .icon = String { "panel.viewport" }, .rendersScene = true, .tool = true,
 			.make = [&controller](ref<const uikit::PanelId>, StringView) { return controller._view->viewport; },
 			.saveState = {}
 		}
 	);
 	editorUi_._panelRegistry->add(
 		PanelKind {
-			.id = String { "editor.properties" }, .title = String { "Properties" }, .rendersScene = false, .tool = true,
+			.id = String { "editor.properties" }, .title = String { "Properties" }, .icon = String { "panel.properties" }, .rendersScene = false, .tool = true,
 			.make = [&controller](ref<const uikit::PanelId>, StringView) { return controller.properties->getView().main; },
 			.saveState = {}
 		}
 	);
 	editorUi_._panelRegistry->add(
 		PanelKind {
-			.id = String { "editor.asset-browser" }, .title = String { "Asset Browser" }, .rendersScene = false, .tool = true,
+			.id = String { "editor.asset-browser" }, .title = String { "Asset Browser" }, .icon = String { "panel.assets" }, .rendersScene = false, .tool = true,
 			.make = [&controller](ref<const uikit::PanelId>, StringView) { return controller.assetBrowser->getView().main; },
 			.saveState = {}
 		}

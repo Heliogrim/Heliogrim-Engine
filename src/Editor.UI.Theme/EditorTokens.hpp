@@ -37,11 +37,12 @@ namespace hg::editor::ui {
 
 	struct RadiusTokens {
 		f32 checkbox = 4.F;
+		f32 tabSlot = 4.F;
+		f32 kbd = 4.F;
 		f32 tooltip = 5.F;
 		f32 field = 6.F;
 		f32 menuItem = 6.F;
 		f32 segment = 7.F;
-		f32 tabBand = 8.F;
 		f32 popup = 10.F;
 		f32 island = 10.F;
 		f32 chip = 11.F;
@@ -65,9 +66,14 @@ namespace hg::editor::ui {
 		f32 control = 28.F;
 		f32 listRow = 28.F;
 		f32 islandHeader = 34.F;
-		f32 tabBand = 36.F;
 		f32 header = 38.F;
 		f32 toastWidth = 340.F;
+		f32 tabSlot = 14.F;
+		f32 tabDot = 6.F;
+		f32 icon = 16.F;
+		f32 iconButton = 26.F;
+		f32 ctrlkWidth = 360.F;
+		f32 ctrlkHeight = 26.F;
 	};
 
 	struct EditorTokens {

@@ -346,7 +346,9 @@ UniquePtr<SceneHierarchyView> editor::ui::makeSceneHierarchyView(ref<SceneHierar
 		}
 	);
 
-	auto card = uikit::makeCard({ .children = ::hg::move(ctxMenu) });
+	// The island already draws the frame, so the card is a bare host without the themed background.
+	auto card = make_sptr<uikit::Card>();
+	card->addChild(::hg::move(ctxMenu));
 
 	return make_uptr<SceneHierarchyView>(
 		controller_,

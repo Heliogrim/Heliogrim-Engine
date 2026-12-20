@@ -295,6 +295,28 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(inner.fractions[1], 0.3F);
 	}
 
+	TEST_F(EditorShell, TabIconHookIsWiredBeforeFirstBuild) {
+		start();
+		const auto& hook = shell->area("main").makeTabIcon;
+		ASSERT_TRUE(static_cast<bool>(hook));
+
+		const auto host = make_sptr<Surface>();
+		const auto icon = std::dynamic_pointer_cast<Surface>(hook(pid("editor.properties"), *host));
+		ASSERT_NE(icon, nullptr);
+		EXPECT_EQ(icon->component, EditorUiComponentNames::tabIcon);
+		EXPECT_EQ(icon->stateHost.get(), host.get());
+
+		// The hook must reach the real stack, so the built header carries an icon following that header.
+		auto stacks = Vector<sptr<TabStack>> {};
+		collect(root(), stacks);
+		ASSERT_FALSE(stacks.empty());
+		const auto header = stacks.front()->headerOf(*stacks.front()->activeTab());
+		ASSERT_NE(header, nullptr);
+		const auto built = surfaceOf(header, EditorUiComponentNames::tabIcon);
+		ASSERT_NE(built, nullptr);
+		EXPECT_EQ(built->stateHost.get(), header.get());
+	}
+
 	TEST_F(EditorShell, OpenPanelActivatesExisting) {
 		start();
 		shell->openPanel("test.doc", "x");

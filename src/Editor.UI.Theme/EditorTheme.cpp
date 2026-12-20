@@ -36,6 +36,11 @@ namespace {
 		const Opt<engine::color> selectedBar_ = None
 	);
 
+	[[nodiscard]] StateLayer textLayer(const StyleStates mask_, ref<const engine::color> color_);
+
+	/** Pins the box to an absolute size per axis; None leaves the axis alone. */
+	void fixedSize(ref<ComponentStyle> style_, const Opt<f32> width_, const Opt<f32> height_);
+
 	[[nodiscard]] ComponentStyle text(
 		ref<const TypedAssetGuid<engine::assets::FontAsset>> font_,
 		const f32 size_,
@@ -55,15 +60,66 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 	auto theme = Theme {};
 
 	// Theme stores the caller's StringView, so every key below must have static storage.
-	theme.addComponentStyle(uikit::UikitComponentNames::tabStack, surface(n.n0, t.radius.tabBand, n.n5));
+	{
+		auto band = surface(clear, 0.F);
+		fixedSize(band, None, t.size.islandHeader);
+		theme.addComponentStyle(uikit::UikitComponentNames::tabStack, ::hg::move(band));
+	}
+	theme.addComponentStyle(uikit::UikitComponentNames::island, surface(n.n3, t.radius.island, n.n5));
+	{
+		auto divider = surface(n.n5, 0.F);
+		fixedSize(divider, None, t.size.border);
+		divider.box.with<attr::BoxLayout::widthGrow>(1.F);
+		theme.addComponentStyle(uikit::UikitComponentNames::islandDivider, ::hg::move(divider));
+	}
+	{
+		auto action = surface(clear, t.radius.field);
+		fixedSize(action, t.size.iconButton, t.size.iconButton);
+		action.states.emplace_back(layer(StyleStates { InteractiveStateFlagBits::eHover }, n.n5));
+		action.states.emplace_back(layer(StyleStates { InteractiveStateFlagBits::ePress }, n.n4));
+		theme.addComponentStyle(uikit::UikitComponentNames::islandAction, ::hg::move(action));
+	}
+	{
+		auto handle = surface(clear, 0.F);
+		fixedSize(handle, t.size.islandGap, t.size.islandGap);
+		theme.addComponentStyle(uikit::UikitComponentNames::splitHandle, ::hg::move(handle));
+	}
 	theme.addComponentStyle(
 		uikit::UikitComponentNames::tab,
 		interactive(surface(clear, t.radius.menuItem), n.n2, n.n1, n.n4, None, t.frost.v500)
 	);
+	{
+		using enum InteractiveStateFlagBits;
+		auto slot = surface(clear, t.radius.tabSlot);
+		fixedSize(slot, t.size.tabSlot, t.size.tabSlot);
+		slot.states.emplace_back(layer(StyleStates { eHover }, n.n6));
+		theme.addComponentStyle(uikit::UikitComponentNames::tabSlot, ::hg::move(slot));
+
+		auto dirty = surface(n.n11, t.size.tabDot / 2.F);
+		fixedSize(dirty, t.size.tabDot, t.size.tabDot);
+		theme.addComponentStyle(uikit::UikitComponentNames::tabDirty, ::hg::move(dirty));
+
+		auto title = text(font_, t.type.base, TextAlign::eMiddleLeft, n.n9);
+		title.states.emplace_back(textLayer(StyleStates { eHover }, n.n11));
+		title.states.emplace_back(textLayer(StyleStates { eSelected }, n.n12));
+		title.states.emplace_back(textLayer(StyleStates { eSelected } | StyleStates { eHover }, n.n12));
+		theme.addComponentStyle(uikit::UikitComponentNames::tabTitle, ::hg::move(title));
+
+		theme.addComponentStyle(uikit::UikitComponentNames::tabClose, text(font_, t.type.small, TextAlign::eMiddleCenter, n.n9));
+
+		// One style tints both the placeholder surface and the image (Ruling 13).
+		auto icon = surface(n.n9, t.radius.tabSlot);
+		fixedSize(icon, t.size.icon, t.size.icon);
+		icon.image.with<attr::ImageStyle::tint>(n.n9);
+		auto active = layer(StyleStates { eSelected }, t.ember.v400);
+		active.image.with<attr::ImageStyle::tint>(t.ember.v400);
+		icon.states.emplace_back(::hg::move(active));
+		theme.addComponentStyle(EditorUiComponentNames::tabIcon, ::hg::move(icon));
+	}
 	theme.addComponentStyle(uikit::UikitComponentNames::edgeStrip, surface(n.n1, 0.F));
 	theme.addComponentStyle(EditorUiComponentNames::statusFooter, surface(n.n1, 0.F));
 
-	theme.addComponentStyle(EditorUiComponentNames::panelPlaceholder, surface(n.n3, t.radius.island, n.n5));
+	theme.addComponentStyle(EditorUiComponentNames::panelPlaceholder, surface(n.n3, 0.F));
 	theme.addComponentStyle("[Card] > background"sv, surface(n.n3, t.radius.island, n.n5));
 
 	theme.addComponentStyle("[Paint]"sv, surface(n.n3, 0.F));
@@ -268,5 +324,24 @@ namespace {
 		style.text = StyleRule<TextStyleAttributes>::full(TextStyleAttributes { font_, size_, 1.F, align_, ellipsis_, wrap_, color_ });
 
 		return style;
+	}
+
+	StateLayer textLayer(const StyleStates mask_, ref<const engine::color> color_) {
+		auto result = StateLayer { .mask = mask_ };
+		result.text.with<attr::TextStyle::color>(color_);
+
+		return result;
+	}
+
+	void fixedSize(ref<ComponentStyle> style_, const Opt<f32> width_, const Opt<f32> height_) {
+		if (width_.has_value()) {
+			style_.box.with<attr::BoxLayout::minWidth>(ReflowUnit { ReflowUnitType::eAbsolute, width_.value() });
+			style_.box.with<attr::BoxLayout::maxWidth>(ReflowUnit { ReflowUnitType::eAbsolute, width_.value() });
+		}
+
+		if (height_.has_value()) {
+			style_.box.with<attr::BoxLayout::minHeight>(ReflowUnit { ReflowUnitType::eAbsolute, height_.value() });
+			style_.box.with<attr::BoxLayout::maxHeight>(ReflowUnit { ReflowUnitType::eAbsolute, height_.value() });
+		}
 	}
 }
