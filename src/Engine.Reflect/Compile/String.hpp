@@ -29,7 +29,7 @@ namespace hg {
 		}
 
 		[[nodiscard]] constexpr std::size_t hash() const noexcept {
-			return hash::fnv1a(string_view { _cs, _length });
+			return hash::detail::fnv1a_86(_cs, _length);
 		}
 
 	public:
