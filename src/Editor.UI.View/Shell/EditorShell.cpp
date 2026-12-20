@@ -168,6 +168,7 @@ void EditorShell::unmount() {
 		entry.area->onChanged = nullptr;
 		entry.area->onTearOut = nullptr;
 		entry.area->canTearOut = nullptr;
+		entry.area->makeTabIcon = nullptr;
 		if (const auto window = entry.window.lock()) { window->setContent(NullWidget::instance()); }
 		entry.content.reset();
 		entry.footer.reset();
@@ -559,6 +560,14 @@ sptr<DockArea> EditorShell::makeArea(ref<const sptr<Window>> window_, const Stri
 		}
 	);
 
+	// Stacks copy the hook when they are built, so it is set before the first setTree.
+	area->makeTabIcon = [this](ref<const PanelId> id_, ref<const Widget> host_) -> sptr<Widget> {
+		const auto kind = _registry.find(id_.kind);
+		const auto icon = kind.has_value() && not kind->icon.empty() ? StringView { kind->icon } : "panel.unknown"sv;
+
+		return makeIcon(icon, EditorUiComponentNames::tabIcon, host_);
+	};
+
 	area->setTree(DockTree::single());
 	area->onContentReleased = [this](ref<const PanelId> id_, mref<sptr<Widget>> widget_) {
 		const auto kind = _registry.find(id_.kind);
@@ -752,6 +761,7 @@ void EditorShell::retireSecondary(const StringView windowId_, const bool now_) {
 	entry.area->onChanged = nullptr;
 	entry.area->onTearOut = nullptr;
 	entry.area->canTearOut = nullptr;
+	entry.area->makeTabIcon = nullptr;
 	entry.area->setTree(DockTree::single());
 	entry.area->onContentReleased = nullptr;
 	if (window != nullptr) { window->setContent(NullWidget::instance()); }

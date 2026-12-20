@@ -47,6 +47,31 @@ namespace hg::test {
 			return resolvedPaint(component_, states_).valueOf<attr::PaintStyle::tint>();
 		}
 
+		struct Box {
+			ReflowUnit minWidth, maxWidth, minHeight, maxHeight;
+		};
+
+		[[nodiscard]] Box boxOf(const StringView component_) {
+			auto surface = make_sptr<uikit::Surface>();
+			surface->component = String { component_ };
+			Vector<theming::Theme> themes {};
+			themes.emplace_back(editor::ui::makeEditorTheme({}));
+			auto provider = make_sptr<uikit::ThemeProvider>();
+			provider->setChild(surface);
+			provider->setProviderThemes(::hg::move(themes));
+			provider->cascadeContextChange(false);
+			const auto& box = surface->getLayoutAttributes();
+			return Box {
+				box.valueOf<attr::BoxLayout::minWidth>(), box.valueOf<attr::BoxLayout::maxWidth>(),
+				box.valueOf<attr::BoxLayout::minHeight>(), box.valueOf<attr::BoxLayout::maxHeight>()
+			};
+		}
+
+		[[nodiscard]] std::pair<ReflowUnit, ReflowUnit> heightOf(const StringView component_) {
+			const auto box = boxOf(component_);
+			return { box.minHeight, box.maxHeight };
+		}
+
 		[[nodiscard]] StyleStates states(const std::initializer_list<InteractiveStateFlagBits> bits_) {
 			auto result = StyleStates {};
 			for (const auto bit : bits_) {
@@ -58,19 +83,6 @@ namespace hg::test {
 	}
 
 	TEST(EditorTheme, RowHeightsAreFixed) {
-		const auto heightOf = [](const StringView component_) {
-			auto surface = make_sptr<uikit::Surface>();
-			surface->component = String { component_ };
-			Vector<theming::Theme> themes {};
-			themes.emplace_back(editor::ui::makeEditorTheme({}));
-			auto provider = make_sptr<uikit::ThemeProvider>();
-			provider->setChild(surface);
-			provider->setProviderThemes(::hg::move(themes));
-			provider->cascadeContextChange(false);
-			const auto& box = surface->getLayoutAttributes();
-			return std::pair { box.valueOf<attr::BoxLayout::minHeight>(), box.valueOf<attr::BoxLayout::maxHeight>() };
-		};
-
 		const auto tree = heightOf(uikit::UikitComponentNames::treeRow);
 		EXPECT_EQ(tree.first.type, ReflowUnitType::eAbsolute);
 		EXPECT_FLOAT_EQ(tree.first.value, 28.F);
@@ -257,7 +269,8 @@ namespace hg::test {
 	TEST(EditorTheme, EveryShellComponentIsRegistered) {
 		const auto theme = editor::ui::makeEditorTheme({});
 		for (const auto key : std::array {
-			     uikit::UikitComponentNames::tabStack, uikit::UikitComponentNames::tab, uikit::UikitComponentNames::edgeStrip, editor::ui::EditorUiComponentNames::statusFooter, editor::ui::EditorUiComponentNames::panelPlaceholder, uikit::UikitComponentNames::dialogScrim,
+			     uikit::UikitComponentNames::tabStack, uikit::UikitComponentNames::tab, uikit::UikitComponentNames::island, uikit::UikitComponentNames::islandDivider, uikit::UikitComponentNames::islandAction,
+			     uikit::UikitComponentNames::splitHandle, uikit::UikitComponentNames::tabTitle, uikit::UikitComponentNames::tabSlot, uikit::UikitComponentNames::tabDirty, uikit::UikitComponentNames::tabClose, editor::ui::EditorUiComponentNames::tabIcon, uikit::UikitComponentNames::edgeStrip, editor::ui::EditorUiComponentNames::statusFooter, editor::ui::EditorUiComponentNames::panelPlaceholder, uikit::UikitComponentNames::dialogScrim,
 			     uikit::UikitComponentNames::dialogCard, editor::ui::EditorUiComponentNames::popover, uikit::UikitComponentNames::notificationHistory, editor::ui::EditorUiComponentNames::tooltip, uikit::UikitComponentNames::toastInfo, uikit::UikitComponentNames::toastSuccess,
 			     uikit::UikitComponentNames::toastWarning, uikit::UikitComponentNames::toastError, uikit::UikitComponentNames::toastInfoIcon, uikit::UikitComponentNames::toastSuccessIcon,
 			     uikit::UikitComponentNames::toastWarningIcon, uikit::UikitComponentNames::toastErrorIcon, uikit::UikitComponentNames::button, uikit::UikitComponentNames::ghostButton, editor::ui::EditorUiComponentNames::menuItem,
@@ -266,6 +279,118 @@ namespace hg::test {
 		     }) {
 			EXPECT_NE(theme.getComponentStyle(key), None) << key;
 		}
+	}
+
+	TEST(EditorTheme, ShellHeightsComeFromTokens) {
+		const auto expectFixed = [](const StringView key_, const f32 height_, const Opt<f32> width_ = None) {
+			const auto box = boxOf(key_);
+			EXPECT_EQ(box.minHeight.type, ReflowUnitType::eAbsolute) << key_;
+			EXPECT_FLOAT_EQ(box.minHeight.value, height_) << key_;
+			EXPECT_FLOAT_EQ(box.maxHeight.value, height_) << key_;
+
+			if (width_.has_value()) {
+				EXPECT_FLOAT_EQ(box.minWidth.value, width_.value()) << key_;
+				EXPECT_FLOAT_EQ(box.maxWidth.value, width_.value()) << key_;
+			}
+		};
+
+		expectFixed(uikit::UikitComponentNames::tabStack, 34.F);
+		expectFixed(uikit::UikitComponentNames::islandDivider, 1.F);
+		// The slot keeps one size for the glyph, the dot and the empty state, so hover never resizes it.
+		expectFixed(uikit::UikitComponentNames::tabSlot, 14.F, 14.F);
+		expectFixed(uikit::UikitComponentNames::tabDirty, 6.F, 6.F);
+		expectFixed(uikit::UikitComponentNames::splitHandle, 8.F, 8.F);
+		expectFixed(uikit::UikitComponentNames::islandAction, 26.F, 26.F);
+		expectFixed(editor::ui::EditorUiComponentNames::tabIcon, 16.F, 16.F);
+		EXPECT_FLOAT_EQ(boxOf(uikit::UikitComponentNames::islandDivider).minWidth.value, 0.F);
+	}
+
+	TEST(EditorTheme, IslandFrame) {
+		const auto& t = editor::ui::editorTokens;
+		const auto p = resolvedPaint(uikit::UikitComponentNames::island, {});
+		EXPECT_EQ(p.valueOf<attr::PaintStyle::tint>(), t.coal.n3);
+		EXPECT_EQ(p.valueOf<attr::PaintStyle::borderColor>(), t.coal.n5);
+		EXPECT_FLOAT_EQ(p.valueOf<attr::PaintStyle::borderWidth>(), 1.F);
+		EXPECT_EQ(p.valueOf<attr::PaintStyle::borderRadius>(), math::fvec4 { 10.F });
+	}
+
+	TEST(EditorTheme, TabPillStates) {
+		using enum InteractiveStateFlagBits;
+		const auto& t = editor::ui::editorTokens;
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::tab, {}).w, 0.F);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::tab, states({ eHover })), t.coal.n2);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::tab, states({ eSelected })), t.coal.n4);
+		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::tab, states({ eSelected, eHover })), t.coal.n4);
+	}
+
+	TEST(EditorTheme, TabTitleColours) {
+		using enum InteractiveStateFlagBits;
+		const auto& t = editor::ui::editorTokens;
+
+		const auto colorOf = [](const StyleStates states_) {
+			auto host = make_sptr<uikit::Surface>();
+			for (const auto bit : { eSelected, eHover }) {
+				if (states_.unwrap & static_cast<u8>(bit)) { host->setStyleState(bit, true); }
+			}
+
+			auto title = make_sptr<uikit::Text>(ReflowClassList { uikit::UikitComponentNames::tabTitle }, nullptr);
+			title->stateHost = host;
+
+			auto themes = Vector<theming::Theme> {};
+			themes.emplace_back(editor::ui::makeEditorTheme({}));
+			auto provider = make_sptr<uikit::ThemeProvider>();
+			provider->setChild(title);
+			provider->setProviderThemes(::hg::move(themes));
+			provider->cascadeContextChange(false);
+
+			return title->getStyleAttributes().valueOf<attr::TextStyle::color>();
+		};
+
+		EXPECT_EQ(colorOf({}), t.coal.n9);
+		EXPECT_EQ(colorOf(states({ eHover })), t.coal.n11);
+		EXPECT_EQ(colorOf(states({ eSelected })), t.coal.n12);
+		EXPECT_EQ(colorOf(states({ eSelected, eHover })), t.coal.n12);
+	}
+
+	TEST(EditorTheme, ActiveTabIconIsEmber) {
+		using enum InteractiveStateFlagBits;
+		const auto& t = editor::ui::editorTokens;
+		const auto key = editor::ui::EditorUiComponentNames::tabIcon;
+
+		const auto imageTint = [&](const bool selected_) {
+			auto host = make_sptr<uikit::Surface>();
+			host->setStyleState(eSelected, selected_);
+
+			auto image = make_sptr<uikit::Image>(ReflowClassList { key }, nullptr);
+			image->stateHost = host;
+
+			auto themes = Vector<theming::Theme> {};
+			themes.emplace_back(editor::ui::makeEditorTheme({}));
+			auto provider = make_sptr<uikit::ThemeProvider>();
+			provider->setChild(image);
+			provider->setProviderThemes(::hg::move(themes));
+			provider->cascadeContextChange(false);
+
+			return image->getStyleAttributes().valueOf<attr::ImageStyle::tint>();
+		};
+
+		EXPECT_EQ(resolvedTint(key, {}), t.coal.n9);
+		EXPECT_EQ(imageTint(false), t.coal.n9);
+		EXPECT_EQ(resolvedTint(key, states({ eSelected })), t.ember.v400);
+		EXPECT_EQ(imageTint(true), t.ember.v400);
+	}
+
+	TEST(EditorIcon, NullGuidGivesPlaceholderSurface) {
+		const auto host = make_sptr<uikit::Surface>();
+		const auto icon = editor::ui::makeIcon("panel.viewport"sv, editor::ui::EditorUiComponentNames::tabIcon, *host);
+
+		const auto surface = std::dynamic_pointer_cast<uikit::Surface>(icon);
+		ASSERT_NE(surface, nullptr);
+		EXPECT_EQ(surface->component, editor::ui::EditorUiComponentNames::tabIcon);
+		EXPECT_EQ(surface->stateHost.get(), host.get());
+
+		const auto unknown = editor::ui::makeIcon("no.such-icon"sv, editor::ui::EditorUiComponentNames::tabIcon, *host);
+		EXPECT_NE(std::dynamic_pointer_cast<uikit::Surface>(unknown), nullptr);
 	}
 
 	TEST(EditorTheme, ThemeHasNoLegacyEntries) {

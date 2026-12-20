@@ -338,7 +338,9 @@ UniquePtr<AssetBrowserView> editor::ui::makeAssetBrowserView(ref<AssetBrowserCon
 	composition->addChild(::hg::move(navigator));
 	composition->addChild(::hg::move(browserContent));
 
-	auto card = uikit::makeCard({ .children = ::hg::move(composition) });
+	// The island already draws the frame, so the card is a bare host without the themed background.
+	auto card = make_sptr<uikit::Card>();
+	card->addChild(::hg::move(composition));
 
 	return make_uptr<AssetBrowserView>(
 		controller_,

@@ -11,6 +11,10 @@ namespace hg::editor::ui {
 	struct PanelKind {
 		String id;
 		String title;
+
+		/** Icon id of the tab; empty: panel.unknown. */
+		String icon;
+
 		bool rendersScene = false;
 		bool tool = false;
 
