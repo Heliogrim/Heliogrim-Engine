@@ -60,6 +60,10 @@ void Worker::requestStop() noexcept {
 	_interrupt.store(true, std::memory_order::release);
 }
 
+bool Worker::stopRequested() const noexcept {
+	return _interrupt.load(std::memory_order::acquire);
+}
+
 bool Worker::join() {
 	return _thread.join();
 }

@@ -27,7 +27,7 @@ namespace hg::engine::scheduler::worker {
 		Worker(
 			_In_ non_owning_rptr<Schedule> schedule_,
 			_In_ ptr<fiber::FiberPool> fiberPool_,
-			_In_ u32 slot_
+			_In_ const u32 slot_
 		) noexcept;
 
 		/**
@@ -106,6 +106,11 @@ namespace hg::engine::scheduler::worker {
 		 * Requests the worker loop to exit; a parked worker needs a `Schedule::wakeAll` afterwards.
 		 */
 		void requestStop() noexcept;
+
+		/**
+		 * Whether `requestStop` was called; pairs with its release store.
+		 */
+		[[nodiscard]] bool stopRequested() const noexcept;
 
 		/**
 		 * Joins this 

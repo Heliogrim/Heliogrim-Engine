@@ -1280,6 +1280,10 @@ namespace {
 			return _inner.getWorkerCount();
 		}
 
+		[[nodiscard]] bool isStopping() const noexcept override {
+			return _inner.isStopping();
+		}
+
 		[[nodiscard]] u64 queued(const engine::scheduler::Lane lane_) const override {
 			return _inner.queued(lane_);
 		}

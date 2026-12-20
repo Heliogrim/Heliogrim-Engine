@@ -129,6 +129,13 @@ namespace hg::engine {
 		[[nodiscard]] virtual size_t getWorkerCount() const = 0;
 
 		/**
+		 * True before setup and from the start of destroy; a task that still waits on fiber work at that point never resumes.
+		 *
+		 * Best-effort detector for a contract violation, not a synchronization point.
+		 */
+		[[nodiscard]] virtual bool isStopping() const noexcept = 0;
+
+		/**
 		 * Tasks queued in lane_, not yet popped.
 		 */
 		[[nodiscard]] virtual u64 queued(const scheduler::Lane lane_) const = 0;

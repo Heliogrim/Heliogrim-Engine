@@ -214,6 +214,10 @@ size_t CompScheduler::getWorkerCount() const {
 	return _workerCount;
 }
 
+bool CompScheduler::isStopping() const noexcept {
+	return _workerCount == 0uL || _workers[0].stopRequested();
+}
+
 u64 CompScheduler::queued(const Lane lane_) const {
 	return _schedule->queued(lane_);
 }
