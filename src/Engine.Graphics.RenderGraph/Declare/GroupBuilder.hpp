@@ -117,6 +117,17 @@ namespace hg::engine::render::graph {
 			return addPass(name_, BodyFactory { [] { return makeBody<Body_>(); } }, where_);
 		}
 
+		/** One source has one target: a second call returns the first handle. Accel and set sources record RG0023 and return an invalid handle (`~0u`); a repeat with another view or branch scope records RG0025. */
+		[[nodiscard]] ReadbackHandle readback(
+			const ResourceView source_,
+			const std::source_location where_ = std::source_location::current()
+		);
+
+		[[nodiscard]] ReadbackHandle readback(
+			const ResourceHandle source_,
+			const std::source_location where_ = std::source_location::current()
+		);
+
 		/** Unrolls now: iteration `i` suffixes its names with `#i`. */
 		void repeat(const u32 count_, FnRef<void(ref<GroupBuilder>, u32)> declare_);
 

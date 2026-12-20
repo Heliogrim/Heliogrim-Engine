@@ -387,4 +387,162 @@ namespace RenderGraph {
 		EXPECT_EQ(decl.resources[0].name, "t#0");
 		EXPECT_EQ(decl.resources[1].name, "t#1");
 	}
+
+	namespace {
+		SizeRule fixedBytes(const u64 bytes_) {
+			return SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = bytes_, .stride = 0, .countName = "", .capacity = 0, .growth = 1.F };
+		}
+	}
+
+	TEST(Declare, ReadbackAddsTargetAndCopyPass) {
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
+		const auto counters = builder.resource("counters", BufferDesc { .size = fixedBytes(64) }, Lifetime::eTransient);
+		builder.pass<NoBody>("fill").writes(counters, Access::eStorageWrite);
+		const auto handle = builder.readback(counters);
+
+		ASSERT_EQ(decl.readbacks.size(), 1uLL);
+		EXPECT_EQ(handle, ReadbackHandle { 0u });
+		const auto& readback = decl.readbacks[0];
+		EXPECT_EQ(readback.name, "counters");
+		EXPECT_EQ(readback.source.handle, counters);
+
+		const auto& target = decl.resources[readback.target.index];
+		EXPECT_EQ(target.name, "counters::readback");
+		EXPECT_EQ(target.lifetime, Lifetime::eReadback);
+		ASSERT_TRUE(target.resting.has_value());
+		EXPECT_EQ(target.resting->layout, vk::ImageLayout::eUndefined);
+		EXPECT_EQ(target.resting->access.unwrap, AccessFlags { Access::eHostRead }.unwrap);
+		ASSERT_TRUE(target.desc.is<BufferDesc>());
+		EXPECT_EQ(target.desc.as<BufferDesc>().size, fixedBytes(64));
+
+		const auto& pass = decl.passes[readback.pass.index];
+		EXPECT_EQ(pass.name, "counters::readback");
+		EXPECT_EQ(pass.kind, PassKind::eTransfer);
+		EXPECT_EQ(pass.runs, RunPolicy::eWhenReadbackSlotFree);
+		ASSERT_EQ(pass.reads.size(), 1uLL);
+		EXPECT_EQ(pass.reads[0].view.handle, counters);
+		EXPECT_EQ(pass.reads[0].access.unwrap, AccessFlags { Access::eTransferSrc }.unwrap);
+		ASSERT_EQ(pass.writes.size(), 1uLL);
+		EXPECT_EQ(pass.writes[0].view.handle, readback.target);
+		EXPECT_EQ(pass.writes[0].access.unwrap, AccessFlags { Access::eTransferDst }.unwrap);
+		EXPECT_TRUE(decl.diagnostics.empty());
+		EXPECT_FALSE(validates(decl, "run-policy-needs-persistent-output"));
+	}
+
+	TEST(Declare, SecondReadbackOfOneSourceReturnsTheFirst) {
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
+		const auto counters = builder.resource("counters", BufferDesc { .size = fixedBytes(64) }, Lifetime::eTransient);
+		builder.pass<NoBody>("fill").writes(counters, Access::eStorageWrite);
+
+		const auto first = builder.readback(counters);
+		const auto second = builder.readback(counters);
+
+		EXPECT_EQ(first, second);
+		EXPECT_EQ(decl.readbacks.size(), 1uLL);
+		EXPECT_EQ(decl.resources.size(), 2uLL);
+		EXPECT_EQ(decl.passes.size(), 2uLL);
+		EXPECT_TRUE(decl.diagnostics.empty());
+	}
+
+	TEST(Declare, ReadbackOfAnAccelIsRG0023) {
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
+		const auto accel = builder.resource("tlas", AccelDesc { .topLevel = true, .maxInstances = fixedBytes(4) }, Lifetime::eTransient);
+		const auto passes = decl.passes.size();
+		const auto resources = decl.resources.size();
+
+		std::ignore = builder.readback(accel);
+
+		ASSERT_EQ(decl.diagnostics.size(), 1uLL);
+		EXPECT_EQ(decl.diagnostics[0].code()->key, "readback-unsupported-resource");
+		EXPECT_TRUE(decl.readbacks.empty());
+		EXPECT_EQ(decl.passes.size(), passes);
+		EXPECT_EQ(decl.resources.size(), resources);
+	}
+
+	TEST(Declare, ReadbackPolicyOnANonReadbackWriteIsRG0014) {
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
+		const auto transient = builder.resource("t", BufferDesc { .size = fixedBytes(16) }, Lifetime::eTransient);
+		// PassBuilder also reports RG0009 for the transient; validate() is what must report RG0014.
+		builder.pass<NoBody>("user").writes(transient, Access::eStorageWrite).pass().runs(RunPolicy::eWhenReadbackSlotFree);
+		EXPECT_TRUE(validates(decl, "run-policy-needs-persistent-output"));
+	}
+
+	TEST(Declare, ReadbackLifetimeWithoutReadbackIsRG0024) {
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
+		const auto stray = builder.resource(
+			"stray",
+			BufferDesc { .size = fixedBytes(16) },
+			Lifetime::eReadback,
+			Unwritten::eError,
+			RestingState { vk::ImageLayout::eUndefined, Access::eHostRead }
+		);
+		builder.pass<NoBody>("copy").kind(PassKind::eTransfer).writes(stray, Access::eTransferDst);
+		EXPECT_TRUE(validates(decl, "readback-lifetime-without-readback"));
+	}
+
+	TEST(Declare, ReadbackOfOneSourceInTwoBranchesIsDiagnosed) {
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
+		const auto counters = builder.resource("counters", BufferDesc { .size = fixedBytes(64) }, Lifetime::eTransient);
+		builder.pass<NoBody>("fill").writes(counters, Access::eStorageWrite);
+
+		auto sw = builder.switch_("mode", 2);
+		sw.branch(0, [&](ref<GroupBuilder> g_) { std::ignore = g_.readback(counters); });
+		sw.branch(1, [&](ref<GroupBuilder> g_) { std::ignore = g_.readback(counters); });
+
+		ASSERT_EQ(decl.diagnostics.size(), 1uLL);
+		EXPECT_EQ(decl.diagnostics[0].code()->key, "conflicting-readback");
+		EXPECT_EQ(decl.readbacks.size(), 1uLL);
+	}
+
+	TEST(Declare, ReadbackOfOneSourceWithAnotherViewIsDiagnosed) {
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
+		const auto image = builder.resource("img", makeImage(), Lifetime::eTransient);
+		builder.pass<NoBody>("draw").writes(image, Access::eColorWrite);
+
+		std::ignore = builder.readback(image);
+		auto other = whole(image);
+		other.mips = Range { 1u, 1u };
+		std::ignore = builder.readback(other);
+
+		ASSERT_EQ(decl.diagnostics.size(), 1uLL);
+		EXPECT_EQ(decl.diagnostics[0].code()->key, "conflicting-readback");
+	}
+
+	TEST(Declare, ReadbackOfAnImageDeclaresAFixedZeroTarget) {
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
+		const auto image = builder.resource("img", makeImage(), Lifetime::eTransient);
+		builder.pass<NoBody>("draw").writes(image, Access::eColorWrite);
+
+		std::ignore = builder.readback(image);
+
+		ASSERT_EQ(decl.readbacks.size(), 1uLL);
+		EXPECT_EQ(decl.readbacks[0].name, "img");
+		const auto& target = decl.resources[decl.readbacks[0].target.index];
+		EXPECT_EQ(target.name, "img::readback");
+		EXPECT_EQ(target.desc.as<BufferDesc>().size, fixedBytes(0));
+		EXPECT_EQ(decl.passes[decl.readbacks[0].pass.index].name, "img::readback");
+		EXPECT_TRUE(decl.diagnostics.empty());
+	}
+
+	TEST(Declare, ReadbackPolicyOnAUserPassWritingAReadbackTargetIsRG0014) {
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
+		const auto stray = builder.resource(
+			"stray",
+			BufferDesc { .size = fixedBytes(16) },
+			Lifetime::eReadback,
+			Unwritten::eError,
+			RestingState { vk::ImageLayout::eUndefined, Access::eHostRead }
+		);
+		builder.pass<NoBody>("user").writes(stray, Access::eTransferDst).pass().runs(RunPolicy::eWhenReadbackSlotFree);
+		EXPECT_TRUE(validates(decl, "run-policy-needs-persistent-output"));
+	}
 }

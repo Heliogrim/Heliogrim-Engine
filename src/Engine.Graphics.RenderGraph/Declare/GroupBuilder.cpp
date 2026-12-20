@@ -176,6 +176,70 @@ PingPong GroupBuilder::pingPong(const StringView name_, ResourceDesc desc_, cons
 	return PingPong { .read = found->handles[(_iteration + 1u) % 2u], .write = found->handles[_iteration % 2u] };
 }
 
+ReadbackHandle GroupBuilder::readback(const ResourceView source_, const std::source_location where_) {
+	const auto existing = std::ranges::find(_declaration->readbacks, source_.handle, [](const auto& r_) { return r_.source.handle; });
+	if (existing != _declaration->readbacks.end()) {
+		const auto& first = *existing;
+		const auto& firstScope = _declaration->passes[first.pass.index].scope;
+		const auto sameScope = firstScope.has_value() == _scope.has_value() &&
+			(not _scope.has_value() || (firstScope->branching == _scope->branching && firstScope->branch == _scope->branch));
+		const auto sameView = first.source.mips == source_.mips && first.source.layers == source_.layers &&
+			first.source.aspect == source_.aspect;
+		if (not sameScope || not sameView) {
+			_declaration->diagnostics.push_back(
+				diag::Diagnostic::error(
+					codes::rg("conflicting-readback"),
+					std::format("a second readback of '{}' differs in {} from the first", first.name, sameScope ? "view" : "branch scope")
+				).at(locate(where_)).label(locate(first.where), "first declared here")
+			);
+		}
+		return ReadbackHandle { static_cast<u32>(existing - _declaration->readbacks.begin()) };
+	}
+
+	// Copied: addResource may reallocate the resources.
+	const auto source = _declaration->resources[source_.handle.index];
+	if (not source.desc.is<ImageDesc>() && not source.desc.is<BufferDesc>()) {
+		_declaration->diagnostics.push_back(
+			diag::Diagnostic::error(
+				codes::rg("readback-unsupported-resource"),
+				std::format("readback of '{}', which is neither an image nor a buffer", source.name)
+			).at(locate(where_))
+		);
+		return ReadbackHandle { ~u32 { 0 } };
+	}
+
+	const auto name = std::format("{}::readback", source.name);
+	// shortcut: an image source sizes the target 0, the executor derives the byte count at adoption.
+	const auto size = source.desc.is<BufferDesc>() ?
+		source.desc.as<BufferDesc>().size :
+		SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = 0, .stride = 0, .countName = "", .capacity = 0, .growth = 1.F };
+	const auto target = addResource(
+		name,
+		BufferDesc { .size = size },
+		Lifetime::eReadback,
+		Unwritten::eError,
+		RestingState { vk::ImageLayout::eUndefined, Access::eHostRead },
+		where_
+	);
+
+	const auto handle = addPass(name, BodyFactory {}, where_)
+		.kind(PassKind::eTransfer)
+		.runs(RunPolicy::eWhenReadbackSlotFree)
+		.reads(source_, Access::eTransferSrc, where_)
+		.writes(target, Access::eTransferDst, where_)
+		.pass()
+		.handle();
+	// The source name already carries the suffix.
+	_declaration->passes[handle.index].name = name;
+
+	_declaration->readbacks.push_back(DeclaredReadback { source.name, source_, target, handle, where_ });
+	return ReadbackHandle { static_cast<u32>(_declaration->readbacks.size() - 1uz) };
+}
+
+ReadbackHandle GroupBuilder::readback(const ResourceHandle source_, const std::source_location where_) {
+	return readback(whole(source_), where_);
+}
+
 void GroupBuilder::repeat(const u32 count_, FnRef<void(ref<GroupBuilder>, u32)> declare_) {
 	auto pingPongs = Vector<PingPongPair> {};
 	for (u32 i = 0; i < count_; ++i) {

@@ -40,6 +40,9 @@ namespace hg::engine::render::graph {
 			{ { { { "RG" } }, 20 }, "blend-count-mismatch", "a pass declares a blend list whose size differs from its colour attachment count" },
 			{ { { { "RG" } }, 21 }, "conflicting-redeclaration", "two declarations of one resource name differ in lifetime, Unwritten policy, resting state or cube/clear presence" },
 			{ { { { "RG" } }, 22 }, "write-against-slot-order", "a pass's access of a resource version is placed later in the shape than the writer of the next version" },
+			{ { { { "RG" } }, 23 }, "readback-unsupported-resource", "a readback names a resource that is neither an image nor a buffer" },
+			{ { { { "RG" } }, 24 }, "readback-lifetime-without-readback", "a resource with the readback lifetime is not the target of a readback" },
+			{ { { { "RG" } }, 25 }, "conflicting-readback", "a second readback of one source differs in view or branch scope from the first" },
 		};
 
 		consteval ref<const diag::DiagnosticCodeInfo> rg(const StringView key_) {
@@ -195,6 +198,21 @@ namespace hg::engine::render::graph {
 		std::source_location where;
 	};
 
+	struct ReadbackHandle {
+		u32 index;
+
+		[[nodiscard]] bool operator==(ref<const ReadbackHandle>) const noexcept = default;
+	};
+
+	/** `name` is the source resource's declared name, `pass` indexes `Declaration::passes`. */
+	struct DeclaredReadback {
+		String name;
+		ResourceView source;
+		ResourceHandle target;
+		PassHandle pass;
+		std::source_location where;
+	};
+
 	struct DeclaredContribution {
 		SlotId slot {};
 		ResourceHandle resource {};
@@ -212,6 +230,7 @@ namespace hg::engine::render::graph {
 		Vector<DeclaredBranching> branchings;
 		Vector<DeclaredHostTask> hostTasks;
 		Vector<DeclaredContribution> contributions;
+		Vector<DeclaredReadback> readbacks;
 		Vector<diag::Diagnostic> diagnostics;
 		/** The settings' present bit: the target rests in `ePresentSrcKHR` instead of shader-read; set by `expand`, read through `BlockBuilder::presentsTarget`. */
 		bool presentTarget = false;
