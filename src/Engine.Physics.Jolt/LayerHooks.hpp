@@ -9,15 +9,16 @@
 
 /**/
 
-#include "jolt.inc.hpp"
-#include "PhysicsLayer.hpp"
-
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Asserts;
 import Engine.Common;
-#endif
+import Engine.Physics;
 
 namespace hg::engine::physics {
+	namespace PhysicsLayer {
+		inline constexpr auto eStatic = static_cast<JPH::ObjectLayer>(ObjectLayer::eStatic);
+		inline constexpr auto eMoving = static_cast<JPH::ObjectLayer>(ObjectLayer::eMoving);
+	}
+
 	struct ObjectLayerPairFilterImpl : JPH::ObjectLayerPairFilter {
 		[[nodiscard]] bool ShouldCollide(const JPH::ObjectLayer lhs_, const JPH::ObjectLayer rhs_) const noexcept override {
 			switch (lhs_) {
@@ -40,6 +41,10 @@ namespace hg::engine::physics {
 			objectToBroadPhaseMapping[PhysicsLayer::eMoving] = BroadPhaseLayer::eMoving;
 		};
 
+	private:
+		Array<JPH::BroadPhaseLayer, 2> objectToBroadPhaseMapping;
+
+	public:
 		[[nodiscard]] JPH::uint GetNumBroadPhaseLayers() const noexcept override {
 			return objectToBroadPhaseMapping.size();
 		}
@@ -50,7 +55,7 @@ namespace hg::engine::physics {
 		}
 
 		#if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
-		[[nodiscard]] const char* GetBroadPhaseLayerName(const JPH::BroadPhaseLayer layer_) const override {
+		[[nodiscard]] ptr<const char> GetBroadPhaseLayerName(const JPH::BroadPhaseLayer layer_) const override {
 			switch (static_cast<JPH::BroadPhaseLayer::Type>(layer_)) {
 				case static_cast<JPH::BroadPhaseLayer::Type>(BroadPhaseLayer::eStatic): return "Static";
 				case static_cast<JPH::BroadPhaseLayer::Type>(BroadPhaseLayer::eMoving): return "Moving";
@@ -61,8 +66,6 @@ namespace hg::engine::physics {
 			}
 		}
 		#endif
-
-		Array<JPH::BroadPhaseLayer, 2> objectToBroadPhaseMapping;
 	};
 
 	struct ObjectVsBroadPhaseLayerFilterImpl : JPH::ObjectVsBroadPhaseLayerFilter {

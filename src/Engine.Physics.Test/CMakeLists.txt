@@ -3,6 +3,7 @@ make_test_project(
 		TEST_NAME Engine.Physics.Test
 		LIBRARIES
 		${PROJECT_NAME}::Engine.Physics
+		${PROJECT_NAME}::Engine.Physics.Jolt
 		${PROJECT_NAME}::Engine.Physics.Schedule
 		${PROJECT_NAME}::Engine.Asserts
 		${PROJECT_NAME}::Engine.Async

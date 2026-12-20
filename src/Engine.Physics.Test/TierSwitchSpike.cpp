@@ -9,7 +9,6 @@
 
 #include <charconv>
 #include <limits>
-#include <optional>
 #include <print>
 #include <thread>
 
@@ -18,6 +17,7 @@
 /**/
 
 import Engine.Common;
+import Engine.Physics.Jolt;
 
 using namespace hg;
 
@@ -46,6 +46,11 @@ namespace hg::test {
 		class ContactLog final :
 			public JPH::ContactListener {
 		public:
+			Vector<ContactEvent> events;
+			u32 step = 0u;
+			ptr<const char> phase = "settle";
+
+		public:
 			void OnContactAdded(
 				const JPH::Body& lhs_,
 				const JPH::Body& rhs_,
@@ -67,11 +72,6 @@ namespace hg::test {
 			void OnContactRemoved(const JPH::SubShapeIDPair& pair_) override {
 				events.push_back(ContactEvent { ContactKind::eRemoved, pair_.GetBody1ID(), pair_.GetBody2ID(), step, phase });
 			}
-
-		public:
-			Vector<ContactEvent> events;
-			u32 step = 0u;
-			ptr<const char> phase = "settle";
 		};
 
 		/**/
@@ -102,36 +102,52 @@ namespace hg::test {
 
 		[[nodiscard]] u32 spikeThreadCount();
 
-		void report(ptr<const char> test_, ptr<const char> metric_, double value_, ptr<const char> unit_);
+		void report(ptr<const char> test_, ptr<const char> metric_, const double value_, ptr<const char> unit_);
 
 		template <typename Fn_>
 		[[nodiscard]] double timeMs(Fn_&& fn_);
 
-		[[nodiscard]] std::optional<double> timedStep(ref<PileWorld> world_);
+		[[nodiscard]] Opt<double> timedStep(ref<PileWorld> world_);
 
-		[[nodiscard]] double maxSpeed(ref<const JPH::PhysicsSystem> system_, std::span<const JPH::BodyID> bodies_);
+		[[nodiscard]] double maxSpeed(ref<const JPH::PhysicsSystem> system_, const std::span<const JPH::BodyID> bodies_);
 
 		[[nodiscard]] TransitionTimes runTransitions(ref<PileWorld> world_, ref<const PileScene> scene_);
 
 		[[nodiscard]] u32 countIdentityBreaks(
 			ref<const JPH::PhysicsSystem> system_,
-			std::span<const JPH::BodyID> bodies_,
+			const std::span<const JPH::BodyID> bodies_,
 			JPH::EMotionType expected_
 		);
 
-		[[nodiscard]] ptr<const char> kindName(ContactKind kind_);
+		[[nodiscard]] ptr<const char> kindName(const ContactKind kind_);
 
-		[[nodiscard]] u64 pairKey(JPH::BodyID lhs_, JPH::BodyID rhs_);
+		[[nodiscard]] u64 pairKey(const JPH::BodyID lhs_, const JPH::BodyID rhs_);
 	}
+
+	/* The spike drives raw Jolt, which needs the process-wide registration the backend owns. */
+	class DISABLED_TierSwitchSpike :
+		public ::testing::Test {
+	private:
+		engine::physics::PhysicsBackend _backend;
+
+	public:
+		void SetUp() override {
+			_backend.setup();
+		}
+
+		void TearDown() override {
+			_backend.destroy();
+		}
+	};
 
 	/**/
 
-	TEST(DISABLED_TierSwitchSpike, CostPerBody) {
+	TEST_F(DISABLED_TierSwitchSpike, CostPerBody) {
 
 		const auto count = spikeBodyCount();
 		ASSERT_GT(count, 0u) << "HG_SPIKE_BODIES must be a positive integer";
 
-		// Broad phase node pool is 2 * maxBodies: with the world step between freezeOut and freezeIn, count + 16 still ran out of nodes (BurstAgainstStep aborted at 10k, CostPerBody survived), so keep the doubled size.
+		// The broad phase node pool is 2 * maxBodies: count + 16 ran out of nodes with a world step between freezing out and in.
 		auto world = PileWorld { count * 2u + 16u, spikeThreadCount() };
 		const auto scene = PileScene::build(world.system, count, true);
 
@@ -156,7 +172,7 @@ namespace hg::test {
 		report("CostPerBody", "freezeInBatch", perBody(times.freezeInBatch), "ns_per_body");
 	}
 
-	TEST(DISABLED_TierSwitchSpike, ContactsAcrossSwitch) {
+	TEST_F(DISABLED_TierSwitchSpike, ContactsAcrossSwitch) {
 
 		// Single threaded jobs: Jolt calls the listener on the stepping thread only, so the log needs no lock.
 		auto world = PileWorld { 16u, 0u };
@@ -169,7 +185,11 @@ namespace hg::test {
 		const auto boxShape = JPH::Ref<JPH::Shape> { new JPH::BoxShape(JPH::Vec3 { 0.5F, 0.5F, 0.5F }) };
 		const auto makeBox = [&](const float y_) {
 			auto settings = JPH::BodyCreationSettings {
-				boxShape.GetPtr(), JPH::RVec3 { 0.F, y_, 0.F }, JPH::Quat::sIdentity(), JPH::EMotionType::Dynamic, pileMovingLayer
+				boxShape.GetPtr(),
+				JPH::RVec3 { JPH::Vec3 { 0.F, y_, 0.F } },
+				JPH::Quat::sIdentity(),
+				JPH::EMotionType::Dynamic,
+				pileMovingLayer
 			};
 			settings.mAllowDynamicOrKinematic = true;
 			settings.mAllowSleeping = false;
@@ -208,6 +228,7 @@ namespace hg::test {
 				const auto key = pairKey(event.lhs, event.rhs);
 				if (event.kind == ContactKind::eRemoved) {
 					alive.erase(key);
+
 				} else {
 					alive.insert(key);
 				}
@@ -218,10 +239,13 @@ namespace hg::test {
 
 			if (phase == phases[0]) {
 				bodyInterface.SetMotionType(lower, JPH::EMotionType::Kinematic, JPH::EActivation::Activate);
+
 			} else if (phase == phases[1]) {
 				bodyInterface.SetMotionType(lower, JPH::EMotionType::Dynamic, JPH::EActivation::Activate);
+
 			} else if (phase == phases[2]) {
 				bodyInterface.RemoveBody(lower);
+
 			} else {
 				bodyInterface.AddBody(lower, JPH::EActivation::Activate);
 			}
@@ -251,7 +275,8 @@ namespace hg::test {
 				}
 			}
 
-			// Replay the whole log at the window end: a pair whose last event is not Removed has to be reported in the final step, else it leaked.
+			// Replay the whole log at the window end: a pair whose last event is not Removed has to be reported in the final step,
+			// else it leaked.
 			auto last = DenseMap<u64, ContactEvent> {};
 			for (const auto& event : log.events) {
 				last.insert_or_assign(pairKey(event.lhs, event.rhs), event);
@@ -305,19 +330,24 @@ namespace hg::test {
 			);
 		}
 
-		std::print(stderr, "ContactsAcrossSwitch summary: {} (unresolved={})\n", unresolved == 0u ? "every pair resolved" : "UNRESOLVED PAIRS", unresolved);
+		std::print(
+			stderr,
+			"ContactsAcrossSwitch summary: {} (unresolved={})\n",
+			unresolved == 0u ? "every pair resolved" : "UNRESOLVED PAIRS",
+			unresolved
+		);
 		report("ContactsAcrossSwitch", "unresolvedPairs", unresolved, "count");
 		EXPECT_EQ(unresolved, 0u);
 	}
 
-	TEST(DISABLED_TierSwitchSpike, BurstAgainstStep) {
+	TEST_F(DISABLED_TierSwitchSpike, BurstAgainstStep) {
 
 		const auto count = spikeBodyCount();
 		ASSERT_GT(count, 0u) << "HG_SPIKE_BODIES must be a positive integer";
 
 		const auto threads = spikeThreadCount();
 
-		// Broad phase node pool is 2 * maxBodies: with the world step between freezeOut and freezeIn, count + 16 still ran out of nodes (BurstAgainstStep aborted at 10k, CostPerBody survived), so keep the doubled size.
+		// The broad phase node pool is 2 * maxBodies: count + 16 ran out of nodes with a world step between freezing out and in.
 		auto world = PileWorld { count * 2u + 16u, threads };
 		const auto scene = PileScene::build(world.system, count, true);
 
@@ -387,7 +417,7 @@ namespace hg::test {
 		}
 
 		u32 spikeThreadCount() {
-			// Spec width: half the hardware threads, at least one, at most eight.
+			// Half the hardware threads, at least one, at most eight.
 			return std::clamp(std::thread::hardware_concurrency() / 2u, 1u, 8u);
 		}
 
@@ -402,10 +432,10 @@ namespace hg::test {
 			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 		}
 
-		std::optional<double> timedStep(ref<PileWorld> world_) {
+		Opt<double> timedStep(ref<PileWorld> world_) {
 			auto ok = false;
 			const auto ms = timeMs([&] { ok = world_.step() == JPH::EPhysicsUpdateError::None; });
-			return ok ? std::optional<double> { ms } : std::nullopt;
+			return ok ? SomeVal(ms) : Opt<double> { None };
 		}
 
 		double maxSpeed(ref<const JPH::PhysicsSystem> system_, const std::span<const JPH::BodyID> bodies_) {
@@ -474,7 +504,8 @@ namespace hg::test {
 				}
 			);
 
-			// A frozen body stays out for at least one step before it thaws; this also means freezeIn re-adds into a broad phase already stepped empty.
+			// A frozen body stays out for at least one step before it thaws;
+			// this also means freezeIn re-adds into a broad phase already stepped empty.
 			std::ignore = stepTimed();
 			if (not times.ok) {
 				return times;
@@ -541,10 +572,15 @@ namespace hg::test {
 		ptr<const char> kindName(const ContactKind kind_) {
 			if (kind_ == ContactKind::eAdded) {
 				return "Added";
+
 			} else if (kind_ == ContactKind::ePersisted) {
 				return "Persisted";
-			} else {
+
+			} else if (kind_ == ContactKind::eRemoved) {
 				return "Removed";
+
+			} else {
+				std::unreachable();
 			}
 		}
 

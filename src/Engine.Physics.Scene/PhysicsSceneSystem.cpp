@@ -1,8 +1,12 @@
 #include <Jolt/Jolt.h>
 
+#include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
+#include <Jolt/Physics/Collision/ObjectLayer.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
+
+#include <Engine.Physics.Jolt/LayerHooks.hpp>
 
 /**/
 
@@ -20,6 +24,15 @@ using namespace hg;
 /**/
 
 static void registerTypeMappings(ref<PhysicsSceneRegistry> registry_);
+
+namespace {
+	// shortcut: the scene system owns the Jolt system and must be cleaned up before Physics::destroy(), ownership moves to the backend with the world seam (Task 11)
+	/* The hooks have to outlive the system that references them. */
+	struct PhysicsSystemHolder {
+		JphPhysicsSystemHooks hooks;
+		JPH::PhysicsSystem system;
+	};
+}
 
 /**/
 
@@ -41,8 +54,23 @@ Opt<ref<JPH::BodyInterface>> PhysicsSceneSystem::getJoltBodyInterface() noexcept
 
 void PhysicsSceneSystem::prepare() {
 
-	auto physics = engine::Physics::get();
-	_physicsSystem = physics->acquireSystem();
+	constexpr auto global_max_rigid_bodies = 1024;
+	constexpr auto global_mutex_rigid_count = 0;
+	constexpr auto global_max_body_pairs = 65536;
+	constexpr auto global_max_contacts = 10240;
+
+	auto* holder = new PhysicsSystemHolder {};
+	holder->system.Init(
+		global_max_rigid_bodies,
+		global_mutex_rigid_count,
+		global_max_body_pairs,
+		global_max_contacts,
+		holder->hooks.getInterface<BroadPhaseLayerImpl>(),
+		holder->hooks.getInterface<ObjectVsBroadPhaseLayerFilterImpl>(),
+		holder->hooks.getInterface<ObjectLayerPairFilterImpl>()
+	);
+
+	_physicsSystem = UniqueRef { [holder](ref<JPH::PhysicsSystem>) { delete holder; }, holder->system };
 	_bodyInterface = Some(_physicsSystem->GetBodyInterface());
 
 	registerTypeMappings(_registry);

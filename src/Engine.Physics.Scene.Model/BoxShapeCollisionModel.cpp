@@ -3,6 +3,12 @@
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
+#include <Jolt/Physics/Collision/ObjectLayer.h>
+#include <Jolt/Physics/PhysicsSystem.h>
+
+#include <Engine.Physics.Jolt/JoltConvert.hpp>
+#include <Engine.Physics.Jolt/LayerHooks.hpp>
 
 /**/
 
@@ -53,7 +59,7 @@ void BoxShapeCollisionModel::create(ref<PhysicsSceneSystem> system_) {
 		JPH::Vec3 { globalLocation.x, globalLocation.y, globalLocation.z },
 		JPH::Quat { globalRotation._quat.x, globalRotation._quat.y, globalRotation._quat.z, globalRotation._quat.w },
 		JPH::EMotionType::Static,
-		/*PhysicsLayer::eStatic*/0
+		PhysicsLayer::eStatic
 	};
 
 	auto& access = system_.getJoltBodyInterface().value();

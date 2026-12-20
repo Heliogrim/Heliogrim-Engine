@@ -3,7 +3,12 @@
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
 #include <Jolt/Physics/Collision/ObjectLayer.h>
+#include <Jolt/Physics/PhysicsSystem.h>
+
+#include <Engine.Physics.Jolt/JoltConvert.hpp>
+#include <Engine.Physics.Jolt/LayerHooks.hpp>
 
 /**/
 
