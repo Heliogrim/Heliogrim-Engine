@@ -253,7 +253,8 @@ function(_make_vendor_module_content out)
 
 		set(foreign_lines "")
 		foreach (inc IN LISTS foreign_names)
-			string(APPEND foreign_lines "#include <${inc}>\n")
+			# Scanned headers guard their includes by compiler (glm: `popcntintrin.h` clang-only); keep only the reachable ones.
+			string(APPEND foreign_lines "#if __has_include(<${inc}>)\n#include <${inc}>\n#endif\n")
 		endforeach ()
 
 		set(entry_lines "")
@@ -317,7 +318,7 @@ function(make_module_interface)
 
 	target_sources(${args_TARGET} PUBLIC FILE_SET CXX_MODULES BASE_DIRS "${HELIOGRIM_MODULE_DIR}" FILES "${path}")
 	# `HG_MODULE_INTERFACE_UNIT` is only read by headers that import.
-	target_compile_options(${args_TARGET} PRIVATE -Wno-unused-macros)
+	target_compile_options(${args_TARGET} PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-unused-macros>)
 
 	set(MODULE_INTERFACE_IMPORTS "${content_IMPORTS}" PARENT_SCOPE)
 endfunction()
