@@ -533,6 +533,10 @@ void RenderCommandBuffer::copy(
 	link(_last, alloc().allocateCommand<CopyRCmd>(src_, dstBuffer_, width_, height_, depth_).value());
 }
 
+void RenderCommandBuffer::copyBuffer(const graph::ResourceHandle src_, const graph::ResourceHandle dst_, const u64 bytes_) noexcept {
+	link(_last, alloc().allocateCommand<CopyBufferRCmd>(src_, dst_, bytes_).value());
+}
+
 void RenderCommandBuffer::blit(const graph::ResourceView src_, const graph::ResourceView dst_) noexcept {
 	link(_last, alloc().allocateCommand<BlitRCmd>(src_, dst_).value());
 }
