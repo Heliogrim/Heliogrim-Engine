@@ -24,4 +24,17 @@ namespace hg::engine::physics {
 		 */
 		[[nodiscard]] u64 tempBlockBytes() const noexcept;
 	};
+
+	enum class OriginPolicy : u8 {
+		/** One origin per world, fixed at creation. */
+		eFixed,
+		/** Reserved: one origin per region, not implemented yet. */
+		ePerRegion
+	};
+
+	struct PhysicsWorldDesc {
+		math::WorldPosition origin = math::WorldPosition {};
+		PhysicsWorldLimits limits = PhysicsWorldLimits {};
+		OriginPolicy policy = OriginPolicy::eFixed;
+	};
 }
