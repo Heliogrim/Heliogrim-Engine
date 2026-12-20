@@ -50,6 +50,11 @@ namespace hg::engine::reflow::uikit {
 	[[nodiscard]] sptr<Surface> makeStateSurface(const StringView component_);
 
 	/**
+	 * A fixed gap whose size the theme owns, so no visual value lives in the kit.
+	 */
+	[[nodiscard]] sptr<Surface> makeSpacer(const StringView component_);
+
+	/**
 	 * A "field" surface which follows the focus, invalid and disabled states of the given input.
 	 */
 	[[nodiscard]] sptr<Surface> makeFieldSurface(ref<InputBase> host_);

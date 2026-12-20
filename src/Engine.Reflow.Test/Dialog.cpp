@@ -57,7 +57,9 @@ namespace ReflowModule {
 
 			const auto surface = std::dynamic_pointer_cast<Surface>(button->children()->front());
 			ASSERT_NE(surface, nullptr);
-			EXPECT_EQ(surface->component, String { uikit::UikitComponentNames::button });
+			/* Cancel keeps the secondary look, Ok is the primary action. */
+			const auto expected = idx == 0u ? uikit::UikitComponentNames::button : uikit::UikitComponentNames::primaryButton;
+			EXPECT_EQ(surface->component, String { expected });
 			EXPECT_TRUE(surface->inheritStates);
 		}
 

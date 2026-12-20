@@ -27,6 +27,11 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] bool isFocusable() const noexcept override;
 
 	public:
+		void setEnabled(const bool enabled_);
+
+		[[nodiscard]] bool isEnabled() const noexcept;
+
+	public:
 		void onStyleStatesChanged() override;
 	};
 

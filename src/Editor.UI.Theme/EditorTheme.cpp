@@ -41,6 +41,24 @@ namespace {
 	/** Pins the box to an absolute size per axis; None leaves the axis alone. */
 	void fixedSize(ref<ComponentStyle> style_, const Opt<f32> width_, const Opt<f32> height_);
 
+	/** Button surface: fill and border per state; focus keeps the frost border, disabled dims everything. */
+	[[nodiscard]] ComponentStyle buttonSurface(
+		const f32 height_,
+		ref<const engine::color> fill_,
+		const Opt<engine::color> border_,
+		ref<const engine::color> hover_,
+		ref<const engine::color> press_
+	);
+
+	/** Button label: colour per state, box pinned to the button's height so it centres vertically. */
+	[[nodiscard]] ComponentStyle buttonText(
+		ref<const TypedAssetGuid<engine::assets::FontAsset>> font_,
+		const f32 size_,
+		const f32 height_,
+		ref<const engine::color> color_,
+		ref<const engine::color> hover_
+	);
+
 	[[nodiscard]] ComponentStyle text(
 		ref<const TypedAssetGuid<engine::assets::FontAsset>> font_,
 		const f32 size_,
@@ -177,14 +195,86 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 	theme.addComponentStyle(uikit::UikitComponentNames::toastWarningIcon, surface(t.semantic.warning, t.radius.checkbox));
 	theme.addComponentStyle(uikit::UikitComponentNames::toastErrorIcon, surface(t.semantic.danger, t.radius.checkbox));
 
-	theme.addComponentStyle(
-		uikit::UikitComponentNames::button,
-		interactive(surface(n.n5, t.radius.field, n.n6), n.n6, n.n5, t.frost.v800, None, t.frost.v500)
-	);
-	theme.addComponentStyle(
-		uikit::UikitComponentNames::ghostButton,
-		interactive(surface(clear, t.radius.menuItem), n.n5, n.n4, n.n5, None, t.frost.v500)
-	);
+	{
+		using Names = uikit::UikitComponentNames;
+		const auto ember = t.ember;
+		const auto danger = t.semantic.danger;
+
+		// Spacers inside the button row: the kit has no padding or gap of its own, the theme sizes them here.
+		for (const auto& [key, width] : std::array<std::pair<StringView, f32>, 3> {
+			     std::pair { Names::buttonPad, t.size.buttonPad }, std::pair { Names::buttonPadSmall, t.size.buttonPadSmall },
+			     std::pair { Names::buttonIconGap, t.size.buttonIconGap }
+		     }) {
+			auto spacer = surface(clear, 0.F);
+			fixedSize(spacer, width, None);
+			theme.addComponentStyle(key, ::hg::move(spacer));
+		}
+
+		// Secondary
+		theme.addComponentStyle(Names::button, buttonSurface(t.size.control, n.n5, n.n6, n.n6, n.n5));
+		theme.addComponentStyle(Names::buttonSmall, buttonSurface(t.size.controlSmall, n.n5, n.n6, n.n6, n.n5));
+		theme.addComponentStyle(Names::buttonText, buttonText(font_, t.type.base, t.size.control, n.n11, n.n12));
+		theme.addComponentStyle(
+			Names::buttonTextSmall,
+			buttonText(font_, t.type.secondary, t.size.controlSmall, n.n11, n.n12)
+		);
+
+		// Primary
+		const auto primaryFill = withAlpha(ember.v500, t.tint.primaryFill);
+		const auto primaryBorder = withAlpha(ember.v500, t.tint.primaryBorder);
+		const auto primaryHover = withAlpha(ember.v500, t.tint.primaryHover);
+		const auto primaryPress = withAlpha(ember.v600, t.tint.primaryPress);
+		theme.addComponentStyle(
+			Names::primaryButton,
+			buttonSurface(t.size.control, primaryFill, primaryBorder, primaryHover, primaryPress)
+		);
+		theme.addComponentStyle(
+			Names::primaryButtonSmall,
+			buttonSurface(t.size.controlSmall, primaryFill, primaryBorder, primaryHover, primaryPress)
+		);
+		theme.addComponentStyle(
+			Names::primaryButtonText,
+			buttonText(font_, t.type.base, t.size.control, ember.v300, ember.v300)
+		);
+		theme.addComponentStyle(
+			Names::primaryButtonTextSmall,
+			buttonText(font_, t.type.secondary, t.size.controlSmall, ember.v300, ember.v300)
+		);
+
+		// Destructive
+		const auto dangerFill = withAlpha(danger, t.tint.dangerFill);
+		const auto dangerBorder = withAlpha(danger, t.tint.dangerBorder);
+		const auto dangerHover = withAlpha(danger, t.tint.dangerHover);
+		const auto dangerPress = withAlpha(danger, t.tint.dangerPress);
+		theme.addComponentStyle(
+			Names::destructiveButton,
+			buttonSurface(t.size.control, dangerFill, dangerBorder, dangerHover, dangerPress)
+		);
+		theme.addComponentStyle(
+			Names::destructiveButtonSmall,
+			buttonSurface(t.size.controlSmall, dangerFill, dangerBorder, dangerHover, dangerPress)
+		);
+		theme.addComponentStyle(
+			Names::destructiveButtonText,
+			buttonText(font_, t.type.base, t.size.control, t.semantic.dangerText, t.semantic.dangerText)
+		);
+		theme.addComponentStyle(
+			Names::destructiveButtonTextSmall,
+			buttonText(font_, t.type.secondary, t.size.controlSmall, t.semantic.dangerText, t.semantic.dangerText)
+		);
+
+		// Ghost
+		theme.addComponentStyle(Names::ghostButton, buttonSurface(t.size.control, clear, None, n.n6, n.n5));
+		theme.addComponentStyle(Names::ghostButtonSmall, buttonSurface(t.size.controlSmall, clear, None, n.n6, n.n5));
+		theme.addComponentStyle(
+			Names::ghostButtonText,
+			buttonText(font_, t.type.base, t.size.control, n.n10, n.n12)
+		);
+		theme.addComponentStyle(
+			Names::ghostButtonTextSmall,
+			buttonText(font_, t.type.secondary, t.size.controlSmall, n.n10, n.n12)
+		);
+	}
 	{
 		auto menuItem = interactive(surface(clear, t.radius.menuItem), n.n5, n.n4, n.n5, n.n5, None);
 		menuItem.box.with<attr::BoxLayout::minHeight>(ReflowUnit { ReflowUnitType::eAbsolute, t.size.menuRow });
@@ -371,5 +461,45 @@ namespace {
 			style_.box.with<attr::BoxLayout::minHeight>(ReflowUnit { ReflowUnitType::eAbsolute, height_.value() });
 			style_.box.with<attr::BoxLayout::maxHeight>(ReflowUnit { ReflowUnitType::eAbsolute, height_.value() });
 		}
+	}
+
+	ComponentStyle buttonSurface(
+		const f32 height_,
+		ref<const engine::color> fill_,
+		const Opt<engine::color> border_,
+		ref<const engine::color> hover_,
+		ref<const engine::color> press_
+	) {
+		using enum InteractiveStateFlagBits;
+
+		auto style = surface(fill_, editorTokens.radius.field, border_);
+		fixedSize(style, None, height_);
+
+		style.states.emplace_back(layer(StyleStates { eHover }, hover_));
+		style.states.emplace_back(layer(StyleStates { ePress }, press_));
+		style.states.emplace_back(layer(StyleStates { eFocus }, None, editorTokens.frost.v500));
+		style.states.emplace_back(
+			layer(StyleStates { eDisable }, dimmed(fill_), border_.has_value() ? Opt<engine::color> { dimmed(border_.value()) } : None)
+		);
+
+		return style;
+	}
+
+	ComponentStyle buttonText(
+		ref<const TypedAssetGuid<engine::assets::FontAsset>> font_,
+		const f32 size_,
+		const f32 height_,
+		ref<const engine::color> color_,
+		ref<const engine::color> hover_
+	) {
+		using enum InteractiveStateFlagBits;
+
+		auto style = text(font_, size_, TextAlign::eMiddleLeft, color_, 0uL, ReflowWrap::eNoWrap);
+		fixedSize(style, None, height_);
+
+		style.states.emplace_back(textLayer(StyleStates { eHover }, hover_));
+		style.states.emplace_back(textLayer(StyleStates { eDisable }, dimmed(color_)));
+
+		return style;
 	}
 }

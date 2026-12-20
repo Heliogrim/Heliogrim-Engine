@@ -9,7 +9,7 @@ using namespace hg::engine::reflow;
 using namespace hg;
 
 EventReply ActionButton::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
-	if (event_._button != ::hg::engine::input::mouse::left) {
+	if (not isEnabled() || event_._button != ::hg::engine::input::mouse::left) {
 		return EventReply::unhandled();
 	}
 
@@ -18,7 +18,7 @@ EventReply ActionButton::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
 }
 
 EventReply ActionButton::invokeOnMouseButtonUp(ref<const MouseEvent> event_) {
-	if (event_._button != ::hg::engine::input::mouse::left) {
+	if (not isEnabled() || event_._button != ::hg::engine::input::mouse::left) {
 		return EventReply::unhandled();
 	}
 
@@ -31,6 +31,10 @@ EventReply ActionButton::invokeOnMouseButtonUp(ref<const MouseEvent> event_) {
 }
 
 EventReply ActionButton::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
+	if (not isEnabled()) {
+		return EventReply::unhandled();
+	}
+
 	if (event_._key != ::hg::engine::input::key::enter && event_._key != ::hg::engine::input::key::space) {
 		return Button::invokeOnKeyDown(event_);
 	}

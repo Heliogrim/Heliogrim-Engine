@@ -5,7 +5,7 @@
 #include <Engine.Reflow.Uikit/Atom/Layout/HorizontalLayout.hpp>
 #include <Engine.Reflow.Uikit/Atom/Layout/VerticalLayout.hpp>
 #include <Engine.Reflow.Uikit/Desc/Surface.hpp>
-#include <Engine.Reflow.Uikit/Exp/ActionButton.hpp>
+#include <Engine.Reflow.Uikit/Exp/KitButton.hpp>
 
 import Engine.Input;
 import Engine.Reflow;
@@ -124,28 +124,27 @@ sptr<ToastCard> ToastCard::make(ref<NotificationCenter> center_, ref<const Notic
 		texts->addChild(actions);
 
 		for (auto idx = 0uz; idx < notice_.actions.size() && idx < 2uz; ++idx) {
-			auto button = make_sptr<ActionButton>();
+			auto button = makeKitButton(
+				KitButtonOptions { .size = ButtonSize::eSmall, .label = notice_.actions[idx].label, .onClick = notice_.actions[idx].run }
+			);
 			button->setName("toast-action-" + std::to_string(idx));
-			button->addChild(makeStateSurface(UikitComponentNames::button));
-			auto label = make_sptr<Text>();
-			label->setText(string { notice_.actions[idx].label });
-			button->addChild(std::move(label));
-			button->onClick = notice_.actions[idx].run;
 			actions->addChild(std::move(button));
 		}
 	}
 
-	auto dismiss = make_sptr<ActionButton>();
-	dismiss->setName("toast-dismiss-" + std::to_string(notice_.id));
-	dismiss->addChild(makeStateSurface(UikitComponentNames::ghostButton));
-	auto cross = make_sptr<Text>();
-	cross->setText(string { "x" });
-	dismiss->addChild(std::move(cross));
-	dismiss->onClick = [center = &center_, alive = center_.aliveToken(), id = notice_.id]() {
-		if (not alive.expired()) {
-			center->dismiss(id);
+	auto dismiss = makeKitButton(
+		KitButtonOptions {
+			.variant = ButtonVariant::eGhost,
+			.size = ButtonSize::eSmall,
+			.label = "x",
+			.onClick = [center = &center_, alive = center_.aliveToken(), id = notice_.id]() {
+				if (not alive.expired()) {
+					center->dismiss(id);
+				}
+			}
 		}
-	};
+	);
+	dismiss->setName("toast-dismiss-" + std::to_string(notice_.id));
 	row->addChild(std::move(dismiss));
 
 	return card;

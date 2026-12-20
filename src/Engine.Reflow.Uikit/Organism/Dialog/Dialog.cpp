@@ -5,7 +5,7 @@
 #include <Engine.Reflow.Uikit/Atom/Layout/HorizontalLayout.hpp>
 #include <Engine.Reflow.Uikit/Atom/Layout/VerticalLayout.hpp>
 #include <Engine.Reflow.Uikit/Desc/Surface.hpp>
-#include <Engine.Reflow.Uikit/Exp/ActionButton.hpp>
+#include <Engine.Reflow.Uikit/Exp/KitButton.hpp>
 #include <Engine.Reflow.Uikit/Molecule/Layout/Stack.hpp>
 
 import Engine.Input;
@@ -24,6 +24,18 @@ namespace {
 	constexpr float buttonGap = cardPadding * 0.5F;
 	/** Non-modal cards sit this fraction of the client height from the top. */
 	constexpr float cardTopFraction = 0.25F;
+
+	[[nodiscard]] ButtonVariant variantOf(const DialogRole role_) {
+		if (role_ == DialogRole::ePrimary) {
+			return ButtonVariant::ePrimary;
+		}
+
+		if (role_ == DialogRole::eDestructive) {
+			return ButtonVariant::eDestructive;
+		}
+
+		return ButtonVariant::eSecondary;
+	}
 
 	[[nodiscard]] ReflowUnit absolute(const float value_);
 	[[nodiscard]] ReflowUnit relative(const float value_);
@@ -135,20 +147,20 @@ DialogHandle hg::engine::reflow::uikit::showDialog(
 	row->set<attr::FlexLayout::colGap>(buttonGap);
 	column->addChild(row);
 
-	// Every role uses the secondary button look until C4 adds variants.
 	auto buttons = Vector<sptr<Widget>> {};
 	for (auto idx = 0uz; idx < spec_.buttons.size(); ++idx) {
-		auto button = make_sptr<ActionButton>();
-		button->setName("dialog-button-" + std::to_string(idx));
-		button->addChild(makeStateSurface(UikitComponentNames::button));
-		auto text = make_sptr<Text>();
-		text->setText(string { spec_.buttons[idx].label });
-		button->addChild(::hg::move(text));
-		button->onClick = [weak = wptr<DialogRoot> { root }, idx]() {
-			if (const auto self = weak.lock()) {
-				self->dismiss(static_cast<u32>(idx));
+		auto button = makeKitButton(
+			KitButtonOptions {
+				.variant = variantOf(spec_.buttons[idx].role),
+				.label = spec_.buttons[idx].label,
+				.onClick = [weak = wptr<DialogRoot> { root }, idx]() {
+					if (const auto self = weak.lock()) {
+						self->dismiss(static_cast<u32>(idx));
+					}
+				}
 			}
-		};
+		);
+		button->setName("dialog-button-" + std::to_string(idx));
 		row->addChild(button);
 		buttons.push_back(::hg::move(button));
 	}
