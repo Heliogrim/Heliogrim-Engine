@@ -29,7 +29,7 @@ namespace hg::engine::physics {
 
 		PhysicsWorld(mref<PhysicsWorld>) = delete;
 
-		PhysicsWorld(cref<PhysicsWorld>) = delete;
+		PhysicsWorld(ref<const PhysicsWorld>) = delete;
 
 		~PhysicsWorld();
 
@@ -40,30 +40,43 @@ namespace hg::engine::physics {
 		/** Panics when `limits.maxBodies` bodies are alive. */
 		[[nodiscard]] BodyHandle createBody(ref<const BodyDesc> desc_);
 
-		void destroyBody(BodyHandle body_);
+		void destroyBody(const BodyHandle body_);
 
 		/** No-op when position and rotation are unchanged. */
 		void setTransform(
-			BodyHandle body_,
+			const BodyHandle body_,
 			ref<const math::WorldPosition> position_,
 			ref<const math::fquaternion> rotation_,
-			bool activate_
+			const bool activate_
 		);
 
+		/**
+		 * Queues a tier switch for the start of the next `step`; the last request per body wins and the handle stays valid.
+		 * Same calling contract as `createBody` / `destroyBody` (between steps). The body needs `allowTierSwitch` (`assertrt`)
+		 * and its `motion` stays the ceiling (a kinematic body never turns dynamic). Bodies leaving `eFrozen` in one boundary
+		 * are re-added as one batch. Switch bodies that are awake: a body that leaves while its pair sleeps may produce no `eRemoved`.
+		 */
+		void requestTier(const BodyHandle body_, const BodyTier tier_);
+
 		/** Panics when the backend is stopped or a body pair / contact limit overflows; `collisionSteps_` must be positive. */
-		void step(float deltaSeconds_, u32 collisionSteps_);
+		void step(const float deltaSeconds_, const u32 collisionSteps_);
 
 	public:
 		[[nodiscard]] ref<const math::WorldPosition> origin() const noexcept;
 
-		[[nodiscard]] std::pair<math::WorldPosition, math::fquaternion> transform(BodyHandle body_) const;
+		[[nodiscard]] std::pair<math::WorldPosition, math::fquaternion> transform(const BodyHandle body_) const;
 
-		[[nodiscard]] bool alive(BodyHandle body_) const noexcept;
+		/** The applied tier: a queued request shows after the next `step`. */
+		[[nodiscard]] BodyTier tier(const BodyHandle body_) const;
+
+		[[nodiscard]] bool alive(const BodyHandle body_) const noexcept;
 
 		/**
 		 * Seals the contact records of the last `step` into `out_`: merged over all writer slots, sorted by
 		 * `(kind, a, b, point, normal)` and with `a < b`; `epoch` counts the drains of this world. Dropped records are
-		 * summed into `overflowCount` and logged once; the batch holds at most `maxContactEventsPerStep` records. A body that fell asleep keeps its contacts, so its `eRemoved` is dropped.
+		 * summed into `overflowCount` and logged once; the batch holds at most `maxContactEventsPerStep` records.
+		 * A body that fell asleep keeps its contacts, so its `eRemoved` is dropped;
+		 * a frozen body is not asleep, its `eRemoved` is delivered.
 		 * Belongs to the creation context, after `step` returned: that is also the context `alive` needs for the
 		 * `aDestroyed` / `bDestroyed` tombstones.
 		 */
@@ -87,7 +100,7 @@ namespace hg::engine::physics {
 		 * Must not run during `step`; `eFrozen` bodies are invisible.
 		 */
 		[[nodiscard]] Opt<ShapeCastHit> shapeCast(
-			ShapeHandle shape_,
+			const ShapeHandle shape_,
 			ref<const math::WorldPosition> from_,
 			ref<const math::fquaternion> rotation_,
 			ref<const math::fvec3> delta_
@@ -99,7 +112,7 @@ namespace hg::engine::physics {
 		 * A stale `ShapeHandle` is a code error. Must not run during `step`; `eFrozen` bodies are invisible.
 		 */
 		void overlap(
-			ShapeHandle shape_,
+			const ShapeHandle shape_,
 			ref<const math::WorldPosition> position_,
 			ref<const math::fquaternion> rotation_,
 			ref<Vector<BodyHandle>> out_

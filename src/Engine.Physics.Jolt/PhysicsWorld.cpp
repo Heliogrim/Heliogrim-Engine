@@ -41,29 +41,42 @@ using namespace hg;
 namespace {
 	[[nodiscard]] u32 workerCount() noexcept;
 
+	/** Panics on a limit that would size Jolt wrongly; returns the limits unchanged. */
+	[[nodiscard]] PhysicsWorldLimits validated(const PhysicsWorldLimits limits_);
+
 	[[nodiscard]] JPH::RVec3 toJolt(ref<const math::WorldPosition> position_, ref<const math::WorldPosition> origin_);
 
 	[[nodiscard]] math::WorldPosition fromJolt(JPH::RVec3Arg position_, ref<const math::WorldPosition> origin_);
 
-	[[nodiscard]] JPH::EMotionType motionOf(ref<const BodyDesc> desc_);
+	void applyTierRequests(ref<PhysicsWorld::State> state_);
+
+	[[nodiscard]] JPH::EMotionType motionOf(const MotionType motion_, const BodyTier tier_);
 
 	[[nodiscard]] math::fvec3 toFvec3(JPH::Vec3Arg vector_);
 
 	[[nodiscard]] JPH::Quat toJolt(ref<const math::fquaternion> rotation_);
 
 	[[nodiscard]] JPH::Vec3 toJolt(ref<const math::fvec3> vector_);
+
+	/** What `requestTier` needs per body index: the motion ceiling, the applied tier and the switch opt-in. */
+	struct BodyTierState {
+		MotionType motion = MotionType::eStatic;
+		BodyTier tier = BodyTier::eProxy;
+		bool allowSwitch = false;
+	};
 }
 
 struct PhysicsWorld::State {
 	State(ref<PhysicsBackend> backend_, ref<const PhysicsWorldDesc> desc_) :
 		backend(backend_),
 		origin(desc_.origin),
-		limits(desc_.limits),
+		limits(validated(desc_.limits)),
 		temp(desc_.limits.tempBlockBytes()),
 		optIn(desc_.limits.maxBodies, 0u),
+		tiers(desc_.limits.maxBodies),
 		contacts(workerCount(), desc_.limits.maxContactEventsPerStep),
 		// A body flips at most once per step per direction; twice maxBodies per slot cannot overflow.
-		activations(workerCount(), 2u * desc_.limits.maxBodies),
+		activations(workerCount(), static_cast<u32>(2uLL * desc_.limits.maxBodies)),
 		contactListener(optIn, contacts),
 		activationListener(activations) {
 		system.Init(
@@ -84,12 +97,18 @@ public:
 	math::WorldPosition origin;
 	PhysicsWorldLimits limits;
 	u32 liveBodies = 0u;
+	/** Bodies that exist but are outside the broad phase. */
+	u32 frozenBodies = 0u;
 	JphPhysicsSystemHooks hooks = JphPhysicsSystemHooks {};
 	PhysicsTempAllocator temp;
 	JPH::PhysicsSystem system = JPH::PhysicsSystem {};
 	u64 stepCounter = 0uLL;
 	/** Contact-event opt-in per body index; written by `createBody`, never cleared, read during `Update` only. */
 	Vector<u8> optIn;
+	/** Tier state per body index; written by `createBody` and the step boundary, read by `tier` and `requestTier`. */
+	Vector<BodyTierState> tiers;
+	/** Pending `requestTier` calls by handle bits, the last request of a body wins; applied at the start of `step`. */
+	DenseMap<u32, BodyTier> requests;
 	ContactBuffers<ContactRecord> contacts;
 	ContactBuffers<ActivationRecord> activations;
 	ContactListenerImpl contactListener;
@@ -112,12 +131,16 @@ BodyHandle PhysicsWorld::createBody(ref<const BodyDesc> desc_) {
 		::hg::panic("PhysicsWorld::createBody() exceeds PhysicsWorldLimits::maxBodies.");
 	}
 
+	if (desc_.layer != ObjectLayer::eStatic && desc_.layer != ObjectLayer::eMoving) {
+		::hg::panic("PhysicsWorld::createBody() got a BodyDesc::layer outside ObjectLayer.");
+	}
+
 	::hg::assertrt(desc_.tier != BodyTier::eFrozen || desc_.allowTierSwitch);
 
 	const auto shape = _state->backend.shapes()._state->shapeOf(desc_.shape);
 	::hg::assertrt(shape != nullptr);
 
-	const auto motion = motionOf(desc_);
+	const auto motion = motionOf(desc_.motion, desc_.tier);
 	auto settings = JPH::BodyCreationSettings {
 		shape,
 		toJolt(desc_.position, _state->origin),
@@ -138,6 +161,7 @@ BodyHandle PhysicsWorld::createBody(ref<const BodyDesc> desc_) {
 	}
 	const auto id = body->GetID();
 	_state->optIn[id.GetIndex()] = desc_.contactEvents ? 1u : 0u;
+	_state->tiers[id.GetIndex()] = BodyTierState { desc_.motion, desc_.tier, desc_.allowTierSwitch };
 
 	// A frozen body exists but stays out of the broad phase until a tier switch adds it.
 	if (desc_.tier != BodyTier::eFrozen) {
@@ -145,13 +169,15 @@ BodyHandle PhysicsWorld::createBody(ref<const BodyDesc> desc_) {
 			id,
 			motion == JPH::EMotionType::Static ? JPH::EActivation::DontActivate : JPH::EActivation::Activate
 		);
+	} else {
+		++_state->frozenBodies;
 	}
 
 	++_state->liveBodies;
 	return BodyHandle { id.GetIndexAndSequenceNumber() };
 }
 
-void PhysicsWorld::destroyBody(BodyHandle body_) {
+void PhysicsWorld::destroyBody(const BodyHandle body_) {
 
 	::hg::assertrt(alive(body_));
 
@@ -160,17 +186,20 @@ void PhysicsWorld::destroyBody(BodyHandle body_) {
 
 	if (bodies.IsAdded(id)) {
 		bodies.RemoveBody(id);
+	} else {
+		--_state->frozenBodies;
 	}
 	bodies.DestroyBody(id);
+	_state->requests.erase(body_.bits);
 
 	--_state->liveBodies;
 }
 
 void PhysicsWorld::setTransform(
-	BodyHandle body_,
+	const BodyHandle body_,
 	ref<const math::WorldPosition> position_,
 	ref<const math::fquaternion> rotation_,
-	bool activate_
+	const bool activate_
 ) {
 
 	::hg::assertrt(alive(body_));
@@ -183,12 +212,21 @@ void PhysicsWorld::setTransform(
 	);
 }
 
-void PhysicsWorld::step(float deltaSeconds_, u32 collisionSteps_) {
+void PhysicsWorld::requestTier(const BodyHandle body_, const BodyTier tier_) {
+
+	::hg::assertrt(alive(body_));
+	::hg::assertrt(_state->tiers[JPH::BodyID { body_.bits }.GetIndex()].allowSwitch);
+
+	_state->requests.insert_or_assign(body_.bits, tier_);
+}
+
+void PhysicsWorld::step(const float deltaSeconds_, const u32 collisionSteps_) {
 
 	::hg::assertrt(collisionSteps_ > 0u);
 
-	// Panics when the backend is stopped.
 	auto& jobs = _state->backend.jobSystem();
+
+	applyTierRequests(*_state);
 
 	_state->temp.beginStep();
 	const auto error = _state->system.Update(deltaSeconds_, static_cast<int>(collisionSteps_), &_state->temp, &jobs);
@@ -199,12 +237,68 @@ void PhysicsWorld::step(float deltaSeconds_, u32 collisionSteps_) {
 	}
 
 	const auto& limits = _state->limits;
-	if ((error & JPH::EPhysicsUpdateError::BodyPairCacheFull) != JPH::EPhysicsUpdateError::None) {
-		::hg::panic(std::format("PhysicsWorld::step() exceeded PhysicsWorldLimits::maxBodyPairs ({}).", limits.maxBodyPairs));
+	const auto has = [&](const JPH::EPhysicsUpdateError flag_) { return (error & flag_) != JPH::EPhysicsUpdateError::None; };
+	if (has(JPH::EPhysicsUpdateError::ManifoldCacheFull)) {
+		::hg::panic(
+			std::format(
+				"PhysicsWorld::step() manifold cache is full; raise PhysicsWorldLimits::maxContactConstraints ({}).",
+				limits.maxContactConstraints
+			)
+		);
 	}
-	::hg::panic(
-		std::format("PhysicsWorld::step() exceeded PhysicsWorldLimits::maxContactConstraints ({}).", limits.maxContactConstraints)
-	);
+	if (has(JPH::EPhysicsUpdateError::BodyPairCacheFull)) {
+		::hg::panic(
+			std::format(
+				"PhysicsWorld::step() body pair cache is full; raise PhysicsWorldLimits::maxBodyPairs ({}).",
+				limits.maxBodyPairs
+			)
+		);
+	}
+	if (has(JPH::EPhysicsUpdateError::ContactConstraintsFull)) {
+		::hg::panic(
+			std::format(
+				"PhysicsWorld::step() contact constraints are full; raise PhysicsWorldLimits::maxContactConstraints ({}).",
+				limits.maxContactConstraints
+			)
+		);
+	}
+	::hg::panic("PhysicsWorld::step() failed with an unknown update error.");
+}
+
+ref<const math::WorldPosition> PhysicsWorld::origin() const noexcept {
+	return _state->origin;
+}
+
+std::pair<math::WorldPosition, math::fquaternion> PhysicsWorld::transform(const BodyHandle body_) const {
+
+	::hg::assertrt(alive(body_));
+
+	const auto& bodies = _state->system.GetBodyInterface();
+	const auto id = JPH::BodyID { body_.bits };
+
+	const auto rotation = bodies.GetRotation(id);
+	return {
+		fromJolt(bodies.GetPosition(id), _state->origin),
+		math::fquaternion { rotation.GetX(), rotation.GetY(), rotation.GetZ(), rotation.GetW() }
+	};
+}
+
+BodyTier PhysicsWorld::tier(const BodyHandle body_) const {
+
+	::hg::assertrt(alive(body_));
+
+	return _state->tiers[JPH::BodyID { body_.bits }.GetIndex()].tier;
+}
+
+bool PhysicsWorld::alive(const BodyHandle body_) const noexcept {
+
+	// Bit 31 is never set in a Jolt id, and its BodyID constructor asserts on it.
+	if (not body_.valid() || (body_.bits & 0x80000000u) != 0u) {
+		return false;
+	}
+
+	// Jolt compares index and sequence number, so a recycled index does not revive an old handle.
+	return _state->system.GetBodyLockInterfaceNoLock().TryGetBody(JPH::BodyID { body_.bits }) != nullptr;
 }
 
 void PhysicsWorld::drainEvents(ref<PhysicsEvents> out_) {
@@ -214,7 +308,9 @@ void PhysicsWorld::drainEvents(ref<PhysicsEvents> out_) {
 	out_.records.clear();
 	auto activations = Vector<ActivationRecord> {};
 	out_.overflowCount = state.contacts.drain(out_.records);
-	::hg::assertrt(state.activations.drain(activations) == 0uLL);
+	if (state.activations.drain(activations) != 0uLL) {
+		::hg::panic("PhysicsWorld::drainEvents() overflowed the activation buffer; the per-slot cap is 2 * PhysicsWorldLimits::maxBodies.");
+	}
 
 	// Points were stored origin-relative; they get their world position here, through the helper of `transform`.
 	// An `eRemoved` record has no point and keeps `WorldPosition {}`.
@@ -222,6 +318,7 @@ void PhysicsWorld::drainEvents(ref<PhysicsEvents> out_) {
 		if (record.kind == ContactKind::eRemoved) {
 			continue;
 		}
+
 		const auto& relative = record.point.asDouble();
 		record.point = fromJolt(
 			JPH::RVec3 { static_cast<JPH::Real>(relative.x), static_cast<JPH::Real>(relative.y), static_cast<JPH::Real>(relative.z) },
@@ -233,7 +330,9 @@ void PhysicsWorld::drainEvents(ref<PhysicsEvents> out_) {
 	const auto& bodies = state.system.GetBodyInterface();
 	const auto resting = [&](const BodyHandle body_) {
 		const auto id = JPH::BodyID { body_.bits };
-		return alive(body_) && (bodies.GetMotionType(id) == JPH::EMotionType::Static || not bodies.IsActive(id));
+		// A body outside the broad phase (frozen) is not at rest: its pairs ended, so the removal is real.
+		return alive(body_) && bodies.IsAdded(id) &&
+			(bodies.GetMotionType(id) == JPH::EMotionType::Static || not bodies.IsActive(id));
 	};
 	std::erase_if(
 		out_.records,
@@ -283,37 +382,10 @@ void PhysicsWorld::drainEvents(ref<PhysicsEvents> out_) {
 	}
 }
 
-ref<const math::WorldPosition> PhysicsWorld::origin() const noexcept {
-	return _state->origin;
-}
-
-std::pair<math::WorldPosition, math::fquaternion> PhysicsWorld::transform(BodyHandle body_) const {
-
-	::hg::assertrt(alive(body_));
-
-	const auto& bodies = _state->system.GetBodyInterface();
-	const auto id = JPH::BodyID { body_.bits };
-
-	const auto rotation = bodies.GetRotation(id);
-	return {
-		fromJolt(bodies.GetPosition(id), _state->origin),
-		math::fquaternion { rotation.GetX(), rotation.GetY(), rotation.GetZ(), rotation.GetW() }
-	};
-}
-
-bool PhysicsWorld::alive(BodyHandle body_) const noexcept {
-
-	// Bit 31 is never set in a Jolt id, and its BodyID constructor asserts on it.
-	if (not body_.valid() || (body_.bits & 0x80000000u) != 0u) {
-		return false;
-	}
-
-	// Jolt compares index and sequence number, so a recycled index does not revive an old handle.
-	return _state->system.GetBodyLockInterfaceNoLock().TryGetBody(JPH::BodyID { body_.bits }) != nullptr;
-}
-
 Opt<RayHit> PhysicsWorld::rayCast(ref<const math::WorldPosition> from_, ref<const math::fvec3> delta_) const {
-	::hg::assertrt(delta_.x != 0.F || delta_.y != 0.F || delta_.z != 0.F);
+	if (delta_.x == 0.F && delta_.y == 0.F && delta_.z == 0.F) {
+		::hg::panic("PhysicsWorld: a cast needs a non-zero delta.");
+	}
 
 	const auto start = toJolt(from_, _state->origin);
 	const auto ray = JPH::RRayCast { start, toJolt(delta_) };
@@ -340,13 +412,15 @@ Opt<RayHit> PhysicsWorld::rayCast(ref<const math::WorldPosition> from_, ref<cons
 }
 
 Opt<ShapeCastHit> PhysicsWorld::shapeCast(
-	ShapeHandle shape_,
+	const ShapeHandle shape_,
 	ref<const math::WorldPosition> from_,
 	ref<const math::fquaternion> rotation_,
 	ref<const math::fvec3> delta_
 ) const {
 
-	::hg::assertrt(delta_.x != 0.F || delta_.y != 0.F || delta_.z != 0.F);
+	if (delta_.x == 0.F && delta_.y == 0.F && delta_.z == 0.F) {
+		::hg::panic("PhysicsWorld: a cast needs a non-zero delta.");
+	}
 
 	ref<const ShapeFactory> shapes = _state->backend.shapes();
 	const auto shape = shapes._state->shapeOf(shape_);
@@ -377,7 +451,7 @@ Opt<ShapeCastHit> PhysicsWorld::shapeCast(
 }
 
 void PhysicsWorld::overlap(
-	ShapeHandle shape_,
+	const ShapeHandle shape_,
 	ref<const math::WorldPosition> position_,
 	ref<const math::fquaternion> rotation_,
 	ref<Vector<BodyHandle>> out_
@@ -413,6 +487,22 @@ namespace {
 		return scheduler.has_value() ? static_cast<u32>(scheduler.value().getWorkerCount()) : 0u;
 	}
 
+	PhysicsWorldLimits validated(const PhysicsWorldLimits limits_) {
+		if (limits_.maxBodies < 1u || limits_.maxBodies > JPH::PhysicsSystem::cMaxBodiesLimit) {
+			::hg::panic("PhysicsWorldLimits::maxBodies must be in [1, Jolt's maximum body count].");
+		}
+		if (limits_.maxBodyPairs == 0u) {
+			::hg::panic("PhysicsWorldLimits::maxBodyPairs must not be zero.");
+		}
+		if (limits_.maxContactConstraints == 0u) {
+			::hg::panic("PhysicsWorldLimits::maxContactConstraints must not be zero.");
+		}
+		if (limits_.maxContactEventsPerStep == 0u) {
+			::hg::panic("PhysicsWorldLimits::maxContactEventsPerStep must not be zero.");
+		}
+		return limits_;
+	}
+
 	JPH::RVec3 toJolt(ref<const math::WorldPosition> position_, ref<const math::WorldPosition> origin_) {
 		#if defined(JPH_DOUBLE_PRECISION)
 		const auto offset = position_.asDouble() - origin_.asDouble();
@@ -427,11 +517,65 @@ namespace {
 		return origin_ + math::dvec3 { position_.GetX(), position_.GetY(), position_.GetZ() };
 	}
 
-	JPH::EMotionType motionOf(ref<const BodyDesc> desc_) {
-		switch (desc_.motion) {
+	void applyTierRequests(ref<PhysicsWorld::State> state_) {
+
+		auto& bodies = state_.system.GetBodyInterface();
+		auto thaw = Vector<JPH::BodyID> {};
+
+		for (const auto& [bits, target] : state_.requests) {
+			const auto id = JPH::BodyID { bits };
+
+			// Destroyed after the request; `destroyBody` also erases, this guards a recycled slot.
+			if (state_.system.GetBodyLockInterfaceNoLock().TryGetBody(id) == nullptr) {
+				continue;
+			}
+
+			auto& tierState = state_.tiers[id.GetIndex()];
+			const auto from = tierState.tier;
+			if (from == target) {
+				continue;
+			}
+
+			tierState.tier = target;
+
+			if (target == BodyTier::eFrozen) {
+				// shortcut: a body frozen while its pair is asleep may get no eRemoved, upgrade when a caller freezes sleeping bodies
+				bodies.RemoveBody(id);
+				++state_.frozenBodies;
+				continue;
+			}
+
+			// Same ceiling as `createBody`; a frozen body is not added yet, so the motion is set before the add.
+			// A body outside the broad phase cannot be activated; `AddBodiesFinalize` does it for the thawing ones.
+			const auto motion = motionOf(tierState.motion, target);
+			const auto activation = motion == JPH::EMotionType::Static || from == BodyTier::eFrozen ? JPH::EActivation::DontActivate :
+				JPH::EActivation::Activate;
+			bodies.SetMotionType(id, motion, activation);
+
+			if (from == BodyTier::eFrozen) {
+				--state_.frozenBodies;
+				thaw.push_back(id);
+			}
+		}
+		state_.requests.clear();
+
+		if (thaw.empty()) {
+			return;
+		}
+
+		// Single `AddBody` calls cost 64 ms more on the next step at 10k bodies; one batch for the whole boundary.
+		// Invariant only: `createBody` already panics at `maxBodies`.
+		::hg::assertrt(state_.liveBodies - state_.frozenBodies <= state_.limits.maxBodies);
+		const auto count = static_cast<int>(thaw.size());
+		const auto addState = bodies.AddBodiesPrepare(thaw.data(), count);
+		bodies.AddBodiesFinalize(thaw.data(), count, addState, JPH::EActivation::Activate);
+	}
+
+	JPH::EMotionType motionOf(const MotionType motion_, const BodyTier tier_) {
+		switch (motion_) {
 			case MotionType::eStatic: return JPH::EMotionType::Static;
 			case MotionType::eKinematic: return JPH::EMotionType::Kinematic;
-			case MotionType::eDynamic: return desc_.tier == BodyTier::eFull ? JPH::EMotionType::Dynamic : JPH::EMotionType::Kinematic;
+			case MotionType::eDynamic: return tier_ == BodyTier::eFull ? JPH::EMotionType::Dynamic : JPH::EMotionType::Kinematic;
 		}
 		::hg::panic("motionOf() got an unknown MotionType.");
 	}
