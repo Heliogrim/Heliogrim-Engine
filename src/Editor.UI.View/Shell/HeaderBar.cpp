@@ -23,7 +23,6 @@ namespace {
 	constexpr auto menuLabelPadding = Padding { 8.F, 3.F, 8.F, 3.F };
 	constexpr auto ctrlkPadding = Padding { 8.F, 0.F, 8.F, 0.F };
 	constexpr float ctrlkGap = 6.F;
-	constexpr auto kbdPadding = Padding { 5.F, 1.F, 5.F, 1.F };
 
 	[[nodiscard]] sptr<Text> makeMenuText(string label_);
 
@@ -196,16 +195,7 @@ namespace {
 		row->addChild(::hg::move(hint));
 		row->addChild(makeGrowSpacer());
 
-		auto chipText = make_sptr<Text>(ReflowClassList { EditorUiComponentNames::kbdText }, nullptr);
-		chipText->setText("Ctrl K");
-		chipText->set<attr::BoxLayout::padding>(kbdPadding);
-
-		auto chipSurface = make_sptr<Surface>();
-		chipSurface->component = EditorUiComponentNames::kbd;
-
-		auto chip = make_sptr<uikit::Stack>();
-		chip->addChild(::hg::move(chipSurface));
-		chip->addChild(::hg::move(chipText));
+		auto chip = uikit::makeKbd("Ctrl K");
 		row->addChild(::hg::move(chip));
 
 		auto background = make_sptr<Surface>();

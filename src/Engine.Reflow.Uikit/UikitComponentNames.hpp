@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Atom/Label/Tone.hpp"
+
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 #endif
@@ -21,6 +23,11 @@ namespace hg::engine::reflow::uikit {
 		StringView surface;
 		StringView text;
 		StringView pad;
+	};
+
+	struct LabelKeys {
+		StringView surface;
+		StringView text;
 	};
 
 	/**
@@ -46,6 +53,38 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto ghostButtonText = "ghost-button-text"sv;
 		constexpr static auto ghostButtonSmall = "ghost-button-small"sv;
 		constexpr static auto ghostButtonTextSmall = "ghost-button-text-small"sv;
+
+		constexpr static auto kbd = "kbd"sv;
+		constexpr static auto kbdText = "kbd-text"sv;
+		constexpr static auto chip = "chip"sv;
+		constexpr static auto chipText = "chip-text"sv;
+		constexpr static auto badge = "badge"sv;
+		constexpr static auto badgeText = "badge-text"sv;
+		constexpr static auto badgeBad = "badge-bad"sv;
+		constexpr static auto badgeBadText = "badge-bad-text"sv;
+		constexpr static auto badgeWarn = "badge-warn"sv;
+		constexpr static auto badgeWarnText = "badge-warn-text"sv;
+		constexpr static auto badgeOk = "badge-ok"sv;
+		constexpr static auto badgeOkText = "badge-ok-text"sv;
+		constexpr static auto badgeInfo = "badge-info"sv;
+		constexpr static auto badgeInfoText = "badge-info-text"sv;
+		constexpr static auto dot = "dot"sv;
+		constexpr static auto dotOk = "dot-ok"sv;
+		constexpr static auto dotWarn = "dot-warn"sv;
+		constexpr static auto dotBad = "dot-bad"sv;
+		constexpr static auto dotInfo = "dot-info"sv;
+		constexpr static auto noticeWarn = "notice-warn"sv;
+		constexpr static auto noticeWarnText = "notice-warn-text"sv;
+		constexpr static auto noticeBad = "notice-bad"sv;
+		constexpr static auto noticeBadText = "notice-bad-text"sv;
+		constexpr static auto noticeInfo = "notice-info"sv;
+		constexpr static auto noticeInfoText = "notice-info-text"sv;
+		constexpr static auto noticeGrey = "notice-grey"sv;
+		constexpr static auto noticeGreyText = "notice-grey-text"sv;
+		constexpr static auto noticeIconGap = "notice-icon-gap"sv;
+		constexpr static auto noticePadX = "notice-pad-x"sv;
+		constexpr static auto noticePadY = "notice-pad-y"sv;
+		constexpr static auto tooltip = "tooltip"sv;
 
 		constexpr static auto tab = "tab"sv;
 		constexpr static auto tabStack = "tab-stack"sv;
@@ -101,6 +140,70 @@ namespace hg::engine::reflow::uikit {
 
 		} else {
 			std::unreachable();
+		}
+	}
+
+	[[nodiscard]] constexpr LabelKeys badgeKeys(const Tone tone_) noexcept {
+		using N = UikitComponentNames;
+
+		if (tone_ == Tone::eNeutral || tone_ == Tone::eGrey) {
+			return LabelKeys { N::badge, N::badgeText };
+
+		} else if (tone_ == Tone::eBad) {
+			return LabelKeys { N::badgeBad, N::badgeBadText };
+
+		} else if (tone_ == Tone::eWarn) {
+			return LabelKeys { N::badgeWarn, N::badgeWarnText };
+
+		} else if (tone_ == Tone::eOk) {
+			return LabelKeys { N::badgeOk, N::badgeOkText };
+
+		} else if (tone_ == Tone::eInfo) {
+			return LabelKeys { N::badgeInfo, N::badgeInfoText };
+
+		} else {
+			std::unreachable();
+		}
+	}
+
+	[[nodiscard]] constexpr StringView dotKey(const Tone tone_) noexcept {
+		using N = UikitComponentNames;
+
+		if (tone_ == Tone::eNeutral || tone_ == Tone::eGrey) {
+			return N::dot;
+
+		} else if (tone_ == Tone::eOk) {
+			return N::dotOk;
+
+		} else if (tone_ == Tone::eWarn) {
+			return N::dotWarn;
+
+		} else if (tone_ == Tone::eBad) {
+			return N::dotBad;
+
+		} else if (tone_ == Tone::eInfo) {
+			return N::dotInfo;
+
+		} else {
+			std::unreachable();
+		}
+	}
+
+	[[nodiscard]] constexpr LabelKeys noticeKeys(const Tone tone_) noexcept {
+		using N = UikitComponentNames;
+
+		if (tone_ == Tone::eWarn) {
+			return LabelKeys { N::noticeWarn, N::noticeWarnText };
+
+		} else if (tone_ == Tone::eBad) {
+			return LabelKeys { N::noticeBad, N::noticeBadText };
+
+		} else if (tone_ == Tone::eInfo) {
+			return LabelKeys { N::noticeInfo, N::noticeInfoText };
+
+		} else {
+			// notices have no ok style; ok reads as neutral
+			return LabelKeys { N::noticeGrey, N::noticeGreyText };
 		}
 	}
 }

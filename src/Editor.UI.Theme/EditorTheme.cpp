@@ -67,6 +67,16 @@ namespace {
 		const u32 ellipsis_ = 0uL,
 		const ReflowWrap wrap_ = ReflowWrap::eNone
 	);
+
+	/** Label text: the padding sits on the text's own box, so the label surface behind it sizes itself. */
+	[[nodiscard]] ComponentStyle paddedText(
+		ref<const TypedAssetGuid<engine::assets::FontAsset>> font_,
+		const f32 size_,
+		const TextAlign align_,
+		ref<const engine::color> color_,
+		const Padding padding_,
+		const ReflowWrap wrap_ = ReflowWrap::eNone
+	);
 }
 
 Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontAsset>> font_) {
@@ -161,8 +171,89 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		theme.addComponentStyle(EditorUiComponentNames::ctrlkField, ::hg::move(field));
 
 		theme.addComponentStyle(EditorUiComponentNames::ctrlkText, text(font_, t.type.secondary, TextAlign::eMiddleLeft, n.n8));
-		theme.addComponentStyle(EditorUiComponentNames::kbd, surface(n.n6, t.radius.kbd));
-		theme.addComponentStyle(EditorUiComponentNames::kbdText, text(font_, t.type.caps, TextAlign::eMiddleCenter, n.n11));
+	}
+
+	{
+		using Names = uikit::UikitComponentNames;
+		using enum InteractiveStateFlagBits;
+		const auto& b = t.badge;
+		const auto& sz = t.size;
+
+		theme.addComponentStyle(Names::kbd, surface(n.n6, t.radius.kbd));
+		theme.addComponentStyle(
+			Names::kbdText,
+			paddedText(font_, t.type.caps, TextAlign::eMiddleCenter, n.n11, Padding { sz.kbdPadX, sz.kbdPadY, sz.kbdPadX, sz.kbdPadY })
+		);
+
+		auto chip = surface(n.n4, t.radius.chip, n.n5);
+		fixedSize(chip, None, sz.chipHeight);
+		chip.states.emplace_back(layer(StyleStates { eSelected }, n.n6, n.n7));
+		theme.addComponentStyle(Names::chip, ::hg::move(chip));
+
+		auto chipText = paddedText(font_, t.type.chip, TextAlign::eMiddleCenter, n.n10, Padding { sz.chipPadX, 0.F, sz.chipPadX, 0.F });
+		fixedSize(chipText, None, sz.chipHeight);
+		chipText.states.emplace_back(textLayer(StyleStates { eSelected }, n.n12));
+		theme.addComponentStyle(Names::chipText, ::hg::move(chipText));
+
+		const auto badgePad = Padding { sz.badgePadX, sz.badgePadY, sz.badgePadX, sz.badgePadY };
+		for (const auto& [keys, fill, color] : std::array<std::tuple<uikit::LabelKeys, engine::color, engine::color>, 5> {
+			     std::tuple { uikit::badgeKeys(uikit::Tone::eNeutral), n.n5, n.n10 },
+			     std::tuple { uikit::badgeKeys(uikit::Tone::eBad), b.badFill, b.badText },
+			     std::tuple { uikit::badgeKeys(uikit::Tone::eWarn), b.warnFill, b.warnText },
+			     std::tuple { uikit::badgeKeys(uikit::Tone::eOk), b.okFill, b.okText },
+			     std::tuple { uikit::badgeKeys(uikit::Tone::eInfo), b.infoFill, t.frost.v300 }
+		     }) {
+			theme.addComponentStyle(keys.surface, surface(fill, t.radius.badge));
+			theme.addComponentStyle(keys.text, paddedText(font_, t.type.badge, TextAlign::eMiddleCenter, color, badgePad));
+		}
+
+		for (const auto& [key, color] : std::array<std::pair<StringView, engine::color>, 5> {
+			     std::pair { uikit::dotKey(uikit::Tone::eNeutral), n.n8 },
+			     std::pair { uikit::dotKey(uikit::Tone::eOk), t.semantic.success },
+			     std::pair { uikit::dotKey(uikit::Tone::eWarn), t.semantic.warning },
+			     std::pair { uikit::dotKey(uikit::Tone::eBad), t.semantic.danger },
+			     std::pair { uikit::dotKey(uikit::Tone::eInfo), t.frost.v500 }
+		     }) {
+			auto dot = surface(color, sz.dot / 2.F);
+			fixedSize(dot, sz.dot, sz.dot);
+			dot.box.with<attr::BoxLayout::widthShrink>(0.F);
+			dot.box.with<attr::BoxLayout::heightShrink>(0.F);
+			theme.addComponentStyle(key, ::hg::move(dot));
+		}
+
+		auto iconGap = surface(clear, 0.F);
+		fixedSize(iconGap, sz.noticeIconGap, None);
+		theme.addComponentStyle(Names::noticeIconGap, ::hg::move(iconGap));
+
+		auto padX = surface(clear, 0.F);
+		fixedSize(padX, sz.noticePadX, None);
+		theme.addComponentStyle(Names::noticePadX, ::hg::move(padX));
+
+		auto padY = surface(clear, 0.F);
+		fixedSize(padY, None, sz.noticePadY);
+		theme.addComponentStyle(Names::noticePadY, ::hg::move(padY));
+
+		using NoticeRow = std::tuple<uikit::LabelKeys, engine::color, engine::color, engine::color>;
+		for (const auto& [keys, fill, border, color] : std::array<NoticeRow, 4> {
+			     std::tuple {
+				     uikit::noticeKeys(uikit::Tone::eWarn), withAlpha(t.semantic.warning, t.tint.noticeWarnFill),
+				     withAlpha(t.semantic.warning, t.tint.noticeWarnBorder), b.warnText
+			     },
+			     std::tuple {
+				     uikit::noticeKeys(uikit::Tone::eBad), withAlpha(t.semantic.danger, t.tint.noticeBadFill),
+				     withAlpha(t.semantic.danger, t.tint.noticeBadBorder), b.badText
+			     },
+			     std::tuple {
+				     uikit::noticeKeys(uikit::Tone::eInfo), withAlpha(t.frost.v500, t.tint.noticeInfoFill),
+				     withAlpha(t.frost.v500, t.tint.noticeInfoBorder), t.frost.v300
+			     },
+			     std::tuple { uikit::noticeKeys(uikit::Tone::eGrey), n.n4, n.n6, n.n10 }
+		     }) {
+			theme.addComponentStyle(keys.surface, surface(fill, t.radius.notice, border));
+			theme.addComponentStyle(
+				keys.text, text(font_, t.type.secondary, TextAlign::eTopLeft, color, 0uL, ReflowWrap::eWrap)
+			);
+		}
 	}
 
 	theme.addComponentStyle(EditorUiComponentNames::panelPlaceholder, surface(n.n3, 0.F));
@@ -184,7 +275,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		theme.addComponentStyle("[Menu] > background"sv, ::hg::move(menu));
 	}
 
-	theme.addComponentStyle(EditorUiComponentNames::tooltip, surface(n.n5, t.radius.tooltip, n.n7));
+	theme.addComponentStyle(uikit::UikitComponentNames::tooltip, surface(n.n5, t.radius.tooltip, n.n7));
 
 	theme.addComponentStyle(uikit::UikitComponentNames::toastInfo, surface(n.n2, 10.F, n.n7));
 	theme.addComponentStyle(uikit::UikitComponentNames::toastSuccess, surface(n.n2, 10.F, n.n7));
@@ -440,6 +531,20 @@ namespace {
 	) {
 		auto style = ComponentStyle {};
 		style.text = StyleRule<TextStyleAttributes>::full(TextStyleAttributes { font_, size_, 1.F, align_, ellipsis_, wrap_, color_ });
+
+		return style;
+	}
+
+	ComponentStyle paddedText(
+		ref<const TypedAssetGuid<engine::assets::FontAsset>> font_,
+		const f32 size_,
+		const TextAlign align_,
+		ref<const engine::color> color_,
+		const Padding padding_,
+		const ReflowWrap wrap_
+	) {
+		auto style = text(font_, size_, align_, color_, 0uL, wrap_);
+		style.box.with<attr::BoxLayout::padding>(padding_);
 
 		return style;
 	}

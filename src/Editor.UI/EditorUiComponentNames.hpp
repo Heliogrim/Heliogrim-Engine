@@ -16,8 +16,6 @@ namespace hg::editor::ui {
 		constexpr static auto headerMenuText = "header-menu-text"sv;
 		constexpr static auto ctrlkField = "ctrlk-field"sv;
 		constexpr static auto ctrlkText = "ctrlk-text"sv;
-		constexpr static auto kbd = "kbd"sv;
-		constexpr static auto kbdText = "kbd-text"sv;
 
 		constexpr static auto tabIcon = "tab-icon"sv;
 		constexpr static auto panelPlaceholder = "panel-placeholder"sv;
@@ -28,6 +26,5 @@ namespace hg::editor::ui {
 		constexpr static auto viewportStat = "viewport-stat"sv;
 
 		constexpr static auto popover = "popover"sv;
-		constexpr static auto tooltip = "tooltip"sv;
 	};
 }

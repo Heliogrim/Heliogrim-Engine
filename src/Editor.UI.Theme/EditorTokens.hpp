@@ -45,6 +45,8 @@ namespace hg::editor::ui {
 		f32 checkbox = 4.F;
 		f32 tabSlot = 4.F;
 		f32 kbd = 4.F;
+		f32 badge = 4.F;
+		f32 notice = 6.F;
 		f32 tooltip = 5.F;
 		f32 field = 6.F;
 		f32 menuItem = 6.F;
@@ -56,7 +58,9 @@ namespace hg::editor::ui {
 	};
 
 	struct TypeTokens {
+		f32 badge = 10.F;
 		f32 caps = 10.5F;
+		f32 chip = 11.F;
 		f32 small = 11.5F;
 		f32 secondary = 12.F;
 		f32 base = 13.F;
@@ -84,6 +88,16 @@ namespace hg::editor::ui {
 		f32 iconButton = 26.F;
 		f32 ctrlkWidth = 360.F;
 		f32 ctrlkHeight = 26.F;
+		f32 chipHeight = 22.F;
+		f32 chipPadX = 8.F;
+		f32 kbdPadX = 5.F;
+		f32 kbdPadY = 1.F;
+		f32 badgePadX = 6.F;
+		f32 badgePadY = 1.F;
+		f32 dot = 6.F;
+		f32 noticePadX = 9.F;
+		f32 noticePadY = 6.F;
+		f32 noticeIconGap = 7.F;
 	};
 
 	/** Alpha of the tinted button fills, borders and states over the surface below. */
@@ -96,6 +110,23 @@ namespace hg::editor::ui {
 		f32 dangerBorder = 0.35F;
 		f32 dangerHover = 0.14F;
 		f32 dangerPress = 0.10F;
+		f32 noticeWarnFill = 0.09F;
+		f32 noticeWarnBorder = 0.28F;
+		f32 noticeBadFill = 0.08F;
+		f32 noticeBadBorder = 0.30F;
+		f32 noticeInfoFill = 0.07F;
+		f32 noticeInfoBorder = 0.25F;
+	};
+
+	/** Fill and text of the tinted badges; the neutral badge and the info text use the coal and frost ramps. */
+	struct BadgeColors {
+		engine::color badFill = hex(0x3d1618);
+		engine::color badText = hex(0xf7a3a6);
+		engine::color warnFill = hex(0x3a3112);
+		engine::color warnText = hex(0xf5dc8e);
+		engine::color okFill = hex(0x16392a);
+		engine::color okText = hex(0x8fe0b6);
+		engine::color infoFill = hex(0x0d3a57);
 	};
 
 	struct EditorTokens {
@@ -108,6 +139,7 @@ namespace hg::editor::ui {
 		TypeTokens type;
 		SizeTokens size;
 		TintTokens tint;
+		BadgeColors badge;
 	};
 
 	inline constexpr EditorTokens editorTokens {
@@ -127,6 +159,8 @@ namespace hg::editor::ui {
 		.axis = { hex(0xf0564f), hex(0x7cc24f), hex(0x4a8ff0) },
 		.radius = {},
 		.type = {},
-		.size = {}
+		.size = {},
+		.tint = {},
+		.badge = {}
 	};
 }
