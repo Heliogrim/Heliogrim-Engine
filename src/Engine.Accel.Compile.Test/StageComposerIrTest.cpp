@@ -332,6 +332,47 @@ namespace AccelCompile {
 		EXPECT_EQ(artifact->layout.front().type, BindType::eUniformBuffer);
 	}
 
+	TEST(StageIrTest, ArtifactLayoutCarriesDescriptorArrayCounts) {
+		auto cache = VariantCache {};
+		const auto stage = intermediateOf(
+			"@input (mode = bind, id = \"c\", class = texture) texture2d[4] c;\n"
+			"@input (mode = bind, id = \"b\", class = sampler) sampler b;\n"
+			"@input (mode = bind, id = \"a\", class = texture) texture2d[] a;\n"
+			"@output (mode = forward, id = \"color\") f32vec4 color;\n"
+			"fn main() { color = sample(c[0u], b, f32vec2(0.5)) + sample(a[1u], b, f32vec2(0.5)); }\n",
+			EntryKind::eFragment
+		);
+
+		smr<const ResolvedPipeline> pipeline {};
+		const auto derivat = composeStageIr(stage, profileOf(), TestSpecification { {} }, StageFlagBits::eFragment, cache, &pipeline);
+		ASSERT_TRUE(derivat.has_value());
+
+		const std::array<StageFlagBits, 1> fragmentFlags { StageFlagBits::eFragment };
+		const auto artifact = artifactOf(*pipeline, fragmentFlags);
+		ASSERT_TRUE(artifact.has_value());
+
+		/* by id: the profile adds its own bindings; slots order by class weight, then id */
+		auto countOf = [&](const StringView id_) {
+			const auto it = std::ranges::find(artifact->layout, id_, &LayoutRecordEntry::id);
+			EXPECT_NE(it, artifact->layout.end()) << id_;
+			return it == artifact->layout.end() ? 99uL : it->count;
+		};
+		EXPECT_EQ(countOf("a"), 0uL);
+		EXPECT_EQ(countOf("b"), 1uL);
+		EXPECT_EQ(countOf("c"), 4uL);
+
+		/* the runtime array keeps its id-ordered place (8.10 #5): runtime `a` sorts before sized `c` */
+		const auto find = [&](const StringView id_) {
+			return std::ranges::find(artifact->layout, id_, &LayoutRecordEntry::id);
+		};
+		const auto a = find("a");
+		const auto c = find("c");
+		ASSERT_NE(a, artifact->layout.end());
+		ASSERT_NE(c, artifact->layout.end());
+		EXPECT_EQ(a->set, c->set);
+		EXPECT_EQ(a->binding + 1uL, c->binding);
+	}
+
 	namespace {
 		[[nodiscard]] String fragmentUsing(StringView ids_) {
 			auto source = String {};

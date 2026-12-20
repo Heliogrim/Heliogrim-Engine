@@ -97,6 +97,11 @@ bool hg::engine::accel::isValidArtifact(ref<const PipelineArtifact> in_) {
 			bindTypeOfClass(cls) != entry.type) {
 			return false;
 		}
+
+		/* only image and sampler types form descriptor arrays */
+		if ((entry.type == BindType::eUniformBuffer || entry.type == BindType::eStorageBuffer) && entry.count != 1uL) {
+			return false;
+		}
 	}
 
 	auto gap = false;
