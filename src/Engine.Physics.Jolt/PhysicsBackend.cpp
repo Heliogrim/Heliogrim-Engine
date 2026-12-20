@@ -2,6 +2,7 @@
 
 #include <Jolt/Core/Factory.h>
 #include <Jolt/RegisterTypes.h>
+#include "FiberJobSystem.hpp"
 
 /**/
 
@@ -11,13 +12,15 @@
 
 import Engine.Asserts;
 import Engine.Common;
+import Engine.Scheduler;
 
 using namespace hg::engine::physics;
 using namespace hg;
 
 PhysicsBackend::PhysicsBackend() noexcept :
 	_registered(false),
-	_width(0u) {}
+	_width(0u),
+	_jobSystem(nullptr) {}
 
 PhysicsBackend::~PhysicsBackend() {
 	destroy();
@@ -41,14 +44,26 @@ void PhysicsBackend::setup() {
 }
 
 void PhysicsBackend::start(u32 width_) {
+
+	::hg::assertrt(_jobSystem == nullptr);
+
+	auto scheduler = Scheduler::get();
+	if (not scheduler.has_value()) {
+		::hg::panic("PhysicsBackend::start() requires a running scheduler.");
+	}
+
+	_jobSystem = make_uptr<FiberJobSystem>(scheduler.value(), width_);
 	_width = width_;
 }
 
 void PhysicsBackend::stop() {
+	_jobSystem.reset();
 	_width = 0u;
 }
 
 void PhysicsBackend::destroy() {
+
+	_jobSystem.reset();
 
 	if (not _registered) {
 		return;
@@ -67,8 +82,11 @@ u32 PhysicsBackend::width() const noexcept {
 
 ref<FiberJobSystem> PhysicsBackend::jobSystem() {
 
-	// shortcut: no job system member until Task 5 defines FiberJobSystem, drop when it lands
-	::hg::panic("PhysicsBackend::jobSystem() requires a started backend.");
+	if (_jobSystem == nullptr) {
+		::hg::panic("PhysicsBackend::jobSystem() requires a started backend.");
+	}
+
+	return *_jobSystem;
 }
 
 bool PhysicsBackend::doublePrecision() noexcept {

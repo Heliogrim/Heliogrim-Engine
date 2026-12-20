@@ -6,6 +6,7 @@ make_library_project(
 		# Jolt-facing internals: textual only, importers of the module must stay free of `JPH::`.
 		Engine.Physics.Jolt/LayerHooks.hpp
 		Engine.Physics.Jolt/JoltConvert.hpp
+		Engine.Physics.Jolt/FiberJobSystem.hpp
 		LIB_FOLDER "${IDE_FOLDER}/Engine/Physics"
 		LIBRARIES ${PROJECT_NAME}::Engine.Common ${PROJECT_NAME}::Engine.Asserts ${PROJECT_NAME}::Engine.Logging ${PROJECT_NAME}::Engine.Scheduler ${PROJECT_NAME}::Engine.Physics
 )

@@ -36,6 +36,11 @@ export namespace hg::engine::cfg {
 		eFrameWaitLimit
 	};
 
+	enum class PhysicsConfigProperty {
+		/**/
+		eWidth
+	};
+
 	/**/
 
 	enum class StorageConfigProperty {

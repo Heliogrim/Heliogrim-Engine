@@ -49,14 +49,20 @@ namespace hg::test {
 
 	TEST(PhysicsBackend, StartStopTracksWidth) {
 
-		auto backend = PhysicsBackend {};
-		EXPECT_EQ(backend.width(), 0u);
+		SchedulerModule::structuredRuntimeTest(
+			2u,
+			[](nmpt<engine::Scheduler>) {
+				auto backend = PhysicsBackend {};
+				backend.setup();
+				EXPECT_EQ(backend.width(), 0u);
 
-		backend.start(3u);
-		EXPECT_EQ(backend.width(), 3u);
+				backend.start(3u);
+				EXPECT_EQ(backend.width(), 3u);
 
-		backend.stop();
-		EXPECT_EQ(backend.width(), 0u);
+				backend.stop();
+				EXPECT_EQ(backend.width(), 0u);
+			}
+		);
 	}
 
 	TEST(PhysicsBackend, JobSystemPanicsBeforeStart) {
