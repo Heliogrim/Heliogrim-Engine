@@ -2,6 +2,11 @@
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 
 /**/
@@ -33,6 +38,12 @@ namespace {
 	[[nodiscard]] math::WorldPosition fromJolt(JPH::RVec3Arg position_, ref<const math::WorldPosition> origin_);
 
 	[[nodiscard]] JPH::EMotionType motionOf(ref<const BodyDesc> desc_);
+
+	[[nodiscard]] math::fvec3 toFvec3(JPH::Vec3Arg vector_);
+
+	[[nodiscard]] JPH::Quat toJolt(ref<const math::fquaternion> rotation_);
+
+	[[nodiscard]] JPH::Vec3 toJolt(ref<const math::fvec3> vector_);
 }
 
 struct PhysicsWorld::State {
@@ -87,9 +98,7 @@ BodyHandle PhysicsWorld::createBody(ref<const BodyDesc> desc_) {
 	auto settings = JPH::BodyCreationSettings {
 		shape,
 		toJolt(desc_.position, _state->origin),
-		JPH::Quat {
-			desc_.rotation._quat.x, desc_.rotation._quat.y, desc_.rotation._quat.z, desc_.rotation._quat.w
-		},
+		toJolt(desc_.rotation),
 		motion,
 		static_cast<JPH::ObjectLayer>(desc_.layer)
 	};
@@ -145,7 +154,7 @@ void PhysicsWorld::setTransform(
 	_state->system.GetBodyInterface().SetPositionAndRotation(
 		JPH::BodyID { body_.bits },
 		toJolt(position_, _state->origin),
-		JPH::Quat { rotation_._quat.x, rotation_._quat.y, rotation_._quat.z, rotation_._quat.w },
+		toJolt(rotation_),
 		activate_ ? JPH::EActivation::Activate : JPH::EActivation::DontActivate
 	);
 }
@@ -203,6 +212,99 @@ bool PhysicsWorld::alive(BodyHandle body_) const noexcept {
 	return _state->system.GetBodyLockInterfaceNoLock().TryGetBody(JPH::BodyID { body_.bits }) != nullptr;
 }
 
+Opt<RayHit> PhysicsWorld::rayCast(ref<const math::WorldPosition> from_, ref<const math::fvec3> delta_) const {
+	::hg::assertrt(delta_.x != 0.F || delta_.y != 0.F || delta_.z != 0.F);
+
+	const auto start = toJolt(from_, _state->origin);
+	const auto ray = JPH::RRayCast { start, toJolt(delta_) };
+
+	auto result = JPH::RayCastResult {};
+	if (not _state->system.GetNarrowPhaseQuery().CastRay(ray, result)) {
+		return None;
+	}
+
+	const auto point = ray.GetPointOnRay(result.mFraction);
+
+	// The body may have been destroyed since the cast; the read lock fails then and the ray counts as a miss.
+	const auto lock = JPH::BodyLockRead { _state->system.GetBodyLockInterface(), result.mBodyID };
+	if (not lock.Succeeded()) {
+		return None;
+	}
+
+	return RayHit {
+		BodyHandle { result.mBodyID.GetIndexAndSequenceNumber() },
+		fromJolt(point, _state->origin),
+		toFvec3(lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point)),
+		result.mFraction
+	};
+}
+
+Opt<ShapeCastHit> PhysicsWorld::shapeCast(
+	ShapeHandle shape_,
+	ref<const math::WorldPosition> from_,
+	ref<const math::fquaternion> rotation_,
+	ref<const math::fvec3> delta_
+) const {
+
+	::hg::assertrt(delta_.x != 0.F || delta_.y != 0.F || delta_.z != 0.F);
+
+	ref<const ShapeFactory> shapes = _state->backend.shapes();
+	const auto shape = shapes._state->shapeOf(shape_);
+	::hg::assertrt(shape != nullptr);
+
+	const auto start = toJolt(from_, _state->origin);
+	const auto cast = JPH::RShapeCast::sFromWorldTransform(
+		shape,
+		JPH::Vec3::sReplicate(1.F),
+		JPH::RMat44::sRotationTranslation(toJolt(rotation_), start),
+		toJolt(delta_)
+	);
+
+	// Contact points come back relative to the base offset, which keeps them precise far from the world origin.
+	auto collector = JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> {};
+	_state->system.GetNarrowPhaseQuery().CastShape(cast, JPH::ShapeCastSettings {}, start, collector);
+	if (not collector.HadHit()) {
+		return None;
+	}
+
+	const auto& hit = collector.mHit;
+	return ShapeCastHit {
+		BodyHandle { hit.mBodyID2.GetIndexAndSequenceNumber() },
+		fromJolt(start + hit.mContactPointOn2, _state->origin),
+		toFvec3(-hit.mPenetrationAxis.Normalized()),
+		hit.mFraction
+	};
+}
+
+void PhysicsWorld::overlap(
+	ShapeHandle shape_,
+	ref<const math::WorldPosition> position_,
+	ref<const math::fquaternion> rotation_,
+	ref<Vector<BodyHandle>> out_
+) const {
+
+	out_.clear();
+
+	ref<const ShapeFactory> shapes = _state->backend.shapes();
+	const auto shape = shapes._state->shapeOf(shape_);
+	::hg::assertrt(shape != nullptr);
+
+	const auto position = toJolt(position_, _state->origin);
+	auto collector = JPH::ClosestHitPerBodyCollisionCollector<JPH::CollideShapeCollector> {};
+	_state->system.GetNarrowPhaseQuery().CollideShape(
+		shape,
+		JPH::Vec3::sReplicate(1.F),
+		JPH::RMat44::sRotationTranslation(toJolt(rotation_), position).PreTranslated(shape->GetCenterOfMass()),
+		JPH::CollideShapeSettings {},
+		position,
+		collector
+	);
+
+	for (const auto& hit : collector.mHits) {
+		out_.push_back(BodyHandle { hit.mBodyID2.GetIndexAndSequenceNumber() });
+	}
+}
+
 /**/
 
 namespace {
@@ -227,5 +329,17 @@ namespace {
 			case MotionType::eDynamic: return desc_.tier == BodyTier::eFull ? JPH::EMotionType::Dynamic : JPH::EMotionType::Kinematic;
 		}
 		::hg::panic("motionOf() got an unknown MotionType.");
+	}
+
+	math::fvec3 toFvec3(JPH::Vec3Arg vector_) {
+		return math::fvec3 { vector_.GetX(), vector_.GetY(), vector_.GetZ() };
+	}
+
+	JPH::Quat toJolt(ref<const math::fquaternion> rotation_) {
+		return JPH::Quat { rotation_._quat.x, rotation_._quat.y, rotation_._quat.z, rotation_._quat.w };
+	}
+
+	JPH::Vec3 toJolt(ref<const math::fvec3> vector_) {
+		return JPH::Vec3 { vector_.x, vector_.y, vector_.z };
 	}
 }

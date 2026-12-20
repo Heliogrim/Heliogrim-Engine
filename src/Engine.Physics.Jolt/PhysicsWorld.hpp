@@ -15,6 +15,10 @@ namespace hg::engine::physics {
 	 *
 	 * Creation, destruction and transform access belong to the creation context, `step` to the stepping context;
 	 * they must not overlap. `step` may resume on another worker between fiber suspensions, the state has no thread affinity.
+	 *
+	 * Queries belong to the query context: they may run concurrently with each other and with creation, destruction and
+	 * `setTransform` (those use the locking body interface), but never with `step`. `shapeCast` and `overlap` read the
+	 * `ShapeFactory` and must not overlap shape acquire or release.
 	 */
 	class PhysicsWorld {
 	public:
@@ -54,5 +58,41 @@ namespace hg::engine::physics {
 		[[nodiscard]] std::pair<math::WorldPosition, math::fquaternion> transform(BodyHandle body_) const;
 
 		[[nodiscard]] bool alive(BodyHandle body_) const noexcept;
+
+	public:
+		/**
+		 * Casts a ray from `from_` along `delta_` (the ray ends at `from_ + delta_`) and returns the closest hit.
+		 * `fraction` is the share of `delta_` travelled; `normal` is the unit surface normal, pointing against the ray on a front face.
+		 * A ray starting inside a convex body hits at fraction 0 with the outward normal of the nearest face.
+		 * A zero `delta_` is a code error; use `overlap` for no motion. Must not run during `step`; `eFrozen` bodies are invisible.
+		 */
+		[[nodiscard]] Opt<RayHit> rayCast(ref<const math::WorldPosition> from_, ref<const math::fvec3> delta_) const;
+
+		/**
+		 * Sweeps a shape from `from_` with `rotation_` along `delta_` and returns the closest hit.
+		 * `point` lies on the hit body, `fraction` is the share of `delta_` the shape moves before the contact,
+		 * `normal` is the unit contact normal pointing from the hit body toward the caster.
+		 * Back faces are ignored: a shape that starts overlapping and moves outward reports no hit, moving inward reports fraction 0.
+		 * A zero `delta_` or a stale `ShapeHandle` is a code error; use `overlap` for no motion.
+		 * Must not run during `step`; `eFrozen` bodies are invisible.
+		 */
+		[[nodiscard]] Opt<ShapeCastHit> shapeCast(
+			ShapeHandle shape_,
+			ref<const math::WorldPosition> from_,
+			ref<const math::fquaternion> rotation_,
+			ref<const math::fvec3> delta_
+		) const;
+
+		/**
+		 * Clears `out_`, then appends every body that overlaps the shape placed at `position_` with `rotation_`.
+		 * Each body appears once; the order is the backend's broad-phase order and not deterministic.
+		 * A stale `ShapeHandle` is a code error. Must not run during `step`; `eFrozen` bodies are invisible.
+		 */
+		void overlap(
+			ShapeHandle shape_,
+			ref<const math::WorldPosition> position_,
+			ref<const math::fquaternion> rotation_,
+			ref<Vector<BodyHandle>> out_
+		) const;
 	};
 }
