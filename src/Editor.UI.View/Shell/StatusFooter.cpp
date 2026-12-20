@@ -17,8 +17,8 @@ using namespace hg;
 
 namespace {
 	// shortcut: footer metrics are constants until the theme provides shell sizes, move them there with the colours.
-	constexpr float footerPadding = 4.F;
-	constexpr float footerGap = 8.F;
+	constexpr auto footerPadding = Padding { 14.F, 0.F, 14.F, 0.F };
+	constexpr float footerGap = 16.F;
 
 	[[nodiscard]] sptr<ActionButton> makeLabelButton(string name_, string label_);
 
@@ -83,15 +83,25 @@ void StatusFooter::refresh() {
 
 void StatusFooter::build() {
 	setName("status-footer");
+	// The Stack places every child by its own placement: top, so the divider sits on the top edge (like the island header).
+	getLayoutAttributes().update<attr::BoxLayout::placement>(ReflowPlacement::eTopLeft);
+	getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 
 	auto background = make_sptr<Surface>();
 	background->component = EditorUiComponentNames::statusFooter;
 	addChild(::hg::move(background));
 
+	auto divider = make_sptr<Surface>();
+	divider->component = EditorUiComponentNames::statusFooterDivider;
+	addChild(::hg::move(divider));
+
 	auto row = make_sptr<HorizontalLayout>();
-	row->set<attr::BoxLayout::padding>(Padding { footerPadding });
+	row->set<attr::BoxLayout::padding>(footerPadding);
 	row->set<attr::FlexLayout::colGap>(footerGap);
 	row->set<attr::BoxLayout::widthGrow>(1.F);
+	row->set<attr::BoxLayout::heightGrow>(1.F);
+	// Cross-axis centring: the full-height row pins children to the top otherwise.
+	row->set<attr::FlexLayout::align>(ReflowAlignment::eCenter);
 	addChild(row);
 
 	const auto self = std::dynamic_pointer_cast<StatusFooter>(shared_from_this());
@@ -109,7 +119,7 @@ void StatusFooter::build() {
 	spacer->set<attr::BoxLayout::widthGrow>(1.F);
 	row->addChild(::hg::move(spacer));
 
-	_progress = make_sptr<Text>();
+	_progress = make_sptr<Text>(ReflowClassList { EditorUiComponentNames::statusFooterText }, nullptr);
 	_progress->setName("footer-progress");
 	row->addChild(_progress);
 
@@ -213,7 +223,7 @@ namespace {
 	sptr<ActionButton> makeLabelButton(string name_, string label_) {
 		auto button = make_sptr<ActionButton>();
 		button->setName(name_);
-		auto label = make_sptr<Text>();
+		auto label = make_sptr<Text>(ReflowClassList { EditorUiComponentNames::statusFooterText }, nullptr);
 		label->setText(label_);
 		button->addChild(::hg::move(label));
 

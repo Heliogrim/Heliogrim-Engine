@@ -117,7 +117,19 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		theme.addComponentStyle(EditorUiComponentNames::tabIcon, ::hg::move(icon));
 	}
 	theme.addComponentStyle(uikit::UikitComponentNames::edgeStrip, surface(n.n1, 0.F));
-	theme.addComponentStyle(EditorUiComponentNames::statusFooter, surface(n.n1, 0.F));
+	theme.addComponentStyle(EditorUiComponentNames::shellBase, surface(n.n1, 0.F));
+	{
+		auto footer = surface(n.n1, 0.F);
+		fixedSize(footer, None, t.size.footer);
+		theme.addComponentStyle(EditorUiComponentNames::statusFooter, ::hg::move(footer));
+
+		auto rule = surface(n.n4, 0.F);
+		fixedSize(rule, None, t.size.border);
+		rule.box.with<attr::BoxLayout::widthGrow>(1.F);
+		theme.addComponentStyle(EditorUiComponentNames::statusFooterDivider, ::hg::move(rule));
+
+		theme.addComponentStyle(EditorUiComponentNames::statusFooterText, text(font_, t.type.small, TextAlign::eMiddleLeft, n.n9));
+	}
 
 	theme.addComponentStyle(EditorUiComponentNames::panelPlaceholder, surface(n.n3, 0.F));
 	theme.addComponentStyle("[Card] > background"sv, surface(n.n3, t.radius.island, n.n5));

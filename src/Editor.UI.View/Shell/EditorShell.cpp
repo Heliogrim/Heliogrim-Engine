@@ -15,9 +15,14 @@ using namespace hg;
 /**/
 
 namespace {
+	// shortcut: layouts do not resolve theme box rules, so the body padding is a constant, move it to the theme with them.
+	constexpr auto bodyPadding = Padding { 10.F, 8.F, 10.F, 8.F };
+
 	[[nodiscard]] bool isDocument(ref<const PanelRegistry> registry_, ref<const PanelId> id_);
 
 	[[nodiscard]] sptr<Widget> makePlaceholder(ref<const PanelId> id_);
+
+	[[nodiscard]] sptr<Widget> makeShell(ref<const sptr<DockArea>> area_, const std::initializer_list<sptr<Widget>> below_);
 
 	void applyPlacement(ref<engine::platform::NativeWindow> native_, ref<const WindowRecord> record_);
 
@@ -55,17 +60,17 @@ ProjectShellState editor::ui::makeDefaultProjectState() {
 
 	auto nodes = Vector<DockNode> {};
 	nodes.push_back(
+		DockSplit { .id = 1uLL, .axis = SplitAxis::eVertical, .children = { 2uLL, 6uLL }, .fractions = { 0.6F, 0.4F } }
+	);
+	nodes.push_back(
 		DockSplit {
-			.id = 1uLL, .axis = SplitAxis::eHorizontal, .children = { 2uLL, 3uLL, 6uLL }, .fractions = { 0.2F, 0.6F, 0.2F }
+			.id = 2uLL, .axis = SplitAxis::eHorizontal, .children = { 3uLL, 4uLL, 5uLL }, .fractions = { 0.2F, 0.58F, 0.22F }
 		}
 	);
-	nodes.push_back(stack(2uLL, "editor.scene-hierarchy"));
-	nodes.push_back(
-		DockSplit { .id = 3uLL, .axis = SplitAxis::eVertical, .children = { 4uLL, 5uLL }, .fractions = { 0.7F, 0.3F } }
-	);
+	nodes.push_back(stack(3uLL, "editor.scene-hierarchy"));
 	nodes.push_back(stack(4uLL, "editor.scene-viewport"));
-	nodes.push_back(stack(5uLL, "editor.asset-browser"));
-	nodes.push_back(stack(6uLL, "editor.properties"));
+	nodes.push_back(stack(5uLL, "editor.properties"));
+	nodes.push_back(stack(6uLL, "editor.asset-browser"));
 
 	auto collapsed = Vector<std::pair<PanelId, EdgeStrip>> {};
 	auto tree = DockTree::fromNodes(::hg::move(nodes), 1uLL, ::hg::move(collapsed));
@@ -115,13 +120,7 @@ void EditorShell::mount(ref<const sptr<Window>> window_) {
 	auto area = makeArea(window_, mainWindowId);
 
 	auto footer = StatusFooter::make(_router, wptr<Window> { window_ }, _center, *this, _registry);
-	auto column = make_sptr<VerticalLayout>();
-	column->set<attr::BoxLayout::widthGrow>(1.F);
-	column->set<attr::BoxLayout::heightGrow>(1.F);
-	column->addChild(area);
-	column->addChild(footer);
-
-	auto content = sptr<Widget> { column };
+	auto content = makeShell(area, { footer });
 	if (_wrap) { content = _wrap(::hg::move(content)); }
 	window_->setContent(content);
 
@@ -627,12 +626,7 @@ ptr<EditorShell::Mounted> EditorShell::adoptSecondary(
 	if (auto native = window->nativeWindow(); native != nullptr) { applyPlacement(*native, record_); }
 
 	auto area = makeArea(window, windowId_);
-	auto column = make_sptr<VerticalLayout>();
-	column->set<attr::BoxLayout::widthGrow>(1.F);
-	column->set<attr::BoxLayout::heightGrow>(1.F);
-	column->addChild(area);
-
-	auto content = sptr<Widget> { column };
+	auto content = makeShell(area, {});
 	if (_wrap) { content = _wrap(::hg::move(content)); }
 	window->setContent(content);
 
@@ -917,5 +911,31 @@ namespace {
 			GeometryUpdate { .offset = native_.offset(), .size = native_.size(), .maximized = native_.maximized() },
 			std::span<const engine::platform::DisplayInfo> { displays }
 		);
+	}
+
+	/** Wraps the area in the padded body, a column of body plus extras on the n1 base: Stack { base, column }. */
+	sptr<Widget> makeShell(ref<const sptr<DockArea>> area_, const std::initializer_list<sptr<Widget>> below_) {
+		auto body = make_sptr<VerticalLayout>();
+		body->set<attr::BoxLayout::padding>(bodyPadding);
+		body->set<attr::BoxLayout::widthGrow>(1.F);
+		body->set<attr::BoxLayout::heightGrow>(1.F);
+		body->addChild(area_);
+
+		auto column = make_sptr<VerticalLayout>();
+		column->set<attr::BoxLayout::widthGrow>(1.F);
+		column->set<attr::BoxLayout::heightGrow>(1.F);
+		column->addChild(::hg::move(body));
+		for (const auto& extra : below_) { column->addChild(extra); }
+
+		auto base = make_sptr<Surface>();
+		base->component = String { EditorUiComponentNames::shellBase };
+
+		auto root = make_sptr<engine::reflow::uikit::Stack>();
+		root->set<attr::BoxLayout::widthGrow>(1.F);
+		root->set<attr::BoxLayout::heightGrow>(1.F);
+		root->addChild(::hg::move(base));
+		root->addChild(::hg::move(column));
+
+		return root;
 	}
 }
