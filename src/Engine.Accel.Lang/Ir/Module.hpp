@@ -139,7 +139,9 @@ namespace hg::engine::accel::lang::ir {
 		/* operands = [cond, then, else] */
 		eTernary,
 		/* `base[lo .. hi]` (only valid under a borrow); operands = [base, lo, hi]; type = region of the base element */
-		eRange
+		eRange,
+		/* nonuniform(index); operands = [index]; typed as its operand */
+		eNonUniform
 	};
 
 	/**

@@ -665,6 +665,20 @@ Opt<ir::ExprRef> Parser::primary() {
 		return SomeVal(name(token));
 	}
 
+	if (token.kind == TokenKind::eKwNonUniform) {
+		take();
+		if (not expect(TokenKind::eLParen, "'('")) {
+			return None;
+		}
+
+		const auto index = expression();
+		if (not index.has_value() || not expect(TokenKind::eRParen, "')'")) {
+			return None;
+		}
+
+		return SomeVal(node(ir::ExprKind::eNonUniform, {}, { *index }, token.loc));
+	}
+
 	if (accept(TokenKind::eLParen)) {
 		const auto inner = expression();
 		if (not inner.has_value() || not expect(TokenKind::eRParen, "')'")) {

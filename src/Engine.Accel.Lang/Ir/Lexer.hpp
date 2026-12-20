@@ -38,6 +38,7 @@ namespace hg::engine::accel::lang::ir {
 		eKwBreak,
 		eKwContinue,
 		eKwDiscard,
+		eKwNonUniform,
 
 		eLBrace,
 		eRBrace,

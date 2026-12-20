@@ -127,11 +127,11 @@ namespace AccelLang {
 	}
 
 	TEST(LexerTest, KeywordsAreDistinctFromIdentifiers) {
-		const auto tokens = lexOk("fn struct block toggle when return if else let implicit fnx Let");
-		const std::array<TokenKind, 13> expected {
+		const auto tokens = lexOk("fn struct block toggle when return if else let implicit fnx Let nonuniform");
+		const std::array<TokenKind, 14> expected {
 			TokenKind::eKwFn, TokenKind::eKwStruct, TokenKind::eKwBlock, TokenKind::eKwToggle, TokenKind::eKwWhen,
 			TokenKind::eKwReturn, TokenKind::eKwIf, TokenKind::eKwElse, TokenKind::eKwLet, TokenKind::eKwImplicit,
-			TokenKind::eIdentifier, TokenKind::eIdentifier, TokenKind::eEof
+			TokenKind::eIdentifier, TokenKind::eIdentifier, TokenKind::eKwNonUniform, TokenKind::eEof
 		};
 		ASSERT_EQ(tokens.size(), expected.size());
 		for (auto i = 0uz; i < tokens.size(); ++i) {
@@ -1297,5 +1297,119 @@ namespace AccelLang {
 
 	TEST(IrParserTest, GlslWordsAreNames) {
 		expectEmits("const sampler2D: u32 = 1u;\nconst gl_x: u32 = 2u;\nfn max2() {}\nfn main() {}\n");
+	}
+
+	namespace {
+		[[nodiscard]] Diagnostics arrayFail(StringView source_) {
+			return parseFail(String { source_ } + "\nfn main() {}\n");
+		}
+
+		[[nodiscard]] u32 arrayCountOf(ref<const Module> mod_, size_t binding_, TypeKind element_) {
+			const auto& type = mod_.types.at(mod_.bindings.at(binding_).type.index);
+			EXPECT_EQ(type.kind, TypeKind::eArray);
+			EXPECT_EQ(mod_.types.at(type.element.index).kind, element_);
+			return type.count;
+		}
+	}
+
+	TEST(ParserBodyTest, NonUniformBecomesItsOwnNode) {
+		const auto mod = parseOk(
+			"@input (mode = bind, id = \"textures\", class = texture) texture2d[4] textures;\n"
+			"fn main() {\n\tlet i = 1u;\n\tlet t = textures[nonuniform(i)];\n}\n"
+		);
+		auto found = false;
+		for (const auto& e : mod.exprs) {
+			if (e.kind != ExprKind::eIndex) {
+				continue;
+			}
+			found = true;
+			ASSERT_EQ(e.operands.size(), 2uz);
+			const auto& marked = exprAt(mod, e.operands[1]);
+			EXPECT_EQ(marked.kind, ExprKind::eNonUniform);
+			EXPECT_EQ(marked.loc.line, 4u);
+			EXPECT_EQ(marked.loc.column, 19u);
+			ASSERT_EQ(marked.operands.size(), 1uz);
+			const auto& inner = exprAt(mod, marked.operands[0]);
+			EXPECT_EQ(inner.kind, ExprKind::eNameRef);
+			EXPECT_EQ(inner.name, "i");
+		}
+		EXPECT_TRUE(found);
+	}
+
+	TEST(ParserBodyTest, NonUniformIsNotAName) {
+		const auto diags = parseFail("fn main() {\n\tlet nonuniform = 1u;\n}\n");
+		ASSERT_EQ(diags.size(), 1uz);
+		EXPECT_EQ(StringView { diags[0].code()->key }, "unexpected-token");
+	}
+
+	TEST(ParserBodyTest, MalformedNonUniformIsRejected) {
+		EXPECT_FALSE(parseFail("fn main() {\n\tlet i = 1u;\n\tlet j = nonuniform i;\n}\n").empty());
+		EXPECT_FALSE(parseFail("fn main() {\n\tlet j = nonuniform();\n}\n").empty());
+	}
+
+	TEST(ParserTest, ParsesSizedAndRuntimeDescriptorArrays) {
+		const auto mod = parseOk(
+			"@input (mode = bind, id = \"a\", class = texture) texture2d[4] a;\n"
+			"@input (mode = bind, id = \"s\", class = sampler) sampler[16] s;\n"
+			"@input (mode = bind, id = \"im\", class = image) image2d<rgba8>[] im;\n"
+			"fn main() {}\n",
+			noIncludes,
+			EntryKind::eCompute
+		);
+		ASSERT_EQ(mod.bindings.size(), 3uz);
+		EXPECT_EQ(arrayCountOf(mod, 0uz, TypeKind::eTexture), 4u);
+		EXPECT_EQ(arrayCountOf(mod, 1uz, TypeKind::eSampler), 16u);
+		EXPECT_EQ(arrayCountOf(mod, 2uz, TypeKind::eImage), 0u);
+	}
+
+	TEST(ParserTest, DescriptorArrayCountFromModuleConst) {
+		const auto mod = parseOk(
+			"const N: u32 = 4u;\n@input (mode = bind, id = \"a\", class = texture) texture2d[N] a;\nfn main() {}\n"
+		);
+		EXPECT_EQ(arrayCountOf(mod, 0uz, TypeKind::eTexture), 4u);
+	}
+
+	TEST(ParserTest, SpecConstantCountIsInvalidArraySize) {
+		const auto diags = arrayFail(
+			"@spec (id = \"n\") const N: u32 = 4u;\n@input (mode = bind, id = \"a\", class = texture) texture2d[N] a;"
+		);
+		ASSERT_EQ(diags.size(), 1uz);
+		EXPECT_EQ(StringView { diags[0].code()->key }, "invalid-array-size");
+	}
+
+	TEST(ParserTest, ZeroConstCountIsInvalidArraySize) {
+		const auto diags = arrayFail(
+			"const N: u32 = 0u;\n@input (mode = bind, id = \"a\", class = texture) texture2d[N] a;"
+		);
+		ASSERT_EQ(diags.size(), 1uz);
+		EXPECT_EQ(StringView { diags[0].code()->key }, "invalid-array-size");
+	}
+
+	TEST(ParserTest, OversizedConstCountIsInvalidArraySize) {
+		const auto ok = parseOk(
+			"const N: u32 = 1024u;\n@input (mode = bind, id = \"a\", class = texture) texture2d[N] a;\nfn main() {}\n"
+		);
+		EXPECT_EQ(arrayCountOf(ok, 0uz, TypeKind::eTexture), 1024u);
+
+		const auto diags = arrayFail(
+			"const N: u32 = 1025u;\n@input (mode = bind, id = \"a\", class = texture) texture2d[N] a;"
+		);
+		ASSERT_EQ(diags.size(), 1uz);
+		EXPECT_EQ(StringView { diags[0].code()->key }, "invalid-array-size");
+	}
+
+	TEST(ParserTest, OversizedLiteralCountIsInvalidArraySize) {
+		const auto ok = parseOk("@input (mode = bind, id = \"a\", class = texture) texture2d[1024] a;\nfn main() {}\n");
+		EXPECT_EQ(arrayCountOf(ok, 0uz, TypeKind::eTexture), 1024u);
+
+		const auto diags = arrayFail("@input (mode = bind, id = \"a\", class = texture) texture2d[1025] a;");
+		ASSERT_EQ(diags.size(), 1uz);
+		EXPECT_EQ(StringView { diags[0].code()->key }, "invalid-array-size");
+	}
+
+	TEST(ParserTest, ConstCountOnPlainArrayIsInvalidArraySize) {
+		const auto diags = arrayFail("const N: u32 = 4u;\n@input (mode = bind, id = \"a\", class = uniform) block a { f32[N] x; };");
+		ASSERT_EQ(diags.size(), 1uz);
+		EXPECT_EQ(StringView { diags[0].code()->key }, "invalid-array-size");
 	}
 }

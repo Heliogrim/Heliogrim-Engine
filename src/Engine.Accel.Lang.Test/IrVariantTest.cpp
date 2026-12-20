@@ -232,4 +232,14 @@ namespace AccelLang {
 		EXPECT_NE(key("+="), key("-="));
 		EXPECT_NE(key("+="), key("="));
 	}
+
+	TEST(VariantKeyTest, NonUniformChangesKey) {
+		const auto make = [](StringView index_) {
+			return parsed(
+				"@input (mode = bind, id = \"textures\", class = texture) texture2d[4] textures;\n"
+				"fn main() { let i = 1u; let t = textures[" + String { index_ } + "]; }"
+			);
+		};
+		EXPECT_NE(contentHash(make("i")), contentHash(make("nonuniform(i)")));
+	}
 }

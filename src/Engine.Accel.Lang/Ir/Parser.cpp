@@ -5,6 +5,7 @@
 #include "Builtin.hpp"
 #include "Lexer.hpp"
 #include "ParserImpl.hpp"
+#include "Place.hpp"
 #include "Typecheck.hpp"
 
 import std;
@@ -152,6 +153,8 @@ namespace hg::engine::accel::lang::ir::detail {
 	/* One limit for every recursive production (conditions, @when blocks, includes, statements, expressions):
 	 * bad input must not overflow the stack */
 	constexpr u32 maxDepth = 256uL;
+	/* descriptor array count bound; the artifact reader enforces the same value */
+	constexpr u32 maxLayoutDescriptorCount = 1024uL;
 
 	static void parseSource(StringView name_, StringView source_, ref<Shared> shared_);
 
@@ -1020,13 +1023,31 @@ namespace hg::engine::accel::lang::ir::detail {
 		while (at(TokenKind::eLBracket)) {
 			const auto& open = take();
 			u32 count = 0uL;
-			if (at(TokenKind::eInteger)) {
+			const auto elementKind = _shared.mod.types[result->index].kind;
+			const auto opaque = elementKind == ir::TypeKind::eTexture || elementKind == ir::TypeKind::eSampler
+				|| elementKind == ir::TypeKind::eImage;
+			if (at(TokenKind::eIdentifier)) {
+				const auto& nameToken = take();
+				const auto& mod = _shared.mod;
+				const auto found = std::ranges::find(mod.constants, nameToken.text, &ir::ConstantDecl::name);
+				// shortcut: only an integer-literal initializer is folded here, widen when a shader needs more
+				if (opaque && found != mod.constants.end() && not found->specId.has_value()) {
+					const auto value = ir::integerLiteral(mod.exprs[found->value.index]);
+					if (value && *value > 0 && *value <= static_cast<long long>(maxLayoutDescriptorCount)) {
+						count = static_cast<u32>(*value);
+					}
+				}
+				if (count == 0uL) {
+					error(codes::asl("invalid-array-size"), open, "invalid array size '" + String(nameToken.text) + "'");
+				}
+
+			} else if (at(TokenKind::eInteger)) {
 				// the lexer guarantees digits only; 9 digits always fit u32
 				const auto text = take().text;
 				for (const char digit : text) {
 					count = count * 10uL + static_cast<u32>(digit - '0');
 				}
-				if (text.size() > 9uz || count == 0uL) {
+				if (text.size() > 9uz || count == 0uL || (opaque && count > maxLayoutDescriptorCount)) {
 					error(codes::asl("invalid-array-size"), open, "invalid array size '" + String(text) + "'");
 				}
 			}
