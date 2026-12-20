@@ -28,6 +28,6 @@ namespace hg {
 	/**
 	 * Atomic Intrusive Reference Counted < Type_ >
 	 */
-	template <IncompleteOrAtomicIntrusiveRefCountable Type_, class Policy_ = StdAtomicPolicy>
+	template <typename Type_, class Policy_ = StdAtomicPolicy>
 	using Arci = AtomicRefCountedIntrusive<Type_, Policy_>;
 }
