@@ -89,6 +89,19 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto segmentText = "segment-text"sv;
 		constexpr static auto segmentPad = "segment-pad"sv;
 		constexpr static auto segmentGap = "segment-gap"sv;
+		constexpr static auto checkboxBox = "checkbox-box"sv;
+		constexpr static auto checkboxLamp = "checkbox-lamp"sv;
+		constexpr static auto checkboxTick = "checkbox-tick"sv;
+		constexpr static auto checkboxText = "checkbox-text"sv;
+		constexpr static auto checkboxGap = "checkbox-gap"sv;
+		constexpr static auto checkboxGlyphOff = "checkbox-glyph-off"sv;
+		constexpr static auto checkboxLampOn = "checkbox-lamp-on"sv;
+		constexpr static auto checkboxMixed = "checkbox-mixed"sv;
+		constexpr static auto checkboxTickOn = "checkbox-tick-on"sv;
+		constexpr static auto toggleHost = "toggle-host"sv;
+		constexpr static auto toggleTrack = "toggle-track"sv;
+		constexpr static auto toggleKnob = "toggle-knob"sv;
+		constexpr static auto togglePad = "toggle-pad"sv;
 		constexpr static auto tooltip = "tooltip"sv;
 
 		constexpr static auto tab = "tab"sv;

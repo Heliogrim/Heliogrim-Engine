@@ -297,6 +297,100 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		theme.addComponentStyle(Names::segmentGap, ::hg::move(gap));
 	}
 
+	{
+		using Names = uikit::UikitComponentNames;
+		using enum InteractiveStateFlagBits;
+		const auto& sz = t.size;
+
+		// shortcut: the focus ring has no offset slot, so it hugs the border; upgrade when the paint style gains a ring offset.
+		const auto box = [&](const bool tick_) {
+			auto style = surface(n.n2, t.radius.checkbox, n.n7);
+			fixedSize(style, sz.checkbox, sz.checkbox);
+			style.states.emplace_back(layer(StyleStates { eHover }, None, n.n9));
+			style.states.emplace_back(layer(StyleStates { ePress }, None, n.n8));
+			style.states.emplace_back(
+				tick_ ? layer(StyleStates { eSelected }, n.n6, n.n8) : layer(StyleStates { eSelected }, None, t.frost.v600)
+			);
+			style.states.emplace_back(
+				tick_
+					? layer(StyleStates { eSelected } | StyleStates { eHover }, n.n7, n.n8)
+					: layer(StyleStates { eSelected } | StyleStates { eHover }, None, t.frost.v500)
+			);
+			style.states.emplace_back(
+				tick_
+					? layer(StyleStates { eSelected } | StyleStates { ePress }, n.n6, n.n7)
+					: layer(StyleStates { eSelected } | StyleStates { ePress }, None, t.frost.v600)
+			);
+			auto focus = layer(StyleStates { eFocus }, None, None, t.frost.v500);
+			focus.paint.with<attr::PaintStyle::ringWidth>(sz.checkboxRing);
+			style.states.emplace_back(::hg::move(focus));
+			style.states.emplace_back(layer(StyleStates { eDisable }, dimmed(n.n2), dimmed(n.n7)));
+			style.states.emplace_back(
+				layer(
+					StyleStates { eDisable } | StyleStates { eSelected },
+					dimmed(tick_ ? n.n6 : n.n2),
+					dimmed(tick_ ? n.n8 : t.frost.v600)
+				)
+			);
+			return style;
+		};
+		// The ring lies outside the box and the row clips it, so the host reserves the ring's width on every side.
+		const auto host = [](const f32 inset_) {
+			auto style = ComponentStyle {};
+			style.box.with<attr::BoxLayout::widthShrink>(0.F);
+			style.box.with<attr::BoxLayout::heightShrink>(0.F);
+			style.box.with<attr::BoxLayout::padding>(Padding { inset_ });
+			style.box.with<attr::BoxLayout::placement>(ReflowPlacement::eMiddleCenter);
+			return style;
+		};
+		theme.addComponentStyle(Names::checkboxBox, host(sz.checkboxRingSpace));
+		theme.addComponentStyle(Names::toggleHost, host(sz.toggleHalo));
+
+		theme.addComponentStyle(Names::checkboxLamp, box(false));
+		theme.addComponentStyle(Names::checkboxTick, box(true));
+
+		const auto glyph = [&](const engine::color fill_, const f32 width_, const f32 height_, const f32 radius_) {
+			auto style = surface(fill_, radius_);
+			fixedSize(style, width_, height_);
+			style.states.emplace_back(layer(StyleStates { eDisable }, dimmed(fill_)));
+			return style;
+		};
+		theme.addComponentStyle(Names::checkboxGlyphOff, glyph(clear, 0.F, 0.F, 0.F));
+		theme.addComponentStyle(Names::checkboxLampOn, glyph(t.frost.v500, sz.lampGlyph, sz.lampGlyph, t.radius.lampGlyph));
+		theme.addComponentStyle(Names::checkboxMixed, glyph(t.frost.v500, sz.mixedGlyphWidth, sz.mixedGlyphHeight, t.radius.mixedGlyph));
+		// Placeholder fill until the tick glyph asset lands.
+		theme.addComponentStyle(Names::checkboxTickOn, glyph(t.frost.v200, sz.tickGlyph, sz.tickGlyph, t.radius.tickGlyph));
+
+		auto label = text(font_, t.type.secondary, TextAlign::eMiddleLeft, n.n11, 1uL, ReflowWrap::eNoWrap);
+		label.states.emplace_back(textLayer(StyleStates { eDisable }, dimmed(n.n11)));
+		theme.addComponentStyle(Names::checkboxText, ::hg::move(label));
+
+		auto gap = surface(clear, 0.F);
+		fixedSize(gap, sz.checkboxGap, None);
+		theme.addComponentStyle(Names::checkboxGap, ::hg::move(gap));
+
+		auto track = surface(n.n6, t.radius.toggleTrack);
+		fixedSize(track, sz.toggleWidth, sz.toggleHeight);
+		track.states.emplace_back(layer(StyleStates { eSelected }, t.frost.v700));
+		auto halo = layer(StyleStates { eFocus }, None, None, withAlpha(t.frost.v500, t.tint.toggleRing));
+		halo.paint.with<attr::PaintStyle::ringWidth>(sz.toggleHalo);
+		track.states.emplace_back(::hg::move(halo));
+		track.states.emplace_back(layer(StyleStates { eDisable }, dimmed(n.n6)));
+		track.states.emplace_back(layer(StyleStates { eDisable } | StyleStates { eSelected }, dimmed(t.frost.v700)));
+		theme.addComponentStyle(Names::toggleTrack, ::hg::move(track));
+
+		auto knob = surface(n.n10, t.radius.toggleKnob);
+		fixedSize(knob, sz.toggleKnob, sz.toggleKnob);
+		knob.states.emplace_back(layer(StyleStates { eSelected }, t.frost.v500));
+		knob.states.emplace_back(layer(StyleStates { eDisable }, dimmed(n.n10)));
+		knob.states.emplace_back(layer(StyleStates { eDisable } | StyleStates { eSelected }, dimmed(t.frost.v500)));
+		theme.addComponentStyle(Names::toggleKnob, ::hg::move(knob));
+
+		auto pad = surface(clear, 0.F);
+		fixedSize(pad, sz.togglePad, None);
+		theme.addComponentStyle(Names::togglePad, ::hg::move(pad));
+	}
+
 	theme.addComponentStyle(EditorUiComponentNames::panelPlaceholder, surface(n.n3, 0.F));
 	theme.addComponentStyle("[Card] > background"sv, surface(n.n3, t.radius.island, n.n5));
 
@@ -322,10 +416,17 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 	theme.addComponentStyle(uikit::UikitComponentNames::toastSuccess, surface(n.n2, 10.F, n.n7));
 	theme.addComponentStyle(uikit::UikitComponentNames::toastWarning, surface(n.n2, 10.F, n.n7));
 	theme.addComponentStyle(uikit::UikitComponentNames::toastError, surface(n.n2, 10.F, n.n7));
-	theme.addComponentStyle(uikit::UikitComponentNames::toastInfoIcon, surface(t.semantic.info, t.radius.checkbox));
-	theme.addComponentStyle(uikit::UikitComponentNames::toastSuccessIcon, surface(t.semantic.success, t.radius.checkbox));
-	theme.addComponentStyle(uikit::UikitComponentNames::toastWarningIcon, surface(t.semantic.warning, t.radius.checkbox));
-	theme.addComponentStyle(uikit::UikitComponentNames::toastErrorIcon, surface(t.semantic.danger, t.radius.checkbox));
+	// The icon placeholders size themselves; the toast card pins the same size on its own icon.
+	for (const auto& [key, color] : std::array<std::pair<StringView, engine::color>, 4> {
+		     std::pair { uikit::UikitComponentNames::toastInfoIcon, t.semantic.info },
+		     std::pair { uikit::UikitComponentNames::toastSuccessIcon, t.semantic.success },
+		     std::pair { uikit::UikitComponentNames::toastWarningIcon, t.semantic.warning },
+		     std::pair { uikit::UikitComponentNames::toastErrorIcon, t.semantic.danger }
+	     }) {
+		auto icon = surface(color, t.radius.checkbox);
+		fixedSize(icon, t.size.toastIcon, t.size.toastIcon);
+		theme.addComponentStyle(key, ::hg::move(icon));
+	}
 
 	{
 		using Names = uikit::UikitComponentNames;

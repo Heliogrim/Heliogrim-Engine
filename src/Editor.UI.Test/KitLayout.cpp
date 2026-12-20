@@ -4,6 +4,7 @@
 
 #include <Editor.UI.Theme/EditorTheme.hpp>
 #include <Editor.UI.Theme/EditorTokens.hpp>
+#include <Engine.Reflow.Uikit/Molecule/Layout/Stack.hpp>
 
 import Engine.Common;
 import Engine.Reflow;
@@ -222,6 +223,78 @@ namespace hg::test {
 			const auto inset = 2.F * (t.size.segmentPad + t.size.border);
 			EXPECT_FLOAT_EQ(sum + 2.F * t.size.segmentGap + inset, width);
 			EXPECT_FLOAT_EQ(group->getLayoutState().layoutSize.x, width);
+		}
+	}
+
+	TEST_F(KitLayout, CheckboxAndToggleKeepSize) {
+		const auto& t = editor::ui::editorTokens;
+
+		const auto labelOf = [](ref<const sptr<uikit::Checkbox>> checkbox_) {
+			return std::dynamic_pointer_cast<uikit::Text>((*checkbox_->children())[2]);
+		};
+
+		// A 4 px parent presses every part to shrink; a 400 px parent with a growing sibling presses every part to grow.
+		for (const auto width : { 4.F, 400.F }) {
+			ctx.localSize = math::vec2 { width, 120.F };
+			auto row = make_sptr<uikit::HorizontalLayout>();
+			row->set<attr::BoxLayout::widthGrow>(1.F);
+			row->set<attr::BoxLayout::heightGrow>(1.F);
+
+			const auto lamp = uikit::makeCheckbox(uikit::CheckboxStyle::eLamp, "A long label which cannot fit");
+			const auto tick = uikit::makeCheckbox(uikit::CheckboxStyle::eTick, "A long label which cannot fit");
+			const auto shortLamp = uikit::makeCheckbox(uikit::CheckboxStyle::eLamp, "A");
+			const auto toggle = uikit::makeToggle();
+			const auto onToggle = uikit::makeToggle(true);
+			auto filler = make_sptr<uikit::Surface>();
+			filler->set<attr::BoxLayout::widthGrow>(1.F);
+			filler->set<attr::BoxLayout::heightGrow>(1.F);
+
+			for (const auto& child : std::initializer_list<sptr<Widget>> { lamp, tick, shortLamp, toggle, onToggle, filler }) {
+				row->addChild(child);
+			}
+
+			mount(row);
+
+			for (const auto& checkbox : { lamp, tick }) {
+				const auto host = std::dynamic_pointer_cast<uikit::Stack>((*checkbox->children())[0]);
+				ASSERT_NE(host, nullptr);
+				EXPECT_FLOAT_EQ(host->getLayoutState().layoutSize.x, t.size.checkbox + 2.F * t.size.checkboxRingSpace);
+				EXPECT_FLOAT_EQ(host->getLayoutAttributes().valueOf<attr::BoxLayout::padding>().x, t.size.checkboxRingSpace);
+				const auto& box = (*host->children())[0]->getLayoutState().layoutSize;
+				EXPECT_FLOAT_EQ(box.x, t.size.checkbox);
+				EXPECT_FLOAT_EQ(box.y, t.size.checkbox);
+				EXPECT_FLOAT_EQ(checkbox->getLayoutAttributes().get<attr::BoxLayout::widthShrink>(), 0.F);
+				EXPECT_FLOAT_EQ(checkbox->getLayoutAttributes().get<attr::BoxLayout::heightShrink>(), 0.F);
+				EXPECT_FLOAT_EQ(checkbox->getLayoutAttributes().get<attr::BoxLayout::widthGrow>(), 0.F);
+				EXPECT_FLOAT_EQ(checkbox->getLayoutAttributes().get<attr::BoxLayout::heightGrow>(), 0.F);
+
+				const auto label = labelOf(checkbox);
+				ASSERT_NE(label, nullptr);
+				EXPECT_EQ(label->getStyleAttributes().valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eNoWrap);
+				EXPECT_FLOAT_EQ(label->getLayoutState().layoutSize.y, labelOf(shortLamp)->getLayoutState().layoutSize.y);
+			}
+
+			for (const auto& toggleWidget : { toggle, onToggle }) {
+				EXPECT_FLOAT_EQ(toggleWidget->getLayoutState().layoutSize.x, t.size.toggleWidth + 2.F * t.size.toggleHalo);
+				EXPECT_FLOAT_EQ(toggleWidget->getLayoutState().layoutSize.y, t.size.toggleHeight + 2.F * t.size.toggleHalo);
+				EXPECT_FLOAT_EQ(toggleWidget->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 0.F);
+				EXPECT_FLOAT_EQ(toggleWidget->getLayoutAttributes().valueOf<attr::BoxLayout::heightShrink>(), 0.F);
+				EXPECT_FLOAT_EQ(toggleWidget->getLayoutAttributes().valueOf<attr::BoxLayout::widthGrow>(), 0.F);
+				EXPECT_FLOAT_EQ(toggleWidget->getLayoutAttributes().valueOf<attr::BoxLayout::heightGrow>(), 0.F);
+			}
+
+			const auto trackRowOf = [](ref<const sptr<uikit::Toggle>> widget_) {
+				return std::dynamic_pointer_cast<uikit::HorizontalLayout>((*widget_->children())[1]);
+			};
+			const auto offRow = trackRowOf(toggle);
+			const auto onRow = trackRowOf(onToggle);
+			ASSERT_NE(offRow, nullptr);
+			ASSERT_NE(onRow, nullptr);
+
+			const auto offX = (*offRow->children())[1]->getLayoutState().layoutOffset.x - toggle->getLayoutState().layoutOffset.x;
+			const auto onX = (*onRow->children())[1]->getLayoutState().layoutOffset.x - onToggle->getLayoutState().layoutOffset.x;
+			EXPECT_FLOAT_EQ(offX, t.size.toggleHalo + t.size.togglePad);
+			EXPECT_FLOAT_EQ(onX, t.size.toggleHalo + t.size.toggleWidth - t.size.togglePad - t.size.toggleKnob);
 		}
 	}
 }

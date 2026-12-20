@@ -16,6 +16,8 @@ namespace hg::engine::reflow::uikit {
 	public:
 		Stack();
 
+		explicit Stack(mref<ReflowClassList> classList_);
+
 		~Stack() override;
 
 	public:
