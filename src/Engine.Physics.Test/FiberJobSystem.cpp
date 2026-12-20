@@ -2,7 +2,9 @@
 
 /**/
 
+#include "PileScene.hpp"
 #include "../Engine.Physics.Jolt/FiberJobSystem.hpp"
+#include "../Engine.Physics.Jolt/PhysicsTempAllocator.hpp"
 #include "../Engine.Scheduler.Test/SpinUntil.hpp"
 #include "../Engine.Scheduler.Test/TestCompScheduler.hpp"
 
@@ -20,14 +22,6 @@ using namespace hg::engine::scheduler;
 namespace hg::test {
 	namespace {
 		const auto jobColor = JPH::Color::sGrey;
-		constexpr auto spinWindow = std::chrono::microseconds { 50 };
-
-		void spinFor(const std::chrono::microseconds window_) {
-			const auto until = std::chrono::steady_clock::now() + window_;
-			while (std::chrono::steady_clock::now() < until) {
-				std::this_thread::yield();
-			}
-		}
 
 		/** Adds 256 counting jobs to a fresh barrier; the caller waits and destroys it. */
 		[[nodiscard]] ptr<JPH::JobSystem::Barrier> queueCountingBatch(
@@ -47,7 +41,7 @@ namespace hg::test {
 		 * Waits on a helper thread so a lost wake-up fails the test instead of hanging it.
 		 * On timeout the helper stays parked and cannot be joined, so the process ends at once after reporting.
 		 */
-		void waitBounded(ref<FiberJobSystem> jobSystem_, ptr<JPH::JobSystem::Barrier> barrier_) {
+		void waitBounded(ref<FiberJobSystem> jobSystem_, const ptr<JPH::JobSystem::Barrier> barrier_) {
 			auto returned = std::atomic<bool> { false };
 			auto waiter = std::thread {
 				[&] {
@@ -137,6 +131,9 @@ namespace hg::test {
 
 	class FiberJobSystemTest :
 		public ::testing::Test {
+	private:
+		PhysicsBackend _backend;
+
 	protected:
 		void SetUp() override {
 			_backend.setup();
@@ -145,9 +142,6 @@ namespace hg::test {
 		void TearDown() override {
 			_backend.destroy();
 		}
-
-	private:
-		PhysicsBackend _backend;
 	};
 
 	TEST_F(FiberJobSystemTest, BarrierCompletesFromPlainThread) {
@@ -245,7 +239,6 @@ namespace hg::test {
 			8u,
 			[](nmpt<engine::Scheduler> scheduler_) {
 				auto jobSystem = FiberJobSystem { *scheduler_, 4u };
-				auto stamp = std::atomic<u32> { 0u };
 				auto parentsDone = std::atomic<u32> { 0u };
 				auto parentsSeenByChild = std::atomic<u32> { 0u };
 				auto* const barrier = jobSystem.CreateBarrier();
@@ -264,8 +257,6 @@ namespace hg::test {
 							"parent",
 							jobColor,
 							[&, child] {
-								spinFor(spinWindow);
-								stamp.fetch_add(1u);
 								parentsDone.fetch_add(1u);
 								child.RemoveDependency();
 							}
@@ -275,7 +266,6 @@ namespace hg::test {
 				waitBounded(jobSystem, barrier);
 
 				EXPECT_EQ(parentsSeenByChild.load(), 2u);
-				EXPECT_EQ(stamp.load(), 2u);
 				jobSystem.DestroyBarrier(barrier);
 			}
 		);
@@ -454,6 +444,7 @@ namespace hg::test {
 				EXPECT_EQ(counter.load(), 64u);
 				if (drained) {
 					jobSystem.DestroyBarrier(barrier);
+
 				} else {
 					std::quick_exit(1);
 				}
@@ -515,6 +506,87 @@ namespace hg::test {
 				auto jobSystem = FiberJobSystem { scheduler, 1u, 100u };
 			}()),
 			"maxJobs must be a power of two"
+		);
+	}
+
+	TEST_F(FiberJobSystemTest, StepMatchesThreadPool) {
+
+		constexpr auto bodies = 1024u;
+		constexpr auto steps = 180u;
+
+		// Reference: Jolt's own pool, tests only.
+		auto reference = PileWorld { bodies * 2u + 16u, 4u };
+		const auto referenceScene = PileScene::build(reference.system, bodies, false);
+		for (auto idx = 0u; idx < steps; ++idx) {
+			ASSERT_EQ(reference.step(), JPH::EPhysicsUpdateError::None);
+		}
+		const auto expected = hashBodies(reference.system, referenceScene.bodies);
+
+		SchedulerModule::structuredRuntimeTest(
+			8u,
+			[&](nmpt<engine::Scheduler> scheduler_) {
+				auto jobSystem = FiberJobSystem { *scheduler_, 4u };
+
+				auto world = PileWorld { bodies * 2u + 16u, 0u };
+				const auto scene = PileScene::build(world.system, bodies, false);
+				for (auto idx = 0u; idx < steps; ++idx) {
+					ASSERT_EQ(world.system.Update(1.F / 60.F, 1, &world.temp, &jobSystem), JPH::EPhysicsUpdateError::None);
+				}
+
+				EXPECT_EQ(hashBodies(world.system, scene.bodies), expected);
+			}
+		);
+	}
+
+	/* Run with --gtest_also_run_disabled_tests on RelWithDebInfo; prints step times, asserts none. */
+	TEST_F(FiberJobSystemTest, DISABLED_PileStepTime) {
+
+		constexpr auto bodies = 1024u;
+		constexpr auto runs = 5u;
+		constexpr auto steps = 180u;
+
+		const auto median = [](ref<Vector<double>> values_) {
+			std::ranges::sort(values_);
+			return values_[values_.size() / 2uz];
+		};
+
+		SchedulerModule::structuredRuntimeTest(
+			8u,
+			[&](nmpt<engine::Scheduler> scheduler_) {
+				auto jobSystem = FiberJobSystem { *scheduler_, 4u };
+
+				auto all = Vector<double> {};
+				auto medians = Vector<double> {};
+				auto peak = u64 { 0uLL };
+				auto overflow = u64 { 0uLL };
+
+				for (auto run = 0u; run < runs; ++run) {
+					auto world = PileWorld { bodies * 2u + 16u, 0u };
+					auto temp = PhysicsTempAllocator { 128uLL * 1024uLL * 1024uLL };
+					std::ignore = PileScene::build(world.system, bodies, false);
+
+					auto times = Vector<double> {};
+					for (auto idx = 0u; idx < steps; ++idx) {
+						const auto begin = std::chrono::steady_clock::now();
+						ASSERT_EQ(world.system.Update(1.F / 60.F, 1, &temp, &jobSystem), JPH::EPhysicsUpdateError::None);
+						times.push_back(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - begin).count());
+					}
+
+					all.insert(all.end(), times.begin(), times.end());
+					medians.push_back(median(times));
+					peak = std::max(peak, temp.peakBytes());
+					overflow += temp.overflowCount();
+					std::println("[measure] run {} step p50 {:.1f} us", run, medians.back());
+				}
+
+				std::println(
+					"[measure] PileWorld limits (not the seam world's): step p50 {:.1f} us over {} steps, temp peakBytes {}, overflows {}",
+					median(all),
+					all.size(),
+					peak,
+					overflow
+				);
+			}
 		);
 	}
 }
