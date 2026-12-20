@@ -1,11 +1,13 @@
 #include <stddef.h>
 
+/**/
+
 #include "Load.hpp"
 
-import std;
 import Engine.Crypto;
 import Engine.Resource.Archive;
 import Engine.Resource.Package;
+import std;
 
 using namespace hg::engine::storage::package;
 using namespace hg::engine::resource::package;
@@ -504,8 +506,8 @@ namespace {
 		/**/
 
 		auto index = Vector<IndexType> {};
-		static_assert(sizeof(decltype(index)::value_type) == sizeof(IndexType));
-		static_assert(alignof(decltype(index)::value_type) == alignof(IndexType));
+		static_assert(sizeof(typename decltype(index)::value_type) == sizeof(IndexType));
+		static_assert(alignof(typename decltype(index)::value_type) == alignof(IndexType));
 
 		// Note: `indexSize` is already bound by the blob size.
 		index.resize(indexCount);

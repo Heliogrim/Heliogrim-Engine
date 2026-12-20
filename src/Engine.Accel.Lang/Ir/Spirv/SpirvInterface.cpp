@@ -639,10 +639,10 @@ namespace hg::engine::accel::lang::ir::spirv {
 
 			const auto& t = mod.types[e.type.index];
 			if (t.kind == TypeKind::eScalar) {
-				const auto value = scalarOf(ref_, depth_);
-				const auto id = value.has_value() ? literal(e.type, LiteralValue { *value }, e.loc) : 0uL;
+				const Opt<Value> scalar = scalarOf(ref_, depth_);
+				const auto id = scalar.has_value() ? literal(e.type, LiteralValue { *scalar }, e.loc) : 0uL;
 				if (id != 0uL) {
-					values.insert_or_assign(id, *value);
+					values.insert_or_assign(id, *scalar);
 				}
 				return id;
 			}
