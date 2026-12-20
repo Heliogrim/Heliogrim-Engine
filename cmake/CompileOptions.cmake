@@ -244,6 +244,10 @@ if (HELIOGRIM_USE_COMPILER_CACHE)
 				message(FATAL_ERROR "Could not read the MSVC compatibility version from `${CMAKE_CXX_COMPILER} -###`.")
 			endif ()
 			add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-fms-compatibility-version=${CMAKE_MATCH_1}>)
+
+			# The cache is shared by every checkout, and a BMI records its source by absolute path, which importers reopen for
+			#  debug info; embed the sources, or a BMI cached from a deleted worktree fails with "cannot open file".
+			add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/clang:-fmodules-embed-all-files>)
 		endif ()
 		message(STATUS "Using sccache: ${SCCACHE_PROGRAM}")
 	else ()
