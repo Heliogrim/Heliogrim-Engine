@@ -218,18 +218,32 @@ endif ()
 # Compile launch options
 #
 
-option(HELIOGRIM_USE_COMPILER_CACHE "Launch the C compiler through sccache (switches debug info to embedded /Z7)." ON)
+option(HELIOGRIM_USE_COMPILER_CACHE "Launch the C compiler, and C++ under clang-cl, through sccache (switches debug info to embedded /Z7)." ON)
 
 if (HELIOGRIM_USE_COMPILER_CACHE)
 	find_program(SCCACHE_PROGRAM sccache)
 	if (SCCACHE_PROGRAM)
-		# C only: sccache inlines C++ module maps (@*.modmap) into one command line, which exceeds the Windows limit (os error 206).
 		set(CMAKE_C_COMPILER_LAUNCHER "${SCCACHE_PROGRAM}")
 		# The launcher is for compiling only; linking stays uncached
 
 		# sccache cannot cache objects sharing a PDB (/Zi); embed debug info (/Z7) instead (CMP0141)
 		if ("${CMAKE_CXX_COMPILER_FRONTEND_VARIANT}" STREQUAL "MSVC" OR MSVC)
 			set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo,Profile>:Embedded>")
+		endif ()
+		# C++ only through clang-cl: verified to cache module compiles. sccache passes cl module compiles (-interface, -reference)
+		#  through uncached; clang with the GNU frontend is unverified.
+		if ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "Clang" AND "${CMAKE_CXX_COMPILER_FRONTEND_VARIANT}" STREQUAL "MSVC")
+			# shortcut: sccache inlines @*.modmap into one command line; the longest (~26.7k chars at 177 modules) still fits the Windows 32767 limit.
+			#  Drop the launcher again if a compile fails with os error 206, until sccache passes response files through.
+			set(CMAKE_CXX_COMPILER_LAUNCHER "${SCCACHE_PROGRAM}")
+
+			# clang-cl takes the MSVC version from the installed cl.exe and bakes it into every BMI, but sccache does not hash it;
+			#  pin it on the command line, or a toolset update serves stale BMIs that importers reject.
+			execute_process(COMMAND "${CMAKE_CXX_COMPILER}" "-###" -c -TP -- NUL ERROR_VARIABLE __driver_jobs OUTPUT_QUIET)
+			if (NOT __driver_jobs MATCHES "-fms-compatibility-version=([0-9.]+)")
+				message(FATAL_ERROR "Could not read the MSVC compatibility version from `${CMAKE_CXX_COMPILER} -###`.")
+			endif ()
+			add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-fms-compatibility-version=${CMAKE_MATCH_1}>)
 		endif ()
 		message(STATUS "Using sccache: ${SCCACHE_PROGRAM}")
 	else ()
