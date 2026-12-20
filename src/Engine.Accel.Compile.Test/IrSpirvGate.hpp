@@ -55,9 +55,9 @@ namespace AccelCompile {
 	/* in-memory include table: { name, source } */
 	using IncludeTable = std::initializer_list<std::pair<hg::StringView, hg::StringView>>;
 
-	/* diagnostics report through the engine logger */
+	/* diagnostics report through the engine logger; a fixture may already have set one up */
 	inline void ensureLogger() {
-		static const bool ready = (hg::Logger::setup(), true);
+		static const bool ready = (hg::Logger::destroy(), hg::Logger::setup(), true);
 		(void)ready;
 	}
 

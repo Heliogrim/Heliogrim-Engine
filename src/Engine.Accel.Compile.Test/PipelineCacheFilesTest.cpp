@@ -114,6 +114,7 @@ namespace AccelCompile {
 	public:
 		void TearDown() override {
 			Logger::destroy();
+			Logger::setup();
 			auto ec = std::error_code {};
 			std::filesystem::remove_all(dir, ec);
 		}
