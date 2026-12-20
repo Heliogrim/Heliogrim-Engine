@@ -1,7 +1,6 @@
 #include "FreeType.hpp"
 
 #include <Engine.Common/Sal.hpp>
-#include <Engine.Common/Math/Compat.inl>
 #include <Engine.Graphics/vkinc.hpp>
 
 /**/
