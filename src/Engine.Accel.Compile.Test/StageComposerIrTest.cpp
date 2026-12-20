@@ -184,6 +184,8 @@ namespace AccelCompile {
 	}
 
 	TEST(StageIrTest, ModuleWarningsNeverFailCompose) {
+		/* the warning goes through the engine logger */
+		ensureLogger();
 		auto stage = intermediateOf(
 			"@output (mode = forward, id = \"color\") f32vec4 color;\nfn main() { color = f32vec4(0.0); }\n",
 			EntryKind::eFragment
