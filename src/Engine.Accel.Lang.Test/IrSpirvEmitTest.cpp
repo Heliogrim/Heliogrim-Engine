@@ -284,6 +284,22 @@ TEST(IrSpirvEmitTest, PushMembersAtAbsoluteOffsets) {
 	EXPECT_TRUE(has(out.text, " 1 Offset 16")) << out.text;
 }
 
+TEST(IrSpirvEmitTest, DescriptorArrayFitsOnlyOpaqueClasses) {
+	const auto src = "@input (mode = bind, id = \"t\", class = texture) texture2d[4] t;\n"
+		"@compute (local_size = [1, 1, 1])\nfn main() { }\n";
+	const auto prepared = prepare(src, EntryKind::eCompute);
+	ASSERT_TRUE(prepared.has_value());
+	EXPECT_TRUE(spirv::emit(prepared->mod, prepared->layout, Tier::eDev).diagnostics.empty());
+
+	auto flipped = *prepared;
+	for (auto& binding : flipped.mod.bindings) {
+		binding.bindClass = BindClass::eUniformBuffer;
+	}
+	const auto result = spirv::emit(flipped.mod, flipped.layout, Tier::eDev);
+	ASSERT_FALSE(result.diagnostics.empty());
+	EXPECT_EQ(result.diagnostics[0].code()->key, "binding-class-mismatch");
+}
+
 TEST(IrSpirvEmitTest, TwoPushBlocksAreDiagnosed) {
 	const auto prepared = prepare(
 		"@input (mode = bind, id = \"p\", class = push) block p { f32 a; };\n"
