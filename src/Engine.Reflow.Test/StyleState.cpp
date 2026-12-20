@@ -204,4 +204,40 @@ namespace ReflowModule {
 		EXPECT_EQ(text->get<attr::TextStyle::color>(), textDefault);
 		EXPECT_EQ(image->get<attr::ImageStyle::tint>(), imageDefault);
 	}
+
+	TEST_F(RouterFixture, ForcedHoverAndPressMergeWithLiveState) {
+		c->setStyleState(InteractiveStateFlagBits::eHover, true);
+		c->setStyleState(InteractiveStateFlagBits::ePress, true);
+		EXPECT_TRUE(c->styleStates() & InteractiveStateFlagBits::eHover);
+		EXPECT_TRUE(c->styleStates() & InteractiveStateFlagBits::ePress);
+
+		move(5.F, 5.F);
+		c->setStyleState(InteractiveStateFlagBits::eHover, false);
+		c->setStyleState(InteractiveStateFlagBits::ePress, false);
+		EXPECT_TRUE(c->styleStates() & InteractiveStateFlagBits::eHover);
+		EXPECT_FALSE(c->styleStates() & InteractiveStateFlagBits::ePress);
+	}
+
+	TEST(StyleState, TextTakesComponentBoxRule) {
+		auto style = theming::ComponentStyle {};
+		style.box.with<attr::BoxLayout::padding>(Padding { 12.F, 0.F, 12.F, 0.F });
+		style.box.with<attr::BoxLayout::minHeight>(ReflowUnit { ReflowUnitType::eAbsolute, 28.F });
+
+		auto theme = theming::Theme {};
+		theme.addComponentStyle("t"sv, ::hg::move(style));
+		auto themes = Vector<theming::Theme> {};
+		themes.emplace_back(::hg::move(theme));
+
+		const auto text = make_sptr<uikit::Text>();
+		text->getStaticClassList().add("t"sv);
+
+		const auto provider = make_sptr<uikit::ThemeProvider>();
+		provider->setChild(text);
+		provider->setProviderThemes(::hg::move(themes));
+		provider->cascadeContextChange(false);
+
+		EXPECT_EQ(text->getLayoutAttributes().valueOf<attr::BoxLayout::padding>(), Padding(12.F, 0.F, 12.F, 0.F));
+		const auto expectedMin = ReflowUnit { ReflowUnitType::eAbsolute, 28.F };
+		EXPECT_EQ(text->getLayoutAttributes().valueOf<attr::BoxLayout::minHeight>(), expectedMin);
+	}
 }
