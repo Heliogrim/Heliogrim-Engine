@@ -5,12 +5,8 @@ import Engine.Common;
 import Engine.Core;
 #endif
 
-namespace JPH {
-	class PhysicsSystem;
-}
-
 namespace hg::engine::physics {
-	class JphPhysicsSystemHooks;
+	class PhysicsBackend;
 }
 
 namespace hg::engine {
@@ -42,11 +38,9 @@ namespace hg::engine {
 		void destroy() override;
 
 	private:
-		Vector<std::pair<UniquePtr<JPH::PhysicsSystem>, UniquePtr<physics::JphPhysicsSystemHooks>>> _systems;
+		UniquePtr<physics::PhysicsBackend> _backend;
 
 	public:
-		[[nodiscard]] UniqueRef<JPH::PhysicsSystem> acquireSystem();
-
-		void releaseSystem(mref<UniqueRef<JPH::PhysicsSystem>> system_);
+		[[nodiscard]] ref<physics::PhysicsBackend> backend() noexcept;
 	};
 }

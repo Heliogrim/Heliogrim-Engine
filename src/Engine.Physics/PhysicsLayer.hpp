@@ -1,18 +1,12 @@
 #pragma once
 
-#include <Jolt/Jolt.h>
-
-#include <Jolt/Physics/Collision/ObjectLayer.h>
-
-/**/
-
-#include "jolt.inc.hpp"
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Common;
+#endif
 
 namespace hg::engine::physics {
-	namespace PhysicsLayer {
-		enum PhysicsObjectLayer : JPH::ObjectLayer {
-			eStatic = 0x0,
-			eMoving = 0x1
-		};
-	}
+	enum class ObjectLayer : u16 {
+		eStatic = 0x0,
+		eMoving = 0x1
+	};
 }

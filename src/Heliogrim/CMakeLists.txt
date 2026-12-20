@@ -71,6 +71,8 @@ make_library_project(
 		${PROJECT_NAME}::Engine.Pedantic.Resource
 		${PROJECT_NAME}::Engine.Physics
 		${PROJECT_NAME}::Engine.Physics.Components
+		# shortcut: facade links backend, Engine.Physics links only its module (object files not carried), drop when module moves into backend bundle
+		${PROJECT_NAME}::Engine.Physics.Jolt
 		${PROJECT_NAME}::Engine.Physics.Scene
 		${PROJECT_NAME}::Engine.Physics.Scene.Model
 		${PROJECT_NAME}::Engine.Physics.Schedule
