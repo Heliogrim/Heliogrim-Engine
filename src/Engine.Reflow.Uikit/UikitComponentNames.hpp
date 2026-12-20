@@ -84,6 +84,11 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto noticeIconGap = "notice-icon-gap"sv;
 		constexpr static auto noticePadX = "notice-pad-x"sv;
 		constexpr static auto noticePadY = "notice-pad-y"sv;
+		constexpr static auto segment = "segment"sv;
+		constexpr static auto segmentItem = "segment-item"sv;
+		constexpr static auto segmentText = "segment-text"sv;
+		constexpr static auto segmentPad = "segment-pad"sv;
+		constexpr static auto segmentGap = "segment-gap"sv;
 		constexpr static auto tooltip = "tooltip"sv;
 
 		constexpr static auto tab = "tab"sv;

@@ -51,6 +51,7 @@ namespace hg::editor::ui {
 		f32 field = 6.F;
 		f32 menuItem = 6.F;
 		f32 segment = 7.F;
+		f32 segmentItem = 5.F;
 		f32 popup = 10.F;
 		f32 island = 10.F;
 		f32 chip = 11.F;
@@ -98,6 +99,8 @@ namespace hg::editor::ui {
 		f32 noticePadX = 9.F;
 		f32 noticePadY = 6.F;
 		f32 noticeIconGap = 7.F;
+		f32 segmentPad = 2.F;
+		f32 segmentGap = 2.F;
 	};
 
 	/** Alpha of the tinted button fills, borders and states over the surface below. */
@@ -116,6 +119,7 @@ namespace hg::editor::ui {
 		f32 noticeBadBorder = 0.30F;
 		f32 noticeInfoFill = 0.07F;
 		f32 noticeInfoBorder = 0.25F;
+		f32 segmentRing = 0.18F;
 	};
 
 	/** Fill and text of the tinted badges; the neutral badge and the info text use the coal and frost ramps. */
