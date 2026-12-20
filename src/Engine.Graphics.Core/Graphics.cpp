@@ -105,14 +105,17 @@ void Graphics::unhookEngineState() {
 		switch (entry.first) {
 			case core::UniverseAddedEvent::typeId.data: {
 				_engine->getEmitter().remove<core::UniverseAddedEvent>(entry.second);
+				_engine->getEmitter().waitIdle<core::UniverseAddedEvent>(entry.second);
 				break;
 			}
 			case core::UniverseRemoveEvent::typeId.data: {
 				_engine->getEmitter().remove<core::UniverseRemoveEvent>(entry.second);
+				_engine->getEmitter().waitIdle<core::UniverseRemoveEvent>(entry.second);
 				break;
 			}
 			case core::UniverseChangeEvent::typeId.data: {
 				_engine->getEmitter().remove<core::UniverseChangeEvent>(entry.second);
+				_engine->getEmitter().waitIdle<core::UniverseChangeEvent>(entry.second);
 				break;
 			}
 		}
