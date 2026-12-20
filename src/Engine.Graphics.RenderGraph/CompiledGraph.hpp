@@ -32,6 +32,15 @@ namespace hg::engine::render::graph {
 	/** Order-independent: hashes the interned names sorted, duplicates once. */
 	[[nodiscard]] u64 hashOf(ref<const FeatureSet> features_);
 
+	/** `name` views the declaration's readback name, valid while the `CompiledGraph` lives; `position` indexes `passes()`. */
+	struct CompiledReadback {
+		ReadbackHandle handle;
+		StringView name;
+		ResourceView source;
+		ResourceHandle target;
+		u32 position;
+	};
+
 	/**
 	 * The immutable result of one compile. Alias placement depends on the target extent, so the frame state plans it from
 	 * `graph()`, `passes()` and `lifetimes()` (D3).
@@ -51,7 +60,8 @@ namespace hg::engine::render::graph {
 			Vector<SwitchRange> switchTables_,
 			Vector<accel::FixedState> passStates_,
 			Vector<diag::Diagnostic> warnings_ = {},
-			Vector<Vector<AttachmentOps>> attachments_ = {}
+			Vector<Vector<AttachmentOps>> attachments_ = {},
+			Vector<CompiledReadback> readbacks_ = {}
 		);
 
 		~CompiledGraph();
@@ -67,6 +77,7 @@ namespace hg::engine::render::graph {
 		Vector<diag::Diagnostic> _warnings;
 		Vector<Vector<AttachmentOps>> _attachments;
 		Vector<ptr<const obs::SpanSite>> _passSites;
+		Vector<CompiledReadback> _readbacks;
 
 	public:
 		[[nodiscard]] ref<const GraphKey> key() const noexcept;
@@ -92,6 +103,9 @@ namespace hg::engine::render::graph {
 		[[nodiscard]] ref<const Vector<Vector<AttachmentOps>>> attachments() const noexcept;
 
 		[[nodiscard]] ref<const Vector<DeclaredHostTask>> hostTasks() const noexcept;
+
+		/** Empty for graphs without readbacks. */
+		[[nodiscard]] ref<const Vector<CompiledReadback>> readbacks() const noexcept;
 
 		/** Per position in `passes()`: label site registered once at compile. */
 		[[nodiscard]] ref<const Vector<ptr<const obs::SpanSite>>> passSites() const noexcept;
