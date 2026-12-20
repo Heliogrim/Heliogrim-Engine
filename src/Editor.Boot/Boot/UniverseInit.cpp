@@ -1,6 +1,5 @@
 #include "UniverseInit.hpp"
 
-#include <Engine.Assets.Type/AssetLoad.hpp>
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Common/Sal.hpp>
 

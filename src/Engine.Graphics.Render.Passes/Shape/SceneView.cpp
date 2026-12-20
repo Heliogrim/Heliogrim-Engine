@@ -1,10 +1,5 @@
 #include "SceneView.hpp"
 
-#include <Engine.Graphics/API/VkTranslate.hpp>
-#include <Engine.Graphics/Texture/Texture.hpp>
-#include <Engine.Graphics/Texture/TextureResource.hpp>
-#include <Engine.Graphics/Texture/TextureView.hpp>
-
 #include "SceneShape.hpp"
 #include "TextureViewOf.hpp"
 #include "../Depth/DepthBlock.hpp"

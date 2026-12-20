@@ -5,7 +5,6 @@
 #include "Graphics.hpp"
 
 #include <Engine.Common/__macro.hpp>
-#include <Engine.Common/Math/__default.inl>
 
 import Engine.Common;
 import Engine.Core;
