@@ -87,5 +87,7 @@ namespace hg {
 
 /**/
 
-template <class T, class E>
-struct tl::detail::is_expected_impl<hg::Result<T, E>> : std::true_type {};
+namespace tl::detail {
+	template <class T, class E>
+	struct is_expected_impl<hg::Result<T, E>> : std::true_type {};
+}

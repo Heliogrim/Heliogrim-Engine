@@ -189,9 +189,11 @@ namespace hg::engine::acs {
 	};
 }
 
-template <>
-struct std::hash<hg::engine::acs::ReactorFn> {
-	[[nodiscard]] size_t operator()(const hg::engine::acs::ReactorFn& fn_) const noexcept {
-		return std::hash<void (*)()> {}(fn_.address);
-	}
-};
+namespace std {
+	template <>
+	struct hash<hg::engine::acs::ReactorFn> {
+		[[nodiscard]] size_t operator()(const hg::engine::acs::ReactorFn& fn_) const noexcept {
+			return std::hash<void (*)()> {}(fn_.address);
+		}
+	};
+}
