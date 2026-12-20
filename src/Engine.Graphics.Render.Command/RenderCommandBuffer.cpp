@@ -468,7 +468,19 @@ void RenderCommandBuffer::bindImage(const StringView id_, const graph::ResourceV
 }
 
 void RenderCommandBuffer::bindMaterialImage(const StringView id_, const u64 nativeView_) noexcept {
-	link(_last, alloc().allocateCommand<BindMaterialImageRCmd>(id_, nativeView_).value());
+	bindMaterialImages(id_, std::span<const u64> { &nativeView_, 1uz });
+}
+
+void RenderCommandBuffer::bindMaterialImages(const StringView id_, const std::span<const u64> nativeViews_) noexcept {
+	if (nativeViews_.empty()) {
+		return;
+	}
+
+	auto* const cmd = alloc().allocateCommandExtra<BindMaterialImageRCmd>(
+		nativeViews_.size() * sizeof(u64), id_, static_cast<u32>(nativeViews_.size())
+	).value();
+	CopyTo(nativeViews_, cmd->data());
+	link(_last, cmd);
 }
 
 void RenderCommandBuffer::bindBuffer(

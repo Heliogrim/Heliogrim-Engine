@@ -52,6 +52,97 @@ TEST_F(DescriptorArenaGpu, GrowsPastFirstPool) {
 	vkDevice.destroyDescriptorSetLayout(layout);
 }
 
+TEST_F(DescriptorArenaGpu, FitsLargeImageArray) {
+	const auto vkDevice = device()->vkDevice();
+	constexpr auto count = 1024uL;
+	const auto& limits = device()->vkPhysicalDevice().getProperties().limits;
+	if (limits.maxDescriptorSetSampledImages < count || limits.maxPerStageDescriptorSampledImages < count) {
+		GTEST_SKIP() << "the device cannot hold a 1024-element image array in one set";
+	}
+
+	const auto binding = ::vk::DescriptorSetLayoutBinding {
+		0uL, ::vk::DescriptorType::eSampledImage, count, ::vk::ShaderStageFlagBits::eAll
+	};
+	const VkDescriptorSetLayout layout = makeLayout(std::span { &binding, 1uz });
+
+	{
+		VkDescriptorArena arena { vkDevice };
+		auto set = VkDescriptorSet {};
+		VkDescriptorDemand demand {};
+		demand[0] = count;
+		arena.allocate(std::span { &layout, 1uz }, std::span { &set, 1uz }, demand);
+		EXPECT_NE(set, nullptr);
+	}
+
+	vkDevice.destroyDescriptorSetLayout(layout);
+	EXPECT_TRUE(validation().messages().empty());
+}
+
+TEST_F(DescriptorArenaGpu, RejectsPoolSizesPastU32) {
+	const auto vkDevice = device()->vkDevice();
+	const auto binding = ::vk::DescriptorSetLayoutBinding {
+		0uL, ::vk::DescriptorType::eUniformBuffer, 1uL, ::vk::ShaderStageFlagBits::eAll
+	};
+	const VkDescriptorSetLayout layout = makeLayout(std::span { &binding, 1uz });
+
+	{
+		VkDescriptorArena arena { vkDevice };
+		const std::vector<VkDescriptorSetLayout> layouts(70000uz, layout);
+		std::vector<VkDescriptorSet> sets(70000uz);
+		VkDescriptorDemand demand {};
+		demand[0] = 70000uL;
+
+		// 70000 sets of 70000 descriptors is past u32 and must not wrap into a small pool.
+		try {
+			arena.allocate(layouts, sets, demand);
+			ADD_FAILURE() << "expected the oversized pool request to throw";
+		} catch (const ::vk::SystemError& error) {
+			EXPECT_NE(std::string_view { error.what() }.find("exceeds u32"), std::string_view::npos);
+		}
+		EXPECT_EQ(arena.poolCount(), 1uz);
+	}
+
+	vkDevice.destroyDescriptorSetLayout(layout);
+}
+
+TEST_F(DescriptorArenaGpu, SkipsPoolsGrownForAnotherType) {
+	const auto vkDevice = device()->vkDevice();
+	constexpr auto count = 1024uL;
+	const auto& limits = device()->vkPhysicalDevice().getProperties().limits;
+	if (limits.maxDescriptorSetSampledImages < count || limits.maxDescriptorSetSamplers < count) {
+		GTEST_SKIP() << "the device cannot hold a 1024-element array in one set";
+	}
+
+	const auto images = ::vk::DescriptorSetLayoutBinding {
+		0uL, ::vk::DescriptorType::eSampledImage, count, ::vk::ShaderStageFlagBits::eAll
+	};
+	const auto samplers = ::vk::DescriptorSetLayoutBinding {
+		0uL, ::vk::DescriptorType::eSampler, count, ::vk::ShaderStageFlagBits::eAll
+	};
+	const VkDescriptorSetLayout imageLayout = makeLayout(std::span { &images, 1uz });
+	const VkDescriptorSetLayout samplerLayout = makeLayout(std::span { &samplers, 1uz });
+
+	{
+		VkDescriptorArena arena { vkDevice };
+		auto set = VkDescriptorSet {};
+		VkDescriptorDemand imageDemand {};
+		imageDemand[0] = count;
+		arena.allocate(std::span { &imageLayout, 1uz }, std::span { &set, 1uz }, imageDemand);
+
+		// The pool grown for images cannot hold samplers; it is skipped instead of attempted.
+		VkDescriptorDemand samplerDemand {};
+		samplerDemand[1] = count;
+		arena.allocate(std::span { &samplerLayout, 1uz }, std::span { &set, 1uz }, samplerDemand);
+		EXPECT_NE(set, nullptr);
+		EXPECT_EQ(arena.poolCount(), 3uz);
+		EXPECT_EQ(arena.failedAttempts(), 0uz);
+	}
+
+	vkDevice.destroyDescriptorSetLayout(imageLayout);
+	vkDevice.destroyDescriptorSetLayout(samplerLayout);
+	EXPECT_TRUE(validation().messages().empty());
+}
+
 TEST_F(DescriptorArenaGpu, ResetReusesPools) {
 	const auto vkDevice = device()->vkDevice();
 	const auto binding = ::vk::DescriptorSetLayoutBinding {

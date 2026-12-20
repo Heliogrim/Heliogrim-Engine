@@ -4,8 +4,9 @@
 
 #include <Engine.Graphics/vkinc.hpp>
 
-#include "../Harness/FunctionTarget.hpp"
 #include "../Harness/ExecutorGpu.hpp"
+#include "../Harness/FlatImage.hpp"
+#include "../Harness/FunctionTarget.hpp"
 #include "../Harness/GpuTest.hpp"
 #include "../Harness/HostBuffer.hpp"
 
@@ -1205,4 +1206,181 @@ TEST_F(CommandGpu, ScissorClipsClear) {
 
 	executor.retire(0uL, timeline);
 	EXPECT_TRUE(validation().messages().empty());
+}
+
+namespace {
+	// GLSL source: #version 450, GL_EXT_samplerless_texture_functions, local_size_x = 1, texture2D textures[4] at set 0 binding 0, writeonly buffer Out { vec4 sum; } at binding 1, main sums texelFetch(textures[0..3], ivec2(0), 0) into outBuf.sum.
+	// shortcut: precompiled glslc output of a compute shader that texelFetches textures[0..3] (constant indices, set 0 binding 0, texture2D[4]) into a storage buffer (binding 1); regenerate with glslc if it changes
+	constexpr std::array<u32, 313> arraySpirv {
+		0x07230203, 0x00010000, 0x000d000b, 0x0000002d, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
+		0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
+		0x0005000f, 0x00000005, 0x00000004, 0x6e69616d, 0x00000000, 0x00060010, 0x00000004, 0x00000011,
+		0x00000001, 0x00000001, 0x00000001, 0x00030003, 0x00000002, 0x000001c2, 0x000b0004, 0x455f4c47,
+		0x735f5458, 0x6c706d61, 0x656c7265, 0x745f7373, 0x75747865, 0x665f6572, 0x74636e75, 0x736e6f69,
+		0x00000000, 0x000a0004, 0x475f4c47, 0x4c474f4f, 0x70635f45, 0x74735f70, 0x5f656c79, 0x656e696c,
+		0x7269645f, 0x69746365, 0x00006576, 0x00080004, 0x475f4c47, 0x4c474f4f, 0x6e695f45, 0x64756c63,
+		0x69645f65, 0x74636572, 0x00657669, 0x00040005, 0x00000004, 0x6e69616d, 0x00000000, 0x00030005,
+		0x00000008, 0x0074754f, 0x00040006, 0x00000008, 0x00000000, 0x006d7573, 0x00040005, 0x0000000a,
+		0x4274756f, 0x00006675, 0x00050005, 0x00000012, 0x74786574, 0x73657275, 0x00000000, 0x00030047,
+		0x00000008, 0x00000003, 0x00040048, 0x00000008, 0x00000000, 0x00000019, 0x00050048, 0x00000008,
+		0x00000000, 0x00000023, 0x00000000, 0x00030047, 0x0000000a, 0x00000019, 0x00040047, 0x0000000a,
+		0x00000021, 0x00000001, 0x00040047, 0x0000000a, 0x00000022, 0x00000000, 0x00040047, 0x00000012,
+		0x00000021, 0x00000000, 0x00040047, 0x00000012, 0x00000022, 0x00000000, 0x00040047, 0x0000002c,
+		0x0000000b, 0x00000019, 0x00020013, 0x00000002, 0x00030021, 0x00000003, 0x00000002, 0x00030016,
+		0x00000006, 0x00000020, 0x00040017, 0x00000007, 0x00000006, 0x00000004, 0x0003001e, 0x00000008,
+		0x00000007, 0x00040020, 0x00000009, 0x00000002, 0x00000008, 0x0004003b, 0x00000009, 0x0000000a,
+		0x00000002, 0x00040015, 0x0000000b, 0x00000020, 0x00000001, 0x0004002b, 0x0000000b, 0x0000000c,
+		0x00000000, 0x00090019, 0x0000000d, 0x00000006, 0x00000001, 0x00000000, 0x00000000, 0x00000000,
+		0x00000001, 0x00000000, 0x00040015, 0x0000000e, 0x00000020, 0x00000000, 0x0004002b, 0x0000000e,
+		0x0000000f, 0x00000004, 0x0004001c, 0x00000010, 0x0000000d, 0x0000000f, 0x00040020, 0x00000011,
+		0x00000000, 0x00000010, 0x0004003b, 0x00000011, 0x00000012, 0x00000000, 0x00040020, 0x00000013,
+		0x00000000, 0x0000000d, 0x00040017, 0x00000016, 0x0000000b, 0x00000002, 0x0005002c, 0x00000016,
+		0x00000017, 0x0000000c, 0x0000000c, 0x0004002b, 0x0000000b, 0x00000019, 0x00000001, 0x0004002b,
+		0x0000000b, 0x0000001e, 0x00000002, 0x0004002b, 0x0000000b, 0x00000023, 0x00000003, 0x00040020,
+		0x00000028, 0x00000002, 0x00000007, 0x00040017, 0x0000002a, 0x0000000e, 0x00000003, 0x0004002b,
+		0x0000000e, 0x0000002b, 0x00000001, 0x0006002c, 0x0000002a, 0x0000002c, 0x0000002b, 0x0000002b,
+		0x0000002b, 0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005,
+		0x00050041, 0x00000013, 0x00000014, 0x00000012, 0x0000000c, 0x0004003d, 0x0000000d, 0x00000015,
+		0x00000014, 0x0007005f, 0x00000007, 0x00000018, 0x00000015, 0x00000017, 0x00000002, 0x0000000c,
+		0x00050041, 0x00000013, 0x0000001a, 0x00000012, 0x00000019, 0x0004003d, 0x0000000d, 0x0000001b,
+		0x0000001a, 0x0007005f, 0x00000007, 0x0000001c, 0x0000001b, 0x00000017, 0x00000002, 0x0000000c,
+		0x00050081, 0x00000007, 0x0000001d, 0x00000018, 0x0000001c, 0x00050041, 0x00000013, 0x0000001f,
+		0x00000012, 0x0000001e, 0x0004003d, 0x0000000d, 0x00000020, 0x0000001f, 0x0007005f, 0x00000007,
+		0x00000021, 0x00000020, 0x00000017, 0x00000002, 0x0000000c, 0x00050081, 0x00000007, 0x00000022,
+		0x0000001d, 0x00000021, 0x00050041, 0x00000013, 0x00000024, 0x00000012, 0x00000023, 0x0004003d,
+		0x0000000d, 0x00000025, 0x00000024, 0x0007005f, 0x00000007, 0x00000026, 0x00000025, 0x00000017,
+		0x00000002, 0x0000000c, 0x00050081, 0x00000007, 0x00000027, 0x00000022, 0x00000026, 0x00050041,
+		0x00000028, 0x00000029, 0x0000000a, 0x0000000c, 0x0003003e, 0x00000029, 0x00000027, 0x000100fd,
+		0x00010038
+	};
+
+	// shortcut: same as arraySpirv with texture2D[20], summing textures[0], [17], [18], [19]; source:
+	//   layout(set = 0, binding = 0) uniform texture2D textures[20]; (rest as above, indices 0, 17, 18, 19)
+	constexpr std::array<u32, 313> wideArraySpirv {
+		0x07230203, 0x00010000, 0x000d000b, 0x0000002d, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
+		0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
+		0x0005000f, 0x00000005, 0x00000004, 0x6e69616d, 0x00000000, 0x00060010, 0x00000004, 0x00000011,
+		0x00000001, 0x00000001, 0x00000001, 0x00030003, 0x00000002, 0x000001c2, 0x000b0004, 0x455f4c47,
+		0x735f5458, 0x6c706d61, 0x656c7265, 0x745f7373, 0x75747865, 0x665f6572, 0x74636e75, 0x736e6f69,
+		0x00000000, 0x000a0004, 0x475f4c47, 0x4c474f4f, 0x70635f45, 0x74735f70, 0x5f656c79, 0x656e696c,
+		0x7269645f, 0x69746365, 0x00006576, 0x00080004, 0x475f4c47, 0x4c474f4f, 0x6e695f45, 0x64756c63,
+		0x69645f65, 0x74636572, 0x00657669, 0x00040005, 0x00000004, 0x6e69616d, 0x00000000, 0x00030005,
+		0x00000008, 0x0074754f, 0x00040006, 0x00000008, 0x00000000, 0x006d7573, 0x00040005, 0x0000000a,
+		0x4274756f, 0x00006675, 0x00050005, 0x00000012, 0x74786574, 0x73657275, 0x00000000, 0x00030047,
+		0x00000008, 0x00000003, 0x00040048, 0x00000008, 0x00000000, 0x00000019, 0x00050048, 0x00000008,
+		0x00000000, 0x00000023, 0x00000000, 0x00030047, 0x0000000a, 0x00000019, 0x00040047, 0x0000000a,
+		0x00000021, 0x00000001, 0x00040047, 0x0000000a, 0x00000022, 0x00000000, 0x00040047, 0x00000012,
+		0x00000021, 0x00000000, 0x00040047, 0x00000012, 0x00000022, 0x00000000, 0x00040047, 0x0000002c,
+		0x0000000b, 0x00000019, 0x00020013, 0x00000002, 0x00030021, 0x00000003, 0x00000002, 0x00030016,
+		0x00000006, 0x00000020, 0x00040017, 0x00000007, 0x00000006, 0x00000004, 0x0003001e, 0x00000008,
+		0x00000007, 0x00040020, 0x00000009, 0x00000002, 0x00000008, 0x0004003b, 0x00000009, 0x0000000a,
+		0x00000002, 0x00040015, 0x0000000b, 0x00000020, 0x00000001, 0x0004002b, 0x0000000b, 0x0000000c,
+		0x00000000, 0x00090019, 0x0000000d, 0x00000006, 0x00000001, 0x00000000, 0x00000000, 0x00000000,
+		0x00000001, 0x00000000, 0x00040015, 0x0000000e, 0x00000020, 0x00000000, 0x0004002b, 0x0000000e,
+		0x0000000f, 0x00000014, 0x0004001c, 0x00000010, 0x0000000d, 0x0000000f, 0x00040020, 0x00000011,
+		0x00000000, 0x00000010, 0x0004003b, 0x00000011, 0x00000012, 0x00000000, 0x00040020, 0x00000013,
+		0x00000000, 0x0000000d, 0x00040017, 0x00000016, 0x0000000b, 0x00000002, 0x0005002c, 0x00000016,
+		0x00000017, 0x0000000c, 0x0000000c, 0x0004002b, 0x0000000b, 0x00000019, 0x00000011, 0x0004002b,
+		0x0000000b, 0x0000001e, 0x00000012, 0x0004002b, 0x0000000b, 0x00000023, 0x00000013, 0x00040020,
+		0x00000028, 0x00000002, 0x00000007, 0x00040017, 0x0000002a, 0x0000000e, 0x00000003, 0x0004002b,
+		0x0000000e, 0x0000002b, 0x00000001, 0x0006002c, 0x0000002a, 0x0000002c, 0x0000002b, 0x0000002b,
+		0x0000002b, 0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005,
+		0x00050041, 0x00000013, 0x00000014, 0x00000012, 0x0000000c, 0x0004003d, 0x0000000d, 0x00000015,
+		0x00000014, 0x0007005f, 0x00000007, 0x00000018, 0x00000015, 0x00000017, 0x00000002, 0x0000000c,
+		0x00050041, 0x00000013, 0x0000001a, 0x00000012, 0x00000019, 0x0004003d, 0x0000000d, 0x0000001b,
+		0x0000001a, 0x0007005f, 0x00000007, 0x0000001c, 0x0000001b, 0x00000017, 0x00000002, 0x0000000c,
+		0x00050081, 0x00000007, 0x0000001d, 0x00000018, 0x0000001c, 0x00050041, 0x00000013, 0x0000001f,
+		0x00000012, 0x0000001e, 0x0004003d, 0x0000000d, 0x00000020, 0x0000001f, 0x0007005f, 0x00000007,
+		0x00000021, 0x00000020, 0x00000017, 0x00000002, 0x0000000c, 0x00050081, 0x00000007, 0x00000022,
+		0x0000001d, 0x00000021, 0x00050041, 0x00000013, 0x00000024, 0x00000012, 0x00000023, 0x0004003d,
+		0x0000000d, 0x00000025, 0x00000024, 0x0007005f, 0x00000007, 0x00000026, 0x00000025, 0x00000017,
+		0x00000002, 0x0000000c, 0x00050081, 0x00000007, 0x00000027, 0x00000022, 0x00000026, 0x00050041,
+		0x00000028, 0x00000029, 0x0000000a, 0x0000000c, 0x0003003e, 0x00000029, 0x00000027, 0x000100fd,
+		0x00010038
+	};
+
+	void bindArrayRig(ref<Commands> test_, const std::span<const u32> spirv_, const u32 count_, const u32 viewCount_) {
+		const auto& device = test_.device();
+		const auto dev = device->vkDevice();
+		const auto module = dev.createShaderModule({ {}, spirv_.size() * sizeof(u32), spirv_.data() });
+		const auto bindings = std::array {
+			vk::DescriptorSetLayoutBinding { 0uL, vk::DescriptorType::eSampledImage, count_, vk::ShaderStageFlagBits::eCompute },
+			vk::DescriptorSetLayoutBinding { 1uL, vk::DescriptorType::eStorageBuffer, 1uL, vk::ShaderStageFlagBits::eCompute }
+		};
+		const auto setLayout = dev.createDescriptorSetLayout({ {}, static_cast<u32>(bindings.size()), bindings.data() });
+		const auto layout = dev.createPipelineLayout({ {}, 1uL, &setLayout });
+		const auto pipe = dev.createComputePipeline(
+			{}, { {}, vk::PipelineShaderStageCreateInfo { {}, vk::ShaderStageFlagBits::eCompute, module, "main" }, layout }
+		).value;
+
+		engine::accel::BindGroup group {};
+		group.drvAux = reinterpret_cast<ptr<void>>(static_cast<VkDescriptorSetLayout>(setLayout));
+		group.elements.push_back({ String { "gpu-test.textures" }, engine::accel::BindType::eTexture, count_ });
+		group.elements.push_back({ String { "gpu-test.out" }, engine::accel::BindType::eStorageBuffer });
+		engine::accel::BindLayout bindLayout {};
+		bindLayout.groups.push_back(std::move(group));
+		auto compute = make_smr<engine::accel::VkComputePipeline>(smr<const engine::accel::AccelerationEffect> {}, nullptr);
+		compute->_vkPipeLayout = reinterpret_cast<decltype(compute->_vkPipeLayout)>(static_cast<VkPipelineLayout>(layout));
+		compute->_vkPipe = reinterpret_cast<decltype(compute->_vkPipe)>(static_cast<VkPipeline>(pipe));
+		compute->setBindingLayout(std::move(bindLayout));
+
+		{
+			auto images = std::deque<FlatImage> {};
+			auto views = Vector<u64> {};
+			for (auto i = 0uL; i < viewCount_; ++i) {
+				images.emplace_back(device, std::array { 1.F, 0.F, 0.F, 1.F });
+				views.push_back(images.back().view());
+			}
+			const auto out = std::array<std::byte, 16> {};
+
+			RenderCommandBuffer cmd {};
+			cmd.begin();
+			cmd.bindComputePipeline(clone(compute).into<engine::accel::ComputePipeline>());
+			cmd.bindMaterialImages(StringView { "gpu-test.textures" }, views);
+			cmd.bindData(StringView { "gpu-test.out" }, out);
+			cmd.dispatch(1uL, 1uL, 1uL);
+			cmd.end();
+			if (viewCount_ == count_) {
+				recordWithView(device, cmd, VK_NULL_HANDLE);
+			} else {
+				try {
+					recordWithView(device, cmd, VK_NULL_HANDLE);
+					ADD_FAILURE() << "expected the view count mismatch to throw";
+				} catch (const std::runtime_error& error) {
+					EXPECT_NE(std::string_view { error.what() }.find(viewCount_ < count_ ? "the array binding has" : "views bound for"), std::string_view::npos);
+				}
+			}
+		}
+
+		dev.destroyPipeline(pipe);
+		dev.destroyPipelineLayout(layout);
+		dev.destroyDescriptorSetLayout(setLayout);
+		dev.destroyShaderModule(module);
+		EXPECT_TRUE(test_.validation().messages().empty());
+	}
+}
+
+TEST_F(Commands, BindMaterialImagesWritesEveryElement) {
+	bindArrayRig(*this, arraySpirv, 4uL, 4uL);
+}
+
+TEST_F(Commands, BindMaterialImagesBeyondSixteenElements) {
+	bindArrayRig(*this, wideArraySpirv, 20uL, 20uL);
+}
+
+TEST_F(Commands, BindMaterialImagesRejectsFewerViewsThanTheArray) {
+	bindArrayRig(*this, arraySpirv, 4uL, 3uL);
+}
+
+TEST_F(Commands, BindMaterialImagesRejectsMoreViewsThanTheArray) {
+	bindArrayRig(*this, arraySpirv, 4uL, 5uL);
+}
+
+TEST_F(Commands, BindMaterialImagesIgnoresAnEmptySpan) {
+	RenderCommandBuffer cmd {};
+	cmd.begin();
+	cmd.bindMaterialImages(StringView { "gpu-test.textures" }, std::span<const u64> {});
+
+	ASSERT_NE(cmd.root(), nullptr);
+	EXPECT_EQ(cmd.root()->next, nullptr);
 }

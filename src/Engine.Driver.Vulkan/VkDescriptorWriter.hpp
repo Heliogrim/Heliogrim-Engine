@@ -27,6 +27,8 @@ namespace hg::driver::vk {
 			VkBuffer buffer;
 			u64 offset;
 			u64 range;
+			/* descriptors this write covers; 0 marks a continuation element of the preceding array write */
+			u32 count = 1uL;
 		};
 
 	private:
@@ -46,7 +48,17 @@ namespace hg::driver::vk {
 			const ::vk::DescriptorType type_
 		);
 
-		void sampler(const VkDescriptorSet set_, const u32 binding_, const VkSampler sampler_);
+		/** One write of `views_.size()` consecutive elements from array element 0. */
+		void images(
+			const VkDescriptorSet set_,
+			const u32 binding_,
+			const std::span<const u64> views_,
+			const ::vk::ImageLayout layout_,
+			const ::vk::DescriptorType type_
+		);
+
+		/** Writes the one sampler into `count_` consecutive array elements. */
+		void sampler(const VkDescriptorSet set_, const u32 binding_, const VkSampler sampler_, const u32 count_ = 1uL);
 
 		void buffer(
 			const VkDescriptorSet set_,

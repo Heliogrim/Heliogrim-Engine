@@ -20,13 +20,30 @@ void VkDescriptorWriter::image(
 	_entries.push_back(Entry { set_, binding_, type_, false, view_, nullptr, layout_, nullptr, 0uLL, 0uLL });
 }
 
-void VkDescriptorWriter::sampler(const VkDescriptorSet set_, const u32 binding_, const VkSampler sampler_) {
-	_entries.push_back(
-		Entry {
-			set_, binding_, ::vk::DescriptorType::eSampler, false, nullptr, sampler_, ::vk::ImageLayout::eUndefined,
-			nullptr, 0uLL, 0uLL
-		}
-	);
+void VkDescriptorWriter::images(
+	const VkDescriptorSet set_,
+	const u32 binding_,
+	const std::span<const u64> views_,
+	const ::vk::ImageLayout layout_,
+	const ::vk::DescriptorType type_
+) {
+	assert(type_ != ::vk::DescriptorType::eCombinedImageSampler);
+	auto count = static_cast<u32>(views_.size());
+	for (const auto view : views_) {
+		_entries.push_back(Entry { set_, binding_, type_, false, reinterpret_cast<VkImageView>(view), nullptr, layout_, nullptr, 0uLL, 0uLL, count });
+		count = 0uL;
+	}
+}
+
+void VkDescriptorWriter::sampler(const VkDescriptorSet set_, const u32 binding_, const VkSampler sampler_, const u32 count_) {
+	for (auto i = 0uL; i < count_; ++i) {
+		_entries.push_back(
+			Entry {
+				set_, binding_, ::vk::DescriptorType::eSampler, false, nullptr, sampler_, ::vk::ImageLayout::eUndefined,
+				nullptr, 0uLL, 0uLL, i == 0uL ? count_ : 0uL
+			}
+		);
+	}
 }
 
 void VkDescriptorWriter::buffer(
@@ -60,12 +77,17 @@ void VkDescriptorWriter::flush(ref<const ::vk::Device> device_) {
 	auto imageIdx = 0uz;
 	auto bufferIdx = 0uz;
 	for (const auto& entry : _entries) {
-		auto write = ::vk::WriteDescriptorSet { entry.set, entry.binding, 0uL, 1uL, entry.type };
+		if (entry.count == 0uL) {
+			continue;
+		}
+
+		auto write = ::vk::WriteDescriptorSet { entry.set, entry.binding, 0uL, entry.count, entry.type };
 		if (entry.isBuffer) {
 			write.pBufferInfo = &_buffers[bufferIdx++];
 
 		} else {
-			write.pImageInfo = &_images[imageIdx++];
+			write.pImageInfo = &_images[imageIdx];
+			imageIdx += entry.count;
 		}
 
 		_writes.push_back(write);

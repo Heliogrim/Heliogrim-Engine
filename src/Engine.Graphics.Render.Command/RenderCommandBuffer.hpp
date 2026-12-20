@@ -245,6 +245,9 @@ namespace hg::engine::render::cmd {
 		/** Material-class interface ids only (`mat-static-*`); see BindMaterialImageRCmd. */
 		void bindMaterialImage(const StringView id_, const u64 nativeView_) noexcept;
 
+		/** Binds one view per array element of the interface id (a `texture2d[N]`); no views records nothing. */
+		void bindMaterialImages(const StringView id_, const std::span<const u64> nativeViews_) noexcept;
+
 		void bindBuffer(const StringView id_, const graph::ResourceHandle buffer_, const u64 offset_, const u64 size_) noexcept;
 
 		void bindSampler(const StringView id_, ref<const graphics::SamplerDesc> desc_) noexcept;
