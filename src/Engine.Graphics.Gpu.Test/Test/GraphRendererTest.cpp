@@ -89,6 +89,10 @@ namespace hg::test::gpu {
 				return 0uz;
 			}
 
+			[[nodiscard]] bool isStopping() const noexcept override {
+				return true;
+			}
+
 			[[nodiscard]] u64 queued(const engine::scheduler::Lane) const override {
 				return 0uLL;
 			}

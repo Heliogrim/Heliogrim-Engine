@@ -3,9 +3,11 @@
 /**/
 
 #include "SpinUntil.hpp"
+#include "TestCompScheduler.hpp"
 
 import Engine.Async;
 import Engine.Common;
+import Engine.Logging;
 import Engine.Scheduler;
 import std;
 
@@ -82,5 +84,80 @@ namespace SchedulerModule {
 				EXPECT_EQ(thread::self::workerSlot(), thread::noWorkerSlot);
 			}
 		);
+	}
+
+	class SchedulerStop :
+		public ::testing::Test {
+	protected:
+		void SetUp() override { Logger::setup(); }
+
+		void TearDown() override { Logger::destroy(); }
+	};
+
+	TEST_F(SchedulerStop, ReportsStoppingAroundLifetime) {
+		auto scheduler = engine::TestCompScheduler {};
+		EXPECT_TRUE(scheduler.isStopping());
+
+		scheduler.setup(2u, 0u, engine::scheduler::LanePolicyConfig {});
+		EXPECT_FALSE(scheduler.isStopping());
+
+		scheduler.destroy();
+		EXPECT_TRUE(scheduler.isStopping());
+	}
+
+	TEST_F(SchedulerStop, StressQueryDuringLifetime) {
+		constexpr auto cycles = 200u;
+		constexpr auto batch = 16u;
+
+		for (auto cycle = 0u; cycle < cycles; ++cycle) {
+			auto scheduler = engine::TestCompScheduler {};
+			scheduler.setup(4u, 0u, engine::scheduler::LanePolicyConfig {});
+			EXPECT_FALSE(scheduler.isStopping());
+
+			auto ran = std::atomic<u32> { 0u };
+			auto sawStopping = std::atomic<u32> { 0u };
+			auto counter = JoinCounter { batch };
+			for (auto i = 0u; i < batch; ++i) {
+				scheduler.exec(
+					task::make_task(
+						[&] {
+							if (scheduler.isStopping()) {
+								sawStopping.fetch_add(1u, std::memory_order::relaxed);
+							}
+							ran.fetch_add(1u, std::memory_order::relaxed);
+							counter.done();
+						}
+					)
+				);
+			}
+			counter.wait();
+
+			EXPECT_EQ(ran.load(), batch);
+			EXPECT_EQ(sawStopping.load(), 0u);
+
+			scheduler.destroy();
+			EXPECT_TRUE(scheduler.isStopping());
+		}
+	}
+
+	TEST_F(SchedulerStop, TaskObservesStopDuringDestroy) {
+		auto scheduler = engine::TestCompScheduler {};
+		scheduler.setup(2u, 0u, engine::scheduler::LanePolicyConfig {});
+
+		auto entered = std::atomic<bool> { false };
+		auto observed = std::atomic<bool> { false };
+		scheduler.exec(
+			task::make_task(
+				[&] {
+					entered.store(true, std::memory_order::release);
+					observed.store(::hg::test::spinUntil([&] { return scheduler.isStopping(); }), std::memory_order::release);
+				}
+			)
+		);
+
+		ASSERT_TRUE(::hg::test::spinUntil([&] { return entered.load(std::memory_order::acquire); }));
+
+		scheduler.destroy();
+		EXPECT_TRUE(observed.load(std::memory_order::acquire));
 	}
 }
