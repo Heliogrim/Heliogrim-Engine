@@ -5,8 +5,8 @@
 import Engine.Accel.Effect;
 import Engine.Accel.Lang;
 import Engine.Accel.Pipeline;
-import Engine.Async;
 import Engine.Asserts;
+import Engine.Async;
 import Engine.Common;
 import std;
 
@@ -319,6 +319,7 @@ namespace {
 			writeLe(out_, entry.set);
 			writeLe(out_, entry.binding);
 			writeLe(out_, entry.type);
+			writeLe(out_, entry.count);
 		}
 
 		writeLe(out_, static_cast<u32>(artifact_.constants.size()));
@@ -508,19 +509,21 @@ namespace {
 			return false;
 		}
 
-		/* id, set, binding, type */
-		if (not readCount(in, count, 4uLL + 4uLL + 4uLL + 4uLL)) {
+		/* id, set, binding, type, count */
+		if (not readCount(in, count, 4uLL + 4uLL + 4uLL + 4uLL + 4uLL)) {
 			return false;
 		}
 
 		out_.layout.reserve(count);
 		for (u32 i = 0uL; i < count; ++i) {
 			auto& entry = out_.layout.emplace_back();
-			if (not readString(in, entry.id) || not in.read(entry.set) || not in.read(entry.binding) || not in.read(entry.type)) {
+			if (not readString(in, entry.id) || not in.read(entry.set) || not in.read(entry.binding) || not in.read(entry.type) ||
+				not in.read(entry.count)) {
 				return false;
 			}
 
-			if (entry.set >= maxLayoutSets || entry.binding >= maxLayoutBindings || entry.type > BindType::eStorageImage) {
+			if (entry.set >= maxLayoutSets || entry.binding >= maxLayoutBindings || entry.type > BindType::eStorageImage ||
+				entry.count > lang::ir::maxLayoutDescriptorCount) {
 				return false;
 			}
 		}

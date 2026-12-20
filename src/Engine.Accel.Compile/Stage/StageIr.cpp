@@ -445,7 +445,7 @@ Result<PipelineArtifact, Diagnostics> hg::engine::accel::artifactOf(
 			};
 		}
 
-		artifact.layout.push_back(LayoutRecordEntry { slot->id, slot->set, slot->binding, bindTypeOfClass(*cls) });
+		artifact.layout.push_back(LayoutRecordEntry { slot->id, slot->set, slot->binding, bindTypeOfClass(*cls), slot->count });
 	}
 
 	for (size_t idx = 0uLL; idx < flags_.size(); ++idx) {

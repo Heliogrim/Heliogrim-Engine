@@ -15,6 +15,8 @@ namespace hg::engine::accel {
 		u32 set = 0uL;
 		u32 binding = 0uL;
 		BindType type = BindType::eUniformBuffer;
+		/** Descriptor array length; 0 = runtime array. */
+		u32 count = 1uL;
 	};
 
 	enum class VertexRate : u8 {

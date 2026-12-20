@@ -480,6 +480,43 @@ namespace AccelCompile {
 		expectMiddleRejected(payloadOf(binding));
 	}
 
+	TEST(ArtifactStore, LayoutCountRoundTrips) {
+		auto store = ArtifactStore {};
+		const std::array<u32, 4> counts { 1uL, 4uL, 0uL, 1024uL };
+		for (u32 i = 0uL; i < counts.size(); ++i) {
+			auto artifact = artifactOf(2uL);
+			artifact.layout.front().count = counts[i];
+			store.insert(keyOf(10uLL * (i + 1uL)), std::move(artifact));
+		}
+
+		const auto loaded = ArtifactStore::load(store.serialize(), currentFingerprint());
+		ASSERT_EQ(loaded.size(), 4uz);
+		for (u32 i = 0uL; i < counts.size(); ++i) {
+			const auto found = loaded.find(keyOf(10uLL * (i + 1uL)));
+			ASSERT_NE(found, nullptr);
+			EXPECT_EQ(found->layout.front().count, counts[i]);
+		}
+	}
+
+	TEST(ArtifactStore, BufferEntryWithCountAboveOneRejected) {
+		auto artifact = artifactOf(2uL);
+		artifact.layout.back().count = 2uL;
+		ASSERT_EQ(artifact.layout.back().type, BindType::eStorageBuffer);
+		expectMiddleRejected(payloadOf(artifact));
+	}
+
+	TEST(ArtifactStore, BufferEntryWithRuntimeCountRejected) {
+		auto artifact = artifactOf(2uL);
+		artifact.layout.back().count = 0uL;
+		expectMiddleRejected(payloadOf(artifact));
+	}
+
+	TEST(ArtifactStore, OversizedCountRejected) {
+		auto artifact = artifactOf(2uL);
+		artifact.layout.front().count = 1025uL;
+		expectMiddleRejected(payloadOf(artifact));
+	}
+
 	TEST(ArtifactStore, DuplicateKeyKeepsFirst) {
 		const std::array<Vector<u8>, 3> entries {
 			entryOf(10uLL, payloadOf(artifactOf(1uL))),
