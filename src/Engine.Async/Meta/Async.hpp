@@ -6,7 +6,7 @@ namespace hg {
 	};
 
 	namespace traits {
-		constexpr static async_t async;
+		inline constexpr async_t async;
 	};
 
 	struct sync_t {
@@ -14,6 +14,6 @@ namespace hg {
 	};
 
 	namespace traits {
-		constexpr static sync_t sync;
+		inline constexpr sync_t sync;
 	};
 }

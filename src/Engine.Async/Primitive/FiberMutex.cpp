@@ -1,5 +1,10 @@
 #include "FiberMutex.hpp"
 
+// x86 only: other targets spin without a pause hint.
+#if defined(_M_X64) || defined(_M_IX86) || defined(__x86_64__) || defined(__i386__)
+#include <immintrin.h>
+#endif
+
 import Engine.Asserts;
 import Engine.Scheduler;
 
@@ -23,7 +28,9 @@ void FiberMutex::lock() {
 			if (try_lock()) {
 				return;
 			}
+#if defined(_M_X64) || defined(_M_IX86) || defined(__x86_64__) || defined(__i386__)
 			_mm_pause();
+#endif
 		}
 
 		auto& node = currentParkNode();
