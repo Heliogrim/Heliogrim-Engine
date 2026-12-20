@@ -361,7 +361,7 @@ namespace StorageModule {
 						_system.queryAsync(
 							archive(_guidA),
 							[&](_In_ ref<StorageReadonlyArchive> arch_) {
-								auto bytes = std::string(static_cast<size_t>(arch_.totalSize()), ' ');
+								auto bytes = std::string(static_cast<size_t>(arch_.totalSize()), '\0');
 								arch_.seek(0);
 								arch_.serializeBytes(bytes.data(), bytes.size(), ArchiveStreamMode::eLoad);
 								if (bytes != oldBytes && bytes != newBytes) {

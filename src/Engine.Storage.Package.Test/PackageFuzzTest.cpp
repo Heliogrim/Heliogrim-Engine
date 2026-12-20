@@ -9,19 +9,18 @@
 #include <cstring>
 #include <random>
 #include <string>
-
 #include <Engine.Storage.Package.Support/V2Image.hpp>
 
-import Engine.Common;
 import Engine.Async;
-import Engine.Resource.Archive;
+import Engine.Common;
 import Engine.Crypto;
+import Engine.Diagnostics;
+import Engine.Filesystem;
+import Engine.IO.Dispatcher;
 import Engine.Reflect;
+import Engine.Resource.Archive;
 import Engine.Resource.Blob;
 import Engine.Resource.Package;
-import Engine.Diagnostics;
-import Engine.IO.Dispatcher;
-import Engine.Filesystem;
 import Engine.Storage.Package;
 
 using namespace hg;
@@ -116,7 +115,7 @@ namespace PackageFuzzImpl {
 		} else {
 			auto& linked = *linker.begin();
 			const auto count = std::min(16uz, size_);
-			linked.second.changes.emplace_back(package::ArchiveDeltaReplace { .where = 0, .byteCount = count, .withSizedData = keep.make(16uz, 'r') });
+			linked.second.changes.emplace_back(package::ArchiveDeltaReplace { .where = 0, .byteCount = static_cast<streamsize>(count), .withSizedData = keep.make(16uz, 'r') });
 		}
 
 		if (not commit_package_changes(pkg).has_value()) {

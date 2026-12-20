@@ -1,15 +1,11 @@
 #include "pch.h"
 
 /**/
-#include <array>
-#include <cstring>
-#include <limits>
-#include <utility>
-#include <vector>
 
 import Engine.Filesystem;
 import Engine.Resource.Archive;
 import Engine.Serialization;
+import std;
 
 /**/
 
@@ -192,7 +188,7 @@ namespace BoundedReaderModule {
 		}
 		archive.seek(0);
 
-		LoadContext ctx { archive.totalSize() };
+		LoadContext ctx { static_cast<u64>(archive.totalSize()) };
 		const auto root = RootScopedSlot { archive, ScopedSlotStateFlag::eClean, &ctx }.asStruct();
 		EXPECT_TRUE(root.hasRecordSlot("known"));
 		EXPECT_FALSE(ctx.failed());

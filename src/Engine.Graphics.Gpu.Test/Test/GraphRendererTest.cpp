@@ -1269,7 +1269,7 @@ namespace hg::test::gpu {
 					[&] {
 						try {
 							ImportMap imports {};
-							imports.emplace("trig", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { a.buffer.buffer }, .size = size_ }, 1uLL });
+							imports.emplace("trig", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { a.buffer.buffer }, .size = size_ }, 1uLL });
 							std::ignore = renderer.frame(FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame, SwitchState {}, std::move(imports));
 						} catch (const std::invalid_argument& error_) {
 							caught = std::string_view { error_.what() }.contains(expected_);
@@ -1302,7 +1302,7 @@ namespace hg::test::gpu {
 		HostBuffer a { device(), 256uLL, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
 		const auto frame = [&](const u64 identity_) {
 			ImportMap imports {};
-			imports.emplace("trig", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { a.buffer.buffer }, .size = 256uLL }, identity_ });
+			imports.emplace("trig", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { a.buffer.buffer }, .size = 256uLL }, identity_ });
 			std::atomic<u32> done { 0uL };
 			FrameResult result {};
 			onFiber([&] { result = renderer.frame(FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, 0uLL, SwitchState {}, imports); ++done; });
@@ -1369,7 +1369,7 @@ namespace hg::test::gpu {
 			return std::pair { result, threw };
 		};
 		ImportMap imports {};
-		imports.emplace("trig", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { a.buffer.buffer }, .size = 256uLL }, 1uLL });
+		imports.emplace("trig", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { a.buffer.buffer }, .size = 256uLL }, 1uLL });
 		const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 		while (not frame(imports, noSync).first.rendered && std::chrono::steady_clock::now() < deadline) {}
 
@@ -1397,7 +1397,7 @@ namespace hg::test::gpu {
 		u64 number = 0uLL;
 		const auto frame = [&](const u64 identity_) {
 			ImportMap imports {};
-			imports.emplace("trig", ImportedResource { DeviceResource { vk::Image {}, vk::Buffer { a.buffer.buffer }, .size = 256uLL }, identity_ });
+			imports.emplace("trig", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { a.buffer.buffer }, .size = 256uLL }, identity_ });
 			std::atomic<u32> done { 0uL };
 			FrameResult result {};
 			device()->graphicsQueue()->extract();
