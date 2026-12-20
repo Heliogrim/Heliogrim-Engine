@@ -1,11 +1,3 @@
-#include <Jolt/Jolt.h>
-
-#include <Jolt/Core/JobSystemSingleThreaded.h>
-#include <Jolt/Core/TempAllocator.h>
-#include <Jolt/Physics/PhysicsSystem.h>
-
-/**/
-
 #include "PhysicsTickStage.hpp"
 
 #include <Engine.Physics.Schedule/PhysicsPipeline.hpp>
@@ -13,6 +5,7 @@
 import Engine.Core;
 import Engine.Core.Schedule;
 import Engine.Physics;
+import Engine.Physics.Jolt;
 import Engine.Physics.Scene;
 import Engine.Scene;
 import Engine.Scene.Schedule;
@@ -26,15 +19,12 @@ PhysicsTickStage::PhysicsTickStage(ref<const StageIdentifier> identifier_, pipel
 
 PhysicsTickStage::~PhysicsTickStage() = default;
 
-void PhysicsTickStage::staticDispatch(cref<StaticStageDispatcher> dispatcher_) {
+void PhysicsTickStage::staticDispatch(ref<const StaticStageDispatcher> dispatcher_) {
 	dispatcher_.enqueue(
 		task::make_repetitive_task(
 			[] static {
 
 				const auto deltaTime = core::Timing::getDeltaTime(std::chrono::seconds {});
-				constexpr auto steps_per_cycle = 1;
-				auto allocator = JPH::TempAllocatorImpl { 10 * 1024 * 1024 };
-				auto jobSystem = JPH::JobSystemSingleThreaded();
 
 				const auto engine = Engine::getEngine();
 				for (auto& context : engine->getUniverseContexts()) {
@@ -44,7 +34,9 @@ void PhysicsTickStage::staticDispatch(cref<StaticStageDispatcher> dispatcher_) {
 					}
 
 					const auto system = universe->getScene()->getSceneSystem<PhysicsSceneSystem>();
-					system->getPhysicsSystem()->Update(deltaTime, steps_per_cycle, &allocator, &jobSystem);
+					if (auto world = system->world(); world.has_value()) {
+						world->step(static_cast<float>(deltaTime), 1u);
+					}
 				}
 				return true;
 			}
@@ -52,7 +44,7 @@ void PhysicsTickStage::staticDispatch(cref<StaticStageDispatcher> dispatcher_) {
 	);
 }
 
-void PhysicsTickStage::dynamicDispatch(cref<DynamicStageDispatcher> dispatcher_) {}
+void PhysicsTickStage::dynamicDispatch(ref<const DynamicStageDispatcher>) {}
 
 namespace hg::engine::core {
 	class Timing;
@@ -79,6 +71,7 @@ graph::StageDecl PhysicsTickStage::decl() const noexcept {
 		.name = engine::physics::schedule::PhysicsPipeline::PhysicsTick,
 		.reads = Reads,
 		.writes = Writes,
-		.after = after
+		.after = after,
+		.before = {}
 	};
 }

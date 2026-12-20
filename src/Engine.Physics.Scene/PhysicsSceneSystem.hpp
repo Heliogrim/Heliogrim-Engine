@@ -4,13 +4,9 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Physics.Jolt;
 import Engine.Scene;
 #endif
-
-namespace JPH {
-	class PhysicsSystem;
-	class BodyInterface;
-}
 
 namespace hg::engine::physics {
 	class PhysicsSceneSystem :
@@ -25,15 +21,12 @@ namespace hg::engine::physics {
 
 	private:
 		PhysicsSceneRegistry _registry;
-		UniqueRef<JPH::PhysicsSystem> _physicsSystem;
-		Opt<ref<JPH::BodyInterface>> _bodyInterface;
+		UniquePtr<PhysicsWorld> _world;
 
 	public:
 		[[nodiscard]] ref<PhysicsSceneRegistry> getRegistry() noexcept;
 
-		[[nodiscard]] Opt<ref<JPH::PhysicsSystem>> getPhysicsSystem() noexcept;
-
-		[[nodiscard]] Opt<ref<JPH::BodyInterface>> getJoltBodyInterface() noexcept;
+		[[nodiscard]] Opt<ref<PhysicsWorld>> world() noexcept;
 
 	public:
 		void prepare() override;
@@ -41,13 +34,13 @@ namespace hg::engine::physics {
 		void cleanup() override;
 
 	public:
-		void broadcast(scene::SceneBroadcastFlags flags_) override;
+		void broadcast(scene::SceneBroadcastFlags) override;
 
-		void update(scene::SceneUpdateFlags flags_) override;
+		void update(scene::SceneUpdateFlags) override;
 
 		void readback();
 
-		void postprocess(scene::ScenePostProcessFlags flags_) override;
+		void postprocess(scene::ScenePostProcessFlags) override;
 
 	public:
 		void add(const ptr<const MetaClass> meta_, std::span<const ptr<SceneComponent>> batch_) override;

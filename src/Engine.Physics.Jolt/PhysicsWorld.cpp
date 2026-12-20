@@ -151,7 +151,7 @@ void PhysicsWorld::setTransform(
 
 	::hg::assertrt(alive(body_));
 
-	_state->system.GetBodyInterface().SetPositionAndRotation(
+	_state->system.GetBodyInterface().SetPositionAndRotationWhenChanged(
 		JPH::BodyID { body_.bits },
 		toJolt(position_, _state->origin),
 		toJolt(rotation_),

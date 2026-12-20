@@ -16,9 +16,9 @@ namespace hg::engine::physics::schedule {
 		~PhysicsTickStage() override;
 
 	public:
-		void staticDispatch(cref<scheduler::StaticStageDispatcher> dispatcher_) override;
+		void staticDispatch(ref<const scheduler::StaticStageDispatcher> dispatcher_) override;
 
-		void dynamicDispatch(cref<scheduler::DynamicStageDispatcher> dispatcher_) override;
+		void dynamicDispatch(ref<const scheduler::DynamicStageDispatcher> dispatcher_) override;
 
 		[[nodiscard]] scheduler::graph::StageDecl decl() const noexcept override;
 	};

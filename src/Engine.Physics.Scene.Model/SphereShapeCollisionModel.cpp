@@ -1,116 +1,115 @@
-#include <Jolt/Jolt.h>
-
-#include <Jolt/Physics/Body/Body.h>
-#include <Jolt/Physics/Body/BodyCreationSettings.h>
-#include <Jolt/Physics/Body/BodyInterface.h>
-#include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
-#include <Jolt/Physics/Collision/ObjectLayer.h>
-#include <Jolt/Physics/PhysicsSystem.h>
-
-#include <Engine.Physics.Jolt/JoltConvert.hpp>
-#include <Engine.Physics.Jolt/LayerHooks.hpp>
-
-/**/
-
 #include "SphereShapeCollisionModel.hpp"
 
 #include <Engine.Common/__macro.hpp>
 
+import Engine.ACS;
 import Engine.Asserts;
 import Engine.Logging;
-import Engine.Physics;
 import Engine.Physics.Components;
+import Engine.Physics.Jolt;
 import Engine.Physics.Scene;
 import Engine.Reflect;
 
 using namespace hg::engine::physics;
 using namespace hg;
 
+/**/
+
 SphereShapeCollisionModel::SphereShapeCollisionModel(ref<SceneComponent> owner_) :
-	InheritMeta(owner_),
-	_sphereShapeSettings() {
-	_sphereShapeSettings.SetEmbedded();
-}
+	InheritMeta(owner_) {}
 
 SphereShapeCollisionModel::~SphereShapeCollisionModel() = default;
 
 void SphereShapeCollisionModel::create(ref<PhysicsSceneSystem> system_) {
 
-	_sphereShapeSettings.mRadius = 0.5f;
+	auto world = system_.world();
+	if (not world.has_value()) {
+		return;
+	}
+
+	auto desc = ShapeDesc { .kind = ShapeKind::eSphere, .radius = 0.5F };
 	const auto origin = Cast<SphereShapeCollisionComponent>(owner());
 	if (origin != nullptr) {
-		const auto& radius = origin->radius;
-		_sphereShapeSettings.mRadius = radius.at<0>();
+		desc.radius = origin->radius.at<0>();
+		if (not(desc.radius >= minShapeSize)) {
+			::hg::Logger::warn(
+				"SphereShapeCollisionModel: authored radius {} is below the minimum, using {}.",
+				desc.radius,
+				minShapeSize
+			);
+			desc.radius = minShapeSize;
+		}
 	}
 
-	const auto shapeResult = _sphereShapeSettings.Create();
-	::hg::assertd(not shapeResult.HasError());
-
-	_sphereShape = shapeResult.Get();
-
-	/**/
+	auto& shapes = Physics::get()->backend().shapes();
+	_shape = shapes.acquire(desc);
 
 	const auto universe = _owner->getUniverseTransform();
-	const auto& globalLocation = universe.location.into();
-	const auto globalRotation = universe.rotator.into();
+	const auto rotation = universe.rotator.into();
 
-	auto bodyCreateSettings = JPH::BodyCreationSettings {
-		_sphereShape,
-		JPH::Vec3 { globalLocation.x, globalLocation.y, globalLocation.z },
-		JPH::Quat { globalRotation._quat.x, globalRotation._quat.y, globalRotation._quat.z, globalRotation._quat.w },
-		JPH::EMotionType::Dynamic,
-		PhysicsLayer::eMoving
-	};
-
-	auto& access = system_.getJoltBodyInterface().value();
-	const auto bodyResult = access.CreateBody(bodyCreateSettings);
-
-	if (bodyResult == nullptr) {
-		IM_CORE_ERROR("Physics engine is out of physics bodies.");
-		::hg::assertrt(false);
-	}
-
-	_body = Some(*bodyResult);
-	access.AddBody(_body->GetID(), JPH::EActivation::Activate);
-
+	// shortcut: every sphere collider is a full body (also on a server), until the component exposes motion and tier
+	_body = world->createBody(
+		BodyDesc {
+			.shape = _shape,
+			.motion = MotionType::eDynamic,
+			.layer = ObjectLayer::eMoving,
+			.tier = BodyTier::eFull,
+			.position = math::WorldPosition {
+				math::dvec3 { universe.location.into().x, universe.location.into().y, universe.location.into().z }
+			},
+			.rotation = math::fquaternion { rotation._quat.x, rotation._quat.y, rotation._quat.z, rotation._quat.w }
+		}
+	);
 }
 
 void SphereShapeCollisionModel::update(ref<PhysicsSceneSystem> system_) {
 
-	const auto universe = _owner->getUniverseTransform();
-	const auto& globalLocation = universe.location.into();
-	const auto globalRotation = universe.rotator.into();
+	auto world = system_.world();
+	if (not world.has_value() || not _body.valid()) {
+		return;
+	}
 
-	auto& access = system_.getJoltBodyInterface().value();
-	access.SetPositionAndRotationWhenChanged(
-		_body->GetID(),
-		JPH::Vec3 { globalLocation.x, globalLocation.y, globalLocation.z },
-		JPH::Quat { globalRotation._quat.x, globalRotation._quat.y, globalRotation._quat.z, globalRotation._quat.w },
-		JPH::EActivation::Activate
+	const auto universe = _owner->getUniverseTransform();
+	const auto rotation = universe.rotator.into();
+	world->setTransform(
+		_body,
+		math::WorldPosition { math::dvec3 { universe.location.into().x, universe.location.into().y, universe.location.into().z } },
+		math::fquaternion { rotation._quat.x, rotation._quat.y, rotation._quat.z, rotation._quat.w },
+		true
 	);
 }
 
 void SphereShapeCollisionModel::readback(ref<PhysicsSceneSystem> system_) {
 
 	const auto origin = owner();
-	if (origin == nullptr) {
+	auto world = system_.world();
+	if (origin == nullptr || not world.has_value() || not _body.valid()) {
 		return;
 	}
 
-	const auto read = _body->GetWorldTransform();
-	origin->setRelativeLocationAndRotator(::into<math::Location>(read.GetTranslation()), ::into<math::Rotator>(read.GetQuaternion()));
+	const auto transform = world->transform(_body);
+	const auto& p = transform.first.asDouble();
+	const auto& q = transform.second._quat;
+
+	// shortcut: narrows the double world position to the float component location, upgrade with W07.2
+	origin->setRelativeLocationAndRotator(
+		math::Location { static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z) },
+		math::Rotator { math::fquaternion { q.x, q.y, q.z, q.w } }
+	);
 }
 
 void SphereShapeCollisionModel::destroy(ref<PhysicsSceneSystem> system_) {
 
-	if (_body != None && system_.getJoltBodyInterface() != None) {
-		auto& access = system_.getJoltBodyInterface().value();
-		access.RemoveBody(_body->GetID());
-		access.DestroyBody(_body->GetID());
-		_body = None;
+	auto world = system_.world();
+	if (world.has_value() && _body.valid()) {
+		world->destroyBody(_body);
+	}
+	_body = BodyHandle {};
+
+	if (_shape != ShapeHandle {}) {
+		Physics::get()->backend().shapes().release(_shape);
+		_shape = ShapeHandle {};
 	}
 
-	// the Ref owns the count; a manual Release() would be repeated by its destructor once the model is erased
-	_sphereShape = nullptr;
 	_owner = nullptr;
 }

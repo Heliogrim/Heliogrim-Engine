@@ -1,21 +1,10 @@
-#include <Jolt/Jolt.h>
-
-#include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
-#include <Jolt/Physics/Collision/ObjectLayer.h>
-#include <Jolt/Physics/Collision/Shape/BoxShape.h>
-#include <Jolt/Physics/Collision/Shape/SphereShape.h>
-#include <Jolt/Physics/PhysicsSystem.h>
-
-#include <Engine.Physics.Jolt/LayerHooks.hpp>
-
-/**/
-
 #include "PhysicsSceneSystem.hpp"
 
 import Engine.ACS;
 import Engine.Core;
 import Engine.Physics;
 import Engine.Physics.Components;
+import Engine.Physics.Jolt;
 import Engine.Physics.Scene.Model;
 
 using namespace hg::engine::physics;
@@ -24,15 +13,6 @@ using namespace hg;
 /**/
 
 static void registerTypeMappings(ref<PhysicsSceneRegistry> registry_);
-
-namespace {
-	// shortcut: the scene system owns the Jolt system and must be cleaned up before Physics::destroy(), ownership moves to the backend with the world seam (Task 11)
-	/* The hooks have to outlive the system that references them. */
-	struct PhysicsSystemHolder {
-		JphPhysicsSystemHooks hooks;
-		JPH::PhysicsSystem system;
-	};
-}
 
 /**/
 
@@ -44,34 +24,14 @@ ref<PhysicsSceneRegistry> PhysicsSceneSystem::getRegistry() noexcept {
 	return _registry;
 }
 
-Opt<ref<JPH::PhysicsSystem>> PhysicsSceneSystem::getPhysicsSystem() noexcept {
-	return _physicsSystem.is_null() ? None : Some(*_physicsSystem);
-}
-
-Opt<ref<JPH::BodyInterface>> PhysicsSceneSystem::getJoltBodyInterface() noexcept {
-	return _bodyInterface;
+Opt<ref<PhysicsWorld>> PhysicsSceneSystem::world() noexcept {
+	return _world.get() == nullptr ? None : Some(*_world);
 }
 
 void PhysicsSceneSystem::prepare() {
 
-	constexpr auto global_max_rigid_bodies = 1024;
-	constexpr auto global_mutex_rigid_count = 0;
-	constexpr auto global_max_body_pairs = 65536;
-	constexpr auto global_max_contacts = 10240;
-
-	auto* holder = new PhysicsSystemHolder {};
-	holder->system.Init(
-		global_max_rigid_bodies,
-		global_mutex_rigid_count,
-		global_max_body_pairs,
-		global_max_contacts,
-		holder->hooks.getInterface<BroadPhaseLayerImpl>(),
-		holder->hooks.getInterface<ObjectVsBroadPhaseLayerFilterImpl>(),
-		holder->hooks.getInterface<ObjectLayerPairFilterImpl>()
-	);
-
-	_physicsSystem = UniqueRef { [holder](ref<JPH::PhysicsSystem>) { delete holder; }, holder->system };
-	_bodyInterface = Some(_physicsSystem->GetBodyInterface());
+	// shortcut: the world origin is the universe origin until a spawn-point source exists (P7)
+	_world = Physics::get()->backend().makeWorld({ .origin = math::WorldPosition {}, .limits = {} });
 
 	registerTypeMappings(_registry);
 }
@@ -91,13 +51,12 @@ void PhysicsSceneSystem::cleanup() {
 		storage->remove([]([[maybe_unused]] ref<const PhysicsSceneSystemModel> _) static { return true; });
 	}
 
-	_bodyInterface.reset();
-	_physicsSystem.release();
+	_world.reset();
 }
 
-void PhysicsSceneSystem::broadcast(scene::SceneBroadcastFlags flags_) {}
+void PhysicsSceneSystem::broadcast(scene::SceneBroadcastFlags) {}
 
-void PhysicsSceneSystem::update(scene::SceneUpdateFlags flags_) {
+void PhysicsSceneSystem::update(scene::SceneUpdateFlags) {
 	for (auto& storage : _registry.getTypeStorages()) {
 		storage->forEachMut(
 			[this](ref<PhysicsSceneSystemModel> model_) {
@@ -117,7 +76,7 @@ void PhysicsSceneSystem::readback() {
 	}
 }
 
-void PhysicsSceneSystem::postprocess(scene::ScenePostProcessFlags flags_) {
+void PhysicsSceneSystem::postprocess(scene::ScenePostProcessFlags) {
 	for (auto& storage : _registry.getTypeStorages()) {
 		storage->remove(
 			[](ref<const PhysicsSceneSystemModel> model_) static {
