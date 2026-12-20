@@ -3,6 +3,7 @@
 /**/
 
 import Engine.Accel.Lang;
+import Engine.Diagnostics;
 
 using namespace hg::engine::accel::lang::ir;
 using namespace hg::engine::accel::lang;
@@ -46,11 +47,33 @@ namespace AccelLang {
 		}
 
 		/* `at_` spans exactly the first occurrence of `text_` in `source_` */
-		void expectSpans(ref<const SourceLoc> at_, StringView source_, StringView text_) {
+		void expectSpans(ref<const SourceLoc> at_, const StringView source_, const StringView text_) {
 			const auto pos = source_.find(text_);
 			ASSERT_NE(pos, StringView::npos);
 			EXPECT_EQ(at_.offset, pos);
 			EXPECT_EQ(at_.length, text_.size());
+		}
+
+		/* errors of a failed parse, else the warnings of the parsed module */
+		[[nodiscard]] engine::diag::Diagnostics diagsOf(const StringView source_, const EntryKind entry_ = EntryKind::eFragment) {
+			auto res = parseModule("M", source_, entry_, ModuleResolver { noIncludes });
+			return res.has_value() ? res->warnings : std::move(res).error();
+		}
+
+		[[nodiscard]] String keyOfFirst(ref<const engine::diag::Diagnostics> d_) {
+			return d_.empty() ? String {} : String { d_.front().code()->key };
+		}
+
+		constexpr auto desc =
+			"@input (mode = bind, id = \"p\", class = push) block p { u32 k; f32 x; };\n"
+			"@input (mode = bind, id = \"textures\", class = texture) texture2d[4] textures;\n"
+			"@input (mode = bind, id = \"smp\", class = sampler) sampler smp;\n"
+			"@input (mode = forward, id = \"material\") u32 material;\n"
+			"const C: u32 = 2u;\n@spec (id = \"s\") const S: u32 = 1u;\n";
+
+		[[nodiscard]] String sampled(const StringView index_, const StringView pre_ = "") {
+			return String { desc } + "fn main() {\n" + String { pre_ } + "\tlet c = sample(textures[" + String { index_ } +
+				"], smp, f32vec2(0.5, 0.5));\n}\n";
 		}
 
 		constexpr auto ubo = "@input (mode = bind, id = \"u\", class = uniform) block u { f32 k; };\n";
@@ -246,5 +269,135 @@ namespace AccelLang {
 		const auto m = parseOk(source, EntryKind::eCompute);
 		const auto u = analyzeUniformity(m);
 		expectSpans(divergedOfCall(m, u, "a"), source, "local_invocation_id.x == 0u");
+	}
+
+	TEST(UniformityTest, MissingNonuniformFromForwardInput) {
+		const auto source = sampled("material");
+		const auto d = diagsOf(source);
+		ASSERT_EQ(keyOfFirst(d), "missing-nonuniform");
+		const auto* primary = std::get_if<engine::diag::SourceSpan>(&d.front().primary());
+		ASSERT_NE(primary, nullptr);
+		EXPECT_EQ(primary->begin, source.rfind("material"));
+		EXPECT_EQ(primary->end - primary->begin, 8uz);
+		ASSERT_EQ(d.front().labels().size(), 1uz);
+		EXPECT_EQ(d.front().labels().front().message, "'material' is a forward input, its value differs per invocation");
+		ASSERT_EQ(d.front().notes().size(), 1uz);
+		EXPECT_EQ(d.front().notes().front(), "write 'textures[nonuniform(material)]'");
+	}
+
+	TEST(UniformityTest, MissingNonuniformCases) {
+		const String buf = "@input (mode = bind, id = \"buf\", class = storage, access = read_write) block buf { u32[] data; };\n";
+		const String vertex = String { desc } + "fn main() {\n\tlet n = texture_size(textures[instance_index], smp, 0);\n}\n";
+		EXPECT_EQ(keyOfFirst(diagsOf(vertex, EntryKind::eVertex)), "missing-nonuniform");
+		const auto storage = buf + sampled("buf.data[0u]");
+		EXPECT_EQ(keyOfFirst(diagsOf(storage)), "missing-nonuniform");
+		const auto divergent = sampled("i", "\tlet i = 0u;\n\tif (p.x > 0.0 && frag_coord.x > 1.0) {\n\t\ti = 1u;\n\t}\n");
+		EXPECT_EQ(keyOfFirst(diagsOf(divergent)), "missing-nonuniform");
+		const String param = String { desc } + "fn f(i: u32) {\n\tlet c = sample(textures[i], smp, f32vec2(0.5, 0.5));\n}\nfn main() {\n\tf(0u);\n}\n";
+		const auto d = diagsOf(param);
+		ASSERT_EQ(keyOfFirst(d), "missing-nonuniform");
+		EXPECT_EQ(d.front().labels().front().message, "'i' is a parameter, its value differs per invocation");
+	}
+
+	TEST(UniformityTest, IndexAssignedInDivergentLoopIsMissingNonuniform) {
+		const auto source = sampled(
+			"i", "\tlet i = 0u;\n\twhile (i < u32(frag_coord.x)) {\n\t\ti += 1u;\n\t}\n"
+		);
+		EXPECT_EQ(keyOfFirst(diagsOf(source)), "missing-nonuniform");
+	}
+
+	TEST(UniformityTest, UniformIndicesNeedNoMarking) {
+		const String ubuf = "@input (mode = bind, id = \"ub\", class = uniform) block ub { u32 k; };\n";
+		for (const auto* index : { "1u", "C", "S", "p.k" }) {
+			EXPECT_EQ(keyOfFirst(diagsOf(sampled(index))), "") << index;
+		}
+		EXPECT_EQ(keyOfFirst(diagsOf(ubuf + sampled("ub.k"))), "");
+	}
+
+	TEST(UniformityTest, NeedlessNonuniformOnPushConstant) {
+		const auto source = sampled("nonuniform(p.k)");
+		const auto d = diagsOf(source);
+		ASSERT_EQ(keyOfFirst(d), "needless-nonuniform");
+		EXPECT_EQ(d.front().severity(), engine::diag::Severity::eWarning);
+		const auto* primary = std::get_if<engine::diag::SourceSpan>(&d.front().primary());
+		ASSERT_NE(primary, nullptr);
+		EXPECT_EQ(primary->begin, source.find("nonuniform"));
+		EXPECT_EQ(primary->end - primary->begin, 10uz);
+	}
+
+	TEST(UniformityTest, MarkedParameterDoesNotWarn) {
+		const String param = String { desc } +
+			"fn f(i: u32) {\n\tlet c = sample(textures[nonuniform(i)], smp, f32vec2(0.5, 0.5));\n}\nfn main() {\n\tf(0u);\n}\n";
+		EXPECT_EQ(keyOfFirst(diagsOf(param)), "");
+		EXPECT_EQ(keyOfFirst(diagsOf(sampled("nonuniform(material)"))), "");
+	}
+
+	TEST(UniformityTest, WritableStorageReadIsLaneDependent) {
+		const String rw = "@input (mode = bind, id = \"buf\", class = storage, access = read_write) block buf { u32 k; };\n";
+		const String ro = "@input (mode = bind, id = \"buf\", class = storage, access = read) block buf { u32 k; };\n";
+		EXPECT_EQ(keyOfFirst(diagsOf(rw + sampled("buf.k"))), "missing-nonuniform");
+		EXPECT_EQ(keyOfFirst(diagsOf(ro + sampled("buf.k"))), "");
+	}
+
+	TEST(UniformityTest, BuiltinOfUniformOperandsIsUniform) {
+		EXPECT_EQ(keyOfFirst(diagsOf(sampled("min(p.k, 3u)"))), "");
+		EXPECT_EQ(keyOfFirst(diagsOf(sampled("nonuniform(min(p.k, 3u))"))), "needless-nonuniform");
+	}
+
+	TEST(UniformityTest, PerExpressionVerdicts) {
+		const String source = String { desc } +
+			"fn main() {\n\tlet b = f32(p.k);\n\tlet c = frag_coord.x;\n\tlet d = sample(textures[nonuniform(u32(c))], smp, f32vec2(0.5, 0.5));\n}\n";
+		const auto m = parseOk(source);
+		const auto u = analyzeUniformity(m);
+		auto seenPush = false;
+		auto seenFrag = false;
+		for (auto i = 0uz; i < m.exprs.size(); ++i) {
+			const auto& e = m.exprs[i];
+			if (e.kind == ExprKind::eField && e.name == "k") {
+				EXPECT_TRUE(u.uniformExpr[i]);
+				seenPush = true;
+			}
+			if (e.name == "frag_coord") {
+				EXPECT_FALSE(u.uniformExpr[i]);
+				seenFrag = true;
+				EXPECT_EQ(u.laneSource[i].offset, e.loc.offset);
+				EXPECT_EQ(m.exprs[u.laneLeaf[i].index].name, "frag_coord");
+			}
+		}
+		EXPECT_TRUE(seenPush);
+		EXPECT_TRUE(seenFrag);
+	}
+
+	TEST(UniformityTest, FwidthIndexIsMissingNonuniform) {
+		EXPECT_EQ(keyOfFirst(diagsOf(sampled("u32(fwidth(p.x))"))), "missing-nonuniform");
+	}
+
+	/* Builtin.hpp marks view_index uniform: every invocation of a multiview draw shares one view */
+	TEST(UniformityTest, ViewIndexIndexIsTreatedUniform) {
+		EXPECT_EQ(keyOfFirst(diagsOf(sampled("view_index"))), "");
+	}
+
+	/* range of a nested call/index covers up to the closing `)`; a dangling ref falls back */
+	TEST(UniformityTest, ExprRangeSpansNestedCallAndFallsBack) {
+		const auto source = sampled("0u");
+		const auto m = parseOk(source);
+		auto found = false;
+		for (auto i = 0uz; i < m.exprs.size(); ++i) {
+			if (m.exprs[i].name != "sample") {
+				continue;
+			}
+
+			found = true;
+			const auto loc = exprRange(m, ExprRef { static_cast<u32>(i) }, SourceLoc {});
+			expectSpans(loc, source, "sample(textures[0u], smp, f32vec2(0.5, 0.5))");
+		}
+		EXPECT_TRUE(found);
+
+		SourceLoc fallback {};
+		fallback.offset = 7uL;
+		fallback.length = 3uL;
+		const auto out = exprRange(m, ExprRef { static_cast<u32>(m.exprs.size()) }, fallback);
+		EXPECT_EQ(out.offset, 7uL);
+		EXPECT_EQ(out.length, 3uL);
 	}
 }

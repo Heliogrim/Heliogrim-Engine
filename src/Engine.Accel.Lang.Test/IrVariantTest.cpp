@@ -236,10 +236,12 @@ namespace AccelLang {
 	TEST(VariantKeyTest, NonUniformChangesKey) {
 		const auto make = [](StringView index_) {
 			return parsed(
-				"@input (mode = bind, id = \"textures\", class = texture) texture2d[4] textures;\n"
-				"fn main() { let i = 1u; let t = textures[" + String { index_ } + "]; }"
+				"@input (mode = bind, id = \"textures\", class = texture) texture2d[4] textures;\n@input (mode = bind, id = \"smp\", class = sampler) sampler smp;\n"
+				"fn main() { let i = 1u; texture_size(textures[" + String { index_ } + "], smp, 0); }"
 			);
 		};
 		EXPECT_NE(contentHash(make("i")), contentHash(make("nonuniform(i)")));
+		/* `i` is uniform, so the mark is needless: the warning is expected, not hidden */
+		EXPECT_EQ(make("nonuniform(i)").warnings.size(), 1uz);
 	}
 }

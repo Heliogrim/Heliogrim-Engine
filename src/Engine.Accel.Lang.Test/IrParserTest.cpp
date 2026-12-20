@@ -1300,11 +1300,11 @@ namespace AccelLang {
 	}
 
 	namespace {
-		[[nodiscard]] Diagnostics arrayFail(StringView source_) {
+		[[nodiscard]] Diagnostics arrayFail(const StringView source_) {
 			return parseFail(String { source_ } + "\nfn main() {}\n");
 		}
 
-		[[nodiscard]] u32 arrayCountOf(ref<const Module> mod_, size_t binding_, TypeKind element_) {
+		[[nodiscard]] u32 arrayCountOf(ref<const Module> mod_, const size_t binding_, const TypeKind element_) {
 			const auto& type = mod_.types.at(mod_.bindings.at(binding_).type.index);
 			EXPECT_EQ(type.kind, TypeKind::eArray);
 			EXPECT_EQ(mod_.types.at(type.element.index).kind, element_);
@@ -1314,8 +1314,8 @@ namespace AccelLang {
 
 	TEST(ParserBodyTest, NonUniformBecomesItsOwnNode) {
 		const auto mod = parseOk(
-			"@input (mode = bind, id = \"textures\", class = texture) texture2d[4] textures;\n"
-			"fn main() {\n\tlet i = 1u;\n\tlet t = textures[nonuniform(i)];\n}\n"
+			"@input (mode = bind, id = \"textures\", class = texture) texture2d[4] textures;\n@input (mode = bind, id = \"smp\", class = sampler) sampler smp;\n"
+			"fn main() {\n\tlet i = u32(frag_coord.x);\n\ttexture_size(textures[nonuniform(i)], smp, 0);\n}\n"
 		);
 		auto found = false;
 		for (const auto& e : mod.exprs) {
@@ -1326,8 +1326,8 @@ namespace AccelLang {
 			ASSERT_EQ(e.operands.size(), 2uz);
 			const auto& marked = exprAt(mod, e.operands[1]);
 			EXPECT_EQ(marked.kind, ExprKind::eNonUniform);
-			EXPECT_EQ(marked.loc.line, 4u);
-			EXPECT_EQ(marked.loc.column, 19u);
+			EXPECT_EQ(marked.loc.line, 5u);
+			EXPECT_EQ(marked.loc.column, 24u);
 			ASSERT_EQ(marked.operands.size(), 1uz);
 			const auto& inner = exprAt(mod, marked.operands[0]);
 			EXPECT_EQ(inner.kind, ExprKind::eNameRef);
