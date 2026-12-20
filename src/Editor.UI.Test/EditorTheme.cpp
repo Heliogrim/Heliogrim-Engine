@@ -275,7 +275,8 @@ namespace hg::test {
 			     uikit::UikitComponentNames::toastWarning, uikit::UikitComponentNames::toastError, uikit::UikitComponentNames::toastInfoIcon, uikit::UikitComponentNames::toastSuccessIcon,
 			     uikit::UikitComponentNames::toastWarningIcon, uikit::UikitComponentNames::toastErrorIcon, uikit::UikitComponentNames::button, uikit::UikitComponentNames::ghostButton, editor::ui::EditorUiComponentNames::menuItem,
 			     uikit::UikitComponentNames::treeRow, editor::ui::EditorUiComponentNames::assetTile, "[Card] > background"sv, "[Menu] > background"sv,
-			     uikit::UikitComponentNames::field, "[MenuSpacer] > line"sv, "[DropMarkers]"sv, editor::ui::EditorUiComponentNames::viewportStat
+			     uikit::UikitComponentNames::field, "[MenuSpacer] > line"sv, "[DropMarkers]"sv, editor::ui::EditorUiComponentNames::viewportStat,
+			     editor::ui::EditorUiComponentNames::shellBase, editor::ui::EditorUiComponentNames::statusFooterDivider, editor::ui::EditorUiComponentNames::statusFooterText
 		     }) {
 			EXPECT_NE(theme.getComponentStyle(key), None) << key;
 		}
@@ -303,6 +304,19 @@ namespace hg::test {
 		expectFixed(uikit::UikitComponentNames::islandAction, 26.F, 26.F);
 		expectFixed(editor::ui::EditorUiComponentNames::tabIcon, 16.F, 16.F);
 		EXPECT_FLOAT_EQ(boxOf(uikit::UikitComponentNames::islandDivider).minWidth.value, 0.F);
+	}
+
+	TEST(EditorTheme, FooterMetrics) {
+		const auto& t = editor::ui::editorTokens;
+		using editor::ui::EditorUiComponentNames;
+		const auto footer = heightOf(EditorUiComponentNames::statusFooter);
+		EXPECT_FLOAT_EQ(footer.first.value, 26.F);
+		EXPECT_FLOAT_EQ(footer.second.value, 26.F);
+		EXPECT_EQ(resolvedTint(EditorUiComponentNames::statusFooterDivider, {}), t.coal.n4);
+		const auto divider = heightOf(EditorUiComponentNames::statusFooterDivider);
+		EXPECT_FLOAT_EQ(divider.first.value, 1.F);
+		EXPECT_FLOAT_EQ(divider.second.value, 1.F);
+		EXPECT_EQ(resolvedTint(EditorUiComponentNames::shellBase, {}), t.coal.n1);
 	}
 
 	TEST(EditorTheme, IslandFrame) {

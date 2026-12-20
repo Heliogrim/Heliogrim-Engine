@@ -2,6 +2,7 @@
 
 /**/
 
+#include <Editor.UI.Theme/EditorTheme.hpp>
 #include <Engine.Common/__macro.hpp>
 
 #include "TestWindowManager.hpp"
@@ -34,7 +35,7 @@ namespace hg::test {
 			ReflowState state;
 			LayoutContext ctx {
 				.localOffset = math::vec2 { 0.F },
-				.localSize = math::vec2 { 480.F, 320.F },
+				.localSize = math::vec2 { 800.F, 320.F },
 				.localScale = 1.F
 			};
 			sptr<Window> window;
@@ -64,7 +65,7 @@ namespace hg::test {
 				}
 
 				window = make_sptr<Window>();
-				window->setClientSize(math::vec2 { 480.F, 320.F });
+				window->setClientSize(math::vec2 { 800.F, 320.F });
 				router().registerWindow(window);
 				shell = make_uptr<editor::ui::EditorShell>(router(), registry, center, queue, dir / "shell.yaml");
 				shell->mount(window);
@@ -206,6 +207,61 @@ namespace hg::test {
 		EXPECT_TRUE(router().hasOpenPopup(window.get()));
 		EXPECT_EQ(center.unread(), 0u);
 		EXPECT_EQ(label->getText().find('1'), string::npos);
+	}
+
+	TEST_F(StatusFooter, FooterUsesFooterText) {
+		for (const auto name : { "footer-progress", "footer-unread" }) {
+			const auto label = named<Text>(name);
+			ASSERT_NE(label, nullptr) << name;
+			const auto& classes = label->getStaticClassList();
+			EXPECT_TRUE(
+				std::ranges::any_of(
+					classes,
+					[](const auto& entry_) {
+						return std::visit([](const auto& v_) { return StringView { v_ } == EditorUiComponentNames::statusFooterText; }, entry_);
+					}
+				)
+			) << name;
+		}
+	}
+
+	TEST_F(StatusFooter, DividerSitsOnTopEdgeAndLabelsAreCentred) {
+		shell->unmount();
+		shell->setRootWrap(
+			[](mref<sptr<Widget>> content_) -> sptr<Widget> {
+				auto themes = Vector<engine::reflow::theming::Theme> {};
+				themes.emplace_back(editor::ui::makeEditorTheme({}));
+				auto provider = make_sptr<ThemeProvider>();
+				provider->setChild(::hg::move(content_));
+				provider->setProviderThemes(::hg::move(themes));
+				provider->cascadeContextChange(false);
+				return provider;
+			}
+		);
+		shell->mount(window);
+		shell->switchProject("a");
+		tick();
+
+		const auto footer = named<Widget>("status-footer");
+		const auto unread = named<Text>("footer-unread");
+		ASSERT_NE(footer, nullptr);
+		ASSERT_NE(unread, nullptr);
+		const auto& band = footer->getLayoutState();
+		EXPECT_FLOAT_EQ(band.layoutSize.y, 26.F);
+
+		auto divider = sptr<Widget> { nullptr };
+		for (const auto& child : *footer->children()) {
+			const auto surface = std::dynamic_pointer_cast<Surface>(child);
+			if (surface != nullptr && surface->component == EditorUiComponentNames::statusFooterDivider) {
+				divider = child;
+			}
+		}
+		ASSERT_NE(divider, nullptr);
+		EXPECT_FLOAT_EQ(divider->getLayoutState().layoutOffset.y, band.layoutOffset.y);
+		EXPECT_FLOAT_EQ(divider->getLayoutState().layoutSize.x, ctx.localSize.x);
+
+		const auto& label = unread->getLayoutState();
+		EXPECT_NEAR(label.layoutOffset.y + label.layoutSize.y * 0.5F, band.layoutOffset.y + band.layoutSize.y * 0.5F, 1.F);
 	}
 
 	TEST_F(StatusFooter, ShowsRunningProgress) {

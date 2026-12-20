@@ -82,7 +82,7 @@ namespace hg::test {
 			ReflowState state;
 			LayoutContext ctx {
 				.localOffset = math::vec2 { 0.F },
-				.localSize = math::vec2 { 320.F, 240.F },
+				.localSize = math::vec2 { 800.F, 600.F },
 				.localScale = 1.F
 			};
 			sptr<Window> window;
@@ -93,7 +93,7 @@ namespace hg::test {
 					.open = [this](const StringView id_, ref<const WindowRecord> record_) -> sptr<Window> {
 						opened.emplace_back(String { id_ }, record_);
 						auto created = make_sptr<Window>();
-						created->setClientSize(math::vec2 { 320.F, 240.F });
+						created->setClientSize(math::vec2 { 800.F, 600.F });
 						alive.push_back(created);
 						return created;
 					},
@@ -227,7 +227,7 @@ namespace hg::test {
 				);
 
 				window = make_sptr<Window>();
-				window->setClientSize(math::vec2 { 320.F, 240.F });
+				window->setClientSize(math::vec2 { 800.F, 600.F });
 				router().registerWindow(window);
 				shell = makeShell();
 			}
@@ -283,16 +283,17 @@ namespace hg::test {
 		EXPECT_EQ(tree.collapsed(pid("editor.scene-hierarchy")), EdgeStrip::eNone);
 
 		const auto& root = std::get<DockSplit>(*tree.node(tree.root()));
-		EXPECT_EQ(root.axis, SplitAxis::eHorizontal);
-		ASSERT_EQ(root.fractions.size(), 3uz);
-		EXPECT_FLOAT_EQ(root.fractions[0], 0.2F);
-		EXPECT_FLOAT_EQ(root.fractions[1], 0.6F);
-		EXPECT_FLOAT_EQ(root.fractions[2], 0.2F);
-		const auto& inner = std::get<DockSplit>(*tree.node(root.children[1]));
-		EXPECT_EQ(inner.axis, SplitAxis::eVertical);
-		ASSERT_EQ(inner.fractions.size(), 2uz);
-		EXPECT_FLOAT_EQ(inner.fractions[0], 0.7F);
-		EXPECT_FLOAT_EQ(inner.fractions[1], 0.3F);
+		EXPECT_EQ(root.axis, SplitAxis::eVertical);
+		ASSERT_EQ(root.fractions.size(), 2uz);
+		EXPECT_FLOAT_EQ(root.fractions[0], 0.6F);
+		EXPECT_FLOAT_EQ(root.fractions[1], 0.4F);
+		const auto& inner = std::get<DockSplit>(*tree.node(root.children[0]));
+		EXPECT_EQ(inner.axis, SplitAxis::eHorizontal);
+		ASSERT_EQ(inner.fractions.size(), 3uz);
+		EXPECT_FLOAT_EQ(inner.fractions[0], 0.2F);
+		EXPECT_FLOAT_EQ(inner.fractions[1], 0.58F);
+		EXPECT_FLOAT_EQ(inner.fractions[2], 0.22F);
+		EXPECT_EQ(tree.stackOf(pid("editor.asset-browser")), root.children[1]);
 	}
 
 	TEST_F(EditorShell, TabIconHookIsWiredBeforeFirstBuild) {
@@ -817,10 +818,12 @@ namespace hg::test {
 		);
 		start("a");
 		EXPECT_EQ(window->children()->back(), wrapper);
-		EXPECT_EQ(shell->area("main").parent()->parent(), wrapper);
-		// The area fills the column above the footer.
-		const auto column = shell->area("main").parent();
-		EXPECT_EQ(column->children()->front().get(), &shell->area("main"));
+		// wrapper > base stack > column > body > area
+		const auto body = shell->area("main").parent();
+		const auto column = body->parent();
+		EXPECT_EQ(column->parent()->parent(), wrapper);
+		EXPECT_EQ(body->children()->front().get(), &shell->area("main"));
+		EXPECT_EQ(column->children()->front(), body);
 		EXPECT_EQ(column->children()->back()->getName(), "status-footer");
 		const auto top = shell->area("main").children()->front();
 		const auto split = std::dynamic_pointer_cast<Split>(top);
