@@ -42,6 +42,7 @@ namespace hg::engine::physics {
 
 		void destroyBody(BodyHandle body_);
 
+		/** No-op when position and rotation are unchanged. */
 		void setTransform(
 			BodyHandle body_,
 			ref<const math::WorldPosition> position_,

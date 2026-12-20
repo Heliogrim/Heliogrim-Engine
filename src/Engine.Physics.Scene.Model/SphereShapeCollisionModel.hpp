@@ -1,14 +1,9 @@
 #pragma once
 
-#include <Jolt/Jolt.h>
-
-#include <Jolt/Physics/Collision/Shape/SphereShape.h>
-
-/**/
-
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 import Engine.Physics;
+import Engine.Physics.Jolt;
 import Engine.Physics.Scene;
 import Engine.Reflect;
 #endif
@@ -39,8 +34,7 @@ namespace hg::engine::physics {
 		void destroy(ref<PhysicsSceneSystem> system_) override;
 
 	private:
-		JPH::SphereShapeSettings _sphereShapeSettings;
-		JPH::Ref<JPH::Shape> _sphereShape;
-		Opt<ref<JPH::Body>> _body;
+		ShapeHandle _shape {};
+		BodyHandle _body {};
 	};
 }

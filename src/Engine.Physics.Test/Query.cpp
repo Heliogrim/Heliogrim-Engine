@@ -2,9 +2,18 @@
 
 /**/
 
+#include "SceneHarness.hpp"
+
+/**/
+
+import Engine.ACS;
 import Engine.Common;
 import Engine.Physics;
+import Engine.Physics.Components;
 import Engine.Physics.Jolt;
+import Engine.Physics.Scene;
+import Engine.Reflect;
+import Engine.Scene;
 import std;
 
 using namespace hg::engine::physics;
@@ -14,22 +23,20 @@ namespace hg::test {
 	class Query :
 		public ::testing::Test {
 	protected:
-		void SetUp() override {
-			_backend.setup();
-		}
+		SceneHarness _harness;
+		PhysicsSceneSystem _system;
+		ref<PhysicsBackend> _backend = _harness.physics().backend();
+		UniquePtr<PhysicsWorld> _world;
+		Vector<ShapeHandle> _shapes;
 
+	protected:
 		void TearDown() override {
+			_system.cleanup();
 			_world.reset();
 			for (const auto shape : _shapes) {
 				_backend.shapes().release(shape);
 			}
-			_backend.destroy();
 		}
-
-	protected:
-		PhysicsBackend _backend = PhysicsBackend {};
-		UniquePtr<PhysicsWorld> _world;
-		Vector<ShapeHandle> _shapes;
 
 	protected:
 		void open(ref<const math::WorldPosition> origin_) {
@@ -41,7 +48,7 @@ namespace hg::test {
 			return _shapes.back();
 		}
 
-		[[nodiscard]] BodyHandle staticBody(ShapeHandle shape_, ref<const math::WorldPosition> position_) {
+		[[nodiscard]] BodyHandle staticBody(const ShapeHandle shape_, ref<const math::WorldPosition> position_) {
 			return _world->createBody(
 				BodyDesc { .shape = shape_, .motion = MotionType::eStatic, .layer = ObjectLayer::eStatic, .position = position_ }
 			);
@@ -133,7 +140,7 @@ namespace hg::test {
 				math::fquaternion::make_identity(),
 				math::fvec3 { 0.F, 0.F, 0.F }
 			),
-			""
+			"non-zero delta"
 		);
 	}
 
@@ -154,5 +161,50 @@ namespace hg::test {
 		std::ranges::sort(expected);
 		std::ranges::sort(found);
 		EXPECT_EQ(found, expected);
+	}
+
+	TEST_F(Query, ServiceForwardsToSceneWorld) {
+
+		const auto service = PhysicsQueryService { _system };
+		const auto from = math::WorldPosition { math::dvec3 { 0.0, 0.0, -10.0 } };
+		const auto delta = math::fvec3 { 0.F, 0.F, 20.F };
+		const auto rotation = math::fquaternion::make_identity();
+		const auto probe = shape(ShapeDesc { .kind = ShapeKind::eSphere, .radius = 0.25F });
+		auto found = Vector<BodyHandle> {};
+
+		// no world: nothing to hit, nothing to overlap, a stale output is cleared
+		found.push_back(invalidBody);
+		EXPECT_FALSE(service.rayCast(from, delta).has_value());
+		EXPECT_FALSE(service.shapeCast(probe, from, rotation, delta).has_value());
+		service.overlap(probe, math::WorldPosition {}, rotation, found);
+		EXPECT_TRUE(found.empty());
+
+		_system.prepare();
+
+		auto component = BoxShapeCollisionComponent { ComponentGuid {}, CachedActorPointer {}, nullptr };
+		component.extent = math::Vector3f32 { 2.F, 2.F, 2.F };
+		auto batch = std::array<ptr<SceneComponent>, 1> { &component };
+		_system.add(component.getMetaClass(), batch);
+
+		const auto hit = service.rayCast(from, delta);
+		ASSERT_TRUE(hit.has_value());
+		EXPECT_TRUE(_system.world()->alive(hit->body));
+		EXPECT_NEAR(hit->point.asDouble().z, -1.0, 1e-3);
+
+		const auto cast = service.shapeCast(probe, from, rotation, delta);
+		ASSERT_TRUE(cast.has_value());
+		EXPECT_EQ(cast->body, hit->body);
+
+		service.overlap(probe, math::WorldPosition {}, rotation, found);
+		ASSERT_EQ(found.size(), 1u);
+		EXPECT_EQ(found.front(), hit->body);
+
+		_system.cleanup();
+
+		found.push_back(hit->body);
+		EXPECT_FALSE(service.rayCast(from, delta).has_value());
+		EXPECT_FALSE(service.shapeCast(probe, from, rotation, delta).has_value());
+		service.overlap(probe, math::WorldPosition {}, rotation, found);
+		EXPECT_TRUE(found.empty());
 	}
 }

@@ -1,17 +1,3 @@
-#include <Jolt/Jolt.h>
-
-#include <Jolt/Physics/Body/Body.h>
-#include <Jolt/Physics/Body/BodyCreationSettings.h>
-#include <Jolt/Physics/Body/BodyInterface.h>
-#include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
-#include <Jolt/Physics/Collision/ObjectLayer.h>
-#include <Jolt/Physics/PhysicsSystem.h>
-
-#include <Engine.Physics.Jolt/JoltConvert.hpp>
-#include <Engine.Physics.Jolt/LayerHooks.hpp>
-
-/**/
-
 #include "BoxShapeCollisionModel.hpp"
 
 #include <Engine.Common/__macro.hpp>
@@ -20,107 +6,116 @@ import Engine.ACS;
 import Engine.Asserts;
 import Engine.Logging;
 import Engine.Physics.Components;
+import Engine.Physics.Jolt;
 import Engine.Physics.Scene;
 import Engine.Reflect;
 
 using namespace hg::engine::physics;
 using namespace hg;
 
+/**/
+
 BoxShapeCollisionModel::BoxShapeCollisionModel(ref<SceneComponent> owner_) :
-	InheritMeta(owner_),
-	_boxShapeSettings() {
-	_boxShapeSettings.SetEmbedded();
-}
+	InheritMeta(owner_) {}
 
 BoxShapeCollisionModel::~BoxShapeCollisionModel() = default;
 
 void BoxShapeCollisionModel::create(ref<PhysicsSceneSystem> system_) {
 
-	_boxShapeSettings.mHalfExtent = JPH::Vec3 { 0.5f, 0.5f, 0.5f };
+	auto world = system_.world();
+	if (not world.has_value()) {
+		return;
+	}
+
+	auto desc = ShapeDesc { .kind = ShapeKind::eBox, .halfExtent = math::fvec3 { 0.5F, 0.5F, 0.5F } };
 	const auto origin = Cast<BoxShapeCollisionComponent>(owner());
 	if (origin != nullptr) {
 		const auto& extent = origin->extent;
-		_boxShapeSettings.mHalfExtent = JPH::Vec3 { extent.x, extent.y, extent.z } / 2.f;
+		desc.halfExtent = math::fvec3 { extent.x / 2.F, extent.y / 2.F, extent.z / 2.F };
+
+		const auto authored = std::min({ desc.halfExtent.x, desc.halfExtent.y, desc.halfExtent.z });
+		if (not(authored >= minShapeSize)) {
+			::hg::Logger::warn(
+				"BoxShapeCollisionModel: authored half extent {} is below the minimum, using {}.",
+				authored,
+				minShapeSize
+			);
+			desc.halfExtent = math::fvec3 {
+				std::max(desc.halfExtent.x, minShapeSize),
+				std::max(desc.halfExtent.y, minShapeSize),
+				std::max(desc.halfExtent.z, minShapeSize)
+			};
+		}
 	}
 
-	const auto shapeResult = _boxShapeSettings.Create();
-	::hg::assertd(not shapeResult.HasError());
-
-	_boxShape = shapeResult.Get();
-
-	/**/
+	auto& shapes = Physics::get()->backend().shapes();
+	_shape = shapes.acquire(desc);
 
 	const auto universe = _owner->getUniverseTransform();
-	const auto& globalLocation = universe.location.into();
-	const auto globalRotation = universe.rotator.into();
+	const auto rotation = universe.rotator.into();
 
-	auto bodyCreateSettings = JPH::BodyCreationSettings {
-		_boxShape,
-		JPH::Vec3 { globalLocation.x, globalLocation.y, globalLocation.z },
-		JPH::Quat { globalRotation._quat.x, globalRotation._quat.y, globalRotation._quat.z, globalRotation._quat.w },
-		JPH::EMotionType::Static,
-		PhysicsLayer::eStatic
-	};
-
-	auto& access = system_.getJoltBodyInterface().value();
-	const auto bodyResult = access.CreateBody(bodyCreateSettings);
-
-	if (bodyResult == nullptr) {
-		IM_CORE_ERROR("Physics engine is out of physics bodies.");
-		::assertrt(false);
-	}
-
-	_body = Some(*bodyResult);
-	access.AddBody(_body->GetID(), JPH::EActivation::DontActivate);
+	_body = world->createBody(
+		BodyDesc {
+			.shape = _shape,
+			.motion = MotionType::eStatic,
+			.layer = ObjectLayer::eStatic,
+			.tier = BodyTier::eProxy,
+			.position = math::WorldPosition {
+				math::dvec3 { universe.location.into().x, universe.location.into().y, universe.location.into().z }
+			},
+			.rotation = math::fquaternion { rotation._quat.x, rotation._quat.y, rotation._quat.z, rotation._quat.w }
+		}
+	);
 }
 
 void BoxShapeCollisionModel::update(ref<PhysicsSceneSystem> system_) {
 
-	const auto universe = _owner->getUniverseTransform();
-	const auto& globalLocation = universe.location.into();
-	const auto globalRotation = universe.rotator.into();
+	auto world = system_.world();
+	if (not world.has_value() || not _body.valid()) {
+		return;
+	}
 
-	auto& access = system_.getJoltBodyInterface().value();
-	access.SetPositionAndRotationWhenChanged(
-		_body->GetID(),
-		JPH::Vec3 { globalLocation.x, globalLocation.y, globalLocation.z },
-		JPH::Quat { globalRotation._quat.x, globalRotation._quat.y, globalRotation._quat.z, globalRotation._quat.w },
-		JPH::EActivation::Activate
+	const auto universe = _owner->getUniverseTransform();
+	const auto rotation = universe.rotator.into();
+	world->setTransform(
+		_body,
+		math::WorldPosition { math::dvec3 { universe.location.into().x, universe.location.into().y, universe.location.into().z } },
+		math::fquaternion { rotation._quat.x, rotation._quat.y, rotation._quat.z, rotation._quat.w },
+		true
 	);
 }
 
 void BoxShapeCollisionModel::readback(ref<PhysicsSceneSystem> system_) {
 
 	const auto origin = owner();
-	if (origin == nullptr) {
+	auto world = system_.world();
+	if (origin == nullptr || not world.has_value() || not _body.valid()) {
 		return;
 	}
 
-	const auto read = _body->GetWorldTransform();
-	origin->setRelativeLocationAndRotator(::into<math::Location>(read.GetTranslation()), ::into<math::Rotator>(read.GetQuaternion()));
-	#if FALSE
-	// TODO: Required Root(Parent) to Child ordered readback update.
-	const auto read = _body->GetWorldTransform();
-	const auto& parent = origin->getParentComponent()->getLocalTransform();
+	const auto transform = world->transform(_body);
+	const auto& p = transform.first.asDouble();
+	const auto& q = transform.second._quat;
 
-	const auto relTranslation = parent.location() - read.GetTranslation();
-	const auto relRotation = parent.rotator() - read.GetQuaternion();
-
-	origin->getLocalTransform().setLocation(relTranslation);
-	origin->getLocalTransform().setRotator(relRotation);
-	#endif
+	// shortcut: narrows the double world position to the float component location, upgrade with W07.2
+	origin->setRelativeLocationAndRotator(
+		math::Location { static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z) },
+		math::Rotator { math::fquaternion { q.x, q.y, q.z, q.w } }
+	);
 }
 
 void BoxShapeCollisionModel::destroy(ref<PhysicsSceneSystem> system_) {
 
-	if (_body != None && system_.getJoltBodyInterface() != None) {
-		auto& access = system_.getJoltBodyInterface().value();
-		access.RemoveBody(_body->GetID());
-		access.DestroyBody(_body->GetID());
-		_body = None;
+	auto world = system_.world();
+	if (world.has_value() && _body.valid()) {
+		world->destroyBody(_body);
+	}
+	_body = BodyHandle {};
+
+	if (_shape != ShapeHandle {}) {
+		Physics::get()->backend().shapes().release(_shape);
+		_shape = ShapeHandle {};
 	}
 
-	// the Ref owns the count; a manual Release() would be repeated by its destructor once the model is erased
-	_boxShape = nullptr;
 	_owner = nullptr;
 }
