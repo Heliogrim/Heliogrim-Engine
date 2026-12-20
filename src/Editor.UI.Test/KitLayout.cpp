@@ -89,4 +89,97 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(widthOf(2uz), editor::ui::editorTokens.size.buttonIconGap);
 		EXPECT_FLOAT_EQ(widthOf(4uz), editor::ui::editorTokens.size.buttonPad);
 	}
+
+	TEST_F(KitLayout, LabelsKeepTheirSize) {
+		ctx.localSize = math::vec2 { 10.F, 120.F };
+
+		auto row = make_sptr<uikit::HorizontalLayout>();
+		auto chip = uikit::makeChip("A chip which cannot fit", true);
+		auto kbd = uikit::makeKbd("Ctrl K");
+		auto badge = uikit::makeBadge("warn", uikit::Tone::eWarn);
+		auto dot = uikit::makeDot(uikit::Tone::eOk);
+		row->addChild(chip);
+		row->addChild(kbd);
+		row->addChild(badge);
+		row->addChild(dot);
+
+		mount(row);
+
+		EXPECT_FLOAT_EQ(chip->getLayoutState().layoutSize.y, 22.F);
+		EXPECT_FLOAT_EQ(dot->getLayoutState().layoutSize.x, 6.F);
+		EXPECT_FLOAT_EQ(dot->getLayoutState().layoutSize.y, 6.F);
+		EXPECT_FLOAT_EQ(dot->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 0.F);
+
+		/* Unit tests run without a font, so the attributes are the only net for the label text. */
+		for (const auto& stack : { chip, kbd, badge }) {
+			EXPECT_FLOAT_EQ(stack->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 0.F);
+
+			const auto label = std::dynamic_pointer_cast<uikit::Text>((*stack->children())[1]);
+			ASSERT_NE(label, nullptr);
+			EXPECT_NE(label->getStyleAttributes().valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eWrap);
+			EXPECT_FLOAT_EQ(label->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 0.F);
+		}
+
+		const auto chipSurface = std::dynamic_pointer_cast<uikit::Surface>((*chip->children())[0]);
+		ASSERT_NE(chipSurface, nullptr);
+		EXPECT_FLOAT_EQ(chipSurface->getLayoutAttributes().valueOf<attr::BoxLayout::minHeight>().value, 22.F);
+		EXPECT_FLOAT_EQ(chipSurface->getLayoutAttributes().valueOf<attr::BoxLayout::maxHeight>().value, 22.F);
+	}
+
+	TEST_F(KitLayout, NoticeWrapsItsText) {
+		auto notice = uikit::makeNotice("A notice text which is far too long for one line", uikit::Tone::eWarn);
+
+		mount(notice);
+
+		const auto column = std::dynamic_pointer_cast<uikit::VerticalLayout>((*notice->children())[1]);
+		ASSERT_NE(column, nullptr);
+		const auto row = std::dynamic_pointer_cast<uikit::HorizontalLayout>((*column->children())[1]);
+		ASSERT_NE(row, nullptr);
+		const auto label = std::dynamic_pointer_cast<uikit::Text>((*row->children())[1]);
+		ASSERT_NE(label, nullptr);
+		EXPECT_EQ(label->getStyleAttributes().valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eWrap);
+		EXPECT_FLOAT_EQ(label->getLayoutAttributes().valueOf<attr::BoxLayout::widthGrow>(), 1.F);
+		EXPECT_NE(label->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 0.F);
+
+		EXPECT_FLOAT_EQ(notice->getLayoutAttributes().valueOf<attr::BoxLayout::widthGrow>(), 1.F);
+		EXPECT_FLOAT_EQ(column->getLayoutAttributes().get<attr::BoxLayout::widthGrow>(), 1.F);
+		EXPECT_FLOAT_EQ(row->getLayoutAttributes().get<attr::BoxLayout::widthGrow>(), 1.F);
+
+		const auto expectAutoHeight = [](const auto& part_) {
+			EXPECT_EQ(part_->getLayoutAttributes().template valueOf<attr::BoxLayout::maxHeight>().type, ReflowUnitType::eAuto);
+		};
+		expectAutoHeight(notice);
+		expectAutoHeight(label);
+
+		EXPECT_FLOAT_EQ(notice->getLayoutAttributes().valueOf<attr::BoxLayout::heightShrink>(), 0.F);
+	}
+
+	TEST_F(KitLayout, NoticeIconSitsBetweenThemedPaddingAndGap) {
+		const auto& t = editor::ui::editorTokens;
+		auto icon = make_sptr<uikit::Surface>();
+		auto notice = uikit::makeNotice("Text", uikit::Tone::eInfo, icon);
+
+		mount(notice);
+
+		const auto column = std::dynamic_pointer_cast<uikit::VerticalLayout>((*notice->children())[1]);
+		ASSERT_NE(column, nullptr);
+		const auto& rows = *column->children();
+		ASSERT_EQ(rows.size(), 3uz);
+		const auto spacerOf = [](const SharedPtr<Widget>& widget_) {
+			return std::dynamic_pointer_cast<uikit::Surface>(widget_);
+		};
+		EXPECT_FLOAT_EQ(spacerOf(rows[0])->getLayoutAttributes().valueOf<attr::BoxLayout::minHeight>().value, t.size.noticePadY);
+		EXPECT_FLOAT_EQ(spacerOf(rows[2])->getLayoutAttributes().valueOf<attr::BoxLayout::minHeight>().value, t.size.noticePadY);
+
+		const auto& parts = *rows[1]->children();
+		ASSERT_EQ(parts.size(), 5uz);
+		EXPECT_EQ(parts[1], icon);
+		EXPECT_NE(std::dynamic_pointer_cast<uikit::Text>(parts[3]), nullptr);
+		const auto widthOf = [&](const std::size_t index_) {
+			return spacerOf(parts[index_])->getLayoutAttributes().valueOf<attr::BoxLayout::minWidth>().value;
+		};
+		EXPECT_FLOAT_EQ(widthOf(0uz), t.size.noticePadX);
+		EXPECT_FLOAT_EQ(widthOf(2uz), t.size.noticeIconGap);
+		EXPECT_FLOAT_EQ(widthOf(4uz), t.size.noticePadX);
+	}
 }

@@ -49,7 +49,10 @@ namespace hg::test {
 
 		[[nodiscard]] engine::color resolvedTextColor(const StringView component_, const StyleStates states_) {
 			auto host = make_sptr<uikit::Surface>();
-			for (const auto bit : { InteractiveStateFlagBits::eHover, InteractiveStateFlagBits::ePress, InteractiveStateFlagBits::eDisable }) {
+			for (const auto bit : {
+				     InteractiveStateFlagBits::eSelected, InteractiveStateFlagBits::eHover, InteractiveStateFlagBits::ePress,
+				     InteractiveStateFlagBits::eDisable
+			     }) {
 				if (states_.unwrap & static_cast<u8>(bit)) {
 					host->setStyleState(bit, true);
 				}
@@ -299,7 +302,9 @@ namespace hg::test {
 		for (const auto key : std::array {
 			     uikit::UikitComponentNames::tabStack, uikit::UikitComponentNames::tab, uikit::UikitComponentNames::island, uikit::UikitComponentNames::islandDivider, uikit::UikitComponentNames::islandAction,
 			     uikit::UikitComponentNames::splitHandle, uikit::UikitComponentNames::tabTitle, uikit::UikitComponentNames::tabSlot, uikit::UikitComponentNames::tabDirty, uikit::UikitComponentNames::tabClose, editor::ui::EditorUiComponentNames::tabIcon, uikit::UikitComponentNames::edgeStrip, editor::ui::EditorUiComponentNames::statusFooter, editor::ui::EditorUiComponentNames::panelPlaceholder, uikit::UikitComponentNames::dialogScrim,
-			     uikit::UikitComponentNames::dialogCard, editor::ui::EditorUiComponentNames::popover, uikit::UikitComponentNames::notificationHistory, editor::ui::EditorUiComponentNames::tooltip, uikit::UikitComponentNames::toastInfo, uikit::UikitComponentNames::toastSuccess,
+			     uikit::UikitComponentNames::dialogCard, editor::ui::EditorUiComponentNames::popover,
+			     uikit::UikitComponentNames::notificationHistory, uikit::UikitComponentNames::tooltip,
+			     uikit::UikitComponentNames::toastInfo, uikit::UikitComponentNames::toastSuccess,
 			     uikit::UikitComponentNames::toastWarning, uikit::UikitComponentNames::toastError, uikit::UikitComponentNames::toastInfoIcon, uikit::UikitComponentNames::toastSuccessIcon,
 			     uikit::UikitComponentNames::toastWarningIcon, uikit::UikitComponentNames::toastErrorIcon, uikit::UikitComponentNames::button, uikit::UikitComponentNames::ghostButton, 
 			     uikit::UikitComponentNames::buttonText,
@@ -324,7 +329,18 @@ namespace hg::test {
 			     uikit::UikitComponentNames::field, "[MenuSpacer] > line"sv, "[DropMarkers]"sv, editor::ui::EditorUiComponentNames::viewportStat,
 			     editor::ui::EditorUiComponentNames::shellBase, editor::ui::EditorUiComponentNames::statusFooterDivider, editor::ui::EditorUiComponentNames::statusFooterText,
 			     editor::ui::EditorUiComponentNames::headerBar, editor::ui::EditorUiComponentNames::headerMenuText, editor::ui::EditorUiComponentNames::ctrlkField,
-			     editor::ui::EditorUiComponentNames::ctrlkText, editor::ui::EditorUiComponentNames::kbd, editor::ui::EditorUiComponentNames::kbdText
+			     editor::ui::EditorUiComponentNames::ctrlkText, uikit::UikitComponentNames::kbd, uikit::UikitComponentNames::kbdText,
+			     uikit::UikitComponentNames::chip, uikit::UikitComponentNames::chipText, uikit::UikitComponentNames::badge,
+			     uikit::UikitComponentNames::badgeText, uikit::UikitComponentNames::badgeBad, uikit::UikitComponentNames::badgeBadText,
+			     uikit::UikitComponentNames::badgeWarn, uikit::UikitComponentNames::badgeWarnText, uikit::UikitComponentNames::badgeOk,
+			     uikit::UikitComponentNames::badgeOkText, uikit::UikitComponentNames::badgeInfo, uikit::UikitComponentNames::badgeInfoText,
+			     uikit::UikitComponentNames::dot, uikit::UikitComponentNames::dotOk, uikit::UikitComponentNames::dotWarn,
+			     uikit::UikitComponentNames::dotBad, uikit::UikitComponentNames::dotInfo, uikit::UikitComponentNames::noticeWarn,
+			     uikit::UikitComponentNames::noticeWarnText, uikit::UikitComponentNames::noticeBad,
+			     uikit::UikitComponentNames::noticeBadText,
+			     uikit::UikitComponentNames::noticeInfo, uikit::UikitComponentNames::noticeInfoText, uikit::UikitComponentNames::noticeGrey,
+			     uikit::UikitComponentNames::noticeGreyText, uikit::UikitComponentNames::noticeIconGap,
+			     uikit::UikitComponentNames::noticePadX, uikit::UikitComponentNames::noticePadY
 		     }) {
 			EXPECT_NE(theme.getComponentStyle(key), None) << key;
 		}
@@ -386,10 +402,74 @@ namespace hg::test {
 		EXPECT_EQ(fieldPaint.valueOf<attr::PaintStyle::borderRadius>(), math::fvec4 { 6.F });
 		EXPECT_FLOAT_EQ(fieldPaint.valueOf<attr::PaintStyle::borderWidth>(), 1.F);
 
-		const auto kbd = resolvedPaint(EditorUiComponentNames::kbd, {});
+		const auto kbd = resolvedPaint(uikit::UikitComponentNames::kbd, {});
 		EXPECT_EQ(kbd.valueOf<attr::PaintStyle::tint>(), t.coal.n6);
 		EXPECT_EQ(kbd.valueOf<attr::PaintStyle::borderRadius>(), math::fvec4 { 4.F });
 		EXPECT_FLOAT_EQ(kbd.valueOf<attr::PaintStyle::borderWidth>(), 0.F);
+	}
+
+	TEST(EditorTheme, LabelSurfacesCascade) {
+		const auto& t = editor::ui::editorTokens;
+		using N = uikit::UikitComponentNames;
+		const auto expectSurface = [](const StringView key_, const engine::color fill_, const Opt<engine::color> border_ = None) {
+			const auto p = resolvedPaint(key_, {});
+			EXPECT_EQ(p.valueOf<attr::PaintStyle::tint>(), fill_) << key_;
+			if (border_.has_value()) {
+				EXPECT_EQ(p.valueOf<attr::PaintStyle::borderColor>(), border_.value()) << key_;
+				EXPECT_FLOAT_EQ(p.valueOf<attr::PaintStyle::borderWidth>(), 1.F) << key_;
+			}
+		};
+
+		expectSurface(N::kbd, t.coal.n6);
+		expectSurface(N::chip, t.coal.n4, t.coal.n5);
+		expectSurface(N::badge, t.coal.n5);
+		expectSurface(N::badgeBad, t.badge.badFill);
+		expectSurface(N::badgeWarn, t.badge.warnFill);
+		expectSurface(N::badgeOk, t.badge.okFill);
+		expectSurface(N::badgeInfo, t.badge.infoFill);
+		expectSurface(N::dot, t.coal.n8);
+		expectSurface(N::dotOk, t.semantic.success);
+		expectSurface(N::dotWarn, t.semantic.warning);
+		expectSurface(N::dotBad, t.semantic.danger);
+		expectSurface(N::dotInfo, t.frost.v500);
+		expectSurface(
+			N::noticeWarn,
+			editor::ui::withAlpha(t.semantic.warning, t.tint.noticeWarnFill),
+			editor::ui::withAlpha(t.semantic.warning, t.tint.noticeWarnBorder)
+		);
+		expectSurface(
+			N::noticeBad,
+			editor::ui::withAlpha(t.semantic.danger, t.tint.noticeBadFill),
+			editor::ui::withAlpha(t.semantic.danger, t.tint.noticeBadBorder)
+		);
+		expectSurface(
+			N::noticeInfo,
+			editor::ui::withAlpha(t.frost.v500, t.tint.noticeInfoFill),
+			editor::ui::withAlpha(t.frost.v500, t.tint.noticeInfoBorder)
+		);
+		expectSurface(N::noticeGrey, t.coal.n4, t.coal.n6);
+
+		const auto on = resolvedPaint(N::chip, states({ InteractiveStateFlagBits::eSelected }));
+		EXPECT_EQ(on.valueOf<attr::PaintStyle::tint>(), t.coal.n6);
+		EXPECT_EQ(on.valueOf<attr::PaintStyle::borderColor>(), t.coal.n7);
+	}
+
+	TEST(EditorTheme, LabelTextColorsCascade) {
+		const auto& t = editor::ui::editorTokens;
+		using N = uikit::UikitComponentNames;
+
+		EXPECT_EQ(resolvedTextColor(N::kbdText, {}), t.coal.n11);
+		EXPECT_EQ(resolvedTextColor(N::chipText, {}), t.coal.n10);
+		EXPECT_EQ(resolvedTextColor(N::chipText, states({ InteractiveStateFlagBits::eSelected })), t.coal.n12);
+		EXPECT_EQ(resolvedTextColor(N::badgeText, {}), t.coal.n10);
+		EXPECT_EQ(resolvedTextColor(N::badgeBadText, {}), t.badge.badText);
+		EXPECT_EQ(resolvedTextColor(N::badgeWarnText, {}), t.badge.warnText);
+		EXPECT_EQ(resolvedTextColor(N::badgeOkText, {}), t.badge.okText);
+		EXPECT_EQ(resolvedTextColor(N::badgeInfoText, {}), t.frost.v300);
+		EXPECT_EQ(resolvedTextColor(N::noticeWarnText, {}), t.badge.warnText);
+		EXPECT_EQ(resolvedTextColor(N::noticeBadText, {}), t.badge.badText);
+		EXPECT_EQ(resolvedTextColor(N::noticeInfoText, {}), t.frost.v300);
+		EXPECT_EQ(resolvedTextColor(N::noticeGreyText, {}), t.coal.n10);
 	}
 
 	TEST(EditorTheme, IslandFrame) {
