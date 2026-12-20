@@ -55,7 +55,13 @@ void WindowManager::setup() {
 
 	auto listen = [this, &emitter]<typename Event_>(auto&& fnc_) {
 		const auto handle = emitter.on<Event_>(std::forward<decltype(fnc_)>(fnc_));
-		_unsubscribeEvents.emplace_back([handle] { engine::Input::get()->emitter().remove<Event_>(handle); });
+		_unsubscribeEvents.emplace_back(
+			[handle] {
+				auto& emitter = engine::Input::get()->emitter();
+				emitter.remove<Event_>(handle);
+				emitter.waitIdle<Event_>(handle);
+			}
+		);
 	};
 
 	listen.operator()<input::event::MouseButtonEvent>(
@@ -280,7 +286,9 @@ void WindowManager::destroyWindow(mref<sptr<Window>> window_) {
 
 	/**/
 
-	bound->surface->getNativeWindow()->resizeEmitter().remove(bound->resizeListen);
+	auto& resizeEmitter = bound->surface->getNativeWindow()->resizeEmitter();
+	resizeEmitter.remove(bound->resizeListen);
+	resizeEmitter.waitIdle(bound->resizeListen);
 
 	/**/
 

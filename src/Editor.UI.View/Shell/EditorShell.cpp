@@ -806,14 +806,18 @@ void EditorShell::detachGeometry() {
 		const auto* main = mounted(mainWindowId);
 		const auto window = main != nullptr ? main->window.lock() : nullptr;
 		if (window != nullptr && window->nativeWindow() != nullptr) {
-			window->nativeWindow()->geometryEmitter().remove(_geometryListener);
+			auto& emitter = window->nativeWindow()->geometryEmitter();
+			emitter.remove(_geometryListener);
+			emitter.waitIdle(_geometryListener);
 		}
 		_geometryListener = 0uLL;
 	}
 
 	if (_displayListener != 0uLL) {
 		if (auto plat = engine::Platform::get(); plat.has_value()) {
-			plat.value().displayChangeEmitter().remove(_displayListener);
+			auto& emitter = plat.value().displayChangeEmitter();
+			emitter.remove(_displayListener);
+			emitter.waitIdle(_displayListener);
 		}
 		_displayListener = 0uLL;
 	}

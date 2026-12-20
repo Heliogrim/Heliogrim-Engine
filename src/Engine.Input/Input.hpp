@@ -51,6 +51,7 @@ namespace hg::engine {
 		void tick();
 
 	private:
+		// All input events are emitted from one thread per tick (the buffered drain in Input.cpp); listeners (e.g. WindowManager) rely on that.
 		GlobalEventEmitter _emitter;
 
 		concurrent::SpinMutex _bufferMtx;

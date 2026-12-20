@@ -71,6 +71,7 @@ void EditorGraphicsIo::hookGraphicsEvents() noexcept {
 
 			using namespace ::hg::engine::graphics;
 
+			// Check-then-register is not atomic; relies on GraphicRegisterLoaderEvent being emitted once at init (Engine.Graphics.IO/Io.cpp:48).
 			if (not event_.getLoaderManager().hasLoader<engine::assets::TextureAsset, TextureResource>()) {
 				auto loader = make_sptr<graphics::loader::EditorTextureLoader>(
 					event_.getGraphicsGlobalCacheCtrl(),
@@ -95,16 +96,21 @@ void EditorGraphicsIo::hookGraphicsEvents() noexcept {
 
 void EditorGraphicsIo::unhookGraphicsEvents() noexcept {
 
+	auto& emitter = _engine->getEmitter();
+	const auto unhook = [&]<typename Event_>(ref<u64> handle_) {
+		const auto handle = std::exchange(handle_, ~0uLL);
+		emitter.remove<Event_>(handle);
+		emitter.waitIdle<Event_>(handle);
+	};
+
 	/* Core Graphics Events */
 
-	_engine->getEmitter().remove<GraphicRegisterLoaderEvent>(std::exchange(_coreLoaderHookHandle, ~0uLL));
-	_engine->getEmitter().remove<GraphicRegisterImporterEvent>(std::exchange(_coreImporterHookHandle, ~0uLL));
+	unhook.operator()<GraphicRegisterLoaderEvent>(_coreLoaderHookHandle);
+	unhook.operator()<GraphicRegisterImporterEvent>(_coreImporterHookHandle);
 
 	/* Editor Graphics Events */
 
-	_engine->getEmitter().remove<EditorGraphicsRegisterTransformerEvent>(
-		std::exchange(_editorTransformerHookHandle, ~0uLL)
-	);
+	unhook.operator()<EditorGraphicsRegisterTransformerEvent>(_editorTransformerHookHandle);
 }
 
 void EditorGraphicsIo::setup() {}
