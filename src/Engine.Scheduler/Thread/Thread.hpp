@@ -13,6 +13,8 @@ namespace hg::engine::scheduler::thread {
 
 	typedef std::thread* thread_handle;
 
+	inline constexpr u32 noWorkerSlot = ~0u;
+
 	enum priority: u8 {
 		eTimeCritical = 127u,
 		eHigh = 32u,
@@ -133,6 +135,17 @@ namespace hg::engine::scheduler::thread {
 		void markWorker(bool worker_) noexcept;
 
 		[[nodiscard]] bool isWorker() noexcept;
+
+		/**
+		 * Sets the dense worker slot of the calling thread (`noWorkerSlot` clears it).
+		 */
+		void setWorkerSlot(const u32 slot_) noexcept;
+
+		/**
+		 * Dense slot `0 .. getWorkerCount()-1` on a scheduler worker, `noWorkerSlot` elsewhere.
+		 * Do not keep the result across a fiber suspend; the fiber may resume on another worker.
+		 */
+		[[nodiscard]] u32 workerSlot() noexcept;
 
 		/**
 		 * Applies the priority to the calling thread.

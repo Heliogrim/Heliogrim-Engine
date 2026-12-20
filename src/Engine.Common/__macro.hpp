@@ -131,6 +131,16 @@
 #endif
 #endif
 
+#ifndef NO_INLINE
+#if defined (ENV_MSVC)
+#define NO_INLINE __declspec(noinline)
+#elif defined(ENV_GCC) || defined(ENV_CLANG)
+#define NO_INLINE __attribute__((noinline))
+#else
+#define NO_INLINE
+#endif
+#endif
+
 // Restrict
 #ifndef RESTRICT
 #if defined(ENV_MSVC) && not defined(RESTRICT)

@@ -21,12 +21,14 @@ using namespace hg;
 
 Worker::Worker(
 	const non_owning_rptr<Schedule> schedule_,
-	const ptr<fiber::FiberPool> fiberPool_
+	const ptr<fiber::FiberPool> fiberPool_,
+	const u32 slot_
 ) noexcept :
 	_fiber(nullptr),
 	_fiberPool(fiberPool_),
 	_schedule(schedule_),
-	_thread() {}
+	_thread(),
+	_slot(slot_) {}
 
 Worker::~Worker() {
 	#ifdef _DEBUG
@@ -117,6 +119,7 @@ void Worker::handle(void* args_) {
 	Lane lane = Lane::eFrame;
 
 	self::markWorker(true);
+	self::setWorkerSlot(worker->_slot);
 	worker->_ready.store(true, std::memory_order::release);
 
 	while (not worker->_interrupt.load(std::memory_order::acquire)) [[likely]] {
@@ -215,6 +218,7 @@ void Worker::handle(void* args_) {
 	}
 
 	self::markWorker(false);
+	self::setWorkerSlot(thread::noWorkerSlot);
 
 	/**
 	 * Convert this fiber back to a thread and exit as intended
