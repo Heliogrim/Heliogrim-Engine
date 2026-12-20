@@ -45,7 +45,7 @@ namespace hg::test {
 		}
 
 		#if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
-		[[nodiscard]] const char* GetBroadPhaseLayerName(const JPH::BroadPhaseLayer layer_) const override {
+		[[nodiscard]] ptr<const char> GetBroadPhaseLayerName(const JPH::BroadPhaseLayer layer_) const override {
 			return layer_ == pileStaticBroadPhase ? "Static" : "Moving";
 		}
 		#endif
@@ -67,16 +67,18 @@ namespace hg::test {
 		/**
 		 * @param maxBodies_ Body capacity of the system; also scales the temp allocator.
 		 * @param threads_ Worker thread count of the job system; zero runs single threaded.
+		 * @param maxBodyPairs_ Body pair capacity of the system.
+		 * @param maxContactConstraints_ Contact constraint capacity of the system.
 		 */
-		explicit PileWorld(u32 maxBodies_, u32 threads_);
+		explicit PileWorld(
+			const u32 maxBodies_,
+			const u32 threads_,
+			const u32 maxBodyPairs_ = 1u << 18u,
+			const u32 maxContactConstraints_ = 1u << 17u
+		);
 
 		~PileWorld() {
 			delete jobs;
-		}
-
-	public:
-		JPH::EPhysicsUpdateError step() {
-			return system.Update(1.F / 60.F, 1, &temp, jobs);
 		}
 
 	public:
@@ -84,21 +86,26 @@ namespace hg::test {
 		JPH::PhysicsSystem system;
 		JPH::TempAllocatorImpl temp;
 		ptr<JPH::JobSystem> jobs;
+
+	public:
+		JPH::EPhysicsUpdateError step() {
+			return system.Update(1.F / 60.F, 1, &temp, jobs);
+		}
 	};
 
 	/**
 	 * A static floor and four walls (a pit) plus N dynamic boxes and spheres on a grid, falling into the pit.
 	 */
 	struct PileScene {
-		static PileScene build(ref<JPH::PhysicsSystem> system_, u32 dynamicBodies_, bool switchable_);
-
 	public:
 		Vector<JPH::BodyID> bodies;
 		JPH::BodyID floor;
+
+		static PileScene build(ref<JPH::PhysicsSystem> system_, const u32 dynamicBodies_, const bool switchable_);
 	};
 
 	/**
 	 * Fnv-1a over position and rotation, in the given BodyID order.
 	 */
-	[[nodiscard]] u64 hashBodies(ref<const JPH::PhysicsSystem> system_, std::span<const JPH::BodyID> bodies_);
+	[[nodiscard]] u64 hashBodies(ref<const JPH::PhysicsSystem> system_, const std::span<const JPH::BodyID> bodies_);
 }

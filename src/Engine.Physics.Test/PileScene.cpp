@@ -11,8 +11,9 @@ import Engine.Common;
 using namespace hg;
 
 namespace hg::test {
-	PileWorld::PileWorld(const u32 maxBodies_, const u32 threads_) :
-		// shortcut: 15 KiB per body slot (about 300 MiB at 20k), measured against a 10k body pile only; the floor covers the fixed pair and constraint caps.
+	PileWorld::PileWorld(const u32 maxBodies_, const u32 threads_, const u32 maxBodyPairs_, const u32 maxContactConstraints_) :
+		// shortcut: 15 KiB per body slot (about 300 MiB at 20k), measured against a 10k body pile only;
+		// the floor covers the fixed pair and constraint caps.
 		temp(std::max(128u * 1024u * 1024u, maxBodies_ * 15u * 1024u)),
 		jobs(
 			threads_ == 0u ?
@@ -21,7 +22,7 @@ namespace hg::test {
 					new JPH::JobSystemThreadPool(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, static_cast<int>(threads_))
 				)
 		) {
-		system.Init(maxBodies_, 0u, 1u << 18u, 1u << 17u, layers, layers, layers);
+		system.Init(maxBodies_, 0u, maxBodyPairs_, maxContactConstraints_, layers, layers, layers);
 	}
 
 	/**/
@@ -40,18 +41,18 @@ namespace hg::test {
 		const auto extent = 0.5F * static_cast<float>(side) * spacing + 1.F;
 		constexpr auto wallHalfHeight = 20.F;
 
-		const auto staticBox = [&](const JPH::Vec3 halfExtent_, const JPH::RVec3 position_) {
+		const auto staticBox = [&](const JPH::Vec3 halfExtent_, const JPH::Vec3 position_) {
 			auto settings = JPH::BodyCreationSettings {
-				new JPH::BoxShape(halfExtent_), position_, JPH::Quat::sIdentity(), JPH::EMotionType::Static, pileStaticLayer
+				new JPH::BoxShape(halfExtent_), JPH::RVec3 { position_ }, JPH::Quat::sIdentity(), JPH::EMotionType::Static, pileStaticLayer
 			};
 			return bodyInterface.CreateAndAddBody(settings, JPH::EActivation::DontActivate);
 		};
 
-		scene.floor = staticBox(JPH::Vec3 { extent, 1.F, extent }, JPH::RVec3 { 0.F, -1.F, 0.F });
-		staticBox(JPH::Vec3 { 1.F, wallHalfHeight, extent }, JPH::RVec3 { extent + 1.F, wallHalfHeight, 0.F });
-		staticBox(JPH::Vec3 { 1.F, wallHalfHeight, extent }, JPH::RVec3 { -extent - 1.F, wallHalfHeight, 0.F });
-		staticBox(JPH::Vec3 { extent, wallHalfHeight, 1.F }, JPH::RVec3 { 0.F, wallHalfHeight, extent + 1.F });
-		staticBox(JPH::Vec3 { extent, wallHalfHeight, 1.F }, JPH::RVec3 { 0.F, wallHalfHeight, -extent - 1.F });
+		scene.floor = staticBox(JPH::Vec3 { extent, 1.F, extent }, JPH::Vec3 { 0.F, -1.F, 0.F });
+		staticBox(JPH::Vec3 { 1.F, wallHalfHeight, extent }, JPH::Vec3 { extent + 1.F, wallHalfHeight, 0.F });
+		staticBox(JPH::Vec3 { 1.F, wallHalfHeight, extent }, JPH::Vec3 { -extent - 1.F, wallHalfHeight, 0.F });
+		staticBox(JPH::Vec3 { extent, wallHalfHeight, 1.F }, JPH::Vec3 { 0.F, wallHalfHeight, extent + 1.F });
+		staticBox(JPH::Vec3 { extent, wallHalfHeight, 1.F }, JPH::Vec3 { 0.F, wallHalfHeight, -extent - 1.F });
 
 		/**/
 
@@ -67,7 +68,7 @@ namespace hg::test {
 
 			auto settings = JPH::BodyCreationSettings {
 				(idx % 2u == 0u) ? boxShape.GetPtr() : sphereShape.GetPtr(),
-				JPH::RVec3 { x, y, z },
+				JPH::RVec3 { JPH::Vec3 { x, y, z } },
 				JPH::Quat::sIdentity(),
 				JPH::EMotionType::Dynamic,
 				pileMovingLayer
