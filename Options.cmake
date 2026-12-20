@@ -7,6 +7,7 @@ include_guard(GLOBAL)
 make_option(VAR "HELIOGRIM_USE_MAIN_THREAD_INJECTION" NAME "USE_MAIN_THREAD_INJECTION" DEFAULT OFF)
 make_option(VAR "HELIOGRIM_PREVENT_MAIN_AUTO_SLEEP" NAME "PREVENT_MAIN_AUTO_SLEEP" DEFAULT OFF)
 make_option(VAR "HELIOGRIM_FULL_STATIC_LINKING" NAME "FULL_STATIC_LINKING" CALLBACK support_opt_linux)
+make_option(VAR "HELIOGRIM_PHYSICS_DOUBLE_PRECISION" NAME "Jolt double precision: float to about 5 km from the physics origin, double to about 1,000 km, a physics origin per region beyond" DEFAULT ON)
 
 # ------------------------------
 

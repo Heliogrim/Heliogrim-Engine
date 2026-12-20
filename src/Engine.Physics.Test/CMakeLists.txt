@@ -21,3 +21,7 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Scheduler
 		${PROJECT_NAME}::Heliogrim
 )
+
+name_to_target(__physics_test_target "Engine.Physics.Test")
+# The expectation of the precision test comes from the option, not from the code under test
+target_compile_definitions(${__physics_test_target} PRIVATE HG_TEST_EXPECT_DOUBLE_PRECISION=$<BOOL:${HELIOGRIM_PHYSICS_DOUBLE_PRECISION}>)

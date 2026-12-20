@@ -18,6 +18,7 @@ function(library_jolt_init)
 
 	propagate_option(VAR "OBJECT_LAYER_BITS" SET 16)
 	propagate_option(VAR "CROSS_PLATFORM_DETERMINISTIC" SET OFF)
+	propagate_option(VAR "DOUBLE_PRECISION" SET ${HELIOGRIM_PHYSICS_DOUBLE_PRECISION})
 
 	propagate_option(VAR "CROSS_COMPILE_ARM" SET OFF)
 	propagate_option(VAR "CPP_EXCEPTIONS_ENABLED" SET OFF)
