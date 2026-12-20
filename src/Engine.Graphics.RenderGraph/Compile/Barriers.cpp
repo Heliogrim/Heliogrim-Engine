@@ -150,6 +150,10 @@ vk::PipelineStageFlags2 hg::engine::render::graph::stageOf(const PassKind kind_,
 		stage |= Stage::eBottomOfPipe;
 	}
 
+	if (access_ & Access::eHostRead) {
+		stage |= Stage::eHost;
+	}
+
 	return stage;
 }
 
@@ -204,6 +208,10 @@ vk::AccessFlags2 hg::engine::render::graph::accessOf(const AccessFlags access_) 
 
 	if (access_ & Access::eAccelRead) {
 		access |= Bit::eAccelerationStructureReadKHR;
+	}
+
+	if (access_ & Access::eHostRead) {
+		access |= Bit::eHostRead;
 	}
 
 	return access;

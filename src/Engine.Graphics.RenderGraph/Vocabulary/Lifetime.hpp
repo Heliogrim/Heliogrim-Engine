@@ -9,6 +9,8 @@ namespace hg::engine::render::graph {
 		eImported,
 		eTransient,
 		ePersistent,
-		eHistory
+		eHistory,
+		// A readback ring slot the renderer supplies per frame.
+		eReadback
 	};
 }

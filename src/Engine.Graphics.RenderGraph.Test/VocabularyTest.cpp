@@ -107,4 +107,10 @@ namespace RenderGraph {
 		size.growth = 1e30F;
 		EXPECT_EQ(resolve(size, 100), 400uLL);
 	}
+
+	TEST(Vocabulary, HostReadMapsToHostStageAndAccess) {
+		EXPECT_EQ(stageOf(PassKind::eGraphics, Access::eHostRead), vk::PipelineStageFlags2 { vk::PipelineStageFlagBits2::eHost });
+		EXPECT_EQ(accessOf(Access::eHostRead), vk::AccessFlags2 { vk::AccessFlagBits2::eHostRead });
+		EXPECT_FALSE(isWriteAccess(Access::eHostRead));
+	}
 }
