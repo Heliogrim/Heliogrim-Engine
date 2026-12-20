@@ -2,6 +2,7 @@
 
 #include <Engine.Graphics/vkinc.hpp>
 
+#include "FlatImage.hpp"
 #include "FunctionTarget.hpp"
 #include "ParseStage.hpp"
 
@@ -48,9 +49,12 @@ fn main() {
 		ref<const smr<const GraphicsPass>> pass_,
 		ref<const smr<const AccelerationPipeline>> pipeline_,
 		ref<FunctionTarget> target_,
-		bool dynamic_,
-		u32 viewMask_
+		const bool dynamic_,
+		const u32 viewMask_,
+		const std::span<const u64> textureViews_
 	);
+
+	void bindTextures(ref<render::cmd::RenderCommandBuffer> cmd_, ref<const AccelerationPipeline> pipeline_, const std::span<const u64> views_);
 
 	[[nodiscard]] Raster expectedRaster(ref<const FunctionTestDesc> desc_);
 
@@ -61,6 +65,10 @@ fn main() {
 
 Report hg::test::gpu::runFunction(ref<const sptr<graphics::Device>> device_, ref<const FunctionTestDesc> desc_) {
 	assert(desc_.viewMask == 0uL || (desc_.dynamicRendering && std::has_single_bit(desc_.viewMask + 1u)));
+	if (not desc_.textures.empty() && not desc_.dynamicRendering) {
+		throw std::invalid_argument("FunctionTestDesc::textures requires dynamicRendering.");
+	}
+
 	FunctionTarget target { device_, desc_.extent, desc_.viewMask != 0uL ? static_cast<u32>(std::bit_width(desc_.viewMask)) : 1uL };
 	target.clear(math::fvec4 { sentinel });
 
@@ -119,7 +127,16 @@ Report hg::test::gpu::runFunction(ref<const sptr<graphics::Device>> device_, ref
 
 	/**/
 
-	draw(device_, pass, compiled.pipeline, target, desc_.dynamicRendering, desc_.viewMask);
+	// Created before the draw and destroyed after it returns, which waits for the queue.
+	std::deque<FlatImage> textures {};
+	Vector<u64> textureViews {};
+	for (const auto& colour : desc_.textures) {
+		textures.emplace_back(device_, std::array { colour.x, colour.y, colour.z, colour.w }, vk::Format::eR32G32B32A32Sfloat);
+		textureViews.push_back(textures.back().view());
+	}
+
+	draw(device_, pass, compiled.pipeline, target, desc_.dynamicRendering, desc_.viewMask, textureViews);
+	textures.clear();
 	compiled.pipeline.reset();
 	pass.reset();
 
@@ -190,7 +207,8 @@ namespace {
 		ref<const smr<const AccelerationPipeline>> pipeline_,
 		ref<FunctionTarget> target_,
 		const bool dynamic_,
-		const u32 viewMask_
+		const u32 viewMask_,
+		const std::span<const u64> textureViews_
 	) {
 		auto framebuffer = make_smr<graphics::Framebuffer>(device_);
 		if (not dynamic_) {
@@ -233,6 +251,7 @@ namespace {
 			});
 			// v2 BeginRendering sets viewport and scissor from the area; the pipeline declares both dynamic.
 			cmd.bindGraphicsPipeline(clone(pipeline_).into<GraphicsPipeline>());
+			bindTextures(cmd, *pipeline_, textureViews_);
 			cmd.drawDispatch(1uL, 0uL, coverVertexCount, 0uL);
 			cmd.endRendering();
 
@@ -258,6 +277,44 @@ namespace {
 		nativeBatch.reset();
 
 		device_->graphicsQueue()->vkQueue().waitIdle();
+	}
+
+	// A binding count of 1 is a single `texture2d`; any other count (0 is a runtime array) is an array of every view.
+	void bindTextures(ref<render::cmd::RenderCommandBuffer> cmd_, ref<const AccelerationPipeline> pipeline_, const std::span<const u64> views_) {
+		if (views_.empty()) {
+			return;
+		}
+
+		u32 count = 1uL;
+		for (const auto& group : pipeline_.getBindingLayout().groups) {
+			for (const auto& element : group.elements) {
+				if (element.id == "gpu-test.textures") {
+					count = element.count;
+				}
+			}
+		}
+
+		if (count == 1uL) {
+			if (views_.size() != 1uL) {
+				throw std::invalid_argument("gpu-test.textures is a single texture binding but the test gave several textures.");
+			}
+
+			cmd_.bindMaterialImage("gpu-test.textures", views_[0]);
+
+		} else {
+			cmd_.bindMaterialImages("gpu-test.textures", views_);
+		}
+
+		cmd_.bindSampler(
+			"gpu-test.sampler",
+			graphics::SamplerDesc {
+				.minFilter = vk::Filter::eNearest,
+				.magFilter = vk::Filter::eNearest,
+				.addressU = vk::SamplerAddressMode::eClampToEdge,
+				.addressV = vk::SamplerAddressMode::eClampToEdge,
+				.addressW = vk::SamplerAddressMode::eClampToEdge
+			}
+		);
 	}
 
 	[[nodiscard]] Raster expectedRaster(ref<const FunctionTestDesc> desc_) {
