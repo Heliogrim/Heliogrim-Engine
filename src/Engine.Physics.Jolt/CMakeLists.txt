@@ -4,7 +4,9 @@ make_library_project(
 		MODULE
 		MODULE_EXCLUDE
 		# Jolt-facing internals: textual only, importers of the module must stay free of `JPH::`.
+		Engine.Physics.Jolt/ContactBuffers.hpp
 		Engine.Physics.Jolt/LayerHooks.hpp
+		Engine.Physics.Jolt/Listeners.hpp
 		Engine.Physics.Jolt/JoltConvert.hpp
 		Engine.Physics.Jolt/FiberJobSystem.hpp
 		Engine.Physics.Jolt/PhysicsTempAllocator.hpp
