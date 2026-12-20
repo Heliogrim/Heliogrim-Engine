@@ -2758,3 +2758,11 @@ TEST_F(ExecutorGpu, PipelineForWithoutScratchRequestsAndSurvivesThrowingRequest)
 	throws = false;
 	EXPECT_EQ(context.pipelineFor(effect).get(), &stub);
 }
+
+TEST_F(ExecutorGpu, AwaitOnFiberReturnsAfterTheFiber) {
+	bool ran = false;
+	awaitOnFiber([&] { ran = true; });
+	EXPECT_TRUE(ran);
+
+	EXPECT_THROW(awaitOnFiber([] { throw std::runtime_error { "boom" }; }), std::runtime_error);
+}
