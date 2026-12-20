@@ -1,7 +1,5 @@
 #include "CameraFrustum.hpp"
 
-#include <Engine.Common/Math/Compat.inl>
-
 import Engine.Common;
 
 using namespace hg::engine::graphics;
