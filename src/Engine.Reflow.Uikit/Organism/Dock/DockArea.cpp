@@ -661,10 +661,9 @@ void DockArea::openPopup(ref<const PanelId> panel_, ref<const sptr<EdgeStripBar>
 	box->addChild(scope);
 
 	const auto button = strip_->buttonOf(panel);
-	const auto& layout = button->getLayoutState();
 	const auto side = strip_->edge() == EdgeStrip::eLeft ? PopupSide::eRight
 		: (strip_->edge() == EdgeStrip::eRight ? PopupSide::eLeft : PopupSide::eAbove);
-	const auto anchor = PopupAnchor { layout.layoutOffset, layout.layoutSize, side, PopupAlign::eStart };
+	const auto anchor = anchorOf(*button, side, PopupAlign::eStart);
 
 	_expand = expand;
 	_popupPanel = panel;

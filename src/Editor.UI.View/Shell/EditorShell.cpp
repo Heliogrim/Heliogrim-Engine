@@ -22,7 +22,7 @@ namespace {
 
 	[[nodiscard]] sptr<Widget> makePlaceholder(ref<const PanelId> id_);
 
-	[[nodiscard]] sptr<Widget> makeShell(ref<const sptr<DockArea>> area_, const std::initializer_list<sptr<Widget>> below_);
+	[[nodiscard]] sptr<Widget> makeShell(ref<const sptr<DockArea>> area_, sptr<Widget> above_, sptr<Widget> below_);
 
 	void applyPlacement(ref<engine::platform::NativeWindow> native_, ref<const WindowRecord> record_);
 
@@ -119,13 +119,14 @@ void EditorShell::mount(ref<const sptr<Window>> window_) {
 
 	auto area = makeArea(window_, mainWindowId);
 
-	auto footer = StatusFooter::make(_router, wptr<Window> { window_ }, _center, *this, _registry);
-	auto content = makeShell(area, { footer });
+	auto header = HeaderBar::make(_router, wptr<Window> { window_ }, *this, _registry);
+	auto footer = StatusFooter::make(_router, wptr<Window> { window_ }, _center);
+	auto content = makeShell(area, header, footer);
 	if (_wrap) { content = _wrap(::hg::move(content)); }
 	window_->setContent(content);
 
 	_windows.push_back(
-		Mounted { .id = String { mainWindowId }, .window = window_, .area = area, .footer = footer, .content = ::hg::move(content), .known = {} }
+		Mounted { .id = String { mainWindowId }, .window = window_, .area = area, .header = header, .footer = footer, .content = ::hg::move(content), .known = {} }
 	);
 
 	attachGeometry(*window_);
@@ -161,6 +162,7 @@ void EditorShell::unmount() {
 	for (auto& entry : _windows) {
 		auto host = sptr<Widget> { entry.area };
 		_router.closePopupOf(host);
+		if (entry.header != nullptr) { entry.header->closePopups(); }
 		if (entry.footer != nullptr) { entry.footer->closePopups(); }
 		entry.area->closeOverlays();
 		entry.area->onContentReleased = nullptr;
@@ -170,6 +172,7 @@ void EditorShell::unmount() {
 		entry.area->makeTabIcon = nullptr;
 		if (const auto window = entry.window.lock()) { window->setContent(NullWidget::instance()); }
 		entry.content.reset();
+		entry.header.reset();
 		entry.footer.reset();
 		entry.area.reset();
 		entry.window.reset();
@@ -278,13 +281,15 @@ void EditorShell::showToolPanel(const StringView kind_) {
 	openPanel(kind_, StringView {});
 }
 
-void EditorShell::resetLayout() {
+void EditorShell::resetLayout(sptr<engine::reflow::Widget> restoreFocus_) {
 	auto* main = mounted(mainWindowId);
 	::hg::assertd(main != nullptr);
 	if (_dialog.has_value()) { return; }
 
 	auto window = main->window.lock();
 	::hg::assertd(window != nullptr);
+
+	if (restoreFocus_ != nullptr) { _router.focus(window, restoreFocus_); }
 
 	_dialog = showDialog(
 		_router,
@@ -626,12 +631,12 @@ ptr<EditorShell::Mounted> EditorShell::adoptSecondary(
 	if (auto native = window->nativeWindow(); native != nullptr) { applyPlacement(*native, record_); }
 
 	auto area = makeArea(window, windowId_);
-	auto content = makeShell(area, {});
+	auto content = makeShell(area, nullptr, nullptr);
 	if (_wrap) { content = _wrap(::hg::move(content)); }
 	window->setContent(content);
 
 	_windows.push_back(
-		Mounted { .id = String { windowId_ }, .window = window, .area = area, .footer = nullptr, .content = ::hg::move(content), .known = {} }
+		Mounted { .id = String { windowId_ }, .window = window, .area = area, .header = nullptr, .footer = nullptr, .content = ::hg::move(content), .known = {} }
 	);
 
 	return std::addressof(_windows.back());
@@ -890,6 +895,34 @@ namespace {
 		return root;
 	}
 
+	/** Wraps the area in the padded body, a column of header, body and footer on the n1 base: Stack { base, column }. */
+	sptr<Widget> makeShell(ref<const sptr<DockArea>> area_, sptr<Widget> above_, sptr<Widget> below_) {
+		auto body = make_sptr<VerticalLayout>();
+		body->set<attr::BoxLayout::padding>(bodyPadding);
+		body->set<attr::BoxLayout::widthGrow>(1.F);
+		body->set<attr::BoxLayout::heightGrow>(1.F);
+		body->addChild(area_);
+
+		auto column = make_sptr<VerticalLayout>();
+		column->set<attr::BoxLayout::widthGrow>(1.F);
+		column->set<attr::FlexLayout::rowGap>(0.F);
+		column->set<attr::BoxLayout::heightGrow>(1.F);
+		if (above_ != nullptr) { column->addChild(::hg::move(above_)); }
+		column->addChild(::hg::move(body));
+		if (below_ != nullptr) { column->addChild(::hg::move(below_)); }
+
+		auto base = make_sptr<Surface>();
+		base->component = String { EditorUiComponentNames::shellBase };
+
+		auto root = make_sptr<engine::reflow::uikit::Stack>();
+		root->set<attr::BoxLayout::widthGrow>(1.F);
+		root->set<attr::BoxLayout::heightGrow>(1.F);
+		root->addChild(::hg::move(base));
+		root->addChild(::hg::move(column));
+
+		return root;
+	}
+
 	void applyPlacement(ref<engine::platform::NativeWindow> native_, ref<const WindowRecord> record_) {
 		auto plat = engine::Platform::get();
 		if (not plat.has_value()) { return; }
@@ -911,31 +944,5 @@ namespace {
 			GeometryUpdate { .offset = native_.offset(), .size = native_.size(), .maximized = native_.maximized() },
 			std::span<const engine::platform::DisplayInfo> { displays }
 		);
-	}
-
-	/** Wraps the area in the padded body, a column of body plus extras on the n1 base: Stack { base, column }. */
-	sptr<Widget> makeShell(ref<const sptr<DockArea>> area_, const std::initializer_list<sptr<Widget>> below_) {
-		auto body = make_sptr<VerticalLayout>();
-		body->set<attr::BoxLayout::padding>(bodyPadding);
-		body->set<attr::BoxLayout::widthGrow>(1.F);
-		body->set<attr::BoxLayout::heightGrow>(1.F);
-		body->addChild(area_);
-
-		auto column = make_sptr<VerticalLayout>();
-		column->set<attr::BoxLayout::widthGrow>(1.F);
-		column->set<attr::BoxLayout::heightGrow>(1.F);
-		column->addChild(::hg::move(body));
-		for (const auto& extra : below_) { column->addChild(extra); }
-
-		auto base = make_sptr<Surface>();
-		base->component = String { EditorUiComponentNames::shellBase };
-
-		auto root = make_sptr<engine::reflow::uikit::Stack>();
-		root->set<attr::BoxLayout::widthGrow>(1.F);
-		root->set<attr::BoxLayout::heightGrow>(1.F);
-		root->addChild(::hg::move(base));
-		root->addChild(::hg::move(column));
-
-		return root;
 	}
 }

@@ -2,6 +2,8 @@
 
 /**/
 
+#include <Editor.UI.Theme/EditorTheme.hpp>
+#include <Editor.UI.Theme/EditorTokens.hpp>
 #include <Engine.Common/__macro.hpp>
 
 #include "TestWindowManager.hpp"
@@ -155,6 +157,94 @@ namespace hg::test {
 				router().route(window, engine::input::event::MouseButtonEvent { at, 1u, true, 0u });
 				router().route(window, engine::input::event::MouseButtonEvent { at, 1u, false, 0u });
 				tick();
+			}
+
+			void hover(ref<const sptr<Widget>> widget_) {
+				const auto& layout = widget_->getLayoutState();
+				router().route(
+					window,
+					engine::input::event::MouseMoveEvent {
+						math::fvec2 { layout.layoutOffset.x + layout.layoutSize.x * 0.5F, layout.layoutOffset.y + layout.layoutSize.y * 0.5F },
+						math::fvec2 { 0.F }, 0u, 0u
+					}
+				);
+				tick();
+			}
+
+			[[nodiscard]] sptr<Widget> root() const { return window->children()->back(); }
+
+			template <class T_>
+			[[nodiscard]] sptr<T_> named(const StringView name_) const {
+				if (auto hit = find<T_>(root(), name_)) {
+					return hit;
+				}
+
+				for (const auto& layer : window->layers()) {
+					const auto host = layer->host.lock();
+					if (host == nullptr) {
+						continue;
+					}
+
+					if (auto hit = find<T_>(static_cast<sptr<Widget>>(host), name_)) {
+						return hit;
+					}
+				}
+
+				return nullptr;
+			}
+
+			[[nodiscard]] static sptr<Text> textIn(ref<const sptr<Widget>> from_, const StringView text_) {
+				if (from_ == nullptr) {
+					return nullptr;
+				}
+
+				if (const auto text = std::dynamic_pointer_cast<Text>(from_); text != nullptr && text->getText() == text_) {
+					return text;
+				}
+
+				if (const auto children = from_->children(); children != nullptr) {
+					for (const auto& child : *children) {
+						if (auto hit = textIn(child, text_)) {
+							return hit;
+						}
+					}
+				}
+
+				return nullptr;
+			}
+
+			[[nodiscard]] sptr<Text> titled(const StringView text_) const {
+				for (const auto& layer : window->layers()) {
+					if (auto hit = textIn(static_cast<sptr<Widget>>(layer->host.lock()), text_)) {
+						return hit;
+					}
+				}
+
+				return nullptr;
+			}
+
+			template <class T_>
+			static void collect(ref<const sptr<Widget>> from_, ref<Vector<sptr<T_>>> out_) {
+				if (from_ == nullptr) {
+					return;
+				}
+
+				if (auto hit = std::dynamic_pointer_cast<T_>(from_)) {
+					out_.push_back(::hg::move(hit));
+				}
+
+				if (const auto children = from_->children(); children != nullptr) {
+					for (const auto& child : *children) {
+						collect(child, out_);
+					}
+				}
+			}
+
+			[[nodiscard]] sptr<Surface> surfaceOf(ref<const sptr<Widget>> from_, const StringView component_) const {
+				auto all = Vector<sptr<Surface>> {};
+				collect(from_, all);
+				const auto it = std::ranges::find_if(all, [&](const auto& s_) { return s_->component == component_; });
+				return it != all.end() ? *it : nullptr;
 			}
 
 			void addTool(const StringView id_, const bool scene_ = false) {
@@ -808,6 +898,234 @@ namespace hg::test {
 		EXPECT_TRUE(doc.expired());
 	}
 
+	// The menu is a MenuBuilder menu, which has no keyboard navigation yet: the tests drive it by hover and click.
+	TEST_F(EditorShell, MenuListsToolPanelsAndShowsOne) {
+		start();
+		click(named<ActionButton>("header-view"));
+		const auto panels = titled("Panels >");
+		ASSERT_NE(panels, nullptr);
+		hover(panels);
+		tick();
+		const auto entry = titled("editor.properties");
+		ASSERT_NE(entry, nullptr);
+		shell->area("main").setCollapsed(pid("editor.properties"), EdgeStrip::eRight);
+		hover(entry);
+		click(entry);
+		EXPECT_EQ(shell->tree("main").collapsed(pid("editor.properties")), EdgeStrip::eNone);
+		EXPECT_FALSE(router().hasOpenPopup(window.get()));
+	}
+
+	TEST_F(EditorShell, MenuPopupOpensBelowHeader) {
+		shell->setRootWrap(
+			[](mref<sptr<Widget>> content_) -> sptr<Widget> {
+				auto themes = Vector<engine::reflow::theming::Theme> {};
+				themes.emplace_back(editor::ui::makeEditorTheme({}));
+				auto provider = make_sptr<ThemeProvider>();
+				provider->setChild(::hg::move(content_));
+				provider->setProviderThemes(::hg::move(themes));
+				return provider;
+			}
+		);
+		start();
+		settle();
+		const auto btn = named<ActionButton>("header-view");
+		click(btn);
+		const auto panels = titled("Panels >");
+		ASSERT_NE(panels, nullptr);
+		EXPECT_GE(panels->getLayoutState().layoutOffset.y, 38.F);
+	}
+
+	TEST_F(EditorShell, ResetFromMenuAsksAndRestoresFocus) {
+		start();
+		const auto menu = named<ActionButton>("header-view");
+		ASSERT_NE(menu, nullptr);
+		// A collapsed panel is the marker: a reset would bring it back.
+		const auto marked = pid("editor.properties");
+		shell->area("main").setCollapsed(marked, EdgeStrip::eRight);
+		const auto before = shell->tree("main").nodes().size();
+		click(menu);
+		const auto reset = titled("Reset layout...");
+		ASSERT_NE(reset, nullptr);
+		hover(reset);
+		click(reset);
+		tick();
+		// The confirm dialog is open on top of the shell.
+		EXPECT_TRUE(router().activeModal().has_value());
+		router().route(window, engine::input::event::MouseMoveEvent { math::fvec2 { 1.F, 1.F }, math::fvec2 { 0.F }, 0u, 0u });
+		tick();
+		press(keyEscape);
+		tick();
+		EXPECT_FALSE(router().activeModal().has_value());
+		EXPECT_EQ(window->getFocusTarget(), menu);
+		EXPECT_EQ(shell->tree("main").nodes().size(), before);
+		EXPECT_EQ(shell->tree("main").collapsed(marked), EdgeStrip::eRight);
+	}
+
+	TEST_F(EditorShell, HeaderIsOnlyOnTheMainWindow) {
+		useFactory();
+		start();
+		EXPECT_NE(named<HeaderBar>("header-bar"), nullptr);
+		EXPECT_NE(named<Widget>("status-footer"), nullptr);
+
+		tearOut(pid("editor.properties"));
+		queue.drain();
+		ASSERT_FALSE(alive.empty());
+		const auto content = alive.back()->children()->back();
+		ASSERT_NE(content, nullptr);
+		auto headers = Vector<sptr<HeaderBar>> {};
+		collect(content, headers);
+		EXPECT_TRUE(headers.empty());
+		EXPECT_EQ(find<Widget>(content, "status-footer"), nullptr);
+	}
+
+	TEST_F(EditorShell, DefaultLayoutMatchesLayoutV2Metrics) {
+		const auto& t = editor::ui::editorTokens;
+		shell->setRootWrap(
+			[](mref<sptr<Widget>> content_) -> sptr<Widget> {
+				auto themes = Vector<engine::reflow::theming::Theme> {};
+				themes.emplace_back(editor::ui::makeEditorTheme({}));
+				auto provider = make_sptr<ThemeProvider>();
+				provider->setChild(::hg::move(content_));
+				provider->setProviderThemes(::hg::move(themes));
+				return provider;
+			}
+		);
+		window->setClientSize(math::vec2 { 1600.F, 900.F });
+		ctx.localSize = math::vec2 { 1600.F, 900.F };
+		start();
+		settle();
+
+		const auto header = named<Widget>("header-bar");
+		const auto footer = named<Widget>("status-footer");
+		ASSERT_NE(header, nullptr);
+		ASSERT_NE(footer, nullptr);
+		EXPECT_FLOAT_EQ(header->getLayoutState().layoutOffset.y, 0.F);
+		EXPECT_FLOAT_EQ(header->getLayoutState().layoutSize.y, 38.F);
+		EXPECT_FLOAT_EQ(footer->getLayoutState().layoutOffset.y, 874.F);
+		EXPECT_FLOAT_EQ(footer->getLayoutState().layoutOffset.y + footer->getLayoutState().layoutSize.y, 900.F);
+		EXPECT_FLOAT_EQ(footer->getLayoutState().layoutOffset.x, 0.F);
+		EXPECT_FLOAT_EQ(footer->getLayoutState().layoutSize.x, 1600.F);
+
+		const auto footerDivider = surfaceOf(footer, editor::ui::EditorUiComponentNames::statusFooterDivider);
+		ASSERT_NE(footerDivider, nullptr);
+		EXPECT_FLOAT_EQ(footerDivider->getLayoutState().layoutSize.x, 1600.F);
+
+		auto stacks = Vector<sptr<TabStack>> {};
+		collect(root(), stacks);
+		ASSERT_EQ(stacks.size(), 4uz);
+
+		struct Rect {
+			float x0, y0, x1, y1;
+		};
+
+		auto rects = Vector<Rect> {};
+		auto bounds = Rect { 1.0e9F, 1.0e9F, -1.0e9F, -1.0e9F };
+		for (const auto& stack : stacks) {
+			const auto& s = stack->getLayoutState();
+			const auto rect = Rect { s.layoutOffset.x, s.layoutOffset.y, s.layoutOffset.x + s.layoutSize.x, s.layoutOffset.y + s.layoutSize.y };
+			bounds.x0 = std::min(bounds.x0, rect.x0);
+			bounds.y0 = std::min(bounds.y0, rect.y0);
+			bounds.x1 = std::max(bounds.x1, rect.x1);
+			bounds.y1 = std::max(bounds.y1, rect.y1);
+			rects.push_back(rect);
+
+			// The content sits under the 34 px band, inset 4 px on the sides.
+			const auto active = stack->activeTab();
+			ASSERT_TRUE(active.has_value());
+			const auto content = shell->area("main").content(*active);
+			ASSERT_NE(content, nullptr);
+			const auto& c = content->getLayoutState();
+			EXPECT_FLOAT_EQ(c.layoutOffset.y - rect.y0, 34.F);
+			EXPECT_FLOAT_EQ(c.layoutOffset.x - rect.x0, 4.F);
+			EXPECT_FLOAT_EQ(rect.x1 - (c.layoutOffset.x + c.layoutSize.x), 4.F);
+			EXPECT_FLOAT_EQ(rect.y1 - (c.layoutOffset.y + c.layoutSize.y), 4.F);
+		}
+
+		// The islands fill the body exactly: 10 px padding, between the 38 px header and the 26 px footer plus 8.
+		EXPECT_FLOAT_EQ(bounds.x0, 10.F);
+		EXPECT_FLOAT_EQ(bounds.x1, 1590.F);
+		EXPECT_FLOAT_EQ(bounds.y0, 46.F);
+		EXPECT_FLOAT_EQ(bounds.y1, 866.F);
+
+		// The nearest neighbour on each side is 8 px away.
+		auto horizontalPairs = 0uz;
+		auto verticalPairs = 0uz;
+		for (const auto& a : rects) {
+			auto right = 1.0e9F;
+			auto below = 1.0e9F;
+			for (const auto& b : rects) {
+				if (b.y0 < a.y1 && a.y0 < b.y1 && b.x0 >= a.x1) { right = std::min(right, b.x0 - a.x1); }
+				if (b.x0 < a.x1 && a.x0 < b.x1 && b.y0 >= a.y1) { below = std::min(below, b.y0 - a.y1); }
+			}
+
+			if (right < 1.0e8F) {
+				EXPECT_FLOAT_EQ(right, 8.F);
+				++horizontalPairs;
+			}
+			if (below < 1.0e8F) {
+				EXPECT_FLOAT_EQ(below, 8.F);
+				++verticalPairs;
+			}
+		}
+		EXPECT_EQ(horizontalPairs, 2uz);
+		EXPECT_EQ(verticalPairs, 3uz);
+
+		// The bottom stack spans the full body width.
+		const auto bottom = std::ranges::max_element(rects, {}, &Rect::y1);
+		EXPECT_FLOAT_EQ(bottom->x0, 10.F);
+		EXPECT_FLOAT_EQ(bottom->x1, 1590.F);
+
+		const auto field = surfaceOf(root(), editor::ui::EditorUiComponentNames::ctrlkField);
+		ASSERT_NE(field, nullptr);
+		const auto& f = field->getLayoutState();
+		EXPECT_FLOAT_EQ(f.layoutSize.x, 360.F);
+		EXPECT_FLOAT_EQ(f.layoutSize.y, 26.F);
+		EXPECT_FLOAT_EQ(f.layoutOffset.y - 0.F, (38.F - 26.F) * 0.5F);
+
+		// The field is centred in the space the menus leave: 14 px gap after them, 12 px padding at the end.
+		EXPECT_FLOAT_EQ(header->getLayoutState().layoutSize.x, 1600.F);
+		const auto menus = named<Widget>("header-view")->parent();
+		const auto& m = menus->getLayoutState();
+		const auto freeLeft = m.layoutOffset.x + m.layoutSize.x + 14.F;
+		EXPECT_FLOAT_EQ(f.layoutOffset.x + f.layoutSize.x * 0.5F, (freeLeft + 1600.F - 12.F) * 0.5F);
+
+		// Neighbouring menu labels sit 2 px apart and take the n10 text colour.
+		auto previousEnd = -1.0e9F;
+		for (const auto* label : { "File", "Edit", "View", "Build", "Window", "Help" }) {
+			const auto text = textIn(root(), label);
+			ASSERT_NE(text, nullptr) << label;
+			const auto& l = text->getLayoutState();
+			if (previousEnd > -1.0e8F) { EXPECT_FLOAT_EQ(l.layoutOffset.x - previousEnd, 2.F) << label; }
+			previousEnd = l.layoutOffset.x + l.layoutSize.x;
+			EXPECT_EQ(text->getStyleAttributes().valueOf<attr::TextStyle::color>(), t.coal.n10) << label;
+		}
+
+		const auto tintOf = [&](const StringView component_) {
+			const auto surface = surfaceOf(root(), component_);
+			EXPECT_NE(surface, nullptr) << component_;
+			return surface != nullptr ? surface->getStyleAttributes().valueOf<attr::PaintStyle::tint>() : engine::color {};
+		};
+
+		EXPECT_EQ(tintOf(editor::ui::EditorUiComponentNames::shellBase), t.coal.n1);
+		EXPECT_EQ(tintOf(editor::ui::EditorUiComponentNames::headerBar), t.coal.n1);
+		EXPECT_EQ(tintOf(editor::ui::EditorUiComponentNames::statusFooterDivider), t.coal.n4);
+		const auto frame = surfaceOf(root(), UikitComponentNames::island);
+		ASSERT_NE(frame, nullptr);
+		EXPECT_EQ(frame->getStyleAttributes().valueOf<attr::PaintStyle::tint>(), t.coal.n3);
+		EXPECT_EQ(frame->getStyleAttributes().valueOf<attr::PaintStyle::borderColor>(), t.coal.n5);
+
+		const auto active = *stacks.front()->activeTab();
+		const auto tab = stacks.front()->headerOf(active);
+		ASSERT_NE(tab, nullptr);
+		const auto pill = surfaceOf(tab, UikitComponentNames::tab);
+		ASSERT_NE(pill, nullptr);
+		EXPECT_EQ(pill->getStyleAttributes().valueOf<attr::PaintStyle::tint>(), t.coal.n4);
+
+		const auto icon = surfaceOf(tab, editor::ui::EditorUiComponentNames::tabIcon);
+		ASSERT_NE(icon, nullptr);
+		EXPECT_EQ(icon->getStyleAttributes().valueOf<attr::PaintStyle::tint>(), t.ember.v400);
+	}
+
 	TEST_F(EditorShell, RootWrapKeepsKeysReachable) {
 		auto wrapper = make_sptr<KeyWrapper>();
 		shell->setRootWrap(
@@ -823,7 +1141,8 @@ namespace hg::test {
 		const auto column = body->parent();
 		EXPECT_EQ(column->parent()->parent(), wrapper);
 		EXPECT_EQ(body->children()->front().get(), &shell->area("main"));
-		EXPECT_EQ(column->children()->front(), body);
+		EXPECT_EQ(column->children()->at(1), body);
+		EXPECT_EQ(column->children()->front()->getName(), "header-bar");
 		EXPECT_EQ(column->children()->back()->getName(), "status-footer");
 		const auto top = shell->area("main").children()->front();
 		const auto split = std::dynamic_pointer_cast<Split>(top);

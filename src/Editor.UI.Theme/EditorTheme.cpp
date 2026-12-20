@@ -131,6 +131,22 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		theme.addComponentStyle(EditorUiComponentNames::statusFooterText, text(font_, t.type.small, TextAlign::eMiddleLeft, n.n9));
 	}
 
+	{
+		auto header = surface(n.n1, 0.F);
+		fixedSize(header, None, t.size.header);
+		theme.addComponentStyle(EditorUiComponentNames::headerBar, ::hg::move(header));
+
+		theme.addComponentStyle(EditorUiComponentNames::headerMenuText, text(font_, t.type.base, TextAlign::eMiddleLeft, n.n10));
+
+		auto field = surface(n.n3, t.radius.field, n.n5);
+		fixedSize(field, t.size.ctrlkWidth, t.size.ctrlkHeight);
+		theme.addComponentStyle(EditorUiComponentNames::ctrlkField, ::hg::move(field));
+
+		theme.addComponentStyle(EditorUiComponentNames::ctrlkText, text(font_, t.type.secondary, TextAlign::eMiddleLeft, n.n8));
+		theme.addComponentStyle(EditorUiComponentNames::kbd, surface(n.n6, t.radius.kbd));
+		theme.addComponentStyle(EditorUiComponentNames::kbdText, text(font_, t.type.caps, TextAlign::eMiddleCenter, n.n11));
+	}
+
 	theme.addComponentStyle(EditorUiComponentNames::panelPlaceholder, surface(n.n3, 0.F));
 	theme.addComponentStyle("[Card] > background"sv, surface(n.n3, t.radius.island, n.n5));
 

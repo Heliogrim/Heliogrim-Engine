@@ -12,6 +12,13 @@ namespace hg::editor::ui {
 		constexpr static auto assetTile = "asset-tile"sv;
 		constexpr static auto menuItem = "menu-item"sv;
 
+		constexpr static auto headerBar = "header-bar"sv;
+		constexpr static auto headerMenuText = "header-menu-text"sv;
+		constexpr static auto ctrlkField = "ctrlk-field"sv;
+		constexpr static auto ctrlkText = "ctrlk-text"sv;
+		constexpr static auto kbd = "kbd"sv;
+		constexpr static auto kbdText = "kbd-text"sv;
+
 		constexpr static auto tabIcon = "tab-icon"sv;
 		constexpr static auto panelPlaceholder = "panel-placeholder"sv;
 		constexpr static auto shellBase = "shell-base"sv;
