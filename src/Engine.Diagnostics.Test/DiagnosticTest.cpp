@@ -143,7 +143,7 @@ namespace HgDiag {
 	}
 
 	TEST(Propagate, ForwardsErrorUnchanged) {
-		const auto out = forward(Result<int, Diagnostic> { Diagnostic::error(findCode(testTable, "first-kind"), "msg") });
+		const auto out = forward([]() -> Result<int, Diagnostic> { return Diagnostic::error(findCode(testTable, "first-kind"), "msg"); }());
 
 		ASSERT_FALSE(out);
 		EXPECT_EQ(out.error().message(), "msg");
@@ -151,7 +151,7 @@ namespace HgDiag {
 	}
 
 	TEST(Propagate, ForwardsErrorWithNote) {
-		const auto out = wrap(Result<int, Diagnostic> { Diagnostic::error(findCode(testTable, "first-kind"), "msg") });
+		const auto out = wrap([]() -> Result<int, Diagnostic> { return Diagnostic::error(findCode(testTable, "first-kind"), "msg"); }());
 
 		ASSERT_FALSE(out);
 		EXPECT_EQ(out.error().message(), "msg");
