@@ -8,40 +8,38 @@ import Engine.Serialization;
 #endif
 
 namespace hg::engine::render {
-	namespace {
-		struct alignas(16) LightBufferDataLayout140 {
-			alignas(16) math::fvec3 color;
-			alignas(16) math::fvec3 position;
-			alignas(16) math::fvec3 direction;
-			alignas(16) float limit;
-		};
+	struct alignas(16) LightBufferDataLayout140 {
+		alignas(16) math::fvec3 color;
+		alignas(16) math::fvec3 position;
+		alignas(16) math::fvec3 direction;
+		alignas(16) float limit;
+	};
 
-		struct alignas(16) LightBufferDataLayout430 {
-			alignas(16) math::fvec3 color;
-			alignas(16) math::fvec3 position;
-			alignas(16) math::fvec3 direction;
-			alignas(16) float limit;
-		};
+	struct alignas(16) LightBufferDataLayout430 {
+		alignas(16) math::fvec3 color;
+		alignas(16) math::fvec3 position;
+		alignas(16) math::fvec3 direction;
+		alignas(16) float limit;
+	};
 
-		// TODO: Check whether we want to decompose the view matrix into location and rotation (sizeof(float) * 16 -> sizeof(float) * 2 * 3)
-		struct alignas(16) ViewBufferDataLayout140 {
-			/* View-Projection-Matrix */
-			alignas(16) math::fmat4 vpm;
-			/* View-Matrix */
-			alignas(16) math::fmat4 vm;
-			/* Projection-Matrix */
-			alignas(16) math::fmat4 pm;
-		};
+	// TODO: Check whether we want to decompose the view matrix into location and rotation (sizeof(float) * 16 -> sizeof(float) * 2 * 3)
+	struct alignas(16) ViewBufferDataLayout140 {
+		/* View-Projection-Matrix */
+		alignas(16) math::fmat4 vpm;
+		/* View-Matrix */
+		alignas(16) math::fmat4 vm;
+		/* Projection-Matrix */
+		alignas(16) math::fmat4 pm;
+	};
 
-		struct alignas(16) ViewBufferDataLayout430 {
-			/* View-Projection-Matrix */
-			alignas(16) math::fmat4 vpm;
-			/* View-Matrix */
-			alignas(16) math::fmat4 vm;
-			/* Projection-Matrix */
-			alignas(16) math::fmat4 pm;
-		};
-	}
+	struct alignas(16) ViewBufferDataLayout430 {
+		/* View-Projection-Matrix */
+		alignas(16) math::fmat4 vpm;
+		/* View-Matrix */
+		alignas(16) math::fmat4 vm;
+		/* Projection-Matrix */
+		alignas(16) math::fmat4 pm;
+	};
 
 	struct ViewBuffer {
 		using layout_std140_type = ViewBufferDataLayout140;

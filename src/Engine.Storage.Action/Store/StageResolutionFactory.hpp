@@ -14,61 +14,59 @@ import Engine.Reflect;
 
 // TODO: Maybe move into separate header
 namespace hg::engine::storage::system {
-	namespace {
-		template <typename...>
-		struct stage_fn_args {
-			using type = stage_fn_args;
-			using acq_input_type = void;
-		};
+	template <typename...>
+	struct stage_fn_args {
+		using type = stage_fn_args;
+		using acq_input_type = void;
+	};
 
-		template <typename Context_, typename Storage_, typename Input_, typename... Rest_>
-		struct stage_fn_args<Context_, Storage_, Input_, Rest_...> {
-			using type = stage_fn_args<Context_, Storage_, Input_, Rest_...>;
-			using acq_input_type = Input_;
-		};
+	template <typename Context_, typename Storage_, typename Input_, typename... Rest_>
+	struct stage_fn_args<Context_, Storage_, Input_, Rest_...> {
+		using type = stage_fn_args<Context_, Storage_, Input_, Rest_...>;
+		using acq_input_type = Input_;
+	};
 
-		template <typename Fn_>
-		struct retrieve_fn_args;
+	template <typename Fn_>
+	struct retrieve_fn_args;
 
-		template <typename Fn_, typename... Args_>
-		struct retrieve_fn_args<Fn_(Args_...)> : public stage_fn_args<Args_...> {};
+	template <typename Fn_, typename... Args_>
+	struct retrieve_fn_args<Fn_(Args_...)> : public stage_fn_args<Args_...> {};
 
-		template <typename Fn_, typename... Args_>
-		struct retrieve_fn_args<Fn_(Args_...) const> : public stage_fn_args<Args_...> {};
+	template <typename Fn_, typename... Args_>
+	struct retrieve_fn_args<Fn_(Args_...) const> : public stage_fn_args<Args_...> {};
 
-		template <typename ReturnType_, typename... Args_>
-		struct retrieve_fn_args<ReturnType_(*)(Args_...)> : public stage_fn_args<Args_...> {};
+	template <typename ReturnType_, typename... Args_>
+	struct retrieve_fn_args<ReturnType_(*)(Args_...)> : public stage_fn_args<Args_...> {};
 
-		template <typename ReturnType_, typename Obj_, typename... Args_>
-		struct retrieve_fn_args<ReturnType_(Obj_::*)(Args_...)> : public stage_fn_args<Args_...> {};
+	template <typename ReturnType_, typename Obj_, typename... Args_>
+	struct retrieve_fn_args<ReturnType_(Obj_::*)(Args_...)> : public stage_fn_args<Args_...> {};
 
-		template <typename ReturnType_, typename Obj_, typename... Args_>
-		struct retrieve_fn_args<ReturnType_(Obj_::*)(Args_...) const> : public stage_fn_args<Args_...> {};
+	template <typename ReturnType_, typename Obj_, typename... Args_>
+	struct retrieve_fn_args<ReturnType_(Obj_::*)(Args_...) const> : public stage_fn_args<Args_...> {};
 
-		template <typename Type_>
-		concept IsFnObj = requires {
-			{ &Type_::operator() };
-		};
+	template <typename Type_>
+	concept IsFnObj = requires {
+		{ &Type_::operator() };
+	};
 
-		template <typename Type_>
-		struct is_fn_ptr_helper {
-			constexpr static auto value = false;
-		};
+	template <typename Type_>
+	struct is_fn_ptr_helper {
+		constexpr static auto value = false;
+	};
 
-		template <typename ReturnType_, typename... Args_>
-		struct is_fn_ptr_helper<ReturnType_ (*)(Args_...)> {
-			constexpr static auto value = true;
-		};
+	template <typename ReturnType_, typename... Args_>
+	struct is_fn_ptr_helper<ReturnType_ (*)(Args_...)> {
+		constexpr static auto value = true;
+	};
 
-		template <typename Type_>
-		concept IsFnPtr = is_fn_ptr_helper<Type_>::value;
+	template <typename Type_>
+	concept IsFnPtr = is_fn_ptr_helper<Type_>::value;
 
-		template <typename Fn_> requires IsFnObj<Fn_>
-		struct retrieve_fn_args<Fn_> : public retrieve_fn_args<decltype(&Fn_::operator())> {};
+	template <typename Fn_> requires IsFnObj<Fn_>
+	struct retrieve_fn_args<Fn_> : public retrieve_fn_args<decltype(&Fn_::operator())> {};
 
-		template <typename Fn_>
-		using retrieve_fn_input_arg = typename retrieve_fn_args<Fn_>::acq_input_type;
-	}
+	template <typename Fn_>
+	using retrieve_fn_input_arg = typename retrieve_fn_args<Fn_>::acq_input_type;
 }
 
 /**/

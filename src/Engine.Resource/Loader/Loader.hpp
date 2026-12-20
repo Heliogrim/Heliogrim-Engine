@@ -65,44 +65,42 @@ namespace hg::engine::resource::loader {
 
 	/**/
 
-	namespace {
-		template <typename RequestType_, typename ResponseType_, bool Streamable_>
-		struct LoaderTypeBase {
-		public:
-			using this_type = LoaderTypeBase<RequestType_, ResponseType_, Streamable_>;
+	template <typename RequestType_, typename ResponseType_, bool Streamable_>
+	struct LoaderTypeBase {
+	public:
+		using this_type = LoaderTypeBase<RequestType_, ResponseType_, Streamable_>;
 
-			using traits = LoaderTraits<RequestType_, ResponseType_>;
+		using traits = LoaderTraits<RequestType_, ResponseType_>;
 
-		public:
-			virtual ~LoaderTypeBase() = default;
+	public:
+		virtual ~LoaderTypeBase() = default;
 
-			[[nodiscard]] virtual typename traits::response::type operator()(
-				mref<typename traits::request::type> request_,
-				mref<typename traits::request::options> options_
-			) = 0;
-		};
+		[[nodiscard]] virtual typename traits::response::type operator()(
+			mref<typename traits::request::type> request_,
+			mref<typename traits::request::options> options_
+		) = 0;
+	};
 
-		template <typename RequestType_, typename ResponseType_>
-		struct LoaderTypeBase<RequestType_, ResponseType_, true> {
-		public:
-			using this_type = LoaderTypeBase<RequestType_, ResponseType_, true>;
+	template <typename RequestType_, typename ResponseType_>
+	struct LoaderTypeBase<RequestType_, ResponseType_, true> {
+	public:
+		using this_type = LoaderTypeBase<RequestType_, ResponseType_, true>;
 
-			using traits = LoaderTraits<RequestType_, ResponseType_>;
+		using traits = LoaderTraits<RequestType_, ResponseType_>;
 
-		public:
-			virtual ~LoaderTypeBase() = default;
+	public:
+		virtual ~LoaderTypeBase() = default;
 
-			[[nodiscard]] virtual typename traits::response::type operator()(
-				mref<typename traits::request::type> request_,
-				mref<typename traits::request::options> options_
-			) = 0;
+		[[nodiscard]] virtual typename traits::response::type operator()(
+			mref<typename traits::request::type> request_,
+			mref<typename traits::request::options> options_
+		) = 0;
 
-			[[nodiscard]] virtual typename traits::stream_response::type operator()(
-				mref<typename traits::stream_request::type> request_,
-				mref<typename traits::stream_request::options> options_
-			) = 0;
-		};
-	}
+		[[nodiscard]] virtual typename traits::stream_response::type operator()(
+			mref<typename traits::stream_request::type> request_,
+			mref<typename traits::stream_request::options> options_
+		) = 0;
+	};
 
 	/**/
 

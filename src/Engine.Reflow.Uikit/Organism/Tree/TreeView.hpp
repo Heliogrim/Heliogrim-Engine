@@ -18,7 +18,7 @@ namespace hg::engine::reflow {
 	template <typename DataItemType_, template <typename> typename WrapperType_>
 	struct TreeDataItemHash;
 
-	static constexpr float ident_per_level = 12.F;
+	inline constexpr float ident_per_level = 12.F;
 }
 
 namespace hg::engine::reflow {
