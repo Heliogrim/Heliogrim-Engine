@@ -24,6 +24,6 @@ namespace hg {
 		static_assert(ClassHasMeta<Type_>);
 	};
 
-	template <CompleteType Type_>
+	template <typename Type_>
 	constexpr inline IsTypeFn<Type_> IsType {};
 }

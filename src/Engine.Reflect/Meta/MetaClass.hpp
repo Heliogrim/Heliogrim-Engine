@@ -49,7 +49,8 @@ namespace hg {
 		template <typename Check_>
 		[[nodiscard]] constexpr bool is() const noexcept {
 			constexpr typename ::hg::refl::query_type_id<Check_>::result query {};
-			return is(query());
+			constexpr type_id checkId = query();
+			return is(checkId);
 		}
 
 		#pragma endregion
