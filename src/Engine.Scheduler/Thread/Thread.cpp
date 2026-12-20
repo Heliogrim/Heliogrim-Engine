@@ -40,6 +40,7 @@ thread_local static uint64_t __threadIdx { generate_thread_idx() };
 
 thread_local static bool __threadAffine { false };
 thread_local static bool __threadWorker { false };
+thread_local static hg::u32 __threadWorkerSlot { noWorkerSlot };
 
 FORCE_INLINE inline static bool set_priority(std::thread::native_handle_type handle_, priority priority_) {
 
@@ -186,8 +187,16 @@ void self::markWorker(bool worker_) noexcept {
 	__threadWorker = worker_;
 }
 
-bool self::isWorker() noexcept {
+NO_INLINE bool self::isWorker() noexcept {
 	return __threadWorker;
+}
+
+void self::setWorkerSlot(const hg::u32 slot_) noexcept {
+	__threadWorkerSlot = slot_;
+}
+
+NO_INLINE hg::u32 self::workerSlot() noexcept {
+	return __threadWorkerSlot;
 }
 
 bool self::setPriority(priority priority_) noexcept {

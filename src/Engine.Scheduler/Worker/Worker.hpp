@@ -22,10 +22,12 @@ namespace hg::engine::scheduler::worker {
 		 *
 		 * @param schedule_ The schedule to work with.
 		 * @param fiberPool_ The fiber pool.
+		 * @param slot_ The dense worker slot (0 .. workerCount-1).
 		 */
 		Worker(
 			_In_ non_owning_rptr<Schedule> schedule_,
-			_In_ ptr<fiber::FiberPool> fiberPool_
+			_In_ ptr<fiber::FiberPool> fiberPool_,
+			_In_ u32 slot_
 		) noexcept;
 
 		/**
@@ -170,6 +172,7 @@ namespace hg::engine::scheduler::worker {
 	private:
 		non_owning_rptr<Schedule> _schedule;
 		thread::Thread _thread;
+		u32 _slot;
 
 	private:
 		static void handle(void* args_);

@@ -75,7 +75,7 @@ void CompScheduler::setup(u32 workers_, u32 reserve_, ref<const LanePolicyConfig
 	 * Construct every worker over the shared schedule
 	 */
 	for (u32 i = 0; i < workers_; ++i) {
-		::new(&_workers[i]) aligned_worker(_schedule.get(), &_fiberPool);
+		::new(&_workers[i]) aligned_worker(_schedule.get(), &_fiberPool, i);
 	}
 
 	/**
