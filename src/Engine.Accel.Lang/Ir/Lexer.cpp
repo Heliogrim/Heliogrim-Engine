@@ -19,7 +19,7 @@ namespace {
 		ir::TokenKind kind;
 	};
 
-	constexpr std::array<Keyword, 17> keywords {
+	constexpr std::array<Keyword, 18> keywords {
 		{
 			{ "fn", ir::TokenKind::eKwFn }, { "struct", ir::TokenKind::eKwStruct },
 			{ "block", ir::TokenKind::eKwBlock }, { "toggle", ir::TokenKind::eKwToggle },
@@ -29,7 +29,7 @@ namespace {
 			{ "mut", ir::TokenKind::eKwMut }, { "const", ir::TokenKind::eKwConst },
 			{ "for", ir::TokenKind::eKwFor }, { "while", ir::TokenKind::eKwWhile },
 			{ "break", ir::TokenKind::eKwBreak }, { "continue", ir::TokenKind::eKwContinue },
-			{ "discard", ir::TokenKind::eKwDiscard }
+			{ "discard", ir::TokenKind::eKwDiscard }, { "nonuniform", ir::TokenKind::eKwNonUniform }
 		}
 	};
 
