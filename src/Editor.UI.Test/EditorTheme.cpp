@@ -340,7 +340,9 @@ namespace hg::test {
 			     uikit::UikitComponentNames::noticeBadText,
 			     uikit::UikitComponentNames::noticeInfo, uikit::UikitComponentNames::noticeInfoText, uikit::UikitComponentNames::noticeGrey,
 			     uikit::UikitComponentNames::noticeGreyText, uikit::UikitComponentNames::noticeIconGap,
-			     uikit::UikitComponentNames::noticePadX, uikit::UikitComponentNames::noticePadY
+			     uikit::UikitComponentNames::noticePadX, uikit::UikitComponentNames::noticePadY,
+			     uikit::UikitComponentNames::segment, uikit::UikitComponentNames::segmentItem, uikit::UikitComponentNames::segmentText,
+			     uikit::UikitComponentNames::segmentPad, uikit::UikitComponentNames::segmentGap
 		     }) {
 			EXPECT_NE(theme.getComponentStyle(key), None) << key;
 		}
@@ -470,6 +472,61 @@ namespace hg::test {
 		EXPECT_EQ(resolvedTextColor(N::noticeBadText, {}), t.badge.badText);
 		EXPECT_EQ(resolvedTextColor(N::noticeInfoText, {}), t.frost.v300);
 		EXPECT_EQ(resolvedTextColor(N::noticeGreyText, {}), t.coal.n10);
+	}
+
+	TEST(EditorTheme, SegmentTrackAndFocusRing) {
+		using enum InteractiveStateFlagBits;
+		const auto& t = editor::ui::editorTokens;
+		using P = attr::PaintStyle;
+		using N = uikit::UikitComponentNames;
+
+		const auto idle = resolvedPaint(N::segment, {});
+		EXPECT_EQ(idle.valueOf<P::tint>(), t.coal.n2);
+		EXPECT_EQ(idle.valueOf<P::borderColor>(), t.coal.n6);
+		EXPECT_EQ(idle.valueOf<P::borderRadius>(), math::fvec4 { 7.F });
+		EXPECT_FLOAT_EQ(idle.valueOf<P::ringWidth>(), 0.F);
+		EXPECT_FLOAT_EQ(heightOf(N::segment).first.value, 28.F);
+
+		const auto focus = resolvedPaint(N::segment, states({ eFocus }));
+		EXPECT_EQ(focus.valueOf<P::tint>(), t.coal.n2);
+		EXPECT_EQ(focus.valueOf<P::borderColor>(), t.frost.v500);
+		EXPECT_EQ(focus.valueOf<P::ringColor>(), editor::ui::withAlpha(t.frost.v500, 0.18F));
+		EXPECT_FLOAT_EQ(focus.valueOf<P::ringWidth>(), 3.F);
+	}
+
+	TEST(EditorTheme, SegmentItemSurfacesCascade) {
+		using enum InteractiveStateFlagBits;
+		const auto& t = editor::ui::editorTokens;
+		using P = attr::PaintStyle;
+		using N = uikit::UikitComponentNames;
+
+		EXPECT_EQ(resolvedTint(N::segmentItem, {}).w, 0.F);
+		EXPECT_EQ(resolvedPaint(N::segmentItem, {}).valueOf<P::borderRadius>(), math::fvec4 { 5.F });
+		EXPECT_EQ(resolvedTint(N::segmentItem, states({ eHover })), t.coal.n4);
+
+		const auto dim = resolvedPaint(N::segmentItem, states({ eDisable, eSelected }));
+		EXPECT_EQ(dim.valueOf<P::tint>(), editor::ui::withAlpha(t.coal.n6, 0.4F));
+		EXPECT_EQ(dim.valueOf<P::borderColor>(), editor::ui::withAlpha(t.coal.n7, 0.4F));
+
+		for (const auto mask : { states({ eSelected }), states({ eSelected, eHover }) }) {
+			const auto p = resolvedPaint(N::segmentItem, mask);
+			EXPECT_EQ(p.valueOf<P::tint>(), t.coal.n6);
+			EXPECT_EQ(p.valueOf<P::borderColor>(), t.coal.n7);
+			EXPECT_FLOAT_EQ(p.valueOf<P::borderWidth>(), 1.F);
+		}
+	}
+
+	TEST(EditorTheme, SegmentTextColorsCascade) {
+		using enum InteractiveStateFlagBits;
+		const auto& t = editor::ui::editorTokens;
+		using N = uikit::UikitComponentNames;
+
+		EXPECT_EQ(resolvedTextColor(N::segmentText, {}), t.coal.n10);
+		EXPECT_EQ(resolvedTextColor(N::segmentText, states({ eHover })), t.coal.n11);
+		EXPECT_EQ(resolvedTextColor(N::segmentText, states({ eSelected })), t.coal.n12);
+		EXPECT_EQ(resolvedTextColor(N::segmentText, states({ eSelected, eHover })), t.coal.n12);
+		EXPECT_EQ(resolvedTextColor(N::segmentText, states({ eDisable })), editor::ui::dimmed(t.coal.n10));
+		EXPECT_EQ(resolvedTextColor(N::segmentText, states({ eDisable, eSelected })), editor::ui::dimmed(t.coal.n12));
 	}
 
 	TEST(EditorTheme, IslandFrame) {

@@ -182,4 +182,46 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(widthOf(2uz), t.size.noticeIconGap);
 		EXPECT_FLOAT_EQ(widthOf(4uz), t.size.noticePadX);
 	}
+
+	TEST_F(KitLayout, SegmentItemsShareWidthEqually) {
+		const auto& t = editor::ui::editorTokens;
+
+		for (const auto width : { 300.F, 120.F }) {
+			ctx.localSize = math::vec2 { width, 120.F };
+			auto group = uikit::makeSegmentGroup(Vector<String> { "Local", "World", "Parent" });
+
+			mount(group);
+
+			const auto row = std::dynamic_pointer_cast<uikit::HorizontalLayout>((*group->children())[1]);
+			ASSERT_NE(row, nullptr);
+			const auto& parts = *row->children();
+			ASSERT_EQ(parts.size(), 7uz);
+
+			auto sum = 0.F;
+			for (const auto index : { 1uz, 3uz, 5uz }) {
+				const auto& state = parts[index]->getLayoutState();
+				EXPECT_FLOAT_EQ(state.layoutSize.x, parts[1]->getLayoutState().layoutSize.x);
+				EXPECT_FLOAT_EQ(state.layoutSize.y, t.size.control - 2.F * (t.size.segmentPad + t.size.border));
+				sum += state.layoutSize.x;
+
+				const auto item = std::dynamic_pointer_cast<uikit::Stack>(parts[index]);
+				ASSERT_NE(item, nullptr);
+				const auto& attrs = item->getLayoutAttributes();
+				EXPECT_FLOAT_EQ(attrs.valueOf<attr::BoxLayout::widthGrow>(), 1.F);
+				EXPECT_FLOAT_EQ(attrs.valueOf<attr::BoxLayout::widthShrink>(), 1.F);
+				EXPECT_FLOAT_EQ(attrs.valueOf<attr::BoxLayout::minWidth>().value, 0.F);
+				EXPECT_EQ(attrs.valueOf<attr::BoxLayout::minWidth>().type, ReflowUnitType::eAbsolute);
+
+				const auto text = std::dynamic_pointer_cast<uikit::Text>((*item->children())[1]);
+				ASSERT_NE(text, nullptr);
+				EXPECT_EQ(text->getStyleAttributes().valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eNoWrap);
+				EXPECT_EQ(text->getStyleAttributes().valueOf<attr::TextStyle::textEllipse>(), 1uL);
+				EXPECT_FLOAT_EQ(text->getLayoutAttributes().valueOf<attr::BoxLayout::widthGrow>(), 1.F);
+			}
+
+			const auto inset = 2.F * (t.size.segmentPad + t.size.border);
+			EXPECT_FLOAT_EQ(sum + 2.F * t.size.segmentGap + inset, width);
+			EXPECT_FLOAT_EQ(group->getLayoutState().layoutSize.x, width);
+		}
+	}
 }

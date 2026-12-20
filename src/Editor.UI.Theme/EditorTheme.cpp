@@ -256,6 +256,47 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		}
 	}
 
+	{
+		using Names = uikit::UikitComponentNames;
+		using enum InteractiveStateFlagBits;
+		const auto& sz = t.size;
+		const auto clear = withAlpha(n.n0, 0.F);
+		// The track border and the padding both sit between the track edge and the items.
+		const auto inset = sz.segmentPad + sz.border;
+
+		auto segment = surface(n.n2, t.radius.segment, n.n6);
+		fixedSize(segment, None, sz.control);
+		segment.states.emplace_back(
+			layer(StyleStates { eFocus }, None, t.frost.v500, withAlpha(t.frost.v500, t.tint.segmentRing))
+		);
+		segment.states.emplace_back(layer(StyleStates { eDisable }, dimmed(n.n2), dimmed(n.n6)));
+		theme.addComponentStyle(Names::segment, ::hg::move(segment));
+
+		auto item = surface(clear, t.radius.segmentItem);
+		item.states.emplace_back(layer(StyleStates { eHover }, n.n4));
+		item.states.emplace_back(layer(StyleStates { eSelected }, n.n6, n.n7));
+		item.states.emplace_back(layer(StyleStates { eSelected } | StyleStates { eHover }, n.n6, n.n7));
+		item.states.emplace_back(layer(StyleStates { eDisable } | StyleStates { eSelected }, dimmed(n.n6), dimmed(n.n7)));
+		theme.addComponentStyle(Names::segmentItem, ::hg::move(item));
+
+		auto segmentText = text(font_, t.type.base, TextAlign::eMiddleCenter, n.n10, 1uL, ReflowWrap::eNoWrap);
+		fixedSize(segmentText, None, sz.control - 2.F * inset);
+		segmentText.states.emplace_back(textLayer(StyleStates { eHover }, n.n11));
+		segmentText.states.emplace_back(textLayer(StyleStates { eSelected }, n.n12));
+		segmentText.states.emplace_back(textLayer(StyleStates { eSelected } | StyleStates { eHover }, n.n12));
+		segmentText.states.emplace_back(textLayer(StyleStates { eDisable }, dimmed(n.n10)));
+		segmentText.states.emplace_back(textLayer(StyleStates { eDisable } | StyleStates { eSelected }, dimmed(n.n12)));
+		theme.addComponentStyle(Names::segmentText, ::hg::move(segmentText));
+
+		auto pad = surface(clear, 0.F);
+		fixedSize(pad, inset, None);
+		theme.addComponentStyle(Names::segmentPad, ::hg::move(pad));
+
+		auto gap = surface(clear, 0.F);
+		fixedSize(gap, sz.segmentGap, None);
+		theme.addComponentStyle(Names::segmentGap, ::hg::move(gap));
+	}
+
 	theme.addComponentStyle(EditorUiComponentNames::panelPlaceholder, surface(n.n3, 0.F));
 	theme.addComponentStyle("[Card] > background"sv, surface(n.n3, t.radius.island, n.n5));
 

@@ -1,0 +1,127 @@
+#include "pch.h"
+
+/**/
+
+#include <Engine.Reflow.Uikit/Molecule/Input/SegmentGroup.hpp>
+
+#include "RouterFixture.hpp"
+
+import Engine.Common;
+import Engine.Input;
+import Engine.Reflow;
+import Engine.Reflow.Uikit;
+import std;
+
+using namespace hg::engine::reflow;
+using namespace hg::engine::reflow::uikit;
+using namespace hg;
+
+namespace ReflowModule {
+	namespace {
+		[[nodiscard]] sptr<SegmentGroup> mountGroup(ref<RouterFixture> fixture_, const u32 count_, const u32 selected_ = 0u) {
+			auto labels = Vector<String> {};
+			for (auto index = 0u; index < count_; ++index) {
+				labels.emplace_back(std::format("Item {}", index));
+			}
+
+			auto group = makeSegmentGroup(::hg::move(labels), selected_);
+			RouterFixture::size(group, 100.F);
+			fixture_.a->clearChildren();
+			fixture_.a->addChild(group);
+			fixture_.tick(fixture_.window);
+			fixture_.router.focus(fixture_.window, group);
+			return group;
+		}
+	}
+
+	TEST_F(RouterFixture, OneTabStopForTheGroup) {
+		const auto before = make_sptr<Leaf>("before", &log);
+		before->focusable = true;
+		size(before, 20.F);
+		const auto group = makeSegmentGroup(Vector<String> { "A", "B", "C" });
+		size(group, 100.F);
+		const auto after = make_sptr<Leaf>("after", &log);
+		after->focusable = true;
+		size(after, 20.F);
+
+		a->clearChildren();
+		a->addChild(before);
+		a->addChild(group);
+		a->addChild(after);
+		auto scope = make_sptr<FocusScope>(FocusScopeKind::ePanel);
+		mount(scope);
+		scope->setContent(a);
+		tick(window);
+
+		router.focus(window, before);
+		key('\t');
+		EXPECT_EQ(window->getFocusTarget(), group);
+		key('\t');
+		EXPECT_EQ(window->getFocusTarget(), after);
+	}
+
+	TEST_F(RouterFixture, LeftRightMoveAndApply) {
+		auto group = mountGroup(*this, 3u, 1u);
+		auto changes = Vector<u32> {};
+		group->onChange = [&changes](const u32 index_) { changes.emplace_back(index_); };
+
+		EXPECT_TRUE(key(::hg::engine::input::key::right).isConsumed());
+		EXPECT_EQ(group->selected(), 2u);
+		EXPECT_TRUE(key(::hg::engine::input::key::left).isConsumed());
+		EXPECT_TRUE(key(::hg::engine::input::key::left).isConsumed());
+		EXPECT_EQ(group->selected(), 0u);
+		EXPECT_EQ(changes, (Vector<u32> { 2u, 1u, 0u }));
+	}
+
+	TEST_F(RouterFixture, StaysPutAtTheEnds) {
+		auto group = mountGroup(*this, 2u);
+		auto changes = 0u;
+		group->onChange = [&changes](u32) { ++changes; };
+
+		EXPECT_TRUE(key(::hg::engine::input::key::left).isConsumed());
+		EXPECT_EQ(group->selected(), 0u);
+
+		EXPECT_TRUE(key(::hg::engine::input::key::right).isConsumed());
+		EXPECT_TRUE(key(::hg::engine::input::key::right).isConsumed());
+		EXPECT_EQ(group->selected(), 1u);
+		EXPECT_EQ(changes, 1u);
+	}
+
+	TEST_F(RouterFixture, ClickSelectsItem) {
+		auto labels = Vector<String> { "A", "B", "C" };
+		auto group = makeSegmentGroup(::hg::move(labels));
+		size(group, 100.F);
+		auto picked = Vector<u32> {};
+		group->onChange = [&picked](const u32 index_) { picked.emplace_back(index_); };
+		a->clearChildren();
+		a->addChild(group);
+		tick(window);
+
+		const auto& row = *group->children();
+		ASSERT_EQ(row.size(), 2uz);
+		const auto& items = *row[1]->children();
+		const auto& target = items[5]->getLayoutState();
+		mouse(
+			static_cast<s32>(target.layoutOffset.x + 2.F),
+			static_cast<s32>(target.layoutOffset.y + 2.F),
+			true,
+			::hg::engine::input::mouse::left
+		);
+
+		EXPECT_EQ(group->selected(), 2u);
+		EXPECT_EQ(picked, (Vector<u32> { 2u }));
+		EXPECT_TRUE(items[5]->styleStates().unwrap & static_cast<u8>(InteractiveStateFlagBits::eSelected));
+		EXPECT_FALSE(items[1]->styleStates().unwrap & static_cast<u8>(InteractiveStateFlagBits::eSelected));
+	}
+
+	TEST_F(RouterFixture, SelectClampsToRange) {
+		auto group = mountGroup(*this, 1u);
+		auto changes = 0u;
+		group->onChange = [&changes](u32) { ++changes; };
+
+		group->select(5u);
+
+		EXPECT_EQ(group->selected(), 0u);
+		EXPECT_EQ(changes, 0u);
+	}
+}
