@@ -44,6 +44,34 @@ fn main() {
 	EXPECT_TRUE(report.passed()) << report.text();
 }
 
+TEST_F(FunctionTier, SamplesSingleTexture) {
+
+	const auto colour = math::fvec4 { 0.25F, 0.5F, 0.75F, 1.F };
+	const auto report = runFunction(
+		device(),
+		FunctionTestDesc {
+			.name = "FunctionTier.SamplesSingleTexture",
+			.fragmentAsl = R"(
+@input (mode = bind, id = "gpu-test.textures", class = texture) texture2d tex;
+@input (mode = bind, id = "gpu-test.sampler", class = sampler) sampler smp;
+@output (mode = forward, id = "color") f32vec4 color;
+
+fn main() {
+	color = sample_lod(tex, smp, f32vec2(0.5, 0.5), 0.0);
+}
+)",
+			.extent = math::uivec2 { 8uL, 8uL },
+			.expected = [colour](u32, u32) { return colour; },
+			.inputs = describe,
+			.contract = { { absEpsilon(0.F) } },
+			.dynamicRendering = true,
+			.textures = { colour }
+		}
+	);
+
+	EXPECT_TRUE(report.passed()) << report.text();
+}
+
 TEST_F(FunctionTier, UnwrittenTargetFails) {
 
 	// Writing the sentinel looks like no write at all; `discard` would need the demote-to-helper device feature.
@@ -182,4 +210,34 @@ fn main() {
 
 	EXPECT_EQ(report.text().find("unknown include"), String::npos) << report.text();
 	EXPECT_TRUE(report.passed()) << report.text();
+}
+
+TEST_F(FunctionTier, SamplerArrayWritesEveryElement) {
+
+	const auto colour = math::fvec4 { 0.25F, 0.5F, 0.75F, 1.F };
+	const auto report = runFunction(
+		device(),
+		FunctionTestDesc {
+			.name = "FunctionTier.SamplerArrayWritesEveryElement",
+			.fragmentAsl = R"(
+@input (mode = bind, id = "gpu-test.textures", class = texture) texture2d tex;
+@input (mode = bind, id = "gpu-test.sampler", class = sampler) sampler[4] smp;
+@output (mode = forward, id = "color") f32vec4 color;
+
+fn main() {
+	let k = (u32(frag_coord.x) ^ u32(frag_coord.y)) & 3u;
+	color = sample_lod(tex, smp[nonuniform(k)], f32vec2(0.5, 0.5), 0.0);
+}
+)",
+			.extent = math::uivec2 { 8uL, 8uL },
+			.expected = [colour](u32, u32) { return colour; },
+			.inputs = describe,
+			.contract = { { absEpsilon(0.F) } },
+			.dynamicRendering = true,
+			.textures = { colour }
+		}
+	);
+
+	EXPECT_TRUE(report.passed()) << report.text();
+	EXPECT_TRUE(validation().messages().empty());
 }

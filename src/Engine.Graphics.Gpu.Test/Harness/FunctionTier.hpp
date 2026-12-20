@@ -28,6 +28,10 @@ namespace hg::test::gpu {
 		// Multiview with `dynamicRendering`: bit i renders array layer i, and every layer must match `expected`.
 		// The mask must be contiguous from bit 0 and requires `dynamicRendering`.
 		u32 viewMask = 0uL;
+		// One 1x1 `R32G32B32A32_SFLOAT` texture per entry, cleared to that colour; empty binds no texture. Requires `dynamicRendering`.
+		// Fixed ids: textures bind to "gpu-test.textures" (single `texture2d`, or an array filled from every entry,
+		// chosen by the pipeline's binding count), the sampler to "gpu-test.sampler" (nearest, clamp-to-edge).
+		Vector<math::fvec4> textures {};
 	};
 
 	/**
