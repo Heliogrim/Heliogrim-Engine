@@ -153,7 +153,7 @@ bool EditorEngine::init() {
 	setupCorePipelines();
 
 	/* Core modules should always interact with a guaranteed fiber context and non-sequential execution */
-	scheduler::JoinCounter setupCounter { _modules.getCoreModuleCount() };
+	scheduler::JoinCounter setupCounter { static_cast<u32>(_modules.getCoreModuleCount()) };
 	_modules.forEachCoreModule(
 		[&setupCounter](ref<CoreModule> module_) {
 			scheduler::exec(
@@ -353,7 +353,7 @@ bool EditorEngine::shutdown() {
 	subShutdownSignal.wait();
 
 	/* Core modules should always interact with a guaranteed fiber context and non-sequential execution */
-	scheduler::JoinCounter coreCount { _modules.getCoreModuleCount() };
+	scheduler::JoinCounter coreCount { static_cast<u32>(_modules.getCoreModuleCount()) };
 	_modules.forEachCoreModule(
 		[&coreCount](ref<CoreModule> module_) {
 			scheduler::exec(
