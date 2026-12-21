@@ -70,6 +70,8 @@ namespace hg::engine::render::graph {
 		u64 hitchMicros = 0uLL;
 		/* readback rings created; steady frames add none */
 		u64 ringAllocations = 0uLL;
+		/* a compile that returned diagnostics or threw */
+		u64 compileFailures = 0uLL;
 	};
 
 	/**
@@ -144,6 +146,7 @@ namespace hg::engine::render::graph {
 		CompileCache _cache;
 		std::atomic<u64> _compiles { 0uLL };
 		std::atomic<u32> _inflight { 0uL };
+		std::atomic<u64> _compileFailures { 0uLL };
 		std::atomic<u64> _framesWithSkip { 0uLL };
 		std::atomic<u64> _ringAllocations { 0uLL };
 		std::atomic<u64> _hitchFrames { 0uLL };
@@ -236,6 +239,9 @@ namespace hg::engine::render::graph {
 
 		/** Compiles started so far; for tests and counters. */
 		[[nodiscard]] u64 compiles() const noexcept;
+
+		/** Compile tasks queued or running; zero means no compile can still publish a graph. */
+		[[nodiscard]] u32 inflightCompiles() const noexcept;
 
 		/** The timeline the frame submits signal; for tests. */
 		[[nodiscard]] ref<driver::vk::VkTimeline> vkTimeline() const noexcept {

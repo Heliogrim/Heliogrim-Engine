@@ -1919,6 +1919,104 @@ namespace hg::test::gpu {
 				builder_.slot(slot("lighting")).contributes(target);
 			}
 		};
+
+		/** Declares a readback-lifetime resource without a readback: RG0024, so the compile returns diagnostics. */
+		class StrayReadbackBlock final :
+			public EffectBlock {
+		public:
+			[[nodiscard]] StringView name() const noexcept override {
+				return "stray-readback";
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				builder_.provides(feature("sceneView"));
+				const auto stray = builder_.resource(
+					"stray",
+					BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = 16uLL } },
+					Lifetime::eReadback,
+					Unwritten::eError,
+					RestingState { vk::ImageLayout::eUndefined, Access::eHostRead }
+				);
+				builder_.pass<NoBody>("copy").kind(PassKind::eTransfer).writes(stray, Access::eTransferDst);
+			}
+		};
+
+		/** Throws while declaring once armed (registration declares too): the compile task reaches its catch instead of returning diagnostics. */
+		class ThrowingBlock final :
+			public EffectBlock {
+		public:
+			explicit ThrowingBlock(ref<const std::atomic_bool> armed_) noexcept :
+				_armed(armed_) {}
+
+			[[nodiscard]] StringView name() const noexcept override {
+				return "throwing";
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				builder_.provides(feature("sceneView"));
+				if (_armed.load()) {
+					throw std::runtime_error { "declare failed" };
+				}
+			}
+
+		private:
+			ref<const std::atomic_bool> _armed;
+		};
+	}
+
+	TEST_F(GraphRendererGpu, FailedCompileIsCountedAndNothingIsInflight) {
+		BlockRegistry strayRegistry {};
+		ASSERT_TRUE(strayRegistry.add(make_uptr<StrayReadbackBlock>()).has_value());
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, strayRegistry, GraphPolicy {}, device(), *_scheduler, source };
+
+		u64 number = 0uLL;
+		auto rendered = false;
+		const auto frame = [&] {
+			awaitOnFiber([&] { rendered = renderer.frame(FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, number++, SwitchState {}, ImportMap {}).rendered || rendered; });
+		};
+
+		// clock-free stop: no compile outstanding before and after a frame, capped by the frame count
+		auto quiet = false;
+		for (auto at = 0uL; at < 1'000uL && not quiet; ++at) {
+			const auto before = renderer.inflightCompiles();
+			frame();
+			quiet = before == 0uL && renderer.inflightCompiles() == 0uL && renderer.counters().compiles != 0uLL;
+		}
+
+		ASSERT_TRUE(quiet);
+		EXPECT_EQ(renderer.counters().compileFailures, 1uLL);
+		EXPECT_FALSE(rendered);
+		EXPECT_EQ(renderer.counters().compiles, 1uLL);
+
+		// diagnostics keep the key requested: no retry, unlike a throwing compile
+		for (auto at = 0uL; at < 64uL; ++at) {
+			frame();
+		}
+		EXPECT_EQ(renderer.counters().compiles, 1uLL);
+		EXPECT_EQ(renderer.counters().compileFailures, 1uLL);
+	}
+
+	TEST_F(GraphRendererGpu, ThrowingCompileIsCountedOncePerAttemptAndRetried) {
+		BlockRegistry throwingRegistry {};
+		std::atomic_bool armed { false };
+		ASSERT_TRUE(throwingRegistry.add(make_uptr<ThrowingBlock>(armed)).has_value());
+		armed = true;
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, throwingRegistry, GraphPolicy {}, device(), *_scheduler, source };
+
+		u64 number = 0uLL;
+		const auto frame = [&] {
+			awaitOnFiber([&] { renderer.frame(FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, number++, SwitchState {}, ImportMap {}); });
+		};
+
+		// clock-free stop: capped by frame count; only frame() starts a compile, so inflight == 0 here means counts are final
+		auto settled = false;
+		for (auto at = 0uL; at < 100'000uL && not settled; ++at) {
+			frame();
+			settled = renderer.counters().compiles >= 2uLL && renderer.inflightCompiles() == 0uL;
+		}
+
+		ASSERT_TRUE(settled);
+		EXPECT_EQ(renderer.counters().compileFailures, renderer.counters().compiles);
 	}
 
 	TEST_F(GraphRendererGpu, DriveAcquiresRendersAndPresents) {
