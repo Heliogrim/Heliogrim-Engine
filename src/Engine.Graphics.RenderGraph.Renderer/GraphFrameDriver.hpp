@@ -35,9 +35,6 @@ namespace hg::engine::render::graph {
 		std::function<void(RenderTargetKey)> rendered {};
 	};
 
-	/** Frame slots per target; the CPU records frame f+1 while the GPU runs frame f. */
-	constexpr u32 frameSlots = 2uL;
-
 	/** Drives one `GraphRenderer` for render targets, with fixed features and settings. */
 	class GraphFrameDriver :
 		public FrameDriver {

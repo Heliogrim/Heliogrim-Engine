@@ -50,7 +50,13 @@ namespace hg::engine::render::graph {
 
 		/* passes whose effect has no ready pipeline this frame (design 16.4) */
 		u32 skipped = 0uL;
+
+		/* one entry per readback whose copy ran this frame; empty for graphs without readbacks; valid until the next `frame` call for the same target and slot, or `release` of the key */
+		std::span<const ReadbackResult> readbacks {};
 	};
+
+	/** Frame slots per target; the CPU records frame f+1 while the GPU runs frame f. */
+	constexpr u32 frameSlots = 2uL;
 
 	/** Cumulative since construction. Command buffers are not counted. */
 	struct GraphCounters {
@@ -62,6 +68,8 @@ namespace hg::engine::render::graph {
 		/* per target render call, judged against that target's own frame times */
 		u64 hitchFrames = 0uLL;
 		u64 hitchMicros = 0uLL;
+		/* readback rings created; steady frames add none */
+		u64 ringAllocations = 0uLL;
 	};
 
 	/**
@@ -107,6 +115,20 @@ namespace hg::engine::render::graph {
 			Vector<ErasedBody> bodies;
 			/* per position in `active->passes()`; invalid where the pass has no effect or no prewarm request */
 			Vector<PipelineHandle> handles;
+			/* per `active->readbacks()` entry: the ring bytes its installed copy body was built for, 0 before; reset on activation */
+			Vector<u64> readbackBytes;
+			/* scratch: ring bytes derived from the current extent this frame; capacity kept across frames */
+			Vector<u64> readbackWanted;
+			/* this frame's rings, one per `active->readbacks()` entry, copied from `_rings` */
+			Vector<sptr<ReadbackRing>> rings;
+			/* delivered through `FrameResult::readbacks`; capacity kept across frames */
+			Vector<ReadbackResult> readbacks;
+		};
+
+		/** The rings of one target key, shared by both frame slots: one per readback of the graph `graph`. */
+		struct KeyRings {
+			GraphKey graph {};
+			Vector<sptr<ReadbackRing>> rings;
 		};
 
 	private:
@@ -122,8 +144,8 @@ namespace hg::engine::render::graph {
 		CompileCache _cache;
 		std::atomic<u64> _compiles { 0uLL };
 		std::atomic<u32> _inflight { 0uL };
-
 		std::atomic<u64> _framesWithSkip { 0uLL };
+		std::atomic<u64> _ringAllocations { 0uLL };
 		std::atomic<u64> _hitchFrames { 0uLL };
 		std::atomic<u64> _hitchMicros { 0uLL };
 
@@ -133,6 +155,11 @@ namespace hg::engine::render::graph {
 		DenseMap<GraphKey, Vector<PipelineHandle>, GraphKeyHash> _handles;
 		DenseSet<std::tuple<u64, u64, u64>> _requested;
 		DenseMap<std::pair<RenderTargetKey, u32>, uptr<TargetState>> _targets;
+		DenseMap<RenderTargetKey, KeyRings> _rings;
+
+		/* log-once for a readback skipped because its imported buffer is too small */
+		std::atomic<bool> _warnedSmallImport { false };
+
 		u32 _nextSlot = 0uL;
 
 		u64 _began = 0uLL;
