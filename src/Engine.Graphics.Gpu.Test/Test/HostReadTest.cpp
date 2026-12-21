@@ -35,10 +35,14 @@ namespace hg::test::gpu {
 			eBuffer,
 			ePersistentBuffer,
 			eImage,
-			eNone
+			eNone,
+			eSwitch
 		};
 
 		std::atomic<Mode> mode { Mode::eBuffer };
+
+		/** Makes the next upload body throw once, which fails its frame inside `execute`. */
+		std::atomic<bool> armThrow { false };
 
 		class NoInterfaces final :
 			public InterfaceSource {
@@ -62,6 +66,10 @@ namespace hg::test::gpu {
 				dst(dst_) {}
 
 			void record(ref<PassContext> ctx_) override {
+				if (armThrow.exchange(false)) {
+					throw std::runtime_error { "body failed" };
+				}
+
 				static const auto values = [] {
 					std::array<u32, words> out {};
 					std::iota(out.begin(), out.end(), 0uL);
@@ -142,6 +150,27 @@ namespace hg::test::gpu {
 					return;
 				}
 
+				if (selected == Mode::eSwitch) {
+					const auto probe = builder_.resource(
+						"counters",
+						BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = wordBytes } },
+						Lifetime::eTransient,
+						Unwritten::eClear
+					);
+					builder_.switch_("probe", 2u)
+						.branch(0u, [&](ref<GroupBuilder> group_) { group_.pass<NoBody>("idle").kind(PassKind::eTransfer).writes(probe, Access::eTransferDst); })
+						.branch(
+							1u,
+							[&](ref<GroupBuilder> group_) {
+								group_.pass("upload", BodyFactory { [probe] { return makeBody<UploadBody>(probe); } })
+									.kind(PassKind::eTransfer)
+									.writes(probe, Access::eTransferDst);
+								static_cast<void>(group_.readback(probe));
+							}
+						);
+					return;
+				}
+
 				const auto persistent = selected == Mode::ePersistentBuffer;
 				const auto buffer = persistent ?
 					builder_.resource(
@@ -178,6 +207,7 @@ namespace hg::test::gpu {
 
 			void TearDown() override {
 				mode = Mode::eBuffer;
+				armThrow = false;
 				ExecutorGpu::TearDown();
 			}
 
@@ -186,8 +216,10 @@ namespace hg::test::gpu {
 			}
 
 			/** Repeats one frame until the async compile finished; a not-yet-rendered frame claims nothing. */
-			[[nodiscard]] FrameResult drive(ref<GraphRenderer> renderer_, const u32 slot_, const u64 frame_) {
+			[[nodiscard]] FrameResult drive(ref<GraphRenderer> renderer_, const u32 slot_, const u64 frame_, const u32 branch_ = 0uL) {
 				FrameResult result {};
+				SwitchState switches {};
+				switches.select("probe", branch_);
 				for (auto attempt = 0uz; attempt < 100'000uz && not result.rendered; ++attempt) {
 					device()->graphicsQueue()->extract();
 					awaitOnFiber(
@@ -197,7 +229,7 @@ namespace hg::test::gpu {
 								features,
 								Settings {},
 								frame_,
-								SwitchState {},
+								switches,
 								ImportMap {},
 								FrameSync {}
 							);
@@ -207,6 +239,29 @@ namespace hg::test::gpu {
 				}
 
 				return result;
+			}
+
+			/** One raw frame call; true when it threw. */
+			[[nodiscard]] bool throws(ref<GraphRenderer> renderer_, const u32 slot_, const u64 frame_) {
+				auto thrown = false;
+				awaitOnFiber(
+					[&] {
+						try {
+							std::ignore = renderer_.frame(
+								FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = slot_ },
+								features,
+								Settings {},
+								frame_,
+								SwitchState {},
+								ImportMap {},
+								FrameSync {}
+							);
+						} catch (const std::runtime_error&) {
+							thrown = true;
+						}
+					}
+				);
+				return thrown;
 			}
 
 			void wait(ref<GraphRenderer> renderer_, const u64 value_) {
@@ -308,6 +363,69 @@ namespace hg::test::gpu {
 
 			wait(renderer, result.readbacks[0].value);
 			result.readbacks[0].ring->release(result.readbacks[0].slot);
+		}
+	}
+
+	TEST_F(HostReadGpu, FullRingSkipsTheCopyAndResumesAfterRelease) {
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+
+		// depth 3: frames 0..2 hold their entries
+		auto held = std::vector<ReadbackResult> {};
+		for (auto frame = 0uLL; frame < 3uLL; ++frame) {
+			const auto result = drive(renderer, static_cast<u32>(frame % 2uLL), frame);
+			ASSERT_EQ(result.readbacks.size(), 1uz);
+			held.push_back(result.readbacks[0]);
+		}
+
+		const auto full = drive(renderer, 1uL, 3uLL);
+		EXPECT_TRUE(full.rendered);
+		EXPECT_TRUE(full.readbacks.empty());
+		wait(renderer, full.value);
+
+		for (const auto& entry : held) {
+			wait(renderer, entry.value);
+			entry.ring->release(entry.slot);
+		}
+
+		const auto resumed = drive(renderer, 0uL, 4uLL);
+		ASSERT_EQ(resumed.readbacks.size(), 1uz);
+		EXPECT_EQ(resumed.readbacks[0].frame, 4uLL);
+		wait(renderer, resumed.value);
+		EXPECT_EQ(renderer.counters().ringAllocations, 1uLL);
+	}
+
+	TEST_F(HostReadGpu, ThrowingFrameReturnsItsSlots) {
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+
+		// warm up: compiles and builds the ring, then gives the slot back
+		const auto warm = drive(renderer, 0uL, 0uLL);
+		ASSERT_EQ(warm.readbacks.size(), 1uz);
+		wait(renderer, warm.value);
+		warm.readbacks[0].ring->release(warm.readbacks[0].slot);
+
+		armThrow = true;
+		ASSERT_TRUE(throws(renderer, 1uL, 1uLL));
+
+		// all three slots must be claimable without any release
+		for (auto frame = 2uLL; frame < 5uLL; ++frame) {
+			const auto result = drive(renderer, static_cast<u32>(frame % 2uLL), frame);
+			EXPECT_EQ(result.readbacks.size(), 1uz) << "frame " << frame;
+		}
+	}
+
+	TEST_F(HostReadGpu, UnselectedBranchReadbackYieldsNoEntry) {
+		mode = Mode::eSwitch;
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+
+		const auto off = drive(renderer, 0uL, 0uLL, 0uL);
+		EXPECT_TRUE(off.rendered);
+		EXPECT_TRUE(off.readbacks.empty());
+		wait(renderer, off.value);
+
+		// nothing is held: the unselected frame claimed no slot, so all three deliver without release
+		for (auto frame = 1uLL; frame < 4uLL; ++frame) {
+			const auto result = drive(renderer, static_cast<u32>(frame % 2uLL), frame, 1uL);
+			EXPECT_EQ(result.readbacks.size(), 1uz) << "frame " << frame;
 		}
 	}
 
