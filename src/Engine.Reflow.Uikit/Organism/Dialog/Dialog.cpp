@@ -44,7 +44,7 @@ namespace {
 	 * Root of one dialog: owns the result, which fires once, and answers Enter and Escape bubbling up from the buttons.
 	 */
 	class DialogRoot final :
-		public uikit::Stack {
+		public InheritMeta<DialogRoot, uikit::Stack> {
 	public:
 		std::function<void(u32)> onResult;
 		std::function<void()> close;
@@ -218,7 +218,7 @@ DialogHandle hg::engine::reflow::uikit::showDialog(
 
 void hg::engine::reflow::uikit::closeDialog(ref<EventRouter>, ref<const DialogHandle> handle_) {
 	// Closing dismisses with the cancel button, which is a no-op once a result fired.
-	if (const auto root = std::dynamic_pointer_cast<DialogRoot>(handle_.widget.lock())) {
+	if (const auto root = Cast<DialogRoot>(handle_.widget.lock())) {
 		root->dismiss(root->cancelButton);
 	}
 }

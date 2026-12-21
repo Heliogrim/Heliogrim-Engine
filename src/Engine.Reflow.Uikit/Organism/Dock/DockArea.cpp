@@ -204,7 +204,7 @@ Opt<PanelId> DockArea::focusedPanel() const {
 	}
 
 	for (auto widget = window->getFocusTarget(); widget != nullptr; widget = widget->parent()) {
-		const auto scope = std::dynamic_pointer_cast<FocusScope>(widget);
+		const auto scope = Cast<FocusScope>(widget);
 		if (scope == nullptr || scope->kind() != FocusScopeKind::ePanel) {
 			continue;
 		}
@@ -290,7 +290,7 @@ EventReply DockArea::invokeOnMouseButtonUp(ref<const MouseEvent> event_) {
 }
 
 void DockArea::detachContent(ref<const sptr<Widget>> content_) {
-	if (const auto scope = std::dynamic_pointer_cast<FocusScope>(content_->parent()); scope != nullptr) {
+	if (const auto scope = Cast<FocusScope>(content_->parent()); scope != nullptr) {
 		scope->setContent(nullptr);
 
 	} else {
@@ -362,10 +362,10 @@ void DockArea::rebuild() {
 			typed_->template set<attr::BoxLayout::widthGrow>(1.F);
 			typed_->template set<attr::BoxLayout::heightGrow>(1.F);
 		};
-		if (const auto split = std::dynamic_pointer_cast<Split>(widget_)) {
+		if (const auto split = Cast<Split>(widget_)) {
 			apply(split);
 
-		} else if (const auto tabs = std::dynamic_pointer_cast<TabStack>(widget_)) {
+		} else if (const auto tabs = Cast<TabStack>(widget_)) {
 			apply(tabs);
 		}
 	};

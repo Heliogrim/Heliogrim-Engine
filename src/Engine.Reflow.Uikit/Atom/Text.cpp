@@ -29,7 +29,7 @@ Text::Text() :
 	Text(ReflowClassList { "[Text]"sv }, nullptr) {}
 
 Text::Text(mref<ReflowClassList> classList_, mref<SharedPtr<Widget>> parent_) :
-	LeafWidget(::hg::move(classList_), ::hg::move(parent_)),
+	InheritMeta(::hg::move(classList_), ::hg::move(parent_)),
 	Atom(
 		{},
 		{

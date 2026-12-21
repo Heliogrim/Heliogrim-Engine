@@ -11,7 +11,7 @@ using namespace hg::engine::reflow;
 using namespace hg;
 
 Surface::Surface() :
-	Paint(ReflowClassList { "[Surface]"sv }, nullptr),
+	InheritMeta(ReflowClassList { "[Surface]"sv }, nullptr),
 	component(),
 	instance() {}
 

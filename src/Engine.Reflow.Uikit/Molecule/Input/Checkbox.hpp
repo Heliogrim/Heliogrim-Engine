@@ -19,7 +19,7 @@ namespace hg::engine::reflow::uikit {
 	 * Labelled box with a lamp or tick glyph; click on the box or label and Space toggle it, mixed goes to on.
 	 */
 	class Checkbox :
-		public HorizontalLayout {
+		public InheritMeta<Checkbox, HorizontalLayout> {
 	private:
 		friend SharedPtr<Checkbox> makeCheckbox(CheckboxStyle, String, CheckState);
 

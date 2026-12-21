@@ -14,7 +14,7 @@ namespace hg::engine::reflow::uikit {
 	 * Lays out panels along one axis by fraction, with draggable handles in between.
 	 */
 	class Split :
-		public Widget,
+		public InheritMeta<Split, Widget>,
 		public Atom<void, BoxLayoutAttributes, void> {
 	public:
 		using this_type = Split;

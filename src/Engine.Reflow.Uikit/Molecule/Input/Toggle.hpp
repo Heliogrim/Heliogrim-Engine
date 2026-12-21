@@ -17,7 +17,7 @@ namespace hg::engine::reflow::uikit {
 	 * Track with a knob; click and Space flip it, the knob sits left when off and right when on.
 	 */
 	class Toggle :
-		public Stack {
+		public InheritMeta<Toggle, Stack> {
 	private:
 		friend SharedPtr<Toggle> makeToggle(bool);
 

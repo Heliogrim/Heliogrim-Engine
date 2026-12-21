@@ -8,7 +8,7 @@ import Engine.Reflow;
 
 namespace hg::engine::reflow::uikit {
 	class HorizontalLayout :
-		public Widget,
+		public InheritMeta<HorizontalLayout, Widget>,
 		public Atom<void, CompositeLayoutAttributes<BoxLayoutAttributes, FlexLayoutAttributes>, void> {
 	public:
 		using this_type = HorizontalLayout;

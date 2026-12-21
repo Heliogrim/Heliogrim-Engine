@@ -9,6 +9,7 @@
 
 import Engine.Common;
 import Engine.Input;
+import Engine.Reflect;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import std;
@@ -125,8 +126,8 @@ namespace ReflowModule {
 
 	TEST_F(RouterFixture, GlyphFollowsState) {
 		const auto glyphOf = [](ref<const sptr<Checkbox>> box_) {
-			const auto host = std::dynamic_pointer_cast<uikit::Stack>((*box_->children())[0]);
-			return host != nullptr ? std::dynamic_pointer_cast<Surface>((*host->children())[1]) : nullptr;
+			const auto host = Cast<uikit::Stack>((*box_->children())[0]);
+			return host != nullptr ? Cast<Surface>((*host->children())[1]) : nullptr;
 		};
 
 		for (const auto style : { CheckboxStyle::eLamp, CheckboxStyle::eTick }) {

@@ -53,7 +53,7 @@ Paint::Paint() :
 	Paint(ReflowClassList { "[Paint]"sv }, nullptr) {}
 
 Paint::Paint(mref<ReflowClassList> classList_, mref<SharedPtr<Widget>> parent_) :
-	LeafWidget(::hg::move(classList_), ::hg::move(parent_)),
+	InheritMeta(::hg::move(classList_), ::hg::move(parent_)),
 	Atom(
 		{},
 		{

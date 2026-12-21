@@ -12,7 +12,7 @@ namespace hg::engine::reflow::uikit {
 	 * A paint which takes its style from a component style and its state layers, on top of an instance rule.
 	 */
 	class Surface :
-		public Paint {
+		public InheritMeta<Surface, Paint> {
 	public:
 		Surface();
 

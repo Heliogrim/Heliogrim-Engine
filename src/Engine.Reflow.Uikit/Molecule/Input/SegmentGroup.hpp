@@ -14,7 +14,7 @@ namespace hg::engine::reflow::uikit {
 	 * Row of mutually exclusive labelled items; the group is the one tab stop, Left and Right move the selection by one.
 	 */
 	class SegmentGroup :
-		public Stack {
+		public InheritMeta<SegmentGroup, Stack> {
 	public:
 		friend SharedPtr<SegmentGroup> makeSegmentGroup(Vector<String>, u32);
 

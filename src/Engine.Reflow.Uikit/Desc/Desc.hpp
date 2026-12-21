@@ -46,7 +46,7 @@ namespace hg::engine::reflow::uikit {
 		}
 
 		if (not name_.empty() && root_->getName() == name_) {
-			if (auto match = std::dynamic_pointer_cast<T_>(root_); match != nullptr) {
+			if (auto match = Cast<T_>(root_); match != nullptr) {
 				return match;
 			}
 		}

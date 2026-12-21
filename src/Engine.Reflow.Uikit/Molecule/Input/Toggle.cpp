@@ -12,7 +12,7 @@ using namespace hg::engine::reflow;
 using namespace hg;
 
 uikit::Toggle::Toggle(const bool on_) :
-	Stack(ReflowClassList { UikitComponentNames::toggleHost }),
+	InheritMeta(ReflowClassList { UikitComponentNames::toggleHost }),
 	_on(on_),
 	_track(),
 	_knob(),

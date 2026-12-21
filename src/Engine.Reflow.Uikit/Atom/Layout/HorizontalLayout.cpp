@@ -11,7 +11,7 @@ HorizontalLayout::HorizontalLayout() :
 	HorizontalLayout(ReflowClassList { "[HorizontalLayout]"sv }, nullptr) {}
 
 HorizontalLayout::HorizontalLayout(mref<ReflowClassList> classList_, mref<SharedPtr<Widget>> parent_) :
-	Widget(::hg::move(classList_), ::hg::move(parent_)),
+	InheritMeta(::hg::move(classList_), ::hg::move(parent_)),
 	Atom(
 		{},
 		{

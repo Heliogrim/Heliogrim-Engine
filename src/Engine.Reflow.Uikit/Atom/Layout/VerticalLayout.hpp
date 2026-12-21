@@ -8,7 +8,7 @@ import Engine.Reflow;
 
 namespace hg::engine::reflow::uikit {
 	class VerticalLayout :
-		public Widget,
+		public InheritMeta<VerticalLayout, Widget>,
 		public Atom<void, CompositeLayoutAttributes<BoxLayoutAttributes, FlexLayoutAttributes>, void> {
 	public:
 		using this_type = VerticalLayout;
