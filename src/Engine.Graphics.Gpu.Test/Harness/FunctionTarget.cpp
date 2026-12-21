@@ -44,6 +44,8 @@ namespace {
 		const vk::PipelineStageFlags dstStage_
 	);
 
+	[[nodiscard]] bool submitAndWait(ref<const sptr<Device>> device_, const vk::CommandBuffer cmd_);
+
 	template <typename Record_>
 	void submit(ref<const sptr<Device>> device_, Record_&& record_);
 
@@ -247,6 +249,31 @@ namespace {
 		texture_.buffer()._vkLayout = to_;
 	}
 
+	/** Submits under the queue's lock so timeline values reach it in order, then waits for that value (no waitIdle, no fence). */
+	[[nodiscard]] bool submitAndWait(ref<const sptr<Device>> device_, const vk::CommandBuffer cmd_) {
+		const auto queue = device_->graphicsQueue();
+		auto& timeline = queue->timeline();
+		const auto infos = std::array { vk::CommandBufferSubmitInfo { cmd_ } };
+
+		const auto value = withLock(
+			queue->submitMutex(),
+			[&] {
+				const auto next = timeline.signal();
+				const auto signals = std::array {
+					vk::SemaphoreSubmitInfo { timeline.semaphore(), next, vk::PipelineStageFlagBits2::eAllCommands }
+				};
+				driver::vk::submit2(queue->vkQueue(), infos, {}, signals);
+				return next;
+			}
+		);
+
+		// vulkan-hpp's waitSemaphores throws vk::SystemError on failure; the raw call reports the result instead.
+		const auto semaphore = vk::Semaphore { timeline.semaphore() };
+		const auto waitInfo = vk::SemaphoreWaitInfo { {}, 1uL, &semaphore, &value };
+		const auto device = device_->vkDevice();
+		return ::vkWaitSemaphores(static_cast<VkDevice>(device), reinterpret_cast<const VkSemaphoreWaitInfo*>(&waitInfo), ~0uLL) == VkResult::VK_SUCCESS;
+	}
+
 	template <typename Record_>
 	void submit(ref<const sptr<Device>> device_, Record_&& record_) {
 		const auto queue = device_->graphicsQueue();
@@ -262,12 +289,15 @@ namespace {
 		recording.cmd.begin();
 		std::forward<Record_>(record_)(recording.cmd);
 		recording.cmd.end();
-		queue->submitWait(recording.cmd);
+		if (not submitAndWait(device_, recording.cmd.vkCommandBuffer())) {
+			// unwinding would free a command buffer the GPU may still use
+			::hg::panic("timeline wait failed");
+		}
 	}
 }
 
 namespace hg::test::gpu {
-	/** Records via the v2 path with `view_` as the only resolvable view, submits and waits idle. */
+	/** Records via the v2 path with `view_` as the only resolvable view, submits and waits on a timeline value. */
 	void recordWithView(ref<const sptr<engine::graphics::Device>> device_, ref<engine::render::cmd::RenderCommandBuffer> cmd_, const VkImageView view_) {
 		using namespace engine::render::graph;
 		CommandPools pools { device_ };
@@ -281,10 +311,9 @@ namespace hg::test::gpu {
 		auto target = driver::vk::VkTarget { cmd, resolver, descriptors, uploads, *device_ };
 		translator->record(&cmd_, target);
 
-		const auto queue = device_->graphicsQueue();
-		const auto infos = std::array { vk::CommandBufferSubmitInfo { cmd.vkCommandBuffer() } };
-		driver::vk::submit2(queue->vkQueue(), infos, {}, {});
-		// Non-throwing: a lost device must not destroy the arenas while work is pending.
-		static_cast<void>(vkQueueWaitIdle(queue->vkQueue()));
+		// A throw would unwind the arenas and pools while the GPU may still use them.
+		if (not submitAndWait(device_, cmd.vkCommandBuffer())) {
+			::hg::panic("timeline wait failed");
+		}
 	}
 }
