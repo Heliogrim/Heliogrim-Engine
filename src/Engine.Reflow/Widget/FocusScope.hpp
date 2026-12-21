@@ -29,7 +29,7 @@ namespace hg::engine::reflow {
 	 * Single child boundary for tab order and click focus fallback, transparent to layout.
 	 */
 	class FocusScope final :
-		public CompoundWidget {
+		public InheritMeta<FocusScope, CompoundWidget> {
 	private:
 		friend class EventRouter;
 

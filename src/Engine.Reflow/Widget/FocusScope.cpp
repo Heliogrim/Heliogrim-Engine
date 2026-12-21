@@ -8,7 +8,7 @@ using namespace hg::engine::reflow;
 using namespace hg;
 
 FocusScope::FocusScope(const FocusScopeKind kind_) :
-	CompoundWidget(ReflowClassList {}, nullptr),
+	InheritMeta(ReflowClassList {}, nullptr),
 	_kind(kind_),
 	_remembered(),
 	_context { .scope = this } {}

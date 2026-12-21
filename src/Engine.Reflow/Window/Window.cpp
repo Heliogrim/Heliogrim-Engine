@@ -17,7 +17,7 @@ static void invalidateHostArea(ref<Window> window_, ref<const Host> host_);
 /**/
 
 Window::Window() :
-	Widget(),
+	InheritMeta(),
 	_nativeWindow(nullptr),
 	_type(WindowType::eNormal),
 	_resizable(true),

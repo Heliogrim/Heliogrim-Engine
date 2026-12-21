@@ -19,7 +19,7 @@ sptr<FocusScope> hg::engine::reflow::nearestScope(ref<const sptr<Widget>> widget
 	if (widget_ == nullptr) {
 		return nullptr;
 	}
-	if (auto self = std::dynamic_pointer_cast<FocusScope>(widget_)) {
+	if (auto self = Cast<FocusScope>(widget_)) {
 		return self;
 	}
 

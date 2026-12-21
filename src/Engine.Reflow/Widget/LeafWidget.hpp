@@ -5,7 +5,7 @@
 
 namespace hg::engine::reflow {
 	class LeafWidget :
-		public Widget {
+		public InheritMeta<LeafWidget, Widget> {
 	public:
 		using this_type = LeafWidget;
 
