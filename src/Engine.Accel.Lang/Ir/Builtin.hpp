@@ -79,7 +79,7 @@ namespace hg::engine::accel::lang::ir {
 			{ "frag_depth", TypeKind::eScalar, ScalarKind::eFloat, 1uL, stageFragment, true },
 			{ "frag_coord", TypeKind::eVector, ScalarKind::eFloat, 4uL, stageFragment },
 			{ "front_facing", TypeKind::eScalar, ScalarKind::eBool, 1uL, stageFragment },
-			{ "view_index", TypeKind::eScalar, ScalarKind::eInt, 1uL, stageGraphics, false, eRequireMultiview, true },
+			{ "view_index", TypeKind::eScalar, ScalarKind::eInt, 1uL, stageGraphics, false, eRequireMultiview, false },
 			{ "input_position", TypeKind::eVector, ScalarKind::eFloat, 4uL, stageGeometry | stageTessCtrl | stageTessEval, false, eNoRequirement, false, true },
 			{ "output_position", TypeKind::eVector, ScalarKind::eFloat, 4uL, stageTessCtrl, true, eNoRequirement, false, true },
 			{ "tess_level_outer", TypeKind::eScalar, ScalarKind::eFloat, 1uL, stageTessCtrl | stageTessEval, true, eNoRequirement, false, false, 4uL, stageTessCtrl },
