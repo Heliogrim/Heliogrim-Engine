@@ -6,8 +6,8 @@
 
 #include "../Harness/ExecutorGpu.hpp"
 #include "../Harness/GpuTest.hpp"
-#include "../Harness/HostBuffer.hpp"
 #include "../Harness/IblHelpers.hpp"
+#include "../Harness/ReadbackProbe.hpp"
 
 import Engine.Accel.Command;
 import Engine.Accel.Compile;
@@ -16,14 +16,14 @@ import Engine.Accel.Pipeline;
 import Engine.Accel.Storage;
 import Engine.Common;
 import Engine.Core;
-import Engine.Driver.Vulkan;
 import Engine.Diagnostics;
+import Engine.Driver.Vulkan;
 import Engine.Graphics;
-import Engine.Graphics.Render.Passes;
-import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Graphics.Render;
+import Engine.Graphics.Render.Passes;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
+import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Scheduler;
 import std;
 
@@ -84,7 +84,6 @@ namespace hg::test::gpu {
 			}
 
 			{
-				HostBuffer readback { device(), static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
 				const ShaderReader reader { readShader };
 				const auto effect = makeBrdfLutEffect(reader);
 				if (effect == nullptr) {
@@ -100,44 +99,21 @@ namespace hg::test::gpu {
 				CachedPipelineSource source { cache };
 				{
 					GraphRenderer renderer { makeSceneShape(), registry, GraphPolicy {}, device(), *_scheduler, source, &source };
-					ImportMap imports {};
-					imports.emplace(
-						"lutReadback",
-						ImportedResource {
-							DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { readback.buffer.buffer }, .size = static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL }, 1uLL
+					auto stop = ProbeStop::eNoProgress;
+					awaitOnFiber(
+						[&] {
+							auto probe = ReadbackProbe { renderer, &cache, "brdfLut" };
+							stop = probe.run(1uL, FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, ImportMap {});
+							if (stop == ProbeStop::eDelivered) {
+								const auto words = probe.latest()->words();
+								run.lut.assign(words.begin(), words.end());
+							}
 						}
 					);
-
-					const auto deadline = std::chrono::steady_clock::now() + testDeadline;
-					u64 frame = 0uLL;
-					while (not run.rendered && std::chrono::steady_clock::now() < deadline && cache.counters().failures == 0uLL) {
-						std::atomic<u32> done { 0uL };
-						FrameResult result {};
-						onFiber(
-							[&] {
-								result = renderer.frame(
-									FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, frame, SwitchState {}, imports
-								);
-								++done;
-							}
-						);
-						if (not eventually(done, 1uL)) {
-							break;
-						}
-
-						++frame;
-						run.rendered = result.rendered && result.skipped == 0uL;
-						if (not run.rendered) {
-							std::this_thread::yield();
-						}
-					}
-
-					device()->vkDevice().waitIdle();
+					run.rendered = stop == ProbeStop::eDelivered;
 					run.graph = renderer.counters();
 				}
 
-				const auto words = readback.words();
-				run.lut.assign(words.begin(), words.end());
 				run.cache = cache.counters();
 				const auto blob = backend.driverBlob();
 				run.savedBlobBytes = blob.size();
