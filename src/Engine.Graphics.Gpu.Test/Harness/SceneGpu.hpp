@@ -7,6 +7,7 @@
 #include "GpuTest.hpp"
 #include "HostBuffer.hpp"
 #include "IblHelpers.hpp"
+#include "ReadbackProbe.hpp"
 #include "SkyCube.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -155,6 +156,28 @@ namespace hg::test::gpu {
 				        .reads(image, Access::eTransferSrc)
 				        .writes(out, Access::eTransferDst);
 				builder_.slot(slot("present")).contributes(out);
+			}
+		};
+
+		/** Declares the scene targets like every scene block and reads `sceneColor` or `sceneDepth` back through the readback ring. */
+		class SceneHostReadBlock final :
+			public EffectBlock {
+		public:
+			explicit SceneHostReadBlock(const bool depth_) :
+				depth(depth_) {}
+
+		public:
+			bool depth;
+
+		public:
+			[[nodiscard]] StringView name() const noexcept override {
+				return "scene-host-read";
+			}
+
+			void declare(ref<BlockBuilder> builder_) const override {
+				builder_.provides(feature("sceneReadback"));
+				const auto targets = declareSceneTargets(builder_, sceneColorFormat);
+				static_cast<void>(builder_.readback(depth ? targets.depth : targets.color));
 			}
 		};
 
@@ -352,21 +375,35 @@ namespace hg::test::gpu {
 			}
 
 			/**
-			 * Adds `SceneReadbackBlock` to the caller's registry and imports, renders `frames_` frames in one renderer and returns
-			 * the host buffer holding `sceneColor` or `sceneDepth` (`name_`); null when a frame failed.
+			 * Adds `SceneHostReadBlock` to the caller's registry, renders frames in one renderer until `frames_` of them delivered and
+			 * returns the bytes of `sceneColor` or `sceneDepth` (`name_`); null when the probe stopped early.
 			 */
-			uptr<HostBuffer> readImage(ref<BlockRegistry> registry_, ImportMap imports_, const StringView name_, const u64 bytes_, const u32 frames_) {
-				if (not registry_.add(make_uptr<SceneReadbackBlock>(name_ == "sceneDepth", sceneSide, sceneSide, bytes_)).has_value()) {
+			uptr<ReadbackData> readImage(ref<BlockRegistry> registry_, ImportMap imports_, const StringView name_, const u64 bytes_, const u32 frames_) {
+				if (not registry_.add(make_uptr<SceneHostReadBlock>(name_ == "sceneDepth")).has_value()) {
 					return {};
 				}
 
 				features.push_back(feature("sceneReadback"));
-				auto out = make_uptr<HostBuffer>(device(), bytes_, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
-				imports_.emplace("sceneReadback", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { out->buffer.buffer }, .size = bytes_ }, contentSerial() });
-				if (not render(registry_, imports_, frames_)) {
-					return {};
-				}
+				auto out = uptr<ReadbackData> {};
+				GraphRenderer renderer { makeSceneShape(), registry_, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+				awaitOnFiber(
+					[&] {
+						auto probe = ReadbackProbe { renderer, cache.get(), name_ };
+						const auto target = FrameTarget { .key = targetKey, .extent = extentOf(sceneSide), .slot = 0uL };
+						const auto stop = probe.run(frames_, target, features, imports_);
+						if (stop != ProbeStop::eDelivered) {
+							ADD_FAILURE() << "readback probe stopped without data: " << static_cast<u32>(stop);
+							return;
+						}
 
+						if (probe.latest()->data.size() * sizeof(u32) != bytes_) {
+							ADD_FAILURE() << "readback size " << probe.latest()->data.size() * sizeof(u32) << " != " << bytes_;
+							return;
+						}
+
+						out = make_uptr<ReadbackData>(*probe.latest());
+					}
+				);
 				return out;
 			}
 

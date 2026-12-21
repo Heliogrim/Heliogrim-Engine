@@ -6,6 +6,8 @@
 
 #include "../Harness/ExecutorGpu.hpp"
 #include "../Harness/GpuTest.hpp"
+#include "../Harness/IblHelpers.hpp"
+#include "../Harness/ReadbackProbe.hpp"
 
 import Engine.Accel.Lang;
 import Engine.Common;
@@ -64,10 +66,10 @@ namespace hg::test::gpu {
 		class UploadBody final :
 			public PassBody {
 		public:
-			ResourceHandle dst;
-
 			explicit UploadBody(const ResourceHandle dst_) :
 				dst(dst_) {}
+
+			ResourceHandle dst;
 
 			void record(ref<PassContext> ctx_) override {
 				if (armThrow.exchange(false)) {
@@ -88,10 +90,10 @@ namespace hg::test::gpu {
 		class ClearBody final :
 			public PassBody {
 		public:
-			ResourceHandle dst;
-
 			explicit ClearBody(const ResourceHandle dst_) :
 				dst(dst_) {}
+
+			ResourceHandle dst;
 
 			void record(ref<PassContext> ctx_) override {
 				const auto colors = std::array {
@@ -253,17 +255,15 @@ namespace hg::test::gpu {
 				ExecutorGpu::TearDown();
 			}
 
-			[[nodiscard]] static TargetExtent extentOf(const u32 size_) {
-				return TargetExtent { .extent = math::uivec3 { size_, size_, 1 } };
-			}
-
-			/** Repeats one frame until the async compile finished; a not-yet-rendered frame claims nothing. */
+			/** Repeats one frame until no compile is outstanding (ReadbackProbe's idle check; no pipeline cache here) or the frame cap; frames before the last release their entries. */
 			[[nodiscard]] FrameResult drive(ref<GraphRenderer> renderer_, const u32 slot_, const u64 frame_, const u32 branch_ = 0uL, const u32 size_ = 64uL, const u64 hash_ = 0uLL) {
 				FrameResult result {};
 				SwitchState switches {};
 				switches.select("probe", branch_);
-				for (auto attempt = 0uz; attempt < 100'000uz && not result.rendered; ++attempt) {
+				for (auto attempt = 0uz; attempt < ReadbackProbe::maxFrames; ++attempt) {
 					device()->graphicsQueue()->extract();
+					const auto idleBefore = renderer_.inflightCompiles() == 0uL;
+					const auto compilesBefore = renderer_.counters().compiles;
 					awaitOnFiber(
 						[&] {
 							result = renderer_.frame(
@@ -277,9 +277,19 @@ namespace hg::test::gpu {
 							);
 						}
 					);
+					if (idleBefore && renderer_.inflightCompiles() == 0uL && compilesBefore == renderer_.counters().compiles) {
+						break;
+					}
+
+					for (const auto& entry : result.readbacks) {
+						wait(renderer_, entry.value);
+						entry.ring->release(entry.slot);
+					}
+
 					std::this_thread::yield();
 				}
 
+				EXPECT_TRUE(result.rendered);
 				return result;
 			}
 
@@ -310,12 +320,6 @@ namespace hg::test::gpu {
 				awaitOnFiber([&] { renderer_.vkTimeline().waitable(value_)->wait(); });
 			}
 		};
-
-		[[nodiscard]] std::vector<u32> wordsOf(const std::span<const std::byte> bytes_) {
-			std::vector<u32> out(bytes_.size() / 4uz);
-			std::memcpy(out.data(), bytes_.data(), out.size() * 4uz);
-			return out;
-		}
 	}
 
 	TEST_F(HostReadGpu, BufferReadbackMatchesWhatAPassWrote) {

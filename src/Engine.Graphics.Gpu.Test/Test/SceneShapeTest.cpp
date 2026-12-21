@@ -297,6 +297,12 @@ namespace hg::test::gpu {
 			return { halfToFloat(texels[at]), halfToFloat(texels[at + 1uz]), halfToFloat(texels[at + 2uz]) };
 		}
 
+		[[nodiscard]] std::array<float, 3> centreOf(ref<const ReadbackData> out_) {
+			const auto texels = reinterpret_cast<const u16*>(out_.words().data());
+			const auto at = (static_cast<size_t>(sceneSide / 2uL) * sceneSide + sceneSide / 2uL) * 4uz;
+			return { halfToFloat(texels[at]), halfToFloat(texels[at + 1uz]), halfToFloat(texels[at + 2uz]) };
+		}
+
 		/** CPU mirror of `sky.fs.asl`: tonemapAces, then gamma 1/2.2. */
 		[[nodiscard]] float skyOf(const float src_) {
 			const auto aces = std::clamp((src_ * (2.51F * src_ + 0.03F)) / (src_ * (2.43F * src_ + 0.59F) + 0.14F), 0.F, 1.F);
