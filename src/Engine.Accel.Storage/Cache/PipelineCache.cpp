@@ -344,6 +344,11 @@ u32 PipelineCache::inflight() const noexcept {
 	return _creating.load();
 }
 
+u32 PipelineCache::outstanding() const {
+	auto guard = concurrent::SpinLock { _lock };
+	return _running + static_cast<u32>(_pendingVisible.size() + _pendingPrewarm.size());
+}
+
 void PipelineCache::awaitLoaded() {
 	if (not _loadAttached.load(std::memory_order::acquire) || _loaded.isSet()) {
 		return;

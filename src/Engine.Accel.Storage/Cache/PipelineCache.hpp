@@ -139,6 +139,9 @@ namespace hg::engine::accel {
 		/** Driver creates running now. */
 		[[nodiscard]] u32 inflight() const noexcept;
 
+		/** Entries queued (visible or prewarm; a prewarm entry is keyed once it is taken) plus driver creates running now. */
+		[[nodiscard]] u32 outstanding() const;
+
 	private:
 		/** Parks the calling compile task until the attached load finished; an atomic check afterwards. */
 		void awaitLoaded();
