@@ -36,7 +36,11 @@ namespace hg::test::gpu {
 			ePersistentBuffer,
 			eImage,
 			eNone,
-			eSwitch
+			eSwitch,
+			eImageRelative,
+			eBufferPerPixel,
+			eBufferSceneCount,
+			eBufferZero
 		};
 
 		std::atomic<Mode> mode { Mode::eBuffer };
@@ -99,9 +103,10 @@ namespace hg::test::gpu {
 						vk::ClearValue { vk::ClearColorValue { std::array { 1.F, 0.F, 0.F, 1.F } } }
 					}
 				};
+				const auto extent = ctx_.extent(dst);
 				ctx_.beginRendering(engine::render::cmd::RenderingInfo {
 					.colors = colors,
-					.area = vk::Rect2D { { 0L, 0L }, { side, side } }
+					.area = vk::Rect2D { { 0L, 0L }, { extent.x, extent.y } }
 				});
 				ctx_.commands().endRendering();
 			}
@@ -129,12 +134,49 @@ namespace hg::test::gpu {
 					return;
 				}
 
-				if (selected == Mode::eImage) {
+				if (selected == Mode::eBufferZero) {
+					// a zero stride resolves to zero bytes: nothing to copy
+					const auto empty = builder_.resource(
+						"empty",
+						BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eSceneCount, .stride = 0uLL, .countName = "n", .capacity = 16uLL, .growth = 2.F } },
+						Lifetime::eTransient,
+						Unwritten::eClear
+					);
+					builder_.pass<NoBody>("fill").kind(PassKind::eTransfer).writes(empty, Access::eTransferDst);
+					static_cast<void>(builder_.readback(empty));
+					return;
+				}
+
+				if (selected == Mode::eBufferPerPixel || selected == Mode::eBufferSceneCount) {
+					const auto counted = selected == Mode::eBufferSceneCount;
+					const auto pixels = builder_.resource(
+						"counters",
+						BufferDesc {
+							.size = counted ?
+							SizeRule { .mode = SizeRule::Mode::eSceneCount, .stride = 4uLL, .countName = "n", .capacity = 16uLL, .growth = 2.F } :
+							SizeRule { .mode = SizeRule::Mode::ePerTargetPixel, .stride = 4uLL }
+						},
+						Lifetime::eTransient,
+						Unwritten::eClear
+					);
+					builder_.pass("upload", BodyFactory { [pixels] { return makeBody<UploadBody>(pixels); } })
+						.kind(PassKind::eTransfer)
+						.writes(pixels, Access::eTransferDst);
+					static_cast<void>(builder_.readback(pixels));
+					return;
+				}
+
+				if (selected == Mode::eImage || selected == Mode::eImageRelative) {
+					const auto relative = selected == Mode::eImageRelative;
 					const auto image = builder_.resource(
 						"counters",
 						ImageDesc {
 							.format = vk::Format::eR8G8B8A8Unorm,
-							.extent = ExtentRule { .mode = ExtentRule::Mode::eFixed, .fixed = math::uivec3 { side, side, 1 }, .scale = 1.F },
+							.extent = ExtentRule {
+								.mode = relative ? ExtentRule::Mode::eTargetRelative : ExtentRule::Mode::eFixed,
+								.fixed = math::uivec3 { side, side, 1 },
+								.scale = 1.F
+							},
 							.layers = 1,
 							.mips = 1,
 							.samples = vk::SampleCountFlagBits::e1,
@@ -216,7 +258,7 @@ namespace hg::test::gpu {
 			}
 
 			/** Repeats one frame until the async compile finished; a not-yet-rendered frame claims nothing. */
-			[[nodiscard]] FrameResult drive(ref<GraphRenderer> renderer_, const u32 slot_, const u64 frame_, const u32 branch_ = 0uL) {
+			[[nodiscard]] FrameResult drive(ref<GraphRenderer> renderer_, const u32 slot_, const u64 frame_, const u32 branch_ = 0uL, const u32 size_ = 64uL, const u64 hash_ = 0uLL) {
 				FrameResult result {};
 				SwitchState switches {};
 				switches.select("probe", branch_);
@@ -225,9 +267,9 @@ namespace hg::test::gpu {
 					awaitOnFiber(
 						[&] {
 							result = renderer_.frame(
-								FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = slot_ },
+								FrameTarget { .key = targetKey, .extent = extentOf(size_), .slot = slot_ },
 								features,
-								Settings {},
+								Settings { .hash = hash_ },
 								frame_,
 								switches,
 								ImportMap {},
@@ -441,5 +483,228 @@ namespace hg::test::gpu {
 		}
 
 		EXPECT_EQ(renderer.counters().ringAllocations, 0uLL);
+	}
+
+	TEST_F(HostReadGpu, ZeroByteBufferReadbackSkipsTheCopyWithoutAClaim) {
+		mode = Mode::eBufferZero;
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+
+		for (auto frame = 0uLL; frame < 4uLL; ++frame) {
+			const auto result = drive(renderer, 0uL, frame);
+			ASSERT_TRUE(result.rendered);
+			EXPECT_TRUE(result.readbacks.empty()) << "frame " << frame;
+			wait(renderer, result.value);
+		}
+	}
+
+	TEST_F(HostReadGpu, EntryOutlivesARemap) {
+		mode = Mode::eImageRelative;
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+
+		const auto first = drive(renderer, 0uL, 0uLL, 0uL, 16uL);
+		ASSERT_EQ(first.readbacks.size(), 1uz);
+		const auto held = first.readbacks[0];
+		wait(renderer, held.value);
+
+		const auto second = drive(renderer, 0uL, 1uLL, 0uL, 8uL);
+		ASSERT_EQ(second.readbacks.size(), 1uz);
+		wait(renderer, second.value);
+		EXPECT_EQ(second.readbacks[0].ring->bytes(), 8uLL * 8uLL * 4uLL);
+
+		EXPECT_EQ(held.name, "counters");
+		const auto got = wordsOf(held.ring->read(held.slot));
+		ASSERT_EQ(got.size(), 16uz * 16uz);
+		for (const auto word : got) {
+			EXPECT_EQ(word, 0xFF0000FFuL);
+		}
+
+		held.ring->release(held.slot);
+		second.readbacks[0].ring->release(second.readbacks[0].slot);
+
+		// a held entry also survives the adoption of a new graph
+		const auto third = drive(renderer, 0uL, 2uLL, 0uL, 8uL);
+		ASSERT_EQ(third.readbacks.size(), 1uz);
+		const auto kept = third.readbacks[0];
+		wait(renderer, kept.value);
+
+		const auto swapped = keyOf(Shape { "forward", { slot("lighting") } }, features, Settings { .hash = 1uLL });
+		const auto result = drive(renderer, 0uL, 3uLL, 0uL, 8uL, 1uLL);
+		wait(renderer, result.value);
+		for (const auto& entry : result.readbacks) {
+			entry.ring->release(entry.slot);
+		}
+
+		EXPECT_EQ(result.key, swapped);
+
+		EXPECT_EQ(kept.name, "counters");
+		const auto words8 = wordsOf(kept.ring->read(kept.slot));
+		ASSERT_EQ(words8.size(), 8uz * 8uz);
+		EXPECT_EQ(words8[0], 0xFF0000FFuL);
+		kept.ring->release(kept.slot);
+		EXPECT_EQ(renderer.counters().ringAllocations, 3uLL);
+	}
+
+	TEST_F(HostReadGpu, ShrinkingBufferRemapCopiesTheNewSize) {
+		mode = Mode::eBufferPerPixel;
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+
+		for (const auto [frame, size, bytes] : { std::tuple { 0uLL, 16uL, 1024uz }, std::tuple { 1uLL, 8uL, 256uz } }) {
+			const auto result = drive(renderer, 0uL, frame, 0uL, size);
+			ASSERT_EQ(result.readbacks.size(), 1uz);
+			wait(renderer, result.value);
+
+			const auto got = wordsOf(result.readbacks[0].ring->read(result.readbacks[0].slot));
+			ASSERT_EQ(got.size() * 4uz, bytes);
+			for (auto i = 0uz; i < words; ++i) {
+				EXPECT_EQ(got[i], i);
+			}
+
+			result.readbacks[0].ring->release(result.readbacks[0].slot);
+		}
+
+		EXPECT_EQ(renderer.counters().ringAllocations, 2uLL);
+	}
+
+	TEST_F(HostReadGpu, SceneCountShrinkRebuildsTheRing) {
+		mode = Mode::eBufferSceneCount;
+		auto count = std::atomic<u64> { 32uLL };
+		GraphRenderer renderer {
+			Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source, nullptr,
+			[&count](const StringView) { return count.load(); }
+		};
+
+		for (const auto [frame, scene, bytes] : { std::tuple { 0uLL, 32uLL, 128uLL }, std::tuple { 1uLL, 16uLL, 64uLL } }) {
+			count = scene;
+			const auto result = drive(renderer, 0uL, frame, 0uL, 16uL);
+			ASSERT_EQ(result.readbacks.size(), 1uz);
+			wait(renderer, result.value);
+			EXPECT_EQ(result.readbacks[0].ring->bytes(), bytes);
+			result.readbacks[0].ring->release(result.readbacks[0].slot);
+		}
+
+		EXPECT_EQ(renderer.counters().ringAllocations, 2uLL);
+	}
+
+	TEST_F(HostReadGpu, SceneCountGrowthRebuildsTheRingWithinTheBuffer) {
+		mode = Mode::eBufferSceneCount;
+		auto count = std::atomic<u64> { 16uLL };
+		GraphRenderer renderer {
+			Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source, nullptr,
+			[&count](const StringView) { return count.load(); }
+		};
+
+		// growth re-plans the buffer through outgrown(snapshot) and sizes the ring from the same snapshot, so the ring never exceeds the buffer (assertrt)
+		for (const auto [frame, scene, bytes] : { std::tuple { 0uLL, 16uLL, 64uLL }, std::tuple { 1uLL, 64uLL, 256uLL } }) {
+			count = scene;
+			const auto result = drive(renderer, 0uL, frame, 0uL, 16uL);
+			ASSERT_EQ(result.readbacks.size(), 1uz);
+			wait(renderer, result.value);
+			EXPECT_EQ(result.readbacks[0].ring->bytes(), bytes);
+			result.readbacks[0].ring->release(result.readbacks[0].slot);
+		}
+
+		EXPECT_EQ(renderer.counters().ringAllocations, 2uLL);
+	}
+
+	TEST_F(HostReadGpu, SharedRingSurvivesOneSlotRemapping) {
+		mode = Mode::eImageRelative;
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+
+		const auto zero = drive(renderer, 0uL, 0uLL, 0uL, 16uL);
+		const auto one = drive(renderer, 1uL, 1uLL, 0uL, 16uL);
+		ASSERT_EQ(zero.readbacks.size(), 1uz);
+		ASSERT_EQ(one.readbacks.size(), 1uz);
+		EXPECT_EQ(renderer.counters().ringAllocations, 1uLL);
+		wait(renderer, zero.value);
+		wait(renderer, one.value);
+		zero.readbacks[0].ring->release(zero.readbacks[0].slot);
+
+		// slot 0 remaps while slot 1's entry is still held
+		const auto two = drive(renderer, 0uL, 2uLL, 0uL, 8uL);
+		ASSERT_EQ(two.readbacks.size(), 1uz);
+		wait(renderer, two.value);
+		EXPECT_EQ(renderer.counters().ringAllocations, 2uLL);
+
+		const auto held = wordsOf(one.readbacks[0].ring->read(one.readbacks[0].slot));
+		ASSERT_EQ(held.size(), 16uz * 16uz);
+		EXPECT_EQ(held[0], 0xFF0000FFuL);
+		one.readbacks[0].ring->release(one.readbacks[0].slot);
+
+		// slot 1 follows to the same extent: the ring is reused
+		const auto three = drive(renderer, 1uL, 3uLL, 0uL, 8uL);
+		ASSERT_EQ(three.readbacks.size(), 1uz);
+		wait(renderer, three.value);
+		EXPECT_EQ(renderer.counters().ringAllocations, 2uLL);
+		EXPECT_EQ(three.readbacks[0].ring.get(), two.readbacks[0].ring.get());
+
+		two.readbacks[0].ring->release(two.readbacks[0].slot);
+		three.readbacks[0].ring->release(three.readbacks[0].slot);
+	}
+
+	TEST_F(HostReadGpu, SlotsAtDifferentExtentsDoNotChurnTheRing) {
+		mode = Mode::eImageRelative;
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+
+		// slot 0 stays at 16, slot 1 at 8: the later remap owns the ring, the other slot's copy is skipped
+		auto delivered = std::array<u32, 2uz> {};
+		for (auto frame = 0uLL; frame < 8uLL; ++frame) {
+			const auto slot = static_cast<u32>(frame % 2uLL);
+			const auto result = drive(renderer, slot, frame, 0uL, slot == 0uL ? 16uL : 8uL);
+			ASSERT_TRUE(result.rendered);
+			wait(renderer, result.value);
+			delivered[slot] += static_cast<u32>(result.readbacks.size());
+			for (const auto& entry : result.readbacks) {
+				entry.ring->release(entry.slot);
+			}
+
+			if (frame >= 1uLL) {
+				EXPECT_EQ(renderer.counters().ringAllocations, 2uLL) << "frame " << frame;
+			}
+		}
+
+		EXPECT_EQ(delivered[0], 1uL);
+		EXPECT_EQ(delivered[1], 4uL);
+	}
+
+	TEST_F(HostReadGpu, BothSlotsChangingSizeRebuildOncePerSlotAndKeepOneRing) {
+		mode = Mode::eImageRelative;
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+
+		const auto settle = [&](const u32 slot_, const u64 frame_, const u32 size_) {
+			const auto result = drive(renderer, slot_, frame_, 0uL, size_);
+			wait(renderer, result.value);
+			for (const auto& entry : result.readbacks) {
+				entry.ring->release(entry.slot);
+			}
+			return result;
+		};
+
+		settle(0uL, 0uLL, 16uL);
+		settle(1uL, 1uLL, 16uL);
+		EXPECT_EQ(renderer.counters().ringAllocations, 1uLL);
+
+		// both slots move to a different size in the same round: each rebuilds over the other's record
+		settle(0uL, 2uLL, 8uL);
+		EXPECT_EQ(renderer.counters().ringAllocations, 2uLL);
+		settle(1uL, 3uLL, 32uL);
+		EXPECT_EQ(renderer.counters().ringAllocations, 3uLL);
+
+		// slot 0's size did not change, so it does not rebuild again even though the shared ring follows slot 1
+		settle(0uL, 4uLL, 8uL);
+		EXPECT_EQ(renderer.counters().ringAllocations, 3uLL);
+	}
+
+	TEST_F(HostReadGpu, ResizeKeepsAFixedSizeRing) {
+		mode = Mode::eBuffer;
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+
+		auto frame = 0uLL;
+		for (const auto size : { 16uL, 8uL, 32uL }) {
+			const auto result = drive(renderer, 0uL, frame++, 0uL, size);
+			ASSERT_EQ(result.readbacks.size(), 1uz);
+			wait(renderer, result.value);
+			result.readbacks[0].ring->release(result.readbacks[0].slot);
+			EXPECT_EQ(renderer.counters().ringAllocations, 1uLL);
+		}
 	}
 }

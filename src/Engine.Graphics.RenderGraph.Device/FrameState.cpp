@@ -112,32 +112,31 @@ bool FrameState::remap(const TargetExtent target_) {
 namespace {
 	bool outgrownAt(
 		ref<const CompiledGraph> compiled_,
-		ref<const DeviceSizeQuery> sizes_,
-		const TargetExtent target_,
+		const auto& countOf_,
 		const ResourceHandle handle_,
 		const u64 planned_
 	) {
 		const auto* buffer = std::get_if<BufferDesc>(&compiled_.graph().declaration.resources[handle_.index].desc);
-		return buffer != nullptr && buffer->size.mode == SizeRule::Mode::eSceneCount && planned_ < resolve(
-			buffer->size,
-			sizes_.countOf(buffer->size, target_)
-		);
+		return buffer != nullptr && buffer->size.mode == SizeRule::Mode::eSceneCount && planned_ < resolve(buffer->size, countOf_(buffer->size));
 	}
 }
 
 FrameState::Growth FrameState::grow(const ResourceHandle handle_) {
 	const auto placed = _plan.placement.find(handle_);
-	if (placed == _plan.placement.end() || not outgrownAt(*_compiled, _sizes, _target, handle_, placed->second.size)) {
+	const auto count = [&](ref<const SizeRule> rule_) { return _sizes.countOf(rule_, _target); };
+	if (placed == _plan.placement.end() || not outgrownAt(*_compiled, count, handle_, placed->second.size)) {
 		return Growth::eFits;
 	}
 
 	return remap(_target) ? Growth::eGrown : Growth::eFailed;
 }
 
-bool FrameState::outgrown() const {
+bool FrameState::outgrown(ref<const SceneCounts> counts_) const {
+	// the new target is not known here: outgrownAt only looks at scene-count buffers, which ignore it.
+	const auto count = [&](ref<const SizeRule> rule_) { return countOf(counts_, rule_, _target); };
 	return std::ranges::any_of(
 		_plan.placement,
-		[&](const auto& entry_) { return outgrownAt(*_compiled, _sizes, _target, entry_.first, entry_.second.size); }
+		[&](const auto& entry_) { return outgrownAt(*_compiled, count, entry_.first, entry_.second.size); }
 	);
 }
 

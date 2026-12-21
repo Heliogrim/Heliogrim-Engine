@@ -68,8 +68,8 @@ namespace hg::engine::render::graph {
 		/** The frame slot must be idle. Re-plans when the scene count outgrew the `eSceneCount` buffer. */
 		[[nodiscard]] Growth grow(const ResourceHandle handle_);
 
-		/** Whether any `eSceneCount` buffer no longer fits its planned block; the renderer then re-plans aside. */
-		[[nodiscard]] bool outgrown() const;
+		/** Whether any `eSceneCount` buffer no longer fits its planned block at `counts_`; the renderer then re-plans aside. */
+		[[nodiscard]] bool outgrown(ref<const SceneCounts> counts_) const;
 
 		[[nodiscard]] TargetExtent target() const noexcept;
 
