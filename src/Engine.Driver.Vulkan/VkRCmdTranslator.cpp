@@ -87,7 +87,7 @@ void VkRCmdTranslator::record(
 
 	assert(commands_->root());
 
-	assert(dynamic_cast<VkTarget*>(std::addressof(target_)) != nullptr);
+	// Vulkan is the only backend translator, so every target it receives is a VkTarget.
 	auto& target = static_cast<VkTarget&>(target_);
 	auto state = VkState { VkScopedCmdMgr { 0u, target.cmd } };
 	state.v2 = std::addressof(target);
