@@ -3,6 +3,8 @@
 #include <Engine.Graphics.Loader/Cache/GlobalCacheCtrl.hpp>
 #include <Engine.Graphics.Loader/Cache/GlobalResourceCache.hpp>
 
+import Engine.Reflect;
+
 using namespace hg::engine::graphics::loader;
 using namespace hg;
 
@@ -37,8 +39,8 @@ StaticGeometryCache::response_type::type StaticGeometryCache::operator()(
 			auto fresh = next_(::std::move(request_), ::std::move(options_));
 			auto cached = (smr<resource::ResourceBase> { query.value() }).into<StaticGeometryResource>();
 			using cow_type = resource::CopyOnWriteResource<StaticGeometryResource::value_type>;
-			const auto dst = dynamic_cast<ptr<cow_type>>(cached.get());
-			const auto src = dynamic_cast<ptr<cow_type>>(fresh.get());
+			const auto dst = ::hg::Cast<cow_type>(cached.get());
+			const auto src = ::hg::Cast<cow_type>(fresh.get());
 			if (fresh.empty()) {
 				return cached;
 			}

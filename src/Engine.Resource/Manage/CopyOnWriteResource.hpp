@@ -14,7 +14,7 @@ import std;
 namespace hg::engine::resource {
 	template <typename ManagedType_>
 	class CopyOnWriteResource :
-		public Resource<ManagedType_>,
+		public InheritMeta<CopyOnWriteResource<ManagedType_>, Resource<ManagedType_>>,
 		public CopyOnWriteBase {
 	public:
 		using this_type = CopyOnWriteResource<ManagedType_>;
@@ -28,7 +28,7 @@ namespace hg::engine::resource {
 
 	public:
 		CopyOnWriteResource(Arc<RetireSink> sink_, ptr<value_type> initial_, free_fn free_) :
-			underlying_type(initial_),
+			InheritMeta<CopyOnWriteResource<ManagedType_>, Resource<ManagedType_>>(initial_),
 			_sink(::std::move(sink_)),
 			_free(free_) {
 			::hg::assertd(_sink != nullptr);
