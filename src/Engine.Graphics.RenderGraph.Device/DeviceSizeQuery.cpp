@@ -74,10 +74,17 @@ namespace {
 			vk::SharingMode::eExclusive
 		};
 	}
+}
 
-	u64 alignUp(const u64 value_, const u64 align_) {
-		return (value_ + align_ - 1uLL) / align_ * align_;
+u64 hg::engine::render::graph::countOf(ref<const SceneCounts> counts_, ref<const SizeRule> rule_, ref<const TargetExtent> target_) {
+	if (rule_.mode == SizeRule::Mode::eSceneCount) {
+		return counts_ ? counts_(rule_.countName) : 0uLL;
 	}
+	return static_cast<u64>(target_.extent.x) * target_.extent.y;
+}
+
+u64 hg::engine::render::graph::alignUp(const u64 value_, const u64 align_) noexcept {
+	return (value_ + align_ - 1uLL) / align_ * align_;
 }
 
 ViewCache::ViewCache(sptr<graphics::Device> device_, const vk::Image image_, ref<const ImageDesc> desc_, ref<const TargetExtent> target_) :
@@ -164,10 +171,7 @@ DeviceSizeQuery::DeviceSizeQuery(sptr<graphics::Device> device_, SceneCounts cou
 	_counts(std::move(counts_)) {}
 
 u64 DeviceSizeQuery::countOf(ref<const SizeRule> rule_, ref<const TargetExtent> target_) const {
-	if (rule_.mode == SizeRule::Mode::eSceneCount) {
-		return _counts ? _counts(rule_.countName) : 0uLL;
-	}
-	return static_cast<u64>(target_.extent.x) * target_.extent.y;
+	return ::hg::engine::render::graph::countOf(_counts, rule_, target_);
 }
 
 MemoryRequirement DeviceSizeQuery::of(ref<const ResourceDesc> desc_, ref<const TargetExtent> target_) {
