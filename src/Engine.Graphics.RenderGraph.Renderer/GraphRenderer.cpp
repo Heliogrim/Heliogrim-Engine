@@ -217,6 +217,18 @@ FrameResult GraphRenderer::frameUntimed(
 	// hysteresis in renderer frames: blocks unused for `transientReleaseDelayFrames` frames go back to the device (design 9.2)
 	_pool.tick(id);
 
+	// one scene count per name for this whole frame: outgrown() and the readback sizes must agree, or a ring could exceed its buffer
+	const auto counts = SceneCounts { [live = _counts, seen = make_sptr<std::map<std::string, u64, std::less<>>>()](const StringView name_) -> u64 {
+		if (not live) {
+			return 0uLL;
+		}
+
+		const auto found = seen->find(name_);
+		return found != seen->end() ? found->second : seen->emplace(std::string { name_ }, live(name_)).first->second;
+	} };
+
+	// this frame replaced the slot's FrameState: the only frames allowed to rebuild a readback ring (M4)
+	auto remapped = false;
 	const auto ready = _cache.find(key);
 	if (ready.get() == nullptr) {
 		request(key, features_, settings_);
@@ -243,6 +255,7 @@ FrameResult GraphRenderer::frameUntimed(
 			target->state = std::move(next);
 			target->active = Arci<const CompiledGraph> { ready };
 			target->extent = target_.extent;
+			remapped = true;
 		}
 	}
 
@@ -251,12 +264,13 @@ FrameResult GraphRenderer::frameUntimed(
 	}
 
 	// a grown scene count re-plans like a resize, so a spawn grows its buffers without a recompile (design 3)
-	if (target->extent.extent != target_.extent.extent || target->state->outgrown()) {
+	if (target->extent.extent != target_.extent.extent || target->state->outgrown(counts)) {
 		// built aside as on activation: an in-place remap that fails releases the old backing first
 		auto next = make_uptr<FrameState>(_device, _pool, target->active, _counts, target_.extent);
 		if (next->activate()) {
 			target->state = std::move(next);
 			target->extent = target_.extent;
+			remapped = true;
 		} else {
 			IM_CORE_ERROR("Render graph remap failed; the frame is skipped.");
 			return FrameResult { .rendered = false, .key = GraphKey {}, .value = 0uLL, .extent = TargetExtent {} };
@@ -481,47 +495,98 @@ FrameResult GraphRenderer::frameUntimed(
 
 	const auto& readbacks = compiled.readbacks();
 	if (not readbacks.empty()) {
-		// bytes are re-derived from the current extent each frame: a resize rebuilds the rings (M4)
-		auto& wanted = target->readbackWanted;
+		// bytes are re-derived from the current extent each frame; a slot rebuilds only when its own wanted bytes changed (M4), so slots at different extents never churn
+		// committed to the target only after the rings are published: a throwing ring build then retries next frame
+		const auto previous = target->readbackWanted;
+		auto wanted = Vector<u64> {};
 		wanted.resize(readbacks.size());
-		auto fits = true;
 		for (auto at = 0uz; at < readbacks.size(); ++at) {
-			wanted[at] = readbackBytes(declaration.resources[readbacks[at].source.handle.index].desc, readbacks[at].source, target->extent, _counts);
-		} {
-			// one ring per readback, shared by the key's slots
-			auto guard = concurrent::SpinLock { _lock };
-			const auto found = _rings.find(target_.key);
-			fits = found != _rings.end() && found->second.graph == compiled.key() && found->second.rings.size() == readbacks.size();
-			for (auto at = 0uz; fits && at < readbacks.size(); ++at) {
-				fits = found->second.rings[at]->bytes() == wanted[at];
-			}
-
-			if (fits && not std::ranges::equal(target->rings, found->second.rings)) {
-				target->rings = found->second.rings;
-			}
+			wanted[at] = readbackBytes(declaration.resources[readbacks[at].source.handle.index].desc, readbacks[at].source, target->extent, counts);
 		}
 
-		if (not fits) {
+		const auto changed = remapped || not std::ranges::equal(previous, wanted);
+
+		// one ring per readback, shared by the key's slots; a slot on a graph other than the shared record's graph gets no readback until it remaps (sanctioned skip like M3: rebuilding would break M4 and ping-pong the shared rings)
+		auto same = false;
+		auto dropped = false;
+		auto missing = false;
+		auto base = Vector<sptr<ReadbackRing>> {};
+		auto baseGraph = GraphKey {};
+		withLock(
+			_lock,
+			[&] {
+				const auto found = _rings.find(target_.key);
+				missing = found == _rings.end();
+				same = not missing && found->second.graph == compiled.key() && found->second.rings.size() == readbacks.size();
+				if (not missing) {
+					base = found->second.rings;
+					baseGraph = found->second.graph;
+				}
+
+				if (not same) {
+					dropped = not target->rings.empty();
+					target->rings.clear();
+				} else if (not std::ranges::equal(target->rings, found->second.rings)) {
+					target->rings = found->second.rings;
+				}
+			}
+		);
+
+		if (dropped) {
+			IM_CORE_WARN("Readback rings dropped for a slot on a different graph; no readback until it remaps.");
+		}
+
+		auto rebuild = not same && (changed || missing);
+		for (auto at = 0uz; same && changed && not rebuild && at < readbacks.size(); ++at) {
+			rebuild = target->rings[at]->bytes() != wanted[at];
+		}
+
+		if (rebuild) {
+			// a ring whose bytes did not change stays
 			auto next = Vector<sptr<ReadbackRing>> {};
+			auto built = 0uz;
 			for (auto at = 0uz; at < readbacks.size(); ++at) {
-				next.push_back(std::make_shared<ReadbackRing>(_device, String { readbacks[at].name }, wanted[at], frameSlots + 1u));
+				if (same && target->rings[at]->bytes() == wanted[at]) {
+					next.push_back(target->rings[at]);
+					continue;
+				}
+
+				next.push_back(make_sptr<ReadbackRing>(_device, String { readbacks[at].name }, wanted[at], frameSlots + 1u));
+				++built;
 			}
 
-			auto old = Vector<sptr<ReadbackRing>> {}; {
-				auto guard = concurrent::SpinLock { _lock };
-				auto& record = _rings[target_.key];
-				old = std::move(record.rings);
-				record.graph = compiled.key();
-				record.rings = next;
-				_ringAllocations.fetch_add(next.size());
+			// publish only over the record this decision was based on; a concurrent publisher wins and our rings are dropped
+			auto old = Vector<sptr<ReadbackRing>> {};
+			auto published = false;
+			withLock(
+				_lock,
+				[&] {
+					auto& record = _rings[target_.key];
+					if (std::ranges::equal(record.rings, base) && record.graph == baseGraph) {
+						old = std::move(record.rings);
+						record.graph = compiled.key();
+						record.rings = next;
+						_ringAllocations.fetch_add(built);
+						published = true;
+					} else if (record.graph == compiled.key() && record.rings.size() == readbacks.size()) {
+						target->rings = record.rings;
+					} else {
+						target->rings.clear();
+					}
+				}
+			);
+
+			if (published) {
+				target->rings = std::move(next);
 			}
 
-			target->rings = std::move(next);
 			if (not old.empty()) {
 				// an in-flight frame may still copy into the old rings
 				_device->graphicsQueue()->retire()->defer([old = std::move(old)]() mutable { old.clear(); }, reinterpret_cast<u64>(this));
 			}
 		}
+
+		target->readbackWanted = wanted;
 
 		for (auto at = 0uz; at < readbacks.size(); ++at) {
 			const auto& entry = readbacks[at];
@@ -529,10 +594,15 @@ FrameResult GraphRenderer::frameUntimed(
 				continue;
 			}
 
+			// another slot's extent owns the shared ring: this slot's copy is skipped without a claim (M3)
+			if (target->rings.size() != readbacks.size() || target->rings[at]->bytes() != wanted[at]) {
+				skip[entry.position] = true;
+				continue;
+			}
+
 			auto& ring = *target->rings[at];
-			// a full ring skips the copy and never blocks (QL4)
-			const auto slot = ring.claim(frame_);
-			if (not slot.has_value()) {
+			// a zero-byte buffer has nothing to copy, and a zero-size copy is invalid
+			if (wanted[at] == 0uLL) {
 				skip[entry.position] = true;
 				continue;
 			}
@@ -546,10 +616,24 @@ FrameResult GraphRenderer::frameUntimed(
 					have = owned->size;
 				}
 
-				::hg::assertrt(have >= ring.bytes());
+				// an import of a scene-count buffer is not checked against the ring's bytes: too small skips the copy (no claim)
+				if (have < ring.bytes()) {
+					if (not _warnedSmallImport.exchange(true)) {
+						Logger::warn("Readback '{}' skipped: its imported buffer is smaller than the readback needs.", ring.name());
+					}
+					skip[entry.position] = true;
+					continue;
+				}
 			} else {
-				// the body copies the extent the pass context resolves from the frame state, not the one this slot derived from
-				::hg::assertrt(readbackBytes(desc, entry.source, target->state->target(), _counts) == ring.bytes());
+				// invariant: imports never change an image's extent, the pass context resolves it from the frame state, not from this slot's
+				::hg::assertrt(readbackBytes(desc, entry.source, target->state->target(), counts) == ring.bytes());
+			}
+
+			// a full ring skips the copy and never blocks (QL4)
+			const auto slot = ring.claim(frame_);
+			if (not slot.has_value()) {
+				skip[entry.position] = true;
+				continue;
 			}
 
 			if (target->readbackBytes[at] != ring.bytes()) {
@@ -710,16 +794,19 @@ FrameResult GraphRenderer::frame(
 
 void GraphRenderer::release(const RenderTargetKey targetKey_) {
 	auto owned = Vector<uptr<TargetState>> {};
-	auto rings = KeyRings {}; {
-		auto guard = concurrent::SpinLock { _lock };
-		if (const auto running = _inUse.find(targetKey_); running != _inUse.end() && running->second != 0uL) {
-			throw std::logic_error("A render target cannot be released while one of its frames runs.");
-		}
+	auto rings = KeyRings {};
+	withLock(
+		_lock,
+		[&] {
+			if (const auto running = _inUse.find(targetKey_); running != _inUse.end() && running->second != 0uL) {
+				throw std::logic_error("A render target cannot be released while one of its frames runs.");
+			}
 
-		if (not _releasing.insert(targetKey_).second) {
-			throw std::logic_error("A render target cannot be released twice at once.");
+			if (not _releasing.insert(targetKey_).second) {
+				throw std::logic_error("A render target cannot be released twice at once.");
+			}
 		}
-	}
+	);
 
 	// any exit, a throwing retire included, makes the target usable and releasable again
 	struct Releasing {
@@ -773,10 +860,9 @@ void GraphRenderer::release(const RenderTargetKey targetKey_) {
 	if (not rings.rings.empty()) {
 		// a retired frame may still copy into them
 		_device->graphicsQueue()->retire()->defer([rings = std::move(rings.rings)]() mutable { rings.clear(); }, reinterpret_cast<u64>(this));
-	} {
-		auto guard = concurrent::SpinLock { _lock };
-		_store.releaseTarget(targetKey_.value());
 	}
+
+	withLock(_lock, [&] { _store.releaseTarget(targetKey_.value()); });
 
 	if (failed) {
 		std::rethrow_exception(failed);
