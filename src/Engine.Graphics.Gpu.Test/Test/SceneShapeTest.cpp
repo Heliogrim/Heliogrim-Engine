@@ -121,6 +121,31 @@ namespace hg::test::gpu {
 		EXPECT_TRUE(validation().messages().empty());
 	}
 
+	TEST_F(SceneGpu, SceneShapeHasNoReadback) {
+		const auto compiled = GraphCompiler {}.compile(makeSceneShape(), registry, features, Settings {}, *source);
+		ASSERT_TRUE(compiled.has_value());
+		EXPECT_TRUE((*compiled)->readbacks().empty());
+
+		const auto touchesHost = [](ref<const BarrierSet> set_) {
+			return std::ranges::any_of(set_.images, [](ref<const ImageBarrier> b_) { return static_cast<bool>(b_.srcStage & vk::PipelineStageFlagBits2::eHost) || static_cast<bool>(b_.dstStage & vk::PipelineStageFlagBits2::eHost); }) ||
+				std::ranges::any_of(set_.buffers, [](ref<const BufferBarrier> b_) { return static_cast<bool>(b_.srcStage & vk::PipelineStageFlagBits2::eHost) || static_cast<bool>(b_.dstStage & vk::PipelineStageFlagBits2::eHost); });
+		};
+		const auto& barriers = (*compiled)->barriers();
+		EXPECT_FALSE(std::ranges::any_of(barriers.beforePass, touchesHost));
+		EXPECT_FALSE(touchesHost(barriers.frameEnd));
+
+		GraphRenderer renderer { makeSceneShape(), registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+		auto stop = ProbeStop::eFrameCap;
+		awaitOnFiber(
+			[&] {
+				auto probe = ReadbackProbe { renderer, cache.get(), "" };
+				stop = probe.run(2uL, FrameTarget { .key = targetKey, .extent = extentOf(sceneSide), .slot = 0uL }, features, ImportMap {});
+			}
+		);
+		EXPECT_EQ(stop, ProbeStop::eDelivered);
+		EXPECT_EQ(renderer.counters().ringAllocations, 0uLL);
+	}
+
 	TEST_F(SceneGpu, ReadbackSeesWhatABlockWroteToSceneColor) {
 		ASSERT_TRUE(registry.add(make_uptr<ClearSceneColorBlock>()).has_value());
 		features.push_back(feature("sceneClear"));
