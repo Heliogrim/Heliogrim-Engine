@@ -541,7 +541,7 @@ TEST_F(EditorSceneBoot, TextureAtlasSurvivesOlderViewFree) {
 	ASSERT_NE(second, nullptr);
 
 	auto resource = graphics::make_cow_texture_resource(queue->retire(), view.release());
-	auto* const cow = dynamic_cast<Cow*>(resource.get());
+	auto* const cow = Cast<Cow>(resource.get());
 	ASSERT_NE(cow, nullptr);
 	cow->stage(new graphics::TextureResource::value_type(second.release()));
 
@@ -617,7 +617,7 @@ TEST_F(EditorSceneBoot, MeshReloadKeepsFramesValid) {
 		[&](const auto& model_) { geometry = clone(model_.geometryResource()); }
 	);
 	ASSERT_NE(geometry.get(), nullptr);
-	auto* const cow = dynamic_cast<Cow*>(geometry.get());
+	auto* const cow = Cast<Cow>(geometry.get());
 	ASSERT_NE(cow, nullptr);
 
 	graphics::scene::SceneView view { nullptr, scene.system.get() };
@@ -676,7 +676,7 @@ TEST_F(EditorSceneBoot, MeshReloadKeepsFramesValid) {
 			ASSERT_TRUE(ref.has_value());
 			const auto asset = static_cast<ptr<const engine::assets::StaticGeometry>>(std::addressof(*ref));
 			const auto base = ResourceManager::get()->loader().selectLoader(engine::assets::StaticGeometry::typeId, nullptr);
-			auto* const loader = dynamic_cast<graphics::loader::StaticGeometryLoader*>(base.get());
+			auto* const loader = Cast<graphics::loader::StaticGeometryLoader>(base.get());
 			ASSERT_NE(loader, nullptr);
 			loader->cache.invalidate(editor::assets::meshes::default_cube_guid);
 
@@ -727,7 +727,7 @@ TEST_F(EditorSceneBoot, MaterialTextureSwapRetiresOldTexture) {
 		[&](const auto& model_) { material = clone(model_.material(0uL)); }
 	);
 	ASSERT_NE(material.get(), nullptr);
-	auto* const cow = dynamic_cast<Cow*>(material.get());
+	auto* const cow = Cast<Cow>(material.get());
 	ASSERT_NE(cow, nullptr);
 
 	auto current = clone(cow->peek()->getParam<smr<graphics::TextureResource>>(graphics::material::ParameterIdentifier { 0u }));
@@ -846,7 +846,7 @@ namespace {
 		hg::ptr<hg::engine::graphics::SparseTexture> atlas = nullptr;
 
 		[[nodiscard]] hg::u32 publishedBase() const {
-			const auto* const cow = dynamic_cast<const hg::engine::resource::CopyOnWriteResource<hg::engine::graphics::TextureResource::value_type>*>(resource.get());
+			const auto* const cow = hg::Cast<hg::engine::resource::CopyOnWriteResource<hg::engine::graphics::TextureResource::value_type>>(resource.get());
 			return hg::Cast<hg::engine::graphics::SparseTextureView>(cow->peek()->get())->minMipLevel();
 		}
 	};
@@ -1060,8 +1060,8 @@ TEST_F(EditorSceneBoot, ReplacedDataIsFreedAtTeardown) {
 			material = clone(model_.material(0uL));
 		}
 	);
-	auto* const geoCow = dynamic_cast<GeoCow*>(geometry.get());
-	auto* const matCow = dynamic_cast<MatCow*>(material.get());
+	auto* const geoCow = Cast<GeoCow>(geometry.get());
+	auto* const matCow = Cast<MatCow>(material.get());
 	ASSERT_TRUE(geoCow != nullptr && matCow != nullptr);
 
 	const auto original = clone(matCow->peek()->getParam<smr<graphics::TextureResource>>(graphics::material::ParameterIdentifier { 0u }));
@@ -1122,7 +1122,7 @@ TEST_F(EditorSceneBoot, ReplacedDataIsFreedAtTeardown) {
 			ASSERT_TRUE(ref.has_value());
 			const auto asset = static_cast<ptr<const engine::assets::StaticGeometry>>(std::addressof(*ref));
 			const auto base = ResourceManager::get()->loader().selectLoader(engine::assets::StaticGeometry::typeId, nullptr);
-			auto* const loader = dynamic_cast<graphics::loader::StaticGeometryLoader*>(base.get());
+			auto* const loader = Cast<graphics::loader::StaticGeometryLoader>(base.get());
 			ASSERT_NE(loader, nullptr);
 
 			const auto versionStart = geoCow->version();
