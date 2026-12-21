@@ -183,6 +183,21 @@ namespace {
 			.clear = None
 		};
 	}
+
+	// Runs the teardown on every exit path (failed ASSERT, rethrow); `fire` runs it once, early, so validation sees the destroys.
+	struct Teardown {
+		std::function<void()> fn;
+
+		void fire() {
+			if (auto f = std::exchange(fn, nullptr)) {
+				f();
+			}
+		}
+
+		~Teardown() {
+			fire();
+		}
+	};
 }
 
 TEST_F(ExecutorGpu, ComputeThenGraphicsReadbackMatches) {
@@ -192,9 +207,20 @@ TEST_F(ExecutorGpu, ComputeThenGraphicsReadbackMatches) {
 	const auto color = builder.resource("color", squareImage(), Lifetime::eTransient, Unwritten::eClear);
 	builder.pass<NoBody>("fill").kind(PassKind::eCompute).writes(storage, Access::eStorageWrite);
 	builder.pass<NoBody>("draw").kind(PassKind::eGraphics).reads(storage, Access::eSampled).writes(color, Access::eColorWrite);
-	builder.pass<NoBody>("copy").kind(PassKind::eTransfer).reads(color, Access::eTransferSrc);
+	const auto outHandle = builder.import(
+		"out",
+		BufferDesc { .size = SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = side * side * 4uLL } },
+		RestingState { vk::ImageLayout::eUndefined, Access::eHostRead }
+	);
+	builder.pass<NoBody>("copy").kind(PassKind::eTransfer).reads(color, Access::eTransferSrc).writes(outHandle, Access::eTransferDst);
 	auto compiled = compile(std::move(decl));
 	ASSERT_EQ(compiled->passes().size(), 3uz);
+	ASSERT_EQ(compiled->barriers().frameEnd.buffers.size(), 1uz);
+	EXPECT_EQ(compiled->barriers().frameEnd.buffers[0].dstStage, vk::PipelineStageFlagBits2::eHost);
+	EXPECT_EQ(compiled->barriers().frameEnd.buffers[0].dstAccess, vk::AccessFlagBits2::eHostRead);
+	EXPECT_EQ(compiled->barriers().frameEnd.buffers[0].view.handle, outHandle);
+	EXPECT_EQ(compiled->barriers().frameEnd.buffers[0].srcStage, vk::PipelineStageFlagBits2::eTransfer);
+	EXPECT_EQ(compiled->barriers().frameEnd.buffers[0].srcAccess, vk::AccessFlagBits2::eTransferWrite);
 
 	DeviceBlockSource source { device() };
 	ResourcePool pool { source };
@@ -340,19 +366,41 @@ TEST_F(ExecutorGpu, ComputeThenGraphicsReadbackMatches) {
 	Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
 	driver::vk::VkTimeline timeline { device()->vkDevice() };
 
-	std::atomic<u32> done { 0uL };
-	onFiber(
+	auto guard = Teardown {
 		[&] {
-			const auto value = executor.execute(*compiled, state, 0uL, {}, bodies, timeline, 0uLL);
+			timeline.shutdown();
+		vkDev.destroyDescriptorPool(descriptorPool);
+		vkDev.destroyPipeline(drawPipe);
+		vkDev.destroyPipeline(computePipe);
+		vkDev.destroyPipelineLayout(drawLayout);
+		vkDev.destroyPipelineLayout(computeLayout);
+		vkDev.destroyDescriptorSetLayout(sampledSetLayout);
+		vkDev.destroyDescriptorSetLayout(storageSetLayout);
+		vkDev.destroyShaderModule(fragModule);
+		vkDev.destroyShaderModule(vertModule);
+		vkDev.destroyShaderModule(fillModule);
+		vkDev.destroySampler(sampler);
+		vkDev.destroyImageView(colorView);
+		vkDev.destroyImageView(storageView);
+		}
+	};
+
+	const Executor::ResolveFn resolve = [&](const ResourceHandle handle_) -> Opt<DeviceResource> {
+		if (handle_ != outHandle) {
+			return {};
+		}
+
+		return DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { out.buffer.buffer }, .size = side * side * 4uLL };
+	};
+
+	// `retire` waits for the slot's submitted value before the pools reset, so the destroys below follow completed work
+	awaitOnFiber(
+		[&] {
+			const auto value = executor.execute(*compiled, state, 0uL, {}, bodies, timeline, 0uLL, {}, resolve);
 			timeline.waitable(value)->wait();
-			++done;
+			executor.retire(0uL, timeline);
 		}
 	);
-	const bool finished = eventually(done, 1uL);
-	timeline.shutdown();
-	EXPECT_TRUE(eventually(_finished, _spawned.load()));
-	device()->graphicsQueue()->vkQueue().waitIdle();
-	ASSERT_TRUE(finished);
 
 	const auto words = out.words();
 	for (u32 y = 0uL; y < side; ++y) {
@@ -362,20 +410,7 @@ TEST_F(ExecutorGpu, ComputeThenGraphicsReadbackMatches) {
 		}
 	}
 
-	executor.retire(0uL, timeline);
-	vkDev.destroyDescriptorPool(descriptorPool);
-	vkDev.destroyPipeline(drawPipe);
-	vkDev.destroyPipeline(computePipe);
-	vkDev.destroyPipelineLayout(drawLayout);
-	vkDev.destroyPipelineLayout(computeLayout);
-	vkDev.destroyDescriptorSetLayout(sampledSetLayout);
-	vkDev.destroyDescriptorSetLayout(storageSetLayout);
-	vkDev.destroyShaderModule(fragModule);
-	vkDev.destroyShaderModule(vertModule);
-	vkDev.destroyShaderModule(fillModule);
-	vkDev.destroySampler(sampler);
-	vkDev.destroyImageView(colorView);
-	vkDev.destroyImageView(storageView);
+	guard.fire();
 	EXPECT_TRUE(validation().messages().empty());
 }
 
