@@ -132,10 +132,14 @@ void GraphRenderer::request(ref<const GraphKey> key_, FeatureSet features_, cons
 							for (const auto& diagnostic : result.error()) {
 								IM_CORE_ERRORF("Render graph compile failed: {}", diagnostic.message());
 							}
+
+							// after the logging: a throwing log reaches the catch below, which counts it once
+							++_compileFailures;
 						}
 					} catch (...) {
 						// shortcut: a throwing compile is retried every frame without backoff, add one if a compile throws repeatedly
 						IM_CORE_ERROR("Render graph compile threw; the key may be requested again.");
+						++_compileFailures;
 						auto guard = concurrent::SpinLock { _lock };
 						_requested.erase(requested);
 					}
@@ -902,6 +906,10 @@ u64 GraphRenderer::compiles() const noexcept {
 	return _compiles.load();
 }
 
+u32 GraphRenderer::inflightCompiles() const noexcept {
+	return _inflight.load();
+}
+
 GraphCounters GraphRenderer::counters() const noexcept {
 	return GraphCounters {
 		.compiles = _compiles.load(),
@@ -910,6 +918,7 @@ GraphCounters GraphRenderer::counters() const noexcept {
 		.framesWithSkip = _framesWithSkip.load(),
 		.hitchFrames = _hitchFrames.load(),
 		.hitchMicros = _hitchMicros.load(),
-		.ringAllocations = _ringAllocations.load()
+		.ringAllocations = _ringAllocations.load(),
+		.compileFailures = _compileFailures.load()
 	};
 }
