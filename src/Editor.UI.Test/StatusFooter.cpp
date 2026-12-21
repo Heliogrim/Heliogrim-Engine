@@ -207,7 +207,7 @@ namespace hg::test {
 
 		auto divider = sptr<Widget> { nullptr };
 		for (const auto& child : *footer->children()) {
-			const auto surface = std::dynamic_pointer_cast<Surface>(child);
+			const auto surface = Cast<Surface>(child);
 			if (surface != nullptr && surface->component == EditorUiComponentNames::statusFooterDivider) {
 				divider = child;
 			}

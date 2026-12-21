@@ -25,7 +25,7 @@ SharedPtr<Menu> ContextService::buildContextMenu(
 	auto builder = MenuBuilder {};
 	auto event = engine::reflow::ContextMenuEvent { builder };
 
-	auto* provider = dynamic_cast<ptr<ContextMenuProvider>>(std::addressof(target_));
+	auto* provider = ::hg::Cast<ContextMenuProvider>(std::addressof(target_));
 	for (provider = provider != nullptr ? provider : scopeAbove(target_); provider != nullptr; provider = scopeAbove(*provider)) {
 		if (provider->invokeOnContextMenu(event) == engine::reflow::EventResponse::eConsumed) {
 			break;

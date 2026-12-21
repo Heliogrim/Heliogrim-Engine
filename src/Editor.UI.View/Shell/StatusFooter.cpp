@@ -18,7 +18,7 @@ namespace {
 	constexpr auto footerPadding = Padding { 14.F, 0.F, 14.F, 0.F };
 	constexpr float footerGap = 16.F;
 
-	[[nodiscard]] sptr<ActionButton> makeLabelButton(string name_, string label_);
+	[[nodiscard]] sptr<ActionButton> makeLabelButton(string name_, cref<sptr<Text>> label_);
 
 }
 
@@ -94,7 +94,7 @@ void StatusFooter::build() {
 	row->set<attr::FlexLayout::align>(ReflowAlignment::eCenter);
 	addChild(row);
 
-	const auto self = std::dynamic_pointer_cast<StatusFooter>(shared_from_this());
+	const auto self = std::static_pointer_cast<StatusFooter>(shared_from_this());
 	::hg::assertd(self != nullptr);
 	const auto weak = wptr<StatusFooter> { self };
 
@@ -106,12 +106,12 @@ void StatusFooter::build() {
 	_progress->setName("footer-progress");
 	row->addChild(_progress);
 
-	auto history = makeLabelButton("footer-history", "Notifications");
+	_unread = make_sptr<Text>(ReflowClassList { EditorUiComponentNames::statusFooterText }, nullptr);
+	_unread->setText("Notifications");
+	auto history = makeLabelButton("footer-history", _unread);
 	history->onClick = [weak]() {
 		if (const auto locked = weak.lock()) { locked->openHistory(); }
 	};
-	_unread = std::dynamic_pointer_cast<Text>(history->children()->front());
-	::hg::assertd(_unread != nullptr);
 	_unread->setName("footer-unread");
 	row->addChild(::hg::move(history));
 }
@@ -155,12 +155,10 @@ sptr<StatusFooter> StatusFooter::make(
 /**/
 
 namespace {
-	sptr<ActionButton> makeLabelButton(string name_, string label_) {
+	sptr<ActionButton> makeLabelButton(string name_, cref<sptr<Text>> label_) {
 		auto button = make_sptr<ActionButton>();
 		button->setName(name_);
-		auto label = make_sptr<Text>(ReflowClassList { EditorUiComponentNames::statusFooterText }, nullptr);
-		label->setText(label_);
-		button->addChild(::hg::move(label));
+		button->addChild(label_);
 
 		return button;
 	}

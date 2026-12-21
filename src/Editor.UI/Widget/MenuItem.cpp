@@ -10,7 +10,7 @@ using namespace hg::engine::reflow;
 using namespace hg;
 
 MenuItem::MenuItem() :
-	CompoundWidget(ReflowClassList {}, nullptr),
+	InheritMeta(ReflowClassList {}, nullptr),
 	_subMenu() {}
 
 MenuItem::~MenuItem() {

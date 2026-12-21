@@ -8,7 +8,7 @@ using namespace hg::engine::reflow;
 using namespace hg;
 
 MenuSpacer::MenuSpacer() :
-	BoxLayout() {}
+	InheritMeta() {}
 
 MenuSpacer::~MenuSpacer() = default;
 

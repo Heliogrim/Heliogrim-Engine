@@ -10,7 +10,7 @@ namespace hg::editor::ui {
 
 namespace hg::editor::ui {
 	class MenuItem :
-		public engine::reflow::CompoundWidget {
+		public InheritMeta<MenuItem, engine::reflow::CompoundWidget> {
 	public:
 		using this_type = MenuItem;
 

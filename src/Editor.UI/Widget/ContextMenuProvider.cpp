@@ -14,12 +14,12 @@ using namespace hg::engine::reflow;
 using namespace hg;
 
 ContextMenuProvider::ContextMenuProvider() :
-	CompoundWidget(ReflowClassList {}, nullptr),
+	InheritMeta(ReflowClassList {}, nullptr),
 	_menu(),
 	_scope { .provider = this } {}
 
 ContextMenuProvider::ContextMenuProvider(mref<SharedPtr<Widget>> content_) :
-	CompoundWidget(::hg::move(content_), ReflowClassList {}, nullptr),
+	InheritMeta(::hg::move(content_), ReflowClassList {}, nullptr),
 	_menu(),
 	_scope { .provider = this } {}
 

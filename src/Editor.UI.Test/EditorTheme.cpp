@@ -646,13 +646,13 @@ namespace hg::test {
 		const auto host = make_sptr<uikit::Surface>();
 		const auto icon = editor::ui::makeIcon("panel.viewport"sv, editor::ui::EditorUiComponentNames::tabIcon, *host);
 
-		const auto surface = std::dynamic_pointer_cast<uikit::Surface>(icon);
+		const auto surface = Cast<uikit::Surface>(icon);
 		ASSERT_NE(surface, nullptr);
 		EXPECT_EQ(surface->component, editor::ui::EditorUiComponentNames::tabIcon);
 		EXPECT_EQ(surface->stateHost.get(), host.get());
 
 		const auto unknown = editor::ui::makeIcon("no.such-icon"sv, editor::ui::EditorUiComponentNames::tabIcon, *host);
-		EXPECT_NE(std::dynamic_pointer_cast<uikit::Surface>(unknown), nullptr);
+		EXPECT_NE(Cast<uikit::Surface>(unknown), nullptr);
 	}
 
 	TEST(EditorTheme, ThemeHasNoLegacyEntries) {

@@ -18,7 +18,7 @@ namespace hg::editor::ui {
 	};
 
 	class ContextMenuProvider :
-		public engine::reflow::CompoundWidget {
+		public InheritMeta<ContextMenuProvider, engine::reflow::CompoundWidget> {
 	public:
 		using this_type = ContextMenuProvider;
 

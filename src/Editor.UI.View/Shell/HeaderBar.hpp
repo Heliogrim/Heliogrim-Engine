@@ -17,7 +17,7 @@ namespace hg::editor::ui {
 	 * Only the View label is a button, it opens the panel list and the layout reset.
 	 */
 	class HeaderBar final :
-		public engine::reflow::uikit::Stack {
+		public InheritMeta<HeaderBar, engine::reflow::uikit::Stack> {
 	public:
 		using this_type = HeaderBar;
 
