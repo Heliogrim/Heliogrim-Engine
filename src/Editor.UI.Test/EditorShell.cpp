@@ -35,7 +35,7 @@ namespace hg::test {
 		constexpr auto keyEscape = 0x1BU;
 
 		class Probe final :
-			public Paint {
+			public InheritMeta<Probe, Paint> {
 		public:
 			String key;
 			String state;
@@ -198,7 +198,7 @@ namespace hg::test {
 					return nullptr;
 				}
 
-				if (const auto text = std::dynamic_pointer_cast<Text>(from_); text != nullptr && text->getText() == text_) {
+				if (const auto text = Cast<Text>(from_); text != nullptr && text->getText() == text_) {
 					return text;
 				}
 
@@ -229,7 +229,7 @@ namespace hg::test {
 					return;
 				}
 
-				if (auto hit = std::dynamic_pointer_cast<T_>(from_)) {
+				if (auto hit = Cast<T_>(from_)) {
 					out_.push_back(::hg::move(hit));
 				}
 
@@ -392,7 +392,7 @@ namespace hg::test {
 		ASSERT_TRUE(static_cast<bool>(hook));
 
 		const auto host = make_sptr<Surface>();
-		const auto icon = std::dynamic_pointer_cast<Surface>(hook(pid("editor.properties"), *host));
+		const auto icon = Cast<Surface>(hook(pid("editor.properties"), *host));
 		ASSERT_NE(icon, nullptr);
 		EXPECT_EQ(icon->component, EditorUiComponentNames::tabIcon);
 		EXPECT_EQ(icon->stateHost.get(), host.get());
@@ -739,7 +739,7 @@ namespace hg::test {
 		ASSERT_TRUE(shell->tree("main").stackOf(pid("test.gone")).has_value());
 		const auto content = shell->area("main").content(pid("test.gone"));
 		ASSERT_NE(content, nullptr);
-		EXPECT_EQ(std::dynamic_pointer_cast<Probe>(content), nullptr);
+		EXPECT_EQ(Cast<Probe>(content), nullptr);
 
 		shell->saveNow();
 		const auto& saved = shell->layout().projects.at(String { "a" });
@@ -1145,8 +1145,8 @@ namespace hg::test {
 		EXPECT_EQ(column->children()->front()->getName(), "header-bar");
 		EXPECT_EQ(column->children()->back()->getName(), "status-footer");
 		const auto top = shell->area("main").children()->front();
-		const auto split = std::dynamic_pointer_cast<Split>(top);
-		const auto tabs = std::dynamic_pointer_cast<TabStack>(top);
+		const auto split = Cast<Split>(top);
+		const auto tabs = Cast<TabStack>(top);
 		ASSERT_TRUE(split != nullptr || tabs != nullptr);
 		EXPECT_GT(split != nullptr ? split->get<attr::BoxLayout::heightGrow>() : tabs->get<attr::BoxLayout::heightGrow>(), 0.F);
 

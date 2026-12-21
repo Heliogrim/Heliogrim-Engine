@@ -204,7 +204,7 @@ namespace hg::test {
 				return;
 			}
 
-			if (auto hit = std::dynamic_pointer_cast<T_>(from_)) {
+			if (auto hit = Cast<T_>(from_)) {
 				out_.push_back(::hg::move(hit));
 			}
 

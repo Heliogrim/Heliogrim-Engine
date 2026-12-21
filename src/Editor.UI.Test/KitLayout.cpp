@@ -8,6 +8,7 @@
 #include <Engine.Reflow.Uikit/Molecule/Layout/Stack.hpp>
 
 import Engine.Common;
+import Engine.Reflect;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import std;
@@ -56,14 +57,14 @@ namespace hg::test {
 				};
 
 				const auto kids = widget_->children();
-				if (std::dynamic_pointer_cast<uikit::Stack>(widget_) == nullptr || not kids) {
+				if (Cast<uikit::Stack>(widget_) == nullptr || not kids) {
 					return false;
 				}
 
 				return std::ranges::any_of(
 					*kids,
 					[&](const auto& child_) {
-						const auto surface = std::dynamic_pointer_cast<uikit::Surface>(child_);
+						const auto surface = Cast<uikit::Surface>(child_);
 						return surface != nullptr && std::ranges::contains(components, StringView { surface->component });
 					}
 				);
@@ -74,13 +75,13 @@ namespace hg::test {
 				auto rows = Vector<Vector<sptr<Widget>>> {};
 				for (const auto& widget : all_) {
 					const auto kids = widget->children();
-					if (std::dynamic_pointer_cast<uikit::HorizontalLayout>(widget) == nullptr || not kids || kids->empty()) {
+					if (Cast<uikit::HorizontalLayout>(widget) == nullptr || not kids || kids->empty()) {
 						continue;
 					}
 
 					const auto onlyWanted = std::ranges::all_of(
 						*kids,
-						[](const auto& c_) { return std::dynamic_pointer_cast<Widget_>(c_) != nullptr; }
+						[](const auto& c_) { return Cast<Widget_>(c_) != nullptr; }
 					);
 					if (onlyWanted) {
 						rows.emplace_back(kids->begin(), kids->end());
@@ -92,7 +93,7 @@ namespace hg::test {
 
 			template <typename Widget_>
 			static bool expectNoShrink(const sptr<Widget>& widget_) {
-				const auto typed = std::dynamic_pointer_cast<Widget_>(widget_);
+				const auto typed = Cast<Widget_>(widget_);
 				if (typed == nullptr) {
 					return false;
 				}
@@ -122,14 +123,14 @@ namespace hg::test {
 
 			template <typename Widget_>
 			static size_t count(ref<const Vector<sptr<Widget>>> widgets_) {
-				return std::ranges::count_if(widgets_, [](const auto& w_) { return std::dynamic_pointer_cast<Widget_>(w_) != nullptr; });
+				return std::ranges::count_if(widgets_, [](const auto& w_) { return Cast<Widget_>(w_) != nullptr; });
 			}
 
 			static size_t countSurfaces(ref<const Vector<sptr<Widget>>> widgets_, const std::initializer_list<StringView> components_) {
 				return std::ranges::count_if(
 					widgets_,
 					[&](const auto& w_) {
-						const auto surface = std::dynamic_pointer_cast<uikit::Surface>(w_);
+						const auto surface = Cast<uikit::Surface>(w_);
 						return surface != nullptr && std::ranges::contains(components_, StringView { surface->component });
 					}
 				);
@@ -156,13 +157,13 @@ namespace hg::test {
 		/* Unit tests run without a font, so the attributes are the only net for the label and the pinned surface. */
 		for (const auto& [button, height] : { std::pair { regular, 28.F }, std::pair { small, 24.F } }) {
 			const auto& parts = *button->children();
-			const auto surface = std::dynamic_pointer_cast<uikit::Surface>(parts[0]);
+			const auto surface = Cast<uikit::Surface>(parts[0]);
 			ASSERT_NE(surface, nullptr);
 			EXPECT_FLOAT_EQ(surface->getLayoutAttributes().valueOf<attr::BoxLayout::minHeight>().value, height);
 			EXPECT_FLOAT_EQ(surface->getLayoutAttributes().valueOf<attr::BoxLayout::maxHeight>().value, height);
 
 			const auto contentRow = parts[1];
-			const auto label = std::dynamic_pointer_cast<uikit::Text>((*contentRow->children())[1]);
+			const auto label = Cast<uikit::Text>((*contentRow->children())[1]);
 			ASSERT_NE(label, nullptr);
 			EXPECT_EQ(label->getStyleAttributes().valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eNoWrap);
 			EXPECT_FLOAT_EQ(label->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 0.F);
@@ -182,7 +183,7 @@ namespace hg::test {
 		ASSERT_EQ(content.size(), 5uz);
 
 		const auto widthOf = [&](const std::size_t idx_) {
-			const auto item = std::dynamic_pointer_cast<uikit::Surface>(content[idx_]);
+			const auto item = Cast<uikit::Surface>(content[idx_]);
 			return item->getLayoutAttributes().valueOf<attr::BoxLayout::minWidth>().value;
 		};
 		EXPECT_FLOAT_EQ(widthOf(0uz), editor::ui::editorTokens.size.buttonPad);
@@ -214,13 +215,13 @@ namespace hg::test {
 		for (const auto& stack : { chip, kbd, badge }) {
 			EXPECT_FLOAT_EQ(stack->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 0.F);
 
-			const auto label = std::dynamic_pointer_cast<uikit::Text>((*stack->children())[1]);
+			const auto label = Cast<uikit::Text>((*stack->children())[1]);
 			ASSERT_NE(label, nullptr);
 			EXPECT_NE(label->getStyleAttributes().valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eWrap);
 			EXPECT_FLOAT_EQ(label->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 0.F);
 		}
 
-		const auto chipSurface = std::dynamic_pointer_cast<uikit::Surface>((*chip->children())[0]);
+		const auto chipSurface = Cast<uikit::Surface>((*chip->children())[0]);
 		ASSERT_NE(chipSurface, nullptr);
 		EXPECT_FLOAT_EQ(chipSurface->getLayoutAttributes().valueOf<attr::BoxLayout::minHeight>().value, 22.F);
 		EXPECT_FLOAT_EQ(chipSurface->getLayoutAttributes().valueOf<attr::BoxLayout::maxHeight>().value, 22.F);
@@ -231,11 +232,11 @@ namespace hg::test {
 
 		mount(notice);
 
-		const auto column = std::dynamic_pointer_cast<uikit::VerticalLayout>((*notice->children())[1]);
+		const auto column = Cast<uikit::VerticalLayout>((*notice->children())[1]);
 		ASSERT_NE(column, nullptr);
-		const auto row = std::dynamic_pointer_cast<uikit::HorizontalLayout>((*column->children())[1]);
+		const auto row = Cast<uikit::HorizontalLayout>((*column->children())[1]);
 		ASSERT_NE(row, nullptr);
-		const auto label = std::dynamic_pointer_cast<uikit::Text>((*row->children())[1]);
+		const auto label = Cast<uikit::Text>((*row->children())[1]);
 		ASSERT_NE(label, nullptr);
 		EXPECT_EQ(label->getStyleAttributes().valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eWrap);
 		EXPECT_FLOAT_EQ(label->getLayoutAttributes().valueOf<attr::BoxLayout::widthGrow>(), 1.F);
@@ -261,12 +262,12 @@ namespace hg::test {
 
 		mount(notice);
 
-		const auto column = std::dynamic_pointer_cast<uikit::VerticalLayout>((*notice->children())[1]);
+		const auto column = Cast<uikit::VerticalLayout>((*notice->children())[1]);
 		ASSERT_NE(column, nullptr);
 		const auto& rows = *column->children();
 		ASSERT_EQ(rows.size(), 3uz);
 		const auto spacerOf = [](const SharedPtr<Widget>& widget_) {
-			return std::dynamic_pointer_cast<uikit::Surface>(widget_);
+			return Cast<uikit::Surface>(widget_);
 		};
 		EXPECT_FLOAT_EQ(spacerOf(rows[0])->getLayoutAttributes().valueOf<attr::BoxLayout::minHeight>().value, t.size.noticePadY);
 		EXPECT_FLOAT_EQ(spacerOf(rows[2])->getLayoutAttributes().valueOf<attr::BoxLayout::minHeight>().value, t.size.noticePadY);
@@ -274,7 +275,7 @@ namespace hg::test {
 		const auto& parts = *rows[1]->children();
 		ASSERT_EQ(parts.size(), 5uz);
 		EXPECT_EQ(parts[1], icon);
-		EXPECT_NE(std::dynamic_pointer_cast<uikit::Text>(parts[3]), nullptr);
+		EXPECT_NE(Cast<uikit::Text>(parts[3]), nullptr);
 		const auto widthOf = [&](const std::size_t index_) {
 			return spacerOf(parts[index_])->getLayoutAttributes().valueOf<attr::BoxLayout::minWidth>().value;
 		};
@@ -292,7 +293,7 @@ namespace hg::test {
 
 			mount(group);
 
-			const auto row = std::dynamic_pointer_cast<uikit::HorizontalLayout>((*group->children())[1]);
+			const auto row = Cast<uikit::HorizontalLayout>((*group->children())[1]);
 			ASSERT_NE(row, nullptr);
 			const auto& parts = *row->children();
 			ASSERT_EQ(parts.size(), 7uz);
@@ -304,7 +305,7 @@ namespace hg::test {
 				EXPECT_FLOAT_EQ(state.layoutSize.y, t.size.control - 2.F * (t.size.segmentPad + t.size.border));
 				sum += state.layoutSize.x;
 
-				const auto item = std::dynamic_pointer_cast<uikit::Stack>(parts[index]);
+				const auto item = Cast<uikit::Stack>(parts[index]);
 				ASSERT_NE(item, nullptr);
 				const auto& attrs = item->getLayoutAttributes();
 				EXPECT_FLOAT_EQ(attrs.valueOf<attr::BoxLayout::widthGrow>(), 1.F);
@@ -312,7 +313,7 @@ namespace hg::test {
 				EXPECT_FLOAT_EQ(attrs.valueOf<attr::BoxLayout::minWidth>().value, 0.F);
 				EXPECT_EQ(attrs.valueOf<attr::BoxLayout::minWidth>().type, ReflowUnitType::eAbsolute);
 
-				const auto text = std::dynamic_pointer_cast<uikit::Text>((*item->children())[1]);
+				const auto text = Cast<uikit::Text>((*item->children())[1]);
 				ASSERT_NE(text, nullptr);
 				EXPECT_EQ(text->getStyleAttributes().valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eNoWrap);
 				EXPECT_EQ(text->getStyleAttributes().valueOf<attr::TextStyle::textEllipse>(), 1uL);
@@ -329,7 +330,7 @@ namespace hg::test {
 		const auto& t = editor::ui::editorTokens;
 
 		const auto labelOf = [](ref<const sptr<uikit::Checkbox>> checkbox_) {
-			return std::dynamic_pointer_cast<uikit::Text>((*checkbox_->children())[2]);
+			return Cast<uikit::Text>((*checkbox_->children())[2]);
 		};
 
 		// A 4 px parent presses every part to shrink; a 400 px parent with a growing sibling presses every part to grow.
@@ -355,7 +356,7 @@ namespace hg::test {
 			mount(row);
 
 			for (const auto& checkbox : { lamp, tick }) {
-				const auto host = std::dynamic_pointer_cast<uikit::Stack>((*checkbox->children())[0]);
+				const auto host = Cast<uikit::Stack>((*checkbox->children())[0]);
 				ASSERT_NE(host, nullptr);
 				EXPECT_FLOAT_EQ(host->getLayoutState().layoutSize.x, t.size.checkbox + 2.F * t.size.checkboxRingSpace);
 				EXPECT_FLOAT_EQ(host->getLayoutAttributes().valueOf<attr::BoxLayout::padding>().x, t.size.checkboxRingSpace);
@@ -383,7 +384,7 @@ namespace hg::test {
 			}
 
 			const auto trackRowOf = [](ref<const sptr<uikit::Toggle>> widget_) {
-				return std::dynamic_pointer_cast<uikit::HorizontalLayout>((*widget_->children())[1]);
+				return Cast<uikit::HorizontalLayout>((*widget_->children())[1]);
 			};
 			const auto offRow = trackRowOf(toggle);
 			const auto onRow = trackRowOf(onToggle);
@@ -432,7 +433,7 @@ namespace hg::test {
 			expectStates(row[2], { ePress });
 			expectStates(row[3], { eFocus });
 			expectStates(row[4], { eDisable });
-			EXPECT_FALSE(std::dynamic_pointer_cast<uikit::ActionButton>(row[4])->isEnabled());
+			EXPECT_FALSE(Cast<uikit::ActionButton>(row[4])->isEnabled());
 		}
 
 		const auto segmentRows = rowsOf<uikit::SegmentGroup>(all);
@@ -466,28 +467,28 @@ namespace hg::test {
 		/* Every primitive lays out with a height, every row fits the panel. */
 		for (const auto& widget : all) {
 			const auto dots = std::array { Names::dot, Names::dotOk, Names::dotWarn, Names::dotBad, Names::dotInfo };
-			const auto surface = std::dynamic_pointer_cast<uikit::Surface>(widget);
+			const auto surface = Cast<uikit::Surface>(widget);
 			const auto kids = widget->children();
-			const auto hostsSurface = std::dynamic_pointer_cast<uikit::Stack>(widget) != nullptr && kids &&
+			const auto hostsSurface = Cast<uikit::Stack>(widget) != nullptr && kids &&
 				std::ranges::any_of(
 					*kids,
 					[](const auto& c_) {
-						const auto s = std::dynamic_pointer_cast<uikit::Surface>(c_);
+						const auto s = Cast<uikit::Surface>(c_);
 						return s != nullptr && (s->component.starts_with("notice") || s->component == Names::tooltip);
 					}
 				);
 
-			const auto isPrimitive = std::dynamic_pointer_cast<uikit::ActionButton>(widget) != nullptr ||
-				std::dynamic_pointer_cast<uikit::SegmentGroup>(widget) != nullptr ||
-				std::dynamic_pointer_cast<uikit::Checkbox>(widget) != nullptr ||
-				std::dynamic_pointer_cast<uikit::Toggle>(widget) != nullptr || isLabelStack(widget) || hostsSurface ||
+			const auto isPrimitive = Cast<uikit::ActionButton>(widget) != nullptr ||
+				Cast<uikit::SegmentGroup>(widget) != nullptr ||
+				Cast<uikit::Checkbox>(widget) != nullptr ||
+				Cast<uikit::Toggle>(widget) != nullptr || isLabelStack(widget) || hostsSurface ||
 				(surface != nullptr && std::ranges::contains(dots, StringView { surface->component }));
 
 			if (isPrimitive) {
 				EXPECT_GT(widget->getLayoutState().layoutSize.y, 0.F) << widget->getTag();
 			}
 
-			if (std::dynamic_pointer_cast<uikit::HorizontalLayout>(widget) != nullptr) {
+			if (Cast<uikit::HorizontalLayout>(widget) != nullptr) {
 				EXPECT_GT(widget->getLayoutState().layoutSize.y, 0.F);
 				EXPECT_LE(widget->getLayoutState().layoutSize.x, 800.F);
 			}
@@ -496,9 +497,9 @@ namespace hg::test {
 		/* The unit tests run without a font: the attributes and the resolved wrap are the net for every control. */
 		auto checkedRoots = 0uz;
 		for (const auto& widget : all) {
-			const auto isShrinkRoot = std::dynamic_pointer_cast<uikit::ActionButton>(widget) != nullptr ||
-				std::dynamic_pointer_cast<uikit::Checkbox>(widget) != nullptr ||
-				std::dynamic_pointer_cast<uikit::Toggle>(widget) != nullptr || isLabelStack(widget);
+			const auto isShrinkRoot = Cast<uikit::ActionButton>(widget) != nullptr ||
+				Cast<uikit::Checkbox>(widget) != nullptr ||
+				Cast<uikit::Toggle>(widget) != nullptr || isLabelStack(widget);
 			if (not isShrinkRoot) {
 				continue;
 			}
@@ -511,7 +512,7 @@ namespace hg::test {
 			auto subtree = Vector<sptr<Widget>> {};
 			collect(widget, subtree);
 			for (const auto& node : subtree) {
-				const auto text = std::dynamic_pointer_cast<uikit::Text>(node);
+				const auto text = Cast<uikit::Text>(node);
 				if (text != nullptr) {
 					EXPECT_EQ(text->getStyleAttributes().valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eNoWrap);
 				}
