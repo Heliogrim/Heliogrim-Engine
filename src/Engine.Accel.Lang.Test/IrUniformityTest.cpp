@@ -372,9 +372,9 @@ namespace AccelLang {
 		EXPECT_EQ(keyOfFirst(diagsOf(sampled("u32(fwidth(p.x))"))), "missing-nonuniform");
 	}
 
-	/* Builtin.hpp marks view_index uniform: every invocation of a multiview draw shares one view */
-	TEST(UniformityTest, ViewIndexIndexIsTreatedUniform) {
-		EXPECT_EQ(keyOfFirst(diagsOf(sampled("view_index"))), "");
+	/* multiview gives no dynamic-uniformity guarantee within an invocation group */
+	TEST(UniformityTest, ViewIndexIndexIsLaneDependent) {
+		EXPECT_EQ(keyOfFirst(diagsOf(sampled("u32(view_index)"))), "missing-nonuniform");
 	}
 
 	/* range of a nested call/index covers up to the closing `)`; a dangling ref falls back */

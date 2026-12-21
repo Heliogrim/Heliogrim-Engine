@@ -167,6 +167,17 @@ namespace AccelLang {
 		);
 	}
 
+	TEST(BuiltinTest, ImplicitLodSampleUnderViewIndexWarns) {
+		const auto warnings = warningsOf(
+			"fn main() {\n\tcolor = f32vec4(0.0);\n\tif (view_index > 0) {\n\t\tcolor = sample(t2, smp, uv);\n\t}\n}\n"
+		);
+		ASSERT_EQ(warnings.size(), 1uz);
+		EXPECT_EQ(
+			warnings.front().message(),
+			"'sample' picks its detail level automatically under a condition that can differ between invocations"
+		);
+	}
+
 	TEST(BuiltinTest, SampleLodUnderDivergenceIsSilent) {
 		EXPECT_TRUE(
 			warningsOf("fn main() {\n\tcolor = f32vec4(0.0);\n\tif (uv.x > 0.5) {\n\t\tcolor = sample_lod(t2, smp, uv, 0.0);\n\t}\n}\n").
