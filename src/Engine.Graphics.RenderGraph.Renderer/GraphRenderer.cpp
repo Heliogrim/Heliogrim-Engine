@@ -232,6 +232,7 @@ FrameResult GraphRenderer::frameUntimed(
 			}
 
 			target->bodies = std::move(bodies);
+			target->readbackBytes.assign(ready->readbacks().size(), 0uLL);
 			/**/
 			{
 				auto guard = concurrent::SpinLock { _lock };
@@ -461,6 +462,113 @@ FrameResult GraphRenderer::frameUntimed(
 		}
 	}
 
+	/**/
+	target->readbacks.clear();
+
+	// execute throws only before or at submit, so claimed slots are still unused
+	auto armed = true;
+	const ScopeExit rollback { [&] {
+		if (not armed) {
+			return;
+		}
+
+		for (const auto& entry : target->readbacks) {
+			entry.ring->release(entry.slot);
+		}
+
+		target->readbacks.clear();
+	} };
+
+	const auto& readbacks = compiled.readbacks();
+	if (not readbacks.empty()) {
+		// bytes are re-derived from the current extent each frame: a resize rebuilds the rings (M4)
+		auto& wanted = target->readbackWanted;
+		wanted.resize(readbacks.size());
+		auto fits = true;
+		for (auto at = 0uz; at < readbacks.size(); ++at) {
+			wanted[at] = readbackBytes(declaration.resources[readbacks[at].source.handle.index].desc, readbacks[at].source, target->extent, _counts);
+		} {
+			// one ring per readback, shared by the key's slots
+			auto guard = concurrent::SpinLock { _lock };
+			const auto found = _rings.find(target_.key);
+			fits = found != _rings.end() && found->second.graph == compiled.key() && found->second.rings.size() == readbacks.size();
+			for (auto at = 0uz; fits && at < readbacks.size(); ++at) {
+				fits = found->second.rings[at]->bytes() == wanted[at];
+			}
+
+			if (fits && not std::ranges::equal(target->rings, found->second.rings)) {
+				target->rings = found->second.rings;
+			}
+		}
+
+		if (not fits) {
+			auto next = Vector<sptr<ReadbackRing>> {};
+			for (auto at = 0uz; at < readbacks.size(); ++at) {
+				next.push_back(std::make_shared<ReadbackRing>(_device, String { readbacks[at].name }, wanted[at], frameSlots + 1u));
+			}
+
+			auto old = Vector<sptr<ReadbackRing>> {}; {
+				auto guard = concurrent::SpinLock { _lock };
+				auto& record = _rings[target_.key];
+				old = std::move(record.rings);
+				record.graph = compiled.key();
+				record.rings = next;
+				_ringAllocations.fetch_add(next.size());
+			}
+
+			target->rings = std::move(next);
+			if (not old.empty()) {
+				// an in-flight frame may still copy into the old rings
+				_device->graphicsQueue()->retire()->defer([old = std::move(old)]() mutable { old.clear(); }, reinterpret_cast<u64>(this));
+			}
+		}
+
+		for (auto at = 0uz; at < readbacks.size(); ++at) {
+			const auto& entry = readbacks[at];
+			if (skip[entry.position]) {
+				continue;
+			}
+
+			auto& ring = *target->rings[at];
+			// a full ring skips the copy and never blocks (QL4)
+			const auto slot = ring.claim(frame_);
+			if (not slot.has_value()) {
+				skip[entry.position] = true;
+				continue;
+			}
+
+			const auto& desc = declaration.resources[entry.source.handle.index].desc;
+			if (std::holds_alternative<BufferDesc>(desc)) {
+				auto have = 0uLL;
+				if (const auto resolved = external.find(entry.source.handle.index); resolved != external.end()) {
+					have = resolved->second.size;
+				} else if (const auto owned = target->state->resource(entry.source.handle); owned.has_value()) {
+					have = owned->size;
+				}
+
+				::hg::assertrt(have >= ring.bytes());
+			} else {
+				// the body copies the extent the pass context resolves from the frame state, not the one this slot derived from
+				::hg::assertrt(readbackBytes(desc, entry.source, target->state->target(), _counts) == ring.bytes());
+			}
+
+			if (target->readbackBytes[at] != ring.bytes()) {
+				target->bodies[entry.position] = makeBody<ReadbackCopyBody>(
+					entry.source, entry.target, std::holds_alternative<ImageDesc>(desc), ring.bytes()
+				);
+				target->readbackBytes[at] = ring.bytes();
+			}
+
+			external.emplace(entry.target.index, ring.resource(slot.value()));
+			target->readbacks.push_back(
+				ReadbackResult {
+					.handle = entry.handle, .name = ring.name(), .value = 0uLL, .frame = frame_, .slot = slot.value(), .ring = target->rings[at]
+				}
+			);
+		}
+	}
+	/**/
+
 	auto writtenIndices = Vector<u32> {};
 	for (auto at = 0uz; at < skip.size(); ++at) {
 		if (skip[at]) {
@@ -522,8 +630,16 @@ FrameResult GraphRenderer::frameUntimed(
 		},
 		sync_
 	);
+
+	armed = false;
 	submitted_ = true;
-	return FrameResult { .rendered = true, .key = compiled.key(), .value = value, .extent = target->extent, .skipped = skipped };
+	for (auto& entry : target->readbacks) {
+		entry.value = value;
+	}
+
+	return FrameResult {
+		.rendered = true, .key = compiled.key(), .value = value, .extent = target->extent, .skipped = skipped, .readbacks = target->readbacks
+	};
 }
 
 FrameResult GraphRenderer::frame(
@@ -593,7 +709,8 @@ FrameResult GraphRenderer::frame(
 }
 
 void GraphRenderer::release(const RenderTargetKey targetKey_) {
-	auto owned = Vector<uptr<TargetState>> {}; {
+	auto owned = Vector<uptr<TargetState>> {};
+	auto rings = KeyRings {}; {
 		auto guard = concurrent::SpinLock { _lock };
 		if (const auto running = _inUse.find(targetKey_); running != _inUse.end() && running->second != 0uL) {
 			throw std::logic_error("A render target cannot be released while one of its frames runs.");
@@ -616,20 +733,29 @@ void GraphRenderer::release(const RenderTargetKey targetKey_) {
 			self._releasing.erase(target);
 		}
 	};
-	auto releasing = Releasing { *this, targetKey_ }; {
-		auto guard = concurrent::SpinLock { _lock };
-		erase_if(
-			_targets,
-			[&](auto& item_) {
-				if (item_.first.first == targetKey_) {
-					owned.push_back(std::move(item_.second));
-					return true;
-				}
-
-				return false;
+	auto releasing = Releasing { *this, targetKey_ };
+	withLock(
+		_lock,
+		[&] {
+			if (const auto found = _rings.find(targetKey_); found != _rings.end()) {
+				rings = std::move(found->second);
+				_rings.erase(found);
 			}
-		);
-	}
+
+			erase_if(
+				_targets,
+				[&](auto& item_) {
+					if (item_.first.first == targetKey_) {
+						owned.push_back(std::move(item_.second));
+						return true;
+					}
+
+					return false;
+				}
+			);
+		}
+	);
+
 	// Every state retires and the store entry goes even when one release throws; the first failure propagates.
 	auto failed = std::exception_ptr {};
 	for (const auto& state : owned) {
@@ -642,7 +768,12 @@ void GraphRenderer::release(const RenderTargetKey targetKey_) {
 		}
 	}
 
-	owned.clear(); {
+	owned.clear();
+
+	if (not rings.rings.empty()) {
+		// a retired frame may still copy into them
+		_device->graphicsQueue()->retire()->defer([rings = std::move(rings.rings)]() mutable { rings.clear(); }, reinterpret_cast<u64>(this));
+	} {
 		auto guard = concurrent::SpinLock { _lock };
 		_store.releaseTarget(targetKey_.value());
 	}
@@ -692,6 +823,7 @@ GraphCounters GraphRenderer::counters() const noexcept {
 		.allocations = _blocks.allocations() + _store.allocations(),
 		.framesWithSkip = _framesWithSkip.load(),
 		.hitchFrames = _hitchFrames.load(),
-		.hitchMicros = _hitchMicros.load()
+		.hitchMicros = _hitchMicros.load(),
+		.ringAllocations = _ringAllocations.load()
 	};
 }
