@@ -8,7 +8,7 @@ import Engine.Reflow;
 
 namespace hg::engine::reflow::uikit {
 	class Stack :
-		public Widget,
+		public InheritMeta<Stack, Widget>,
 		public Atom<void, BoxLayoutAttributes, void> {
 	public:
 		using this_type = Stack;

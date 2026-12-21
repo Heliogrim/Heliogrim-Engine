@@ -8,7 +8,7 @@ using namespace hg::engine::reflow;
 using namespace hg;
 
 uikit::Stack::Stack() :
-	Widget(),
+	InheritMeta(),
 	Atom(
 		{},
 		{

@@ -13,7 +13,7 @@ namespace hg::engine::reflow {
 
 namespace hg::engine::reflow::uikit {
 	class Text :
-		public LeafWidget,
+		public InheritMeta<Text, LeafWidget>,
 		public Atom<TextDataAttributes, BoxLayoutAttributes, TextStyleAttributes> {
 	public:
 		using this_type = Text;

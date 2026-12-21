@@ -9,7 +9,7 @@ import Engine.Reflow;
 
 namespace hg::engine::reflow::uikit {
 	class Image :
-		public LeafWidget,
+		public InheritMeta<Image, LeafWidget>,
 		public Atom<
 			ImageDataAttributes,
 			BoxLayoutAttributes,

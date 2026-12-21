@@ -108,7 +108,7 @@ namespace ReflowModule {
 		[[nodiscard]] HostedInput hostedInput() {
 			HostedInput hosted {};
 			hosted.input = uikit::makeInputText();
-			hosted.surface = std::dynamic_pointer_cast<uikit::Surface>(hosted.input->getContent()->children()->front());
+			hosted.surface = Cast<uikit::Surface>(hosted.input->getContent()->children()->front());
 			hosted.provider = make_sptr<uikit::ThemeProvider>();
 			hosted.provider->setChild(hosted.input);
 			hosted.provider->setProviderThemes(fieldTheme());
@@ -172,16 +172,16 @@ namespace ReflowModule {
 			)
 		);
 
-		const auto column = std::dynamic_pointer_cast<uikit::VerticalLayout>(root);
+		const auto column = Cast<uikit::VerticalLayout>(root);
 		ASSERT_NE(column, nullptr);
 		EXPECT_EQ(column->get<attr::BoxLayout::padding>(), Padding { 4.F });
 		ASSERT_EQ(column->children()->size(), 2uLL);
 
-		const auto label = std::dynamic_pointer_cast<uikit::Text>(column->children()->front());
+		const auto label = Cast<uikit::Text>(column->children()->front());
 		ASSERT_NE(label, nullptr);
 		EXPECT_EQ(label->get<attr::TextData::text>(), String { "a" });
 
-		const auto surface = std::dynamic_pointer_cast<uikit::Surface>(column->children()->back());
+		const auto surface = Cast<uikit::Surface>(column->children()->back());
 		ASSERT_NE(surface, nullptr);
 		expectUnit(surface->get<attr::BoxLayout::minHeight>(), abs(20.F));
 	}
@@ -260,7 +260,7 @@ namespace ReflowModule {
 	TEST(Description, MakeButtonAddsStateSurface) {
 		auto text = make_sptr<uikit::Text>();
 		const auto button = uikit::makeButton(uikit::TextButtonCreateOptions { .component = "menu-item"sv, .text = ::hg::move(text) });
-		const auto surface = std::dynamic_pointer_cast<uikit::Surface>(button->children()->front());
+		const auto surface = Cast<uikit::Surface>(button->children()->front());
 		ASSERT_NE(surface, nullptr);
 
 		EXPECT_EQ(surface->component, String { "menu-item" });
@@ -271,7 +271,7 @@ namespace ReflowModule {
 		auto text = make_sptr<uikit::Text>();
 		const auto button = uikit::makeButton(uikit::TextButtonCreateOptions { .component = ""sv, .text = ::hg::move(text) });
 		for (const auto& child : *button->children()) {
-			EXPECT_EQ(std::dynamic_pointer_cast<uikit::Surface>(child), nullptr);
+			EXPECT_EQ(Cast<uikit::Surface>(child), nullptr);
 		}
 		EXPECT_EQ(button->children()->size(), 1uz);
 	}
@@ -380,8 +380,8 @@ namespace ReflowModule {
 		const auto described = uikit::mount(describedTree());
 		const auto imperative = imperativeTree();
 
-		const auto leftColumn = std::dynamic_pointer_cast<uikit::VerticalLayout>(described);
-		const auto rightColumn = std::dynamic_pointer_cast<uikit::VerticalLayout>(imperative);
+		const auto leftColumn = Cast<uikit::VerticalLayout>(described);
+		const auto rightColumn = Cast<uikit::VerticalLayout>(imperative);
 		ASSERT_NE(leftColumn, nullptr);
 		ASSERT_NE(rightColumn, nullptr);
 		expectBox(*leftColumn, *rightColumn);
@@ -392,8 +392,8 @@ namespace ReflowModule {
 		EXPECT_EQ(described->getName(), imperative->getName());
 		ASSERT_EQ(leftColumn->children()->size(), rightColumn->children()->size());
 
-		const auto leftLabel = std::dynamic_pointer_cast<uikit::Text>(leftColumn->children()->front());
-		const auto rightLabel = std::dynamic_pointer_cast<uikit::Text>(rightColumn->children()->front());
+		const auto leftLabel = Cast<uikit::Text>(leftColumn->children()->front());
+		const auto rightLabel = Cast<uikit::Text>(rightColumn->children()->front());
 		ASSERT_NE(leftLabel, nullptr);
 		ASSERT_NE(rightLabel, nullptr);
 		expectBox(*leftLabel, *rightLabel);
@@ -402,8 +402,8 @@ namespace ReflowModule {
 		EXPECT_EQ(leftLabel->get<attr::TextStyle::color>(), rightLabel->get<attr::TextStyle::color>());
 		EXPECT_EQ(leftLabel->getName(), rightLabel->getName());
 
-		const auto leftSurface = std::dynamic_pointer_cast<uikit::Surface>(leftColumn->children()->back());
-		const auto rightSurface = std::dynamic_pointer_cast<uikit::Surface>(rightColumn->children()->back());
+		const auto leftSurface = Cast<uikit::Surface>(leftColumn->children()->back());
+		const auto rightSurface = Cast<uikit::Surface>(rightColumn->children()->back());
 		ASSERT_NE(leftSurface, nullptr);
 		ASSERT_NE(rightSurface, nullptr);
 		expectBox(*leftSurface, *rightSurface);
@@ -564,7 +564,7 @@ namespace ReflowModule {
 
 	TEST(Description, MakeInputFloatHasFieldSurface) {
 		const auto input = uikit::makeInputFloat();
-		const auto surface = std::dynamic_pointer_cast<uikit::Surface>(input->getContent()->children()->front());
+		const auto surface = Cast<uikit::Surface>(input->getContent()->children()->front());
 		ASSERT_NE(surface, nullptr);
 		EXPECT_EQ(surface->component, String { uikit::UikitComponentNames::field });
 		EXPECT_EQ(surface->stateHost.get(), input.get());

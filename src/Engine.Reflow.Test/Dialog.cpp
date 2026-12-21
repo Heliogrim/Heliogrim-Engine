@@ -55,7 +55,7 @@ namespace ReflowModule {
 			const auto button = find<ActionButton>(handle.widget.lock(), "dialog-button-" + std::to_string(idx));
 			ASSERT_NE(button, nullptr);
 
-			const auto surface = std::dynamic_pointer_cast<Surface>(button->children()->front());
+			const auto surface = Cast<Surface>(button->children()->front());
 			ASSERT_NE(surface, nullptr);
 			/* Cancel keeps the secondary look, Ok is the primary action. */
 			const auto expected = idx == 0u ? uikit::UikitComponentNames::button : uikit::UikitComponentNames::primaryButton;

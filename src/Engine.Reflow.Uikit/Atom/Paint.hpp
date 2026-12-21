@@ -8,7 +8,7 @@ import Engine.Reflow;
 
 namespace hg::engine::reflow::uikit {
 	class Paint :
-		public LeafWidget,
+		public InheritMeta<Paint, LeafWidget>,
 		public Atom<
 			void, BoxLayoutAttributes, PaintStyleAttributes
 		> {

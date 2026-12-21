@@ -28,7 +28,7 @@ namespace ReflowModule {
 		[[nodiscard]] sptr<TabStack> findStack(ref<const sptr<Widget>> root_) {
 			auto found = sptr<TabStack> { nullptr };
 			const auto visit = [&](this auto&& self_, ref<const sptr<Widget>> widget_) -> void {
-				if (const auto tabs = std::dynamic_pointer_cast<TabStack>(widget_)) {
+				if (const auto tabs = Cast<TabStack>(widget_)) {
 					found = tabs;
 				}
 				for (const auto& child : *widget_->children()) {
@@ -368,7 +368,7 @@ namespace ReflowModule {
 	namespace {
 		[[nodiscard]] sptr<TabStack> stackOfContent(ref<const sptr<Widget>> content_) {
 			for (auto widget = content_; widget != nullptr; widget = widget->parent()) {
-				if (const auto stack = std::dynamic_pointer_cast<TabStack>(widget)) {
+				if (const auto stack = Cast<TabStack>(widget)) {
 					return stack;
 				}
 			}

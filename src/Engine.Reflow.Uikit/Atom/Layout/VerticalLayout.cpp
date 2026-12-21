@@ -11,7 +11,7 @@ VerticalLayout::VerticalLayout():
 	VerticalLayout(ReflowClassList { "[VerticalLayout]"sv }, nullptr) {}
 
 VerticalLayout::VerticalLayout(mref<ReflowClassList> classList_, mref<SharedPtr<Widget>> parent_) :
-	Widget(::hg::move(classList_), ::hg::move(parent_)),
+	InheritMeta(::hg::move(classList_), ::hg::move(parent_)),
 	Atom(
 		{},
 		{

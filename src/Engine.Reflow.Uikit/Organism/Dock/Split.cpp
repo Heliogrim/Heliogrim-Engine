@@ -15,10 +15,10 @@ namespace {
 	 * Grab area between two panels; reports pointer positions along the split axis.
 	 */
 	class SplitHandle final :
-		public Surface {
+		public InheritMeta<SplitHandle, Surface> {
 	public:
 		SplitHandle(const bool horizontal_) :
-			Surface(),
+			InheritMeta(),
 			horizontal(horizontal_) {
 			component = UikitComponentNames::splitHandle;
 		}
@@ -58,7 +58,7 @@ namespace {
 }
 
 Split::Split(const SplitAxis axis_) :
-	Widget(ReflowClassList { "[Split]"sv }, nullptr),
+	InheritMeta(ReflowClassList { "[Split]"sv }, nullptr),
 	Atom(
 		{},
 		{
@@ -336,7 +336,7 @@ float Split::handleExtent() const noexcept {
 	}
 
 	// Odd children are always the SplitHandles built in rebuild().
-	::hg::assertd(dynamic_cast<const SplitHandle*>(_children[1].get()) != nullptr);
+	::hg::assertd(Cast<SplitHandle>(_children[1].get()) != nullptr);
 	const auto& box = static_cast<const SplitHandle&>(*_children[1]).getLayoutAttributes();
 	const auto horizontal = _axis == SplitAxis::eHorizontal;
 	const auto min = horizontal ? box.valueOf<attr::BoxLayout::minWidth>() : box.valueOf<attr::BoxLayout::minHeight>();

@@ -60,7 +60,7 @@ void EdgeStripBar::addPanel(ref<const PanelId> panel_, const StringView title_, 
 	button->addChild(text);
 	button->onClick = ::hg::move(onClick_);
 
-	if (const auto vertical = std::dynamic_pointer_cast<VerticalLayout>(_row)) {
+	if (const auto vertical = Cast<VerticalLayout>(_row)) {
 		vertical->addChild(button);
 
 	} else {

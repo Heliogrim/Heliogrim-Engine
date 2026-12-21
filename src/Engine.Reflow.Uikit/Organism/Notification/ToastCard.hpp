@@ -16,7 +16,7 @@ namespace hg::engine::reflow::uikit {
 	 * Hovering reports to the centre so the fade pauses; a click runs the first action or opens the history.
 	 */
 	class ToastCard final :
-		public Stack {
+		public InheritMeta<ToastCard, Stack> {
 	public:
 		using this_type = ToastCard;
 

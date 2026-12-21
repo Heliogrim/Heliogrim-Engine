@@ -107,7 +107,7 @@ void NotificationHost::rebuild() {
 	auto old = Vector<sptr<ToastCard>> {};
 	if (const auto kids = children()) {
 		for (const auto& child : *kids) {
-			if (auto card = std::dynamic_pointer_cast<ToastCard>(child)) {
+			if (auto card = Cast<ToastCard>(child)) {
 				old.push_back(std::move(card));
 			}
 		}

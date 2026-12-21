@@ -152,7 +152,7 @@ namespace {
 }
 
 TabStack::TabStack(ref<EventRouter> router_) :
-	Stack(),
+	InheritMeta(),
 	_router(router_),
 	_column(make_sptr<VerticalLayout>()),
 	_header(make_sptr<Stack>()),
@@ -336,7 +336,7 @@ void TabStack::activate(ref<const PanelId> id_) {
 		}
 	}
 
-	if (const auto window = std::dynamic_pointer_cast<Window>(root()); window != nullptr) {
+	if (const auto window = Cast<Window>(root()); window != nullptr) {
 		auto target = it->scope->remembered();
 		if (target == nullptr) {
 			target = it->scope;

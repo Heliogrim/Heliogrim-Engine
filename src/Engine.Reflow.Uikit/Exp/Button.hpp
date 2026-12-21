@@ -12,7 +12,7 @@ import Engine.Reflow;
 
 namespace hg::engine::reflow::uikit {
 	class Button :
-		public uikit::Stack {
+		public InheritMeta<Button, uikit::Stack> {
 	public:
 		using this_type = Button;
 

@@ -6,6 +6,7 @@
 #include "../Desc/Surface.hpp"
 
 import Engine.Common;
+import Engine.Reflect;
 import Engine.Reflow;
 
 using namespace hg::engine::reflow;
@@ -78,11 +79,11 @@ SharedPtr<uikit::Button> uikit::makeButton(
 namespace {
 	void forwardStates(ref<const hg::engine::reflow::Widget> host_, ref<hg::engine::reflow::Widget> widget_) {
 		for (const auto& child : *widget_.children()) {
-			if (const auto surface = std::dynamic_pointer_cast<uikit::Surface>(child); surface && surface->inheritStates) {
+			if (const auto surface = Cast<uikit::Surface>(child); surface && surface->inheritStates) {
 				surface->onStyleStatesChanged();
-			} else if (const auto text = std::dynamic_pointer_cast<uikit::Text>(child); text && text->stateHost.lock().get() == &host_) {
+			} else if (const auto text = Cast<uikit::Text>(child); text && text->stateHost.lock().get() == &host_) {
 				text->onStyleStatesChanged();
-			} else if (const auto image = std::dynamic_pointer_cast<uikit::Image>(child);
+			} else if (const auto image = Cast<uikit::Image>(child);
 				image && image->stateHost.lock().get() == &host_) {
 				image->onStyleStatesChanged();
 			}

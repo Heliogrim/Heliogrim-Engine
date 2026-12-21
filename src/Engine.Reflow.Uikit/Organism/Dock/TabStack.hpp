@@ -19,7 +19,7 @@ namespace hg::engine::reflow::uikit {
 	 * An island: a framed header band with the tab pills above the content of the active tab; each tab's content sits in its own panel focus scope.
 	 */
 	class TabStack :
-		public Stack {
+		public InheritMeta<TabStack, Stack> {
 	public:
 		using this_type = TabStack;
 

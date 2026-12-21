@@ -9,6 +9,7 @@
 
 import Engine.Common;
 import Engine.Input;
+import Engine.Reflect;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import std;
@@ -339,7 +340,7 @@ namespace ReflowModule {
 			if (stack.size() != 2uLL) {
 				return nullptr;
 			}
-			return std::dynamic_pointer_cast<VerticalLayout>(stack[1]);
+			return Cast<VerticalLayout>(stack[1]);
 		}
 	}
 
@@ -356,8 +357,8 @@ namespace ReflowModule {
 		ASSERT_EQ(plainColumn->children()->size(), 3uLL);
 		ASSERT_EQ(kbdColumn->children()->size(), 3uLL);
 
-		const auto plainRow = std::dynamic_pointer_cast<HorizontalLayout>((*plainColumn->children())[1]);
-		const auto kbdRow = std::dynamic_pointer_cast<HorizontalLayout>((*kbdColumn->children())[1]);
+		const auto plainRow = Cast<HorizontalLayout>((*plainColumn->children())[1]);
+		const auto kbdRow = Cast<HorizontalLayout>((*kbdColumn->children())[1]);
 		ASSERT_NE(plainRow, nullptr);
 		ASSERT_NE(kbdRow, nullptr);
 
@@ -369,12 +370,12 @@ namespace ReflowModule {
 			EXPECT_EQ(row->getLayoutAttributes().get<attr::BoxLayout::widthShrink>(), 0.F);
 			EXPECT_EQ(row->getLayoutAttributes().get<attr::FlexLayout::colGap>(), 0.F);
 
-			const auto text = std::dynamic_pointer_cast<Text>((*row->children())[1]);
+			const auto text = Cast<Text>((*row->children())[1]);
 			ASSERT_NE(text, nullptr);
 			EXPECT_EQ(text->getLayoutAttributes().get<attr::BoxLayout::widthShrink>().value(), 0.F);
 			EXPECT_EQ(text->getStyleAttributes().valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eNoWrap);
 		}
 
-		EXPECT_NE(std::dynamic_pointer_cast<uikit::Stack>((*kbdRow->children())[3]), nullptr);
+		EXPECT_NE(Cast<uikit::Stack>((*kbdRow->children())[3]), nullptr);
 	}
 }

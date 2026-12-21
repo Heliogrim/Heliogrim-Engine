@@ -26,7 +26,7 @@ sptr<Widget> hg::engine::reflow::uikit::mount(mref<Desc> desc_) {
 	}
 
 	// shortcut: only the column takes children, extend with a setChild branch once a single-slot description exists.
-	const auto column = std::dynamic_pointer_cast<VerticalLayout>(widget);
+	const auto column = Cast<VerticalLayout>(widget);
 	::hg::assertrt(column != nullptr);
 	for (auto& child : desc_.children) {
 		column->addChild(mount(::hg::move(child)));

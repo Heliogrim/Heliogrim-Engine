@@ -11,7 +11,7 @@ Image::Image() :
 	Image(ReflowClassList { "[Image]"sv }, nullptr) {}
 
 Image::Image(mref<ReflowClassList> classList_, mref<SharedPtr<Widget>> parent_) :
-	LeafWidget(::hg::move(classList_), ::hg::move(parent_)),
+	InheritMeta(::hg::move(classList_), ::hg::move(parent_)),
 	Atom({}, {}, { .styleAttributes = ImageStyleAttributes { ReflowAlphaMode::eNone, engine::color { 255.F, 255.F, 255.F, 255.F } } }),
 	_uvs(
 		{

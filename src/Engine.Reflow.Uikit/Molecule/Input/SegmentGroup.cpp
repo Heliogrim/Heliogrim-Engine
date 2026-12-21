@@ -13,7 +13,7 @@ using namespace hg::engine::reflow;
 using namespace hg;
 
 uikit::SegmentGroup::SegmentGroup() :
-	Stack(),
+	InheritMeta(),
 	_items(),
 	_hovered(None) {}
 

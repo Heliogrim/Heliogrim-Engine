@@ -136,14 +136,14 @@ namespace hg::test {
 	namespace {
 		[[nodiscard]] bool hasSurface(ref<const sptr<Widget>> slot_, const StringView component_) {
 			return std::ranges::any_of(*slot_->children(), [&](ref<const sptr<Widget>> child_) {
-				const auto surface = std::dynamic_pointer_cast<Surface>(child_);
+				const auto surface = Cast<Surface>(child_);
 				return surface != nullptr && surface->component == component_;
 			});
 		}
 
 		[[nodiscard]] bool hasText(ref<const sptr<Widget>> slot_) {
 			return std::ranges::any_of(*slot_->children(), [](ref<const sptr<Widget>> child_) {
-				return std::dynamic_pointer_cast<Text>(child_) != nullptr;
+				return Cast<Text>(child_) != nullptr;
 			});
 		}
 	}
@@ -216,9 +216,9 @@ namespace hg::test {
 
 		const auto header = stack->headerOf(id);
 		const auto row = header->children()->back();
-		const auto title = std::dynamic_pointer_cast<Text>(
+		const auto title = Cast<Text>(
 			*std::ranges::find_if(*row->children(), [](ref<const sptr<Widget>> child_) {
-				return std::dynamic_pointer_cast<Text>(child_) != nullptr;
+				return Cast<Text>(child_) != nullptr;
 			})
 		);
 		ASSERT_NE(title, nullptr);
@@ -360,7 +360,7 @@ namespace hg::test {
 
 		auto line_ = sptr<Widget> { nullptr };
 		const auto visit = [&](this auto&& self_, ref<const sptr<Widget>> widget_) -> void {
-			const auto surface = std::dynamic_pointer_cast<Surface>(widget_);
+			const auto surface = Cast<Surface>(widget_);
 			if (surface != nullptr && surface->component == UikitComponentNames::islandDivider) {
 				line_ = widget_;
 			}
@@ -398,7 +398,7 @@ namespace hg::test {
 		provider->setProviderThemes(::hg::move(themes));
 		mount(provider);
 
-		const auto frame = std::dynamic_pointer_cast<Surface>(stack->children()->front());
+		const auto frame = Cast<Surface>(stack->children()->front());
 		ASSERT_NE(frame, nullptr);
 		EXPECT_EQ(frame->get<attr::PaintStyle::tint>(), tint);
 		EXPECT_EQ(frame->get<attr::PaintStyle::borderColor>(), border);
@@ -433,7 +433,7 @@ namespace hg::test {
 		mount(provider);
 
 		const auto header = stack->headerOf(PanelId { "kind", "0" });
-		const auto surface = std::dynamic_pointer_cast<Surface>(header->children()->front());
+		const auto surface = Cast<Surface>(header->children()->front());
 		ASSERT_NE(surface, nullptr);
 
 		EXPECT_NE(surface->get<attr::PaintStyle::tint>(), focusTint);

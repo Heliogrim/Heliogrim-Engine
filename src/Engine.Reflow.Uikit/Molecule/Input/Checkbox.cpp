@@ -17,7 +17,7 @@ namespace {
 }
 
 uikit::Checkbox::Checkbox(const CheckboxStyle style_, const CheckState state_) :
-	HorizontalLayout(),
+	InheritMeta(),
 	_style(style_),
 	_checked(state_),
 	_box(),
