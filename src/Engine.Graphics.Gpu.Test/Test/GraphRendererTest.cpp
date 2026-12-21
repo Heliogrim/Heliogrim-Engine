@@ -226,7 +226,6 @@ namespace hg::test::gpu {
 		/** A list-backed source with no pipeline cache behind it; handles index the requests, and nothing resolves. */
 		class ListSource :
 			public InterfaceSource,
-			public PipelineGate,
 			public PipelineSource {
 		private:
 			struct Entry {

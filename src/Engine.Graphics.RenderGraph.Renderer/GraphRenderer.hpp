@@ -86,7 +86,7 @@ namespace hg::engine::render::graph {
 		/**
 		 * @param registry_ must be frozen and outlive the renderer.
 		 * @param counts_ answers `SizeRule::countName` from scene threads and workers; empty counts every item as 0.
-		 * @param gate_ must also be the `PipelineSource` that resolves the handles it hands out; otherwise no pass is skipped for a missing pipeline.
+		 * @param pipelines_ prepares and resolves pipeline handles; null skips no pass for a missing pipeline.
 		 * @param source_ is called from scheduler workers during compiles and must outlive the renderer.
 		 */
 		GraphRenderer(
@@ -96,7 +96,7 @@ namespace hg::engine::render::graph {
 			sptr<graphics::Device> device_,
 			ref<engine::Scheduler> scheduler_,
 			ref<InterfaceSource> source_,
-			ptr<PipelineGate> gate_ = nullptr,
+			ptr<PipelineSource> pipelines_ = nullptr,
 			SceneCounts counts_ = {}
 		);
 
@@ -138,7 +138,7 @@ namespace hg::engine::render::graph {
 		ref<BlockRegistry> _registry;
 		ref<engine::Scheduler> _scheduler;
 		ref<InterfaceSource> _source;
-		ptr<PipelineGate> _gate;
+		ptr<PipelineSource> _pipelines;
 		SceneCounts _counts;
 		sptr<graphics::Device> _device;
 

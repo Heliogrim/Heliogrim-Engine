@@ -2,9 +2,9 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Accel.Effect;
+import Engine.Accel.Lang;
 import Engine.Accel.Pipeline;
 import Engine.Accel.Storage;
-import Engine.Accel.Lang;
 import Engine.Common;
 import Engine.Diagnostics;
 import Engine.Graphics.RenderGraph;
@@ -16,7 +16,6 @@ namespace hg::engine::render::graph {
 	/** Interface lookup from the lowered stages of an effect; pipelines are requested from and resolved by the pipeline cache. */
 	class CachedPipelineSource final :
 		public InterfaceSource,
-		public PipelineGate,
 		public PipelineSource {
 	public:
 		using this_type = CachedPipelineSource;

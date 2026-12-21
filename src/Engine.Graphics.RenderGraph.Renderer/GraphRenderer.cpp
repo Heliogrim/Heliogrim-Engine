@@ -34,14 +34,14 @@ GraphRenderer::GraphRenderer(
 	sptr<graphics::Device> device_,
 	ref<engine::Scheduler> scheduler_,
 	ref<InterfaceSource> source_,
-	const ptr<PipelineGate> gate_,
+	const ptr<PipelineSource> pipelines_,
 	SceneCounts counts_
 ) :
 	_shape(std::move(shape_)),
 	_registry(registry_),
 	_scheduler(scheduler_),
 	_source(source_),
-	_gate(gate_),
+	_pipelines(pipelines_),
 	_counts(std::move(counts_)),
 	_device(std::move(device_)),
 	_identityDelay(policy_.transientReleaseDelayFrames),
@@ -101,7 +101,7 @@ void GraphRenderer::request(ref<const GraphKey> key_, FeatureSet features_, cons
 						auto result = _compiler.compile(_shape, _registry, features, settings, _source);
 						if (result.has_value()) {
 							// prepared before it is cached, so a frame never activates a graph whose pipelines were not asked for
-							if (_gate != nullptr) {
+							if (_pipelines != nullptr) {
 								const auto& compiled = **result;
 								auto handles = Vector<PipelineHandle>(compiled.passes().size());
 								for (auto at = 0uz; at < handles.size(); ++at) {
@@ -119,7 +119,7 @@ void GraphRenderer::request(ref<const GraphKey> key_, FeatureSet features_, cons
 											compiled.passStates()[at]
 										};
 										desc.kind = *kind;
-										handles[at] = _gate->prepare(desc, Urgency::ePrewarm);
+										handles[at] = _pipelines->prepare(desc, Urgency::ePrewarm);
 									}
 								}
 
@@ -363,8 +363,7 @@ FrameResult GraphRenderer::frameUntimed(
 	auto skip = Vector<bool>(compiled.passes().size(), false);
 	auto pipelines = Vector<nmpt<const accel::AccelerationPipeline>>(skip.size(), nullptr);
 	auto skipped = u32 { 0uL };
-	const auto source = dynamic_cast<ptr<PipelineSource>>(_gate);
-	if (source != nullptr) {
+	if (_pipelines != nullptr) {
 		for (auto at = 0uz; at < skip.size(); ++at) {
 			const auto& effect = compiled.graph().declaration.passes[compiled.passes()[at].index].effect;
 			const auto& pass = compiled.graph().declaration.passes[compiled.passes()[at].index];
@@ -372,7 +371,7 @@ FrameResult GraphRenderer::frameUntimed(
 				continue;
 			}
 
-			pipelines[at] = source->resolve(target->handles[at]);
+			pipelines[at] = _pipelines->resolve(target->handles[at]);
 			skip[at] = effect != nullptr && pipelines[at] == nullptr;
 			skipped += skip[at] ? 1uL : 0uL;
 		}
@@ -682,7 +681,7 @@ FrameResult GraphRenderer::frameUntimed(
 	auto bodies = Vector<ptr<PassBody>>(compiled.passes().size(), nullptr);
 	for (auto at = 0uz; at < bodies.size(); ++at) {
 		if (not skip[at] && target->bodies[at].get() != nullptr) {
-			bodies[at] = dynamic_cast<ptr<PassBody>>(static_cast<ptr<BodyBase>>(target->bodies[at].get()));
+			bodies[at] = static_cast<ptr<PassBody>>(target->bodies[at].get());
 		}
 	}
 
@@ -713,8 +712,8 @@ FrameResult GraphRenderer::frameUntimed(
 			return found == persistents->end() || _store.isWritten(found->second);
 		},
 		pipelines,
-		[gate = _gate, source](ref<const PassPipelineDesc> desc_) -> nmpt<const accel::AccelerationPipeline> {
-			return source != nullptr ? source->resolve(gate->prepare(desc_, Urgency::eVisible)) : nullptr;
+		[source = _pipelines](ref<const PassPipelineDesc> desc_) -> nmpt<const accel::AccelerationPipeline> {
+			return source != nullptr ? source->resolve(source->prepare(desc_, Urgency::eVisible)) : nullptr;
 		},
 		sync_
 	);
@@ -740,7 +739,7 @@ FrameResult GraphRenderer::frame(
 	ref<const FrameSync> sync_
 ) {
 	const auto began = std::chrono::steady_clock::now();
-	const auto overlapped = _gate != nullptr && _gate->inflight() > 0uL;
+	const auto overlapped = _pipelines != nullptr && _pipelines->inflight() > 0uL;
 
 	/* acquire and present semaphores must be consumed whether or not the frame submitted */
 	const auto consume = [&] {
@@ -770,7 +769,7 @@ FrameResult GraphRenderer::frame(
 
 	const auto micros = static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).
 		count());
-	const auto inflight = overlapped || (_gate != nullptr && _gate->inflight() > 0uL);
+	const auto inflight = overlapped || (_pipelines != nullptr && _pipelines->inflight() > 0uL);
 
 	// the ring is copied under the lock; the median is computed outside it
 	auto before = FrameTimes {}; {
@@ -913,7 +912,7 @@ u32 GraphRenderer::inflightCompiles() const noexcept {
 GraphCounters GraphRenderer::counters() const noexcept {
 	return GraphCounters {
 		.compiles = _compiles.load(),
-		.pipelineCreations = _gate != nullptr ? _gate->driverCreates() : 0uLL,
+		.pipelineCreations = _pipelines != nullptr ? _pipelines->driverCreates() : 0uLL,
 		.allocations = _blocks.allocations() + _store.allocations(),
 		.framesWithSkip = _framesWithSkip.load(),
 		.hitchFrames = _hitchFrames.load(),
