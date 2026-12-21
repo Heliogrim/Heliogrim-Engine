@@ -17,7 +17,8 @@ namespace hg::engine::resource {
 }
 
 namespace hg::engine::resource {
-	class macro_novtable ResourceBase {
+	class macro_novtable ResourceBase :
+		public InheritBase<ResourceBase> {
 	public:
 		friend class ::hg::engine::resource::ManageGuard;
 

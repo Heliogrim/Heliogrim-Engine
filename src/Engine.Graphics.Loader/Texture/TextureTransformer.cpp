@@ -118,7 +118,7 @@ void TextureTransformer::partialTranspose(
 	/**/
 
 	using cow_type = resource::CopyOnWriteResource<TextureResource::value_type>;
-	const auto cow = dynamic_cast<ptr<cow_type>>(to_.get());
+	const auto cow = ::hg::Cast<cow_type>(to_.get());
 	assert(cow != nullptr);
 
 	const auto device = _pool->device();

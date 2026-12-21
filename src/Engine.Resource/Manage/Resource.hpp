@@ -15,7 +15,7 @@ import Engine.Common;
 namespace hg::engine::resource {
 	template <typename ManagedType_>
 	class macro_novtable Resource :
-		public ResourceBase {
+		public InheritMeta<Resource<ManagedType_>, ResourceBase> {
 	public:
 		using this_type = Resource<ManagedType_>;
 
@@ -30,18 +30,15 @@ namespace hg::engine::resource {
 		 * @date 27.08.2021
 		 */
 		constexpr Resource() noexcept:
-			ResourceBase(),
 			_value(nullptr) {}
 
 		template <typename Type_ = ManagedType_> requires std::is_default_constructible_v<Type_>
 		constexpr Resource(std::in_place_t) noexcept(std::is_nothrow_default_constructible_v<Type_>) :
-			ResourceBase(),
 			_value(make_ptr<value_type>()) {
 			this->drawSerial();
 		}
 
 		constexpr Resource(value_type* __restrict value_) noexcept :
-			ResourceBase(),
 			_value(value_) {
 			if (_value != nullptr) {
 				this->drawSerial();
@@ -50,7 +47,6 @@ namespace hg::engine::resource {
 
 		template <typename... Args_> requires std::is_constructible_v<value_type, Args_...>
 		constexpr Resource(Args_&&... args_) noexcept(std::is_nothrow_constructible_v<value_type, Args_...>) :
-			ResourceBase(),
 			_value(make_ptr<value_type, Args_...>(std::forward<Args_>(args_)...)) {
 			this->drawSerial();
 		}
