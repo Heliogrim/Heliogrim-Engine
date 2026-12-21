@@ -6,6 +6,7 @@
 #include "../vkinc.hpp"
 #include "../Command/CommandQueue.hpp"
 #include "../Library/Types.hpp"
+#include "../Memory/MemoryType.hpp"
 #include "../Memory/VkAllocator.hpp"
 #include "../Surface/Surface.hpp"
 
@@ -196,6 +197,13 @@ void Device::setup() {
 		vk::PhysicalDevice { _physicalDevice }.getProperties2(&chain.get<vk::PhysicalDeviceProperties2>());
 		_maxBufferSize = chain.get<vk::PhysicalDeviceVulkan13Properties>().maxBufferSize;
 		_limits = make_uptr<vk::PhysicalDeviceLimits>(chain.get<vk::PhysicalDeviceProperties2>().properties.limits);
+	}
+
+	{
+		const auto required = vk::MemoryPropertyFlags { vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent };
+		if (not find_memory_type(vk::PhysicalDevice { _physicalDevice }, ~0u, required).has_value()) {
+			::hg::panic("no HOST_VISIBLE | HOST_COHERENT memory type: the readback ring needs one");
+		}
 	}
 
 	constexpr float defaultQueuePriority = 0.0F;
