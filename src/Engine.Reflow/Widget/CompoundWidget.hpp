@@ -5,7 +5,7 @@
 
 namespace hg::engine::reflow {
 	class CompoundWidget :
-		public Widget {
+		public InheritMeta<CompoundWidget, Widget> {
 	public:
 		using this_type = CompoundWidget;
 

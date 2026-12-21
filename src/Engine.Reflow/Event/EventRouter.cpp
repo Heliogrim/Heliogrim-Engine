@@ -796,7 +796,7 @@ void EventRouter::moveFocus(ref<const sptr<Window>> window_, ref<const sptr<Widg
 	}
 
 	for (const auto& widget : chain) {
-		if (const auto scope = std::dynamic_pointer_cast<FocusScope>(widget); scope != nullptr && scope != target_) {
+		if (const auto scope = Cast<FocusScope>(widget); scope != nullptr && scope != target_) {
 			scope->_remembered = target_;
 		}
 	}

@@ -4,11 +4,11 @@ using namespace hg::engine::reflow;
 using namespace hg;
 
 CompoundWidget::CompoundWidget(mref<ReflowClassList> classList_, mref<SharedPtr<Widget>> parent_) :
-	Widget(::hg::move(classList_), ::hg::move(parent_)),
+	InheritMeta(::hg::move(classList_), ::hg::move(parent_)),
 	_children() {}
 
 CompoundWidget::CompoundWidget(mref<SharedPtr<Widget>> content_, mref<ReflowClassList> classList_, mref<SharedPtr<Widget>> parent_) :
-	Widget(::hg::move(classList_), ::hg::move(parent_)),
+	InheritMeta(::hg::move(classList_), ::hg::move(parent_)),
 	_children(::hg::move(content_)) {}
 
 CompoundWidget::~CompoundWidget() = default;

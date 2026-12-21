@@ -1,10 +1,10 @@
 #pragma once
 
 #include <Engine.Common/Sal.hpp>
+#include <Engine.Reflow/ReflowPhase.hpp>
 #include <Engine.Reflow.Theming/ReflowClassList.hpp>
 #include <Engine.Reflow.Theming/StyleStates.hpp>
 #include <Engine.Reflow.Theming/ThemeProvisioner.hpp>
-#include <Engine.Reflow/ReflowPhase.hpp>
 
 #include "WidgetState.hpp"
 #include "../ReflowAxis.hpp"
@@ -50,6 +50,7 @@ namespace hg::engine::reflow {
 	/**/
 
 	class Widget :
+		public InheritBase<Widget>,
 		public SharedFromThis<Widget> {
 	private:
 		friend class AttributeBatch;
@@ -333,4 +334,5 @@ namespace hg::engine::reflow {
 		}
 		return Some(*static_cast<ptr<Ctx_>>(value));
 	}
+
 }

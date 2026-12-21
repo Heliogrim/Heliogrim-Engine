@@ -18,7 +18,7 @@ namespace hg::engine::reflow {
 
 namespace hg::engine::reflow {
 	class Window :
-		public Widget,
+		public InheritMeta<Window, Widget>,
 		public theming::ThemeProvisioner {
 	public:
 		friend class ::hg::engine::reflow::EventRouter;
