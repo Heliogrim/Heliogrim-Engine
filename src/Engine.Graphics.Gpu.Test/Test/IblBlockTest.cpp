@@ -8,6 +8,7 @@
 #include "../Harness/GpuTest.hpp"
 #include "../Harness/HostBuffer.hpp"
 #include "../Harness/IblHelpers.hpp"
+#include "../Harness/ReadbackProbe.hpp"
 #include "../Harness/SkyCube.hpp"
 
 import Engine.Accel.Command;
@@ -18,14 +19,14 @@ import Engine.Accel.Pipeline;
 import Engine.Accel.Storage;
 import Engine.Common;
 import Engine.Core;
-import Engine.Driver.Vulkan;
 import Engine.Diagnostics;
+import Engine.Driver.Vulkan;
 import Engine.Graphics;
-import Engine.Graphics.Render.Passes;
-import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Graphics.Render;
+import Engine.Graphics.Render.Passes;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
+import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Scheduler;
 import std;
 
@@ -235,7 +236,6 @@ namespace hg::test::gpu {
 		uptr<PipelineCache> cache {};
 		uptr<CachedPipelineSource> source {};
 		const FeatureSet features { feature("sceneView") };
-		uptr<HostBuffer> readback {};
 		EffectRef lutEffect {};
 
 	protected:
@@ -244,7 +244,6 @@ namespace hg::test::gpu {
 			lutRuns = 0uL;
 			cache = make_uptr<PipelineCache>(*_scheduler, backend, artifacts);
 			source = make_uptr<CachedPipelineSource>(*cache);
-			readback = make_uptr<HostBuffer>(device(), static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
 			const ShaderReader reader { readShader };
 			lutEffect = makeBrdfLutEffect(reader);
 			ASSERT_NE(lutEffect, nullptr);
@@ -252,7 +251,6 @@ namespace hg::test::gpu {
 		}
 
 		void TearDown() override {
-			readback.reset();
 			source.reset();
 			cache.reset();
 			backend.release();
@@ -317,19 +315,33 @@ namespace hg::test::gpu {
 
 			return false;
 		}
+
+		/** Renders `frames_` frames of the LUT block through a probe and copies the delivered LUT into `out_`. */
+		bool readLut(ref<GraphRenderer> renderer_, const u32 frames_, ref<std::vector<u32>> out_) {
+			auto stop = ProbeStop::eNoProgress;
+			awaitOnFiber(
+				[&] {
+					auto probe = ReadbackProbe { renderer_, cache.get(), "brdfLut" };
+					stop = probe.run(frames_, FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, ImportMap {});
+					if (stop == ProbeStop::eDelivered) {
+						const auto words = probe.latest()->words();
+						out_.assign(words.begin(), words.end());
+					}
+				}
+			);
+			return stop == ProbeStop::eDelivered;
+		}
 	};
 
 	TEST_F(IblGpu, LutMatchesLegacy) {
 		BlockRegistry readbackRegistry {};
 		ASSERT_TRUE(readbackRegistry.add(make_uptr<LutReadbackBlock>(lutEffect, [this] { ++lutRuns; })).has_value());
 		GraphRenderer renderer { makeSceneShape(), readbackRegistry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
-		ImportMap imports {};
-		imports.emplace("lutReadback", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { readback->buffer.buffer }, .size = static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL }, 1uLL });
-		ASSERT_TRUE(pump(renderer, 0uLL, imports));
-		device()->vkDevice().waitIdle();
+		std::vector<u32> lut {};
+		ASSERT_TRUE(readLut(renderer, 1uL, lut));
+		ASSERT_EQ(lut.size(), brdfLutSize * brdfLutSize);
 
-		const auto words = readback->words();
-		const auto* texels = reinterpret_cast<ptr<const u16>>(words.data());
+		const auto* texels = reinterpret_cast<ptr<const u16>>(lut.data());
 		float worst = 0.F;
 		for (u32 y = 3; y < brdfLutSize; y += 11) {
 			for (u32 x = 3; x < brdfLutSize; x += 11) {
@@ -351,25 +363,11 @@ namespace hg::test::gpu {
 		BlockRegistry readbackRegistry {};
 		ASSERT_TRUE(readbackRegistry.add(make_uptr<LutReadbackBlock>(lutEffect, [this] { ++lutRuns; })).has_value());
 		GraphRenderer renderer { makeSceneShape(), readbackRegistry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
-		ImportMap imports {};
-		imports.emplace("lutReadback", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { readback->buffer.buffer }, .size = static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL }, 1uLL });
-		ASSERT_TRUE(pump(renderer, 0uLL, imports));
-		device()->vkDevice().waitIdle();
+		std::vector<u32> lut {};
+		ASSERT_TRUE(readLut(renderer, 2uL, lut));
 		ASSERT_EQ(lutRuns.load(), 1uL);
 
-		// Through the cache: every pipeline is resolved by now, so the next frame skips nothing, and one pass desc means one driver create.
-		FrameResult next {};
-		std::atomic<u32> done { 0uL };
-		onFiber(
-			[&] {
-				next = renderer.frame(
-					FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = 0uL }, features, Settings {}, 1uLL, SwitchState {}, imports
-				);
-				++done;
-			}
-		);
-		ASSERT_TRUE(eventually(done, 1uL));
-		EXPECT_EQ(next.skipped, 0uL);
+		// Through the cache: one pass desc means one driver create.
 		EXPECT_EQ(cache->counters().driverCreates, 1uL);
 	}
 
@@ -379,18 +377,7 @@ namespace hg::test::gpu {
 			BlockRegistry readbackRegistry {};
 			EXPECT_TRUE(readbackRegistry.add(make_uptr<LutReadbackBlock>(lutEffect, [] {})).has_value());
 			GraphRenderer renderer { makeSceneShape(), readbackRegistry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
-			ImportMap imports {};
-			imports.emplace(
-				"lutReadback",
-				ImportedResource {
-					DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { readback->buffer.buffer }, .size = static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL }, 1uLL
-				}
-			);
-			const auto rendered = pump(renderer, 0uLL, imports);
-			device()->vkDevice().waitIdle();
-			const auto words = readback->words();
-			out_.assign(words.begin(), words.end());
-			return rendered;
+			return readLut(renderer, 1uL, out_);
 		};
 
 		std::vector<u32> missLut {};

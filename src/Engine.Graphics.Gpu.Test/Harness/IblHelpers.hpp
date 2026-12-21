@@ -47,24 +47,7 @@ namespace hg::test::gpu {
 		return TargetExtent { .extent = math::uivec3 { size_, size_, 1 } };
 	}
 
-	class LutCopyBody final :
-		public PassBody {
-	public:
-		LutCopyBody(const ResourceHandle lut_, const ResourceHandle out_) :
-			lut(lut_),
-			out(out_) {}
-
-	public:
-		ResourceHandle lut;
-		ResourceHandle out;
-
-	public:
-		void record(ref<PassContext> context_) override {
-			context_.commands().copy(whole(lut), out, brdfLutSize, brdfLutSize, 1u);
-		}
-	};
-
-	/** Declares the LUT through declareBrdfLut and copies it into an imported buffer; blocks cannot read each other's resources. */
+	/** Declares the LUT through declareBrdfLut and reads it back to the host. */
 	class LutReadbackBlock final :
 		public EffectBlock {
 	public:
@@ -85,18 +68,7 @@ namespace hg::test::gpu {
 			builder_.provides(feature("sceneView"));
 			const auto lut = declareBrdfLut(builder_, effect, onRecord);
 
-			const SizeRule fixed {
-				.mode = SizeRule::Mode::eFixed, .bytes = static_cast<u64>(brdfLutSize) * brdfLutSize * 4uLL, .stride = 0uLL, .countName = {},
-				.capacity = 0uLL, .growth = 1.F
-			};
-			const auto out = builder_.import(
-				"lutReadback", BufferDesc { .size = fixed }, RestingState { vk::ImageLayout::eUndefined, Access::eTransferDst }
-			);
-			builder_.pass("readback", [lut, out] { return makeBody<LutCopyBody>(lut, out); })
-			        .kind(PassKind::eTransfer)
-			        .reads(lut, Access::eTransferSrc)
-			        .writes(out, Access::eTransferDst);
-			builder_.slot(slot("lighting")).contributes(out);
+			static_cast<void>(builder_.readback(lut));
 		}
 	};
 }
