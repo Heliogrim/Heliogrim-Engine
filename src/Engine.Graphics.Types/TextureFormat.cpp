@@ -53,6 +53,7 @@ s64 engine::graphics::formatDataSize(const TextureFormat format_) noexcept {
 		case TextureFormat::eR32Uint:
 		case TextureFormat::eR32Sfloat:
 		case TextureFormat::eR16G16Uint:
+		case TextureFormat::eR16G16Sfloat:
 		case TextureFormat::eR8G8B8A8Unorm:
 		case TextureFormat::eR8G8B8A8Srgb: {
 			return 4LL;
