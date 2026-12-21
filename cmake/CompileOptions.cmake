@@ -343,6 +343,9 @@ if ("${CMAKE_CXX_COMPILER_ID}" MATCHES "GNU" OR "${CMAKE_CXX_COMPILER_ID}" MATCH
 			-Wuninitialized
 			-Wmissing-field-initializers
 
+			# No RTTI: type queries go through the engine meta or virtual hooks.
+			$<IF:$<STREQUAL:${CMAKE_CXX_COMPILER_FRONTEND_VARIANT},MSVC>,/GR-,-fno-rtti>
+
 			-Wno-c++11-compat
 			-Wno-c++14-compat
 			-Wno-c++17-compat
