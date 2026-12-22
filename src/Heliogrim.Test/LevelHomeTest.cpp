@@ -28,6 +28,7 @@ namespace hg::test {
 		using engine::core::Universe;
 		using HeliogrimApi::actorByGuid;
 		using HeliogrimApi::RefHolderActor;
+		using HeliogrimApi::RefHolderComponent;
 		using HeliogrimApi::RefLinkActor;
 		using HeliogrimApi::writeRefHolder;
 		using HeliogrimApi::test_engine::MockScene;
@@ -50,6 +51,12 @@ namespace hg::test {
 				}
 			}
 			return count;
+		}
+
+		void expectSaveRefused(ref<const Level> level_) {
+			const auto saved = checkSaveAllowed(level_);
+			ASSERT_FALSE(saved.has_value());
+			EXPECT_EQ(String { saved.error().front().code()->key }, "save-refused");
 		}
 
 		class LevelHome :
@@ -256,5 +263,45 @@ namespace hg::test {
 
 		EXPECT_TRUE(level->carriesUnknownData());
 		EXPECT_EQ(_context->adds, 0uz);
+	}
+
+	TEST_F(LevelHome, DanglingRefRefusesSave) {
+		writePair();
+		const auto level = load();
+		ASSERT_TRUE(checkSaveAllowed(*level).has_value());
+
+		ASSERT_TRUE(level->destroyActor(actorByGuid(*level, _guidB)));
+
+		expectSaveRefused(*level);
+		const auto saved = checkSaveAllowed(*level);
+		ASSERT_FALSE(saved.has_value());
+		const auto note = "level " + encodeGuid4228(level->guid()) + " / actor " + encodeGuid4228(_guidA)
+			+ " / target: target is gone";
+		EXPECT_TRUE(std::ranges::contains(saved.error().front().notes(), note));
+	}
+
+	TEST_F(LevelHome, DanglingComponentRefRefusesSave) {
+		writeLevel(
+			[&](auto& actors_) {
+				{
+					auto actor = actors_.addRecordSlot().intoStruct();
+					actor.template insertSlot<u64>(Symbols::Type) << hg::Actor::typeId.data;
+					insert_named_guid_slot<ActorGuid>(actor, Symbols::Guid, _guidA);
+					auto components = actor.insertRecordSlot(Symbols::Components).intoSeq();
+					auto component = components.addRecordSlot().intoStruct();
+					component.template insertSlot<u64>(Symbols::Type) << RefHolderComponent::typeId.data;
+					insert_named_guid_slot<ComponentGuid>(component, Symbols::Guid, generate_component_guid());
+					component.template insertSlot<s8>(Symbols::Parent) << s8 { -1 };
+					insert_named_guid_slot<ActorGuid>(component, "peer", _guidB);
+				}
+				writeHolder(actors_, _guidB, invalid_actor_guid);
+			}
+		);
+		const auto level = load();
+		ASSERT_TRUE(checkSaveAllowed(*level).has_value());
+
+		ASSERT_TRUE(level->destroyActor(actorByGuid(*level, _guidB)));
+
+		expectSaveRefused(*level);
 	}
 }

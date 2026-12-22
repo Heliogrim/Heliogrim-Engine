@@ -152,12 +152,34 @@ Result<void, engine::diag::Diagnostics> engine::core::checkSaveAllowed(ref<const
 	if (level_.carriesUnknownData()) {
 		notes.emplace_back("level " + encodeGuid4228(level_.guid()) + ": records were skipped on load");
 	}
+	const auto serial = engine::SerializationModule::get();
 	for (const auto actor : level_.getActors()) {
+		const auto subject = "level " + encodeGuid4228(level_.guid()) + " / actor " + encodeGuid4228(actor->guid());
 		if (actor->carriesUnknownData()) {
-			notes.push_back(
-				"level " + encodeGuid4228(level_.guid()) + " / actor " + encodeGuid4228(actor->guid()) +
-				": fields or components were not understood on load"
-			);
+			notes.push_back(subject + ": fields or components were not understood on load");
+		}
+
+		const auto noteDangling = [&notes, &subject](const Opt<String>& field_) {
+			if (field_.has_value()) {
+				notes.push_back(subject + " / " + *field_ + ": target is gone");
+			}
+		};
+
+		const auto actorScheme = serial->getActorScheme(actor->getMetaClass()->typeId());
+		if (actorScheme.has_value() && actorScheme->findDanglingRef != nullptr) {
+			noteDangling(actorScheme->findDanglingRef(*actor));
+		}
+
+		// An archetype actor's scheme covers its components.
+		if (actor->getArchetype() != nullptr) {
+			continue;
+		}
+
+		for (const auto* const component : actor->getComponents()) {
+			const auto scheme = serial->getComponentScheme(component->getMetaClass()->typeId());
+			if (scheme.has_value() && scheme->findDanglingRef != nullptr) {
+				noteDangling(scheme->findDanglingRef(*component));
+			}
 		}
 	}
 
@@ -167,7 +189,7 @@ Result<void, engine::diag::Diagnostics> engine::core::checkSaveAllowed(ref<const
 
 	engine::diag::Diagnostic refusal = engine::diag::Diagnostic::error(
 		engine::serialization::codes::ser("save-refused"),
-		"level holds data this build did not understand; saving would drop it"
+		"level holds data that saving would drop"
 	);
 	for (auto& note : notes) {
 		refusal.addNote(::hg::move(note));
