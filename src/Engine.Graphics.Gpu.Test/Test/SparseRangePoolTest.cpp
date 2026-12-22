@@ -19,7 +19,7 @@ namespace {
 		public ExecutorGpu {};
 }
 
-TEST_F(SparseRangePoolGpu, PooledClampsToMaxBufferSize) {
+TEST_F(SparseRangePoolGpu, PooledClampsToDeviceLimits) {
 
 	if (device()->maxBufferSize() > 4uLL * 1024uLL * 1024uLL * 1024uLL) {
 		GTEST_SKIP() << "maxBufferSize above 4 GiB; a pool of that size may exceed the sparse address space";
@@ -31,10 +31,58 @@ TEST_F(SparseRangePoolGpu, PooledClampsToMaxBufferSize) {
 
 	const auto view = pool.acquire(256uLL);
 	ASSERT_NE(view, nullptr);
-	EXPECT_EQ(view->owner().size(), device()->maxBufferSize());
+	EXPECT_EQ(
+		view->owner().size(),
+		(std::min)(
+			(std::min)(device()->maxBufferSize(), u64 { device()->limits().maxStorageBufferRange }),
+			2uLL * 1024uLL * 1024uLL * 1024uLL
+		)
+	);
 
 	device()->vkDevice().waitIdle();
 	pool.destroy();
+}
+
+TEST_F(SparseRangePoolGpu, LegacyPoolClampsToStorageRange) {
+
+	const auto features = device()->vkPhysicalDevice().getFeatures();
+	if (not features.sparseBinding || not features.sparseResidencyBuffer) {
+		GTEST_SKIP() << "device lacks sparseBinding/sparseResidencyBuffer; SparseRangePooled cannot create its buffer (W15.23)";
+	}
+
+	const auto maxBufferSize = device()->maxBufferSize();
+	const auto maxStorageBufferRange = static_cast<u64>(device()->limits().maxStorageBufferRange);
+	RecordProperty("maxBufferSize", std::to_string(maxBufferSize));
+	RecordProperty("maxStorageBufferRange", std::to_string(maxStorageBufferRange));
+
+	const auto check = [&](const ptr<const char> name_, const vk::BufferUsageFlags usage_, const u64 request_, const u64 elementSize_) {
+		auto pool = SparseRangePooled<void> { device() };
+		pool._vkBufferUsage = usage_ | vk::BufferUsageFlagBits::eTransferSrc | vk::BufferUsageFlagBits::eTransferDst;
+		pool.setup(request_, elementSize_);
+
+		const auto capacity = pool.tailSpace();
+		const auto reservation = legacyPoolReservation(request_, maxBufferSize, maxStorageBufferRange, elementSize_);
+		RecordProperty(std::string { name_ } + "Reservation", std::to_string(reservation));
+		RecordProperty(std::string { name_ } + "Capacity", std::to_string(capacity));
+
+		auto view = pool.acquire(elementSize_);
+		ASSERT_NE(view, nullptr);
+		const auto alignment = static_cast<u64>(view->owner().memory()->layout().align);
+		EXPECT_EQ(view->owner().size(), reservation);
+		EXPECT_EQ(capacity, reservation / alignment * alignment / elementSize_ * elementSize_);
+		EXPECT_EQ(capacity % elementSize_, 0uLL);
+		// pages are bound whole, so the page holding the last usable element has to end inside the buffer
+		EXPECT_LE((capacity + alignment - 1uLL) / alignment * alignment, reservation);
+		EXPECT_LE(capacity, maxStorageBufferRange);
+
+		view.reset();
+		device()->vkDevice().waitIdle();
+		pool.destroy();
+	};
+
+	constexpr auto elements = 1024uLL * 1024uLL * 1024uLL;
+	check("vertex", vk::BufferUsageFlagBits::eVertexBuffer, elements * 52uLL, 52uLL);
+	check("index", vk::BufferUsageFlagBits::eIndexBuffer, elements * 4uLL, 4uLL);
 }
 
 TEST_F(SparseRangePoolGpu, PooledReportsExhaustion) {
