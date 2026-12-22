@@ -1,6 +1,6 @@
-#include "ArtifactStore.hpp"
+module;
 
-#include "PipelineStateKey.hpp"
+module Engine.Accel.Storage;
 
 import Engine.Accel.Effect;
 import Engine.Accel.Lang;

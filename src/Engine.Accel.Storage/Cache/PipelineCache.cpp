@@ -1,10 +1,13 @@
-#include "PipelineCache.hpp"
+module;
+
+module Engine.Accel.Storage;
 
 import Engine.Accel.Effect;
 import Engine.Accel.Lang;
 import Engine.Asserts;
 import Engine.Logging;
 import Engine.Scheduler;
+import std;
 
 using namespace hg::engine::accel;
 using namespace hg::engine::render::graph;

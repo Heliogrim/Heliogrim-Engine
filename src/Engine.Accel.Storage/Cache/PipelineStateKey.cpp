@@ -1,4 +1,6 @@
-#include "PipelineStateKey.hpp"
+module;
+
+module Engine.Accel.Storage;
 
 import Engine.Accel.Compile;
 import Engine.Accel.Lang;

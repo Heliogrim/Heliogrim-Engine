@@ -1,15 +1,15 @@
-#pragma once
+module;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
+export module Engine.Accel.Storage:Cache.ArtifactStore;
+
 import Engine.Accel.Compile;
 import Engine.Accel.Lang;
 import Engine.Accel.Pipeline;
 import Engine.Async;
 import Engine.Common;
 import std;
-#endif
 
-namespace hg::engine::accel {
+export namespace hg::engine::accel {
 	/** Days since the Unix epoch (system clock). */
 	[[nodiscard]] u32 currentDay() noexcept;
 
