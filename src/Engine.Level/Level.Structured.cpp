@@ -134,7 +134,10 @@ void access::Structure<engine::core::Level>::hydrate(cref<StructScopedSlot> reco
 	}
 
 	for (auto& actor : staged) {
-		target_.addActor(::hg::move(actor));
+		if (target_.addActor(::hg::move(actor)) == nullptr) {
+			// `staged` keeps the actor and destroys it; a save would drop it.
+			target_.markUnknownData();
+		}
 	}
 
 	if (record_.reportUnreadKeys()) {
