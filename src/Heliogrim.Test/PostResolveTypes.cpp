@@ -101,3 +101,38 @@ void HeliogrimApi::writeRefHolder(
 		insert_named_guid_slot<ActorGuid>(component, "peer", target_);
 	}
 }
+
+Arci<::hg::engine::core::Level> HeliogrimApi::loadExpectingSuccess(
+	ref<::hg::engine::resource::BufferArchive> archive_,
+	ref<::hg::engine::diag::CollectingSink> sink_,
+	mref<Arci<::hg::engine::core::Level>> into_
+) {
+	archive_.seek(0);
+	auto loaded = ::hg::engine::core::loadLevel(archive_, "t", sink_, ::hg::move(into_));
+	EXPECT_TRUE(loaded.has_value());
+	EXPECT_FALSE(sink_.hasErrors());
+	return loaded.has_value() ? ::hg::move(loaded.value()) : ::hg::engine::core::make_root_like_level();
+}
+
+size_t HeliogrimApi::codes(ref<const ::hg::engine::diag::CollectingSink> sink_, const StringView key_) {
+	size_t found = 0uz;
+	for (const auto& item : sink_.items()) {
+		found += item.code() != nullptr && item.code()->key == key_;
+	}
+	return found;
+}
+
+void HeliogrimApi::expectSaveRefused(ref<const ::hg::engine::core::Level> level_) {
+	const auto saved = ::hg::engine::core::checkSaveAllowed(level_);
+	ASSERT_FALSE(saved.has_value());
+	EXPECT_EQ(String { saved.error().front().code()->key }, "save-refused");
+}
+
+void HeliogrimApi::expectTarget(ref<const ::hg::engine::core::Level> level_, const ActorGuid holder_, const ActorGuid target_) {
+	const auto holder = actorByGuid(level_, holder_);
+	ASSERT_NE(holder, nullptr);
+	ASSERT_NE(actorByGuid(level_, target_), nullptr);
+	const auto target = static_cast<cref<RefHolderActor>>(*holder).target.get();
+	ASSERT_TRUE(target.has_value());
+	EXPECT_EQ(std::addressof(target.value()), std::addressof(*actorByGuid(level_, target_)));
+}

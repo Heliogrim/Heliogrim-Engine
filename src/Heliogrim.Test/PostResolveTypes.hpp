@@ -7,8 +7,11 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.ACS;
+import Engine.Diagnostics;
 import Engine.Level;
+import Engine.Resource.Archive;
 import Engine.Serialization;
+import Engine.Serialization.Structures;
 import Heliogrim.Actors;
 import std;
 #endif
@@ -76,6 +79,30 @@ namespace HeliogrimApi {
 		const ActorGuid camera_ = {},
 		const Opt<ComponentGuid> ownComponent_ = None
 	);
+
+	/* Writes a level archive; `write_` adds the actor records. */
+	void writeLevel(ref<::hg::engine::resource::BufferArchive> archive_, const auto& write_) {
+		namespace ser = ::hg::engine::serialization;
+		auto structured = ser::StructuredArchive { archive_ };
+		auto root = structured.insertRootSlot().intoStruct();
+		ser::access::Structure<::hg::math::Bounding>::serialize(::hg::math::Bounding {}, root.insertStructSlot("bounding"));
+		auto actors = root.insertRecordSlot(ser::Symbols::Components).intoSeq();
+		write_(actors);
+	}
+
+	// Loads from the start of `archive_` and expects success without errors.
+	[[nodiscard]] Arci<::hg::engine::core::Level> loadExpectingSuccess(
+		ref<::hg::engine::resource::BufferArchive> archive_,
+		ref<::hg::engine::diag::CollectingSink> sink_,
+		mref<Arci<::hg::engine::core::Level>> into_ = nullptr
+	);
+
+	[[nodiscard]] size_t codes(ref<const ::hg::engine::diag::CollectingSink> sink_, const StringView key_);
+
+	void expectSaveRefused(ref<const ::hg::engine::core::Level> level_);
+
+	// `holder_` is a `RefHolderActor` whose `target` is bound to `target_`.
+	void expectTarget(ref<const ::hg::engine::core::Level> level_, const ActorGuid holder_, const ActorGuid target_);
 }
 
 template <>
