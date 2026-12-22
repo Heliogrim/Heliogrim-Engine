@@ -30,6 +30,16 @@ void engine::core::Universe::teardown() {
 	_levels.clear();
 }
 
+void engine::core::Universe::publishActors(std::span<const ptr<Actor>> actors_) {
+
+	const auto ctx = _scene->registerContext();
+	for (auto* const actor : actors_) {
+		if (actor != nullptr) {
+			actor->registerComponents(*this, *ctx.get());
+		}
+	}
+}
+
 nmpt<engine::scene::SceneBase> engine::core::Universe::getScene() const noexcept {
 	return _scene.get();
 }
@@ -37,11 +47,7 @@ nmpt<engine::scene::SceneBase> engine::core::Universe::getScene() const noexcept
 void engine::core::Universe::commitLevel(ref<core::Level> level_) {
 
 	level_.setOwnerUniverse(Some<ref<Universe>>(*this));
-	const auto ctx = _scene->registerContext();
-
-	for (auto actor : level_.getActors()) {
-		actor->registerComponents(*this, *ctx.get());
-	}
+	publishActors(level_.getActors());
 }
 
 void engine::core::Universe::uncommitLevel(ref<core::Level> level_) {

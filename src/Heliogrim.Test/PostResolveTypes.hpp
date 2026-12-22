@@ -7,6 +7,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.ACS;
+import Engine.Level;
 import Engine.Serialization;
 import Heliogrim.Actors;
 import std;
@@ -63,6 +64,8 @@ namespace HeliogrimApi {
 	};
 
 	void registerPostResolveSchemes(ref<test_engine::SpawnEngine> engine_);
+
+	[[nodiscard]] nmpt<Actor> actorByGuid(ref<const ::hg::engine::core::Level> level_, const ActorGuid guid_);
 
 	/* An invalid guid leaves its ref out; `ownComponent_` adds a `RefHolderComponent` whose peer is `target_`. */
 	void writeRefHolder(

@@ -89,28 +89,9 @@ engine::acs::DomainId engine::core::Level::domain() {
 
 ptr<Actor> engine::core::Level::addActor(mref<VolatileActor<>> actor_) {
 
-	auto* actor = actor_.get();
-	const auto home = domain();
-	if (home == acs::volatileDomain) {
-		// Every domain id is taken: no key can be issued, the actor is destroyed with the parameter.
-		IM_CORE_ERROR("Level cannot mount an actor: no handle domain is left.");
-		return nullptr;
-	}
-
-	actor = actorRegistry().moveActor(actor, home);
-	if (actorRegistry().handleOf(*actor).domain() != home) {
-		// Domain full: the actor is destroyed with the parameter.
-		return nullptr;
-	}
-
-	std::ignore = actor_.release();
-
-	_actors.emplace(actor);
-	actor->setOwnerLevel(Some(*this));
-
-	if (not _universe.is_null()) [[likely]] {
-		const auto ctx = _universe->getScene()->registerContext();
-		actor->registerComponents(*_universe, *ctx.get());
+	auto* const actor = homeActor(::hg::move(actor_));
+	if (actor != nullptr && not _universe.is_null()) [[likely]] {
+		_universe->publishActors(std::span<const ptr<Actor>> { &actor, 1uz });
 	}
 	return actor;
 }
@@ -134,6 +115,29 @@ bool engine::core::Level::destroyActor(const nmpt<Actor> actor_) {
 
 	VolatileActor<>::destroy(actor_.get());
 	return true;
+}
+
+ptr<Actor> engine::core::Level::homeActor(mref<VolatileActor<>> actor_) {
+
+	auto* actor = actor_.get();
+	const auto home = domain();
+	if (home == acs::volatileDomain) {
+		// Every domain id is taken: no key can be issued, the caller keeps the actor.
+		IM_CORE_ERROR("Level cannot mount an actor: no handle domain is left.");
+		return nullptr;
+	}
+
+	actor = actorRegistry().moveActor(actor, home);
+	if (actorRegistry().handleOf(*actor).domain() != home) {
+		// Domain full: nothing moved, the caller keeps the actor.
+		return nullptr;
+	}
+
+	std::ignore = actor_.release();
+
+	_actors.emplace(actor);
+	actor->setOwnerLevel(Some(*this));
+	return actor;
 }
 
 Arci<engine::core::Level> engine::core::make_root_like_level() {

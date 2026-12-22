@@ -4,6 +4,7 @@
 
 #include <Engine.ACS/Archetype/ArchetypeDefinition.inl.hpp>
 
+#include "MockScene.hpp"
 #include "SpawnEngine.hpp"
 #include "TestArchetypes.hpp"
 
@@ -94,66 +95,8 @@ namespace HeliogrimApi {
 	namespace {
 		using namespace spawn_fixture;
 
-		class RecordingContext final :
-			public IComponentRegisterContext {
-		public:
-			std::unordered_set<ptr<HierarchyComponent>> live {};
-			size_t adds = 0uLL;
-
-			void add(const ptr<HierarchyComponent> component_) override {
-				++adds;
-				live.insert(component_);
-			}
-
-			void add(ref<const ComponentHierarchy>) override {}
-
-			void remove(const ptr<HierarchyComponent> component_) override {
-				live.erase(component_);
-			}
-
-			void remove(ref<const ComponentHierarchy>) override {}
-		};
-
-		class MockScene final :
-			public engine::scene::SceneBase {
-		public:
-			RecordingContext context {};
-
-			void prepare() override {}
-
-			void cleanup() override {}
-
-			void broadcast(engine::scene::SceneBroadcastFlags) override {}
-
-			void update(engine::scene::SceneUpdateFlags) override {}
-
-			void postprocess(engine::scene::ScenePostProcessFlags) override {}
-
-			bool add(const ptr<SceneComponent>) override {
-				return false;
-			}
-
-			bool remove(const ptr<const SceneComponent>) override {
-				return false;
-			}
-
-			[[nodiscard]] nmpt<IComponentRegisterContext> registerContext() noexcept override {
-				return &context;
-			}
-
-			[[nodiscard]] bool hasSceneSystem(const ptr<const MetaClass>) const noexcept override {
-				return false;
-			}
-
-			[[nodiscard]] nmpt<engine::scene::SceneSystemBase> getSceneSystem(size_t) const noexcept override {
-				return nullptr;
-			}
-
-			[[nodiscard]] nmpt<engine::scene::SceneSystemBase> getSceneSystem(const ptr<const MetaClass>) const noexcept override {
-				return nullptr;
-			}
-		};
-
+		using test_engine::MockScene;
+		using test_engine::RecordingContext;
 		using test_engine::SpawnEngine;
 
 		template <typename Type_>

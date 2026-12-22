@@ -6,9 +6,9 @@
 #include "LevelGuid.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
-import Engine.Diagnostics;
 import Engine.ACS;
 import Engine.Common;
+import Engine.Diagnostics;
 import Engine.Serialization;
 #endif
 
@@ -98,6 +98,13 @@ namespace hg::engine::core {
 		 * @returns false if the actor is not in this level
 		 */
 		bool destroyActor(nmpt<Actor> actor_);
+
+	private:
+		/**
+		 * `addActor` without the scene registration; the level load binds references in between, then publishes.
+		 * @returns the actor's address after mounting, or nullptr if the domain is full (the actor stays volatile)
+		 */
+		ptr<Actor> homeActor(_In_ mref<VolatileActor<>> actor_);
 	};
 
 	/**/

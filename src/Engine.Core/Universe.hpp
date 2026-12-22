@@ -4,6 +4,10 @@
 import Engine.Common;
 #endif
 
+namespace hg {
+	class Actor;
+}
+
 namespace hg::engine::core {
 	class Level;
 }
@@ -39,6 +43,9 @@ namespace hg::engine::core {
 		uptr<scene::SceneBase> _scene;
 
 	public:
+		// Registers each non-null actor with the scene once.
+		void publishActors(std::span<const ptr<Actor>> actors_);
+
 		[[nodiscard]] nmpt<scene::SceneBase> getScene() const noexcept;
 
 	private:
