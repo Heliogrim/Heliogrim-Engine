@@ -18,6 +18,7 @@ import Engine.Assets.Type;
 import Engine.Common;
 import Engine.Config;
 import Engine.Core;
+import Engine.Diagnostics;
 import Engine.Graphics.Components;
 import Engine.IO.Dispatcher;
 import Engine.Level;
@@ -417,8 +418,8 @@ Result<Arci<core::Level>, diag::Diagnostics> experimentalLoadLevel(ref<diag::Dia
 }
 
 void experimentalSaveLevel(ref<core::Level> level_) {
-	if (not core::checkSaveAllowed(level_).has_value()) {
-		IM_CORE_ERRORF("Refused to save the level: it carries data this build did not understand.");
+	if (const auto allowed = core::checkSaveAllowed(level_); not allowed.has_value()) {
+		IM_CORE_ERRORF("Refused to save the level: {}", engine::diag::render(allowed.error().front()));
 		return;
 	}
 

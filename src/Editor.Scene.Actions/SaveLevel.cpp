@@ -5,6 +5,7 @@
 import Engine.ACS;
 import Engine.Assets;
 import Engine.Assets.System;
+import Engine.Diagnostics;
 import Engine.IO.Dispatcher;
 import Engine.Logging;
 import Engine.Storage;
@@ -46,9 +47,15 @@ Result<void, std::runtime_error> SaveLevel::apply() {
 			return Unexpected { std::runtime_error { "Cannot save: no level given." } };
 		}
 
-		if (not engine::core::checkSaveAllowed(*_level).has_value()) {
+		if (const auto allowed = engine::core::checkSaveAllowed(*_level); not allowed.has_value()) {
 			return Unexpected {
-				std::runtime_error { std::format("Refused to save level {}: it carries data this build did not understand.", encodeGuid4228(_level->assetGuid())) }
+				std::runtime_error {
+					std::format(
+						"Refused to save level {}: {}",
+						encodeGuid4228(_level->assetGuid()),
+						engine::diag::render(allowed.error().front())
+					)
+				}
 			};
 		}
 
