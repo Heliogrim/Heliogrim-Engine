@@ -45,6 +45,8 @@ static std::vector<const char*> validationLayers = {
 namespace {
 	// the spec minimum when multiDrawIndirect is supported; the sub-range split covers any larger count
 	constexpr auto requiredDrawIndirectCount = 65535uL;
+	// largest set-1 count of any W15.2 pass (cull::instances, about 20), from the design text 18.2 to 18.8, not a built pass; raise with the pass that needs more
+	constexpr auto requiredStorageBuffersPerSet = 20uL;
 }
 
 Opt<String> hg::engine::graphics::checkDeviceRequirements(
@@ -70,6 +72,21 @@ Opt<String> hg::engine::graphics::checkDeviceRequirements(
 			std::to_string(requiredDrawIndirectCount)
 		});
 	}
+
+	if (limits_.maxPerStageDescriptorStorageBuffers < requiredStorageBuffersPerSet) {
+		return Some(String {
+			"the GPU's maxPerStageDescriptorStorageBuffers is " + std::to_string(limits_.maxPerStageDescriptorStorageBuffers) +
+				", the engine requires at least " + std::to_string(requiredStorageBuffersPerSet)
+		});
+	}
+
+	if (limits_.maxDescriptorSetStorageBuffers < requiredStorageBuffersPerSet) {
+		return Some(String {
+			"the GPU's maxDescriptorSetStorageBuffers is " + std::to_string(limits_.maxDescriptorSetStorageBuffers) +
+				", the engine requires at least " + std::to_string(requiredStorageBuffersPerSet)
+		});
+	}
+
 	return None;
 }
 

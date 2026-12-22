@@ -18,6 +18,8 @@ namespace hg::test {
 			core.drawIndirectFirstInstance = VK_TRUE;
 			v12.drawIndirectCount = VK_TRUE;
 			limits.maxDrawIndirectCount = 65535uL;
+			limits.maxPerStageDescriptorStorageBuffers = 20uL;
+			limits.maxDescriptorSetStorageBuffers = 20uL;
 		}
 
 	public:
@@ -66,5 +68,15 @@ namespace hg::test {
 		Supported s {};
 		s.limits.maxDrawIndirectCount = 65534uL;
 		EXPECT_TRUE(s.rejectsNaming("maxDrawIndirectCount"));
+	}
+
+	TEST(DeviceRequirements, LowStorageBufferLimitsAreNamed) {
+		Supported stage {};
+		stage.limits.maxPerStageDescriptorStorageBuffers = 19uL;
+		EXPECT_TRUE(stage.rejectsNaming("maxPerStageDescriptorStorageBuffers"));
+
+		Supported set {};
+		set.limits.maxDescriptorSetStorageBuffers = 19uL;
+		EXPECT_TRUE(set.rejectsNaming("maxDescriptorSetStorageBuffers"));
 	}
 }
