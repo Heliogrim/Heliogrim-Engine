@@ -1,8 +1,11 @@
-#include "LoaderManager.hpp"
+module;
 
-#include "Loader/SourceLoader/SourceLoader.hpp"
+module Engine.Resource;
 
+import Engine.Assets;
+import Engine.Assets.Type;
 import Engine.Common;
+import Engine.Storage;
 
 using namespace hg::engine::resource;
 using namespace hg;

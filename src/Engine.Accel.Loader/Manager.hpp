@@ -4,6 +4,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Accel.Storage;
+import Engine.Common;
 import Engine.Resource;
 #endif
 

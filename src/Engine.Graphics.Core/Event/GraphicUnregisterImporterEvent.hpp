@@ -5,14 +5,11 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 import Engine.Event;
+import Engine.Resource;
 #endif
 
 namespace hg::engine {
 	class Graphics;
-}
-
-namespace hg::engine::res {
-	class ImporterManager;
 }
 
 namespace hg {

@@ -1,4 +1,8 @@
-#include "ContentSerial.hpp"
+module;
+
+module Engine.Resource;
+
+import Engine.Common;
 
 using namespace hg::engine::resource;
 using namespace hg;

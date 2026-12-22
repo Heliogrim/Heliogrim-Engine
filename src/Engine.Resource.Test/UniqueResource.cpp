@@ -2,6 +2,7 @@
 
 /**/
 
+import Engine.Common;
 import Engine.Resource;
 
 using namespace hg;

@@ -1,0 +1,25 @@
+module;
+
+#include <Engine.Common/__macro.hpp>
+
+export module Engine.Resource:Manage.SharedResource;
+
+import Engine.Common;
+import std;
+
+import :Manage.Resource;
+
+export namespace hg::engine::resource {
+    template <typename ManagedType_>
+    class macro_novtable SharedResource :
+        public Resource<ManagedType_> {
+    public:
+        using this_type = SharedResource<ManagedType_>;
+        using underlying_type = Resource<ManagedType_>;
+
+        using underlying_type::value_type;
+
+    protected:
+        SharedResource() = default;
+    };
+}

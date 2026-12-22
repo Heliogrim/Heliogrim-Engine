@@ -1,7 +1,9 @@
-#include "SourceLoader.hpp"
+module;
 
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Common/Sal.hpp>
+
+module Engine.Resource;
 
 import Engine.Asserts;
 import Engine.Assets;

@@ -1,7 +1,10 @@
-#include "ManageGuard.hpp"
+module;
 
-#include "ResourceBase.hpp"
+module Engine.Resource;
 
+import Engine.Assets.Type;
+import Engine.Common;
+import Engine.Reflect;
 import std;
 
 using namespace hg::engine::resource;

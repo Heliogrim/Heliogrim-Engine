@@ -4,6 +4,7 @@
 
 #include <Engine.Common/Managed/Rc.hpp>
 
+import Engine.Common;
 import Engine.Resource;
 import std;
 

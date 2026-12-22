@@ -1,0 +1,15 @@
+module;
+
+export module Engine.Resource:Importer.ImportDestination;
+
+import Engine.Common;
+import Engine.Filesystem;
+import Engine.Storage.Registry;
+import std;
+
+export namespace hg::engine::res {
+	struct ImportDestination {
+		fs::Path virtualBasePath;
+		storage::UrlScheme virtualRemapScheme;
+	};
+}
