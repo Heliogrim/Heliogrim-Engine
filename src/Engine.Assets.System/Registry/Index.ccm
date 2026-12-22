@@ -1,0 +1,80 @@
+module;
+
+export module Engine.Assets.System:Registry.Index;
+
+import Engine.Assets.Type;
+import Engine.Common;
+import std;
+
+namespace hg::engine::assets::system {
+	template <typename ValueType_>
+	concept IsNoThrowHashable = noexcept(::std::hash<ValueType_> {}(::std::declval<const ValueType_&>()));
+
+	template <typename IndexDataType_> requires IsNoThrowHashable<IndexDataType_>
+	using projection = unary_fnc<IndexDataType_, nmpt<const Asset>>;
+
+	/**/
+
+	template <typename IndexDataType_, typename MultipleOptionsType_>
+	struct LookupComparatorSelector;
+
+	template <typename IndexDataType_>
+	struct LookupComparatorSelector<IndexDataType_, void> {
+		using type = binary_fnc<std::strong_ordering, IndexDataType_, IndexDataType_>;
+	};
+
+	template <typename IndexDataType_, typename MultipleOptionsType_>
+	struct LookupComparatorSelector {
+		using type = tuple_fnc<std::strong_ordering, IndexDataType_, IndexDataType_, MultipleOptionsType_>;
+	};
+
+	template <typename IndexDataType_, typename MultipleOptionsType_>
+	using lookup_comparator = typename LookupComparatorSelector<IndexDataType_, MultipleOptionsType_>::type;
+}
+
+export namespace hg::engine::assets::system {
+	template <
+		bool Unique_,
+		bool Multiple_,
+		typename MultipleOptionsType_,
+		bool Dynamic_,
+		typename IndexDataType_,
+		projection<IndexDataType_> Projection_,
+		lookup_comparator<IndexDataType_, MultipleOptionsType_> LookupComparator_,
+		class Relation_ = std::less<IndexDataType_>>
+	struct Index {
+		using this_type = Index<
+			Unique_,
+			Multiple_,
+			MultipleOptionsType_,
+			Dynamic_,
+			IndexDataType_,
+			Projection_,
+			LookupComparator_,
+			Relation_
+		>;
+
+		using unique = std::bool_constant<Unique_>;
+		using multiple = std::bool_constant<Multiple_>;
+
+		using multiple_options_type = std::conditional_t<
+			std::is_void_v<MultipleOptionsType_> || std::is_empty_v<MultipleOptionsType_>,
+			void,
+			MultipleOptionsType_>;
+
+		/**/
+
+		using stored = std::bool_constant<!Dynamic_>;
+		using dynamic = std::bool_constant<Dynamic_>;
+
+		using data_type = IndexDataType_;
+
+		using proj_type = decltype(Projection_);
+		static constexpr projection<data_type> proj = Projection_;
+
+		using look_type = decltype(LookupComparator_);
+		static constexpr lookup_comparator<data_type, multiple_options_type> look = LookupComparator_;
+
+		using relation_type = Relation_;
+	};
+}

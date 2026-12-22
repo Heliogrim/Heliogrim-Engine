@@ -1,15 +1,16 @@
-#include "AssetRegistry.hpp"
+module;
 
-#include "AssetDescriptor.hpp"
-#include "AssetRepository.hpp"
-#include "Registry/Index.hpp"
-#include "Registry/IndexTable.hpp"
-#include "Registry/IndexTrait.hpp"
-#include "Repository/InMemAssetRepository.hpp"
+#include <Engine.Common/Sal.hpp>
+#include <Engine.Utils/_CTRL.hpp>
+
+module Engine.Assets.System;
 
 import Engine.Asserts;
+import Engine.Assets;
 import Engine.Assets.Type;
 import Engine.Common;
+import Engine.Filesystem;
+import std;
 
 using namespace hg::engine::assets::system;
 using namespace hg::engine::assets;

@@ -1,0 +1,12 @@
+module;
+
+export module Engine.Assets.System:Options.RemovePathsOptions;
+
+import Engine.Common;
+import std;
+
+export namespace hg::engine::assets::system {
+    struct RemovePathsOptions {
+        bool recursive = true;
+    };
+}

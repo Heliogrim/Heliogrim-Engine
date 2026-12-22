@@ -1,0 +1,15 @@
+module;
+
+export module Engine.Assets.System:AssetDescriptor;
+
+import Engine.Assets.Type;
+import Engine.Common;
+import std;
+
+import :Fwd;
+
+export namespace hg::engine::assets::system {
+	struct AssetDescriptor {
+		Arci<Asset> asset;
+	};
+}

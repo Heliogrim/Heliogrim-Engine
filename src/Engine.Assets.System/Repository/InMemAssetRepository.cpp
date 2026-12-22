@@ -1,4 +1,11 @@
-#include "InMemAssetRepository.hpp"
+module;
+
+module Engine.Assets.System;
+
+import Engine.Assets;
+import Engine.Assets.Type;
+import Engine.Common;
+import std;
 
 using namespace hg::engine::assets::system;
 using namespace hg::engine::assets;

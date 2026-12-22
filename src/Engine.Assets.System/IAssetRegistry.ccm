@@ -1,22 +1,25 @@
-#pragma once
+module;
 
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Common/Sal.hpp>
 
-#include "__fwd.hpp"
-#include "AssetRegistryError.hpp"
-#include "Options/FindPathOptions.hpp"
-#include "Options/FindPathsOptions.hpp"
-#include "Options/RemovePathOptions.hpp"
-#include "Options/RemovePathsOptions.hpp"
+export module Engine.Assets.System:IAssetRegistry;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Assets;
+import Engine.Assets.Type;
 import Engine.Common;
 import Engine.Filesystem;
-#endif
+import std;
 
-namespace hg::engine::assets {
+import :AssetRegistryError;
+import :Fwd;
+import :Options.FindPathOptions;
+import :Options.FindPathsOptions;
+import :Options.RemovePathOptions;
+import :Options.RemovePathsOptions;
+
+// global-module attachment: Engine.Assets forward-declares IAssetRegistry outside any module and cannot import this one.
+export extern "C++" namespace hg::engine::assets {
 	class macro_novtable IAssetRegistry {
 	public:
 		using this_type = IAssetRegistry;

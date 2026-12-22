@@ -1,0 +1,13 @@
+module;
+
+export module Engine.Assets.System:Error.IndexKind;
+
+import Engine.Common;
+import std;
+
+export namespace hg::engine::assets::system {
+	enum class IndexKind : u8 {
+		eGuid,
+		eUrl
+	};
+}

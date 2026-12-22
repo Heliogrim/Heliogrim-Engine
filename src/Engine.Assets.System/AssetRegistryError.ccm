@@ -1,0 +1,19 @@
+module;
+
+export module Engine.Assets.System:AssetRegistryError;
+
+import Engine.Common;
+import std;
+
+import :Error.IndexFailure;
+import :Error.IndexSoftFailure;
+import :Error.RepositoryFailure;
+
+// global-module attachment: Engine.Assets forward-declares AssetRegistryError outside any module and cannot import this one.
+export extern "C++" namespace hg::engine::assets {
+	class AssetRegistryError final :
+		public Variant<system::IndexFailure, system::IndexSoftFailure, system::RepositoryFailure> {
+	public:
+		using Variant::this_type;
+	};
+}

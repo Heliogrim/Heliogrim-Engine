@@ -1,12 +1,14 @@
-#pragma once
+module;
 
-#include "../__fwd.hpp"
+export module Engine.Assets.System:Registry.IndexTrait;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Assets.Type;
 import Engine.Common;
-#endif
+import std;
 
-namespace hg::engine::assets::system {
+import :Fwd;
+
+export namespace hg::engine::assets::system {
 	template <typename Index_>
 	struct IndexTrait {
 		using this_type = IndexTrait<Index_>;
