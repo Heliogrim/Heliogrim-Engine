@@ -46,10 +46,14 @@ std::pair<EventReply, TextEditKeyAction> uikit::routeTextEditKey(
 		((event_._modifier & input::mod::ctrl) != 0u && action != TextEditKeyAction::eCopy);
 	if (composing && action != TextEditKeyAction::eUnhandled && moves) {
 		endTextComposition(model_);
+
+		// Escape takes one layer per press, the composition is the innermost one
+		if (action == TextEditKeyAction::eCancel) {
+			return { EventResponse::eConsumed, TextEditKeyAction::eSwallowed };
+		}
 	}
 
-	// Escape still reaches the enclosing widgets
-	if (action == TextEditKeyAction::eUnhandled || action == TextEditKeyAction::eCancel) {
+	if (action == TextEditKeyAction::eUnhandled) {
 		return { EventResponse::eUnhandled, action };
 	}
 
@@ -71,6 +75,21 @@ std::pair<EventReply, TextEditKeyAction> uikit::routeTextEditKey(
 	}
 
 	return { EventResponse::eConsumed, action };
+}
+
+sptr<Widget> uikit::textEditEscapeTarget(ref<const sptr<Widget>> field_) {
+	const sptr<Widget> scope = nearestScope(field_);
+	for (auto target = field_; target != nullptr; target = target->parent()) {
+		if (target->getMetaClass()->is<TextEditEscapeStop>()) {
+			return target;
+		}
+
+		if (scope != nullptr && target->parent() == scope) {
+			return target != field_ ? target : scope;
+		}
+	}
+
+	return field_->root();
 }
 
 void uikit::showTextEdit(ref<const TextEditModel> model_, ref<Text> text_, const bool focused_) {

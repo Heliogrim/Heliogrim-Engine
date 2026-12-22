@@ -124,6 +124,64 @@ namespace hg::test {
 		}
 	}
 
+	TEST_F(InputFloat, EnterCommitsAndSelectsAll) {
+
+		input->setValue(1.5);
+		router.focus(window, input);
+		text("2");
+		key(keys::enter);
+
+		EXPECT_EQ(input->value(), 2.0);
+		EXPECT_EQ(input->edit().selectedText(), input->edit().text());
+	}
+
+	TEST_F(InputIntegral, EnterCommitsAndSelectsAll) {
+
+		input->setValue(7);
+		router.focus(window, input);
+		text("9");
+		key(keys::enter);
+
+		EXPECT_EQ(input->value(), 9);
+		EXPECT_EQ(input->edit().selectedText(), input->edit().text());
+	}
+
+	TEST_F(InputFloat, EnterOnInvalidTextSelectsIt) {
+
+		input->setValue(3.);
+		commit("1e");
+
+		EXPECT_EQ(input->value(), 3.);
+		EXPECT_EQ(input->edit().text(), "1e");
+		EXPECT_TRUE(invalid());
+		EXPECT_EQ(input->edit().selectedText(), "1e");
+	}
+
+	TEST_F(InputFloat, EscapeOnPristineFieldBlurs) {
+
+		auto changes = 0u;
+		::hg::discard = input->onInputChange([&changes](ref<const InputChangeEvent>) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+		input->setValue(3.);
+		router.focus(window, input);
+
+		EXPECT_TRUE(key(keys::escape).isConsumed());
+		EXPECT_FALSE(input->state().isFocus());
+		EXPECT_EQ(changes, 0u);
+	}
+
+	TEST_F(InputIntegral, EscapeOnDirtyEditRevertsAndIsConsumed) {
+
+		input->setValue(7);
+		type("9");
+
+		EXPECT_TRUE(key(keys::escape).isConsumed());
+		EXPECT_EQ(input->edit().text(), "7");
+		EXPECT_TRUE(input->state().isFocus());
+	}
+
 	TEST_F(InputFloat, InvalidShowsWhileTyping) {
 
 		type("1e");

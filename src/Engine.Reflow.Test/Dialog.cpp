@@ -2,6 +2,7 @@
 
 /**/
 
+#include <Engine.Reflow.Uikit/Molecule/Input/InputText.hpp>
 #include <Engine.Reflow.Uikit/Organism/Dialog/Dialog.hpp>
 
 #include "ModalFixture.hpp"
@@ -120,6 +121,56 @@ namespace ReflowModule {
 		settle();
 		EXPECT_EQ(window->getFocusTarget(), buttonOf(handle, 1u));
 		closeDialog(router, handle);
+	}
+
+	TEST_F(DialogFixture, PristineEscapeInFieldFocusesDialogThenCancels) {
+		const auto input = uikit::makeInputText();
+		auto dialog = spec();
+		dialog.body = input;
+		const auto handle = showDialog(router, window, ::hg::move(dialog), [this](const u32 button_) { results.push_back(button_); });
+		settle();
+		router.focus(window, input);
+
+		key(engine::input::key::escape);
+		EXPECT_EQ(window->getFocusTarget(), handle.widget.lock());
+		EXPECT_TRUE(results.empty());
+
+		key(engine::input::key::escape);
+		EXPECT_EQ(results, Vector<u32> { 0u });
+		EXPECT_FALSE(router.activeModal().has_value());
+	}
+
+	TEST_F(DialogFixture, PristineEscapeInNonModalFieldFocusesDialogThenCancels) {
+		const auto input = uikit::makeInputText();
+		auto dialog = spec(false);
+		dialog.body = input;
+		const auto handle = showDialog(router, window, ::hg::move(dialog), [this](const u32 button_) { results.push_back(button_); });
+		settle();
+		router.focus(window, input);
+
+		key(engine::input::key::escape);
+		EXPECT_EQ(window->getFocusTarget(), handle.widget.lock());
+		EXPECT_TRUE(results.empty());
+
+		key(engine::input::key::escape);
+		EXPECT_EQ(results, Vector<u32> { 0u });
+	}
+
+	TEST_F(DialogFixture, DirtyEscapeInModalFieldRevertsAndKeepsDialog) {
+		const auto input = uikit::makeInputText();
+		auto dialog = spec();
+		dialog.body = input;
+		discard = showDialog(router, window, ::hg::move(dialog), [this](const u32 button_) { results.push_back(button_); });
+		settle();
+		router.focus(window, input);
+		router.route(window, ::hg::engine::input::event::TextInputEvent { String { "x" }, false });
+		ASSERT_EQ(input->edit().text(), "x");
+
+		EXPECT_TRUE(key(engine::input::key::escape).isConsumed());
+		EXPECT_TRUE(input->edit().text().empty());
+		EXPECT_TRUE(input->state().isFocus());
+		EXPECT_TRUE(results.empty());
+		EXPECT_TRUE(router.activeModal().has_value());
 	}
 
 	TEST_F(DialogFixture, EscapeRunsCancel) {

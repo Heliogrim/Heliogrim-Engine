@@ -49,4 +49,12 @@ namespace hg::engine::reflow::uikit {
 	 * Drops an open composition, in the model and on the platform.
 	 */
 	extern void endTextComposition(ref<engine::reflow::TextEditModel> model_);
+
+	/**
+	 * On an Enter press, ends the open composition and hands out its text for the caller to insert; empty otherwise.
+	 */
+	[[nodiscard]] extern String takeCompositionOnEnter(
+		ref<engine::reflow::TextEditModel> model_,
+		ref<const engine::reflow::KeyboardEvent> event_
+	);
 }

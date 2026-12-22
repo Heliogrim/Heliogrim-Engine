@@ -63,3 +63,13 @@ void uikit::endTextComposition(ref<TextEditModel> model_) {
 		platform.value().clearTextComposition();
 	}
 }
+
+String uikit::takeCompositionOnEnter(ref<TextEditModel> model_, ref<const KeyboardEvent> event_) {
+	if ((event_._key != input::key::enter && event_._key != input::key::kpEnter) || model_.composition().empty()) {
+		return {};
+	}
+
+	auto composed = String { model_.composition() };
+	endTextComposition(model_);
+	return composed;
+}

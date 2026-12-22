@@ -147,13 +147,79 @@ namespace hg::test {
 		focusWith("abc");
 		text("x");
 
-		EXPECT_FALSE(key(key::escape).isConsumed());
+		EXPECT_TRUE(key(key::escape).isConsumed());
 		EXPECT_EQ(input->edit().text(), "abc");
 		EXPECT_EQ(valueText()->getText(), "abc");
 
 		router.blur(window);
 		EXPECT_EQ(input->value(), "abc");
 		EXPECT_EQ(changes, 0u);
+	}
+
+	TEST_F(InputText, EnterCommitsAndSelectsAll) {
+		auto changes = 0u;
+		::hg::discard = input->onInputChange([&changes](ref<const InputChangeEvent>) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+		focusWith("abc");
+		key(key::end);
+		text("x");
+
+		key(key::enter);
+		EXPECT_EQ(input->value(), "abcx");
+		EXPECT_EQ(input->edit().selectedText(), "abcx");
+
+		key(key::home);
+		key(key::enter);
+		EXPECT_EQ(input->value(), "abcx");
+		EXPECT_EQ(changes, 1u);
+		EXPECT_EQ(input->edit().selectedText(), "abcx");
+	}
+
+	TEST_F(InputText, EscapeOnDirtyEditRevertsAndIsConsumed) {
+		focusWith("abc");
+		text("x");
+
+		EXPECT_TRUE(key(key::escape).isConsumed());
+		EXPECT_EQ(input->edit().text(), input->value());
+		EXPECT_TRUE(input->state().isFocus());
+	}
+
+	TEST_F(InputText, EscapeOnPristineFieldBlurs) {
+		auto changes = 0u;
+		::hg::discard = input->onInputChange([&changes](ref<const InputChangeEvent>) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+		focusWith("abc");
+
+		EXPECT_TRUE(key(key::escape).isConsumed());
+		EXPECT_FALSE(input->state().isFocus());
+		EXPECT_EQ(changes, 0u);
+	}
+
+	TEST_F(InputText, EscapeDuringCompositionKeepsFocus) {
+		focusWith("abc");
+		router.route(window, ::hg::engine::input::event::TextInputEvent { String { "ka" }, true });
+
+		EXPECT_TRUE(key(key::escape).isConsumed());
+		EXPECT_TRUE(input->edit().composition().empty());
+		EXPECT_EQ(input->edit().text(), "abc");
+		EXPECT_TRUE(input->state().isFocus());
+
+		EXPECT_TRUE(key(key::escape).isConsumed());
+		EXPECT_FALSE(input->state().isFocus());
+	}
+
+	TEST_F(InputText, EnterDuringCompositionCommitsComposedText) {
+		focusWith("abc");
+		router.route(window, ::hg::engine::input::event::TextInputEvent { String { "ab" }, true });
+
+		EXPECT_TRUE(key(key::enter).isConsumed());
+		EXPECT_TRUE(input->edit().composition().empty());
+		EXPECT_EQ(input->value(), "ab");
+		EXPECT_EQ(input->edit().selectedText(), "ab");
 	}
 
 	TEST_F(InputText, FocusClickSelectsAllLaterClickPlacesCaret) {
@@ -241,6 +307,7 @@ namespace hg::test {
 		endsComposition('y', mod::ctrl);
 		endsComposition('a', mod::ctrl);
 		endsComposition('v', mod::ctrl);
+		endsComposition(key::enter, {});
 		endsComposition(key::escape, {});
 
 		modules.removeRootModule(static_cast<ref<engine::Platform>>(platform));
