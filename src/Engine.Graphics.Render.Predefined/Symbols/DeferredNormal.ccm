@@ -1,0 +1,11 @@
+module;
+
+export module Engine.Graphics.Render.Predefined:Symbols.DeferredNormal;
+
+import Engine.Common;
+import Engine.Graphics.RenderGraph;
+import std;
+
+export namespace hg::engine::render {
+    [[nodiscard]] extern smr<const graph::Symbol> makeDeferredNormalSymbol();
+}

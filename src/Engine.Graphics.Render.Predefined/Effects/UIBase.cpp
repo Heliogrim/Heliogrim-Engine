@@ -1,8 +1,8 @@
-#include "UIBase.hpp"
+module;
 
 #include <Engine.Graphics/vkinc.hpp>
 
-#include "IrIntermediate.hpp"
+module Engine.Graphics.Render.Predefined;
 
 import Engine.Common;
 import Engine.Graphics;

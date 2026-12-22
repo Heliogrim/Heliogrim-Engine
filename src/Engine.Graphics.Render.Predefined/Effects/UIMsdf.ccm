@@ -1,0 +1,11 @@
+module;
+
+export module Engine.Graphics.Render.Predefined:Effects.UIMsdf;
+
+import Engine.Accel.Effect;
+import Engine.Common;
+import std;
+
+export namespace hg::engine::render {
+    [[nodiscard]] extern smr<const accel::AccelerationEffect> makeUiMsdfEffect();
+}

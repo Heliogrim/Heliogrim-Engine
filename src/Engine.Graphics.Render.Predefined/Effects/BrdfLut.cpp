@@ -1,4 +1,6 @@
-#include "BrdfLut.hpp"
+module;
+
+module Engine.Graphics.Render.Predefined;
 
 using namespace hg::engine::render;
 using namespace hg;

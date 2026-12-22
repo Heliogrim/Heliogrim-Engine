@@ -1,6 +1,6 @@
-#include "BrdfLut.hpp"
+module;
 
-#include "../Descriptions/BrdfLutBuffer.hpp"
+module Engine.Graphics.Render.Predefined;
 
 import Engine.Common;
 

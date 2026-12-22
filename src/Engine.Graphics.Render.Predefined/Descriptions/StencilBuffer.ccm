@@ -1,0 +1,11 @@
+module;
+
+export module Engine.Graphics.Render.Predefined:Descriptions.StencilBuffer;
+
+import Engine.Common;
+import Engine.Graphics.RenderGraph;
+import std;
+
+export namespace hg::engine::render {
+    [[nodiscard]] extern smr<const graph::Description> makeStencilBufferDescription();
+}

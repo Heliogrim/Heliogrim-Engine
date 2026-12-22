@@ -1,6 +1,6 @@
-#include "SceneStencil.hpp"
+module;
 
-#include "../Descriptions/StencilBuffer.hpp"
+module Engine.Graphics.Render.Predefined;
 
 import Engine.Common;
 

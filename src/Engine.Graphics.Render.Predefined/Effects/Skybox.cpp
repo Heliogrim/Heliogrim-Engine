@@ -1,10 +1,6 @@
-#include "Skybox.hpp"
+module;
 
-#include "Engine.Graphics.Render.Predefined/Symbols/SceneCamera.hpp"
-#include "Engine.Graphics.Render.Predefined/Symbols/SceneColor.hpp"
-#include "Engine.Graphics.Render.Predefined/Symbols/SkyboxTexture.hpp"
-
-#include "IrIntermediate.hpp"
+module Engine.Graphics.Render.Predefined;
 
 import Engine.Common;
 

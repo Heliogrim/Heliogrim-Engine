@@ -2,9 +2,9 @@
 
 /**/
 
-#include <Engine.Graphics.Render.Predefined/Effects/IrIntermediate.hpp>
-
 import Engine.Common;
+import Engine.Graphics.Render.Predefined;
+import Engine.Logging;
 import std;
 
 using namespace hg;

@@ -1,0 +1,11 @@
+module;
+
+export module Engine.Graphics.Render.Predefined:Pipelines.BrdfPrefilter;
+
+import Engine.Accel.Pipeline;
+import Engine.Common;
+import std;
+
+export namespace hg::engine::render {
+    [[nodiscard]] extern smr<const accel::GraphicsPipeline> makeBrdfPrefilterPipeline();
+}

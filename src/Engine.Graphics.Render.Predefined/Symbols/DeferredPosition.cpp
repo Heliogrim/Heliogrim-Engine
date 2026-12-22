@@ -1,6 +1,6 @@
-#include "DeferredPosition.hpp"
+module;
 
-#include "../Descriptions/V4F32DataBuffer.hpp"
+module Engine.Graphics.Render.Predefined;
 
 import Engine.Common;
 

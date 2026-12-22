@@ -1,6 +1,6 @@
-#include "SceneCamera.hpp"
+module;
 
-#include "../Descriptions/SceneCameraBuffer.hpp"
+module Engine.Graphics.Render.Predefined;
 
 import Engine.Common;
 

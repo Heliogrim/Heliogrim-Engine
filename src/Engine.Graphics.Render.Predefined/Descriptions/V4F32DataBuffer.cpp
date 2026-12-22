@@ -1,4 +1,6 @@
-#include "V4F32DataBuffer.hpp"
+module;
+
+module Engine.Graphics.Render.Predefined;
 
 import Engine.Common;
 import Engine.Graphics.RenderGraph;

@@ -1,6 +1,6 @@
-#include "SceneView.hpp"
+module;
 
-#include "../Descriptions/SceneView.hpp"
+module Engine.Graphics.Render.Predefined;
 
 import Engine.Common;
 
