@@ -42,6 +42,37 @@ static std::vector<const char*> validationLayers = {
 	#endif
 };
 
+namespace {
+	// the spec minimum when multiDrawIndirect is supported; the sub-range split covers any larger count
+	constexpr auto requiredDrawIndirectCount = 65535uL;
+}
+
+Opt<String> hg::engine::graphics::checkDeviceRequirements(
+	ref<const vk::PhysicalDeviceFeatures> core_,
+	ref<const vk::PhysicalDeviceVulkan12Features> v12_,
+	ref<const vk::PhysicalDeviceLimits> limits_
+) {
+	if (not v12_.drawIndirectCount) {
+		return Some(String { "the GPU lacks the Vulkan 1.2 feature drawIndirectCount, which the engine requires" });
+	}
+
+	if (not core_.multiDrawIndirect) {
+		return Some(String { "the GPU lacks the Vulkan 1.0 feature multiDrawIndirect, which the engine requires" });
+	}
+
+	if (not core_.drawIndirectFirstInstance) {
+		return Some(String { "the GPU lacks the Vulkan 1.0 feature drawIndirectFirstInstance, which the engine requires" });
+	}
+
+	if (limits_.maxDrawIndirectCount < requiredDrawIndirectCount) {
+		return Some(String {
+			"the GPU's maxDrawIndirectCount is " + std::to_string(limits_.maxDrawIndirectCount) + ", the engine requires at least " +
+			std::to_string(requiredDrawIndirectCount)
+		});
+	}
+	return None;
+}
+
 Device::Device(cref<Application> application_, const ptr<Surface> surface_) noexcept :
 	_alloc(nullptr),
 	_computeQueue(nullptr),
@@ -257,7 +288,7 @@ void Device::setup() {
 	assert(qFamIndices.isComplete());
 
 	const vk::PhysicalDevice physicalDevice { _physicalDevice };
-	const auto features = physicalDevice.getFeatures();
+	auto features = physicalDevice.getFeatures();
 
 	vk::DeviceCreateInfo dCi = vk::DeviceCreateInfo();
 	dCi.queueCreateInfoCount = static_cast<uint32_t>(dqcis.size());
@@ -294,6 +325,12 @@ void Device::setup() {
 	if (not supported.runtimeDescriptorArray) {
 		::hg::panic("the GPU lacks the Vulkan 1.2 feature runtimeDescriptorArray, which the engine requires");
 	}
+	if (const auto failed = checkDeviceRequirements(features, supported, *_limits)) {
+		::hg::panic(*failed);
+	}
+
+	features.multiDrawIndirect = VK_TRUE;
+	features.drawIndirectFirstInstance = VK_TRUE;
 
 	vk::PhysicalDeviceVulkan12Features pdv12f {};
 	pdv12f.shaderInt8 = VK_TRUE;
@@ -302,6 +339,7 @@ void Device::setup() {
 	pdv12f.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
 	pdv12f.shaderStorageImageArrayNonUniformIndexing = VK_TRUE;
 	pdv12f.runtimeDescriptorArray = VK_TRUE;
+	pdv12f.drawIndirectCount = VK_TRUE;
 
 	auto pdv13f = vk::PhysicalDeviceVulkan13Features {};
 	pdv13f.synchronization2 = VK_TRUE;

@@ -11,5 +11,6 @@ namespace hg::engine::graphics {
     /**/
     class IndexBufferView;
     struct IndirectBufferView;
+    struct IndirectCountView;
     class VertexBufferView;
 }

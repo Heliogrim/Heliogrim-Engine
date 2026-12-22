@@ -50,6 +50,7 @@ namespace hg::engine::render::cmd {
     class ScissorRCmd;
     class UploadBufferRCmd;
     class FillBufferRCmd;
+    class DrawIndexedIndirectCountRCmd;
 }
 
 /* Forwarded Resource Declarations */

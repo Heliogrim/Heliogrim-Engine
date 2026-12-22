@@ -446,6 +446,33 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::DrawDispatchInd
 	}
 }
 
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::DrawIndexedIndirectCountRCmd& cmd_) {
+	v2Only(state_, "DrawIndexedIndirectCount");
+	flush(state_);
+
+	auto active = state_.cmd.active();
+	assert(active.has_value());
+	const auto vkCmd = active->vkCommandBuffer();
+
+	const auto& view = cmd_.view;
+	const auto commands = static_cast<::vk::Buffer>(view.commands.buffer);
+	const auto counts = static_cast<::vk::Buffer>(view.countBuffer);
+
+	// u64, so the last step past `count` cannot wrap
+	auto first = 0uLL;
+	::hg::assertrt(view.drawCountLimit != 0uL);
+	for (u32 i = 0uL; first < view.commands.count; ++i, first += view.drawCountLimit) {
+		vkCmd.drawIndexedIndirectCount(
+			commands,
+			view.commands.offset + first * view.commands.stride,
+			counts,
+			view.countOffset + 4uLL * i,
+			static_cast<u32>(std::min<u64>(view.drawCountLimit, view.commands.count - first)),
+			view.commands.stride
+		);
+	}
+}
+
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::DispatchRCmd& cmd_) {
 
 	auto active = state_.cmd.active();

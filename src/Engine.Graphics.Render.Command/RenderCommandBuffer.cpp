@@ -434,6 +434,10 @@ void RenderCommandBuffer::drawIndexedIndirect(ref<const graphics::IndirectBuffer
 	link(_last, alloc().allocateCommand<DrawDispatchIndirectRCmd>(view_, true).value());
 }
 
+void RenderCommandBuffer::drawIndexedIndirectCount(ref<const graphics::IndirectCountView> view_) noexcept {
+	link(_last, alloc().allocateCommand<DrawIndexedIndirectCountRCmd>(view_).value());
+}
+
 void RenderCommandBuffer::dispatch(const u32 x_, const u32 y_, const u32 z_) noexcept {
 	link(_last, alloc().allocateCommand<DispatchRCmd>(x_, y_, z_).value());
 }

@@ -28,6 +28,13 @@ namespace hg::engine::graphics {
 	 */
 	class Surface;
 
+	/** The message naming the first feature or limit the engine requires and the GPU lacks, or none. */
+	[[nodiscard]] Opt<String> checkDeviceRequirements(
+		ref<const vk::PhysicalDeviceFeatures> core_,
+		ref<const vk::PhysicalDeviceVulkan12Features> v12_,
+		ref<const vk::PhysicalDeviceLimits> limits_
+	);
+
 	class Device final :
 		public std::enable_shared_from_this<Device> {
 	public:

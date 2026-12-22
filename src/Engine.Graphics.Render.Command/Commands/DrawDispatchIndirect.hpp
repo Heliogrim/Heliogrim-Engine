@@ -1,4 +1,5 @@
 #pragma once
+
 #include "../RenderCommand.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -7,6 +8,17 @@ import Engine.Graphics;
 #endif
 
 namespace hg::engine::render::cmd {
+	class DrawIndexedIndirectCountRCmd final :
+		public RenderCommand {
+	public:
+		constexpr explicit DrawIndexedIndirectCountRCmd(ref<const graphics::IndirectCountView> view_) noexcept :
+			RenderCommand(),
+			view(view_) {}
+
+	public:
+		const graphics::IndirectCountView view;
+	};
+
 	class DrawDispatchIndirectRCmd :
 		public RenderCommand {
 	public:

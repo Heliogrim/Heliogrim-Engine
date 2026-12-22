@@ -1,0 +1,70 @@
+#include "pch.h"
+
+/**/
+
+#include <Engine.Graphics/vkinc.hpp>
+
+import Engine.Common;
+import Engine.Graphics;
+
+using namespace hg;
+using namespace hg::engine::graphics;
+
+namespace hg::test {
+	struct Supported {
+	public:
+		Supported() {
+			core.multiDrawIndirect = VK_TRUE;
+			core.drawIndirectFirstInstance = VK_TRUE;
+			v12.drawIndirectCount = VK_TRUE;
+			limits.maxDrawIndirectCount = 65535uL;
+		}
+
+	public:
+		vk::PhysicalDeviceFeatures core {};
+		vk::PhysicalDeviceVulkan12Features v12 {};
+		vk::PhysicalDeviceLimits limits {};
+
+	public:
+		[[nodiscard]] ::testing::AssertionResult rejectsNaming(const std::string_view name_) const {
+			const auto failed = checkDeviceRequirements(core, v12, limits);
+			if (not failed.has_value()) {
+				return ::testing::AssertionFailure() << "nothing was rejected";
+			}
+
+			const auto message = std::string_view { *failed };
+			if (message.find(name_) == std::string_view::npos) {
+				return ::testing::AssertionFailure() << "rejected with: " << message;
+			}
+
+			return ::testing::AssertionSuccess();
+		}
+	};
+
+	TEST(DeviceRequirements, AllSupportedPasses) {
+		const Supported s {};
+		EXPECT_FALSE(checkDeviceRequirements(s.core, s.v12, s.limits).has_value());
+	}
+
+	TEST(DeviceRequirements, MissingDrawIndirectCountIsNamed) {
+		Supported s {};
+		s.v12.drawIndirectCount = VK_FALSE;
+		EXPECT_TRUE(s.rejectsNaming("drawIndirectCount"));
+	}
+
+	TEST(DeviceRequirements, MissingCoreFeaturesAreNamed) {
+		Supported multi {};
+		multi.core.multiDrawIndirect = VK_FALSE;
+		EXPECT_TRUE(multi.rejectsNaming("multiDrawIndirect"));
+
+		Supported first {};
+		first.core.drawIndirectFirstInstance = VK_FALSE;
+		EXPECT_TRUE(first.rejectsNaming("drawIndirectFirstInstance"));
+	}
+
+	TEST(DeviceRequirements, LowDrawCountLimitIsNamed) {
+		Supported s {};
+		s.limits.maxDrawIndirectCount = 65534uL;
+		EXPECT_TRUE(s.rejectsNaming("maxDrawIndirectCount"));
+	}
+}

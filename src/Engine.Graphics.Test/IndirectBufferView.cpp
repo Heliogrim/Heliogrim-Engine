@@ -89,4 +89,32 @@ namespace hg::test {
 		EXPECT_EQ(IndirectBufferView::forDispatch(buffer, 0uLL).commandSize, 12uL);
 		EXPECT_EQ(IndirectBufferView::forDispatch(nullptr, 12uLL, 0uLL).commandSize, 12uL);
 	}
+
+	TEST(IndirectCountView, SubRangesRoundUp) {
+		const auto subRanges = [](const u32 count_) {
+			return IndirectCountView { { nullptr, 0uLL, count_, 20uL, 20uL }, nullptr, 0uLL, 2uL }.subRanges();
+		};
+		EXPECT_EQ(subRanges(5uL), 3uL);
+		EXPECT_EQ(subRanges(4uL), 2uL);
+		EXPECT_EQ(subRanges(0uL), 0uL);
+	}
+
+	TEST(IndirectCountView, EveryRuleRejects) {
+		const auto rule = [](const auto... args_) {
+			const auto failed = checkIndirectCount(args_...);
+			return std::string_view { failed ? failed : "" };
+		};
+
+		// commandsSize, offset, maxDrawCount, stride, countsSize, countOffset, drawCountLimit, deviceMax
+		EXPECT_EQ(checkIndirectCount(100uLL, 0uLL, 5uL, 20uL, 12uLL, 0uLL, 2uL, 65535uL), nullptr);
+		EXPECT_NE(rule(100uLL, 0uLL, 0uL, 20uL, 12uLL, 0uLL, 2uL, 65535uL).find("maxDrawCount is 0"), std::string_view::npos);
+		EXPECT_NE(rule(104uLL, 2uLL, 5uL, 20uL, 12uLL, 0uLL, 2uL, 65535uL).find("offset-02710"), std::string_view::npos);
+		EXPECT_NE(rule(100uLL, 0uLL, 1uL, 16uL, 12uLL, 0uLL, 2uL, 65535uL).find("stride-03142"), std::string_view::npos);
+		EXPECT_NE(rule(200uLL, 0uLL, 5uL, 22uL, 12uLL, 0uLL, 2uL, 65535uL).find("stride-03142"), std::string_view::npos);
+		EXPECT_NE(rule(99uLL, 0uLL, 5uL, 20uL, 12uLL, 0uLL, 2uL, 65535uL).find("maxDrawCount-03143"), std::string_view::npos);
+		EXPECT_NE(rule(100uLL, 0uLL, 5uL, 20uL, 12uLL, 0uLL, 0uL, 65535uL).find("drawCountLimit is 0 or above maxDrawIndirectCount"), std::string_view::npos);
+		EXPECT_NE(rule(100uLL, 0uLL, 5uL, 20uL, 12uLL, 0uLL, 3uL, 2uL).find("drawCountLimit is 0 or above maxDrawIndirectCount"), std::string_view::npos);
+		EXPECT_NE(rule(100uLL, 0uLL, 5uL, 20uL, 16uLL, 2uLL, 2uL, 65535uL).find("countBufferOffset-02716"), std::string_view::npos);
+		EXPECT_NE(rule(100uLL, 0uLL, 5uL, 20uL, 8uLL, 0uLL, 2uL, 65535uL).find("countBufferOffset-04129"), std::string_view::npos);
+	}
 }
