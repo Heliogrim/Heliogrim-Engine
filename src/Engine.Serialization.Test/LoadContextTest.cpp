@@ -178,4 +178,32 @@ namespace HgTestLoadContext {
 		EXPECT_EQ(std::get<ByteOffset>(d.primary()).blob, "a.lvl");
 		EXPECT_EQ(d.notes().back(), "while loading level 'X'");
 	}
+
+	TEST(LoadContext, WarnAtKeepsPathAndNotes) {
+		LoadContext ctx { 1uLL << 20, "level.hglevel" };
+		ctx.pushPath("ignored");
+		ctx.warnAt(
+			ReadError { eUnresolvedReference, 0, 0, {} },
+			"Level / actor 1f2e / target",
+			{ "no live actor has guid 9a0b" }
+		);
+
+		CollectingSink sink {};
+		ASSERT_TRUE(ctx.finish(sink, "ctx").has_value());
+		ASSERT_EQ(sink.items().size(), 1uLL);
+
+		const auto& d = sink.items().front();
+		EXPECT_EQ(d.code()->key, "unresolved-reference");
+		ASSERT_EQ(d.notes().size(), 2uLL);
+		EXPECT_EQ(d.notes().front(), "no live actor has guid 9a0b");
+		EXPECT_EQ(d.notes().back(), "ctx");
+		ASSERT_TRUE(std::holds_alternative<AssetPath>(d.primary()));
+		EXPECT_EQ(std::get<AssetPath>(d.primary()).url, "level.hglevel");
+		EXPECT_EQ(std::get<AssetPath>(d.primary()).recordPath, "Level / actor 1f2e / target");
+	}
+
+	TEST(LoadContext, PendingRefsSlotDefaultsEmpty) {
+		LoadContext ctx { 1uLL << 20 };
+		EXPECT_EQ(ctx.pendingRefs(), nullptr);
+	}
 }

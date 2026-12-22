@@ -22,54 +22,7 @@ import Engine.Common;
 import Engine.Serialization;
 #endif
 
-namespace hg {
-	template <typename>
-	struct ActorRef;
-
-	template <typename>
-	struct ComponentRef;
-}
-
 namespace hg::engine::acs {
-	template <typename>
-	inline constexpr bool is_actor_ref_v = false;
-
-	template <typename Type_>
-	inline constexpr bool is_actor_ref_v<ActorRef<Type_>> = true;
-
-	template <typename>
-	inline constexpr bool is_component_ref_v = false;
-
-	template <typename Type_>
-	inline constexpr bool is_component_ref_v<ComponentRef<Type_>> = true;
-
-	// Ref members are private; layout dump/load is their only raw accessor besides the refs themselves.
-	struct RefAccess {
-		template <typename Ref_>
-		[[nodiscard]] static auto& handle(ref<Ref_> ref_) noexcept {
-			return ref_._handle;
-		}
-
-		template <typename Ref_>
-		[[nodiscard]] static auto& key(ref<Ref_> ref_) noexcept {
-			return ref_._key;
-		}
-
-		template <typename Ref_>
-		[[nodiscard]] static auto& cached(ref<Ref_> ref_) noexcept {
-			return ref_._cached;
-		}
-
-		template <typename Ref_>
-		[[nodiscard]] static auto& epoch(ref<Ref_> ref_) noexcept {
-			return ref_._epoch;
-		}
-	};
-
-	// ActorRef / ComponentRef: a handle plus a per-session pointer cache.
-	template <typename Type_>
-	concept ref_field = is_actor_ref_v<std::remove_cv_t<Type_>> || is_component_ref_v<std::remove_cv_t<Type_>>;
-
 	struct LayoutHeader {
 		u64 hash;
 		u64 count;
@@ -208,16 +161,6 @@ namespace hg::engine::acs {
 		return copy_plan<Type_>::stream_size + asset_count<Type_>() * sizeof(AssetGuid);
 	}
 
-	template <typename Type_>
-	[[nodiscard]] consteval auto refs_of() noexcept {
-		if constexpr (requires { engine::serialization::access::Layout<Type_>::refs; }) {
-			return engine::serialization::access::Layout<Type_>::refs;
-
-		} else {
-			return std::tuple {};
-		}
-	}
-
 	// FNV-1a over the field list (name, kind, size, mask), asset and ref counts: a field change changes the archetype
 	// layout hash; a member moving in memory does not.
 	template <typename Type_>
@@ -339,9 +282,24 @@ namespace hg::engine::acs {
 		return (payload_size<slot_type_t<Info_, Info_::slot_of(Entries_)>>() + ... + 0uLL);
 	}
 
+	template <typename Info_, u32 Entry_>
+	inline constexpr size_t entry_ref_count =
+		std::tuple_size_v<decltype(refs_of<slot_type_t<Info_, Info_::slot_of(Entry_)>>())>;
+
 	template <typename Info_, u32... Entries_>
 	[[nodiscard]] consteval u64 slot_ref_count(std::integer_sequence<u32, Entries_...>) noexcept {
-		return (std::tuple_size_v<decltype(refs_of<slot_type_t<Info_, Info_::slot_of(Entries_)>>())> + ... + 0uLL);
+		return (entry_ref_count<Info_, Entries_> + ... + 0uLL);
+	}
+
+	/* Entry that holds the ref with this slot-wide `visit_refs` ordinal, `~0u` when out of range. */
+	template <typename Info_>
+	[[nodiscard]] constexpr u32 entry_of_ref(const u32 ordinal_) noexcept {
+		return [ordinal_]<u32... Entries_>(std::integer_sequence<u32, Entries_...>) {
+			size_t end = 0uLL;
+			u32 found = ~0u;
+			((end += entry_ref_count<Info_, Entries_>, found = found == ~0u && ordinal_ < end ? Entries_ : found), ...);
+			return found;
+		}(std::make_integer_sequence<u32, Info_::entry_count> {});
 	}
 
 	/* Visits every entry of a slot in stream order as `fn_(component, payloadOffset)`; Byte_ carries the constness. */

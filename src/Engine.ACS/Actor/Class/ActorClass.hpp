@@ -105,6 +105,12 @@ namespace hg {
 			return _ops;
 		}
 
+		/* Index of the entry with this path key, like "body/wheels/2/hub". */
+		[[nodiscard]] Opt<u32> findEntry(const StringView key_) const noexcept;
+
+		/* Path key of the entry holding the ref with this `visit_refs` ordinal. */
+		[[nodiscard]] Opt<String> refEntryKey(const u32 ordinal_) const;
+
 		/**
 		 * Offset of each component's `HierarchyComponent` subobject from the slot base, in entry order
 		 * (parents before children).

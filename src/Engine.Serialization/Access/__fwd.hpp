@@ -9,6 +9,9 @@ namespace hg::engine::serialization::access {
 
 	template <class Type_, class Scheme_>
 	class Structure;
+
+	template <class Type_>
+	struct StructureRefs;
 }
 
 // offsetof (spelled __builtin_offsetof: the macro does not cross `import std`) on non-standard-layout components is conditionally supported; clang folds it to a constant.

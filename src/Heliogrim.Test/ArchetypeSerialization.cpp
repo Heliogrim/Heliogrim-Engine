@@ -46,6 +46,19 @@ namespace HeliogrimApi {
 		explicit TestLinker(cref<ActorInitializer> initializer_) :
 			InheritArchetype(initializer_) {}
 	};
+
+	class TestDeepLinker :
+		public InheritArchetype<TestDeepLinker, Actor> {
+	public:
+		using this_type = TestDeepLinker;
+		constexpr static type_id typeId { "TestDeepLinker"_typeId };
+
+		using layout = ActorLayout<Slot<"body", BodyStub, Children<Slot<"link", LinkStub>>>>;
+
+	public:
+		explicit TestDeepLinker(cref<ActorInitializer> initializer_) :
+			InheritArchetype(initializer_) {}
+	};
 }
 
 template <>
@@ -146,6 +159,8 @@ HELIOGRIM_TEST_STUB_STRUCTURE(LinkStub, tag, u32)
 #undef HELIOGRIM_TEST_STUB_STRUCTURE
 
 template class hg::InheritArchetype<HeliogrimApi::TestLinker, hg::Actor>;
+
+template class hg::InheritArchetype<HeliogrimApi::TestDeepLinker, hg::Actor>;
 
 namespace HeliogrimApi {
 	namespace {
@@ -378,6 +393,36 @@ namespace HeliogrimApi {
 		}
 		EXPECT_EQ(missing, TankInfo::entry_count);
 		EXPECT_EQ(unknown, 1u);
+	}
+
+	TEST_F(ArchetypeSerPublic, RefEntryKeyNamesHoldingEntry) {
+		ref<const ActorClass> linker = TestDeepLinker::actorClass();
+		EXPECT_EQ(linker.refEntryKey(0u).value(), "body/link");
+		EXPECT_EQ(linker.refEntryKey(1u).value(), "body/link");
+		EXPECT_FALSE(linker.refEntryKey(2u).has_value());
+		EXPECT_EQ(CameraActor::actorClass().ops().refEntryKey, nullptr);
+		EXPECT_FALSE(CameraActor::actorClass().refEntryKey(0u).has_value());
+	}
+
+	TEST_F(ArchetypeSerPublic, UnresolvedArchetypeRefPathNamesEntry) {
+		ref<const ActorClass> linker = TestDeepLinker::actorClass();
+		const Slots slots { linker, 1u };
+		ref<Actor> owner = actor(linker, slots.slot(0u));
+		const Vector<ptr<Actor>> homed { &owner };
+
+		PendingRefs list {};
+		list.push(actorHolder, 0u, RefTarget { owner.guid(), {} }, nullptr, "target", refl::TypeId<Actor>());
+		const Vector<UnresolvedRef> open { UnresolvedRef { list.entries()[0], UnresolvedReason::eNoActor, {} } };
+		LoadContext ctx { 1uLL << 20 };
+		reportUnresolved(homed, open, ctx);
+
+		engine::diag::CollectingSink sink {};
+		std::ignore = ctx.finish(sink, "archetype");
+		ASSERT_EQ(sink.items().size(), 1uLL);
+		EXPECT_EQ(
+			std::get<engine::diag::AssetPath>(sink.items()[0].primary()).recordPath,
+			"actor " + encodeGuid4228(owner.guid()) + " / body/link / target"
+		);
 	}
 
 	TEST_F(ArchetypeSerPublic, WrongClassRecordFails) {
