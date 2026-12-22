@@ -112,7 +112,7 @@ namespace hg::engine::core {
 	[[nodiscard]] extern Arci<Level> make_root_like_level();
 
 	/**
-	 * Save boundary check: refuses (`save-refused`, one note per marked object) when the level or any of its actors carries unknown data.
+	 * Save boundary check: refuses (`save-refused`, one note per marked object) when the level or any of its actors carries unknown data, or a reference lost its target.
 	 */
 	[[nodiscard]] extern Result<void, diag::Diagnostics> checkSaveAllowed(ref<const Level> level_);
 
