@@ -25,6 +25,10 @@ using namespace hg;
  */
 [[nodiscard]] static nmpt<Font> loadFont(cref<TypedAssetGuid<::hg::engine::assets::FontAsset>> guid_);
 
+namespace {
+	[[nodiscard]] f32 alignShiftFactorOf(const TextAlign align_) noexcept;
+}
+
 /**/
 
 Text::Text() :
@@ -56,7 +60,9 @@ Text::Text(mref<ReflowClassList> classList_, mref<SharedPtr<Widget>> parent_) :
 				TextAlign::eTopLeft,
 				0uL,
 				ReflowWrap::eNone,
-				color { 255.F, 255.F, 255.F, 255.F }
+				color { 255.F, 255.F, 255.F, 255.F },
+				color { 0.F, 0.F, 0.F, 0.F },
+				color { 0.F, 0.F, 0.F, 0.F }
 			}
 		}
 	),
@@ -78,6 +84,48 @@ void Text::setText(cref<string> text_) {
 	if (getDataAttributes().update<attr::TextData::text>(text_)) {
 		markAsPending(true, true);
 	}
+}
+
+void Text::setEditMarks(const Opt<TextEditMarks> marks_) {
+
+	const auto same = marks_.has_value() == _editMarks.has_value() &&
+		(not marks_.has_value() || (marks_->caret == _editMarks->caret && marks_->anchor == _editMarks->anchor));
+	if (same) {
+		return;
+	}
+
+	_editMarks = marks_;
+	markAsPending(false, true);
+}
+
+Opt<TextEditMarks> Text::editMarks() const noexcept {
+	return _editMarks;
+}
+
+f32 Text::caretOffset(const String::size_type byte_) const {
+
+	const auto& style = getStyleAttributes();
+
+	const auto font = loadFont(style.valueOf<attr::TextStyle::font>());
+	if (font == nullptr) {
+		return 0.F;
+	}
+
+	const auto advanceOf = fontAdvance(*font, style.valueOf<attr::TextStyle::fontSize>());
+	return lineShift(*font) + advanceTo(getDataAttributes().valueOf<attr::TextData::text>(), byte_, advanceOf);
+}
+
+String::size_type Text::hitIndex(const f32 localX_) const {
+
+	const auto& style = getStyleAttributes();
+
+	const auto font = loadFont(style.valueOf<attr::TextStyle::font>());
+	if (font == nullptr) {
+		return 0uz;
+	}
+
+	const auto advanceOf = fontAdvance(*font, style.valueOf<attr::TextStyle::fontSize>());
+	return byteIndexAt(getDataAttributes().valueOf<attr::TextData::text>(), localX_ - lineShift(*font), advanceOf);
 }
 
 bool Text::isBreakPoint(char ch_) const noexcept {
@@ -243,29 +291,19 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 
 	/**/
 
-	const auto align = static_cast<u8>(style.valueOf<attr::TextStyle::textAlign>());
-
-	const auto contentHeight = measure1CrossDimChunked(*font, _layoutState.computeSize.x - padding.x - padding.z);
+	const auto lineScale = style.valueOf<attr::TextStyle::fontSize>() * style.valueOf<attr::TextStyle::lineHeight>();
+	// Note: Edit marks keep the text on one line, which also has to hold the caret of an empty field
+	const auto contentHeight = _editMarks.has_value() ?
+		lineScale :
+		measure1CrossDimChunked(*font, _layoutState.computeSize.x - padding.x - padding.z);
 	const auto alignVertical = verticalAlignOffset(style.valueOf<attr::TextStyle::textAlign>(), space.y, contentHeight);
 
-	const auto alignShiftFactor =
-		/* Align Left */
-		(align & 0b0000'1110u) == 0x0u ?
-		0.F :
-		/* Align Center*/
-		(align & 0b0000'1111u) == 0x2u ?
-		0.5F :
-		/* Align Right*/
-		(align & 0b0000'1111u) == 0x4u ?
-		1.F :
-		/* Invalid flag */
-		0.F;
+	const auto alignShiftFactor = alignShiftFactorOf(style.valueOf<attr::TextStyle::textAlign>());
 
 	/**/
 
 	const auto text = StringView { data.valueOf<attr::TextData::text>() };
 	const auto advanceOf = fontAdvance(*font, style.valueOf<attr::TextStyle::fontSize>());
-	const auto lineScale = style.valueOf<attr::TextStyle::fontSize>() * style.valueOf<attr::TextStyle::lineHeight>();
 	const auto baselineOffset = font->baselineOffset(style.valueOf<attr::TextStyle::fontSize>(), lineScale);
 
 	/**/
@@ -282,7 +320,7 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 
 	/**/
 
-	const auto renderTextLine = [&](const u16 line_, const u16 start_, const u16 end_, const f32 extend_) {
+	const auto renderTextLine = [&](const String::size_type line_, const String::size_type start_, const String::size_type end_, const f32 extend_) {
 
 		const auto alignShift = (space.x - extend_) * alignShiftFactor;
 		const auto base = shift + math::fvec2 {
@@ -301,10 +339,34 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 
 	/**/
 
-	auto lineIdx = u16 { 0uL };
-	auto lineStartIdx = u16 { 0uL };
+	// Note: Caret and selection span the line box of the single edited line, there is no caret scroll
+	const auto lineTop = shift.y + alignVertical;
+	// Floored like the pen in drawText, so caret and selection meet the glyph edges
+	const auto editShift = _editMarks.has_value() ? std::floor(shift.x + lineShift(*font)) - shift.x : 0.F;
+
+	const auto drawSpan = [&](const std::pair<f32, f32> span_, ref<const engine::color> color_) {
+
+		if (span_.first < span_.second && color_.a > 0.F) {
+			cmd_->drawRect({ shift.x + span_.first, lineTop }, { shift.x + span_.second, lineTop + lineScale }, color_);
+		}
+
+	};
+
+	if (_editMarks.has_value()) {
+
+		const auto [from, to] = std::minmax(_editMarks->caret, _editMarks->anchor);
+		drawSpan(
+			clipSpanX(editShift + advanceTo(text, from, advanceOf), editShift + advanceTo(text, to, advanceOf), space.x),
+			style.valueOf<attr::TextStyle::selectionColor>()
+		);
+	}
+
+	/**/
+
+	auto lineIdx = String::size_type { 0uz };
+	auto lineStartIdx = String::size_type { 0uz };
 	auto lineFwd = f32 { 0.F };
-	auto wordStartIdx = u16 { 0uL };
+	auto wordStartIdx = String::size_type { 0uz };
 	auto wordFwd = f32 { 0.F };
 
 	for (auto offset = String::size_type { 0uz }; offset < text.length();) {
@@ -314,7 +376,7 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 		const auto advance = advanceOf(code);
 		const auto isBreak = code < 0x80u && isBreakPoint(static_cast<char>(code));
 
-		if (lineFwd > 0.F && lineFwd + wordFwd + advance > space.x) {
+		if (not _editMarks.has_value() && lineFwd > 0.F && lineFwd + wordFwd + advance > space.x) {
 			renderTextLine(lineIdx, lineStartIdx, wordStartIdx, lineFwd);
 
 			++lineIdx;
@@ -347,6 +409,15 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 
 	if (not style.valueOf<attr::TextStyle::textEllipse>()) {
 		// TODO: Handle text ellipsing
+	}
+
+	/**/
+
+	if (_editMarks.has_value()) {
+		drawSpan(
+			caretSpanX(editShift + advanceTo(text, _editMarks->caret, advanceOf), space.x),
+			style.valueOf<attr::TextStyle::caretColor>()
+		);
 	}
 
 	/**/
@@ -479,6 +550,18 @@ math::fvec2 Text::getShrinkFactor() const noexcept {
 	};
 }
 
+f32 Text::lineShift(ref<const reflow::Font> font_) const {
+
+	const auto& style = getStyleAttributes();
+	const auto& padding = getLayoutAttributes().valueOf<attr::BoxLayout::padding>();
+
+	const auto& text = getDataAttributes().valueOf<attr::TextData::text>();
+	const auto extend = advanceTo(text, text.size(), fontAdvance(font_, style.valueOf<attr::TextStyle::fontSize>()));
+	const auto width = _layoutState.layoutSize.x - padding.x - padding.z;
+
+	return (width - extend) * alignShiftFactorOf(style.valueOf<attr::TextStyle::textAlign>());
+}
+
 void Text::resolveTextStyle() {
 	// A hosted text resolves onto fresh defaults, so a state removed since the last resolve gives its slots back to the base.
 	TextStyleAttributes next {};
@@ -493,7 +576,9 @@ void Text::resolveTextStyle() {
 		attr::TextStyle::textAlign,
 		attr::TextStyle::textEllipse,
 		attr::TextStyle::textWrap,
-		attr::TextStyle::color
+		attr::TextStyle::color,
+		attr::TextStyle::caretColor,
+		attr::TextStyle::selectionColor
 	>(
 		getEffectiveProvisioner()->getContext(),
 		_staticClassList,
@@ -556,4 +641,25 @@ nmpt<Font> loadFont(cref<TypedAssetGuid<hg::engine::assets::FontAsset>> guid_) {
 			.fontSizes = { 12uL, 16uL, 24uL }
 		}
 	)->acquire(engine::resource::ResourceUsageFlag::eAll).mut();
+}
+
+/**/
+
+namespace {
+	f32 alignShiftFactorOf(const TextAlign align_) noexcept {
+
+		const auto align = static_cast<u8>(align_);
+		return
+			/* Align Left */
+			(align & 0b0000'1110u) == 0x0u ?
+			0.F :
+			/* Align Center*/
+			(align & 0b0000'1111u) == 0x2u ?
+			0.5F :
+			/* Align Right*/
+			(align & 0b0000'1111u) == 0x4u ?
+			1.F :
+			/* Invalid flag */
+			0.F;
+	}
 }

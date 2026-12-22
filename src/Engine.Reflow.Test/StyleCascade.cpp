@@ -106,7 +106,8 @@ namespace ReflowModule {
 				styleName,
 				TextStyleAttributes {
 					themedFont(), 20.F, 2.F, TextAlign::eMiddleRight, 3u, ReflowWrap::eWrap,
-					engine::color { 0.F, 0.F, 1.F, 1.F }
+					engine::color { 0.F, 0.F, 1.F, 1.F },
+					engine::color {}, engine::color {}
 				}
 			);
 			theme.addBoxLayout(boxName, legacyBox(10.F));

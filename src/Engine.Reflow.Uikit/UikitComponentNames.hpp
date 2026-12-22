@@ -122,6 +122,7 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto treeRow = "tree-row"sv;
 
 		constexpr static auto field = "field"sv;
+		constexpr static auto fieldText = "field-text"sv;
 
 		constexpr static auto dialogScrim = "dialog-scrim"sv;
 		constexpr static auto dialogCard = "dialog-card"sv;

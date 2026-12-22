@@ -24,6 +24,10 @@ namespace hg::engine::reflow {
 			constexpr static inline auto textWrap = "textWrap"sv;
 
 			constexpr static inline auto color = "color"sv;
+
+			/* Alpha 0 means not drawn */
+			inline constexpr static auto caretColor = "caretColor"sv;
+			inline constexpr static auto selectionColor = "selectionColor"sv;
 		};
 	}
 
@@ -35,7 +39,9 @@ namespace hg::engine::reflow {
 			NamedAttribute<attr::TextStyle::textAlign, StyleAttribute<TextAlign, ReflowPhase::eLayout>>,
 			NamedAttribute<attr::TextStyle::textEllipse, StyleAttribute<u32, ReflowPhase::eLayout>>,
 			NamedAttribute<attr::TextStyle::textWrap, StyleAttribute<ReflowWrap, ReflowPhase::eLayout>>,
-			NamedAttribute<attr::TextStyle::color, StyleAttribute<color>>
+			NamedAttribute<attr::TextStyle::color, StyleAttribute<color>>,
+			NamedAttribute<attr::TextStyle::caretColor, StyleAttribute<color>>,
+			NamedAttribute<attr::TextStyle::selectionColor, StyleAttribute<color>>
 		> {
 		using StyleAttributes::StyleAttributes;
 	};
