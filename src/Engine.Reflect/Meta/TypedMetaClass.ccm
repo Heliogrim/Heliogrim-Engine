@@ -1,22 +1,23 @@
-#pragma once
+module;
 
-#include "MetaClass.hpp"
-#include "../Compile/Map.hpp"
-#include "../Inherit/Compile.hpp"
-#include "../Template/QueryTypeId.hpp"
+export module Engine.Reflect:Meta.TypedMetaClass;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
-#endif
+import std;
 
-namespace hg {
+import :Compile.Map;
+import :Inherit.Compile;
+import :Meta.MetaClass;
+import :Template.QueryTypeId;
+
+export namespace hg {
 	class ClassMetaBase;
 
 	template <typename, typename>
 	struct typed_meta_holder;
 }
 
-namespace hg {
+export namespace hg {
 	template <CompleteType TargetType_, typename TypeList_ = reflect::__type_list_lookup<meta::peeled_t<TargetType_>>>
 	class TypedMetaClass;
 

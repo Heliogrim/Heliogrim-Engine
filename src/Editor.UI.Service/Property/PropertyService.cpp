@@ -1,5 +1,6 @@
 #include "PropertyService.hpp"
 
+import Engine.Common;
 import Engine.Reflect;
 
 using namespace hg::editor::ui::service;

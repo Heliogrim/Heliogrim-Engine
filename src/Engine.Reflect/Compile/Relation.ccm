@@ -1,10 +1,11 @@
-#pragma once
+module;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
+export module Engine.Reflect:Compile.Relation;
+
+import Engine.Common;
 import std;
-#endif
 
-namespace hg {
+export namespace hg {
 	template <typename Type_>
 	struct CompileLess {
 		[[nodiscard]] constexpr bool operator()(const Type_& left_, const Type_& right_) const noexcept {

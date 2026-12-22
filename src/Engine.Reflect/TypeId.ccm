@@ -1,12 +1,13 @@
-#pragma once
+module;
 
-#include "Template/QueryTypeId.hpp"
+export module Engine.Reflect:TypeId;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Common;
 import std;
-#endif
 
-namespace hg::refl {
+import :Template.QueryTypeId;
+
+export namespace hg::refl {
 	template <typename Type_>
 	struct TypeIdFn;
 

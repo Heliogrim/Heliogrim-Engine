@@ -1,12 +1,13 @@
-#pragma once
+module;
 
-#include "TypeName.hpp"
+export module Engine.Reflect:Compile.TypeId;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
-#endif
+import std;
 
-namespace hg::refl {
+import :Compile.TypeName;
+
+export namespace hg::refl {
 	template <typename Type_>
 	[[nodiscard]] consteval type_id ctid() noexcept {
 		constexpr auto compiled = compile_type_name<Type_>();

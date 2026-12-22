@@ -1,13 +1,14 @@
-#pragma once
+module;
 
-#include "Hash.hpp"
-#include "Table.hpp"
+export module Engine.Reflect:Compile.HashMap;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
-#endif
+import std;
 
-namespace hg {
+import :Compile.Hash;
+import :Compile.Table;
+
+export namespace hg {
 	template <typename Type_, size_t Size_, typename Hash_ = CompileHash<Type_>>
 	struct CompileTableHashKey :
 		public Hash_ {

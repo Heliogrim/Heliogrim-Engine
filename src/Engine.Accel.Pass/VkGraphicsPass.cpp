@@ -1,6 +1,7 @@
 #include "VkGraphicsPass.hpp"
 
 import Engine.Accel.Pipeline;
+import Engine.Common;
 import Engine.Core;
 import Engine.Graphics.Core;
 import Engine.Reflect;

@@ -1,12 +1,13 @@
-#pragma once
+module;
 
-#include "../Template/QueryTypeId.hpp"
+export module Engine.Reflect:Meta.MetaClass;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
-#endif
+import std;
 
-namespace hg {
+import :Template.QueryTypeId;
+
+export namespace hg {
 	class MetaClass {
 	public:
 		using this_type = MetaClass;
