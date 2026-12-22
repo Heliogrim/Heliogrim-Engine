@@ -4,6 +4,7 @@
 #include <Engine.ACS/Component/CachedActorPointer.hpp>
 #include <Engine.ACS/Component/ComponentGuid.hpp>
 
+#include "RefTraits.hpp"
 #include "SelectScheme.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -50,6 +51,8 @@ namespace hg::engine::serialization {
 				std::forward<decltype(args_)>(args_)...
 			);
 			AccessType_::hydrate(slot_.asStruct(), *target);
+			// The serial exists once the actor attaches the component.
+			acs::push_structured_refs<AccessType_, Type_>(slot_.asStruct(), owner_, acs::unboundHolder);
 			return target;
 		}
 	};

@@ -145,6 +145,15 @@ namespace hg {
 			"Archetype actors are relocated by byte copy, with Actor's label and component set re-seated by move."
 		);
 
+		static_assert(
+			std::tuple_size_v<decltype(::hg::engine::acs::holder_refs_of<Type_>())> == 0uLL,
+			"An archetype actor declares its refs in its slot types."
+		);
+		static_assert(
+			::hg::engine::acs::slot_structure_refs_match_layout<info>(entry_sequence {}),
+			"StructureRefs of a slot type must list the members of its Layout refs in the same order."
+		);
+
 		engine::acs::ArchetypeOps ops {};
 
 		ops.construct = [](std::byte* const slots_, const u32 count_, const u32 stride_, cref<engine::acs::ArchetypeInit> init_) {
@@ -272,7 +281,12 @@ namespace hg {
 			return ~0u;
 		};
 
+		ops.entryKey = [](const u32 entry_) -> String { return ::hg::engine::acs::entry_key<info>(entry_); };
+
 		if constexpr (::hg::engine::acs::archetype_needs_resolve_v<Type_>) {
+			ops.findDanglingRef = [](ref<const Actor> actor_) -> Opt<String> {
+				return ::hg::engine::acs::find_dangling_slot_ref<info>(actor_);
+			};
 			ops.refEntryKey = [](const u32 ordinal_) -> String {
 				const auto entry = ::hg::engine::acs::entry_of_ref<info>(ordinal_);
 				return entry == ~0u ? String {} : ::hg::engine::acs::entry_key<info>(entry);

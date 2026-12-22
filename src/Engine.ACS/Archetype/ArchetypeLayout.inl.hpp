@@ -343,6 +343,50 @@ namespace hg::engine::acs {
 		}(std::make_integer_sequence<u32, Info_::entry_count> {});
 	}
 
+	/* A slot type's `StructureRefs` must name the members of its `Layout` refs in order; both count the same ordinals. */
+	template <typename Type_>
+	[[nodiscard]] constexpr bool structure_refs_match_layout() noexcept {
+		constexpr auto declared = holder_refs_of<Type_>();
+		constexpr auto count = std::tuple_size_v<decltype(declared)>;
+		if constexpr (count != std::tuple_size_v<decltype(refs_of<Type_>())>) {
+			return false;
+
+		} else {
+			return []<size_t... Idx_>(std::index_sequence<Idx_...>) {
+				return ([] {
+					constexpr auto member = std::get<Idx_>(holder_refs_of<Type_>()).member;
+					constexpr auto other = std::get<Idx_>(refs_of<Type_>());
+					if constexpr (std::same_as<decltype(member), decltype(other)>) {
+						return member == other;
+
+					} else {
+						return false;
+					}
+				}() && ...);
+			}(std::make_index_sequence<count> {});
+		}
+	}
+
+	template <typename Info_, u32... Entries_>
+	[[nodiscard]] consteval bool slot_structure_refs_match_layout(std::integer_sequence<u32, Entries_...>) noexcept {
+		return (structure_refs_match_layout<slot_type_t<Info_, Info_::slot_of(Entries_)>>() && ... && true);
+	}
+
+	/* `bind_fn` of a slot ref; `ordinal_` is the slot-wide `visit_refs` ordinal. */
+	template <typename Info_>
+	[[nodiscard]] BindResult bind_slot_ref(ref<Actor> owner_, [[maybe_unused]] u32 holder_, u32 ordinal_, ref<const ResolvedTarget> target_) {
+		auto result = BindResult::eSkipped;
+		visit_refs<Info_>(
+			reinterpret_cast<ptr<std::byte>>(&owner_) - Info_::actor_offset,
+			[&](auto& field_, const u32 current_) {
+				if (current_ == ordinal_) {
+					result = bind_ref(field_, target_);
+				}
+			}
+		);
+		return result;
+	}
+
 	template <typename Info_>
 	void dump_layout(
 		const u64 hash_,

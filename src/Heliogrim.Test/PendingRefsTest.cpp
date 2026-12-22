@@ -6,6 +6,7 @@
 #include <array>
 #include <format>
 
+#include "PostResolveTypes.hpp"
 #include "SpawnEngine.hpp"
 #include "TestArchetypes.hpp"
 
@@ -13,13 +14,21 @@ import Engine.ACS;
 import Engine.Common;
 import Engine.Diagnostics;
 import Engine.Reflect;
+import Engine.Resource.Archive;
 import Engine.Serialization;
+import Engine.Serialization.Structures;
 import Heliogrim.Actors;
 
 using namespace hg;
 using namespace hg::engine::acs;
 using hg::engine::diag::CollectingSink;
+using hg::engine::resource::BufferArchive;
+using hg::engine::serialization::RootScopedSlot;
+using hg::engine::serialization::ScopedSlotStateFlag;
+using hg::engine::serialization::StructuredArchive;
 using hg::engine::serialization::LoadContext;
+
+namespace serialAccess = hg::engine::serialization::access;
 
 namespace hg::test {
 	struct PendingRefsHolder {};
@@ -164,6 +173,46 @@ namespace hg::test {
 				refl::TypeId<CameraActor>().data
 			)
 		);
+	}
+
+	TEST(PendingRefs, InvalidComponentGuidFindsNothing) {
+		PendingRefs_ env {};
+		HeliogrimApi::registerPostResolveSchemes(*env.engine);
+		LoadContext ctx { 1uLL << 20 };
+
+		BufferArchive archive {};
+		{
+			auto structured = StructuredArchive { archive };
+			auto actor = structured.insertRootSlot().intoStruct();
+			HeliogrimApi::writeRefHolder(
+				actor,
+				generate_actor_guid(),
+				invalid_actor_guid,
+				None,
+				{},
+				invalid_component_guid
+			);
+		}
+		archive.seek(0);
+		const auto root = RootScopedSlot { archive, ScopedSlotStateFlag::eClean, &ctx };
+		auto* const loaded = engine::serialization::ActorScheme<HeliogrimApi::RefHolderActor>::deserialize<
+			serialAccess::Structure<HeliogrimApi::RefHolderActor>>(root, &env.registry);
+		ASSERT_NE(loaded, nullptr);
+		ASSERT_EQ(loaded->getComponents().size(), 1uz);
+		ASSERT_EQ((*loaded->getComponents().begin())->guid(), invalid_component_guid);
+		const Vector<ptr<Actor>> homed { home(env.registry, loaded) };
+
+		PendingRefs list {};
+		list.push(
+			actorHolder, 0u, RefTarget { homed[0]->guid(), invalid_component_guid },
+			&keyBind, "g", refl::TypeId<HierarchyComponent>()
+		);
+
+		const auto open = resolvePending(homed, list.entries());
+		ASSERT_EQ(open.size(), 1uLL);
+		EXPECT_EQ(open[0].reason, UnresolvedReason::eNoComponent);
+
+		env.registry.destroyActor(static_cast<ptr<Actor>>(homed[0]));
 	}
 
 	TEST(PendingRefs, MistypedComponentNoteNamesTheComponent) {
