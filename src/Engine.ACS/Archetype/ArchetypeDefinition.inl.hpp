@@ -251,15 +251,17 @@ namespace hg {
 			return ::hg::engine::acs::load_layout<info>(::hg::engine::acs::layout_hash<Type_>(), slots_, count_, stride_, in_);
 		};
 
-		ops.resolveLayout = [](
-				const ptr<std::byte> slots_,
-				const u32 count_,
-				const u32 stride_,
-				std::span<const std::byte> in_,
-				ref<engine::serialization::LoadContext> ctx_
-			) {
-				::hg::engine::acs::resolve_layout<info>(::hg::engine::acs::layout_hash<Type_>(), slots_, count_, stride_, in_, ctx_);
-			};
+		if constexpr (::hg::engine::acs::archetype_asset_count<info>() > 0uLL) {
+			ops.resolveLayout = [](
+					const ptr<std::byte> slots_,
+					const u32 count_,
+					const u32 stride_,
+					std::span<const std::byte> in_,
+					ref<engine::serialization::LoadContext> ctx_
+				) {
+					::hg::engine::acs::resolve_layout<info>(slots_, count_, stride_, in_, ctx_);
+				};
+		}
 
 		if constexpr (has_tick_v<Type_>) {
 			ops.tick = [](std::byte* const slots_, const u32 count_, const u32 stride_) {

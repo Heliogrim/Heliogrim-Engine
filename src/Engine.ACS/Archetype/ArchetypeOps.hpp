@@ -55,7 +55,8 @@ namespace hg::engine::acs {
 		// Loads a dump into constructed slots; validates everything first, so an error leaves the slots untouched.
 		Result<void, LayoutError> (*loadLayout)(ptr<std::byte> slots_, u32 count_, u32 stride_, std::span<const std::byte> in_);
 
-		// Resolves the asset guids of a dump `loadLayout` accepted; unresolved ones warn and stay empty.
+		/* Resolves the asset guids of a dump; unresolved ones warn and stay empty. Null without asset refs; call only after
+		 * `loadLayout` returned success. */
 		void (*resolveLayout)(
 			ptr<std::byte> slots_,
 			u32 count_,
