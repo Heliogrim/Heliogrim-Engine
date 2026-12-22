@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cassert>
+
 #include "../Buffer/SparseBuffer.hpp"
 #include "../Buffer/SparseBufferView.hpp"
 #include "../Command/CommandBuffer.hpp"
@@ -10,9 +12,28 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import std;
 #endif
 
 namespace hg::engine::graphics {
+	constexpr u64 legacyPoolClampBytes = 2uLL << 30uLL;
+
+	/** OC6: a legacy pool buffer stays bindable as one storage descriptor, in whole elements. */
+	[[nodiscard]] constexpr u64 legacyPoolReservation(
+		const u64 requested_,
+		const u64 maxBufferSize_,
+		const u64 maxStorageBufferRange_,
+		const u64 elementSize_
+	) noexcept {
+		assert(elementSize_ != 0uLL);
+		// The range term also clamps buffers without eStorageBuffer usage (today both), for the future storage user (W15.3, OC6).
+		const auto clamped = (std::min)(
+			(std::min)(requested_, maxBufferSize_),
+			(std::min)(maxStorageBufferRange_, legacyPoolClampBytes)
+		);
+		return clamped / elementSize_ * elementSize_;
+	}
+
 	template <typename ValueType_>
 	class SparseRangePooled {
 	public:
@@ -23,6 +44,7 @@ namespace hg::engine::graphics {
 			_device(device_),
 			_allocator(_device->allocator()),
 			_buffer(nullptr),
+			_usableSize(0uLL),
 			_monotonicOffset(0uL),
 			_releasedList() {}
 
@@ -38,13 +60,19 @@ namespace hg::engine::graphics {
 		vk::BufferUsageFlags _vkBufferUsage;
 
 	public:
-		void setup(u64 reserved_) {
+		void setup(u64 reserved_, const u64 elementSize_ = 1uLL) {
 
 			assert(_buffer == nullptr);
 
 			/**/
 
-			const auto reservedSize = (std::min)(reserved_, _device->maxBufferSize());
+			const auto reservedSize = legacyPoolReservation(
+				reserved_,
+				_device->maxBufferSize(),
+				_device->limits().maxStorageBufferRange,
+				elementSize_
+			);
+			assert(reservedSize != 0uLL);
 
 			vk::BufferCreateInfo bci {
 				vk::BufferCreateFlagBits::eSparseBinding | vk::BufferCreateFlagBits::eSparseResidency | _vkBufferCreate,
@@ -59,6 +87,9 @@ namespace hg::engine::graphics {
 			auto vkBuffer = _device->vkDevice().createBuffer(bci);
 
 			const auto req = _device->vkDevice().getBufferMemoryRequirements(vkBuffer);
+			// pages are bound whole, so a partial last page is not usable
+			_usableSize = reservedSize / req.alignment * req.alignment / elementSize_ * elementSize_;
+			assert(_usableSize != 0uLL);
 			const auto layout = memory::MemoryLayout {
 				req.alignment,
 				MemoryProperty::eDeviceLocal,
@@ -81,6 +112,7 @@ namespace hg::engine::graphics {
 			}
 
 			_buffer.reset();
+			_usableSize = 0uLL;
 			_monotonicOffset = 0uL;
 			_releasedList.clear();
 		}
@@ -92,6 +124,7 @@ namespace hg::engine::graphics {
 	private:
 		uptr<SparseBuffer> _buffer;
 
+		u64 _usableSize;
 		u64 _monotonicOffset;
 		Vector<std::pair<u64, u64>> _releasedList;
 
@@ -101,7 +134,7 @@ namespace hg::engine::graphics {
 		concurrent::SpinMutex _bindLock {};
 
 	private:
-		// shortcut: replaces _buffer under live views and is not called today; upgrade before enabling growth.
+		// shortcut: replaces _buffer under live views and is not called today; upgrade before enabling growth (the grown usable size is page-rounded, not element-floored).
 		void grow(u64 required_) {
 
 			const auto alignment = _buffer->memory()->layout().align;
@@ -206,6 +239,7 @@ namespace hg::engine::graphics {
 			/**/
 
 			_buffer = std::move(buffer);
+			_usableSize = nextSize;
 		}
 
 	public:
@@ -239,7 +273,7 @@ namespace hg::engine::graphics {
 
 			/**/
 
-			if (requestSize_ > _buffer->size() - _monotonicOffset) {
+			if (requestSize_ > _usableSize - _monotonicOffset) {
 				return nullptr;
 			}
 
@@ -278,7 +312,7 @@ namespace hg::engine::graphics {
 		/** Bytes left behind the monotonic offset; released ranges are not counted. */
 		[[nodiscard]] u64 tailSpace() const {
 			concurrent::SpinLock guard { _lock };
-			return _buffer->size() - _monotonicOffset;
+			return _usableSize - _monotonicOffset;
 		}
 
 		/** Test hook: ranges currently returned and not yet reused. */

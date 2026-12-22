@@ -1,9 +1,9 @@
 #include "GlobalResourcePool.hpp"
 
 #include "../Buffer/SparseBufferView.hpp"
+#include "../Geometry/Vertex.hpp"
 #include "../Texture/SparseTextureView.hpp"
 #include "../Texture/TextureFactory.hpp"
-#include "Engine.Graphics/Geometry/Vertex.hpp"
 
 import Engine.Asserts;
 import Engine.Logging;
@@ -34,6 +34,7 @@ GlobalResourcePool::~GlobalResourcePool() {
 
 void GlobalResourcePool::setup() {
 
+	// Requested sizes; SparseRangePooled clamps them to what the device can bind (OC6).
 	constexpr auto preAllocatedVertexSize = 1024uLL * 1024uLL * 1024uLL * sizeof(vertex);
 	constexpr auto preAllocatedIndexSize = 1024uLL * 1024uLL * 1024uLL * sizeof(u32);
 
@@ -42,14 +43,14 @@ void GlobalResourcePool::setup() {
 	_globalVertexBuffer._vkBufferUsage = vk::BufferUsageFlagBits::eVertexBuffer
 		| vk::BufferUsageFlagBits::eTransferSrc
 		| vk::BufferUsageFlagBits::eTransferDst;
-	_globalVertexBuffer.setup(preAllocatedVertexSize);
+	_globalVertexBuffer.setup(preAllocatedVertexSize, sizeof(vertex));
 
 	/**/
 
 	_globalIndexBuffer._vkBufferUsage = vk::BufferUsageFlagBits::eIndexBuffer
 		| vk::BufferUsageFlagBits::eTransferSrc
 		| vk::BufferUsageFlagBits::eTransferDst;
-	_globalIndexBuffer.setup(preAllocatedIndexSize);
+	_globalIndexBuffer.setup(preAllocatedIndexSize, sizeof(u32));
 
 	/**/
 
