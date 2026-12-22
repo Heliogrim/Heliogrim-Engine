@@ -685,6 +685,23 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::CopyBufferRCmd&
 	state_.cmd.active()->vkCommandBuffer().copyBuffer2(info);
 }
 
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::FillBufferRCmd& cmd_) {
+	v2Only(state_, "FillBuffer");
+
+	const auto& resolver = state_.v2->resolver;
+	::hg::assertrt(cmd_.offset % 4uLL == 0uLL && "FillBuffer offset must be a multiple of 4 (VUID-vkCmdFillBuffer-dstOffset-00025).");
+	::hg::assertrt(cmd_.size % 4uLL == 0uLL && "FillBuffer size must be a multiple of 4 (VUID-vkCmdFillBuffer-size-00028).");
+	::hg::assertrt(cmd_.size > 0uLL && "FillBuffer size must not be empty (VUID-vkCmdFillBuffer-size-00026).");
+	::hg::assertrt(
+		cmd_.offset <= resolver.bufferSize(cmd_.dst) && cmd_.size <= resolver.bufferSize(cmd_.dst) - cmd_.offset &&
+			"FillBuffer range exceeds the buffer (VUID-vkCmdFillBuffer-dstOffset-00024, size-00027)."
+	);
+
+	state_.cmd.active()->vkCommandBuffer().fillBuffer(
+		static_cast<::vk::Buffer>(resolver.buffer(cmd_.dst)), cmd_.offset, cmd_.size, cmd_.value
+	);
+}
+
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::UploadBufferRCmd& cmd_) {
 	v2Only(state_, "UploadBuffer");
 

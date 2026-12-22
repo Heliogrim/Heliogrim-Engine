@@ -34,6 +34,7 @@
 #include "Commands/EndAccelerationPass.hpp"
 #include "Commands/EndRendering.hpp"
 #include "Commands/EndSubPass.hpp"
+#include "Commands/Fill.hpp"
 #include "Commands/Lambda.hpp"
 #include "Commands/NextSubpass.hpp"
 #include "Commands/PushConstants.hpp"
@@ -539,6 +540,10 @@ void RenderCommandBuffer::copy(
 
 void RenderCommandBuffer::copyBuffer(const graph::ResourceHandle src_, const graph::ResourceHandle dst_, const u64 bytes_) noexcept {
 	link(_last, alloc().allocateCommand<CopyBufferRCmd>(src_, dst_, bytes_).value());
+}
+
+void RenderCommandBuffer::fillBuffer(const graph::ResourceHandle dst_, const u64 offset_, const u64 size_, const u32 value_) noexcept {
+	link(_last, alloc().allocateCommand<FillBufferRCmd>(dst_, offset_, size_, value_).value());
 }
 
 void RenderCommandBuffer::blit(const graph::ResourceView src_, const graph::ResourceView dst_) noexcept {
