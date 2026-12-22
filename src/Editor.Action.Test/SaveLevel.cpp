@@ -29,6 +29,7 @@ namespace hg::test {
 
 		ASSERT_FALSE(result.has_value());
 		EXPECT_NE(std::string_view { result.error().what() }.find("Refused to save level"), std::string_view::npos);
+		EXPECT_NE(std::string_view { result.error().what() }.find("saving would drop"), std::string_view::npos);
 		EXPECT_TRUE(action.revoke().has_value());
 		EXPECT_FALSE(action.isRunning());
 	}
