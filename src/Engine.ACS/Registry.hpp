@@ -249,6 +249,9 @@ namespace hg::engine::acs {
 		/* Pooled components only; archetype components live inside their actor's slot and have no guid lookup. */
 		[[nodiscard]] bool contains(ref<const ComponentGuid> guid_) const noexcept;
 
+		/* @returns the key of the live actor with that guid outside volatileDomain, else None */
+		[[nodiscard]] Opt<Handle> findHandle(ref<const ActorGuid> guid_) const noexcept;
+
 	private:
 		void hackActorInit(cref<ActorInitializer> initializer_, cref<ActorGuid> guid_) const noexcept;
 
