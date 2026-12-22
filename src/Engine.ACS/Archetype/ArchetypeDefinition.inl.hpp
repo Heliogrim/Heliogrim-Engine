@@ -86,6 +86,7 @@ namespace hg::engine::acs {
 		};
 
 		// Stream schema only: no offsets, sizeof or stride, so the hash is the same in every build config.
+		mix(::hg::engine::acs::layoutFormatRevision);
 		mix(Type_::typeId.data);
 		for (const auto& entry : info::entries) {
 			mix(entry.parentIndex);
@@ -257,10 +258,21 @@ namespace hg {
 		};
 
 		ops.loadLayout = [](const ptr<std::byte> slots_, const u32 count_, const u32 stride_, std::span<const std::byte> in_) {
-			return ::hg::engine::acs::load_layout<info>(::hg::engine::acs::layout_hash<Type_>(), slots_, count_, stride_, in_);
+			return ::hg::engine::acs::load_layout<info>(
+				::hg::engine::acs::layout_hash<Type_>(),
+				slots_,
+				count_,
+				stride_,
+				in_,
+				[](const ptr<std::byte> slot_, ref<const ActorGuid> guid_) {
+					restoreGuid(*std::launder(reinterpret_cast<ptr<Type_>>(slot_ + info::actor_offset)), guid_);
+				}
+			);
 		};
 
-		if constexpr (::hg::engine::acs::archetype_asset_count<info>() > 0uLL) {
+		if constexpr (
+			::hg::engine::acs::archetype_asset_count<info>() > 0uLL || ::hg::engine::acs::archetype_needs_resolve_v<Type_>
+		) {
 			ops.resolveLayout = [](
 					const ptr<std::byte> slots_,
 					const u32 count_,

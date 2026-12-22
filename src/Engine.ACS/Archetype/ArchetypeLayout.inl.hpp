@@ -3,14 +3,15 @@
 /**
  * Binary layout dump of archetype slots; included by `ArchetypeDefinition.inl.hpp`.
  *
- * Format: `LayoutHeader`, then per slot and entry the payload, then one `LayoutFixup {slot, field}` per ActorRef/ComponentRef field.
+ * Format: `LayoutHeader`, then per slot and entry the payload, then one `LayoutFixup` per ActorRef/ComponentRef field, then one
+ * `ActorGuid` per slot.
  * Nothing in the stream depends on the in-memory layout (offsets, sizeof, stride), so it loads in every build config.
  *
  * Every slot type specializes `access::Layout<T>` with a constexpr `fields` array (HG_LAYOUT_RAW / HG_LAYOUT_MASK);
  * its copy plan streams the listed members only. Optional `assets` with `dumpAssets` / `resolveAsset` append asset
  * guids, resolved in a separate pass. The optional `refs` tuple of member pointers names the ActorRef and
- * ComponentRef fields; the fixup table only marks them. Refs load empty: saved data never holds runtime keys
- * (ruling 46); W02.20.6 resolves them by guid.
+ * ComponentRef fields. Saved data never holds runtime keys: the fixup carries the target guid and locator; refs load
+ * empty and the unit's resolve pass binds them.
  */
 #include <Engine.Serialization/Access/__fwd.hpp>
 
@@ -23,6 +24,9 @@ import Engine.Serialization;
 #endif
 
 namespace hg::engine::acs {
+	// Mixed into every layout hash; raise it when the stream format changes, so old dumps are rejected.
+	inline constexpr u64 layoutFormatRevision = 1uLL;
+
 	struct LayoutHeader {
 		u64 hash;
 		u64 count;
@@ -34,7 +38,20 @@ namespace hg::engine::acs {
 		u32 slot;
 		// Ordinal of the ref field within its slot, in `visit_refs` order.
 		u32 field;
+		// Invalid for an empty ref.
+		Guid actor;
+		// 0 = actor, 1 = archetype entry (`entry`), 2 = pooled component (`component`).
+		u32 kind;
+		u32 entry;
+		// Kind 1 keeps the target class's layout hash in the first 8 bytes.
+		Guid component;
 	};
+
+	static_assert(sizeof(LayoutFixup) == 48uLL);
+
+	inline constexpr u32 fixupActor = 0u;
+	inline constexpr u32 fixupEntry = 1u;
+	inline constexpr u32 fixupComponent = 2u;
 
 	template <typename Type_> requires std::is_trivially_copyable_v<Type_>
 	void put_bytes(ref<Vector<std::byte>> out_, ref<const Type_> value_) {
@@ -411,39 +428,70 @@ namespace hg::engine::acs {
 		for (u32 index = 0u; index < count_; ++index) {
 			visit_refs<Info_>(
 				slots_ + static_cast<size_t>(index) * stride_,
-				[&]<ref_field Ref_>(ref<const Ref_>, const u32 ordinal_) {
-					put_bytes(out_, LayoutFixup { index, ordinal_ });
+				[&]<ref_field Ref_>(ref<const Ref_> field_, const u32 ordinal_) {
+					LayoutFixup fixup {
+						index, ordinal_, invalid_actor_guid, fixupActor, 0u, invalid_component_guid
+					};
+					if (not is_empty_ref(field_)) {
+						const auto target = field_.get();
+						::hg::assertd(target.has_value());
+						if (target.has_value()) {
+							if constexpr (is_actor_ref_v<Ref_>) {
+								fixup.actor = target.value().guid();
+
+							} else {
+								const auto& component = target.value();
+								const ptr<const Actor> actor = component.getOwner();
+								fixup.actor = actor->guid();
+
+								const auto* const actorClass = actor->getArchetype();
+								const auto serial = static_cast<u32>(component.serial());
+								if (actorClass != nullptr && serial < actorClass->entries().size()) {
+									const u64 targetHash = actorClass->layoutHash();
+									fixup.kind = fixupEntry;
+									fixup.entry = serial;
+									std::memcpy(std::addressof(fixup.component), std::addressof(targetHash), sizeof(u64));
+
+								} else {
+									fixup.kind = fixupComponent;
+									fixup.component = component.guid();
+								}
+							}
+						}
+					}
+					put_bytes(out_, fixup);
 				}
 			);
 		}
+
+		for (u32 index = 0u; index < count_; ++index) {
+			const auto* const slot = slots_ + static_cast<size_t>(index) * stride_;
+			const ActorGuid guid = std::launder(reinterpret_cast<ptr<const Actor>>(slot + Info_::actor_offset))->guid();
+			put_bytes(out_, guid);
+		}
 	}
 
-	// Header and total size against the target; the slot payloads and fixups follow the header.
+	// Header and total size against the target; the slot payloads, fixups and slot guids follow the header.
 	template <typename Info_>
 	[[nodiscard]] bool layout_fits(const u64 hash_, const u32 count_, std::span<const std::byte> in_) noexcept {
 		using entry_sequence = std::make_integer_sequence<u32, Info_::entry_count>;
 		constexpr u64 slotPayload = slot_payload_size<Info_>(entry_sequence {});
-		constexpr u64 slotSize = slotPayload + slot_ref_count<Info_>(entry_sequence {}) * sizeof(LayoutFixup);
+		constexpr u64 slotSize =
+			slotPayload + slot_ref_count<Info_>(entry_sequence {}) * sizeof(LayoutFixup) + sizeof(ActorGuid);
 
 		LayoutHeader header {};
 		if (not take_bytes(in_, header) || header.hash != hash_ || header.count != count_ || header.slotSize != slotPayload) {
 			return false;
 		}
 
-		if constexpr (slotSize == 0uLL) {
-			return in_.empty();
-
-		} else {
-			return in_.size() % slotSize == 0uLL && in_.size() / slotSize == count_;
-		}
+		// Divides instead of multiplying, so a hostile count cannot overflow.
+		return in_.size() % slotSize == 0uLL && in_.size() / slotSize == count_;
 	}
 
 	/**
-	 * Validates header, total size, the fixup table and every checked byte before writing; an error leaves slots_
-	 * untouched. Asset guids are left to `resolve_layout`. The stream holds no offsets or keys, so there is nothing
-	 * of those to check.
-	 *
-	 * refs load empty: saved data never holds runtime keys (ruling 46); W02.20.6 resolves them by guid
+	 * Validates header, total size, the fixup table, every checked byte and every slot guid before writing; an error
+	 * leaves slots_ untouched. Asset guids are left to `resolve_layout`. The stream holds no offsets or keys, so there is
+	 * nothing of those to check.
 	 */
 	template <typename Info_>
 	[[nodiscard]] Result<void, LayoutError> validate_layout(
@@ -479,10 +527,15 @@ namespace hg::engine::acs {
 		for (u32 index = 0u; index < count_ && bad == ~0uLL; ++index) {
 			visit_refs<Info_>(
 				static_cast<ptr<const std::byte>>(slots_ + static_cast<size_t>(index) * stride_),
-				[&](const auto&, const u32 ordinal_) {
+				[&]<ref_field Ref_>(ref<const Ref_>, const u32 ordinal_) {
 					LayoutFixup fixup {};
 					std::memcpy(std::addressof(fixup), in_.data() + fixupAt, sizeof(LayoutFixup));
-					if (bad == ~0uLL && (fixup.slot != index || fixup.field != ordinal_)) {
+					// A ComponentRef has the actor kind only when it is empty; an ActorRef has no other.
+					const bool kindFits = is_actor_ref_v<Ref_> ?
+						fixup.kind == fixupActor :
+						fixup.kind <= fixupComponent &&
+						(fixup.kind == fixupActor) == (ActorGuid { fixup.actor } == invalid_actor_guid);
+					if (bad == ~0uLL && (fixup.slot != index || fixup.field != ordinal_ || not kindFits)) {
 						bad = fixupAt;
 					}
 					fixupAt += sizeof(LayoutFixup);
@@ -508,17 +561,28 @@ namespace hg::engine::acs {
 		if (bad != ~0uLL) {
 			return Unexpected<LayoutError> { LayoutError { LayoutError::Kind::eInvalidValue, bad } };
 		}
+
+		const u64 guidBase = in_.size() - static_cast<u64>(count_) * sizeof(ActorGuid);
+		for (u32 index = 0u; index < count_; ++index) {
+			const u64 guidAt = guidBase + index * sizeof(ActorGuid);
+			ActorGuid guid = invalid_actor_guid;
+			std::memcpy(std::addressof(guid), in_.data() + guidAt, sizeof(ActorGuid));
+			if (guid == invalid_actor_guid) {
+				return Unexpected<LayoutError> { LayoutError { LayoutError::Kind::eInvalidValue, guidAt } };
+			}
+		}
 		return {};
 	}
 
 	// Validates, then commits.
-	template <typename Info_>
+	template <typename Info_, typename Restore_>
 	[[nodiscard]] Result<void, LayoutError> load_layout(
 		const u64 hash_,
 		const ptr<std::byte> slots_,
 		const u32 count_,
 		const u32 stride_,
-		std::span<const std::byte> in_
+		std::span<const std::byte> in_,
+		Restore_&& restore_
 	) {
 		using entry_sequence = std::make_integer_sequence<u32, Info_::entry_count>;
 		constexpr u64 slotPayload = slot_payload_size<Info_>(entry_sequence {});
@@ -554,6 +618,13 @@ namespace hg::engine::acs {
 				}
 			);
 		}
+
+		const auto* const guids = in_.data() + in_.size() - static_cast<size_t>(count_) * sizeof(ActorGuid);
+		for (u32 index = 0u; index < count_; ++index) {
+			ActorGuid guid = invalid_actor_guid;
+			std::memcpy(std::addressof(guid), guids + index * sizeof(ActorGuid), sizeof(ActorGuid));
+			restore_(slots_ + static_cast<size_t>(index) * stride_, guid);
+		}
 		return {};
 	}
 
@@ -575,6 +646,68 @@ namespace hg::engine::acs {
 					resolve_payload(in_, payloadAt_, self_, ctx_);
 				}
 			);
+		}
+
+		using entry_sequence = std::make_integer_sequence<u32, Info_::entry_count>;
+		if constexpr (slot_ref_count<Info_>(entry_sequence {}) != 0uLL) {
+			const auto pending = ctx_.pendingRefs();
+			if (pending == nullptr) {
+				// Nothing will bind them, so a save would drop the refs.
+				for (u32 index = 0u; index < count_; ++index) {
+					const ptr<std::byte> slot = slots_ + static_cast<size_t>(index) * stride_;
+					bool named = false;
+					visit_refs<Info_>(
+						slot,
+						[&]<ref_field Ref_>(ref<Ref_>, u32) {
+							LayoutFixup fixup {};
+							std::memcpy(std::addressof(fixup), in_.data() + at, sizeof(LayoutFixup));
+							at += sizeof(LayoutFixup);
+							named = named || ActorGuid { fixup.actor } != invalid_actor_guid;
+						}
+					);
+					if (named) {
+						std::launder(reinterpret_cast<ptr<Actor>>(slot + Info_::actor_offset))->markUnknownData();
+					}
+				}
+				return;
+			}
+
+			const u32 base = pending->owner();
+			u64 fixupAt = at;
+			for (u32 index = 0u; index < count_; ++index) {
+				pending->setOwner(base + index);
+				visit_refs<Info_>(
+					slots_ + static_cast<size_t>(index) * stride_,
+					[&]<ref_field Ref_>(ref<Ref_>, const u32 ordinal_) {
+						LayoutFixup fixup {};
+						std::memcpy(std::addressof(fixup), in_.data() + fixupAt, sizeof(LayoutFixup));
+						fixupAt += sizeof(LayoutFixup);
+						if (ActorGuid { fixup.actor } == invalid_actor_guid) {
+							return;
+						}
+
+						RefTarget target { ActorGuid { fixup.actor }, {} };
+						if (fixup.kind == fixupEntry) {
+							u64 targetHash = 0uLL;
+							std::memcpy(std::addressof(targetHash), std::addressof(fixup.component), sizeof(u64));
+							target.component = LayoutEntry { fixup.entry, targetHash };
+
+						} else if (fixup.kind == fixupComponent) {
+							target.component = ComponentGuid { fixup.component };
+						}
+
+						pending->push(
+							actorHolder,
+							ordinal_,
+							::hg::move(target),
+							&bind_slot_ref<Info_>,
+							{},
+							typename ::hg::refl::query_type_id<typename ref_target<Ref_>::type>::result {}()
+						);
+					}
+				);
+			}
+			pending->setOwner(base);
 		}
 	}
 }

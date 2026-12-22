@@ -670,45 +670,288 @@ namespace HeliogrimApi {
 		return Handle::make(Uid { 0x10000uLL + index_ }, Location::make(DomainId { 1u }, SlotIndex { index_ }));
 	}
 
-	TEST(ArchetypeSer, LayoutRefsLoadEmptyAndWriteNoKeys) {
-		using access_t = ::hg::engine::acs::RefAccess;
-		static_assert(sizeof(::hg::engine::acs::LayoutFixup) == 8uLL);
-		constexpr u32 count = 4u;
+	TEST_F(ArchetypeSerPublic, LayoutRefsSaveTargetAndPushOnResolve) {
+		using namespace ::hg::engine::acs;
+		static_assert(sizeof(LayoutFixup) == 48uLL);
+		constexpr u32 count = 2u;
 		constexpr u64 refCount = 2uLL;
 		ref<const ActorClass> linker = TestLinker::actorClass();
+		ref<Registry> registry = *::hg::engine::ActorModule::get()->getRegistry();
+
+		const auto home = [&](const ptr<Actor> actor_) {
+			return registry.moveActor(actor_, registry.acquireDomain());
+		};
+		auto b = CreateActor();
+		auto c = CreateActor<TestTank>();
+		auto d = CreateActor();
+		auto e = CreateActor();
+		ASSERT_TRUE(d->addComponent<HierarchyComponent>().has_value());
+
+		const ptr<Actor> homedB = home(b.get());
+		const ptr<Actor> homedC = home(c.get());
+		(void)c.release();
+		const ptr<Actor> homedD = home(d.get());
+		const ptr<Actor> homedE = home(e.get());
+
+		const auto keyOf = [&](cref<Actor> actor_, const ComponentSerial serial_) {
+			const auto handle = registry.handleOf(actor_);
+			return ComponentKey { handle.uid(), handle.location(), serial_ };
+		};
+		const auto* const partD = *homedD->getComponents().begin();
+		const auto keyC = keyOf(*homedC, ComponentSerial { 0u });
+		const auto keyD = keyOf(*homedD, partD->serial());
+
 		const Slots source { linker, count };
 		const Slots target { linker, count };
+		RefAccess::handle(link(source.slot(0u)).target) = registry.handleOf(*homedB);
+		RefAccess::key(link(source.slot(0u)).part) = keyC;
+		RefAccess::handle(link(source.slot(1u)).target) = registry.handleOf(*homedE);
+		RefAccess::key(link(source.slot(1u)).part) = keyD;
 		for (u32 index = 0u; index < count; ++index) {
-			access_t::handle(link(source.slot(index)).target) = testHandle(0x1000u + index);
-			access_t::key(link(source.slot(index)).part) = { Uid { 0x2000uLL + index }, Location {}, engine::acs::ComponentSerial { index } };
-			link(source.slot(index)).tag = 7u * index;
-			access_t::handle(link(target.slot(index)).target) = testHandle(0x3000u + index);
-			access_t::epoch(link(target.slot(index)).target) = 5uLL;
-			access_t::epoch(link(target.slot(index)).part) = 5uLL;
+			link(source.slot(index)).tag = 7u * index + 1u;
+			RefAccess::handle(link(target.slot(index)).target) = testHandle(0x3000u + index);
+			RefAccess::epoch(link(target.slot(index)).target) = 5uLL;
+			RefAccess::epoch(link(target.slot(index)).part) = 5uLL;
 		}
 
 		Vector<std::byte> bytes {};
 		linker.ops().dumpLayout(source.slot(0u), count, source.stride(), bytes);
 
-		// Only {slot, field} per ref: no uid, location or offset reaches the stream.
-		::hg::engine::acs::LayoutHeader header {};
+		LayoutHeader header {};
 		std::memcpy(&header, bytes.data(), sizeof(header));
-		EXPECT_EQ(
+		ASSERT_EQ(
 			bytes.size(),
-			sizeof(::hg::engine::acs::LayoutHeader) + count * (header.slotSize + refCount * sizeof(::hg::engine::acs::LayoutFixup))
+			sizeof(LayoutHeader) + count * (header.slotSize + refCount * sizeof(LayoutFixup) + sizeof(ActorGuid))
 		);
+
+		const u64 fixupsAt = sizeof(LayoutHeader) + count * header.slotSize;
+		std::array<LayoutFixup, count * refCount> fixups {};
+		std::memcpy(fixups.data(), bytes.data() + fixupsAt, sizeof(fixups));
+
+		const std::array targets { homedB, homedC, homedE, homedD };
+		const std::array kinds { 0u, 1u, 0u, 2u };
+		for (u32 index = 0u; index < count * refCount; ++index) {
+			EXPECT_EQ(fixups[index].slot, index / 2u);
+			EXPECT_EQ(fixups[index].field, index % 2u);
+			EXPECT_EQ(fixups[index].kind, kinds[index]);
+			const ActorGuid guid = targets[index]->guid();
+			EXPECT_EQ(std::memcmp(&fixups[index].actor, &guid, sizeof(guid)), 0);
+		}
+		EXPECT_EQ(fixups[1].entry, 0u);
+		u64 targetHash = 0uLL;
+		std::memcpy(&targetHash, &fixups[1].component, sizeof(targetHash));
+		EXPECT_EQ(targetHash, TestTank::actorClass().layoutHash());
+		const auto partGuid = partD->guid();
+		EXPECT_EQ(std::memcmp(&fixups[3].component, &partGuid, sizeof(partGuid)), 0);
+
+		for (u32 index = 0u; index < count; ++index) {
+			const ActorGuid guid = actor(linker, source.slot(index)).guid();
+			const u64 at = bytes.size() - (count - index) * sizeof(ActorGuid);
+			EXPECT_EQ(std::memcmp(bytes.data() + at, &guid, sizeof(guid)), 0);
+		}
 
 		ASSERT_TRUE(linker.ops().loadLayout(target.slot(0u), count, target.stride(), bytes).has_value());
 
 		for (u32 index = 0u; index < count; ++index) {
 			EXPECT_EQ(link(target.slot(index)).target.handle(), Handle {});
-			EXPECT_EQ(access_t::epoch(link(target.slot(index)).target), ~0uLL);
-			EXPECT_EQ(access_t::cached(link(target.slot(index)).target), nullptr);
-			EXPECT_EQ(link(target.slot(index)).part.key(), engine::acs::ComponentKey {});
-			EXPECT_EQ(access_t::epoch(link(target.slot(index)).part), ~0uLL);
-			EXPECT_EQ(access_t::cached(link(target.slot(index)).part), nullptr);
-			EXPECT_EQ(link(target.slot(index)).tag, 7u * index);
+			EXPECT_EQ(RefAccess::epoch(link(target.slot(index)).target), ~0uLL);
+			EXPECT_EQ(RefAccess::cached(link(target.slot(index)).target), nullptr);
+			EXPECT_EQ(link(target.slot(index)).part.key(), ComponentKey {});
+			EXPECT_EQ(RefAccess::epoch(link(target.slot(index)).part), ~0uLL);
+			EXPECT_EQ(RefAccess::cached(link(target.slot(index)).part), nullptr);
+			EXPECT_EQ(link(target.slot(index)).tag, 7u * index + 1u);
 		}
+
+		ASSERT_NE(linker.ops().resolveLayout, nullptr);
+		LoadContext ctx { 1uLL << 20 };
+		PendingRefs offset {};
+		offset.setOwner(5u);
+		ctx.setPendingRefs(&offset);
+		linker.ops().resolveLayout(target.slot(0u), count, target.stride(), bytes, ctx);
+		ASSERT_EQ(offset.size(), count * refCount);
+		EXPECT_EQ(offset.owner(), 5u);
+		for (u32 index = 0u; index < count * refCount; ++index) {
+			EXPECT_EQ(offset.entries()[index].owner, 5u + index / 2u);
+			EXPECT_EQ(offset.entries()[index].holder, actorHolder);
+			EXPECT_EQ(offset.entries()[index].ordinal, index % 2u);
+		}
+
+		PendingRefs list {};
+		ctx.setPendingRefs(&list);
+		linker.ops().resolveLayout(target.slot(0u), count, target.stride(), bytes, ctx);
+		const Vector<ptr<Actor>> owners {
+			std::addressof(actor(linker, target.slot(0u))), std::addressof(actor(linker, target.slot(1u)))
+		};
+		EXPECT_TRUE(resolvePending(owners, list.entries()).empty());
+		EXPECT_EQ(link(target.slot(0u)).target.handle(), registry.handleOf(*homedB));
+		EXPECT_EQ(link(target.slot(0u)).part.key(), keyC);
+		EXPECT_EQ(link(target.slot(1u)).target.handle(), registry.handleOf(*homedE));
+		EXPECT_EQ(link(target.slot(1u)).part.key(), keyD);
+
+		// A target that no longer exists is reported with the entry key of the ref.
+		const ActorGuid missing = generate_actor_guid();
+		std::memcpy(bytes.data() + fixupsAt + offsetof(LayoutFixup, actor), &missing, sizeof(missing));
+		ASSERT_TRUE(linker.ops().loadLayout(target.slot(0u), count, target.stride(), bytes).has_value());
+		PendingRefs dangling {};
+		ctx.setPendingRefs(&dangling);
+		linker.ops().resolveLayout(target.slot(0u), count, target.stride(), bytes, ctx);
+		const auto unresolved = resolvePending(owners, dangling.entries());
+		ASSERT_EQ(unresolved.size(), 1uLL);
+		reportUnresolved(owners, unresolved, ctx);
+
+		engine::diag::CollectingSink sink {};
+		std::ignore = ctx.finish(sink, "layout");
+		ASSERT_EQ(sink.items().size(), 1uLL);
+		const auto& location = sink.items()[0].primary();
+		ASSERT_TRUE(std::holds_alternative<engine::diag::AssetPath>(location));
+		const auto& path = std::get<engine::diag::AssetPath>(location).recordPath;
+		EXPECT_TRUE((std::string_view { path.data(), path.size() }.ends_with("link / ref #0")));
+		registry.destroyArchetypeActor(homedC);
+	}
+
+	TEST(ArchetypeSer, LayoutRestoresSlotGuids) {
+		ref<const ActorClass> tank = TestTank::actorClass();
+		const Slots source { tank, 2u };
+		const Slots target { tank, 2u };
+		ASSERT_NE(actor(tank, target.slot(0u)).guid(), actor(tank, source.slot(0u)).guid());
+		ASSERT_NE(actor(tank, source.slot(0u)).guid(), actor(tank, source.slot(1u)).guid());
+
+		// Components hold their own copy of the owner guid, which no accessor reads, so count it in the slot bytes.
+		const auto copies = [&](const ActorGuid& guid_) {
+			const auto* const bytes = reinterpret_cast<const char*>(target.slot(1u));
+			const std::string_view slot { bytes, target.stride() };
+			const std::string_view needle { reinterpret_cast<const char*>(&guid_), sizeof(guid_) };
+			size_t found = 0uLL;
+			for (auto at = slot.find(needle); at != std::string_view::npos; at = slot.find(needle, at + 1uLL)) {
+				++found;
+			}
+			return found;
+		};
+		const ActorGuid stale = actor(tank, target.slot(1u)).guid();
+		const size_t holders = 1uLL + actor(tank, target.slot(1u)).getComponents().size();
+		ASSERT_GT(holders, 1uLL);
+		ASSERT_EQ(copies(stale), holders);
+
+		Vector<std::byte> bytes {};
+		tank.ops().dumpLayout(source.slot(0u), 2u, source.stride(), bytes);
+		ASSERT_TRUE(tank.ops().loadLayout(target.slot(0u), 2u, target.stride(), bytes).has_value());
+
+		EXPECT_EQ(actor(tank, target.slot(0u)).guid(), actor(tank, source.slot(0u)).guid());
+		EXPECT_EQ(actor(tank, target.slot(1u)).guid(), actor(tank, source.slot(1u)).guid());
+		EXPECT_EQ(copies(stale), 0uLL);
+		EXPECT_EQ(copies(actor(tank, source.slot(1u)).guid()), holders);
+
+		Vector<std::byte> again {};
+		tank.ops().dumpLayout(target.slot(0u), 2u, target.stride(), again);
+		EXPECT_EQ(again, bytes);
+	}
+
+	TEST(ArchetypeSer, LayoutRejectsInvalidSlotGuid) {
+		ref<const ActorClass> tank = TestTank::actorClass();
+		const Slots source { tank, 2u };
+		const Slots target { tank, 2u };
+		for (u32 entry = 0u; entry < TankInfo::entry_count; ++entry) {
+			write(source.slot(0u), entry, 1u + entry);
+		}
+
+		Vector<std::byte> bytes {};
+		tank.ops().dumpLayout(source.slot(0u), 2u, source.stride(), bytes);
+		const u64 lastGuid = bytes.size() - sizeof(ActorGuid);
+		std::memset(bytes.data() + lastGuid, 0, sizeof(ActorGuid));
+
+		const Vector<std::byte> before(target.slot(0u), target.slot(0u) + 2uLL * target.stride());
+		const auto result = tank.ops().loadLayout(target.slot(0u), 2u, target.stride(), bytes);
+		ASSERT_FALSE(result.has_value());
+		EXPECT_EQ(result.error().kind, LayoutError::Kind::eInvalidValue);
+		EXPECT_EQ(result.error().offset, lastGuid);
+		EXPECT_EQ(std::memcmp(before.data(), target.slot(0u), before.size()), 0);
+	}
+
+	TEST(ArchetypeSer, LayoutRejectsUnknownFixupKind) {
+		ref<const ActorClass> linker = TestLinker::actorClass();
+		const Slots source { linker, 2u };
+		const Slots target { linker, 2u };
+		link(source.slot(0u)).tag = 1u;
+
+		Vector<std::byte> bytes {};
+		linker.ops().dumpLayout(source.slot(0u), 2u, source.stride(), bytes);
+		const u64 lastFixup = bytes.size() - 2uLL * sizeof(ActorGuid) - sizeof(::hg::engine::acs::LayoutFixup);
+		bytes[lastFixup + offsetof(::hg::engine::acs::LayoutFixup, kind)] = std::byte { 3 };
+
+		const Vector<std::byte> before(target.slot(0u), target.slot(0u) + 2uLL * target.stride());
+		const auto result = linker.ops().loadLayout(target.slot(0u), 2u, target.stride(), bytes);
+		ASSERT_FALSE(result.has_value());
+		EXPECT_EQ(result.error().kind, LayoutError::Kind::eMismatch);
+		EXPECT_EQ(result.error().offset, lastFixup);
+		EXPECT_EQ(std::memcmp(before.data(), target.slot(0u), before.size()), 0);
+	}
+
+	TEST(ArchetypeSer, LayoutRejectsFixupKindOfOtherFieldType) {
+		ref<const ActorClass> linker = TestLinker::actorClass();
+		const Slots source { linker, 2u };
+		const Slots target { linker, 2u };
+		// Differs from a fresh slot, so a partial write would show.
+		link(source.slot(0u)).tag = 1u;
+		link(source.slot(1u)).tag = 1u;
+
+		Vector<std::byte> bytes {};
+		linker.ops().dumpLayout(source.slot(0u), 2u, source.stride(), bytes);
+		ASSERT_TRUE(linker.ops().loadLayout(target.slot(0u), 2u, target.stride(), bytes).has_value());
+
+		// Fixups alternate between `target` (ActorRef) and `part` (ComponentRef).
+		const u64 fixupsAt = bytes.size() - 2uLL * sizeof(ActorGuid) - 4uLL * sizeof(::hg::engine::acs::LayoutFixup);
+		const ActorGuid guid = generate_actor_guid();
+		const auto rejects = [&](const u64 index_, const u32 kind_, const bool named_) {
+			const u64 fixupAt = fixupsAt + index_ * sizeof(::hg::engine::acs::LayoutFixup);
+			auto broken = bytes;
+			std::memcpy(broken.data() + fixupAt + offsetof(::hg::engine::acs::LayoutFixup, kind), &kind_, sizeof(kind_));
+			if (named_) {
+				std::memcpy(broken.data() + fixupAt + offsetof(::hg::engine::acs::LayoutFixup, actor), &guid, sizeof(guid));
+			}
+
+			const Slots fresh { linker, 2u };
+			const Vector<std::byte> before(fresh.slot(0u), fresh.slot(0u) + 2uLL * fresh.stride());
+			const auto result = linker.ops().loadLayout(fresh.slot(0u), 2u, fresh.stride(), broken);
+			ASSERT_FALSE(result.has_value());
+			EXPECT_EQ(result.error().kind, LayoutError::Kind::eMismatch);
+			EXPECT_EQ(result.error().offset, fixupAt);
+			EXPECT_EQ(std::memcmp(before.data(), fresh.slot(0u), before.size()), 0);
+		};
+		{
+			SCOPED_TRACE("ActorRef with an entry kind");
+			rejects(2uLL, 1u, true);
+		}
+		{
+			SCOPED_TRACE("named ComponentRef with the actor kind");
+			rejects(1uLL, 0u, true);
+		}
+		{
+			SCOPED_TRACE("empty ComponentRef with an entry kind");
+			rejects(3uLL, 1u, false);
+		}
+	}
+
+	TEST(ArchetypeSer, LayoutResolveWithoutPendingListMarksUnknownData) {
+		ref<const ActorClass> linker = TestLinker::actorClass();
+		const Slots source { linker, 2u };
+		const Slots target { linker, 2u };
+
+		Vector<std::byte> bytes {};
+		linker.ops().dumpLayout(source.slot(0u), 2u, source.stride(), bytes);
+		const u64 fixupsAt = bytes.size() - 2uLL * sizeof(ActorGuid) - 4uLL * sizeof(::hg::engine::acs::LayoutFixup);
+		const ActorGuid guid = generate_actor_guid();
+		std::memcpy(bytes.data() + fixupsAt + offsetof(::hg::engine::acs::LayoutFixup, actor), &guid, sizeof(guid));
+		ASSERT_TRUE(linker.ops().loadLayout(target.slot(0u), 2u, target.stride(), bytes).has_value());
+
+		LoadContext ctx { 1uLL << 20 };
+		linker.ops().resolveLayout(target.slot(0u), 2u, target.stride(), bytes, ctx);
+		EXPECT_TRUE(actor(linker, target.slot(0u)).carriesUnknownData());
+		EXPECT_FALSE(actor(linker, target.slot(1u)).carriesUnknownData());
+	}
+
+	TEST(ArchetypeSer, LayoutHashChangesWithRefs) {
+		// The hash of this class before fixups carried targets, so dumps from then are rejected.
+		EXPECT_NE(TestLinker::actorClass().layoutHash(), 14667323324548337847uLL);
 	}
 
 	TEST(ArchetypeSer, FailedLoadLeavesTargetUntouched) {
@@ -741,8 +984,12 @@ namespace HeliogrimApi {
 
 		bytes.clear();
 		linker.ops().dumpLayout(links.slot(0u), 2u, links.stride(), bytes);
-		bytes[bytes.size() - sizeof(::hg::engine::acs::LayoutFixup)] ^= std::byte { 0x01 };
-		EXPECT_FALSE(linker.ops().loadLayout(linkTarget.slot(0u), 2u, linkTarget.stride(), bytes).has_value());
+		const u64 lastSlot = bytes.size() - 2uLL * sizeof(ActorGuid) - sizeof(::hg::engine::acs::LayoutFixup);
+		bytes[lastSlot] ^= std::byte { 0x01 };
+		const auto result = linker.ops().loadLayout(linkTarget.slot(0u), 2u, linkTarget.stride(), bytes);
+		ASSERT_FALSE(result.has_value());
+		EXPECT_EQ(result.error().kind, LayoutError::Kind::eMismatch);
+		EXPECT_EQ(result.error().offset, lastSlot);
 		EXPECT_EQ(link(linkTarget.slot(0u)).tag, 0u);
 		EXPECT_EQ(link(linkTarget.slot(1u)).tag, 99u);
 		EXPECT_EQ(link(linkTarget.slot(1u)).target.handle(), testHandle(42u));
@@ -832,9 +1079,9 @@ namespace HeliogrimApi {
 		expectMismatch(valid, 1u, 0uLL);
 		// Header fits, the body is one byte short.
 		expectMismatch(Vector<std::byte>(valid.begin(), valid.end() - 1), 2u, sizeof(::hg::engine::acs::LayoutHeader));
-		// Second fixup names the wrong slot.
+		// Last fixup names the wrong slot.
 		auto fixup = valid;
-		const u64 lastFixup = fixup.size() - sizeof(::hg::engine::acs::LayoutFixup);
+		const u64 lastFixup = fixup.size() - 2uLL * sizeof(ActorGuid) - sizeof(::hg::engine::acs::LayoutFixup);
 		fixup[lastFixup] ^= std::byte { 0x01 };
 		expectMismatch(fixup, 2u, lastFixup);
 
@@ -855,6 +1102,10 @@ namespace HeliogrimApi {
 			}
 		}
 
+		for (u32 index = 0u; index < 3u; ++index) {
+			actor(tank, second.slot(index)).unsafe_set_guid(actor(tank, first.slot(index)).guid());
+		}
+
 		Vector<std::byte> a {};
 		Vector<std::byte> b {};
 		tank.ops().dumpLayout(first.slot(0u), 3u, first.stride(), a);
@@ -873,6 +1124,7 @@ namespace HeliogrimApi {
 			// Same used bit (0x01), different garbage in the bits outside the mask.
 			reinterpret_cast<std::byte&>(link(first.slot(index)).armed) = std::byte { 0xA1 };
 			reinterpret_cast<std::byte&>(link(second.slot(index)).armed) = std::byte { 0x5D };
+			actor(linker, second.slot(index)).unsafe_set_guid(actor(linker, first.slot(index)).guid());
 		}
 
 		Vector<std::byte> a {};
@@ -882,7 +1134,7 @@ namespace HeliogrimApi {
 		EXPECT_EQ(a, b);
 	}
 
-	TEST(ArchetypeSer, ResolveLayoutOnlyWithAssets) {
+	TEST(ArchetypeSer, ResolveLayoutOnlyWithAssetsOrRefs) {
 		auto engine = make_uptr<test_engine::SpawnEngine>();
 		EXPECT_EQ(CameraActor::actorClass().ops().resolveLayout, nullptr);
 		EXPECT_NE(StaticGeometryActor::actorClass().ops().resolveLayout, nullptr); // has assets
