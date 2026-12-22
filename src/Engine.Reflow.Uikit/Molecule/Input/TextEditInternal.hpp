@@ -1,0 +1,52 @@
+#pragma once
+
+// Excluded from the module interface; include from .cpp files of this bundle only
+
+#include "TextEditInput.hpp"
+
+namespace hg::engine::reflow::uikit {
+	/** Empty parses as zero; a leading plus is accepted although from_chars takes none. */
+	template <class Type_>
+	[[nodiscard]] Opt<Type_> parseNumber(StringView text_) noexcept {
+
+		if (text_.empty()) {
+			return Some(Type_ {});
+		}
+
+		if (text_.starts_with('+') && not text_.starts_with("+-")) {
+			text_.remove_prefix(1uz);
+		}
+
+		auto result = Type_ {};
+		const auto [end, error] = std::from_chars(text_.data(), text_.data() + text_.size(), result);
+		if (error != std::errc {} || end != text_.data() + text_.size()) {
+			return None;
+		}
+
+		return Some(result);
+	}
+
+	/*
+	 * The click which focuses a field keeps its select-all; later presses place the caret.
+	 * The router may deliver that click before or after the focus, hence the two flags.
+	 */
+	extern void focusTextClick(ref<bool> downBeforeFocus_, ref<bool> keepSelection_, const bool pressed_) noexcept;
+
+	[[nodiscard]] extern engine::reflow::EventReply pressTextClick(
+		ref<bool> downBeforeFocus_,
+		ref<bool> keepSelection_,
+		const bool focused_,
+		ref<engine::reflow::TextEditModel> model_,
+		ref<Text> text_,
+		ref<const engine::reflow::MouseEvent> event_
+	);
+
+	extern void releaseTextClick(ref<bool> downBeforeFocus_, ref<bool> keepSelection_) noexcept;
+
+	/**/
+
+	/**
+	 * Drops an open composition, in the model and on the platform.
+	 */
+	extern void endTextComposition(ref<engine::reflow::TextEditModel> model_);
+}

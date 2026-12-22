@@ -1,6 +1,9 @@
 #include "TextEditInput.hpp"
 
+#include "TextEditInternal.hpp"
+
 import Engine.Common;
+import Engine.Input;
 import Engine.Platform;
 import Engine.Reflow;
 
@@ -35,7 +38,15 @@ std::pair<EventReply, TextEditKeyAction> uikit::routeTextEditKey(
 	ref<const KeyboardEvent> event_,
 	ref<TextClipboard> clipboard_
 ) {
+	const auto composing = not model_.composition().empty();
 	auto action = applyTextEditKey(model_, event_);
+
+	// Escape and the ctrl chords (undo, redo, select-all, paste, ...) would leave the composition at a stale caret
+	const auto moves = action == TextEditKeyAction::eCancel ||
+		((event_._modifier & input::mod::ctrl) != 0u && action != TextEditKeyAction::eCopy);
+	if (composing && action != TextEditKeyAction::eUnhandled && moves) {
+		endTextComposition(model_);
+	}
 
 	// Escape still reaches the enclosing widgets
 	if (action == TextEditKeyAction::eUnhandled || action == TextEditKeyAction::eCancel) {

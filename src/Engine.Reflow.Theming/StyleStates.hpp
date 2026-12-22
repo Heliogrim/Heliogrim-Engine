@@ -12,7 +12,8 @@ namespace hg::engine::reflow {
 		ePress = 0b0000'1000,
 		eDrag = 0b0001'0000,
 		eSelected = 0b0010'0000,
-		eInvalid = 0b0100'0000
+		eInvalid = 0b0100'0000,
+		eWarning = 0b1000'0000
 	};
 
 	using StyleStates = Flag<InteractiveStateFlagBits, u8>;

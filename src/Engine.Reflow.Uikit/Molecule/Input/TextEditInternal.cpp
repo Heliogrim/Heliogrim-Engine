@@ -1,0 +1,65 @@
+#include "TextEditInternal.hpp"
+
+import Engine.Common;
+import Engine.Input;
+import Engine.Platform;
+import Engine.Reflow;
+
+using namespace hg::engine::reflow::uikit;
+using namespace hg::engine::reflow;
+using namespace hg;
+
+void uikit::focusTextClick(ref<bool> downBeforeFocus_, ref<bool> keepSelection_, const bool pressed_) noexcept {
+	// Pressed without a down yet: the focusing click is still to come
+	keepSelection_ = pressed_ && not std::exchange(downBeforeFocus_, false);
+}
+
+EventReply uikit::pressTextClick(
+	ref<bool> downBeforeFocus_,
+	ref<bool> keepSelection_,
+	const bool focused_,
+	ref<TextEditModel> model_,
+	ref<Text> text_,
+	ref<const MouseEvent> event_
+) {
+
+	// The focusing click leaves the select-all of the focus
+	if (not focused_) {
+		downBeforeFocus_ = true;
+		return EventResponse::eUnhandled;
+	}
+
+	if (std::exchange(keepSelection_, false) || event_._button != input::mouse::left) {
+		return EventResponse::eUnhandled;
+	}
+
+	// The hit test has to measure the model text, so an open composition is cancelled
+	if (not model_.composition().empty()) {
+		endTextComposition(model_);
+		showTextEdit(model_, text_, true);
+	}
+
+	const auto origin = text_.getLayoutState().layoutOffset.x +
+		text_.getLayoutAttributes().valueOf<attr::BoxLayout::padding>().x;
+	model_.setCaret(
+		text_.hitIndex(static_cast<f32>(event_._pointer.x) - origin),
+		(event_._modifier & input::mod::shift) != 0u
+	);
+
+	showTextEdit(model_, text_, true);
+	return EventResponse::eConsumed;
+}
+
+void uikit::releaseTextClick(ref<bool> downBeforeFocus_, ref<bool> keepSelection_) noexcept {
+	// The focusing press is over, even if its down never got here (consumed in preview)
+	downBeforeFocus_ = false;
+	keepSelection_ = false;
+}
+
+void uikit::endTextComposition(ref<TextEditModel> model_) {
+	// The platform has to drop it too, or it commits later at a new caret or widget
+	model_.setComposition({});
+	if (auto platform = engine::Platform::get(); platform != None) {
+		platform.value().clearTextComposition();
+	}
+}

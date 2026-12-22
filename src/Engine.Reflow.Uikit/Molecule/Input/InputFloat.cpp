@@ -1,6 +1,10 @@
 #include "InputFloat.hpp"
 
+#include <Engine.Common/Math/MathDefaultDefine.hpp>
+
+#include "TextEditInternal.hpp"
 #include "../../Desc/Surface.hpp"
+#include "../../UikitComponentNames.hpp"
 
 import Engine.Common;
 import Engine.Input;
@@ -9,6 +13,23 @@ import Engine.Reflow;
 using namespace hg::engine::reflow::uikit;
 using namespace hg::engine::reflow;
 using namespace hg;
+
+namespace {
+	// A pasted decimal comma reads like a typed one
+	class DecimalPointClipboard final :
+		public TextClipboard {
+	public:
+		[[nodiscard]] String get() const override {
+			auto text = platformTextClipboard().get();
+			std::ranges::replace(text, ',', '.');
+			return text;
+		}
+
+		void set(const StringView utf8_) override {
+			platformTextClipboard().set(utf8_);
+		}
+	};
+}
 
 InputFloat::InputFloat(mref<SharedPtr<uikit::Stack>> content_, mref<SharedPtr<uikit::Text>> text_) :
 	Input(hg::move(content_), ReflowClassList {}, nullptr),
@@ -25,8 +46,11 @@ InputFloat::InputFloat(mref<SharedPtr<uikit::Stack>> content_, mref<SharedPtr<ui
 		{}
 	),
 	_text(hg::move(text_)),
-	_stringified() {
+	_edit() {
 	bindAttributeOwner(this);
+	_edit.setFilter([](const u32 codePoint_) {
+		return codePoint_ < 0x80u && StringView { "0123456789+-.eE" }.contains(static_cast<char>(codePoint_));
+	});
 }
 
 InputFloat::~InputFloat() = default;
@@ -49,12 +73,8 @@ void InputFloat::tick() {
 		markAsUntouched();
 	}
 
-	const auto& dataValue = getDataAttributes().valueOf<attr::InputData::value>();
-	_stringified = (getDataAttributes().valueOf<attr::InputData::precision>() == InputFloatPrecision::eFloat) ?
-		std::format(R"({:.5})", static_cast<f32>(dataValue)) :
-		std::format(R"({:.8})", static_cast<f64>(dataValue));
-
-	_text->setText(_stringified);
+	_edit.reset(format(value()));
+	showTextEdit(_edit, *_text, false);
 }
 
 SharedPtr<uikit::Stack> InputFloat::getContent() const noexcept {
@@ -71,24 +91,29 @@ void InputFloat::setValue(value_type next_) {
 	}
 }
 
+ref<const TextEditModel> InputFloat::edit() const noexcept {
+	return _edit;
+}
+
 void InputFloat::updateValueAndValidity(const bool propagate_, const bool emit_) {
 
-	auto next = f64 { 0.F };
-	if (not _stringified.empty()) {
-		if (getDataAttributes().valueOf<attr::InputData::precision>() == InputFloatPrecision::eF32) {
-			// Error: Will throw
-			next = std::stof(_stringified);
-		} else {
-			// Error: Will throw
-			next = static_cast<f64>(std::stold(_stringified));
-		}
-	}
-
-	const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
-	if (next < limits.min || limits.max < next) {
+	const auto parsed = parse();
+	if (parsed == None) {
 		settleStatus(InputControlStatus::eInvalid);
 		return;
 	}
+
+	const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
+	auto next = parsed.value();
+	const auto clamped = next < limits.min || limits.max < next;
+
+	// Checked before narrowing, so a value on a limit does not count as outside of it
+	if (getDataAttributes().valueOf<attr::InputData::precision>() == InputFloatPrecision::eF32) {
+		next = static_cast<f32>(next);
+	}
+
+	// Clamped after narrowing, which may round past a limit
+	next = math::clamp(next, limits.min, limits.max);
 
 	/**/
 
@@ -97,6 +122,10 @@ void InputFloat::updateValueAndValidity(const bool propagate_, const bool emit_)
 	::hg::discard = _emitter.emit(ReflowEventNames::InputChangeEvent, InputChangeEvent { shared_from_this() });
 
 	markAsPristine();
+
+	_edit.reset(format(next));
+	showTextEdit(_edit, *_text, state().isFocus());
+	setStyleState(InteractiveStateFlagBits::eWarning, clamped);
 }
 
 Widget::listen_handle_type InputFloat::onInputChange(listen_fn_type<InputChangeEvent> listenFn_) {
@@ -104,91 +133,92 @@ Widget::listen_handle_type InputFloat::onInputChange(listen_fn_type<InputChangeE
 }
 
 EventReply InputFloat::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
-	// Truncated to the low byte on purpose: the printable filters below predate wide key codes.
-	const auto key = static_cast<char>(event_._key);
 
 	if (not state().isFocus()) {
 		return EventResponse::eUnhandled;
 	}
 
-	// F6 belongs to the dock area's panel cycling.
-	if (event_._key == input::key::f6) {
+	auto clipboard = DecimalPointClipboard {};
+	const auto [reply, action] = routeTextEditKey(_edit, event_, clipboard);
+	if (action == TextEditKeyAction::eUnhandled) {
+		return reply;
+	}
+
+	if (action == TextEditKeyAction::eEdited) {
+		onEdited();
+
+	} else if (action == TextEditKeyAction::eCommit) {
+		// The shown text is rounded, so it is only written back after an edit
+		if (isDirty()) {
+			updateValueAndValidity(true, true);
+		}
+
+	} else if (action == TextEditKeyAction::eCancel) {
+		_edit.reset(format(value()));
+		settleStatus(InputControlStatus::eValid);
+		markAsPristine();
+	}
+
+	showTextEdit(_edit, *_text, true);
+	return reply;
+}
+
+EventReply InputFloat::invokeOnTextInput(ref<const TextInputEvent> event_) {
+
+	if (not state().isFocus()) {
 		return EventResponse::eUnhandled;
 	}
 
-	// Tab belongs to focus navigation.
-	if (key == '\t') {
-		return EventResponse::eUnhandled;
+	if (event_._composing) {
+		_edit.setComposition(event_._text);
+
+	} else {
+		// A decimal comma, as typed on several layouts and numpads
+		auto typed = String { event_._text };
+		std::ranges::replace(typed, ',', '.');
+		if (_edit.insert(typed)) {
+			onEdited();
+		}
 	}
 
-	/**/
-
-	if (
-		not(key >= 0x30 && key <= 0x39) &&
-		not(key >= 0x58 && key <= 0x62 && event_._modifier == 4096) &&
-		not(key >= 0x2C && key <= 0x2E) &&
-		not(key != '-') &&
-		not(key == '\b' || key == '\r' || key == '\x1B')
-	) {
-		return EventResponse::eConsumed;
-	}
-
-	/**/
-
-	const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
-
-	/**/
-
-	if (key == 0x2C || key == 0x2E) {
-
-		if (_stringified.find(0x2C) != std::string::npos) {
-			return EventResponse::eConsumed;
-		}
-
-		if (_stringified.find(0x2E) != std::string::npos) {
-			return EventResponse::eConsumed;
-		}
-
-		//_value.append(&key, 1);
-		constexpr char code { 0x2E };
-		_stringified.append(&code, 1);
-
-	} else if (key >= 0x30 && key <= 0x39) {
-		_stringified.append(&key, 1);
-
-	} else if (key >= 0x58 && key <= 0x62 && event_._modifier == 4096) {
-		char numChar = key < 0x62 ? key - 0x28u : '0';
-		_stringified.append(&numChar, 1);
-
-	} else if (key == '-') {
-
-		if (not _stringified.empty()) {
-			return EventResponse::eConsumed;
-		}
-
-		_stringified.append(&key, 1);
-
-	} else if (key == /* Backspace */'\b') {
-
-		if (_stringified.empty()) {
-			return EventResponse::eConsumed;
-		}
-
-		_stringified = _stringified.substr(0, _stringified.size() - 1);
-
-	} else if (key == /* Return */'\r' || key == /* Escape */'\x1B') {
-
-		updateValueAndValidity(true, true);
-		return EventResponse::eConsumed;
-	}
-
-	_text->setText(_stringified);
-	markAsDirty();
+	showTextEdit(_edit, *_text, true);
 	return EventResponse::eConsumed;
 }
 
+EventReply InputFloat::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
+	return pressTextClick(_downBeforeFocus, _keepSelection, state().isFocus(), _edit, *_text, event_);
+}
+
+EventReply InputFloat::invokeOnMouseButtonUp(ref<const MouseEvent> event_) {
+	releaseTextClick(_downBeforeFocus, _keepSelection);
+	return Input::invokeOnMouseButtonUp(event_);
+}
+
+EventReply InputFloat::invokeOnFocus(cref<FocusEvent> event_) {
+
+	// A rejected buffer stays for the user to fix
+	if (isPristine()) {
+		_edit.reset(format(value()));
+	}
+
+	_edit.selectAll();
+	focusTextClick(_downBeforeFocus, _keepSelection, state().isPressed());
+
+	showTextEdit(_edit, *_text, true);
+	return Input::invokeOnFocus(event_);
+}
+
 EventReply InputFloat::invokeOnBlur(cref<FocusEvent> event_) {
-	updateValueAndValidity(true, true);
+
+	if (not _edit.composition().empty()) {
+		endTextComposition(_edit);
+	}
+
+	if (isDirty()) {
+		updateValueAndValidity(true, true);
+	}
+
+	showTextEdit(_edit, *_text, false);
 	return Input::invokeOnBlur(event_);
 }
 
@@ -205,6 +235,36 @@ void InputFloat::onDetachDataWatcher(ref<engine::reflow::DataWatcher> watcher_) 
 	Input::onDetachDataWatcher(watcher_);
 }
 
+void InputFloat::onEdited() {
+	markAsDirty();
+	setStyleState(InteractiveStateFlagBits::eWarning, false);
+	settleStatus(parse() == None ? InputControlStatus::eInvalid : InputControlStatus::eValid);
+}
+
+Opt<f64> InputFloat::parse() const noexcept {
+
+	const auto result = parseNumber<f64>(_edit.text());
+	if (
+		result != None && (
+			// A NaN would pass the clamp as the lower limit
+			not std::isfinite(result.value()) || (
+				getDataAttributes().valueOf<attr::InputData::precision>() == InputFloatPrecision::eF32 &&
+				std::abs(result.value()) > std::numeric_limits<f32>::max()
+			)
+		)
+	) {
+		return None;
+	}
+
+	return result;
+}
+
+String InputFloat::format(const f64 value_) const {
+	return (getDataAttributes().valueOf<attr::InputData::precision>() == InputFloatPrecision::eFloat) ?
+		std::format(R"({:.5})", static_cast<f32>(value_)) :
+		std::format(R"({:.8})", value_);
+}
+
 /**/
 
 SharedPtr<InputFloat> uikit::makeInputFloat() {
@@ -214,7 +274,10 @@ SharedPtr<InputFloat> uikit::makeInputFloat() {
 
 	auto text = make_sptr<uikit::Text>();
 
+	text->getStaticClassList().add(UikitComponentNames::fieldText);
+
 	auto result = make_sptr<InputFloat>(clone(content), clone(text));
+	text->stateHost = result;
 	content->setParent(result);
 	content->addChild(uikit::makeFieldSurface(*result));
 	content->addChild(hg::move(text));

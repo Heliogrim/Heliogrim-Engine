@@ -1,5 +1,6 @@
 #pragma once
 
+#include "TextEditInput.hpp"
 #include "../../Atom/Atom.hpp"
 #include "../../Atom/Text.hpp"
 #include "../Layout/Stack.hpp"
@@ -60,7 +61,10 @@ namespace hg::engine::reflow::uikit {
 
 	private:
 		SharedPtr<engine::reflow::uikit::Text> _text;
-		String _stringified;
+		engine::reflow::TextEditModel _edit;
+
+		bool _downBeforeFocus = false;
+		bool _keepSelection = false;
 
 	public:
 		[[nodiscard]] SharedPtr<engine::reflow::uikit::Stack> getContent() const noexcept;
@@ -69,6 +73,19 @@ namespace hg::engine::reflow::uikit {
 
 		void setValue(value_type next_);
 
+		[[nodiscard]] ref<const engine::reflow::TextEditModel> edit() const noexcept;
+
+	private:
+		void onEdited();
+
+		// Limits narrowed to the range of the precision
+		[[nodiscard]] math::vec2_t<::hg::s64> bounds() const noexcept;
+
+		// Nothing for text which is not a number as a whole, overflow included
+		[[nodiscard]] Opt<::hg::s64> parse() const noexcept;
+
+		[[nodiscard]] String format(const ::hg::s64 value_) const;
+
 	public:
 		void updateValueAndValidity(bool propagate_, bool emit_) override;
 
@@ -76,6 +93,14 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] listen_handle_type onInputChange(listen_fn_type<engine::reflow::InputChangeEvent> listenFn_);
 
 		engine::reflow::EventReply invokeOnKeyDown(ref<const engine::reflow::KeyboardEvent> event_) override;
+
+		engine::reflow::EventReply invokeOnTextInput(ref<const engine::reflow::TextInputEvent> event_) override;
+
+		engine::reflow::EventReply invokeOnMouseButtonDown(ref<const engine::reflow::MouseEvent> event_) override;
+
+		engine::reflow::EventReply invokeOnMouseButtonUp(ref<const engine::reflow::MouseEvent> event_) override;
+
+		engine::reflow::EventReply invokeOnFocus(cref<engine::reflow::FocusEvent> event_) override;
 
 		engine::reflow::EventReply invokeOnBlur(cref<engine::reflow::FocusEvent> event_) override;
 

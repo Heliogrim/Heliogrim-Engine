@@ -14,6 +14,7 @@ u32 hg::engine::reflow::theming::stateLayerOrder(const StyleStates mask_) noexce
 		InteractiveStateFlagBits::eFocus,
 		InteractiveStateFlagBits::ePress,
 		InteractiveStateFlagBits::eDrag,
+		InteractiveStateFlagBits::eWarning,
 		InteractiveStateFlagBits::eInvalid,
 		InteractiveStateFlagBits::eDisable
 	};

@@ -49,7 +49,7 @@ namespace hg::engine::reflow::uikit {
 	private:
 		SharedPtr<engine::reflow::uikit::Text> _text;
 		engine::reflow::TextEditModel _edit;
-		// The router may deliver the focusing click before or after the focus
+
 		bool _downBeforeFocus = false;
 		bool _keepSelection = false;
 
