@@ -829,7 +829,13 @@ namespace HeliogrimApi {
 		EXPECT_EQ(a, b);
 	}
 
-	TEST_F(ArchetypeSerPublic, RejectedLoadDoesNotResolve) {
+	TEST(ArchetypeSer, ResolveLayoutOnlyWithAssets) {
+		auto engine = make_uptr<test_engine::SpawnEngine>();
+		EXPECT_EQ(CameraActor::actorClass().ops().resolveLayout, nullptr);
+		EXPECT_NE(StaticGeometryActor::actorClass().ops().resolveLayout, nullptr); // has assets
+	}
+
+	TEST_F(ArchetypeSerPublic, RejectedByCheckHookLeavesSlotUntouched) {
 		ref<const ActorClass> cls = StaticGeometryActor::actorClass();
 		const Slots source { cls, 1u };
 		const Slots target { cls, 1u };
@@ -845,14 +851,7 @@ namespace HeliogrimApi {
 
 		Vector<std::byte> before(target.slot(0u), target.slot(0u) + target.stride());
 		ASSERT_FALSE(cls.ops().loadLayout(target.slot(0u), 1u, target.stride(), bytes).has_value());
-
-		LoadContext ctx { 1uLL << 20 };
-		cls.ops().resolveLayout(target.slot(0u), 1u, target.stride(), bytes, ctx);
 		EXPECT_EQ(std::memcmp(before.data(), target.slot(0u), before.size()), 0);
-
-		engine::diag::CollectingSink sink {};
-		std::ignore = ctx.finish(sink, "layout");
-		EXPECT_TRUE(sink.items().empty());
 	}
 
 	TEST_F(ArchetypeSerPublic, UnresolvedAssetGuidWarns) {
@@ -869,6 +868,7 @@ namespace HeliogrimApi {
 		ASSERT_TRUE(cls.ops().loadLayout(target.slot(0u), 1u, target.stride(), bytes).has_value());
 
 		LoadContext ctx { 1uLL << 20 };
+		ASSERT_NE(cls.ops().resolveLayout, nullptr);
 		cls.ops().resolveLayout(target.slot(0u), 1u, target.stride(), bytes, ctx);
 
 		engine::diag::CollectingSink sink {};

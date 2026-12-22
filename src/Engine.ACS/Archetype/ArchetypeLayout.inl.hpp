@@ -196,6 +196,13 @@ namespace hg::engine::acs {
 		}
 	}
 
+	template <typename Info_>
+	[[nodiscard]] consteval u64 archetype_asset_count() noexcept {
+		return []<u32... Entries_>(std::integer_sequence<u32, Entries_...>) {
+			return (asset_count<slot_type_t<Info_, Info_::slot_of(Entries_)>>() + ... + 0uLL);
+		}(std::make_integer_sequence<u32, Info_::entry_count> {});
+	}
+
 	template <typename Type_>
 	[[nodiscard]] consteval u64 payload_size() noexcept {
 		return copy_plan<Type_>::stream_size + asset_count<Type_>() * sizeof(AssetGuid);
@@ -548,21 +555,15 @@ namespace hg::engine::acs {
 		return {};
 	}
 
-	// Resolve pass after a successful load; a rejected input is ignored, load_layout already reported it.
+	// Precondition: `load_layout` returned success for the same slots and input.
 	template <typename Info_>
 	void resolve_layout(
-		const u64 hash_,
 		const ptr<std::byte> slots_,
 		const u32 count_,
 		const u32 stride_,
 		std::span<const std::byte> in_,
 		ref<engine::serialization::LoadContext> ctx_
 	) {
-		// A rejected load committed nothing, so resolving its guids would write into untouched slots.
-		if (not validate_layout<Info_>(hash_, slots_, count_, stride_, in_).has_value()) {
-			return;
-		}
-
 		u64 at = sizeof(LayoutHeader);
 		for (u32 index = 0u; index < count_; ++index) {
 			visit_entries<Info_>(
