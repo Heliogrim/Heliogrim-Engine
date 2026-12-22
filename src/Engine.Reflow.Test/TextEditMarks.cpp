@@ -39,6 +39,27 @@ namespace hg::test {
 		EXPECT_FALSE(text->editMarks().has_value());
 	}
 
+	TEST(TextEditMarks, EllipsisOnlyWhileUnfocused) {
+
+		auto text = make_sptr<uikit::Text>();
+		EXPECT_FALSE(text->ellipsizes());
+
+		text->getStyleAttributes().update<attr::TextStyle::textEllipse>(attr::TextEllipse::end);
+		EXPECT_TRUE(text->ellipsizes());
+
+		text->setEditMarks(TextEditMarks { 0, 0 });
+		EXPECT_FALSE(text->ellipsizes());
+
+		text->setEditMarks(None);
+		EXPECT_TRUE(text->ellipsizes());
+
+		text->getStyleAttributes().update<attr::TextStyle::textEllipse>(attr::TextEllipse::off);
+		EXPECT_FALSE(text->ellipsizes());
+
+		text->getStyleAttributes().update<attr::TextStyle::textEllipse>(attr::TextEllipse::front);
+		EXPECT_TRUE(text->ellipsizes());
+	}
+
 	TEST(TextEditMarks, QueriesWithoutFontAreZero) {
 
 		auto text = make_sptr<uikit::Text>();

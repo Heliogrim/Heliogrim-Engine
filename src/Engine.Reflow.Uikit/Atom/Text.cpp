@@ -94,12 +94,19 @@ void Text::setEditMarks(const Opt<TextEditMarks> marks_) {
 		return;
 	}
 
+	// Entering or leaving editing changes the measure, moving the marks only the drawing
+	const auto toggled = marks_.has_value() != _editMarks.has_value();
+
 	_editMarks = marks_;
-	markAsPending(false, true);
+	markAsPending(toggled, true);
 }
 
 Opt<TextEditMarks> Text::editMarks() const noexcept {
 	return _editMarks;
+}
+
+bool Text::ellipsizes() const noexcept {
+	return not _editMarks.has_value() && getStyleAttributes().valueOf<attr::TextStyle::textEllipse>() != attr::TextEllipse::off;
 }
 
 f32 Text::caretOffset(const String::size_type byte_) const {
@@ -292,8 +299,9 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 	/**/
 
 	const auto lineScale = style.valueOf<attr::TextStyle::fontSize>() * style.valueOf<attr::TextStyle::lineHeight>();
-	// Note: Edit marks keep the text on one line, which also has to hold the caret of an empty field
-	const auto contentHeight = _editMarks.has_value() ?
+	// Note: Edit marks and ellipsizing keep the text on one line, which also has to hold the caret of an empty field
+	const auto oneLine = _editMarks.has_value() || ellipsizes();
+	const auto contentHeight = oneLine ?
 		lineScale :
 		measure1CrossDimChunked(*font, _layoutState.computeSize.x - padding.x - padding.z);
 	const auto alignVertical = verticalAlignOffset(style.valueOf<attr::TextStyle::textAlign>(), space.y, contentHeight);
@@ -320,7 +328,7 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 
 	/**/
 
-	const auto renderTextLine = [&](const String::size_type line_, const String::size_type start_, const String::size_type end_, const f32 extend_) {
+	const auto renderTextLine = [&](const String::size_type line_, const StringView segment_, const f32 extend_) {
 
 		const auto alignShift = (space.x - extend_) * alignShiftFactor;
 		const auto base = shift + math::fvec2 {
@@ -329,7 +337,7 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 
 		cmd_->drawText(
 			base,
-			StringView { text.substr(start_, end_ - start_) },
+			segment_,
 			*font,
 			style.valueOf<attr::TextStyle::fontSize>(),
 			style.valueOf<attr::TextStyle::color>()
@@ -363,6 +371,19 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 
 	/**/
 
+	if (ellipsizes() && advanceTo(text, text.size(), advanceOf) > space.x) {
+
+		const auto front = style.valueOf<attr::TextStyle::textEllipse>() == attr::TextEllipse::front;
+		const auto cut = ellipsize(text, front, space.x, advanceOf);
+		renderTextLine(0uz, cut, advanceTo(cut, cut.size(), advanceOf));
+
+		// Note: Ellipsizing excludes edit marks, so there is neither selection nor caret to draw
+		cmd_->popScissor();
+		return;
+	}
+
+	/**/
+
 	auto lineIdx = String::size_type { 0uz };
 	auto lineStartIdx = String::size_type { 0uz };
 	auto lineFwd = f32 { 0.F };
@@ -376,8 +397,8 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 		const auto advance = advanceOf(code);
 		const auto isBreak = code < 0x80u && isBreakPoint(static_cast<char>(code));
 
-		if (not _editMarks.has_value() && lineFwd > 0.F && lineFwd + wordFwd + advance > space.x) {
-			renderTextLine(lineIdx, lineStartIdx, wordStartIdx, lineFwd);
+		if (not oneLine && lineFwd > 0.F && lineFwd + wordFwd + advance > space.x) {
+			renderTextLine(lineIdx, text.substr(lineStartIdx, wordStartIdx - lineStartIdx), lineFwd);
 
 			++lineIdx;
 			lineStartIdx = wordStartIdx;
@@ -404,11 +425,7 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 	}
 
 	if (lineFwd > 0.F || wordFwd > 0.F) {
-		renderTextLine(lineIdx, lineStartIdx, text.length(), lineFwd + wordFwd);
-	}
-
-	if (not style.valueOf<attr::TextStyle::textEllipse>()) {
-		// TODO: Handle text ellipsing
+		renderTextLine(lineIdx, text.substr(lineStartIdx), lineFwd + wordFwd);
 	}
 
 	/**/
@@ -481,17 +498,23 @@ PrefetchSizing Text::prefetchSizing(ReflowAxis axis_, ref<const ReflowState> sta
 
 	// Note: Without a font, the text contributes no measure.
 	if (const auto font = loadFont(style.valueOf<attr::TextStyle::font>()); font != nullptr) {
+		// An ellipsized or edited text stays on one line and may shrink to nothing instead of growing its parent
+		const auto oneLine = _editMarks.has_value() || ellipsizes();
+
 		if (axis_ == ReflowAxis::eXAxis) {
 
 			// TODO: Measure text requirements
 			const auto textSizing = measure1DimText(*font);
 
-			base.minSizing.x += textSizing.min;
+			base.minSizing.x += oneLine ? 0.F : textSizing.min;
 			base.sizing.x += textSizing.max;
 
 		} else {
 
-			const auto textSizing = measure1CrossDimChunked(*font, getLayoutState().computeSize.x - fb.padding.x - fb.padding.z);
+			const auto chunkLimit = oneLine ?
+				std::numeric_limits<f32>::infinity() :
+				getLayoutState().computeSize.x - fb.padding.x - fb.padding.z;
+			const auto textSizing = measure1CrossDimChunked(*font, chunkLimit);
 
 			base.minSizing.y += textSizing;
 			base.sizing.y += textSizing;

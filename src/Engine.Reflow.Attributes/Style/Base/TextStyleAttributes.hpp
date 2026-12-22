@@ -29,6 +29,12 @@ namespace hg::engine::reflow {
 			inline constexpr static auto caretColor = "caretColor"sv;
 			inline constexpr static auto selectionColor = "selectionColor"sv;
 		};
+
+		struct TextEllipse {
+			inline constexpr static u32 off = 0uL;
+			inline constexpr static u32 end = 1uL;
+			inline constexpr static u32 front = 2uL;
+		};
 	}
 
 	struct TextStyleAttributes final :

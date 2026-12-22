@@ -44,6 +44,45 @@ String::size_type hg::engine::reflow::byteIndexAt(const StringView text_, const 
 	return text_.size();
 }
 
+String hg::engine::reflow::ellipsize(const StringView text_, const bool front_, const f32 width_, ref<const GlyphAdvanceFn> advance_) {
+
+	const auto total = advanceTo(text_, text_.size(), advance_);
+	if (total <= width_) {
+		return String { text_ };
+	}
+
+	const auto budget = width_ - advanceTo(ellipsisMark, ellipsisMark.size(), advance_);
+	if (budget < 0.F) {
+		return String {};
+	}
+
+	/**/
+
+	auto offset = String::size_type { 0uz };
+	if (front_) {
+
+		// Drop leading code points until the rest fits
+		for (auto rest = total; rest > budget && offset < text_.size();) {
+			rest -= advance_(decodeUtf8(text_, offset));
+		}
+
+		return String { ellipsisMark }.append(text_.substr(offset));
+	}
+
+	for (auto sum = f32 { 0.F }; offset < text_.size();) {
+
+		const auto start = offset;
+		sum += advance_(decodeUtf8(text_, offset));
+
+		if (sum > budget) {
+			offset = start;
+			break;
+		}
+	}
+
+	return String { text_.substr(0uz, offset) }.append(ellipsisMark);
+}
+
 std::pair<f32, f32> hg::engine::reflow::clipSpanX(const f32 x0_, const f32 x1_, const f32 width_) noexcept {
 
 	const auto width = std::max(width_, 0.F);
