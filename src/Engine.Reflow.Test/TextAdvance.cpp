@@ -1,0 +1,86 @@
+#include "pch.h"
+
+/**/
+
+import Engine.Common;
+import Engine.Reflow;
+
+using namespace hg::engine::reflow;
+using namespace hg;
+
+namespace hg::test {
+	static f32 fakeAdvance(const u32 codePoint_) {
+		return codePoint_ < 0x80u ? 10.F : 20.F;
+	}
+
+	TEST(TextAdvance, AdvanceToSumsCodePointAdvances) {
+		const auto text = StringView { "a\xC3\xA4" "b" };
+
+		EXPECT_EQ(advanceTo(text, 0uz, fakeAdvance), 0.F);
+		EXPECT_EQ(advanceTo(text, 1uz, fakeAdvance), 10.F);
+		EXPECT_EQ(advanceTo(text, 3uz, fakeAdvance), 30.F);
+		EXPECT_EQ(advanceTo(text, 4uz, fakeAdvance), 40.F);
+	}
+
+	TEST(TextAdvance, ByteIndexAtSnapsToNearestBoundary) {
+		const auto text = StringView { "a\xC3\xA4" "b" };
+
+		EXPECT_EQ(byteIndexAt(text, 4.F, fakeAdvance), 0uz);
+		EXPECT_EQ(byteIndexAt(text, 6.F, fakeAdvance), 1uz);
+		EXPECT_EQ(byteIndexAt(text, 19.F, fakeAdvance), 1uz);
+		EXPECT_EQ(byteIndexAt(text, 21.F, fakeAdvance), 3uz);
+		EXPECT_EQ(byteIndexAt(text, -5.F, fakeAdvance), 0uz);
+		EXPECT_EQ(byteIndexAt(text, 99.F, fakeAdvance), 4uz);
+	}
+
+	TEST(TextAdvance, EmptyTextIsZero) {
+		EXPECT_EQ(advanceTo(StringView {}, 0uz, fakeAdvance), 0.F);
+		EXPECT_EQ(byteIndexAt(StringView {}, 5.F, fakeAdvance), 0uz);
+	}
+
+	TEST(TextAdvance, ControlCharactersDrawNothingAndAdvanceZero) {
+		Font font {};
+		font._sizes.push_back(12u);
+
+		const auto fallback = new FontGlyph {};
+		font._glyphs.insert({ font.encodeKey('?', 12u), fallback });
+
+		for (const u32 code : { 0x00u, 0x09u, 0x1Fu }) {
+			EXPECT_FALSE(hasGlyph(code));
+			EXPECT_EQ(font.glyphOrFallback(code, 12u), nullptr);
+		}
+
+		EXPECT_TRUE(hasGlyph(0x20u));
+		EXPECT_TRUE(hasGlyph(0x3Fu));
+		EXPECT_EQ(font.glyphOrFallback(0x4E00u, 12u).get(), fallback);
+	}
+
+	TEST(TextAdvance, GlyphOrFallbackPrefersTheFontsOwnGlyph) {
+		Font font {};
+		font._sizes.push_back(12u);
+
+		const auto own = new FontGlyph {};
+		font._glyphs.insert({ font.encodeKey('A', 12u), own });
+
+		// No '?' in this font, so a missing glyph has no fallback
+		EXPECT_EQ(font.glyphOrFallback('B', 12u), nullptr);
+
+		font._glyphs.insert({ font.encodeKey('?', 12u), new FontGlyph {} });
+		EXPECT_EQ(font.glyphOrFallback('A', 12u).get(), own);
+	}
+
+	TEST(TextAdvance, FontAdvanceScalesAndIsZeroWithoutGlyph) {
+		Font font {};
+		font._sizes.push_back(12u);
+
+		const auto advance = fontAdvance(font, 24.F);
+		EXPECT_EQ(advance('A'), 0.F);
+
+		const auto glyph = new FontGlyph {};
+		glyph->_advance = 5.F;
+		font._glyphs.insert({ font.encodeKey('?', 12u), glyph });
+
+		EXPECT_EQ(advance('A'), 10.F);
+		EXPECT_EQ(advance(0x09u), 0.F);
+	}
+}

@@ -1,6 +1,7 @@
 #include "Text.hpp"
 
 #include <Engine.Common/Math/MathDefaultDefine.hpp>
+#include <Engine.Common/String/Utf8String.hpp>
 
 import Engine.Assets;
 import Engine.Assets.System;
@@ -108,26 +109,26 @@ math::fvec2 Text::measure1DimText(ref<const reflow::Font> font_) const {
 
 	/**/
 
-	const auto fss { font_.nextFontSize(static_cast<u32>(style.valueOf<attr::TextStyle::fontSize>())) };
-	const auto fontScale { style.valueOf<attr::TextStyle::fontSize>() / static_cast<float>(fss) };
+	const auto advanceOf = fontAdvance(font_, style.valueOf<attr::TextStyle::fontSize>());
 
 	/**/
 
 	auto sum = f32 { 0.F };
 	auto min = f32 { std::numeric_limits<f32>::infinity() };
 	auto fwd = f32 { 0.F };
-	for (const auto& ch : text) {
+	for (auto offset = String::size_type { 0uz }; offset < text.size();) {
 
-		const auto* const glyph = font_.glyph(static_cast<u32>(ch), fss);
-		sum += glyph->_advance * fontScale;
+		const auto code = decodeUtf8(text, offset);
+		const auto advance = advanceOf(code);
+		sum += advance;
 
-		if (isBreakPoint(ch)) {
+		if (code < 0x80u && isBreakPoint(static_cast<char>(code))) {
 			min = std::max(min, fwd);
 			fwd = 0.F;
 			continue;
 		}
 
-		fwd += glyph->_advance * fontScale;
+		fwd += advance;
 	}
 
 	/**/
@@ -175,16 +176,15 @@ f32 Text::measure1CrossDimChunked(ref<const reflow::Font> font_, f32 chunkLimit_
 
 	/**/
 
-	const auto fss { font_.nextFontSize(static_cast<u32>(style.valueOf<attr::TextStyle::fontSize>())) };
-	const auto fontScale { style.valueOf<attr::TextStyle::fontSize>() / static_cast<float>(fss) };
+	const auto advanceOf = fontAdvance(font_, style.valueOf<attr::TextStyle::fontSize>());
 
 	auto lines = text.empty() ? 0uL : 1uL;
 	auto lss = f32 { 0.F };
 	auto fwd = f32 { 0.F };
-	for (const auto& ch : text) {
+	for (auto offset = String::size_type { 0uz }; offset < text.size();) {
 
-		const auto* const glyph = font_.glyph(static_cast<u32>(ch), fss);
-		const auto advance = glyph->_advance * fontScale;
+		const auto code = decodeUtf8(text, offset);
+		const auto advance = advanceOf(code);
 		lss += advance;
 
 		if (fwd > 0.F && fwd + lss > chunkLimit_) {
@@ -192,7 +192,7 @@ f32 Text::measure1CrossDimChunked(ref<const reflow::Font> font_, f32 chunkLimit_
 			fwd = 0.F;
 		}
 
-		if (isBreakPoint(ch)) {
+		if (code < 0x80u && isBreakPoint(static_cast<char>(code))) {
 			fwd += lss;
 			lss = 0.F;
 		}
@@ -264,8 +264,7 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 	/**/
 
 	const auto text = StringView { data.valueOf<attr::TextData::text>() };
-	const auto fss { font->nextFontSize(static_cast<u32>(style.valueOf<attr::TextStyle::fontSize>())) };
-	const auto fontScale = style.valueOf<attr::TextStyle::fontSize>() / static_cast<f32>(fss);
+	const auto advanceOf = fontAdvance(*font, style.valueOf<attr::TextStyle::fontSize>());
 	const auto lineScale = style.valueOf<attr::TextStyle::fontSize>() * style.valueOf<attr::TextStyle::lineHeight>();
 	const auto baselineOffset = font->baselineOffset(style.valueOf<attr::TextStyle::fontSize>(), lineScale);
 
@@ -308,16 +307,13 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 	auto wordStartIdx = u16 { 0uL };
 	auto wordFwd = f32 { 0.F };
 
-	for (size_t idx = 0uLL; idx < text.length(); ++idx) {
+	for (auto offset = String::size_type { 0uz }; offset < text.length();) {
 
-		const auto ch = text[idx];
-		const auto* const glyph = font->glyph(static_cast<u32>(ch), fss);
+		const auto idx = offset;
+		const auto code = decodeUtf8(text, offset);
+		const auto advance = advanceOf(code);
+		const auto isBreak = code < 0x80u && isBreakPoint(static_cast<char>(code));
 
-		if (glyph == nullptr) {
-			continue;
-		}
-
-		const auto advance = glyph->_advance * fontScale;
 		if (lineFwd > 0.F && lineFwd + wordFwd + advance > space.x) {
 			renderTextLine(lineIdx, lineStartIdx, wordStartIdx, lineFwd);
 
@@ -328,17 +324,17 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 
 		/**/
 
-		if (isBreakPoint(ch) && wordStartIdx == idx) {
+		if (isBreak && wordStartIdx == idx) {
 			lineFwd += advance;
 			wordFwd = 0.F;
-			wordStartIdx = idx + 1;
+			wordStartIdx = offset;
 			continue;
 		}
 
-		if (isBreakPoint(ch)) {
+		if (isBreak) {
 			lineFwd += wordFwd + advance;
 			wordFwd = 0.F;
-			wordStartIdx = idx + 1;
+			wordStartIdx = offset;
 			continue;
 		}
 

@@ -1,0 +1,25 @@
+#pragma once
+
+#include "Font.hpp"
+
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Common;
+import std;
+#endif
+
+namespace hg::engine::reflow {
+	using GlyphAdvanceFn = std::function<f32(u32 codePoint_)>;
+
+	/** False for control characters below 0x20: they draw nothing and advance 0. */
+	[[nodiscard]] constexpr bool hasGlyph(const u32 codePoint_) noexcept {
+		return codePoint_ >= 0x20u;
+	}
+
+	/** Advance at fontSize_ through Font::glyphOrFallback, 0 without a glyph; refers to font_, which must outlive it. */
+	[[nodiscard]] extern GlyphAdvanceFn fontAdvance(ref<const Font> font_, const f32 fontSize_);
+
+	[[nodiscard]] extern f32 advanceTo(const StringView text_, const String::size_type byteEnd_, ref<const GlyphAdvanceFn> advance_);
+
+	/** Code point boundary nearest to x_ (midpoint rule), clamped to [0, size]. */
+	[[nodiscard]] extern String::size_type byteIndexAt(const StringView text_, const f32 x_, ref<const GlyphAdvanceFn> advance_);
+}
