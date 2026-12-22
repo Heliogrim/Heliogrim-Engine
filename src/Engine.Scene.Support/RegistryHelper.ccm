@@ -1,0 +1,27 @@
+module;
+
+export module Engine.Scene.Support:RegistryHelper;
+
+import Engine.Common;
+import Engine.Reflect;
+import std;
+
+namespace hg::engine::scene {
+	struct hash_helper {
+		[[nodiscard]] inline size_t operator()(const ptr<const MetaClass> obj_) const noexcept {
+			constexpr auto ih = ankerl::unordered_dense::v5_3_3::hash<std::uintptr_t> {};
+			return ih(reinterpret_cast<std::uintptr_t>(obj_));
+		}
+	};
+
+	template <typename Type_, typename Base_>
+	concept ValidMappedStorageType = ClassHasMeta<Type_> &&
+		std::derived_from<Type_, Base_> &&
+		std::is_move_assignable_v<Type_> &&
+		std::is_move_constructible_v<Type_>;
+
+	template <typename Fn_, class Type_>
+	concept ValidMappedForEachImm = requires(ref<const Type_> data_) {
+		{ std::declval<std::decay_t<Fn_>>()(data_) };
+	} && std::is_invocable_v<std::decay_t<Fn_>, ref<const Type_>>;
+}

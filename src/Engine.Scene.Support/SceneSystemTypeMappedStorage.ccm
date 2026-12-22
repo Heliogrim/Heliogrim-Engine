@@ -1,14 +1,15 @@
-#pragma once
+module;
 
 #include <Engine.Common/__macro.hpp>
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
+export module Engine.Scene.Support:SceneSystemTypeMappedStorage;
+
 import Engine.ACS;
 import Engine.Common;
 import Engine.Reflect;
-#endif
+import std;
 
-namespace hg::engine::scene {
+export namespace hg::engine::scene {
 	template <typename BaseModelType_>
 	class macro_novtable SceneSystemTypeMappedStorageBase {
 	public:

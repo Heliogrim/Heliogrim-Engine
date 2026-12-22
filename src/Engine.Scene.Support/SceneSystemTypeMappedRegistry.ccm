@@ -1,38 +1,15 @@
-#pragma once
+module;
 
-#include "SceneSystemTypeMappedStorage.hpp"
+export module Engine.Scene.Support:SceneSystemTypeMappedRegistry;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 import Engine.Reflect;
-#endif
+import std;
 
-namespace hg::engine::scene {
-	namespace {
-		struct hash_helper {
-			[[nodiscard]] size_t operator()(const ptr<const MetaClass> obj_) const noexcept {
-				constexpr auto ih = ankerl::unordered_dense::v5_3_3::hash<std::uintptr_t> {};
-				return ih(reinterpret_cast<std::uintptr_t>(obj_));
-			}
-		};
+import :RegistryHelper;
+import :SceneSystemTypeMappedStorage;
 
-		template <typename Type_, typename Base_>
-		concept ValidMappedStorageType = ClassHasMeta<Type_> &&
-			std::derived_from<Type_, Base_> &&
-			std::is_move_assignable_v<Type_> &&
-			std::is_move_constructible_v<Type_>;
-
-		template <typename Fn_, class Type_>
-		concept ValidMappedForEachImm = requires(ref<const Type_> data_) {
-			{ std::declval<std::decay_t<Fn_>>()(data_) };
-		} && std::is_invocable_v<std::decay_t<Fn_>, ref<const Type_>>;
-
-		template <typename Fn_, class Type_>
-		concept ValidMappedPredicate = requires(ref<const Type_> data_) {
-			{ std::declval<std::decay_t<Fn_>>()(data_) } -> std::same_as<bool>;
-		};
-	}
-
+export namespace hg::engine::scene {
 	template <typename BaseModelType_>
 	class SceneSystemTypeMappedRegistry {
 	public:
@@ -69,7 +46,8 @@ namespace hg::engine::scene {
 		}
 
 		[[nodiscard]] decltype(auto) getTypeStorages() {
-			return std::views::values(_storageMapping.values());
+			// cl does not see std::pair as tuple-like across the module boundary, so views::values is rejected
+			return _storageMapping.values() | std::views::transform([](const auto& entry_) -> decltype(auto) { return (entry_.second); });
 		}
 
 		[[nodiscard]] Opt<ref<mapped_storage_type>> findTypeStorage(const ptr<const MetaClass> metaClass_) noexcept {
