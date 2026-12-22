@@ -61,7 +61,9 @@ namespace hg::engine::render::cmd {
 		ScissorRCmd,
 		UploadBufferRCmd,
 		FillBufferRCmd,
-		DrawIndexedIndirectCountRCmd
+		DrawIndexedIndirectCountRCmd,
+		ResetTimestampsRCmd,
+		WriteTimestampRCmd
 	>;
 
 	static_assert(CommandSet::size < 0xFFuz, "kind 0xFF is the unset sentinel");

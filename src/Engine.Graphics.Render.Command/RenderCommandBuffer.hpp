@@ -292,6 +292,12 @@ namespace hg::engine::render::cmd {
 		/** Writes `value_` into every u32 of [offset_, offset_ + size_); both multiples of 4, size > 0, inside the buffer. Record outside rendering (transfer or compute pass). */
 		void fillBuffer(const graph::ResourceHandle dst_, const u64 offset_, const u64 size_, const u32 value_ = 0uL) noexcept;
 
+		/** Resets [first_, first_ + count_) of `pool_` before writing them again. Record outside rendering. */
+		void resetTimestamps(ref<const graphics::TimestampPool> pool_, const u32 first_, const u32 count_) noexcept;
+
+		/** Writes the GPU timestamp of `stage_` into query `index_`, which must have been reset. */
+		void writeTimestamp(ref<const graphics::TimestampPool> pool_, const u32 index_, const vk::PipelineStageFlagBits2 stage_) noexcept;
+
 		/** Image to image, whole mip 0, linear filter; `src_` in TransferSrc, `dst_` in TransferDst. */
 		void blit(const graph::ResourceView src_, const graph::ResourceView dst_) noexcept;
 

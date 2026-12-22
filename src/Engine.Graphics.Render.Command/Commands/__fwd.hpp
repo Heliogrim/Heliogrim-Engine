@@ -51,12 +51,15 @@ namespace hg::engine::render::cmd {
     class UploadBufferRCmd;
     class FillBufferRCmd;
     class DrawIndexedIndirectCountRCmd;
+    class ResetTimestampsRCmd;
+    class WriteTimestampRCmd;
 }
 
 /* Forwarded Resource Declarations */
 
 namespace hg::engine::graphics {
     class Mesh;
+    class TimestampPool;
     class IndexBufferView;
     class VertexBufferView;
 }

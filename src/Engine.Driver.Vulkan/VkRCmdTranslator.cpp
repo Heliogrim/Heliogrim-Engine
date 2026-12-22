@@ -759,6 +759,18 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::UploadBufferRCm
 	state_.cmd.active()->vkCommandBuffer().copyBuffer2(info);
 }
 
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::ResetTimestampsRCmd& cmd_) {
+	v2Only(state_, "ResetTimestamps");
+
+	state_.cmd.active()->vkCommandBuffer().resetQueryPool(static_cast<::vk::QueryPool>(cmd_.pool), cmd_.first, cmd_.count);
+}
+
+void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::WriteTimestampRCmd& cmd_) {
+	v2Only(state_, "WriteTimestamp");
+
+	state_.cmd.active()->vkCommandBuffer().writeTimestamp2(cmd_.stage, static_cast<::vk::QueryPool>(cmd_.pool), cmd_.index);
+}
+
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BlitRCmd& cmd_) {
 	if (state_.v2 == nullptr) {
 		throw std::runtime_error("Blit needs a graph resolver");

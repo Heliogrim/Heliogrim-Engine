@@ -199,6 +199,10 @@ namespace hg::driver::vk {
 
         void translate(ref<VkState> state_, const engine::render::cmd::UploadBufferRCmd& cmd_);
 
+        void translate(ref<VkState> state_, const engine::render::cmd::ResetTimestampsRCmd& cmd_);
+
+        void translate(ref<VkState> state_, const engine::render::cmd::WriteTimestampRCmd& cmd_);
+
         void translate(ref<VkState> state_, const engine::render::cmd::BlitRCmd& cmd_);
 
         void translate(ref<VkState> state_, const engine::render::cmd::ScissorRCmd& cmd_);

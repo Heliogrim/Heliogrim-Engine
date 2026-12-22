@@ -45,6 +45,7 @@ typedef struct VkDeviceMemory_T* VkDeviceMemory;
 
 typedef struct VkSemaphore_T* VkSemaphore;
 typedef struct VkFence_T* VkFence;
+typedef struct VkQueryPool_T* VkQueryPool;
 
 typedef struct VkShaderModule_T* VkShaderModule;
 typedef struct VkDescriptorSetLayout_T* VkDescriptorSetLayout;
@@ -169,6 +170,7 @@ namespace hg::_ {
 	using VkImageView = ::VkImageView;
 
 	using VkSemaphore = ::VkSemaphore;
+	using VkQueryPool = ::VkQueryPool;
 
 	/**/
 
