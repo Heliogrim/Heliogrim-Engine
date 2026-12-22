@@ -1,7 +1,7 @@
 #pragma once
 
-#include "../API/__vkFwd.hpp"
 #include "__fwd.hpp"
+#include "../API/__vkFwd.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -39,11 +39,15 @@ namespace hg::engine::graphics {
 		/** Equals `sizeof(VkDrawIndirectCommand)`, which needs the full Vulkan headers. */
 		constexpr static u32 drawCommandSize = 16uL;
 
+		/** Equals `sizeof(VkDrawIndexedIndirectCommand)`, which needs the full Vulkan headers. */
+		constexpr static u32 drawIndexedCommandSize = 20uL;
+
 	public:
 		_::VkBuffer buffer;
 		u64 offset;
 		u32 count;
 		u32 stride;
+		u32 commandSize;
 
 	public:
 		[[nodiscard]] static this_type forDraw(
@@ -51,6 +55,22 @@ namespace hg::engine::graphics {
 			const u64 offset_,
 			const u32 count_,
 			const u32 stride_ = drawCommandSize
+		);
+
+		[[nodiscard]] static this_type forDrawIndexed(
+			ref<const Buffer> buffer_,
+			const u64 offset_,
+			const u32 count_,
+			const u32 stride_ = drawIndexedCommandSize
+		);
+
+		/** Assumes indirect usage, for callers that only hold a raw handle. */
+		[[nodiscard]] static this_type forDrawIndexed(
+			_::VkBuffer buffer_,
+			const u64 bufferSize_,
+			const u64 offset_,
+			const u32 count_,
+			const u32 stride_ = drawIndexedCommandSize
 		);
 
 		/** Assumes indirect usage, for callers that only hold a raw handle. */

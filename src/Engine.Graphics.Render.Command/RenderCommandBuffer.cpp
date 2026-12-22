@@ -429,6 +429,10 @@ void RenderCommandBuffer::drawIndirect(ref<const graphics::IndirectBufferView> v
 	link(_last, alloc().allocateCommand<DrawDispatchIndirectRCmd>(view_, false).value());
 }
 
+void RenderCommandBuffer::drawIndexedIndirect(ref<const graphics::IndirectBufferView> view_) noexcept {
+	link(_last, alloc().allocateCommand<DrawDispatchIndirectRCmd>(view_, true).value());
+}
+
 void RenderCommandBuffer::dispatch(const u32 x_, const u32 y_, const u32 z_) noexcept {
 	link(_last, alloc().allocateCommand<DispatchRCmd>(x_, y_, z_).value());
 }

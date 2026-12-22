@@ -850,6 +850,55 @@ TEST_F(Commands, DrawIndirectRecordsAndExecutes) {
 	recordWithView(device(), cmd, VK_NULL_HANDLE);
 }
 
+TEST_F(Commands, DrawIndexedIndirectRecordsAndExecutes) {
+
+	HostBuffer args { device(), sizeof(vk::DrawIndexedIndirectCommand), VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT };
+	args.words()[0] = 3uL;
+	args.words()[1] = 1uL;
+	args.words()[2] = 0uL;
+	args.words()[3] = 0uL;
+	args.words()[4] = 0uL;
+
+	HostBuffer indices { device(), 3uz * sizeof(u32), VK_BUFFER_USAGE_INDEX_BUFFER_BIT };
+	indices.words()[0] = 0uL;
+	indices.words()[1] = 1uL;
+	indices.words()[2] = 2uL;
+
+	DrawRig rig { device() };
+	RenderCommandBuffer cmd {};
+	cmd.begin();
+	cmd.bindGraphicsPipeline(clone(rig.graphics).into<engine::accel::GraphicsPipeline>());
+	cmd.beginRendering(RenderingInfo {
+		.area = vk::Rect2D { { 0L, 0L }, { 8uL, 8uL } }
+	});
+	cmd.lambda(
+		[buffer = indices.buffer.buffer](ref<engine::accel::AccelCommandBuffer> c_) {
+			c_.vkCommandBuffer().bindIndexBuffer(buffer, 0uLL, vk::IndexType::eUint32);
+		}
+	);
+	cmd.drawIndexedIndirect(IndirectBufferView::forDrawIndexed(args.buffer, 0uLL, 1uL));
+	cmd.endRendering();
+	cmd.end();
+
+	ptr<const DrawDispatchIndirectRCmd> recorded = nullptr;
+	for (auto node = cmd.root(); node != nullptr; node = node->next) {
+		if (node->kind == engine::render::cmd::indexOf<DrawDispatchIndirectRCmd, engine::render::cmd::CommandSet>) {
+			recorded = static_cast<ptr<const DrawDispatchIndirectRCmd>>(node.get());
+		}
+	}
+
+	ASSERT_NE(recorded, nullptr);
+	EXPECT_EQ(recorded->view.buffer, args.buffer.buffer);
+	EXPECT_EQ(recorded->view.offset, 0uLL);
+	EXPECT_EQ(recorded->view.count, 1uL);
+	EXPECT_TRUE(recorded->indexedPrimitive);
+	EXPECT_EQ(recorded->view.stride, IndirectBufferView::drawIndexedCommandSize);
+	EXPECT_EQ(recorded->view.commandSize, IndirectBufferView::drawIndexedCommandSize);
+
+	// Translation and execution must be validation-clean, which GpuTest enforces
+	recordWithView(device(), cmd, VK_NULL_HANDLE);
+}
+
 namespace {
 	class CommandGpu :
 		public ExecutorGpu {};

@@ -433,9 +433,15 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::DrawDispatchInd
 	const auto buffer = static_cast<::vk::Buffer>(view.buffer);
 
 	if (cmd_.indexedPrimitive) {
-		// shortcut: the view's range check assumes non-indexed draws, add an indexed factory with the first indexed indirect draw (#95).
-		vkCmd.drawIndexedIndirect(buffer, view.offset, view.count, sizeof(::vk::DrawIndexedIndirectCommand));
+		::hg::assertrt(
+			view.commandSize == engine::graphics::IndirectBufferView::drawIndexedCommandSize &&
+				"drawIndexedIndirect needs a forDrawIndexed view"
+		);
+		vkCmd.drawIndexedIndirect(buffer, view.offset, view.count, view.stride);
 	} else {
+		::hg::assertrt(
+			view.commandSize == engine::graphics::IndirectBufferView::drawCommandSize && "drawIndirect needs a forDraw view"
+		);
 		vkCmd.drawIndirect(buffer, view.offset, view.count, view.stride);
 	}
 }
