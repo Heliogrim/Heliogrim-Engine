@@ -9,6 +9,7 @@
 #include "MouseButtonEvent.hpp"
 #include "MouseMoveEvent.hpp"
 #include "MouseWheelEvent.hpp"
+#include "TextInputEvent.hpp"
 
 #ifdef WIN32
 #include <Support.Input.Win32/DragDrop/Win32DragDropReceiver.hpp>
@@ -139,6 +140,10 @@ void Input::tick() {
 			}
 			case event::KeyboardEvent::typeId.data: {
 				_emitter.emit<event::KeyboardEvent>(static_cast<ptr<event::KeyboardEvent>>(entry.second.get()));
+				break;
+			}
+			case event::TextInputEvent::typeId.data: {
+				_emitter.emit<event::TextInputEvent>(static_cast<ptr<event::TextInputEvent>>(entry.second.get()));
 				break;
 			}
 			case platform::PlatformResizeEvent::typeId.data: {

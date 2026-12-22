@@ -19,6 +19,7 @@
 #include "../Event/KeyboardEvent.hpp"
 #include "../Event/MouseEvent.hpp"
 #include "../Event/MouseMoveEvent.hpp"
+#include "../Event/TextInputEvent.hpp"
 #include "../Event/TouchEvent.hpp"
 #include "../Event/WheelEvent.hpp"
 #include "../Layout/LayoutContext.hpp"
@@ -210,6 +211,8 @@ namespace hg::engine::reflow {
 		virtual EventReply invokeOnKeyDown(ref<const KeyboardEvent> event_);
 
 		virtual EventReply invokeOnKeyUp(ref<const KeyboardEvent> event_);
+
+		virtual EventReply invokeOnTextInput(ref<const TextInputEvent> event_);
 
 		/**
 		 * Widget Relations

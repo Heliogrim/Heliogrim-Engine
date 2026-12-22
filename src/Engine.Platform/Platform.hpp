@@ -74,6 +74,16 @@ namespace hg::engine {
 	public:
 		[[nodiscard]] virtual Vector<platform::DisplayInfo> displays() const = 0;
 
+	public:
+		// UTF-8, empty if none
+		[[nodiscard]] virtual String clipboardText() const = 0;
+
+		virtual void setClipboardText(const StringView utf8_) = 0;
+
+	public:
+		// Drops the open IME composition, so it cannot commit later
+		virtual void clearTextComposition() = 0;
+
 	private:
 		StatelessEventEmitter<platform::PlatformDisplayChangeEvent> _displayChangeEmitter;
 

@@ -23,6 +23,7 @@ namespace ReflowModule {
 		using KeyboardEvent = engine::reflow::KeyboardEvent;
 		using WheelEvent = engine::reflow::WheelEvent;
 		using DragDropEvent = engine::reflow::DragDropEvent;
+		using TextInputEvent = engine::reflow::TextInputEvent;
 		using EventReply = engine::reflow::EventReply;
 
 	public:
@@ -43,6 +44,10 @@ namespace ReflowModule {
 		EventReply drop = EventReply::unhandled();
 		EventReply previewKey = EventReply::unhandled();
 		EventReply keyDown = EventReply::unhandled();
+		EventReply textInput = EventReply::unhandled();
+
+		String lastText {};
+		bool lastComposing = false;
 
 		bool focusable = false;
 		bool logKeyCode = false;
@@ -100,6 +105,12 @@ namespace ReflowModule {
 				log->emplace_back("keydown:" + std::to_string(event_._key));
 			}
 			return record("key-down", keyDown);
+		}
+
+		EventReply invokeOnTextInput(ref<const TextInputEvent> event_) override {
+			lastText = event_._text;
+			lastComposing = event_._composing;
+			return record("text", textInput);
 		}
 
 		[[nodiscard]] bool isFocusable() const noexcept override {
@@ -187,6 +198,10 @@ namespace ReflowModule {
 
 		engine::reflow::EventReply key(const u32 key_, const u16 modifier_ = 0u) {
 			return router.route(window, engine::input::event::KeyboardEvent { key_, true, modifier_ });
+		}
+
+		engine::reflow::EventReply text(const StringView text_) {
+			return router.route(window, engine::input::event::TextInputEvent { String { text_ }, false });
 		}
 
 		void mount(cref<sptr<engine::reflow::Widget>> content_) {

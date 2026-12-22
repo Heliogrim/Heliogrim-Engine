@@ -66,6 +66,7 @@ namespace hg::engine::input::mod {
 	constexpr u32 shift = 0x0003u;
 	constexpr u32 ctrl = 0x00C0u;
 	constexpr u32 alt = 0x0300u;
+	constexpr u32 num = 0x1000u;
 }
 
 namespace hg::engine::input::mouse {

@@ -192,9 +192,12 @@ TextEditKeyAction hg::engine::reflow::applyTextEditKey(
 	}
 
 	if (not ctrl) {
-		// Printable keys arrive again as text input; scancode keycodes (keypad aside) lie above the Unicode range
+		// Printable keys arrive again as text input; scancode keycodes (keypad aside) lie above the Unicode range.
+		// SDL reports keypad digits and period as keypad keys even with NumLock off, where they type nothing.
+		const auto numLock = (event_._modifier & mod::num) != 0u;
 		const auto printable = (code >= key::space && code <= 0x10FFFFu) ||
-			(code >= key::kpDivide && code <= key::kpPeriod) || code == key::kpEquals;
+			(code >= key::kpDivide && code <= key::kpPlus) || code == key::kpEquals ||
+			(numLock && code >= key::kp1 && code <= key::kpPeriod);
 		return printable ? TextEditKeyAction::eSwallowed : TextEditKeyAction::eUnhandled;
 	}
 

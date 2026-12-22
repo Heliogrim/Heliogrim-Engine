@@ -7,6 +7,7 @@
 #include "MouseEvent.hpp"
 #include "MouseMoveEvent.hpp"
 #include "RouterObserver.hpp"
+#include "TextInputEvent.hpp"
 #include "WheelEvent.hpp"
 #include "../Widget/__fwd.hpp"
 #include "../Widget/Layer/PopupPlacement.hpp"
@@ -114,6 +115,8 @@ namespace hg::engine::reflow {
 		EventReply route(ref<const sptr<Window>> window_, ref<const input::event::MouseWheelEvent> event_);
 
 		EventReply route(ref<const sptr<Window>> window_, ref<const input::event::KeyboardEvent> event_);
+
+		EventReply route(ref<const sptr<Window>> window_, ref<const input::event::TextInputEvent> event_);
 
 		EventReply route(ref<const sptr<Window>> window_, ref<const input::event::DragDropEvent> event_);
 
