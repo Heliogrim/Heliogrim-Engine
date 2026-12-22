@@ -40,6 +40,21 @@ namespace hg::engine::reflow::uikit {
 		void setText(cref<string> text_);
 
 	private:
+		Opt<TextEditMarks> _editMarks;
+
+	public:
+		/** None hides caret and selection; with marks the text stays on one line. */
+		void setEditMarks(const Opt<TextEditMarks> marks_);
+
+		[[nodiscard]] Opt<TextEditMarks> editMarks() const noexcept;
+
+		/** Relative to the text's content origin; 0 without font. */
+		[[nodiscard]] f32 caretOffset(const String::size_type byte_) const;
+
+		/** 0 without font. */
+		[[nodiscard]] String::size_type hitIndex(const f32 localX_) const;
+
+	private:
 		mutable struct TextMeasureCache {
 			std::uintptr_t textRef;
 			size_t textHash;
@@ -81,6 +96,9 @@ namespace hg::engine::reflow::uikit {
 		math::fvec2 getShrinkFactor() const noexcept override;
 
 	private:
+		/** X of the single edited line relative to the content origin. */
+		[[nodiscard]] f32 lineShift(ref<const reflow::Font> font_) const;
+
 		void resolveTextStyle();
 
 	public:

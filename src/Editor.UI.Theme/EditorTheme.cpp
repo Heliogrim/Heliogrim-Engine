@@ -693,7 +693,7 @@ namespace {
 		const ReflowWrap wrap_
 	) {
 		auto style = ComponentStyle {};
-		style.text = StyleRule<TextStyleAttributes>::full(TextStyleAttributes { font_, size_, 1.F, align_, ellipsis_, wrap_, color_ });
+		style.text = StyleRule<TextStyleAttributes>::full(TextStyleAttributes { font_, size_, 1.F, align_, ellipsis_, wrap_, color_, engine::color { 0.F, 0.F, 0.F, 0.F }, engine::color { 0.F, 0.F, 0.F, 0.F } });
 
 		return style;
 	}

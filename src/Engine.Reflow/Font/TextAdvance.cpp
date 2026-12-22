@@ -43,3 +43,19 @@ String::size_type hg::engine::reflow::byteIndexAt(const StringView text_, const 
 
 	return text_.size();
 }
+
+std::pair<f32, f32> hg::engine::reflow::clipSpanX(const f32 x0_, const f32 x1_, const f32 width_) noexcept {
+
+	const auto width = std::max(width_, 0.F);
+	const auto left = std::clamp(x0_, 0.F, width);
+
+	return { left, std::clamp(x1_, left, width) };
+}
+
+std::pair<f32, f32> hg::engine::reflow::caretSpanX(const f32 x_, const f32 width_) noexcept {
+
+	// Less than 1 px left of the box is the floored pen at column 0, which keeps the full caret
+	const auto left = x_ <= -1.F || x_ > width_ ? x_ : std::max(std::min(x_, width_ - 1.F), 0.F);
+
+	return clipSpanX(left, left + 1.F, width_);
+}

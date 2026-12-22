@@ -22,4 +22,10 @@ namespace hg::engine::reflow {
 
 	/** Code point boundary nearest to x_ (midpoint rule), clamped to [0, size]. */
 	[[nodiscard]] extern String::size_type byteIndexAt(const StringView text_, const f32 x_, ref<const GlyphAdvanceFn> advance_);
+
+	/** [x0_, x1_] clamped to [0, width_]; empty (first == second) when fully outside. */
+	[[nodiscard]] extern std::pair<f32, f32> clipSpanX(const f32 x0_, const f32 x1_, const f32 width_) noexcept;
+
+	/** 1 px caret at x_: kept inside at x_ == width_, empty past it. */
+	[[nodiscard]] extern std::pair<f32, f32> caretSpanX(const f32 x_, const f32 width_) noexcept;
 }
