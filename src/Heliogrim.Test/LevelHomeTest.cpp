@@ -27,6 +27,9 @@ namespace hg::test {
 		using engine::core::Level;
 		using engine::core::Universe;
 		using HeliogrimApi::actorByGuid;
+		using HeliogrimApi::codes;
+		using HeliogrimApi::expectSaveRefused;
+		using HeliogrimApi::expectTarget;
 		using HeliogrimApi::RefHolderActor;
 		using HeliogrimApi::RefHolderComponent;
 		using HeliogrimApi::RefLinkActor;
@@ -41,22 +44,6 @@ namespace hg::test {
 				count += actor->getComponents().size();
 			}
 			return count;
-		}
-
-		[[nodiscard]] size_t codes(cref<engine::diag::CollectingSink> sink_, const StringView key_) {
-			size_t count = 0uz;
-			for (const auto& item : sink_.items()) {
-				if (item.code() != nullptr && item.code()->key == key_) {
-					++count;
-				}
-			}
-			return count;
-		}
-
-		void expectSaveRefused(ref<const Level> level_) {
-			const auto saved = checkSaveAllowed(level_);
-			ASSERT_FALSE(saved.has_value());
-			EXPECT_EQ(String { saved.error().front().code()->key }, "save-refused");
 		}
 
 		class LevelHome :
@@ -95,11 +82,7 @@ namespace hg::test {
 		protected:
 			/* `write_` receives the actor record sequence of a level record. */
 			void writeLevel(const auto& write_) {
-				auto structured = StructuredArchive { _archive };
-				auto root = structured.insertRootSlot().intoStruct();
-				access::Structure<math::Bounding>::serialize(math::Bounding {}, root.insertStructSlot("bounding"));
-				auto actors = root.insertRecordSlot(Symbols::Components).intoSeq();
-				write_(actors);
+				HeliogrimApi::writeLevel(_archive, write_);
 			}
 
 			static void writeHolder(auto& actors_, const ActorGuid self_, const ActorGuid target_) {
@@ -118,20 +101,7 @@ namespace hg::test {
 			}
 
 			[[nodiscard]] Arci<Level> load(mref<Arci<Level>> into_ = nullptr) {
-				_archive.seek(0);
-				auto loaded = loadLevel(_archive, "t", _sink, ::hg::move(into_));
-				EXPECT_TRUE(loaded.has_value());
-				EXPECT_FALSE(_sink.hasErrors());
-				return loaded.has_value() ? ::hg::move(loaded.value()) : make_root_like_level();
-			}
-
-			void expectTarget(ref<const Level> level_, const ActorGuid holder_, const ActorGuid target_) const {
-				const auto holder = actorByGuid(level_, holder_);
-				ASSERT_NE(holder, nullptr);
-				ASSERT_NE(actorByGuid(level_, target_), nullptr);
-				const auto target = static_cast<cref<RefHolderActor>>(*holder).target.get();
-				ASSERT_TRUE(target.has_value());
-				EXPECT_EQ(std::addressof(target.value()), std::addressof(*actorByGuid(level_, target_)));
+				return HeliogrimApi::loadExpectingSuccess(_archive, _sink, ::hg::move(into_));
 			}
 
 			void exhaustDomains() {
