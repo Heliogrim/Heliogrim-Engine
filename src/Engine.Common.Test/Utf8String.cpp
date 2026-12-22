@@ -55,6 +55,74 @@ namespace hg::test {
 		EXPECT_FALSE(fromByteString("\xF4\x90\x80\x80").has_value());
 	}
 
+	TEST(Utf8Decode, DecodesAsciiAndMultibyte) {
+		const auto cases = std::array {
+			std::pair { StringView { "a" }, 0x61u },
+			std::pair { StringView { "\xC3\xA4" }, 0xE4u },
+			std::pair { StringView { "\xE2\x82\xAC" }, 0x20ACu },
+			std::pair { StringView { "\xF0\x9F\x98\x80" }, 0x1F600u }
+		};
+		for (const auto& [bytes, expected] : cases) {
+			auto offset = String::size_type {};
+			EXPECT_EQ(decodeUtf8(bytes, offset), expected);
+			EXPECT_EQ(offset, bytes.size());
+		}
+	}
+
+	TEST(Utf8Decode, InvalidAndTruncatedYieldReplacement) {
+		for (const auto bytes : { StringView { "\xC3" }, StringView { "\x80" } }) {
+			auto offset = String::size_type {};
+			EXPECT_EQ(decodeUtf8(bytes, offset), utf8Replacement);
+			EXPECT_EQ(offset, 1uLL);
+			EXPECT_EQ(decodeUtf8(bytes, offset), utf8Replacement);
+			EXPECT_EQ(offset, bytes.size());
+		}
+	}
+
+	TEST(Utf8Decode, BoundariesSkipContinuationBytes) {
+		const auto bytes = StringView { "a\xC3\xA4" "b" };
+		EXPECT_EQ(nextUtf8Boundary(bytes, 1uLL), 3uLL);
+		EXPECT_EQ(prevUtf8Boundary(bytes, 3uLL), 1uLL);
+		EXPECT_EQ(prevUtf8Boundary(bytes, 0uLL), 0uLL);
+		EXPECT_EQ(nextUtf8Boundary(bytes, bytes.size()), bytes.size());
+	}
+
+	TEST(Utf8Decode, BoundariesMatchDecodeStepsOnMalformedInput) {
+		const auto cases = std::array {
+			std::pair { StringView { "\xE2\x82" "a" }, std::vector<String::size_type> { 0uLL, 1uLL, 2uLL, 3uLL } },
+			std::pair { StringView { "\xC3\xA4\x80" }, std::vector<String::size_type> { 0uLL, 2uLL, 3uLL } }
+		};
+		for (const auto& [bytes, boundaries] : cases) {
+			for (auto i = std::size_t { 1uLL }; i < boundaries.size(); ++i) {
+				auto offset = boundaries[i - 1uLL];
+				std::ignore = decodeUtf8(bytes, offset);
+
+				EXPECT_EQ(offset, boundaries[i]);
+				EXPECT_EQ(nextUtf8Boundary(bytes, boundaries[i - 1uLL]), boundaries[i]);
+				EXPECT_EQ(prevUtf8Boundary(bytes, boundaries[i]), boundaries[i - 1uLL]);
+			}
+		}
+	}
+
+	TEST(Utf8Decode, AppendReplacesInvalidCodePoints) {
+		for (const auto codePoint : { 0xD800u, 0x110000u }) {
+			auto bytes = String {};
+			appendUtf8(bytes, codePoint);
+			EXPECT_EQ(bytes, "\xEF\xBF\xBD");
+		}
+	}
+
+	TEST(Utf8Decode, AppendRoundTrips) {
+		for (const auto codePoint : { 0x61u, 0xE4u, 0x20ACu, 0x1F600u }) {
+			auto bytes = String {};
+			appendUtf8(bytes, codePoint);
+
+			auto offset = String::size_type {};
+			EXPECT_EQ(decodeUtf8(bytes, offset), codePoint);
+			EXPECT_EQ(offset, bytes.size());
+		}
+	}
+
 	#ifdef WIN32
 	TEST(Utf8String, ToUtf8UsesGenericSeparators) {
 		expectUtf8(toUtf8(std::filesystem::path { L"a\\b" }), u8"a/b");
