@@ -77,6 +77,9 @@ namespace {
 		const Padding padding_,
 		const ReflowWrap wrap_ = ReflowWrap::eNone
 	);
+
+	/** Centers the child inside an inset which holds its focus ring; never shrinks unless a caller overrides it. */
+	[[nodiscard]] ComponentStyle ringHost(const f32 inset_);
 }
 
 Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontAsset>> font_) {
@@ -335,17 +338,8 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 			);
 			return style;
 		};
-		// The ring lies outside the box and the row clips it, so the host reserves the ring's width on every side.
-		const auto host = [](const f32 inset_) {
-			auto style = ComponentStyle {};
-			style.box.with<attr::BoxLayout::widthShrink>(0.F);
-			style.box.with<attr::BoxLayout::heightShrink>(0.F);
-			style.box.with<attr::BoxLayout::padding>(Padding { inset_ });
-			style.box.with<attr::BoxLayout::placement>(ReflowPlacement::eMiddleCenter);
-			return style;
-		};
-		theme.addComponentStyle(Names::checkboxBox, host(sz.checkboxRingSpace));
-		theme.addComponentStyle(Names::toggleHost, host(sz.toggleHalo));
+		theme.addComponentStyle(Names::checkboxBox, ringHost(sz.checkboxRingSpace));
+		theme.addComponentStyle(Names::toggleHost, ringHost(sz.toggleHalo));
 
 		theme.addComponentStyle(Names::checkboxLamp, box(false));
 		theme.addComponentStyle(Names::checkboxTick, box(true));
@@ -567,14 +561,46 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		auto disabled = layer(StyleStates { eDisable }, withAlpha(n.n2, 0.45F), withAlpha(n.n6, 0.45F));
 		disabled.paint.with<attr::PaintStyle::ringWidth>(0.F);
 		field.states.emplace_back(::hg::move(disabled));
+		fixedSize(field, None, t.size.control);
 		theme.addComponentStyle(uikit::UikitComponentNames::field, ::hg::move(field));
 	}
 	{
-		auto fieldText = text(font_, t.type.base, TextAlign::eTopLeft, n.n11);
-		fieldText.text.with<attr::TextStyle::caretColor>(t.frost.v500);
-		fieldText.text.with<attr::TextStyle::selectionColor>(withAlpha(t.frost.v500, 0.30F));
-		fieldText.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eDisable }, dimmed(n.n11)));
-		theme.addComponentStyle(uikit::UikitComponentNames::fieldText, ::hg::move(fieldText));
+		using Names = uikit::UikitComponentNames;
+		const auto& sz = t.size;
+
+		auto host = ringHost(sz.fieldRingSpace);
+		// A long value shrinks and ellipsizes inside its row instead of overflowing it.
+		host.box.with<attr::BoxLayout::widthShrink>(1.F);
+		fixedSize(host, None, sz.fieldHostHeight);
+		theme.addComponentStyle(Names::fieldHost, ::hg::move(host));
+
+		auto pad = surface(clear, 0.F);
+		fixedSize(pad, sz.fieldPadX, None);
+		theme.addComponentStyle(Names::fieldPad, ::hg::move(pad));
+
+		auto gap = surface(clear, 0.F);
+		fixedSize(gap, sz.fieldGap, None);
+		theme.addComponentStyle(Names::fieldGap, ::hg::move(gap));
+
+		// The ellipsis needs a single line, so the value never wraps.
+		const auto value = [&](const f32 size_, const u32 ellipsis_) {
+			auto style = text(font_, size_, TextAlign::eMiddleLeft, n.n12, ellipsis_, ReflowWrap::eNoWrap);
+			style.box.with<attr::BoxLayout::padding>(Padding { 0.F });
+			style.text.with<attr::TextStyle::caretColor>(t.frost.v500);
+			style.text.with<attr::TextStyle::selectionColor>(withAlpha(t.frost.v500, 0.30F));
+			style.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eDisable }, dimmed(n.n12)));
+			return style;
+		};
+
+		theme.addComponentStyle(Names::fieldText, value(t.type.base, attr::TextEllipse::end));
+		// Paths and keys differ at their end, so the head is cut.
+		theme.addComponentStyle(Names::fieldMonoText, value(t.type.small, attr::TextEllipse::front));
+
+		auto unit = text(font_, t.type.small, TextAlign::eMiddleRight, n.n9, attr::TextEllipse::off, ReflowWrap::eNoWrap);
+		unit.box.with<attr::BoxLayout::padding>(Padding { 0.F });
+		unit.box.with<attr::BoxLayout::widthShrink>(0.F);
+		unit.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eDisable }, dimmed(n.n9)));
+		theme.addComponentStyle(Names::fieldUnitText, ::hg::move(unit));
 	}
 	theme.addComponentStyle("[MenuSpacer] > line"sv, surface(n.n6, 0.F));
 	theme.addComponentStyle("[DropMarkers]"sv, surface(withAlpha(t.frost.v500, 0.35F), 0.F));
@@ -779,6 +805,16 @@ namespace {
 		style.states.emplace_back(textLayer(StyleStates { eHover }, hover_));
 		style.states.emplace_back(textLayer(StyleStates { eDisable }, dimmed(color_)));
 
+		return style;
+	}
+
+	ComponentStyle ringHost(const f32 inset_) {
+		auto style = ComponentStyle {};
+		// The ring lies outside the box and the row clips it, so the host reserves the ring's width on every side.
+		style.box.with<attr::BoxLayout::widthShrink>(0.F);
+		style.box.with<attr::BoxLayout::heightShrink>(0.F);
+		style.box.with<attr::BoxLayout::padding>(Padding { inset_ });
+		style.box.with<attr::BoxLayout::placement>(ReflowPlacement::eMiddleCenter);
 		return style;
 	}
 }

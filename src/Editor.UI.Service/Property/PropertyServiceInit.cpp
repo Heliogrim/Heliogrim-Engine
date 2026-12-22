@@ -4,6 +4,7 @@
 
 /**/
 
+#include <Editor.UI.Theme/EditorTokens.hpp>
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Common/String/Utf8String.hpp>
 
@@ -49,10 +50,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				grid->set<attr::BoxLayout::widthGrow>(1.F);
 				grid->set<attr::GridCell::cellMinHeight>(
-					{ ReflowUnitType::eAbsolute, 20.F }
+					{ ReflowUnitType::eAbsolute, editorTokens.size.fieldHostHeight }
 				);
 				grid->set<attr::GridCell::cellMaxHeight>(
-					{ ReflowUnitType::eAbsolute, 20.F }
+					{ ReflowUnitType::eAbsolute, editorTokens.size.fieldHostHeight }
 				);
 				grid->set<attr::GridCell::cellMinWidth>(
 					{ ReflowUnitType::eRelative, 1.F / 4.F }
@@ -160,10 +161,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				grid->set<attr::BoxLayout::widthGrow>(1.F);
 				grid->set<attr::GridCell::cellMinHeight>(
-					{ ReflowUnitType::eAbsolute, 20.F }
+					{ ReflowUnitType::eAbsolute, editorTokens.size.fieldHostHeight }
 				);
 				grid->set<attr::GridCell::cellMaxHeight>(
-					{ ReflowUnitType::eAbsolute, 20.F }
+					{ ReflowUnitType::eAbsolute, editorTokens.size.fieldHostHeight }
 				);
 				grid->set<attr::GridCell::cellMinWidth>(
 					{ ReflowUnitType::eRelative, 1.F / 4.F }
@@ -432,10 +433,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					grid->set<attr::BoxLayout::widthGrow>(1.F);
 					grid->set<attr::GridCell::cellMinHeight>(
-						{ ReflowUnitType::eAbsolute, 20.F }
+						{ ReflowUnitType::eAbsolute, editorTokens.size.fieldHostHeight }
 					);
 					grid->set<attr::GridCell::cellMaxHeight>(
-						{ ReflowUnitType::eAbsolute, 20.F }
+						{ ReflowUnitType::eAbsolute, editorTokens.size.fieldHostHeight }
 					);
 					grid->set<attr::GridCell::cellMinWidth>(
 						{ ReflowUnitType::eRelative, 1.F / 4.F }
@@ -588,10 +589,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					grid->set<attr::BoxLayout::widthGrow>(1.F);
 					grid->set<attr::GridCell::cellMinHeight>(
-						{ ReflowUnitType::eAbsolute, 20.F }
+						{ ReflowUnitType::eAbsolute, editorTokens.size.fieldHostHeight }
 					);
 					grid->set<attr::GridCell::cellMaxHeight>(
-						{ ReflowUnitType::eAbsolute, 20.F }
+						{ ReflowUnitType::eAbsolute, editorTokens.size.fieldHostHeight }
 					);
 					grid->set<attr::GridCell::cellMinWidth>(
 						{ ReflowUnitType::eRelative, 1.F / 4.F }
@@ -667,10 +668,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					grid->set<attr::BoxLayout::widthGrow>(1.F);
 					grid->set<attr::GridCell::cellMinHeight>(
-						{ ReflowUnitType::eAbsolute, 20.F }
+						{ ReflowUnitType::eAbsolute, editorTokens.size.fieldHostHeight }
 					);
 					grid->set<attr::GridCell::cellMaxHeight>(
-						{ ReflowUnitType::eAbsolute, 20.F }
+						{ ReflowUnitType::eAbsolute, editorTokens.size.fieldHostHeight }
 					);
 					grid->set<attr::GridCell::cellMinWidth>(
 						{ ReflowUnitType::eRelative, 1.F / 4.F }
@@ -764,10 +765,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					grid->set<attr::BoxLayout::widthGrow>(1.F);
 					grid->set<attr::GridCell::cellMinHeight>(
-						{ ReflowUnitType::eAbsolute, 20.F }
+						{ ReflowUnitType::eAbsolute, editorTokens.size.fieldHostHeight }
 					);
 					grid->set<attr::GridCell::cellMaxHeight>(
-						{ ReflowUnitType::eAbsolute, 20.F }
+						{ ReflowUnitType::eAbsolute, editorTokens.size.fieldHostHeight }
 					);
 					grid->set<attr::GridCell::cellMinWidth>(
 						{ ReflowUnitType::eRelative, 1.F / 4.F }
@@ -960,10 +961,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					grid->set<attr::BoxLayout::widthGrow>(1.F);
 					grid->set<attr::GridCell::cellMinHeight>(
-						{ ReflowUnitType::eAbsolute, 20.F }
+						{ ReflowUnitType::eAbsolute, editorTokens.size.fieldHostHeight }
 					);
 					grid->set<attr::GridCell::cellMaxHeight>(
-						{ ReflowUnitType::eAbsolute, 20.F }
+						{ ReflowUnitType::eAbsolute, editorTokens.size.fieldHostHeight }
 					);
 					grid->set<attr::GridCell::cellMinWidth>(
 						{ ReflowUnitType::eRelative, 1.F / 4.F }
@@ -1353,10 +1354,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					grid->set<attr::BoxLayout::widthGrow>(1.F);
 					grid->set<attr::GridCell::cellMinHeight>(
-						{ ReflowUnitType::eAbsolute, 20.F }
+						{ ReflowUnitType::eAbsolute, editorTokens.size.fieldHostHeight }
 					);
 					grid->set<attr::GridCell::cellMaxHeight>(
-						{ ReflowUnitType::eAbsolute, 20.F }
+						{ ReflowUnitType::eAbsolute, editorTokens.size.fieldHostHeight }
 					);
 					grid->set<attr::GridCell::cellMinWidth>(
 						{ ReflowUnitType::eRelative, 1.F / 4.F }
