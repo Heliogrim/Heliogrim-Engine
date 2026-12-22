@@ -126,7 +126,9 @@ namespace vk {
 	/* Structs */
 
 	struct CommandBufferSubmitInfo;
+	struct PhysicalDeviceFeatures;
 	struct PhysicalDeviceLimits;
+	struct PhysicalDeviceVulkan12Features;
 	struct SemaphoreSubmitInfo;
 	struct SparseMemoryBind;
 	struct SubpassDependency;

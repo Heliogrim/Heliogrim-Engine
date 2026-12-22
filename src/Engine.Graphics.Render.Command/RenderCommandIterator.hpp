@@ -144,7 +144,7 @@ namespace hg::engine::render::cmd {
 	/** Dispatches on `kind` without virtual calls; a fixed switch, so the jump table survives large callbacks. */
 	template <typename Fn_>
 	decltype(auto) visit(const RenderCommand& cmd_, Fn_&& fn_) {
-		static_assert(CommandSet::size <= 41uz);
+		static_assert(CommandSet::size <= 42uz);
 		assert(cmd_.kind < CommandSet::size);
 		HG_RCMD_VISIT_SWITCH
 	}

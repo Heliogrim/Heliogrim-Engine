@@ -162,6 +162,8 @@ namespace hg::driver::vk {
 
         void translate(ref<VkState> state_, const engine::render::cmd::DrawDispatchIndirectRCmd& cmd_);
 
+        void translate(ref<VkState> state_, const engine::render::cmd::DrawIndexedIndirectCountRCmd& cmd_);
+
         void translate(ref<VkState> state_, const engine::render::cmd::DispatchRCmd& cmd_);
 
         void translate(ref<VkState> state_, const engine::render::cmd::DispatchIndirectRCmd& cmd_);

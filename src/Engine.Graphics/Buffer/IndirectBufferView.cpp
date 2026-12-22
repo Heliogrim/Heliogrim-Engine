@@ -66,6 +66,51 @@ IndirectViewError hg::engine::graphics::checkIndirect(
 	return IndirectViewError::eNone;
 }
 
+ptr<const char> hg::engine::graphics::checkIndirectCount(
+	const u64 commandsSize_,
+	const u64 offset_,
+	const u32 maxDrawCount_,
+	const u32 stride_,
+	const u64 countsSize_,
+	const u64 countOffset_,
+	const u32 drawCountLimit_,
+	const u32 deviceMaxDrawIndirectCount_
+) noexcept {
+
+	constexpr auto size = IndirectBufferView::drawIndexedCommandSize;
+
+	if (maxDrawCount_ == 0uL) {
+		return "maxDrawCount is 0";
+	}
+
+	if (offset_ % 4uLL != 0uLL) {
+		return "offset is not a multiple of 4 (VUID-vkCmdDrawIndexedIndirectCount-offset-02710)";
+	}
+
+	if (stride_ < size || stride_ % 4uL != 0uL) {
+		return "stride is smaller than the command or not a multiple of 4 (VUID-vkCmdDrawIndexedIndirectCount-stride-03142)";
+	}
+
+	if (offset_ > commandsSize_ || static_cast<u64>(stride_) * (maxDrawCount_ - 1uL) + size > commandsSize_ - offset_) {
+		return "arguments exceed the buffer (VUID-vkCmdDrawIndexedIndirectCount-maxDrawCount-03143)";
+	}
+
+	if (drawCountLimit_ == 0uL || drawCountLimit_ > deviceMaxDrawIndirectCount_) {
+		return "drawCountLimit is 0 or above maxDrawIndirectCount";
+	}
+
+	if (countOffset_ % 4uLL != 0uLL) {
+		return "count offset is not a multiple of 4 (VUID-vkCmdDrawIndexedIndirectCount-countBufferOffset-02716)";
+	}
+
+	const auto subRanges = static_cast<u64>(maxDrawCount_ / drawCountLimit_) + (maxDrawCount_ % drawCountLimit_ != 0uL ? 1uLL : 0uLL);
+	if (countOffset_ > countsSize_ || 4uLL * subRanges > countsSize_ - countOffset_) {
+		return "counts exceed the count buffer (VUID-vkCmdDrawIndexedIndirectCount-countBufferOffset-04129)";
+	}
+
+	return nullptr;
+}
+
 IndirectBufferView IndirectBufferView::forDraw(
 	ref<const Buffer> buffer_,
 	const u64 offset_,
@@ -145,6 +190,40 @@ IndirectBufferView IndirectBufferView::forDispatch(ref<const Buffer> buffer_, co
 		size
 	);
 	return IndirectBufferView { buffer_.buffer, offset_, 1uL, size, size };
+}
+
+u32 IndirectCountView::subRanges() const noexcept {
+	return commands.count / drawCountLimit + (commands.count % drawCountLimit != 0uL ? 1uL : 0uL);
+}
+
+IndirectCountView IndirectCountView::forDrawIndexedCount(
+	_::VkBuffer commands_,
+	const u64 commandsSize_,
+	const u64 offset_,
+	const u32 maxDrawCount_,
+	const u32 stride_,
+	_::VkBuffer counts_,
+	const u64 countsSize_,
+	const u64 countOffset_,
+	const u32 drawCountLimit_,
+	const u32 deviceMaxDrawIndirectCount_
+) {
+	const auto* const rule = checkIndirectCount(
+		commandsSize_, offset_, maxDrawCount_, stride_, countsSize_, countOffset_, drawCountLimit_, deviceMaxDrawIndirectCount_
+	);
+	if (rule != nullptr) {
+		::hg::panic(
+			std::string { "IndirectCountView::forDrawIndexedCount rejected: " } + rule + " [commandsSize " + std::to_string(commandsSize_) +
+			", offset " + std::to_string(offset_) + ", maxDrawCount " + std::to_string(maxDrawCount_) + ", stride " +
+			std::to_string(stride_) + ", countsSize " + std::to_string(countsSize_) + ", countOffset " + std::to_string(countOffset_) +
+			", drawCountLimit " + std::to_string(drawCountLimit_) + "]"
+		);
+	}
+
+	const auto commands = IndirectBufferView {
+		commands_, offset_, maxDrawCount_, stride_, IndirectBufferView::drawIndexedCommandSize
+	};
+	return IndirectCountView { commands, counts_, countOffset_, drawCountLimit_ };
 }
 
 /**/

@@ -50,5 +50,6 @@
 		case 38: HG_RCMD_VISIT_CASE(38) \
 		case 39: HG_RCMD_VISIT_CASE(39) \
 		case 40: HG_RCMD_VISIT_CASE(40) \
+		case 41: HG_RCMD_VISIT_CASE(41) \
 		default: std::unreachable(); \
 	}

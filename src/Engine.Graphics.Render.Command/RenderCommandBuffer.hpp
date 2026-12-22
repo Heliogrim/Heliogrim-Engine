@@ -220,6 +220,9 @@ namespace hg::engine::render::cmd {
 
 		void drawIndexedIndirect(ref<const graphics::IndirectBufferView> view_) noexcept;
 
+		/** One indirect count draw per sub-range of `view_`, see `graphics::IndirectCountView`. */
+		void drawIndexedIndirectCount(ref<const graphics::IndirectCountView> view_) noexcept;
+
 		void dispatch(const u32 x_, const u32 y_, const u32 z_) noexcept override;
 
 		void dispatchIndirect(ref<const graphics::IndirectBufferView> view_) noexcept override;
