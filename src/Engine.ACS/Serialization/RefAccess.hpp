@@ -28,7 +28,7 @@ namespace hg::engine::acs {
 	template <typename Type_>
 	inline constexpr bool is_component_ref_v<ComponentRef<Type_>> = true;
 
-	// Ref members are private; layout dump/load is their only raw accessor besides the refs themselves.
+	// Ref members are private; layout dump/load and `bind_ref` are their only raw accessors besides the refs themselves.
 	struct RefAccess {
 		template <typename Ref_>
 		[[nodiscard]] static auto& handle(ref<Ref_> ref_) noexcept {

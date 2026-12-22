@@ -4,6 +4,7 @@
 #include <Engine.ACS/Archetype/LayoutInfo.hpp>
 #include <Engine.ACS/Cluster/ClusterRegion.hpp>
 
+#include "../ActorGuid.hpp"
 #include "../../Archetype/ArchetypeOps.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -150,6 +151,9 @@ namespace hg {
 		static void rebind(ref<HierarchyComponent> component_, ptr<Actor> owner_, ptr<HierarchyComponent> parent_) noexcept;
 
 		static void rebindRoot(ref<Actor> actor_, ref<HierarchyComponent> root_) noexcept;
+
+		// Gives a not yet homed slot actor its saved guid, including the owner guid of its components.
+		static void restoreGuid(ref<Actor> actor_, ref<const ActorGuid> guid_) noexcept;
 
 		// Move-constructs the actor members that are not byte-safe (label, component set) over their byte copies in `dst_`
 		// and destroys them in `src_`.

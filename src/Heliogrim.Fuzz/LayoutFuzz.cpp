@@ -145,9 +145,13 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* const data_, const size_t s
 			std::memset(bytes.data() + guids, 0, guidSize);
 			std::memset(again.data() + guids, 0, guidSize);
 		}
-		// Fixups are skipped: an actor ref ignores its stored component offset, so it need not round-trip.
+		// Fixups are skipped: loaded refs stay empty until the resolve pass, so their targets do not round-trip.
 		const u64 payloadEnd = sizeof(::hg::engine::acs::LayoutHeader) + count * (linkSize + geometrySize);
 		if (std::memcmp(bytes.data(), again.data(), payloadEnd) != 0) {
+			std::abort();
+		}
+		constexpr size_t slotGuids = count * sizeof(ActorGuid);
+		if (std::memcmp(bytes.data() + bytes.size() - slotGuids, again.data() + again.size() - slotGuids, slotGuids) != 0) {
 			std::abort();
 		}
 	}

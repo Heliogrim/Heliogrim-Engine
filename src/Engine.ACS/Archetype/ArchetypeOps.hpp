@@ -52,11 +52,12 @@ namespace hg::engine::acs {
 		// Appends header {layoutHash, count, stride}, then per slot each component's `access::Layout<T>` copy plan payload.
 		void (*dumpLayout)(ptr<const std::byte> slots_, u32 count_, u32 stride_, ref<Vector<std::byte>> out_);
 
-		// Loads a dump into constructed slots; validates everything first, so an error leaves the slots untouched.
+		/* Loads a dump into slots that are constructed and not homed yet, whose slot guids are unique within the dump (equal
+		 * guids pass validation and fail only at homing). Validates everything first: an error leaves the slots untouched. */
 		Result<void, LayoutError> (*loadLayout)(ptr<std::byte> slots_, u32 count_, u32 stride_, std::span<const std::byte> in_);
 
-		/* Resolves the asset guids of a dump; unresolved ones warn and stay empty. Null without asset refs; call only after
-		 * `loadLayout` returned success. */
+		/* Resolves the asset guids of a dump, unresolved ones warn and stay empty, and pushes its pending refs. Null only
+		 * for an archetype with neither asset refs nor refs; call only after `loadLayout` returned success. */
 		void (*resolveLayout)(
 			ptr<std::byte> slots_,
 			u32 count_,
