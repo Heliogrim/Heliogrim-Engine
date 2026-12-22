@@ -635,9 +635,7 @@ void ReflowCommandBuffer::drawText(
 	 */
 	constexpr u32 cqi[] { 0uL, 1uL, 2uL, 2uL, 3uL, 0uL };
 
-	math::vec2 fwd { pos_ + math::vec2 { 0.F, -0.25F * static_cast<float>(fss) * charScale.y } };
-	fwd.x = math::floorf(fwd.x);
-	fwd.y = math::floorf(fwd.y);
+	math::vec2 fwd { math::floorf(pos_.x), std::round(pos_.y) };
 
 	/**/
 
@@ -668,7 +666,7 @@ void ReflowCommandBuffer::drawText(
 		/**/
 
 		const float gx { fwd.x + (static_cast<float>(glyph->_bearing.x) * charScale.x) };
-		const float gy { fwd.y + fontSize_ - (static_cast<float>(glyph->_bearing.y) * charScale.y) };
+		const float gy { fwd.y - (static_cast<float>(glyph->_bearing.y) * charScale.y) };
 		const float gw { static_cast<float>(glyph->_size.x) * charScale.x };
 		const float gh { static_cast<float>(glyph->_size.y) * charScale.y };
 

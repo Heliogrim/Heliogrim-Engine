@@ -288,7 +288,7 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 		const auto base = shift + math::fvec2 { alignShift, alignVertical + static_cast<f32>(line_) * lineScale };
 
 		cmd_->drawText(
-			base,
+			base + math::fvec2 { 0.F, font->baselineOffset(style.valueOf<attr::TextStyle::fontSize>(), lineScale) },
 			StringView { text.substr(start_, end_ - start_) },
 			*font,
 			style.valueOf<attr::TextStyle::fontSize>(),
