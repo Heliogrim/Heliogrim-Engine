@@ -21,8 +21,6 @@ namespace hg::engine::reflow::uikit {
 		virtual void set(const StringView utf8_) = 0;
 	};
 
-	/**/
-
 	[[nodiscard]] extern ref<TextClipboard> platformTextClipboard() noexcept;
 
 	/**

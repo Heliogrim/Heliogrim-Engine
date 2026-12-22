@@ -1,26 +1,16 @@
 #include "InputText.hpp"
 
-#include "../../UikitComponentNames.hpp"
+#include "TextEditInternal.hpp"
 #include "../../Desc/Surface.hpp"
+#include "../../UikitComponentNames.hpp"
 
 import Engine.Common;
 import Engine.Input;
-import Engine.Platform;
 import Engine.Reflow;
 
 using namespace hg::engine::reflow::uikit;
 using namespace hg::engine::reflow;
 using namespace hg;
-
-namespace {
-	// The platform has to drop it too, or it commits later at a new caret or widget
-	void endComposition(ref<TextEditModel> model_) {
-		model_.setComposition({});
-		if (auto platform = engine::Platform::get(); platform != None) {
-			platform.value().clearTextComposition();
-		}
-	}
-}
 
 InputText::InputText(mref<SharedPtr<uikit::Stack>> content_, mref<SharedPtr<uikit::Text>> text_) :
 	Input(hg::move(content_), ReflowClassList {}, nullptr),
@@ -160,39 +150,11 @@ EventReply InputText::invokeOnTextInput(ref<const TextInputEvent> event_) {
 }
 
 EventReply InputText::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
-
-	// The focus gaining click leaves the select-all of invokeOnFocus
-	if (not state().isFocus()) {
-		_downBeforeFocus = true;
-		return EventResponse::eUnhandled;
-	}
-
-	if (std::exchange(_keepSelection, false) || event_._button != input::mouse::left) {
-		return EventResponse::eUnhandled;
-	}
-
-	// The hit test has to measure the model text, so an open composition is cancelled
-	if (not _edit.composition().empty()) {
-		endComposition(_edit);
-		showTextEdit(_edit, *_text, true);
-	}
-
-	const auto origin = _text->getLayoutState().layoutOffset.x +
-		_text->getLayoutAttributes().valueOf<attr::BoxLayout::padding>().x;
-	_edit.setCaret(
-		_text->hitIndex(static_cast<f32>(event_._pointer.x) - origin),
-		(event_._modifier & input::mod::shift) != 0u
-	);
-
-	showTextEdit(_edit, *_text, true);
-	return EventResponse::eConsumed;
+	return pressTextClick(_downBeforeFocus, _keepSelection, state().isFocus(), _edit, *_text, event_);
 }
 
 EventReply InputText::invokeOnMouseButtonUp(ref<const MouseEvent> event_) {
-
-	// The focusing press is over, even if its down never got here (consumed in preview)
-	_downBeforeFocus = false;
-	_keepSelection = false;
+	releaseTextClick(_downBeforeFocus, _keepSelection);
 	return Input::invokeOnMouseButtonUp(event_);
 }
 
@@ -205,8 +167,7 @@ EventReply InputText::invokeOnFocus(cref<FocusEvent> event_) {
 
 	_edit.setMaxCodePoints(getDataAttributes().valueOf<attr::InputData::limits>().max);
 	_edit.selectAll();
-	// Pressed without a down yet: the focusing click is still to come
-	_keepSelection = state().isPressed() && not std::exchange(_downBeforeFocus, false);
+	focusTextClick(_downBeforeFocus, _keepSelection, state().isPressed());
 
 	showTextEdit(_edit, *_text, true);
 	return Input::invokeOnFocus(event_);
@@ -215,8 +176,9 @@ EventReply InputText::invokeOnFocus(cref<FocusEvent> event_) {
 EventReply InputText::invokeOnBlur(cref<FocusEvent> event_) {
 
 	if (not _edit.composition().empty()) {
-		endComposition(_edit);
+		endTextComposition(_edit);
 	}
+
 	if (isDirty()) {
 		updateValueAndValidity(true, true);
 	}

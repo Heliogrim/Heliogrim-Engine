@@ -1,6 +1,10 @@
 #include "InputIntegral.hpp"
 
+#include <Engine.Common/Math/MathDefaultDefine.hpp>
+
+#include "TextEditInternal.hpp"
 #include "../../Desc/Surface.hpp"
+#include "../../UikitComponentNames.hpp"
 
 import Engine.Common;
 import Engine.Input;
@@ -9,6 +13,34 @@ import Engine.Reflow;
 using namespace hg::engine::reflow::uikit;
 using namespace hg::engine::reflow;
 using namespace hg;
+
+namespace {
+	[[nodiscard]] bool isIntegralCodePoint(const u32 codePoint_, const bool signed_) noexcept;
+
+	// A paste the filter would only take in part is rejected as a whole, "2.5" must not become 25
+	class IntegralClipboard final :
+		public TextClipboard {
+	private:
+		bool _signed;
+
+	public:
+		explicit IntegralClipboard(const bool signed_) noexcept :
+			_signed(signed_) {}
+
+	public:
+		[[nodiscard]] String get() const override {
+			auto text = platformTextClipboard().get();
+			const auto accepted = std::ranges::all_of(text, [this](const char byte_) {
+				return isIntegralCodePoint(static_cast<u8>(byte_), _signed);
+			});
+			return accepted ? text : String {};
+		}
+
+		void set(const StringView utf8_) override {
+			platformTextClipboard().set(utf8_);
+		}
+	};
+}
 
 InputIntegral::InputIntegral(mref<SharedPtr<uikit::Stack>> content_, mref<SharedPtr<uikit::Text>> text_) :
 	Input(hg::move(content_), ReflowClassList {}, nullptr),
@@ -25,8 +57,11 @@ InputIntegral::InputIntegral(mref<SharedPtr<uikit::Stack>> content_, mref<Shared
 		{}
 	),
 	_text(hg::move(text_)),
-	_stringified() {
+	_edit() {
 	bindAttributeOwner(this);
+	_edit.setFilter([this](const u32 codePoint_) {
+		return isIntegralCodePoint(codePoint_, bounds().x < 0);
+	});
 }
 
 InputIntegral::~InputIntegral() = default;
@@ -49,10 +84,8 @@ void InputIntegral::tick() {
 		markAsUntouched();
 	}
 
-	const auto& dataValue = getDataAttributes().valueOf<attr::InputData::value>();
-	_stringified = std::format(R"({})", static_cast<s64>(dataValue));
-
-	_text->setText(_stringified);
+	_edit.reset(format(value()));
+	showTextEdit(_edit, *_text, false);
 }
 
 SharedPtr<uikit::Stack> InputIntegral::getContent() const noexcept {
@@ -69,86 +102,21 @@ void InputIntegral::setValue(value_type next_) {
 	}
 }
 
+ref<const TextEditModel> InputIntegral::edit() const noexcept {
+	return _edit;
+}
+
 void InputIntegral::updateValueAndValidity(const bool propagate_, const bool emit_) {
 
-	auto next = s64 { 0LL };
-	if (not _stringified.empty()) {
-		next = std::stoll(_stringified);
-	}
-
-	const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
-	if (next < limits.min || limits.max < next) {
+	const auto parsed = parse();
+	if (parsed == None) {
 		settleStatus(InputControlStatus::eInvalid);
 		return;
 	}
 
-	switch (getDataAttributes().valueOf<attr::InputData::precision>()) {
-		case InputIntegralPrecision::eS8: {
-			if (next < std::numeric_limits<s8>::min() || std::numeric_limits<s8>::max() < next) {
-				settleStatus(InputControlStatus::eInvalid);
-				return;
-			}
-
-			break;
-		}
-		case InputIntegralPrecision::eS16: {
-			if (next < std::numeric_limits<s16>::min() || std::numeric_limits<s16>::max() < next) {
-				settleStatus(InputControlStatus::eInvalid);
-				return;
-			}
-
-			break;
-		}
-		case InputIntegralPrecision::eS32: {
-			if (next < std::numeric_limits<s32>::min() || std::numeric_limits<s32>::max() < next) {
-				settleStatus(InputControlStatus::eInvalid);
-				return;
-			}
-
-			break;
-		}
-		case InputIntegralPrecision::eS64: {
-			if (next < std::numeric_limits<s64>::min() || std::numeric_limits<s64>::max() < next) {
-				settleStatus(InputControlStatus::eInvalid);
-				return;
-			}
-
-			break;
-		}
-		case InputIntegralPrecision::eU8: {
-			if (next < std::numeric_limits<u8>::min() || std::numeric_limits<u8>::max() < next) {
-				settleStatus(InputControlStatus::eInvalid);
-				return;
-			}
-
-			break;
-		}
-		case InputIntegralPrecision::eU16: {
-			if (next < std::numeric_limits<u16>::min() || std::numeric_limits<u16>::max() < next) {
-				settleStatus(InputControlStatus::eInvalid);
-				return;
-			}
-
-			break;
-		}
-		case InputIntegralPrecision::eU32: {
-			if (next < std::numeric_limits<u32>::min() || std::numeric_limits<u32>::max() < next) {
-				settleStatus(InputControlStatus::eInvalid);
-				return;
-			}
-
-			break;
-		}
-		case InputIntegralPrecision::eU64: {
-			if (next < std::numeric_limits<u64>::min() || std::numeric_limits<u64>::max() < next) {
-				settleStatus(InputControlStatus::eInvalid);
-				return;
-			}
-
-			break;
-		}
-		default: std::unreachable();
-	}
+	const auto range = bounds();
+	const auto next = math::clamp(parsed.value(), range.x, range.y);
+	const auto clamped = next != parsed.value();
 
 	/**/
 
@@ -157,6 +125,10 @@ void InputIntegral::updateValueAndValidity(const bool propagate_, const bool emi
 	::hg::discard = _emitter.emit(ReflowEventNames::InputChangeEvent, InputChangeEvent { shared_from_this() });
 
 	markAsPristine();
+
+	_edit.reset(format(next));
+	showTextEdit(_edit, *_text, state().isFocus());
+	setStyleState(InteractiveStateFlagBits::eWarning, clamped);
 }
 
 Widget::listen_handle_type InputIntegral::onInputChange(listen_fn_type<InputChangeEvent> listenFn_) {
@@ -164,94 +136,87 @@ Widget::listen_handle_type InputIntegral::onInputChange(listen_fn_type<InputChan
 }
 
 EventReply InputIntegral::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
-	// Truncated to the low byte on purpose: the printable filters below predate wide key codes.
-	const auto key = static_cast<char>(event_._key);
 
 	if (not state().isFocus()) {
 		return EventResponse::eUnhandled;
 	}
 
-	// F6 belongs to the dock area's panel cycling.
-	if (event_._key == input::key::f6) {
+	auto clipboard = IntegralClipboard { bounds().x < 0 };
+	const auto [reply, action] = routeTextEditKey(_edit, event_, clipboard);
+	if (action == TextEditKeyAction::eUnhandled) {
+		return reply;
+	}
+
+	if (action == TextEditKeyAction::eEdited) {
+		onEdited();
+
+	} else if (action == TextEditKeyAction::eCommit) {
+		// The shown text is rounded, so it is only written back after an edit
+		if (isDirty()) {
+			updateValueAndValidity(true, true);
+		}
+
+	} else if (action == TextEditKeyAction::eCancel) {
+		_edit.reset(format(value()));
+		settleStatus(InputControlStatus::eValid);
+		markAsPristine();
+	}
+
+	showTextEdit(_edit, *_text, true);
+	return reply;
+}
+
+EventReply InputIntegral::invokeOnTextInput(ref<const TextInputEvent> event_) {
+
+	if (not state().isFocus()) {
 		return EventResponse::eUnhandled;
 	}
 
-	// Tab belongs to focus navigation.
-	if (key == '\t') {
-		return EventResponse::eUnhandled;
+	if (event_._composing) {
+		_edit.setComposition(event_._text);
+
+	} else if (_edit.insert(event_._text)) {
+		onEdited();
 	}
 
-	/**/
-
-	if (
-		not(key >= 0x30 && key <= 0x39) &&
-		not(key >= 0x58 && key <= 0x62 && event_._modifier == 4096) &&
-		not(key != '-') &&
-		not(key == '\b' || key == '\r' || key == '\x1B')
-	) {
-		return EventResponse::eConsumed;
-	}
-
-	/**/
-
-	const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
-
-	/**/
-
-	if (key >= 0x30 && key <= 0x39) {
-		const auto maxChars { static_cast<u64>(std::floor(std::log10(static_cast<long double>(limits.max)))) + 1uLL };
-
-		if (_stringified.size() >= maxChars) {
-			return EventResponse::eConsumed;
-		}
-
-		_stringified.append(&key, 1);
-
-	} else if (key >= 0x58 && key <= 0x62 && event_._modifier == 4096) {
-
-		const auto maxChars { static_cast<u64>(std::floor(std::log10(static_cast<long double>(limits.max)))) + 1uLL };
-		char numChar = key < 0x62 ? key - 0x28u : '0';
-
-		if (_stringified.size() >= maxChars) {
-			return EventResponse::eConsumed;
-		}
-
-		_stringified.append(&numChar, 1);
-
-	} else if (key == '-') {
-
-		const auto precision = getDataAttributes().valueOf<attr::InputData::precision>();
-		const auto allowSigned = precision == InputIntegralPrecision::eS8 ||
-			precision == InputIntegralPrecision::eS16 ||
-			precision == InputIntegralPrecision::eS32 ||
-			precision == InputIntegralPrecision::eS64;
-		if (not allowSigned || not _stringified.empty()) {
-			return EventResponse::eConsumed;
-		}
-
-		_stringified.append(&key, 1);
-
-	} else if (key == /* Backspace */'\b') {
-
-		if (_stringified.empty()) {
-			return EventResponse::eConsumed;
-		}
-
-		_stringified = _stringified.substr(0, _stringified.size() - 1);
-
-	} else if (key == /* Return */'\r' || key == /* Escape */'\x1B') {
-
-		updateValueAndValidity(true, true);
-		return EventResponse::eConsumed;
-	}
-
-	_text->setText(_stringified);
-	markAsDirty();
+	showTextEdit(_edit, *_text, true);
 	return EventResponse::eConsumed;
 }
 
+EventReply InputIntegral::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
+	return pressTextClick(_downBeforeFocus, _keepSelection, state().isFocus(), _edit, *_text, event_);
+}
+
+EventReply InputIntegral::invokeOnMouseButtonUp(ref<const MouseEvent> event_) {
+	releaseTextClick(_downBeforeFocus, _keepSelection);
+	return Input::invokeOnMouseButtonUp(event_);
+}
+
+EventReply InputIntegral::invokeOnFocus(cref<FocusEvent> event_) {
+
+	// A rejected buffer stays for the user to fix
+	if (isPristine()) {
+		_edit.reset(format(value()));
+	}
+
+	_edit.selectAll();
+	focusTextClick(_downBeforeFocus, _keepSelection, state().isPressed());
+
+	showTextEdit(_edit, *_text, true);
+	return Input::invokeOnFocus(event_);
+}
+
 EventReply InputIntegral::invokeOnBlur(cref<FocusEvent> event_) {
-	updateValueAndValidity(true, true);
+
+	if (not _edit.composition().empty()) {
+		endTextComposition(_edit);
+	}
+
+	if (isDirty()) {
+		updateValueAndValidity(true, true);
+	}
+
+	showTextEdit(_edit, *_text, false);
 	return Input::invokeOnBlur(event_);
 }
 
@@ -268,6 +233,44 @@ void InputIntegral::onDetachDataWatcher(ref<engine::reflow::DataWatcher> watcher
 	Input::onDetachDataWatcher(watcher_);
 }
 
+void InputIntegral::onEdited() {
+	markAsDirty();
+	setStyleState(InteractiveStateFlagBits::eWarning, false);
+	settleStatus(parse() == None ? InputControlStatus::eInvalid : InputControlStatus::eValid);
+}
+
+math::vec2_t<s64> InputIntegral::bounds() const noexcept {
+
+	const auto range = [this]<class Type_>(std::type_identity<Type_>) {
+		const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
+		constexpr auto low = static_cast<s64>(std::numeric_limits<Type_>::min());
+		constexpr auto high = std::cmp_greater(std::numeric_limits<Type_>::max(), std::numeric_limits<s64>::max()) ?
+			std::numeric_limits<s64>::max() :
+			static_cast<s64>(std::numeric_limits<Type_>::max());
+		return math::vec2_t<s64> { std::max(limits.min, low), std::min(limits.max, high) };
+	};
+
+	switch (getDataAttributes().valueOf<attr::InputData::precision>()) {
+		case InputIntegralPrecision::eS8: return range(std::type_identity<s8> {});
+		case InputIntegralPrecision::eS16: return range(std::type_identity<s16> {});
+		case InputIntegralPrecision::eS32: return range(std::type_identity<s32> {});
+		case InputIntegralPrecision::eS64: return range(std::type_identity<s64> {});
+		case InputIntegralPrecision::eU8: return range(std::type_identity<u8> {});
+		case InputIntegralPrecision::eU16: return range(std::type_identity<u16> {});
+		case InputIntegralPrecision::eU32: return range(std::type_identity<u32> {});
+		case InputIntegralPrecision::eU64: return range(std::type_identity<u64> {});
+		default: std::unreachable();
+	}
+}
+
+Opt<s64> InputIntegral::parse() const noexcept {
+	return parseNumber<s64>(_edit.text());
+}
+
+String InputIntegral::format(const s64 value_) const {
+	return std::format(R"({})", value_);
+}
+
 /**/
 
 SharedPtr<InputIntegral> uikit::makeInputIntegral() {
@@ -277,10 +280,21 @@ SharedPtr<InputIntegral> uikit::makeInputIntegral() {
 
 	auto text = make_sptr<uikit::Text>();
 
+	text->getStaticClassList().add(UikitComponentNames::fieldText);
+
 	auto result = make_sptr<InputIntegral>(clone(content), clone(text));
+	text->stateHost = result;
 	content->setParent(result);
 	content->addChild(uikit::makeFieldSurface(*result));
 	content->addChild(hg::move(text));
 
 	return result;
+}
+
+/**/
+
+namespace {
+	bool isIntegralCodePoint(const u32 codePoint_, const bool signed_) noexcept {
+		return (codePoint_ >= '0' && codePoint_ <= '9') || codePoint_ == '+' || (codePoint_ == '-' && signed_);
+	}
 }

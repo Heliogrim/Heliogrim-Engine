@@ -221,6 +221,31 @@ namespace hg::test {
 		EXPECT_EQ(input->edit().marks().caret, 0uz);
 	}
 
+	TEST_F(InputText, EditingChordsAndEscapeEndComposition) {
+		focusWith("ab");
+		text("c");
+
+		engine::core::Modules modules {};
+		CompositionPlatform platform {};
+		modules.addRootModule(static_cast<ref<engine::Platform>>(platform));
+
+		auto cleared = 0u;
+		const auto endsComposition = [&](const u32 key_, const u16 modifier_) {
+			router.route(window, ::hg::engine::input::event::TextInputEvent { String { "か" }, true });
+			key(key_, modifier_);
+			EXPECT_TRUE(input->edit().composition().empty()) << key_;
+			EXPECT_EQ(platform.cleared, ++cleared) << key_;
+		};
+
+		endsComposition('z', mod::ctrl);
+		endsComposition('y', mod::ctrl);
+		endsComposition('a', mod::ctrl);
+		endsComposition('v', mod::ctrl);
+		endsComposition(key::escape, {});
+
+		modules.removeRootModule(static_cast<ref<engine::Platform>>(platform));
+	}
+
 	TEST_F(InputText, MinLengthRejectsCommit) {
 		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<String::size_type> { 3uz, 8uz });
 		auto changes = 0u;
