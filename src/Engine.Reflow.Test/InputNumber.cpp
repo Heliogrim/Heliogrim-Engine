@@ -106,7 +106,7 @@ namespace hg::test {
 		}
 
 		[[nodiscard]] sptr<uikit::Text> valueText() const {
-			return Cast<uikit::Text>(input->getContent()->children()->back());
+			return input->valueText();
 		}
 	};
 
@@ -122,6 +122,32 @@ namespace hg::test {
 			EXPECT_TRUE(invalid());
 			router.blur(window);
 		}
+	}
+
+	TEST_F(InputFloat, SetEditTextValidatesLive) {
+
+		input->setValue(3.);
+		input->setEditText("1.2.3");
+		EXPECT_EQ(input->edit().text(), "1.2.3");
+		EXPECT_TRUE(invalid());
+		EXPECT_TRUE(input->isDirty());
+		EXPECT_EQ(input->value(), 3.);
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 0., 1. });
+		input->setEditText("5");
+		input->updateValueAndValidity(true, false);
+		EXPECT_EQ(input->value(), 1.);
+		EXPECT_TRUE(warning());
+	}
+
+	TEST_F(InputIntegral, SetEditTextValidatesLive) {
+
+		input->setValue(7);
+		input->setEditText("1e");
+		EXPECT_EQ(input->edit().text(), "1e");
+		EXPECT_TRUE(invalid());
+		EXPECT_TRUE(input->isDirty());
+		EXPECT_EQ(input->value(), 7);
 	}
 
 	TEST_F(InputFloat, EnterCommitsAndSelectsAll) {

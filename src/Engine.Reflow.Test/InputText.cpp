@@ -53,7 +53,7 @@ namespace hg::test {
 		}
 
 		[[nodiscard]] sptr<uikit::Text> valueText() const {
-			return Cast<uikit::Text>(input->getContent()->children()->back());
+			return input->valueText();
 		}
 	};
 
@@ -418,7 +418,7 @@ namespace hg::test {
 		}));
 		EXPECT_EQ(value->stateHost.lock(), input);
 		EXPECT_EQ(input->getContent()->getLayoutAttributes().valueOf<attr::BoxLayout::placement>(), ReflowPlacement::eMiddleLeft);
-		EXPECT_EQ(value->getLayoutAttributes().valueOf<attr::BoxLayout::widthGrow>(), 0.F);
+		EXPECT_EQ(value->getLayoutAttributes().valueOf<attr::BoxLayout::widthGrow>(), 1.F);
 	}
 
 	TEST_F(InputText, EmptyFieldKeepsOneLineBoxHeight) {

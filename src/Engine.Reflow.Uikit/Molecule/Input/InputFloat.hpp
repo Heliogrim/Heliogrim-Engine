@@ -65,9 +65,14 @@ namespace hg::engine::reflow::uikit {
 	public:
 		[[nodiscard]] SharedPtr<engine::reflow::uikit::Stack> getContent() const noexcept;
 
+		[[nodiscard]] SharedPtr<engine::reflow::uikit::Text> valueText() const noexcept;
+
 		[[nodiscard]] value_type value() const noexcept override;
 
 		void setValue(value_type next_);
+
+		// Replaces the buffer as if typed: dirty and validated, not committed (gallery and tests)
+		void setEditText(const StringView text_);
 
 		[[nodiscard]] ref<const engine::reflow::TextEditModel> edit() const noexcept;
 
@@ -105,5 +110,5 @@ namespace hg::engine::reflow::uikit {
 
 	/**/
 
-	[[nodiscard]] extern SharedPtr<InputFloat> makeInputFloat();
+	[[nodiscard]] extern SharedPtr<InputFloat> makeInputFloat(const StringView unit_ = {});
 }

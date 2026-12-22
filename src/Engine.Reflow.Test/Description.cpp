@@ -9,6 +9,20 @@ using namespace hg;
 
 namespace ReflowModule {
 	namespace {
+		[[nodiscard]] Vector<String> classNames(ref<engine::reflow::Widget> widget_) {
+			auto names = Vector<String> {};
+			TransformTo(widget_.getStaticClassList(), std::back_inserter(names), [](const auto& entry_) {
+				return std::visit([](const auto& name_) { return String { StringView { name_ } }; }, entry_);
+			});
+			return names;
+		}
+
+		void expectSurface(ref<const sptr<engine::reflow::Widget>> widget_, const StringView component_) {
+			const auto surface = Cast<uikit::Surface>(widget_);
+			ASSERT_NE(surface, nullptr);
+			EXPECT_EQ(surface->component, String { component_ });
+		}
+
 		[[nodiscard]] ReflowUnit abs(const float value_) {
 			return ReflowUnit { ReflowUnitType::eAbsolute, value_ };
 		}
@@ -570,6 +584,59 @@ namespace ReflowModule {
 		EXPECT_EQ(surface->stateHost.get(), input.get());
 	}
 
+	TEST(Description, FieldContentIsHostWellAndRow) {
+		const auto input = uikit::makeInputText();
+		const auto content = input->getContent();
+		EXPECT_EQ(classNames(*content), Vector<String> { String { uikit::UikitComponentNames::fieldHost } });
+
+		ASSERT_EQ(content->children()->size(), 2u);
+		ASSERT_NO_FATAL_FAILURE(expectSurface((*content->children())[0], uikit::UikitComponentNames::field););
+		const auto row = Cast<uikit::HorizontalLayout>((*content->children())[1]);
+		ASSERT_NE(row, nullptr);
+
+		ASSERT_EQ(row->children()->size(), 3u);
+		ASSERT_NO_FATAL_FAILURE(expectSurface((*row->children())[0], uikit::UikitComponentNames::fieldPad););
+		EXPECT_EQ((*row->children())[1], input->valueText());
+		ASSERT_NO_FATAL_FAILURE(expectSurface((*row->children())[2], uikit::UikitComponentNames::fieldPad););
+
+		EXPECT_EQ(classNames(*input->valueText()), (Vector<String> { String { uikit::UikitComponentNames::fieldText }, String { "[Text]" } }));
+		EXPECT_EQ(input->valueText()->stateHost.lock(), input);
+	}
+
+	TEST(Description, FieldUnitSitsAfterValueText) {
+		const auto input = uikit::makeInputFloat("m");
+		const auto row = Cast<uikit::HorizontalLayout>((*input->getContent()->children())[1]);
+		ASSERT_NE(row, nullptr);
+
+		ASSERT_EQ(row->children()->size(), 5u);
+		ASSERT_NO_FATAL_FAILURE(expectSurface((*row->children())[0], uikit::UikitComponentNames::fieldPad););
+		EXPECT_EQ((*row->children())[1], input->valueText());
+		ASSERT_NO_FATAL_FAILURE(expectSurface((*row->children())[2], uikit::UikitComponentNames::fieldGap););
+		const auto unit = Cast<uikit::Text>((*row->children())[3]);
+		ASSERT_NE(unit, nullptr);
+		EXPECT_EQ(unit->getText(), "m");
+		EXPECT_EQ(classNames(*unit), (Vector<String> { String { uikit::UikitComponentNames::fieldUnitText }, String { "[Text]" } }));
+		EXPECT_EQ(unit->stateHost.lock(), input);
+		ASSERT_NO_FATAL_FAILURE(expectSurface((*row->children())[4], uikit::UikitComponentNames::fieldPad););
+
+		const auto& box = input->valueText()->getLayoutAttributes();
+		EXPECT_EQ(box.valueOf<attr::BoxLayout::widthGrow>(), 1.F);
+		EXPECT_EQ(box.valueOf<attr::BoxLayout::widthShrink>(), 1.F);
+		EXPECT_EQ(box.valueOf<attr::BoxLayout::minWidth>().type, ReflowUnitType::eAbsolute);
+		EXPECT_EQ(box.valueOf<attr::BoxLayout::minWidth>().value, 0.F);
+
+		const auto plain = uikit::makeInputFloat();
+		const auto plainRow = Cast<uikit::HorizontalLayout>((*plain->getContent()->children())[1]);
+		ASSERT_NE(plainRow, nullptr);
+		EXPECT_EQ(plainRow->children()->size(), 3u);
+	}
+
+	TEST(Description, MonoFieldUsesMonoKey) {
+		const auto input = uikit::makeInputText(uikit::UikitComponentNames::fieldMonoText);
+		const auto expected = Vector<String> { String { uikit::UikitComponentNames::fieldMonoText }, String { "[Text]" } };
+		EXPECT_EQ(classNames(*input->valueText()), expected);
+	}
+
 	TEST(Description, TextInButtonAndCardResolvesProviderTheme) {
 		const engine::color blue { 0.F, 0.F, 1.F, 1.F };
 
@@ -605,7 +672,7 @@ namespace ReflowModule {
 		themes.emplace_back(::hg::move(theme));
 
 		const auto input = uikit::makeInputText();
-		const auto text = Cast<uikit::Text>(input->getContent()->children()->back());
+		const auto text = input->valueText();
 		ASSERT_NE(text, nullptr);
 
 		const auto provider = make_sptr<uikit::ThemeProvider>();

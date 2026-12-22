@@ -1,7 +1,6 @@
 #include "InputText.hpp"
 
 #include "TextEditInternal.hpp"
-#include "../../Desc/Surface.hpp"
 #include "../../UikitComponentNames.hpp"
 
 import Engine.Common;
@@ -62,6 +61,10 @@ void InputText::tick() {
 
 SharedPtr<uikit::Stack> InputText::getContent() const noexcept {
 	return std::static_pointer_cast<uikit::Stack>(_children.getChild());
+}
+
+SharedPtr<uikit::Text> InputText::valueText() const noexcept {
+	return _text;
 }
 
 InputText::input_type InputText::value() const noexcept {
@@ -215,20 +218,14 @@ void InputText::onDetachDataWatcher(ref<engine::reflow::DataWatcher> watcher_) {
 
 /**/
 
-SharedPtr<InputText> uikit::makeInputText() {
+SharedPtr<InputText> uikit::makeInputText(const StringView valueComponent_) {
 
-	const auto content = make_sptr<uikit::Stack>();
-	content->getLayoutAttributes().update<engine::reflow::attr::BoxLayout::placement>(ReflowPlacement::eMiddleLeft);
-
-	auto text = make_sptr<uikit::Text>(ReflowClassList { UikitComponentNames::fieldText }, nullptr);
-	// Second: a theme without a field-text style still styles the value as text.
-	text->getStaticClassList().add("[Text]"sv);
+	const auto content = make_sptr<uikit::Stack>(ReflowClassList { UikitComponentNames::fieldHost });
+	auto text = make_sptr<uikit::Text>(ReflowClassList { valueComponent_ }, nullptr);
 
 	auto result = make_sptr<InputText>(clone(content), clone(text));
-	text->stateHost = result;
 	content->setParent(result);
-	content->addChild(uikit::makeFieldSurface(*result));
-	content->addChild(hg::move(text));
+	uikit::buildFieldContent(*result, *content, hg::move(text), {});
 
 	return result;
 }

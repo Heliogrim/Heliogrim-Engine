@@ -123,6 +123,11 @@ namespace hg::engine::reflow::uikit {
 
 		constexpr static auto field = "field"sv;
 		constexpr static auto fieldText = "field-text"sv;
+		constexpr static auto fieldHost = "field-host"sv;
+		constexpr static auto fieldPad = "field-pad"sv;
+		constexpr static auto fieldGap = "field-gap"sv;
+		constexpr static auto fieldUnitText = "field-unit-text"sv;
+		constexpr static auto fieldMonoText = "field-mono-text"sv;
 
 		constexpr static auto dialogScrim = "dialog-scrim"sv;
 		constexpr static auto dialogCard = "dialog-card"sv;

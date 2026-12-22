@@ -320,7 +320,7 @@ namespace hg::test {
 
 	TEST(EditorTheme, FieldTextHasCaretAndSelectionColor) {
 		const auto input = uikit::makeInputText();
-		const auto text = Cast<uikit::Text>(input->getContent()->children()->back());
+		const auto text = input->valueText();
 		ASSERT_NE(text, nullptr);
 
 		auto themes = Vector<theming::Theme> {};

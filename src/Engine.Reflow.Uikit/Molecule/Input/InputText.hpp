@@ -1,6 +1,7 @@
 #pragma once
 
 #include "TextEditInput.hpp"
+#include "../../UikitComponentNames.hpp"
 #include "../../Atom/Atom.hpp"
 #include "../../Atom/Text.hpp"
 #include "../Layout/Stack.hpp"
@@ -56,6 +57,8 @@ namespace hg::engine::reflow::uikit {
 	public:
 		[[nodiscard]] SharedPtr<engine::reflow::uikit::Stack> getContent() const noexcept;
 
+		[[nodiscard]] SharedPtr<engine::reflow::uikit::Text> valueText() const noexcept;
+
 		[[nodiscard]] value_type value() const noexcept override;
 
 		void setValue(StringView next_);
@@ -88,5 +91,6 @@ namespace hg::engine::reflow::uikit {
 
 	/**/
 
-	[[nodiscard]] extern SharedPtr<InputText> makeInputText();
+	// valueComponent_ is kept as a view and must be a UikitComponentNames constant: the style cascade skips owned names
+	[[nodiscard]] extern SharedPtr<InputText> makeInputText(const StringView valueComponent_ = UikitComponentNames::fieldText); // fieldMonoText for paths, keys, GUIDs
 }

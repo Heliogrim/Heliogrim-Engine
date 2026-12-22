@@ -3,6 +3,7 @@
 // Excluded from the module interface; include from .cpp files of this bundle only
 
 #include "TextEditInput.hpp"
+#include "../Layout/Stack.hpp"
 
 namespace hg::engine::reflow::uikit {
 	/** Empty parses as zero; a leading plus is accepted although from_chars takes none. */
@@ -56,5 +57,19 @@ namespace hg::engine::reflow::uikit {
 	[[nodiscard]] extern String takeCompositionOnEnter(
 		ref<engine::reflow::TextEditModel> model_,
 		ref<const engine::reflow::KeyboardEvent> event_
+	);
+
+	/**/
+
+	/**
+	 * Fills content_ (a Stack with the fieldHost class) with the field well and a row
+	 * [fieldPad, value_, fieldGap + fieldUnitText text (only for a non-empty unit_), fieldPad].
+	 * The value grows, so the unit sits at the right edge. Text children use input_ as state host.
+	 */
+	extern void buildFieldContent(
+		ref<engine::reflow::InputBase> input_,
+		ref<Stack> content_,
+		mref<sptr<Text>> value_,
+		const StringView unit_
 	);
 }

@@ -3,7 +3,6 @@
 #include <Engine.Common/Math/MathDefaultDefine.hpp>
 
 #include "TextEditInternal.hpp"
-#include "../../Desc/Surface.hpp"
 #include "../../UikitComponentNames.hpp"
 
 import Engine.Common;
@@ -81,6 +80,10 @@ SharedPtr<uikit::Stack> InputFloat::getContent() const noexcept {
 	return std::static_pointer_cast<uikit::Stack>(_children.getChild());
 }
 
+SharedPtr<uikit::Text> InputFloat::valueText() const noexcept {
+	return _text;
+}
+
 InputFloat::input_type InputFloat::value() const noexcept {
 	return getDataAttributes().valueOf<attr::InputData::value>();
 }
@@ -89,6 +92,16 @@ void InputFloat::setValue(value_type next_) {
 	if (getDataAttributes().update<attr::InputData::value>(next_)) {
 		markAsPending(true, true);
 	}
+}
+
+void InputFloat::setEditText(const StringView text_) {
+	if (not _edit.composition().empty()) {
+		endTextComposition(_edit);
+	}
+
+	_edit.reset(text_);
+	onEdited();
+	showTextEdit(_edit, *_text, state().isFocus());
 }
 
 ref<const TextEditModel> InputFloat::edit() const noexcept {
@@ -278,20 +291,14 @@ String InputFloat::format(const f64 value_) const {
 
 /**/
 
-SharedPtr<InputFloat> uikit::makeInputFloat() {
+SharedPtr<InputFloat> uikit::makeInputFloat(const StringView unit_) {
 
-	const auto content = make_sptr<uikit::Stack>();
-	content->getLayoutAttributes().update<engine::reflow::attr::BoxLayout::placement>(ReflowPlacement::eMiddleLeft);
-
+	const auto content = make_sptr<uikit::Stack>(ReflowClassList { UikitComponentNames::fieldHost });
 	auto text = make_sptr<uikit::Text>(ReflowClassList { UikitComponentNames::fieldText }, nullptr);
-	// Second: a theme without a field-text style still styles the value as text.
-	text->getStaticClassList().add("[Text]"sv);
 
 	auto result = make_sptr<InputFloat>(clone(content), clone(text));
-	text->stateHost = result;
 	content->setParent(result);
-	content->addChild(uikit::makeFieldSurface(*result));
-	content->addChild(hg::move(text));
+	uikit::buildFieldContent(*result, *content, hg::move(text), unit_);
 
 	return result;
 }

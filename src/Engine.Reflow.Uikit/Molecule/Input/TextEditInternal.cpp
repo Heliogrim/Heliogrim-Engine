@@ -1,5 +1,10 @@
 #include "TextEditInternal.hpp"
 
+#include "../../UikitComponentNames.hpp"
+#include "../../Atom/Text.hpp"
+#include "../../Atom/Layout/HorizontalLayout.hpp"
+#include "../../Desc/Surface.hpp"
+
 import Engine.Common;
 import Engine.Input;
 import Engine.Platform;
@@ -72,4 +77,40 @@ String uikit::takeCompositionOnEnter(ref<TextEditModel> model_, ref<const Keyboa
 	auto composed = String { model_.composition() };
 	endTextComposition(model_);
 	return composed;
+}
+
+void uikit::buildFieldContent(ref<InputBase> input_, ref<Stack> content_, mref<sptr<Text>> value_, const StringView unit_) {
+
+	content_.getLayoutAttributes().update<engine::reflow::attr::BoxLayout::placement>(ReflowPlacement::eMiddleLeft);
+
+	// Second: a theme without a style for the component still styles these as text.
+	value_->getStaticClassList().add("[Text]"sv);
+	value_->stateHost = input_.shared_from_this();
+	value_->set<attr::BoxLayout::widthGrow>(1.F);
+	value_->set<attr::BoxLayout::widthShrink>(1.F);
+	value_->set<attr::BoxLayout::minWidth>(ReflowUnit { ReflowUnitType::eAbsolute, 0.F });
+
+	auto row = make_sptr<HorizontalLayout>();
+	row->set<attr::BoxLayout::widthGrow>(1.F);
+	row->set<attr::BoxLayout::heightGrow>(1.F);
+	row->set<attr::FlexLayout::colGap>(0.F);
+	row->set<attr::FlexLayout::align>(ReflowAlignment::eCenter);
+
+	row->addChild(makeSpacer(UikitComponentNames::fieldPad));
+	row->addChild(hg::move(value_));
+
+	if (not unit_.empty()) {
+		auto unit = make_sptr<Text>(ReflowClassList { UikitComponentNames::fieldUnitText }, nullptr);
+		unit->getStaticClassList().add("[Text]"sv);
+		unit->setText(String { unit_ });
+		unit->stateHost = input_.shared_from_this();
+
+		row->addChild(makeSpacer(UikitComponentNames::fieldGap));
+		row->addChild(hg::move(unit));
+	}
+
+	row->addChild(makeSpacer(UikitComponentNames::fieldPad));
+
+	content_.addChild(makeFieldSurface(input_));
+	content_.addChild(hg::move(row));
 }
