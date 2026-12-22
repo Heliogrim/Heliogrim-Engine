@@ -509,7 +509,7 @@ void WinPlatform::translateEvent(ref<const SDL_Event> event_) {
 					point,
 					delta,
 					button,
-					0uL
+					SDL_GetModState()
 				)
 			);
 			break;
@@ -527,7 +527,7 @@ void WinPlatform::translateEvent(ref<const SDL_Event> event_) {
 					point,
 					button,
 					event_.button.down,
-					0uL
+					SDL_GetModState()
 				)
 			);
 			break;
