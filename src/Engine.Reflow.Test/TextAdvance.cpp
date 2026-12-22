@@ -38,6 +38,33 @@ namespace hg::test {
 		EXPECT_EQ(byteIndexAt(StringView {}, 5.F, fakeAdvance), 0uz);
 	}
 
+	TEST(TextAdvance, EllipsizeEndKeepsPrefix) {
+		const auto cut = ellipsize("abcdefgh", false, 55.F, fakeAdvance);
+
+		EXPECT_EQ(cut, "abc\xE2\x80\xA6");
+		EXPECT_LE(advanceTo(cut, cut.size(), fakeAdvance), 55.F);
+	}
+
+	TEST(TextAdvance, EllipsizeFrontKeepsSuffix) {
+		EXPECT_EQ(ellipsize("abcdefgh", true, 55.F, fakeAdvance), "\xE2\x80\xA6" "fgh");
+	}
+
+	TEST(TextAdvance, EllipsizeKeepsFittingText) {
+		EXPECT_EQ(ellipsize("abc", false, 30.F, fakeAdvance), "abc");
+		EXPECT_EQ(ellipsize("abc", true, 30.F, fakeAdvance), "abc");
+	}
+
+	TEST(TextAdvance, EllipsizeNeverSplitsCodePoints) {
+		EXPECT_EQ(ellipsize("a\xC3\xA4" "bc", false, 45.F, fakeAdvance), "a\xE2\x80\xA6");
+		EXPECT_EQ(ellipsize("ab\xC3\xA4" "c", true, 45.F, fakeAdvance), "\xE2\x80\xA6" "c");
+		EXPECT_EQ(ellipsize("abc\xC3\xA4", true, 45.F, fakeAdvance), "\xE2\x80\xA6\xC3\xA4");
+	}
+
+	TEST(TextAdvance, EllipsizeTooNarrowIsEmpty) {
+		EXPECT_EQ(ellipsize("abc", false, 15.F, fakeAdvance), "");
+		EXPECT_EQ(ellipsize("abc", true, 15.F, fakeAdvance), "");
+	}
+
 	TEST(TextAdvance, ControlCharactersDrawNothingAndAdvanceZero) {
 		Font font {};
 		font._sizes.push_back(12u);

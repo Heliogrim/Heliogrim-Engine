@@ -48,6 +48,9 @@ namespace hg::engine::reflow::uikit {
 
 		[[nodiscard]] Opt<TextEditMarks> editMarks() const noexcept;
 
+		/** textEllipse is not off and no edit marks are set: the text is cut to one line instead of wrapping. */
+		[[nodiscard]] bool ellipsizes() const noexcept;
+
 		/** Relative to the text's content origin; 0 without font. */
 		[[nodiscard]] f32 caretOffset(const String::size_type byte_) const;
 
