@@ -66,4 +66,27 @@ namespace hg::test {
 	TEST(IndirectBufferView, HugeStrideTimesCountDoesNotOverflow) {
 		EXPECT_EQ(checkIndirect(1024uLL, true, 0uLL, ~0uL, ~0uL - 3uL, cmdSize), IndirectViewError::eOutOfRange);
 	}
+
+	TEST(IndirectBufferView, IndexedCommandRules) {
+		constexpr auto size = IndirectBufferView::drawIndexedCommandSize;
+		EXPECT_EQ(checkIndirect(20uLL, true, 0uLL, 1uL, size, size), IndirectViewError::eNone);
+		EXPECT_EQ(checkIndirect(60uLL, true, 0uLL, 3uL, 20uL, size), IndirectViewError::eNone);
+		EXPECT_EQ(checkIndirect(256uLL, true, 0uLL, 2uL, 16uL, size), IndirectViewError::eStrideTooSmall);
+		// `offset + (count - 1) * stride + 20` is one byte past the end
+		EXPECT_EQ(checkIndirect(63uLL, true, 4uLL, 3uL, 20uL, size), IndirectViewError::eOutOfRange);
+	}
+
+	TEST(IndirectBufferView, FactoriesReportTheCommandSize) {
+		const auto indexed = IndirectBufferView::forDrawIndexed(nullptr, 60uLL, 0uLL, 3uL);
+		EXPECT_EQ(indexed.stride, 20uL);
+		EXPECT_EQ(indexed.commandSize, 20uL);
+
+		Buffer buffer {};
+		buffer.size = 16uLL;
+		// `VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT`, without the Vulkan headers
+		buffer.usageFlags.mask = 0x100uL;
+		EXPECT_EQ(IndirectBufferView::forDraw(buffer, 0uLL, 1uL).commandSize, 16uL);
+		EXPECT_EQ(IndirectBufferView::forDispatch(buffer, 0uLL).commandSize, 12uL);
+		EXPECT_EQ(IndirectBufferView::forDispatch(nullptr, 12uLL, 0uLL).commandSize, 12uL);
+	}
 }

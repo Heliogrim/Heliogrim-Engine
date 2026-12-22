@@ -1,7 +1,7 @@
 #include "IndirectBufferView.hpp"
 
-#include "../vkinc.hpp"
 #include "Buffer.hpp"
+#include "../vkinc.hpp"
 
 using namespace hg::engine::graphics;
 using namespace hg;
@@ -20,6 +20,7 @@ namespace {
 }
 
 static_assert(IndirectBufferView::drawCommandSize == sizeof(vk::DrawIndirectCommand));
+static_assert(IndirectBufferView::drawIndexedCommandSize == sizeof(vk::DrawIndexedIndirectCommand));
 
 IndirectViewError hg::engine::graphics::checkIndirect(
 	const u64 bufferSize_,
@@ -80,7 +81,43 @@ IndirectBufferView IndirectBufferView::forDraw(
 		count_,
 		stride_
 	);
-	return IndirectBufferView { buffer_.buffer, offset_, count_, stride_ };
+	return IndirectBufferView { buffer_.buffer, offset_, count_, stride_, drawCommandSize };
+}
+
+IndirectBufferView IndirectBufferView::forDrawIndexed(
+	ref<const Buffer> buffer_,
+	const u64 offset_,
+	const u32 count_,
+	const u32 stride_
+) {
+	const bool usage = hasIndirectUsage(buffer_);
+	require(
+		"IndirectBufferView::forDrawIndexed",
+		checkIndirect(buffer_.size, usage, offset_, count_, stride_, drawIndexedCommandSize),
+		buffer_.size,
+		offset_,
+		count_,
+		stride_
+	);
+	return IndirectBufferView { buffer_.buffer, offset_, count_, stride_, drawIndexedCommandSize };
+}
+
+IndirectBufferView IndirectBufferView::forDrawIndexed(
+	_::VkBuffer buffer_,
+	const u64 bufferSize_,
+	const u64 offset_,
+	const u32 count_,
+	const u32 stride_
+) {
+	require(
+		"IndirectBufferView::forDrawIndexed",
+		checkIndirect(bufferSize_, true, offset_, count_, stride_, drawIndexedCommandSize),
+		bufferSize_,
+		offset_,
+		count_,
+		stride_
+	);
+	return IndirectBufferView { buffer_, offset_, count_, stride_, drawIndexedCommandSize };
 }
 
 IndirectBufferView IndirectBufferView::forDispatch(_::VkBuffer buffer_, const u64 bufferSize_, const u64 offset_) {
@@ -93,7 +130,7 @@ IndirectBufferView IndirectBufferView::forDispatch(_::VkBuffer buffer_, const u6
 		1uL,
 		size
 	);
-	return IndirectBufferView { buffer_, offset_, 1uL, size };
+	return IndirectBufferView { buffer_, offset_, 1uL, size, size };
 }
 
 IndirectBufferView IndirectBufferView::forDispatch(ref<const Buffer> buffer_, const u64 offset_) {
@@ -107,7 +144,7 @@ IndirectBufferView IndirectBufferView::forDispatch(ref<const Buffer> buffer_, co
 		1uL,
 		size
 	);
-	return IndirectBufferView { buffer_.buffer, offset_, 1uL, size };
+	return IndirectBufferView { buffer_.buffer, offset_, 1uL, size, size };
 }
 
 /**/
@@ -132,9 +169,10 @@ namespace {
 		constexpr static ptr<const char> rules[] {
 			"none",
 			"offset is not a multiple of 4 (VUID-vkCmdDispatchIndirect-offset-02710)",
-			"stride is not a multiple of 4 (VUID-vkCmdDrawIndirect-drawCount-00476)",
-			"stride is smaller than the command (VUID-vkCmdDrawIndirect-drawCount-00476)",
-			"arguments exceed the buffer (VUID-vkCmdDispatchIndirect-offset-00407, VUID-vkCmdDrawIndirect-drawCount-00487/00488)",
+			"stride is not a multiple of 4 (VUID-vkCmdDrawIndirect-drawCount-00476, VUID-vkCmdDrawIndexedIndirect-drawCount-00528)",
+			"stride is smaller than the command (VUID-vkCmdDrawIndirect-drawCount-00476, VUID-vkCmdDrawIndexedIndirect-drawCount-00528)",
+			"arguments exceed the buffer (VUID-vkCmdDispatchIndirect-offset-00407, VUID-vkCmdDrawIndirect-drawCount-00487/00488, "
+			"VUID-vkCmdDrawIndexedIndirect-drawCount-00539/00540)",
 			"buffer lacks indirect usage (VUID-vkCmdDispatchIndirect-buffer-02709)"
 		};
 

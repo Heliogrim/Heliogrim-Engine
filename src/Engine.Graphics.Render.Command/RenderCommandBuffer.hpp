@@ -218,6 +218,8 @@ namespace hg::engine::render::cmd {
 
 		void drawIndirect(ref<const graphics::IndirectBufferView> view_) noexcept override;
 
+		void drawIndexedIndirect(ref<const graphics::IndirectBufferView> view_) noexcept;
+
 		void dispatch(const u32 x_, const u32 y_, const u32 z_) noexcept override;
 
 		void dispatchIndirect(ref<const graphics::IndirectBufferView> view_) noexcept override;
