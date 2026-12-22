@@ -56,6 +56,12 @@ namespace hg::engine::reflow {
     public:
         [[nodiscard]] const ptr<const FontGlyph> glyph(const GlyphCode code_, const u32 fontSize_) const noexcept;
 
+        [[nodiscard]] f32 capHeight(const f32 fontSize_) const noexcept;
+
+        [[nodiscard]] f32 descent(const f32 fontSize_) const noexcept;
+
+        [[nodiscard]] f32 baselineOffset(const f32 fontSize_, const f32 lineBoxHeight_) const noexcept;
+
         //private:
     public:
         sptr<::hg::engine::graphics::Texture> _atlas;

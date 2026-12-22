@@ -9,6 +9,10 @@ import Engine.Reflow;
 using namespace hg::engine::reflow;
 using namespace hg;
 
+namespace {
+	void addH(ref<Font> font_);
+}
+
 namespace ReflowModule {
 	static void drawQuads(ref<ReflowCommandBuffer> buffer_, const u32 count_) {
 		for (u32 i = 0uL; i < count_; ++i) {
@@ -104,5 +108,41 @@ namespace ReflowModule {
 		EXPECT_EQ(buffer._opaque.indices.size(), 6uz);
 		ASSERT_EQ(buffer._alpha.indices.size(), 12uz);
 		EXPECT_EQ(buffer._alpha.vertices[4].color.a, 255u);
+	}
+
+	TEST(ReflowCommandBuffer, DrawTextHangsGlyphFromBaseline) {
+		Font font {};
+		addH(font);
+
+		ReflowCommandBuffer buffer {};
+		buffer.drawText({ 0.F, 11.F }, "H", font, 13.F, hg::engine::color { 255.F, 255.F, 255.F, 255.F });
+
+		ASSERT_EQ(buffer._alpha.vertices.size(), 4uz);
+		EXPECT_FLOAT_EQ(buffer._alpha.vertices[0].position.y, 11.F - 8.F * 13.F / 12.F);
+		EXPECT_FLOAT_EQ(buffer._alpha.vertices[2].position.y, 11.F);
+	}
+
+	TEST(ReflowCommandBuffer, DrawTextSnapsBaselineToPixel) {
+		Font font {};
+		addH(font);
+
+		ReflowCommandBuffer buffer {};
+		const auto white = hg::engine::color { 255.F, 255.F, 255.F, 255.F };
+		buffer.drawText({ 0.F, 10.5F }, "H", font, 13.F, white);
+		buffer.drawText({ 0.F, 10.4F }, "H", font, 13.F, white);
+
+		ASSERT_EQ(buffer._alpha.vertices.size(), 8uz);
+		EXPECT_FLOAT_EQ(buffer._alpha.vertices[2].position.y, 11.F);
+		EXPECT_FLOAT_EQ(buffer._alpha.vertices[6].position.y, 10.F);
+	}
+}
+
+/**/
+
+namespace {
+	void addH(ref<Font> font_) {
+		font_._sizes.push_back(12uL);
+		const auto key = font_.encodeKey(static_cast<GlyphCode>('H'), 12uL);
+		font_._glyphs.insert({ key, new FontGlyph { { 6uL, 8uL }, { 0, 8 }, 6.F, { 0.F, 0.F }, { 1.F, 1.F } } });
 	}
 }

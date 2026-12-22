@@ -173,6 +173,7 @@ namespace hg::engine::reflow {
 		);
 
 	public:
+		/** pos_ is the left end of the baseline */
 		void drawText(
 			math::vec2 pos_,
 			cref<string_view> text_,

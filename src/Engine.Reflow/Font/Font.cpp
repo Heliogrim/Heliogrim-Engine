@@ -82,6 +82,41 @@ const ptr<const FontGlyph> Font::glyph(const GlyphCode code_, const u32 fontSize
     return nullptr;
 }
 
+f32 Font::capHeight(const f32 fontSize_) const noexcept {
+
+    const auto fss { nextFontSize(static_cast<u32>(fontSize_)) };
+    if (fss == 0uL) {
+        return 0.7F * fontSize_;
+    }
+
+    const auto h { glyph(static_cast<GlyphCode>('H'), fss) };
+    if (h == nullptr) {
+        return 0.7F * fontSize_;
+    }
+
+    return static_cast<f32>(h->_bearing.y) * fontSize_ / static_cast<f32>(fss);
+}
+
+f32 Font::descent(const f32 fontSize_) const noexcept {
+
+    const auto fss { nextFontSize(static_cast<u32>(fontSize_)) };
+    if (fss == 0uL) {
+        return 0.25F * fontSize_;
+    }
+
+    const auto g { glyph(static_cast<GlyphCode>('g'), fss) };
+    if (g == nullptr) {
+        return 0.25F * fontSize_;
+    }
+
+    const auto below = static_cast<f32>(g->_size.y) - static_cast<f32>(g->_bearing.y);
+    return std::max(below, 0.F) * fontSize_ / static_cast<f32>(fss);
+}
+
+f32 Font::baselineOffset(const f32 fontSize_, const f32 lineBoxHeight_) const noexcept {
+    return (lineBoxHeight_ + capHeight(fontSize_)) / 2.F;
+}
+
 cref<sptr<::hg::engine::graphics::Texture>> Font::atlas() const noexcept {
     return _atlas;
 }
