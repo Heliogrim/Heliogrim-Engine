@@ -1257,6 +1257,70 @@ TEST_F(CommandGpu, ScissorClipsClear) {
 	EXPECT_TRUE(validation().messages().empty());
 }
 
+TEST_F(CommandGpu, FillBufferZeroesRangeAndKeepsNeighbours) {
+	constexpr auto bytes = 64uLL;
+
+	rg::Declaration decl {};
+	rg::BlockBuilder builder { decl };
+	const auto outHandle = builder.import(
+		"out", rg::BufferDesc { .size = rg::SizeRule { .mode = rg::SizeRule::Mode::eFixed, .bytes = bytes } },
+		rg::RestingState { vk::ImageLayout::eUndefined, rg::Access::eHostRead }
+	);
+	builder.pass<NoBody>("fill").kind(rg::PassKind::eTransfer).writes(outHandle, rg::Access::eTransferDst);
+	auto compiled = compile(std::move(decl));
+	ASSERT_EQ(compiled->passes().size(), 1uz);
+
+	rg::DeviceBlockSource blockSource { device() };
+	rg::ResourcePool pool { blockSource };
+	rg::FrameState state { device(), pool, compiled, [](StringView) { return 0uLL; }, graphTarget };
+	state.activate();
+	HostBuffer out { device(), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+	std::ranges::fill(out.words(), 0uL);
+
+	LambdaBody fillBody {
+		[&](ref<rg::PassContext> c_) {
+			c_.commands().fillBuffer(outHandle, 0uLL, bytes, 0xA5A5A5A5uL);
+			const auto barriers = std::array {
+				vk::BufferMemoryBarrier2 {
+					vk::PipelineStageFlagBits2::eClear, vk::AccessFlagBits2::eTransferWrite,
+					vk::PipelineStageFlagBits2::eClear, vk::AccessFlagBits2::eTransferWrite,
+					VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, vk::Buffer { out.buffer.buffer }, 0uLL, VK_WHOLE_SIZE
+				}
+			};
+			c_.commands().barrier(std::span<const vk::ImageMemoryBarrier2> {}, std::span<const vk::BufferMemoryBarrier2> { barriers });
+			c_.commands().fillBuffer(outHandle, 16uLL, 32uLL, 0uL);
+		}
+	};
+	const auto bodies = std::array<ptr<rg::PassBody>, 1> { &fillBody };
+
+	const rg::Executor::ResolveFn resolve = [&](const rg::ResourceHandle handle_) -> Opt<rg::DeviceResource> {
+		if (handle_ != outHandle) {
+			return {};
+		}
+
+		return SomeVal<rg::DeviceResource>(rg::DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { out.buffer.buffer }, .size = bytes });
+	};
+
+	rg::CommandPools pools { device() };
+	rg::Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<driver::vk::VkRCmdTranslator>() };
+	driver::vk::VkTimeline timeline { device()->vkDevice() };
+	awaitOnFiber(
+		[&] {
+			const auto value = executor.execute(*compiled, state, 0uL, {}, bodies, timeline, 0uLL, {}, resolve);
+			timeline.waitable(value)->wait();
+			executor.retire(0uL, timeline);
+		}
+	);
+
+	const auto words = out.words();
+	for (u32 idx = 0uL; idx < bytes / sizeof(u32); ++idx) {
+		ASSERT_EQ(words[idx], idx >= 4uL && idx < 12uL ? 0uL : 0xA5A5A5A5uL) << "word " << idx;
+	}
+
+	timeline.shutdown();
+	EXPECT_TRUE(validation().messages().empty());
+}
+
 namespace {
 	// GLSL source: #version 450, GL_EXT_samplerless_texture_functions, local_size_x = 1, texture2D textures[4] at set 0 binding 0, writeonly buffer Out { vec4 sum; } at binding 1, main sums texelFetch(textures[0..3], ivec2(0), 0) into outBuf.sum.
 	// shortcut: precompiled glslc output of a compute shader that texelFetches textures[0..3] (constant indices, set 0 binding 0, texture2D[4]) into a storage buffer (binding 1); regenerate with glslc if it changes

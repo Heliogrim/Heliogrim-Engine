@@ -49,6 +49,7 @@ namespace hg::engine::render::cmd {
     class BlitRCmd;
     class ScissorRCmd;
     class UploadBufferRCmd;
+    class FillBufferRCmd;
 }
 
 /* Forwarded Resource Declarations */

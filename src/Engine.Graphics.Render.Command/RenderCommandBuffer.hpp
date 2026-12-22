@@ -286,6 +286,9 @@ namespace hg::engine::render::cmd {
 		/** Buffer to buffer from offset 0; `bytes_` > 0 and within both buffers (the caller guarantees it; the resolver has no sizes). */
 		void copyBuffer(const graph::ResourceHandle src_, const graph::ResourceHandle dst_, const u64 bytes_) noexcept;
 
+		/** Writes `value_` into every u32 of [offset_, offset_ + size_); both multiples of 4, size > 0, inside the buffer. Record outside rendering (transfer or compute pass). */
+		void fillBuffer(const graph::ResourceHandle dst_, const u64 offset_, const u64 size_, const u32 value_ = 0uL) noexcept;
+
 		/** Image to image, whole mip 0, linear filter; `src_` in TransferSrc, `dst_` in TransferDst. */
 		void blit(const graph::ResourceView src_, const graph::ResourceView dst_) noexcept;
 
