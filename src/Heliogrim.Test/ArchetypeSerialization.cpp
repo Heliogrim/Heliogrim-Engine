@@ -71,6 +71,14 @@ public:
 	constexpr static auto refs = std::tuple { &HeliogrimApi::LinkStub::target, &HeliogrimApi::LinkStub::part };
 };
 
+template <>
+struct hg::engine::serialization::access::StructureRefs<HeliogrimApi::LinkStub> {
+	constexpr static auto refs = std::tuple {
+		::hg::engine::acs::StructureRef { "target", &HeliogrimApi::LinkStub::target },
+		::hg::engine::acs::StructureRef { "part", &HeliogrimApi::LinkStub::part }
+	};
+};
+
 namespace HeliogrimApi {
 	/* Plain probes for the copy plan and the field hash; never archetype slots. */
 

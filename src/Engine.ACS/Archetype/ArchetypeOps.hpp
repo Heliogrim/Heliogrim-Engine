@@ -70,5 +70,11 @@ namespace hg::engine::acs {
 
 		/* Key of the entry holding the ref with this `visit_refs` ordinal, empty when unknown; null without refs. */
 		String (*refEntryKey)(u32 ordinal_);
+
+		// Path key of an entry; the inverse of `findEntry`.
+		String (*entryKey)(u32 entry_);
+
+		// `nullptr` without refs; else the name of the first ref in the slot whose target is gone.
+		Opt<String> (*findDanglingRef)(ref<const Actor> actor_);
 	};
 }

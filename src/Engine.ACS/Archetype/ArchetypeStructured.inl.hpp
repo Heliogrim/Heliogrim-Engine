@@ -53,10 +53,12 @@ namespace hg::engine::acs {
 		using type = slot_type_t<Info_, Info_::slot_of(Entry_)>;
 		const auto key = entry_key<Info_>(Entry_);
 
-		engine::serialization::access::Structure<type>::serialize(
-			*std::launder(reinterpret_cast<ptr<const type>>(slot_ + Info_::entries[Entry_].offset)),
-			components_.insertRecordSlot(key).intoStruct()
-		);
+		const auto& component = *std::launder(reinterpret_cast<ptr<const type>>(slot_ + Info_::entries[Entry_].offset));
+		auto record = components_.insertRecordSlot(key).intoStruct();
+		if constexpr (needs_resolve_v<type>) {
+			write_structured_refs<type>(component, record);
+		}
+		engine::serialization::access::Structure<type>::serialize(component, ::hg::move(record));
 	}
 
 	/* False when the entry's record is missing or was refused by migration; the entry keeps its constructed defaults. */
@@ -80,6 +82,39 @@ namespace hg::engine::acs {
 			migrated->slot(),
 			*std::launder(reinterpret_cast<ptr<type>>(slot_ + Info_::entries[Entry_].offset))
 		);
+
+		using access_type = engine::serialization::access::Structure<type>;
+		if constexpr (structure_ref_count<access_type, type>() != 0uLL) {
+			push_refs<access_type, type>(
+				migrated->slot(),
+				*std::launder(reinterpret_cast<ptr<Actor>>(slot_ + Info_::actor_offset)),
+				actorHolder,
+				static_cast<u32>(slot_ref_count<Info_>(std::make_integer_sequence<u32, Entry_> {})),
+				&bind_slot_ref<Info_>
+			);
+		}
 		return true;
+	}
+
+	/* `<entry key> / <member>` of the first ref of any entry whose target is gone. */
+	template <typename Info_>
+	[[nodiscard]] Opt<String> find_dangling_slot_ref(ref<const Actor> actor_) {
+		const auto slot = reinterpret_cast<ptr<const std::byte>>(&actor_) - Info_::actor_offset;
+
+		Opt<String> found = None;
+		[&]<u32... Entries_>(std::integer_sequence<u32, Entries_...>) {
+			([&] {
+				using type = slot_type_t<Info_, Info_::slot_of(Entries_)>;
+				if (not found.has_value()) {
+					const auto name = find_dangling_ref<type>(
+						*std::launder(reinterpret_cast<ptr<const type>>(slot + Info_::entries[Entries_].offset))
+					);
+					if (name.has_value()) {
+						found = Some(entry_key<Info_>(Entries_) + " / " + name.value());
+					}
+				}
+			}(), ...);
+		}(std::make_integer_sequence<u32, Info_::entry_count> {});
+		return found;
 	}
 }

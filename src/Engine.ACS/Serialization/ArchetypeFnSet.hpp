@@ -28,7 +28,8 @@ namespace hg::engine::acs {
 
 				// The future is always ready; a rejected record yields a null actor, never an error.
 				return hg::await(CreateActor(class_, SerializedActor { migrated->slot() })).value().release();
-			}
+			},
+			.findDanglingRef = class_->ops().findDanglingRef
 		};
 	}
 }

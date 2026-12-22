@@ -7,8 +7,8 @@
 
 import Engine.ACS;
 import Engine.Common;
-import Engine.Serialization;
 import Engine.Graphics.Components;
+import Engine.Serialization;
 
 using namespace hg;
 using namespace hg::engine::acs;
@@ -48,6 +48,14 @@ public:
 		HG_LAYOUT_MASK(FuzzLink, armed, 0x01u)
 	};
 	inline constexpr static auto refs = std::tuple { &FuzzLink::target, &FuzzLink::part };
+};
+
+template <>
+struct access::StructureRefs<FuzzLink> {
+	inline constexpr static auto refs = std::tuple {
+		::hg::engine::acs::StructureRef { "target", &FuzzLink::target },
+		::hg::engine::acs::StructureRef { "part", &FuzzLink::part }
+	};
 };
 
 template <>

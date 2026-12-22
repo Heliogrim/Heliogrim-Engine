@@ -3,6 +3,7 @@
 #include <Engine.ACS/Registry.hpp>
 #include <Engine.ACS/Actor/ActorGuid.hpp>
 
+#include "RefTraits.hpp"
 #include "SelectScheme.hpp"
 #include "SerializationModule.hpp"
 
@@ -128,6 +129,9 @@ namespace hg::engine::serialization {
 				return static_cast<result_type>(nullptr);
 			}
 
+			acs::push_structured_refs<AccessType_, Type_>(slot, *target, acs::actorHolder);
+			const auto pending = ctx != nullptr ? ctx->pendingRefs() : nullptr;
+
 			/**/
 
 			bool unknown = false;
@@ -173,6 +177,7 @@ namespace hg::engine::serialization {
 
 				/**/
 
+				const auto mark = pending != nullptr ? pending->size() : 0uz;
 				auto next = fnSet->deserialize(
 					record,
 					allocator_,
@@ -184,7 +189,11 @@ namespace hg::engine::serialization {
 
 				/**/
 
+				bool attached = false;
 				if (next.get() == nullptr) {
+					if (pending != nullptr) {
+						pending->truncate(mark);
+					}
 					unknown = true;
 					continue;
 				}
@@ -211,6 +220,7 @@ namespace hg::engine::serialization {
 							}
 						)
 					);
+					attached = static_cast<bool>(added);
 					if (not added) {
 						// The component was released; a later child must not pick it as parent.
 						instanced[idx] = nullptr;
@@ -220,6 +230,16 @@ namespace hg::engine::serialization {
 				} else {
 					// Actors only attach hierarchy components; the dropped one must not vanish silently on save.
 					unknown = true;
+				}
+
+				if (pending != nullptr) {
+					// Only an attached component keeps its refs; its serial exists from here on.
+					if (attached) {
+						pending->rebindHolder(mark, instanced[idx]->serial());
+
+					} else {
+						pending->truncate(mark);
+					}
 				}
 			}
 

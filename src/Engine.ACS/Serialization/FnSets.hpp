@@ -2,6 +2,8 @@
 
 #include <Engine.ACS/Actor/ActorInitializer.hpp>
 
+#include "RefTraits.hpp"
+
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 import Engine.Reflect;
@@ -16,6 +18,9 @@ namespace hg::engine::serialization {
 			cref<RecordScopedSlot>,
 			nmpt<acs::Registry>
 		)> deserialize;
+
+		// `nullptr` without refs; else the name of the first ref whose target is gone.
+		Opt<String> (*findDanglingRef)(ref<const Actor> actor_) = nullptr;
 	};
 
 	struct ComponentFnSet {
@@ -27,6 +32,8 @@ namespace hg::engine::serialization {
 			ref<Actor>,
 			nmpt<HierarchyComponent>
 		)> deserialize;
+
+		Opt<String> (*findDanglingRef)(ref<const LogicComponent> component_) = nullptr;
 	};
 }
 
@@ -55,6 +62,9 @@ namespace hg::engine::serialization {
 				serialization::ActorFnSet {
 					.serialize = [](cref<Actor> actor_, mref<struct_type> slot_) -> void {
 						::hg::assertd(IsType<ActorType_>(actor_));
+						if constexpr (acs::needs_resolve_v<ActorType_>) {
+							acs::write_structured_refs<ActorType_>(static_cast<cref<ActorType_>>(actor_), slot_);
+						}
 						serialization::access::Structure<ActorType_>::serialize(
 							static_cast<cref<ActorType_>>(actor_),
 							std::move(slot_)
@@ -62,7 +72,8 @@ namespace hg::engine::serialization {
 					},
 					.deserialize = [](cref<record_type> slot_, nmpt<acs::Registry> allocator_) -> ptr<Actor> {
 						return serialization::access::Structure<ActorType_>::deserialize(slot_, allocator_);
-					}
+					},
+					.findDanglingRef = acs::dangling_ref_fn<ActorType_, Actor>()
 				}
 			);
 		}
@@ -93,6 +104,9 @@ namespace hg::engine::serialization {
 				serialization::ComponentFnSet {
 					.serialize = [](cref<LogicComponent> component_, mref<struct_type> slot_) -> void {
 						::hg::assertd(IsType<ComponentType_>(component_));
+						if constexpr (acs::needs_resolve_v<ComponentType_>) {
+							acs::write_structured_refs<ComponentType_>(static_cast<cref<ComponentType_>>(component_), slot_);
+						}
 						serialization::access::Structure<ComponentType_>::serialize(
 							static_cast<cref<ComponentType_>>(component_),
 							std::move(slot_)
@@ -110,7 +124,8 @@ namespace hg::engine::serialization {
 							owner_,
 							maybeParent_
 						);
-					}
+					},
+					.findDanglingRef = acs::dangling_ref_fn<ComponentType_, LogicComponent>()
 				}
 			);
 		}
