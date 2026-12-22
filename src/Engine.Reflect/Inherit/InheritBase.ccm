@@ -1,7 +1,13 @@
-#pragma once
-#include "InheritMeta.hpp"
+module;
 
-namespace hg {
+export module Engine.Reflect:Inherit.InheritBase;
+
+import Engine.Common;
+import std;
+
+import :Inherit.InheritMeta;
+
+export namespace hg {
 	template <typename Derived_>
 	class InheritBase :
 		public ClassMetaBase {

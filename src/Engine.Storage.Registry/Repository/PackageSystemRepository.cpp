@@ -8,6 +8,7 @@
 #include "../Url/Scheme.hpp"
 #include "../Url/StorageUrl.hpp"
 
+import Engine.Common;
 import Engine.Reflect;
 
 using namespace hg::engine::storage::system;

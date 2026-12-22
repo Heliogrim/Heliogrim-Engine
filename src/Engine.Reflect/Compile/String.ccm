@@ -1,12 +1,13 @@
-#pragma once
+module;
 
 #include <Engine.Common/__macro.hpp>
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
-import Engine.Common;
-#endif
+export module Engine.Reflect:Compile.String;
 
-namespace hg {
+import Engine.Common;
+import std;
+
+export namespace hg {
 	class CompileString {
 	public:
 		friend consteval CompileString operator""_cs(const char*, std::size_t);

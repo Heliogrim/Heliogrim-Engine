@@ -28,7 +28,6 @@ namespace hg {
 	class Actor;
 	class ActorClass;
 	class ActorInitializer;
-	class MetaClass;
 }
 
 namespace hg::engine::acs {

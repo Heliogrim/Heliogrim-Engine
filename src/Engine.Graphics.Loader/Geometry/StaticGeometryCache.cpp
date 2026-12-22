@@ -3,6 +3,7 @@
 #include <Engine.Graphics.Loader/Cache/GlobalCacheCtrl.hpp>
 #include <Engine.Graphics.Loader/Cache/GlobalResourceCache.hpp>
 
+import Engine.Common;
 import Engine.Reflect;
 
 using namespace hg::engine::graphics::loader;

@@ -1,13 +1,18 @@
-#pragma once
+module;
 
-namespace hg {
+export module Engine.Reflect:Inherit.Compile;
+
+import Engine.Common;
+import std;
+
+export namespace hg {
     template <class Type_>
     concept __HasInheritTypeList = requires {
         typename Type_::__inherit_types;
     };
 }
 
-namespace hg::reflect {
+export namespace hg::reflect {
     template <typename...>
     struct __type_list;
 

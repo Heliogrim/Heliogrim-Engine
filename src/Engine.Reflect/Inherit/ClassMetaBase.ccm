@@ -1,14 +1,16 @@
-#pragma once
+module;
 
 #include <Engine.Common/__macro.hpp>
 
-#include "Compile.hpp"
+export module Engine.Reflect:Inherit.ClassMetaBase;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
-#endif
+import std;
 
-namespace hg {
+import :Inherit.Compile;
+import :Meta.MetaClass;
+
+export namespace hg {
 	template <typename>
 	class InheritBase;
 
@@ -19,7 +21,7 @@ namespace hg {
 	struct lookup;
 }
 
-namespace hg {
+export namespace hg {
 	class macro_novtable ClassMetaBase {
 	public:
 		template <typename>
@@ -53,10 +55,10 @@ namespace hg {
 		constexpr ref<this_type> operator=(mref<this_type>) noexcept = default;
 
 	private:
-		__restricted_ptr<const class MetaClass> _meta = nullptr;
+		__restricted_ptr<const MetaClass> _meta = nullptr;
 
 	public:
-		[[nodiscard]] std::add_const_t<__restricted_ptr<const class MetaClass>> getMetaClass() const noexcept {
+		[[nodiscard]] std::add_const_t<__restricted_ptr<const MetaClass>> getMetaClass() const noexcept {
 			return _meta;
 		}
 	};

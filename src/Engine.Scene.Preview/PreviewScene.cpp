@@ -2,6 +2,7 @@
 
 import Engine.ACS;
 import Engine.Asserts;
+import Engine.Common;
 import Engine.Reflect;
 
 using namespace hg::engine::scene;

@@ -10,6 +10,7 @@
 #include "../Storage/LocalFileStorage.hpp"
 #include "../Url/StorageUrl.hpp"
 
+import Engine.Common;
 import Engine.Filesystem;
 import Engine.Logging;
 import Engine.Reflect;

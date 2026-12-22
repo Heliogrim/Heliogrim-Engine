@@ -1,12 +1,13 @@
-#pragma once
+module;
 
-#include "Compile/TypeName.hpp"
+export module Engine.Reflect:TypeName;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Common;
 import std;
-#endif
 
-namespace hg::refl {
+import :Compile.TypeName;
+
+export namespace hg::refl {
 	template <typename Type_>
 	struct TypeNameFn;
 

@@ -1,13 +1,14 @@
-#pragma once
+module;
 
-#include "Inherit/ClassMetaBase.hpp"
-#include "Inherit/Concept.hpp"
+export module Engine.Reflect:Cast;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
-#endif
+import std;
 
-namespace hg {
+import :Inherit.ClassMetaBase;
+import :Inherit.Concept;
+
+export namespace hg {
 	/**/
 
 	template <CompleteType TargetType_, CompleteType SrcType_, bool Secure_ = true> requires
@@ -18,7 +19,7 @@ namespace hg {
 	}
 
 	template <CompleteType TargetType_, CompleteType SrcType_, bool Secure_ = true> requires
-		ClassHasMeta<TargetType_> && ClassHasMeta<SrcType_> && HasOwnMetaClass<TargetType_> &&
+		ClassHasMeta<TargetType_> && ClassHasMeta<SrcType_> && (not Secure_ || HasOwnMetaClass<TargetType_>) &&
 		(not std::derived_from<SrcType_, TargetType_>)
 	ptr<TargetType_> Cast(ptr<SrcType_> src_) noexcept {
 		// We need to do some runtime checks to ensure cast hierarchy
@@ -32,7 +33,7 @@ namespace hg {
 	}
 
 	template <CompleteType TargetType_, CompleteType SrcType_, bool Secure_ = true> requires
-		ClassHasMeta<TargetType_> && ClassHasMeta<SrcType_> && HasOwnMetaClass<TargetType_> &&
+		ClassHasMeta<TargetType_> && ClassHasMeta<SrcType_> && (not Secure_ || HasOwnMetaClass<TargetType_>) &&
 		(not std::derived_from<SrcType_, TargetType_>)
 	ptr<const TargetType_> Cast(const ptr<const SrcType_> src_) noexcept {
 		// We need to do some runtime checks to ensure cast hierarchy
@@ -56,19 +57,18 @@ namespace hg {
 
 /**/
 
-namespace hg {
+export namespace hg {
 	template <
 		CompleteType TargetType_,
 		CompleteType SrcType_,
 		bool Secure_ = true
 	> requires
 		ClassHasMeta<TargetType_> &&
-		HasOwnMetaClass<TargetType_> &&
+		(not Secure_ || HasOwnMetaClass<TargetType_>) &&
 		ClassHasMeta<typename SrcType_::value_type> &&
 		(not std::derived_from<typename SrcType_::value_type, TargetType_>)
-	[[nodiscard]] nmpt<std::conditional_t<
-		std::is_const_v<typename SrcType_::value_type>, const TargetType_, TargetType_
-	>> Cast(
+	// cl fails to import a dependent `nmpt<conditional_t<...>>` return type from the IFC (C1116), so deduce it
+	[[nodiscard]] auto Cast(
 		const SrcType_ src_
 	) noexcept {
 		using target_type = std::conditional_t<

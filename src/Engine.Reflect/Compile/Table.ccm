@@ -1,16 +1,17 @@
-#pragma once
+module;
 
 #include <version>
 #include <Engine.Common/__macro.hpp>
 
-#include "Relation.hpp"
-#include "Sort.hpp"
+export module Engine.Reflect:Compile.Table;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
-#endif
+import std;
 
-namespace hg {
+import :Compile.Relation;
+import :Compile.Sort;
+
+export namespace hg {
 	template <typename Key_, typename Value_>
 	using CompilePair = std::pair<Key_, Value_>;
 

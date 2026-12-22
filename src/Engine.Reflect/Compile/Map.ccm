@@ -1,13 +1,14 @@
-#pragma once
+module;
 
-#include "Relation.hpp"
-#include "Table.hpp"
+export module Engine.Reflect:Compile.Map;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
-#endif
+import std;
 
-namespace hg {
+import :Compile.Relation;
+import :Compile.Table;
+
+export namespace hg {
 	template <typename Type_>
 	struct CompileTableKey {
 		using type = Type_;
