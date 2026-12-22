@@ -186,6 +186,15 @@ bool Registry::contains(ref<const ComponentGuid> guid_) const noexcept {
 	);
 }
 
+Opt<Handle> Registry::findHandle(ref<const ActorGuid> guid_) const noexcept {
+	const auto at = _guids.find(guid_);
+	if (at == _guids.end()) {
+		return None;
+	}
+
+	return SomeVal<Handle>(at->second);
+}
+
 void Registry::hackActorInit(cref<ActorInitializer> initializer_, cref<ActorGuid> guid_) const noexcept {
 	// Warning: Hotfix - Hack
 	const_cast<ref<ActorInitializer>>(initializer_)._guid = guid_;
