@@ -82,5 +82,15 @@ namespace hg::engine::reflow::uikit {
 
 	private:
 		void resolveTextStyle();
+
+	public:
+		[[nodiscard]] static f32 verticalAlignOffset(const TextAlign align_, const f32 space_, const f32 content_) noexcept;
+
+		[[nodiscard]] static f32 descenderOverflow(
+			const f32 space_,
+			const f32 alignVertical_,
+			const f32 lastBaseline_,
+			const f32 descent_
+		) noexcept;
 	};
 }

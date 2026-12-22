@@ -1,5 +1,7 @@
 #include "Text.hpp"
 
+#include <Engine.Common/Math/MathDefaultDefine.hpp>
+
 import Engine.Assets;
 import Engine.Assets.System;
 import Engine.Core;
@@ -240,25 +242,10 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 
 	/**/
 
-	const math::Extent2f32 scissor { space.x, space.y, shift.x, shift.y };
-	cmd_->pushIntersectScissor(scissor);
-
-	/**/
-
 	const auto align = static_cast<u8>(style.valueOf<attr::TextStyle::textAlign>());
 
-	const auto alignVertical =
-		/* Vertical Align Top */
-		(align & 0b1110'0000u) == 0x0u ?
-		0.F :
-		/* Vertical Align Middle */
-		(align & 0b1111'0000u) == 0x20u ?
-		(getLayoutState().layoutSize.y - getLayoutState().computeSize.y) / 2.F :
-		/* Vertical Align Bottom */
-		(align & 0b1111'0000u) == 0x40u ?
-		(getLayoutState().layoutSize.y - getLayoutState().computeSize.y) :
-		/* Invalid flag */
-		0.F;
+	const auto contentHeight = measure1CrossDimChunked(*font, _layoutState.computeSize.x - padding.x - padding.z);
+	const auto alignVertical = verticalAlignOffset(style.valueOf<attr::TextStyle::textAlign>(), space.y, contentHeight);
 
 	const auto alignShiftFactor =
 		/* Align Left */
@@ -279,16 +266,31 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 	const auto fss { font->nextFontSize(static_cast<u32>(style.valueOf<attr::TextStyle::fontSize>())) };
 	const auto fontScale = style.valueOf<attr::TextStyle::fontSize>() / static_cast<f32>(fss);
 	const auto lineScale = style.valueOf<attr::TextStyle::fontSize>() * style.valueOf<attr::TextStyle::lineHeight>();
+	const auto baselineOffset = font->baselineOffset(style.valueOf<attr::TextStyle::fontSize>(), lineScale);
+
+	/**/
+
+	const auto overflow = descenderOverflow(
+		space.y,
+		alignVertical,
+		contentHeight - lineScale + baselineOffset,
+		font->descent(style.valueOf<attr::TextStyle::fontSize>())
+	);
+
+	const math::Extent2f32 scissor { space.x, space.y + overflow, shift.x, shift.y };
+	cmd_->pushIntersectScissor(scissor);
 
 	/**/
 
 	const auto renderTextLine = [&](const u16 line_, const u16 start_, const u16 end_, const f32 extend_) {
 
 		const auto alignShift = (space.x - extend_) * alignShiftFactor;
-		const auto base = shift + math::fvec2 { alignShift, alignVertical + static_cast<f32>(line_) * lineScale };
+		const auto base = shift + math::fvec2 {
+			alignShift, alignVertical + static_cast<f32>(line_) * lineScale + baselineOffset
+		};
 
 		cmd_->drawText(
-			base + math::fvec2 { 0.F, font->baselineOffset(style.valueOf<attr::TextStyle::fontSize>(), lineScale) },
+			base,
 			StringView { text.substr(start_, end_ - start_) },
 			*font,
 			style.valueOf<attr::TextStyle::fontSize>(),
@@ -506,6 +508,33 @@ void Text::resolveTextStyle() {
 	if (host) {
 		theming::StyleRule<TextStyleAttributes>::full(next).applyTo(getStyleAttributes());
 	}
+}
+
+f32 Text::verticalAlignOffset(const TextAlign align_, const f32 space_, const f32 content_) noexcept {
+
+	const auto align = static_cast<u8>(align_);
+
+	/* Vertical Align Middle */
+	if ((align & 0b1111'0000u) == 0x20u) {
+		return (space_ - content_) / 2.F;
+	}
+
+	/* Vertical Align Bottom */
+	if ((align & 0b1111'0000u) == 0x40u) {
+		return space_ - content_;
+	}
+
+	/* Vertical Align Top or invalid flag */
+	return 0.F;
+}
+
+f32 Text::descenderOverflow(
+	const f32 space_,
+	const f32 alignVertical_,
+	const f32 lastBaseline_,
+	const f32 descent_
+) noexcept {
+	return math::clamp(alignVertical_ + lastBaseline_ + descent_ - space_, 0.F, descent_);
 }
 
 /**/
