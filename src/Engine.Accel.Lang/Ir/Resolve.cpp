@@ -1,9 +1,8 @@
-#include "Resolve.hpp"
+module;
 
 #include <stddef.h>
 
-#include "Compact.hpp"
-#include "Typecheck.hpp"
+module Engine.Accel.Lang;
 
 import std;
 

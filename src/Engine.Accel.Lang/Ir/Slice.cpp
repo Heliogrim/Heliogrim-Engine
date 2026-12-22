@@ -1,7 +1,6 @@
-#include "Slice.hpp"
+module;
 
-#include "Builtin.hpp"
-#include "Compact.hpp"
+module Engine.Accel.Lang;
 
 import std;
 

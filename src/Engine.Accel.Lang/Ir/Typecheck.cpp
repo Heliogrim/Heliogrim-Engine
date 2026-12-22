@@ -1,8 +1,6 @@
-#include "Typecheck.hpp"
+module;
 
-#include "Builtin.hpp"
-#include "Place.hpp"
-#include "Uniformity.hpp"
+module Engine.Accel.Lang;
 
 import std;
 

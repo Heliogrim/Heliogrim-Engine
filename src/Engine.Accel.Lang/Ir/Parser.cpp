@@ -1,14 +1,12 @@
-#include "Parser.hpp"
+module;
 
 #include <stddef.h>
 
-#include "Builtin.hpp"
-#include "Lexer.hpp"
-#include "ParserImpl.hpp"
-#include "Place.hpp"
-#include "Typecheck.hpp"
+module Engine.Accel.Lang;
 
 import std;
+
+import :Ir.ParserImpl;
 
 using namespace hg::engine::accel::lang;
 using namespace hg;

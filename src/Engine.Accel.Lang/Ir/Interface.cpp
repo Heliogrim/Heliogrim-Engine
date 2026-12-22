@@ -1,6 +1,6 @@
-#include "Interface.hpp"
+module;
 
-#include "Typecheck.hpp"
+module Engine.Accel.Lang;
 
 import std;
 

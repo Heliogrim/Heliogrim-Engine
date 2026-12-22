@@ -1,7 +1,13 @@
-#include "SpirvEmitter.Impl.hpp"
-#include "../Builtin.hpp"
+module;
+
+#include <spirv/unified1/spirv.hpp11>
+#include <spirv/unified1/GLSL.std.450.h>
+
+module Engine.Accel.Lang;
 
 import std;
+
+import :Ir.Spirv.SpirvEmitter.Impl;
 
 namespace hg::engine::accel::lang::ir::spirv {
 	namespace {

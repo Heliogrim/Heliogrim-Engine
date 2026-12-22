@@ -1,10 +1,9 @@
-#include "Lower.hpp"
+module;
 
-#include "Interface.hpp"
-#include "References.hpp"
-#include "Spirv/SpirvEmitter.hpp"
+module Engine.Accel.Lang;
 
 import Engine.Common;
+import std;
 
 using namespace hg::engine::accel::lang;
 using namespace hg;

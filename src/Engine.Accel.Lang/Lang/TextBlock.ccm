@@ -1,0 +1,12 @@
+module;
+
+export module Engine.Accel.Lang:Lang.TextBlock;
+
+import Engine.Common;
+import std;
+
+export namespace hg::engine::accel::lang {
+    struct TextBlock {
+        string data;
+    };
+}

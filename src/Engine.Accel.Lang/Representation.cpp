@@ -1,9 +1,12 @@
-#include "Representation.hpp"
+module;
 
 #include <cassert>
 #include <stddef.h>
 
+module Engine.Accel.Lang;
+
 import Engine.Common;
+import std;
 
 using namespace hg::engine::accel;
 using namespace hg;

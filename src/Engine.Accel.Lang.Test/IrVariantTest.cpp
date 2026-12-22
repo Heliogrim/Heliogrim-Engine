@@ -4,6 +4,7 @@
 
 import Engine.Accel.Lang;
 import Engine.Common;
+import Engine.Diagnostics;
 
 using namespace hg::engine::accel::lang::ir;
 using namespace hg::engine::accel::lang;

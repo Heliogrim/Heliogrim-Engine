@@ -1,0 +1,11 @@
+module;
+
+export module Engine.Accel.Lang:Rep.Expression;
+
+import std;
+
+export namespace hg::engine::accel::lang {
+    struct Expression {
+        
+    };
+}

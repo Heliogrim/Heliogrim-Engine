@@ -1,7 +1,12 @@
-#include "SpirvEmitter.Impl.hpp"
-#include "../Interface.hpp"
+module;
+
+#include <spirv/unified1/spirv.hpp11>
+
+module Engine.Accel.Lang;
 
 import std;
+
+import :Ir.Spirv.SpirvEmitter.Impl;
 
 namespace hg::engine::accel::lang::ir::spirv {
 	void Impl::checkDeclarations() {

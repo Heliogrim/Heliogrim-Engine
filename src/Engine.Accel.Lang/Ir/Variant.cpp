@@ -1,4 +1,6 @@
-#include "Variant.hpp"
+module;
+
+module Engine.Accel.Lang;
 
 import Engine.Async;
 import std;

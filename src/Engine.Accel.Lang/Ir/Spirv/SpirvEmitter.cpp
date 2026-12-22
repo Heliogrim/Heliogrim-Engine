@@ -1,10 +1,12 @@
-#include "SpirvEmitter.hpp"
+module;
 
-#include "SpirvEmitter.Impl.hpp"
-#include "SpirvOptimize.hpp"
-#include "SpirvValidate.hpp"
+#include <spirv/unified1/spirv.hpp11>
+
+module Engine.Accel.Lang;
 
 import std;
+
+import :Ir.Spirv.SpirvEmitter.Impl;
 
 namespace hg::engine::accel::lang::ir::spirv {
 	namespace {

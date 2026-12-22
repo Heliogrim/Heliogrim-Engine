@@ -11,6 +11,8 @@
 #include "IrWording.hpp"
 
 import Engine.Accel.Lang;
+import Engine.Common;
+import Engine.Diagnostics;
 import std;
 
 using namespace hg::engine::accel::lang::ir;

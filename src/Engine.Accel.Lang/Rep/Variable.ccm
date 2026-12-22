@@ -1,0 +1,32 @@
+module;
+
+export module Engine.Accel.Lang:Rep.Variable;
+
+import Engine.Common;
+import std;
+
+import :Rep.Annotation;
+import :Rep.Type;
+
+export namespace hg::engine::accel::lang {
+    struct Variable {
+    public:
+        using this_type = Variable;
+
+    public:
+        constexpr Variable() noexcept = default;
+
+        explicit Variable(cref<this_type> other_);
+
+        Variable(mref<this_type> other_) noexcept = default;
+
+        ~Variable() = default;
+
+    public:
+        Type type;
+        uptr<Annotation> annotation;
+
+    public:
+        u32 countTag;
+    };
+}
