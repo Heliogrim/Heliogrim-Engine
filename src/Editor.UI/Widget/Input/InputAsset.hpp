@@ -104,5 +104,8 @@ namespace hg::editor::ui {
 	private:
 	public:
 		std::function<void(input_type)> _callback = nullptr;
+
+	public:
+		[[nodiscard]] static sptr<engine::reflow::uikit::InputText> makeField();
 	};
 }

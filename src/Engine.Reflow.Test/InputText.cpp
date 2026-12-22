@@ -1,0 +1,379 @@
+#include "pch.h"
+
+/**/
+
+#include "RouterFixture.hpp"
+
+import Engine.Common;
+import Engine.Input;
+import Engine.Module;
+import Engine.Platform;
+import Engine.Reflow;
+import Engine.Reflow.Uikit;
+import std;
+
+using namespace hg;
+using namespace hg::engine::reflow;
+using namespace ReflowModule;
+
+namespace hg::test {
+	namespace key = ::hg::engine::input::key;
+	namespace mod = ::hg::engine::input::mod;
+
+	class FakeTextClipboard final :
+		public uikit::TextClipboard {
+	public:
+		String content;
+
+	public:
+		[[nodiscard]] String get() const override {
+			return content;
+		}
+
+		void set(const StringView utf8_) override {
+			content = utf8_;
+		}
+	};
+
+	class InputTextFixture :
+		public RouterFixture {
+	public:
+		sptr<uikit::InputText> input;
+
+	public:
+		void SetUp() override {
+			RouterFixture::SetUp();
+			input = uikit::makeInputText();
+			mount(input);
+		}
+
+		void focusWith(const StringView value_) {
+			input->setValue(value_);
+			router.focus(window, input);
+		}
+
+		[[nodiscard]] sptr<uikit::Text> valueText() const {
+			return Cast<uikit::Text>(input->getContent()->children()->back());
+		}
+	};
+
+	using InputText = InputTextFixture;
+
+	class CompositionPlatform final :
+		public engine::Platform {
+	public:
+		u32 cleared = 0u;
+
+	public:
+		void tidy() override {}
+
+		void setup() override {}
+
+		[[nodiscard]] ref<engine::async::AffineThread> platformThread() const noexcept override { std::abort(); }
+
+		[[nodiscard]] Future<uptr<engine::platform::NativeWindow>> makeNativeWindow(
+			const string_view,
+			cref<math::Extent2i32>
+		) override { std::abort(); }
+
+		[[nodiscard]] Future<bool> destroyNativeWindow(mref<uptr<engine::platform::NativeWindow>>) override { std::abort(); }
+
+		[[nodiscard]] Vector<engine::platform::DisplayInfo> displays() const override { return {}; }
+
+		[[nodiscard]] String clipboardText() const override { return {}; }
+
+		void setClipboardText(const StringView) override {}
+
+		void clearTextComposition() override { ++cleared; }
+	};
+
+	TEST_F(InputText, ArrowKeysMoveCaretAndTypeNothing) {
+		focusWith("abc");
+		key(key::end);
+
+		EXPECT_TRUE(key(key::left).isConsumed());
+		EXPECT_EQ(input->edit().text(), "abc");
+		EXPECT_EQ(input->edit().marks().caret, 2uz);
+
+		key(key::right);
+		EXPECT_EQ(input->edit().marks().caret, 3uz);
+	}
+
+	TEST_F(InputText, TextInputInsertsAtCaret) {
+		focusWith("abc");
+		key(key::end);
+		key(key::left);
+
+		EXPECT_TRUE(text("ä€").isConsumed());
+		EXPECT_EQ(input->edit().text(), "abä€c");
+		EXPECT_EQ(valueText()->getText(), "abä€c");
+	}
+
+	TEST_F(InputText, MinusIsTyped) {
+		focusWith("");
+
+		EXPECT_TRUE(key('-').isConsumed());
+		text("-");
+		EXPECT_EQ(input->edit().text(), "-");
+	}
+
+	TEST_F(InputText, TickSyncsBufferFromBoundValue) {
+		input->setValue("guid");
+		input->tick();
+		EXPECT_EQ(valueText()->getText(), "guid");
+
+		router.focus(window, input);
+		key(key::end);
+		text("x");
+		EXPECT_EQ(input->edit().text(), "guidx");
+
+		router.blur(window);
+		EXPECT_EQ(input->value(), "guidx");
+		EXPECT_FALSE(valueText()->editMarks().has_value());
+	}
+
+	TEST_F(InputText, CtrlSIsUnhandled) {
+		focusWith("abc");
+
+		EXPECT_FALSE(key('s', mod::ctrl).isConsumed());
+	}
+
+	TEST_F(InputText, EscapeRevertsToValue) {
+		u32 changes = 0u;
+		::hg::discard = input->onInputChange([&changes](ref<const InputChangeEvent>) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+		focusWith("abc");
+		text("x");
+
+		EXPECT_FALSE(key(key::escape).isConsumed());
+		EXPECT_EQ(input->edit().text(), "abc");
+		EXPECT_EQ(valueText()->getText(), "abc");
+
+		router.blur(window);
+		EXPECT_EQ(input->value(), "abc");
+		EXPECT_EQ(changes, 0u);
+	}
+
+	TEST_F(InputText, FocusClickSelectsAllLaterClickPlacesCaret) {
+		input->setValue("abc");
+		input->tick();
+		tick(window);
+
+		mouse(2, 2, true, ::hg::engine::input::mouse::left);
+		mouse(2, 2, false, ::hg::engine::input::mouse::left);
+		EXPECT_EQ(input->edit().selectedText(), "abc");
+
+		mouse(2, 2, true, ::hg::engine::input::mouse::left);
+		mouse(2, 2, false, ::hg::engine::input::mouse::left);
+		EXPECT_FALSE(input->edit().hasSelection());
+		EXPECT_EQ(input->edit().marks().caret, 0uz);
+	}
+
+	TEST_F(InputText, FocusBeforeMouseDownKeepsSelectAll) {
+		input->setValue("abc");
+		input->tick();
+		tick(window);
+
+		// A router that focuses first: the press is already marked
+		input->state() |= WidgetStateFlagBits::ePress;
+		router.focus(window, input);
+		mouse(2, 2, true, ::hg::engine::input::mouse::left);
+		mouse(2, 2, false, ::hg::engine::input::mouse::left);
+		EXPECT_EQ(input->edit().selectedText(), "abc");
+
+		mouse(2, 2, true, ::hg::engine::input::mouse::left);
+		mouse(2, 2, false, ::hg::engine::input::mouse::left);
+		EXPECT_FALSE(input->edit().hasSelection());
+	}
+
+	TEST_F(InputText, PressConsumedInPreviewDoesNotSwallowNextClick) {
+		input->setValue("abc");
+		input->tick();
+		tick(window);
+
+		// The router focuses, but the down never reaches the field
+		input->state() |= WidgetStateFlagBits::ePress;
+		router.focus(window, input);
+		mouse(2, 2, false, ::hg::engine::input::mouse::left);
+
+		mouse(2, 2, true, ::hg::engine::input::mouse::left);
+		EXPECT_FALSE(input->edit().hasSelection());
+	}
+
+	TEST_F(InputText, ClickCancelsOpenComposition) {
+		focusWith("ab");
+		key(key::end);
+		tick(window);
+		router.route(window, ::hg::engine::input::event::TextInputEvent { String { "か" }, true });
+
+		engine::core::Modules modules {};
+		CompositionPlatform platform {};
+		modules.addRootModule(static_cast<ref<engine::Platform>>(platform));
+
+		mouse(2, 2, true, ::hg::engine::input::mouse::left);
+		modules.removeRootModule(static_cast<ref<engine::Platform>>(platform));
+
+		EXPECT_EQ(platform.cleared, 1u);
+		EXPECT_TRUE(input->edit().composition().empty());
+		EXPECT_EQ(valueText()->getText(), "ab");
+		EXPECT_EQ(input->edit().marks().caret, 0uz);
+	}
+
+	TEST_F(InputText, MinLengthRejectsCommit) {
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<String::size_type> { 3uz, 8uz });
+		auto changes = 0u;
+		discard = input->onInputChange([&changes](const auto&) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+		focusWith("abc");
+
+		text("ab");
+		router.blur(window);
+		EXPECT_EQ(input->value(), "abc");
+		EXPECT_EQ(changes, 0u);
+	}
+
+	TEST_F(InputText, RejectedTextStaysAfterBlur) {
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<String::size_type> { 3uz, 8uz });
+		focusWith("abc");
+
+		text("ab");
+		router.blur(window);
+		tick(window);
+		EXPECT_EQ(input->edit().text(), "ab");
+		EXPECT_EQ(valueText()->getText(), "ab");
+
+		router.focus(window, input);
+		EXPECT_EQ(input->edit().text(), "ab");
+	}
+
+	TEST_F(InputText, UndoInsideField) {
+		focusWith("abc");
+		key(key::end);
+		text("d");
+
+		key('z', mod::ctrl);
+		EXPECT_EQ(input->edit().text(), "abc");
+		EXPECT_EQ(input->value(), "abc");
+	}
+
+	TEST_F(InputText, MaxLengthFromLimits) {
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<String::size_type> { 0uz, 3uz });
+		focusWith("");
+
+		text("abcdef");
+		EXPECT_EQ(input->edit().text(), "abc");
+
+		router.blur(window);
+		EXPECT_EQ(input->value(), "abc");
+	}
+
+	TEST_F(InputText, CompositionIsDrawnButNotEntered) {
+		focusWith("ab");
+		key(key::end);
+
+		router.route(window, ::hg::engine::input::event::TextInputEvent { String { "か" }, true });
+		EXPECT_EQ(input->edit().text(), "ab");
+		EXPECT_EQ(valueText()->getText(), "abか");
+		ASSERT_TRUE(valueText()->editMarks().has_value());
+		EXPECT_EQ(valueText()->editMarks()->caret, valueText()->getText().size());
+
+		text("漢");
+		EXPECT_EQ(input->edit().text(), "ab漢");
+		EXPECT_EQ(valueText()->getText(), "ab漢");
+
+		router.route(window, ::hg::engine::input::event::TextInputEvent { String { "か" }, true });
+		router.blur(window);
+		EXPECT_EQ(valueText()->getText(), "ab漢");
+		EXPECT_EQ(input->value(), "ab漢");
+	}
+
+	TEST_F(InputText, ValueTextCarriesFieldTextComponent) {
+		const auto value = valueText();
+		ASSERT_NE(value, nullptr);
+
+		const auto& classes = value->getStaticClassList();
+		EXPECT_TRUE(std::ranges::any_of(classes, [](const auto& entry_) {
+			return std::visit([](const auto& name_) { return StringView { name_ } == uikit::UikitComponentNames::fieldText; }, entry_);
+		}));
+		EXPECT_EQ(value->stateHost.lock(), input);
+		EXPECT_EQ(input->getContent()->getLayoutAttributes().valueOf<attr::BoxLayout::placement>(), ReflowPlacement::eMiddleLeft);
+		EXPECT_EQ(value->getLayoutAttributes().valueOf<attr::BoxLayout::widthGrow>(), 0.F);
+	}
+
+	TEST_F(InputText, EmptyFieldKeepsOneLineBoxHeight) {
+		const auto value = valueText();
+		const auto& style = value->getStyleAttributes();
+		const auto& padding = value->getLayoutAttributes().valueOf<attr::BoxLayout::padding>();
+		const auto expected = style.valueOf<attr::TextStyle::fontSize>() * style.valueOf<attr::TextStyle::lineHeight>()
+			+ padding.y + padding.w;
+
+		const auto minHeight = value->getLayoutAttributes().valueOf<attr::BoxLayout::minHeight>();
+		EXPECT_EQ(minHeight.type, ReflowUnitType::eAbsolute);
+		EXPECT_EQ(minHeight.value, expected);
+		EXPECT_EQ(value->getLayoutState().layoutSize.y, expected);
+	}
+
+	TEST(TextEditClipboard, CopyWithoutSelectionKeepsClipboard) {
+		TextEditModel model {};
+		model.reset("hello");
+		FakeTextClipboard clipboard {};
+		clipboard.content = "keep";
+
+		uikit::routeTextEditKey(model, ::hg::engine::input::event::KeyboardEvent { 'c', true, mod::ctrl }, clipboard);
+		EXPECT_EQ(clipboard.content, "keep");
+	}
+
+	TEST(TextEditClipboard, CopyWritesSelectionAndKeepsText) {
+		TextEditModel model {};
+		model.reset("hello");
+		model.setCaret(1uz, false);
+		model.setCaret(4uz, true);
+		FakeTextClipboard clipboard {};
+
+		const auto [reply, action] = uikit::routeTextEditKey(model, ::hg::engine::input::event::KeyboardEvent { 'c', true, mod::ctrl }, clipboard);
+		EXPECT_TRUE(reply.isConsumed());
+		EXPECT_EQ(action, TextEditKeyAction::eCopy);
+		EXPECT_EQ(clipboard.content, "ell");
+		EXPECT_EQ(model.text(), "hello");
+		EXPECT_EQ(model.selectedText(), "ell");
+	}
+
+	TEST(TextEditClipboard, CutWritesSelectionAndErasesIt) {
+		TextEditModel model {};
+		model.reset("hello");
+		model.setCaret(4uz, false);
+		model.setCaret(1uz, true);
+		FakeTextClipboard clipboard {};
+		const auto cut = ::hg::engine::input::event::KeyboardEvent { 'x', true, mod::ctrl };
+
+		EXPECT_EQ(uikit::routeTextEditKey(model, cut, clipboard).second, TextEditKeyAction::eEdited);
+		EXPECT_EQ(clipboard.content, "ell");
+		EXPECT_EQ(model.text(), "ho");
+		EXPECT_EQ(model.marks().caret, 1uz);
+
+		EXPECT_EQ(uikit::routeTextEditKey(model, cut, clipboard).second, TextEditKeyAction::eSwallowed);
+		EXPECT_EQ(clipboard.content, "ell");
+		EXPECT_EQ(model.text(), "ho");
+	}
+
+	TEST(TextEditClipboard, PasteReplacesSelection) {
+		TextEditModel model {};
+		model.reset("hello");
+		model.setCaret(1uz, false);
+		model.setCaret(4uz, true);
+		FakeTextClipboard clipboard {};
+		const auto paste = ::hg::engine::input::event::KeyboardEvent { 'v', true, mod::ctrl };
+
+		EXPECT_EQ(uikit::routeTextEditKey(model, paste, clipboard).second, TextEditKeyAction::eSwallowed);
+		EXPECT_EQ(model.text(), "hello");
+
+		clipboard.content = "ä€";
+		EXPECT_EQ(uikit::routeTextEditKey(model, paste, clipboard).second, TextEditKeyAction::eEdited);
+		EXPECT_EQ(model.text(), "hä€o");
+		EXPECT_EQ(model.marks().caret, String { "hä€" }.size());
+	}
+}
