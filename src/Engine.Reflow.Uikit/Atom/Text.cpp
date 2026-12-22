@@ -88,6 +88,21 @@ void Text::setText(cref<string> text_) {
 
 void Text::setEditMarks(const Opt<TextEditMarks> marks_) {
 
+	// Before the early return: the text or the box may have changed under unchanged marks
+	auto scroll = f32 { 0.F };
+	if (marks_.has_value()) {
+		if (const auto font = loadFont(getStyleAttributes().valueOf<attr::TextStyle::font>()); font != nullptr) {
+			scroll = scrollFor(*font, marks_->caret);
+		}
+	}
+
+	if (scroll != _scroll) {
+		_scroll = scroll;
+		markPaintPending();
+	}
+
+	/**/
+
 	const auto same = marks_.has_value() == _editMarks.has_value() &&
 		(not marks_.has_value() || (marks_->caret == _editMarks->caret && marks_->anchor == _editMarks->anchor));
 	if (same) {
@@ -298,6 +313,13 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 
 	/**/
 
+	// The box may have changed since the marks were set
+	if (_editMarks.has_value()) {
+		_scroll = scrollFor(*font, _editMarks->caret);
+	}
+
+	/**/
+
 	const auto lineScale = style.valueOf<attr::TextStyle::fontSize>() * style.valueOf<attr::TextStyle::lineHeight>();
 	// Note: Edit marks and ellipsizing keep the text on one line, which also has to hold the caret of an empty field
 	const auto oneLine = _editMarks.has_value() || ellipsizes();
@@ -330,7 +352,7 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 
 	const auto renderTextLine = [&](const String::size_type line_, const StringView segment_, const f32 extend_) {
 
-		const auto alignShift = (space.x - extend_) * alignShiftFactor;
+		const auto alignShift = _editMarks.has_value() ? lineShift(*font) : (space.x - extend_) * alignShiftFactor;
 		const auto base = shift + math::fvec2 {
 			alignShift, alignVertical + static_cast<f32>(line_) * lineScale + baselineOffset
 		};
@@ -347,7 +369,7 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 
 	/**/
 
-	// Note: Caret and selection span the line box of the single edited line, there is no caret scroll
+	// Note: Caret and selection span the line box of the single edited line
 	const auto lineTop = shift.y + alignVertical;
 	// Floored like the pen in drawText, so caret and selection meet the glyph edges
 	const auto editShift = _editMarks.has_value() ? std::floor(shift.x + lineShift(*font)) - shift.x : 0.F;
@@ -581,8 +603,30 @@ f32 Text::lineShift(ref<const reflow::Font> font_) const {
 	const auto& text = getDataAttributes().valueOf<attr::TextData::text>();
 	const auto extend = advanceTo(text, text.size(), fontAdvance(font_, style.valueOf<attr::TextStyle::fontSize>()));
 	const auto width = _layoutState.layoutSize.x - padding.x - padding.z;
+	const auto factor = alignShiftFactorOf(style.valueOf<attr::TextStyle::textAlign>());
 
-	return (width - extend) * alignShiftFactorOf(style.valueOf<attr::TextStyle::textAlign>());
+	if (not _editMarks.has_value()) {
+		return (width - extend) * factor;
+	}
+
+	// An overflowing edited line starts at the left and scrolls, clamped again so a resize leaves no gap
+	return std::max(width - extend, 0.F) * factor - std::clamp(_scroll, 0.F, std::max(extend - width, 0.F));
+}
+
+f32 Text::scrollFor(ref<const reflow::Font> font_, const String::size_type caret_) const {
+
+	const auto& style = getStyleAttributes();
+	const auto& padding = getLayoutAttributes().valueOf<attr::BoxLayout::padding>();
+
+	const auto& text = getDataAttributes().valueOf<attr::TextData::text>();
+	const auto advanceOf = fontAdvance(font_, style.valueOf<attr::TextStyle::fontSize>());
+
+	return scrollToCaret(
+		_scroll,
+		advanceTo(text, caret_, advanceOf),
+		advanceTo(text, text.size(), advanceOf),
+		_layoutState.layoutSize.x - padding.x - padding.z
+	);
 }
 
 void Text::resolveTextStyle() {
