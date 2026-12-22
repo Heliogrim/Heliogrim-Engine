@@ -1,4 +1,6 @@
-#include "Place.hpp"
+module;
+
+module Engine.Accel.Lang;
 
 import std;
 
@@ -230,9 +232,9 @@ String ir::describePlace(ref<const Module> mod_, ref<const PlacePath> path_) {
 		switch (step.kind) {
 			case PlaceStep::Kind::eField: out += "." + step.field;
 				break;
-			case PlaceStep::Kind::eIndex: out += "[" + render(mod_, step.index) + "]";
+			case PlaceStep::Kind::eIndex: out += "[" + ::render(mod_, step.index) + "]";
 				break;
-			default: out += "[" + render(mod_, step.lo) + " .. " + render(mod_, step.hi) + "]";
+			default: out += "[" + ::render(mod_, step.lo) + " .. " + ::render(mod_, step.hi) + "]";
 				break;
 		}
 	}

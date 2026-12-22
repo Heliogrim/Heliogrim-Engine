@@ -6,6 +6,8 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Accel.Lang;
+import Engine.Common;
+import Engine.Diagnostics;
 #endif
 
 namespace AccelLang {

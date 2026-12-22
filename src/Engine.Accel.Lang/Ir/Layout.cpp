@@ -1,4 +1,6 @@
-#include "Layout.hpp"
+module;
+
+module Engine.Accel.Lang;
 
 import std;
 
@@ -530,7 +532,7 @@ Result<Vector<ir::Layout>, ir::Diagnostics> ir::assignPipelineLayout(
 				errors.append_range(
 					failure(
 						codes::asl("binding-slot-conflict"),
-						"binding '" + id_ + "' " + String { what_ } + " in " + stageName(i) + " and " + stageName(j)
+						"binding '" + id_ + "' " + String { what_ } + " in " + ::stageName(i) + " and " + ::stageName(j)
 					)
 				);
 			};
@@ -625,8 +627,8 @@ Result<Vector<Vector<ir::SpecConstant>>, ir::Diagnostics> ir::assignPipelineSpec
 				errors.append_range(
 					failure(
 						codes::asl("spec-constant-conflict"),
-						"spec constant '" + *constant.specId + "' has another type in " + stageName(it->stage) + " and " +
-						stageName(i)
+						"spec constant '" + *constant.specId + "' has another type in " + ::stageName(it->stage) + " and " +
+						::stageName(i)
 					)
 				);
 			}

@@ -1,10 +1,12 @@
+module;
+
 #include <cassert>
 
-#include "Builtin.hpp"
-#include "ParserImpl.hpp"
-#include "Typecheck.hpp"
+module Engine.Accel.Lang;
 
 import std;
+
+import :Ir.ParserImpl;
 
 using namespace hg::engine::accel::lang::ir::detail;
 using namespace hg::engine::accel::lang;
@@ -12,6 +14,8 @@ using namespace hg;
 
 namespace {
 	using ir::findBuiltinFunction;
+	/* cl does not see the partition's using-declaration through the using-directive */
+	using ir::TokenKind;
 
 	[[nodiscard]] bool isBuiltinVariable(StringView name_) {
 		return ir::findBuiltinVariable(name_) != nullptr;

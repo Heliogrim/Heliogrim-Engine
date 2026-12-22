@@ -5,6 +5,7 @@
 #include "IrSpan.hpp"
 
 import Engine.Accel.Lang;
+import Engine.Common;
 import Engine.Diagnostics;
 import std;
 

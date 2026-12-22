@@ -1,0 +1,31 @@
+module;
+
+export module Engine.Accel.Lang:Rep.Function;
+
+import Engine.Common;
+import std;
+
+import :Rep.Annotation;
+import :Rep.Type;
+import :Rep.Variable;
+
+export namespace hg::engine::accel::lang {
+    struct Function {
+    public:
+        using this_type = Function;
+
+    public:
+        constexpr Function() noexcept = default;
+
+        explicit Function(cref<this_type> other_);
+
+        Function(mref<this_type> other_) noexcept = default;
+
+        ~Function() = default;
+
+    public:
+        Type retType;
+        Vector<uptr<Variable>> params;
+        uptr<Annotation> annotation;
+    };
+}

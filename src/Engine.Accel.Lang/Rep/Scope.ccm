@@ -1,0 +1,29 @@
+module;
+
+export module Engine.Accel.Lang:Rep.Scope;
+
+import Engine.Common;
+import std;
+
+import :Rep.Function;
+import :Rep.Variable;
+
+export namespace hg::engine::accel::lang {
+    struct Scope {
+    public:
+        using this_type = Scope;
+
+    public:
+        constexpr Scope() noexcept = default;
+
+        explicit Scope(cref<this_type> other_);
+
+        Scope(mref<this_type> other_) noexcept = default;
+
+        ~Scope() = default;
+
+    public:
+        Vector<uptr<Function>> functions;
+        Vector<uptr<Variable>> variables;
+    };
+}

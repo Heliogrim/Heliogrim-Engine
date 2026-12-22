@@ -1,8 +1,10 @@
+module;
+
 #include <spirv-tools/optimizer.hpp>
 
-/**/
+module Engine.Accel.Lang;
 
-#include "SpirvOptimize.hpp"
+import std;
 
 using namespace hg::engine::accel::lang;
 using namespace hg;

@@ -1,4 +1,8 @@
-#include "Variable.hpp"
+module;
+
+module Engine.Accel.Lang;
+
+import std;
 
 using namespace hg::engine::accel::lang;
 using namespace hg;

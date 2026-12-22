@@ -1,4 +1,6 @@
-#include "Contract.hpp"
+module;
+
+module Engine.Accel.Lang;
 
 import std;
 

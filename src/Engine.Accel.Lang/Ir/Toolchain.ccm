@@ -1,0 +1,11 @@
+module;
+
+export module Engine.Accel.Lang:Ir.Toolchain;
+
+import Engine.Common;
+import std;
+
+export namespace hg::engine::accel::lang::ir {
+	/** Bump when the emitter, layout pass, Build-tier recipe or any enum written into a key changes. */
+	constexpr u32 accelToolchainVersion = 2uL;
+}

@@ -1,8 +1,10 @@
+module;
+
 #include <spirv-tools/libspirv.hpp>
 
-/**/
+module Engine.Accel.Lang;
 
-#include "SpirvValidate.hpp"
+import std;
 
 using namespace hg::engine::accel::lang;
 using namespace hg;

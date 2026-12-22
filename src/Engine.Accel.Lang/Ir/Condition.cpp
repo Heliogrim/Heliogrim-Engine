@@ -1,4 +1,6 @@
-#include "Condition.hpp"
+module;
+
+module Engine.Accel.Lang;
 
 import std;
 

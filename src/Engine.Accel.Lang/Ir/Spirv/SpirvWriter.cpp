@@ -1,4 +1,10 @@
-#include "SpirvWriter.hpp"
+module;
+
+#include <spirv/unified1/spirv.hpp11>
+
+module Engine.Accel.Lang;
+
+import std;
 
 using namespace hg::engine::accel::lang::ir::spirv;
 using namespace hg;

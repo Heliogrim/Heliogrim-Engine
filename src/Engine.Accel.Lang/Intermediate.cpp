@@ -1,11 +1,12 @@
-#include "Intermediate.hpp"
+module;
 
 #include <cassert>
 
-#include "Ir/Variant.hpp"
+module Engine.Accel.Lang;
 
 import Engine.Asserts;
 import Engine.Common;
+import std;
 
 using namespace hg::engine::accel::lang;
 using namespace hg;

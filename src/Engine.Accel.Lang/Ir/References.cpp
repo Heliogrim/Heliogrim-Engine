@@ -1,6 +1,8 @@
-#include "References.hpp"
+module;
 
 #include <cassert>
+
+module Engine.Accel.Lang;
 
 import std;
 

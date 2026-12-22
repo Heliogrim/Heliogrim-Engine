@@ -1,4 +1,6 @@
-#include "Lexer.hpp"
+module;
+
+module Engine.Accel.Lang;
 
 import std;
 
