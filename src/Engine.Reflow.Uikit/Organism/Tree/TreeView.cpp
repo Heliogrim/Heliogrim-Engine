@@ -11,8 +11,6 @@ import Engine.Reflow;
 using namespace hg::engine::reflow;
 using namespace hg;
 
-static constexpr float ident_per_level = 12.F;
-
 string TreeViewBase::getTag() const noexcept {
 	return std::format(R"(TreeView <{:#x}>)", reinterpret_cast<u64>(this));
 }
