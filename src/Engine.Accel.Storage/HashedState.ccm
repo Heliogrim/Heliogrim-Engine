@@ -1,22 +1,21 @@
-#pragma once
+module;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
+export module Engine.Accel.Storage:HashedState;
+
 import Engine.Accel.Compile;
 import Engine.Accel.Effect;
 import Engine.Accel.Lang;
 import Engine.Common;
-#endif
+import std;
 
-namespace hg::engine::accel {
-	class AccelerationEffect;
-	class AccelerationPipeline;
-	class EffectProfile;
-	class EffectSpecification;
-	class Stage;
-	struct Permutation;
+export namespace hg::engine::accel {
+	struct Permutation {
+		const nmpt<const EffectProfile> profile;
+		const nmpt<const EffectSpecification> specification;
+	};
 }
 
-namespace hg::engine::accel {
+export namespace hg::engine::accel {
 	template <typename Type_>
 	struct HashedState {
 		size_t value;
@@ -29,28 +28,28 @@ namespace hg::engine::accel {
 }
 
 namespace hg::engine::accel {
-	namespace {
-		template <typename Type_>
-		[[nodiscard]] constexpr u64 hash_from_address(cref<Type_> obj_) noexcept {
-			using pointer_type = decltype(std::addressof(obj_));
-			const auto address = std::addressof(obj_);
-			return ::hg::hash::fnv1a(
-				std::span<char, sizeof(pointer_type)> {
-					std::bit_cast<char*>(&address),
-					sizeof(pointer_type)
-				}
-			);
-		}
-
-		[[nodiscard]] constexpr u64 hash_from_address(void* subject_) noexcept {
-			return ::hg::hash::fnv1a(
-				std::span<char, sizeof(subject_)> {
-					std::bit_cast<char*>(&subject_), sizeof(subject_)
-				}
-			);
-		}
+	template <typename Type_>
+	[[nodiscard]] constexpr u64 hash_from_address(cref<Type_> obj_) noexcept {
+		using pointer_type = decltype(std::addressof(obj_));
+		const auto address = std::addressof(obj_);
+		return ::hg::hash::fnv1a(
+			std::span<char, sizeof(pointer_type)> {
+				std::bit_cast<char*>(&address),
+				sizeof(pointer_type)
+			}
+		);
 	}
 
+	[[nodiscard]] constexpr u64 hash_from_address(void* subject_) noexcept {
+		return ::hg::hash::fnv1a(
+			std::span<char, sizeof(subject_)> {
+				std::bit_cast<char*>(&subject_), sizeof(subject_)
+			}
+		);
+	}
+}
+
+export namespace hg::engine::accel {
 	constexpr HashedState<Permutation> calcStorageHash(cref<Permutation> value_) noexcept {
 		constexpr auto h = std::hash<std::uintptr_t> {};
 		const auto sub = std::span<const nmpt<const void>, 2uLL> {

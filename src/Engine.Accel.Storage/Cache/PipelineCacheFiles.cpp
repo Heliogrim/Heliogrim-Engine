@@ -1,4 +1,4 @@
-#include "PipelineCacheFiles.hpp"
+module;
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -10,6 +10,8 @@
 #endif
 
 #include <Engine.Common/String/Utf8String.hpp>
+
+module Engine.Accel.Storage;
 
 import Engine.Accel.Compile;
 import Engine.Common;

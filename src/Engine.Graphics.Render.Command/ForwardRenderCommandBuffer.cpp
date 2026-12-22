@@ -2,6 +2,7 @@
 
 #include "Commands/BindPipeline.hpp"
 
+import Engine.Accel.Compile;
 import Engine.Accel.Pipeline;
 import Engine.Accel.Storage;
 import Engine.Resource;

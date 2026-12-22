@@ -1,12 +1,13 @@
-#pragma once
+module;
 
-#include "PipelineStateKey.hpp"
+export module Engine.Accel.Storage:Cache.VariantPolicy;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
-#endif
+import std;
 
-namespace hg::engine::accel {
+import :Cache.PipelineStateKey;
+
+export namespace hg::engine::accel {
 	enum class Admit : u8 {
 		eCompile,
 		eAlias,

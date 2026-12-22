@@ -11,6 +11,7 @@
 #include "SkyCube.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Accel.Compile;
 import Engine.Accel.Effect;
 import Engine.Accel.Pipeline;
 import Engine.Common;

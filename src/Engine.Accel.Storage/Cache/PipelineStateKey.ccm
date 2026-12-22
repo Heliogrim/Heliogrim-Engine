@@ -1,13 +1,14 @@
-#pragma once
+module;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
+export module Engine.Accel.Storage:Cache.PipelineStateKey;
+
 import Engine.Accel.Effect;
 import Engine.Accel.Lang;
 import Engine.Accel.Pipeline;
 import Engine.Common;
-#endif
+import std;
 
-namespace hg::engine::accel {
+export namespace hg::engine::accel {
 	/**
 	 * @details What a pipeline is keyed by: the shader content key plus the pass's fixed state.
 	 */

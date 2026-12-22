@@ -1,26 +1,14 @@
-#pragma once
+module;
+
 #include <Engine.Common/__macro.hpp>
 
-#include "HashedState.hpp"
+export module Engine.Accel.Storage:Storage;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Accel.Effect;
 import Engine.Common;
-#endif
+import std;
 
-namespace hg::engine::accel {
-	class EffectProfile;
-	class EffectSpecification;
-	class AccelerationPipeline;
-	class Stage;
-	class AccelerationEffect;
-}
-
-namespace hg::engine::accel {
-	struct Permutation {
-		const nmpt<const EffectProfile> profile;
-		const nmpt<const EffectSpecification> specification;
-	};
-}
+import :HashedState;
 
 namespace std {
 	template <typename Type_>
@@ -33,7 +21,7 @@ namespace std {
 	};
 }
 
-namespace hg::engine::accel {
+export namespace hg::engine::accel {
 	class macro_novtable AccelStorage {
 	public:
 		using this_type = AccelStorage;

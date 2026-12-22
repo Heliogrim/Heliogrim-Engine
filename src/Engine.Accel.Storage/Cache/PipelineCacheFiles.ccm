@@ -1,13 +1,13 @@
-#pragma once
+module;
 
-#include "ArtifactStore.hpp"
+export module Engine.Accel.Storage:Cache.PipelineCacheFiles;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 import std;
-#endif
 
-namespace hg::engine::accel {
+import :Cache.ArtifactStore;
+
+export namespace hg::engine::accel {
 	/** `%LOCALAPPDATA%\Heliogrim\Cache\Pipelines`; empty (persistence off) where no per-user cache directory is known. */
 	[[nodiscard]] std::filesystem::path defaultPipelineCacheDir();
 

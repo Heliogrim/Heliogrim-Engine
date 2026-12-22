@@ -2,7 +2,6 @@
 # Setup
 make_library_project(
         LIB_NAME Engine.Accel.Storage
-        MODULE
 		LIBRARIES
 		${PROJECT_NAME}::Engine.Async
 		${PROJECT_NAME}::Engine.Scheduler

@@ -1,10 +1,11 @@
-#pragma once
+module;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
+export module Engine.Accel.Storage:Cache.CacheCounters;
+
 import Engine.Common;
-#endif
+import std;
 
-namespace hg::engine::accel {
+export namespace hg::engine::accel {
 	struct CacheCounters {
 		u64 driverCreates = 0uLL;
 		u64 driverCreateMicrosMax = 0uLL;

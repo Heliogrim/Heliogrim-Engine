@@ -1,12 +1,13 @@
-#pragma once
+module;
 
-#include "Storage.hpp"
+export module Engine.Accel.Storage:GlobalStorage;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
-#endif
+import std;
 
-namespace hg::engine::accel {
+import :Storage;
+
+export namespace hg::engine::accel {
 	class GlobalStorage final :
 		public AccelStorage {
 	public:

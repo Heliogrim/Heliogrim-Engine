@@ -1,4 +1,6 @@
-#include "GlobalStorage.hpp"
+module;
+
+module Engine.Accel.Storage;
 
 import Engine.Accel.Effect;
 import Engine.Accel.Pipeline;

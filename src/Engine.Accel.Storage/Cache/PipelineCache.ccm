@@ -1,20 +1,20 @@
-#pragma once
+module;
 
-#include "ArtifactStore.hpp"
-#include "CacheCounters.hpp"
-#include "PipelineStateKey.hpp"
-#include "VariantPolicy.hpp"
+export module Engine.Accel.Storage:Cache.PipelineCache;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Accel.Pipeline;
 import Engine.Async;
 import Engine.Common;
 import Engine.Graphics.RenderGraph;
 import Engine.Scheduler;
 import std;
-#endif
 
-namespace hg::engine::accel {
+import :Cache.ArtifactStore;
+import :Cache.CacheCounters;
+import :Cache.PipelineStateKey;
+import :Cache.VariantPolicy;
+
+export namespace hg::engine::accel {
 	/**
 	 * @details Deduplicates pipelines by `PipelineStateKey` and creates them off the frame lane, at most `inflight_` at a time.
 	 *  `request` never compiles inline; `resolve` serves the fallback until the variant is ready. A failed create or

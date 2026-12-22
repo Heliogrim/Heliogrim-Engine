@@ -2,6 +2,7 @@
 
 /**/
 
+import Engine.Accel.Compile;
 import Engine.Accel.Effect;
 import Engine.Accel.Lang;
 import Engine.Accel.Storage;
