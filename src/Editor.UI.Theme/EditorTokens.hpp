@@ -124,6 +124,12 @@ namespace hg::editor::ui {
 		f32 toggleKnob = 12.F;
 		f32 togglePad = 2.F;
 		f32 toggleHalo = 3.F;
+		// Whole pixels around the well, so the host reserves the focus ring the row would clip.
+		f32 fieldRingSpace = 3.F;
+		// Outer height of a field; rows which force a height use this, or the well collapses.
+		f32 fieldHostHeight = control + 2.F * fieldRingSpace;
+		f32 fieldPadX = 8.F;
+		f32 fieldGap = 6.F;
 	};
 
 	/** Alpha of the tinted button fills, borders and states over the surface below. */

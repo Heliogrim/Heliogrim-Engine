@@ -18,6 +18,15 @@ void ReflowClassList::add(StringView className_) {
 	Vector::emplace_back(::hg::move(className_));
 }
 
+bool ReflowClassList::contains(StringView className_) const {
+	return std::ranges::any_of(
+		*this,
+		[&](const value_type& entry_) {
+			return entry_.is<StringView>() ? entry_.as<StringView>() == className_ : entry_.as<String>() == className_;
+		}
+	);
+}
+
 void ReflowClassList::drop(StringView className_) {
 	std::erase_if(
 		*this,

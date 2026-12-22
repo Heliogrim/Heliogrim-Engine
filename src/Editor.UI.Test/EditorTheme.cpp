@@ -110,6 +110,16 @@ namespace hg::test {
 
 			return result;
 		}
+
+		void mountThemed(ref<const sptr<engine::reflow::Widget>> widget_) {
+			auto themes = Vector<theming::Theme> {};
+			themes.emplace_back(editor::ui::makeEditorTheme({}));
+
+			auto provider = make_sptr<uikit::ThemeProvider>();
+			provider->setChild(widget_);
+			provider->setProviderThemes(::hg::move(themes));
+			provider->cascadeContextChange(false);
+		}
 	}
 
 	TEST(EditorTheme, RowHeightsAreFixed) {
@@ -323,19 +333,57 @@ namespace hg::test {
 		const auto text = input->valueText();
 		ASSERT_NE(text, nullptr);
 
-		auto themes = Vector<theming::Theme> {};
-		themes.emplace_back(editor::ui::makeEditorTheme({}));
-
-		auto provider = make_sptr<uikit::ThemeProvider>();
-		provider->setChild(input);
-		provider->setProviderThemes(::hg::move(themes));
-		provider->cascadeContextChange(false);
+		mountThemed(input);
 
 		const auto& style = text->getStyleAttributes();
 		const auto caret = editor::ui::editorTokens.frost.v500;
 		EXPECT_EQ(style.valueOf<attr::TextStyle::caretColor>(), caret);
 		EXPECT_EQ(style.valueOf<attr::TextStyle::selectionColor>(), editor::ui::withAlpha(caret, 0.30F));
 		EXPECT_EQ(style.valueOf<attr::TextStyle::fontSize>(), 13);
+	}
+
+	TEST(EditorTheme, FieldTextIsN12WithEndEllipsis) {
+		const auto input = uikit::makeInputText();
+		mountThemed(input);
+
+		const auto& style = input->valueText()->getStyleAttributes();
+		EXPECT_EQ(style.valueOf<attr::TextStyle::color>(), editor::ui::editorTokens.coal.n12);
+		EXPECT_FLOAT_EQ(style.valueOf<attr::TextStyle::fontSize>(), 13.F);
+		EXPECT_EQ(style.valueOf<attr::TextStyle::textEllipse>(), attr::TextEllipse::end);
+		EXPECT_EQ(style.valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eNoWrap);
+	}
+
+	TEST(EditorTheme, FieldUnitAndMonoText) {
+		const auto& t = editor::ui::editorTokens;
+
+		const auto number = uikit::makeInputFloat("m");
+		mountThemed(number);
+		const auto row = Cast<uikit::HorizontalLayout>((*number->getContent()->children())[1]);
+		ASSERT_NE(row, nullptr);
+		ASSERT_EQ(row->children()->size(), 5uz);
+		const auto unit = Cast<uikit::Text>((*row->children())[3]);
+		ASSERT_NE(unit, nullptr);
+
+		const auto& unitStyle = unit->getStyleAttributes();
+		EXPECT_FLOAT_EQ(unitStyle.valueOf<attr::TextStyle::fontSize>(), 11.5F);
+		EXPECT_EQ(unitStyle.valueOf<attr::TextStyle::color>(), t.coal.n9);
+		EXPECT_EQ(unitStyle.valueOf<attr::TextStyle::textEllipse>(), attr::TextEllipse::off);
+		EXPECT_EQ(unitStyle.valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eNoWrap);
+
+		const auto path = uikit::makeInputText(uikit::UikitComponentNames::fieldMonoText);
+		mountThemed(path);
+		const auto& monoStyle = path->valueText()->getStyleAttributes();
+		EXPECT_FLOAT_EQ(monoStyle.valueOf<attr::TextStyle::fontSize>(), 11.5F);
+		EXPECT_EQ(monoStyle.valueOf<attr::TextStyle::textEllipse>(), attr::TextEllipse::front);
+		EXPECT_EQ(monoStyle.valueOf<attr::TextStyle::caretColor>(), t.frost.v500);
+	}
+
+	TEST(EditorTheme, FieldRingFitsReservedSpace) {
+		using enum InteractiveStateFlagBits;
+		for (const auto mask : { states({ eFocus }), states({ eInvalid }), states({ eWarning }) }) {
+			const auto paint = resolvedPaint(uikit::UikitComponentNames::field, mask);
+			EXPECT_LE(paint.valueOf<attr::PaintStyle::ringWidth>(), editor::ui::editorTokens.size.fieldRingSpace);
+		}
 	}
 
 	TEST(EditorTheme, FieldWarningStateHasRing) {
@@ -391,7 +439,9 @@ namespace hg::test {
 			     uikit::UikitComponentNames::ghostButtonTextSmall,
 			     editor::ui::EditorUiComponentNames::menuItem,
 			     uikit::UikitComponentNames::treeRow, editor::ui::EditorUiComponentNames::assetTile, "[Card] > background"sv, "[Menu] > background"sv,
-			     uikit::UikitComponentNames::field, uikit::UikitComponentNames::fieldText, "[MenuSpacer] > line"sv, "[DropMarkers]"sv, editor::ui::EditorUiComponentNames::viewportStat,
+			     uikit::UikitComponentNames::field, uikit::UikitComponentNames::fieldText, uikit::UikitComponentNames::fieldHost,
+			     uikit::UikitComponentNames::fieldPad, uikit::UikitComponentNames::fieldGap, uikit::UikitComponentNames::fieldUnitText,
+			     uikit::UikitComponentNames::fieldMonoText, "[MenuSpacer] > line"sv, "[DropMarkers]"sv, editor::ui::EditorUiComponentNames::viewportStat,
 			     editor::ui::EditorUiComponentNames::shellBase, editor::ui::EditorUiComponentNames::statusFooterDivider, editor::ui::EditorUiComponentNames::statusFooterText,
 			     editor::ui::EditorUiComponentNames::headerBar, editor::ui::EditorUiComponentNames::headerMenuText, editor::ui::EditorUiComponentNames::ctrlkField,
 			     editor::ui::EditorUiComponentNames::ctrlkText,

@@ -33,6 +33,8 @@ namespace hg::engine::reflow {
 
 		void drop(StringView className_);
 
+		[[nodiscard]] bool contains(StringView className_) const;
+
 	public:
 		using Vector::begin;
 		using Vector::cbegin;

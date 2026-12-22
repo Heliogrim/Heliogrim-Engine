@@ -27,7 +27,7 @@ namespace hg::test {
 				.localScale = 1.F
 			};
 
-			void mount(ref<const sptr<Widget>> content_) {
+			sptr<uikit::ThemeProvider> mount(ref<const sptr<Widget>> content_) {
 				auto themes = Vector<theming::Theme> {};
 				themes.emplace_back(editor::ui::makeEditorTheme({}));
 
@@ -37,6 +37,36 @@ namespace hg::test {
 				provider->cascadeContextChange(false);
 
 				ReflowEngine::tick(state, provider, clone(ctx));
+				return provider;
+			}
+
+			// A root stretches to the viewport, so a field is measured inside a column as the shell places it.
+			sptr<uikit::ThemeProvider> mountField(ref<const sptr<Widget>> field_) {
+				auto column = make_sptr<uikit::VerticalLayout>();
+				column->addChild(field_);
+				return mount(column);
+			}
+
+			struct FieldParts {
+				sptr<uikit::Stack> host;
+				sptr<Widget> well;
+				Vector<sptr<Widget>> row;
+			};
+
+			template <typename Input_>
+			static FieldParts fieldParts(ref<const sptr<Input_>> input_) {
+				const auto host = input_->getContent();
+				const auto row = (*host->children())[1]->children();
+				return FieldParts { host, (*host->children())[0], Vector<sptr<Widget>> { row->begin(), row->end() } };
+			}
+
+			static bool hasClass(ref<const sptr<Widget>> widget_, const StringView name_) {
+				return widget_->getStaticClassList().contains(name_);
+			}
+
+			static bool isSurfaceOf(ref<const sptr<Widget>> widget_, const StringView component_) {
+				const auto surface = Cast<uikit::Surface>(widget_);
+				return surface != nullptr && StringView { surface->component } == component_;
 			}
 
 			static bool hasState(const sptr<Widget>& widget_, const InteractiveStateFlagBits state_) {
@@ -521,5 +551,202 @@ namespace hg::test {
 
 		/* 41 buttons, 30 checkboxes, 8 toggles, 2 chips, 5 badges and 3 kbds. */
 		EXPECT_EQ(checkedRoots, 41uz + 30uz + 8uz + 2uz + 5uz + 3uz);
+	}
+
+	TEST_F(KitLayout, FieldHostReservesRingSpace) {
+		using Names = uikit::UikitComponentNames;
+		const auto& t = editor::ui::editorTokens;
+		ctx.localSize = math::vec2 { 200.F, 120.F };
+
+		const auto expectHost = [&](const FieldParts& parts_) {
+			EXPECT_TRUE(hasClass(parts_.host, Names::fieldHost));
+			EXPECT_FLOAT_EQ(parts_.host->getLayoutState().layoutSize.y, 34.F);
+			EXPECT_FLOAT_EQ(parts_.host->getLayoutAttributes().valueOf<attr::BoxLayout::padding>().x, t.size.fieldRingSpace);
+			EXPECT_FLOAT_EQ(parts_.host->getLayoutAttributes().valueOf<attr::BoxLayout::padding>().y, t.size.fieldRingSpace);
+			EXPECT_FLOAT_EQ(parts_.host->getLayoutAttributes().valueOf<attr::BoxLayout::padding>().z, t.size.fieldRingSpace);
+			EXPECT_FLOAT_EQ(parts_.host->getLayoutAttributes().valueOf<attr::BoxLayout::padding>().w, t.size.fieldRingSpace);
+			EXPECT_FLOAT_EQ(parts_.host->getLayoutAttributes().valueOf<attr::BoxLayout::heightShrink>(), 0.F);
+			EXPECT_FLOAT_EQ(parts_.well->getLayoutState().layoutSize.y, 28.F);
+			EXPECT_FLOAT_EQ(parts_.well->getLayoutState().layoutSize.x, parts_.host->getLayoutState().layoutSize.x - 6.F);
+		};
+
+		const auto text = uikit::makeInputText();
+		mountField(text);
+		expectHost(fieldParts(text));
+
+		const auto number = uikit::makeInputFloat("m");
+		mountField(number);
+		expectHost(fieldParts(number));
+	}
+
+	// The properties panel lays fields out in a grid which forces the cell height onto them.
+	TEST_F(KitLayout, FieldKeepsWellHeightInPropertyGrid) {
+		const auto& t = editor::ui::editorTokens;
+		ctx.localSize = math::vec2 { 400.F, 120.F };
+
+		auto grid = make_sptr<uikit::UniformGridLayout>();
+		grid->set<attr::BoxLayout::widthGrow>(1.F);
+		grid->set<attr::GridCell::cellMinHeight>({ ReflowUnitType::eAbsolute, t.size.fieldHostHeight });
+		grid->set<attr::GridCell::cellMaxHeight>({ ReflowUnitType::eAbsolute, t.size.fieldHostHeight });
+		grid->set<attr::GridCell::cellMinWidth>({ ReflowUnitType::eRelative, 1.F / 4.F });
+		grid->set<attr::GridCell::cellMaxWidth>({ ReflowUnitType::eRelative, 1.F / 4.F });
+
+		const auto number = uikit::makeInputFloat();
+		number->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
+		grid->addChild(make_sptr<uikit::Text>());
+		grid->addChild(number);
+		mountField(grid);
+
+		const auto parts = fieldParts(number);
+		EXPECT_FLOAT_EQ(parts.host->getLayoutState().layoutSize.y, t.size.fieldHostHeight);
+		EXPECT_FLOAT_EQ(parts.well->getLayoutState().layoutSize.y, t.size.control);
+	}
+
+	TEST_F(KitLayout, FieldUnitSitsAtRightEdge) {
+		using Names = uikit::UikitComponentNames;
+		const auto& t = editor::ui::editorTokens;
+		ctx.localSize = math::vec2 { 200.F, 120.F };
+
+		const auto number = uikit::makeInputFloat("m");
+		mountField(number);
+		const auto parts = fieldParts(number);
+		ASSERT_EQ(parts.row.size(), 5uz);
+		EXPECT_TRUE(isSurfaceOf(parts.row[0], Names::fieldPad));
+		EXPECT_TRUE(hasClass(parts.row[1], Names::fieldText));
+		EXPECT_TRUE(isSurfaceOf(parts.row[2], Names::fieldGap));
+		EXPECT_TRUE(hasClass(parts.row[3], Names::fieldUnitText));
+		EXPECT_TRUE(isSurfaceOf(parts.row[4], Names::fieldPad));
+		EXPECT_FLOAT_EQ(parts.row[0]->getLayoutState().layoutSize.x, t.size.fieldPadX);
+		EXPECT_FLOAT_EQ(parts.row[2]->getLayoutState().layoutSize.x, t.size.fieldGap);
+		EXPECT_FLOAT_EQ(parts.row[4]->getLayoutState().layoutSize.x, t.size.fieldPadX);
+
+		const auto& well = parts.well->getLayoutState();
+		const auto& value = parts.row[1]->getLayoutState();
+		const auto& unit = parts.row[3]->getLayoutState();
+		EXPECT_FLOAT_EQ(unit.layoutOffset.x + unit.layoutSize.x, well.layoutOffset.x + well.layoutSize.x - t.size.fieldPadX);
+		EXPECT_FLOAT_EQ(value.layoutOffset.x + value.layoutSize.x + t.size.fieldGap, unit.layoutOffset.x);
+		EXPECT_FLOAT_EQ(value.layoutOffset.y + 0.5F * value.layoutSize.y, well.layoutOffset.y + 0.5F * well.layoutSize.y);
+	}
+
+	TEST_F(KitLayout, NarrowFieldEllipsizesInsteadOfGrowing) {
+		const auto longText = StringView { "A very long value which cannot fit into a narrow field" };
+
+		for (const auto& [component, ellipse] : {
+				std::pair { uikit::UikitComponentNames::fieldText, attr::TextEllipse::end },
+				std::pair { uikit::UikitComponentNames::fieldMonoText, attr::TextEllipse::front }
+			}) {
+			const auto wide = uikit::makeInputText(component);
+			wide->setValue(longText);
+			ctx.localSize = math::vec2 { 200.F, 120.F };
+			mountField(wide);
+
+			const auto narrow = uikit::makeInputText(component);
+			narrow->setValue(longText);
+			ctx.localSize = math::vec2 { 40.F, 120.F };
+			mountField(narrow);
+
+			const auto parts = fieldParts(narrow);
+			EXPECT_LE(parts.host->getLayoutState().layoutSize.x, 40.F);
+			EXPECT_FLOAT_EQ(parts.host->getLayoutState().layoutSize.y, 34.F);
+
+			const auto value = narrow->valueText();
+			EXPECT_TRUE(hasClass(value, component));
+			EXPECT_EQ(value->getStyleAttributes().valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eNoWrap);
+			EXPECT_EQ(value->getStyleAttributes().valueOf<attr::TextStyle::textEllipse>(), ellipse);
+			EXPECT_FLOAT_EQ(value->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 1.F);
+			EXPECT_EQ(value->getLayoutAttributes().valueOf<attr::BoxLayout::minWidth>().type, ReflowUnitType::eAbsolute);
+			EXPECT_FLOAT_EQ(value->getLayoutAttributes().valueOf<attr::BoxLayout::minWidth>().value, 0.F);
+			EXPECT_FLOAT_EQ(value->getLayoutState().layoutSize.y, wide->valueText()->getLayoutState().layoutSize.y);
+		}
+	}
+
+	TEST_F(KitLayout, FieldShrinksBesideFixedSibling) {
+		const auto sibling = std::make_shared<uikit::VerticalLayout>();
+		sibling->getLayoutAttributes().set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, 70.F });
+		sibling->getLayoutAttributes().set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, 70.F });
+		sibling->getLayoutAttributes().set<attr::BoxLayout::widthShrink>(0.F);
+		const auto field = uikit::makeInputText(uikit::UikitComponentNames::fieldText);
+		const auto row = std::make_shared<uikit::HorizontalLayout>();
+		row->addChild(sibling);
+		row->addChild(field);
+
+		ctx.localSize = math::vec2 { 100.F, 120.F };
+		mountField(row);
+
+		const auto parts = fieldParts(field);
+		EXPECT_FLOAT_EQ(sibling->getLayoutState().layoutSize.x, 70.F);
+		EXPECT_LE(parts.host->getLayoutState().layoutSize.x, 30.F);
+		EXPECT_FLOAT_EQ(parts.host->getLayoutState().layoutSize.y, 34.F);
+		EXPECT_FLOAT_EQ(parts.host->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 1.F);
+		EXPECT_FLOAT_EQ(parts.host->getLayoutAttributes().valueOf<attr::BoxLayout::heightShrink>(), 0.F);
+	}
+
+	TEST_F(KitLayout, NarrowFieldKeepsItsUnitSlot) {
+		using Names = uikit::UikitComponentNames;
+		const auto& t = editor::ui::editorTokens;
+
+		const auto wide = uikit::makeInputFloat("m");
+		wide->setEditText("1234567890.1234567890");
+		ctx.localSize = math::vec2 { 200.F, 120.F };
+		mountField(wide);
+
+		const auto narrow = uikit::makeInputFloat("m");
+		narrow->setEditText("1234567890.1234567890");
+		ctx.localSize = math::vec2 { 40.F, 120.F };
+		mountField(narrow);
+
+		const auto parts = fieldParts(narrow);
+		ASSERT_EQ(parts.row.size(), 5uz);
+		EXPECT_LE(parts.host->getLayoutState().layoutSize.x, 40.F);
+		EXPECT_FLOAT_EQ(parts.host->getLayoutState().layoutSize.y, 34.F);
+		EXPECT_FLOAT_EQ(parts.well->getLayoutState().layoutSize.y, 28.F);
+
+		EXPECT_TRUE(hasClass(parts.row[1], Names::fieldText));
+		const auto value = narrow->valueText();
+		EXPECT_EQ(value->getStyleAttributes().valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eNoWrap);
+		EXPECT_EQ(value->getStyleAttributes().valueOf<attr::TextStyle::textEllipse>(), attr::TextEllipse::end);
+		EXPECT_FLOAT_EQ(value->getLayoutState().layoutSize.y, wide->valueText()->getLayoutState().layoutSize.y);
+
+		const auto unit = Cast<uikit::Text>(parts.row[3]);
+		ASSERT_NE(unit, nullptr);
+		EXPECT_TRUE(hasClass(unit, Names::fieldUnitText));
+		EXPECT_EQ(unit->getStyleAttributes().valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eNoWrap);
+		EXPECT_FLOAT_EQ(unit->getStyleAttributes().valueOf<attr::TextStyle::fontSize>(), t.type.small);
+		EXPECT_FLOAT_EQ(unit->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 0.F);
+		EXPECT_FLOAT_EQ(unit->getLayoutState().layoutSize.x, fieldParts(wide).row[3]->getLayoutState().layoutSize.x);
+		EXPECT_FLOAT_EQ(parts.row[0]->getLayoutState().layoutSize.x, t.size.fieldPadX);
+		EXPECT_FLOAT_EQ(parts.row[2]->getLayoutState().layoutSize.x, t.size.fieldGap);
+		EXPECT_FLOAT_EQ(parts.row[4]->getLayoutState().layoutSize.x, t.size.fieldPadX);
+	}
+
+	TEST_F(KitLayout, FieldKeepsSizeAcrossStates) {
+		using enum InteractiveStateFlagBits;
+		ctx.localSize = math::vec2 { 200.F, 120.F };
+
+		const auto number = uikit::makeInputFloat("m");
+		const auto provider = mountField(number);
+		const auto parts = fieldParts(number);
+		const auto hostSize = parts.host->getLayoutState().layoutSize;
+		const auto wellSize = parts.well->getLayoutState().layoutSize;
+
+		const auto expectSameSize = [&](const ptr<const char> step_) {
+			ReflowEngine::tick(state, provider, clone(ctx));
+			EXPECT_FLOAT_EQ(parts.host->getLayoutState().layoutSize.x, hostSize.x) << step_;
+			EXPECT_FLOAT_EQ(parts.host->getLayoutState().layoutSize.y, hostSize.y) << step_;
+			EXPECT_FLOAT_EQ(parts.well->getLayoutState().layoutSize.x, wellSize.x) << step_;
+			EXPECT_FLOAT_EQ(parts.well->getLayoutState().layoutSize.y, wellSize.y) << step_;
+		};
+
+		for (const auto& [bit, name] : { std::pair { eHover, "hover" }, std::pair { eFocus, "focus" }, std::pair { eWarning, "warning" } }) {
+			number->setStyleState(bit, true);
+			expectSameSize(name);
+			number->setStyleState(bit, false);
+		}
+
+		number->setEditText("1.2.3");
+		EXPECT_TRUE(hasState(number, eInvalid));
+		expectSameSize("invalid");
+		number->setStyleState(eDisable, true);
+		expectSameSize("disabled");
 	}
 }
