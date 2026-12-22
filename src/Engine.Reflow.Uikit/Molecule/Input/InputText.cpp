@@ -12,7 +12,7 @@ using namespace hg::engine::reflow;
 using namespace hg;
 
 InputText::InputText(mref<SharedPtr<uikit::Stack>> content_, mref<SharedPtr<uikit::Text>> text_) :
-	Input(hg::move(content_), ReflowClassList {}, nullptr),
+	InheritMeta(hg::move(content_), ReflowClassList {}, nullptr),
 	Atom(
 		{
 			InputTextDataAttributes {

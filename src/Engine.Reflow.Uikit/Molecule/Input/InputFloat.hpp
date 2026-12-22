@@ -31,7 +31,7 @@ namespace hg::engine::reflow::uikit {
 
 namespace hg::engine::reflow::uikit {
 	class InputFloat :
-		public engine::reflow::Input<f64>,
+		public InheritMeta<InputFloat, engine::reflow::Input<f64>>,
 		public engine::reflow::uikit::Atom<InputFloatDataAttributes, void, void> {
 	public:
 		using this_type = InputFloat;

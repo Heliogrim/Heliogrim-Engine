@@ -494,6 +494,41 @@ namespace hg::test {
 			expectStates(row[3], { eDisable });
 		}
 
+		/* 4 states, invalid and clamped. */
+		EXPECT_EQ(count<uikit::InputFloat>(all), 6uz);
+		EXPECT_EQ(count<uikit::InputText>(all), 2uz);
+
+		const auto fieldRows = rowsOf<uikit::InputFloat>(all);
+		ASSERT_EQ(fieldRows.size(), 1uz);
+		ASSERT_EQ(fieldRows[0].size(), 4uz);
+		expectStates(fieldRows[0][0], {});
+		expectStates(fieldRows[0][1], { eHover });
+		expectStates(fieldRows[0][2], { eFocus });
+		expectStates(fieldRows[0][3], { eDisable });
+
+		auto invalidFields = 0uz;
+		auto warningFields = 0uz;
+		const auto expectField = [](const auto& field_, const f32 width_) {
+			const auto host = field_->getContent();
+			EXPECT_FLOAT_EQ(host->getLayoutState().layoutSize.y, 34.F);
+			EXPECT_FLOAT_EQ(host->getLayoutState().layoutSize.x, width_);
+			EXPECT_FLOAT_EQ(host->getLayoutAttributes().template valueOf<attr::BoxLayout::minWidth>().value, width_);
+			EXPECT_FLOAT_EQ(host->getLayoutAttributes().template valueOf<attr::BoxLayout::maxWidth>().value, width_);
+		};
+		for (const auto& widget : all) {
+			if (const auto number = Cast<uikit::InputFloat>(widget)) {
+				expectField(number, 160.F);
+				invalidFields += hasState(widget, eInvalid);
+				warningFields += hasState(widget, eWarning);
+
+			} else if (const auto text = Cast<uikit::InputText>(widget)) {
+				expectField(text, 120.F);
+			}
+		}
+
+		EXPECT_EQ(invalidFields, 1uz);
+		EXPECT_EQ(warningFields, 1uz);
+
 		/* Every primitive lays out with a height, every row fits the panel. */
 		for (const auto& widget : all) {
 			const auto dots = std::array { Names::dot, Names::dotOk, Names::dotWarn, Names::dotBad, Names::dotInfo };
@@ -530,14 +565,19 @@ namespace hg::test {
 			const auto isShrinkRoot = Cast<uikit::ActionButton>(widget) != nullptr ||
 				Cast<uikit::Checkbox>(widget) != nullptr ||
 				Cast<uikit::Toggle>(widget) != nullptr || isLabelStack(widget);
-			if (not isShrinkRoot) {
+			// Fields shrink by design, so they only join the wrap check.
+			const auto isField = Cast<uikit::InputFloat>(widget) != nullptr ||
+				Cast<uikit::InputText>(widget) != nullptr;
+			if (not isShrinkRoot && not isField) {
 				continue;
 			}
 
-			++checkedRoots;
-			const auto checked = expectNoShrink<uikit::ActionButton>(widget) || expectNoShrink<uikit::Checkbox>(widget) ||
-				expectNoShrink<uikit::Toggle>(widget) || expectNoShrink<uikit::Stack>(widget);
-			EXPECT_TRUE(checked);
+			if (isShrinkRoot) {
+				++checkedRoots;
+				const auto checked = expectNoShrink<uikit::ActionButton>(widget) || expectNoShrink<uikit::Checkbox>(widget) ||
+					expectNoShrink<uikit::Toggle>(widget) || expectNoShrink<uikit::Stack>(widget);
+				EXPECT_TRUE(checked);
+			}
 
 			auto subtree = Vector<sptr<Widget>> {};
 			collect(widget, subtree);

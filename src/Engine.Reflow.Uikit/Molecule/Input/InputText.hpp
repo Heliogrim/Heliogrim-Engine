@@ -23,7 +23,7 @@ namespace hg::engine::reflow::uikit {
 
 namespace hg::engine::reflow::uikit {
 	class InputText :
-		public engine::reflow::Input<String>,
+		public InheritMeta<InputText, engine::reflow::Input<String>>,
 		public engine::reflow::uikit::Atom<InputTextDataAttributes, void, void> {
 	public:
 		using this_type = InputText;
