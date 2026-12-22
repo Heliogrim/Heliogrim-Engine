@@ -11,7 +11,6 @@ import Engine.Core;
 import Engine.Event;
 import Engine.Graphics;
 import Engine.Graphics.IO;
-import Engine.Graphics.Loader;
 import Engine.Graphics.Render;
 import Engine.Graphics.Scene;
 import Engine.Graphics.Schedule;
