@@ -1,3 +1,3 @@
-#include "QueryStaticGen.hpp"
+module Engine.Storage.Action;
 
 using namespace hg;

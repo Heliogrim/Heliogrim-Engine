@@ -1,0 +1,23 @@
+module;
+
+export module Engine.Storage.Action:Action.ActionTypeInfo;
+
+import Engine.Asserts;
+import Engine.Common;
+import Engine.Reflect;
+import std;
+
+import :Action.StageTypeInfo;
+
+export namespace hg::engine::storage {
+	struct ActionTypeInfo {
+		refl::FullTypeInfo targetResourceInfo {};
+
+		Vector<StageTypeInfo> stageTypeInfos {};
+
+		[[nodiscard]] cref<refl::PartialTypeInfo> baseStorageInfo() const {
+			::hg::assertrt(not stageTypeInfos.empty());
+			return stageTypeInfos.back().storage;
+		}
+	};
+}

@@ -1,0 +1,19 @@
+module;
+
+export module Engine.Storage.Action:Action;
+
+import Engine.Common;
+import Engine.Reflect.Utils;
+import std;
+
+import :Access.AccessError;
+
+export namespace hg::engine::storage {
+	class Action {
+	public:
+		using this_type = Action;
+
+		using pre_error_type = Variant<IllegalTypeError>;
+		using acq_error_type = Variant<AccessError, IllegalArgumentError, IllegalTypeError>;
+	};
+}
