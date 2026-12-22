@@ -1,0 +1,86 @@
+#include "TextEditInput.hpp"
+
+import Engine.Common;
+import Engine.Platform;
+import Engine.Reflow;
+
+using namespace hg::engine::reflow::uikit;
+using namespace hg::engine::reflow;
+using namespace hg;
+
+namespace {
+	class PlatformTextClipboard final :
+		public TextClipboard {
+	public:
+		[[nodiscard]] String get() const override {
+			const auto platform = engine::Platform::get();
+			return platform != None ? platform.value().clipboardText() : String {};
+		}
+
+		void set(const StringView utf8_) override {
+			if (auto platform = engine::Platform::get(); platform != None) {
+				platform.value().setClipboardText(utf8_);
+			}
+		}
+	};
+}
+
+ref<TextClipboard> uikit::platformTextClipboard() noexcept {
+	static PlatformTextClipboard clipboard {};
+	return clipboard;
+}
+
+std::pair<EventReply, TextEditKeyAction> uikit::routeTextEditKey(
+	ref<TextEditModel> model_,
+	ref<const KeyboardEvent> event_,
+	ref<TextClipboard> clipboard_
+) {
+	auto action = applyTextEditKey(model_, event_);
+
+	// Escape still reaches the enclosing widgets
+	if (action == TextEditKeyAction::eUnhandled || action == TextEditKeyAction::eCancel) {
+		return { EventResponse::eUnhandled, action };
+	}
+
+	if (action == TextEditKeyAction::eCopy) {
+		if (model_.hasSelection()) {
+			clipboard_.set(model_.selectedText());
+		}
+
+	} else if (action == TextEditKeyAction::eCut) {
+		action = TextEditKeyAction::eSwallowed;
+		if (model_.hasSelection()) {
+			clipboard_.set(model_.selectedText());
+			model_.erase(TextEditMove::eCharLeft);
+			action = TextEditKeyAction::eEdited;
+		}
+
+	} else if (action == TextEditKeyAction::ePaste) {
+		action = model_.insert(clipboard_.get()) ? TextEditKeyAction::eEdited : TextEditKeyAction::eSwallowed;
+	}
+
+	return { EventResponse::eConsumed, action };
+}
+
+void uikit::showTextEdit(ref<const TextEditModel> model_, ref<Text> text_, const bool focused_) {
+
+	text_.setText(model_.displayText());
+
+	// The caret follows the composition; its selection is replaced on commit, so none is shown meanwhile
+	auto marks = model_.marks();
+	if (const auto composing = model_.composition().size(); composing != 0uz) {
+		marks.caret += composing;
+		marks.anchor = marks.caret;
+	}
+	text_.setEditMarks(focused_ ? Opt<TextEditMarks> { marks } : Opt<TextEditMarks> {});
+
+	// One line box, so an empty field keeps its caret where a filled one has it
+	const auto& style = text_.getStyleAttributes();
+	const auto& padding = text_.getLayoutAttributes().valueOf<attr::BoxLayout::padding>();
+	const auto lineBox = style.valueOf<attr::TextStyle::fontSize>() * style.valueOf<attr::TextStyle::lineHeight>()
+		+ padding.y + padding.w;
+
+	if (text_.getLayoutAttributes().update<attr::BoxLayout::minHeight>(ReflowUnit { ReflowUnitType::eAbsolute, lineBox })) {
+		text_.markAsPending(true, true);
+	}
+}

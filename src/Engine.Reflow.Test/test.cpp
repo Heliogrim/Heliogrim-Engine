@@ -156,7 +156,7 @@ namespace ReflowModule {
 	}
 
 	TEST_F(LayoutingBoxFixture, EmptyUikitInputText) {
-		generic_test_empty_input<engine::reflow::uikit::InputText>(*this, []() { return engine::reflow::uikit::makeInputText(); }, math::vec2 { 8.f });
+		generic_test_empty_input<engine::reflow::uikit::InputText>(*this, []() { return engine::reflow::uikit::makeInputText(); }, math::vec2 { 8.f, 20.f });
 	}
 
 	TEST_F(LayoutingBoxFixture, EmptyUikitInputToggle) {

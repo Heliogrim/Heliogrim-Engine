@@ -76,6 +76,18 @@ namespace ReflowModule {
 		EXPECT_EQ(layout.layoutSize, expectedSize_);
 	}
 
+	TEST(InputAssetField, ContentFitsOneTextLine) {
+		using namespace engine::reflow;
+
+		const auto field = editor::ui::InputAsset::makeField();
+		const auto& attr = field->getContent()->getLayoutAttributes();
+		const auto& padding = attr.valueOf<attr::BoxLayout::padding>();
+
+		// 20: the one-line box of fieldText, pinned by InputText.EmptyFieldKeepsOneLineBoxHeight
+		EXPECT_GE(attr.valueOf<attr::BoxLayout::minHeight>().value - padding.y - padding.w, 20.F);
+		EXPECT_EQ(attr.valueOf<attr::BoxLayout::maxHeight>().value, attr.valueOf<attr::BoxLayout::minHeight>().value);
+	}
+
 	TEST_F(LayoutingBoxFixture, EmptyUikitInputAsset) {
 		GTEST_SKIP() << "Currently unsupported stub for asset inputs."sv;
 		generic_test_empty_input<editor::ui::InputAsset>(*this, []() { return make_sptr<editor::ui::InputAsset>(); });

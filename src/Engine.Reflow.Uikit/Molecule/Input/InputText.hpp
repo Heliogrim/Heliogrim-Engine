@@ -1,5 +1,6 @@
 #pragma once
 
+#include "TextEditInput.hpp"
 #include "../../Atom/Atom.hpp"
 #include "../../Atom/Text.hpp"
 #include "../Layout/Stack.hpp"
@@ -47,7 +48,10 @@ namespace hg::engine::reflow::uikit {
 
 	private:
 		SharedPtr<engine::reflow::uikit::Text> _text;
-		String _stringified;
+		engine::reflow::TextEditModel _edit;
+		// The router may deliver the focusing click before or after the focus
+		bool _downBeforeFocus = false;
+		bool _keepSelection = false;
 
 	public:
 		[[nodiscard]] SharedPtr<engine::reflow::uikit::Stack> getContent() const noexcept;
@@ -56,6 +60,8 @@ namespace hg::engine::reflow::uikit {
 
 		void setValue(StringView next_);
 
+		[[nodiscard]] ref<const engine::reflow::TextEditModel> edit() const noexcept;
+
 	public:
 		void updateValueAndValidity(bool propagate_, bool emit_) override;
 
@@ -63,6 +69,14 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] listen_handle_type onInputChange(listen_fn_type<engine::reflow::InputChangeEvent> listenFn_);
 
 		engine::reflow::EventReply invokeOnKeyDown(ref<const engine::reflow::KeyboardEvent> event_) override;
+
+		engine::reflow::EventReply invokeOnTextInput(ref<const engine::reflow::TextInputEvent> event_) override;
+
+		engine::reflow::EventReply invokeOnMouseButtonDown(ref<const engine::reflow::MouseEvent> event_) override;
+
+		engine::reflow::EventReply invokeOnMouseButtonUp(ref<const engine::reflow::MouseEvent> event_) override;
+
+		engine::reflow::EventReply invokeOnFocus(cref<engine::reflow::FocusEvent> event_) override;
 
 		engine::reflow::EventReply invokeOnBlur(cref<engine::reflow::FocusEvent> event_) override;
 

@@ -1,14 +1,26 @@
 #include "InputText.hpp"
 
+#include "../../UikitComponentNames.hpp"
 #include "../../Desc/Surface.hpp"
 
 import Engine.Common;
 import Engine.Input;
+import Engine.Platform;
 import Engine.Reflow;
 
 using namespace hg::engine::reflow::uikit;
 using namespace hg::engine::reflow;
 using namespace hg;
+
+namespace {
+	// The platform has to drop it too, or it commits later at a new caret or widget
+	void endComposition(ref<TextEditModel> model_) {
+		model_.setComposition({});
+		if (auto platform = engine::Platform::get(); platform != None) {
+			platform.value().clearTextComposition();
+		}
+	}
+}
 
 InputText::InputText(mref<SharedPtr<uikit::Stack>> content_, mref<SharedPtr<uikit::Text>> text_) :
 	Input(hg::move(content_), ReflowClassList {}, nullptr),
@@ -27,8 +39,11 @@ InputText::InputText(mref<SharedPtr<uikit::Stack>> content_, mref<SharedPtr<uiki
 	_text(
 		hg::move(text_)
 	),
-	_stringified() {
+	_edit() {
 	bindAttributeOwner(this);
+	// Single line: pasted or typed control characters are dropped
+	_edit.setFilter([](const u32 codePoint_) { return codePoint_ >= 0x20u && codePoint_ != 0x7Fu; });
+	showTextEdit(_edit, *_text, false);
 }
 
 InputText::~InputText() = default;
@@ -51,8 +66,8 @@ void InputText::tick() {
 		markAsUntouched();
 	}
 
-	const auto& dataValue = getDataAttributes().valueOf<attr::InputData::value>();
-	_text->setText(dataValue);
+	_edit.reset(value());
+	showTextEdit(_edit, *_text, false);
 }
 
 SharedPtr<uikit::Stack> InputText::getContent() const noexcept {
@@ -69,11 +84,20 @@ void InputText::setValue(StringView next_) {
 	}
 }
 
+ref<const TextEditModel> InputText::edit() const noexcept {
+	return _edit;
+}
+
 void InputText::updateValueAndValidity(const bool propagate_, const bool emit_) {
 
-	auto next = StringView { _stringified };
+	const auto next = StringView { _edit.text() };
 	const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
-	if (next.size() < limits.min || limits.max < next.size()) {
+
+	// Limits count code points, as the edit model does
+	const auto length = static_cast<String::size_type>(
+		std::ranges::count_if(next, [](const char byte_) { return (byte_ & 0xC0) != 0x80; })
+	);
+	if (length < limits.min || limits.max < length) {
 		settleStatus(InputControlStatus::eInvalid);
 		return;
 	}
@@ -92,92 +116,112 @@ Widget::listen_handle_type InputText::onInputChange(listen_fn_type<InputChangeEv
 }
 
 EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
-	// Truncated to the low byte on purpose: the printable filters below predate wide key codes.
-	const auto key = static_cast<char>(event_._key);
 
 	if (not state().isFocus()) {
 		return EventResponse::eUnhandled;
 	}
 
-	// F6 belongs to the dock area's panel cycling.
-	if (event_._key == input::key::f6) {
-		return EventResponse::eUnhandled;
+	const auto [reply, action] = routeTextEditKey(_edit, event_, platformTextClipboard());
+	if (action == TextEditKeyAction::eUnhandled) {
+		return reply;
 	}
 
-	// Tab belongs to focus navigation, Escape commits and still reaches the enclosing widgets.
-	if (key == '\t') {
-		return EventResponse::eUnhandled;
-	}
+	if (action == TextEditKeyAction::eEdited) {
+		markAsDirty();
 
-	if (key == /* Escape */'\x1B') {
+	} else if (action == TextEditKeyAction::eCommit) {
 		updateValueAndValidity(true, true);
+
+	} else if (action == TextEditKeyAction::eCancel) {
+		_edit.reset(value());
+		settleStatus(InputControlStatus::eValid);
+		markAsPristine();
+	}
+
+	showTextEdit(_edit, *_text, true);
+	return reply;
+}
+
+EventReply InputText::invokeOnTextInput(ref<const TextInputEvent> event_) {
+
+	if (not state().isFocus()) {
 		return EventResponse::eUnhandled;
 	}
 
-	/**/
+	if (event_._composing) {
+		_edit.setComposition(event_._text);
 
-	if (
-		not(key >= 0x30 && key <= 0x39) &&
-		not(key >= 0x58 && key <= 0x62 && event_._modifier == 4096) &&
-		not(key != '-') &&
-		not(key == '\b' || key == '\r' || key == '\x1B')
-	) {
-		return EventResponse::eConsumed;
+	} else if (_edit.insert(event_._text)) {
+		markAsDirty();
 	}
 
-	/**/
-
-	const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
-
-	/**/
-
-	if (key == /* Return */'\r' || key == /* Escape */'\x1B') {
-
-		updateValueAndValidity(true, true);
-		return EventResponse::eConsumed;
-	}
-
-	if (key == /* Backspace */'\b') {
-
-		if (_stringified.empty()) {
-			return EventResponse::eConsumed;
-		}
-
-		_stringified = _stringified.substr(0, _stringified.size() - 1);
-
-	} else if (key < 0x20 || key > 0x7E) {
-		return EventResponse::eConsumed;
-
-	} else {
-
-		if (_stringified.size() == limits.max) {
-			return EventResponse::eConsumed;
-		}
-
-		if (event_._modifier & 0x40 || event_._modifier & 0x80 /* Ctrl + <> */) {
-			// TODO:
-
-		} else if (event_._modifier & 0x1 || event_._modifier & 0x2 /* Shift L/R */) {
-
-			char code { key };
-			if (code >= 0x61 && code < 0x7A) {
-				code -= 32;
-			}
-
-			_stringified.append(&code, 1);
-
-		} else {
-			_stringified.append(&key, 1);
-		}
-	}
-
-	_text->setText(_stringified);
-	markAsDirty();
+	showTextEdit(_edit, *_text, true);
 	return EventResponse::eConsumed;
 }
 
+EventReply InputText::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
+
+	// The focus gaining click leaves the select-all of invokeOnFocus
+	if (not state().isFocus()) {
+		_downBeforeFocus = true;
+		return EventResponse::eUnhandled;
+	}
+
+	if (std::exchange(_keepSelection, false) || event_._button != input::mouse::left) {
+		return EventResponse::eUnhandled;
+	}
+
+	// The hit test has to measure the model text, so an open composition is cancelled
+	if (not _edit.composition().empty()) {
+		endComposition(_edit);
+		showTextEdit(_edit, *_text, true);
+	}
+
+	const auto origin = _text->getLayoutState().layoutOffset.x +
+		_text->getLayoutAttributes().valueOf<attr::BoxLayout::padding>().x;
+	_edit.setCaret(
+		_text->hitIndex(static_cast<f32>(event_._pointer.x) - origin),
+		(event_._modifier & input::mod::shift) != 0u
+	);
+
+	showTextEdit(_edit, *_text, true);
+	return EventResponse::eConsumed;
+}
+
+EventReply InputText::invokeOnMouseButtonUp(ref<const MouseEvent> event_) {
+
+	// The focusing press is over, even if its down never got here (consumed in preview)
+	_downBeforeFocus = false;
+	_keepSelection = false;
+	return Input::invokeOnMouseButtonUp(event_);
+}
+
+EventReply InputText::invokeOnFocus(cref<FocusEvent> event_) {
+
+	// A rejected buffer stays for the user to fix
+	if (isPristine()) {
+		_edit.reset(value());
+	}
+
+	_edit.setMaxCodePoints(getDataAttributes().valueOf<attr::InputData::limits>().max);
+	_edit.selectAll();
+	// Pressed without a down yet: the focusing click is still to come
+	_keepSelection = state().isPressed() && not std::exchange(_downBeforeFocus, false);
+
+	showTextEdit(_edit, *_text, true);
+	return Input::invokeOnFocus(event_);
+}
+
 EventReply InputText::invokeOnBlur(cref<FocusEvent> event_) {
-	updateValueAndValidity(true, true);
+
+	if (not _edit.composition().empty()) {
+		endComposition(_edit);
+	}
+	if (isDirty()) {
+		updateValueAndValidity(true, true);
+	}
+
+	showTextEdit(_edit, *_text, false);
 	return Input::invokeOnBlur(event_);
 }
 
@@ -202,8 +246,10 @@ SharedPtr<InputText> uikit::makeInputText() {
 	content->getLayoutAttributes().update<engine::reflow::attr::BoxLayout::placement>(ReflowPlacement::eMiddleLeft);
 
 	auto text = make_sptr<uikit::Text>();
+	text->getStaticClassList().add(UikitComponentNames::fieldText);
 
 	auto result = make_sptr<InputText>(clone(content), clone(text));
+	text->stateHost = result;
 	content->setParent(result);
 	content->addChild(uikit::makeFieldSurface(*result));
 	content->addChild(hg::move(text));

@@ -24,6 +24,11 @@ using namespace hg::engine::reflow;
 using namespace hg::engine;
 using namespace hg;
 
+namespace {
+	// The one-line box of the field text (20) plus the 2+2 padding of the field
+	constexpr auto field_height = 24.F;
+}
+
 InputAsset::InputAsset() :
 	Input(nullptr, ReflowClassList {}, nullptr),
 	_value(invalid_asset_guid) {}
@@ -99,21 +104,13 @@ void InputAsset::setup() {
 	auto lower { make_sptr<uikit::HorizontalLayout>() }; {
 		lower->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, 72.F + 4.F + 16.F });
 		lower->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eRelative, 1.F });
-		lower->set<attr::BoxLayout::minHeight>({ ReflowUnitType::eAbsolute, 20.F });
-		lower->set<attr::BoxLayout::maxHeight>({ ReflowUnitType::eAbsolute, 20.F });
+		lower->set<attr::BoxLayout::minHeight>({ ReflowUnitType::eAbsolute, field_height });
+		lower->set<attr::BoxLayout::maxHeight>({ ReflowUnitType::eAbsolute, field_height });
 	}
 
 	_content->addChild(lower);
 
-	_input = uikit::makeInputText(); {
-		auto& attr = _input->getContent()->getLayoutAttributes();
-		attr.update<attr::BoxLayout::minWidth>({ ReflowUnitType::eRelative, 1.F });
-		attr.update<attr::BoxLayout::maxWidth>({ ReflowUnitType::eRelative, 1.F });
-		attr.update<attr::BoxLayout::minHeight>({ ReflowUnitType::eAbsolute, 20.F });
-		attr.update<attr::BoxLayout::maxHeight>({ ReflowUnitType::eAbsolute, 20.F });
-		attr.update<attr::BoxLayout::padding>(Padding { 4.F, 2.F });
-	}
-
+	_input = makeField();
 	lower->addChild(_input);
 }
 
@@ -314,4 +311,18 @@ void InputAsset::addAcceptedType(AssetTypeId typeId_) {
 void InputAsset::dropAcceptedType(AssetTypeId typeId_) {
 	const auto sub = std::ranges::remove(_acceptedTypes, typeId_);
 	_acceptedTypes.erase(sub.end(), _acceptedTypes.end());
+}
+
+sptr<uikit::InputText> InputAsset::makeField() {
+
+	auto field = uikit::makeInputText();
+
+	auto& attr = field->getContent()->getLayoutAttributes();
+	attr.update<attr::BoxLayout::minWidth>({ ReflowUnitType::eRelative, 1.F });
+	attr.update<attr::BoxLayout::maxWidth>({ ReflowUnitType::eRelative, 1.F });
+	attr.update<attr::BoxLayout::minHeight>({ ReflowUnitType::eAbsolute, field_height });
+	attr.update<attr::BoxLayout::maxHeight>({ ReflowUnitType::eAbsolute, field_height });
+	attr.update<attr::BoxLayout::padding>(Padding { 4.F, 2.F });
+
+	return field;
 }
