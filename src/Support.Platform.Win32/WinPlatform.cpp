@@ -63,6 +63,7 @@ static_assert(input::key::kpEquals == SDLK_KP_EQUALS);
 static_assert(input::mod::shift == SDL_KMOD_SHIFT);
 static_assert(input::mod::ctrl == SDL_KMOD_CTRL);
 static_assert(input::mod::alt == SDL_KMOD_ALT);
+static_assert(input::mod::num == SDL_KMOD_NUM);
 
 namespace {
 	constexpr UINT WM_APP_DRAIN = WM_APP + 1u;
@@ -98,6 +99,7 @@ void WinPlatform::setupThread() {
 
 			const auto hwnd = CreateWindowExW(0, drain_class_name, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, instance, nullptr);
 			::hg::assertrt(hwnd != nullptr);
+			_clipboardOwner.store(hwnd, std::memory_order_release);
 
 			self_.setWaker(
 				[hwnd, threadId = GetCurrentThreadId()]() {
@@ -125,6 +127,7 @@ void WinPlatform::setupThread() {
 			SDL_RemoveEventWatch(&WinPlatform::eventWatch, this);
 			// An in-flight stop() wake must not post to a destroyed (or reused) handle; an empty waker is a no-op.
 			self_.setWaker({});
+			_clipboardOwner.store(nullptr, std::memory_order_release);
 			DestroyWindow(hwnd);
 			UnregisterClassW(drain_class_name, instance);
 			OleUninitialize();
@@ -160,6 +163,9 @@ void WinPlatform::setup() {
 	::hg::assertd(not SDL_WasInit(SDL_INIT_VIDEO));
 
 	/**/
+
+	// Without it SDL never sends composition events; the candidate list stays with the OS, nothing here draws one
+	SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
 
 	const auto sdlInitSuccess = SDL_InitSubSystem(SDL_INIT_VIDEO);
 	if (not sdlInitSuccess) {
@@ -207,6 +213,9 @@ hg::Future<uptr<NativeWindow>> WinPlatform::makeNativeWindow(
 
 			::hg::assertrt(wnd && wnd->sdl());
 
+			// Characters and IME composition arrive only while text input is on
+			SDL_StartTextInput(wnd->sdl());
+
 			/**/
 
 			// Register before the SDL calls below so their synchronous move/resize events find the window.
@@ -250,6 +259,69 @@ Vector<DisplayInfo> WinPlatform::displays() const {
 	return withLock(_displaysLock, [&] { return _displays; });
 }
 
+String WinPlatform::clipboardText() const {
+
+	const auto owner = _clipboardOwner.load(std::memory_order_acquire);
+	if (owner == nullptr || not OpenClipboard(owner)) {
+		return {};
+	}
+
+	auto result = String {};
+	if (const auto handle = GetClipboardData(CF_UNICODETEXT)) {
+		if (const ptr<const wchar_t> wide = static_cast<ptr<const wchar_t>>(GlobalLock(handle))) {
+			// Foreign data need not be terminated, bound the scan by the allocation
+			const auto length = static_cast<int>(wcsnlen(wide, GlobalSize(handle) / sizeof(wchar_t)));
+			const auto bytes = WideCharToMultiByte(CP_UTF8, 0, wide, length, nullptr, 0, nullptr, nullptr);
+			result.resize(bytes);
+			WideCharToMultiByte(CP_UTF8, 0, wide, length, result.data(), bytes, nullptr, nullptr);
+			GlobalUnlock(handle);
+		}
+	}
+
+	CloseClipboard();
+	return result;
+}
+
+void WinPlatform::setClipboardText(const StringView utf8_) {
+
+	const auto owner = _clipboardOwner.load(std::memory_order_acquire);
+	if (owner == nullptr || not OpenClipboard(owner)) {
+		return;
+	}
+
+	const auto bytes = static_cast<int>(utf8_.size());
+	const auto length = MultiByteToWideChar(CP_UTF8, 0, utf8_.data(), bytes, nullptr, 0);
+
+	// Zero-initialized, so the terminator is already in place
+	if (const auto handle = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, (length + 1uz) * sizeof(wchar_t))) {
+		if (const ptr<wchar_t> wide = static_cast<ptr<wchar_t>>(GlobalLock(handle))) {
+			MultiByteToWideChar(CP_UTF8, 0, utf8_.data(), bytes, wide, length);
+			GlobalUnlock(handle);
+
+			// The system owns the handle only once SetClipboardData succeeds
+			if (not EmptyClipboard() || not SetClipboardData(CF_UNICODETEXT, handle)) {
+				GlobalFree(handle);
+			}
+
+		} else {
+			GlobalFree(handle);
+		}
+	}
+
+	CloseClipboard();
+}
+
+void WinPlatform::clearTextComposition() {
+	// SDL text input belongs to the platform thread; the composition sits in the keyboard focus
+	_platformThread.postDetached(
+		[]() {
+			if (auto* const wnd = SDL_GetKeyboardFocus()) {
+				SDL_ClearComposition(wnd);
+			}
+		}
+	);
+}
+
 bool WinPlatform::eventWatch(ptr<void> self_, ptr<SDL_Event> event_) {
 	const auto self = static_cast<ptr<WinPlatform>>(self_);
 	if (self->_platformThread.isCurrent()) {
@@ -276,6 +348,22 @@ bool WinPlatform::eventWatch(ptr<void> self_, ptr<SDL_Event> event_) {
 		case SDL_EVENT_MOUSE_WHEEL: {
 			// Boxed: self + SDL_Event (128 bytes) exceeds the item's inline storage.
 			self->_platformThread.postDetached([self, e = make_uptr<SDL_Event>(*event_)]() { self->translateEvent(*e); });
+			break;
+		}
+		case SDL_EVENT_TEXT_INPUT:
+		case SDL_EVENT_TEXT_EDITING: {
+			// SDL owns the text only for the duration of the watch, so it travels with the hop.
+			const auto* const text = event_->type == SDL_EVENT_TEXT_INPUT ? event_->text.text : event_->edit.text;
+			self->_platformThread.postDetached(
+				[self, e = make_uptr<SDL_Event>(*event_), copy = String { text }]() {
+					if (e->type == SDL_EVENT_TEXT_INPUT) {
+						e->text.text = copy.c_str();
+					} else {
+						e->edit.text = copy.c_str();
+					}
+					self->translateEvent(*e);
+				}
+			);
 			break;
 		}
 		default: break;
@@ -390,6 +478,21 @@ void WinPlatform::translateEvent(ref<const SDL_Event> event_) {
 					event_.type == SDL_EventType::SDL_EVENT_KEY_DOWN,
 					event_.key.mod
 				)
+			);
+			break;
+		}
+		case SDL_EventType::SDL_EVENT_TEXT_INPUT: {
+			Input::get()->bufferEvent(
+				input::event::TextInputEvent::typeId,
+				make_uptr<input::event::TextInputEvent>(String { event_.text.text }, false)
+			);
+			break;
+		}
+		case SDL_EventType::SDL_EVENT_TEXT_EDITING: {
+			// An empty text ends the composition, so it is forwarded as well
+			Input::get()->bufferEvent(
+				input::event::TextInputEvent::typeId,
+				make_uptr<input::event::TextInputEvent>(String { event_.edit.text }, true)
 			);
 			break;
 		}

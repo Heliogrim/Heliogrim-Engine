@@ -278,12 +278,23 @@ namespace hg::test {
 		EXPECT_EQ(press(model, key::a), TextEditKeyAction::eSwallowed);
 		EXPECT_EQ(press(model, key::space), TextEditKeyAction::eSwallowed);
 		for (const auto keypad : {
-				 key::kpDivide, key::kpMultiply, key::kpMinus, key::kpPlus, key::kp1, key::kp9, key::kp0, key::kpPeriod,
-				 key::kpEquals
-			 }) {
-			EXPECT_EQ(press(model, keypad), TextEditKeyAction::eSwallowed);
+				key::kpDivide, key::kpMultiply, key::kpMinus, key::kpPlus, key::kp1, key::kp9, key::kp0, key::kpPeriod,
+				key::kpEquals
+			}) {
+			EXPECT_EQ(press(model, keypad, mod::num), TextEditKeyAction::eSwallowed);
 		}
 		EXPECT_EQ(model.text(), "ab");
+	}
+
+	TEST(TextEditKey, KeypadWithoutNumLockSwallowsOnlyTheOperators) {
+		auto model = modelOf("ab");
+
+		for (const auto keypad : { key::kp1, key::kp9, key::kp0, key::kpPeriod }) {
+			EXPECT_EQ(press(model, keypad), TextEditKeyAction::eUnhandled);
+		}
+		for (const auto keypad : { key::kpDivide, key::kpMultiply, key::kpMinus, key::kpPlus, key::kpEquals }) {
+			EXPECT_EQ(press(model, keypad), TextEditKeyAction::eSwallowed);
+		}
 	}
 
 	TEST(TextEditKey, NonEditingChordsAreUnhandled) {

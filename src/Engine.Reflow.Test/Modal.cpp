@@ -109,6 +109,24 @@ namespace ReflowModule {
 		router.unregisterWindow(other.get());
 	}
 
+	TEST_F(ModalFixture, TextInputGoesToModalWindow) {
+		const auto otherLeaf = modalLeaf("other", &log);
+		const auto other = makeWindow(otherLeaf);
+		router.registerWindow(other);
+		tick(other);
+		router.focus(other, otherLeaf);
+
+		const auto handle = router.openModal(window, modalLeaf("m", &log), []() {});
+		settle();
+
+		router.route(other, engine::input::event::TextInputEvent { String { "x" }, false });
+
+		EXPECT_EQ(filtered("text:"), Vector<string> { "text:m" });
+
+		router.closeModal(handle);
+		router.unregisterWindow(other.get());
+	}
+
 	TEST_F(ModalFixture, TabTrapped) {
 		c->focusable = true;
 

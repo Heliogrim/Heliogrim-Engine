@@ -112,22 +112,23 @@ void WindowManager::setup() {
 			}
 		}
 	);
-	listen.operator()<input::event::KeyboardEvent>(
-		[this](const auto& event_) {
 
-			sptr<Window> wnd { nullptr };
-			for (const auto& entry : _focusOrder) {
-				if (not entry.expired()) {
-					wnd = entry.lock();
-					break;
-				}
-			}
+	const auto routeToFocused = [this](const auto& event_) {
 
-			if (wnd != nullptr) {
-				route(wnd, event_);
+		sptr<Window> wnd { nullptr };
+		for (const auto& entry : _focusOrder) {
+			if (not entry.expired()) {
+				wnd = entry.lock();
+				break;
 			}
 		}
-	);
+
+		if (wnd != nullptr) {
+			route(wnd, event_);
+		}
+	};
+	listen.operator()<input::event::KeyboardEvent>(routeToFocused);
+	listen.operator()<input::event::TextInputEvent>(routeToFocused);
 }
 
 void WindowManager::tidy() {

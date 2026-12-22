@@ -7,6 +7,7 @@ import Engine.Platform;
 #endif
 
 union SDL_Event;
+struct HWND__;
 
 namespace hg::engine {
 	class WinPlatform final :
@@ -47,6 +48,19 @@ namespace hg::engine {
 
 		// Returns the snapshot rebuilt on the platform thread; never touches SDL itself.
 		[[nodiscard]] Vector<platform::DisplayInfo> displays() const override;
+
+	private:
+		// The drain window, set on the platform thread and read by clipboard callers on any thread.
+		std::atomic<ptr<HWND__>> _clipboardOwner { nullptr };
+
+	public:
+		// Win32 clipboard on the calling thread; a clipboard held by another process makes these no-ops.
+		[[nodiscard]] String clipboardText() const override;
+
+		void setClipboardText(const StringView utf8_) override;
+
+	public:
+		void clearTextComposition() override;
 
 	private:
 		mutable concurrent::SpinMutex _displaysLock;

@@ -137,6 +137,31 @@ namespace ReflowModule {
 		EXPECT_EQ(log, (Log { "preview-key:a", "preview-key:b", "preview-key:c", "key-down:c", "key-down:b", "key-down:a" }));
 	}
 
+	TEST_F(RouterFixture, TextInputGoesToFocusedWidget) {
+		c->textInput = EventReply::consumed();
+		router.focus(window, c);
+
+		EXPECT_TRUE(text("\xC3\xA4").isConsumed());
+
+		EXPECT_EQ(filtered("text"), (Log { "text:c" }));
+		EXPECT_EQ(c->lastText, "\xC3\xA4");
+		EXPECT_FALSE(c->lastComposing);
+	}
+
+	TEST_F(RouterFixture, TextInputWithoutFocusIsUnhandled) {
+		EXPECT_FALSE(text("a").isConsumed());
+		EXPECT_TRUE(filtered("text").empty());
+	}
+
+	TEST_F(RouterFixture, TextInputBubblesToParentWhenLeafDeclines) {
+		b->textInput = EventReply::consumed();
+		router.focus(window, c);
+
+		EXPECT_TRUE(text("a").isConsumed());
+
+		EXPECT_EQ(filtered("text"), (Log { "text:c", "text:b" }));
+	}
+
 	TEST_F(RouterFixture, KeyCodeAboveByteRoutes) {
 		c->logKeyCode = true;
 		router.focus(window, c);

@@ -34,6 +34,9 @@ namespace {
 
 	sptr<Widget> deepest(ref<const Vector<sptr<Widget>>> path_);
 
+	// A copy, handlers may move the focus while it is walked.
+	Vector<sptr<Widget>> focusedPath(ref<const sptr<Window>> window_);
+
 	math::vec2 centred(const math::vec2 client_, const math::vec2 size_) noexcept;
 
 	LayerBand anchorBand(ref<const sptr<Window>> window_, ref<const sptr<Widget>> anchor_);
@@ -254,13 +257,7 @@ EventReply EventRouter::route(ref<const sptr<Window>> requested_, ref<const inpu
 
 	const auto modals = _modals.size();
 
-	// Attention: Copy the focus path, handlers may move the focus while we walk it.
-	Vector<sptr<Widget>> path {};
-	for (const auto& entry : window_->getFocusPath()) {
-		if (auto widget = entry.lock()) {
-			path.push_back(::hg::move(widget));
-		}
-	}
+	const auto path = focusedPath(window_);
 
 	const RouteScope routing { _routeTarget, std::exchange(_routeTarget, deepest(path)) };
 
@@ -303,6 +300,20 @@ EventReply EventRouter::route(ref<const sptr<Window>> requested_, ref<const inpu
 		}
 	}
 
+	return reply;
+}
+
+EventReply EventRouter::route(ref<const sptr<Window>> requested_, ref<const input::event::TextInputEvent> event_) {
+
+	maintainPopups();
+
+	const auto modal = modalWindow();
+	const auto& window_ = modal != nullptr ? modal : requested_;
+	const auto path = focusedPath(window_);
+
+	const RouteScope routing { _routeTarget, std::exchange(_routeTarget, deepest(path)) };
+	const auto reply = bubble(path, event_, &Widget::invokeOnTextInput);
+	apply(window_, reply, nullptr, 0uL);
 	return reply;
 }
 
@@ -1051,6 +1062,16 @@ namespace {
 
 	sptr<Widget> deepest(ref<const Vector<sptr<Widget>>> path_) {
 		return path_.empty() ? nullptr : path_.back();
+	}
+
+	Vector<sptr<Widget>> focusedPath(ref<const sptr<Window>> window_) {
+		Vector<sptr<Widget>> path {};
+		for (const auto& entry : window_->getFocusPath()) {
+			if (auto widget = entry.lock()) {
+				path.push_back(::hg::move(widget));
+			}
+		}
+		return path;
 	}
 
 	math::vec2 centred(const math::vec2 client_, const math::vec2 size_) noexcept {

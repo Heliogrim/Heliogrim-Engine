@@ -220,6 +220,10 @@ EventReply Widget::invokeOnKeyUp(ref<const KeyboardEvent> event_) {
 	return EventResponse::eUnhandled;
 }
 
+EventReply Widget::invokeOnTextInput(ref<const TextInputEvent> event_) {
+	return EventResponse::eUnhandled;
+}
+
 void Widget::setParent(mref<sptr<Widget>> parent_) {
 
 	if (this == NullWidget::instance().get()) {
