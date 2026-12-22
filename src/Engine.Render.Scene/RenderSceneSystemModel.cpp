@@ -1,6 +1,9 @@
-#include "RenderSceneSystemModel.hpp"
+module;
+
+module Engine.Render.Scene;
 
 import Engine.ACS;
+import std;
 
 using namespace hg::engine::render;
 using namespace hg;

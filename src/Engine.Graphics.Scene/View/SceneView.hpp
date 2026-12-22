@@ -4,14 +4,11 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Render.Scene;
 #endif
 
 namespace hg {
 	class Actor;
-}
-
-namespace hg::engine::render {
-	class RenderSceneSystem;
 }
 
 namespace hg::engine::graphics::scene {

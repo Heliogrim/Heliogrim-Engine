@@ -2,6 +2,7 @@
 
 #include <Engine.Common/__macro.hpp>
 
+import Engine.ACS;
 import Engine.Assets.Type;
 import Engine.Common;
 import Engine.Core;

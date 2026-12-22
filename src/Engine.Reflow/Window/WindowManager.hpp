@@ -5,11 +5,8 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Render.Scene;
 #endif
-
-namespace hg::engine::render {
-	class RenderSceneSystem;
-}
 
 namespace hg::engine::scene {
 	class SceneBase;
