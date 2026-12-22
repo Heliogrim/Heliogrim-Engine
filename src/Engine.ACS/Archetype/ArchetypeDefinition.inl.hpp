@@ -263,6 +263,22 @@ namespace hg {
 				};
 		}
 
+		ops.findEntry = [](const StringView key_) -> u32 {
+			for (u32 entry = 0u; entry < info::entry_count; ++entry) {
+				if (::hg::engine::acs::entry_key<info>(entry) == key_) {
+					return entry;
+				}
+			}
+			return ~0u;
+		};
+
+		if constexpr (::hg::engine::acs::archetype_needs_resolve_v<Type_>) {
+			ops.refEntryKey = [](const u32 ordinal_) -> String {
+				const auto entry = ::hg::engine::acs::entry_of_ref<info>(ordinal_);
+				return entry == ~0u ? String {} : ::hg::engine::acs::entry_key<info>(entry);
+			};
+		}
+
 		if constexpr (has_tick_v<Type_>) {
 			ops.tick = [](std::byte* const slots_, const u32 count_, const u32 stride_) {
 				for (u32 index = 0u; index < count_; ++index) {

@@ -23,3 +23,24 @@ void ActorClass::reseat(ref<Actor> dst_, ref<Actor> src_) noexcept {
 	std::destroy_at(std::addressof(src_._label));
 	std::destroy_at(std::addressof(src_._components));
 }
+
+Opt<u32> ActorClass::findEntry(const StringView key_) const noexcept {
+	const auto entry = _ops.findEntry(key_);
+	if (entry == ~0u) {
+		return None;
+	}
+
+	return SomeVal<u32>(entry);
+}
+
+Opt<String> ActorClass::refEntryKey(const u32 ordinal_) const {
+	if (_ops.refEntryKey == nullptr) {
+		return None;
+	}
+
+	auto key = _ops.refEntryKey(ordinal_);
+	if (key.empty()) {
+		return None;
+	}
+	return SomeVal<String>(::hg::move(key));
+}

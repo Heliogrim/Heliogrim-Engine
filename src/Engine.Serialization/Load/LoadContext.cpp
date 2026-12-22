@@ -48,6 +48,10 @@ void LoadContext::warn(ReadError error_) {
 	_warnings.push_back(Entry { ::hg::move(error_), recordPath() });
 }
 
+void LoadContext::warnAt(ReadError error_, String path_, Vector<String> notes_) {
+	_warnings.push_back(Entry { ::hg::move(error_), ::hg::move(path_), ::hg::move(notes_) });
+}
+
 void LoadContext::pushPath(String segment_) {
 	_path.push_back(::hg::move(segment_));
 }
@@ -112,12 +116,23 @@ void LoadContext::forgetArchive(ptr<const void> archive_) {
 	std::erase_if(_read, [archive_](const auto& entry_) { return entry_.first.first == archive_; });
 }
 
+void LoadContext::setPendingRefs(const nmpt<acs::PendingRefs> list_) noexcept {
+	_pendingRefs = list_;
+}
+
+nmpt<acs::PendingRefs> LoadContext::pendingRefs() const noexcept {
+	return _pendingRefs;
+}
+
 Result<void, diag::Diagnostics> LoadContext::finish(
 	ref<diag::DiagnosticSink> sink_,
 	const StringView contextNote_
 ) {
 	for (auto& entry : _warnings) {
 		auto diagnostic = toDiagnostic(entry.error, _url, ::hg::move(entry.path), false);
+		for (auto& note : entry.notes) {
+			diagnostic.addNote(::hg::move(note));
+		}
 		diagnostic.addNote(String { contextNote_ });
 		sink_.emit(::hg::move(diagnostic));
 	}

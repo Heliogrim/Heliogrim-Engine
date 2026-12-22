@@ -64,5 +64,11 @@ namespace hg::engine::acs {
 			std::span<const std::byte> in_,
 			ref<engine::serialization::LoadContext> ctx_
 		);
+
+		// Index of the entry with this path key, `~0u` when the archetype has none.
+		u32 (*findEntry)(StringView key_);
+
+		/* Key of the entry holding the ref with this `visit_refs` ordinal, empty when unknown; null without refs. */
+		String (*refEntryKey)(u32 ordinal_);
 	};
 }

@@ -8,6 +8,10 @@ import Engine.Common;
 import Engine.Diagnostics;
 #endif
 
+namespace hg::engine::acs {
+	class PendingRefs;
+}
+
 namespace hg::engine::serialization {
 	class LoadContext {
 	public:
@@ -22,6 +26,7 @@ namespace hg::engine::serialization {
 		struct Entry {
 			ReadError error;
 			String path;
+			Vector<String> notes {};
 		};
 
 		String _url;
@@ -57,6 +62,9 @@ namespace hg::engine::serialization {
 
 		void warn(ReadError error_);
 
+		/* For warnings about records whose path is no longer on the path stack. */
+		void warnAt(ReadError error_, String path_, Vector<String> notes_);
+
 		[[nodiscard]] size_t warningCount() const noexcept {
 			return _warnings.size();
 		}
@@ -82,6 +90,14 @@ namespace hg::engine::serialization {
 
 		/* Drops every read set of `archive_`; a dying scratch archive calls this so a reused address starts clean. */
 		void forgetArchive(ptr<const void> archive_);
+
+	private:
+		nmpt<acs::PendingRefs> _pendingRefs = nullptr;
+
+	public:
+		void setPendingRefs(const nmpt<acs::PendingRefs> list_) noexcept;
+
+		[[nodiscard]] nmpt<acs::PendingRefs> pendingRefs() const noexcept;
 
 	public:
 		/* Emits warnings to the sink; on a latched failure returns it (with the later ones as notes). */
