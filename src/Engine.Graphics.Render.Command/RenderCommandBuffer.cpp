@@ -39,9 +39,11 @@
 #include "Commands/NextSubpass.hpp"
 #include "Commands/PushConstants.hpp"
 #include "Commands/Scissor.hpp"
+#include "Commands/Timestamp.hpp"
 #include "Commands/UploadBuffer.hpp"
 
 import Engine.Accel.Pipeline;
+import Engine.Graphics;
 import Engine.Graphics.Geometry;
 import std;
 
@@ -548,6 +550,20 @@ void RenderCommandBuffer::copyBuffer(const graph::ResourceHandle src_, const gra
 
 void RenderCommandBuffer::fillBuffer(const graph::ResourceHandle dst_, const u64 offset_, const u64 size_, const u32 value_) noexcept {
 	link(_last, alloc().allocateCommand<FillBufferRCmd>(dst_, offset_, size_, value_).value());
+}
+
+void RenderCommandBuffer::resetTimestamps(ref<const graphics::TimestampPool> pool_, const u32 first_, const u32 count_) noexcept {
+	assertrt(count_ > 0uL && first_ <= pool_.count() && count_ <= pool_.count() - first_ && "Timestamp reset range exceeds the pool.");
+	link(_last, alloc().allocateCommand<ResetTimestampsRCmd>(pool_.pool(), first_, count_).value());
+}
+
+void RenderCommandBuffer::writeTimestamp(
+	ref<const graphics::TimestampPool> pool_,
+	const u32 index_,
+	const vk::PipelineStageFlagBits2 stage_
+) noexcept {
+	assertrt(index_ < pool_.count() && "Timestamp index exceeds the pool.");
+	link(_last, alloc().allocateCommand<WriteTimestampRCmd>(pool_.pool(), index_, stage_).value());
 }
 
 void RenderCommandBuffer::blit(const graph::ResourceView src_, const graph::ResourceView dst_) noexcept {

@@ -42,6 +42,7 @@
 #include "Commands/NextSubpass.hpp"
 #include "Commands/PushConstants.hpp"
 #include "Commands/Scissor.hpp"
+#include "Commands/Timestamp.hpp"
 #include "Commands/UploadBuffer.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -144,7 +145,7 @@ namespace hg::engine::render::cmd {
 	/** Dispatches on `kind` without virtual calls; a fixed switch, so the jump table survives large callbacks. */
 	template <typename Fn_>
 	decltype(auto) visit(const RenderCommand& cmd_, Fn_&& fn_) {
-		static_assert(CommandSet::size <= 42uz);
+		static_assert(CommandSet::size <= 44uz);
 		assert(cmd_.kind < CommandSet::size);
 		HG_RCMD_VISIT_SWITCH
 	}
