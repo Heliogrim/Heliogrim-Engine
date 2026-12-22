@@ -18,6 +18,8 @@ using namespace hg;
 namespace {
 	// shortcut: layouts do not resolve theme box rules, so the gaps read the tokens directly like the status footer.
 	const auto galleryGap = editorTokens.size.islandGap;
+	constexpr auto galleryFieldWidth = 160.F;
+	constexpr auto galleryTextFieldWidth = 120.F;
 	const auto galleryPadding = Padding { editorTokens.size.buttonPad };
 
 	enum class GalleryState : u8 {
@@ -35,6 +37,9 @@ namespace {
 	template <typename Widget_>
 	void applyState(ref<Widget_> widget_, const GalleryState state_);
 
+	template <typename Input_>
+	void setFieldWidth(ref<Input_> input_, const f32 width_);
+
 	void addButtons(ref<VerticalLayout> section_);
 
 	void addSegments(ref<VerticalLayout> section_);
@@ -48,6 +53,8 @@ namespace {
 	void addNotices(ref<VerticalLayout> section_);
 
 	void addTooltips(ref<VerticalLayout> section_, ref<TooltipService> tooltips_);
+
+	void addFields(ref<VerticalLayout> section_);
 
 	[[nodiscard]] sptr<VerticalLayout> makeSection(const StringView title_);
 }
@@ -90,6 +97,10 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<TooltipService> tooltips_) {
 	addTooltips(*tooltips, tooltips_);
 	column->addChild(::hg::move(tooltips));
 
+	auto fields = makeSection("Field states");
+	addFields(*fields);
+	column->addChild(::hg::move(fields));
+
 	/**/
 
 	auto scroll = make_sptr<VScrollBox>();
@@ -129,7 +140,13 @@ namespace {
 	template <typename Widget_>
 	void applyState(ref<Widget_> widget_, const GalleryState state_) {
 		if (state_ == GalleryState::eDisabled) {
-			widget_.setEnabled(false);
+			// Inputs have no setEnabled.
+			if constexpr (requires { widget_.disable(); }) {
+				widget_.disable();
+
+			} else {
+				widget_.setEnabled(false);
+			}
 
 		} else if (state_ == GalleryState::eHover) {
 			widget_.setStyleState(InteractiveStateFlagBits::eHover, true);
@@ -140,6 +157,13 @@ namespace {
 		} else if (state_ == GalleryState::eFocus) {
 			widget_.setStyleState(InteractiveStateFlagBits::eFocus, true);
 		}
+	}
+
+	template <typename Input_>
+	void setFieldWidth(ref<Input_> input_, const f32 width_) {
+		const auto host = input_.getContent();
+		host->template set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, width_ });
+		host->template set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, width_ });
 	}
 
 	void addButtons(ref<VerticalLayout> section_) {
@@ -260,6 +284,60 @@ namespace {
 		row->addChild(::hg::move(live));
 
 		section_.addChild(::hg::move(row));
+	}
+
+	void addFields(ref<VerticalLayout> section_) {
+		const auto makeNumber = [] {
+			auto field = makeInputFloat("m");
+			field->setValue(0.45);
+			setFieldWidth(*field, galleryFieldWidth);
+
+			return field;
+		};
+
+		auto states = makeRow();
+		for (const auto state : { GalleryState::eIdle, GalleryState::eHover, GalleryState::eFocus, GalleryState::eDisabled }) {
+			auto field = makeNumber();
+			applyState(*field, state);
+			states->addChild(::hg::move(field));
+		}
+
+		section_.addChild(::hg::move(states));
+
+		/**/
+
+		auto invalid = makeNumber();
+		invalid->setEditText("1.2.3");
+
+		auto clamped = makeNumber();
+		clamped->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 0., 1. });
+		clamped->setEditText("5");
+		clamped->updateValueAndValidity(true, false);
+
+		auto validation = makeRow();
+		for (auto&& [title, field] : { std::pair { "invalid", invalid }, std::pair { "warning (clamped)", clamped } }) {
+			auto pair = makeSection(title);
+			pair->addChild(field);
+			validation->addChild(::hg::move(pair));
+		}
+
+		section_.addChild(::hg::move(validation));
+
+		/**/
+
+		auto path = makeInputText(UikitComponentNames::fieldMonoText);
+		path->setValue("assets/textures/3f2504e0-4f89-11d3-9a0c-0305e82c3301.ktx");
+
+		auto sentence = makeInputText();
+		sentence->setValue("A long sentence which does not fit into a narrow field and ends in an ellipsis.");
+
+		auto texts = makeRow();
+		for (auto&& field : { path, sentence }) {
+			setFieldWidth(*field, galleryTextFieldWidth);
+			texts->addChild(field);
+		}
+
+		section_.addChild(::hg::move(texts));
 	}
 
 	sptr<VerticalLayout> makeSection(const StringView title_) {
