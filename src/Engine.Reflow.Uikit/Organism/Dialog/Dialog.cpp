@@ -8,6 +8,8 @@
 #include <Engine.Reflow.Uikit/Exp/KitButton.hpp>
 #include <Engine.Reflow.Uikit/Molecule/Layout/Stack.hpp>
 
+#include "../../Molecule/Input/TextEditInput.hpp"
+
 import Engine.Input;
 import Engine.Reflow;
 import std;
@@ -44,7 +46,7 @@ namespace {
 	 * Root of one dialog: owns the result, which fires once, and answers Enter and Escape bubbling up from the buttons.
 	 */
 	class DialogRoot final :
-		public InheritMeta<DialogRoot, uikit::Stack> {
+		public InheritMeta<DialogRoot, uikit::Stack, uikit::TextEditEscapeStop> {
 	public:
 		std::function<void(u32)> onResult;
 		std::function<void()> close;

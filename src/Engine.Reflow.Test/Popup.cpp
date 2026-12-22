@@ -138,6 +138,26 @@ namespace ReflowModule {
 		EXPECT_FALSE(router.hasOpenPopup(window.get()));
 	}
 
+	TEST_F(RouterFixture, PopupFieldEscapeTakesOneLayerPerPress) {
+		const auto input = uikit::makeInputText();
+		discard = router.openPopup(window, input, below(c), c, None, []() {});
+		tick(window);
+		ASSERT_EQ(window->getFocusTarget(), input);
+		text("x");
+
+		EXPECT_TRUE(key(escape).isConsumed());
+		EXPECT_TRUE(input->edit().text().empty());
+		EXPECT_TRUE(input->state().isFocus());
+		EXPECT_TRUE(router.hasOpenPopup(window.get()));
+
+		EXPECT_TRUE(key(escape).isConsumed());
+		EXPECT_FALSE(input->state().isFocus());
+		EXPECT_TRUE(router.hasOpenPopup(window.get()));
+
+		key(escape);
+		EXPECT_FALSE(router.hasOpenPopup(window.get()));
+	}
+
 	TEST_F(RouterFixture, PopupParentCloseClosesChildren) {
 		c->focusable = true;
 		router.focus(window, c);

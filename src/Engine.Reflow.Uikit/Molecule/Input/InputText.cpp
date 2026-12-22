@@ -111,6 +111,11 @@ EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 		return EventResponse::eUnhandled;
 	}
 
+	// Enter accepts the composed text first, then commits like any other Enter
+	if (auto composed = takeCompositionOnEnter(_edit, event_); not composed.empty()) {
+		static_cast<void>(invokeOnTextInput(TextInputEvent { ::hg::move(composed), false }));
+	}
+
 	const auto [reply, action] = routeTextEditKey(_edit, event_, platformTextClipboard());
 	if (action == TextEditKeyAction::eUnhandled) {
 		return reply;
@@ -120,9 +125,17 @@ EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 		markAsDirty();
 
 	} else if (action == TextEditKeyAction::eCommit) {
-		updateValueAndValidity(true, true);
+		if (isDirty()) {
+			updateValueAndValidity(true, true);
+		}
+		_edit.selectAll();
 
 	} else if (action == TextEditKeyAction::eCancel) {
+		// A pristine field has nothing to revert, so Escape leaves it
+		if (not isDirty()) {
+			return EventReply { reply }.withFocus(textEditEscapeTarget(shared_from_this()));
+		}
+
 		_edit.reset(value());
 		settleStatus(InputControlStatus::eValid);
 		markAsPristine();
