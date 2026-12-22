@@ -276,6 +276,54 @@ namespace hg::test::gpu {
 		EXPECT_TRUE(renderTexels(inputs).has_value());
 	}
 
+	TEST_F(UiGpu, FractionalScissorRoundsOutward) {
+		constexpr auto side = static_cast<float>(sceneSide);
+		const math::Extent2f32 full { side, side, 0.F, 0.F };
+		reflow::ReflowCommandBuffer records {};
+		records.pushRootScissor(full);
+		// a row inside a scroll box at a fractional offset: [2.6, 13.2) must keep its last partial pixel row 13
+		records.pushScissor(math::Extent2f32 { 10.6F, 10.6F, 2.6F, 2.6F });
+		records.drawRect({ 0.F, 0.F }, { side, side }, { 0u, 0u, 255u, 255u });
+		[[maybe_unused]] const auto popped = records.popScissor();
+		records.pushRootScissor(full);
+
+		UiInputs inputs {};
+		FrameSync sync { .waits = {}, .waitStages = {}, .signals = {} };
+		ReflowCapture capture { device() };
+		capture.fill(targetKey, records, inputs, sync);
+
+		ASSERT_EQ(inputs.opaque.size(), 1uz);
+		const auto& scissor = inputs.opaque[0].scissor;
+		EXPECT_EQ(scissor.offset.x, 2);
+		EXPECT_EQ(scissor.offset.y, 2);
+		EXPECT_EQ(scissor.extent.width, 12uL);
+		EXPECT_EQ(scissor.extent.height, 12uL);
+	}
+
+	TEST_F(UiGpu, FractionalNegativeScissorKeepsItsFarEdge) {
+		constexpr auto side = static_cast<float>(sceneSide);
+		const math::Extent2f32 full { side, side, 0.F, 0.F };
+		reflow::ReflowCommandBuffer records {};
+		records.pushRootScissor(full);
+		// scrolled partly above the window: [-3.4, 7.2) keeps pixel rows 0..7
+		records.pushScissor(math::Extent2f32 { 10.6F, 10.6F, -3.4F, -3.4F });
+		records.drawRect({ 0.F, 0.F }, { side, side }, { 0u, 0u, 255u, 255u });
+		[[maybe_unused]] const auto popped = records.popScissor();
+		records.pushRootScissor(full);
+
+		UiInputs inputs {};
+		FrameSync sync { .waits = {}, .waitStages = {}, .signals = {} };
+		ReflowCapture capture { device() };
+		capture.fill(targetKey, records, inputs, sync);
+
+		ASSERT_EQ(inputs.opaque.size(), 1uz);
+		const auto& scissor = inputs.opaque[0].scissor;
+		EXPECT_EQ(scissor.offset.x, 0);
+		EXPECT_EQ(scissor.offset.y, 0);
+		EXPECT_EQ(scissor.extent.width, 8uL);
+		EXPECT_EQ(scissor.extent.height, 8uL);
+	}
+
 	TEST_F(UiGpu, ImageChangeSplitsRuns) {
 		constexpr auto side = static_cast<float>(sceneSide);
 		const math::Extent2f32 full { side, side, 0.F, 0.F };

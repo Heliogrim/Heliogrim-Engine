@@ -277,18 +277,21 @@ namespace {
 				idx < imageIt->first ? imageIt->first : imageIt->last
 			);
 			const auto& scissor = records_._scissors[scissorIt->idx];
-			/* VUID-vkCmdSetScissor-x-00595: clip a negative offset into the extent */
-			const auto x = static_cast<s32>(scissor.offsetX);
-			const auto y = static_cast<s32>(scissor.offsetY);
-			const auto width = std::max(static_cast<s32>(scissor.width) + std::min(x, 0), 0);
-			const auto height = std::max(static_cast<s32>(scissor.height) + std::min(y, 0), 0);
+			/* round outward so every pixel the float rect touches stays inside; VUID-vkCmdSetScissor-x-00595: clamp the offset to >= 0 */
+			const auto x = std::max(static_cast<s32>(std::floor(scissor.offsetX)), 0);
+			const auto y = std::max(static_cast<s32>(std::floor(scissor.offsetY)), 0);
+			const auto right = static_cast<s32>(std::ceil(scissor.offsetX + scissor.width));
+			const auto bottom = static_cast<s32>(std::ceil(scissor.offsetY + scissor.height));
+			const auto width = std::max(right - x, 0);
+			const auto height = std::max(bottom - y, 0);
+
 			const auto inImage = idx >= imageIt->first && idx < imageIt->last;
 			draws_.push_back(
 				UiDraw {
 					.firstIndex = indexBase_ + idx,
 					.indexCount = next - idx,
 					.scissor = vk::Rect2D {
-						vk::Offset2D { std::max(x, 0), std::max(y, 0) },
+						vk::Offset2D { x, y },
 						vk::Extent2D { static_cast<u32>(width), static_cast<u32>(height) }
 					},
 					.imageView = inImage ? viewOf(records_._images[imageIt->idx]) : 0uLL
