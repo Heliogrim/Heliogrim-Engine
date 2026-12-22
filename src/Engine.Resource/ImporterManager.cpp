@@ -1,4 +1,8 @@
-#include "ImporterManager.hpp"
+module;
+
+module Engine.Resource;
+
+import Engine.Common;
 
 using namespace hg::engine::res;
 using namespace hg;

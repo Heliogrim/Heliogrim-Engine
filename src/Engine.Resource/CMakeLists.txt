@@ -2,7 +2,6 @@
 # Setup
 make_library_project(
         LIB_NAME Engine.Resource
-        MODULE
         LIB_FOLDER "${IDE_FOLDER}/Engine/IO"
         LIBRARIES ${PROJECT_NAME}::Engine.Assets.System ${PROJECT_NAME}::Engine.Serialization
         ${PROJECT_NAME}::Engine.Filesystem ${PROJECT_NAME}::Engine.Serialization.Layouts

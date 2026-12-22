@@ -1,3 +1,5 @@
+module;
+
 #include <cassert>
 #include <Engine.Common/__macro.hpp>
 
@@ -10,10 +12,14 @@
 /**/
 #endif
 
-#include "Watcher.hpp"
+module Engine.Resource;
 
 import Engine.Asserts;
+import Engine.Common;
+import Engine.Filesystem;
 import std;
+
+import :Indexer.Watcher;
 
 using namespace hg::engine::res;
 using namespace hg;

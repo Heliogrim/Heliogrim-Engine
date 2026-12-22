@@ -1,0 +1,10 @@
+module;
+
+export module Engine.Resource:Loader.SourceLoader.SourceLoadOptions;
+
+import Engine.Common;
+import std;
+
+export namespace hg::engine::resource::loader {
+    struct SourceLoadOptions { };
+}

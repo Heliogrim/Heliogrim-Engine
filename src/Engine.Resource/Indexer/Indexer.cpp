@@ -1,6 +1,9 @@
-#include "Indexer.hpp"
+module;
+
+module Engine.Resource;
 
 import Engine.Common;
+import Engine.Filesystem;
 
 using namespace hg::engine::res;
 using namespace hg;

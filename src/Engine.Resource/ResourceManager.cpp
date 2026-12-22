@@ -1,6 +1,8 @@
-#include "ResourceManager.hpp"
+module;
 
 #include <Engine.Common/__macro.hpp>
+
+module Engine.Resource;
 
 import Engine.Common;
 import Engine.Core;

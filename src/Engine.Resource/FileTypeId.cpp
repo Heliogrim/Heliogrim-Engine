@@ -1,5 +1,8 @@
-#include "FileTypeId.hpp"
+module;
 
+module Engine.Resource;
+
+import Engine.Common;
 import std;
 
 using namespace hg::engine::res;
