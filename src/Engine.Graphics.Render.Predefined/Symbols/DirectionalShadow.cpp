@@ -1,6 +1,6 @@
-#include "DirectionalShadow.hpp"
+module;
 
-#include "../Descriptions/DepthBuffer.hpp"
+module Engine.Graphics.Render.Predefined;
 
 import Engine.Common;
 

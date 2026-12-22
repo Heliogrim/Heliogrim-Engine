@@ -1,8 +1,8 @@
-#include "BrdfBase.hpp"
+module;
 
 #include <stddef.h>
 
-#include "IrIntermediate.hpp"
+module Engine.Graphics.Render.Predefined;
 
 import Engine.Common;
 import Engine.Graphics;

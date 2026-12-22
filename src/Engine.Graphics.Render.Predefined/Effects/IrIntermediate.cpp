@@ -1,6 +1,9 @@
-#include "IrIntermediate.hpp"
+module;
 
+#include <Engine.Common/__macro.hpp>
 #include <Engine.Common/String/Utf8String.hpp>
+
+module Engine.Graphics.Render.Predefined;
 
 import Engine.Common;
 import Engine.Logging;

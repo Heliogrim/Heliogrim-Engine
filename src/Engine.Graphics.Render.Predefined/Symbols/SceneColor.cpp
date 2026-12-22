@@ -1,6 +1,6 @@
-#include "SceneColor.hpp"
+module;
 
-#include "../Descriptions/ColorBuffer.hpp"
+module Engine.Graphics.Render.Predefined;
 
 import Engine.Common;
 

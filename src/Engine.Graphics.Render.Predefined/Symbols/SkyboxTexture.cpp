@@ -1,6 +1,6 @@
-#include "SkyboxTexture.hpp"
+module;
 
-#include "../Descriptions/SkyboxColorBuffer.hpp"
+module Engine.Graphics.Render.Predefined;
 
 import Engine.Common;
 

@@ -1,6 +1,6 @@
-#include "BrdfIrradiance.hpp"
+module;
 
-#include "../Descriptions/BrdfIrradianceBuffer.hpp"
+module Engine.Graphics.Render.Predefined;
 
 import Engine.Common;
 

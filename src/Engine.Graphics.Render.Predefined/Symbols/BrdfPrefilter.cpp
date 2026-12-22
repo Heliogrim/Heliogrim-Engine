@@ -1,6 +1,6 @@
-#include "BrdfPrefilter.hpp"
+module;
 
-#include "../Descriptions/BrdfPrefilterBuffer.hpp"
+module Engine.Graphics.Render.Predefined;
 
 import Engine.Common;
 
