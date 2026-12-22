@@ -593,4 +593,26 @@ namespace ReflowModule {
 
 		EXPECT_EQ(text->get<attr::TextStyle::color>(), blue);
 	}
+
+	TEST(Description, InputTextValueFallsBackToTextStyle) {
+		const engine::color blue { 0.F, 0.F, 1.F, 1.F };
+
+		theming::Theme theme {};
+		TextStyleAttributes textStyle {};
+		textStyle.update<attr::TextStyle::color>(blue);
+		theme.addTextStyle("[Text]"sv, ::hg::move(textStyle));
+		Vector<theming::Theme> themes {};
+		themes.emplace_back(::hg::move(theme));
+
+		const auto input = uikit::makeInputText();
+		const auto text = Cast<uikit::Text>(input->getContent()->children()->back());
+		ASSERT_NE(text, nullptr);
+
+		const auto provider = make_sptr<uikit::ThemeProvider>();
+		provider->setChild(input);
+		provider->setProviderThemes(::hg::move(themes));
+		provider->cascadeContextChange(false);
+
+		EXPECT_EQ(text->get<attr::TextStyle::color>(), blue);
+	}
 }

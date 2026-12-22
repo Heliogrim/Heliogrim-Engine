@@ -24,7 +24,7 @@ namespace hg::test {
 			constexpr auto bits = std::array {
 				InteractiveStateFlagBits::eSelected, InteractiveStateFlagBits::eHover,
 				InteractiveStateFlagBits::eFocus, InteractiveStateFlagBits::ePress,
-				InteractiveStateFlagBits::eInvalid, InteractiveStateFlagBits::eDisable
+				InteractiveStateFlagBits::eInvalid, InteractiveStateFlagBits::eWarning, InteractiveStateFlagBits::eDisable
 			};
 			for (const auto bit : bits) {
 				if (states_.unwrap & static_cast<u8>(bit)) {
@@ -318,6 +318,43 @@ namespace hg::test {
 		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::tab, states({ eFocus, eSelected })), t.coal.n4);
 	}
 
+	TEST(EditorTheme, FieldTextHasCaretAndSelectionColor) {
+		const auto input = uikit::makeInputText();
+		const auto text = Cast<uikit::Text>(input->getContent()->children()->back());
+		ASSERT_NE(text, nullptr);
+
+		auto themes = Vector<theming::Theme> {};
+		themes.emplace_back(editor::ui::makeEditorTheme({}));
+
+		auto provider = make_sptr<uikit::ThemeProvider>();
+		provider->setChild(input);
+		provider->setProviderThemes(::hg::move(themes));
+		provider->cascadeContextChange(false);
+
+		const auto& style = text->getStyleAttributes();
+		const auto caret = editor::ui::editorTokens.frost.v500;
+		EXPECT_EQ(style.valueOf<attr::TextStyle::caretColor>(), caret);
+		EXPECT_EQ(style.valueOf<attr::TextStyle::selectionColor>(), editor::ui::withAlpha(caret, 0.30F));
+		EXPECT_EQ(style.valueOf<attr::TextStyle::fontSize>(), 13);
+	}
+
+	TEST(EditorTheme, FieldWarningStateHasRing) {
+		const auto paint = resolvedPaint(uikit::UikitComponentNames::field, states({ InteractiveStateFlagBits::eWarning }));
+		const auto warning = editor::ui::editorTokens.semantic.warning;
+		EXPECT_EQ(paint.valueOf<attr::PaintStyle::borderColor>(), warning);
+		EXPECT_EQ(paint.valueOf<attr::PaintStyle::ringColor>(), editor::ui::withAlpha(warning, 0.15F));
+	}
+
+	TEST(EditorTheme, FieldInvalidAndWarningCombine) {
+		const auto paint = resolvedPaint(
+			uikit::UikitComponentNames::field,
+			states({ InteractiveStateFlagBits::eInvalid, InteractiveStateFlagBits::eWarning })
+		);
+		const auto danger = editor::ui::editorTokens.semantic.danger;
+		EXPECT_EQ(paint.valueOf<attr::PaintStyle::borderColor>(), danger);
+		EXPECT_EQ(paint.valueOf<attr::PaintStyle::ringColor>(), editor::ui::withAlpha(danger, 0.15F));
+	}
+
 	TEST(EditorTheme, DangerTextToken) {
 		EXPECT_EQ(editor::ui::editorTokens.semantic.dangerText, (engine::color { 247.F, 163.F, 166.F, 255.F }));
 	}
@@ -354,7 +391,7 @@ namespace hg::test {
 			     uikit::UikitComponentNames::ghostButtonTextSmall,
 			     editor::ui::EditorUiComponentNames::menuItem,
 			     uikit::UikitComponentNames::treeRow, editor::ui::EditorUiComponentNames::assetTile, "[Card] > background"sv, "[Menu] > background"sv,
-			     uikit::UikitComponentNames::field, "[MenuSpacer] > line"sv, "[DropMarkers]"sv, editor::ui::EditorUiComponentNames::viewportStat,
+			     uikit::UikitComponentNames::field, uikit::UikitComponentNames::fieldText, "[MenuSpacer] > line"sv, "[DropMarkers]"sv, editor::ui::EditorUiComponentNames::viewportStat,
 			     editor::ui::EditorUiComponentNames::shellBase, editor::ui::EditorUiComponentNames::statusFooterDivider, editor::ui::EditorUiComponentNames::statusFooterText,
 			     editor::ui::EditorUiComponentNames::headerBar, editor::ui::EditorUiComponentNames::headerMenuText, editor::ui::EditorUiComponentNames::ctrlkField,
 			     editor::ui::EditorUiComponentNames::ctrlkText,

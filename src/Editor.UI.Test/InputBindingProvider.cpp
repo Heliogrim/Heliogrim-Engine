@@ -14,6 +14,7 @@ import Engine.Common;
 import Engine.Diagnostics;
 import Engine.Input;
 import Engine.Reflow;
+import Engine.Reflow.Uikit;
 import Engine.Scheduler;
 import std;
 
@@ -236,5 +237,66 @@ namespace hg::test {
 
 		auto miss = InlineAutoArray<u32, 4> { 'x' };
 		EXPECT_FALSE(list.invokeLabelled(miss).has_value());
+	}
+
+	TEST_F(InputBindingProvider, FocusedFieldLeavesSaveToBinding) {
+		auto invoked = 0u;
+		auto list = service::InputBindingList {};
+		list.addBinding(
+			binding(
+				"Save",
+				{ ctrlMod, 's' },
+				[&]() -> Result<Arci<Action>, engine::diag::Diagnostic> {
+					++invoked;
+					return engine::diag::Diagnostic::error(editor::codes::edt("no-root-level"), "stop");
+				}
+			)
+		);
+		auto provider = ui::InputBindingProvider { Opt<ref<const service::InputBindingList>> { list }, [](mref<engine::diag::Diagnostic>) {}, {} };
+
+		const auto field = uikit::makeInputText();
+		field->state().set(WidgetStateFlagBits::eFocus);
+		field->invokeOnFocus(FocusEvent { field });
+
+		// The provider only sees what the focused field leaves unhandled, as in key bubbling.
+		const auto event = engine::input::event::KeyboardEvent { 's', true, ctrlMod };
+		ASSERT_EQ(field->invokeOnKeyDown(event).response, EventResponse::eUnhandled);
+		provider.invokeOnKeyDown(event);
+
+		EXPECT_EQ(invoked, 1u);
+	}
+
+	TEST_F(InputBindingProvider, FocusedFieldConsumesCopy) {
+		auto invoked = 0u;
+		auto list = service::InputBindingList {};
+		list.addBinding(
+			binding(
+				"Copy",
+				{ ctrlMod, 'c' },
+				[&]() -> Result<Arci<Action>, engine::diag::Diagnostic> {
+					++invoked;
+					return engine::diag::Diagnostic::error(editor::codes::edt("no-root-level"), "stop");
+				}
+			)
+		);
+		auto provider = ui::InputBindingProvider { Opt<ref<const service::InputBindingList>> { list }, [](mref<engine::diag::Diagnostic>) {}, {} };
+
+		const auto field = uikit::makeInputText();
+		field->state().set(WidgetStateFlagBits::eFocus);
+		field->invokeOnFocus(FocusEvent { field });
+
+		const auto event = engine::input::event::KeyboardEvent { 'c', true, ctrlMod };
+		// As in key bubbling: the provider is only called for what the field leaves unhandled.
+		const auto reply = field->invokeOnKeyDown(event);
+		if (reply.response == EventResponse::eUnhandled) {
+			provider.invokeOnKeyDown(event);
+		}
+
+		EXPECT_EQ(reply.response, EventResponse::eConsumed);
+		EXPECT_EQ(invoked, 0u);
+
+		// The binding is live, so the field is what kept the key from it.
+		provider.invokeOnKeyDown(event);
+		EXPECT_EQ(invoked, 1u);
 	}
 }
