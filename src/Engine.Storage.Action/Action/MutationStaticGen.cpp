@@ -1,3 +1,3 @@
-#include "MutationStaticGen.hpp"
+module Engine.Storage.Action;
 
 using namespace hg;

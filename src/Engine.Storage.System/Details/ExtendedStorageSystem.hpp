@@ -7,14 +7,6 @@ namespace hg::engine::resource {
 }
 
 namespace hg::engine::storage {
-	template <typename>
-	class IoMutationGuard;
-
-	template <typename>
-	class IoQueryGuard;
-}
-
-namespace hg::engine::storage {
 	class ExtendedStorageSystem final :
 		public StorageSystem {
 	public:

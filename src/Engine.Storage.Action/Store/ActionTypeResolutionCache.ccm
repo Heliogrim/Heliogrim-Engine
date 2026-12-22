@@ -1,0 +1,24 @@
+module;
+
+export module Engine.Storage.Action:Store.ActionTypeResolutionCache;
+
+import Engine.Common;
+import std;
+
+import :Action.ActionTypeInfo;
+import :Mutation;
+import :Query;
+import :Store.ActionResolutionFactory;
+
+export namespace hg::engine::storage {
+	struct ActionTypeResolutionCache {
+	public:
+		using this_type = ActionTypeResolutionCache;
+
+		using resolution_key = ActionTypeInfo;
+
+	public:
+		Vector<std::pair<resolution_key, UniquePtr<system::ActionResolutionFactory<Query>>>> queryActions {};
+		Vector<std::pair<resolution_key, UniquePtr<system::ActionResolutionFactory<Mutation>>>> mutationActions {};
+	};
+}

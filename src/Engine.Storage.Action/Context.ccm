@@ -1,0 +1,20 @@
+module;
+
+export module Engine.Storage.Action:Context;
+
+import Engine.IO.Dispatcher;
+import std;
+
+import :Store.ResourceAccessStore;
+import :Store.ResourceObjectStore;
+import :Store.StackCache;
+
+export namespace hg::engine::storage {
+	struct Context {
+		ResourceAccessStore accessStore;
+		ResourceObjectStore objectStore;
+		StackCache stacks;
+		// Null or stopped: files are read and written synchronously on the calling thread. Never nulled after setup, so concurrent readers see a stable pointer.
+		ptr<io::IoSystem> io = nullptr;
+	};
+}

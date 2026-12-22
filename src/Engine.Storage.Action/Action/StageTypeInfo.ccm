@@ -1,0 +1,16 @@
+module;
+
+export module Engine.Storage.Action:Action.StageTypeInfo;
+
+import Engine.Common;
+import Engine.Reflect;
+import std;
+
+export namespace hg::engine::storage {
+	struct StageTypeInfo {
+		refl::PartialTypeInfo storage {};
+		refl::FullTypeInfo resource {};
+		/**/
+		refl::FullTypeInfo input {};
+	};
+}

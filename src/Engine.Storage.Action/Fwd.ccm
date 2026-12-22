@@ -1,0 +1,20 @@
+module;
+
+export module Engine.Storage.Action:Fwd;
+
+import std;
+
+// ExtendedStorageSystem stays attached to the global module: Engine.Storage.System still declares it outside any module and imports this one.
+export extern "C++" {
+	namespace hg::engine::storage {
+		class ExtendedStorageSystem;
+	}
+}
+
+export namespace hg::engine::storage {
+	class Action;
+	class Query;
+	class Mutation;
+
+	struct Context;
+}

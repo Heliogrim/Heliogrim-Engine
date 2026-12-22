@@ -1,4 +1,4 @@
-#include "QueryDynamicGen.hpp"
+module Engine.Storage.Action;
 
 import Engine.Common;
 import Engine.Reflect;

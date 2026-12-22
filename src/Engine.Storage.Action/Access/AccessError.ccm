@@ -1,0 +1,11 @@
+module;
+
+export module Engine.Storage.Action:Access.AccessError;
+
+import std;
+
+export namespace hg::engine::storage {
+	class AccessError final : public std::runtime_error {
+		using std::runtime_error::runtime_error;
+	};
+}

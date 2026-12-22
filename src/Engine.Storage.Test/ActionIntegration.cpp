@@ -6,6 +6,7 @@
 
 import Engine.Common;
 import Engine.Config;
+import Engine.Pedantic.Resource;
 import Engine.Resource.Archive;
 import Engine.Resource.Blob;
 import Engine.Storage.Action;
