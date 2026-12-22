@@ -98,3 +98,12 @@ std::pair<f32, f32> hg::engine::reflow::caretSpanX(const f32 x_, const f32 width
 
 	return clipSpanX(left, left + 1.F, width_);
 }
+
+f32 hg::engine::reflow::scrollToCaret(const f32 scroll_, const f32 caretX_, const f32 textWidth_, const f32 width_) noexcept {
+
+	// Not std::max, which would pass a NaN width on
+	const auto width = width_ > 0.F ? width_ : 0.F;
+	const auto scroll = std::clamp(scroll_, caretX_ - width, caretX_);
+
+	return std::clamp(scroll, 0.F, std::max(textWidth_ - width, 0.F));
+}

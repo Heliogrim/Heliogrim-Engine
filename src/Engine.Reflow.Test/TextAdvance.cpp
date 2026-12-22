@@ -110,4 +110,55 @@ namespace hg::test {
 		EXPECT_EQ(advance('A'), 10.F);
 		EXPECT_EQ(advance(0x09u), 0.F);
 	}
+
+	TEST(TextAdvance, ScrollFollowsCaretPastRightEdge) {
+		const auto scroll = scrollToCaret(0.F, 100.F, 100.F, 50.F);
+		EXPECT_EQ(scroll, 50.F);
+		EXPECT_GE(100.F - scroll, 0.F);
+		EXPECT_LE(100.F - scroll, 50.F);
+
+		const auto next = scrollToCaret(50.F, 110.F, 110.F, 50.F);
+		EXPECT_EQ(next, 60.F);
+		EXPECT_GE(110.F - next, 0.F);
+		EXPECT_LE(110.F - next, 50.F);
+	}
+
+	TEST(TextAdvance, ScrollTreatsNanWidthAsZero) {
+		EXPECT_EQ(scrollToCaret(0.F, 80.F, 110.F, std::numeric_limits<f32>::quiet_NaN()), 80.F);
+	}
+
+	TEST(TextAdvance, ScrollStaysWhileCaretInside) {
+		const auto scroll = scrollToCaret(60.F, 80.F, 110.F, 50.F);
+		EXPECT_EQ(scroll, 60.F);
+		EXPECT_GE(80.F - scroll, 0.F);
+		EXPECT_LE(80.F - scroll, 50.F);
+	}
+
+	TEST(TextAdvance, ScrollReturnsOnHome) {
+		const auto scroll = scrollToCaret(60.F, 0.F, 110.F, 50.F);
+		EXPECT_EQ(scroll, 0.F);
+		EXPECT_GE(0.F - scroll, 0.F);
+		EXPECT_LE(0.F - scroll, 50.F);
+	}
+
+	TEST(TextAdvance, ScrollIsZeroWhenTextFits) {
+		const auto scroll = scrollToCaret(30.F, 20.F, 40.F, 50.F);
+		EXPECT_EQ(scroll, 0.F);
+		EXPECT_GE(20.F - scroll, 0.F);
+		EXPECT_LE(20.F - scroll, 50.F);
+	}
+
+	TEST(TextAdvance, ScrollClampsWhenTextShrinks) {
+		const auto scroll = scrollToCaret(60.F, 70.F, 70.F, 50.F);
+		EXPECT_EQ(scroll, 20.F);
+		EXPECT_GE(70.F - scroll, 0.F);
+		EXPECT_LE(70.F - scroll, 50.F);
+	}
+
+	TEST(TextAdvance, ScrollFollowsShrinkingBox) {
+		const auto scroll = scrollToCaret(50.F, 100.F, 100.F, 30.F);
+		EXPECT_EQ(scroll, 70.F);
+		EXPECT_GE(100.F - scroll, 0.F);
+		EXPECT_LE(100.F - scroll, 30.F);
+	}
 }

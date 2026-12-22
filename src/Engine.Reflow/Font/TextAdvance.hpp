@@ -37,4 +37,7 @@ namespace hg::engine::reflow {
 
 	/** 1 px caret at x_: kept inside at x_ == width_, empty past it. */
 	[[nodiscard]] extern std::pair<f32, f32> caretSpanX(const f32 x_, const f32 width_) noexcept;
+
+	/** Smallest change of scroll_ that puts caretX_ - scroll inside [0, width_], clamped to [0, max(0, textWidth_ - width_)]. */
+	[[nodiscard]] extern f32 scrollToCaret(const f32 scroll_, const f32 caretX_, const f32 textWidth_, const f32 width_) noexcept;
 }

@@ -41,6 +41,8 @@ namespace hg::engine::reflow::uikit {
 
 	private:
 		Opt<TextEditMarks> _editMarks;
+		/** Caret scroll of the edited line, 0 without marks. */
+		f32 _scroll = 0.F;
 
 	public:
 		/** None hides caret and selection; with marks the text stays on one line. */
@@ -101,6 +103,9 @@ namespace hg::engine::reflow::uikit {
 	private:
 		/** X of the single edited line relative to the content origin. */
 		[[nodiscard]] f32 lineShift(ref<const reflow::Font> font_) const;
+
+		/** _scroll moved as little as keeps the caret at byte caret_ inside the current box. */
+		[[nodiscard]] f32 scrollFor(ref<const reflow::Font> font_, const String::size_type caret_) const;
 
 		void resolveTextStyle();
 
