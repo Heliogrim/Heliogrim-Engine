@@ -1,22 +1,24 @@
-#pragma once
+module;
 
 #include <Engine.Common/Sal.hpp>
 #include <Engine.Utils/_CTRL.hpp>
 
-#include "__fwd.hpp"
-#include "IAssetRegistry.hpp"
-#include "Options/FindPathOptions.hpp"
-#include "Options/FindPathsOptions.hpp"
-#include "Options/RemovePathOptions.hpp"
-#include "Options/RemovePathsOptions.hpp"
+export module Engine.Assets.System:AssetRegistry;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Assets;
+import Engine.Assets.Type;
 import Engine.Common;
 import Engine.Filesystem;
-#endif
+import std;
 
-namespace hg::engine::assets {
+import :Fwd;
+import :IAssetRegistry;
+import :Options.FindPathOptions;
+import :Options.FindPathsOptions;
+import :Options.RemovePathOptions;
+import :Options.RemovePathsOptions;
+
+export namespace hg::engine::assets {
 	class AssetRegistry :
 		public IAssetRegistry {
 	public:

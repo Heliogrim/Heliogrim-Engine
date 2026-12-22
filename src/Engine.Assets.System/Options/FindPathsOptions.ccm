@@ -1,0 +1,12 @@
+module;
+
+export module Engine.Assets.System:Options.FindPathsOptions;
+
+import Engine.Common;
+import std;
+
+export namespace hg::engine::assets::system {
+    struct FindPathsOptions {
+        bool recursive = true;
+    };
+}

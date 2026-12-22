@@ -1,15 +1,17 @@
-#pragma once
+module;
 
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Common/Sal.hpp>
 
-#include "__fwd.hpp"
+export module Engine.Assets.System:AssetRepository;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Assets.Type;
 import Engine.Common;
-#endif
+import std;
 
-namespace hg::engine::assets::system {
+import :Fwd;
+
+export namespace hg::engine::assets::system {
 	class macro_novtable AssetRepository {
 	public:
 		using this_type = AssetRepository;

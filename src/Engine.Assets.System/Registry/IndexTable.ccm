@@ -1,22 +1,19 @@
-#pragma once
+module;
 
 #include <Engine.Common/Sal.hpp>
 
-#include "Index.hpp"
-#include "IndexTrait.hpp"
-#include "../__fwd.hpp"
+export module Engine.Assets.System:Registry.IndexTable;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Asserts;
+import Engine.Assets.Type;
 import Engine.Common;
-#endif
+import std;
 
-namespace hg::engine::assets::system {
-	template <typename>
-	class IndexTable;
-}
+import :Fwd;
+import :Registry.Index;
+import :Registry.IndexTrait;
 
-namespace hg::engine::assets::system {
+export namespace hg::engine::assets::system {
 	class IndexTableBase {
 	public:
 		template <typename>
@@ -75,9 +72,9 @@ namespace hg::engine::assets::system {
 	public:
 		~IndexTable() override = default;
 	};
+}
 
-	/**/
-
+namespace hg::engine::assets::system {
 	template <typename TypeTraits_, bool TestUnique_, bool TestMultiple_>
 	struct AutoMappingSelector;
 
@@ -112,9 +109,9 @@ namespace hg::engine::assets::system {
 	struct AutoMappingSelector<TypeTraits_, false, false> {
 		static_assert(TypeTraits_::unique || TypeTraits_::multiple);
 	};
+}
 
-	/**/
-
+export namespace hg::engine::assets::system {
 	template <typename Index_>
 	class AutoIndexTable :
 		public IndexTable<Index_> {

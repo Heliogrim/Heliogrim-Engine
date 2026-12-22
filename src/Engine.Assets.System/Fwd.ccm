@@ -1,0 +1,34 @@
+module;
+
+export module Engine.Assets.System:Fwd;
+
+import Engine.Common;
+import std;
+
+// IAssetRegistry stays attached to the global module: Engine.Assets forward-declares it outside any module and cannot import this one.
+export extern "C++" {
+    namespace hg::engine::assets {
+        class IAssetRegistry;
+    }
+}
+
+export namespace hg::engine::assets {
+    class AssetRegistry;
+}
+
+export namespace hg::engine::assets::system {
+    struct AssetDescriptor;
+    class AssetRepository;
+    class InMemAssetRepository;
+
+    /**/
+
+    template <typename>
+    struct IndexTrait;
+
+    template <typename>
+    class AutoIndexTable;
+    template <typename>
+    class IndexTable;
+    class IndexTableBase;
+}

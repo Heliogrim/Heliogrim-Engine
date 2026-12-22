@@ -1,0 +1,13 @@
+module;
+
+export module Engine.Assets.System:Repository.AssetRepositoryItem;
+
+import Engine.Assets.Type;
+import Engine.Common;
+import std;
+
+export namespace hg::engine::assets::system {
+	struct AssetRepositoryItem {
+		Arci<Asset> asset;
+	};
+}

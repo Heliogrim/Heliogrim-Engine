@@ -1,16 +1,18 @@
-#pragma once
+module;
 
 #include <Engine.Common/Sal.hpp>
 
-#include "AssetRepositoryItem.hpp"
-#include "../AssetRepository.hpp"
+export module Engine.Assets.System:Repository.InMemAssetRepository;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Assets.Type;
 import Engine.Common;
-#endif
+import std;
 
-namespace hg::engine::assets::system {
+import :AssetRepository;
+import :Fwd;
+import :Repository.AssetRepositoryItem;
+
+export namespace hg::engine::assets::system {
 	class InMemAssetRepository :
 		public AssetRepository {
 	public:

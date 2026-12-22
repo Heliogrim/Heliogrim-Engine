@@ -1,9 +1,11 @@
-#pragma once
-#if not defined(HG_MODULE_INTERFACE_UNIT)
-import std;
-#endif
+module;
 
-namespace hg::engine::assets::system {
+export module Engine.Assets.System:Error.RepositoryFailure;
+
+import Engine.Common;
+import std;
+
+export namespace hg::engine::assets::system {
 	class RepositoryFailure final :
 		public std::runtime_error {
 	public:
