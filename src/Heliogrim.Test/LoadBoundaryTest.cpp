@@ -354,6 +354,30 @@ namespace LoadBoundaryModule {
 		EXPECT_EQ(String { saved.error().front().code()->key }, "save-refused");
 	}
 
+	TEST_F(LoadBoundary, LevelMarkedWhenNoDomainIsLeft) {
+		writeLevel(0, {});
+
+		// Every domain id is taken, so the loaded actor cannot get a home.
+		auto taken = Vector<engine::acs::DomainId> {};
+		for (auto id = registry()->acquireDomain(); id != engine::acs::volatileDomain; id = registry()->acquireDomain()) {
+			taken.push_back(id);
+		}
+		const auto level = hydrateLevel();
+
+		EXPECT_TRUE(level->getActors().empty());
+		EXPECT_TRUE(level->carriesUnknownData());
+		EXPECT_FALSE(_sink.hasErrors());
+		const auto saved = checkSaveAllowed(*level);
+		EXPECT_FALSE(saved.has_value());
+		if (not saved.has_value()) {
+			EXPECT_EQ(String { saved.error().front().code()->key }, "save-refused");
+		}
+
+		for (const auto id : taken) {
+			registry()->releaseDomain(id);
+		}
+	}
+
 	/* One plain actor per guid; `lastParent_ >= 0` gives the last actor a component with that (invalid) parent. */
 	/* A set `componentGuid_` gives every actor one component carrying that guid. */
 	void writeActors(
