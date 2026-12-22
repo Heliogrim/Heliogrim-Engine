@@ -557,6 +557,10 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		field.states.emplace_back(
 			layer(StyleStates { eFocus }, n.n2, t.frost.v500, withAlpha(t.frost.v500, 0.18F))
 		);
+		// Before eInvalid, so invalid wins when both are set.
+		field.states.emplace_back(
+			layer(StyleStates { eWarning }, None, t.semantic.warning, withAlpha(t.semantic.warning, 0.15F))
+		);
 		field.states.emplace_back(
 			layer(StyleStates { eInvalid }, None, t.semantic.danger, withAlpha(t.semantic.danger, 0.15F))
 		);
@@ -564,6 +568,13 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		disabled.paint.with<attr::PaintStyle::ringWidth>(0.F);
 		field.states.emplace_back(::hg::move(disabled));
 		theme.addComponentStyle(uikit::UikitComponentNames::field, ::hg::move(field));
+	}
+	{
+		auto fieldText = text(font_, t.type.base, TextAlign::eTopLeft, n.n11);
+		fieldText.text.with<attr::TextStyle::caretColor>(t.frost.v500);
+		fieldText.text.with<attr::TextStyle::selectionColor>(withAlpha(t.frost.v500, 0.30F));
+		fieldText.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eDisable }, dimmed(n.n11)));
+		theme.addComponentStyle(uikit::UikitComponentNames::fieldText, ::hg::move(fieldText));
 	}
 	theme.addComponentStyle("[MenuSpacer] > line"sv, surface(n.n6, 0.F));
 	theme.addComponentStyle("[DropMarkers]"sv, surface(withAlpha(t.frost.v500, 0.35F), 0.F));

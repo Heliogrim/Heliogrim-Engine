@@ -272,9 +272,9 @@ SharedPtr<InputFloat> uikit::makeInputFloat() {
 	const auto content = make_sptr<uikit::Stack>();
 	content->getLayoutAttributes().update<engine::reflow::attr::BoxLayout::placement>(ReflowPlacement::eMiddleLeft);
 
-	auto text = make_sptr<uikit::Text>();
-
-	text->getStaticClassList().add(UikitComponentNames::fieldText);
+	auto text = make_sptr<uikit::Text>(ReflowClassList { UikitComponentNames::fieldText }, nullptr);
+	// Second: a theme without a field-text style still styles the value as text.
+	text->getStaticClassList().add("[Text]"sv);
 
 	auto result = make_sptr<InputFloat>(clone(content), clone(text));
 	text->stateHost = result;
