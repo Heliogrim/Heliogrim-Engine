@@ -2,12 +2,12 @@ module;
 
 export module Engine.Render.Scene:RenderSceneRegistry;
 
-import std;
 import Engine.Common;
 import Engine.Reflect;
+import std;
 
-import :RenderSceneSystemSubStorage;
 import :RegistryHelper;
+import :RenderSceneSystemSubStorage;
 
 export namespace hg::engine::render {
 	struct RenderSceneRegistry {
@@ -31,7 +31,7 @@ export namespace hg::engine::render {
 				return;
 			}
 
-			storageMap.insert(std::make_pair(dstMeta, make_uptr<RenderSceneSystemSubStorage<DstType_>>()));
+			storageMap.emplace(dstMeta, make_uptr<RenderSceneSystemSubStorage<DstType_>>());
 		}
 
 	private:
