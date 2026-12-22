@@ -3,6 +3,7 @@
 #include "SceneComponentQueue.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.ACS;
 import Engine.Physics.Scene;
 import Engine.Render.Scene;
 import Engine.Scene;
