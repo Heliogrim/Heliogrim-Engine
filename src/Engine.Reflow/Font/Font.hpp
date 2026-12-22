@@ -62,6 +62,9 @@ namespace hg::engine::reflow {
 
         [[nodiscard]] f32 baselineOffset(const f32 fontSize_, const f32 lineBoxHeight_) const noexcept;
 
+        /** Glyph for code_, or the '?' glyph when the font has none; nullptr for control characters below 0x20, or if '?' is missing too. */
+        [[nodiscard]] nmpt<const FontGlyph> glyphOrFallback(const u32 code_, const u32 fontSize_) const noexcept;
+
         //private:
     public:
         sptr<::hg::engine::graphics::Texture> _atlas;

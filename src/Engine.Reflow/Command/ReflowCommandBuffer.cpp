@@ -1,5 +1,7 @@
 #include "ReflowCommandBuffer.hpp"
 
+#include <Engine.Common/String/Utf8String.hpp>
+
 import Engine.Asserts;
 import Engine.Common;
 import Engine.Graphics;
@@ -641,10 +643,10 @@ void ReflowCommandBuffer::drawText(
 	u32 cii = baseIdx;
 	u32 cvi = baseVtx;
 
-	for (const auto& letter : text_) {
+	for (auto offset = String::size_type { 0uz }; offset < text_.size();) {
 
 		/**/
-		const auto& glyph { font_.glyph(static_cast<u32>(letter), fss) };
+		const auto glyph = font_.glyphOrFallback(decodeUtf8(text_, offset), fss);
 
 		// TODO: Cleanup <=> Command Invocation should not be required to validate draw command
 		if (glyph == nullptr) {

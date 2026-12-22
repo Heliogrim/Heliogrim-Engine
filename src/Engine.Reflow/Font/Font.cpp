@@ -1,5 +1,7 @@
 #include "Font.hpp"
 
+#include "TextAdvance.hpp"
+
 import Engine.Graphics;
 
 using namespace hg::engine::reflow;
@@ -115,6 +117,16 @@ f32 Font::descent(const f32 fontSize_) const noexcept {
 
 f32 Font::baselineOffset(const f32 fontSize_, const f32 lineBoxHeight_) const noexcept {
     return (lineBoxHeight_ + capHeight(fontSize_)) / 2.F;
+}
+
+nmpt<const FontGlyph> Font::glyphOrFallback(const u32 code_, const u32 fontSize_) const noexcept {
+
+    if (not hasGlyph(code_)) {
+        return nullptr;
+    }
+
+    const auto* found = glyph(code_, fontSize_);
+    return found != nullptr ? found : glyph('?', fontSize_);
 }
 
 cref<sptr<::hg::engine::graphics::Texture>> Font::atlas() const noexcept {
