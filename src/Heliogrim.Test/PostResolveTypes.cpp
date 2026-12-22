@@ -8,6 +8,7 @@
 
 import Engine.ACS;
 import Engine.Common;
+import Engine.Level;
 import Engine.Serialization;
 import Engine.Serialization.Structures;
 
@@ -57,6 +58,16 @@ void HeliogrimApi::registerPostResolveSchemes(ref<test_engine::SpawnEngine> engi
 		RefLinkActor::typeId,
 		MakeArchetypeFnSet(&RefLinkActor::actorClass())
 	);
+}
+
+nmpt<Actor> HeliogrimApi::actorByGuid(ref<const ::hg::engine::core::Level> level_, const ActorGuid guid_) {
+	const auto actors = level_.getActors();
+	const auto found = ::hg::FindIf(actors, [&](const auto& actor_) { return actor_->guid() == guid_; });
+	if (found != actors.end()) {
+		return *found;
+	}
+
+	return nullptr;
 }
 
 void HeliogrimApi::writeRefHolder(

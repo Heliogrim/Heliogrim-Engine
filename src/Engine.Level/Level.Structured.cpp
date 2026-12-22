@@ -58,6 +58,13 @@ void access::Structure<engine::core::Level>::hydrate(cref<StructScopedSlot> reco
 	// A contextless load drops `fail`, so the rejection is tracked here as well.
 	bool rejected = false;
 
+	// References are bound once every actor of the load has its home.
+	acs::PendingRefs pending {};
+	const auto outerPending = ctx != nullptr ? ctx->pendingRefs() : nullptr;
+	if (ctx != nullptr) {
+		ctx->setPendingRefs(std::addressof(pending));
+	}
+
 	for (s64 idx = 0; idx < count && not failed(); ++idx) {
 
 		auto record = sequence.getRecordSlot(idx);
@@ -117,8 +124,12 @@ void access::Structure<engine::core::Level>::hydrate(cref<StructScopedSlot> reco
 			}
 		}
 
+		pending.setOwner(static_cast<u32>(staged.size()));
+		const auto mark = pending.size();
+
 		auto re = fnSet->deserialize(record, std::addressof(registry));
 		if (re == nullptr) {
+			pending.truncate(mark);
 			// Malformed or unknown actor record (reported on the load context); a save would drop it.
 			target_.markUnknownData();
 			continue;
@@ -127,17 +138,34 @@ void access::Structure<engine::core::Level>::hydrate(cref<StructScopedSlot> reco
 		staged.emplace_back(VolatileActor<> { ::hg::move(re) });
 	}
 
+	// Only deserialization collects, and the list must not outlive this load.
+	if (ctx != nullptr) {
+		ctx->setPendingRefs(outerPending);
+	}
+
 	if (rejected || failed()) {
 		// All-or-nothing: the load is rejected, so no staged actor may survive in the registry.
 		staged.clear();
 		return;
 	}
 
+	Vector<ptr<Actor>> homed {};
+	homed.reserve(staged.size());
 	for (auto& actor : staged) {
-		if (target_.addActor(::hg::move(actor)) == nullptr) {
+		auto* const home = target_.homeActor(::hg::move(actor));
+		if (home == nullptr) {
 			// `staged` keeps the actor and destroys it; a save would drop it.
 			target_.markUnknownData();
 		}
+		homed.push_back(home);
+	}
+
+	if (ctx != nullptr && pending.size() != 0uz) {
+		acs::reportUnresolved(homed, acs::resolvePending(homed, pending.entries()), *ctx.get());
+	}
+
+	if (auto universe = target_.getUniverse(); universe.has_value()) {
+		universe->publishActors(homed);
 	}
 
 	if (record_.reportUnreadKeys()) {
