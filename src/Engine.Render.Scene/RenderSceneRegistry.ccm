@@ -1,37 +1,15 @@
-#pragma once
+module;
 
-#include "RenderSceneSystemSubStorage.hpp"
+export module Engine.Render.Scene:RenderSceneRegistry;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
+import std;
 import Engine.Common;
 import Engine.Reflect;
-#endif
 
-namespace hg::engine::render {
-	namespace {
-		struct hash_helper {
-			[[nodiscard]] size_t operator()(const ptr<const MetaClass> obj_) const noexcept {
-				constexpr static auto ih = ankerl::unordered_dense::v5_3_3::hash<std::uintptr_t> {};
-				return ih(reinterpret_cast<std::uintptr_t>(obj_));
-			}
-		};
+import :RenderSceneSystemSubStorage;
+import :RegistryHelper;
 
-		template <typename Type_>
-		concept ValidSubStorageType = ClassHasMeta<Type_> &&
-			std::is_move_assignable_v<Type_> &&
-			std::is_move_constructible_v<Type_>;
-
-		template <typename Fn_, class Type_>
-		concept ValidForEachImm = requires(cref<Type_> data_) {
-			{ std::declval<std::decay_t<Fn_>>()(data_) };
-		} && std::is_invocable_v<std::decay_t<Fn_>, cref<Type_>>;
-
-		template <typename Fn_, class Type_>
-		concept ValidPred = requires(ref<const Type_> data_) {
-			{ std::declval<std::decay_t<Fn_>>()(data_) } -> std::same_as<bool>;
-		};
-	}
-
+export namespace hg::engine::render {
 	struct RenderSceneRegistry {
 		Vector<std::pair<const ptr<const MetaClass>, const ptr<const MetaClass>>> mapping;
 

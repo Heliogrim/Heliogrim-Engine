@@ -1,14 +1,17 @@
-#pragma once
+module;
 
 #include <Engine.Common/__macro.hpp>
 
-#include "RenderSceneSystemModel.hpp"
+export module Engine.Render.Scene:RenderSceneSystemSubStorage;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.ACS;
 import Engine.Common;
-#endif
+import Engine.Reflect;
+import std;
 
-namespace hg::engine::render {
+import :RenderSceneSystemModel;
+
+export namespace hg::engine::render {
 	struct macro_novtable RenderSceneSystemSubStorageBase {
 		virtual ~RenderSceneSystemSubStorageBase() noexcept = default;
 

@@ -1,17 +1,17 @@
-#pragma once
+module;
 
-#include "RenderSceneRegistry.hpp"
+export module Engine.Render.Scene:RenderSceneSystem;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.ACS;
 import Engine.Common;
+import Engine.Graphics;
+import Engine.Reflect;
 import Engine.Scene;
-#endif
+import std;
 
-namespace hg::engine::graphics {
-	class SceneResourcePool;
-}
+import :RenderSceneRegistry;
 
-namespace hg::engine::render {
+export namespace hg::engine::render {
 	class RenderSceneSystem :
 		public scene::SceneSystem<RenderSceneSystem> {
 	public:

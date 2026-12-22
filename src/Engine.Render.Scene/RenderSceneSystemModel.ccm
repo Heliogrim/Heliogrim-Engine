@@ -1,25 +1,19 @@
-#pragma once
+module;
 
 #include <Engine.Common/__macro.hpp>
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
+export module Engine.Render.Scene:RenderSceneSystemModel;
+
+import Engine.ACS;
 import Engine.Common;
 import Engine.Reflect;
-#endif
+import std;
 
-namespace hg {
-	class SceneComponent;
-}
-
-namespace hg::engine::acs {
-	class RelocationTable;
-}
-
-namespace hg::engine::render {
+export namespace hg::engine::render {
 	class RenderSceneSystem;
 }
 
-namespace hg::engine::render {
+export namespace hg::engine::render {
 	class macro_novtable RenderSceneSystemModel :
 		public InheritBase<RenderSceneSystemModel> {
 	public:

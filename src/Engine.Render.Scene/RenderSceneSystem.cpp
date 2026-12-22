@@ -1,11 +1,14 @@
-#include "RenderSceneSystem.hpp"
+module;
 
 #include <cassert>
+
+module Engine.Render.Scene;
 
 import Engine.ACS;
 import Engine.Core;
 import Engine.Graphics;
 import Engine.Graphics.Core;
+import std;
 
 using namespace hg::engine::render;
 using namespace hg;

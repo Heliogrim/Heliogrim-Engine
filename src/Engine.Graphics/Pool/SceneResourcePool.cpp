@@ -7,7 +7,6 @@ using namespace hg;
 
 SceneResourcePool::SceneResourcePool(cref<sptr<Device>> device_) :
 	_device(device_),
-	_system(nullptr),
 	staticInstancePool(device_),
 	lightSourcePool(_device) {}
 
@@ -30,8 +29,4 @@ void SceneResourcePool::destroy() {
 
 sptr<Device> SceneResourcePool::device() const noexcept {
 	return _device;
-}
-
-nmpt<engine::render::RenderSceneSystem> SceneResourcePool::system() const noexcept {
-	return _system;
 }

@@ -8,10 +8,6 @@
 import Engine.Common;
 #endif
 
-namespace hg::engine::render {
-	class RenderSceneSystem;
-}
-
 namespace hg::engine::graphics {
 	class SceneResourcePool {
 	public:
@@ -33,12 +29,9 @@ namespace hg::engine::graphics {
 
 	private:
 		sptr<Device> _device;
-		nmpt<render::RenderSceneSystem> _system;
 
 	public:
 		[[nodiscard]] sptr<Device> device() const noexcept;
-
-		[[nodiscard]] nmpt<render::RenderSceneSystem> system() const noexcept;
 
 	private:
 	public:
