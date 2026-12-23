@@ -93,6 +93,8 @@ namespace hg::driver::vk {
             ptr<VkTarget> v2 = nullptr;
             nmpt<const engine::accel::AccelerationPipeline> pipeline = nullptr;
             bool dirty = true;
+            /* the bindless set is bound at set 0 under a compatible layout in this record, per bind point (graphics, compute) */
+            std::array<bool, 2uz> setZero {};
 
             /* keyed by the interface id; the bind commands own the views until `record` returns */
             BindingList bindings;

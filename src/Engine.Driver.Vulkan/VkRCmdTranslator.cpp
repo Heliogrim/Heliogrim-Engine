@@ -43,6 +43,9 @@ namespace {
 
 	template <typename State_>
 	void commitBindings(ref<State_> state_);
+
+	/** Index into `VkState::setZero`. */
+	[[nodiscard]] size_t bindPointOf(ref<const AccelerationPipeline> pipeline_);
 }
 
 uptr<cmd::NativeBatch> VkRCmdTranslator::operator()(
@@ -570,6 +573,9 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::LambdaRCmd& cmd
 	assert(active.has_value());
 
 	(cmd_.fn)(active.value());
+
+	// The lambda may have bound other layouts, which disturbs set 0 and above ("Pipeline Layout Compatibility", design 11.2).
+	state_.setZero = {};
 }
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::AttachResourceRCmd& cmd_) {
@@ -662,6 +668,14 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::PushConstantsRC
 		if (not covered) {
 			throw std::runtime_error("pushConstants range is not fully covered by the push constant ranges of the pipeline.");
 		}
+	}
+
+	// The set-0 layouts declare their push range for all stages (VUID-vkCmdPushConstants-offset-01796).
+	if (state_.pipeline->getBindingLayout().bindless) {
+		stages = ::vk::ShaderStageFlagBits::eAll;
+
+	} else {
+		state_.setZero[bindPointOf(*state_.pipeline)] = false;
 	}
 
 	auto active = state_.cmd.active();
@@ -820,7 +834,22 @@ void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::ScissorRCmd& cm
 }
 
 void VkRCmdTranslator::flush(ref<VkState> state_) {
+	const auto bindSetZero = [&] {
+		const auto point = bindPointOf(*state_.pipeline);
+		if (not state_.setZero[point]) {
+			auto active = state_.cmd.active();
+			active->bindDescriptor(0u, static_cast<::vk::DescriptorSet>(state_.v2->device.bindless().set()));
+			state_.setZero[point] = true;
+		}
+	};
+
 	if (not state_.dirty) {
+		::hg::assertrt(state_.pipeline != nullptr);
+		// A lambda disturbs set 0 without dirtying the state; only that set is rebound, nothing is allocated.
+		if (state_.pipeline->getBindingLayout().bindless) {
+			bindSetZero();
+		}
+
 		return;
 	}
 
@@ -841,10 +870,12 @@ void VkRCmdTranslator::flush(ref<VkState> state_) {
 	}
 
 	const auto groupCount = layout.groups.size();
-	if (groupCount != 0uz) {
+	// Group 0 of a set-0 layout is the device's bindless set: nothing is allocated or written for it.
+	const auto first = layout.bindless ? 1uz : 0uz;
+	if (groupCount > first) {
 		// Largest per-type descriptor count of any one set, so a fresh pool fits an array binding.
 		auto demand = VkDescriptorDemand {};
-		for (const auto& group : layout.groups) {
+		for (const auto& group : std::span { layout.groups.data() + first, groupCount - first }) {
 			auto perSet = VkDescriptorDemand {};
 			for (const auto& element : group.elements) {
 				const auto type = element.type == BindType::eStorageBuffer ? 4uz : element.type == BindType::eTexture ? 0uz :
@@ -857,7 +888,11 @@ void VkRCmdTranslator::flush(ref<VkState> state_) {
 			}
 		}
 
-		target.descriptors.allocate(std::span { layouts.data(), groupCount }, std::span { sets.data(), groupCount }, demand);
+		target.descriptors.allocate(
+			std::span { layouts.data() + first, groupCount - first },
+			std::span { sets.data() + first, groupCount - first },
+			demand
+		);
 	}
 
 	const auto& limits = target.device.limits();
@@ -865,7 +900,7 @@ void VkRCmdTranslator::flush(ref<VkState> state_) {
 	auto& writer = target.writer != nullptr ? *target.writer : localWriter;
 	// a previous flush on this retained writer may have been abandoned by a throw; its entries point at sets the retire already reset
 	writer.discard();
-	for (auto g = 0uz; g < layout.groups.size(); ++g) {
+	for (auto g = first; g < groupCount; ++g) {
 		auto binding = 0u;
 		for (const auto& element : layout.groups[g].elements) {
 			const auto& id = element.id;
@@ -966,7 +1001,15 @@ void VkRCmdTranslator::flush(ref<VkState> state_) {
 	writer.flush(target.device.vkDevice());
 
 	auto active = state_.cmd.active();
-	if (groupCount != 0uz) {
+	if (layout.bindless) {
+		bindSetZero();
+		for (auto g = 1uz; g < groupCount; ++g) {
+			active->bindDescriptor(static_cast<u32>(g), static_cast<::vk::DescriptorSet>(sets[g]));
+		}
+
+	} else if (groupCount != 0uz) {
+		state_.setZero[bindPointOf(*state_.pipeline)] = false;
+
 		auto bound = std::array<::vk::DescriptorSet, maxGroups> {};
 		for (auto g = 0uz; g < groupCount; ++g) {
 			bound[g] = static_cast<::vk::DescriptorSet>(sets[g]);
@@ -1011,5 +1054,9 @@ namespace {
 		if (not descriptorSets.empty()) {
 			active->bindDescriptor(reinterpret_cast<ref<Vector<::vk::DescriptorSet>>>(descriptorSets));
 		}
+	}
+
+	size_t bindPointOf(ref<const AccelerationPipeline> pipeline_) {
+		return Cast<ComputePipeline>(std::addressof(pipeline_)) != nullptr ? 1uz : 0uz;
 	}
 }

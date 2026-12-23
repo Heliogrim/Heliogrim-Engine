@@ -15,6 +15,9 @@ import Engine.Graphics;
 namespace hg::test::gpu {
 	[[nodiscard]] bool validationLayerAvailable();
 
+	/** Fails the current test listing every message. */
+	void expectNoMessages(ref<const Vector<String>> messages_);
+
 	/**
 	 * @details Brings up a headless device per test and fails the test on any validation warning or error.
 	 */
