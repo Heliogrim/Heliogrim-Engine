@@ -43,6 +43,7 @@ namespace hg::engine::render::graph {
 			{ { { { "RG" } }, 23 }, "readback-unsupported-resource", "a readback names a resource that is neither an image nor a buffer" },
 			{ { { { "RG" } }, 24 }, "readback-lifetime-without-readback", "a resource with the readback lifetime is not the target of a readback" },
 			{ { { { "RG" } }, 25 }, "conflicting-readback", "a second readback of one source differs in view or branch scope from the first" },
+			{ { { { "RG" } }, 26 }, "bindless-without-set", "a pass uses a bindless binding but declares no read of an image resource set" },
 		};
 
 		consteval ref<const diag::DiagnosticCodeInfo> rg(const StringView key_) {

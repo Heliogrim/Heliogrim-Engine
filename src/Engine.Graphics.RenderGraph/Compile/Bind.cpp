@@ -37,6 +37,11 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::bind(ref<ExpandedGra
 		auto materials = source_.materialBindingIds(pass.effect);
 		materials.append_range(pass.provided);
 		const auto passAt = locate(pass.where);
+		const auto readsImageSet = std::ranges::any_of(pass.reads, [&](ref<const DeclaredAccess> read_) {
+			const auto* set = std::get_if<SetDesc>(&decl.resources[read_.view.handle.index].desc);
+			return set != nullptr && set->elements == ResourceKind::eImage && (read_.access & Access::eSampled);
+		});
+		auto reported = Vector<String> {};
 
 		for (const auto& id : pass.provided) {
 			const auto has = [&](ref<const ir::InterfaceDesc> desc_) {
@@ -58,6 +63,25 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::bind(ref<ExpandedGra
 			auto graphEntries = Vector<ir::InterfaceEntry> {};
 
 			for (const auto& entry : desc.entries) {
+				// A bindless id names a slot of the device's set, not a graph resource.
+				if (entry.mode == ir::BindMode::eBind && ir::bindlessBinding(entry.id).has_value()) {
+					if (not readsImageSet && not std::ranges::contains(reported, entry.id)) {
+						reported.push_back(entry.id);
+						diags.push_back(
+							diag::Diagnostic::error(
+								codes::rg("bindless-without-set"),
+								std::format(
+									"pass '{}' uses the bindless binding '{}' but declares no read of an image resource set",
+									pass.name,
+									entry.id
+								)
+							)
+							.at(passAt)
+						);
+					}
+					continue;
+				}
+
 				// shortcut: per-draw entries have no class of their own yet, a pass lists them with its material ids until one exists
 				if (entry.mode != ir::BindMode::eBind || entry.cls == ir::BindClass::ePushConstant || std::ranges::contains(
 					materials,
