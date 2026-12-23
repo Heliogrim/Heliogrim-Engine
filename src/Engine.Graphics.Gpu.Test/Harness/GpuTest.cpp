@@ -14,6 +14,15 @@ bool hg::test::gpu::validationLayerAvailable() {
 	);
 }
 
+void hg::test::gpu::expectNoMessages(ref<const Vector<String>> messages_) {
+	String listing {};
+	for (const auto& message : messages_) {
+		listing.append(message).append("\n");
+	}
+
+	EXPECT_TRUE(messages_.empty()) << listing;
+}
+
 void GpuTest::SetUp() {
 
 	if (not validated()) {
@@ -71,11 +80,7 @@ void GpuTest::TearDown() {
 		return;
 	}
 
-	String listing {};
-	for (const auto& message : _validation->messages()) {
-		listing.append(message).append("\n");
-	}
-	EXPECT_TRUE(_validation->messages().empty()) << listing;
+	expectNoMessages(_validation->messages());
 	_validation.reset();
 }
 
