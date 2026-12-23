@@ -285,13 +285,16 @@ void InputFloat::onEdited() {
 Opt<f64> InputFloat::parse() const noexcept {
 
 	const auto result = parseNumber<f64>(_edit.text());
+	const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
 	if (
 		result != None && (
 			// A NaN would pass the clamp as the lower limit
 			not std::isfinite(result.value()) || (
 				getDataAttributes().valueOf<attr::InputData::precision>() == InputFloatPrecision::eF32 &&
 				std::abs(result.value()) > std::numeric_limits<f32>::max()
-			)
+			) ||
+			// Checked before narrowing, so a value on a limit does not count as outside of it
+			result.value() < limits.min || limits.max < result.value()
 		)
 	) {
 		return None;

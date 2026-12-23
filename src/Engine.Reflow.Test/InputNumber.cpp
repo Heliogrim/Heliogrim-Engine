@@ -146,8 +146,8 @@ namespace hg::test {
 		input->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 0., 1. });
 		input->setEditText("5");
 		input->updateValueAndValidity(true, false);
-		EXPECT_EQ(input->value(), 1.);
-		EXPECT_TRUE(warning());
+		EXPECT_EQ(input->value(), 3.);
+		EXPECT_TRUE(invalid());
 	}
 
 	TEST_F(InputIntegral, SetEditTextValidatesLive) {
@@ -227,31 +227,47 @@ namespace hg::test {
 		EXPECT_FALSE(invalid());
 	}
 
-	TEST_F(InputFloat, OutOfRangeCommitClampsAndWarns) {
+	TEST_F(InputFloat, OutOfRangeCommitIsInvalidAndKeepsValue) {
 
 		input->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 0., 1. });
+		input->setValue(0.5);
+		listen();
 
 		commit("5");
-		EXPECT_EQ(input->value(), 1.);
-		EXPECT_EQ(input->edit().text(), "1");
-		EXPECT_TRUE(warning());
-		EXPECT_FALSE(invalid());
-
-		text("0");
+		EXPECT_EQ(input->value(), 0.5);
+		EXPECT_EQ(input->edit().text(), "5");
+		EXPECT_TRUE(invalid());
+		EXPECT_TRUE(input->isDirty());
 		EXPECT_FALSE(warning());
+		EXPECT_TRUE(phases.empty());
 	}
 
-	TEST_F(InputFloat, BlurCommitClampsAndKeepsWarning) {
+	TEST_F(InputFloat, OutOfRangeBlurKeepsLastValue) {
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 0., 1. });
+		input->setValue(0.5);
+		listen();
+
+		type("5");
+		blurAndTick();
+		EXPECT_EQ(input->value(), 0.5);
+		EXPECT_EQ(input->edit().text(), "5");
+		EXPECT_TRUE(invalid());
+		EXPECT_TRUE(input->isDirty());
+		EXPECT_FALSE(warning());
+		EXPECT_TRUE(phases.empty());
+	}
+
+	TEST_F(InputFloat, OutOfRangeShowsInvalidWhileTyping) {
 
 		input->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 0., 1. });
 
 		type("5");
-		blurAndTick();
-		EXPECT_EQ(input->value(), 1.);
-		EXPECT_TRUE(warning());
+		EXPECT_TRUE(invalid());
 
-		type("0");
-		EXPECT_FALSE(warning());
+		key(keys::backspace);
+		text("0");
+		EXPECT_FALSE(invalid());
 	}
 
 	TEST_F(InputFloat, RejectedTextStaysAfterBlur) {
@@ -424,13 +440,31 @@ namespace hg::test {
 		EXPECT_TRUE(invalid());
 	}
 
-	TEST_F(InputIntegral, PrecisionRangeClampsAndFiltersMinus) {
+	TEST_F(InputIntegral, PrecisionRangeIsInvalidAndFiltersMinus) {
 
 		input->getDataAttributes().update<attr::InputData::precision>(uikit::InputIntegralPrecision::eU8);
+		listen();
 
 		commit("-300");
-		EXPECT_EQ(input->value(), 255);
-		EXPECT_TRUE(warning());
+		EXPECT_EQ(input->edit().text(), "300");
+		EXPECT_EQ(input->value(), 0);
+		EXPECT_TRUE(invalid());
+		EXPECT_TRUE(phases.empty());
+	}
+
+	TEST_F(InputIntegral, OutOfRangeCommitIsInvalidAndKeepsValue) {
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<s64> { 0, 10 });
+		input->setValue(5);
+		listen();
+
+		commit("50");
+		EXPECT_EQ(input->value(), 5);
+		EXPECT_EQ(input->edit().text(), "50");
+		EXPECT_TRUE(invalid());
+		EXPECT_TRUE(input->isDirty());
+		EXPECT_FALSE(warning());
+		EXPECT_TRUE(phases.empty());
 	}
 
 	TEST_F(InputFloat, UpDownStepByStep) {
@@ -637,6 +671,30 @@ namespace hg::test {
 		EXPECT_TRUE(key(keys::up).isConsumed());
 		EXPECT_TRUE(phases.empty());
 		EXPECT_EQ(input->edit().text(), "1e");
+		EXPECT_TRUE(invalid());
+	}
+
+	TEST_F(InputFloat, StepOnOutOfRangeTextIsNoOp) {
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 0., 1. });
+		listen();
+		type("5");
+
+		EXPECT_TRUE(key(keys::up).isConsumed());
+		EXPECT_TRUE(phases.empty());
+		EXPECT_EQ(input->edit().text(), "5");
+		EXPECT_TRUE(invalid());
+	}
+
+	TEST_F(InputIntegral, StepOnOutOfRangeTextIsNoOp) {
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<s64> { 0, 10 });
+		listen();
+		type("50");
+
+		EXPECT_TRUE(key(keys::up).isConsumed());
+		EXPECT_TRUE(phases.empty());
+		EXPECT_EQ(input->edit().text(), "50");
 		EXPECT_TRUE(invalid());
 	}
 
