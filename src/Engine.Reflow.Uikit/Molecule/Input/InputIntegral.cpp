@@ -48,7 +48,7 @@ InputIntegral::InputIntegral(mref<SharedPtr<uikit::Stack>> content_, mref<Shared
 			InputIntegralDataAttributes {
 				math::vec2_t<s64> { std::numeric_limits<s64>::min(), std::numeric_limits<s64>::max() },
 				InputIntegralPrecision::eS64,
-				0.,
+				1,
 				0.
 			}
 		},
@@ -115,8 +115,54 @@ void InputIntegral::setEditText(const StringView text_) {
 	showTextEdit(_edit, *_text, state().isFocus());
 }
 
+void InputIntegral::stepBy(const bool up_, const bool fine_, const bool coarse_) {
+
+	const auto base = gestureBase();
+	if (base == None) {
+		return;
+	}
+
+	const auto step = getDataAttributes().valueOf<attr::InputData::step>();
+	constexpr auto coarseMax = std::numeric_limits<s64>::max() / 10;
+	// Ctrl wins over Shift
+	const auto amount = coarse_ ? math::clamp(step, -coarseMax, coarseMax) * 10 : fine_ ? s64 { 1 } : step;
+	// Nothing to add, so nothing to commit
+	if (amount == 0) {
+		return;
+	}
+
+	const auto from = base.value();
+	// Wrapping arithmetic, then saturation where it wrapped
+	const auto wrapped = static_cast<s64>(up_ ?
+		static_cast<u64>(from) + static_cast<u64>(amount) :
+		static_cast<u64>(from) - static_cast<u64>(amount));
+	const auto rises = up_ == (amount >= 0);
+	const auto overflowed = rises ? wrapped < from : wrapped > from;
+	const auto target = not overflowed ? wrapped : rises ? std::numeric_limits<s64>::max() : std::numeric_limits<s64>::min();
+
+	const auto range = bounds();
+	const auto next = math::clamp(target, range.x, range.y);
+
+	_gestureStart = base;
+	commitValue(next, overflowed || next != target);
+	_gestureStart = None;
+
+	_edit.selectAll();
+	showTextEdit(_edit, *_text, state().isFocus());
+}
+
 ref<const TextEditModel> InputIntegral::edit() const noexcept {
 	return _edit;
+}
+
+InputIntegral::value_type InputIntegral::gestureDelta() const noexcept {
+
+	if (_gestureStart == None) {
+		return 0;
+	}
+
+	// A typed start may lie far outside the limits, so the difference wraps instead of overflowing
+	return static_cast<s64>(static_cast<u64>(value()) - static_cast<u64>(_gestureStart.value()));
 }
 
 void InputIntegral::updateValueAndValidity(const bool propagate_, const bool emit_) {
@@ -129,19 +175,8 @@ void InputIntegral::updateValueAndValidity(const bool propagate_, const bool emi
 
 	const auto range = bounds();
 	const auto next = math::clamp(parsed.value(), range.x, range.y);
-	const auto clamped = next != parsed.value();
 
-	/**/
-
-	settleStatus(InputControlStatus::eValid);
-	setValue(next);
-	::hg::discard = _emitter.emit(ReflowEventNames::InputChangeEvent, InputChangeEvent { shared_from_this() });
-
-	markAsPristine();
-
-	_edit.reset(format(next));
-	showTextEdit(_edit, *_text, state().isFocus());
-	setStyleState(InteractiveStateFlagBits::eWarning, clamped);
+	commitValue(next, next != parsed.value());
 }
 
 Widget::listen_handle_type InputIntegral::onInputChange(listen_fn_type<InputChangeEvent> listenFn_) {
@@ -162,7 +197,19 @@ EventReply InputIntegral::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 	auto clipboard = IntegralClipboard { bounds().x < 0 };
 	const auto [reply, action] = routeTextEditKey(_edit, event_, clipboard);
 	if (action == TextEditKeyAction::eUnhandled) {
-		return reply;
+		const auto up = event_._key == input::key::up;
+		if (not up && event_._key != input::key::down) {
+			return reply;
+		}
+
+		const auto coarse = (event_._modifier & input::mod::ctrl) != 0u;
+		// An IME composition keeps its arrows, but a Ctrl chord must not reach the editor shortcuts
+		if (not _edit.composition().empty()) {
+			return coarse ? EventReply::consumed() : reply;
+		}
+
+		stepBy(up, (event_._modifier & input::mod::shift) != 0u, coarse);
+		return EventReply::consumed();
 	}
 
 	if (action == TextEditKeyAction::eEdited) {
@@ -293,6 +340,24 @@ Opt<s64> InputIntegral::parse() const noexcept {
 
 String InputIntegral::format(const s64 value_) const {
 	return std::format(R"({})", value_);
+}
+
+Opt<InputIntegral::value_type> InputIntegral::gestureBase() const noexcept {
+	return isDirty() ? parse() : SomeVal<value_type>(value());
+}
+
+void InputIntegral::commitValue(const value_type next_, const bool clamped_) {
+
+	settleStatus(InputControlStatus::eValid);
+	setValue(next_);
+	markAsPristine();
+
+	_edit.reset(format(next_));
+	showTextEdit(_edit, *_text, state().isFocus());
+	setStyleState(InteractiveStateFlagBits::eWarning, clamped_);
+
+	// Last, a listener reads the settled field
+	::hg::discard = _emitter.emit(ReflowEventNames::InputChangeEvent, InputChangeEvent { shared_from_this() });
 }
 
 /**/
