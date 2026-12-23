@@ -13,6 +13,14 @@ import Engine.Graphics.Types;
 
 namespace hg::engine::graphics {
 	/**
+	 * Forward Declaration BindlessSet.
+	 *
+	 * @author Julius
+	 * @date 23.12.2026
+	 */
+	class BindlessSet;
+
+	/**
 	 * Forward Declaration CommandQueue.
 	 *
 	 * @author Julius
@@ -170,6 +178,17 @@ namespace hg::engine::graphics {
 		concurrent::SpinMutex _samplerMtx;
 		DenseMap<SamplerDesc, VkSampler, std::hash<SamplerDesc>> _samplers;
 
+	private:
+		void destroySamplers() noexcept;
+
+	private:
+		uptr<BindlessSet> _bindless;
+
+	public:
+		/** Created in setup with the default capacity clamped to the device limits; lives until destroy. */
+		[[nodiscard]] ref<BindlessSet> bindless() const noexcept;
+
+	private:
 		nmpt<const Application> _application;
 		ptr<Surface> _surface;
 
@@ -179,6 +198,7 @@ namespace hg::engine::graphics {
 		/* heap-held: Device.hpp only sees forward declarations of vk:: structs */
 		uptr<vk::PhysicalDeviceLimits> _limits;
 
+	private:
 		/**
 		 * Gets queue family index
 		 *

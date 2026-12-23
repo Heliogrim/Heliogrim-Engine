@@ -17,6 +17,9 @@ namespace hg::test {
 			core.multiDrawIndirect = VK_TRUE;
 			core.drawIndirectFirstInstance = VK_TRUE;
 			v12.drawIndirectCount = VK_TRUE;
+			v12.descriptorBindingPartiallyBound = VK_TRUE;
+			v12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
+			v12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
 			limits.maxDrawIndirectCount = 65535uL;
 			limits.maxPerStageDescriptorStorageBuffers = 20uL;
 			limits.maxDescriptorSetStorageBuffers = 20uL;
@@ -52,6 +55,20 @@ namespace hg::test {
 		Supported s {};
 		s.v12.drawIndirectCount = VK_FALSE;
 		EXPECT_TRUE(s.rejectsNaming("drawIndirectCount"));
+	}
+
+	TEST(DeviceRequirements, MissingBindlessFeaturesAreNamed) {
+		Supported partially {};
+		partially.v12.descriptorBindingPartiallyBound = VK_FALSE;
+		EXPECT_TRUE(partially.rejectsNaming("descriptorBindingPartiallyBound"));
+
+		Supported afterBind {};
+		afterBind.v12.descriptorBindingSampledImageUpdateAfterBind = VK_FALSE;
+		EXPECT_TRUE(afterBind.rejectsNaming("descriptorBindingSampledImageUpdateAfterBind"));
+
+		Supported pending {};
+		pending.v12.descriptorBindingUpdateUnusedWhilePending = VK_FALSE;
+		EXPECT_TRUE(pending.rejectsNaming("descriptorBindingUpdateUnusedWhilePending"));
 	}
 
 	TEST(DeviceRequirements, MissingCoreFeaturesAreNamed) {

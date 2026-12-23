@@ -121,6 +121,7 @@ namespace vk {
 	struct PhysicalDeviceFeatures;
 	struct PhysicalDeviceLimits;
 	struct PhysicalDeviceVulkan12Features;
+	struct PhysicalDeviceVulkan12Properties;
 	struct SemaphoreSubmitInfo;
 	struct SparseMemoryBind;
 	struct SubpassDependency;

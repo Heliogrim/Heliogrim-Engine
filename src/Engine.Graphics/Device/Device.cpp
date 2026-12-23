@@ -4,6 +4,7 @@
 #include <Engine.Common/__macro.hpp>
 
 #include "../vkinc.hpp"
+#include "../Bindless/BindlessSet.hpp"
 #include "../Command/CommandQueue.hpp"
 #include "../Library/Types.hpp"
 #include "../Memory/MemoryType.hpp"
@@ -64,6 +65,18 @@ Opt<String> hg::engine::graphics::checkDeviceRequirements(
 
 	if (not core_.drawIndirectFirstInstance) {
 		return Some(String { "the GPU lacks the Vulkan 1.0 feature drawIndirectFirstInstance, which the engine requires" });
+	}
+
+	if (not v12_.descriptorBindingPartiallyBound) {
+		return Some(String { "the GPU lacks the Vulkan 1.2 feature descriptorBindingPartiallyBound, which the engine requires" });
+	}
+
+	if (not v12_.descriptorBindingSampledImageUpdateAfterBind) {
+		return Some(String { "the GPU lacks the Vulkan 1.2 feature descriptorBindingSampledImageUpdateAfterBind, which the engine requires" });
+	}
+
+	if (not v12_.descriptorBindingUpdateUnusedWhilePending) {
+		return Some(String { "the GPU lacks the Vulkan 1.2 feature descriptorBindingUpdateUnusedWhilePending, which the engine requires" });
 	}
 
 	if (limits_.maxDrawIndirectCount < requiredDrawIndirectCount) {
@@ -356,6 +369,9 @@ void Device::setup() {
 	pdv12f.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
 	pdv12f.shaderStorageImageArrayNonUniformIndexing = VK_TRUE;
 	pdv12f.runtimeDescriptorArray = VK_TRUE;
+	pdv12f.descriptorBindingPartiallyBound = VK_TRUE;
+	pdv12f.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
+	pdv12f.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
 	pdv12f.drawIndirectCount = VK_TRUE;
 
 	auto pdv13f = vk::PhysicalDeviceVulkan13Features {};
@@ -408,6 +424,9 @@ void Device::setup() {
 			if (!armed) {
 				return;
 			}
+
+			self->_bindless.reset();
+			self->destroySamplers();
 
 			// Families may share one queue; release each distinct queue once, then the allocator, then the device.
 			const auto graphics = self->_graphicsQueue;
@@ -487,6 +506,8 @@ void Device::setup() {
 	}
 	IM_DEBUG_LOG("Acquired vk::Queue's successfully.");
 
+	_bindless = make_uptr<BindlessSet>(*this, BindlessCapacity {});
+
 	rollback.armed = false;
 }
 
@@ -532,10 +553,8 @@ VkSampler Device::sampler(ref<const SamplerDesc> desc_) {
 
 void Device::destroy() {
 
-	for (const auto& entry : _samplers) {
-		vkDevice().destroy(vk::Sampler { entry.second });
-	}
-	_samplers.clear();
+	_bindless.reset();
+	destroySamplers();
 
 	//
 	if (_transferQueue != _graphicsQueue) {
@@ -598,6 +617,19 @@ ptr<CommandQueue> Device::graphicsQueue() const noexcept {
 
 ptr<CommandQueue> Device::transferQueue() const noexcept {
 	return _transferQueue;
+}
+
+void Device::destroySamplers() noexcept {
+
+	for (const auto& entry : _samplers) {
+		vkDevice().destroy(vk::Sampler { entry.second });
+	}
+	_samplers.clear();
+}
+
+ref<BindlessSet> Device::bindless() const noexcept {
+	::hg::assertrt(_bindless != nullptr);
+	return *_bindless;
 }
 
 uint32_t Device::getQueueFamilyIdx(const vk::QueueFlagBits& flag_) const {
