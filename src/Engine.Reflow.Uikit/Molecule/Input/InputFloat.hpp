@@ -62,6 +62,8 @@ namespace hg::engine::reflow::uikit {
 		bool _downBeforeFocus = false;
 		bool _keepSelection = false;
 
+		Opt<value_type> _gestureStart;
+
 	public:
 		[[nodiscard]] SharedPtr<engine::reflow::uikit::Stack> getContent() const noexcept;
 
@@ -74,7 +76,13 @@ namespace hg::engine::reflow::uikit {
 		// Replaces the buffer as if typed: dirty and validated, not committed (gallery and tests)
 		void setEditText(const StringView text_);
 
+		/** Up or down by step (fine_: step/10, coarse_: step*10) from gestureBase(); clamps with eWarning, sends one eCommit, selects all. No-op when gestureBase() is None. */
+		void stepBy(const bool up_, const bool fine_, const bool coarse_ = false);
+
 		[[nodiscard]] ref<const engine::reflow::TextEditModel> edit() const noexcept;
+
+		/** value() minus the gesture's start while a scrub or step runs (read it in InputChangeEvent listeners); 0 otherwise. */
+		[[nodiscard]] value_type gestureDelta() const noexcept;
 
 	private:
 		void onEdited();
@@ -83,6 +91,12 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] Opt<::hg::f64> parse() const noexcept;
 
 		[[nodiscard]] String format(const ::hg::f64 value_) const;
+
+		/** Dirty: parse() (None when invalid); pristine: value(). */
+		[[nodiscard]] Opt<value_type> gestureBase() const noexcept;
+
+		// The shared tail of a typed commit and a step
+		void commitValue(const value_type requested_);
 
 	public:
 		void updateValueAndValidity(bool propagate_, bool emit_) override;

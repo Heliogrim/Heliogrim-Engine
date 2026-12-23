@@ -14,6 +14,9 @@ using namespace hg::engine::reflow;
 using namespace hg;
 
 namespace {
+	// Zero, negative and NaN steps fall back to the default, like a scrub of a whole number field
+	[[nodiscard]] f64 usableStep(const f64 step_) noexcept;
+
 	// A pasted decimal comma reads like a typed one
 	class DecimalPointClipboard final :
 		public TextClipboard {
@@ -37,7 +40,7 @@ InputFloat::InputFloat(mref<SharedPtr<uikit::Stack>> content_, mref<SharedPtr<ui
 			InputFloatDataAttributes {
 				math::dvec2 { -std::numeric_limits<f64>::infinity(), std::numeric_limits<f64>::infinity() },
 				InputFloatPrecision::eF32,
-				0.,
+				0.1,
 				0.
 			}
 		},
@@ -104,8 +107,32 @@ void InputFloat::setEditText(const StringView text_) {
 	showTextEdit(_edit, *_text, state().isFocus());
 }
 
+void InputFloat::stepBy(const bool up_, const bool fine_, const bool coarse_) {
+
+	const auto base = gestureBase();
+	// A non-finite value set by code would pass the clamp as a limit
+	if (base == None || not std::isfinite(base.value())) {
+		return;
+	}
+
+	// Ctrl wins over Shift
+	const auto factor = coarse_ ? 10. : fine_ ? .1 : 1.;
+	const auto step = usableStep(getDataAttributes().valueOf<attr::InputData::step>()) * factor;
+
+	_gestureStart = base;
+	commitValue(base.value() + (up_ ? step : -step));
+	_gestureStart = None;
+
+	_edit.selectAll();
+	showTextEdit(_edit, *_text, state().isFocus());
+}
+
 ref<const TextEditModel> InputFloat::edit() const noexcept {
 	return _edit;
+}
+
+InputFloat::value_type InputFloat::gestureDelta() const noexcept {
+	return _gestureStart == None ? 0. : value() - _gestureStart.value();
 }
 
 void InputFloat::updateValueAndValidity(const bool propagate_, const bool emit_) {
@@ -116,29 +143,7 @@ void InputFloat::updateValueAndValidity(const bool propagate_, const bool emit_)
 		return;
 	}
 
-	const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
-	auto next = parsed.value();
-	const auto clamped = next < limits.min || limits.max < next;
-
-	// Checked before narrowing, so a value on a limit does not count as outside of it
-	if (getDataAttributes().valueOf<attr::InputData::precision>() == InputFloatPrecision::eF32) {
-		next = static_cast<f32>(next);
-	}
-
-	// Clamped after narrowing, which may round past a limit
-	next = math::clamp(next, limits.min, limits.max);
-
-	/**/
-
-	settleStatus(InputControlStatus::eValid);
-	setValue(next);
-	::hg::discard = _emitter.emit(ReflowEventNames::InputChangeEvent, InputChangeEvent { shared_from_this() });
-
-	markAsPristine();
-
-	_edit.reset(format(next));
-	showTextEdit(_edit, *_text, state().isFocus());
-	setStyleState(InteractiveStateFlagBits::eWarning, clamped);
+	commitValue(parsed.value());
 }
 
 Widget::listen_handle_type InputFloat::onInputChange(listen_fn_type<InputChangeEvent> listenFn_) {
@@ -159,7 +164,19 @@ EventReply InputFloat::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 	auto clipboard = DecimalPointClipboard {};
 	const auto [reply, action] = routeTextEditKey(_edit, event_, clipboard);
 	if (action == TextEditKeyAction::eUnhandled) {
-		return reply;
+		const auto up = event_._key == input::key::up;
+		if (not up && event_._key != input::key::down) {
+			return reply;
+		}
+
+		const auto coarse = (event_._modifier & input::mod::ctrl) != 0u;
+		// An IME composition keeps its arrows, but a Ctrl chord must not reach the editor shortcuts
+		if (not _edit.composition().empty()) {
+			return coarse ? EventReply::consumed() : reply;
+		}
+
+		stepBy(up, (event_._modifier & input::mod::shift) != 0u, coarse);
+		return EventReply::consumed();
 	}
 
 	if (action == TextEditKeyAction::eEdited) {
@@ -289,6 +306,40 @@ String InputFloat::format(const f64 value_) const {
 		std::format(R"({:.8})", value_);
 }
 
+Opt<InputFloat::value_type> InputFloat::gestureBase() const noexcept {
+	return isDirty() ? parse() : SomeVal<value_type>(value());
+}
+
+void InputFloat::commitValue(const value_type requested_) {
+
+	const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
+	auto next = requested_;
+	const auto clamped = next < limits.min || limits.max < next;
+
+	// Checked before narrowing, so a value on a limit does not count as outside of it
+	if (getDataAttributes().valueOf<attr::InputData::precision>() == InputFloatPrecision::eF32) {
+		// Narrowing past the widest f32 would give infinity
+		constexpr auto widest = static_cast<f64>(std::numeric_limits<f32>::max());
+		next = static_cast<f32>(math::clamp(next, -widest, widest));
+	}
+
+	// Clamped after narrowing, which may round past a limit
+	next = math::clamp(next, limits.min, limits.max);
+
+	/**/
+
+	settleStatus(InputControlStatus::eValid);
+	setValue(next);
+	markAsPristine();
+
+	_edit.reset(format(next));
+	showTextEdit(_edit, *_text, state().isFocus());
+	setStyleState(InteractiveStateFlagBits::eWarning, clamped);
+
+	// Last, a listener reads the settled field
+	::hg::discard = _emitter.emit(ReflowEventNames::InputChangeEvent, InputChangeEvent { shared_from_this() });
+}
+
 /**/
 
 SharedPtr<InputFloat> uikit::makeInputFloat(const StringView unit_) {
@@ -301,4 +352,12 @@ SharedPtr<InputFloat> uikit::makeInputFloat(const StringView unit_) {
 	uikit::buildFieldContent(*result, *content, hg::move(text), unit_);
 
 	return result;
+}
+
+/**/
+
+namespace {
+	f64 usableStep(const f64 step_) noexcept {
+		return step_ > 0. ? step_ : 0.1;
+	}
 }

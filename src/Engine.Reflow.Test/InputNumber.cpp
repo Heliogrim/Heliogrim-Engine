@@ -55,6 +55,8 @@ namespace hg::test {
 		public RouterFixture {
 	public:
 		sptr<Input_> input;
+		Vector<InputChangePhase> phases;
+		Vector<typename Input_::value_type> deltas;
 
 	public:
 		void SetUp() override {
@@ -65,6 +67,14 @@ namespace hg::test {
 				input = uikit::makeInputIntegral();
 			}
 			mount(input);
+		}
+
+		void listen() {
+			::hg::discard = input->onInputChange([this](ref<const InputChangeEvent> event_) {
+				phases.push_back(event_.phase);
+				deltas.push_back(input->gestureDelta());
+				return EventResponse::eConsumed;
+			});
 		}
 
 		void type(const StringView text_) {
@@ -421,5 +431,242 @@ namespace hg::test {
 		commit("-300");
 		EXPECT_EQ(input->value(), 255);
 		EXPECT_TRUE(warning());
+	}
+
+	TEST_F(InputFloat, UpDownStepByStep) {
+
+		input->setValue(1.);
+		listen();
+		router.focus(window, input);
+
+		EXPECT_TRUE(key(keys::up).isConsumed());
+		EXPECT_NEAR(input->value(), 1.1, 1e-6);
+		EXPECT_EQ(input->edit().selectedText(), input->edit().text());
+		ASSERT_EQ(phases.size(), 1uz);
+		EXPECT_EQ(phases[0], InputChangePhase::eCommit);
+		EXPECT_NEAR(deltas[0], 0.1, 1e-6);
+		EXPECT_EQ(input->gestureDelta(), 0.);
+
+		key(keys::down);
+		key(keys::down);
+		EXPECT_NEAR(input->value(), 0.9, 1e-6);
+	}
+
+	TEST_F(InputFloat, ShiftStepIsFine) {
+
+		input->setValue(1.);
+		router.focus(window, input);
+		key(keys::up, mod::shift);
+
+		EXPECT_NEAR(input->value(), 1.01, 1e-6);
+	}
+
+	TEST_F(InputFloat, CtrlStepIsCoarse) {
+
+		input->setValue(1.);
+		router.focus(window, input);
+
+		EXPECT_TRUE(key(keys::up, mod::ctrl).isConsumed());
+		EXPECT_NEAR(input->value(), 2., 1e-6);
+
+		// Ctrl wins over Shift
+		EXPECT_TRUE(key(keys::down, mod::ctrl | mod::shift).isConsumed());
+		EXPECT_NEAR(input->value(), 1., 1e-6);
+	}
+
+	TEST_F(InputFloat, CtrlStepClamps) {
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 0., 1.5 });
+		input->setValue(1.);
+		router.focus(window, input);
+		key(keys::up, mod::ctrl);
+
+		EXPECT_EQ(input->value(), 1.5);
+		EXPECT_TRUE(warning());
+	}
+
+	TEST_F(InputIntegral, UpDownStepByStep) {
+
+		input->setValue(7);
+		router.focus(window, input);
+
+		key(keys::up);
+		EXPECT_EQ(input->value(), 8);
+		key(keys::down);
+		EXPECT_EQ(input->value(), 7);
+	}
+
+	TEST_F(InputIntegral, ShiftStepIsOne) {
+
+		input->getDataAttributes().update<attr::InputData::step>(5);
+		router.focus(window, input);
+
+		key(keys::up);
+		EXPECT_EQ(input->value(), 5);
+		key(keys::up, mod::shift);
+		EXPECT_EQ(input->value(), 6);
+	}
+
+	TEST_F(InputIntegral, CtrlStepIsTen) {
+
+		input->getDataAttributes().update<attr::InputData::step>(5);
+		input->setValue(7);
+		router.focus(window, input);
+
+		EXPECT_TRUE(key(keys::down, mod::ctrl).isConsumed());
+		EXPECT_EQ(input->value(), -43);
+		key(keys::up, mod::ctrl | mod::shift);
+		EXPECT_EQ(input->value(), 7);
+	}
+
+	TEST_F(InputFloat, StepClampsAndWarns) {
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 0., 1. });
+		input->setValue(1.);
+		listen();
+		router.focus(window, input);
+		key(keys::up);
+
+		EXPECT_EQ(input->value(), 1.);
+		EXPECT_TRUE(warning());
+		ASSERT_EQ(phases.size(), 1uz);
+		EXPECT_EQ(phases[0], InputChangePhase::eCommit);
+		EXPECT_EQ(deltas[0], 0.);
+	}
+
+	TEST_F(InputIntegral, StepAtTypeMaxSaturates) {
+
+		input->getDataAttributes().update<attr::InputData::precision>(uikit::InputIntegralPrecision::eU8);
+		input->setValue(255);
+		router.focus(window, input);
+		key(keys::up);
+
+		EXPECT_EQ(input->value(), 255);
+		EXPECT_TRUE(warning());
+
+		constexpr auto max = std::numeric_limits<s64>::max();
+		input->getDataAttributes().update<attr::InputData::precision>(uikit::InputIntegralPrecision::eS64);
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<s64> { 0, max });
+		input->setValue(max);
+		key(keys::up);
+
+		EXPECT_EQ(input->value(), max);
+		EXPECT_TRUE(warning());
+	}
+
+	TEST_F(InputIntegral, StepSaturatesAtUserAndSignedLimits) {
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<s64> { 0, 10 });
+		input->setValue(10);
+		router.focus(window, input);
+		key(keys::up);
+
+		EXPECT_EQ(input->value(), 10);
+		EXPECT_TRUE(warning());
+
+		constexpr auto min = std::numeric_limits<s64>::min();
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<s64> { min, 0 });
+		input->setValue(min);
+		key(keys::down);
+
+		EXPECT_EQ(input->value(), min);
+		EXPECT_TRUE(warning());
+	}
+
+	TEST_F(InputFloat, StepCommitIsSettledBeforeTheEvent) {
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 0., 1. });
+		auto dirty = true;
+		auto warned = false;
+		::hg::discard = input->onInputChange([this, &dirty, &warned](ref<const InputChangeEvent>) {
+			dirty = input->isDirty();
+			warned = warning();
+			return EventResponse::eConsumed;
+		});
+
+		type("1");
+		key(keys::up);
+
+		EXPECT_FALSE(dirty);
+		EXPECT_TRUE(warned);
+	}
+
+	TEST_F(InputIntegral, StepCommitIsSettledBeforeTheEvent) {
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<s64> { 0, 10 });
+		auto dirty = true;
+		auto warned = false;
+		::hg::discard = input->onInputChange([this, &dirty, &warned](ref<const InputChangeEvent>) {
+			dirty = input->isDirty();
+			warned = warning();
+			return EventResponse::eConsumed;
+		});
+
+		type("10");
+		key(keys::up);
+
+		EXPECT_FALSE(dirty);
+		EXPECT_TRUE(warned);
+	}
+
+	TEST_F(InputFloat, ZeroStepFallsBackToDefault) {
+
+		input->getDataAttributes().update<attr::InputData::step>(0.);
+		input->setValue(1.);
+		router.focus(window, input);
+		key(keys::up);
+
+		EXPECT_NEAR(input->value(), 1.1, 1e-6);
+	}
+
+	TEST_F(InputIntegral, ZeroStepSendsNothing) {
+
+		input->getDataAttributes().update<attr::InputData::step>(0);
+		listen();
+		router.focus(window, input);
+
+		EXPECT_TRUE(key(keys::up).isConsumed());
+		EXPECT_TRUE(phases.empty());
+	}
+
+	TEST_F(InputFloat, StepOnInvalidTextIsNoOp) {
+
+		listen();
+		type("1e");
+
+		EXPECT_TRUE(key(keys::up).isConsumed());
+		EXPECT_TRUE(phases.empty());
+		EXPECT_EQ(input->edit().text(), "1e");
+		EXPECT_TRUE(invalid());
+	}
+
+	TEST_F(InputFloat, StepFromTypedText) {
+
+		input->setValue(1.);
+		type("2");
+		key(keys::up);
+
+		EXPECT_NEAR(input->value(), 2.1, 1e-6);
+	}
+
+	TEST_F(InputFloat, StepIgnoredDuringComposition) {
+
+		listen();
+		router.focus(window, input);
+		router.route(window, engine::input::event::TextInputEvent { String { "1" }, true });
+		key(keys::up);
+
+		EXPECT_TRUE(phases.empty());
+		EXPECT_EQ(input->edit().composition(), "1");
+	}
+
+	TEST_F(InputFloat, CommitPhaseIsDefault) {
+
+		listen();
+		commit("2");
+
+		ASSERT_EQ(phases.size(), 1uz);
+		EXPECT_EQ(phases[0], InputChangePhase::eCommit);
+		EXPECT_EQ(deltas[0], 0.);
 	}
 }
