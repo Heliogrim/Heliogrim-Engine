@@ -59,6 +59,15 @@ void InputText::tick() {
 	showTextEdit(_edit, *_text, false);
 }
 
+void InputText::onStyleStatesChanged() {
+	InputBase::onStyleStatesChanged();
+
+	// The value text resolves with this field's states, but only the field hears of a change.
+	if (_text != nullptr) {
+		_text->onStyleStatesChanged();
+	}
+}
+
 SharedPtr<uikit::Stack> InputText::getContent() const noexcept {
 	return std::static_pointer_cast<uikit::Stack>(_children.getChild());
 }

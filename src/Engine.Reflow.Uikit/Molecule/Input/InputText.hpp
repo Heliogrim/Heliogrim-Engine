@@ -47,6 +47,8 @@ namespace hg::engine::reflow::uikit {
 
 		void tick() override;
 
+		void onStyleStatesChanged() override;
+
 	private:
 		SharedPtr<engine::reflow::uikit::Text> _text;
 		engine::reflow::TextEditModel _edit;

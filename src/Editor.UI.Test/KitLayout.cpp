@@ -660,6 +660,18 @@ namespace hg::test {
 		expectDisabled(uikit::makeInputIntegral("px"));
 	}
 
+	TEST_F(KitLayout, DisableRecoloursTextFieldValue) {
+		using editor::ui::dimmed;
+
+		const auto field = uikit::makeInputText(uikit::UikitComponentNames::fieldText);
+		const auto provider = mountField(field);
+
+		// No tick: the hosted text has to follow the state by itself.
+		field->disable();
+
+		EXPECT_EQ(field->valueText()->getStyleAttributes().valueOf<attr::TextStyle::color>(), dimmed(editor::ui::editorTokens.coal.n12));
+	}
+
 	TEST_F(KitLayout, FieldUnitSitsAtRightEdge) {
 		using Names = uikit::UikitComponentNames;
 		const auto& t = editor::ui::editorTokens;
