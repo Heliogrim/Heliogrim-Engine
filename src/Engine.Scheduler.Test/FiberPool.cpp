@@ -15,17 +15,21 @@ namespace hg::test {
 		constexpr u32 stressThreads = 8;
 		constexpr u32 stressRounds = 2000;
 		constexpr u32 stressBatch = 5;
-		constexpr u32 trackBound = 4096;
+		// Every acquire creates at most one fiber: a global list this large never destroys a returned fiber.
+		constexpr u32 stressCap = stressThreads * stressRounds * stressBatch;
 
-		// track ids grow process-wide; the stress test creates far fewer than trackBound fibers, so slots never collide
-		std::atomic<u8> inUse[trackBound];
+		// Keyed by fiber identity: track ids grow process-wide, so slots modulo a bound can collide between live fibers.
+		std::mutex inUseLock;
+		std::unordered_set<ptr<fiber::Fiber>> inUse;
 
 		void take(const ptr<fiber::Fiber> fiber_) {
-			EXPECT_EQ(inUse[fiber_->traceTrack % trackBound].exchange(1), 0);
+			const auto lck = std::scoped_lock { inUseLock };
+			EXPECT_TRUE(inUse.insert(fiber_).second);
 		}
 
 		void give(const ptr<fiber::Fiber> fiber_) {
-			EXPECT_EQ(inUse[fiber_->traceTrack % trackBound].exchange(0), 1);
+			const auto lck = std::scoped_lock { inUseLock };
+			EXPECT_EQ(inUse.erase(fiber_), 1uz);
 		}
 
 		void acquireInto(ref<fiber::FiberPool::Local> local_, const u64 count_, ref<Vector<ptr<fiber::Fiber>>> out_) {
@@ -140,7 +144,9 @@ namespace hg::test {
 	}
 
 	TEST(FiberPool, StressCrossWorkerRelease) {
-		fiber::FiberPool pool { trackBound };
+		// A failed earlier run (or --gtest_repeat iteration) may leave fibers marked.
+		inUse.clear();
+		fiber::FiberPool pool { stressCap };
 		std::mutex mtx;
 		std::array<Vector<ptr<fiber::Fiber>>, stressThreads> queues;
 
