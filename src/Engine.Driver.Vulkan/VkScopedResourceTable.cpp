@@ -382,6 +382,11 @@ bool driver::vk::VkScopedResourceTable::commit(
 		return true;
 	}
 
+	// the commit pools lack UPDATE_AFTER_BIND and set 0 belongs to the BindlessSet
+	if (layout.bindless) {
+		::hg::panic("VkScopedResourceTable: a bindless pipeline layout has no legacy commit path");
+	}
+
 	/* Ensure available pools */
 
 	if (_commitPools.empty()) {

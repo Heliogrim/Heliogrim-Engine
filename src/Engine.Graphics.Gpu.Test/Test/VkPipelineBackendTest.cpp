@@ -2,6 +2,10 @@
 
 /**/
 
+#include <spdlog/spdlog.h>
+
+/**/
+
 #include <Engine.Common/String/Utf8String.hpp>
 #include <Engine.Graphics/vkinc.hpp>
 
@@ -15,6 +19,7 @@ import Engine.Accel.Pipeline;
 import Engine.Common;
 import Engine.Graphics.Render.Passes;
 import Engine.Graphics.Types;
+import Engine.Logging;
 import std;
 
 using namespace hg;
@@ -23,6 +28,12 @@ using namespace hg::engine::accel;
 
 namespace hg::test::gpu {
 	namespace {
+		[[nodiscard]] std::string rejectionLog(ref<VkPipelineBackend> backend_, const StringView source_);
+
+		[[nodiscard]] smr<const AccelerationPipeline> buildCompute(
+			ref<VkPipelineBackend> backend_, const StringView source_, const ptr<PipelineArtifact> capture_ = nullptr
+		);
+
 		[[nodiscard]] Opt<String> readShader(const StringView include_) {
 			const auto base = std::filesystem::path { HG_TEST_SHADER_ROOT }.lexically_normal();
 			const auto nameText = fromByteString(include_);
@@ -117,6 +128,123 @@ namespace hg::test::gpu {
 		const auto other = backend.shaderKeyOf(BackendRequest { .effect = lut, .state = lutState });
 		ASSERT_TRUE(other.has_value());
 		EXPECT_NE(*a, *other);
+	}
+
+	namespace {
+		/** Samples nothing: loads one texel through the bindless array and writes it to a set-1 buffer. */
+		constexpr StringView bindlessComputeSource =
+			"@input (mode = bind, id = \"bindless.texture2d\", class = texture) texture2d[] textures;\n"
+			"@input (mode = bind, id = \"bindless.sampler\", class = sampler) sampler[] samplers;\n"
+			"@output (mode = bind, id = \"dst\", class = storage, access = write) block dst { u32[] values; };\n"
+			"@compute (local_size = [64, 1, 1])\n"
+			"fn main() {\n"
+			"\tdst.values[0] = u32(texture_size(textures[0u], samplers[0u], 0).x);\n"
+			"}\n";
+
+		constexpr StringView largePushBindlessSource =
+			"@input (mode = bind, id = \"bindless.texture2d\", class = texture) texture2d[] textures;\n"
+			"@input (mode = bind, id = \"bindless.sampler\", class = sampler) sampler[] samplers;\n"
+			"@output (mode = bind, id = \"dst\", class = storage, access = write) block dst { u32[] values; };\n"
+			"@input (mode = bind, id = \"big\", class = push) block big { u32[18] data; };\n"
+			"@compute (local_size = [64, 1, 1])\n"
+			"fn main() {\n"
+			"\tdst.values[0] = u32(texture_size(textures[0u], samplers[0u], 0).x) + big.data[17];\n"
+			"}\n";
+
+		constexpr StringView wrongDimBindlessSource =
+			"@input (mode = bind, id = \"bindless.texturecube\", class = texture) texture2d[] textures;\n"
+			"@input (mode = bind, id = \"bindless.sampler\", class = sampler) sampler[] samplers;\n"
+			"@output (mode = bind, id = \"dst\", class = storage, access = write) block dst { u32[] values; };\n"
+			"@compute (local_size = [64, 1, 1])\n"
+			"fn main() {\n"
+			"\tdst.values[0] = u32(texture_size(textures[0u], samplers[0u], 0).x);\n"
+			"}\n";
+
+		constexpr StringView wrongClassBindlessSource =
+			"@input (mode = bind, id = \"bindless.sampler\", class = texture) texture2d[] textures;\n"
+			"@input (mode = bind, id = \"smp\", class = sampler) sampler[] samplers;\n"
+			"@output (mode = bind, id = \"dst\", class = storage, access = write) block dst { u32[] values; };\n"
+			"@compute (local_size = [64, 1, 1])\n"
+			"fn main() {\n"
+			"\tdst.values[0] = u32(texture_size(textures[0u], samplers[0u], 0).x);\n"
+			"}\n";
+	}
+
+	TEST_F(VkPipelineBackendGpu, BindlessArtifactUsesDeviceSetZero) {
+		VkPipelineBackend backend {};
+		PipelineArtifact art {};
+		const auto result = buildCompute(backend, bindlessComputeSource, &art);
+		ASSERT_NE(result, nullptr);
+		const auto* const compute = Cast<VkComputePipeline>(result.get());
+		ASSERT_NE(compute, nullptr);
+
+		const auto& layout = compute->getBindingLayout();
+		EXPECT_TRUE(layout.bindless);
+		ASSERT_EQ(layout.groups.size(), 2uLL);
+
+		const auto& set = device()->bindless();
+		EXPECT_EQ(layout.groups[0].drvAux, static_cast<ptr<void>>(set.layout()));
+
+		const auto& bounds = set.bounds();
+		const std::array<u32, 5> counts {
+			bounds.texture2D, bounds.texture2DArray, bounds.textureCube, bounds.texture3D, bounds.samplers
+		};
+		ASSERT_EQ(layout.groups[0].elements.size(), counts.size());
+		for (auto i = 0uz; i < counts.size(); ++i) {
+			EXPECT_EQ(layout.groups[0].elements[i].count, counts[i]);
+		}
+
+		ASSERT_EQ(layout.constants.size(), 1uLL);
+		EXPECT_EQ(layout.constants.front().stages.unwrap, StageFlags { StageFlagBits::eAll }.unwrap);
+		EXPECT_EQ(layout.constants.front().offset, 0uL);
+		EXPECT_EQ(layout.constants.front().size, gpuDrivenPushSize);
+	}
+
+	TEST_F(VkPipelineBackendGpu, ReleasingBindlessPipelineKeepsSetLayout) {
+		VkPipelineBackend backend {};
+		auto first = buildCompute(backend, bindlessComputeSource);
+		const auto second = buildCompute(backend, bindlessComputeSource);
+		ASSERT_TRUE(first != nullptr && second != nullptr);
+		first.reset();
+		EXPECT_NE(buildCompute(backend, bindlessComputeSource), nullptr);
+
+		const VkDevice vkDevice = device()->vkDevice();
+		const VkDescriptorSetLayout setLayout = device()->bindless().layout();
+		const VkPipelineLayoutCreateInfo info {
+			.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1uL, .pSetLayouts = &setLayout
+		};
+		VkPipelineLayout pipeLayout = nullptr;
+		ASSERT_EQ(vkCreatePipelineLayout(vkDevice, &info, nullptr, &pipeLayout), VK_SUCCESS);
+		vkDestroyPipelineLayout(vkDevice, pipeLayout, nullptr);
+	}
+
+	TEST_F(VkPipelineBackendGpu, BindlessArtifactRejectsLargePush) {
+		VkPipelineBackend backend {};
+		const auto log = rejectionLog(backend, largePushBindlessSource);
+		EXPECT_TRUE(log.contains("a bindless layout holds")) << log;
+	}
+
+	TEST_F(VkPipelineBackendGpu, BindlessIdOfAnotherDimensionIsRejected) {
+		VkPipelineBackend backend {};
+		const auto log = rejectionLog(backend, wrongDimBindlessSource);
+		EXPECT_TRUE(log.contains("is a bindless binding of class")) << log;
+	}
+
+	TEST_F(VkPipelineBackendGpu, BindlessIdOfAnotherClassIsRejected) {
+		VkPipelineBackend backend {};
+		const auto log = rejectionLog(backend, wrongClassBindlessSource);
+		EXPECT_TRUE(log.contains("is a bindless binding of class")) << log;
+	}
+
+	TEST_F(VkPipelineBackendGpu, PlainArtifactLayoutUnchanged) {
+		VkPipelineBackend backend {};
+		const auto result = buildCompute(backend, smokeComputeSource);
+		ASSERT_NE(result, nullptr);
+		const auto& layout = Cast<VkComputePipeline>(result.get())->getBindingLayout();
+		EXPECT_FALSE(layout.bindless);
+		ASSERT_EQ(layout.groups.size(), 1uLL);
+		ASSERT_EQ(layout.constants.size(), 1uLL);
+		EXPECT_EQ(layout.constants.front().size, 4uL);
 	}
 
 	TEST_F(VkPipelineBackendGpu, WorkGraphKindCreatesNothing) {
@@ -462,5 +590,39 @@ namespace hg::test::gpu {
 		ASSERT_NE(sampler, elements.end());
 		EXPECT_EQ(textures->count, 0uL);
 		EXPECT_EQ(sampler->count, 1uL);
+	}
+}
+
+/**/
+
+namespace hg::test::gpu {
+	namespace {
+		/** Builds `source_` and returns what the rejection logged; the sink binds stdout at setup, so the logger restarts. */
+		[[nodiscard]] std::string rejectionLog(ref<VkPipelineBackend> backend_, const StringView source_) {
+			Logger::destroy();
+			::testing::internal::CaptureStdout();
+			Logger::setup();
+
+			EXPECT_EQ(buildCompute(backend_, source_), nullptr);
+
+			Logger::destroy();
+			// the logger is async and destroy() only releases it; shutdown() joins the worker after it wrote the queue
+			spdlog::shutdown();
+			auto log = ::testing::internal::GetCapturedStdout();
+			Logger::setup();
+
+			return log;
+		}
+
+		[[nodiscard]] smr<const AccelerationPipeline> buildCompute(
+			ref<VkPipelineBackend> backend_, const StringView source_, const ptr<PipelineArtifact> capture_
+		) {
+			const auto state = FixedState {};
+			return backend_.create(
+				BackendRequest {
+					.effect = makeComputeEffect("bindless", source_), .state = state, .kind = PipelineKind::eCompute, .capture = capture_
+				}
+			);
+		}
 	}
 }

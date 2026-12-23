@@ -12,6 +12,7 @@ import Engine.Graphics;
 
 namespace vk {
 	struct PhysicalDeviceLimits;
+	struct PhysicalDeviceVulkan12Properties;
 	struct PushConstantRange;
 }
 
@@ -62,6 +63,12 @@ namespace hg::engine::accel {
 	public:
 		/** Pure comparison of the layout's descriptor counts (runtime arrays count as their bound) against the limits. */
 		[[nodiscard]] static bool fitsDescriptorLimits(ref<const vk::PhysicalDeviceLimits> limits_, ref<const struct BindLayout> layout_) noexcept;
+
+		/** Totals of a bindless layout, all sets, against the update-after-bind limits; true for any other layout. */
+		[[nodiscard]] static bool fitsUpdateAfterBindLimits(
+			ref<const vk::PhysicalDeviceVulkan12Properties> props_,
+			ref<const struct BindLayout> layout_
+		) noexcept;
 
 	private:
 		smr<class VkComputePipeline> linkVk(
