@@ -51,6 +51,18 @@ export namespace hg::engine::accel::lang::ir {
 		[[nodiscard]] bool operator==(const SpecConstant&) const noexcept = default;
 	};
 
+	/** Set-0 bindings of the device BindlessSet (gpu-driven design 11.1), binding = index. */
+	inline constexpr std::array<StringView, 5uz> bindlessIds {
+		"bindless.texture2d",
+		"bindless.texture2darray",
+		"bindless.texturecube",
+		"bindless.texture3d",
+		"bindless.sampler"
+	};
+
+	/** @returns the binding of a bindless id, or None. */
+	[[nodiscard]] Opt<u32> bindlessBinding(StringView id_) noexcept;
+
 	/**
 	 * `slots` sorted by (set, binding); `push` in id order; `inputLocations[i]` is the first location of the i-th
 	 * forward input in id order. Forward outputs get no entry: the caller numbers them by id.
@@ -106,7 +118,11 @@ export namespace hg::engine::accel::lang::ir {
 	 *
 	 * Slots: ordered by class (uniform, storage, texture, sampler), then id, so a fresh layout is packed: set 0,
 	 * bindings 0..n-1 with each class contiguous.
-	 * shortcut: the IR carries no update frequency, so all bindings start in set 0 grouped by class; add a
+	 * A bind entry with a bindless id (`bindlessIds`) takes set 0 and its fixed binding. If any is present, every
+	 * other slot is laid out from set 1: the rules below apply with set 1 in place of set 0, and `existing_` slots
+	 * of set 0 are no candidates. Bindless slots of `existing_` are never candidates, and without a bindless
+	 * id a layout of `existing_` that holds one gives none at all.
+	 * shortcut: the IR carries no update frequency, so all bindings start in one set grouped by class; add a
 	 * frequency annotation (per pipeline / per pass / per invocation) and key sets by it when materials need it.
 	 * 1. Reuse: for an entry, the slots of `existing_` with the same class and type key that this layout has not
 	 *    taken are candidates. Repeatedly, the (entry, candidate) pair with fewest skipped bindings (binding minus

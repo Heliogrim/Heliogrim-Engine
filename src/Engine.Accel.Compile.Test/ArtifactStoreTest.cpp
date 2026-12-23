@@ -92,6 +92,22 @@ namespace AccelCompile {
 			return artifact;
 		}
 
+		/* bindless textures and sampler in set 0, one storage buffer in set 1 */
+		[[nodiscard]] PipelineArtifact bindlessArtifactOf(const u32 samplerBinding_, const u32 dataBinding_) {
+			auto artifact = computeArtifactOf(1uL);
+			artifact.layout = {
+				{ "bindless.texture2d", 0uL, 0uL, BindType::eTexture, 0uL },
+				{ "bindless.sampler", 0uL, samplerBinding_, BindType::eTextureSampler, 0uL },
+				{ "data", 1uL, dataBinding_, BindType::eStorageBuffer }
+			};
+			artifact.interfaces.front().entries = {
+				bindEntry("bindless.texture2d", BindClass::eTexture, true),
+				bindEntry("bindless.sampler", BindClass::eSampler, true),
+				bindEntry("data", BindClass::eStorageBuffer, true)
+			};
+			return artifact;
+		}
+
 		[[nodiscard]] Vector<u8> emptyFile() {
 			return ArtifactStore {}.serialize();
 		}
@@ -290,6 +306,31 @@ namespace AccelCompile {
 		auto attributed = computeArtifactOf(1uL);
 		attributed.vertexInput.attributes.push_back({ "position", 0uL, 4uL, 109uL });
 		EXPECT_FALSE(isValidArtifact(attributed));
+	}
+
+	TEST(ArtifactStore, BindlessSetZeroHoleValid) {
+		EXPECT_TRUE(isValidArtifact(bindlessArtifactOf(4uL, 0uL)));
+	}
+
+	TEST(ArtifactStore, BindlessAtWrongBindingRejected) {
+		EXPECT_FALSE(isValidArtifact(bindlessArtifactOf(1uL, 0uL)));
+	}
+
+	TEST(ArtifactStore, HoleOutsideBindlessSetRejected) {
+		EXPECT_FALSE(isValidArtifact(bindlessArtifactOf(4uL, 1uL)));
+	}
+
+	TEST(ArtifactStore, NonBindlessEntryInBindlessSetRejected) {
+		auto artifact = bindlessArtifactOf(4uL, 0uL);
+		artifact.layout.back().set = 0uL;
+		artifact.layout.back().binding = 1uL;
+		EXPECT_FALSE(isValidArtifact(artifact));
+	}
+
+	TEST(ArtifactStore, BindlessOutsideSetZeroRejected) {
+		auto artifact = bindlessArtifactOf(4uL, 1uL);
+		artifact.layout.front().set = 1uL;
+		EXPECT_FALSE(isValidArtifact(artifact));
 	}
 
 	TEST(ArtifactStore, KindDisagreeingWithFlagsRejected) {

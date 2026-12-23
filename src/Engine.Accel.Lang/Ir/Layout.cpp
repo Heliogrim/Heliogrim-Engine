@@ -313,6 +313,15 @@ namespace {
 	}
 }
 
+Opt<u32> ir::bindlessBinding(StringView id_) noexcept {
+	const auto it = std::ranges::find(bindlessIds, id_);
+	if (it == bindlessIds.end()) {
+		return None;
+	}
+
+	return SomeVal<u32>(static_cast<u32>(it - bindlessIds.begin()));
+}
+
 Vector<u32> ir::std430Offsets(ref<const Vector<TypeDesc>> types_, TypeRef struct_, u32 start_) {
 	return memberOffsets(types_, struct_, false, start_);
 }
@@ -378,22 +387,40 @@ ir::Layout ir::assignLayout(
 		cursor = offset + size;
 	}
 
-	// slots: class grouping, then id; identity = class and type key
+	// slots: class grouping, then id; identity = class and type key. Bindless ids are placed at once, in set 0
 	Vector<std::pair<Item, String>> slots {};
 	for (const auto& item : resources) {
-		if (item.entry->cls != BindClass::ePushConstant) {
-			const auto& key = item.info->key;
-			slots.emplace_back(item, key.empty() ? String {} : std::to_string(static_cast<u32>(item.entry->cls)) + ":" + key);
+		if (item.entry->cls == BindClass::ePushConstant) {
+			continue;
+		}
+		const auto& key = item.info->key;
+		auto identity = key.empty() ? String {} : std::to_string(static_cast<u32>(item.entry->cls)) + ":" + key;
+		if (const auto binding = bindlessBinding(item.entry->id); binding.has_value()) {
+			layout.slots.push_back(SlotAssignment { item.entry->id, 0uL, *binding, std::move(identity), item.info->count });
+
+		} else {
+			slots.emplace_back(item, std::move(identity));
 		}
 	}
+
+	// first set of the other slots
+	const u32 base = layout.slots.empty() ? 0uL : 1uL;
 	std::ranges::stable_sort(slots, {}, [](ref<const std::pair<Item, String>> slot_) { return slot_.first.entry->cls; });
 
 	// reuse candidates: every distinct slot of the existing layouts with an identity, sorted
 	Vector<const SlotAssignment*> pool {};
 	for (const auto& other : existing_) {
+		// a bindless layout starts its other sets at 1; reusing them without bindless ids would leave set 0 empty
+		if (base == 0uL && std::ranges::any_of(other.slots, [](ref<const SlotAssignment> slot_) {
+			return bindlessBinding(slot_.id).has_value();
+		})) {
+			continue;
+		}
+
 		for (const auto& slot : other.slots) {
 			// ~0 would overflow the next free binding
-			if (not slot.identity.empty() && slot.set != ~0uL && slot.binding != ~0uL) {
+			if (not slot.identity.empty() && slot.set != ~0uL && slot.binding != ~0uL && slot.set >= base &&
+				not bindlessBinding(slot.id).has_value()) {
 				pool.emplace_back(&slot);
 			}
 		}
@@ -457,10 +484,10 @@ ir::Layout ir::assignLayout(
 		}
 	}
 
-	// 2. new bindings; the skip cost is the holes actually left in set 0 (taken entries are unique and below its top)
-	const auto takenInSetZero = std::ranges::count(taken, 0uL, &std::pair<u32, u32>::first);
-	const auto skipCost = weights_.unusedSlotCost * static_cast<float>(tops.of(0uL) - static_cast<u32>(takenInSetZero));
-	u32 set = 0uL;
+	// 2. new bindings; the skip cost is the holes actually left in the base set (taken entries are unique and below its top)
+	const auto takenInBase = std::ranges::count(taken, base, &std::pair<u32, u32>::first);
+	const auto skipCost = weights_.unusedSlotCost * static_cast<float>(tops.of(base) - static_cast<u32>(takenInBase));
+	u32 set = base;
 	if (not fresh.empty() && weights_.extraSetCost < skipCost && tops.highestSet() != ~0uL) {
 		set = tops.highestSet() + 1uL;
 	}
