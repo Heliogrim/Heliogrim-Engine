@@ -41,7 +41,11 @@ namespace {
 	};
 }
 
-InputIntegral::InputIntegral(mref<SharedPtr<uikit::Stack>> content_, mref<SharedPtr<uikit::Text>> text_) :
+InputIntegral::InputIntegral(
+	mref<SharedPtr<uikit::Stack>> content_,
+	mref<SharedPtr<uikit::Text>> text_,
+	mref<SharedPtr<uikit::Text>> unit_
+) :
 	Input(hg::move(content_), ReflowClassList {}, nullptr),
 	Atom(
 		{
@@ -56,6 +60,7 @@ InputIntegral::InputIntegral(mref<SharedPtr<uikit::Stack>> content_, mref<Shared
 		{}
 	),
 	_text(hg::move(text_)),
+	_unit(hg::move(unit_)),
 	_edit() {
 	bindAttributeOwner(this);
 	_edit.setFilter([this](const u32 codePoint_) {
@@ -87,12 +92,29 @@ void InputIntegral::tick() {
 	showTextEdit(_edit, *_text, false);
 }
 
+void InputIntegral::onStyleStatesChanged() {
+	InputBase::onStyleStatesChanged();
+
+	// The value and unit texts resolve with this field's states, but only the field hears of a change.
+	if (_text != nullptr) {
+		_text->onStyleStatesChanged();
+	}
+
+	if (_unit != nullptr) {
+		_unit->onStyleStatesChanged();
+	}
+}
+
 SharedPtr<uikit::Stack> InputIntegral::getContent() const noexcept {
 	return std::static_pointer_cast<uikit::Stack>(_children.getChild());
 }
 
 SharedPtr<uikit::Text> InputIntegral::valueText() const noexcept {
 	return _text;
+}
+
+SharedPtr<uikit::Text> InputIntegral::unitText() const noexcept {
+	return _unit;
 }
 
 InputIntegral::input_type InputIntegral::value() const noexcept {
@@ -116,6 +138,11 @@ void InputIntegral::setEditText(const StringView text_) {
 }
 
 void InputIntegral::stepBy(const bool up_, const bool fine_, const bool coarse_) {
+
+	// A step would take the running scrub's gesture start with it
+	if (_scrubbing) {
+		return;
+	}
 
 	const auto base = gestureBase();
 	if (base == None) {
@@ -151,6 +178,106 @@ void InputIntegral::stepBy(const bool up_, const bool fine_, const bool coarse_)
 	showTextEdit(_edit, *_text, state().isFocus());
 }
 
+void InputIntegral::scrubBy(const f32 dx_, const u32 modifier_) {
+
+	if (not _scrubbing) {
+		const auto base = gestureBase();
+		if (base == None) {
+			return;
+		}
+
+		_gestureStart = base;
+		if (_unit != nullptr) {
+			_scrubUnit = _unit->getText();
+		}
+
+		_scrubRestore = value();
+		_scrubWarned = styleStates() & InteractiveStateFlagBits::eWarning;
+		_scrubTyped = None;
+		if (isDirty()) {
+			_scrubTyped = String { _edit.text() };
+		}
+		_scrubbing = true;
+		setStyleState(InteractiveStateFlagBits::eDrag, true);
+	}
+
+	const auto step = getDataAttributes().valueOf<attr::InputData::step>();
+	const auto target = scrubTarget(
+		static_cast<f64>(_gestureStart.value()),
+		dx_,
+		static_cast<f64>(step > 0 ? step : s64 { 1 }),
+		modifier_
+	);
+
+	// Clamped before rounding, a target past the range of s64 cannot be converted
+	const auto range = bounds();
+	const auto low = static_cast<f64>(range.x);
+	const auto high = static_cast<f64>(range.y);
+	const auto clamped = target < low || high < target;
+	const auto next = target <= low ? range.x :
+		target >= high ? range.y :
+		static_cast<s64>(std::llround(target));
+	const auto changed = next != value();
+
+	settleStatus(InputControlStatus::eValid);
+	setValue(next);
+	markAsPristine();
+
+	_edit.reset(format(next));
+	showTextEdit(_edit, *_text, state().isFocus());
+	setStyleState(InteractiveStateFlagBits::eWarning, clamped);
+	if (_unit != nullptr) {
+		_unit->setText(gestureDeltaText(format(gestureDelta())));
+	}
+
+	// Last, a listener may end the scrub
+	if (changed) {
+		::hg::discard = _emitter.emit(
+			ReflowEventNames::InputChangeEvent,
+			InputChangeEvent { shared_from_this(), InputChangePhase::eLive }
+		);
+	}
+}
+
+void InputIntegral::endScrub(const InputChangePhase phase_) {
+
+	if (not _scrubbing) {
+		return;
+	}
+
+	// First, so a listener which takes the focus away does not end it twice
+	_scrubbing = false;
+	_scrubPressX = None;
+	setStyleState(InteractiveStateFlagBits::eDrag, false);
+	_unit->setText(_scrubUnit);
+
+	if (phase_ == InputChangePhase::eCommit) {
+		const auto warned = (styleStates().unwrap & static_cast<u8>(InteractiveStateFlagBits::eWarning)) != 0u;
+		commitValue(value(), warned);
+
+	} else {
+		setValue(_scrubRestore);
+		// A cancelled gesture has no delta
+		_gestureStart = _scrubRestore;
+		if (_scrubTyped != None) {
+			_edit.reset(_scrubTyped.value());
+			onEdited();
+
+		} else {
+			_edit.reset(format(value()));
+			setStyleState(InteractiveStateFlagBits::eWarning, _scrubWarned);
+		}
+		::hg::discard = _emitter.emit(
+			ReflowEventNames::InputChangeEvent,
+			InputChangeEvent { shared_from_this(), InputChangePhase::eCancel }
+		);
+	}
+
+	_gestureStart = None;
+	_edit.selectAll();
+	showTextEdit(_edit, *_text, state().isFocus());
+}
+
 ref<const TextEditModel> InputIntegral::edit() const noexcept {
 	return _edit;
 }
@@ -163,6 +290,10 @@ InputIntegral::value_type InputIntegral::gestureDelta() const noexcept {
 
 	// A start set by code may lie far outside the limits, so the difference wraps instead of overflowing
 	return static_cast<s64>(static_cast<u64>(value()) - static_cast<u64>(_gestureStart.value()));
+}
+
+bool InputIntegral::isScrubbing() const noexcept {
+	return _scrubbing;
 }
 
 void InputIntegral::updateValueAndValidity(const bool propagate_, const bool emit_) {
@@ -181,6 +312,16 @@ Widget::listen_handle_type InputIntegral::onInputChange(listen_fn_type<InputChan
 }
 
 EventReply InputIntegral::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
+
+	// A running scrub owns the keyboard, an edit or commit would cut into its gesture
+	if (_scrubbing) {
+		if (event_._key != input::key::escape) {
+			return EventReply::consumed();
+		}
+
+		endScrub(InputChangePhase::eCancel);
+		return EventReply::consumed().withRelease();
+	}
 
 	if (not state().isFocus()) {
 		return EventResponse::eUnhandled;
@@ -240,6 +381,10 @@ EventReply InputIntegral::invokeOnTextInput(ref<const TextInputEvent> event_) {
 		return EventResponse::eUnhandled;
 	}
 
+	if (_scrubbing) {
+		return EventResponse::eConsumed;
+	}
+
 	if (event_._composing) {
 		_edit.setComposition(event_._text);
 
@@ -252,12 +397,48 @@ EventReply InputIntegral::invokeOnTextInput(ref<const TextInputEvent> event_) {
 }
 
 EventReply InputIntegral::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
-	return pressTextClick(_downBeforeFocus, _keepSelection, state().isFocus(), _edit, *_text, event_);
+	const auto scrubs = event_._button == input::mouse::left && isEnabled();
+	if (scrubs) {
+		_scrubPressX = static_cast<f32>(event_._pointer.x);
+	}
+
+	auto reply = pressTextClick(_downBeforeFocus, _keepSelection, state().isFocus(), _edit, *_text, event_);
+	return scrubs ? hg::move(reply).withCapture() : reply;
 }
 
 EventReply InputIntegral::invokeOnMouseButtonUp(ref<const MouseEvent> event_) {
+	// The router keeps the capture on another button's release, so the drag goes on
+	if (event_._button == input::mouse::left) {
+		endScrub(InputChangePhase::eCommit);
+		_scrubPressX = None;
+	}
+
 	releaseTextClick(_downBeforeFocus, _keepSelection);
 	return Input::invokeOnMouseButtonUp(event_);
+}
+
+EventReply InputIntegral::invokeOnMouseMove(ref<const MouseMoveEvent> event_) {
+
+	// The release may never arrive, so a move without the button ends the press
+	// A move carries SDL's button mask, where the left bit equals the left button's id
+	if ((event_._button & input::mouse::left) == 0u) {
+		endScrub(InputChangePhase::eCancel);
+		_scrubPressX = None;
+		return Input::invokeOnMouseMove(event_);
+	}
+
+	if (_scrubPressX == None) {
+		return Input::invokeOnMouseMove(event_);
+	}
+
+	const auto dx = static_cast<f32>(event_._pointer.x) - _scrubPressX.value();
+	// Without a base no scrub can start, so the move stays with the text
+	if (not _scrubbing && (std::abs(dx) < scrubThreshold || gestureBase() == None)) {
+		return Input::invokeOnMouseMove(event_);
+	}
+
+	scrubBy(dx, event_._modifier);
+	return EventReply::consumed();
 }
 
 EventReply InputIntegral::invokeOnFocus(cref<FocusEvent> event_) {
@@ -275,6 +456,9 @@ EventReply InputIntegral::invokeOnFocus(cref<FocusEvent> event_) {
 }
 
 EventReply InputIntegral::invokeOnBlur(cref<FocusEvent> event_) {
+
+	// Before the commit below, losing the focus gives the scrub up
+	endScrub(InputChangePhase::eCancel);
 
 	if (not _edit.composition().empty()) {
 		endTextComposition(_edit);
@@ -374,9 +558,12 @@ SharedPtr<InputIntegral> uikit::makeInputIntegral(const StringView unit_) {
 	const auto content = make_sptr<uikit::Stack>(ReflowClassList { UikitComponentNames::fieldHost });
 	auto text = make_sptr<uikit::Text>(ReflowClassList { UikitComponentNames::fieldText }, nullptr);
 
-	auto result = make_sptr<InputIntegral>(clone(content), clone(text));
+	auto unit = make_sptr<uikit::Text>(ReflowClassList { UikitComponentNames::fieldUnitText }, nullptr);
+	unit->setText(String { unit_ });
+
+	auto result = make_sptr<InputIntegral>(clone(content), clone(text), clone(unit));
 	content->setParent(result);
-	uikit::buildFieldContent(*result, *content, hg::move(text), unit_);
+	uikit::buildFieldContent(*result, *content, hg::move(text), hg::move(unit));
 
 	return result;
 }

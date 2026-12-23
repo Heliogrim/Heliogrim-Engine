@@ -642,6 +642,23 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(parts.well->getLayoutState().layoutSize.y, t.size.control);
 	}
 
+	TEST_F(KitLayout, DisableRecoloursUnitAndValueText) {
+		using editor::ui::dimmed;
+		const auto& n = editor::ui::editorTokens.coal;
+
+		// No tick: the hosted texts have to follow the state by themselves.
+		const auto expectDisabled = [&](const auto& field_) {
+			const auto provider = mountField(field_);
+			field_->disable();
+
+			EXPECT_EQ(field_->valueText()->getStyleAttributes().template valueOf<attr::TextStyle::color>(), dimmed(n.n12));
+			EXPECT_EQ(field_->unitText()->getStyleAttributes().template valueOf<attr::TextStyle::color>(), dimmed(n.n9));
+		};
+
+		expectDisabled(uikit::makeInputFloat("m"));
+		expectDisabled(uikit::makeInputIntegral("px"));
+	}
+
 	TEST_F(KitLayout, FieldUnitSitsAtRightEdge) {
 		using Names = uikit::UikitComponentNames;
 		const auto& t = editor::ui::editorTokens;

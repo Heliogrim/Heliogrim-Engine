@@ -104,7 +104,7 @@ namespace hg::test {
 		}
 
 		[[nodiscard]] bool has(const InteractiveStateFlagBits state_) const {
-			return (input->styleStates().unwrap & static_cast<u8>(state_)) != 0u;
+			return input->styleStates() & state_;
 		}
 
 		[[nodiscard]] bool invalid() const {
@@ -117,6 +117,24 @@ namespace hg::test {
 
 		[[nodiscard]] sptr<uikit::Text> valueText() const {
 			return input->valueText();
+		}
+
+		[[nodiscard]] s32 midY() const {
+			const auto& layout = input->getLayoutState();
+			return static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y / 2.F);
+		}
+
+		void press(const s32 x_ = 20) {
+			mouse(x_, midY(), true, ::hg::engine::input::mouse::left);
+		}
+
+		// A move with the left button held
+		EventReply drag(const s32 x_, const u32 modifier_ = 0u) {
+			return move(static_cast<f32>(x_), static_cast<f32>(midY()), 1u, modifier_);
+		}
+
+		void release(const s32 x_ = 20) {
+			mouse(x_, midY(), false, ::hg::engine::input::mouse::left);
 		}
 	};
 
@@ -726,5 +744,556 @@ namespace hg::test {
 		ASSERT_EQ(phases.size(), 1uz);
 		EXPECT_EQ(phases[0], InputChangePhase::eCommit);
 		EXPECT_EQ(deltas[0], 0.);
+	}
+
+	TEST_F(InputFloat, ClickBelowThresholdEntersEditing) {
+
+		input->setValue(1.);
+		listen();
+		tick(window);
+		press();
+		drag(22);
+		release(22);
+
+		EXPECT_TRUE(phases.empty());
+		EXPECT_EQ(window->getFocusTarget(), input);
+		EXPECT_FALSE(input->isScrubbing());
+		EXPECT_EQ(input->edit().text(), "1");
+	}
+
+	TEST_F(InputFloat, ScrubSensitivityShiftAndCtrl) {
+
+		input->setValue(1.);
+		press();
+
+		drag(30);
+		EXPECT_NEAR(input->value(), 1.1, 1e-6);
+		drag(30, mod::shift);
+		EXPECT_NEAR(input->value(), 1.01, 1e-6);
+		drag(34, mod::ctrl);
+		EXPECT_EQ(input->value(), static_cast<f64>(1.1F));
+	}
+
+	TEST_F(InputIntegral, ScrubRoundsToWhole) {
+
+		input->setValue(7);
+		press();
+		drag(34);
+
+		EXPECT_EQ(input->value(), 8);
+	}
+
+	TEST_F(InputFloat, ScrubClampsAtLimits) {
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 0., 2. });
+		input->setValue(1.);
+		press();
+		drag(20 - 500);
+
+		EXPECT_EQ(input->value(), 0.);
+		EXPECT_TRUE(warning());
+
+		release(20 - 500);
+		EXPECT_TRUE(warning());
+	}
+
+	TEST_F(InputIntegral, ScrubClampsAtTypeLimits) {
+
+		input->getDataAttributes().update<attr::InputData::precision>(uikit::InputIntegralPrecision::eU8);
+		input->setValue(250);
+		press();
+		drag(10'020);
+
+		EXPECT_EQ(input->value(), 255);
+		EXPECT_TRUE(warning());
+	}
+
+	TEST_F(InputIntegral, ScrubSaturatesAtTheWidestType) {
+
+		constexpr auto max = std::numeric_limits<s64>::max();
+		input->setValue(max - 1);
+		press();
+		drag(10'020);
+
+		EXPECT_EQ(input->value(), max);
+	}
+
+	TEST_F(InputFloat, UnparsableTextDoesNotScrub) {
+
+		listen();
+		type("1e");
+		press();
+		drag(40);
+
+		EXPECT_TRUE(phases.empty());
+		EXPECT_EQ(input->edit().text(), "1e");
+		EXPECT_FALSE(input->isScrubbing());
+	}
+
+	TEST_F(InputFloat, ScrubSendsLiveThenOneCommit) {
+
+		input->setValue(1.);
+		listen();
+		press();
+		drag(30);
+		drag(40);
+		drag(50);
+		EXPECT_TRUE(has(InteractiveStateFlagBits::eDrag));
+		release(50);
+
+		const auto expected = Vector<InputChangePhase> {
+			InputChangePhase::eLive,
+			InputChangePhase::eLive,
+			InputChangePhase::eLive,
+			InputChangePhase::eCommit
+		};
+		EXPECT_EQ(phases, expected);
+		EXPECT_NEAR(deltas.back(), 0.3, 1e-6);
+		EXPECT_EQ(input->gestureDelta(), 0.);
+		EXPECT_EQ(router.captured(), nullptr);
+		EXPECT_FALSE(has(InteractiveStateFlagBits::eDrag));
+		EXPECT_EQ(window->getFocusTarget(), input);
+		EXPECT_EQ(input->edit().selectedText(), input->edit().text());
+	}
+
+	TEST_F(InputFloat, ScrubShowsDeltaInUnitSlot) {
+
+		input = uikit::makeInputFloat("m");
+		mount(input);
+		input->setValue(0.45);
+		press(100);
+
+		drag(145);
+		EXPECT_EQ(input->unitText()->getText(), "\xE2\x86\x94 +0.45");
+		EXPECT_TRUE(has(InteractiveStateFlagBits::eDrag));
+
+		drag(55);
+		EXPECT_EQ(input->unitText()->getText(), "\xE2\x86\x94 -0.45");
+
+		release(55);
+		EXPECT_EQ(input->unitText()->getText(), "m");
+	}
+
+	TEST_F(InputFloat, EscapeCancelsScrub) {
+
+		input->setValue(1.);
+		auto seen = 0.;
+		::hg::discard = input->onInputChange([this, &seen](ref<const InputChangeEvent> event_) {
+			phases.push_back(event_.phase);
+			seen = input->value();
+			return EventResponse::eConsumed;
+		});
+		press();
+		drag(40);
+
+		EXPECT_TRUE(key(keys::escape).isConsumed());
+		EXPECT_EQ(input->value(), 1.);
+		EXPECT_EQ(phases.back(), InputChangePhase::eCancel);
+		EXPECT_EQ(seen, 1.);
+		EXPECT_FALSE(has(InteractiveStateFlagBits::eDrag));
+		EXPECT_EQ(router.captured(), nullptr);
+	}
+
+	TEST_F(InputFloat, ScrubEndsForGoodAfterEscape) {
+
+		listen();
+		press();
+		drag(40);
+		key(keys::escape);
+		const auto count = phases.size();
+		drag(60);
+
+		EXPECT_EQ(phases.size(), count);
+		EXPECT_FALSE(input->isScrubbing());
+	}
+
+	TEST_F(InputFloat, KeysAndTextAreInertWhileScrubbing) {
+
+		listen();
+		press();
+		drag(40);
+		key(keys::up);
+		key(keys::enter);
+		text("7");
+		input->stepBy(true, false);
+		drag(50);
+
+		const auto expected = Vector<InputChangePhase> { InputChangePhase::eLive, InputChangePhase::eLive };
+		EXPECT_EQ(phases, expected);
+		EXPECT_NEAR(input->value(), 0.3, 1e-6);
+		EXPECT_EQ(input->edit().text(), "0.3");
+	}
+
+	TEST_F(InputFloat, CaptureLossCancelsScrub) {
+
+		input->setValue(1.);
+		listen();
+		press();
+		drag(40);
+
+		const auto leaf = make_sptr<Leaf>("m", &log);
+		const auto handle = router.openModal(window, leaf, {});
+
+		ASSERT_FALSE(phases.empty());
+		EXPECT_EQ(phases.back(), InputChangePhase::eCancel);
+		EXPECT_FALSE(has(InteractiveStateFlagBits::eDrag));
+		EXPECT_EQ(input->value(), 1.);
+		router.closeModal(handle);
+	}
+
+	TEST_F(InputFloat, MoveWithoutButtonCancelsScrub) {
+
+		input->setValue(1.);
+		listen();
+		press();
+		drag(40);
+		move(50.F, static_cast<f32>(midY()), 0u);
+
+		ASSERT_FALSE(phases.empty());
+		EXPECT_EQ(phases.back(), InputChangePhase::eCancel);
+		EXPECT_EQ(input->value(), 1.);
+	}
+
+	TEST_F(InputFloat, RightDragDoesNotScrub) {
+
+		listen();
+		mouse(20, midY(), true, 3u);
+		move(40.F, static_cast<f32>(midY()), 4u);
+
+		EXPECT_TRUE(phases.empty());
+		EXPECT_FALSE(input->isScrubbing());
+	}
+
+	TEST_F(InputFloat, OtherButtonReleaseDoesNotEndScrub) {
+
+		listen();
+		press();
+		drag(40);
+		mouse(40, midY(), false, 3u);
+
+		EXPECT_TRUE(input->isScrubbing());
+		EXPECT_EQ(std::ranges::count(phases, InputChangePhase::eCommit), 0);
+
+		release(40);
+
+		EXPECT_FALSE(input->isScrubbing());
+		EXPECT_EQ(std::ranges::count(phases, InputChangePhase::eCommit), 1);
+	}
+
+	TEST_F(InputFloat, CancelAfterTypedStartRestoresCommittedValue) {
+
+		input->setValue(1.);
+		auto cancelled = false;
+		::hg::discard = input->onInputChange([this, &cancelled](ref<const InputChangeEvent> event_) {
+			phases.push_back(event_.phase);
+			if (event_.phase == InputChangePhase::eCancel) {
+				cancelled = true;
+				EXPECT_EQ(input->value(), 1.);
+				EXPECT_EQ(input->gestureDelta(), 0);
+			}
+			return EventResponse::eConsumed;
+		});
+
+		type("2");
+		press();
+		drag(30);
+		key(keys::escape);
+
+		EXPECT_TRUE(cancelled);
+		EXPECT_EQ(input->value(), 1.);
+		EXPECT_EQ(input->edit().text(), "2");
+		EXPECT_TRUE(input->isDirty());
+		EXPECT_EQ(std::ranges::count(phases, InputChangePhase::eCommit), 0);
+	}
+
+	TEST_F(InputIntegral, CancelAfterTypedStartRestoresCommittedValue) {
+
+		input->setValue(1);
+		auto cancelled = false;
+		::hg::discard = input->onInputChange([this, &cancelled](ref<const InputChangeEvent> event_) {
+			phases.push_back(event_.phase);
+			if (event_.phase == InputChangePhase::eCancel) {
+				cancelled = true;
+				EXPECT_EQ(input->value(), 1);
+				EXPECT_EQ(input->gestureDelta(), 0);
+			}
+			return EventResponse::eConsumed;
+		});
+
+		type("2");
+		press();
+		drag(30);
+		key(keys::escape);
+
+		EXPECT_TRUE(cancelled);
+		EXPECT_EQ(input->value(), 1);
+		EXPECT_EQ(input->edit().text(), "2");
+		EXPECT_TRUE(input->isDirty());
+		EXPECT_EQ(std::ranges::count(phases, InputChangePhase::eCommit), 0);
+	}
+
+	TEST_F(InputFloat, BlurAfterTypedStartCancelsThenCommits) {
+
+		input->setValue(1.);
+		listen();
+		type("2");
+		press();
+		drag(30);
+		blurAndTick();
+
+		const auto expected = Vector<InputChangePhase> {
+			InputChangePhase::eLive,
+			InputChangePhase::eCancel,
+			InputChangePhase::eCommit
+		};
+		EXPECT_EQ(phases, expected);
+		EXPECT_EQ(input->value(), 2.);
+		EXPECT_FALSE(input->isDirty());
+	}
+
+	TEST_F(InputFloat, ScrubCommitWarningIsSetBeforeTheEvent) {
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 0., 2. });
+		input->setValue(1.);
+		auto warned = false;
+		::hg::discard = input->onInputChange([this, &warned](ref<const InputChangeEvent> event_) {
+			if (event_.phase == InputChangePhase::eCommit) {
+				warned = warning();
+			}
+			return EventResponse::eConsumed;
+		});
+
+		press();
+		drag(20 - 500);
+		release(20 - 500);
+
+		EXPECT_TRUE(warned);
+	}
+
+	TEST_F(InputFloat, CancelKeepsTheEarlierWarning) {
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 0., 1. });
+		input->setValue(1.);
+		router.focus(window, input);
+		key(keys::up);
+		ASSERT_TRUE(warning());
+
+		press(100);
+		drag(60);
+		ASSERT_FALSE(warning());
+		key(keys::escape);
+
+		EXPECT_EQ(input->value(), 1.);
+		EXPECT_TRUE(warning());
+	}
+
+	TEST_F(InputIntegral, CancelKeepsTheEarlierWarning) {
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<s64> { 0, 10 });
+		input->setValue(10);
+		router.focus(window, input);
+		key(keys::up);
+		ASSERT_TRUE(warning());
+
+		press(100);
+		drag(60);
+		ASSERT_FALSE(warning());
+		key(keys::escape);
+
+		EXPECT_EQ(input->value(), 10);
+		EXPECT_TRUE(warning());
+	}
+
+	TEST_F(InputFloat, ScrubStartsFromTypedText) {
+
+		input->setValue(1.);
+		type("2");
+		press();
+		drag(30);
+
+		EXPECT_NEAR(input->value(), 2.1, 1e-6);
+	}
+
+	TEST_F(InputFloat, NanStepFallsBackToDefault) {
+
+		input->getDataAttributes().update<attr::InputData::step>(std::numeric_limits<f64>::quiet_NaN());
+		input->setValue(1.);
+		router.focus(window, input);
+		key(keys::up);
+
+		EXPECT_NEAR(input->value(), 1.1, 1e-6);
+	}
+
+	TEST_F(InputFloat, ScrubWithZeroStepUsesDefault) {
+
+		input->getDataAttributes().update<attr::InputData::step>(0.);
+		input->setValue(1.);
+		press();
+		drag(30);
+
+		EXPECT_NEAR(input->value(), 1.1, 1e-6);
+	}
+
+	TEST_F(InputIntegral, ScrubWithZeroStepUsesOne) {
+
+		input->getDataAttributes().update<attr::InputData::step>(0);
+		input->setValue(1);
+		press();
+		drag(30);
+
+		EXPECT_EQ(input->value(), 2);
+	}
+
+	TEST_F(InputFloat, StepOnNonFiniteValueIsNoOp) {
+
+		listen();
+		router.focus(window, input);
+		for (const auto value : { std::numeric_limits<f64>::infinity(), std::numeric_limits<f64>::quiet_NaN() }) {
+			input->setValue(value);
+			key(keys::up);
+		}
+
+		EXPECT_TRUE(phases.empty());
+	}
+
+	TEST_F(InputFloat, SinglePrecisionStepSaturatesAtTheWidestFinite) {
+
+		input->getDataAttributes().update<attr::InputData::precision>(uikit::InputFloatPrecision::eF32);
+		input->getDataAttributes().update<attr::InputData::step>(1e38);
+		input->setValue(3e38);
+		router.focus(window, input);
+		key(keys::up);
+
+		EXPECT_EQ(input->value(), static_cast<f64>(std::numeric_limits<f32>::max()));
+	}
+
+	TEST_F(InputFloat, MoveOverInvalidTextIsNotConsumed) {
+
+		type("1e");
+		press();
+
+		EXPECT_FALSE(drag(40).isConsumed());
+		EXPECT_FALSE(input->isScrubbing());
+	}
+
+	TEST_F(InputIntegral, MoveOverInvalidTextIsNotConsumed) {
+
+		router.focus(window, input);
+		input->setEditText("1e");
+		press();
+
+		EXPECT_FALSE(drag(40).isConsumed());
+		EXPECT_FALSE(input->isScrubbing());
+	}
+
+	TEST_F(InputFloat, ClickAfterEscapeCancelBehavesAsClick) {
+
+		input->setValue(1.);
+		press();
+		drag(40);
+		key(keys::escape);
+		release(40);
+		press();
+		release();
+
+		EXPECT_FALSE(input->isScrubbing());
+		EXPECT_FALSE(input->edit().hasSelection());
+		EXPECT_EQ(router.captured(), nullptr);
+	}
+
+	TEST_F(InputIntegral, ScrubbingIsReportedUntilTheRelease) {
+
+		input->setValue(10);
+		EXPECT_FALSE(input->isScrubbing());
+		press();
+		drag(40);
+		EXPECT_TRUE(input->isScrubbing());
+		release(40);
+
+		EXPECT_FALSE(input->isScrubbing());
+	}
+
+	TEST_F(InputIntegral, ReleaseCommitsAndKeepsTheClampWarning) {
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<s64> { 0, 2 });
+		input->setValue(1);
+		listen();
+		press();
+		drag(520);
+		release(520);
+
+		ASSERT_FALSE(phases.empty());
+		EXPECT_EQ(phases.back(), InputChangePhase::eCommit);
+		EXPECT_EQ(input->value(), 2);
+		EXPECT_TRUE(warning());
+	}
+
+	TEST_F(InputIntegral, ScrubClampsAtTheLowerLimit) {
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<s64> { 0, 10 });
+		input->setValue(1);
+		press(100);
+		drag(0);
+
+		EXPECT_EQ(input->value(), 0);
+		EXPECT_TRUE(warning());
+	}
+
+	TEST_F(InputIntegral, MoveWithoutButtonCancelsScrub) {
+
+		input->setValue(10);
+		listen();
+		press();
+		drag(40);
+		move(50.F, static_cast<f32>(midY()), 0u);
+
+		ASSERT_FALSE(phases.empty());
+		EXPECT_EQ(phases.back(), InputChangePhase::eCancel);
+		EXPECT_EQ(input->value(), 10);
+		EXPECT_FALSE(input->isScrubbing());
+	}
+
+	TEST_F(InputIntegral, BlurAfterTypedStartCancelsThenCommits) {
+
+		input->setValue(1);
+		listen();
+		type("2");
+		press();
+		drag(30);
+		blurAndTick();
+
+		const auto expected = Vector<InputChangePhase> {
+			InputChangePhase::eLive,
+			InputChangePhase::eCancel,
+			InputChangePhase::eCommit
+		};
+		EXPECT_EQ(phases, expected);
+		EXPECT_EQ(input->value(), 2);
+		EXPECT_FALSE(input->isDirty());
+	}
+
+	TEST_F(InputIntegral, KeysAndTextAreInertWhileScrubbing) {
+
+		input->setValue(10);
+		press();
+		drag(40);
+
+		EXPECT_TRUE(key(keys::up).isConsumed());
+		text("7");
+
+		EXPECT_EQ(input->value(), 12);
+		EXPECT_EQ(input->edit().text(), "12");
+		EXPECT_TRUE(input->isScrubbing());
+	}
+
+	TEST_F(InputIntegral, DisabledFieldDoesNotScrub) {
+
+		input->setValue(10);
+		input->disable();
+		press();
+		drag(60);
+
+		EXPECT_FALSE(input->isScrubbing());
+		EXPECT_EQ(input->value(), 10);
 	}
 }

@@ -79,7 +79,35 @@ String uikit::takeCompositionOnEnter(ref<TextEditModel> model_, ref<const Keyboa
 	return composed;
 }
 
-void uikit::buildFieldContent(ref<InputBase> input_, ref<Stack> content_, mref<sptr<Text>> value_, const StringView unit_) {
+f64 uikit::scrubTarget(const f64 start_, const f32 dx_, const f64 step_, const u32 modifier_) noexcept {
+
+	// Negated, so a NaN step does not move either
+	if (not (step_ > 0.)) {
+		return start_;
+	}
+
+	const auto pixelsPerStep = (modifier_ & input::mod::shift) != 0u ? 100. : 10.;
+	const auto target = start_ + static_cast<f64>(dx_) * step_ / pixelsPerStep;
+	return (modifier_ & input::mod::ctrl) != 0u ? std::round(target / step_) * step_ : target;
+}
+
+String uikit::gestureDeltaText(const StringView formattedDelta_) {
+
+	auto result = String { "\xE2\x86\x94 " };
+	if (not formattedDelta_.starts_with('-')) {
+		result.push_back('+');
+	}
+
+	result.append(formattedDelta_);
+	return result;
+}
+
+void uikit::buildFieldContent(
+	ref<InputBase> input_,
+	ref<Stack> content_,
+	mref<sptr<Text>> value_,
+	mref<sptr<Text>> unit_
+) {
 
 	content_.getLayoutAttributes().update<engine::reflow::attr::BoxLayout::placement>(ReflowPlacement::eMiddleLeft);
 
@@ -99,14 +127,12 @@ void uikit::buildFieldContent(ref<InputBase> input_, ref<Stack> content_, mref<s
 	row->addChild(makeSpacer(UikitComponentNames::fieldPad));
 	row->addChild(hg::move(value_));
 
-	if (not unit_.empty()) {
-		auto unit = make_sptr<Text>(ReflowClassList { UikitComponentNames::fieldUnitText }, nullptr);
-		unit->getStaticClassList().add("[Text]"sv);
-		unit->setText(String { unit_ });
-		unit->stateHost = input_.shared_from_this();
+	if (unit_ != nullptr) {
+		unit_->getStaticClassList().add("[Text]"sv);
+		unit_->stateHost = input_.shared_from_this();
 
 		row->addChild(makeSpacer(UikitComponentNames::fieldGap));
-		row->addChild(hg::move(unit));
+		row->addChild(hg::move(unit_));
 	}
 
 	row->addChild(makeSpacer(UikitComponentNames::fieldPad));
