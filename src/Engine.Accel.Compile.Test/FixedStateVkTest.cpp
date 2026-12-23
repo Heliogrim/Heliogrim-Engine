@@ -69,6 +69,9 @@ namespace AccelCompile {
 	}
 
 	namespace {
+		/** Set 0 holds `bindless_` sampled images, set 1 one more. */
+		[[nodiscard]] BindLayout bindlessLayout(const u32 bindless_);
+
 		[[nodiscard]] bool fits(const hg::ref<const vk::PhysicalDeviceLimits> limits_, const u32 count_) {
 			BindLayout layout {};
 			layout.groups.emplace_back().elements.push_back(BindElement { String { "t" }, BindType::eTexture, count_ });
@@ -111,5 +114,48 @@ namespace AccelCompile {
 
 		limits.maxDescriptorSetSampledImages = 6uL;
 		EXPECT_TRUE(VkPipelineCompiler::fitsDescriptorLimits(limits, layout));
+	}
+
+	TEST(VkPipelineLimits, ComparesUpdateAfterBindTotalsOfABindlessLayout) {
+		auto props = vk::PhysicalDeviceVulkan12Properties {};
+		props.maxPerStageDescriptorUpdateAfterBindSamplers = 100uL;
+		props.maxPerStageDescriptorUpdateAfterBindUniformBuffers = 100uL;
+		props.maxPerStageDescriptorUpdateAfterBindStorageBuffers = 100uL;
+		props.maxPerStageDescriptorUpdateAfterBindSampledImages = 8uL;
+		props.maxPerStageDescriptorUpdateAfterBindStorageImages = 100uL;
+		props.maxDescriptorSetUpdateAfterBindSamplers = 100uL;
+		props.maxDescriptorSetUpdateAfterBindUniformBuffers = 100uL;
+		props.maxDescriptorSetUpdateAfterBindStorageBuffers = 100uL;
+		props.maxDescriptorSetUpdateAfterBindSampledImages = 100uL;
+		props.maxDescriptorSetUpdateAfterBindStorageImages = 100uL;
+		props.maxPerStageUpdateAfterBindResources = 100uL;
+
+		EXPECT_TRUE(VkPipelineCompiler::fitsUpdateAfterBindLimits(props, bindlessLayout(7uL)));
+		EXPECT_FALSE(VkPipelineCompiler::fitsUpdateAfterBindLimits(props, bindlessLayout(8uL)));
+
+		auto plain = bindlessLayout(8uL);
+		plain.bindless = false;
+		EXPECT_TRUE(VkPipelineCompiler::fitsUpdateAfterBindLimits(props, plain));
+	}
+
+	TEST(VkPipelineLimits, LeavesTheBindlessSetOutOfTheCoreLimits) {
+		auto limits = vk::PhysicalDeviceLimits {};
+		limits.maxDescriptorSetSampledImages = 1uL;
+		limits.maxPerStageDescriptorSampledImages = 1uL;
+		limits.maxPerStageResources = 1uL;
+
+		EXPECT_TRUE(VkPipelineCompiler::fitsDescriptorLimits(limits, bindlessLayout(1000uL)));
+	}
+
+	/**/
+
+	namespace {
+		[[nodiscard]] BindLayout bindlessLayout(const u32 bindless_) {
+			BindLayout layout {};
+			layout.bindless = true;
+			layout.groups.emplace_back().elements.push_back(BindElement { String { "bindless.texture2d" }, BindType::eTexture, bindless_ });
+			layout.groups.emplace_back().elements.push_back(BindElement { String { "t" }, BindType::eTexture, 1uL });
+			return layout;
+		}
 	}
 }

@@ -6,6 +6,7 @@
 #include "../Spec/EffectSpecification.hpp"
 
 import Engine.Accel.Effect;
+import Engine.Accel.Lang;
 import Engine.Accel.Pass;
 import Engine.Accel.Pipeline;
 import Engine.Common;
@@ -23,9 +24,21 @@ namespace {
 	[[nodiscard]] vk::DescriptorType descriptorTypeOf(const BindType type_) noexcept;
 	[[nodiscard]] vk::ShaderStageFlagBits shaderStageOf(const StageFlagBits stage_) noexcept;
 	[[nodiscard]] bool resolvePushConstants(ref<const PipelineArtifact> artifact_, ref<Vector<vk::PushConstantRange>> ranges_);
+	/** Descriptor totals of the groups from first_ on: samplers, sampled images, storage images, uniform buffers, storage buffers. */
+	[[nodiscard]] std::array<u64, 5uz> descriptorTotals(ref<const BindLayout> layout_, const size_t first_) noexcept;
+	/** Whether every type total fits its set and stage limit, and their sum the resource limit. */
+	[[nodiscard]] bool totalsFit(
+		ref<const std::array<u64, 5uz>> total_,
+		ref<const std::array<u64, 5uz>> setLimits_,
+		ref<const std::array<u64, 5uz>> stageLimits_,
+		const u64 maxResources_
+	) noexcept;
+	[[nodiscard]] bool checkBindlessTypes(ref<const PipelineArtifact> artifact_);
 	[[nodiscard]] bool createLayouts(
 		ref<const vk::Device> device_,
 		ref<const vk::PhysicalDeviceLimits> limits_,
+		ref<const vk::PhysicalDeviceVulkan12Properties> props12_,
+		ref<const engine::graphics::BindlessSet> bindless_,
 		ref<const PipelineArtifact> artifact_,
 		ref<BindLayout> bindLayout_,
 		ref<Vector<vk::DescriptorSetLayout>> setLayouts_,
@@ -79,33 +92,34 @@ bool VkPipelineCompiler::fitsDescriptorLimits(ref<const vk::PhysicalDeviceLimits
 		limits_.maxPerStageDescriptorUniformBuffers, limits_.maxPerStageDescriptorStorageBuffers
 	};
 
-	auto total = std::array<u64, 5uz> {};
-	for (const auto& group : layout_.groups) {
-		for (const auto& element : group.elements) {
-			const auto at = [&] {
-				switch (element.type) {
-					case BindType::eStorageBuffer: return 4uz;
-					case BindType::eTexture: return 1uz;
-					case BindType::eTextureSampler: return 0uz;
-					case BindType::eStorageImage: return 2uz;
-					default: return 3uz;
-				}
-			}();
+	/* set 0 of a bindless layout is clamped by BindlessSet against the update-after-bind limits */
+	const auto total = descriptorTotals(layout_, layout_.bindless ? 1uz : 0uz);
 
-			total[at] += element.boundCount();
-		}
+	return totalsFit(total, setLimits, stageLimits, limits_.maxPerStageResources);
+}
+
+bool VkPipelineCompiler::fitsUpdateAfterBindLimits(
+	ref<const vk::PhysicalDeviceVulkan12Properties> props_,
+	ref<const BindLayout> layout_
+) noexcept {
+
+	if (not layout_.bindless) {
+		return true;
 	}
 
-	auto resources = u64 { 0uLL };
-	for (auto t = 0uz; t < total.size(); ++t) {
-		if (total[t] > setLimits[t] || total[t] > stageLimits[t]) {
-			return false;
-		}
+	const auto setLimits = std::array<u64, 5uz> {
+		props_.maxDescriptorSetUpdateAfterBindSamplers, props_.maxDescriptorSetUpdateAfterBindSampledImages,
+		props_.maxDescriptorSetUpdateAfterBindStorageImages, props_.maxDescriptorSetUpdateAfterBindUniformBuffers,
+		props_.maxDescriptorSetUpdateAfterBindStorageBuffers
+	};
+	const auto stageLimits = std::array<u64, 5uz> {
+		props_.maxPerStageDescriptorUpdateAfterBindSamplers, props_.maxPerStageDescriptorUpdateAfterBindSampledImages,
+		props_.maxPerStageDescriptorUpdateAfterBindStorageImages, props_.maxPerStageDescriptorUpdateAfterBindUniformBuffers,
+		props_.maxPerStageDescriptorUpdateAfterBindStorageBuffers
+	};
 
-		resources += total[t];
-	}
-
-	return resources <= limits_.maxPerStageResources;
+	const auto total = descriptorTotals(layout_, 0uz);
+	return totalsFit(total, setLimits, stageLimits, props_.maxPerStageUpdateAfterBindResources);
 }
 
 #pragma region Vk Compute Pipeline
@@ -126,7 +140,8 @@ smr<VkComputePipeline> VkPipelineCompiler::linkVk(
 	}
 
 	const auto device = engine::Graphics::get()->getCurrentDevice();
-	const auto& limits = device->vkPhysicalDevice().getProperties().limits;
+	const auto props = device->vkPhysicalDevice().getProperties2<vk::PhysicalDeviceProperties2, vk::PhysicalDeviceVulkan12Properties>();
+	const auto& limits = props.get<vk::PhysicalDeviceProperties2>().properties.limits;
 
 	auto bindLayout = BindLayout {};
 	auto setLayouts = Vector<vk::DescriptorSetLayout> {};
@@ -137,7 +152,10 @@ smr<VkComputePipeline> VkPipelineCompiler::linkVk(
 		pass_->_vkDescLayouts.reserve(artifact_.layout.back().set + 1uLL);
 	}
 
-	if (not createLayouts(device->vkDevice(), limits, artifact_, bindLayout, setLayouts, pipeLayout)) {
+	if (not createLayouts(
+		device->vkDevice(), limits, props.get<vk::PhysicalDeviceVulkan12Properties>(), device->bindless(),
+		artifact_, bindLayout, setLayouts, pipeLayout
+	)) {
 		return nullptr;
 	}
 
@@ -201,9 +219,8 @@ smr<VkComputePipeline> VkPipelineCompiler::linkVk(
 	pass_->_vkPipeLayout = reinterpret_cast<_::VkComputePipelineLayout>(pipeLayout.operator VkPipelineLayout());
 	pass_->_vkPipe = reinterpret_cast<_::VkComputePipeline>(pipeline.operator VkPipeline());
 
-	for (auto idx = 0uLL; idx < bindLayout.groups.size(); ++idx) {
-		bindLayout.groups[idx].drvAux = setLayouts[idx].operator VkDescriptorSetLayout();
-		pass_->_vkDescLayouts.push_back(reinterpret_cast<_::VkDescriptorSetLayout>(setLayouts[idx].operator VkDescriptorSetLayout()));
+	for (const auto setLayout : setLayouts) {
+		pass_->_vkDescLayouts.push_back(reinterpret_cast<_::VkDescriptorSetLayout>(setLayout.operator VkDescriptorSetLayout()));
 	}
 
 	pass_->setBindingLayout(std::move(bindLayout));
@@ -437,7 +454,8 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 
 	/* the artifact comes from a user-writable file: keep hostile values from reaching the driver */
 	const auto physical = device->vkPhysicalDevice();
-	const auto& limits = physical.getProperties().limits;
+	const auto props = physical.getProperties2<vk::PhysicalDeviceProperties2, vk::PhysicalDeviceVulkan12Properties>();
+	const auto& limits = props.get<vk::PhysicalDeviceProperties2>().properties.limits;
 	if (vertexInput.stride > limits.maxVertexInputBindingStride || vertexAttributes.size() > limits.maxVertexInputAttributes) {
 		IM_CORE_ERROR("Pipeline artifact exceeds the vertex input limits of the device.");
 		return nullptr;
@@ -557,7 +575,10 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 
 		/**/
 
-		if (not createLayouts(device->vkDevice(), limits, artifact_, bindLayout, setLayouts, pipeLayout)) {
+		if (not createLayouts(
+			device->vkDevice(), limits, props.get<vk::PhysicalDeviceVulkan12Properties>(), device->bindless(),
+			artifact_, bindLayout, setLayouts, pipeLayout
+		)) {
 			destroyModules();
 			return nullptr;
 		}
@@ -652,10 +673,6 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 	);
 	pass_->setVkPipe(std::move(reinterpret_cast<_::VkGraphicsPipeline>(pipeline.operator VkPipeline())));
 
-	for (auto idx = 0uLL; idx < bindLayout.groups.size(); ++idx) {
-		bindLayout.groups[idx].drvAux = setLayouts[idx].operator VkDescriptorSetLayout();
-	}
-
 	pass_->setBindingLayout(std::move(bindLayout));
 
 	// Warning: Temporary
@@ -746,17 +763,88 @@ namespace {
 		return true;
 	}
 
+	std::array<u64, 5uz> descriptorTotals(ref<const BindLayout> layout_, const size_t first_) noexcept {
+		auto total = std::array<u64, 5uz> {};
+		for (auto idx = first_; idx < layout_.groups.size(); ++idx) {
+			for (const auto& element : layout_.groups[idx].elements) {
+				const auto at = [&] {
+					switch (element.type) {
+						case BindType::eStorageBuffer: return 4uz;
+						case BindType::eTexture: return 1uz;
+						case BindType::eTextureSampler: return 0uz;
+						case BindType::eStorageImage: return 2uz;
+						default: return 3uz;
+					}
+				}();
+
+				total[at] += element.boundCount();
+			}
+		}
+
+		return total;
+	}
+
+	bool totalsFit(
+		ref<const std::array<u64, 5uz>> total_,
+		ref<const std::array<u64, 5uz>> setLimits_,
+		ref<const std::array<u64, 5uz>> stageLimits_,
+		const u64 maxResources_
+	) noexcept {
+
+		auto resources = u64 { 0uLL };
+		for (auto t = 0uz; t < total_.size(); ++t) {
+			if (total_[t] > setLimits_[t] || total_[t] > stageLimits_[t]) {
+				return false;
+			}
+
+			resources += total_[t];
+		}
+
+		return resources <= maxResources_;
+	}
+
+	/** The class and dimension of a bindless id are fixed by BindlessSet, whatever the shader declares. */
+	bool checkBindlessTypes(ref<const PipelineArtifact> artifact_) {
+		for (const auto& desc : artifact_.interfaces) {
+			for (const auto& entry : desc.entries) {
+				const auto binding = lang::ir::bindlessBinding(entry.id);
+				if (entry.mode == lang::ir::BindMode::eForward || not binding.has_value()) {
+					continue;
+				}
+
+				const auto sampler = *binding == lang::ir::bindlessIds.size() - 1uz;
+				const auto expected = lang::ir::bindlessIds[*binding].substr(sizeof("bindless.") - 1uz);
+				// couples describeType's spelling (Parser.cpp texture and sampler type names) to the suffixes of bindlessIds
+				const auto typeName = StringView { entry.typeName };
+				if (entry.cls != (sampler ? lang::ir::BindClass::eSampler : lang::ir::BindClass::eTexture) ||
+					typeName.substr(0uz, typeName.find('[')) != expected) {
+					Logger::error("Pipeline artifact: binding '{}' is a bindless binding of class {}.", entry.id, expected);
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
 	// shortcut: stored layout/push/interfaces are not checked against the SPIR-V decorations (needs reflection), mismatch is UB in the driver; upgrade with the follow-up reflection check
 	/** Fills the bind layout from the artifact and creates the set layouts and the pipeline layout; on false nothing is left alive. */
 	[[nodiscard]] bool createLayouts(
 		ref<const vk::Device> device_,
 		ref<const vk::PhysicalDeviceLimits> limits_,
+		ref<const vk::PhysicalDeviceVulkan12Properties> props12_,
+		ref<const engine::graphics::BindlessSet> bindless_,
 		ref<const PipelineArtifact> artifact_,
 		ref<BindLayout> bindLayout_,
 		ref<Vector<vk::DescriptorSetLayout>> setLayouts_,
 		ref<vk::PipelineLayout> pipeLayout_
 	) {
+		if (not checkBindlessTypes(artifact_)) {
+			return false;
+		}
+
 		/* the artifact's layout is sorted by (set, binding) and dense (isValidArtifact); it is the single source of the bind layout */
+		/* isValidArtifact, run before every compile, keeps bindless ids at their reserved set-0 binding and nothing else in that set */
 		for (const auto& entry : artifact_.layout) {
 			if (bindLayout_.groups.size() <= entry.set) {
 				bindLayout_.groups.resize(entry.set + 1uLL);
@@ -765,21 +853,55 @@ namespace {
 			bindLayout_.groups[entry.set].elements.push_back(
 				BindElement { entry.id, entry.type, entry.count }
 			);
+
+			bindLayout_.bindless |= lang::ir::bindlessBinding(entry.id).has_value();
 		}
 
 		bindLayout_.constants = artifact_.constants;
+		if (bindLayout_.bindless) {
+			/* set 0 is the whole BindlessSet, whichever of its ids the shaders name */
+			const auto& bounds = bindless_.bounds();
+
+			auto& elements = bindLayout_.groups.front().elements;
+			elements.clear();
+			static_assert(lang::ir::bindlessIds.size() == engine::graphics::BindlessSet::classCount);
+			for (auto idx = 0uz; idx < engine::graphics::BindlessSet::classCount; ++idx) {
+				const auto cls = static_cast<engine::graphics::BindlessClass>(idx);
+				const auto type = cls == engine::graphics::BindlessClass::eSampler ? BindType::eTextureSampler : BindType::eTexture;
+				elements.push_back(BindElement { String { lang::ir::bindlessIds[idx] }, type, bounds.boundOf(cls) });
+			}
+
+			for (const auto& constant : artifact_.constants) {
+				const auto end = u64 { constant.offset } + constant.size;
+				if (end > gpuDrivenPushSize) {
+					IM_CORE_ERRORF("Pipeline artifact pushes {} bytes, a bindless layout holds {}.", end, gpuDrivenPushSize);
+					return false;
+				}
+			}
+
+			bindLayout_.constants = { PushConstant { StageFlagBits::eAll, 0uL, gpuDrivenPushSize } };
+		}
+
 		if (bindLayout_.groups.size() > limits_.maxBoundDescriptorSets) {
 			IM_CORE_ERROR("Pipeline artifact exceeds the descriptor set limit of the device.");
 			return false;
 		}
 
-		if (not VkPipelineCompiler::fitsDescriptorLimits(limits_, bindLayout_)) {
+		if (not VkPipelineCompiler::fitsDescriptorLimits(limits_, bindLayout_) ||
+			not VkPipelineCompiler::fitsUpdateAfterBindLimits(props12_, bindLayout_)) {
 			IM_CORE_ERROR("Pipeline artifact exceeds the descriptor count limits of the device.");
 			return false;
 		}
 
 		/* reserved before the first handle so the push_back below cannot throw bad_alloc past a created layout */
 		setLayouts_.reserve(bindLayout_.groups.size());
+
+		/* the borrowed BindlessSet layout goes into handles only, never into setLayouts_, which the destroy paths free */
+		auto handles = Vector<vk::DescriptorSetLayout> {};
+		handles.reserve(bindLayout_.groups.size());
+		if (bindLayout_.bindless) {
+			handles.push_back(bindless_.layout());
+		}
 
 		const auto destroyAll = [&]() {
 			for (const auto setLayout : setLayouts_) {
@@ -794,8 +916,9 @@ namespace {
 		};
 
 		try {
-			for (const auto& group : bindLayout_.groups) {
+			for (auto idx = handles.size(); idx < bindLayout_.groups.size(); ++idx) {
 
+				const auto& group = bindLayout_.groups[idx];
 				auto vkBindings = Vector<vk::DescriptorSetLayoutBinding> {};
 				for (const auto& element : group.elements) {
 					vkBindings.emplace_back(
@@ -810,18 +933,22 @@ namespace {
 				auto dslci = vk::DescriptorSetLayoutCreateInfo {};
 				dslci.setBindings(vkBindings);
 				setLayouts_.push_back(device_.createDescriptorSetLayout(dslci));
+				handles.push_back(setLayouts_.back());
 			}
 
 			auto pushConstants = Vector<vk::PushConstantRange> {};
-			if (not resolvePushConstants(artifact_, pushConstants)) {
+			if (bindLayout_.bindless) {
+				pushConstants.emplace_back(vk::ShaderStageFlagBits::eAll, 0uL, gpuDrivenPushSize);
+
+			} else if (not resolvePushConstants(artifact_, pushConstants)) {
 				IM_CORE_ERROR("Pipeline artifact has a push constant range without stages.");
 				destroyAll();
 				return false;
 			}
 
 			auto plci = vk::PipelineLayoutCreateInfo {};
-			plci.setLayoutCount = static_cast<u32>(setLayouts_.size());
-			plci.pSetLayouts = setLayouts_.data();
+			plci.setLayoutCount = static_cast<u32>(handles.size());
+			plci.pSetLayouts = handles.data();
 			plci.pushConstantRangeCount = static_cast<u32>(pushConstants.size());
 			plci.pPushConstantRanges = pushConstants.data();
 			pipeLayout_ = device_.createPipelineLayout(plci);
@@ -830,6 +957,10 @@ namespace {
 			Logger::error("Failed to create the pipeline layouts of the pipeline artifact: {}", error.what());
 			destroyAll();
 			return false;
+		}
+
+		for (auto idx = 0uz; idx < handles.size(); ++idx) {
+			bindLayout_.groups[idx].drvAux = handles[idx].operator VkDescriptorSetLayout();
 		}
 
 		return true;

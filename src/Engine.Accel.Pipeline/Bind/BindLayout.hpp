@@ -23,6 +23,9 @@ namespace hg::engine::accel {
      */
     inline constexpr u32 runtimeArrayBound = 4uL;
 
+	/** Range of every set-0 layout, design 11.2; 64 B fits the 128 B minimum of maxPushConstantsSize. */
+	inline constexpr u32 gpuDrivenPushSize = 64uL;
+
     struct BindElement {
         String id;
         BindType type;
@@ -49,5 +52,7 @@ namespace hg::engine::accel {
     struct BindLayout {
         Vector<BindGroup> groups;
         Vector<PushConstant> constants;
+		/** Group 0 is the device's BindlessSet layout, borrowed; pushes use VK_SHADER_STAGE_ALL (design 11.2). */
+		bool bindless = false;
     };
 }
