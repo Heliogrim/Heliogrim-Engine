@@ -87,7 +87,7 @@ namespace hg::engine::reflow::uikit {
 	private:
 		void onEdited();
 
-		// Nothing for text which is not a number as a whole, overflow included
+		// Nothing for text which is not a number as a whole (overflow included) or lies outside the limits
 		[[nodiscard]] Opt<::hg::f64> parse() const noexcept;
 
 		[[nodiscard]] String format(const ::hg::f64 value_) const;

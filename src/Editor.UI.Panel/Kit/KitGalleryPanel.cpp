@@ -311,8 +311,8 @@ namespace {
 
 		auto clamped = makeNumber();
 		clamped->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 0., 1. });
-		clamped->setEditText("5");
-		clamped->updateValueAndValidity(true, false);
+		clamped->setValue(1.);
+		clamped->stepBy(true, false);
 
 		auto validation = makeRow();
 		for (auto&& [title, field] : { std::pair { "invalid", invalid }, std::pair { "warning (clamped)", clamped } }) {

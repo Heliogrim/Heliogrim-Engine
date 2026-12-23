@@ -161,7 +161,7 @@ InputIntegral::value_type InputIntegral::gestureDelta() const noexcept {
 		return 0;
 	}
 
-	// A typed start may lie far outside the limits, so the difference wraps instead of overflowing
+	// A start set by code may lie far outside the limits, so the difference wraps instead of overflowing
 	return static_cast<s64>(static_cast<u64>(value()) - static_cast<u64>(_gestureStart.value()));
 }
 
@@ -173,10 +173,7 @@ void InputIntegral::updateValueAndValidity(const bool propagate_, const bool emi
 		return;
 	}
 
-	const auto range = bounds();
-	const auto next = math::clamp(parsed.value(), range.x, range.y);
-
-	commitValue(next, next != parsed.value());
+	commitValue(parsed.value(), false);
 }
 
 Widget::listen_handle_type InputIntegral::onInputChange(listen_fn_type<InputChangeEvent> listenFn_) {
@@ -335,7 +332,17 @@ math::vec2_t<s64> InputIntegral::bounds() const noexcept {
 }
 
 Opt<s64> InputIntegral::parse() const noexcept {
-	return parseNumber<s64>(_edit.text());
+	const auto result = parseNumber<s64>(_edit.text());
+	if (result == None) {
+		return None;
+	}
+
+	const auto range = bounds();
+	if (result.value() < range.x || range.y < result.value()) {
+		return None;
+	}
+
+	return result;
 }
 
 String InputIntegral::format(const s64 value_) const {
