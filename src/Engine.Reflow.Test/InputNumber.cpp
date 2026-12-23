@@ -856,7 +856,7 @@ namespace hg::test {
 		EXPECT_EQ(input->edit().selectedText(), input->edit().text());
 	}
 
-	TEST_F(InputFloat, ScrubShowsDeltaInUnitSlot) {
+	TEST_F(InputFloat, ScrubKeepsUnitText) {
 
 		input = uikit::makeInputFloat("m");
 		mount(input);
@@ -864,14 +864,9 @@ namespace hg::test {
 		press(100);
 
 		drag(145);
-		EXPECT_EQ(input->unitText()->getText(), "\xE2\x86\x94 +0.45");
+		EXPECT_EQ(input->unitText()->getText(), "m");
 		EXPECT_TRUE(has(InteractiveStateFlagBits::eDrag));
 
-		drag(55);
-		EXPECT_EQ(input->unitText()->getText(), "\xE2\x86\x94 -0.45");
-
-		release(55);
-		EXPECT_EQ(input->unitText()->getText(), "m");
 	}
 
 	TEST_F(InputFloat, EscapeCancelsScrub) {
@@ -1165,6 +1160,47 @@ namespace hg::test {
 		key(keys::up);
 
 		EXPECT_EQ(input->value(), static_cast<f64>(std::numeric_limits<f32>::max()));
+	}
+
+	TEST_F(InputFloat, ScrubBackToStartDoesNotCommit) {
+
+		input->setValue(1.);
+		type("2");
+		listen();
+		const auto before = input->edit().marks();
+		press();
+		drag(30);
+		drag(20);
+		release();
+
+		EXPECT_EQ(std::ranges::count(phases, InputChangePhase::eCommit), 0);
+		ASSERT_FALSE(phases.empty());
+		EXPECT_EQ(phases.back(), InputChangePhase::eCancel);
+		EXPECT_EQ(input->value(), 1.);
+		EXPECT_EQ(input->edit().text(), "2");
+		EXPECT_TRUE(input->isDirty());
+		EXPECT_EQ(input->edit().marks().caret, before.caret);
+		EXPECT_EQ(input->edit().marks().anchor, before.anchor);
+	}
+
+	TEST_F(InputIntegral, JitterPastThresholdDoesNotCommit) {
+
+		input->setValue(1);
+		type("2");
+		listen();
+		const auto before = input->edit().marks();
+		press();
+		drag(24);
+		release(24);
+
+		EXPECT_EQ(std::ranges::count(phases, InputChangePhase::eCommit), 0);
+		ASSERT_FALSE(phases.empty());
+		EXPECT_EQ(phases.back(), InputChangePhase::eCancel);
+		EXPECT_EQ(input->value(), 1);
+		EXPECT_EQ(input->edit().text(), "2");
+		EXPECT_TRUE(input->isDirty());
+		EXPECT_EQ(input->edit().marks().caret, before.caret);
+		EXPECT_EQ(input->edit().marks().anchor, before.anchor);
 	}
 
 	TEST_F(InputFloat, MoveOverInvalidTextIsNotConsumed) {

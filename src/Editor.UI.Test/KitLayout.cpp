@@ -494,8 +494,8 @@ namespace hg::test {
 			expectStates(row[3], { eDisable });
 		}
 
-		/* 4 states, invalid and clamped. */
-		EXPECT_EQ(count<uikit::InputFloat>(all), 6uz);
+		/* 4 states, invalid, clamped and the scrub sample. */
+		EXPECT_EQ(count<uikit::InputFloat>(all), 7uz);
 		EXPECT_EQ(count<uikit::InputText>(all), 2uz);
 
 		const auto fieldRows = rowsOf<uikit::InputFloat>(all);
@@ -520,6 +520,7 @@ namespace hg::test {
 				expectField(number, 160.F);
 				invalidFields += hasState(widget, eInvalid);
 				warningFields += hasState(widget, eWarning);
+				EXPECT_FALSE(hasState(widget, eDrag));
 
 			} else if (const auto text = Cast<uikit::InputText>(widget)) {
 				expectField(text, 120.F);
@@ -805,5 +806,57 @@ namespace hg::test {
 		expectSameSize("invalid");
 		number->setStyleState(eDisable, true);
 		expectSameSize("disabled");
+	}
+
+	TEST_F(KitLayout, FieldKeepsSizeDuringScrub) {
+		using enum InteractiveStateFlagBits;
+		const auto& t = editor::ui::editorTokens;
+		ctx.localSize = math::vec2 { 200.F, 120.F };
+
+		const auto number = uikit::makeInputFloat("m");
+		const auto provider = mountField(number);
+		const auto parts = fieldParts(number);
+		const auto hostSize = parts.host->getLayoutState().layoutSize;
+		const auto wellSize = parts.well->getLayoutState().layoutSize;
+
+		number->scrubBy(45.F, 0u);
+		ReflowEngine::tick(state, provider, clone(ctx));
+
+		EXPECT_TRUE(hasState(number, eDrag));
+		EXPECT_FLOAT_EQ(parts.host->getLayoutState().layoutSize.x, hostSize.x);
+		EXPECT_FLOAT_EQ(parts.host->getLayoutState().layoutSize.y, hostSize.y);
+		EXPECT_FLOAT_EQ(parts.well->getLayoutState().layoutSize.x, wellSize.x);
+		EXPECT_FLOAT_EQ(parts.well->getLayoutState().layoutSize.y, wellSize.y);
+
+		const auto unit = number->unitText();
+		EXPECT_EQ(unit->getText(), "m");
+		EXPECT_EQ(unit->getStyleAttributes().valueOf<attr::TextStyle::color>(), t.coal.n9);
+		EXPECT_FLOAT_EQ(unit->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 0.F);
+
+		const auto value = number->valueText();
+		EXPECT_FLOAT_EQ(value->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 1.F);
+		EXPECT_EQ(value->getStyleAttributes().valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eNoWrap);
+
+		const auto& well = parts.well->getLayoutState();
+		const auto& slot = unit->getLayoutState();
+		EXPECT_FLOAT_EQ(slot.layoutOffset.x + slot.layoutSize.x, well.layoutOffset.x + well.layoutSize.x - t.size.fieldPadX);
+
+		number->setStyleState(eFocus, true);
+		ReflowEngine::tick(state, provider, clone(ctx));
+
+		const auto surface = Cast<uikit::Surface>(parts.well);
+		ASSERT_NE(surface, nullptr);
+		EXPECT_TRUE(hasState(number, eDrag));
+
+		// The theme keeps the ring width to itself, so a focused field which does not scrub is the reference
+		const auto idle = uikit::makeInputFloat("m");
+		const auto idleProvider = mountField(idle);
+		idle->setStyleState(eFocus, true);
+		ReflowEngine::tick(state, idleProvider, clone(ctx));
+		const auto idleSurface = Cast<uikit::Surface>(fieldParts(idle).well);
+		ASSERT_NE(idleSurface, nullptr);
+		const auto ringWidth = idleSurface->getStyleAttributes().valueOf<attr::PaintStyle::ringWidth>();
+		EXPECT_GT(ringWidth, 0.F);
+		EXPECT_FLOAT_EQ(surface->getStyleAttributes().valueOf<attr::PaintStyle::ringWidth>(), ringWidth);
 	}
 }

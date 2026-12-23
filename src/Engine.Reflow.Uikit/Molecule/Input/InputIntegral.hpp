@@ -73,9 +73,9 @@ namespace hg::engine::reflow::uikit {
 		Opt<value_type> _gestureStart;
 
 		Opt<f32> _scrubPressX;
+		// The caret before the press, which a drag that changes nothing goes back to
+		Opt<engine::reflow::TextEditMarks> _pressMarks;
 		bool _scrubbing = false;
-		// The unit text the scrub delta stands in for
-		String _scrubUnit;
 		// The committed value, its warning and the typed, uncommitted text a cancel goes back to
 		value_type _scrubRestore = 0;
 		Opt<String> _scrubTyped;
@@ -99,15 +99,16 @@ namespace hg::engine::reflow::uikit {
 		void stepBy(const bool up_, const bool fine_, const bool coarse_ = false);
 
 		/**
-		 * Starts a scrub from gestureBase() if none runs (no-op when None): sets eDrag and saves the unit text.
-		 * Then sets the value for dx_ px from the start (clamped, eWarning when clamped), shows it and the delta
-		 * in the unit, and sends eLive when the value changed.
+		 * Starts a scrub from gestureBase() if none runs (no-op when None): sets eDrag.
+		 * Then sets the value for dx_ px from the start (clamped, eWarning when clamped), shows it
+		 * and sends eLive when the value changed.
 		 */
 		void scrubBy(const f32 dx_, const u32 modifier_);
 
 		/**
 		 * eCommit: one eCommit, pristine. eCancel: back to the value and typed text from before the scrub, one eCancel.
-		 * Both clear eDrag, restore the unit text, clear the press and select all. No-op when not scrubbing.
+		 * An eCommit on the start value restores the same way, sends eCancel and keeps the caret from before the press.
+		 * All clear eDrag and clear the press; all but the latter select all. No-op when not scrubbing.
 		 */
 		void endScrub(const engine::reflow::InputChangePhase phase_);
 

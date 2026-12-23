@@ -91,17 +91,6 @@ f64 uikit::scrubTarget(const f64 start_, const f32 dx_, const f64 step_, const u
 	return (modifier_ & input::mod::ctrl) != 0u ? std::round(target / step_) * step_ : target;
 }
 
-String uikit::gestureDeltaText(const StringView formattedDelta_) {
-
-	auto result = String { "\xE2\x86\x94 " };
-	if (not formattedDelta_.starts_with('-')) {
-		result.push_back('+');
-	}
-
-	result.append(formattedDelta_);
-	return result;
-}
-
 void uikit::buildFieldContent(
 	ref<InputBase> input_,
 	ref<Stack> content_,
