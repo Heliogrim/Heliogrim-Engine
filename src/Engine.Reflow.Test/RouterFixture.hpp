@@ -209,8 +209,8 @@ namespace ReflowModule {
 			tick(window);
 		}
 
-		engine::reflow::EventReply move(const float x_, const float y_) {
-			return router.route(window, engine::input::event::MouseMoveEvent { math::fvec2 { x_, y_ }, math::fvec2 { 0.F }, 0u, 0u });
+		engine::reflow::EventReply move(const float x_, const float y_, const u32 button_ = 0u, const u32 modifier_ = 0u) {
+			return router.route(window, engine::input::event::MouseMoveEvent { math::fvec2 { x_, y_ }, math::fvec2 { 0.F }, button_, modifier_ });
 		}
 	};
 }

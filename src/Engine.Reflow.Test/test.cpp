@@ -147,12 +147,13 @@ namespace ReflowModule {
 		generic_test_empty<engine::reflow::uikit::Card>(*this);
 	}
 
+	// A number field keeps the unit slot (and its gap) for the scrub delta
 	TEST_F(LayoutingBoxFixture, EmptyUikitInputFloat) {
-		generic_test_empty_input<engine::reflow::uikit::InputFloat>(*this, []() { return engine::reflow::uikit::makeInputFloat(); }, math::vec2 { 8.f, 20.f });
+		generic_test_empty_input<engine::reflow::uikit::InputFloat>(*this, []() { return engine::reflow::uikit::makeInputFloat(); }, math::vec2 { 16.f, 20.f });
 	}
 
 	TEST_F(LayoutingBoxFixture, EmptyUikitInputIntegral) {
-		generic_test_empty_input<engine::reflow::uikit::InputIntegral>(*this, []() { return engine::reflow::uikit::makeInputIntegral(); }, math::vec2 { 8.f, 20.f });
+		generic_test_empty_input<engine::reflow::uikit::InputIntegral>(*this, []() { return engine::reflow::uikit::makeInputIntegral(); }, math::vec2 { 16.f, 20.f });
 	}
 
 	TEST_F(LayoutingBoxFixture, EmptyUikitInputText) {

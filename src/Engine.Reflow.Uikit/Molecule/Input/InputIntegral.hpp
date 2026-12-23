@@ -44,7 +44,8 @@ namespace hg::engine::reflow::uikit {
 	public:
 		InputIntegral(
 			mref<SharedPtr<engine::reflow::uikit::Stack>> content_,
-			mref<SharedPtr<engine::reflow::uikit::Text>> text_
+			mref<SharedPtr<engine::reflow::uikit::Text>> text_,
+			mref<SharedPtr<engine::reflow::uikit::Text>> unit_
 		);
 
 		~InputIntegral() override;
@@ -59,8 +60,11 @@ namespace hg::engine::reflow::uikit {
 
 		void tick() override;
 
+		void onStyleStatesChanged() override;
+
 	private:
 		SharedPtr<engine::reflow::uikit::Text> _text;
+		SharedPtr<engine::reflow::uikit::Text> _unit;
 		engine::reflow::TextEditModel _edit;
 
 		bool _downBeforeFocus = false;
@@ -68,10 +72,21 @@ namespace hg::engine::reflow::uikit {
 
 		Opt<value_type> _gestureStart;
 
+		Opt<f32> _scrubPressX;
+		bool _scrubbing = false;
+		// The unit text the scrub delta stands in for
+		String _scrubUnit;
+		// The committed value, its warning and the typed, uncommitted text a cancel goes back to
+		value_type _scrubRestore = 0;
+		Opt<String> _scrubTyped;
+		bool _scrubWarned = false;
+
 	public:
 		[[nodiscard]] SharedPtr<engine::reflow::uikit::Stack> getContent() const noexcept;
 
 		[[nodiscard]] SharedPtr<engine::reflow::uikit::Text> valueText() const noexcept;
+
+		[[nodiscard]] SharedPtr<engine::reflow::uikit::Text> unitText() const noexcept;
 
 		[[nodiscard]] value_type value() const noexcept override;
 
@@ -83,10 +98,25 @@ namespace hg::engine::reflow::uikit {
 		/** Up or down by step (fine_: 1, coarse_: step*10) from gestureBase(); clamps with eWarning, sends one eCommit, selects all. No-op when gestureBase() is None. */
 		void stepBy(const bool up_, const bool fine_, const bool coarse_ = false);
 
+		/**
+		 * Starts a scrub from gestureBase() if none runs (no-op when None): sets eDrag and saves the unit text.
+		 * Then sets the value for dx_ px from the start (clamped, eWarning when clamped), shows it and the delta
+		 * in the unit, and sends eLive when the value changed.
+		 */
+		void scrubBy(const f32 dx_, const u32 modifier_);
+
+		/**
+		 * eCommit: one eCommit, pristine. eCancel: back to the value and typed text from before the scrub, one eCancel.
+		 * Both clear eDrag, restore the unit text, clear the press and select all. No-op when not scrubbing.
+		 */
+		void endScrub(const engine::reflow::InputChangePhase phase_);
+
 		[[nodiscard]] ref<const engine::reflow::TextEditModel> edit() const noexcept;
 
 		/** value() minus the gesture's start while a scrub or step runs (read it in InputChangeEvent listeners); 0 otherwise. */
 		[[nodiscard]] value_type gestureDelta() const noexcept;
+
+		[[nodiscard]] bool isScrubbing() const noexcept;
 
 	private:
 		void onEdited();
@@ -118,6 +148,8 @@ namespace hg::engine::reflow::uikit {
 		engine::reflow::EventReply invokeOnMouseButtonDown(ref<const engine::reflow::MouseEvent> event_) override;
 
 		engine::reflow::EventReply invokeOnMouseButtonUp(ref<const engine::reflow::MouseEvent> event_) override;
+
+		engine::reflow::EventReply invokeOnMouseMove(ref<const engine::reflow::MouseMoveEvent> event_) override;
 
 		engine::reflow::EventReply invokeOnFocus(cref<engine::reflow::FocusEvent> event_) override;
 

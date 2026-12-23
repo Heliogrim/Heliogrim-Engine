@@ -625,10 +625,19 @@ namespace ReflowModule {
 		EXPECT_EQ(box.valueOf<attr::BoxLayout::minWidth>().type, ReflowUnitType::eAbsolute);
 		EXPECT_EQ(box.valueOf<attr::BoxLayout::minWidth>().value, 0.F);
 
+		// A number field keeps an empty unit as the slot of the scrub delta
 		const auto plain = uikit::makeInputFloat();
 		const auto plainRow = Cast<uikit::HorizontalLayout>((*plain->getContent()->children())[1]);
 		ASSERT_NE(plainRow, nullptr);
-		EXPECT_EQ(plainRow->children()->size(), 3u);
+		ASSERT_EQ(plainRow->children()->size(), 5u);
+		const auto empty = Cast<uikit::Text>((*plainRow->children())[3]);
+		ASSERT_NE(empty, nullptr);
+		EXPECT_EQ(empty->getText(), "");
+
+		const auto field = uikit::makeInputText();
+		const auto fieldRow = Cast<uikit::HorizontalLayout>((*field->getContent()->children())[1]);
+		ASSERT_NE(fieldRow, nullptr);
+		EXPECT_EQ(fieldRow->children()->size(), 3u);
 	}
 
 	TEST(Description, MonoFieldUsesMonoKey) {
