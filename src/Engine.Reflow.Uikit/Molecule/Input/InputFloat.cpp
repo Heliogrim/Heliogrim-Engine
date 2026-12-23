@@ -164,10 +164,6 @@ void InputFloat::scrubBy(const f32 dx_, const u32 modifier_) {
 		}
 
 		_gestureStart = base;
-		if (_unit != nullptr) {
-			_scrubUnit = _unit->getText();
-		}
-
 		_scrubRestore = value();
 		_scrubWarned = styleStates() & InteractiveStateFlagBits::eWarning;
 		_scrubTyped = None;
@@ -193,9 +189,6 @@ void InputFloat::scrubBy(const f32 dx_, const u32 modifier_) {
 	_edit.reset(format(next));
 	showTextEdit(_edit, *_text, state().isFocus());
 	setStyleState(InteractiveStateFlagBits::eWarning, clamped);
-	if (_unit != nullptr) {
-		_unit->setText(gestureDeltaText(format(gestureDelta())));
-	}
 
 	// Last, a listener may end the scrub
 	if (changed) {
@@ -216,11 +209,12 @@ void InputFloat::endScrub(const InputChangePhase phase_) {
 	_scrubbing = false;
 	_scrubPressX = None;
 	setStyleState(InteractiveStateFlagBits::eDrag, false);
-	_unit->setText(_scrubUnit);
 
-	if (phase_ == InputChangePhase::eCommit) {
+	// A drag which ends on its start value changed nothing, so it commits nothing
+	const auto idle = phase_ == InputChangePhase::eCommit && value() == _gestureStart.value();
+	if (phase_ == InputChangePhase::eCommit && not idle) {
 		// The value is within the limits by now, so the commit would drop the scrub's clamp warning
-		const auto warned = (styleStates().unwrap & static_cast<u8>(InteractiveStateFlagBits::eWarning)) != 0u;
+		const auto warned = styleStates() & InteractiveStateFlagBits::eWarning;
 		commitValue(value(), warned);
 
 	} else {
@@ -235,6 +229,13 @@ void InputFloat::endScrub(const InputChangePhase phase_) {
 			_edit.reset(format(value()));
 			setStyleState(InteractiveStateFlagBits::eWarning, _scrubWarned);
 		}
+
+		if (phase_ == InputChangePhase::eCancel) {
+			// A cancel releases the capture, so the button's release never gets here
+			releaseTextClick(_downBeforeFocus, _keepSelection);
+		}
+
+		// An idle release takes back the eLive values as well
 		::hg::discard = _emitter.emit(
 			ReflowEventNames::InputChangeEvent,
 			InputChangeEvent { shared_from_this(), InputChangePhase::eCancel }
@@ -242,7 +243,13 @@ void InputFloat::endScrub(const InputChangePhase phase_) {
 	}
 
 	_gestureStart = None;
-	_edit.selectAll();
+	if (idle && _pressMarks != None) {
+		_edit.setCaret(_pressMarks.value().anchor, false);
+		_edit.setCaret(_pressMarks.value().caret, true);
+
+	} else {
+		_edit.selectAll();
+	}
 	showTextEdit(_edit, *_text, state().isFocus());
 }
 
@@ -367,6 +374,11 @@ EventReply InputFloat::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
 	const auto scrubs = event_._button == input::mouse::left && isEnabled();
 	if (scrubs) {
 		_scrubPressX = static_cast<f32>(event_._pointer.x);
+		// Only a focused field has a caret worth keeping, focusing selects all
+		_pressMarks = None;
+		if (state().isFocus()) {
+			_pressMarks = _edit.marks();
+		}
 	}
 
 	auto reply = pressTextClick(_downBeforeFocus, _keepSelection, state().isFocus(), _edit, *_text, event_);

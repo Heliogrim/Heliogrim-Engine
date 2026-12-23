@@ -67,15 +67,12 @@ namespace hg::engine::reflow::uikit {
 	/** start_ + dx_ * step_ / 10 (Shift: / 100); Ctrl rounds to a multiple of step_. Unclamped. step_ <= 0 returns start_. */
 	[[nodiscard]] extern f64 scrubTarget(const f64 start_, const f32 dx_, const f64 step_, const u32 modifier_) noexcept;
 
-	/** "\xE2\x86\x94 " + ("+" unless formattedDelta_ starts with '-') + formattedDelta_ */
-	[[nodiscard]] extern String gestureDeltaText(const StringView formattedDelta_);
-
 	/**/
 
 	/**
 	 * Fills content_ (a Stack with the fieldHost class) with the field well and a row
 	 * [fieldPad, value_, fieldGap + unit_, fieldPad].
-	 * unit_ nullptr: no unit slot (InputText). Otherwise the slot stays even with an empty text, for the scrub delta.
+	 * unit_ nullptr: no unit slot (InputText). Otherwise the slot stays even with an empty text.
 	 * The value grows, so the unit sits at the right edge. Text children use input_ as state host.
 	 */
 	extern void buildFieldContent(

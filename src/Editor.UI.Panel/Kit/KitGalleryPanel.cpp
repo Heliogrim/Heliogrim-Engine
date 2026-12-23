@@ -314,8 +314,15 @@ namespace {
 		clamped->setValue(1.);
 		clamped->stepBy(true, false);
 
+		auto scrubbing = makeNumber();
+
 		auto validation = makeRow();
-		for (auto&& [title, field] : { std::pair { "invalid", invalid }, std::pair { "warning (clamped)", clamped } }) {
+		const auto samples = {
+			std::pair { "invalid", invalid },
+			std::pair { "warning (clamped)", clamped },
+			std::pair { "scrub", scrubbing }
+		};
+		for (auto&& [title, field] : samples) {
 			auto pair = makeSection(title);
 			pair->addChild(field);
 			validation->addChild(::hg::move(pair));
