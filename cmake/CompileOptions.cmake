@@ -233,8 +233,8 @@ if (HELIOGRIM_USE_COMPILER_CACHE)
 		# C++ only through clang-cl: verified to cache module compiles. sccache passes cl module compiles (-interface, -reference)
 		#  through uncached; clang with the GNU frontend is unverified.
 		if ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "Clang" AND "${CMAKE_CXX_COMPILER_FRONTEND_VARIANT}" STREQUAL "MSVC")
-			# shortcut: sccache inlines @*.modmap into one command line; the longest (~26.7k chars at 177 modules) still fits the Windows 32767 limit.
-			#  Drop the launcher again if a compile fails with os error 206, until sccache passes response files through.
+			# shortcut: stock sccache inlines @*.modmap into one command line, which exceeds the Windows 32767 limit (os error 206) for large module targets;
+			#  this needs an sccache that hands long command lines to the compiler as a response file (not in a release yet).
 			set(CMAKE_CXX_COMPILER_LAUNCHER "${SCCACHE_PROGRAM}")
 
 			# clang-cl takes the MSVC version from the installed cl.exe and bakes it into every BMI, but sccache does not hash it;
