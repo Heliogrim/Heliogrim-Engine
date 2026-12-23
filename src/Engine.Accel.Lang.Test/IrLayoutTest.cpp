@@ -92,6 +92,88 @@ namespace AccelLang {
 		constexpr auto shadowFragment = "@output (mode = forward, id = \"depth\") implicit f32 depth;\n";
 	}
 
+	TEST(LayoutTest, BindlessIdsTakeSetZero) {
+		const auto mod = parse(
+			"@input (mode = bind, id = \"bindless.texture2d\", class = texture) texture2d[] textures;\n"
+			"@input (mode = bind, id = \"bindless.sampler\", class = sampler) sampler[] samplers;\n"
+			"@input (mode = bind, id = \"data\", class = storage) block data { u32 index; };\n"
+			"fn main() {}\n",
+			EntryKind::eFragment
+		);
+		const auto layout = layoutOf(mod);
+		ASSERT_EQ(layout.slots.size(), 3uz);
+		const auto textures = slotOf(layout, "bindless.texture2d");
+		const auto samplers = slotOf(layout, "bindless.sampler");
+		const auto data = slotOf(layout, "data");
+		ASSERT_TRUE(textures.has_value() && samplers.has_value() && data.has_value());
+		EXPECT_EQ(textures->set, 0uL);
+		EXPECT_EQ(textures->binding, 0uL);
+		EXPECT_EQ(textures->count, 0uL);
+		EXPECT_EQ(samplers->set, 0uL);
+		EXPECT_EQ(samplers->binding, 4uL);
+		EXPECT_EQ(samplers->count, 0uL);
+		EXPECT_EQ(data->set, 1uL);
+		EXPECT_EQ(data->binding, 0uL);
+	}
+
+	TEST(LayoutTest, NoBindlessIdsLayoutUnchanged) {
+		const auto layout = layoutOf(parse(shadowVertex));
+		ASSERT_EQ(layout.slots.size(), 2uz);
+		EXPECT_EQ(layout.slots[0].id, "model");
+		EXPECT_EQ(layout.slots[0].set, 0uL);
+		EXPECT_EQ(layout.slots[0].binding, 0uL);
+		EXPECT_EQ(layout.slots[1].id, "view");
+		EXPECT_EQ(layout.slots[1].set, 0uL);
+		EXPECT_EQ(layout.slots[1].binding, 1uL);
+	}
+
+	TEST(LayoutTest, BindlessSlotSharedAcrossStages) {
+		const auto vertex = parse(
+			"@input (mode = bind, id = \"bindless.texture2d\", class = texture) texture2d[] textures;\n"
+			"@input (mode = bind, id = \"data\", class = storage) block data { u32 index; };\n"
+			"fn main() {}\n"
+		);
+		const auto fragment = parse(
+			"@input (mode = bind, id = \"bindless.texture2d\", class = texture) texture2d[] textures;\n"
+			"fn main() {}\n",
+			EntryKind::eFragment
+		);
+		const Vector<Vector<InterfaceEntry>> stages { computeInterface(vertex), computeInterface(fragment) };
+		const Vector<Vector<TypeDesc>> types { vertex.types, fragment.types };
+		const auto layouts = assignPipelineLayout(stages, types, {});
+		ASSERT_TRUE(layouts.has_value());
+		for (const auto& layout : *layouts) {
+			const auto slot = slotOf(layout, "bindless.texture2d");
+			ASSERT_TRUE(slot.has_value());
+			EXPECT_EQ(slot->set, 0uL);
+			EXPECT_EQ(slot->binding, 0uL);
+		}
+	}
+
+	TEST(LayoutTest, BindlessExistingLayoutNotReusedWithoutBindlessIds) {
+		const auto bindless = layoutOf(parse(
+			"@input (mode = bind, id = \"bindless.texture2d\", class = texture) texture2d[] textures;\n"
+			"@input (mode = bind, id = \"data\", class = storage) block data { u32 index; };\n"
+			"fn main() {}\n"
+		));
+		const auto plain = parse("@input (mode = bind, id = \"data\", class = storage) block data { u32 index; };\nfn main() {}\n");
+		const auto data = slotOf(layoutOf(plain, {}, { bindless }), "data");
+		ASSERT_TRUE(data.has_value());
+		EXPECT_EQ(data->set, 0uL);
+	}
+
+	TEST(LayoutTest, BindlessLayoutNeverReusesSetZeroOfAPlainLayout) {
+		const auto plain = layoutOf(parse("@input (mode = bind, id = \"data\", class = storage) block data { u32 index; };\nfn main() {}\n"));
+		const auto mod = parse(
+			"@input (mode = bind, id = \"bindless.texture2d\", class = texture) texture2d[] textures;\n"
+			"@input (mode = bind, id = \"data\", class = storage) block data { u32 index; };\n"
+			"fn main() {}\n"
+		);
+		const auto data = slotOf(layoutOf(mod, {}, { plain }), "data");
+		ASSERT_TRUE(data.has_value());
+		EXPECT_EQ(data->set, 1uL);
+	}
+
 	TEST(LayoutTest, SpecConstantIdsAreDeterministic) {
 		const auto mod = parse(
 			"@spec (id = \"b\") const B: u32 = 2u;\n"

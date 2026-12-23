@@ -61,6 +61,7 @@ bool hg::engine::accel::isValidArtifact(ref<const PipelineArtifact> in_) {
 	/**/
 
 	/* layout: unique slots and ids, one dense set 0..n-1 each with bindings 0..m-1 */
+	/* except a bindless set 0: only bindless ids, each at its reserved binding, holes allowed */
 	/* every non-forward entry of an id must agree on its class */
 	auto classOf = DenseMap<StringView, BindClass> {};
 	for (const auto& desc : in_.interfaces) {
@@ -75,6 +76,8 @@ bool hg::engine::accel::isValidArtifact(ref<const PipelineArtifact> in_) {
 	auto slots = DenseSet<u64> {};
 	auto ids = DenseSet<StringView> {};
 	auto perSet = Vector<u32>(maxDescriptorSets, 0uL);
+	auto bindlessInSetZero = false;
+	auto otherInSetZero = false;
 	for (const auto& entry : in_.layout) {
 		if (entry.set >= maxDescriptorSets) {
 			return false;
@@ -85,6 +88,15 @@ bool hg::engine::accel::isValidArtifact(ref<const PipelineArtifact> in_) {
 		}
 
 		++perSet[entry.set];
+
+		const auto reserved = bindlessBinding(entry.id);
+		if (reserved.has_value() && (entry.set != 0uL || *reserved != entry.binding)) {
+			return false;
+		}
+
+		if (entry.set == 0uL) {
+			(reserved.has_value() ? bindlessInSetZero : otherInSetZero) = true;
+		}
 
 		const auto found = classOf.find(entry.id);
 		if (found == classOf.end()) {
@@ -104,6 +116,10 @@ bool hg::engine::accel::isValidArtifact(ref<const PipelineArtifact> in_) {
 		}
 	}
 
+	if (bindlessInSetZero && otherInSetZero) {
+		return false;
+	}
+
 	auto gap = false;
 	for (u32 set = 0uL; set < perSet.size(); ++set) {
 		const auto count = perSet[set];
@@ -114,6 +130,10 @@ bool hg::engine::accel::isValidArtifact(ref<const PipelineArtifact> in_) {
 
 		if (gap) {
 			return false;
+		}
+
+		if (set == 0uL && bindlessInSetZero) {
+			continue;
 		}
 
 		for (u32 binding = 0uL; binding < count; ++binding) {
