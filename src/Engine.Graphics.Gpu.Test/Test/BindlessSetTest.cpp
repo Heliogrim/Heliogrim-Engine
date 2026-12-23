@@ -123,6 +123,13 @@ fn main() {
 	);
 
 	[[nodiscard]] bool expectPixel(ref<HostBuffer> out_, const u32 x_, const u32 y_, ref<const math::fvec4> expected_);
+
+	void expectFilled(ref<HostBuffer> out_, ref<const math::fvec4> expected_);
+
+	[[nodiscard]] std::function<void(ref<PassContext>, ResourceHandle)> sampling(
+		smr<const AccelerationPipeline> pipeline_,
+		ref<const std::array<u32, 5>> push_
+	);
 }
 
 namespace hg::test::gpu {
@@ -136,11 +143,14 @@ namespace hg::test::gpu {
 	protected:
 		/**
 		 * One frame: an imported bindless set read by one raster pass, its 32x32 target copied to `out_`; returns the frame's timeline value.
+		 * `inFlight_` runs after the submit and before the frame is awaited.
 		 */
 		u64 renderFrame(
 			ref<driver::vk::VkTimeline> timeline_,
 			ref<HostBuffer> out_,
-			ref<const std::function<void(ref<PassContext>, ResourceHandle)>> draw_
+			ref<const std::function<void(ref<PassContext>, ResourceHandle)>> draw_,
+			ref<const FrameSync> sync_ = noSync,
+			ref<const std::function<void(u64)>> inFlight_ = {}
 		) {
 			const ImageDesc colourDesc {
 				.format = vk::Format::eR32G32B32A32Sfloat,
@@ -212,7 +222,16 @@ namespace hg::test::gpu {
 			u64 value = 0uLL;
 			awaitOnFiber(
 				[&] {
-					value = executor.execute(*compiled, state, 0uL, {}, bodies, timeline_, 0uLL, {}, resolve);
+					value = executor.execute(*compiled, state, 0uL, {}, bodies, timeline_, 0uLL, {}, resolve, {}, {}, {}, {}, sync_);
+				}
+			);
+
+			if (inFlight_) {
+				inFlight_(value);
+			}
+
+			awaitOnFiber(
+				[&] {
 					timeline_.waitable(value)->wait();
 					executor.retire(0uL, timeline_);
 				}
@@ -479,6 +498,103 @@ namespace hg::test::gpu {
 			}
 		}
 	}
+
+	// A renamed texture takes a new slot; the freed one stays untouched while the frame that reads it is held on the GPU.
+	TEST_F(BindlessSet, RenameAcrossTwoFramesInFlight) {
+		auto red = FlatImage { device(), { 1.F, 0.F, 0.F, 1.F } };
+		auto green = FlatImage { device(), { 0.F, 1.F, 0.F, 1.F } };
+		const auto pipeline = makeGraphicsPipeline(sampleSource);
+		ASSERT_NE(pipeline, nullptr);
+		auto& set = device()->bindless();
+		const auto sampler = set.add(device()->sampler(SamplerDesc {}));
+		const auto slot = set.add(BindlessClass::eTexture2D, std::bit_cast<VkImageView>(red.view()));
+		u32 renamed = 0uL;
+		HostBuffer outA { device(), frameBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+		HostBuffer outB { device(), frameBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+		driver::vk::VkTimeline timeline { device()->vkDevice() };
+
+		{
+			// eAllCommands, so the fragment reads are held too
+			auto hold = HostGate { device(), validation() };
+			const auto gated = FrameSync {
+				.waits = { hold.semaphore }, .waitStages = { vk::PipelineStageFlagBits2::eAllCommands }, .signals = {}
+			};
+
+			(void) renderFrame(
+				timeline,
+				outA,
+				sampling(pipeline, { slot, slot, slot, slot, sampler }),
+				gated,
+				[&](const u64 valueA_) {
+					renamed = set.add(BindlessClass::eTexture2D, std::bit_cast<VkImageView>(green.view()));
+					EXPECT_NE(renamed, slot);
+					(void) renderFrame(
+						timeline,
+						outB,
+						sampling(pipeline, { renamed, renamed, renamed, renamed, sampler }),
+						noSync,
+						[&](u64) {
+							set.free(BindlessClass::eTexture2D, slot, RetireTag { &timeline, valueA_ });
+							EXPECT_EQ(set.collect(), 0uL);
+							hold.release();
+						}
+					);
+				}
+			);
+		}
+
+		set.free(BindlessClass::eTexture2D, renamed, RetireTag { &timeline, 0uLL });
+		set.free(BindlessClass::eSampler, sampler, RetireTag { &timeline, 0uLL });
+		EXPECT_EQ(set.collect(), 3uL);
+		timeline.shutdown();
+
+		expectFilled(outA, { 1.F, 0.F, 0.F, 1.F });
+		expectFilled(outB, { 0.F, 1.F, 0.F, 1.F });
+		expectNoMessages(validation().messages());
+	}
+
+	TEST_F(BindlessSet, FreedSlotHoldsFallbackAfterTag) {
+		auto blue = FlatImage { device(), { 0.F, 0.F, 1.F, 1.F } };
+		const auto pipeline = makeGraphicsPipeline(sampleSource);
+		ASSERT_NE(pipeline, nullptr);
+		auto& set = device()->bindless();
+		const auto sampler = set.add(device()->sampler(SamplerDesc {}));
+		const auto slot = set.add(BindlessClass::eTexture2D, std::bit_cast<VkImageView>(blue.view()));
+		const std::array<u32, 5> push { slot, slot, slot, slot, sampler };
+		HostBuffer outA { device(), frameBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+		HostBuffer outB { device(), frameBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+		driver::vk::VkTimeline timeline { device()->vkDevice() };
+
+		{
+			auto hold = HostGate { device(), validation() };
+			const auto gated = FrameSync {
+				.waits = { hold.semaphore }, .waitStages = { vk::PipelineStageFlagBits2::eAllCommands }, .signals = {}
+			};
+
+			(void) renderFrame(
+				timeline,
+				outA,
+				sampling(pipeline, push),
+				gated,
+				[&](const u64 valueA_) {
+					set.free(BindlessClass::eTexture2D, slot, RetireTag { &timeline, valueA_ });
+					EXPECT_EQ(set.collect(), 0uL);
+					hold.release();
+				}
+			);
+		}
+
+		EXPECT_EQ(set.collect(), 1uL);
+		// the stale index now reads the fallback
+		(void) renderFrame(timeline, outB, sampling(pipeline, push));
+		set.free(BindlessClass::eSampler, sampler, RetireTag { &timeline, 0uLL });
+		EXPECT_EQ(set.collect(), 1uL);
+		timeline.shutdown();
+
+		expectFilled(outA, { 0.F, 0.F, 1.F, 1.F });
+		expectFilled(outB, { 0.F, 0.F, 0.F, 0.F });
+		expectNoMessages(validation().messages());
+	}
 }
 
 /**/
@@ -559,4 +675,24 @@ namespace {
 		return true;
 	}
 
+	void expectFilled(ref<HostBuffer> out_, ref<const math::fvec4> expected_) {
+		for (auto y = 0uL; y < frameSide; ++y) {
+			for (auto x = 0uL; x < frameSide; ++x) {
+				if (not expectPixel(out_, x, y, expected_)) {
+					return;
+				}
+			}
+		}
+	}
+
+	[[nodiscard]] std::function<void(ref<PassContext>, ResourceHandle)> sampling(
+		smr<const AccelerationPipeline> pipeline_,
+		ref<const std::array<u32, 5>> push_
+	) {
+		return [pipeline_ = std::move(pipeline_), push_](ref<PassContext> c_, const ResourceHandle colour_) {
+			c_.commands().bindGraphicsPipeline(clone(pipeline_).into<GraphicsPipeline>());
+			c_.commands().pushConstants(0uL, std::as_bytes(std::span { push_ }));
+			draw(c_, colour_, 0uL, frameSide, vk::AttachmentLoadOp::eClear);
+		};
+	}
 }
