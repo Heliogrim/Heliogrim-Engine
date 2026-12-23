@@ -10,9 +10,31 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 import Engine.Graphics;
+import std;
 #endif
 
 namespace hg::test::gpu {
+	/** Runs the teardown on every exit path (failed ASSERT, rethrow); `fire` runs it once, early, so validation sees the destroys. */
+	class Teardown {
+	public:
+		explicit Teardown(std::function<void()> fn_) :
+			_fn(std::move(fn_)) {}
+
+		~Teardown() {
+			fire();
+		}
+
+	private:
+		std::function<void()> _fn;
+
+	public:
+		void fire() {
+			if (auto fn = std::exchange(_fn, nullptr)) {
+				fn();
+			}
+		}
+	};
+
 	[[nodiscard]] bool validationLayerAvailable();
 
 	/** Fails the current test listing every message. */

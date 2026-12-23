@@ -183,21 +183,6 @@ namespace {
 			.clear = None
 		};
 	}
-
-	// Runs the teardown on every exit path (failed ASSERT, rethrow); `fire` runs it once, early, so validation sees the destroys.
-	struct Teardown {
-		std::function<void()> fn;
-
-		void fire() {
-			if (auto f = std::exchange(fn, nullptr)) {
-				f();
-			}
-		}
-
-		~Teardown() {
-			fire();
-		}
-	};
 }
 
 TEST_F(ExecutorGpu, ComputeThenGraphicsReadbackMatches) {
