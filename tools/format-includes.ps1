@@ -17,6 +17,7 @@ rewritten as groups separated by one blank line, in this order:
   5. `<...>` includes
   6. `"..."` includes, relative paths (`./`, `../`) last
   7. imports; in headers as one `#if not defined(HG_MODULE_INTERFACE_UNIT)` block
+  8. partition imports (`import :X;`) of a module unit (`.ccm`, `.ixx`)
 Groups 5 and 6 sort per `/` segment, case-insensitively, a file before a directory at the same level, a shorter
 segment first (`Engine.Assets/` before `Engine.Assets.Type/`). Duplicates are dropped; the EOL style, a BOM and
 blank lines around a block are kept. A block of only system and third-party headers stays as written.
@@ -102,17 +103,22 @@ function Convert-Block([object[]] $entries, [bool] $isHeader, [bool] $mainAllowe
 	if ($main.Count) { $groups += , @($main | ForEach-Object Line) }
 	if ($angled.Count) { $groups += , @((Get-Sorted $angled $byPath) | ForEach-Object Line) }
 	if ($quoted.Count) { $groups += , @((Get-Sorted $quoted $byPath) | ForEach-Object Line) }
-	if ($imports.Count) {
-		$names = @((Get-Sorted $imports $byName) | ForEach-Object { "$($_.Export)import $($_.Name);" })
+	# Partition imports (`import :X;`) form their own group after the module imports.
+	$modules = @($imports | Where-Object { -not $_.Name.StartsWith(':') })
+	$partitions = @($imports | Where-Object { $_.Name.StartsWith(':') })
+	if ($modules.Count) {
+		$names = @((Get-Sorted $modules $byName) | ForEach-Object { "$($_.Export)import $($_.Name);" })
 		$groups += , ($isHeader ? (@('#if not defined(HG_MODULE_INTERFACE_UNIT)') + $names + @('#endif')) : $names)
 	}
+	if ($partitions.Count) { $groups += , @((Get-Sorted $partitions $byName) | ForEach-Object { "$($_.Export)import $($_.Name);" }) }
 	$out = @()
 	for ($i = 0; $i -lt $groups.Count; $i++) {
 		if ($i -gt 0) { $out += '' }
 		$out += $groups[$i]
 	}
-	# A main header found means the rest is a regular block; a block of only pch/lead/vendor leaves main open.
-	return @{ Lines = $out; HasRegular = [bool] $rest }
+	# A block with a quoted include or an import closes main; one of only pch/lead/vendor/<...> includes (pinned
+	# ahead behind a `/**/`) leaves it open.
+	return @{ Lines = $out; HasRegular = [bool] ($main.Count + $quoted.Count + $imports.Count) }
 }
 
 function Convert-Text([string] $text, [string] $path) {
@@ -215,6 +221,12 @@ if ($SelfTest) {
 		'conditional untouched, dedup' = @('X/Foo.Structured.cpp',
 			@('#include "Foo.hpp"', '#include "Foo.hpp"', '#ifdef _WIN32', '#include <b.h>', '#include <a.h>', '#endif', 'import std;'),
 			@('#include "Foo.hpp"', '#ifdef _WIN32', '#include <b.h>', '#include <a.h>', '#endif', '', 'import std;'))
+		'pinned system block keeps main' = @('X/Input.cpp',
+			@('#include <SDL3.hpp>', '', '/**/', '', '#include "B.hpp"', '#include "Input.hpp"'),
+			@('#include <SDL3.hpp>', '', '/**/', '', '#include "Input.hpp"', '', '#include "B.hpp"'))
+		'module unit: partition group' = @('X/Part.ccm',
+			@('module;', '', 'export module A:Part;', '', 'import :B;', 'import std;', 'import Engine.Common;', 'import :A;'),
+			@('module;', '', 'export module A:Part;', '', 'import Engine.Common;', 'import std;', '', 'import :A;', 'import :B;'))
 		'third-party block untouched' = @('X/__tinyexr.cpp',
 			@('#define TINYEXR_IMPLEMENTATION', '#include <zlib/zlib.h>', '#include <tinyexr/tinyexr.h>'),
 			@('#define TINYEXR_IMPLEMENTATION', '#include <zlib/zlib.h>', '#include <tinyexr/tinyexr.h>'))
@@ -236,8 +248,8 @@ if ($SelfTest) {
 if (-not $Path) { throw 'Need -Path (files or directories) or -SelfTest.' }
 $files = foreach ($p in $Path) {
 	if (Test-Path -LiteralPath $p -PathType Container) {
-		Get-ChildItem -LiteralPath $p -Recurse -File -Include *.hpp, *.h, *.cpp, *.inl | ForEach-Object FullName
-	} elseif ($p -match '\.(hpp|h|cpp|inl)$' -and (Test-Path -LiteralPath $p)) { (Resolve-Path -LiteralPath $p).Path }
+		Get-ChildItem -LiteralPath $p -Recurse -File -Include *.hpp, *.h, *.cpp, *.inl, *.ccm, *.ixx | ForEach-Object FullName
+	} elseif ($p -match '\.(hpp|h|cpp|inl|ccm|ixx)$' -and (Test-Path -LiteralPath $p)) { (Resolve-Path -LiteralPath $p).Path }
 }
 $changed = 0
 foreach ($file in $files) {
