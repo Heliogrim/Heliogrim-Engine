@@ -62,3 +62,6 @@ src/**/states/
 
 # Generated C++ module interfaces (HELIOGRIM_MODULE_DIR under CLion)
 /.modules/
+
+# libFuzzer crash inputs
+crash-*.bin
