@@ -1,3 +1,11 @@
+# The counting operator-new hook exists only in the gate tree
+set(__gate_libs)
+if (HELIOGRIM_ALLOC_GATE)
+	set(__gate_libs ${PROJECT_NAME}::Engine.Memory.Gate ${PROJECT_NAME}::Engine.Scheduler
+			${PROJECT_NAME}::Engine.Config ${PROJECT_NAME}::Engine.Logging
+			${PROJECT_NAME}::Engine.Diagnostics)
+endif ()
+
 # Setup
 make_test_project(
 		TEST_NAME Engine.Audio.Dsp.Test
@@ -6,4 +14,5 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Asserts
 		${PROJECT_NAME}::Engine.Common
 		${PROJECT_NAME}::Engine.Memory
+		${__gate_libs}
 )
