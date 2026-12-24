@@ -4,7 +4,10 @@
 
 #include <Engine.Common/__macro.hpp>
 
+#include "Arguments.hpp"
+
 import Editor.Core;
+import Engine.Cli;
 import Engine.Common;
 import Engine.Core;
 import Engine.Event;
@@ -18,6 +21,20 @@ using namespace hg;
 using SignalShutdownEvent = ::hg::engine::core::SignalShutdownEvent;
 
 int main_impl(const int argc_, char** argv_) {
+	/**
+	 * Parse the command line first: bad usage and `--help` end here, before anything of the engine exists.
+	 */
+	const auto tokens = engine::cli::tokensOf(argc_, argv_);
+	const auto arguments = engine::cli::parseCommandLine(
+		tokens,
+		"Heliogrim-Editor",
+		editor::editorCommand,
+		engine::cli::Streams::standard()
+	);
+	if (not arguments.has_value()) {
+		return arguments.error();
+	}
+
 	/**
 	 * Pre-Configure Engine Startup
 	 */
@@ -53,7 +70,10 @@ int main_impl(const int argc_, char** argv_) {
 	/**
 	 * A capture only when `--trace` asks for one; the observability module ends it by deadline.
 	 */
-	engine::ObservabilityModule::get()->captureFromArguments(argc_, argv_, std::filesystem::current_path() / "logs");
+	engine::ObservabilityModule::get()->captureFor(
+		std::chrono::seconds { arguments->args().trace },
+		std::filesystem::current_path() / "logs"
+	);
 
 	engine->start();
 

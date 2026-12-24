@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <span>
 
+#include "Capture.hpp"
+
 import Engine.Cli;
 import Engine.Common;
 import Engine.Diagnostics;
@@ -58,48 +60,6 @@ namespace hg::test {
 
 		// instantiates the overload for `main`, which would use the real streams
 		[[maybe_unused]] int instantiateMain(int argc_, ptr<ptr<char>> argv_);
-
-		struct Capture {
-			std::FILE* handle = std::tmpfile();
-
-			Capture() = default;
-
-			Capture(const Capture&) = delete;
-
-			~Capture() {
-				std::fclose(handle);
-			}
-
-			[[nodiscard]] String text() const {
-				std::fflush(handle);
-				std::rewind(handle);
-
-				auto result = String {};
-				for (auto c = std::fgetc(handle); c != EOF; c = std::fgetc(handle)) {
-					result.push_back(static_cast<char>(c));
-				}
-				return result;
-			}
-		};
-
-		/* a stream every write fails on */
-		struct ReadOnly {
-			std::FILE* handle = nullptr;
-
-			ReadOnly() {
-				#ifdef _WIN32
-				handle = std::fopen("NUL", "rb");
-				#else
-				handle = std::fopen("/dev/null", "rb");
-				#endif
-			}
-
-			ReadOnly(const ReadOnly&) = delete;
-
-			~ReadOnly() {
-				std::fclose(handle);
-			}
-		};
 
 		struct Ran {
 			int code;
