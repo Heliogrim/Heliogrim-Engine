@@ -1,0 +1,47 @@
+module;
+
+#include <span>
+
+export module Tool.Lint:Baseline;
+
+import Engine.Common;
+import Engine.Diagnostics;
+
+import :Report;
+
+export namespace hg::tool::lint {
+	/* the findings of one rule which one file is allowed to have on lines with this text */
+	struct BaselineEntry {
+		String path;
+		String rule;
+		/* without the blanks around it, so a line which moves or gets another indentation stays known */
+		String text;
+		u32 count = 0;
+	};
+
+	struct Baseline {
+		/* sorted by path, rule and text */
+		Vector<BaselineEntry> entries;
+		/* one per line which is not `<count>\t<rule>\t<path>\t<text>` or repeats a file, rule and text */
+		Vector<::hg::engine::diag::Diagnostic> failures;
+	};
+
+	struct Comparison {
+		/* the findings above their count; of more copies of one line than allowed it holds all, none is known to be the new one */
+		Vector<FileFinding> findings;
+		/* a checked file has fewer findings than it is allowed */
+		bool tightenable = false;
+	};
+
+	[[nodiscard]] Baseline parseBaseline(const StringView text_);
+
+	[[nodiscard]] String toBaselineText(const std::span<const FileFinding> findings_);
+
+	/* `checked_` are the paths of the checked files, sorted; `all_` as for `check` */
+	[[nodiscard]] Comparison compareBaseline(
+		ref<const Baseline> baseline_,
+		const std::span<const String> checked_,
+		Vector<FileFinding> findings_,
+		const bool all_
+	);
+}

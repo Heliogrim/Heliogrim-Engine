@@ -26,7 +26,7 @@ namespace {
 
 String hg::tool::lint::toText(const std::span<const FileFinding> findings_) {
 	auto out = String {};
-	for (const auto& [path, finding] : findings_) {
+	for (const auto& [path, finding, text] : findings_) {
 		std::format_to(
 			std::back_inserter(out),
 			"{}:{}:{}: {}: {}\n",
@@ -56,7 +56,7 @@ String hg::tool::lint::toCountsLine(const std::span<const FileFinding> findings_
 String hg::tool::lint::toJson(const std::span<const FileFinding> findings_) {
 	auto out = String { "[" };
 	auto separator = StringView { "\n" };
-	for (const auto& [path, finding] : findings_) {
+	for (const auto& [path, finding, text] : findings_) {
 		out += separator;
 		out += "{\"path\":";
 		appendQuoted(out, path);
