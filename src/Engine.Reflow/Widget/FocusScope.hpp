@@ -52,7 +52,7 @@ namespace hg::engine::reflow {
 		[[nodiscard]] FocusScopeKind kind() const noexcept;
 
 		/**
-		 * Last focused descendant, if still mounted below this scope.
+		 * Last focused widget at or below this scope (the scope itself after a press left the focus on it), if still mounted.
 		 */
 		[[nodiscard]] sptr<Widget> remembered() const noexcept;
 

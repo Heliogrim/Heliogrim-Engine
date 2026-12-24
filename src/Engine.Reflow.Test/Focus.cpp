@@ -79,23 +79,52 @@ namespace ReflowModule {
 		EXPECT_FALSE(foreign->state().isFocus());
 	}
 
-	TEST_F(RouterFixture, ClickOnNonFocusableUsesRemembered) {
+	TEST_F(RouterFixture, ClickOnNonFocusableBlursToScope) {
 		c->focusable = true;
 		const auto scope = mountPanel(*this, a);
 
 		mouse(5, 5, true);
 		mouse(5, 5, false);
 		ASSERT_EQ(window->getFocusTarget(), c);
-		EXPECT_EQ(scope->remembered(), c);
 
-		router.blur(window);
-		ASSERT_EQ(window->getFocusTarget(), window);
+		// Empty space of the same panel.
+		mouse(150, 150, true);
+		mouse(150, 150, false);
+		EXPECT_EQ(window->getFocusTarget(), scope);
 		EXPECT_FALSE(c->state().isFocus());
 
-		// a itself is not focusable, so the scope falls back to the remembered descendant.
+		// A later press into the panel does not bring the old target back.
+		router.blur(window);
 		mouse(150, 150, true);
-		EXPECT_EQ(window->getFocusTarget(), c);
-		EXPECT_TRUE(c->state().isFocus());
+		EXPECT_EQ(window->getFocusTarget(), scope);
+		EXPECT_FALSE(c->state().isFocus());
+	}
+
+	TEST_F(RouterFixture, ClickOutsideEveryScopeBlursIntoTheFocusedPanel) {
+		const auto leaf = focusableLeaf("leaf", &log);
+		const auto chrome = make_sptr<Leaf>("chrome", &log);
+		size(chrome, 20.F);
+		a->clearChildren();
+		a->addChild(chrome);
+		const auto scope = panel(leaf);
+		a->addChild(scope);
+		tick(window);
+		router.focus(window, leaf);
+
+		mouse(5, 5, true);
+
+		EXPECT_EQ(window->getFocusTarget(), scope);
+		EXPECT_FALSE(leaf->state().isFocus());
+	}
+
+	TEST_F(RouterFixture, ClickOutsideEveryScopeBlursToContent) {
+		c->focusable = true;
+		router.focus(window, c);
+
+		mouse(150, 150, true);
+
+		EXPECT_EQ(window->getFocusTarget(), a);
+		EXPECT_FALSE(c->state().isFocus());
 	}
 
 	TEST_F(RouterFixture, TabCyclesAndWraps) {
@@ -262,20 +291,6 @@ namespace ReflowModule {
 		for (const auto& entry : window->getFocusPath()) {
 			EXPECT_NE(entry.lock(), c);
 		}
-	}
-
-	TEST_F(RouterFixture, ClickEmptyKeepsFocusWithoutScope) {
-		c->focusable = true;
-		mouse(5, 5, true);
-		mouse(5, 5, false);
-		ASSERT_EQ(window->getFocusTarget(), c);
-
-		bool blurred = false;
-		c->blurHook = [&] { blurred = true; };
-		mouse(150, 150, true);
-		EXPECT_EQ(window->getFocusTarget(), c);
-		EXPECT_TRUE(c->state().isFocus());
-		EXPECT_FALSE(blurred);
 	}
 
 	TEST_F(RouterFixture, ScopeIsLayoutTransparent) {

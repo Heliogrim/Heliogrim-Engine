@@ -239,7 +239,7 @@ void TabStack::addTab(ref<const PanelId> id_, const StringView title_, sptr<Widg
 	// Weak: a router-captured header may outlive the stack.
 	header->onPress = [self, id = id_] {
 		if (const auto stack = self.lock()) {
-			stack->activate(id);
+			stack->activate(id, false);
 		}
 	};
 	header->onDragStart = [self, id = id_](const math::vec2 pointer_) {
@@ -319,7 +319,7 @@ void TabStack::removeTab(ref<const PanelId> id_) {
 	}
 }
 
-void TabStack::activate(ref<const PanelId> id_) {
+void TabStack::activate(ref<const PanelId> id_, const bool restoreFocus_) {
 
 	const auto it = std::ranges::find(_tabs, id_, &Tab::id);
 	if (it == _tabs.end()) {
@@ -337,7 +337,7 @@ void TabStack::activate(ref<const PanelId> id_) {
 	}
 
 	if (const auto window = Cast<Window>(root()); window != nullptr) {
-		auto target = it->scope->remembered();
+		auto target = restoreFocus_ ? it->scope->remembered() : nullptr;
 		if (target == nullptr) {
 			target = it->scope;
 		}

@@ -282,6 +282,24 @@ namespace hg::test {
 		EXPECT_EQ(window->getFocusTarget(), second);
 	}
 
+	TEST_F(TabStackFixture, TabPressAfterBlurDoesNotRestoreField) {
+		build();
+		router.focus(window, sptr<Widget> { leaves[0] });
+		router.blur(window);
+
+		click(stack->headerOf(ids[0]));
+		EXPECT_EQ(window->getFocusTarget(), stack->scopeOf(ids[0]));
+	}
+
+	TEST_F(TabStackFixture, TabPressBlursFocusedField) {
+		build();
+		router.focus(window, sptr<Widget> { leaves[0] });
+
+		click(stack->headerOf(ids[0]));
+		EXPECT_EQ(window->getFocusTarget(), stack->scopeOf(ids[0]));
+		EXPECT_FALSE(leaves[0]->state().isFocus());
+	}
+
 	TEST_F(TabStackFixture, TabDownCapturesPointer) {
 		build();
 		const auto header = stack->headerOf(ids[1]);

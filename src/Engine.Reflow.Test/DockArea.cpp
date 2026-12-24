@@ -189,6 +189,27 @@ namespace ReflowModule {
 		EXPECT_EQ(area->focusedPanel().value_or(pid("-")), pid("B"));
 	}
 
+	TEST_F(DockAreaFixture, F6AfterClickBlurLandsOnPanel) {
+		build(pair());
+		const auto leaf = leaves.at("A");
+		size(leaf, 50.F);
+		tick(window);
+		focusLeaf("A");
+
+		// A press on something unfocusable inside the panel.
+		leaf->focusable = false;
+		const auto& state = leaf->getLayoutState();
+		mouse(static_cast<s32>(state.layoutOffset.x + 4.F), static_cast<s32>(state.layoutOffset.y + 4.F), true);
+		leaf->focusable = true;
+
+		const auto blurred = window->getFocusTarget();
+		ASSERT_NE(blurred, leaf);
+
+		key(engine::input::key::f6);
+		key(engine::input::key::f6);
+		EXPECT_EQ(window->getFocusTarget(), blurred);
+	}
+
 	TEST_F(DockAreaFixture, F6LeavesTextInputUnconsumed) {
 		const auto text = uikit::makeInputText();
 		const auto parent = make_sptr<Container>("parent", &log);
