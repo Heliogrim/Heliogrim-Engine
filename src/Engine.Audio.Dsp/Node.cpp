@@ -5,6 +5,8 @@ import Engine.Asserts;
 import Engine.Common;
 import std;
 
+import :Node.Kernel;
+
 using namespace hg::engine::audio::dsp;
 using namespace hg;
 
@@ -37,17 +39,46 @@ namespace {
 		{ "16 kHz", -24.F, 24.F, 0.F }
 	};
 
+	[[nodiscard]] u32 noState(ref<const BlockFormat>) noexcept;
+
+	template <typename Type_>
+	[[nodiscard]] u32 voiceState(ref<const BlockFormat>) noexcept;
+
+	template <typename Type_>
+	[[nodiscard]] u32 channelState(ref<const BlockFormat> format_) noexcept;
+
+	void noFinalize(ref<const BlockFormat>, std::span<const f32>, std::span<std::byte>, ref<const RealFft>) noexcept;
+
+	/** Silence without `in`, nothing to do if the executor already placed the samples in `out`. */
+	void processCopy(ref<const ProcessArgs> args_) noexcept;
+
+	void processAnalysis(ref<const ProcessArgs> args_) noexcept;
+
+	void processSynthesis(ref<const ProcessArgs> args_) noexcept;
+
 	// Indexed by `NodeKind`
 	constexpr auto nodes = std::to_array<NodeInfo>({
-		{ "input", Domain::eTime, Domain::eTime, false, {}, 0u, 0u, nullptr, nullptr, nullptr },
-		{ "output", Domain::eTime, Domain::eTime, false, {}, 0u, 0u, nullptr, nullptr, nullptr },
-		{ "sine", Domain::eTime, Domain::eTime, false, sineParameters, 0u, 0u, nullptr, nullptr, nullptr },
-		{ "gain", Domain::eTime, Domain::eTime, true, gainParameters, 0u, 0u, nullptr, nullptr, nullptr },
-		{ "lowPass", Domain::eTime, Domain::eTime, true, filterParameters, 0u, 0u, nullptr, nullptr, nullptr },
-		{ "highPass", Domain::eTime, Domain::eTime, true, filterParameters, 0u, 0u, nullptr, nullptr, nullptr },
-		{ "fftEq", Domain::eSpectral, Domain::eSpectral, true, fftEqParameters, 0u, 0u, nullptr, nullptr, nullptr },
-		{ "analysis", Domain::eTime, Domain::eSpectral, false, {}, 0u, 0u, nullptr, nullptr, nullptr },
-		{ "synthesis", Domain::eSpectral, Domain::eTime, false, {}, stftLatency, 0u, nullptr, nullptr, nullptr }
+		{ "input", Domain::eTime, Domain::eTime, false, {}, 0u, 0u, noState, noFinalize, processCopy },
+		{ "output", Domain::eTime, Domain::eTime, false, {}, 0u, 0u, noState, noFinalize, processCopy },
+		{
+			"sine", Domain::eTime, Domain::eTime, false, sineParameters, 0u, sizeof(SineConstants),
+			voiceState<SineState>, finalizeSine, processSine
+		},
+		{ "gain", Domain::eTime, Domain::eTime, true, gainParameters, 0u, sizeof(f32), voiceState<GainState>, finalizeGain, processGain },
+		{
+			"lowPass", Domain::eTime, Domain::eTime, true, filterParameters, 0u, sizeof(BiquadCoefficients),
+			voiceState<FilterState>, finalizeLowPass, processBiquad
+		},
+		{
+			"highPass", Domain::eTime, Domain::eTime, true, filterParameters, 0u, sizeof(BiquadCoefficients),
+			voiceState<FilterState>, finalizeHighPass, processBiquad
+		},
+		{
+			"fftEq", Domain::eSpectral, Domain::eSpectral, true, fftEqParameters, 0u, sizeof(EqGains),
+			voiceState<FftEqState>, finalizeFftEq, processFftEq
+		},
+		{ "analysis", Domain::eTime, Domain::eSpectral, false, {}, 0u, 0u, channelState<AnalysisState>, noFinalize, processAnalysis },
+		{ "synthesis", Domain::eSpectral, Domain::eTime, false, {}, stftLatency, 0u, channelState<SynthesisState>, noFinalize, processSynthesis }
 	});
 
 	static_assert(nodes.size() == std::to_underlying(NodeKind::eSynthesis) + 1uz);
@@ -60,4 +91,65 @@ ref<const NodeInfo> hg::engine::audio::dsp::nodeInfo(const NodeKind kind_) noexc
 
 f32 hg::engine::audio::dsp::sanitize(ref<const ParameterInfo> info_, const f32 value_) noexcept {
 	return std::isnan(value_) ? info_.initial : std::clamp(value_, info_.min, info_.max);
+}
+
+/**/
+
+namespace {
+	u32 noState(ref<const BlockFormat>) noexcept {
+		return 0u;
+	}
+
+	template <typename Type_>
+	u32 voiceState(ref<const BlockFormat>) noexcept {
+		return sizeof(Type_);
+	}
+
+	template <typename Type_>
+	u32 channelState(ref<const BlockFormat> format_) noexcept {
+		return format_.channels * static_cast<u32>(sizeof(Type_));
+	}
+
+	void noFinalize(ref<const BlockFormat>, std::span<const f32>, std::span<std::byte>, ref<const RealFft>) noexcept {}
+
+	void processCopy(ref<const ProcessArgs> args_) noexcept {
+		const auto count = static_cast<std::size_t>(args_.format.channels) * args_.format.blockSize;
+		if (args_.in == nullptr) {
+			std::fill_n(args_.out, count, 0.F);
+			return;
+		}
+
+		std::memmove(args_.out, args_.in, count * sizeof(f32));
+	}
+
+	void processAnalysis(ref<const ProcessArgs> args_) noexcept {
+		const auto states = stateOf<AnalysisState>(args_.state);
+		const auto frames = args_.format.blockSize / hopSize;
+
+		auto frame = std::array<std::complex<f32>, binCount> {};
+		for (u32 channel = 0; channel < args_.format.channels; ++channel) {
+			for (u32 hop = 0; hop < frames; ++hop) {
+				const auto in = args_.in + channel * args_.format.blockSize + hop * hopSize;
+				analyse(args_.fft, states[channel], { in, hopSize }, frame);
+
+				std::memcpy(args_.out + static_cast<std::size_t>(channel * frames + hop) * binCount * 2u, frame.data(), sizeof(frame));
+			}
+		}
+	}
+
+	void processSynthesis(ref<const ProcessArgs> args_) noexcept {
+		const auto states = stateOf<SynthesisState>(args_.state);
+		const auto frames = args_.format.blockSize / hopSize;
+
+		// `synthesise` overwrites its frames and other nodes may still read `in`, so it works on a copy
+		auto frame = std::array<std::complex<f32>, binCount> {};
+		for (u32 channel = 0; channel < args_.format.channels; ++channel) {
+			for (u32 hop = 0; hop < frames; ++hop) {
+				std::memcpy(frame.data(), args_.in + static_cast<std::size_t>(channel * frames + hop) * binCount * 2u, sizeof(frame));
+
+				const auto out = args_.out + channel * args_.format.blockSize + hop * hopSize;
+				synthesise(args_.fft, states[channel], frame, { out, hopSize });
+			}
+		}
+	}
 }
