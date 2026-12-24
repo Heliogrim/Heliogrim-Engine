@@ -1,0 +1,35 @@
+module;
+
+module Tool.Lint:Lexer;
+
+import Engine.Common;
+import Engine.Diagnostics;
+
+import :Source;
+
+namespace hg::tool::lint {
+	struct Lexeme {
+		TokenKind kind;
+		size_t end;
+		/* set if the lexeme has no end */
+		ptr<const ::hg::engine::diag::DiagnosticCodeInfo> failure;
+	};
+
+	/*
+	 * known limits: a literal prefix directly after a closing quote is read as that literal's suffix;
+	 * apostrophes in `#if 0` text open character literals; `//` or `/*` inside `<...>` of an include opens a comment
+	 */
+	[[nodiscard]] Lexeme lex(const StringView text_, const size_t offset_);
+
+	/* where the directive text starting at offset_ stops: a comment, an unescaped line end or the end of the text */
+	[[nodiscard]] size_t directiveEnd(const StringView text_, size_t offset_);
+
+	/* past a backslash and line end at offset_, else offset_ */
+	[[nodiscard]] size_t spliceEnd(const StringView text_, const size_t offset_) noexcept;
+
+	[[nodiscard]] bool isComment(const StringView text_, const size_t offset_) noexcept;
+
+	[[nodiscard]] bool isSplitComment(const StringView text_, const size_t offset_) noexcept;
+
+	[[nodiscard]] bool isBlank(const char char_) noexcept;
+}
