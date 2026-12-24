@@ -48,7 +48,8 @@ export namespace hg {
 
 	/** Aliasing shared pointer to `src_` as `TargetType_`, or null if `src_` is null or not a `TargetType_`. */
 	template <CompleteType TargetType_, CompleteType SrcType_, bool Secure_ = true> requires
-		ClassHasMeta<TargetType_> && ClassHasMeta<SrcType_>
+		ClassHasMeta<TargetType_> && ClassHasMeta<SrcType_> &&
+		((not Secure_ || HasOwnMetaClass<TargetType_>) || std::derived_from<SrcType_, TargetType_>)
 	[[nodiscard]] sptr<TargetType_> Cast(cref<sptr<SrcType_>> src_) noexcept {
 		const auto target = Cast<TargetType_, SrcType_, Secure_>(src_.get());
 		return target != nullptr ? sptr<TargetType_> { src_, target } : nullptr;

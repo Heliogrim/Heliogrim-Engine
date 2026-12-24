@@ -90,6 +90,9 @@ namespace ReflectModule {
 		static_assert(CastableFromBase01<TestDerived01, ptr<TestBase01>>);
 		static_assert(not CastableFromBase01<TestDerived01NoOwnMeta, ptr<TestBase01>>);
 		static_assert(CastableFromBase01<TestDerived01NoOwnMeta, ptr<TestBase01>, false>);
+		static_assert(CastableFromBase01<TestDerived01, sptr<TestBase01>>);
+		static_assert(not CastableFromBase01<TestDerived01NoOwnMeta, sptr<TestBase01>>);
+		static_assert(CastableFromBase01<TestDerived01NoOwnMeta, sptr<TestBase01>, false>);
 	}
 }
 
