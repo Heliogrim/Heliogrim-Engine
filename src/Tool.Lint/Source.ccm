@@ -1,0 +1,67 @@
+module;
+export module Tool.Lint:Source;
+
+import Engine.Common;
+import Engine.Diagnostics;
+
+export namespace hg::tool::lint {
+	enum class TokenKind : u8 {
+		eIdentifier,
+		eNumber,
+		eString,
+		eCharacter,
+		ePunctuation,
+		eComment,
+		eDirective
+	};
+
+	/* line and column are 1-based, the column counts bytes; a byte order mark counts for the offset only */
+	struct Token {
+		TokenKind kind;
+		StringView text;
+		u32 offset;
+		u32 line;
+		u32 column;
+	};
+
+	/* A lexed source file. A comment splits a directive, what follows it on the directive's line is `eDirective` again. */
+	class Source {
+	public:
+		Source(ref<const Source>) = delete;
+
+		Source(mref<Source>) noexcept = default;
+
+		~Source() noexcept = default;
+
+	private:
+		Source(String path_, Vector<char> text_, Vector<Token> tokens_, Vector<u32> lines_) noexcept;
+
+	public:
+		ref<Source> operator=(ref<const Source>) = delete;
+
+		ref<Source> operator=(mref<Source>) noexcept = default;
+
+	private:
+		String _path;
+		/* not a `String`: moving a short one would leave the token views dangling */
+		Vector<char> _text;
+		Vector<Token> _tokens;
+		/* offset of each line's first byte */
+		Vector<u32> _lines;
+
+	public:
+		[[nodiscard]] StringView path() const noexcept;
+
+		[[nodiscard]] StringView text() const noexcept;
+
+		[[nodiscard]] ref<const Vector<Token>> tokens() const noexcept;
+
+		[[nodiscard]] u32 lineCount() const noexcept;
+
+		/* 1-based, without its line end; empty if there is no such line */
+		[[nodiscard]] StringView line(const u32 line_) const noexcept;
+
+	public:
+		[[nodiscard]] static Result<Source, ::hg::engine::diag::Diagnostic> parse(String path_, ref<const String> text_);
+	};
+}
