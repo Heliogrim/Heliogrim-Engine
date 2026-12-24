@@ -1,0 +1,15 @@
+module;
+
+module Tool.Lint:TextRules;
+
+import Engine.Common;
+
+import :Context;
+
+namespace hg::tool::lint {
+	void checkLines(ref<Context> context_);
+
+	void checkDirectives(ref<Context> context_);
+
+	void checkPartitions(ref<Context> context_);
+}
