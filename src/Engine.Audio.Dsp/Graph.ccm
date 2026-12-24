@@ -1,0 +1,63 @@
+module;
+export module Engine.Audio.Dsp:Graph;
+
+import Engine.Common;
+import std;
+
+import :Node;
+
+export namespace hg::engine::audio::dsp {
+	/** Handed out by `Graph::add` only. */
+	struct NodeId {
+		u32 value;
+
+		auto operator<=>(const NodeId&) const = default;
+	};
+
+	struct Parameter {
+		f32 value = 0.F;
+		ParameterMode mode = ParameterMode::eConst;
+	};
+
+	/**
+	 * Description of a node graph; not for the audio thread. Several edges into one node sum.
+	 * An id the graph does not hold is recorded, so that compiling returns `eUnknownNode`.
+	 */
+	class Graph {
+	public:
+		struct Node {
+			NodeKind kind {};
+			bool bypassable = false;
+			Vector<Parameter> parameters;
+		};
+
+		struct Edge {
+			NodeId from;
+			NodeId to;
+		};
+
+	private:
+		Vector<Node> _nodes;
+		Vector<Edge> _edges;
+		bool _hasUnknownNode = false;
+
+	public:
+		NodeId add(const NodeKind kind_);
+
+		void set(const NodeId id_, const u32 parameter_, const Parameter value_);
+
+		void setBypassable(const NodeId id_, const bool bypassable_);
+
+		void connect(const NodeId from_, const NodeId to_);
+
+		/** Indexed by `NodeId::value`. */
+		[[nodiscard]] std::span<const Node> nodes() const noexcept;
+
+		[[nodiscard]] std::span<const Edge> edges() const noexcept;
+
+		[[nodiscard]] bool hasUnknownNode() const noexcept;
+
+	private:
+		[[nodiscard]] bool holds(const NodeId id_) noexcept;
+	};
+}

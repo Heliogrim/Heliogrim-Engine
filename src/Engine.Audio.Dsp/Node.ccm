@@ -1,0 +1,75 @@
+module;
+export module Engine.Audio.Dsp:Node;
+
+import Engine.Common;
+import std;
+
+import :Block;
+import :Fft;
+
+export namespace hg::engine::audio::dsp {
+	enum class NodeKind : u16 {
+		eInput,
+		eOutput,
+		eSine,
+		eGain,
+		eLowPass,
+		eHighPass,
+		eFftEq,
+		/** Inserted by the compiler only. */
+		eAnalysis,
+		/** Inserted by the compiler only. */
+		eSynthesis
+	};
+
+	enum class ParameterMode : u8 {
+		eConst,
+		eLive
+	};
+
+	struct ParameterInfo {
+		std::string_view name;
+		f32 min;
+		f32 max;
+		f32 initial;
+	};
+
+	/**
+	 * Spectral buffers are the same memory read as interleaved complex: per channel, `blockSize / hopSize` frames of
+	 * `binCount` bins. `fft` has size `fftSize` and is owned by the `FinalizedGraph`. Constants and state of every node
+	 * start on a 64-byte boundary.
+	 */
+	struct ProcessArgs {
+		ref<const BlockFormat> format;
+		std::span<const std::byte> constants;
+		std::span<std::byte> state;
+		ptr<const f32> in = nullptr;
+		ptr<f32> out = nullptr;
+		ref<const RealFft> fft;
+	};
+
+	struct NodeInfo {
+		std::string_view name;
+		Domain in;
+		Domain out;
+		bool linearTimeInvariant;
+		std::span<const ParameterInfo> parameters;
+		u32 latency;
+		u32 constantBytes;
+		u32 (*stateBytes)(ref<const BlockFormat>) noexcept;
+		void (*finalize)(
+			ref<const BlockFormat>,
+			std::span<const f32> values_,
+			std::span<std::byte> constants_,
+			ref<const RealFft> fft_
+		) noexcept;
+		void (*process)(ref<const ProcessArgs>) noexcept;
+	};
+
+	[[nodiscard]] ref<const NodeInfo> nodeInfo(const NodeKind kind_) noexcept;
+}
+
+namespace hg::engine::audio::dsp {
+	/** NaN gives `initial`, anything else is clamped to the range. */
+	[[nodiscard]] f32 sanitize(ref<const ParameterInfo> info_, const f32 value_) noexcept;
+}
