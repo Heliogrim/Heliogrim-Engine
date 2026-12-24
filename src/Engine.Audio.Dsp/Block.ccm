@@ -1,0 +1,38 @@
+module;
+export module Engine.Audio.Dsp:Block;
+
+import Engine.Common;
+import Engine.Memory;
+
+export namespace hg::engine::audio::dsp {
+	enum class Domain : u8 {
+		eTime,
+		eSpectral
+	};
+
+	inline constexpr u32 fftSize = 1024u, hopSize = 256u, binCount = 513u;
+
+	inline constexpr u32 maxBlockSize = 4096u;
+
+	struct BlockFormat {
+		u32 sampleRate;
+		u32 blockSize;
+		u32 channels;
+
+		bool operator==(ref<const BlockFormat>) const noexcept = default;
+	};
+
+	[[nodiscard]] constexpr u32 defaultBlockSize(const u32 sampleRate_) noexcept {
+		return sampleRate_ > 48000u ? 512u : 256u;
+	}
+
+	[[nodiscard]] constexpr bool isValid(ref<const BlockFormat> format_) noexcept {
+		return format_.sampleRate > 0u
+			&& format_.blockSize > 0u && format_.blockSize % hopSize == 0u && format_.blockSize <= maxBlockSize
+			&& format_.channels >= 1u && format_.channels <= 8u;
+	}
+
+	struct AudioDomain {
+		constexpr static memory::Tag tag = memory::Tag::eAudio;
+	};
+}
