@@ -593,6 +593,7 @@ export namespace hg::engine::cli {
 		return { min_, max_ };
 	}
 
+	/* the length is in UTF-8 bytes */
 	consteval MaxLength maxLength(const s64 length_) {
 		// signed, so that a negative limit does not wrap into a huge one
 		if (length_ <= 0) {
