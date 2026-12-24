@@ -1,0 +1,38 @@
+module;
+
+#include <span>
+
+export module Tool.Lint:Rule;
+
+import Engine.Common;
+
+import :Source;
+
+export namespace hg::tool::lint {
+	/* replaces `length` bytes at `offset` of the text with `replacement` */
+	struct Edit {
+		u32 offset;
+		u32 length;
+		String replacement;
+	};
+
+	struct Finding {
+		StringView rule;
+		u32 line;
+		u32 column;
+		String message;
+		Opt<Edit> fix;
+	};
+
+	struct RuleInfo {
+		StringView id;
+		StringView summary;
+		bool byDefault;
+		bool fixable;
+	};
+
+	[[nodiscard]] std::span<const RuleInfo> rules() noexcept;
+
+	/* sorted by line, column and rule; `all_` adds the rules which are off by default */
+	[[nodiscard]] Vector<Finding> check(ref<const Source> source_, const bool all_);
+}
