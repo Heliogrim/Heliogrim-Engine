@@ -1,0 +1,94 @@
+module;
+
+#include <cstdio>
+#include <filesystem>
+
+export module Engine.Cli:Stream;
+
+import Engine.Common;
+import Engine.Diagnostics;
+
+import :Command;
+
+namespace hg::engine::cli {
+	/* a standard stream is only borrowed */
+	struct FileCloser {
+		bool owned = false;
+
+		void operator()(const ptr<std::FILE> file_) const noexcept {
+			if (owned) {
+				std::fclose(file_);
+			}
+		}
+	};
+
+	using FileHandle = UniquePtr<std::FILE, FileCloser>;
+}
+
+export namespace hg::engine::cli {
+	/* the path for a message: quoted and escaped, or a fixed wording if it is not valid Unicode */
+	[[nodiscard]] String quoted(ref<const std::filesystem::path> path_);
+
+	struct Streams {
+		ptr<std::FILE> in;
+		ptr<std::FILE> out;
+		ptr<std::FILE> err;
+
+		/* the standard streams; on POSIX also ignores SIGPIPE for the whole process, so that a closed pipe fails the write */
+		[[nodiscard]] static Streams standard() noexcept;
+	};
+
+	class Input {
+	public:
+		Input(mref<Input> other_) noexcept = default;
+
+		~Input() noexcept = default;
+
+	private:
+		Input(mref<FileHandle> file_, mref<String> name_) noexcept;
+
+	public:
+		ref<Input> operator=(mref<Input> other_) noexcept = default;
+
+	private:
+		FileHandle _file;
+		String _name;
+
+	public:
+		/* fails above `maxBytes_`, never returns a part of the input */
+		[[nodiscard]] Result<Vector<u8>, diag::Diagnostic> readAll(const u64 maxBytes_);
+
+	public:
+		[[nodiscard]] static Result<Input, diag::Diagnostic> open(ref<const InputPath> path_, ref<const Streams> streams_);
+	};
+
+	class Output {
+	public:
+		Output(mref<Output> other_) noexcept = default;
+
+		~Output() noexcept = default;
+
+	private:
+		Output(mref<FileHandle> file_, mref<String> name_) noexcept;
+
+	public:
+		ref<Output> operator=(mref<Output> other_) noexcept = default;
+
+	private:
+		FileHandle _file;
+		String _name;
+		// the first failure, which every later call reports again
+		Opt<diag::Diagnostic> _failure;
+
+	public:
+		[[nodiscard]] Result<void, diag::Diagnostic> write(const StringView text_);
+
+		/* flush and close; the only success signal */
+		// a handler must call finish() and return its error, otherwise a failed write goes unnoticed
+		[[nodiscard]] Result<void, diag::Diagnostic> finish();
+
+	public:
+		/* Truncates: to keep the old file on a failed run, open only after the input was read. */
+		[[nodiscard]] static Result<Output, diag::Diagnostic> open(ref<const OutputPath> path_, ref<const Streams> streams_);
+	};
+}
