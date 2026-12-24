@@ -683,7 +683,7 @@ namespace Performance {
 
 	/**
 	 * Profiling workload: a steady mixed load for a sampling profiler, with almost no measurement of its own (a few atomics).
-	 * Run: `.\dist\Debug\amd64-windows\Heliogrim-Performance.Test.exe --gtest_also_run_disabled_tests --gtest_filter=LaneFloodBenchmark.DISABLED_Profile`
+	 * Run: `.\dist\Debug\amd64-windows-clang\Heliogrim-Performance.Test.exe --gtest_also_run_disabled_tests --gtest_filter=LaneFloodBenchmark.DISABLED_Profile`
 	 * Environment: `HG_PROFILE_SECONDS` (30), `HG_PROFILE_FLOOD` (none | coop | noncoop, default coop), `HG_PROFILE_BOOST_EVERY`
 	 *	(4 = every 4th frame awaits a 100 us Background producer, 0 = off), `HG_PROFILE_ATTACH_SECONDS` (0, pause for attaching),
 	 *	`HG_BENCH_BACKLOG` (0, trivial Background tasks queued up front), plus `HG_BENCH_WORKERS` and the `HG_BENCH_*` policy knobs.
