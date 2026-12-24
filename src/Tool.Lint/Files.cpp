@@ -59,7 +59,13 @@ FileList hg::tool::lint::listFiles(
 		visit(list, path, base, true);
 	}
 
-	std::ranges::sort(list.files, {}, &SourceFile::shown);
+	// a link sorts before its target, so that it stays and `format` refuses it
+	std::ranges::sort(
+		list.files,
+		[](ref<const SourceFile> lhs_, ref<const SourceFile> rhs_) {
+			return lhs_.shown != rhs_.shown ? lhs_.shown < rhs_.shown : isLink(lhs_.path) && not isLink(rhs_.path);
+		}
+	);
 	const auto duplicates = std::ranges::unique(list.files, {}, &SourceFile::shown);
 	list.files.erase(duplicates.begin(), duplicates.end());
 	return list;

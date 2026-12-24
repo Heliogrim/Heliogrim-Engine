@@ -41,7 +41,10 @@ bool hg::tool::lint::reportMissingInput(const std::span<const StringView> tokens
 		return parsed_.has_value() && parsed_->args().paths.empty() && not parsed_->args().filesFrom.has_value();
 	};
 
-	if (not (tokens_.front() == "check" && lacksInput(parse(checkCommand, rest)))) {
+	if (not (
+		(tokens_.front() == "check" && lacksInput(parse(checkCommand, rest))) ||
+		(tokens_.front() == "format" && lacksInput(parse(formatCommand, rest)))
+	)) {
 		return false;
 	}
 

@@ -306,6 +306,105 @@ namespace hg::test {
 		EXPECT_EQ(run.exitCode, 1) << run.err;
 		EXPECT_FALSE(std::filesystem::exists("base.txt"));
 	}
+
+	/**/
+
+	TEST(LintProgram, FormatShowsARemovedLastLineAndFails) {
+		const auto dir = WorkDir {};
+		for (const auto text : { "int a;\n   ", "  \n \n", "int a;\n\t\n\t" }) {
+			writeText("a.cpp", text);
+
+			const auto run = runTool("format a.cpp");
+
+			EXPECT_EQ(run.exitCode, 1) << text << run.err;
+			EXPECT_NE(run.out.find("\n-"), String::npos) << text << run.out;
+			EXPECT_EQ(readText("a.cpp"), text);
+		}
+	}
+
+	TEST(LintProgram, FormatOnlyShowsTheChangesWithoutWrite) {
+		const auto dir = WorkDir {};
+		const auto text = String { "void f() {\n\tif (a) return;\n\tg();\n}\nint b; \nint c;" };
+		writeText("a.cpp", text);
+		const auto time = std::filesystem::last_write_time("a.cpp");
+
+		const auto run = runTool("format a.cpp");
+
+		EXPECT_EQ(run.exitCode, 1) << run.err;
+		EXPECT_EQ(
+			run.out,
+			"a.cpp:3\n+\n"
+			"a.cpp:5\n-int b; \n+int b;\n"
+			"a.cpp:6\n-int c;\n\\ no newline at end of file\n+int c;\n"
+		);
+		EXPECT_EQ(readText("a.cpp"), text);
+		EXPECT_EQ(std::filesystem::last_write_time("a.cpp"), time);
+	}
+
+	TEST(LintProgram, FormatWritesOnceAndThenHasNothingToDo) {
+		const auto dir = WorkDir {};
+		writeText("a.cpp", "\xEF\xBB\xBFint a = 0; \r\n");
+		writeText("list.txt", "a.cpp\ngone.cpp\n");
+
+		const auto first = runTool("format --files-from=list.txt --write");
+		EXPECT_EQ(first.exitCode, 0) << first.err;
+		EXPECT_EQ(readText("a.cpp"), "\xEF\xBB\xBFint a = 0;\r\n");
+		const auto time = std::filesystem::last_write_time("a.cpp");
+
+		const auto second = runTool("format a.cpp --write");
+		EXPECT_EQ(second.exitCode, 0) << second.err;
+		EXPECT_EQ(second.out, "");
+		EXPECT_EQ(std::filesystem::last_write_time("a.cpp"), time);
+		EXPECT_EQ(runTool("format a.cpp").exitCode, 0);
+	}
+
+	TEST(LintProgram, FormatLeavesARejectedFileAndGoesOn) {
+		const auto dir = WorkDir {};
+		writeText("a.cpp", "int a; \n/* open");
+		writeText("b.cpp", "int b; \n");
+
+		const auto run = runTool("format a.cpp b.cpp --write");
+
+		EXPECT_EQ(run.exitCode, 1);
+		EXPECT_NE(run.err.find("a.cpp"), String::npos) << run.err;
+		EXPECT_EQ(readText("a.cpp"), "int a; \n/* open");
+		EXPECT_EQ(readText("b.cpp"), "int b;\n");
+	}
+
+	TEST(LintProgram, FormatLeavesAReadOnlyFile) {
+		const auto dir = WorkDir {};
+		writeText("a.cpp", "int a; \n");
+		std::filesystem::permissions("a.cpp", std::filesystem::perms::owner_read);
+
+		const auto run = runTool("format a.cpp --write");
+		std::filesystem::permissions("a.cpp", std::filesystem::perms::owner_all);
+
+		EXPECT_EQ(run.exitCode, 1) << run.err;
+		EXPECT_EQ(readText("a.cpp"), "int a; \n");
+		// the source and the captured standard error
+		EXPECT_EQ(std::distance(std::filesystem::directory_iterator { "." }, {}), 2);
+	}
+
+	TEST(LintProgram, FormatLeavesAFileWithASecondHardLink) {
+		const auto dir = WorkDir {};
+		writeText("a.cpp", "int a; \n");
+		std::filesystem::create_hard_link("a.cpp", "b.cpp");
+
+		const auto run = runTool("format a.cpp --write");
+
+		EXPECT_EQ(run.exitCode, 1) << run.err;
+		EXPECT_EQ(readText("a.cpp"), "int a; \n");
+		EXPECT_EQ(std::filesystem::hard_link_count("b.cpp"), 2u);
+	}
+
+	TEST(LintProgram, FormatWithoutInputIsBadUsage) {
+		const auto dir = WorkDir {};
+
+		const auto run = runTool("format --write");
+
+		EXPECT_EQ(run.exitCode, 2);
+		EXPECT_NE(run.err.find("Try 'Heliogrim-Tool.Linter format --help'."), String::npos) << run.err;
+	}
 }
 
 /**/

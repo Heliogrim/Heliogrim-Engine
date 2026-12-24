@@ -1,0 +1,24 @@
+module;
+export module Tool.Lint:Format;
+
+import Engine.Common;
+import Engine.Diagnostics;
+
+import :Source;
+
+export namespace hg::tool::lint {
+	/**
+	 * The token rule: both hold the same tokens, comments included, in the same order. Blanks before line ends in
+	 * comments do not count, and neighbouring `inline`, `constexpr` and `static` may change places.
+	 */
+	[[nodiscard]] bool haveSameTokens(ref<const Source> before_, ref<const Source> after_);
+
+	/* the text with every fix of the default rules applied; fails if the result would break the token rule */
+	[[nodiscard]] Result<String, ::hg::engine::diag::Diagnostic> format(ref<const Source> source_);
+
+	/*
+	 * `<path>:<line>` and the `-` and `+` lines of every changed line, numbered as in before_; after_ may change
+	 * lines, insert blank ones and remove lines at the end
+	 */
+	[[nodiscard]] String toChanges(const StringView path_, const StringView before_, const StringView after_);
+}

@@ -19,6 +19,7 @@ int main(int argc_, ptr<ptr<char>> argv_) {
 		"Heliogrim-Tool.Linter",
 		streams,
 		on<checkCommand, runCheck>,
+		on<formatCommand, runFormat>,
 		on<rulesCommand, runRules>
 	);
 }

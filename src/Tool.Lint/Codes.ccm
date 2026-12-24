@@ -24,6 +24,7 @@ export namespace hg::tool::lint::codes {
 
 		{ { { { "LNT" } }, 8 }, "malformed-baseline", "a line of a baseline cannot be read" },
 		{ { { { "LNT" } }, 9 }, "file-write", "a file cannot be written" },
+		{ { { { "LNT" } }, 10 }, "refused-fix", "the fixes of a file were refused" },
 	};
 
 	consteval ref<const diag::DiagnosticCodeInfo> lint(const StringView key_) {
