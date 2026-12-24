@@ -1,0 +1,9 @@
+# Setup
+make_library_project(
+		LIB_NAME Engine.Audio.Runtime
+		LIB_FOLDER "${IDE_FOLDER}/Engine/Audio"
+		LIBRARIES
+		${PROJECT_NAME}::Engine.Asserts
+		${PROJECT_NAME}::Engine.Audio.Dsp
+		${PROJECT_NAME}::Engine.Common
+)
