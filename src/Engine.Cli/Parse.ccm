@@ -1,0 +1,457 @@
+module;
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <limits>
+#include <cmath>
+#include <concepts>
+#include <filesystem>
+#include <format>
+#include <iterator>
+#include <span>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+
+export module Engine.Cli:Parse;
+
+import Engine.Asserts;
+import Engine.Common;
+import Engine.Diagnostics;
+
+import :Command;
+
+namespace hg::engine::cli {
+	/* what a value token has to look like before it is converted */
+	enum class ValueForm : u8 {
+		eFlag,
+		eText,
+		ePath,
+		eInput,
+		eOutput
+	};
+
+	enum class Conversion : u8 {
+		eOk,
+		eInvalid,
+		eOutOfRange,
+		eClamped
+	};
+
+	struct Stored {
+		Conversion conversion = Conversion::eOk;
+		// the value used instead of a clamped one
+		String used {};
+		// what would have been accepted, for the message
+		String allowed {};
+	};
+
+	/* one parameter as the token loop sees it; bit `i` of a mask stands for the parameter at index `i` */
+	struct ParameterSlot {
+		ptr<const void> parameter;
+		StringView name;
+		ParameterKind kind;
+		ValueForm form;
+
+		bool repeated;
+		bool required;
+		size_t minCount;
+		size_t maxCount;
+
+		u64 needs;
+		u64 conflicts;
+
+		Stored (*store)(ptr<const void> parameter_, ptr<void> args_, StringView token_, bool first_);
+		u64 (*requiredBy)(ptr<const void> parameter_, ptr<const void> args_);
+		// how many values of the field stand for stdin or stdout, the default included
+		size_t (*streams)(ptr<const void> args_);
+	};
+
+	[[nodiscard]] Opt<diag::Diagnostic> consume(
+		const std::span<const ParameterSlot> slots_,
+		const ptr<void> args_,
+		const std::span<const StringView> tokens_,
+		ref<Vector<diag::Diagnostic>> warnings_
+	);
+
+	[[nodiscard]] bool readValue(const StringView token_, ref<Utf8String> value_);
+
+	[[nodiscard]] bool readValue(const StringView token_, ref<std::filesystem::path> value_);
+
+	[[nodiscard]] bool readValue(const StringView token_, ref<InputPath> value_);
+
+	[[nodiscard]] bool readValue(const StringView token_, ref<OutputPath> value_);
+
+	/* from_chars reports both ends of a range alike, the decimal order of the first significant digit tells them apart */
+	[[nodiscard]] bool isTiny(const StringView token_) noexcept {
+		const auto split = std::min(token_.find_first_of("eE"), token_.size());
+		const auto mantissa = token_.substr(0, split);
+		const auto point = static_cast<s64>(std::min(mantissa.find('.'), mantissa.size()));
+		const auto first = static_cast<s64>(std::min(mantissa.find_first_of("123456789"), mantissa.size()));
+
+		auto exponent = token_.substr(std::min(split + 1, token_.size()));
+		if (exponent.starts_with('+')) {
+			exponent.remove_prefix(1);
+		}
+
+		auto power = s64 { 0 };
+		if (std::from_chars(exponent.data(), exponent.data() + exponent.size(), power).ec == std::errc::result_out_of_range) {
+			return exponent.starts_with('-');
+		}
+
+		return power < first - point;
+	}
+
+	/* too small for the type is 0; too large is `result_out_of_range` and leaves the nearest value it can hold */
+	template <Number Value_>
+	[[nodiscard]] std::errc readNumber(const StringView token_, ref<Value_> value_) {
+		const auto* const end = token_.data() + token_.size();
+		const auto [last, error] = std::from_chars(token_.data(), end, value_);
+		if (last != end || (error != std::errc {} && error != std::errc::result_out_of_range)) {
+			return std::errc::invalid_argument;
+		}
+
+		if (error == std::errc::result_out_of_range) {
+			if (std::floating_point<Value_> && isTiny(token_)) {
+				value_ = Value_ { 0 };
+				return {};
+			}
+
+			value_ = token_.starts_with('-') ? std::numeric_limits<Value_>::lowest() : std::numeric_limits<Value_>::max();
+
+		} else if constexpr (std::floating_point<Value_>) {
+			if (not std::isfinite(value_)) {
+				return std::errc::invalid_argument;
+			}
+		}
+		return error;
+	}
+
+	template <typename Rule_, typename Value_>
+	void matchChoice(ref<const Rule_> rule_, const StringView token_, ref<Value_> value_, ref<Stored> stored_) {
+		if constexpr (not std::is_void_v<typename ChoiceTraits<Rule_>::value>) {
+			for (const auto& choice : rule_) {
+				if (choice.name == token_) {
+					value_ = choice.value;
+					stored_.conversion = Conversion::eOk;
+				}
+				std::format_to(std::back_inserter(stored_.allowed), "{}`{}`", stored_.allowed.empty() ? "" : ", ", choice.name);
+			}
+		}
+	}
+
+	template <typename Rule_, typename Value_>
+	[[nodiscard]] bool isListed(ref<const Rule_> rule_, const Value_ value_) {
+		if constexpr (not std::is_void_v<typename ChoiceTraits<Rule_>::value>) {
+			return std::ranges::any_of(rule_, [value_](const auto& choice_) { return choice_.value == value_; });
+
+		} else {
+			return false;
+		}
+	}
+
+	template <typename Rule_, typename Value_>
+	void applyLimit(ref<const Rule_> rule_, ref<Value_> value_, ref<Stored> stored_, const bool beyondType_ = false) {
+		if constexpr (isRule<Rule_>(RuleKind::eRange)) {
+			// negated, so that NaN fails
+			if (beyondType_ || not (value_ >= rule_.min && value_ <= rule_.max)) {
+				stored_.conversion = Conversion::eOutOfRange;
+				stored_.allowed = std::format("{} to {}", rule_.min, rule_.max);
+			}
+
+		} else if constexpr (isRule<Rule_>(RuleKind::eClamped)) {
+			if (beyondType_ || not (value_ >= rule_.min && value_ <= rule_.max)) {
+				value_ = std::clamp(value_, rule_.min, rule_.max);
+				stored_ = { Conversion::eClamped, std::format("{}", value_), std::format("{} to {}", rule_.min, rule_.max) };
+			}
+
+		} else if constexpr (isRule<Rule_>(RuleKind::eMaxLength)) {
+			if (value_.size() > rule_.length) {
+				stored_.conversion = Conversion::eOutOfRange;
+				stored_.allowed = std::format("at most {} bytes", rule_.length);
+			}
+		}
+	}
+
+	template <typename Param_, typename Value_>
+	[[nodiscard]] Stored convert(ref<const Param_> param_, const StringView token_, ref<Value_> value_) {
+		auto stored = Stored {};
+		if constexpr (std::same_as<Value_, bool>) {
+			value_ = true;
+
+		} else if constexpr (std::is_enum_v<Value_>) {
+			stored.conversion = Conversion::eInvalid;
+			std::apply([&](const auto&... rules_) { (matchChoice(rules_, token_, value_, stored), ...); }, param_.rules);
+
+		} else if constexpr (Number<Value_>) {
+			const auto error = readNumber(token_, value_);
+			if (error == std::errc::invalid_argument) {
+				stored.conversion = Conversion::eInvalid;
+				return stored;
+			}
+
+			const auto beyondType = error == std::errc::result_out_of_range;
+			if (beyondType) {
+				stored.conversion = Conversion::eOutOfRange;
+				stored.allowed = std::format("{} to {}", std::numeric_limits<Value_>::lowest(), std::numeric_limits<Value_>::max());
+			}
+			std::apply([&](const auto&... rules_) { (applyLimit(rules_, value_, stored, beyondType), ...); }, param_.rules);
+
+		} else {
+			if (not readValue(token_, value_)) {
+				stored.conversion = Conversion::eInvalid;
+				return stored;
+			}
+
+			std::apply([&](const auto&... rules_) { (applyLimit(rules_, value_, stored), ...); }, param_.rules);
+		}
+		return stored;
+	}
+
+	template <typename Args_, typename Param_>
+	[[nodiscard]] Stored store(const ptr<const void> parameter_, const ptr<void> args_, const StringView token_, const bool first_) {
+		using traits = field_traits<Param_::member>;
+
+		auto value = typename traits::value {};
+		auto stored = convert(*static_cast<ptr<const Param_>>(parameter_), token_, value);
+		if (stored.conversion == Conversion::eInvalid || stored.conversion == Conversion::eOutOfRange) {
+			return stored;
+		}
+
+		auto& field = static_cast<ptr<Args_>>(args_)->*Param_::member;
+		if constexpr (traits::repeated) {
+			if (first_) {
+				field.clear();
+			}
+			field.push_back(std::move(value));
+
+		} else {
+			field = std::move(value);
+		}
+		return stored;
+	}
+
+	/**/
+
+	template <typename Param_, typename Value_>
+	void assertWithinLimits(ref<const Param_> param_, Value_ value_) {
+		if constexpr (std::is_enum_v<Value_>) {
+			::hg::assertrt(std::apply(
+				[value_](const auto&... rules_) { return (isListed(rules_, value_) || ...); },
+				param_.rules
+			));
+
+		} else if constexpr (not std::same_as<Value_, bool>) {
+			auto stored = Stored {};
+			std::apply([&](const auto&... rules_) { (applyLimit(rules_, value_, stored), ...); }, param_.rules);
+			::hg::assertrt(stored.conversion == Conversion::eOk);
+		}
+	}
+
+	/* a default the user could not have typed is a mistake in the declaration */
+	template <typename Args_, typename Param_>
+	void assertDefault(ref<const Param_> param_, ref<const Args_> defaults_, const size_t maxCount_) {
+		using traits = field_traits<Param_::member>;
+		const auto& field = defaults_.*Param_::member;
+
+		if constexpr (traits::repeated) {
+			::hg::assertrt(field.size() <= maxCount_);
+			for (const auto& value : field) {
+				assertWithinLimits(param_, value);
+			}
+
+		} else if constexpr (traits::optional) {
+			if (field.has_value()) {
+				assertWithinLimits(param_, *field);
+			}
+
+		} else {
+			assertWithinLimits(param_, field);
+		}
+	}
+
+	/**/
+
+	template <RuleKind Kind_, typename Rule_, typename... Params_>
+	[[nodiscard]] consteval u64 linkBit(std::type_identity<std::tuple<Params_...>>) {
+		if constexpr (isRule<Rule_>(Kind_)) {
+			return u64 { 1 } << indexOfMember<Rule_::member, Params_...>();
+
+		} else {
+			return 0;
+		}
+	}
+
+	template <RuleKind Kind_, typename Tuple_, typename... Rules_>
+	[[nodiscard]] consteval u64 linkMask(std::type_identity<std::tuple<Rules_...>>) {
+		return (u64 { 0 } | ... | linkBit<Kind_, Rules_>(std::type_identity<Tuple_> {}));
+	}
+
+	template <typename Tuple_, typename Args_, typename Rule_>
+	[[nodiscard]] u64 triggered(ref<const Rule_> rule_, ref<const Args_> args_) {
+		if constexpr (isRule<Rule_>(RuleKind::eRequiredIf)) {
+			if (args_.*Rule_::member == rule_.value) {
+				return linkBit<RuleKind::eRequiredIf, Rule_>(std::type_identity<Tuple_> {});
+			}
+		}
+		return 0;
+	}
+
+	template <typename Tuple_, typename Args_, typename Param_>
+	[[nodiscard]] u64 requiredBy(const ptr<const void> parameter_, const ptr<const void> args_) {
+		const auto& args = *static_cast<ptr<const Args_>>(args_);
+		return std::apply(
+			[&](const auto&... rules_) { return (u64 { 0 } | ... | triggered<Tuple_>(rules_, args)); },
+			static_cast<ptr<const Param_>>(parameter_)->rules
+		);
+	}
+
+	template <typename Args_, typename Param_>
+	[[nodiscard]] size_t streams(const ptr<const void> args_) {
+		using traits = field_traits<Param_::member>;
+		using value = typename traits::value;
+
+		if constexpr (std::same_as<value, InputPath> || std::same_as<value, OutputPath>) {
+			const auto& field = static_cast<ptr<const Args_>>(args_)->*Param_::member;
+			if constexpr (traits::repeated) {
+				return static_cast<size_t>(std::ranges::count_if(field, &value::standard));
+
+			} else if constexpr (traits::optional) {
+				return field.has_value() && field->standard;
+
+			} else {
+				return field.standard;
+			}
+
+		} else {
+			return 0;
+		}
+	}
+
+	/**/
+
+	template <typename Rule_>
+	void readCount(ref<const Rule_> rule_, ref<ParameterSlot> slot_) {
+		if constexpr (isRule<Rule_>(RuleKind::eCount)) {
+			slot_.minCount = rule_.min;
+			slot_.maxCount = rule_.max;
+		}
+	}
+
+	template <typename Value_>
+	[[nodiscard]] consteval ValueForm valueForm() {
+		if constexpr (std::same_as<Value_, bool>) {
+			return ValueForm::eFlag;
+
+		} else if constexpr (std::same_as<Value_, std::filesystem::path>) {
+			return ValueForm::ePath;
+
+		} else if constexpr (std::same_as<Value_, InputPath>) {
+			return ValueForm::eInput;
+
+		} else if constexpr (std::same_as<Value_, OutputPath>) {
+			return ValueForm::eOutput;
+
+		} else {
+			return ValueForm::eText;
+		}
+	}
+
+	template <typename Tuple_, typename Args_, typename Param_>
+	[[nodiscard]] ParameterSlot makeSlot(ref<const Param_> param_, ref<const Args_> defaults_) {
+		using traits = field_traits<Param_::member>;
+		constexpr auto rules = std::type_identity<std::remove_cvref_t<decltype(param_.rules)>> {};
+
+		auto slot = ParameterSlot {
+			.parameter = &param_,
+			.name = param_.name,
+			.kind = Param_::kind,
+			.form = valueForm<typename traits::value>(),
+			.repeated = traits::repeated,
+			.required = isRequired(param_),
+			.minCount = 0,
+			.maxCount = 1,
+			.needs = linkMask<RuleKind::eNeeds, Tuple_>(rules),
+			.conflicts = linkMask<RuleKind::eConflicts, Tuple_>(rules),
+			.store = &store<Args_, Param_>,
+			.requiredBy = &requiredBy<Tuple_, Args_, Param_>,
+			.streams = &streams<Args_, Param_>
+		};
+		std::apply([&](const auto&... rules_) { (readCount(rules_, slot), ...); }, param_.rules);
+
+		// a required parameter never shows its default
+		if (not slot.required) {
+			assertDefault(param_, defaults_, slot.maxCount);
+		}
+		return slot;
+	}
+}
+
+export namespace hg::engine::cli {
+	template <typename Args_>
+	class Parsed;
+
+	/* `tokens_` come without the program and subcommand names */
+	template <typename Args_, typename... Params_>
+	[[nodiscard]] Result<Parsed<Args_>, diag::Diagnostic> parse(
+		ref<const Command<Args_, Params_...>> command_,
+		const std::span<const StringView> tokens_
+	);
+
+	template <typename Args_>
+	class Parsed {
+	private:
+		template <typename Other_, typename... Params_>
+		friend Result<Parsed<Other_>, diag::Diagnostic> parse(
+			ref<const Command<Other_, Params_...>> command_,
+			const std::span<const StringView> tokens_
+		);
+
+	private:
+		[[nodiscard]] Parsed(Args_ args_, Vector<diag::Diagnostic> warnings_) :
+			_args(std::move(args_)),
+			_warnings(std::move(warnings_)) {}
+
+	private:
+		Args_ _args;
+		Vector<diag::Diagnostic> _warnings;
+
+	public:
+		/* args() and warnings() refer into this object: keep the result alive while using them */
+		[[nodiscard]] ref<const Args_> args() const noexcept {
+			return _args;
+		}
+
+		[[nodiscard]] std::span<const diag::Diagnostic> warnings() const noexcept {
+			return _warnings;
+		}
+	};
+
+	template <typename Args_, typename... Params_>
+	Result<Parsed<Args_>, diag::Diagnostic> parse(
+		ref<const Command<Args_, Params_...>> command_,
+		const std::span<const StringView> tokens_
+	) {
+		using tuple = std::tuple<Params_...>;
+		static_assert(sizeof...(Params_) <= 64, "the links between parameters are 64 bit masks");
+
+		auto args = Args_ {};
+		const auto slots = std::apply(
+			[&args](const auto&... params_) {
+				return std::array<ParameterSlot, sizeof...(params_)> { makeSlot<tuple>(params_, std::as_const(args))... };
+			},
+			command_.parameters
+		);
+
+		auto warnings = Vector<diag::Diagnostic> {};
+		if (auto error = consume(slots, &args, tokens_, warnings)) {
+			return Unexpected<diag::Diagnostic> { std::move(*error) };
+		}
+
+		return Parsed<Args_> { std::move(args), std::move(warnings) };
+	}
+
+	/* `-h` or `--help` before `--` */
+	[[nodiscard]] bool wantsHelp(const std::span<const StringView> tokens_) noexcept;
+}

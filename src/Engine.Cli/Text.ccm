@@ -1,0 +1,13 @@
+module;
+#include <span>
+module Engine.Cli:Text;
+
+import Engine.Common;
+
+namespace hg::engine::cli {
+	/* for echoing untrusted arguments: control characters and invalid UTF-8 become `\xNN` */
+	[[nodiscard]] String escaped(const StringView text_);
+
+	/* the known name closest to the given one, if it is at most two edits away */
+	[[nodiscard]] Opt<StringView> nearest(const StringView given_, const std::span<const StringView> known_);
+}
