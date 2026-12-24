@@ -155,6 +155,12 @@ EventReply EventRouter::route(ref<const sptr<Window>> requested_, ref<const inpu
 		}
 
 		apply(window_, reply, capturer, event_._button);
+
+		// A scope the press left the focus on forgets its field; only keyboard and programmatic focus restore one.
+		if (const auto scope = Cast<FocusScope>(window_->getFocusTarget()); scope != nullptr) {
+			scope->_remembered = scope;
+		}
+
 		return reply;
 	}
 
@@ -1046,18 +1052,14 @@ namespace {
 			}
 		}
 
-		const auto scope = nearestScope(hit_.back());
-		if (scope == nullptr) {
-			// The implicit window scope remembers the current target while it is still mounted below the content.
-			const auto current = window_->getFocusTarget();
-			const auto content = windowContent(window_);
-			if (current != nullptr && current != window_ && current != content && current->root() == window_) {
-				return current;
-			}
-			return content;
+		// Nothing focusable was pressed: blur into the pressed scope, or outside every scope into the focused one.
+		auto scope = nearestScope(hit_.back());
+		const auto current = window_->getFocusTarget();
+		if (scope == nullptr && current != nullptr && current->root() == window_) {
+			scope = nearestScope(current);
 		}
-		auto remembered = scope->remembered();
-		return remembered != nullptr ? remembered : scope;
+
+		return scope != nullptr ? sptr<Widget> { scope } : windowContent(window_);
 	}
 
 	sptr<Widget> deepest(ref<const Vector<sptr<Widget>>> path_) {

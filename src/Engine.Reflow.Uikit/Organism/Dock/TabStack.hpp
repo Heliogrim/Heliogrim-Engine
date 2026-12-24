@@ -77,9 +77,9 @@ namespace hg::engine::reflow::uikit {
 		void removeTab(ref<const PanelId> id_);
 
 		/**
-		 * Shows the tab and focuses the remembered widget of its scope.
+		 * Shows the tab and focuses its scope's remembered widget, or the scope itself without restoreFocus_ (pointer press).
 		 */
-		void activate(ref<const PanelId> id_);
+		void activate(ref<const PanelId> id_, const bool restoreFocus_ = true);
 
 		[[nodiscard]] Opt<PanelId> activeTab() const;
 

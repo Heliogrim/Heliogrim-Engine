@@ -275,6 +275,31 @@ namespace hg::test {
 		EXPECT_EQ(input->edit().text(), "ab");
 	}
 
+	TEST_F(InputText, PressOnUnfocusableSiblingBlursAndCommits) {
+		const auto sibling = make_sptr<Leaf>("sibling", &log);
+		size(sibling, 20.F);
+		mount(a);
+		a->clearChildren();
+		a->addChild(sibling);
+		a->addChild(input);
+		tick(window);
+		focusWith("abc");
+		text("x");
+
+		mouse(5, 5, true);
+
+		EXPECT_FALSE(input->state().isFocus());
+		EXPECT_EQ(input->value(), "x");
+	}
+
+	TEST_F(InputText, PressInsideFocusedFieldKeepsFocus) {
+		focusWith("abc");
+
+		mouse(5, 5, true);
+
+		EXPECT_TRUE(input->state().isFocus());
+	}
+
 	TEST_F(InputText, UndoInsideField) {
 		focusWith("abc");
 		key(key::end);

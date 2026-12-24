@@ -565,7 +565,7 @@ Opt<u64> DockArea::stackAt(const math::vec2 point_) const {
 }
 
 void DockArea::beginDrag(ref<const PanelId> panel_, const math::vec2 pointer_) {
-	// A press never moves focus; Escape only routes here through the focus path.
+	// Escape cancels the drag only through the focus path, so the dragged panel takes focus.
 	focusPanel(panel_);
 	_drag = panel_;
 	updateMarkers(pointer_);

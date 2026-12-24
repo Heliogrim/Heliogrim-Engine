@@ -171,6 +171,22 @@ namespace hg::test {
 		EXPECT_TRUE(invalid());
 	}
 
+	TEST_F(InputFloat, PressOnUnfocusableSiblingBlursAndCommits) {
+		const auto sibling = make_sptr<Leaf>("sibling", &log);
+		size(sibling, 20.F);
+		mount(a);
+		a->clearChildren();
+		a->addChild(sibling);
+		a->addChild(input);
+		tick(window);
+		type("7");
+
+		mouse(5, 5, true);
+
+		EXPECT_FALSE(input->state().isFocus());
+		EXPECT_EQ(input->value(), 7);
+	}
+
 	TEST_F(InputFloat, LettersAreFiltered) {
 
 		type("a1x.b5");
@@ -282,6 +298,22 @@ namespace hg::test {
 		paste("42");
 		key(keys::enter);
 		EXPECT_EQ(input->value(), 42);
+	}
+
+	TEST_F(InputIntegral, PressOnUnfocusableSiblingBlursAndCommits) {
+		const auto sibling = make_sptr<Leaf>("sibling", &log);
+		size(sibling, 20.F);
+		mount(a);
+		a->clearChildren();
+		a->addChild(sibling);
+		a->addChild(input);
+		tick(window);
+		type("7");
+
+		mouse(5, 5, true);
+
+		EXPECT_FALSE(input->state().isFocus());
+		EXPECT_EQ(input->value(), 7);
 	}
 
 	TEST_F(InputIntegral, MinusIsTyped) {
