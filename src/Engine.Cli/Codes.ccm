@@ -1,0 +1,34 @@
+module;
+export module Engine.Cli:Codes;
+
+import Engine.Common;
+import Engine.Diagnostics;
+
+export namespace hg::engine::cli::codes {
+	// numbers are frozen once published
+	inline constexpr diag::DiagnosticCodeInfo table[] = {
+		{ { { { "CLI" } }, 1 }, "unknown-command", "no command of this name" },
+		{ { { { "CLI" } }, 2 }, "unknown-option", "no option of this name" },
+		{ { { { "CLI" } }, 3 }, "missing-value", "an option that takes a value was given none" },
+		{ { { { "CLI" } }, 4 }, "unexpected-value", "a flag was given a value" },
+		{ { { { "CLI" } }, 5 }, "invalid-value", "a value does not parse as the parameter's type" },
+		{ { { { "CLI" } }, 6 }, "out-of-range", "a value, its length or the number of values is outside the limits" },
+		{ { { { "CLI" } }, 7 }, "duplicate-option", "an option that is not repeatable was given twice" },
+		{ { { { "CLI" } }, 8 }, "missing-argument", "a required argument is absent" },
+		{ { { { "CLI" } }, 9 }, "unexpected-argument", "more positional arguments than the command takes" },
+		{ { { { "CLI" } }, 10 }, "missing-requirement", "an argument requires another one that is absent" },
+		{ { { { "CLI" } }, 11 }, "conflicting-options", "two arguments that exclude each other were given" },
+		{ { { { "CLI" } }, 12 }, "value-clamped", "a value was outside its limits and set to the nearest bound" },
+		{ { { { "CLI" } }, 13 }, "not-a-pipe-parameter", "`-` was given to a parameter that cannot use stdin or stdout" },
+		{ { { { "CLI" } }, 14 }, "duplicate-stream", "stdin or stdout was claimed by two parameters" },
+		{ { { { "CLI" } }, 15 }, "open-failed", "a file could not be opened" },
+		{ { { { "CLI" } }, 16 }, "read-failed", "reading the input failed" },
+		{ { { { "CLI" } }, 17 }, "input-too-large", "the input is above the read limit" },
+		{ { { { "CLI" } }, 18 }, "write-failed", "writing the output failed" },
+		{ { { { "CLI" } }, 19 }, "output-closed", "the reader of the output closed it" },
+	};
+
+	consteval ref<const diag::DiagnosticCodeInfo> cli(const StringView key_) {
+		return diag::findCode(table, key_);
+	}
+}

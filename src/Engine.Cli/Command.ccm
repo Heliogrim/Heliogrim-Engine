@@ -1,0 +1,653 @@
+module;
+export module Engine.Cli:Command;
+
+import Engine.Common;
+
+export namespace hg::engine::cli {
+	enum class Format : u8 {
+		eText,
+		eJson
+	};
+
+	struct InputPath {
+		std::filesystem::path path;
+		bool standard = false;
+	};
+
+	struct OutputPath {
+		std::filesystem::path path;
+		bool standard = false;
+	};
+
+	template <typename Enum_>
+		requires std::is_enum_v<Enum_>
+	struct Choice {
+		StringView name;
+		Enum_ value;
+	};
+
+	inline constexpr std::array<Choice<Format>, 2> formats { { { "text", Format::eText }, { "json", Format::eJson } } };
+
+	/**/
+
+	enum class RuleKind : u8 {
+		eRequired,
+		eRange,
+		eClamped,
+		eMaxLength,
+		eCount,
+		eNeeds,
+		eConflicts,
+		eRequiredIf
+	};
+
+	struct Required {
+		constexpr static RuleKind kind = RuleKind::eRequired;
+	};
+
+	template <typename Min_, typename Max_ = Min_>
+	struct Range {
+		constexpr static RuleKind kind = RuleKind::eRange;
+
+		Min_ min;
+		Max_ max;
+	};
+
+	template <typename Min_, typename Max_ = Min_>
+	struct Clamped {
+		constexpr static RuleKind kind = RuleKind::eClamped;
+
+		Min_ min;
+		Max_ max;
+	};
+
+	struct MaxLength {
+		constexpr static RuleKind kind = RuleKind::eMaxLength;
+
+		size_t length;
+	};
+
+	struct Count {
+		constexpr static RuleKind kind = RuleKind::eCount;
+
+		size_t min;
+		size_t max;
+	};
+
+	template <auto Member_>
+	struct Needs {
+		constexpr static RuleKind kind = RuleKind::eNeeds;
+		constexpr static auto member = Member_;
+	};
+
+	template <auto Member_>
+	struct Conflicts {
+		constexpr static RuleKind kind = RuleKind::eConflicts;
+		constexpr static auto member = Member_;
+	};
+
+	template <auto Member_, typename Value_>
+	struct RequiredIf {
+		constexpr static RuleKind kind = RuleKind::eRequiredIf;
+		constexpr static auto member = Member_;
+
+		Value_ value;
+	};
+
+	/**/
+
+	enum class ParameterKind : u8 {
+		ePositional,
+		eOption
+	};
+
+	template <ParameterKind Kind_, auto Member_, typename... Rules_>
+	struct Parameter {
+		constexpr static ParameterKind kind = Kind_;
+		constexpr static auto member = Member_;
+
+		StringView name;
+		StringView help;
+		std::tuple<Rules_...> rules;
+	};
+
+	template <typename Args_, typename... Params_>
+	struct Command {
+		StringView name;
+		StringView help;
+		std::tuple<Params_...> parameters;
+	};
+}
+
+namespace hg::engine::cli {
+	/* Deliberately not constexpr: reaching one inside `command` names the reason in the compile error. */
+	void malformedName();
+
+	void duplicateName();
+
+	void duplicateField();
+
+	void undeclaredField();
+
+	void contradictoryConditions();
+
+	void requiredAfterOptional();
+
+	void afterRepeated();
+
+	void invertedLimits();
+
+	void ruleTypeMismatch();
+
+	void unsupportedFieldType();
+
+	/**/
+
+	template <typename Member_>
+	struct MemberTraits;
+
+	template <typename Owner_, typename Field_>
+	struct MemberTraits<Field_ Owner_::*> {
+		using owner = Owner_;
+		using field = Field_;
+	};
+
+	template <typename Field_>
+	struct FieldTraits {
+		using value = Field_;
+		constexpr static bool optional = false;
+		constexpr static bool repeated = false;
+	};
+
+	template <typename Value_>
+	struct FieldTraits<Optional<Value_>> {
+		using value = Value_;
+		constexpr static bool optional = true;
+		constexpr static bool repeated = false;
+	};
+
+	template <typename Value_, typename Allocator_>
+	struct FieldTraits<Vector<Value_, Allocator_>> {
+		using value = Value_;
+		constexpr static bool optional = false;
+		constexpr static bool repeated = true;
+	};
+
+	template <auto Member_>
+	using member_traits = MemberTraits<decltype(Member_)>;
+
+	template <auto Member_>
+	using field_traits = FieldTraits<typename member_traits<Member_>::field>;
+
+	template <typename Type_>
+	struct ChoiceTraits {
+		using value = void;
+	};
+
+	template <typename Enum_, std::size_t Size_>
+	struct ChoiceTraits<std::array<Choice<Enum_>, Size_>> {
+		using value = Enum_;
+	};
+
+	/* Character types are integral but not numbers. */
+	template <typename Type_>
+	concept Integer = IsAnyOf<Type_, s8, short, int, long, long long, u8, unsigned short, unsigned int, unsigned long,
+		unsigned long long>;
+
+	template <typename Type_>
+	concept Number = Integer<Type_> || IsAnyOf<Type_, f32, f64>;
+
+	template <typename Type_>
+	concept ValueType = Number<Type_> || std::is_enum_v<Type_> ||
+		IsAnyOf<Type_, bool, Utf8String, std::filesystem::path, InputPath, OutputPath>;
+
+	template <typename Field_, typename Bound_>
+	concept Boundable = (Integer<Field_> && Integer<Bound_>) || (std::floating_point<Field_> && Number<Bound_>);
+
+	/* Whether `bound_` converts to `Field_` without leaving its limits, which a NaN and an infinity do. */
+	template <typename Field_, typename Bound_>
+	consteval bool isBoundOf(const Bound_ bound_) {
+		if constexpr (not Boundable<Field_, Bound_>) {
+			return false;
+
+		} else if constexpr (Integer<Field_>) {
+			return std::in_range<Field_>(bound_);
+
+		} else {
+			const auto wide = static_cast<f64>(bound_);
+			return wide >= static_cast<f64>(std::numeric_limits<Field_>::lowest()) &&
+				wide <= static_cast<f64>(std::numeric_limits<Field_>::max());
+		}
+	}
+
+	/* Whether `requiredIf` can compare a field of type `Field_` with `value_`. */
+	template <typename Field_, typename Value_>
+	consteval bool isComparable(ref<const Value_> value_) {
+		using field = typename FieldTraits<Field_>::value;
+
+		if constexpr (FieldTraits<Field_>::repeated) {
+			return false;
+
+		} else if constexpr (Number<field>) {
+			return isBoundOf<field>(value_);
+
+		} else if constexpr (std::same_as<field, Utf8String>) {
+			return std::is_convertible_v<Value_, Utf8StringView>;
+
+		} else {
+			return (std::is_enum_v<field> || std::same_as<field, bool>) && std::same_as<field, Value_>;
+		}
+	}
+
+	consteval bool isKebabCase(const StringView name_) {
+		if (name_.empty() || name_.front() < 'a' || name_.front() > 'z' || name_.back() == '-') {
+			return false;
+		}
+
+		char previous = 0;
+		for (const char c : name_) {
+			const auto isWordChar = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+			if (not isWordChar && (c != '-' || previous == '-')) {
+				return false;
+			}
+
+			previous = c;
+		}
+		return true;
+	}
+
+	template <typename Rule_>
+	consteval bool isRule(const RuleKind kind_) {
+		if constexpr (requires { Rule_::kind; }) {
+			return Rule_::kind == kind_;
+
+		} else {
+			return false;
+		}
+	}
+
+	template <typename Field_, typename Rule_>
+	consteval void checkRule(ref<const Rule_> rule_) {
+		using value = typename FieldTraits<Field_>::value;
+
+		if constexpr (not std::is_void_v<typename ChoiceTraits<Rule_>::value>) {
+			if (not std::same_as<value, typename ChoiceTraits<Rule_>::value> || rule_.empty()) {
+				ruleTypeMismatch();
+			}
+
+			for (const auto& choice : rule_) {
+				if (not isKebabCase(choice.name)) {
+					malformedName();
+				}
+
+				if (std::ranges::count(rule_, choice.name, [](const auto& other_) { return other_.name; }) > 1) {
+					duplicateName();
+				}
+			}
+
+		} else if constexpr (not requires { Rule_::kind; }) {
+			ruleTypeMismatch();
+
+		} else if constexpr (Rule_::kind == RuleKind::eRange || Rule_::kind == RuleKind::eClamped) {
+			// `bindRule` has converted every bound that fits the field
+			if constexpr (not Number<value> || not std::same_as<decltype(rule_.min), value> ||
+				not std::same_as<decltype(rule_.max), value>) {
+				ruleTypeMismatch();
+
+			} else if (rule_.min > rule_.max) {
+				invertedLimits();
+			}
+
+		} else if constexpr (Rule_::kind == RuleKind::eMaxLength) {
+			if (not std::same_as<value, Utf8String>) {
+				ruleTypeMismatch();
+			}
+
+		} else if constexpr (Rule_::kind == RuleKind::eCount) {
+			if (not FieldTraits<Field_>::repeated) {
+				ruleTypeMismatch();
+			}
+
+			if (rule_.min > rule_.max || rule_.max == 0) {
+				invertedLimits();
+			}
+
+		} else if constexpr (Rule_::kind == RuleKind::eRequiredIf) {
+			if (not isComparable<typename member_traits<Rule_::member>::field>(rule_.value)) {
+				ruleTypeMismatch();
+			}
+		}
+	}
+
+	/* How often a parameter has each rule that may be given only once. */
+	struct RuleCensus {
+		size_t bounds;
+		size_t maxLengths;
+		size_t counts;
+		size_t choiceLists;
+	};
+
+	template <typename... Rules_>
+	consteval RuleCensus takeCensus(std::type_identity<std::tuple<Rules_...>>) {
+		return {
+			(size_t { 0 } + ... + (isRule<Rules_>(RuleKind::eRange) || isRule<Rules_>(RuleKind::eClamped))),
+			(size_t { 0 } + ... + isRule<Rules_>(RuleKind::eMaxLength)),
+			(size_t { 0 } + ... + isRule<Rules_>(RuleKind::eCount)),
+			(size_t { 0 } + ... + not std::is_void_v<typename ChoiceTraits<Rules_>::value>)
+		};
+	}
+
+	template <typename Param_>
+	consteval void checkParameter(ref<const Param_> param_) {
+		using traits = field_traits<Param_::member>;
+		using field = typename member_traits<Param_::member>::field;
+		using value = typename traits::value;
+
+		// a flag has no value to take a position, and `Vector<bool>` cannot hand out references
+		constexpr bool flag = std::same_as<value, bool>;
+		if constexpr (not ValueType<value> || (flag && (traits::repeated || Param_::kind == ParameterKind::ePositional))) {
+			unsupportedFieldType();
+
+		} else {
+			std::apply([](const auto&... rules_) { (checkRule<field>(rules_), ...); }, param_.rules);
+
+			constexpr auto census = takeCensus(std::type_identity<decltype(param_.rules)> {});
+
+			if (census.bounds > 1 || census.maxLengths > 1 || census.counts > 1 || census.choiceLists > 1) {
+				ruleTypeMismatch();
+			}
+
+			if (std::is_enum_v<value> && census.choiceLists == 0) {
+				ruleTypeMismatch();
+			}
+
+			if (traits::repeated && census.counts == 0) {
+				ruleTypeMismatch();
+			}
+		}
+	}
+
+	/**/
+
+	consteval bool isPositionalName(const StringView name_) {
+		return not name_.empty() && std::ranges::none_of(
+			name_,
+			[](const char c_) { return static_cast<unsigned char>(c_) <= ' ' || c_ == 0x7F; }
+		);
+	}
+
+	template <auto Left_, auto Right_>
+	consteval bool isSameMember() {
+		if constexpr (std::same_as<decltype(Left_), decltype(Right_)>) {
+			return Left_ == Right_;
+
+		} else {
+			return false;
+		}
+	}
+
+	/* Index of the parameter declaring `Member_`, `sizeof...(Params_)` if there is none. */
+	template <auto Member_, typename... Params_>
+	consteval std::size_t indexOfMember() {
+		const std::array<bool, sizeof...(Params_)> matches { isSameMember<Member_, Params_::member>()... };
+		return static_cast<std::size_t>(std::ranges::find(matches, true) - matches.begin());
+	}
+
+	template <typename Rule_>
+	constexpr bool forcesPresence(ref<const Rule_> rule_) {
+		if constexpr (isRule<Rule_>(RuleKind::eCount)) {
+			return rule_.min > 0;
+
+		} else {
+			return isRule<Rule_>(RuleKind::eRequired);
+		}
+	}
+
+	/* Whether the parameter has to be given, whatever the other arguments are. */
+	template <typename Param_>
+	[[nodiscard]] constexpr bool isRequired(ref<const Param_> param_) {
+		using traits = field_traits<Param_::member>;
+
+		if constexpr (Param_::kind == ParameterKind::ePositional && not traits::optional && not traits::repeated) {
+			return true;
+
+		} else {
+			return std::apply([](const auto&... rules_) { return (forcesPresence(rules_) || ...); }, param_.rules);
+		}
+	}
+
+	/* Which parameter needs or excludes which, by parameter index. */
+	template <std::size_t Size_>
+	struct Links {
+		std::array<std::array<bool, Size_>, Size_> needs {};
+		std::array<std::array<bool, Size_>, Size_> conflicts {};
+	};
+
+	template <typename Rule_, typename... Params_>
+	consteval void linkRule(const std::size_t from_, ref<Links<sizeof...(Params_)>> links_) {
+		if constexpr (requires { Rule_::member; }) {
+			constexpr auto to = indexOfMember<Rule_::member, Params_...>();
+			if constexpr (to == sizeof...(Params_)) {
+				undeclaredField();
+
+			} else if constexpr (Rule_::kind == RuleKind::eNeeds) {
+				links_.needs[from_][to] = true;
+
+			} else if constexpr (Rule_::kind == RuleKind::eConflicts) {
+				links_.conflicts[from_][to] = true;
+			}
+		}
+	}
+
+	template <typename... Params_, typename... Rules_>
+	consteval void linkRules(
+		std::type_identity<std::tuple<Rules_...>>,
+		const std::size_t from_,
+		ref<Links<sizeof...(Params_)>> links_
+	) {
+		(linkRule<Rules_, Params_...>(from_, links_), ...);
+	}
+
+	template <typename... Params_>
+	consteval void checkCommand(ref<const Params_>... params_) {
+		constexpr std::size_t size = sizeof...(Params_);
+
+		(checkParameter(params_), ...);
+
+		const std::array<StringView, size> names { params_.name... };
+		const std::array<bool, size> positional { (Params_::kind == ParameterKind::ePositional)... };
+		const std::array<bool, size> repeated { field_traits<Params_::member>::repeated... };
+		const std::array<bool, size> mandatory { isRequired(params_)... };
+		const std::array<std::size_t, size> fields { indexOfMember<Params_::member, Params_...>()... };
+
+		bool seenOptional = false;
+		bool seenRepeated = false;
+		for (std::size_t i = 0; i < size; ++i) {
+			if (positional[i] ? not isPositionalName(names[i]) : (not isKebabCase(names[i]) || names[i] == "help")) {
+				malformedName();
+			}
+
+			for (std::size_t j = 0; j < i; ++j) {
+				if (names[i] == names[j]) {
+					duplicateName();
+				}
+			}
+
+			if (fields[i] != i) {
+				duplicateField();
+			}
+
+			if (not positional[i]) {
+				continue;
+			}
+
+			if (seenRepeated) {
+				afterRepeated();
+			}
+
+			if (mandatory[i] && seenOptional) {
+				requiredAfterOptional();
+			}
+
+			seenOptional = seenOptional || not mandatory[i];
+			seenRepeated = repeated[i];
+		}
+
+		/**/
+
+		Links<size> links;
+		std::size_t from = 0;
+		(linkRules<Params_...>(std::type_identity<decltype(params_.rules)> {}, from++, links), ...);
+
+		// everything that is given once `p` is: itself, what is always required, and whatever those need
+		// only always-required parameters, needs and conflicts are checked here; other condition kinds are not rejected
+		for (std::size_t p = 0; p < size; ++p) {
+			auto given = mandatory;
+			given[p] = true;
+
+			for (bool grown = true; grown;) {
+				grown = false;
+				for (std::size_t i = 0; i < size; ++i) {
+					for (std::size_t j = 0; j < size; ++j) {
+						if (given[i] && links.needs[i][j] && not given[j]) {
+							given[j] = true;
+							grown = true;
+						}
+					}
+				}
+			}
+
+			for (std::size_t i = 0; i < size; ++i) {
+				for (std::size_t j = 0; j < size; ++j) {
+					if (given[i] && given[j] && links.conflicts[i][j]) {
+						contradictoryConditions();
+					}
+				}
+			}
+		}
+	}
+
+	/**/
+
+	/* Gives `range`, `clamped` and `requiredIf` their field's type; a rule that cannot have it is left for `checkRule`. */
+	template <typename Value_, typename Rule_>
+	consteval auto bindRule(const Rule_ rule_) {
+		if constexpr (isRule<Rule_>(RuleKind::eRange) || isRule<Rule_>(RuleKind::eClamped)) {
+			if constexpr (Boundable<Value_, decltype(rule_.min)> && Boundable<Value_, decltype(rule_.max)>) {
+				// checked first: an out of range conversion is undefined
+				if (not isBoundOf<Value_>(rule_.min) || not isBoundOf<Value_>(rule_.max)) {
+					ruleTypeMismatch();
+				}
+
+				const auto min = static_cast<Value_>(rule_.min);
+				const auto max = static_cast<Value_>(rule_.max);
+				if constexpr (isRule<Rule_>(RuleKind::eRange)) {
+					return Range<Value_> { min, max };
+
+				} else {
+					return Clamped<Value_> { min, max };
+				}
+
+			} else {
+				return rule_;
+			}
+
+		} else if constexpr (isRule<Rule_>(RuleKind::eRequiredIf)) {
+			using target = typename FieldTraits<typename member_traits<Rule_::member>::field>::value;
+
+			if constexpr (Number<target> && Boundable<target, decltype(rule_.value)>) {
+				if (not isBoundOf<target>(rule_.value)) {
+					ruleTypeMismatch();
+				}
+
+				return RequiredIf<Rule_::member, target> { static_cast<target>(rule_.value) };
+
+			} else if constexpr (std::same_as<target, Utf8String> && std::is_convertible_v<decltype(rule_.value), Utf8StringView>) {
+				return RequiredIf<Rule_::member, Utf8StringView> { rule_.value };
+
+			} else {
+				return rule_;
+			}
+
+		} else {
+			return rule_;
+		}
+	}
+
+	template <ParameterKind Kind_, auto Member_, typename... Rules_>
+	consteval auto makeParameter(const StringView name_, const StringView help_, const Rules_... rules_) {
+		return Parameter<Kind_, Member_, Rules_...> { name_, help_, { rules_... } };
+	}
+}
+
+export namespace hg::engine::cli {
+	inline constexpr Required required {};
+
+	template <typename Min_, typename Max_>
+	consteval Range<Min_, Max_> range(const Min_ min_, const Max_ max_) {
+		return { min_, max_ };
+	}
+
+	template <typename Min_, typename Max_>
+	consteval Clamped<Min_, Max_> clamped(const Min_ min_, const Max_ max_) {
+		return { min_, max_ };
+	}
+
+	consteval MaxLength maxLength(const s64 length_) {
+		// signed, so that a negative limit does not wrap into a huge one
+		if (length_ <= 0) {
+			invertedLimits();
+		}
+		return { static_cast<size_t>(length_) };
+	}
+
+	consteval Count count(const s64 min_, const s64 max_) {
+		// signed, so that a negative limit does not wrap into a huge one
+		if (min_ < 0 || max_ < 0) {
+			invertedLimits();
+		}
+		return { static_cast<size_t>(min_), static_cast<size_t>(max_) };
+	}
+
+	template <auto Member_>
+	inline constexpr Needs<Member_> needs {};
+
+	template <auto Member_>
+	inline constexpr Conflicts<Member_> conflicts {};
+
+	template <auto Member_, typename Value_>
+	consteval RequiredIf<Member_, Value_> requiredIf(const Value_ value_) {
+		return { value_ };
+	}
+
+	/**/
+
+	template <auto Member_, typename... Rules_>
+	consteval auto positional(const StringView name_, const StringView help_, const Rules_... rules_) {
+		using value = typename field_traits<Member_>::value;
+		return makeParameter<ParameterKind::ePositional, Member_>(name_, help_, bindRule<value>(rules_)...);
+	}
+
+	/**
+	 * @param name_ Without the leading `--`.
+	 */
+	template <auto Member_, typename... Rules_>
+	consteval auto option(const StringView name_, const StringView help_, const Rules_... rules_) {
+		using value = typename field_traits<Member_>::value;
+		return makeParameter<ParameterKind::eOption, Member_>(name_, help_, bindRule<value>(rules_)...);
+	}
+
+	/**
+	 * @param name_ Empty for an executable without subcommands.
+	 */
+	template <typename Args_, typename... Params_>
+		requires (std::derived_from<Args_, typename member_traits<Params_::member>::owner> && ...)
+	consteval auto command(const StringView name_, const StringView help_, const Params_... params_) {
+		if (not name_.empty() && not isKebabCase(name_)) {
+			malformedName();
+		}
+
+		checkCommand(params_...);
+		return Command<Args_, Params_...> { name_, help_, { params_... } };
+	}
+}
