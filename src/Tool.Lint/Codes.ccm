@@ -1,0 +1,24 @@
+module;
+export module Tool.Lint:Codes;
+
+import Engine.Common;
+import Engine.Diagnostics;
+
+export namespace hg::tool::lint::codes {
+	namespace diag = ::hg::engine::diag;
+
+	// numbers are frozen once published
+	inline constexpr diag::DiagnosticCodeInfo table[] = {
+		{ { { { "LNT" } }, 1 }, "invalid-utf8", "the text is not valid UTF-8" },
+		{ { { { "LNT" } }, 2 }, "unterminated-comment", "a block comment has no end" },
+		{ { { { "LNT" } }, 3 }, "unterminated-string", "a string or raw string has no end" },
+		{ { { { "LNT" } }, 4 }, "unterminated-character", "a character literal has no end" },
+		{ { { { "LNT" } }, 11 }, "lone-carriage-return", "a carriage return does not end a line with a line feed" },
+		{ { { { "LNT" } }, 12 }, "nul-byte", "the text has a NUL byte" },
+		{ { { { "LNT" } }, 13 }, "split-comment", "a line continuation splits the start of a comment" },
+	};
+
+	consteval ref<const diag::DiagnosticCodeInfo> lint(const StringView key_) {
+		return diag::findCode(table, key_);
+	}
+}
