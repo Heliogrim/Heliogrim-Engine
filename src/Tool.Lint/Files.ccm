@@ -1,0 +1,43 @@
+module;
+
+#include <filesystem>
+#include <span>
+
+export module Tool.Lint:Files;
+
+import Engine.Common;
+import Engine.Diagnostics;
+
+export namespace hg::tool::lint {
+	struct SourceFile {
+		/* UTF-8 with `/`, relative to the working directory if the file is below it */
+		String shown;
+		std::filesystem::path path;
+	};
+
+	struct FileList {
+		/* sorted by `shown`, every file once */
+		Vector<SourceFile> files;
+		Vector<::hg::engine::diag::Diagnostic> failures;
+		/* listed paths which do not exist */
+		u32 missing = 0;
+	};
+
+	/**
+	 * Walks directories for source files and skips links to files there. A missing path or another kind of file of
+	 * `named_` is a failure, one of `listed_` is skipped and a missing one counted: git lists deleted files.
+	 */
+	[[nodiscard]] FileList listFiles(
+		const std::span<const std::filesystem::path> named_,
+		const std::span<const std::filesystem::path> listed_
+	);
+
+	struct Line {
+		/* 1-based */
+		u32 number;
+		StringView text;
+	};
+
+	/* the lines of a list without a byte order mark, their `\r` and the empty ones */
+	[[nodiscard]] Vector<Line> toLines(const StringView text_);
+}

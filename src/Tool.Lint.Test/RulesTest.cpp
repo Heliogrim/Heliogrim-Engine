@@ -324,7 +324,7 @@ namespace hg::test {
 
 	TEST(LintRules, OwnSourcesAreClean) {
 		auto files = u32 { 0 };
-		for (const auto bundle : { "Tool.Lint", "Tool.Lint.Test" }) {
+		for (const auto bundle : { "Tool.Lint", "Tool.Lint.Main", "Tool.Lint.Test" }) {
 			const auto directory = std::filesystem::path { HG_LINT_SOURCE_DIR } / bundle;
 			auto error = std::error_code {};
 

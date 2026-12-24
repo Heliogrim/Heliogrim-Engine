@@ -1,0 +1,33 @@
+module;
+
+#include <filesystem>
+
+export module Tool.Lint:CheckCommand;
+
+import Engine.Cli;
+import Engine.Common;
+import Engine.Diagnostics;
+
+export namespace hg::tool::lint {
+	struct CheckArgs {
+		Vector<std::filesystem::path> paths;
+		Optional<::hg::engine::cli::InputPath> filesFrom;
+
+		::hg::engine::cli::Format format = ::hg::engine::cli::Format::eText;
+		bool all = false;
+	};
+
+	inline constexpr auto checkCommand = engine::cli::command<CheckArgs>(
+		"check",
+		"Reports the findings of the house style.",
+		engine::cli::positional<&CheckArgs::paths>("paths", "Files and directories to check.", engine::cli::count(0, 4096)),
+		engine::cli::option<&CheckArgs::filesFrom>("files-from", "File with one path per line, relative to the working directory."),
+		engine::cli::option<&CheckArgs::format>("format", "Form of the findings.", engine::cli::formats),
+		engine::cli::option<&CheckArgs::all>("all", "Also run the rules which are off by default.")
+	);
+
+	[[nodiscard]] Result<::hg::engine::cli::Outcome, ::hg::engine::diag::Diagnostic> runCheck(
+		ref<const CheckArgs> args_,
+		ref<const ::hg::engine::cli::Streams> streams_
+	);
+}
