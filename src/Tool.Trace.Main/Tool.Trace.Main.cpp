@@ -1,67 +1,113 @@
-import std;
+import Engine.Cli;
 import Engine.Common;
 import Engine.Diagnostics;
 import Engine.Observability;
 import Engine.Observability.Tool;
+import std;
 
 using namespace hg::engine::obs::tool;
 using namespace hg::engine::obs;
+using namespace hg::engine::cli;
 using namespace hg::engine;
 using namespace hg;
 
 namespace {
-	int fail(ref<const diag::Diagnostic> diagnostic_) {
-		std::println(std::cerr, "{}", diag::render(diagnostic_));
-		return 1;
-	}
+	struct ConvertArgs {
+		std::filesystem::path in;
+		OutputPath out;
+	};
 
-	int convert(ref<const std::filesystem::path> in_, ref<const std::filesystem::path> out_) {
-		const auto reader = TraceReader::open(in_);
-		if (not reader) {
-			return fail(reader.error());
+	struct StatsArgs {
+		std::filesystem::path in;
+		Format format = Format::eText;
+	};
+
+	constexpr auto convert = command<ConvertArgs>(
+		"convert",
+		"Writes a capture as Chrome trace JSON.",
+		positional<&ConvertArgs::in>("in.hgtrace", "Capture to read."),
+		positional<&ConvertArgs::out>("out.json", "File to write.")
+	);
+
+	constexpr auto stats = command<StatsArgs>(
+		"stats",
+		"Prints the frame time percentiles of a capture.",
+		positional<&StatsArgs::in>("in.hgtrace", "Capture to read."),
+		option<&StatsArgs::format>("format", "Output format.", formats)
+	);
+
+	Result<Outcome, diag::Diagnostic> runConvert(ref<const ConvertArgs> args_, ref<const Streams> streams_);
+
+	Result<Outcome, diag::Diagnostic> runStats(ref<const StatsArgs> args_, ref<const Streams> streams_);
+
+	Result<Outcome, diag::Diagnostic> emit(ref<const OutputPath> path_, ref<const Streams> streams_, const StringView text_);
+}
+
+int main(int argc_, ptr<ptr<char>> argv_) {
+	return run(argc_, argv_, "Heliogrim-Tool.Trace", on<convert, runConvert>, on<stats, runStats>);
+}
+
+/**/
+
+namespace {
+	Result<Outcome, diag::Diagnostic> runConvert(ref<const ConvertArgs> args_, ref<const Streams> streams_) {
+		// opening the output truncates it, under whatever spelling it was given
+		std::error_code ec {};
+		if (not args_.out.standard && std::filesystem::equivalent(args_.in, args_.out.path, ec)) {
+			return Unexpected<diag::Diagnostic> {
+				diag::Diagnostic::error(
+					cli::codes::cli("conflicting-options"),
+					std::format("input and output are the same file: {}", cli::quoted(args_.in.filename()))
+				)
+			};
 		}
 
+		const auto reader = TraceReader::open(args_.in);
+		if (not reader.has_value()) {
+			return Unexpected<diag::Diagnostic> { reader.error() };
+		}
+
+		/* A failed read or conversion keeps the old file. */
 		const auto json = toChromeJson(*reader);
-		std::ofstream out { out_, std::ios::binary };
-		out.write(json.data(), static_cast<std::streamsize>(json.size()));
-		out.flush();
-		if (not out) {
-			return fail(diag::Diagnostic::error(codes::obs("trace-write-failed"), std::format("cannot write the JSON output file {}", out_.string())));
-		}
-
-		return 0;
+		return emit(args_.out, streams_, json);
 	}
 
-	int stats(ref<const std::filesystem::path> in_) {
-		const auto reader = TraceReader::open(in_);
-		if (not reader) {
-			return fail(reader.error());
+	Result<Outcome, diag::Diagnostic> runStats(ref<const StatsArgs> args_, ref<const Streams> streams_) {
+		const auto reader = TraceReader::open(args_.in);
+		if (not reader.has_value()) {
+			return Unexpected<diag::Diagnostic> { reader.error() };
 		}
 
 		const auto result = frameStats(reader->frameTimesNs());
 		const auto ms = [](const u64 ns_) { return static_cast<double>(ns_) / 1'000'000.0; };
-		std::println(
-			"intervals {}  p50 {:.3f} ms  p95 {:.3f} ms  p99 {:.3f} ms  max {:.3f} ms",
-			result.count,
-			ms(result.p50Ns),
-			ms(result.p95Ns),
-			ms(result.p99Ns),
-			ms(result.maxNs)
-		);
-		return 0;
-	}
-}
-
-int main(const int argc, char** argv) {
-	const std::string_view mode = argc > 1 ? argv[1] : "";
-	if (mode == "convert" && argc == 4) {
-		return convert(argv[2], argv[3]);
-	}
-
-	if (mode == "stats" && argc == 3) {
-		return stats(argv[2]);
+		const auto text = args_.format == Format::eJson ?
+			std::format(
+				"{{\"intervals\":{},\"p50Ns\":{},\"p95Ns\":{},\"p99Ns\":{},\"maxNs\":{}}}\n",
+				result.count,
+				result.p50Ns,
+				result.p95Ns,
+				result.p99Ns,
+				result.maxNs
+			) :
+			std::format(
+				"intervals {}  p50 {:.3f} ms  p95 {:.3f} ms  p99 {:.3f} ms  max {:.3f} ms\n",
+				result.count,
+				ms(result.p50Ns),
+				ms(result.p95Ns),
+				ms(result.p99Ns),
+				ms(result.maxNs)
+			);
+		return emit(OutputPath { {}, true }, streams_, text);
 	}
 
-	std::println(std::cerr, "usage: Heliogrim-Tool.Trace convert <in.hgtrace> <out.json>\n       Heliogrim-Tool.Trace stats <in.hgtrace>");
-	return 2;
+	Result<Outcome, diag::Diagnostic> emit(ref<const OutputPath> path_, ref<const Streams> streams_, const StringView text_) {
+		auto output = Output::open(path_, streams_);
+		if (not output.has_value()) {
+			return Unexpected<diag::Diagnostic> { output.error() };
+		}
+
+		return output->write(text_)
+			.and_then([&] { return output->finish(); })
+			.transform([] { return Outcome::eOk; });
+	}
 }
