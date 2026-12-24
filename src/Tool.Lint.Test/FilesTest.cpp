@@ -56,6 +56,39 @@ namespace hg::test {
 		EXPECT_EQ(list.files.size(), 2uz);
 	}
 
+	TEST(LintFiles, LinksToFilesAreSkippedByTheWalkAndNotFormatted) {
+		const auto dir = ListDir {};
+		// outside of the walked directory
+		const auto outside = ListDir {};
+		const auto target = outside.path / "b.cpp";
+		const auto link = dir.path / "sub" / "link.cpp";
+		auto ec = std::error_code {};
+		std::filesystem::create_symlink(target, link, ec);
+		if (ec) {
+			GTEST_SKIP() << "no link can be created: " << ec.message();
+		}
+
+		const Array<std::filesystem::path, 1uz> walked { dir.path };
+		EXPECT_EQ(listFiles(walked, {}).files.size(), 2uz);
+
+		const auto refused = replaceFile(link, "formatted\n", "x\n");
+		ASSERT_FALSE(refused.has_value());
+		EXPECT_NE(refused.error().message().find("it is a link"), String::npos);
+
+		// a named link survives beside its target, so that it is refused
+		const auto inside = dir.path / "sub" / "own.cpp";
+		std::filesystem::create_symlink(dir.path / "b.cpp", inside, ec);
+		const Array<std::filesystem::path, 2uz> named { dir.path / "b.cpp", inside };
+		const auto list = listFiles(named, {});
+		ASSERT_EQ(list.files.size(), 1uz);
+		EXPECT_EQ(list.files[0].path, inside);
+
+		// without the old content, as for a baseline, the link is followed
+		EXPECT_TRUE(replaceFile(link, "written\n").has_value());
+		EXPECT_TRUE(std::filesystem::is_symlink(link));
+		EXPECT_EQ(std::filesystem::file_size(target), 8u);
+	}
+
 	TEST(LintFiles, AnUnreadableDirectoryIsNamedAndTheWalkGoesOn) {
 		const auto dir = ListDir {};
 

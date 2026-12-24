@@ -37,4 +37,31 @@ namespace hg::test {
 		// b.cpp, sub and notes.txt, no temporary file is left
 		EXPECT_EQ(std::distance(std::filesystem::directory_iterator { dir.path }, {}), 3);
 	}
+
+	TEST(LintFileWrite, AFileWhichChangedSinceItWasReadIsNotReplaced) {
+		const auto dir = ListDir {};
+		const auto target = dir.path / "b.cpp";
+		ASSERT_TRUE(replaceFile(target, "saved\n").has_value());
+
+		const auto refused = replaceFile(target, "formatted\n", "read\n");
+		ASSERT_FALSE(refused.has_value());
+		EXPECT_NE(refused.error().message().find("changed while it was being formatted"), String::npos);
+
+		EXPECT_TRUE(replaceFile(target, "formatted\n", "saved\n").has_value());
+		// b.cpp, sub and notes.txt
+		EXPECT_EQ(std::distance(std::filesystem::directory_iterator { dir.path }, {}), 3);
+	}
+
+	TEST(LintFileWrite, AFileWithASecondHardLinkIsNotFormatted) {
+		const auto dir = ListDir {};
+		const auto target = dir.path / "b.cpp";
+		ASSERT_TRUE(replaceFile(target, "read\n").has_value());
+		std::filesystem::create_hard_link(target, dir.path / "sub" / "other.cpp");
+
+		const auto refused = replaceFile(target, "formatted\n", "read\n");
+
+		ASSERT_FALSE(refused.has_value());
+		EXPECT_NE(refused.error().message().find("more than one hard link"), String::npos);
+		EXPECT_EQ(std::filesystem::hard_link_count(target), 2u);
+	}
 }
