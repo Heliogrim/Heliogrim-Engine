@@ -1,0 +1,58 @@
+module;
+
+#include <initializer_list>
+
+module Tool.Lint:Context;
+
+import Engine.Common;
+
+import :Rule;
+import :Source;
+
+/* shared by the implementation units of the rules, not exported */
+namespace hg::tool::lint {
+	constexpr auto npos = StringView::npos;
+
+	struct Context {
+	public:
+		ref<const Source> source;
+		/* the tokens without comments and directives */
+		Vector<Token> code;
+		/* index of the partner of each bracket in `code`, else `npos` */
+		Vector<size_t> partners;
+		Vector<Finding> findings;
+
+	public:
+		/* empty out of range, so `index - 1` needs no check */
+		[[nodiscard]] StringView at(const size_t index_) const noexcept;
+
+		[[nodiscard]] bool isName(const size_t index_) const noexcept;
+
+		[[nodiscard]] size_t partner(const size_t index_) const noexcept;
+
+		void report(const StringView rule_, const u32 line_, const u32 column_, Opt<Edit>&& fix_ = {});
+
+		void report(const StringView rule_, ref<const Token> token_, Opt<Edit>&& fix_ = {});
+	};
+
+	[[nodiscard]] bool isOneOf(const StringView text_, const std::initializer_list<StringView> words_) noexcept;
+
+	[[nodiscard]] bool isBlankLine(const StringView line_) noexcept;
+
+	[[nodiscard]] u32 offsetOf(ref<const Source> source_, const StringView view_) noexcept;
+
+	/* the line end of line_, `\n` if it has none */
+	[[nodiscard]] StringView lineEnd(ref<const Source> source_, const u32 line_) noexcept;
+
+	/* the name of a `#` directive and what follows it, empty for other text */
+	[[nodiscard]] StringView directive(const StringView text_) noexcept;
+
+	/* whether the token has blanks on both sides, so a `*` or `&` is an operator */
+	[[nodiscard]] bool isSpaced(ref<const Source> source_, ref<const Token> token_) noexcept;
+
+	/* whether the byte at offset_ belongs to a token of this kind which started before it */
+	[[nodiscard]] bool isInside(ref<const Source> source_, const u32 offset_, const TokenKind kind_) noexcept;
+
+	/* whether the `(` at open_ opens the parameters of an allocation or literal operator */
+	[[nodiscard]] bool isUntypedOperator(ref<const Context> context_, const size_t open_) noexcept;
+}

@@ -8,3 +8,7 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Common
 		${PROJECT_NAME}::Engine.Pedantic
 )
+
+cache_per_checkout(${PROJECT_NAME}-Tool.Lint.Test)
+
+target_compile_definitions(${PROJECT_NAME}-Tool.Lint.Test PRIVATE HG_LINT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/..")

@@ -1,0 +1,11 @@
+module;
+
+module Tool.Lint:WordRules;
+
+import Engine.Common;
+
+import :Context;
+
+namespace hg::tool::lint {
+	void checkWords(ref<Context> context_);
+}
