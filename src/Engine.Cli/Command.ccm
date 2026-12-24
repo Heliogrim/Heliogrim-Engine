@@ -1,4 +1,7 @@
 module;
+
+#include <format>
+
 export module Engine.Cli:Command;
 
 import Engine.Common;
@@ -141,6 +144,8 @@ namespace hg::engine::cli {
 
 	void unsupportedFieldType();
 
+	void emptyHelp();
+
 	/**/
 
 	template <typename Member_>
@@ -203,6 +208,28 @@ namespace hg::engine::cli {
 
 	template <typename Field_, typename Bound_>
 	concept Boundable = (Integer<Field_> && Integer<Bound_>) || (std::floating_point<Field_> && Number<Bound_>);
+
+	/**/
+
+	/* how limits read, in errors and in the help */
+	template <typename Value_>
+	[[nodiscard]] String bounds(const Value_ min_, const Value_ max_) {
+		return std::format("{} to {}", min_, max_);
+	}
+
+	/* sets `name_` to what `value_` is typed as, if `rule_` is a choice list naming it */
+	template <typename Rule_, typename Value_>
+	constexpr void findChoiceName(ref<const Rule_> rule_, const Value_ value_, ref<StringView> name_) {
+		if constexpr (std::same_as<typename ChoiceTraits<Rule_>::value, Value_>) {
+			for (const auto& choice : rule_) {
+				if (name_.empty() && choice.value == value_) {
+					name_ = choice.name;
+				}
+			}
+		}
+	}
+
+	/**/
 
 	/* Whether `bound_` converts to `Field_` without leaving its limits, which a NaN and an infinity do. */
 	template <typename Field_, typename Bound_>
@@ -343,9 +370,13 @@ namespace hg::engine::cli {
 		using field = typename member_traits<Param_::member>::field;
 		using value = typename traits::value;
 
+		if (param_.help.empty()) {
+			emptyHelp();
+		}
+
 		// a flag has no value to take a position, and `Vector<bool>` cannot hand out references
 		constexpr bool flag = std::same_as<value, bool>;
-		if constexpr (not ValueType<value> || (flag && (traits::repeated || Param_::kind == ParameterKind::ePositional))) {
+		if constexpr (not ValueType<value> || (flag && (traits::repeated || traits::optional || Param_::kind == ParameterKind::ePositional))) {
 			unsupportedFieldType();
 
 		} else {
@@ -370,10 +401,8 @@ namespace hg::engine::cli {
 	/**/
 
 	consteval bool isPositionalName(const StringView name_) {
-		return not name_.empty() && std::ranges::none_of(
-			name_,
-			[](const char c_) { return static_cast<unsigned char>(c_) <= ' ' || c_ == 0x7F; }
-		);
+		// printable ASCII without the space, so that bytes are columns in the help
+		return not name_.empty() && std::ranges::all_of(name_, [](const char c_) { return c_ > ' ' && c_ <= '~'; });
 	}
 
 	template <auto Left_, auto Right_>
@@ -448,11 +477,37 @@ namespace hg::engine::cli {
 		(linkRule<Rules_, Params_...>(from_, links_), ...);
 	}
 
+	/* a condition on an enum value that cannot be typed would never hold */
+	template <typename Rule_, typename... Params_>
+	consteval void checkConditionValue(ref<const Rule_> rule_, ref<const Params_>... params_) {
+		if constexpr (isRule<Rule_>(RuleKind::eRequiredIf)) {
+			using field = typename field_traits<Rule_::member>::value;
+			constexpr auto to = indexOfMember<Rule_::member, Params_...>();
+			// an undeclared member is `linkRule`'s to report
+			if constexpr (std::is_enum_v<field> && to < sizeof...(Params_)) {
+				auto name = StringView {};
+				std::apply(
+					[&](const auto&... rules_) { (findChoiceName(rules_, rule_.value, name), ...); },
+					std::get<to>(std::tie(params_...)).rules
+				);
+				if (name.empty()) {
+					ruleTypeMismatch();
+				}
+			}
+		}
+	}
+
+	template <typename Param_, typename... Params_>
+	consteval void checkConditionValues(ref<const Param_> param_, ref<const Params_>... params_) {
+		std::apply([&](const auto&... rules_) { (checkConditionValue(rules_, params_...), ...); }, param_.rules);
+	}
+
 	template <typename... Params_>
 	consteval void checkCommand(ref<const Params_>... params_) {
 		constexpr std::size_t size = sizeof...(Params_);
 
 		(checkParameter(params_), ...);
+		(checkConditionValues(params_, params_...), ...);
 
 		const std::array<StringView, size> names { params_.name... };
 		const std::array<bool, size> positional { (Params_::kind == ParameterKind::ePositional)... };
@@ -644,6 +699,10 @@ export namespace hg::engine::cli {
 	template <typename Args_, typename... Params_>
 		requires (std::derived_from<Args_, typename member_traits<Params_::member>::owner> && ...)
 	consteval auto command(const StringView name_, const StringView help_, const Params_... params_) {
+		if (help_.empty()) {
+			emptyHelp();
+		}
+
 		if (not name_.empty() && not isKebabCase(name_)) {
 			malformedName();
 		}

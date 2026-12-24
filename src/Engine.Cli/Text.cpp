@@ -21,6 +21,13 @@ namespace {
 	[[nodiscard]] size_t editDistance(const StringView lhs_, const StringView rhs_);
 }
 
+void hg::engine::cli::appendJoined(ref<String> list_, const StringView item_, const StringView separator_) {
+	if (not list_.empty()) {
+		list_.append(separator_);
+	}
+	list_.append(item_);
+}
+
 String hg::engine::cli::escaped(const StringView text_) {
 	auto result = String {};
 	for (auto i = String::size_type { 0 }; i < text_.size();) {

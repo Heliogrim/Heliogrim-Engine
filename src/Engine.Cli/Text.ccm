@@ -5,6 +5,9 @@ module Engine.Cli:Text;
 import Engine.Common;
 
 namespace hg::engine::cli {
+	/* appends `item_`, after `separator_` if the list has an item already */
+	void appendJoined(ref<String> list_, const StringView item_, const StringView separator_);
+
 	/* for echoing untrusted arguments: control characters and invalid UTF-8 become `\xNN` */
 	[[nodiscard]] String escaped(const StringView text_);
 
