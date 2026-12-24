@@ -42,6 +42,9 @@ set(rejections
 		emptyHelp
 		emptyHelp
 		malformedName
+		duplicateCommandName
+		emptyCommandName
+		handlerSignature
 )
 
 set(case 0)
@@ -55,11 +58,12 @@ foreach (reason IN LISTS rejections)
 	target_compile_definitions(${rejection} PRIVATE HG_CASE=${case})
 	# DEFAULT_LIBRARIES carries the usage requirements (e.g. `-mavx2`) the module BMIs were built with.
 	target_link_libraries(
-			${rejection} PRIVATE
-			${PROJECT_NAME}::Engine.Cli
-			${PROJECT_NAME}::Engine.Common
-			${DEFAULT_LIBRARIES}
-			${DEFAULT_MODULE_LIBRARIES}
+		${rejection} PRIVATE
+		${PROJECT_NAME}::Engine.Cli
+		${PROJECT_NAME}::Engine.Common
+		${PROJECT_NAME}::Engine.Diagnostics
+		${DEFAULT_LIBRARIES}
+		${DEFAULT_MODULE_LIBRARIES}
 	)
 	add_test(
 			NAME Engine.Cli.Rejects.${reason}.${case}

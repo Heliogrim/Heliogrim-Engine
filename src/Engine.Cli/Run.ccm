@@ -1,0 +1,168 @@
+module;
+
+#include <algorithm>
+#include <array>
+#include <concepts>
+#include <span>
+#include <utility>
+
+export module Engine.Cli:Run;
+
+import Engine.Common;
+import Engine.Diagnostics;
+
+import :Command;
+import :Help;
+import :Parse;
+import :Stream;
+
+export namespace hg::engine::cli {
+	enum class Outcome : u8 {
+		eOk,
+		eFindings
+	};
+
+	/* Handler: Result<Outcome, diag::Diagnostic> (ref<const Args>, ref<const Streams>) */
+	template <const auto& Command_, auto Handler_>
+	struct On {};
+
+	template <const auto& Command_, auto Handler_>
+	inline constexpr On<Command_, Handler_> on {};
+}
+
+namespace hg::engine::cli {
+	/* what does not depend on the argument types; the returned `int` is the exit code */
+
+	[[nodiscard]] int printHelp(const StringView help_, ref<const Streams> streams_);
+
+	void printWarnings(const std::span<const diag::Diagnostic> warnings_, ref<const Streams> streams_);
+
+	[[nodiscard]] int rejectUsage(
+		ref<const diag::Diagnostic> diagnostic_,
+		const StringView program_,
+		const StringView command_,
+		ref<const Streams> streams_
+	);
+
+	/* index of the command named by the first token */
+	[[nodiscard]] Result<size_t, int> selectCommand(
+		const std::span<const StringView> tokens_,
+		const StringView program_,
+		const std::span<const CommandInfo> commands_,
+		ref<const Streams> streams_
+	);
+
+	[[nodiscard]] int finishCommand(ref<const Result<Outcome, diag::Diagnostic>> result_, ref<const Streams> streams_);
+
+	template <auto Handler_, typename Args_, typename... Params_>
+	consteval bool isHandlerOf(ref<const Command<Args_, Params_...>>) {
+		return requires(ref<const Args_> args_, ref<const Streams> streams_) {
+			{ Handler_(args_, streams_) } -> std::same_as<Result<Outcome, diag::Diagnostic>>;
+		};
+	}
+
+	template <const auto& Command_, auto Handler_>
+	[[nodiscard]] constexpr CommandInfo infoOf(On<Command_, Handler_>) {
+		return { Command_.name, Command_.help };
+	}
+
+	template <const auto& Command_, auto Handler_>
+	[[nodiscard]] constexpr bool hasHandler(On<Command_, Handler_>) {
+		return isHandlerOf<Handler_>(Command_);
+	}
+
+	template <size_t Size_>
+	consteval bool hasUniqueNames(std::array<CommandInfo, Size_> commands_) {
+		std::ranges::sort(commands_, {}, &CommandInfo::name);
+		return std::ranges::adjacent_find(commands_, {}, &CommandInfo::name) == commands_.end();
+	}
+}
+
+export namespace hg::engine::cli {
+	/**
+	 * For executables with one command that go on after parsing. The error is the exit code (help: 0, bad usage: 2);
+	 *  everything is already printed.
+	 */
+	template <typename Args_, typename... Params_>
+	[[nodiscard]] Result<Parsed<Args_>, int> parseCommandLine(
+		const std::span<const StringView> tokens_,
+		const StringView program_,
+		ref<const Command<Args_, Params_...>> command_,
+		ref<const Streams> streams_
+	) {
+		if (wantsHelp(tokens_)) {
+			return Unexpected<int> { printHelp(helpText(program_, command_), streams_) };
+		}
+
+		auto parsed = parse(command_, tokens_);
+		if (not parsed.has_value()) {
+			return Unexpected<int> { rejectUsage(parsed.error(), program_, command_.name, streams_) };
+		}
+
+		printWarnings(parsed->warnings(), streams_);
+		return std::move(*parsed);
+	}
+}
+
+namespace hg::engine::cli {
+	template <const auto& Command_, auto Handler_>
+	[[nodiscard]] int runCommand(
+		On<Command_, Handler_>,
+		const std::span<const StringView> tokens_,
+		const StringView program_,
+		ref<const Streams> streams_
+	) {
+		const auto parsed = parseCommandLine(tokens_, program_, Command_, streams_);
+		if (not parsed.has_value()) {
+			return parsed.error();
+		}
+
+		return finishCommand(Handler_(parsed->args(), streams_), streams_);
+	}
+}
+
+export namespace hg::engine::cli {
+	/* Selects the command named by the first token and returns the process exit code. */
+	template <typename... Entries_>
+	[[nodiscard]] int run(
+		const std::span<const StringView> tokens_,
+		const StringView program_,
+		ref<const Streams> streams_,
+		const Entries_... entries_
+	) {
+		static constexpr std::array<CommandInfo, sizeof...(Entries_)> commands { infoOf(Entries_ {})... };
+		static_assert(
+			hasUniqueNames(commands),
+			"cli::run, duplicateCommandName: two entries have the same command name"
+		);
+		static_assert(
+			(not infoOf(Entries_ {}).name.empty() && ...),
+			"cli::run, emptyCommandName: every command needs a name"
+		);
+		static_assert(
+			(hasHandler(Entries_ {}) && ...),
+			"cli::run, handlerSignature: a handler is `Result<Outcome, diag::Diagnostic> (ref<const Args>, ref<const Streams>)`"
+		);
+
+		const auto selected = selectCommand(tokens_, program_, commands, streams_);
+		if (not selected.has_value()) {
+			return selected.error();
+		}
+
+		auto code = 0;
+		auto index = size_t { 0 };
+		static_cast<void>(
+			((index++ == *selected && (code = runCommand(entries_, tokens_.subspan(1), program_, streams_), true)) || ...)
+		);
+		return code;
+	}
+
+	/* without argv[0]; empty for argc 0 */
+	[[nodiscard]] Vector<StringView> tokensOf(const int argc_, const ptr<ptr<char>> argv_);
+
+	template <typename... Entries_>
+	[[nodiscard]] int run(const int argc_, const ptr<ptr<char>> argv_, const StringView program_, const Entries_... entries_) {
+		const auto tokens = tokensOf(argc_, argv_);
+		return run(std::span<const StringView> { tokens }, program_, Streams::standard(), entries_...);
+	}
+}
