@@ -1,0 +1,23 @@
+module;
+
+module Tool.Lint:Output;
+
+import Engine.Cli;
+import Engine.Common;
+import Engine.Diagnostics;
+
+namespace hg::tool::lint {
+	[[nodiscard]] ::hg::engine::cli::OutputPath standardOutput();
+
+	[[nodiscard]] Result<::hg::engine::cli::Outcome, ::hg::engine::diag::Diagnostic> emit(
+		ref<const ::hg::engine::cli::OutputPath> path_,
+		ref<const ::hg::engine::cli::Streams> streams_,
+		const StringView text_,
+		const ::hg::engine::cli::Outcome outcome_
+	);
+
+	void printError(
+		ref<const ::hg::engine::diag::Diagnostic> diagnostic_,
+		ref<const ::hg::engine::cli::Streams> streams_
+	);
+}

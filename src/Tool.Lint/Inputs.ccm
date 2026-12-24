@@ -1,0 +1,45 @@
+module;
+
+#include <filesystem>
+#include <span>
+
+export module Tool.Lint:Inputs;
+
+import Engine.Cli;
+import Engine.Common;
+import Engine.Diagnostics;
+
+import :Files;
+import :Source;
+
+export namespace hg::tool::lint {
+	/* prints the error for a command which got neither paths nor `--files-from` */
+	[[nodiscard]] bool reportMissingInput(
+		const std::span<const StringView> tokens_,
+		ref<const ::hg::engine::cli::Streams> streams_
+	);
+}
+
+namespace hg::tool::lint {
+	struct Inputs {
+		FileList list;
+		/* a failure is printed already */
+		bool failed;
+	};
+
+	[[nodiscard]] Result<Inputs, ::hg::engine::diag::Diagnostic> readInputs(
+		const std::span<const std::filesystem::path> paths_,
+		ref<const Optional<::hg::engine::cli::InputPath>> filesFrom_,
+		ref<const ::hg::engine::cli::Streams> streams_
+	);
+
+	[[nodiscard]] Result<Source, ::hg::engine::diag::Diagnostic> readSource(
+		ref<const SourceFile> file_,
+		ref<const ::hg::engine::cli::Streams> streams_
+	);
+
+	[[nodiscard]] Result<String, ::hg::engine::diag::Diagnostic> readText(
+		ref<const ::hg::engine::cli::InputPath> path_,
+		ref<const ::hg::engine::cli::Streams> streams_
+	);
+}
