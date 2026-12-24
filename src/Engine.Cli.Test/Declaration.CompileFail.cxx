@@ -2,9 +2,12 @@
 //  `.cxx` keeps it out of the test executable's source glob.
 import Engine.Cli;
 import Engine.Common;
+import Engine.Diagnostics;
 
 using namespace hg::engine::cli;
 using namespace hg;
+
+namespace diag = hg::engine::diag;
 
 namespace {
 	enum class Mode : u8 {
@@ -150,5 +153,35 @@ namespace {
 	constexpr auto bad = command<Args>("bad", "", option<&Args::a>("a", "A."));
 	#elif HG_CASE == 29
 	constexpr auto bad = command<Args>("bad", "Not ASCII.", positional<&Args::a>("caf\xc3\xa9", "A."));
+	#elif HG_CASE == 30
+	constexpr auto bad = command<Args>("bad", "Twice.", option<&Args::a>("a", "A."));
+
+	Result<Outcome, diag::Diagnostic> handle(ref<const Args>, ref<const Streams>) {
+		return Outcome::eOk;
+	}
+
+	[[maybe_unused]] int call() {
+		return run({}, "bad", Streams {}, on<bad, handle>, on<bad, handle>);
+	}
+	#elif HG_CASE == 31
+	constexpr auto bad = command<Args>("", "No name.", option<&Args::a>("a", "A."));
+
+	Result<Outcome, diag::Diagnostic> handle(ref<const Args>, ref<const Streams>) {
+		return Outcome::eOk;
+	}
+
+	[[maybe_unused]] int call() {
+		return run({}, "bad", Streams {}, on<bad, handle>);
+	}
+	#elif HG_CASE == 32
+	constexpr auto bad = command<Args>("bad", "Returns a code.", option<&Args::a>("a", "A."));
+
+	int handle(ref<const Args>, ref<const Streams>) {
+		return 0;
+	}
+
+	[[maybe_unused]] int call() {
+		return run({}, "bad", Streams {}, on<bad, handle>);
+	}
 	#endif
 }

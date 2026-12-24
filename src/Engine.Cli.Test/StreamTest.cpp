@@ -92,6 +92,12 @@ namespace hg::test {
 
 		String asString(const Vector<u8>& bytes_);
 
+		struct HelpArgs {
+			bool quiet = false;
+		};
+
+		constexpr auto helpCommand = command<HelpArgs>("", "Help.", option<&HelpArgs::quiet>("quiet", "Quiet."));
+
 		constexpr auto binaryBytes = StringView { "a\x1a" "b\r\nc\n\0d", 9 };
 
 		template <typename Result_>
@@ -286,6 +292,24 @@ namespace hg::test {
 		ASSERT_GE(std::fputs("x", pipe.handle), 0);
 
 		EXPECT_EQ(keyOf(Output::open({ {}, true }, { nullptr, pipe.handle, nullptr })), "output-closed");
+	}
+
+	TEST(CliStream, HelpIntoAClosedPipeFailsSilently) {
+		static_cast<void>(Streams::standard());
+		const auto pipe = closedPipe();
+		ASSERT_NE(pipe.handle, nullptr);
+		const auto errors = TempPath { "help_err" };
+		{
+			const auto err = File { errors.path, "wb" };
+			ASSERT_NE(err.handle, nullptr);
+
+			const auto parsed = parseCommandLine(
+				Vector<StringView> { "--help" }, "demo", helpCommand, Streams { nullptr, pipe.handle, err.handle }
+			);
+			ASSERT_FALSE(parsed.has_value());
+			EXPECT_EQ(parsed.error(), 1);
+		}
+		EXPECT_EQ(errors.bytes(), "");
 	}
 
 	TEST(CliStream, FailedWriteFailsTheFinish) {
