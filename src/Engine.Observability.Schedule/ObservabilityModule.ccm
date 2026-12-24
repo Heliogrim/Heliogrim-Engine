@@ -62,9 +62,9 @@ export namespace hg::engine {
 		);
 
 		/**
-		 * Stopgap until the CLI package exists: starts a capture of `--trace=<seconds>` seconds into `logDir_/trace.hgtrace`.
-		 * Absent, zero or malformed (warned) arguments record nothing.
+		 * Starts a capture of `duration_` into `logDir_/trace.hgtrace`, creating the directory; zero records nothing.
+		 * Failures are warned, not returned.
 		 */
-		void captureFromArguments(const int argc_, ptr<ptr<char>> argv_, ref<const std::filesystem::path> logDir_);
+		void captureFor(const std::chrono::seconds duration_, ref<const std::filesystem::path> logDir_);
 	};
 }

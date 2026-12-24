@@ -4,6 +4,7 @@ make_test_project(
 		LIBRARIES
 		${PROJECT_NAME}::Engine.Observability
 		${PROJECT_NAME}::Engine.Observability.Tool
+		${PROJECT_NAME}::Engine.Observability.Schedule
 		${PROJECT_NAME}::Engine.Asserts
 		${PROJECT_NAME}::Engine.Common
 		${PROJECT_NAME}::Engine.Pedantic

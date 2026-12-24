@@ -25,6 +25,10 @@
 #include <unistd.h>
 #endif
 
+/**/
+
+#include "Capture.hpp"
+
 import Engine.Cli;
 import Engine.Common;
 import Engine.Diagnostics;
@@ -298,24 +302,18 @@ namespace hg::test {
 		static_cast<void>(Streams::standard());
 		const auto pipe = closedPipe();
 		ASSERT_NE(pipe.handle, nullptr);
-		const auto errors = TempPath { "help_err" };
-		{
-			const auto err = File { errors.path, "wb" };
-			ASSERT_NE(err.handle, nullptr);
+		const auto err = hg::test::Capture {};
 
-			const auto parsed = parseCommandLine(
-				Vector<StringView> { "--help" }, "demo", helpCommand, Streams { nullptr, pipe.handle, err.handle }
-			);
-			ASSERT_FALSE(parsed.has_value());
-			EXPECT_EQ(parsed.error(), 1);
-		}
-		EXPECT_EQ(errors.bytes(), "");
+		const auto parsed = parseCommandLine(
+			Vector<StringView> { "--help" }, "demo", helpCommand, Streams { nullptr, pipe.handle, err.handle }
+		);
+		ASSERT_FALSE(parsed.has_value());
+		EXPECT_EQ(parsed.error(), 1);
+		EXPECT_EQ(err.text(), "");
 	}
 
 	TEST(CliStream, FailedWriteFailsTheFinish) {
-		const auto file = TempPath { "readonly" };
-		file.fill("kept");
-		const auto readOnly = File { file.path, "rb" };
+		const auto readOnly = hg::test::ReadOnly {};
 		ASSERT_NE(readOnly.handle, nullptr);
 
 		auto output = Output::open({ {}, true }, { nullptr, readOnly.handle, nullptr });
