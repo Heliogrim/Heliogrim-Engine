@@ -1,0 +1,89 @@
+module;
+export module Engine.Audio.Dsp:Executor;
+
+import Engine.Common;
+import Engine.Memory;
+import std;
+
+import :Block;
+import :Compiler;
+import :Finalize;
+import :Graph;
+
+export namespace hg::engine::audio::dsp {
+	/**
+	 * Everything one replay of a `FinalizedGraph` writes to. Use it only with the graph it was built from;
+	 * the pool must outlive it. A moved-from object may only be destroyed.
+	 */
+	class VoiceState {
+	private:
+		friend void setParameter(ref<const FinalizedGraph>, ref<VoiceState>, NodeId, u32, f32) noexcept;
+
+		friend void render(ref<const FinalizedGraph>, ref<VoiceState>, std::span<const f32>, std::span<f32>) noexcept;
+
+	private:
+		using arena_type = memory::Arena<AudioDomain>;
+
+	public:
+		VoiceState(ref<memory::PagePool> pool_, ref<const FinalizedGraph> graph_);
+
+		VoiceState(mref<VoiceState>) noexcept = default;
+
+		~VoiceState() noexcept = default;
+
+	public:
+		ref<VoiceState> operator=(mref<VoiceState>) = delete;
+
+	private:
+		/** What the state was laid out for, checked on every use. */
+		sptr<const CompiledGraph> _compiled;
+		BlockFormat _format;
+
+		// Declared before the views into it
+		uptr<arena_type> _arena;
+
+		std::span<std::byte> _constants;
+		std::span<std::byte> _state;
+		std::span<f32> _parameters;
+		std::span<f32> _buffers;
+		/** Floats per buffer, enough for the spectral layout. */
+		std::size_t _stride = 0uz;
+	};
+
+	/**
+	 * Recomputes the constants of one node in this voice. Unknown and dropped nodes and unknown parameters
+	 * are ignored. Must not overlap `render` on the same voice: call it on the render thread between blocks,
+	 * or synchronise externally.
+	 */
+	void setParameter(
+		ref<const FinalizedGraph> graph_,
+		ref<VoiceState> voice_,
+		const NodeId node_,
+		const u32 parameter_,
+		const f32 value_
+	) noexcept;
+
+	/** One block, planar. An empty `in_` is silence. */
+	void render(
+		ref<const FinalizedGraph> graph_,
+		ref<VoiceState> voice_,
+		std::span<const f32> in_,
+		std::span<f32> out_
+	) noexcept;
+
+	/** Flushes subnormals to zero on this thread and restores the previous mode on destruction. */
+	class ScopedFlushDenormals {
+	public:
+		ScopedFlushDenormals() noexcept;
+
+		ScopedFlushDenormals(ref<const ScopedFlushDenormals>) = delete;
+
+		~ScopedFlushDenormals() noexcept;
+
+	public:
+		ref<ScopedFlushDenormals> operator=(ref<const ScopedFlushDenormals>) = delete;
+
+	private:
+		u64 _previous;
+	};
+}

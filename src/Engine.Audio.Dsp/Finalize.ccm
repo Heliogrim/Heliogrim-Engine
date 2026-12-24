@@ -1,0 +1,88 @@
+module;
+export module Engine.Audio.Dsp:Finalize;
+
+import Engine.Common;
+import Engine.Memory;
+import std;
+
+import :Block;
+import :Compiler;
+import :Fft;
+
+export namespace hg::engine::audio::dsp {
+	class VoiceState;
+
+	/**
+	 * Constants and state layout of a `CompiledGraph` for one format. The pool given to `finalize` must outlive it.
+	 * A moved-from object may only be destroyed.
+	 */
+	class FinalizedGraph {
+	private:
+		friend FinalizedGraph finalize(ref<memory::PagePool>, sptr<const CompiledGraph>, ref<const BlockFormat>);
+
+		friend class VoiceState;
+
+	public:
+		/** Byte offsets of one node, `parameters` counts values. */
+		struct Slot {
+			std::size_t constants;
+			std::size_t state;
+			std::size_t stateBytes;
+			std::size_t parameters;
+		};
+
+		/** Alignment of the constants and state of each node. */
+		constexpr static std::size_t alignment = 64uz;
+
+	private:
+		using arena_type = memory::Arena<AudioDomain>;
+
+	public:
+		FinalizedGraph(mref<FinalizedGraph>) noexcept = default;
+
+		~FinalizedGraph() noexcept = default;
+
+	private:
+		FinalizedGraph(ref<memory::PagePool> pool_, mref<sptr<const CompiledGraph>> compiled_, ref<const BlockFormat> format_);
+
+	public:
+		ref<FinalizedGraph> operator=(mref<FinalizedGraph>) = delete;
+
+	private:
+		sptr<const CompiledGraph> _compiled;
+		BlockFormat _format;
+		RealFft _fft;
+
+		// Declared before the views into it
+		uptr<arena_type> _arena;
+
+		std::span<Slot> _slots;
+		std::span<f32> _parameters;
+		std::span<std::byte> _constants;
+		std::size_t _stateBytes = 0uz;
+
+	public:
+		[[nodiscard]] ref<const CompiledGraph> compiled() const noexcept;
+
+		[[nodiscard]] ref<const BlockFormat> format() const noexcept;
+
+		[[nodiscard]] ref<const RealFft> fft() const noexcept;
+
+		/** One per node of `compiled`. */
+		[[nodiscard]] std::span<const Slot> slots() const noexcept;
+
+		/** Initial parameter values of all nodes. */
+		[[nodiscard]] std::span<const f32> parameters() const noexcept;
+
+		/** Constants of all nodes for the initial parameter values. */
+		[[nodiscard]] std::span<const std::byte> constants() const noexcept;
+
+		[[nodiscard]] std::size_t stateBytes() const noexcept;
+	};
+
+	[[nodiscard]] FinalizedGraph finalize(
+		ref<memory::PagePool> pool_,
+		sptr<const CompiledGraph> compiled_,
+		ref<const BlockFormat> format_
+	);
+}
