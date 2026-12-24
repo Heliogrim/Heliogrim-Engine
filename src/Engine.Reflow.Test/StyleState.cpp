@@ -150,6 +150,23 @@ namespace ReflowModule {
 		EXPECT_EQ(image->get<attr::ImageStyle::tint>(), followBase());
 	}
 
+	TEST(StyleState, ButtonForwardsStatesToHostedImage) {
+		const auto button = make_sptr<uikit::Button>();
+		const auto image = make_sptr<uikit::Image>();
+		image->getStaticClassList().add("t"sv);
+		image->stateHost = button;
+		button->addChild(image);
+		const auto provider = mountFollower(button);
+
+		ASSERT_EQ(image->get<attr::ImageStyle::tint>(), followBase());
+
+		button->setStyleState(InteractiveStateFlagBits::eSelected, true);
+		EXPECT_EQ(image->get<attr::ImageStyle::tint>(), followSelected());
+
+		button->setStyleState(InteractiveStateFlagBits::eSelected, false);
+		EXPECT_EQ(image->get<attr::ImageStyle::tint>(), followBase());
+	}
+
 	TEST(StyleState, TextWithoutHostIgnoresParentStates) {
 		const auto button = make_sptr<uikit::Button>();
 		const auto text = make_sptr<uikit::Text>();
