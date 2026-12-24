@@ -71,6 +71,29 @@ namespace ReflectModule {
 }
 
 namespace ReflectModule {
+	/* Inherits the meta of `TestDerived01` without an own meta class. */
+	class TestDerived01NoOwnMeta : public TestDerived01 {};
+
+	template <typename TargetType_, typename SourceType_, bool Secure_ = true>
+	concept CastableFromBase01 = requires(SourceType_ src_) {
+		Cast<TargetType_, TestBase01, Secure_>(src_);
+	};
+
+	TEST(Cast, NullSourceYieldsNull) {
+		EXPECT_EQ(Cast<TestDerived01>(ptr<TestBase01> { nullptr }), nullptr);
+		EXPECT_EQ(Cast<TestDerived01>(ptr<const TestBase01> { nullptr }), nullptr);
+		EXPECT_EQ(Cast<TestDerived01>(nmpt<TestBase01> { nullptr }).get(), nullptr);
+		EXPECT_EQ(Cast<TestDerived01>(sptr<TestBase01> {}), nullptr);
+	}
+
+	TEST(Cast, RejectsTargetWithoutOwnMeta) {
+		static_assert(CastableFromBase01<TestDerived01, ptr<TestBase01>>);
+		static_assert(not CastableFromBase01<TestDerived01NoOwnMeta, ptr<TestBase01>>);
+		static_assert(CastableFromBase01<TestDerived01NoOwnMeta, ptr<TestBase01>, false>);
+	}
+}
+
+namespace ReflectModule {
 	class TestMetaBase : public InheritBase<TestMetaBase> {
 	public:
 		constexpr TestMetaBase() :
