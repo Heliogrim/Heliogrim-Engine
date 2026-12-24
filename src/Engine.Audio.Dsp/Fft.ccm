@@ -1,0 +1,30 @@
+module;
+export module Engine.Audio.Dsp:Fft;
+
+import Engine.Common;
+import std;
+
+export namespace hg::engine::audio::dsp {
+	/** Real FFT of a fixed power-of-two size (at least 4), computed as a complex transform of half that size. */
+	class RealFft {
+	public:
+		explicit RealFft(const u32 size_);
+
+	private:
+		u32 _size;
+		Vector<std::complex<f32>> _twiddles;
+
+	public:
+		/** `in_` holds `size` samples, `bins_` takes `size / 2 + 1` bins. */
+		void forward(std::span<const f32> in_, std::span<std::complex<f32>> bins_) const noexcept;
+
+		/**
+		 * Scaled so that it undoes `forward`. Overwrites `bins_`.
+		 * The imaginary parts of bins 0 and `size / 2` must be zero.
+		 */
+		void inverse(std::span<std::complex<f32>> bins_, std::span<f32> out_) const noexcept;
+
+	private:
+		void transform(std::span<std::complex<f32>> data_) const noexcept;
+	};
+}

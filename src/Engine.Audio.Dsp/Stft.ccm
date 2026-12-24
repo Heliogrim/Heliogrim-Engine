@@ -1,0 +1,42 @@
+module;
+export module Engine.Audio.Dsp:Stft;
+
+import Engine.Common;
+import std;
+
+import :Block;
+import :Fft;
+
+export namespace hg::engine::audio::dsp {
+	/** Delay of `analyse` followed by `synthesise`, in samples. */
+	inline constexpr u32 stftLatency = fftSize - hopSize;
+
+	/** Input still covered by later frames; zeroed is the initial state. */
+	struct AnalysisState {
+		std::array<f32, stftLatency> history;
+	};
+
+	/** Output still waiting for later frames; zeroed is the initial state. */
+	struct SynthesisState {
+		std::array<f32, stftLatency> overlap;
+	};
+
+	/**
+	 * `block_` is a multiple of `hopSize` long, `frames_` takes one frame of `binCount` bins per hop.
+	 * `fft_` must have the size `fftSize`.
+	 */
+	void analyse(
+		ref<const RealFft> fft_,
+		ref<AnalysisState> state_,
+		std::span<const f32> block_,
+		std::span<std::complex<f32>> frames_
+	) noexcept;
+
+	/** Inverse of `analyse`, delayed by `stftLatency`. Overwrites `frames_`. */
+	void synthesise(
+		ref<const RealFft> fft_,
+		ref<SynthesisState> state_,
+		std::span<std::complex<f32>> frames_,
+		std::span<f32> block_
+	) noexcept;
+}
