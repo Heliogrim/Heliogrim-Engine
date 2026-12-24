@@ -1,0 +1,122 @@
+module;
+export module Engine.Audio.Dsp:Compiler;
+
+import Engine.Common;
+import Engine.Memory;
+import std;
+
+import :Block;
+import :Graph;
+import :Node;
+
+export namespace hg::engine::audio::dsp {
+	enum class CompileError : u8 {
+		eNoOutput,
+		eMultipleOutputs,
+		eCycle,
+		/** Also for a conversion kind added by hand. */
+		eUnknownNode,
+		/** An edge into `eInput` or `eSine` or out of `eOutput`. */
+		eInvalidConnection,
+		/** Keeps node and buffer indices inside `u16`. */
+		eTooManyNodes
+	};
+
+	/** `node` indexes `CompiledGraph::nodes`; for `eClear` and `eMixAdd` it is the node reading `out`. */
+	struct Command {
+		enum class Op : u8 {
+			eClear,
+			eMixAdd,
+			eProcess
+		};
+
+		Op op;
+		u16 node;
+		u16 in;
+		u16 out;
+	};
+
+	struct CompileOptions {
+		bool reorder = true;
+	};
+
+	/** Source id of the conversions the compiler inserts. */
+	inline constexpr NodeId noNode { ~0u };
+
+	/** Rate independent command list. The pool given to `compile` must outlive it. */
+	class CompiledGraph {
+	private:
+		friend Result<CompiledGraph, CompileError> compile(
+			ref<memory::PagePool>,
+			ref<const Graph>,
+			ref<const CompileOptions>
+		);
+
+	public:
+		struct Node {
+			NodeKind kind {};
+			NodeId source {};
+			std::span<const Parameter> parameters;
+		};
+
+	private:
+		using arena_type = memory::Arena<AudioDomain>;
+
+		template <typename Type_>
+		using vector_type = memory::ArenaVector<Type_, arena_type>;
+
+	public:
+		CompiledGraph(mref<CompiledGraph>) noexcept = default;
+
+		~CompiledGraph() noexcept = default;
+
+	private:
+		explicit CompiledGraph(ref<memory::PagePool> pool_);
+
+	public:
+		ref<CompiledGraph> operator=(mref<CompiledGraph>) = delete;
+
+	private:
+		// Declared first, the vectors live in it
+		uptr<arena_type> _arena;
+
+		vector_type<Node> _nodes;
+		vector_type<Parameter> _parameters;
+		vector_type<Command> _commands;
+
+		vector_type<NodeKind> _originalOrder;
+		vector_type<NodeKind> _order;
+
+		u32 _bufferCount = 0u;
+		u32 _latency = 0u;
+
+	public:
+		[[nodiscard]] std::span<const Command> commands() const noexcept;
+
+		/** In processing order. */
+		[[nodiscard]] std::span<const Node> nodes() const noexcept;
+
+		/** Every buffer must hold the spectral layout, 1026 floats per channel and hop. */
+		[[nodiscard]] u32 bufferCount() const noexcept;
+
+		/** Longest path in samples. Shorter parallel paths are not delayed to match it. */
+		[[nodiscard]] u32 latency() const noexcept;
+
+		/** Kinds without reordering, conversions included. */
+		[[nodiscard]] std::span<const NodeKind> originalOrder() const noexcept;
+
+		[[nodiscard]] std::span<const NodeKind> order() const noexcept;
+	};
+
+	/**
+	 * Nodes that do not reach `eOutput` are dropped. Parallel paths of different latency are not aligned,
+	 * they mix 768 or 1536 samples apart. With several errors the first of these is reported: `eUnknownNode`
+	 * (unknown id), `eTooManyNodes`, `eUnknownNode` (conversion added by hand), `eInvalidConnection`,
+	 * `eNoOutput` or `eMultipleOutputs`, `eCycle`.
+	 */
+	[[nodiscard]] Result<CompiledGraph, CompileError> compile(
+		ref<memory::PagePool> pool_,
+		ref<const Graph> graph_,
+		ref<const CompileOptions> options_ = {}
+	);
+}
