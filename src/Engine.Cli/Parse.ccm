@@ -8,7 +8,6 @@ module;
 #include <concepts>
 #include <filesystem>
 #include <format>
-#include <iterator>
 #include <span>
 #include <tuple>
 #include <type_traits>
@@ -21,6 +20,7 @@ import Engine.Common;
 import Engine.Diagnostics;
 
 import :Command;
+import :Text;
 
 namespace hg::engine::cli {
 	/* what a value token has to look like before it is converted */
@@ -136,7 +136,7 @@ namespace hg::engine::cli {
 					value_ = choice.value;
 					stored_.conversion = Conversion::eOk;
 				}
-				std::format_to(std::back_inserter(stored_.allowed), "{}`{}`", stored_.allowed.empty() ? "" : ", ", choice.name);
+				appendJoined(stored_.allowed, std::format("`{}`", choice.name), ", ");
 			}
 		}
 	}
@@ -157,13 +157,13 @@ namespace hg::engine::cli {
 			// negated, so that NaN fails
 			if (beyondType_ || not (value_ >= rule_.min && value_ <= rule_.max)) {
 				stored_.conversion = Conversion::eOutOfRange;
-				stored_.allowed = std::format("{} to {}", rule_.min, rule_.max);
+				stored_.allowed = bounds(rule_.min, rule_.max);
 			}
 
 		} else if constexpr (isRule<Rule_>(RuleKind::eClamped)) {
 			if (beyondType_ || not (value_ >= rule_.min && value_ <= rule_.max)) {
 				value_ = std::clamp(value_, rule_.min, rule_.max);
-				stored_ = { Conversion::eClamped, std::format("{}", value_), std::format("{} to {}", rule_.min, rule_.max) };
+				stored_ = { Conversion::eClamped, std::format("{}", value_), bounds(rule_.min, rule_.max) };
 			}
 
 		} else if constexpr (isRule<Rule_>(RuleKind::eMaxLength)) {
@@ -194,7 +194,7 @@ namespace hg::engine::cli {
 			const auto beyondType = error == std::errc::result_out_of_range;
 			if (beyondType) {
 				stored.conversion = Conversion::eOutOfRange;
-				stored.allowed = std::format("{} to {}", std::numeric_limits<Value_>::lowest(), std::numeric_limits<Value_>::max());
+				stored.allowed = bounds(std::numeric_limits<Value_>::lowest(), std::numeric_limits<Value_>::max());
 			}
 			std::apply([&](const auto&... rules_) { (applyLimit(rules_, value_, stored, beyondType), ...); }, param_.rules);
 
@@ -267,6 +267,10 @@ namespace hg::engine::cli {
 			}
 
 		} else {
+			// a flag can only be set, so one that is set by default could never be off
+			if constexpr (std::same_as<typename traits::value, bool>) {
+				::hg::assertrt(not field);
+			}
 			assertWithinLimits(param_, field);
 		}
 	}

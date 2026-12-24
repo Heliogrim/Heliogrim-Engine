@@ -1,0 +1,303 @@
+module;
+
+#include <array>
+#include <concepts>
+#include <filesystem>
+#include <format>
+#include <span>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <Engine.Common/String/Utf8String.hpp>
+
+export module Engine.Cli:Help;
+
+import Engine.Common;
+
+import :Command;
+import :Text;
+
+namespace hg::engine::cli {
+	/* one parameter: its part of the usage line and its row */
+	struct HelpEntry {
+		String usage;
+		String label;
+		String text;
+	};
+
+	[[nodiscard]] String renderHelp(
+		const StringView program_,
+		const StringView command_,
+		const StringView help_,
+		const std::span<const HelpEntry> entries_
+	);
+
+	/* how other parameters' rules refer to this one */
+	template <typename Param_>
+	[[nodiscard]] String referenceTo(ref<const Param_> param_) {
+		if constexpr (Param_::kind == ParameterKind::eOption) {
+			return std::format("--{}", param_.name);
+
+		} else {
+			return std::format("<{}>", param_.name);
+		}
+	}
+
+	template <typename Rule_>
+	void appendChoiceNames(ref<const Rule_> rule_, ref<String> names_, const StringView separator_) {
+		if constexpr (not std::is_void_v<typename ChoiceTraits<Rule_>::value>) {
+			for (const auto& choice : rule_) {
+				appendJoined(names_, choice.name, separator_);
+			}
+		}
+	}
+
+	/* a value of `param_`'s field as it would be typed, empty if there is nothing to show */
+	template <typename Param_, typename Value_>
+	[[nodiscard]] String valueText(ref<const Param_> param_, ref<const Value_> value_) {
+		if constexpr (std::same_as<Value_, bool>) {
+			return value_ ? "set" : "not set";
+
+		} else if constexpr (std::is_enum_v<Value_>) {
+			auto name = StringView {};
+			std::apply([&](const auto&... rules_) { (findChoiceName(rules_, value_, name), ...); }, param_.rules);
+			return String { name };
+
+		} else if constexpr (std::same_as<Value_, Utf8String> || std::same_as<Value_, Utf8StringView>) {
+			return toByteString(value_);
+
+		} else if constexpr (std::same_as<Value_, std::filesystem::path>) {
+			return toByteString(value_.u8string());
+
+		} else if constexpr (std::same_as<Value_, InputPath> || std::same_as<Value_, OutputPath>) {
+			return value_.standard ? String { "-" } : valueText(param_, value_.path);
+
+		} else {
+			return std::format("{}", value_);
+		}
+	}
+
+	template <auto Member_, typename... Params_>
+	[[nodiscard]] const auto& parameterOf(ref<const std::tuple<Params_...>> parameters_) {
+		return std::get<indexOfMember<Member_, Params_...>()>(parameters_);
+	}
+
+	/**/
+
+	template <typename Param_, typename Tuple_, typename Rule_>
+	void describeRule(ref<const Rule_> rule_, ref<const Tuple_> parameters_, ref<String> text_) {
+		constexpr bool repeated = field_traits<Param_::member>::repeated;
+
+		if constexpr (isRule<Rule_>(RuleKind::eRange)) {
+			text_ += std::format(" Range: {}.", bounds(rule_.min, rule_.max));
+
+		} else if constexpr (isRule<Rule_>(RuleKind::eClamped)) {
+			text_ += std::format(" Clamped to {}.", bounds(rule_.min, rule_.max));
+
+		} else if constexpr (isRule<Rule_>(RuleKind::eMaxLength)) {
+			text_ += std::format(
+				" {} {} byte{}.",
+				repeated ? "Each up to" : "Up to",
+				rule_.length,
+				rule_.length == 1 ? "" : "s"
+			);
+
+		} else if constexpr (isRule<Rule_>(RuleKind::eCount)) {
+			// an option takes one value per occurrence
+			if constexpr (Param_::kind == ParameterKind::eOption) {
+				if (rule_.max > 1) {
+					text_ += " Can be repeated.";
+				}
+			}
+			if (rule_.min == 0) {
+				text_ += std::format(" Up to {} value{}.", rule_.max, rule_.max == 1 ? "" : "s");
+
+			} else if (rule_.min == rule_.max) {
+				text_ += std::format(" Exactly {} value{}.", rule_.max, rule_.max == 1 ? "" : "s");
+
+			} else {
+				text_ += std::format(" {} values.", bounds(rule_.min, rule_.max));
+			}
+
+		} else if constexpr (isRule<Rule_>(RuleKind::eNeeds)) {
+			text_ += std::format(" Needs {}.", referenceTo(parameterOf<Rule_::member>(parameters_)));
+
+		} else if constexpr (isRule<Rule_>(RuleKind::eConflicts)) {
+			text_ += std::format(" Not with {}.", referenceTo(parameterOf<Rule_::member>(parameters_)));
+
+		} else if constexpr (isRule<Rule_>(RuleKind::eRequiredIf)) {
+			const auto& target = parameterOf<Rule_::member>(parameters_);
+			const auto value = valueText(target, rule_.value);
+			// only text can be empty, and an absent `Optional` is not
+			const auto* empty = field_traits<Rule_::member>::optional ? "given empty" : "empty";
+			text_ += std::format(" Required if {} is {}.", referenceTo(target), value.empty() ? empty : value.c_str());
+		}
+	}
+
+	template <auto Member_, typename Rule_>
+	[[nodiscard]] consteval bool isConflictWith() {
+		if constexpr (isRule<Rule_>(RuleKind::eConflicts)) {
+			return isSameMember<Member_, Rule_::member>();
+
+		} else {
+			return false;
+		}
+	}
+
+	template <auto Member_, typename... Rules_>
+	[[nodiscard]] consteval bool excludes(std::type_identity<std::tuple<Rules_...>>) {
+		return (isConflictWith<Member_, Rules_>() || ...);
+	}
+
+	/* a conflict holds both ways, but `other_` may be the only one to declare it */
+	template <typename Param_, typename Other_>
+	void describeReverseConflict(ref<const Other_> other_, ref<String> text_) {
+		constexpr auto own = std::type_identity<std::remove_cvref_t<decltype(std::declval<Param_>().rules)>> {};
+		constexpr auto others = std::type_identity<std::remove_cvref_t<decltype(std::declval<Other_>().rules)>> {};
+
+		if constexpr (excludes<Param_::member>(others) && not excludes<Other_::member>(own)) {
+			text_ += std::format(" Not with {}.", referenceTo(other_));
+		}
+	}
+
+	template <typename Rule_>
+	[[nodiscard]] bool takesOne(ref<const Rule_> rule_) {
+		if constexpr (isRule<Rule_>(RuleKind::eCount)) {
+			return rule_.max == 1;
+
+		} else {
+			return false;
+		}
+	}
+
+	/**/
+
+	/* empty if the default is not worth reading */
+	template <typename Param_, typename Args_>
+	[[nodiscard]] String defaultText(ref<const Param_> param_, ref<const Args_> defaults_) {
+		using traits = field_traits<Param_::member>;
+		const auto& field = defaults_.*Param_::member;
+
+		if constexpr (std::same_as<typename traits::value, bool>) {
+			return {};
+
+		} else if constexpr (traits::repeated) {
+			auto list = String {};
+			for (const auto& value : field) {
+				appendJoined(list, valueText(param_, value), ", ");
+			}
+			return list;
+
+		} else if constexpr (traits::optional) {
+			return field.has_value() ? valueText(param_, *field) : String {};
+
+		} else {
+			return valueText(param_, field);
+		}
+	}
+
+	template <typename Tuple_, typename Param_, typename Args_>
+	[[nodiscard]] HelpEntry describe(
+		ref<const Param_> param_,
+		ref<const Tuple_> parameters_,
+		ref<const Args_> defaults_
+	) {
+		using traits = field_traits<Param_::member>;
+		using value = typename traits::value;
+
+		constexpr bool positional = Param_::kind == ParameterKind::ePositional;
+
+		// a repeated field may still be limited to a single value
+		const bool repeats = traits::repeated && not std::apply(
+			[](const auto&... rules_) { return (takesOne(rules_) || ...); },
+			param_.rules
+		);
+
+		auto choices = String {};
+		std::apply(
+			[&](const auto&... rules_) { (appendChoiceNames(rules_, choices, positional ? ", " : "|"), ...); },
+			param_.rules
+		);
+
+		auto entry = HelpEntry { .usage = {}, .label = referenceTo(param_), .text = String { param_.help } };
+		if constexpr (not positional) {
+			if constexpr (std::is_enum_v<value>) {
+				entry.label += std::format(" <{}>", choices);
+
+			} else if constexpr (Number<value>) {
+				entry.label += " <number>";
+
+			} else if constexpr (std::same_as<value, Utf8String>) {
+				entry.label += " <text>";
+
+			} else if constexpr (not std::same_as<value, bool>) {
+				entry.label += " <path>";
+			}
+
+		} else if (repeats) {
+			entry.label += "...";
+		}
+
+		const bool mandatory = isRequired(param_);
+		if (repeats && not positional) {
+			entry.usage = std::format("{}{}{}...", mandatory ? '(' : '[', entry.label, mandatory ? ')' : ']');
+
+		} else {
+			entry.usage = mandatory ? entry.label : std::format("[{}]", entry.label);
+		}
+
+		/**/
+
+		if constexpr (positional && std::is_enum_v<value>) {
+			entry.text += std::format(" One of {}.", choices);
+		}
+		if constexpr (std::same_as<value, InputPath>) {
+			entry.text += " - for stdin.";
+
+		} else if constexpr (std::same_as<value, OutputPath>) {
+			entry.text += " - for stdout.";
+		}
+		std::apply(
+			[&](const auto&... rules_) { (describeRule<Param_>(rules_, parameters_, entry.text), ...); },
+			param_.rules
+		);
+		std::apply(
+			[&](const auto&... others_) { (describeReverseConflict<Param_>(others_, entry.text), ...); },
+			parameters_
+		);
+
+		if (not mandatory) {
+			if (const auto text = defaultText(param_, defaults_); not text.empty()) {
+				entry.text += std::format(" Default: {}.", text);
+			}
+		}
+		return entry;
+	}
+}
+
+export namespace hg::engine::cli {
+	struct CommandInfo {
+		StringView name;
+		StringView help;
+	};
+
+	/**
+	 * @return The help of one command, ending with a newline.
+	 */
+	template <typename Args_, typename... Params_>
+	[[nodiscard]] String helpText(const StringView program_, ref<const Command<Args_, Params_...>> command_) {
+		const auto defaults = Args_ {};
+		const auto entries = std::apply(
+			[&](const auto&... params_) {
+				return std::array<HelpEntry, sizeof...(params_)> { describe(params_, command_.parameters, defaults)... };
+			},
+			command_.parameters
+		);
+		return renderHelp(program_, command_.name, command_.help, entries);
+	}
+
+	/**
+	 * @return The list of subcommands, ending with a newline.
+	 */
+	[[nodiscard]] String helpText(const StringView program_, const std::span<const CommandInfo> commands_);
+}

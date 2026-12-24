@@ -115,7 +115,7 @@ Opt<diag::Diagnostic> hg::engine::cli::consume(
 		if (counts[index] == slot.maxCount) {
 			return fail(
 				codes::cli("out-of-range"),
-				std::format("{} takes {} to {} values", label(slot), slot.minCount, slot.maxCount)
+				std::format("{} takes {} values", label(slot), bounds(slot.minCount, slot.maxCount))
 			);
 		}
 
@@ -301,7 +301,7 @@ namespace {
 			if (counts_[i] < slot.minCount) {
 				return fail(
 					codes::cli("out-of-range"),
-					std::format("{} takes {} to {} values", label(slot), slot.minCount, slot.maxCount)
+					std::format("{} takes {} values", label(slot), bounds(slot.minCount, slot.maxCount))
 				);
 			}
 

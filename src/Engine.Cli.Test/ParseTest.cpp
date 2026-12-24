@@ -185,6 +185,14 @@ namespace hg::test {
 		);
 
 		template <bool Bad_>
+		struct SetFlagArgs {
+			bool on = Bad_ ? true : false;
+		};
+
+		template <bool Bad_>
+		constexpr auto setFlag = command<SetFlagArgs<Bad_>>("", "Bad.", option<&SetFlagArgs<Bad_>::on>("on", "On."));
+
+		template <bool Bad_>
 		struct NanRangeArgs {
 			f64 n = Bad_ ? std::numeric_limits<f64>::quiet_NaN() : 1;
 		};
@@ -637,6 +645,11 @@ namespace hg::test {
 	TEST(CliParseDeathTest, EnumDefaultOutsideItsChoices) {
 		EXPECT_EQ(outcome(unlistedDefault<false>, {}), "ok");
 		EXPECT_DEATH(std::ignore = parse(unlistedDefault<true>, {}), "");
+	}
+
+	TEST(CliParseDeathTest, FlagSetByDefault) {
+		EXPECT_EQ(outcome(setFlag<false>, {}), "ok");
+		EXPECT_DEATH(std::ignore = parse(setFlag<true>, {}), "");
 	}
 
 	TEST(CliParseDeathTest, NanDefaultWithRange) {

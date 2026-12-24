@@ -23,6 +23,7 @@ namespace {
 		f32 ratio = 0.F;
 		bool flag = false;
 		Utf8String text;
+		Optional<bool> maybeFlag;
 	};
 
 	#if HG_CASE == 1
@@ -133,5 +134,21 @@ namespace {
 	constexpr auto bad = command<Args>("bad", "No text.", option<&Args::text>("text", "T.", maxLength(0)));
 	#elif HG_CASE == 24
 	constexpr auto bad = command<Args>("bad", "Negative length.", option<&Args::text>("text", "T.", maxLength(-1)));
+	#elif HG_CASE == 25
+	constexpr auto bad = command<Args>("bad", "Optional flag.", option<&Args::maybeFlag>("flag", "F."));
+	#elif HG_CASE == 26
+	constexpr std::array<Choice<Mode>, 1> oneOnly { { { "one", Mode::eOne } } };
+	constexpr auto bad = command<Args>(
+		"bad",
+		"Unlisted choice.",
+		option<&Args::mode>("mode", "M.", oneOnly),
+		option<&Args::a>("a", "A.", requiredIf<&Args::mode>(Mode::eTwo))
+	);
+	#elif HG_CASE == 27
+	constexpr auto bad = command<Args>("bad", "No parameter help.", option<&Args::a>("a", ""));
+	#elif HG_CASE == 28
+	constexpr auto bad = command<Args>("bad", "", option<&Args::a>("a", "A."));
+	#elif HG_CASE == 29
+	constexpr auto bad = command<Args>("bad", "Not ASCII.", positional<&Args::a>("caf\xc3\xa9", "A."));
 	#endif
 }

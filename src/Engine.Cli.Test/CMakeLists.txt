@@ -37,6 +37,11 @@ set(rejections
 		ruleTypeMismatch
 		invertedLimits
 		invertedLimits
+		unsupportedFieldType
+		ruleTypeMismatch
+		emptyHelp
+		emptyHelp
+		malformedName
 )
 
 set(case 0)
