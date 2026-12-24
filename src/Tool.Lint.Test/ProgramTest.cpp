@@ -199,6 +199,113 @@ namespace hg::test {
 		EXPECT_EQ(run.exitCode, 0) << run.err;
 		EXPECT_EQ(run.err, "");
 	}
+
+	/**/
+
+	TEST(LintProgram, AWrittenBaselineAllowsTheFindingsItCounts) {
+		const auto dir = WorkDir {};
+		writeText("a.cpp", "int a = 0; \n");
+
+		EXPECT_EQ(runTool("check a.cpp --baseline=base.txt --write-baseline").exitCode, 0);
+		EXPECT_EQ(readText("base.txt"), "1\ttrailing-whitespace\ta.cpp\tint a = 0;\n");
+		EXPECT_FALSE(std::filesystem::exists("base.txt.tmp"));
+
+		EXPECT_EQ(runTool("check a.cpp --baseline=base.txt").exitCode, 0);
+
+		// only the new line, wherever the known one moved to
+		writeText("a.cpp", "int b = 0; \n\n\tint a = 0; \n");
+		const auto more = runTool("check a.cpp --baseline=base.txt");
+		EXPECT_EQ(more.exitCode, 1);
+		EXPECT_TRUE(more.out.starts_with("a.cpp:1:")) << more.out;
+		EXPECT_NE(more.out.find("\n1 finding"), String::npos) << more.out;
+
+		writeText("a.cpp", "int a = 0;\n");
+		const auto fewer = runTool("check a.cpp --baseline=base.txt");
+		EXPECT_EQ(fewer.exitCode, 0);
+		EXPECT_NE(fewer.out.find("can be tightened"), String::npos) << fewer.out;
+	}
+
+	TEST(LintProgram, ABaselineIsNotWrittenAfterAFailure) {
+		const auto dir = WorkDir {};
+		writeText("base.txt", "kept\n");
+
+		EXPECT_EQ(runTool("check gone.cpp --baseline=base.txt --write-baseline").exitCode, 1);
+		EXPECT_EQ(readText("base.txt"), "kept\n");
+		EXPECT_EQ(runTool("check a.cpp --write-baseline").exitCode, 2);
+	}
+
+	TEST(LintProgram, AnExistingTemporaryFileIsUntouched) {
+		const auto dir = WorkDir {};
+		writeText("a.cpp", "int a = 0; \n");
+		writeText("base.txt.tmp", "mine\n");
+
+		EXPECT_EQ(runTool("check a.cpp --baseline=base.txt --write-baseline").exitCode, 0);
+		EXPECT_EQ(readText("base.txt.tmp"), "mine\n");
+	}
+
+	TEST(LintProgram, AnUnwritableBaselineKeepsItsContent) {
+		const auto dir = WorkDir {};
+		writeText("a.cpp", "int a = 0; \n");
+		writeText("base.txt", "kept\n");
+		std::filesystem::permissions("base.txt", std::filesystem::perms::owner_read);
+
+		const auto run = runTool("check a.cpp --baseline=base.txt --write-baseline");
+		std::filesystem::permissions("base.txt", std::filesystem::perms::owner_all);
+
+		EXPECT_EQ(run.exitCode, 1) << run.err;
+		EXPECT_EQ(readText("base.txt"), "kept\n");
+		// the source, the baseline and the captured standard error
+		EXPECT_EQ(std::distance(std::filesystem::directory_iterator { "." }, {}), 3);
+	}
+
+	TEST(LintProgram, ARuleWhichDidNotRunCannotTightenTheBaseline) {
+		const auto dir = WorkDir {};
+		writeText("a.cpp", "int a = 0;\n");
+		writeText("base.txt", "1\tconst-parameter\ta.cpp\tint a = 0;\n");
+
+		const auto run = runTool("check a.cpp --baseline=base.txt");
+
+		EXPECT_EQ(run.exitCode, 0) << run.err;
+		EXPECT_EQ(run.out, "0 findings\n");
+	}
+
+	TEST(LintProgram, AllRulesAreComparedWithABaseline) {
+		const auto dir = WorkDir {};
+		writeText("a.cpp", "void f(int a_);\n");
+		// a byte order mark is no part of the first line, `\r` none of a line
+		writeText("base.txt", "\xEF\xBB\xBF" "1\tconst-parameter\ta.cpp\tvoid f(int a_);\r\n");
+
+		const auto run = runTool("check a.cpp --all --baseline=base.txt");
+
+		EXPECT_EQ(run.exitCode, 0) << run.err;
+		EXPECT_EQ(run.out, "0 findings\n");
+	}
+
+	TEST(LintProgram, ABaselineWhichCannotBeUsedIsAFailure) {
+		const auto dir = WorkDir {};
+		writeText("a.cpp", "int a = 0;\n");
+		writeText("bad.txt", "no baseline\n");
+
+		const auto missing = runTool("check a.cpp --baseline=gone.txt");
+		EXPECT_EQ(missing.exitCode, 1);
+		EXPECT_NE(missing.err.find("gone.txt"), String::npos) << missing.err;
+
+		const auto malformed = runTool("check a.cpp --baseline=bad.txt");
+		EXPECT_EQ(malformed.exitCode, 1);
+		EXPECT_NE(malformed.err.find("line 1"), String::npos) << malformed.err;
+	}
+
+	TEST(LintProgram, ABaselineCannotNameAFileOutsideTheWorkingDirectory) {
+		const auto dir = WorkDir {};
+		writeText("a.cpp", "int a = 0; \n");
+		std::filesystem::create_directories("inner");
+		std::filesystem::current_path("inner");
+
+		const auto run = runTool("check ../a.cpp --baseline=base.txt --write-baseline");
+
+		EXPECT_EQ(run.exitCode, 1) << run.err;
+		EXPECT_FALSE(std::filesystem::exists("base.txt"));
+	}
 }
 
 /**/

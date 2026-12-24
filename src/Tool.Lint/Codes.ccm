@@ -21,6 +21,9 @@ export namespace hg::tool::lint::codes {
 		{ { { { "LNT" } }, 6 }, "unreadable-path", "a path cannot be read" },
 		{ { { { "LNT" } }, 7 }, "invalid-path", "a file name is not valid Unicode" },
 		{ { { { "LNT" } }, 14 }, "not-a-source", "a named file has no source extension" },
+
+		{ { { { "LNT" } }, 8 }, "malformed-baseline", "a line of a baseline cannot be read" },
+		{ { { { "LNT" } }, 9 }, "file-write", "a file cannot be written" },
 	};
 
 	consteval ref<const diag::DiagnosticCodeInfo> lint(const StringView key_) {
