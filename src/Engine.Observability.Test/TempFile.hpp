@@ -4,6 +4,12 @@ import std;
 import Engine.Common;
 
 namespace hg::test {
+/* The whole file; empty if it cannot be opened. */
+inline String readBytes(ref<const std::filesystem::path> path_) {
+	std::ifstream in { path_, std::ios::binary };
+	return String { std::istreambuf_iterator<char> { in }, std::istreambuf_iterator<char> {} };
+}
+
 /* Removes the file on scope exit, also when an assertion returns early. */
 struct TempFile {
 	std::filesystem::path path;
@@ -19,8 +25,7 @@ struct TempFile {
 	}
 
 	String bytes() const {
-		std::ifstream in { path, std::ios::binary };
-		return String { std::istreambuf_iterator<char> { in }, std::istreambuf_iterator<char> {} };
+		return readBytes(path);
 	}
 };
 }

@@ -17,3 +17,10 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Scheduler
 		${PROJECT_NAME}::Heliogrim
 )
+
+# The process tests run the built tool
+target_compile_definitions(${PROJECT_NAME}-Engine.Observability.Test PRIVATE
+		HG_TRACE_TOOL="$<TARGET_FILE:${PROJECT_NAME}-Tool.Trace>"
+)
+add_dependencies(${PROJECT_NAME}-Engine.Observability.Test ${PROJECT_NAME}-Tool.Trace)
+cache_per_checkout(${PROJECT_NAME}-Engine.Observability.Test)
