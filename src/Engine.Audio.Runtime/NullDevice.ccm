@@ -1,0 +1,22 @@
+module;
+export module Engine.Audio.Runtime:NullDevice;
+
+import Engine.Audio.Dsp;
+import Engine.Common;
+
+import :Device;
+
+export namespace hg::engine::audio {
+	/** Device without hardware: pulls blocks as fast as the source renders them. */
+	class OfflineDevice {
+	public:
+		explicit OfflineDevice(const dsp::BlockFormat format_);
+
+	private:
+		dsp::BlockFormat _format;
+
+	public:
+		/** `blocks_` blocks, planar over the whole result: all frames of channel 0, then channel 1, ... */
+		[[nodiscard]] Vector<f32> render(ref<BlockSource> source_, const u32 blocks_);
+	};
+}

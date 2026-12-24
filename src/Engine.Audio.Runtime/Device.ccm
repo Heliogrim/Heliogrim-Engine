@@ -1,0 +1,18 @@
+module;
+export module Engine.Audio.Runtime:Device;
+
+import Engine.Audio.Dsp;
+import Engine.Common;
+import std;
+
+export namespace hg::engine::audio {
+	/** What a device pulls its audio from, one block per call. */
+	class BlockSource {
+	public:
+		virtual ~BlockSource() = default;
+
+	public:
+		/** Overwrites all of `planar_`: `channels * blockSize` samples, channel after channel. */
+		virtual void render(ref<const dsp::BlockFormat> format_, std::span<f32> planar_) noexcept = 0;
+	};
+}
