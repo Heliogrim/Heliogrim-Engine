@@ -4,6 +4,7 @@
 
 #include "__fwd.hpp"
 #include "../Device/Device.hpp"
+#include "../Geometry/GeometryTables.hpp"
 #include "../Texture/SparseTexture.hpp"
 
 /**/
@@ -52,6 +53,9 @@ namespace hg::engine::graphics::pool {
 	public:
 		[[nodiscard]] cref<sptr<Device>> device() const noexcept;
 
+		/** Valid from `setup()` to `destroy()`. */
+		[[nodiscard]] ref<GeometryTables> geometryTables() noexcept;
+
 	private:
 		/**
 		 * Vertex Buffer
@@ -63,6 +67,9 @@ namespace hg::engine::graphics::pool {
 		 * Index Buffer
 		 */
 		SparseRangePooled<void> _globalIndexBuffer;
+
+	private:
+		uptr<GeometryTables> _geometryTables;
 
 	private:
 		/**

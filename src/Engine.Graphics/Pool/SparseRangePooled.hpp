@@ -309,6 +309,11 @@ namespace hg::engine::graphics {
 			return _buffer->makeView(range.first, requestSize_);
 		}
 
+		[[nodiscard]] u64 usableSize() const {
+			concurrent::SpinLock guard { _lock };
+			return _usableSize;
+		}
+
 		/** Bytes left behind the monotonic offset; released ranges are not counted. */
 		[[nodiscard]] u64 tailSpace() const {
 			concurrent::SpinLock guard { _lock };
