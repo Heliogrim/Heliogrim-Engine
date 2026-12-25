@@ -1,0 +1,39 @@
+export module Engine.Cell:Membership;
+
+import Engine.ACS;
+import Engine.Common;
+
+import :CellCoord;
+
+export namespace hg::engine::cell {
+	/**
+	 * How far (in metres) a root actor may stray past its owner leaf before ownership moves.
+	 */
+	inline constexpr f64 ownershipMargin = 8.0;
+
+	/**
+	 * Which cell owns each member actor, keyed by actor identity, never by location.
+	 */
+	class Membership {
+	public:
+		using ChangeFn = FnRef<void(nmpt<Actor>, CellKey, CellKey)>;
+
+	private:
+		DenseMap<acs::Uid, CellKey> _cellOf;
+		Vector<ChangeFn> _listeners;
+
+	public:
+		void enter(const acs::Uid uid_, const CellKey key_);
+
+		void leave(const acs::Uid uid_);
+
+		/**
+		 * Registers a listener for ownership changes; the callable must outlive the membership.
+		 */
+		void forEachChange(const ChangeFn fn_);
+
+		void move(const nmpt<Actor> actor_, const acs::Uid uid_, const CellKey to_);
+
+		[[nodiscard]] Opt<CellKey> cellOf(const acs::Uid uid_) const noexcept;
+	};
+}

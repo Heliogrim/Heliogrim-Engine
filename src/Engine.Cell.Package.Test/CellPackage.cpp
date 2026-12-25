@@ -24,6 +24,7 @@ using namespace hg::engine;
 using namespace hg;
 
 namespace stdfs = std::filesystem;
+using hg::test::sampleHeader;
 
 namespace {
 	constexpr u32 maxBytes = static_cast<u32>(cellIoRequestMaxBytes);
@@ -45,31 +46,7 @@ namespace {
 		return out;
 	}
 
-	[[nodiscard]] std::vector<char> slurp(const stdfs::path& path_) {
-		auto in = std::ifstream { path_, std::ios::binary };
-		return { std::istreambuf_iterator<char> { in }, std::istreambuf_iterator<char> {} };
-	}
-
 	const auto testGuid = CellManifestGuid { Guid { 1u, 2u, 3u, 4uLL } };
-
-	[[nodiscard]] CellHeader sampleHeader(const CellManifestGuid guid_, const CellKey key_, std::span<const u32> actors_, std::span<const u32> render_) {
-		auto header = CellHeader {};
-		header.key = key_;
-		for (auto idx = 0u; idx < actors_.size(); ++idx) {
-			header.hierarchy.push_back(GroupNode { .bounds = {}, .left = ~0u, .right = ~0u, .group = idx });
-			header.groups.push_back(
-				GroupInfo {
-					.id = idx,
-					.actorCount = actors_[idx],
-					.renderInstanceCount = render_[idx],
-					.bytes = 100u * actors_[idx],
-					.archive = groupArchiveGuid(guid_, key_, idx)
-				}
-			);
-			header.renderInstanceCount += render_[idx];
-		}
-		return header;
-	}
 
 	[[nodiscard]] bool sameHeader(const CellHeader& a_, const CellHeader& b_) {
 		if (a_.version != b_.version || not(a_.key == b_.key) || a_.renderInstanceCount != b_.renderInstanceCount ||
@@ -282,7 +259,10 @@ namespace {
 				return writeCell(rwp_, testGuid, header, groups, dirty, keep, ArchiveType::eSerializedStructure).has_value();
 			}));
 		}
-		EXPECT_EQ(slurp(_dir / "a.hgpkg"), slurp(_dir / "b.hgpkg"));
+		const auto a = hg::test::readFile(_dir / "a.hgpkg");
+		const auto b = hg::test::readFile(_dir / "b.hgpkg");
+		ASSERT_TRUE(a.has_value() && b.has_value());
+		EXPECT_EQ(a.value(), b.value());
 	}
 
 	TEST_F(CellPackage, ManifestRoundTrip) {
@@ -553,14 +533,15 @@ namespace {
 		EXPECT_EQ(manifest.error().front().code()->key, "package-malformed"sv);
 	}
 
+	struct CorruptHeaderCase {
+		u32 version;
+		ArchiveClass tag;
+		u32 total;
+	};
+
 	/* Each case breaks one thing: the render sum, the version, the class tag. */
 	TEST_F(CellPackage, CorruptHeaderRefused) {
-		struct Case {
-			u32 version;
-			ArchiveClass tag;
-			u32 total;
-		};
-		for (const auto [version, tag, total] : { Case { 0u, ArchiveClass::eCellHeader, 9u }, Case { 1u, ArchiveClass::eCellHeader, 5u }, Case { 0u, ArchiveClass::eActors, 5u } }) {
+		for (const auto [version, tag, total] : { CorruptHeaderCase { 0u, ArchiveClass::eCellHeader, 9u }, CorruptHeaderCase { 1u, ArchiveClass::eCellHeader, 5u }, CorruptHeaderCase { 0u, ArchiveClass::eActors, 5u } }) {
 		auto archive = BufferArchive {}; {
 			auto structured = StructuredArchive { archive };
 			auto root = structured.insertRootSlot().intoStruct();

@@ -2,6 +2,7 @@
 
 /**/
 
+#include "CellFixtures.hpp"
 #include <Heliogrim.Test/SpawnEngine.hpp>
 
 import Engine.ACS.Schedule;
@@ -19,52 +20,6 @@ using namespace hg::engine;
 using namespace hg;
 
 namespace CellModule {
-	namespace {
-		class StubRegisterContext final :
-			public IComponentRegisterContext {
-		public:
-			void add(ptr<HierarchyComponent>) override {}
-
-			void add(ref<const ComponentHierarchy>) override {}
-
-			void remove(ptr<HierarchyComponent>) override {}
-
-			void remove(ref<const ComponentHierarchy>) override {}
-		};
-
-		// shortcut: copy of the CellUniverse.cpp stub scene, move to a shared test header when a third test needs it
-		class StubScene final :
-			public scene::SceneBase {
-		public:
-			void prepare() override {}
-
-			void cleanup() override {}
-
-			void broadcast(scene::SceneBroadcastFlags) override {}
-
-			void update(scene::SceneUpdateFlags) override {}
-
-			void postprocess(scene::ScenePostProcessFlags) override {}
-
-			bool add(const ptr<SceneComponent>) override { return false; }
-
-			bool remove(const ptr<const SceneComponent>) override { return false; }
-
-			nmpt<IComponentRegisterContext> registerContext() noexcept override { return &_ctx; }
-
-			bool hasSceneSystem(const ptr<const MetaClass>) const noexcept override { return false; }
-
-			nmpt<scene::SceneSystemBase> getSceneSystem(size_t) const noexcept override { return nullptr; }
-
-			nmpt<scene::SceneSystemBase> getSceneSystem(const ptr<const MetaClass>) const noexcept override {
-				return nullptr;
-			}
-
-		private:
-			StubRegisterContext _ctx;
-		};
-	}
-
 	class CellActivation : public testing::Test {
 	protected:
 		[[nodiscard]] static uptr<PipelineStage> anchor(const string_view name_) {
@@ -113,7 +68,7 @@ namespace CellModule {
 		const auto engine = make_uptr<HeliogrimApi::test_engine::SpawnEngine>();
 		DenseSet<Arci<core::Level>> levels {};
 		levels.insert(core::make_root_like_level());
-		auto universe = make_uptr<core::Universe>(make_uptr<StubScene>(), std::move(levels));
+		auto universe = make_uptr<core::Universe>(make_uptr<test::StubScene>(), std::move(levels));
 		ASSERT_TRUE(universe->hasCellStreaming());
 
 		size_t systems = 0uLL;

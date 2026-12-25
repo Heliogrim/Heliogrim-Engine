@@ -1,11 +1,14 @@
 export module Engine.Cell:CellBackend;
 
 import Engine.Common;
+
 import :CellCoord;
 import :CellManifest;
 import :CellState;
 
 export namespace hg::engine::cell {
+	class CellStreamer;
+
 	enum class GroupOutcome : u8 {
 		/* The cell has no group left to publish. */
 		eNone = 0u,
@@ -15,9 +18,20 @@ export namespace hg::engine::cell {
 
 	class CellBackend {
 	public:
-		virtual ~CellBackend() noexcept = default;
+		/* Detaches every streamer still referencing the backend; same thread as their stepping. */
+		virtual ~CellBackend() noexcept;
+
+	private:
+		Vector<ptr<CellStreamer>> _streamers;
 
 	public:
+		/* Called by the streamer referencing the backend. */
+		void attach(ref<CellStreamer> streamer_);
+
+		void detach(ref<CellStreamer> streamer_) noexcept;
+
+		[[nodiscard]] u32 attached() const noexcept;
+
 		/**
 		 * focus_ is the nearest source relative to the cell origin, the read order of the groups.
 		 *
@@ -30,9 +44,10 @@ export namespace hg::engine::cell {
 		/** Reports `(slot, ok, bytes)` for every load that finished since the last call. */
 		virtual void drainCompleted(const FnRef<void(ResidentSlot, bool, u64)> fn_) = 0;
 
-		/** Reports each loading slot once, as soon as its reads finished, even while the cell still waits on assets. */
-		virtual void drainReadsDone(const FnRef<void(ResidentSlot)> fn_) = 0;
+		/* Read bytes not yet released by the io gate. */
+		[[nodiscard]] virtual u64 bytesInFlight() const noexcept = 0;
 
+	public:
 		[[nodiscard]] virtual GroupOutcome activateNextGroup(const ResidentSlot slot_, ref<const math::WorldPosition> nearest_) = 0;
 
 		/** @returns true once no member is left. */
@@ -53,8 +68,9 @@ export namespace hg::engine::cell {
 
 		void drainCompleted(const FnRef<void(ResidentSlot, bool, u64)> fn_) override;
 
-		void drainReadsDone(const FnRef<void(ResidentSlot)> fn_) override;
+		[[nodiscard]] u64 bytesInFlight() const noexcept override;
 
+	public:
 		[[nodiscard]] GroupOutcome activateNextGroup(const ResidentSlot slot_, ref<const math::WorldPosition> nearest_) override;
 
 		[[nodiscard]] bool destroyNextMembers(const ResidentSlot slot_, const u32 maxActors_) override;
