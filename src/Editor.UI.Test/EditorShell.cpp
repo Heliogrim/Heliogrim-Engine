@@ -347,6 +347,27 @@ namespace hg::test {
 				tick();
 			}
 
+			// a scene panel cannot be torn out, only a stored layout places it there
+			void startWithSceneInSecondaryWindow() {
+				start();
+				useFactory();
+				shell->openPanel("test.doc", "a");
+				tearOut(pid("test.doc", "a"));
+				shell->saveNow();
+				shell->unmount();
+
+				auto stored = readShellLayout(file).value();
+				auto& dock = stored.projects.at(String { "a" }).windows.back().dock;
+				dock.insertIntoStack(*dock.stackOf(pid("test.doc", "a")), pid("test.scene"), None);
+				ASSERT_TRUE(writeShellLayout(file, stored).has_value());
+
+				shell = makeShell();
+				shell->setSceneRelease([this](mref<sptr<Widget>> widget_) { collected.push_back(::hg::move(widget_)); });
+				useFactory();
+				start();
+				ASSERT_TRUE(shell->tree("w1").stackOf(pid("test.scene")).has_value());
+			}
+
 			[[nodiscard]] static u32 activeIndexOf(ref<const DockTree> tree_, const u64 stack_) {
 				return std::get<DockStack>(*tree_.node(stack_)).active;
 			}
@@ -1581,6 +1602,25 @@ namespace hg::test {
 		EXPECT_EQ(closedNow.size(), 2uz);
 		EXPECT_TRUE(closedWindows.empty());
 		EXPECT_TRUE(closedAreas.empty());
+	}
+
+	TEST_F(EditorShell, UnmountNeverReleasesSceneOfSecondaryWindow) {
+		startWithSceneInSecondaryWindow();
+
+		shell->unmount();
+
+		EXPECT_TRUE(collected.empty());
+	}
+
+	TEST_F(EditorShell, ProjectSwitchReleasesSceneOfSecondaryWindow) {
+		startWithSceneInSecondaryWindow();
+		const auto scene = wptr<Widget> { shell->area("w1").content(pid("test.scene")) };
+		ASSERT_FALSE(scene.expired());
+
+		shell->switchProject("b");
+
+		EXPECT_NE(std::ranges::find(collected, scene.lock()), collected.end());
+		EXPECT_FALSE(scene.expired());
 	}
 
 	/**/
