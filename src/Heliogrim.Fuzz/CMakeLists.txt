@@ -8,6 +8,7 @@ foreach (__fuzz LayoutFuzz StructuredFuzz)
 name_to_target(__target Heliogrim.${__fuzz})
 add_executable(${__target} EXCLUDE_FROM_ALL ${__fuzz}.cpp)
 target_compile_definitions(${__target} PRIVATE HG_FIXTURE_DIR="${__src_path}/Heliogrim.Test/fixtures/serialization")
+cache_per_checkout(${__target})
 target_include_directories(${__target} PRIVATE ${__src_path})
 target_include_directories(${__target} SYSTEM PUBLIC ${DEFAULT_INCLUDE_DIRECTORIES})
 target_link_libraries(

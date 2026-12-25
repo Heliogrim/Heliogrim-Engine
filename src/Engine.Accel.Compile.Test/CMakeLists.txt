@@ -27,3 +27,4 @@ make_test_project(
 
 name_to_target(__compile_test_target "Engine.Accel.Compile.Test")
 target_compile_definitions(${__compile_test_target} PRIVATE HG_TEST_SHADER_ROOT="${CMAKE_SOURCE_DIR}/assets/shader")
+cache_per_checkout(${__compile_test_target})

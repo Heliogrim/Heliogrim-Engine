@@ -26,3 +26,4 @@ make_test_project(
 
 name_to_target(__target Heliogrim.Test)
 target_compile_definitions(${__target} PRIVATE HG_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/serialization")
+cache_per_checkout(${__target})
