@@ -1,0 +1,18 @@
+export module Engine.Cell:StepClock;
+
+import Engine.Common;
+
+export namespace hg::engine::cell {
+	class StepClock {
+	public:
+		virtual ~StepClock() noexcept = default;
+
+	public:
+		[[nodiscard]] virtual std::chrono::nanoseconds now() const noexcept = 0;
+	};
+
+	class SteadyStepClock final : public StepClock {
+	public:
+		[[nodiscard]] std::chrono::nanoseconds now() const noexcept override;
+	};
+}

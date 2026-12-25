@@ -2,7 +2,6 @@ module Engine.Cell;
 
 import Engine.Common;
 import Engine.Diagnostics;
-import Engine.Serialization;
 import std;
 
 using namespace hg::engine::cell;
@@ -45,7 +44,7 @@ Opt<ref<const ManifestRow>> CellManifest::row(const CellKey key_) const noexcept
 Result<void, hg::engine::diag::Diagnostics> CellManifest::addLayer(mref<LayerDesc> layer_) {
 
 	const auto refuse = [](String message_) {
-		return engine::diag::Diagnostic::error(engine::serialization::codes::ser("invalid-value"), ::hg::move(message_));
+		return engine::diag::Diagnostic::error(codes::wld("layer-rejected"), ::hg::move(message_));
 	};
 
 	if (static_cast<u8>(layer_.id) >= maxLayers) {

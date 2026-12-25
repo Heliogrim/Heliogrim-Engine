@@ -1,0 +1,106 @@
+export module Engine.Cell:CellStreamer;
+
+import Engine.Common;
+import Engine.Diagnostics;
+import :CellBackend;
+import :CellCoord;
+import :CellIndex;
+import :CellManifest;
+import :CellState;
+import :Layers;
+import :StepClock;
+
+export namespace hg::engine::cell {
+	struct StreamingBudgets {
+		u64 cellBytesInFlight = 1uLL << 20uLL;
+		u32 maxCellRequests = 16u;
+		std::chrono::nanoseconds activationBudget = std::chrono::milliseconds { 1 };
+		u32 groupMaxActors = 512u;
+		u64 groupMaxBytes = 256uLL << 10uLL;
+		u32 maxResidentCells = 3072u;
+		u64 residentBytesBudget = 256uLL << 20uLL;
+		f64 streamMargin = defaultLeafSize / 2.0;
+		u32 minResidentSteps = 60u;
+	};
+
+	struct StreamStats {
+		Array<u32, 8> perState {};
+		u64 bytesInFlight = 0uLL;
+		u64 residentBytes = 0uLL;
+		u32 groupsThisStep = 0u;
+		std::chrono::nanoseconds stageTime {};
+	};
+
+	class CellStreamer {
+	public:
+		CellStreamer(
+			ref<const CellManifest> manifest_,
+			ref<CellIndex> index_,
+			ref<CellBackend> backend_,
+			ref<const StepClock> clock_,
+			ref<const StreamingBudgets> budgets_,
+			ref<diag::DiagnosticSink> sink_
+		);
+
+	private:
+		struct ResidentEntry {
+			CellKey key;
+			CellState state = CellState::eRequested;
+			CellFlag flags = CellFlag::eNone;
+			u32 stepsResident = 0u;
+			u64 bytes = 0uLL;
+			u64 requestBytes = 0uLL;
+			bool counted = false;
+			bool indexed = false;
+		};
+
+		struct SourceEntry {
+			StreamingSource source;
+			Opt<LayerId> layer;
+		};
+
+	private:
+		ptr<const CellManifest> _manifest;
+		ptr<CellIndex> _index;
+		ptr<CellBackend> _backend;
+		ptr<const StepClock> _clock;
+		ptr<diag::DiagnosticSink> _sink;
+		StreamingBudgets _budgets;
+		LayerPicker _picker;
+
+		Vector<ResidentEntry> _entries;
+		Vector<ResidentSlot> _freeSlots;
+		DenseMap<CellKey, ResidentSlot> _slots;
+		DenseMap<SourceId, SourceEntry> _sources;
+		DenseSet<CellKey> _failed;
+		DenseSet<CellKey> _pinned;
+		u32 _nextSource = 0u;
+		u64 _bytesInFlight = 0uLL;
+		u64 _residentBytes = 0uLL;
+		StreamStats _stats;
+
+	public:
+		[[nodiscard]] SourceId addSource(mref<StreamingSource> source_);
+
+		void updateSource(const SourceId id_, ref<const math::WorldPosition> position_);
+
+		void removeSource(const SourceId id_);
+
+		void pin(const CellKey key_);
+
+		void unpin(const CellKey key_);
+
+		void resetFailure(const CellKey key_);
+
+		void step();
+
+	public:
+		[[nodiscard]] CellState state(const CellKey key_) const noexcept;
+
+		[[nodiscard]] CellFlag flags(const CellKey key_) const noexcept;
+
+		[[nodiscard]] ref<const StreamStats> stats() const noexcept;
+
+		[[nodiscard]] ref<const StreamingBudgets> budgets() const noexcept;
+	};
+}
