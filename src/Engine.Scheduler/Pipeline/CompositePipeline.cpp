@@ -4,6 +4,7 @@
 
 #include "Composite/CompositeSlot.hpp"
 #include "Stage/PipelineStage.hpp"
+#include "../Fiber/Fiber.hpp"
 #include "../Process/Schedule.hpp"
 
 import Engine.Asserts;
@@ -17,6 +18,7 @@ CompositePipeline::CompositePipeline(const non_owning_rptr<Schedule> schedule_) 
 	_schedule(schedule_),
 	_stopping(),
 	_running(),
+	_windowFiber(nullptr),
 	_remaining(0u),
 	_maxInFlight(0uL),
 	_activeCalls(0uL) {}
@@ -148,12 +150,14 @@ void CompositePipeline::runBetweenFrames(FnRef<void()> fn_) {
 	::hg::assertrt(not _stopping.test());
 
 	stop();
+	_windowFiber.store(fiber::self::current(), std::memory_order::relaxed);
 	try {
 		fn_();
 	} catch (...) {
 		// the pipeline is stopped and nobody can act on this; resuming would run frames on half-stopped state
 		::hg::panic("Exception escaped runBetweenFrames window.");
 	}
+	_windowFiber.store(nullptr, std::memory_order::relaxed);
 	// static tasks stay in their slots, so startFrame() (not start()) resumes
 	startFrame();
 }
@@ -318,6 +322,12 @@ void CompositePipeline::pushTask(
 	const non_owning_rptr<const Stage> stage_,
 	mref<task_handle_type> task_
 ) {
+	::hg::assertd(
+		[this] {
+			const auto window = _windowFiber.load(std::memory_order::relaxed);
+			return window == nullptr || window != fiber::self::current();
+		}
+	);
 	_slots[stage_->getSlot()]->dynamicEnqueue(std::move(task_));
 }
 

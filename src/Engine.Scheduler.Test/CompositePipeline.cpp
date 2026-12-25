@@ -729,24 +729,44 @@ namespace SchedulerModule {
 						composite_.start();
 						firstFrame.wait();
 
-						composite_.runBetweenFrames(
+						Signal posted {};
+						auto postedAfterWindow = false;
+						Signal closed {};
+						exec(
 							[&] {
-								// no frame is in flight: every started frame has ended
-								EXPECT_EQ(started.load(), ended.load());
-								inFn = ended.load();
-								const auto before = stageRuns.load();
+								composite_.runBetweenFrames(
+									[&] {
+										// no frame is in flight: every started frame has ended
+										EXPECT_EQ(started.load(), ended.load());
+										inFn = ended.load();
+										const auto before = stageRuns.load();
 
-								// workers are alive meanwhile: a general-lane task completes, yet no stage ran
-								Signal hopped {};
-								exec([&hopped] { hopped.set(); });
-								hopped.wait();
-								EXPECT_EQ(stageRuns.load(), before);
-								windowDone.store(true);
+										// workers are alive meanwhile: a general-lane task completes, yet no stage ran
+										Signal hopped {};
+										exec(
+											[&] {
+												const auto stage = composite_.getStage(string { nameA });
+												composite_.pushTask(std::addressof(*stage), task::make_task([&] {
+													postedAfterWindow = windowDone.load();
+													posted.set();
+												}));
+												hopped.set();
+											}
+										);
+										hopped.wait();
+										EXPECT_EQ(stageRuns.load(), before);
+										windowDone.store(true);
+									}
+								);
+								closed.set();
 							}
 						);
+						closed.wait();
 
 						// frames resume after the window
 						resumed.wait();
+						posted.wait();
+						EXPECT_TRUE(postedAfterWindow);
 						composite_.stop();
 					}
 				);
@@ -796,6 +816,44 @@ namespace SchedulerModule {
 				composite_.destroy();
 			}
 		);
+	}
+
+	TEST(CompositePipelineTest, StagePostFromWindowDies) {
+		#if defined(NDEBUG)
+		GTEST_SKIP() << "assertd is a no-op in release";
+		#endif
+
+		const auto postFromWindow = [] {
+			withComposite(
+				[](ref<CompositePipeline> composite_) {
+					addDiamond(composite_, DiamondBodies { .a = [] {}, .b = [] {}, .c = [] {}, .d = [] {} });
+					composite_.setup();
+
+					withWatchdog(
+						[&] {
+							composite_.start();
+
+							Signal windowDone {};
+							exec(
+								[&] {
+									composite_.runBetweenFrames(
+										[&] {
+											const auto stage = composite_.getStage(string { nameA });
+											composite_.pushTask(std::addressof(*stage), task::make_task([] {}));
+										}
+									);
+									windowDone.set();
+								}
+							);
+							windowDone.wait();
+							composite_.stop();
+						}
+					);
+					composite_.destroy();
+				}
+			);
+		};
+		EXPECT_DEATH(postFromWindow(), "");
 	}
 
 	TEST(CompositePipelineTest, ExecOnStageRunsNextFrame) {

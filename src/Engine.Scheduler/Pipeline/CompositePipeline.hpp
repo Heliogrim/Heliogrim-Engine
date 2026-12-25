@@ -13,6 +13,10 @@ namespace hg::engine::scheduler {
 	class CompositeSlot;
 }
 
+namespace hg::engine::scheduler::fiber {
+	class Fiber;
+}
+
 namespace hg::engine::scheduler {
 	class CompositePipeline :
 		public StageRegister,
@@ -40,7 +44,8 @@ namespace hg::engine::scheduler {
 		 * Runs fn_ between TickEnd and the next TickBegin, then resumes the frames.
 		 *
 		 * @details Call from a general-lane fiber, never a stage task (not enforced). Requires a started pipeline;
-		 *  must not re-enter or race stop().
+		 *  must not re-enter or race stop(). fn_ must not post to a stage, as none runs until it returns;
+		 *  Debug builds assert this for the calling fiber.
 		 */
 		void runBetweenFrames(FnRef<void()> fn_);
 
@@ -55,6 +60,8 @@ namespace hg::engine::scheduler {
 		// set by startFrame(), cleared by the frame end that stops; stop() and runBetweenFrames() require it
 		std::atomic_flag _running;
 		Signal _stopped;
+		// the fiber inside runBetweenFrames(); relaxed, as only that fiber can match it
+		std::atomic<ptr<fiber::Fiber>> _windowFiber;
 
 	public:
 		[[nodiscard]] const non_owning_rptr<class Schedule> getSchedule() const noexcept;
