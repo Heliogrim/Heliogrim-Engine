@@ -108,10 +108,18 @@ export namespace hg::engine::diag {
 
 		[[gnu::cold]] operator Unexpected<Diagnostic>() &&;
 
+		/* Plural form: a single diagnostic as the whole failure list. */
+		[[gnu::cold]] operator Unexpected<Diagnostics>() &&;
+
 		/* A single user conversion is allowed in copy-init, so `return builder;` needs a direct Result target. */
 		template <typename Type_>
 		[[gnu::cold]] operator Result<Type_, Diagnostic>() && {
 			return Result<Type_, Diagnostic> { Unexpected<Diagnostic> { std::move(_diagnostic) } };
+		}
+
+		template <typename Type_>
+		[[gnu::cold]] operator Result<Type_, Diagnostics>() && {
+			return Result<Type_, Diagnostics> { Unexpected<Diagnostics> { Diagnostics { std::move(_diagnostic) } } };
 		}
 	};
 }
