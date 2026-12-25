@@ -14,6 +14,11 @@ using namespace hg::engine::audio::dsp;
 using namespace hg;
 
 namespace hg::test {
+	namespace {
+		constexpr auto fftSize = minStftSize;
+		constexpr auto binCount = fftSize / 2u + 1u;
+	}
+
 	TEST(Fft, ImpulseHasUnitMagnitudeInAllBins) {
 		const auto fft = RealFft { fftSize };
 		auto input = std::vector<f32>(fftSize);

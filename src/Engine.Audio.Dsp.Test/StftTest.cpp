@@ -15,26 +15,32 @@ using namespace hg;
 
 namespace hg::test {
 	TEST(Stft, RoundTripDelaysByLatency) {
-		static_assert(stftLatency == 768u);
-		static_assert(std::is_trivially_destructible_v<AnalysisState> && std::is_trivially_destructible_v<SynthesisState>);
+		// A multiple of every block size here
+		const auto input = noise(64u * 768u);
 
-		const auto fft = RealFft { fftSize };
-		const auto input = noise(16u * 512u);
+		for (const auto size : { 1024u, 2048u, 4096u, 8192u, 16384u, 32768u }) {
+			const auto fft = RealFft { size };
+			auto window = std::vector<f32>(size);
+			stftWindow(window);
+			auto scratch = std::vector<f32>(size);
 
-		for (const auto blockSize : { 256u, 512u }) {
-			auto analysis = AnalysisState {};
-			auto synthesis = SynthesisState {};
-			auto frames = std::vector<std::complex<f32>>(blockSize / hopSize * binCount);
-			auto output = std::vector<f32>(input.size());
+			for (const auto blockSize : { 256u, 512u, 768u, 4096u }) {
+				const auto format = BlockFormat { 48000u, blockSize, 1u, size };
+				const auto latency = std::size_t { stftLatency(format) };
+				auto history = std::vector<f32>(latency);
+				auto overlap = std::vector<f32>(latency);
+				auto frames = std::vector<std::complex<f32>>(blockSize / stftHop(format) * stftBins(format));
+				auto output = std::vector<f32>(input.size());
 
-			for (std::size_t offset = 0; offset < input.size(); offset += blockSize) {
-				analyse(fft, analysis, std::span { input }.subspan(offset, blockSize), frames);
-				synthesise(fft, synthesis, frames, std::span { output }.subspan(offset, blockSize));
-			}
+				for (std::size_t offset = 0; offset < input.size(); offset += blockSize) {
+					analyse(fft, history, window, scratch, std::span { input }.subspan(offset, blockSize), frames);
+					synthesise(fft, overlap, window, scratch, frames, std::span { output }.subspan(offset, blockSize));
+				}
 
-			for (std::size_t i = 0; i < output.size(); ++i) {
-				const auto expected = i < stftLatency ? 0.F : input[i - stftLatency];
-				ASSERT_NEAR(output[i], expected, 1e-4F) << "block " << blockSize << ", sample " << i;
+				for (std::size_t i = 0; i < output.size(); ++i) {
+					const auto expected = i < latency ? 0.F : input[i - latency];
+					ASSERT_NEAR(output[i], expected, 1e-5F) << "size " << size << ", block " << blockSize << ", sample " << i;
+				}
 			}
 		}
 	}

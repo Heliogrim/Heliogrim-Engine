@@ -41,10 +41,13 @@ namespace hg::test {
 	private:
 		ref<const NodeInfo> _info;
 		BlockFormat _format;
+
 		RealFft _fft;
+		std::vector<f32> _window;
 
 		std::vector<CacheLine> _constants;
 		std::vector<CacheLine> _state;
+
 		std::unique_ptr<NodeRun> _analysis;
 		std::unique_ptr<NodeRun> _synthesis;
 
@@ -132,8 +135,10 @@ namespace hg::test {
 	inline NodeRun::NodeRun(const NodeKind kind_, const u32 sampleRate_, const u32 channels_) :
 		_info(nodeInfo(kind_)),
 		_format { .sampleRate = sampleRate_, .blockSize = defaultBlockSize(sampleRate_), .channels = channels_ },
-		_fft(fftSize) {
-		_constants.resize((_info.constantBytes + 63u) / 64u);
+		_fft(_format.stftSize),
+		_window(_format.stftSize) {
+		stftWindow(_window);
+		_constants.resize((_info.constantBytes(_format) + 63u) / 64u);
 		_state.resize((_info.stateBytes(_format) + 63u) / 64u);
 
 		if (_info.in == Domain::eSpectral && _info.out == Domain::eSpectral) {
@@ -149,7 +154,8 @@ namespace hg::test {
 	inline std::vector<f32> NodeRun::run(std::span<const f32> input_) {
 		const auto stride = static_cast<std::size_t>(_format.channels) * _format.blockSize;
 		auto output = std::vector<f32>(input_.size());
-		auto spectrum = std::vector<f32>(static_cast<std::size_t>(_format.channels) * (_format.blockSize / hopSize) * binCount * 2u);
+		const auto frameCount = std::size_t { _format.channels } * (_format.blockSize / stftHop(_format));
+		auto spectrum = std::vector<f32>(frameCount * stftBins(_format) * 2u);
 		auto processed = spectrum;
 
 		for (std::size_t offset = 0; offset < input_.size(); offset += stride) {
@@ -177,11 +183,12 @@ namespace hg::test {
 		_info.process(
 			{
 				.format = _format,
+				.fft = _fft,
+				.window = _window,
 				.constants = std::as_bytes(std::span { _constants }),
 				.state = std::as_writable_bytes(std::span { _state }),
 				.in = in_,
-				.out = out_,
-				.fft = _fft
+				.out = out_
 			}
 		);
 	}

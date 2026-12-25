@@ -55,9 +55,11 @@ export namespace hg::engine::audio::dsp {
 	private:
 		sptr<const CompiledGraph> _compiled;
 		BlockFormat _format;
-		RealFft _fft;
+		u32 _latency = 0u;
 
-		// Declared before the views into it
+		RealFft _fft;
+		std::span<f32> _window;
+
 		uptr<arena_type> _arena;
 
 		std::span<Slot> _slots;
@@ -71,6 +73,11 @@ export namespace hg::engine::audio::dsp {
 		[[nodiscard]] ref<const BlockFormat> format() const noexcept;
 
 		[[nodiscard]] ref<const RealFft> fft() const noexcept;
+
+		[[nodiscard]] std::span<const f32> window() const noexcept;
+
+		/** Longest path in samples. Shorter parallel paths are not delayed to match it. */
+		[[nodiscard]] u32 latency() const noexcept;
 
 		/** One per node of `compiled`. */
 		[[nodiscard]] std::span<const Slot> slots() const noexcept;

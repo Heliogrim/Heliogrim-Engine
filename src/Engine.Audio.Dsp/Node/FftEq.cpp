@@ -9,6 +9,7 @@ import :Node.Kernel;
 using namespace hg::engine::audio::dsp;
 using namespace hg;
 
+// `prepared`, so this runs off the audio thread and may allocate; running out of memory ends the program
 void hg::engine::audio::dsp::finalizeFftEq(
 	ref<const BlockFormat> format_,
 	std::span<const f32> values_,
@@ -22,9 +23,10 @@ void hg::engine::audio::dsp::finalizeFftEq(
 	}
 
 	// Gain in dB over log2 frequency, held flat outside the outer bands
-	auto spectrum = std::array<std::complex<f32>, binCount> {};
-	for (u32 k = 0; k < binCount; ++k) {
-		const auto frequency = static_cast<f32>(k) * static_cast<f32>(format_.sampleRate) / static_cast<f32>(fftSize);
+	const auto size = format_.stftSize, bins = stftBins(format_);
+	auto spectrum = std::vector<std::complex<f32>>(bins);
+	for (u32 k = 0; k < bins; ++k) {
+		const auto frequency = static_cast<f32>(k) * static_cast<f32>(format_.sampleRate) / static_cast<f32>(size);
 		// Bin 0 gives -infinity, which clamps to the first band
 		const auto position = std::clamp(std::log2(frequency / 31.25F), 0.F, static_cast<f32>(bandCount - 1u));
 		const auto band = std::min(static_cast<u32>(position), bandCount - 2u);
@@ -35,12 +37,12 @@ void hg::engine::audio::dsp::finalizeFftEq(
 
 	// Keeps the zero phase impulse response short: flat for |n| <= N/16, cosine taper to 0 at |n| = N/4
 	// The N/2 window smooths the mask: strong contrasts between neighbouring bands can miss gain by several dB
-	auto impulse = std::array<f32, fftSize> {};
+	auto impulse = std::vector<f32>(size);
 	fft_.inverse(spectrum, impulse);
 
-	constexpr auto flat = fftSize / 16u, end = fftSize / 4u;
-	for (u32 n = 0; n < fftSize; ++n) {
-		const auto distance = std::min(n, fftSize - n);
+	const auto flat = size / 16u, end = size / 4u;
+	for (u32 n = 0; n < size; ++n) {
+		const auto distance = std::min(n, size - n);
 		if (distance >= end) {
 			impulse[n] = 0.F;
 
@@ -53,24 +55,27 @@ void hg::engine::audio::dsp::finalizeFftEq(
 
 	/**/
 
-	auto gains = EqGains {};
-	for (u32 k = 0; k < binCount; ++k) {
+	auto gains = std::vector<f32>(bins);
+	for (u32 k = 0; k < bins; ++k) {
 		gains[k] = spectrum[k].real();
 	}
-	writeConstants(constants_, gains);
+	writeConstantArray<f32>(constants_, gains);
 }
 
 void hg::engine::audio::dsp::processFftEq(ref<const ProcessArgs> args_) noexcept {
-	const auto& target = constantsOf<EqGains>(args_.constants);
-	auto& state = *stateOf<FftEqState>(args_.state);
-	const auto& from = state.primed ? state.last : target;
+	const auto bins = stftBins(args_.format);
+	const auto target = constantArrayOf<f32>(args_.constants).first(bins);
+	const auto state = arrayOf<f32>(args_.state);
+	const auto last = state.first(bins);
+	auto& primed = state[bins];
+	const auto from = primed != 0.F ? std::span<const f32> { last } : target;
 
-	const auto frames = args_.format.blockSize / hopSize;
+	const auto frames = args_.format.blockSize / stftHop(args_.format);
 	for (u32 channel = 0; channel < args_.format.channels; ++channel) {
 		for (u32 frame = 0; frame < frames; ++frame) {
 			const auto t = static_cast<f32>(frame + 1u) / static_cast<f32>(frames);
-			const auto offset = static_cast<std::size_t>(channel * frames + frame) * binCount * 2u;
-			for (u32 k = 0; k < binCount; ++k) {
+			const auto offset = static_cast<std::size_t>(channel * frames + frame) * bins * 2u;
+			for (u32 k = 0; k < bins; ++k) {
 				const auto gain = std::lerp(from[k], target[k], t);
 				args_.out[offset + 2u * k] = args_.in[offset + 2u * k] * gain;
 				args_.out[offset + 2u * k + 1u] = args_.in[offset + 2u * k + 1u] * gain;
@@ -78,6 +83,6 @@ void hg::engine::audio::dsp::processFftEq(ref<const ProcessArgs> args_) noexcept
 		}
 	}
 
-	state.last = target;
-	state.primed = true;
+	std::ranges::copy(target, last.begin());
+	primed = 1.F;
 }

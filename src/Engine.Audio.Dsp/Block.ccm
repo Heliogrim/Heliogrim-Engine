@@ -10,14 +10,16 @@ export namespace hg::engine::audio::dsp {
 		eSpectral
 	};
 
-	inline constexpr u32 fftSize = 1024u, hopSize = 256u, binCount = 513u;
+	inline constexpr u32 blockGranularity = 256u, maxBlockSize = 4096u;
 
-	inline constexpr u32 maxBlockSize = 4096u;
+	inline constexpr u32 minStftSize = 1024u, maxStftSize = 32768u;
 
 	struct BlockFormat {
 		u32 sampleRate;
 		u32 blockSize;
 		u32 channels;
+
+		u32 stftSize = minStftSize;
 
 		bool operator==(ref<const BlockFormat>) const noexcept = default;
 	};
@@ -26,9 +28,30 @@ export namespace hg::engine::audio::dsp {
 		return sampleRate_ > 48000u ? 512u : 256u;
 	}
 
+	[[nodiscard]] constexpr u32 scaledStftSize(const u32 sizeAt48k_, const u32 sampleRate_) noexcept {
+		const auto factor = sampleRate_ > 96000u ? 4u : (sampleRate_ > 48000u ? 2u : 1u);
+		return sizeAt48k_ > maxStftSize / factor ? maxStftSize : sizeAt48k_ * factor;
+	}
+
+	[[nodiscard]] constexpr u32 stftHop(ref<const BlockFormat> format_) noexcept {
+		const auto quarter = format_.stftSize / 4u;
+		const auto granule = format_.blockSize & (~format_.blockSize + 1u);
+		return quarter < granule ? quarter : granule;
+	}
+
+	[[nodiscard]] constexpr u32 stftBins(ref<const BlockFormat> format_) noexcept {
+		return format_.stftSize / 2u + 1u;
+	}
+
+	[[nodiscard]] constexpr u32 stftLatency(ref<const BlockFormat> format_) noexcept {
+		return format_.stftSize - stftHop(format_);
+	}
+
 	[[nodiscard]] constexpr bool isValid(ref<const BlockFormat> format_) noexcept {
 		return format_.sampleRate > 0u
-			&& format_.blockSize > 0u && format_.blockSize % hopSize == 0u && format_.blockSize <= maxBlockSize
+			&& format_.blockSize > 0u && format_.blockSize % blockGranularity == 0u && format_.blockSize <= maxBlockSize
+			&& format_.stftSize >= minStftSize && format_.stftSize <= maxStftSize
+			&& (format_.stftSize & (format_.stftSize - 1u)) == 0u
 			&& format_.channels >= 1u && format_.channels <= 8u;
 	}
 

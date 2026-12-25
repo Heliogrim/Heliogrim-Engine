@@ -36,17 +36,20 @@ export namespace hg::engine::audio::dsp {
 	};
 
 	/**
-	 * Spectral buffers are the same memory read as interleaved complex: per channel, `blockSize / hopSize` frames of
-	 * `binCount` bins. `fft` has size `fftSize` and is owned by the `FinalizedGraph`. Constants and state of every node
-	 * start on a 64-byte boundary.
+	 * Spectral buffers are the same memory read as interleaved complex: per channel, `blockSize / stftHop` frames of
+	 * `stftBins` bins. Constants and state of every node start on a 64-byte boundary. `out` may be `in`.
+	 * `window` is the `stftWindow` of `format.stftSize`.
 	 */
 	struct ProcessArgs {
 		ref<const BlockFormat> format;
+		ref<const RealFft> fft;
+		std::span<const f32> window;
+
 		std::span<const std::byte> constants;
 		std::span<std::byte> state;
+
 		ptr<const f32> in = nullptr;
 		ptr<f32> out = nullptr;
-		ref<const RealFft> fft;
 	};
 
 	struct NodeInfo {
@@ -57,9 +60,11 @@ export namespace hg::engine::audio::dsp {
 		/** `finalize` is too expensive for the audio thread, edits go through `prepare` and `apply`. */
 		bool prepared;
 		std::span<const ParameterInfo> parameters;
-		u32 latency;
-		u32 constantBytes;
+
+		u32 (*latency)(ref<const BlockFormat>) noexcept;
+		u32 (*constantBytes)(ref<const BlockFormat>) noexcept;
 		u32 (*stateBytes)(ref<const BlockFormat>) noexcept;
+
 		void (*finalize)(
 			ref<const BlockFormat>,
 			std::span<const f32> values_,

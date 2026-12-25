@@ -186,6 +186,76 @@ namespace hg::test {
 		}
 	}
 
+	/** Every bound sits just above the measured value. */
+	TEST(Eq, StftEqErrorPerSize) {
+		struct Bound {
+			f64 centres;
+			f64 midpoints;
+		};
+
+		// Rows are the sizes 1024 to 8192 at 48 kHz, columns the curves. 96 kHz measures as 48 kHz.
+		constexpr Bound bounds44k[4][3] {
+			{ { 2.2, 1.7 }, { 19., 6.5 }, { 6.3, 11. } },
+			{ { 1.05, .38 }, { 15.5, 6. }, { 3.9, .6 } },
+			{ { .69, .24 }, { 4.1, 4.2 }, { 1.08, .115 } },
+			{ { .38, .135 }, { 2., 1.8 }, { .62, .019 } }
+		};
+		constexpr Bound bounds48k[4][3] {
+			{ { 2.45, 1.7 }, { 18., 5.9 }, { 10.3, 12.7 } },
+			{ { 1.1, .53 }, { 17., 6.8 }, { 3.9, 1.42 } },
+			{ { .78, .187 }, { 5.4, 3.85 }, { 1.05, .205 } },
+			{ { .42, .147 }, { 2.15, 2.05 }, { .67, .017 } }
+		};
+
+		for (const auto rate : rates) {
+			for (const auto base : { 1024u, 2048u, 4096u, 8192u }) {
+				const auto format = BlockFormat { rate, defaultBlockSize(rate), 1u, scaledStftSize(base, rate) };
+				for (ref<const Curve> curve : curves) {
+					auto pool = memory::PagePool { memory::Tag::eAudio };
+					auto graph = Graph {};
+					const auto source = graph.add(eInput);
+					const auto eq = graph.add(eFftEq);
+					graph.connect(source, eq);
+					graph.connect(eq, graph.add(eOutput));
+					for (auto band = 0u; band < octaves; ++band) {
+						graph.set(eq, band, { .value = curve.gains[band] });
+					}
+					auto compiled = compile(pool, graph);
+					const auto finalized = finalize(pool, make_sptr<const CompiledGraph>(std::move(compiled.value())), format);
+					auto voice = VoiceState { pool, finalized };
+
+					auto input = std::vector<f32>(std::size_t { 3u } * format.stftSize);
+					input[0] = impulse;
+					auto response = std::vector<f32>(input.size());
+					for (auto at = 0uz; at < input.size(); at += format.blockSize) {
+						render(finalized, voice, std::span { input }.subspan(at, format.blockSize), std::span { response }.subspan(at, format.blockSize));
+					}
+
+					auto centres = 0.;
+					auto midpoints = 0.;
+					for (auto i = 0uz; i < octaves; ++i) {
+						const auto centre = 31.25 * static_cast<f64>(1u << i);
+						centres = std::max(centres, std::abs(gainDb(response, rate, centre) - curve.gains[i]));
+						if (i + 1uz < octaves) {
+							const auto target = .5 * (curve.gains[i] + curve.gains[i + 1uz]);
+							midpoints = std::max(midpoints, std::abs(gainDb(response, rate, centre * std::numbers::sqrt2) - target));
+						}
+					}
+					std::cout << "fftEq error, " << curve.name << ", " << rate << " Hz, size " << format.stftSize << ": centres " << centres
+						<< " dB, midpoints " << midpoints << " dB\n";
+
+					const auto& bounds = rate == 44100u ? bounds44k : bounds48k;
+					ref<const Bound> bound = bounds[std::countr_zero(base / 1024u)][&curve - std::data(curves)];
+					EXPECT_LT(centres, bound.centres) << curve.name << " rate " << rate << " size " << format.stftSize;
+					EXPECT_LT(midpoints, bound.midpoints) << curve.name << " rate " << rate << " size " << format.stftSize;
+					if (base >= 4096u && curve.name != "alternating") {
+						EXPECT_LT(centres, 1.2) << curve.name << " rate " << rate;
+					}
+				}
+			}
+		}
+	}
+
 	TEST(Eq, ParametricEqIsTransparentWhenOff) {
 		for (const auto rate : rates) {
 			SCOPED_TRACE(rate);

@@ -62,10 +62,6 @@ u32 CompiledGraph::bufferCount() const noexcept {
 	return _bufferCount;
 }
 
-u32 CompiledGraph::latency() const noexcept {
-	return _latency;
-}
-
 std::span<const NodeKind> CompiledGraph::originalOrder() const noexcept {
 	return _originalOrder;
 }
@@ -93,18 +89,19 @@ Result<CompiledGraph, CompileError> hg::engine::audio::dsp::compile(
 	auto compiled = CompiledGraph { pool_ };
 	const auto sources = graph_.nodes();
 
-	auto parameterCount = 0uz;
+	auto parameterCount = 0uz, inputCount = 0uz;
 	for (const auto& node : plan) {
 		parameterCount += node.source == none ? 0uz : sources[node.source].parameters.size();
+		inputCount += node.inputs.size();
 	}
 
 	auto& arena = *compiled._arena;
 	const auto parameters = allocateArray<Parameter>(arena, parameterCount);
+	const auto inputs = allocateArray<u32>(arena, inputCount);
 	const auto nodes = allocateArray<CompiledGraph::Node>(arena, plan.size());
 	const auto order = allocateArray<NodeKind>(arena, plan.size());
-	auto nextParameter = 0uz;
 
-	auto arrival = Vector<u32>(plan.size(), 0u);
+	auto nextParameter = 0uz, nextInput = 0uz;
 	for (auto i = 0uz; i < plan.size(); ++i) {
 		const auto& node = plan[i];
 
@@ -116,13 +113,12 @@ Result<CompiledGraph, CompileError> hg::engine::audio::dsp::compile(
 			nextParameter += values.size();
 		}
 
-		nodes[i] = { .kind = node.kind, .source = { node.source }, .parameters = own };
-		order[i] = node.kind;
+		const auto from = inputs.subspan(nextInput, node.inputs.size());
+		std::ranges::copy(node.inputs, from.begin());
+		nextInput += node.inputs.size();
 
-		for (const auto input : node.inputs) {
-			arrival[i] = std::max(arrival[i], arrival[input]);
-		}
-		arrival[i] += nodeInfo(node.kind).latency;
+		nodes[i] = { .kind = node.kind, .source = { node.source }, .parameters = own, .inputs = from };
+		order[i] = node.kind;
 	}
 
 	const auto originalOrder = allocateArray<NodeKind>(arena, originalPlan.size());
@@ -136,8 +132,6 @@ Result<CompiledGraph, CompileError> hg::engine::audio::dsp::compile(
 	compiled._originalOrder = originalOrder;
 	compiled._order = order;
 	compiled._bufferCount = program.bufferCount;
-	// Every node reaches the output, so it comes last and ends the longest path
-	compiled._latency = arrival.back();
 	return Expected<CompiledGraph> { std::move(compiled) };
 }
 
