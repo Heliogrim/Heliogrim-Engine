@@ -1,0 +1,424 @@
+#include <gtest/gtest.h>
+
+/**/
+
+#include "NodeRun.hpp"
+#include "Signal.hpp"
+
+/**/
+
+import Engine.Audio.Dsp;
+import Engine.Common;
+import Engine.Memory;
+import std;
+
+using namespace hg::engine::audio::dsp;
+using namespace hg::engine;
+using namespace hg;
+
+namespace hg::test {
+	namespace {
+		using enum NodeKind;
+
+		/** -24 dB. */
+		constexpr auto impulse = .0630957344F;
+
+		struct Setting {
+			BandType type;
+			f32 frequency;
+			f32 gain;
+			f32 q;
+		};
+
+		/** The initial values of the Parametric EQ, every band off. */
+		std::vector<f32> eqDefaults();
+
+		void setBand(ref<std::vector<f32>> values_, const std::size_t band_, ref<const Setting> setting_);
+
+		/** Two seconds of the node's answer to an impulse. */
+		std::vector<f32> impulseResponse(ref<const std::vector<f32>> values_, const u32 sampleRate_);
+
+		/** Gain at `frequency_` as the direct Fourier sum of the impulse response. */
+		f64 gainDb(std::span<const f32> response_, const u32 sampleRate_, const f64 frequency_);
+
+		/**
+		 * `input_`, planar per block, through a graph with one Parametric EQ. `valuesAt_` names the parameters of a
+		 * block, a change is applied between two blocks.
+		 */
+		std::vector<f32> renderEq(
+			ref<const BlockFormat> format_,
+			std::span<const f32> input_,
+			ref<const std::function<ptr<const std::vector<f32>>(std::size_t)>> valuesAt_
+		);
+
+		/** Largest energy above 2 kHz and largest total energy of any Hann window. */
+		struct Energy {
+			f64 high;
+			f64 total;
+		};
+
+		Energy windowEnergy(std::span<const f32> signal_, const u32 sampleRate_);
+
+		/**
+		 * Switches from `first_` to `second_` and back and compares the result with the louder of both steady tones.
+		 * Returns the output.
+		 */
+		std::vector<f32> expectNoClick(
+			const u32 sampleRate_,
+			const f64 frequency_,
+			ref<const std::vector<f32>> first_,
+			ref<const std::vector<f32>> second_,
+			const f64 highBoundDb_
+		);
+
+		/** Blocks of each phase of `expectNoClick`; a multiple of 3 would switch on a zero crossing at 48 and 96 kHz. */
+		constexpr auto phase = 241uz;
+	}
+
+	TEST(Eq, ParametricEqMeetsTheSetGainAtTheCentres) {
+		for (const auto rate : rates) {
+			for (ref<const Curve> curve : curves) {
+				const auto response = impulseResponse(octaveBellValues(curve.gains), rate);
+
+				auto worst = 0.;
+				for (auto i = 0uz; i < octaves; ++i) {
+					SCOPED_TRACE(std::format("{} rate {} band {}", curve.name, rate, i));
+					const auto measured = gainDb(response, rate, 31.25 * static_cast<f64>(1u << i));
+					EXPECT_NEAR(measured, curve.gains[i], .1);
+					worst = std::max(worst, std::abs(measured - curve.gains[i]));
+				}
+				std::cout << "parametricEq centres, " << curve.name << ", " << rate << " Hz: " << worst << " dB\n";
+			}
+		}
+	}
+
+	TEST(Eq, ParametricEqMeetsTheSetGainAtTheCentresBelowHalfTheRate) {
+		constexpr auto rate = 16000u;
+		ref<const Curve> curve = curves[1];
+		const auto response = impulseResponse(octaveBellValues(curve.gains), rate);
+
+		// The 16 kHz bell lies above half the rate, the 8 kHz bell plays at .49 of the rate
+		for (auto i = 0uz; i + 1uz < octaves; ++i) {
+			const auto centre = std::min(31.25 * static_cast<f64>(1u << i), .49 * rate);
+			EXPECT_NEAR(gainDb(response, rate, centre), curve.gains[i], .1) << "band " << i;
+		}
+	}
+
+	TEST(Eq, ParametricEqBandsAboveHalfTheRate) {
+		constexpr auto rate = 16000u;
+		auto values = eqDefaults();
+		for (const auto type : { BandType::eHighShelf, BandType::eNotch }) {
+			SCOPED_TRACE(std::to_underlying(type));
+			setBand(values, 0uz, { type, 16000.F, 12.F, .7F });
+			const auto response = impulseResponse(values, rate);
+
+			EXPECT_NEAR(gainDb(response, rate, 1000.), 0., 1e-3);
+			EXPECT_NEAR(gainDb(response, rate, 7000.), 0., 1e-3);
+		}
+
+		setBand(values, 0uz, { BandType::eLowShelf, 16000.F, 12.F, .7F });
+		EXPECT_NEAR(gainDb(impulseResponse(values, rate), rate, 31.25), 12., .1);
+	}
+
+	// Beyond Node.ChannelsAreIndependentAndInputIsUntouched: eight channels, the largest block, an update applied through the executor
+	TEST(Eq, ParametricEqPlaysEveryChannelLikeMono) {
+		constexpr auto size = 4096uz;
+		constexpr auto channels = 8uz;
+		constexpr auto blocks = 4uz;
+
+		const auto format = BlockFormat { .sampleRate = 48000u, .blockSize = size, .channels = channels };
+		auto mono = format;
+		mono.channels = 1u;
+		const auto values = octaveBellValues(curves[1].gains);
+		const auto unchanged = [&values](std::size_t) { return &values; };
+
+		const auto input = noise(channels * blocks * size);
+		const auto output = renderEq(format, input, unchanged);
+
+		for (auto channel = 0uz; channel < channels; ++channel) {
+			auto in = std::vector<f32> {};
+			auto out = std::vector<f32> {};
+			for (auto at = channel * size; at < input.size(); at += channels * size) {
+				in.append_range(std::span { input }.subspan(at, size));
+				out.append_range(std::span { output }.subspan(at, size));
+			}
+			EXPECT_EQ(out, renderEq(mono, in, unchanged)) << "channel " << channel;
+		}
+	}
+
+	TEST(Eq, ParametricEqFollowsItsBandsBetweenCentres) {
+		for (const auto rate : rates) {
+			const auto bound = rate == 96000u ? .2 : .85;
+			for (ref<const Curve> curve : curves) {
+				const auto response = impulseResponse(octaveBellValues(curve.gains), rate);
+				auto bands = octaveBells(curve.gains);
+				solveBells(bands, rate);
+
+				auto worst = 0.;
+				for (auto i = 0uz; i < gridSize; ++i) {
+					const auto frequency = gridFrequency(i);
+					worst = std::max(worst, std::abs(gainDb(response, rate, frequency) - analogSumDb(bands, frequency)));
+				}
+				std::cout << "parametricEq between centres, " << curve.name << ", " << rate << " Hz: " << worst << " dB\n";
+				EXPECT_LT(worst, bound) << curve.name << " rate " << rate;
+			}
+		}
+	}
+
+	TEST(Eq, ShelvesAndNotchesAddToTheBells) {
+		constexpr auto shelf = Setting { BandType::eLowShelf, 100.F, 6.F, 1.414F };
+
+		auto values = eqDefaults();
+		setBand(values, 0uz, shelf);
+		setBand(values, 1uz, { BandType::eBell, 50.F, 3.F, 1.414F });
+		setBand(values, 2uz, { BandType::eBell, 4000.F, -6.F, 1.414F });
+		setBand(values, 3uz, { BandType::eNotch, 1000.F, 0.F, 4.F });
+		auto alone = eqDefaults();
+		setBand(alone, 0uz, shelf);
+
+		for (const auto rate : rates) {
+			SCOPED_TRACE(rate);
+			const auto response = impulseResponse(values, rate);
+			const auto shelfOnly = gainDb(impulseResponse(alone, rate), rate, 50.);
+
+			EXPECT_NEAR(gainDb(response, rate, 50.), 3. + shelfOnly, .1);
+			EXPECT_LT(gainDb(response, rate, 1000.), -60.);
+		}
+	}
+
+	TEST(Eq, ParametricEqIsTransparentWhenOff) {
+		for (const auto rate : rates) {
+			SCOPED_TRACE(rate);
+			// The recursion of a flat band would round samples this small away
+			auto input = noise(oneSecond(rate));
+			for (auto i = 3uz; i < input.size(); i += 4uz) {
+				input[i] = 1e-20F;
+			}
+			auto node = NodeRun { eParametricEq, rate };
+			node.finalize(eqDefaults());
+
+			EXPECT_EQ(node.run(input), input);
+		}
+	}
+
+	TEST(Eq, ParametricEqChangesWithoutAClick) {
+		auto gains = std::array<f32, octaves> {};
+		gains.fill(-24.F);
+		const auto cut = octaveBellValues(gains);
+		gains.fill(24.F);
+		const auto boost = octaveBellValues(gains);
+
+		for (const auto rate : rates) {
+			for (const auto frequency : { 62.5, 250. }) {
+				SCOPED_TRACE(std::format("rate {} tone {}", rate, frequency));
+				// A 48 dB level change within one block spreads much energy by itself
+				expectNoClick(rate, frequency, cut, boost, -55.);
+			}
+		}
+	}
+
+	TEST(Eq, ParametricEqBandCanBeSwitched) {
+		constexpr auto rate = 48000u;
+		constexpr Setting settings[] {
+			{ BandType::eBell, 62.5F, 24.F, 1.414F },
+			{ BandType::eNotch, 62.5F, 0.F, 1.414F },
+			{ BandType::eBell, 1000.F, 24.F, 4.F },
+			{ BandType::eHighShelf, 4000.F, 24.F, .707F }
+		};
+
+		for (ref<const Setting> setting : settings) {
+			auto on = eqDefaults();
+			setBand(on, 0uz, setting);
+			auto off = on;
+			off[0] = 0.F;
+
+			for (const auto frequency : { 62.5, 250. }) {
+				SCOPED_TRACE(std::format("type {} f0 {} tone {}", std::to_underlying(setting.type), setting.frequency, frequency));
+				const auto output = expectNoClick(rate, frequency, on, off, -60.);
+
+				// The end of the second phase, long after the band has died away
+				const auto size = std::size_t { defaultBlockSize(rate) };
+				const auto input = sine(output.size(), frequency, rate, .25F);
+				const auto from = (2uz * phase - 40uz) * size;
+				EXPECT_EQ(
+					std::vector(output.begin() + from, output.begin() + 2uz * phase * size),
+					std::vector(input.begin() + from, input.begin() + 2uz * phase * size)
+				);
+			}
+		}
+	}
+
+	TEST(Eq, ParametricEqRecoversFromOverload) {
+		auto values = eqDefaults();
+		setBand(values, 0uz, { BandType::eBell, 1000.F, 12.F, .7071F });
+
+		for (const auto rate : rates) {
+			SCOPED_TRACE(rate);
+			auto input = sine(oneSecond(rate), 1000., rate, .25F);
+			auto node = NodeRun { eParametricEq, rate };
+			node.finalize(values);
+			const auto clean = node.run(input);
+			const auto other = input;
+
+			// The middle of a later block, so that both channels have a history
+			const auto size = std::size_t { defaultBlockSize(rate) };
+			input[input.size() / size / 4uz * size + size / 2uz] = std::numeric_limits<f32>::quiet_NaN();
+			auto hit = NodeRun { eParametricEq, rate };
+			hit.finalize(values);
+			const auto recovered = hit.run(input);
+
+			EXPECT_TRUE(allFinite(recovered));
+			EXPECT_NEAR(levelDb(recovered, rate / 2u), levelDb(clean, rate / 2u), .01);
+
+			// The second channel does not notice the NaN in the first
+			auto pair = NodeRun { eParametricEq, rate, 2u };
+			pair.finalize(values);
+			EXPECT_EQ(pair.run(planarStereo(input, other, size)), planarStereo(recovered, clean, size));
+
+			auto square = NodeRun { eParametricEq, rate };
+			square.finalize(values);
+			EXPECT_TRUE(allFinite(square.run(hugeSquare(oneSecond(rate), rate / 1000u))));
+		}
+	}
+
+	/**/
+
+	namespace {
+		std::vector<f32> eqDefaults() {
+			auto result = std::vector<f32> {};
+			TransformTo(
+				nodeInfo(eParametricEq).parameters,
+				std::back_inserter(result),
+				[](ref<const ParameterInfo> parameter_) { return parameter_.initial; }
+			);
+			return result;
+		}
+
+		void setBand(ref<std::vector<f32>> values_, const std::size_t band_, ref<const Setting> setting_) {
+			values_[band_ * 4uz] = static_cast<f32>(std::to_underlying(setting_.type));
+			values_[band_ * 4uz + 1uz] = setting_.frequency;
+			values_[band_ * 4uz + 2uz] = setting_.gain;
+			values_[band_ * 4uz + 3uz] = setting_.q;
+		}
+
+		std::vector<f32> impulseResponse(ref<const std::vector<f32>> values_, const u32 sampleRate_) {
+			auto input = std::vector<f32>(2uz * oneSecond(sampleRate_));
+			input[0] = impulse;
+
+			auto node = NodeRun { eParametricEq, sampleRate_ };
+			node.finalize(values_);
+			return node.run(input);
+		}
+
+		f64 gainDb(std::span<const f32> response_, const u32 sampleRate_, const f64 frequency_) {
+			// Goertzel's recurrence gives the magnitude of one bin of the Fourier sum
+			const auto factor = 2. * std::cos(2. * std::numbers::pi * frequency_ / sampleRate_);
+			auto first = 0.;
+			auto second = 0.;
+			for (const auto sample : response_) {
+				const auto next = sample + factor * first - second;
+				second = first;
+				first = next;
+			}
+			const auto power = first * first + second * second - factor * first * second;
+			return 10. * std::log10(power / (static_cast<f64>(impulse) * impulse));
+		}
+
+		std::vector<f32> renderEq(
+			ref<const BlockFormat> format_,
+			std::span<const f32> input_,
+			ref<const std::function<ptr<const std::vector<f32>>(std::size_t)>> valuesAt_
+		) {
+			auto pool = memory::PagePool { memory::Tag::eAudio };
+			auto graph = Graph {};
+			const auto source = graph.add(eInput);
+			const auto eq = graph.add(eParametricEq);
+			graph.connect(source, eq);
+			graph.connect(eq, graph.add(eOutput));
+
+			auto compiled = compile(pool, graph);
+			const auto finalized = finalize(pool, make_sptr<const CompiledGraph>(std::move(compiled.value())), format_);
+			auto voice = VoiceState { pool, finalized };
+
+			const auto stride = static_cast<std::size_t>(format_.channels) * format_.blockSize;
+			auto output = std::vector<f32>(input_.size());
+			auto current = ptr<const std::vector<f32>> { nullptr };
+			for (auto block = 0uz; block * stride < input_.size(); ++block) {
+				if (const auto next = valuesAt_(block); next != current) {
+					current = next;
+					apply(finalized, voice, prepare(finalized, eq, *current));
+				}
+				render(finalized, voice, input_.subspan(block * stride, stride), std::span { output }.subspan(block * stride, stride));
+			}
+			return output;
+		}
+
+		Energy windowEnergy(std::span<const f32> signal_, const u32 sampleRate_) {
+			constexpr auto size = 1024uz;
+			const auto fft = RealFft { static_cast<u32>(size) };
+			const auto firstHigh = (2000uz * size + sampleRate_ - 1uz) / sampleRate_;
+
+			auto frame = std::vector<f32>(size);
+			auto bins = std::vector<std::complex<f32>>(size / 2uz + 1uz);
+			auto result = Energy { 0., 0. };
+			for (auto at = 0uz; at + size <= signal_.size(); at += size / 4uz) {
+				for (auto i = 0uz; i < size; ++i) {
+					const auto window = .5 - .5 * std::cos(2. * std::numbers::pi * static_cast<f64>(i) / static_cast<f64>(size));
+					frame[i] = static_cast<f32>(signal_[at + i] * window);
+				}
+				fft.forward(frame, bins);
+
+				auto high = 0.;
+				auto total = 0.;
+				for (auto bin = 0uz; bin < bins.size(); ++bin) {
+					const auto power = static_cast<f64>(std::norm(bins[bin]));
+					total += power;
+					if (bin >= firstHigh) {
+						high += power;
+					}
+				}
+				result.high = std::max(result.high, high);
+				result.total = std::max(result.total, total);
+			}
+			return result;
+		}
+
+		std::vector<f32> expectNoClick(
+			const u32 sampleRate_,
+			const f64 frequency_,
+			ref<const std::vector<f32>> first_,
+			ref<const std::vector<f32>> second_,
+			const f64 highBoundDb_
+		) {
+			const auto size = std::size_t { defaultBlockSize(sampleRate_) };
+			const auto format = BlockFormat { .sampleRate = sampleRate_, .blockSize = defaultBlockSize(sampleRate_), .channels = 1u };
+			const auto input = sine(3uz * phase * size, frequency_, sampleRate_, .25F);
+			// Start up is left out of every measurement
+			const auto settle = (phase / 2uz) * size;
+
+			auto step = 0.F;
+			auto total = 0.;
+			for (const auto values : { &first_, &second_ }) {
+				const auto steady = renderEq(format, std::span { input }.first(phase * size), [values](std::size_t) { return values; });
+				const auto settled = std::span { steady }.subspan(settle);
+				step = std::max(step, largestStep(settled));
+				total = std::max(total, windowEnergy(settled, sampleRate_).total);
+			}
+
+			auto output = renderEq(
+				format,
+				input,
+				[&first_, &second_](const std::size_t block_) { return block_ >= phase && block_ < 2uz * phase ? &second_ : &first_; }
+			);
+			const auto switched = std::span { output }.subspan(settle);
+			const auto measured = largestStep(switched) / step;
+			const auto highDb = 10. * std::log10(windowEnergy(switched, sampleRate_).high / total);
+			std::cout << "parametricEq switch, " << sampleRate_ << " Hz, tone " << frequency_ << " Hz: step " << measured
+				<< ", above 2 kHz " << highDb << " dB\n";
+
+			EXPECT_LT(measured, 1.1F);
+			EXPECT_LT(highDb, highBoundDb_);
+			return output;
+		}
+	}
+}

@@ -26,26 +26,38 @@ namespace hg::test {
 	}
 
 	TEST(Compiler, ReordersConstChainIntoOneSpectralSection) {
-		auto pool = memory::PagePool { memory::Tag::eAudio };
-		auto graph = Graph {};
-		chain(graph, { eLowPass, eFftEq, eLowPass, eFftEq });
+		const auto expectOneSection = [](
+			std::initializer_list<NodeKind> chain_,
+			ref<const std::vector<NodeKind>> unordered_,
+			ref<const std::vector<NodeKind>> expected_
+		) {
+			auto pool = memory::PagePool { memory::Tag::eAudio };
+			auto graph = Graph {};
+			chain(graph, chain_);
 
-		const auto reordered = compile(pool, graph);
-		const auto original = compile(pool, graph, { .reorder = false });
-		ASSERT_TRUE(reordered && original);
+			const auto reordered = compile(pool, graph);
+			const auto original = compile(pool, graph, { .reorder = false });
+			ASSERT_TRUE(reordered && original);
 
-		const auto unordered = std::vector {
-			eInput, eLowPass, eAnalysis, eFftEq, eSynthesis, eLowPass, eAnalysis, eFftEq, eSynthesis, eOutput
+			EXPECT_EQ(kinds(reordered->order()), expected_);
+			EXPECT_EQ(kinds(reordered->originalOrder()), unordered_);
+			EXPECT_EQ(reordered->latency(), 768u);
+
+			EXPECT_EQ(kinds(original->order()), unordered_);
+			EXPECT_EQ(kinds(original->originalOrder()), unordered_);
+			EXPECT_EQ(original->latency(), 1536u);
 		};
-		const auto expected = std::vector { eInput, eLowPass, eLowPass, eAnalysis, eFftEq, eFftEq, eSynthesis, eOutput };
 
-		EXPECT_EQ(kinds(reordered->order()), expected);
-		EXPECT_EQ(kinds(reordered->originalOrder()), unordered);
-		EXPECT_EQ(reordered->latency(), 768u);
-
-		EXPECT_EQ(kinds(original->order()), unordered);
-		EXPECT_EQ(kinds(original->originalOrder()), unordered);
-		EXPECT_EQ(original->latency(), 1536u);
+		expectOneSection(
+			{ eLowPass, eFftEq, eLowPass, eFftEq },
+			{ eInput, eLowPass, eAnalysis, eFftEq, eSynthesis, eLowPass, eAnalysis, eFftEq, eSynthesis, eOutput },
+			{ eInput, eLowPass, eLowPass, eAnalysis, eFftEq, eFftEq, eSynthesis, eOutput }
+		);
+		expectOneSection(
+			{ eFftEq, eParametricEq, eFftEq },
+			{ eInput, eAnalysis, eFftEq, eSynthesis, eParametricEq, eAnalysis, eFftEq, eSynthesis, eOutput },
+			{ eInput, eParametricEq, eAnalysis, eFftEq, eFftEq, eSynthesis, eOutput }
+		);
 	}
 
 	TEST(Compiler, LiveAndBypassableNodesAreBarriers) {

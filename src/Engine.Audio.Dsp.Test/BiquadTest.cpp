@@ -199,14 +199,14 @@ namespace hg::test {
 
 	TEST(Biquad, SolvedBellsMeetTheSetGain) {
 		for (const auto rate : rates) {
-			for (ref<const std::array<f64, octaves>> curve : curves) {
-				auto bands = octaveBells(curve);
+			for (ref<const Curve> curve : curves) {
+				auto bands = octaveBells(curve.gains);
 				const auto error = solveBells(bands, rate);
 
 				EXPECT_LT(error, .01) << rate;
 				for (auto i = 0uz; i < octaves; ++i) {
 					SCOPED_TRACE(std::format("rate {} band {}", rate, i));
-					EXPECT_NEAR(summedDb(bands, rate, bands[i].frequency), curve[i], .01);
+					EXPECT_NEAR(summedDb(bands, rate, bands[i].frequency), curve.gains[i], .01);
 				}
 			}
 		}
@@ -215,17 +215,14 @@ namespace hg::test {
 	TEST(Biquad, SolvedBellsFollowTheAnalogCurveBetweenCentres) {
 		for (const auto rate : rates) {
 			const auto bound = rate == 96000u ? .2 : .85;
-			for (ref<const std::array<f64, octaves>> curve : curves) {
-				auto bands = octaveBells(curve);
+			for (ref<const Curve> curve : curves) {
+				auto bands = octaveBells(curve.gains);
 				solveBells(bands, rate);
 
 				auto worst = 0.;
 				for (auto i = 0uz; i < gridSize; ++i) {
 					const auto frequency = gridFrequency(i);
-					auto analog = 0.;
-					for (ref<const Band> band : bands) {
-						analog += analogDb(band, frequency);
-					}
+					const auto analog = analogSumDb(bands, frequency);
 					worst = std::max(worst, std::abs(summedDb(bands, rate, frequency) - analog));
 				}
 				EXPECT_LT(worst, bound) << "rate " << rate;

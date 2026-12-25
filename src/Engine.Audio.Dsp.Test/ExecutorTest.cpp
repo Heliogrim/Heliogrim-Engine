@@ -3,6 +3,7 @@
 
 /**/
 
+#include "NodeRun.hpp"
 #include "Signal.hpp"
 
 /**/
@@ -46,18 +47,44 @@ namespace hg::test {
 
 		using BandGains = std::array<f32, 10>;
 
-		/** Difference in dB relative to the signal between the chain rendered with and without reordering. */
+		/**
+		 * Difference in dB relative to the signal between the chain `filter, fftEq, filter, fftEq` rendered with and
+		 * without reordering. The parameters of each filter are set from index 0 on.
+		 */
+		f64 reorderDifferenceDb(
+			const u32 rate_,
+			const NodeKind filter_,
+			std::span<const f32> firstFilter_,
+			std::span<const f32> secondFilter_,
+			ref<const BandGains> first_,
+			ref<const BandGains> second_
+		);
+
+		/** `reorderDifferenceDb` with low passes at 1 and 4 kHz as the filters. */
 		f64 reorderDifferenceDb(const u32 rate_, ref<const BandGains> first_, ref<const BandGains> second_);
+
+		/** Sets the node to one bell per octave with gains of up to 3 dB. */
+		void setBells(ref<Graph> graph_, const NodeId node_);
 	}
 
 	TEST(Executor, ReorderedChainMatchesOriginalForModerateCurves) {
 		constexpr auto first = BandGains { 3.F, 2.F, 0.F, -2.F, -3.F, 0.F, 2.F, 4.F, 2.F, 0.F };
 		constexpr auto second = BandGains { 0.F, -3.F, -6.F, -3.F, 0.F, 3.F, 3.F, 0.F, -3.F, -6.F };
 
+		const auto firstBells = octaveBellValues({ 3.F, -3.F, 3.F, -3.F, 3.F, -3.F, 3.F, -3.F, 3.F, -3.F });
+		const auto secondBells = octaveBellValues({ -3.F, -3.F, 0.F, 3.F, 3.F, 0.F, -3.F, -3.F, 0.F, 3.F });
+		constexpr auto firstOfBells = BandGains { 3.F, 2.F, 0.F, -2.F, -3.F, 0.F, 2.F, 3.F, 2.F, 0.F };
+		constexpr auto secondOfBells = BandGains { 0.F, -3.F, -3.F, -3.F, 0.F, 3.F, 3.F, 0.F, -3.F, -3.F };
+
 		for (const auto rate : { 44100u, 48000u, 96000u }) {
-			const auto difference = reorderDifferenceDb(rate, first, second);
-			std::cout << "reorder difference, moderate curves, " << rate << " Hz: " << difference << " dB\n";
-			EXPECT_LT(difference, -40.) << rate;
+			const std::pair<ptr<const char>, f64> rows[] {
+				{ "low passes", reorderDifferenceDb(rate, first, second) },
+				{ "parametric EQs", reorderDifferenceDb(rate, eParametricEq, firstBells, secondBells, firstOfBells, secondOfBells) }
+			};
+			for (const auto& [filters, difference] : rows) {
+				std::cout << "reorder difference, moderate curves, " << filters << ", " << rate << " Hz: " << difference << " dB\n";
+				EXPECT_LT(difference, -40.) << filters << " " << rate;
+			}
 		}
 	}
 
@@ -297,7 +324,8 @@ namespace hg::test {
 	TEST(Executor, RenderDoesNotAllocate) {
 		auto pool = memory::PagePool { memory::Tag::eAudio };
 		auto graph = Graph {};
-		row(graph, { eInput, eLowPass, eFftEq, eGain, eOutput });
+		const auto ids = row(graph, { eInput, eLowPass, eFftEq, eParametricEq, eGain, eOutput });
+		setBells(graph, ids[3]);
 		const auto finalized = build(pool, graph, mono48k);
 		auto voice = VoiceState { pool, finalized };
 
@@ -422,10 +450,12 @@ namespace hg::test {
 	TEST(Executor, ApplyDoesNotAllocate) {
 		auto pool = memory::PagePool { memory::Tag::eAudio };
 		auto graph = Graph {};
-		const auto ids = row(graph, { eInput, eLowPass, eFftEq, eGain, eOutput });
+		const auto ids = row(graph, { eInput, eLowPass, eFftEq, eParametricEq, eGain, eOutput });
+		setBells(graph, ids[3]);
 		const auto finalized = build(pool, graph, mono48k);
 		auto voice = VoiceState { pool, finalized };
 		const auto update = prepare(finalized, ids[1], std::array { 2000.F });
+		const auto bands = prepare(finalized, ids[3], std::array { 1.F, 100.F, 6.F });
 
 		const auto input = noise(mono48k.blockSize);
 		auto output = std::vector<f32>(mono48k.blockSize);
@@ -438,6 +468,7 @@ namespace hg::test {
 		for (auto i = 0; i < 1000; ++i) {
 			if (i % 10 == 0) {
 				apply(finalized, voice, update);
+				apply(finalized, voice, bands);
 			}
 			render(finalized, voice, input, output);
 		}
@@ -537,6 +568,16 @@ namespace hg::test {
 		EXPECT_DEATH(apply(otherRate, voice, resampled), "");
 	}
 
+	TEST(ExecutorDeathTest, SetParameterRejectsPreparedKinds) {
+		auto pool = memory::PagePool { memory::Tag::eAudio };
+		auto graph = Graph {};
+		const auto ids = row(graph, { eInput, eParametricEq, eOutput });
+		const auto finalized = build(pool, graph, mono48k);
+		auto voice = VoiceState { pool, finalized };
+
+		EXPECT_DEATH(setParameter(finalized, voice, ids[1], 0u, 1.F), "");
+	}
+
 	TEST(Executor, FilterRecoversFromANonFiniteBlock) {
 		auto pool = memory::PagePool { memory::Tag::eAudio };
 		auto graph = Graph {};
@@ -623,12 +664,36 @@ namespace hg::test {
 		}
 
 		f64 reorderDifferenceDb(const u32 rate_, ref<const BandGains> first_, ref<const BandGains> second_) {
+			constexpr f32 low[] { 1000.F };
+			constexpr f32 high[] { 4000.F };
+			return reorderDifferenceDb(rate_, eLowPass, low, high, first_, second_);
+		}
+
+		void setBells(ref<Graph> graph_, const NodeId node_) {
+			const auto values = octaveBellValues({ 3.F, -3.F, 3.F, -3.F, 3.F, -3.F, 3.F, -3.F, 3.F, -3.F });
+			for (auto i = 0u; i < values.size(); ++i) {
+				graph_.set(node_, i, { .value = values[i] });
+			}
+		}
+
+		f64 reorderDifferenceDb(
+			const u32 rate_,
+			const NodeKind filter_,
+			std::span<const f32> firstFilter_,
+			std::span<const f32> secondFilter_,
+			ref<const BandGains> first_,
+			ref<const BandGains> second_
+		) {
 			auto pool = memory::PagePool { memory::Tag::eAudio };
 			auto graph = Graph {};
-			const auto ids = row(graph, { eInput, eLowPass, eFftEq, eLowPass, eFftEq, eOutput });
+			const auto ids = row(graph, { eInput, filter_, eFftEq, filter_, eFftEq, eOutput });
 
-			graph.set(ids[1], 0u, { .value = 1000.F });
-			graph.set(ids[3], 0u, { .value = 4000.F });
+			for (auto i = 0u; i < firstFilter_.size(); ++i) {
+				graph.set(ids[1], i, { .value = firstFilter_[i] });
+			}
+			for (auto i = 0u; i < secondFilter_.size(); ++i) {
+				graph.set(ids[3], i, { .value = secondFilter_[i] });
+			}
 			for (auto band = 0u; band < first_.size(); ++band) {
 				graph.set(ids[2], band, { .value = first_[band] });
 				graph.set(ids[4], band, { .value = second_[band] });

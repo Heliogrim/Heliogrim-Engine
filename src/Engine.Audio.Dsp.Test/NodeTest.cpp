@@ -125,7 +125,7 @@ namespace hg::test {
 		constexpr auto inf = std::numeric_limits<f32>::infinity();
 		constexpr auto nan = std::numeric_limits<f32>::quiet_NaN();
 
-		for (const auto kind : { NodeKind::eSine, NodeKind::eGain, NodeKind::eLowPass, NodeKind::eHighPass, NodeKind::eFftEq }) {
+		for (const auto kind : { NodeKind::eSine, NodeKind::eGain, NodeKind::eLowPass, NodeKind::eHighPass, NodeKind::eFftEq, NodeKind::eParametricEq }) {
 			const auto count = nodeInfo(kind).parameters.size();
 			for (const auto value : { inf, -inf, nan, 20000.F }) {
 				SCOPED_TRACE(testing::Message {} << nodeInfo(kind).name << " " << value);
@@ -136,6 +136,32 @@ namespace hg::test {
 				EXPECT_TRUE(allFinite(output));
 			}
 		}
+
+		// The values above switch every band of the Parametric EQ to the same end, here each type meets each end
+		for (const auto type : { 1.F, 2.F, 3.F, 4.F }) {
+			for (const auto frequency : { 10.F, 20000.F }) {
+				for (const auto gain : { -24.F, 24.F }) {
+					for (const auto q : { .1F, 20.F }) {
+						SCOPED_TRACE(testing::Message {} << type << " " << frequency << " " << gain << " " << q);
+						auto values = std::vector<f32> {};
+						for (auto band = 0u; band < 10u; ++band) {
+							values.append_range(std::array { type, frequency, gain, q });
+						}
+						auto node = NodeRun { NodeKind::eParametricEq, 44100u };
+						node.finalize(values);
+
+						// The output alone cannot show a bad design, because a sample that is not finite becomes 0
+						auto biquads = std::array<BiquadCoefficients, 10> {};
+						std::memcpy(biquads.data(), node.constants().data(), sizeof(biquads));
+						for (ref<const BiquadCoefficients> biquad : biquads) {
+							EXPECT_TRUE(allFinite(biquad));
+						}
+
+						EXPECT_TRUE(allFinite(node.run(noise(16u * 256u))));
+					}
+				}
+			}
+		}
 	}
 
 	TEST(Node, ChannelsAreIndependentAndInputIsUntouched) {
@@ -143,7 +169,7 @@ namespace hg::test {
 		const auto signals = noise(2u * count);
 		const auto channels = std::array { std::span { signals }.first(count), std::span { signals }.subspan(count) };
 
-		for (const auto kind : { NodeKind::eGain, NodeKind::eLowPass, NodeKind::eHighPass, NodeKind::eFftEq }) {
+		for (const auto kind : { NodeKind::eGain, NodeKind::eLowPass, NodeKind::eHighPass, NodeKind::eFftEq, NodeKind::eParametricEq }) {
 			SCOPED_TRACE(nodeInfo(kind).name);
 			const auto values = std::vector<f32>(nodeInfo(kind).parameters.size(), 3.F);
 			auto both = NodeRun { kind, 96000u, 2u };
@@ -187,6 +213,7 @@ namespace hg::test {
 				Expected { eLowPass, "lowPass", eTime, eTime, true, 2uz, 0u },
 				Expected { eHighPass, "highPass", eTime, eTime, true, 2uz, 0u },
 				Expected { eFftEq, "fftEq", eSpectral, eSpectral, true, 10uz, 0u },
+				Expected { eParametricEq, "parametricEq", eTime, eTime, true, 40uz, 0u },
 				Expected { eAnalysis, "analysis", eTime, eSpectral, false, 0uz, 0u },
 				Expected { eSynthesis, "synthesis", eSpectral, eTime, false, 0uz, 768u }
 			}) {
@@ -199,6 +226,35 @@ namespace hg::test {
 			EXPECT_EQ(info.parameters.size(), expected.parameters);
 			EXPECT_EQ(info.latency, expected.latency);
 		}
+
+		const auto parameters = nodeInfo(eParametricEq).parameters;
+		for (const auto band : { 0uz, 9uz }) {
+			const ParameterInfo expected[] {
+				{ "type", 0.F, 4.F, 0.F },
+				{ "frequency", 10.F, 20000.F, band == 0uz ? 31.25F : 16000.F },
+				{ "gain", -24.F, 24.F, 0.F },
+				{ "q", .1F, 20.F, 1.414F }
+			};
+			for (auto field = 0uz; field < 4uz; ++field) {
+				SCOPED_TRACE(testing::Message {} << "band " << band << " field " << field);
+				ref<const ParameterInfo> parameter = parameters[band * 4uz + field];
+				EXPECT_EQ(parameter.name, expected[field].name);
+				EXPECT_EQ(parameter.min, expected[field].min);
+				EXPECT_EQ(parameter.max, expected[field].max);
+				EXPECT_EQ(parameter.initial, expected[field].initial);
+			}
+		}
+
+		// The type is rounded to the nearest one
+		const auto input = noise(4096uz);
+		const auto typed = [&input](const f32 type_) {
+			auto values = octaveBellValues({ 12.F });
+			values[0] = type_;
+			auto node = NodeRun { eParametricEq, 48000u };
+			node.finalize(values);
+			return node.run(input);
+		};
+		EXPECT_EQ(typed(1.6F), typed(2.F));
 	}
 
 	TEST(Node, CopyWithoutInputWritesSilence) {

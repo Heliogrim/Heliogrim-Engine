@@ -69,6 +69,17 @@ namespace hg::engine::audio::dsp {
 		bool primed;
 	};
 
+	inline constexpr auto parametricEqBands = 10uz;
+
+	using ParametricEqBiquads = std::array<BiquadCoefficients, parametricEqBands>;
+
+	struct ParametricEqState {
+		ParametricEqBiquads last;
+		/** Per channel and band the last two inputs, then the last two outputs, in double precision like `FilterState`. */
+		std::array<std::array<std::array<f64, 4>, parametricEqBands>, 8> history;
+		bool primed;
+	};
+
 	/* Kernels, defined in `Node/`. */
 
 	void finalizeSine(ref<const BlockFormat>, std::span<const f32> values_, std::span<std::byte> constants_, ref<const RealFft> fft_) noexcept;
@@ -103,4 +114,13 @@ namespace hg::engine::audio::dsp {
 	) noexcept;
 
 	void processFftEq(ref<const ProcessArgs> args_) noexcept;
+
+	void finalizeParametricEq(
+		ref<const BlockFormat> format_,
+		std::span<const f32> values_,
+		std::span<std::byte> constants_,
+		ref<const RealFft> fft_
+	) noexcept;
+
+	void processParametricEq(ref<const ProcessArgs> args_) noexcept;
 }
