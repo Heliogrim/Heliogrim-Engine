@@ -2,10 +2,12 @@
 
 /**/
 
+#include <Engine.Cell.Test/FakeStreaming.hpp>
 #include <Engine.Scheduler.Test/TestSchedulerEngine.hpp>
-
-#include <Engine.Cell.Test/CellFixtures.hpp>
 #include <Heliogrim.Test/SpawnEngine.hpp>
+#include <Heliogrim.Test/TestSupport.hpp>
+
+#include "SyntheticCellSet.hpp"
 
 import Engine.ACS;
 import Engine.Cell;
@@ -38,10 +40,6 @@ namespace hg::test {
 		/* Sector alignment of an unbuffered read on the test volume. */
 		constexpr u64 alignUnit = 4096uLL;
 
-		[[nodiscard]] constexpr u64 down(const u64 at_) { return at_ / alignUnit * alignUnit; }
-
-		[[nodiscard]] constexpr u64 up(const u64 at_) { return (at_ + alignUnit - 1uLL) / alignUnit * alignUnit; }
-
 		const auto ioGuid = CellManifestGuid { Guid { 1u, 2u, 3u, 4uLL } };
 		const auto ioKey = CellKey { CellCoord { 1, 2 }, surfaceLayer };
 		constexpr auto ioActors = std::array { 2u, 1u, 3u };
@@ -56,124 +54,57 @@ namespace hg::test {
 			std::array<CellIoRange, 3> groups;
 		};
 
-		[[nodiscard]] Layout layoutOf(ref<const stdfs::path> path_) {
-			auto bytes = readFile(path_).value();
-			auto blob = ByteSpanBlob { std::span<_::byte> { reinterpret_cast<ptr<_::byte>>(bytes.data()), bytes.size() } };
-			auto active = storage::package::readActiveSlot(blob);
-			EXPECT_TRUE(active.has_value());
-			const auto& header = active.value().slot.header;
-			auto layout = Layout {
-				.slots = { 0uLL, packageContentBaseV2 },
-				.index = { static_cast<u64>(header.indexOffset), static_cast<u64>(header.indexSize) },
-				.header = {},
-				.groups = {}
-			};
-			auto linker = storage::package::readLinker(blob, active.value());
-			EXPECT_TRUE(linker.has_value());
-			for (const auto& [guid, linked] : linker.value()) {
-				const auto range = CellIoRange {
-					packageContentBaseV2 + static_cast<u64>(linked.data.offset), static_cast<u64>(linked.data.size)
-				};
-				if (guid == headerArchiveGuid(ioGuid, ioKey)) {
-					layout.header = range;
-				}
-				for (auto idx = 0u; idx < 3u; ++idx) {
-					if (guid == groupArchiveGuid(ioGuid, ioKey, idx)) {
-						layout.groups[idx] = range;
-					}
-				}
-			}
-			return layout;
-		}
-
-		void patch(ref<const stdfs::path> path_, const u64 offset_, const u64 size_, const char value_) {
-			auto file = std::fstream { path_, std::ios::binary | std::ios::in | std::ios::out };
-			file.seekp(static_cast<std::streamoff>(offset_));
-			const auto fill = std::string(static_cast<size_t>(size_), value_);
-			file.write(fill.data(), static_cast<std::streamsize>(fill.size()));
-		}
-
 		struct Got {
 			ResidentSlot slot;
 			Result<DecodedArchive, diag::Diagnostics> result;
 		};
 
+		struct Completed {
+			ResidentSlot slot;
+			bool ok;
+			u64 bytes;
+		};
+
+		[[nodiscard]] constexpr u64 down(const u64 at_);
+
+		[[nodiscard]] constexpr u64 up(const u64 at_);
+
+		[[nodiscard]] Layout layoutOf(ref<const stdfs::path> path_);
+
+		void patch(ref<const stdfs::path> path_, const u64 offset_, const u64 size_, const char value_);
+
 		/* No deadline: worker latency is not the test's subject; a hang is caught by the test runner. */
-		void waitUntil(const auto& done_) {
-			while (not done_()) {
-				std::this_thread::yield();
-			}
-		}
+		void waitUntil(const auto& done_);
 
 		/* Waits until every slot is idle and every io buffer is released, without draining. */
-		void waitIdle(ref<CellIo> cio_, std::initializer_list<ResidentSlot> slots_) {
-			waitUntil([&] {
-				return cio_.liveBuffers() == 0u && std::ranges::all_of(slots_, [&](const auto slot_) { return cio_.idle(slot_); });
-			});
-		}
+		void waitIdle(ref<CellIo> cio_, std::initializer_list<ResidentSlot> slots_);
 
 		/* Waits until every slot is idle and every io buffer is released, then drains everything reported. */
-		[[nodiscard]] Vector<Got> settle(ref<CellIo> cio_, std::initializer_list<ResidentSlot> slots_) {
-			waitIdle(cio_, slots_);
-			auto out = Vector<Got> {};
-			cio_.drain([&](ResidentSlot slot_, mref<Result<DecodedArchive, diag::Diagnostics>> result_) {
-				out.push_back(Got { slot_, ::hg::move(result_) });
-			});
-			return out;
-		}
+		[[nodiscard]] Vector<Got> settle(ref<CellIo> cio_, std::initializer_list<ResidentSlot> slots_);
 
-		[[nodiscard]] bool hasKey(ref<const diag::Diagnostics> diags_, std::initializer_list<StringView> keys_) {
-			for (const auto& item : diags_) {
-				for (const auto key : keys_) {
-					if (item.code()->key == key) {
-						return true;
-					}
-				}
-			}
-			return false;
-		}
+		[[nodiscard]] bool hasKey(ref<const diag::Diagnostics> diags_, std::initializer_list<StringView> keys_);
 
-		[[nodiscard]] size_t okCount(ref<const Vector<Got>> got_, const ResidentSlot slot_) {
-			return static_cast<size_t>(
-				std::ranges::count_if(got_, [&](ref<const Got> g_) { return g_.slot == slot_ && g_.result.has_value(); })
-			);
-		}
+		[[nodiscard]] size_t okCount(ref<const Vector<Got>> got_, const ResidentSlot slot_);
 
 		/* The aligned requests one logical range issues, in order. */
-		void appendChunks(ref<Vector<CellIoRange>> out_, const CellIoRange range_) {
-			const auto end = up(range_.offset + range_.size);
-			for (auto at = down(range_.offset); at < end; at += cellIoRequestMaxBytes) {
-				out_.push_back({ at, std::min(cellIoRequestMaxBytes, end - at) });
-			}
-		}
+		void appendChunks(ref<Vector<CellIoRange>> out_, const CellIoRange range_);
 
-		void expectRequests(ref<const Vector<CellIoRange>> requests_, ref<const Vector<CellIoRange>> expected_) {
-			ASSERT_EQ(requests_.size(), expected_.size());
-			for (auto idx = 0uz; idx < expected_.size(); ++idx) {
-				EXPECT_EQ(requests_[idx].offset, expected_[idx].offset) << "request " << idx;
-				EXPECT_EQ(requests_[idx].size, expected_[idx].size) << "request " << idx;
-			}
-		}
+		void expectRequests(ref<const Vector<CellIoRange>> requests_, ref<const Vector<CellIoRange>> expected_);
 
 		/* The file offset of the value tag after the first `@type` key inside a range. */
-		[[nodiscard]] u64 typeTagIn(ref<const stdfs::path> path_, const CellIoRange range_) {
-			const auto bytes = readFile(path_).value();
-			const auto key = std::string_view { "@type" };
-			const auto from = bytes.begin() + static_cast<std::ptrdiff_t>(range_.offset);
-			const auto found = std::ranges::search(
-				std::ranges::subrange { from, from + static_cast<std::ptrdiff_t>(range_.size) },
-				key,
-				{},
-				[](const std::byte b_) { return static_cast<char>(b_); }
-			);
-			EXPECT_FALSE(found.empty());
-			return static_cast<u64>(found.end() - bytes.begin());
-		}
+		[[nodiscard]] u64 typeTagIn(ref<const stdfs::path> path_, const CellIoRange range_);
+
+		/* Drains the backend until `count_` cells reported. */
+		[[nodiscard]] Vector<Completed> pump(ref<PackageCellBackend> backend_, const size_t count_);
+
+		[[nodiscard]] ManifestRow rowFor(String locator_, const u64 packageBytes_);
 
 		class CellIoTest :
 			public ::testing::Test {
 		protected:
-			uptr<HeliogrimApi::test_engine::SpawnEngine> _engine;
+			/* Written once; tests that change files work on a copy, see useOwnCopy. */
+			static inline stdfs::path _packages;
+
 			/* Group decoding checks record types against the published schemes. */
 			uptr<engine::SerializationModule> _serial = make_uptr<engine::SerializationModule>();
 			uptr<engine::core::Modules> _modules = make_uptr<engine::core::Modules>();
@@ -181,8 +112,9 @@ namespace hg::test {
 			stdfs::path _cell;
 			stdfs::path _assetCell;
 
-			void writeSample(ref<const stdfs::path> path_, ref<const CellHeader> header_) {
-				auto store = PackageStore { _dir };
+		protected:
+			static void writeSample(ref<const stdfs::path> path_, ref<const CellHeader> header_) {
+				auto store = PackageStore { _packages };
 				auto owners = Vector<VolatileActor<>> {};
 				auto groups = Vector<Vector<nmpt<Actor>>> { {}, {}, {} };
 				for (auto group = 0u; group < ioActors.size(); ++group) {
@@ -199,27 +131,45 @@ namespace hg::test {
 				}));
 			}
 
-			void SetUp() override {
-				_engine = make_uptr<HeliogrimApi::test_engine::SpawnEngine>();
-				_engine->_serialization->addActorScheme<Actor>();
-				_dir = makeTempDir("io");
-				_cell = _dir / "cell.hgpkg";
-
-				_assetCell = _dir / "assets.hgpkg";
-				writeSample(_cell, sampleHeader(ioGuid, ioKey, ioActors, ioRender));
+			static void SetUpTestSuite() {
+				const auto engine = make_uptr<HeliogrimApi::test_engine::SpawnEngine>();
+				engine->_serialization->addActorScheme<Actor>();
+				_packages = makeTempDir("io");
+				writeSample(_packages / "cell.hgpkg", sampleHeader(ioGuid, ioKey, ioActors, ioRender));
 				auto withAssets = sampleHeader(ioGuid, ioKey, ioActors, ioRender);
 				withAssets.assets.render.push_back(textureAsset);
 				withAssets.assets.physics.push_back(physicsAsset);
-				writeSample(_assetCell, withAssets);
-				/* The scheduler test engine replaces this one; the schemes stay published. */
-				_engine.reset();
+				writeSample(_packages / "assets.hgpkg", withAssets);
+			}
+
+			static void TearDownTestSuite() {
+				std::error_code ec {};
+				stdfs::remove_all(_packages, ec);
+			}
+
+			void useDir(ref<const stdfs::path> dir_) {
+				_dir = dir_;
+				_cell = _dir / "cell.hgpkg";
+				_assetCell = _dir / "assets.hgpkg";
+			}
+
+			void useOwnCopy() {
+				useDir(makeTempDir("io"));
+				stdfs::copy_file(_packages / "cell.hgpkg", _cell);
+				stdfs::copy_file(_packages / "assets.hgpkg", _assetCell);
+			}
+
+			void SetUp() override {
+				useDir(_packages);
 				_serial->addActorScheme<Actor>();
 				_modules->addRootModule(*_serial);
 			}
 
 			void TearDown() override {
-				std::error_code ec {};
-				stdfs::remove_all(_dir, ec);
+				if (_dir != _packages) {
+					std::error_code ec {};
+					stdfs::remove_all(_dir, ec);
+				}
 			}
 
 			void runIo(const u32 budget_, std::function<void(ref<CellIo>)> fn_) {
@@ -255,30 +205,9 @@ namespace hg::test {
 			}
 		};
 
-		struct Completed {
-			ResidentSlot slot;
-			bool ok;
-			u64 bytes;
-		};
-
-		/* Drains the backend until `count_` cells reported. */
-		[[nodiscard]] Vector<Completed> pump(ref<PackageCellBackend> backend_, const size_t count_) {
-			auto out = Vector<Completed> {};
-			waitUntil([&] {
-				backend_.drainCompleted([&](ResidentSlot slot_, bool ok_, u64 bytes_) { out.push_back({ slot_, ok_, bytes_ }); });
-				return out.size() >= count_;
-			});
-			return out;
-		}
-
-		[[nodiscard]] ManifestRow rowFor(String locator_, const u64 packageBytes_) {
-			return ManifestRow { .key = ioKey, .level = {}, .locator = ::hg::move(locator_), .packageBytes = packageBytes_, .actorCount = 6u, .yMin = 0.F, .yMax = 0.F };
-		}
-
-		TEST_F(CellIoTest, TagCarriesSubsystemAndSlot) {
+		TEST(CellIoTag, CarriesSubsystemAndSlot) {
 			static_assert(cellIoTag(ResidentSlot { 7u }) == (0x0CE1uLL << 48 | 7uLL));
 			static_assert(cellIoTag(ResidentSlot { 0xFFFF'FFFFu }) >> 48 == cellIoSubsystem);
-			SUCCEED();
 		}
 
 		TEST_F(CellIoTest, GroupsAreReadNearestFirst) {
@@ -329,8 +258,10 @@ namespace hg::test {
 					if (not g.result.has_value()) {
 						continue;
 					}
+
 					if (std::holds_alternative<CellHeader>(g.result.value().content)) {
 						++headers;
+
 					} else {
 						records += std::get<DecodedGroup>(g.result.value().content).recordCount;
 					}
@@ -371,6 +302,7 @@ namespace hg::test {
 		}
 
 		TEST_F(CellIoTest, RequestsWithinCaps) {
+			useOwnCopy();
 			constexpr u64 total = 2uLL * 1024uLL * 1024uLL;
 			constexpr u32 budget = 512u * 1024u;
 			const auto big = _dir / "big.bin";
@@ -404,6 +336,7 @@ namespace hg::test {
 		}
 
 		TEST_F(CellIoTest, CorruptIndexFailsCellOnce) {
+			useOwnCopy();
 			const auto layout = layoutOf(_cell);
 			patch(_cell, layout.index.offset + layout.index.size / 2uLL, 8uLL, '\x5A');
 			runIo(1u << 20, [&](ref<CellIo> cio_) {
@@ -416,6 +349,7 @@ namespace hg::test {
 		}
 
 		TEST_F(CellIoTest, OversizedLinkerEntryIsMalformed) {
+			useOwnCopy();
 			const auto layout = layoutOf(_cell);
 			auto bytes = readFile(_cell).value();
 			const auto view = std::span<_::byte> { reinterpret_cast<ptr<_::byte>>(bytes.data()), bytes.size() };
@@ -431,8 +365,9 @@ namespace hg::test {
 			active.slot.indexCrc32 = crypto::crc32Of(index);
 			active.slot.crc32 = storage::package::computeSlotCrc(active.slot);
 			std::memcpy(view.data() + active.index * packageSlotSize, &active.slot, sizeof(active.slot));
-			std::ofstream { _cell, std::ios::binary | std::ios::trunc }
-				.write(reinterpret_cast<const char*>(view.data()), static_cast<std::streamsize>(view.size()));
+			auto out = std::ofstream { _cell, std::ios::binary | std::ios::trunc };
+			out.write(reinterpret_cast<ptr<const char>>(view.data()), static_cast<std::streamsize>(view.size()));
+			out.close();
 			runIo(1u << 20, [&](ref<CellIo> cio_) {
 				cio_.submitIndex(ResidentSlot { 1u }, _cell, headerArchiveGuid(ioGuid, ioKey));
 				const auto got = settle(cio_, { ResidentSlot { 1u } });
@@ -443,6 +378,7 @@ namespace hg::test {
 		}
 
 		TEST_F(CellIoTest, CorruptGroupRecordIsMalformedNotThrown) {
+			useOwnCopy();
 			const auto layout = layoutOf(_cell);
 			/* An undefined slot tag in place of one record's `@type` value tag. */
 			patch(_cell, typeTagIn(_cell, layout.groups[1]), 1uLL, '\0');
@@ -457,6 +393,7 @@ namespace hg::test {
 						EXPECT_FALSE(g.result.value().archive == groupArchiveGuid(ioGuid, ioKey, 1u));
 						continue;
 					}
+
 					++failed;
 					EXPECT_TRUE(hasKey(g.result.error(), { "package-malformed" }));
 				}
@@ -481,6 +418,7 @@ namespace hg::test {
 		}
 
 		TEST_F(CellIoTest, CancelDropsQueuedResultsAfterPartialFailure) {
+			useOwnCopy();
 			const auto layout = layoutOf(_cell);
 			patch(_cell, typeTagIn(_cell, layout.groups[1]), 1uLL, '\0');
 			runIo(1u << 20, [&](ref<CellIo> cio_) {
@@ -514,6 +452,7 @@ namespace hg::test {
 		}
 
 		TEST_F(CellIoTest, MissingPackageFails) {
+			useOwnCopy();
 			stdfs::remove(_cell);
 			runIo(1u << 20, [&](ref<CellIo> cio_) {
 				cio_.submitIndex(ResidentSlot { 1u }, _cell, headerArchiveGuid(ioGuid, ioKey));
@@ -567,6 +506,23 @@ namespace hg::test {
 			});
 		}
 
+		TEST_F(CellIoTest, GatedReadsParkAndWakeOnReleaseAndCancel) {
+			// A one byte budget admits a single chunk at a time, so every other read parks.
+			runIo(1u, [&](ref<CellIo> cio_) {
+				for (auto slot = 1u; slot <= 4u; ++slot) {
+					cio_.submitIndex(ResidentSlot { slot }, _cell, headerArchiveGuid(ioGuid, ioKey));
+				}
+				cio_.cancel(ResidentSlot { 4u });
+				const auto got = settle(cio_, { ResidentSlot { 1u }, ResidentSlot { 2u }, ResidentSlot { 3u }, ResidentSlot { 4u } });
+
+				for (auto slot = 1u; slot <= 3u; ++slot) {
+					EXPECT_EQ(okCount(got, ResidentSlot { slot }), 4uz) << "slot " << slot;
+				}
+				EXPECT_EQ(okCount(got, ResidentSlot { 4u }), 0uz);
+				EXPECT_EQ(cio_.bytesInFlight(), 0uLL);
+			});
+		}
+
 		TEST_F(CellIoTest, GroupReReadIsOneArchive) {
 			const auto layout = layoutOf(_cell);
 			const auto group = layout.groups[2];
@@ -577,7 +533,7 @@ namespace hg::test {
 				ASSERT_EQ(got.size(), 1uz);
 				ASSERT_TRUE(got.front().result.has_value());
 				const auto& decoded = got.front().result.value();
-				EXPECT_TRUE(decoded.archive == guid);
+				EXPECT_EQ(decoded.archive, guid);
 				EXPECT_EQ(decoded.offset, group.offset);
 				EXPECT_EQ(decoded.size, group.size);
 				ASSERT_TRUE(std::holds_alternative<DecodedGroup>(decoded.content));
@@ -589,20 +545,33 @@ namespace hg::test {
 			});
 		}
 
+		TEST_F(CellIoTest, BeginLoadRefusesABusySlot) {
+			auto ready = [](AssetGuid) { return AssetReadiness::eReady; };
+			runBackend(1u << 20, ready, [&](ref<PackageCellBackend> backend_, ref<diag::CollectingSink>) {
+				const auto row = rowFor("cell.hgpkg", 1uLL << 20);
+				EXPECT_TRUE(backend_.beginLoad(ioKey, ResidentSlot { 1u }, row, {}));
+				EXPECT_FALSE(backend_.beginLoad(ioKey, ResidentSlot { 1u }, row, {}));
+
+				const auto done = pump(backend_, 1uz);
+				ASSERT_EQ(done.size(), 1uz);
+				EXPECT_TRUE(done.front().ok);
+				waitUntil([&] { return backend_.release(done.front().slot); });
+			});
+		}
+
 		TEST_F(CellIoTest, PackageAboveBytesBudgetStillLoads) {
 			const auto layout = layoutOf(_cell);
 			const auto decoded = layout.header.size + layout.groups[0].size + layout.groups[1].size + layout.groups[2].size;
 			auto ready = [](AssetGuid) { return AssetReadiness::eReady; };
 			runBackend(1u << 20, ready, [&](ref<PackageCellBackend> backend_, ref<diag::CollectingSink> sink_) {
 				const auto big = rowFor("cell.hgpkg", 3uLL << 20);
-				// Each start counts one request of at most 256 KiB, so four fit into 1 MiB and the fifth waits.
-				for (auto slot = 1u; slot <= 4u; ++slot) {
+				// The backend admits every idle slot; CellIo's per-request gate alone holds the budget.
+				for (auto slot = 1u; slot <= 5u; ++slot) {
 					EXPECT_TRUE(backend_.beginLoad(ioKey, ResidentSlot { slot }, big, {})) << "slot " << slot;
 				}
-				EXPECT_FALSE(backend_.beginLoad(ioKey, ResidentSlot { 5u }, big, {}));
 
-				const auto done = pump(backend_, 4uz);
-				ASSERT_EQ(done.size(), 4uz);
+				const auto done = pump(backend_, 5uz);
+				ASSERT_EQ(done.size(), 5uz);
 				for (const auto& cell : done) {
 					EXPECT_TRUE(cell.ok);
 					// Decoded header and group archives only; the transient read buffers are gone.
@@ -611,8 +580,7 @@ namespace hg::test {
 					waitUntil([&] { return backend_.release(cell.slot); });
 				}
 				EXPECT_LE(backend_.io().peakBytesInFlight(), 1uLL << 20);
-				EXPECT_TRUE(backend_.beginLoad(ioKey, ResidentSlot { 5u }, big, {}));
-				EXPECT_EQ(pump(backend_, 1uz).size(), 1uz);
+				EXPECT_EQ(backend_.bytesInFlight(), 0uLL);
 				EXPECT_FALSE(sink_.hasErrors());
 			});
 		}
@@ -624,9 +592,11 @@ namespace hg::test {
 				if (guid_ == textureAsset) {
 					return textureReady.load() ? AssetReadiness::eReady : AssetReadiness::ePending;
 				}
+
 				if (guid_ == physicsAsset) {
 					return physicsFails.load() ? AssetReadiness::eFailed : AssetReadiness::eReady;
 				}
+
 				return AssetReadiness::eFailed;
 			};
 			runBackend(1u << 20, readiness, [&](ref<PackageCellBackend> backend_, ref<diag::CollectingSink> sink_) {
@@ -692,8 +662,137 @@ namespace hg::test {
 				holdLoads = false;
 				streamer.updateSource(id, centre);
 				ASSERT_TRUE(stepUntil(loaded));
+				// One byte account: the streamer reports the io gate.
+				EXPECT_EQ(streamer.stats().bytesInFlight, backend_.bytesInFlight());
+				EXPECT_EQ(backend_.bytesInFlight(), backend_.io().bytesInFlight());
+				EXPECT_LE(backend_.io().peakBytesInFlight(), 1u << 20);
 				EXPECT_FALSE(sink_.hasErrors());
 			});
+		}
+	}
+
+	/**/
+
+	namespace {
+		constexpr u64 down(const u64 at_) { return at_ / alignUnit * alignUnit; }
+
+		constexpr u64 up(const u64 at_) { return (at_ + alignUnit - 1uLL) / alignUnit * alignUnit; }
+
+		Layout layoutOf(ref<const stdfs::path> path_) {
+			auto bytes = readFile(path_).value();
+			auto blob = ByteSpanBlob { std::span<_::byte> { reinterpret_cast<ptr<_::byte>>(bytes.data()), bytes.size() } };
+			auto active = storage::package::readActiveSlot(blob);
+			EXPECT_TRUE(active.has_value());
+			const auto& header = active.value().slot.header;
+			auto layout = Layout {
+				.slots = { 0uLL, packageContentBaseV2 },
+				.index = { static_cast<u64>(header.indexOffset), static_cast<u64>(header.indexSize) },
+				.header = {},
+				.groups = {}
+			};
+			auto linker = storage::package::readLinker(blob, active.value());
+			EXPECT_TRUE(linker.has_value());
+			for (const auto& [guid, linked] : linker.value()) {
+				const auto range = CellIoRange {
+					packageContentBaseV2 + static_cast<u64>(linked.data.offset), static_cast<u64>(linked.data.size)
+				};
+				if (guid == headerArchiveGuid(ioGuid, ioKey)) {
+					layout.header = range;
+				}
+				for (auto idx = 0u; idx < 3u; ++idx) {
+					if (guid == groupArchiveGuid(ioGuid, ioKey, idx)) {
+						layout.groups[idx] = range;
+					}
+				}
+			}
+			return layout;
+		}
+
+		void patch(ref<const stdfs::path> path_, const u64 offset_, const u64 size_, const char value_) {
+			auto file = std::fstream { path_, std::ios::binary | std::ios::in | std::ios::out };
+			file.seekp(static_cast<std::streamoff>(offset_));
+			const auto fill = std::string(static_cast<size_t>(size_), value_);
+			file.write(fill.data(), static_cast<std::streamsize>(fill.size()));
+		}
+
+		void waitUntil(const auto& done_) {
+			while (not done_()) {
+				std::this_thread::yield();
+			}
+		}
+
+		void waitIdle(ref<CellIo> cio_, std::initializer_list<ResidentSlot> slots_) {
+			waitUntil([&] {
+				return cio_.liveBuffers() == 0u && std::ranges::all_of(slots_, [&](const auto slot_) { return cio_.idle(slot_); });
+			});
+		}
+
+		Vector<Got> settle(ref<CellIo> cio_, std::initializer_list<ResidentSlot> slots_) {
+			waitIdle(cio_, slots_);
+			auto out = Vector<Got> {};
+			cio_.drain([&](ResidentSlot slot_, mref<Result<DecodedArchive, diag::Diagnostics>> result_) {
+				out.push_back(Got { slot_, ::hg::move(result_) });
+			});
+			return out;
+		}
+
+		bool hasKey(ref<const diag::Diagnostics> diags_, std::initializer_list<StringView> keys_) {
+			for (const auto& item : diags_) {
+				for (const auto key : keys_) {
+					if (item.code()->key == key) {
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+		size_t okCount(ref<const Vector<Got>> got_, const ResidentSlot slot_) {
+			return static_cast<size_t>(
+				std::ranges::count_if(got_, [&](ref<const Got> g_) { return g_.slot == slot_ && g_.result.has_value(); })
+			);
+		}
+
+		void appendChunks(ref<Vector<CellIoRange>> out_, const CellIoRange range_) {
+			const auto end = up(range_.offset + range_.size);
+			for (auto at = down(range_.offset); at < end; at += cellIoRequestMaxBytes) {
+				out_.push_back({ at, std::min(cellIoRequestMaxBytes, end - at) });
+			}
+		}
+
+		void expectRequests(ref<const Vector<CellIoRange>> requests_, ref<const Vector<CellIoRange>> expected_) {
+			ASSERT_EQ(requests_.size(), expected_.size());
+			for (auto idx = 0uz; idx < expected_.size(); ++idx) {
+				EXPECT_EQ(requests_[idx].offset, expected_[idx].offset) << "request " << idx;
+				EXPECT_EQ(requests_[idx].size, expected_[idx].size) << "request " << idx;
+			}
+		}
+
+		u64 typeTagIn(ref<const stdfs::path> path_, const CellIoRange range_) {
+			const auto bytes = readFile(path_).value();
+			const auto key = std::string_view { "@type" };
+			const auto from = bytes.begin() + static_cast<std::ptrdiff_t>(range_.offset);
+			const auto found = std::ranges::search(
+				std::ranges::subrange { from, from + static_cast<std::ptrdiff_t>(range_.size) },
+				key,
+				{},
+				[](const std::byte b_) { return static_cast<char>(b_); }
+			);
+			EXPECT_FALSE(found.empty());
+			return static_cast<u64>(found.end() - bytes.begin());
+		}
+
+		Vector<Completed> pump(ref<PackageCellBackend> backend_, const size_t count_) {
+			auto out = Vector<Completed> {};
+			waitUntil([&] {
+				backend_.drainCompleted([&](ResidentSlot slot_, bool ok_, u64 bytes_) { out.push_back({ slot_, ok_, bytes_ }); });
+				return out.size() >= count_;
+			});
+			return out;
+		}
+
+		ManifestRow rowFor(String locator_, const u64 packageBytes_) {
+			return ManifestRow { .key = ioKey, .level = {}, .locator = ::hg::move(locator_), .packageBytes = packageBytes_, .actorCount = 6u, .yMin = 0.F, .yMax = 0.F };
 		}
 	}
 }

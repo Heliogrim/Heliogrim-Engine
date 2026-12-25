@@ -51,6 +51,7 @@ namespace hg::test {
 			);
 			level_->setBounding(math::Bounding { math::vec3_zero, math::vec3 { 10.F, 10.F, 10.F } });
 			universe->addLevel(clone(level_));
+			universe->applyLevelChanges();
 			return universe;
 		}
 

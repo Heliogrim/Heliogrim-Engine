@@ -25,12 +25,18 @@ engine::core::Universe::~Universe() {
 }
 
 void engine::core::Universe::teardown() {
+	_levelChanges.discard();
+
 	for (auto& level : _levels) {
 		uncommitLevel(*level.get());
 	}
 	_cellStreaming.reset();
 	_rootLevel.reset();
 	_levels.clear();
+}
+
+bool engine::core::Universe::destroyCellMember(const nmpt<Actor> actor_) const {
+	return _cellStreaming != nullptr && _cellStreaming->destroyMember(actor_);
 }
 
 void engine::core::Universe::publishActors(std::span<const ptr<Actor>> actors_) {
@@ -47,12 +53,11 @@ nmpt<engine::scene::SceneBase> engine::core::Universe::getScene() const noexcept
 	return _scene.get();
 }
 
-bool engine::core::Universe::destroyCellMember(const nmpt<Actor> actor_) const {
-	return _cellStreaming != nullptr && _cellStreaming->destroyMember(actor_);
-}
-
 ref<engine::cell::CellStreaming> engine::core::Universe::getCellStreaming() const noexcept {
-	::hg::assertd(_cellStreaming != nullptr);
+	if (_cellStreaming == nullptr) {
+		::hg::panic("Universe has no cell streaming");
+	}
+
 	return *_cellStreaming;
 }
 
@@ -79,16 +84,29 @@ void engine::core::Universe::uncommitLevel(ref<core::Level> level_) {
 }
 
 void engine::core::Universe::addLevel(mref<Arci<core::Level>> level_) {
-	if (not _rootLevel.has_value()) {
-		/* A removed universe accepts no levels; a late async loader may still call this. */
-		return;
+	// Refused after teardown(); the level is dropped, as applyAddLevel() drops a late one.
+	std::ignore = _levelChanges.submit(LevelChange { std::move(level_), true });
+}
+
+bool engine::core::Universe::removeLevel(ref<const Arci<core::Level>> level_) {
+	if (level_->isRootLike()) {
+		return false;
 	}
 
-	_levels.emplace(clone(level_));
-	if (_cellStreaming != nullptr) {
-		_cellStreaming->adoptLevel(*level_);
-	}
-	commitLevel(*level_);
+	return _levelChanges.submit(LevelChange { clone(level_), false });
+}
+
+void engine::core::Universe::applyLevelChanges() {
+	_levelChanges.apply(
+		[this](mref<LevelChange> change_) {
+			if (change_.add) {
+				applyAddLevel(std::move(change_.level));
+
+			} else {
+				applyRemoveLevel(change_.level);
+			}
+		}
+	);
 }
 
 std::span<const Arci<engine::core::Level>> engine::core::Universe::getLevels() const noexcept {
@@ -99,8 +117,27 @@ Arci<engine::core::Level> engine::core::Universe::getRootLevel() const noexcept 
 	return _rootLevel.has_value() ? *_rootLevel : Arci<core::Level> {};
 }
 
-void engine::core::Universe::removeLevel(cref<Arci<core::Level>> level_) {
-	::hg::assertrt(level_ != _rootLevel);
+void engine::core::Universe::applyAddLevel(mref<Arci<core::Level>> level_) {
+	if (not _rootLevel.has_value()) {
+		/* A removed universe accepts no levels; a late async loader may still queue one. */
+		return;
+	}
+
+	if (not _levels.emplace(clone(level_)).second) {
+		return;
+	}
+
+	if (_cellStreaming != nullptr) {
+		_cellStreaming->adoptLevel(*level_);
+	}
+	commitLevel(*level_);
+}
+
+void engine::core::Universe::applyRemoveLevel(ref<const Arci<core::Level>> level_) {
+	::hg::assertd(level_ != _rootLevel);
+	if (not _levels.contains(level_)) {
+		return;
+	}
 
 	const auto keepAlive = clone(level_);
 	if (_cellStreaming != nullptr) {

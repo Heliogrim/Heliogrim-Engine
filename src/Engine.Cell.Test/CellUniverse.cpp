@@ -2,8 +2,11 @@
 
 /**/
 
-#include "CellFixtures.hpp"
 #include <Heliogrim.Test/SpawnEngine.hpp>
+#include <Heliogrim.Test/TestSupport.hpp>
+
+#include "CellRows.hpp"
+#include "FakeStreaming.hpp"
 
 import Engine.ACS;
 import Engine.Cell;
@@ -36,6 +39,7 @@ namespace hg::test {
 			_universe = make_uptr<core::Universe>(make_uptr<test::StubScene>(), std::move(levels));
 			_universe->addLevel(clone(_a));
 			_universe->addLevel(clone(_b));
+			_universe->applyLevelChanges();
 		}
 
 		void TearDown() override {
@@ -67,10 +71,10 @@ namespace hg::test {
 		auto& cellStreaming = _universe->getCellStreaming();
 		cellStreaming.setManifest(manifest());
 
-		EXPECT_EQ(_universe->getCellStreaming().cellsOf(*_a).size(), 2uz);
-		EXPECT_TRUE(_universe->getCellStreaming().cellsOf(*_a).contains(keyOf(0, 0)));
-		EXPECT_TRUE(_universe->getCellStreaming().cellsOf(*_a).contains(keyOf(1, 0)));
-		EXPECT_TRUE(_universe->getCellStreaming().cellsOf(*_b).contains(keyOf(0, 1)));
+		EXPECT_EQ(cellStreaming.cellsOf(*_a).size(), 2uz);
+		EXPECT_TRUE(cellStreaming.cellsOf(*_a).contains(keyOf(0, 0)));
+		EXPECT_TRUE(cellStreaming.cellsOf(*_a).contains(keyOf(1, 0)));
+		EXPECT_TRUE(cellStreaming.cellsOf(*_b).contains(keyOf(0, 1)));
 
 		CellManifest moved {};
 		moved.upsert(rowOf(keyOf(0, 0), _a->guid()));
@@ -78,8 +82,8 @@ namespace hg::test {
 		moved.upsert(rowOf(keyOf(0, 1), _b->guid()));
 		cellStreaming.setManifest(std::move(moved));
 
-		EXPECT_EQ(_universe->getCellStreaming().cellsOf(*_a).size(), 1uz);
-		EXPECT_EQ(_universe->getCellStreaming().cellsOf(*_b).size(), 2uz);
+		EXPECT_EQ(cellStreaming.cellsOf(*_a).size(), 1uz);
+		EXPECT_EQ(cellStreaming.cellsOf(*_b).size(), 2uz);
 	}
 
 	TEST_F(CellUniverse, CellMembersLiveInCellHintNotLevel) {
@@ -150,6 +154,7 @@ namespace hg::test {
 		const auto hint = cellStreaming.hintOf(keyOf(0, 1));
 
 		_universe->removeLevel(_b);
+		_universe->applyLevelChanges();
 
 		EXPECT_TRUE(cellStreaming.members(keyOf(0, 1)).empty());
 		EXPECT_EQ(registry()->debugLiveEntries(hint), 0uz);
@@ -165,8 +170,65 @@ namespace hg::test {
 		m.upsert(rowOf(keyOf(5, 5), late->guid()));
 		cellStreaming.setManifest(std::move(m));
 		_universe->addLevel(clone(late));
+		_universe->applyLevelChanges();
 
-		EXPECT_TRUE(_universe->getCellStreaming().cellsOf(*late).contains(keyOf(5, 5)));
+		EXPECT_TRUE(cellStreaming.cellsOf(*late).contains(keyOf(5, 5)));
+	}
+
+	TEST_F(CellUniverse, LevelChangesWaitForApplyAndKeepOrder) {
+		auto late = Arci<core::Level>::create(generate_level_guid());
+		const auto has = [this](ref<const Arci<core::Level>> level_) {
+			return std::ranges::find(_universe->getLevels(), level_) != _universe->getLevels().end();
+		};
+
+		_universe->addLevel(clone(late));
+		_universe->removeLevel(late);
+		_universe->removeLevel(_b);
+
+		EXPECT_FALSE(has(late));
+		EXPECT_TRUE(has(_b));
+		EXPECT_EQ(_universe->getLevels().size(), 3uz);
+
+		/* Applied out of order, the remove would precede the add and leave the late level behind. */
+		_universe->applyLevelChanges();
+
+		EXPECT_FALSE(has(late));
+		EXPECT_FALSE(has(_b));
+		EXPECT_EQ(_universe->getLevels().size(), 2uz);
+	}
+
+	TEST_F(CellUniverse, RemovingRootLevelIsRejectedAtTheCall) {
+		const auto root = clone(*std::ranges::find_if(_universe->getLevels(), [this](const auto& level_) {
+			return level_.get() == _universe->getRootLevel().get();
+		}));
+
+		EXPECT_FALSE(_universe->removeLevel(root));
+		_universe->applyLevelChanges();
+
+		EXPECT_EQ(_universe->getLevels().size(), 3uz);
+	}
+
+	TEST_F(CellUniverse, DuplicateAddAndUnheldRemoveAreNoOps) {
+		/* A cleared owner stays cleared only if the duplicate add does not commit the level again. */
+		_a->setOwnerUniverse(None);
+		_universe->addLevel(clone(_a));
+		_universe->applyLevelChanges();
+
+		EXPECT_EQ(_universe->getLevels().size(), 3uz);
+		EXPECT_FALSE(_a->getUniverse().has_value());
+
+		DenseSet<Arci<core::Level>> levels {};
+		levels.insert(make_root_like_level());
+		auto other = make_uptr<core::Universe>(make_uptr<test::StubScene>(), std::move(levels));
+		auto foreign = Arci<core::Level>::create(generate_level_guid());
+		other->addLevel(clone(foreign));
+		other->applyLevelChanges();
+
+		EXPECT_TRUE(_universe->removeLevel(foreign));
+		_universe->applyLevelChanges();
+
+		EXPECT_EQ(_universe->getLevels().size(), 3uz);
+		EXPECT_TRUE(foreign->getUniverse().has_value());
 	}
 
 	TEST_F(CellUniverse, DestroyCellStreamingCancelsInFlightLoads) {

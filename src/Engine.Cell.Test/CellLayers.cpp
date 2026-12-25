@@ -2,7 +2,8 @@
 
 /**/
 
-#include "CellFixtures.hpp"
+#include "CellRows.hpp"
+#include "FakeStreaming.hpp"
 
 import Engine.Cell;
 import Engine.Common;
@@ -12,18 +13,10 @@ using namespace hg::engine;
 using namespace hg;
 
 namespace hg::test {
-	static void addRow(ref<cell::CellManifest> m_, s32 x_, s32 z_, u8 layer_) {
-		m_.upsert(rowOf(keyOf(x_, z_, layer_), testLevel, -500.f, 50.f));
-	}
+	namespace {
+		void addRow(ref<cell::CellManifest> m_, const s32 x_, const s32 z_, const u8 layer_);
 
-	[[nodiscard]] static cell::CellManifest layeredManifest() {
-		auto m = cell::CellManifest { 256.0 };
-		(void)m.addLayer({ cell::LayerId { 1u }, "caves", -120.f, -20.f });
-		(void)m.addLayer({ cell::LayerId { 2u }, "deep", -400.f, -200.f });
-		m.addConnection({ keyOf(0, 0, 0u), keyOf(0, 0, 1u), math::fvec3 { 100.f, -30.f, 100.f }, math::fvec3 { 110.f, 5.f, 110.f } });
-		m.addConnection({ keyOf(0, 0, 1u), keyOf(1, 0, 2u), math::fvec3 { 0.f, -300.f, 0.f }, math::fvec3 { 1.f, -299.f, 1.f } });
-		m.addConnection({ keyOf(1, 0, 2u), keyOf(1, 0, 3u), math::fvec3 { 0.f, -300.f, 0.f }, math::fvec3 { 1.f, -299.f, 1.f } });
-		return m;
+		[[nodiscard]] cell::CellManifest layeredManifest();
 	}
 
 	TEST(CellLayers, CurrentByBand) {
@@ -172,5 +165,23 @@ namespace hg::test {
 		EXPECT_TRUE(m.addLayer({ cell::LayerId { 63u }, "last", 0.f, 1.f }).has_value());
 		EXPECT_FALSE(m.addLayer({ cell::LayerId { 63u }, "dup", 0.f, 1.f }).has_value());
 		EXPECT_FALSE(m.addLayer({ cell::surfaceLayer, "dup", 0.f, 1.f }).has_value());
+	}
+
+	/**/
+
+	namespace {
+		void addRow(ref<cell::CellManifest> m_, const s32 x_, const s32 z_, const u8 layer_) {
+			m_.upsert(rowOf(keyOf(x_, z_, layer_), testLevel, -500.f, 50.f));
+		}
+
+		cell::CellManifest layeredManifest() {
+			auto m = cell::CellManifest { 256.0 };
+			(void)m.addLayer({ cell::LayerId { 1u }, "caves", -120.f, -20.f });
+			(void)m.addLayer({ cell::LayerId { 2u }, "deep", -400.f, -200.f });
+			m.addConnection({ keyOf(0, 0, 0u), keyOf(0, 0, 1u), math::fvec3 { 100.f, -30.f, 100.f }, math::fvec3 { 110.f, 5.f, 110.f } });
+			m.addConnection({ keyOf(0, 0, 1u), keyOf(1, 0, 2u), math::fvec3 { 0.f, -300.f, 0.f }, math::fvec3 { 1.f, -299.f, 1.f } });
+			m.addConnection({ keyOf(1, 0, 2u), keyOf(1, 0, 3u), math::fvec3 { 0.f, -300.f, 0.f }, math::fvec3 { 1.f, -299.f, 1.f } });
+			return m;
+		}
 	}
 }
