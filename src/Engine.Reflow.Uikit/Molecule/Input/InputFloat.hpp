@@ -124,6 +124,8 @@ namespace hg::engine::reflow::uikit {
 
 		[[nodiscard]] bool isScrubbing() const noexcept;
 
+		[[nodiscard]] bool isChanged() const noexcept override;
+
 	private:
 		void onEdited();
 
@@ -147,6 +149,8 @@ namespace hg::engine::reflow::uikit {
 		void showEdit(const bool focused_);
 
 	public:
+		void reset() override;
+
 		void updateValueAndValidity(bool propagate_, bool emit_) override;
 
 	public:

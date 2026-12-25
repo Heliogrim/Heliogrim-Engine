@@ -38,6 +38,8 @@ namespace hg::engine::reflow {
 
 		[[nodiscard]] bool isTouched() const noexcept;
 
+		[[nodiscard]] virtual bool isChanged() const noexcept;
+
 	public:
 		/**
 		 * Forwards style state changes to the follower, which cannot see them through its parent.
@@ -93,11 +95,22 @@ namespace hg::engine::reflow {
 		// The field stands for objects which differ in value; display only, value() keeps what it has
 		bool _mixed = false;
 
+		// Only InputFloat, InputIntegral and InputText reset to it, to a valid value from the caller; without one nothing differs
+		Opt<input_type> _default = None;
+
 	public:
+		void setDefaultValue(Opt<input_type> default_) {
+			_default = ::hg::move(default_);
+		}
+
 		[[nodiscard]] virtual input_type value() const noexcept = 0;
 
 		[[nodiscard]] bool isMixed() const noexcept {
 			return _mixed;
+		}
+
+		[[nodiscard]] bool isChanged() const noexcept override {
+			return _default != None && (_mixed || value() != _default.value());
 		}
 	};
 }
