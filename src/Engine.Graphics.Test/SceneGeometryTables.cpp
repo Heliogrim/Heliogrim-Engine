@@ -28,9 +28,92 @@ namespace {
 	[[nodiscard]] GeometryId add(ref<GeometryTables> tables_, const u32 sectionCount_ = 1u);
 
 	[[nodiscard]] u32 firstSection(ref<GeometryTables> tables_, const GeometryId id_);
+
+	[[nodiscard]] vertex vertexAt(const math::fvec3 position_);
+
+	void expectHolds(ref<const GeometryBounds> bounds_, std::span<const vertex> vertices_);
 }
 
 namespace hg::test {
+	TEST(SceneGeometryTables, BoundsHoldEveryVertex) {
+		const auto vertices = std::array {
+			vertexAt({ -1.F, 0.F, 2.F }),
+			vertexAt({ 5.F, -3.F, 2.F }),
+			vertexAt({ 0.F, 7.F, -4.F }),
+			vertexAt({ 2.F, 1.F, 9.F })
+		};
+		const auto bounds = computeBounds(vertices);
+
+		EXPECT_EQ(bounds.localMin, (math::fvec3 { -1.F, -3.F, -4.F }));
+		EXPECT_EQ(bounds.localMax, (math::fvec3 { 5.F, 7.F, 9.F }));
+		EXPECT_EQ(math::fvec3 { bounds.localSphere }, (math::fvec3 { 2.F, 2.F, 2.5F }));
+		expectHolds(bounds, vertices);
+	}
+
+	TEST(SceneGeometryTables, BoundsOfOneVertexAreAPoint) {
+		const auto vertices = std::array { vertexAt({ 3.F, -2.F, 1.F }) };
+		const auto bounds = computeBounds(vertices);
+
+		EXPECT_EQ(bounds.localMin, vertices[0].position);
+		EXPECT_EQ(bounds.localMax, vertices[0].position);
+		EXPECT_EQ(bounds.localSphere, (math::fvec4 { 3.F, -2.F, 1.F, 0.F }));
+	}
+
+	TEST(SceneGeometryTables, BoundsIgnoreANanPosition) {
+		const auto vertices = std::array {
+			vertexAt({ -4.F, 0.F, 0.F }),
+			vertexAt({ std::numeric_limits<float>::quiet_NaN(), 0.F, 0.F }),
+			vertexAt({ 2.F, 1.F, 1.F })
+		};
+		const auto bounds = computeBounds(vertices);
+
+		EXPECT_EQ(bounds.localMin.x, -4.F);
+		EXPECT_EQ(bounds.localMax.x, 2.F);
+	}
+
+	TEST(SceneGeometryTables, BoundsIgnoreANanInTheFirstVertex) {
+		const auto vertices = std::array {
+			vertexAt({ std::numeric_limits<float>::quiet_NaN(), 0.F, 0.F }),
+			vertexAt({ -4.F, 0.F, 0.F }),
+			vertexAt({ 2.F, 1.F, 1.F })
+		};
+		const auto bounds = computeBounds(vertices);
+
+		EXPECT_EQ(bounds.localMin.x, -4.F);
+		EXPECT_EQ(bounds.localMax.x, 2.F);
+		EXPECT_EQ(bounds.localSphere.x, -1.F);
+	}
+
+	TEST(SceneGeometryTables, BoundsOfOnlyNanPositionsAreZero) {
+		const auto nan = std::numeric_limits<float>::quiet_NaN();
+		const auto vertices = std::array { vertexAt({ nan, nan, nan }), vertexAt({ nan, nan, nan }) };
+		const auto bounds = computeBounds(vertices);
+
+		EXPECT_EQ(bounds.localMin, math::fvec3 { 0.F });
+		EXPECT_EQ(bounds.localMax, math::fvec3 { 0.F });
+		EXPECT_EQ(bounds.localSphere, math::fvec4 { 0.F });
+	}
+
+	TEST(SceneGeometryTables, BoundsOfNoVerticesAreZero) {
+		const auto bounds = computeBounds({});
+
+		EXPECT_EQ(bounds.localMin, math::fvec3 { 0.F });
+		EXPECT_EQ(bounds.localMax, math::fvec3 { 0.F });
+		EXPECT_EQ(bounds.localSphere, math::fvec4 { 0.F });
+	}
+
+	TEST(SceneGeometryTables, BoundsHoldAMeshFarFromTheOrigin) {
+		auto vertices = Vector<vertex> {};
+		for (auto i = 0u; i < 1000u; ++i) {
+			const auto step = static_cast<float>(i);
+			vertices.push_back(
+				vertexAt({ 1.0e7F + std::fmod(step * 7.3F, 101.F), -3.0e6F + std::fmod(step * 3.1F, 57.F), step * 0.013F })
+			);
+		}
+
+		expectHolds(computeBounds(vertices), vertices);
+	}
+
 	TEST(SceneGeometryTables, EntryHoldsSectionRange) {
 		auto queue = make_smr<RetireQueue>();
 		auto tables = GeometryTables { queue };
@@ -336,5 +419,31 @@ namespace {
 
 	u32 firstSection(ref<GeometryTables> tables_, const GeometryId id_) {
 		return tables_.entries().read(id_.index).payload[0];
+	}
+
+	vertex vertexAt(const math::fvec3 position_) {
+		auto result = vertex {};
+		result.position = position_;
+		return result;
+	}
+
+	void expectHolds(ref<const GeometryBounds> bounds_, std::span<const vertex> vertices_) {
+		const auto& [sphere, low, high] = bounds_;
+		for (const auto& entry : vertices_) {
+			const auto [x, y, z] = std::array { entry.position.x, entry.position.y, entry.position.z };
+			EXPECT_GE(x, low.x);
+			EXPECT_GE(y, low.y);
+			EXPECT_GE(z, low.z);
+			EXPECT_LE(x, high.x);
+			EXPECT_LE(y, high.y);
+			EXPECT_LE(z, high.z);
+			// In double, so the check does not share the implementation's rounding.
+			const auto distance = std::hypot(
+				static_cast<f64>(x) - sphere.x,
+				static_cast<f64>(y) - sphere.y,
+				static_cast<f64>(z) - sphere.z
+			);
+			EXPECT_LE(distance, static_cast<f64>(sphere.w));
+		}
 	}
 }

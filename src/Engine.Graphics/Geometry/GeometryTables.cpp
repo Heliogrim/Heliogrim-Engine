@@ -13,6 +13,35 @@ namespace {
 	[[nodiscard]] bool fitsPools(ref<const GeometryDesc> desc_, ref<const PoolLimits> limits_);
 }
 
+GeometryBounds hg::engine::graphics::computeBounds(const std::span<const vertex> vertices_) {
+
+	// Not from the first vertex, a NaN component of it would stick.
+	auto low = math::fvec3 { std::numeric_limits<float>::max() };
+	auto high = math::fvec3 { std::numeric_limits<float>::lowest() };
+	for (const auto& entry : vertices_) {
+		low = math::compMin<float>(entry.position, low);
+		high = math::compMax<float>(entry.position, high);
+	}
+
+	// No vertices, or a component without a single valid position.
+	if (low.x > high.x || low.y > high.y || low.z > high.z) {
+		return {};
+	}
+
+	const auto x = (low.x + high.x) * 0.5F;
+	const auto y = (low.y + high.y) * 0.5F;
+	const auto z = (low.z + high.z) * 0.5F;
+
+	auto radius = 0.F;
+	for (const auto& entry : vertices_) {
+		radius = std::max(radius, std::hypot(entry.position.x - x, entry.position.y - y, entry.position.z - z));
+	}
+	// Padded so a distance test in another float formulation cannot put the farthest vertex outside.
+	radius *= 1.F + 8.F * std::numeric_limits<float>::epsilon();
+
+	return { .localSphere = math::fvec4 { x, y, z, radius }, .localMin = low, .localMax = high };
+}
+
 struct GeometryTables::State {
 	struct Slot {
 		u32 firstSection;
