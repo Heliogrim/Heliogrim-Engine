@@ -1,0 +1,40 @@
+export module Engine.Cell:CellManifest;
+
+import Engine.Common;
+import Engine.Level;
+import :CellCoord;
+
+export namespace hg::engine::cell {
+	struct ManifestRow {
+		CellKey key;
+		LevelGuid level;
+
+		// shortcut: package file path relative to the cell set root, upgrade to a PackageUrl when the cell backend reads cell packages through storage
+		String locator;
+
+		u64 packageBytes;
+		u32 actorCount;
+		f32 yMin;
+		f32 yMax;
+	};
+
+	class CellManifest {
+	public:
+		explicit CellManifest(const f64 leafSize_ = defaultLeafSize);
+
+	private:
+		f64 _leafSize;
+		DenseMap<CellKey, ManifestRow> _rows;
+
+	public:
+		void upsert(mref<ManifestRow> row_);
+
+		bool erase(const CellKey key_);
+
+		[[nodiscard]] f64 leafSize() const noexcept;
+
+		[[nodiscard]] ref<const DenseMap<CellKey, ManifestRow>> rows() const noexcept;
+
+		[[nodiscard]] Opt<ref<const ManifestRow>> row(const CellKey key_) const noexcept;
+	};
+}

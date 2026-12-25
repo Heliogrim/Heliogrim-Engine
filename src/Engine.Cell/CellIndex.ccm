@@ -1,0 +1,82 @@
+export module Engine.Cell:CellIndex;
+
+import Engine.Common;
+
+import :CellCoord;
+import :CellManifest;
+
+export namespace hg::engine::cell {
+	struct CellAggregate {
+		u32 cellCount = 0u;
+		u64 packageBytes = 0uLL;
+		u32 actorCount = 0u;
+		u32 residentCount = 0u;
+		u64 layerMask = 0uLL;
+		f32 yMin = std::numeric_limits<f32>::max();
+		f32 yMax = std::numeric_limits<f32>::lowest();
+	};
+
+	/**
+	 * 2D distance from a position to the X/Z rectangle of a leaf (0 inside).
+	 */
+	[[nodiscard]] f64 cellDistance(ref<const math::WorldPosition> position_, const CellCoord coord_, const f64 leafSize_) noexcept;
+
+	class CellIndex {
+	private:
+		struct Leaf {
+			u64 packageBytes;
+			u32 actorCount;
+			f32 yMin;
+			f32 yMax;
+			bool resident;
+		};
+
+	private:
+		explicit CellIndex(const f64 leafSize_) noexcept;
+
+	private:
+		f64 _leafSize;
+		DenseMap<CellKey, Leaf> _leaves;
+		Vector<DenseMap<CellCoord, CellAggregate>> _levels;
+
+	public:
+		void add(ref<const ManifestRow> row_);
+
+		void remove(ref<const ManifestRow> row_);
+
+		void setResident(const CellKey key_, const bool resident_);
+
+	public:
+		[[nodiscard]] Opt<ref<const CellAggregate>> node(const u8 level_, const CellCoord coord_) const noexcept;
+
+		void forEachInRadius(ref<const math::WorldPosition> centre_, const f64 radius_, const FnRef<void(CellKey, f64)> fn_) const;
+
+		/** The box is relative to `cellOrigin(anchor_)` and may exceed half a leaf. */
+		void forEachInBox(const CellCoord anchor_, const math::fvec3 min_, const math::fvec3 max_, const FnRef<void(CellKey)> fn_) const;
+
+	private:
+		void refresh(const CellCoord coord_);
+
+		void refreshNode(const u8 level_, const CellCoord coord_);
+
+	private:
+		void walkRadius(
+			const u8 level_,
+			const CellCoord coord_,
+			ref<const math::WorldPosition> centre_,
+			const f64 radius_,
+			const FnRef<void(CellKey, f64)> fn_
+		) const;
+
+		void walkBox(
+			const u8 level_,
+			const CellCoord coord_,
+			ref<const math::dvec3> min_,
+			ref<const math::dvec3> max_,
+			const FnRef<void(CellKey)> fn_
+		) const;
+
+	public:
+		[[nodiscard]] static CellIndex build(ref<const CellManifest> manifest_);
+	};
+}
