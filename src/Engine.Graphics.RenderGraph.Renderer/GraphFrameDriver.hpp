@@ -63,14 +63,14 @@ namespace hg::engine::render::graph {
 		std::function<void(RenderTargetKey)> _release;
 		std::function<void(RenderTargetKey)> _failed;
 		std::function<void(RenderTargetKey)> _rendered;
-		/* views of the imported `target`, per target key and target identity; one frame per key at a time, so no lock */
+		/* views of the imported `target`, per target key and target identity; one frame per driver at a time, so no lock */
 		DenseMap<RenderTargetKey, DenseMap<u64, uptr<ViewCache>>> _views;
 		/* frames issued per target key; the slot is the count modulo `frameSlots` */
 		DenseMap<RenderTargetKey, u64> _slots;
-		concurrent::SpinMutex _pendingLock;
-		Vector<RenderTargetKey> _pending;
+		concurrent::ApplyQueue<RenderTargetKey> _pending;
 
-		void drainReleases();
+	private:
+		void releaseTarget(const RenderTargetKey key_);
 
 	public:
 		/** Imports the request's image as `target` (resting in `targetLayout`), runs the inputs, then records the frame. */

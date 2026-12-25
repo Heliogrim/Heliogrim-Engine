@@ -124,7 +124,7 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 	auto result = FrameResult {};
 	try {
 		// the drain may erase this key's views, so look them up after it
-		drainReleases();
+		_pending.apply([this](mref<RenderTargetKey> key_) { releaseTarget(key_); });
 
 		auto& views = _views[request_.targetKey];
 
@@ -227,45 +227,27 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 }
 
 void GraphFrameDriver::release(const RenderTargetKey targetKey_) {
-	const auto lock = concurrent::SpinLock { _pendingLock };
-	_pending.push_back(targetKey_);
+	std::ignore = _pending.submit(RenderTargetKey { targetKey_ });
 }
 
 GraphFrameDriver::~GraphFrameDriver() {
-	drainReleases();
+	_pending.close([this](mref<RenderTargetKey> key_) { releaseTarget(key_); });
 }
 
-void GraphFrameDriver::drainReleases() {
-	auto keys = Vector<RenderTargetKey> {};
-	/**/
-	{
-		const auto lock = concurrent::SpinLock { _pendingLock };
-		keys.swap(_pending);
-	}
-
-	auto failed = Vector<RenderTargetKey> {};
-	for (const auto key : keys) {
-		try {
-			_renderer.release(key);
-			_views.erase(key);
-			_slots.erase(key);
-			if (_release) {
-				_release(key);
-			}
-		} catch (const std::exception& error_) {
-			// a target with a frame in flight or mid-release retries on the next drain; never fail an unrelated frame
-			// shortcut: logs once per retried frame without rate limit, throttle with the compile backoff (B2 M18)
-			Logger::warn("Failed to release render target {}, retrying next frame: {}", key.value(), error_.what());
-			failed.push_back(key);
+void GraphFrameDriver::releaseTarget(const RenderTargetKey key_) {
+	try {
+		_renderer.release(key_);
+		_views.erase(key_);
+		_slots.erase(key_);
+		if (_release) {
+			_release(key_);
 		}
+	} catch (const std::exception& error_) {
+		// a target with a frame in flight or mid-release retries on the next drain; never fail an unrelated frame
+		// shortcut: logs once per retried frame without rate limit, throttle with the compile backoff (B2 M18)
+		const auto* const next = _pending.submit(RenderTargetKey { key_ }) ? "retrying next frame" : "dropping it";
+		Logger::warn("Failed to release render target {}, {}: {}", key_.value(), next, error_.what());
 	}
-
-	if (failed.empty()) {
-		return;
-	}
-
-	const auto lock = concurrent::SpinLock { _pendingLock };
-	_pending.insert(_pending.end(), failed.begin(), failed.end());
 }
 
 Vector<GraphRendererSpec> hg::engine::render::graph::defaultGraphRendererSpecs() {
