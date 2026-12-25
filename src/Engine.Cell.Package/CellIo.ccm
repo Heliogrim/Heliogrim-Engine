@@ -1,0 +1,135 @@
+export module Engine.Cell.Package:CellIo;
+
+import Engine.Cell;
+import Engine.Common;
+import Engine.Diagnostics;
+import Engine.IO.Dispatcher;
+import Engine.Resource.Package;
+import Engine.Scheduler;
+import std;
+import :CellPackage;
+
+export namespace hg::engine::cell {
+	inline constexpr u64 cellIoSubsystem = 0x0CE1uLL;
+
+	/* Upper bound of one io request; a larger archive is split. */
+
+	[[nodiscard]] constexpr u64 cellIoTag(const ResidentSlot slot_) noexcept {
+		return cellIoSubsystem << 48 | static_cast<u32>(slot_);
+	}
+
+	/* Test seam until the asset side can answer "handle, header and coarse data resident". */
+	enum class AssetReadiness : u8 {
+		ePending,
+		eReady,
+		eFailed
+	};
+
+	/* The validated bytes of one group archive; the records are not instantiated. */
+	struct DecodedGroup {
+		Vector<_::byte> bytes;
+		u32 recordCount;
+	};
+
+	struct DecodedArchive {
+		resource::ArchiveGuid archive;
+		/* Absolute file range, handed back to `submitArchive` for a re-read. */
+		u64 offset;
+		u64 size;
+		Variant<CellHeader, DecodedGroup> content;
+	};
+
+	struct CellIoRange {
+		u64 offset;
+		u64 size;
+	};
+
+	/**
+	 * Reads cell packages through one io queue: index, header archive, then every group the header names.
+	 * Decoding runs on scheduler tasks; failures become diagnostics, a cancelled slot reports nothing.
+	 */
+	class CellIo {
+	public:
+		CellIo(ref<io::IoSystem> io_, const u32 cellBytesInFlight_);
+
+		CellIo(ref<const CellIo>) = delete;
+
+		CellIo(mref<CellIo>) = delete;
+
+		/* Cancels everything and waits for the running tasks. */
+		~CellIo();
+
+	public:
+		ref<CellIo> operator=(ref<const CellIo>) = delete;
+
+		ref<CellIo> operator=(mref<CellIo>) = delete;
+
+	private:
+		struct SlotState {
+			u32 running = 0u;
+			bool cancelled = false;
+		};
+
+		struct Job;
+
+		struct Read;
+
+	private:
+		ref<io::IoSystem> _io;
+		u32 _cellBytesInFlight;
+		Arci<io::IoQueue> _queue;
+
+		mutable concurrent::SpinMutex _mtx;
+		DenseMap<u32, SlotState> _slots;
+		Vector<std::pair<ResidentSlot, Result<DecodedArchive, diag::Diagnostics>>> _results;
+		Vector<CellIoRange> _requests;
+
+		std::atomic<u64> _bytesInFlight = 0uLL;
+		std::atomic<u64> _peakBytesInFlight = 0uLL;
+		std::atomic<u32> _liveBuffers = 0u;
+		/* One per spawned task and live io buffer. */
+		scheduler::JoinCounter _jobs { 0u };
+
+	public:
+		/* Submit only on an idle slot; after cancel, wait for `idle()`. Groups are read nearest to focus_ (cell origin relative) first. */
+		void submitIndex(
+			const ResidentSlot slot_,
+			ref<const std::filesystem::path> path_,
+			const math::vec3 focus_ = {}
+		);
+
+		/* Submit only on an idle slot; after cancel, wait for `idle()`. */
+		void submitArchive(
+			const ResidentSlot slot_,
+			ref<const std::filesystem::path> path_,
+			const resource::ArchiveGuid archive_,
+			const u64 offset_,
+			const u64 size_
+		);
+
+		void cancel(const ResidentSlot slot_);
+
+		void cancelAll();
+
+		void drain(FnRef<void(ResidentSlot, mref<Result<DecodedArchive, diag::Diagnostics>>)> fn_);
+
+		[[nodiscard]] bool idle(const ResidentSlot slot_) const;
+
+	public:
+		/* Observation for tests: the first requests issued, the peak of bytes in flight, the io buffers still held. */
+		[[nodiscard]] Vector<CellIoRange> requests() const;
+
+		[[nodiscard]] u64 peakBytesInFlight() const noexcept;
+
+		[[nodiscard]] u32 liveBuffers() const noexcept;
+
+	private:
+		void run(const ResidentSlot slot_, ref<const Job> job_);
+
+		void spawn(const ResidentSlot slot_, mref<Job> job_);
+
+		void push(const ResidentSlot slot_, mref<Result<DecodedArchive, diag::Diagnostics>> result_);
+
+		[[nodiscard]] Read read(const ResidentSlot slot_, ref<const Arci<io::IoFile>> file_, const u64 offset_, const u64 size_);
+	};
+}

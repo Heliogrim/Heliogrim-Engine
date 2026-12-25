@@ -4,6 +4,9 @@ import Engine.Common;
 import :CellCoord;
 
 export namespace hg::engine::cell {
+	/* Upper bound of one io request; a larger archive is split. */
+	inline constexpr u64 cellIoRequestMaxBytes = 256uLL * 1024uLL;
+
 	enum class CellState : u8 {
 		eUnloaded = 0u,
 		eRequested,
@@ -15,6 +18,15 @@ export namespace hg::engine::cell {
 		eUnloading
 	};
 
+	[[nodiscard]] constexpr bool isResident(const CellState state_) noexcept {
+		return state_ == CellState::eLoadedInactive || state_ == CellState::eActivating ||
+			state_ == CellState::eActive || state_ == CellState::eDeactivating;
+	}
+
+	[[nodiscard]] constexpr bool isLive(const CellState state_) noexcept {
+		return state_ == CellState::eActive || state_ == CellState::eActivating;
+	}
+
 	enum class CellFlag : u8 {
 		eNone = 0u,
 		ePartial = 1u << 0u,
@@ -22,13 +34,7 @@ export namespace hg::engine::cell {
 		ePinned = 1u << 2u
 	};
 
-	[[nodiscard]] constexpr CellFlag operator|(const CellFlag l_, const CellFlag r_) noexcept {
-		return static_cast<CellFlag>(static_cast<u8>(l_) | static_cast<u8>(r_));
-	}
-
-	[[nodiscard]] constexpr CellFlag operator&(const CellFlag l_, const CellFlag r_) noexcept {
-		return static_cast<CellFlag>(static_cast<u8>(l_) & static_cast<u8>(r_));
-	}
+	using CellFlags = Flag<CellFlag>;
 
 	enum class StreamTarget : u8 {
 		eLoaded = 0u,
