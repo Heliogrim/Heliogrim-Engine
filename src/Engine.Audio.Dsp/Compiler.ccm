@@ -43,7 +43,10 @@ export namespace hg::engine::audio::dsp {
 	/** Source id of the conversions the compiler inserts. */
 	inline constexpr NodeId noNode { ~0u };
 
-	/** Rate independent command list. The pool given to `compile` must outlive it. */
+	/**
+	 * Rate independent command list. The pool given to `compile` must outlive it.
+	 * A moved-from object may only be destroyed.
+	 */
 	class CompiledGraph {
 	private:
 		friend Result<CompiledGraph, CompileError> compile(
@@ -62,9 +65,6 @@ export namespace hg::engine::audio::dsp {
 	private:
 		using arena_type = memory::Arena<AudioDomain>;
 
-		template <typename Type_>
-		using vector_type = memory::ArenaVector<Type_, arena_type>;
-
 	public:
 		CompiledGraph(mref<CompiledGraph>) noexcept = default;
 
@@ -77,17 +77,14 @@ export namespace hg::engine::audio::dsp {
 		ref<CompiledGraph> operator=(mref<CompiledGraph>) = delete;
 
 	private:
-		// Declared first, the vectors live in it
 		uptr<arena_type> _arena;
 
-		vector_type<Node> _nodes;
-		vector_type<Parameter> _parameters;
-		vector_type<Command> _commands;
-
-		vector_type<NodeKind> _originalOrder;
-		vector_type<NodeKind> _order;
-
+		std::span<const Node> _nodes;
+		std::span<const Command> _commands;
 		u32 _bufferCount = 0u;
+
+		std::span<const NodeKind> _originalOrder;
+		std::span<const NodeKind> _order;
 		u32 _latency = 0u;
 
 	public:

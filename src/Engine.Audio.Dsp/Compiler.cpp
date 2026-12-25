@@ -42,15 +42,13 @@ namespace {
 	[[nodiscard]] Vector<Planned> insertConversions(ref<const Graph> graph_, ref<const Schedule> schedule_);
 
 	[[nodiscard]] Program assignBuffers(ref<const Vector<Planned>> plan_);
+
+	template <typename Type_>
+	[[nodiscard]] std::span<Type_> allocateArray(ref<engine::memory::Arena<AudioDomain>> arena_, const std::size_t count_);
 }
 
 CompiledGraph::CompiledGraph(ref<memory::PagePool> pool_) :
-	_arena(make_uptr<arena_type>(pool_)),
-	_nodes(memory::alloc<Node>(*_arena)),
-	_parameters(memory::alloc<Parameter>(*_arena)),
-	_commands(memory::alloc<Command>(*_arena)),
-	_originalOrder(memory::alloc<NodeKind>(*_arena)),
-	_order(memory::alloc<NodeKind>(*_arena)) {}
+	_arena(make_uptr<arena_type>(pool_)) {}
 
 std::span<const Command> CompiledGraph::commands() const noexcept {
 	return _commands;
@@ -100,25 +98,26 @@ Result<CompiledGraph, CompileError> hg::engine::audio::dsp::compile(
 		parameterCount += node.source == none ? 0uz : sources[node.source].parameters.size();
 	}
 
-	// Reserved up front, the nodes keep spans into it
-	compiled._parameters.reserve(parameterCount);
-	compiled._nodes.reserve(plan.size());
-	compiled._order.reserve(plan.size());
+	auto& arena = *compiled._arena;
+	const auto parameters = allocateArray<Parameter>(arena, parameterCount);
+	const auto nodes = allocateArray<CompiledGraph::Node>(arena, plan.size());
+	const auto order = allocateArray<NodeKind>(arena, plan.size());
+	auto nextParameter = 0uz;
 
 	auto arrival = Vector<u32>(plan.size(), 0u);
 	for (auto i = 0uz; i < plan.size(); ++i) {
 		const auto& node = plan[i];
 
-		auto parameters = std::span<const Parameter> {};
+		auto own = std::span<Parameter> {};
 		if (node.source != none) {
 			const auto& values = sources[node.source].parameters;
-			const auto first = compiled._parameters.size();
-			compiled._parameters.insert(compiled._parameters.end(), values.begin(), values.end());
-			parameters = std::span { compiled._parameters }.subspan(first, values.size());
+			own = parameters.subspan(nextParameter, values.size());
+			std::ranges::copy(values, own.begin());
+			nextParameter += values.size();
 		}
 
-		compiled._nodes.push_back({ .kind = node.kind, .source = { node.source }, .parameters = parameters });
-		compiled._order.push_back(node.kind);
+		nodes[i] = { .kind = node.kind, .source = { node.source }, .parameters = own };
+		order[i] = node.kind;
 
 		for (const auto input : node.inputs) {
 			arrival[i] = std::max(arrival[i], arrival[input]);
@@ -126,12 +125,16 @@ Result<CompiledGraph, CompileError> hg::engine::audio::dsp::compile(
 		arrival[i] += nodeInfo(node.kind).latency;
 	}
 
-	compiled._originalOrder.reserve(originalPlan.size());
-	for (const auto& node : originalPlan) {
-		compiled._originalOrder.push_back(node.kind);
-	}
+	const auto originalOrder = allocateArray<NodeKind>(arena, originalPlan.size());
+	std::ranges::transform(originalPlan, originalOrder.begin(), &Planned::kind);
 
-	compiled._commands.assign(program.commands.begin(), program.commands.end());
+	const auto commands = allocateArray<Command>(arena, program.commands.size());
+	std::ranges::copy(program.commands, commands.begin());
+
+	compiled._nodes = nodes;
+	compiled._commands = commands;
+	compiled._originalOrder = originalOrder;
+	compiled._order = order;
 	compiled._bufferCount = program.bufferCount;
 	// Every node reaches the output, so it comes last and ends the longest path
 	compiled._latency = arrival.back();
@@ -374,5 +377,14 @@ namespace {
 			buffers[i] = out;
 		}
 		return program;
+	}
+
+	template <typename Type_>
+	std::span<Type_> allocateArray(ref<engine::memory::Arena<AudioDomain>> arena_, const std::size_t count_) {
+		static_assert(std::is_trivially_destructible_v<Type_>, "The arena runs no destructors.");
+
+		auto* const data = static_cast<ptr<Type_>>(arena_.allocate(count_ * sizeof(Type_), alignof(Type_)));
+		std::uninitialized_value_construct_n(data, count_);
+		return { data, count_ };
 	}
 }
