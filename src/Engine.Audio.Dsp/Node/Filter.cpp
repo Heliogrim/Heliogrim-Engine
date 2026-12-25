@@ -40,6 +40,7 @@ void hg::engine::audio::dsp::processBiquad(ref<const ProcessArgs> args_) noexcep
 
 	const auto blockSize = args_.format.blockSize;
 	const auto step = 1. / blockSize;
+	constexpr auto limit = static_cast<f64>(std::numeric_limits<f32>::max());
 	for (u32 channel = 0; channel < args_.format.channels; ++channel) {
 		auto [first, second] = state.delay[channel];
 		for (u32 i = 0; i < blockSize; ++i) {
@@ -51,15 +52,18 @@ void hg::engine::audio::dsp::processBiquad(ref<const ProcessArgs> args_) noexcep
 
 			// Transposed direct form II
 			const auto x = static_cast<f64>(args_.in[channel * blockSize + i]);
-			const auto y = c[0] * x + first;
+			auto y = c[0] * x + first;
 			first = c[1] * x - c[3] * y + second;
 			second = c[2] * x - c[4] * y;
+
+			// NaN would otherwise stay in the recursion for good, and an output above the `f32` range is infinite
+			if (not (std::abs(y) <= limit)) {
+				y = first = second = 0.;
+			}
+
 			args_.out[channel * blockSize + i] = static_cast<f32>(y);
 		}
-		// NaN would otherwise stay in the recursion for good, and a state above the `f32` range gives infinite output
-		constexpr auto limit = static_cast<f64>(std::numeric_limits<f32>::max());
-		const auto valid = std::abs(first) <= limit && std::abs(second) <= limit;
-		state.delay[channel] = { valid ? first : 0., valid ? second : 0. };
+		state.delay[channel] = { first, second };
 	}
 
 	state.last = target;

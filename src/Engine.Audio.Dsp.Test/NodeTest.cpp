@@ -54,6 +54,9 @@ namespace hg::test {
 
 		[[nodiscard]] f32 largestStep(std::span<const f32> signal_);
 
+		/** Square wave just below the `f32` range. */
+		[[nodiscard]] std::vector<f32> hugeSquare(const std::size_t count_, const std::size_t period_);
+
 		/** Two mono signals as a planar stereo stream of `blockSize_` blocks. */
 		[[nodiscard]] std::vector<f32> planarStereo(std::span<const f32> left_, std::span<const f32> right_, const std::size_t blockSize_);
 	}
@@ -335,6 +338,46 @@ namespace hg::test {
 		}
 	}
 
+	TEST(Node, BiquadOutputStaysFiniteInsideABlock) {
+		for (const auto kind : { NodeKind::eLowPass, NodeKind::eHighPass }) {
+			for (const auto rate : rates) {
+				const auto blockSize = std::size_t { defaultBlockSize(rate) };
+				// The low pass only leaves the `f32` range near its resonance, at the 1 kHz cutoff
+				const auto shortPeriod = std::size_t { kind == NodeKind::eLowPass ? rate / 1000u : 7u };
+				for (const auto period : { blockSize, shortPeriod }) {
+					SCOPED_TRACE(testing::Message {} << nodeInfo(kind).name << " " << rate << " " << period);
+					auto node = NodeRun { kind, rate };
+					node.finalize({ 1000.F, nodeInfo(kind).parameters[1].max });
+
+					const auto output = node.run(hugeSquare(16u * blockSize, period));
+					for (auto block = std::size_t { 0u }; block < 16u; ++block) {
+						EXPECT_TRUE(allFinite(std::span { output }.subspan(block * blockSize, blockSize))) << block;
+					}
+				}
+			}
+		}
+	}
+
+	TEST(Node, BiquadIsNormalAfterOverload) {
+		for (const auto kind : { NodeKind::eLowPass, NodeKind::eHighPass }) {
+			for (const auto rate : rates) {
+				const auto blockSize = std::size_t { defaultBlockSize(rate) };
+				auto withNan = noise(blockSize);
+				withNan[blockSize / 2u] = std::numeric_limits<f32>::quiet_NaN();
+
+				SCOPED_TRACE(testing::Message {} << nodeInfo(kind).name << " " << rate);
+				auto node = NodeRun { kind, rate };
+				node.finalize({ 1000.F, .7071F });
+				auto fresh = NodeRun { kind, rate };
+				fresh.finalize({ 1000.F, .7071F });
+				EXPECT_TRUE(allFinite(node.run(withNan)));
+
+				const auto input = noise(oneSecond(rate));
+				EXPECT_NEAR(levelDb(node.run(input), rate / 2u), levelDb(fresh.run(input), rate / 2u), .01);
+			}
+		}
+	}
+
 	TEST(Node, FftEqChangeMovesTheGain) {
 		for (const auto rate : rates) {
 			SCOPED_TRACE(rate);
@@ -444,6 +487,14 @@ namespace hg::test {
 			for (std::size_t offset = 0; offset < left_.size(); offset += blockSize_) {
 				result.append_range(left_.subspan(offset, blockSize_));
 				result.append_range(right_.subspan(offset, blockSize_));
+			}
+			return result;
+		}
+
+		std::vector<f32> hugeSquare(const std::size_t count_, const std::size_t period_) {
+			auto result = std::vector<f32>(count_);
+			for (auto i = std::size_t { 0u }; i < count_; ++i) {
+				result[i] = 2u * (i % period_) < period_ ? 3e38F : -3e38F;
 			}
 			return result;
 		}
