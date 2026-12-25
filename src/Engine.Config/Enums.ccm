@@ -16,6 +16,13 @@ export namespace hg::engine::cfg {
 
 	/**/
 
+	enum class AudioConfigProperty {
+		/**/
+		eStftSize
+	};
+
+	/**/
+
 	enum class EditorConfigProperty {
 		/**/
 		eLocalAssetPath,

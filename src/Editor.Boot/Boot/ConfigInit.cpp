@@ -2,6 +2,7 @@
 #include <Engine.Common/String/Utf8String.hpp>
 
 import Editor.Boot;
+import Engine.Audio.Runtime;
 import Engine.Common;
 import Engine.Config;
 import Engine.Logging;
@@ -80,6 +81,14 @@ void editor::boot::initProjectConfig(ref<engine::Config> cfg_, ref<engine::cfg::
 			"ProjectConfigProperty::eLocalCachePath"sv
 		);
 	}
+
+	/**/
+
+	std::ignore = cfg_.init(
+		engine::cfg::AudioConfigProperty::eStftSize,
+		engine::audio::defaultAudioConfig.stftSize,
+		query_provider_id(provider_)
+	);
 
 }
 
