@@ -94,6 +94,15 @@ export namespace hg::engine::cell {
 
 		void step();
 
+		/**
+		 * The backend must outlive the streamer; swapping cancels in-flight loads on the old one.
+		 * Precondition (asserted): no cell is loaded, activating, active, deactivating or unloading.
+		 */
+		void setBackend(ref<CellBackend> backend_);
+
+		/* Cancels every requested or loading cell on the current backend and frees its slot. */
+		void cancelInFlight();
+
 	public:
 		[[nodiscard]] CellState state(const CellKey key_) const noexcept;
 

@@ -6,6 +6,7 @@ export module Engine.Level:Level;
 
 import Engine.ACS;
 import Engine.Common;
+import Engine.Diagnostics;
 import Engine.Serialization;
 import :LevelGuid;
 
@@ -29,7 +30,6 @@ extern "C++" {
 }
 
 export namespace hg::engine::core {
-	// Engine.Core forward-declares Level, so it stays attached to the global module.
 	extern "C++" class Level :
 		public ArcFromThis<Level> {
 	public:
@@ -58,6 +58,13 @@ export namespace hg::engine::core {
 		bool _unknownData = false;
 
 	public:
+		void setBounding(cref<math::Bounding> bounding_) noexcept;
+
+		void setOwnerUniverse(mref<Opt<ref<engine::core::Universe>>> owner_);
+
+		void markUnknownData() noexcept;
+
+	public:
 		[[nodiscard]] bool isRootLike() const noexcept;
 
 		[[nodiscard]] ref<const LevelGuid> guid() const noexcept;
@@ -66,16 +73,11 @@ export namespace hg::engine::core {
 
 		[[nodiscard]] cref<math::Bounding> getBounding() const noexcept;
 
-		void setBounding(cref<math::Bounding> bounding_) noexcept;
-
+	public:
 		[[nodiscard]] Opt<ref<engine::core::Universe>> getUniverse() const noexcept;
-
-		void setOwnerUniverse(mref<Opt<ref<engine::core::Universe>>> owner_);
 
 		/* Set when a load met data this build does not understand (e.g. a skipped actor); such a level must not be saved back. */
 		[[nodiscard]] bool carriesUnknownData() const noexcept;
-
-		void markUnknownData() noexcept;
 
 	private:
 		// Placement hint for this level's actors; the registry owns the domain.
@@ -95,14 +97,15 @@ export namespace hg::engine::core {
 		 */
 		ptr<Actor> addActor(_In_ mref<VolatileActor<>> actor_);
 
-		[[nodiscard]] std::span<const owner_ptr<Actor>> getActors() const noexcept;
-
 		/**
-		 * Destroys an actor of this level; its key dies with it.
+		 * Destroys an actor of this level or a cell member the cell streaming homes in it; its key dies with it.
 		 *
-		 * @returns false if the actor is not in this level
+		 * @returns false if neither holds the actor
 		 */
 		bool destroyActor(nmpt<Actor> actor_);
+
+	public:
+		[[nodiscard]] std::span<const owner_ptr<Actor>> getActors() const noexcept;
 
 	private:
 		/**
