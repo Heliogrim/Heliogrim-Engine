@@ -1,0 +1,32 @@
+module;
+export module Engine.Graphics.Scene.Gpu:InstanceSeam;
+
+import Engine.Common;
+import Engine.Graphics;
+import glm;
+
+import :GpuSceneTables;
+import :Records;
+
+export namespace hg::engine::graphics::scene {
+	struct CellOffset {
+		math::ivec3 cell {};
+		math::fvec3 offset {};
+	};
+
+	/** The interim large world split: cell 0 and the whole translation as offset. */
+	[[nodiscard]] CellOffset splitTranslation(ref<const math::fvec3> translation_) noexcept;
+
+	struct InstanceWrite {
+		math::fmat4 world { 1.F };
+		GeometryId geometry {};
+		u32 materialBase = 0;
+		u32 flags = static_cast<u32>(InstanceFlag::eVisible) | static_cast<u32>(InstanceFlag::eCastShadow);
+		u32 layerMask = defaultLayerMask;
+	};
+
+	/** Derives `eMirrored` and `eUniformScale` from the matrix, whatever `flags` holds. */
+	void writeInstance(ref<GpuSceneTables> tables_, const InstanceId id_, ref<const InstanceWrite> write_);
+
+	void removeInstance(ref<GpuSceneTables> tables_, const InstanceId id_);
+}

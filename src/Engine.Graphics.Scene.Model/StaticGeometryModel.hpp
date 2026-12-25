@@ -5,7 +5,9 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Assets.Type;
 import Engine.Common;
+import Engine.Graphics;
 import Engine.Graphics.Loader;
+import Engine.Graphics.Scene.Gpu;
 import Engine.Resource;
 #endif
 
@@ -47,6 +49,13 @@ namespace hg::engine::graphics::scene {
 	private:
 		ptr<const assets::StaticGeometry> _staticGeometryAsset = nullptr;
 		smr<StaticGeometryResource> _staticGeometryResource;
+
+		Opt<InstanceId> _gpuInstance;
+		/** Last geometry seen; keeps a failed allocation from being retried every update. */
+		GeometryId _gpuGeometry {};
+
+	private:
+		void writeGpuInstance(const ptr<render::RenderSceneSystem> system_);
 
 	public:
 		[[nodiscard]] const ptr<const assets::StaticGeometry> geometryAsset() const noexcept;

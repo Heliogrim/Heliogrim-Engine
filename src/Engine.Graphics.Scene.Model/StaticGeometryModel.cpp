@@ -9,6 +9,7 @@ import Engine.Core;
 import Engine.Graphics;
 import Engine.Graphics.Components;
 import Engine.Graphics.Loader;
+import Engine.Graphics.Scene.Gpu;
 import Engine.Reflect;
 import Engine.Render.Scene;
 import Engine.Resource;
@@ -65,6 +66,8 @@ void StaticGeometryModel::create(const ptr<render::RenderSceneSystem> system_) {
 	const auto transform = _owner->getUniverseMatrix();
 
 	srp->staticInstancePool.write(_sceneInstanceIndex, transform);
+
+	writeGpuInstance(system_);
 }
 
 void StaticGeometryModel::update(const ptr<render::RenderSceneSystem> system_) {
@@ -120,6 +123,8 @@ void StaticGeometryModel::update(const ptr<render::RenderSceneSystem> system_) {
 	/* Transform Changes */
 
 	srp->staticInstancePool.write(_sceneInstanceIndex, _owner->getUniverseMatrix());
+
+	writeGpuInstance(system_);
 }
 
 void StaticGeometryModel::destroy(const ptr<render::RenderSceneSystem> system_) {
@@ -127,6 +132,11 @@ void StaticGeometryModel::destroy(const ptr<render::RenderSceneSystem> system_) 
 	const auto srp = system_->getSceneResourcePool();
 
 	srp->staticInstancePool.release(_sceneInstanceIndex);
+
+	if (_gpuInstance) {
+		removeInstance(*system_->getGpuSceneTables(), *_gpuInstance);
+		_gpuInstance.reset();
+	}
 }
 
 void StaticGeometryModel::capture(nmpt<render::MeshCaptureInterface> mci_) const noexcept {
@@ -156,4 +166,41 @@ const ptr<const engine::assets::StaticGeometry> StaticGeometryModel::geometryAss
 
 cref<smr<engine::graphics::StaticGeometryResource>> StaticGeometryModel::geometryResource() const noexcept {
 	return _staticGeometryResource;
+}
+
+void StaticGeometryModel::writeGpuInstance(const ptr<render::RenderSceneSystem> system_) {
+
+	auto tables = system_->getGpuSceneTables();
+	if (tables == nullptr) {
+		return;
+	}
+
+	auto geometry = GeometryId {};
+	if (_staticGeometryResource != nullptr) {
+		// The guard reads the published mesh, so a reload in place shows up after its publish.
+		const auto guard = _staticGeometryResource->acquire(resource::ResourceUsageFlag::eRead);
+		if (const auto mesh = guard.imm(); mesh != nullptr) {
+			geometry = mesh->geometry();
+		}
+	}
+
+	if (geometry == GeometryId {}) {
+		if (_gpuInstance) {
+			removeInstance(*tables, *_gpuInstance);
+			_gpuInstance.reset();
+		}
+
+		_gpuGeometry = geometry;
+		return;
+	}
+
+	if (not _gpuInstance && geometry != _gpuGeometry) {
+		_gpuInstance = tables->allocateDynamic();
+	}
+	_gpuGeometry = geometry;
+
+	// Equal writes cost no upload, so every update writes.
+	if (_gpuInstance) {
+		writeInstance(*tables, *_gpuInstance, { .world = _owner->getUniverseMatrix(), .geometry = geometry });
+	}
 }
