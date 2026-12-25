@@ -7,18 +7,6 @@ using namespace hg::engine::core;
 using namespace hg::engine;
 using namespace hg;
 
-namespace {
-	// Releases a drained batch from the pending count even when a remove listener throws, or the teardown wait never ends.
-	struct PendingRelease {
-		ref<std::atomic_size_t> count;
-		size_t taken;
-
-		~PendingRelease() {
-			count.fetch_sub(taken);
-		}
-	};
-}
-
 Engine::Engine() {
 	Engine::_cached.store(this, std::memory_order_release);
 	Logger::setup();
@@ -78,31 +66,27 @@ core::EngineState Engine::getEngineState() const noexcept {
 }
 
 void Engine::enqueueRemovedUniverse(mref<SharedPtr<core::Universe>> universe_) {
-	_removedPending.fetch_add(1uz);
-	concurrent::SpinLock lck { _removedMtx };
-	_removedUniverses.push_back(std::move(universe_));
+	if (not _removedUniverses.submit(std::move(universe_))) {
+		Logger::warn("A universe was removed after the engine stopped its frames.");
+		releaseRemovedUniverse(std::move(universe_));
+	}
 }
 
 void Engine::drainRemovedUniverses() {
-	Vector<SharedPtr<core::Universe>> taken;
+	_removedUniverses.apply([this](mref<SharedPtr<core::Universe>> universe_) { releaseRemovedUniverse(std::move(universe_)); });
+}
 
-	/**/
-
-	{
-		concurrent::SpinLock lck { _removedMtx };
-		taken.swap(_removedUniverses);
-	}
-
-	const PendingRelease release { _removedPending, taken.size() };
-
-	// Serial on purpose: universe destruction mutates the shared actor registry unlocked.
-	for (auto& universe : taken) {
-		getEmitter().emit<UniverseRemoveEvent>(clone(universe));
-		universe->teardown();
-		universe.reset();
-	}
+void Engine::closeRemovedUniverses() {
+	_removedUniverses.close([this](mref<SharedPtr<core::Universe>> universe_) { releaseRemovedUniverse(std::move(universe_)); });
 }
 
 bool Engine::hasPendingRemovedUniverses() const noexcept {
-	return _removedPending.load() != 0uz;
+	return _removedUniverses.pending();
+}
+
+void Engine::releaseRemovedUniverse(mref<SharedPtr<core::Universe>> universe_) {
+	// Serial on purpose: universe destruction mutates the shared actor registry unlocked.
+	getEmitter().emit<UniverseRemoveEvent>(clone(universe_));
+	universe_->teardown();
+	universe_.reset();
 }

@@ -171,4 +171,44 @@ namespace Core {
 		EXPECT_FALSE(engine.hasPendingRemovedUniverses());
 		EXPECT_FALSE(fired);
 	}
+
+	TEST(UniverseDrain, RemovalAfterCloseIsReleasedAtOnce) {
+		TestEngine engine {};
+
+		auto a = makeUniverse();
+		std::weak_ptr<core::Universe> weakA { a };
+		const std::vector<ptr<const core::Universe>> expected { a.get() };
+
+		std::vector<ptr<const core::Universe>> seen {};
+		engine.getEmitter().on<UniverseRemoveEvent>(
+			[&seen](ref<const UniverseRemoveEvent> event_) { seen.push_back(event_.getUniverse().get()); }
+		);
+
+		engine.closeRemovedUniverses();
+		engine.enqueueRemovedUniverse(std::move(a));
+
+		EXPECT_EQ(seen, expected);
+		EXPECT_TRUE(weakA.expired());
+		EXPECT_FALSE(engine.hasPendingRemovedUniverses());
+	}
+
+	TEST(UniverseDrain, CloseReleasesQueuedUniverses) {
+		TestEngine engine {};
+
+		auto a = makeUniverse();
+		std::weak_ptr<core::Universe> weakA { a };
+		const std::vector<ptr<const core::Universe>> expected { a.get() };
+
+		std::vector<ptr<const core::Universe>> seen {};
+		engine.getEmitter().on<UniverseRemoveEvent>(
+			[&seen](ref<const UniverseRemoveEvent> event_) { seen.push_back(event_.getUniverse().get()); }
+		);
+
+		engine.enqueueRemovedUniverse(std::move(a));
+		engine.closeRemovedUniverses();
+
+		EXPECT_EQ(seen, expected);
+		EXPECT_TRUE(weakA.expired());
+		EXPECT_FALSE(engine.hasPendingRemovedUniverses());
+	}
 }

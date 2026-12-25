@@ -325,8 +325,8 @@ bool EditorEngine::stop() {
 	/**/
 	schedulerStoppedSignal.wait();
 
-	// No frame runs any more: drain removals that missed Teardown (late async Destroy) before shutdown destroys modules.
-	drainRemovedUniverses();
+	// No frame runs any more: release removals that missed Teardown before shutdown destroys modules.
+	closeRemovedUniverses();
 	return setEngineState(EngineState::eStopped);
 }
 
