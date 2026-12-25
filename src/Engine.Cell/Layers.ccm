@@ -1,0 +1,58 @@
+export module Engine.Cell:Layers;
+
+import Engine.Common;
+
+import :CellCoord;
+
+export namespace hg::engine::cell {
+	class CellManifest;
+	class CellIndex;
+}
+
+export namespace hg::engine::cell {
+	inline constexpr u8 maxLayers = 64u;
+	inline constexpr f32 layerMargin = 4.f;
+	inline constexpr u8 connectionHops = 2u;
+	inline constexpr s32 surfaceRingUnderground = 1;
+
+	struct LayerDesc {
+		LayerId id;
+		String name;
+		f32 bandMin;
+		f32 bandMax;
+	};
+
+	struct ColumnBand {
+		CellKey cell;
+		f32 bandMin;
+		f32 bandMax;
+	};
+
+	struct LayerConnection {
+		CellKey a;
+		CellKey b;
+
+		/* Relative to `cellOrigin(a.coord)`. */
+		math::fvec3 portalMin;
+		math::fvec3 portalMax;
+	};
+
+	class LayerPicker {
+	public:
+		explicit LayerPicker(ref<const CellManifest> manifest_) noexcept;
+
+	private:
+		ptr<const CellManifest> _manifest;
+
+	public:
+		[[nodiscard]] LayerId current(ref<const math::WorldPosition> position_, const Opt<LayerId> previous_) const noexcept;
+
+		void pick(
+			ref<const math::WorldPosition> position_,
+			const LayerId current_,
+			const f64 radius_,
+			ref<const CellIndex> index_,
+			const FnRef<void(CellKey, f64)> fn_
+		) const;
+	};
+}
