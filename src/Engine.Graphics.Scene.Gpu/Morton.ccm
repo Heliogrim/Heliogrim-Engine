@@ -1,0 +1,85 @@
+module;
+export module Engine.Graphics.Scene.Gpu:Morton;
+
+import Engine.Asserts;
+import Engine.Common;
+import std;
+
+export namespace hg::engine::graphics::scene {
+	// Interleaves 10 bits per axis, x takes the lowest bit.
+	[[nodiscard]] u32 mortonCode(const u32 x_, const u32 y_, const u32 z_) noexcept;
+
+	// The permutation: element k is the input index that takes the k-th slot. Equal codes keep input order.
+	// The centres must be finite.
+	[[nodiscard]] Vector<u32> mortonOrder(const std::span<const math::fvec3> centres_);
+}
+
+using namespace hg::engine::graphics::scene;
+using namespace hg;
+
+namespace {
+	constexpr u32 cellsPerAxis = 1u << 10u;
+
+	[[nodiscard]] constexpr u32 spreadBits(u32 value_) noexcept;
+
+	// The maximum of the bounds takes the last cell, a zero extent the first.
+	[[nodiscard]] u32 cellOf(const f32 value_, const f32 min_, const f32 max_) noexcept;
+}
+
+u32 hg::engine::graphics::scene::mortonCode(const u32 x_, const u32 y_, const u32 z_) noexcept {
+	return spreadBits(x_) | (spreadBits(y_) << 1u) | (spreadBits(z_) << 2u);
+}
+
+Vector<u32> hg::engine::graphics::scene::mortonOrder(const std::span<const math::fvec3> centres_) {
+
+	auto order = Vector<u32>(centres_.size());
+	std::iota(order.begin(), order.end(), 0u);
+	if (centres_.empty()) {
+		return order;
+	}
+
+	auto min = centres_.front();
+	auto max = min;
+	for (const auto& centre : centres_) {
+		::hg::assertrt(std::isfinite(centre.x) && std::isfinite(centre.y) && std::isfinite(centre.z));
+		min = math::compMin<f32>(min, centre);
+		max = math::compMax<f32>(max, centre);
+	}
+
+	auto codes = Vector<u32> {};
+	codes.reserve(centres_.size());
+	for (const auto& centre : centres_) {
+		codes.push_back(
+			mortonCode(
+				cellOf(centre.x, min.x, max.x),
+				cellOf(centre.y, min.y, max.y),
+				cellOf(centre.z, min.z, max.z)
+			)
+		);
+	}
+
+	std::ranges::stable_sort(order, {}, [&codes](const u32 index_) { return codes[index_]; });
+	return order;
+}
+
+/**/
+
+namespace {
+	constexpr u32 spreadBits(u32 value_) noexcept {
+		value_ = (value_ * 0x00010001u) & 0xFF0000FFu;
+		value_ = (value_ * 0x00000101u) & 0x0F00F00Fu;
+		value_ = (value_ * 0x00000011u) & 0xC30C30C3u;
+		return (value_ * 0x00000005u) & 0x49249249u;
+	}
+
+	u32 cellOf(const f32 value_, const f32 min_, const f32 max_) noexcept {
+		if (not (max_ > min_)) {
+			return 0u;
+		}
+
+		// f64, the difference of two finite floats may not be a finite float.
+		const auto origin = static_cast<f64>(min_);
+		const auto relative = (static_cast<f64>(value_) - origin) / (static_cast<f64>(max_) - origin);
+		return std::min(static_cast<u32>(relative * cellsPerAxis), cellsPerAxis - 1u);
+	}
+}
