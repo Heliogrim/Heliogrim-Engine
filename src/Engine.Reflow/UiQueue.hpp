@@ -19,7 +19,7 @@ namespace hg::engine::reflow {
 		concurrent::SpinMutex _drainMtx;
 		std::atomic<std::thread::id> _drainThread;
 
-		Vector<std::function<void()>> _pending;
+		concurrent::ApplyQueue<std::function<void()>> _posts;
 		Vector<std::pair<u64, std::function<void()>>> _tickers;
 		u64 _nextId;
 		bool _closed;
@@ -39,7 +39,10 @@ namespace hg::engine::reflow {
 
 		void drain();
 
-		/** Closes the queue for good; never call from inside a ticker */
+		/**
+		 * Closes the queue for good; never call from inside a ticker.
+		 * Destructors of dropped callbacks must not call removeTicker or clear
+		 */
 		void clear();
 
 	public:

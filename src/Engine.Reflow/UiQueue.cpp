@@ -9,7 +9,7 @@ UiQueue::UiQueue() :
 	_mtx(),
 	_drainMtx(),
 	_drainThread(),
-	_pending(),
+	_posts(),
 	_tickers(),
 	_nextId(1uLL),
 	_closed(false) {}
@@ -17,16 +17,7 @@ UiQueue::UiQueue() :
 UiQueue::~UiQueue() = default;
 
 void UiQueue::post(mref<std::function<void()>> fn_) {
-	withLock(
-		_mtx,
-		[&] {
-			if (_closed) {
-				return;
-			}
-
-			_pending.push_back(std::move(fn_));
-		}
-	);
+	std::ignore = _posts.submit(std::move(fn_));
 }
 
 u64 UiQueue::addTicker(mref<std::function<void()>> fn_) {
@@ -60,11 +51,7 @@ void UiQueue::drain() {
 	auto drainGuard = concurrent::SpinLock { _drainMtx };
 	_drainThread.store(std::this_thread::get_id());
 
-	auto work = Vector<std::function<void()>> {};
-	withLock(_mtx, [&] { work.swap(_pending); });
-	for (const auto& fn : work) {
-		fn();
-	}
+	_posts.apply([](const auto& fn_) { fn_(); });
 
 	// Snapshot ids, re-resolve each under the lock so a ticker removed mid-drain never runs.
 	auto ids = Vector<u64> {};
@@ -108,10 +95,12 @@ void UiQueue::clear() {
 		_mtx,
 		[&] {
 			_closed = true;
-			_pending.clear();
 			_tickers.clear();
 		}
 	);
+
+	// Outside _mtx, so that no posted callback is destroyed under it.
+	_posts.discard();
 }
 
 ref<UiQueue> UiQueue::get() {
