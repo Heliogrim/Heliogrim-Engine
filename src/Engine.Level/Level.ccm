@@ -1,31 +1,36 @@
-#pragma once
-
+module;
 #include <Engine.Common/Sal.hpp>
 #include <Engine.Serialization/Access/__fwd.hpp>
 
-#include "LevelGuid.hpp"
+export module Engine.Level:Level;
 
-#if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.ACS;
 import Engine.Common;
-import Engine.Diagnostics;
 import Engine.Serialization;
-#endif
+import :LevelGuid;
 
-namespace hg::engine::resource {
-	class Archive;
+// Declared outside this module (header-based, global module), so the forward declarations must be too.
+extern "C++" {
+	namespace hg::engine::resource {
+		class Archive;
+	}
+
+	namespace hg {
+		struct AssetGuid;
+	}
+
+	namespace hg::engine::assets {
+		class LevelAsset;
+	}
+
+	namespace hg::engine::core {
+		class Universe;
+	}
 }
 
-namespace hg {
-	struct AssetGuid;
-}
-
-namespace hg::engine::assets {
-	class LevelAsset;
-}
-
-namespace hg::engine::core {
-	class Level :
+export namespace hg::engine::core {
+	// Engine.Core forward-declares Level, so it stays attached to the global module.
+	extern "C++" class Level :
 		public ArcFromThis<Level> {
 	public:
 		template <typename>
@@ -125,4 +130,13 @@ namespace hg::engine::core {
 		_Inout_ ref<engine::diag::DiagnosticSink> sink_,
 		_In_ mref<Arci<Level>> into_ = nullptr
 	);
+}
+
+// Specializations of a global-module template.
+extern "C++" namespace hg::engine::serialization::access {
+	template <>
+	void Structure<core::Level>::serialize(const core::Level& self_, mref<StructScopedSlot> record_);
+
+	template <>
+	void Structure<core::Level>::hydrate(cref<StructScopedSlot> record_, core::Level& target_);
 }
