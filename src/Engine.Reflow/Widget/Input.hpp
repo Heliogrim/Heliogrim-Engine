@@ -89,7 +89,15 @@ namespace hg::engine::reflow {
 	public:
 		~Input() override = default;
 
+	protected:
+		// The field stands for objects which differ in value; display only, value() keeps what it has
+		bool _mixed = false;
+
 	public:
 		[[nodiscard]] virtual input_type value() const noexcept = 0;
+
+		[[nodiscard]] bool isMixed() const noexcept {
+			return _mixed;
+		}
 	};
 }

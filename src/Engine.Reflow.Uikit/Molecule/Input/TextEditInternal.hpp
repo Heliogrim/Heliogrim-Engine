@@ -39,7 +39,8 @@ namespace hg::engine::reflow::uikit {
 		const bool focused_,
 		ref<engine::reflow::TextEditModel> model_,
 		ref<Text> text_,
-		ref<const engine::reflow::MouseEvent> event_
+		ref<const engine::reflow::MouseEvent> event_,
+		const StringView emptyText_ = {}
 	);
 
 	extern void releaseTextClick(ref<bool> downBeforeFocus_, ref<bool> keepSelection_) noexcept;
@@ -58,6 +59,17 @@ namespace hg::engine::reflow::uikit {
 		ref<engine::reflow::TextEditModel> model_,
 		ref<const engine::reflow::KeyboardEvent> event_
 	);
+
+	/**/
+
+	// Shown by a field which stands for differing values
+	inline constexpr auto mixedFieldWord = StringView { "mixed" };
+
+	/**
+	 * Keys value_ fieldMixedText while mixed_, else fieldKey_; restyles only on a change.
+	 * fieldKey_ is kept as a view and must be a UikitComponentNames constant.
+	 */
+	extern void showMixedKey(ref<Text> value_, const bool mixed_, const StringView fieldKey_);
 
 	/**/
 

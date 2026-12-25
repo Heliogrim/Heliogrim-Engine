@@ -32,7 +32,8 @@ namespace hg::engine::reflow::uikit {
 	public:
 		InputText(
 			mref<SharedPtr<engine::reflow::uikit::Stack>> content_,
-			mref<SharedPtr<engine::reflow::uikit::Text>> text_
+			mref<SharedPtr<engine::reflow::uikit::Text>> text_,
+			const StringView textKey_
 		);
 
 		~InputText() override;
@@ -56,6 +57,9 @@ namespace hg::engine::reflow::uikit {
 		bool _downBeforeFocus = false;
 		bool _keepSelection = false;
 
+		// The value text's own component, which it takes back after mixed
+		StringView _textKey;
+
 	public:
 		[[nodiscard]] SharedPtr<engine::reflow::uikit::Stack> getContent() const noexcept;
 
@@ -64,6 +68,9 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] value_type value() const noexcept override;
 
 		void setValue(StringView next_);
+
+		// Keeps typed text; setValue does not change the mixed state
+		void setMixed(const bool mixed_);
 
 		[[nodiscard]] ref<const engine::reflow::TextEditModel> edit() const noexcept;
 
@@ -89,6 +96,14 @@ namespace hg::engine::reflow::uikit {
 		void onAttachDataWatcher(ref<engine::reflow::DataWatcher> watcher_) override;
 
 		void onDetachDataWatcher(ref<engine::reflow::DataWatcher> watcher_) override;
+
+	private:
+		void onEdited();
+
+		// The text the edit model holds while pristine: empty while mixed
+		[[nodiscard]] String shownText() const;
+
+		void showEdit(const bool focused_);
 	};
 
 	/**/

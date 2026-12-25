@@ -1332,4 +1332,384 @@ namespace hg::test {
 		EXPECT_FALSE(input->isScrubbing());
 		EXPECT_EQ(input->value(), 10);
 	}
+
+	// The status has no accessor
+	struct InputStatusPeek :
+		InputBase {
+		using InputBase::_status;
+	};
+
+	template <typename Input_>
+	class InputNumberMixed :
+		public InputNumberFixture<Input_> {
+	public:
+		std::vector<bool> mixed;
+
+	public:
+		void setMixed() {
+			this->input->setMixed(true);
+			this->tick(this->window);
+		}
+
+		void listenMixed() {
+			::hg::discard = this->input->onInputChange([this](ref<const InputChangeEvent> event_) {
+				this->phases.push_back(event_.phase);
+				this->deltas.push_back(this->input->gestureDelta());
+				mixed.push_back(this->input->isMixed());
+				return EventResponse::eConsumed;
+			});
+		}
+
+		void setStep() {
+			if constexpr (std::is_same_v<Input_, uikit::InputFloat>) {
+				this->input->getDataAttributes().template update<attr::InputData::step>(5.);
+			} else {
+				this->input->getDataAttributes().template update<attr::InputData::step>(5);
+			}
+		}
+
+		void expectShown(const StringView text_, const bool word_) {
+			const auto value = this->valueText();
+			const auto& classes = value->getStaticClassList();
+			EXPECT_EQ(value->getText(), text_);
+			EXPECT_EQ(classes.contains(uikit::UikitComponentNames::fieldMixedText), word_);
+			EXPECT_EQ(classes.contains(uikit::UikitComponentNames::fieldText), not word_);
+		}
+
+		void expectMixedShown() {
+			EXPECT_TRUE(this->input->isMixed());
+			expectShown("mixed", true);
+		}
+	};
+
+	using NumberInputs = ::testing::Types<uikit::InputFloat, uikit::InputIntegral>;
+	TYPED_TEST_SUITE(InputNumberMixed, NumberInputs);
+
+	TYPED_TEST(InputNumberMixed, MixedShowsWordWithMixedKey) {
+		this->input->setValue(3);
+		this->setMixed();
+		this->expectMixedShown();
+
+		this->input->setMixed(false);
+		this->tick(this->window);
+		EXPECT_FALSE(this->input->isMixed());
+		this->expectShown("3", false);
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedTypingReplacesWord) {
+		this->setMixed();
+		this->listenMixed();
+
+		this->type("5");
+		this->expectShown("5", false);
+
+		this->key(keys::enter);
+		EXPECT_EQ(this->input->value(), 5);
+		EXPECT_FALSE(this->input->isMixed());
+		EXPECT_EQ(this->phases, std::vector { InputChangePhase::eCommit });
+		EXPECT_EQ(this->mixed, std::vector { false });
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedEmptyCommitIsNoOp) {
+		this->input->setValue(3);
+		this->setMixed();
+		this->listenMixed();
+
+		const auto expectUntouched = [this] {
+			this->blurAndTick();
+			this->input->disable();
+			this->input->enable();
+			this->tick(this->window);
+
+			EXPECT_EQ(this->input->value(), 3);
+			EXPECT_FALSE(this->invalid());
+			EXPECT_TRUE(this->phases.empty());
+			this->expectMixedShown();
+		};
+
+		this->router.focus(this->window, this->input);
+		this->key(keys::enter);
+		expectUntouched();
+
+		this->type("5");
+		this->key(keys::backspace);
+		this->expectShown("mixed", true);
+		EXPECT_FALSE(this->input->isDirty());
+		this->key(keys::enter);
+		expectUntouched();
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedEscapeReturnsToMixed) {
+		this->setMixed();
+		this->listenMixed();
+
+		this->type("5");
+		this->key(keys::escape);
+
+		this->expectMixedShown();
+		EXPECT_TRUE(this->phases.empty());
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedStepReportsDelta) {
+		this->input->setValue(2);
+		this->setStep();
+		this->setMixed();
+		this->listenMixed();
+
+		this->input->stepBy(true, false);
+
+		EXPECT_EQ(this->phases, std::vector { InputChangePhase::eCommit });
+		EXPECT_EQ(this->mixed, std::vector { true });
+		ASSERT_EQ(this->deltas.size(), 1uz);
+		EXPECT_EQ(this->deltas.front(), 5);
+		this->expectMixedShown();
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedClampedStepStaysMixed) {
+		this->input->getDataAttributes().template update<attr::InputData::limits>(math::dvec2 { 0., 2. });
+		this->input->setValue(2);
+		this->setMixed();
+		this->listenMixed();
+
+		this->input->stepBy(true, false);
+
+		EXPECT_EQ(this->mixed, std::vector { true });
+		ASSERT_EQ(this->deltas.size(), 1uz);
+		EXPECT_EQ(this->deltas.front(), 0);
+		this->expectMixedShown();
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedScrubKeepsMixed) {
+		this->input->setValue(10);
+		this->setStep();
+		this->setMixed();
+		this->listenMixed();
+
+		// 40 pixels at step 5 are a delta of 20
+		const auto drag = [this](const StringView shown_) {
+			this->press();
+			this->drag(60);
+			EXPECT_TRUE(this->input->isScrubbing());
+			EXPECT_TRUE(this->input->isMixed());
+			EXPECT_EQ(this->valueText()->getText(), shown_);
+		};
+		const auto expectPhases = [this](const InputChangePhase last_, const std::vector<int>& deltas_) {
+			ASSERT_FALSE(this->phases.empty());
+			EXPECT_EQ(this->phases.back(), last_);
+			EXPECT_TRUE(std::ranges::equal(this->deltas, deltas_)) << ::testing::PrintToString(this->deltas);
+			this->deltas.clear();
+			EXPECT_TRUE(std::ranges::all_of(this->mixed, std::identity {}));
+			this->expectMixedShown();
+			this->phases.clear();
+		};
+
+		drag("30");
+		this->release(60);
+		expectPhases(InputChangePhase::eCommit, { 20, 20 });
+
+		drag("50");
+		this->input->endScrub(InputChangePhase::eCancel);
+		this->release(60);
+		expectPhases(InputChangePhase::eCancel, { 20, 0 });
+
+		drag("50");
+		this->drag(20);
+		this->release();
+		expectPhases(InputChangePhase::eCancel, { 20, 0, 0 });
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedStepFromTypedTextIsAbsolute) {
+		this->setStep();
+		this->setMixed();
+		this->listenMixed();
+
+		this->type("5");
+		this->key(keys::up);
+
+		EXPECT_EQ(this->input->value(), 10);
+		EXPECT_EQ(this->mixed, std::vector { false });
+		EXPECT_FALSE(this->input->isMixed());
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedSetFromListenerSurvives) {
+		::hg::discard = this->input->onInputChange([this](ref<const InputChangeEvent>) {
+			this->input->setMixed(true);
+			return EventResponse::eConsumed;
+		});
+
+		this->commit("5");
+		this->expectMixedShown();
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedSettles) {
+		this->setMixed();
+		this->tick(this->window);
+
+		EXPECT_FALSE(this->input->shouldTick());
+		this->expectMixedShown();
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedShowsComposition) {
+		this->setMixed();
+		this->router.focus(this->window, this->input);
+		this->router.route(this->window, ::hg::engine::input::event::TextInputEvent { String { "1" }, true });
+
+		this->expectShown("1", false);
+		EXPECT_TRUE(this->input->isMixed());
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedSetOnTypedTextKeepsIt) {
+		this->type("5");
+		this->setMixed();
+
+		this->expectShown("5", false);
+		EXPECT_TRUE(this->input->isDirty());
+
+		this->key(keys::enter);
+		EXPECT_EQ(this->input->value(), 5);
+		EXPECT_FALSE(this->input->isMixed());
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedSetOnEmptiedTextShowsMixed) {
+		this->router.focus(this->window, this->input);
+		this->key(keys::backspace);
+		ASSERT_TRUE(this->input->isDirty());
+		ASSERT_TRUE(this->input->edit().text().empty());
+
+		this->setMixed();
+
+		this->expectMixedShown();
+		EXPECT_FALSE(this->input->isDirty());
+		EXPECT_FALSE(this->invalid());
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedSetEndsComposition) {
+		this->router.focus(this->window, this->input);
+		this->router.route(this->window, ::hg::engine::input::event::TextInputEvent { String { "1" }, true });
+		ASSERT_FALSE(this->input->edit().composition().empty());
+
+		this->setMixed();
+
+		EXPECT_TRUE(this->input->edit().composition().empty());
+		this->expectMixedShown();
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedUnchangedBySetValue) {
+		this->setMixed();
+		this->input->setValue(7);
+		this->tick(this->window);
+		EXPECT_EQ(this->input->value(), 7);
+		this->expectMixedShown();
+
+		this->input->setMixed(false);
+		this->input->setValue(8);
+		this->tick(this->window);
+		EXPECT_FALSE(this->input->isMixed());
+		this->expectShown("8", false);
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedScrubFromTypedTextCommitsAbsolute) {
+		this->setStep();
+		this->setMixed();
+		this->listenMixed();
+
+		this->type("5");
+		this->press();
+		this->drag(60);
+		this->release(60);
+
+		ASSERT_FALSE(this->phases.empty());
+		EXPECT_EQ(this->phases.back(), InputChangePhase::eCommit);
+		EXPECT_TRUE(std::ranges::none_of(this->mixed, std::identity {}));
+		EXPECT_FALSE(this->input->isMixed());
+		// The typed 5 plus 40 pixels at step 5
+		EXPECT_EQ(this->input->value(), 25);
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedScrubFromTypedTextCancelRestoresMixed) {
+		this->setMixed();
+		this->listenMixed();
+
+		this->type("5");
+		this->press();
+		this->drag(60);
+		this->input->endScrub(InputChangePhase::eCancel);
+		this->release(60);
+
+		ASSERT_FALSE(this->mixed.empty());
+		EXPECT_TRUE(this->mixed.back());
+		EXPECT_TRUE(this->input->isMixed());
+		EXPECT_TRUE(this->input->isDirty());
+		this->expectShown("5", false);
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedSetFromStepListenerSurvives) {
+		::hg::discard = this->input->onInputChange([this](ref<const InputChangeEvent>) {
+			this->input->setMixed(true);
+			return EventResponse::eConsumed;
+		});
+
+		this->input->stepBy(true, false);
+		this->expectMixedShown();
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedSetFromScrubListenerSurvives) {
+		this->setStep();
+		::hg::discard = this->input->onInputChange([this](ref<const InputChangeEvent>) {
+			this->input->setMixed(true);
+			return EventResponse::eConsumed;
+		});
+
+		this->press();
+		this->drag(60);
+		EXPECT_TRUE(this->input->isScrubbing());
+		EXPECT_TRUE(this->input->isMixed());
+		this->expectShown("20", false);
+		this->release(60);
+		this->expectMixedShown();
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedClickThenType) {
+		this->setMixed();
+		this->router.focus(this->window, this->input);
+
+		this->press();
+		this->release();
+		this->expectMixedShown();
+
+		this->text("5");
+		this->expectShown("5", false);
+		this->key(keys::enter);
+		EXPECT_EQ(this->input->value(), 5);
+		EXPECT_FALSE(this->input->isMixed());
+	}
+
+	TYPED_TEST(InputNumberMixed, MixedValidationDuringScrubIsInert) {
+		this->input->setValue(10);
+		this->setMixed();
+		this->listenMixed();
+
+		this->press();
+		this->drag(60);
+		ASSERT_EQ(this->phases.size(), 1uz);
+
+		const auto status = [this] { return static_cast<InputBase&>(*this->input).*(&InputStatusPeek::_status); };
+		const auto expectStillScrubbing = [this, &status] {
+			EXPECT_EQ(this->phases.size(), 1uz);
+			EXPECT_TRUE(this->input->isScrubbing());
+			EXPECT_TRUE(this->input->isMixed());
+			EXPECT_EQ(status(), InputControlStatus::eValid);
+		};
+
+		this->input->updateValueAndValidity(true, true);
+		expectStillScrubbing();
+
+		this->input->disable();
+		this->input->enable();
+		expectStillScrubbing();
+
+		this->release(60);
+		EXPECT_EQ(this->phases, (std::vector { InputChangePhase::eLive, InputChangePhase::eCommit }));
+		this->expectMixedShown();
+	}
 }

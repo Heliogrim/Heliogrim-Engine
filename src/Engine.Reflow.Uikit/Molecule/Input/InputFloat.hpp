@@ -72,10 +72,11 @@ namespace hg::engine::reflow::uikit {
 		// The caret before the press, which a drag that changes nothing goes back to
 		Opt<engine::reflow::TextEditMarks> _pressMarks;
 		bool _scrubbing = false;
-		// The committed value, its warning and the typed, uncommitted text a cancel goes back to
+		// The committed value, its warning and mixed state and the typed, uncommitted text a cancel goes back to
 		value_type _scrubRestore = 0;
 		Opt<String> _scrubTyped;
 		bool _scrubWarned = false;
+		bool _scrubMixed = false;
 
 	public:
 		[[nodiscard]] SharedPtr<engine::reflow::uikit::Stack> getContent() const noexcept;
@@ -87,6 +88,10 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] value_type value() const noexcept override;
 
 		void setValue(value_type next_);
+
+		// Keeps typed text; setValue does not change the mixed state
+		// Called during a scrub, a cancel restores the state from before the gesture
+		void setMixed(const bool mixed_);
 
 		// Replaces the buffer as if typed: dirty and validated, not committed (gallery and tests)
 		void setEditText(const StringView text_);
@@ -110,7 +115,11 @@ namespace hg::engine::reflow::uikit {
 
 		[[nodiscard]] ref<const engine::reflow::TextEditModel> edit() const noexcept;
 
-		/** value() minus the gesture's start while a scrub or step runs (read it in InputChangeEvent listeners); 0 otherwise. */
+		/**
+		 * value() minus the gesture's start while a scrub or step runs (read it in InputChangeEvent listeners); 0 otherwise.
+		 * While isMixed() is true during an event, set each object to its value from before the gesture plus the delta
+		 * (a cancel reports 0, which restores it); otherwise set each object to value().
+		 */
 		[[nodiscard]] value_type gestureDelta() const noexcept;
 
 		[[nodiscard]] bool isScrubbing() const noexcept;
@@ -131,6 +140,11 @@ namespace hg::engine::reflow::uikit {
 
 		// The shared tail of a typed commit and a step
 		void commitValue(const value_type requested_, const bool warned_ = false);
+
+		// The text the edit model holds while pristine: empty while mixed
+		[[nodiscard]] String shownText() const;
+
+		void showEdit(const bool focused_);
 
 	public:
 		void updateValueAndValidity(bool propagate_, bool emit_) override;

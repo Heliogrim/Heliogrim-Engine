@@ -46,6 +46,12 @@ namespace hg::engine::reflow::uikit {
 
 	/**
 	 * Shows the model in the text, with composition and, while focused, caret and selection.
+	 * emptyText_ is shown, never entered, when there is nothing else to show.
 	 */
-	extern void showTextEdit(ref<const engine::reflow::TextEditModel> model_, ref<Text> text_, const bool focused_);
+	extern void showTextEdit(
+		ref<const engine::reflow::TextEditModel> model_,
+		ref<Text> text_,
+		const bool focused_,
+		const StringView emptyText_ = {}
+	);
 }

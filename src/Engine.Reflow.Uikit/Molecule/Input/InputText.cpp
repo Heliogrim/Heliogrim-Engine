@@ -11,7 +11,11 @@ using namespace hg::engine::reflow::uikit;
 using namespace hg::engine::reflow;
 using namespace hg;
 
-InputText::InputText(mref<SharedPtr<uikit::Stack>> content_, mref<SharedPtr<uikit::Text>> text_) :
+InputText::InputText(
+	mref<SharedPtr<uikit::Stack>> content_,
+	mref<SharedPtr<uikit::Text>> text_,
+	const StringView textKey_
+) :
 	InheritMeta(hg::move(content_), ReflowClassList {}, nullptr),
 	Atom(
 		{
@@ -28,7 +32,8 @@ InputText::InputText(mref<SharedPtr<uikit::Stack>> content_, mref<SharedPtr<uiki
 	_text(
 		hg::move(text_)
 	),
-	_edit() {
+	_edit(),
+	_textKey(textKey_) {
 	bindAttributeOwner(this);
 	// Single line: pasted or typed control characters are dropped
 	_edit.setFilter([](const u32 codePoint_) { return codePoint_ >= 0x20u && codePoint_ != 0x7Fu; });
@@ -55,8 +60,8 @@ void InputText::tick() {
 		markAsUntouched();
 	}
 
-	_edit.reset(value());
-	showTextEdit(_edit, *_text, false);
+	_edit.reset(shownText());
+	showEdit(false);
 }
 
 void InputText::onStyleStatesChanged() {
@@ -86,11 +91,41 @@ void InputText::setValue(StringView next_) {
 	}
 }
 
+void InputText::setMixed(const bool mixed_) {
+
+	if (_mixed == mixed_) {
+		return;
+	}
+
+	_mixed = mixed_;
+
+	if (isDirty()) {
+		if (_mixed && _edit.text().empty()) {
+			onEdited();
+		}
+
+	} else {
+		if (not _edit.composition().empty()) {
+			endTextComposition(_edit);
+		}
+		_edit.reset(shownText());
+	}
+
+	showEdit(state().isFocus());
+}
+
 ref<const TextEditModel> InputText::edit() const noexcept {
 	return _edit;
 }
 
 void InputText::updateValueAndValidity(const bool propagate_, const bool emit_) {
+
+	// Nothing typed over a mixed field: nothing to commit
+	if (_mixed && _edit.text().empty()) {
+		settleStatus(InputControlStatus::eValid);
+		markAsPristine();
+		return;
+	}
 
 	const auto next = StringView { _edit.text() };
 	const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
@@ -107,10 +142,12 @@ void InputText::updateValueAndValidity(const bool propagate_, const bool emit_) 
 	/**/
 
 	settleStatus(InputControlStatus::eValid);
+	_mixed = false;
 	setValue(next);
-	::hg::discard = _emitter.emit(ReflowEventNames::InputChangeEvent, InputChangeEvent { shared_from_this() });
-
 	markAsPristine();
+
+	// Last, a listener reads the settled field and may set it mixed again
+	::hg::discard = _emitter.emit(ReflowEventNames::InputChangeEvent, InputChangeEvent { shared_from_this() });
 }
 
 Widget::listen_handle_type InputText::onInputChange(listen_fn_type<InputChangeEvent> listenFn_) {
@@ -134,7 +171,7 @@ EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 	}
 
 	if (action == TextEditKeyAction::eEdited) {
-		markAsDirty();
+		onEdited();
 
 	} else if (action == TextEditKeyAction::eCommit) {
 		if (isDirty()) {
@@ -148,12 +185,12 @@ EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 			return EventReply { reply }.withFocus(textEditEscapeTarget(shared_from_this()));
 		}
 
-		_edit.reset(value());
+		_edit.reset(shownText());
 		settleStatus(InputControlStatus::eValid);
 		markAsPristine();
 	}
 
-	showTextEdit(_edit, *_text, true);
+	showEdit(true);
 	return reply;
 }
 
@@ -167,15 +204,25 @@ EventReply InputText::invokeOnTextInput(ref<const TextInputEvent> event_) {
 		_edit.setComposition(event_._text);
 
 	} else if (_edit.insert(event_._text)) {
-		markAsDirty();
+		onEdited();
 	}
 
-	showTextEdit(_edit, *_text, true);
+	showEdit(true);
 	return EventResponse::eConsumed;
 }
 
 EventReply InputText::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
-	return pressTextClick(_downBeforeFocus, _keepSelection, state().isFocus(), _edit, *_text, event_);
+	auto reply = pressTextClick(
+		_downBeforeFocus,
+		_keepSelection,
+		state().isFocus(),
+		_edit,
+		*_text,
+		event_,
+		_mixed ? mixedFieldWord : StringView {}
+	);
+	showMixedKey(*_text, _mixed && _edit.displayText().empty(), _textKey);
+	return reply;
 }
 
 EventReply InputText::invokeOnMouseButtonUp(ref<const MouseEvent> event_) {
@@ -187,14 +234,14 @@ EventReply InputText::invokeOnFocus(cref<FocusEvent> event_) {
 
 	// A rejected buffer stays for the user to fix
 	if (isPristine()) {
-		_edit.reset(value());
+		_edit.reset(shownText());
 	}
 
 	_edit.setMaxCodePoints(getDataAttributes().valueOf<attr::InputData::limits>().max);
 	_edit.selectAll();
 	focusTextClick(_downBeforeFocus, _keepSelection, state().isPressed());
 
-	showTextEdit(_edit, *_text, true);
+	showEdit(true);
 	return Input::invokeOnFocus(event_);
 }
 
@@ -208,7 +255,7 @@ EventReply InputText::invokeOnBlur(cref<FocusEvent> event_) {
 		updateValueAndValidity(true, true);
 	}
 
-	showTextEdit(_edit, *_text, false);
+	showEdit(false);
 	return Input::invokeOnBlur(event_);
 }
 
@@ -225,6 +272,27 @@ void InputText::onDetachDataWatcher(ref<engine::reflow::DataWatcher> watcher_) {
 	Input::onDetachDataWatcher(watcher_);
 }
 
+void InputText::onEdited() {
+
+	// Emptied over a mixed field: back to mixed, nothing to commit
+	if (_mixed && _edit.text().empty()) {
+		settleStatus(InputControlStatus::eValid);
+		markAsPristine();
+		return;
+	}
+
+	markAsDirty();
+}
+
+String InputText::shownText() const {
+	return _mixed ? String {} : String { value() };
+}
+
+void InputText::showEdit(const bool focused_) {
+	showMixedKey(*_text, _mixed && _edit.displayText().empty(), _textKey);
+	showTextEdit(_edit, *_text, focused_, _mixed ? mixedFieldWord : StringView {});
+}
+
 /**/
 
 SharedPtr<InputText> uikit::makeInputText(const StringView valueComponent_) {
@@ -232,7 +300,7 @@ SharedPtr<InputText> uikit::makeInputText(const StringView valueComponent_) {
 	const auto content = make_sptr<uikit::Stack>(ReflowClassList { UikitComponentNames::fieldHost });
 	auto text = make_sptr<uikit::Text>(ReflowClassList { valueComponent_ }, nullptr);
 
-	auto result = make_sptr<InputText>(clone(content), clone(text));
+	auto result = make_sptr<InputText>(clone(content), clone(text), valueComponent_);
 	content->setParent(result);
 	uikit::buildFieldContent(*result, *content, hg::move(text), nullptr);
 

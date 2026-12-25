@@ -80,8 +80,8 @@ void InputFloat::tick() {
 		markAsUntouched();
 	}
 
-	_edit.reset(format(value()));
-	showTextEdit(_edit, *_text, false);
+	_edit.reset(shownText());
+	showEdit(false);
 }
 
 void InputFloat::onStyleStatesChanged() {
@@ -119,6 +119,29 @@ void InputFloat::setValue(value_type next_) {
 	}
 }
 
+void InputFloat::setMixed(const bool mixed_) {
+
+	if (_mixed == mixed_) {
+		return;
+	}
+
+	_mixed = mixed_;
+
+	if (isDirty()) {
+		if (_mixed && _edit.text().empty()) {
+			onEdited();
+		}
+
+	} else {
+		if (not _edit.composition().empty()) {
+			endTextComposition(_edit);
+		}
+		_edit.reset(shownText());
+	}
+
+	showEdit(state().isFocus());
+}
+
 void InputFloat::setEditText(const StringView text_) {
 	if (not _edit.composition().empty()) {
 		endTextComposition(_edit);
@@ -126,7 +149,7 @@ void InputFloat::setEditText(const StringView text_) {
 
 	_edit.reset(text_);
 	onEdited();
-	showTextEdit(_edit, *_text, state().isFocus());
+	showEdit(state().isFocus());
 }
 
 void InputFloat::stepBy(const bool up_, const bool fine_, const bool coarse_) {
@@ -146,12 +169,17 @@ void InputFloat::stepBy(const bool up_, const bool fine_, const bool coarse_) {
 	const auto factor = coarse_ ? 10. : fine_ ? .1 : 1.;
 	const auto step = usableStep(getDataAttributes().valueOf<attr::InputData::step>()) * factor;
 
+	// From typed text the step is absolute
+	if (isDirty()) {
+		_mixed = false;
+	}
+
 	_gestureStart = base;
 	commitValue(base.value() + (up_ ? step : -step));
 	_gestureStart = None;
 
 	_edit.selectAll();
-	showTextEdit(_edit, *_text, state().isFocus());
+	showEdit(state().isFocus());
 }
 
 void InputFloat::scrubBy(const f32 dx_, const u32 modifier_) {
@@ -167,8 +195,10 @@ void InputFloat::scrubBy(const f32 dx_, const u32 modifier_) {
 		_scrubRestore = value();
 		_scrubWarned = styleStates() & InteractiveStateFlagBits::eWarning;
 		_scrubTyped = None;
+		_scrubMixed = _mixed;
 		if (isDirty()) {
 			_scrubTyped = String { _edit.text() };
+			_mixed = false;
 		}
 		_scrubbing = true;
 		setStyleState(InteractiveStateFlagBits::eDrag, true);
@@ -187,7 +217,7 @@ void InputFloat::scrubBy(const f32 dx_, const u32 modifier_) {
 	markAsPristine();
 
 	_edit.reset(format(next));
-	showTextEdit(_edit, *_text, state().isFocus());
+	showEdit(state().isFocus());
 	setStyleState(InteractiveStateFlagBits::eWarning, clamped);
 
 	// Last, a listener may end the scrub
@@ -218,6 +248,7 @@ void InputFloat::endScrub(const InputChangePhase phase_) {
 		commitValue(value(), warned);
 
 	} else {
+		_mixed = _scrubMixed;
 		setValue(_scrubRestore);
 		// A cancelled gesture has no delta
 		_gestureStart = _scrubRestore;
@@ -226,7 +257,7 @@ void InputFloat::endScrub(const InputChangePhase phase_) {
 			onEdited();
 
 		} else {
-			_edit.reset(format(value()));
+			_edit.reset(shownText());
 			setStyleState(InteractiveStateFlagBits::eWarning, _scrubWarned);
 		}
 
@@ -250,7 +281,7 @@ void InputFloat::endScrub(const InputChangePhase phase_) {
 	} else {
 		_edit.selectAll();
 	}
-	showTextEdit(_edit, *_text, state().isFocus());
+	showEdit(state().isFocus());
 }
 
 ref<const TextEditModel> InputFloat::edit() const noexcept {
@@ -267,12 +298,26 @@ bool InputFloat::isScrubbing() const noexcept {
 
 void InputFloat::updateValueAndValidity(const bool propagate_, const bool emit_) {
 
+	// The scrub commits on its own end; enable() still needs a settled status
+	if (_scrubbing) {
+		settleStatus(InputControlStatus::eValid);
+		return;
+	}
+
+	// Nothing typed over a mixed field: nothing to commit
+	if (_mixed && _edit.text().empty()) {
+		settleStatus(InputControlStatus::eValid);
+		markAsPristine();
+		return;
+	}
+
 	const auto parsed = parse();
 	if (parsed == None) {
 		settleStatus(InputControlStatus::eInvalid);
 		return;
 	}
 
+	_mixed = false;
 	commitValue(parsed.value());
 }
 
@@ -335,12 +380,12 @@ EventReply InputFloat::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 			return EventReply { reply }.withFocus(textEditEscapeTarget(shared_from_this()));
 		}
 
-		_edit.reset(format(value()));
+		_edit.reset(shownText());
 		settleStatus(InputControlStatus::eValid);
 		markAsPristine();
 	}
 
-	showTextEdit(_edit, *_text, true);
+	showEdit(true);
 	return reply;
 }
 
@@ -366,7 +411,7 @@ EventReply InputFloat::invokeOnTextInput(ref<const TextInputEvent> event_) {
 		}
 	}
 
-	showTextEdit(_edit, *_text, true);
+	showEdit(true);
 	return EventResponse::eConsumed;
 }
 
@@ -381,7 +426,8 @@ EventReply InputFloat::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
 		}
 	}
 
-	auto reply = pressTextClick(_downBeforeFocus, _keepSelection, state().isFocus(), _edit, *_text, event_);
+	auto reply = pressTextClick(_downBeforeFocus, _keepSelection, state().isFocus(), _edit, *_text, event_, _mixed ? mixedFieldWord : StringView {});
+	showMixedKey(*_text, _mixed && _edit.displayText().empty(), UikitComponentNames::fieldText);
 	return scrubs ? hg::move(reply).withCapture() : reply;
 }
 
@@ -424,13 +470,13 @@ EventReply InputFloat::invokeOnFocus(cref<FocusEvent> event_) {
 
 	// A rejected buffer stays for the user to fix
 	if (isPristine()) {
-		_edit.reset(format(value()));
+		_edit.reset(shownText());
 	}
 
 	_edit.selectAll();
 	focusTextClick(_downBeforeFocus, _keepSelection, state().isPressed());
 
-	showTextEdit(_edit, *_text, true);
+	showEdit(true);
 	return Input::invokeOnFocus(event_);
 }
 
@@ -447,7 +493,7 @@ EventReply InputFloat::invokeOnBlur(cref<FocusEvent> event_) {
 		updateValueAndValidity(true, true);
 	}
 
-	showTextEdit(_edit, *_text, false);
+	showEdit(false);
 	return Input::invokeOnBlur(event_);
 }
 
@@ -465,6 +511,14 @@ void InputFloat::onDetachDataWatcher(ref<engine::reflow::DataWatcher> watcher_) 
 }
 
 void InputFloat::onEdited() {
+
+	if (_mixed && _edit.text().empty()) {
+		setStyleState(InteractiveStateFlagBits::eWarning, false);
+		settleStatus(InputControlStatus::eValid);
+		markAsPristine();
+		return;
+	}
+
 	markAsDirty();
 	setStyleState(InteractiveStateFlagBits::eWarning, false);
 	settleStatus(parse() == None ? InputControlStatus::eInvalid : InputControlStatus::eValid);
@@ -526,12 +580,22 @@ void InputFloat::commitValue(const value_type requested_, const bool warned_) {
 	setValue(next);
 	markAsPristine();
 
-	_edit.reset(format(next));
-	showTextEdit(_edit, *_text, state().isFocus());
+	_edit.reset(shownText());
+	showEdit(state().isFocus());
 	setStyleState(InteractiveStateFlagBits::eWarning, clamped || warned_);
 
 	// Last, a listener reads the settled field
 	::hg::discard = _emitter.emit(ReflowEventNames::InputChangeEvent, InputChangeEvent { shared_from_this() });
+}
+
+String InputFloat::shownText() const {
+	// A scrub shows its digits, also over a mixed field
+	return _mixed && not _scrubbing ? String {} : format(value());
+}
+
+void InputFloat::showEdit(const bool focused_) {
+	showMixedKey(*_text, _mixed && _edit.displayText().empty(), UikitComponentNames::fieldText);
+	showTextEdit(_edit, *_text, focused_, _mixed ? mixedFieldWord : StringView {});
 }
 
 /**/
