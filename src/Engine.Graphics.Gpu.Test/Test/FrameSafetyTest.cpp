@@ -222,7 +222,6 @@ namespace {
 		}
 
 		/** Destroys the sparse views Resource<T> never deletes, then drops the scene so TearDown validates clean. */
-		// shortcut: mirrors EditorSceneTest's teardown, drop once Resource<T> owns its value (#352)
 		void teardown(const vk::Device vkDevice) {
 			auto materials = Vector<Arc<graphics::MaterialResource>> {};
 			system->getRegistry().forEach<graphics::scene::StaticGeometryModel>(
@@ -236,23 +235,7 @@ namespace {
 				[&](const auto& model_) { materials.push_back(clone(model_.material(0uL))); }
 			);
 
-			for (const auto& material : materials) {
-				const auto materialGuard = material->acquire(resource::ResourceUsageFlag::eRead);
-				const auto slots = materialGuard.imm()->getParameters().size();
-				for (auto slot = 0uz; slot < slots; ++slot) {
-					const auto& texture = materialGuard.imm()->getParam<smr<graphics::TextureResource>>(graphics::material::ParameterIdentifier { static_cast<u16>(slot) });
-					if (texture == nullptr) {
-						continue;
-					}
-					const auto guard = texture->acquire(resource::ResourceUsageFlag::eRead);
-					auto* const sparse = const_cast<ptr<graphics::SparseTextureView>>(Cast<graphics::SparseTextureView>(guard.imm()->get()));
-					if (sparse != nullptr) {
-						if (const auto view = sparse->vkImageView(nullptr, nullptr); view != nullptr) {
-							vkDevice.destroyImageView(vk::ImageView { reinterpret_cast<VkImageView>(view) });
-						}
-					}
-				}
-			}
+			releaseSparseViews(materials, vkDevice);
 
 			system->clear();
 			system->cleanup();

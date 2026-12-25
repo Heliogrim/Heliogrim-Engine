@@ -18,6 +18,7 @@ import Engine.Accel;
 import Engine.Assets;
 import Engine.Config;
 import Engine.Config.Providers;
+import Engine.Graphics;
 import Engine.Graphics.Core;
 import Engine.Graphics.IO;
 import Engine.Graphics.Loader;
@@ -29,6 +30,28 @@ import std;
 namespace hg::test::gpu {
 	using namespace hg;
 	using namespace hg::engine;
+
+	// shortcut: the tests destroy these views so TearDown validates clean, drop once Resource<T> owns its value (#352)
+	inline void releaseSparseViews(const std::span<const Arc<graphics::MaterialResource>> materials_, const vk::Device vkDevice_) {
+		for (const auto& material : materials_) {
+			const auto materialGuard = material->acquire(resource::ResourceUsageFlag::eRead);
+			const auto slots = materialGuard.imm()->getParameters().size();
+			for (auto slot = 0uz; slot < slots; ++slot) {
+				const auto& texture = materialGuard.imm()->getParam<smr<graphics::TextureResource>>(graphics::material::ParameterIdentifier { static_cast<u16>(slot) });
+				if (texture == nullptr) {
+					continue;
+				}
+
+				const auto guard = texture->acquire(resource::ResourceUsageFlag::eRead);
+				auto* const sparse = const_cast<ptr<graphics::SparseTextureView>>(Cast<graphics::SparseTextureView>(guard.imm()->get()));
+				if (sparse != nullptr) {
+					if (const auto view = sparse->vkImageView(nullptr, nullptr); view != nullptr) {
+						vkDevice_.destroyImageView(vk::ImageView { reinterpret_cast<VkImageView>(view) });
+					}
+				}
+			}
+		}
+	}
 
 	/**
 	 * @details Boots the editor's module set (resources, serialization, storage, assets, actions, accel) on top of the

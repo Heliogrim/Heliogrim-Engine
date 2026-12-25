@@ -2,26 +2,39 @@
 
 /**/
 
+#include <Editor.Assets.Default/GraphicsMaterials/Default.hpp>
+#include <Editor.Assets.Default/Meshes/Default.hpp>
 #include <Engine.Graphics/vkinc.hpp>
 
+#include "../Harness/EditorSceneBoot.hpp"
 #include "../Harness/ExecutorGpu.hpp"
 #include "../Harness/HostBuffer.hpp"
 #include "../Harness/IblHelpers.hpp"
 #include "../Harness/ReadbackProbe.hpp"
 #include "../Harness/SceneTablesUpload.hpp"
 
+import Engine.ACS;
 import Engine.Accel.Lang;
+import Engine.Assets.Database;
+import Engine.Assets.Type;
 import Engine.Common;
 import Engine.Core;
 import Engine.Diagnostics;
 import Engine.Driver.Vulkan;
 import Engine.Graphics;
+import Engine.Graphics.Components;
+import Engine.Graphics.Loader;
 import Engine.Graphics.Render;
 import Engine.Graphics.Render.Command;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
 import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Graphics.Scene.Gpu;
+import Engine.Graphics.Scene.Model;
+import Engine.Render.Scene;
+import Engine.Resource;
+import Engine.Scene;
+import Heliogrim;
 import glm;
 import std;
 
@@ -55,7 +68,10 @@ namespace {
 
 	[[nodiscard]] InstanceRefs refsOf(const InstanceId id_);
 
-	/** Allocates dynamic instances until `ids_` holds `count_`, and writes the new ones. */
+	[[nodiscard]] InstanceTransform rowsOf(ref<const math::fmat4> world_);
+
+	[[nodiscard]] GeometryId geometryOf(ref<const StaticGeometryComponent> component_);
+
 	void allocateUpTo(ref<gpuScene::GpuSceneTables> tables_, ref<Vector<InstanceId>> ids_, const u64 count_);
 
 	void expectInstances(ref<const Words> words_, std::span<const InstanceId> ids_);
@@ -124,16 +140,11 @@ namespace {
 }
 
 namespace hg::test {
-	class GpuSceneTables :
-		public ExecutorGpu {
+	/** Uploads scene tables and reads every table back, on a GPU fixture. */
+	template <typename Base_>
+	class TableReadback :
+		public Base_ {
 	public:
-		Arc<RetireQueue> queue = make_smr<RetireQueue>();
-
-		void TearDown() override {
-			queue->drain();
-			ExecutorGpu::TearDown();
-		}
-
 		/** Records copy, fill and runs, then copies every table to the host. */
 		[[nodiscard]] Words run(ref<const TableUploads> uploads_) {
 			Declaration decl {};
@@ -143,7 +154,7 @@ namespace hg::test {
 			Vector<uptr<HostBuffer>> hosts {};
 			Vector<ResourceHandle> outs {};
 			for (auto idx = 0uz; idx < uploads_.size(); ++idx) {
-				hosts.push_back(make_uptr<HostBuffer>(device(), uploads_[idx].size, VK_BUFFER_USAGE_TRANSFER_DST_BIT));
+				hosts.push_back(make_uptr<HostBuffer>(this->device(), uploads_[idx].size, VK_BUFFER_USAGE_TRANSFER_DST_BIT));
 				outs.push_back(
 					builder.import(
 						std::format("tableHost{}", idx),
@@ -168,10 +179,10 @@ namespace hg::test {
 			};
 
 			auto compiled = compile(std::move(decl));
-			DeviceBlockSource blockSource { device() };
+			DeviceBlockSource blockSource { this->device() };
 			ResourcePool pool { blockSource };
 			FrameState state {
-				device(),
+				this->device(),
 				pool,
 				compiled,
 				[](StringView) { return 0uLL; },
@@ -195,10 +206,10 @@ namespace hg::test {
 				return passes.resolve(handle_);
 			};
 
-			CommandPools pools { device() };
-			Executor executor { device(), *_scheduler, pools, nullptr, make_uptr<::hg::driver::vk::VkRCmdTranslator>() };
-			::hg::driver::vk::VkTimeline timeline { device()->vkDevice() };
-			awaitOnFiber(
+			CommandPools pools { this->device() };
+			Executor executor { this->device(), *this->_scheduler, pools, nullptr, make_uptr<::hg::driver::vk::VkRCmdTranslator>() };
+			::hg::driver::vk::VkTimeline timeline { this->device()->vkDevice() };
+			this->awaitOnFiber(
 				[&] {
 					const auto value = executor.execute(*compiled, state, 0uL, {}, bodies, timeline, 0uLL, {}, resolve);
 					timeline.waitable(value)->wait();
@@ -206,7 +217,7 @@ namespace hg::test {
 				}
 			);
 			timeline.shutdown();
-			EXPECT_TRUE(validation().messages().empty());
+			EXPECT_TRUE(this->validation().messages().empty());
 
 			Words result {};
 			for (const auto& host : hosts) {
@@ -223,8 +234,19 @@ namespace hg::test {
 			tables_.accept(std::move(uploads));
 			return words;
 		}
+	};
 
-		/** Repeats one renderer frame until no compile is outstanding, then returns the readback of "table". */
+	class GpuSceneTables :
+		public TableReadback<ExecutorGpu> {
+	public:
+		Arc<RetireQueue> queue = make_smr<RetireQueue>();
+
+	public:
+		void TearDown() override {
+			queue->drain();
+			ExecutorGpu::TearDown();
+		}
+
 		[[nodiscard]] Vector<u32> readImport(ref<GraphRenderer> renderer_, ref<const TableUpload> table_, const u32 slot_, const u64 frame_) {
 			auto imports = ImportMap {};
 			imports.emplace(
@@ -543,6 +565,230 @@ namespace hg::test {
 
 /**/
 
+namespace hg::test {
+	/** The cube takes the first slot. */
+	class EditorSceneBootTables :
+		public TableReadback<gpu::EditorSceneBoot> {
+	public:
+		// Components outlive the system.
+		uptr<StaticGeometryComponent> cube;
+		uptr<StaticGeometryComponent> sphere;
+		uptr<engine::render::RenderSceneSystem> system;
+
+	private:
+		/* Held so TearDown releases their views even after the models are gone */
+		Vector<Arc<engine::graphics::MaterialResource>> _materials;
+
+	public:
+		void TearDown() override {
+			gpu::releaseSparseViews(_materials, device()->vkDevice());
+			_materials.clear();
+			if (system != nullptr) {
+				system->cleanup();
+				system.reset();
+			}
+			sphere.reset();
+			cube.reset();
+			gpu::EditorSceneBoot::TearDown();
+		}
+
+		void build() {
+			const auto cubeQuery = Heliogrim::assets().find<StaticGeometryAssetHandle>(editor::assets::meshes::default_cube_guid);
+			const auto sphereQuery = Heliogrim::assets().find<StaticGeometryAssetHandle>(editor::assets::meshes::default_sphere_guid);
+			const auto brdfQuery = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(editor::assets::materials::default_brdf_guid);
+			ASSERT_TRUE(static_cast<bool>(cubeQuery) && static_cast<bool>(sphereQuery) && static_cast<bool>(brdfQuery));
+
+			const auto materials = AutoArray<ptr<const GraphicsMaterialAssetHandle>> { &brdfQuery.value };
+			cube = make_uptr<StaticGeometryComponent>(ComponentGuid {}, CachedActorPointer {}, nullptr, cubeQuery.value, materials);
+			sphere = make_uptr<StaticGeometryComponent>(ComponentGuid {}, CachedActorPointer {}, nullptr, sphereQuery.value, materials);
+			sphere->getLocalTransform().location() = math::Location { 2.F, 0.F, 0.F };
+
+			system = make_uptr<engine::render::RenderSceneSystem>();
+			system->prepare();
+			system->getRegistry().addTypeMapping<StaticGeometryComponent, gpuScene::StaticGeometryModel>();
+
+			sync([&] {
+				for (const auto& component : { cube.get(), sphere.get() }) {
+					const auto batch = std::array<ptr<SceneComponent>, 1uZ> { component };
+					system->add(component->getMetaClass(), batch);
+				}
+			});
+			system->getRegistry().forEach<gpuScene::StaticGeometryModel>(
+				[&](ref<const gpuScene::StaticGeometryModel> model_) {
+					if (model_.material(0uL) != nullptr) {
+						_materials.push_back(clone(model_.material(0uL)));
+					}
+				}
+			);
+			ASSERT_FALSE(_materials.empty());
+			ASSERT_NE(system->getGpuSceneTables(), nullptr);
+			ASSERT_EQ(system->getGpuSceneTables()->stats().instanceCount, 2u);
+		}
+
+		void sync(mref<std::function<void()>> action_) {
+			awaitOnFiber(
+				[&] {
+					action_();
+					system->update({});
+				}
+			);
+		}
+
+		void remove(ref<const StaticGeometryComponent> component_) {
+			sync([&] {
+				const auto batch = std::array<ptr<const SceneComponent>, 1uZ> { std::addressof(component_) };
+				system->remove(component_.getMetaClass(), batch);
+			});
+		}
+	};
+
+	TEST_F(EditorSceneBootTables, FillFromATestScene) {
+		ASSERT_NO_FATAL_FAILURE(build());
+
+		const auto words = frame(*system->getGpuSceneTables());
+
+		const auto block = recordAt<InstanceBlock>(words[at(SceneTable::eInstanceBlocks)], 0uLL);
+		EXPECT_EQ(block.count & 0x1FFu, 2u);
+		EXPECT_EQ(block.flags, static_cast<u32>(BlockFlag::eNoBlockCull));
+
+		const auto components = std::array<ptr<const StaticGeometryComponent>, 2> { cube.get(), sphere.get() };
+		for (auto idx = 0u; idx < components.size(); ++idx) {
+			const auto slot = block.first + idx;
+			const auto transform = recordAt<InstanceTransform>(words[at(SceneTable::eInstanceTransform)], slot);
+			EXPECT_TRUE(sameBytes(transform, rowsOf(components[idx]->getUniverseMatrix()))) << "instance " << slot;
+
+			const auto refs = recordAt<InstanceRefs>(words[at(SceneTable::eInstanceRefs)], slot);
+			EXPECT_NE(refs.geometry, GeometryId {});
+			EXPECT_EQ(refs.geometry, geometryOf(*components[idx]));
+			EXPECT_EQ(refs.materialBase, 0u);
+			EXPECT_EQ(
+				refs.flags,
+				static_cast<u32>(InstanceFlag::eVisible) |
+				static_cast<u32>(InstanceFlag::eCastShadow) |
+				static_cast<u32>(InstanceFlag::eUniformScale)
+			);
+			EXPECT_EQ(refs.layerMask, defaultLayerMask);
+		}
+	}
+
+	TEST_F(EditorSceneBootTables, GeometrySwapRewritesRefs) {
+		ASSERT_NO_FATAL_FAILURE(build());
+		static_cast<void>(frame(*system->getGpuSceneTables()));
+		ASSERT_NE(geometryOf(*cube), geometryOf(*sphere));
+
+		sync([&] { cube->setStaticGeometry(sphere->getStaticGeometry()); });
+		const auto words = frame(*system->getGpuSceneTables());
+
+		const auto& refs = words[at(SceneTable::eInstanceRefs)];
+		EXPECT_EQ(recordAt<InstanceRefs>(refs, 0uLL).geometry, geometryOf(*sphere));
+		EXPECT_EQ(recordAt<InstanceRefs>(refs, 1uLL).geometry, geometryOf(*sphere));
+		EXPECT_EQ(recordAt<gpuScene::SceneCounts>(words[at(SceneTable::eSceneCounts)], 0uLL).instanceCount, 2u);
+	}
+
+	TEST_F(EditorSceneBootTables, MaterialSwapReadsBack) {
+		ASSERT_NO_FATAL_FAILURE(build());
+		auto& tables = *system->getGpuSceneTables();
+
+		// Models still share the fallback material, so the swap goes through the seam on an instance of its own.
+		const auto id = tables.allocateDynamic();
+		ASSERT_TRUE(id.has_value());
+		auto write = InstanceWrite { .geometry = geometryOf(*cube), .materialBase = 3u };
+		writeInstance(tables, *id, write);
+		auto words = frame(tables);
+		EXPECT_EQ(recordAt<InstanceRefs>(words[at(SceneTable::eInstanceRefs)], id->index).materialBase, 3u);
+
+		write.materialBase = 7u;
+		writeInstance(tables, *id, write);
+		words = frame(tables);
+		EXPECT_EQ(recordAt<InstanceRefs>(words[at(SceneTable::eInstanceRefs)], id->index).materialBase, 7u);
+	}
+
+	TEST_F(EditorSceneBootTables, DestroyClearsVisible) {
+		ASSERT_NO_FATAL_FAILURE(build());
+		static_cast<void>(frame(*system->getGpuSceneTables()));
+
+		remove(*sphere);
+		const auto words = frame(*system->getGpuSceneTables());
+
+		const auto& refs = words[at(SceneTable::eInstanceRefs)];
+		EXPECT_NE(recordAt<InstanceRefs>(refs, 0uLL).flags & static_cast<u32>(InstanceFlag::eVisible), 0u);
+		EXPECT_EQ(recordAt<InstanceRefs>(refs, 1uLL).flags, 0u);
+		EXPECT_EQ(recordAt<InstanceBlock>(words[at(SceneTable::eInstanceBlocks)], 0uLL).count & 0x1FFu, 1u);
+		const auto counts = recordAt<gpuScene::SceneCounts>(words[at(SceneTable::eSceneCounts)], 0uLL);
+		EXPECT_EQ(counts.instanceCount, 1u);
+		EXPECT_EQ(counts.blockCount, 1u);
+	}
+
+	TEST_F(EditorSceneBootTables, RemovalLeavesTheOtherRecord) {
+		ASSERT_NO_FATAL_FAILURE(build());
+		const auto before = frame(*system->getGpuSceneTables());
+
+		remove(*cube);
+		const auto after = frame(*system->getGpuSceneTables());
+
+		EXPECT_EQ(recordAt<InstanceRefs>(after[at(SceneTable::eInstanceRefs)], 0uLL).flags, 0u);
+		EXPECT_TRUE(
+			sameBytes(
+				recordAt<InstanceRefs>(after[at(SceneTable::eInstanceRefs)], 1uLL),
+				recordAt<InstanceRefs>(before[at(SceneTable::eInstanceRefs)], 1uLL)
+			)
+		);
+		EXPECT_TRUE(
+			sameBytes(
+				recordAt<InstanceTransform>(after[at(SceneTable::eInstanceTransform)], 1uLL),
+				recordAt<InstanceTransform>(before[at(SceneTable::eInstanceTransform)], 1uLL)
+			)
+		);
+	}
+
+	TEST_F(EditorSceneBootTables, RepeatedUpdateUploadsNothing) {
+		ASSERT_NO_FATAL_FAILURE(build());
+		auto& tables = *system->getGpuSceneTables();
+
+		auto first = tables.takeUploads();
+		EXPECT_FALSE(first[at(SceneTable::eInstanceRefs)].regions.empty());
+		tables.accept(std::move(first));
+
+		sync([] {});
+		auto second = tables.takeUploads();
+		for (const auto& upload : second) {
+			EXPECT_TRUE(upload.regions.empty());
+			EXPECT_TRUE(upload.bytes.empty());
+			EXPECT_EQ(upload.copySize, 0uLL);
+			EXPECT_EQ(upload.fillSize, 0uLL);
+		}
+		tables.accept(std::move(second));
+	}
+
+	TEST_F(EditorSceneBootTables, CleanupWithoutClearStartsEmptyTables) {
+		ASSERT_NO_FATAL_FAILURE(build());
+
+		system->cleanup();
+		EXPECT_EQ(system->getGpuSceneTables(), nullptr);
+
+		auto modelCount = 0u;
+		system->getRegistry().forEach<gpuScene::StaticGeometryModel>([&](ref<const gpuScene::StaticGeometryModel> model_) {
+			EXPECT_TRUE(model_.markedAsDeleted());
+			++modelCount;
+		});
+		EXPECT_EQ(modelCount, 2u);
+
+		system->prepare();
+		ASSERT_NE(system->getGpuSceneTables(), nullptr);
+		sync([] {});
+
+		auto& tables = *system->getGpuSceneTables();
+		EXPECT_EQ(tables.stats().instanceCount, 0u);
+		EXPECT_EQ(tables.stats().blockCount, 0u);
+		auto uploads = tables.takeUploads();
+		EXPECT_TRUE(uploads[at(SceneTable::eInstanceTransform)].regions.empty());
+		EXPECT_TRUE(uploads[at(SceneTable::eInstanceRefs)].regions.empty());
+		tables.accept(std::move(uploads));
+	}
+}
+
+/**/
+
 namespace {
 	constexpr u32 at(const SceneTable table_) {
 		return static_cast<u32>(table_);
@@ -575,6 +821,24 @@ namespace {
 		auto refs = InstanceRefs {};
 		refs.materialBase = id_.index + 1u;
 		return refs;
+	}
+
+	InstanceTransform rowsOf(ref<const math::fmat4> world_) {
+		return InstanceTransform {
+			.row0 = { world_[0].x, world_[1].x, world_[2].x, world_[3].x },
+			.row1 = { world_[0].y, world_[1].y, world_[2].y, world_[3].y },
+			.row2 = { world_[0].z, world_[1].z, world_[2].z, world_[3].z }
+		};
+	}
+
+	GeometryId geometryOf(ref<const StaticGeometryComponent> component_) {
+		const auto assetRef = component_.getStaticGeometry().getAssetRef();
+		const auto asset = static_cast<ptr<const engine::assets::StaticGeometry>>(std::addressof(*assetRef));
+		const auto resource = engine::ResourceManager::get()->loader().load(asset, nullptr)
+			.into<StaticGeometryResource>();
+		const auto guard = resource->acquire(engine::resource::ResourceUsageFlag::eRead);
+		const auto mesh = guard.imm();
+		return mesh != nullptr ? mesh->geometry() : GeometryId {};
 	}
 
 	void allocateUpTo(ref<gpuScene::GpuSceneTables> tables_, ref<Vector<InstanceId>> ids_, const u64 count_) {
