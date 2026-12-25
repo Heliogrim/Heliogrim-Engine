@@ -26,11 +26,17 @@ void RenderSceneSystem::prepare() {
 	_sceneResourcePool = make_uptr<graphics::SceneResourcePool>(graphics->getCurrentDevice());
 
 	_sceneResourcePool->setup();
+
+	_gpuSceneTables = make_uptr<graphics::scene::GpuSceneTables>(
+		graphics->getCurrentDevice()->graphicsQueue()->retire(),
+		graphics->getCurrentDevice(),
+		graphics::scene::GpuSceneBudget {}
+	);
 }
 
 void RenderSceneSystem::cleanup() {
 
-	/* The models release their slots while the pool exists. */
+	/* The models release their slots while the pool and the tables exist. */
 	clear();
 
 	if (_sceneResourcePool != nullptr) {
@@ -38,6 +44,11 @@ void RenderSceneSystem::cleanup() {
 		_sceneResourcePool.reset();
 	}
 
+	if (_gpuSceneTables != nullptr) {
+		// A frame in flight may still use the buffers.
+		const auto retire = engine::Graphics::get()->getCurrentDevice()->graphicsQueue()->retire();
+		retire->defer([tables = std::move(_gpuSceneTables)]() mutable { tables.reset(); });
+	}
 }
 
 nmpt<engine::graphics::SceneResourcePool> RenderSceneSystem::getSceneResourcePool() const noexcept {

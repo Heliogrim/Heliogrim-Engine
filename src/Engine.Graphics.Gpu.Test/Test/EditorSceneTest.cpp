@@ -2,10 +2,10 @@
 
 /**/
 
-#include "../Harness/EditorSceneBoot.hpp"
-
 #include <Editor.Assets.Default/GraphicsMaterials/Default.hpp>
 #include <Editor.Assets.Default/Meshes/Default.hpp>
+
+#include "../Harness/EditorSceneBoot.hpp"
 
 import Engine.ACS;
 import Engine.Assets.Database;
@@ -20,8 +20,8 @@ import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Graphics.Scene;
 import Engine.Graphics.Scene.Model;
 import Engine.Render.Scene;
-import Engine.Scene;
 import Engine.Resource;
+import Engine.Scene;
 import Engine.Storage;
 import Engine.Storage.Registry;
 import Engine.Storage.System;
@@ -265,8 +265,6 @@ TEST_F(EditorSceneBoot, RendersDefaultScene) {
 		}
 	}
 
-	/* Views built on the loaded sparse texture views: Resource<T> never deletes its value, so ~SparseTextureView never runs. */
-	// shortcut: the test destroys these views so TearDown validates clean, drop once Resource<T> owns its value (#352)
 	{
 		auto materials = Vector<Arc<graphics::MaterialResource>> {};
 		system->getRegistry().forEach<graphics::scene::StaticGeometryModel>(
@@ -280,24 +278,7 @@ TEST_F(EditorSceneBoot, RendersDefaultScene) {
 		ASSERT_TRUE(sky != None);
 		materials.push_back(clone(sky->material(0uL)));
 
-		const auto vkDevice = device()->vkDevice();
-		for (const auto& material : materials) {
-			const auto materialGuard = material->acquire(resource::ResourceUsageFlag::eRead);
-			const auto& params = materialGuard.imm()->getParameters();
-			for (auto slot = 0uz; slot < params.size(); ++slot) {
-				const auto& texture = materialGuard.imm()->getParam<smr<graphics::TextureResource>>(graphics::material::ParameterIdentifier { static_cast<u16>(slot) });
-				if (texture == nullptr) {
-					continue;
-				}
-				const auto guard = texture->acquire(resource::ResourceUsageFlag::eRead);
-				auto* const sparse = const_cast<ptr<graphics::SparseTextureView>>(Cast<graphics::SparseTextureView>(guard.imm()->get()));
-				if (sparse != nullptr) {
-					if (const auto view = sparse->vkImageView(nullptr, nullptr); view != nullptr) {
-						vkDevice.destroyImageView(vk::ImageView { reinterpret_cast<VkImageView>(view) });
-					}
-				}
-			}
-		}
+		releaseSparseViews(materials, device()->vkDevice());
 	}
 
 	system->clear();
