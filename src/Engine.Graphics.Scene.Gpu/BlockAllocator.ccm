@@ -1,0 +1,86 @@
+module;
+export module Engine.Graphics.Scene.Gpu:BlockAllocator;
+
+import Engine.Common;
+import Engine.Graphics;
+import glm;
+import std;
+
+import :Records;
+
+export namespace hg::engine::graphics::scene {
+	struct GroupId {
+		[[nodiscard]] bool operator==(ref<const GroupId>) const noexcept = default;
+
+		u32 index = 0xFFFFFFFF;
+		u32 generation = 0;
+	};
+
+	struct BlockAllocatorDesc {
+		// Block sizes in instances, each in [1, 256].
+		Vector<u32> blockClasses = { 32u, 64u, 128u, 256u };
+		u32 maxInstances = 1u << 21;
+	};
+
+	struct AllocatorStats {
+		u32 instanceCount = 0;
+		u32 instanceHighWater = 0;
+		u32 blockCount = 0;
+		u32 blockHighWater = 0;
+	};
+
+	struct BlockInfo {
+		u32 block = 0;
+		u32 first = 0;
+		// One past the highest used slot of the block.
+		u32 count = 0;
+		math::ivec3 cell = {};
+		bool isStatic = false;
+	};
+
+	// Thread-safe.
+	class BlockAllocator final {
+	public:
+		using this_type = BlockAllocator;
+
+	private:
+		struct State;
+
+	public:
+		BlockAllocator(Arc<RetireQueue> queue_, ref<const BlockAllocatorDesc> desc_);
+
+		BlockAllocator(ref<const this_type>) = delete;
+
+		BlockAllocator(mref<this_type>) = delete;
+
+	private:
+		// Shared with the retire items, which may run after the allocator is gone.
+		sptr<State> _state;
+		Arc<RetireQueue> _queue;
+
+	public:
+		[[nodiscard]] Opt<InstanceId> allocateDynamic();
+
+		// One id per centre, into `ids_`. All or nothing: `None` at the maximum.
+		[[nodiscard]] Opt<GroupId> allocateGroup(
+			const math::ivec3 cell_,
+			const bool isStatic_,
+			const std::span<const math::fvec3> centres_,
+			const std::span<InstanceId> ids_
+		);
+
+		void free(const InstanceId id_);
+
+		// Keeps a block with escaped members until the last of them is freed.
+		void freeGroup(const GroupId id_);
+
+		// The caller orders this against `freeGroup` for the same instance.
+		void markEscaped(const InstanceId id_);
+
+	public:
+		// Resolves by slot, so a freed id still names its block. `None` for a slot in no block.
+		[[nodiscard]] Opt<BlockInfo> blockOf(const InstanceId id_) const;
+
+		[[nodiscard]] AllocatorStats stats() const;
+	};
+}
