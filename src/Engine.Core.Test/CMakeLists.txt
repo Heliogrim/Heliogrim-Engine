@@ -6,6 +6,7 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Asserts
 		${PROJECT_NAME}::Engine.Common
 		${PROJECT_NAME}::Engine.Core
+		${PROJECT_NAME}::Engine.Core.Schedule
 		${PROJECT_NAME}::Engine.Event
 		${PROJECT_NAME}::Engine.Level
 		${PROJECT_NAME}::Engine.Logging

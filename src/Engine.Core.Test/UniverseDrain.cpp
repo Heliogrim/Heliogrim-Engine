@@ -5,9 +5,11 @@
 
 import Engine.Common;
 import Engine.Core;
+import Engine.Core.Schedule;
 import Engine.Event;
 import Engine.Level;
 import Engine.Scene;
+import Engine.Scheduler;
 
 using namespace hg;
 using namespace hg::engine;
@@ -125,6 +127,54 @@ namespace Core {
 
 		EXPECT_FALSE(engine.hasPendingRemovedUniverses());
 		EXPECT_EQ(seen, expected);
+	}
+
+	TEST(UniverseDrain, StopWithPendingDrainFinishes) {
+		using Identifier = scheduler::PipelineStage::identifier_type;
+		using schedule::CorePipeline;
+
+		TestEngine engine {};
+		core::Modules modules {};
+		auto sched = make_uptr<CompScheduler>();
+		modules.addRootModule(*sched);
+		sched->setup(1uL, Scheduler::default_worker_reserve, {});
+
+		const auto pipeline = sched->getCompositePipeline();
+		// TeardownStage declares itself after TickBegin.
+		(void)pipeline->registerStage(
+			make_uptr<scheduler::EmptyPipelineStage>(
+				Identifier::from(CorePipeline::TickBegin),
+				nullptr,
+				scheduler::graph::StageDecl { .name = CorePipeline::TickBegin }
+			)
+		);
+		(void)pipeline->registerStage(make_uptr<schedule::TeardownStage>(Identifier::from(CorePipeline::Teardown), nullptr));
+		pipeline->setup();
+		pipeline->start();
+
+		auto universe = makeUniverse();
+		const auto removed = std::weak_ptr<core::Universe> { universe };
+
+		scheduler::Signal stopped {};
+		scheduler::exec(
+			[&] {
+				pipeline->runBetweenFrames(
+					[&] {
+						engine.enqueueRemovedUniverse(std::move(universe));
+						EXPECT_TRUE(engine.hasPendingRemovedUniverses());
+					}
+				);
+				schedule::TeardownStage::waitRemovedUniversesDrained(engine);
+				pipeline->runBetweenFrames([&] { EXPECT_TRUE(removed.expired()); });
+				pipeline->stop();
+				stopped.set();
+			}
+		);
+		stopped.wait();
+
+		EXPECT_FALSE(engine.hasPendingRemovedUniverses());
+		pipeline->destroy();
+		modules.removeRootModule(*sched);
 	}
 
 	TEST(UniverseDrain, ThrowingListenerStillReleasesBatch) {
