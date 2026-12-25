@@ -207,11 +207,10 @@ uptr<SparseBufferView> SparseBuffer::makeView(const u64 offset_, const u64 size_
 	);
 }
 
-void SparseBuffer::updateBindingData() {
-
-	const auto& updates = _pages;
-	for (const auto& page : updates) {
-		_bindings.emplace_back(page->vkSparseMemoryBind());
+void SparseBuffer::updateBindingData(const u64 firstPage_) {
+	_bindings.clear();
+	for (auto page = firstPage_; page < _pages.size(); ++page) {
+		_bindings.emplace_back(_pages[page]->vkSparseMemoryBind());
 	}
 }
 
@@ -296,4 +295,8 @@ void SparseBuffer::enqueueBindingSync(const ptr<CommandQueue> queue_) {
 	if (res != vk::Result::eSuccess) {
 		::hg::panic("waitForFences failed: " + std::to_string(static_cast<VkResult>(res)));
 	}
+}
+
+ref<const Vector<vk::SparseMemoryBind>> SparseBuffer::bindings() const noexcept {
+	return _bindings;
 }

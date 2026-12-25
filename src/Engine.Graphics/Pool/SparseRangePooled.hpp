@@ -299,7 +299,7 @@ namespace hg::engine::graphics {
 						assert(loadResult);
 					}
 
-					_buffer->updateBindingData();
+					_buffer->updateBindingData(basePage);
 					_buffer->enqueueBindingSync(_device->graphicsQueue());
 				}
 			}

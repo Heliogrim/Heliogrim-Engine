@@ -129,7 +129,10 @@ namespace hg::engine::graphics {
 		Vector<vk::SparseMemoryBind> _bindings;
 
 	public:
-		void updateBindingData();
+		/**
+		 * Replaces the pending binds with those of the pages from `firstPage_` on (in the order they were added).
+		 */
+		void updateBindingData(const u64 firstPage_ = 0uLL);
 
 	public:
 		void enqueueBinding(const ptr<CommandQueue> queue_);
@@ -142,5 +145,9 @@ namespace hg::engine::graphics {
 
 		// TODO: Remove / Deprecated
 		void enqueueBindingSync(const ptr<CommandQueue> queue_);
+
+	public:
+		/** Test hook: the binds the next enqueue submits. */
+		[[nodiscard]] ref<const Vector<vk::SparseMemoryBind>> bindings() const noexcept;
 	};
 }
