@@ -79,6 +79,7 @@ make_test_project(
 
 name_to_target(__gpu_test_target "Engine.Graphics.Gpu.Test")
 target_compile_definitions(${__gpu_test_target} PRIVATE HG_TEST_SHADER_ROOT="${CMAKE_SOURCE_DIR}/assets/shader")
+cache_per_checkout(${__gpu_test_target})
 # shortcut: temporary editor-scene test (owner ruling 2026-12-03), moves to the S61 scene-fixture suite (#141)
 # the dist copy beside the exe, as the editor reads it: those packages carry the checksum headers
 target_compile_definitions(${__gpu_test_target} PRIVATE HG_TEST_ASSET_ROOT="$<TARGET_FILE_DIR:${__gpu_test_target}>/assets")

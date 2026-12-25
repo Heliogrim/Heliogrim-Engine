@@ -235,7 +235,20 @@ if (HELIOGRIM_USE_COMPILER_CACHE)
 		if ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "Clang" AND "${CMAKE_CXX_COMPILER_FRONTEND_VARIANT}" STREQUAL "MSVC")
 			# shortcut: stock sccache inlines @*.modmap into one command line, which exceeds the Windows 32767 limit (os error 206) for large module targets;
 			#  this needs an sccache that hands long command lines to the compiler as a response file (not in a release yet).
-			set(CMAKE_CXX_COMPILER_LAUNCHER "${SCCACHE_PROGRAM}")
+			# Hash without the checkout root, so worktrees share entries. The root is set per compile: the server is shared too and would keep
+			#  the root of whoever started it. Direct mode is off, it returns a stale object when a new header shadows an included one.
+			set(CMAKE_CXX_COMPILER_LAUNCHER "${CMAKE_COMMAND}" -E env "SCCACHE_BASEDIRS=${CMAKE_SOURCE_DIR}" SCCACHE_DIRECT=false "${SCCACHE_PROGRAM}")
+			set(CMAKE_C_COMPILER_LAUNCHER "${CMAKE_CXX_COMPILER_LAUNCHER}")
+			# See `cache_per_checkout`: stripping only the build directory keeps the checkout root in the hash.
+			set(CHECKOUT_BOUND_LAUNCHER "${CMAKE_COMMAND}" -E env "SCCACHE_BASEDIRS=${CMAKE_BINARY_DIR}" SCCACHE_BASEDIRS_GIT_ROOT=false SCCACHE_DIRECT=false "${SCCACHE_PROGRAM}")
+
+			# `__FILE__` and the source files in debug info must not name the worktree that built the object; lld-link puts the current root back
+			#  into the PDB. The compiler command line recorded in the object still names it. The trailing slash keeps sibling checkouts
+			#  (`<root>-wt`) out of the map.
+			# shortcut: the map does not reach paths stored in a BMI, so a file compiled against a BMI from another worktree names that worktree's
+			#  sources for inline module code; needs relative source paths from CMake, together with -fmodule-file-home-is-cwd.
+			add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/clang:-ffile-prefix-map=${CMAKE_SOURCE_DIR}/=./>")
+			add_link_options("LINKER:/pdbsourcepath:${CMAKE_SOURCE_DIR}")
 
 			# clang-cl takes the MSVC version from the installed cl.exe and bakes it into every BMI, but sccache does not hash it;
 			#  pin it on the command line, or a toolset update serves stale BMIs that importers reject.
@@ -254,6 +267,17 @@ if (HELIOGRIM_USE_COMPILER_CACHE)
 		message(WARNING "HELIOGRIM_USE_COMPILER_CACHE is ON, but sccache was not found.")
 	endif ()
 endif ()
+
+# Required for a target that compiles an absolute checkout path into its objects (e.g. a fixture directory as definition):
+#  the shared cache ignores the checkout root, so another worktree would get the object with this checkout's path in it.
+function(cache_per_checkout target)
+	if (CHECKOUT_BOUND_LAUNCHER)
+		set_target_properties(${target} PROPERTIES
+				C_COMPILER_LAUNCHER "${CHECKOUT_BOUND_LAUNCHER}"
+				CXX_COMPILER_LAUNCHER "${CHECKOUT_BOUND_LAUNCHER}"
+		)
+	endif ()
+endfunction()
 
 
 #
