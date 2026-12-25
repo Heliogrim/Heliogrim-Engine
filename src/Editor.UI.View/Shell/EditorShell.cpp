@@ -786,6 +786,8 @@ void EditorShell::retireSecondary(const StringView windowId_, const bool now_) {
 	entry.area->onTearOut = nullptr;
 	entry.area->canTearOut = nullptr;
 	entry.area->makeTabIcon = nullptr;
+	// the scene release would outlive the shell
+	if (now_) { entry.area->onContentReleased = nullptr; }
 	entry.area->setTree(DockTree::single());
 	entry.area->onContentReleased = nullptr;
 	if (window != nullptr) { window->setContent(NullWidget::instance()); }
