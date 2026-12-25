@@ -53,6 +53,8 @@ export namespace hg::engine::audio::dsp {
 		Domain in;
 		Domain out;
 		bool linearTimeInvariant;
+		/** `finalize` is too expensive for the audio thread, edits go through `prepare` and `apply`. */
+		bool prepared;
 		std::span<const ParameterInfo> parameters;
 		u32 latency;
 		u32 constantBytes;

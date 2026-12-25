@@ -62,6 +62,10 @@ VoiceState::VoiceState(ref<memory::PagePool> pool_, ref<const FinalizedGraph> gr
 	std::ranges::copy(graph_.parameters(), _parameters.begin());
 }
 
+bool VoiceState::builtFor(ref<const FinalizedGraph> graph_) const noexcept {
+	return _compiled.get() == &graph_.compiled() && _format == graph_.format();
+}
+
 void hg::engine::audio::dsp::setParameter(
 	ref<const FinalizedGraph> graph_,
 	ref<VoiceState> voice_,
@@ -69,21 +73,17 @@ void hg::engine::audio::dsp::setParameter(
 	const u32 parameter_,
 	const f32 value_
 ) noexcept {
-	// Inserted conversions carry `noNode`
-	if (node_ == noNode) {
+	::hg::assertrt(voice_.builtFor(graph_));
+
+	const auto found = findNode(graph_.compiled(), node_);
+	if (found == nullptr || parameter_ >= found->parameters.size()) {
 		return;
 	}
 
-	::hg::assertrt(voice_._compiled.get() == &graph_.compiled() && voice_._format == graph_.format());
-
-	const auto nodes = graph_.compiled().nodes();
-	const auto found = std::ranges::find(nodes, node_, &CompiledGraph::Node::source);
-	if (found == nodes.end() || parameter_ >= found->parameters.size()) {
-		return;
-	}
-
-	const auto& slot = graph_.slots()[static_cast<std::size_t>(found - nodes.begin())];
+	const auto& slot = graph_.slots()[static_cast<std::size_t>(found - graph_.compiled().nodes().data())];
 	const auto& info = nodeInfo(found->kind);
+	::hg::assertrt(not info.prepared);
+
 	const auto values = voice_._parameters.subspan(slot.parameters, found->parameters.size());
 	values[parameter_] = value_;
 	info.finalize(graph_.format(), values, voice_._constants.subspan(slot.constants, info.constantBytes), graph_.fft());
@@ -100,7 +100,7 @@ void hg::engine::audio::dsp::render(
 	const auto& format = graph_.format();
 	const auto timeLength = std::size_t { format.channels } * format.blockSize;
 	const auto spectralLength = timeLength / hopSize * binCount * 2uz;
-	::hg::assertrt(voice_._compiled.get() == &graph_.compiled() && voice_._format == format);
+	::hg::assertrt(voice_.builtFor(graph_));
 	::hg::assertrt(out_.size() == timeLength);
 	::hg::assertrt(in_.empty() || in_.size() == timeLength);
 
@@ -156,6 +156,17 @@ ScopedFlushDenormals::ScopedFlushDenormals() noexcept :
 
 ScopedFlushDenormals::~ScopedFlushDenormals() noexcept {
 	writeFloatMode(_previous);
+}
+
+ptr<const CompiledGraph::Node> hg::engine::audio::dsp::findNode(ref<const CompiledGraph> compiled_, const NodeId node_) noexcept {
+	// Inserted conversions carry `noNode`
+	if (node_ == noNode) {
+		return nullptr;
+	}
+
+	const auto nodes = compiled_.nodes();
+	const auto found = std::ranges::find(nodes, node_, &CompiledGraph::Node::source);
+	return found == nodes.end() ? nullptr : &*found;
 }
 
 /**/

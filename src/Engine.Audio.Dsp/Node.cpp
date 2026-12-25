@@ -58,27 +58,36 @@ namespace {
 
 	// Indexed by `NodeKind`
 	constexpr auto nodes = std::to_array<NodeInfo>({
-		{ "input", Domain::eTime, Domain::eTime, false, {}, 0u, 0u, noState, noFinalize, processCopy },
-		{ "output", Domain::eTime, Domain::eTime, false, {}, 0u, 0u, noState, noFinalize, processCopy },
+		{ "input", Domain::eTime, Domain::eTime, false, false, {}, 0u, 0u, noState, noFinalize, processCopy },
+		{ "output", Domain::eTime, Domain::eTime, false, false, {}, 0u, 0u, noState, noFinalize, processCopy },
 		{
-			"sine", Domain::eTime, Domain::eTime, false, sineParameters, 0u, sizeof(SineConstants),
+			"sine", Domain::eTime, Domain::eTime, false, false, sineParameters, 0u, sizeof(SineConstants),
 			voiceState<SineState>, finalizeSine, processSine
 		},
-		{ "gain", Domain::eTime, Domain::eTime, true, gainParameters, 0u, sizeof(f32), voiceState<GainState>, finalizeGain, processGain },
 		{
-			"lowPass", Domain::eTime, Domain::eTime, true, filterParameters, 0u, sizeof(BiquadCoefficients),
+			"gain", Domain::eTime, Domain::eTime, true, false, gainParameters, 0u, sizeof(f32),
+			voiceState<GainState>, finalizeGain, processGain
+		},
+		{
+			"lowPass", Domain::eTime, Domain::eTime, true, false, filterParameters, 0u, sizeof(BiquadCoefficients),
 			voiceState<FilterState>, finalizeLowPass, processBiquad
 		},
 		{
-			"highPass", Domain::eTime, Domain::eTime, true, filterParameters, 0u, sizeof(BiquadCoefficients),
+			"highPass", Domain::eTime, Domain::eTime, true, false, filterParameters, 0u, sizeof(BiquadCoefficients),
 			voiceState<FilterState>, finalizeHighPass, processBiquad
 		},
 		{
-			"fftEq", Domain::eSpectral, Domain::eSpectral, true, fftEqParameters, 0u, sizeof(EqGains),
+			"fftEq", Domain::eSpectral, Domain::eSpectral, true, false, fftEqParameters, 0u, sizeof(EqGains),
 			voiceState<FftEqState>, finalizeFftEq, processFftEq
 		},
-		{ "analysis", Domain::eTime, Domain::eSpectral, false, {}, 0u, 0u, channelState<AnalysisState>, noFinalize, processAnalysis },
-		{ "synthesis", Domain::eSpectral, Domain::eTime, false, {}, stftLatency, 0u, channelState<SynthesisState>, noFinalize, processSynthesis }
+		{
+			"analysis", Domain::eTime, Domain::eSpectral, false, false, {}, 0u, 0u,
+			channelState<AnalysisState>, noFinalize, processAnalysis
+		},
+		{
+			"synthesis", Domain::eSpectral, Domain::eTime, false, false, {}, stftLatency, 0u,
+			channelState<SynthesisState>, noFinalize, processSynthesis
+		}
 	});
 
 	static_assert(nodes.size() == std::to_underlying(NodeKind::eSynthesis) + 1uz);

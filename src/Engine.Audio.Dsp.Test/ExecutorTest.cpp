@@ -323,6 +323,135 @@ namespace hg::test {
 		#endif
 	}
 
+	TEST(Executor, AppliedUpdateMatchesSetParameter) {
+		auto pool = memory::PagePool { memory::Tag::eAudio };
+		auto graph = Graph {};
+		const auto ids = row(graph, { eInput, eLowPass, eGain, eOutput });
+		const auto finalized = build(pool, graph, mono48k);
+		auto set = VoiceState { pool, finalized };
+		auto applied = VoiceState { pool, finalized };
+
+		setParameter(finalized, set, ids[1], 0u, 4000.F);
+		setParameter(finalized, set, ids[1], 1u, 2.F);
+		setParameter(finalized, set, ids[2], 0u, -6.F);
+		apply(finalized, applied, prepare(finalized, ids[1], std::array { 4000.F, 2.F }));
+		apply(finalized, applied, prepare(finalized, ids[2], std::array { -6.F }));
+
+		const auto input = noise(4096uz);
+		EXPECT_EQ(play(finalized, applied, input.size(), input), play(finalized, set, input.size(), input));
+	}
+
+	TEST(Executor, AppliedValuesStayForLaterSetParameter) {
+		auto pool = memory::PagePool { memory::Tag::eAudio };
+		auto graph = Graph {};
+		const auto ids = row(graph, { eSine, eOutput });
+		graph.set(ids[0], 1u, { .value = -20.F });
+		const auto finalized = build(pool, graph, mono48k);
+		auto set = VoiceState { pool, finalized };
+		auto applied = VoiceState { pool, finalized };
+
+		// The missing gain stays at -20 dB, then the applied frequency survives the gain edit
+		setParameter(finalized, set, ids[0], 0u, 1000.F);
+		apply(finalized, applied, prepare(finalized, ids[0], std::array { 1000.F }));
+		EXPECT_EQ(play(finalized, applied, 4096uz), play(finalized, set, 4096uz));
+
+		setParameter(finalized, set, ids[0], 1u, -6.F);
+		setParameter(finalized, applied, ids[0], 1u, -6.F);
+		EXPECT_EQ(play(finalized, applied, 4096uz), play(finalized, set, 4096uz));
+
+		// Values beyond the parameters of the node are ignored, the others are sanitized
+		setParameter(finalized, set, ids[0], 0u, 90000.F);
+		setParameter(finalized, set, ids[0], 1u, std::numeric_limits<f32>::quiet_NaN());
+		apply(finalized, applied, prepare(finalized, ids[0], std::array { 90000.F, std::numeric_limits<f32>::quiet_NaN(), 1.F }));
+		EXPECT_EQ(play(finalized, applied, 4096uz), play(finalized, set, 4096uz));
+	}
+
+	TEST(Executor, LastUpdateBeforeABlockWins) {
+		auto pool = memory::PagePool { memory::Tag::eAudio };
+		auto graph = Graph {};
+		const auto ids = row(graph, { eInput, eLowPass, eOutput });
+		const auto finalized = build(pool, graph, mono48k);
+		auto both = VoiceState { pool, finalized };
+		auto last = VoiceState { pool, finalized };
+
+		const auto first = prepare(finalized, ids[1], std::array { 200.F, 4.F });
+		const auto second = prepare(finalized, ids[1], std::array { 5000.F });
+		apply(finalized, both, first);
+		apply(finalized, both, second);
+		apply(finalized, last, second);
+
+		const auto input = noise(mono48k.blockSize);
+		EXPECT_EQ(play(finalized, both, input.size(), input), play(finalized, last, input.size(), input));
+	}
+
+	TEST(Executor, UpdateAssignedToAMovedFromOneApplies) {
+		auto pool = memory::PagePool { memory::Tag::eAudio };
+		auto graph = Graph {};
+		const auto ids = row(graph, { eInput, eLowPass, eOutput });
+		const auto finalized = build(pool, graph, mono48k);
+		auto assigned = VoiceState { pool, finalized };
+		auto direct = VoiceState { pool, finalized };
+
+		auto update = prepare(finalized, ids[1], std::array { 200.F, 4.F });
+		const auto taken = std::move(update);
+		update = prepare(finalized, ids[1], std::array { 5000.F });
+		apply(finalized, assigned, update);
+		apply(finalized, direct, prepare(finalized, ids[1], std::array { 5000.F }));
+
+		const auto input = noise(4096uz);
+		EXPECT_EQ(play(finalized, assigned, input.size(), input), play(finalized, direct, input.size(), input));
+	}
+
+	TEST(Executor, UpdateOfADroppedNodeChangesNothing) {
+		auto pool = memory::PagePool { memory::Tag::eAudio };
+		auto graph = Graph {};
+		const auto ids = row(graph, { eSine, eOutput });
+		const auto dropped = graph.add(eGain);
+		graph.connect(ids[0], dropped);
+		const auto finalized = build(pool, graph, mono48k);
+
+		auto touched = VoiceState { pool, finalized };
+		auto untouched = VoiceState { pool, finalized };
+		apply(finalized, touched, prepare(finalized, dropped, std::array { -96.F }));
+		apply(finalized, touched, prepare(finalized, NodeId { 99u }, std::array { -96.F }));
+		apply(finalized, touched, prepare(finalized, noNode, std::array { -96.F }));
+
+		EXPECT_EQ(play(finalized, touched, 4800uz), play(finalized, untouched, 4800uz));
+	}
+
+	TEST(Executor, ApplyDoesNotAllocate) {
+		auto pool = memory::PagePool { memory::Tag::eAudio };
+		auto graph = Graph {};
+		const auto ids = row(graph, { eInput, eLowPass, eFftEq, eGain, eOutput });
+		const auto finalized = build(pool, graph, mono48k);
+		auto voice = VoiceState { pool, finalized };
+		const auto update = prepare(finalized, ids[1], std::array { 2000.F });
+
+		const auto input = noise(mono48k.blockSize);
+		auto output = std::vector<f32>(mono48k.blockSize);
+		const auto pages = pool.outstandingPages();
+
+		#if defined(HG_ALLOC_GATE)
+		const auto allocations = memory::gate::thisThread().totalAllocs;
+		#endif
+
+		for (auto i = 0; i < 1000; ++i) {
+			if (i % 10 == 0) {
+				apply(finalized, voice, update);
+			}
+			render(finalized, voice, input, output);
+		}
+
+		#if defined(HG_ALLOC_GATE)
+		EXPECT_EQ(memory::gate::thisThread().totalAllocs, allocations);
+		#endif
+		EXPECT_EQ(pool.outstandingPages(), pages);
+
+		#if not defined(HG_ALLOC_GATE)
+		GTEST_SKIP() << "allocation count needs HELIOGRIM_ALLOC_GATE; the page count was checked";
+		#endif
+	}
+
 	TEST(Executor, SilentTailHasNoSubnormals) {
 		auto pool = memory::PagePool { memory::Tag::eAudio };
 		auto graph = Graph {};
@@ -384,6 +513,28 @@ namespace hg::test {
 		EXPECT_DEATH(render(otherRate, voice, {}, output), "");
 		EXPECT_DEATH(setParameter(otherGraph, voice, ids[1], 0u, 0.F), "");
 		EXPECT_DEATH(setParameter(otherRate, voice, ids[1], 0u, 0.F), "");
+	}
+
+	TEST(ExecutorDeathTest, RejectsUpdateOfAnotherGraphOrFormat) {
+		auto pool = memory::PagePool { memory::Tag::eAudio };
+		auto graph = Graph {};
+		const auto ids = row(graph, { eInput, eGain, eOutput });
+		auto compiled = compile(pool, graph);
+		const auto shared = make_sptr<const CompiledGraph>(std::move(compiled.value()));
+		const auto otherFormat = BlockFormat { .sampleRate = 44100u, .blockSize = 256u, .channels = 1u };
+		const auto finalized = finalize(pool, shared, mono48k);
+		const auto otherRate = finalize(pool, shared, otherFormat);
+		const auto otherGraph = build(pool, graph, mono48k);
+		auto voice = VoiceState { pool, finalized };
+		const auto foreign = prepare(otherGraph, ids[1], {});
+		const auto resampled = prepare(otherRate, ids[1], {});
+
+		// The update does not fit
+		EXPECT_DEATH(apply(finalized, voice, foreign), "");
+		EXPECT_DEATH(apply(finalized, voice, resampled), "");
+		// The voice does not fit
+		EXPECT_DEATH(apply(otherGraph, voice, foreign), "");
+		EXPECT_DEATH(apply(otherRate, voice, resampled), "");
 	}
 
 	TEST(Executor, FilterRecoversFromANonFiniteBlock) {

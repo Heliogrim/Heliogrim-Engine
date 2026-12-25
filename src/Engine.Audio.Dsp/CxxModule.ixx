@@ -10,3 +10,4 @@ export import :Finalize;
 export import :Graph;
 export import :Node;
 export import :Stft;
+export import :Update;
