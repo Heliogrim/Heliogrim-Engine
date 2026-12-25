@@ -1,8 +1,10 @@
 export module Engine.Cell:CellManifest;
 
 import Engine.Common;
+import Engine.Diagnostics;
 import Engine.Level;
 import :CellCoord;
+import :Layers;
 
 export namespace hg::engine::cell {
 	struct ManifestRow {
@@ -25,6 +27,9 @@ export namespace hg::engine::cell {
 	private:
 		f64 _leafSize;
 		DenseMap<CellKey, ManifestRow> _rows;
+		Vector<LayerDesc> _layers;
+		DenseMap<CellKey, std::pair<f32, f32>> _bands;
+		Vector<LayerConnection> _connections;
 
 	public:
 		void upsert(mref<ManifestRow> row_);
@@ -36,5 +41,20 @@ export namespace hg::engine::cell {
 		[[nodiscard]] ref<const DenseMap<CellKey, ManifestRow>> rows() const noexcept;
 
 		[[nodiscard]] Opt<ref<const ManifestRow>> row(const CellKey key_) const noexcept;
+
+	public:
+		/* Refuses ids >= maxLayers and duplicates; the surface layer exists from construction. */
+		[[nodiscard]] Result<void, diag::Diagnostics> addLayer(mref<LayerDesc> layer_);
+
+		void setBand(mref<ColumnBand> band_);
+
+		void addConnection(mref<LayerConnection> connection_);
+
+		[[nodiscard]] std::span<const LayerDesc> layers() const noexcept;
+
+		/* Per-cell override, else the layer default. */
+		[[nodiscard]] std::pair<f32, f32> band(const CellKey key_) const noexcept;
+
+		[[nodiscard]] std::span<const LayerConnection> connections() const noexcept;
 	};
 }
