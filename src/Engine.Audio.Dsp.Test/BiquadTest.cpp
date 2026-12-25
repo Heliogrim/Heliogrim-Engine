@@ -2,6 +2,7 @@
 
 /**/
 
+#include "NodeRun.hpp"
 #include "Signal.hpp"
 
 /**/
@@ -15,30 +16,13 @@ using namespace hg;
 
 namespace hg::test {
 	namespace {
-		constexpr u32 rates[] { 44100u, 48000u, 96000u };
 		constexpr f64 gains[] { -24., -12., -6., 6., 12., 24. };
 		constexpr BandType shelves[] { BandType::eLowShelf, BandType::eHighShelf };
-		constexpr auto octaves = 10uz;
-		constexpr auto gridSize = 200uz;
-		constexpr std::array<f64, octaves> curves[] {
-			{ 12., 8., 4., 0., -4., -4., 0., 4., 8., 12. },// smile
-			{ 12., -12., 12., -12., 12., -12., 12., -12., 12., -12. },// alternating
-			{ -24., -24., -24., -24., 24., 24., 24., 24., 24., 24. }// step
-		};
-
-		/** Evenly spaced in log frequency from 20 Hz to 20 kHz. */
-		[[nodiscard]] f64 gridFrequency(const std::size_t index_);
-
-		/** Response of the analog prototype of the band. */
-		[[nodiscard]] f64 analogDb(ref<const Band> band_, const f64 frequency_);
-
 		/** Largest distance of the design to the analog curve on the grid, without the points below -40 dB of a notch. */
 		[[nodiscard]] f64 largestError(ref<const Band> band_, const u32 sampleRate_);
 
 		void expectBelow(ref<const Band> band_, const u32 sampleRate_, const f64 bound_);
 
-		/** Ten octave bells from 31.25 Hz. */
-		[[nodiscard]] std::array<Band, octaves> octaveBells(ref<const std::array<f64, octaves>> gains_);
 		/** Decay per sample of the slowest pole of z^2 + a1 z + a2. */
 		[[nodiscard]] f64 digitalDecay(const f64 a1_, const f64 a2_);
 
@@ -390,29 +374,6 @@ namespace hg::test {
 	/**/
 
 	namespace {
-		f64 gridFrequency(const std::size_t index_) {
-			return 20. * std::pow(1000., static_cast<f64>(index_) / (gridSize - 1uz));
-		}
-
-		f64 analogDb(ref<const Band> band_, const f64 frequency_) {
-			const auto a = std::pow(10., band_.gain / 40.);
-			const auto q = band_.q;
-			const auto s = std::complex<f64> { 0., frequency_ / band_.frequency };
-			const auto shelf = s * std::sqrt(a) / q;
-
-			auto response = std::complex<f64> { 1., 0. };
-			if (band_.type == BandType::eBell) {
-				response = (s * s + s * a / q + 1.) / (s * s + s / (a * q) + 1.);
-			} else if (band_.type == BandType::eLowShelf) {
-				response = a * (s * s + shelf + a) / (a * s * s + shelf + 1.);
-			} else if (band_.type == BandType::eHighShelf) {
-				response = a * (a * s * s + shelf + 1.) / (s * s + shelf + a);
-			} else if (band_.type == BandType::eNotch) {
-				response = (s * s + 1.) / (s * s + s / q + 1.);
-			}
-			return 20. * std::log10(std::abs(response));
-		}
-
 		f64 largestError(ref<const Band> band_, const u32 sampleRate_) {
 			const auto biquad = designBand(band_, sampleRate_);
 
@@ -468,14 +429,6 @@ namespace hg::test {
 			const auto b = d[1] / d[0] / 2.;
 			const auto c = d[2] / d[0];
 			return b * b < c ? b : c / (b + std::sqrt(b * b - c));
-		}
-
-		std::array<Band, octaves> octaveBells(ref<const std::array<f64, octaves>> gains_) {
-			auto bands = std::array<Band, octaves> {};
-			for (auto i = 0uz; i < octaves; ++i) {
-				bands[i] = { BandType::eBell, 31.25 * static_cast<f64>(1u << i), gains_[i], 1.414 };
-			}
-			return bands;
 		}
 
 		f64 summedDb(std::span<const Band> bands_, const u32 sampleRate_, const f64 frequency_) {

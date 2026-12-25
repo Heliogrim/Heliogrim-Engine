@@ -2,6 +2,7 @@
 
 /**/
 
+#include "NodeRun.hpp"
 #include "Signal.hpp"
 
 /**/
@@ -15,50 +16,8 @@ using namespace hg;
 
 namespace hg::test {
 	namespace {
-		constexpr u32 rates[] { 44100u, 48000u, 96000u };
-
-		struct alignas(64) CacheLine {
-			std::array<std::byte, 64> bytes;
-		};
-
-		/** Drives one node block by block; spectral nodes are wrapped in an analysis and a synthesis node. */
-		class NodeRun {
-		public:
-			NodeRun(const NodeKind kind_, const u32 sampleRate_, const u32 channels_ = 1u);
-
-		private:
-			ref<const NodeInfo> _info;
-			BlockFormat _format;
-			RealFft _fft;
-
-			std::vector<CacheLine> _constants;
-			std::vector<CacheLine> _state;
-			std::unique_ptr<NodeRun> _analysis;
-			std::unique_ptr<NodeRun> _synthesis;
-
-		public:
-			void finalize(const std::vector<f32>& values_);
-
-			/** `input_` is planar and a whole number of blocks long. */
-			[[nodiscard]] std::vector<f32> run(std::span<const f32> input_);
-
-			/** One block; `in_` may be null. */
-			void process(ptr<const f32> in_, ptr<f32> out_);
-		};
-
-		/** At least one second, a whole number of blocks. */
-		[[nodiscard]] std::size_t oneSecond(const u32 sampleRate_);
-
 		/** Level of the output relative to a sine input of `frequency_`, after a settle time of 100 ms. */
-		[[nodiscard]] f64 responseDb(const NodeKind kind_, const std::vector<f32>& values_, const u32 sampleRate_, const f64 frequency_);
-
-		[[nodiscard]] f32 largestStep(std::span<const f32> signal_);
-
-		/** Square wave just below the `f32` range. */
-		[[nodiscard]] std::vector<f32> hugeSquare(const std::size_t count_, const std::size_t period_);
-
-		/** Two mono signals as a planar stereo stream of `blockSize_` blocks. */
-		[[nodiscard]] std::vector<f32> planarStereo(std::span<const f32> left_, std::span<const f32> right_, const std::size_t blockSize_);
+		[[nodiscard]] f64 responseDb(const NodeKind kind_, ref<const std::vector<f32>> values_, const u32 sampleRate_, const f64 frequency_);
 	}
 
 	TEST(Node, EveryKindIsComplete) {
@@ -413,97 +372,14 @@ namespace hg::test {
 
 namespace hg::test {
 	namespace {
-		NodeRun::NodeRun(const NodeKind kind_, const u32 sampleRate_, const u32 channels_) :
-			_info(nodeInfo(kind_)),
-			_format { .sampleRate = sampleRate_, .blockSize = defaultBlockSize(sampleRate_), .channels = channels_ },
-			_fft(fftSize) {
-			_constants.resize((_info.constantBytes + 63u) / 64u);
-			_state.resize((_info.stateBytes(_format) + 63u) / 64u);
-
-			if (_info.in == Domain::eSpectral && _info.out == Domain::eSpectral) {
-				_analysis = make_uptr<NodeRun>(NodeKind::eAnalysis, sampleRate_, channels_);
-				_synthesis = make_uptr<NodeRun>(NodeKind::eSynthesis, sampleRate_, channels_);
-			}
-		}
-
-		void NodeRun::finalize(const std::vector<f32>& values_) {
-			_info.finalize(_format, values_, std::as_writable_bytes(std::span { _constants }), _fft);
-		}
-
-		std::vector<f32> NodeRun::run(std::span<const f32> input_) {
-			const auto stride = static_cast<std::size_t>(_format.channels) * _format.blockSize;
-			auto output = std::vector<f32>(input_.size());
-			auto spectrum = std::vector<f32>(static_cast<std::size_t>(_format.channels) * (_format.blockSize / hopSize) * binCount * 2u);
-			auto processed = spectrum;
-
-			for (std::size_t offset = 0; offset < input_.size(); offset += stride) {
-				if (not _analysis) {
-					process(input_.data() + offset, output.data() + offset);
-					continue;
-				}
-
-				_analysis->process(input_.data() + offset, spectrum.data());
-				const auto frames = spectrum;
-				process(spectrum.data(), processed.data());
-				EXPECT_EQ(spectrum, frames);
-				const auto synthesisInput = processed;
-				_synthesis->process(processed.data(), output.data() + offset);
-				EXPECT_EQ(processed, synthesisInput);
-			}
-			return output;
-		}
-
-		void NodeRun::process(ptr<const f32> in_, ptr<f32> out_) {
-			_info.process(
-				{
-					.format = _format,
-					.constants = std::as_bytes(std::span { _constants }),
-					.state = std::as_writable_bytes(std::span { _state }),
-					.in = in_,
-					.out = out_,
-					.fft = _fft
-				}
-			);
-		}
-
-		std::size_t oneSecond(const u32 sampleRate_) {
-			const auto blockSize = defaultBlockSize(sampleRate_);
-			return static_cast<std::size_t>((sampleRate_ + blockSize - 1u) / blockSize) * blockSize;
-		}
-
-		f64 responseDb(const NodeKind kind_, const std::vector<f32>& values_, const u32 sampleRate_, const f64 frequency_) {
-			const auto input = hg::test::sine(oneSecond(sampleRate_), frequency_, sampleRate_, .25F);
+		f64 responseDb(const NodeKind kind_, ref<const std::vector<f32>> values_, const u32 sampleRate_, const f64 frequency_) {
+			const auto input = sine(oneSecond(sampleRate_), frequency_, sampleRate_, .25F);
 			auto node = NodeRun { kind_, sampleRate_ };
 			node.finalize(values_);
 			const auto output = node.run(input);
 
 			const auto settle = sampleRate_ / 10u;
-			const auto result = hg::test::levelDb(output, settle) - hg::test::levelDb(input, settle);
-			return result;
-		}
-
-		std::vector<f32> planarStereo(std::span<const f32> left_, std::span<const f32> right_, const std::size_t blockSize_) {
-			auto result = std::vector<f32> {};
-			for (std::size_t offset = 0; offset < left_.size(); offset += blockSize_) {
-				result.append_range(left_.subspan(offset, blockSize_));
-				result.append_range(right_.subspan(offset, blockSize_));
-			}
-			return result;
-		}
-
-		std::vector<f32> hugeSquare(const std::size_t count_, const std::size_t period_) {
-			auto result = std::vector<f32>(count_);
-			for (auto i = std::size_t { 0u }; i < count_; ++i) {
-				result[i] = 2u * (i % period_) < period_ ? 3e38F : -3e38F;
-			}
-			return result;
-		}
-
-		f32 largestStep(std::span<const f32> signal_) {
-			auto result = 0.F;
-			for (std::size_t i = 1; i < signal_.size(); ++i) {
-				result = std::max(result, std::abs(signal_[i] - signal_[i - 1]));
-			}
+			const auto result = levelDb(output, settle) - levelDb(input, settle);
 			return result;
 		}
 	}
