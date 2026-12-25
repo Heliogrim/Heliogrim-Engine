@@ -12,18 +12,10 @@ using namespace hg::engine;
 using namespace hg;
 
 namespace hg::test {
-	static const auto levelA = LevelGuid { 1u, u16 { 2u }, u16 { 2u }, 3uLL };
-
-	[[nodiscard]] static cell::ManifestRow rowAt(s32 x_, s32 z_, u8 layer_, f32 yMin_ = 0.f, f32 yMax_ = 1.f) {
-		return cell::ManifestRow {
-			{ { x_, z_ }, cell::LayerId { layer_ } }, levelA, "cell", 10uLL, 1u, yMin_, yMax_
-		};
-	}
-
 	TEST(CellIndex, AggregatesSumLeaves) {
 		auto m = cell::CellManifest { 256.0 };
-		m.upsert({ { { 0, 0 }, cell::surfaceLayer }, levelA, "a", 1000, 10, 0.f, 50.f });
-		m.upsert({ { { 1, 1 }, cell::LayerId { 2u } }, levelA, "b", 500, 4, -200.f, -150.f });
+		m.upsert({ { { 0, 0 }, cell::surfaceLayer }, testLevel, "a", 1000, 10, 0.f, 50.f });
+		m.upsert({ { { 1, 1 }, cell::LayerId { 2u } }, testLevel, "b", 500, 4, -200.f, -150.f });
 		const auto idx = cell::CellIndex::build(m);
 		const auto root = idx.node(1, { 0, 0 });
 		ASSERT_TRUE(root.has_value());
@@ -38,7 +30,7 @@ namespace hg::test {
 
 	TEST(CellIndex, EmptyLeavesHaveNoNode) {
 		auto m = cell::CellManifest { 256.0 };
-		m.upsert({ { { 0, 0 }, cell::surfaceLayer }, levelA, "a", 1, 1, 0.f, 1.f });
+		m.upsert({ { { 0, 0 }, cell::surfaceLayer }, testLevel, "a", 1, 1, 0.f, 1.f });
 		const auto idx = cell::CellIndex::build(m);
 		EXPECT_FALSE(idx.node(0, { 1, 0 }).has_value());
 		EXPECT_FALSE(idx.node(2, { 1, 1 }).has_value());
@@ -46,8 +38,8 @@ namespace hg::test {
 
 	TEST(CellIndex, RemoveAndResidencyUpdateAggregates) {
 		auto m = cell::CellManifest { 256.0 };
-		const auto a = rowAt(0, 0, 0u);
-		const auto b = rowAt(1, 1, 0u);
+		const auto a = rowOf(keyOf(0, 0, 0u));
+		const auto b = rowOf(keyOf(1, 1, 0u));
 		m.upsert(cell::ManifestRow { a });
 		m.upsert(cell::ManifestRow { b });
 		auto idx = cell::CellIndex::build(m);
@@ -74,7 +66,7 @@ namespace hg::test {
 
 		auto m = cell::CellManifest { 256.0 };
 		for (auto i = 0; i < 1000; ++i) {
-			m.upsert(rowAt(coordDist(rng), coordDist(rng), static_cast<u8>(layerDist(rng))));
+			m.upsert(rowOf(keyOf(coordDist(rng), coordDist(rng), static_cast<u8>(layerDist(rng)))));
 		}
 		const auto idx = cell::CellIndex::build(m);
 
@@ -110,8 +102,8 @@ namespace hg::test {
 
 	TEST(CellIndex, NegativeCoordinatesGroupUnderOneParent) {
 		auto m = cell::CellManifest { 256.0 };
-		m.upsert(rowAt(-1, -1, 0u));
-		m.upsert(rowAt(-2, -2, 0u));
+		m.upsert(rowOf(keyOf(-1, -1, 0u)));
+		m.upsert(rowOf(keyOf(-2, -2, 0u)));
 		const auto idx = cell::CellIndex::build(m);
 		ASSERT_TRUE(idx.node(1, { -1, -1 }).has_value());
 		EXPECT_EQ(idx.node(1, { -1, -1 })->cellCount, 2u);
@@ -119,9 +111,9 @@ namespace hg::test {
 
 	TEST(CellIndex, NegativeLeafAggregatesIntoParent) {
 		auto m = cell::CellManifest { 256.0 };
-		m.upsert(rowAt(0, 0, 0u));
+		m.upsert(rowOf(keyOf(0, 0, 0u)));
 		auto idx = cell::CellIndex::build(m);
-		idx.add(rowAt(-3, -5, 1u, -10.f, 10.f));
+		idx.add(rowOf(keyOf(-3, -5, 1u), testLevel, -10.f, 10.f));
 
 		const auto top = idx.node(3, { -1, -1 });
 		ASSERT_TRUE(top.has_value());
@@ -134,7 +126,7 @@ namespace hg::test {
 		auto m = cell::CellManifest { 256.0 };
 		for (auto z = 8; z <= 12; ++z) {
 			for (auto x = 8; x <= 12; ++x) {
-				m.upsert(rowAt(x, z, 0u));
+				m.upsert(rowOf(keyOf(x, z, 0u)));
 			}
 		}
 		const auto idx = cell::CellIndex::build(m);

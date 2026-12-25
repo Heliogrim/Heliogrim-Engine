@@ -19,67 +19,6 @@ using namespace hg::engine;
 using namespace hg;
 
 namespace hg::test {
-	namespace {
-		class StubRegisterContext final :
-			public IComponentRegisterContext {
-		public:
-			void add(ptr<HierarchyComponent>) override {}
-
-			void add(ref<const ComponentHierarchy>) override {}
-
-			void remove(ptr<HierarchyComponent>) override {}
-
-			void remove(ref<const ComponentHierarchy>) override {}
-		};
-
-		class StubScene final :
-			public scene::SceneBase {
-		public:
-			void prepare() override {}
-
-			void cleanup() override {}
-
-			void broadcast(scene::SceneBroadcastFlags) override {}
-
-			void update(scene::SceneUpdateFlags) override {}
-
-			void postprocess(scene::ScenePostProcessFlags) override {}
-
-			bool add(const ptr<SceneComponent>) override { return false; }
-
-			bool remove(const ptr<const SceneComponent>) override { return false; }
-
-			nmpt<IComponentRegisterContext> registerContext() noexcept override { return &_ctx; }
-
-			bool hasSceneSystem(const ptr<const MetaClass>) const noexcept override { return false; }
-
-			nmpt<scene::SceneSystemBase> getSceneSystem(size_t) const noexcept override { return nullptr; }
-
-			nmpt<scene::SceneSystemBase> getSceneSystem(const ptr<const MetaClass>) const noexcept override {
-				return nullptr;
-			}
-
-		private:
-			StubRegisterContext _ctx;
-		};
-
-		[[nodiscard]] ManifestRow rowOf(const s32 x_, const s32 z_, ref<const core::Level> level_) {
-			return ManifestRow {
-				.key = CellKey { CellCoord { x_, z_ }, surfaceLayer },
-				.level = level_.guid(),
-				.locator = "cell.bin",
-				.packageBytes = 1uLL,
-				.actorCount = 0u,
-				.yMin = 0.F,
-				.yMax = 1.F
-			};
-		}
-
-		[[nodiscard]] CellKey keyOf(const s32 x_, const s32 z_) {
-			return CellKey { CellCoord { x_, z_ }, surfaceLayer };
-		}
-	}
-
 	class CellUniverse : public ::testing::Test {
 	protected:
 		uptr<HeliogrimApi::test_engine::SpawnEngine> _engine;
@@ -94,7 +33,7 @@ namespace hg::test {
 
 			DenseSet<Arci<core::Level>> levels {};
 			levels.insert(make_root_like_level());
-			_universe = make_uptr<core::Universe>(make_uptr<StubScene>(), std::move(levels));
+			_universe = make_uptr<core::Universe>(make_uptr<test::StubScene>(), std::move(levels));
 			_universe->addLevel(clone(_a));
 			_universe->addLevel(clone(_b));
 		}
@@ -112,9 +51,9 @@ namespace hg::test {
 
 		[[nodiscard]] CellManifest manifest() {
 			CellManifest m {};
-			m.upsert(rowOf(0, 0, *_a));
-			m.upsert(rowOf(1, 0, *_a));
-			m.upsert(rowOf(0, 1, *_b));
+			m.upsert(rowOf(keyOf(0, 0), _a->guid()));
+			m.upsert(rowOf(keyOf(1, 0), _a->guid()));
+			m.upsert(rowOf(keyOf(0, 1), _b->guid()));
 			return m;
 		}
 	};
@@ -134,9 +73,9 @@ namespace hg::test {
 		EXPECT_TRUE(_universe->getCellStreaming().cellsOf(*_b).contains(keyOf(0, 1)));
 
 		CellManifest moved {};
-		moved.upsert(rowOf(0, 0, *_a));
-		moved.upsert(rowOf(1, 0, *_b));
-		moved.upsert(rowOf(0, 1, *_b));
+		moved.upsert(rowOf(keyOf(0, 0), _a->guid()));
+		moved.upsert(rowOf(keyOf(1, 0), _b->guid()));
+		moved.upsert(rowOf(keyOf(0, 1), _b->guid()));
 		cellStreaming.setManifest(std::move(moved));
 
 		EXPECT_EQ(_universe->getCellStreaming().cellsOf(*_a).size(), 1uz);
@@ -186,7 +125,7 @@ namespace hg::test {
 
 		DenseSet<Arci<core::Level>> levels {};
 		levels.insert(make_root_like_level());
-		auto other = make_uptr<core::Universe>(make_uptr<StubScene>(), std::move(levels));
+		auto other = make_uptr<core::Universe>(make_uptr<test::StubScene>(), std::move(levels));
 		auto* foreign = other->getRootLevel()->addActor(CreateActor());
 		ASSERT_NE(foreign, nullptr);
 
@@ -223,7 +162,7 @@ namespace hg::test {
 
 		auto late = Arci<core::Level>::create(generate_level_guid());
 		CellManifest m = manifest();
-		m.upsert(rowOf(5, 5, *late));
+		m.upsert(rowOf(keyOf(5, 5), late->guid()));
 		cellStreaming.setManifest(std::move(m));
 		_universe->addLevel(clone(late));
 

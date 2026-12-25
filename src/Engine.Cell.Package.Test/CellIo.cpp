@@ -11,6 +11,7 @@ import Engine.ACS;
 import Engine.Cell;
 import Engine.Cell.Package;
 import Engine.Common;
+import Engine.Crypto;
 import Engine.Diagnostics;
 import Engine.IO.Dispatcher;
 import Engine.Level;
@@ -44,26 +45,9 @@ namespace hg::test {
 		const auto ioGuid = CellManifestGuid { Guid { 1u, 2u, 3u, 4uLL } };
 		const auto ioKey = CellKey { CellCoord { 1, 2 }, surfaceLayer };
 		constexpr auto ioActors = std::array { 2u, 1u, 3u };
+		constexpr auto ioRender = std::array { 0u, 0u, 0u };
 		const auto textureAsset = AssetGuid { Guid { 7u, 1u, 1u, 1uLL } };
 		const auto physicsAsset = AssetGuid { Guid { 7u, 2u, 2u, 2uLL } };
-
-		[[nodiscard]] CellHeader sampleHeader(const CellManifestGuid guid_, const CellKey key_, std::span<const u32> actors_) {
-			auto header = CellHeader {};
-			header.key = key_;
-			for (auto idx = 0u; idx < actors_.size(); ++idx) {
-				header.hierarchy.push_back(GroupNode { .bounds = {}, .left = ~0u, .right = ~0u, .group = idx });
-				header.groups.push_back(
-					GroupInfo {
-						.id = idx,
-						.actorCount = actors_[idx],
-						.renderInstanceCount = 0u,
-						.bytes = 100u * actors_[idx],
-						.archive = groupArchiveGuid(guid_, key_, idx)
-					}
-				);
-			}
-			return header;
-		}
 
 		struct Layout {
 			CellIoRange slots;
@@ -72,16 +56,9 @@ namespace hg::test {
 			std::array<CellIoRange, 3> groups;
 		};
 
-		[[nodiscard]] Vector<_::byte> slurp(const stdfs::path& path_) {
-			auto out = Vector<_::byte>(static_cast<size_t>(stdfs::file_size(path_)));
-			auto in = std::ifstream { path_, std::ios::binary };
-			in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
-			return out;
-		}
-
 		[[nodiscard]] Layout layoutOf(ref<const stdfs::path> path_) {
-			auto bytes = slurp(path_);
-			auto blob = ByteSpanBlob { std::span<_::byte> { bytes } };
+			auto bytes = readFile(path_).value();
+			auto blob = ByteSpanBlob { std::span<_::byte> { reinterpret_cast<ptr<_::byte>>(bytes.data()), bytes.size() } };
 			auto active = storage::package::readActiveSlot(blob);
 			EXPECT_TRUE(active.has_value());
 			const auto& header = active.value().slot.header;
@@ -130,14 +107,9 @@ namespace hg::test {
 
 		/* Waits until every slot is idle and every io buffer is released, without draining. */
 		void waitIdle(ref<CellIo> cio_, std::initializer_list<ResidentSlot> slots_) {
-			const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds { 10 };
-			while (cio_.liveBuffers() != 0u || not std::ranges::all_of(slots_, [&](const auto slot_) { return cio_.idle(slot_); })) {
-				if (std::chrono::steady_clock::now() > deadline) {
-					ADD_FAILURE() << "cell io did not settle";
-					break;
-				}
-				std::this_thread::sleep_for(std::chrono::milliseconds { 1 });
-			}
+			waitUntil([&] {
+				return cio_.liveBuffers() == 0u && std::ranges::all_of(slots_, [&](const auto slot_) { return cio_.idle(slot_); });
+			});
 		}
 
 		/* Waits until every slot is idle and every io buffer is released, then drains everything reported. */
@@ -185,14 +157,14 @@ namespace hg::test {
 
 		/* The file offset of the value tag after the first `@type` key inside a range. */
 		[[nodiscard]] u64 typeTagIn(ref<const stdfs::path> path_, const CellIoRange range_) {
-			const auto bytes = slurp(path_);
+			const auto bytes = readFile(path_).value();
 			const auto key = std::string_view { "@type" };
 			const auto from = bytes.begin() + static_cast<std::ptrdiff_t>(range_.offset);
 			const auto found = std::ranges::search(
 				std::ranges::subrange { from, from + static_cast<std::ptrdiff_t>(range_.size) },
 				key,
 				{},
-				[](const _::byte b_) { return static_cast<char>(b_); }
+				[](const std::byte b_) { return static_cast<char>(b_); }
 			);
 			EXPECT_FALSE(found.empty());
 			return static_cast<u64>(found.end() - bytes.begin());
@@ -234,8 +206,8 @@ namespace hg::test {
 				_cell = _dir / "cell.hgpkg";
 
 				_assetCell = _dir / "assets.hgpkg";
-				writeSample(_cell, sampleHeader(ioGuid, ioKey, ioActors));
-				auto withAssets = sampleHeader(ioGuid, ioKey, ioActors);
+				writeSample(_cell, sampleHeader(ioGuid, ioKey, ioActors, ioRender));
+				auto withAssets = sampleHeader(ioGuid, ioKey, ioActors, ioRender);
 				withAssets.assets.render.push_back(textureAsset);
 				withAssets.assets.physics.push_back(physicsAsset);
 				writeSample(_assetCell, withAssets);
@@ -289,14 +261,13 @@ namespace hg::test {
 			u64 bytes;
 		};
 
-		/* Drains the backend until `count_` cells reported or the deadline passed. */
-		[[nodiscard]] Vector<Completed> pump(ref<PackageCellBackend> backend_, const size_t count_, const std::chrono::milliseconds wait_) {
-			const auto deadline = std::chrono::steady_clock::now() + wait_;
+		/* Drains the backend until `count_` cells reported. */
+		[[nodiscard]] Vector<Completed> pump(ref<PackageCellBackend> backend_, const size_t count_) {
 			auto out = Vector<Completed> {};
-			while (out.size() < count_ && std::chrono::steady_clock::now() < deadline) {
+			waitUntil([&] {
 				backend_.drainCompleted([&](ResidentSlot slot_, bool ok_, u64 bytes_) { out.push_back({ slot_, ok_, bytes_ }); });
-				std::this_thread::sleep_for(std::chrono::milliseconds { 1 });
-			}
+				return out.size() >= count_;
+			});
 			return out;
 		}
 
@@ -308,6 +279,40 @@ namespace hg::test {
 			static_assert(cellIoTag(ResidentSlot { 7u }) == (0x0CE1uLL << 48 | 7uLL));
 			static_assert(cellIoTag(ResidentSlot { 0xFFFF'FFFFu }) >> 48 == cellIoSubsystem);
 			SUCCEED();
+		}
+
+		TEST_F(CellIoTest, GroupsAreReadNearestFirst) {
+			const auto path = _cell.parent_path() / "ordered.hgpkg";
+			auto header = sampleHeader(ioGuid, ioKey, ioActors, ioRender);
+			for (auto idx = 0u; idx < header.hierarchy.size(); ++idx) {
+				header.hierarchy[idx].bounds = math::Bounding {
+					math::vec3 { 100.F * static_cast<f32>(idx), 0.F, 0.F },
+					math::vec3 { 1.F, 1.F, 1.F }
+				};
+			}
+			{
+				/* writeSample creates actors, which needs an engine; the fixture keeps none alive. */
+				const auto engine = make_uptr<HeliogrimApi::test_engine::SpawnEngine>();
+				engine->_serialization->addActorScheme<Actor>();
+				writeSample(path, header);
+			}
+			/* The engine above took over the modules; publish the schemes again. */
+			_modules.reset();
+			_modules = make_uptr<engine::core::Modules>();
+			_modules->addRootModule(*_serial);
+
+			const auto layout = layoutOf(path);
+			runIo(1u << 20, [&](ref<CellIo> cio_) {
+				cio_.submitIndex(ResidentSlot { 1u }, path, headerArchiveGuid(ioGuid, ioKey), math::vec3 { 200.F, 0.F, 0.F });
+				const auto got = settle(cio_, { ResidentSlot { 1u } });
+				EXPECT_EQ(okCount(got, ResidentSlot { 1u }), 4uz);
+
+				auto expected = Vector<CellIoRange> {};
+				for (const auto range : { layout.slots, layout.index, layout.header, layout.groups[2], layout.groups[1], layout.groups[0] }) {
+					appendChunks(expected, range);
+				}
+				expectRequests(cio_.requests(), expected);
+			});
 		}
 
 		TEST_F(CellIoTest, CellReadsArchiveByArchive) {
@@ -410,6 +415,33 @@ namespace hg::test {
 			});
 		}
 
+		TEST_F(CellIoTest, OversizedLinkerEntryIsMalformed) {
+			const auto layout = layoutOf(_cell);
+			auto bytes = readFile(_cell).value();
+			const auto view = std::span<_::byte> { reinterpret_cast<ptr<_::byte>>(bytes.data()), bytes.size() };
+			auto blob = ByteSpanBlob { view };
+			auto active = storage::package::readActiveSlot(blob).value();
+			const auto index = view.subspan(active.slot.header.indexOffset, active.slot.header.indexSize);
+			const auto size = std::bit_cast<std::array<_::byte, sizeof(u64)>>(layout.header.size);
+			const auto entry = std::ranges::search(index, size);
+			ASSERT_FALSE(entry.empty());
+			const auto huge = std::bit_cast<std::array<_::byte, sizeof(u64)>>(std::numeric_limits<s64>::max());
+			std::ranges::copy(huge, entry.begin());
+			/* Both checksums are made valid again, so only the entry bounds can refuse it. */
+			active.slot.indexCrc32 = crypto::crc32Of(index);
+			active.slot.crc32 = storage::package::computeSlotCrc(active.slot);
+			std::memcpy(view.data() + active.index * packageSlotSize, &active.slot, sizeof(active.slot));
+			std::ofstream { _cell, std::ios::binary | std::ios::trunc }
+				.write(reinterpret_cast<const char*>(view.data()), static_cast<std::streamsize>(view.size()));
+			runIo(1u << 20, [&](ref<CellIo> cio_) {
+				cio_.submitIndex(ResidentSlot { 1u }, _cell, headerArchiveGuid(ioGuid, ioKey));
+				const auto got = settle(cio_, { ResidentSlot { 1u } });
+				ASSERT_EQ(got.size(), 1uz);
+				ASSERT_FALSE(got.front().result.has_value());
+				EXPECT_TRUE(hasKey(got.front().result.error(), { "package-malformed" }));
+			});
+		}
+
 		TEST_F(CellIoTest, CorruptGroupRecordIsMalformedNotThrown) {
 			const auto layout = layoutOf(_cell);
 			/* An undefined slot tag in place of one record's `@type` value tag. */
@@ -453,10 +485,7 @@ namespace hg::test {
 			patch(_cell, typeTagIn(_cell, layout.groups[1]), 1uLL, '\0');
 			runIo(1u << 20, [&](ref<CellIo> cio_) {
 				cio_.submitIndex(ResidentSlot { 1u }, _cell, headerArchiveGuid(ioGuid, ioKey));
-				const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds { 10 };
-				while (not cio_.idle(ResidentSlot { 1u }) && std::chrono::steady_clock::now() < deadline) {
-					std::this_thread::sleep_for(std::chrono::milliseconds { 1 });
-				}
+				waitUntil([&] { return cio_.idle(ResidentSlot { 1u }); });
 				/* The failed group and the good ones sit queued; cancel must drop all of them. */
 				cio_.cancel(ResidentSlot { 1u });
 				auto stale = 0uz;
@@ -476,7 +505,7 @@ namespace hg::test {
 			runBackend(1u << 20, ready, [&](ref<PackageCellBackend> backend_, ref<diag::CollectingSink>) {
 				for (const auto& locator : outside) {
 					EXPECT_TRUE(backend_.beginLoad(ioKey, ResidentSlot { 1u }, rowFor(locator, 4096uLL), {})) << locator;
-					const auto done = pump(backend_, 1uz, std::chrono::seconds { 10 });
+					const auto done = pump(backend_, 1uz);
 					ASSERT_EQ(done.size(), 1uz) << locator;
 					EXPECT_FALSE(done.front().ok) << locator;
 				}
@@ -572,7 +601,7 @@ namespace hg::test {
 				}
 				EXPECT_FALSE(backend_.beginLoad(ioKey, ResidentSlot { 5u }, big, {}));
 
-				const auto done = pump(backend_, 4uz, std::chrono::seconds { 10 });
+				const auto done = pump(backend_, 4uz);
 				ASSERT_EQ(done.size(), 4uz);
 				for (const auto& cell : done) {
 					EXPECT_TRUE(cell.ok);
@@ -583,7 +612,7 @@ namespace hg::test {
 				}
 				EXPECT_LE(backend_.io().peakBytesInFlight(), 1uLL << 20);
 				EXPECT_TRUE(backend_.beginLoad(ioKey, ResidentSlot { 5u }, big, {}));
-				EXPECT_EQ(pump(backend_, 1uz, std::chrono::seconds { 10 }).size(), 1uz);
+				EXPECT_EQ(pump(backend_, 1uz).size(), 1uz);
 				EXPECT_FALSE(sink_.hasErrors());
 			});
 		}
@@ -604,24 +633,21 @@ namespace hg::test {
 				const auto row = rowFor("assets.hgpkg", stdfs::file_size(_assetCell));
 				ASSERT_TRUE(backend_.beginLoad(ioKey, ResidentSlot { 1u }, row, {}));
 				// Every archive decodes, but the texture is not resident yet.
-				const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds { 10 };
-				while (not backend_.io().idle(ResidentSlot { 1u }) && std::chrono::steady_clock::now() < deadline) {
-					std::this_thread::sleep_for(std::chrono::milliseconds { 1 });
-				}
+				waitUntil([&] { return backend_.io().idle(ResidentSlot { 1u }); });
 				ASSERT_TRUE(backend_.io().idle(ResidentSlot { 1u }));
 				auto early = 0uz;
 				backend_.drainCompleted([&](ResidentSlot, bool, u64) { ++early; });
 				EXPECT_EQ(early, 0uz);
 
 				textureReady = true;
-				const auto loaded = pump(backend_, 1uz, std::chrono::seconds { 10 });
+				const auto loaded = pump(backend_, 1uz);
 				ASSERT_EQ(loaded.size(), 1uz);
 				EXPECT_TRUE(loaded.front().ok);
 				EXPECT_FALSE(sink_.hasErrors());
 
 				physicsFails = true;
 				ASSERT_TRUE(backend_.beginLoad(ioKey, ResidentSlot { 2u }, row, {}));
-				const auto failed = pump(backend_, 1uz, std::chrono::seconds { 10 });
+				const auto failed = pump(backend_, 1uz);
 				ASSERT_EQ(failed.size(), 1uz);
 				EXPECT_FALSE(failed.front().ok);
 				const auto unresolved = std::ranges::count_if(sink_.items(), [](const auto& d_) {
@@ -631,7 +657,7 @@ namespace hg::test {
 				EXPECT_EQ(sink_.items().size(), 1uz);
 			});
 		}
-	
+
 		TEST_F(CellIoTest, StreamerLoadsCancelsAndReloadsThroughPackages) {
 			auto manifest = CellManifest { defaultLeafSize, ioGuid };
 			manifest.upsert(rowFor("cell.hgpkg", stdfs::file_size(_cell)));
@@ -644,11 +670,10 @@ namespace hg::test {
 			runBackend(1u << 20, ready, [&](ref<PackageCellBackend> backend_, ref<diag::CollectingSink> sink_) {
 				auto streamer = CellStreamer { manifest, index, backend_, clock, StreamingBudgets {}, sink_ };
 				const auto stepUntil = [&](auto done_) {
-					const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds { 10 };
-					while (not done_() && std::chrono::steady_clock::now() < deadline) {
+					waitUntil([&] {
 						streamer.step();
-						std::this_thread::sleep_for(std::chrono::milliseconds { 1 });
-					}
+						return done_();
+					});
 					return done_();
 				};
 				const auto loaded = [&] { return streamer.state(ioKey) >= CellState::eLoadedInactive; };

@@ -17,10 +17,6 @@ namespace hg::test {
 	using cell::CellState;
 	using namespace std::chrono_literals;
 
-	[[nodiscard]] static cell::CellKey cell(const s32 x_, const s32 z_) {
-		return cell::CellKey { { x_, z_ }, cell::surfaceLayer };
-	}
-
 	[[nodiscard]] static cell::StreamingSource viewer(
 		const s32 x_,
 		const s32 z_,
@@ -44,10 +40,9 @@ namespace hg::test {
 
 	[[nodiscard]] static cell::CellManifest gridManifest() {
 		auto manifest = cell::CellManifest { 64.0 };
-		const auto level = LevelGuid { 1u, u16 { 2u }, u16 { 2u }, 3uLL };
 		for (s32 z = 0; z < 9; ++z) {
 			for (s32 x = 0; x < 9; ++x) {
-				manifest.upsert(cell::ManifestRow { cell(x, z), level, "cell", 10uLL, 1u, -10.f, 10.f });
+				manifest.upsert(rowOf(keyOf(x, z), testLevel, -10.f, 10.f));
 			}
 		}
 		return manifest;
@@ -74,7 +69,7 @@ namespace hg::test {
 		}
 
 		[[nodiscard]] CellState state(const s32 x_, const s32 z_) const {
-			return streamer.state(cell(x_, z_));
+			return streamer.state(keyOf(x_, z_));
 		}
 
 		[[nodiscard]] u32 countBeginLoads(const cell::CellKey key_) const {
@@ -157,7 +152,7 @@ namespace hg::test {
 		rig.streamer.updateSource(id, at(0.0, 0.0, 0.0));
 		rig.step();
 		EXPECT_EQ(rig.state(5, 4), CellState::eUnloaded);
-		EXPECT_EQ(rig.countBeginLoads(cell(5, 4)), 0u);
+		EXPECT_EQ(rig.countBeginLoads(keyOf(5, 4)), 0u);
 	}
 
 	TEST(CellStreamer, SetBackendCancelsInFlightLoads) {
@@ -285,22 +280,22 @@ namespace hg::test {
 		(void)rig.streamer.addSource(viewer(4, 4));
 		rig.step(6u);
 		EXPECT_EQ(rig.state(4, 4), CellState::eActive);
-		EXPECT_TRUE(rig.streamer.flags(cell(4, 4)) & cell::CellFlag::ePartial);
+		EXPECT_TRUE(rig.streamer.flags(keyOf(4, 4)) & cell::CellFlag::ePartial);
 	}
 
 	TEST(CellStreamer, FailedLoadIsNotRetriedEveryStep) {
 		auto rig = Rig {};
-		rig.backend.failKeys.insert(cell(4, 4));
+		rig.backend.failKeys.insert(keyOf(4, 4));
 		(void)rig.streamer.addSource(viewer(4, 4, 10.0, 5.0));
 		rig.step(100u);
 		EXPECT_EQ(rig.state(4, 4), CellState::eUnloaded);
-		EXPECT_TRUE(rig.streamer.flags(cell(4, 4)) & cell::CellFlag::eFailed);
-		EXPECT_EQ(rig.countBeginLoads(cell(4, 4)), 1u);
+		EXPECT_TRUE(rig.streamer.flags(keyOf(4, 4)) & cell::CellFlag::eFailed);
+		EXPECT_EQ(rig.countBeginLoads(keyOf(4, 4)), 1u);
 
 		rig.backend.failKeys.clear();
-		rig.streamer.resetFailure(cell(4, 4));
+		rig.streamer.resetFailure(keyOf(4, 4));
 		rig.step(4u);
-		EXPECT_EQ(rig.countBeginLoads(cell(4, 4)), 2u);
+		EXPECT_EQ(rig.countBeginLoads(keyOf(4, 4)), 2u);
 		EXPECT_EQ(rig.state(4, 4), CellState::eActive);
 	}
 
@@ -332,7 +327,7 @@ namespace hg::test {
 		rig.step();
 		EXPECT_EQ(rig.backend.cancels.size(), begun);
 		ASSERT_GT(rig.backend.beginLoads.size(), begun);
-		EXPECT_EQ(rig.backend.beginLoads[begun], cell(8, 8));
+		EXPECT_EQ(rig.backend.beginLoads[begun], keyOf(8, 8));
 	}
 
 	TEST(CellStreamer, PriorityClassBeforeDistance) {
@@ -344,7 +339,7 @@ namespace hg::test {
 		(void)rig.streamer.addSource(viewer(0, 0, 10.0, 5.0, 0u));
 		rig.step();
 		ASSERT_EQ(rig.backend.beginLoads.size(), 1uz);
-		EXPECT_EQ(rig.backend.beginLoads.front(), cell(0, 0));
+		EXPECT_EQ(rig.backend.beginLoads.front(), keyOf(0, 0));
 	}
 
 	TEST(CellStreamer, MaxResidentCellsHoldsRequests) {
@@ -380,22 +375,22 @@ namespace hg::test {
 		auto rig = Rig {};
 		const auto id = rig.streamer.addSource(viewer(4, 4));
 		rig.step(8u);
-		rig.streamer.pin(cell(4, 4));
+		rig.streamer.pin(keyOf(4, 4));
 		rig.streamer.removeSource(id);
 		rig.step(30u);
 		EXPECT_EQ(rig.state(4, 4), CellState::eActive);
-		EXPECT_TRUE(rig.streamer.flags(cell(4, 4)) & cell::CellFlag::ePinned);
+		EXPECT_TRUE(rig.streamer.flags(keyOf(4, 4)) & cell::CellFlag::ePinned);
 
-		rig.streamer.unpin(cell(4, 4));
+		rig.streamer.unpin(keyOf(4, 4));
 		rig.step(30u);
 		EXPECT_EQ(rig.state(4, 4), CellState::eUnloaded);
 	}
 
 	TEST(CellStreamer, BackendErrorIsDiagnosticNotThrow) {
 		auto rig = Rig {};
-		rig.backend.failKeys.insert(cell(4, 4));
-		rig.backend.failKeys.insert(cell(5, 4));
-		rig.backend.failKeys.insert(cell(3, 4));
+		rig.backend.failKeys.insert(keyOf(4, 4));
+		rig.backend.failKeys.insert(keyOf(5, 4));
+		rig.backend.failKeys.insert(keyOf(3, 4));
 		(void)rig.streamer.addSource(viewer(4, 4));
 		EXPECT_NO_THROW(rig.step(10u));
 
@@ -405,7 +400,7 @@ namespace hg::test {
 		}
 		for (const auto x : { 3, 4, 5 }) {
 			EXPECT_EQ(rig.state(x, 4), CellState::eUnloaded);
-			EXPECT_TRUE(rig.streamer.flags(cell(x, 4)) & cell::CellFlag::eFailed);
+			EXPECT_TRUE(rig.streamer.flags(keyOf(x, 4)) & cell::CellFlag::eFailed);
 		}
 	}
 
@@ -484,12 +479,11 @@ TEST(CellStreamer, SteadyClockIsMonotonic) {
 
 	TEST(CellStreamer, NullBackendNeverLoads) {
 		auto backend = cell::NullCellBackend {};
-		const auto row = cell::ManifestRow { cell(0, 0), LevelGuid { 1u, u16 { 2u }, u16 { 2u }, 3uLL }, "cell", 10uLL, 1u, -10.f, 10.f };
-		EXPECT_FALSE(backend.beginLoad(cell(0, 0), cell::ResidentSlot { 1u }, row, {}));
+		const auto row = rowOf(keyOf(0, 0), testLevel, -10.f, 10.f);
+		EXPECT_FALSE(backend.beginLoad(keyOf(0, 0), cell::ResidentSlot { 1u }, row, {}));
 		backend.cancelLoad(cell::ResidentSlot { 1u });
 		auto calls = 0u;
 		backend.drainCompleted([&](cell::ResidentSlot, bool, u64) { ++calls; });
-	backend.drainReadsDone([&](cell::ResidentSlot) { ++calls; });
 		EXPECT_EQ(calls, 0u);
 		EXPECT_EQ(backend.activateNextGroup(cell::ResidentSlot { 1u }, at(0.0, 0.0, 0.0)), cell::GroupOutcome::eNone);
 		EXPECT_TRUE(backend.destroyNextMembers(cell::ResidentSlot { 1u }, 4u));

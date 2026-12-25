@@ -5,6 +5,7 @@
 
 #include "SpawnEngine.hpp"
 #include "TestArchetypes.hpp"
+#include "TestSupport.hpp"
 
 import Engine.ACS;
 import Engine.Assets.Type;
@@ -55,16 +56,7 @@ namespace HeliogrimApi::schema_fixtures {
 		return flag != nullptr && StringView { flag } == "1";
 	}
 
-	[[nodiscard]] Opt<Bytes> readFile(cref<fs::path> path_) {
-		std::ifstream in { path_, std::ios::binary };
-		if (not in) {
-			return None;
-		}
-		const std::string raw { std::istreambuf_iterator<char> { in }, std::istreambuf_iterator<char> {} };
-		Bytes out(raw.size());
-		std::memcpy(out.data(), raw.data(), raw.size());
-		return Some(::hg::move(out));
-	}
+	using hg::test::readFile;
 
 	void writeFile(cref<fs::path> path_, std::span<const std::byte> bytes_) {
 		fs::create_directories(path_.parent_path());

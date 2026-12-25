@@ -19,24 +19,20 @@ PackageCellBackend::PackageCellBackend(
 ) :
 	_guid(guid_),
 	_root(root_),
-	_cellBytesInFlight(cellBytesInFlight_),
 	_readiness(readiness_),
 	_sink(sink_),
 	_cio(io_, cellBytesInFlight_) {}
 
 bool PackageCellBackend::beginLoad(const CellKey key_, const ResidentSlot slot_, ref<const ManifestRow> row_, ref<const math::vec3> focus_) {
-	// Counted per request, so a package above the budget still starts when nothing else is in flight.
-	const auto request = std::min(row_.packageBytes, cellIoRequestMaxBytes);
-	if (not _cio.idle(slot_) || (_bytesInFlight != 0uLL && _bytesInFlight + request > _cellBytesInFlight)) {
+	if (not _cio.idle(slot_)) {
 		return false;
 	}
 
-	_bytesInFlight += request;
 	// The locator comes from disk; it must stay a relative path inside the cell set root.
 	const auto locator = std::filesystem::path { row_.locator }.lexically_normal();
 	const auto confined = not locator.empty() && locator.is_relative() && not locator.has_root_name() && not locator.has_root_directory() &&
 		std::ranges::none_of(locator, [](const auto& part_) { return part_ == ".."; });
-	_loading.insert_or_assign(static_cast<u32>(slot_), Loading { .requestBytes = request, .failed = not confined, .assets = {} });
+	_loading.insert_or_assign(static_cast<u32>(slot_), Loading { .failed = not confined, .assets = {} });
 	if (not confined) {
 		_sink.emit(diag::Diagnostic::note(codes::wld("cell-load-failed"), "cell locator '" + row_.locator + "' leaves the cell set root"));
 		return true;
@@ -49,7 +45,6 @@ bool PackageCellBackend::beginLoad(const CellKey key_, const ResidentSlot slot_,
 void PackageCellBackend::cancelLoad(const ResidentSlot slot_) {
 	_cio.cancel(slot_);
 	if (const auto it = _loading.find(static_cast<u32>(slot_)); it != _loading.end()) {
-		_bytesInFlight -= it->second.requestBytes;
 		_loading.erase(it);
 	}
 }
@@ -71,7 +66,7 @@ void PackageCellBackend::drainCompleted(const FnRef<void(ResidentSlot, bool, u64
 			for (auto& item : result_.error()) {
 				// The streamer emits the cell-load-failed error itself; keep the io reason as a note.
 				_sink.emit(
-					item.code()->key == "cell-load-failed" ?
+					item.code() != nullptr && item.code()->key == "cell-load-failed" ?
 					diag::Diagnostic::note(*item.code(), String { item.message() }) :
 					::hg::move(item)
 				);
@@ -87,6 +82,7 @@ void PackageCellBackend::drainCompleted(const FnRef<void(ResidentSlot, bool, u64
 			for (const auto* refs : { &header->assets.render, &header->assets.physics, &header->assets.navigation, &header->assets.other }) {
 				cell.assets.insert(cell.assets.end(), refs->begin(), refs->end());
 			}
+
 		} else if (cell.groupsLeft != 0u) {
 			// shortcut: decoded group bytes are dropped and only counted, keep them once activateNextGroup instantiates groups.
 			--cell.groupsLeft;
@@ -105,6 +101,7 @@ void PackageCellBackend::drainCompleted(const FnRef<void(ResidentSlot, bool, u64
 					cell.failed = true;
 					break;
 				}
+
 				it = readiness == AssetReadiness::eReady ? cell.assets.erase(it) : std::next(it);
 			}
 			if (not cell.failed && cell.assets.empty()) {
@@ -121,21 +118,13 @@ void PackageCellBackend::drainCompleted(const FnRef<void(ResidentSlot, bool, u64
 	for (const auto& [slot, ok] : done) {
 		const auto it = _loading.find(static_cast<u32>(slot));
 		const auto bytes = ok ? it->second.bytes : 0uLL;
-		_bytesInFlight -= it->second.requestBytes;
 		_loading.erase(it);
 		fn_(slot, ok, bytes);
 	}
 }
 
-void PackageCellBackend::drainReadsDone(const FnRef<void(ResidentSlot)> fn_) {
-	for (auto& [slot, cell] : _loading) {
-		if (not cell.failed && not cell.readsReported && cell.headerSeen && cell.groupsLeft == 0u) {
-			cell.readsReported = true;
-			_bytesInFlight -= cell.requestBytes;
-			cell.requestBytes = 0uLL;
-			fn_(ResidentSlot { slot });
-		}
-	}
+u64 PackageCellBackend::bytesInFlight() const noexcept {
+	return _cio.bytesInFlight();
 }
 
 GroupOutcome PackageCellBackend::activateNextGroup(const ResidentSlot, ref<const math::WorldPosition>) {

@@ -5,6 +5,7 @@ import Engine.Common;
 import Engine.Diagnostics;
 import Engine.IO.Dispatcher;
 import std;
+
 import :CellIo;
 
 export namespace hg::engine::cell {
@@ -28,12 +29,10 @@ export namespace hg::engine::cell {
 
 	private:
 		struct Loading {
-			u64 requestBytes = 0uLL;
 			/* Decoded header and group bytes. */
 			u64 bytes = 0uLL;
 			bool headerSeen = false;
 			bool failed = false;
-			bool readsReported = false;
 			u32 groupsLeft = 0u;
 			Vector<AssetGuid> assets;
 		};
@@ -41,13 +40,11 @@ export namespace hg::engine::cell {
 	private:
 		CellManifestGuid _guid;
 		std::filesystem::path _root;
-		u32 _cellBytesInFlight;
 		FnRef<AssetReadiness(AssetGuid)> _readiness;
 		ref<diag::DiagnosticSink> _sink;
 		CellIo _cio;
 
 		DenseMap<u32, Loading> _loading;
-		u64 _bytesInFlight = 0uLL;
 
 	public:
 		[[nodiscard]] bool beginLoad(const CellKey key_, const ResidentSlot slot_, ref<const ManifestRow> row_, ref<const math::vec3> focus_) override;
@@ -56,8 +53,9 @@ export namespace hg::engine::cell {
 
 		void drainCompleted(const FnRef<void(ResidentSlot, bool, u64)> fn_) override;
 
-		void drainReadsDone(const FnRef<void(ResidentSlot)> fn_) override;
+		[[nodiscard]] u64 bytesInFlight() const noexcept override;
 
+	public:
 		[[nodiscard]] GroupOutcome activateNextGroup(const ResidentSlot slot_, ref<const math::WorldPosition> nearest_) override;
 
 		[[nodiscard]] bool destroyNextMembers(const ResidentSlot slot_, const u32 maxActors_) override;

@@ -11,4 +11,5 @@ export import :CellStreamer;
 export import :CellStreaming;
 export import :Codes;
 export import :Layers;
+export import :Membership;
 export import :StepClock;

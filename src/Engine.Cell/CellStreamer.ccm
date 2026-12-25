@@ -2,6 +2,7 @@ export module Engine.Cell:CellStreamer;
 
 import Engine.Common;
 import Engine.Diagnostics;
+
 import :CellBackend;
 import :CellCoord;
 import :CellIndex;
@@ -29,9 +30,29 @@ export namespace hg::engine::cell {
 		u64 residentBytes = 0uLL;
 		u32 groupsThisStep = 0u;
 		std::chrono::nanoseconds stageTime {};
+		/* Wanted cells alone exceed residentBytesBudget; new loads wait. */
+		bool overBudget = false;
 	};
 
 	class CellStreamer {
+	private:
+		struct ResidentEntry {
+			CellKey key;
+			CellState state = CellState::eRequested;
+			CellFlags flags {};
+			u32 stepsResident = 0u;
+			u64 bytes = 0uLL;
+			bool counted = false;
+			bool indexed = false;
+			// A pinned key without a manifest row: an empty cell held without the backend (ruling S-12).
+			bool rowless = false;
+		};
+
+		struct SourceEntry {
+			StreamingSource source;
+			Opt<LayerId> layer;
+		};
+
 	public:
 		CellStreamer(
 			ref<const CellManifest> manifest_,
@@ -42,26 +63,13 @@ export namespace hg::engine::cell {
 			ref<diag::DiagnosticSink> sink_
 		);
 
-	private:
-		struct ResidentEntry {
-			CellKey key;
-			CellState state = CellState::eRequested;
-			CellFlags flags {};
-			u32 stepsResident = 0u;
-			u64 bytes = 0uLL;
-			u64 requestBytes = 0uLL;
-			bool counted = false;
-			bool indexed = false;
-		};
-
-		struct SourceEntry {
-			StreamingSource source;
-			Opt<LayerId> layer;
-		};
+		~CellStreamer();
 
 	private:
 		ptr<const CellManifest> _manifest;
 		ptr<CellIndex> _index;
+		// Takes over when the backend is destroyed first.
+		NullCellBackend _fallback;
 		ptr<CellBackend> _backend;
 		ptr<const StepClock> _clock;
 		ptr<diag::DiagnosticSink> _sink;
@@ -71,13 +79,32 @@ export namespace hg::engine::cell {
 		Vector<ResidentEntry> _entries;
 		Vector<ResidentSlot> _freeSlots;
 		DenseMap<CellKey, ResidentSlot> _slots;
+
 		DenseMap<SourceId, SourceEntry> _sources;
+		u32 _nextSource = 0u;
+
 		DenseSet<CellKey> _failed;
 		DenseSet<CellKey> _pinned;
-		u32 _nextSource = 0u;
-		u64 _bytesInFlight = 0uLL;
+		DenseSet<CellKey> _held;
+		DenseSet<CellKey> _awaited;
+
 		u64 _residentBytes = 0uLL;
 		StreamStats _stats;
+
+	public:
+		void step();
+
+		/**
+		 * Swapping cancels in-flight loads on the old one.
+		 * Precondition (asserted): no cell is loaded, activating, active, deactivating or unloading.
+		 */
+		void setBackend(ref<CellBackend> backend_);
+
+		/* Cancels every requested or loading cell on the current backend and frees its slot. */
+		void cancelInFlight();
+
+		/* Called by ~CellBackend: drops the backend and its in-flight loads. */
+		void backendDestroyed() noexcept;
 
 	public:
 		[[nodiscard]] SourceId addSource(mref<StreamingSource> source_);
@@ -86,22 +113,25 @@ export namespace hg::engine::cell {
 
 		void removeSource(const SourceId id_);
 
+	public:
 		void pin(const CellKey key_);
 
 		void unpin(const CellKey key_);
 
+		/* Keeps the cell active for the streamer's lifetime, like a pin that unpin does not drop; for unsaved cells. */
+		void hold(const CellKey key_);
+
 		void resetFailure(const CellKey key_);
 
-		void step();
+		void resetFailures() noexcept;
 
-		/**
-		 * The backend must outlive the streamer; swapping cancels in-flight loads on the old one.
-		 * Precondition (asserted): no cell is loaded, activating, active, deactivating or unloading.
-		 */
-		void setBackend(ref<CellBackend> backend_);
+		/* True while no cell holds a resident slot. */
+		[[nodiscard]] bool empty() const noexcept;
 
-		/* Cancels every requested or loading cell on the current backend and frees its slot. */
-		void cancelInFlight();
+		/* A pin owned by a pending editor move; unpin() does not drop it. */
+		void await(const CellKey key_);
+
+		void stopAwaiting(const CellKey key_);
 
 	public:
 		[[nodiscard]] CellState state(const CellKey key_) const noexcept;

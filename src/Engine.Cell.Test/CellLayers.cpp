@@ -12,14 +12,8 @@ using namespace hg::engine;
 using namespace hg;
 
 namespace hg::test {
-	static const auto layersLevel = LevelGuid { 1u, u16 { 2u }, u16 { 2u }, 3uLL };
-
-	[[nodiscard]] static cell::CellKey keyOf(s32 x_, s32 z_, u8 layer_) {
-		return cell::CellKey { { x_, z_ }, cell::LayerId { layer_ } };
-	}
-
 	static void addRow(ref<cell::CellManifest> m_, s32 x_, s32 z_, u8 layer_) {
-		m_.upsert(cell::ManifestRow { keyOf(x_, z_, layer_), layersLevel, "cell", 10uLL, 1u, -500.f, 50.f });
+		m_.upsert(rowOf(keyOf(x_, z_, layer_), testLevel, -500.f, 50.f));
 	}
 
 	[[nodiscard]] static cell::CellManifest layeredManifest() {
