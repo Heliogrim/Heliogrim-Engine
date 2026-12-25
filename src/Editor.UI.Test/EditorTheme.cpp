@@ -47,7 +47,7 @@ namespace hg::test {
 			return resolvedPaint(component_, states_).valueOf<attr::PaintStyle::tint>();
 		}
 
-		[[nodiscard]] engine::color resolvedTextColor(const StringView component_, const StyleStates states_) {
+		[[nodiscard]] auto resolvedText(const StringView component_, const StyleStates states_) {
 			auto host = make_sptr<uikit::Surface>();
 			for (const auto bit : {
 				     InteractiveStateFlagBits::eSelected, InteractiveStateFlagBits::eHover, InteractiveStateFlagBits::ePress,
@@ -69,7 +69,11 @@ namespace hg::test {
 			provider->setProviderThemes(::hg::move(themes));
 			provider->cascadeContextChange(false);
 
-			return label->getStyleAttributes().valueOf<attr::TextStyle::color>();
+			return label->getStyleAttributes();
+		}
+
+		[[nodiscard]] engine::color resolvedTextColor(const StringView component_, const StyleStates states_) {
+			return resolvedText(component_, states_).valueOf<attr::TextStyle::color>();
 		}
 
 		struct ButtonExpectation {
@@ -441,7 +445,10 @@ namespace hg::test {
 			     uikit::UikitComponentNames::treeRow, editor::ui::EditorUiComponentNames::assetTile, "[Card] > background"sv, "[Menu] > background"sv,
 			     uikit::UikitComponentNames::field, uikit::UikitComponentNames::fieldText, uikit::UikitComponentNames::fieldHost,
 			     uikit::UikitComponentNames::fieldPad, uikit::UikitComponentNames::fieldGap, uikit::UikitComponentNames::fieldUnitText,
-			     uikit::UikitComponentNames::fieldMonoText, "[MenuSpacer] > line"sv, "[DropMarkers]"sv, editor::ui::EditorUiComponentNames::viewportStat,
+				uikit::UikitComponentNames::fieldMonoText, uikit::UikitComponentNames::fieldMixedText,
+				uikit::UikitComponentNames::fieldLabelText, uikit::UikitComponentNames::fieldChangedDot,
+				uikit::UikitComponentNames::fieldLabelGap, uikit::UikitComponentNames::fieldReset,
+				uikit::UikitComponentNames::fieldResetText, "[MenuSpacer] > line"sv, "[DropMarkers]"sv, editor::ui::EditorUiComponentNames::viewportStat,
 			     editor::ui::EditorUiComponentNames::shellBase, editor::ui::EditorUiComponentNames::statusFooterDivider, editor::ui::EditorUiComponentNames::statusFooterText,
 			     editor::ui::EditorUiComponentNames::headerBar, editor::ui::EditorUiComponentNames::headerMenuText, editor::ui::EditorUiComponentNames::ctrlkField,
 			     editor::ui::EditorUiComponentNames::ctrlkText,
@@ -880,5 +887,82 @@ namespace hg::test {
 		EXPECT_EQ(resolvedPaint(N::toggleKnob, {}).valueOf<P::tint>(), t.coal.n10);
 		EXPECT_EQ(resolvedPaint(N::toggleKnob, states({ eSelected })).valueOf<P::tint>(), t.frost.v500);
 		EXPECT_EQ(resolvedPaint(N::toggleKnob, {}).valueOf<P::borderRadius>(), math::fvec4 { 6.F });
+	}
+
+	TEST(EditorTheme, FieldMixedTextIsMutedFieldText) {
+		using N = uikit::UikitComponentNames;
+		const auto& t = editor::ui::editorTokens;
+
+		const auto style = resolvedText(N::fieldMixedText, {});
+		EXPECT_EQ(style.valueOf<attr::TextStyle::color>(), t.coal.n9);
+		EXPECT_FLOAT_EQ(style.valueOf<attr::TextStyle::fontSize>(), 13.F);
+		EXPECT_EQ(style.valueOf<attr::TextStyle::textEllipse>(), attr::TextEllipse::end);
+		EXPECT_EQ(style.valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eNoWrap);
+		EXPECT_EQ(style.valueOf<attr::TextStyle::caretColor>(), t.frost.v500);
+		EXPECT_EQ(resolvedTextColor(N::fieldMixedText, states({ InteractiveStateFlagBits::eDisable })), editor::ui::dimmed(t.coal.n9));
+	}
+
+	TEST(EditorTheme, FieldLabelTextBrightensWhenSelected) {
+		using N = uikit::UikitComponentNames;
+		const auto& t = editor::ui::editorTokens;
+
+		const auto style = resolvedText(N::fieldLabelText, {});
+		EXPECT_EQ(style.valueOf<attr::TextStyle::color>(), t.coal.n10);
+		EXPECT_FLOAT_EQ(style.valueOf<attr::TextStyle::fontSize>(), 13.F);
+		EXPECT_EQ(style.valueOf<attr::TextStyle::textEllipse>(), attr::TextEllipse::end);
+		EXPECT_EQ(style.valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eNoWrap);
+		EXPECT_EQ(resolvedTextColor(N::fieldLabelText, states({ InteractiveStateFlagBits::eSelected })), t.coal.n12);
+	}
+
+	TEST(EditorTheme, FieldChangedDotAndLabelGap) {
+		using N = uikit::UikitComponentNames;
+		using P = attr::PaintStyle;
+
+		const auto dot = resolvedPaint(N::fieldChangedDot, {});
+		EXPECT_EQ(dot.valueOf<P::tint>(), editor::ui::editorTokens.frost.v500);
+		EXPECT_EQ(dot.valueOf<P::borderRadius>(), math::fvec4 { 2.5F });
+
+		const auto dotBox = boxOf(N::fieldChangedDot);
+		EXPECT_FLOAT_EQ(dotBox.minWidth.value, 5.F);
+		EXPECT_FLOAT_EQ(dotBox.maxWidth.value, 5.F);
+		EXPECT_FLOAT_EQ(dotBox.minHeight.value, 5.F);
+		EXPECT_FLOAT_EQ(dotBox.maxHeight.value, 5.F);
+
+		const auto gapBox = boxOf(N::fieldLabelGap);
+		EXPECT_FLOAT_EQ(gapBox.minWidth.value, 5.F);
+		EXPECT_FLOAT_EQ(gapBox.maxWidth.value, 5.F);
+	}
+
+	TEST(EditorTheme, FieldResetStaysClearWhileDisabled) {
+		using enum InteractiveStateFlagBits;
+		using N = uikit::UikitComponentNames;
+		using P = attr::PaintStyle;
+		const auto& n = editor::ui::editorTokens.coal;
+
+		EXPECT_FLOAT_EQ(resolvedTint(N::fieldReset, {}).a, 0.F);
+		EXPECT_EQ(resolvedPaint(N::fieldReset, {}).valueOf<P::borderRadius>(), math::fvec4 { 4.F });
+		EXPECT_EQ(resolvedTint(N::fieldReset, states({ eHover })), n.n5);
+		EXPECT_EQ(resolvedTextColor(N::fieldResetText, {}), n.n9);
+		EXPECT_EQ(resolvedTextColor(N::fieldResetText, states({ eHover })), n.n12);
+
+		for (const auto mask : { states({ eDisable }), states({ eDisable, eHover }), states({ eDisable, eSelected }), states({ eDisable, eHover, eSelected }) }) {
+			EXPECT_FLOAT_EQ(resolvedTint(N::fieldReset, mask).a, 0.F) << static_cast<u32>(mask.unwrap);
+			EXPECT_FLOAT_EQ(resolvedTextColor(N::fieldResetText, mask).a, 0.F) << static_cast<u32>(mask.unwrap);
+		}
+	}
+
+	TEST(EditorTheme, FieldResetTextBox) {
+		const auto text = make_sptr<uikit::Text>(ReflowClassList { uikit::UikitComponentNames::fieldResetText }, nullptr);
+		mountThemed(text);
+
+		const auto& style = text->getStyleAttributes();
+		EXPECT_FLOAT_EQ(style.valueOf<attr::TextStyle::fontSize>(), 11.F);
+		EXPECT_EQ(style.valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eNoWrap);
+
+		const auto padding = text->getLayoutAttributes().valueOf<attr::BoxLayout::padding>();
+		EXPECT_FLOAT_EQ(padding.x, 3.F);
+		EXPECT_FLOAT_EQ(padding.y, 0.F);
+		EXPECT_FLOAT_EQ(padding.z, 3.F);
+		EXPECT_FLOAT_EQ(padding.w, 0.F);
 	}
 }
