@@ -1,0 +1,44 @@
+module;
+export module Engine.Audio.Dsp:Node.Biquad;
+
+import Engine.Common;
+import std;
+
+export namespace hg::engine::audio::dsp {
+	/** b0, b1, b2, a1, a2 of a biquad with a0 = 1. */
+	using BiquadCoefficients = std::array<f64, 5>;
+
+	enum class BandType : u8 {
+		eOff,
+		eLowShelf,
+		eBell,
+		eHighShelf,
+		eNotch
+	};
+
+	struct Band {
+		BandType type;
+		f64 frequency;
+		f64 gain;// dB
+		f64 q;
+	};
+
+	/**
+	 * `eOff` and a gain of 0 give a numerator equal to the denominator, bit for bit. Frequency is limited to .49 of the rate.
+	 * Q is used as set. Largest error against the analog curve, gain up to 24 dB: 1 dB for bells and for shelves with Q up to 4,
+	 * 3.2 dB for shelves up to Q 20 (44.1 kHz), 3 dB for a notch at 20 kHz. The centre of a bell and the DC value of a shelf are
+	 * exact. No bell or shelf rings more than 8 times longer than its analog band;
+	 * a notch near half the rate can, for a few ms at most. The notch is matched on its lower flank.
+	 * Needs finite values, a frequency of at least .01 Hz, a Q above 0 and a valid type.
+	 */
+	[[nodiscard]] BiquadCoefficients designBand(ref<const Band> band_, const u32 sampleRate_) noexcept;
+
+	[[nodiscard]] f64 biquadResponseDb(ref<const BiquadCoefficients> biquad_, const f64 frequency_, const u32 sampleRate_) noexcept;
+
+	/**
+	 * Changes the gain of the bells so that their sum has the set gain at each bell. At most 16 bands. Returns the largest error
+	 * left, in dB. A gain it changes stays within 40 dB either way, a set gain beyond that is not clamped. Same input rules as
+	 * `designBand`.
+	 */
+	f64 solveBells(std::span<Band> bands_, const u32 sampleRate_) noexcept;
+}

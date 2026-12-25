@@ -6,8 +6,9 @@ import std;
 #endif
 
 namespace hg::test {
-	[[nodiscard]] inline bool allFinite(std::span<const f32> signal_) {
-		return std::ranges::all_of(signal_, [](const f32 sample_) { return std::isfinite(sample_); });
+	template <std::ranges::input_range Values>
+	[[nodiscard]] bool allFinite(ref<const Values> values_) {
+		return std::ranges::all_of(values_, [](const auto value_) { return std::isfinite(value_); });
 	}
 
 	[[nodiscard]] inline std::vector<f32> noise(const std::size_t count_) {

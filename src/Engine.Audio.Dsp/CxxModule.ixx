@@ -9,5 +9,6 @@ export import :Fft;
 export import :Finalize;
 export import :Graph;
 export import :Node;
+export import :Node.Biquad;
 export import :Stft;
 export import :Update;
