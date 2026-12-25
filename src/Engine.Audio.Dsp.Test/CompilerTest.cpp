@@ -60,6 +60,47 @@ namespace hg::test {
 		);
 	}
 
+	TEST(Compiler, MovedFromGraphOutlivesItsTarget) {
+		auto pool = memory::PagePool { memory::Tag::eAudio };
+		auto graph = Graph {};
+		chain(graph, { eLowPass, eFftEq });
+
+		const auto rendered = [&pool](mref<CompiledGraph> compiled_) {
+			const auto format = BlockFormat { .sampleRate = 48000u, .blockSize = 256u, .channels = 1u };
+			const auto finalized = finalize(pool, make_sptr<const CompiledGraph>(std::move(compiled_)), format);
+			auto voice = VoiceState { pool, finalized };
+
+			const auto input = std::vector<f32>(4uz * format.blockSize, .5F);
+			auto output = std::vector<f32>(input.size());
+			for (auto at = 0uz; at < input.size(); at += format.blockSize) {
+				render(
+					finalized,
+					voice,
+					std::span { input }.subspan(at, format.blockSize),
+					std::span { output }.subspan(at, format.blockSize)
+				);
+			}
+			return output;
+		};
+
+		auto fresh = compile(pool, graph);
+		auto source = compile(pool, graph);
+		ASSERT_TRUE(fresh && source);
+
+		{
+			auto target = std::move(*source);
+			EXPECT_EQ(kinds(target.order()), kinds(fresh->order()));
+			EXPECT_EQ(sources(target), sources(*fresh));
+			const auto expected = rendered(std::move(*fresh));
+			EXPECT_EQ(rendered(std::move(target)), expected);
+		}
+
+		// Overwrites the page the target gave back, the source must not read it again
+		auto reuse = memory::Arena<AudioDomain> { pool };
+		const auto bytes = memory::PagePool::payload / 2uz;
+		std::memset(reuse.allocate(bytes, 1uz), 0xFF, bytes);
+	}
+
 	TEST(Compiler, LiveAndBypassableNodesAreBarriers) {
 		enum class Barrier { eNone, eLive, eBypassable };
 
