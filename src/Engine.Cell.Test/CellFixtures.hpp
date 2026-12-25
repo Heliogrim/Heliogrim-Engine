@@ -4,6 +4,8 @@
 import Engine.Cell;
 import Engine.Common;
 import Engine.Level;
+import Engine.Resource.Archive;
+import Engine.Resource.Package;
 #endif
 
 namespace hg::test {
@@ -130,4 +132,64 @@ namespace hg::test {
 			return true;
 		}
 	};
+
+	/**/
+
+	struct DensityMix {
+		u32 sparseActors = 3u;
+		u32 denseActors = 600u;
+		f32 denseShare = 0.1f;
+	};
+
+	struct SyntheticCellSetDesc {
+		s32 leavesX = 13;
+		s32 leavesZ = 13;
+		f64 leafSize = 256.0;
+		f32 caveShare = 0.25f;
+		u32 seed = 42u;
+		DensityMix density;
+	};
+
+	/* Packages on disk, opened through the real storage system. */
+	class PackageStore {
+	public:
+		explicit PackageStore(std::filesystem::path scratch_);
+
+		~PackageStore();
+
+	private:
+		struct Impl;
+		uptr<Impl> _impl;
+
+	public:
+		/* False when the commit was refused. */
+		[[nodiscard]] bool mutate(const std::filesystem::path& file_, const std::function<bool(engine::resource::ReadWritePackage&)>& fn_);
+
+		/* False when the archive could not be queried. */
+		[[nodiscard]] bool read(
+			const std::filesystem::path& file_,
+			const engine::resource::ArchiveGuid& guid_,
+			const std::function<void(engine::resource::Archive&)>& fn_
+		);
+	};
+
+	/* Removes its directory on destruction. */
+	struct TempCellSet {
+		std::filesystem::path root;
+		engine::cell::CellManifest manifest;
+		Vector<engine::cell::ManifestRow> rows;
+
+		TempCellSet() = default;
+		TempCellSet(TempCellSet&& other_) noexcept;
+		TempCellSet(const TempCellSet&) = delete;
+		~TempCellSet();
+	};
+
+	[[nodiscard]] std::filesystem::path makeTempDir(std::string_view name_);
+
+	[[nodiscard]] inline std::filesystem::path manifestPath(const TempCellSet& cells_) {
+		return cells_.root / "cells.hgpkg";
+	}
+
+	[[nodiscard]] TempCellSet makeSyntheticCellSet(const SyntheticCellSetDesc& desc_);
 }

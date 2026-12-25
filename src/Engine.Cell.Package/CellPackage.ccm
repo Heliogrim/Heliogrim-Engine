@@ -1,0 +1,122 @@
+export module Engine.Cell.Package:CellPackage;
+
+import Engine.ACS;
+import Engine.Assets;
+import Engine.Cell;
+import Engine.Common;
+import Engine.Diagnostics;
+import Engine.Resource.Archive;
+import Engine.Resource.Package;
+import Engine.Serialization;
+
+export namespace hg::engine::cell {
+	/* Archives are tagged with what they carry; group archives only hold actors in v0. */
+	enum class ArchiveClass : u8 {
+		eActors = 0u,
+		eRender = 1u,
+		ePhysics = 2u,
+		eNavigation = 3u,
+		eCellHeader = 4u,
+		eManifest = 5u
+	};
+
+	/* A leaf is marked by `group != ~0u`. */
+	struct GroupNode {
+		/* Relative to `cellOrigin`; may exceed half a leaf. */
+		math::Bounding bounds;
+		u32 left;
+		u32 right;
+		u32 group;
+	};
+
+	struct GroupInfo {
+		u32 id;
+		u32 actorCount;
+		u32 renderInstanceCount;
+		u32 bytes;
+		resource::ArchiveGuid archive;
+	};
+
+	struct AssetRefs {
+		Vector<AssetGuid> render;
+		Vector<AssetGuid> physics;
+		Vector<AssetGuid> navigation;
+		Vector<AssetGuid> other;
+	};
+
+	struct CellHeader {
+		u16 version = 0u;
+		CellKey key;
+		Vector<GroupNode> hierarchy;
+		Vector<GroupInfo> groups;
+		/* Cell total, the sum over groups. */
+		u32 renderInstanceCount = 0u;
+		bool unknownData = false;
+		AssetRefs assets;
+	};
+
+	struct ActorSplitInput {
+		math::fvec3 root;
+		math::Bounding bounds;
+		u32 bytes;
+		u32 renderInstances;
+	};
+
+	/* Ids are derived from the manifest guid and the key, so the same cell set writes the same ids and two cell sets never share one. */
+	[[nodiscard]] resource::ArchiveGuid headerArchiveGuid(const CellManifestGuid guid_, const CellKey key_);
+
+	[[nodiscard]] resource::ArchiveGuid groupArchiveGuid(const CellManifestGuid guid_, const CellKey key_, const u32 groupId_);
+
+	[[nodiscard]] resource::ArchiveGuid manifestArchiveGuid(const CellManifestGuid guid_);
+
+	/* Groups of input indices in hierarchy leaf order. */
+	[[nodiscard]] Vector<Vector<u32>> splitGroups(const std::span<const ActorSplitInput> actors_, const u32 groupMaxActors_, const u32 groupMaxBytes_);
+
+	/**
+	 * Writes the header and the listed groups, drops group archives the header no longer names.
+	 * `keep_` receives the buffers the package deltas point at; it must outlive the commit.
+	 * Refuses with `cell-write-refused`, leaving the package untouched, when the header does not hold together
+	 * (group ids and archive guids not the derived ones, render total not the group sum, hierarchy index out of range),
+	 * a dirty id is out of range, or an actor type has no serialization scheme.
+	 * `encoding_` is the archive type written: editor saves `eSerializedStructure`; `eSerializedLayout` is refused until
+	 * layout can express variable-length headers and W01.7 materializes groups. Reads dispatch on the archive type.
+	 */
+	[[nodiscard]] Result<void, diag::Diagnostics> writeCell(
+		ref<resource::ReadWritePackage> package_,
+		const CellManifestGuid guid_,
+		ref<const CellHeader> header_,
+		const std::span<const Vector<nmpt<Actor>>> groups_,
+		const std::span<const u32> dirtyGroups_,
+		ref<Vector<uptr<resource::BufferArchive>>> keep_,
+		const resource::ArchiveType encoding_
+	);
+
+	/* A render total that is not the group sum, or a hierarchy index out of range, gives `package-malformed`. */
+	[[nodiscard]] Result<CellHeader, diag::Diagnostics> readCellHeader(ref<resource::Archive> archive_);
+
+	/* `keep_` as in `writeCell`; the archive guid derives from `manifest_.guid()`, so a null manifest guid is refused. */
+	[[nodiscard]] Result<void, diag::Diagnostics> writeManifest(
+		ref<resource::ReadWritePackage> package_,
+		ref<const CellManifest> manifest_,
+		ref<Vector<uptr<resource::BufferArchive>>> keep_,
+		const resource::ArchiveType encoding_
+	);
+
+	/* A missing or invalid `leafSize` gives `package-malformed`; no default is applied. */
+	[[nodiscard]] Result<CellManifest, diag::Diagnostics> readManifest(ref<resource::Archive> archive_);
+}
+
+// Specializations of a global-module template.
+extern "C++" namespace hg::engine::serialization::access {
+	template <>
+	void Structure<cell::CellKey>::serialize(const cell::CellKey& self_, mref<StructScopedSlot> record_);
+
+	template <>
+	void Structure<cell::CellKey>::hydrate(ref<const StructScopedSlot> record_, cell::CellKey& target_);
+
+	template <>
+	void Structure<cell::CellManifest>::serialize(const cell::CellManifest& self_, mref<StructScopedSlot> record_);
+
+	template <>
+	void Structure<cell::CellManifest>::hydrate(ref<const StructScopedSlot> record_, cell::CellManifest& target_);
+}

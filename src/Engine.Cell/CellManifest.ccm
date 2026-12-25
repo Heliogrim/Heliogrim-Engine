@@ -1,12 +1,25 @@
+module;
+#include <Engine.Serialization/Access/__fwd.hpp>
+
 export module Engine.Cell:CellManifest;
 
 import Engine.Common;
 import Engine.Diagnostics;
 import Engine.Level;
+
 import :CellCoord;
 import :Layers;
 
 export namespace hg::engine::cell {
+	/* Seeds every package and archive guid of one cell set, so two cell sets never share one. */
+	struct CellManifestGuid :
+		public Guid {
+		using Guid::Guid;
+
+		constexpr explicit CellManifestGuid(ref<const Guid> guid_) noexcept :
+			Guid(guid_) {}
+	};
+
 	struct ManifestRow {
 		CellKey key;
 		LevelGuid level;
@@ -22,11 +35,17 @@ export namespace hg::engine::cell {
 
 	class CellManifest {
 	public:
-		explicit CellManifest(const f64 leafSize_ = defaultLeafSize);
+		ACCESS_STRUCTURE
+
+	public:
+		explicit CellManifest(const f64 leafSize_ = defaultLeafSize, const CellManifestGuid guid_ = {});
 
 	private:
 		f64 _leafSize;
+		CellManifestGuid _guid;
+
 		DenseMap<CellKey, ManifestRow> _rows;
+
 		Vector<LayerDesc> _layers;
 		DenseMap<CellKey, std::pair<f32, f32>> _bands;
 		Vector<LayerConnection> _connections;
@@ -37,6 +56,8 @@ export namespace hg::engine::cell {
 		bool erase(const CellKey key_);
 
 		[[nodiscard]] f64 leafSize() const noexcept;
+
+		[[nodiscard]] CellManifestGuid guid() const noexcept;
 
 		[[nodiscard]] ref<const DenseMap<CellKey, ManifestRow>> rows() const noexcept;
 
@@ -51,6 +72,8 @@ export namespace hg::engine::cell {
 		void addConnection(mref<LayerConnection> connection_);
 
 		[[nodiscard]] std::span<const LayerDesc> layers() const noexcept;
+
+		[[nodiscard]] bool hasLayer(const LayerId id_) const noexcept;
 
 		/* Per-cell override, else the layer default. */
 		[[nodiscard]] std::pair<f32, f32> band(const CellKey key_) const noexcept;

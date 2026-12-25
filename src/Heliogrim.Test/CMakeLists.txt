@@ -21,6 +21,21 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Physics.Components
 		${PROJECT_NAME}::Engine.Assets
 		${PROJECT_NAME}::Engine.Assets.Type
+		${PROJECT_NAME}::Engine.Config.Providers
+		${PROJECT_NAME}::Engine.Diagnostics
+		${PROJECT_NAME}::Engine.IO.Dispatcher
+		${PROJECT_NAME}::Engine.Logging
+		${PROJECT_NAME}::Engine.Resource.Blob
+		${PROJECT_NAME}::Engine.Resource.Package
+		${PROJECT_NAME}::Engine.Scheduler
+		${PROJECT_NAME}::Engine.Serialization.Layouts
+		${PROJECT_NAME}::Engine.Storage
+		${PROJECT_NAME}::Engine.Storage.Action
+		${PROJECT_NAME}::Engine.Storage.Boot
+		${PROJECT_NAME}::Engine.Storage.Package
+		${PROJECT_NAME}::Engine.Storage.Package.Support
+		${PROJECT_NAME}::Engine.Storage.Registry
+		${PROJECT_NAME}::Engine.Storage.System
 		${PROJECT_NAME}::Engine.Filesystem
 )
 
