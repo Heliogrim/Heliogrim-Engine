@@ -113,6 +113,21 @@ namespace AccelLang {
 		EXPECT_TRUE(uniformOfCall(m, u, "a"));
 	}
 
+	TEST(UniformityTest, CameraRelativeFollowsItsArguments) {
+		const auto m = parseOk(
+			String { head } +
+			"fn main() {\n"
+			"\tif (cameraRelative(s32vec3(0), f32vec3(p.x), s32vec3(0), f32vec3(0.0), 256.0).x > 0.0) { a(); }\n"
+			"\tif (cameraRelative(s32vec3(0), f32vec3(in_x), s32vec3(0), f32vec3(0.0), 256.0).x > 0.0) { b(); }\n"
+			"\tif (cameraRelative(s32vec3(s32(in_x)), f32vec3(0.0), s32vec3(0), f32vec3(0.0), 256.0).x > 0.0) { c(); }\n"
+			"}\n"
+		);
+		const auto u = analyzeUniformity(m);
+		EXPECT_TRUE(uniformOfCall(m, u, "a"));
+		EXPECT_FALSE(uniformOfCall(m, u, "b"));
+		EXPECT_FALSE(uniformOfCall(m, u, "c"));
+	}
+
 	TEST(UniformityTest, ForwardInputConditionIsLaneDependent) {
 		const auto m = parseOk(String { head } + "fn main() {\n\tif (in_x > 0.0) { a(); }\n}\n");
 		const auto u = analyzeUniformity(m);

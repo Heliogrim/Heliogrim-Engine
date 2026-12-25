@@ -81,6 +81,20 @@ namespace AccelCompile {
 		);
 	}
 
+	TEST(IrSpirvGateTest, CameraRelativeSample) {
+		EXPECT_TRUE(
+			compilesToSpirv(
+				"@input (mode = bind, id = \"block\", class = push) block push { s32vec3 camCell; f32vec3 camOffset; };\n"
+				"@output (mode = forward, id = \"color\") f32vec4 color;\n"
+				"fn main() {\n"
+				"\tlet cell = s32vec3(s32(frag_coord.x));\n"
+				"\tcolor = f32vec4(cameraRelative(cell, frag_coord.xyz, push.camCell, push.camOffset, 256.0), 1.0);\n"
+				"}\n",
+				EntryKind::eFragment
+			)
+		);
+	}
+
 	TEST(IrSpirvGateTest, DepthOnlyFragment) {
 		EXPECT_TRUE(compilesToSpirv("@output (mode = forward, id = \"depth\") implicit f32 depth;\n", EntryKind::eFragment));
 		EXPECT_TRUE(

@@ -542,6 +542,20 @@ namespace hg::engine::accel::lang::ir::spirv {
 				const auto r = value(e.operands[1]);
 				return op(operandDesc(0uL).kind == TypeKind::eScalar ? spv::Op::OpFMul : spv::Op::OpDot, type(e.type), Ops { l, r });
 			}
+			case BuiltinLowering::eCameraRelative: {
+				const auto cell = value(e.operands[0]);
+				const auto offset = value(e.operands[1]);
+				const auto camCell = value(e.operands[2]);
+				const auto camOffset = value(e.operands[3]);
+				const auto cellSize = value(e.operands[4]);
+
+				// The cells subtract as integers: as floats, cells far from the origin would round first.
+				const auto cells = op(spv::Op::OpISub, shaped(ScalarKind::eInt, 32uL, 3uL), Ops { cell, camCell });
+				const auto cellsF = op(spv::Op::OpConvertSToF, type(e.type), Ops { cells });
+				const auto scaled = op(spv::Op::OpVectorTimesScalar, type(e.type), Ops { cellsF, cellSize });
+				const auto offsets = op(spv::Op::OpFSub, type(e.type), Ops { offset, camOffset });
+				return op(spv::Op::OpFAdd, type(e.type), Ops { scaled, offsets });
+			}
 			case BuiltinLowering::eBarrier: {
 				if (mod.entry == EntryKind::eTessCtrl) {
 					// tess_ctrl orders the output patch writes only (execution barrier, no memory semantics)

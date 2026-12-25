@@ -1,0 +1,31 @@
+module;
+export module Engine.Graphics.Scene.Gpu:CameraRelative;
+
+import Engine.Common;
+import glm;
+
+export namespace hg::engine::graphics::scene {
+	// CPU twin of the shader built-in `cameraRelative`, the same steps in f32.
+	// The world cell size must be a power of two: the scaled cell difference is then exact.
+	[[nodiscard]] math::fvec3 cameraRelative(
+		const math::ivec3 cell_,
+		const math::fvec3 offset_,
+		const math::ivec3 camCell_,
+		const math::fvec3 camOffset_,
+		const f32 worldCellSize_
+	) noexcept;
+}
+
+using namespace hg::engine::graphics::scene;
+using namespace hg;
+
+math::fvec3 hg::engine::graphics::scene::cameraRelative(
+	const math::ivec3 cell_,
+	const math::fvec3 offset_,
+	const math::ivec3 camCell_,
+	const math::fvec3 camOffset_,
+	const f32 worldCellSize_
+) noexcept {
+	// Subtract the cells before the conversion: far from the origin, f32 cells would round first.
+	return math::fvec3 { cell_ - camCell_ } * worldCellSize_ + (offset_ - camOffset_);
+}
