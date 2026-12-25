@@ -35,6 +35,7 @@ make_library_project(
 		${PROJECT_NAME}::Engine.Async
 		${PROJECT_NAME}::Engine.Cell
 		${PROJECT_NAME}::Engine.Cell.Package
+		${PROJECT_NAME}::Engine.Cell.Schedule
 		${PROJECT_NAME}::Engine.Common
 		${PROJECT_NAME}::Engine.Config
 		${PROJECT_NAME}::Engine.Config.Providers

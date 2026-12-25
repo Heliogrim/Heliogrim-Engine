@@ -1,0 +1,31 @@
+export module Engine.Cell.Schedule:CellStreamingPipeline;
+
+import Engine.Common;
+import Engine.Scheduler;
+
+export namespace hg::engine::cell::schedule {
+	class CellStreamingPipeline final :
+		public scheduler::StagePipeline {
+	public:
+		using this_type = CellStreamingPipeline;
+
+		using StageIdentifier = ::hg::engine::scheduler::StageIdentifier;
+
+		/**/
+
+		inline const static StageIdentifier CellStreaming = "::Core::Cell::CellStreaming";
+
+	public:
+		CellStreamingPipeline();
+
+		~CellStreamingPipeline() override;
+
+	private:
+		Array<Opt<ref<const ::hg::engine::scheduler::Stage>>, 1> _stages;
+
+	public:
+		void mount(ref<scheduler::StageRegister> register_) override;
+
+		void dismount(ref<scheduler::StageRegister> register_) override;
+	};
+}

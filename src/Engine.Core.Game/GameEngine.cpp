@@ -11,6 +11,7 @@ import Engine.ACS.Schedule;
 import Engine.Assets;
 import Engine.Assets.Type;
 import Engine.Audio;
+import Engine.Cell.Schedule;
 import Engine.Config;
 import Engine.Core;
 import Engine.Core.Schedule;
@@ -409,11 +410,13 @@ void GameEngine::setupCorePipelines() {
 
 	auto corePipeline = make_uptr<schedule::CorePipeline>();
 	auto actorPipeline = make_uptr<acs::schedule::ActorPipeline>();
+	auto cellStreamingPipeline = make_uptr<cell::schedule::CellStreamingPipeline>();
 	auto scenePipeline = make_uptr<scene::schedule::ScenePipeline>();
 
 	/**/
 
 	_scheduler->getCompositePipeline()->addPipeline(std::move(corePipeline));
 	_scheduler->getCompositePipeline()->addPipeline(std::move(actorPipeline));
+	_scheduler->getCompositePipeline()->addPipeline(std::move(cellStreamingPipeline));
 	_scheduler->getCompositePipeline()->addPipeline(std::move(scenePipeline));
 }

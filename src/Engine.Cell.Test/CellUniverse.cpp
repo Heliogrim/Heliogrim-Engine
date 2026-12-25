@@ -230,6 +230,26 @@ namespace hg::test {
 		EXPECT_TRUE(_universe->getCellStreaming().cellsOf(*late).contains(keyOf(5, 5)));
 	}
 
+	TEST_F(CellUniverse, DestroyCellStreamingCancelsInFlightLoads) {
+		auto clock = test::FakeStepClock {};
+		auto backend = test::FakeCellBackend { clock };
+		backend.loadLatency = 1000u;
+
+		auto& cellStreaming = _universe->getCellStreaming();
+		cellStreaming.setManifest(manifest());
+		cellStreaming.setBackend(backend);
+		cellStreaming.pin(keyOf(0, 0));
+		cellStreaming.pin(keyOf(1, 0));
+		for (auto i = 0; i < 4; ++i) {
+			cellStreaming.step();
+		}
+		ASSERT_FALSE(backend.beginSlots.empty());
+		ASSERT_TRUE(backend.cancels.empty());
+
+		_universe.reset();
+		EXPECT_EQ(backend.cancels.size(), backend.beginSlots.size());
+	}
+
 	TEST_F(CellUniverse, NoManifestLevelBehavesAsToday) {
 		EXPECT_TRUE(_universe->getCellStreaming().cellsOf(*_a).empty());
 		EXPECT_TRUE(_universe->getCellStreaming().cellsOf(*_universe->getRootLevel()).empty());

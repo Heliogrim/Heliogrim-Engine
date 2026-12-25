@@ -7,18 +7,20 @@ endif ()
 
 # Setup
 make_library_project(
-        LIB_NAME Engine.Core.Game
-        MODULE
+		LIB_NAME Engine.Core.Game
+		MODULE
 		LIBRARIES
 		${__support_libraries}
 		${PROJECT_NAME}::Engine.Core.Schedule
 		${PROJECT_NAME}::Engine.Observability.Schedule
 		${PROJECT_NAME}::Engine.ACS.Schedule
 		${PROJECT_NAME}::Engine.Scene.Schedule
+		${PROJECT_NAME}::Engine.Cell.Schedule
 		${PROJECT_NAME}::Engine.ACS
 		${PROJECT_NAME}::Engine.Storage
 		${PROJECT_NAME}::Engine.Input
 		${PROJECT_NAME}::Engine.Scheduler
+		${PROJECT_NAME}::Engine.Cell
 		${PROJECT_NAME}::Engine.Common
 		${PROJECT_NAME}::Engine.Event
 		${PROJECT_NAME}::Engine.Config
