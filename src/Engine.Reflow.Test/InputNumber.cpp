@@ -1712,4 +1712,166 @@ namespace hg::test {
 		EXPECT_EQ(this->phases, (std::vector { InputChangePhase::eLive, InputChangePhase::eCommit }));
 		this->expectMixedShown();
 	}
+
+	template <class Input_>
+	class InputNumberReset :
+		public InputNumberMixed<Input_> {
+	public:
+		using value_type = std::decay_t<decltype(std::declval<Input_>().value())>;
+
+	public:
+		void setDefault(const int value_) {
+			this->input->setDefaultValue(SomeVal<value_type>(static_cast<value_type>(value_)));
+		}
+
+		void expectResetCommit(const int value_) {
+			// A pending validation must not send a second event
+			this->tick(this->window);
+			EXPECT_EQ(this->phases, std::vector { InputChangePhase::eCommit });
+			EXPECT_EQ(this->input->value(), static_cast<value_type>(value_));
+			EXPECT_FALSE(this->input->isMixed());
+			EXPECT_FALSE(this->input->isChanged());
+			EXPECT_TRUE(this->input->isPristine());
+			EXPECT_FALSE(this->invalid());
+			EXPECT_FALSE(this->warning());
+			EXPECT_EQ(this->valueText()->getText(), std::to_string(value_));
+			this->phases.clear();
+		}
+	};
+
+	TYPED_TEST_SUITE(InputNumberReset, NumberInputs);
+
+	TYPED_TEST(InputNumberReset, IsChangedAgainstDefault) {
+		this->input->setValue(5);
+		EXPECT_FALSE(this->input->isChanged());
+
+		this->setDefault(5);
+		EXPECT_FALSE(this->input->isChanged());
+
+		this->setDefault(7);
+		EXPECT_TRUE(this->input->isChanged());
+
+		this->setDefault(5);
+		this->setMixed();
+		EXPECT_TRUE(this->input->isChanged());
+
+		this->input->setDefaultValue(None);
+		EXPECT_FALSE(this->input->isChanged());
+	}
+
+	TYPED_TEST(InputNumberReset, ResetCommitsDefaultOnce) {
+		this->input->getDataAttributes().template update<attr::InputData::limits>(math::dvec2 { 0., 10. });
+		this->setDefault(3);
+		this->input->setValue(5);
+		this->listenMixed();
+
+		this->input->reset();
+		this->expectResetCommit(3);
+
+		this->input->reset();
+		this->expectResetCommit(3);
+
+		this->setMixed();
+		this->input->reset();
+		this->expectResetCommit(3);
+
+		this->type("7");
+		this->input->reset();
+		this->expectResetCommit(3);
+
+		this->commit("+");
+		ASSERT_TRUE(this->invalid());
+		this->phases.clear();
+		this->input->reset();
+		this->expectResetCommit(3);
+
+		EXPECT_EQ(this->deltas.back(), 0);
+	}
+
+	TYPED_TEST(InputNumberReset, ResetClampsDefaultOutsideLimits) {
+		this->input->getDataAttributes().template update<attr::InputData::limits>(math::dvec2 { 0., 10. });
+		this->setDefault(20);
+		this->input->setValue(5);
+		this->listenMixed();
+
+		this->input->reset();
+
+		this->expectResetCommit(10);
+	}
+
+	TYPED_TEST(InputNumberReset, ResetWithoutDefaultIsNoOp) {
+		this->setMixed();
+		this->type("7");
+		this->listen();
+
+		this->input->reset();
+
+		EXPECT_TRUE(this->phases.empty());
+		EXPECT_TRUE(this->input->isMixed());
+		EXPECT_TRUE(this->input->isDirty());
+		EXPECT_EQ(this->valueText()->getText(), "7");
+	}
+
+	TYPED_TEST(InputNumberReset, ResetEndsScrub) {
+		this->setDefault(3);
+		this->setMixed();
+		this->listenMixed();
+		this->press();
+		this->drag(60);
+		ASSERT_TRUE(this->input->isScrubbing());
+
+		this->input->reset();
+
+		EXPECT_FALSE(this->input->isScrubbing());
+		EXPECT_EQ(this->phases, (std::vector { InputChangePhase::eLive, InputChangePhase::eCommit }));
+		EXPECT_EQ(this->deltas.back(), 0);
+		EXPECT_FALSE(this->input->isMixed());
+
+		this->phases.clear();
+		this->drag(90);
+		this->release(90);
+		this->input->endScrub(InputChangePhase::eCancel);
+
+		EXPECT_TRUE(this->phases.empty());
+		EXPECT_EQ(this->input->value(), 3);
+		EXPECT_FALSE(this->input->isMixed());
+	}
+
+	TYPED_TEST(InputNumberReset, ResetEndsComposition) {
+		this->setDefault(3);
+		this->router.focus(this->window, this->input);
+		this->router.route(this->window, ::hg::engine::input::event::TextInputEvent { String { "1" }, true });
+		this->listen();
+
+		this->input->reset();
+
+		EXPECT_TRUE(this->input->edit().composition().empty());
+		this->expectResetCommit(3);
+	}
+
+	TYPED_TEST(InputNumberReset, ResetKeepsDisabled) {
+		this->setDefault(3);
+		this->input->disable();
+		this->listen();
+
+		this->input->reset();
+
+		EXPECT_FALSE(this->input->isEnabled());
+		EXPECT_EQ(this->input->value(), 3);
+		EXPECT_EQ(this->phases, std::vector { InputChangePhase::eCommit });
+	}
+
+	TEST_F(InputFloat, ResetNarrowedDefaultIsUnchanged) {
+		input->getDataAttributes().update<attr::InputData::precision>(uikit::InputFloatPrecision::eF32);
+		input->setDefaultValue(SomeVal<f64>(0.1));
+		input->setValue(static_cast<f64>(0.1F));
+		EXPECT_FALSE(input->isChanged());
+
+		listen();
+		input->reset();
+
+		EXPECT_EQ(phases, std::vector { InputChangePhase::eCommit });
+		EXPECT_EQ(input->value(), static_cast<f64>(0.1F));
+		EXPECT_FALSE(input->isChanged());
+	}
 }

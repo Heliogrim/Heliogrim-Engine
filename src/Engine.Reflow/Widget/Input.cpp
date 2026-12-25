@@ -19,6 +19,10 @@ bool InputBase::isTouched() const noexcept {
 	return _touched;
 }
 
+bool InputBase::isChanged() const noexcept {
+	return false;
+}
+
 void InputBase::setStateFollower(const nmpt<Widget> follower_) noexcept {
 	_stateFollower = follower_;
 }

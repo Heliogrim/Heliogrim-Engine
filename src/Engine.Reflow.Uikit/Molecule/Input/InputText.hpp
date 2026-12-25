@@ -75,6 +75,8 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] ref<const engine::reflow::TextEditModel> edit() const noexcept;
 
 	public:
+		void reset() override;
+
 		void updateValueAndValidity(bool propagate_, bool emit_) override;
 
 	public:

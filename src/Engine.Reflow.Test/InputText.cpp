@@ -683,4 +683,85 @@ namespace hg::test {
 		expectShown("1", false);
 		EXPECT_TRUE(input->isMixed());
 	}
+
+	TEST_F(InputTextMixed, IsChangedAgainstDefault) {
+		EXPECT_FALSE(input->isChanged());
+
+		input->setDefaultValue(SomeVal<String>(String { "abc" }));
+		EXPECT_FALSE(input->isChanged());
+
+		input->setDefaultValue(SomeVal<String>(String { "xyz" }));
+		EXPECT_TRUE(input->isChanged());
+
+		input->setDefaultValue(SomeVal<String>(String { "abc" }));
+		input->setMixed(true);
+		EXPECT_TRUE(input->isChanged());
+
+		input->setDefaultValue(None);
+		EXPECT_FALSE(input->isChanged());
+	}
+
+	TEST_F(InputTextMixed, ResetCommitsDefaultOnce) {
+		std::vector<InputChangePhase> phases {};
+		::hg::discard = input->onInputChange([&phases](ref<const InputChangeEvent> event_) {
+			phases.push_back(event_.phase);
+			return EventResponse::eConsumed;
+		});
+		input->setDefaultValue(SomeVal<String>(String { "xyz" }));
+
+		const auto expectResetCommit = [this, &phases] {
+			// A pending validation must not send a second event
+			tick(window);
+			EXPECT_EQ(phases, std::vector { InputChangePhase::eCommit });
+			EXPECT_EQ(input->value(), "xyz");
+			EXPECT_FALSE(input->isMixed());
+			EXPECT_FALSE(input->isChanged());
+			EXPECT_TRUE(input->isPristine());
+			expectShown("xyz", false);
+			phases.clear();
+		};
+
+		input->reset();
+		expectResetCommit();
+
+		input->reset();
+		expectResetCommit();
+
+		input->setMixed(true);
+		input->reset();
+		expectResetCommit();
+
+		router.focus(window, input);
+		text("5");
+		input->reset();
+		expectResetCommit();
+	}
+
+	TEST_F(InputTextMixed, ResetWithoutDefaultIsNoOp) {
+		input->setMixed(true);
+		router.focus(window, input);
+		text("5");
+		listen();
+
+		input->reset();
+
+		EXPECT_EQ(changes, 0);
+		EXPECT_TRUE(input->isMixed());
+		EXPECT_TRUE(input->isDirty());
+		expectShown("5", false);
+	}
+
+	TEST_F(InputTextMixed, ResetEndsComposition) {
+		input->setDefaultValue(SomeVal<String>(String { "xyz" }));
+		router.focus(window, input);
+		router.route(window, ::hg::engine::input::event::TextInputEvent { String { "1" }, true });
+		listen();
+
+		input->reset();
+
+		EXPECT_TRUE(input->edit().composition().empty());
+		EXPECT_EQ(input->value(), "xyz");
+		EXPECT_EQ(changes, 1);
+		expectShown("xyz", false);
+	}
 }

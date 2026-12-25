@@ -118,6 +118,28 @@ ref<const TextEditModel> InputText::edit() const noexcept {
 	return _edit;
 }
 
+void InputText::reset() {
+
+	if (_default == None) {
+		return;
+	}
+
+	if (not _edit.composition().empty()) {
+		endTextComposition(_edit);
+	}
+
+	_mixed = false;
+	settleStatus(InputControlStatus::eValid);
+	setValue(_default.value());
+	markAsPristine();
+
+	_edit.reset(shownText());
+	showEdit(state().isFocus());
+
+	// Last, a listener reads the settled field
+	::hg::discard = _emitter.emit(ReflowEventNames::InputChangeEvent, InputChangeEvent { shared_from_this() });
+}
+
 void InputText::updateValueAndValidity(const bool propagate_, const bool emit_) {
 
 	// Nothing typed over a mixed field: nothing to commit

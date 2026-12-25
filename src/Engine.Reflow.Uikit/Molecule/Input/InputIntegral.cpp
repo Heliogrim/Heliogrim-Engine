@@ -334,6 +334,40 @@ bool InputIntegral::isScrubbing() const noexcept {
 	return _scrubbing;
 }
 
+bool InputIntegral::isChanged() const noexcept {
+
+	if (_default == None) {
+		return false;
+	}
+
+	const auto range = bounds();
+	return _mixed || math::clamp(value(), range.x, range.y) != math::clamp(_default.value(), range.x, range.y);
+}
+
+void InputIntegral::reset() {
+
+	if (_default == None) {
+		return;
+	}
+
+	// The drag ends without its own commit or cancel, the commit below stands for both
+	if (_scrubbing) {
+		_scrubbing = false;
+		_scrubPressX = None;
+		_scrubMixed = false;
+		setStyleState(InteractiveStateFlagBits::eDrag, false);
+	}
+	_gestureStart = None;
+
+	if (not _edit.composition().empty()) {
+		endTextComposition(_edit);
+	}
+
+	_mixed = false;
+	const auto range = bounds();
+	commitValue(math::clamp(_default.value(), range.x, range.y), false);
+}
+
 void InputIntegral::updateValueAndValidity(const bool propagate_, const bool emit_) {
 
 	// The scrub commits on its own end; enable() still needs a settled status

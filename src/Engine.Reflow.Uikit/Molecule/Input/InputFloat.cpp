@@ -296,6 +296,34 @@ bool InputFloat::isScrubbing() const noexcept {
 	return _scrubbing;
 }
 
+bool InputFloat::isChanged() const noexcept {
+	// Both sides as a commit would store them, so a narrowed default is not a change
+	return _default != None && (_mixed || constrain(value()).first != constrain(_default.value()).first);
+}
+
+void InputFloat::reset() {
+
+	if (_default == None) {
+		return;
+	}
+
+	// The drag ends without its own commit or cancel, the commit below stands for both
+	if (_scrubbing) {
+		_scrubbing = false;
+		_scrubPressX = None;
+		_scrubMixed = false;
+		setStyleState(InteractiveStateFlagBits::eDrag, false);
+	}
+	_gestureStart = None;
+
+	if (not _edit.composition().empty()) {
+		endTextComposition(_edit);
+	}
+
+	_mixed = false;
+	commitValue(constrain(_default.value()).first, false);
+}
+
 void InputFloat::updateValueAndValidity(const bool propagate_, const bool emit_) {
 
 	// The scrub commits on its own end; enable() still needs a settled status
