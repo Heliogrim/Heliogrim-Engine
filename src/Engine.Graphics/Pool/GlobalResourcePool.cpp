@@ -54,7 +54,7 @@ void GlobalResourcePool::setup() {
 
 	/**/
 
-	_geometryTables = make_uptr<GeometryTables>(_device->graphicsQueue()->retire());
+	_geometryTables = make_uptr<GeometryTables>(_device->graphicsQueue()->retire(), _device);
 
 	/**/
 
@@ -75,15 +75,15 @@ cref<sptr<engine::graphics::Device>> GlobalResourcePool::device() const noexcept
 	return _device;
 }
 
-ref<engine::graphics::GeometryTables> GlobalResourcePool::geometryTables() noexcept {
-	return *_geometryTables;
-}
-
 engine::graphics::PoolLimits GlobalResourcePool::poolLimits() const {
 	return {
 		.vertexCount = _globalVertexBuffer.usableSize() / sizeof(vertex),
 		.indexCount = _globalIndexBuffer.usableSize() / sizeof(u32)
 	};
+}
+
+ref<engine::graphics::GeometryTables> GlobalResourcePool::geometryTables() noexcept {
+	return *_geometryTables;
 }
 
 uptr<engine::graphics::SparseBufferView> GlobalResourcePool::allocateIndexBuffer(

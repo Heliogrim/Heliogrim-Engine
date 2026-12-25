@@ -3,6 +3,7 @@
 #include "GeometryRecords.hpp"
 #include "Vertex.hpp"
 #include "../Command/RetireQueue.hpp"
+#include "../Pool/TableBuffer.hpp"
 #include "../Pool/TableMirror.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -41,7 +42,19 @@ namespace hg::engine::graphics {
 
 	[[nodiscard]] GeometryBounds computeBounds(const std::span<const vertex> vertices_);
 
-	/** CPU side of the device-wide geometry tables; `add`, `remove` and `setCullClass` are thread safe. */
+	enum class DeviceTable : u32 {
+		eEntries,
+		eSections,
+		eCullClasses,
+		eMaterialSlots
+	};
+
+	constexpr auto deviceTableCount = 4u;
+
+	/**
+	 * The device-wide geometry tables; `add`, `remove` and `setCullClass` are thread safe,
+	 * `takeUploads`, `accept` and `requeue` belong to the frame.
+	 */
 	class GeometryTables final {
 	public:
 		using this_type = GeometryTables;
@@ -50,7 +63,8 @@ namespace hg::engine::graphics {
 		struct State;
 
 	public:
-		explicit GeometryTables(Arc<RetireQueue> queue_);
+		/** Without a device the uploads track sizes and bytes but hold no buffers. */
+		explicit GeometryTables(Arc<RetireQueue> queue_, sptr<Device> device_ = {});
 
 		GeometryTables(ref<const this_type>) = delete;
 
@@ -66,7 +80,12 @@ namespace hg::engine::graphics {
 	private:
 		// Shared with the retire items, which may run after the tables are gone.
 		sptr<State> _state;
+
+		// Not in State: the last retire item must not destroy buffers.
+		sptr<Device> _device;
 		Arc<RetireQueue> _queue;
+		std::array<TableBuffer, deviceTableCount> _buffers;
+		bool _taken = false;
 
 	public:
 		/** `None` if a range leaves its pool; nothing changes then. */
@@ -77,6 +96,17 @@ namespace hg::engine::graphics {
 
 		/** False for a class above 255 or an id that is not live. */
 		bool setCullClass(const GeometryId id_, const u32 cullClass_);
+
+		/**
+		 * Drains the dirty runs, indexed by `DeviceTable`. Answer each take with one `accept` or `requeue`.
+		 * Take the scene tables first, so no uploaded instance names an entry that is not uploaded.
+		 */
+		[[nodiscard]] TableUploads takeUploads();
+
+		void accept(mref<TableUploads> uploads_);
+
+		/** The frame was dropped: the next take repeats the copy, the fill and the regions. */
+		void requeue(mref<TableUploads> uploads_);
 
 	public:
 		[[nodiscard]] ref<TableMirror<GeometryEntry>> entries();

@@ -20,8 +20,14 @@ namespace hg::test::gpu {
 
 		ref<HostBuffer> operator=(ref<const HostBuffer>) = delete;
 
+	private:
+		/* own device memory: pooled suballocations share one, which cannot be mapped twice */
+		engine::graphics::memory::VkAllocator _dedicated;
+
+	public:
 		engine::graphics::Buffer buffer {};
 
+	public:
 		[[nodiscard]] std::span<u32> words() const;
 	};
 }

@@ -9,7 +9,8 @@ using namespace hg::test::gpu;
 using namespace hg::engine::graphics;
 using namespace hg;
 
-HostBuffer::HostBuffer(ref<const sptr<Device>> device_, const u64 size_, const VkBufferUsageFlags usage_) {
+HostBuffer::HostBuffer(ref<const sptr<Device>> device_, const u64 size_, const VkBufferUsageFlags usage_) :
+	_dedicated(device_) {
 
 	const auto usage = vk::BufferUsageFlags { usage_ };
 	buffer.device = device_->vkDevice();
@@ -17,11 +18,14 @@ HostBuffer::HostBuffer(ref<const sptr<Device>> device_, const u64 size_, const V
 	buffer.usageFlags = usage;
 	buffer.buffer = device_->vkDevice().createBuffer({ {}, size_, usage, vk::SharingMode::eExclusive });
 
-	const auto result = memory::allocate(
-		*device_->allocator(),
-		device_,
-		vk::Buffer { buffer.buffer },
-		MemoryProperty::eHostVisible | MemoryProperty::eHostCoherent,
+	const auto requirements = device_->vkDevice().getBufferMemoryRequirements(buffer.buffer);
+	const auto result = _dedicated.allocate(
+		memory::MemoryLayout {
+			requirements.alignment,
+			MemoryProperty::eHostVisible | MemoryProperty::eHostCoherent,
+			requirements.memoryTypeBits
+		},
+		requirements.size,
 		buffer.memory
 	);
 	if (result != memory::AllocationResult::eSuccess) {

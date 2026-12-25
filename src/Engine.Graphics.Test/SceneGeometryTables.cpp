@@ -293,6 +293,41 @@ namespace hg::test {
 		EXPECT_EQ(tables.cullClasses().read(0u), 0x04030201u);
 	}
 
+	TEST(SceneGeometryTables, RequeuedUploadsAreTakenAgain) {
+		auto queue = make_smr<RetireQueue>();
+		auto tables = GeometryTables { queue };
+		const auto id = add(tables, 2u);
+		EXPECT_TRUE(tables.setCullClass(id, 1u));
+
+		auto first = tables.takeUploads();
+		auto expected = Vector<std::pair<Vector<u64>, Vector<_::byte>>> {};
+		for (const auto& upload : first) {
+			auto& [regions, bytes] = expected.emplace_back();
+			for (const auto& region : upload.regions) {
+				regions.push_back(region.dstOffset);
+				regions.push_back(region.size);
+			}
+			bytes = upload.bytes;
+		}
+
+		tables.requeue(std::move(first));
+
+		auto again = tables.takeUploads();
+		ASSERT_EQ(again.size(), expected.size());
+		for (auto idx = 0uz; idx < again.size(); ++idx) {
+			auto regions = Vector<u64> {};
+			for (const auto& region : again[idx].regions) {
+				regions.push_back(region.dstOffset);
+				regions.push_back(region.size);
+			}
+			// The fallback material slots are zero, so nothing of that table is dirty.
+			EXPECT_EQ(regions.empty(), idx == static_cast<u32>(DeviceTable::eMaterialSlots)) << idx;
+			EXPECT_EQ(regions, expected[idx].first) << idx;
+			EXPECT_EQ(again[idx].bytes, expected[idx].second) << idx;
+		}
+		tables.accept(std::move(again));
+	}
+
 	TEST(SceneGeometryTables, FallbackMaterialSlotsCoverLargestSectionCount) {
 		auto queue = make_smr<RetireQueue>();
 		auto tables = GeometryTables { queue };
