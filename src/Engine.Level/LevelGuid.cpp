@@ -1,4 +1,4 @@
-#include "LevelGuid.hpp"
+module Engine.Level;
 
 import std;
 
