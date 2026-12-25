@@ -17,6 +17,7 @@ import Editor.UI.Service;
 import Editor.UI.View;
 import Engine.Common;
 import Engine.Input;
+import Engine.Platform;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import Engine.Scheduler;
@@ -66,6 +67,31 @@ namespace hg::test {
 			bool seen = false;
 		};
 
+		/** Counts the window commands it receives. */
+		struct RecordingNativeWindow final :
+			public hg::engine::platform::NativeWindow {
+			u32 minimized = 0u;
+			u32 closeRequests = 0u;
+			Vector<bool> maximizeRequests;
+			hg::engine::platform::WindowDragAreas dragAreas;
+			bool isMaximized = false;
+
+			[[nodiscard]] hg::engine::platform::NativeWindowFlags flags() const noexcept override { return {}; }
+			[[nodiscard]] math::ivec2 offset() const noexcept override { return { 0, 0 }; }
+			[[nodiscard]] math::ivec2 size() const noexcept override { return { 1600, 900 }; }
+			[[nodiscard]] string_view title() const noexcept override { return {}; }
+			void setTitle(const string_view) override {}
+			void raise() override {}
+			void setOffset(ref<const math::ivec2>) override {}
+			void setSize(ref<const math::ivec2>) override {}
+			void setMinimumSize(ref<const math::ivec2>) override {}
+			void minimize() override { ++minimized; }
+			void requestClose() override { ++closeRequests; }
+			void setDragAreas(mref<hg::engine::platform::WindowDragAreas> areas_) override { dragAreas = ::hg::move(areas_); }
+			void setMaximized(const bool maximized_) override { maximizeRequests.push_back(maximized_); }
+			[[nodiscard]] bool maximized() const noexcept override { return isMaximized; }
+		};
+
 		struct EditorShell :
 			public testing::Test {
 			fs::path dir;
@@ -89,6 +115,7 @@ namespace hg::test {
 				.localSize = math::vec2 { 800.F, 600.F },
 				.localScale = 1.F
 			};
+			RecordingNativeWindow native;
 			sptr<Window> window;
 			uptr<editor::ui::EditorShell> shell;
 
@@ -171,6 +198,33 @@ namespace hg::test {
 					}
 				);
 				tick();
+			}
+
+			void useTheme() {
+				shell->setRootWrap(
+					[](mref<sptr<Widget>> content_) -> sptr<Widget> {
+						auto themes = Vector<engine::reflow::theming::Theme> {};
+						themes.emplace_back(editor::ui::makeEditorTheme({}));
+						auto provider = make_sptr<ThemeProvider>();
+						provider->setChild(::hg::move(content_));
+						provider->setProviderThemes(::hg::move(themes));
+						return provider;
+					}
+				);
+			}
+
+			void resize(const float width_) {
+				window->setClientSize(math::vec2 { width_, 900.F });
+				ctx.localSize = math::vec2 { width_, 900.F };
+				settle();
+			}
+
+			void clickWindowButtons() {
+				for (const auto* name : { "header-minimize", "header-maximize", "header-close" }) {
+					const auto button = named<ActionButton>(name);
+					ASSERT_NE(button, nullptr) << name;
+					click(button);
+				}
 			}
 
 			[[nodiscard]] sptr<Widget> root() const { return window->children()->back(); }
@@ -1131,12 +1185,14 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(f.layoutSize.y, 26.F);
 		EXPECT_FLOAT_EQ(f.layoutOffset.y - 0.F, (38.F - 26.F) * 0.5F);
 
-		// The field is centred in the space the menus leave: 14 px gap after them, 12 px padding at the end.
+		// The field is centred in the space the menus leave: 14 px gap after them, 12 px padding before the window buttons at the end.
 		EXPECT_FLOAT_EQ(header->getLayoutState().layoutSize.x, 1600.F);
+		const auto minimize = named<Widget>("header-minimize");
+		ASSERT_NE(minimize, nullptr);
 		const auto menus = named<Widget>("header-view")->parent();
 		const auto& m = menus->getLayoutState();
 		const auto freeLeft = m.layoutOffset.x + m.layoutSize.x + 14.F;
-		EXPECT_FLOAT_EQ(f.layoutOffset.x + f.layoutSize.x * 0.5F, (freeLeft + 1600.F - 12.F) * 0.5F);
+		EXPECT_FLOAT_EQ(f.layoutOffset.x + f.layoutSize.x * 0.5F, (freeLeft + minimize->getLayoutState().layoutOffset.x - 12.F) * 0.5F);
 
 		// Neighbouring menu labels sit 2 px apart and take the n10 text colour.
 		auto previousEnd = -1.0e9F;
@@ -1621,6 +1677,164 @@ namespace hg::test {
 
 		EXPECT_NE(std::ranges::find(collected, scene.lock()), collected.end());
 		EXPECT_FALSE(scene.expired());
+	}
+
+	TEST_F(EditorShell, WindowButtonsTriggerTheirAction) {
+		useTheme();
+		start();
+		window->setNativeWindow(&native);
+		settle();
+
+		const auto minimize = named<ActionButton>("header-minimize");
+		const auto maximize = named<ActionButton>("header-maximize");
+		const auto close = named<ActionButton>("header-close");
+		ASSERT_NE(minimize, nullptr);
+		ASSERT_NE(maximize, nullptr);
+		ASSERT_NE(close, nullptr);
+
+		click(minimize);
+		EXPECT_EQ(native.minimized, 1u);
+		EXPECT_EQ(native.maximizeRequests.size(), 0uz);
+		EXPECT_EQ(native.closeRequests, 0u);
+
+		click(maximize);
+		EXPECT_EQ(native.minimized, 1u);
+		ASSERT_EQ(native.maximizeRequests.size(), 1uz);
+		EXPECT_TRUE(native.maximizeRequests.back());
+		EXPECT_EQ(native.closeRequests, 0u);
+
+		click(close);
+		EXPECT_EQ(native.minimized, 1u);
+		EXPECT_EQ(native.maximizeRequests.size(), 1uz);
+		EXPECT_EQ(native.closeRequests, 1u);
+
+		native.isMaximized = true;
+		click(maximize);
+		EXPECT_EQ(native.minimized, 1u);
+		ASSERT_EQ(native.maximizeRequests.size(), 2uz);
+		EXPECT_FALSE(native.maximizeRequests.back());
+		EXPECT_EQ(native.closeRequests, 1u);
+	}
+
+	TEST_F(EditorShell, WindowButtonsTakeNoFocus) {
+		useTheme();
+		start();
+		window->setNativeWindow(&native);
+		settle();
+
+		for (const auto* name : { "header-minimize", "header-maximize", "header-close" }) {
+			const auto button = named<ActionButton>(name);
+			ASSERT_NE(button, nullptr) << name;
+			click(button);
+			EXPECT_FALSE(button->state().isFocus()) << name;
+			EXPECT_FALSE(button->isFocusable()) << name;
+		}
+	}
+
+	TEST_F(EditorShell, WindowButtonsKeepTheirSize) {
+		useTheme();
+		start();
+
+		for (const auto width : { 1600.F, 960.F, 500.F, 420.F }) {
+			SCOPED_TRACE(width);
+			resize(width);
+
+			auto right = width;
+			for (const auto* name : { "header-close", "header-maximize", "header-minimize" }) {
+				const auto button = named<ActionButton>(name);
+				ASSERT_NE(button, nullptr) << name;
+				const auto& layout = button->getLayoutState();
+				EXPECT_FLOAT_EQ(layout.layoutSize.x, 46.F) << name;
+				EXPECT_FLOAT_EQ(layout.layoutSize.y, 38.F) << name;
+				EXPECT_FLOAT_EQ(layout.layoutOffset.y, 0.F) << name;
+				EXPECT_FLOAT_EQ(layout.layoutOffset.x + layout.layoutSize.x, right) << name;
+				right = layout.layoutOffset.x;
+			}
+		}
+	}
+
+	TEST_F(EditorShell, SearchFieldGivesWayFirst) {
+		useTheme();
+		start();
+
+		constexpr auto labels = std::array { "File", "Edit", "View", "Build", "Window", "Help" };
+		auto labelWidths = Vector<float> {};
+
+		for (const auto width : { 1600.F, 960.F, 600.F }) {
+			SCOPED_TRACE(width);
+			resize(width);
+
+			const auto header = named<Widget>("header-bar");
+			ASSERT_NE(header, nullptr);
+			const auto field = surfaceOf(header, editor::ui::EditorUiComponentNames::ctrlkField);
+			const auto hint = textIn(header, "Search anywhere");
+			const auto minimize = named<ActionButton>("header-minimize");
+			ASSERT_NE(field, nullptr);
+			ASSERT_NE(hint, nullptr);
+			ASSERT_NE(minimize, nullptr);
+			const auto& box = field->getLayoutState();
+
+			if (width > 600.F) {
+				EXPECT_FLOAT_EQ(box.layoutSize.x, 360.F);
+			} else {
+				EXPECT_LT(box.layoutSize.x, 360.F);
+				EXPECT_LE(box.layoutOffset.x + box.layoutSize.x, minimize->getLayoutState().layoutOffset.x);
+				EXPECT_LE(hint->parent()->getLayoutState().layoutSize.x, box.layoutSize.x);
+			}
+
+			for (auto i = 0uz; i < labels.size(); ++i) {
+				const auto label = textIn(header, labels[i]);
+				ASSERT_NE(label, nullptr) << labels[i];
+				if (width == 1600.F) {
+					labelWidths.push_back(label->getLayoutState().layoutSize.x);
+				} else {
+					EXPECT_FLOAT_EQ(label->getLayoutState().layoutSize.x, labelWidths[i]) << labels[i];
+				}
+			}
+		}
+	}
+
+	TEST_F(EditorShell, ModalBlocksWindowButtons) {
+		useTheme();
+		start();
+		window->setNativeWindow(&native);
+		settle();
+
+		// The dialog's layer hides the header from a name lookup, so take the buttons first.
+		const auto buttons = std::array {
+			named<ActionButton>("header-minimize"),
+			named<ActionButton>("header-maximize"),
+			named<ActionButton>("header-close")
+		};
+
+		shell->resetLayout();
+		settle();
+		ASSERT_NE(router().activeModal(), None);
+		for (const auto& button : buttons) {
+			ASSERT_NE(button, nullptr);
+			click(button);
+		}
+
+		EXPECT_EQ(native.minimized, 0u);
+		EXPECT_EQ(native.closeRequests, 0u);
+		EXPECT_TRUE(native.maximizeRequests.empty());
+	}
+
+	TEST_F(EditorShell, WindowButtonsWithoutNativeWindow) {
+		useTheme();
+		start();
+		settle();
+		ASSERT_EQ(window->nativeWindow(), nullptr);
+
+		ASSERT_NO_FATAL_FAILURE(clickWindowButtons());
+
+		window->setNativeWindow(&native);
+		settle();
+		ASSERT_NO_FATAL_FAILURE(clickWindowButtons());
+
+		EXPECT_EQ(native.minimized, 1u);
+		EXPECT_EQ(native.maximizeRequests.size(), 1uz);
+		EXPECT_EQ(native.closeRequests, 1u);
 	}
 
 	/**/
