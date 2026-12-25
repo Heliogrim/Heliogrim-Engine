@@ -114,6 +114,9 @@ namespace hg {
 	};
 
 	extern void GuidGenerate(ref<Guid> guid_);
+
+	/** Deterministic guid of a name: the same text always yields the same guid (murmur3 x64 128). */
+	[[nodiscard]] extern Guid guidFromName(const std::string_view name_) noexcept;
 }
 
 namespace std {
