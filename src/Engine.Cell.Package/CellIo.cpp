@@ -20,22 +20,9 @@ using namespace ::hg;
 namespace {
 	constexpr auto requestLogMax = 256uz;
 
-	[[nodiscard]] diag::DiagnosticBuilder loadFailed(String message_) {
-		return diag::Diagnostic::error(cell::codes::wld("cell-load-failed"), ::hg::move(message_));
-	}
+	[[nodiscard]] diag::DiagnosticBuilder loadFailed(String message_);
 
-	[[nodiscard]] diag::DiagnosticBuilder malformed(String message_) {
-		return diag::Diagnostic::error(storage::package::codes::sto("package-malformed"), ::hg::move(message_));
-	}
-
-	/* A blocked scheduler worker must run other fibers; a plain thread just yields. */
-	void pause() {
-		if (scheduler::fiber::self::current() != nullptr) {
-			scheduler::fiber::self::yield();
-		} else {
-			std::this_thread::yield();
-		}
-	}
+	[[nodiscard]] diag::DiagnosticBuilder malformed(String message_);
 
 	/* Only the header slots and the index are resident; everything else reads as zero. */
 	class SparseBlob final : public InheritMeta<SparseBlob, resource::Blob> {
@@ -114,63 +101,15 @@ namespace {
 	};
 
 	/* Validates a group archive: its slot structure, the actors class tag and every record's type, no crc check. */
-	[[nodiscard]] Result<u32, diag::Diagnostics> decodeGroup(ref<Vector<_::byte>> bytes_) {
-		using namespace ::hg::engine::serialization;
-
-		auto span = std::span<_::byte> { bytes_ };
-		auto archive = resource::MemoryReadonlyArchive { span };
-
-		auto sink = diag::CollectingSink {};
-		auto ctx = LoadContext { static_cast<u64>(archive.totalSize()), String { "cell group" } };
-		auto count = 0u;
-		if (validate(archive, 0LL, ctx).has_value()) {
-			archive.seek(0LL);
-			const auto root = RootScopedSlot { archive, ScopedSlotStateFlag::eClean, &ctx };
-			const auto record = root.asStruct();
-			auto tag = ~0u;
-			if (record.hasRecordSlot("class")) {
-				record.getSlot<u32>("class") >> tag;
-			}
-			if (tag != static_cast<u32>(ArchiveClass::eActors) || not record.hasRecordSlot(Symbols::Components)) {
-				record.slot()->fail(ReadError::Kind::eMalformed, record.slot()->getState().offset, 0LL, "unexpected group archive class");
-			} else {
-				const auto seq = record.getRecordSlot(Symbols::Components).asSeq();
-				const auto records = seq.getRecordCount();
-				const auto serial = engine::SerializationModule::get();
-				for (auto idx = 0LL; idx < records && not ctx.failed(); ++idx) {
-					auto typeId = type_id {};
-					const auto entry = seq.getRecordSlot(static_cast<u64>(idx)).asStruct();
-					entry.getSlot<u64>(Symbols::Type) >> typeId.data;
-					if (not ctx.failed() && (serial == None || serial->getActorScheme(typeId) == None)) {
-						entry.slot()->fail(ReadError::Kind::eUnknownType, entry.slot()->getState().offset, 0LL, "group record names an unknown actor type");
-					}
-				}
-				count = records > 0LL ? static_cast<u32>(records) : 0u;
-			}
-		}
-
-		auto finished = ctx.finish(sink, "while loading cell group");
-		if (not finished.has_value()) {
-			for (auto& d : finished.error()) {
-				sink.emit(::hg::move(d));
-			}
-		}
-		if (sink.hasErrors()) {
-			auto text = String { "cell group" };
-			for (const auto& item : sink.items()) {
-				text.append(": ").append(item.message());
-				break;
-			}
-			return malformed(::hg::move(text));
-		}
-		return count;
-	}
+	[[nodiscard]] Result<u32, diag::Diagnostics> decodeGroup(ref<Vector<_::byte>> bytes_);
 }
 
 struct CellIo::Job {
 	std::filesystem::path path;
 	/* Empty: read the index, the header and every group; set: read one archive range. */
 	Opt<resource::ArchiveGuid> archive;
+	/* Index jobs: the expected header archive. */
+	resource::ArchiveGuid header;
 	u64 offset;
 	u64 size;
 	/* Index jobs: group read order. */
@@ -193,8 +132,8 @@ CellIo::~CellIo() {
 	_queue.reset();
 }
 
-void CellIo::submitIndex(const ResidentSlot slot_, ref<const std::filesystem::path> path_, const math::vec3 focus_) {
-	spawn(slot_, Job { .path = path_, .archive = None, .offset = 0uLL, .size = 0uLL, .focus = focus_ });
+void CellIo::submitIndex(const ResidentSlot slot_, ref<const std::filesystem::path> path_, const resource::ArchiveGuid header_, const math::vec3 focus_) {
+	spawn(slot_, Job { .path = path_, .archive = None, .header = header_, .offset = 0uLL, .size = 0uLL, .focus = focus_ });
 }
 
 void CellIo::submitArchive(
@@ -204,7 +143,7 @@ void CellIo::submitArchive(
 	const u64 offset_,
 	const u64 size_
 ) {
-	spawn(slot_, Job { .path = path_, .archive = archive_, .offset = offset_, .size = size_ });
+	spawn(slot_, Job { .path = path_, .archive = archive_, .header = {}, .offset = offset_, .size = size_ });
 }
 
 void CellIo::cancel(const ResidentSlot slot_) {
@@ -214,6 +153,7 @@ void CellIo::cancel(const ResidentSlot slot_) {
 		std::erase_if(_results, [&](const auto& entry_) { return entry_.first == slot_; });
 	});
 	_queue->cancel(~0uLL, cellIoTag(slot_));
+	wake();
 }
 
 void CellIo::cancelAll() {
@@ -225,6 +165,7 @@ void CellIo::cancelAll() {
 		_results.clear();
 	});
 	_queue->cancel(0xFFFFuLL << 48, cellIoSubsystem << 48);
+	wake();
 }
 
 void CellIo::drain(FnRef<void(ResidentSlot, mref<Result<DecodedArchive, diag::Diagnostics>>)> fn_) {
@@ -246,6 +187,10 @@ Vector<CellIoRange> CellIo::requests() const {
 	return _requests;
 }
 
+u64 CellIo::bytesInFlight() const noexcept {
+	return _bytesInFlight.load();
+}
+
 u64 CellIo::peakBytesInFlight() const noexcept {
 	return _peakBytesInFlight.load();
 }
@@ -255,13 +200,15 @@ u32 CellIo::liveBuffers() const noexcept {
 }
 
 void CellIo::run(const ResidentSlot slot_, ref<const Job> job_) {
-	const auto path = job_.path.string();
+	/* Diagnostics leave the machine: name the package, never its absolute path. */
+	const auto path = job_.path.filename().string();
 
 	auto opened = ::hg::await(_io.open(job_.path, io::IoOpenMode::eUnbuffered));
 	if (not opened.has_value()) {
 		push(slot_, loadFailed(std::format("cannot open cell package '{}'", path)));
 		return;
 	}
+
 	const auto file = opened.value();
 
 	const auto readGroup = [&](const resource::ArchiveGuid guid_, const u64 offset_, const u64 size_) {
@@ -270,11 +217,13 @@ void CellIo::run(const ResidentSlot slot_, ref<const Job> job_) {
 			push(slot_, loadFailed(std::format("cannot read cell group of '{}'", path)));
 			return false;
 		}
+
 		auto count = decodeGroup(bytes.bytes);
 		if (not count.has_value()) {
 			push(slot_, Unexpected<diag::Diagnostics> { ::hg::move(count.error()) });
 			return true;
 		}
+
 		push(
 			slot_,
 			DecodedArchive {
@@ -304,6 +253,7 @@ void CellIo::run(const ResidentSlot slot_, ref<const Job> job_) {
 		push(slot_, loadFailed(std::format("cannot read package header of '{}'", path)));
 		return;
 	}
+
 	blob.add(0uLL, ::hg::move(slots.bytes));
 
 	auto active = storage::package::readActiveSlot(blob);
@@ -317,11 +267,13 @@ void CellIo::run(const ResidentSlot slot_, ref<const Job> job_) {
 		push(slot_, malformed(std::format("package index of '{}' exceeds the limit", path)));
 		return;
 	}
+
 	auto index = read(slot_, file, header.indexOffset, header.indexSize);
 	if (not index.ok) {
 		push(slot_, loadFailed(std::format("cannot read package index of '{}'", path)));
 		return;
 	}
+
 	blob.add(header.indexOffset, ::hg::move(index.bytes));
 
 	auto linker = storage::package::readLinker(blob, active.value());
@@ -330,49 +282,35 @@ void CellIo::run(const ResidentSlot slot_, ref<const Job> job_) {
 		return;
 	}
 
-	/*
-	 * Cell archives carry their real encoding, so the header is told apart by its class tag, not by an archive type.
-	 * shortcut: probes encoded archives lowest offset first (the writer stores the header first), a foreign layout may read a group extra; upgrade when the index names the header.
-	 */
-	auto candidates = Vector<resource::package::ReadonlyLinkedArchive> {};
-	for (const auto& [guid, linked] : linker.value()) {
-		if (linked.header.type == resource::ArchiveType::eSerializedStructure || linked.header.type == resource::ArchiveType::eSerializedLayout) {
-			candidates.push_back(linked);
-		}
-	}
-	std::ranges::sort(candidates, [](const auto& l_, const auto& r_) { return l_.data.offset < r_.data.offset; });
-
-	auto found = Opt<resource::package::ReadonlyLinkedArchive> {};
-	auto cellHeader = Result<CellHeader, diag::Diagnostics> { malformed(std::format("cell package '{}' has no header archive", path)) };
-	auto headerOffset = 0uLL;
-	auto headerSize = 0uLL;
-	auto firstProblem = Opt<diag::Diagnostics> {};
-	for (const auto& candidate : candidates) {
-		headerOffset = resource::packageContentBaseV2 + static_cast<u64>(candidate.data.offset);
-		headerSize = static_cast<u64>(candidate.data.size);
-		auto headerBytes = read(slot_, file, headerOffset, headerSize);
-		if (not headerBytes.ok) {
-			push(slot_, loadFailed(std::format("cannot read cell header of '{}'", path)));
-			return;
-		}
-
-		auto span = std::span<_::byte> { headerBytes.bytes };
-		auto archive = resource::MemoryReadonlyArchive { span };
-		archive.setType(candidate.header.type);
-		auto probed = readCellHeader(archive);
-		if (probed.has_value()) {
-			found = candidate;
-			cellHeader = ::hg::move(probed);
-			break;
-		}
-		if (not firstProblem.has_value()) {
-			firstProblem = ::hg::move(probed.error());
-		}
-	}
+	/* The header is found by its derived guid; the archive type is the encoding only. */
+	const auto found = linker.value().get(job_.header);
 	if (not found.has_value()) {
-		push(slot_, Unexpected<diag::Diagnostics> { firstProblem.has_value() ? ::hg::move(*firstProblem) : ::hg::move(cellHeader.error()) });
+		push(slot_, malformed(std::format("cell package '{}' has no header archive", path)));
 		return;
 	}
+
+	if (found->header.type != resource::ArchiveType::eSerializedStructure && found->header.type != resource::ArchiveType::eSerializedLayout) {
+		push(slot_, malformed(std::format("cell header of '{}' has an unsupported archive type", path)));
+		return;
+	}
+
+	const auto headerOffset = resource::packageContentBaseV2 + static_cast<u64>(found->data.offset);
+	const auto headerSize = static_cast<u64>(found->data.size);
+	auto headerBytes = read(slot_, file, headerOffset, headerSize);
+	if (not headerBytes.ok) {
+		push(slot_, loadFailed(std::format("cannot read cell header of '{}'", path)));
+		return;
+	}
+
+	auto headerSpan = std::span<_::byte> { headerBytes.bytes };
+	auto headerArchive = resource::MemoryReadonlyArchive { headerSpan };
+	headerArchive.setType(found->header.type);
+	auto cellHeader = readCellHeader(headerArchive);
+	if (not cellHeader.has_value()) {
+		push(slot_, Unexpected<diag::Diagnostics> { ::hg::move(cellHeader.error()) });
+		return;
+	}
+
 	/* Nearest first: a group ranks by the distance of its leaf bounds to the focus, unranked groups keep header order at the end. */
 	auto rank = Vector<f32>(cellHeader.value().groups.size(), std::numeric_limits<f32>::max());
 	for (const auto& node : cellHeader.value().hierarchy) {
@@ -396,7 +334,7 @@ void CellIo::run(const ResidentSlot slot_, ref<const Job> job_) {
 	const auto groups = cellHeader.value().groups;
 	push(
 		slot_,
-		DecodedArchive { .archive = found->header.guid, .offset = headerOffset, .size = headerSize, .content = ::hg::move(cellHeader.value()) }
+		DecodedArchive { .archive = job_.header, .offset = headerOffset, .size = headerSize, .content = ::hg::move(cellHeader.value()) }
 	);
 
 	/* shortcut: groups are read and decoded one after another in this job, one decode task per batch with W03.15. */
@@ -407,6 +345,7 @@ void CellIo::run(const ResidentSlot slot_, ref<const Job> job_) {
 			push(slot_, malformed(std::format("cell package '{}' lacks a group archive the header names", path)));
 			continue;
 		}
+
 		/* A failed read means io trouble or a cancel; later groups would fail the same way. */
 		if (not readGroup(group.archive, resource::packageContentBaseV2 + static_cast<u64>(linked->data.offset), static_cast<u64>(linked->data.size))) {
 			break;
@@ -439,14 +378,27 @@ void CellIo::push(const ResidentSlot slot_, mref<Result<DecodedArchive, diag::Di
 	if (_slots[static_cast<u32>(slot_)].cancelled) {
 		return;
 	}
+
 	_results.emplace_back(slot_, ::hg::move(result_));
+}
+
+void CellIo::wake() noexcept {
+	auto* head = _gate.takeAll();
+	while (head != nullptr) {
+		// A woken fiber may re-park at once and overwrite `next`.
+		auto* const next = head->next;
+		scheduler::unpark(*head);
+		head = next;
+	}
 }
 
 CellIo::Read CellIo::read(const ResidentSlot slot_, ref<const Arci<io::IoFile>> file_, const u64 offset_, const u64 size_) {
 	auto out = Read {};
-	if (::hg::withLock(_mtx, [&] { return _slots[static_cast<u32>(slot_)].cancelled; })) {
+	const auto cancelled = [&] { return ::hg::withLock(_mtx, [&] { return _slots[static_cast<u32>(slot_)].cancelled; }); };
+	if (cancelled()) {
 		return out;
 	}
+
 	out.bytes.resize(static_cast<size_t>(size_));
 
 	/* shortcut: sector rounding and splitting duplicate IoFileBlob.cpp, move into the W03.7 chunk reader (W03.15). */
@@ -462,9 +414,30 @@ CellIo::Read CellIo::read(const ResidentSlot slot_, ref<const Arci<io::IoFile>> 
 		for (;;) {
 			auto current = _bytesInFlight.load();
 			if (current != 0uLL && current + chunk > _cellBytesInFlight) {
-				pause();
+				/* Releases and cancels wake after their write, so the re-check under the queue lock misses none. */
+				auto& node = scheduler::currentParkNode();
+				node.state.store(scheduler::ParkNode::State::eArmed, std::memory_order::relaxed);
+				const auto parked = _gate.locked(
+					[&](auto locked_) {
+						const auto held = _bytesInFlight.load();
+						if (held == 0uLL || held + chunk <= _cellBytesInFlight || cancelled()) {
+							return false;
+						}
+
+						locked_.push(node);
+						return true;
+					}
+				);
+				if (parked) {
+					scheduler::park(node);
+				}
+				if (cancelled()) {
+					return out;
+				}
+
 				continue;
 			}
+
 			if (_bytesInFlight.compare_exchange_weak(current, current + chunk)) {
 				auto peak = _peakBytesInFlight.load();
 				while (peak < current + chunk && not _peakBytesInFlight.compare_exchange_weak(peak, current + chunk)) {}
@@ -497,14 +470,17 @@ CellIo::Read CellIo::read(const ResidentSlot slot_, ref<const Arci<io::IoFile>> 
 		);
 		auto done = ::hg::await(_queue->submit(::hg::move(batch)));
 		_bytesInFlight.fetch_sub(chunk);
+		wake();
 
 		if (not done.has_value() || done.value().empty()) {
 			return out;
 		}
+
 		const auto& completion = done.value().front();
 		if (completion.status != io::IoStatus::eDone && completion.status != io::IoStatus::eShort) {
 			return out;
 		}
+
 		if (::hg::withLock(_mtx, [&] { return _slots[static_cast<u32>(slot_)].cancelled; })) {
 			return out;
 		}
@@ -520,4 +496,70 @@ CellIo::Read CellIo::read(const ResidentSlot slot_, ref<const Arci<io::IoFile>> 
 
 	out.ok = true;
 	return out;
+}
+
+/**/
+
+namespace {
+	[[nodiscard]] diag::DiagnosticBuilder loadFailed(String message_) {
+		return diag::Diagnostic::error(cell::codes::wld("cell-load-failed"), ::hg::move(message_));
+	}
+
+	[[nodiscard]] diag::DiagnosticBuilder malformed(String message_) {
+		return diag::Diagnostic::error(storage::package::codes::sto("package-malformed"), ::hg::move(message_));
+	}
+
+	[[nodiscard]] Result<u32, diag::Diagnostics> decodeGroup(ref<Vector<_::byte>> bytes_) {
+		using namespace ::hg::engine::serialization;
+
+		auto span = std::span<_::byte> { bytes_ };
+		auto archive = resource::MemoryReadonlyArchive { span };
+
+		auto sink = diag::CollectingSink {};
+		auto ctx = LoadContext { static_cast<u64>(archive.totalSize()), String { "cell group" } };
+		auto count = 0u;
+		if (validate(archive, 0LL, ctx).has_value()) {
+			archive.seek(0LL);
+			const auto root = RootScopedSlot { archive, ScopedSlotStateFlag::eClean, &ctx };
+			const auto record = root.asStruct();
+			auto tag = ~0u;
+			if (record.hasRecordSlot("class")) {
+				record.getSlot<u32>("class") >> tag;
+			}
+			if (tag != static_cast<u32>(ArchiveClass::eActors) || not record.hasRecordSlot(Symbols::Components)) {
+				record.slot()->fail(ReadError::Kind::eMalformed, record.slot()->getState().offset, 0LL, "unexpected group archive class");
+
+			} else {
+				const auto seq = record.getRecordSlot(Symbols::Components).asSeq();
+				const auto records = seq.getRecordCount();
+				const auto serial = engine::SerializationModule::get();
+				for (auto idx = 0LL; idx < records && not ctx.failed(); ++idx) {
+					auto typeId = type_id {};
+					const auto entry = seq.getRecordSlot(static_cast<u64>(idx)).asStruct();
+					entry.getSlot<u64>(Symbols::Type) >> typeId.data;
+					if (not ctx.failed() && (serial == None || serial->getActorScheme(typeId) == None)) {
+						entry.slot()->fail(ReadError::Kind::eUnknownType, entry.slot()->getState().offset, 0LL, "group record names an unknown actor type");
+					}
+				}
+				count = records > 0LL ? static_cast<u32>(records) : 0u;
+			}
+		}
+
+		auto finished = ctx.finish(sink, "while loading cell group");
+		if (not finished.has_value()) {
+			for (auto& d : finished.error()) {
+				sink.emit(::hg::move(d));
+			}
+		}
+		if (sink.hasErrors()) {
+			auto text = String { "cell group" };
+			for (const auto& item : sink.items()) {
+				text.append(": ").append(item.message());
+				break;
+			}
+			return malformed(::hg::move(text));
+		}
+
+		return count;
+	}
 }

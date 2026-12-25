@@ -11,6 +11,8 @@ void NullCellBackend::cancelLoad(const ResidentSlot) {}
 
 void NullCellBackend::drainCompleted(const FnRef<void(ResidentSlot, bool, u64)>) {}
 
+void NullCellBackend::drainReadsDone(const FnRef<void(ResidentSlot)>) {}
+
 GroupOutcome NullCellBackend::activateNextGroup(const ResidentSlot, ref<const math::WorldPosition>) {
 	return GroupOutcome::eNone;
 }

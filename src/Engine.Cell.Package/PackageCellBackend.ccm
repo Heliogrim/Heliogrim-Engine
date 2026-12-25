@@ -1,0 +1,71 @@
+export module Engine.Cell.Package:PackageCellBackend;
+
+import Engine.Cell;
+import Engine.Common;
+import Engine.Diagnostics;
+import Engine.IO.Dispatcher;
+import std;
+import :CellIo;
+
+export namespace hg::engine::cell {
+	/**
+	 * Loads cells from their packages through one `CellIo`: a cell is loaded once every group decoded and every asset
+	 * its header names answers ready. Activation and member teardown are not wired yet.
+	 */
+	class PackageCellBackend final : public CellBackend {
+	public:
+		/* `root_` is the cell set root the manifest locators are relative to; `readiness_` is non-owning and must outlive the backend. */
+		PackageCellBackend(
+			ref<io::IoSystem> io_,
+			const CellManifestGuid guid_,
+			ref<const std::filesystem::path> root_,
+			const u32 cellBytesInFlight_,
+			const FnRef<AssetReadiness(AssetGuid)> readiness_,
+			ref<diag::DiagnosticSink> sink_
+		);
+
+		~PackageCellBackend() override = default;
+
+	private:
+		struct Loading {
+			u64 requestBytes = 0uLL;
+			/* Decoded header and group bytes. */
+			u64 bytes = 0uLL;
+			bool headerSeen = false;
+			bool failed = false;
+			bool readsReported = false;
+			u32 groupsLeft = 0u;
+			Vector<AssetGuid> assets;
+		};
+
+	private:
+		CellManifestGuid _guid;
+		std::filesystem::path _root;
+		u32 _cellBytesInFlight;
+		FnRef<AssetReadiness(AssetGuid)> _readiness;
+		ref<diag::DiagnosticSink> _sink;
+		CellIo _cio;
+
+		DenseMap<u32, Loading> _loading;
+		u64 _bytesInFlight = 0uLL;
+
+	public:
+		[[nodiscard]] bool beginLoad(const CellKey key_, const ResidentSlot slot_, ref<const ManifestRow> row_, ref<const math::vec3> focus_) override;
+
+		void cancelLoad(const ResidentSlot slot_) override;
+
+		void drainCompleted(const FnRef<void(ResidentSlot, bool, u64)> fn_) override;
+
+		void drainReadsDone(const FnRef<void(ResidentSlot)> fn_) override;
+
+		[[nodiscard]] GroupOutcome activateNextGroup(const ResidentSlot slot_, ref<const math::WorldPosition> nearest_) override;
+
+		[[nodiscard]] bool destroyNextMembers(const ResidentSlot slot_, const u32 maxActors_) override;
+
+		[[nodiscard]] bool release(const ResidentSlot slot_) override;
+
+	public:
+		/* Observation for tests. */
+		[[nodiscard]] ref<const CellIo> io() const noexcept;
+	};
+}

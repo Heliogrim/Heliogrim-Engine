@@ -7,12 +7,11 @@ import Engine.IO.Dispatcher;
 import Engine.Resource.Package;
 import Engine.Scheduler;
 import std;
+
 import :CellPackage;
 
 export namespace hg::engine::cell {
 	inline constexpr u64 cellIoSubsystem = 0x0CE1uLL;
-
-	/* Upper bound of one io request; a larger archive is split. */
 
 	[[nodiscard]] constexpr u64 cellIoTag(const ResidentSlot slot_) noexcept {
 		return cellIoSubsystem << 48 | static_cast<u32>(slot_);
@@ -89,12 +88,15 @@ export namespace hg::engine::cell {
 		std::atomic<u32> _liveBuffers = 0u;
 		/* One per spawned task and live io buffer. */
 		scheduler::JoinCounter _jobs { 0u };
+		/* Reads waiting for the byte budget. */
+		scheduler::ParkQueue _gate;
 
 	public:
 		/* Submit only on an idle slot; after cancel, wait for `idle()`. Groups are read nearest to focus_ (cell origin relative) first. */
 		void submitIndex(
 			const ResidentSlot slot_,
 			ref<const std::filesystem::path> path_,
+			const resource::ArchiveGuid header_,
 			const math::vec3 focus_ = {}
 		);
 
@@ -107,10 +109,12 @@ export namespace hg::engine::cell {
 			const u64 size_
 		);
 
+	public:
 		void cancel(const ResidentSlot slot_);
 
 		void cancelAll();
 
+	public:
 		void drain(FnRef<void(ResidentSlot, mref<Result<DecodedArchive, diag::Diagnostics>>)> fn_);
 
 		[[nodiscard]] bool idle(const ResidentSlot slot_) const;
@@ -118,6 +122,8 @@ export namespace hg::engine::cell {
 	public:
 		/* Observation for tests: the first requests issued, the peak of bytes in flight, the io buffers still held. */
 		[[nodiscard]] Vector<CellIoRange> requests() const;
+
+		[[nodiscard]] u64 bytesInFlight() const noexcept;
 
 		[[nodiscard]] u64 peakBytesInFlight() const noexcept;
 
@@ -129,6 +135,9 @@ export namespace hg::engine::cell {
 		void spawn(const ResidentSlot slot_, mref<Job> job_);
 
 		void push(const ResidentSlot slot_, mref<Result<DecodedArchive, diag::Diagnostics>> result_);
+
+		/* Wakes every gated read to re-check the budget and its slot. */
+		void wake() noexcept;
 
 		[[nodiscard]] Read read(const ResidentSlot slot_, ref<const Arci<io::IoFile>> file_, const u64 offset_, const u64 size_);
 	};

@@ -409,7 +409,60 @@ namespace hg::test {
 		}
 	}
 
-	TEST(CellStreamer, SteadyClockIsMonotonic) {
+	TEST(CellStreamer, ReadsDoneFreesByteChargeWhileAssetsPend) {
+	auto budgets = testBudgets();
+	budgets.cellBytesInFlight = 20u;
+	auto rig = Rig { budgets };
+	rig.backend.holdAssets = true;
+	rig.backend.acceptLimit = 2u;
+	(void)rig.streamer.addSource(viewer(4, 4));
+	rig.step();
+	ASSERT_EQ(rig.backend.beginLoads.size(), 2uz);
+	EXPECT_EQ(rig.streamer.stats().bytesInFlight, 20uLL);
+
+	rig.step();
+	EXPECT_EQ(rig.streamer.stats().bytesInFlight, 0uLL);
+	for (const auto& key : rig.backend.beginLoads) {
+		EXPECT_EQ(rig.streamer.state(key), CellState::eLoading);
+	}
+
+	rig.backend.acceptLimit = 4u;
+	rig.step();
+	EXPECT_EQ(rig.backend.beginLoads.size(), 4uz);
+	for (const auto& key : rig.backend.beginLoads) {
+		EXPECT_EQ(rig.streamer.state(key), CellState::eLoading);
+	}
+}
+
+TEST(CellStreamer, ChargeFreedOnReadsDoneNeverUnderflows) {
+	auto budgets = testBudgets();
+	budgets.cellBytesInFlight = 20u;
+	auto rig = Rig { budgets };
+	rig.backend.holdAssets = true;
+	rig.backend.acceptLimit = 2u;
+	const auto id = rig.streamer.addSource(viewer(4, 4));
+	rig.step(2u);
+	ASSERT_EQ(rig.streamer.stats().bytesInFlight, 0uLL);
+
+	/* Cancel after the charge was released. */
+	rig.streamer.updateSource(id, at(0.0, 0.0, 0.0));
+	rig.step();
+	EXPECT_EQ(rig.backend.cancels.size(), 2uz);
+	EXPECT_EQ(rig.streamer.stats().bytesInFlight, 0uLL);
+
+	/* Complete after the charge was released. */
+	auto other = Rig { budgets };
+	other.backend.holdAssets = true;
+	other.backend.acceptLimit = 2u;
+	(void)other.streamer.addSource(viewer(4, 4));
+	other.step(2u);
+	other.backend.holdAssets = false;
+	other.step();
+	EXPECT_NE(other.streamer.state(other.backend.beginLoads.front()), CellState::eLoading);
+	EXPECT_EQ(other.streamer.stats().bytesInFlight, 0uLL);
+}
+
+TEST(CellStreamer, SteadyClockIsMonotonic) {
 		const auto clock = cell::SteadyStepClock {};
 		const auto first = clock.now();
 		EXPECT_GE(clock.now(), first);
@@ -436,6 +489,7 @@ namespace hg::test {
 		backend.cancelLoad(cell::ResidentSlot { 1u });
 		auto calls = 0u;
 		backend.drainCompleted([&](cell::ResidentSlot, bool, u64) { ++calls; });
+	backend.drainReadsDone([&](cell::ResidentSlot) { ++calls; });
 		EXPECT_EQ(calls, 0u);
 		EXPECT_EQ(backend.activateNextGroup(cell::ResidentSlot { 1u }, at(0.0, 0.0, 0.0)), cell::GroupOutcome::eNone);
 		EXPECT_TRUE(backend.destroyNextMembers(cell::ResidentSlot { 1u }, 4u));

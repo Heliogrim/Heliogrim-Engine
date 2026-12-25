@@ -79,6 +79,7 @@ void CellStreamer::cancelInFlight() {
 		if (entry.state == CellState::eLoading) {
 			_backend->cancelLoad(slot);
 			_bytesInFlight -= entry.requestBytes;
+			entry.requestBytes = 0uLL;
 		}
 		if (entry.state == CellState::eLoading || entry.state == CellState::eRequested) {
 			pending.push_back(key);
@@ -141,6 +142,7 @@ void CellStreamer::step() {
 			}
 
 			_bytesInFlight -= entry.requestBytes;
+			entry.requestBytes = 0uLL;
 			if (ok_) {
 				entry.state = CellState::eLoadedInactive;
 				entry.bytes = bytes_;
@@ -158,6 +160,21 @@ void CellStreamer::step() {
 			);
 			_failed.insert(entry.key);
 			entry.state = CellState::eUnloading;
+		}
+	);
+
+	/* Reads finished: free the byte charge, the cell stays loading (and counted) until its assets are ready. */
+	_backend->drainReadsDone(
+		[&](const ResidentSlot slot_) {
+			auto& entry = entryOf(slot_);
+			if (entry.state == CellState::eLoading) {
+
+				_bytesInFlight -= entry.requestBytes;
+
+				entry.requestBytes = 0uLL;
+
+			}
+
 		}
 	);
 
@@ -234,6 +251,7 @@ void CellStreamer::step() {
 				if (not keepLoad) {
 					_backend->cancelLoad(slot);
 					_bytesInFlight -= entry.requestBytes;
+					entry.requestBytes = 0uLL;
 					entry.state = CellState::eUnloading;
 				}
 				break;
