@@ -583,24 +583,51 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		theme.addComponentStyle(Names::fieldGap, ::hg::move(gap));
 
 		// The ellipsis needs a single line, so the value never wraps.
-		const auto value = [&](const f32 size_, const u32 ellipsis_) {
-			auto style = text(font_, size_, TextAlign::eMiddleLeft, n.n12, ellipsis_, ReflowWrap::eNoWrap);
+		const auto value = [&](const f32 size_, const u32 ellipsis_, const engine::color color_) {
+			auto style = text(font_, size_, TextAlign::eMiddleLeft, color_, ellipsis_, ReflowWrap::eNoWrap);
 			style.box.with<attr::BoxLayout::padding>(Padding { 0.F });
 			style.text.with<attr::TextStyle::caretColor>(t.frost.v500);
 			style.text.with<attr::TextStyle::selectionColor>(withAlpha(t.frost.v500, 0.30F));
-			style.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eDisable }, dimmed(n.n12)));
+			style.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eDisable }, dimmed(color_)));
 			return style;
 		};
 
-		theme.addComponentStyle(Names::fieldText, value(t.type.base, attr::TextEllipse::end));
+		theme.addComponentStyle(Names::fieldText, value(t.type.base, attr::TextEllipse::end, n.n12));
 		// Paths and keys differ at their end, so the head is cut.
-		theme.addComponentStyle(Names::fieldMonoText, value(t.type.small, attr::TextEllipse::front));
+		theme.addComponentStyle(Names::fieldMonoText, value(t.type.small, attr::TextEllipse::front, n.n12));
+		theme.addComponentStyle(Names::fieldMixedText, value(t.type.base, attr::TextEllipse::end, n.n9));
 
 		auto unit = text(font_, t.type.small, TextAlign::eMiddleRight, n.n9, attr::TextEllipse::off, ReflowWrap::eNoWrap);
 		unit.box.with<attr::BoxLayout::padding>(Padding { 0.F });
 		unit.box.with<attr::BoxLayout::widthShrink>(0.F);
 		unit.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eDisable }, dimmed(n.n9)));
 		theme.addComponentStyle(Names::fieldUnitText, ::hg::move(unit));
+
+		auto label = text(font_, t.type.base, TextAlign::eMiddleLeft, n.n10, attr::TextEllipse::end, ReflowWrap::eNoWrap);
+		label.box.with<attr::BoxLayout::padding>(Padding { 0.F });
+		label.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eSelected }, n.n12));
+		theme.addComponentStyle(Names::fieldLabelText, ::hg::move(label));
+
+		auto changedDot = surface(t.frost.v500, sz.fieldChangedDot * 0.5F);
+		fixedSize(changedDot, sz.fieldChangedDot, sz.fieldChangedDot);
+		theme.addComponentStyle(Names::fieldChangedDot, ::hg::move(changedDot));
+
+		auto labelGap = surface(clear, 0.F);
+		fixedSize(labelGap, sz.fieldLabelGap, None);
+		theme.addComponentStyle(Names::fieldLabelGap, ::hg::move(labelGap));
+
+		// A hidden reset is a disabled one; the disabled layer outranks hover and selection.
+		auto reset = surface(clear, t.radius.checkbox);
+		reset.states.emplace_back(layer(StyleStates { InteractiveStateFlagBits::eHover }, SomeVal<engine::color>(n.n5)));
+		reset.states.emplace_back(layer(StyleStates { InteractiveStateFlagBits::eDisable }, SomeVal<engine::color>(clear)));
+		theme.addComponentStyle(Names::fieldReset, ::hg::move(reset));
+
+		auto resetText = text(font_, t.type.chip, TextAlign::eMiddleCenter, n.n9, attr::TextEllipse::off, ReflowWrap::eNoWrap);
+		resetText.box.with<attr::BoxLayout::padding>(Padding { sz.fieldResetPadX, 0.F, sz.fieldResetPadX, 0.F });
+		resetText.box.with<attr::BoxLayout::widthShrink>(0.F);
+		resetText.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eHover }, n.n12));
+		resetText.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eDisable }, withAlpha(n.n9, 0.F)));
+		theme.addComponentStyle(Names::fieldResetText, ::hg::move(resetText));
 	}
 	theme.addComponentStyle("[MenuSpacer] > line"sv, surface(n.n6, 0.F));
 	theme.addComponentStyle("[DropMarkers]"sv, surface(withAlpha(t.frost.v500, 0.35F), 0.F));

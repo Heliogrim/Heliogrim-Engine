@@ -5,6 +5,8 @@
 #include <Editor.UI.Panel/Kit/KitGalleryPanel.hpp>
 #include <Editor.UI.Theme/EditorTheme.hpp>
 #include <Editor.UI.Theme/EditorTokens.hpp>
+#include <Engine.Reflow.Uikit/Exp/ActionButton.hpp>
+#include <Engine.Reflow.Uikit/Molecule/Input/FieldLabel.hpp>
 #include <Engine.Reflow.Uikit/Molecule/Layout/Stack.hpp>
 
 import Engine.Common;
@@ -45,6 +47,35 @@ namespace hg::test {
 				auto column = make_sptr<uikit::VerticalLayout>();
 				column->addChild(field_);
 				return mount(column);
+			}
+
+			struct LabelledField {
+				sptr<uikit::VerticalLayout> host;
+				sptr<uikit::InputFloat> input;
+				sptr<uikit::FieldLabel> label;
+				sptr<uikit::ThemeProvider> provider;
+			};
+
+			// Label above a number input in their hover host; default 0 and unchanged. Without a font only a fixed width is real.
+			LabelledField mountLabelled(const StringView title_, const f32 width_) {
+				auto host = make_sptr<uikit::VerticalLayout>();
+				host->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, width_ });
+				host->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, width_ });
+
+				auto input = uikit::makeInputFloat("m");
+				input->setDefaultValue(SomeVal<f64>(0.));
+				input->setValue(0.);
+
+				auto label = uikit::makeFieldLabel(title_, input, host);
+				label->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, width_ });
+				label->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, width_ });
+				// Stands in for the line height, which is what sizes the row with a font.
+				label->labelText()->set<attr::BoxLayout::minHeight>({ ReflowUnitType::eAbsolute, 13.F });
+				host->addChild(label);
+				host->addChild(input);
+
+				auto provider = mountField(host);
+				return LabelledField { host, input, label, provider };
 			}
 
 			struct FieldParts {
@@ -870,5 +901,96 @@ namespace hg::test {
 		const auto ringWidth = idleSurface->getStyleAttributes().valueOf<attr::PaintStyle::ringWidth>();
 		EXPECT_GT(ringWidth, 0.F);
 		EXPECT_FLOAT_EQ(surface->getStyleAttributes().valueOf<attr::PaintStyle::ringWidth>(), ringWidth);
+	}
+
+	TEST_F(KitLayout, FieldKeepsSizeAcrossMixedAndChanged) {
+		ctx.localSize = math::vec2 { 200.F, 120.F };
+
+		const auto field = mountLabelled("Height", 160.F);
+		const auto parts = fieldParts(field.input);
+		const auto hostSize = parts.host->getLayoutState().layoutSize;
+		const auto wellSize = parts.well->getLayoutState().layoutSize;
+		const auto labelSize = field.label->getLayoutState().layoutSize;
+
+		const auto expectSameSize = [&](const ptr<const char> step_) {
+			ReflowEngine::tick(state, field.provider, clone(ctx));
+			EXPECT_EQ(parts.host->getLayoutState().layoutSize, hostSize) << step_;
+			EXPECT_EQ(parts.well->getLayoutState().layoutSize, wellSize) << step_;
+			EXPECT_EQ(field.label->getLayoutState().layoutSize, labelSize) << step_;
+			EXPECT_EQ(field.input->unitText()->getText(), "m") << step_;
+		};
+
+		field.input->setValue(1.5);
+		expectSameSize("changed");
+		EXPECT_TRUE(hasState(field.label->labelText(), InteractiveStateFlagBits::eSelected));
+
+		field.input->setMixed(true);
+		expectSameSize("mixed");
+
+		const auto& n = editor::ui::editorTokens.coal;
+		EXPECT_EQ(field.input->valueText()->getStyleAttributes().valueOf<attr::TextStyle::color>(), n.n9);
+		parts.host->setStyleState(InteractiveStateFlagBits::eHover, true);
+		ReflowEngine::tick(state, field.provider, clone(ctx));
+		EXPECT_EQ(field.input->valueText()->getStyleAttributes().valueOf<attr::TextStyle::color>(), n.n9);
+	}
+
+	TEST_F(KitLayout, ResetRevealKeepsLabelText) {
+		ctx.localSize = math::vec2 { 200.F, 120.F };
+
+		const auto field = mountLabelled("Height", 160.F);
+		field.input->setValue(1.5);
+		ReflowEngine::tick(state, field.provider, clone(ctx));
+
+		const auto text = field.label->labelText();
+		const auto offset = text->getLayoutState().layoutOffset;
+		const auto size = text->getLayoutState().layoutSize;
+		ASSERT_FALSE(field.label->resetButton()->isEnabled());
+
+		field.host->setStyleState(InteractiveStateFlagBits::eHover, true);
+		ReflowEngine::tick(state, field.provider, clone(ctx));
+		ReflowEngine::tick(state, field.provider, clone(ctx));
+
+		ASSERT_TRUE(field.label->resetButton()->isEnabled());
+		EXPECT_EQ(text->getLayoutState().layoutOffset, offset);
+		EXPECT_EQ(text->getLayoutState().layoutSize, size);
+	}
+
+	TEST_F(KitLayout, ChangedDotInsetsLabelText) {
+		ctx.localSize = math::vec2 { 200.F, 120.F };
+
+		const auto field = mountLabelled("Height", 160.F);
+		const auto text = field.label->labelText();
+		const auto offset = text->getLayoutState().layoutOffset.x;
+		const auto labelSize = field.label->getLayoutState().layoutSize;
+
+		field.input->setValue(1.5);
+		ReflowEngine::tick(state, field.provider, clone(ctx));
+		ReflowEngine::tick(state, field.provider, clone(ctx));
+
+		EXPECT_FLOAT_EQ(text->getLayoutState().layoutOffset.x, offset + 10.F);
+		EXPECT_EQ(field.label->getLayoutState().layoutSize, labelSize);
+	}
+
+	TEST_F(KitLayout, NarrowFieldLabelKeepsResetInside) {
+		ctx.localSize = math::vec2 { 200.F, 120.F };
+
+		const auto field = mountLabelled("A label which is much longer than its narrow host", 40.F);
+		field.input->setValue(1.5);
+		field.host->setStyleState(InteractiveStateFlagBits::eHover, true);
+		ReflowEngine::tick(state, field.provider, clone(ctx));
+		ReflowEngine::tick(state, field.provider, clone(ctx));
+
+		ASSERT_TRUE(field.label->resetButton()->isEnabled());
+		const auto& label = field.label->getLayoutState();
+		const auto& reset = field.label->resetButton()->getLayoutState();
+		EXPECT_FLOAT_EQ(label.layoutSize.x, 40.F);
+		EXPECT_GT(reset.layoutSize.x, 0.F);
+		EXPECT_GE(reset.layoutOffset.x, label.layoutOffset.x);
+		EXPECT_LE(reset.layoutOffset.x + reset.layoutSize.x, label.layoutOffset.x + label.layoutSize.x);
+
+		const auto title = field.label->labelText();
+		EXPECT_FLOAT_EQ(title->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 1.F);
+		EXPECT_EQ(title->getStyleAttributes().valueOf<attr::TextStyle::textEllipse>(), attr::TextEllipse::end);
+		EXPECT_FLOAT_EQ(field.label->resetButton()->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 0.F);
 	}
 }
