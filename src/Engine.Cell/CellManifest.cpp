@@ -7,8 +7,9 @@ import std;
 using namespace hg::engine::cell;
 using namespace hg;
 
-CellManifest::CellManifest(const f64 leafSize_) :
-	_leafSize(leafSize_) {
+CellManifest::CellManifest(const f64 leafSize_, const CellManifestGuid guid_) :
+	_leafSize(leafSize_),
+	_guid(guid_) {
 	::hg::assertd(validLeafSize(leafSize_));
 
 	constexpr auto inf = std::numeric_limits<f32>::infinity();
@@ -28,6 +29,10 @@ f64 CellManifest::leafSize() const noexcept {
 	return _leafSize;
 }
 
+CellManifestGuid CellManifest::guid() const noexcept {
+	return _guid;
+}
+
 ref<const DenseMap<CellKey, ManifestRow>> CellManifest::rows() const noexcept {
 	return _rows;
 }
@@ -41,6 +46,10 @@ Opt<ref<const ManifestRow>> CellManifest::row(const CellKey key_) const noexcept
 	return Some(it->second);
 }
 
+bool CellManifest::hasLayer(const LayerId id_) const noexcept {
+	return std::ranges::any_of(_layers, [&](const auto& known_) { return known_.id == id_; });
+}
+
 Result<void, hg::engine::diag::Diagnostics> CellManifest::addLayer(mref<LayerDesc> layer_) {
 
 	const auto refuse = [](String message_) {
@@ -51,7 +60,7 @@ Result<void, hg::engine::diag::Diagnostics> CellManifest::addLayer(mref<LayerDes
 		return refuse("layer id exceeds the layer limit");
 	}
 
-	if (std::ranges::any_of(_layers, [&](const auto& known_) { return known_.id == layer_.id; })) {
+	if (hasLayer(layer_.id)) {
 		return refuse("layer id is already in use");
 	}
 
