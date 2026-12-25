@@ -171,7 +171,7 @@ namespace hg::test {
 				node.finalize(std::vector<f32>(count, value));
 
 				const auto output = node.run(noise(16u * 256u));
-				EXPECT_TRUE(std::ranges::all_of(output, [](const f32 sample_) { return std::isfinite(sample_); }));
+				EXPECT_TRUE(allFinite(output));
 			}
 		}
 	}
@@ -331,9 +331,7 @@ namespace hg::test {
 
 			// Without the reset the state rings above the `f32` range for about a second
 			const auto tail = node.run(std::vector<f32>(oneSecond(rate)));
-			EXPECT_TRUE(std::ranges::all_of(
-				std::span { tail }.subspan(rate / 10u), [](const f32 sample_) { return std::isfinite(sample_); }
-			));
+			EXPECT_TRUE(allFinite(std::span { tail }.subspan(rate / 10u)));
 		}
 	}
 

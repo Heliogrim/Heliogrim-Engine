@@ -6,6 +6,10 @@ import std;
 #endif
 
 namespace hg::test {
+	[[nodiscard]] inline bool allFinite(std::span<const f32> signal_) {
+		return std::ranges::all_of(signal_, [](const f32 sample_) { return std::isfinite(sample_); });
+	}
+
 	[[nodiscard]] inline std::vector<f32> noise(const std::size_t count_) {
 		auto engine = std::mt19937 { 0x5EEDu };
 		auto distribution = std::uniform_real_distribution<f32> { -1.F, 1.F };

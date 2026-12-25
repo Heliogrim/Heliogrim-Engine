@@ -44,8 +44,6 @@ namespace hg::test {
 			std::span<const f32> in_ = {}
 		);
 
-		bool allFinite(std::span<const f32> signal_);
-
 		using BandGains = std::array<f32, 10>;
 
 		/** Difference in dB relative to the signal between the chain rendered with and without reordering. */
@@ -471,10 +469,6 @@ namespace hg::test {
 				render(graph_, voice_, block, std::span { result }.subspan(at, size));
 			}
 			return result;
-		}
-
-		bool allFinite(std::span<const f32> signal_) {
-			return std::ranges::all_of(signal_, [](const f32 sample_) { return std::isfinite(sample_); });
 		}
 
 		f64 reorderDifferenceDb(const u32 rate_, ref<const BandGains> first_, ref<const BandGains> second_) {
