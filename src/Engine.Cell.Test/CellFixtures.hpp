@@ -39,6 +39,7 @@ namespace hg::test {
 			u32 groupsPublished;
 			u32 membersLeft;
 			u32 releaseCalls;
+			bool readsReported = false;
 		};
 
 	private:
@@ -55,6 +56,8 @@ namespace hg::test {
 		u32 groupsPerCell = 2u;
 		u32 membersPerCell = 4u;
 		u32 releaseCallsNeeded = 1u;
+	/* Reads finish after loadLatency but the cell never completes, like pending assets. */
+	bool holdAssets = false;
 
 		/* 1-based index of the group answered with eRejected, 0 = none. */
 		u32 rejectGroup = 0u;
@@ -95,14 +98,23 @@ namespace hg::test {
 		void drainCompleted(FnRef<void(engine::cell::ResidentSlot, bool, u64)> fn_) override {
 			++_drains;
 			for (auto& [slot, cell] : _cells) {
-				if (cell.loading && _drains - cell.beganAtDrain >= loadLatency) {
+				if (cell.loading && not holdAssets && _drains - cell.beganAtDrain >= loadLatency) {
 					cell.loading = false;
 					fn_(slot, not failKeys.contains(cell.key), 100uLL);
 				}
 			}
 		}
 
-		engine::cell::GroupOutcome activateNextGroup(
+		void drainReadsDone(FnRef<void(engine::cell::ResidentSlot)> fn_) override {
+		for (auto& [slot, cell] : _cells) {
+			if (cell.loading && not cell.readsReported && _drains - cell.beganAtDrain >= loadLatency) {
+				cell.readsReported = true;
+				fn_(slot);
+			}
+		}
+	}
+
+	engine::cell::GroupOutcome activateNextGroup(
 			const engine::cell::ResidentSlot slot_,
 			ref<const math::WorldPosition>
 		) override {

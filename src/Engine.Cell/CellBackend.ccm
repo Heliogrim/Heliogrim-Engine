@@ -30,6 +30,9 @@ export namespace hg::engine::cell {
 		/** Reports `(slot, ok, bytes)` for every load that finished since the last call. */
 		virtual void drainCompleted(const FnRef<void(ResidentSlot, bool, u64)> fn_) = 0;
 
+		/** Reports each loading slot once, as soon as its reads finished, even while the cell still waits on assets. */
+		virtual void drainReadsDone(const FnRef<void(ResidentSlot)> fn_) = 0;
+
 		[[nodiscard]] virtual GroupOutcome activateNextGroup(const ResidentSlot slot_, ref<const math::WorldPosition> nearest_) = 0;
 
 		/** @returns true once no member is left. */
@@ -49,6 +52,8 @@ export namespace hg::engine::cell {
 		void cancelLoad(const ResidentSlot slot_) override;
 
 		void drainCompleted(const FnRef<void(ResidentSlot, bool, u64)> fn_) override;
+
+		void drainReadsDone(const FnRef<void(ResidentSlot)> fn_) override;
 
 		[[nodiscard]] GroupOutcome activateNextGroup(const ResidentSlot slot_, ref<const math::WorldPosition> nearest_) override;
 
