@@ -53,8 +53,8 @@ void access::Structure<engine::core::Level>::hydrate(cref<StructScopedSlot> reco
 
 	// Spec §3.4: actors are staged and only committed when the whole level loaded; dropping them destroys them.
 	Vector<VolatileActor<>> staged {};
-	Vector<ActorGuid> seen {};
-	Vector<ComponentGuid> seenComponents {};
+	DenseSet<ActorGuid> seen {};
+	DenseSet<ComponentGuid> seenComponents {};
 	// A contextless load drops `fail`, so the rejection is tracked here as well.
 	bool rejected = false;
 
@@ -75,7 +75,7 @@ void access::Structure<engine::core::Level>::hydrate(cref<StructScopedSlot> reco
 
 		// R12: an identity appears once per load and never aliases a live actor.
 		const auto guid = get_guid_slot<ActorGuid>(actor);
-		if (std::ranges::contains(seen, guid) || registry.contains(guid)) {
+		if (seen.contains(guid) || registry.contains(guid)) {
 			actor.slot()->fail(
 				ReadError::Kind::eDuplicateIdentity,
 				actor.slot()->getState().offset,
@@ -86,7 +86,7 @@ void access::Structure<engine::core::Level>::hydrate(cref<StructScopedSlot> reco
 			break;
 		}
 
-		seen.emplace_back(guid);
+		seen.emplace(guid);
 
 		// R12 for component guids; archetype actors store their components as a struct, so only a seq is scanned.
 		const auto components = actor.getRecordSlot(Symbols::Components).asSeq();
@@ -100,7 +100,7 @@ void access::Structure<engine::core::Level>::hydrate(cref<StructScopedSlot> reco
 				}
 
 				const auto componentGuid = get_guid_slot<ComponentGuid>(component);
-				if (std::ranges::contains(seenComponents, componentGuid) || registry.contains(componentGuid)) {
+				if (seenComponents.contains(componentGuid) || registry.contains(componentGuid)) {
 					component.slot()->fail(
 						ReadError::Kind::eDuplicateIdentity,
 						component.slot()->getState().offset,
@@ -110,7 +110,7 @@ void access::Structure<engine::core::Level>::hydrate(cref<StructScopedSlot> reco
 					rejected = true;
 				}
 
-				seenComponents.emplace_back(componentGuid);
+				seenComponents.emplace(componentGuid);
 			}
 			if (rejected) {
 				break;
