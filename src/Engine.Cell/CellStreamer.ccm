@@ -46,7 +46,7 @@ export namespace hg::engine::cell {
 		struct ResidentEntry {
 			CellKey key;
 			CellState state = CellState::eRequested;
-			CellFlag flags = CellFlag::eNone;
+			CellFlags flags {};
 			u32 stepsResident = 0u;
 			u64 bytes = 0uLL;
 			u64 requestBytes = 0uLL;
@@ -106,7 +106,7 @@ export namespace hg::engine::cell {
 	public:
 		[[nodiscard]] CellState state(const CellKey key_) const noexcept;
 
-		[[nodiscard]] CellFlag flags(const CellKey key_) const noexcept;
+		[[nodiscard]] CellFlags flags(const CellKey key_) const noexcept;
 
 		[[nodiscard]] ref<const StreamStats> stats() const noexcept;
 

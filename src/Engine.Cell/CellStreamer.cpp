@@ -18,13 +18,6 @@ namespace {
 	[[nodiscard]] bool before(ref<const Want> l_, ref<const Want> r_) noexcept {
 		return l_.priorityClass != r_.priorityClass ? l_.priorityClass < r_.priorityClass : l_.distance < r_.distance;
 	}
-
-	constexpr auto maxRequestBytes = u64 { 256uLL << 10uLL }; // spec 4.4: one backend request is at most 256 KiB
-
-	[[nodiscard]] bool isResident(const CellState state_) noexcept {
-		return state_ == CellState::eLoadedInactive || state_ == CellState::eActivating ||
-			state_ == CellState::eActive || state_ == CellState::eDeactivating;
-	}
 }
 
 CellStreamer::CellStreamer(
@@ -110,17 +103,17 @@ CellState CellStreamer::state(const CellKey key_) const noexcept {
 	return it == _slots.end() ? CellState::eUnloaded : _entries[static_cast<u32>(it->second)].state;
 }
 
-CellFlag CellStreamer::flags(const CellKey key_) const noexcept {
-	auto out = CellFlag::eNone;
+CellFlags CellStreamer::flags(const CellKey key_) const noexcept {
+	CellFlags out {};
 	const auto it = _slots.find(key_);
 	if (it != _slots.end()) {
 		out = _entries[static_cast<u32>(it->second)].flags;
 	}
 	if (_pinned.contains(key_)) {
-		out = out | CellFlag::ePinned;
+		out |= CellFlag::ePinned;
 	}
 	if (_failed.contains(key_)) {
-		out = out | CellFlag::eFailed;
+		out |= CellFlag::eFailed;
 	}
 	return out;
 }
@@ -356,7 +349,7 @@ void CellStreamer::step() {
 			loading >= _budgets.maxCellRequests ||
 			admitted >= _budgets.maxResidentCells ||
 			_residentBytes >= _budgets.residentBytesBudget ||
-			(_bytesInFlight != 0uLL && _bytesInFlight + std::min(row.packageBytes, maxRequestBytes) > _budgets.cellBytesInFlight)
+			(_bytesInFlight != 0uLL && _bytesInFlight + std::min(row.packageBytes, cellIoRequestMaxBytes) > _budgets.cellBytesInFlight)
 		) {
 			break;
 		}
@@ -373,7 +366,7 @@ void CellStreamer::step() {
 
 		auto& entry = entryOf(slot);
 		entry.state = CellState::eLoading;
-		entry.requestBytes = std::min(row.packageBytes, maxRequestBytes);
+		entry.requestBytes = std::min(row.packageBytes, cellIoRequestMaxBytes);
 		_bytesInFlight += entry.requestBytes;
 		++loading;
 		++admitted;
@@ -408,7 +401,7 @@ void CellStreamer::step() {
 
 			++groups;
 			if (outcome == GroupOutcome::eRejected) {
-				entryOf(slot).flags = entryOf(slot).flags | CellFlag::ePartial;
+				entryOf(slot).flags |= CellFlag::ePartial;
 				_sink->emit(
 					diag::Diagnostic::warning(
 						codes::wld("cell-group-rejected"),

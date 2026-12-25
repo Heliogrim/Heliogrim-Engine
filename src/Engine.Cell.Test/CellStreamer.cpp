@@ -285,7 +285,7 @@ namespace hg::test {
 		(void)rig.streamer.addSource(viewer(4, 4));
 		rig.step(6u);
 		EXPECT_EQ(rig.state(4, 4), CellState::eActive);
-		EXPECT_EQ(rig.streamer.flags(cell(4, 4)) & cell::CellFlag::ePartial, cell::CellFlag::ePartial);
+		EXPECT_TRUE(rig.streamer.flags(cell(4, 4)) & cell::CellFlag::ePartial);
 	}
 
 	TEST(CellStreamer, FailedLoadIsNotRetriedEveryStep) {
@@ -294,7 +294,7 @@ namespace hg::test {
 		(void)rig.streamer.addSource(viewer(4, 4, 10.0, 5.0));
 		rig.step(100u);
 		EXPECT_EQ(rig.state(4, 4), CellState::eUnloaded);
-		EXPECT_EQ(rig.streamer.flags(cell(4, 4)) & cell::CellFlag::eFailed, cell::CellFlag::eFailed);
+		EXPECT_TRUE(rig.streamer.flags(cell(4, 4)) & cell::CellFlag::eFailed);
 		EXPECT_EQ(rig.countBeginLoads(cell(4, 4)), 1u);
 
 		rig.backend.failKeys.clear();
@@ -384,7 +384,7 @@ namespace hg::test {
 		rig.streamer.removeSource(id);
 		rig.step(30u);
 		EXPECT_EQ(rig.state(4, 4), CellState::eActive);
-		EXPECT_EQ(rig.streamer.flags(cell(4, 4)) & cell::CellFlag::ePinned, cell::CellFlag::ePinned);
+		EXPECT_TRUE(rig.streamer.flags(cell(4, 4)) & cell::CellFlag::ePinned);
 
 		rig.streamer.unpin(cell(4, 4));
 		rig.step(30u);
@@ -405,7 +405,7 @@ namespace hg::test {
 		}
 		for (const auto x : { 3, 4, 5 }) {
 			EXPECT_EQ(rig.state(x, 4), CellState::eUnloaded);
-			EXPECT_EQ(rig.streamer.flags(cell(x, 4)) & cell::CellFlag::eFailed, cell::CellFlag::eFailed);
+			EXPECT_TRUE(rig.streamer.flags(cell(x, 4)) & cell::CellFlag::eFailed);
 		}
 	}
 

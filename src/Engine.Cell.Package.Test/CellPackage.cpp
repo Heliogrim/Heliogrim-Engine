@@ -26,7 +26,7 @@ using namespace hg;
 namespace stdfs = std::filesystem;
 
 namespace {
-	constexpr u32 maxBytes = 256u * 1024u;
+	constexpr u32 maxBytes = static_cast<u32>(cellIoRequestMaxBytes);
 
 	[[nodiscard]] Vector<ActorSplitInput> scatter(const u32 count_, const math::fvec3 extent_, const u32 bytes_) {
 		auto rng = std::mt19937 { 7u };
