@@ -40,10 +40,9 @@ VoiceState::VoiceState(ref<memory::PagePool> pool_, ref<const FinalizedGraph> gr
 	constexpr auto floats = alignment / sizeof(f32);
 
 	const auto& format = graph_.format();
-	const auto spectral = std::size_t { format.channels } * (format.blockSize / hopSize) * binCount * 2uz;
+	const auto spectral = std::size_t { format.channels } * (format.blockSize / stftHop(format)) * stftBins(format) * 2uz;
 	_stride = (spectral + floats - 1uz) / floats * floats;
 
-	// One block: constants and state are multiples of the alignment, then buffers, then parameters
 	const auto constantBytes = graph_.constants().size();
 	const auto stateBytes = graph_.stateBytes();
 	const auto bufferCount = _stride * graph_.compiled().bufferCount();
@@ -86,7 +85,9 @@ void hg::engine::audio::dsp::setParameter(
 
 	const auto values = voice_._parameters.subspan(slot.parameters, found->parameters.size());
 	values[parameter_] = value_;
-	info.finalize(graph_.format(), values, voice_._constants.subspan(slot.constants, info.constantBytes), graph_.fft());
+
+	const auto constants = voice_._constants.subspan(slot.constants, info.constantBytes(graph_.format()));
+	info.finalize(graph_.format(), values, constants, graph_.fft());
 }
 
 void hg::engine::audio::dsp::render(
@@ -99,7 +100,7 @@ void hg::engine::audio::dsp::render(
 
 	const auto& format = graph_.format();
 	const auto timeLength = std::size_t { format.channels } * format.blockSize;
-	const auto spectralLength = timeLength / hopSize * binCount * 2uz;
+	const auto spectralLength = timeLength / stftHop(format) * stftBins(format) * 2uz;
 	::hg::assertrt(voice_.builtFor(graph_));
 	::hg::assertrt(out_.size() == timeLength);
 	::hg::assertrt(in_.empty() || in_.size() == timeLength);
@@ -135,11 +136,12 @@ void hg::engine::audio::dsp::render(
 			info.process(
 				{
 					.format = format,
-					.constants = voice_._constants.subspan(slot.constants, info.constantBytes),
+					.fft = graph_.fft(),
+					.window = graph_.window(),
+					.constants = voice_._constants.subspan(slot.constants, info.constantBytes(format)),
 					.state = voice_._state.subspan(slot.state, slot.stateBytes),
 					.in = buffer(command.in),
-					.out = buffer(command.out),
-					.fft = graph_.fft()
+					.out = buffer(command.out)
 				}
 			);
 		}

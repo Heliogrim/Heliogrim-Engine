@@ -7,63 +7,59 @@ import std;
 using namespace hg::engine::audio::dsp;
 using namespace hg;
 
-namespace {
-	[[nodiscard]] std::array<f32, fftSize> makeWindow() noexcept;
-
-	// Square root of the periodic Hann window; built during static initialisation, so no guard on the audio thread
-	const auto window = makeWindow();
+void hg::engine::audio::dsp::stftWindow(std::span<f32> window_) noexcept {
+	const auto size = static_cast<f64>(window_.size());
+	for (auto i = 0uz; i < window_.size(); ++i) {
+		window_[i] = static_cast<f32>(std::sin(std::numbers::pi * static_cast<f64>(i) / size));
+	}
 }
 
 void hg::engine::audio::dsp::analyse(
 	ref<const RealFft> fft_,
-	ref<AnalysisState> state_,
+	std::span<f32> history_,
+	std::span<const f32> window_,
+	std::span<f32> scratch_,
 	std::span<const f32> block_,
 	std::span<std::complex<f32>> frames_
 ) noexcept {
-	auto frame = std::array<f32, fftSize> {};
-	for (std::size_t offset = 0, bin = 0; offset < block_.size(); offset += hopSize, bin += binCount) {
-		std::ranges::copy(state_.history, frame.begin());
-		std::ranges::copy(block_.subspan(offset, hopSize), frame.begin() + stftLatency);
-		std::ranges::copy(std::span { frame }.subspan(hopSize), state_.history.begin());
+	const auto size = window_.size(), hop = size - history_.size(), bins = size / 2uz + 1uz;
+	const auto frame = scratch_.first(size);
+	for (std::size_t offset = 0, bin = 0; offset < block_.size(); offset += hop, bin += bins) {
+		std::ranges::copy(history_, frame.begin());
+		std::ranges::copy(block_.subspan(offset, hop), frame.begin() + history_.size());
+		std::ranges::copy(frame.subspan(hop), history_.begin());
 
-		for (u32 i = 0; i < fftSize; ++i) {
-			frame[i] *= window[i];
+		for (auto i = 0uz; i < size; ++i) {
+			frame[i] *= window_[i];
 		}
-		fft_.forward(frame, frames_.subspan(bin, binCount));
+		fft_.forward(frame, frames_.subspan(bin, bins));
 	}
 }
 
 void hg::engine::audio::dsp::synthesise(
 	ref<const RealFft> fft_,
-	ref<SynthesisState> state_,
+	std::span<f32> overlap_,
+	std::span<const f32> window_,
+	std::span<f32> scratch_,
 	std::span<std::complex<f32>> frames_,
 	std::span<f32> block_
 ) noexcept {
-	auto frame = std::array<f32, fftSize> {};
-	for (std::size_t offset = 0, bin = 0; offset < block_.size(); offset += hopSize, bin += binCount) {
-		fft_.inverse(frames_.subspan(bin, binCount), frame);
+	const auto size = window_.size(), hop = size - overlap_.size(), bins = size / 2uz + 1uz;
+	const auto frame = scratch_.first(size);
 
-		// Both windows multiply to a Hann window, which sums to 2 at this overlap
-		for (u32 i = 0; i < fftSize; ++i) {
-			frame[i] *= .5F * window[i];
+	// Both windows multiply to a Hann window, which sums to size / (2 hop) at this overlap
+	const auto scale = 2.F * static_cast<f32>(hop) / static_cast<f32>(size);
+	for (std::size_t offset = 0, bin = 0; offset < block_.size(); offset += hop, bin += bins) {
+		fft_.inverse(frames_.subspan(bin, bins), frame);
+
+		for (auto i = 0uz; i < size; ++i) {
+			frame[i] *= scale * window_[i];
 		}
-		for (u32 i = 0; i < stftLatency; ++i) {
-			frame[i] += state_.overlap[i];
+		for (auto i = 0uz; i < overlap_.size(); ++i) {
+			frame[i] += overlap_[i];
 		}
 
-		std::ranges::copy(std::span { frame }.first(hopSize), block_.subspan(offset).begin());
-		std::ranges::copy(std::span { frame }.subspan(hopSize), state_.overlap.begin());
-	}
-}
-
-/**/
-
-namespace {
-	std::array<f32, fftSize> makeWindow() noexcept {
-		auto result = std::array<f32, fftSize> {};
-		for (u32 i = 0; i < fftSize; ++i) {
-			result[i] = static_cast<f32>(std::sin(std::numbers::pi * i / fftSize));
-		}
-		return result;
+		std::ranges::copy(frame.first(hop), block_.subspan(offset).begin());
+		std::ranges::copy(frame.subspan(hop), overlap_.begin());
 	}
 }

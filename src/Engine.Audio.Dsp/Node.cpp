@@ -51,13 +51,18 @@ namespace {
 		return result;
 	}();
 
-	[[nodiscard]] u32 noState(ref<const BlockFormat>) noexcept;
+	[[nodiscard]] u32 zero(ref<const BlockFormat>) noexcept;
 
 	template <typename Type_>
-	[[nodiscard]] u32 voiceState(ref<const BlockFormat>) noexcept;
+	[[nodiscard]] u32 sizeOf(ref<const BlockFormat>) noexcept;
 
-	template <typename Type_>
-	[[nodiscard]] u32 channelState(ref<const BlockFormat> format_) noexcept;
+	[[nodiscard]] u32 fftEqConstantBytes(ref<const BlockFormat> format_) noexcept;
+
+	/** The gains of the last block and behind them a flag, set once they are valid. */
+	[[nodiscard]] u32 fftEqStateBytes(ref<const BlockFormat> format_) noexcept;
+
+	/** Per channel the history or overlap, then one scratch frame in time and one in bins. */
+	[[nodiscard]] u32 stftStateBytes(ref<const BlockFormat> format_) noexcept;
 
 	void noFinalize(ref<const BlockFormat>, std::span<const f32>, std::span<std::byte>, ref<const RealFft>) noexcept;
 
@@ -70,39 +75,39 @@ namespace {
 
 	// Indexed by `NodeKind`
 	constexpr auto nodes = std::to_array<NodeInfo>({
-		{ "input", Domain::eTime, Domain::eTime, false, false, {}, 0u, 0u, noState, noFinalize, processCopy },
-		{ "output", Domain::eTime, Domain::eTime, false, false, {}, 0u, 0u, noState, noFinalize, processCopy },
+		{ "input", Domain::eTime, Domain::eTime, false, false, {}, zero, zero, zero, noFinalize, processCopy },
+		{ "output", Domain::eTime, Domain::eTime, false, false, {}, zero, zero, zero, noFinalize, processCopy },
 		{
-			"sine", Domain::eTime, Domain::eTime, false, false, sineParameters, 0u, sizeof(SineConstants),
-			voiceState<SineState>, finalizeSine, processSine
+			"sine", Domain::eTime, Domain::eTime, false, false, sineParameters, zero, sizeOf<SineConstants>,
+			sizeOf<SineState>, finalizeSine, processSine
 		},
 		{
-			"gain", Domain::eTime, Domain::eTime, true, false, gainParameters, 0u, sizeof(f32),
-			voiceState<GainState>, finalizeGain, processGain
+			"gain", Domain::eTime, Domain::eTime, true, false, gainParameters, zero, sizeOf<f32>,
+			sizeOf<GainState>, finalizeGain, processGain
 		},
 		{
-			"lowPass", Domain::eTime, Domain::eTime, true, false, filterParameters, 0u, sizeof(BiquadCoefficients),
-			voiceState<FilterState>, finalizeLowPass, processBiquad
+			"lowPass", Domain::eTime, Domain::eTime, true, false, filterParameters, zero, sizeOf<BiquadCoefficients>,
+			sizeOf<FilterState>, finalizeLowPass, processBiquad
 		},
 		{
-			"highPass", Domain::eTime, Domain::eTime, true, false, filterParameters, 0u, sizeof(BiquadCoefficients),
-			voiceState<FilterState>, finalizeHighPass, processBiquad
+			"highPass", Domain::eTime, Domain::eTime, true, false, filterParameters, zero, sizeOf<BiquadCoefficients>,
+			sizeOf<FilterState>, finalizeHighPass, processBiquad
 		},
 		{
-			"fftEq", Domain::eSpectral, Domain::eSpectral, true, false, fftEqParameters, 0u, sizeof(EqGains),
-			voiceState<FftEqState>, finalizeFftEq, processFftEq
+			"fftEq", Domain::eSpectral, Domain::eSpectral, true, true, fftEqParameters, zero, fftEqConstantBytes,
+			fftEqStateBytes, finalizeFftEq, processFftEq
 		},
 		{
-			"parametricEq", Domain::eTime, Domain::eTime, true, true, parametricEqParameters, 0u, sizeof(ParametricEqBiquads),
-			voiceState<ParametricEqState>, finalizeParametricEq, processParametricEq
+			"parametricEq", Domain::eTime, Domain::eTime, true, true, parametricEqParameters, zero, sizeOf<ParametricEqBiquads>,
+			sizeOf<ParametricEqState>, finalizeParametricEq, processParametricEq
 		},
 		{
-			"analysis", Domain::eTime, Domain::eSpectral, false, false, {}, 0u, 0u,
-			channelState<AnalysisState>, noFinalize, processAnalysis
+			"analysis", Domain::eTime, Domain::eSpectral, false, false, {}, zero, zero,
+			stftStateBytes, noFinalize, processAnalysis
 		},
 		{
-			"synthesis", Domain::eSpectral, Domain::eTime, false, false, {}, stftLatency, 0u,
-			channelState<SynthesisState>, noFinalize, processSynthesis
+			"synthesis", Domain::eSpectral, Domain::eTime, false, false, {}, stftLatency, zero,
+			stftStateBytes, noFinalize, processSynthesis
 		}
 	});
 
@@ -121,18 +126,26 @@ f32 hg::engine::audio::dsp::sanitize(ref<const ParameterInfo> info_, const f32 v
 /**/
 
 namespace {
-	u32 noState(ref<const BlockFormat>) noexcept {
+	u32 zero(ref<const BlockFormat>) noexcept {
 		return 0u;
 	}
 
 	template <typename Type_>
-	u32 voiceState(ref<const BlockFormat>) noexcept {
+	u32 sizeOf(ref<const BlockFormat>) noexcept {
 		return sizeof(Type_);
 	}
 
-	template <typename Type_>
-	u32 channelState(ref<const BlockFormat> format_) noexcept {
-		return format_.channels * static_cast<u32>(sizeof(Type_));
+	u32 fftEqConstantBytes(ref<const BlockFormat> format_) noexcept {
+		return stftBins(format_) * static_cast<u32>(sizeof(f32));
+	}
+
+	u32 fftEqStateBytes(ref<const BlockFormat> format_) noexcept {
+		return (stftBins(format_) + 1u) * static_cast<u32>(sizeof(f32));
+	}
+
+	u32 stftStateBytes(ref<const BlockFormat> format_) noexcept {
+		const auto floats = format_.channels * stftLatency(format_) + format_.stftSize + 2u * stftBins(format_);
+		return floats * static_cast<u32>(sizeof(f32));
 	}
 
 	void noFinalize(ref<const BlockFormat>, std::span<const f32>, std::span<std::byte>, ref<const RealFft>) noexcept {}
@@ -148,32 +161,42 @@ namespace {
 	}
 
 	void processAnalysis(ref<const ProcessArgs> args_) noexcept {
-		const auto states = stateOf<AnalysisState>(args_.state);
-		const auto frames = args_.format.blockSize / hopSize;
+		const auto& format = args_.format;
+		const auto hopSize = stftHop(format), bins = stftBins(format), latency = stftLatency(format);
+		const auto frames = format.blockSize / hopSize;
 
-		auto frame = std::array<std::complex<f32>, binCount> {};
-		for (u32 channel = 0; channel < args_.format.channels; ++channel) {
+		const auto floats = arrayOf<f32>(args_.state.first((format.channels * latency + format.stftSize) * sizeof(f32)));
+		const auto frame = arrayOf<std::complex<f32>>(args_.state.subspan(floats.size_bytes(), bins * sizeof(std::complex<f32>)));
+		const auto scratch = floats.last(format.stftSize);
+
+		for (u32 channel = 0; channel < format.channels; ++channel) {
+			const auto history = floats.subspan(std::size_t { channel } * latency, latency);
 			for (u32 hop = 0; hop < frames; ++hop) {
-				const auto in = args_.in + channel * args_.format.blockSize + hop * hopSize;
-				analyse(args_.fft, states[channel], { in, hopSize }, frame);
+				const auto in = args_.in + channel * format.blockSize + hop * hopSize;
+				analyse(args_.fft, history, args_.window, scratch, { in, hopSize }, frame);
 
-				std::memcpy(args_.out + static_cast<std::size_t>(channel * frames + hop) * binCount * 2u, frame.data(), sizeof(frame));
+				std::memcpy(args_.out + static_cast<std::size_t>(channel * frames + hop) * bins * 2u, frame.data(), frame.size_bytes());
 			}
 		}
 	}
 
 	void processSynthesis(ref<const ProcessArgs> args_) noexcept {
-		const auto states = stateOf<SynthesisState>(args_.state);
-		const auto frames = args_.format.blockSize / hopSize;
+		const auto& format = args_.format;
+		const auto hopSize = stftHop(format), bins = stftBins(format), latency = stftLatency(format);
+		const auto frames = format.blockSize / hopSize;
 
-		// `synthesise` overwrites its frames and other nodes may still read `in`, so it works on a copy
-		auto frame = std::array<std::complex<f32>, binCount> {};
-		for (u32 channel = 0; channel < args_.format.channels; ++channel) {
+		const auto floats = arrayOf<f32>(args_.state.first((format.channels * latency + format.stftSize) * sizeof(f32)));
+		const auto frame = arrayOf<std::complex<f32>>(args_.state.subspan(floats.size_bytes(), bins * sizeof(std::complex<f32>)));
+		const auto scratch = floats.last(format.stftSize);
+
+		for (u32 channel = 0; channel < format.channels; ++channel) {
+			const auto overlap = floats.subspan(std::size_t { channel } * latency, latency);
 			for (u32 hop = 0; hop < frames; ++hop) {
-				std::memcpy(frame.data(), args_.in + static_cast<std::size_t>(channel * frames + hop) * binCount * 2u, sizeof(frame));
+				// `synthesise` overwrites its frames, other nodes may still read `in`
+				std::memcpy(frame.data(), args_.in + static_cast<std::size_t>(channel * frames + hop) * bins * 2u, frame.size_bytes());
 
-				const auto out = args_.out + channel * args_.format.blockSize + hop * hopSize;
-				synthesise(args_.fft, states[channel], frame, { out, hopSize });
+				const auto out = args_.out + channel * format.blockSize + hop * hopSize;
+				synthesise(args_.fft, overlap, args_.window, scratch, frame, { out, hopSize });
 			}
 		}
 	}

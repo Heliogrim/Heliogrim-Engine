@@ -8,34 +8,32 @@ import :Block;
 import :Fft;
 
 export namespace hg::engine::audio::dsp {
-	/** Delay of `analyse` followed by `synthesise`, in samples. */
-	inline constexpr u32 stftLatency = fftSize - hopSize;
-
-	/** Input still covered by later frames; zeroed is the initial state. */
-	struct AnalysisState {
-		std::array<f32, stftLatency> history;
-	};
-
-	/** Output still waiting for later frames; zeroed is the initial state. */
-	struct SynthesisState {
-		std::array<f32, stftLatency> overlap;
-	};
+	/** Square root of the periodic Hann window. */
+	void stftWindow(std::span<f32> window_) noexcept;
 
 	/**
-	 * `block_` is a multiple of `hopSize` long, `frames_` takes one frame of `binCount` bins per hop.
-	 * `fft_` must have the size `fftSize`.
+	 * The frame size is `window_.size()`, a power of two and the size of `fft_`. `history_` holds the input still
+	 * covered by later frames, the frame size minus the hop; zeroed is the initial state. `scratch_` holds one frame.
+	 * `block_` is a multiple of the hop long, `frames_` takes one frame of size / 2 + 1 bins per hop.
 	 */
 	void analyse(
 		ref<const RealFft> fft_,
-		ref<AnalysisState> state_,
+		std::span<f32> history_,
+		std::span<const f32> window_,
+		std::span<f32> scratch_,
 		std::span<const f32> block_,
 		std::span<std::complex<f32>> frames_
 	) noexcept;
 
-	/** Inverse of `analyse`, delayed by `stftLatency`. Overwrites `frames_`. */
+	/**
+	 * Inverse of `analyse`, delayed by the frame size minus the hop. `overlap_` holds the output still waiting for
+	 * later frames and is sized like `history_`. Overwrites `frames_`.
+	 */
 	void synthesise(
 		ref<const RealFft> fft_,
-		ref<SynthesisState> state_,
+		std::span<f32> overlap_,
+		std::span<const f32> window_,
+		std::span<f32> scratch_,
 		std::span<std::complex<f32>> frames_,
 		std::span<f32> block_
 	) noexcept;

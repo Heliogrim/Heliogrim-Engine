@@ -224,7 +224,7 @@ namespace hg::test {
 			EXPECT_EQ(info.out, expected.out);
 			EXPECT_EQ(info.linearTimeInvariant, expected.linearTimeInvariant);
 			EXPECT_EQ(info.parameters.size(), expected.parameters);
-			EXPECT_EQ(info.latency, expected.latency);
+			EXPECT_EQ(info.latency(BlockFormat { 48000u, 256u, 1u }), expected.latency);
 		}
 
 		const auto parameters = nodeInfo(eParametricEq).parameters;

@@ -19,10 +19,25 @@ namespace hg::engine::audio::dsp {
 		std::construct_at(reinterpret_cast<ptr<Type_>>(bytes_.data()), constants_);
 	}
 
+	template <typename Type_>
+	[[nodiscard]] std::span<const Type_> constantArrayOf(std::span<const std::byte> bytes_) noexcept {
+		return { std::launder(reinterpret_cast<ptr<const Type_>>(bytes_.data())), bytes_.size() / sizeof(Type_) };
+	}
+
+	template <typename Type_>
+	void writeConstantArray(std::span<std::byte> bytes_, std::span<const Type_> constants_) noexcept {
+		std::uninitialized_copy(constants_.begin(), constants_.end(), reinterpret_cast<ptr<Type_>>(bytes_.data()));
+	}
+
 	/** The self-move implicitly creates the objects in the zeroed or previously used bytes and keeps their values. */
 	template <typename Type_>
 	[[nodiscard]] ptr<Type_> stateOf(std::span<std::byte> bytes_) noexcept {
 		return std::launder(static_cast<ptr<Type_>>(std::memmove(bytes_.data(), bytes_.data(), bytes_.size())));
+	}
+
+	template <typename Type_>
+	[[nodiscard]] std::span<Type_> arrayOf(std::span<std::byte> bytes_) noexcept {
+		return { stateOf<Type_>(bytes_), bytes_.size() / sizeof(Type_) };
 	}
 
 	[[nodiscard]] inline f32 parameterValue(const NodeKind kind_, std::span<const f32> values_, const u32 index_) noexcept {
@@ -59,13 +74,6 @@ namespace hg::engine::audio::dsp {
 		 * Double precision, because rounding to `f32` feeds back into the recursion and is audible at cutoffs near 10 Hz.
 		 */
 		std::array<std::array<f64, 2>, 8> delay;
-		bool primed;
-	};
-
-	using EqGains = std::array<f32, binCount>;
-
-	struct FftEqState {
-		EqGains last;
 		bool primed;
 	};
 

@@ -23,7 +23,7 @@ FinalizedGraph::FinalizedGraph(
 ) :
 	_compiled(std::move(compiled_)),
 	_format(format_),
-	_fft(fftSize),
+	_fft(format_.stftSize),
 	_arena(make_uptr<arena_type>(pool_)) {
 	const auto nodes = _compiled->nodes();
 
@@ -41,6 +41,22 @@ FinalizedGraph::FinalizedGraph(
 		parameterCount
 	};
 
+	_window = {
+		static_cast<ptr<f32>>(_arena->allocate(_format.stftSize * sizeof(f32), alignment)),
+		_format.stftSize
+	};
+	stftWindow(_window);
+
+	// Inputs precede their node and every node reaches the output, so the last one ends the longest path
+	auto arrival = std::vector<u32>(nodes.size(), 0u);
+	for (auto i = 0uz; i < nodes.size(); ++i) {
+		for (const auto input : nodes[i].inputs) {
+			arrival[i] = std::max(arrival[i], arrival[input]);
+		}
+		arrival[i] += nodeInfo(nodes[i].kind).latency(_format);
+	}
+	_latency = arrival.back();
+
 	auto constantBytes = 0uz;
 	auto parameters = 0uz;
 	for (auto i = 0uz; i < nodes.size(); ++i) {
@@ -54,7 +70,7 @@ FinalizedGraph::FinalizedGraph(
 		for (const auto& parameter : nodes[i].parameters) {
 			_parameters[parameters++] = parameter.value;
 		}
-		constantBytes += aligned(info.constantBytes);
+		constantBytes += aligned(info.constantBytes(_format));
 		_stateBytes += aligned(stateBytes);
 	}
 
@@ -67,7 +83,7 @@ FinalizedGraph::FinalizedGraph(
 		info.finalize(
 			_format,
 			_parameters.subspan(_slots[i].parameters, nodes[i].parameters.size()),
-			_constants.subspan(_slots[i].constants, info.constantBytes),
+			_constants.subspan(_slots[i].constants, info.constantBytes(_format)),
 			_fft
 		);
 	}
@@ -83,6 +99,14 @@ ref<const BlockFormat> FinalizedGraph::format() const noexcept {
 
 ref<const RealFft> FinalizedGraph::fft() const noexcept {
 	return _fft;
+}
+
+std::span<const f32> FinalizedGraph::window() const noexcept {
+	return _window;
+}
+
+u32 FinalizedGraph::latency() const noexcept {
+	return _latency;
 }
 
 std::span<const FinalizedGraph::Slot> FinalizedGraph::slots() const noexcept {

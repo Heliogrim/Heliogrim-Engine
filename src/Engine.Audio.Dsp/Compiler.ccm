@@ -60,6 +60,8 @@ export namespace hg::engine::audio::dsp {
 			NodeKind kind {};
 			NodeId source {};
 			std::span<const Parameter> parameters;
+			/** Indices into `nodes`. */
+			std::span<const u32> inputs;
 		};
 
 	private:
@@ -85,7 +87,6 @@ export namespace hg::engine::audio::dsp {
 
 		std::span<const NodeKind> _originalOrder;
 		std::span<const NodeKind> _order;
-		u32 _latency = 0u;
 
 	public:
 		[[nodiscard]] std::span<const Command> commands() const noexcept;
@@ -93,11 +94,8 @@ export namespace hg::engine::audio::dsp {
 		/** In processing order. */
 		[[nodiscard]] std::span<const Node> nodes() const noexcept;
 
-		/** Every buffer must hold the spectral layout, 1026 floats per channel and hop. */
+		/** Every buffer must hold the spectral layout, `2 * stftBins` floats per channel and hop. */
 		[[nodiscard]] u32 bufferCount() const noexcept;
-
-		/** Longest path in samples. Shorter parallel paths are not delayed to match it. */
-		[[nodiscard]] u32 latency() const noexcept;
 
 		/** Kinds without reordering, conversions included. */
 		[[nodiscard]] std::span<const NodeKind> originalOrder() const noexcept;
@@ -107,7 +105,7 @@ export namespace hg::engine::audio::dsp {
 
 	/**
 	 * Nodes that do not reach `eOutput` are dropped. Parallel paths of different latency are not aligned,
-	 * they mix 768 or 1536 samples apart. With several errors the first of these is reported: `eUnknownNode`
+	 * they mix apart by the difference. With several errors the first of these is reported: `eUnknownNode`
 	 * (unknown id), `eTooManyNodes`, `eUnknownNode` (conversion added by hand), `eInvalidConnection`,
 	 * `eNoOutput` or `eMultipleOutputs`, `eCycle`.
 	 */

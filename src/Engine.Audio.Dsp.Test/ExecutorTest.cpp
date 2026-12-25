@@ -200,6 +200,35 @@ namespace hg::test {
 		}
 	}
 
+	TEST(Executor, LatencyFollowsTheStftSize) {
+		struct Case {
+			BlockFormat format;
+			u32 latency;
+		};
+
+		for (const auto& [format, latency] : {
+				Case { { 48000u, 256u, 1u, 1024u }, 768u },
+				Case { { 48000u, 256u, 1u, 4096u }, 3840u },
+				Case { { 96000u, 512u, 1u, 8192u }, 7680u }
+			}) {
+			SCOPED_TRACE(latency);
+			auto pool = memory::PagePool { memory::Tag::eAudio };
+			auto graph = Graph {};
+			row(graph, { eInput, eFftEq, eOutput });
+			const auto finalized = build(pool, graph, format);
+			EXPECT_EQ(finalized.latency(), latency);
+
+			auto voice = VoiceState { pool, finalized };
+			auto in = std::vector<f32>(latency + 2uz * format.stftSize);
+			in[0] = 1.F;
+			const auto out = play(finalized, voice, in.size(), in);
+
+			const auto peak = std::ranges::max_element(out, {}, [](const f32 value_) { return std::abs(value_); });
+			EXPECT_EQ(static_cast<std::size_t>(peak - out.begin()), latency);
+			EXPECT_NEAR(*peak, 1.F, 1e-5F);
+		}
+	}
+
 	TEST(Executor, FinalizedGraphExposesItsLayout) {
 		auto pool = memory::PagePool { memory::Tag::eAudio };
 		auto graph = Graph {};
@@ -216,15 +245,15 @@ namespace hg::test {
 
 		ASSERT_EQ(finalized.parameters().size(), 2uz);
 		EXPECT_EQ(finalized.parameters()[slots[1].parameters], nodeInfo(eLowPass).parameters[0].initial);
-		EXPECT_GE(finalized.constants().size(), slots[1].constants + nodeInfo(eLowPass).constantBytes);
+		EXPECT_GE(finalized.constants().size(), slots[1].constants + nodeInfo(eLowPass).constantBytes(mono48k));
 		EXPECT_GT(finalized.stateBytes(), 0uz);
 
 		// The FFT the graph owns is usable
-		auto in = std::vector<f32>(fftSize);
-		auto bins = std::vector<std::complex<f32>>(binCount);
+		auto in = std::vector<f32>(minStftSize);
+		auto bins = std::vector<std::complex<f32>>(stftBins(mono48k));
 		in[0] = 1.F;
 		finalized.fft().forward(in, bins);
-		EXPECT_NEAR(bins[binCount - 1u].real(), 1.F, 1e-5F);
+		EXPECT_NEAR(bins[stftBins(mono48k) - 1u].real(), 1.F, 1e-5F);
 	}
 
 	TEST(Executor, VoicesKeepTheirOwnParameters) {
@@ -314,6 +343,12 @@ namespace hg::test {
 		constexpr auto inf = std::numeric_limits<f32>::infinity();
 		for (const auto value : { nan, inf, -inf }) {
 			for (const auto id : ids) {
+				// The EQ is a prepared kind
+				if (id == ids[2]) {
+					apply(finalized, voice, prepare(finalized, id, std::array { value, value }));
+					continue;
+				}
+
 				setParameter(finalized, voice, id, 0u, value);
 				setParameter(finalized, voice, id, 1u, value);
 			}
@@ -322,29 +357,33 @@ namespace hg::test {
 	}
 
 	TEST(Executor, RenderDoesNotAllocate) {
-		auto pool = memory::PagePool { memory::Tag::eAudio };
-		auto graph = Graph {};
-		const auto ids = row(graph, { eInput, eLowPass, eFftEq, eParametricEq, eGain, eOutput });
-		setBells(graph, ids[3]);
-		const auto finalized = build(pool, graph, mono48k);
-		auto voice = VoiceState { pool, finalized };
+		for (ref<const BlockFormat> format : { mono48k, BlockFormat { 48000u, 256u, 2u, 4096u } }) {
+			SCOPED_TRACE(format.channels);
 
-		const auto input = noise(mono48k.blockSize);
-		auto output = std::vector<f32>(mono48k.blockSize);
-		const auto pages = pool.outstandingPages();
+			auto pool = memory::PagePool { memory::Tag::eAudio };
+			auto graph = Graph {};
+			const auto ids = row(graph, { eInput, eLowPass, eFftEq, eParametricEq, eGain, eOutput });
+			setBells(graph, ids[3]);
+			const auto finalized = build(pool, graph, format);
+			auto voice = VoiceState { pool, finalized };
 
-		#if defined(HG_ALLOC_GATE)
-		const auto allocations = memory::gate::thisThread().totalAllocs;
-		#endif
+			const auto input = noise(std::size_t { format.blockSize } * format.channels);
+			auto output = std::vector<f32>(input.size());
+			const auto pages = pool.outstandingPages();
 
-		for (auto i = 0; i < 1000; ++i) {
-			render(finalized, voice, input, output);
+			#if defined(HG_ALLOC_GATE)
+			const auto allocations = memory::gate::thisThread().totalAllocs;
+			#endif
+
+			for (auto i = 0; i < 1000; ++i) {
+				render(finalized, voice, input, output);
+			}
+
+			#if defined(HG_ALLOC_GATE)
+			EXPECT_EQ(memory::gate::thisThread().totalAllocs, allocations);
+			#endif
+			EXPECT_EQ(pool.outstandingPages(), pages);
 		}
-
-		#if defined(HG_ALLOC_GATE)
-		EXPECT_EQ(memory::gate::thisThread().totalAllocs, allocations);
-		#endif
-		EXPECT_EQ(pool.outstandingPages(), pages);
 
 		#if not defined(HG_ALLOC_GATE)
 		GTEST_SKIP() << "allocation count needs HELIOGRIM_ALLOC_GATE; the page count was checked";
@@ -448,35 +487,41 @@ namespace hg::test {
 	}
 
 	TEST(Executor, ApplyDoesNotAllocate) {
-		auto pool = memory::PagePool { memory::Tag::eAudio };
-		auto graph = Graph {};
-		const auto ids = row(graph, { eInput, eLowPass, eFftEq, eParametricEq, eGain, eOutput });
-		setBells(graph, ids[3]);
-		const auto finalized = build(pool, graph, mono48k);
-		auto voice = VoiceState { pool, finalized };
-		const auto update = prepare(finalized, ids[1], std::array { 2000.F });
-		const auto bands = prepare(finalized, ids[3], std::array { 1.F, 100.F, 6.F });
+		for (ref<const BlockFormat> format : { mono48k, BlockFormat { 48000u, 256u, 2u, 4096u } }) {
+			SCOPED_TRACE(format.channels);
 
-		const auto input = noise(mono48k.blockSize);
-		auto output = std::vector<f32>(mono48k.blockSize);
-		const auto pages = pool.outstandingPages();
+			auto pool = memory::PagePool { memory::Tag::eAudio };
+			auto graph = Graph {};
+			const auto ids = row(graph, { eInput, eLowPass, eFftEq, eParametricEq, eGain, eOutput });
+			setBells(graph, ids[3]);
+			const auto finalized = build(pool, graph, format);
+			auto voice = VoiceState { pool, finalized };
+			const auto update = prepare(finalized, ids[1], std::array { 2000.F });
+			const auto mask = prepare(finalized, ids[2], std::array { 6.F, 4.F, 2.F, 0.F, -2.F, -4.F, -2.F, 0.F, 3.F, 6.F });
+			const auto bands = prepare(finalized, ids[3], std::array { 1.F, 100.F, 6.F });
 
-		#if defined(HG_ALLOC_GATE)
-		const auto allocations = memory::gate::thisThread().totalAllocs;
-		#endif
+			const auto input = noise(std::size_t { format.blockSize } * format.channels);
+			auto output = std::vector<f32>(input.size());
+			const auto pages = pool.outstandingPages();
 
-		for (auto i = 0; i < 1000; ++i) {
-			if (i % 10 == 0) {
-				apply(finalized, voice, update);
-				apply(finalized, voice, bands);
+			#if defined(HG_ALLOC_GATE)
+			const auto allocations = memory::gate::thisThread().totalAllocs;
+			#endif
+
+			for (auto i = 0; i < 1000; ++i) {
+				if (i % 10 == 0) {
+					apply(finalized, voice, update);
+					apply(finalized, voice, mask);
+					apply(finalized, voice, bands);
+				}
+				render(finalized, voice, input, output);
 			}
-			render(finalized, voice, input, output);
-		}
 
-		#if defined(HG_ALLOC_GATE)
-		EXPECT_EQ(memory::gate::thisThread().totalAllocs, allocations);
-		#endif
-		EXPECT_EQ(pool.outstandingPages(), pages);
+			#if defined(HG_ALLOC_GATE)
+			EXPECT_EQ(memory::gate::thisThread().totalAllocs, allocations);
+			#endif
+			EXPECT_EQ(pool.outstandingPages(), pages);
+		}
 
 		#if not defined(HG_ALLOC_GATE)
 		GTEST_SKIP() << "allocation count needs HELIOGRIM_ALLOC_GATE; the page count was checked";
@@ -710,14 +755,14 @@ namespace hg::test {
 			for (auto i = 0uz; i < 2uz; ++i) {
 				const auto finalized = build(pool, graph, format, { .reorder = i == 0uz });
 				auto voice = VoiceState { pool, finalized };
-				latency[i] = i == 0uz ? reordered->latency() : original->latency();
+				latency[i] = finalized.latency();
 				output[i] = play(finalized, voice, input.size() + latency[i], input);
 			}
 
 			auto difference = 0.;
 			auto signal = 0.;
 			// The first window is still filling up
-			for (auto i = std::size_t { fftSize }; i < input.size(); ++i) {
+			for (auto i = std::size_t { minStftSize }; i < input.size(); ++i) {
 				const auto a = static_cast<f64>(output[0][i + latency[0]]);
 				const auto b = static_cast<f64>(output[1][i + latency[1]]);
 				difference += (a - b) * (a - b);

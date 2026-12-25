@@ -23,6 +23,8 @@ namespace hg::test {
 		std::vector<u32> sources(ref<const CompiledGraph> compiled_);
 
 		CompileError errorOf(ref<const Graph> graph_);
+
+		u32 latencyOf(ref<memory::PagePool> pool_, ref<const Graph> graph_, ref<const CompileOptions> options_ = {});
 	}
 
 	TEST(Compiler, ReordersConstChainIntoOneSpectralSection) {
@@ -41,11 +43,11 @@ namespace hg::test {
 
 			EXPECT_EQ(kinds(reordered->order()), expected_);
 			EXPECT_EQ(kinds(reordered->originalOrder()), unordered_);
-			EXPECT_EQ(reordered->latency(), 768u);
+			EXPECT_EQ(latencyOf(pool, graph), 768u);
 
 			EXPECT_EQ(kinds(original->order()), unordered_);
 			EXPECT_EQ(kinds(original->originalOrder()), unordered_);
-			EXPECT_EQ(original->latency(), 1536u);
+			EXPECT_EQ(latencyOf(pool, graph, { .reorder = false }), 1536u);
 		};
 
 		expectOneSection(
@@ -121,12 +123,12 @@ namespace hg::test {
 			// Without a barrier the gain moves ahead of the first EQ, which shows the case can tell
 			if (barrier == Barrier::eNone) {
 				EXPECT_EQ(sources(*compiled), (std::vector { 0u, 1u, 3u, 4u, 2u, 5u, 6u }));
-				EXPECT_EQ(compiled->latency(), 768u);
+				EXPECT_EQ(latencyOf(pool, graph), 768u);
 
 			} else {
 				EXPECT_EQ(sources(*compiled), (std::vector { 0u, 1u, 2u, 3u, 4u, 5u, 6u }));
 				EXPECT_EQ(kinds(compiled->order()), kinds(compiled->originalOrder()));
-				EXPECT_EQ(compiled->latency(), 1536u);
+				EXPECT_EQ(latencyOf(pool, graph), 1536u);
 			}
 		}
 	}
@@ -149,7 +151,7 @@ namespace hg::test {
 		EXPECT_EQ(kinds(compiled->order()), (std::vector { eSine, eLowPass, eAnalysis, eFftEq, eSynthesis, eOutput }));
 		EXPECT_EQ(kinds(compiled->order()), kinds(compiled->originalOrder()));
 		EXPECT_EQ(std::ranges::count(compiled->commands(), Command::Op::eMixAdd, &Command::op), 2);
-		EXPECT_EQ(compiled->latency(), 768u);
+		EXPECT_EQ(latencyOf(pool, graph), 768u);
 	}
 
 	TEST(Compiler, ReadersShareOneConversionAndUnreachedNodesAreDropped) {
@@ -302,7 +304,7 @@ namespace hg::test {
 		ASSERT_TRUE(compiled);
 
 		EXPECT_EQ(kinds(compiled->order()), (std::vector { eInput, eAnalysis, eFftEq, eFftEq, eSynthesis, eLowPass, eOutput }));
-		EXPECT_EQ(compiled->latency(), 768u);
+		EXPECT_EQ(latencyOf(pool, graph), 768u);
 	}
 
 	TEST(Compiler, CompilesTheLargestNodeCount) {
@@ -452,6 +454,12 @@ namespace hg::test {
 			const auto compiled = compile(pool, graph_);
 			EXPECT_FALSE(compiled.has_value());
 			return compiled.has_value() ? CompileError {} : compiled.error();
+		}
+
+		u32 latencyOf(ref<memory::PagePool> pool_, ref<const Graph> graph_, ref<const CompileOptions> options_) {
+			const auto format = BlockFormat { .sampleRate = 48000u, .blockSize = 256u, .channels = 1u };
+			auto compiled = compile(pool_, graph_, options_);
+			return finalize(pool_, make_sptr<const CompiledGraph>(std::move(compiled).value()), format).latency();
 		}
 	}
 }
