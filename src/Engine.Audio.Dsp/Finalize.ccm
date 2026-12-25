@@ -10,6 +10,8 @@ import :Compiler;
 import :Fft;
 
 export namespace hg::engine::audio::dsp {
+	class NodeUpdate;
+
 	class VoiceState;
 
 	/**
@@ -19,6 +21,8 @@ export namespace hg::engine::audio::dsp {
 	class FinalizedGraph {
 	private:
 		friend FinalizedGraph finalize(ref<memory::PagePool>, sptr<const CompiledGraph>, ref<const BlockFormat>);
+
+		friend class NodeUpdate;
 
 		friend class VoiceState;
 

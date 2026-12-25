@@ -11,12 +11,16 @@ import :Finalize;
 import :Graph;
 
 export namespace hg::engine::audio::dsp {
+	class NodeUpdate;
+
 	/**
 	 * Everything one replay of a `FinalizedGraph` writes to. Use it only with the graph it was built from;
 	 * the pool must outlive it. A moved-from object may only be destroyed.
 	 */
 	class VoiceState {
 	private:
+		friend void apply(ref<const FinalizedGraph>, ref<VoiceState>, ref<const NodeUpdate>) noexcept;
+
 		friend void setParameter(ref<const FinalizedGraph>, ref<VoiceState>, NodeId, u32, f32) noexcept;
 
 		friend void render(ref<const FinalizedGraph>, ref<VoiceState>, std::span<const f32>, std::span<f32>) noexcept;
@@ -48,12 +52,17 @@ export namespace hg::engine::audio::dsp {
 		std::span<f32> _buffers;
 		/** Floats per buffer, enough for the spectral layout. */
 		std::size_t _stride = 0uz;
+
+	private:
+		/** Whether this state was built from the compiled graph and the format of `graph_`. */
+		[[nodiscard]] bool builtFor(ref<const FinalizedGraph> graph_) const noexcept;
 	};
 
 	/**
 	 * Recomputes the constants of one node in this voice. Unknown and dropped nodes and unknown parameters
 	 * are ignored. Must not overlap `render` on the same voice: call it on the render thread between blocks,
-	 * or synchronise externally.
+	 * or synchronise externally. Asserts that the kind of the node is not `prepared`, those go through
+	 * `prepare` and `apply`.
 	 */
 	void setParameter(
 		ref<const FinalizedGraph> graph_,
@@ -86,4 +95,9 @@ export namespace hg::engine::audio::dsp {
 	private:
 		u64 _previous;
 	};
+}
+
+namespace hg::engine::audio::dsp {
+	/** The node compiled from `node_`; null for unknown and dropped nodes and for `noNode`. */
+	[[nodiscard]] ptr<const CompiledGraph::Node> findNode(ref<const CompiledGraph> compiled_, const NodeId node_) noexcept;
 }

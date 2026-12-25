@@ -1,0 +1,62 @@
+module;
+export module Engine.Audio.Dsp:Update;
+
+import Engine.Common;
+import std;
+
+import :Block;
+import :Compiler;
+import :Executor;
+import :Finalize;
+import :Graph;
+
+export namespace hg::engine::audio::dsp {
+	/**
+	 * Constants of one node for a full set of parameter values. Built and destroyed off the audio thread.
+	 * The pool given to `compile` must outlive it, it can be the last owner of the `CompiledGraph`.
+	 * A moved-from object may only be destroyed or assigned to.
+	 */
+	class NodeUpdate {
+	private:
+		friend NodeUpdate prepare(ref<const FinalizedGraph>, const NodeId, std::span<const f32>);
+
+		friend void apply(ref<const FinalizedGraph>, ref<VoiceState>, ref<const NodeUpdate>) noexcept;
+
+	private:
+		/** Unit of the constants storage, a byte vector would not start them on the alignment. */
+		struct alignas(FinalizedGraph::alignment) Chunk {
+			std::array<std::byte, FinalizedGraph::alignment> bytes;
+		};
+
+	public:
+		NodeUpdate(mref<NodeUpdate>) noexcept = default;
+
+		~NodeUpdate() noexcept = default;
+
+	private:
+		NodeUpdate(ref<const FinalizedGraph> graph_, const NodeId node_, std::span<const f32> values_);
+
+	public:
+		ref<NodeUpdate> operator=(mref<NodeUpdate>) noexcept = default;
+
+	private:
+		sptr<const CompiledGraph> _compiled;
+		BlockFormat _format;
+
+		NodeId _node;
+		std::vector<f32> _values;
+		std::vector<Chunk> _constants;
+	};
+
+	/**
+	 * Any thread, may allocate. Missing values keep their initial value; unknown or dropped nodes give an update without effect.
+	 * The ramp of a change is one block, so large moves of a loud band or a swap of strong presets in one update can thump.
+	 */
+	[[nodiscard]] NodeUpdate prepare(ref<const FinalizedGraph> graph_, const NodeId node_, std::span<const f32> values_);
+
+	/**
+	 * Copies the update into the voice. Same threading rule as `setParameter`. Asserts graph and format.
+	 * A host drops queued updates when it replaces the graph or changes the format; `apply` panics on a stale one.
+	 */
+	void apply(ref<const FinalizedGraph> graph_, ref<VoiceState> voice_, ref<const NodeUpdate> update_) noexcept;
+}
