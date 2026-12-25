@@ -127,4 +127,9 @@ namespace Common {
 	TEST(GuidFormatTest, DecodeGarbageThrows) {
 		EXPECT_ANY_THROW((void)decodeGuid4228("not-a-guid"));
 	}
+
+	TEST(GuidFromNameTest, DeterministicAndNameSensitive) {
+		EXPECT_EQ(guidFromName("world/a"), guidFromName("world/a"));
+		EXPECT_NE(guidFromName("world/a"), guidFromName("world/b"));
+	}
 }
