@@ -8,6 +8,7 @@ import Engine.ACS;
 import Engine.Core;
 import Engine.Graphics;
 import Engine.Graphics.Core;
+import Engine.Graphics.Scene.Gpu;
 import std;
 
 using namespace hg::engine::render;
@@ -38,6 +39,10 @@ void RenderSceneSystem::cleanup() {
 
 nmpt<engine::graphics::SceneResourcePool> RenderSceneSystem::getSceneResourcePool() const noexcept {
 	return _sceneResourcePool.get();
+}
+
+nmpt<engine::graphics::scene::GpuSceneTables> RenderSceneSystem::getGpuSceneTables() const noexcept {
+	return _gpuSceneTables.get();
 }
 
 void RenderSceneSystem::broadcast(scene::SceneBroadcastFlags flags_) {}

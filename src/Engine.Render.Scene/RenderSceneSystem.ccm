@@ -5,6 +5,7 @@ export module Engine.Render.Scene:RenderSceneSystem;
 import Engine.ACS;
 import Engine.Common;
 import Engine.Graphics;
+import Engine.Graphics.Scene.Gpu;
 import Engine.Reflect;
 import Engine.Scene;
 import std;
@@ -29,9 +30,12 @@ export namespace hg::engine::render {
 
 	private:
 		uptr<hg::engine::graphics::SceneResourcePool> _sceneResourcePool;
+		uptr<hg::engine::graphics::scene::GpuSceneTables> _gpuSceneTables;
 
 	public:
 		[[nodiscard]] nmpt<hg::engine::graphics::SceneResourcePool> getSceneResourcePool() const noexcept;
+
+		[[nodiscard]] nmpt<hg::engine::graphics::scene::GpuSceneTables> getGpuSceneTables() const noexcept;
 
 	public:
 		void broadcast(scene::SceneBroadcastFlags flags_) override;

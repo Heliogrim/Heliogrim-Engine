@@ -57,6 +57,7 @@ make_library_project(
 		${PROJECT_NAME}::Engine.Graphics.Render.Predefined
 		${PROJECT_NAME}::Engine.Graphics.RenderGraph
 		${PROJECT_NAME}::Engine.Graphics.Scene
+		${PROJECT_NAME}::Engine.Graphics.Scene.Gpu
 		${PROJECT_NAME}::Engine.Graphics.Scene.Model
 		${PROJECT_NAME}::Engine.Graphics.Schedule
 		${PROJECT_NAME}::Engine.Graphics.Types
