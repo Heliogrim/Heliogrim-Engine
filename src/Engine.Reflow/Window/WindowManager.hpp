@@ -5,6 +5,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Platform;
 import Engine.Render.Scene;
 #endif
 
@@ -75,6 +76,7 @@ namespace hg::engine::reflow {
 		[[nodiscard]] sptr<Window> requestWindow(
 			string_view title_,
 			cref<math::ivec2> size_,
+			const platform::WindowFrame frame_,
 			const wptr<Window> parent_,
 			string_view renderer_,
 			nmpt<scene::SceneBase> renderableScene_

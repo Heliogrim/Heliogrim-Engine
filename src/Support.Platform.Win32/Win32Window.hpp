@@ -46,6 +46,10 @@ namespace hg::engine::platform {
 
 		void setSize(ref<const math::ivec2> size_) override;
 
+		void setMinimumSize(ref<const math::ivec2> size_) override;
+
+		void minimize() override;
+
 		void setMaximized(const bool maximized_) override;
 
 		[[nodiscard]] bool maximized() const noexcept override;
@@ -63,5 +67,17 @@ namespace hg::engine::platform {
 
 	public:
 		void raise() override;
+
+		void requestClose() override;
+
+	private:
+		// Platform thread only (setter posts, hit test runs there), hence no lock.
+		WindowDragAreas _dragAreas;
+
+	public:
+		void setDragAreas(mref<WindowDragAreas> areas_) override;
+
+		// Platform thread only: SDL asks this window which part of its custom frame a point hits.
+		void installHitTest() noexcept;
 	};
 }

@@ -12,6 +12,7 @@ import Engine.Config;
 import Engine.Core;
 import Engine.Core.Schedule;
 import Engine.Graphics.Core;
+import Engine.Platform;
 import Engine.Reflow;
 import Engine.Reflow.Components;
 import Engine.Reflow.Uikit;
@@ -42,6 +43,7 @@ void editor::ui::initEditor(ref<EditorUI> editorUi_) {
 	const auto window = WindowManager::get()->requestWindow(
 		"Heliogrim Engine"sv,
 		math::ivec2 { 1280, 720 },
+		engine::platform::WindowFrame::eNative,
 		{},
 		"Editor-Renderer"sv,
 		editorUniverse->getScene()

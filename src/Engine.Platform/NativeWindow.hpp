@@ -3,6 +3,7 @@
 #include <Engine.Common/__macro.hpp>
 
 #include "NativeWindowFlags.hpp"
+#include "WindowFrame.hpp"
 #include "Event/PlatformResizeEvent.hpp"
 #include "Event/PlatformWindowGeometryEvent.hpp"
 
@@ -39,6 +40,10 @@ namespace hg::engine::platform {
 
 		virtual void setSize(ref<const math::ivec2> size_) = 0;
 
+		virtual void setMinimumSize(ref<const math::ivec2> size_) = 0;
+
+		virtual void minimize() = 0;
+
 		virtual void setMaximized(const bool maximized_) = 0;
 
 		[[nodiscard]] virtual bool maximized() const noexcept = 0;
@@ -53,6 +58,13 @@ namespace hg::engine::platform {
 		 * Brings the window to the front and gives it the input focus.
 		 */
 		virtual void raise() = 0;
+
+		/** Asks the window to close like Alt+F4 does; the window is still alive when this returns. */
+		virtual void requestClose() = 0;
+
+	public:
+		/** Areas of a custom frame that drag the window; ignored with the native frame. */
+		virtual void setDragAreas(mref<WindowDragAreas> areas_) = 0;
 
 	private:
 		StatelessEventEmitter<PlatformWindowGeometryEvent> _geometryEmitter;
