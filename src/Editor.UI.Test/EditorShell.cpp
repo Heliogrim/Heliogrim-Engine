@@ -10,7 +10,9 @@
 #include "../Engine.Scheduler.Test/TestSchedulerEngine.hpp"
 
 import Editor.Action;
+import Editor.Core;
 import Editor.UI;
+import Editor.UI.Main;
 import Editor.UI.Service;
 import Editor.UI.View;
 import Engine.Common;
@@ -773,6 +775,32 @@ namespace hg::test {
 		const auto record = std::ranges::find_if(saved.documents, [](const auto& d_) { return d_.panel == pid("test.gone"); });
 		ASSERT_NE(record, saved.documents.end());
 		EXPECT_EQ(record->state, "x");
+	}
+
+	// No scheduler runs here, so a stage post in stop() fails at once.
+	// stop() closes the global UiQueue for the rest of the process.
+	TEST_F(EditorShell, EditorUiStopNeedsNoStage) {
+		editor::EditorEngine engine {};
+		editor::EditorUI ui { engine };
+		ui._notificationCenter = make_sptr<NotificationCenter>(queue);
+		ui._notificationHost = NotificationHost::mount(router(), window, *ui._notificationCenter, queue);
+		ui._panelRegistry = make_uptr<PanelRegistry>(::hg::move(registry));
+		ui._shell = make_uptr<editor::ui::EditorShell>(router(), *ui._panelRegistry, *ui._notificationCenter, queue, file);
+		ui._shell->setSceneRelease([this](mref<sptr<Widget>> widget_) { collected.push_back(::hg::move(widget_)); });
+		ui._shell->mount(window);
+		ui._shell->switchProject("a");
+		ui._shell->openPanel("test.scene", "");
+		tick();
+		const auto rootRef = wptr<Widget> { root() };
+		ASSERT_FALSE(rootRef.expired());
+
+		ui.stop();
+
+		EXPECT_TRUE(rootRef.expired());
+		EXPECT_EQ(ui._shell, nullptr);
+		EXPECT_TRUE(collected.empty());
+		EXPECT_EQ(window->children()->back(), NullWidget::instance());
+		EXPECT_TRUE(readShellLayout(file).has_value());
 	}
 
 	TEST_F(EditorShell, TeardownOrderLeavesNoShellWidgets) {
