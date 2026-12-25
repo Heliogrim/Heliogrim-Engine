@@ -52,12 +52,7 @@ namespace hg::test {
 		);
 	};
 
-	/* Removes its directory on destruction. */
 	struct TempCellSet {
-		std::filesystem::path root;
-		engine::cell::CellManifest manifest;
-		Vector<engine::cell::ManifestRow> rows;
-
 		TempCellSet() = default;
 
 		TempCellSet(mref<TempCellSet> other_) noexcept;
@@ -65,44 +60,16 @@ namespace hg::test {
 		TempCellSet(ref<const TempCellSet>) = delete;
 
 		~TempCellSet();
+
+		std::filesystem::path root;
+		engine::cell::CellManifest manifest;
+		Vector<engine::cell::ManifestRow> rows;
 	};
 
-	[[nodiscard]] std::filesystem::path makeTempDir(std::string_view name_);
+	[[nodiscard]] std::filesystem::path makeTempDir(const std::string_view name_);
 
 	[[nodiscard]] inline std::filesystem::path manifestPath(ref<const TempCellSet> cells_) {
 		return cells_.root / "cells.hgpkg";
-	}
-
-	/* The one level guid the cell tests give their manifest rows. */
-	inline const LevelGuid testLevel = LevelGuid { 1u, u16 { 2u }, u16 { 2u }, 3uLL };
-
-	[[nodiscard]] inline engine::cell::CellKey keyOf(
-		const s32 x_,
-		const s32 z_,
-		const engine::cell::LayerId layer_ = engine::cell::surfaceLayer
-	) {
-		return engine::cell::CellKey { engine::cell::CellCoord { x_, z_ }, layer_ };
-	}
-
-	[[nodiscard]] inline engine::cell::CellKey keyOf(const s32 x_, const s32 z_, const u8 layer_) {
-		return keyOf(x_, z_, engine::cell::LayerId { layer_ });
-	}
-
-	[[nodiscard]] inline engine::cell::ManifestRow rowOf(
-		const engine::cell::CellKey key_,
-		const LevelGuid level_ = testLevel,
-		const f32 yMin_ = 0.F,
-		const f32 yMax_ = 1.F
-	) {
-		return engine::cell::ManifestRow {
-			.key = key_,
-			.level = level_,
-			.locator = "cell",
-			.packageBytes = 10uLL,
-			.actorCount = 1u,
-			.yMin = yMin_,
-			.yMax = yMax_
-		};
 	}
 
 	/* One group per entry of `actors_`, with the render instance count taken from `render_`. */

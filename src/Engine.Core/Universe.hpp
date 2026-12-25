@@ -25,6 +25,12 @@ namespace hg::engine::core {
 	public:
 		using this_type = Universe;
 
+	private:
+		struct LevelChange {
+			Arci<core::Level> level;
+			bool add;
+		};
+
 	public:
 		Universe(
 			mref<uptr<scene::SceneBase>> scene_,
@@ -72,14 +78,32 @@ namespace hg::engine::core {
 		DenseSet<Arci<core::Level>> _levels;
 		Opt<Arci<core::Level>> _rootLevel;
 
+		concurrent::ApplyQueue<LevelChange> _levelChanges;
+
 	public:
 		void commitLevel(ref<core::Level> level_);
 
 		void uncommitLevel(ref<core::Level> level_);
 
 	public:
+		/**
+		 * Queue a level to be added by the next applyLevelChanges(); callable from any thread.
+		 */
 		void addLevel(mref<Arci<core::Level>> level_);
 
+		/**
+		 * Queue a level to be removed by the next applyLevelChanges(); callable from any thread.
+		 * Returns false for a root-like level, which cannot be removed. True means queued, not that the level is a member; false after teardown().
+		 * Changes queued on a universe that is not current stay queued until it is applied or destroyed.
+		 */
+		bool removeLevel(ref<const Arci<core::Level>> level_);
+
+		/**
+		 * Apply queued level adds and removes in call order; must not overlap a stage reading the levels.
+		 */
+		void applyLevelChanges();
+
+	public:
 		[[nodiscard]] std::span<const Arci<core::Level>> getLevels() const noexcept;
 
 		/**
@@ -87,6 +111,9 @@ namespace hg::engine::core {
 		 */
 		[[nodiscard]] Arci<core::Level> getRootLevel() const noexcept;
 
-		void removeLevel(cref<Arci<core::Level>> level_);
+	private:
+		void applyAddLevel(mref<Arci<core::Level>> level_);
+
+		void applyRemoveLevel(ref<const Arci<core::Level>> level_);
 	};
 }

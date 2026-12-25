@@ -27,13 +27,18 @@ void schedule::TeardownStage::waitRemovedUniversesDrained(ref<const Engine> engi
 }
 
 void schedule::TeardownStage::staticDispatch(cref<StaticStageDispatcher> dispatcher_) {
-	// drains removed universes serially; subscribers react inside the drain
 	dispatcher_.enqueue(
 		task::make_repetitive_task(
 			[] {
 				const obs::CoarseSpan<"Loop.Teardown"> span {};
 				if (const auto engine = Engine::getEngine()) {
 					engine->drainRemovedUniverses();
+
+					for (const auto& ctx : engine->getUniverseContexts()) {
+						if (const auto universe = ctx->getCurrentUniverse()) {
+							universe->applyLevelChanges();
+						}
+					}
 				}
 				return true;
 			}

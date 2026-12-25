@@ -2,7 +2,8 @@
 
 /**/
 
-#include "CellFixtures.hpp"
+#include "CellRows.hpp"
+#include "FakeStreaming.hpp"
 
 import Engine.Cell;
 import Engine.Common;

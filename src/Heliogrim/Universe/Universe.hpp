@@ -88,6 +88,7 @@ namespace hg {
 		[[nodiscard]] cref<decltype(_internal)> unwrap() const noexcept;
 
 	public:
+		/* Level changes are queued and land in the teardown stage; true means queued. */
 		_Success_(return == true) bool addLevel(_In_ cref<Level> level_);
 
 		_Success_(return == true) bool removeLevel(_In_ cref<Level> level_);

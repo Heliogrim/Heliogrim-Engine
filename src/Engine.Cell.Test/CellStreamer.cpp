@@ -2,7 +2,8 @@
 
 /**/
 
-#include "CellFixtures.hpp"
+#include "CellRows.hpp"
+#include "FakeStreaming.hpp"
 
 import Engine.Cell;
 import Engine.Common;
@@ -17,39 +18,22 @@ namespace hg::test {
 	using cell::CellState;
 	using namespace std::chrono_literals;
 
-	[[nodiscard]] static cell::StreamingSource viewer(
-		const s32 x_,
-		const s32 z_,
-		const f64 load_ = 100.0,
-		const f64 active_ = 40.0,
-		const u8 priorityClass_ = 0u
-	) {
-		return cell::StreamingSource {
-			at(x_ * 64.0, 0.0, z_ * 64.0), load_, active_, cell::StreamTarget::eActive, priorityClass_
-		};
-	}
+	namespace {
+		[[nodiscard]] cell::StreamingSource viewer(
+			const s32 x_,
+			const s32 z_,
+			const f64 load_ = 100.0,
+			const f64 active_ = 40.0,
+			const u8 priorityClass_ = 0u
+		);
 
-	[[nodiscard]] static cell::StreamingBudgets testBudgets() {
-		auto budgets = cell::StreamingBudgets {};
-		budgets.activationBudget = 10ms;
-		budgets.streamMargin = 32.0;
-		budgets.minResidentSteps = 2u;
-		budgets.groupMaxActors = 2u;
-		return budgets;
-	}
+		[[nodiscard]] cell::StreamingBudgets testBudgets();
 
-	[[nodiscard]] static cell::CellManifest gridManifest() {
-		auto manifest = cell::CellManifest { 64.0 };
-		for (s32 z = 0; z < 9; ++z) {
-			for (s32 x = 0; x < 9; ++x) {
-				manifest.upsert(rowOf(keyOf(x, z), testLevel, -10.f, 10.f));
-			}
-		}
-		return manifest;
+		[[nodiscard]] cell::CellManifest gridManifest();
 	}
 
 	struct Rig {
-		explicit Rig(const cell::StreamingBudgets budgets_ = testBudgets()) :
+		explicit Rig(ref<const cell::StreamingBudgets> budgets_ = testBudgets()) :
 			manifest(gridManifest()),
 			index(cell::CellIndex::build(manifest)),
 			backend(clock),
@@ -156,6 +140,8 @@ namespace hg::test {
 	}
 
 	TEST(CellStreamer, SetBackendCancelsInFlightLoads) {
+		auto clock = FakeStepClock {};
+		auto other = FakeCellBackend { clock };
 		auto rig = Rig {};
 		rig.backend.loadLatency = 5u;
 		(void)rig.streamer.addSource(viewer(4, 4));
@@ -164,7 +150,6 @@ namespace hg::test {
 		const auto key = rig.backend.beginLoads.front();
 		ASSERT_EQ(rig.streamer.state(key), CellState::eLoading);
 
-		auto other = FakeCellBackend { rig.clock };
 		rig.streamer.setBackend(other);
 		EXPECT_EQ(rig.backend.cancels.size(), rig.backend.beginSlots.size());
 		EXPECT_EQ(rig.streamer.state(key), CellState::eUnloaded);
@@ -172,6 +157,60 @@ namespace hg::test {
 		rig.step(4u);
 		EXPECT_FALSE(other.beginLoads.empty());
 		EXPECT_EQ(rig.backend.cancels.size(), rig.backend.beginSlots.size());
+	}
+
+	TEST(CellStreamer, SetBackendKeepsRowlessPinnedCells) {
+		auto clock = FakeStepClock {};
+		auto other = FakeCellBackend { clock };
+		auto rig = Rig {};
+		const auto rowless = keyOf(40, 40);
+		rig.streamer.pin(rowless);
+		rig.step(8u);
+		ASSERT_EQ(rig.streamer.state(rowless), CellState::eActive);
+
+		rig.streamer.setBackend(other);
+		rig.step(2u);
+		EXPECT_EQ(rig.streamer.state(rowless), CellState::eActive);
+		EXPECT_TRUE(other.beginLoads.empty());
+	}
+
+	TEST(CellStreamer, StreamerAttachesExactlyItsBackend) {
+		auto clock = FakeStepClock {};
+		auto other = FakeCellBackend { clock };
+		{
+			auto rig = Rig {};
+			EXPECT_EQ(rig.backend.attached(), 1u);
+			rig.streamer.setBackend(other);
+			EXPECT_EQ(rig.backend.attached(), 0u);
+			EXPECT_EQ(other.attached(), 1u);
+		}
+		EXPECT_EQ(other.attached(), 0u);
+	}
+
+	TEST(CellStreamer, BackendDestroyedBeforeStreamer) {
+		auto clock = FakeStepClock {};
+		auto backend = make_uptr<FakeCellBackend>(clock);
+		backend->loadLatency = 1000u;
+
+		auto rig = Rig {};
+		rig.streamer.setBackend(*backend);
+		(void)rig.streamer.addSource(viewer(4, 4));
+		rig.step(2u);
+		ASSERT_EQ(rig.state(4, 4), CellState::eLoading);
+
+		backend.reset();
+		EXPECT_EQ(rig.state(4, 4), CellState::eUnloaded);
+		rig.step(2u);
+		EXPECT_NE(rig.state(4, 4), CellState::eActive);
+	}
+
+	TEST(CellStreamer, RefusedLoadDoesNotStarveOthers) {
+		auto rig = Rig {};
+		rig.backend.refuseKeys.insert(keyOf(4, 4));
+		(void)rig.streamer.addSource(viewer(4, 4));
+		rig.step(4u);
+		EXPECT_EQ(rig.countBeginLoads(keyOf(4, 4)), 0u);
+		EXPECT_EQ(rig.state(6, 4), CellState::eLoadedInactive);
 	}
 
 	TEST(CellStreamer, CancelLoadingCallsCancelLoad) {
@@ -256,22 +295,27 @@ namespace hg::test {
 		}
 	}
 
-	TEST(CellStreamer, OverBudgetEvictsLowestPriorityInactive) {
+	TEST(CellStreamer, OverBudgetKeepsWantedCellsAndEvictsTheMargin) {
 		auto budgets = testBudgets();
 		budgets.residentBytesBudget = 250uLL;
 		budgets.minResidentSteps = 0u;
 		auto rig = Rig { budgets };
-		(void)rig.streamer.addSource(
+		const auto id = rig.streamer.addSource(
 			cell::StreamingSource { at(256.0, 0.0, 256.0), 100.0, 40.0, cell::StreamTarget::eLoaded, 0u }
 		);
 
-		for (u32 i = 0u; i < 30u; ++i) {
-			rig.step();
-			if (i >= 4u) {
-				EXPECT_LE(rig.streamer.stats().residentBytes, 250uLL);
-				EXPECT_EQ(rig.state(4, 4), CellState::eLoadedInactive);
-			}
-		}
+		rig.step(5u);
+		const auto loads = rig.backend.beginLoads.size();
+		ASSERT_EQ(rig.state(2, 4), CellState::eLoadedInactive);
+		rig.step(100u);
+		EXPECT_EQ(rig.backend.beginLoads.size(), loads);
+		EXPECT_EQ(rig.state(2, 4), CellState::eLoadedInactive);
+		EXPECT_TRUE(rig.streamer.stats().overBudget);
+
+		/* 112 away: no longer wanted, still within the margin. */
+		rig.streamer.updateSource(id, at(304.0, 0.0, 256.0));
+		rig.step(5u);
+		EXPECT_EQ(rig.state(2, 4), CellState::eUnloaded);
 	}
 
 	TEST(CellStreamer, RejectedGroupMarksPartial) {
@@ -404,58 +448,21 @@ namespace hg::test {
 		}
 	}
 
-	TEST(CellStreamer, ReadsDoneFreesByteChargeWhileAssetsPend) {
-	auto budgets = testBudgets();
-	budgets.cellBytesInFlight = 20u;
-	auto rig = Rig { budgets };
-	rig.backend.holdAssets = true;
-	rig.backend.acceptLimit = 2u;
-	(void)rig.streamer.addSource(viewer(4, 4));
-	rig.step();
-	ASSERT_EQ(rig.backend.beginLoads.size(), 2uz);
-	EXPECT_EQ(rig.streamer.stats().bytesInFlight, 20uLL);
+	TEST(CellStreamer, BackendByteCountGatesAdmission) {
+		auto budgets = testBudgets();
+		budgets.cellBytesInFlight = 20u;
+		auto rig = Rig { budgets };
+		rig.backend.ioBytes = 20u;
+		(void)rig.streamer.addSource(viewer(4, 4));
+		rig.step();
+		EXPECT_TRUE(rig.backend.beginLoads.empty());
+		EXPECT_EQ(rig.streamer.stats().bytesInFlight, 20uLL);
 
-	rig.step();
-	EXPECT_EQ(rig.streamer.stats().bytesInFlight, 0uLL);
-	for (const auto& key : rig.backend.beginLoads) {
-		EXPECT_EQ(rig.streamer.state(key), CellState::eLoading);
+		rig.backend.ioBytes = 19u;
+		rig.step();
+		EXPECT_FALSE(rig.backend.beginLoads.empty());
+		EXPECT_EQ(rig.streamer.stats().bytesInFlight, 19uLL);
 	}
-
-	rig.backend.acceptLimit = 4u;
-	rig.step();
-	EXPECT_EQ(rig.backend.beginLoads.size(), 4uz);
-	for (const auto& key : rig.backend.beginLoads) {
-		EXPECT_EQ(rig.streamer.state(key), CellState::eLoading);
-	}
-}
-
-TEST(CellStreamer, ChargeFreedOnReadsDoneNeverUnderflows) {
-	auto budgets = testBudgets();
-	budgets.cellBytesInFlight = 20u;
-	auto rig = Rig { budgets };
-	rig.backend.holdAssets = true;
-	rig.backend.acceptLimit = 2u;
-	const auto id = rig.streamer.addSource(viewer(4, 4));
-	rig.step(2u);
-	ASSERT_EQ(rig.streamer.stats().bytesInFlight, 0uLL);
-
-	/* Cancel after the charge was released. */
-	rig.streamer.updateSource(id, at(0.0, 0.0, 0.0));
-	rig.step();
-	EXPECT_EQ(rig.backend.cancels.size(), 2uz);
-	EXPECT_EQ(rig.streamer.stats().bytesInFlight, 0uLL);
-
-	/* Complete after the charge was released. */
-	auto other = Rig { budgets };
-	other.backend.holdAssets = true;
-	other.backend.acceptLimit = 2u;
-	(void)other.streamer.addSource(viewer(4, 4));
-	other.step(2u);
-	other.backend.holdAssets = false;
-	other.step();
-	EXPECT_NE(other.streamer.state(other.backend.beginLoads.front()), CellState::eLoading);
-	EXPECT_EQ(other.streamer.stats().bytesInFlight, 0uLL);
-}
 
 TEST(CellStreamer, SteadyClockIsMonotonic) {
 		const auto clock = cell::SteadyStepClock {};
@@ -484,9 +491,45 @@ TEST(CellStreamer, SteadyClockIsMonotonic) {
 		backend.cancelLoad(cell::ResidentSlot { 1u });
 		auto calls = 0u;
 		backend.drainCompleted([&](cell::ResidentSlot, bool, u64) { ++calls; });
+	EXPECT_EQ(backend.bytesInFlight(), 0uLL);
 		EXPECT_EQ(calls, 0u);
 		EXPECT_EQ(backend.activateNextGroup(cell::ResidentSlot { 1u }, at(0.0, 0.0, 0.0)), cell::GroupOutcome::eNone);
 		EXPECT_TRUE(backend.destroyNextMembers(cell::ResidentSlot { 1u }, 4u));
 		EXPECT_TRUE(backend.release(cell::ResidentSlot { 1u }));
+	}
+
+	/**/
+
+	namespace {
+		cell::StreamingSource viewer(
+			const s32 x_,
+			const s32 z_,
+			const f64 load_,
+			const f64 active_,
+			const u8 priorityClass_
+		) {
+			return cell::StreamingSource {
+				at(x_ * 64.0, 0.0, z_ * 64.0), load_, active_, cell::StreamTarget::eActive, priorityClass_
+			};
+		}
+
+		cell::StreamingBudgets testBudgets() {
+			auto budgets = cell::StreamingBudgets {};
+			budgets.activationBudget = 10ms;
+			budgets.streamMargin = 32.0;
+			budgets.minResidentSteps = 2u;
+			budgets.groupMaxActors = 2u;
+			return budgets;
+		}
+
+		cell::CellManifest gridManifest() {
+			auto manifest = cell::CellManifest { 64.0 };
+			for (s32 z = 0; z < 9; ++z) {
+				for (s32 x = 0; x < 9; ++x) {
+					manifest.upsert(rowOf(keyOf(x, z), testLevel, -10.f, 10.f));
+				}
+			}
+			return manifest;
+		}
 	}
 }

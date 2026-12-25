@@ -47,10 +47,8 @@ bool Universe::removeLevel(cref<Level> level_) {
 	const auto& universe = unwrap();
 	const auto& level = level_.unwrap();
 
-	universe->removeLevel(level);
-
 	// TODO: Update internal scene.
-	return true;
+	return universe->removeLevel(level);
 }
 
 Opt<ActorRef<>> Universe::addActor(mref<VolatileActor<>> actor_) {

@@ -170,9 +170,11 @@ namespace Core {
 		level->setOwnerUniverse(Some<ref<core::Universe>>(*universe));
 		EXPECT_FALSE(level->destroyActor(nmpt<Actor> {}));
 
-		EXPECT_NO_FATAL_FAILURE(universe->removeLevel(level));
+		EXPECT_FALSE(universe->removeLevel(level));
+		EXPECT_NO_FATAL_FAILURE(universe->applyLevelChanges());
 		EXPECT_TRUE(universe->getLevels().empty());
 		universe->addLevel(clone(level));
+		universe->applyLevelChanges();
 		EXPECT_TRUE(universe->getLevels().empty());
 		EXPECT_FALSE(universe->hasCellStreaming());
 	}

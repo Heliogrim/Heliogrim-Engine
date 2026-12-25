@@ -2,8 +2,11 @@
 
 /**/
 
-#include "CellFixtures.hpp"
 #include <Heliogrim.Test/SpawnEngine.hpp>
+#include <Heliogrim.Test/TestSupport.hpp>
+
+#include "CellRows.hpp"
+#include "FakeStreaming.hpp"
 
 import Engine.ACS;
 import Engine.Cell;
@@ -13,34 +16,40 @@ import Engine.Level;
 import Engine.Scene;
 import Heliogrim.Actors;
 
-using namespace hg;
-using namespace hg::engine;
-using namespace hg::engine::core;
 using namespace hg::engine::cell;
-using hg::test::keyOf;
-using hg::test::rowOf;
+using namespace hg::engine::core;
+using namespace hg::engine;
+using namespace hg;
 
-namespace CellMembership {
+namespace hg::test {
 	namespace {
 		constexpr auto cave = LayerId { 1u };
 	}
 
 	class CellMembership : public ::testing::Test {
 	protected:
-		uptr<HeliogrimApi::test_engine::SpawnEngine> _engine;
+		static inline uptr<HeliogrimApi::test_engine::SpawnEngine> _engine;
 		Arci<core::Level> _level;
 		uptr<core::Universe> _universe;
 		test::FakeStepClock _clock;
 		uptr<test::FakeCellBackend> _backend;
 
-		void SetUp() override {
+		static void SetUpTestSuite() {
 			_engine = make_uptr<HeliogrimApi::test_engine::SpawnEngine>();
+		}
+
+		static void TearDownTestSuite() {
+			_engine.reset();
+		}
+
+		void SetUp() override {
 			_level = Arci<core::Level>::create(generate_level_guid());
 
 			DenseSet<Arci<core::Level>> levels {};
 			levels.insert(make_root_like_level());
 			_universe = make_uptr<core::Universe>(make_uptr<test::StubScene>(), std::move(levels));
 			_universe->addLevel(clone(_level));
+			_universe->applyLevelChanges();
 
 			_backend = make_uptr<test::FakeCellBackend>(_clock);
 			auto manifest = CellManifest {};
@@ -57,7 +66,6 @@ namespace CellMembership {
 			_universe.reset();
 			_backend.reset();
 			_level = {};
-			_engine.reset();
 		}
 
 		[[nodiscard]] ref<CellStreaming> cellStreaming() const {
@@ -73,6 +81,7 @@ namespace CellMembership {
 				if (cellStreaming().state(key_) == state_) {
 					return true;
 				}
+
 				cellStreaming().step();
 			}
 			return cellStreaming().state(key_) == state_;
@@ -84,7 +93,7 @@ namespace CellMembership {
 			return cellStreaming().addMember(key_, std::move(actor));
 		}
 
-		static void place(nmpt<Actor> actor_, const f32 x_, const f32 y_ = 0.F) {
+		static void place(const nmpt<Actor> actor_, const f32 x_, const f32 y_ = 0.F) {
 			actor_->getRootComponent().value().getLocalTransform().setLocation(math::Location { x_, y_, 0.F });
 		}
 
@@ -178,6 +187,27 @@ namespace CellMembership {
 		}
 	}
 
+	TEST_F(CellMembership, DirtyCellIsNeverUnloaded) {
+		const auto a = keyOf(0, 0);
+		const auto b = keyOf(1, 0);
+		activate(a);
+		activate(b);
+
+		auto* const actor = spawn(a, 0.F);
+		place(actor, 256.F);
+		ASSERT_EQ(cellStreaming().moveMemberForEditor(actor, b), EditorMove::eMoved);
+
+		cellStreaming().unpin(a);
+		cellStreaming().unpin(b);
+		for (auto i = 0u; i < 200u; ++i) {
+			cellStreaming().step();
+		}
+
+		EXPECT_EQ(cellStreaming().state(a), CellState::eActive);
+		EXPECT_EQ(cellStreaming().state(b), CellState::eActive);
+		EXPECT_EQ(cellStreaming().members(b).size(), 1uz);
+	}
+
 	TEST_F(CellMembership, EditorMoveMarksBothDirty) {
 		const auto a = keyOf(0, 0);
 		const auto b = keyOf(1, 0);
@@ -206,6 +236,8 @@ namespace CellMembership {
 		EXPECT_TRUE(cellStreaming().dirty().empty());
 		EXPECT_EQ(cellStreaming().cellOf(*actor).value_or(CellKey {}), a);
 
+		/* The move's pin is its own: a user unpin does not drop the move. */
+		cellStreaming().unpin(b);
 		cellStreaming().step();
 		EXPECT_NE(cellStreaming().state(b), CellState::eUnloaded);
 
