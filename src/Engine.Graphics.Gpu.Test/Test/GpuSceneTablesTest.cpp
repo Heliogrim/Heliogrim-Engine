@@ -45,21 +45,13 @@ using namespace hg::engine::render::graph;
 using namespace hg::test::gpu;
 
 namespace gpuScene = hg::engine::graphics::scene;
-namespace ir = hg::engine::accel::lang::ir;
 
 namespace {
-	/** Words of every table after one frame, indexed as the uploads. */
-	using Words = Vector<Vector<u32>>;
-
-	// Instances of the first buffer; one block of the largest class.
 	constexpr auto initialInstances = 256u;
 	constexpr auto budget = GpuSceneBudget { .initialInstances = initialInstances, .maximumInstances = 4096u, .growthFactor = 1.5F };
 	constexpr auto importedBytes = initialInstances * sizeof(InstanceRefs);
 
 	[[nodiscard]] constexpr u32 at(const SceneTable table_);
-
-	template <typename Record_>
-	[[nodiscard]] Record_ recordAt(std::span<const u32> words_, const u64 index_);
 
 	template <typename Record_>
 	[[nodiscard]] bool sameBytes(ref<const Record_> lhs_, ref<const Record_> rhs_);
@@ -79,36 +71,6 @@ namespace {
 	template <typename Record_>
 	void expectMirrored(std::span<const u32> words_, ref<TableMirror<Record_>> mirror_);
 
-	[[nodiscard]] constexpr u32 at(const SceneTable table_);
-
-	class NoInterfaces final :
-		public InterfaceSource {
-	public:
-		Result<Vector<ir::InterfaceDesc>, engine::diag::Diagnostic> interfacesOf(EffectRef, ref<const Specialisation>) override {
-			return Expected<Vector<ir::InterfaceDesc>> { Vector<ir::InterfaceDesc> {} };
-		}
-
-		Vector<String> materialBindingIds(EffectRef) override {
-			return {};
-		}
-	};
-
-	class CopyBody final :
-		public PassBody {
-	public:
-		CopyBody(const ResourceHandle src_, const ResourceHandle dst_) :
-			src(src_),
-			dst(dst_) {}
-
-		ResourceHandle src;
-		ResourceHandle dst;
-
-		void record(ref<PassContext> ctx_) override {
-			ctx_.commands().copyBuffer(src, dst, importedBytes);
-		}
-	};
-
-	/** Reads back the first records of the imported "table". */
 	class TableReadBlock final :
 		public EffectBlock {
 	public:
@@ -130,112 +92,23 @@ namespace {
 				Lifetime::eTransient,
 				Unwritten::eClear
 			);
-			builder_.pass("copy", BodyFactory { [table, copy] { return makeBody<CopyBody>(table, copy); } })
-			        .kind(PassKind::eTransfer)
-			        .reads(table, Access::eTransferSrc)
-			        .writes(copy, Access::eTransferDst);
+			builder_.pass(
+				"copy",
+				BodyFactory { [table, copy] {
+					return makeBody<LambdaBody>(
+						[table, copy](ref<PassContext> ctx_) { ctx_.commands().copyBuffer(table, copy, importedBytes); }
+					);
+				} }
+			)
+				.kind(PassKind::eTransfer)
+				.reads(table, Access::eTransferSrc)
+				.writes(copy, Access::eTransferDst);
 			static_cast<void>(builder_.readback(copy));
 		}
 	};
 }
 
 namespace hg::test {
-	/** Uploads scene tables and reads every table back, on a GPU fixture. */
-	template <typename Base_>
-	class TableReadback :
-		public Base_ {
-	public:
-		/** Records copy, fill and runs, then copies every table to the host. */
-		[[nodiscard]] Words run(ref<const TableUploads> uploads_) {
-			Declaration decl {};
-			BlockBuilder builder { decl };
-			TableUploadPasses passes { builder, uploads_ };
-
-			Vector<uptr<HostBuffer>> hosts {};
-			Vector<ResourceHandle> outs {};
-			for (auto idx = 0uz; idx < uploads_.size(); ++idx) {
-				hosts.push_back(make_uptr<HostBuffer>(this->device(), uploads_[idx].size, VK_BUFFER_USAGE_TRANSFER_DST_BIT));
-				outs.push_back(
-					builder.import(
-						std::format("tableHost{}", idx),
-						TableUploadPasses::bufferDesc(uploads_[idx].size),
-						RestingState { vk::ImageLayout::eUndefined, Access::eHostRead }
-					)
-				);
-			}
-
-			auto&& readPass = builder.pass<NoBody>("tableReadback");
-			readPass.kind(PassKind::eTransfer);
-			for (auto idx = 0uz; idx < uploads_.size(); ++idx) {
-				readPass.reads(passes.target(static_cast<u32>(idx)), Access::eTransferSrc);
-				readPass.writes(outs[idx], Access::eTransferDst);
-			}
-			LambdaBody readBody {
-				[&](ref<PassContext> context_) {
-					for (auto idx = 0uz; idx < uploads_.size(); ++idx) {
-						context_.commands().copyBuffer(passes.target(static_cast<u32>(idx)), outs[idx], uploads_[idx].size);
-					}
-				}
-			};
-
-			auto compiled = compile(std::move(decl));
-			DeviceBlockSource blockSource { this->device() };
-			ResourcePool pool { blockSource };
-			FrameState state {
-				this->device(),
-				pool,
-				compiled,
-				[](StringView) { return 0uLL; },
-				TargetExtent { math::uivec3 { 256, 256, 1 } }
-			};
-			state.activate();
-
-			const auto bodies = std::array<ptr<PassBody>, 3> { passes.copyBody(), passes.uploadBody(), &readBody };
-			const Executor::ResolveFn resolve = [&](const ResourceHandle handle_) -> Opt<DeviceResource> {
-				for (auto idx = 0uz; idx < outs.size(); ++idx) {
-					if (handle_ == outs[idx]) {
-						return SomeVal<DeviceResource>(
-							DeviceResource {
-								.image = vk::Image {},
-								.buffer = vk::Buffer { hosts[idx]->buffer.buffer },
-								.size = uploads_[idx].size
-							}
-						);
-					}
-				}
-				return passes.resolve(handle_);
-			};
-
-			CommandPools pools { this->device() };
-			Executor executor { this->device(), *this->_scheduler, pools, nullptr, make_uptr<::hg::driver::vk::VkRCmdTranslator>() };
-			::hg::driver::vk::VkTimeline timeline { this->device()->vkDevice() };
-			this->awaitOnFiber(
-				[&] {
-					const auto value = executor.execute(*compiled, state, 0uL, {}, bodies, timeline, 0uLL, {}, resolve);
-					timeline.waitable(value)->wait();
-					executor.retire(0uL, timeline);
-				}
-			);
-			timeline.shutdown();
-			EXPECT_TRUE(this->validation().messages().empty());
-
-			Words result {};
-			for (const auto& host : hosts) {
-				const auto words = host->words();
-				result.emplace_back(words.begin(), words.end());
-			}
-			return result;
-		}
-
-		/** One accepted frame with everything that is dirty. */
-		Words frame(ref<gpuScene::GpuSceneTables> tables_) {
-			auto uploads = tables_.takeUploads();
-			auto words = run(uploads);
-			tables_.accept(std::move(uploads));
-			return words;
-		}
-	};
-
 	class GpuSceneTables :
 		public TableReadback<ExecutorGpu> {
 	public:
@@ -467,6 +340,100 @@ namespace hg::test {
 		EXPECT_EQ(renderer.counters().compiles, compiles);
 		ASSERT_EQ(words.size(), importedBytes / sizeof(u32));
 		EXPECT_TRUE(sameBytes(recordAt<InstanceRefs>(words, ids[0].index), changed));
+	}
+
+	TEST_F(GpuSceneTables, GrowthKeepsOldBufferForFrameInFlight) {
+		// no GPU work uses these tables: a lost deferral ends the test before any command buffer can read freed memory
+		{
+			auto probe = gpuScene::GpuSceneTables { queue, device(), budget };
+			auto probeIds = Vector<InstanceId> {};
+			allocateUpTo(probe, probeIds, initialInstances);
+			probe.accept(probe.takeUploads());
+			const auto deferred = queue->deferred();
+			const auto ran = queue->ran();
+			allocateUpTo(probe, probeIds, initialInstances + 1u);
+			probe.accept(probe.takeUploads());
+			ASSERT_GT(queue->deferred(), deferred);
+			queue->extract([] { return 1uLL; }, 0uLL);
+			ASSERT_EQ(queue->ran(), ran);
+			queue->drain();
+		}
+
+		auto tables = gpuScene::GpuSceneTables { queue, device(), budget };
+		auto ids = Vector<InstanceId> {};
+		allocateUpTo(tables, ids, initialInstances);
+		auto first = tables.takeUploads();
+		std::ignore = run(first);
+		const auto before = first[at(SceneTable::eInstanceRefs)];
+		tables.accept(std::move(first));
+		queue->drain();
+
+		const auto vkDevice = device()->vkDevice();
+		auto readback = make_uptr<HostBuffer>(device(), importedBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+		const auto pool = vkDevice.createCommandPool(vk::CommandPoolCreateInfo { {}, device()->graphicsQueue()->familyIdx() });
+		const auto commands = vkDevice.allocateCommandBuffers(vk::CommandBufferAllocateInfo { pool, vk::CommandBufferLevel::ePrimary, 1u }).front();
+		const auto fence = vkDevice.createFence({});
+
+		commands.begin(vk::CommandBufferBeginInfo { vk::CommandBufferUsageFlagBits::eOneTimeSubmit });
+		commands.copyBuffer(vk::Buffer { before.buffer }, vk::Buffer { readback->buffer.buffer }, vk::BufferCopy { 0uLL, 0uLL, importedBytes });
+		const auto toHost = vk::MemoryBarrier2 {
+			vk::PipelineStageFlagBits2::eCopy, vk::AccessFlagBits2::eTransferWrite,
+			vk::PipelineStageFlagBits2::eHost, vk::AccessFlagBits2::eHostRead
+		};
+		commands.pipelineBarrier2(vk::DependencyInfo { {}, 1uL, &toHost });
+		commands.end();
+
+		// no ASSERT below: the gate releases on every exit, the handles are destroyed at the end
+		auto hold = HostGate { device(), validation() };
+		const auto frameId = queue->begin();
+		const auto wait = vk::SemaphoreSubmitInfo { hold.semaphore, 0uLL, vk::PipelineStageFlagBits2::eAllCommands };
+		const auto submitted = vk::CommandBufferSubmitInfo { commands };
+		{
+			concurrent::SpinLock submit { device()->graphicsQueue()->submitMutex() };
+			(void)device()->graphicsQueue()->vkQueue().submit2(vk::SubmitInfo2 { {}, 1uL, &wait, 1uL, &submitted }, fence);
+		}
+		queue->end(frameId);
+
+		const auto retire = [&] {
+			queue->extract([] { return 1uLL; }, vkDevice.getFenceStatus(fence) == vk::Result::eSuccess ? 1uLL : 0uLL);
+		};
+
+		allocateUpTo(tables, ids, initialInstances + 1u);
+		auto changed = refsOf(ids[0]);
+		changed.materialBase += 1000u;
+		tables.write(ids[0], transformOf(ids[0]), changed);
+		auto uploads = tables.takeUploads();
+		const auto deferred = queue->deferred();
+		const auto ran = queue->ran();
+
+		// the upload may queue behind the held read, so the gate opens before its wait
+		const auto words = run(
+			uploads,
+			[&] {
+				tables.accept(auto { uploads });
+				retire();
+				EXPECT_GT(queue->deferred(), deferred);
+				EXPECT_EQ(queue->ran(), ran);
+				hold.release();
+			}
+		);
+
+		if (vkDevice.waitForFences(fence, true, 1'000'000'000uLL) != vk::Result::eSuccess) {
+			// the copy may still run: leak the fence, the pool and its target instead of destroying them in use
+			std::ignore = readback.release();
+			FAIL() << "The held copy did not finish";
+		}
+
+		retire();
+		EXPECT_EQ(queue->ran() - ran, queue->deferred() - deferred);
+
+		EXPECT_TRUE(sameBytes(recordAt<InstanceRefs>(readback->words(), ids[0].index), refsOf(ids[0])));
+		EXPECT_TRUE(sameBytes(recordAt<InstanceRefs>(words[at(SceneTable::eInstanceRefs)], ids[0].index), changed));
+		expectInstances(words, std::span { ids }.subspan(1uz));
+		EXPECT_TRUE(validation().messages().empty());
+
+		vkDevice.destroyFence(fence);
+		vkDevice.destroyCommandPool(pool);
 	}
 
 	TEST_F(GpuSceneTables, EscapedInstancesReadBack) {
@@ -792,18 +759,6 @@ namespace hg::test {
 namespace {
 	constexpr u32 at(const SceneTable table_) {
 		return static_cast<u32>(table_);
-	}
-
-	template <typename Record_>
-	Record_ recordAt(std::span<const u32> words_, const u64 index_) {
-		Record_ record {};
-		const auto bytes = std::as_bytes(words_);
-		if ((index_ + 1uLL) * sizeof(Record_) > bytes.size()) {
-			ADD_FAILURE() << "Record " << index_ << " is past the end of the table";
-			return record;
-		}
-		std::memcpy(&record, bytes.data() + index_ * sizeof(Record_), sizeof(Record_));
-		return record;
 	}
 
 	template <typename Record_>
