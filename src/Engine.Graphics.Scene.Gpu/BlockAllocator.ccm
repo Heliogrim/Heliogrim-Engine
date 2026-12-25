@@ -36,6 +36,7 @@ export namespace hg::engine::graphics::scene {
 		u32 count = 0;
 		math::ivec3 cell = {};
 		bool isStatic = false;
+		bool isDynamic = false;
 	};
 
 	// Thread-safe.

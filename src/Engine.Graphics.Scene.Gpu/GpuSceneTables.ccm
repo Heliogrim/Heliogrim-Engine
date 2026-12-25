@@ -1,0 +1,104 @@
+module;
+export module Engine.Graphics.Scene.Gpu:GpuSceneTables;
+
+import Engine.Common;
+import Engine.Graphics;
+import glm;
+import std;
+
+import :BlockAllocator;
+import :Records;
+
+export namespace hg::engine::graphics::scene {
+	enum class SceneTable : u32 {
+		eInstanceTransform,
+		eInstancePrevious,
+		eInstanceStamps,
+		eInstanceRefs,
+		eInstanceBlocks,
+		eEscapedInstances,
+		eSceneCounts,
+		eCullClasses
+	};
+
+	constexpr auto sceneTableCount = 8u;
+
+	struct GpuSceneBudget {
+		u32 initialInstances = 1u << 14u;
+		u32 maximumInstances = 1u << 21u;
+		f32 growthFactor = 1.5F;
+	};
+
+	/**
+	 * Host side of the per scene tables. Allocation and writes are thread safe;
+	 * `takeUploads`, `accept` and `requeue` belong to the frame.
+	 */
+	class GpuSceneTables final {
+	public:
+		using this_type = GpuSceneTables;
+
+	private:
+		struct State;
+
+	public:
+		/** Without a device the uploads track sizes and bytes but hold no buffers. */
+		GpuSceneTables(Arc<RetireQueue> queue_, sptr<Device> device_, ref<const GpuSceneBudget> budget_);
+
+		GpuSceneTables(ref<const this_type>) = delete;
+
+		GpuSceneTables(mref<this_type>) = delete;
+
+		/** Only when no frame uses the buffers. */
+		~GpuSceneTables();
+
+	public:
+		ref<this_type> operator=(ref<const this_type>) = delete;
+
+		ref<this_type> operator=(mref<this_type>) = delete;
+
+	private:
+		uptr<State> _state;
+
+	public:
+		[[nodiscard]] Opt<InstanceId> allocateDynamic();
+
+		[[nodiscard]] Opt<GroupId> allocateGroup(
+			const math::ivec3 cell_,
+			const bool isStatic_,
+			const std::span<const math::fvec3> centres_,
+			const std::span<InstanceId> ids_
+		);
+
+		/** A group member leaves a dead slot until its block is freed. */
+		void free(const InstanceId id_);
+
+		/** A block with live escaped members stays until the last one is freed. */
+		void freeGroup(const GroupId id_);
+
+		void markEscaped(const InstanceId id_);
+
+		/** Ignored for an id that is not live; the escaped flag of the slot is kept. */
+		void write(const InstanceId id_, ref<const InstanceTransform> transform_, ref<const InstanceRefs> refs_);
+
+		/** False for class 0, which is never culled, and above 255. */
+		bool setCullClass(const u32 index_, ref<const CullClass> class_);
+
+	public:
+		/**
+		 * Drains the dirty runs, indexed by `SceneTable`. Answer each take with one `accept` or `requeue`.
+		 * Take these before the geometry tables, so no uploaded instance names a missing geometry entry.
+		 */
+		[[nodiscard]] TableUploads takeUploads();
+
+		void accept(mref<TableUploads> uploads_);
+
+		/** The frame was dropped: the next take repeats the copy, the fill and the regions. */
+		void requeue(mref<TableUploads> uploads_);
+
+	public:
+		/** Changes with every growth; import the buffer by it. */
+		[[nodiscard]] u64 generation(const SceneTable table_) const;
+
+		[[nodiscard]] AllocatorStats stats() const;
+	};
+}

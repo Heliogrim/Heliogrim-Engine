@@ -1,0 +1,122 @@
+#include "pch.h"
+
+/**/
+
+import Engine.Common;
+import Engine.Graphics;
+import std;
+
+using namespace hg;
+using namespace hg::engine::graphics;
+
+namespace {
+	[[nodiscard]] TableGrowth uploaded();
+}
+
+namespace hg::test {
+	TEST(TableBufferGrowth, CapacityGrowsByFactorAndRoundsToStep) {
+		EXPECT_EQ(grownCapacity(0uLL, 10uLL, 1.5F, 256uLL, 1000uLL), 256uLL);
+		EXPECT_EQ(grownCapacity(256uLL, 257uLL, 1.5F, 256uLL, 1000uLL), 512uLL);
+		EXPECT_EQ(grownCapacity(256uLL, 700uLL, 1.5F, 256uLL, 1000uLL), 768uLL);
+		EXPECT_EQ(grownCapacity(256uLL, 256uLL, 1.5F, 256uLL, 1000uLL), 256uLL);
+	}
+
+	TEST(TableBufferGrowth, CapacityStopsAtTheMaximum) {
+		EXPECT_EQ(grownCapacity(512uLL, 900uLL, 1.5F, 256uLL, 1000uLL), 1000uLL);
+		EXPECT_EQ(grownCapacity(1000uLL, 1200uLL, 1.5F, 256uLL, 1000uLL), 1000uLL);
+	}
+
+	TEST(TableBufferGrowth, FirstCreationOnlyFills) {
+		auto growth = TableGrowth {};
+
+		EXPECT_FALSE(growth.grow(16uLL));
+		EXPECT_EQ(growth.generation, 1uLL);
+		EXPECT_EQ(growth.copySize(), 0uLL);
+		EXPECT_EQ(growth.fillSize(), 16uLL);
+		EXPECT_FALSE(growth.accept());
+		EXPECT_EQ(growth.fillSize(), 0uLL);
+	}
+
+	TEST(TableBufferGrowth, OneGrowthCopiesAndRetiresOnAccept) {
+		auto growth = uploaded();
+
+		EXPECT_TRUE(growth.grow(32uLL));
+		EXPECT_EQ(growth.generation, 2uLL);
+		EXPECT_EQ(growth.copySize(), 16uLL);
+		EXPECT_EQ(growth.fillSize(), 16uLL);
+		EXPECT_TRUE(growth.accept());
+		EXPECT_EQ(growth.copySize(), 0uLL);
+		EXPECT_EQ(growth.fillSize(), 0uLL);
+		EXPECT_FALSE(growth.accept());
+	}
+
+	TEST(TableBufferGrowth, TwoGrowthsBeforeOneFrameKeepTheUploadedSource) {
+		auto growth = uploaded();
+
+		EXPECT_TRUE(growth.grow(32uLL));
+		EXPECT_FALSE(growth.grow(64uLL));
+		EXPECT_EQ(growth.generation, 3uLL);
+		EXPECT_EQ(growth.copySize(), 16uLL);
+		EXPECT_EQ(growth.fillSize(), 48uLL);
+		EXPECT_TRUE(growth.accept());
+	}
+
+	TEST(TableBufferGrowth, DroppedFirstCreationHasNoSource) {
+		auto growth = TableGrowth {};
+
+		EXPECT_FALSE(growth.grow(16uLL));
+		EXPECT_FALSE(growth.grow(32uLL));
+		EXPECT_EQ(growth.copySize(), 0uLL);
+		EXPECT_EQ(growth.fillSize(), 32uLL);
+		EXPECT_FALSE(growth.accept());
+	}
+
+	TEST(TableBufferGrowth, RequeuedRunsAreTakenAgain) {
+		auto mirror = TableMirror<u32> {};
+		mirror.grow(8uL);
+		mirror.write(2uL, 7uL);
+		auto dropped = TableUpload {};
+		takeRunsInto(dropped, mirror);
+
+		requeueRuns(mirror, dropped);
+		auto again = TableUpload {};
+		takeRunsInto(again, mirror);
+
+		ASSERT_EQ(again.regions.size(), 1uz);
+		EXPECT_EQ(again.regions[0].dstOffset, 8uLL);
+		EXPECT_EQ(again.regions[0].size, 4uLL);
+		EXPECT_EQ(again.bytes.size(), 4uz);
+	}
+
+	TEST(TableBufferGrowth, GrowthBetweenTakeAndRequeueKeepsSourceAndRuns) {
+		auto growth = uploaded();
+		auto mirror = TableMirror<u32> {};
+		mirror.grow(8uL);
+		mirror.write(2uL, 7uL);
+		EXPECT_TRUE(growth.grow(32uLL));
+		auto taken = TableUpload {};
+		takeRunsInto(taken, mirror);
+
+		EXPECT_FALSE(growth.grow(64uLL));
+		mirror.grow(16uL);
+		requeueRuns(mirror, taken);
+		auto again = TableUpload {};
+		takeRunsInto(again, mirror);
+
+		EXPECT_EQ(growth.copySize(), 16uLL);
+		EXPECT_EQ(growth.fillSize(), 48uLL);
+		ASSERT_EQ(again.regions.size(), 1uz);
+		EXPECT_EQ(again.regions[0].dstOffset, 8uLL);
+	}
+}
+
+/**/
+
+namespace {
+	TableGrowth uploaded() {
+		auto growth = TableGrowth {};
+		std::ignore = growth.grow(16uLL);
+		std::ignore = growth.accept();
+		return growth;
+	}
+}

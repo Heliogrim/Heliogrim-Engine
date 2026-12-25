@@ -336,7 +336,7 @@ Opt<BlockInfo> BlockAllocator::blockOf(const InstanceId id_) const {
 			const auto index = _state->blockIndexOf(id_.index);
 			const auto& block = _state->blocks[index];
 			return SomeVal<BlockInfo>(
-				BlockInfo { index, block.first, coveredCount(block), block.cell, block.isStatic }
+				BlockInfo { index, block.first, coveredCount(block), block.cell, block.isStatic, block.isDynamic }
 			);
 		}
 	);

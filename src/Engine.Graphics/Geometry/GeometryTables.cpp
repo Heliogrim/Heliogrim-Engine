@@ -137,8 +137,9 @@ struct GeometryTables::State {
 	}
 };
 
-GeometryTables::GeometryTables(Arc<RetireQueue> queue_) :
+GeometryTables::GeometryTables(Arc<RetireQueue> queue_, sptr<Device> device_) :
 	_state(make_sptr<State>()),
+	_device(std::move(device_)),
 	_queue(std::move(queue_)) {}
 
 GeometryTables::~GeometryTables() = default;
@@ -245,6 +246,78 @@ bool GeometryTables::setCullClass(const GeometryId id_, const u32 cullClass_) {
 	}
 
 	return written;
+}
+
+TableUploads GeometryTables::takeUploads() {
+	::hg::assertrt(not _taken);
+
+	constexpr auto entries = static_cast<u32>(DeviceTable::eEntries);
+	constexpr auto sections = static_cast<u32>(DeviceTable::eSections);
+	constexpr auto cullClasses = static_cast<u32>(DeviceTable::eCullClasses);
+	constexpr auto materialSlots = static_cast<u32>(DeviceTable::eMaterialSlots);
+
+	auto uploads = TableUploads(deviceTableCount);
+	auto required = std::array<u64, deviceTableCount> {};
+	_taken = true;
+
+	// A throw after the marks are drained gives them and the flag back.
+	try {
+		auto& state = *_state;
+		// Under the lock, so an `add` is never uploaded in part.
+		withLock(
+			state.mtx,
+			[&] {
+				required[entries] = state.entries.size();
+				required[sections] = state.sections.size();
+				required[cullClasses] = state.cullClasses.size();
+				required[materialSlots] = state.materialSlots.size();
+
+				takeRunsInto(uploads[entries], state.entries);
+				takeRunsInto(uploads[sections], state.sections);
+				takeRunsInto(uploads[cullClasses], state.cullClasses);
+				takeRunsInto(uploads[materialSlots], state.materialSlots);
+			}
+		);
+
+		const auto shapes = std::array<TableShape, deviceTableCount> {
+			TableShape { .name = "geometry entries", .stride = sizeof(GeometryEntry) },
+			TableShape { .name = "geometry sections", .stride = sizeof(GeometrySection) },
+			TableShape { .name = "geometry cull classes", .stride = sizeof(u32) },
+			TableShape { .name = "material slots", .stride = sizeof(MaterialSlot) }
+		};
+
+		for (auto i = 0uz; i < deviceTableCount; ++i) {
+			_buffers[i].reserve(_device, required[i], shapes[i]);
+			_buffers[i].describe(uploads[i]);
+		}
+	} catch (...) {
+		requeue(std::move(uploads));
+		throw;
+	}
+
+	return uploads;
+}
+
+void GeometryTables::accept(mref<TableUploads> uploads_) {
+	::hg::assertrt(_taken);
+	_taken = false;
+
+	for (auto& buffer : _buffers) {
+		buffer.accept(*_queue);
+	}
+	uploads_.clear();
+}
+
+void GeometryTables::requeue(mref<TableUploads> uploads_) {
+	::hg::assertrt(_taken && uploads_.size() == deviceTableCount);
+	_taken = false;
+
+	auto& state = *_state;
+	requeueRuns(state.entries, uploads_[static_cast<u32>(DeviceTable::eEntries)]);
+	requeueRuns(state.sections, uploads_[static_cast<u32>(DeviceTable::eSections)]);
+	requeueRuns(state.cullClasses, uploads_[static_cast<u32>(DeviceTable::eCullClasses)]);
+	requeueRuns(state.materialSlots, uploads_[static_cast<u32>(DeviceTable::eMaterialSlots)]);
+	uploads_.clear();
 }
 
 ref<TableMirror<GeometryEntry>> GeometryTables::entries() {
