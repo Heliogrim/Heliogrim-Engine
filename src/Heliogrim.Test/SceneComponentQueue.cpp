@@ -18,6 +18,7 @@ namespace HeliogrimApi::scene_queue {
 	public:
 		size_t added = 0uLL;
 		size_t removed = 0uLL;
+		DenseSet<ptr<const SceneComponent>> live {};
 
 		void commit() {
 			commitChanges<>();
@@ -25,10 +26,16 @@ namespace HeliogrimApi::scene_queue {
 
 		void add(const ptr<const MetaClass>, std::span<const ptr<SceneComponent>> components_) {
 			added += components_.size();
+			for (const auto* const component : components_) {
+				live.insert(component);
+			}
 		}
 
 		void remove(const ptr<const MetaClass>, std::span<const ptr<const SceneComponent>> components_) {
 			removed += components_.size();
+			for (const auto* const component : components_) {
+				live.erase(component);
+			}
 		}
 
 		void prepare() override {}
@@ -94,7 +101,9 @@ namespace HeliogrimApi::scene_queue {
 					for (size_t idx = 0; idx < perProducer; ++idx) {
 						auto* const component = components[producer * perProducer + idx].get();
 						context->add(component);
-						context->remove(component);
+						if (idx + 1uLL != perProducer) {
+							context->remove(component);
+						}
 					}
 				}
 			);
@@ -107,7 +116,43 @@ namespace HeliogrimApi::scene_queue {
 		committer.join();
 		scene.commit();
 
-		EXPECT_EQ(scene.added, producers * perProducer);
-		EXPECT_EQ(scene.removed, producers * perProducer);
+		EXPECT_EQ(scene.live.size(), producers);
+		for (size_t producer = 0; producer < producers; ++producer) {
+			EXPECT_TRUE(scene.live.contains(components[producer * perProducer + perProducer - 1uLL].get()));
+		}
+		EXPECT_EQ(scene.removed, producers * (perProducer - 1uLL));
+	}
+
+	TEST(SceneComponentQueue, RemoveWithdrawsQueuedAdd) {
+		const auto a = make_uptr<BoxShapeCollisionComponent>(ComponentGuid {}, CachedActorPointer {}, nullptr);
+		const auto b = make_uptr<BoxShapeCollisionComponent>(ComponentGuid {}, CachedActorPointer {}, nullptr);
+
+		CountingScene scene {};
+		const auto context = scene.registerContext();
+		context->add(a.get());
+		context->add(b.get());
+		context->remove(a.get());
+		scene.commit();
+
+		EXPECT_EQ(scene.added, 1uLL);
+		EXPECT_EQ(scene.removed, 1uLL); // the remove is still queued: a may have an older model
+		EXPECT_FALSE(scene.live.contains(a.get()));
+		EXPECT_TRUE(scene.live.contains(b.get()));
+	}
+
+	TEST(SceneComponentQueue, RemoveThenAddOfOneAddressKeepsBoth) {
+		const auto a = make_uptr<BoxShapeCollisionComponent>(ComponentGuid {}, CachedActorPointer {}, nullptr);
+
+		CountingScene scene {};
+		const auto context = scene.registerContext();
+		context->add(a.get());
+		scene.commit();
+		context->remove(a.get());
+		context->add(a.get());
+		scene.commit();
+
+		EXPECT_EQ(scene.added, 2uLL);
+		EXPECT_EQ(scene.removed, 1uLL);
+		EXPECT_TRUE(scene.live.contains(a.get()));
 	}
 }

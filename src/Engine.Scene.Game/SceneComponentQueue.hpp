@@ -3,6 +3,7 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.ACS;
 import Engine.Asserts;
+import Engine.Async;
 import Engine.Common;
 import Engine.Reflect;
 import Engine.Scene;
@@ -43,7 +44,7 @@ namespace hg::engine::scene {
 	private:
 		// Producers (actor spawn and destroy, level load) run on any worker while the scene commits.
 		concurrent::SpinMutex _lck;
-		DenseMap<MetaClassKey, Vector<ptr<SceneComponent>>> _createQueue;
+		DenseMap<MetaClassKey, DenseSet<ptr<SceneComponent>>> _createQueue;
 		DenseMap<MetaClassKey, Vector<ptr<SceneComponent>>> _removeQueue;
 
 	protected:
@@ -53,11 +54,13 @@ namespace hg::engine::scene {
 			// Taken out under the lock and applied outside it: the scene systems may queue again while applying.
 			decltype(_createQueue) createQueue {};
 			decltype(_removeQueue) removeQueue {};
-			{
-				const concurrent::SpinLock lock { _lck };
-				std::swap(createQueue, _createQueue);
-				std::swap(removeQueue, _removeQueue);
-			}
+			withLock(
+				_lck,
+				[&] {
+					std::swap(createQueue, _createQueue);
+					std::swap(removeQueue, _removeQueue);
+				}
+			);
 
 			if constexpr (HasBatchRemove<Derived_>) {
 				for (auto&& batch : removeQueue) {
@@ -75,7 +78,7 @@ namespace hg::engine::scene {
 
 			if constexpr (HasBatchAdd<Derived_>) {
 				for (auto&& batch : createQueue) {
-					static_cast<ref<Derived_>>(*this).add(batch.first, batch.second);
+					static_cast<ref<Derived_>>(*this).add(batch.first, batch.second.values());
 				}
 			} else {
 				for (auto&& batch : createQueue) {
@@ -96,14 +99,7 @@ namespace hg::engine::scene {
 
 			const auto meta = component->getMetaClass();
 			const concurrent::SpinLock lock { _lck };
-			const auto foundIt = _createQueue.find(meta);
-
-			if (foundIt != _createQueue.end()) {
-				foundIt->second.emplace_back(component);
-				return;
-			}
-
-			_createQueue.emplace(meta, Vector<ptr<SceneComponent>> { component });
+			_createQueue[meta].insert(component);
 		}
 
 		void add(ref<const ComponentHierarchy> hierarchy_) override {
@@ -119,6 +115,11 @@ namespace hg::engine::scene {
 
 			const auto meta = component->getMetaClass();
 			const concurrent::SpinLock lock { _lck };
+
+			if (const auto queuedIt = _createQueue.find(meta); queuedIt != _createQueue.end()) {
+				queuedIt->second.erase(component);
+			}
+
 			const auto foundIt = _removeQueue.find(meta);
 
 			if (foundIt != _removeQueue.end()) {
