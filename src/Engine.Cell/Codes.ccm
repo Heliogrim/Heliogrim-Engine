@@ -1,0 +1,19 @@
+export module Engine.Cell:Codes;
+
+import Engine.Common;
+import Engine.Diagnostics;
+
+export namespace hg::engine::cell::codes {
+	// numbers are frozen once published
+	inline constexpr diag::DiagnosticCodeInfo table[] = {
+		{ { { { "CEL" } }, 1 }, "cell-load-failed", "a cell package failed to load; the cell stays unloaded until its failure is reset" },
+		{ { { { "CEL" } }, 2 }, "cell-group-rejected", "an activation group was rejected; the cell is active but partial" },
+		{ { { { "CEL" } }, 3 }, "cell-domain-exhausted", "no handle domain is left for the cell; the cell stays unloaded" },
+		{ { { { "CEL" } }, 4 }, "cell-asset-unresolved", "an asset a cell member names could not be resolved; the member is skipped" },
+		{ { { { "CEL" } }, 5 }, "layer-rejected", "a height layer was refused (id above the layer limit or already in use)" }
+	};
+
+	consteval ref<const diag::DiagnosticCodeInfo> wld(const StringView key_) {
+		return diag::findCode(table, key_);
+	}
+}

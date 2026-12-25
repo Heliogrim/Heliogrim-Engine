@@ -1,0 +1,50 @@
+export module Engine.Cell:CellState;
+
+import Engine.Common;
+import :CellCoord;
+
+export namespace hg::engine::cell {
+	enum class CellState : u8 {
+		eUnloaded = 0u,
+		eRequested,
+		eLoading,
+		eLoadedInactive,
+		eActivating,
+		eActive,
+		eDeactivating,
+		eUnloading
+	};
+
+	enum class CellFlag : u8 {
+		eNone = 0u,
+		ePartial = 1u << 0u,
+		eFailed = 1u << 1u,
+		ePinned = 1u << 2u
+	};
+
+	[[nodiscard]] constexpr CellFlag operator|(const CellFlag l_, const CellFlag r_) noexcept {
+		return static_cast<CellFlag>(static_cast<u8>(l_) | static_cast<u8>(r_));
+	}
+
+	[[nodiscard]] constexpr CellFlag operator&(const CellFlag l_, const CellFlag r_) noexcept {
+		return static_cast<CellFlag>(static_cast<u8>(l_) & static_cast<u8>(r_));
+	}
+
+	enum class StreamTarget : u8 {
+		eLoaded = 0u,
+		eActive
+	};
+
+	/* Priority class: 0 player, 1 server interest, 2 editor, 3 prefetch. */
+	struct StreamingSource {
+		math::WorldPosition position;
+		f64 loadRadius;
+		f64 activeRadius;
+		StreamTarget target;
+		u8 priorityClass;
+	};
+
+	enum class SourceId : u32 {};
+
+	enum class ResidentSlot : u32 {};
+}
