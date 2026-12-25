@@ -5,6 +5,7 @@ import Engine.Common;
 import std;
 
 import :Node;
+import :Node.Biquad;
 
 namespace hg::engine::audio::dsp {
 	/** Written by `finalize`, or a byte copy of what it wrote. */
@@ -50,9 +51,6 @@ namespace hg::engine::audio::dsp {
 		f32 last;
 		bool primed;
 	};
-
-	/** b0, b1, b2, a1, a2 of a biquad with a0 = 1. */
-	using BiquadCoefficients = std::array<f64, 5>;
 
 	struct FilterState {
 		BiquadCoefficients last;
