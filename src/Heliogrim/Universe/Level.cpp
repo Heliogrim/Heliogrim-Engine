@@ -78,7 +78,7 @@ Vector<Level> hg::GetLevelsAt(
 	Opt<LevelQueryOptions> options_
 ) noexcept {
 
-	const auto universe = GetUniverse().unwrap();
+	const auto universe = universe_.unwrap();
 	const auto levels = universe->getLevels();
 
 	Vector<Level> result {};

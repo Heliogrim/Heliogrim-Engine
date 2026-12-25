@@ -13,7 +13,7 @@ namespace HeliogrimApi::test_engine {
 	using namespace hg;
 
 	/* Minimal engine: only the actor module is live, so the spawn API reaches a real registry. */
-	class SpawnEngine final :
+	class SpawnEngine :
 		public engine::Engine {
 	public:
 		SpawnEngine() :
