@@ -144,7 +144,8 @@ namespace {
 				}
 				case ir::SpirvFormKind::eLower: {
 					const auto lowering = static_cast<ir::BuiltinLowering>(it->form.code);
-					return lowering == ir::BuiltinLowering::eDot || lowering == ir::BuiltinLowering::eTextureSize;
+					return lowering == ir::BuiltinLowering::eDot || lowering == ir::BuiltinLowering::eCameraRelative ||
+						lowering == ir::BuiltinLowering::eTextureSize;
 				}
 			}
 			return false;

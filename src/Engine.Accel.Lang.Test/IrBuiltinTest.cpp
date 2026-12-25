@@ -2,6 +2,7 @@
 
 /**/
 
+#include "IrSpirvText.hpp"
 #include "IrWording.hpp"
 
 import Engine.Accel.Lang;
@@ -263,6 +264,77 @@ namespace AccelLang {
 		EXPECT_TRUE(parses(bindings + "fn main() {\n\tlet c = sample(tc, smp, f32vec3(0.0, 0.0, 1.0));\n}\n"));
 		const auto message = errorOf(bindings + "fn main() {\n\tlet c = sample(tc, smp, f32vec2(0.0));\n}\n", EntryKind::eFragment);
 		EXPECT_TRUE(message.contains("'sample'")) << message;
+	}
+
+	TEST(BuiltinTest, CameraRelativeReturnsF32Vec3) {
+		auto res = parseModule(
+			"M",
+			"fn main() {\n\tlet r = cameraRelative(s32vec3(1), f32vec3(1.0), s32vec3(0), f32vec3(0.0), 256.0);\n}\n",
+			EntryKind::eFragment,
+			ModuleResolver { noIncludes }
+		);
+		ASSERT_TRUE(res.has_value());
+		auto seen = false;
+		for (const auto& stmt : res->stmts) {
+			if (stmt.kind == StmtKind::eDeclareLocal && stmt.name == "r") {
+				EXPECT_EQ(describeType(res->types, stmt.type), "f32vec3");
+				seen = true;
+			}
+		}
+		EXPECT_TRUE(seen);
+	}
+
+	TEST(BuiltinTest, CameraRelativeRejectsWrongArguments) {
+		for (const auto* args : {
+			"f32vec3(1.0), f32vec3(1.0), s32vec3(0), f32vec3(0.0), 256.0",
+			"u32vec3(1u), f32vec3(1.0), s32vec3(0), f32vec3(0.0), 256.0",
+			"s32vec3(1), f32vec2(1.0), s32vec3(0), f32vec3(0.0), 256.0",
+			"s32vec3(1), f32vec3(1.0), s32vec3(0), f32vec3(0.0), f32vec3(256.0)",
+			"s32vec3(1), f32vec3(1.0), s32vec3(0), f32vec3(0.0)"
+		}) {
+			const auto source = String { "fn main() {\n\tlet r = cameraRelative(" } + args + ");\n}\n";
+			const auto message = errorOf(source, EntryKind::eFragment);
+			EXPECT_TRUE(message.contains("'cameraRelative'")) << args << ": " << message;
+		}
+	}
+
+	TEST(BuiltinTest, CameraRelativeSubtractsCellsAsIntegers) {
+		const auto source =
+			"@output (mode = forward, id = \"color\") f32vec4 color;\n"
+			"fn main() {\n"
+			"\tlet cell = s32vec3(s32(frag_coord.x));\n"
+			"\tlet cam = s32vec3(s32(frag_coord.y));\n"
+			"\tlet offset = frag_coord.xyz;\n"
+			"\tlet camOffset = frag_coord.zyx;\n"
+			"\tlet size = frag_coord.w;\n"
+			"\tcolor = f32vec4(cameraRelative(cell, offset, cam, camOffset, size), 1.0);\n"
+			"}\n";
+		auto res = parseModule("M", source, EntryKind::eFragment, ModuleResolver { noIncludes });
+		ASSERT_TRUE(res.has_value()) << (res.error().empty() ? "" : res.error().front().message());
+
+		const auto text = AccelLang::spirvTextOf(*res);
+		// The id of the one instruction that reads `<id> = <instruction_>`, empty without one.
+		const auto idOf = [&text](const String& instruction_) {
+			const auto end = text.find(" = " + instruction_ + "\n");
+			if (end == String::npos) {
+				return String {};
+			}
+
+			const auto begin = text.rfind('\n', end) + 1uz;
+			return text.substr(begin, end - begin);
+		};
+
+		const auto delta = idOf("OpISub %v3int " + idOf("OpLoad %v3int %cell") + " " + idOf("OpLoad %v3int %cam"));
+		ASSERT_FALSE(delta.empty()) << text;
+		const auto cells = idOf("OpConvertSToF %v3float " + delta);
+		ASSERT_FALSE(cells.empty()) << text;
+		const auto scaled = idOf("OpVectorTimesScalar %v3float " + cells + " " + idOf("OpLoad %float %size"));
+		ASSERT_FALSE(scaled.empty()) << text;
+		const auto offsets = idOf(
+			"OpFSub %v3float " + idOf("OpLoad %v3float %offset") + " " + idOf("OpLoad %v3float %camOffset")
+		);
+		ASSERT_FALSE(offsets.empty()) << text;
+		EXPECT_FALSE(idOf("OpFAdd %v3float " + scaled + " " + offsets).empty()) << text;
 	}
 
 	TEST(IrBuiltinTest, EveryBuiltinHasSpirvForm) {

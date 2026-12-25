@@ -172,6 +172,7 @@ export namespace hg::engine::accel::lang::ir {
 		{ "cross", "f32vec3(f32vec3,f32vec3)" },
 		{ "normalize", "genF(genF)" },
 		{ "reflect", "genF(genF,genF)" },
+		{ "cameraRelative", "f32vec3(s32vec3,f32vec3,s32vec3,f32vec3,f32)" },
 
 		{ "transpose", "mat(mat)" },
 		{ "inverse", "mat(mat)" },
@@ -262,6 +263,7 @@ export namespace hg::engine::accel::lang::ir {
 		eSampleSparse,
 		eSampleSparseClamp,
 		eDot,
+		eCameraRelative,
 		eBarrier,
 		eMemoryBarrierShared
 	};
@@ -347,6 +349,7 @@ export namespace hg::engine::accel::lang::ir {
 		{ "cross", spirv_form::ext(GLSLstd450Cross) },
 		{ "normalize", spirv_form::ext(GLSLstd450Normalize) },
 		{ "reflect", spirv_form::ext(GLSLstd450Reflect) },
+		{ "cameraRelative", spirv_form::lower(BuiltinLowering::eCameraRelative) },
 
 		{ "transpose", spirv_form::core(spv::Op::OpTranspose) },
 		{ "inverse", spirv_form::ext(GLSLstd450MatrixInverse) },

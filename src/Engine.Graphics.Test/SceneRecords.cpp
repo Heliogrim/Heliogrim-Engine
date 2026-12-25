@@ -12,6 +12,17 @@ using namespace hg;
 using namespace hg::engine::graphics;
 using namespace hg::engine::graphics::scene;
 
+namespace {
+	struct CameraRelativeSample {
+		math::ivec3 cell;
+		math::fvec3 offset;
+		math::ivec3 camCell;
+		math::fvec3 camOffset;
+	};
+
+	[[nodiscard]] CameraRelativeSample cameraRelativeSample(const u32 index_) noexcept;
+}
+
 namespace hg::test {
 	TEST(SceneRecords, Ids) {
 		EXPECT_EQ(InstanceId {}.index, 0xFFFFFFFFu);
@@ -155,5 +166,69 @@ namespace hg::test {
 		EXPECT_EQ(sizeof(MaterialSlot), 16uz);
 		EXPECT_EQ(offsetof(MaterialSlot, classId), 0uz);
 		EXPECT_EQ(offsetof(MaterialSlot, texture), 4uz);
+	}
+
+	TEST(CameraRelativeHost, MeetsBoundOverHashedPositions) {
+		for (auto index = 0u; index < 0x10000u; ++index) {
+			const auto s = cameraRelativeSample(index);
+			const auto actual = cameraRelative(s.cell, s.offset, s.camCell, s.camOffset, 256.F);
+
+			for (auto axis = 0uz; axis < 3uz; ++axis) {
+				const auto expected = (static_cast<f64>(s.cell[axis]) - static_cast<f64>(s.camCell[axis])) * 256.0 +
+					(static_cast<f64>(s.offset[axis]) - static_cast<f64>(s.camOffset[axis]));
+				const auto bound = 0x1p-15 + 0x1p-24 * std::abs(expected);
+				ASSERT_LE(std::abs(static_cast<f64>(actual[axis]) - expected), bound) << index << " axis " << axis;
+			}
+		}
+	}
+
+	TEST(CameraRelativeHost, EqualCellsGiveTheOffsetDifference) {
+		const auto cell = math::ivec3 { 1000000000, -1000000000, 39000 };
+		const auto actual = cameraRelative(cell, { 1.5F, -127.25F, 3.F }, cell, { 0.25F, 100.F, -3.F }, 256.F);
+		EXPECT_EQ(actual, (math::fvec3 { 1.25F, -227.25F, 6.F }));
+	}
+
+	// Cells beyond 2^24 are not all representable in f32: converted first, these neighbours would coincide.
+	TEST(CameraRelativeHost, SubtractsCellsAsIntegers) {
+		const auto actual = cameraRelative(
+			{ 16777217, -16777217, 33554433 },
+			math::fvec3 { 0.F },
+			{ 16777216, -16777216, 33554432 },
+			math::fvec3 { 0.F },
+			256.F
+		);
+		EXPECT_EQ(actual, (math::fvec3 { 256.F, -256.F, 256.F }));
+	}
+}
+
+/**/
+
+namespace {
+	// Same generator as the GPU test `CameraRelative`.
+	CameraRelativeSample cameraRelativeSample(const u32 index_) noexcept {
+
+		const auto hash = [index_](const u32 salt_) {
+			const auto state = (index_ * 16u + salt_) * 747796405u + 2891336453u;
+			const auto word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+			return (word >> 22u) ^ word;
+		};
+		const auto wide = [&hash](const u32 salt_) { return static_cast<s32>(hash(salt_) % 78001u) - 39000; };
+		const auto signed24 = [&hash](const u32 salt_) { return static_cast<f32>(static_cast<s32>(hash(salt_) >> 8u) - 8388608); };
+
+		auto sample = CameraRelativeSample {};
+		for (auto axis = 0uz; axis < 3uz; ++axis) {
+			const auto salt = static_cast<u32>(axis);
+			sample.camCell[axis] = wide(salt);
+			sample.cell[axis] = (index_ & 1u) == 0u ?
+				sample.camCell[axis] + static_cast<s32>(hash(3u + salt) % 9u) - 4 :
+				wide(3u + salt);
+			if ((index_ & 3u) == 0u) {
+				sample.cell[axis] += 1 << 30;
+				sample.camCell[axis] += 1 << 30;
+			}
+			sample.offset[axis] = signed24(6u + salt) * 0x1p-16F;
+			sample.camOffset[axis] = signed24(9u + salt) * 0x1p-15F;
+		}
+		return sample;
 	}
 }
