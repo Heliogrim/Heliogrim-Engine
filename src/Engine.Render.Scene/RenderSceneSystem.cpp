@@ -30,6 +30,9 @@ void RenderSceneSystem::prepare() {
 
 void RenderSceneSystem::cleanup() {
 
+	/* The models release their slots while the pool exists. */
+	clear();
+
 	if (_sceneResourcePool != nullptr) {
 		_sceneResourcePool->destroy();
 		_sceneResourcePool.reset();
