@@ -47,8 +47,9 @@ VoiceState::VoiceState(ref<memory::PagePool> pool_, ref<const FinalizedGraph> gr
 	const auto stateBytes = graph_.stateBytes();
 	const auto bufferCount = _stride * graph_.compiled().bufferCount();
 	const auto parameterCount = graph_.parameters().size();
+	const auto nodeCount = graph_.compiled().nodes().size();
 
-	const auto bytes = constantBytes + stateBytes + (bufferCount + parameterCount) * sizeof(f32);
+	const auto bytes = constantBytes + stateBytes + (bufferCount + parameterCount) * sizeof(f32) + nodeCount * sizeof(u32);
 	// Starting the lifetime of a byte array implicitly creates the objects the kernels read in it
 	const auto memory = ::new (_arena->allocate(bytes, alignment)) std::byte[bytes];
 	std::memset(memory, 0, bytes);
@@ -57,6 +58,7 @@ VoiceState::VoiceState(ref<memory::PagePool> pool_, ref<const FinalizedGraph> gr
 	_state = { memory + constantBytes, stateBytes };
 	_buffers = { reinterpret_cast<ptr<f32>>(memory + constantBytes + stateBytes), bufferCount };
 	_parameters = { _buffers.data() + bufferCount, parameterCount };
+	_generations = { reinterpret_cast<ptr<u32>>(_parameters.data() + parameterCount), nodeCount };
 
 	std::ranges::copy(graph_.constants(), _constants.begin());
 	std::ranges::copy(graph_.parameters(), _parameters.begin());
@@ -88,7 +90,7 @@ void hg::engine::audio::dsp::setParameter(
 	values[parameter_] = value_;
 
 	const auto constants = voice_._constants.subspan(slot.constants, info.constantBytes(graph_.format()));
-	info.finalize(graph_.format(), values, constants, graph_.fft());
+	info.finalize(graph_.format(), values, constants, graph_.transforms());
 }
 
 void hg::engine::audio::dsp::render(
@@ -137,9 +139,10 @@ void hg::engine::audio::dsp::render(
 			info.process(
 				{
 					.format = format,
-					.fft = graph_.fft(),
+					.transforms = graph_.transforms(),
 					.window = graph_.window(),
 					.constants = voice_._constants.subspan(slot.constants, info.constantBytes(format)),
+					.generation = voice_._generations[command.node],
 					.state = voice_._state.subspan(slot.state, slot.stateBytes),
 					.in = buffer(command.in),
 					.out = buffer(command.out)

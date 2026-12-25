@@ -14,7 +14,7 @@ void hg::engine::audio::dsp::finalizeFftEq(
 	ref<const BlockFormat> format_,
 	std::span<const f32> values_,
 	std::span<std::byte> constants_,
-	ref<const RealFft> fft_
+	ref<const Transforms> transforms_
 ) noexcept {
 	constexpr auto bandCount = 10u;
 	auto bands = std::array<f32, bandCount> {};
@@ -22,15 +22,11 @@ void hg::engine::audio::dsp::finalizeFftEq(
 		bands[i] = parameterValue(NodeKind::eFftEq, values_, i);
 	}
 
-	// Gain in dB over log2 frequency, held flat outside the outer bands
 	const auto size = format_.stftSize, bins = stftBins(format_);
 	auto spectrum = std::vector<std::complex<f32>>(bins);
 	for (u32 k = 0; k < bins; ++k) {
 		const auto frequency = static_cast<f32>(k) * static_cast<f32>(format_.sampleRate) / static_cast<f32>(size);
-		// Bin 0 gives -infinity, which clamps to the first band
-		const auto position = std::clamp(std::log2(frequency / 31.25F), 0.F, static_cast<f32>(bandCount - 1u));
-		const auto band = std::min(static_cast<u32>(position), bandCount - 2u);
-		spectrum[k] = toLinear(std::lerp(bands[band], bands[band + 1u], position - static_cast<f32>(band)));
+		spectrum[k] = toLinear(fftEqCurve(bands, frequency));
 	}
 
 	/**/
@@ -38,7 +34,7 @@ void hg::engine::audio::dsp::finalizeFftEq(
 	// Keeps the zero phase impulse response short: flat for |n| <= N/16, cosine taper to 0 at |n| = N/4
 	// The N/2 window smooths the mask: strong contrasts between neighbouring bands can miss gain by several dB
 	auto impulse = std::vector<f32>(size);
-	fft_.inverse(spectrum, impulse);
+	transforms_.stft.inverse(spectrum, impulse);
 
 	const auto flat = size / 16u, end = size / 4u;
 	for (u32 n = 0; n < size; ++n) {
@@ -51,7 +47,7 @@ void hg::engine::audio::dsp::finalizeFftEq(
 			impulse[n] *= .5F + .5F * std::cos(std::numbers::pi_v<f32> * t);
 		}
 	}
-	fft_.forward(impulse, spectrum);
+	transforms_.stft.forward(impulse, spectrum);
 
 	/**/
 

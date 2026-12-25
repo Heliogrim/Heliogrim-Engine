@@ -36,7 +36,7 @@ export namespace hg::engine::audio::dsp {
 		};
 
 		/** Alignment of the constants and state of each node. */
-		constexpr static std::size_t alignment = 64uz;
+		constexpr static std::size_t alignment = byteAlignment;
 
 	private:
 		using arena_type = memory::Arena<AudioDomain>;
@@ -57,7 +57,7 @@ export namespace hg::engine::audio::dsp {
 		BlockFormat _format;
 		u32 _latency = 0u;
 
-		RealFft _fft;
+		Transforms _transforms;
 		std::span<f32> _window;
 
 		uptr<arena_type> _arena;
@@ -72,7 +72,7 @@ export namespace hg::engine::audio::dsp {
 
 		[[nodiscard]] ref<const BlockFormat> format() const noexcept;
 
-		[[nodiscard]] ref<const RealFft> fft() const noexcept;
+		[[nodiscard]] ref<const Transforms> transforms() const noexcept;
 
 		[[nodiscard]] std::span<const f32> window() const noexcept;
 

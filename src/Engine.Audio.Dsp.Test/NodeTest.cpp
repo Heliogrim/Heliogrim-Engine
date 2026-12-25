@@ -125,7 +125,15 @@ namespace hg::test {
 		constexpr auto inf = std::numeric_limits<f32>::infinity();
 		constexpr auto nan = std::numeric_limits<f32>::quiet_NaN();
 
-		for (const auto kind : { NodeKind::eSine, NodeKind::eGain, NodeKind::eLowPass, NodeKind::eHighPass, NodeKind::eFftEq, NodeKind::eParametricEq }) {
+		for (const auto kind : {
+				NodeKind::eSine,
+				NodeKind::eGain,
+				NodeKind::eLowPass,
+				NodeKind::eHighPass,
+				NodeKind::eFftEq,
+				NodeKind::eParametricEq,
+				NodeKind::eConvolutionEq
+			}) {
 			const auto count = nodeInfo(kind).parameters.size();
 			for (const auto value : { inf, -inf, nan, 20000.F }) {
 				SCOPED_TRACE(testing::Message {} << nodeInfo(kind).name << " " << value);
@@ -169,7 +177,14 @@ namespace hg::test {
 		const auto signals = noise(2u * count);
 		const auto channels = std::array { std::span { signals }.first(count), std::span { signals }.subspan(count) };
 
-		for (const auto kind : { NodeKind::eGain, NodeKind::eLowPass, NodeKind::eHighPass, NodeKind::eFftEq, NodeKind::eParametricEq }) {
+		for (const auto kind : {
+				NodeKind::eGain,
+				NodeKind::eLowPass,
+				NodeKind::eHighPass,
+				NodeKind::eFftEq,
+				NodeKind::eParametricEq,
+				NodeKind::eConvolutionEq
+			}) {
 			SCOPED_TRACE(nodeInfo(kind).name);
 			const auto values = std::vector<f32>(nodeInfo(kind).parameters.size(), 3.F);
 			auto both = NodeRun { kind, 96000u, 2u };
@@ -214,6 +229,7 @@ namespace hg::test {
 				Expected { eHighPass, "highPass", eTime, eTime, true, 2uz, 0u },
 				Expected { eFftEq, "fftEq", eSpectral, eSpectral, true, 10uz, 0u },
 				Expected { eParametricEq, "parametricEq", eTime, eTime, true, 40uz, 0u },
+				Expected { eConvolutionEq, "convolutionEq", eTime, eTime, true, 10uz, 0u },
 				Expected { eAnalysis, "analysis", eTime, eSpectral, false, 0uz, 0u },
 				Expected { eSynthesis, "synthesis", eSpectral, eTime, false, 0uz, 768u }
 			}) {

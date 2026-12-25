@@ -36,16 +36,18 @@ namespace hg::test {
 	/** Drives one node block by block; spectral nodes are wrapped in an analysis and a synthesis node. */
 	class NodeRun {
 	public:
-		NodeRun(const NodeKind kind_, const u32 sampleRate_, const u32 channels_ = 1u);
+		/** A `blockSize_` of 0 takes `defaultBlockSize`. */
+		NodeRun(const NodeKind kind_, const u32 sampleRate_, const u32 channels_ = 1u, const u32 blockSize_ = 0u);
 
 	private:
 		ref<const NodeInfo> _info;
 		BlockFormat _format;
 
-		RealFft _fft;
+		Transforms _transforms;
 		std::vector<f32> _window;
 
 		std::vector<CacheLine> _constants;
+		u32 _generation;
 		std::vector<CacheLine> _state;
 
 		std::unique_ptr<NodeRun> _analysis;
@@ -132,11 +134,16 @@ namespace hg::test {
 
 	/**/
 
-	inline NodeRun::NodeRun(const NodeKind kind_, const u32 sampleRate_, const u32 channels_) :
+	inline NodeRun::NodeRun(const NodeKind kind_, const u32 sampleRate_, const u32 channels_, const u32 blockSize_) :
 		_info(nodeInfo(kind_)),
-		_format { .sampleRate = sampleRate_, .blockSize = defaultBlockSize(sampleRate_), .channels = channels_ },
-		_fft(_format.stftSize),
-		_window(_format.stftSize) {
+		_format {
+			.sampleRate = sampleRate_,
+			.blockSize = blockSize_ == 0u ? defaultBlockSize(sampleRate_) : blockSize_,
+			.channels = channels_
+		},
+		_transforms { RealFft { _format.stftSize }, RealFft { 2u * partitionSize(_format) } },
+		_window(_format.stftSize),
+		_generation(0u) {
 		stftWindow(_window);
 		_constants.resize((_info.constantBytes(_format) + 63u) / 64u);
 		_state.resize((_info.stateBytes(_format) + 63u) / 64u);
@@ -145,13 +152,14 @@ namespace hg::test {
 		}
 
 		if (_info.in == Domain::eSpectral && _info.out == Domain::eSpectral) {
-			_analysis = make_uptr<NodeRun>(NodeKind::eAnalysis, sampleRate_, channels_);
-			_synthesis = make_uptr<NodeRun>(NodeKind::eSynthesis, sampleRate_, channels_);
+			_analysis = make_uptr<NodeRun>(NodeKind::eAnalysis, sampleRate_, channels_, _format.blockSize);
+			_synthesis = make_uptr<NodeRun>(NodeKind::eSynthesis, sampleRate_, channels_, _format.blockSize);
 		}
 	}
 
 	inline void NodeRun::finalize(const std::vector<f32>& values_) {
-		_info.finalize(_format, values_, std::as_writable_bytes(std::span { _constants }), _fft);
+		_info.finalize(_format, values_, std::as_writable_bytes(std::span { _constants }), _transforms);
+		++_generation;
 	}
 
 	inline std::vector<f32> NodeRun::run(std::span<const f32> input_) {
@@ -186,9 +194,10 @@ namespace hg::test {
 		_info.process(
 			{
 				.format = _format,
-				.fft = _fft,
+				.transforms = _transforms,
 				.window = _window,
 				.constants = std::as_bytes(std::span { _constants }),
+				.generation = _generation,
 				.state = std::as_writable_bytes(std::span { _state }),
 				.in = in_,
 				.out = out_

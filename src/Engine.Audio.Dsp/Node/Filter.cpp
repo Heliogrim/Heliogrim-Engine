@@ -19,7 +19,7 @@ void hg::engine::audio::dsp::finalizeLowPass(
 	ref<const BlockFormat> format_,
 	std::span<const f32> values_,
 	std::span<std::byte> constants_,
-	ref<const RealFft>
+	ref<const Transforms>
 ) noexcept {
 	writeConstants(constants_, makeBiquad<NodeKind::eLowPass>(format_, values_));
 }
@@ -28,7 +28,7 @@ void hg::engine::audio::dsp::finalizeHighPass(
 	ref<const BlockFormat> format_,
 	std::span<const f32> values_,
 	std::span<std::byte> constants_,
-	ref<const RealFft>
+	ref<const Transforms>
 ) noexcept {
 	writeConstants(constants_, makeBiquad<NodeKind::eHighPass>(format_, values_));
 }
