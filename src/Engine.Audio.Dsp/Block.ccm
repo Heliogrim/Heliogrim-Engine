@@ -3,6 +3,19 @@ export module Engine.Audio.Dsp:Block;
 
 import Engine.Common;
 import Engine.Memory;
+import std;
+
+namespace hg::engine::audio::dsp {
+	inline constexpr auto byteAlignment = 64uz;
+
+	[[nodiscard]] constexpr std::size_t alignedUp(const std::size_t bytes_) noexcept {
+		return (bytes_ + byteAlignment - 1uz) & ~(byteAlignment - 1uz);
+	}
+
+	[[nodiscard]] constexpr u32 rateFactor(const u32 sampleRate_) noexcept {
+		return sampleRate_ > 96000u ? 4u : (sampleRate_ > 48000u ? 2u : 1u);
+	}
+}
 
 export namespace hg::engine::audio::dsp {
 	enum class Domain : u8 {
@@ -29,13 +42,22 @@ export namespace hg::engine::audio::dsp {
 	}
 
 	[[nodiscard]] constexpr u32 scaledStftSize(const u32 sizeAt48k_, const u32 sampleRate_) noexcept {
-		const auto factor = sampleRate_ > 96000u ? 4u : (sampleRate_ > 48000u ? 2u : 1u);
+		const auto factor = rateFactor(sampleRate_);
 		return sizeAt48k_ > maxStftSize / factor ? maxStftSize : sizeAt48k_ * factor;
+	}
+
+	[[nodiscard]] constexpr u32 convolutionTaps(const u32 sampleRate_) noexcept {
+		return 16384u * rateFactor(sampleRate_);
+	}
+
+	/** The largest power of two that divides the block size. */
+	[[nodiscard]] constexpr u32 partitionSize(ref<const BlockFormat> format_) noexcept {
+		return format_.blockSize & (~format_.blockSize + 1u);
 	}
 
 	[[nodiscard]] constexpr u32 stftHop(ref<const BlockFormat> format_) noexcept {
 		const auto quarter = format_.stftSize / 4u;
-		const auto granule = format_.blockSize & (~format_.blockSize + 1u);
+		const auto granule = partitionSize(format_);
 		return quarter < granule ? quarter : granule;
 	}
 

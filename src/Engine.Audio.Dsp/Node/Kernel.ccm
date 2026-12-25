@@ -91,11 +91,21 @@ namespace hg::engine::audio::dsp {
 
 	/* Kernels, defined in `Node/`. */
 
-	void finalizeSine(ref<const BlockFormat>, std::span<const f32> values_, std::span<std::byte> constants_, ref<const RealFft> fft_) noexcept;
+	void finalizeSine(
+		ref<const BlockFormat> format_,
+		std::span<const f32> values_,
+		std::span<std::byte> constants_,
+		ref<const Transforms> transforms_
+	) noexcept;
 
 	void processSine(ref<const ProcessArgs> args_) noexcept;
 
-	void finalizeGain(ref<const BlockFormat>, std::span<const f32> values_, std::span<std::byte> constants_, ref<const RealFft> fft_) noexcept;
+	void finalizeGain(
+		ref<const BlockFormat> format_,
+		std::span<const f32> values_,
+		std::span<std::byte> constants_,
+		ref<const Transforms> transforms_
+	) noexcept;
 
 	void processGain(ref<const ProcessArgs> args_) noexcept;
 
@@ -103,14 +113,14 @@ namespace hg::engine::audio::dsp {
 		ref<const BlockFormat> format_,
 		std::span<const f32> values_,
 		std::span<std::byte> constants_,
-		ref<const RealFft> fft_
+		ref<const Transforms> transforms_
 	) noexcept;
 
 	void finalizeHighPass(
 		ref<const BlockFormat> format_,
 		std::span<const f32> values_,
 		std::span<std::byte> constants_,
-		ref<const RealFft> fft_
+		ref<const Transforms> transforms_
 	) noexcept;
 
 	void processBiquad(ref<const ProcessArgs> args_) noexcept;
@@ -119,7 +129,7 @@ namespace hg::engine::audio::dsp {
 		ref<const BlockFormat> format_,
 		std::span<const f32> values_,
 		std::span<std::byte> constants_,
-		ref<const RealFft> fft_
+		ref<const Transforms> transforms_
 	) noexcept;
 
 	void processFftEq(ref<const ProcessArgs> args_) noexcept;
@@ -128,8 +138,21 @@ namespace hg::engine::audio::dsp {
 		ref<const BlockFormat> format_,
 		std::span<const f32> values_,
 		std::span<std::byte> constants_,
-		ref<const RealFft> fft_
+		ref<const Transforms> transforms_
 	) noexcept;
 
 	void processParametricEq(ref<const ProcessArgs> args_) noexcept;
+
+	[[nodiscard]] u32 convolutionEqConstantBytes(ref<const BlockFormat> format_) noexcept;
+
+	[[nodiscard]] u32 convolutionEqStateBytes(ref<const BlockFormat> format_) noexcept;
+
+	void finalizeConvolutionEq(
+		ref<const BlockFormat> format_,
+		std::span<const f32> values_,
+		std::span<std::byte> constants_,
+		ref<const Transforms> transforms_
+	) noexcept;
+
+	void processConvolutionEq(ref<const ProcessArgs> args_) noexcept;
 }

@@ -64,7 +64,7 @@ namespace {
 	/** Per channel the history or overlap, then one scratch frame in time and one in bins. */
 	[[nodiscard]] u32 stftStateBytes(ref<const BlockFormat> format_) noexcept;
 
-	void noFinalize(ref<const BlockFormat>, std::span<const f32>, std::span<std::byte>, ref<const RealFft>) noexcept;
+	void noFinalize(ref<const BlockFormat>, std::span<const f32>, std::span<std::byte>, ref<const Transforms>) noexcept;
 
 	/** Silence without `in`, nothing to do if the executor already placed the samples in `out`. */
 	void processCopy(ref<const ProcessArgs> args_) noexcept;
@@ -102,6 +102,10 @@ namespace {
 			sizeOf<ParametricEqState>, finalizeParametricEq, processParametricEq
 		},
 		{
+			"convolutionEq", Domain::eTime, Domain::eTime, true, true, fftEqParameters, zero, convolutionEqConstantBytes,
+			convolutionEqStateBytes, finalizeConvolutionEq, processConvolutionEq
+		},
+		{
 			"analysis", Domain::eTime, Domain::eSpectral, false, false, {}, zero, zero,
 			stftStateBytes, noFinalize, processAnalysis
 		},
@@ -117,6 +121,13 @@ namespace {
 ref<const NodeInfo> hg::engine::audio::dsp::nodeInfo(const NodeKind kind_) noexcept {
 	::hg::assertd(std::to_underlying(kind_) < nodes.size());
 	return nodes[std::to_underlying(kind_)];
+}
+
+f32 hg::engine::audio::dsp::fftEqCurve(std::span<const f32, 10> gains_, const f32 frequency_) noexcept {
+	// 0 Hz gives -infinity, which clamps to the first band
+	const auto position = std::clamp(std::log2(frequency_ / 31.25F), 0.F, 9.F);
+	const auto band = std::min(static_cast<u32>(position), 8u);
+	return std::lerp(gains_[band], gains_[band + 1u], position - static_cast<f32>(band));
 }
 
 f32 hg::engine::audio::dsp::sanitize(ref<const ParameterInfo> info_, const f32 value_) noexcept {
@@ -148,7 +159,7 @@ namespace {
 		return floats * static_cast<u32>(sizeof(f32));
 	}
 
-	void noFinalize(ref<const BlockFormat>, std::span<const f32>, std::span<std::byte>, ref<const RealFft>) noexcept {}
+	void noFinalize(ref<const BlockFormat>, std::span<const f32>, std::span<std::byte>, ref<const Transforms>) noexcept {}
 
 	void processCopy(ref<const ProcessArgs> args_) noexcept {
 		const auto count = static_cast<std::size_t>(args_.format.channels) * args_.format.blockSize;
@@ -173,7 +184,7 @@ namespace {
 			const auto history = floats.subspan(std::size_t { channel } * latency, latency);
 			for (u32 hop = 0; hop < frames; ++hop) {
 				const auto in = args_.in + channel * format.blockSize + hop * hopSize;
-				analyse(args_.fft, history, args_.window, scratch, { in, hopSize }, frame);
+				analyse(args_.transforms.stft, history, args_.window, scratch, { in, hopSize }, frame);
 
 				std::memcpy(args_.out + static_cast<std::size_t>(channel * frames + hop) * bins * 2u, frame.data(), frame.size_bytes());
 			}
@@ -196,7 +207,7 @@ namespace {
 				std::memcpy(frame.data(), args_.in + static_cast<std::size_t>(channel * frames + hop) * bins * 2u, frame.size_bytes());
 
 				const auto out = args_.out + channel * format.blockSize + hop * hopSize;
-				synthesise(args_.fft, overlap, args_.window, scratch, frame, { out, hopSize });
+				synthesise(args_.transforms.stft, overlap, args_.window, scratch, frame, { out, hopSize });
 			}
 		}
 	}

@@ -13,7 +13,7 @@ void hg::engine::audio::dsp::finalizeGain(
 	ref<const BlockFormat>,
 	std::span<const f32> values_,
 	std::span<std::byte> constants_,
-	ref<const RealFft>
+	ref<const Transforms>
 ) noexcept {
 	writeConstants<f32>(constants_, toLinear(parameterValue(NodeKind::eGain, values_, 0u)));
 }

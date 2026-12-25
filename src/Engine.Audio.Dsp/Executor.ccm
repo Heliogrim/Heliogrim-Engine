@@ -39,18 +39,17 @@ export namespace hg::engine::audio::dsp {
 		ref<VoiceState> operator=(mref<VoiceState>) = delete;
 
 	private:
-		/** What the state was laid out for, checked on every use. */
 		sptr<const CompiledGraph> _compiled;
 		BlockFormat _format;
 
-		// Declared before the views into it
 		uptr<arena_type> _arena;
 
 		std::span<std::byte> _constants;
 		std::span<std::byte> _state;
 		std::span<f32> _parameters;
+		std::span<u32> _generations;
+
 		std::span<f32> _buffers;
-		/** Floats per buffer, enough for the spectral layout. */
 		std::size_t _stride = 0uz;
 
 	private:

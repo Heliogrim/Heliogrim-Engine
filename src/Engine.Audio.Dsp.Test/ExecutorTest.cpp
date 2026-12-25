@@ -57,7 +57,8 @@ namespace hg::test {
 			std::span<const f32> firstFilter_,
 			std::span<const f32> secondFilter_,
 			ref<const BandGains> first_,
-			ref<const BandGains> second_
+			ref<const BandGains> second_,
+			ptr<std::vector<f32>> reordered_ = nullptr
 		);
 
 		/** `reorderDifferenceDb` with low passes at 1 and 4 kHz as the filters. */
@@ -79,12 +80,35 @@ namespace hg::test {
 		for (const auto rate : { 44100u, 48000u, 96000u }) {
 			const std::pair<ptr<const char>, f64> rows[] {
 				{ "low passes", reorderDifferenceDb(rate, first, second) },
-				{ "parametric EQs", reorderDifferenceDb(rate, eParametricEq, firstBells, secondBells, firstOfBells, secondOfBells) }
+				{ "parametric EQs", reorderDifferenceDb(rate, eParametricEq, firstBells, secondBells, firstOfBells, secondOfBells) },
+				{ "convolution EQs", reorderDifferenceDb(rate, eConvolutionEq, second, first, first, second) }
 			};
 			for (const auto& [filters, difference] : rows) {
 				std::cout << "reorder difference, moderate curves, " << filters << ", " << rate << " Hz: " << difference << " dB\n";
 				EXPECT_LT(difference, -40.) << filters << " " << rate;
 			}
+		}
+	}
+
+	TEST(Executor, ConvolutionEqCurvesChangeTheReorderedChain) {
+		constexpr auto first = BandGains { 3.F, 2.F, 0.F, -2.F, -3.F, 0.F, 2.F, 4.F, 2.F, 0.F };
+		constexpr auto second = BandGains { 0.F, -3.F, -6.F, -3.F, 0.F, 3.F, 3.F, 0.F, -3.F, -6.F };
+
+		for (const auto rate : rates) {
+			auto output = std::vector<f32> {};
+			auto flat = std::vector<f32> {};
+			reorderDifferenceDb(rate, eConvolutionEq, second, first, first, second, &output);
+			reorderDifferenceDb(rate, eConvolutionEq, BandGains {}, BandGains {}, first, second, &flat);
+
+			const auto effect = levelDb(output, 0uz) - levelDb(flat, 0uz);
+			auto apart = output;
+			for (auto i = 0uz; i < apart.size(); ++i) {
+				apart[i] -= flat[i];
+			}
+			const auto change = levelDb(apart, 0uz) - levelDb(flat, 0uz);
+			std::cout << "convolution EQs against flat ones, " << rate << " Hz: difference " << change
+				<< " dB, level " << effect << " dB\n";
+			EXPECT_GT(change, -10.) << rate;
 		}
 	}
 
@@ -252,7 +276,7 @@ namespace hg::test {
 		auto in = std::vector<f32>(minStftSize);
 		auto bins = std::vector<std::complex<f32>>(stftBins(mono48k));
 		in[0] = 1.F;
-		finalized.fft().forward(in, bins);
+		finalized.transforms().stft.forward(in, bins);
 		EXPECT_NEAR(bins[stftBins(mono48k) - 1u].real(), 1.F, 1e-5F);
 	}
 
@@ -362,7 +386,7 @@ namespace hg::test {
 
 			auto pool = memory::PagePool { memory::Tag::eAudio };
 			auto graph = Graph {};
-			const auto ids = row(graph, { eInput, eLowPass, eFftEq, eParametricEq, eGain, eOutput });
+			const auto ids = row(graph, { eInput, eLowPass, eFftEq, eParametricEq, eConvolutionEq, eGain, eOutput });
 			setBells(graph, ids[3]);
 			const auto finalized = build(pool, graph, format);
 			auto voice = VoiceState { pool, finalized };
@@ -492,13 +516,14 @@ namespace hg::test {
 
 			auto pool = memory::PagePool { memory::Tag::eAudio };
 			auto graph = Graph {};
-			const auto ids = row(graph, { eInput, eLowPass, eFftEq, eParametricEq, eGain, eOutput });
+			const auto ids = row(graph, { eInput, eLowPass, eFftEq, eParametricEq, eConvolutionEq, eGain, eOutput });
 			setBells(graph, ids[3]);
 			const auto finalized = build(pool, graph, format);
 			auto voice = VoiceState { pool, finalized };
 			const auto update = prepare(finalized, ids[1], std::array { 2000.F });
 			const auto mask = prepare(finalized, ids[2], std::array { 6.F, 4.F, 2.F, 0.F, -2.F, -4.F, -2.F, 0.F, 3.F, 6.F });
 			const auto bands = prepare(finalized, ids[3], std::array { 1.F, 100.F, 6.F });
+			const auto curve = prepare(finalized, ids[4], std::array { -6.F, -4.F, -2.F, 0.F, 2.F, 4.F, 2.F, 0.F, -3.F, -6.F });
 
 			const auto input = noise(std::size_t { format.blockSize } * format.channels);
 			auto output = std::vector<f32>(input.size());
@@ -513,6 +538,7 @@ namespace hg::test {
 					apply(finalized, voice, update);
 					apply(finalized, voice, mask);
 					apply(finalized, voice, bands);
+					apply(finalized, voice, curve);
 				}
 				render(finalized, voice, input, output);
 			}
@@ -727,7 +753,8 @@ namespace hg::test {
 			std::span<const f32> firstFilter_,
 			std::span<const f32> secondFilter_,
 			ref<const BandGains> first_,
-			ref<const BandGains> second_
+			ref<const BandGains> second_,
+			ptr<std::vector<f32>> reordered_
 		) {
 			auto pool = memory::PagePool { memory::Tag::eAudio };
 			auto graph = Graph {};
@@ -757,6 +784,10 @@ namespace hg::test {
 				auto voice = VoiceState { pool, finalized };
 				latency[i] = finalized.latency();
 				output[i] = play(finalized, voice, input.size() + latency[i], input);
+			}
+
+			if (reordered_ != nullptr) {
+				reordered_->assign(output[0].begin() + latency[0] + minStftSize, output[0].begin() + latency[0] + input.size());
 			}
 
 			auto difference = 0.;

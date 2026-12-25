@@ -25,7 +25,7 @@ NodeUpdate::NodeUpdate(ref<const FinalizedGraph> graph_, const NodeId node_, std
 
 	const auto constantBytes = info.constantBytes(_format);
 	_constants.resize((constantBytes + FinalizedGraph::alignment - 1uz) / FinalizedGraph::alignment);
-	info.finalize(_format, _values, std::as_writable_bytes(std::span { _constants }).first(constantBytes), graph_.fft());
+	info.finalize(_format, _values, std::as_writable_bytes(std::span { _constants }).first(constantBytes), graph_.transforms());
 }
 
 NodeUpdate hg::engine::audio::dsp::prepare(ref<const FinalizedGraph> graph_, const NodeId node_, std::span<const f32> values_) {
@@ -41,8 +41,10 @@ void hg::engine::audio::dsp::apply(ref<const FinalizedGraph> graph_, ref<VoiceSt
 		return;
 	}
 
-	const auto& slot = graph_.slots()[static_cast<std::size_t>(found - graph_.compiled().nodes().data())];
+	const auto index = static_cast<std::size_t>(found - graph_.compiled().nodes().data());
+	const auto& slot = graph_.slots()[index];
 	const auto constants = std::as_bytes(std::span { update_._constants }).first(nodeInfo(found->kind).constantBytes(update_._format));
 	std::ranges::copy(update_._values, voice_._parameters.subspan(slot.parameters).begin());
 	std::ranges::copy(constants, voice_._constants.subspan(slot.constants).begin());
+	++voice_._generations[index];
 }

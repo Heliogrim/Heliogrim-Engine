@@ -10,12 +10,6 @@ using namespace hg::engine::audio::dsp;
 using namespace hg::engine;
 using namespace hg;
 
-namespace hg::engine::audio::dsp {
-	namespace {
-		[[nodiscard]] constexpr std::size_t aligned(const std::size_t bytes_) noexcept;
-	}
-}
-
 FinalizedGraph::FinalizedGraph(
 	ref<memory::PagePool> pool_,
 	mref<sptr<const CompiledGraph>> compiled_,
@@ -23,7 +17,7 @@ FinalizedGraph::FinalizedGraph(
 ) :
 	_compiled(std::move(compiled_)),
 	_format(format_),
-	_fft(format_.stftSize),
+	_transforms { RealFft { format_.stftSize }, RealFft { 2u * partitionSize(format_) } },
 	_arena(make_uptr<arena_type>(pool_)) {
 	const auto nodes = _compiled->nodes();
 
@@ -70,8 +64,8 @@ FinalizedGraph::FinalizedGraph(
 		for (const auto& parameter : nodes[i].parameters) {
 			_parameters[parameters++] = parameter.value;
 		}
-		constantBytes += aligned(info.constantBytes(_format));
-		_stateBytes += aligned(stateBytes);
+		constantBytes += alignedUp(info.constantBytes(_format));
+		_stateBytes += alignedUp(stateBytes);
 	}
 
 	const auto allocated = std::max(constantBytes, alignment);
@@ -84,7 +78,7 @@ FinalizedGraph::FinalizedGraph(
 			_format,
 			_parameters.subspan(_slots[i].parameters, nodes[i].parameters.size()),
 			_constants.subspan(_slots[i].constants, info.constantBytes(_format)),
-			_fft
+			_transforms
 		);
 	}
 }
@@ -97,8 +91,8 @@ ref<const BlockFormat> FinalizedGraph::format() const noexcept {
 	return _format;
 }
 
-ref<const RealFft> FinalizedGraph::fft() const noexcept {
-	return _fft;
+ref<const Transforms> FinalizedGraph::transforms() const noexcept {
+	return _transforms;
 }
 
 std::span<const f32> FinalizedGraph::window() const noexcept {
@@ -133,14 +127,4 @@ FinalizedGraph hg::engine::audio::dsp::finalize(
 	::hg::assertrt(compiled_ != nullptr);
 	::hg::assertrt(isValid(format_));
 	return FinalizedGraph { pool_, std::move(compiled_), format_ };
-}
-
-/**/
-
-namespace hg::engine::audio::dsp {
-	namespace {
-		[[nodiscard]] constexpr std::size_t aligned(const std::size_t bytes_) noexcept {
-			return (bytes_ + FinalizedGraph::alignment - 1uz) & ~(FinalizedGraph::alignment - 1uz);
-		}
-	}
 }

@@ -60,6 +60,11 @@ namespace hg::test {
 			{ eInput, eAnalysis, eFftEq, eSynthesis, eParametricEq, eAnalysis, eFftEq, eSynthesis, eOutput },
 			{ eInput, eParametricEq, eAnalysis, eFftEq, eFftEq, eSynthesis, eOutput }
 		);
+		expectOneSection(
+			{ eFftEq, eConvolutionEq, eFftEq },
+			{ eInput, eAnalysis, eFftEq, eSynthesis, eConvolutionEq, eAnalysis, eFftEq, eSynthesis, eOutput },
+			{ eInput, eConvolutionEq, eAnalysis, eFftEq, eFftEq, eSynthesis, eOutput }
+		);
 	}
 
 	TEST(Compiler, MovedFromGraphOutlivesItsTarget) {

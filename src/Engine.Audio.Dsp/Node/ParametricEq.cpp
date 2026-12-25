@@ -18,7 +18,7 @@ void hg::engine::audio::dsp::finalizeParametricEq(
 	ref<const BlockFormat> format_,
 	std::span<const f32> values_,
 	std::span<std::byte> constants_,
-	ref<const RealFft>
+	ref<const Transforms>
 ) noexcept {
 	auto bands = std::array<Band, parametricEqBands> {};
 	for (u32 band = 0; band < parametricEqBands; ++band) {

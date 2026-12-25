@@ -13,7 +13,7 @@ void hg::engine::audio::dsp::finalizeSine(
 	ref<const BlockFormat> format_,
 	std::span<const f32> values_,
 	std::span<std::byte> constants_,
-	ref<const RealFft>
+	ref<const Transforms>
 ) noexcept {
 	writeConstants<SineConstants>(
 		constants_,
