@@ -1,0 +1,138 @@
+export module Engine.Cell:CellStreaming;
+
+import Engine.ACS;
+import Engine.Common;
+import Engine.Diagnostics;
+import :CellBackend;
+import :CellCoord;
+import :CellIndex;
+import :CellManifest;
+import :CellState;
+import :CellStreamer;
+import :StepClock;
+
+// Engine.Core forward-declares Level and CellStreaming, so both stay attached to the global module.
+extern "C++" {
+	namespace hg::engine::core {
+		class Universe;
+	}
+}
+
+export extern "C++" {
+	namespace hg::engine::core {
+		class Level;
+	}
+}
+
+export namespace hg::engine::cell {
+	struct CellMembers {
+		DenseSet<owner_ptr<Actor>> actors;
+		acs::DomainId hint = acs::volatileDomain;
+	};
+
+	extern "C++" class CellStreaming {
+	private:
+		struct PendingMove {
+			acs::Uid uid;
+			nmpt<Actor> actor;
+			CellKey to;
+		};
+
+	public:
+		CellStreaming(ref<core::Universe> universe_, mref<CellManifest> manifest_);
+
+		CellStreaming(ref<const CellStreaming>) = delete;
+
+		CellStreaming(mref<CellStreaming>) = delete;
+
+		~CellStreaming();
+
+	private:
+		ptr<core::Universe> _universe;
+		CellManifest _manifest;
+		CellIndex _index;
+		// shortcut: grows unbounded, drained when Task 8a's step routes the diagnostics to the log
+		diag::CollectingSink _sink;
+		SteadyStepClock _clock;
+		NullCellBackend _nullBackend;
+		CellStreamer _streamer;
+
+		DenseMap<CellKey, CellMembers> _members;
+		DenseMap<ptr<const Actor>, CellKey> _owners;
+
+		// Cells of the current manifest per level guid; rebuilt by adoptLevel.
+		DenseMap<Guid, DenseSet<CellKey>> _levelCells;
+
+	public:
+		/**
+		 * @returns the cells of the current manifest the level owns; empty for a level that never joined
+		 */
+		[[nodiscard]] ref<const DenseSet<CellKey>> cellsOf(ref<const core::Level> level_) const noexcept;
+
+	public:
+		/**
+		 * Replaces the manifest in place (the streamer keeps its references), rebuilds the index and every level's cells.
+		 * Only while no cell is resident or requested.
+		 */
+		void setManifest(mref<CellManifest> manifest_);
+
+		/**
+		 * Swaps the cell backend; the backend must outlive the cell streaming. Only while no cell is resident.
+		 */
+		void setBackend(ref<CellBackend> backend_);
+
+		[[nodiscard]] f64 leafSize() const noexcept;
+
+		[[nodiscard]] ref<const CellIndex> index() const noexcept;
+
+		[[nodiscard]] ref<const CellManifest> manifest() const noexcept;
+
+		[[nodiscard]] ref<CellStreamer> streamer() noexcept;
+
+	public:
+		[[nodiscard]] CellState state(const CellKey key_) const noexcept;
+
+		[[nodiscard]] SourceId addSource(mref<StreamingSource> source_);
+
+		void updateSource(const SourceId id_, ref<const math::WorldPosition> position_);
+
+		void removeSource(const SourceId id_);
+
+		void pin(const CellKey key_);
+
+		void unpin(const CellKey key_);
+
+	public:
+		/**
+		 * Homes an actor into the cell's domain hint; the owning level is the one the manifest row names.
+		 * @returns the actor's address, or nullptr if the cell has no row, its level is not in the universe or no domain is left
+		 */
+		ptr<Actor> addMember(const CellKey key_, mref<VolatileActor<>> actor_);
+
+		/**
+		 * The one entry point to destroy a cell member: deactivation, editor, teardown and the destroy barrier.
+		 * @returns false if the actor is no cell member
+		 */
+		bool destroyMember(const nmpt<Actor> actor_);
+
+		[[nodiscard]] Opt<CellKey> cellOf(ref<const Actor> actor_) const noexcept;
+
+		[[nodiscard]] std::span<const owner_ptr<Actor>> members(const CellKey key_) const noexcept;
+
+		[[nodiscard]] acs::DomainId hintOf(const CellKey key_) const noexcept;
+
+	public:
+		/**
+		 * Gives a level its cells from the current manifest; called when a level joins the universe.
+		 */
+		void adoptLevel(ref<core::Level> level_);
+
+		/**
+		 * Destroys every cell member homed in the level; called before the level leaves the universe.
+		 */
+		void destroyLevelMembers(ref<const core::Level> level_);
+
+	private:
+		void destroyAllMembers();
+	};
+}

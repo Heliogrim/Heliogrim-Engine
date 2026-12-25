@@ -160,6 +160,25 @@ namespace hg::test {
 		EXPECT_EQ(rig.countBeginLoads(cell(5, 4)), 0u);
 	}
 
+	TEST(CellStreamer, SetBackendCancelsInFlightLoads) {
+		auto rig = Rig {};
+		rig.backend.loadLatency = 5u;
+		(void)rig.streamer.addSource(viewer(4, 4));
+		rig.step();
+		ASSERT_FALSE(rig.backend.beginSlots.empty());
+		const auto key = rig.backend.beginLoads.front();
+		ASSERT_EQ(rig.streamer.state(key), CellState::eLoading);
+
+		auto other = FakeCellBackend { rig.clock };
+		rig.streamer.setBackend(other);
+		EXPECT_EQ(rig.backend.cancels.size(), rig.backend.beginSlots.size());
+		EXPECT_EQ(rig.streamer.state(key), CellState::eUnloaded);
+
+		rig.step(4u);
+		EXPECT_FALSE(other.beginLoads.empty());
+		EXPECT_EQ(rig.backend.cancels.size(), rig.backend.beginSlots.size());
+	}
+
 	TEST(CellStreamer, CancelLoadingCallsCancelLoad) {
 		auto budgets = testBudgets();
 		budgets.maxCellRequests = 1u;
@@ -408,5 +427,18 @@ namespace hg::test {
 		EXPECT_EQ(got.streamMargin, 48.0);
 		EXPECT_EQ(got.minResidentSteps, 5u);
 		EXPECT_EQ(got.groupMaxActors, 3u);
+	}
+
+	TEST(CellStreamer, NullBackendNeverLoads) {
+		auto backend = cell::NullCellBackend {};
+		const auto row = cell::ManifestRow { cell(0, 0), LevelGuid { 1u, u16 { 2u }, u16 { 2u }, 3uLL }, "cell", 10uLL, 1u, -10.f, 10.f };
+		EXPECT_FALSE(backend.beginLoad(cell(0, 0), cell::ResidentSlot { 1u }, row, {}));
+		backend.cancelLoad(cell::ResidentSlot { 1u });
+		auto calls = 0u;
+		backend.drainCompleted([&](cell::ResidentSlot, bool, u64) { ++calls; });
+		EXPECT_EQ(calls, 0u);
+		EXPECT_EQ(backend.activateNextGroup(cell::ResidentSlot { 1u }, at(0.0, 0.0, 0.0)), cell::GroupOutcome::eNone);
+		EXPECT_TRUE(backend.destroyNextMembers(cell::ResidentSlot { 1u }, 4u));
+		EXPECT_TRUE(backend.release(cell::ResidentSlot { 1u }));
 	}
 }

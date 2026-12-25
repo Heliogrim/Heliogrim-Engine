@@ -12,6 +12,10 @@ namespace hg::engine::core {
 	class Level;
 }
 
+namespace hg::engine::cell {
+	class CellStreaming;
+}
+
 namespace hg::engine::scene {
 	class SceneBase;
 }
@@ -41,12 +45,27 @@ namespace hg::engine::core {
 
 	private:
 		uptr<scene::SceneBase> _scene;
+		uptr<cell::CellStreaming> _cellStreaming;
+
+	public:
+		/**
+		 * Destroys a cell member through the cell streaming.
+		 * @returns false if there is no cell streaming or the actor is no cell member
+		 */
+		bool destroyCellMember(nmpt<Actor> actor_) const;
 
 	public:
 		// Registers each non-null actor with the scene once.
 		void publishActors(std::span<const ptr<Actor>> actors_);
 
 		[[nodiscard]] nmpt<scene::SceneBase> getScene() const noexcept;
+
+		/**
+		 * @returns the cell streaming of this universe; valid until teardown()
+		 */
+		[[nodiscard]] ref<cell::CellStreaming> getCellStreaming() const noexcept;
+
+		[[nodiscard]] bool hasCellStreaming() const noexcept;
 
 	private:
 		// Question: Should we use Arc<ExclusiveResource< ...<core::Level> >> instead?

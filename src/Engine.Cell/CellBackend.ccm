@@ -38,4 +38,22 @@ export namespace hg::engine::cell {
 		/** @returns true once the slot's resources are gone and the slot may be reused. */
 		[[nodiscard]] virtual bool release(const ResidentSlot slot_) = 0;
 	};
+
+	/**
+	 * Backend of a cell set without cell packages; every load is refused, so streaming stays inert.
+	 */
+	class NullCellBackend final : public CellBackend {
+	public:
+		[[nodiscard]] bool beginLoad(const CellKey key_, const ResidentSlot slot_, ref<const ManifestRow> row_, ref<const math::vec3> focus_) override;
+
+		void cancelLoad(const ResidentSlot slot_) override;
+
+		void drainCompleted(const FnRef<void(ResidentSlot, bool, u64)> fn_) override;
+
+		[[nodiscard]] GroupOutcome activateNextGroup(const ResidentSlot slot_, ref<const math::WorldPosition> nearest_) override;
+
+		[[nodiscard]] bool destroyNextMembers(const ResidentSlot slot_, const u32 maxActors_) override;
+
+		[[nodiscard]] bool release(const ResidentSlot slot_) override;
+	};
 }

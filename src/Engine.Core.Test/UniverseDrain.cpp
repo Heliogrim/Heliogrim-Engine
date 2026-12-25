@@ -160,6 +160,23 @@ namespace Core {
 		EXPECT_TRUE(universe->getLevels().empty());
 	}
 
+	TEST(UniverseDrain, LevelCallsAfterTeardownSkipCellStreaming) {
+		const auto universe = makeUniverse();
+		const auto level = make_root_like_level();
+		universe->teardown();
+		ASSERT_FALSE(universe->hasCellStreaming());
+
+		/* An attached level reaches the cell streaming lookup in destroyActor; only the hasCellStreaming guard keeps it off the dead instance. */
+		level->setOwnerUniverse(Some<ref<core::Universe>>(*universe));
+		EXPECT_FALSE(level->destroyActor(nmpt<Actor> {}));
+
+		EXPECT_NO_FATAL_FAILURE(universe->removeLevel(level));
+		EXPECT_TRUE(universe->getLevels().empty());
+		universe->addLevel(clone(level));
+		EXPECT_TRUE(universe->getLevels().empty());
+		EXPECT_FALSE(universe->hasCellStreaming());
+	}
+
 	TEST(UniverseDrain, EmptyDrainIsNoOp) {
 		TestEngine engine {};
 		bool fired = false;

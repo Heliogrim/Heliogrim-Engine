@@ -45,6 +45,18 @@ extern "C++" {
 		_actors.clear();
 	}
 
+	void engine::core::Level::setBounding(cref<math::Bounding> bounding_) noexcept {
+		_bounding = bounding_;
+	}
+
+	void engine::core::Level::setOwnerUniverse(mref<Opt<ref<engine::core::Universe>>> owner_) {
+		_universe = ::hg::move(owner_);
+	}
+
+	void engine::core::Level::markUnknownData() noexcept {
+		_unknownData = true;
+	}
+
 	bool engine::core::Level::isRootLike() const noexcept {
 		return _bounding.center() == level_root_bounding.center() &&
 			_bounding.extent() == level_root_bounding.extent();
@@ -62,24 +74,12 @@ extern "C++" {
 		return _bounding;
 	}
 
-	void engine::core::Level::setBounding(cref<math::Bounding> bounding_) noexcept {
-		_bounding = bounding_;
-	}
-
 	Opt<ref<engine::core::Universe>> engine::core::Level::getUniverse() const noexcept {
 		return _universe;
 	}
 
-	void engine::core::Level::setOwnerUniverse(mref<Opt<ref<engine::core::Universe>>> owner_) {
-		_universe = ::hg::move(owner_);
-	}
-
 	bool engine::core::Level::carriesUnknownData() const noexcept {
 		return _unknownData;
-	}
-
-	void engine::core::Level::markUnknownData() noexcept {
-		_unknownData = true;
 	}
 
 	engine::acs::DomainId engine::core::Level::domain() {
@@ -99,13 +99,10 @@ extern "C++" {
 		return actor;
 	}
 
-	std::span<const owner_ptr<Actor>> engine::core::Level::getActors() const noexcept {
-		return std::span { _actors.values() };
-	}
-
 	bool engine::core::Level::destroyActor(const nmpt<Actor> actor_) {
 		if (not _actors.contains(actor_.get())) [[unlikely]] {
-			return false;
+			// Only the level a cell member is homed in may destroy it.
+			return not _universe.is_null() && _universe->hasCellStreaming() && actor_->getLevel().address() == this && _universe->destroyCellMember(actor_);
 		}
 
 		const auto attachedTo = actor_->getUniverse();
@@ -118,6 +115,10 @@ extern "C++" {
 
 		VolatileActor<>::destroy(actor_.get());
 		return true;
+	}
+
+	std::span<const owner_ptr<Actor>> engine::core::Level::getActors() const noexcept {
+		return std::span { _actors.values() };
 	}
 
 	ptr<Actor> engine::core::Level::homeActor(mref<VolatileActor<>> actor_) {

@@ -24,17 +24,20 @@ make_test_project(
 		${PROJECT_NAME}::Editor.UI.View
 		${PROJECT_NAME}::Engine.Assets
 		${PROJECT_NAME}::Engine.Async
+		${PROJECT_NAME}::Engine.Cell
 		${PROJECT_NAME}::Engine.Common
 		${PROJECT_NAME}::Engine.Config
 		${PROJECT_NAME}::Engine.Config.Providers
 		${PROJECT_NAME}::Engine.Core
 		${PROJECT_NAME}::Engine.Event
 		${PROJECT_NAME}::Engine.Graphics.Render.Passes
+		${PROJECT_NAME}::Engine.Level
 		${PROJECT_NAME}::Engine.Graphics.RenderGraph
 		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Device
 		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Renderer
 		${PROJECT_NAME}::Engine.Reflow
 		${PROJECT_NAME}::Engine.Reflow.Uikit
+		${PROJECT_NAME}::Engine.Scene
 		${PROJECT_NAME}::Engine.Scheduler
 		${PROJECT_NAME}::Heliogrim
 )

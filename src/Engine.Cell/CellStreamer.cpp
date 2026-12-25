@@ -68,6 +68,39 @@ void CellStreamer::unpin(const CellKey key_) {
 	_pinned.erase(key_);
 }
 
+void CellStreamer::setBackend(ref<CellBackend> backend_) {
+	/* Loaded or unloading slots would stay bound to the old backend. */
+	for (const auto& [key, slot] : _slots) {
+		const auto state = _entries[static_cast<u32>(slot)].state;
+		::hg::assertrt(state == CellState::eUnloaded || state == CellState::eRequested || state == CellState::eLoading);
+	}
+	cancelInFlight();
+	_backend = std::addressof(backend_);
+}
+
+void CellStreamer::cancelInFlight() {
+	/* In-flight loads belong to the current backend; cancel them there so no slot outlives its backend. */
+	auto pending = Vector<CellKey> {};
+	for (const auto& [key, slot] : _slots) {
+		auto& entry = _entries[static_cast<u32>(slot)];
+		if (entry.state == CellState::eLoading) {
+			_backend->cancelLoad(slot);
+			_bytesInFlight -= entry.requestBytes;
+		}
+		if (entry.state == CellState::eLoading || entry.state == CellState::eRequested) {
+			pending.push_back(key);
+		}
+	}
+	for (const auto& key : pending) {
+		const auto it = _slots.find(key);
+		if (_entries[static_cast<u32>(it->second)].indexed) {
+			_index->setResident(key, false);
+		}
+		_freeSlots.push_back(it->second);
+		_slots.erase(it);
+	}
+}
+
 void CellStreamer::resetFailure(const CellKey key_) {
 	_failed.erase(key_);
 }

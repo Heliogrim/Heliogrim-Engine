@@ -8,6 +8,7 @@ export import :CellIndex;
 export import :CellManifest;
 export import :CellState;
 export import :CellStreamer;
+export import :CellStreaming;
 export import :Codes;
 export import :Layers;
 export import :StepClock;
