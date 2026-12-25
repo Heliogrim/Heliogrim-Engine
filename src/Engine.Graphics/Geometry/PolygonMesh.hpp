@@ -1,5 +1,6 @@
 #pragma once
 
+#include "GeometryRecords.hpp"
 #include "Mesh.hpp"
 #include "../Buffer/SparseBufferView.hpp"
 
@@ -19,7 +20,11 @@ namespace hg::engine::graphics {
 		 */
 		constexpr PolygonMesh() noexcept = default;
 
-		PolygonMesh(mref<vertex_buffer_type> vertices_, mref<index_buffer_type> indices_) noexcept;
+		PolygonMesh(
+			mref<vertex_buffer_type> vertices_,
+			mref<index_buffer_type> indices_,
+			const GeometryId geometry_ = {}
+		) noexcept;
 
 		~PolygonMesh();
 
@@ -76,5 +81,12 @@ namespace hg::engine::graphics {
 		 * @returns A ref&lt;IndexBuffer&gt;
 		 */
 		[[nodiscard]] ref<index_buffer_type> indices() noexcept;
+
+	protected:
+		/** Entry in the geometry tables; invalid if the mesh is not registered. */
+		GeometryId _geometry;
+
+	public:
+		[[nodiscard]] GeometryId geometry() const noexcept;
 	};
 }

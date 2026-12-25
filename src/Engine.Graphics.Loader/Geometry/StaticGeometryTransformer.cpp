@@ -109,6 +109,8 @@ static smr<StaticGeometryResource> loadWithAssimp(
 
 	Vector<u32> indices {};
 	Vector<vertex> vertices {};
+	// One per source mesh, relative to this asset's own indices.
+	auto sections = Vector<IndexRange> {};
 
 	/**/
 
@@ -128,6 +130,7 @@ static smr<StaticGeometryResource> loadWithAssimp(
 			indices.reserve(indices.size() + fc * 3uL);
 			// face indices are mesh-local; they address this mesh's vertices, appended after the previous meshes'
 			const auto vertexBase = static_cast<u32>(vertices.size());
+			const auto firstIndex = static_cast<u32>(indices.size());
 
 			for (u32 j = 0; j < fc; ++j) {
 
@@ -136,6 +139,7 @@ static smr<StaticGeometryResource> loadWithAssimp(
 					indices.push_back(vertexBase + face.mIndices[k]);
 				}
 			}
+			sections.push_back({ firstIndex, static_cast<u32>(indices.size()) - firstIndex });
 
 			/**/
 
@@ -344,21 +348,53 @@ static smr<StaticGeometryResource> loadWithAssimp(
 
 	/**/
 
+	const auto firstPooledIndex = static_cast<u32>(indexBuffer->offset() / sizeof(u32));
+	for (auto& section : sections) {
+		section.firstIndex += firstPooledIndex;
+	}
+
+	const auto bounds = computeBounds(vertices);
+	// An invalid id if there are no sections or a range lies outside the pools; the mesh still loads.
+	const auto geometry = pool_->geometryTables().add(
+		{
+			.localSphere = bounds.localSphere,
+			.localMin = bounds.localMin,
+			.localMax = bounds.localMax,
+			.vertexOffset = static_cast<u32>(vertexBuffer->offset() / sizeof(vertex)),
+			.sections = sections
+		},
+		pool_->poolLimits()
+	).value_or(GeometryId {});
+
 	using derived_type = ::hg::engine::resource::CopyOnWriteResource<StaticGeometryResource::value_type>;
-	auto dst = make_smr<StaticGeometryResource, derived_type>(
-		new derived_type(
-			pool_->device()->graphicsQueue()->retire(),
-			new StaticGeometryResource::value_type(std::move(vertexBuffer), std::move(indexBuffer)),
-			[](ptr<StaticGeometryResource::value_type> value_) {
-				// Ranges go back to the pool that owns them (found from the view, see releaseOwnedBuffer).
-				auto vertices = std::move(value_->vertices());
-				auto indices = std::move(value_->indices());
-				delete value_;
-				pool::GlobalResourcePool::releaseOwnedBuffer(std::move(vertices));
-				pool::GlobalResourcePool::releaseOwnedBuffer(std::move(indices));
-			}
-		)
-	);
+	auto dst = smr<StaticGeometryResource> { nullptr };
+	try {
+		dst = make_smr<StaticGeometryResource, derived_type>(
+			new derived_type(
+				pool_->device()->graphicsQueue()->retire(),
+				new StaticGeometryResource::value_type(std::move(vertexBuffer), std::move(indexBuffer), geometry),
+				[](ptr<StaticGeometryResource::value_type> value_) {
+					// Ranges go back to the pool that owns them (found from the view, see releaseOwnedBuffer).
+					const auto id = value_->geometry();
+					auto vertices = std::move(value_->vertices());
+					auto indices = std::move(value_->indices());
+					delete value_;
+
+					if (vertices != nullptr) {
+						pool::GlobalResourcePool::releaseOwnedGeometry(*vertices, id);
+					}
+					pool::GlobalResourcePool::releaseOwnedBuffer(std::move(vertices));
+					pool::GlobalResourcePool::releaseOwnedBuffer(std::move(indices));
+				}
+			)
+		);
+	} catch (...) {
+		if (geometry != GeometryId {}) {
+			pool_->geometryTables().remove(geometry);
+		}
+		throw;
+	}
+
 	dst->setAssociation(request_);
 
 	return dst;

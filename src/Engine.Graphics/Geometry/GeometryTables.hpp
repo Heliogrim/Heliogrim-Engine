@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GeometryRecords.hpp"
+#include "Vertex.hpp"
 #include "../Command/RetireQueue.hpp"
 #include "../Pool/TableMirror.hpp"
 
@@ -30,6 +31,15 @@ namespace hg::engine::graphics {
 		u64 vertexCount;
 		u64 indexCount;
 	};
+
+	/** Local space box of the vertices and a sphere (centre, radius) around the box centre. */
+	struct GeometryBounds {
+		math::fvec4 localSphere;
+		math::fvec3 localMin;
+		math::fvec3 localMax;
+	};
+
+	[[nodiscard]] GeometryBounds computeBounds(const std::span<const vertex> vertices_);
 
 	/** CPU side of the device-wide geometry tables; `add`, `remove` and `setCullClass` are thread safe. */
 	class GeometryTables final {

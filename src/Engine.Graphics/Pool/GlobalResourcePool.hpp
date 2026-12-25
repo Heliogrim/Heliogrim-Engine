@@ -53,8 +53,8 @@ namespace hg::engine::graphics::pool {
 	public:
 		[[nodiscard]] cref<sptr<Device>> device() const noexcept;
 
-		/** Valid from `setup()` to `destroy()`. */
-		[[nodiscard]] ref<GeometryTables> geometryTables() noexcept;
+		/** Current sizes of the global vertex and index pools, in elements. */
+		[[nodiscard]] PoolLimits poolLimits() const;
 
 	private:
 		/**
@@ -70,6 +70,10 @@ namespace hg::engine::graphics::pool {
 
 	private:
 		uptr<GeometryTables> _geometryTables;
+
+	public:
+		/** Valid from `setup()` to `destroy()`. */
+		[[nodiscard]] ref<GeometryTables> geometryTables() noexcept;
 
 	private:
 		/**
@@ -130,6 +134,9 @@ namespace hg::engine::graphics::pool {
 		 * Released into nothing (leaked range, view just deleted) when no live pool owns it.
 		 */
 		static void releaseOwnedBuffer(mref<uptr<SparseBufferView>> view_);
+
+		/** An invalid id is ignored. */
+		static void releaseOwnedGeometry(ref<const SparseBufferView> vertices_, const GeometryId id_);
 
 		static void releaseOwnedTexture(nmpt<const SparseTexture> atlas_);
 	};

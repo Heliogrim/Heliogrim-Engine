@@ -79,6 +79,13 @@ ref<engine::graphics::GeometryTables> GlobalResourcePool::geometryTables() noexc
 	return *_geometryTables;
 }
 
+engine::graphics::PoolLimits GlobalResourcePool::poolLimits() const {
+	return {
+		.vertexCount = _globalVertexBuffer.usableSize() / sizeof(vertex),
+		.indexCount = _globalIndexBuffer.usableSize() / sizeof(u32)
+	};
+}
+
 uptr<engine::graphics::SparseBufferView> GlobalResourcePool::allocateIndexBuffer(
 	mref<IndexBufferAllocation> allocation_
 ) {
@@ -248,6 +255,29 @@ void GlobalResourcePool::releaseOwnedBuffer(mref<uptr<SparseBufferView>> view_) 
 		if (pool->_globalIndexBuffer.owns(*view_)) {
 			return pool->releaseIndexBuffer(std::move(view_));
 		}
+	}
+}
+
+void GlobalResourcePool::releaseOwnedGeometry(ref<const SparseBufferView> vertices_, const GeometryId id_) {
+	if (id_ == GeometryId {}) {
+		return;
+	}
+
+	const auto tables = withLock(
+		registryLock,
+		[&]() -> ptr<GeometryTables> {
+			for (auto* const pool : registry) {
+				if (pool->_globalVertexBuffer.owns(vertices_)) {
+					return pool->_geometryTables.get();
+				}
+			}
+			return nullptr;
+		}
+	);
+
+	// Removed outside the registry lock: `remove` defers on the retire queue.
+	if (tables != nullptr) {
+		tables->remove(id_);
 	}
 }
 
