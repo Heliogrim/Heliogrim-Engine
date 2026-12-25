@@ -14,12 +14,10 @@ import Engine.Assets;
 import Engine.Assets.System;
 import Engine.Assets.Type;
 import Engine.Common;
-import Engine.Core.Schedule;
 import Engine.Graphics.Loader;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import Engine.Resource;
-import Engine.Scheduler;
 
 using namespace hg::editor::ui;
 using namespace hg::engine::core;
@@ -98,19 +96,10 @@ void editor::EditorUI::start() {
 
 void editor::EditorUI::stop() {
 
-	// Teardown order: save and unmount the shell UI and drop the panels on the Teardown stage, then the queue, then the owners.
+	// Teardown order: save and unmount the shell UI, drop the panels, then the queue, then the owners.
+	// Runs between frames, so nothing here may wait for a stage.
 	if (_shell != nullptr) {
-		// EditorEngine::stop runs the module stops on a scheduler task and stops the CorePipeline last, so the Teardown stage still advances here.
-		auto unmounted = scheduler::Signal {};
-		scheduler::execOnStage(
-			[this, &unmounted] {
-				unmountShellUi(*_shell, *_notificationHost);
-				_sceneEditorController.reset();
-				unmounted.set();
-			},
-			core::schedule::CorePipeline::Teardown
-		);
-		unmounted.wait();
+		unmountShellUi(*_shell, *_notificationHost);
 	}
 
 	_sceneEditorController.reset();
