@@ -114,6 +114,13 @@ static void initDefaultUi(ref<editor::EditorUI> editorUi_, ref<const sptr<Window
 	);
 	editorUi_._panelRegistry->add(
 		PanelKind {
+			.id = String { "editor.cells" }, .title = String { "Cells" }, .icon = String { "panel.scene-hierarchy" }, .rendersScene = false, .tool = true,
+			.make = [&controller](ref<const uikit::PanelId>, StringView) { return controller.cellView->getView().main; },
+			.saveState = {}
+		}
+	);
+	editorUi_._panelRegistry->add(
+		PanelKind {
 			.id = String { "editor.scene-viewport" }, .title = String { "Viewport" }, .icon = String { "panel.viewport" }, .rendersScene = true, .tool = true,
 			.make = [&controller](ref<const uikit::PanelId>, StringView) { return controller._view->viewport; },
 			.saveState = {}

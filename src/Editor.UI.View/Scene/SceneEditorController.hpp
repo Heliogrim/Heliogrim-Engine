@@ -11,6 +11,7 @@ namespace hg::editor::ui {
 	struct SceneEditorView;
 
 	class AssetBrowserController;
+	class CellViewController;
 	class PropertyController;
 	class SceneHierarchyController;
 }
@@ -34,6 +35,7 @@ namespace hg::editor::ui {
 		UniquePtr<AssetBrowserController> assetBrowser;
 		UniquePtr<PropertyController> properties;
 		UniquePtr<SceneHierarchyController> sceneHierarchy;
+		UniquePtr<CellViewController> cellView;
 
 	public:
 		void setup();

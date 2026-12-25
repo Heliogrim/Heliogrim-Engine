@@ -19,6 +19,7 @@ void SceneEditorController::setup() {
 	assetBrowser = makeAssetBrowser({ .service = _editorServices.assetBrowserService, .basePath = fs::Path {}, .initialPath = None });
 	properties = makeProperty({ .editorUiModel = _editorModel, .service = _editorServices.propertyService });
 	sceneHierarchy = makeSceneHierarchy({ .editorUiModel = _editorModel, .service = _editorServices.sceneHierarchyService });
+	cellView = makeCellView({ .editorUiModel = _editorModel });
 
 	/**/
 
