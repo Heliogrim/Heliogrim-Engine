@@ -472,8 +472,8 @@ namespace hg::test {
 		auto all = Vector<sptr<Widget>> {};
 		collect(gallery, all);
 
-		/* 4 variants x 2 sizes x 5 states, plus the live tooltip button. */
-		EXPECT_EQ(count<uikit::ActionButton>(all), 41uz);
+		/* 4 variants x 2 sizes x 5 states, the live tooltip button and 3 reset buttons. */
+		EXPECT_EQ(count<uikit::ActionButton>(all), 44uz);
 		EXPECT_EQ(count<uikit::SegmentGroup>(all), 3uz);
 		EXPECT_EQ(count<uikit::Checkbox>(all), 30uz);
 		EXPECT_EQ(count<uikit::Toggle>(all), 8uz);
@@ -525,9 +525,18 @@ namespace hg::test {
 			expectStates(row[3], { eDisable });
 		}
 
-		/* 4 states, invalid, clamped and the scrub sample. */
-		EXPECT_EQ(count<uikit::InputFloat>(all), 7uz);
-		EXPECT_EQ(count<uikit::InputText>(all), 2uz);
+		/* 4 states, invalid, clamped, the scrub, the mixed and the changed sample. */
+		EXPECT_EQ(count<uikit::InputFloat>(all), 9uz);
+		EXPECT_EQ(count<uikit::InputText>(all), 3uz);
+
+		/* Both mixed samples and the changed one have a default, so all three labels mark a change. */
+		EXPECT_EQ(count<uikit::FieldLabel>(all), 3uz);
+		for (const auto& widget : all) {
+			if (const auto label = Cast<uikit::FieldLabel>(widget)) {
+				EXPECT_TRUE(hasState(label->labelText(), eSelected));
+				EXPECT_FLOAT_EQ(label->getLayoutState().layoutSize.x, label->labelText()->getText() == "Name" ? 120.F : 160.F);
+			}
+		}
 
 		const auto fieldRows = rowsOf<uikit::InputFloat>(all);
 		ASSERT_EQ(fieldRows.size(), 1uz);
@@ -562,7 +571,18 @@ namespace hg::test {
 		EXPECT_EQ(warningFields, 1uz);
 
 		/* Every primitive lays out with a height, every row fits the panel. */
+		// Without a font the reset glyph has no line height, so neither has the reset button around it.
+		auto glyphSized = Vector<sptr<Widget>> {};
 		for (const auto& widget : all) {
+			if (const auto label = Cast<uikit::FieldLabel>(widget)) {
+				glyphSized.push_back(label->resetButton());
+				collect(label->resetButton(), glyphSized);
+			}
+		}
+
+		for (const auto& widget : all) {
+			const auto sized = not std::ranges::contains(glyphSized, widget);
+
 			const auto dots = std::array { Names::dot, Names::dotOk, Names::dotWarn, Names::dotBad, Names::dotInfo };
 			const auto surface = Cast<uikit::Surface>(widget);
 			const auto kids = widget->children();
@@ -581,12 +601,15 @@ namespace hg::test {
 				Cast<uikit::Toggle>(widget) != nullptr || isLabelStack(widget) || hostsSurface ||
 				(surface != nullptr && std::ranges::contains(dots, StringView { surface->component }));
 
-			if (isPrimitive) {
+			if (isPrimitive && sized) {
 				EXPECT_GT(widget->getLayoutState().layoutSize.y, 0.F) << widget->getTag();
 			}
 
 			if (Cast<uikit::HorizontalLayout>(widget) != nullptr) {
-				EXPECT_GT(widget->getLayoutState().layoutSize.y, 0.F);
+				if (sized) {
+					EXPECT_GT(widget->getLayoutState().layoutSize.y, 0.F);
+				}
+
 				EXPECT_LE(widget->getLayoutState().layoutSize.x, 800.F);
 			}
 		}
@@ -621,8 +644,8 @@ namespace hg::test {
 			}
 		}
 
-		/* 41 buttons, 30 checkboxes, 8 toggles, 2 chips, 5 badges and 3 kbds. */
-		EXPECT_EQ(checkedRoots, 41uz + 30uz + 8uz + 2uz + 5uz + 3uz);
+		/* 44 buttons, 30 checkboxes, 8 toggles, 2 chips, 5 badges and 3 kbds. */
+		EXPECT_EQ(checkedRoots, 44uz + 30uz + 8uz + 2uz + 5uz + 3uz);
 	}
 
 	TEST_F(KitLayout, FieldHostReservesRingSpace) {
