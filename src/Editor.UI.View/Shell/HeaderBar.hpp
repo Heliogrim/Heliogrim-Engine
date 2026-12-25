@@ -13,8 +13,8 @@ namespace hg::editor::ui {
 	class EditorShell;
 
 	/**
-	 * Top bar of the main window: the menu labels on the left and the inert Ctrl K field in the middle.
-	 * Only the View label is a button, it opens the panel list and the layout reset.
+	 * Top bar of the main window: the menu labels, the inert Ctrl K field and the window buttons.
+	 * The active controls are the View label, which opens the panel list and the layout reset, and the three window buttons.
 	 */
 	class HeaderBar final :
 		public InheritMeta<HeaderBar, engine::reflow::uikit::Stack> {

@@ -16,6 +16,9 @@ namespace hg::editor::ui {
 		constexpr static auto headerMenuText = "header-menu-text"sv;
 		constexpr static auto ctrlkField = "ctrlk-field"sv;
 		constexpr static auto ctrlkText = "ctrlk-text"sv;
+		constexpr static auto windowButton = "window-button"sv;
+		constexpr static auto windowCloseButton = "window-close-button"sv;
+		constexpr static auto windowGlyph = "window-glyph"sv;
 
 		constexpr static auto tabIcon = "tab-icon"sv;
 		constexpr static auto panelPlaceholder = "panel-placeholder"sv;

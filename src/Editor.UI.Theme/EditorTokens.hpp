@@ -87,6 +87,8 @@ namespace hg::editor::ui {
 		f32 listRow = 28.F;
 		f32 islandHeader = 34.F;
 		f32 header = 38.F;
+		f32 windowButton = 46.F;
+		f32 windowGlyph = 10.F;
 		f32 toastWidth = 340.F;
 		f32 tabSlot = 14.F;
 		f32 tabDot = 6.F;
@@ -155,6 +157,12 @@ namespace hg::editor::ui {
 		f32 toggleRing = 0.18F;
 	};
 
+	/** Colors of Windows 11 for the close button of the window, not part of the brand palette. */
+	struct WindowCloseColors {
+		engine::color hover = hex(0xc42b1c);
+		engine::color press = hex(0xc42b1c, 0.90F);
+	};
+
 	/** Fill and text of the tinted badges; the neutral badge and the info text use the coal and frost ramps. */
 	struct BadgeColors {
 		engine::color badFill = hex(0x3d1618);
@@ -177,6 +185,7 @@ namespace hg::editor::ui {
 		SizeTokens size;
 		TintTokens tint;
 		BadgeColors badge;
+		WindowCloseColors windowClose;
 	};
 
 	inline constexpr EditorTokens editorTokens {

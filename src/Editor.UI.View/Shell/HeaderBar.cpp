@@ -1,9 +1,11 @@
 #include "HeaderBar.hpp"
 
 #include "EditorShell.hpp"
+#include "WindowGlyph.hpp"
 
 import Editor.UI;
 import Engine.Common;
+import Engine.Platform;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import std;
@@ -17,7 +19,7 @@ using namespace hg;
 
 namespace {
 	// shortcut: header metrics are constants until layouts resolve theme box rules, move them there with the sizes.
-	constexpr auto headerPadding = Padding { 12.F, 0.F, 12.F, 0.F };
+	constexpr auto headerPadding = Padding { 12.F, 0.F, 3.F * 46.F + 12.F, 0.F };
 	constexpr float headerGap = 14.F;
 	constexpr float menuGap = 2.F;
 	constexpr auto menuLabelPadding = Padding { 8.F, 3.F, 8.F, 3.F };
@@ -30,6 +32,20 @@ namespace {
 
 	[[nodiscard]] sptr<Widget> makeCtrlkField();
 
+	/** Sends the command_ to the native window of window_ at click time, if both still exist. */
+	[[nodiscard]] sptr<ActionButton> makeWindowButton(
+		const StringView name_,
+		const StringView component_,
+		const WindowGlyphKind glyph_,
+		wptr<Window> window_,
+		void (*command_)(ref<engine::platform::NativeWindow>)
+	);
+
+	class ShrinkableStack final :
+		public InheritMeta<ShrinkableStack, uikit::Stack> {
+	public:
+		PrefetchSizing prefetchSizing(ReflowAxis axis_, ref<const ReflowState> state_) const override;
+	};
 }
 
 /**/
@@ -58,8 +74,8 @@ void HeaderBar::closePopups() {
 
 void HeaderBar::build() {
 	setName("header-bar");
-	// The Stack places every child by its own placement, like the footer.
-	getLayoutAttributes().update<attr::BoxLayout::placement>(ReflowPlacement::eTopLeft);
+	// The Stack places every child by its own placement; only the window buttons are narrower than the header.
+	getLayoutAttributes().update<attr::BoxLayout::placement>(ReflowPlacement::eTopRight);
 	getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 
 	auto background = make_sptr<Surface>();
@@ -101,6 +117,38 @@ void HeaderBar::build() {
 	row->addChild(makeGrowSpacer());
 	row->addChild(makeCtrlkField());
 	row->addChild(makeGrowSpacer());
+
+	// Outside the row, so nothing in the row can squeeze the window buttons.
+	auto buttons = make_sptr<HorizontalLayout>();
+	buttons->set<attr::FlexLayout::colGap>(0.F);
+	buttons->addChild(
+		makeWindowButton(
+			"header-minimize",
+			EditorUiComponentNames::windowButton,
+			WindowGlyphKind::eMinimize,
+			_window,
+			[](ref<engine::platform::NativeWindow> native_) { native_.minimize(); }
+		)
+	);
+	buttons->addChild(
+		makeWindowButton(
+			"header-maximize",
+			EditorUiComponentNames::windowButton,
+			WindowGlyphKind::eMaximize,
+			_window,
+			[](ref<engine::platform::NativeWindow> native_) { native_.setMaximized(not native_.maximized()); }
+		)
+	);
+	buttons->addChild(
+		makeWindowButton(
+			"header-close",
+			EditorUiComponentNames::windowCloseButton,
+			WindowGlyphKind::eClose,
+			_window,
+			[](ref<engine::platform::NativeWindow> native_) { native_.requestClose(); }
+		)
+	);
+	addChild(::hg::move(buttons));
 }
 
 void HeaderBar::openMenu() {
@@ -201,10 +249,41 @@ namespace {
 		auto background = make_sptr<Surface>();
 		background->component = EditorUiComponentNames::ctrlkField;
 
-		auto field = make_sptr<uikit::Stack>();
+		auto field = make_sptr<ShrinkableStack>();
 		field->addChild(::hg::move(background));
 		field->addChild(::hg::move(row));
 
 		return field;
+	}
+
+	sptr<ActionButton> makeWindowButton(
+		const StringView name_,
+		const StringView component_,
+		const WindowGlyphKind glyph_,
+		wptr<Window> window_,
+		void (*command_)(ref<engine::platform::NativeWindow>)
+	) {
+		auto button = make_sptr<ActionButton>();
+		button->setName(name_);
+		button->takesFocus = false;
+		button->getLayoutAttributes().update<attr::BoxLayout::placement>(ReflowPlacement::eMiddleCenter);
+		button->addChild(makeStateSurface(component_));
+		button->addChild(make_sptr<WindowGlyph>(glyph_));
+		button->onClick = [window = ::hg::move(window_), command_]() {
+			const auto locked = window.lock();
+			if (locked == nullptr) { return; }
+
+			if (auto native = locked->nativeWindow(); native != nullptr) { command_(*native); }
+		};
+
+		return button;
+	}
+
+	PrefetchSizing ShrinkableStack::prefetchSizing(ReflowAxis axis_, ref<const ReflowState> state_) const {
+		auto result = uikit::Stack::prefetchSizing(axis_, state_);
+		// The theme's fixed width is the preferred width too; only the minimum may give way in a narrow header.
+		result.minSizing.x = 0.F;
+
+		return result;
 	}
 }

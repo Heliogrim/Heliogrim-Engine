@@ -178,6 +178,25 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 	}
 
 	{
+		using enum InteractiveStateFlagBits;
+
+		const auto windowButton = [&](ref<const engine::color> hover_, ref<const engine::color> press_) {
+			auto style = surface(clear, 0.F);
+			fixedSize(style, t.size.windowButton, t.size.header);
+			style.states.emplace_back(layer(StyleStates { eHover }, hover_));
+			style.states.emplace_back(layer(StyleStates { ePress }, press_));
+
+			return style;
+		};
+		theme.addComponentStyle(EditorUiComponentNames::windowButton, windowButton(n.n6, n.n5));
+		theme.addComponentStyle(EditorUiComponentNames::windowCloseButton, windowButton(t.windowClose.hover, t.windowClose.press));
+
+		auto glyph = surface(n.n10, 0.F);
+		fixedSize(glyph, t.size.windowGlyph, t.size.windowGlyph);
+		theme.addComponentStyle(EditorUiComponentNames::windowGlyph, ::hg::move(glyph));
+	}
+
+	{
 		using Names = uikit::UikitComponentNames;
 		using enum InteractiveStateFlagBits;
 		const auto& b = t.badge;

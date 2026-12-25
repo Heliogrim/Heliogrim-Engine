@@ -452,6 +452,8 @@ namespace hg::test {
 			     editor::ui::EditorUiComponentNames::shellBase, editor::ui::EditorUiComponentNames::statusFooterDivider, editor::ui::EditorUiComponentNames::statusFooterText,
 			     editor::ui::EditorUiComponentNames::headerBar, editor::ui::EditorUiComponentNames::headerMenuText, editor::ui::EditorUiComponentNames::ctrlkField,
 			     editor::ui::EditorUiComponentNames::ctrlkText,
+			     editor::ui::EditorUiComponentNames::windowButton, editor::ui::EditorUiComponentNames::windowCloseButton,
+			     editor::ui::EditorUiComponentNames::windowGlyph,
 			     editor::ui::EditorUiComponentNames::kitGalleryCaption,
 			     uikit::UikitComponentNames::kbd, uikit::UikitComponentNames::kbdText,
 			     uikit::UikitComponentNames::chip, uikit::UikitComponentNames::chipText, uikit::UikitComponentNames::badge,
