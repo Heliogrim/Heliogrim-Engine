@@ -3,20 +3,51 @@
 #include <Engine.Graphics/vkinc.hpp>
 
 #include "ExecutorGpu.hpp"
+#include "HostBuffer.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Accel.Lang;
 import Engine.Common;
+import Engine.Diagnostics;
+import Engine.Driver.Vulkan;
 import Engine.Graphics;
 import Engine.Graphics.Render.Command;
 import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Device;
+import Engine.Graphics.RenderGraph.Renderer;
+import Engine.Graphics.Scene.Gpu;
 import std;
 #endif
 
 namespace hg::test::gpu {
-	/**
-	 * Declares the passes of one take: copy and fill of grown buffers, then the dirty runs.
-	 * Two passes, as neither transfer command records a barrier. The uploads must outlive the execution.
-	 */
+	using Words = Vector<Vector<u32>>;
+
+	class NoInterfaces final :
+		public rg::InterfaceSource {
+	public:
+		Result<Vector<engine::accel::lang::ir::InterfaceDesc>, engine::diag::Diagnostic> interfacesOf(rg::EffectRef, ref<const rg::Specialisation>) override {
+			return Expected<Vector<engine::accel::lang::ir::InterfaceDesc>> { Vector<engine::accel::lang::ir::InterfaceDesc> {} };
+		}
+
+		Vector<String> materialBindingIds(rg::EffectRef) override {
+			return {};
+		}
+	};
+
+	template <typename Record_>
+	[[nodiscard]] Record_ recordAt(const std::span<const u32> words_, const u64 index_) {
+		auto record = Record_ {};
+		const auto bytes = std::as_bytes(words_);
+		if ((index_ + 1uLL) * sizeof(Record_) > bytes.size()) {
+			ADD_FAILURE() << "Record " << index_ << " is past the end of the table";
+			return record;
+		}
+
+		std::memcpy(&record, bytes.data() + index_ * sizeof(Record_), sizeof(Record_));
+		return record;
+	}
+
+	/** Two passes, as transfer commands record no barrier. The uploads must outlive the execution. */
 	class TableUploadPasses {
 	public:
 		using this_type = TableUploadPasses;
@@ -57,6 +88,7 @@ namespace hg::test::gpu {
 
 		TableUploadPasses(ref<const this_type>) = delete;
 
+	public:
 		ref<this_type> operator=(ref<const this_type>) = delete;
 
 	private:
@@ -119,6 +151,110 @@ namespace hg::test::gpu {
 				const auto& upload = _uploads[idx];
 				context_.commands().uploadBuffer(_targets[idx], std::span { upload.regions }, std::as_bytes(std::span { upload.bytes }));
 			}
+		}
+	};
+}
+
+namespace hg::test {
+	template <typename Base_>
+	class TableReadback :
+		public Base_ {
+	public:
+		/** Records copy, fill and runs, then copies every table to the host. `submitted_` runs before the wait. */
+		[[nodiscard]] gpu::Words run(ref<const engine::graphics::TableUploads> uploads_, ref<const std::function<void()>> submitted_ = {}) {
+			using namespace hg::engine::graphics;
+			using namespace hg::engine::render::graph;
+			using namespace hg::test::gpu;
+
+			auto decl = Declaration {};
+			auto builder = BlockBuilder { decl };
+			auto passes = TableUploadPasses { builder, uploads_ };
+
+			auto hosts = Vector<uptr<HostBuffer>> {};
+			auto outs = Vector<ResourceHandle> {};
+			for (auto idx = 0uz; idx < uploads_.size(); ++idx) {
+				hosts.push_back(make_uptr<HostBuffer>(this->device(), uploads_[idx].size, VK_BUFFER_USAGE_TRANSFER_DST_BIT));
+				outs.push_back(
+					builder.import(
+						std::format("tableHost{}", idx),
+						TableUploadPasses::bufferDesc(uploads_[idx].size),
+						RestingState { vk::ImageLayout::eUndefined, Access::eHostRead }
+					)
+				);
+			}
+
+			auto&& readPass = builder.pass<NoBody>("tableReadback");
+			readPass.kind(PassKind::eTransfer);
+			for (auto idx = 0uz; idx < uploads_.size(); ++idx) {
+				readPass.reads(passes.target(static_cast<u32>(idx)), Access::eTransferSrc);
+				readPass.writes(outs[idx], Access::eTransferDst);
+			}
+			auto readBody = LambdaBody {
+				[&](ref<PassContext> context_) {
+					for (auto idx = 0uz; idx < uploads_.size(); ++idx) {
+						context_.commands().copyBuffer(passes.target(static_cast<u32>(idx)), outs[idx], uploads_[idx].size);
+					}
+				}
+			};
+
+			auto compiled = compile(std::move(decl));
+			auto blockSource = DeviceBlockSource { this->device() };
+			auto pool = ResourcePool { blockSource };
+			auto state = FrameState {
+				this->device(),
+				pool,
+				compiled,
+				[](StringView) { return 0uLL; },
+				TargetExtent { math::uivec3 { 256, 256, 1 } }
+			};
+			state.activate();
+
+			const auto bodies = std::array<ptr<PassBody>, 3> { passes.copyBody(), passes.uploadBody(), &readBody };
+			const Executor::ResolveFn resolve = [&](const ResourceHandle handle_) -> Opt<DeviceResource> {
+				for (auto idx = 0uz; idx < outs.size(); ++idx) {
+					if (handle_ == outs[idx]) {
+						return SomeVal<DeviceResource>(
+							DeviceResource {
+								.image = vk::Image {},
+								.buffer = vk::Buffer { hosts[idx]->buffer.buffer },
+								.size = uploads_[idx].size
+							}
+						);
+					}
+				}
+				return passes.resolve(handle_);
+			};
+
+			auto pools = CommandPools { this->device() };
+			auto executor = Executor { this->device(), *this->_scheduler, pools, nullptr, make_uptr<::hg::driver::vk::VkRCmdTranslator>() };
+			auto timeline = ::hg::driver::vk::VkTimeline { this->device()->vkDevice() };
+			this->awaitOnFiber(
+				[&] {
+					const auto value = executor.execute(*compiled, state, 0uL, {}, bodies, timeline, 0uLL, {}, resolve);
+					if (submitted_) {
+						submitted_();
+					}
+
+					timeline.waitable(value)->wait();
+					executor.retire(0uL, timeline);
+				}
+			);
+			timeline.shutdown();
+			EXPECT_TRUE(this->validation().messages().empty());
+
+			auto result = gpu::Words {};
+			for (const auto& host : hosts) {
+				const auto words = host->words();
+				result.emplace_back(words.begin(), words.end());
+			}
+			return result;
+		}
+
+		gpu::Words frame(ref<engine::graphics::scene::GpuSceneTables> tables_) {
+			auto uploads = tables_.takeUploads();
+			auto words = run(uploads);
+			tables_.accept(std::move(uploads));
+			return words;
 		}
 	};
 }
