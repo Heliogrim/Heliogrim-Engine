@@ -39,6 +39,18 @@ namespace {
 		{ "16 kHz", -24.F, 24.F, 0.F }
 	};
 
+	// Four per band: type (the values of `BandType`), frequency, gain, q; band i starts at 31.25 x 2^i Hz
+	constexpr auto parametricEqParameters = [] {
+		auto result = std::array<ParameterInfo, parametricEqBands * 4uz> {};
+		for (auto band = 0uz; band < parametricEqBands; ++band) {
+			result[band * 4uz] = { "type", 0.F, 4.F, 0.F };
+			result[band * 4uz + 1uz] = { "frequency", 10.F, 20000.F, 31.25F * static_cast<f32>(1u << band) };
+			result[band * 4uz + 2uz] = { "gain", -24.F, 24.F, 0.F };
+			result[band * 4uz + 3uz] = { "q", .1F, 20.F, 1.414F };
+		}
+		return result;
+	}();
+
 	[[nodiscard]] u32 noState(ref<const BlockFormat>) noexcept;
 
 	template <typename Type_>
@@ -79,6 +91,10 @@ namespace {
 		{
 			"fftEq", Domain::eSpectral, Domain::eSpectral, true, false, fftEqParameters, 0u, sizeof(EqGains),
 			voiceState<FftEqState>, finalizeFftEq, processFftEq
+		},
+		{
+			"parametricEq", Domain::eTime, Domain::eTime, true, true, parametricEqParameters, 0u, sizeof(ParametricEqBiquads),
+			voiceState<ParametricEqState>, finalizeParametricEq, processParametricEq
 		},
 		{
 			"analysis", Domain::eTime, Domain::eSpectral, false, false, {}, 0u, 0u,

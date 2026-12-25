@@ -18,10 +18,15 @@ namespace hg::test {
 	inline constexpr auto octaves = 10uz;
 	inline constexpr auto gridSize = 200uz;
 
-	inline constexpr std::array<f64, octaves> curves[] {
-		{ 12., 8., 4., 0., -4., -4., 0., 4., 8., 12. },// smile
-		{ 12., -12., 12., -12., 12., -12., 12., -12., 12., -12. },// alternating
-		{ -24., -24., -24., -24., 24., 24., 24., 24., 24., 24. }// step
+	struct Curve {
+		std::string_view name;
+		std::array<f32, octaves> gains;
+	};
+
+	inline constexpr std::array<Curve, 3> curves {
+		Curve { "smile", { 12.F, 8.F, 4.F, 0.F, -4.F, -4.F, 0.F, 4.F, 8.F, 12.F } },
+		Curve { "alternating", { 12.F, -12.F, 12.F, -12.F, 12.F, -12.F, 12.F, -12.F, 12.F, -12.F } },
+		Curve { "step", { -24.F, -24.F, -24.F, -24.F, 24.F, 24.F, 24.F, 24.F, 24.F, 24.F } }
 	};
 
 	struct alignas(64) CacheLine {
@@ -49,9 +54,21 @@ namespace hg::test {
 		/** `input_` is planar and a whole number of blocks long. */
 		[[nodiscard]] std::vector<f32> run(std::span<const f32> input_);
 
+		[[nodiscard]] std::span<const std::byte> constants() const;
+
 		/** One block; `in_` may be null. */
 		void process(ptr<const f32> in_, ptr<f32> out_);
 	};
+
+	/** Parameters of a Parametric EQ with one bell per octave from 31.25 Hz. */
+	[[nodiscard]] inline std::vector<f32> octaveBellValues(ref<const std::array<f32, octaves>> gains_) {
+		auto result = std::vector<f32> {};
+		for (auto i = 0uz; i < octaves; ++i) {
+			const auto type = static_cast<f32>(std::to_underlying(BandType::eBell));
+			result.append_range(std::array { type, 31.25F * static_cast<f32>(1u << i), gains_[i], 1.414F });
+		}
+		return result;
+	}
 
 	/** At least one second, a whole number of blocks. */
 	[[nodiscard]] std::size_t oneSecond(const u32 sampleRate_);
@@ -92,8 +109,17 @@ namespace hg::test {
 		return 20. * std::log10(std::abs(response));
 	}
 
+	/** Sum of the analog prototypes of the bands. */
+	[[nodiscard]] inline f64 analogSumDb(std::span<const Band> bands_, const f64 frequency_) {
+		auto sum = 0.;
+		for (ref<const Band> band : bands_) {
+			sum += analogDb(band, frequency_);
+		}
+		return sum;
+	}
+
 	/** Ten octave bells from 31.25 Hz. */
-	[[nodiscard]] inline std::array<Band, octaves> octaveBells(ref<const std::array<f64, octaves>> gains_) {
+	[[nodiscard]] inline std::array<Band, octaves> octaveBells(ref<const std::array<f32, octaves>> gains_) {
 		auto bands = std::array<Band, octaves> {};
 		for (auto i = 0uz; i < octaves; ++i) {
 			bands[i] = { BandType::eBell, 31.25 * static_cast<f64>(1u << i), gains_[i], 1.414 };
@@ -141,6 +167,10 @@ namespace hg::test {
 			EXPECT_EQ(processed, synthesisInput);
 		}
 		return output;
+	}
+
+	inline std::span<const std::byte> NodeRun::constants() const {
+		return std::as_bytes(std::span { _constants });
 	}
 
 	inline void NodeRun::process(ptr<const f32> in_, ptr<f32> out_) {
