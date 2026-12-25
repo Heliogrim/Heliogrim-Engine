@@ -3,6 +3,7 @@
 #include <Engine.Common/__macro.hpp>
 
 #include "Display.hpp"
+#include "WindowFrame.hpp"
 #include "Event/PlatformDisplayChangeEvent.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -64,7 +65,8 @@ namespace hg::engine {
 	public:
 		[[nodiscard]] virtual ::hg::Future<uptr<platform::NativeWindow>> makeNativeWindow(
 			const string_view title_,
-			cref<math::Extent2i32> extent_
+			cref<math::Extent2i32> extent_,
+			const platform::WindowFrame frame_
 		) = 0;
 
 		[[nodiscard]] virtual ::hg::Future<bool> destroyNativeWindow(

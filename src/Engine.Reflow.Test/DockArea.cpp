@@ -500,6 +500,10 @@ namespace ReflowModule {
 			void raise() override {}
 			void setOffset(ref<const math::ivec2>) override {}
 			void setSize(ref<const math::ivec2>) override {}
+			void setMinimumSize(ref<const math::ivec2>) override {}
+			void minimize() override {}
+			void requestClose() override {}
+			void setDragAreas(mref<hg::engine::platform::WindowDragAreas>) override {}
 			void setMaximized(bool) override {}
 			[[nodiscard]] bool maximized() const noexcept override { return false; }
 		};

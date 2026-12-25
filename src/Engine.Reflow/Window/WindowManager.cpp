@@ -323,6 +323,7 @@ void WindowManager::destroyWindow(mref<sptr<Window>> window_) {
 sptr<Window> WindowManager::requestWindow(
 	string_view title_,
 	cref<math::ivec2> size_,
+	const platform::WindowFrame frame_,
 	const wptr<Window> parent_,
 	string_view renderer_,
 	nmpt<scene::SceneBase> renderableScene_
@@ -348,7 +349,7 @@ sptr<Window> WindowManager::requestWindow(
 	auto gfx = engine::Graphics::get();
 	auto& reflow = *static_cast<const ptr<Reflow>>(Engine::getEngine()->getModules().getSubModule(ReflowDepKey));
 
-	auto window = await(platform->makeNativeWindow(title_, math::Extent2i32 { size_.x, size_.y }));
+	auto window = await(platform->makeNativeWindow(title_, math::Extent2i32 { size_.x, size_.y }, frame_));
 	::hg::assertrt(window.has_value() && *window != nullptr);
 	auto nativeWindow = std::move(*window);
 

@@ -191,21 +191,30 @@ ref<async::AffineThread> WinPlatform::platformThread() const noexcept {
 
 hg::Future<uptr<NativeWindow>> WinPlatform::makeNativeWindow(
 	const string_view title_,
-	cref<math::Extent2i32> extent_
+	cref<math::Extent2i32> extent_,
+	const WindowFrame frame_
 ) {
 	// Copy the title, the view must not dangle until the platform thread runs.
 	return _platformThread.post(
-		[this, title = std::string { title_ }, extent = extent_]() -> uptr<NativeWindow> {
+		[this, title = std::string { title_ }, extent = extent_, frame = frame_]() -> uptr<NativeWindow> {
 
 			/**/
+
+			auto sdlFlags = SDL_WindowFlags { SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE };
+			auto flags = NativeWindowFlags { NativeWindowFlagBits::eMovable } | NativeWindowFlagBits::eResizable | NativeWindowFlagBits::eShown;
+			if (frame == WindowFrame::eCustom) {
+				sdlFlags |= SDL_WINDOW_BORDERLESS;
+				flags |= NativeWindowFlagBits::eBorderless;
+			}
+
 			auto wnd = make_uptr<Win32Window>(
 				SDL_CreateWindow(
 					title.c_str(),
 					extent.width,
 					extent.height,
-					SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE
+					sdlFlags
 				),
-				NativeWindowFlags { NativeWindowFlagBits::eMovable } | NativeWindowFlagBits::eResizable | NativeWindowFlagBits::eShown,
+				flags,
 				math::ivec2 { extent.offsetX, extent.offsetY },
 				math::ivec2 { extent.width, extent.height },
 				title
@@ -222,6 +231,10 @@ hg::Future<uptr<NativeWindow>> WinPlatform::makeNativeWindow(
 			// Events emitted inside SDL_CreateWindow itself still precede registration and are dropped (accepted).
 			Input::get()->captureWindow(wnd.get());
 			_windows.push_back(wnd.get());
+
+			if (frame == WindowFrame::eCustom) {
+				wnd->installHitTest();
+			}
 
 			SDL_SetWindowPosition(wnd->sdl(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
 			SDL_SetWindowMinimumSize(wnd->sdl(), 128L, 128L);

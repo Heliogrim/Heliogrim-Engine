@@ -39,7 +39,8 @@ namespace hg::engine {
 
 		[[nodiscard]] hg::Future<uptr<platform::NativeWindow>> makeNativeWindow(
 			const string_view title_,
-			cref<math::Extent2i32> extent_
+			cref<math::Extent2i32> extent_,
+			const platform::WindowFrame frame_
 		) override;
 
 		[[nodiscard]] hg::Future<bool> destroyNativeWindow(

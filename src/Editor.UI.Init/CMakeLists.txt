@@ -20,6 +20,7 @@ make_library_project(
         ${PROJECT_NAME}::Engine.Graphics
         ${PROJECT_NAME}::Engine.Graphics.Core
         ${PROJECT_NAME}::Engine.Graphics.Render
+        ${PROJECT_NAME}::Engine.Platform
         ${PROJECT_NAME}::Engine.Reflow
         ${PROJECT_NAME}::Engine.Reflow.Components
         ${PROJECT_NAME}::Engine.Reflow.Uikit

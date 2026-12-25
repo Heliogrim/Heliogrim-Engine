@@ -73,7 +73,8 @@ namespace hg::test {
 
 		[[nodiscard]] Future<uptr<engine::platform::NativeWindow>> makeNativeWindow(
 			const string_view,
-			cref<math::Extent2i32>
+			cref<math::Extent2i32>,
+			const engine::platform::WindowFrame
 		) override { std::abort(); }
 
 		[[nodiscard]] Future<bool> destroyNativeWindow(mref<uptr<engine::platform::NativeWindow>>) override { std::abort(); }
