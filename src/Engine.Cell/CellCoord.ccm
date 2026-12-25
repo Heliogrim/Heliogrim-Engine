@@ -1,0 +1,82 @@
+export module Engine.Cell:CellCoord;
+
+import Engine.Common;
+
+export namespace hg::engine::cell {
+	enum class LayerId : u8 {};
+
+	inline constexpr LayerId surfaceLayer { 0u };
+
+	inline constexpr f64 defaultLeafSize = 256.0;
+
+	inline constexpr f64 tileSize = 64.0;
+
+	struct CellCoord {
+		s32 x;
+		s32 z;
+
+		constexpr bool operator==(ref<const CellCoord>) const noexcept = default;
+
+		/* x, then z */
+		constexpr auto operator<=>(ref<const CellCoord>) const noexcept = default;
+	};
+
+	struct CellKey {
+		CellCoord coord;
+		LayerId layer;
+
+		constexpr bool operator==(ref<const CellKey>) const noexcept = default;
+
+		/* layer, then x, then z */
+		[[nodiscard]] constexpr std::strong_ordering operator<=>(ref<const CellKey> other_) const noexcept {
+			if (const auto byLayer = layer <=> other_.layer; byLayer != 0) {
+				return byLayer;
+			}
+
+			return coord <=> other_.coord;
+		}
+	};
+
+	/**
+	 * A leaf size is a power-of-two multiple of the tile size.
+	 */
+	[[nodiscard]] constexpr bool validLeafSize(const f64 leafSize_) noexcept {
+		if (not (leafSize_ >= tileSize && leafSize_ < 1e15)) {
+			return false;
+		}
+
+		const auto tiles = leafSize_ / tileSize;
+		const auto whole = static_cast<u64>(tiles);
+		return static_cast<f64>(whole) == tiles && std::has_single_bit(whole);
+	}
+
+	/**
+	 * Centred cells: cell k covers [k * leafSize - leafSize / 2, k * leafSize + leafSize / 2], ties go to the even cell. Y is ignored.
+	 */
+	[[nodiscard]] CellCoord cellOf(ref<const math::WorldPosition> position_, const f64 leafSize_) noexcept;
+
+	/**
+	 * Cell centre on X and Z, Y = 0.
+	 */
+	[[nodiscard]] math::WorldPosition cellOrigin(const CellCoord coord_, const f64 leafSize_) noexcept;
+}
+
+namespace std {
+	template <>
+	struct hash<::hg::engine::cell::CellCoord> {
+		[[nodiscard]] constexpr size_t operator()(::hg::ref<const ::hg::engine::cell::CellCoord> coord_) const noexcept {
+			auto seed = size_t { 0uz };
+			::hg::hash::hashCombine(seed, static_cast<::hg::u64>(static_cast<::hg::u32>(coord_.x)), static_cast<::hg::u64>(static_cast<::hg::u32>(coord_.z)));
+			return seed;
+		}
+	};
+
+	template <>
+	struct hash<::hg::engine::cell::CellKey> {
+		[[nodiscard]] constexpr size_t operator()(::hg::ref<const ::hg::engine::cell::CellKey> key_) const noexcept {
+			auto seed = hash<::hg::engine::cell::CellCoord> {}(key_.coord);
+			::hg::hash::hashCombine(seed, static_cast<::hg::u64>(key_.layer));
+			return seed;
+		}
+	};
+}
