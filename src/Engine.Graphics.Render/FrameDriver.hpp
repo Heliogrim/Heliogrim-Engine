@@ -45,7 +45,7 @@ namespace hg::engine::render {
 		virtual ~FrameDriver() = default;
 
 		/**
-		 * Must run on a fiber, one call per target key at a time. Waits `waits` and signals `signals` of the request
+		 * Must run on a fiber, one call per driver at a time. Waits `waits` and signals `signals` of the request
 		 * even when nothing rendered.
 		 *
 		 * @returns whether a graph rendered; false while its compile is pending.
