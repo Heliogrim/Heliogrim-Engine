@@ -54,6 +54,10 @@ void GlobalResourcePool::setup() {
 
 	/**/
 
+	_geometryTables = make_uptr<GeometryTables>(_device->graphicsQueue()->retire());
+
+	/**/
+
 	withLock(registryLock, [&] { registry.push_back(this); });
 }
 
@@ -61,12 +65,18 @@ void GlobalResourcePool::destroy() {
 
 	withLock(registryLock, [&] { std::erase(registry, this); });
 
+	// Freed directly: the graphics queue is closed by now and a `defer` on it asserts.
+	_geometryTables.reset();
 	_globalVertexBuffer.destroy();
 	_globalIndexBuffer.destroy();
 }
 
 cref<sptr<engine::graphics::Device>> GlobalResourcePool::device() const noexcept {
 	return _device;
+}
+
+ref<engine::graphics::GeometryTables> GlobalResourcePool::geometryTables() noexcept {
+	return *_geometryTables;
 }
 
 uptr<engine::graphics::SparseBufferView> GlobalResourcePool::allocateIndexBuffer(

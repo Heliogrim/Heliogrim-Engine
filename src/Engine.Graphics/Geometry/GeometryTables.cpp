@@ -1,0 +1,275 @@
+#include "GeometryTables.hpp"
+
+#include <Engine.Common/__macro.hpp>
+
+import Engine.Asserts;
+import Engine.Async;
+import Engine.Logging;
+
+using namespace hg::engine::graphics;
+using namespace hg;
+
+namespace {
+	[[nodiscard]] bool fitsPools(ref<const GeometryDesc> desc_, ref<const PoolLimits> limits_);
+}
+
+struct GeometryTables::State {
+	struct Slot {
+		u32 firstSection;
+		u32 sectionCount;
+		bool live;
+	};
+
+	struct FreeRange {
+		u32 first;
+		u32 count;
+	};
+
+	// Guards the ids and the section ranges; taken before a mirror's lock.
+	mutable concurrent::SpinMutex mtx {};
+
+	Vector<Slot> slots;
+	// Min-heap, the lowest id first.
+	Vector<GeometryId> freeIds;
+
+	// Sorted by `first`, neighbours merged, none ends at `sectionEnd`.
+	Vector<FreeRange> freeSections;
+	u32 sectionEnd = 0u;
+
+	TableMirror<GeometryEntry> entries;
+	TableMirror<GeometrySection> sections;
+	TableMirror<u32> cullClasses;
+	// All zero: the fallback material of section `k` is slot `k`.
+	TableMirror<MaterialSlot> materialSlots;
+
+	[[nodiscard]] bool isLive(const GeometryId id_) const {
+		return id_.index < slots.size() && slots[id_.index].live;
+	}
+
+	[[nodiscard]] GeometryId takeId() {
+		if (freeIds.empty()) {
+			slots.push_back({});
+			return { static_cast<u32>(slots.size() - 1uz) };
+		}
+
+		std::ranges::pop_heap(freeIds, std::ranges::greater {}, &GeometryId::index);
+		const auto id = freeIds.back();
+		freeIds.pop_back();
+		return id;
+	}
+
+	// shortcut: linear in the free ranges, under the lock; index them by size when a profile shows this search.
+	[[nodiscard]] u32 takeSections(const u32 count_) {
+		for (auto it = freeSections.begin(); it != freeSections.end(); ++it) {
+			if (it->count < count_) {
+				continue;
+			}
+
+			const auto first = it->first;
+			it->first += count_;
+			it->count -= count_;
+			if (it->count == 0u) {
+				freeSections.erase(it);
+			}
+
+			return first;
+		}
+
+		return std::exchange(sectionEnd, sectionEnd + count_);
+	}
+
+	void release(const GeometryId id_) {
+		auto range = FreeRange { slots[id_.index].firstSection, slots[id_.index].sectionCount };
+		freeIds.push_back(id_);
+		std::ranges::push_heap(freeIds, std::ranges::greater {}, &GeometryId::index);
+
+		/**/
+
+		auto next = std::ranges::lower_bound(freeSections, range.first, {}, &FreeRange::first);
+		if (next != freeSections.end() && range.first + range.count == next->first) {
+			range.count += next->count;
+			next = freeSections.erase(next);
+		}
+
+		if (next != freeSections.begin()) {
+			const auto prev = std::prev(next);
+			if (prev->first + prev->count == range.first) {
+				range = { prev->first, prev->count + range.count };
+				next = freeSections.erase(prev);
+			}
+		}
+
+		if (range.first + range.count == sectionEnd) {
+			sectionEnd = range.first;
+			return;
+		}
+
+		freeSections.insert(next, range);
+	}
+};
+
+GeometryTables::GeometryTables(Arc<RetireQueue> queue_) :
+	_state(make_sptr<State>()),
+	_queue(std::move(queue_)) {}
+
+GeometryTables::~GeometryTables() = default;
+
+Opt<GeometryId> GeometryTables::add(ref<const GeometryDesc> desc_, ref<const PoolLimits> limits_) {
+	if (not fitsPools(desc_, limits_)) {
+		return None;
+	}
+
+	auto& state = *_state;
+	const auto sectionCount = static_cast<u32>(desc_.sections.size());
+
+	return withLock(
+		state.mtx,
+		[&]() -> Opt<GeometryId> {
+			const auto id = state.takeId();
+			const auto first = state.takeSections(sectionCount);
+			state.slots[id.index] = { first, sectionCount, true };
+
+			state.entries.grow(id.index + 1u);
+			state.sections.grow(first + sectionCount);
+			state.cullClasses.grow(id.index / 4u + 1u);
+			state.materialSlots.grow(sectionCount);
+
+			/**/
+
+			for (auto i = 0u; i < sectionCount; ++i) {
+				const auto& range = desc_.sections[i];
+				state.sections.write(
+					first + i,
+					{ range.firstIndex, range.indexCount, static_cast<s32>(desc_.vertexOffset), 0u }
+				);
+			}
+
+			state.entries.write(
+				id.index,
+				{
+					.header = { desc_.localSphere },
+					.localMin = desc_.localMin,
+					.kind = GeometryKind::eLegacy,
+					.localMax = desc_.localMax,
+					.sectionCount = sectionCount,
+					// First section, vertex offset, first LOD, LOD count.
+					.payload = { first, desc_.vertexOffset, 0u, 1u }
+				}
+			);
+
+			// A reused id starts with class 0 again.
+			const auto word = state.cullClasses.read(id.index / 4u);
+			state.cullClasses.write(id.index / 4u, word & ~(0xFFu << ((id.index % 4u) * 8u)));
+
+			return SomeVal<GeometryId>(id);
+		}
+	);
+}
+
+void GeometryTables::remove(const GeometryId id_) {
+	auto& state = *_state;
+	auto release = RetireQueue::item_type {};
+
+	withLock(
+		state.mtx,
+		[&] {
+			if (not state.isLive(id_)) {
+				return;
+			}
+
+			state.slots[id_.index].live = false;
+			release = [state = _state, id = id_] { withLock(state->mtx, [&] { state->release(id); }); };
+		}
+	);
+
+	if (not release) {
+		::hg::assertd(false);
+		return;
+	}
+
+	_queue->defer(std::move(release));
+}
+
+bool GeometryTables::setCullClass(const GeometryId id_, const u32 cullClass_) {
+	if (cullClass_ > 0xFFu) {
+		IM_CORE_ERRORF("Rejected the cull class {} of geometry {}: the maximum is 255", cullClass_, id_.index);
+		return false;
+	}
+
+	auto& state = *_state;
+	const auto written = withLock(
+		state.mtx,
+		[&] {
+			if (not state.isLive(id_)) {
+				return false;
+			}
+
+			const auto shift = (id_.index % 4u) * 8u;
+			const auto word = state.cullClasses.read(id_.index / 4u);
+			state.cullClasses.write(id_.index / 4u, (word & ~(0xFFu << shift)) | (cullClass_ << shift));
+			return true;
+		}
+	);
+
+	if (not written) {
+		::hg::assertd(false);
+	}
+
+	return written;
+}
+
+ref<TableMirror<GeometryEntry>> GeometryTables::entries() {
+	return _state->entries;
+}
+
+ref<TableMirror<GeometrySection>> GeometryTables::sections() {
+	return _state->sections;
+}
+
+ref<TableMirror<u32>> GeometryTables::cullClasses() {
+	return _state->cullClasses;
+}
+
+ref<TableMirror<MaterialSlot>> GeometryTables::materialSlots() {
+	return _state->materialSlots;
+}
+
+/**/
+
+namespace {
+	bool fitsPools(ref<const GeometryDesc> desc_, ref<const PoolLimits> limits_) {
+		if (desc_.sections.empty()) {
+			IM_CORE_ERRORF("Rejected a geometry with {} sections: at least one is needed", desc_.sections.size());
+			return false;
+		}
+
+		// The vertex offset of an indexed draw is signed.
+		const auto vertexEnd = std::min<u64>(limits_.vertexCount, 0x80000000uLL);
+		if (desc_.vertexOffset >= vertexEnd) {
+			IM_CORE_ERRORF(
+				"Rejected a geometry: its vertex offset {} is not below the limit {}",
+				desc_.vertexOffset,
+				vertexEnd
+			);
+			return false;
+		}
+
+		const auto indexEnd = std::min<u64>(limits_.indexCount, 0xFFFFFFFFuLL);
+		for (auto i = 0uz; i < desc_.sections.size(); ++i) {
+			const auto& range = desc_.sections[i];
+			const auto end = static_cast<u64>(range.firstIndex) + range.indexCount;
+			if (end > indexEnd) {
+				IM_CORE_ERRORF(
+					"Rejected a geometry: the indices [{}, {}) of section {} end past the limit {}",
+					range.firstIndex,
+					end,
+					i,
+					indexEnd
+				);
+				return false;
+			}
+		}
+
+		return true;
+	}
+}
