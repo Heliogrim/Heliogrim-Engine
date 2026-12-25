@@ -140,6 +140,9 @@ namespace hg::test {
 		stftWindow(_window);
 		_constants.resize((_info.constantBytes(_format) + 63u) / 64u);
 		_state.resize((_info.stateBytes(_format) + 63u) / 64u);
+		if (not _state.empty()) {
+			::new (_state.data()) std::byte[_state.size() * sizeof(CacheLine)] {};
+		}
 
 		if (_info.in == Domain::eSpectral && _info.out == Domain::eSpectral) {
 			_analysis = make_uptr<NodeRun>(NodeKind::eAnalysis, sampleRate_, channels_);

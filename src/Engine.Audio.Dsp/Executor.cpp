@@ -49,7 +49,8 @@ VoiceState::VoiceState(ref<memory::PagePool> pool_, ref<const FinalizedGraph> gr
 	const auto parameterCount = graph_.parameters().size();
 
 	const auto bytes = constantBytes + stateBytes + (bufferCount + parameterCount) * sizeof(f32);
-	const auto memory = static_cast<ptr<std::byte>>(_arena->allocate(bytes, alignment));
+	// Starting the lifetime of a byte array implicitly creates the objects the kernels read in it
+	const auto memory = ::new (_arena->allocate(bytes, alignment)) std::byte[bytes];
 	std::memset(memory, 0, bytes);
 
 	_constants = { memory, constantBytes };

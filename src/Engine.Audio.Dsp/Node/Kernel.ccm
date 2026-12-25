@@ -29,10 +29,11 @@ namespace hg::engine::audio::dsp {
 		std::uninitialized_copy(constants_.begin(), constants_.end(), reinterpret_cast<ptr<Type_>>(bytes_.data()));
 	}
 
-	/** The self-move implicitly creates the objects in the zeroed or previously used bytes and keeps their values. */
+	/** The objects were implicitly created when the lifetime of the voice's byte array started, see `VoiceState`. */
 	template <typename Type_>
 	[[nodiscard]] ptr<Type_> stateOf(std::span<std::byte> bytes_) noexcept {
-		return std::launder(static_cast<ptr<Type_>>(std::memmove(bytes_.data(), bytes_.data(), bytes_.size())));
+		static_assert(std::is_implicit_lifetime_v<Type_>);
+		return std::launder(reinterpret_cast<ptr<Type_>>(bytes_.data()));
 	}
 
 	template <typename Type_>
