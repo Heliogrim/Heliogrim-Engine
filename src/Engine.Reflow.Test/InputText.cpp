@@ -493,4 +493,194 @@ namespace hg::test {
 		EXPECT_EQ(model.text(), "hä€o");
 		EXPECT_EQ(model.marks().caret, String { "hä€" }.size());
 	}
+
+	class InputTextMixed :
+		public InputTextFixture {
+	public:
+		s32 changes = 0;
+
+	public:
+		void SetUp() override {
+			InputTextFixture::SetUp();
+			input->setValue("abc");
+		}
+
+		void listen() {
+			::hg::discard = input->onInputChange([this](ref<const InputChangeEvent>) {
+				++changes;
+				return EventResponse::eConsumed;
+			});
+		}
+
+		void expectShown(const StringView text_, const bool word_, const StringView key_ = uikit::UikitComponentNames::fieldText) {
+			const auto value = valueText();
+			const auto& classes = value->getStaticClassList();
+			EXPECT_EQ(value->getText(), text_);
+			EXPECT_EQ(classes.contains(uikit::UikitComponentNames::fieldMixedText), word_);
+			EXPECT_EQ(classes.contains(key_), not word_);
+		}
+
+		void expectMixedShown() {
+			EXPECT_TRUE(input->isMixed());
+			expectShown("mixed", true);
+		}
+	};
+
+	TEST_F(InputTextMixed, MixedShowsWordWithMixedKey) {
+		input->setMixed(true);
+		tick(window);
+		expectMixedShown();
+
+		input->setMixed(false);
+		tick(window);
+		EXPECT_FALSE(input->isMixed());
+		expectShown("abc", false);
+	}
+
+	TEST_F(InputTextMixed, MixedRestoresMonoKey) {
+		input = uikit::makeInputText(uikit::UikitComponentNames::fieldMonoText);
+		mount(input);
+
+		input->setMixed(true);
+		expectMixedShown();
+
+		input->setMixed(false);
+		expectShown("", false, uikit::UikitComponentNames::fieldMonoText);
+	}
+
+	TEST_F(InputTextMixed, MixedTypingReplacesWord) {
+		input->setMixed(true);
+		listen();
+		router.focus(window, input);
+		expectMixedShown();
+
+		text("5");
+		expectShown("5", false);
+
+		key(key::enter);
+		EXPECT_EQ(input->value(), "5");
+		EXPECT_FALSE(input->isMixed());
+		EXPECT_EQ(changes, 1);
+	}
+
+	TEST_F(InputTextMixed, MixedEmptyCommitIsNoOp) {
+		input->setMixed(true);
+		listen();
+
+		const auto expectUntouched = [this] {
+			router.blur(window);
+			tick(window);
+			input->disable();
+			input->enable();
+			tick(window);
+
+			EXPECT_EQ(input->value(), "abc");
+			EXPECT_EQ(changes, 0);
+			expectMixedShown();
+		};
+
+		router.focus(window, input);
+		key(key::enter);
+		expectUntouched();
+
+		router.focus(window, input);
+		text("5");
+		key(key::backspace);
+		expectShown("mixed", true);
+		EXPECT_FALSE(input->isDirty());
+		key(key::enter);
+		expectUntouched();
+	}
+
+	TEST_F(InputTextMixed, MixedEscapeReturnsToMixed) {
+		input->setMixed(true);
+		listen();
+
+		router.focus(window, input);
+		text("5");
+		key(key::escape);
+
+		expectMixedShown();
+		EXPECT_EQ(changes, 0);
+	}
+
+	TEST_F(InputTextMixed, MixedSetEndsComposition) {
+		router.focus(window, input);
+		router.route(window, ::hg::engine::input::event::TextInputEvent { String { "1" }, true });
+		ASSERT_FALSE(input->edit().composition().empty());
+
+		input->setMixed(true);
+
+		EXPECT_TRUE(input->edit().composition().empty());
+		expectMixedShown();
+	}
+
+	TEST_F(InputTextMixed, MixedSetOnTypedTextKeepsIt) {
+		router.focus(window, input);
+		text("5");
+		input->setMixed(true);
+
+		expectShown("5", false);
+		EXPECT_TRUE(input->isDirty());
+
+		key(key::enter);
+		EXPECT_EQ(input->value(), "5");
+		EXPECT_FALSE(input->isMixed());
+	}
+
+	TEST_F(InputTextMixed, MixedSetOnEmptiedTextShowsMixed) {
+		router.focus(window, input);
+		key(key::backspace);
+		ASSERT_TRUE(input->isDirty());
+
+		input->setMixed(true);
+
+		expectMixedShown();
+		EXPECT_FALSE(input->isDirty());
+	}
+
+	TEST_F(InputTextMixed, MixedClickThenType) {
+		input->setMixed(true);
+		router.focus(window, input);
+
+		mouse(2, 2, true, ::hg::engine::input::mouse::left);
+		mouse(2, 2, false, ::hg::engine::input::mouse::left);
+		expectMixedShown();
+
+		text("5");
+		expectShown("5", false);
+		key(key::enter);
+		EXPECT_EQ(input->value(), "5");
+		EXPECT_FALSE(input->isMixed());
+	}
+
+	TEST_F(InputTextMixed, MixedSetFromListenerSurvives) {
+		::hg::discard = input->onInputChange([this](ref<const InputChangeEvent>) {
+			input->setMixed(true);
+			return EventResponse::eConsumed;
+		});
+
+		router.focus(window, input);
+		text("5");
+		key(key::enter);
+		expectMixedShown();
+	}
+
+	TEST_F(InputTextMixed, MixedSettles) {
+		input->setMixed(true);
+		tick(window);
+		tick(window);
+
+		EXPECT_FALSE(input->shouldTick());
+		expectMixedShown();
+	}
+
+	TEST_F(InputTextMixed, MixedShowsComposition) {
+		input->setMixed(true);
+		router.focus(window, input);
+		router.route(window, ::hg::engine::input::event::TextInputEvent { String { "1" }, true });
+
+		expectShown("1", false);
+		EXPECT_TRUE(input->isMixed());
+	}
 }

@@ -25,7 +25,8 @@ EventReply uikit::pressTextClick(
 	const bool focused_,
 	ref<TextEditModel> model_,
 	ref<Text> text_,
-	ref<const MouseEvent> event_
+	ref<const MouseEvent> event_,
+	const StringView emptyText_
 ) {
 
 	// The focusing click leaves the select-all of the focus
@@ -41,7 +42,7 @@ EventReply uikit::pressTextClick(
 	// The hit test has to measure the model text, so an open composition is cancelled
 	if (not model_.composition().empty()) {
 		endTextComposition(model_);
-		showTextEdit(model_, text_, true);
+		showTextEdit(model_, text_, true, emptyText_);
 	}
 
 	const auto origin = text_.getLayoutState().layoutOffset.x +
@@ -51,7 +52,7 @@ EventReply uikit::pressTextClick(
 		(event_._modifier & input::mod::shift) != 0u
 	);
 
-	showTextEdit(model_, text_, true);
+	showTextEdit(model_, text_, true, emptyText_);
 	return EventResponse::eConsumed;
 }
 
@@ -89,6 +90,22 @@ f64 uikit::scrubTarget(const f64 start_, const f32 dx_, const f64 step_, const u
 	const auto pixelsPerStep = (modifier_ & input::mod::shift) != 0u ? 100. : 10.;
 	const auto target = start_ + static_cast<f64>(dx_) * step_ / pixelsPerStep;
 	return (modifier_ & input::mod::ctrl) != 0u ? std::round(target / step_) * step_ : target;
+}
+
+void uikit::showMixedKey(ref<Text> value_, const bool mixed_, const StringView fieldKey_) {
+
+	auto& classes = value_.getStaticClassList();
+	const auto next = mixed_ ? UikitComponentNames::fieldMixedText : fieldKey_;
+	if (classes.contains(next)) {
+		return;
+	}
+
+	// The first class wins, so the key goes back in front of "[Text]"
+	classes.drop(mixed_ ? fieldKey_ : UikitComponentNames::fieldMixedText);
+	classes.drop("[Text]"sv);
+	classes.add(next);
+	classes.add("[Text]"sv);
+	value_.cascadeContextChange(true);
 }
 
 void uikit::buildFieldContent(

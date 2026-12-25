@@ -92,9 +92,16 @@ sptr<Widget> uikit::textEditEscapeTarget(ref<const sptr<Widget>> field_) {
 	return field_->root();
 }
 
-void uikit::showTextEdit(ref<const TextEditModel> model_, ref<Text> text_, const bool focused_) {
+void uikit::showTextEdit(
+	ref<const TextEditModel> model_,
+	ref<Text> text_,
+	const bool focused_,
+	const StringView emptyText_
+) {
 
-	text_.setText(model_.displayText());
+	// One setText per call: a second one would keep the text pending forever
+	auto shown = model_.displayText();
+	text_.setText(shown.empty() && not emptyText_.empty() ? String { emptyText_ } : ::hg::move(shown));
 
 	// The caret follows the composition; its selection is replaced on commit, so none is shown meanwhile
 	auto marks = model_.marks();
