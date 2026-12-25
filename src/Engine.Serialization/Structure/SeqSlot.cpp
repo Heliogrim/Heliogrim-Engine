@@ -41,6 +41,7 @@ void SeqSlot::feedback(const non_owning_rptr<const StructureSlotBase> other_) {
 	/**/
 
 	_state.header.size = MAX(_state.header.size, 0) + add;
+	_lastOffset = -1LL;
 	writeHeader();
 }
 
@@ -113,9 +114,10 @@ sptr<RecordSlot> SeqSlot::getRecord(const u64 index_) {
 	/**/
 
 	const s64 end = payloadEnd();
-	s64 offset = payloadBegin() + static_cast<s64>(sizeof(u64));
+	const bool resume = _lastOffset >= 0LL && _lastIndex <= index_;
+	s64 offset = resume ? _lastOffset : payloadBegin() + static_cast<s64>(sizeof(u64));
 
-	for (u64 i = 0; i != index_; ++i) {
+	for (u64 i = resume ? _lastIndex : 0uLL; i != index_; ++i) {
 		StructureSlotHeader header {};
 		if (not readHeaderAt(offset, end, header)) {
 			return empty();
@@ -127,6 +129,9 @@ sptr<RecordSlot> SeqSlot::getRecord(const u64 index_) {
 		fail(ReadError::Kind::eMalformed, offset, 0LL, "seq record past the end of its parent");
 		return empty();
 	}
+
+	_lastIndex = index_;
+	_lastOffset = offset;
 
 	/**/
 

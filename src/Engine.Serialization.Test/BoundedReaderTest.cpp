@@ -225,6 +225,54 @@ namespace BoundedReaderModule {
 		return out;
 	}
 
+	/* `count_` records, each a struct whose u16 `x` is the index of the record. */
+	raw_bytes seqOfIndices(const u16 count_) {
+		auto out = seqOfU64Count(count_);
+		for (u16 i = 0u; i < count_; ++i) {
+			const auto record = structOf({ { "x", raw_bytes { 0x04, static_cast<u8>(i & 0xFFu), static_cast<u8>(i >> 8u) } } });
+			out.insert(out.end(), record.begin(), record.end());
+		}
+
+		const s64 size = static_cast<s64>(out.size() - 9uLL);
+		std::memcpy(out.data() + 1, &size, sizeof(s64));
+		return out;
+	}
+
+	class CountingArchive final :
+		public MemoryReadonlyArchive {
+	public:
+		using MemoryReadonlyArchive::MemoryReadonlyArchive;
+
+	public:
+		u64 reads = 0uLL;
+
+	public:
+		void serializeBytes(const ptr<void> value_, const u64 size_, const ArchiveStreamMode mode_) override {
+			++reads;
+			MemoryReadonlyArchive::serializeBytes(value_, size_, mode_);
+		}
+	};
+
+	/* Archive reads needed to visit every record of a sequence once, in order. */
+	u64 readsToWalk(const u16 count_) {
+		const auto raw = structOf({ { "s", seqOfIndices(count_) } });
+		Vector<_::byte> bytes(raw.size());
+		std::memcpy(bytes.data(), raw.data(), raw.size());
+		std::span<_::byte> view { bytes };
+		CountingArchive archive { view };
+		LoadContext ctx { raw.size() };
+
+		const auto root = RootScopedSlot { archive, ScopedSlotStateFlag::eClean, &ctx }.asStruct();
+		const auto seq = root.getSlot<void>("s").asSeq();
+		archive.reads = 0uLL;
+		for (u16 i = 0u; i < count_; ++i) {
+			std::ignore = seq.getRecordSlot(i);
+		}
+
+		EXPECT_FALSE(ctx.failed());
+		return archive.reads;
+	}
+
 	TEST(BoundedReader, Int64MaxStringSizeIsMalformed) {
 		Fixture fx { structOf({ { "name", str("", (std::numeric_limits<s64>::max)()) } }) };
 		String name { "keep" };
@@ -278,6 +326,60 @@ namespace BoundedReaderModule {
 		EXPECT_EQ(v, 42u);
 		slot.getRecordSlot(0).asStruct().getSlot<u16>("x") >> v;
 		EXPECT_EQ(v, 7u);
+	}
+
+	TEST(BoundedReader, SeqWalkReadsStayLinear) {
+		const auto shortWalk = readsToWalk(16u);
+		const auto longWalk = readsToWalk(256u);
+		ASSERT_GT(shortWalk, 0uLL);
+		EXPECT_LE(longWalk, shortWalk * 17uLL);
+	}
+
+	TEST(BoundedReader, SeqRecordsReadableInAnyOrder) {
+		Fixture fx { structOf({ { "s", seqOfIndices(300u) } }) };
+		const auto seq = fx.root().getSlot<void>("s").asSeq();
+		for (const u16 index : { 0, 1, 2, 299, 7, 7, 8, 150, 0, 298, 299 }) {
+			u16 v = 42u;
+			seq.getRecordSlot(index).asStruct().getSlot<u16>("x") >> v;
+			EXPECT_EQ(v, index);
+		}
+
+		EXPECT_FALSE(fx.ctx.failed());
+	}
+
+	TEST(BoundedReader, SeqMissingRecordKeepsLastOneReadable) {
+		// The count claims three records, only two are stored.
+		auto raw = seqOfIndices(2u);
+		const u64 count = 3uLL;
+		std::memcpy(raw.data() + 9, &count, sizeof(u64));
+		Fixture fx { structOf({ { "s", raw } }) };
+
+		// Without a load context the failure does not latch, so the slot stays readable.
+		const auto root = RootScopedSlot { fx.archive, ScopedSlotStateFlag::eClean }.asStruct();
+		const auto seq = root.getSlot<void>("s").asSeq();
+		for (const auto& [index, expected] : { std::pair { 1u, 1u }, std::pair { 2u, 42u }, std::pair { 1u, 1u }, std::pair { 0u, 0u } }) {
+			u16 v = 42u;
+			seq.getRecordSlot(index).asStruct().getSlot<u16>("x") >> v;
+			EXPECT_EQ(v, expected);
+		}
+
+		fx.archive.seek(0);
+		std::ignore = fx.root().getSlot<void>("s").asSeq().getRecordSlot(2u);
+		EXPECT_EQ(fx.kind(), ReadError::Kind::eMalformed);
+	}
+
+	TEST(BoundedReader, SeqReadableBetweenAppends) {
+		BufferArchive archive {};
+		StructuredArchive writer { archive };
+		auto seq = writer.insertRootSlot().intoSeq();
+		for (u16 count = 1u; count <= 4u; ++count) {
+			seq.addRecordSlot().intoStruct().insertSlot<u16>("x") << static_cast<u16>(count - 1u);
+			for (u16 index = 0u; index < count; ++index) {
+				u16 v = 42u;
+				seq.getRecordSlot(index).asStruct().getSlot<u16>("x") >> v;
+				EXPECT_EQ(v, index);
+			}
+		}
 	}
 
 	TEST(BoundedReader, ChildLargerThanParentIsMalformed) {
