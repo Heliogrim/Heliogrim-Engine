@@ -106,6 +106,32 @@ TEST_F(SparseRangePoolGpu, PooledReportsExhaustion) {
 	pool.destroy();
 }
 
+TEST_F(SparseRangePoolGpu, PooledGrowthBindsOnlyNewPages) {
+
+	constexpr auto capacity = 16uLL * 1024uLL * 1024uLL;
+
+	auto pool = SparseRangePooled<void> { device() };
+	pool._vkBufferUsage = vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eTransferDst;
+	pool.setup(capacity);
+
+	const auto first = pool.acquire(1uLL);
+	ASSERT_NE(first, nullptr);
+	const auto& buffer = first->owner();
+	const auto pageSize = static_cast<u64>(buffer.memory()->layout().align);
+
+	// Each range is one page long and starts inside the last bound page, so it adds exactly one page.
+	for (auto page = 1uLL; page < 4uLL; ++page) {
+		const auto view = pool.acquire(pageSize);
+		ASSERT_NE(view, nullptr);
+
+		ASSERT_EQ(buffer.bindings().size(), 1uLL);
+		EXPECT_EQ(buffer.bindings()[0].resourceOffset, page * pageSize);
+	}
+
+	device()->vkDevice().waitIdle();
+	pool.destroy();
+}
+
 TEST_F(SparseRangePoolGpu, PooledConcurrentAcquireAtTail) {
 
 	constexpr auto fibers = 4u;
