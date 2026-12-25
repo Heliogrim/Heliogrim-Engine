@@ -45,6 +45,19 @@ namespace HgDiag {
 		}
 	}
 
+	TEST(Diagnostic, BuilderConvertsToDiagnosticsFailure) {
+		const auto code = findCode(testTable, "first-kind");
+		const auto asResult = [&]() -> Result<int, Diagnostics> { return Diagnostic::error(code, "one"); };
+		const auto asUnexpected = [&]() -> Unexpected<Diagnostics> { return Diagnostic::error(code, "two"); };
+
+		const auto result = asResult();
+		ASSERT_FALSE(result);
+		ASSERT_EQ(result.error().size(), 1uLL);
+		EXPECT_EQ(result.error()[0].message(), "one");
+		const auto failure = asUnexpected();
+		EXPECT_EQ(failure.error.size(), 1uLL);
+	}
+
 	static_assert(sizeof(Diagnostic) == sizeof(void*));
 
 	TEST(Diagnostic, SizeIsOnePointer) {

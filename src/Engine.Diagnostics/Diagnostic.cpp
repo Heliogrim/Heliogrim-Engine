@@ -124,3 +124,7 @@ DiagnosticBuilder::operator Diagnostic() && {
 DiagnosticBuilder::operator Unexpected<Diagnostic>() && {
 	return Unexpected<Diagnostic> { std::move(_diagnostic) };
 }
+
+DiagnosticBuilder::operator Unexpected<Diagnostics>() && {
+	return Unexpected<Diagnostics> { Diagnostics { std::move(_diagnostic) } };
+}
