@@ -226,6 +226,9 @@ namespace hg::engine {
 	public:
 		[[nodiscard]] virtual std::span<const nmpt<core::UniverseContext>> getUniverseContexts() const noexcept = 0;
 
+	private:
+		concurrent::ApplyQueue<SharedPtr<core::Universe>> _removedUniverses;
+
 	protected:
 		/**
 		 * Queue a universe for removal; the teardown stage emits the remove event and releases it.
@@ -243,13 +246,17 @@ namespace hg::engine {
 		void drainRemovedUniverses();
 
 		/**
+		 * Drain the queued universes and refuse further ones, once the pipeline has stopped; the engine does not start again.
+		 * No Destroy may be in flight: a later removal is released at once on its caller, without a lock.
+		 */
+		void closeRemovedUniverses();
+
+		/**
 		 * Whether queued universes are still waiting for (or inside) a drain.
 		 */
 		[[nodiscard]] bool hasPendingRemovedUniverses() const noexcept;
 
 	private:
-		concurrent::SpinMutex _removedMtx;
-		Vector<SharedPtr<core::Universe>> _removedUniverses;
-		std::atomic_size_t _removedPending;
+		void releaseRemovedUniverse(mref<SharedPtr<core::Universe>> universe_);
 	};
 }
