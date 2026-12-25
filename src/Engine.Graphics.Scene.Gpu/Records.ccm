@@ -1,0 +1,137 @@
+module;
+#include <cstddef>
+
+export module Engine.Graphics.Scene.Gpu:Records;
+
+import Engine.Asserts;
+import Engine.Common;
+import Engine.Graphics;
+import glm;
+import std;
+
+export namespace hg::engine::graphics::scene {
+	struct InstanceId {
+		[[nodiscard]] bool operator==(ref<const InstanceId>) const noexcept = default;
+
+		u32 index = 0xFFFFFFFF;
+		u32 generation = 0;
+	};
+
+	/**/
+
+	// rowN.w holds the offset component of the 3x4 affine.
+	struct alignas(16) InstanceTransform {
+		math::fvec4 row0 {};
+		math::fvec4 row1 {};
+		math::fvec4 row2 {};
+
+		math::ivec3 cell {};
+		u32 reserved = 0;
+	};
+
+	static_assert(sizeof(InstanceTransform) == 64 && alignof(InstanceTransform) == 16);
+	static_assert(offsetof(InstanceTransform, row1) == 16 && offsetof(InstanceTransform, row2) == 32);
+	static_assert(offsetof(InstanceTransform, cell) == 48 && offsetof(InstanceTransform, reserved) == 60);
+
+	using InstancePrevious = InstanceTransform;
+
+	/**/
+
+	enum class InstanceFlag : u32 {
+		eVisible = 1u << 0,
+		eCastShadow = 1u << 1,
+		eUniformScale = 1u << 2,
+		eMirrored = 1u << 3,
+		eEscaped = 1u << 4,
+		eEditorSelected = 1u << 5,
+		eRtVisible = 1u << 6,
+		eRtOpaque = 1u << 7,
+		eRtMask = 0xFFu << 8,
+		eGame = 0xFFFFu << 16
+	};
+
+	inline constexpr u32 defaultLayerMask = 1u << 0;
+
+	struct InstanceRefs {
+		GeometryId geometry {};
+		u32 materialBase = 0;
+		u32 flags = 0;
+		u32 deform = 0;
+		u32 layerMask = defaultLayerMask;
+		std::array<u32, 2> customData {};
+		u32 reserved = 0;
+	};
+
+	static_assert(sizeof(InstanceRefs) == 32 && alignof(InstanceRefs) == 4);
+	static_assert(offsetof(InstanceRefs, materialBase) == 4 && offsetof(InstanceRefs, flags) == 8);
+	static_assert(offsetof(InstanceRefs, deform) == 12 && offsetof(InstanceRefs, layerMask) == 16);
+	static_assert(offsetof(InstanceRefs, customData) == 20 && offsetof(InstanceRefs, reserved) == 28);
+
+	/**/
+
+	enum class BlockFlag : u32 {
+		eNoBlockCull = 1u << 0,
+		eIndirect = 1u << 1,
+		eEscapedList = 1u << 2,
+		eStatic = 1u << 3,
+		eInner = 1u << 4
+	};
+
+	struct InstanceBlock {
+		math::ivec3 cell {};
+		u32 first = 0;
+		math::fvec3 min {};
+		// Bits 0-8 covered instances, 16-31 f16 cull distance.
+		u32 count = 0;
+		math::fvec3 max {};
+		// Bits 0-4 BlockFlag, 16-31 f16 shadow distance.
+		u32 flags = 0;
+	};
+
+	static_assert(sizeof(InstanceBlock) == 48 && alignof(InstanceBlock) == 4);
+	static_assert(offsetof(InstanceBlock, first) == 12 && offsetof(InstanceBlock, min) == 16);
+	static_assert(offsetof(InstanceBlock, count) == 28 && offsetof(InstanceBlock, max) == 32);
+	static_assert(offsetof(InstanceBlock, flags) == 44);
+
+	// The f16 distance rounds toward +infinity, so it never culls earlier than the f32 distance; above 65504 it is infinity.
+	[[nodiscard]] inline u32 packCount(const u32 count_, const f32 distance_) noexcept {
+		::hg::assertrt(count_ <= 256u);
+
+		auto half = glm::packHalf2x16({ distance_, 0.F }) & 0xFFFFu;
+		if (glm::unpackHalf2x16(half).x < distance_) {
+			++half;
+		}
+
+		return count_ | (half << 16);
+	}
+
+	/**/
+
+	struct SceneCounts {
+		u32 instanceCount = 0;
+		u32 instanceHighWater = 0;
+		u32 blockCount = 0;
+		u32 blockHighWater = 0;
+		u32 escapedCount = 0;
+		u32 escapedHighWater = 0;
+		u32 cullClassCount = 0;
+		u32 cullClassHighWater = 0;
+
+		std::array<u32, 8> reserved {};
+	};
+
+	static_assert(sizeof(SceneCounts) == 64 && alignof(SceneCounts) == 4);
+	static_assert(offsetof(SceneCounts, blockCount) == 8 && offsetof(SceneCounts, escapedCount) == 16);
+	static_assert(offsetof(SceneCounts, cullClassCount) == 24 && offsetof(SceneCounts, reserved) == 32);
+
+	struct CullClass {
+		f32 maxDistance = 0.F;
+		f32 minScreenSize = 0.F;
+		f32 shadowMaxDistance = 0.F;
+		f32 lodBias = 0.F;
+	};
+
+	static_assert(sizeof(CullClass) == 16 && alignof(CullClass) == 4);
+	static_assert(offsetof(CullClass, minScreenSize) == 4 && offsetof(CullClass, shadowMaxDistance) == 8);
+	static_assert(offsetof(CullClass, lodBias) == 12);
+}
