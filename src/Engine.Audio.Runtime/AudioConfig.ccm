@@ -1,0 +1,26 @@
+module;
+export module Engine.Audio.Runtime:AudioConfig;
+
+import Engine.Audio.Dsp;
+import Engine.Common;
+import Engine.Config;
+
+export namespace hg::engine::audio {
+	struct AudioConfig {
+	public:
+		constexpr static u32 maxStftSize = 8192u;
+
+	public:
+		/** At 48 kHz, a power of two from `dsp::minStftSize` to `maxStftSize`; `format` scales it with the device rate. */
+		u32 stftSize;
+
+	public:
+		[[nodiscard]] dsp::BlockFormat format(const u32 sampleRate_, const u32 channels_) const noexcept;
+
+	public:
+		/** Falls back to `defaultAudioConfig` for an invalid value. */
+		[[nodiscard]] static AudioConfig fromConfig(ref<const Config> config_);
+	};
+
+	inline constexpr auto defaultAudioConfig = AudioConfig { .stftSize = 1024u };
+}

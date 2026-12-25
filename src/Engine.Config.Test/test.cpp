@@ -55,6 +55,19 @@ namespace ConfigModule {
 		obj.reset();
 	}
 
+	TEST(Config, SecondInitKeepsTheFirstValue) {
+		auto obj = make_uptr<engine::Config>();
+		const auto& prov = obj->registerProvider(make_uptr<engine::cfg::ProjectProvider>());
+
+		ASSERT_TRUE(obj->init("Key"sv, "First"sv, query_provider_id(prov)).has_value());
+		EXPECT_FALSE(obj->init("Key"sv, "Second"sv, query_provider_id(prov)).has_value());
+
+		const auto result = obj->get("Key"sv);
+		ASSERT_TRUE(result.has_value());
+		ASSERT_TRUE(std::holds_alternative<StringView>(result.value()));
+		EXPECT_EQ(std::get<StringView>(result.value()), "First"sv);
+	}
+
 	TEST(Config, InitWithStringKey) {
 		auto obj = make_uptr<engine::Config>();
 		const auto& prov = obj->registerProvider(make_uptr<engine::cfg::SystemProvider>());
