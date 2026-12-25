@@ -3,6 +3,7 @@
 /**/
 
 import Engine.ACS.Schedule;
+import Engine.Cell.Schedule;
 import Engine.Common;
 import Engine.Core.Schedule;
 import Engine.Graphics.Schedule;
@@ -265,6 +266,7 @@ namespace SchedulerModule {
 			stages.push_back(make_uptr<core::schedule::TeardownStage>(eid(CorePipeline::Teardown), nullptr));
 			stages.push_back(make_uptr<input::schedule::InputTickStage>(id(InputPipeline::InputTick), nullptr));
 			stages.push_back(make_uptr<acs::schedule::ActorTickStagePrePhysics>(id(ActorPipeline::ActorTickPrePhysics), nullptr));
+			stages.push_back(make_uptr<cell::schedule::CellStreamingStage>(id(cell::schedule::CellStreamingPipeline::CellStreaming), nullptr));
 			stages.push_back(
 				make_uptr<scene::schedule::SceneBroadcastStage>(
 					id(ScenePipeline::SceneBroadcastPrePhysics),
@@ -328,15 +330,16 @@ namespace SchedulerModule {
 		const auto decls = declsOf(stages);
 		const auto result = build(decls);
 		ASSERT_TRUE(result.has_value());
-		ASSERT_EQ(result->order.size(), 18u);
+		ASSERT_EQ(result->order.size(), 19u);
 
 		const auto names = namedOrder(result.value());
-		ASSERT_EQ(names.size(), 18u);
+		ASSERT_EQ(names.size(), 19u);
 		const string_view want[] = {
 			hg::engine::core::schedule::CorePipeline::TickBegin,
 			hg::engine::core::schedule::CorePipeline::Teardown,
 			hg::engine::input::schedule::InputPipeline::InputTick,
 			hg::engine::acs::schedule::ActorPipeline::ActorTickPrePhysics,
+			hg::engine::cell::schedule::CellStreamingPipeline::CellStreaming,
 			hg::engine::scene::schedule::ScenePipeline::SceneBroadcastPrePhysics,
 			hg::engine::scene::schedule::ScenePipeline::SceneUpdatePrePhysics,
 			hg::engine::physics::schedule::PhysicsPipeline::PhysicsTick,
@@ -352,7 +355,7 @@ namespace SchedulerModule {
 			hg::engine::acs::schedule::ActorPipeline::ActorHousekeeping,
 			hg::engine::core::schedule::CorePipeline::TickEnd
 		};
-		for (size_t idx = 0; idx < 18; ++idx) {
+		for (size_t idx = 0; idx < 19; ++idx) {
 			EXPECT_EQ(names[idx], want[idx]) << "at " << idx;
 		}
 	}
@@ -362,7 +365,7 @@ namespace SchedulerModule {
 		const auto decls = declsOf(stages);
 		const auto result = build(decls);
 		ASSERT_TRUE(result.has_value());
-		ASSERT_EQ(result->order.size(), 17u);
+		ASSERT_EQ(result->order.size(), 18u);
 
 		const auto names = namedOrder(result.value());
 		const auto post = std::ranges::find(names, string { hg::engine::scene::schedule::ScenePipeline::SceneUpdatePostPhysics });

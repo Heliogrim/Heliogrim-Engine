@@ -48,6 +48,11 @@ extern "C++" {
 		return _streamer;
 	}
 
+	void CellStreaming::step() {
+		_streamer.step();
+		diag::logDiagnostics(_sink.take());
+	}
+
 	void CellStreaming::setManifest(mref<CellManifest> manifest_) {
 		// shortcut: levels keep a plain cell set rebuilt wholesale, Task 13 (level-as-cell-set) reconciles members of moved or dropped rows
 		for (const auto& [key, row] : _manifest.rows()) {

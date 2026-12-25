@@ -7,6 +7,7 @@ make_test_project(
 		${PROJECT_NAME}::Engine.ACS.Schedule
 		${PROJECT_NAME}::Engine.Asserts
 		${PROJECT_NAME}::Engine.Cell
+		${PROJECT_NAME}::Engine.Cell.Schedule
 		${PROJECT_NAME}::Engine.Common
 		${PROJECT_NAME}::Engine.Core
 		${PROJECT_NAME}::Engine.Diagnostics

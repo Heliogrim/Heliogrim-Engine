@@ -1,0 +1,29 @@
+export module Engine.Cell.Schedule:CellStreamingStage;
+
+import Engine.Scheduler;
+
+export namespace hg::engine::cell::schedule {
+	/**
+	 * Steps every universe's cell streamer once per tick, after the pre-physics actor tick and before the pre-physics scene broadcast.
+	 */
+	class CellStreamingStage final :
+		public scheduler::PipelineStage {
+	public:
+		using this_type = CellStreamingStage;
+
+	public:
+		CellStreamingStage(
+			ref<const scheduler::StageIdentifier> identifier_,
+			const pipeline_handle_type pipeline_
+		);
+
+		~CellStreamingStage() override;
+
+	public:
+		void staticDispatch(ref<const scheduler::StaticStageDispatcher> dispatcher_) override;
+
+		void dynamicDispatch(ref<const scheduler::DynamicStageDispatcher> dispatcher_) override;
+
+		[[nodiscard]] scheduler::graph::StageDecl decl() const noexcept override;
+	};
+}

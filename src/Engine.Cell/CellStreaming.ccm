@@ -25,6 +25,11 @@ export extern "C++" {
 }
 
 export namespace hg::engine::cell {
+	/**
+	 * Access-key tag for the residency state of the streamed cells.
+	 */
+	struct CellResidency {};
+
 	struct CellMembers {
 		DenseSet<owner_ptr<Actor>> actors;
 		acs::DomainId hint = acs::volatileDomain;
@@ -51,7 +56,6 @@ export namespace hg::engine::cell {
 		ptr<core::Universe> _universe;
 		CellManifest _manifest;
 		CellIndex _index;
-		// shortcut: grows unbounded, drained when Task 8a's step routes the diagnostics to the log
 		diag::CollectingSink _sink;
 		SteadyStepClock _clock;
 		NullCellBackend _nullBackend;
@@ -70,6 +74,11 @@ export namespace hg::engine::cell {
 		[[nodiscard]] ref<const DenseSet<CellKey>> cellsOf(ref<const core::Level> level_) const noexcept;
 
 	public:
+		/**
+		 * Steps the streamer once and routes its diagnostics to the log.
+		 */
+		void step();
+
 		/**
 		 * Replaces the manifest in place (the streamer keeps its references), rebuilds the index and every level's cells.
 		 * Only while no cell is resident or requested.
