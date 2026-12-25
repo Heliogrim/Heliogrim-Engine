@@ -138,6 +138,8 @@ Opt<GroupId> BlockAllocator::allocateGroup(
 
 	::hg::assertrt(ids_.size() == centres_.size());
 
+	const auto order = mortonOrder(centres_);
+
 	const auto id = withLock(
 		_state->mtx,
 		[&]() -> Opt<GroupId> {
@@ -185,7 +187,7 @@ Opt<GroupId> BlockAllocator::allocateGroup(
 				group.blocks.push_back(index);
 
 				for (auto slot = 0u; slot < block.capacity && next < ids_.size(); ++slot, ++next) {
-					ids_[next] = state.occupy(index, slot);
+					ids_[order[next]] = state.occupy(index, slot);
 				}
 			}
 

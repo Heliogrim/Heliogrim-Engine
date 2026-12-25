@@ -61,7 +61,7 @@ export namespace hg::engine::graphics::scene {
 	public:
 		[[nodiscard]] Opt<InstanceId> allocateDynamic();
 
-		// One id per centre, into `ids_`. All or nothing: `None` at the maximum.
+		// `ids_[i]` belongs to `centres_[i]`. All or nothing: `None` at the maximum.
 		[[nodiscard]] Opt<GroupId> allocateGroup(
 			const math::ivec3 cell_,
 			const bool isStatic_,

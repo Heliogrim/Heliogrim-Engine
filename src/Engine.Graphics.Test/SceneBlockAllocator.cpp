@@ -51,6 +51,26 @@ namespace hg::test {
 		EXPECT_EQ(allocator.stats().instanceHighWater, 600u);
 	}
 
+	TEST(SceneBlockAllocator, GroupFillsSlotsInMortonOrder) {
+		auto queue = make_smr<RetireQueue>();
+		auto allocator = BlockAllocator { queue, { .blockClasses = { 32u } } };
+		auto centres = Vector<math::fvec3> {};
+		for (auto i = 0u; i < 40u; ++i) {
+			// 17 is coprime to 40: every x once, scattered.
+			centres.emplace_back( static_cast<f32>((i * 17u) % 40u), 0.F, 0.F );
+		}
+
+		auto ids = Vector<InstanceId>(40uz);
+		ASSERT_TRUE(allocator.allocateGroup({}, true, centres, ids).has_value());
+
+		const auto order = mortonOrder(centres);
+		ASSERT_EQ(order.size(), 40uz);
+		EXPECT_EQ(order[1], 33u);
+		for (auto slot = 0u; slot < 40u; ++slot) {
+			EXPECT_EQ(ids[order[slot]].index, slot);
+		}
+	}
+
 	TEST(SceneBlockAllocator, HonoursClassSet) {
 		const auto desc = BlockAllocatorDesc { .blockClasses = { 64u } };
 		EXPECT_EQ(slotsTaken(desc, 1u), 64u);
