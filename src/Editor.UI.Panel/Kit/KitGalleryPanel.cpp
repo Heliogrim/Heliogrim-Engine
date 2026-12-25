@@ -345,6 +345,39 @@ namespace {
 		}
 
 		section_.addChild(::hg::move(texts));
+
+		/**/
+
+		auto mixedNumber = makeNumber();
+		mixedNumber->setDefaultValue(SomeVal<f64>(0.));
+		mixedNumber->setMixed(true);
+
+		auto mixedText = makeInputText();
+		mixedText->setDefaultValue(SomeVal<String>(String {}));
+		mixedText->setMixed(true);
+		setFieldWidth(*mixedText, galleryTextFieldWidth);
+
+		auto changed = makeNumber();
+		changed->setDefaultValue(SomeVal<f64>(0.));
+		changed->setValue(1.5);
+
+		// The column is the hover host of its label, which needs the field width to put the reset at its end.
+		auto labelled = makeRow();
+		const auto addLabelled = [&labelled](const StringView title_, const sptr<InputBase>& field_, const f32 width_) {
+			auto column = make_sptr<VerticalLayout>();
+			auto label = makeFieldLabel(title_, field_, column);
+			label->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, width_ });
+			label->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, width_ });
+
+			column->addChild(::hg::move(label));
+			column->addChild(field_);
+			labelled->addChild(::hg::move(column));
+		};
+		addLabelled("Height", mixedNumber, galleryFieldWidth);
+		addLabelled("Name", mixedText, galleryTextFieldWidth);
+		addLabelled("Offset", changed, galleryFieldWidth);
+
+		section_.addChild(::hg::move(labelled));
 	}
 
 	sptr<VerticalLayout> makeSection(const StringView title_) {
