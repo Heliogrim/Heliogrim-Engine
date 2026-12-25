@@ -96,6 +96,21 @@ namespace hg::test {
 		EXPECT_EQ(count, 0);
 	}
 
+	TEST(UiQueue, ClearFromPostedCallbackDoesNotDeadlock) {
+		auto queue = UiQueue {};
+		auto ran = String {};
+		queue.post([&] {
+			ran += "A";
+			queue.post([&] { ran += "C"; });
+			queue.clear();
+		});
+		queue.post([&] { ran += "B"; });
+		queue.drain();
+		queue.post([&] { ran += "D"; });
+		queue.drain();
+		EXPECT_EQ(ran, "AB");
+	}
+
 	TEST(UiQueue, ClearWaitsForRunningDrain) {
 		auto queue = UiQueue {};
 		auto entered = std::latch { 1 };
