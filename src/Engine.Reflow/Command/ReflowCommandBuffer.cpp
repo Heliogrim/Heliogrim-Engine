@@ -516,7 +516,14 @@ void ReflowCommandBuffer::drawRect(math::vec2 min_, math::vec2 max_, cref<color>
 	);
 }
 
-void ReflowCommandBuffer::drawRectLine(math::vec2 min_, math::vec2 max_, cref<color> color_, const float strength_) {}
+void ReflowCommandBuffer::drawRectLine(math::vec2 min_, math::vec2 max_, cref<color> color_, const float strength_) {
+	// The line lies inside the rectangle; its four sides never overlap, so a translucent color stays even.
+	const auto strength = std::min({ strength_, (max_.x - min_.x) * 0.5F, (max_.y - min_.y) * 0.5F });
+	drawRect(min_, math::vec2 { max_.x, min_.y + strength }, color_);
+	drawRect(math::vec2 { min_.x, max_.y - strength }, max_, color_);
+	drawRect(math::vec2 { min_.x, min_.y + strength }, math::vec2 { min_.x + strength, max_.y - strength }, color_);
+	drawRect(math::vec2 { max_.x - strength, min_.y + strength }, math::vec2 { max_.x, max_.y - strength }, color_);
+}
 
 void ReflowCommandBuffer::drawArc(
 	math::vec2 pos_,
