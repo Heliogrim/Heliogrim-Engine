@@ -45,3 +45,7 @@ EventReply ActionButton::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 	}
 	return EventReply::handled();
 }
+
+bool ActionButton::isFocusable() const noexcept {
+	return takesFocus && Button::isFocusable();
+}

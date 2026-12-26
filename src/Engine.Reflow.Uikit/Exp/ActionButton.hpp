@@ -19,6 +19,9 @@ namespace hg::engine::reflow::uikit {
 	public:
 		std::function<void()> onClick;
 
+		/** Off for a button which neither a click nor Tab focuses, like the buttons of a window title bar. */
+		bool takesFocus = true;
+
 	public:
 		EventReply invokeOnMouseButtonDown(ref<const MouseEvent> event_) override;
 
@@ -26,5 +29,7 @@ namespace hg::engine::reflow::uikit {
 
 		/** Enter and Space on the focused button run the click hook. */
 		EventReply invokeOnKeyDown(ref<const KeyboardEvent> event_) override;
+
+		[[nodiscard]] bool isFocusable() const noexcept override;
 	};
 }
