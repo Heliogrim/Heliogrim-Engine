@@ -18,6 +18,7 @@ make_library_project(
 		${PROJECT_NAME}::Engine.ACS.Schedule
 		${PROJECT_NAME}::Engine.Scene.Schedule
 		${PROJECT_NAME}::Engine.Cell.Schedule
+		${PROJECT_NAME}::Engine.Audio.Schedule
 		${PROJECT_NAME}::Engine.ACS
 		${PROJECT_NAME}::Engine.Storage
 		${PROJECT_NAME}::Engine.Input
