@@ -37,11 +37,59 @@ namespace hg::test {
 
 		[[nodiscard]] u64 metric(const std::string_view name_);
 
+		/** A sine into the kinds into the output; `nodes[0]` is the sine */
+		struct Chain {
+			sptr<const CompiledGraph> compiled;
+			Vector<NodeId> nodes;
+		};
+
+		[[nodiscard]] Chain chain(ref<memory::PagePool> pool_, const std::initializer_list<NodeKind> kinds_);
+
+		/** One voice rendered by the DSP alone, what the mixer has to match */
+		struct Reference {
+		public:
+			Reference(ref<memory::PagePool> pool_, sptr<const CompiledGraph> compiled_, ref<const BlockFormat> format_) :
+				graph(make_sptr<const FinalizedGraph>(finalize(pool_, std::move(compiled_), format_))),
+				voice(pool_, *graph) {}
+
+		public:
+			sptr<const FinalizedGraph> graph;
+			VoiceState voice;
+
+		public:
+			void set(const NodeId node_, const std::span<const f32> values_) {
+				apply(*graph, voice, prepare(*graph, node_, values_));
+			}
+
+			void set(const NodeId node_, const f32 value_) {
+				setParameter(*graph, voice, node_, 0u, value_);
+			}
+
+			Vector<f32> render(const u32 blocks_);
+		};
+
+		[[nodiscard]] Vector<f32> curveValues(const NodeKind kind_, const f32 gain_);
+
+		enum class EditPoint : u8 {
+			eBeforeBegin,
+			eAfterBegin,
+			eAfterBuild,
+			eAfterAttach
+		};
+
+		/** Plays, stops and edits at one point around a rebuild and checks what is heard afterwards */
+		void expectEditsArrive(const EditPoint point_);
+
 		struct Rig {
-			explicit Rig(ref<const PlaybackLimits> limits_ = defaultPlaybackLimits) :
+		public:
+			explicit Rig(
+				ref<const PlaybackLimits> limits_ = defaultPlaybackLimits,
+				ref<const AudioConfig> config_ = defaultAudioConfig,
+				ref<const BlockFormat> format_ = format
+			) :
 				queues(limits_),
-				playback(pool, queues, defaultAudioConfig, format, limits_),
-				mixer(queues, format, limits_) {}
+				playback(pool, queues, config_, format_, limits_),
+				mixer(queues, format_, limits_) {}
 
 		public:
 			memory::PagePool pool { memory::Tag::eAudio };
@@ -56,6 +104,10 @@ namespace hg::test {
 				return playback.play(graph.compiled);
 			}
 
+			InstanceId play(sptr<const CompiledGraph> compiled_) {
+				return playback.play(std::move(compiled_));
+			}
+
 			Vector<InstanceId> play(const u32 count_) {
 				auto ids = Vector<InstanceId> {};
 				for (auto i = 0u; i < count_; ++i) {
@@ -65,12 +117,32 @@ namespace hg::test {
 			}
 
 			Vector<f32> render(const u32 blocks_ = 1u) {
-				return OfflineDevice { format }.render(mixer, blocks_);
+				return OfflineDevice { mixer.format() }.render(mixer, blocks_);
 			}
 
 			void renderAt(const AudioClock::time_point outputAt_) {
-				auto block = std::array<f32, format.blockSize> {};
-				mixer.render({ .format = format, .outputAt = outputAt_ }, block);
+				auto block = Vector<f32>(static_cast<std::size_t>(mixer.format().channels) * mixer.format().blockSize);
+				mixer.render({ .format = mixer.format(), .outputAt = outputAt_ }, block);
+			}
+
+			/** One frame of the host, one block and the format switch the device does between two blocks */
+			void frame() {
+				playback.rebuildForDevice();
+				playback.publish();
+				static_cast<void>(render());
+				mixer.applyPending();
+			}
+
+			void changeRate(const u32 sampleRate_) {
+				EXPECT_TRUE(playback.requestRate(sampleRate_));
+				frame();
+			}
+
+			/** Enough frames for every batch to come back */
+			void settle() {
+				for (auto round = 0u; round < 3u * defaultPlaybackLimits.batches; ++round) {
+					frame();
+				}
 			}
 		};
 
@@ -515,6 +587,483 @@ namespace hg::test {
 		EXPECT_EQ(rig.graph.compiled.use_count(), 1);
 	}
 
+	TEST(Playback, CurveMatchesPrepareAndApply) {
+		for (const auto kind : { NodeKind::eParametricEq, NodeKind::eConvolutionEq, NodeKind::eSpectralEq }) {
+			SCOPED_TRACE(std::to_underlying(kind));
+			auto rig = Rig {};
+			const auto eq = chain(rig.pool, { kind });
+			const auto id = rig.play(eq.compiled);
+			auto expected = Reference { rig.pool, eq.compiled, format };
+			auto flat = Reference { rig.pool, eq.compiled, format };
+			rig.playback.publish();
+			EXPECT_EQ(rig.render(2u), expected.render(2u));
+			static_cast<void>(flat.render(2u));
+
+			const auto curve = curveValues(kind, 12.F);
+			rig.playback.setParameters(id, eq.nodes[1], curve);
+			expected.set(eq.nodes[1], curve);
+			rig.playback.publish();
+
+			const auto heard = rig.render(32u);
+			EXPECT_EQ(heard, expected.render(32u));
+			EXPECT_NE(heard, flat.render(32u));
+		}
+	}
+
+	TEST(Playback, NewestCurveWins) {
+		auto rig = Rig {};
+		const auto eq = chain(rig.pool, { NodeKind::eParametricEq });
+		const auto id = rig.play(eq.compiled);
+		auto expected = Reference { rig.pool, eq.compiled, format };
+		rig.playback.publish();
+		static_cast<void>(rig.render());
+		static_cast<void>(expected.render(1u));
+
+		for (auto i = 0u; i < 100u; ++i) {
+			rig.playback.setParameters(id, eq.nodes[1], curveValues(NodeKind::eParametricEq, static_cast<f32>(i % 13u)));
+		}
+		rig.playback.publish();
+
+		auto batch = uptr<CommandBatch> {};
+		ASSERT_TRUE(rig.queues.commands.try_pop(batch));
+		EXPECT_EQ(batch->curves.size(), 1u);
+		ASSERT_TRUE(rig.queues.commands.try_push(std::move(batch)));
+
+		expected.set(eq.nodes[1], curveValues(NodeKind::eParametricEq, 99u % 13u));
+		EXPECT_EQ(rig.render(8u), expected.render(8u));
+	}
+
+	TEST(Playback, CurveChangeNeitherAllocatesNorFrees) {
+		#if not defined(HG_ALLOC_GATE)
+		GTEST_SKIP() << "allocation count needs HELIOGRIM_ALLOC_GATE";
+		#else
+		auto rig = Rig {};
+		const auto eq = chain(rig.pool, { NodeKind::eParametricEq });
+		const auto id = rig.play(eq.compiled);
+		rig.playback.publish();
+		static_cast<void>(rig.render());
+		rig.playback.publish();
+
+		rig.playback.setParameters(id, eq.nodes[1], curveValues(NodeKind::eParametricEq, 6.F));
+		rig.playback.publish();
+
+		auto block = std::array<f32, format.blockSize> {};
+		const auto before = memory::gate::thisThread();
+		rig.mixer.render({ .format = format }, block);
+		const auto after = memory::gate::thisThread();
+
+		EXPECT_EQ(after.totalAllocs, before.totalAllocs);
+		EXPECT_EQ(after.totalFrees, before.totalFrees);
+		#endif
+	}
+
+	TEST(Playback, ApplyPendingNeitherAllocatesNorFrees) {
+		#if not defined(HG_ALLOC_GATE)
+		GTEST_SKIP() << "allocation count needs HELIOGRIM_ALLOC_GATE";
+		#else
+		auto rig = Rig {};
+		const auto kept = rig.play();
+		const auto stopped = rig.play();
+		rig.playback.publish();
+		static_cast<void>(rig.render());
+
+		EXPECT_TRUE(rig.playback.requestRate(96000u));
+		rig.playback.rebuildForDevice();
+		rig.playback.stop(stopped);
+		const auto played = rig.play();
+		rig.playback.publish();
+
+		// Twice the block size of before
+		auto block = std::array<f32, 2u * format.blockSize> {};
+		auto old = std::array<f32, format.blockSize> {};
+		const auto before = memory::gate::thisThread();
+		rig.mixer.render({ .format = format }, old);
+		rig.mixer.applyPending();
+		rig.mixer.render({ .format = rig.mixer.format() }, block);
+		const auto after = memory::gate::thisThread();
+
+		EXPECT_EQ(after.totalAllocs, before.totalAllocs);
+		EXPECT_EQ(after.totalFrees, before.totalFrees);
+		EXPECT_EQ(rig.mixer.format().sampleRate, 96000u);
+		EXPECT_TRUE(rig.mixer.position(kept).has_value());
+		EXPECT_TRUE(rig.mixer.position(played).has_value());
+		EXPECT_FALSE(rig.mixer.position(stopped).has_value());
+		#endif
+	}
+
+	TEST(Playback, RateChangeKeepsTheInstance) {
+		auto rig = Rig {};
+		const auto quiet = chain(rig.pool, { NodeKind::eGain });
+		const auto id = rig.play(quiet.compiled);
+		rig.playback.setParameter(id, quiet.nodes[1], 0u, -6.F);
+		rig.playback.publish();
+
+		const auto expectSine = [&](const u32 sampleRate_) {
+			SCOPED_TRACE(sampleRate_);
+			const auto blockSize = rig.mixer.format().blockSize;
+			ASSERT_EQ(rig.mixer.format().sampleRate, sampleRate_);
+			const auto heard = rig.render(sampleRate_ / (2u * blockSize));
+			const auto settled = std::span { heard }.subspan(8u * blockSize);
+			EXPECT_NEAR(zeroCrossingFrequency(settled, sampleRate_), frequency, .5);
+			// -12 dB of the sine and -6 dB of the gain
+			EXPECT_NEAR(std::ranges::max(settled), std::pow(10.F, -18.F / 20.F), 1e-3F);
+		};
+
+		expectSine(48000u);
+		for (const auto sampleRate : { 96000u, 44100u }) {
+			const auto block = static_cast<f64>(rig.mixer.format().blockSize) / rig.mixer.format().sampleRate;
+			const auto before = rig.mixer.position(id);
+			rig.changeRate(sampleRate);
+			const auto after = rig.mixer.position(id);
+			ASSERT_TRUE(before && after);
+			EXPECT_NEAR(*after, *before, block + 1e-9);
+			expectSine(sampleRate);
+		}
+	}
+
+	TEST(Playback, RateChangeWaitsForApplyPending) {
+		auto rig = Rig {};
+		static_cast<void>(rig.play());
+		rig.playback.publish();
+		static_cast<void>(rig.render());
+
+		EXPECT_TRUE(rig.playback.requestRate(96000u));
+		rig.playback.rebuildForDevice();
+		rig.playback.publish();
+		for (auto i = 0u; i < 2u; ++i) {
+			const auto heard = rig.render();
+			EXPECT_EQ(heard.size(), format.blockSize);
+			EXPECT_FALSE(silent(heard));
+			EXPECT_EQ(rig.mixer.format().sampleRate, 48000u);
+			ASSERT_TRUE(rig.mixer.pendingFormat().has_value());
+			EXPECT_EQ(rig.mixer.pendingFormat()->sampleRate, 96000u);
+		}
+
+		rig.mixer.applyPending();
+		EXPECT_EQ(rig.mixer.format().sampleRate, 96000u);
+		EXPECT_FALSE(rig.mixer.pendingFormat().has_value());
+		const auto heard = rig.render();
+		EXPECT_EQ(heard.size(), 2u * format.blockSize);
+		EXPECT_FALSE(silent(heard));
+	}
+
+	TEST(Playback, StftSizeFollowsTheConfig) {
+		auto config = defaultAudioConfig;
+		config.stftSize = 4096u;
+		auto rig = Rig { defaultPlaybackLimits, config, config.format(48000u, 1u) };
+		const auto eq = chain(rig.pool, { NodeKind::eSpectralEq });
+		static_cast<void>(rig.play(eq.compiled));
+		rig.playback.publish();
+		static_cast<void>(rig.render());
+		EXPECT_EQ(rig.mixer.format().stftSize, 4096u);
+
+		rig.changeRate(96000u);
+		EXPECT_EQ(rig.mixer.format().stftSize, 8192u);
+		static_cast<void>(rig.render());
+
+		rig.changeRate(44100u);
+		EXPECT_EQ(rig.mixer.format().stftSize, 4096u);
+		static_cast<void>(rig.render());
+	}
+
+	TEST(Playback, EditsBeforeTheRebuildArrive) {
+		expectEditsArrive(EditPoint::eBeforeBegin);
+	}
+
+	TEST(Playback, EditsInsideTheRebuildArrive) {
+		for (const auto point : { EditPoint::eAfterBegin, EditPoint::eAfterBuild }) {
+			SCOPED_TRACE(std::to_underlying(point));
+			expectEditsArrive(point);
+		}
+	}
+
+	TEST(Playback, EditsAfterTheRebuildArrive) {
+		expectEditsArrive(EditPoint::eAfterAttach);
+	}
+
+	TEST(Playback, FormatBatchHasALatency) {
+		auto rig = Rig {};
+		static_cast<void>(rig.play());
+		EXPECT_TRUE(rig.playback.requestRate(96000u));
+		rig.playback.rebuildForDevice();
+		rig.playback.publish();
+		static_cast<void>(rig.render());
+		rig.mixer.applyPending();
+		rig.renderAt(AudioClock::now());
+		rig.playback.publish();
+
+		EXPECT_GT(rig.playback.stats().callToOutput.count(), 0);
+	}
+
+	TEST(Playback, SecondRateBeforePublishWins) {
+		auto rig = Rig {};
+		const auto sent = rig.play();
+		rig.playback.publish();
+		static_cast<void>(rig.render());
+		const auto unsent = rig.play();
+
+		EXPECT_FALSE(rig.playback.requestRate(0u));
+		EXPECT_TRUE(rig.playback.requestRate(96000u));
+		rig.playback.rebuildForDevice();
+		EXPECT_TRUE(rig.playback.requestRate(44100u));
+		rig.playback.rebuildForDevice();
+		rig.playback.publish();
+
+		auto batch = uptr<CommandBatch> {};
+		ASSERT_TRUE(rig.queues.commands.try_pop(batch));
+		ASSERT_TRUE(batch->format.has_value());
+		EXPECT_EQ(batch->format->sampleRate, 44100u);
+		EXPECT_EQ(batch->replaces.size(), 1u);
+		EXPECT_EQ(batch->plays.size(), 1u);
+		ASSERT_TRUE(rig.queues.commands.try_push(std::move(batch)));
+
+		static_cast<void>(rig.render());
+		rig.mixer.applyPending();
+		EXPECT_EQ(rig.mixer.format().sampleRate, 44100u);
+		EXPECT_FALSE(silent(rig.render()));
+		EXPECT_TRUE(rig.mixer.position(sent).has_value());
+		EXPECT_TRUE(rig.mixer.position(unsent).has_value());
+	}
+
+	TEST(Playback, ReusedBatchCarriesNoFormat) {
+		auto rig = Rig {};
+		static_cast<void>(rig.play());
+		rig.playback.publish();
+		static_cast<void>(rig.render());
+		rig.changeRate(96000u);
+
+		for (auto round = 0u; round < 3u * defaultPlaybackLimits.batches; ++round) {
+			rig.playback.publish();
+			static_cast<void>(rig.render());
+			ASSERT_FALSE(rig.mixer.pendingFormat().has_value());
+		}
+		EXPECT_EQ(rig.mixer.format().sampleRate, 96000u);
+	}
+
+	TEST(Playback, StopInsideTheRebuildKeepsTheLatencySample) {
+		auto rig = Rig {};
+		const auto stopped = rig.play();
+		static_cast<void>(rig.play());
+
+		ASSERT_TRUE(rig.playback.requestRate(96000u));
+		auto rebuild = rig.playback.beginRebuild();
+		ASSERT_TRUE(rebuild.has_value());
+		rig.playback.stop(stopped);
+		rig.playback.build(*rebuild);
+		rig.playback.attach(std::move(*rebuild));
+		rig.playback.publish();
+
+		const auto outputAt = AudioClock::now() + std::chrono::milliseconds { 10 };
+		rig.renderAt(outputAt);
+		rig.mixer.applyPending();
+		rig.renderAt(outputAt);
+		rig.playback.publish();
+		EXPECT_GT(rig.playback.stats().callToOutput.count(), 0);
+	}
+
+	TEST(Playback, ReplaceOfAnUnknownIdComesBackUnused) {
+		auto rig = Rig {};
+		const auto playing = rig.play();
+		rig.playback.publish();
+		static_cast<void>(rig.render());
+		const auto unknown = rig.play();
+		rig.playback.publish();
+
+		auto batch = uptr<CommandBatch> {};
+		ASSERT_TRUE(rig.queues.commands.try_pop(batch));
+		ASSERT_EQ(batch->plays.size(), 1u);
+		batch->replaces.push_back({ .id = unknown, .voice = std::move(batch->plays.front()) });
+		batch->plays.clear();
+		const auto* const voice = batch->replaces.front().voice.get();
+		ASSERT_TRUE(rig.queues.commands.try_push(std::move(batch)));
+		static_cast<void>(rig.render());
+
+		while (rig.queues.returns.try_pop(batch) && batch->replaces.empty()) {}
+		ASSERT_TRUE(batch != nullptr);
+		ASSERT_EQ(batch->replaces.size(), 1u);
+		EXPECT_EQ(batch->replaces.front().voice.get(), voice);
+		EXPECT_TRUE(rig.mixer.position(playing).has_value());
+		EXPECT_FALSE(rig.mixer.position(unknown).has_value());
+	}
+
+	TEST(Playback, RateChangeWaitsForAFreeBatch) {
+		auto rig = Rig {};
+		const auto id = rig.play();
+		rig.playback.publish();
+		static_cast<void>(rig.render());
+		for (auto i = 0u; i < defaultPlaybackLimits.batches; ++i) {
+			rig.playback.setParameter(id, rig.graph.sine, 0u, 500.F);
+			rig.playback.publish();
+		}
+
+		ASSERT_TRUE(rig.playback.requestRate(96000u));
+		rig.playback.rebuildForDevice();
+		rig.playback.publish();
+		EXPECT_EQ(rig.playback.stats().batchesDeferred, 1u);
+		static_cast<void>(rig.render());
+		EXPECT_FALSE(rig.mixer.pendingFormat().has_value());
+
+		rig.playback.publish();
+		static_cast<void>(rig.render());
+		ASSERT_TRUE(rig.mixer.pendingFormat().has_value());
+		rig.mixer.applyPending();
+		EXPECT_EQ(rig.mixer.format().sampleRate, 96000u);
+		EXPECT_FALSE(silent(rig.render()));
+		EXPECT_TRUE(rig.mixer.position(id).has_value());
+	}
+
+	TEST(Playback, EveryWaitingFormatNeedsItsOwnApply) {
+		auto rig = Rig {};
+		const auto id = rig.play();
+		rig.playback.publish();
+		static_cast<void>(rig.render());
+
+		for (const auto rate : { 96000u, 44100u }) {
+			ASSERT_TRUE(rig.playback.requestRate(rate));
+			rig.playback.rebuildForDevice();
+			rig.playback.publish();
+		}
+
+		for (const auto rate : { 96000u, 44100u }) {
+			static_cast<void>(rig.render());
+			ASSERT_TRUE(rig.mixer.pendingFormat().has_value());
+			EXPECT_EQ(rig.mixer.pendingFormat()->sampleRate, rate);
+			rig.mixer.applyPending();
+			EXPECT_EQ(rig.mixer.format().sampleRate, rate);
+		}
+		EXPECT_FALSE(rig.mixer.pendingFormat().has_value());
+		EXPECT_FALSE(silent(rig.render()));
+		EXPECT_TRUE(rig.mixer.position(id).has_value());
+	}
+
+	TEST(Playback, CurvesOfUnknownTargetsAreIgnored) {
+		auto rig = Rig {};
+		const auto id = rig.play();
+		rig.playback.publish();
+		static_cast<void>(rig.render());
+
+		const auto values = std::array { 1.F };
+		rig.playback.setParameters(InstanceId { 999u }, rig.graph.sine, values);
+		rig.playback.setParameters(id, static_cast<NodeId>(999u), values);
+		rig.playback.publish();
+
+		auto batch = uptr<CommandBatch> {};
+		ASSERT_TRUE(rig.queues.commands.try_pop(batch));
+		EXPECT_TRUE(batch->curves.empty());
+		EXPECT_TRUE(batch->changes.empty());
+	}
+
+	TEST(Playback, EditsOfUnknownTargetsAreIgnored) {
+		auto rig = Rig {};
+		const auto id = rig.play();
+		rig.playback.publish();
+		static_cast<void>(rig.render());
+
+		const auto values = std::array { 1.F };
+		rig.playback.setParameters(id, noNode, values);
+		rig.playback.setParameter(id, noNode, 0u, 1.F);
+		rig.playback.setParameter(id, NodeId { 999u }, 0u, 1.F);
+		rig.playback.setParameter(id, rig.graph.sine, 999u, 1.F);
+		rig.playback.publish();
+
+		auto batch = uptr<CommandBatch> {};
+		while (rig.queues.commands.try_pop(batch)) {
+			EXPECT_TRUE(batch->curves.empty());
+			EXPECT_TRUE(batch->changes.empty());
+		}
+	}
+
+	TEST(Playback, CurvesRaceRateChanges) {
+		constexpr auto curves = 1000u;
+
+		auto rig = Rig {};
+		const auto eq = chain(rig.pool, { NodeKind::eParametricEq });
+		const auto id = rig.play(eq.compiled);
+		rig.playback.publish();
+
+		{
+			auto start = std::latch { 2 };
+			const auto editor = std::jthread {
+				[&] {
+					start.arrive_and_wait();
+					for (auto i = 0u; i < curves; ++i) {
+						const auto gain = i + 1u == curves ? -24.F : static_cast<f32>(i % 13u);
+						rig.playback.setParameters(id, eq.nodes[1], curveValues(NodeKind::eParametricEq, gain));
+					}
+				}
+			};
+
+			start.arrive_and_wait();
+			for (auto i = 0u; i < 20u; ++i) {
+				rig.changeRate(i % 2u == 0u ? 96000u : 48000u);
+			}
+		}
+		rig.settle();
+
+		auto expected = Reference { rig.pool, eq.compiled, rig.mixer.format() };
+		expected.set(eq.nodes[1], curveValues(NodeKind::eParametricEq, -24.F));
+		const auto level = [&](ref<const Vector<f32>> heard_) {
+			return std::ranges::max(std::span { heard_ }.subspan(8u * rig.mixer.format().blockSize));
+		};
+		const auto wanted = level(expected.render(16u));
+		EXPECT_NEAR(level(rig.render(16u)), wanted, .01F * wanted);
+	}
+
+	TEST(Playback, PlaysRaceRateChanges) {
+		auto rig = Rig {};
+		auto live = Vector<InstanceId> {};
+		auto stopped = Vector<InstanceId> {};
+
+		{
+			auto start = std::latch { 2 };
+			auto done = std::atomic { false };
+			const auto player = std::jthread {
+				[&] {
+					start.arrive_and_wait();
+					for (auto i = 0u; i < 50u || not done.load(std::memory_order_acquire); ++i) {
+						live.push_back(rig.play());
+						if (live.size() > 3u) {
+							rig.playback.stop(live.front());
+							stopped.push_back(live.front());
+							live.erase(live.begin());
+						}
+					}
+				}
+			};
+
+			start.arrive_and_wait();
+			for (auto i = 0u; i < 20u; ++i) {
+				rig.changeRate(i % 2u == 0u ? 96000u : 48000u);
+			}
+			done.store(true, std::memory_order_release);
+		}
+		rig.settle();
+
+		for (const auto id : live) {
+			EXPECT_TRUE(rig.mixer.position(id).has_value());
+		}
+		for (const auto id : stopped) {
+			ASSERT_FALSE(rig.mixer.position(id).has_value());
+		}
+
+		// Another rebuild starts all voices at the same phase
+		rig.changeRate(96000u);
+		{
+			const auto one = Reference { rig.pool, rig.graph.compiled, rig.mixer.format() }.render(16u);
+			const auto heard = rig.render(16u);
+			ASSERT_EQ(heard.size(), one.size());
+			for (auto i = 0uz; i < heard.size(); ++i) {
+				ASSERT_NEAR(heard[i], static_cast<f32>(live.size()) * one[i], 1e-5F);
+			}
+		}
+
+		for (const auto id : live) {
+			rig.playback.stop(id);
+		}
+		rig.settle();
+		EXPECT_EQ(rig.graph.compiled.use_count(), 1);
+	}
+
 	/**/
 
 	namespace {
@@ -523,6 +1072,120 @@ namespace hg::test {
 			const auto sine = graph.add(NodeKind::eSine);
 			graph.connect(sine, graph.add(NodeKind::eOutput));
 			return { .compiled = make_sptr<const CompiledGraph>(std::move(compile(pool_, graph).value())), .sine = sine };
+		}
+
+		Chain chain(ref<memory::PagePool> pool_, const std::initializer_list<NodeKind> kinds_) {
+			auto graph = Graph {};
+			auto nodes = Vector<NodeId> {};
+			nodes.push_back(graph.add(NodeKind::eSine));
+			for (const auto kind : kinds_) {
+				const auto node = graph.add(kind);
+				graph.connect(nodes.back(), node);
+				nodes.push_back(node);
+			}
+			graph.connect(nodes.back(), graph.add(NodeKind::eOutput));
+			return {
+				.compiled = make_sptr<const CompiledGraph>(std::move(compile(pool_, graph).value())),
+				.nodes = std::move(nodes)
+			};
+		}
+
+		Vector<f32> Reference::render(const u32 blocks_) {
+			const auto size = static_cast<std::size_t>(graph->format().channels) * graph->format().blockSize;
+			auto samples = Vector<f32>(blocks_ * size);
+			for (auto i = 0u; i < blocks_; ++i) {
+				dsp::render(*graph, voice, {}, std::span { samples }.subspan(i * size, size));
+			}
+			return samples;
+		}
+
+		Vector<f32> curveValues(const NodeKind kind_, const f32 gain_) {
+			if (kind_ != NodeKind::eParametricEq) {
+				return Vector<f32>(10u, gain_);
+			}
+
+			// Type, frequency, gain and Q of the first band, the others stay off
+			auto values = Vector<f32> {};
+			values.push_back(static_cast<f32>(std::to_underlying(BandType::eBell)));
+			values.push_back(static_cast<f32>(frequency));
+			values.push_back(gain_);
+			values.push_back(1.414F);
+			return values;
+		}
+
+		void expectEditsArrive(const EditPoint point_) {
+			auto rig = Rig {};
+			const auto eq = chain(rig.pool, { NodeKind::eGain, NodeKind::eParametricEq });
+			const auto gain = eq.nodes[1];
+			const auto bands = eq.nodes[2];
+			const auto playCurved = [&] {
+				const auto id = rig.play(eq.compiled);
+				rig.playback.setParameters(id, bands, curveValues(NodeKind::eParametricEq, 6.F));
+				return id;
+			};
+
+			const auto kept = playCurved();
+			const auto stopped = playCurved();
+			rig.playback.publish();
+			static_cast<void>(rig.render());
+			const auto unsentKept = playCurved();
+			const auto unsentStopped = playCurved();
+
+			auto added = InstanceId {};
+			const auto editAt = [&](const EditPoint here_) {
+				if (here_ != point_) {
+					return;
+				}
+
+				for (const auto id : { kept, unsentKept }) {
+					rig.playback.setParameter(id, gain, 0u, -6.F);
+					rig.playback.setParameters(id, bands, curveValues(NodeKind::eParametricEq, -9.F));
+				}
+				rig.playback.stop(stopped);
+				rig.playback.stop(unsentStopped);
+				added = rig.play(eq.compiled);
+			};
+
+			editAt(EditPoint::eBeforeBegin);
+			ASSERT_TRUE(rig.playback.requestRate(96000u));
+			auto rebuild = rig.playback.beginRebuild();
+			ASSERT_TRUE(rebuild.has_value());
+			editAt(EditPoint::eAfterBegin);
+			rig.playback.build(*rebuild);
+			editAt(EditPoint::eAfterBuild);
+			rig.playback.attach(std::move(*rebuild));
+			rebuild.reset();
+			editAt(EditPoint::eAfterAttach);
+
+			rig.playback.publish();
+			static_cast<void>(rig.render());
+			ASSERT_TRUE(rig.mixer.pendingFormat().has_value());
+			rig.mixer.applyPending();
+
+			{
+				auto edited = Reference { rig.pool, eq.compiled, rig.mixer.format() };
+				edited.set(gain, -6.F);
+				edited.set(bands, curveValues(NodeKind::eParametricEq, -9.F));
+				auto plain = Reference { rig.pool, eq.compiled, rig.mixer.format() };
+
+				const auto heard = rig.render(16u);
+				const auto twice = edited.render(16u);
+				const auto once = plain.render(16u);
+				ASSERT_EQ(heard.size(), twice.size());
+				for (auto i = 0uz; i < heard.size(); ++i) {
+					ASSERT_NEAR(heard[i], 2.F * twice[i] + once[i], 1e-5F);
+				}
+			}
+
+			EXPECT_FALSE(rig.mixer.position(stopped).has_value());
+			EXPECT_FALSE(rig.mixer.position(unsentStopped).has_value());
+
+			for (const auto id : { kept, unsentKept, added }) {
+				EXPECT_TRUE(rig.mixer.position(id).has_value());
+				rig.playback.stop(id);
+			}
+			rig.settle();
+			EXPECT_EQ(eq.compiled.use_count(), 1);
 		}
 
 		u64 metric(const std::string_view name_) {

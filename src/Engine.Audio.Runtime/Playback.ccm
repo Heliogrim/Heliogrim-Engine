@@ -30,6 +30,13 @@ export namespace hg::engine::audio {
 			bool dirty;
 		};
 
+		struct Curve {
+			dsp::NodeId node;
+			Vector<f32> values;
+			/** Not yet sent and without a staged voice to take it */
+			Opt<dsp::NodeUpdate> update;
+		};
+
 		/** The staging area of one instance */
 		struct Instance {
 			InstanceId id;
@@ -38,6 +45,25 @@ export namespace hg::engine::audio {
 			/** Empty once sent */
 			uptr<Voice> staged;
 			Vector<Value> values;
+			Vector<Curve> curves;
+			/** Its play went into a batch, a staged voice is then a replace */
+			bool sent;
+		};
+
+	public:
+		/** What `build` needs, copied out of the records */
+		struct Rebuild {
+		public:
+			struct Entry {
+				InstanceId id;
+				sptr<const dsp::CompiledGraph> compiled;
+				Vector<Curve> curves;
+				uptr<Voice> voice;
+			};
+
+		public:
+			dsp::BlockFormat format;
+			Vector<Entry> instances;
 		};
 
 	public:
@@ -53,10 +79,15 @@ export namespace hg::engine::audio {
 		ref<memory::PagePool> _pool;
 		ref<CommandQueues> _queues;
 
+		AudioConfig _config;
 		PlaybackLimits _limits;
+		const u32 _channels;
+
+		std::atomic<u32> _wishedRate;
 
 		concurrent::SpinMutex _mtx;
 		dsp::BlockFormat _format;
+		bool _formatStaged;
 		u64 _lastId;
 		u32 _voiceCount;
 		Vector<Instance> _instances;
@@ -78,8 +109,25 @@ export namespace hg::engine::audio {
 
 		void setParameter(const InstanceId id_, const dsp::NodeId node_, const u32 parameter_, const f32 value_);
 
+		/** Any thread; only for `prepared` kinds, may take milliseconds */
+		void setParameters(const InstanceId id_, const dsp::NodeId node_, const std::span<const f32> values_);
+
 	public:
-		/** One producer; `play`, `stop` and `setParameter` may run meanwhile */
+		/** Any thread; the newest wish wins. False when the format is not valid. */
+		bool requestRate(const u32 sampleRate_) noexcept;
+
+		/** Producer, before `publish`; may take milliseconds */
+		void rebuildForDevice();
+
+		/** The three steps of `rebuildForDevice`, no `publish` between them; empty without a new rate */
+		[[nodiscard]] Opt<Rebuild> beginRebuild();
+
+		void build(ref<Rebuild> rebuild_) const;
+
+		void attach(mref<Rebuild> rebuild_);
+
+	public:
+		/** One producer; `play`, `stop`, the setters and `requestRate` may run meanwhile */
 		void publish();
 
 		/** Producer */

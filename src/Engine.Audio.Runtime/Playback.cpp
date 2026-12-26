@@ -21,15 +21,19 @@ namespace {
 Playback::Playback(
 	ref<memory::PagePool> pool_,
 	ref<CommandQueues> queues_,
-	ref<const AudioConfig>,
+	ref<const AudioConfig> config_,
 	ref<const dsp::BlockFormat> format_,
 	ref<const PlaybackLimits> limits_
 ) :
 	_pool(pool_),
 	_queues(queues_),
+	_config(config_),
 	_limits(limits_),
+	_channels(format_.channels),
+	_wishedRate(format_.sampleRate),
 	_mtx(),
 	_format(format_),
+	_formatStaged(false),
 	_lastId(0u),
 	_voiceCount(0u),
 	_instances(),
@@ -47,6 +51,8 @@ Playback::Playback(
 		batch->plays.reserve(limits_.voices);
 		batch->changes.reserve(limits_.voices);
 		batch->stops.reserve(limits_.voices);
+		batch->curves.reserve(limits_.voices);
+		batch->replaces.reserve(limits_.voices);
 		_free.push_back(std::move(batch));
 	}
 }
@@ -69,23 +75,41 @@ InstanceId Playback::play(sptr<const dsp::CompiledGraph> graph_) {
 		return {};
 	}
 
-	auto graph = make_sptr<const dsp::FinalizedGraph>(dsp::finalize(_pool, graph_, _format));
-	auto voice = make_uptr<Voice>(InstanceId {}, graph, dsp::VoiceState { _pool, *graph }, 0.);
+	// Built without the lock, again when the format changed meanwhile
+	while (true) {
+		const auto format = withLock(_mtx, [&] { return _format; });
+		auto graph = make_sptr<const dsp::FinalizedGraph>(dsp::finalize(_pool, graph_, format));
+		auto voice = make_uptr<Voice>(InstanceId {}, graph, dsp::VoiceState { _pool, *graph }, 0.);
 
-	return withLock(
-		_mtx,
-		[&] {
-			::hg::assertrt(graph->format() == _format);
+		const auto played = withLock(
+			_mtx,
+			[&] {
+				if (graph->format() != _format) {
+					return InstanceId {};
+				}
 
-			const auto id = InstanceId { ++_lastId };
-			voice->id = id;
-			_instances.push_back(
-				{ .id = id, .compiled = std::move(graph_), .graph = std::move(graph), .staged = std::move(voice), .values = {} }
-			);
-			note(calledAt);
-			return id;
+				const auto id = InstanceId { ++_lastId };
+				voice->id = id;
+				_instances.push_back(
+					{
+						.id = id,
+						.compiled = std::move(graph_),
+						.graph = std::move(graph),
+						.staged = std::move(voice),
+						.values = {},
+						.curves = {},
+						.sent = false
+					}
+				);
+				note(calledAt);
+				return id;
+			}
+		);
+
+		if (played != InstanceId {}) {
+			return played;
 		}
-	);
+	}
 }
 
 void Playback::stop(const InstanceId id_) {
@@ -105,7 +129,7 @@ void Playback::stop(const InstanceId id_) {
 			_instances.erase(instance);
 			--_voiceCount;
 
-			if (not removed.staged) {
+			if (removed.sent) {
 				_stops.push_back(id_);
 				note(calledAt);
 
@@ -154,6 +178,182 @@ void Playback::setParameter(const InstanceId id_, const dsp::NodeId node_, const
 	);
 }
 
+void Playback::setParameters(const InstanceId id_, const dsp::NodeId node_, const std::span<const f32> values_) {
+	const auto calledAt = AudioClock::now();
+	if (node_ == dsp::noNode) {
+		return;
+	}
+
+	for (auto done = false; not done;) {
+		auto compiled = sptr<const dsp::CompiledGraph> {};
+		auto graph = sptr<const dsp::FinalizedGraph> {};
+		auto format = dsp::BlockFormat {};
+		withLock(
+			_mtx,
+			[&] {
+				const auto instance = std::ranges::find(_instances, id_, &Instance::id);
+				if (instance == _instances.end()) {
+					return;
+				}
+
+				const auto nodes = instance->compiled->nodes();
+				const auto node = std::ranges::find(nodes, node_, &dsp::CompiledGraph::Node::source);
+				if (node == nodes.end()) {
+					return;
+				}
+
+				::hg::assertrt(dsp::nodeInfo(node->kind).prepared);
+
+				compiled = instance->compiled;
+				graph = instance->graph;
+				format = _format;
+			}
+		);
+
+		if (not compiled) {
+			return;
+		}
+
+		// A rebuild is under way and the record has no graph of the new format yet
+		if (not graph) {
+			graph = make_sptr<const dsp::FinalizedGraph>(dsp::finalize(_pool, compiled, format));
+		}
+
+		// Both hold what they replace after the lock
+		auto values = Vector<f32>(values_.begin(), values_.end());
+		auto update = Opt<dsp::NodeUpdate> { dsp::prepare(*graph, node_, values_) };
+
+		done = withLock(
+			_mtx,
+			[&] {
+				const auto instance = std::ranges::find(_instances, id_, &Instance::id);
+				if (instance == _instances.end()) {
+					return true;
+				}
+
+				if (graph->format() != _format) {
+					return false;
+				}
+
+				auto curve = std::ranges::find(instance->curves, node_, &Curve::node);
+				if (curve == instance->curves.end()) {
+					instance->curves.push_back({ .node = node_, .values = {}, .update = {} });
+					curve = instance->curves.end() - 1;
+				}
+				std::swap(curve->values, values);
+
+				if (instance->staged) {
+					dsp::apply(*instance->graph, instance->staged->state, *update);
+
+				} else {
+					curve->update.swap(update);
+				}
+				note(calledAt);
+				return true;
+			}
+		);
+	}
+}
+
+bool Playback::requestRate(const u32 sampleRate_) noexcept {
+	if (not dsp::isValid(_config.format(sampleRate_, _channels))) {
+		return false;
+	}
+
+	_wishedRate.store(sampleRate_, std::memory_order_relaxed);
+	return true;
+}
+
+void Playback::rebuildForDevice() {
+	if (auto rebuild = beginRebuild()) {
+		build(*rebuild);
+		attach(std::move(*rebuild));
+	}
+}
+
+Opt<Playback::Rebuild> Playback::beginRebuild() {
+	const auto sampleRate = _wishedRate.load(std::memory_order_relaxed);
+	auto rebuild = Opt<Rebuild> {};
+
+	// Of the old format, released after the lock
+	auto graphs = Vector<sptr<const dsp::FinalizedGraph>> {};
+	auto voices = Vector<uptr<Voice>> {};
+	auto updates = Vector<Opt<dsp::NodeUpdate>> {};
+
+	withLock(
+		_mtx,
+		[&] {
+			if (sampleRate == _format.sampleRate) {
+				return;
+			}
+
+			_format = _config.format(sampleRate, _channels);
+			rebuild = Rebuild { .format = _format, .instances = {} };
+			// Already here, so that `stop` sees something waiting until `attach`
+			_formatStaged = true;
+
+			for (auto& instance : _instances) {
+				graphs.push_back(std::move(instance.graph));
+				voices.push_back(std::move(instance.staged));
+
+				auto curves = Vector<Curve> {};
+				for (auto& curve : instance.curves) {
+					updates.push_back(std::exchange(curve.update, None));
+					curves.push_back({ .node = curve.node, .values = curve.values, .update = {} });
+				}
+				rebuild->instances.push_back(
+					{ .id = instance.id, .compiled = instance.compiled, .curves = std::move(curves), .voice = {} }
+				);
+			}
+		}
+	);
+	return rebuild;
+}
+
+void Playback::build(ref<Rebuild> rebuild_) const {
+	for (auto& entry : rebuild_.instances) {
+		const auto graph = make_sptr<const dsp::FinalizedGraph>(dsp::finalize(_pool, entry.compiled, rebuild_.format));
+		entry.voice = make_uptr<Voice>(entry.id, graph, dsp::VoiceState { _pool, *graph }, 0.);
+
+		for (const auto& curve : entry.curves) {
+			dsp::apply(*graph, entry.voice->state, dsp::prepare(*graph, curve.node, curve.values));
+		}
+	}
+}
+
+void Playback::attach(mref<Rebuild> rebuild_) {
+	// Released after the lock
+	auto updates = Vector<Opt<dsp::NodeUpdate>> {};
+
+	withLock(
+		_mtx,
+		[&] {
+			for (auto& entry : rebuild_.instances) {
+				const auto instance = std::ranges::find(_instances, entry.id, &Instance::id);
+				if (instance == _instances.end()) {
+					continue;
+				}
+
+				// Edits since `beginRebuild` are only in the record
+				auto& voice = *entry.voice;
+				for (auto& value : instance->values) {
+					dsp::setParameter(*voice.graph, voice.state, value.node, value.parameter, value.value);
+					value.dirty = false;
+				}
+				for (auto& curve : instance->curves) {
+					if (curve.update) {
+						dsp::apply(*voice.graph, voice.state, *curve.update);
+						updates.push_back(std::exchange(curve.update, None));
+					}
+				}
+
+				instance->graph = voice.graph;
+				instance->staged = std::move(entry.voice);
+			}
+		}
+	);
+}
+
 void Playback::publish() {
 	const auto running = _publishing.test_and_set(std::memory_order_acquire);
 	::hg::assertrt(not running);
@@ -175,10 +375,11 @@ void Playback::note(const AudioClock::time_point calledAt_) {
 }
 
 bool Playback::hasStaged() const {
-	return not _stops.empty() || std::ranges::any_of(
+	return _formatStaged || not _stops.empty() || std::ranges::any_of(
 		_instances,
 		[](ref<const Instance> instance_) {
-			return instance_.staged != nullptr || std::ranges::any_of(instance_.values, &Value::dirty);
+			return instance_.staged != nullptr || std::ranges::any_of(instance_.values, &Value::dirty) ||
+				std::ranges::any_of(instance_.curves, [](ref<const Curve> curve_) { return curve_.update.has_value(); });
 		}
 	);
 }
@@ -203,13 +404,19 @@ void Playback::collect() {
 		auto plays = std::move(batch->plays);
 		auto changes = std::move(batch->changes);
 		auto stops = std::move(batch->stops);
+		auto curves = std::move(batch->curves);
+		auto replaces = std::move(batch->replaces);
 		*batch = CommandBatch {};
 		plays.clear();
 		changes.clear();
 		stops.clear();
+		curves.clear();
+		replaces.clear();
 		batch->plays = std::move(plays);
 		batch->changes = std::move(changes);
 		batch->stops = std::move(stops);
+		batch->curves = std::move(curves);
+		batch->replaces = std::move(replaces);
 
 		_free.push_back(std::move(batch));
 	}
@@ -244,9 +451,22 @@ void Playback::send() {
 	withLock(
 		_mtx,
 		[&] {
+			// No graph between `beginRebuild` and `attach`
+			::hg::assertrt(std::ranges::all_of(_instances, [](ref<const Instance> instance_) { return instance_.graph != nullptr; }));
+
+			if (std::exchange(_formatStaged, false)) {
+				batch->format = _format;
+			}
+
 			for (auto& instance : _instances) {
 				if (instance.staged) {
-					batch->plays.push_back(std::move(instance.staged));
+					if (instance.sent) {
+						batch->replaces.push_back({ .id = instance.id, .voice = std::move(instance.staged) });
+
+					} else {
+						batch->plays.push_back(std::move(instance.staged));
+						instance.sent = true;
+					}
 				}
 
 				for (auto& value : instance.values) {
@@ -255,6 +475,13 @@ void Playback::send() {
 							{ .id = instance.id, .node = value.node, .parameter = value.parameter, .value = value.value }
 						);
 						value.dirty = false;
+					}
+				}
+
+				for (auto& curve : instance.curves) {
+					if (curve.update) {
+						batch->curves.push_back({ .id = instance.id, .update = std::move(*curve.update) });
+						curve.update.reset();
 					}
 				}
 			}
