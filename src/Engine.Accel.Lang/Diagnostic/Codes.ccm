@@ -90,6 +90,7 @@ export namespace hg::engine::accel::lang::codes {
 		{ { { { "ASL" } }, 79 }, "misplaced-nonuniform", "nonuniform marks something other than a descriptor array index" },
 		{ { { { "ASL" } }, 80 }, "needless-nonuniform", "nonuniform marks an index that is the same in every invocation" },
 		{ { { { "ASL" } }, 81 }, "opaque-value-escape", "texture, sampler or image value is stored, returned or passed instead of used directly" },
+		{ { { { "ASL" } }, 82 }, "whole-struct-result", "a whole struct result keeps work the cut member may not need" },
 	};
 
 	consteval ref<const diag::DiagnosticCodeInfo> asl(const StringView key_) {
