@@ -13,6 +13,8 @@ import Engine.ACS;
 import Engine.Common;
 import Engine.Core;
 import Engine.Graphics.Components;
+import Engine.Input;
+import Engine.Physics.Components;
 import Engine.Reflect;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
@@ -155,6 +157,32 @@ namespace hg::test {
 				}
 			}
 			return section;
+		}
+
+		/* A row or a grid is a label and then its inputs. */
+		[[nodiscard]] sptr<uikit::InputFloat> floatAt(
+			const sptr<Widget>& view_,
+			const size_t line_,
+			const size_t column_
+		) {
+			return std::static_pointer_cast<uikit::InputFloat>(childOf(childOf(view_, line_), column_));
+		}
+
+		/* A toggle row is a label and a box around the toggle. */
+		[[nodiscard]] sptr<uikit::InputToggle> toggleAt(const sptr<Widget>& view_, const size_t line_) {
+			return std::static_pointer_cast<uikit::InputToggle>(childOf(childOf(childOf(view_, line_), 1), 0));
+		}
+
+		void toggle(ref<uikit::InputToggle> input_, const bool value_) {
+			input_.setValue(value_);
+			input_.updateValueAndValidity(true, true);
+		}
+
+		/* A click on the content the toggle shows. */
+		void click(ref<uikit::InputToggle> input_) {
+			::hg::discard = input_.children()->getChild()->invokeOnMouseButtonUp(
+				engine::input::event::MouseButtonEvent { math::ivec2 { 0 }, 0u, false, 0u }
+			);
 		}
 	}
 
@@ -444,5 +472,190 @@ namespace hg::test {
 			EXPECT_TRUE(section.inputs[i]->isEnabled()) << "input " << i;
 			EXPECT_FALSE(section.inputs[i]->valueText()->getText().empty()) << "input " << i;
 		}
+	}
+
+	TEST_F(PropertyTarget, CameraFollowsTheKey) {
+		auto pair = spawnPair<CameraComponent>();
+		pair.first->setAspectRatio(2.F);
+		pair.first->setOffset(math::vec3 { 1.F, 2.F, 3.F });
+		pair.first->lockAspectRatio(false);
+		pair.first->setProjectMode(graphics::CameraProjectionMode::ePerspective);
+		pair.first->setViewMode(graphics::CameraViewMode::eFirstPerson);
+		pair.second->setAspectRatio(4.F);
+		pair.second->setOffset(math::vec3 { 4.F, 5.F, 6.F });
+		pair.second->lockAspectRatio(true);
+		pair.second->setProjectMode(graphics::CameraProjectionMode::eOrthographic);
+		pair.second->setViewMode(graphics::CameraViewMode::eLookAt);
+
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto view = buildView("Camera Component", nmpt<const HierarchyComponent> { pair.first }, targetOf(key));
+		ASSERT_NE(view, nullptr);
+
+		FieldHost host;
+		host.show(view);
+		EXPECT_EQ(floatAt(view, 0, 1)->value(), 2.0);
+		EXPECT_FALSE(toggleAt(view, 1)->value());
+
+		key.set(keyOf(pair.second));
+		host.tick(std::chrono::seconds { 1 });
+
+		EXPECT_EQ(floatAt(view, 0, 1)->value(), 4.0);
+		EXPECT_FALSE(floatAt(view, 0, 1)->isEnabled());
+		for (size_t i = 1; i <= 3; ++i) {
+			EXPECT_EQ(floatAt(view, 2, i)->value(), static_cast<f64>(3 + i)) << "offset " << i;
+			EXPECT_FALSE(floatAt(view, 2, i)->isEnabled()) << "offset " << i;
+		}
+		EXPECT_TRUE(toggleAt(view, 1)->value());
+		EXPECT_TRUE(toggleAt(view, 3)->value());
+		EXPECT_TRUE(toggleAt(view, 4)->value());
+		EXPECT_TRUE(toggleAt(view, 1)->isEnabled());
+		EXPECT_TRUE(toggleAt(view, 3)->isEnabled());
+		EXPECT_TRUE(toggleAt(view, 4)->isEnabled());
+	}
+
+	TEST_F(PropertyTarget, ToggleWritesToTheCurrentComponent) {
+		auto pair = spawnPair<CameraComponent>();
+		for (auto* const camera : { pair.first, pair.second }) {
+			camera->lockAspectRatio(false);
+			camera->setProjectMode(graphics::CameraProjectionMode::ePerspective);
+			camera->setViewMode(graphics::CameraViewMode::eFirstPerson);
+		}
+
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto view = buildView("Camera Component", nmpt<const HierarchyComponent> { pair.first }, targetOf(key));
+		ASSERT_NE(view, nullptr);
+
+		FieldHost host;
+		host.show(view);
+		key.set(keyOf(pair.second));
+		host.tick();
+		click(*toggleAt(view, 1));
+		toggle(*toggleAt(view, 3), true);
+		toggle(*toggleAt(view, 4), true);
+
+		EXPECT_FALSE(pair.first->isAspectLocked());
+		EXPECT_EQ(pair.first->getProjectMode(), graphics::CameraProjectionMode::ePerspective);
+		EXPECT_EQ(pair.first->getViewMode(), graphics::CameraViewMode::eFirstPerson);
+		EXPECT_TRUE(pair.second->isAspectLocked());
+		EXPECT_EQ(pair.second->getProjectMode(), graphics::CameraProjectionMode::eOrthographic);
+		EXPECT_EQ(pair.second->getViewMode(), graphics::CameraViewMode::eLookAt);
+	}
+
+	TEST_F(PropertyTarget, LightLuminanceKeepsItsLimits) {
+		auto pair = spawnPair<DirectionalLightComponent>();
+		pair.first->_luminance = math::fvec3 { 0.125F, 0.25F, 0.5F };
+		pair.second->_luminance = math::fvec3 { 0.625F, 0.75F, 0.875F };
+
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto view = buildView("Directional Light Component :: Lighting", nmpt<const HierarchyComponent> { pair.first }, targetOf(key));
+		ASSERT_NE(view, nullptr);
+
+		FieldHost host;
+		host.show(view);
+		key.set(keyOf(pair.second));
+		host.tick();
+
+		for (size_t i = 1; i <= 3; ++i) {
+			const auto limits = floatAt(view, 0, i)->getDataAttributes().valueOf<attr::InputData::limits>();
+			EXPECT_EQ(limits.x, 0.F) << "channel " << i;
+			EXPECT_EQ(limits.y, 1.F) << "channel " << i;
+		}
+		EXPECT_EQ(floatAt(view, 0, 1)->value(), 0.625);
+
+		type(*floatAt(view, 0, 2), "0.375");
+		EXPECT_EQ(pair.first->_luminance.g, 0.25F);
+		EXPECT_EQ(pair.second->_luminance.r, 0.625F);
+		EXPECT_EQ(pair.second->_luminance.g, 0.375F);
+		EXPECT_EQ(pair.second->_luminance.b, 0.875F);
+
+		pair.second->_luminance.r = 2.5F;
+		host.tick(std::chrono::seconds { 1 });
+
+		EXPECT_EQ(floatAt(view, 0, 1)->value(), 2.5);
+		EXPECT_FALSE(floatAt(view, 0, 1)->styleStates() & InteractiveStateFlagBits::eInvalid);
+	}
+
+	TEST_F(PropertyTarget, PointLightFieldsAreDisabled) {
+		auto lit = spawnLit();
+		lit.first->_luminance = math::fvec3 { 1.F, 2.F, 3.F };
+		lit.second->_luminance = math::fvec3 { 4.F, 5.F, 6.F };
+		auto key = Signal<acs::ComponentKey> { keyOf(lit.first) };
+		const auto view = buildView("Point Light Component :: Lighting", nmpt<const HierarchyComponent> { lit.first }, targetOf(key));
+		ASSERT_NE(view, nullptr);
+
+		FieldHost host;
+		host.show(view);
+
+		for (size_t i = 1; i <= 3; ++i) {
+			const auto limits = floatAt(view, 0, i)->getDataAttributes().valueOf<attr::InputData::limits>();
+			EXPECT_EQ(limits.y, 255.F) << "channel " << i;
+			EXPECT_FALSE(floatAt(view, 0, i)->isEnabled()) << "channel " << i;
+			EXPECT_EQ(floatAt(view, 0, i)->value(), static_cast<f64>(i)) << "channel " << i;
+		}
+		EXPECT_FALSE(floatAt(view, 1, 1)->isEnabled());
+		EXPECT_EQ(floatAt(view, 1, 1)->value(), 1.0);
+
+		key.set(keyOf(lit.second));
+		host.tick();
+
+		EXPECT_EQ(floatAt(view, 1, 1)->value(), 2.0);
+		for (size_t i = 1; i <= 3; ++i) {
+			EXPECT_EQ(floatAt(view, 0, i)->value(), static_cast<f64>(3 + i)) << "channel " << i;
+		}
+	}
+
+	TEST_F(PropertyTarget, SpotLightFieldsAreReadOnly) {
+		auto pair = spawnPair<SpotLightComponent>();
+		auto& light = *pair.first;
+		light._luminance = math::fvec3 { 1.F, 2.F, 3.F };
+		light._distanceLimit = 4.F;
+		light._innerCone = 5.F;
+		light._outerCone = 6.F;
+
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto view = buildView("Spot Light Component :: Lighting", nmpt<const HierarchyComponent> { pair.first }, targetOf(key));
+		ASSERT_NE(view, nullptr);
+
+		FieldHost host;
+		host.show(view);
+
+		const std::array<std::pair<size_t, size_t>, 6> fields { { { 0, 1 }, { 0, 2 }, { 0, 3 }, { 1, 1 }, { 2, 1 }, { 3, 1 } } };
+		for (size_t i = 0; i < fields.size(); ++i) {
+			const auto input = floatAt(view, fields[i].first, fields[i].second);
+			EXPECT_EQ(input->value(), static_cast<f64>(1 + i)) << "field " << i;
+			EXPECT_FALSE(input->isEnabled()) << "field " << i;
+		}
+	}
+
+	TEST_F(PropertyTarget, BoxFollowsTheKey) {
+		auto pair = spawnPair<BoxShapeCollisionComponent>();
+		pair.first->extent = math::Vector3f32 { 1.F, 2.F, 3.F };
+		pair.first->settings.isStatic = true;
+		pair.first->settings.isTrigger = false;
+		pair.second->extent = math::Vector3f32 { 4.F, 5.F, 6.F };
+		pair.second->settings.isStatic = false;
+		pair.second->settings.isTrigger = true;
+
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto view = buildView("Box Shape Collision :: Physics", nmpt<const HierarchyComponent> { pair.first }, targetOf(key));
+		ASSERT_NE(view, nullptr);
+
+		FieldHost host;
+		host.show(view);
+
+		for (size_t i = 1; i <= 3; ++i) {
+			EXPECT_EQ(floatAt(view, 0, i)->value(), static_cast<f64>(i)) << "extent " << i;
+		}
+		EXPECT_TRUE(toggleAt(view, 1)->value());
+		EXPECT_FALSE(toggleAt(view, 2)->value());
+
+		key.set(keyOf(pair.second));
+		host.tick(std::chrono::seconds { 1 });
+
+		for (size_t i = 1; i <= 3; ++i) {
+			EXPECT_EQ(floatAt(view, 0, i)->value(), static_cast<f64>(3 + i)) << "extent " << i;
+		}
+		EXPECT_FALSE(toggleAt(view, 1)->value());
+		EXPECT_TRUE(toggleAt(view, 2)->value());
 	}
 }

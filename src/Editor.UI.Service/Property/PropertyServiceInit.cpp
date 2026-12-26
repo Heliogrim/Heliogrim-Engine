@@ -318,12 +318,6 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					IsType<CameraComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
 			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
-				const auto component = target_->resolve<CameraComponent>();
-				if (component == nullptr) {
-					return make_sptr<uikit::VerticalLayout>();
-				}
-
-
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
 
@@ -342,7 +336,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto input = uikit::makeInputFloat();
 					input->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					input->setValue(component->getAspectRatio());
+					bindField<CameraComponent>(
+						*input,
+						target_,
+						[](ref<const CameraComponent> subject_) { return static_cast<f64>(subject_.getAspectRatio()); }
+					);
 
 					row->addChild(hg::move(label));
 					row->addChild(hg::move(input));
@@ -370,17 +368,12 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					inactive->setText("Free");
 
 					auto input = uikit::makeInputToggle(::hg::move(active), ::hg::move(inactive), false);
-					bindSlot<attr::InputData::value>(
+					bindField<CameraComponent>(
 						*input,
-						poll<bool>(
-							[component]() { return component->isAspectLocked(); }
-						)
-					);
-					discard = input->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputToggle>>(event_.target.get());
-							component->lockAspectRatio(target.value());
-							return EventResponse::eConsumed;
+						target_,
+						[](ref<const CameraComponent> subject_) { return subject_.isAspectLocked(); },
+						[](ref<CameraComponent> subject_, const bool value_) {
+							subject_.lockAspectRatio(value_);
 						}
 					);
 
@@ -419,15 +412,27 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto inputX = uikit::makeInputFloat();
 					inputX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					inputX->setValue(component->offset().x);
+					bindField<CameraComponent>(
+						*inputX,
+						target_,
+						[](ref<const CameraComponent> subject_) { return static_cast<f64>(subject_.offset().x); }
+					);
 
 					auto inputY = uikit::makeInputFloat();
 					inputY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					inputY->setValue(component->offset().y);
+					bindField<CameraComponent>(
+						*inputY,
+						target_,
+						[](ref<const CameraComponent> subject_) { return static_cast<f64>(subject_.offset().y); }
+					);
 
 					auto inputZ = uikit::makeInputFloat();
 					inputZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					inputZ->setValue(component->offset().z);
+					bindField<CameraComponent>(
+						*inputZ,
+						target_,
+						[](ref<const CameraComponent> subject_) { return static_cast<f64>(subject_.offset().z); }
+					);
 
 					grid->addChild(hg::move(label));
 					for (auto&& item : { inputX, inputY, inputZ }) {
@@ -457,21 +462,16 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					inactive->setText("Perspective");
 
 					auto input = uikit::makeInputToggle(::hg::move(active), ::hg::move(inactive), false);
-					bindSlot<attr::InputData::value>(
+					bindField<CameraComponent>(
 						*input,
-						poll<bool>(
-							[component]() { return component->getProjectMode() == graphics::CameraProjectionMode::eOrthographic; }
-						)
-					);
-					discard = input->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputToggle>>(event_.target.get());
-							component->setProjectMode(
-								target.value() ?
+						target_,
+						[](ref<const CameraComponent> subject_) { return subject_.getProjectMode() == graphics::CameraProjectionMode::eOrthographic; },
+						[](ref<CameraComponent> subject_, const bool value_) {
+							subject_.setProjectMode(
+								value_ ?
 								graphics::CameraProjectionMode::eOrthographic :
 								graphics::CameraProjectionMode::ePerspective
 							);
-							return EventResponse::eConsumed;
 						}
 					);
 
@@ -505,19 +505,14 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					inactive->setText("First Person");
 
 					auto input = uikit::makeInputToggle(::hg::move(active), ::hg::move(inactive), false);
-					bindSlot<attr::InputData::value>(
+					bindField<CameraComponent>(
 						*input,
-						poll<bool>(
-							[component]() { return component->getViewMode() == graphics::CameraViewMode::eLookAt; }
-						)
-					);
-					discard = input->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputToggle>>(event_.target.get());
-							component->setViewMode(
-								target.value() ? graphics::CameraViewMode::eLookAt : graphics::CameraViewMode::eFirstPerson
+						target_,
+						[](ref<const CameraComponent> subject_) { return subject_.getViewMode() == graphics::CameraViewMode::eLookAt; },
+						[](ref<CameraComponent> subject_, const bool value_) {
+							subject_.setViewMode(
+								value_ ? graphics::CameraViewMode::eLookAt : graphics::CameraViewMode::eFirstPerson
 							);
-							return EventResponse::eConsumed;
 						}
 					);
 
@@ -547,12 +542,6 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					IsType<DirectionalLightComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
 			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
-				const auto component = target_->resolve<DirectionalLightComponent>();
-				if (component == nullptr) {
-					return make_sptr<uikit::VerticalLayout>();
-				}
-
-
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
 
@@ -582,51 +571,36 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto inputR = uikit::makeInputFloat();
 					inputR->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputR->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 1.F });
-					bindSlot<attr::InputData::value>(
+					bindField<DirectionalLightComponent>(
 						*inputR,
-						poll<f64>(
-							[component]() { return component->_luminance.r; }
-						)
-					);
-					::hg::discard = inputR->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-							component->_luminance.setX(target.value());
-							return EventResponse::eConsumed;
+						target_,
+						[](ref<const DirectionalLightComponent> subject_) { return static_cast<f64>(subject_._luminance.r); },
+						[](ref<DirectionalLightComponent> subject_, const f64 value_) {
+							subject_._luminance.setX(static_cast<f32>(value_));
 						}
 					);
 
 					auto inputG = uikit::makeInputFloat();
 					inputG->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputG->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 1.F });
-					bindSlot<attr::InputData::value>(
+					bindField<DirectionalLightComponent>(
 						*inputG,
-						poll<f64>(
-							[component]() { return component->_luminance.g; }
-						)
-					);
-					::hg::discard = inputG->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-							component->_luminance.setY(target.value());
-							return EventResponse::eConsumed;
+						target_,
+						[](ref<const DirectionalLightComponent> subject_) { return static_cast<f64>(subject_._luminance.g); },
+						[](ref<DirectionalLightComponent> subject_, const f64 value_) {
+							subject_._luminance.setY(static_cast<f32>(value_));
 						}
 					);
 
 					auto inputB = uikit::makeInputFloat();
 					inputB->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputB->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 1.F });
-					bindSlot<attr::InputData::value>(
+					bindField<DirectionalLightComponent>(
 						*inputB,
-						poll<f64>(
-							[component]() { return component->_luminance.b; }
-						)
-					);
-					::hg::discard = inputB->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-							component->_luminance.setZ(target.value());
-							return EventResponse::eConsumed;
+						target_,
+						[](ref<const DirectionalLightComponent> subject_) { return static_cast<f64>(subject_._luminance.b); },
+						[](ref<DirectionalLightComponent> subject_, const f64 value_) {
+							subject_._luminance.setZ(static_cast<f32>(value_));
 						}
 					);
 
@@ -663,49 +637,34 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto inputX = uikit::makeInputFloat();
 					inputX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					bindSlot<attr::InputData::value>(
+					bindField<DirectionalLightComponent>(
 						*inputX,
-						poll<f64>(
-							[component]() { return component->_direction.pitch(); }
-						)
-					);
-					::hg::discard = inputX->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-							component->_direction.setPitch(target.value());
-							return EventResponse::eConsumed;
+						target_,
+						[](ref<const DirectionalLightComponent> subject_) { return static_cast<f64>(subject_._direction.pitch()); },
+						[](ref<DirectionalLightComponent> subject_, const f64 value_) {
+							subject_._direction.setPitch(static_cast<f32>(value_));
 						}
 					);
 
 					auto inputY = uikit::makeInputFloat();
 					inputY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					bindSlot<attr::InputData::value>(
+					bindField<DirectionalLightComponent>(
 						*inputY,
-						poll<f64>(
-							[component]() { return component->_direction.yaw(); }
-						)
-					);
-					::hg::discard = inputY->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-							component->_direction.setYaw(target.value());
-							return EventResponse::eConsumed;
+						target_,
+						[](ref<const DirectionalLightComponent> subject_) { return static_cast<f64>(subject_._direction.yaw()); },
+						[](ref<DirectionalLightComponent> subject_, const f64 value_) {
+							subject_._direction.setYaw(static_cast<f32>(value_));
 						}
 					);
 
 					auto inputZ = uikit::makeInputFloat();
 					inputZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					bindSlot<attr::InputData::value>(
+					bindField<DirectionalLightComponent>(
 						*inputZ,
-						poll<f64>(
-							[component]() { return component->_direction.roll(); }
-						)
-					);
-					::hg::discard = inputZ->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-							component->_direction.setRoll(target.value());
-							return EventResponse::eConsumed;
+						target_,
+						[](ref<const DirectionalLightComponent> subject_) { return static_cast<f64>(subject_._direction.roll()); },
+						[](ref<DirectionalLightComponent> subject_, const f64 value_) {
+							subject_._direction.setRoll(static_cast<f32>(value_));
 						}
 					);
 
@@ -733,12 +692,6 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					IsType<PointLightComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
 			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
-				const auto component = target_->resolve<PointLightComponent>();
-				if (component == nullptr) {
-					return make_sptr<uikit::VerticalLayout>();
-				}
-
-
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
 
@@ -768,31 +721,28 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto inputR = uikit::makeInputFloat();
 					inputR->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputR->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					bindSlot<attr::InputData::value>(
+					bindField<PointLightComponent>(
 						*inputR,
-						poll<f64>(
-							[component]() { return component->_luminance.r; }
-						)
+						target_,
+						[](ref<const PointLightComponent> subject_) { return static_cast<f64>(subject_._luminance.r); }
 					);
 
 					auto inputG = uikit::makeInputFloat();
 					inputG->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputG->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					bindSlot<attr::InputData::value>(
+					bindField<PointLightComponent>(
 						*inputG,
-						poll<f64>(
-							[component]() { return component->_luminance.g; }
-						)
+						target_,
+						[](ref<const PointLightComponent> subject_) { return static_cast<f64>(subject_._luminance.g); }
 					);
 
 					auto inputB = uikit::makeInputFloat();
 					inputB->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputB->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					bindSlot<attr::InputData::value>(
+					bindField<PointLightComponent>(
 						*inputB,
-						poll<f64>(
-							[component]() { return component->_luminance.b; }
-						)
+						target_,
+						[](ref<const PointLightComponent> subject_) { return static_cast<f64>(subject_._luminance.b); }
 					);
 
 					grid->addChild(hg::move(label));
@@ -818,11 +768,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto input = uikit::makeInputFloat();
 					input->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					bindSlot<attr::InputData::value>(
+					bindField<PointLightComponent>(
 						*input,
-						poll<f64>(
-							[component]() { return component->_distanceLimit; }
-						)
+						target_,
+						[](ref<const PointLightComponent> subject_) { return static_cast<f64>(subject_._distanceLimit); }
 					);
 
 					row->addChild(hg::move(label));
@@ -947,12 +896,6 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					IsType<SpotLightComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
 			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
-				const auto component = target_->resolve<SpotLightComponent>();
-				if (component == nullptr) {
-					return make_sptr<uikit::VerticalLayout>();
-				}
-
-
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
 
@@ -982,31 +925,28 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto inputR = uikit::makeInputFloat();
 					inputR->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputR->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					bindSlot<attr::InputData::value>(
+					bindField<SpotLightComponent>(
 						*inputR,
-						poll<f64>(
-							[component]() { return component->_luminance.r; }
-						)
+						target_,
+						[](ref<const SpotLightComponent> subject_) { return static_cast<f64>(subject_._luminance.r); }
 					);
 
 					auto inputG = uikit::makeInputFloat();
 					inputG->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputG->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					bindSlot<attr::InputData::value>(
+					bindField<SpotLightComponent>(
 						*inputG,
-						poll<f64>(
-							[component]() { return component->_luminance.g; }
-						)
+						target_,
+						[](ref<const SpotLightComponent> subject_) { return static_cast<f64>(subject_._luminance.g); }
 					);
 
 					auto inputB = uikit::makeInputFloat();
 					inputB->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputB->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					bindSlot<attr::InputData::value>(
+					bindField<SpotLightComponent>(
 						*inputB,
-						poll<f64>(
-							[component]() { return component->_luminance.b; }
-						)
+						target_,
+						[](ref<const SpotLightComponent> subject_) { return static_cast<f64>(subject_._luminance.b); }
 					);
 
 					grid->addChild(hg::move(label));
@@ -1032,11 +972,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto input = uikit::makeInputFloat();
 					input->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					bindSlot<attr::InputData::value>(
+					bindField<SpotLightComponent>(
 						*input,
-						poll<f64>(
-							[component]() { return component->_distanceLimit; }
-						)
+						target_,
+						[](ref<const SpotLightComponent> subject_) { return static_cast<f64>(subject_._distanceLimit); }
 					);
 
 					row->addChild(hg::move(label));
@@ -1060,11 +999,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto input = uikit::makeInputFloat();
 					input->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					bindSlot<attr::InputData::value>(
+					bindField<SpotLightComponent>(
 						*input,
-						poll<f64>(
-							[component]() { return component->_innerCone; }
-						)
+						target_,
+						[](ref<const SpotLightComponent> subject_) { return static_cast<f64>(subject_._innerCone); }
 					);
 
 					row->addChild(hg::move(label));
@@ -1088,11 +1026,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto input = uikit::makeInputFloat();
 					input->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					bindSlot<attr::InputData::value>(
+					bindField<SpotLightComponent>(
 						*input,
-						poll<f64>(
-							[component]() { return component->_outerCone; }
-						)
+						target_,
+						[](ref<const SpotLightComponent> subject_) { return static_cast<f64>(subject_._outerCone); }
 					);
 
 					row->addChild(hg::move(label));
@@ -1360,12 +1297,6 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					IsType<BoxShapeCollisionComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
 			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
-				const auto component = target_->resolve<BoxShapeCollisionComponent>();
-				if (component == nullptr) {
-					return make_sptr<uikit::VerticalLayout>();
-				}
-
-
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
 
@@ -1395,31 +1326,28 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto inputX = uikit::makeInputFloat();
 					inputX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputX->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					bindSlot<attr::InputData::value>(
+					bindField<BoxShapeCollisionComponent>(
 						*inputX,
-						poll<f64>(
-							[component]() { return component->extent.x; }
-						)
+						target_,
+						[](ref<const BoxShapeCollisionComponent> subject_) { return static_cast<f64>(subject_.extent.x); }
 					);
 
 					auto inputY = uikit::makeInputFloat();
 					inputY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputY->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					bindSlot<attr::InputData::value>(
+					bindField<BoxShapeCollisionComponent>(
 						*inputY,
-						poll<f64>(
-							[component]() { return component->extent.y; }
-						)
+						target_,
+						[](ref<const BoxShapeCollisionComponent> subject_) { return static_cast<f64>(subject_.extent.y); }
 					);
 
 					auto inputZ = uikit::makeInputFloat();
 					inputZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputZ->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					bindSlot<attr::InputData::value>(
+					bindField<BoxShapeCollisionComponent>(
 						*inputZ,
-						poll<f64>(
-							[component]() { return component->extent.z; }
-						)
+						target_,
+						[](ref<const BoxShapeCollisionComponent> subject_) { return static_cast<f64>(subject_.extent.z); }
 					);
 
 					grid->addChild(hg::move(label));
@@ -1449,18 +1377,13 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto inactive = make_sptr<uikit::Text>();
 					inactive->setText("Dynamic");
 
-					auto input = uikit::makeInputToggle(::hg::move(active), ::hg::move(inactive), component->settings.isStatic);
-					bindSlot<attr::InputData::value>(
+					auto input = uikit::makeInputToggle(::hg::move(active), ::hg::move(inactive));
+					bindField<BoxShapeCollisionComponent>(
 						*input,
-						poll<bool>(
-							[component]() { return component->settings.isStatic; }
-						)
-					);
-					discard = input->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputToggle>>(event_.target.get());
-							component->settings.isStatic = target.value();
-							return EventResponse::eConsumed;
+						target_,
+						[](ref<const BoxShapeCollisionComponent> subject_) { return subject_.settings.isStatic; },
+						[](ref<BoxShapeCollisionComponent> subject_, const bool value_) {
+							subject_.settings.isStatic = value_;
 						}
 					);
 
@@ -1493,18 +1416,13 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto inactive = make_sptr<uikit::Text>();
 					inactive->setText("Inactive");
 
-					auto input = uikit::makeInputToggle(::hg::move(active), ::hg::move(inactive), component->settings.isTrigger);
-					bindSlot<attr::InputData::value>(
+					auto input = uikit::makeInputToggle(::hg::move(active), ::hg::move(inactive));
+					bindField<BoxShapeCollisionComponent>(
 						*input,
-						poll<bool>(
-							[component]() { return component->settings.isTrigger; }
-						)
-					);
-					discard = input->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputToggle>>(event_.target.get());
-							component->settings.isTrigger = target.value();
-							return EventResponse::eConsumed;
+						target_,
+						[](ref<const BoxShapeCollisionComponent> subject_) { return subject_.settings.isTrigger; },
+						[](ref<BoxShapeCollisionComponent> subject_, const bool value_) {
+							subject_.settings.isTrigger = value_;
 						}
 					);
 
