@@ -7,6 +7,5 @@ import Engine.Accel.Effect;
 namespace hg::engine::graphics::material {
 	struct MaterialEffect {
 		smr<const accel::AccelerationEffect> effect;
-		smr<EffectUsagePattern> pattern;
 	};
 }

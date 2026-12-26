@@ -5,6 +5,4 @@ namespace hg::engine::graphics::material {
 	class MaterialParameter;
 	class MaterialPrototype;
 	class MaterialPrototypeParameter;
-	/**/
-	struct EffectUsagePattern;
 }

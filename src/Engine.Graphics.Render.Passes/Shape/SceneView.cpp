@@ -368,7 +368,7 @@ namespace {
 		ref<const engine::graphics::material::Material> material_,
 		const u16 slot_
 	) {
-		// by slot, not name: the loader maps parameter id N to the shader symbol mat-static-N, names are the asset's ("Albedo", "Texture")
+		// by slot, not name: parameter id N is the slot the forward material block binds as mat-static-N, names are the asset's ("Albedo", "Texture")
 		// a slot past the parameters or holding a scalar or vector yields None
 		const auto slot = material_.getParam<smr<engine::graphics::TextureResource>>(
 			engine::graphics::material::ParameterIdentifier { slot_ },

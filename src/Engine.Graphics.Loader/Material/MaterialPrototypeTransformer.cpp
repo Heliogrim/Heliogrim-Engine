@@ -12,7 +12,6 @@ import Engine.Common;
 import Engine.Core;
 import Engine.Graphics;
 import Engine.Graphics.Material;
-import Engine.Graphics.Render.Predefined;
 import Engine.Reflect;
 import Engine.Resource;
 
@@ -207,44 +206,7 @@ MaterialPrototypeTransformer::response_type::type MaterialPrototypeTransformer::
 	for (auto effect : request_->_effects) {
 
 		auto resolved = resolveEffect(std::move(effect), registry, &loader);
-		auto usagePattern = make_smr<material::EffectUsagePattern>();
-
-		// Warning: Temporary Assumption to fast-forward
-		// TODO: Rework as serialized data parameter
-
-		Vector<accel::StageInput> imports {};
-		resolved->enumerateImportSymbols(imports);
-
-		/* Iterate Parameters */
-
-		for (const auto& param : params) {
-
-			// Warning:
-			auto composed = string { "mat-static-" + std::to_string(param.getId().data) };
-			auto maySymId = accel::lang::SymbolId::from(std::move(composed));
-
-			for (const auto& import : imports) {
-				if (import.symbol->symbolId == maySymId) {
-					usagePattern->st.pairs.emplace_back(param.getId(), std::move(maySymId));
-					break;
-				}
-			}
-
-		}
-
-		/* Iterate contextuals */
-
-		for (const auto& import : imports) {
-
-			// Warning:
-			constexpr auto viewId = accel::lang::SymbolId::from("view"sv);
-			if (import.symbol->symbolId == viewId) {
-				usagePattern->ctx.pairs.emplace_back(render::makeSceneViewDescription(), import.symbol->symbolId);
-			}
-
-		}
-
-		effects.emplace_back(std::move(resolved), std::move(usagePattern));
+		effects.emplace_back(std::move(resolved));
 	}
 
 	/**
