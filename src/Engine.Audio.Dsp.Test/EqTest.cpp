@@ -195,7 +195,7 @@ namespace hg::test {
 	}
 
 	/** Every bound sits just above the measured value. */
-	TEST(Eq, StftEqErrorPerSize) {
+	TEST(Eq, SpectralEqErrorPerSize) {
 		struct Bound {
 			f64 centres;
 			f64 midpoints;
@@ -222,7 +222,7 @@ namespace hg::test {
 					auto input = std::vector<f32>(std::size_t { 3u } * format.stftSize);
 					input[0] = impulse;
 					const auto values = std::vector<f32> { curve.gains.begin(), curve.gains.end() };
-					const auto response = renderEq(format, input, [&values](std::size_t) { return &values; }, eFftEq);
+					const auto response = renderEq(format, input, [&values](std::size_t) { return &values; }, eSpectralEq);
 
 					auto centres = 0.;
 					auto midpoints = 0.;
@@ -234,8 +234,8 @@ namespace hg::test {
 							midpoints = std::max(midpoints, std::abs(gainDb(response, rate, centre * std::numbers::sqrt2) - target));
 						}
 					}
-					std::cout << "fftEq error, " << curve.name << ", " << rate << " Hz, size " << format.stftSize << ": centres " << centres
-						<< " dB, midpoints " << midpoints << " dB\n";
+					std::cout << "spectralEq error, " << curve.name << ", " << rate << " Hz, size " << format.stftSize << ": centres "
+						<< centres << " dB, midpoints " << midpoints << " dB\n";
 
 					const auto& bounds = rate == 44100u ? bounds44k : bounds48k;
 					ref<const Bound> bound = bounds[std::countr_zero(base / 1024u)][&curve - std::data(curves)];
@@ -364,7 +364,7 @@ namespace hg::test {
 				for (auto i = 0uz; i + 1uz < octaves; ++i) {
 					SCOPED_TRACE(std::format("{} rate {} above band {}", curve.name, rate, i));
 					const auto frequency = 31.25 * std::pow(2., static_cast<f64>(i) + .5);
-					const auto expected = fftEqCurve(curve.gains, static_cast<f32>(frequency));
+					const auto expected = octaveBandCurve(curve.gains, static_cast<f32>(frequency));
 					const auto measured = gainDb(response, rate, frequency);
 					EXPECT_NEAR(measured, expected, .15);
 					worstBetween = std::max(worstBetween, std::abs(measured - expected));

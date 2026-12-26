@@ -91,16 +91,16 @@ namespace hg::test {
 		}
 	}
 
-	TEST(Node, FftEqResponse) {
+	TEST(Node, SpectralEqResponse) {
 		const auto flat = std::vector<f32>(10u, 6.F);
 		auto single = std::vector<f32>(10u, 0.F);
 		single[5] = 6.F;
 
 		for (const auto rate : rates) {
 			SCOPED_TRACE(rate);
-			EXPECT_NEAR(responseDb(NodeKind::eFftEq, flat, rate, 1000.), 6., .1);
-			EXPECT_NEAR(responseDb(NodeKind::eFftEq, single, rate, 1000.), 6., 1.);
-			EXPECT_NEAR(responseDb(NodeKind::eFftEq, single, rate, 125.), 0., 1.);
+			EXPECT_NEAR(responseDb(NodeKind::eSpectralEq, flat, rate, 1000.), 6., .1);
+			EXPECT_NEAR(responseDb(NodeKind::eSpectralEq, single, rate, 1000.), 6., 1.);
+			EXPECT_NEAR(responseDb(NodeKind::eSpectralEq, single, rate, 125.), 0., 1.);
 		}
 	}
 
@@ -130,7 +130,7 @@ namespace hg::test {
 				NodeKind::eGain,
 				NodeKind::eLowPass,
 				NodeKind::eHighPass,
-				NodeKind::eFftEq,
+				NodeKind::eSpectralEq,
 				NodeKind::eParametricEq,
 				NodeKind::eConvolutionEq
 			}) {
@@ -181,7 +181,7 @@ namespace hg::test {
 				NodeKind::eGain,
 				NodeKind::eLowPass,
 				NodeKind::eHighPass,
-				NodeKind::eFftEq,
+				NodeKind::eSpectralEq,
 				NodeKind::eParametricEq,
 				NodeKind::eConvolutionEq
 			}) {
@@ -227,7 +227,7 @@ namespace hg::test {
 				Expected { eGain, "gain", eTime, eTime, true, 1uz, 0u },
 				Expected { eLowPass, "lowPass", eTime, eTime, true, 2uz, 0u },
 				Expected { eHighPass, "highPass", eTime, eTime, true, 2uz, 0u },
-				Expected { eFftEq, "fftEq", eSpectral, eSpectral, true, 10uz, 0u },
+				Expected { eSpectralEq, "spectralEq", eSpectral, eSpectral, true, 10uz, 0u },
 				Expected { eParametricEq, "parametricEq", eTime, eTime, true, 40uz, 0u },
 				Expected { eConvolutionEq, "convolutionEq", eTime, eTime, true, 10uz, 0u },
 				Expected { eAnalysis, "analysis", eTime, eSpectral, false, 0uz, 0u },
@@ -409,11 +409,11 @@ namespace hg::test {
 		}
 	}
 
-	TEST(Node, FftEqChangeMovesTheGain) {
+	TEST(Node, SpectralEqChangeMovesTheGain) {
 		for (const auto rate : rates) {
 			SCOPED_TRACE(rate);
 			const auto input = sine(oneSecond(rate), 1000., rate, .25F);
-			auto node = NodeRun { NodeKind::eFftEq, rate };
+			auto node = NodeRun { NodeKind::eSpectralEq, rate };
 
 			node.finalize(std::vector<f32>(10u, 0.F));
 			const auto flat = node.run(input);
@@ -426,14 +426,14 @@ namespace hg::test {
 		}
 	}
 
-	TEST(Node, FftEqStrongContrastStaysFinite) {
+	TEST(Node, SpectralEqStrongContrastStaysFinite) {
 		auto values = std::vector<f32>(10u, 24.F);
 		std::fill_n(values.begin(), 4u, -24.F);
 
 		for (const auto rate : rates) {
 			SCOPED_TRACE(rate);
-			const auto measured = responseDb(NodeKind::eFftEq, values, rate, 125.);
-			std::cout << "fftEq -24/+24 dB contrast, gain at 125 Hz, " << rate << " Hz: " << measured << " dB\n";
+			const auto measured = responseDb(NodeKind::eSpectralEq, values, rate, 125.);
+			std::cout << "spectralEq -24/+24 dB contrast, gain at 125 Hz, " << rate << " Hz: " << measured << " dB\n";
 			EXPECT_TRUE(std::isfinite(measured));
 			EXPECT_GT(measured, -60.);
 		}
