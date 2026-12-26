@@ -88,6 +88,31 @@ namespace hg::test {
 		void clearTextComposition() override { ++cleared; }
 	};
 
+	TEST_F(InputText, SettleDropsAnOpenComposition) {
+		focusWith("abc");
+		auto changes = 0u;
+		discard = input->onInputChange([&changes](const auto&) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+		router.route(window, ::hg::engine::input::event::TextInputEvent { String { "ka" }, true });
+		ASSERT_FALSE(input->edit().composition().empty());
+
+		engine::core::Modules modules {};
+		CompositionPlatform platform {};
+		modules.addRootModule(static_cast<ref<engine::Platform>>(platform));
+
+		input->settleEdit();
+		modules.removeRootModule(static_cast<ref<engine::Platform>>(platform));
+
+		EXPECT_GE(platform.cleared, 1u);
+
+		EXPECT_TRUE(input->edit().composition().empty());
+		EXPECT_EQ(input->edit().text(), "abc");
+		EXPECT_EQ(input->value(), "abc");
+		EXPECT_EQ(changes, 0u);
+	}
+
 	TEST_F(InputText, ArrowKeysMoveCaretAndTypeNothing) {
 		focusWith("abc");
 		key(key::end);
@@ -341,6 +366,78 @@ namespace hg::test {
 
 		router.focus(window, input);
 		EXPECT_EQ(input->edit().text(), "ab");
+	}
+
+	TEST_F(InputText, SettleCommitsTypedText) {
+		auto changes = 0u;
+		discard = input->onInputChange([&changes](const auto&) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+		focusWith("abc");
+
+		text("hello");
+		input->settleEdit();
+
+		EXPECT_EQ(input->value(), "hello");
+		EXPECT_EQ(changes, 1u);
+		EXPECT_FALSE(input->isDirty());
+		EXPECT_TRUE(input->state().isFocus());
+	}
+
+	TEST_F(InputText, SettleDropsRejectedText) {
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<String::size_type> { 3uz, 8uz });
+		auto changes = 0u;
+		discard = input->onInputChange([&changes](const auto&) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+		focusWith("abc");
+
+		text("ab");
+		input->settleEdit();
+
+		EXPECT_EQ(input->value(), "abc");
+		EXPECT_EQ(input->edit().text(), "abc");
+		EXPECT_EQ(valueText()->getText(), "abc");
+		EXPECT_EQ(changes, 0u);
+		EXPECT_FALSE(input->isDirty());
+		EXPECT_FALSE(input->styleStates() & InteractiveStateFlagBits::eInvalid);
+		EXPECT_TRUE(input->state().isFocus());
+	}
+
+	TEST_F(InputText, SettleWithoutEditIsSilent) {
+		focusWith("abc");
+		auto changes = 0u;
+		discard = input->onInputChange([&changes](const auto&) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+		key('a', mod::ctrl);
+
+		input->settleEdit();
+
+		EXPECT_EQ(input->value(), "abc");
+		EXPECT_EQ(changes, 0u);
+		EXPECT_FALSE(input->isDirty());
+		EXPECT_FALSE(input->styleStates() & InteractiveStateFlagBits::eInvalid);
+		EXPECT_FALSE(input->styleStates() & InteractiveStateFlagBits::eWarning);
+		EXPECT_TRUE(input->state().isFocus());
+
+		// The selection is still there to be replaced
+		text("x");
+		EXPECT_EQ(input->edit().text(), "x");
+	}
+
+	TEST_F(InputText, SettleForgetsTheUndoHistory) {
+		focusWith("abc");
+		key(key::end);
+		text("d");
+		input->settleEdit();
+
+		key('z', mod::ctrl);
+		EXPECT_EQ(input->edit().text(), "abcd");
+		EXPECT_EQ(input->value(), "abcd");
 	}
 
 	TEST_F(InputText, PressOnUnfocusableSiblingBlursAndCommits) {

@@ -172,6 +172,16 @@ namespace hg::test {
 		EXPECT_FALSE(model.redo());
 	}
 
+	TEST(TextEditModel, ForgetHistoryLeavesNothingToUndo) {
+		auto model = modelOf("ab");
+		EXPECT_TRUE(model.insert("cd"));
+		model.forgetHistory();
+
+		EXPECT_FALSE(model.undo());
+		EXPECT_EQ(model.text(), "abcd");
+		EXPECT_EQ(model.marks().caret, 4uz);
+	}
+
 	TEST(TextEditModel, UndoIsCappedAt64Steps) {
 		auto model = TextEditModel {};
 		for (auto i = 0; i < 70; ++i) {

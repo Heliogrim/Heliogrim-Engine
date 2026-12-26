@@ -95,6 +95,9 @@ namespace hg::engine::reflow {
 
 		bool redo();
 
+		/** Drops undo and redo; text and selection stay. */
+		void forgetHistory() noexcept;
+
 		[[nodiscard]] StringView text() const noexcept;
 
 		[[nodiscard]] TextEditMarks marks() const noexcept;

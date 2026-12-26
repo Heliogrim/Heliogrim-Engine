@@ -167,6 +167,13 @@ namespace hg::engine::reflow {
 		[[nodiscard]] listen_handle_type onBlur(listen_fn_type<FocusEvent> listenFn_);
 
 	public:
+		/**
+		 * Ends an open edit as if the field lost the focus, then drops text that is still rejected. Focus stays.
+		 * Here because an input cannot be told from other widgets.
+		 */
+		virtual void settleEdit();
+
+	public:
 		listen_handle_type onClick(listen_fn_type<MouseEvent> listenFn_);
 
 		bool dropOnClick(listen_handle_type handle_);
@@ -353,5 +360,4 @@ namespace hg::engine::reflow {
 		}
 		return Some(*static_cast<ptr<Ctx_>>(value));
 	}
-
 }
