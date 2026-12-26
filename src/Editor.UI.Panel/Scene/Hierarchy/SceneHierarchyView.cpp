@@ -90,7 +90,7 @@ UniquePtr<SceneHierarchyView> editor::ui::makeSceneHierarchyView(ref<SceneHierar
 	ctxMenu->setContent(::hg::move(wrapper));
 	ctxMenu->onContextMenu(
 		[editor = std::addressof(controller_.getEditorModel())](ref<const ContextMenuEvent> event_) {
-			generateSceneActions(event_.builder, editor->scene.instance.peek());
+			generateSceneActions(event_.builder, editor->scene.instance.value());
 			return EventResponse::eHandled;
 		}
 	);
@@ -305,7 +305,7 @@ namespace {
 					return true;
 				}
 
-				const auto& sceneInstance = editor_->scene.instance.peek();
+				const auto& sceneInstance = editor_->scene.instance.value();
 				::hg::assertd(not sceneInstance.is<nmpt<Actor>>());
 
 				/* The actor itself or one of its components. */

@@ -40,8 +40,12 @@ SceneHierarchyModel::~SceneHierarchyModel() = default;
 
 sptr<ListSource<SceneHierarchyModel::key_type, SceneHierarchyModel::row_type>> SceneHierarchyModel::rows() const {
 	auto collect = [state = _state]() -> ref<const Vector<row_type>> { return state->collect(); };
-	/* The selection and the expanded keys only trigger, the poll reads them itself. */
+	/* The scene, the selection and the expanded keys only trigger, the poll reads them itself. */
 	auto list = poll(::hg::move(collect), PollRate::eHz4)
+		| combine(
+			_state->editor.scene.instance.source(),
+			[](ref<const Vector<row_type>> rows_, const auto&) -> ref<const Vector<row_type>> { return rows_; }
+		)
 		| combine(
 			_state->editor.scene.selected.source(),
 			[](ref<const Vector<row_type>> rows_, ref<const engine::acs::ComponentKey>) -> ref<const Vector<row_type>> { return rows_; }
@@ -81,7 +85,7 @@ ref<const Vector<SceneHierarchyModel::row_type>> SceneHierarchyModel::State::col
 
 	levels.clear();
 	single = nullptr;
-	const auto& instance = editor.scene.instance.peek();
+	const auto& instance = editor.scene.instance.value();
 	if (instance.is<nmpt<engine::core::Universe>>()) {
 		const auto universe = instance.as<nmpt<engine::core::Universe>>();
 		if (universe != nullptr) {

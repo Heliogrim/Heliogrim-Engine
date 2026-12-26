@@ -1,12 +1,11 @@
 #include "SpawnGeometryActor.hpp"
 
 import Editor.Assets.Default;
-import Editor.Core;
-import Editor.UI.Main;
 import Engine.ACS;
 import Engine.Assets.Database;
 import Engine.Common;
 import Engine.Core;
+import Engine.Level;
 import Heliogrim;
 import Heliogrim.Actors;
 
@@ -74,13 +73,6 @@ Opt<ActorRef<>> spawnActorImpl(TypedAssetGuid<engine::assets::StaticGeometry> as
 
 	/**/
 
-	const auto editorUi = static_cast<ptr<editor::EditorUI>>(
-		editor::EditorEngine::getEngine()->getModules().getSubModule(editor::EditorUIDepKey)
-	);
-	editorUi->getEditorModel().scene.instance.next(universe.unwrap().get());
-
-	/**/
-
 	return actorRef;
 }
 
@@ -96,11 +88,4 @@ void despawnActorImpl(cref<ActorRef<>> actorRef_) {
 		return;
 	}
 	universe.destroyActor(std::addressof(actor.value()));
-
-	/**/
-
-	const auto editorUi = static_cast<ptr<editor::EditorUI>>(
-		editor::EditorEngine::getEngine()->getModules().getSubModule(editor::EditorUIDepKey)
-	);
-	editorUi->getEditorModel().scene.instance.next(universe.unwrap().get());
 }

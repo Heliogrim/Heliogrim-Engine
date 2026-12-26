@@ -64,5 +64,5 @@ void experimental_add_actor(math::Transform baseTransform_) {
 	const auto editorUi = static_cast<ptr<editor::EditorUI>>(
 		editor::EditorEngine::getEngine()->getModules().getSubModule(editor::EditorUIDepKey)
 	);
-	editorUi->getEditorModel().scene.instance.next(universe.unwrap().get());
+	editorUi->getEditorModel().scene.instance.set(universe.unwrap().get());
 }

@@ -64,7 +64,7 @@ namespace hg::test {
 
 		void SetUp() override {
 			TestWindowManager::install();
-			model.scene.instance.next(nmpt<core::Level> { level.get() });
+			model.scene.instance.set(nmpt<core::Level> { level.get() });
 			claimed.reserve(256u);
 			showPanel(
 				[this](std::uintptr_t key_, FnRef<void()> read_) {
@@ -267,6 +267,20 @@ namespace hg::test {
 		EXPECT_EQ(row("first"), firstRow);
 		EXPECT_EQ(row("child"), childRow);
 		EXPECT_EQ(selectedLabel(), labelOf(rows().at(rootIndex())));
+	}
+
+	TEST_F(SceneHierarchyPanel, AnotherSceneShowsAtTheNextTick) {
+		std::ignore = add<HierarchyComponent>("first");
+		settle();
+		const auto other = core::make_root_like_level();
+		other->addActor(spawnActor<HierarchyComponent>())->setLabel({ .text = "second" });
+
+		model.scene.instance.set(nmpt<core::Level> { other.get() });
+		host->tick();
+		host->reflow();
+
+		EXPECT_EQ(labels(), std::vector<std::string> { "second" });
+		model.scene.instance.set(nmpt<core::Level> { level.get() });
 	}
 
 	TEST_F(SceneHierarchyPanel, DeleteRemovesTheRow) {
@@ -518,7 +532,7 @@ namespace hg::test {
 		std::ignore = add<HierarchyComponent>("first");
 		other->addActor(spawnActor<HierarchyComponent>())->setLabel({ .text = "second" });
 
-		model.scene.instance.next(nmpt<core::Universe> { universe.get() });
+		model.scene.instance.set(nmpt<core::Universe> { universe.get() });
 		settle();
 		EXPECT_EQ(labels().size(), 2u);
 		EXPECT_NE(row("first"), nullptr);
@@ -541,10 +555,10 @@ namespace hg::test {
 		settle();
 		EXPECT_EQ(labels().size(), 3u);
 
-		model.scene.instance.next(nmpt<core::Universe> { nullptr });
+		model.scene.instance.set(nmpt<core::Universe> { nullptr });
 		settle();
 		EXPECT_TRUE(labels().empty());
-		model.scene.instance.next(nmpt<core::Level> { level.get() });
+		model.scene.instance.set(nmpt<core::Level> { level.get() });
 	}
 
 	TEST_F(SceneHierarchyPanel, AnActorAsSceneShowsOnlyThatActor) {
@@ -554,19 +568,19 @@ namespace hg::test {
 		loose.get()->setLabel({ .text = "loose" });
 
 		claimed.clear();
-		model.scene.instance.next(nmpt<Actor> { loose.get() });
+		model.scene.instance.set(nmpt<Actor> { loose.get() });
 		settle();
 		EXPECT_EQ(labels(), std::vector<std::string> { "loose" });
 		EXPECT_TRUE(claimed.empty());
 
-		model.scene.instance.next(nmpt<Actor> { actor });
+		model.scene.instance.set(nmpt<Actor> { actor });
 		settle();
 		EXPECT_EQ(labels(), std::vector<std::string> { "first" });
 		ASSERT_FALSE(claimed.empty());
 		for (const auto key : claimed) {
 			EXPECT_EQ(key, claimKey(level));
 		}
-		model.scene.instance.next(nmpt<core::Level> { level.get() });
+		model.scene.instance.set(nmpt<core::Level> { level.get() });
 		settle();
 	}
 
