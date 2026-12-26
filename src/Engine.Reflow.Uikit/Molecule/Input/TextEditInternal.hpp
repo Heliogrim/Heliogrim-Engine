@@ -2,6 +2,8 @@
 
 // Excluded from the module interface; include from .cpp files of this bundle only
 
+#include <Engine.Reflow.Attributes/Data/Base/InputDataAttributes.hpp>
+
 #include "TextEditInput.hpp"
 #include "../Layout/Stack.hpp"
 
@@ -70,6 +72,49 @@ namespace hg::engine::reflow::uikit {
 	 * fieldKey_ is kept as a view and must be a UikitComponentNames constant.
 	 */
 	extern void showMixedKey(ref<Text> value_, const bool mixed_, const StringView fieldKey_);
+
+	/**/
+
+	/** Binding steps of the text-edit fields; a field befriends it and supplies shownText(), showEdit(), isEditing() and its mixed state. */
+	struct TextEditSteps {
+		template <class Field_>
+		[[nodiscard]] static bool isEditing(ref<const Field_> field_, const bool scrubbing_ = false) noexcept {
+			return field_.isDirty() || not field_._edit.composition().empty() || scrubbing_;
+		}
+
+		// A missing value shows nothing, also while mixed
+		template <class Field_>
+		[[nodiscard]] static StringView emptyText(ref<const Field_> field_) noexcept {
+			return field_._mixed && not field_._missing ? mixedFieldWord : StringView {};
+		}
+
+		// Commit and Escape keep the focus; an unchanged text keeps its caret and selection
+		template <class Field_>
+		static void tickFocused(ref<Field_> field_) {
+			const auto shown = field_.shownText();
+			if (not field_.isEditing() && field_._edit.displayText() != shown) {
+				field_._edit.reset(shown);
+				field_.showEdit(true);
+			}
+		}
+
+		// The value slot keeps its old value, so no mark leads to tick()
+		template <class Field_>
+		static void onBindingMissing(ref<Field_> field_, const StringView slot_) {
+			if (slot_ == engine::reflow::attr::InputData::value) {
+				field_._edit.reset(field_.shownText());
+				field_.showEdit(field_.state().isFocus());
+			}
+		}
+
+		// A bound value may have arrived while focused
+		template <class Field_>
+		static void resetPristine(ref<Field_> field_) {
+			if (field_.isPristine()) {
+				field_._edit.reset(field_.shownText());
+			}
+		}
+	};
 
 	/**/
 

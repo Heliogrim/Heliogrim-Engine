@@ -25,6 +25,9 @@ namespace hg::engine::reflow::uikit {
 	class InputText :
 		public InheritMeta<InputText, engine::reflow::Input<String>>,
 		public engine::reflow::uikit::Atom<InputTextDataAttributes, void, void> {
+	private:
+		friend struct TextEditSteps;
+
 	public:
 		using this_type = InputText;
 		using value_type = String;
@@ -66,6 +69,11 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] SharedPtr<engine::reflow::uikit::Text> valueText() const noexcept;
 
 		[[nodiscard]] value_type value() const noexcept override;
+
+		[[nodiscard]] bool isEditing() const noexcept override;
+
+	public:
+		void onBindingMissing(StringView slot_, bool missing_) override;
 
 		void setValue(StringView next_);
 

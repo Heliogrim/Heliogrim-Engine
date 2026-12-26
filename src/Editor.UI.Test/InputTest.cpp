@@ -92,4 +92,39 @@ namespace ReflowModule {
 		GTEST_SKIP() << "Currently unsupported stub for asset inputs."sv;
 		generic_test_empty_input<editor::ui::InputAsset>(*this, []() { return make_sptr<editor::ui::InputAsset>(); });
 	}
+
+	TEST(InputSelect, InputSelectShowsBoundValue) {
+		using namespace engine::reflow;
+
+		const auto content = make_sptr<uikit::Stack>();
+		const auto text = make_sptr<uikit::Text>();
+		const auto select = make_sptr<editor::ui::InputSelect>(clone(content), clone(text));
+		content->setParent(select);
+		content->addChild(clone(text));
+
+		BindingScheduler scheduler;
+		const auto window = make_sptr<Window>();
+		window->setBindingScheduler(&scheduler);
+		window->setClientSize(math::vec2 { 320.F, 240.F });
+		window->setContent(select);
+
+		ReflowState state;
+		const LayoutContext context { math::vec2 { 0.F }, math::vec2 { 320.F, 240.F }, 1.F };
+		ReflowEngine::tick(state, window, clone(context));
+
+		EventRouter router;
+		router.registerWindow(window);
+		router.focus(window, select);
+		ASSERT_TRUE(select->state().isFocus());
+
+		Signal<String> signal { String { "Second" } };
+		bindSlot<attr::InputData::value>(*select, signal.source());
+		::hg::discard = scheduler.tick(std::chrono::steady_clock::now());
+		ReflowEngine::tick(state, window, clone(context));
+
+		EXPECT_EQ(text->getText(), "Second");
+
+		router.unregisterWindow(window.get());
+		window->setContent(NullWidget::instance());
+	}
 }

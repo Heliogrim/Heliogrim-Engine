@@ -141,6 +141,8 @@ namespace ReflowModule {
 	public:
 		Vector<string> log;
 		engine::reflow::EventRouter router;
+		engine::reflow::BindingScheduler scheduler;
+		std::chrono::steady_clock::time_point now {};
 		sptr<engine::reflow::Window> window;
 		sptr<Container> a;
 		sptr<Container> b;
@@ -175,6 +177,7 @@ namespace ReflowModule {
 			a->addChild(b);
 
 			window = make_sptr<engine::reflow::Window>();
+			window->setBindingScheduler(&scheduler);
 			window->setClientSize(math::vec2 { 320.F, 240.F });
 			window->setContent(a);
 			router.registerWindow(window);
@@ -206,6 +209,13 @@ namespace ReflowModule {
 
 		engine::reflow::EventReply text(const StringView text_) {
 			return router.route(window, engine::input::event::TextInputEvent { String { text_ }, false });
+		}
+
+		// Runs the due bindings, then lays out
+		void runBindings() {
+			now += std::chrono::seconds { 1 };
+			::hg::discard = scheduler.tick(now);
+			tick(window);
 		}
 
 		void mount(cref<sptr<engine::reflow::Widget>> content_) {

@@ -1,10 +1,13 @@
 #include "Input.hpp"
 
+#include <Engine.Reflow.Attributes/Data/Base/InputDataAttributes.hpp>
+
+
 using namespace hg::engine::reflow;
 using namespace hg;
 
 bool InputBase::isEnabled() const noexcept {
-	return _status != InputControlStatus::eDisabled;
+	return _status != InputControlStatus::eDisabled && not _missing;
 }
 
 bool InputBase::isPristine() const noexcept {
@@ -23,6 +26,21 @@ bool InputBase::isChanged() const noexcept {
 	return false;
 }
 
+bool InputBase::isEditing() const noexcept {
+	return isDirty();
+}
+
+bool InputBase::defersBinding(const StringView slot_) const noexcept {
+	return slot_ == attr::InputData::value && isEditing();
+}
+
+void InputBase::onBindingMissing(const StringView slot_, const bool missing_) {
+	if (slot_ == attr::InputData::value) {
+		_missing = missing_;
+		setStyleState(InteractiveStateFlagBits::eDisable, not isEnabled());
+	}
+}
+
 void InputBase::setStateFollower(const nmpt<Widget> follower_) noexcept {
 	_stateFollower = follower_;
 }
@@ -36,7 +54,7 @@ void InputBase::onStyleStatesChanged() {
 }
 
 void InputBase::enable() {
-	setStyleState(InteractiveStateFlagBits::eDisable, false);
+	setStyleState(InteractiveStateFlagBits::eDisable, _missing);
 
 	if (_status != InputControlStatus::eDisabled) {
 		return;
@@ -78,18 +96,8 @@ void InputBase::updateValueAndValidity(const bool propagate_, const bool emit_) 
 	// TODO: Propagation and Emitting
 }
 
-EventReply InputBase::invokeOnFocus(cref<FocusEvent> event_) {
-	// Warning: Temporary Fix
-	markAsPending(true, true);
-
-	return Widget::invokeOnFocus(event_);
-}
-
 EventReply InputBase::invokeOnBlur(cref<FocusEvent> event_) {
 	markAsTouched();
-
-	// Warning: Temporary Fix
-	markAsPending(true, true);
 
 	return Widget::invokeOnBlur(event_);
 }
