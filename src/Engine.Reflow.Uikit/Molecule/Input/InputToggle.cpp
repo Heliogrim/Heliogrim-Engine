@@ -100,6 +100,11 @@ void InputToggle::setValue(bool enabled_) {
 	}
 }
 
+void InputToggle::onBindingMissing(const StringView slot_, const bool missing_) {
+	Input::onBindingMissing(slot_, missing_);
+	showContent();
+}
+
 void InputToggle::updateValueAndValidity(bool propagate_, bool emit_) {
 	discard = _emitter.emit(ReflowEventNames::InputChangeEvent, InputChangeEvent { shared_from_this() });
 	markAsPristine();
@@ -111,7 +116,9 @@ Widget::listen_handle_type InputToggle::onInputChange(listen_fn_type<InputChange
 
 void InputToggle::showContent() {
 
-	const auto& content = getDataAttributes().valueOf<attr::InputData::value>() ? _activeContent : _inactiveContent;
+	const auto none = SharedPtr<Widget> { NullWidget::instance() };
+	const auto& content = _missing ? none :
+		getDataAttributes().valueOf<attr::InputData::value>() ? _activeContent : _inactiveContent;
 	if (content == nullptr || _children.getChild() == content) {
 		return;
 	}
