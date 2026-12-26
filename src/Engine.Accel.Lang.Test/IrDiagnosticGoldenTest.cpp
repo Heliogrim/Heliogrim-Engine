@@ -934,6 +934,20 @@ namespace AccelLang {
 )GOLD"
 			},
 			{
+				"whole-struct-result",
+				"struct Surface { f32 opacity; }\nfn other() -> Surface {\n\tlet x = 1.0;\n\treturn Surface(abs(x));\n}\nfn surface() -> Surface {\n\treturn other();\n}\nfn main() {}\n",
+				[](StringView s_) {
+					const auto res = sliceResult(mk(s_, EntryKind::eFragment), "surface", "opacity");
+					return res.has_value() ? res->warnings : Diagnostics {};
+				},
+				R"GOLD(warning[ASL0082]: 'surface' keeps all work of 'other', which returns the whole 'Surface'
+  --> M:7:9
+  |
+7 | 	return other();
+  |         ^^^^^
+)GOLD"
+			},
+			{
 				"missing-vertex-offset", shadowVertex, [](StringView s_) {
 					const auto mod = mk(s_, EntryKind::eVertex);
 					auto res = lowerToIntermediate(mod, layoutOf(mod), Tier::eDev);
@@ -988,6 +1002,6 @@ namespace AccelLang {
 			const auto exempt = StringView { info.key }.starts_with("internal-") || StringView { info.key }.starts_with("retired-");
 			EXPECT_EQ(count, exempt ? 0 : 1) << info.key;
 		}
-		EXPECT_EQ(std::size(table), 73uz);
+		EXPECT_EQ(std::size(table), 74uz);
 	}
 }

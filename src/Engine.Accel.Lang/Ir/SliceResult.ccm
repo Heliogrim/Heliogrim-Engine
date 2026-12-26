@@ -1,0 +1,17 @@
+module;
+
+export module Engine.Accel.Lang:Ir.SliceResult;
+
+import Engine.Common;
+import std;
+
+import :Ir.Diagnostic;
+import :Ir.Module;
+
+export namespace hg::engine::accel::lang::ir {
+	/**
+	 * Rewrites `function_` to return only the member `field_` of its struct, with that member's type, and drops what it no
+	 * longer needs. Expects toggles to be resolved. Adds a warning when a call returns the whole struct, since its work stays.
+	 */
+	[[nodiscard]] Result<Module, Diagnostics> sliceResult(ref<const Module> mod_, StringView function_, StringView field_);
+}

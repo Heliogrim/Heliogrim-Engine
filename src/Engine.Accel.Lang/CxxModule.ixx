@@ -23,6 +23,8 @@ export import :Ir.Place;
 export import :Ir.References;
 export import :Ir.Resolve;
 export import :Ir.Slice;
+export import :Ir.SliceImpl;
+export import :Ir.SliceResult;
 export import :Ir.Spirv.SpirvEmitter;
 export import :Ir.Spirv.SpirvEmitter.Impl;
 export import :Ir.Spirv.SpirvOptimize;

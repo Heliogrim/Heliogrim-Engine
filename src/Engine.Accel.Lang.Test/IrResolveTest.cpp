@@ -3,6 +3,7 @@
 /**/
 
 #include "IrSame.hpp"
+#include "IrSpirvText.hpp"
 #include "IrWording.hpp"
 
 import Engine.Accel.Lang;
@@ -238,6 +239,16 @@ namespace AccelLang {
 			"\tcolor = f32vec4(lit, 1.0);\n"
 			"\tfrag_depth = Depth();\n"
 			"}\n";
+
+		[[nodiscard]] Module material(StringView functions_);
+
+		[[nodiscard]] Module surfaceOf(StringView body_);
+
+		[[nodiscard]] Module cutToOpacity(ref<const Module> mod_);
+
+		[[nodiscard]] bool calls(ref<const Module> mod_, StringView name_);
+
+		[[nodiscard]] std::ptrdiff_t writes(ref<const Module> mod_, StringView member_);
 	}
 
 	/* The brief's contract */
@@ -799,5 +810,372 @@ namespace AccelLang {
 		const auto sliced = sliceChecked(mod, { "depth" });
 		expectCompact(sliced);
 		EXPECT_FALSE(std::ranges::any_of(sliced.stmts, [](ref<const Stmt> s_) { return s_.kind == StmtKind::eFor; }));
+	}
+
+	/**/
+
+	/* sliceResult: a material's surface cut to what the depth passes need */
+
+	TEST(SliceTest, ResultKeepsOneField) {
+		const auto cut = cutToOpacity(
+			surfaceOf("\tlet s: Surface;\n\ts.base = sample(t, smp, uv).rgb;\n\ts.opacity = uv.x;\n\treturn s;\n")
+		);
+		EXPECT_FALSE(calls(cut, "sample"));
+		EXPECT_EQ(writes(cut, "base"), 0);
+		EXPECT_EQ(writes(cut, "opacity"), 1);
+		EXPECT_EQ(bindingIds(cut), (Vector<String> { "uv" }));
+	}
+
+	TEST(SliceTest, ResultDropsLocalChain) {
+		const auto cut = cutToOpacity(
+			surfaceOf(
+				"\tlet s: Surface;\n\tlet c = sample(t, smp, uv);\n\ts.base = c.rgb;\n\ts.opacity = uv.x;\n\treturn s;\n"
+			)
+		);
+		EXPECT_FALSE(calls(cut, "sample"));
+		EXPECT_FALSE(std::ranges::any_of(cut.stmts, [](ref<const Stmt> s_) { return s_.name == "c"; }));
+	}
+
+	TEST(SliceTest, ResultCutsConstructor) {
+		const auto cut = cutToOpacity(surfaceOf("\treturn Surface(sample(t, smp, uv).rgb, uv.x);\n"));
+		EXPECT_FALSE(calls(cut, "sample"));
+		EXPECT_FALSE(std::ranges::any_of(cut.exprs, [](ref<const Expr> e_) { return e_.kind == ExprKind::eConstruct; }));
+		EXPECT_EQ(bindingIds(cut), (Vector<String> { "uv" }));
+	}
+
+	TEST(SliceTest, ResultKeepsBranchThatWritesField) {
+		const auto cut = cutToOpacity(
+			surfaceOf("\tlet s: Surface;\n\ts.opacity = 1.0;\n\tif (uv.x > 0.5) {\n\t\ts.opacity = 0.0;\n\t}\n\treturn s;\n")
+		);
+		EXPECT_EQ(writes(cut, "opacity"), 2);
+		EXPECT_TRUE(std::ranges::any_of(cut.stmts, [](ref<const Stmt> s_) { return s_.kind == StmtKind::eIf; }));
+	}
+
+	TEST(SliceTest, ResultKeepsWholeStructCall) {
+		const auto cut = cutToOpacity(
+			material(
+				"fn other(p: f32vec2) -> Surface {\n\treturn Surface(sample(t, smp, p).rgb, p.x);\n}\n"
+				"fn surface() -> Surface {\n\tlet s: Surface;\n\ts.base = f32vec3(1.0);\n\ts = other(uv);\n\treturn s;\n}\n"
+			)
+		);
+		EXPECT_TRUE(calls(cut, "other"));
+		EXPECT_TRUE(calls(cut, "sample"));
+		EXPECT_EQ(writes(cut, "base"), 0);
+		ASSERT_EQ(cut.warnings.size(), 1uz);
+		EXPECT_TRUE(mentions(cut.warnings.front(), "'other'")) << cut.warnings.front().message();
+	}
+
+	TEST(SliceTest, ResultRewritesEveryReturn) {
+		const auto cut = cutToOpacity(
+			surfaceOf(
+				"\tlet s: Surface;\n\ts.opacity = uv.x;\n"
+				"\tif (uv.x > 0.5) {\n\t\treturn Surface(f32vec3(0.0), 0.0);\n\t}\n\treturn s;\n"
+			)
+		);
+		auto returns = 0uz;
+		for (const auto& s : cut.stmts) {
+			if (s.kind == StmtKind::eReturn) {
+				++returns;
+				EXPECT_EQ(quotedType(cut.types, cut.exprs[s.lhs.index].type), "'f32'");
+			}
+		}
+		EXPECT_EQ(returns, 2uz);
+	}
+
+	TEST(SliceTest, ResultDropsCallOfDeclaredFunction) {
+		const auto cut = cutToOpacity(
+			material(
+				"fn lookup(p: f32vec2) -> f32vec3;\n"
+				"fn surface() -> Surface {\n\tlet s: Surface;\n\ts.base = lookup(uv);\n\ts.opacity = uv.x;\n\treturn s;\n}\n"
+			)
+		);
+		EXPECT_FALSE(calls(cut, "lookup"));
+		EXPECT_EQ(functionNames(cut), (Vector<String> { "surface" }));
+
+		const auto kept = cutToOpacity(
+			material(
+				"fn tap(p: &mut f32) -> f32vec3;\n"
+				"fn surface() -> Surface {\n\tlet s: Surface;\n\tlet x = 0.0;\n\ts.base = tap(x);\n\ts.opacity = uv.x;\n"
+				"\treturn s;\n}\n"
+			)
+		);
+		EXPECT_TRUE(calls(kept, "tap"));
+		EXPECT_EQ(functionNames(kept), (Vector<String> { "tap", "surface" }));
+	}
+
+	TEST(SliceTest, ResultKeepsFieldReadByResult) {
+		const auto cut = cutToOpacity(
+			surfaceOf("\tlet s: Surface;\n\ts.base = f32vec3(uv.x);\n\ts.opacity = s.base.x;\n\treturn s;\n")
+		);
+		EXPECT_EQ(writes(cut, "base"), 1);
+	}
+
+	TEST(SliceTest, ResultKeepsWritesOfABorrowedLocal) {
+		const auto passed = cutToOpacity(
+			material(
+				"fn adjust(s: &mut Surface) {\n\ts.opacity = s.base.x;\n}\n"
+				"fn surface() -> Surface {\n\tlet s: Surface;\n\ts.base = f32vec3(uv.x);\n\tadjust(s);\n\treturn s;\n}\n"
+			)
+		);
+		EXPECT_EQ(writes(passed, "base"), 1);
+
+		const auto aliased = cutToOpacity(
+			surfaceOf("\tlet s: Surface;\n\ts.base = f32vec3(uv.x);\n\tlet r = &mut s;\n\tr.opacity = r.base.x;\n\treturn s;\n")
+		);
+		EXPECT_EQ(writes(aliased, "base"), 1);
+
+		const auto copied = cutToOpacity(
+			surfaceOf("\tlet s: Surface;\n\ts.base = f32vec3(uv.x);\n\tlet c = s;\n\ts.opacity = c.base.x;\n\treturn s;\n")
+		);
+		EXPECT_EQ(writes(copied, "base"), 1);
+	}
+
+	TEST(SliceTest, ResultKeepsNestedMemberWrite) {
+		const auto cut = cutToOpacity(
+			surfaceOf("\tlet s: Surface;\n\ts.base.x = uv.y;\n\ts.opacity = s.base.x;\n\treturn s;\n")
+		);
+		EXPECT_EQ(writes(cut, "x"), 1);
+	}
+
+	TEST(SliceTest, ResultOfConstantDefaultsIsQuiet) {
+		const auto cut = cutToOpacity(
+			material(
+				"fn defaults() -> Surface {\n\treturn Surface(f32vec3(0.0), 1.0);\n}\n"
+				"fn surface() -> Surface {\n\tlet s: Surface = defaults();\n\treturn s;\n}\n"
+			)
+		);
+		EXPECT_TRUE(calls(cut, "defaults"));
+		EXPECT_TRUE(cut.warnings.empty());
+	}
+
+	TEST(SliceTest, ResultUnknownFieldFails) {
+		const auto res = sliceResult(surfaceOf("\treturn Surface(f32vec3(0.0), 1.0);\n"), "surface", "missing");
+		ASSERT_FALSE(res.has_value());
+		ASSERT_EQ(res.error().size(), 1uz);
+		EXPECT_TRUE(mentions(res.error().front(), "'surface'"));
+		EXPECT_TRUE(mentions(res.error().front(), "'missing'"));
+	}
+
+	TEST(SliceTest, ResultNeedsOneFunctionWithABody) {
+		for (const auto functions : {
+			StringView { "" },
+			StringView { "fn surface() -> Surface;\n" },
+			StringView { "fn surface() -> Surface { let s: Surface; return s; }\nfn surface(x: f32) -> Surface { let s: Surface; return s; }\n" }
+		}) {
+			const auto res = sliceResult(material(functions), "surface", "opacity");
+			ASSERT_FALSE(res.has_value()) << functions;
+			EXPECT_TRUE(mentions(res.error().front(), "no single function 'surface' with a body")) << functions;
+		}
+	}
+
+	TEST(SliceTest, ResultNeedsAStructReturn) {
+		const auto res = sliceResult(material("fn surface() -> f32 { return 1.0; }\n"), "surface", "opacity");
+		ASSERT_FALSE(res.has_value());
+		EXPECT_TRUE(mentions(res.error().front(), "'surface' does not return a struct"));
+	}
+
+	TEST(SliceTest, ResultStillTypechecks) {
+		// the dropped constructor operand writes x, so it has to run before the kept one is read
+		auto cut = cutToOpacity(
+			material(
+				"fn bump(x: &mut f32) -> f32vec3 {\n\tx += 1.0;\n\treturn f32vec3(x);\n}\n"
+				"fn surface() -> Surface {\n\tlet x = uv.x;\n\tif (uv.y > 0.5) {\n\t\treturn Surface(bump(x), x);\n\t}\n"
+				"\tlet a: Surface = Surface(bump(x), x);\n\tlet b = a;\n\treturn uv.x > 0.5 ? a : b;\n}\n"
+			)
+		);
+		EXPECT_TRUE(calls(cut, "bump"));
+		EXPECT_EQ(cut.warnings.size(), 1uz);
+		const auto diags = typecheck(cut);
+		EXPECT_TRUE(diags.empty()) << (diags.empty() ? "" : diags.front().message());
+	}
+
+	TEST(SliceTest, ResultKeepsDiscardOfACall) {
+		constexpr auto clip = "fn clip(a: f32) {\n\tif (a < 0.5) {\n\t\tdiscard;\n\t}\n}\n";
+		constexpr auto shade = "fn shade(a: f32) -> f32vec3 {\n\tif (a < 0.5) {\n\t\tdiscard;\n\t}\n\treturn f32vec3(a);\n}\n";
+
+		const auto called = cutToOpacity(
+			material(String(clip) + "fn surface() -> Surface {\n\tlet s: Surface;\n\tclip(uv.x);\n\ts.opacity = uv.x;\n\treturn s;\n}\n")
+		);
+		EXPECT_TRUE(calls(called, "clip"));
+		EXPECT_EQ(functionNames(called), (Vector<String> { "clip", "surface" }));
+
+		const auto stored = cutToOpacity(
+			material(String(shade) + "fn surface() -> Surface {\n\tlet s: Surface;\n\ts.base = shade(uv.y);\n\ts.opacity = uv.x;\n\treturn s;\n}\n")
+		);
+		EXPECT_TRUE(calls(stored, "shade"));
+
+		const auto operand = cutToOpacity(
+			material(String(shade) + "fn surface() -> Surface {\n\treturn Surface(shade(uv.y), uv.x);\n}\n")
+		);
+		EXPECT_TRUE(calls(operand, "shade"));
+
+		const auto nested = cutToOpacity(
+			material(
+				String(clip) + "fn outer(a: f32) {\n\tclip(a);\n}\n"
+				"fn surface() -> Surface {\n\tlet s: Surface;\n\touter(uv.x);\n\ts.opacity = uv.x;\n\treturn s;\n}\n"
+			)
+		);
+		EXPECT_TRUE(calls(nested, "outer"));
+		EXPECT_TRUE(calls(nested, "clip"));
+	}
+
+	TEST(SliceTest, ResultKeepsDiscardBehindTheKeptOperand) {
+		const auto res = sliceResult(
+			material(
+				"fn fade(a: f32) -> f32 {\n\tif (a < 0.5) {\n\t\tdiscard;\n\t}\n\treturn a;\n}\n"
+				"fn surface() -> Surface {\n\treturn Surface(f32vec3(uv.x), fade(uv.y));\n}\n"
+			),
+			"surface",
+			"base"
+		);
+		ASSERT_TRUE(res.has_value());
+		EXPECT_TRUE(calls(*res, "fade"));
+	}
+
+	TEST(SliceTest, ResultWarnsForAKeptConstructor) {
+		const auto later = sliceResult(
+			material(
+				"fn bump(x: &mut f32) -> f32 {\n\tx += 1.0;\n\treturn x;\n}\n"
+				"fn surface() -> Surface {\n\tlet x = uv.x;\n\treturn Surface(f32vec3(x), bump(x));\n}\n"
+			),
+			"surface",
+			"base"
+		);
+		ASSERT_TRUE(later.has_value());
+		ASSERT_EQ(later->warnings.size(), 1uz);
+		EXPECT_TRUE(mentions(later->warnings.front(), "constructor")) << later->warnings.front().message();
+
+		const auto converted = cutToOpacity(surfaceOf("\treturn Surface(sample(t, smp, uv).rgb, 1);\n"));
+		ASSERT_EQ(converted.warnings.size(), 1uz);
+		EXPECT_TRUE(mentions(converted.warnings.front(), "constructor")) << converted.warnings.front().message();
+	}
+
+	TEST(SliceTest, ResultWarnsForEveryTernaryReturn) {
+		const auto cut = cutToOpacity(
+			surfaceOf(
+				"\tlet a: Surface = Surface(f32vec3(uv.x), uv.x);\n\tlet b = a;\n"
+				"\tif (uv.y > 0.5) {\n\t\treturn uv.x > 0.5 ? a : b;\n\t}\n\treturn uv.x > 0.5 ? b : a;\n"
+			)
+		);
+		EXPECT_EQ(cut.warnings.size(), 2uz);
+	}
+
+	TEST(SliceTest, ResultKeepsDirectDiscard) {
+		const auto cut = cutToOpacity(
+			surfaceOf("\tlet s: Surface;\n\tif (uv.x < 0.5) {\n\t\tdiscard;\n\t}\n\ts.opacity = uv.x;\n\treturn s;\n")
+		);
+		EXPECT_TRUE(std::ranges::any_of(cut.stmts, [](ref<const Stmt> s_) { return s_.kind == StmtKind::eDiscard; }));
+		EXPECT_TRUE(std::ranges::any_of(cut.stmts, [](ref<const Stmt> s_) { return s_.kind == StmtKind::eIf; }));
+	}
+
+	TEST(SliceTest, ResultKeepsLoopExits) {
+		const auto cut = cutToOpacity(
+			surfaceOf(
+				"\tlet s: Surface;\n\ts.opacity = 0.0;\n\tlet i = 0;\n\twhile (i < 4) {\n\t\ti += 1;\n"
+				"\t\tif (uv.x > 0.5) {\n\t\t\tcontinue;\n\t\t}\n\t\tif (uv.y > 0.5) {\n\t\t\tbreak;\n\t\t}\n"
+				"\t\ts.opacity += 0.25;\n\t}\n\treturn s;\n"
+			)
+		);
+		EXPECT_TRUE(std::ranges::any_of(cut.stmts, [](ref<const Stmt> s_) { return s_.kind == StmtKind::eBreak; }));
+		EXPECT_TRUE(std::ranges::any_of(cut.stmts, [](ref<const Stmt> s_) { return s_.kind == StmtKind::eContinue; }));
+		EXPECT_EQ(writes(cut, "opacity"), 2);
+	}
+
+	TEST(SliceTest, ResultKeepsLaterWriteReadByTheNextIteration) {
+		const auto cut = cutToOpacity(
+			surfaceOf(
+				"\tlet s: Surface;\n\ts.base = f32vec3(0.0);\n\tlet i = 0;\n\twhile (i < 2) {\n"
+				"\t\ts.opacity = s.base.x;\n\t\ts.base = f32vec3(uv.x);\n\t\ti += 1;\n\t}\n\treturn s;\n"
+			)
+		);
+		EXPECT_EQ(writes(cut, "base"), 2);
+	}
+
+	TEST(SliceTest, ResultKeepsCompoundWrite) {
+		const auto cut = cutToOpacity(
+			surfaceOf("\tlet s: Surface;\n\ts.opacity = uv.x;\n\ts.opacity *= 0.5;\n\treturn s;\n")
+		);
+		EXPECT_EQ(writes(cut, "opacity"), 2);
+	}
+
+	TEST(SliceTest, ResultEmitsValidSpirv) {
+		auto cut = cutToOpacity(
+			material(
+				"fn clip(a: f32) {\n\tif (a < 0.5) {\n\t\tdiscard;\n\t}\n}\n"
+				"fn surface() -> Surface {\n\tlet s: Surface;\n\ts.base = sample(t, smp, uv).rgb;\n\tclip(uv.x);\n"
+				"\ts.opacity = uv.y;\n\treturn s;\n}\n"
+			)
+		);
+
+		// the cut keeps no caller, so give the fragment stage one
+		auto call = Expr {};
+		call.kind = ExprKind::eCall;
+		call.name = "surface";
+		call.function = FunctionRef { functionIndex(cut, "surface") };
+		call.type = cut.functions[call.function.index].ret;
+		auto use = Stmt {};
+		use.kind = StmtKind::eExpr;
+		use.lhs = ExprRef { static_cast<u32>(cut.exprs.size()) };
+		cut.exprs.emplace_back(std::move(call));
+		auto block = Stmt {};
+		block.kind = StmtKind::eBlock;
+		block.children.emplace_back(StmtRef { static_cast<u32>(cut.stmts.size()) });
+		cut.stmts.emplace_back(std::move(use));
+		cut.functions.emplace_back(function("main", static_cast<u32>(cut.stmts.size())));
+		cut.stmts.emplace_back(std::move(block));
+
+		const auto text = spirvTextOf(cut);
+		EXPECT_TRUE(functionText(text, "main").contains("OpFunctionCall %float %surface")) << text;
+		EXPECT_TRUE(text.contains("OpKill") || text.contains("OpTerminateInvocation") || text.contains("OpDemoteToHelperInvocation")) << text;
+	}
+
+	/**/
+
+	namespace {
+		[[nodiscard]] Module material(StringView functions_) {
+			return parse(
+				"struct Surface { f32vec3 base; f32 opacity; }\n"
+				"@input (mode = bind, id = \"t\", class = texture) texture2d t;\n"
+				"@input (mode = bind, id = \"smp\", class = sampler) sampler smp;\n"
+				"@input (mode = forward) f32vec2 uv;\n" + String(functions_) + "fn main() {}\n"
+			);
+		}
+
+		[[nodiscard]] Module surfaceOf(StringView body_) {
+			return material("fn surface() -> Surface {\n" + String(body_) + "}\n");
+		}
+
+		[[nodiscard]] Module cutToOpacity(ref<const Module> mod_) {
+			auto res = sliceResult(mod_, "surface", "opacity");
+			EXPECT_TRUE(res.has_value()) << (res.has_value() || res.error().empty() ? "" : res.error().front().message());
+			if (not res.has_value()) {
+				return Module {};
+			}
+
+			auto cut = std::move(res).value();
+			expectCompact(cut);
+			const auto index = functionIndex(cut, "surface");
+			if (index != unset) {
+				EXPECT_EQ(quotedType(cut.types, cut.functions[index].ret), "'f32'");
+			}
+			return cut;
+		}
+
+		[[nodiscard]] bool calls(ref<const Module> mod_, StringView name_) {
+			return std::ranges::any_of(
+				mod_.exprs,
+				[&](ref<const Expr> e_) { return (e_.kind == ExprKind::eCall || e_.kind == ExprKind::eBuiltin) && e_.name == name_; }
+			);
+		}
+
+		[[nodiscard]] std::ptrdiff_t writes(ref<const Module> mod_, StringView member_) {
+			return std::ranges::count_if(
+				mod_.stmts,
+				[&](ref<const Stmt> s_) {
+					return s_.kind == StmtKind::eAssign && mod_.exprs[s_.lhs.index].kind == ExprKind::eField &&
+						mod_.exprs[s_.lhs.index].name == member_;
+				}
+			);
+		}
 	}
 }
