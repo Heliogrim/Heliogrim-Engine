@@ -121,6 +121,20 @@ namespace hg::engine::reflow {
 		EventReply route(ref<const sptr<Window>> window_, ref<const input::event::DragDropEvent> event_);
 
 	public:
+		/**
+		 * Ends the hover of every widget in the window after the pointer left it. A held capture and pressed widgets stay.
+		 */
+		void clearHover(ref<const sptr<Window>> window_);
+
+	private:
+		// Moves the hover of the window onto hit_ (root first) and tells the observers.
+		void updateHover(
+			ref<const sptr<Window>> window_,
+			ref<const Vector<sptr<Widget>>> hit_,
+			ref<const input::event::MouseMoveEvent> event_
+		);
+
+	public:
 		void focus(ref<const sptr<Window>> window_, ref<const sptr<Widget>> target_);
 
 		void blur(ref<const sptr<Window>> window_);

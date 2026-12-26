@@ -14,6 +14,21 @@ using namespace hg;
 namespace ReflowModule {
 	using Log = Vector<string>;
 
+	struct HoverRecorder final :
+		RouterObserver {
+	public:
+		Vector<std::pair<sptr<engine::reflow::Window>, u64>> paths;
+
+	public:
+		void onHoverPath(ref<const sptr<engine::reflow::Window>> window_, ref<const Vector<wptr<Widget>>> path_) override {
+			paths.emplace_back(window_, path_.size());
+		}
+
+		void onDismissInput(ref<const sptr<engine::reflow::Window>>) override {}
+
+		void onWindowRemoved(ref<const sptr<engine::reflow::Window>>) override {}
+	};
+
 	TEST_F(RouterFixture, TunnelThenBubble) {
 		mouse(5, 5, true);
 		EXPECT_EQ(log, (Log { "preview-down:a", "preview-down:b", "preview-down:c", "down:c", "down:b", "down:a" }));
@@ -34,6 +49,115 @@ namespace ReflowModule {
 		move(150.F, 150.F);
 		EXPECT_EQ(filtered("leave"), (Log { "leave:c", "leave:b" }));
 		EXPECT_TRUE(a->state().isHover());
+		EXPECT_FALSE(b->state().isHover());
+		EXPECT_FALSE(c->state().isHover());
+	}
+
+	TEST_F(RouterFixture, ClearHoverEndsTheHoverOfAnEdgeWidget) {
+		move(5.F, 5.F);
+		// The last motion before the platform reports the leave is moved back onto the edge, so it still hits.
+		move(0.F, 5.F);
+		ASSERT_TRUE(c->state().isHover());
+
+		router.clearHover(window);
+		EXPECT_EQ(filtered("leave"), (Log { "leave:c", "leave:b", "leave:a" }));
+		EXPECT_FALSE(a->state().isHover());
+		EXPECT_FALSE(b->state().isHover());
+		EXPECT_FALSE(c->state().isHover());
+
+		router.clearHover(window);
+		EXPECT_EQ(filtered("leave").size(), 3uz);
+	}
+
+	TEST_F(RouterFixture, HoverReturnsAfterClearHover) {
+		move(5.F, 5.F);
+		router.clearHover(window);
+
+		log.clear();
+		move(5.F, 5.F);
+		EXPECT_EQ(filtered("enter"), (Log { "enter:a", "enter:b", "enter:c" }));
+		EXPECT_TRUE(c->state().isHover());
+	}
+
+	TEST_F(RouterFixture, ClearHoverTellsObserversAnEmptyPath) {
+		auto recorder = HoverRecorder {};
+		router.addObserver(&recorder);
+		move(5.F, 5.F);
+		ASSERT_EQ(recorder.paths.size(), 1uz);
+		// The window, a, b and c.
+		ASSERT_EQ(recorder.paths.back().second, 4uLL);
+
+		router.clearHover(window);
+		router.removeObserver(&recorder);
+		ASSERT_EQ(recorder.paths.size(), 2uz);
+		EXPECT_EQ(recorder.paths.back().first, window);
+		EXPECT_EQ(recorder.paths.back().second, 0uLL);
+	}
+
+	TEST_F(RouterFixture, ClearHoverKeepsCaptureAndPress) {
+		b->down = EventReply::handled().withCapture();
+		b->move = EventReply::consumed();
+		move(5.F, 5.F);
+		mouse(5, 5, true);
+		ASSERT_EQ(router.captured(), b);
+
+		log.clear();
+		router.clearHover(window);
+		EXPECT_FALSE(b->state().isHover());
+		EXPECT_TRUE(b->state().isPressed());
+		EXPECT_EQ(router.captured(), b);
+		EXPECT_TRUE(filtered("move").empty());
+
+		move(-5.F, 5.F);
+		EXPECT_EQ(filtered("move"), (Log { "move:b" }));
+
+		mouse(-5, 5, false);
+		EXPECT_EQ(filtered("up"), (Log { "up:b", "up:a" }));
+		EXPECT_EQ(router.captured(), nullptr);
+	}
+
+	TEST_F(RouterFixture, ClearHoverLeavesOtherWindowsAlone) {
+		const auto other = make_sptr<engine::reflow::Window>();
+		const auto leaf = make_sptr<Leaf>("o", &log);
+		other->setClientSize(math::vec2 { 320.F, 240.F });
+		other->setContent(leaf);
+		size(leaf, 50.F);
+		router.registerWindow(other);
+		tick(other);
+
+		move(5.F, 5.F);
+		router.route(other, engine::input::event::MouseMoveEvent { math::fvec2 { 5.F, 5.F }, math::fvec2 { 0.F }, 0u, 0u });
+		ASSERT_TRUE(leaf->state().isHover());
+
+		// A drag held by the first window must not redirect the leave of the second one.
+		b->down = EventReply::handled().withCapture();
+		mouse(5, 5, true);
+		ASSERT_EQ(router.captured(), b);
+
+		router.clearHover(other);
+		EXPECT_EQ(filtered("leave"), (Log { "leave:o" }));
+		EXPECT_FALSE(leaf->state().isHover());
+		EXPECT_TRUE(c->state().isHover());
+
+		router.unregisterWindow(other.get());
+	}
+
+	TEST_F(RouterFixture, ClearHoverIgnoresAnUnregisteredWindow) {
+		auto recorder = HoverRecorder {};
+		router.addObserver(&recorder);
+
+		router.clearHover(make_sptr<engine::reflow::Window>());
+		router.removeObserver(&recorder);
+		EXPECT_TRUE(recorder.paths.empty());
+	}
+
+	TEST_F(RouterFixture, ClearHoverSurvivesALeaveHandlerRemovingTheWindow) {
+		move(5.F, 5.F);
+		c->leaveHook = [&] { router.unregisterWindow(window.get()); };
+
+		router.clearHover(window);
+		EXPECT_EQ(filtered("leave"), (Log { "leave:c", "leave:b", "leave:a" }));
+		EXPECT_FALSE(a->state().isHover());
 		EXPECT_FALSE(b->state().isHover());
 		EXPECT_FALSE(c->state().isHover());
 	}
