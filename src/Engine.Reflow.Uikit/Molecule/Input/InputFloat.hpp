@@ -148,6 +148,9 @@ namespace hg::engine::reflow::uikit {
 		/** requested_ narrowed to the precision and clamped to the limits; true when it was outside of them. */
 		[[nodiscard]] std::pair<value_type, bool> constrain(const value_type requested_) const noexcept;
 
+		/** value_ rounded to the precision, unclamped. */
+		[[nodiscard]] value_type narrowed(const value_type value_) const noexcept;
+
 		// The shared tail of a typed commit and a step
 		void commitValue(const value_type requested_, const bool warned_ = false);
 

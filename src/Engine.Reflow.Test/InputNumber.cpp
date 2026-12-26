@@ -1163,6 +1163,35 @@ namespace hg::test {
 		EXPECT_EQ(input->value(), static_cast<f64>(std::numeric_limits<f32>::max()));
 	}
 
+	TEST_F(InputFloat, NarrowedValueOnALimitIsNotAChange) {
+
+		input->getDataAttributes().update<attr::InputData::precision>(uikit::InputFloatPrecision::eF32);
+		for (const auto limit : { 0.1, 0.01 }) {
+			// 0.1 as the maximum, 0.01 as the minimum
+			input->getDataAttributes().update<attr::InputData::limits>(
+				limit == 0.1 ? math::dvec2 { 0., limit } : math::dvec2 { limit, 1. }
+			);
+			input->setDefaultValue(SomeVal<f64>(limit));
+			const auto narrow = static_cast<f32>(limit);
+
+			input->setValue(static_cast<f64>(narrow));
+			EXPECT_FALSE(input->isChanged()) << limit;
+
+			const auto beyond = std::nextafter(narrow, limit == 0.1 ? 1.F : 0.F);
+			input->setValue(static_cast<f64>(beyond));
+			EXPECT_TRUE(input->isChanged()) << limit;
+		}
+	}
+
+	TEST_F(InputFloat, NarrowedDefaultIsNotAChange) {
+
+		input->getDataAttributes().update<attr::InputData::precision>(uikit::InputFloatPrecision::eF32);
+		input->setDefaultValue(SomeVal<f64>(0.1));
+		input->setValue(static_cast<f64>(static_cast<f32>(0.1)));
+
+		EXPECT_FALSE(input->isChanged());
+	}
+
 	TEST_F(InputFloat, ScrubBackToStartDoesNotCommit) {
 
 		input->setValue(1.);
@@ -1916,6 +1945,22 @@ namespace hg::test {
 
 		this->follow(2);
 		this->expectValue(2, "2");
+	}
+
+	TYPED_TEST(InputNumberBinding, BoundValueOutsideLimitsIsChanged) {
+		this->input->getDataAttributes().template update<attr::InputData::limits>(math::dvec2 { 0., 10. });
+		this->input->setDefaultValue(SomeVal<typename TestFixture::value_type>(typename TestFixture::value_type { 10 }));
+		this->bindSignal();
+
+		this->follow(15);
+		EXPECT_TRUE(this->input->isChanged());
+
+		this->follow(10);
+		EXPECT_FALSE(this->input->isChanged());
+
+		this->input->setDefaultValue(None);
+		this->input->setMixed(true);
+		EXPECT_FALSE(this->input->isChanged());
 	}
 
 	TYPED_TEST(InputNumberBinding, BoundValueWaitsWhileTyping) {
