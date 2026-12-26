@@ -7,7 +7,6 @@ make_library_project(
 		LIBRARIES
 		${PROJECT_NAME}::Editor.Action
 		${PROJECT_NAME}::Editor.UI
-		${PROJECT_NAME}::Editor.UI.Rx
 		${PROJECT_NAME}::Engine.Assets
 		${PROJECT_NAME}::Engine.Common
 		${PROJECT_NAME}::Engine.Diagnostics
