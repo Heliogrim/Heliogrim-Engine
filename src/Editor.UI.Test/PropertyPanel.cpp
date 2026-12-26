@@ -22,9 +22,6 @@ import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import Heliogrim.Actors;
 import std;
-#if defined(HG_ALLOC_GATE)
-import Engine.Memory.Gate;
-#endif
 
 using namespace hg::engine::reflow;
 using namespace hg::engine;
@@ -335,14 +332,6 @@ namespace hg::test {
 		#if !defined(HG_ALLOC_GATE)
 		GTEST_SKIP() << "needs HG_ALLOC_GATE";
 		#endif
-
-		const auto allocations = []() -> u64 {
-			#if defined(HG_ALLOC_GATE)
-			return ::hg::engine::memory::gate::thisThread().totalAllocs;
-			#else
-			return 0u;
-			#endif
-		};
 
 		const auto actor = spawnActor<HierarchyComponent, PointLightComponent>();
 		select(actor);
