@@ -21,6 +21,7 @@ import Engine.Graphics.Components;
 import Engine.Logging;
 import Engine.Physics.Components;
 import Engine.Reflect;
+import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import Heliogrim;
 
@@ -70,10 +71,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputPosX = uikit::makeInputFloat();
 				inputPosX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				inputPosX->getDataAttributes().setQuery<attr::InputData::value>(
-					[root]() {
-						return root->getUniverseLocation().into().x;
-					}
+				bindSlot<attr::InputData::value>(
+					*inputPosX,
+					poll<f64>(
+						[root]() { return root->getUniverseLocation().into().x; }
+					)
 				);
 				discard = inputPosX->onInputChange(
 					[root](ref<const InputChangeEvent> event_) mutable {
@@ -85,10 +87,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputPosY = uikit::makeInputFloat();
 				inputPosY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				inputPosY->getDataAttributes().setQuery<attr::InputData::value>(
-					[root]() {
-						return root->getUniverseLocation().into().y;
-					}
+				bindSlot<attr::InputData::value>(
+					*inputPosY,
+					poll<f64>(
+						[root]() { return root->getUniverseLocation().into().y; }
+					)
 				);
 				discard = inputPosY->onInputChange(
 					[root](ref<const InputChangeEvent> event_) mutable {
@@ -100,10 +103,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputPosZ = uikit::makeInputFloat();
 				inputPosZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				inputPosZ->getDataAttributes().setQuery<attr::InputData::value>(
-					[root]() {
-						return root->getUniverseLocation().into().z;
-					}
+				bindSlot<attr::InputData::value>(
+					*inputPosZ,
+					poll<f64>(
+						[root]() { return root->getUniverseLocation().into().z; }
+					)
 				);
 				discard = inputPosZ->onInputChange(
 					[root](ref<const InputChangeEvent> event_) mutable {
@@ -179,10 +183,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputPosX = uikit::makeInputFloat();
 				inputPosX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				inputPosX->getDataAttributes().setQuery<attr::InputData::value>(
-					[component]() {
-						return component->getLocalTransform().location().into().x;
-					}
+				bindSlot<attr::InputData::value>(
+					*inputPosX,
+					poll<f64>(
+						[component]() { return component->getLocalTransform().location().into().x; }
+					)
 				);
 				discard = inputPosX->onInputChange(
 					[component](ref<const InputChangeEvent> event_) {
@@ -194,10 +199,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputPosY = uikit::makeInputFloat();
 				inputPosY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				inputPosY->getDataAttributes().setQuery<attr::InputData::value>(
-					[component]() {
-						return component->getLocalTransform().location().into().y;
-					}
+				bindSlot<attr::InputData::value>(
+					*inputPosY,
+					poll<f64>(
+						[component]() { return component->getLocalTransform().location().into().y; }
+					)
 				);
 				discard = inputPosY->onInputChange(
 					[component](ref<const InputChangeEvent> event_) {
@@ -209,10 +215,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputPosZ = uikit::makeInputFloat();
 				inputPosZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				inputPosZ->getDataAttributes().setQuery<attr::InputData::value>(
-					[component]() {
-						return component->getLocalTransform().location().into().z;
-					}
+				bindSlot<attr::InputData::value>(
+					*inputPosZ,
+					poll<f64>(
+						[component]() { return component->getLocalTransform().location().into().z; }
+					)
 				);
 				discard = inputPosZ->onInputChange(
 					[component](ref<const InputChangeEvent> event_) {
@@ -235,10 +242,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputRotX = uikit::makeInputFloat();
 				inputRotX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				inputRotX->getDataAttributes().setQuery<attr::InputData::value>(
-					[component]() {
-						return component->getLocalTransform().rotator().euler().x;
-					}
+				bindSlot<attr::InputData::value>(
+					*inputRotX,
+					poll<f64>(
+						[component]() { return component->getLocalTransform().rotator().euler().x; }
+					)
 				);
 				discard = inputRotX->onInputChange(
 					[component](ref<const InputChangeEvent> event_) {
@@ -250,10 +258,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputRotY = uikit::makeInputFloat();
 				inputRotY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				inputRotY->getDataAttributes().setQuery<attr::InputData::value>(
-					[component]() {
-						return component->getLocalTransform().rotator().euler().y;
-					}
+				bindSlot<attr::InputData::value>(
+					*inputRotY,
+					poll<f64>(
+						[component]() { return component->getLocalTransform().rotator().euler().y; }
+					)
 				);
 				discard = inputRotY->onInputChange(
 					[component](ref<const InputChangeEvent> event_) {
@@ -265,10 +274,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputRotZ = uikit::makeInputFloat();
 				inputRotZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				inputRotZ->getDataAttributes().setQuery<attr::InputData::value>(
-					[component]() {
-						return component->getLocalTransform().rotator().euler().z;
-					}
+				bindSlot<attr::InputData::value>(
+					*inputRotZ,
+					poll<f64>(
+						[component]() { return component->getLocalTransform().rotator().euler().z; }
+					)
 				);
 				discard = inputRotZ->onInputChange(
 					[component](ref<const InputChangeEvent> event_) {
@@ -291,10 +301,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputScaleX = uikit::makeInputFloat();
 				inputScaleX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				inputScaleX->getDataAttributes().setQuery<attr::InputData::value>(
-					[component]() {
-						return component->getLocalTransform().scale().x;
-					}
+				bindSlot<attr::InputData::value>(
+					*inputScaleX,
+					poll<f64>(
+						[component]() { return component->getLocalTransform().scale().x; }
+					)
 				);
 				discard = inputScaleX->onInputChange(
 					[component](ref<const InputChangeEvent> event_) {
@@ -306,10 +317,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputScaleY = uikit::makeInputFloat();
 				inputScaleY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				inputScaleY->getDataAttributes().setQuery<attr::InputData::value>(
-					[component]() {
-						return component->getLocalTransform().scale().y;
-					}
+				bindSlot<attr::InputData::value>(
+					*inputScaleY,
+					poll<f64>(
+						[component]() { return component->getLocalTransform().scale().y; }
+					)
 				);
 				discard = inputScaleY->onInputChange(
 					[component](ref<const InputChangeEvent> event_) {
@@ -321,10 +333,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputScaleZ = uikit::makeInputFloat();
 				inputScaleZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				inputScaleZ->getDataAttributes().setQuery<attr::InputData::value>(
-					[component]() {
-						return component->getLocalTransform().scale().z;
-					}
+				bindSlot<attr::InputData::value>(
+					*inputScaleZ,
+					poll<f64>(
+						[component]() { return component->getLocalTransform().scale().z; }
+					)
 				);
 				discard = inputScaleZ->onInputChange(
 					[component](ref<const InputChangeEvent> event_) {
@@ -403,10 +416,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					inactive->setText("Free");
 
 					auto input = uikit::makeInputToggle(::hg::move(active), ::hg::move(inactive), false);
-					input->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->isAspectLocked();
-						}
+					bindSlot<attr::InputData::value>(
+						*input,
+						poll<bool>(
+							[component]() { return component->isAspectLocked(); }
+						)
 					);
 					discard = input->onInputChange(
 						[component](ref<const InputChangeEvent> event_) {
@@ -489,10 +503,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					inactive->setText("Perspective");
 
 					auto input = uikit::makeInputToggle(::hg::move(active), ::hg::move(inactive), false);
-					input->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->getProjectMode() == graphics::CameraProjectionMode::eOrthographic;
-						}
+					bindSlot<attr::InputData::value>(
+						*input,
+						poll<bool>(
+							[component]() { return component->getProjectMode() == graphics::CameraProjectionMode::eOrthographic; }
+						)
 					);
 					discard = input->onInputChange(
 						[component](ref<const InputChangeEvent> event_) {
@@ -536,10 +551,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					inactive->setText("First Person");
 
 					auto input = uikit::makeInputToggle(::hg::move(active), ::hg::move(inactive), false);
-					input->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->getViewMode() == graphics::CameraViewMode::eLookAt;
-						}
+					bindSlot<attr::InputData::value>(
+						*input,
+						poll<bool>(
+							[component]() { return component->getViewMode() == graphics::CameraViewMode::eLookAt; }
+						)
 					);
 					discard = input->onInputChange(
 						[component](ref<const InputChangeEvent> event_) {
@@ -608,10 +624,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto inputR = uikit::makeInputFloat();
 					inputR->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputR->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 1.F });
-					inputR->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->_luminance.r;
-						}
+					bindSlot<attr::InputData::value>(
+						*inputR,
+						poll<f64>(
+							[component]() { return component->_luminance.r; }
+						)
 					);
 					::hg::discard = inputR->onInputChange(
 						[component](ref<const InputChangeEvent> event_) {
@@ -624,10 +641,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto inputG = uikit::makeInputFloat();
 					inputG->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputG->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 1.F });
-					inputG->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->_luminance.g;
-						}
+					bindSlot<attr::InputData::value>(
+						*inputG,
+						poll<f64>(
+							[component]() { return component->_luminance.g; }
+						)
 					);
 					::hg::discard = inputG->onInputChange(
 						[component](ref<const InputChangeEvent> event_) {
@@ -640,10 +658,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto inputB = uikit::makeInputFloat();
 					inputB->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputB->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 1.F });
-					inputB->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->_luminance.b;
-						}
+					bindSlot<attr::InputData::value>(
+						*inputB,
+						poll<f64>(
+							[component]() { return component->_luminance.b; }
+						)
 					);
 					::hg::discard = inputB->onInputChange(
 						[component](ref<const InputChangeEvent> event_) {
@@ -686,10 +705,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto inputX = uikit::makeInputFloat();
 					inputX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					inputX->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->_direction.pitch();
-						}
+					bindSlot<attr::InputData::value>(
+						*inputX,
+						poll<f64>(
+							[component]() { return component->_direction.pitch(); }
+						)
 					);
 					::hg::discard = inputX->onInputChange(
 						[component](ref<const InputChangeEvent> event_) {
@@ -701,10 +721,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto inputY = uikit::makeInputFloat();
 					inputY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					inputY->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->_direction.yaw();
-						}
+					bindSlot<attr::InputData::value>(
+						*inputY,
+						poll<f64>(
+							[component]() { return component->_direction.yaw(); }
+						)
 					);
 					::hg::discard = inputY->onInputChange(
 						[component](ref<const InputChangeEvent> event_) {
@@ -716,10 +737,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto inputZ = uikit::makeInputFloat();
 					inputZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					inputZ->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->_direction.roll();
-						}
+					bindSlot<attr::InputData::value>(
+						*inputZ,
+						poll<f64>(
+							[component]() { return component->_direction.roll(); }
+						)
 					);
 					::hg::discard = inputZ->onInputChange(
 						[component](ref<const InputChangeEvent> event_) {
@@ -784,28 +806,31 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto inputR = uikit::makeInputFloat();
 					inputR->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputR->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					inputR->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->_luminance.r;
-						}
+					bindSlot<attr::InputData::value>(
+						*inputR,
+						poll<f64>(
+							[component]() { return component->_luminance.r; }
+						)
 					);
 
 					auto inputG = uikit::makeInputFloat();
 					inputG->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputG->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					inputG->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->_luminance.g;
-						}
+					bindSlot<attr::InputData::value>(
+						*inputG,
+						poll<f64>(
+							[component]() { return component->_luminance.g; }
+						)
 					);
 
 					auto inputB = uikit::makeInputFloat();
 					inputB->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputB->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					inputB->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->_luminance.b;
-						}
+					bindSlot<attr::InputData::value>(
+						*inputB,
+						poll<f64>(
+							[component]() { return component->_luminance.b; }
+						)
 					);
 
 					grid->addChild(hg::move(label));
@@ -831,10 +856,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto input = uikit::makeInputFloat();
 					input->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					input->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->_distanceLimit;
-						}
+					bindSlot<attr::InputData::value>(
+						*input,
+						poll<f64>(
+							[component]() { return component->_distanceLimit; }
+						)
 					);
 
 					row->addChild(hg::move(label));
@@ -878,11 +904,14 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					label->setText("Geometry Asset");
 
 					auto input = uikit::makeInputText();
-					input->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							const auto& asset = component->getSkyboxGeometry();
-							return asset.isValid() ? encodeGuid4228(asset.getAssetGuid()) : "";
-						}
+					bindSlot<attr::InputData::value>(
+						*input,
+						poll<String>(
+							[component]() {
+								const auto& asset = component->getSkyboxGeometry();
+								return asset.isValid() ? encodeGuid4228(asset.getAssetGuid()) : "";
+							}
+						)
 					);
 
 					row->addChild(hg::move(label));
@@ -919,11 +948,14 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					slotLabel->setText("Slot #1");
 
 					auto input = uikit::makeInputText();
-					input->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							const auto& asset = component->getSkyboxMaterial();
-							return asset.isValid() ? encodeGuid4228(asset.getAssetGuid()) : "";
-						}
+					bindSlot<attr::InputData::value>(
+						*input,
+						poll<String>(
+							[component]() {
+								const auto& asset = component->getSkyboxMaterial();
+								return asset.isValid() ? encodeGuid4228(asset.getAssetGuid()) : "";
+							}
+						)
 					);
 
 					grid->addChild(hg::move(label));
@@ -980,28 +1012,31 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto inputR = uikit::makeInputFloat();
 					inputR->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputR->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					inputR->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->_luminance.r;
-						}
+					bindSlot<attr::InputData::value>(
+						*inputR,
+						poll<f64>(
+							[component]() { return component->_luminance.r; }
+						)
 					);
 
 					auto inputG = uikit::makeInputFloat();
 					inputG->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputG->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					inputG->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->_luminance.g;
-						}
+					bindSlot<attr::InputData::value>(
+						*inputG,
+						poll<f64>(
+							[component]() { return component->_luminance.g; }
+						)
 					);
 
 					auto inputB = uikit::makeInputFloat();
 					inputB->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputB->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					inputB->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->_luminance.b;
-						}
+					bindSlot<attr::InputData::value>(
+						*inputB,
+						poll<f64>(
+							[component]() { return component->_luminance.b; }
+						)
 					);
 
 					grid->addChild(hg::move(label));
@@ -1027,10 +1062,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto input = uikit::makeInputFloat();
 					input->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					input->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->_distanceLimit;
-						}
+					bindSlot<attr::InputData::value>(
+						*input,
+						poll<f64>(
+							[component]() { return component->_distanceLimit; }
+						)
 					);
 
 					row->addChild(hg::move(label));
@@ -1054,10 +1090,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto input = uikit::makeInputFloat();
 					input->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					input->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->_innerCone;
-						}
+					bindSlot<attr::InputData::value>(
+						*input,
+						poll<f64>(
+							[component]() { return component->_innerCone; }
+						)
 					);
 
 					row->addChild(hg::move(label));
@@ -1081,10 +1118,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto input = uikit::makeInputFloat();
 					input->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					input->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->_outerCone;
-						}
+					bindSlot<attr::InputData::value>(
+						*input,
+						poll<f64>(
+							[component]() { return component->_outerCone; }
+						)
 					);
 
 					row->addChild(hg::move(label));
@@ -1141,17 +1179,20 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					*/
 
 					auto input = makeInputSelect();
-					input->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->getStaticGeometry().getAssetRef<>().map_or_else(
-								[](const auto& asset_) {
-									return asset_.getAssetName();
-								},
-								[component]() {
-									return encodeGuid4228(component->getStaticGeometry().getAssetGuid());
-								}
-							);
-						}
+					bindSlot<attr::InputData::value>(
+						*input,
+						poll<String>(
+							[component]() {
+								return component->getStaticGeometry().getAssetRef<>().map_or_else(
+									[](const auto& asset_) {
+										return asset_.getAssetName();
+									},
+									[component]() {
+										return encodeGuid4228(component->getStaticGeometry().getAssetGuid());
+									}
+								);
+							}
+						)
 					);
 					::hg::discard = input->onSelectMenu(
 						[component, index = 0uL](ref<const SelectMenuEvent> event_) {
@@ -1230,24 +1271,27 @@ void service::initPropertyService(ref<PropertyService> service_) {
 						slotLabel->setText("Slot #1");
 
 						auto input = makeInputSelect();
-						input->getDataAttributes().setQuery<attr::InputData::value>(
-							[component, index = 0uL]() {
+						bindSlot<attr::InputData::value>(
+							*input,
+							poll<String>(
+								[component, index = 0uL]() {
 
-								const auto& materials = component->getInstanceMaterials();
-								if (materials.size() < index || materials[index] == None || not materials[index]->isValid()) {
-									return String { "Unset" };
-								}
-
-								const auto& material = materials[index].value();
-								return material.getAssetRef<>().map_or_else(
-									[](const auto& asset_) {
-										return asset_.getAssetName();
-									},
-									[&material]() {
-										return encodeGuid4228(material.getAssetGuid());
+									const auto& materials = component->getInstanceMaterials();
+									if (materials.size() < index || materials[index] == None || not materials[index]->isValid()) {
+										return String { "Unset" };
 									}
-								);
-							}
+
+									const auto& material = materials[index].value();
+									return material.getAssetRef<>().map_or_else(
+										[](const auto& asset_) {
+											return asset_.getAssetName();
+										},
+										[&material]() {
+											return encodeGuid4228(material.getAssetGuid());
+										}
+									);
+								}
+							)
 						);
 						::hg::discard = input->onSelectMenu(
 							[component, index = 0uL](ref<const SelectMenuEvent> event_) {
@@ -1373,28 +1417,31 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto inputX = uikit::makeInputFloat();
 					inputX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputX->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					inputX->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->extent.x;
-						}
+					bindSlot<attr::InputData::value>(
+						*inputX,
+						poll<f64>(
+							[component]() { return component->extent.x; }
+						)
 					);
 
 					auto inputY = uikit::makeInputFloat();
 					inputY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputY->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					inputY->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->extent.y;
-						}
+					bindSlot<attr::InputData::value>(
+						*inputY,
+						poll<f64>(
+							[component]() { return component->extent.y; }
+						)
 					);
 
 					auto inputZ = uikit::makeInputFloat();
 					inputZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputZ->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					inputZ->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->extent.z;
-						}
+					bindSlot<attr::InputData::value>(
+						*inputZ,
+						poll<f64>(
+							[component]() { return component->extent.z; }
+						)
 					);
 
 					grid->addChild(hg::move(label));
@@ -1425,10 +1472,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					inactive->setText("Dynamic");
 
 					auto input = uikit::makeInputToggle(::hg::move(active), ::hg::move(inactive), component->settings.isStatic);
-					input->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->settings.isStatic;
-						}
+					bindSlot<attr::InputData::value>(
+						*input,
+						poll<bool>(
+							[component]() { return component->settings.isStatic; }
+						)
 					);
 					discard = input->onInputChange(
 						[component](ref<const InputChangeEvent> event_) {
@@ -1468,10 +1516,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					inactive->setText("Inactive");
 
 					auto input = uikit::makeInputToggle(::hg::move(active), ::hg::move(inactive), component->settings.isTrigger);
-					input->getDataAttributes().setQuery<attr::InputData::value>(
-						[component]() {
-							return component->settings.isTrigger;
-						}
+					bindSlot<attr::InputData::value>(
+						*input,
+						poll<bool>(
+							[component]() { return component->settings.isTrigger; }
+						)
 					);
 					discard = input->onInputChange(
 						[component](ref<const InputChangeEvent> event_) {
