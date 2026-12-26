@@ -1,0 +1,543 @@
+#include "pch.h"
+
+/**/
+
+#include "RouterFixture.hpp"
+#include "TreeFixture.hpp"
+
+import Engine.Common;
+import Engine.Graphics;
+import Engine.Reflow;
+import Engine.Reflow.Uikit;
+import std;
+
+namespace hg::test {
+	using namespace engine::reflow;
+	using namespace std::chrono_literals;
+	using ReflowModule::RouterFixture;
+	using ReflowModule::ProbePaint;
+	using ReflowModule::TreeFixture;
+
+	class MissingProbe :
+		public uikit::Text {
+	public:
+		u32 missed = 0u;
+		u32 returned = 0u;
+
+	public:
+		void onBindingMissing(const StringView, const bool missing_) override {
+			++(missing_ ? missed : returned);
+		}
+	};
+
+	class DeferringProbe :
+		public uikit::Text {
+	public:
+		bool deferred = true;
+
+	public:
+		[[nodiscard]] bool defersBinding(const StringView) const noexcept override {
+			return deferred;
+		}
+	};
+
+	class Binding :
+		public TreeFixture {
+	public:
+		BindingScheduler scheduler;
+		sptr<Window> window = make_sptr<Window>();
+		sptr<uikit::VerticalLayout> panel = make_sptr<uikit::VerticalLayout>();
+		std::chrono::steady_clock::time_point now {};
+
+	public:
+		void SetUp() override {
+			window->setBindingScheduler(&scheduler);
+			window->setContent(panel);
+		}
+
+		u32 run(const std::chrono::milliseconds step_ = 16ms) {
+			now += step_;
+			return scheduler.tick(now);
+		}
+
+		[[nodiscard]] sptr<uikit::Text> mounted() const {
+			auto text = make_sptr<uikit::Text>();
+			panel->addChild(text);
+			return text;
+		}
+
+		[[nodiscard]] static Source<String> counted(ref<u32> reads_) {
+			return poll<String>(
+				[&reads_] {
+					++reads_;
+					return String { "value" };
+				}
+			);
+		}
+
+		static void bindText(ref<uikit::Text> text_, Source<String> source_) {
+			bindSlot<attr::TextData::text>(text_, std::move(source_));
+		}
+	};
+
+	TEST_F(Binding, MountReadsAtOnce) {
+		u32 reads = 0u;
+		const auto text = make_sptr<uikit::Text>();
+		bindText(*text, counted(reads));
+
+		EXPECT_EQ(run(), 0u);
+		panel->addChild(text);
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(reads, 1u);
+		EXPECT_EQ(text->get<attr::TextData::text>(), String { "value" });
+	}
+
+	TEST_F(Binding, PollFollowsItsRate) {
+		u32 reads = 0u;
+		const auto text = mounted();
+		bindText(*text, counted(reads));
+
+		for (auto elapsed = 0ms; elapsed < 10s; elapsed += 16ms) {
+			run();
+		}
+
+		EXPECT_GE(reads, 40u);
+		EXPECT_LE(reads, 42u);
+	}
+
+	TEST_F(Binding, UnchangedValueMarksNothing) {
+		u32 reads = 0u;
+		const auto text = mounted();
+		bindText(*text, counted(reads));
+		EXPECT_EQ(run(), 1u);
+
+		std::ignore = text->clearLayoutPending();
+		std::ignore = text->clearRenderPending();
+		EXPECT_EQ(run(300ms), 1u);
+		EXPECT_FALSE(text->state().isLayoutPending());
+		EXPECT_FALSE(text->state().isRenderPending());
+	}
+
+	TEST_F(Binding, ChangedPaintSlotMarksPaintOnly) {
+		const auto paint = make_sptr<ProbePaint>();
+		panel->addChild(paint);
+
+		engine::color tint { 1.F, 0.F, 0.F, 1.F };
+		bindSlot<attr::PaintStyle::tint>(*paint, poll<engine::color>([&tint] { return tint; }));
+		EXPECT_EQ(run(), 1u);
+
+		tint = engine::color { 0.F, 1.F, 0.F, 1.F };
+		std::ignore = paint->clearLayoutPending();
+		std::ignore = paint->clearRenderPending();
+		EXPECT_EQ(run(300ms), 1u);
+		EXPECT_FALSE(paint->state().isLayoutPending());
+		EXPECT_TRUE(paint->state().isRenderPending());
+	}
+
+	TEST_F(Binding, SignalRunsOnlyAfterSet) {
+		Signal<String> signal { String { "a" } };
+		const auto text = mounted();
+		bindText(*text, signal.source());
+		EXPECT_EQ(run(), 1u);
+
+		for (auto i = 0; i < 100; ++i) {
+			EXPECT_EQ(run(), 0u);
+		}
+
+		signal.set(String { "b" });
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(text->get<attr::TextData::text>(), String { "b" });
+	}
+
+	TEST_F(Binding, SignalSetTwiceRunsOnce) {
+		Signal<String> signal {};
+		const auto text = mounted();
+		bindText(*text, signal.source());
+		run();
+
+		signal.set(String { "a" });
+		signal.set(String { "b" });
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(run(), 0u);
+	}
+
+	TEST_F(Binding, HiddenAncestorDefersAndResumeReadsOnce) {
+		u32 reads = 0u;
+		const auto text = mounted();
+		bindText(*text, counted(reads));
+		run();
+
+		panel->state().unset(WidgetStateFlagBits::eVisible);
+		for (auto i = 0; i < 100; ++i) {
+			EXPECT_EQ(run(100ms), 0u);
+		}
+		EXPECT_EQ(reads, 1u);
+
+		panel->state().set(WidgetStateFlagBits::eVisible);
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(run(), 0u);
+	}
+
+	TEST_F(Binding, RebindReplacesTheSource) {
+		u32 first = 0u;
+		u32 second = 0u;
+		const auto text = mounted();
+		bindText(*text, counted(first));
+		run();
+		bindText(*text, counted(second));
+
+		for (auto i = 0; i < 100; ++i) {
+			run();
+		}
+
+		EXPECT_EQ(first, 1u);
+		EXPECT_GT(second, 1u);
+	}
+
+	TEST_F(Binding, SpreadsSameRate) {
+		u32 reads = 0u;
+		Vector<sptr<uikit::Text>> texts {};
+		for (auto i = 0; i < 8; ++i) {
+			texts.push_back(mounted());
+			bindText(*texts.back(), counted(reads));
+		}
+		EXPECT_EQ(run(), 8u);
+
+		for (auto i = 0; i < 200; ++i) {
+			EXPECT_LE(run(), 2u);
+		}
+		EXPECT_GT(reads, 8u * 10u);
+	}
+
+	TEST_F(Binding, WidgetRemovedDuringTick) {
+		const auto first = mounted();
+		auto second = mounted();
+		u32 reads = 0u;
+
+		bindText(
+			*first,
+			poll<String>(
+				[this, &second] {
+					if (second) {
+						panel->removeChild(second);
+						second.reset();
+					}
+					return String {};
+				}
+			)
+		);
+		bindText(*second, counted(reads));
+
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(reads, 0u);
+	}
+
+	TEST_F(Binding, WidgetAddedDuringTick) {
+		const auto first = mounted();
+		sptr<uikit::Text> added {};
+		u32 reads = 0u;
+
+		bindText(
+			*first,
+			poll<String>(
+				[this, &added, &reads] {
+					if (not added) {
+						added = make_sptr<uikit::Text>();
+						bindText(*added, counted(reads));
+						panel->addChild(added);
+					}
+					return String {};
+				}
+			)
+		);
+
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(reads, 0u);
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(reads, 1u);
+	}
+
+	TEST_F(Binding, HiddenWidgetDefers) {
+		u32 reads = 0u;
+		const auto text = mounted();
+		bindText(*text, counted(reads));
+		text->state().unset(WidgetStateFlagBits::eVisible);
+		EXPECT_EQ(run(), 0u);
+		EXPECT_EQ(reads, 0u);
+
+		text->state().set(WidgetStateFlagBits::eVisible);
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(reads, 1u);
+	}
+
+	TEST_F(Binding, SlowPollFollowsItsRate) {
+		u32 reads = 0u;
+		const auto text = mounted();
+		bindText(
+			*text,
+			poll<String>(
+				[&reads] {
+					++reads;
+					return String {};
+				},
+				SomeVal<PollRate>(PollRate::eHz1)
+			)
+		);
+
+		for (auto elapsed = 0ms; elapsed < 2s; elapsed += 16ms) {
+			run();
+		}
+
+		EXPECT_GE(reads, 2u);
+		EXPECT_LE(reads, 3u);
+	}
+
+	TEST_F(Binding, ForeignDetachLeavesTheBindingRunning) {
+		u32 reads = 0u;
+		const auto text = mounted();
+		const auto binding = make_sptr<SlotBinding<attr::TextData::text, uikit::Text>>(*text, counted(reads));
+		text->setBinding(clone(binding));
+
+		BindingScheduler other {};
+		other.detach(*binding);
+
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(reads, 1u);
+	}
+
+	TEST_F(Binding, ReboundBeforeMountRunsTheNewSource) {
+		u32 first = 0u;
+		u32 second = 0u;
+		const auto text = make_sptr<uikit::Text>();
+		bindText(*text, counted(first));
+		bindText(*text, counted(second));
+		panel->addChild(text);
+
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(first, 0u);
+		EXPECT_EQ(second, 1u);
+	}
+
+	TEST_F(Binding, SignalOutlivesWidget) {
+		Signal<String> signal {};
+		auto text = mounted();
+		bindText(*text, signal.source());
+		run();
+
+		panel->removeChild(text);
+		text.reset();
+		signal.set(String { "a" });
+		EXPECT_EQ(run(), 0u);
+	}
+
+	TEST_F(Binding, WidgetOutlivesSchedulerAndSignal) {
+		auto local = make_uptr<BindingScheduler>();
+		window->setBindingScheduler(local.get());
+
+		auto signal = make_uptr<Signal<String>>(String { "first" });
+		auto text = mounted();
+		bindText(*text, signal->source());
+		local->tick(now);
+
+		local.reset();
+		signal->set(String { "a" });
+		signal.reset();
+		EXPECT_EQ(text->getText(), "first");
+
+		u32 reads = 0u;
+		window->setBindingScheduler(&scheduler);
+		bindText(*text, counted(reads));
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(text->getText(), "value");
+
+		panel->removeChild(text);
+		text.reset();
+	}
+
+	TEST_F(Binding, MissingValueIsReportedOnce) {
+		const auto probe = make_sptr<MissingProbe>();
+		panel->addChild(probe);
+
+		u32 reads = 0u;
+		bindSlot<attr::TextData::text>(
+			*probe,
+			poll(
+				[&reads]() -> Opt<String> {
+					if (++reads < 3u) {
+						return None;
+					}
+
+					return Some(String { "1" });
+				},
+				SomeVal<PollRate>(PollRate::eFrame)
+			)
+		);
+
+		for (auto i = 0; i < 5; ++i) {
+			EXPECT_EQ(run(), 1u);
+		}
+		EXPECT_EQ(probe->missed, 1u);
+		EXPECT_EQ(probe->returned, 1u);
+		EXPECT_EQ(probe->get<attr::TextData::text>(), String { "1" });
+	}
+
+	TEST_F(Binding, SubscribeWakesNoOtherBinding) {
+		Signal<String> signal {};
+		const auto first = mounted();
+		const auto second = mounted();
+		bindText(*first, signal.source());
+		bindText(*second, signal.source());
+		EXPECT_EQ(run(), 2u);
+
+		const auto third = mounted();
+		bindText(*third, signal.source());
+		EXPECT_EQ(run(), 1u);
+	}
+
+	TEST_F(Binding, SignalThroughTwoInputsRunsOnce) {
+		Signal<String> signal {};
+		const auto text = mounted();
+		bindText(
+			*text,
+			computed([](ref<const String> left_, ref<const String>) { return left_; }, signal.source(), signal.source())
+		);
+		run();
+
+		signal.set(String { "a" });
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(run(), 0u);
+	}
+
+	TEST_F(Binding, BindingReplacedDuringItsOwnRead) {
+		const auto text = mounted();
+		bindText(
+			*text,
+			poll<String>(
+				[raw = text.get()] {
+					bindText(*raw, poll<String>([] { return String { "new" }; }));
+					return String { "old" };
+				}
+			)
+		);
+
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(text->get<attr::TextData::text>(), String {});
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(text->get<attr::TextData::text>(), String { "new" });
+
+		auto doomed = mounted();
+		const wptr<uikit::Text> observer = doomed;
+		bindText(
+			*doomed,
+			poll<String>(
+				[this, &doomed] {
+					panel->removeChild(doomed);
+					doomed.reset();
+					return String {};
+				}
+			)
+		);
+		EXPECT_EQ(run(), 1u);
+		EXPECT_TRUE(observer.expired());
+	}
+
+	TEST_F(Binding, RemountsUnderAnotherScheduler) {
+		auto first = make_uptr<BindingScheduler>();
+		window->setBindingScheduler(first.get());
+
+		u32 reads = 0u;
+		const auto text = mounted();
+		bindText(*text, counted(reads));
+		first.reset();
+
+		window->setBindingScheduler(&scheduler);
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(text->get<attr::TextData::text>(), String { "value" });
+
+		BindingScheduler other {};
+		window->setBindingScheduler(&other);
+		EXPECT_EQ(run(300ms), 0u);
+		EXPECT_EQ(other.tick(now), 1u);
+		EXPECT_EQ(reads, 2u);
+	}
+
+	TEST_F(Binding, SignalSetDuringTickIsNotLost) {
+		Signal<String> signal { String { "a" } };
+		const auto first = mounted();
+		bindText(*first, signal.source());
+		const auto second = mounted();
+		bindText(
+			*second,
+			poll<String>(
+				[&signal] {
+					signal.set(String { "b" });
+					return String {};
+				}
+			)
+		);
+
+		EXPECT_EQ(run(), 2u);
+		EXPECT_EQ(first->get<attr::TextData::text>(), String { "a" });
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(first->get<attr::TextData::text>(), String { "b" });
+
+		Signal<String> own { String { "a" } };
+		bindText(
+			*first,
+			computed(
+				[&own](ref<const String> value_) {
+					auto result = value_;
+					own.set(String { "b" });
+					return result;
+				},
+				own.source()
+			)
+		);
+
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(first->get<attr::TextData::text>(), String { "a" });
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(first->get<attr::TextData::text>(), String { "b" });
+	}
+
+	TEST_F(Binding, DeferredBindingStaysDue) {
+		const auto probe = make_sptr<DeferringProbe>();
+		panel->addChild(probe);
+		u32 reads = 0u;
+		bindText(*probe, counted(reads));
+
+		for (auto i = 0; i < 10; ++i) {
+			EXPECT_EQ(run(300ms), 0u);
+		}
+		EXPECT_EQ(reads, 0u);
+
+		probe->deferred = false;
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(reads, 1u);
+	}
+
+	TEST_F(Binding, ReboundSlotKeepsTheMissingState) {
+		const auto probe = make_sptr<MissingProbe>();
+		panel->addChild(probe);
+		const auto missing = [] {
+			return poll([]() -> Opt<String> { return None; });
+		};
+
+		bindText(*probe, missing());
+		run();
+		bindText(*probe, missing());
+		run();
+		EXPECT_EQ(probe->missed, 1u);
+		EXPECT_EQ(probe->returned, 0u);
+
+		bindText(*probe, poll<String>([] { return String { "1" }; }));
+		run();
+		EXPECT_EQ(probe->missed, 1u);
+		EXPECT_EQ(probe->returned, 1u);
+	}
+
+	TEST_F(Binding, InputValueDefaultsTo30Hz) {
+		static_assert(slotPollRate<attr::InputData::value> == PollRate::eHz30);
+		static_assert(slotPollRate<attr::TextData::text> == PollRate::eHz4);
+	}
+}

@@ -1,18 +1,48 @@
-#include "Signal.hpp"
+#include "Binding.hpp"
 
-void hg::engine::reflow::notifyBindings(ref<Vector<wptr<BindingBase>>> bindings_) {
-	std::erase_if(bindings_, [](ref<const wptr<BindingBase>> binding_) { return binding_.expired(); });
+#include "BindingScheduler.hpp"
+#include "../Widget/Widget.hpp"
+
+using namespace hg::engine::reflow;
+using namespace hg;
+
+/**/
+
+BindingBase::BindingBase(ref<Widget> widget_, const StringView slot_) noexcept :
+	_widget(std::addressof(widget_)),
+	_slot(slot_) {}
+
+BindingBase::~BindingBase() {
+	if (_scheduler != nullptr) {
+		_scheduler->detach(*this);
+	}
 }
 
-void hg::engine::reflow::subscribeBinding(ref<Vector<wptr<BindingBase>>> bindings_, ref<const sptr<BindingBase>> binding_) {
-	notifyBindings(bindings_);
+StringView BindingBase::slot() const noexcept {
+	return _slot;
+}
 
-	/* By owner, which needs no complete BindingBase. */
-	const auto present = std::ranges::any_of(
-		bindings_,
-		[&binding_](ref<const wptr<BindingBase>> other_) { return not other_.owner_before(binding_) && not binding_.owner_before(other_); }
-	);
-	if (not present) {
-		bindings_.push_back(binding_);
+void BindingBase::markDue() {
+	if (_scheduler != nullptr && not _queued) {
+		_queued = true;
+		_scheduler->_queue.push_back(this);
 	}
+}
+
+bool BindingBase::isAttached() const noexcept {
+	return _scheduler != nullptr;
+}
+
+void BindingBase::reportMissing(const bool missing_) {
+	/* The slot write may have replaced the binding. */
+	if (isAttached() && _missing != missing_) {
+		_missing = missing_;
+		_widget->onBindingMissing(_slot, missing_);
+	}
+}
+
+void BindingBase::unschedule() noexcept {
+	_scheduler = nullptr;
+	_next = None;
+	_queued = false;
 }

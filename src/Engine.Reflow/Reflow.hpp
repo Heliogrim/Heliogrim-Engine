@@ -5,6 +5,7 @@ import Engine.Core;
 #endif
 
 namespace hg::engine::reflow {
+	class BindingScheduler;
 	class DataWatcher;
 }
 
@@ -43,6 +44,7 @@ namespace hg::engine {
 	private:
 		UniquePtr<reflow::theming::Theming> _theming;
 		UniquePtr<reflow::DataWatcher> _watcher;
+		UniquePtr<reflow::BindingScheduler> _bindingScheduler;
 
 	public:
 		[[nodiscard]] ref<const reflow::theming::Theming> getTheming() const noexcept;
@@ -52,5 +54,9 @@ namespace hg::engine {
 		[[nodiscard]] ref<const reflow::DataWatcher> getDataWatcher() const noexcept;
 
 		[[nodiscard]] ref<reflow::DataWatcher> getDataWatcher() noexcept;
+
+		[[nodiscard]] ref<const reflow::BindingScheduler> getBindingScheduler() const noexcept;
+
+		[[nodiscard]] ref<reflow::BindingScheduler> getBindingScheduler() noexcept;
 	};
 }

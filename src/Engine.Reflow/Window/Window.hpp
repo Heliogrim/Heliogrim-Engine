@@ -127,6 +127,12 @@ namespace hg::engine::reflow {
 		void setDataWatcher(mref<Opt<ref<DataWatcher>>> watcher_);
 
 		/**
+		 * Data Bindings
+		 */
+	public:
+		void setBindingScheduler(const ptr<BindingScheduler> scheduler_);
+
+		/**
 		 * Rendering
 		 */
 

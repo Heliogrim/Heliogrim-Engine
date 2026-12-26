@@ -31,6 +31,8 @@ import Engine.Reflect;
 #endif
 
 namespace hg::engine::reflow {
+	class BindingBase;
+	class BindingScheduler;
 	class Children;
 	class DataWatcher;
 	class ReflowCommandBuffer;
@@ -272,7 +274,27 @@ namespace hg::engine::reflow {
 
 		[[nodiscard]] Opt<ref<DataWatcher>> getDataWatcher() const noexcept;
 
-		bool updateDataWatcherReference(bool invalidate_) noexcept;
+		bool updateDataWatcherReference(bool invalidate_);
+
+		/**
+		 * Data Bindings
+		 */
+	private:
+		ptr<BindingScheduler> _bindingScheduler = nullptr;
+		Vector<sptr<BindingBase>> _bindings;
+
+	public:
+		/* A bound slot which is being edited keeps its binding due. */
+		[[nodiscard]] virtual bool defersBinding(const StringView slot_) const noexcept;
+
+		/* Called only on a change. */
+		virtual void onBindingMissing(const StringView slot_, const bool missing_);
+
+		/* Replaces the binding of the same slot; attaches when mounted. */
+		void setBinding(sptr<BindingBase> binding_);
+
+	protected:
+		void moveBindings(const ptr<BindingScheduler> scheduler_);
 
 		/**
 		 * Layout- & Graphics-Rendering

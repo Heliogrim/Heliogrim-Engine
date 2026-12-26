@@ -3,6 +3,7 @@
 #include <Engine.Reflow.Theming/Theming.hpp>
 
 #include "DataWatcher.hpp"
+#include "Data/BindingScheduler.hpp"
 #include "Module/Reflow.hpp"
 #include "Window/WindowManager.hpp"
 
@@ -27,7 +28,8 @@ Reflow::Reflow(const non_owning_rptr<Engine> engine_) :
 		}
 	),
 	_theming(),
-	_watcher() {}
+	_watcher(),
+	_bindingScheduler() {}
 
 Reflow::~Reflow() = default;
 
@@ -43,6 +45,7 @@ void Reflow::setup() {
 
 	_theming = make_uptr<reflow::theming::Theming>();
 	_watcher = make_uptr<reflow::DataWatcher>();
+	_bindingScheduler = make_uptr<reflow::BindingScheduler>();
 
 	/**
 	 * Scheduling Pipelines
@@ -78,4 +81,12 @@ ref<const reflow::DataWatcher> Reflow::getDataWatcher() const noexcept {
 
 ref<reflow::DataWatcher> Reflow::getDataWatcher() noexcept {
 	return *_watcher;
+}
+
+ref<const reflow::BindingScheduler> Reflow::getBindingScheduler() const noexcept {
+	return *_bindingScheduler;
+}
+
+ref<reflow::BindingScheduler> Reflow::getBindingScheduler() noexcept {
+	return *_bindingScheduler;
 }

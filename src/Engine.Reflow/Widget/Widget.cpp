@@ -4,6 +4,8 @@
 #include "../Children.hpp"
 #include "../DataWatcher.hpp"
 #include "../Context/ContextLookup.hpp"
+#include "../Data/Binding.hpp"
+#include "../Data/BindingScheduler.hpp"
 #include "../Window/Window.hpp"
 #include "../Window/WindowManager.hpp"
 
@@ -357,10 +359,12 @@ Opt<ref<DataWatcher>> Widget::getDataWatcher() const noexcept {
 	return _watcher;
 }
 
-bool Widget::updateDataWatcherReference(const bool invalidate_) noexcept {
+bool Widget::updateDataWatcherReference(const bool invalidate_) {
 	if (invalidate_) {
 		_contextCache.clear();
 	}
+
+	moveBindings(hasParent() ? parent()->_bindingScheduler : nullptr);
 
 	if (not invalidate_ && _watcher.has_value()) {
 		return false;
@@ -389,6 +393,48 @@ bool Widget::updateDataWatcherReference(const bool invalidate_) noexcept {
 		child->updateDataWatcherReference(invalidate_);
 	}
 	return not unchanged;
+}
+
+bool Widget::defersBinding(const StringView) const noexcept {
+	return false;
+}
+
+void Widget::onBindingMissing(const StringView, const bool) {}
+
+void Widget::setBinding(sptr<BindingBase> binding_) {
+	auto slot = std::ranges::find_if(_bindings, [&binding_](const auto& other_) { return other_->slot() == binding_->slot(); });
+	if (slot == _bindings.end()) {
+		slot = _bindings.insert(_bindings.end(), std::move(binding_));
+
+	} else {
+		/* A running tick may keep the replaced binding alive, so it is detached here. */
+		if ((*slot)->_scheduler != nullptr) {
+			(*slot)->_scheduler->detach(**slot);
+		}
+		binding_->_missing = (*slot)->_missing;
+		*slot = std::move(binding_);
+	}
+
+	if (_bindingScheduler != nullptr) {
+		_bindingScheduler->attach(**slot);
+	}
+}
+
+void Widget::moveBindings(const ptr<BindingScheduler> scheduler_) {
+	_bindingScheduler = scheduler_;
+	for (const auto& binding : _bindings) {
+		if (binding->_scheduler == scheduler_) {
+			continue;
+		}
+
+		/* Through the binding, whose pointer a dying scheduler clears, unlike the one of the widget. */
+		if (binding->_scheduler != nullptr) {
+			binding->_scheduler->detach(*binding);
+		}
+		if (scheduler_ != nullptr) {
+			scheduler_->attach(*binding);
+		}
+	}
 }
 
 void Widget::cascadeContextChange(const bool invalidate_) {
