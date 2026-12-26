@@ -2038,7 +2038,7 @@ namespace hg::test::gpu {
 				}
 			},
 			std::function<void(engine::render::RenderTargetKey)> {},
-			[&renderedHooks](engine::render::RenderTargetKey) { ++renderedHooks; }
+			[&renderedHooks](engine::render::RenderTargetKey, ref<const FrameResult>) { ++renderedHooks; }
 		);
 		auto* rawDriver = driver.get();
 		engine::graphics::RenderTarget target { device(), std::move(driver) };

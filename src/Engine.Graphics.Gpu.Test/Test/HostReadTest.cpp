@@ -50,6 +50,8 @@ namespace hg::test::gpu {
 		/** Makes the next upload body throw once, which fails its frame inside `execute`. */
 		std::atomic<bool> armThrow { false };
 
+		std::atomic<u32> wordOffset { 0uL };
+
 		class NoInterfaces final :
 			public InterfaceSource {
 		public:
@@ -62,7 +64,7 @@ namespace hg::test::gpu {
 			}
 		};
 
-		/** Uploads the words 0..15 into the buffer the pass writes. */
+		/** Uploads 16 consecutive words starting at `wordOffset` into the buffer the pass writes. */
 		class UploadBody final :
 			public PassBody {
 		public:
@@ -76,11 +78,9 @@ namespace hg::test::gpu {
 					throw std::runtime_error { "body failed" };
 				}
 
-				static const auto values = [] {
-					std::array<u32, words> out {};
-					std::iota(out.begin(), out.end(), 0uL);
-					return out;
-				}();
+				// static: the span must outlive translation of the frame
+				static auto values = std::array<u32, words> {};
+				std::iota(values.begin(), values.end(), wordOffset.load());
 				static const auto regions = std::array<engine::graphics::BufferRegion, 1> { { { 0uLL, wordBytes } } };
 				ctx_.commands().uploadBuffer(dst, regions, std::as_bytes(std::span<const u32> { values }));
 			}
@@ -252,42 +252,56 @@ namespace hg::test::gpu {
 			void TearDown() override {
 				mode = Mode::eBuffer;
 				armThrow = false;
+				wordOffset = 0uL;
 				ExecutorGpu::TearDown();
 			}
 
-			/** Repeats one frame until no compile is outstanding (ReadbackProbe's idle check; no pipeline cache here) or the frame cap; frames before the last release their entries. */
+			/** Renders frames until no compile is outstanding or the frame cap; releases all but the last. */
+			void renderUntilIdle(ref<GraphRenderer> renderer_, auto&& frame_, auto&& release_) {
+				for (auto attempt = 1uz;; ++attempt) {
+					const auto idleBefore = renderer_.inflightCompiles() == 0uL;
+					const auto compilesBefore = renderer_.counters().compiles;
+					frame_();
+					const auto idle = idleBefore && renderer_.inflightCompiles() == 0uL && compilesBefore == renderer_.counters().compiles;
+					if (idle || attempt >= ReadbackProbe::maxFrames) {
+						return;
+					}
+
+					release_();
+					std::this_thread::yield();
+				}
+			}
+
+			/** Renders until idle and returns the last frame with its entries unreleased. */
 			[[nodiscard]] FrameResult drive(ref<GraphRenderer> renderer_, const u32 slot_, const u64 frame_, const u32 branch_ = 0uL, const u32 size_ = 64uL, const u64 hash_ = 0uLL) {
 				FrameResult result {};
 				SwitchState switches {};
 				switches.select("probe", branch_);
-				for (auto attempt = 0uz; attempt < ReadbackProbe::maxFrames; ++attempt) {
-					device()->graphicsQueue()->extract();
-					const auto idleBefore = renderer_.inflightCompiles() == 0uL;
-					const auto compilesBefore = renderer_.counters().compiles;
-					awaitOnFiber(
-						[&] {
-							result = renderer_.frame(
-								FrameTarget { .key = targetKey, .extent = extentOf(size_), .slot = slot_ },
-								features,
-								Settings { .hash = hash_ },
-								frame_,
-								switches,
-								ImportMap {},
-								FrameSync {}
-							);
+				renderUntilIdle(
+					renderer_,
+					[&] {
+						device()->graphicsQueue()->extract();
+						awaitOnFiber(
+							[&] {
+								result = renderer_.frame(
+									FrameTarget { .key = targetKey, .extent = extentOf(size_), .slot = slot_ },
+									features,
+									Settings { .hash = hash_ },
+									frame_,
+									switches,
+									ImportMap {},
+									FrameSync {}
+								);
+							}
+						);
+					},
+					[&] {
+						for (const auto& entry : result.readbacks) {
+							wait(renderer_, entry.value);
+							entry.ring->release(entry.slot);
 						}
-					);
-					if (idleBefore && renderer_.inflightCompiles() == 0uL && compilesBefore == renderer_.counters().compiles) {
-						break;
 					}
-
-					for (const auto& entry : result.readbacks) {
-						wait(renderer_, entry.value);
-						entry.ring->release(entry.slot);
-					}
-
-					std::this_thread::yield();
-				}
+				);
 
 				EXPECT_TRUE(result.rendered);
 				return result;
@@ -709,6 +723,62 @@ namespace hg::test::gpu {
 			wait(renderer, result.value);
 			result.readbacks[0].ring->release(result.readbacks[0].slot);
 			EXPECT_EQ(renderer.counters().ringAllocations, 1uLL);
+		}
+	}
+
+	TEST_F(HostReadGpu, DriverHandsReadbacksToTheRenderedHook) {
+		mode = Mode::eBuffer;
+		GraphRenderer renderer { Shape { "forward", { slot("lighting") } }, registry, GraphPolicy {}, device(), *_scheduler, source };
+
+		auto delivered = std::vector<ReadbackResult> {};
+		GraphFrameDriver driver {
+			device(), renderer, features, Settings {}, InputsFn {}, {}, {},
+			[&delivered](engine::render::RenderTargetKey, ref<const FrameResult> result_) { delivered.append_range(result_.readbacks); }
+		};
+
+		const auto step = [&](const u64 frame_) {
+			device()->graphicsQueue()->extract();
+			auto rendered = false;
+			awaitOnFiber(
+				[&] {
+					auto request = engine::render::FrameRequest {
+						.targetKey = targetKey, .extent = math::uivec2 { 64uL, 64uL }, .frame = frame_
+					};
+					rendered = driver.frame(request);
+				}
+			);
+			return rendered;
+		};
+		const auto releaseDelivered = [&] {
+			for (const auto& entry : delivered) {
+				wait(renderer, entry.value);
+				entry.ring->release(entry.slot);
+			}
+
+			delivered.clear();
+		};
+
+		auto frame = 0uLL;
+		renderUntilIdle(renderer, [&] { std::ignore = step(frame++); }, releaseDelivered);
+		releaseDelivered();
+
+		// more frames than the ring is deep (`frameSlots + 1`), so a slot that is not released shows up
+		for (const auto end = frame + 8uLL; frame < end; ++frame) {
+			wordOffset = static_cast<u32>(frame);
+			ASSERT_TRUE(step(frame));
+			ASSERT_EQ(delivered.size(), 1uz) << "frame " << frame;
+
+			const auto& entry = delivered.front();
+			EXPECT_EQ(entry.frame, frame);
+			wait(renderer, entry.value);
+
+			const auto got = wordsOf(entry.ring->read(entry.slot));
+			ASSERT_EQ(got.size(), words);
+			for (auto i = 0uz; i < words; ++i) {
+				EXPECT_EQ(got[i], frame + i);
+			}
+
+			releaseDelivered();
 		}
 	}
 }

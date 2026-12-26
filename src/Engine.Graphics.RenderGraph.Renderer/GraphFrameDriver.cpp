@@ -88,7 +88,7 @@ GraphFrameDriver::GraphFrameDriver(
 	InputsFn inputs_,
 	std::function<void(RenderTargetKey)> release_,
 	std::function<void(RenderTargetKey)> failed_,
-	std::function<void(RenderTargetKey)> rendered_
+	std::function<void(RenderTargetKey, ref<const FrameResult>)> rendered_
 ) :
 	_device(std::move(device_)),
 	_renderer(renderer_),
@@ -202,7 +202,7 @@ bool GraphFrameDriver::frame(ref<FrameRequest> request_) {
 	}
 
 	if (result.rendered && _rendered) {
-		_rendered(request_.targetKey);
+		_rendered(request_.targetKey, result);
 	}
 
 	// a new identity is a new image or a recreated swapchain: a frame of the other slot may still read the older views

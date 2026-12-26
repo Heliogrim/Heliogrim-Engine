@@ -1376,7 +1376,7 @@ namespace hg::test::gpu {
 		ASSERT_TRUE(static_cast<bool>(spec.rendered));
 
 		// the frame rendered, then a later frame fails before its inputs ran: the settled batch must not come back
-		spec.rendered(targetKey);
+		spec.rendered(targetKey, FrameResult {});
 		spec.failed(targetKey);
 		EXPECT_TRUE(pool.takeUploads().regions.empty());
 		pool.destroy();
