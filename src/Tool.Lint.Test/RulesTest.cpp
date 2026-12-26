@@ -65,6 +65,103 @@ namespace hg::test {
 		silent(rule, { "{\n\ta;\n\t  /* b */\n}\n" });
 	}
 
+	TEST(LintRules, NolintAllowsTheNamedRuleOnItsLine) {
+		silent(
+			"void-pointer",
+			{
+				"void f(void* a_); // NOLINT(void-pointer): untyped C interface\n",
+				"void f(void* a_); /* NOLINT(void-pointer): untyped C interface */\n",
+				"void f(void* a_, void* b_); //NOLINT( raw-pointer , void-pointer ) : two of them\r\n",
+				"void f(void* a_); // NOLINT(bugprone-x, void-pointer): shared with clang-tidy\n"
+			}
+		);
+		reports("void-pointer", "void f(void* a_); // NOLINT(cref): other rule\n", { { 1, "" } });
+		reports("void-pointer", "void f(void* a_); // NOLINT\n", { { 1, "" } });
+		reports("void-pointer", "void f(void* a_); // see NOLINT(void-pointer): no\n", { { 1, "" } });
+		reports("void-pointer", "auto a = \"// NOLINT(void-pointer): b\"; void f(void* a_);\n", { { 1, "" } });
+		silent("specifier-order", { "static constexpr int a = 1; // NOLINT(specifier-order): kept\n" });
+	}
+
+	TEST(LintRules, NolintAboveTheLine) {
+		const std::initializer_list<StringView> texts {
+			"// NOLINT(void-pointer): untyped C interface\nvoid f(void* a_);\n",
+			"{\r\n\t/* NOLINT(void-pointer): untyped C interface */\r\n\tvoid f(void* a_);\r\n}\r\n",
+			"// NOLINT(void-pointer): a reason which\n// needs two lines\nvoid f(void* a_);\n",
+			"/*\n\tNOLINT(void-pointer): untyped\n*/\nvoid f(void* a_);\n",
+			"// NOLINT(void-pointer): one\n// NOLINT(cref): two\nvoid f(void* a_, cref<A> b_);\n",
+			"\xEF\xBB\xBF// NOLINT(void-pointer): untyped\nvoid f(void* a_);\n"
+		};
+		silent("void-pointer", texts);
+		silent("nolint-unused", texts);
+
+		// not over a blank line, not past the first line of code, not from the end of a line of code
+		reports("void-pointer", "// NOLINT(void-pointer): far\n\nvoid f(void* a_);\n", { { 3, "" } });
+		reports("nolint-unused", "// NOLINT(void-pointer): far\n\nvoid f(void* a_);\n", { { 1, "" } });
+		reports("void-pointer", "// NOLINT(void-pointer): one\nvoid f(void* a_);\nvoid g(void* a_);\n", { { 3, "" } });
+		reports("void-pointer", "int a; // NOLINT(void-pointer): own line\nvoid f(void* a_);\n", { { 2, "" } });
+		reports("nolint-unused", "// NOLINT(void-pointer): end of file", { { 1, "" } });
+	}
+
+	TEST(LintRules, NolintAllowsTheOrderOfItsWholeBlock) {
+		const std::initializer_list<StringView> texts {
+			"#include \"Engine.B/b.hpp\" // NOLINT(include-order): b first\n#include \"Engine.A/a.hpp\"\n",
+			"#include \"Engine.B/b.hpp\"\n#include \"Engine.A/a.hpp\" // NOLINT(include-order): a last\n",
+			"import B; // NOLINT(include-order): b first\nimport A;\n",
+			"import C;\nimport B; /* NOLINT(include-order): c first */\nimport A;\n",
+			"#if not defined(HG_MODULE_INTERFACE_UNIT) // NOLINT(include-order): b first\nimport B;\nimport A;\n#endif\n",
+			"#if not defined(HG_MODULE_INTERFACE_UNIT)\nimport B;\nimport A;\n#endif // NOLINT(include-order): b first\n",
+			"#include \"Engine.A/a.hpp\" // NOLINT(include-order): twice\n#include \"Engine.A/a.hpp\"\n",
+			"#include \"Engine.A/a.hpp\"\n#include \"Engine.A/a.hpp\" // NOLINT(include-order): twice\n",
+			"// NOLINT(include-order): b first\nimport B;\nimport A;\n",
+			"import B;\n// NOLINT(include-order): a last\nimport A;\n",
+			"import B;\n// NOLINT(include-order): a reason which\n// needs two lines\nimport A;\n",
+			"import B;\r\n/* NOLINT(include-order): a reason which\r\n * needs two lines */\r\nimport A;\r\n",
+			"#if not defined(HG_MODULE_INTERFACE_UNIT)\nimport B;\n// NOLINT(include-order): a\n// last\nimport A;\n#endif\n",
+			"#include \"Engine.B/b.hpp\"\r\n\r\n/* NOLINT(include-order): a last */\r\n#include \"Engine.A/a.hpp\"\r\n",
+			"#if not defined(HG_MODULE_INTERFACE_UNIT)\nimport B;\n// NOLINT(include-order): a last\nimport A;\n#endif\n"
+		};
+		silent("include-order", texts, "a.hpp");
+		silent("nolint-unused", texts, "a.hpp");
+		silent("include-order", { "import B; /* NOLINT(include-order, */ // cref): b\nimport A;\n" });
+
+		reports("nolint-unused", "import A; // NOLINT(include-order): sorted\nimport B;\n", { { 1, "" } });
+		reports("nolint-unused", "import A;\n// NOLINT(include-order): sorted\nimport B;\n", { { 2, "" } });
+		reports("nolint-unused", "import A;\n// NOLINT(include-order): sorted\n// already\nimport B;\n", { { 2, "" } });
+		reports("nolint-unused", "import A;\r\nimport B; /* NOLINT(include-order): sorted */\r\n", { { 2, "" } });
+		reports("nolint-unused", "#include <a.hpp> // NOLINT(include-order): sorted\n\n#include \"b.hpp\"\n", { { 1, "" } });
+		reports(
+			"include-order",
+			"import B;\nimport A;\n\nvoid f(); // NOLINT(include-order): not in the block\n",
+			{ { 1, "import A;\nimport B;\n\nvoid f(); // NOLINT(include-order): not in the block\n" } }
+		);
+	}
+
+	TEST(LintRules, NolintNeedsAReason) {
+		constexpr auto rule = "nolint-reason";
+		reports(rule, "void f(void* a_); // NOLINT(void-pointer)\n", { { 1, "" } });
+		reports(rule, "void f(void* a_); // NOLINT(void-pointer):  \n", { { 1, "" } });
+		reports(rule, "void f(void* a_); /* NOLINT(void-pointer): */\n", { { 1, "" } });
+		reports(rule, "void f(void* a_); // NOLINT(void-pointer) untyped\n", { { 1, "" } });
+		reports(rule, "void f(void* a_); // NOLINT(void-pointer): \\\n\n", { { 1, "" } });
+		reports(rule, "void f(void* a_); /* NOLINT(void-pointer):\n * */\n", { { 1, "" } });
+		silent(rule, { "a; // NOLINT(*-explicit-constructor)\n", "a; // NOLINT\n", "a; // NOLINT(\n", "a; //\n", "a; /**/\n" });
+	}
+
+	TEST(LintRules, NolintMustAllowSomething) {
+		constexpr auto rule = "nolint-unused";
+		reports(rule, "a; // NOLINT(void-pointer): nothing here\n", { { 1, "" } });
+		reports(rule, "void f(void* a_); // NOLINT(void-pointer, cref): one is unused\n", { { 1, "" } });
+		reports(rule, "a; // NOLINT(nolint-unused): not allowed\n", { { 1, "" } });
+		silent(rule, { "void f(void* a_); // NOLINT(void-pointer): used\n", "a; // NOLINT(bugprone-x): other tool\n" });
+		silent(rule, { "void f(void* a_ /* NOLINT(void-pointer): a */, void* b_ /* NOLINT(void-pointer): b */);\n" });
+
+		// a rule which is off by default still counts as used
+		const auto source = Source::parse(String { "a.cpp" }, String { "void f(int a_) {} // NOLINT(const-parameter): moved\n" });
+		ASSERT_TRUE(source.has_value());
+		EXPECT_TRUE(check(*source, false).empty());
+		EXPECT_TRUE(check(*source, true).empty());
+	}
+
 	TEST(LintRules, SpecifierOrder) {
 		constexpr auto rule = "specifier-order";
 		reports(rule, "static constexpr int a = 1;\n", { { 1, "constexpr static int a = 1;\n" } });
@@ -301,7 +398,7 @@ namespace hg::test {
 	}
 
 	TEST(LintRules, Table) {
-		ASSERT_EQ(rules().size(), 19u);
+		ASSERT_EQ(rules().size(), 21u);
 		for (ref<const RuleInfo> info : rules()) {
 			EXPECT_EQ(info.byDefault, info.id != "const-parameter") << info.id;
 		}

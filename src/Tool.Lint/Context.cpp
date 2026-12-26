@@ -70,6 +70,40 @@ void hg::tool::lint::Nesting::add(ref<const Token> token_) {
 	}
 }
 
+Opt<Suppression> hg::tool::lint::toSuppression(const StringView comment_) {
+	constexpr StringView marker = "NOLINT(";
+	constexpr auto trim = [](const StringView text_) {
+		constexpr StringView blanks = " \t\r\n";
+		const auto first = text_.find_first_not_of(blanks);
+		return first == npos ? StringView {} : text_.substr(first, text_.find_last_not_of(blanks) - first + 1);
+	};
+
+	if (not comment_.starts_with("//") && not comment_.starts_with("/*")) {
+		return {};
+	}
+
+	// a caller can pass the rest of the line, code behind a block comment is not part of it
+	const auto end = comment_.starts_with("/*") ? comment_.find("*/", 2) : npos;
+	const auto text = trim(comment_.substr(2, end == npos ? npos : end - 2));
+	const auto close = text.find(')');
+	if (not text.starts_with(marker) || close == npos) {
+		return {};
+	}
+
+	auto result = Suppression { {}, false };
+	auto names = text.substr(marker.size(), close - marker.size());
+	while (not names.empty()) {
+		const auto comma = names.find(',');
+		result.names.push_back(trim(names.substr(0, comma)));
+		names = comma == npos ? StringView {} : names.substr(comma + 1);
+	}
+
+	// the end of a block comment or a line splice is no reason
+	const auto rest = trim(text.substr(close + 1));
+	result.hasReason = rest.starts_with(':') && rest.substr(1).find_first_not_of(" \t\r\n*/\\") != npos;
+	return SomeVal<Suppression>(std::move(result));
+}
+
 bool hg::tool::lint::isOneOf(const StringView text_, const std::initializer_list<StringView> words_) noexcept {
 	return std::ranges::find(words_, text_) != words_.end();
 }
