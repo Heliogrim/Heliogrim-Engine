@@ -1188,7 +1188,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 								[component, index = 0uL]() {
 
 									const auto& materials = component->getInstanceMaterials();
-									if (materials.size() < index || materials[index] == None || not materials[index]->isValid()) {
+									if (materials.size() <= index || materials[index] == None || not materials[index]->isValid()) {
 										return String { "Unset" };
 									}
 
@@ -1256,7 +1256,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 							slotLabel = make_sptr<uikit::Text>();
 							slotLabel->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
-							slotLabel->setText(std::format(R"(Slot #{})", i));
+							slotLabel->setText(std::format(R"(Slot #{})", i + 1));
 
 							auto input = make_sptr<uikit::Text>();
 							input->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
@@ -1264,8 +1264,9 @@ void service::initPropertyService(ref<PropertyService> service_) {
 							const Opt<GraphicsMaterialAssetHandle>& material = materials.size() > i ? materials.at(i) : None;
 							if (material != None && material->isValid()) {
 								auto assetName = material->getAssetRef()->getAssetName();
-								// TODO: input->setText(assetName.empty() ? encodeGuid4228(material->getAssetGuid()) : assetName);
-								input->setText(assetName.empty() ? encodeGuid4228(material->getAssetGuid()) : "");
+								input->setText(assetName.empty() ? encodeGuid4228(material->getAssetGuid()) : hg::move(assetName));
+							} else {
+								input->setText("Unset");
 							}
 
 							grid->addChild(NullWidget::instance());
