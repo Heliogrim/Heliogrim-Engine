@@ -33,17 +33,6 @@ namespace hg::test {
 	namespace {
 		using Titles = std::vector<std::string>;
 
-		/* An actor in a volatile domain; the first component is its root. */
-		template <class... Components_>
-		[[nodiscard]] VolatileActor<> spawnActor() {
-			auto& registry = *ActorModule::get()->getRegistry();
-			auto created = CreateActor();
-			((::hg::discard = created->addComponent<Components_>()), ...);
-
-			auto* moved = registry.moveActor(created.release(), registry.acquireDomain());
-			return VolatileActor<> { std::move(moved) };
-		}
-
 		/* In serial order. */
 		[[nodiscard]] std::vector<ptr<HierarchyComponent>> componentsOf(ref<const VolatileActor<>> actor_);
 

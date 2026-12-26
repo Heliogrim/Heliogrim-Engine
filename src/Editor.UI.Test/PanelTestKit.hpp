@@ -1,6 +1,7 @@
 #pragma once
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.ACS;
 import Engine.Common;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
@@ -18,6 +19,16 @@ namespace hg::test {
 		#else
 		return 0u;
 		#endif
+	}
+
+	/* An actor in a volatile domain; the first component is its root. */
+	template <class... Components_>
+	[[nodiscard]] VolatileActor<> spawnActor() {
+		auto& registry = *engine::ActorModule::get()->getRegistry();
+		auto created = CreateActor();
+		((::hg::discard = created->addComponent<Components_>()), ...);
+		auto* moved = registry.moveActor(created.release(), registry.acquireDomain());
+		return VolatileActor<> { std::move(moved) };
 	}
 
 	inline void type(ref<engine::reflow::uikit::InputFloat> input_, const StringView text_) {
