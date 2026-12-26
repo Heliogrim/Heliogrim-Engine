@@ -4,12 +4,12 @@
 
 #include "VkPassBuilder.hpp"
 #include "VkPipelineCompiler.hpp"
+#include "../VkEffectCompiler.hpp"
 #include "../Cache/CacheFile.hpp"
 #include "../Profile/EffectProfile.hpp"
 #include "../Spec/FixedStateVk.hpp"
 #include "../Spec/GraphicsPassSpecification.hpp"
 #include "../Spec/SimpleEffectSpecification.hpp"
-#include "../VkEffectCompiler.hpp"
 
 import Engine.Accel.Effect;
 import Engine.Accel.Lang;
@@ -82,7 +82,8 @@ smr<const AccelerationPipeline> VkPipelineBackend::create(ref<const BackendReque
 			.effect = request_.effect,
 			.profile = makeProfile(),
 			.spec = std::move(spec),
-			.tier = request_.tier
+			.tier = request_.tier,
+			.material = request_.material
 		},
 		request_.hit,
 		request_.capture,
@@ -104,7 +105,13 @@ Opt<lang::ir::PipelineKey> VkPipelineBackend::shaderKeyOf(ref<const BackendReque
 		return None;
 	}
 
-	auto key = _composer.keyOf(profile, spec, pass, request_.tier);
+	auto key = _composer.keyOf(
+		profile,
+		spec,
+		pass,
+		request_.tier,
+		request_.material.has_value() ? request_.material->set.get() : nullptr
+	);
 	if (not key.has_value()) {
 		return None;
 	}

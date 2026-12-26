@@ -30,6 +30,7 @@ namespace hg::engine::accel {
 		ptr<PipelineArtifact> capture = nullptr;
 		/** filled by a backend that can measure the creation, else left untouched */
 		ptr<CreationFeedback> feedback = nullptr;
+		Opt<MaterialFunctionSetRef> material = None;
 	};
 
 	/**

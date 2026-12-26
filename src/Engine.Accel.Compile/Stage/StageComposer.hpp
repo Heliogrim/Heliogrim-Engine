@@ -1,6 +1,7 @@
 #pragma once
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Accel.Effect;
 import Engine.Accel.Lang;
 import Engine.Accel.Pipeline;
 import Engine.Common;
@@ -35,7 +36,8 @@ namespace hg::engine::accel {
 			cref<smr<const class EffectProfile>> profile_,
 			cref<smr<const class EffectSpecification>> specifications_,
 			cref<smr<AccelerationPipeline>> targetPass_,
-			lang::ir::Tier tier_
+			const lang::ir::Tier tier_,
+			const ptr<const MaterialFunctionSet> material_
 		) const;
 
 		/**
@@ -45,7 +47,8 @@ namespace hg::engine::accel {
 			ref<const smr<const class EffectProfile>> profile_,
 			ref<const smr<const class EffectSpecification>> specifications_,
 			ref<const smr<AccelerationPipeline>> targetPass_,
-			lang::ir::Tier tier_
+			const lang::ir::Tier tier_,
+			const ptr<const MaterialFunctionSet> material_
 		) const;
 	};
 }

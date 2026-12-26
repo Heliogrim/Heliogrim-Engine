@@ -1,4 +1,5 @@
 #include "PassContext.hpp"
+
 import Engine.Accel.Effect;
 
 using namespace hg::engine::render::graph;
@@ -7,11 +8,14 @@ using namespace hg::engine;
 using namespace hg;
 
 namespace {
-	/** The retained desc must not keep the effect alive past the request, also when the request throws. */
+	/** The retained desc must not keep the effect or the material set alive past the request, also when the request throws. */
 	struct EffectRelease {
 		ref<PassPipelineDesc> desc;
 
-		~EffectRelease() { desc.effect = {}; }
+		~EffectRelease() {
+			desc.effect = {};
+			desc.material = None;
+		}
 	};
 }
 
@@ -52,6 +56,7 @@ ref<PassPipelineDesc> PassContext::describe(EffectRef effect_) const {
 	}
 	desc.state = _fixed;
 	desc.fallback = None;
+	desc.material = None;
 	return desc;
 }
 

@@ -32,6 +32,7 @@ struct PipelineCache::Entry {
 	u32 index = 0uL;
 	PipelineStateKey key;
 	smr<const AccelerationEffect> effect;
+	Opt<MaterialFunctionSetRef> material = None;
 	Opt<Handle> fallback = None;
 	Urgency urgency = Urgency::ePrewarm;
 	std::chrono::steady_clock::time_point requested = std::chrono::steady_clock::now();
@@ -48,13 +49,17 @@ struct PipelineCache::Entry {
 };
 
 size_t PipelineCache::PreKeyHash::operator()(ref<const PreKey> key_) const noexcept {
-	return (*this)(PreKeyView { key_.effect.get(), key_.state, key_.kind });
+	return (*this)(PreKeyView { key_.effect.get(), key_.state, key_.kind, key_.material });
 }
 
 size_t PipelineCache::PreKeyHash::operator()(ref<const PreKeyView> key_) const noexcept {
 	size_t seed = std::hash<const void*> {}(key_.effect);
 	hash::hashCombine(seed, hashOf(key_.state));
 	hash::hashCombine(seed, static_cast<size_t>(key_.kind));
+	hash::hashCombine(seed, static_cast<size_t>(key_.material.has_value()));
+	if (key_.material.has_value()) {
+		hash::hashCombine(seed, static_cast<size_t>(key_.material->set->hash()));
+	}
 	return seed;
 }
 
@@ -91,7 +96,7 @@ PipelineCache::Handle PipelineCache::request(ref<const PassPipelineDesc> desc_, 
 
 	// Features reach the pipeline only through the shader key (toggles and outputs), so they are not keyed twice.
 	// shortcut: hashes the request before the hit test and takes the spin lock per hop, intern the pre key when request cost shows in frame profiles
-	const auto pre = PreKeyView { desc_.effect.get(), desc_.state, desc_.kind };
+	const auto pre = PreKeyView { desc_.effect.get(), desc_.state, desc_.kind, desc_.material };
 	auto result = Handle {};
 	auto deferred = ptr<Entry> { nullptr };
 	auto workGraph = bool { false };
@@ -109,7 +114,7 @@ PipelineCache::Handle PipelineCache::request(ref<const PassPipelineDesc> desc_, 
 			}
 
 			index = byKey->second;
-			_preIndex.insert_or_assign(PreKey { desc_.effect, desc_.state, desc_.kind }, index);
+			_preIndex.insert_or_assign(PreKey { desc_.effect, desc_.state, desc_.kind, desc_.material }, index);
 
 		} else {
 			return false;
@@ -127,10 +132,11 @@ PipelineCache::Handle PipelineCache::request(ref<const PassPipelineDesc> desc_, 
 		entry->index = static_cast<u32>(_entries.size());
 		entry->key = std::move(entryKey_);
 		entry->effect = desc_.effect;
+		entry->material = desc_.material;
 		entry->fallback = (desc_.fallback.has_value() && desc_.fallback->index < _entries.size()) ? desc_.fallback : None;
 		entry->urgency = urgency_;
 		entry->state.store(initial_, std::memory_order::relaxed);
-		_preIndex.insert_or_assign(PreKey { desc_.effect, desc_.state, desc_.kind }, entry->index);
+		_preIndex.insert_or_assign(PreKey { desc_.effect, desc_.state, desc_.kind, desc_.material }, entry->index);
 		_entries.push_back(std::move(entry));
 		return *_entries.back();
 	};
@@ -169,7 +175,7 @@ PipelineCache::Handle PipelineCache::request(ref<const PassPipelineDesc> desc_, 
 		return result;
 	}
 
-	auto shaders = _backend.shaderKeyOf(BackendRequest { .effect = desc_.effect, .state = desc_.state, .kind = desc_.kind });
+	auto shaders = _backend.shaderKeyOf(BackendRequest { .effect = desc_.effect, .state = desc_.state, .kind = desc_.kind, .material = desc_.material });
 	if (not shaders.has_value()) {
 		{
 			auto guard = concurrent::SpinLock { _lock };
@@ -226,7 +232,7 @@ PipelineCache::Handle PipelineCache::request(ref<const PassPipelineDesc> desc_, 
 
 		} else if (aliased != _index.end()) {
 			const auto target = aliased->second;
-			_preIndex.insert_or_assign(PreKey { desc_.effect, desc_.state, desc_.kind }, target);
+			_preIndex.insert_or_assign(PreKey { desc_.effect, desc_.state, desc_.kind, desc_.material }, target);
 			_index.insert_or_assign(std::move(key), target);
 			result = Handle { target };
 
@@ -423,7 +429,7 @@ void PipelineCache::run(ref<Entry> entry_) {
 				}
 			} creating { _creating };
 			created = _backend.create(
-				BackendRequest { .effect = entry_.effect, .state = entry_.key.state, .kind = entry_.key.kind, .hit = hit, .capture = std::addressof(capture), .feedback = std::addressof(feedback) }
+				BackendRequest { .effect = entry_.effect, .state = entry_.key.state, .kind = entry_.key.kind, .hit = hit, .capture = std::addressof(capture), .feedback = std::addressof(feedback), .material = entry_.material }
 			);
 			createMicros = microsSince(began);
 			// the driver's own measure excludes our wall-clock overhead (shader modules, layouts)
@@ -522,7 +528,7 @@ void PipelineCache::run(ref<Entry> entry_) {
 }
 
 bool PipelineCache::key(ref<Entry> entry_, ref<Vector<Promise<Result>>> waiters_) {
-	auto shaders = _backend.shaderKeyOf(BackendRequest { .effect = entry_.effect, .state = entry_.key.state, .kind = entry_.key.kind });
+	auto shaders = _backend.shaderKeyOf(BackendRequest { .effect = entry_.effect, .state = entry_.key.state, .kind = entry_.key.kind, .material = entry_.material });
 	if (not shaders.has_value()) {
 		{
 			auto guard = concurrent::SpinLock { _lock };
