@@ -22,6 +22,8 @@ export namespace hg::tool::lint {
 		u32 column;
 		String message;
 		Opt<Edit> fix;
+		/* a `NOLINT` for any line from `line` to this one allows the finding */
+		u32 lastLine = line;
 	};
 
 	struct RuleInfo {
