@@ -137,6 +137,8 @@ Widget::listen_handle_type Widget::onBlur(listen_fn_type<FocusEvent> listenFn_) 
 	return _emitter.on(ReflowEventNames::BlurEvent, ::hg::move(listenFn_));
 }
 
+void Widget::settleEdit() {}
+
 Widget::listen_handle_type Widget::onClick(listen_fn_type<MouseEvent> listenFn_) {
 	return _emitter.on(ReflowEventNames::ClickEvent, ::hg::move(listenFn_));
 }

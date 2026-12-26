@@ -98,6 +98,10 @@ void InputSelect::disable() {
 	Input::disable();
 }
 
+void InputSelect::settleEdit() {
+	closeMenu();
+}
+
 Widget::listen_handle_type InputSelect::onInputChange(listen_fn_type<InputChangeEvent> listenFn_) {
 	return _emitter.on(ReflowEventNames::InputChangeEvent, hg::move(listenFn_));
 }
@@ -122,6 +126,7 @@ EventReply InputSelect::invokeOnFocus(cref<FocusEvent> event_) {
 	// TODO: Check whether we still need this | Could replace mount button up
 	return Input::invokeOnFocus(event_);
 }
+
 EventReply InputSelect::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
 
 	if (event_._button != 1u || not isEnabled()) {

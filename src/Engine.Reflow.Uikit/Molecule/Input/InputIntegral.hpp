@@ -183,6 +183,8 @@ namespace hg::engine::reflow::uikit {
 		engine::reflow::EventReply invokeOnFocus(cref<engine::reflow::FocusEvent> event_) override;
 
 		engine::reflow::EventReply invokeOnBlur(cref<engine::reflow::FocusEvent> event_) override;
+
+		void settleEdit() override;
 	};
 
 	/**/

@@ -23,9 +23,7 @@ void TextEditModel::reset(const StringView text_) {
 	_marks = { _text.size(), _text.size() };
 	_composition.clear();
 
-	_undo.clear();
-	_redo.clear();
-	_typing = false;
+	forgetHistory();
 }
 
 void TextEditModel::setFilter(mref<filter_type> filter_) {
@@ -125,6 +123,12 @@ bool TextEditModel::undo() {
 
 bool TextEditModel::redo() {
 	return restore(_redo, _undo);
+}
+
+void TextEditModel::forgetHistory() noexcept {
+	_undo.clear();
+	_redo.clear();
+	_typing = false;
 }
 
 StringView TextEditModel::text() const noexcept {

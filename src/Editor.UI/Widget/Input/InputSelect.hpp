@@ -54,6 +54,8 @@ namespace hg::editor::ui {
 
 		void disable() override;
 
+		void settleEdit() override;
+
 	public:
 		[[nodiscard]] listen_handle_type onInputChange(listen_fn_type<engine::reflow::InputChangeEvent> listenFn_);
 
