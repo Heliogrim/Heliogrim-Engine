@@ -64,9 +64,69 @@ fn main() {
 
 	[[nodiscard]] StringView importNameOf(const u32 index_) noexcept;
 
+	[[nodiscard]] SceneTableInputs takeBoth(
+		ref<GpuSceneTables> scene_,
+		ref<GeometryTables> geometry_,
+		mref<SceneUploads> taken_,
+		auto takeGeometry_
+	);
+
 	class CopyBody;
 	class UploadBody;
 	class ScatterBody;
+}
+
+SceneTableInputs hg::engine::render::graph::takeSceneTables(
+	ref<GpuSceneTables> scene_,
+	ref<GeometryTables> geometry_
+) {
+	return takeBoth(scene_, geometry_, scene_.takeUploads(), [&] { return geometry_.takeUploads(); });
+}
+
+SceneTableInputs hg::engine::render::graph::takeSceneTables(
+	ref<GpuSceneTables> scene_,
+	ref<GeometryTables> geometry_,
+	TableAllocate geometryAllocate_
+) {
+	return takeBoth(scene_, geometry_, scene_.takeUploads(), [&] { return geometry_.takeUploads(geometryAllocate_); });
+}
+
+SceneTableInputs hg::engine::render::graph::takeSceneTables(
+	ref<GpuSceneTables> scene_,
+	ref<GeometryTables> geometry_,
+	TableAllocate sceneAllocate_,
+	TableAllocate geometryAllocate_
+) {
+	return takeBoth(
+		scene_,
+		geometry_,
+		scene_.takeUploads(sceneAllocate_),
+		[&] { return geometry_.takeUploads(geometryAllocate_); }
+	);
+}
+
+bool hg::engine::render::graph::acceptSceneTables(
+	ref<GpuSceneTables> scene_,
+	ref<GeometryTables> geometry_,
+	mref<SceneTableInputs> inputs_
+) {
+	if (not inputs_.scene.moves.empty() && not inputs_.scattered) {
+		requeueSceneTables(scene_, geometry_, std::move(inputs_));
+		return false;
+	}
+
+	scene_.accept(std::move(inputs_.scene));
+	geometry_.accept(std::move(inputs_.geometry));
+	return true;
+}
+
+void hg::engine::render::graph::requeueSceneTables(
+	ref<GpuSceneTables> scene_,
+	ref<GeometryTables> geometry_,
+	mref<SceneTableInputs> inputs_
+) {
+	scene_.requeue(std::move(inputs_.scene));
+	geometry_.requeue(std::move(inputs_.geometry));
 }
 
 EffectRef hg::engine::render::graph::makeSceneScatterEffect() {
@@ -297,5 +357,35 @@ void hg::engine::render::graph::importSceneTables(ref<const SceneTableInputs> in
 	const auto& entries = inputs_.scene.entries;
 	if (entries.buffer != nullptr) {
 		add(sceneScatterEntriesImport, entries.buffer, entries.size, entries.generation);
+	}
+}
+
+/**/
+
+namespace {
+	SceneTableInputs takeBoth(
+		ref<GpuSceneTables> scene_,
+		ref<GeometryTables> geometry_,
+		mref<SceneUploads> taken_,
+		auto takeGeometry_
+	) {
+		auto inputs = SceneTableInputs { .scene = std::move(taken_) };
+		try {
+			inputs.geometry = takeGeometry_();
+		} catch (...) {
+			// requeue alone would count the never sent ref slots as on the GPU
+			scene_.withhold(inputs.scene);
+			scene_.requeue(std::move(inputs.scene));
+			throw;
+		}
+
+		if (std::ranges::any_of(inputs.geometry, &TableUpload::skipped)) {
+			scene_.withhold(inputs.scene);
+
+		} else if (std::ranges::any_of(inputs.scene.tables, &TableUpload::skipped)) {
+			// removals must not reach the GPU before the instances that name them
+			geometry_.withhold(inputs.geometry);
+		}
+		return inputs;
 	}
 }

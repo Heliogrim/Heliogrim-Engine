@@ -725,6 +725,9 @@ namespace hg::test {
 			);
 			ASSERT_FALSE(_materials.empty());
 			ASSERT_NE(system->getGpuSceneTables(), nullptr);
+			const auto pool = hg::engine::Graphics::get()->pool();
+			ASSERT_NE(pool, nullptr);
+			EXPECT_EQ(system->getGeometryTables().get(), std::addressof(pool->geometryTables()));
 			ASSERT_EQ(system->getGpuSceneTables()->stats().instanceCount, 2u);
 		}
 

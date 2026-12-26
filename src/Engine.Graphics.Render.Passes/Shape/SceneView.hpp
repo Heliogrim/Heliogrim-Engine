@@ -3,6 +3,7 @@
 #include <Engine.Graphics/vkinc.hpp>
 
 #include "SceneInputs.hpp"
+#include "SceneTableUpload.hpp"
 #include "../Ibl/BrdfIblBlock.hpp"
 #include "../Material/FallbackImage.hpp"
 #include "../Material/ForwardMaterialPass.hpp"
@@ -26,6 +27,10 @@ namespace hg::engine::render::graph {
 		/** The pools `inputs.instanceUploads` and `inputs.lightUploads` were taken from; a failed frame hands them back. */
 		nmpt<graphics::SparseInstancePooled<math::mat4>> instancePool {};
 		nmpt<graphics::SparseInstancePooled<graphics::GlslLight>> lightPool {};
+		/** The open table batch and whom it was taken from; all empty when nothing was taken. */
+		SceneTableInputs tables {};
+		nmpt<graphics::scene::GpuSceneTables> sceneTables {};
+		nmpt<graphics::GeometryTables> geometryTables {};
 	};
 
 	/**
@@ -39,6 +44,9 @@ namespace hg::engine::render::graph {
 		/** A source whose sky views are made on `device_` and whose material textures fall back to debug images: magenta albedo, flat normal, AO/roughness/metalness (1, .5, 0). */
 		explicit SceneViewSource(sptr<graphics::Device> device_);
 
+		/** Requeues an open table batch: the scene tables must still be alive. */
+		~SceneViewSource();
+
 	private:
 		sptr<graphics::Device> _device;
 		/* albedo, normal and arm fallback; none without a device */
@@ -47,6 +55,14 @@ namespace hg::engine::render::graph {
 		SkyShape _sky {};
 		nmpt<graphics::SparseInstancePooled<math::mat4>> _instancePool {};
 		nmpt<graphics::SparseInstancePooled<graphics::GlslLight>> _lightPool {};
+
+		/* the open table batch, non-null pointers while unanswered; the passes read `_tables` by address */
+		SceneTableInputs _tables {};
+		nmpt<graphics::scene::GpuSceneTables> _sceneTables {};
+		nmpt<graphics::GeometryTables> _geometryTables {};
+		DenseMap<RenderTargetKey, u32> _drawnSerials;
+		/* stands in for every table import a frame does not have; none without a device */
+		graphics::Buffer _dummy {};
 
 		/* mat-static-0..2 of the first drawn material, what `textures()` hands the forward material block */
 		MaterialTextures _textures {};
@@ -61,6 +77,12 @@ namespace hg::engine::render::graph {
 
 	public:
 		[[nodiscard]] nmpt<const SceneInputs> inputs() const noexcept;
+
+		/** What the scene table upload declares over; null without a device. */
+		[[nodiscard]] nmpt<SceneTableInputs> tables() noexcept;
+
+		/** The upload serial of the last accepted batch drawn into `targetKey_`; 0 when unknown. */
+		[[nodiscard]] u32 lastDrawnSerial(const RenderTargetKey targetKey_) const;
 
 		/** What the sky and IBL blocks declare `skyEnvironment` from. */
 		[[nodiscard]] nmpt<const SkyShape> skyShape() const noexcept;
@@ -80,6 +102,14 @@ namespace hg::engine::render::graph {
 		/** Forgets the last frame's batches: it translated before its `frame` returned, so a later failure must not requeue it. */
 		void settleUploads();
 
+		/** The frame of `targetKey_` rendered: accepts the open table batch, or requeues it if its moves were not scattered. */
+		void acceptTables(const RenderTargetKey targetKey_);
+
+	private:
+		/** No-op without an open batch. */
+		void requeueTables();
+
+	public:
 		/** Drops the import names of `targetKey_`; its frames must have retired. */
 		void release(const RenderTargetKey targetKey_);
 

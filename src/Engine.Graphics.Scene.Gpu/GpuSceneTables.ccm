@@ -118,6 +118,12 @@ export namespace hg::engine::graphics::scene {
 		 */
 		[[nodiscard]] SceneUploads takeUploads(TableAllocate allocate_);
 
+		/**
+		 * Turns the open batch into a skipped one: no regions or moves, the changes stay for the next take.
+		 * It still needs its `accept` or `requeue`.
+		 */
+		void withhold(ref<SceneUploads> uploads_);
+
 		void accept(mref<SceneUploads> uploads_);
 
 		/** The frame was dropped: the next take repeats the copy, the fill and the regions. */

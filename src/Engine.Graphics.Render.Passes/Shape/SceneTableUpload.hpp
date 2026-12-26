@@ -44,6 +44,41 @@ namespace hg::engine::render::graph {
 		bool scattered = false;
 	};
 
+	/**
+	 * Scene tables first, then geometry, so no uploaded instance names a missing entry. Gives the first back if the second throws.
+	 * A batch skipped on either side holds the other back too.
+	 */
+	[[nodiscard]] SceneTableInputs takeSceneTables(
+		ref<graphics::scene::GpuSceneTables> scene_,
+		ref<graphics::GeometryTables> geometry_
+	);
+
+	[[nodiscard]] SceneTableInputs takeSceneTables(
+		ref<graphics::scene::GpuSceneTables> scene_,
+		ref<graphics::GeometryTables> geometry_,
+		graphics::TableAllocate geometryAllocate_
+	);
+
+	[[nodiscard]] SceneTableInputs takeSceneTables(
+		ref<graphics::scene::GpuSceneTables> scene_,
+		ref<graphics::GeometryTables> geometry_,
+		graphics::TableAllocate sceneAllocate_,
+		graphics::TableAllocate geometryAllocate_
+	);
+
+	/** Requeues both instead, and returns false, when the batch has moves that `scene::scatter` did not write. */
+	bool acceptSceneTables(
+		ref<graphics::scene::GpuSceneTables> scene_,
+		ref<graphics::GeometryTables> geometry_,
+		mref<SceneTableInputs> inputs_
+	);
+
+	void requeueSceneTables(
+		ref<graphics::scene::GpuSceneTables> scene_,
+		ref<graphics::GeometryTables> geometry_,
+		mref<SceneTableInputs> inputs_
+	);
+
 	/** Null if the embedded shader does not parse. */
 	[[nodiscard]] EffectRef makeSceneScatterEffect();
 

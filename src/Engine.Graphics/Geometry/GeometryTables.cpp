@@ -252,6 +252,14 @@ bool GeometryTables::setCullClass(const GeometryId id_, const u32 cullClass_) {
 }
 
 TableUploads GeometryTables::takeUploads() {
+	return takeUploads(
+		[this](const u64 size_, ref<const TableShape> shape_) -> Opt<Buffer> {
+			return allocateTableBuffer(_device, size_, shape_);
+		}
+	);
+}
+
+TableUploads GeometryTables::takeUploads(TableAllocate allocate_) {
 	::hg::assertrt(not _taken);
 
 	constexpr auto entries = static_cast<u32>(DeviceTable::eEntries);
@@ -291,17 +299,13 @@ TableUploads GeometryTables::takeUploads() {
 
 		auto grown = true;
 		for (auto i = 0uz; i < deviceTableCount; ++i) {
-			grown = _buffers[i].reserve(_device, required[i], shapes[i]) && grown;
+			grown = _buffers[i].reserve(required[i], shapes[i], allocate_) && grown;
 			_buffers[i].describe(uploads[i]);
 		}
 
 		// The skipped take keeps the changes for the next one and still needs its `accept` or `requeue`.
 		if (not grown) {
-			giveBack(state, uploads);
-			for (auto& table : uploads) {
-				table.regions.clear();
-				table.bytes.clear();
-			}
+			withhold(uploads);
 		}
 	} catch (...) {
 		requeue(std::move(uploads));
@@ -309,6 +313,17 @@ TableUploads GeometryTables::takeUploads() {
 	}
 
 	return uploads;
+}
+
+void GeometryTables::withhold(ref<TableUploads> uploads_) {
+	::hg::assertrt(_taken && uploads_.size() == deviceTableCount);
+
+	giveBack(*_state, uploads_);
+	for (auto& table : uploads_) {
+		table.regions.clear();
+		table.bytes.clear();
+		table.skipped = true;
+	}
 }
 
 void GeometryTables::accept(mref<TableUploads> uploads_) {
