@@ -6,7 +6,7 @@ import Engine.Common;
 #endif
 
 namespace hg::engine::accel {
-	/** One finished ASL module: static values fixed, one of `surface` or `coverage`, no bindings, no toggles. */
+	/** One finished ASL module: static values fixed, one of `surface` or `coverage`, no bindings, no toggles. No body is redefinable, so it replaces a stage's default. `functionsOf` establishes this, not the constructor. */
 	class MaterialFunctionSet {
 	public:
 		explicit MaterialFunctionSet(mref<smr<const lang::ir::Module>> module_);
