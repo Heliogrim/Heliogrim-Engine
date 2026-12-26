@@ -1,0 +1,12 @@
+module;
+
+export module Support.Audio.Win32:WasapiDevice;
+
+import Engine.Audio.Runtime;
+import Engine.Common;
+import std;
+
+export namespace hg::engine::audio {
+	// the default render endpoint in shared mode, woken by the stream event
+	[[nodiscard]] uptr<OutputDevice> makeWasapiDevice();
+}
