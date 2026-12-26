@@ -2,22 +2,15 @@
 
 #include <Engine.Common/Sal.hpp>
 
+#include "PropertyModel.hpp"
+
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 import Engine.Reflow.Uikit;
 #endif
 
-namespace hg {
-	class Actor;
-	class HierarchyComponent;
-}
-
 namespace hg::editor::ui {
 	class PropertyController;
-}
-
-namespace hg::editor::ui::service {
-	struct Property;
 }
 
 namespace hg::editor::ui {
@@ -35,15 +28,12 @@ namespace hg::editor::ui {
 	public:
 		SharedPtr<engine::reflow::uikit::Card> main;
 		std::weak_ptr<engine::reflow::uikit::VScrollBox> container;
-
-	public:
-		void displayProperties(
-			ref<const Vector<nmpt<const service::Property>>> properties_,
-			ref<const Variant<nmpt<Actor>, nmpt<HierarchyComponent>>> data_
-		);
 	};
 
 	/**/
 
-	[[nodiscard]] extern UniquePtr<PropertyView> makePropertyView(_Inout_ ref<PropertyController> controller_);
+	[[nodiscard]] extern UniquePtr<PropertyView> makePropertyView(
+		_Inout_ ref<PropertyController> controller_,
+		sptr<PropertySectionList> sections_
+	);
 }

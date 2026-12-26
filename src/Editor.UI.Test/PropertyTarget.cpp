@@ -134,7 +134,8 @@ namespace hg::test {
 			auto properties = service::PropertyService {};
 			service::initPropertyService(properties);
 
-			const auto found = std::visit([&](const auto subject) { return properties.fetchPropertiesFor(subject); }, subject_);
+			auto found = Vector<nmpt<const service::Property>> {};
+			std::visit([&](const auto subject) { properties.appendPropertiesFor(subject, found); }, subject_);
 			for (const auto& property : found) {
 				if (property->debugName == debugName_) {
 					return property->view(target_);
