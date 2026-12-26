@@ -931,4 +931,49 @@ namespace hg::test {
 
 		EXPECT_TRUE(input->state().isLayoutPending());
 	}
+
+	TEST_F(InputTextBinding, DisabledFocusedInputIgnoresKeys) {
+		focusWith("abc");
+		input->disable();
+		s32 changes = 0;
+		::hg::discard = input->onInputChange([&changes](ref<const InputChangeEvent>) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+
+		EXPECT_FALSE(text("5").isConsumed());
+		EXPECT_FALSE(key(key::backspace).isConsumed());
+		EXPECT_FALSE(key(key::enter).isConsumed());
+		tick(window);
+
+		expectValue("abc", "abc");
+		EXPECT_EQ(changes, 0);
+	}
+
+	TEST_F(InputTextBinding, DisableDropsTheEdit) {
+		focusWith("abc");
+		text("7");
+		s32 changes = 0;
+		::hg::discard = input->onInputChange([&changes](ref<const InputChangeEvent>) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+
+		input->disable();
+		router.blur(window);
+		tick(window);
+
+		expectValue("abc", "abc");
+		EXPECT_EQ(changes, 0);
+	}
+
+	TEST_F(InputTextBinding, DisableDropsTheComposition) {
+		focusWith("abc");
+		router.route(window, ::hg::engine::input::event::TextInputEvent { String { "ka" }, true });
+		ASSERT_EQ(input->edit().composition(), "ka");
+
+		input->disable();
+
+		EXPECT_EQ(input->edit().composition(), "");
+	}
 }

@@ -4,6 +4,8 @@
 
 #include <Engine.Common/__macro.hpp>
 
+#include "TestWindowManager.hpp"
+
 import Editor.UI;
 import Engine.Common;
 import Engine.Reflow;
@@ -126,5 +128,133 @@ namespace ReflowModule {
 
 		router.unregisterWindow(window.get());
 		window->setContent(NullWidget::instance());
+	}
+
+	TEST(InputSelect, IsEmptyWhileMissing) {
+		using namespace engine::reflow;
+
+		const auto content = make_sptr<uikit::Stack>();
+		const auto text = make_sptr<uikit::Text>();
+		const auto select = make_sptr<editor::ui::InputSelect>(clone(content), clone(text));
+		content->setParent(select);
+		content->addChild(clone(text));
+
+		BindingScheduler scheduler;
+		const auto window = make_sptr<Window>();
+		window->setBindingScheduler(&scheduler);
+		window->setClientSize(math::vec2 { 320.F, 240.F });
+		window->setContent(select);
+
+		ReflowState state;
+		const LayoutContext context { math::vec2 { 0.F }, math::vec2 { 320.F, 240.F }, 1.F };
+		Opt<String> source = Some(String { "Second" });
+		bindSlot<attr::InputData::value>(*select, poll<String>([&source] { return source; }));
+		auto now = std::chrono::steady_clock::now();
+		const auto run = [&] {
+			// Past the poll interval
+			now += std::chrono::seconds { 1 };
+			::hg::discard = scheduler.tick(now);
+			ReflowEngine::tick(state, window, clone(context));
+		};
+		run();
+		ASSERT_EQ(text->getText(), "Second");
+
+		source = None;
+		run();
+		EXPECT_EQ(text->getText(), "");
+
+		source = Some(String { "Second" });
+		run();
+		EXPECT_EQ(text->getText(), "Second");
+
+		window->setContent(NullWidget::instance());
+	}
+
+	class InputSelectMenu :
+		public testing::Test {
+	protected:
+		sptr<editor::ui::InputSelect> select;
+		sptr<engine::reflow::Window> window;
+		engine::reflow::ReflowState state;
+		s32 menus = 0;
+
+	protected:
+		void SetUp() override {
+			using namespace engine::reflow;
+			::hg::test::TestWindowManager::install();
+
+			const auto content = make_sptr<uikit::Stack>();
+			const auto text = make_sptr<uikit::Text>();
+			select = make_sptr<editor::ui::InputSelect>(clone(content), clone(text));
+			content->setParent(select);
+			content->addChild(clone(text));
+			::hg::discard = select->onSelectMenu([this](ref<const SelectMenuEvent>) {
+				++menus;
+				return EventResponse::eHandled;
+			});
+
+			window = make_sptr<Window>();
+			window->setClientSize(math::vec2 { 320.F, 240.F });
+			window->setContent(select);
+			WindowManager::get()->registerWindow(window);
+			const LayoutContext context { math::vec2 { 0.F }, math::vec2 { 320.F, 240.F }, 1.F };
+			ReflowEngine::tick(state, window, clone(context));
+		}
+
+		void TearDown() override {
+			engine::reflow::WindowManager::get()->unregisterWindow(window.get());
+			window->setContent(engine::reflow::NullWidget::instance());
+			state.reset();
+			engine::reflow::WindowManager::destroy();
+		}
+
+		[[nodiscard]] engine::reflow::EventReply click() {
+			return engine::reflow::WindowManager::get()->route(
+				window,
+				::hg::engine::input::event::MouseButtonEvent { math::ivec2 { 1 }, 1u, true, 0u }
+			);
+		}
+
+		[[nodiscard]] bool menuOpen() const {
+			return engine::reflow::WindowManager::get()->hasOpenPopup(window.get());
+		}
+	};
+
+	TEST_F(InputSelectMenu, DisabledSelectIgnoresClicks) {
+		select->disable();
+
+		EXPECT_FALSE(click().isConsumed());
+		EXPECT_EQ(menus, 0);
+		EXPECT_FALSE(menuOpen());
+	}
+
+	TEST_F(InputSelectMenu, DisableClosesTheOpenMenu) {
+		::hg::discard = click();
+		ASSERT_TRUE(menuOpen());
+
+		select->disable();
+
+		EXPECT_FALSE(menuOpen());
+	}
+
+	TEST_F(InputSelectMenu, MissingValueClosesTheOpenMenu) {
+		using namespace engine::reflow;
+
+		BindingScheduler scheduler;
+		window->setBindingScheduler(&scheduler);
+		Opt<String> source = Some(String { "Second" });
+		bindSlot<attr::InputData::value>(*select, poll<String>([&source] { return source; }));
+		auto now = std::chrono::steady_clock::now();
+		::hg::discard = scheduler.tick(now);
+		::hg::discard = click();
+		ASSERT_TRUE(menuOpen());
+
+		source = None;
+		// Past the poll interval
+		now += std::chrono::seconds { 1 };
+		::hg::discard = scheduler.tick(now);
+
+		EXPECT_FALSE(menuOpen());
+		window->setBindingScheduler(nullptr);
 	}
 }

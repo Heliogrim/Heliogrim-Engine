@@ -72,15 +72,17 @@ namespace hg::engine::reflow::uikit {
 
 		[[nodiscard]] bool isEditing() const noexcept override;
 
-	public:
-		void onBindingMissing(StringView slot_, bool missing_) override;
-
 		void setValue(StringView next_);
 
 		// Keeps typed text; setValue does not change the mixed state
 		void setMixed(const bool mixed_);
 
 		[[nodiscard]] ref<const engine::reflow::TextEditModel> edit() const noexcept;
+
+	public:
+		void onBindingMissing(const StringView slot_, const bool missing_) override;
+
+		void disable() override;
 
 	public:
 		void reset() override;

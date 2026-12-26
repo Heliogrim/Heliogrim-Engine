@@ -321,6 +321,15 @@ void InputFloat::onBindingMissing(const StringView slot_, const bool missing_) {
 	}
 }
 
+void InputFloat::disable() {
+	// Before the field counts as disabled, so a listener sees the same state as for Escape
+	endScrub(InputChangePhase::eCancel);
+	// A held press must not scrub after the next enable()
+	_scrubPressX = None;
+	TextEditSteps::dropEdit(*this);
+	Input::disable();
+}
+
 void InputFloat::reset() {
 
 	if (_default == None) {
@@ -346,7 +355,7 @@ void InputFloat::reset() {
 
 void InputFloat::updateValueAndValidity(const bool propagate_, const bool emit_) {
 
-	// The scrub commits on its own end; enable() still needs a settled status
+	// The scrub commits on its own end; a validation from outside only settles the status
 	if (_scrubbing) {
 		settleStatus(InputControlStatus::eValid);
 		return;
@@ -385,7 +394,7 @@ EventReply InputFloat::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 		return EventReply::consumed().withRelease();
 	}
 
-	if (not state().isFocus()) {
+	if (not state().isFocus() || not isEnabled()) {
 		return EventResponse::eUnhandled;
 	}
 
@@ -428,9 +437,7 @@ EventReply InputFloat::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 			return EventReply { reply }.withFocus(textEditEscapeTarget(shared_from_this()));
 		}
 
-		_edit.reset(shownText());
-		settleStatus(InputControlStatus::eValid);
-		markAsPristine();
+		TextEditSteps::dropEdit(*this);
 	}
 
 	showEdit(true);
@@ -439,7 +446,7 @@ EventReply InputFloat::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 
 EventReply InputFloat::invokeOnTextInput(ref<const TextInputEvent> event_) {
 
-	if (not state().isFocus()) {
+	if (not state().isFocus() || not isEnabled()) {
 		return EventResponse::eUnhandled;
 	}
 
@@ -500,7 +507,7 @@ EventReply InputFloat::invokeOnMouseMove(ref<const MouseMoveEvent> event_) {
 		return Input::invokeOnMouseMove(event_);
 	}
 
-	if (_scrubPressX == None) {
+	if (_scrubPressX == None || not isEnabled()) {
 		return Input::invokeOnMouseMove(event_);
 	}
 

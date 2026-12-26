@@ -41,7 +41,7 @@ void InputSelect::tick() {
 	}
 
 	const auto& dataValue = getDataAttributes().valueOf<attr::InputData::value>();
-	_text->setText(dataValue);
+	_text->setText(_missing ? String {} : dataValue);
 }
 
 void InputSelect::openMenu() {
@@ -80,6 +80,24 @@ void InputSelect::closeMenu() {
 	}
 }
 
+// A pick from an open menu would still write to the target
+void InputSelect::onBindingMissing(const StringView slot_, const bool missing_) {
+	Input::onBindingMissing(slot_, missing_);
+	if (slot_ == attr::InputData::value) {
+		if (missing_) {
+			closeMenu();
+		}
+
+		// A returning value equal to the old one marks nothing for tick()
+		_text->setText(_missing ? String {} : getDataAttributes().valueOf<attr::InputData::value>());
+	}
+}
+
+void InputSelect::disable() {
+	closeMenu();
+	Input::disable();
+}
+
 Widget::listen_handle_type InputSelect::onInputChange(listen_fn_type<InputChangeEvent> listenFn_) {
 	return _emitter.on(ReflowEventNames::InputChangeEvent, hg::move(listenFn_));
 }
@@ -106,7 +124,7 @@ EventReply InputSelect::invokeOnFocus(cref<FocusEvent> event_) {
 }
 EventReply InputSelect::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
 
-	if (event_._button != 1u) {
+	if (event_._button != 1u || not isEnabled()) {
 		return Input::invokeOnMouseButtonDown(event_);
 	}
 

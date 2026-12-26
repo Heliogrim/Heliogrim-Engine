@@ -50,6 +50,11 @@ namespace hg::editor::ui {
 		void closeMenu();
 
 	public:
+		void onBindingMissing(const StringView slot_, const bool missing_) override;
+
+		void disable() override;
+
+	public:
 		[[nodiscard]] listen_handle_type onInputChange(listen_fn_type<engine::reflow::InputChangeEvent> listenFn_);
 
 		[[nodiscard]] listen_handle_type onSelectMenu(listen_fn_type<engine::reflow::SelectMenuEvent> listenFn_);

@@ -360,6 +360,15 @@ void InputIntegral::onBindingMissing(const StringView slot_, const bool missing_
 	}
 }
 
+void InputIntegral::disable() {
+	// Before the field counts as disabled, so a listener sees the same state as for Escape
+	endScrub(InputChangePhase::eCancel);
+	// A held press must not scrub after the next enable()
+	_scrubPressX = None;
+	TextEditSteps::dropEdit(*this);
+	Input::disable();
+}
+
 void InputIntegral::reset() {
 
 	if (_default == None) {
@@ -386,7 +395,7 @@ void InputIntegral::reset() {
 
 void InputIntegral::updateValueAndValidity(const bool propagate_, const bool emit_) {
 
-	// The scrub commits on its own end; enable() still needs a settled status
+	// The scrub commits on its own end; a validation from outside only settles the status
 	if (_scrubbing) {
 		settleStatus(InputControlStatus::eValid);
 		return;
@@ -425,7 +434,7 @@ EventReply InputIntegral::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 		return EventReply::consumed().withRelease();
 	}
 
-	if (not state().isFocus()) {
+	if (not state().isFocus() || not isEnabled()) {
 		return EventResponse::eUnhandled;
 	}
 
@@ -468,9 +477,7 @@ EventReply InputIntegral::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 			return EventReply { reply }.withFocus(textEditEscapeTarget(shared_from_this()));
 		}
 
-		_edit.reset(shownText());
-		settleStatus(InputControlStatus::eValid);
-		markAsPristine();
+		TextEditSteps::dropEdit(*this);
 	}
 
 	showEdit(true);
@@ -479,7 +486,7 @@ EventReply InputIntegral::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 
 EventReply InputIntegral::invokeOnTextInput(ref<const TextInputEvent> event_) {
 
-	if (not state().isFocus()) {
+	if (not state().isFocus() || not isEnabled()) {
 		return EventResponse::eUnhandled;
 	}
 
@@ -535,7 +542,7 @@ EventReply InputIntegral::invokeOnMouseMove(ref<const MouseMoveEvent> event_) {
 		return Input::invokeOnMouseMove(event_);
 	}
 
-	if (_scrubPressX == None) {
+	if (_scrubPressX == None || not isEnabled()) {
 		return Input::invokeOnMouseMove(event_);
 	}
 

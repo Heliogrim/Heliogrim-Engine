@@ -99,6 +99,11 @@ void InputText::onBindingMissing(const StringView slot_, const bool missing_) {
 	TextEditSteps::onBindingMissing(*this, slot_);
 }
 
+void InputText::disable() {
+	TextEditSteps::dropEdit(*this);
+	Input::disable();
+}
+
 void InputText::setValue(StringView next_) {
 	::hg::discard = getDataAttributes().update<attr::InputData::value>(String { next_ });
 }
@@ -190,7 +195,7 @@ Widget::listen_handle_type InputText::onInputChange(listen_fn_type<InputChangeEv
 
 EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 
-	if (not state().isFocus()) {
+	if (not state().isFocus() || not isEnabled()) {
 		return EventResponse::eUnhandled;
 	}
 
@@ -219,9 +224,7 @@ EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 			return EventReply { reply }.withFocus(textEditEscapeTarget(shared_from_this()));
 		}
 
-		_edit.reset(shownText());
-		settleStatus(InputControlStatus::eValid);
-		markAsPristine();
+		TextEditSteps::dropEdit(*this);
 	}
 
 	showEdit(true);
@@ -230,7 +233,7 @@ EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 
 EventReply InputText::invokeOnTextInput(ref<const TextInputEvent> event_) {
 
-	if (not state().isFocus()) {
+	if (not state().isFocus() || not isEnabled()) {
 		return EventResponse::eUnhandled;
 	}
 
