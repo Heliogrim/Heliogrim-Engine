@@ -4,29 +4,30 @@
 #include "PropertyView.hpp"
 
 using namespace hg::editor::ui;
+using namespace hg::engine::reflow;
 using namespace hg;
 
 PropertyController::PropertyController(ref<EditorUiModel> editor_) :
 	_editor(editor_),
 	_model(),
-	_view(),
-	_selectSubscribe(
-		editor_.scene.selected.subscribe(
-			[&](const auto& selection_) {
-				if (_view != nullptr) {
-					_model->changeSubject(selection_, _view->main);
-				}
-			}
-		)
-	) {}
+	_view() {}
 
 PropertyController::~PropertyController() {
-	::hg::move(_selectSubscribe).unsubscribe();
+	/* The panel may outlive the controller, so the watch which refers to it is replaced. */
+	if (_view != nullptr) {
+		watch(*_view->main, "selected", _editor.scene.selected.source(), [](ref<const engine::acs::ComponentKey>) {});
+	}
 }
 
 void PropertyController::setup(mref<PropertyOptions> options_) {
 	_model = makePropertyModel(::hg::move(options_.service));
 	_view = makePropertyView(*this, _model->sections());
+	watch(
+		*_view->main,
+		"selected",
+		_editor.scene.selected.source(),
+		[this](ref<const engine::acs::ComponentKey>) { _model->changeSubject(_editor.scene.selected, _view->main); }
+	);
 }
 
 ref<const PropertyModel> PropertyController::getModel() const noexcept {

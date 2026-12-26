@@ -255,9 +255,10 @@ static void generateActorActions(ref<MenuBuilder> builder_, nmpt<Actor> actor_) 
 			const auto& sceneInstance = editor::EditorUI::getEditorUI()->getEditorModel().scene.instance.peek();
 			::hg::assertd(not sceneInstance.is<nmpt<Actor>>());
 
-			const auto& sceneSelected = editor::EditorUI::getEditorUI()->getEditorModel().scene.selected.peek();
-			if (sceneSelected.is<nmpt<Actor>>() && sceneSelected.as<nmpt<Actor>>() == actor_) {
-				editor::EditorUI::getEditorUI()->getEditorModel().scene.selected.next(nullptr);
+			/* The actor itself or one of its components. */
+			auto& selected = editor::EditorUI::getEditorUI()->getEditorModel().scene.selected;
+			if (selected.value().actor == service::keyOf(actor_).actor) {
+				selected.set({});
 			}
 
 			if (sceneInstance.is<nmpt<engine::core::Universe>>()) {
