@@ -635,7 +635,7 @@ namespace {
 					} else if (decl(*variant).redefineAllowed) {
 						*variant = at;// the body being replaced allowed it; the last wins
 
-					} else {
+					} else if (not fn.redefineAllowed) {// a later default leaves the fixed body in place
 						diags.emplace_back(
 							ir::Diagnostic::error(
 								codes::asl("overlapping-variant-bodies"),
