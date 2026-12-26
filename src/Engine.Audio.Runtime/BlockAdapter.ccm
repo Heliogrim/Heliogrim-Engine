@@ -1,0 +1,35 @@
+module;
+export module Engine.Audio.Runtime:BlockAdapter;
+
+import Engine.Audio.Dsp;
+import Engine.Common;
+import std;
+
+import :Device;
+
+export namespace hg::engine::audio {
+	// the time count_ takes at perSecond_ units a second, without overflow for large counts
+	[[nodiscard]] std::chrono::nanoseconds durationOf(const u64 count_, const u64 perSecond_) noexcept;
+
+	/** Cuts the fixed blocks of a source into interleaved requests of any length. */
+	class BlockAdapter {
+	public:
+		explicit BlockAdapter(ref<BlockSource> source_);
+
+	private:
+		ref<BlockSource> _source;
+
+		dsp::BlockFormat _format {};
+		u32 _deviceChannels = 0u;
+
+		Vector<f32> _block;
+		std::size_t _read = 0uz;
+
+	public:
+		/** Drops what is left of the last block. */
+		void reset(ref<const dsp::BlockFormat> format_, const u32 deviceChannels_) noexcept;
+
+		/** `firstFrameAt_` must be a known time, not the epoch. */
+		void fill(std::span<f32> interleaved_, const AudioClock::time_point firstFrameAt_) noexcept;
+	};
+}

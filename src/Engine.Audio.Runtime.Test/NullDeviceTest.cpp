@@ -38,9 +38,10 @@ namespace hg::test {
 			std::array<VoiceState, frequencies.size()> _voices;
 
 		public:
-			void render(ref<const BlockFormat> format_, std::span<f32> planar_) noexcept override {
+			void render(ref<const BlockRequest> request_, std::span<f32> planar_) noexcept override {
+				const auto size = request_.format.blockSize;
 				for (auto channel = 0uz; channel < _voices.size(); ++channel) {
-					dsp::render(_graph, _voices[channel], {}, planar_.subspan(channel * format_.blockSize, format_.blockSize));
+					dsp::render(_graph, _voices[channel], {}, planar_.subspan(channel * size, size));
 				}
 			}
 		};
