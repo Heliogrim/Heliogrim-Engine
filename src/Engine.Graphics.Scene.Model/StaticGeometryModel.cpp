@@ -190,14 +190,13 @@ void StaticGeometryModel::writeGpuInstance(const ptr<render::RenderSceneSystem> 
 			_gpuInstance.reset();
 		}
 
-		_gpuGeometry = geometry;
 		return;
 	}
 
-	if (not _gpuInstance && geometry != _gpuGeometry) {
+	// Also retries a refused allocation.
+	if (not _gpuInstance) {
 		_gpuInstance = tables->allocateDynamic();
 	}
-	_gpuGeometry = geometry;
 
 	// Equal writes cost no upload, so every update writes.
 	if (_gpuInstance) {

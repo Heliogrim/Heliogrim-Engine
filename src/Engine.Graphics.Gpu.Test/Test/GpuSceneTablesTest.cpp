@@ -718,6 +718,8 @@ namespace hg::test {
 		// Components outlive the system.
 		uptr<StaticGeometryComponent> cube;
 		uptr<StaticGeometryComponent> sphere;
+		/* Set by the tests that add a third model */
+		uptr<StaticGeometryComponent> extra;
 		uptr<engine::render::RenderSceneSystem> system;
 
 	private:
@@ -755,12 +757,13 @@ namespace hg::test {
 				system->cleanup();
 				system.reset();
 			}
+			extra.reset();
 			sphere.reset();
 			cube.reset();
 			gpu::EditorSceneBoot::TearDown();
 		}
 
-		void build() {
+		void build(const bool sphereUnderCube_ = false) {
 			const auto cubeQuery = Heliogrim::assets().find<StaticGeometryAssetHandle>(editor::assets::meshes::default_cube_guid);
 			const auto sphereQuery = Heliogrim::assets().find<StaticGeometryAssetHandle>(editor::assets::meshes::default_sphere_guid);
 			const auto brdfQuery = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(editor::assets::materials::default_brdf_guid);
@@ -768,7 +771,13 @@ namespace hg::test {
 
 			const auto materials = AutoArray<ptr<const GraphicsMaterialAssetHandle>> { &brdfQuery.value };
 			cube = make_uptr<StaticGeometryComponent>(ComponentGuid {}, CachedActorPointer {}, nullptr, cubeQuery.value, materials);
-			sphere = make_uptr<StaticGeometryComponent>(ComponentGuid {}, CachedActorPointer {}, nullptr, sphereQuery.value, materials);
+			sphere = make_uptr<StaticGeometryComponent>(
+				ComponentGuid {},
+				CachedActorPointer {},
+				sphereUnderCube_ ? cube.get() : nullptr,
+				sphereQuery.value,
+				materials
+			);
 			sphere->getLocalTransform().location() = math::Location { 2.F, 0.F, 0.F };
 
 			system = make_uptr<engine::render::RenderSceneSystem>();
@@ -1026,6 +1035,109 @@ namespace hg::test {
 			EXPECT_EQ(upload.fillSize, 0uLL);
 		}
 		tables.accept(std::move(second));
+	}
+
+	TEST_F(EditorSceneBootTables, ParentMoveWritesTheChild) {
+		ASSERT_NO_FATAL_FAILURE(build(true));
+		auto words = frame(*system->getGpuSceneTables());
+		const auto slot = slotOfCube(words) + 1u;
+		const auto before = recordAt<InstanceTransform>(words[at(SceneTable::eInstanceTransform)], slot);
+
+		moveCube();
+		words = frame(*system->getGpuSceneTables());
+
+		const auto after = recordAt<InstanceTransform>(words[at(SceneTable::eInstanceTransform)], slot);
+		EXPECT_FALSE(sameBytes(after, before));
+		EXPECT_TRUE(sameBytes(after, rowsOf(sphere->getUniverseMatrix())));
+	}
+
+	TEST_F(EditorSceneBootTables, MeshReloadRewritesRefs) {
+		using Cow = engine::resource::CopyOnWriteResource<StaticGeometryResource::value_type>;
+
+		ASSERT_NO_FATAL_FAILURE(build());
+		auto words = frame(*system->getGpuSceneTables());
+		const auto slot = slotOfCube(words);
+		const auto cubeBefore = recordAt<InstanceRefs>(words[at(SceneTable::eInstanceRefs)], slot);
+		const auto sphereBefore = recordAt<InstanceRefs>(words[at(SceneTable::eInstanceRefs)], slot + 1u);
+
+		auto geometry = smr<StaticGeometryResource> {};
+		system->getRegistry().forEach<gpuScene::StaticGeometryModel>(
+			[&](ref<const gpuScene::StaticGeometryModel> model_) {
+				if (model_.geometryAsset()->getAssetGuid() == editor::assets::meshes::default_cube_guid) {
+					geometry = clone(model_.geometryResource());
+				}
+			}
+		);
+		ASSERT_NE(geometry.get(), nullptr);
+		auto* const cow = Cast<Cow>(geometry.get());
+		ASSERT_NE(cow, nullptr);
+		const auto versionBefore = cow->version();
+
+		/* Reload through the cache: same identity, a staged value. */
+		const auto assetRef = cube->getStaticGeometry().getAssetRef();
+		const auto asset = static_cast<ptr<const engine::assets::StaticGeometry>>(std::addressof(*assetRef));
+		const auto base = engine::ResourceManager::get()->loader()
+			.selectLoader(engine::assets::StaticGeometry::typeId, nullptr);
+		auto* const loader = Cast<loader::StaticGeometryLoader>(base.get());
+		ASSERT_NE(loader, nullptr);
+		loader->cache.invalidate(editor::assets::meshes::default_cube_guid);
+		awaitOnFiber([&] { static_cast<void>(engine::ResourceManager::get()->loader().load(asset, nullptr)); });
+
+		device()->graphicsQueue()->extract();
+		ASSERT_EQ(cow->version(), versionBefore + 1uLL);
+		sync([] {});
+		words = frame(*system->getGpuSceneTables());
+
+		auto expected = cubeBefore;
+		expected.geometry = geometryOf(*cube);
+		ASSERT_NE(expected.geometry, cubeBefore.geometry);
+		EXPECT_TRUE(sameBytes(recordAt<InstanceRefs>(words[at(SceneTable::eInstanceRefs)], slot), expected));
+		EXPECT_TRUE(sameBytes(recordAt<InstanceRefs>(words[at(SceneTable::eInstanceRefs)], slot + 1u), sphereBefore));
+	}
+
+	/* Never takes or renders: the full tables would grow every GPU buffer to the maximum. */
+	TEST_F(EditorSceneBootTables, RefusedModelRecovers) {
+		constexpr auto batch = 64uz * 256uz;
+
+		ASSERT_NO_FATAL_FAILURE(build());
+		auto& tables = *system->getGpuSceneTables();
+
+		auto ids = Vector<InstanceId>(batch);
+		const auto centres = Vector<math::fvec3>(batch);
+		const auto first = tables.allocateGroup({}, true, centres, ids);
+		ASSERT_TRUE(first.has_value());
+		while (tables.allocateGroup({}, true, centres, ids).has_value()) {}
+		ids.resize(256uz);
+		const auto rest = std::span { centres }.first(ids.size());
+		while (tables.allocateGroup({}, true, rest, ids).has_value()) {}
+		while (tables.allocateDynamic().has_value()) {}
+
+		const auto full = tables.stats();
+		extra = make_uptr<StaticGeometryComponent>(
+			ComponentGuid {},
+			CachedActorPointer {},
+			nullptr,
+			cube->getStaticGeometry(),
+			AutoArray<ptr<const GraphicsMaterialAssetHandle>> {}
+		);
+		sync([&] {
+			const auto added = std::array<ptr<SceneComponent>, 1uZ> { extra.get() };
+			system->add(extra->getMetaClass(), added);
+		});
+		EXPECT_EQ(tables.stats().instanceCount, full.instanceCount);
+		EXPECT_EQ(tables.stats().refused, full.refused + 2u);
+
+		sync([] {});
+		EXPECT_EQ(tables.stats().refused, full.refused + 3u);
+
+		tables.freeGroup(*first);
+		for (auto i = 0u; i < 2u; ++i) {
+			device()->vkDevice().waitIdle();
+			device()->graphicsQueue()->extract();
+		}
+		sync([] {});
+		EXPECT_EQ(tables.stats().instanceCount, full.instanceCount - batch + 1u);
+		EXPECT_EQ(tables.stats().refused, full.refused + 3u);
 	}
 
 	TEST_F(EditorSceneBootTables, CleanupWithoutClearStartsEmptyTables) {
