@@ -53,6 +53,7 @@ namespace ReflowModule {
 		bool logKeyCode = false;
 		std::function<void()> blurHook {};
 		std::function<void()> downHook {};
+		std::function<void()> leaveHook {};
 
 	private:
 		EventReply record(ref<const string> kind_, ref<const EventReply> reply_) {
@@ -85,6 +86,9 @@ namespace ReflowModule {
 		}
 
 		EventReply invokeOnMouseLeave(ref<const MouseMoveEvent>) override {
+			if (const auto hook = std::exchange(leaveHook, {})) {
+				hook();
+			}
 			return record("leave", EventReply::unhandled());
 		}
 

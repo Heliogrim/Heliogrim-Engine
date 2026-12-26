@@ -96,6 +96,19 @@ void WindowManager::setup() {
 			}
 		}
 	);
+	listen.operator()<platform::PlatformMouseLeaveEvent>(
+		[this](const auto& event_) {
+			const auto left = FindIf(
+				_windows,
+				[&event_](const auto& entry_) { return entry_->window->nativeWindow() == event_.window; }
+			);
+			if (left != _windows.end()) {
+				// A copy, a leave handler may close the window.
+				const auto wnd = (*left)->window;
+				clearHover(wnd);
+			}
+		}
+	);
 	listen.operator()<input::event::MouseWheelEvent>(
 		[this](const auto& event_) {
 			const auto wnd { resolveWindow(event_._pointer) };

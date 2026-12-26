@@ -191,42 +191,7 @@ EventReply EventRouter::route(ref<const sptr<Window>> requested_, ref<const inpu
 
 	const auto hit = hitPath(window_, math::vec2 { event_._pointer.x, event_._pointer.y });
 
-	if (auto* const route = findRoute(window_.get())) {
-
-		// Attention: Enter and leave handlers may (un)register windows, which invalidates `route`.
-		const auto previous = std::exchange(route->hover, {});
-		for (auto it = previous.rbegin(); it != previous.rend(); ++it) {
-			const auto widget = it->lock();
-			if (widget == nullptr || std::ranges::find(hit, widget) != hit.end()) {
-				continue;
-			}
-
-			markState(widget, WidgetStateFlagBits::eHover, false);
-			widget->invokeOnMouseLeave(event_);
-		}
-
-		Vector<wptr<Widget>> hover {};
-		for (const auto& widget : hit) {
-			if (not widget->state().isHover()) {
-				markState(widget, WidgetStateFlagBits::eHover, true);
-				widget->invokeOnMouseEnter(event_);
-			}
-			hover.emplace_back(widget);
-		}
-
-		if (auto* const current = findRoute(window_.get())) {
-			current->hover = hover;
-		}
-
-		const auto observers = _observers;
-		for (const auto observer : observers) {
-			if (std::ranges::find(_observers, observer) == _observers.end()) {
-				continue;
-			}
-
-			observer->onHoverPath(window_, hover);
-		}
-	}
+	updateHover(window_, hit, event_);
 
 	auto path = capturePath(window_);
 	if (path.empty()) {
@@ -330,6 +295,56 @@ EventReply EventRouter::route(ref<const sptr<Window>> window_, ref<const input::
 	const auto reply = bubble(path, event_, &Widget::invokeOnDrop);
 	apply(window_, reply, nullptr, 0uL);
 	return reply;
+}
+
+void EventRouter::clearHover(ref<const sptr<Window>> window_) {
+	updateHover(window_, {}, input::event::MouseMoveEvent { math::fvec2 { -1.F }, math::fvec2 { 0.F }, 0uL, 0uL });
+}
+
+void EventRouter::updateHover(
+	ref<const sptr<Window>> window_,
+	ref<const Vector<sptr<Widget>>> hit_,
+	ref<const input::event::MouseMoveEvent> event_
+) {
+
+	auto* const route = findRoute(window_.get());
+	if (route == nullptr) {
+		return;
+	}
+
+	// Attention: Enter and leave handlers may (un)register windows, which invalidates `route`.
+	const auto previous = std::exchange(route->hover, {});
+	for (auto it = previous.rbegin(); it != previous.rend(); ++it) {
+		const auto widget = it->lock();
+		if (widget == nullptr || std::ranges::find(hit_, widget) != hit_.end()) {
+			continue;
+		}
+
+		markState(widget, WidgetStateFlagBits::eHover, false);
+		widget->invokeOnMouseLeave(event_);
+	}
+
+	auto hover = Vector<wptr<Widget>> {};
+	for (const auto& widget : hit_) {
+		if (not widget->state().isHover()) {
+			markState(widget, WidgetStateFlagBits::eHover, true);
+			widget->invokeOnMouseEnter(event_);
+		}
+		hover.push_back(widget);
+	}
+
+	if (auto* const current = findRoute(window_.get())) {
+		current->hover = hover;
+	}
+
+	const auto observers = _observers;
+	for (const auto observer : observers) {
+		if (std::ranges::find(_observers, observer) == _observers.end()) {
+			continue;
+		}
+
+		observer->onHoverPath(window_, hover);
+	}
 }
 
 void EventRouter::focus(ref<const sptr<Window>> window_, ref<const sptr<Widget>> target_) {
