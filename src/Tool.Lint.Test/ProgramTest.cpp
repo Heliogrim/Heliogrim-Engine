@@ -405,6 +405,45 @@ namespace hg::test {
 		EXPECT_EQ(run.exitCode, 2);
 		EXPECT_NE(run.err.find("Try 'Heliogrim-Tool.Linter format --help'."), String::npos) << run.err;
 	}
+
+	TEST(LintProgram, APathOverTheOldLimitIsCheckedAndFormatted) {
+#ifndef _WIN32
+		GTEST_SKIP() << "only Windows limits the length of a path";
+#else
+		// a long path reaches a long-path aware program only if the system switch is on
+		const auto enabled = std::system(
+			"reg query HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem /v LongPathsEnabled 2>nul"
+			" | findstr 0x1 >nul"
+		);
+		if (enabled != 0) {
+			GTEST_SKIP() << "`LongPathsEnabled` is off, the system refuses paths over 260 characters";
+		}
+
+		const auto dir = WorkDir {};
+		auto shown = std::filesystem::path { "deep" };
+		for (auto i = 0; i < 6; ++i) {
+			shown /= std::string(50uz, 'd');
+		}
+
+		// the test has no long-path manifest: it needs the prefix
+		const auto root = std::filesystem::path { LR"(\\?\)" + (dir.path / "deep").wstring() };
+		const auto deep = std::filesystem::path { LR"(\\?\)" + (dir.path / shown).make_preferred().wstring() };
+		std::filesystem::create_directories(deep);
+		writeText(deep / "a.cpp", "int a = 0; \n");
+
+		const auto checked = runTool("check deep");
+		const auto written = runTool("format deep --write");
+		const auto result = readText(deep / "a.cpp");
+
+		auto ec = std::error_code {};
+		std::filesystem::remove_all(root, ec);
+
+		EXPECT_EQ(checked.exitCode, 1) << checked.err;
+		EXPECT_NE(checked.out.find("a.cpp:1:"), String::npos) << checked.out;
+		EXPECT_EQ(written.exitCode, 0) << written.err;
+		EXPECT_EQ(result, "int a = 0;\n");
+#endif
+	}
 }
 
 /**/
