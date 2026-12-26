@@ -2,6 +2,10 @@
 
 /**/
 
+#include "RetireFrames.hpp"
+
+/**/
+
 import Engine.Common;
 import Engine.Graphics;
 import Engine.Graphics.Scene.Gpu;
@@ -86,8 +90,6 @@ namespace {
 		const f32 x_,
 		const InstanceMotion motion_ = InstanceMotion::eContinuous
 	);
-
-	void retire(ref<Tables> tables_);
 
 	[[nodiscard]] u64 spawnsIn(ref<const SceneUploads> uploads_);
 
@@ -288,6 +290,31 @@ namespace hg::test {
 		Logger::destroy();
 	}
 
+	TEST(GpuSceneTablesHost, RefusedAllocationIsCounted) {
+		Logger::setup();
+
+		{
+			auto t = Tables { { .maximumInstances = 256u } };
+			const auto ids = dynamics(t.tables, 256u);
+			EXPECT_EQ(t.tables.stats().refused, 0u);
+
+			EXPECT_FALSE(t.tables.allocateDynamic().has_value());
+			EXPECT_EQ(t.tables.stats().refused, 1u);
+
+			auto members = Vector<InstanceId>(1uz);
+			const auto centres = Vector<math::fvec3>(1uz);
+			EXPECT_FALSE(t.tables.allocateGroup({}, true, centres, members).has_value());
+			EXPECT_EQ(t.tables.stats().refused, 2u);
+
+			t.tables.free(ids.front());
+			hg::test::frames(*t.queue, 4u);
+			EXPECT_TRUE(t.tables.allocateDynamic().has_value());
+			EXPECT_EQ(t.tables.stats().refused, 2u);
+		}
+
+		Logger::destroy();
+	}
+
 	TEST(GpuSceneTablesHost, ConcurrentTakesStayInsideTheTables) {
 		constexpr auto threads = 4u;
 		constexpr auto rounds = 200u;
@@ -447,7 +474,7 @@ namespace hg::test {
 
 		t.tables.free(id);
 		t.draw();
-		retire(t);
+		hg::test::frames(*t.queue, 4u);
 
 		const auto reused = dynamic(t.tables);
 		ASSERT_EQ(reused.index, id.index);
@@ -632,7 +659,7 @@ namespace hg::test {
 		t.draw();
 
 		t.tables.free(drawn);
-		retire(t);
+		hg::test::frames(*t.queue, 4u);
 		const auto reused = dynamic(t.tables);
 		ASSERT_EQ(reused.index, drawn.index);
 		for (const auto id : spawned) {
@@ -672,7 +699,7 @@ namespace hg::test {
 			t.tables.free(id);
 		}
 		t.draw();
-		retire(t);
+		hg::test::frames(*t.queue, 4u);
 
 		const auto spawned = dynamics(t.tables, 600u);
 		for (const auto id : spawned) {
@@ -738,7 +765,7 @@ namespace hg::test {
 		t.draw();
 
 		t.tables.free(ids[0]);
-		retire(t);
+		hg::test::frames(*t.queue, 4u);
 		const auto reused = dynamic(t.tables);
 		ASSERT_EQ(reused.index, ids[0].index);
 		put(t.tables, reused, 2.F);
@@ -963,12 +990,6 @@ namespace {
 
 	void put(ref<GpuSceneTables> tables_, const InstanceId id_, const f32 x_, const InstanceMotion motion_) {
 		tables_.write(id_, placed(x_), InstanceRefs { .flags = static_cast<u32>(InstanceFlag::eVisible) }, motion_);
-	}
-
-	void retire(ref<Tables> tables_) {
-		for (auto i = 0u; i < 4u; ++i) {
-			tables_.queue->extract([] { return 1uLL; }, 1uLL);
-		}
 	}
 
 	u64 spawnsIn(ref<const SceneUploads> uploads_) {

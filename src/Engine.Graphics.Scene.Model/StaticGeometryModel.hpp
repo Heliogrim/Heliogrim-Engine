@@ -51,8 +51,6 @@ namespace hg::engine::graphics::scene {
 		smr<StaticGeometryResource> _staticGeometryResource;
 
 		Opt<InstanceId> _gpuInstance;
-		/** Last geometry seen; keeps a failed allocation from being retried every update. */
-		GeometryId _gpuGeometry {};
 
 	private:
 		void writeGpuInstance(const ptr<render::RenderSceneSystem> system_);
