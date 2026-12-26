@@ -1,11 +1,11 @@
 #pragma once
 
 #include "__fwd.hpp"
-#include "EffectUsagePattern.hpp"
 #include "MaterialEffect.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Graphics.Types;
 #endif
 
 namespace hg::engine::graphics::material {
