@@ -6,6 +6,7 @@
 import Engine.Common;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
+import std;
 #endif
 
 namespace ReflowModule {
@@ -141,8 +142,10 @@ namespace ReflowModule {
 	public:
 		Vector<string> log;
 		engine::reflow::EventRouter router;
+
 		engine::reflow::BindingScheduler scheduler;
 		std::chrono::steady_clock::time_point now {};
+
 		sptr<engine::reflow::Window> window;
 		sptr<Container> a;
 		sptr<Container> b;

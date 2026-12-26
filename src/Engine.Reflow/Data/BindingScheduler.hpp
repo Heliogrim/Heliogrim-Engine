@@ -30,12 +30,13 @@ namespace hg::engine::reflow {
 
 	private:
 		/* Detach empties an entry, so that the lists may change while a tick walks them. */
+		Vector<ptr<BindingBase>> _attached;
+		u32 _attachCount = 0u;
+
 		/* Own Stream list (deferred changes): an entry is a due mark on a binding, merged and kept while the widget is hidden or
 		 * edited, not a change to apply once, so ApplyQueue does not fit. */
-		Vector<ptr<BindingBase>> _attached;
 		Vector<ptr<BindingBase>> _queue;
 		Vector<ptr<BindingBase>> _running;
-		u32 _attachCount = 0u;
 
 	public:
 		/* Due at once. */

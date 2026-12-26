@@ -8,9 +8,12 @@
 
 import Editor.UI;
 import Engine.Common;
+import Engine.Input;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
+import std;
 
+using namespace hg::engine::reflow;
 using namespace hg;
 
 namespace ReflowModule {
@@ -79,8 +82,6 @@ namespace ReflowModule {
 	}
 
 	TEST(InputAssetField, ContentFitsOneTextLine) {
-		using namespace engine::reflow;
-
 		const auto field = editor::ui::InputAsset::makeField();
 		const auto& attr = field->getContent()->getLayoutAttributes();
 		const auto& padding = attr.valueOf<attr::BoxLayout::padding>();
@@ -96,8 +97,6 @@ namespace ReflowModule {
 	}
 
 	TEST(InputSelect, InputSelectShowsBoundValue) {
-		using namespace engine::reflow;
-
 		const auto content = make_sptr<uikit::Stack>();
 		const auto text = make_sptr<uikit::Text>();
 		const auto select = make_sptr<editor::ui::InputSelect>(clone(content), clone(text));
@@ -131,8 +130,6 @@ namespace ReflowModule {
 	}
 
 	TEST(InputSelect, IsEmptyWhileMissing) {
-		using namespace engine::reflow;
-
 		const auto content = make_sptr<uikit::Stack>();
 		const auto text = make_sptr<uikit::Text>();
 		const auto select = make_sptr<editor::ui::InputSelect>(clone(content), clone(text));
@@ -180,7 +177,6 @@ namespace ReflowModule {
 
 	protected:
 		void SetUp() override {
-			using namespace engine::reflow;
 			::hg::test::TestWindowManager::install();
 
 			const auto content = make_sptr<uikit::Stack>();
@@ -238,8 +234,6 @@ namespace ReflowModule {
 	}
 
 	TEST_F(InputSelectMenu, MissingValueClosesTheOpenMenu) {
-		using namespace engine::reflow;
-
 		BindingScheduler scheduler;
 		window->setBindingScheduler(&scheduler);
 		Opt<String> source = Some(String { "Second" });

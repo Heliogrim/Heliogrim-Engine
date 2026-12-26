@@ -271,22 +271,24 @@ namespace hg::engine::reflow {
 		Vector<sptr<BindingBase>> _bindings;
 
 	public:
-		[[nodiscard]] ptr<BindingScheduler> getBindingScheduler() const noexcept;
-
 		/* Takes the scheduler of the parent; an invalidation also clears the context caches of the subtree. */
 		bool updateBindingScheduler(const bool invalidate_);
 
+		[[nodiscard]] ptr<BindingScheduler> getBindingScheduler() const noexcept;
+
+	protected:
+		void moveBindings(const ptr<BindingScheduler> scheduler_);
+
+	public:
+		/* Replaces the binding of the same slot; attaches when mounted. */
+		void setBinding(sptr<BindingBase> binding_);
+
+	public:
 		/* A bound slot which is being edited keeps its binding due. */
 		[[nodiscard]] virtual bool defersBinding(const StringView slot_) const noexcept;
 
 		/* Called only on a change. */
 		virtual void onBindingMissing(const StringView slot_, const bool missing_);
-
-		/* Replaces the binding of the same slot; attaches when mounted. */
-		void setBinding(sptr<BindingBase> binding_);
-
-	protected:
-		void moveBindings(const ptr<BindingScheduler> scheduler_);
 
 		/**
 		 * Layout- & Graphics-Rendering

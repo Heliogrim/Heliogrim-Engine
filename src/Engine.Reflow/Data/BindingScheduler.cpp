@@ -13,6 +13,8 @@ using namespace hg;
 namespace {
 	[[nodiscard]] std::chrono::steady_clock::duration periodOf(const PollRate rate_) noexcept;
 
+	/**/
+
 	[[nodiscard]] bool isRunnable(ref<Widget> widget_, const StringView slot_) noexcept;
 }
 
@@ -134,6 +136,8 @@ namespace {
 			std::unreachable();
 		}
 	}
+
+	/**/
 
 	bool isRunnable(ref<Widget> widget_, const StringView slot_) noexcept {
 		/* shortcut: walks every ancestor per due binding, cache the visibility on the widget when deep trees show up in a profile */
