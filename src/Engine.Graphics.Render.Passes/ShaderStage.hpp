@@ -18,4 +18,14 @@ namespace hg::engine::render::graph {
 		const accel::lang::ir::EntryKind entry_,
 		const std::span<const VertexInput> vertexInputs_ = {}
 	);
+
+	/** As above over `source_`, `name_` naming it in diagnostics; `includes_` resolves its `#include`s. */
+	[[nodiscard]] smr<accel::Stage> parseStage(
+		const StringView name_,
+		const accel::lang::AslSource source_,
+		const ShaderReaderRef includes_,
+		const accel::StageFlagBits stage_,
+		const accel::lang::ir::EntryKind entry_,
+		const std::span<const VertexInput> vertexInputs_ = {}
+	);
 }
