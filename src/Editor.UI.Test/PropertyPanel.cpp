@@ -5,6 +5,7 @@
 #include <Engine.Common/__macro.hpp>
 #include <Heliogrim.Test/SpawnEngine.hpp>
 
+#include "PanelTestKit.hpp"
 #include "TestWindowManager.hpp"
 
 import Editor.UI;
@@ -16,12 +17,6 @@ import Engine.Common;
 import Engine.Core;
 import Engine.Graphics.Components;
 import Engine.Input;
-#if defined(HG_ALLOC_GATE)
-import Engine.Memory.Gate;
-#endif
-
-#include "PanelTestKit.hpp"
-
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import Heliogrim.Actors;
@@ -34,17 +29,6 @@ namespace eui = ::hg::editor::ui;
 
 namespace hg::test {
 	namespace {
-		/* An actor in a volatile domain; the first component is its root. */
-		template <class... Components_>
-		[[nodiscard]] VolatileActor<> spawnActor() {
-			auto& registry = *ActorModule::get()->getRegistry();
-			auto created = CreateActor();
-			((::hg::discard = created->addComponent<Components_>()), ...);
-
-			auto* moved = registry.moveActor(created.release(), registry.acquireDomain());
-			return VolatileActor<> { std::move(moved) };
-		}
-
 		/* In serial order. */
 		[[nodiscard]] std::vector<ptr<HierarchyComponent>> componentsOf(ref<const VolatileActor<>> actor_) {
 			auto components = std::vector<ptr<HierarchyComponent>> {};
@@ -105,8 +89,9 @@ namespace hg::test {
 		}
 
 		void select(ref<const VolatileActor<>> actor_) {
-			model.scene.selected.next(nmpt<Actor> { actor_.get() });
-			// The first tick runs the section list, the second the fields it marked.
+			model.scene.selected.set(eui::service::keyOf(nmpt<Actor> { actor_.get() }));
+			// The first tick runs the watch, the second the section list, the third the fields it marked.
+			host->tick();
 			host->tick();
 			host->tick();
 		}
@@ -185,7 +170,8 @@ namespace hg::test {
 		select(actor);
 		ASSERT_EQ(sections().size(), 2u);
 
-		model.scene.selected.next(nullptr);
+		model.scene.selected.set({});
+		host->tick();
 		host->tick();
 
 		EXPECT_TRUE(sections().empty());
@@ -194,7 +180,8 @@ namespace hg::test {
 	TEST_F(PropertyPanel, ComponentSelectionShowsThatComponentOnly) {
 		const auto actor = spawnActor<HierarchyComponent, PointLightComponent>();
 
-		model.scene.selected.next(nmpt<HierarchyComponent> { componentsOf(actor)[1] });
+		model.scene.selected.set(eui::service::keyOf(nmpt<HierarchyComponent> { componentsOf(actor)[1] }));
+		host->tick();
 		host->tick();
 
 		EXPECT_EQ(titles(), (Titles { "Local Transform", "Lighting" }));
@@ -308,7 +295,7 @@ namespace hg::test {
 
 		controller.reset();
 		place(componentsOf(actor)[0], 3.F);
-		model.scene.selected.next(nullptr);
+		model.scene.selected.set({});
 		host->tick(std::chrono::milliseconds { 250 });
 
 		EXPECT_EQ(container->children()->size(), 2u);
@@ -319,14 +306,6 @@ namespace hg::test {
 		#if !defined(HG_ALLOC_GATE)
 		GTEST_SKIP() << "needs HG_ALLOC_GATE";
 		#endif
-
-		const auto allocations = []() -> u64 {
-			#if defined(HG_ALLOC_GATE)
-			return ::hg::engine::memory::gate::thisThread().totalAllocs;
-			#else
-			return 0u;
-			#endif
-		};
 
 		const auto actor = spawnActor<HierarchyComponent, PointLightComponent>();
 		select(actor);
@@ -406,7 +385,8 @@ namespace hg::test {
 		positionX(sections()[1])->setEditText("7");
 		std::static_pointer_cast<eui::Collapse>(sections()[1])->collapse();
 
-		model.scene.selected.next(nullptr);
+		model.scene.selected.set({});
+		host->tick();
 
 		EXPECT_EQ(actors.firstX(), 7.F);
 	}
@@ -517,12 +497,27 @@ namespace hg::test {
 		const auto input = positionX(before[1]);
 		input->setEditText("7");
 
-		model.scene.selected.next(nmpt<Actor> { actors.second.get() });
-		select(actors.first);
+		model.scene.selected.set(eui::service::keyOf(nmpt<Actor> { actors.second.get() }));
+		model.scene.selected.set(eui::service::keyOf(nmpt<Actor> { actors.first.get() }));
+		host->tick();
 
 		EXPECT_EQ(sections(), before);
 		EXPECT_EQ(positionX(sections()[1]), input);
-		EXPECT_EQ(input->value(), 7.0);
+		EXPECT_TRUE(input->isDirty());
+		EXPECT_EQ(actors.firstX(), 1.F);
+		EXPECT_EQ(actors.secondX(), 2.F);
+	}
+
+	TEST_F(PropertyPanel, SelectionChangeSettlesInTheTick) {
+		const auto actors = PlacedActors {};
+		select(actors.first);
+		const auto input = positionX(sections()[1]);
+		input->setEditText("7");
+
+		model.scene.selected.set(eui::service::keyOf(nmpt<Actor> { actors.second.get() }));
+		EXPECT_EQ(actors.firstX(), 1.F);
+		host->tick();
+
 		EXPECT_EQ(actors.firstX(), 7.F);
 		EXPECT_EQ(actors.secondX(), 2.F);
 	}
@@ -541,12 +536,19 @@ namespace hg::test {
 		extra->setEditText("5");
 		::hg::discard = extra->onInputChange(
 			[this, &third](const auto&) {
-				model.scene.selected.next(nmpt<Actor> { third.get() });
+				model.scene.selected.set(eui::service::keyOf(nmpt<Actor> { third.get() }));
 				return EventResponse::eConsumed;
 			}
 		);
 
-		select(actors.second);
+		model.scene.selected.set(eui::service::keyOf(nmpt<Actor> { actors.second.get() }));
+		host->tick();
+		/* A further tick settles only if the subject missed the selection of the commit. */
+		extra->setEditText("6");
+		host->tick();
+		EXPECT_TRUE(extra->isDirty());
+		/* The last tick fills the fields. */
+		host->tick();
 
 		EXPECT_EQ(input->value(), 3.0);
 		EXPECT_EQ(actors.firstX(), 7.F);
@@ -564,12 +566,19 @@ namespace hg::test {
 		extra->setEditText("5");
 		::hg::discard = extra->onInputChange(
 			[this, &actors](const auto&) {
-				model.scene.selected.next(nmpt<Actor> { actors.first.get() });
+				model.scene.selected.set(eui::service::keyOf(nmpt<Actor> { actors.first.get() }));
 				return EventResponse::eConsumed;
 			}
 		);
 
-		select(actors.second);
+		model.scene.selected.set(eui::service::keyOf(nmpt<Actor> { actors.second.get() }));
+		host->tick();
+		/* A further tick settles only if the subject missed the selection of the commit. */
+		extra->setEditText("6");
+		host->tick();
+		EXPECT_TRUE(extra->isDirty());
+		/* The last tick fills the fields. */
+		host->tick();
 
 		EXPECT_EQ(input->value(), 7.0);
 		EXPECT_EQ(actors.firstX(), 7.F);

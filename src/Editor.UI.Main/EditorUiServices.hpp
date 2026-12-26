@@ -10,7 +10,6 @@ namespace hg::editor::ui::service {
 	class ContextService;
 	class InputService;
 	class PropertyService;
-	class SceneHierarchyService;
 }
 
 namespace hg::editor::ui {
@@ -19,6 +18,5 @@ namespace hg::editor::ui {
 		SharedPtr<service::ContextService> contextService;
 		SharedPtr<service::InputService> inputService;
 		SharedPtr<service::PropertyService> propertyService;
-		SharedPtr<service::SceneHierarchyService> sceneHierarchyService;
 	};
 }

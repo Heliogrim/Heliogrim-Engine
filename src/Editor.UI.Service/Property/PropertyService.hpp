@@ -9,10 +9,6 @@ import Engine.Common;
 #endif
 
 namespace hg::editor::ui::service {
-	struct SceneHierarchyEntry;
-}
-
-namespace hg::editor::ui::service {
 	class PropertyService :
 		public UiService {
 	public:

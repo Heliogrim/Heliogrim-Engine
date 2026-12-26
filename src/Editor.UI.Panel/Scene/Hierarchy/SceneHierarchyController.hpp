@@ -1,24 +1,22 @@
 #pragma once
 
+#include "SceneHierarchyModel.hpp"
+
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Editor.UI.Main;
+import Engine.ACS;
 import Engine.Common;
 #endif
 
 namespace hg::editor::ui {
-	class SceneHierarchyModel;
 	class SceneHierarchyView;
-}
-
-namespace hg::editor::ui::service {
-	class SceneHierarchyService;
-	struct SceneHierarchyEntry;
 }
 
 namespace hg::editor::ui {
 	struct SceneHierarchyOptions {
 		ref<EditorUiModel> editorUiModel;
-		SharedPtr<service::SceneHierarchyService> service;
+		/* Claims a level while its actors are read; empty reads without a claim. */
+		SceneHierarchyClaim claim {};
 	};
 
 	/**/
@@ -34,19 +32,20 @@ namespace hg::editor::ui {
 		UniquePtr<SceneHierarchyModel> _model;
 		UniquePtr<SceneHierarchyView> _view;
 
-		decltype(EditorUiModel::Scene::selected)::subscription_type _selectSubscribe;
-		decltype(EditorUiModel::Scene::instance)::subscription_type _sceneSubscribe;
-
 	public:
 		void setup(mref<SceneHierarchyOptions> options_);
 
 	public:
-		[[nodiscard]] ref<const SceneHierarchyModel> getModel() const noexcept;
+		[[nodiscard]] ref<SceneHierarchyModel> getModel() noexcept;
 
 		[[nodiscard]] ref<const SceneHierarchyView> getView() const noexcept;
 
+		[[nodiscard]] ref<EditorUiModel> getEditorModel() const noexcept;
+
+		[[nodiscard]] ref<const engine::acs::ComponentKey> getSelected() const noexcept;
+
 	public:
-		void onSelectionChange(std::span<service::SceneHierarchyEntry> selected_);
+		void select(ref<const engine::acs::ComponentKey> key_);
 	};
 
 	/**/

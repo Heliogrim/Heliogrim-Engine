@@ -12,30 +12,15 @@ PropertyModel::PropertyModel(SharedPtr<service::PropertyService> service_) :
 
 PropertyModel::~PropertyModel() = default;
 
-void PropertyModel::changeSubject(
-	ref<const Variant<std::nullptr_t, nmpt<Actor>, nmpt<HierarchyComponent>>> subject_,
-	ref<const sptr<Widget>> panel_
-) {
+void PropertyModel::changeSubject(ref<const Signal<engine::acs::ComponentKey>> selected_, ref<const sptr<Widget>> panel_) {
 
-	auto key = engine::acs::ComponentKey {};
-	if (subject_.is<nmpt<Actor>>()) {
-		key = service::keyOf(subject_.as<nmpt<Actor>>());
-
-	} else if (subject_.is<nmpt<HierarchyComponent>>()) {
-		key = service::keyOf(subject_.as<nmpt<HierarchyComponent>>());
-	}
-
-	/* Counted before the check, so that a commit which selects the current subject again wins too. */
-	const auto change = ++_changes;
-	if (service::sameSubject(key, _subject.value())) {
+	if (service::sameSubject(selected_.value(), _subject.value())) {
 		return;
 	}
 
-	/* A commit runs listeners, which may change the selection again. The latest one wins. */
+	/* A commit runs listeners, which may change the selection again, so it is read afterwards. */
 	settleEdits(panel_);
-	if (change == _changes) {
-		_subject.set(key);
-	}
+	_subject.set(selected_.value());
 }
 
 sptr<PropertySectionList> PropertyModel::sections() const {

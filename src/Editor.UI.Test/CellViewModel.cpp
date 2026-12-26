@@ -2,6 +2,8 @@
 
 /**/
 
+#include "PanelTestKit.hpp"
+
 import Editor.UI.Main;
 import Editor.UI.Panel;
 import Engine.ACS;
@@ -217,8 +219,11 @@ namespace hg::test {
 		auto editor = EditorUiModel {};
 		const auto controller = makeCellView({ .editorUiModel = editor });
 		EXPECT_TRUE(cellLines(*controller).empty());
+		auto host = FieldHost {};
+		host.show(controller->getView().main);
 
-		editor.scene.instance.next(nmpt<core::Universe> { universe.get() });
+		editor.scene.instance.set(nmpt<core::Universe> { universe.get() });
+		host.tick();
 		ASSERT_EQ(controller->getModel().cellStreaming(), std::addressof(cellStreaming));
 
 		const auto expectViewMatchesRows = [&](const size_t count_) {
@@ -257,9 +262,59 @@ namespace hg::test {
 		controller->onInspect(true);
 		EXPECT_EQ(controller->getModel().viewportTarget(), StreamTarget::eLoaded);
 
-		editor.scene.instance.next(nmpt<core::Universe> { nullptr });
+		editor.scene.instance.set(nmpt<core::Universe> { nullptr });
+		host.tick();
 		EXPECT_EQ(controller->getModel().cellStreaming(), nullptr);
 		expectViewMatchesRows(0uz);
+	}
+
+	TEST(CellViewController, RefreshShowsTheCurrentUniverse) {
+		auto backend = InstantBackend {};
+		const auto root = core::make_root_like_level();
+		auto levels = DenseSet<Arci<core::Level>> {};
+		levels.insert(clone(root));
+		auto universe = make_uptr<core::Universe>(make_uptr<NullScene>(), ::hg::move(levels));
+		auto& cellStreaming = universe->getCellStreaming();
+
+		auto manifest = CellManifest {};
+		ASSERT_TRUE(manifest.addLayer(LayerDesc { cave, "cave", -512.F, -16.F }).has_value());
+		manifest.upsert(rowOf(keyOf(0), root->guid()));
+		manifest.upsert(rowOf(keyOf(5, cave), root->guid()));
+		cellStreaming.setManifest(::hg::move(manifest));
+		cellStreaming.setBackend(backend);
+		cellStreaming.step();
+
+		auto editor = EditorUiModel {};
+		const auto controller = makeCellView({ .editorUiModel = editor });
+
+		editor.scene.instance.set(nmpt<core::Universe> { universe.get() });
+		controller->onRefresh();
+		EXPECT_EQ(controller->getModel().cellStreaming(), std::addressof(cellStreaming));
+		EXPECT_EQ(cellLines(*controller).size(), 1uz);
+
+		/* A refresh of the same universe keeps the selected layer. */
+		controller->onSelectLayer(cave);
+		controller->onRefresh();
+		EXPECT_EQ(controller->getModel().layer(), cave);
+		EXPECT_EQ(cellLines(*controller).size(), 1uz);
+	}
+
+	TEST(CellViewController, PanelOutlivesTheController) {
+		const auto root = core::make_root_like_level();
+		auto levels = DenseSet<Arci<core::Level>> {};
+		levels.insert(clone(root));
+		auto universe = make_uptr<core::Universe>(make_uptr<NullScene>(), ::hg::move(levels));
+
+		auto editor = EditorUiModel {};
+		auto controller = makeCellView({ .editorUiModel = editor });
+		auto host = FieldHost {};
+		host.show(controller->getView().main);
+
+		controller.reset();
+		/* The panel stays mounted, its watch must not reach the dead controller. */
+		editor.scene.instance.set(nmpt<core::Universe> { universe.get() });
+		host.tick();
+		host.reflow();
 	}
 
 	/*

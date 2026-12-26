@@ -8,23 +8,16 @@ import Engine.Cell;
 import Engine.Common;
 import Engine.Core;
 import Engine.Level;
+import Engine.Reflow;
 
 using namespace hg::editor::ui;
+using namespace hg::engine::reflow;
 using namespace hg;
 
 CellViewController::CellViewController(ref<EditorUiModel> editor_) :
 	_editor(editor_),
 	_model(),
-	_view(),
-	_sceneSubscribe(
-		editor_.scene.instance.subscribe(
-			[&](const auto&) {
-				if (_model != nullptr) {
-					bindCellStreaming();
-				}
-			}
-		)
-	) {
+	_view() {
 	if (const auto engine = engine::Engine::getEngine(); engine != nullptr) {
 		_universeRemoveHook = engine->getEmitter().on<engine::core::UniverseRemoveEvent>(
 			[this](ref<const engine::core::UniverseRemoveEvent> event_) {
@@ -40,12 +33,16 @@ CellViewController::~CellViewController() {
 	if (const auto engine = engine::Engine::getEngine(); engine != nullptr && _universeRemoveHook != 0uLL) {
 		engine->getEmitter().remove<engine::core::UniverseRemoveEvent>(_universeRemoveHook);
 	}
-	::hg::move(_sceneSubscribe).unsubscribe();
+	/* The panel may outlive the controller, so the watch which refers to it is replaced. */
+	if (_view != nullptr) {
+		watch(*_view->main, "instance", _editor.scene.instance.source(), [](const auto&) {});
+	}
 }
 
 void CellViewController::setup(mref<CellViewOptions>) {
 	_view = makeCellViewView(*this);
 	_model = make_uptr<CellViewModel>();
+	watch(*_view->main, "instance", _editor.scene.instance.source(), [this](const auto&) { bindCellStreaming(); });
 	bindCellStreaming();
 }
 
@@ -69,7 +66,7 @@ void CellViewController::onUnpin(const engine::cell::CellKey key_) {
 
 void CellViewController::onRefresh() {
 	_model->refresh();
-	redraw();
+	bindCellStreaming();
 }
 
 ref<const CellViewModel> CellViewController::getModel() const noexcept {
@@ -81,7 +78,7 @@ ref<const CellViewView> CellViewController::getView() const noexcept {
 }
 
 void CellViewController::bindCellStreaming() {
-	const auto& scene = _editor.scene.instance.peek();
+	const auto& scene = _editor.scene.instance.value();
 	auto cellStreaming = ptr<engine::cell::CellStreaming> { nullptr };
 	if (scene.is<nmpt<engine::core::Universe>>()) {
 		const auto universe = scene.as<nmpt<engine::core::Universe>>();
@@ -89,7 +86,10 @@ void CellViewController::bindCellStreaming() {
 			cellStreaming = std::addressof(universe->getCellStreaming());
 		}
 	}
-	_model->setCellStreaming(cellStreaming);
+	/* Setting it again would drop the selected layer. */
+	if (cellStreaming != _model->cellStreaming()) {
+		_model->setCellStreaming(cellStreaming);
+	}
 	redraw();
 }
 

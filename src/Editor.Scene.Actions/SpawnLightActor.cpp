@@ -1,11 +1,10 @@
 #include "SpawnLightActor.hpp"
 
-import Editor.Core;
-import Editor.UI.Main;
 import Engine.ACS;
 import Engine.Common;
 import Engine.Core;
 import Engine.Graphics.Components;
+import Engine.Level;
 import Heliogrim;
 import Heliogrim.Actors;
 
@@ -71,13 +70,6 @@ Opt<ActorRef<>> spawnLightActorImpl(ref<const math::Location> location_, ref<con
 
 	/**/
 
-	const auto editorUi = static_cast<ptr<editor::EditorUI>>(
-		editor::EditorEngine::getEngine()->getModules().getSubModule(editor::EditorUIDepKey)
-	);
-	editorUi->getEditorModel().scene.instance.next(universe.unwrap().get());
-
-	/**/
-
 	return actorRef;
 }
 
@@ -93,11 +85,4 @@ void despawnLightActorImpl(ref<const ActorRef<>> actorRef_) {
 		return;
 	}
 	universe.destroyActor(std::addressof(actor.value()));
-
-	/**/
-
-	const auto editorUi = static_cast<ptr<editor::EditorUI>>(
-		editor::EditorEngine::getEngine()->getModules().getSubModule(editor::EditorUIDepKey)
-	);
-	editorUi->getEditorModel().scene.instance.next(universe.unwrap().get());
 }

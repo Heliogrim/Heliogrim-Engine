@@ -56,7 +56,7 @@ namespace hg::editor {
 		mutable concurrent::FiberMutex _logMtx;
 		mutable concurrent::FiberMutex _historyMtx;
 
-		// destroy() sets _stopping, then waits until every call that entered apply/undo/reapply (parked ones included) has left.
+		// destroy() sets _stopping, then waits until every call that entered apply/undo/reapply/tryRead (parked ones included) has left.
 		mutable std::atomic_bool _stopping { false };
 		mutable std::atomic<u32> _inFlight { 0u };
 		mutable std::atomic_bool _drainSet { false };
@@ -76,6 +76,13 @@ namespace hg::editor {
 		Result<void, std::runtime_error> undo() const;
 
 		Result<void, std::runtime_error> reapply() const;
+
+		/**
+		 * Runs read_ under a shared lock on key_ (the key actions use in ActionClaim::key) without waiting for the claim.
+		 * Returns false, without calling read_, while an action holds or awaits the key for writing (an action without claims
+		 * holds every key) or the manager is stopping. read_ must not apply an action.
+		 */
+		[[nodiscard]] bool tryRead(const std::uintptr_t key_, FnRef<void()> read_) const;
 	};
 }
 

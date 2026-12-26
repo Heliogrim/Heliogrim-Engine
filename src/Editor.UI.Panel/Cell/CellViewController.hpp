@@ -30,7 +30,6 @@ namespace hg::editor::ui {
 		UniquePtr<CellViewModel> _model;
 		UniquePtr<CellViewView> _view;
 
-		decltype(EditorUiModel::Scene::instance)::subscription_type _sceneSubscribe;
 		u64 _universeRemoveHook = 0uLL;
 
 	public:

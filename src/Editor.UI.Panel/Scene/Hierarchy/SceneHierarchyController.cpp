@@ -1,49 +1,29 @@
 #include "SceneHierarchyController.hpp"
 
-#include "SceneHierarchyModel.hpp"
+#include "SceneHierarchyList.hpp"
 #include "SceneHierarchyView.hpp"
 
-import Editor.UI.Service;
+import Engine.Reflow;
+import std;
 
 using namespace hg::editor::ui;
 using namespace hg;
 
-SceneHierarchyController::SceneHierarchyController(
-	ref<EditorUiModel> editor_
-) :
-	_editor(editor_),
-	_model(),
-	_view(),
-	_selectSubscribe(
-		editor_.scene.selected.subscribe(
-			[&](const auto& selection_) {
-				if (_model != nullptr) {
-					_model->changeSelection(selection_);
-				}
-			}
-		)
-	),
-	_sceneSubscribe(
-		editor_.scene.instance.subscribe(
-			[&](const auto& scene_) {
-				if (_model != nullptr) {
-					_model->regenerateTreeItems(scene_);
-				}
-			}
-		)
-	) {}
+SceneHierarchyController::SceneHierarchyController(ref<EditorUiModel> editor_) :
+	_editor(editor_) {}
 
 SceneHierarchyController::~SceneHierarchyController() {
-	::hg::move(_sceneSubscribe).unsubscribe();
-	::hg::move(_selectSubscribe).unsubscribe();
+	if (_view != nullptr) {
+		_view->list->detach();
+	}
 }
 
 void SceneHierarchyController::setup(mref<SceneHierarchyOptions> options_) {
+	_model = make_uptr<SceneHierarchyModel>(_editor, ::hg::move(options_.claim));
 	_view = makeSceneHierarchyView(*this);
-	_model = makeSceneHierarchyModel(*_view, ::hg::move(options_.service));
 }
 
-ref<const SceneHierarchyModel> SceneHierarchyController::getModel() const noexcept {
+ref<SceneHierarchyModel> SceneHierarchyController::getModel() noexcept {
 	return *_model;
 }
 
@@ -51,24 +31,16 @@ ref<const SceneHierarchyView> SceneHierarchyController::getView() const noexcept
 	return *_view;
 }
 
-void SceneHierarchyController::onSelectionChange(std::span<service::SceneHierarchyEntry> selected_) {
+ref<EditorUiModel> SceneHierarchyController::getEditorModel() const noexcept {
+	return _editor;
+}
 
-	if (selected_.empty()) {
-		_editor.scene.selected.next(nullptr);
-		return;
-	}
+ref<const engine::acs::ComponentKey> SceneHierarchyController::getSelected() const noexcept {
+	return _editor.scene.selected.value();
+}
 
-	const auto& first = selected_.front();
-	if (first.value.is<nmpt<Actor>>()) {
-		_editor.scene.selected.next(first.value.as<nmpt<Actor>>());
-		return;
-	}
-
-	if (first.value.is<nmpt<HierarchyComponent>>()) {
-		_editor.scene.selected.next(first.value.as<nmpt<HierarchyComponent>>());
-		return;
-	}
-
+void SceneHierarchyController::select(ref<const engine::acs::ComponentKey> key_) {
+	_editor.scene.selected.set(key_);
 }
 
 UniquePtr<SceneHierarchyController> editor::ui::makeSceneHierarchy(SceneHierarchyOptions options_) {
