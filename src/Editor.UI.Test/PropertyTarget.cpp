@@ -10,6 +10,10 @@
 import Editor.UI;
 import Editor.UI.Service;
 import Engine.ACS;
+import Engine.Assets;
+import Engine.Assets.Database;
+import Engine.Assets.System;
+import Engine.Assets.Type;
 import Engine.Common;
 import Engine.Core;
 import Engine.Graphics.Components;
@@ -438,6 +442,21 @@ namespace hg::test {
 		EXPECT_EQ(keyOf(nmpt<const HierarchyComponent> {}), acs::ComponentKey {});
 	}
 
+	TEST_F(PropertyTarget, SkyboxWithoutGeometryShowsAnEmptyDisabledField) {
+		auto pair = spawnPair<SkyboxComponent>();
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto view = buildView("Skybox Component :: Geometry", nmpt<const HierarchyComponent> { pair.first }, targetOf(key));
+		ASSERT_NE(view, nullptr);
+
+		FieldHost host;
+		host.show(view);
+		host.reflow();
+
+		const auto input = std::static_pointer_cast<uikit::InputText>(childOf(childOf(view, 0), 1));
+		EXPECT_FALSE(input->isEnabled());
+		EXPECT_TRUE(input->valueText()->getText().empty());
+	}
+
 	TEST_F(PropertyTarget, ActorWithoutRootHasNoValue) {
 		auto& registry = *ActorModule::get()->getRegistry();
 		auto created = CreateActor();
@@ -657,5 +676,146 @@ namespace hg::test {
 		}
 		EXPECT_FALSE(toggleAt(view, 1)->value());
 		EXPECT_TRUE(toggleAt(view, 2)->value());
+	}
+
+	namespace {
+		/* A registry of its own; the test engine has no asset module. */
+		struct GeometryAssets {
+			assets::AssetRegistry registry {};
+			size_t made = 0u;
+
+			GeometryAssets() {
+				registry.setup();
+			}
+
+			[[nodiscard]] StaticGeometryAssetHandle make(const size_t materialCount_) {
+				const auto guid = generate_asset_guid();
+				// The registry refuses a second asset at the same url
+				const auto name = std::format("geometry-{}", ++made);
+				auto materials = AutoArray<AssetGuid> {};
+				for (auto idx = size_t { 0u }; idx < materialCount_; ++idx) {
+					materials.push_back(AssetGuid {});
+				}
+
+				auto concrete = Arci<assets::StaticGeometry>::create(
+					AssetGuid { guid },
+					StringView { name.c_str() },
+					assets::AssetReferenceUrl { engine::storage::ArchiveUrl {} },
+					assets::AssetUrl { assets::AssetPath { "test" }, assets::AssetName { name.c_str() } },
+					Vector<fs::Url> {},
+					std::move(materials)
+				);
+				EXPECT_TRUE(registry.insert(assets::system::AssetDescriptor { concrete->arci_from_this<assets::Asset>() }));
+
+				auto database = AssetDatabase { nmpt<assets::IAssetRegistry> { &registry } };
+				return database.find<StaticGeometryAssetHandle>(guid).value;
+			}
+		};
+
+		/* The material rows of the static geometry section. */
+		[[nodiscard]] sptr<Widget> materialRows(const sptr<Widget>& view_) {
+			return childOf(childOf(view_, 1), 1);
+		}
+	}
+
+	TEST_F(PropertyTarget, SlotCountFollowsTheKey) {
+		GeometryAssets assets;
+		auto two = spawnPair<StaticGeometryComponent>();
+		auto none = spawnPair<StaticGeometryComponent>();
+		::hg::discard = two.first->setStaticGeometry(assets.make(2u));
+		::hg::discard = two.second->setStaticGeometry(assets.make(3u));
+
+		auto key = Signal<acs::ComponentKey> { keyOf(two.first) };
+		const auto view = buildView("Static Geometry Component", nmpt<const HierarchyComponent> { two.first }, targetOf(key));
+		ASSERT_NE(view, nullptr);
+		ASSERT_EQ(childOf(view, 1)->children()->size(), 2u);
+
+		FieldHost host;
+		host.show(view);
+		EXPECT_EQ(materialRows(view)->children()->size(), 2u);
+
+		key.set(keyOf(two.second));
+		host.tick(std::chrono::seconds { 1 });
+		EXPECT_EQ(materialRows(view)->children()->size(), 3u);
+
+		key.set(keyOf(none.first));
+		host.tick(std::chrono::seconds { 1 });
+		EXPECT_EQ(materialRows(view)->children()->size(), 0u);
+	}
+
+	TEST_F(PropertyTarget, SlotWithoutMaterialIsUnset) {
+		GeometryAssets assets;
+		auto pair = spawnPair<StaticGeometryComponent>();
+		::hg::discard = pair.first->setStaticGeometry(assets.make(2u));
+		ASSERT_TRUE(pair.first->getInstanceMaterials().empty());
+
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto view = buildView("Static Geometry Component", nmpt<const HierarchyComponent> { pair.first }, targetOf(key));
+		ASSERT_NE(view, nullptr);
+		ASSERT_EQ(childOf(view, 1)->children()->size(), 2u);
+
+		FieldHost host;
+		host.show(view);
+		host.tick(std::chrono::seconds { 1 });
+
+		const auto rows = materialRows(view);
+		ASSERT_EQ(rows->children()->size(), 2u);
+		EXPECT_EQ(std::static_pointer_cast<hg::editor::ui::InputSelect>(childOf(childOf(rows, 0), 1))->value(), "Unset");
+		EXPECT_EQ(std::static_pointer_cast<uikit::Text>(childOf(childOf(rows, 1), 1))->getText(), "Unset");
+	}
+
+	TEST_F(PropertyTarget, MaterialsBlockKeepsItsLayout) {
+		GeometryAssets assets;
+		auto two = spawnPair<StaticGeometryComponent>();
+		::hg::discard = two.first->setStaticGeometry(assets.make(2u));
+
+		auto key = Signal<acs::ComponentKey> { keyOf(two.first) };
+		const auto view = buildView("Static Geometry Component", nmpt<const HierarchyComponent> { two.first }, targetOf(key));
+		ASSERT_NE(view, nullptr);
+		ASSERT_EQ(childOf(view, 1)->children()->size(), 2u);
+
+		FieldHost host;
+		host.show(view);
+
+		/*
+		 * Three columns of 100, rows of 40, padding and gap of 4: 3 * 100 + 2 * 4 + 2 * 4
+		 * The first column is a third next to one gap instead of two, which shifts the other two by 4/3 and 2/3
+		 */
+		const auto layout = [&host]() {
+			host.window->setClientSize(math::vec2 { 316.F, 400.F });
+			ReflowState state;
+			const LayoutContext context { math::vec2 { 0.F }, math::vec2 { 316.F, 400.F }, 1.F };
+			ReflowEngine::tick(state, host.window, clone(context));
+		};
+		layout();
+
+		const auto block = childOf(view, 1);
+		const auto at = [&block](const sptr<Widget>& widget_) {
+			return widget_->getLayoutState().layoutOffset - block->getLayoutState().layoutOffset;
+		};
+
+		const auto materials = childOf(childOf(block, 0), 0);
+		EXPECT_FLOAT_EQ(at(materials).x, 4.F);
+		EXPECT_FLOAT_EQ(at(materials).y + materials->getLayoutState().layoutSize.y * 0.5F, 24.F);
+
+		const auto rows = materialRows(view);
+		ASSERT_EQ(rows->children()->size(), 2u);
+		for (size_t i = 0; i < 2; ++i) {
+			const auto label = childOf(childOf(rows, i), 0);
+			const auto field = childOf(childOf(rows, i), 1);
+			const auto y = 4.F + 44.F * static_cast<f32>(i);
+			/* Not 108 and 212: the first column lies next to one gap instead of two, which shifts the other two */
+			EXPECT_NEAR(at(label).x, 108.F + 4.F / 3.F, 0.01F) << "slot " << i;
+			EXPECT_FLOAT_EQ(at(label).y, y) << "slot " << i;
+			EXPECT_NEAR(at(field).x, 212.F + 2.F / 3.F, 0.01F) << "slot " << i;
+			EXPECT_FLOAT_EQ(at(field).y, y) << "slot " << i;
+		}
+		EXPECT_FLOAT_EQ(block->getLayoutState().layoutSize.y, 92.F);
+
+		::hg::discard = two.first->setStaticGeometry(assets.make(0u));
+		host.tick(std::chrono::seconds { 1 });
+		layout();
+		ASSERT_EQ(rows->children()->size(), 0u);
+		EXPECT_FLOAT_EQ(block->getLayoutState().layoutSize.y, 48.F);
 	}
 }

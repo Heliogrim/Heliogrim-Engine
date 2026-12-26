@@ -58,6 +58,30 @@ namespace {
 			}
 		};
 	}
+
+	/* What an asset text depends on; a rename of a loaded asset shows only once one of these changes. */
+	struct AssetState {
+		AssetGuid guid {};
+		bool valid = false;
+		bool loaded = false;
+
+		[[nodiscard]] bool operator==(ref<const AssetState>) const = default;
+	};
+
+	[[nodiscard]] AssetState stateOf(ref<const AssetHandle> handle_);
+
+	[[nodiscard]] String guidOrEmpty(ref<const AssetState> state_);
+
+	template <class Handle_>
+	[[nodiscard]] String nameOrGuid(ref<const AssetState> state_);
+
+	[[nodiscard]] u16 materialSlotCount(ref<const StaticGeometryComponent> component_);
+
+	[[nodiscard]] sptr<Widget> makeMaterialSlot(ref<const sptr<PropertyTarget>> target_, const u16 index_);
+
+	/** Lists the assets of Asset_ and writes the picked one to the subject the menu was opened for. */
+	template <class Asset_, class Write_>
+	void bindAssetMenu(ref<InputSelect> input_, ref<const sptr<PropertyTarget>> target_, Write_ write_);
 }
 
 void service::initPropertyService(ref<PropertyService> service_) {
@@ -796,23 +820,13 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					IsType<SkyboxComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
 			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
-				const auto component = target_->resolve<SkyboxComponent>();
-				if (component == nullptr) {
-					return make_sptr<uikit::VerticalLayout>();
-				}
-
-
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
-
-				/**/
 
 				{
 					auto row = make_sptr<uikit::HorizontalLayout>();
 					row->set<attr::BoxLayout::widthGrow>(1.F);
-					row->set<attr::FlexLayout::justify>(
-						ReflowSpacing::eSpaceBetween
-					);
+					row->set<attr::FlexLayout::justify>(ReflowSpacing::eSpaceBetween);
 
 					auto label = make_sptr<uikit::Text>();
 					label->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
@@ -821,66 +835,47 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto input = uikit::makeInputText();
 					bindSlot<attr::InputData::value>(
 						*input,
-						poll<String>(
-							[component]() {
-								const auto& asset = component->getSkyboxGeometry();
-								return asset.isValid() ? encodeGuid4228(asset.getAssetGuid()) : "";
-							}
-						)
+						target_->read<SkyboxComponent>(
+							[](ref<const SkyboxComponent> subject_) { return stateOf(subject_.getSkyboxGeometry()); }
+						) | map(guidOrEmpty)
 					);
+					input->disable();
 
 					row->addChild(hg::move(label));
 					row->addChild(hg::move(input));
-
 					list->addChild(hg::move(row));
 				}
 
-				/**/
-
 				{
 					auto grid = make_sptr<uikit::UniformGridLayout>();
-
 					grid->set<attr::BoxLayout::widthGrow>(1.F);
-					grid->set<attr::GridCell::cellMinHeight>(
-						{ ReflowUnitType::eAbsolute, 40.F }
-					);
-					grid->set<attr::GridCell::cellMaxHeight>(
-						{ ReflowUnitType::eAbsolute, 40.F }
-					);
-					grid->set<attr::GridCell::cellMinWidth>(
-						{ ReflowUnitType::eRelative, 1.F / 3.F }
-					);
-					grid->set<attr::GridCell::cellMaxWidth>(
-						{ ReflowUnitType::eRelative, 1.F / 3.F }
-					);
+					grid->set<attr::GridCell::cellMinHeight>({ ReflowUnitType::eAbsolute, 40.F });
+					grid->set<attr::GridCell::cellMaxHeight>({ ReflowUnitType::eAbsolute, 40.F });
+					grid->set<attr::GridCell::cellMinWidth>({ ReflowUnitType::eRelative, 1.F / 3.F });
+					grid->set<attr::GridCell::cellMaxWidth>({ ReflowUnitType::eRelative, 1.F / 3.F });
 
-					auto label = make_sptr<uikit::Text>();
-					label->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
-					label->setText("Materials");
+					auto materials = make_sptr<uikit::Text>();
+					materials->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
+					materials->setText("Materials");
 
-					auto slotLabel = make_sptr<uikit::Text>();
-					slotLabel->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
-					slotLabel->setText("Slot #1");
+					auto slot = make_sptr<uikit::Text>();
+					slot->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
+					slot->setText("Slot #1");
 
 					auto input = uikit::makeInputText();
 					bindSlot<attr::InputData::value>(
 						*input,
-						poll<String>(
-							[component]() {
-								const auto& asset = component->getSkyboxMaterial();
-								return asset.isValid() ? encodeGuid4228(asset.getAssetGuid()) : "";
-							}
-						)
+						target_->read<SkyboxComponent>(
+							[](ref<const SkyboxComponent> subject_) { return stateOf(subject_.getSkyboxMaterial()); }
+						) | map(guidOrEmpty)
 					);
+					input->disable();
 
-					grid->addChild(hg::move(label));
-					grid->addChild(hg::move(slotLabel));
+					grid->addChild(hg::move(materials));
+					grid->addChild(hg::move(slot));
 					grid->addChild(hg::move(input));
-
 					list->addChild(hg::move(grid));
 				}
-
-				/**/
 
 				return list;
 			}
@@ -1054,231 +1049,81 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					IsType<StaticGeometryComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
 			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
-				const auto component = target_->resolve<StaticGeometryComponent>();
-				if (component == nullptr) {
-					return make_sptr<uikit::VerticalLayout>();
-				}
-
-
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
-
-				/**/
 
 				{
 					auto row = make_sptr<uikit::HorizontalLayout>();
 					row->set<attr::BoxLayout::widthGrow>(1.F);
-					row->set<attr::FlexLayout::justify>(
-						ReflowSpacing::eSpaceBetween
-					);
+					row->set<attr::FlexLayout::justify>(ReflowSpacing::eSpaceBetween);
 
 					auto label = make_sptr<uikit::Text>();
 					label->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
 					label->setText("Geometry Asset");
 
-					/*
-					auto input = make_sptr<uikit::Text>();
-					input->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
-					input->setText(
-						component->getStaticGeometry().getAssetRef<>().map_or(
-							[](const auto& asset_) {
-								return asset_.getAssetName();
-							},
-							encodeGuid4228(component->getStaticGeometry().getAssetGuid())
-						)
-					);
-					*/
-
 					auto input = makeInputSelect();
 					bindSlot<attr::InputData::value>(
 						*input,
-						poll<String>(
-							[component]() {
-								return component->getStaticGeometry().getAssetRef<>().map_or_else(
-									[](const auto& asset_) {
-										return asset_.getAssetName();
-									},
-									[component]() {
-										return encodeGuid4228(component->getStaticGeometry().getAssetGuid());
-									}
-								);
-							}
-						)
+						target_->read<StaticGeometryComponent>(
+							[](ref<const StaticGeometryComponent> subject_) { return stateOf(subject_.getStaticGeometry()); }
+						) | map(nameOrGuid<StaticGeometryAssetHandle>)
 					);
-					::hg::discard = input->onSelectMenu(
-						[component, index = 0uL](ref<const SelectMenuEvent> event_) {
-
-							auto& builder = event_.builder;
-							const auto& assetRegistry = static_cast<ref<const assets::AssetRegistry>>(
-								*Assets::get()->getRegistry()
-							);
-
-							auto geometryAssets = Vector<nmpt<assets::Asset>> {};
-							assetRegistry.findAssetsByType(::hg::refl::TypeId<assets::StaticGeometry>(), geometryAssets);
-
-							/**/
-
-							for (const auto& geometry : geometryAssets) {
-
-								const auto name = geometry->getAssetName();
-								const auto& url = geometry->getAssetStorageUrl();
-
-								auto item = builder.addItem(encodeGuid4228(geometry->getAssetGuid()));
-								item.setTitle(assetTitle(name, url, geometry->getAssetGuid()));
-
-								item.setAction(
-									[component, geometryGuid = geometry->getAssetGuid()] {
-
-										const auto result = Heliogrim::assets().find<StaticGeometryAssetHandle>(geometryGuid);
-										component->setStaticGeometry(result.value);
-										return true;
-									}
-								);
-
-							}
-
-							return EventResponse::eHandled;
+					bindAssetMenu<assets::StaticGeometry>(
+						*input,
+						target_,
+						[](ref<StaticGeometryComponent> subject_, ref<const AssetGuid> guid_) {
+							const auto result = Heliogrim::assets().find<StaticGeometryAssetHandle>(guid_);
+							::hg::discard = subject_.setStaticGeometry(result.value);
 						}
 					);
 
 					row->addChild(hg::move(label));
 					row->addChild(hg::move(input));
-
 					list->addChild(hg::move(row));
 				}
 
-				/**/
-
 				{
-					auto grid = make_sptr<uikit::UniformGridLayout>();
+					auto row = make_sptr<uikit::HorizontalLayout>();
+					row->set<attr::BoxLayout::widthGrow>(1.F);
+					row->set<attr::BoxLayout::padding>(Padding { 4.F });
 
-					grid->set<attr::BoxLayout::widthGrow>(1.F);
-					grid->set<attr::GridCell::cellMinHeight>(
-						{ ReflowUnitType::eAbsolute, 40.F }
-					);
-					grid->set<attr::GridCell::cellMaxHeight>(
-						{ ReflowUnitType::eAbsolute, 40.F }
-					);
-					grid->set<attr::GridCell::cellMinWidth>(
-						{ ReflowUnitType::eRelative, 1.F / 3.F }
-					);
-					grid->set<attr::GridCell::cellMaxWidth>(
-						{ ReflowUnitType::eRelative, 1.F / 3.F }
-					);
+					auto materials = make_sptr<uikit::Text>();
+					materials->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
+					materials->setText("Materials");
 
-					auto label = make_sptr<uikit::Text>();
-					label->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
-					label->setText("Materials");
+					auto left = make_sptr<uikit::BoxLayout>();
+					left->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eRelative, 1.F / 3.F });
+					left->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eRelative, 1.F / 3.F });
+					left->set<attr::BoxLayout::minHeight>({ ReflowUnitType::eAbsolute, 40.F });
+					left->set<attr::BoxLayout::maxHeight>({ ReflowUnitType::eAbsolute, 40.F });
+					left->set<attr::BoxLayout::placement>(ReflowPlacement::eMiddleLeft);
+					left->setChild(hg::move(materials));
 
-					grid->addChild(hg::move(label));
-
-					const auto& asset = component->getStaticGeometry();
-					const auto& materials = component->getInstanceMaterials();
-
-					if (asset.isValid() && asset.getAssetRef()->getMeshMaterialCount() > 0uL) {
-
-						auto slotLabel = make_sptr<uikit::Text>();
-						slotLabel->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
-						slotLabel->setText("Slot #1");
-
-						auto input = makeInputSelect();
-						bindSlot<attr::InputData::value>(
-							*input,
-							poll<String>(
-								[component, index = 0uL]() {
-
-									const auto& materials = component->getInstanceMaterials();
-									if (materials.size() <= index || materials[index] == None || not materials[index]->isValid()) {
-										return String { "Unset" };
+					auto slots = make_sptr<uikit::VerticalLayout>();
+					slots->set<attr::BoxLayout::widthGrow>(1.F);
+					bindChildren(
+						*slots,
+						listOf(
+							target_->read<StaticGeometryComponent>(materialSlotCount) | map(
+								[](const u16 count_) {
+									auto indices = Vector<u16> {};
+									for (auto idx = u16 { 0u }; idx < count_; ++idx) {
+										indices.push_back(idx);
 									}
-
-									const auto& material = materials[index].value();
-									return material.getAssetRef<>().map_or_else(
-										[](const auto& asset_) {
-											return asset_.getAssetName();
-										},
-										[&material]() {
-											return encodeGuid4228(material.getAssetGuid());
-										}
-									);
+									return indices;
 								}
-							)
-						);
-						::hg::discard = input->onSelectMenu(
-							[component, index = 0uL](ref<const SelectMenuEvent> event_) {
-
-								auto& builder = event_.builder;
-								const auto& assetRegistry = static_cast<ref<const assets::AssetRegistry>>(
-									*Assets::get()->getRegistry()
-								);
-
-								auto materialAssets = Vector<nmpt<assets::Asset>> {};
-								assetRegistry.findAssetsByType(::hg::refl::TypeId<assets::GraphicsMaterial>(), materialAssets);
-
-								auto prototypeAssets = Vector<nmpt<assets::Asset>> {};
-								assetRegistry.findAssetsByType(::hg::refl::TypeId<assets::GraphicsMaterialPrototype>(), prototypeAssets);
-
-								/**/
-
-								for (const auto& material : materialAssets) {
-
-									const auto name = material->getAssetName();
-									const auto& url = material->getAssetStorageUrl();
-
-									auto item = builder.addItem(encodeGuid4228(material->getAssetGuid()));
-									item.setTitle(assetTitle(name, url, material->getAssetGuid()));
-
-									item.setAction(
-										[component, materialGuid = material->getAssetGuid(), index = 0uL] {
-
-											const auto result = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(materialGuid);
-											component->setInstanceMaterial(index, result.value);
-											return true;
-										}
-									);
-
-								}
-
-								return EventResponse::eHandled;
-							}
-						);
-
-						//auto input = make_sptr<uikit::Text>();
-						//input->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
-						//input->setText(materials.size() > 0uL ? encodeGuid4228(materials.at(0uL)) : "");
-
-						grid->addChild(hg::move(slotLabel));
-						grid->addChild(hg::move(input));
-
-						/**/
-
-						for (u32 i = 1uL; i < asset.getAssetRef()->getMeshMaterialCount(); ++i) {
-
-							slotLabel = make_sptr<uikit::Text>();
-							slotLabel->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
-							slotLabel->setText(std::format(R"(Slot #{})", i + 1));
-
-							auto input = make_sptr<uikit::Text>();
-							input->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
-
-							const Opt<GraphicsMaterialAssetHandle>& material = materials.size() > i ? materials.at(i) : None;
-							if (material != None && material->isValid()) {
-								auto assetName = material->getAssetRef()->getAssetName();
-								input->setText(assetName.empty() ? encodeGuid4228(material->getAssetGuid()) : hg::move(assetName));
-							} else {
-								input->setText("Unset");
-							}
-
-							grid->addChild(NullWidget::instance());
-							grid->addChild(hg::move(slotLabel));
-							grid->addChild(hg::move(input));
+							),
+							[](ref<const u16> index_) { return index_; }
+						),
+						[target = target_](ref<const u16> index_, ref<const sptr<::hg::engine::reflow::Signal<u16>>>) {
+							return makeMaterialSlot(target, index_);
 						}
-					}
+					);
 
-					list->addChild(hg::move(grid));
+					row->addChild(hg::move(left));
+					row->addChild(hg::move(slots));
+					list->addChild(hg::move(row));
 				}
-
-				/**/
 
 				return list;
 			}
@@ -1460,5 +1305,129 @@ namespace {
 		}
 
 		return toByteString(*encoded);
+	}
+
+	AssetState stateOf(ref<const AssetHandle> handle_) {
+		return AssetState {
+			.guid = handle_.getAssetGuid(),
+			.valid = handle_.isValid(),
+			.loaded = handle_.getAssetRef<>().has_value()
+		};
+	}
+
+	String guidOrEmpty(ref<const AssetState> state_) {
+		return state_.valid ? encodeGuid4228(state_.guid) : String {};
+	}
+
+	u16 materialSlotCount(ref<const StaticGeometryComponent> component_) {
+		const auto& handle = component_.getStaticGeometry();
+		if (not handle.isValid()) {
+			return 0u;
+		}
+
+		const auto asset = handle.getAssetRef();
+		return asset.has_value() ? asset->getMeshMaterialCount() : u16 { 0u };
+	}
+
+	sptr<Widget> makeMaterialSlot(ref<const sptr<PropertyTarget>> target_, const u16 index_) {
+		auto row = make_sptr<uikit::UniformGridLayout>();
+		row->set<attr::BoxLayout::widthGrow>(1.F);
+		row->set<attr::BoxLayout::padding>(Padding { 0.F });
+		row->set<attr::GridCell::cellMinHeight>({ ReflowUnitType::eAbsolute, 40.F });
+		row->set<attr::GridCell::cellMaxHeight>({ ReflowUnitType::eAbsolute, 40.F });
+		row->set<attr::GridCell::cellMinWidth>({ ReflowUnitType::eRelative, 0.5F });
+		row->set<attr::GridCell::cellMaxWidth>({ ReflowUnitType::eRelative, 0.5F });
+
+		auto label = make_sptr<uikit::Text>();
+		label->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
+		label->setText(std::format(R"(Slot #{})", index_ + 1));
+		row->addChild(hg::move(label));
+
+		auto text = target_->read<StaticGeometryComponent>(
+			[index_](ref<const StaticGeometryComponent> subject_) {
+				const auto& materials = subject_.getInstanceMaterials();
+				if (index_ >= materials.size() || materials[index_] == None) {
+					return AssetState {};
+				}
+
+				return stateOf(*materials[index_]);
+			}
+		) | map(
+			[](ref<const AssetState> state_) {
+				return state_.valid ? nameOrGuid<GraphicsMaterialAssetHandle>(state_) : String { "Unset" };
+			}
+		);
+
+		if (index_ != 0u) {
+			auto value = make_sptr<uikit::Text>();
+			value->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
+			bindSlot<attr::TextData::text>(*value, hg::move(text));
+			row->addChild(hg::move(value));
+			return row;
+		}
+
+		auto input = makeInputSelect();
+		bindSlot<attr::InputData::value>(*input, hg::move(text));
+		bindAssetMenu<assets::GraphicsMaterial>(
+			*input,
+			target_,
+			[index_](ref<StaticGeometryComponent> subject_, ref<const AssetGuid> guid_) {
+				// The geometry of the same subject may have changed since the menu opened
+				if (index_ >= materialSlotCount(subject_)) {
+					return;
+				}
+
+				const auto result = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(guid_);
+				subject_.setInstanceMaterial(index_, result.value);
+			}
+		);
+		row->addChild(hg::move(input));
+		return row;
+	}
+
+	template <class Handle_>
+	[[nodiscard]] String nameOrGuid(ref<const AssetState> state_) {
+		if (state_.loaded && IsAssetsAvailable()) {
+			const auto handle = Heliogrim::assets().find<Handle_>(state_.guid).value;
+			const auto asset = handle.getAssetRef();
+			if (asset.has_value() && not asset->getAssetName().empty()) {
+				return String { asset->getAssetName() };
+			}
+		}
+
+		return encodeGuid4228(state_.guid);
+	}
+
+	template <class Asset_, class Write_>
+	void bindAssetMenu(ref<InputSelect> input_, ref<const sptr<PropertyTarget>> target_, Write_ write_) {
+		::hg::discard = input_.onSelectMenu(
+			[target = target_, write_](ref<const SelectMenuEvent> event_) {
+				auto& builder = event_.builder;
+				const auto key = target->key();
+
+				const auto& assetRegistry = static_cast<ref<const assets::AssetRegistry>>(*Assets::get()->getRegistry());
+				auto found = Vector<nmpt<assets::Asset>> {};
+				assetRegistry.findAssetsByType(::hg::refl::TypeId<Asset_>(), found);
+
+				for (const auto& asset : found) {
+					const auto name = asset->getAssetName();
+					const auto& url = asset->getAssetStorageUrl();
+
+					auto item = builder.addItem(encodeGuid4228(asset->getAssetGuid()));
+					item.setTitle(assetTitle(name, url, asset->getAssetGuid()));
+					item.setAction(
+						[target, key, write_, guid = asset->getAssetGuid()] {
+							::hg::discard = target->template edit<StaticGeometryComponent>(
+								key,
+								[&](ref<StaticGeometryComponent> subject_) { write_(subject_, guid); }
+							);
+							return true;
+						}
+					);
+				}
+
+				return EventResponse::eHandled;
+			}
+		);
 	}
 }
