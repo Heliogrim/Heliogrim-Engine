@@ -1,6 +1,9 @@
 #include "ShaderStage.hpp"
 
+#include <Engine.Common/__macro.hpp>
+
 import Engine.Accel.Lang;
+import Engine.Logging;
 import std;
 
 using namespace hg::engine::render::graph;
@@ -23,6 +26,9 @@ smr<accel::Stage> hg::engine::render::graph::parseStage(
 
 	auto parsed = ir::parseModule(path_, *source, entry_, ir::ModuleResolver { reader_ });
 	if (not parsed.has_value()) {
+		for (const auto& diagnostic : parsed.error()) {
+			IM_CORE_ERRORF("Shader stage '{}': {}", path_, diagnostic.message());
+		}
 		return {};
 	}
 
