@@ -8,13 +8,16 @@
 
 #include "../Harness/EditorSceneBoot.hpp"
 #include "../Harness/ExecutorGpu.hpp"
+#include "../Harness/FlatImage.hpp"
 #include "../Harness/HostBuffer.hpp"
 #include "../Harness/IblHelpers.hpp"
 #include "../Harness/ReadbackProbe.hpp"
 #include "../Harness/SceneTablesUpload.hpp"
 
 import Engine.ACS;
+import Engine.Accel.Effect;
 import Engine.Accel.Lang;
+import Engine.Accel.Pipeline;
 import Engine.Assets.Database;
 import Engine.Assets.Type;
 import Engine.Common;
@@ -26,9 +29,11 @@ import Engine.Graphics.Components;
 import Engine.Graphics.Loader;
 import Engine.Graphics.Render;
 import Engine.Graphics.Render.Command;
+import Engine.Graphics.Render.Passes;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
 import Engine.Graphics.RenderGraph.Renderer;
+import Engine.Graphics.Scene;
 import Engine.Graphics.Scene.Gpu;
 import Engine.Graphics.Scene.Model;
 import Engine.Render.Scene;
@@ -80,6 +85,43 @@ namespace {
 
 	template <typename Record_>
 	void expectMirrored(std::span<const u32> words_, ref<TableMirror<Record_>> mirror_);
+
+	/** Holds the scene scatter pipeline back while `blocked`. */
+	class LatePipelineSource final :
+		public PipelineSource {
+	public:
+		explicit LatePipelineSource(ref<PipelineSource> inner_) :
+			inner(inner_) {}
+
+	public:
+		PipelineSource& inner;
+		std::atomic<u32> scatter { PipelineHandle {}.index };
+		bool blocked = false;
+
+	public:
+		[[nodiscard]] PipelineHandle prepare(ref<const PassPipelineDesc> desc_, const Urgency urgency_) override {
+			const auto handle = inner.prepare(desc_, urgency_);
+			if (desc_.effect != nullptr && desc_.effect->getName() == "sceneScatter") {
+				scatter = handle.index;
+			}
+			return handle;
+		}
+
+		[[nodiscard]] u64 driverCreates() const noexcept override {
+			return inner.driverCreates();
+		}
+
+		[[nodiscard]] u32 inflight() const noexcept override {
+			return inner.inflight();
+		}
+
+		[[nodiscard]] nmpt<const accel::AccelerationPipeline> resolve(const PipelineHandle handle_) const noexcept override {
+			if (blocked && handle_.index == scatter) {
+				return nullptr;
+			}
+			return inner.resolve(handle_);
+		}
+	};
 
 	class TableReadBlock final :
 		public EffectBlock {
@@ -682,8 +724,31 @@ namespace hg::test {
 		/* Held so TearDown releases their views even after the models are gone */
 		Vector<Arc<engine::graphics::MaterialResource>> _materials;
 
+	protected:
+		/* Set by openView, destroyed by TearDown before the system */
+		uptr<FlatImage> target;
+		uptr<graphics::scene::SceneView> view;
+		sptr<SceneViewSource> viewSource;
+		uptr<GraphRendererSpec> spec;
+		uptr<LatePipelineSource> pipelines;
+		uptr<GraphRenderer> renderer;
+		ImportMap imports;
+		ImportMap frameImports;
+		Settings frameSettings;
+		u64 frameNo = 0uLL;
+
 	public:
 		void TearDown() override {
+			if (viewSource != nullptr) {
+				device()->vkDevice().waitIdle();
+				viewSource->settleUploads();
+				renderer.reset();
+				spec.reset();
+				viewSource.reset();
+				pipelines.reset();
+				view.reset();
+				target.reset();
+			}
 			gpu::releaseSparseViews(_materials, device()->vkDevice());
 			_materials.clear();
 			if (system != nullptr) {
@@ -709,6 +774,8 @@ namespace hg::test {
 			system = make_uptr<engine::render::RenderSceneSystem>();
 			system->prepare();
 			system->getRegistry().addTypeMapping<StaticGeometryComponent, gpuScene::StaticGeometryModel>();
+			system->getRegistry().addTypeMapping<DirectionalLightComponent, graphics::scene::DirectionalLightModel>();
+			system->getRegistry().addTypeMapping<SkyboxComponent, graphics::SkyboxModel>();
 
 			sync([&] {
 				for (const auto& component : { cube.get(), sphere.get() }) {
@@ -738,6 +805,100 @@ namespace hg::test {
 					system->update({});
 				}
 			);
+		}
+
+		/** The booted scene behind the scene view renderer. */
+		void openView() {
+			ASSERT_NO_FATAL_FAILURE(build());
+
+			view = make_uptr<graphics::scene::SceneView>(nullptr, system.get());
+			view->updateProjection(FixedCamera {}.projection);
+			view->updateView(math::Location { 0.F, 0.F, -5.F }, math::Rotator {});
+
+			target = make_uptr<FlatImage>(device(), std::array { 0.F, 0.F, 0.F, 0.F }, vk::Format::eB8G8R8A8Unorm, sceneSide);
+			imports.emplace("target", ImportedResource { target->resource, contentSerial() });
+			imports["target"].resource.views = target->views.get();
+
+			viewSource = make_sptr<SceneViewSource>(device());
+			const ShaderReader reader { readShader };
+			spec = make_uptr<GraphRendererSpec>(
+				makeSceneViewRendererSpec("Editor-Viewport-Renderer", reader, sptr<SceneViewSource> { viewSource })
+			);
+			spec->blocks(registry);
+			features = spec->features;
+			pipelines = make_uptr<LatePipelineSource>(*source);
+			renderer = make_uptr<GraphRenderer>(
+				std::move(spec->shape),
+				registry,
+				GraphPolicy {},
+				device(),
+				*_scheduler,
+				*source,
+				pipelines.get()
+			);
+		}
+
+		void inputs(const engine::render::RenderTargetKey targetKey_) {
+			frameImports = imports;
+			frameSettings = Settings {};
+			auto request = engine::render::FrameRequest { .targetKey = targetKey_, .sceneView = view.get() };
+			auto sync = FrameSync {};
+			spec->inputs(request, frameImports, frameSettings, sync);
+		}
+
+		/** Frames until nothing is skipped, waits for compiles. */
+		[[nodiscard]] bool warmUp() {
+			return pump(*renderer, ++frameNo, frameImports, frameSettings);
+		}
+
+		[[nodiscard]] FrameResult drawOnce(const engine::render::RenderTargetKey targetKey_) {
+			device()->graphicsQueue()->extract();
+			auto result = FrameResult {};
+			awaitOnFiber(
+				[&] {
+					result = renderer->frame(
+						FrameTarget { .key = targetKey_, .extent = extentOf(64uL), .slot = 0uL },
+						features,
+						frameSettings,
+						++frameNo,
+						SwitchState {},
+						frameImports,
+						FrameSync {}
+					);
+				}
+			);
+			return result;
+		}
+
+		/** An empty take still reads every table back. */
+		[[nodiscard]] Words readTables() {
+			device()->vkDevice().waitIdle();
+			return frame(*system->getGpuSceneTables());
+		}
+
+		[[nodiscard]] u32 slotOfCube(ref<const Words> words_) const {
+			return recordAt<InstanceBlock>(words_[at(SceneTable::eInstanceBlocks)], 0uLL).first;
+		}
+
+		void expectMirrors(ref<const Words> words_) const {
+			const auto components = std::array<ptr<const StaticGeometryComponent>, 2> { cube.get(), sphere.get() };
+			for (auto idx = 0u; idx < components.size(); ++idx) {
+				const auto slot = slotOfCube(words_) + idx;
+				const auto transform = recordAt<InstanceTransform>(words_[at(SceneTable::eInstanceTransform)], slot);
+				EXPECT_TRUE(sameBytes(transform, rowsOf(components[idx]->getUniverseMatrix()))) << "instance " << slot;
+
+				auto expected = InstanceRefs {};
+				expected.geometry = geometryOf(*components[idx]);
+				expected.flags = static_cast<u32>(InstanceFlag::eVisible) |
+					static_cast<u32>(InstanceFlag::eCastShadow) |
+					static_cast<u32>(InstanceFlag::eUniformScale);
+				const auto refs = recordAt<InstanceRefs>(words_[at(SceneTable::eInstanceRefs)], slot);
+				EXPECT_TRUE(sameBytes(refs, expected)) << "instance " << slot;
+			}
+		}
+
+		void moveCube() {
+			sync([&] { cube->getLocalTransform().location() = math::Location { 1.F, 0.F, 0.F }; });
 		}
 
 		void remove(ref<const StaticGeometryComponent> component_) {
@@ -892,6 +1053,147 @@ namespace hg::test {
 		EXPECT_TRUE(uploads.tables[at(SceneTable::eInstanceRefs)].regions.empty());
 		EXPECT_TRUE(uploads.moves.empty());
 		tables.accept(std::move(uploads));
+	}
+
+	TEST_F(EditorSceneBootTables, LatePipelineLosesNoMove) {
+		ASSERT_NO_FATAL_FAILURE(openView());
+		inputs(targetKey);
+		ASSERT_TRUE(warmUp());
+		spec->rendered(targetKey, FrameResult {});
+		const auto drawn = viewSource->lastDrawnSerial(targetKey);
+		ASSERT_NE(drawn, 0u);
+		const auto before = rowsOf(cube->getUniverseMatrix());
+
+		moveCube();
+		const auto after = rowsOf(cube->getUniverseMatrix());
+		ASSERT_FALSE(sameBytes(before, after));
+
+		pipelines->blocked = true;
+		for (auto attempt = 0u; attempt < 2u; ++attempt) {
+			inputs(targetKey);
+			ASSERT_EQ(viewSource->tables()->scene.moves.size(), 1uz);
+			const auto result = drawOnce(targetKey);
+			ASSERT_TRUE(result.rendered);
+			EXPECT_NE(result.skipped, 0u);
+			spec->rendered(targetKey, FrameResult {});
+			EXPECT_EQ(viewSource->lastDrawnSerial(targetKey), drawn);
+		}
+
+		pipelines->blocked = false;
+		inputs(targetKey);
+		ASSERT_EQ(viewSource->tables()->scene.moves.size(), 1uz);
+		const auto serial = viewSource->tables()->scene.serial;
+		EXPECT_NE(serial, drawn);
+		const auto result = drawOnce(targetKey);
+		ASSERT_TRUE(result.rendered);
+		EXPECT_EQ(result.skipped, 0u);
+		spec->rendered(targetKey, FrameResult {});
+		EXPECT_EQ(viewSource->lastDrawnSerial(targetKey), serial);
+
+		// Nothing is left to send, the serial stays.
+		inputs(targetKey);
+		EXPECT_TRUE(viewSource->tables()->scene.moves.empty());
+		ASSERT_TRUE(warmUp());
+		spec->rendered(targetKey, FrameResult {});
+		EXPECT_EQ(viewSource->lastDrawnSerial(targetKey), serial);
+
+		const auto words = readTables();
+		expectMotion(words, slotOfCube(words), after, before, serial);
+		EXPECT_TRUE(this->validation().messages().empty());
+	}
+
+	TEST_F(EditorSceneBootTables, SceneViewUploadsTheTables) {
+		ASSERT_NO_FATAL_FAILURE(openView());
+		inputs(targetKey);
+		const auto serial = viewSource->tables()->scene.serial;
+		ASSERT_NE(serial, 0u);
+		ASSERT_TRUE(warmUp());
+		spec->rendered(targetKey, FrameResult {});
+		EXPECT_EQ(viewSource->lastDrawnSerial(targetKey), serial);
+
+		expectMirrors(readTables());
+		EXPECT_TRUE(this->validation().messages().empty());
+
+		viewSource->release(targetKey);
+		EXPECT_EQ(viewSource->lastDrawnSerial(targetKey), 0u);
+	}
+
+	TEST_F(EditorSceneBootTables, FailedFrameUploadsAgain) {
+		ASSERT_NO_FATAL_FAILURE(openView());
+		inputs(targetKey);
+		const auto first = *viewSource->tables();
+		ASSERT_FALSE(first.scene.moves.empty());
+		spec->failed(targetKey);
+		EXPECT_TRUE(viewSource->tables()->scene.moves.empty());
+		EXPECT_EQ(viewSource->lastDrawnSerial(targetKey), 0u);
+
+		inputs(targetKey);
+		const auto& again = *viewSource->tables();
+		const auto serial = again.scene.serial;
+		ASSERT_NE(serial, 0u);
+		ASSERT_EQ(again.scene.moves.size(), first.scene.moves.size());
+		for (auto idx = 0uz; idx < first.scene.moves.size(); ++idx) {
+			EXPECT_TRUE(sameBytes(again.scene.moves[idx], first.scene.moves[idx])) << "move " << idx;
+		}
+		ASSERT_EQ(again.scene.tables.size(), first.scene.tables.size());
+		for (auto idx = 0uz; idx < first.scene.tables.size(); ++idx) {
+			EXPECT_TRUE(std::ranges::equal(again.scene.tables[idx].bytes, first.scene.tables[idx].bytes)) << "table " << idx;
+		}
+		ASSERT_EQ(again.geometry.size(), first.geometry.size());
+		for (auto idx = 0uz; idx < first.geometry.size(); ++idx) {
+			EXPECT_TRUE(std::ranges::equal(again.geometry[idx].bytes, first.geometry[idx].bytes)) << "geometry " << idx;
+		}
+		EXPECT_EQ(viewSource->lastDrawnSerial(targetKey), 0u);
+
+		ASSERT_TRUE(warmUp());
+		EXPECT_EQ(viewSource->lastDrawnSerial(targetKey), 0u);
+		spec->rendered(targetKey, FrameResult {});
+		EXPECT_EQ(viewSource->lastDrawnSerial(targetKey), serial);
+
+		expectMirrors(readTables());
+		EXPECT_TRUE(this->validation().messages().empty());
+	}
+
+	TEST_F(EditorSceneBootTables, TwoTargetsShareOneScene) {
+		ASSERT_NO_FATAL_FAILURE(openView());
+		const auto keyA = targetKey;
+		inputs(targetKey);
+		ASSERT_TRUE(warmUp());
+		spec->rendered(keyA, FrameResult {});
+		const auto serialA = viewSource->lastDrawnSerial(keyA);
+		ASSERT_NE(serialA, 0u);
+
+		const auto keyB = engine::render::generate_render_target_key();
+		EXPECT_EQ(viewSource->lastDrawnSerial(keyB), 0u);
+		inputs(keyB);
+		EXPECT_TRUE(viewSource->tables()->scene.moves.empty());
+		for (const auto& table : viewSource->tables()->scene.tables) {
+			EXPECT_TRUE(table.regions.empty());
+		}
+		// `pump` draws into `targetKey` only; an empty take may be drawn repeatedly.
+		auto complete = false;
+		for (auto attempt = 0uz; attempt < ReadbackProbe::maxFrames && not complete; ++attempt) {
+			const auto result = drawOnce(keyB);
+			complete = result.rendered && result.skipped == 0u;
+			std::this_thread::yield();
+		}
+		ASSERT_TRUE(complete);
+		spec->rendered(keyB, FrameResult {});
+		// An empty take carries the serial the scene was last drawn with.
+		EXPECT_EQ(viewSource->lastDrawnSerial(keyB), serialA);
+		EXPECT_EQ(viewSource->lastDrawnSerial(keyA), serialA);
+
+		moveCube();
+		inputs(keyA);
+		const auto result = drawOnce(keyA);
+		ASSERT_TRUE(result.rendered);
+		EXPECT_EQ(result.skipped, 0u);
+		spec->rendered(keyA, FrameResult {});
+		EXPECT_NE(viewSource->lastDrawnSerial(keyA), serialA);
+		EXPECT_EQ(viewSource->lastDrawnSerial(keyB), serialA);
+
+		expectMirrors(readTables());
+		EXPECT_TRUE(this->validation().messages().empty());
 	}
 }
 
