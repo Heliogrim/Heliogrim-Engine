@@ -24,6 +24,9 @@ make_test_project(
 		${PROJECT_NAME}::Editor.UI.View
 		${PROJECT_NAME}::Engine.ACS
 		${PROJECT_NAME}::Engine.Assets
+		${PROJECT_NAME}::Engine.Assets.Database
+		${PROJECT_NAME}::Engine.Assets.System
+		${PROJECT_NAME}::Engine.Assets.Type
 		${PROJECT_NAME}::Engine.Async
 		${PROJECT_NAME}::Engine.Cell
 		${PROJECT_NAME}::Engine.Common
