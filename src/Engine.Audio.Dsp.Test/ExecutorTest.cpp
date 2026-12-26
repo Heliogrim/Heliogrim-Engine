@@ -48,7 +48,7 @@ namespace hg::test {
 		using BandGains = std::array<f32, 10>;
 
 		/**
-		 * Difference in dB relative to the signal between the chain `filter, fftEq, filter, fftEq` rendered with and
+		 * Difference in dB relative to the signal between the chain `filter, spectralEq, filter, spectralEq` rendered with and
 		 * without reordering. The parameters of each filter are set from index 0 on.
 		 */
 		f64 reorderDifferenceDb(
@@ -127,7 +127,7 @@ namespace hg::test {
 	TEST(Executor, InterleavedVoicesMatchEachVoiceAlone) {
 		auto pool = memory::PagePool { memory::Tag::eAudio };
 		auto graph = Graph {};
-		const auto ids = row(graph, { eInput, eLowPass, eFftEq, eOutput });
+		const auto ids = row(graph, { eInput, eLowPass, eSpectralEq, eOutput });
 		graph.set(ids[2], 5u, { .value = 12.F });
 		const auto finalized = build(pool, graph, mono48k);
 
@@ -155,7 +155,7 @@ namespace hg::test {
 			SCOPED_TRACE(channels);
 			auto pool = memory::PagePool { memory::Tag::eAudio };
 			auto graph = Graph {};
-			row(graph, { eInput, eLowPass, eFftEq, eOutput });
+			row(graph, { eInput, eLowPass, eSpectralEq, eOutput });
 			auto format = mono48k;
 			format.channels = channels;
 			const auto finalized = build(pool, graph, format);
@@ -201,7 +201,7 @@ namespace hg::test {
 		auto pool = memory::PagePool { memory::Tag::eAudio };
 		const auto renderSines = [&](std::initializer_list<f32> frequencies_) {
 			auto graph = Graph {};
-			const auto eq = graph.add(eFftEq);
+			const auto eq = graph.add(eSpectralEq);
 			graph.connect(eq, graph.add(eOutput));
 			graph.set(eq, 5u, { .value = 6.F });
 			for (const auto frequency : frequencies_) {
@@ -238,7 +238,7 @@ namespace hg::test {
 			SCOPED_TRACE(latency);
 			auto pool = memory::PagePool { memory::Tag::eAudio };
 			auto graph = Graph {};
-			row(graph, { eInput, eFftEq, eOutput });
+			row(graph, { eInput, eSpectralEq, eOutput });
 			const auto finalized = build(pool, graph, format);
 			EXPECT_EQ(finalized.latency(), latency);
 
@@ -359,7 +359,7 @@ namespace hg::test {
 	TEST(Executor, NonFiniteParametersKeepTheOutputFinite) {
 		auto pool = memory::PagePool { memory::Tag::eAudio };
 		auto graph = Graph {};
-		const auto ids = row(graph, { eSine, eLowPass, eFftEq, eGain, eOutput });
+		const auto ids = row(graph, { eSine, eLowPass, eSpectralEq, eGain, eOutput });
 		const auto finalized = build(pool, graph, mono48k);
 		auto voice = VoiceState { pool, finalized };
 
@@ -386,7 +386,7 @@ namespace hg::test {
 
 			auto pool = memory::PagePool { memory::Tag::eAudio };
 			auto graph = Graph {};
-			const auto ids = row(graph, { eInput, eLowPass, eFftEq, eParametricEq, eConvolutionEq, eGain, eOutput });
+			const auto ids = row(graph, { eInput, eLowPass, eSpectralEq, eParametricEq, eConvolutionEq, eGain, eOutput });
 			setBells(graph, ids[3]);
 			const auto finalized = build(pool, graph, format);
 			auto voice = VoiceState { pool, finalized };
@@ -516,7 +516,7 @@ namespace hg::test {
 
 			auto pool = memory::PagePool { memory::Tag::eAudio };
 			auto graph = Graph {};
-			const auto ids = row(graph, { eInput, eLowPass, eFftEq, eParametricEq, eConvolutionEq, eGain, eOutput });
+			const auto ids = row(graph, { eInput, eLowPass, eSpectralEq, eParametricEq, eConvolutionEq, eGain, eOutput });
 			setBells(graph, ids[3]);
 			const auto finalized = build(pool, graph, format);
 			auto voice = VoiceState { pool, finalized };
@@ -758,7 +758,7 @@ namespace hg::test {
 		) {
 			auto pool = memory::PagePool { memory::Tag::eAudio };
 			auto graph = Graph {};
-			const auto ids = row(graph, { eInput, filter_, eFftEq, filter_, eFftEq, eOutput });
+			const auto ids = row(graph, { eInput, filter_, eSpectralEq, filter_, eSpectralEq, eOutput });
 
 			for (auto i = 0u; i < firstFilter_.size(); ++i) {
 				graph.set(ids[1], i, { .value = firstFilter_[i] });

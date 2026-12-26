@@ -51,26 +51,26 @@ namespace hg::test {
 		};
 
 		expectOneSection(
-			{ eLowPass, eFftEq, eLowPass, eFftEq },
-			{ eInput, eLowPass, eAnalysis, eFftEq, eSynthesis, eLowPass, eAnalysis, eFftEq, eSynthesis, eOutput },
-			{ eInput, eLowPass, eLowPass, eAnalysis, eFftEq, eFftEq, eSynthesis, eOutput }
+			{ eLowPass, eSpectralEq, eLowPass, eSpectralEq },
+			{ eInput, eLowPass, eAnalysis, eSpectralEq, eSynthesis, eLowPass, eAnalysis, eSpectralEq, eSynthesis, eOutput },
+			{ eInput, eLowPass, eLowPass, eAnalysis, eSpectralEq, eSpectralEq, eSynthesis, eOutput }
 		);
 		expectOneSection(
-			{ eFftEq, eParametricEq, eFftEq },
-			{ eInput, eAnalysis, eFftEq, eSynthesis, eParametricEq, eAnalysis, eFftEq, eSynthesis, eOutput },
-			{ eInput, eParametricEq, eAnalysis, eFftEq, eFftEq, eSynthesis, eOutput }
+			{ eSpectralEq, eParametricEq, eSpectralEq },
+			{ eInput, eAnalysis, eSpectralEq, eSynthesis, eParametricEq, eAnalysis, eSpectralEq, eSynthesis, eOutput },
+			{ eInput, eParametricEq, eAnalysis, eSpectralEq, eSpectralEq, eSynthesis, eOutput }
 		);
 		expectOneSection(
-			{ eFftEq, eConvolutionEq, eFftEq },
-			{ eInput, eAnalysis, eFftEq, eSynthesis, eConvolutionEq, eAnalysis, eFftEq, eSynthesis, eOutput },
-			{ eInput, eConvolutionEq, eAnalysis, eFftEq, eFftEq, eSynthesis, eOutput }
+			{ eSpectralEq, eConvolutionEq, eSpectralEq },
+			{ eInput, eAnalysis, eSpectralEq, eSynthesis, eConvolutionEq, eAnalysis, eSpectralEq, eSynthesis, eOutput },
+			{ eInput, eConvolutionEq, eAnalysis, eSpectralEq, eSpectralEq, eSynthesis, eOutput }
 		);
 	}
 
 	TEST(Compiler, MovedFromGraphOutlivesItsTarget) {
 		auto pool = memory::PagePool { memory::Tag::eAudio };
 		auto graph = Graph {};
-		chain(graph, { eLowPass, eFftEq });
+		chain(graph, { eLowPass, eSpectralEq });
 
 		const auto rendered = [&pool](mref<CompiledGraph> compiled_) {
 			const auto format = BlockFormat { .sampleRate = 48000u, .blockSize = 256u, .channels = 1u };
@@ -114,7 +114,7 @@ namespace hg::test {
 		auto pool = memory::PagePool { memory::Tag::eAudio };
 		for (const auto barrier : { Barrier::eNone, Barrier::eLive, Barrier::eBypassable }) {
 			auto graph = Graph {};
-			const auto ids = chain(graph, { eLowPass, eFftEq, eGain, eLowPass, eFftEq });
+			const auto ids = chain(graph, { eLowPass, eSpectralEq, eGain, eLowPass, eSpectralEq });
 			if (barrier == Barrier::eLive) {
 				graph.set(ids[3], 0u, { .value = -6.F, .mode = ParameterMode::eLive });
 
@@ -143,7 +143,7 @@ namespace hg::test {
 		auto graph = Graph {};
 		const auto source = graph.add(eSine);
 		const auto low = graph.add(eLowPass);
-		const auto eq = graph.add(eFftEq);
+		const auto eq = graph.add(eSpectralEq);
 		const auto output = graph.add(eOutput);
 		graph.connect(source, low);
 		graph.connect(source, eq);
@@ -153,7 +153,7 @@ namespace hg::test {
 		const auto compiled = compile(pool, graph);
 		ASSERT_TRUE(compiled);
 
-		EXPECT_EQ(kinds(compiled->order()), (std::vector { eSine, eLowPass, eAnalysis, eFftEq, eSynthesis, eOutput }));
+		EXPECT_EQ(kinds(compiled->order()), (std::vector { eSine, eLowPass, eAnalysis, eSpectralEq, eSynthesis, eOutput }));
 		EXPECT_EQ(kinds(compiled->order()), kinds(compiled->originalOrder()));
 		EXPECT_EQ(std::ranges::count(compiled->commands(), Command::Op::eMixAdd, &Command::op), 2);
 		EXPECT_EQ(latencyOf(pool, graph), 768u);
@@ -163,8 +163,8 @@ namespace hg::test {
 		auto pool = memory::PagePool { memory::Tag::eAudio };
 		auto graph = Graph {};
 		const auto source = graph.add(eSine);
-		const auto first = graph.add(eFftEq);
-		const auto second = graph.add(eFftEq);
+		const auto first = graph.add(eSpectralEq);
+		const auto second = graph.add(eSpectralEq);
 		const auto output = graph.add(eOutput);
 		graph.connect(source, first);
 		graph.connect(source, second);
@@ -247,7 +247,7 @@ namespace hg::test {
 		};
 
 		auto row = Graph {};
-		chain(row, { eLowPass, eFftEq, eLowPass, eFftEq });
+		chain(row, { eLowPass, eSpectralEq, eLowPass, eSpectralEq });
 		const auto reordered = compile(pool, row);
 		ASSERT_TRUE(reordered);
 		const auto rowReads = replay(*reordered);
@@ -257,8 +257,8 @@ namespace hg::test {
 
 		auto shared = Graph {};
 		const auto source = shared.add(eSine);
-		const auto first = shared.add(eFftEq);
-		const auto second = shared.add(eFftEq);
+		const auto first = shared.add(eSpectralEq);
+		const auto second = shared.add(eSpectralEq);
 		const auto output = shared.add(eOutput);
 		shared.connect(source, first);
 		shared.connect(source, second);
@@ -272,12 +272,12 @@ namespace hg::test {
 		const auto analysis = static_cast<u32>(std::ranges::find(order, eAnalysis) - order.begin());
 		auto syntheses = std::multiset<u32> {};
 		for (auto i = 0u; i < order.size(); ++i) {
-			if (order[i] == eFftEq) {
+			if (order[i] == eSpectralEq) {
 				EXPECT_EQ(reads[i], std::multiset<u32> { analysis }) << i;
 
 			} else if (order[i] == eSynthesis) {
 				ASSERT_EQ(reads[i].size(), 1uz);
-				EXPECT_EQ(order[*reads[i].begin()], eFftEq);
+				EXPECT_EQ(order[*reads[i].begin()], eSpectralEq);
 				syntheses.insert(i);
 			}
 		}
@@ -290,7 +290,7 @@ namespace hg::test {
 		for (const auto read : { false, true }) {
 			SCOPED_TRACE(read);
 			auto graph = Graph {};
-			const auto ids = chain(graph, { eLowPass, eFftEq, eLowPass, eFftEq });
+			const auto ids = chain(graph, { eLowPass, eSpectralEq, eLowPass, eSpectralEq });
 			graph.connect(ids[3], read ? ids.back() : graph.add(eGain));
 
 			const auto compiled = compile(pool, graph);
@@ -302,13 +302,13 @@ namespace hg::test {
 	TEST(Compiler, ARunBehindASpectralSourceStartsSpectral) {
 		auto pool = memory::PagePool { memory::Tag::eAudio };
 		auto graph = Graph {};
-		const auto ids = chain(graph, { eFftEq, eLowPass, eFftEq });
+		const auto ids = chain(graph, { eSpectralEq, eLowPass, eSpectralEq });
 		graph.set(ids[1], 0u, { .value = 3.F, .mode = ParameterMode::eLive });
 
 		const auto compiled = compile(pool, graph);
 		ASSERT_TRUE(compiled);
 
-		EXPECT_EQ(kinds(compiled->order()), (std::vector { eInput, eAnalysis, eFftEq, eFftEq, eSynthesis, eLowPass, eOutput }));
+		EXPECT_EQ(kinds(compiled->order()), (std::vector { eInput, eAnalysis, eSpectralEq, eSpectralEq, eSynthesis, eLowPass, eOutput }));
 		EXPECT_EQ(latencyOf(pool, graph), 768u);
 	}
 
@@ -337,7 +337,7 @@ namespace hg::test {
 	TEST(Compiler, CompilingTwiceGivesEqualCommands) {
 		auto pool = memory::PagePool { memory::Tag::eAudio };
 		auto graph = Graph {};
-		const auto ids = chain(graph, { eLowPass, eFftEq, eLowPass, eFftEq });
+		const auto ids = chain(graph, { eLowPass, eSpectralEq, eLowPass, eSpectralEq });
 		graph.connect(graph.add(eSine), ids.back());
 
 		const auto first = compile(pool, graph);

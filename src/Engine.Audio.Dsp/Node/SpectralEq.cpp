@@ -10,7 +10,7 @@ using namespace hg::engine::audio::dsp;
 using namespace hg;
 
 // `prepared`, so this runs off the audio thread and may allocate; running out of memory ends the program
-void hg::engine::audio::dsp::finalizeFftEq(
+void hg::engine::audio::dsp::finalizeSpectralEq(
 	ref<const BlockFormat> format_,
 	std::span<const f32> values_,
 	std::span<std::byte> constants_,
@@ -19,14 +19,14 @@ void hg::engine::audio::dsp::finalizeFftEq(
 	constexpr auto bandCount = 10u;
 	auto bands = std::array<f32, bandCount> {};
 	for (u32 i = 0; i < bandCount; ++i) {
-		bands[i] = parameterValue(NodeKind::eFftEq, values_, i);
+		bands[i] = parameterValue(NodeKind::eSpectralEq, values_, i);
 	}
 
 	const auto size = format_.stftSize, bins = stftBins(format_);
 	auto spectrum = std::vector<std::complex<f32>>(bins);
 	for (u32 k = 0; k < bins; ++k) {
 		const auto frequency = static_cast<f32>(k) * static_cast<f32>(format_.sampleRate) / static_cast<f32>(size);
-		spectrum[k] = toLinear(fftEqCurve(bands, frequency));
+		spectrum[k] = toLinear(octaveBandCurve(bands, frequency));
 	}
 
 	/**/
@@ -58,7 +58,7 @@ void hg::engine::audio::dsp::finalizeFftEq(
 	writeConstantArray<f32>(constants_, gains);
 }
 
-void hg::engine::audio::dsp::processFftEq(ref<const ProcessArgs> args_) noexcept {
+void hg::engine::audio::dsp::processSpectralEq(ref<const ProcessArgs> args_) noexcept {
 	const auto bins = stftBins(args_.format);
 	const auto target = constantArrayOf<f32>(args_.constants).first(bins);
 	const auto state = arrayOf<f32>(args_.state);

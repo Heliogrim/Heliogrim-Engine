@@ -26,7 +26,7 @@ namespace {
 	};
 
 	// Band i sits at 31.25 x 2^i Hz
-	constexpr ParameterInfo fftEqParameters[] {
+	constexpr ParameterInfo octaveBandParameters[] {
 		{ "31.25 Hz", -24.F, 24.F, 0.F },
 		{ "62.5 Hz", -24.F, 24.F, 0.F },
 		{ "125 Hz", -24.F, 24.F, 0.F },
@@ -56,10 +56,10 @@ namespace {
 	template <typename Type_>
 	[[nodiscard]] u32 sizeOf(ref<const BlockFormat>) noexcept;
 
-	[[nodiscard]] u32 fftEqConstantBytes(ref<const BlockFormat> format_) noexcept;
+	[[nodiscard]] u32 spectralEqConstantBytes(ref<const BlockFormat> format_) noexcept;
 
 	/** The gains of the last block and behind them a flag, set once they are valid. */
-	[[nodiscard]] u32 fftEqStateBytes(ref<const BlockFormat> format_) noexcept;
+	[[nodiscard]] u32 spectralEqStateBytes(ref<const BlockFormat> format_) noexcept;
 
 	/** Per channel the history or overlap, then one scratch frame in time and one in bins. */
 	[[nodiscard]] u32 stftStateBytes(ref<const BlockFormat> format_) noexcept;
@@ -94,15 +94,15 @@ namespace {
 			sizeOf<FilterState>, finalizeHighPass, processBiquad
 		},
 		{
-			"fftEq", Domain::eSpectral, Domain::eSpectral, true, true, fftEqParameters, zero, fftEqConstantBytes,
-			fftEqStateBytes, finalizeFftEq, processFftEq
+			"spectralEq", Domain::eSpectral, Domain::eSpectral, true, true, octaveBandParameters, zero, spectralEqConstantBytes,
+			spectralEqStateBytes, finalizeSpectralEq, processSpectralEq
 		},
 		{
 			"parametricEq", Domain::eTime, Domain::eTime, true, true, parametricEqParameters, zero, sizeOf<ParametricEqBiquads>,
 			sizeOf<ParametricEqState>, finalizeParametricEq, processParametricEq
 		},
 		{
-			"convolutionEq", Domain::eTime, Domain::eTime, true, true, fftEqParameters, zero, convolutionEqConstantBytes,
+			"convolutionEq", Domain::eTime, Domain::eTime, true, true, octaveBandParameters, zero, convolutionEqConstantBytes,
 			convolutionEqStateBytes, finalizeConvolutionEq, processConvolutionEq
 		},
 		{
@@ -123,7 +123,7 @@ ref<const NodeInfo> hg::engine::audio::dsp::nodeInfo(const NodeKind kind_) noexc
 	return nodes[std::to_underlying(kind_)];
 }
 
-f32 hg::engine::audio::dsp::fftEqCurve(std::span<const f32, 10> gains_, const f32 frequency_) noexcept {
+f32 hg::engine::audio::dsp::octaveBandCurve(std::span<const f32, 10> gains_, const f32 frequency_) noexcept {
 	// 0 Hz gives -infinity, which clamps to the first band
 	const auto position = std::clamp(std::log2(frequency_ / 31.25F), 0.F, 9.F);
 	const auto band = std::min(static_cast<u32>(position), 8u);
@@ -146,11 +146,11 @@ namespace {
 		return sizeof(Type_);
 	}
 
-	u32 fftEqConstantBytes(ref<const BlockFormat> format_) noexcept {
+	u32 spectralEqConstantBytes(ref<const BlockFormat> format_) noexcept {
 		return stftBins(format_) * static_cast<u32>(sizeof(f32));
 	}
 
-	u32 fftEqStateBytes(ref<const BlockFormat> format_) noexcept {
+	u32 spectralEqStateBytes(ref<const BlockFormat> format_) noexcept {
 		return (stftBins(format_) + 1u) * static_cast<u32>(sizeof(f32));
 	}
 

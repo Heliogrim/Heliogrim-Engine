@@ -15,7 +15,7 @@ export namespace hg::engine::audio::dsp {
 		eGain,
 		eLowPass,
 		eHighPass,
-		eFftEq,
+		eSpectralEq,
 		eParametricEq,
 		eConvolutionEq,
 		/** Inserted by the compiler only. */
@@ -86,7 +86,7 @@ export namespace hg::engine::audio::dsp {
 	[[nodiscard]] ref<const NodeInfo> nodeInfo(const NodeKind kind_) noexcept;
 
 	/** Gain in dB: linear over log2 frequency, flat outside the outer bands. */
-	[[nodiscard]] f32 fftEqCurve(std::span<const f32, 10> gains_, const f32 frequency_) noexcept;
+	[[nodiscard]] f32 octaveBandCurve(std::span<const f32, 10> gains_, const f32 frequency_) noexcept;
 }
 
 namespace hg::engine::audio::dsp {

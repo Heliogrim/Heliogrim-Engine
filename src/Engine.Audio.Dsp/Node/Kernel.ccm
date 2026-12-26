@@ -125,14 +125,14 @@ namespace hg::engine::audio::dsp {
 
 	void processBiquad(ref<const ProcessArgs> args_) noexcept;
 
-	void finalizeFftEq(
+	void finalizeSpectralEq(
 		ref<const BlockFormat> format_,
 		std::span<const f32> values_,
 		std::span<std::byte> constants_,
 		ref<const Transforms> transforms_
 	) noexcept;
 
-	void processFftEq(ref<const ProcessArgs> args_) noexcept;
+	void processSpectralEq(ref<const ProcessArgs> args_) noexcept;
 
 	void finalizeParametricEq(
 		ref<const BlockFormat> format_,

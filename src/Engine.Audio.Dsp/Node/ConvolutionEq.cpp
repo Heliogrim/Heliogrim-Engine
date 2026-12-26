@@ -76,7 +76,7 @@ void hg::engine::audio::dsp::finalizeConvolutionEq(
 
 	for (auto k = 0uz; k < spectrum.size(); ++k) {
 		const auto frequency = static_cast<f32>(k) * static_cast<f32>(format_.sampleRate) / static_cast<f32>(size);
-		spectrum[k] = fftEqCurve(bands, frequency) * (std::numbers::ln10_v<f32> / 20.F);
+		spectrum[k] = octaveBandCurve(bands, frequency) * (std::numbers::ln10_v<f32> / 20.F);
 	}
 	design.inverse(spectrum, impulse);
 
