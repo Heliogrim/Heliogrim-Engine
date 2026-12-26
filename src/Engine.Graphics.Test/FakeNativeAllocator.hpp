@@ -17,9 +17,11 @@ namespace hg::test {
 		std::atomic<s64> _live { 0 };
 		std::atomic<s64> _budget { (std::numeric_limits<s64>::max)() };
 		std::atomic<u64> _maxSize { (std::numeric_limits<u64>::max)() };
+		std::atomic<u64> _lastSize { 0uLL };
 
 	public:
 		[[nodiscard]] AllocationResult allocate(cref<MemoryLayout> layout_, const u64 size_, ref<uptr<AllocatedMemory>> dst_) override {
+			_lastSize.store(size_, std::memory_order_relaxed);
 			if (size_ > _maxSize.load(std::memory_order_relaxed) || _budget.fetch_sub(1, std::memory_order_relaxed) <= 0) {
 				return AllocationResult::eOutOfMemory;
 			}

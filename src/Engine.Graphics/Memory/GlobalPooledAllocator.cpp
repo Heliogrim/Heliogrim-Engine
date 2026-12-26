@@ -132,8 +132,9 @@ AllocationResult GlobalPooledAllocator::augmentPool(const ptr<MemoryPool> pool_,
 
 void GlobalPooledAllocator::free(mref<uptr<AllocatedMemory>> mem_) {
 
-	{
-		concurrent::SpinLock guard { _mtx };
+	// Dedicated memory shares its layout with a pool, but the pool does not count it.
+	if (mem_->allocator.get() == this) {
+		auto guard = concurrent::SpinLock { _mtx };
 		if (_cache.free(mem_)) {
 			return;
 		}
