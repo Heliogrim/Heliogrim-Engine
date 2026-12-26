@@ -1,0 +1,134 @@
+export module Engine.Audio.Runtime:OutputDriver;
+
+import Engine.Common;
+import std;
+
+import :BlockAdapter;
+import :Device;
+import :Mixer;
+import :NullDevice;
+import :Playback;
+
+namespace hg::engine::audio {
+	export struct OutputState {
+		/** The null device renders */
+		bool fallback;
+		u32 sampleRate;
+		u32 channels;
+	};
+
+	/**
+	 * Device thread logic of the output: renders into the preferred device and into the null device while that one is lost,
+	 * missing or runs at another sample rate. Everything but `wake` and `state` belongs to the device thread, the thread
+	 * `enterThread` was called on. No step allocates, locks or logs while the preferred device keeps playing.
+	 */
+	export class OutputDriver {
+	public:
+		constexpr static std::chrono::seconds reopenInterval { 1 };
+
+	private:
+		/** The stereo mix */
+		constexpr static u32 fallbackChannels = 2u;
+
+		enum class Preferred : u8 {
+			eClosed,
+			/** Open, the mixer has not reached its sample rate yet */
+			eWaiting,
+			ePlaying
+		};
+
+		/** Why an attempt on the preferred device failed */
+		enum class Failure : u8 {
+			eNoDevice,
+			eUnsupportedFormat,
+			eOpenFailed,
+			eStartFailed,
+			eLost
+		};
+
+	public:
+		/**
+		 * All referenced objects outlive the driver.
+		 *
+		 * @param preferred_ Null for the null device only
+		 */
+		OutputDriver(ref<Mixer> mixer_, ref<Playback> playback_, const ptr<OutputDevice> preferred_, ref<PacedNullDevice> fallback_);
+
+		OutputDriver(ref<const OutputDriver>) = delete;
+
+		OutputDriver(mref<OutputDriver>) = delete;
+
+	public:
+		ref<OutputDriver> operator=(ref<const OutputDriver>) = delete;
+
+		ref<OutputDriver> operator=(mref<OutputDriver>) = delete;
+
+	private:
+		ref<Mixer> _mixer;
+		ref<Playback> _playback;
+		ptr<OutputDevice> _preferred;
+		ref<PacedNullDevice> _fallback;
+		BlockAdapter _adapter;
+
+		/** Of the preferred device, while it is open */
+		DeviceFormat _format {};
+		Preferred _preferredState = Preferred::eClosed;
+		/** The preferred device took a frame since its last `open` */
+		bool _played = false;
+
+		/** The last `open`; none after a failed attempt until the next step, so a slow attempt does not shorten the interval */
+		Opt<AudioClock::time_point> _openedAt {};
+		/** Of the last failed attempt, until a frame plays */
+		Opt<Failure> _failure {};
+		/** The packed state of the last "Starting" line */
+		u64 _announced = 0u;
+
+		bool _stepped = false;
+
+		std::atomic<u64> _published;
+
+	public:
+		void enterThread();
+
+		/** Closes both devices; valid without any step */
+		void leaveThread() noexcept;
+
+	public:
+		/**
+		 * One wait and one fill on the rendering device, then the device changes that follow from them.
+		 *
+		 * @param now_ Drives the reopen interval only
+		 */
+		void step(const AudioClock::time_point now_);
+
+	public:
+		/** Any thread; ends the wait of the current or the next step */
+		void wake() noexcept;
+
+	public:
+		/** Any thread */
+		[[nodiscard]] OutputState state() const noexcept;
+
+	private:
+		void render();
+
+		void applyFormat(const AudioClock::time_point now_);
+
+	private:
+		void open(const AudioClock::time_point now_);
+
+		void fail(const Failure failure_);
+
+		void lose(const Failure failure_);
+
+		/** @param quiet_ Leaves the change to the null device out of the log */
+		void closePreferred(const bool quiet_ = false);
+
+	private:
+		void renderOnPreferred();
+
+		void renderOnFallback(const bool quiet_ = false);
+
+		void publish(const OutputState state_, const bool quiet_);
+	};
+}

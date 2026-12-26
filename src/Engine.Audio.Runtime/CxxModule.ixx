@@ -8,4 +8,5 @@ export import :CommandBatch;
 export import :Device;
 export import :Mixer;
 export import :NullDevice;
+export import :OutputDriver;
 export import :Playback;
