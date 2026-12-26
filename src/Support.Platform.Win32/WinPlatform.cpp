@@ -72,6 +72,8 @@ namespace {
 	LRESULT CALLBACK drainWindowProc(HWND hwnd_, UINT msg_, WPARAM wParam_, LPARAM lParam_);
 
 	void nudgeDragCapture(const DWORD platformThreadId_);
+
+	[[nodiscard]] ptr<Win32Window> windowOf(ref<const Vector<ptr<NativeWindow>>> windows_, const SDL_WindowID id_) noexcept;
 }
 
 WinPlatform::WinPlatform() :
@@ -399,33 +401,22 @@ void WinPlatform::translateEvent(ref<const SDL_Event> event_) {
 		case SDL_EventType::SDL_EVENT_WINDOW_RESIZED: {
 			// Warning: We need to call stop via scheduler
 			// Warning: Temporary solution
-			auto* targetWnd = SDL_GetWindowFromID(event_.window.windowID);
-			const auto iter {
-				std::find_if(
-					_windows.begin(),
-					_windows.end(),
-					[targetWnd](const auto& entry_) {
-						return static_cast<ptr<Win32Window>>(entry_)->sdl() == targetWnd;
-					}
-				)
-			};
-
-			if (iter == _windows.end()) {
+			auto* const wnd = windowOf(_windows, event_.window.windowID);
+			if (wnd == nullptr) {
 				break;
 			}
 
 			Input::get()->bufferEvent(
 				PlatformResizeEvent::typeId,
-				make_uptr<PlatformResizeEvent>(*iter, math::ivec2 { event_.window.data1, event_.window.data2 })
+				make_uptr<PlatformResizeEvent>(wnd, math::ivec2 { event_.window.data1, event_.window.data2 })
 			);
 
-			auto* const wnd = static_cast<ptr<Win32Window>>(*iter);
 			wnd->refreshMaximized();
 
 			auto offset = math::ivec2 {};
 			auto size = math::ivec2 {};
-			SDL_GetWindowPosition(targetWnd, &offset.x, &offset.y);
-			SDL_GetWindowSize(targetWnd, &size.x, &size.y);
+			SDL_GetWindowPosition(wnd->sdl(), &offset.x, &offset.y);
+			SDL_GetWindowSize(wnd->sdl(), &size.x, &size.y);
 
 			Input::get()->bufferEvent(
 				PlatformWindowGeometryEvent::typeId,
@@ -436,28 +427,17 @@ void WinPlatform::translateEvent(ref<const SDL_Event> event_) {
 		case SDL_EventType::SDL_EVENT_WINDOW_MOVED:
 		case SDL_EventType::SDL_EVENT_WINDOW_MAXIMIZED:
 		case SDL_EventType::SDL_EVENT_WINDOW_RESTORED: {
-			auto* targetWnd = SDL_GetWindowFromID(event_.window.windowID);
-			const auto iter {
-				std::find_if(
-					_windows.begin(),
-					_windows.end(),
-					[targetWnd](const auto& entry_) {
-						return static_cast<ptr<Win32Window>>(entry_)->sdl() == targetWnd;
-					}
-				)
-			};
-
-			if (iter == _windows.end()) {
+			auto* const wnd = windowOf(_windows, event_.window.windowID);
+			if (wnd == nullptr) {
 				break;
 			}
 
-			auto* const wnd = static_cast<ptr<Win32Window>>(*iter);
 			wnd->refreshMaximized();
 
 			auto offset = math::ivec2 {};
 			auto size = math::ivec2 {};
-			SDL_GetWindowPosition(targetWnd, &offset.x, &offset.y);
-			SDL_GetWindowSize(targetWnd, &size.x, &size.y);
+			SDL_GetWindowPosition(wnd->sdl(), &offset.x, &offset.y);
+			SDL_GetWindowSize(wnd->sdl(), &size.x, &size.y);
 
 			Input::get()->bufferEvent(
 				PlatformWindowGeometryEvent::typeId,
@@ -652,5 +632,14 @@ namespace {
 		if (down(VK_CONTROL)) { keys |= MK_CONTROL; }
 
 		PostMessageW(capture, WM_MOUSEMOVE, keys, MAKELPARAM(point.x, point.y));
+	}
+
+	ptr<Win32Window> windowOf(ref<const Vector<ptr<NativeWindow>>> windows_, const SDL_WindowID id_) noexcept {
+		const auto* const sdlWnd = SDL_GetWindowFromID(id_);
+		const auto where = FindIf(
+			windows_,
+			[sdlWnd](const auto& entry_) { return static_cast<ptr<Win32Window>>(entry_)->sdl() == sdlWnd; }
+		);
+		return where != windows_.end() ? static_cast<ptr<Win32Window>>(*where) : nullptr;
 	}
 }
