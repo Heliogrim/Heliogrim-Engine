@@ -31,7 +31,7 @@ namespace hg::engine::render::graph {
 
 		/** derived, never authored */
 		accel::PipelineKind kind = accel::PipelineKind::eGraphics;
-		/** seam: None until W16.1 */
+		/** The finished material functions, merged into the stages that use them; None without a material. */
 		Opt<accel::MaterialFunctionSetRef> material = None;
 	};
 }

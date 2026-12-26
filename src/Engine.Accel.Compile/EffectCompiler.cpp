@@ -138,7 +138,8 @@ EffectCompileResult EffectCompiler::compile(
 		request_.profile,
 		request_.spec,
 		pass,
-		request_.tier
+		request_.tier,
+		request_.material.has_value() ? request_.material->set.get() : nullptr
 	);
 
 	// An empty artifact signals a failed compose (already logged by the composer).

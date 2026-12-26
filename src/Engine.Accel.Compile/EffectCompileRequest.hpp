@@ -19,5 +19,6 @@ namespace hg::engine::accel {
 		#else
 		lang::ir::Tier tier = lang::ir::Tier::eBuild;
 		#endif
+		Opt<MaterialFunctionSetRef> material = None;
 	};
 }

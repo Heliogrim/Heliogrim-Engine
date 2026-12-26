@@ -1216,7 +1216,7 @@ namespace AccelCompile {
 		const smr<const EffectSpecification> spec {};
 
 		auto empty = smr<AccelerationPipeline> { make_smr<Pipe>(make_smr<AccelerationEffect>(Guid {}, "Empty", Vector<smr<Stage>> {})) };
-		EXPECT_FALSE(composer.compose(profile, spec, empty, Tier::eBuild).has_value());
+		EXPECT_FALSE(composer.compose(profile, spec, empty, Tier::eBuild, nullptr).has_value());
 
 		/* a stage without an ir intermediate is a legacy text stage */
 		smr<AccelerationPipeline> legacy = make_smr<Pipe>(
@@ -1226,6 +1226,6 @@ namespace AccelCompile {
 				Vector<smr<Stage>> { make_smr<Stage>(new Stage { StageFlagBits::eFragment }) }
 			)
 		);
-		EXPECT_FALSE(composer.compose(profile, spec, legacy, Tier::eBuild).has_value());
+		EXPECT_FALSE(composer.compose(profile, spec, legacy, Tier::eBuild, nullptr).has_value());
 	}
 }

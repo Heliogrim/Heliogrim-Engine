@@ -35,14 +35,20 @@ export namespace hg::engine::accel {
 	private:
 		struct Entry;
 
-		/** Identity of a request before the shader key is known: effect, fixed state and kind. */
+		/** Identity of a request before the shader key is known: effect, fixed state, kind and material. */
 		struct PreKey {
 			smr<const AccelerationEffect> effect;
 			FixedState state;
 			/** A wrong kind must only fail its own entry. */
 			PipelineKind kind = PipelineKind::eGraphics;
+			Opt<MaterialFunctionSetRef> material = None;
 			[[nodiscard]] bool operator==(ref<const PreKey> other_) const noexcept {
-				return effect.get() == other_.effect.get() && state == other_.state && kind == other_.kind;
+				return effect.get() == other_.effect.get() && state == other_.state && kind == other_.kind && sameMaterial(material, other_.material);
+			}
+
+			/** `==` on two `Opt` of a class type is ambiguous. */
+			[[nodiscard]] static bool sameMaterial(ref<const Opt<MaterialFunctionSetRef>> l_, ref<const Opt<MaterialFunctionSetRef>> r_) noexcept {
+				return l_.has_value() == r_.has_value() && (not l_.has_value() || *l_ == *r_);
 			}
 		};
 
@@ -51,6 +57,7 @@ export namespace hg::engine::accel {
 			ptr<const AccelerationEffect> effect;
 			ref<const FixedState> state;
 			PipelineKind kind;
+			ref<const Opt<MaterialFunctionSetRef>> material;
 		};
 
 		struct PreKeyHash {
@@ -64,7 +71,7 @@ export namespace hg::engine::accel {
 			[[nodiscard]] bool operator()(ref<const PreKey> l_, ref<const PreKey> r_) const noexcept { return l_ == r_; }
 
 			[[nodiscard]] bool operator()(ref<const PreKey> l_, ref<const PreKeyView> r_) const noexcept {
-				return l_.effect.get() == r_.effect && l_.state == r_.state && l_.kind == r_.kind;
+				return l_.effect.get() == r_.effect && l_.state == r_.state && l_.kind == r_.kind && PreKey::sameMaterial(l_.material, r_.material);
 			}
 
 			[[nodiscard]] bool operator()(ref<const PreKeyView> l_, ref<const PreKey> r_) const noexcept { return (*this)(r_, l_); }

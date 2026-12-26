@@ -61,6 +61,8 @@ namespace {
 		std::atomic<u32> lastHitWord { 0uL };
 		/** Blocks every `shaderKeyOf` until opened; a request that keys inline would never return while it is closed. */
 		std::atomic<bool> keyGate { true };
+		/** The material hash of the last `create`, 0 without one. */
+		std::atomic<u64> lastMaterial { 0uLL };
 
 		/** The lane each effect's create ran on, by effect name. */
 		std::mutex laneLock;
@@ -70,6 +72,7 @@ namespace {
 		[[nodiscard]] smr<const AccelerationPipeline> create(ref<const BackendRequest> request_) override {
 			++creates;
 			lastCreateKind = request_.kind;
+			lastMaterial = request_.material.has_value() ? request_.material->set->hash() : 0uLL;
 
 			if (const auto* const fiber = scheduler::fiber::self::current(); fiber != nullptr && fiber->task != nullptr) {
 				auto guard = std::lock_guard<std::mutex> { laneLock };
@@ -136,6 +139,9 @@ namespace {
 
 			auto key = lang::ir::PipelineKey {};
 			key.follows = std::hash<std::string> {}(request_.effect->getName());
+			if (request_.material.has_value()) {
+				key.follows ^= request_.material->set->hash();
+			}
 			return SomeVal<lang::ir::PipelineKey>(std::move(key));
 		}
 	};
@@ -146,6 +152,12 @@ namespace {
 
 	[[nodiscard]] PassPipelineDesc descOf(smr<const AccelerationEffect> effect_, const u8 samples_ = 1u) {
 		return PassPipelineDesc { .effect = std::move(effect_), .state = FixedState { .samples = samples_ } };
+	}
+
+	[[nodiscard]] MaterialFunctionSetRef materialOf(ptr<const char> name_) {
+		auto mod = make_smr<lang::ir::Module>();
+		mod->name = name_;
+		return MaterialFunctionSetRef { make_smr<const MaterialFunctionSet>(std::move(mod)) };
 	}
 
 	using Cache = PipelineCache;
@@ -956,6 +968,84 @@ namespace AccelCompile {
 			waitFor([&] { return cache.resolve(handle) != nullptr; });
 			EXPECT_EQ(backend.hits.load(), 1uL);
 			EXPECT_EQ(backend.lastHitWord.load(), 2uL);
+		});
+	}
+
+	TEST_F(PipelineCache, CreateReceivesTheMaterial) {
+		withScheduler([](ref<Scheduler> scheduler_) {
+			for (const auto urgency : { Urgency::ePrewarm, Urgency::eVisible }) {
+				auto backend = FakeBackend {};
+				auto artifacts = ArtifactStore {};
+				auto cache = Cache { scheduler_, backend, artifacts };
+
+				auto desc = descOf(effectOf("a"));
+				desc.material = materialOf("red");
+				const auto handle = cache.request(desc, urgency);
+				waitFor([&] { return cache.resolve(handle) != nullptr; });
+				EXPECT_EQ(backend.lastMaterial.load(), desc.material->set->hash());
+			}
+		});
+	}
+
+	TEST_F(PipelineCache, MaterialsDoNotShareAPipeline) {
+		withScheduler([](ref<Scheduler> scheduler_) {
+			for (const auto urgency : { Urgency::ePrewarm, Urgency::eVisible }) {
+				auto backend = FakeBackend {};
+				auto artifacts = ArtifactStore {};
+				auto cache = Cache { scheduler_, backend, artifacts };
+
+				const auto effect = effectOf("a");
+				auto red = descOf(effect);
+				red.material = materialOf("red");
+				auto blue = descOf(effect);
+				blue.material = materialOf("blue");
+
+				const auto handleRed = cache.request(red, urgency);
+				const auto handleBlue = cache.request(blue, urgency);
+				waitFor([&] { return cache.resolve(handleRed) != nullptr && cache.resolve(handleBlue) != nullptr; });
+				EXPECT_NE(cache.resolve(handleRed), cache.resolve(handleBlue));
+			}
+		});
+	}
+
+	TEST_F(PipelineCache, EqualMaterialsShareAnEntry) {
+		withScheduler([](ref<Scheduler> scheduler_) {
+			for (const auto urgency : { Urgency::ePrewarm, Urgency::eVisible }) {
+				auto backend = FakeBackend {};
+				auto artifacts = ArtifactStore {};
+				auto cache = Cache { scheduler_, backend, artifacts };
+
+				const auto effect = effectOf("a");
+				auto first = descOf(effect);
+				first.material = materialOf("red");
+				auto second = descOf(effect);
+				second.material = materialOf("red");
+
+				const auto handle = cache.request(first, urgency);
+				EXPECT_EQ(cache.request(second, urgency), handle);
+				waitFor([&] { return cache.resolve(handle) != nullptr; });
+				EXPECT_EQ(backend.creates.load(), 1uL);
+			}
+		});
+	}
+
+	TEST_F(PipelineCache, NoMaterialKeepsItsEntry) {
+		withScheduler([](ref<Scheduler> scheduler_) {
+			for (const auto urgency : { Urgency::ePrewarm, Urgency::eVisible }) {
+				auto backend = FakeBackend {};
+				auto artifacts = ArtifactStore {};
+				auto cache = Cache { scheduler_, backend, artifacts };
+
+				const auto effect = effectOf("a");
+				auto material = descOf(effect);
+				material.material = materialOf("red");
+
+				const auto none = cache.request(descOf(effect), urgency);
+				const auto other = cache.request(material, urgency);
+				EXPECT_EQ(cache.request(descOf(effect), urgency), none);
+				EXPECT_NE(other, none);
+				waitFor([&] { return cache.resolve(none) != nullptr && cache.resolve(other) != nullptr; });
+			}
 		});
 	}
 }

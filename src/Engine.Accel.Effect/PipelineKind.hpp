@@ -26,9 +26,4 @@ namespace hg::engine::accel {
 
 	/** @brief Delegates to the flag overload with the effect's stage flags. */
 	[[nodiscard]] Opt<PipelineKind> pipelineKindOf(ref<const AccelerationEffect> effect_);
-
-	/**
-	 * @details No producer until W16.1; never keyed.
-	 */
-	struct MaterialFunctionSetRef {};
 }
