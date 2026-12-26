@@ -3,6 +3,7 @@
 #include <Engine.Common/Math/MathDefaultDefine.hpp>
 
 #include "TextEditInternal.hpp"
+#include "TextEditSteps.hpp"
 #include "../../UikitComponentNames.hpp"
 
 import Engine.Common;

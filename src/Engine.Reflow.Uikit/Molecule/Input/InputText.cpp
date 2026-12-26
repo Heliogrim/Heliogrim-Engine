@@ -1,6 +1,7 @@
 #include "InputText.hpp"
 
 #include "TextEditInternal.hpp"
+#include "TextEditSteps.hpp"
 #include "../../UikitComponentNames.hpp"
 
 import Engine.Common;
