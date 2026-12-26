@@ -1183,13 +1183,23 @@ namespace hg::test {
 		}
 	}
 
-	TEST_F(InputFloat, NarrowedDefaultIsNotAChange) {
+	TEST_F(InputFloat, EnableKeepsTheExactValue) {
 
 		input->getDataAttributes().update<attr::InputData::precision>(uikit::InputFloatPrecision::eF32);
-		input->setDefaultValue(SomeVal<f64>(0.1));
-		input->setValue(static_cast<f64>(static_cast<f32>(0.1)));
+		input->setValue(1.23456789);
+		tick(window);
+		listen();
 
-		EXPECT_FALSE(input->isChanged());
+		input->disable();
+		input->enable();
+		EXPECT_EQ(input->value(), 1.23456789);
+
+		input->disable();
+		input->setValue(2.3456789);
+		tick(window);
+		input->enable();
+		EXPECT_EQ(input->value(), 2.3456789);
+		EXPECT_TRUE(phases.empty());
 	}
 
 	TEST_F(InputFloat, ScrubBackToStartDoesNotCommit) {
@@ -2038,6 +2048,22 @@ namespace hg::test {
 		::hg::discard = this->scheduler.tick(this->now);
 
 		EXPECT_TRUE(this->input->isEnabled());
+		this->expectValue(2, "2");
+	}
+
+	TYPED_TEST(InputNumberBinding, EnableWhileMissingStaysValid) {
+		this->bindPolled();
+		this->polled = None;
+		this->runBindings();
+
+		this->input->disable();
+		this->input->enable();
+		EXPECT_FALSE(this->invalid());
+
+		this->polled = Some(typename TestFixture::value_type { 2 });
+		this->runBindings();
+		EXPECT_TRUE(this->input->isEnabled());
+		EXPECT_FALSE(this->invalid());
 		this->expectValue(2, "2");
 	}
 
