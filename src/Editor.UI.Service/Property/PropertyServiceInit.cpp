@@ -8,6 +8,7 @@
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Common/String/Utf8String.hpp>
 
+#include "PropertyFields.hpp"
 #include "PropertyService.hpp"
 
 import Editor.UI;
@@ -34,6 +35,29 @@ using namespace hg;
 namespace {
 	/** Item title: the asset name, else its storage url; falls back to the guid when the url is not valid UTF-8. */
 	[[nodiscard]] String assetTitle(const StringView name_, ref<const assets::AssetReferenceUrl> url_, ref<const AssetGuid> guid_);
+
+	/** Field read of the root the actor has now; no value without one. */
+	template <class Read_>
+	[[nodiscard]] auto readRoot(Read_ read_) {
+		return [read_](ref<const Actor> actor_) -> Opt<f64> {
+			const auto root = actor_.getRootComponent();
+			if (not root.has_value()) {
+				return None;
+			}
+
+			return SomeVal<f64>(read_(*root));
+		};
+	}
+
+	template <class Write_>
+	[[nodiscard]] auto writeRoot(Write_ write_) {
+		return [write_](ref<Actor> actor_, const f64 value_) {
+			auto root = actor_.getRootComponent();
+			if (root.has_value()) {
+				write_(*root, value_);
+			}
+		};
+	}
 }
 
 void service::initPropertyService(ref<PropertyService> service_) {
@@ -46,12 +70,6 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				return data_.is<nmpt<const Actor>>() && data_.as<nmpt<const Actor>>()->getRootComponent().has_value();
 			},
 			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
-				const auto actor = target_->resolve<Actor>();
-				if (actor == nullptr) {
-					return make_sptr<uikit::VerticalLayout>();
-				}
-
-				auto root = actor->getRootComponent();
 				auto grid = make_sptr<uikit::UniformGridLayout>();
 
 				grid->set<attr::BoxLayout::widthGrow>(1.F);
@@ -76,50 +94,29 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputPosX = uikit::makeInputFloat();
 				inputPosX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<Actor>(
 					*inputPosX,
-					poll<f64>(
-						[root]() { return root->getUniverseLocation().into().x; }
-					)
-				);
-				discard = inputPosX->onInputChange(
-					[root](ref<const InputChangeEvent> event_) mutable {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						root->getLocalTransform().location().setX(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					readRoot([](ref<const HierarchyComponent> root_) { return root_.getUniverseLocation().into().x; }),
+					writeRoot([](ref<HierarchyComponent> root_, const f64 value_) { root_.getLocalTransform().location().setX(static_cast<f32>(value_)); })
 				);
 
 				auto inputPosY = uikit::makeInputFloat();
 				inputPosY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<Actor>(
 					*inputPosY,
-					poll<f64>(
-						[root]() { return root->getUniverseLocation().into().y; }
-					)
-				);
-				discard = inputPosY->onInputChange(
-					[root](ref<const InputChangeEvent> event_) mutable {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						root->getLocalTransform().location().setY(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					readRoot([](ref<const HierarchyComponent> root_) { return root_.getUniverseLocation().into().y; }),
+					writeRoot([](ref<HierarchyComponent> root_, const f64 value_) { root_.getLocalTransform().location().setY(static_cast<f32>(value_)); })
 				);
 
 				auto inputPosZ = uikit::makeInputFloat();
 				inputPosZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<Actor>(
 					*inputPosZ,
-					poll<f64>(
-						[root]() { return root->getUniverseLocation().into().z; }
-					)
-				);
-				discard = inputPosZ->onInputChange(
-					[root](ref<const InputChangeEvent> event_) mutable {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						root->getLocalTransform().location().setZ(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					readRoot([](ref<const HierarchyComponent> root_) { return root_.getUniverseLocation().into().z; }),
+					writeRoot([](ref<HierarchyComponent> root_, const f64 value_) { root_.getLocalTransform().location().setZ(static_cast<f32>(value_)); })
 				);
 
 				grid->addChild(hg::move(posLabel));
@@ -135,15 +132,27 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputRotX = uikit::makeInputFloat();
 				inputRotX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				inputRotX->setValue(root->getUniverseRotator().euler().x);
+				bindField<Actor>(
+					*inputRotX,
+					target_,
+					readRoot([](ref<const HierarchyComponent> root_) { return root_.getUniverseRotator().euler().x; })
+				);
 
 				auto inputRotY = uikit::makeInputFloat();
 				inputRotY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				inputRotY->setValue(root->getUniverseRotator().euler().y);
+				bindField<Actor>(
+					*inputRotY,
+					target_,
+					readRoot([](ref<const HierarchyComponent> root_) { return root_.getUniverseRotator().euler().y; })
+				);
 
 				auto inputRotZ = uikit::makeInputFloat();
 				inputRotZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				inputRotZ->setValue(root->getUniverseRotator().euler().z);
+				bindField<Actor>(
+					*inputRotZ,
+					target_,
+					readRoot([](ref<const HierarchyComponent> root_) { return root_.getUniverseRotator().euler().z; })
+				);
 
 				grid->addChild(hg::move(rotLabel));
 				for (auto&& item : { inputRotX, inputRotY, inputRotZ }) {
@@ -165,11 +174,6 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				return data_.is<nmpt<const HierarchyComponent>>() && data_.as<nmpt<const HierarchyComponent>>() != nullptr;
 			},
 			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
-				const auto component = target_->resolve<HierarchyComponent>();
-				if (component == nullptr) {
-					return make_sptr<uikit::VerticalLayout>();
-				}
-
 				auto grid = make_sptr<uikit::UniformGridLayout>();
 
 				grid->set<attr::BoxLayout::widthGrow>(1.F);
@@ -192,50 +196,29 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputPosX = uikit::makeInputFloat();
 				inputPosX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<HierarchyComponent>(
 					*inputPosX,
-					poll<f64>(
-						[component]() { return component->getLocalTransform().location().into().x; }
-					)
-				);
-				discard = inputPosX->onInputChange(
-					[component](ref<const InputChangeEvent> event_) {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().location().setX(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().location().into().x); },
+					[](ref<HierarchyComponent> component_, const f64 value_) { component_.getLocalTransform().location().setX(static_cast<f32>(value_)); }
 				);
 
 				auto inputPosY = uikit::makeInputFloat();
 				inputPosY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<HierarchyComponent>(
 					*inputPosY,
-					poll<f64>(
-						[component]() { return component->getLocalTransform().location().into().y; }
-					)
-				);
-				discard = inputPosY->onInputChange(
-					[component](ref<const InputChangeEvent> event_) {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().location().setY(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().location().into().y); },
+					[](ref<HierarchyComponent> component_, const f64 value_) { component_.getLocalTransform().location().setY(static_cast<f32>(value_)); }
 				);
 
 				auto inputPosZ = uikit::makeInputFloat();
 				inputPosZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<HierarchyComponent>(
 					*inputPosZ,
-					poll<f64>(
-						[component]() { return component->getLocalTransform().location().into().z; }
-					)
-				);
-				discard = inputPosZ->onInputChange(
-					[component](ref<const InputChangeEvent> event_) {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().location().setZ(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().location().into().z); },
+					[](ref<HierarchyComponent> component_, const f64 value_) { component_.getLocalTransform().location().setZ(static_cast<f32>(value_)); }
 				);
 
 				grid->addChild(hg::move(posLabel));
@@ -251,50 +234,29 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputRotX = uikit::makeInputFloat();
 				inputRotX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<HierarchyComponent>(
 					*inputRotX,
-					poll<f64>(
-						[component]() { return component->getLocalTransform().rotator().euler().x; }
-					)
-				);
-				discard = inputRotX->onInputChange(
-					[component](ref<const InputChangeEvent> event_) {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().rotator().setPitch(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().rotator().euler().x); },
+					[](ref<HierarchyComponent> component_, const f64 value_) { component_.getLocalTransform().rotator().setPitch(static_cast<f32>(value_)); }
 				);
 
 				auto inputRotY = uikit::makeInputFloat();
 				inputRotY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<HierarchyComponent>(
 					*inputRotY,
-					poll<f64>(
-						[component]() { return component->getLocalTransform().rotator().euler().y; }
-					)
-				);
-				discard = inputRotY->onInputChange(
-					[component](ref<const InputChangeEvent> event_) {
-						const auto target = std::static_pointer_cast<uikit::InputFloat>(event_.target);
-						component->getLocalTransform().rotator().setYaw(target->value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().rotator().euler().y); },
+					[](ref<HierarchyComponent> component_, const f64 value_) { component_.getLocalTransform().rotator().setYaw(static_cast<f32>(value_)); }
 				);
 
 				auto inputRotZ = uikit::makeInputFloat();
 				inputRotZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<HierarchyComponent>(
 					*inputRotZ,
-					poll<f64>(
-						[component]() { return component->getLocalTransform().rotator().euler().z; }
-					)
-				);
-				discard = inputRotZ->onInputChange(
-					[component](ref<const InputChangeEvent> event_) {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().rotator().setRoll(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().rotator().euler().z); },
+					[](ref<HierarchyComponent> component_, const f64 value_) { component_.getLocalTransform().rotator().setRoll(static_cast<f32>(value_)); }
 				);
 
 				grid->addChild(hg::move(rotLabel));
@@ -310,50 +272,29 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputScaleX = uikit::makeInputFloat();
 				inputScaleX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<HierarchyComponent>(
 					*inputScaleX,
-					poll<f64>(
-						[component]() { return component->getLocalTransform().scale().x; }
-					)
-				);
-				discard = inputScaleX->onInputChange(
-					[component](ref<const InputChangeEvent> event_) {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().scale().setX(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().scale().x); },
+					[](ref<HierarchyComponent> component_, const f64 value_) { component_.getLocalTransform().scale().setX(static_cast<f32>(value_)); }
 				);
 
 				auto inputScaleY = uikit::makeInputFloat();
 				inputScaleY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<HierarchyComponent>(
 					*inputScaleY,
-					poll<f64>(
-						[component]() { return component->getLocalTransform().scale().y; }
-					)
-				);
-				discard = inputScaleY->onInputChange(
-					[component](ref<const InputChangeEvent> event_) {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().scale().setY(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().scale().y); },
+					[](ref<HierarchyComponent> component_, const f64 value_) { component_.getLocalTransform().scale().setY(static_cast<f32>(value_)); }
 				);
 
 				auto inputScaleZ = uikit::makeInputFloat();
 				inputScaleZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<HierarchyComponent>(
 					*inputScaleZ,
-					poll<f64>(
-						[component]() { return component->getLocalTransform().scale().z; }
-					)
-				);
-				discard = inputScaleZ->onInputChange(
-					[component](ref<const InputChangeEvent> event_) {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().scale().setZ(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().scale().z); },
+					[](ref<HierarchyComponent> component_, const f64 value_) { component_.getLocalTransform().scale().setZ(static_cast<f32>(value_)); }
 				);
 
 				grid->addChild(hg::move(scaleLabel));

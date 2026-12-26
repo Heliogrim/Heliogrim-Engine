@@ -113,6 +113,49 @@ namespace hg::test {
 		constexpr auto writeDistance = [](ref<PointLightComponent> light_, const f64 value_) {
 			light_._distanceLimit = static_cast<std::remove_cvref_t<decltype(light_._distanceLimit)>>(value_);
 		};
+
+		/* The inputs of a transform section, in grid order. */
+		struct TransformSection {
+			sptr<Widget> widget;
+			std::vector<sptr<uikit::InputFloat>> inputs;
+		};
+
+		[[nodiscard]] sptr<Widget> buildView(
+			const StringView debugName_,
+			service::Property::selector_fn_arg subject_,
+			ref<const sptr<service::PropertyTarget>> target_
+		) {
+			auto properties = service::PropertyService {};
+			service::initPropertyService(properties);
+
+			const auto found = std::visit([&](const auto subject) { return properties.fetchPropertiesFor(subject); }, subject_);
+			for (const auto& property : found) {
+				if (property->debugName == debugName_) {
+					return property->view(target_);
+				}
+			}
+			return nullptr;
+		}
+
+		[[nodiscard]] TransformSection buildSection(
+			const StringView debugName_,
+			service::Property::selector_fn_arg subject_,
+			ref<const sptr<service::PropertyTarget>> target_
+		) {
+			/* A grid row is a label and three inputs. */
+			auto section = TransformSection { .widget = buildView(debugName_, subject_, target_), .inputs = {} };
+			if (section.widget == nullptr) {
+				return section;
+			}
+
+			auto index = 0;
+			for (const auto& child : *section.widget->children()) {
+				if (index++ % 4 != 0) {
+					section.inputs.push_back(std::static_pointer_cast<uikit::InputFloat>(child));
+				}
+			}
+			return section;
+		}
 	}
 
 	TEST_F(PropertyTarget, DistinguishesTwoComponentsOfOneType) {
@@ -249,8 +292,157 @@ namespace hg::test {
 		EXPECT_FALSE(input->isEnabled());
 	}
 
+	namespace {
+		/* Position, rotation, scale; three axes each. */
+		[[nodiscard]] std::array<f64, 9> transformOf(ref<HierarchyComponent> component_) {
+			const auto location = component_.getLocalTransform().location().into();
+			const auto rotation = component_.getLocalTransform().rotator().euler();
+			const auto scale = component_.getLocalTransform().scale();
+			return {
+				static_cast<f64>(location.x), static_cast<f64>(location.y), static_cast<f64>(location.z),
+				static_cast<f64>(rotation.x), static_cast<f64>(rotation.y), static_cast<f64>(rotation.z),
+				static_cast<f64>(scale.x), static_cast<f64>(scale.y), static_cast<f64>(scale.z)
+			};
+		}
+
+		void setTransform(ref<HierarchyComponent> component_, const f32 base_) {
+			auto& transform = component_.getLocalTransform();
+			transform.location().setX(base_ + 1.F);
+			transform.location().setY(base_ + 2.F);
+			transform.location().setZ(base_ + 3.F);
+			transform.rotator().setPitch(base_ + 4.F);
+			transform.rotator().setYaw(base_ + 5.F);
+			transform.rotator().setRoll(base_ + 6.F);
+			transform.scale().setX(base_ + 7.F);
+			transform.scale().setY(base_ + 8.F);
+			transform.scale().setZ(base_ + 9.F);
+		}
+
+		void expectShown(ref<const TransformSection> section_, ref<HierarchyComponent> component_) {
+			const auto expected = transformOf(component_);
+			for (size_t i = 0; i < expected.size(); ++i) {
+				EXPECT_EQ(section_.inputs[i]->value(), expected[i]) << "input " << i;
+			}
+		}
+	}
+
+	TEST_F(PropertyTarget, TransformFollowsTheKey) {
+		auto lit = spawnLit();
+		setTransform(*lit.first, 10.F);
+		setTransform(*lit.second, 20.F);
+		auto key = Signal<acs::ComponentKey> { keyOf(lit.first) };
+		const auto section = buildSection("Component :: Transform", nmpt<const HierarchyComponent> { lit.first }, targetOf(key));
+		ASSERT_EQ(section.inputs.size(), 9u);
+
+		FieldHost host;
+		host.show(section.widget);
+		expectShown(section, *lit.first);
+
+		key.set(keyOf(lit.second));
+		host.tick();
+
+		expectShown(section, *lit.second);
+	}
+
+	TEST_F(PropertyTarget, TransformWritesToTheCurrentComponent) {
+		auto lit = spawnLit();
+		setTransform(*lit.first, 10.F);
+		setTransform(*lit.second, 20.F);
+		const auto untouched = transformOf(*lit.first);
+		auto key = Signal<acs::ComponentKey> { keyOf(lit.first) };
+		const auto section = buildSection("Component :: Transform", nmpt<const HierarchyComponent> { lit.first }, targetOf(key));
+		ASSERT_EQ(section.inputs.size(), 9u);
+
+		FieldHost host;
+		host.show(section.widget);
+		key.set(keyOf(lit.second));
+		host.tick();
+		const std::array<StringView, 9> texts { "31", "32", "33", "34", "35", "36", "37", "38", "39" };
+		for (size_t i = 0; i < texts.size(); ++i) {
+			type(*section.inputs[i], texts[i]);
+		}
+
+		EXPECT_EQ(transformOf(*lit.first), untouched);
+		EXPECT_EQ(transformOf(*lit.second), (std::array<f64, 9> { 31., 32., 33., 34., 35., 36., 37., 38., 39. }));
+	}
+
+	TEST_F(PropertyTarget, ActorRotationIsLive) {
+		auto lit = spawnLit();
+		auto& root = *lit.actor->getRootComponent();
+		auto key = Signal<acs::ComponentKey> { keyOf(lit.actor.get()) };
+		const auto section = buildSection("Actor :: Transform", nmpt<const Actor> { lit.actor.get() }, targetOf(key));
+		ASSERT_EQ(section.inputs.size(), 6u);
+
+		FieldHost host;
+		host.show(section.widget);
+		ASSERT_EQ(section.inputs[3]->value(), 0.0);
+
+		root.getLocalTransform().rotator().setPitch(4.F);
+		root.getLocalTransform().rotator().setYaw(5.F);
+		root.getLocalTransform().rotator().setRoll(6.F);
+		root.getLocalTransform().location().setX(1.F);
+		root.getLocalTransform().location().setY(2.F);
+		root.getLocalTransform().location().setZ(3.F);
+		host.tick(std::chrono::seconds { 1 });
+
+		EXPECT_EQ(section.inputs[0]->value(), 1.0);
+		EXPECT_EQ(section.inputs[1]->value(), 2.0);
+		EXPECT_EQ(section.inputs[2]->value(), 3.0);
+
+		/* A root has no parent, so its universe and local rotation are equal. */
+		const auto rotation = root.getUniverseRotator().euler();
+		EXPECT_EQ(section.inputs[3]->value(), static_cast<f64>(rotation.x));
+		EXPECT_EQ(section.inputs[4]->value(), static_cast<f64>(rotation.y));
+		EXPECT_EQ(section.inputs[5]->value(), static_cast<f64>(rotation.z));
+		EXPECT_FALSE(section.inputs[3]->isEnabled());
+
+		type(*section.inputs[0], "7");
+		type(*section.inputs[1], "8");
+		type(*section.inputs[2], "9");
+		const auto location = root.getLocalTransform().location().into();
+		EXPECT_EQ(location.x, 7.F);
+		EXPECT_EQ(location.y, 8.F);
+		EXPECT_EQ(location.z, 9.F);
+	}
+
 	TEST_F(PropertyTarget, NoSubjectGivesTheDefaultKey) {
 		EXPECT_EQ(keyOf(nmpt<const Actor> {}), acs::ComponentKey {});
 		EXPECT_EQ(keyOf(nmpt<const HierarchyComponent> {}), acs::ComponentKey {});
+	}
+
+	TEST_F(PropertyTarget, ActorWithoutRootHasNoValue) {
+		auto& registry = *ActorModule::get()->getRegistry();
+		auto created = CreateActor();
+		const auto actor = VolatileActor<> { registry.moveActor(created.release(), registry.acquireDomain()) };
+		auto key = Signal<acs::ComponentKey> { keyOf(actor.get()) };
+		/* The selector needs a root, so the section is built for another actor. */
+		auto lit = spawnLit();
+		const auto section = buildSection("Actor :: Transform", nmpt<const Actor> { lit.actor.get() }, targetOf(key));
+		ASSERT_EQ(section.inputs.size(), 6u);
+
+		ASSERT_EQ(targetOf(key)->resolve<Actor>(), actor.get());
+
+		FieldHost host;
+		host.show(section.widget);
+		host.reflow();
+
+		for (const auto& input : section.inputs) {
+			EXPECT_FALSE(input->isEnabled());
+			EXPECT_TRUE(input->valueText()->getText().empty());
+		}
+
+		/* A write without a root is dropped */
+		section.inputs[0]->setEditText("5");
+		section.inputs[0]->updateValueAndValidity(true, true);
+		EXPECT_FALSE(actor->getRootComponent().has_value());
+
+		::hg::discard = actor->addComponent<HierarchyComponent>();
+		host.tick(std::chrono::seconds { 1 });
+		host.reflow();
+
+		for (size_t i = 0; i < 3; ++i) {
+			EXPECT_TRUE(section.inputs[i]->isEnabled()) << "input " << i;
+			EXPECT_FALSE(section.inputs[i]->valueText()->getText().empty()) << "input " << i;
+		}
 	}
 }
