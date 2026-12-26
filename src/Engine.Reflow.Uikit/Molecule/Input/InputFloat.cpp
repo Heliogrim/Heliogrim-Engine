@@ -300,8 +300,12 @@ bool InputFloat::isScrubbing() const noexcept {
 }
 
 bool InputFloat::isChanged() const noexcept {
-	// Both sides as a commit would store them, so a narrowed default is not a change
-	return _default != None && (_mixed || constrain(value()).first != constrain(_default.value()).first);
+	if (_default == None || _missing) {
+		return false;
+	}
+
+	// Narrowed like a commit of the default, but never clamped, so a value outside the limits differs
+	return _mixed || narrowed(value()) != narrowed(constrain(_default.value()).first);
 }
 
 bool InputFloat::isEditing() const noexcept {
@@ -604,18 +608,22 @@ Opt<InputFloat::value_type> InputFloat::gestureBase() const noexcept {
 std::pair<InputFloat::value_type, bool> InputFloat::constrain(const value_type requested_) const noexcept {
 
 	const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
-	auto next = requested_;
-	const auto clamped = next < limits.min || limits.max < next;
-
 	// Checked before narrowing, so a value on a limit does not count as outside of it
-	if (getDataAttributes().valueOf<attr::InputData::precision>() == InputFloatPrecision::eF32) {
-		// Narrowing past the widest f32 would give infinity
-		constexpr auto widest = static_cast<f64>(std::numeric_limits<f32>::max());
-		next = static_cast<f32>(math::clamp(next, -widest, widest));
-	}
+	const auto clamped = requested_ < limits.min || limits.max < requested_;
 
 	// Clamped after narrowing, which may round past a limit
-	return { math::clamp(next, limits.min, limits.max), clamped };
+	return { math::clamp(narrowed(requested_), limits.min, limits.max), clamped };
+}
+
+InputFloat::value_type InputFloat::narrowed(const value_type value_) const noexcept {
+
+	if (getDataAttributes().valueOf<attr::InputData::precision>() != InputFloatPrecision::eF32) {
+		return value_;
+	}
+
+	// Narrowing past the widest f32 would give infinity
+	constexpr auto widest = static_cast<f64>(std::numeric_limits<f32>::max());
+	return static_cast<f32>(math::clamp(value_, -widest, widest));
 }
 
 void InputFloat::commitValue(const value_type requested_, const bool warned_) {

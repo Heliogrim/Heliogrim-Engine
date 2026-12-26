@@ -339,12 +339,12 @@ bool InputIntegral::isScrubbing() const noexcept {
 
 bool InputIntegral::isChanged() const noexcept {
 
-	if (_default == None) {
+	if (_default == None || _missing) {
 		return false;
 	}
 
 	const auto range = bounds();
-	return _mixed || math::clamp(value(), range.x, range.y) != math::clamp(_default.value(), range.x, range.y);
+	return _mixed || value() != math::clamp(_default.value(), range.x, range.y);
 }
 
 bool InputIntegral::isEditing() const noexcept {
