@@ -72,6 +72,7 @@ namespace hg::test {
 			public hg::engine::platform::NativeWindow {
 			u32 minimized = 0u;
 			u32 closeRequests = 0u;
+			u32 dragAreaUpdates = 0u;
 			Vector<bool> maximizeRequests;
 			hg::engine::platform::WindowDragAreas dragAreas;
 			bool isMaximized = false;
@@ -87,7 +88,10 @@ namespace hg::test {
 			void setMinimumSize(ref<const math::ivec2>) override {}
 			void minimize() override { ++minimized; }
 			void requestClose() override { ++closeRequests; }
-			void setDragAreas(mref<hg::engine::platform::WindowDragAreas> areas_) override { dragAreas = ::hg::move(areas_); }
+			void setDragAreas(mref<hg::engine::platform::WindowDragAreas> areas_) override {
+				++dragAreaUpdates;
+				dragAreas = ::hg::move(areas_);
+			}
 			void setMaximized(const bool maximized_) override { maximizeRequests.push_back(maximized_); }
 			[[nodiscard]] bool maximized() const noexcept override { return isMaximized; }
 		};
@@ -178,11 +182,7 @@ namespace hg::test {
 			}
 
 			void click(ref<const sptr<Widget>> widget_) {
-				const auto& layout = widget_->getLayoutState();
-				const auto at = math::ivec2 {
-					static_cast<s32>(layout.layoutOffset.x + layout.layoutSize.x * 0.5F),
-					static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y * 0.5F)
-				};
+				const auto at = centreOf(widget_);
 				router().route(window, engine::input::event::MouseButtonEvent { at, 1u, true, 0u });
 				router().route(window, engine::input::event::MouseButtonEvent { at, 1u, false, 0u });
 				tick();
@@ -225,6 +225,30 @@ namespace hg::test {
 					ASSERT_NE(button, nullptr) << name;
 					click(button);
 				}
+			}
+
+			/** A themed, mounted 1600 x 900 shell on the recording native window. */
+			void startFramed() {
+				useTheme();
+				start();
+				window->setNativeWindow(&native);
+				resize(1600.F);
+			}
+
+			void syncShell() {
+				shell->tick(std::chrono::steady_clock::time_point {} + 10s);
+			}
+
+			[[nodiscard]] static math::ivec2 centreOf(ref<const sptr<Widget>> widget_) {
+				const auto& layout = widget_->getLayoutState();
+				return math::ivec2 {
+					static_cast<s32>(layout.layoutOffset.x + layout.layoutSize.x * 0.5F),
+					static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y * 0.5F)
+				};
+			}
+
+			[[nodiscard]] hg::engine::platform::WindowFrameHit hitAt(const math::ivec2 point_) const {
+				return hg::engine::platform::hitWindowFrame(point_, math::ivec2 { 1600, 900 }, 0, native.dragAreas);
 			}
 
 			[[nodiscard]] sptr<Widget> root() const { return window->children()->back(); }
@@ -1717,10 +1741,7 @@ namespace hg::test {
 	}
 
 	TEST_F(EditorShell, WindowButtonsTakeNoFocus) {
-		useTheme();
-		start();
-		window->setNativeWindow(&native);
-		settle();
+		startFramed();
 
 		for (const auto* name : { "header-minimize", "header-maximize", "header-close" }) {
 			const auto button = named<ActionButton>(name);
@@ -1729,6 +1750,133 @@ namespace hg::test {
 			EXPECT_FALSE(button->state().isFocus()) << name;
 			EXPECT_FALSE(button->isFocusable()) << name;
 		}
+	}
+
+	TEST_F(EditorShell, HeaderPublishesDragAreas) {
+		using hg::engine::platform::WindowFrameHit;
+
+		startFramed();
+		syncShell();
+
+		const auto& band = native.dragAreas.band;
+		EXPECT_EQ(band.offsetX, 0);
+		EXPECT_EQ(band.offsetY, 0);
+		EXPECT_EQ(band.width, 1600);
+		EXPECT_EQ(band.height, 38);
+
+		for (const auto* label : { "File", "Edit", "View", "Build", "Window", "Help" }) {
+			const auto text = textIn(root(), label);
+			ASSERT_NE(text, nullptr) << label;
+			EXPECT_EQ(hitAt(centreOf(text)), WindowFrameHit::eClient) << label;
+		}
+
+		for (const auto* name : { "header-minimize", "header-maximize", "header-close" }) {
+			const auto button = named<ActionButton>(name);
+			ASSERT_NE(button, nullptr) << name;
+			EXPECT_EQ(hitAt(centreOf(button)), WindowFrameHit::eClient) << name;
+		}
+
+		const auto field = surfaceOf(root(), editor::ui::EditorUiComponentNames::ctrlkField);
+		const auto help = textIn(root(), "Help");
+		const auto minimize = named<ActionButton>("header-minimize");
+		ASSERT_NE(field, nullptr);
+		const auto at = centreOf(field);
+		EXPECT_EQ(hitAt(at), WindowFrameHit::eClient);
+
+		const auto& f = field->getLayoutState();
+		const auto& h = help->getLayoutState();
+		const auto left = (h.layoutOffset.x + h.layoutSize.x + f.layoutOffset.x) * 0.5F;
+		const auto right = (f.layoutOffset.x + f.layoutSize.x + minimize->getLayoutState().layoutOffset.x) * 0.5F;
+		EXPECT_EQ(hitAt(math::ivec2 { static_cast<s32>(left), at.y }), WindowFrameHit::eDrag);
+		EXPECT_EQ(hitAt(math::ivec2 { static_cast<s32>(right), at.y }), WindowFrameHit::eDrag);
+	}
+
+	TEST_F(EditorShell, DragAreasFollowTheWindowWidth) {
+		startFramed();
+		syncShell();
+		resize(1200.F);
+		syncShell();
+
+		EXPECT_EQ(native.dragAreas.band.width, 1200);
+		const auto close = named<ActionButton>("header-close");
+		ASSERT_NE(close, nullptr);
+		EXPECT_EQ(
+			hg::engine::platform::hitWindowFrame(centreOf(close), math::ivec2 { 1200, 900 }, 0, native.dragAreas),
+			hg::engine::platform::WindowFrameHit::eClient
+		);
+	}
+
+	TEST_F(EditorShell, UnchangedHeaderPublishesOnce) {
+		startFramed();
+		syncShell();
+		syncShell();
+		syncShell();
+
+		EXPECT_EQ(native.dragAreaUpdates, 1u);
+	}
+
+	TEST_F(EditorShell, OpenMenuStopsDragging) {
+		startFramed();
+		syncShell();
+
+		click(named<ActionButton>("header-view"));
+		syncShell();
+		EXPECT_EQ(native.dragAreas.band.width, 0);
+		EXPECT_EQ(native.dragAreas.band.height, 0);
+
+		press(keyEscape);
+		settle();
+		ASSERT_FALSE(router().hasOpenPopup(window.get()));
+		syncShell();
+		EXPECT_EQ(native.dragAreas.band.width, 1600);
+	}
+
+	TEST_F(EditorShell, ModalKeepsDragging) {
+		startFramed();
+
+		shell->resetLayout();
+		settle();
+		ASSERT_TRUE(router().activeModal().has_value());
+		syncShell();
+
+		EXPECT_EQ(native.dragAreas.band.width, 1600);
+	}
+
+	TEST_F(EditorShell, MaximizeIconFollowsTheWindow) {
+		startFramed();
+		const auto button = named<ActionButton>("header-maximize");
+		ASSERT_NE(button, nullptr);
+		const auto shown = [&]() {
+			const auto glyph = Cast<WindowGlyph>(surfaceOf(button, editor::ui::EditorUiComponentNames::windowGlyph));
+			return glyph != nullptr ? SomeVal<WindowGlyphKind>(glyph->kind()) : None;
+		};
+		EXPECT_EQ(shown(), WindowGlyphKind::eMaximize);
+
+		native.isMaximized = true;
+		syncShell();
+		settle();
+		EXPECT_EQ(shown(), WindowGlyphKind::eRestore);
+		const auto& layout = surfaceOf(button, editor::ui::EditorUiComponentNames::windowGlyph)->getLayoutState();
+		EXPECT_FLOAT_EQ(layout.layoutSize.x, 10.F);
+		EXPECT_FLOAT_EQ(layout.layoutSize.y, 10.F);
+
+		native.isMaximized = false;
+		syncShell();
+		settle();
+		EXPECT_EQ(shown(), WindowGlyphKind::eMaximize);
+	}
+
+	TEST_F(EditorShell, UnmountPublishesNothing) {
+		startFramed();
+		syncShell();
+		const auto published = native.dragAreaUpdates;
+
+		shell->unmount();
+		native.isMaximized = true;
+		resize(1200.F);
+		syncShell();
+
+		EXPECT_EQ(native.dragAreaUpdates, published);
 	}
 
 	TEST_F(EditorShell, WindowButtonsKeepTheirSize) {

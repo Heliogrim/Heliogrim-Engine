@@ -25,12 +25,17 @@ namespace {
 	constexpr auto menuLabelPadding = Padding { 8.F, 3.F, 8.F, 3.F };
 	constexpr auto ctrlkPadding = Padding { 8.F, 0.F, 8.F, 0.F };
 	constexpr float ctrlkGap = 6.F;
+	/** Position in which makeWindowButton adds the glyph. */
+	constexpr u32 glyphChild = 1u;
 
 	[[nodiscard]] sptr<Text> makeMenuText(string label_);
 
 	[[nodiscard]] sptr<Widget> makeGrowSpacer();
 
 	[[nodiscard]] sptr<Widget> makeCtrlkField();
+
+	/** The layout rectangle of widget_, rounded outwards to whole pixels. */
+	[[nodiscard]] math::Extent2i32 pixelsOf(ref<const Widget> widget_);
 
 	/** Sends the command_ to the native window of window_ at click time, if both still exist. */
 	[[nodiscard]] sptr<ActionButton> makeWindowButton(
@@ -69,6 +74,29 @@ void HeaderBar::closePopups() {
 		const auto handle = *_menu;
 		_menu = None;
 		_router.closePopup(handle);
+	}
+}
+
+void HeaderBar::syncWindow() {
+	const auto window = _window.lock();
+	if (window == nullptr) { return; }
+
+	const auto native = window->nativeWindow();
+	if (native == nullptr) { return; }
+
+	if (const auto maximized = native->maximized(); maximized != _maximizedShown) {
+		_maximizedShown = maximized;
+		_maximizeButton->setChild(
+			glyphChild,
+			make_sptr<WindowGlyph>(maximized ? WindowGlyphKind::eRestore : WindowGlyphKind::eMaximize)
+		);
+	}
+
+	// An empty band while a popup is open, so that the first press closes it.
+	auto areas = _router.hasOpenPopup(window.get()) ? engine::platform::WindowDragAreas {} : dragAreas();
+	if (areas != _published) {
+		_published = areas;
+		native->setDragAreas(::hg::move(areas));
 	}
 }
 
@@ -113,9 +141,12 @@ void HeaderBar::build() {
 		menus->addChild(::hg::move(view));
 	}
 
+	_menus = menus;
+	_field = makeCtrlkField();
+
 	row->addChild(::hg::move(menus));
 	row->addChild(makeGrowSpacer());
-	row->addChild(makeCtrlkField());
+	row->addChild(_field);
 	row->addChild(makeGrowSpacer());
 
 	// Outside the row, so nothing in the row can squeeze the window buttons.
@@ -130,15 +161,14 @@ void HeaderBar::build() {
 			[](ref<engine::platform::NativeWindow> native_) { native_.minimize(); }
 		)
 	);
-	buttons->addChild(
-		makeWindowButton(
-			"header-maximize",
-			EditorUiComponentNames::windowButton,
-			WindowGlyphKind::eMaximize,
-			_window,
-			[](ref<engine::platform::NativeWindow> native_) { native_.setMaximized(not native_.maximized()); }
-		)
+	_maximizeButton = makeWindowButton(
+		"header-maximize",
+		EditorUiComponentNames::windowButton,
+		WindowGlyphKind::eMaximize,
+		_window,
+		[](ref<engine::platform::NativeWindow> native_) { native_.setMaximized(not native_.maximized()); }
 	);
+	buttons->addChild(_maximizeButton);
 	buttons->addChild(
 		makeWindowButton(
 			"header-close",
@@ -148,6 +178,7 @@ void HeaderBar::build() {
 			[](ref<engine::platform::NativeWindow> native_) { native_.requestClose(); }
 		)
 	);
+	_buttons = buttons;
 	addChild(::hg::move(buttons));
 }
 
@@ -198,6 +229,16 @@ void HeaderBar::openMenu() {
 			if (const auto locked = weak.lock()) { locked->_menu = None; }
 		}
 	);
+}
+
+engine::platform::WindowDragAreas HeaderBar::dragAreas() const {
+	auto areas = engine::platform::WindowDragAreas { .band = pixelsOf(*this), .holes = {} };
+
+	for (const auto& menu : *_menus->children()) { areas.holes.push_back(pixelsOf(*menu)); }
+	areas.holes.push_back(pixelsOf(*_field));
+	for (const auto& button : *_buttons->children()) { areas.holes.push_back(pixelsOf(*button)); }
+
+	return areas;
 }
 
 sptr<HeaderBar> HeaderBar::make(
@@ -254,6 +295,16 @@ namespace {
 		field->addChild(::hg::move(row));
 
 		return field;
+	}
+
+	math::Extent2i32 pixelsOf(ref<const Widget> widget_) {
+		const auto& layout = widget_.getLayoutState();
+		const auto x = static_cast<s32>(std::floor(layout.layoutOffset.x));
+		const auto y = static_cast<s32>(std::floor(layout.layoutOffset.y));
+		const auto right = static_cast<s32>(std::ceil(layout.layoutOffset.x + layout.layoutSize.x));
+		const auto bottom = static_cast<s32>(std::ceil(layout.layoutOffset.y + layout.layoutSize.y));
+
+		return math::Extent2i32 { right - x, bottom - y, x, y };
 	}
 
 	sptr<ActionButton> makeWindowButton(
