@@ -42,6 +42,12 @@ namespace hg::test {
 		}
 	};
 
+	class SchedulerRoot :
+		public uikit::VerticalLayout {
+	public:
+		using uikit::VerticalLayout::moveBindings;
+	};
+
 	class Binding :
 		public TreeFixture {
 	public:
@@ -88,6 +94,7 @@ namespace hg::test {
 
 		EXPECT_EQ(run(), 0u);
 		panel->addChild(text);
+		EXPECT_EQ(text->getBindingScheduler(), &scheduler);
 		EXPECT_EQ(run(), 1u);
 		EXPECT_EQ(reads, 1u);
 		EXPECT_EQ(text->get<attr::TextData::text>(), String { "value" });
@@ -460,6 +467,31 @@ namespace hg::test {
 		EXPECT_EQ(run(300ms), 0u);
 		EXPECT_EQ(other.tick(now), 1u);
 		EXPECT_EQ(reads, 2u);
+	}
+
+	TEST_F(Binding, SchedulerReachesGrandchildren) {
+		BindingScheduler first {};
+		BindingScheduler second {};
+		const auto root = make_sptr<SchedulerRoot>();
+		const auto top = make_sptr<uikit::VerticalLayout>();
+		const auto middle = make_sptr<uikit::VerticalLayout>();
+		const auto text = make_sptr<uikit::Text>();
+		middle->addChild(text);
+		top->addChild(middle);
+		root->addChild(top);
+		bindSlot<attr::TextData::text>(*text, poll<String>([] { return String {}; }, SomeVal<PollRate>(PollRate::eFrame)));
+
+		root->moveBindings(&first);
+		top->updateBindingScheduler(false);
+		EXPECT_EQ(first.tick(now), 1u);
+
+		root->moveBindings(nullptr);
+		top->updateBindingScheduler(false);
+		EXPECT_EQ(first.tick(now), 0u);
+
+		root->moveBindings(&second);
+		top->updateBindingScheduler(false);
+		EXPECT_EQ(second.tick(now), 1u);
 	}
 
 	TEST_F(Binding, SignalSetDuringTickIsNotLost) {

@@ -589,19 +589,6 @@ EventReply InputIntegral::invokeOnBlur(cref<FocusEvent> event_) {
 	return Input::invokeOnBlur(event_);
 }
 
-void InputIntegral::onAttachDataWatcher(ref<engine::reflow::DataWatcher> watcher_) {
-	if (getDataAttributes().queryOf<attr::InputData::value>() != nullptr) {
-		watcher_.attach(this, getDataAttributes().get<attr::InputData::value>());
-	}
-	Input::onAttachDataWatcher(watcher_);
-}
-void InputIntegral::onDetachDataWatcher(ref<engine::reflow::DataWatcher> watcher_) {
-	if (getDataAttributes().queryOf<attr::InputData::value>() != nullptr) {
-		watcher_.detach(getDataAttributes().get<attr::InputData::value>());
-	}
-	Input::onDetachDataWatcher(watcher_);
-}
-
 void InputIntegral::onEdited() {
 
 	if (_mixed && _edit.text().empty()) {

@@ -120,13 +120,6 @@ namespace hg::engine::reflow {
 		[[nodiscard]] sptr<Widget> getFocusTarget() const noexcept;
 
 		/**
-		 * Data Watcher
-		 */
-
-	public:
-		void setDataWatcher(mref<Opt<ref<DataWatcher>>> watcher_);
-
-		/**
 		 * Data Bindings
 		 */
 	public:

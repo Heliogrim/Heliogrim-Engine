@@ -7,7 +7,7 @@ import Engine.Common;
 #endif
 
 namespace hg::engine::reflow {
-	// shortcut: writes through a leaf (get<>().update(), DataWatcher) bypass the owner link and keep their hand-written markAsPending; step 2 bindings replace them.
+	// shortcut: writes through a leaf (get<>().update()) bypass the owner link and keep their hand-written markAsPending.
 	struct AttributeOwnerLink {
 	public:
 		constexpr AttributeOwnerLink() noexcept = default;

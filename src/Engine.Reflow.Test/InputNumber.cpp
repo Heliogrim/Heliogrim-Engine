@@ -2014,6 +2014,20 @@ namespace hg::test {
 		this->expectValue(2, "2");
 	}
 
+	TYPED_TEST(InputNumberBinding, RejectedEditShowsTheDataAgain) {
+		this->bindPolled();
+		auto commits = 0;
+		::hg::discard = this->input->onInputChange([&commits](ref<const InputChangeEvent>) {
+			++commits;
+			return EventResponse::eConsumed;
+		});
+		this->commit("7");
+
+		this->runBindings();
+		EXPECT_EQ(commits, 1);
+		this->expectValue(1, "1");
+	}
+
 	TYPED_TEST(InputNumberBinding, MissingValueEmptiesAndDisables) {
 		this->bindPolled();
 

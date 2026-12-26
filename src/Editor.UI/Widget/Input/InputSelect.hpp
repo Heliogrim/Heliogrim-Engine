@@ -70,11 +70,6 @@ namespace hg::editor::ui {
 		engine::reflow::EventReply invokeOnMouseButtonDown(ref<const engine::reflow::MouseEvent> event_) override;
 
 	public:
-		void onAttachDataWatcher(ref<engine::reflow::DataWatcher> watcher_) override;
-
-		void onDetachDataWatcher(ref<engine::reflow::DataWatcher> watcher_) override;
-
-	public:
 		void updateValueAndValidity(bool propagate_, bool emit_) override;
 
 		[[nodiscard]] input_type value() const noexcept override;

@@ -274,7 +274,6 @@ void WindowManager::onWindowFocusChanged(ref<const sptr<Window>> window_) {
 void WindowManager::destroyWindow(mref<sptr<Window>> window_) {
 
 	const auto wnd = std::move(window_);
-	wnd->setDataWatcher(None);
 	wnd->setBindingScheduler(nullptr);
 
 	const auto iter {
@@ -434,7 +433,6 @@ sptr<Window> WindowManager::requestWindow(
 	);
 
 	wnd->setClientSize(math::vec2 { surfaceExtent });
-	wnd->setDataWatcher(Some(reflow.getDataWatcher()));
 	wnd->setBindingScheduler(std::addressof(reflow.getBindingScheduler()));
 
 	/**/

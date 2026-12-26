@@ -554,19 +554,6 @@ EventReply InputFloat::invokeOnBlur(cref<FocusEvent> event_) {
 	return Input::invokeOnBlur(event_);
 }
 
-void InputFloat::onAttachDataWatcher(ref<engine::reflow::DataWatcher> watcher_) {
-	if (getDataAttributes().queryOf<attr::InputData::value>() != nullptr) {
-		watcher_.attach(this, getDataAttributes().get<attr::InputData::value>());
-	}
-	Input::onAttachDataWatcher(watcher_);
-}
-void InputFloat::onDetachDataWatcher(ref<engine::reflow::DataWatcher> watcher_) {
-	if (getDataAttributes().queryOf<attr::InputData::value>() != nullptr) {
-		watcher_.detach(getDataAttributes().get<attr::InputData::value>());
-	}
-	Input::onDetachDataWatcher(watcher_);
-}
-
 void InputFloat::onEdited() {
 
 	if (_mixed && _edit.text().empty()) {

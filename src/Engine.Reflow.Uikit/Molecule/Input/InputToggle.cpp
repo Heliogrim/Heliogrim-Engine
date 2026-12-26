@@ -109,19 +109,6 @@ Widget::listen_handle_type InputToggle::onInputChange(listen_fn_type<InputChange
 	return _emitter.on(ReflowEventNames::InputChangeEvent, hg::move(listenFn_));
 }
 
-void InputToggle::onAttachDataWatcher(ref<DataWatcher> watcher_) {
-	if (getDataAttributes().queryOf<attr::InputData::value>() != nullptr) {
-		watcher_.attach(this, getDataAttributes().get<attr::InputData::value>());
-	}
-	Input::onAttachDataWatcher(watcher_);
-}
-void InputToggle::onDetachDataWatcher(ref<DataWatcher> watcher_) {
-	if (getDataAttributes().queryOf<attr::InputData::value>() != nullptr) {
-		watcher_.detach(getDataAttributes().get<attr::InputData::value>());
-	}
-	Input::onDetachDataWatcher(watcher_);
-}
-
 /**/
 
 SharedPtr<InputToggle> uikit::makeInputToggle(

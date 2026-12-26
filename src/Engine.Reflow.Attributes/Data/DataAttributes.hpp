@@ -135,20 +135,6 @@ namespace hg::engine::reflow {
 		}
 
 		template <ref<const StringView> AttributeName_>
-		void setQuery(mref<std::function<GetTypeOf<AttributeName_>()>> query_) noexcept {
-			constexpr auto index = namedIndex<AttributeName_, 0uLL>();
-			static_assert(index != (~0uLL), "Failed to find attribute with name.");
-			std::get<index>(_attributes).attribute._query = ::hg::forward<decltype(query_)>(query_);
-		}
-
-		template <ref<const StringView> AttributeName_>
-		[[nodiscard]] auto& queryOf() const noexcept {
-			constexpr auto index = namedIndex<AttributeName_, 0uLL>();
-			static_assert(index != (~0uLL), "Failed to find attribute with name.");
-			return std::get<index>(_attributes).attribute.query();
-		}
-
-		template <ref<const StringView> AttributeName_>
 		[[nodiscard]] auto& valueOf() const noexcept {
 			constexpr auto index = namedIndex<AttributeName_, 0uLL>();
 			static_assert(index != (~0uLL), "Failed to find attribute with name.");
