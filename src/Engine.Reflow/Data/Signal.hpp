@@ -8,7 +8,7 @@ import std;
 #endif
 
 namespace hg::engine::reflow {
-	/* Drops the expired bindings. */
+	/* Drops the expired bindings and marks the others due. */
 	void notifyBindings(ref<Vector<wptr<BindingBase>>> bindings_);
 
 	/* Drops the expired bindings and appends binding_ unless it is already there. */

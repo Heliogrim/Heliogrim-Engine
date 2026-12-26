@@ -37,6 +37,7 @@ void ReflowFlowStage::staticDispatch(cref<StaticStageDispatcher> dispatcher_) {
 
 				ReflowEngine::updateTickVersion();
 				reflow.getDataWatcher().tick();
+				reflow.getBindingScheduler().tick(std::chrono::steady_clock::now());
 
 				/**/
 
