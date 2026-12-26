@@ -128,6 +128,28 @@ namespace AccelLang {
 		EXPECT_EQ(usageOf(merged, functionIndex(merged, "main")).calledFunctions, (Vector<u32> { color }));
 	}
 
+	TEST(MergeTest, LaterDefaultDoesNotReplaceABody) {
+		const auto a = parse("A", "fn Color() -> f32 { return 0.5; }\nfn main() {\n\tfrag_depth = Color();\n}\n");
+		const auto b = parse("B", "@redefine (allow = true) fn Color() -> f32 { return 1.0; }\n");
+		const auto merged = mergeOk({ &a, &b });
+
+		ASSERT_EQ(std::ranges::count(merged.functions, String("Color"), &FunctionDecl::name), 1);
+		const auto& fn = merged.functions[functionIndex(merged, "Color")];
+		ASSERT_TRUE(fn.body.has_value());
+		const auto& root = merged.stmts[fn.body->root.index];
+		ASSERT_EQ(root.children.size(), 1uz);
+		const auto& ret = merged.stmts[root.children[0].index];
+		EXPECT_EQ(merged.exprs[ret.lhs.index].literal, LiteralValue { 0.5 });// A's body
+	}
+
+	TEST(MergeTest, TwoFixedBodiesStillFail) {
+		const auto a = parse("A", "fn Color() -> f32 { return 0.5; }\n");
+		const auto b = parse("B", "fn Color() -> f32 { return 1.0; }\n");
+		const auto diags = mergeFail({ &a, &b });
+		ASSERT_EQ(diags.size(), 1uz);
+		EXPECT_TRUE(mentions(diags[0], "duplicate body for function 'Color()' in modules 'A' and 'B'")) << diags[0].message();
+	}
+
 	TEST(MergeTest, RedefineDoesNotRelaxOtherFunctions) {
 		const auto a = parse("A", "@redefine (allow = true) fn Color() -> f32 { return 1.0; }\nfn Other() -> f32 { return 1.0; }\n");
 		const auto b = parse("B", "fn Color() -> f32 { return 0.5; }\nfn Other() -> f32 { return 0.5; }\n");

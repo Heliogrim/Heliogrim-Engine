@@ -14,8 +14,9 @@ export namespace hg::engine::accel::lang::ir {
 	 *
 	 * - Functions (by name): every declaration needs a body somewhere; bodies under structurally equal `@when`
 	 *   conditions are the same variant, and a second body of a variant is an error unless the body it replaces is
-	 *   `@redefine (allow = true)` (then the last wins). Forward declarations are dropped once satisfied; all
-	 *   declarations of a name must agree on parameter and return types. Calls re-resolve by name.
+	 *   `@redefine (allow = true)` (then the last wins). A later redefinable body never replaces an earlier one that
+	 *   is not. Forward declarations are dropped once satisfied; all declarations of a name must agree on parameter
+	 *   and return types. Calls re-resolve by name.
 	 * - Bindings (by id): same id collapses into one binding (condition OR-ed) if type, mode, class, direction
 	 *   and `implicit` agree; any difference is an error naming both modules. Uses are re-pointed.
 	 * - Toggles (by name): same value set and default collapse (first order kept); anything else is an error.
