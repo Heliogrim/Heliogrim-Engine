@@ -1,0 +1,73 @@
+export module Engine.Audio.Runtime:AudioOutput;
+
+import Engine.Async;
+import Engine.Common;
+import Engine.Config;
+import Engine.Memory;
+import std;
+
+import :AudioConfig;
+import :CommandBatch;
+import :Device;
+import :Mixer;
+import :NullDevice;
+import :OutputDriver;
+import :Playback;
+
+namespace hg::engine::audio {
+	/** The audio output: mixer, playback and devices with the device thread that runs them */
+	export class AudioOutput final {
+	private:
+		/** What the mix starts with, the device thread follows the preferred device from there */
+		constexpr static u32 initialSampleRate = 48000u;
+		constexpr static u32 initialChannels = 2u;
+
+	public:
+		/** Without `preferred_` the output renders into the null device only */
+		AudioOutput(ref<const Config> config_, uptr<OutputDevice> preferred_);
+
+		AudioOutput(ref<const AudioOutput>) = delete;
+
+		AudioOutput(mref<AudioOutput>) = delete;
+
+		~AudioOutput();
+
+	private:
+		AudioOutput(ref<const AudioConfig> config_, uptr<OutputDevice> preferred_);
+
+	public:
+		ref<AudioOutput> operator=(ref<const AudioOutput>) = delete;
+
+		ref<AudioOutput> operator=(mref<AudioOutput>) = delete;
+
+	private:
+		// Destroyed bottom up: the thread is gone before what it uses, the pool outlives every voice
+		memory::PagePool _pool;
+		CommandQueues _queues;
+		Playback _playback;
+		Mixer _mixer;
+		uptr<OutputDevice> _preferred;
+		PacedNullDevice _fallback;
+		OutputDriver _driver;
+		async::AffineThread _thread;
+
+	public:
+		/** Once, and not after `stop` */
+		void start();
+
+		void stop();
+
+	public:
+		/** The engine side of the playback; the pool passed to `compile` is the caller's and has to outlive this object */
+		[[nodiscard]] ref<Playback> playback() noexcept;
+
+		/** Producer side, once per frame */
+		void frame();
+
+	public:
+		[[nodiscard]] OutputState state() const noexcept;
+
+		/** Not on the device thread; empty without a preferred device */
+		[[nodiscard]] Result<Vector<OutputDeviceInfo>, DeviceError> devices();
+	};
+}

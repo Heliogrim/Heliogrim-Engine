@@ -2,6 +2,7 @@
 
 /**/
 
+#include "OutputFixtures.hpp"
 #include "Signal.hpp"
 
 /**/
@@ -25,15 +26,6 @@ using namespace hg;
 namespace hg::test {
 	namespace {
 		constexpr auto format = BlockFormat { .sampleRate = 48000u, .blockSize = 256u, .channels = 1u };
-
-		constexpr auto frequency = 440.;
-
-		struct SineGraph {
-			sptr<const CompiledGraph> compiled;
-			NodeId sine;
-		};
-
-		[[nodiscard]] SineGraph sineGraph(ref<memory::PagePool> pool_);
 
 		[[nodiscard]] u64 metric(const std::string_view name_);
 
@@ -1067,13 +1059,6 @@ namespace hg::test {
 	/**/
 
 	namespace {
-		SineGraph sineGraph(ref<memory::PagePool> pool_) {
-			auto graph = Graph {};
-			const auto sine = graph.add(NodeKind::eSine);
-			graph.connect(sine, graph.add(NodeKind::eOutput));
-			return { .compiled = make_sptr<const CompiledGraph>(std::move(compile(pool_, graph).value())), .sine = sine };
-		}
-
 		Chain chain(ref<memory::PagePool> pool_, const std::initializer_list<NodeKind> kinds_) {
 			auto graph = Graph {};
 			auto nodes = Vector<NodeId> {};
