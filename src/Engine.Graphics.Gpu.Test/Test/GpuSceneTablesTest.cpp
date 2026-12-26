@@ -68,6 +68,16 @@ namespace {
 
 	void expectInstances(ref<const Words> words_, std::span<const InstanceId> ids_);
 
+	InstanceTransform movedOf(const InstanceId id_, const f32 step_);
+
+	void expectMotion(
+		ref<const Words> words_,
+		const u32 index_,
+		ref<const InstanceTransform> current_,
+		ref<const InstanceTransform> previous_,
+		const u32 stamp_
+	);
+
 	template <typename Record_>
 	void expectMirrored(std::span<const u32> words_, ref<TableMirror<Record_>> mirror_);
 
@@ -83,12 +93,12 @@ namespace {
 
 			const auto table = builder_.import(
 				"table",
-				TableUploadPasses::bufferDesc(importedBytes),
+				bufferDesc(importedBytes),
 				RestingState { vk::ImageLayout::eUndefined, Access::eTransferDst }
 			);
 			const auto copy = builder_.resource(
 				"tableCopy",
-				TableUploadPasses::bufferDesc(importedBytes),
+				bufferDesc(importedBytes),
 				Lifetime::eTransient,
 				Unwritten::eClear
 			);
@@ -534,6 +544,126 @@ namespace hg::test {
 		expectMirrored(std::span { words[static_cast<u32>(DeviceTable::eCullClasses)] }, tables.cullClasses());
 		expectMirrored(std::span { words[static_cast<u32>(DeviceTable::eMaterialSlots)] }, tables.materialSlots());
 	}
+
+	TEST_F(GpuSceneTables, ScatterMovesCurrentToPrevious) {
+		auto tables = gpuScene::GpuSceneTables { queue, device(), budget };
+		auto ids = Vector<InstanceId> {};
+		allocateUpTo(tables, ids, 4uLL);
+		auto first = tables.takeUploads();
+		const auto firstSerial = static_cast<u32>(first.serial);
+		std::ignore = run(first);
+		tables.accept(std::move(first));
+
+		const auto moved = movedOf(ids[1], 1.F);
+		tables.write(ids[1], moved, refsOf(ids[1]));
+		auto uploads = tables.takeUploads();
+		ASSERT_EQ(uploads.moves.size(), 1uz);
+		const auto serial = static_cast<u32>(uploads.serial);
+		const auto words = run(uploads);
+		tables.accept(std::move(uploads));
+
+		expectMotion(words, ids[1].index, moved, transformOf(ids[1]), serial);
+		expectMotion(words, ids[0].index, transformOf(ids[0]), transformOf(ids[0]), firstSerial);
+		expectMotion(words, ids[2].index, transformOf(ids[2]), transformOf(ids[2]), firstSerial);
+	}
+
+	TEST_F(GpuSceneTables, DiscontinuityWritesBothTables) {
+		auto tables = gpuScene::GpuSceneTables { queue, device(), budget };
+		auto ids = Vector<InstanceId> {};
+		allocateUpTo(tables, ids, 4uLL);
+		auto first = tables.takeUploads();
+		const auto firstSerial = static_cast<u32>(first.serial);
+		std::ignore = run(first);
+		tables.accept(std::move(first));
+
+		const auto moved = movedOf(ids[1], 1.F);
+		tables.write(ids[1], moved, refsOf(ids[1]), InstanceMotion::eDiscontinuous);
+		auto uploads = tables.takeUploads();
+		ASSERT_EQ(uploads.moves.size(), 1uz);
+		const auto serial = static_cast<u32>(uploads.serial);
+		const auto words = run(uploads);
+		tables.accept(std::move(uploads));
+
+		expectMotion(words, ids[1].index, moved, moved, serial);
+		expectMotion(words, ids[0].index, transformOf(ids[0]), transformOf(ids[0]), firstSerial);
+		expectMotion(words, ids[2].index, transformOf(ids[2]), transformOf(ids[2]), firstSerial);
+	}
+
+	TEST_F(GpuSceneTables, ScatterOfMoreThanOneArenaChunk) {
+		constexpr auto moveCount = 2000uz;
+		auto tables = gpuScene::GpuSceneTables { queue, device(), budget };
+		auto ids = Vector<InstanceId> {};
+		allocateUpTo(tables, ids, moveCount + 1uz);
+		auto first = tables.takeUploads();
+		const auto firstSerial = static_cast<u32>(first.serial);
+		std::ignore = run(first);
+		tables.accept(std::move(first));
+
+		for (auto idx = 0uz; idx < moveCount; ++idx) {
+			tables.write(ids[idx], movedOf(ids[idx], 1.F), refsOf(ids[idx]));
+		}
+		auto uploads = tables.takeUploads();
+		ASSERT_EQ(uploads.moves.size(), moveCount);
+		const auto serial = static_cast<u32>(uploads.serial);
+		const auto words = run(uploads);
+		tables.accept(std::move(uploads));
+
+		for (auto idx = 0uz; idx < moveCount; ++idx) {
+			ASSERT_NO_FATAL_FAILURE(
+				expectMotion(words, ids[idx].index, movedOf(ids[idx], 1.F), transformOf(ids[idx]), serial)
+			);
+		}
+		expectMotion(words, ids.back().index, transformOf(ids.back()), transformOf(ids.back()), firstSerial);
+	}
+
+	// Covers the plain copy path of long spawn runs: the scatter is never dispatched.
+	TEST_F(GpuSceneTables, LongSpawnRunReadsBackInBothTables) {
+		auto tables = gpuScene::GpuSceneTables { queue, device(), budget };
+		auto ids = Vector<InstanceId> {};
+		allocateUpTo(tables, ids, 100uLL);
+		auto uploads = tables.takeUploads();
+		ASSERT_TRUE(uploads.moves.empty());
+		const auto serial = static_cast<u32>(uploads.serial);
+		const auto words = run(uploads);
+		tables.accept(std::move(uploads));
+
+		for (const auto id : ids) {
+			ASSERT_NO_FATAL_FAILURE(expectMotion(words, id.index, transformOf(id), transformOf(id), serial));
+		}
+		// The next slot is inside the capacity and was never allocated.
+		auto zero = InstanceTransform {};
+		std::memset(&zero, 0, sizeof(zero));
+		expectMotion(words, ids.back().index + 1u, zero, zero, 0u);
+	}
+
+	TEST_F(GpuSceneTables, ScatterAfterGrowthInTheSameFrame) {
+		auto tables = gpuScene::GpuSceneTables { queue, device(), budget };
+		auto ids = Vector<InstanceId> {};
+		allocateUpTo(tables, ids, initialInstances);
+		auto first = tables.takeUploads();
+		const auto firstSerial = static_cast<u32>(first.serial);
+		std::ignore = run(first);
+		tables.accept(std::move(first));
+
+		const auto before = movedOf(ids[1], 1.F);
+		tables.write(ids[1], before, refsOf(ids[1]));
+		std::ignore = frame(tables);
+
+		const auto after = movedOf(ids[1], 2.F);
+		tables.write(ids[1], after, refsOf(ids[1]));
+		allocateUpTo(tables, ids, initialInstances + 1u);
+		auto uploads = tables.takeUploads();
+		ASSERT_EQ(uploads.moves.size(), 2uz);
+		EXPECT_GT(uploads.tables[at(SceneTable::eInstanceTransform)].copySize, 0uLL);
+		const auto serial = static_cast<u32>(uploads.serial);
+		const auto words = run(uploads);
+		tables.accept(std::move(uploads));
+
+		expectMotion(words, ids[1].index, after, before, serial);
+		expectMotion(words, ids.back().index, transformOf(ids.back()), transformOf(ids.back()), serial);
+		expectMotion(words, ids[0].index, transformOf(ids[0]), transformOf(ids[0]), firstSerial);
+		expectMotion(words, ids[2].index, transformOf(ids[2]), transformOf(ids[2]), firstSerial);
+	}
 }
 
 /**/
@@ -778,6 +908,26 @@ namespace {
 		auto transform = InstanceTransform {};
 		transform.row0 = math::fvec4 { static_cast<f32>(id_.index + 1u), 0.F, 0.F, 0.F };
 		return transform;
+	}
+
+	InstanceTransform movedOf(const InstanceId id_, const f32 step_) {
+		auto transform = transformOf(id_);
+		transform.row1 = math::fvec4 { step_, 0.F, 0.F, 0.F };
+		return transform;
+	}
+
+	void expectMotion(
+		ref<const Words> words_,
+		const u32 index_,
+		ref<const InstanceTransform> current_,
+		ref<const InstanceTransform> previous_,
+		const u32 stamp_
+	) {
+		const auto current = recordAt<InstanceTransform>(words_[at(SceneTable::eInstanceTransform)], index_);
+		const auto previous = recordAt<InstanceTransform>(words_[at(SceneTable::eInstancePrevious)], index_);
+		ASSERT_TRUE(sameBytes(current, current_)) << "instance " << index_;
+		ASSERT_TRUE(sameBytes(previous, previous_)) << "instance " << index_;
+		ASSERT_EQ(recordAt<u32>(words_[at(SceneTable::eInstanceStamps)], index_), stamp_) << "instance " << index_;
 	}
 
 	InstanceRefs refsOf(const InstanceId id_) {
