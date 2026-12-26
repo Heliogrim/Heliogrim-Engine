@@ -47,7 +47,7 @@ AllocationResult GlobalPooledAllocator::allocate(
 ) {
 
 	concurrent::SpinLock guard { _mtx };
-	const auto cacheResult { _cache.allocate(layout_, size_, dst_) };
+	const auto cacheResult = _cache.allocate(layout_, size_, dst_);
 	if (cacheResult == AllocationResult::eSuccess) {
 		dst_->allocator = this;
 		return AllocationResult::eSuccess;
@@ -58,13 +58,13 @@ AllocationResult GlobalPooledAllocator::allocate(
 	 */
 	if (shouldPool(layout_, size_)) {
 		#ifdef _DEBUG
-		auto* const pool { _cache.getOrCreatePool(layout_) };
+		auto* const pool = _cache.getOrCreatePool(layout_);
 		if (pool == nullptr) {
 			::hg::breakpoint();
 			return AllocationResult::eFailed;
 		}
 		#else
-		auto* const pool { _cache.getOrCreatePool(layout_) };
+		auto* const pool = _cache.getOrCreatePool(layout_);
 		if (pool == nullptr) {
 			throw std::runtime_error("Failed to allocate pooled memory.");
 			return AllocationResult::eFailed;
@@ -75,12 +75,15 @@ AllocationResult GlobalPooledAllocator::allocate(
 		/**
 		 *
 		 */
-		augmentPool(pool, size_);
+		const auto augmented = augmentPool(pool, size_);
+		if (augmented != AllocationResult::eSuccess) {
+			return augmented;
+		}
 
 		/**
 		 *
 		 */
-		const auto result { _cache.allocate(layout_, size_, dst_) };
+		const auto result = _cache.allocate(layout_, size_, dst_);
 		if (result == eSuccess) {
 			dst_->allocator = this;
 		}
@@ -94,27 +97,37 @@ AllocationResult GlobalPooledAllocator::allocate(
 
 u64 GlobalPooledAllocator::nextPoolSize(const ptr<const MemoryPool> pool_, const u64 requestedSize_) const noexcept {
 
-	const auto& layout { pool_->layout() };
-	const auto totalSize { pool_->totalMemory() };
+	const auto& layout = pool_->layout();
+	const auto totalSize = pool_->totalMemory();
 
-	const auto targetSize { totalSize < requestedSize_ ? requestedSize_ : totalSize };
-	const auto alignedSize {
-		(targetSize / layout.align) * layout.align + (targetSize % layout.align ? layout.align : 0uLL)
-	};
+	auto blockSize = (requestedSize_ / layout.align) * layout.align + (requestedSize_ % layout.align ? layout.align : 0uLL);
 
-	// (2^n)-1
-	return alignedSize;
+	// The pool splits a block in halves, so only a power of two times the request keeps every part aligned.
+	while (blockSize <= totalSize / 2uLL) {
+		blockSize *= 2uLL;
+	}
+
+	return blockSize;
 }
 
-void GlobalPooledAllocator::augmentPool(ptr<MemoryPool> pool_, const u64 size_) {
+AllocationResult GlobalPooledAllocator::augmentPool(const ptr<MemoryPool> pool_, const u64 size_) {
 
-	const auto poolSize { nextPoolSize(pool_, size_) };
+	auto blockSize = nextPoolSize(pool_, size_);
 
-	uptr<AllocatedMemory> mem { nullptr };
-	const auto allocRes { _alloc->allocate(pool_->layout(), poolSize, mem) };
+	auto mem = uptr<AllocatedMemory> { nullptr };
+	auto allocRes = _alloc->allocate(pool_->layout(), blockSize, mem);
 
-	assert(allocRes == AllocationResult::eSuccess);
+	while (allocRes != AllocationResult::eSuccess && blockSize > pool_->layout().align && blockSize / 2uLL >= size_) {
+		blockSize /= 2uLL;
+		allocRes = _alloc->allocate(pool_->layout(), blockSize, mem);
+	}
+
+	if (allocRes != AllocationResult::eSuccess) {
+		return allocRes;
+	}
+
 	pool_->push(std::move(mem));
+	return AllocationResult::eSuccess;
 }
 
 void GlobalPooledAllocator::free(mref<uptr<AllocatedMemory>> mem_) {

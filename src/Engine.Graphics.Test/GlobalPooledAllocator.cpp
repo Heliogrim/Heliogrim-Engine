@@ -2,6 +2,8 @@
 
 /**/
 
+#include "FakeNativeAllocator.hpp"
+
 import Engine.Common;
 import Engine.Graphics;
 import std;
@@ -10,28 +12,7 @@ using namespace hg;
 using namespace hg::engine::graphics;
 using namespace hg::engine::graphics::memory;
 
-namespace GraphicsMemory {
-	/* Hands out fake device memory blocks, so the pool runs without a device. */
-	class FakeNativeAllocator final :
-		public Allocator {
-	public:
-		[[nodiscard]] AllocationResult allocate(cref<MemoryLayout> layout_, const u64 size_, ref<uptr<AllocatedMemory>> dst_) override {
-			const auto handle = _next.fetch_add(1uLL, std::memory_order_relaxed);
-			dst_ = make_uptr<AllocatedMemory>(this, nullptr, layout_, size_, 0uLL, nullptr, reinterpret_cast<decltype(AllocatedMemory::vkMemory)>(handle));
-			_live.fetch_add(1, std::memory_order_relaxed);
-			return AllocationResult::eSuccess;
-		}
-
-		void free(mref<uptr<AllocatedMemory>> mem_) override {
-			mem_->vkMemory = nullptr;
-			mem_.reset();
-			_live.fetch_sub(1, std::memory_order_relaxed);
-		}
-
-		std::atomic<u64> _next { 0x1000uLL };
-		std::atomic<s64> _live { 0 };
-	};
-
+namespace hg::test {
 	TEST(GlobalPooledAllocatorTest, ConcurrentPooledAllocateAndFree) {
 		const auto native = make_sptr<FakeNativeAllocator>();
 		{
@@ -71,6 +52,49 @@ namespace GraphicsMemory {
 			}
 
 			EXPECT_EQ(failures.load(), 0uLL);
+		}
+		EXPECT_EQ(native->_live.load(), 0);
+	}
+
+	TEST(GlobalPooledAllocatorTest, FailedNativeAllocationIsReported) {
+		const auto native = make_sptr<FakeNativeAllocator>();
+		auto alloc = GlobalPooledAllocator { native };
+		const auto layout = MemoryLayout { 65536uLL, MemoryProperties { MemoryProperty::eDeviceLocal }, 0x1u };
+
+		native->_budget = 0;
+		auto mem = uptr<AllocatedMemory> {};
+		EXPECT_EQ(alloc.allocate(layout, 65536uLL, mem), AllocationResult::eOutOfMemory);
+		EXPECT_EQ(mem, nullptr);
+
+		native->_budget = 1;
+		ASSERT_EQ(alloc.allocate(layout, 65536uLL, mem), AllocationResult::eSuccess);
+		ASSERT_NE(mem, nullptr);
+		AllocatedMemory::free(std::move(mem));
+	}
+
+	TEST(GlobalPooledAllocatorTest, GrowthFallsBackToSmallerAlignedBlocks) {
+		constexpr auto page = 65536uLL;
+		const auto native = make_sptr<FakeNativeAllocator>();
+		{
+			auto alloc = GlobalPooledAllocator { native };
+			const auto layout = MemoryLayout { page, MemoryProperties { MemoryProperty::eDeviceLocal }, 0x1u };
+
+			constexpr auto limits = std::array<u64, 7> { 1uLL, 1uLL, 1uLL, 8uLL, 8uLL, 2uLL, 2uLL };
+			auto pages = std::array<uptr<AllocatedMemory>, 7> {};
+			for (auto i = 0uz; i < pages.size(); ++i) {
+				native->_maxSize = limits[i] * page;
+				ASSERT_EQ(alloc.allocate(layout, page, pages[i]), AllocationResult::eSuccess);
+				ASSERT_NE(pages[i], nullptr);
+				EXPECT_EQ(pages[i]->offset % page, 0uLL);
+				EXPECT_EQ(pages[i]->size, page);
+			}
+
+			// Three single pages, then two blocks of two pages.
+			EXPECT_EQ(native->_live.load(), 5);
+
+			for (auto& mem : pages) {
+				AllocatedMemory::free(std::move(mem));
+			}
 		}
 		EXPECT_EQ(native->_live.load(), 0);
 	}

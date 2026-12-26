@@ -46,7 +46,7 @@ namespace hg::engine::graphics::memory {
 
 		[[nodiscard]] u64 nextPoolSize(const ptr<const MemoryPool> pool_, const u64 requestedSize_) const noexcept;
 
-		void augmentPool(_Inout_ const ptr<MemoryPool> pool_, const u64 size_);
+		[[nodiscard]] AllocationResult augmentPool(_Inout_ const ptr<MemoryPool> pool_, const u64 size_);
 
 	public:
 		[[nodiscard]] AllocationResult allocate(

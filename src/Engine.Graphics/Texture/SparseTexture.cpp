@@ -509,7 +509,12 @@ bool SparseTexture::load(nmpt<SparseTexturePage> page_) {
 	/**
 	 *
 	 */
-	return page_->load();
+	// The loaders ignore the result and bind the page.
+	if (not page_->load()) {
+		::hg::panic("SparseTexture::load got no device memory for a page");
+	}
+
+	return true;
 }
 
 bool SparseTexture::unload(nmpt<SparseTexturePage> page_) {
