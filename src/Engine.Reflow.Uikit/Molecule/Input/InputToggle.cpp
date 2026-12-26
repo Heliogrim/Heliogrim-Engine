@@ -109,6 +109,18 @@ Widget::listen_handle_type InputToggle::onInputChange(listen_fn_type<InputChange
 	return _emitter.on(ReflowEventNames::InputChangeEvent, hg::move(listenFn_));
 }
 
+void InputToggle::showContent() {
+
+	const auto& content = getDataAttributes().valueOf<attr::InputData::value>() ? _activeContent : _inactiveContent;
+	if (content == nullptr || _children.getChild() == content) {
+		return;
+	}
+
+	content->setParent(shared_from_this());
+	auto prev = _children.setChild(clone(content));
+	prev->setParent(nullptr);
+}
+
 /**/
 
 SharedPtr<InputToggle> uikit::makeInputToggle(
@@ -123,18 +135,4 @@ SharedPtr<InputToggle> uikit::makeInputToggle(
 	result->setValue(value_);
 
 	return result;
-}
-
-/**/
-
-void InputToggle::showContent() {
-
-	const auto& content = getDataAttributes().valueOf<attr::InputData::value>() ? _activeContent : _inactiveContent;
-	if (content == nullptr || _children.getChild() == content) {
-		return;
-	}
-
-	content->setParent(shared_from_this());
-	auto prev = _children.setChild(clone(content));
-	prev->setParent(nullptr);
 }

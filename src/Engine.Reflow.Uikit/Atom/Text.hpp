@@ -39,6 +39,7 @@ namespace hg::engine::reflow::uikit {
 
 		void setText(cref<string> text_);
 
+	public:
 		void onBindingMissing(const StringView slot_, const bool missing_) override;
 
 	private:

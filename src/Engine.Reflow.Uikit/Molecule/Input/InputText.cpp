@@ -91,20 +91,6 @@ InputText::input_type InputText::value() const noexcept {
 	return getDataAttributes().valueOf<attr::InputData::value>();
 }
 
-bool InputText::isEditing() const noexcept {
-	return TextEditSteps::isEditing(*this);
-}
-
-void InputText::onBindingMissing(const StringView slot_, const bool missing_) {
-	Input::onBindingMissing(slot_, missing_);
-	TextEditSteps::onBindingMissing(*this, slot_);
-}
-
-void InputText::disable() {
-	TextEditSteps::dropEdit(*this);
-	Input::disable();
-}
-
 void InputText::setValue(StringView next_) {
 	::hg::discard = getDataAttributes().update<attr::InputData::value>(String { next_ });
 }
@@ -134,6 +120,20 @@ void InputText::setMixed(const bool mixed_) {
 
 ref<const TextEditModel> InputText::edit() const noexcept {
 	return _edit;
+}
+
+bool InputText::isEditing() const noexcept {
+	return TextEditSteps::isEditing(*this);
+}
+
+void InputText::onBindingMissing(const StringView slot_, const bool missing_) {
+	Input::onBindingMissing(slot_, missing_);
+	TextEditSteps::onBindingMissing(*this, slot_);
+}
+
+void InputText::disable() {
+	TextEditSteps::dropEdit(*this);
+	Input::disable();
 }
 
 void InputText::reset() {

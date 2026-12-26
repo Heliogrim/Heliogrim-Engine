@@ -4,6 +4,7 @@
 
 import Engine.Common;
 import Engine.Reflow;
+import std;
 
 using namespace hg::engine::reflow;
 using namespace hg;
@@ -54,6 +55,25 @@ namespace hg::test {
 		auto into = 0;
 		EXPECT_TRUE(source.read(into));
 		EXPECT_EQ(into, 4);
+	}
+
+	TEST(Source, SubscribeKeepsOneEntryPerLiveBinding) {
+		/* Aliasing pointers own an int, so BindingBase stays incomplete. */
+		const auto makeBinding = [] { return sptr<BindingBase> { make_sptr<int>(0), nullptr }; };
+		auto bindings = Vector<wptr<BindingBase>> {};
+		auto first = makeBinding();
+		const auto second = makeBinding();
+
+		subscribeBinding(bindings, first);
+		subscribeBinding(bindings, first);
+		EXPECT_EQ(bindings.size(), 1);
+
+		subscribeBinding(bindings, second);
+		EXPECT_EQ(bindings.size(), 2);
+
+		first.reset();
+		subscribeBinding(bindings, second);
+		EXPECT_EQ(bindings.size(), 1);
 	}
 
 	TEST(Source, MapCallsOnlyOnChange) {
@@ -180,24 +200,5 @@ namespace hg::test {
 
 		auto into = String {};
 		EXPECT_DEATH(std::ignore = source.read(into), "invalid format string");
-	}
-
-	TEST(Source, SubscribeKeepsOneEntryPerLiveBinding) {
-		/* Aliasing pointers own an int, so BindingBase stays incomplete. */
-		const auto makeBinding = [] { return sptr<BindingBase> { make_sptr<int>(0), nullptr }; };
-		auto bindings = Vector<wptr<BindingBase>> {};
-		auto first = makeBinding();
-		const auto second = makeBinding();
-
-		subscribeBinding(bindings, first);
-		subscribeBinding(bindings, first);
-		EXPECT_EQ(bindings.size(), 1);
-
-		subscribeBinding(bindings, second);
-		EXPECT_EQ(bindings.size(), 2);
-
-		first.reset();
-		subscribeBinding(bindings, second);
-		EXPECT_EQ(bindings.size(), 1);
 	}
 }

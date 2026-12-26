@@ -23,11 +23,11 @@ namespace hg::engine::reflow {
 		 * @see https://angular.io/api/forms/AbstractControl
 		 */
 		InputControlStatus _status = InputControlStatus::eValid;
+		// The bound value has no source; disables without touching _status
+		bool _missing = false;
 
 		bool _dirty = false;
 		bool _touched = false;
-		// The bound value has no source; disables without touching _status
-		bool _missing = false;
 
 		nmpt<Widget> _stateFollower {};
 
@@ -45,9 +45,9 @@ namespace hg::engine::reflow {
 		/** An open edit, which a bound value waits for. */
 		[[nodiscard]] virtual bool isEditing() const noexcept;
 
+	public:
 		[[nodiscard]] bool defersBinding(const StringView slot_) const noexcept override;
 
-	public:
 		void onBindingMissing(const StringView slot_, const bool missing_) override;
 
 	public:

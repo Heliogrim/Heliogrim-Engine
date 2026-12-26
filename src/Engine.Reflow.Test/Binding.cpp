@@ -8,21 +8,22 @@
 import Engine.Common;
 import Engine.Graphics;
 import Engine.Input;
-#if defined(HG_ALLOC_GATE)
-import Engine.Memory.Gate;
-#endif
-
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import std;
 
-namespace hg::test {
-	using namespace engine::reflow;
-	using namespace std::chrono_literals;
-	using ReflowModule::RouterFixture;
-	using ReflowModule::ProbePaint;
-	using ReflowModule::TreeFixture;
+#if defined(HG_ALLOC_GATE)
+import Engine.Memory.Gate;
+#endif
 
+using namespace hg::engine::reflow;
+using namespace std::chrono_literals;
+using namespace hg;
+using ReflowModule::RouterFixture;
+using ReflowModule::ProbePaint;
+using ReflowModule::TreeFixture;
+
+namespace hg::test {
 	class MissingProbe :
 		public uikit::Text {
 	public:
@@ -117,6 +118,33 @@ namespace hg::test {
 		EXPECT_LE(reads, 42u);
 	}
 
+	TEST_F(Binding, SlowPollFollowsItsRate) {
+		u32 reads = 0u;
+		const auto text = mounted();
+		bindText(
+			*text,
+			poll<String>(
+				[&reads] {
+					++reads;
+					return String {};
+				},
+				SomeVal<PollRate>(PollRate::eHz1)
+			)
+		);
+
+		for (auto elapsed = 0ms; elapsed < 2s; elapsed += 16ms) {
+			run();
+		}
+
+		EXPECT_GE(reads, 2u);
+		EXPECT_LE(reads, 3u);
+	}
+
+	TEST_F(Binding, InputValueDefaultsTo30Hz) {
+		static_assert(slotPollRate<attr::InputData::value> == PollRate::eHz30);
+		static_assert(slotPollRate<attr::TextData::text> == PollRate::eHz4);
+	}
+
 	TEST_F(Binding, UnchangedValueMarksNothing) {
 		u32 reads = 0u;
 		const auto text = mounted();
@@ -190,6 +218,19 @@ namespace hg::test {
 		EXPECT_EQ(run(), 0u);
 	}
 
+	TEST_F(Binding, HiddenWidgetDefers) {
+		u32 reads = 0u;
+		const auto text = mounted();
+		bindText(*text, counted(reads));
+		text->state().unset(WidgetStateFlagBits::eVisible);
+		EXPECT_EQ(run(), 0u);
+		EXPECT_EQ(reads, 0u);
+
+		text->state().set(WidgetStateFlagBits::eVisible);
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(reads, 1u);
+	}
+
 	TEST_F(Binding, RebindReplacesTheSource) {
 		u32 first = 0u;
 		u32 second = 0u;
@@ -204,6 +245,19 @@ namespace hg::test {
 
 		EXPECT_EQ(first, 1u);
 		EXPECT_GT(second, 1u);
+	}
+
+	TEST_F(Binding, ReboundBeforeMountRunsTheNewSource) {
+		u32 first = 0u;
+		u32 second = 0u;
+		const auto text = make_sptr<uikit::Text>();
+		bindText(*text, counted(first));
+		bindText(*text, counted(second));
+		panel->addChild(text);
+
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(first, 0u);
+		EXPECT_EQ(second, 1u);
 	}
 
 	TEST_F(Binding, SpreadsSameRate) {
@@ -269,41 +323,6 @@ namespace hg::test {
 		EXPECT_EQ(reads, 1u);
 	}
 
-	TEST_F(Binding, HiddenWidgetDefers) {
-		u32 reads = 0u;
-		const auto text = mounted();
-		bindText(*text, counted(reads));
-		text->state().unset(WidgetStateFlagBits::eVisible);
-		EXPECT_EQ(run(), 0u);
-		EXPECT_EQ(reads, 0u);
-
-		text->state().set(WidgetStateFlagBits::eVisible);
-		EXPECT_EQ(run(), 1u);
-		EXPECT_EQ(reads, 1u);
-	}
-
-	TEST_F(Binding, SlowPollFollowsItsRate) {
-		u32 reads = 0u;
-		const auto text = mounted();
-		bindText(
-			*text,
-			poll<String>(
-				[&reads] {
-					++reads;
-					return String {};
-				},
-				SomeVal<PollRate>(PollRate::eHz1)
-			)
-		);
-
-		for (auto elapsed = 0ms; elapsed < 2s; elapsed += 16ms) {
-			run();
-		}
-
-		EXPECT_GE(reads, 2u);
-		EXPECT_LE(reads, 3u);
-	}
-
 	TEST_F(Binding, ForeignDetachLeavesTheBindingRunning) {
 		u32 reads = 0u;
 		const auto text = mounted();
@@ -315,19 +334,6 @@ namespace hg::test {
 
 		EXPECT_EQ(run(), 1u);
 		EXPECT_EQ(reads, 1u);
-	}
-
-	TEST_F(Binding, ReboundBeforeMountRunsTheNewSource) {
-		u32 first = 0u;
-		u32 second = 0u;
-		const auto text = make_sptr<uikit::Text>();
-		bindText(*text, counted(first));
-		bindText(*text, counted(second));
-		panel->addChild(text);
-
-		EXPECT_EQ(run(), 1u);
-		EXPECT_EQ(first, 0u);
-		EXPECT_EQ(second, 1u);
 	}
 
 	TEST_F(Binding, SignalOutlivesWidget) {
@@ -391,6 +397,40 @@ namespace hg::test {
 		EXPECT_EQ(probe->missed, 1u);
 		EXPECT_EQ(probe->returned, 1u);
 		EXPECT_EQ(probe->get<attr::TextData::text>(), String { "1" });
+	}
+
+	TEST_F(Binding, ReboundSlotKeepsTheMissingState) {
+		const auto probe = make_sptr<MissingProbe>();
+		panel->addChild(probe);
+		const auto missing = [] {
+			return poll([]() -> Opt<String> { return None; });
+		};
+
+		bindText(*probe, missing());
+		run();
+		bindText(*probe, missing());
+		run();
+		EXPECT_EQ(probe->missed, 1u);
+		EXPECT_EQ(probe->returned, 0u);
+
+		bindText(*probe, poll<String>([] { return String { "1" }; }));
+		run();
+		EXPECT_EQ(probe->missed, 1u);
+		EXPECT_EQ(probe->returned, 1u);
+	}
+
+	TEST_F(Binding, TextIsEmptyWhileMissing) {
+		const auto text = mounted();
+		text->setText("a");
+		Opt<String> value = None;
+		bindText(*text, poll<String>([&value] { return value; }));
+
+		::hg::discard = run();
+		EXPECT_EQ(text->getText(), "");
+
+		value = Some(String { "b" });
+		::hg::discard = run(1s);
+		EXPECT_EQ(text->getText(), "b");
 	}
 
 	TEST_F(Binding, SubscribeWakesNoOtherBinding) {
@@ -553,31 +593,6 @@ namespace hg::test {
 		EXPECT_EQ(reads, 1u);
 	}
 
-	TEST_F(Binding, ReboundSlotKeepsTheMissingState) {
-		const auto probe = make_sptr<MissingProbe>();
-		panel->addChild(probe);
-		const auto missing = [] {
-			return poll([]() -> Opt<String> { return None; });
-		};
-
-		bindText(*probe, missing());
-		run();
-		bindText(*probe, missing());
-		run();
-		EXPECT_EQ(probe->missed, 1u);
-		EXPECT_EQ(probe->returned, 0u);
-
-		bindText(*probe, poll<String>([] { return String { "1" }; }));
-		run();
-		EXPECT_EQ(probe->missed, 1u);
-		EXPECT_EQ(probe->returned, 1u);
-	}
-
-	TEST_F(Binding, InputValueDefaultsTo30Hz) {
-		static_assert(slotPollRate<attr::InputData::value> == PollRate::eHz30);
-		static_assert(slotPollRate<attr::TextData::text> == PollRate::eHz4);
-	}
-
 	TEST_F(Binding, ToggleSwapsContentOnBoundValue) {
 		const auto active = make_sptr<uikit::Text>();
 		const auto inactive = make_sptr<uikit::Text>();
@@ -612,59 +627,6 @@ namespace hg::test {
 		runBindings();
 
 		EXPECT_EQ(toggle->children()->getChild(), active);
-	}
-
-	TEST_F(Binding, TextIsEmptyWhileMissing) {
-		const auto text = mounted();
-		text->setText("a");
-		Opt<String> value = None;
-		bindText(*text, poll<String>([&value] { return value; }));
-
-		::hg::discard = run();
-		EXPECT_EQ(text->getText(), "");
-
-		value = Some(String { "b" });
-		::hg::discard = run(1s);
-		EXPECT_EQ(text->getText(), "b");
-	}
-
-	TEST_F(Binding, BoundValueFollowsAfterCommit) {
-		const auto active = make_sptr<uikit::Text>();
-		const auto inactive = make_sptr<uikit::Text>();
-		const auto toggle = uikit::makeInputToggle(clone(active), clone(inactive));
-		panel->addChild(toggle);
-
-		Signal<bool> signal { true };
-		bindSlot<attr::InputData::value>(*toggle, signal.source());
-		::hg::discard = run();
-		tick(window);
-
-		// The click path never dirties a toggle itself; only a dirty one shows that the click commits
-		toggle->markAsDirty();
-		::hg::discard = active->invokeOnMouseButtonUp(engine::input::event::MouseButtonEvent { math::ivec2 { 0 }, 0u, false, 0u });
-		tick(window);
-		ASSERT_EQ(toggle->children()->getChild(), inactive);
-
-		signal.set(false);
-		::hg::discard = run(1s);
-		tick(window);
-		signal.set(true);
-		::hg::discard = run(1s);
-		tick(window);
-
-		EXPECT_EQ(toggle->children()->getChild(), active);
-	}
-
-	TEST_F(Binding, EnableSettlesADirtyInput) {
-		const auto toggle = uikit::makeInputToggle(make_sptr<uikit::Text>(), make_sptr<uikit::Text>());
-		toggle->markAsDirty();
-		toggle->disable();
-		ASSERT_TRUE(toggle->isDirty());
-
-		toggle->enable();
-
-		EXPECT_TRUE(toggle->isEnabled());
-		EXPECT_TRUE(toggle->isPristine());
 	}
 
 	TEST_F(Binding, DisabledToggleIgnoresClicks) {
@@ -708,6 +670,45 @@ namespace hg::test {
 		EXPECT_FALSE(content->invokeOnMouseButtonUp(click).isConsumed());
 		EXPECT_EQ(toggle->value(), before);
 		EXPECT_EQ(changes, 0);
+	}
+
+	TEST_F(Binding, BoundValueFollowsAfterCommit) {
+		const auto active = make_sptr<uikit::Text>();
+		const auto inactive = make_sptr<uikit::Text>();
+		const auto toggle = uikit::makeInputToggle(clone(active), clone(inactive));
+		panel->addChild(toggle);
+
+		Signal<bool> signal { true };
+		bindSlot<attr::InputData::value>(*toggle, signal.source());
+		::hg::discard = run();
+		tick(window);
+
+		// The click path never dirties a toggle itself; only a dirty one shows that the click commits
+		toggle->markAsDirty();
+		::hg::discard = active->invokeOnMouseButtonUp(engine::input::event::MouseButtonEvent { math::ivec2 { 0 }, 0u, false, 0u });
+		tick(window);
+		ASSERT_EQ(toggle->children()->getChild(), inactive);
+
+		signal.set(false);
+		::hg::discard = run(1s);
+		tick(window);
+		signal.set(true);
+		::hg::discard = run(1s);
+		tick(window);
+
+		EXPECT_EQ(toggle->children()->getChild(), active);
+	}
+
+	TEST_F(Binding, EnableSettlesADirtyInput) {
+		const auto toggle = uikit::makeInputToggle(make_sptr<uikit::Text>(), make_sptr<uikit::Text>());
+		toggle->markAsDirty();
+		toggle->disable();
+		ASSERT_TRUE(toggle->isDirty());
+
+		toggle->enable();
+
+		EXPECT_TRUE(toggle->isEnabled());
+		EXPECT_TRUE(toggle->isPristine());
 	}
 
 	TEST_F(Binding, SteadyStateAllocatesNothing) {

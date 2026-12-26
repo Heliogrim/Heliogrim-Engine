@@ -350,10 +350,6 @@ nmpt<Widget> Widget::contextProvider(const type_id contextType_) noexcept {
 	return result.get();
 }
 
-ptr<BindingScheduler> Widget::getBindingScheduler() const noexcept {
-	return _bindingScheduler;
-}
-
 bool Widget::updateBindingScheduler(const bool invalidate_) {
 	if (invalidate_) {
 		_contextCache.clear();
@@ -374,11 +370,26 @@ bool Widget::updateBindingScheduler(const bool invalidate_) {
 	return changed;
 }
 
-bool Widget::defersBinding(const StringView) const noexcept {
-	return false;
+ptr<BindingScheduler> Widget::getBindingScheduler() const noexcept {
+	return _bindingScheduler;
 }
 
-void Widget::onBindingMissing(const StringView, const bool) {}
+void Widget::moveBindings(const ptr<BindingScheduler> scheduler_) {
+	_bindingScheduler = scheduler_;
+	for (const auto& binding : _bindings) {
+		if (binding->_scheduler == scheduler_) {
+			continue;
+		}
+
+		/* Through the binding, whose pointer a dying scheduler clears, unlike the one of the widget. */
+		if (binding->_scheduler != nullptr) {
+			binding->_scheduler->detach(*binding);
+		}
+		if (scheduler_ != nullptr) {
+			scheduler_->attach(*binding);
+		}
+	}
+}
 
 void Widget::setBinding(sptr<BindingBase> binding_) {
 	auto slot = std::ranges::find_if(_bindings, [&binding_](const auto& other_) { return other_->slot() == binding_->slot(); });
@@ -399,22 +410,11 @@ void Widget::setBinding(sptr<BindingBase> binding_) {
 	}
 }
 
-void Widget::moveBindings(const ptr<BindingScheduler> scheduler_) {
-	_bindingScheduler = scheduler_;
-	for (const auto& binding : _bindings) {
-		if (binding->_scheduler == scheduler_) {
-			continue;
-		}
-
-		/* Through the binding, whose pointer a dying scheduler clears, unlike the one of the widget. */
-		if (binding->_scheduler != nullptr) {
-			binding->_scheduler->detach(*binding);
-		}
-		if (scheduler_ != nullptr) {
-			scheduler_->attach(*binding);
-		}
-	}
+bool Widget::defersBinding(const StringView) const noexcept {
+	return false;
 }
+
+void Widget::onBindingMissing(const StringView, const bool) {}
 
 void Widget::cascadeContextChange(const bool invalidate_) {
 	for (const auto& child : *children()) {
