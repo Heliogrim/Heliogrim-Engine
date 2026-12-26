@@ -30,6 +30,9 @@ namespace {
 
 	auto takeSerial = std::atomic<u32> { 0u };
 
+	// Gives the drained marks and slot flags of a batch back, without allocating. `sent_` is false for a batch that never left the host.
+	void giveBack(auto& state_, ref<const SceneUploads> uploads_, const bool sent_);
+
 	[[nodiscard]] constexpr u32 at(const SceneTable table_);
 
 	[[nodiscard]] InstanceBlock blockRecord(ref<const BlockInfo> info_);
@@ -47,6 +50,8 @@ struct GpuSceneTables::State {
 		bool discontinuity = false;
 		// The GPU may hold non-empty refs of this slot.
 		bool onGpu = false;
+		// onGpu before the last take that sent the refs of this slot.
+		bool wasOnGpu = false;
 	};
 
 	struct Group {
@@ -110,7 +115,8 @@ struct GpuSceneTables::State {
 			.live = true,
 			.escaped = None,
 			.discontinuity = true,
-			.onGpu = slot.onGpu
+			.onGpu = slot.onGpu,
+			.wasOnGpu = slot.wasOnGpu
 		};
 		transforms.grow(id_.index + 1u);
 		refs.grow(id_.index + 1u);
@@ -231,6 +237,7 @@ struct GpuSceneTables::State {
 		for (const auto& region : refUpload.regions) {
 			const auto first = region.dstOffset / sizeof(InstanceRefs);
 			for (auto i = first; i < first + region.size / sizeof(InstanceRefs); ++i) {
+				slots[i].wasOnGpu = slots[i].onGpu;
 				slots[i].onGpu = slots[i].live;
 			}
 		}
@@ -540,6 +547,14 @@ bool GpuSceneTables::setCullClass(const u32 index_, ref<const CullClass> class_)
 }
 
 SceneUploads GpuSceneTables::takeUploads() {
+	return takeUploads(
+		[&device = _state->device](const u64 size_, ref<const TableShape> shape_) {
+			return allocateTableBuffer(device, size_, shape_);
+		}
+	);
+}
+
+SceneUploads GpuSceneTables::takeUploads(TableAllocate allocate_) {
 	auto& state = *_state;
 	::hg::assertrt(not state.taken);
 	auto uploads = SceneUploads {
@@ -573,18 +588,29 @@ SceneUploads GpuSceneTables::takeUploads() {
 		);
 
 		const auto shapes = shapesOf(state.budget);
+		auto grown = true;
 		for (auto i = 0uz; i < sceneTableCount; ++i) {
-			state.buffers[i].reserve(state.device, required[i], shapes[i]);
+			grown = state.buffers[i].reserve(required[i], shapes[i], allocate_) && grown;
 			state.buffers[i].describe(uploads.tables[i]);
 		}
-
-		state.entries.reserve(state.device, uploads.moves.size(), entryShapeOf(state.budget));
+		grown = state.entries.reserve(uploads.moves.size(), entryShapeOf(state.budget), allocate_) && grown;
 		state.entries.describe(uploads.entries);
-		if (not uploads.moves.empty()) {
+
+		if (not grown) {
+			giveBack(state, uploads, false);
+			for (auto& table : uploads.tables) {
+				table.regions.clear();
+				table.bytes.clear();
+			}
+			uploads.moves.clear();
+			uploads.serial = state.lastDrawn;
+
+		} else if (not uploads.moves.empty()) {
 			uploads.entries.regions.push_back(BufferRegion { 0uLL, uploads.moves.size() * sizeof(ScatterEntry) });
 		}
 	} catch (...) {
-		requeue(std::move(uploads));
+		state.taken = false;
+		giveBack(state, uploads, false);
 		throw;
 	}
 
@@ -611,38 +637,8 @@ void GpuSceneTables::requeue(mref<SceneUploads> uploads_) {
 	::hg::assertrt(state.taken && uploads_.tables.size() == sceneTableCount);
 	state.taken = false;
 
-	const auto& tables = uploads_.tables;
-	requeueRuns(state.transforms, tables[at(SceneTable::eInstanceTransform)]);
-	requeueRuns(state.refs, tables[at(SceneTable::eInstanceRefs)]);
-	requeueRuns(state.blocks, tables[at(SceneTable::eInstanceBlocks)]);
-	requeueRuns(state.escapedList, tables[at(SceneTable::eEscapedInstances)]);
-	requeueRuns(state.counts, tables[at(SceneTable::eSceneCounts)]);
-	requeueRuns(state.cullClasses, tables[at(SceneTable::eCullClasses)]);
-
-	withLock(
-		state.mtx,
-		[&] {
-			for (const auto& move : uploads_.moves) {
-				state.transforms.touch(move.dst);
-				if ((move.flags & static_cast<u32>(ScatterFlag::eDiscontinuity)) != 0u) {
-					state.slots[move.dst].discontinuity = true;
-				}
-			}
-			// Only long discontinuity runs are copied to the previous table.
-			for (const auto& region : tables[at(SceneTable::eInstancePrevious)].regions) {
-				const auto first = region.dstOffset / sizeof(InstancePrevious);
-				for (auto i = first; i < first + region.size / sizeof(InstancePrevious); ++i) {
-					state.slots[i].discontinuity = true;
-				}
-			}
-			for (const auto& region : tables[at(SceneTable::eInstanceRefs)].regions) {
-				const auto first = region.dstOffset / sizeof(InstanceRefs);
-				for (auto i = first; i < first + region.size / sizeof(InstanceRefs); ++i) {
-					state.slots[i].onGpu = true;
-				}
-			}
-		}
-	);
+	// The copies of a requeued batch may run on the GPU, so its ref slots count as on the GPU.
+	giveBack(state, uploads_, true);
 
 	uploads_.tables.clear();
 	uploads_.moves.clear();
@@ -663,6 +659,41 @@ AllocatorStats GpuSceneTables::stats() const {
 /**/
 
 namespace {
+	void giveBack(auto& state_, ref<const SceneUploads> uploads_, const bool sent_) {
+		const auto& tables = uploads_.tables;
+		requeueRuns(state_.transforms, tables[at(SceneTable::eInstanceTransform)]);
+		requeueRuns(state_.refs, tables[at(SceneTable::eInstanceRefs)]);
+		requeueRuns(state_.blocks, tables[at(SceneTable::eInstanceBlocks)]);
+		requeueRuns(state_.escapedList, tables[at(SceneTable::eEscapedInstances)]);
+		requeueRuns(state_.counts, tables[at(SceneTable::eSceneCounts)]);
+		requeueRuns(state_.cullClasses, tables[at(SceneTable::eCullClasses)]);
+
+		withLock(
+			state_.mtx,
+			[&] {
+				for (const auto& move : uploads_.moves) {
+					state_.transforms.touch(move.dst);
+					if ((move.flags & static_cast<u32>(ScatterFlag::eDiscontinuity)) != 0u) {
+						state_.slots[move.dst].discontinuity = true;
+					}
+				}
+				// Only long discontinuity runs are copied to the previous table.
+				for (const auto& region : tables[at(SceneTable::eInstancePrevious)].regions) {
+					const auto first = region.dstOffset / sizeof(InstancePrevious);
+					for (auto i = first; i < first + region.size / sizeof(InstancePrevious); ++i) {
+						state_.slots[i].discontinuity = true;
+					}
+				}
+				for (const auto& region : tables[at(SceneTable::eInstanceRefs)].regions) {
+					const auto first = region.dstOffset / sizeof(InstanceRefs);
+					for (auto i = first; i < first + region.size / sizeof(InstanceRefs); ++i) {
+						state_.slots[i].onGpu = sent_ || state_.slots[i].wasOnGpu;
+					}
+				}
+			}
+		);
+	}
+
 	constexpr u32 at(const SceneTable table_) {
 		return static_cast<u32>(table_);
 	}

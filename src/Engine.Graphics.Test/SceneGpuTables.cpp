@@ -495,6 +495,34 @@ namespace hg::test {
 		}
 	}
 
+	TEST(GpuSceneTablesHost, ThrowingAllocationGivesTheSceneTakeBack) {
+		auto t = Tables { smallBudget };
+		const auto moved = dynamic(t.tables);
+		put(t.tables, moved, 1.F);
+		// keeps the teleport a move entry, a run with the spawns would be copied instead
+		std::ignore = dynamic(t.tables);
+		t.draw();
+
+		put(t.tables, moved, 2.F, InstanceMotion::eDiscontinuous);
+		// past the first buffers, so the take has to allocate
+		const auto spawned = dynamics(t.tables, 300u);
+		for (const auto id : spawned) {
+			put(t.tables, id, 3.F);
+		}
+		const auto allocate = [](const u64, ref<const TableShape>) -> Opt<Buffer> { throw std::runtime_error { "no memory" }; };
+		EXPECT_THROW(std::ignore = t.tables.takeUploads(allocate), std::runtime_error);
+
+		const auto uploads = t.draw();
+		EXPECT_FALSE(uploads.tables[static_cast<u32>(SceneTable::eInstanceBlocks)].regions.empty());
+		EXPECT_FALSE(uploads.tables[static_cast<u32>(SceneTable::eSceneCounts)].regions.empty());
+		EXPECT_EQ(spawnsIn(uploads), spawned.size() + 1uz);
+		ASSERT_NE(entryOf(uploads, moved), nullptr);
+		EXPECT_EQ(entryOf(uploads, moved)->flags, discontinuity);
+		for (const auto id : spawned) {
+			EXPECT_TRUE(sendsRefs(uploads, id));
+		}
+	}
+
 	TEST(GpuSceneTablesHost, LongSpawnRunIsCopiedToBothTables) {
 		auto t = Tables { smallBudget };
 		for (const auto id : dynamics(t.tables, 64u)) {
@@ -622,6 +650,156 @@ namespace hg::test {
 		const auto uploads = t.draw();
 		EXPECT_TRUE(sendsRefs(uploads, drawn));
 		EXPECT_NE(entryOf(uploads, drawn), nullptr);
+	}
+
+	TEST(GpuSceneTablesHost, SkippedTakesKeepTheUploadBudget) {
+		Logger::setup();
+		auto t = Tables { starvedBudget };
+		// The removed slot sits above the deferred spawns.
+		const auto placeholders = dynamics(t.tables, 300u);
+		const auto removed = dynamic(t.tables);
+		put(t.tables, removed, 1.F);
+		for (const auto id : placeholders) {
+			t.tables.free(id);
+		}
+		t.draw();
+		retire(t);
+
+		const auto spawned = dynamics(t.tables, 600u);
+		for (const auto id : spawned) {
+			put(t.tables, id, 1.F);
+		}
+		t.tables.free(removed);
+
+		for (auto i = 0u; i < 3u; ++i) {
+			t.tables.accept(
+				t.tables.takeUploads([](const u64, ref<const TableShape>) -> Opt<Buffer> { return None; })
+			);
+		}
+
+		const auto uploads = t.draw();
+		EXPECT_EQ(spawnsIn(uploads), 256uLL);
+		EXPECT_TRUE(sendsRefs(uploads, removed));
+		Logger::destroy();
+	}
+
+	TEST(GpuSceneTablesHost, FailedEntryGrowthSkipsTheTake) {
+		Logger::setup();
+		auto t = Tables { smallBudget };
+		const auto ids = dynamics(t.tables, 1100u);
+		for (const auto id : ids) {
+			put(t.tables, id, 1.F);
+		}
+		const auto before = t.draw();
+
+		for (const auto id : ids) {
+			put(t.tables, id, 2.F);
+		}
+		auto skipped = t.tables.takeUploads(
+			[](const u64, ref<const TableShape>) -> Opt<Buffer> { return None; }
+		);
+		EXPECT_TRUE(skipped.moves.empty());
+		EXPECT_TRUE(skipped.entries.regions.empty());
+		EXPECT_EQ(skipped.entries.size, before.entries.size);
+		for (const auto& table : skipped.tables) {
+			EXPECT_TRUE(table.regions.empty());
+		}
+		t.tables.accept(std::move(skipped));
+
+		const auto uploads = t.draw();
+		EXPECT_GT(uploads.entries.size, before.entries.size);
+		ASSERT_EQ(uploads.moves.size(), ids.size());
+		EXPECT_EQ(uploads.moves.front().flags, savePrevious);
+		Logger::destroy();
+	}
+
+	TEST(GpuSceneTablesHost, FailedGrowthSkipsTheTakeAndKeepsChanges) {
+		Logger::setup();
+		auto t = Tables { smallBudget };
+		const auto drawn = dynamic(t.tables);
+		const auto removed = dynamic(t.tables);
+		put(t.tables, drawn, 1.F);
+		put(t.tables, removed, 1.F);
+		const auto before = t.draw();
+		const auto serial = t.tables.lastDrawnSerial();
+
+		auto spawned = dynamics(t.tables, 300u);
+		// One block each, so the block table grows too.
+		for (auto i = 0u; i < 10u; ++i) {
+			auto member = std::array<InstanceId, 1uz> {};
+			const auto centre = std::array<math::fvec3, 1uz> {};
+			ASSERT_TRUE(t.tables.allocateGroup({}, true, centre, member).has_value());
+			spawned.push_back(member[0]);
+		}
+		for (const auto id : spawned) {
+			put(t.tables, id, 1.F);
+		}
+		put(t.tables, drawn, 2.F, InstanceMotion::eDiscontinuous);
+		t.tables.free(removed);
+
+		const auto expectEmpty = [&](ref<const SceneUploads> uploads_) {
+			ASSERT_EQ(uploads_.tables.size(), sceneTableCount);
+			for (const auto& table : uploads_.tables) {
+				EXPECT_TRUE(table.regions.empty());
+				EXPECT_TRUE(table.bytes.empty());
+			}
+			EXPECT_TRUE(uploads_.entries.regions.empty());
+			EXPECT_TRUE(uploads_.moves.empty());
+			EXPECT_EQ(uploads_.serial, serial);
+		};
+
+		auto skipped = t.tables.takeUploads(
+			[](const u64, ref<const TableShape>) -> Opt<Buffer> { return None; }
+		);
+		expectEmpty(skipped);
+		for (auto i = 0uz; i < sceneTableCount; ++i) {
+			EXPECT_EQ(skipped.tables[i].size, before.tables[i].size);
+			EXPECT_EQ(skipped.tables[i].generation, before.tables[i].generation);
+		}
+		t.tables.accept(std::move(skipped));
+		EXPECT_EQ(t.tables.lastDrawnSerial(), serial);
+
+		// The tables grown before and after the failing one describe their copy and fill.
+		constexpr auto transforms = static_cast<u32>(SceneTable::eInstanceTransform);
+		constexpr auto refs = static_cast<u32>(SceneTable::eInstanceRefs);
+		constexpr auto blocks = static_cast<u32>(SceneTable::eInstanceBlocks);
+		const auto failRefs = [](const u64, ref<const TableShape> shape_) -> Opt<Buffer> {
+			if (shape_.name == "instance refs") {
+				return None;
+			}
+			return SomeVal<Buffer>();
+		};
+		const auto expectGrown = [&](ref<const SceneUploads> uploads_) {
+			expectEmpty(uploads_);
+			for (const auto i : { transforms, blocks }) {
+				const auto& table = uploads_.tables[i];
+				EXPECT_GT(table.size, before.tables[i].size);
+				EXPECT_EQ(table.copySize, before.tables[i].size);
+				EXPECT_EQ(table.fillSize, table.size - before.tables[i].size);
+			}
+			EXPECT_EQ(uploads_.tables[refs].size, before.tables[refs].size);
+		};
+
+		auto requeued = t.tables.takeUploads(failRefs);
+		expectGrown(requeued);
+		t.tables.requeue(std::move(requeued));
+
+		auto partial = t.tables.takeUploads(failRefs);
+		expectGrown(partial);
+		t.tables.accept(std::move(partial));
+
+		const auto uploads = t.draw();
+		EXPECT_EQ(uploads.tables[transforms].fillSize, 0uLL);
+		EXPECT_GT(uploads.tables[refs].size, before.tables[refs].size);
+		EXPECT_NE(uploads.serial, serial);
+		EXPECT_EQ(spawnsIn(uploads), spawned.size() + 1uz);
+		ASSERT_NE(entryOf(uploads, drawn), nullptr);
+		EXPECT_EQ(entryOf(uploads, drawn)->flags, discontinuity);
+		EXPECT_TRUE(sendsRefs(uploads, removed));
+		for (const auto id : spawned) {
+			EXPECT_TRUE(sendsRefs(uploads, id));
+		}
+		Logger::destroy();
 	}
 }
 

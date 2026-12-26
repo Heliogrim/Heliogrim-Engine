@@ -11,6 +11,9 @@ using namespace hg;
 
 namespace {
 	[[nodiscard]] bool fitsPools(ref<const GeometryDesc> desc_, ref<const PoolLimits> limits_);
+
+	// Gives the drained marks of a batch back, without allocating.
+	void giveBack(auto& state_, ref<const TableUploads> uploads_);
 }
 
 GeometryBounds hg::engine::graphics::computeBounds(const std::span<const vertex> vertices_) {
@@ -286,9 +289,19 @@ TableUploads GeometryTables::takeUploads() {
 			TableShape { .name = "material slots", .stride = sizeof(MaterialSlot) }
 		};
 
+		auto grown = true;
 		for (auto i = 0uz; i < deviceTableCount; ++i) {
-			_buffers[i].reserve(_device, required[i], shapes[i]);
+			grown = _buffers[i].reserve(_device, required[i], shapes[i]) && grown;
 			_buffers[i].describe(uploads[i]);
+		}
+
+		// The skipped take keeps the changes for the next one and still needs its `accept` or `requeue`.
+		if (not grown) {
+			giveBack(state, uploads);
+			for (auto& table : uploads) {
+				table.regions.clear();
+				table.bytes.clear();
+			}
 		}
 	} catch (...) {
 		requeue(std::move(uploads));
@@ -312,11 +325,7 @@ void GeometryTables::requeue(mref<TableUploads> uploads_) {
 	::hg::assertrt(_taken && uploads_.size() == deviceTableCount);
 	_taken = false;
 
-	auto& state = *_state;
-	requeueRuns(state.entries, uploads_[static_cast<u32>(DeviceTable::eEntries)]);
-	requeueRuns(state.sections, uploads_[static_cast<u32>(DeviceTable::eSections)]);
-	requeueRuns(state.cullClasses, uploads_[static_cast<u32>(DeviceTable::eCullClasses)]);
-	requeueRuns(state.materialSlots, uploads_[static_cast<u32>(DeviceTable::eMaterialSlots)]);
+	giveBack(*_state, uploads_);
 	uploads_.clear();
 }
 
@@ -339,6 +348,13 @@ ref<TableMirror<MaterialSlot>> GeometryTables::materialSlots() {
 /**/
 
 namespace {
+	void giveBack(auto& state_, ref<const TableUploads> uploads_) {
+		requeueRuns(state_.entries, uploads_[static_cast<u32>(DeviceTable::eEntries)]);
+		requeueRuns(state_.sections, uploads_[static_cast<u32>(DeviceTable::eSections)]);
+		requeueRuns(state_.cullClasses, uploads_[static_cast<u32>(DeviceTable::eCullClasses)]);
+		requeueRuns(state_.materialSlots, uploads_[static_cast<u32>(DeviceTable::eMaterialSlots)]);
+	}
+
 	bool fitsPools(ref<const GeometryDesc> desc_, ref<const PoolLimits> limits_) {
 		if (desc_.sections.empty()) {
 			IM_CORE_ERRORF("Rejected a geometry with {} sections: at least one is needed", desc_.sections.size());

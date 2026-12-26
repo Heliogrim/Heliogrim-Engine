@@ -75,6 +75,16 @@ namespace hg::engine::graphics {
 		f32 factor = 1.5F;
 	};
 
+	/** Returns a bound buffer of `size_` bytes, or `None`. */
+	using TableAllocate = FnRef<Opt<Buffer>(u64 size_, ref<const TableShape> shape_)>;
+
+	/** The device allocation; without a device the buffer is empty. */
+	[[nodiscard]] Opt<Buffer> allocateTableBuffer(
+		ref<const sptr<Device>> device_,
+		const u64 size_,
+		ref<const TableShape> shape_
+	);
+
 	/**
 	 * One device buffer that grows by copy.
 	 * `reserve`, `accept` and `describe` belong to the frame; `generation` is safe from any thread.
@@ -104,9 +114,14 @@ namespace hg::engine::graphics {
 		TableGrowth _growth;
 		Buffer _buffer;
 		Buffer _source;
+		// Frame only, the largest failed size since the last growth; only a larger one logs.
+		u64 _failedSize = 0uLL;
 
 	public:
-		void reserve(ref<const sptr<Device>> device_, const u64 required_, ref<const TableShape> shape_);
+		/** False when the growth could not allocate, the buffer in place stays. Panics without a buffer in place. */
+		[[nodiscard]] bool reserve(ref<const sptr<Device>> device_, const u64 required_, ref<const TableShape> shape_);
+
+		[[nodiscard]] bool reserve(const u64 required_, ref<const TableShape> shape_, TableAllocate allocate_);
 
 		void accept(ref<RetireQueue> queue_);
 

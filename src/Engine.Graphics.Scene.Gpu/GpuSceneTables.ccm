@@ -112,6 +112,12 @@ export namespace hg::engine::graphics::scene {
 		 */
 		[[nodiscard]] SceneUploads takeUploads();
 
+		/**
+		 * A table that cannot grow skips the take: no regions, the buffers in place, the changes stay for the next one.
+		 * The skipped batch needs its `accept` or `requeue` too.
+		 */
+		[[nodiscard]] SceneUploads takeUploads(TableAllocate allocate_);
+
 		void accept(mref<SceneUploads> uploads_);
 
 		/** The frame was dropped: the next take repeats the copy, the fill and the regions. */
