@@ -103,6 +103,11 @@ namespace hg::engine::graphics {
 		 */
 		[[nodiscard]] TableUploads takeUploads();
 
+		[[nodiscard]] TableUploads takeUploads(TableAllocate allocate_);
+
+		/** Holds a taken batch back: its changes stay for the next take. Still answer it. */
+		void withhold(ref<TableUploads> uploads_);
+
 		void accept(mref<TableUploads> uploads_);
 
 		/** The frame was dropped: the next take repeats the copy, the fill and the regions. */

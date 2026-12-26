@@ -31,6 +31,11 @@ namespace {
 	// Gives the drained marks and slot flags of a batch back, without allocating. `sent_` is false for a batch that never left the host.
 	void giveBack(auto& state_, ref<const SceneUploads> uploads_, const bool sent_);
 
+	void skipTake(auto& state_, ref<SceneUploads> uploads_);
+
+	// Empty refs records for the slots of the refs regions that the GPU held before the take.
+	[[nodiscard]] TableMirror<InstanceRefs>::Runs blankedRefs(auto& state_, ref<const TableUpload> refs_);
+
 	[[nodiscard]] constexpr u32 at(const SceneTable table_);
 
 	[[nodiscard]] InstanceBlock blockRecord(ref<const BlockInfo> info_);
@@ -601,13 +606,7 @@ SceneUploads GpuSceneTables::takeUploads(TableAllocate allocate_) {
 		state.entries.describe(uploads.entries);
 
 		if (not grown) {
-			giveBack(state, uploads, false);
-			for (auto& table : uploads.tables) {
-				table.regions.clear();
-				table.bytes.clear();
-			}
-			uploads.moves.clear();
-			uploads.serial = state.lastDrawn;
+			skipTake(state, uploads);
 
 		} else if (not uploads.moves.empty()) {
 			uploads.entries.regions.push_back(BufferRegion { 0uLL, uploads.moves.size() * sizeof(ScatterEntry) });
@@ -619,6 +618,12 @@ SceneUploads GpuSceneTables::takeUploads(TableAllocate allocate_) {
 	}
 
 	return uploads;
+}
+
+void GpuSceneTables::withhold(ref<SceneUploads> uploads_) {
+	auto& state = *_state;
+	::hg::assertrt(state.taken && uploads_.tables.size() == sceneTableCount);
+	skipTake(state, uploads_);
 }
 
 void GpuSceneTables::accept(mref<SceneUploads> uploads_) {
@@ -700,6 +705,54 @@ namespace {
 				}
 			}
 		);
+	}
+
+	void skipTake(auto& state_, ref<SceneUploads> uploads_) {
+		// built before anything is given back, a throw leaves the batch whole
+		auto blanked = blankedRefs(state_, uploads_.tables[at(SceneTable::eInstanceRefs)]);
+
+		giveBack(state_, uploads_, false);
+		for (auto& table : uploads_.tables) {
+			table.regions.clear();
+			table.bytes.clear();
+			table.skipped = true;
+		}
+
+		auto& refs = uploads_.tables[at(SceneTable::eInstanceRefs)];
+		refs.regions = std::move(blanked.regions);
+		refs.bytes = std::move(blanked.bytes);
+
+		uploads_.entries.regions.clear();
+		uploads_.moves.clear();
+		uploads_.serial = state_.lastDrawn;
+	}
+
+	TableMirror<InstanceRefs>::Runs blankedRefs(auto& state_, ref<const TableUpload> refs_) {
+		const auto blank = InstanceRefs {};
+		const auto* const record = reinterpret_cast<ptr<const _::byte>>(&blank);
+		auto out = TableMirror<InstanceRefs>::Runs {};
+
+		withLock(
+			state_.mtx,
+			[&] {
+				for (const auto& region : refs_.regions) {
+					const auto first = region.dstOffset / sizeof(InstanceRefs);
+					for (auto i = first; i < first + region.size / sizeof(InstanceRefs); ++i) {
+						if (not state_.slots[i].wasOnGpu) {
+							continue;
+						}
+
+						const auto offset = i * sizeof(InstanceRefs);
+						if (out.regions.empty() || out.regions.back().dstOffset + out.regions.back().size != offset) {
+							out.regions.push_back(BufferRegion { offset, 0uLL });
+						}
+						out.regions.back().size += sizeof(InstanceRefs);
+						out.bytes.insert(out.bytes.end(), record, record + sizeof(InstanceRefs));
+					}
+				}
+			}
+		);
+		return out;
 	}
 
 	constexpr u32 at(const SceneTable table_) {

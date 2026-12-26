@@ -117,10 +117,18 @@ export namespace hg::engine::graphics::scene {
 		[[nodiscard]] SceneUploads takeUploads();
 
 		/**
-		 * A table that cannot grow skips the take: no regions, the buffers in place, the changes stay for the next one.
+		 * A table that cannot grow skips the take: the buffers in place, the changes stay for the next one.
+		 * The only regions left empty the refs of instances the GPU holds, so none names a reused geometry entry.
 		 * The skipped batch needs its `accept` or `requeue` too.
 		 */
 		[[nodiscard]] SceneUploads takeUploads(TableAllocate allocate_);
+
+		/**
+		 * Turns the open batch into a skipped one: no moves and only the emptying refs regions, the changes stay
+		 * for the next take.
+		 * It still needs its `accept` or `requeue`.
+		 */
+		void withhold(ref<SceneUploads> uploads_);
 
 		void accept(mref<SceneUploads> uploads_);
 
