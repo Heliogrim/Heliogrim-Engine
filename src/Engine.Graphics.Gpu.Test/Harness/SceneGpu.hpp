@@ -419,7 +419,16 @@ namespace hg::test::gpu {
 				return out;
 			}
 
-			bool pump(ref<GraphRenderer> renderer_, const u64 frame_, ref<const ImportMap> imports_, const Settings settings_ = Settings {}, ref<const FrameSync> sync_ = noSync, const u32 slot_ = 0uL) {
+			bool pump(
+				ref<GraphRenderer> renderer_,
+				const u64 frame_,
+				ref<const ImportMap> imports_,
+				const Settings settings_ = Settings {},
+				ref<const FrameSync> sync_ = noSync,
+				const u32 slot_ = 0uL,
+				const Opt<engine::render::RenderTargetKey> key_ = None
+			) {
+				const auto key = key_.has_value() ? *key_ : targetKey;
 				const auto deadline = std::chrono::steady_clock::now() + testDeadline;
 				// binary semaphores are consumed once per frame, as the driver does by clearing the request's waits
 				auto first = true;
@@ -439,9 +448,15 @@ namespace hg::test::gpu {
 					shared->sync = sync;
 					device()->graphicsQueue()->extract();
 					onFiber(
-						[this, shared, &renderer_, frame_, slot_] {
+						[this, shared, &renderer_, frame_, slot_, key] {
 							shared->result = renderer_.frame(
-								FrameTarget { .key = targetKey, .extent = extentOf(64uL), .slot = slot_ }, features, shared->settings, frame_, SwitchState {}, shared->imports, shared->sync
+								FrameTarget { .key = key, .extent = extentOf(64uL), .slot = slot_ },
+								features,
+								shared->settings,
+								frame_,
+								SwitchState {},
+								shared->imports,
+								shared->sync
 							);
 							++shared->done;
 						}
