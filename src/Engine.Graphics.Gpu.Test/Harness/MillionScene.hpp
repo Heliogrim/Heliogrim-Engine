@@ -55,7 +55,7 @@ namespace hg::test {
 			engine::graphics::GeometryId geometry {};
 		};
 
-	private:
+	protected:
 		Arc<engine::graphics::RetireQueue> _queue;
 		uptr<engine::graphics::scene::GpuSceneTables> _tables;
 		Vector<Mesh> _meshes;
@@ -63,7 +63,6 @@ namespace hg::test {
 		Vector<engine::graphics::scene::InstanceId> _ids;
 		gpu::Words _words;
 
-	protected:
 		f64 fillMillis = 0.0;
 		f64 takeMillis = 0.0;
 		u64 uploadedBytes = 0uLL;
