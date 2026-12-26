@@ -3,6 +3,7 @@ export module Engine.Audio.Runtime:NullDevice;
 
 import Engine.Audio.Dsp;
 import Engine.Common;
+import std;
 
 import :Device;
 
@@ -18,5 +19,81 @@ export namespace hg::engine::audio {
 	public:
 		/** `blocks_` blocks, planar over the whole result: all frames of channel 0, then channel 1, ... */
 		[[nodiscard]] Vector<f32> render(ref<BlockSource> source_, const u32 blocks_);
+	};
+
+	/** Frames owed since the start, exact over any run length. */
+	class FramePacer {
+	public:
+		FramePacer(const u32 sampleRate_, const AudioClock::time_point start_) noexcept;
+
+	private:
+		u32 _sampleRate;
+		AudioClock::time_point _start;
+		/** Handed out or dropped. */
+		u64 _counted = 0u;
+
+	public:
+		/** What exceeds the limit is dropped, not caught up. */
+		[[nodiscard]] u32 due(const AudioClock::time_point now_, const u32 limit_) noexcept;
+
+		/** When `frames_` frames are due. */
+		[[nodiscard]] AudioClock::time_point next(const u32 frames_) const noexcept;
+	};
+
+	/** Silent device that takes frames in real time. */
+	class PacedNullDevice final :
+		public OutputDevice {
+	public:
+		constexpr static std::chrono::milliseconds period { 10 };
+		/** Most frames owed at once, so that the clock does not race after a debugger break or sleep. */
+		constexpr static std::chrono::milliseconds limit { 100 };
+
+	public:
+		explicit PacedNullDevice(const DeviceFormat format_);
+
+	private:
+		DeviceFormat _format;
+
+		/** Empty while closed. */
+		Vector<f32> _buffer;
+		/** Engaged while started. */
+		Opt<FramePacer> _pacer;
+
+		std::counting_semaphore<> _wake { 0 };
+
+	public:
+		void enterThread() override;
+
+		void leaveThread() noexcept override;
+
+	public:
+		[[nodiscard]] Result<Vector<OutputDeviceInfo>, DeviceError> enumerate() override;
+
+		bool takeDefaultChanged() noexcept override;
+
+	public:
+		/** Only while closed. */
+		void setRate(const u32 sampleRate_) noexcept;
+
+		Result<DeviceFormat, DeviceError> open(const ptr<const OutputDeviceId> id_) override;
+
+		Result<void, DeviceError> start() override;
+
+		void close() noexcept override;
+
+	public:
+		DeviceWake wait() noexcept override;
+
+		void wake() noexcept override;
+
+	public:
+		Result<std::span<f32>, DeviceError> acquire() noexcept override;
+
+		Result<void, DeviceError> release(const u32 frames_) noexcept override;
+
+		std::chrono::nanoseconds queued() noexcept override;
+
+	private:
+		[[nodiscard]] u32 framesIn(const std::chrono::milliseconds duration_) const noexcept;
 	};
 }

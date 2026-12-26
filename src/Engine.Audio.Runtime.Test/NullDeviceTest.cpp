@@ -90,4 +90,138 @@ namespace hg::test {
 			}
 		}
 	}
+
+	TEST(FramePacer, KeepsTheRateExactly) {
+		using namespace std::chrono_literals;
+
+		constexpr auto rate = 44100u;
+		const auto start = AudioClock::time_point {} + 1h;
+
+		auto even = FramePacer { rate, start };
+		auto frames = 0uz;
+		for (auto step = 1; step <= 1000; ++step) {
+			frames += even.due(start + step * 10ms, rate);
+		}
+		EXPECT_EQ(frames, 441000uz);
+
+		auto uneven = FramePacer { rate, start };
+		auto elapsed = std::chrono::nanoseconds { 0 };
+		frames = 0uz;
+		for (auto step = 0; elapsed < 10s; ++step) {
+			elapsed = std::min<std::chrono::nanoseconds>(elapsed + 1ns + (step % 7) * 3'333'333ns, 10s);
+			frames += uneven.due(start + elapsed, rate);
+		}
+		EXPECT_EQ(frames, 441000uz);
+
+		// Waking at `next` is never too early
+		auto woken = FramePacer { rate, start };
+		for (const auto wanted : { 1u, 441u, 440u, 44101u, 7u }) {
+			const auto at = woken.next(wanted);
+			EXPECT_GE(woken.due(at, 2u * rate), wanted);
+		}
+	}
+
+	TEST(FramePacer, DropsWhatExceedsTheLimit) {
+		using namespace std::chrono_literals;
+
+		constexpr auto rate = 44100u;
+		constexpr auto limit = 4410u;
+		const auto start = AudioClock::time_point {};
+
+		auto pacer = FramePacer { rate, start };
+		const auto jumped = start + std::chrono::days { 30 };
+		EXPECT_EQ(pacer.due(jumped, limit), limit);
+		EXPECT_GT(pacer.next(1u), jumped);
+		EXPECT_LE(pacer.next(1u), jumped + 1ms);
+
+		auto frames = 0uz;
+		for (auto step = 1; step <= 1000; ++step) {
+			frames += pacer.due(jumped + step * 10ms, limit);
+		}
+		EXPECT_EQ(frames, 441000uz);
+	}
+
+	TEST(PacedNullDevice, HasNoDeviceAndNoBufferBeforeStart) {
+		auto device = PacedNullDevice { { .sampleRate = 48000u, .channels = 2u } };
+
+		const auto devices = device.enumerate();
+		ASSERT_TRUE(devices.has_value());
+		EXPECT_TRUE(devices->empty());
+
+		ASSERT_TRUE(device.open(nullptr).has_value());
+		const auto buffer = device.acquire();
+		ASSERT_TRUE(buffer.has_value());
+		EXPECT_TRUE(buffer->empty());
+		device.close();
+	}
+
+	TEST(PacedNullDevice, WakeBeforeWaitIsKept) {
+		auto device = PacedNullDevice { { .sampleRate = 44100u, .channels = 2u } };
+		ASSERT_TRUE(device.open(nullptr).has_value());
+
+		device.wake();
+		EXPECT_EQ(device.wait(), DeviceWake::eWoken);
+
+		device.wake();
+		device.wake();
+		device.wake();
+		ASSERT_TRUE(device.start().has_value());
+		EXPECT_EQ(device.wait(), DeviceWake::eWoken);
+		// Several wakes are one
+		EXPECT_EQ(device.wait(), DeviceWake::ePeriod);
+		device.close();
+	}
+
+	TEST(PacedNullDevice, WakeEndsTheWait) {
+		auto device = PacedNullDevice { { .sampleRate = 44100u, .channels = 2u } };
+		ASSERT_TRUE(device.open(nullptr).has_value());
+
+		const auto waker = std::jthread { [&device] { device.wake(); } };
+		EXPECT_EQ(device.wait(), DeviceWake::eWoken);
+	}
+
+	TEST(PacedNullDevice, RateChangesWhileClosed) {
+		auto device = PacedNullDevice { { .sampleRate = 44100u, .channels = 2u } };
+		ASSERT_TRUE(device.open(nullptr).has_value());
+		device.close();
+
+		device.setRate(96000u);
+		const auto format = device.open(nullptr);
+		ASSERT_TRUE(format.has_value());
+		EXPECT_EQ(format->sampleRate, 96000u);
+
+		ASSERT_TRUE(device.start().has_value());
+		ASSERT_EQ(device.wait(), DeviceWake::ePeriod);
+		const auto buffer = device.acquire();
+		ASSERT_TRUE(buffer.has_value());
+		EXPECT_GE(buffer->size() / format->channels, 960uz);
+		device.close();
+	}
+
+	TEST(PacedNullDevice, NeverRunsFasterThanTheClock) {
+		constexpr auto format = DeviceFormat { .sampleRate = 44100u, .channels = 2u };
+		constexpr auto periods = 20;
+
+		auto device = PacedNullDevice { format };
+		ASSERT_TRUE(device.open(nullptr).has_value());
+
+		const auto begin = AudioClock::now();
+		ASSERT_TRUE(device.start().has_value());
+
+		auto frames = 0uz;
+		for (auto i = 0; i < periods; ++i) {
+			ASSERT_EQ(device.wait(), DeviceWake::ePeriod);
+			const auto buffer = device.acquire();
+			ASSERT_TRUE(buffer.has_value());
+			frames += buffer->size() / format.channels;
+			ASSERT_TRUE(device.release(static_cast<u32>(buffer->size() / format.channels)).has_value());
+		}
+		const auto elapsed = AudioClock::now() - begin;
+		device.close();
+
+		EXPECT_GE(elapsed, (periods - 1) * PacedNullDevice::period);
+		// No more frames than the elapsed time holds
+		EXPECT_LE(frames, std::chrono::duration<double>(elapsed).count() * format.sampleRate);
+		EXPECT_GE(frames, periods * 441uz);
+	}
 }
