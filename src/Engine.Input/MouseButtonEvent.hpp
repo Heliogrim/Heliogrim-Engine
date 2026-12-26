@@ -30,7 +30,6 @@ namespace hg::engine::input::event {
 
 		~MouseButtonEvent() noexcept override = default;
 
-		//private:
 	public:
 		math::ivec2 _pointer;
 		u32 _button;

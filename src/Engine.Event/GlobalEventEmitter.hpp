@@ -12,22 +12,6 @@ import Engine.Common;
 #endif
 
 namespace hg {
-	/*
-	namespace {
-
-	    template <IsStatelessEvent EventType_>
-	    struct GlobalStatelessEventExecutor :
-	        public StatelessEventExecutor<EventType_> {
-	        FORCE_INLINE void operator()(cref<std::function<void(cref<EventType_>)>> fnc_, cref<EventType_> event_) {
-	            hg::engine::Scheduler::get().exec(hg::engine::scheduler::task::make_task([&]() {
-	                fnc_(event_);
-	            }));
-	        }
-	    };
-
-	};
-	 */
-
 	class GlobalEventEmitter {
 	public:
 		using value_type = GlobalEventEmitter;

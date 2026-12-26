@@ -45,8 +45,6 @@ MaterialTransformer::response_type::type MaterialTransformer::operator()(
 	cref<next_type> next_
 ) const {
 
-	//auto source = next_(next_type::next_request_type::type {}, next_type::next_request_type::options {});
-
 	const auto& loader = engine::ResourceManager::get()->loader();
 	const auto registry = engine::Assets::get()->getRegistry();
 
@@ -367,7 +365,6 @@ smr<engine::graphics::TextureResource> resolveTexture(
 	#endif
 
 	// Load texture asset to get the internal resource handle. Below 8192 px width this also loads the texel data, although only the handle is needed.
-	//auto* textureAsset = Cast<engine::assets::Texture, engine::assets::Asset, false>(asset);
 	auto* textureAsset = Cast<engine::assets::TextureAsset>(asset->get());
 	auto texture = loader_->loadImmediately<engine::assets::TextureAsset, TextureResource>(
 		clone(textureAsset),
@@ -398,7 +395,6 @@ smr<MaterialPrototypeResource> resolvePrototype(
 	/**
 	 * Load material prototype to get the internal resource handle
 	 */
-	//auto* matProtAsset = Cast<engine::assets::GraphicsMaterialPrototype, engine::assets::Asset, false>(asset);
 	auto* matProtAsset = Cast<engine::assets::GraphicsMaterialPrototype>(asset->get());
 	auto prototype = loader_->loadImmediately<engine::assets::GraphicsMaterialPrototype, MaterialPrototypeResource>(
 		std::move(matProtAsset),

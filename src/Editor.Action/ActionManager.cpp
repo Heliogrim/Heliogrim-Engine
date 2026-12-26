@@ -149,6 +149,8 @@ void ActionManager::start() {}
 void ActionManager::stop() {}
 
 void ActionManager::destroy() {
+	// TODO: A pending state in _log is dropped here without a check.
+
 	if (_log == nullptr && _dispatcher == nullptr) {
 		return;
 	}

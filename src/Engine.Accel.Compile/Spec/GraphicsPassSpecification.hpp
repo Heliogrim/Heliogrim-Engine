@@ -65,7 +65,6 @@ namespace hg::engine::accel {
 
 		/**/
 
-		//smr<pipeline::LORenderPass> renderPass;
 		nmpt<const GraphicsPass> pass;
 
 		// Set: build against these formats with no render pass; `pass` is ignored.

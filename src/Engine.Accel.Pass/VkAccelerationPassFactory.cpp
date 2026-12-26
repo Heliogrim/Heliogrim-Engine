@@ -89,7 +89,6 @@ tl::expected<smr<const GraphicsPass>, AccelerationPassFactoryError> VkAccelerati
 			hasDepthStencil = true;
 		} else {
 			targetLayout = vk::ImageLayout::eColorAttachmentOptimal;
-			//targetLayout = vk::ImageLayout::ePresentSrcKHR;
 		}
 
 		if (not inputSymbol.empty()) {

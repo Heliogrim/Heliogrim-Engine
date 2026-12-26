@@ -325,10 +325,6 @@ void Device::setup() {
 	dCi.pQueueCreateInfos = dqcis.data();
 	dCi.pEnabledFeatures = &features;
 
-	#ifdef _DEBUG
-	//deviceExtensions.push_back(VK_EXT_DEBUG_MARKER_EXTENSION_NAME);
-	#endif
-
 	if (!deviceExtensions.empty()) {
 		dCi.enabledExtensionCount = static_cast<uint32_t>(deviceExtensions.size());
 		dCi.ppEnabledExtensionNames = deviceExtensions.data();

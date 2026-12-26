@@ -19,7 +19,6 @@ smr<AccelerationPipeline> VkPassBuilder::build(
 	cref<smr<const class EffectSpecification>> specifications_,
 	cref<smr<const class EffectProfile>> profile_
 ) const noexcept {
-	//assert(specifications_.getGraphicsSpec().renderPass);
 	switch (specifications_->pipelineKind()) {
 		case PipelineKind::eGraphics: {
 			return make_smr<VkGraphicsPipeline>(

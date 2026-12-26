@@ -125,7 +125,6 @@ namespace hg::engine::scene {
 		inline constexpr static size_t key_size = sizeof(key_type);
 		inline constexpr static size_t value_size = sizeof(value_type);
 
-		// inline constexpr static size_t page_size = 32786;// 32kB Memory Blocks
 		inline constexpr static size_t page_size = 1 << 20;// 1MB Memory Blocks
 		inline constexpr static size_t per_page = page_size / (key_size + value_size);
 

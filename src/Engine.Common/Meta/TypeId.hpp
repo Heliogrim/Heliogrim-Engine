@@ -15,7 +15,6 @@ namespace hg {
 	 * @author Julius
 	 * @date 06.09.2020
 	 */
-	//typedef size_t type_id;
 	struct type_id {
 		constexpr type_id() noexcept :
 			data(0) {}
@@ -146,16 +145,6 @@ namespace std {
 	struct hash<hg::type_id> {
 		[[nodiscard]] constexpr std::size_t operator()(const hg::type_id& value_) const noexcept {
 			// We assume that type_id was created by literal, which will result in constexpr of FNV-1a, which is already a suitable hash
-			/*
-			hg::u64 dst[2];
-			hg::hash::murmur3_x64_128(
-			    &value_,
-			    sizeof(decltype(hg::type_id::data)),
-			    0x9FB21C651E98DF25uL,
-			    &dst
-			);
-			return dst[0];
-			 */
 			return value_.data;
 		}
 	};

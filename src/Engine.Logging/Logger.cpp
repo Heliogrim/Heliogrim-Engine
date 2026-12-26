@@ -20,11 +20,6 @@ module;
 
 module Engine.Logging;
 
-/*
-#if defined(_DEBUG) && defined(_MSC_VER) && defined(WIN32)
-#include <spdlog/sinks/msvc_sink.h>
-#endif
-*/
 import Engine.Common;
 
 import :Logger;
@@ -72,13 +67,6 @@ void Logger::setup() {
 	const auto cwd = std::filesystem::current_path().append(R"(logs)").append(logfile);
 	auto fileSink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(cwd.string());
 	link.add_sink(::hg::move(fileSink));
-
-	/*
-	#if defined(_DEBUG) && defined(_MSC_VER) && defined(WIN32)
-	auto msvcSink = std::make_shared<spdlog::sinks::msvc_sink_mt>();
-	static_cast<const ptr<spdlog::logger>>(staticLogger->_native.get())->sinks().emplace_back(std::move(msvcSink));
-	#endif
-	*/
 
 	#if defined(_DEBUG)
 	auto coutSink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();

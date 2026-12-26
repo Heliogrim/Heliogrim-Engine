@@ -69,7 +69,6 @@ bool EditorExrTextureTransformer::canUse(nmpt<const engine::assets::TextureAsset
 			return false;
 		}
 
-		// /^(.+)\.(exr)$/gi
 		if (name->ends_with(u8".exr")) {
 			return true;
 		}

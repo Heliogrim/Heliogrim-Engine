@@ -108,7 +108,6 @@ namespace hg::engine::reflow {
 
 		[[nodiscard]] u8 getCurrentMaxLayer() const noexcept;
 
-		//private:
 	public:
 		CaptureData _opaque;
 		CaptureData _alpha;

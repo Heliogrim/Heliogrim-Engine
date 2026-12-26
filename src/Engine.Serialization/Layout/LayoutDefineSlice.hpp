@@ -103,10 +103,10 @@ namespace hg::engine::serialization::layout {
 					container->reserve(storedCount);
 				}
 
-				auto tmp { calloc(1uLL, /*layout->size()*/sizeof(typename Type_::value_type)) };
+				auto tmp { calloc(1uLL, sizeof(typename Type_::value_type)) };
 				const std::span<u8, std::dynamic_extent> view {
 					static_cast<ptr<u8>>(tmp),
-					static_cast<u64>(layout->size()/*sizeof(typename Type_::value_type)*/)
+					static_cast<u64>(layout->size())
 				};
 
 				std::insert_iterator<Type_> inserter { *container, container->end() };

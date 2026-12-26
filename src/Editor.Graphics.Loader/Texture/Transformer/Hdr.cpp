@@ -58,7 +58,6 @@ bool EditorHdrTextureTransformer::canUse(nmpt<const engine::assets::TextureAsset
 			return false;
 		}
 
-		// /^(.+)\.(hdr)$/gi
 		if (name->ends_with(u8".hdr")) {
 			return true;
 		}

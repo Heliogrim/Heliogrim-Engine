@@ -88,7 +88,6 @@ namespace hg::engine::graphics {
 
 		void bindIndexBuffer(cref<IndexBufferView> indexBufferView_);
 
-		//private:
 	public:
 		/**
 		 * Pipeline

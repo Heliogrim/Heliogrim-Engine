@@ -1127,19 +1127,6 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					label->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
 					label->setText("Geometry Asset");
 
-					/*
-					auto input = make_sptr<uikit::Text>();
-					input->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
-					input->setText(
-						component->getStaticGeometry().getAssetRef<>().map_or(
-							[](const auto& asset_) {
-								return asset_.getAssetName();
-							},
-							encodeGuid4228(component->getStaticGeometry().getAssetGuid())
-						)
-					);
-					*/
-
 					auto input = makeInputSelect();
 					input->getDataAttributes().setQuery<attr::InputData::value>(
 						[component]() {
@@ -1287,10 +1274,6 @@ void service::initPropertyService(ref<PropertyService> service_) {
 								return EventResponse::eHandled;
 							}
 						);
-
-						//auto input = make_sptr<uikit::Text>();
-						//input->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
-						//input->setText(materials.size() > 0uL ? encodeGuid4228(materials.at(0uL)) : "");
 
 						grid->addChild(hg::move(slotLabel));
 						grid->addChild(hg::move(input));

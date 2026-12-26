@@ -5,13 +5,12 @@ import Engine.Common;
 #endif
 
 namespace hg::engine::resource {
-	template </*typename Derived_, */typename FinalFn_, typename... StageFn_>
+	template <typename FinalFn_, typename... StageFn_>
 	class LoadPipeline :
 		protected FinalFn_,
 		protected StageFn_... {
 	public:
-		using this_type = LoadPipeline</*Derived_, */FinalFn_, StageFn_...>;
-		//using derived_type = Derived_;
+		using this_type = LoadPipeline<FinalFn_, StageFn_...>;
 
 	public:
 		explicit LoadPipeline(FinalFn_&& finalStage_, StageFn_&&... stages_) :

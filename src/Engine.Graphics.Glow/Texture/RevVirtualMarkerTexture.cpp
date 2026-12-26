@@ -372,7 +372,6 @@ s32 RevVirtualMarkerTexture::tileIndex(const math::uivec3 uvw_, const u32 level_
 	idx |= (colTile << internal_uvw_bit_per_dim);
 
 	// The index does not encode z.
-	//idx += (layerTile * tilesPerCol * tilesPerRow);
 
 	return { result | idx };
 }

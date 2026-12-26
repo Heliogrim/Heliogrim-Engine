@@ -102,7 +102,6 @@ namespace hg {
 		explicit constexpr RefCountedIntrusive(mref<storage_type> storage_) noexcept :
 			_obj(std::move(storage_)) {
 			// Note: We will obtain the counted reference from the objects constructor
-			//inc_not_null();
 		}
 
 	public:

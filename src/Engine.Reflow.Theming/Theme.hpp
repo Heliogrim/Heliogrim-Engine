@@ -20,7 +20,6 @@ namespace hg::engine::reflow::theming {
 	public:
 		explicit Theme() = default;
 
-		//private:
 	public:
 		std::map<StringView, ImageStyleAttributes> _imageStyles;
 		std::map<StringView, PaintStyleAttributes> _paintStyles;

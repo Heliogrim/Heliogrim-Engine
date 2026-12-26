@@ -18,7 +18,6 @@ EffectTransformer::response_type::type EffectTransformer::operator()(
 ) const {
 
     // Only the built-in skybox effect is resolved; any other guid yields a null effect. Loading serialized effects is missing.
-    //auto source = next_(next_type::next_request_type::type {}, next_type::next_request_type::options {});
 
     /**/
 

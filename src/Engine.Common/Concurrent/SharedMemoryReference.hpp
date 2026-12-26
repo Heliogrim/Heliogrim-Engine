@@ -462,7 +462,6 @@ namespace hg {
 				/**
 				 * Check whether this is last reference ( or fallback took place )
 				 */
-				// if (expect & detail::packed_ref_mask)
 				if ((expect & detail::packed_ref_mask) == 0 && maskedPtr) {
 					auto* ctrlp = reinterpret_cast<ptr<ivty>>(packed >> detail::packed_shift);
 

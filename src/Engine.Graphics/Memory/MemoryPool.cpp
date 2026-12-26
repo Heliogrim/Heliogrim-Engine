@@ -82,7 +82,6 @@ void MemoryPool::tidy() {
 			}
 		}
 		#endif
-		//::hg::assertrt((++lastChangeTrack) < lastChangeSize);
 	}
 
 	_memory.clear();

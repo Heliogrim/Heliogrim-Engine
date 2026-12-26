@@ -1,6 +1,5 @@
 #pragma once
 #include <stdint.h>
-//#include <complex>
 
 #include "MathDefaultDefine.hpp"
 #include "Vector.hpp"
@@ -299,11 +298,6 @@ namespace hg::math {
 			return result /= other_;
 		}
 
-		// union {
-		// 	struct {
-		// 		value_type a, b, c, d;
-		// 	};
-		// };
 		glm::tquat<value_type, glm::highp> _quat;
 	};
 

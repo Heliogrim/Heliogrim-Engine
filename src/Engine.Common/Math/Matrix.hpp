@@ -241,7 +241,6 @@ namespace hg::math {
 			value[0] *= scale_[0];
 			value[1] *= scale_[1];
 			value[2] *= scale_[2];
-			//value[3] *= scale_[3];
 
 			return *this;
 		}

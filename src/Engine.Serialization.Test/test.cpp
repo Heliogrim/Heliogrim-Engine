@@ -517,7 +517,6 @@ namespace SerializationModule {
 		TypedLayoutArchive<TestSerialSubTypeVectorizedSliceAsset> arch { archive, &layout };
 
 		auto writeAsset = new TestSerialSubTypeVectorizedSliceAsset();
-		//writeAsset->payload.resize(200'000'000, { 1231uLL, 738956uLL, 2.32906F, 9230.35F });
 		writeAsset->payload.resize(2'000, { 1231uLL, 738956uLL, 2.32906F, 9230.35F });
 
 		const auto writeStart { std::chrono::high_resolution_clock::now() };
@@ -1433,11 +1432,6 @@ namespace SerializationModule {
 
 			EXPECT_FALSE(slot.hasRecordSlot("unknown"));
 			EXPECT_TRUE(slot.hasRecordSlot("known"));
-
-			/*
-			auto test = slot.getSlot<string>("unknown");
-			EXPECT_EQ(test.slot(), nullptr);
-			 */
 		}
 	}
 

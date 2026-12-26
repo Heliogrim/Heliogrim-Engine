@@ -309,7 +309,6 @@ void transformer::cleanupFreeType() {
 		return;
 	}
 
-	//FT_Done_Face(cascadiaMonoFace);
 	for (const auto& [guid, face] : freeTypeFaces.values()) {
 		FT_Done_Face(face);
 	}
@@ -352,10 +351,7 @@ math::uivec2 getFontExtent(cref<engine::assets::FontAsset> font_, cref<FontLoadO
 			}
 
 			/**/
-			//extent.x += face->glyph->advance.x >> 6;
-			//extent.x += face->glyph->advance.x;
 			extent.x += face->glyph->bitmap.width + font_texture_padding.x;
-			//extent.y += face->glyph->advance.y >> 6;
 			extent.y = MAX(extent.y, face->glyph->bitmap.rows + font_texture_padding.y);
 		}
 
@@ -384,10 +380,7 @@ math::uivec2 getFontExtent(cref<engine::assets::FontAsset> font_, cref<FontLoadO
 				}
 
 				/**/
-				//extent.x += face->glyph->advance.x >> 6;
-				//extent.x += face->glyph->advance.x;
 				extent.x += face->glyph->bitmap.width + font_texture_padding.x;
-				//extent.y += face->glyph->advance.y >> 6;
 				extent.y = MAX(extent.y, face->glyph->bitmap.rows + font_texture_padding.y);
 			}
 		}
@@ -490,7 +483,7 @@ void storeFontToTexture(
 				}
 
 				/**/
-				const auto nfwd { fwd.x + /*face->glyph->advance.x*/face->glyph->bitmap.width };
+				const auto nfwd { fwd.x + face->glyph->bitmap.width };
 				if (nfwd > atlas->width()) {
 					fwd.x = 0uL;
 					fwd.y += step.y + font_texture_padding.y;
@@ -522,7 +515,6 @@ void storeFontToTexture(
 				);
 
 				/**/
-				//fwd.x += face->glyph->advance.x >> 6;
 				fwd.x += face->glyph->bitmap.width + font_texture_padding.x;
 			}
 		}

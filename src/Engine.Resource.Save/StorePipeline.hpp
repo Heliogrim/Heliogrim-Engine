@@ -5,13 +5,12 @@ import Engine.Common;
 #endif
 
 namespace hg::engine::resource {
-	template </*typename Subject_,, */typename FinalFn_, typename... StageFn_>
+	template <typename FinalFn_, typename... StageFn_>
 	class StorePipeline :
 		protected FinalFn_,
 		protected StageFn_... {
 	public:
-		using this_type = StorePipeline</*Subject_, */FinalFn_, StageFn_...>;
-		//using subject_type = Subject_;
+		using this_type = StorePipeline<FinalFn_, StageFn_...>;
 
 	public:
 		explicit StorePipeline(FinalFn_&& finalStage_, StageFn_&&... stages_) :

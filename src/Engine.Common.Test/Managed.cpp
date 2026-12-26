@@ -93,7 +93,6 @@ namespace Common {
 		TEST(AtomicRefCounted, Create) {
 
 			struct Payload {};
-			//auto obj = Arc::create<Payload>();
 		}
 
 		TEST(AtomicRefCountedIntrusive, Create) {

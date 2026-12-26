@@ -13,10 +13,6 @@ import std;
 #endif
 
 namespace hg {
-	/*
-	template <typename Type_, size_t Capacity_, typename Allocator_ = std::allocator<Type_>>
-	using InlineAutoArray = InlineArray<Type_, Capacity_>;
-	 */
 	template <class Type_, size_t Capacity_ = 1uLL, typename Allocator_ = std::allocator<Type_>> requires
 		(sizeof(Type_) > 0)
 	class InlineAutoArray;
@@ -440,7 +436,6 @@ namespace hg {
 				std::uninitialized_copy(external_begin(), oldLast, newPt);
 			}
 
-			//_traits.destroy(_alloc, oldLast);
 			_Xchange_external(newPt, newSize);
 		}
 
@@ -476,7 +471,6 @@ namespace hg {
 				std::uninitialized_copy(prevBegin + where_ + 1, _externalEnd, tail);
 			}
 
-			//_traits.destroy(_alloc, oldLast);
 			_Xchange_external(newPt, newSize);
 		}
 

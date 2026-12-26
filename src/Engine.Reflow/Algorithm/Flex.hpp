@@ -281,13 +281,11 @@ namespace hg::engine::reflow::algorithm {
 				layout.computeSize.x = layout.prefetchSize.x + crossAxisChange;
 
 				// The cross-axis size is not clamped to space; a child that can not shrink overflows.
-				//layout.computeSize.x = std::min(layout.computeSize.x, space.x);
 
 			} else {
 				layout.computeSize.y = layout.prefetchSize.y + crossAxisChange;
 
 				// The cross-axis size is not clamped to space; a child that can not shrink overflows.
-				//layout.computeSize.y = std::min(layout.computeSize.y, space.y);
 			}
 
 			/**/

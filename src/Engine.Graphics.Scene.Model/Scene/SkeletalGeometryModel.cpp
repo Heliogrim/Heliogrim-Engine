@@ -23,21 +23,4 @@ void SkeletalGeometryModel::update(const ptr<render::RenderSceneSystem> system_)
 
 void SkeletalGeometryModel::destroy(const ptr<render::RenderSceneSystem> system_) {}
 
-void SkeletalGeometryModel::capture(nmpt<render::MeshCaptureInterface> mci_) const noexcept {
-
-	const auto transform = _owner->getUniverseMatrix();
-
-	#if FALSE
-    for (const auto& material : _overrideMaterials) {
-
-        const auto guard = material->acquire(resource::ResourceUsageFlag::eRead);
-        cmd_->bindMaterial(MaterialIdentifier {}, guard.imm());
-    }
-
-    const auto meshGuard = _skeletalGeometryResource->acquire(resource::ResourceUsageFlag::eRead);
-    cmd_->bindSkeletalMesh(meshGuard.imm());
-
-    cmd_->bindSkeletalMeshInstance(nullptr /*pos * rotation * scale*/, nullptr);
-    cmd_->drawSkeletalMeshIdx(1uL, 0uL, meshGuard->indices()->size(), 0uL);
-	#endif
-}
+void SkeletalGeometryModel::capture(nmpt<render::MeshCaptureInterface> mci_) const noexcept {}

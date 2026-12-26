@@ -1,11 +1,5 @@
 #include "SurfaceManager.hpp"
 
-#ifdef _WIN32
-//#include <Engine.Platform/Windows/Win32Window.hpp>
-#else
-//#include <Engine.Platform/Linux>
-#endif
-
 #include <Engine.Common/__macro.hpp>
 
 #include "Surface.hpp"
@@ -57,14 +51,6 @@ nmpt<Surface> SurfaceManager::makeSurface(mref<uptr<platform::NativeWindow>> win
 		destroySurface(std::move(surface));
 		return nullptr;
 	}
-
-	/**/
-
-	/*
-	result.first->first->resizeEmitter().on([this](cref<platform::PlatformResizeEvent> event_) {
-	    const auto* const surface { _surfaces.at(event_.getWindow()).get() };
-	});
-	 */
 
 	/**/
 

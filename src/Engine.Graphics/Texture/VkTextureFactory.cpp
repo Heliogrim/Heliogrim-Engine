@@ -276,7 +276,7 @@ ref<SparseTexture> VkTextureFactory::buildView(
     };
 
     const vk::ImageSubresourceRange isr {
-        /*texture_.buffer()._vkAspect,*/ vk::ImageAspectFlagBits::eColor,
+        vk::ImageAspectFlagBits::eColor,
         0,
         texture_.mipLevels(),
         0,
@@ -388,7 +388,7 @@ ref<SparseTextureView> VkTextureFactory::buildView(
     /**/
 
     const vk::ImageSubresourceRange isr {
-        /*texture_.buffer()._vkAspect,*/ vk::ImageAspectFlagBits::eColor,
+        vk::ImageAspectFlagBits::eColor,
         mipLevels.min,
         (mipLevels.max - mipLevels.min) + 1uL,
         layers.min,

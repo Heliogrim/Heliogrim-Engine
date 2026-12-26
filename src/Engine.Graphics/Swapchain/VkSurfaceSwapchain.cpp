@@ -300,8 +300,6 @@ math::uivec2 clampExtent(math::uivec2 extent_, cref<vk::SurfaceCapabilitiesKHR> 
 		math::uivec2 { capabilities_.minImageExtent.width, capabilities_.minImageExtent.height }
 	);
 
-	// extent_ = math::compMax(extent_, math::uivec2 { 1uL });
-
 	return extent_;
 }
 

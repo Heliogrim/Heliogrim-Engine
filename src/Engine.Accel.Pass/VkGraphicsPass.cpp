@@ -23,12 +23,7 @@ void VkGraphicsPass::tidy() {
 	const auto* const device = engine::Graphics::get()->getCurrentDevice().get();
 	device->vkDevice().destroyRenderPass(reinterpret_cast<VkRenderPass>(std::exchange(_vkGraphicsPass, nullptr)));
 
-	// Will be done implicitly by destructor
-	// _attachments.clear();
-	// _references.clear();
-	// _dependencies.clear();
-	// _correlationMasks.clear();
-	// _viewMasks.clear();
+	// The attachment, reference, dependency and mask vectors are released by the destructor.
 }
 
 bool VkGraphicsPass::compatible(cref<AccelerationPipeline> pipeline_) const noexcept {

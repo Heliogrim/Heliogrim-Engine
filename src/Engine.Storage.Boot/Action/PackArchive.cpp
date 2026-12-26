@@ -94,7 +94,6 @@ void engine::storage::releaseStaticPackArchMutation(
 
 		auto& packArch = static_cast<ref<PackageReadWriteArchive>>(accessor_.get());
 		if (packArch.getLinked().data.size <= streamsize {}) {
-			// nextLinked.changes;
 			packArch.getLinked().changes.emplace_back(
 				package::ArchiveDeltaAdd {
 					.where = streamoff {},
@@ -103,7 +102,6 @@ void engine::storage::releaseStaticPackArchMutation(
 			);
 
 		} else {
-			// maybeLinked.changes;
 			packArch.getLinked().changes.emplace_back(
 				package::ArchiveDeltaReplace {
 					.where = streamoff {},

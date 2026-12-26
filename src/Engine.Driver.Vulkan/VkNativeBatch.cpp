@@ -70,8 +70,8 @@ void VkNativeBatch::commit() {
 	assert(queues.size() == 1uLL);
 	auto* const queue = static_cast<ptr<VkNativeQueue>>(queues.front());
 
-	const auto vkDevice = /* ::vk::Device {} */static_cast<ptr<engine::graphics::CommandQueue>>(queue)->device()->vkDevice();
-	const auto vkQueue = /* ::VkQueue {} */static_cast<ptr<engine::graphics::CommandQueue>>(queue)->vkQueue();
+	const auto vkDevice = static_cast<ptr<engine::graphics::CommandQueue>>(queue)->device()->vkDevice();
+	const auto vkQueue = static_cast<ptr<engine::graphics::CommandQueue>>(queue)->vkQueue();
 
 	const auto fence = vkDevice.createFence({});
 

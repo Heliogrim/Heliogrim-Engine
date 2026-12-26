@@ -58,7 +58,6 @@ bool EditorTgaTextureTransformer::canUse(nmpt<const engine::assets::TextureAsset
 			return false;
 		}
 
-		// /^(.+)\.(tga)$/gi
 		if (name->ends_with(u8".tga")) {
 			return true;
 		}

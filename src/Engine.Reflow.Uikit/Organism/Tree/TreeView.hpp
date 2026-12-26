@@ -223,9 +223,7 @@ namespace hg::engine::reflow {
 
 		void refreshTreeViewData() {
 
-			// decltype(_linearizedData) nextData {}; // Don't need to duplicate, cause we can reuse local variable
 			_linearizedData.clear();
-			// decltype(_linearizedView) nextView {}; // Don't need to duplicate, cause we can reuse local variable
 			_linearizedView.clear();
 			decltype(_mapping) nextMapping {};
 
@@ -235,8 +233,6 @@ namespace hg::engine::reflow {
 
 			/**/
 
-			// _linearizedData = std::move(nextData);
-			// _linearizedView = std::move(nextView);
 			_mapping = std::move(nextMapping);
 		}
 
@@ -455,13 +451,12 @@ namespace hg::engine::reflow {
 
 			// TODO: This will break cause `innerSize()` was ment to return content size with overflow
 			const auto contentSize {
-				/*this->innerSize()*/_layoutState.layoutSize
+				_layoutState.layoutSize
 			};
 			const auto off { contentSize.y - point_.y };
 
 			float approxRowSize { 20.F };
 			if (not this->children()->empty()) {
-				//const auto childOuter = this->children()->front()->outerSize();
 				const auto childOuter = this->children()->front()->getLayoutState().layoutSize;
 				approxRowSize = MAX(approxRowSize, childOuter.y);
 			}
@@ -474,10 +469,10 @@ namespace hg::engine::reflow {
 			const auto& children { *this->children() };
 
 			math::vec2 size {
-				/*children[start]->outerSize()*/children[start]->getLayoutState().layoutSize
+				children[start]->getLayoutState().layoutSize
 			};
 			math::vec2 offset {
-				/*children[start]->screenOffset()*/children[start]->getLayoutState().layoutOffset
+				children[start]->getLayoutState().layoutOffset
 			};
 			if (intersects(offset, size, point_)) {
 				return children[start];
@@ -695,7 +690,6 @@ namespace hg::engine::reflow {
 			if (!view.widget.expired()) {
 
 				const auto widget { view.widget.lock() };
-				//this->scrollTo(widget->screenOffset(), widget->outerSize());
 				this->scrollTo(widget->getLayoutState().layoutOffset, widget->getLayoutState().layoutSize);
 			}
 		}

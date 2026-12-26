@@ -376,15 +376,6 @@ void Viewport::render(const ptr<ReflowCommandBuffer> cmd_) {
 		mutSelf._currentImageSignal = nullptr;
 		mutSelf._currentImageWaits.clear();
 		mutSelf.rebuildView();
-
-		/*
-		if (gfx->_renderTarget->ready()) {
-		    gfx->_renderTarget->rebuildPasses(_swapChain.get());
-		} else {
-		    gfx->_renderTarget->use(_swapChain.get());
-		    gfx->_renderTarget->buildPasses(_camera.get());
-		}
-		 */
 	}
 
 	if (_renderTarget == nullptr) {

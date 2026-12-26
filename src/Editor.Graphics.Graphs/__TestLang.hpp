@@ -113,12 +113,10 @@ namespace hg::test {
 							}
 						).Then(
 							[light, radiance](auto fn) {
-								//radiance = light_pointlight(light, position.xyz);
 								radiance = math::vec3 { 0.F };
 							}
 						).Else(
 							[light, radiance](auto fn) {
-								//radiance = light_spotlight(light, position.xyz);
 								radiance = math::vec3 { 0.F };
 							}
 						);
@@ -128,7 +126,6 @@ namespace hg::test {
 				).Else(
 					[light, radiance, ndl, normal](auto fn) {
 
-						//radiance = light_directional(light, normal);
 						radiance = math::vec3 { 0.F };
 						ndl = fn.Saturate(fn.Dot(normal, fn.Normalize(light.direction)));
 

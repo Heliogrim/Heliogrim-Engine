@@ -46,12 +46,6 @@ void Graphics::hookEngineState() {
 
 			const auto scene = event_.getUniverse()->getScene();
 
-			/*
-			if (not sceneClass->isType<scene::IRenderScene>()) {
-			    return;
-			}
-			 */
-
 			if (not scene->hasSceneSystem(render::RenderSceneSystem::getStaticMetaClass())) {
 				return;
 			}
@@ -66,12 +60,6 @@ void Graphics::hookEngineState() {
 
 			const auto scene { event_.getUniverse()->getScene() };
 			const auto* const sceneClass { scene->getMetaClass() };
-
-			/*
-			if (not sceneClass->isType<scene::IRenderScene>()) {
-			    return;
-			}
-			 */
 
 			if (not scene->hasSceneSystem(render::RenderSceneSystem::getStaticMetaClass())) {
 				return;
@@ -387,7 +375,6 @@ void Graphics::cleanupTargetsByScene(nmpt<engine::scene::SceneBase> renderableSc
 	const auto targets = _sceneManager->selectPrimaryTargets(
 		[renderableScene_](cref<smr<RenderTarget>> target_) {
 			// TODO: Select only targets that show renderableScene_; at the moment every primary target is dropped.
-			// return target_->hasScene(scene_);
 			return true;
 		}
 	);

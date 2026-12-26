@@ -58,7 +58,6 @@ bool EditorJpegTextureTransformer::canUse(nmpt<const engine::assets::TextureAsse
 			return false;
 		}
 
-		// /^(.+)\.(jp(e){0,1}g)$/gi
 		if (name->ends_with(u8".jpg")) {
 			return true;
 		}

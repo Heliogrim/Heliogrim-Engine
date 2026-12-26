@@ -92,7 +92,6 @@ engine::storage::FileUrl getLfsUrl(const non_owning_rptr<const engine::assets::A
 			}
 
 			engine::storage::FileUrl lfsUrl {};
-			//const auto* const image = Cast<engine::assets::ImageAsset, engine::assets::Asset, false>(asset);
 			const auto image = Cast<engine::assets::ImageAsset>(asset->get());
 
 			for (const auto& sourceUrl : image->sources()) {

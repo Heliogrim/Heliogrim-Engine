@@ -28,7 +28,6 @@ namespace hg::engine::input::event {
 
 		~MouseWheelEvent() noexcept override = default;
 
-		//private:
 	public:
 		math::ivec2 _pointer;
 		math::vec2 _value;

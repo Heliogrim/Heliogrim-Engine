@@ -56,7 +56,7 @@ void VkResourceTable::merge(mref<uptr<VkScopedResourceTable>> scopedTable_) noex
 		auto setIter = _committedSets.begin() + offset;
 
 		if (setIter == _committedSets.end()) {
-			_committedSets.emplace_back(/* Vector<...> {} */);
+			_committedSets.emplace_back();
 			setIter = _committedSets.end() - 1u;
 		}
 

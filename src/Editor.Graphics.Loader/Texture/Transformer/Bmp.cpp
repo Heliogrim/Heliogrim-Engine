@@ -57,7 +57,6 @@ bool EditorBmpTextureTransformer::canUse(nmpt<const engine::assets::TextureAsset
 			return false;
 		}
 
-		// /^(.+)\.(bmp)$/gi
 		if (name->ends_with(u8".bmp")) {
 			return true;
 		}

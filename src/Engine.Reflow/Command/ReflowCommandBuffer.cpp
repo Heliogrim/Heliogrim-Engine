@@ -610,8 +610,7 @@ void ReflowCommandBuffer::drawText(
 
 	/**/
 
-	// Warning: Due to the usage of bitmap fonts, we are restricted to use alpha blending
-	// auto& capture = color_.a >= 255.F ? _opaque : _alpha;
+	// Bitmap fonts need alpha blending, so text always goes to the alpha capture.
 	auto& capture = _alpha;
 
 	const auto fss { font_.nextFontSize(static_cast<u32>(fontSize_)) };// Next (native) Supported Size
@@ -625,9 +624,6 @@ void ReflowCommandBuffer::drawText(
 
 	const u32 reqIdx { static_cast<u32>(text_.size()) * 6uL };
 	const u32 reqVtx { static_cast<u32>(text_.size()) * 4uL };
-
-	//_runningIndexes.reserve(baseIdx + reqIdx);
-	//_runningVertices.reserve(baseVtx + reqVtx);
 
 	capture.indices.resize(baseIdx + reqIdx);
 	capture.vertices.resize(baseVtx + reqVtx);
