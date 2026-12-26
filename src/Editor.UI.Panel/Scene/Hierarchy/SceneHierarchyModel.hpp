@@ -1,50 +1,43 @@
 #pragma once
 
-#include <Engine.Common/Sal.hpp>
-
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Editor.UI.Main;
+import Editor.UI.Service;
 import Engine.Common;
+import Engine.Reflow;
+import std;
 #endif
 
 namespace hg::editor::ui {
-	class SceneHierarchyView;
-}
+	/* Runs the read while the resource is claimed; false, without running it, when the resource is busy. */
+	using SceneHierarchyClaim = std::function<bool(std::uintptr_t, FnRef<void()>)>;
 
-namespace hg::editor::ui::service {
-	class SceneHierarchyService;
-	struct SceneHierarchyEntry;
-}
+	/**/
 
-namespace hg::editor::ui {
 	class SceneHierarchyModel {
 	public:
-		using scene_type = typename decltype(EditorUiModel::Scene::instance)::holder_type::type;
+		using key_type = service::SceneHierarchyKey;
+		using row_type = service::SceneHierarchyRow;
+
+	private:
+		struct State;
 
 	public:
-		SceneHierarchyModel(
-			ref<SceneHierarchyView> view_,
-			SharedPtr<service::SceneHierarchyService> service_,
-			Vector<service::SceneHierarchyEntry> baseItemData_
-		);
+		/* An empty claim reads without one. */
+		SceneHierarchyModel(ref<EditorUiModel> editor_, mref<SceneHierarchyClaim> claim_);
 
 		~SceneHierarchyModel();
 
 	private:
-		ref<SceneHierarchyView> _view;
+		/* Shared with the row sources, which may outlive the model. */
+		sptr<State> _state;
 
 	public:
-		SharedPtr<service::SceneHierarchyService> service;
-		Vector<service::SceneHierarchyEntry> baseItemData;
+		/* The visible rows, polled from the scene of the editor. */
+		[[nodiscard]] sptr<engine::reflow::ListSource<key_type, row_type>> rows() const;
 
-	public:
-		void regenerateTreeItems(ref<const scene_type> scene_);
+		void toggle(ref<const key_type> key_);
+
+		[[nodiscard]] bool isExpanded(ref<const key_type> key_) const noexcept;
 	};
-
-	/**/
-
-	[[nodiscard]] extern UniquePtr<SceneHierarchyModel> makeSceneHierarchyModel(
-		_Inout_ ref<SceneHierarchyView> view_,
-		SharedPtr<service::SceneHierarchyService> service_
-	);
 }

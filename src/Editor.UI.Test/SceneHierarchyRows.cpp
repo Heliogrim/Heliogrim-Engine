@@ -5,6 +5,8 @@
 #include <Engine.Common/__macro.hpp>
 #include <Heliogrim.Test/SpawnEngine.hpp>
 
+#include "PanelTestKit.hpp"
+
 import Editor.UI.Service;
 import Engine.ACS;
 import Engine.Common;
@@ -227,20 +229,11 @@ namespace hg::test {
 
 	namespace {
 		VolatileActor<> spawnRooted() {
-			auto& registry = *ActorModule::get()->getRegistry();
-			auto created = CreateActor();
-			::hg::discard = created->addComponent<HierarchyComponent>();
-
-			auto* moved = registry.moveActor(created.release(), registry.acquireDomain());
-			return VolatileActor<> { std::move(moved) };
+			return spawnActor<HierarchyComponent>();
 		}
 
 		VolatileActor<> spawnBare() {
-			auto& registry = *ActorModule::get()->getRegistry();
-			auto created = CreateActor();
-
-			auto* moved = registry.moveActor(created.release(), registry.acquireDomain());
-			return VolatileActor<> { std::move(moved) };
+			return spawnActor<>();
 		}
 
 		ptr<HierarchyComponent> addChild(ptr<HierarchyComponent> parent_, String label_) {

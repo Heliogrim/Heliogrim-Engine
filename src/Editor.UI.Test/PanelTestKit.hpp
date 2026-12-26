@@ -3,9 +3,11 @@
 #include <Engine.Common/__macro.hpp>
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.ACS;
 import Engine.Common;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
+import Heliogrim.Actors;
 #if defined(HG_ALLOC_GATE)
 import Engine.Memory.Gate;
 #endif
@@ -19,6 +21,16 @@ namespace hg::test {
 		#else
 		return 0u;
 		#endif
+	}
+
+	/* An actor in a volatile domain; the first component is its root. */
+	template <class... Components_>
+	[[nodiscard]] VolatileActor<> spawnActor() {
+		auto& registry = *engine::ActorModule::get()->getRegistry();
+		auto created = CreateActor();
+		((::hg::discard = created->addComponent<Components_>()), ...);
+		auto* moved = registry.moveActor(created.release(), registry.acquireDomain());
+		return VolatileActor<> { std::move(moved) };
 	}
 
 	/* One field or panel in a ticked window. */

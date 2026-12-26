@@ -5,6 +5,7 @@
 #include <Engine.Common/__macro.hpp>
 #include <Heliogrim.Test/SpawnEngine.hpp>
 
+#include "PanelTestKit.hpp"
 #include "TestWindowManager.hpp"
 
 import Editor.UI;
@@ -16,9 +17,6 @@ import Engine.Common;
 import Engine.Core;
 import Engine.Graphics.Components;
 import Engine.Input;
-
-#include "PanelTestKit.hpp"
-
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import Heliogrim.Actors;
@@ -31,17 +29,6 @@ namespace eui = ::hg::editor::ui;
 
 namespace hg::test {
 	namespace {
-		/* An actor in a volatile domain; the first component is its root. */
-		template <class... Components_>
-		[[nodiscard]] VolatileActor<> spawnActor() {
-			auto& registry = *ActorModule::get()->getRegistry();
-			auto created = CreateActor();
-			((::hg::discard = created->addComponent<Components_>()), ...);
-
-			auto* moved = registry.moveActor(created.release(), registry.acquireDomain());
-			return VolatileActor<> { std::move(moved) };
-		}
-
 		/* In serial order. */
 		[[nodiscard]] std::vector<ptr<HierarchyComponent>> componentsOf(ref<const VolatileActor<>> actor_) {
 			auto components = std::vector<ptr<HierarchyComponent>> {};
