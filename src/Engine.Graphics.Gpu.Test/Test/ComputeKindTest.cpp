@@ -9,6 +9,7 @@
 #include "../Harness/GpuTest.hpp"
 #include "../Harness/HostBuffer.hpp"
 #include "../Harness/IblHelpers.hpp"
+#include "../Harness/ReadbackProbe.hpp"
 #include "../Harness/SceneGpu.hpp"
 
 import Engine.Accel.Command;
@@ -90,6 +91,7 @@ namespace hg::test::gpu {
 				        .reads(src, Access::eStorageRead)
 				        .writes(dst, Access::eStorageWrite);
 				builder_.slot(slot("lighting")).contributes(dst);
+				static_cast<void>(builder_.readback(dst));
 			}
 		};
 
@@ -225,6 +227,7 @@ namespace hg::test::gpu {
 				        .reads(args, Access::eIndirectRead)
 				        .writes(marks, Access::eStorageWrite);
 				builder_.slot(slot("lighting")).contributes(marks);
+				static_cast<void>(builder_.readback(marks));
 			}
 		};
 
@@ -272,42 +275,37 @@ namespace hg::test::gpu {
 					.mode = SizeRule::Mode::eFixed, .bytes = chainBytes, .stride = 0uLL, .countName = {}, .capacity = 0uLL, .growth = 1.F
 				};
 				const auto seed = builder_.import("seed", BufferDesc { .size = size }, RestingState { vk::ImageLayout::eUndefined, Access::eStorageRead });
-				const auto readback = builder_.import("readback", BufferDesc { .size = size }, RestingState { vk::ImageLayout::eUndefined, Access::eStorageWrite });
-				// Imports are not reachable through `PassContext::buffer`, so seed and readback are compute copies bound by name.
-				const auto copyBody = [](const ResourceHandle from_, const ResourceHandle to_) {
-					return BodyFactory {
-						[=] {
-							return makeBody<LambdaBody>(
-								[=](ref<PassContext> c_) {
-									const auto pipeline = c_.pipeline();
-									if (pipeline == nullptr) {
-										return;
-									}
-
-									auto& cmd = c_.commands();
-									cmd.bindPipeline(pipeline);
-									cmd.bindBuffer(StringView { "prev" }, from_, 0uLL, chainBytes);
-									cmd.bindBuffer(StringView { "next" }, to_, 0uLL, chainBytes);
-									cmd.dispatch(chainWords / 64uL, 1uL, 1uL);
-								}
-							);
-						}
-					};
-				};
-
 				auto last = ResourceHandle {};
 				builder_.repeat(
 					4,
 					[&](ref<GroupBuilder> group_, const u32 i_) {
 						const auto pp = group_.pingPong("chain", BufferDesc { .size = size });
 						if (i_ == 0u) {
-							group_.pass("seed", copyBody(seed, pp.read))
-							      .effect(copier)
-							      .kind(PassKind::eCompute)
-							      .bind("prev", seed)
-							      .bind("next", pp.read)
-							      .reads(seed, Access::eStorageRead)
-							      .writes(pp.read, Access::eStorageWrite);
+							// Imports are not reachable through `PassContext::buffer`, so the seed is a compute copy bound by name.
+							group_.pass(
+								"seed", [=] {
+									return makeBody<LambdaBody>(
+										[=](ref<PassContext> c_) {
+											const auto pipeline = c_.pipeline();
+											if (pipeline == nullptr) {
+												return;
+											}
+
+											auto& cmd = c_.commands();
+											cmd.bindPipeline(pipeline);
+											cmd.bindBuffer(StringView { "prev" }, seed, 0uLL, chainBytes);
+											cmd.bindBuffer(StringView { "next" }, pp.read, 0uLL, chainBytes);
+											cmd.dispatch(chainWords / 64uL, 1uL, 1uL);
+										}
+									);
+								}
+							)
+								.effect(copier)
+								.kind(PassKind::eCompute)
+								.bind("prev", seed)
+								.bind("next", pp.read)
+								.reads(seed, Access::eStorageRead)
+								.writes(pp.read, Access::eStorageWrite);
 						}
 
 						group_.pass(
@@ -337,14 +335,7 @@ namespace hg::test::gpu {
 						last = pp.write;
 					}
 				);
-				builder_.pass("readback", copyBody(last, readback))
-				        .effect(copier)
-				        .kind(PassKind::eCompute)
-				        .bind("prev", last)
-				        .bind("next", readback)
-				        .reads(last, Access::eStorageRead)
-				        .writes(readback, Access::eStorageWrite);
-				builder_.slot(slot("lighting")).contributes(readback);
+				static_cast<void>(builder_.readback(last));
 			}
 		};
 	}
@@ -386,7 +377,7 @@ namespace hg::test::gpu {
 
 		constexpr auto usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 		auto& src = hostBuffer(static_cast<u64>(count) * 4uLL, usage);
-		auto& dst = hostBuffer(static_cast<u64>(count + 1uL) * 4uLL, usage);
+		auto& dst = hostBuffer(static_cast<u64>(count + 1uL) * 4uLL, usage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
 		for (u32 i = 0; i < count; ++i) {
 			src.words()[i] = i * 7uL + 1uL;
 		}
@@ -397,25 +388,23 @@ namespace hg::test::gpu {
 
 		auto& renderer = makeRenderer();
 		const auto check = [&] {
-			// shortcut: readback relies on waitIdle + coherent memory, no host barrier; add one when the graph supports host-read access
-			device()->vkDevice().waitIdle();
-			const auto out = dst.words();
+			const auto out = probeReadback(renderer, "dst", imports, 1uL);
+			ASSERT_NE(out, nullptr);
+			ASSERT_EQ(out->data.size(), count + 1uL);
 			for (u32 i = 0; i < count; ++i) {
-				ASSERT_EQ(out[i], (i * 7uL + 1uL) * 3uL + i) << "element " << i;
+				ASSERT_EQ(out->data[i], (i * 7uL + 1uL) * 3uL + i) << "element " << i;
 			}
 
-			ASSERT_EQ(out[count], sentinel);
+			ASSERT_EQ(out->data[count], sentinel);
 		};
 
 		std::ranges::fill(dst.words(), sentinel);
-		ASSERT_TRUE(pump(renderer, 0uLL, imports));
 		ASSERT_NO_FATAL_FAILURE(check());
 		const auto compiles = cache->counters().fullCompiles;
 		const auto creates = cache->counters().driverCreates;
 		EXPECT_GE(creates, 1uL);
 
 		std::ranges::fill(dst.words(), sentinel);
-		ASSERT_TRUE(pump(renderer, 1uLL, imports));
 		ASSERT_NO_FATAL_FAILURE(check());
 		EXPECT_EQ(cache->counters().fullCompiles, compiles);
 		EXPECT_EQ(cache->counters().driverCreates, creates);
@@ -431,19 +420,22 @@ namespace hg::test::gpu {
 		ASSERT_NE(consumer, nullptr);
 		ASSERT_TRUE(registry.add(make_uptr<IndirectChainBlock>(seed, producer, consumer)).has_value());
 
-		auto& marks = hostBuffer(32uLL, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+		auto& marks = hostBuffer(
+			32uLL,
+			VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT
+		);
 		std::ranges::fill(marks.words(), 0uL);
 
 		ImportMap imports {};
 		imports.emplace("marks", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { marks.buffer.buffer }, .size = 32uLL }, 1uLL });
 
 		auto& renderer = makeRenderer();
-		ASSERT_TRUE(pump(renderer, 0uLL, imports));
-		// shortcut: readback relies on waitIdle + coherent memory, no host barrier; add one when the graph supports host-read access
-		device()->vkDevice().waitIdle();
+		const auto out = probeReadback(renderer, "marks", imports, 1uL);
+		ASSERT_NE(out, nullptr);
+		ASSERT_EQ(out->data.size(), 8uz);
 		const std::array<u32, 8> expected { 1uL, 2uL, 3uL, 0uL, 0uL, 0uL, 0uL, 0uL };
 		for (u32 i = 0; i < 8uL; ++i) {
-			EXPECT_EQ(marks.words()[i], expected[i]) << "word " << i;
+			EXPECT_EQ(out->data[i], expected[i]) << "word " << i;
 		}
 
 		EXPECT_TRUE(validation().messages().empty());
@@ -456,28 +448,23 @@ namespace hg::test::gpu {
 		ASSERT_NE(copier, nullptr);
 		ASSERT_TRUE(registry.add(make_uptr<PingPongChainBlock>(effect, copier)).has_value());
 
-		constexpr auto usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-		auto& seed = hostBuffer(chainBytes, usage);
-		auto& readback = hostBuffer(chainBytes, usage);
+		auto& seed = hostBuffer(chainBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
 		for (u32 i = 0; i < chainWords; ++i) {
 			seed.words()[i] = i + 1uL;
 		}
 
-		std::ranges::fill(readback.words(), sentinel);
 		ImportMap imports {};
 		imports.emplace("seed", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { seed.buffer.buffer }, .size = chainBytes }, 1uLL });
-		imports.emplace("readback", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { readback.buffer.buffer }, .size = chainBytes }, 1uLL });
 
 		auto& renderer = makeRenderer();
-		ASSERT_TRUE(pump(renderer, 0uLL, imports));
-		// shortcut: readback relies on waitIdle + coherent memory, no host barrier; add one when the graph supports host-read access
-		device()->vkDevice().waitIdle();
-		const auto check = [&] {
-			for (u32 i = 0; i < chainWords; ++i) {
-				ASSERT_EQ(readback.words()[i], (i + 1uL) * 16uL) << "element " << i;
-			}
-		};
-		ASSERT_NO_FATAL_FAILURE(check());
+		// the last round of four writes the second buffer of the pair
+		const auto out = probeReadback(renderer, "chain#b", imports, 1uL);
+		ASSERT_NE(out, nullptr);
+		ASSERT_EQ(out->data.size(), chainWords);
+		for (u32 i = 0; i < chainWords; ++i) {
+			ASSERT_EQ(out->data[i], (i + 1uL) * 16uL) << "element " << i;
+		}
+
 		EXPECT_TRUE(validation().messages().empty());
 	}
 
@@ -515,7 +502,7 @@ namespace hg::test::gpu {
 
 		constexpr auto usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 		auto& src = hostBuffer(static_cast<u64>(count) * 4uLL, usage);
-		auto& dst = hostBuffer(static_cast<u64>(count + 1uL) * 4uLL, usage);
+		auto& dst = hostBuffer(static_cast<u64>(count + 1uL) * 4uLL, usage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
 		ImportMap imports {};
 		imports.emplace("src", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { src.buffer.buffer }, .size = static_cast<u64>(count) * 4uLL }, 1uLL });
 		imports.emplace("dst", ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { dst.buffer.buffer }, .size = static_cast<u64>(count + 1uL) * 4uLL }, 1uLL });

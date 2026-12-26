@@ -385,20 +385,31 @@ namespace hg::test::gpu {
 				}
 
 				features.push_back(feature("sceneReadback"));
-				auto out = uptr<ReadbackData> {};
 				GraphRenderer renderer { makeSceneShape(), registry_, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
+				auto out = probeReadback(renderer, name_, imports_, frames_);
+				if (out != nullptr && out->data.size() * sizeof(u32) != bytes_) {
+					ADD_FAILURE() << "readback size " << out->data.size() * sizeof(u32) << " != " << bytes_;
+					return {};
+				}
+
+				return out;
+			}
+
+			/** Probes `name_` until `frames_` frames delivered it; null after an `ADD_FAILURE` when the probe stopped early. */
+			uptr<ReadbackData> probeReadback(
+				ref<GraphRenderer> renderer_,
+				const StringView name_,
+				ref<const ImportMap> imports_,
+				const u32 frames_
+			) {
+				auto out = uptr<ReadbackData> {};
 				awaitOnFiber(
 					[&] {
-						auto probe = ReadbackProbe { renderer, cache.get(), name_ };
+						auto probe = ReadbackProbe { renderer_, cache.get(), name_ };
 						const auto target = FrameTarget { .key = targetKey, .extent = extentOf(sceneSide), .slot = 0uL };
 						const auto stop = probe.run(frames_, target, features, imports_);
 						if (stop != ProbeStop::eDelivered) {
 							ADD_FAILURE() << "readback probe stopped without data: " << static_cast<u32>(stop);
-							return;
-						}
-
-						if (probe.latest()->data.size() * sizeof(u32) != bytes_) {
-							ADD_FAILURE() << "readback size " << probe.latest()->data.size() * sizeof(u32) << " != " << bytes_;
 							return;
 						}
 
