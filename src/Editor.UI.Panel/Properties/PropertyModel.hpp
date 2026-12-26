@@ -1,18 +1,16 @@
 #pragma once
 
-#include <Engine.Common/Sal.hpp>
+#include "PropertySection.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Editor.UI.Main;
+import Engine.ACS;
 import Engine.Common;
+import Engine.Reflow;
+import std;
 #endif
 
-namespace hg::editor::ui {
-	class PropertyView;
-}
-
 namespace hg::editor::ui::service {
-	struct Property;
 	class PropertyService;
 }
 
@@ -22,28 +20,24 @@ namespace hg::editor::ui {
 		using selection_type = typename decltype(EditorUiModel::Scene::selected)::holder_type::type;
 
 	public:
-		PropertyModel(
-			ref<PropertyView> view_,
-			SharedPtr<service::PropertyService> service_
-		);
+		explicit PropertyModel(SharedPtr<service::PropertyService> service_);
 
 		~PropertyModel();
 
 	private:
-		ref<PropertyView> _view;
+		engine::reflow::Signal<engine::acs::ComponentKey> _subject;
 
 	public:
 		SharedPtr<service::PropertyService> service;
-		Vector<nmpt<const service::Property>> properties;
 
 	public:
 		void changeSubject(ref<const Variant<std::nullptr_t, nmpt<Actor>, nmpt<HierarchyComponent>>> subject_);
+
+		/* The sections of the subject, polled. The list may outlive the model. */
+		[[nodiscard]] sptr<PropertySectionList> sections() const;
 	};
 
 	/**/
 
-	[[nodiscard]] extern UniquePtr<PropertyModel> makePropertyModel(
-		_Inout_ ref<PropertyView> view_,
-		SharedPtr<service::PropertyService> service_
-	);
+	[[nodiscard]] extern UniquePtr<PropertyModel> makePropertyModel(SharedPtr<service::PropertyService> service_);
 }
