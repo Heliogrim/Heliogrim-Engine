@@ -575,18 +575,18 @@ EventReply InputIntegral::invokeOnBlur(cref<FocusEvent> event_) {
 	// Before the commit below, losing the focus gives the scrub up
 	endScrub(InputChangePhase::eCancel);
 
-	if (not _edit.composition().empty()) {
-		endTextComposition(_edit);
-	}
-
-	if (isDirty()) {
-		updateValueAndValidity(true, true);
-	}
-
+	TextEditSteps::commitEdit(*this);
 	TextEditSteps::resetPristine(*this);
 
 	showEdit(false);
 	return Input::invokeOnBlur(event_);
+}
+
+void InputIntegral::settleEdit() {
+	endScrub(InputChangePhase::eCancel);
+	// A held press must not scrub what the field shows next
+	_scrubPressX = None;
+	TextEditSteps::settle(*this);
 }
 
 void InputIntegral::onEdited() {

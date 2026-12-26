@@ -72,6 +72,9 @@ namespace hg::engine::reflow {
 		/** Caret to end; clears selection, composition and undo. */
 		void reset(const StringView text_);
 
+		/** Drops undo and redo; text and selection stay. */
+		void forgetHistory() noexcept;
+
 		void setFilter(mref<filter_type> filter_);
 
 		void setMaxCodePoints(const String::size_type max_);

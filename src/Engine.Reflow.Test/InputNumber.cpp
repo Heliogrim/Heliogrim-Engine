@@ -2307,4 +2307,164 @@ namespace hg::test {
 		EXPECT_EQ(this->valueText()->getText(), "");
 		this->release(0);
 	}
+
+	template <class Input_>
+	class InputNumberSettle :
+		public InputNumberFixture<Input_> {};
+
+	TYPED_TEST_SUITE(InputNumberSettle, NumberInputs);
+
+	TYPED_TEST(InputNumberSettle, SettleCommitsTypedText) {
+
+		constexpr auto fractional = std::same_as<TypeParam, uikit::InputFloat>;
+		this->listen();
+		this->type(fractional ? "12.5" : "12");
+		this->input->settleEdit();
+
+		EXPECT_EQ(this->input->value(), fractional ? 12.5 : 12);
+		EXPECT_EQ(this->phases, (Vector<InputChangePhase> { InputChangePhase::eCommit }));
+		EXPECT_FALSE(this->input->isDirty());
+		EXPECT_TRUE(this->input->state().isFocus());
+	}
+
+	TYPED_TEST(InputNumberSettle, SettleDropsRejectedText) {
+
+		using limits_type = std::conditional_t<std::same_as<TypeParam, uikit::InputFloat>, math::dvec2, math::vec2_t<s64>>;
+		this->input->getDataAttributes().template update<attr::InputData::limits>(limits_type { 0, 1 });
+		this->input->setValue(1);
+		this->listen();
+		this->type("7");
+		this->input->settleEdit();
+
+		EXPECT_EQ(this->input->value(), 1);
+		EXPECT_EQ(this->input->edit().text(), "1");
+		EXPECT_EQ(this->valueText()->getText(), "1");
+		EXPECT_TRUE(this->phases.empty());
+		EXPECT_FALSE(this->input->isDirty());
+		EXPECT_FALSE(this->invalid());
+		EXPECT_TRUE(this->input->state().isFocus());
+	}
+
+	TYPED_TEST(InputNumberSettle, SettleCancelsAScrub) {
+
+		this->input->setValue(1);
+		this->listen();
+		this->press();
+		this->drag(40);
+		this->input->settleEdit();
+
+		EXPECT_EQ(this->input->value(), 1);
+		EXPECT_EQ(std::ranges::count(this->phases, InputChangePhase::eCancel), 1);
+		EXPECT_EQ(this->phases.back(), InputChangePhase::eCancel);
+		EXPECT_FALSE(this->input->isScrubbing());
+	}
+
+	TYPED_TEST(InputNumberSettle, SettleWithoutEditIsSilent) {
+
+		this->input->setValue(1);
+		this->router.focus(this->window, this->input);
+		this->listen();
+		this->key('a', mod::ctrl);
+		this->input->settleEdit();
+
+		EXPECT_EQ(this->input->value(), 1);
+		EXPECT_TRUE(this->phases.empty());
+		EXPECT_FALSE(this->input->isDirty());
+		EXPECT_FALSE(this->invalid());
+		EXPECT_FALSE(this->warning());
+		EXPECT_TRUE(this->input->state().isFocus());
+
+		// The selection is still there to be replaced
+		this->text("5");
+		EXPECT_EQ(this->input->edit().text(), "5");
+	}
+
+	TYPED_TEST(InputNumberSettle, SettleClearsAHeldPress) {
+
+		this->input->setValue(1);
+		this->listen();
+		this->press();
+		this->input->settleEdit();
+		this->drag(40);
+
+		EXPECT_EQ(this->input->value(), 1);
+		EXPECT_TRUE(this->phases.empty());
+		EXPECT_FALSE(this->input->isScrubbing());
+	}
+
+	TEST_F(InputFloat, SettleDropsAnOpenComposition) {
+
+		input->setValue(1);
+		router.focus(window, input);
+		listen();
+		router.route(window, ::hg::engine::input::event::TextInputEvent { String { "2" }, true });
+		ASSERT_FALSE(input->edit().composition().empty());
+		input->settleEdit();
+
+		EXPECT_TRUE(input->edit().composition().empty());
+		EXPECT_EQ(input->edit().text(), "1");
+		EXPECT_EQ(input->value(), 1);
+		EXPECT_TRUE(phases.empty());
+	}
+
+	TEST_F(InputFloat, SettleCommitsTextTypedBeforeAScrub) {
+
+		listen();
+		type("7");
+		press();
+		drag(40);
+		ASSERT_TRUE(input->isScrubbing());
+		input->settleEdit();
+
+		EXPECT_EQ(input->value(), 7);
+		EXPECT_EQ(std::ranges::count(phases, InputChangePhase::eCancel), 1);
+		EXPECT_EQ(std::ranges::count(phases, InputChangePhase::eCommit), 1);
+		ASSERT_GE(phases.size(), 2uz);
+		EXPECT_EQ(phases[phases.size() - 2uz], InputChangePhase::eCancel);
+		EXPECT_EQ(phases.back(), InputChangePhase::eCommit);
+		EXPECT_FALSE(input->isScrubbing());
+	}
+
+	TEST_F(InputFloat, SettleEditsReachesNestedFields) {
+
+		const auto outer = make_sptr<uikit::VerticalLayout>();
+		const auto hidden = make_sptr<uikit::VerticalLayout>();
+		const auto shallow = uikit::makeInputFloat();
+		const auto deep = uikit::makeInputFloat();
+		outer->addChild(shallow);
+		outer->addChild(hidden);
+		hidden->addChild(deep);
+		hidden->state().unset(WidgetStateFlagBits::eVisible);
+
+		shallow->setEditText("2");
+		deep->setEditText("3");
+		settleEdits(outer);
+
+		EXPECT_EQ(shallow->value(), 2.);
+		EXPECT_EQ(deep->value(), 3.);
+		EXPECT_FALSE(shallow->isDirty());
+		EXPECT_FALSE(deep->isDirty());
+	}
+
+	TEST_F(InputFloat, SettleEditsSurvivesARemovingListener) {
+
+		const auto layout = make_sptr<uikit::VerticalLayout>();
+		const auto first = uikit::makeInputFloat();
+		auto second = uikit::makeInputFloat();
+		layout->addChild(first);
+		layout->addChild(second);
+		first->setEditText("2");
+		second->setEditText("3");
+
+		// The layout and this test hold the only references to the second field
+		::hg::discard = first->onInputChange([&layout, &second](ref<const InputChangeEvent>) {
+			layout->removeChild(second);
+			second.reset();
+			return EventResponse::eConsumed;
+		});
+		settleEdits(layout);
+
+		EXPECT_EQ(first->value(), 2.);
+		EXPECT_EQ(layout->children()->size(), 1uz);
+	}
 }

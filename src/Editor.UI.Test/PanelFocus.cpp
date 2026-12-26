@@ -182,4 +182,17 @@ namespace ReflowModule {
 		EXPECT_FALSE(router().hasOpenPopup(window.get()));
 		EXPECT_EQ(window->getFocusTarget(), select);
 	}
+
+	TEST_F(PanelFocusFixture, CollapsedContentIsSettled) {
+		const auto field = engine::reflow::uikit::makeInputFloat();
+		const auto collapse = make_sptr<editor::ui::Collapse>();
+		collapse->setContent(clone(field));
+		collapse->collapse();
+		field->setEditText("4");
+
+		engine::reflow::settleEdits(collapse);
+
+		EXPECT_EQ(field->value(), 4.);
+		EXPECT_FALSE(field->isDirty());
+	}
 }

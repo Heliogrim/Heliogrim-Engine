@@ -137,6 +137,8 @@ Widget::listen_handle_type Widget::onBlur(listen_fn_type<FocusEvent> listenFn_) 
 	return _emitter.on(ReflowEventNames::BlurEvent, ::hg::move(listenFn_));
 }
 
+void Widget::settleEdit() {}
+
 Widget::listen_handle_type Widget::onClick(listen_fn_type<MouseEvent> listenFn_) {
 	return _emitter.on(ReflowEventNames::ClickEvent, ::hg::move(listenFn_));
 }
@@ -553,5 +555,21 @@ void Widget::cascadeRenderVersion(const u16 version_, cref<Aabb2d> aabb_) {
 
 	if (not forwarded) {
 		updateRenderVersion(version_);
+	}
+}
+
+/**/
+
+void hg::engine::reflow::settleEdits(ref<const sptr<Widget>> root_) {
+
+	// Collected first and kept alive, a commit listener may change the tree
+	Vector<sptr<Widget>> widgets { root_ };
+	for (size_t idx = 0uz; idx < widgets.size(); ++idx) {
+		const auto children = widgets[idx]->children();
+		widgets.insert(widgets.end(), children->begin(), children->end());
+	}
+
+	for (const auto& widget : widgets) {
+		widget->settleEdit();
 	}
 }
