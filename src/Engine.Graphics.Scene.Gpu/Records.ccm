@@ -37,6 +37,23 @@ export namespace hg::engine::graphics::scene {
 
 	/**/
 
+	enum class ScatterFlag : u32 {
+		eSavePrevious = 1u << 0,
+		eDiscontinuity = 1u << 1
+	};
+
+	using InstanceTransformWords = std::array<u32, 16>;
+
+	struct ScatterEntry {
+		u32 dst;
+		u32 flags;
+		InstanceTransformWords transform;
+	};
+
+	static_assert(sizeof(ScatterEntry) == 72 && alignof(ScatterEntry) == 4);
+
+	/**/
+
 	enum class InstanceFlag : u32 {
 		eVisible = 1u << 0,
 		eCastShadow = 1u << 1,

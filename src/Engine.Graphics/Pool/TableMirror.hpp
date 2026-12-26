@@ -73,7 +73,24 @@ namespace hg::engine::graphics {
 			_dirtyBits.resize((count_ + 63uLL) / 64uLL);
 		}
 
+		/** Marks dirty without a value change. */
+		void touch(const u32 index_) {
+			const concurrent::SpinLock guard { _lock };
+			if (index_ >= _records.size()) {
+				::hg::assertd(false);
+				return;
+			}
+
+			markDirty(index_, 1uLL);
+		}
+
 		[[nodiscard]] Runs takeRuns() {
+			return takeRuns([](const u32) { return false; });
+		}
+
+		/** `keep_(index)` is asked once per dirty record, in index order; true leaves its mark set. */
+		template <typename Keep_>
+		[[nodiscard]] Runs takeRuns(Keep_&& keep_) {
 			const concurrent::SpinLock guard { _lock };
 			auto out = Runs {};
 
@@ -94,7 +111,7 @@ namespace hg::engine::graphics {
 				}
 
 				for (auto bit = 0uLL; bit < 64uLL; ++bit) {
-					if (not ((word >> bit) & 1uLL)) {
+					if (not ((word >> bit) & 1uLL) || keep_(static_cast<u32>(wordIdx * 64uLL + bit))) {
 						flush();
 						continue;
 					}
@@ -122,8 +139,11 @@ namespace hg::engine::graphics {
 			}
 
 			// Only after the last allocation, a throw keeps the marks.
-			for (auto& word : _dirtyBits) {
-				word = 0uLL;
+			for (const auto& region : out.regions) {
+				const auto first = region.dstOffset / sizeof(Record_);
+				for (auto i = first; i < first + region.size / sizeof(Record_); ++i) {
+					_dirtyBits[i / 64uLL] &= ~(1uLL << (i % 64uLL));
+				}
 			}
 
 			return out;

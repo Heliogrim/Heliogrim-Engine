@@ -209,6 +209,35 @@ namespace hg::test {
 		EXPECT_EQ(lost, 0u);
 	}
 
+	TEST(SceneTableMirror, TouchMarksAnUnchangedRecord) {
+		auto mirror = Mirror {};
+		mirror.grow(4u);
+		std::ignore = mirror.takeRuns();
+
+		mirror.touch(2u);
+		const auto runs = mirror.takeRuns();
+		ASSERT_EQ(runs.regions.size(), 1uz);
+		EXPECT_EQ(runs.regions[0].dstOffset, 2uz * sizeof(Record));
+		EXPECT_EQ(runs.regions[0].size, sizeof(Record));
+	}
+
+	TEST(SceneTableMirror, KeptRecordsStayDirty) {
+		auto mirror = Mirror {};
+		mirror.grow(4u);
+		for (auto i = 0u; i < 4u; ++i) {
+			mirror.write(i, Record { i + 1u, i + 1u });
+		}
+
+		const auto first = spans(mirror.takeRuns([](const u32 index_) { return index_ == 1u; }));
+		ASSERT_EQ(first.size(), 2uz);
+		EXPECT_EQ(first[0], (std::pair<u64, u64> { 0uLL, 1uLL }));
+		EXPECT_EQ(first[1], (std::pair<u64, u64> { 2uLL, 2uLL }));
+
+		const auto second = spans(mirror.takeRuns());
+		ASSERT_EQ(second.size(), 1uz);
+		EXPECT_EQ(second[0], (std::pair<u64, u64> { 1uLL, 1uLL }));
+	}
+
 	TEST(SceneTableMirrorDeathTest, WritePastSizeAsserts) {
 		auto mirror = Mirror {};
 		mirror.grow(4u);

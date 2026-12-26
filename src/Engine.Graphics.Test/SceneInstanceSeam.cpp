@@ -24,6 +24,7 @@ namespace {
 		GpuSceneTables tables;
 		std::array<Vector<u8>, sceneTableCount> bytes {};
 		std::array<std::size_t, sceneTableCount> regions {};
+		std::size_t moves = 0uz;
 
 	public:
 		void take();
@@ -136,6 +137,7 @@ namespace hg::test {
 		t.take();
 		EXPECT_EQ(t.regions[static_cast<u32>(SceneTable::eInstanceTransform)], 0uz);
 		EXPECT_EQ(t.regions[static_cast<u32>(SceneTable::eInstanceRefs)], 0uz);
+		EXPECT_EQ(t.moves, 0uz);
 	}
 
 	TEST(SceneInstanceSeam, GeometryOrMaterialChangeRewritesTheRefs) {
@@ -148,6 +150,7 @@ namespace hg::test {
 		t.take();
 		EXPECT_EQ(t.refs(id).geometry, GeometryId { 4u });
 		EXPECT_EQ(t.regions[static_cast<u32>(SceneTable::eInstanceTransform)], 0uz);
+		EXPECT_EQ(t.moves, 0uz);
 
 		writeInstance(t.tables, id, { .geometry = { 4u }, .materialBase = 9u });
 		t.take();
@@ -169,6 +172,30 @@ namespace hg::test {
 		EXPECT_FALSE(has(t.refs(highest).flags, InstanceFlag::eVisible));
 		EXPECT_EQ(t.at<InstanceBlock>(SceneTable::eInstanceBlocks, 0u).count & coveredMask, before - 1u);
 	}
+
+	TEST(SceneInstanceSeam, OnlyATeleportIsSentAsDiscontinuity) {
+		auto t = SeamTables {};
+		const auto id = t.tables.allocateDynamic();
+		ASSERT_TRUE(id.has_value());
+		const auto write = [&](const f32 x_, const bool teleported_) {
+			auto world = math::fmat4 { 1.F };
+			world[3] = math::fvec4 { x_, 0.F, 0.F, 1.F };
+			writeInstance(t.tables, *id, { .world = world, .teleported = teleported_ });
+			auto uploads = t.tables.takeUploads();
+			const auto moves = uploads.moves;
+			t.tables.accept(std::move(uploads));
+			return moves;
+		};
+		write(0.F, false);
+
+		const auto teleported = write(1.F, true);
+		ASSERT_EQ(teleported.size(), 1uz);
+		EXPECT_NE(teleported[0].flags & static_cast<u32>(ScatterFlag::eDiscontinuity), 0u);
+
+		const auto moved = write(2.F, false);
+		ASSERT_EQ(moved.size(), 1uz);
+		EXPECT_EQ(moved[0].flags & static_cast<u32>(ScatterFlag::eDiscontinuity), 0u);
+	}
 }
 
 /**/
@@ -181,7 +208,7 @@ namespace {
 	void SeamTables::take() {
 		auto uploads = tables.takeUploads();
 		for (auto i = 0uz; i < sceneTableCount; ++i) {
-			const auto& upload = uploads[i];
+			const auto& upload = uploads.tables[i];
 			bytes[i].resize(upload.size);
 			regions[i] = upload.regions.size();
 
@@ -194,6 +221,13 @@ namespace {
 				source += region.size;
 			}
 		}
+		auto& transforms = bytes[static_cast<u32>(SceneTable::eInstanceTransform)];
+		moves = uploads.moves.size();
+		for (const auto& move : uploads.moves) {
+			const auto offset = move.dst * sizeof(InstanceTransform);
+			std::memcpy(transforms.data() + offset, move.transform.data(), sizeof(InstanceTransform));
+		}
+
 		tables.accept(std::move(uploads));
 	}
 
