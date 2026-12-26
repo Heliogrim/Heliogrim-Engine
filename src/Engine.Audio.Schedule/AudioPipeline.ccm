@@ -1,0 +1,31 @@
+export module Engine.Audio.Schedule:AudioPipeline;
+
+import Engine.Common;
+import Engine.Scheduler;
+
+export namespace hg::engine::audio::schedule {
+	class AudioPipeline final :
+		public scheduler::StagePipeline {
+	public:
+		using this_type = AudioPipeline;
+
+		using StageIdentifier = ::hg::engine::scheduler::StageIdentifier;
+
+		/**/
+
+		inline const static StageIdentifier AudioPublish = "::Core::Audio::AudioPublish";
+
+	public:
+		AudioPipeline();
+
+		~AudioPipeline() override;
+
+	private:
+		Array<Opt<ref<const ::hg::engine::scheduler::Stage>>, 1> _stages;
+
+	public:
+		void mount(ref<scheduler::StageRegister> register_) override;
+
+		void dismount(ref<scheduler::StageRegister> register_) override;
+	};
+}

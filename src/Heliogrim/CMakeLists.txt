@@ -3,6 +3,7 @@ set(__support_libraries "")
 if ("${CMAKE_SYSTEM_NAME}" MATCHES "Windows")
 	list(
 			APPEND __support_libraries
+			${PROJECT_NAME}::Support.Audio.Win32
 			${PROJECT_NAME}::Support.Input.Win32
 			${PROJECT_NAME}::Support.Platform.Win32
 	)
@@ -33,6 +34,10 @@ make_library_project(
 		${PROJECT_NAME}::Engine.Assets.System
 		${PROJECT_NAME}::Engine.Assets.Type
 		${PROJECT_NAME}::Engine.Async
+		${PROJECT_NAME}::Engine.Audio
+		${PROJECT_NAME}::Engine.Audio.Dsp
+		${PROJECT_NAME}::Engine.Audio.Runtime
+		${PROJECT_NAME}::Engine.Audio.Schedule
 		${PROJECT_NAME}::Engine.Cell
 		${PROJECT_NAME}::Engine.Cell.Package
 		${PROJECT_NAME}::Engine.Cell.Schedule
@@ -109,7 +114,6 @@ make_library_project(
 		${PROJECT_NAME}::Engine.Storage.Package
 		${PROJECT_NAME}::Engine.Storage.Registry
 		${PROJECT_NAME}::Engine.Storage.System
-		${PROJECT_NAME}::Engine.Audio
 		${PROJECT_NAME}::Engine.Utils
 		${PROJECT_NAME}::Heliogrim.Actors
 		${__support_libraries}

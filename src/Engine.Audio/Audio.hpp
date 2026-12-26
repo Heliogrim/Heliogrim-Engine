@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Audio.Runtime;
 import Engine.Common;
 import Engine.Core;
 #endif
@@ -24,10 +25,16 @@ namespace hg::engine {
 	private:
 		static constinit std::atomic<ptr<Audio>> _moduleSlot;
 
+		// empty before setup() and after destroy()
+		uptr<audio::AudioOutput> _output;
+
 	public:
 		[[nodiscard]] static Opt<ref<Audio>> get() noexcept {
 			return engine::module<Audio>();
 		}
+
+	public:
+		[[nodiscard]] ref<audio::AudioOutput> output() noexcept;
 
 	public:
 		void setup() override;

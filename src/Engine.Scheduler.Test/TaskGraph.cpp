@@ -3,6 +3,7 @@
 /**/
 
 import Engine.ACS.Schedule;
+import Engine.Audio.Schedule;
 import Engine.Cell.Schedule;
 import Engine.Common;
 import Engine.Core.Schedule;
@@ -300,6 +301,7 @@ namespace SchedulerModule {
 					scene::schedule::SceneUpdateStageOptions { .flags = scene::SceneUpdateFlagBits::ePostPhysics }
 				)
 			);
+			stages.push_back(make_uptr<audio::schedule::AudioPublishStage>(id(audio::schedule::AudioPipeline::AudioPublish), nullptr));
 			if (withReflow_) {
 				stages.push_back(make_uptr<reflow::schedule::ReflowFlowStage>(id(reflow::schedule::ReflowPipeline::Tick), nullptr));
 			}
@@ -330,10 +332,10 @@ namespace SchedulerModule {
 		const auto decls = declsOf(stages);
 		const auto result = build(decls);
 		ASSERT_TRUE(result.has_value());
-		ASSERT_EQ(result->order.size(), 19u);
+		ASSERT_EQ(result->order.size(), 20u);
 
 		const auto names = namedOrder(result.value());
-		ASSERT_EQ(names.size(), 19u);
+		ASSERT_EQ(names.size(), 20u);
 		const string_view want[] = {
 			hg::engine::core::schedule::CorePipeline::TickBegin,
 			hg::engine::core::schedule::CorePipeline::Teardown,
@@ -349,13 +351,14 @@ namespace SchedulerModule {
 			hg::engine::acs::schedule::ActorPipeline::ActorTickPostPhysics,
 			hg::engine::scene::schedule::ScenePipeline::SceneBroadcastPostPhysics,
 			hg::engine::scene::schedule::ScenePipeline::SceneUpdatePostPhysics,
+			hg::engine::audio::schedule::AudioPipeline::AudioPublish,
 			hg::engine::reflow::schedule::ReflowPipeline::Tick,
 			hg::engine::graphics::schedule::RenderScenePipeline::RenderTick,
 			hg::engine::scene::schedule::ScenePipeline::ScenePostProcess,
 			hg::engine::acs::schedule::ActorPipeline::ActorHousekeeping,
 			hg::engine::core::schedule::CorePipeline::TickEnd
 		};
-		for (size_t idx = 0; idx < 19; ++idx) {
+		for (size_t idx = 0; idx < 20; ++idx) {
 			EXPECT_EQ(names[idx], want[idx]) << "at " << idx;
 		}
 	}
@@ -365,13 +368,39 @@ namespace SchedulerModule {
 		const auto decls = declsOf(stages);
 		const auto result = build(decls);
 		ASSERT_TRUE(result.has_value());
-		ASSERT_EQ(result->order.size(), 18u);
+		ASSERT_EQ(result->order.size(), 19u);
 
 		const auto names = namedOrder(result.value());
 		const auto post = std::ranges::find(names, string { hg::engine::scene::schedule::ScenePipeline::SceneUpdatePostPhysics });
 		ASSERT_NE(post, names.end());
-		ASSERT_NE(post + 1, names.end());
-		EXPECT_EQ(*(post + 1), string { hg::engine::graphics::schedule::RenderScenePipeline::RenderTick });
+		const auto render = std::ranges::find(names, string { hg::engine::graphics::schedule::RenderScenePipeline::RenderTick });
+		ASSERT_NE(render, names.end());
+		EXPECT_LT(post, render);
+		const auto publish = std::ranges::find(names, string { hg::engine::audio::schedule::AudioPipeline::AudioPublish });
+		ASSERT_NE(publish, names.end());
+		EXPECT_LT(post, publish);
+	}
+
+	TEST(TaskGraphTest, AudioPublishWithoutAnAudioModuleDoesNothing) {
+		struct Sink {
+			ptr<const hg::engine::scheduler::task::TaskDelegate> task = nullptr;
+
+			void take(mref<non_owning_rptr<const hg::engine::scheduler::task::TaskDelegate>> task_) {
+				task = task_;
+			}
+		};
+
+		auto sink = Sink {};
+		auto stage = hg::engine::audio::schedule::AudioPublishStage {
+			string { hg::engine::audio::schedule::AudioPipeline::AudioPublish }, nullptr
+		};
+		stage.staticDispatch(hg::engine::scheduler::StaticStageDispatcher { &sink, &Sink::take });
+
+		ASSERT_NE(sink.task, nullptr);
+		const auto publish = uptr<const hg::engine::scheduler::task::RepetitiveTask> {
+			static_cast<ptr<const hg::engine::scheduler::task::RepetitiveTask>>(sink.task)
+		};
+		EXPECT_TRUE(publish->invoke());
 	}
 
 	TEST(TaskGraphTest, TeardownPrecedesWindowAndRenderReaders) {

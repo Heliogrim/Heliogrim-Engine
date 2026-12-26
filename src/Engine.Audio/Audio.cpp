@@ -7,7 +7,13 @@
 #include "Importer/VorbisImporter.hpp"
 #include "Importer/WavImporter.hpp"
 
+#ifdef WIN32
+import Support.Audio.Win32;
+#endif
+
+import Engine.Asserts;
 import Engine.Common;
+import Engine.Config;
 import Engine.Core;
 import Engine.Resource;
 
@@ -22,15 +28,33 @@ Audio::Audio(ref<Engine> engine_) noexcept :
 
 Audio::~Audio() noexcept = default;
 
-void Audio::setup() {
-	registerImporter();
+ref<audio::AudioOutput> Audio::output() noexcept {
+	::hg::assertrt(_output != nullptr);
+	return *_output;
 }
 
-void Audio::start() {}
+void Audio::setup() {
+	registerImporter();
 
-void Audio::stop() {}
+#ifdef WIN32
+	auto device = audio::makeWasapiDevice();
+#else
+	uptr<audio::OutputDevice> device {};
+#endif
+	_output = make_uptr<audio::AudioOutput>(_engine->getConfig(), std::move(device));
+}
+
+// opens the real audio device, so automated tests must not start an Audio module
+void Audio::start() {
+	_output->start();
+}
+
+void Audio::stop() {
+	_output->stop();
+}
 
 void Audio::destroy() {
+	_output.reset();
 	unregisterImporter();
 }
 
