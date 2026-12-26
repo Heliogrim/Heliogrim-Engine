@@ -8,12 +8,13 @@ export namespace hg::engine::memory::gate {
 		u64 watchedAllocs;
 		u64 watchedBytes;
 		u64 totalAllocs;
+		u64 totalFrees;
 	};
 
 	/** Process-wide counts since the last reset. */
 	[[nodiscard]] Counts global() noexcept;
 
-	/** Counts of allocations made by the calling thread. */
+	/** Counts of allocations and frees made by the calling thread. */
 	[[nodiscard]] Counts thisThread() noexcept;
 
 	/** Zeroes the process-wide counts and the calling thread's; other threads keep theirs, so compare deltas of `thisThread` there. */
@@ -21,4 +22,7 @@ export namespace hg::engine::memory::gate {
 
 	/** Records one allocation; the hook calls this, relaxed atomics only, never allocates. */
 	void record(const u64 bytes_, const bool watched_) noexcept;
+
+	/** Records one free of a non-null pointer; same constraints as `record`. */
+	void recordFree() noexcept;
 }

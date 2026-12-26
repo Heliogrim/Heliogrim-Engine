@@ -27,6 +27,10 @@ namespace {
 	[[nodiscard]] ptr<void> takeOrThrow(std::size_t size_);
 
 	[[nodiscard]] ptr<void> takeAlignedOrThrow(std::size_t size_, std::align_val_t align_);
+
+	void release(ptr<void> p_) noexcept;
+
+	void releaseAligned(ptr<void> p_) noexcept;
 }
 
 void* operator new(const std::size_t size_) { return takeOrThrow(size_); }
@@ -38,18 +42,18 @@ void* operator new[](const std::size_t size_, const std::align_val_t a_) { retur
 void* operator new(const std::size_t size_, const std::align_val_t a_, const std::nothrow_t&) noexcept { return takeAligned(size_, a_); }
 void* operator new[](const std::size_t size_, const std::align_val_t a_, const std::nothrow_t&) noexcept { return takeAligned(size_, a_); }
 
-void operator delete(void* p_) noexcept { std::free(p_); }
-void operator delete[](void* p_) noexcept { std::free(p_); }
-void operator delete(void* p_, std::size_t) noexcept { std::free(p_); }
-void operator delete[](void* p_, std::size_t) noexcept { std::free(p_); }
-void operator delete(void* p_, const std::nothrow_t&) noexcept { std::free(p_); }
-void operator delete[](void* p_, const std::nothrow_t&) noexcept { std::free(p_); }
-void operator delete(void* p_, std::align_val_t) noexcept { _aligned_free(p_); }
-void operator delete[](void* p_, std::align_val_t) noexcept { _aligned_free(p_); }
-void operator delete(void* p_, std::size_t, std::align_val_t) noexcept { _aligned_free(p_); }
-void operator delete[](void* p_, std::size_t, std::align_val_t) noexcept { _aligned_free(p_); }
-void operator delete(void* p_, std::align_val_t, const std::nothrow_t&) noexcept { _aligned_free(p_); }
-void operator delete[](void* p_, std::align_val_t, const std::nothrow_t&) noexcept { _aligned_free(p_); }
+void operator delete(void* p_) noexcept { release(p_); }
+void operator delete[](void* p_) noexcept { release(p_); }
+void operator delete(void* p_, std::size_t) noexcept { release(p_); }
+void operator delete[](void* p_, std::size_t) noexcept { release(p_); }
+void operator delete(void* p_, const std::nothrow_t&) noexcept { release(p_); }
+void operator delete[](void* p_, const std::nothrow_t&) noexcept { release(p_); }
+void operator delete(void* p_, std::align_val_t) noexcept { releaseAligned(p_); }
+void operator delete[](void* p_, std::align_val_t) noexcept { releaseAligned(p_); }
+void operator delete(void* p_, std::size_t, std::align_val_t) noexcept { releaseAligned(p_); }
+void operator delete[](void* p_, std::size_t, std::align_val_t) noexcept { releaseAligned(p_); }
+void operator delete(void* p_, std::align_val_t, const std::nothrow_t&) noexcept { releaseAligned(p_); }
+void operator delete[](void* p_, std::align_val_t, const std::nothrow_t&) noexcept { releaseAligned(p_); }
 
 /**/
 
@@ -98,5 +102,21 @@ namespace {
 		}
 
 		throw std::bad_alloc {};
+	}
+
+	void release(const ptr<void> p_) noexcept {
+		if (p_ != nullptr) {
+			engine::memory::gate::recordFree();
+		}
+
+		std::free(p_);
+	}
+
+	void releaseAligned(const ptr<void> p_) noexcept {
+		if (p_ != nullptr) {
+			engine::memory::gate::recordFree();
+		}
+
+		_aligned_free(p_);
 	}
 }

@@ -34,6 +34,14 @@ namespace {
 	/** Escapes the pointer so the allocation cannot be elided. */
 	std::atomic<int*> sink { nullptr };
 
+	constexpr auto overAlignment = 4uz * __STDCPP_DEFAULT_NEW_ALIGNMENT__;
+
+	struct alignas(overAlignment) OverAligned {
+		int value;
+	};
+
+	std::atomic<ptr<OverAligned>> alignedSink { nullptr };
+
 	void allocate(const std::size_t count_) {
 		delete[] sink.exchange(new int[count_]);
 	}
@@ -54,6 +62,34 @@ TEST_F(AllocHookScope, CountsOnlyInsideScope) {
 	EXPECT_EQ(counts.watchedAllocs, 1uLL);
 	EXPECT_GE(counts.watchedBytes, 4uLL);
 	EXPECT_EQ(gate::thisThread().watchedAllocs, 1uLL);
+}
+
+TEST_F(AllocHookScope, CountsFreesOfTheCallingThread) {
+	delete sink.exchange(new int);
+	const auto threadBefore = gate::thisThread().totalFrees;
+	const auto globalBefore = gate::global().totalFrees;
+
+	delete sink.exchange(nullptr);
+	const auto threadAfter = gate::thisThread().totalFrees;
+	const auto globalAfter = gate::global().totalFrees;
+
+	::operator delete(nullptr);
+	const auto threadAfterNull = gate::thisThread().totalFrees;
+
+	::operator delete(nullptr, std::align_val_t { overAlignment });
+	const auto threadAfterAlignedNull = gate::thisThread().totalFrees;
+
+	delete alignedSink.exchange(new OverAligned);
+	const auto alignedBefore = gate::thisThread().totalFrees;
+
+	delete alignedSink.exchange(nullptr);
+	const auto alignedAfter = gate::thisThread().totalFrees;
+
+	EXPECT_EQ(threadAfter - threadBefore, 1uLL);
+	EXPECT_GE(globalAfter - globalBefore, 1uLL);
+	EXPECT_EQ(threadAfterNull - threadAfter, 0uLL);
+	EXPECT_EQ(threadAfterAlignedNull - threadAfterNull, 0uLL);
+	EXPECT_EQ(alignedAfter - alignedBefore, 1uLL);
 }
 
 TEST_F(AllocHook, FollowsFiberAcrossYield) {
@@ -230,6 +266,10 @@ TEST_F(AllocGate, UiFramesAllocateNothingWatched) {
 #else
 
 TEST(AllocHook, SkippedWithoutGate) {
+	GTEST_SKIP() << "built without HELIOGRIM_ALLOC_GATE";
+}
+
+TEST(AllocHookScope, SkippedWithoutGate) {
 	GTEST_SKIP() << "built without HELIOGRIM_ALLOC_GATE";
 }
 
