@@ -856,6 +856,22 @@ namespace hg::test {
 		expectValue("2", "2");
 	}
 
+	TEST_F(InputTextBinding, EnableWhileMissingStaysValid) {
+		bindPolled();
+		polled = None;
+		runBindings();
+
+		input->disable();
+		input->enable();
+		EXPECT_FALSE(input->styleStates() & InteractiveStateFlagBits::eInvalid);
+
+		polled = Some(String { "2" });
+		runBindings();
+		EXPECT_TRUE(input->isEnabled());
+		EXPECT_FALSE(input->styleStates() & InteractiveStateFlagBits::eInvalid);
+		expectValue("2", "2");
+	}
+
 	TEST_F(InputTextBinding, CodeDisableSurvivesMissing) {
 		bindPolled();
 		input->disable();

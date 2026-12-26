@@ -62,7 +62,13 @@ void InputBase::enable() {
 
 	// TODO: We need to dispatch the validation to get the actual status
 	_status = InputControlStatus::ePending;
-	updateValueAndValidity(false, false);
+	// Parsing an unedited text would replace the value with its rounded display
+	if (isDirty()) {
+		updateValueAndValidity(false, false);
+
+	} else {
+		settleStatus(InputControlStatus::eValid);
+	}
 }
 
 void InputBase::disable() {
