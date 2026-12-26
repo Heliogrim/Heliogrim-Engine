@@ -1,4 +1,12 @@
 
+# The counting operator-new hook exists only in the gate tree
+set(__gate_libs)
+if (HELIOGRIM_ALLOC_GATE)
+	set(__gate_libs ${PROJECT_NAME}::Engine.Memory.Gate ${PROJECT_NAME}::Engine.Scheduler
+			${PROJECT_NAME}::Engine.Config ${PROJECT_NAME}::Engine.Logging
+			${PROJECT_NAME}::Engine.Diagnostics)
+endif ()
+
 # Setup
 make_test_project(
 		TEST_NAME Editor.UI.Test
@@ -48,4 +56,5 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Serialization
 		${PROJECT_NAME}::Heliogrim
 		${PROJECT_NAME}::Heliogrim.Actors
+		${__gate_libs}
 )
