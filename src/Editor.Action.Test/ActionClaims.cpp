@@ -577,4 +577,122 @@ namespace EditorAction {
 			}
 		);
 	}
+
+	TEST_F(ActionClaims, TryReadRunsWhenFree) {
+		withManager(
+			[](ref<ActionManager> mgr_) {
+				auto ran = 0;
+				EXPECT_TRUE(mgr_.tryRead(9, [&ran] { ++ran; }));
+				EXPECT_EQ(ran, 1);
+			}
+		);
+	}
+
+	TEST_F(ActionClaims, TryReadIsRefusedWhileAnActionWrites) {
+		withManager(
+			[](ref<ActionManager> mgr_) {
+				auto ran = std::atomic_int { 0 };
+				auto during = std::atomic_bool { true };
+				auto actions = Vector<Arci<Action>> {};
+				actions.push_back(make({ { 9, W } }, [&] { during = mgr_.tryRead(9, [&ran] { ++ran; }); }));
+
+				runAll(mgr_, actions);
+				EXPECT_FALSE(during.load());
+				EXPECT_EQ(ran.load(), 0);
+
+				EXPECT_TRUE(mgr_.tryRead(9, [&ran] { ++ran; }));
+				EXPECT_EQ(ran.load(), 1);
+			}
+		);
+	}
+
+	TEST_F(ActionClaims, TryReadIsRefusedWhileAnUnclaimedActionRuns) {
+		withManager(
+			[](ref<ActionManager> mgr_) {
+				auto ran = std::atomic_int { 0 };
+				auto during = std::atomic_bool { true };
+				auto actions = Vector<Arci<Action>> {};
+				actions.push_back(make({}, [&] { during = mgr_.tryRead(9, [&ran] { ++ran; }); }));
+
+				runAll(mgr_, actions);
+				EXPECT_FALSE(during.load());
+				EXPECT_EQ(ran.load(), 0);
+			}
+		);
+	}
+
+	TEST_F(ActionClaims, TryReadSharesWithAReadingAction) {
+		withManager(
+			[](ref<ActionManager> mgr_) {
+				auto ran = std::atomic_int { 0 };
+				auto during = std::atomic_bool { false };
+				auto actions = Vector<Arci<Action>> {};
+				actions.push_back(make({ { 9, R } }, [&] { during = mgr_.tryRead(9, [&ran] { ++ran; }); }));
+
+				runAll(mgr_, actions);
+				EXPECT_TRUE(during.load());
+				EXPECT_EQ(ran.load(), 1);
+			}
+		);
+	}
+
+	TEST_F(ActionClaims, TryReadIsRefusedAfterDestroy) {
+		withManager(
+			[](ref<ActionManager> mgr_) {
+				mgr_.destroy();
+
+				auto ran = 0;
+				EXPECT_FALSE(mgr_.tryRead(9, [&ran] { ++ran; }));
+				EXPECT_EQ(ran, 0);
+			}
+		);
+	}
+
+	TEST_F(ActionClaims, ActionWaitsForARunningRead) {
+		withManager(
+			[](ref<ActionManager> mgr_) {
+				// A claimless action queues on the global key instead of the key of the read.
+				for (const auto& claims : { Vector<ActionClaim> { { 9, W } }, Vector<ActionClaim> {} }) {
+					auto reading = Signal {};
+					auto readDone = std::atomic_bool { false };
+					auto bodyRan = std::atomic_bool { false };
+					auto ranAfterRead = std::atomic_bool { false };
+					auto action = make(
+						claims,
+						[&] {
+							ranAfterRead = readDone.load();
+							bodyRan = true;
+						}
+					);
+
+					const auto read = [&] {
+						reading.set();
+
+						// A further read is refused once the action is queued on the key.
+						while (not bodyRan.load() && mgr_.tryRead(9, [] {})) {
+							::hg::yield();
+						}
+
+						// Time for a read which wrongly let the action through to show.
+						for (auto turn = 0; turn < 1000 && not bodyRan.load(); ++turn) {
+							::hg::yield();
+						}
+
+						readDone = true;
+					};
+
+					runJobs(
+						{
+							[&] { EXPECT_TRUE(mgr_.tryRead(9, read)); },
+							[&] {
+								reading.wait();
+								EXPECT_TRUE(mgr_.apply(clone(action)).has_value());
+							}
+						}
+					);
+					EXPECT_TRUE(ranAfterRead.load());
+				}
+			}
+		);
+	}
 }
