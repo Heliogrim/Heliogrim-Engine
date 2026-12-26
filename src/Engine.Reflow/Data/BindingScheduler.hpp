@@ -34,7 +34,7 @@ namespace hg::engine::reflow {
 		u32 _attachCount = 0u;
 
 		/* Own Stream list (deferred changes): an entry is a due mark on a binding, merged and kept while the widget is hidden or
-		 * edited, not a change to apply once, so ApplyQueue does not fit. */
+		 * edited, not a change to apply once, so ApplyQueue does not fit; SceneComponentQueue holds only scene component records. */
 		Vector<ptr<BindingBase>> _queue;
 		Vector<ptr<BindingBase>> _running;
 
