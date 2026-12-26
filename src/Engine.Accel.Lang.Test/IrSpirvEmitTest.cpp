@@ -6,6 +6,8 @@
 
 /**/
 
+#include "IrSpirvText.hpp"
+
 import Engine.Accel.Lang;
 import Engine.Common;
 import Engine.Diagnostics;
@@ -366,14 +368,7 @@ TEST(IrSpirvEmitTest, DevNamesOnlyUserParamsAndSpecConstants) {
 }
 
 namespace {
-	/* text of the function `name_` from its OpFunction to its OpFunctionEnd */
-	[[nodiscard]] String functionText(ref<const String> text_, StringView name_) {
-		const auto begin = text_.find(String { "%" } + String { name_ } + " = OpFunction ");
-		if (begin == String::npos) {
-			return {};
-		}
-		return text_.substr(begin, text_.find("OpFunctionEnd", begin) - begin);
-	}
+	using AccelLang::functionText;
 
 	/* text of the block labelled `label_` up to the next label */
 	[[nodiscard]] String blockText(ref<const String> text_, StringView label_) {
@@ -1154,4 +1149,14 @@ TEST(IrSpirvEmitTest, CapabilitySetIsExactlyTheNeededRows) {
 	EXPECT_TRUE(has(out.text, "OpCapability SampledImageArrayDynamicIndexing")) << out.text;
 	EXPECT_FALSE(has(out.text, "StorageImageArray")) << out.text;
 	EXPECT_FALSE(has(out.text, "RuntimeDescriptorArray")) << out.text;
+}
+
+TEST(IrSpirvEmitTest, StructReturnEmitsSpirv) {
+	const auto out = emitOf(
+		AccelLang::structReturnSource,
+		EntryKind::eFragment
+	);
+	String log {};
+	EXPECT_TRUE(valid(out.result.words, log)) << log << "\n" << out.text;
+	AccelLang::expectStructReturnFlow(out.text);
 }

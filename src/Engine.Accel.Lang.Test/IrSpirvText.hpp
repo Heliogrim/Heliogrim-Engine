@@ -49,4 +49,85 @@ namespace AccelLang {
 		EXPECT_FALSE(out.text.empty());
 		return std::move(out.text);
 	}
+
+	/* one function that returns a struct, shared by the typecheck, lowering and emit tests */
+	inline constexpr auto structReturnSource = "struct Surface { f32vec3 base; f32 opacity; f32 rough; };\n"
+		"fn surface(uv: f32vec2) -> Surface {\n"
+		"\tlet s: Surface;\n"
+		"\ts.base = f32vec3(uv, 0.0);\n"
+		"\ts.opacity = uv.x;\n"
+		"\ts.rough = uv.y;\n"
+		"\treturn s;\n"
+		"}\n"
+		"@input (mode = forward, id = \"uv\") f32vec2 uv;\n"
+		"@output (mode = forward, id = \"color\") f32vec3 color;\n"
+		"fn main() {\n"
+		"\tlet surf = surface(uv);\n"
+		"\tcolor = surf.base * surf.opacity + f32vec3(surf.rough);\n"
+		"}\n";
+
+	/* text of the function `name_` from its OpFunction to its OpFunctionEnd */
+	[[nodiscard]] inline hg::String functionText(hg::ref<const hg::String> text_, hg::StringView name_) {
+		const auto begin = text_.find(hg::String { "%" } + hg::String { name_ } + " = OpFunction ");
+		if (begin == hg::String::npos) {
+			return {};
+		}
+
+		return text_.substr(begin, text_.find("OpFunctionEnd", begin) - begin);
+	}
+
+	/* result id of the first instruction starting with `instruction_`; "<missing>" matches nothing */
+	[[nodiscard]] inline hg::String resultOf(hg::ref<const hg::String> text_, hg::ref<const hg::String> instruction_) {
+		const auto at = text_.find(" = " + instruction_);
+		if (at == hg::String::npos) {
+			return "<missing>";
+		}
+
+		const auto begin = text_.rfind('\n', at) + 1uz;
+		return text_.substr(begin, at - begin);
+	}
+
+	/* every member value of `structReturnSource` flows from uv through the returned struct into color */
+	inline void expectStructReturnFlow(hg::ref<const hg::String> text_) {
+		const auto surface = functionText(text_, "surface");
+		const auto param = resultOf(surface, "OpVariable %_ptr_Function_v2float Function\n");
+		EXPECT_TRUE(surface.contains("OpStore " + param + " %uv_0\n")) << text_;
+
+		const auto load = resultOf(surface, "OpLoad %Surface %s\n");
+		EXPECT_TRUE(surface.contains("OpReturnValue " + load + "\n")) << text_;
+		const auto loadAt = surface.find(load + " = OpLoad ");
+
+		const auto expectMemberStore = [&](hg::ref<const hg::String> chain_, hg::ref<const hg::String> value_) {
+			const auto member = resultOf(surface, "OpAccessChain " + chain_ + "\n");
+			const auto storeAt = surface.find("OpStore " + member + " " + value_ + "\n");
+			EXPECT_NE(storeAt, hg::String::npos) << chain_ << " <- " << value_ << "\n" << text_;
+			EXPECT_LT(storeAt, loadAt) << chain_ << "\n" << text_;
+		};
+		const auto uvComponent = [&](hg::ref<const hg::String> index_) {
+			const auto chain = resultOf(surface, "OpAccessChain %_ptr_Function_float " + param + " " + index_ + "\n");
+			return resultOf(surface, "OpLoad %float " + chain + "\n");
+		};
+		expectMemberStore("%_ptr_Function_v3float %s %uint_0", resultOf(surface, "OpCompositeConstruct %v3float "));
+		expectMemberStore("%_ptr_Function_float %s %uint_1", uvComponent("%uint_0"));
+		expectMemberStore("%_ptr_Function_float %s %uint_2", uvComponent("%uint_1"));
+
+		const auto main = functionText(text_, "main");
+		const auto call = resultOf(main, "OpFunctionCall %Surface %surface ");
+		const auto stored = main.find("OpStore %surf " + call + "\n");
+		EXPECT_NE(stored, hg::String::npos) << text_;
+
+		const auto member = [&](hg::ref<const hg::String> type_, hg::ref<const hg::String> index_) {
+			const auto chain = resultOf(main, "OpAccessChain %_ptr_Function_" + type_ + " %surf " + index_ + "\n");
+			const auto value = resultOf(main, "OpLoad %" + type_ + " " + chain + "\n");
+			EXPECT_LT(stored, main.find(value + " = OpLoad ")) << index_ << "\n" << text_;
+			return value;
+		};
+		const auto base = member("v3float", "%uint_0");
+		const auto opacity = member("float", "%uint_1");
+		const auto rough = member("float", "%uint_2");
+		const auto scaled = resultOf(main, "OpVectorTimesScalar %v3float " + base + " " + opacity + "\n");
+		const auto splat = resultOf(main, "OpCompositeConstruct %v3float " + rough + " " + rough + " " + rough + "\n");
+		const auto sum = resultOf(main, "OpFAdd %v3float " + scaled + " " + splat + "\n");
+		EXPECT_TRUE(main.contains("OpStore %color " + sum + "\n")) << text_;
+	}
 }

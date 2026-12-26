@@ -469,4 +469,16 @@ namespace AccelLang {
 		EXPECT_TRUE(text.contains("OpCapability MultiView\n")) << text;
 		EXPECT_TRUE(text.contains("BuiltIn ViewIndex\n")) << text;
 	}
+
+	TEST(LowerTest, StructReturnLowers) {
+		const auto outputs = std::array { String("color") };
+		const auto mod = resolved(
+			structReturnSource,
+			EntryKind::eFragment,
+			outputs
+		);
+		const auto text = textOf(lower(mod, layoutOf(mod)));
+
+		expectStructReturnFlow(text);
+	}
 }

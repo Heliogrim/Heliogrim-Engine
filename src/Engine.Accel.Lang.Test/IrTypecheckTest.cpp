@@ -684,4 +684,15 @@ namespace AccelLang {
 			"fn main() {\n\tlet k = local_invocation_id.x;\n\timage_store(images[nonuniform(k)], s32vec2(0, 0), f32vec4(1.0));\n}\n";
 		EXPECT_EQ(keyOf(source, EntryKind::eCompute), "");
 	}
+
+	TEST(TypecheckTest, StructReturnTypechecks) {
+		const auto mod = parseOk(
+			structReturnSource
+		);
+		const auto fn = std::ranges::find(mod.functions, "surface", &FunctionDecl::name);
+		ASSERT_NE(fn, mod.functions.end());
+		EXPECT_EQ(describeType(mod.types, fn->ret), "Surface");
+		EXPECT_EQ(typeNameOfLocal(mod, "s"), "Surface");
+		EXPECT_EQ(typeNameOfLocal(mod, "surf"), "Surface");
+	}
 }
