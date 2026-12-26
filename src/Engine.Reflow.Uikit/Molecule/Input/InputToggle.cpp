@@ -56,7 +56,6 @@ void InputToggle::setActiveContent(mref<SharedPtr<Widget>> active_) {
 	if (_activeContent != nullptr && _activeContent != NullWidget::instance()) {
 		_activeToggleListener = _activeContent->onClick(
 			[this]([[maybe_unused]] ref<const engine::input::event::MouseButtonEvent> event_) {
-				// Warning: Maybe cause use-after-free due to immediate tree-rewrite in `setValue`
 				setValue(false);
 				updateValueAndValidity(true, true);
 				return EventResponse::eHandled;
@@ -81,7 +80,6 @@ void InputToggle::setInactiveContent(mref<SharedPtr<Widget>> inactive_) {
 	if (_inactiveContent != nullptr && _inactiveContent != NullWidget::instance()) {
 		_inactiveToggleListener = _inactiveContent->onClick(
 			[this]([[maybe_unused]] ref<const engine::input::event::MouseButtonEvent> event_) {
-				// Warning: Maybe cause use-after-free due to immediate tree-rewrite in `setValue`
 				setValue(true);
 				updateValueAndValidity(true, true);
 				return EventResponse::eHandled;

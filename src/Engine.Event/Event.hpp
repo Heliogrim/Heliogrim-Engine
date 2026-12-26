@@ -38,18 +38,12 @@ namespace hg {
 		/**
 		 * Check if this event was canceled
 		 *
-		 * @author Julius
-		 * @date 07.10.2021
-		 *
-		 * @returns True if it succeeds, false if it fails.
+		 * @returns True if the event was canceled, false otherwise.
 		 */
 		[[nodiscard]] virtual bool canceled() const noexcept = 0;
 
 		/**
 		 * Cancel this event
-		 *
-		 * @author Julius
-		 * @date 07.10.2021
 		 */
 		virtual void cancel() noexcept = 0;
 	};

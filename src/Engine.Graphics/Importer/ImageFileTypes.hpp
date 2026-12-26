@@ -8,8 +8,8 @@ import std;
 
 namespace hg::engine::graphics {
 	namespace ImageFileType {
-		extern const res::FileTypeId Exr;// TODO: Check for support
-		extern const res::FileTypeId Hdr;// TODO: Check for support
+		extern const res::FileTypeId Exr;
+		extern const res::FileTypeId Hdr;
 		extern const res::FileTypeId Jpeg;
 		extern const res::FileTypeId Ktx;
 		extern const res::FileTypeId Ktx2;

@@ -29,7 +29,6 @@ namespace hg::engine::input::event {
 
 		~KeyboardEvent() noexcept override = default;
 
-		//private:
 	public:
 		u32 _key;
 		bool _down;

@@ -44,12 +44,6 @@ namespace StorageModule {
 namespace StorageModule {
 	TEST_F(MutationTypeResolutionFixture, FetchStrictStatic) {
 
-		// TODO: Upsert `LocalFileStorage` + `null` -(static)-> ` LfsSyncBlob`
-		// TODO: Upsert `PackageStorage` + ` LfsSyncBlob` -(static)-> ` Package`
-		// TODO: Upsert `ArchiveStorage` + ` Package` -(static)-> `StorageReadWriteArchive`
-
-		// TODO: Request `ArchiveStorage` -> `StorageReadWriteArchive`
-
 		using namespace ::hg::engine::storage;
 
 		/**/
@@ -88,21 +82,12 @@ namespace StorageModule {
 
 		/**/
 
-		//const auto result = system.mutate(
-		//	clone(dist),
-		//	[](ref<engine::resource::StorageReadWriteArchive> archive_) {
-		//		archive_.flush();
-		//	}
-		//);
 		const auto factory = _resolver.resolveMutation(signature);
 		EXPECT_TRUE(factory.has_value());
 
 		auto mutation = (*factory)();
 
 		const auto preResult = mutation->prepare(clone(dist).into<IStorage>());
-		//const auto acqResult = mutation->acquire(context);
-		//mutation->exec([](const auto&) -> void {});
-		//mutation->release(context);
 		mutation->cleanup();
 	}
 

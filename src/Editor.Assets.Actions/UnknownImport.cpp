@@ -106,13 +106,9 @@ Result<void, std::runtime_error> actions::UnknownImport::apply() {
 		}
 	};
 
-	// TODO: Issue warning when we already have data at the importFile location.
-	// TODO:	Add option to change the import file name and directory.
-
 	if (not std::filesystem::copy_file(_localFileSource.path(), importFile.path(), std::filesystem::copy_options::none)) {
 		setFinished();
 		// Error: Will "throw" when used with double- or re-import operation
-		// TODO: Check for process lock, open file, or any indexer blocking the copy'or'update filesystem operation.
 		return Unexpected { std::runtime_error { "Failed to copy file to import directory." } };
 	}
 

@@ -62,7 +62,6 @@ namespace hg::engine::graphics::cache {
 		[[nodiscard]] const non_owning_rptr<LocalResourceCache> cache() noexcept;
 
 	private:
-		// TODO: Check whether we want to use as high-load hash-set
 		Vector<texture_subject_type> _textures;
 		Vector<static_geometry_subject_type> _staticGeometries;
 		Vector<material_subject_type> _specMaterials;

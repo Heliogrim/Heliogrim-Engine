@@ -9,7 +9,7 @@ AssetGuid hg::generate_unstable_asset_guid() {
 
 	const auto pre = ai.fetch_add(1, std::memory_order_acq_rel);
 
-	// TODO: Replace temporary solution
+	// Counter plus clock, not a random guid; use generate_asset_guid() for a real one.
 	const auto tt = std::chrono::high_resolution_clock::now().time_since_epoch().count();
 
 	return { pre, 0, 0, static_cast<u64>(tt) };

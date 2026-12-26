@@ -51,7 +51,6 @@ namespace hg {
 		using target_type = TypedAssetHandle<AssetType_>;
 
 		const auto tmpTypeId = target_type::template getStaticTypeId<AssetType_>();
-		// Error: We may need to add a constructor overload using const-lv-ref for input instead of rv-ref
 		auto tmp = target_type {
 			clone(_guid),
 			tmpTypeId,

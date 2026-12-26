@@ -13,10 +13,6 @@ import std;
 #endif
 
 namespace hg {
-	/*
-	template <typename Type_, size_t Capacity_, typename Allocator_ = std::allocator<Type_>>
-	using InlineAutoArray = InlineArray<Type_, Capacity_>;
-	 */
 	template <class Type_, size_t Capacity_ = 1uLL, typename Allocator_ = std::allocator<Type_>> requires
 		(sizeof(Type_) > 0)
 	class InlineAutoArray;
@@ -51,7 +47,7 @@ namespace hg {
 		using size_type = size_t;
 		using difference_type = ptrdiff_t;
 
-		// TODO: rebind_allocator
+		// Allocator_ must already allocate Type_; it is not rebound.
 		using allocator_type = Allocator_;
 		using allocator_traits = std::allocator_traits<allocator_type>;
 
@@ -126,7 +122,6 @@ namespace hg {
 		allocator_type _alloc;
 		allocator_traits _traits;
 
-		// TODO: Check for usage of `alloca(...)`
 		_::byte _inlineStorage[inline_byte_size];
 		ptr<Type_> _inlineEnd;
 
@@ -407,9 +402,9 @@ namespace hg {
 
 			if (external_begin()) {
 				if constexpr (std::is_nothrow_move_constructible_v<Type_> || not std::is_copy_constructible_v<Type_>) {
-					std::uninitialized_move(external_begin(), _externalEnd, newPt/* TODO: , _alloc*/);
+					std::uninitialized_move(external_begin(), _externalEnd, newPt);
 				} else {
-					std::uninitialized_copy(external_begin(), _externalEnd, newPt/* TODO: , _alloc*/);
+					std::uninitialized_copy(external_begin(), _externalEnd, newPt);
 				}
 			}
 
@@ -436,12 +431,11 @@ namespace hg {
 			auto newPt = _traits.allocate(_alloc, newSize);
 
 			if constexpr (std::is_nothrow_move_constructible_v<Type_> || not std::is_copy_constructible_v<Type_>) {
-				std::uninitialized_move(external_begin(), oldLast, newPt/* TODO: , _alloc*/);
+				std::uninitialized_move(external_begin(), oldLast, newPt);
 			} else {
-				std::uninitialized_copy(external_begin(), oldLast, newPt/* TODO: , _alloc*/);
+				std::uninitialized_copy(external_begin(), oldLast, newPt);
 			}
 
-			//_traits.destroy(_alloc, oldLast);
 			_Xchange_external(newPt, newSize);
 		}
 
@@ -477,7 +471,6 @@ namespace hg {
 				std::uninitialized_copy(prevBegin + where_ + 1, _externalEnd, tail);
 			}
 
-			//_traits.destroy(_alloc, oldLast);
 			_Xchange_external(newPt, newSize);
 		}
 

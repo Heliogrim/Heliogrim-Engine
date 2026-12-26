@@ -5,10 +5,6 @@ import Engine.Assets.Type;
 import Engine.Resource;
 #endif
 
-namespace hg::engine::graphics {
-	//class StaticGeometryResource; -> Typedef
-}
-
 namespace hg::engine::graphics::loader {
 	class StaticGeometryLoader;
 	class StaticGeometryCache;

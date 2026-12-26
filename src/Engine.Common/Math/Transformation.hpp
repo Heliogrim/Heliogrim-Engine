@@ -19,9 +19,6 @@ namespace hg::math {
 
 		/**
 		 * Default Constructor
-		 *
-		 * @author Julius
-		 * @date 30.10.2021
 		 */
 		constexpr Transformation() noexcept :
 			_rotation(),
@@ -46,9 +43,6 @@ namespace hg::math {
 		/**
 		 * Copy Constructor
 		 *
-		 * @author Julius
-		 * @date 03.08.2021
-		 *
 		 * @param  other_ The other.
 		 */
 		Transformation(const_reference_type other_) :
@@ -60,9 +54,6 @@ namespace hg::math {
 
 		/**
 		 * Move Constructor
-		 *
-		 * @author Julius
-		 * @date 03.08.2021
 		 *
 		 * @param  other_ The other.
 		 */
@@ -210,12 +201,9 @@ namespace hg::math {
 		/**
 		 * Move Assignment operator
 		 *
-		 * @author Julius
-		 * @date 03.08.2021
-		 *
 		 * @param  other_ The other.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		reference_type operator=(mref<Transformation> other_) noexcept {
 			if (this != &other_) {
@@ -228,14 +216,6 @@ namespace hg::math {
 
 			return *this;
 		}
-
-		// reference_type conjunct(const reference_type other_) {
-		// 	return *this;
-		// }
-		//
-		// type conjuncted(const reference_type other_) const {
-		// 	return {};
-		// }
 
 	private:
 		vec3 _rotation;

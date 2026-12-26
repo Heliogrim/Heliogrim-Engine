@@ -37,7 +37,6 @@ namespace hg::engine::accel {
 
 		void setVkPipe(mref<_::VkGraphicsPipeline> vkPipe_);
 
-		// Warning: Temporary
 	public:
 		Vector<_::VkDescriptorSetLayout> _vkDescLayouts;
 	};

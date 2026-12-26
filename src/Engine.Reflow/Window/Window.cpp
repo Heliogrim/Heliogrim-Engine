@@ -185,7 +185,6 @@ void Window::render(const ptr<ReflowCommandBuffer> cmd_) {
 		const math::vec2 c2 { offset.x + size.x, offset.y + size.y };
 		const math::vec2 c3 { offset.x, offset.y + size.y };
 
-		//cmd_->drawQuad(c0, c1, c2, c3, /*attr.style->backgroundColor*/{ 127.F, 0.F, 127.F, 255.F });
 		cmd_->drawQuad(c0, c1, c2, c3, /*attr.style->backgroundColor*/{ 35.F, 43.F, 47.F, 255.F });
 	}
 
@@ -215,7 +214,6 @@ math::fvec2 Window::computeReferenceSize(ReflowAxis axis_) const {
 
 void Window::computeSizing(ReflowAxis axis_, ref<const ReflowPassState> passState_) {
 
-	// TODO: Implement
 	if (_children.getChild<0uL>() != NullWidget::instance()) {
 
 		auto& state = _children.getChild<0uL>()->getLayoutState();
@@ -249,7 +247,6 @@ void Window::applyLayout(ref<ReflowState> state_) {
 
 	const auto& local = getLayoutState();
 
-	// TODO: Implement
 	if (_children.getChild<0uL>() != NullWidget::instance()) {
 
 		const auto state = state_.getStateOf(_children.getChild<0uL>());

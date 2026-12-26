@@ -107,7 +107,6 @@
 #elif defined(ENV_GCC) || defined(ENV_CLANG)
 #define ALIGNED(struct_, alignment_) __attribute__ ((aligned (alignment_))) struct_
 #else
-// TODO: Deal with error case
 #defined ALIGNED(struct_, alignment_) struct_
 #endif
 

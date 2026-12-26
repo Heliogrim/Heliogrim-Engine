@@ -27,7 +27,6 @@ SparseTexturePage::SparseTexturePage(
 	_mipLevel(mipLevel_) {}
 
 SparseTexturePage::~SparseTexturePage() noexcept {
-	// delete _memory;
 	assert(_memory == nullptr);
 }
 

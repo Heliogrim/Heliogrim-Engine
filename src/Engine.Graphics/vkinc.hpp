@@ -14,7 +14,7 @@
 #if defined(__ANDROID__)
 #define VK_USE_PLATFORM_ANDROID_KHR
 #elif defined(__linux__)
-// TODO: Check how we want to deal with X11 vs Wayland
+// Linux selects Xlib unless a platform define is already set.
 #define VK_USE_PLATFORM_XLIB_KHR
 #elif defined(_WIN32)
 #define VK_USE_PLATFORM_WIN32_KHR
@@ -30,10 +30,6 @@
 #undef VK_USE_PLATFORM_XCB_KHR
 #endif
 
-// #define VULKAN_HPP_DISABLE_ENHANCED_MODE
-// #define VULKAN_HPP_NO_CONSTRUCTORS
-// #define VULKAN_HPP_NO_SETTERS
-// #define VULKAN_HPP_NO_STRUCT_CONSTRUCTORS
 #define VULKAN_HPP_NO_SPACESHIP_OPERATOR
 // Compile-time trim: vk::to_string and Unique/Shared handles are unused
 #define VULKAN_HPP_NO_TO_STRING

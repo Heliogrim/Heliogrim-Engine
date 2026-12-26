@@ -226,8 +226,6 @@ void AssetRegistry::findAssetsByPath(
 
 	_SCTRL_SGATE(_mtx);
 
-	//const auto encoded = path_.encode();
-
 	const auto* const table = static_cast<const ptr<const AutoIndexTable<UrlIndex>>>(_indexUrl);
 	table->get(url, options_, assets_);
 }
@@ -287,7 +285,7 @@ bool AssetRegistry::insert(mref<system::AssetDescriptor> descriptor_) {
 
 	/**/
 
-	// Warning: Unsafe
+	// Unchecked downcast: every registered repository must be an InMemAssetRepository.
 	const auto repository = selectRepository(descriptor_);
 	const auto stored = static_cast<ptr<system::InMemAssetRepository>>(repository.get())->storeAsset(
 		std::move(descriptor_.asset)
@@ -325,7 +323,7 @@ Result<std::true_type, AssetRegistryError> AssetRegistry::insertOrFail(mref<syst
 
 	/**/
 
-	// Warning: Unsafe
+	// Unchecked downcast: every registered repository must be an InMemAssetRepository.
 	const auto repository = selectRepository(descriptor_);
 	const auto stored = static_cast<ptr<system::InMemAssetRepository>>(repository.get())->storeAsset(
 		::hg::move(descriptor_.asset)
@@ -364,7 +362,7 @@ bool AssetRegistry::removeAssetByGuid(cref<AssetGuid> guid_) {
 
 	for (const auto& rep : _repositories) {
 
-		// Warning: Unsafe
+		// Unchecked downcast: every registered repository must be an InMemAssetRepository.
 		ref<InMemAssetRepository> repository = static_cast<ref<InMemAssetRepository>>(*rep);
 		if (repository.destroyAsset(clone(asset))) {
 			return true;
@@ -417,7 +415,7 @@ void AssetRegistry::rebuildIndex(nmpt<system::IndexTableBase> indexTable_) {
 
 	for (const auto& rep : _repositories) {
 
-		// Warning: Unsafe
+		// Unchecked downcast: every registered repository must be an InMemAssetRepository.
 		cref<InMemAssetRepository> repository = static_cast<cref<InMemAssetRepository>>(*rep);
 
 		for (const auto& entry : repository) {
@@ -436,7 +434,7 @@ void AssetRegistry::rebuildIndexes() {
 
 	for (const auto& rep : _repositories) {
 
-		// Warning: Unsafe
+		// Unchecked downcast: every registered repository must be an InMemAssetRepository.
 		cref<InMemAssetRepository> repository = static_cast<cref<InMemAssetRepository>>(*rep);
 
 		for (const auto& entry : repository) {

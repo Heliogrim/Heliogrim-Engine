@@ -30,7 +30,6 @@ void InputTickStage::staticDispatch(cref<StaticStageDispatcher> dispatcher_) {
 }
 
 void InputTickStage::dynamicDispatch(cref<DynamicStageDispatcher> dispatcher_) {
-	// TODO:
 }
 
 namespace hg::engine::reflow {

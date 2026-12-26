@@ -242,7 +242,6 @@ void VkRCmdTranslator::bindPipeline(ref<VkState> state_, ptr<const engine::accel
 }
 
 void VkRCmdTranslator::translate(ref<VkState> state_, const cmd::BindPipelineRCmd& cmd_) {
-	// TODO: assert(active->getFeatureSet() & cmd_.featureSet);
 	bindPipeline(state_, cmd_.pipeline.get());
 }
 

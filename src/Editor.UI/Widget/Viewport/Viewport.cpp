@@ -266,8 +266,6 @@ smr<engine::graphics::VkSwapchain> Viewport::buildNextView(cref<math::uivec2> ex
 
 void Viewport::remountRenderTarget() {
 
-	// Warning: Temporary Internal Linking
-
 	auto gfx = engine::Graphics::get();
 	auto* const manager = gfx->getSceneManager();
 
@@ -319,8 +317,6 @@ void Viewport::remountRenderTarget() {
 
 void Viewport::rebuildView() {
 
-	// Error: Will cause nullpointer exceptions
-	// TODO: Introduce Empty/Null-Swapchain or deal with zero-dimension case
 	auto extent { actualViewExtent() };
 	if (extent.anyZero()) {
 		IM_CORE_WARNF(
@@ -380,15 +376,6 @@ void Viewport::render(const ptr<ReflowCommandBuffer> cmd_) {
 		mutSelf._currentImageSignal = nullptr;
 		mutSelf._currentImageWaits.clear();
 		mutSelf.rebuildView();
-
-		/*
-		if (gfx->_renderTarget->ready()) {
-		    gfx->_renderTarget->rebuildPasses(_swapChain.get());
-		} else {
-		    gfx->_renderTarget->use(_swapChain.get());
-		    gfx->_renderTarget->buildPasses(_camera.get());
-		}
-		 */
 	}
 
 	if (_renderTarget == nullptr) {
@@ -429,7 +416,7 @@ void Viewport::render(const ptr<ReflowCommandBuffer> cmd_) {
 		}
 	);
 
-	// Error: This will break any asynchronous processing
+	// The draw call took the signal and the last wait; tick() breaks into the debugger if a signal is still held.
 	mutSelf._currentImageWaits.clear();
 	mutSelf._currentImageSignal = nullptr;
 }
@@ -595,7 +582,7 @@ EventReply Viewport::invokeOnKeyUp(ref<const KeyboardEvent> event_) {
 		return EventResponse::eUnhandled;
 	}
 
-	// Early exit on ESC Key to drop focus and ctrl
+	// Consume the ESC key release; focus is dropped on key down.
 	if (event_._key == '\x1B') {
 		return EventResponse::eConsumed;
 	}

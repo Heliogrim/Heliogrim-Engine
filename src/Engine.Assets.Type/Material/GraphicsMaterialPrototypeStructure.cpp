@@ -12,7 +12,7 @@ void access::Structure<GraphicsMaterialPrototype>::serialize(
 	mref<StructScopedSlot> record_
 ) {
 
-	// TODO:
+	// TODO: Serialize _effects and _params; only the asset base is written.
 
 	/**/
 
@@ -29,5 +29,5 @@ void access::Structure<GraphicsMaterialPrototype>::hydrate(
 
 	/**/
 
-	// TODO:
+	// TODO: Hydrate _effects and _params; only the asset base is read.
 }

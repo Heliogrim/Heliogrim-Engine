@@ -46,7 +46,7 @@ nmpt<RepType_> LocalFileSystemProvider::makeUniqueRepository(
 }
 
 Arci<LocalFileStorage> LocalFileSystemProvider::makeStorageObject(mref<fs::Path> storagePath_) const noexcept {
-	// TODO: Rework
+	// TODO: Every storage is created readable and writeable, also the ones of `EditorReadOnlyRepository`.
 	constexpr bool writeable = true;
 	constexpr bool readable = true;
 	return Arci<LocalFileStorage>::create(std::move(storagePath_), readable, writeable, readable, writeable);

@@ -169,7 +169,6 @@ AllocationResult engine::graphics::memory::allocate(
 		(props_ & MemoryProperty::eHostVisible)
 	);
 
-	// Warning: Check for flush intent
 	if (atomicNonCoherent) {
 
 		// vkPhysicalDeviceLimits::nonCoherentAtomSize <-> Required for flushing

@@ -24,7 +24,6 @@ ref<engine::resource::Archive> LayoutDefineObject::loadImpl(
 ) {
 
 	const auto& layout { define_._sub };
-	// layout->reflect().constructInPlace(&dst_[off]);
 	layout->dispatch().load(archive_, dst_.subspan(define_._offset, std::dynamic_extent));
 
 	return archive_;

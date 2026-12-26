@@ -50,18 +50,12 @@ export namespace hg::engine::res {
 	private:
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 23.09.2021
 		 */
 		FileTypeRegister() noexcept;
 
 	public:
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 23.09.2021
 		 */
 		~FileTypeRegister() noexcept;
 
@@ -72,10 +66,7 @@ export namespace hg::engine::res {
 		/**
 		 * Gets a reference to the static internal stored instance
 		 *
-		 * @author Julius
-		 * @date 23.09.2021
-		 *
-		 * @returns A cref&lt;FileTypeRegister&gt;
+		 * @returns A ref&lt;FileTypeRegister&gt;
 		 */
 		[[nodiscard]] static ref<FileTypeRegister> make();
 

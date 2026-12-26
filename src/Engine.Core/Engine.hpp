@@ -131,9 +131,6 @@ namespace hg::engine {
 		 *
 		 * @details Used to create primary modules and resource pointers without order dependencies
 		 *
-		 * @author Julius
-		 * @date 08.12.2022
-		 *
 		 * @blocking At least until attempted state change
 		 *
 		 * @returns True if succeeded, otherwise false due to failure or invalid state change
@@ -145,9 +142,6 @@ namespace hg::engine {
 		 *
 		 * @details Used to resolve module dependencies and sharing of resource pointers, booting up sub-modules and starting primary functions
 		 *
-		 * @author Julius
-		 * @date 08.12.2022
-		 *
 		 * @blocking At least until attempted state change
 		 *
 		 * @returns True if succeeded, otherwise false due to failure or invalid state change
@@ -158,9 +152,6 @@ namespace hg::engine {
 		 * Invoked after initialization
 		 *
 		 * @details Used to dispatch generative, loading or streaming operations based on initialized modules and resources
-		 *
-		 * @author Julius
-		 * @date 08.12.2022
 		 *
 		 * @blocking At least until attempted state change
 		 *
@@ -191,9 +182,6 @@ namespace hg::engine {
 		 *
 		 * @details Will release secondary resources and module, stop generative, loading or streaming logic and shutdown captured logic.
 		 *
-		 * @author Julius
-		 * @date 08.12.2022
-		 *
 		 * @blocking At least until attempted state change
 		 *
 		 * @returns True if succeeded, otherwise false due to failure or invalid state change
@@ -204,9 +192,6 @@ namespace hg::engine {
 		 * Exit the engine scope
 		 *
 		 * @details Will release left resources and modules completely
-		 *
-		 * @author Julius
-		 * @date 08.12.2022
 		 *
 		 * @blocking At least until attempted state change
 		 *

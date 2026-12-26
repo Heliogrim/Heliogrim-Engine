@@ -36,7 +36,7 @@ Arci<Action> ActionLog::popLog() {
 }
 
 void ActionLog::storeUndoLog(mref<Arci<Action>> entry_) {
-	// TODO: Check how many entries we may allow to be re-applyable
+	// Not capped here; entries come from the capped _log, and succeed() clears them.
 	_relog.push(entry_);
 }
 

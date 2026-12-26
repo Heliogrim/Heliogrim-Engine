@@ -12,22 +12,6 @@ import Engine.Common;
 #endif
 
 namespace hg {
-	/*
-	namespace {
-
-	    template <IsStatelessEvent EventType_>
-	    struct GlobalStatelessEventExecutor :
-	        public StatelessEventExecutor<EventType_> {
-	        FORCE_INLINE void operator()(cref<std::function<void(cref<EventType_>)>> fnc_, cref<EventType_> event_) {
-	            hg::engine::Scheduler::get().exec(hg::engine::scheduler::task::make_task([&]() {
-	                fnc_(event_);
-	            }));
-	        }
-	    };
-
-	};
-	 */
-
 	class GlobalEventEmitter {
 	public:
 		using value_type = GlobalEventEmitter;
@@ -40,39 +24,26 @@ namespace hg {
 		template <IsStatelessEvent EventType_>
 		using stateless_emitter_type = StatelessEventEmitterBase<
 			EventType_
-			// TODO: GlobalStatelessEventExecutor<EventType_>
 		>;
 
 	public:
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 07.10.2021
 		 */
 		GlobalEventEmitter() noexcept;
 
 		/**
 		 * Copy Constructor
-		 *
-		 * @author Julius
-		 * @date 16.10.2021
 		 */
 		GlobalEventEmitter(const_reference_type) = delete;
 
 		/**
 		 * Move Constructor
-		 *
-		 * @author Julius
-		 * @date 16.10.2021
 		 */
 		GlobalEventEmitter(mref<value_type>) noexcept = delete;
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 07.10.2021
 		 */
 		~GlobalEventEmitter() noexcept;
 
@@ -80,29 +51,20 @@ namespace hg {
 		/**
 		 * Copy Assignment operator
 		 *
-		 * @author Julius
-		 * @date 16.10.2021
-		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		reference_type operator=(const_reference_type) = delete;
 
 		/**
 		 * Move Assignment operator
 		 *
-		 * @author Julius
-		 * @date 16.10.2021
-		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		reference_type operator=(mref<value_type>) noexcept = delete;
 
 	private:
 		/**
 		 * Tidies this up
-		 *
-		 * @author Julius
-		 * @date 07.10.2021
 		 */
 		void tidy() noexcept;
 

@@ -95,7 +95,6 @@ TextureCache::stream_response_type::type TextureCache::operator()(
 			std::move(sub)
 		) == cache::StreamCacheResultType::eResidential
 	) {
-		//return result.value();
 		return;
 	}
 
@@ -106,50 +105,3 @@ TextureCache::stream_response_type::type TextureCache::operator()(
 	 */
 	return next_(std::move(request_), std::move(options_));
 }
-
-#if FALSE
-TextureCache::response_type::type TextureCache::operator()(
-    _In_ mref<request_type::type> request_,
-    _In_ mref<stream_request_type::options> options_,
-    _In_ cref<next_type> next_
-) const {
-
-    cache_key_type cacheKey = request_;
-    auto result = query(cacheKey);
-
-    if (result == cache::QueryResultType::eMiss) {
-
-        /**
-         * On cache miss, we need to loader the whole resource object with stream parameters
-         *  Further we need to store the responding resource object to the cache
-         */
-        auto response = next_(std::move(request_), std::move(options_));
-
-        /**
-         * Clone responding object as cache value
-         */
-        store(cacheKey, cache_value_type { response });
-
-        /**
-         * After loading and storing the resource object, we fall back to cach hit routine
-         */
-        result = query(cacheKey);
-    }
-
-    /**
-     * On cache hit, we need to check whether the required sub-resource (streaming) is alread present
-     *  If present, we just need to mark the required sub-resource ranges and return the cache response
-     */
-    cache::TextureSubResource sub = {};
-    if (_cacheCtrl->markAsUsed(result->get(), std::move(sub)) == cache::StreamCacheResultType::eResidential) {
-        return result.value();
-    }
-
-    /**
-     * If sub-resource is not residential, we need to stream the required data segments
-     *  Due to the fact, that the texture should query the resource itself to check for residential segments
-     *  we are not required to introduce another store invocation, cause the chain will implicitly manipulate the resource.
-     */
-    return next_(std::move(request_), std::move(options_));
-}
-#endif

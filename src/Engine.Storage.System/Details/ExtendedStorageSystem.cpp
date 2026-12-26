@@ -54,7 +54,7 @@ Result<void, IoMutationGuard<void>::error_type> ExtendedStorageSystem::execMutat
 
 	/**/
 
-	// Warning: Should have been called already while `fetching` query_.prepare()
+	// Attention: `acquire()` needs the storages set by `prepare()`; `StorageSystem::fetchMutation` has already called it.
 	auto acqResult = query_.acquire(context);
 	if (not acqResult.has_value()) {
 		return Unexpected { IoMutationGuard<void>::error_type { ::hg::move(acqResult).error() } };
@@ -65,7 +65,7 @@ Result<void, IoMutationGuard<void>::error_type> ExtendedStorageSystem::execMutat
 	if (auto released = query_.release(context); not released.has_value()) {
 		return Unexpected { IoMutationGuard<void>::error_type { ::hg::move(released).error() } };
 	}
-	// Warning: query_.cleanup() should be auto called after guard release.
+	// Note: The destructor of `IoMutationGuard` calls `cleanup()`.
 
 	return {};
 }
@@ -101,7 +101,7 @@ Result<Mutation::exec_valreturn_type, IoMutationGuard<void>::error_type> Extende
 	if (auto released = mutation_.release(context); not released.has_value()) {
 		return Unexpected { IoMutationGuard<void>::error_type { ::hg::move(released).error() } };
 	}
-	// Warning: query_.cleanup() should be auto called after guard release.
+	// Note: The destructor of `IoMutationGuard` calls `cleanup()`.
 
 	return Expected { ::hg::move(execResult) };
 }
@@ -123,16 +123,15 @@ Result<void, IoQueryGuard<void>::error_type> ExtendedStorageSystem::execQuery(
 		return Unexpected { IoQueryGuard<void>::error_type { retiredError() } };
 	}
 
-	// Warning: Should have been called already while `fetching` query_.prepare()
+	// Attention: `acquire()` needs the storages set by `prepare()`; `StorageSystem::fetchQuery` has already called it.
 	auto acqResult = query_.acquire(context);
 	if (not acqResult.has_value()) {
 		return Unexpected { IoQueryGuard<void>::error_type { ::hg::move(acqResult).error() } };
 	}
 	const auto release = ReleaseOnExit { .action = query_, .context = context };
 
-	/* auto execResult = */
 	query_.exec(::hg::move(queryFn_));
-	// Warning: query_.cleanup() should be auto called after guard release.
+	// Note: The destructor of `IoQueryGuard` calls `cleanup()`.
 
 	return {};
 }
@@ -154,7 +153,7 @@ Result<Query::exec_valreturn_type, IoQueryGuard<void>::error_type> ExtendedStora
 		return Unexpected { IoQueryGuard<void>::error_type { retiredError() } };
 	}
 
-	// Warning: Should have been called already while `fetching` query_.prepare()
+	// Attention: `acquire()` needs the storages set by `prepare()`; `StorageSystem::fetchQuery` has already called it.
 	auto acqResult = query_.acquire(context);
 	if (not acqResult.has_value()) {
 		return Unexpected { IoQueryGuard<void>::error_type { ::hg::move(acqResult).error() } };
@@ -162,7 +161,7 @@ Result<Query::exec_valreturn_type, IoQueryGuard<void>::error_type> ExtendedStora
 	const auto release = ReleaseOnExit { .action = query_, .context = context };
 
 	auto execResult = query_.exec(::hg::move(queryFn_));
-	// Warning: query_.cleanup() should be auto called after guard release.
+	// Note: The destructor of `IoQueryGuard` calls `cleanup()`.
 
 	return Expected(::hg::move(execResult));
 }

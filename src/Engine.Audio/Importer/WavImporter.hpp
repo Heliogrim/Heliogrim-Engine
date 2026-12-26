@@ -17,17 +17,11 @@ namespace hg::engine::audio {
 	public:
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 12.09.2021
 		 */
 		WavImporter() noexcept = default;
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 12.09.2021
 		 */
 		~WavImporter() noexcept override = default;
 

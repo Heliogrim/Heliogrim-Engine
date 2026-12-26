@@ -10,7 +10,6 @@ import Engine.Reflect;
 #endif
 
 namespace hg::engine::resource {
-	// TODO: Determine how we should handle the difference between 'readWrite' and 'readonly' access.
 	class LfsSyncBlob final :
 		public InheritMeta<LfsSyncBlob, Blob> {
 	public:
@@ -26,7 +25,7 @@ namespace hg::engine::resource {
 		~LfsSyncBlob() override;
 
 	private:
-		// Note: We need this for resizing operations on the target file...
+		// Note: Target of a replace; an unfinished temp blob removes this file in the destructor.
 		fs::Path _path;
 		// Note: Native handle sharing read, write and delete, so a commit can rename over the file while it is open.
 		ptr<void> _handle = nullptr;

@@ -48,7 +48,7 @@ Texture::operator bool() const noexcept {
 void Texture::destroy() {
 
 	// We expect vkDevice to be defined, otherwise it might be a swapchain image -> texture
-	// TODO: make identifier for swapchain images
+	// VkSurfaceSwapchain nulls its images before destroy(), so they are not freed here.
 	if (!_buffer.vkDevice()) {
 		return;
 	}

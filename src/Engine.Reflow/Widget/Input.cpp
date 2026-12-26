@@ -42,7 +42,6 @@ void InputBase::enable() {
 		return;
 	}
 
-	// TODO: We need to dispatch the validation to get the actual status
 	_status = InputControlStatus::ePending;
 	updateValueAndValidity(false, false);
 }
@@ -75,11 +74,10 @@ void InputBase::reset() {
 void InputBase::updateValueAndValidity(const bool propagate_, const bool emit_) {
 	settleStatus(InputControlStatus::eValid);
 
-	// TODO: Propagation and Emitting
+	// TODO: propagate_ and emit_ are ignored here.
 }
 
 EventReply InputBase::invokeOnFocus(cref<FocusEvent> event_) {
-	// Warning: Temporary Fix
 	markAsPending(true, true);
 
 	return Widget::invokeOnFocus(event_);
@@ -88,7 +86,6 @@ EventReply InputBase::invokeOnFocus(cref<FocusEvent> event_) {
 EventReply InputBase::invokeOnBlur(cref<FocusEvent> event_) {
 	markAsTouched();
 
-	// Warning: Temporary Fix
 	markAsPending(true, true);
 
 	return Widget::invokeOnBlur(event_);

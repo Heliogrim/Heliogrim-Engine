@@ -23,18 +23,12 @@ namespace hg::engine::audio {
     protected:
         /**
          * Default constructor
-         *
-         * @author Julius
-         * @date 12.09.2021
          */
         SoundImporter() noexcept = default;
 
     public:
         /**
          * Destructor
-         *
-         * @author Julius
-         * @date 12.09.2021
          */
         ~SoundImporter() noexcept override = default;
     };

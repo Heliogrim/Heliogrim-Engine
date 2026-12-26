@@ -31,11 +31,8 @@ void SpotLightModel::create(const ptr<render::RenderSceneSystem> system_) {
 
 	/**/
 
+	// TODO: Fill in luminance, location, direction and distance limit; an empty light is written to the pool.
 	const GlslLight storeLight {
-		// origin->_luminance,
-		// _owner->getUniverseTransform().location().into(),
-		// _owner->getUniverseTransform().rotator().euler(),
-		// origin->_distanceLimit
 	};
 
 	// TODO: Spot-Light Cone

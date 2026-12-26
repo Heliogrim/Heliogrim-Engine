@@ -43,7 +43,7 @@ void FiberLaunchPad::launch(const int ptrLow_, const int ptrHigh_) {
 
 		launcher.self->task->delegate();
 
-		// TODO: Refactor, we need this workaround currently, cause delegate is fire and forget
+		// delegate() may have deleted the task; clear the pointers before the fiber yields.
 		launcher.self->task = nullptr;
 		launcher.self->boost = nullptr;
 		launcher.self->yield();

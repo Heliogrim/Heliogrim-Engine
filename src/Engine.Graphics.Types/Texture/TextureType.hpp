@@ -15,17 +15,15 @@ namespace hg::engine::graphics {
      *
      * [2d Array] : 2D Texture Array {Texel}
      *
-     *	-> contains constant width and height, depth will always be &gte 1
+     *	-> contains constant width and height, depth will always be >= 1
      *	-> does contain multilayer
      *
      * [3d] : 3D Texture {Voxel}
      *
      * [Cube] : Cubemap Texture
      *
-     *	-> contains width and height, depth will always be 6
+     *	-> contains width and height, depth will always be 1
      *	-> does contain multilayer [6]
-     *
-     *	-> TODO: enum [ Top, Left, Right, Front, Bottom, Back ]
      * 
      */
     enum class TextureType: u8 {

@@ -15,7 +15,7 @@ void MipMapGenerator::generate(Texture& texture_, cref<sptr<Device>> device_, Co
 	const u32 extent = MAX(texture_.width(), texture_.height());
 	texture_.mipLevels() = calcMipLevel(extent);
 
-	// TODO:
+	// TODO: dst has no image, the copy and blits below target a null image.
 	TextureBuffer dst {};
 
 	/**
@@ -32,7 +32,7 @@ void MipMapGenerator::generate(Texture& texture_, cref<sptr<Device>> device_, Co
 	/**
 	 * Translate Image Memory Layout to Transfer Src and Transfer Dst
 	 */
-	// TODO:
+	// TODO: The transition to transfer src/dst layout is missing.
 
 	/**
 	 * Copy Level 0
@@ -82,13 +82,12 @@ void MipMapGenerator::generate(Texture& texture_, cref<sptr<Device>> device_, Co
 	/**
 	 * Translate Image Memory Layout from Transfer Dst to Src Texture original layout
 	 */
-	// TODO:
+	// TODO: The transition back is missing.
 
 	/**
 	 * Release Pool and Execute Command Buffer
 	 */
 	cmd.lck().unlock();
-	// TODO: Replace with sync command, cause submit is async submitting of command batch with signals
 	queue_.submitWait({ cmd });
 	cmd.release();
 

@@ -390,8 +390,7 @@ bool WinPlatform::eventWatch(ptr<void> self_, ptr<SDL_Event> event_) {
 void WinPlatform::translateEvent(ref<const SDL_Event> event_) {
 	switch (event_.type) {
 		case SDL_EventType::SDL_EVENT_QUIT: {
-			// Warning: We need to call stop via scheduler, cause this thread will deadlock itself (recursive) due to window ownership and close behavior
-			// Warning: Undefined behavior if called multiple times
+			// Warning: Emit through the scheduler: a handler that waits for this thread, which owns the windows, would deadlock it.
 			::hg::engine::scheduler::exec(
 				[]() {
 					Engine::getEngine()->getEmitter().emit(core::SignalShutdownEvent {});
@@ -400,8 +399,6 @@ void WinPlatform::translateEvent(ref<const SDL_Event> event_) {
 			break;
 		}
 		case SDL_EventType::SDL_EVENT_WINDOW_RESIZED: {
-			// Warning: We need to call stop via scheduler
-			// Warning: Temporary solution
 			auto* const wnd = windowOf(_windows, event_.window.windowID);
 			if (wnd == nullptr) {
 				break;
@@ -461,13 +458,11 @@ void WinPlatform::translateEvent(ref<const SDL_Event> event_) {
 			break;
 		}
 		case SDL_EventType::SDL_EVENT_WINDOW_CLOSE_REQUESTED: {
-			// TODO:
+			// TODO: Close requests for a single window are ignored; only SDL_EVENT_QUIT is handled.
 			break;
 		}
 		case SDL_EventType::SDL_EVENT_KEY_UP:
 		case SDL_EventType::SDL_EVENT_KEY_DOWN: {
-			// Warning: Temporary solution
-
 			if (event_.key.key == SDLK_UNKNOWN) {
 				break;
 			}
@@ -498,8 +493,6 @@ void WinPlatform::translateEvent(ref<const SDL_Event> event_) {
 			break;
 		}
 		case SDL_EventType::SDL_EVENT_MOUSE_MOTION: {
-			// Warning: Temporary solution
-
 			math::fvec2 point { event_.motion.x, event_.motion.y };
 			math::fvec2 delta { event_.motion.xrel, event_.motion.yrel };
 			const auto button { event_.motion.state };
@@ -517,8 +510,6 @@ void WinPlatform::translateEvent(ref<const SDL_Event> event_) {
 		}
 		case SDL_EventType::SDL_EVENT_MOUSE_BUTTON_DOWN:
 		case SDL_EventType::SDL_EVENT_MOUSE_BUTTON_UP: {
-			// Warning: Temporary solution
-
 			const auto point = math::fvec2 { event_.button.x, event_.button.y };
 			const auto button = event_.button.button;
 
@@ -534,8 +525,6 @@ void WinPlatform::translateEvent(ref<const SDL_Event> event_) {
 			break;
 		}
 		case SDL_EventType::SDL_EVENT_MOUSE_WHEEL: {
-			// Warning: Temporary solution
-
 			auto point = math::fvec2 { -1.f, -1.f };
 			const auto value = math::vec2 { event_.wheel.x, event_.wheel.y };
 

@@ -17,7 +17,6 @@ VirtualMemory::VirtualMemory(
 	_size(size_) {}
 
 VirtualMemory::~VirtualMemory() {
-	// TODO:
 	for (auto&& page : _pages) {
 		page.reset();
 	}
@@ -33,7 +32,6 @@ cref<memory::MemoryLayout> VirtualMemory::layout() const noexcept {
 
 nmpt<VirtualMemoryPage> VirtualMemory::definePage(const u64 offset_, const u64 size_) {
 
-	// TODO: replace naive implementation
 	auto page = make_uptr<VirtualMemoryPage>(this, offset_, size_);
 	auto result = page.get();
 
@@ -43,7 +41,6 @@ nmpt<VirtualMemoryPage> VirtualMemory::definePage(const u64 offset_, const u64 s
 
 void VirtualMemory::undefinePage(mref<nmpt<VirtualMemoryPage>> page_) {
 
-	// TODO: replace naive implementation
 	auto last = std::ranges::remove(
 		_pages,
 		page_,

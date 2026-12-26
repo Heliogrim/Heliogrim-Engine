@@ -144,7 +144,7 @@ void VkSurfaceSwapchain::destroy() {
 	_signals.clear();
 
 	/**
-	 * We are must not destroy/delete the swapchain acquired images
+	 * We must not destroy/delete the swapchain acquired images
 	 */
 	for (auto& entry : _images) {
 		entry.image->buffer().image() = VK_NULL_HANDLE;
@@ -299,8 +299,6 @@ math::uivec2 clampExtent(math::uivec2 extent_, cref<vk::SurfaceCapabilitiesKHR> 
 		extent_,
 		math::uivec2 { capabilities_.minImageExtent.width, capabilities_.minImageExtent.height }
 	);
-
-	// extent_ = math::compMax(extent_, math::uivec2 { 1uL });
 
 	return extent_;
 }

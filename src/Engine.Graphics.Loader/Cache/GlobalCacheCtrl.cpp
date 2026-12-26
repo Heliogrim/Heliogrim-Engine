@@ -69,8 +69,7 @@ GlobalCacheCtrl::stream_result_type<> GlobalCacheCtrl::markLoadedAsUsed(
 
 	/**/
 
-	// TODO: Check whether loader chain will subsequentially insert a marker to the subresource set
-	// TODO:    or whether we should do this within the loaded markup invocation
+	// The loader chain does not insert the subject, so it is created here.
 
 	{
 		using SubjectType = CacheCtrlSubject<TextureSubResource>;
@@ -242,7 +241,6 @@ void GlobalCacheCtrl::unmark(mref<smr<TextureResource>> resource_, cref<AssocKey
 		);
 	}
 
-	// TODO: Check whether we want to erase subjects with no left marks
 	if (left <= 0uL) {
 
 		const auto* subject { existing->second };
@@ -392,7 +390,7 @@ GlobalCacheCtrl::query_result_type<smr<const engine::accel::AccelerationPipeline
 }
 
 void GlobalCacheCtrl::drop(mref<material_spec_type> spec_) {
-	// Warning: This could break, due to concurrent access
+	// Not synchronised: `_materialPasses` has no lock, so it must not be used concurrently.
 	_materialPasses.erase(std::move(spec_));
 }
 

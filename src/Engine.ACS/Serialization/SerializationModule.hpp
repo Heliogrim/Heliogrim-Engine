@@ -46,7 +46,7 @@ namespace hg::engine {
 		decltype(auto) serialize(_In_ auto&& obj_, _Inout_ mref<serialization::LayoutArchiveBase> archive_) const {
 			using target_type = std::remove_cvref_t<decltype(obj_)>;
 			auto archive = static_cast<mref<serialization::TypedLayoutArchive<target_type>>>(archive_);
-			// TODO: ...
+			// TODO: Not implemented: nothing is written to the layout archive.
 			return std::addressof(archive) != nullptr ? Some(std::move(archive)) : None;
 		}
 
@@ -69,7 +69,7 @@ namespace hg::engine {
 		decltype(auto) hydrate(_In_ cref<serialization::LayoutArchiveBase> archive_, _Inout_ auto& obj_) const {
 			using target_type = std::remove_cvref_t<decltype(obj_)>;
 			auto archive = static_cast<mref<serialization::TypedLayoutArchive<target_type>>>(archive_);
-			// TODO: ...
+			// TODO: Not implemented: obj_ is returned unchanged.
 			return std::addressof(obj_) != nullptr ? Some(obj_) : None;
 		}
 
@@ -93,7 +93,7 @@ namespace hg::engine {
 		decltype(auto) deserialize(_In_ cref<serialization::LayoutArchiveBase> archive_, auto&&... args_) const {
 			using target_type = std::remove_cvref<Type_>;
 			auto archive = static_cast<mref<serialization::TypedLayoutArchive<target_type>>>(archive_);
-			// TODO: ...
+			// TODO: Not implemented: always returns None.
 			return None;
 		}
 

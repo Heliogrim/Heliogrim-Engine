@@ -222,7 +222,7 @@ void VerticalLayout::applyLayout(ref<ReflowState> state_) {
 
 	/**/
 
-	// Warning: Hotfix
+	// algorithm::layout places absolute children in the flow; move them back to this layout's origin.
 	for (const auto& child : _children) {
 		if (child->position() == ReflowPosition::eAbsolute) {
 

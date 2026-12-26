@@ -51,7 +51,6 @@ namespace hg::engine::serialization {
 		using namespace ::SerializationModule;
 		using namespace ::hg::engine::serialization::layout;
 
-		// TODO: make define for sub objects
 		defineValue<LayoutDefineValueType::eUInt64>(offsetof(TestSubTypePayload, p0));
 		defineValue<LayoutDefineValueType::eUInt64>(offsetof(TestSubTypePayload, p1));
 		defineValue<LayoutDefineValueType::eFloat>(offsetof(TestSubTypePayload, f0));
@@ -68,7 +67,6 @@ namespace hg::engine::serialization {
 		subLayout->reflect().storeType<TestSubTypePayload>();
 		subLayout->describe();
 
-		// TODO: make define for sub objects
 		defineSlice<Vector<TestSubTypePayload>>(offsetof(TestSerialSubTypeVectorizedSliceAsset, payload), subLayout);
 	}
 }
@@ -83,7 +81,6 @@ namespace SerializationModule {
 		TypedLayoutArchive<TestSerialSubTypeVectorizedSliceAsset> arch { archive, &layout };
 
 		auto writeAsset = new TestSerialSubTypeVectorizedSliceAsset();
-		//writeAsset->payload.resize(200'000'000, { 1231uLL, 738956uLL, 2.32906F, 9230.35F });
 		writeAsset->payload.resize(2'000'000, { 1231uLL, 738956uLL, 2.32906F, 9230.35F });
 
 		const auto writeStart { std::chrono::high_resolution_clock::now() };
@@ -164,7 +161,6 @@ namespace SerializationModule {
 		TypedLayoutArchive<TestSerialSubTypeVectorizedSliceAsset> arch { archive, &layout };
 
 		auto writeAsset = new TestSerialSubTypeVectorizedSliceAsset();
-		//writeAsset->payload.resize(200'000'000, { 1231uLL, 738956uLL, 2.32906F, 9230.35F });
 		writeAsset->payload.resize(2'000'000, { 1231uLL, 738956uLL, 2.32906F, 9230.35F });
 		archive.resize(
 			// Linear payload size

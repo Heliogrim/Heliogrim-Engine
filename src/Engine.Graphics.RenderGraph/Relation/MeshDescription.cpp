@@ -12,7 +12,7 @@ bool MeshDescription::isValueCompatible(const non_owning_rptr<const Description>
 
     const auto& other = static_cast<cref<MeshDescription>>(*other_);
 
-    // TODO: _layout == other._layout;
+    // The layout is fixed to graphics::vertex, so all mesh descriptions are compatible.
     return true;
 }
 

@@ -98,13 +98,11 @@ void Win32DragDropSender::startDragDrop() {
 	}
 
 	if (result == S_OK || result == DRAGDROP_S_DROP) {
-		// TODO:
 		tidyDragDrop();
 		return;
 	}
 
 	if (result == E_UNEXPECTED || result) {
-		// TODO:
 		tidyDragDrop();
 		return;
 	}
@@ -118,7 +116,7 @@ void Win32DragDropSender::tidyDragDrop() {
 
 	if (static_cast<ptr<Win32DragDropObject>>(_cur)->useCount() >= 1uL) {
 		IM_CORE_WARN("Cannot cleanup drag-drop process due so missing resource usage releases");
-		// TODO:
+		// TODO: The object is deleted although COM may still hold references to it.
 	}
 
 	delete _cur;

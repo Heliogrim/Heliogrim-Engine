@@ -25,8 +25,6 @@ static smr<AccelerationEffect> build_test_effect() {
 		"test-sky-effect",
 		Vector<smr<Stage>> { std::move(vertexStage), std::move(fragmentStage) }
 	);
-	// Vector<smr<const Symbol>> { makeSceneCameraSymbol(), makeSkyboxTextureSymbol(), /*makeSceneDepthSymbol()*/ },
-	// Vector<smr<const Symbol>> { makeSceneColorSymbol() }
 }
 
 /**/

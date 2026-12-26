@@ -15,7 +15,7 @@ namespace hg::engine::graphics::loader::transformer {
 		const FontLoadOptions options_
 	);
 
-	/* Workaround for lifecycle */
+	/* Reference counted: each prepareFreeType() needs one cleanupFreeType(); the last one frees all faces. */
 
 	extern void prepareFreeType();
 

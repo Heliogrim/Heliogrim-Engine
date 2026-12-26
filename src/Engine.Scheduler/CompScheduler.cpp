@@ -205,7 +205,7 @@ bool CompScheduler::execOnStages(
 	const non_owning_rptr<const scheduler::Stage> begin_,
 	const non_owning_rptr<const scheduler::Stage> end_
 ) {
-	// TODO: Should get special behaviour <> Currently fast-forward
+	// TODO: end_ is ignored; the task is only pushed to begin_.
 	_pipeline->pushTask(begin_, std::move(task_));
 	return true;
 }

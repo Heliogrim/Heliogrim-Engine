@@ -325,10 +325,6 @@ void Device::setup() {
 	dCi.pQueueCreateInfos = dqcis.data();
 	dCi.pEnabledFeatures = &features;
 
-	#ifdef _DEBUG
-	//deviceExtensions.push_back(VK_EXT_DEBUG_MARKER_EXTENSION_NAME);
-	#endif
-
 	if (!deviceExtensions.empty()) {
 		dCi.enabledExtensionCount = static_cast<uint32_t>(deviceExtensions.size());
 		dCi.ppEnabledExtensionNames = deviceExtensions.data();
@@ -516,7 +512,7 @@ VkSampler Device::sampler(ref<const SamplerDesc> desc_) {
 	assert(not std::isnan(desc_.mipLodBias) && not std::isnan(desc_.maxAnisotropy));
 	assert(not std::isnan(desc_.minLod) && not std::isnan(desc_.maxLod));
 
-	// createSampler runs under the spin lock; acceptable as only cache misses take that path.
+	// Sampler creation runs under the spin lock; acceptable as only cache misses take that path.
 	auto guard = concurrent::SpinLock { _samplerMtx };
 
 	if (const auto it = _samplers.find(desc_); it != _samplers.end()) {

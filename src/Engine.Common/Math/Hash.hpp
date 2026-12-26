@@ -16,9 +16,6 @@ namespace hg::hash {
 	/**
 	 * Hash combine
 	 *
-	 * @author Julius
-	 * @date 30.01.2020
-	 *
 	 * @param [in,out] seed_ The seed.
 	 * @param 		   hash_ The hash.
 	 */

@@ -54,10 +54,8 @@ Result<
 		value->setType(linked->header.type);
 	}
 
-	// Warning: Experimental control-flow
 	auto cachedValue = ctx_.objectStore.add(
-		// Attention: Attach object to parent (Package Storage) invalidation cycle.
-		//clone(storage_).into<IStorage>(),
+		// Attention: Keyed by the backing package, so the archive lives until the package release has committed the changes that refer to it.
 		storage_->getBacking(),
 		::hg::move(value),
 		std::addressof(accessor_.get())
@@ -96,7 +94,6 @@ void engine::storage::releaseStaticPackArchMutation(
 
 		auto& packArch = static_cast<ref<PackageReadWriteArchive>>(accessor_.get());
 		if (packArch.getLinked().data.size <= streamsize {}) {
-			// nextLinked.changes;
 			packArch.getLinked().changes.emplace_back(
 				package::ArchiveDeltaAdd {
 					.where = streamoff {},
@@ -105,7 +102,6 @@ void engine::storage::releaseStaticPackArchMutation(
 			);
 
 		} else {
-			// maybeLinked.changes;
 			packArch.getLinked().changes.emplace_back(
 				package::ArchiveDeltaReplace {
 					.where = streamoff {},

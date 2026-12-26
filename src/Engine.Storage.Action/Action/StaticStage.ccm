@@ -10,13 +10,9 @@ import :Access.IoResourceAccessor;
 export namespace hg::engine::storage::system {
 	/**
 	 *
-	 * @warning We are currently unable to use plane function pointers, as we cannot non-null instantiate them
+	 * @warning We are currently unable to use plain function pointers, as we cannot non-null instantiate them
 	 *				only based on the captured type.
 	 *
-	 * @tparam StorageType_
-	 * @tparam AcqFn_
-	 * @tparam ResourceType_
-	 * @tparam RelFn_
 	 */
 	template <
 		class StorageType_,

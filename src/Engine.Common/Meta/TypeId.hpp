@@ -11,11 +11,7 @@ import std;
 namespace hg {
 	/**
 	 * A class type identifier.
-	 *
-	 * @author Julius
-	 * @date 06.09.2020
 	 */
-	//typedef size_t type_id;
 	struct type_id {
 		constexpr type_id() noexcept :
 			data(0) {}
@@ -57,7 +53,6 @@ namespace hg {
 			return data != other_.data;
 		}
 
-		// TODO: Check whether data could be const to make type_id immutable
 		u64 data;
 	};
 
@@ -65,11 +60,8 @@ namespace hg {
 		/**
 		 * Fnv-1a 86
 		 *
-		 * @author Julius
-		 * @date 06.09.2020
-		 *
-		 * @param  str_ The.
-		 * @param  count_ Number of.
+		 * @param  str_ The characters.
+		 * @param  count_ Number of characters.
 		 *
 		 * @returns A type_id.
 		 */
@@ -85,11 +77,8 @@ namespace hg {
 	/**
 	 * Cast that converts the given const char* to a ""_typeId
 	 *
-	 * @author Julius
-	 * @date 06.09.2020
-	 *
-	 * @param  str_ The.
-	 * @param  count_ Number of.
+	 * @param  str_ The characters.
+	 * @param  count_ Number of characters.
 	 *
 	 * @returns The result of the operation.
 	 */
@@ -126,9 +115,6 @@ namespace hg {
 namespace std {
 	/**
 	 * Specific less check for type_id
-	 *
-	 * @author Julius
-	 * @date 13.09.2021
 	 */
 	template <>
 	struct less<hg::type_id> {
@@ -139,24 +125,11 @@ namespace std {
 
 	/**
 	 * Specific hash of type_id
-	 *
-	 * @author Julius
-	 * @date 13.09.2021
 	 */
 	template <>
 	struct hash<hg::type_id> {
 		[[nodiscard]] constexpr std::size_t operator()(const hg::type_id& value_) const noexcept {
 			// We assume that type_id was created by literal, which will result in constexpr of FNV-1a, which is already a suitable hash
-			/*
-			hg::u64 dst[2];
-			hg::hash::murmur3_x64_128(
-			    &value_,
-			    sizeof(decltype(hg::type_id::data)),
-			    0x9FB21C651E98DF25uL,
-			    &dst
-			);
-			return dst[0];
-			 */
 			return value_.data;
 		}
 	};

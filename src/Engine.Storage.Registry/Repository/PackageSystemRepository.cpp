@@ -29,7 +29,6 @@ std::span<const engine::storage::UrlScheme> PackageSystemRepository::getUrlSchem
 }
 
 std::span<const u64> PackageSystemRepository::getRegisteredUrlScheme() const noexcept {
-	// Warning: We just assume that we register the "package" scheme with the fnv1a compile-time hash...
 	constexpr static auto scheme = "package"_cs.hash();
 	return std::span { &scheme, 1uLL };
 }

@@ -75,7 +75,6 @@ namespace SerializationModule {
 		s64 t7 = 0x0;
 		float t8 = 0.F;
 		double t9 = 0.;
-		// TODO: EnumValueType t10 = EnumValueType::eEntryTwo;
 		EnumValueU8 t10 = EnumValueU8::eEntryZero;
 	};
 }
@@ -97,7 +96,6 @@ namespace hg::engine::serialization {
 		defineValue<LayoutDefineValueType::eInt64>(offsetof(TestSerialAsset, t7));
 		defineValue<LayoutDefineValueType::eFloat>(offsetof(TestSerialAsset, t8));
 		defineValue<LayoutDefineValueType::eDouble>(offsetof(TestSerialAsset, t9));
-		// TODO: defineValue<LayoutDefineValueType::eEnum>(offsetof(TestSerialAsset, t10));
 		defineValue<LayoutDefineValueType::eUInt8>(offsetof(TestSerialAsset, t10));
 	}
 }
@@ -123,7 +121,6 @@ namespace SerializationModule {
 		writeAsset->t7 = -0x4;
 		writeAsset->t8 = 2.345678F;
 		writeAsset->t9 = -8.765432;
-		// TODO: writeAsset->t10 = EnumValueType::eEntryTwo;
 		writeAsset->t10 = EnumValueU8::eEntryTwo;
 
 		arch << writeAsset;
@@ -270,7 +267,6 @@ namespace hg::engine::serialization {
 		using namespace ::SerializationModule;
 		using namespace ::hg::engine::serialization::layout;
 
-		// TODO: make define for sub objects
 		defineValue<LayoutDefineValueType::eUInt64>(offsetof(TestSubTypePayload, p0));
 		defineValue<LayoutDefineValueType::eUInt64>(offsetof(TestSubTypePayload, p1));
 		defineValue<LayoutDefineValueType::eFloat>(offsetof(TestSubTypePayload, f0));
@@ -435,7 +431,6 @@ namespace hg::engine::serialization {
 		subLayout->reflect().storeType<TestSubTypePayload>();
 		subLayout->describe();
 
-		// TODO: make define for sub objects
 		defineSlice<std::list<TestSubTypePayload>>(offsetof(TestSerialSubTypeSliceAsset, payload), subLayout);
 	}
 }
@@ -508,7 +503,6 @@ namespace hg::engine::serialization {
 		subLayout->reflect().storeType<TestSubTypePayload>();
 		subLayout->describe();
 
-		// TODO: make define for sub objects
 		defineSlice<Vector<TestSubTypePayload>>(offsetof(TestSerialSubTypeVectorizedSliceAsset, payload), subLayout);
 	}
 }
@@ -523,7 +517,6 @@ namespace SerializationModule {
 		TypedLayoutArchive<TestSerialSubTypeVectorizedSliceAsset> arch { archive, &layout };
 
 		auto writeAsset = new TestSerialSubTypeVectorizedSliceAsset();
-		//writeAsset->payload.resize(200'000'000, { 1231uLL, 738956uLL, 2.32906F, 9230.35F });
 		writeAsset->payload.resize(2'000, { 1231uLL, 738956uLL, 2.32906F, 9230.35F });
 
 		const auto writeStart { std::chrono::high_resolution_clock::now() };
@@ -593,7 +586,6 @@ namespace hg::engine::serialization {
 		subLayout->reflect().storeType<u8>();
 		subLayout->describe();
 
-		// TODO: make define for sub objects
 		defineSlice<string>(offsetof(TestSerialSubTypeStringAsset, payload), subLayout);
 	}
 }
@@ -1440,11 +1432,6 @@ namespace SerializationModule {
 
 			EXPECT_FALSE(slot.hasRecordSlot("unknown"));
 			EXPECT_TRUE(slot.hasRecordSlot("known"));
-
-			/*
-			auto test = slot.getSlot<string>("unknown");
-			EXPECT_EQ(test.slot(), nullptr);
-			 */
 		}
 	}
 

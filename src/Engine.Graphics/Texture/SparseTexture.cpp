@@ -3,8 +3,6 @@
 #include "SparseTexturePage.hpp"
 #include "SparseTextureView.hpp"
 
-// TODO: Remove
-
 import Engine.Asserts;
 import Engine.Common;
 import Engine.Core;
@@ -200,7 +198,6 @@ nmpt<SparseTexturePage> SparseTexture::makeOpaquePage(u32 layer_) {
 	for (u32 mip { 0 }; mip < _mipTailFirstLod; ++mip) {
 		extent.x >>= 1uL;
 		extent.y >>= 1uL;
-		//extent.z >>= 1uL;
 	}
 
 	/**
@@ -232,7 +229,7 @@ nmpt<SparseTexturePage> SparseTexture::makeOpaquePage(u32 layer_) {
 	return result;
 }
 
-// Warning: TODO: Rewrite !?!
+// Only works for the whole texture: `offset_` must be zero and `extent_` the full extent.
 void SparseTexture::assureTiledPages(u32 layer_, math::uivec2 mipLevels_, math::uivec3 offset_, math::uivec3 extent_) {
 
 	assert(offset_.zero());
@@ -347,8 +344,7 @@ void SparseTexture::selectPages(
 			continue;
 		}
 
-		// TODO: Validate offset
-		// TODO: Validate extent
+		// `offset_` and `extent_` are ignored, all pages of the selected layers and mips are returned.
 
 		pages_.emplace_back(entry.get());
 	}
@@ -560,16 +556,10 @@ void SparseTexture::updateBindingData() {
 
 	for (const auto& page : _changedPages) {
 
-		// TODO: Check residential `(page->residential())`
-		// TODO: Check changed memory state `(page->memoryChanged())`
-
 		_bindings.push_back(page->vkSparseImageMemoryBind());
 	}
 
 	for (const auto& page : _changedOpaquePages) {
-
-		// TODO: Check residential `(page->residential())`
-		// TODO: Check changed memory state `(page->memoryChanged())`
 
 		_opaqueBindings.push_back(page->vkSparseMemoryBind());
 	}

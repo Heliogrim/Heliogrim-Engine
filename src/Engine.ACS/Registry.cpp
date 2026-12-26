@@ -196,7 +196,7 @@ Opt<Handle> Registry::findHandle(ref<const ActorGuid> guid_) const noexcept {
 }
 
 void Registry::hackActorInit(cref<ActorInitializer> initializer_, cref<ActorGuid> guid_) const noexcept {
-	// Warning: Hotfix - Hack
+	// Writes through const: the actor constructor reads its guid from the initializer.
 	const_cast<ref<ActorInitializer>>(initializer_)._guid = guid_;
 }
 

@@ -14,18 +14,12 @@ namespace hg {
 	/**
 	 * Executes the given function as task asynchronously
 	 *
-	 * @author Julius
-	 * @date 23.10.2021
-	 *
 	 * @param  function_ The function to execute.
 	 */
 	extern void execute(_Inout_ mref<execute_function_type> function_);
 
 	/**
 	 * Executes the given function as task asynchronously
-	 *
-	 * @author Julius
-	 * @date 23.10.2021
 	 *
 	 * @param  function_ The function to execute.
 	 */
@@ -34,9 +28,6 @@ namespace hg {
 	/**
 	 * Executes the given task asynchronously
 	 *
-	 * @author Julius
-	 * @date 23.10.2021
-	 *
 	 * @param  task_ The task to execute.
 	 */
 	extern void execute(_Inout_ mref<Task> task_);
@@ -44,18 +35,12 @@ namespace hg {
 	/**
 	 * Executes the given repetitive task asynchronously
 	 *
-	 * @author Julius
-	 * @date 23.10.2021
-	 *
 	 * @param  task_ The task to execute repetitively.
 	 */
 	extern void execute(_Inout_ mref<RepetitiveTask> task_);
 
 	/**
 	 * Executes the given tick task asynchronously
-	 *
-	 * @author Julius
-	 * @date 23.10.2021
 	 *
 	 * @param  task_ The task to execute tick based.
 	 */

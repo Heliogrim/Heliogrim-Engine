@@ -13,7 +13,6 @@ namespace hg::engine::accel {
 
 		/**/
 
-		// TODO: Rework
 		cref<Vector<vk::ClearValue>> clearValues {};
 	};
 }

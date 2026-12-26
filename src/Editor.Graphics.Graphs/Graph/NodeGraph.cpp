@@ -45,7 +45,6 @@ void NodeGraph::exposeNodes() noexcept {
 
 [[nodiscard]] static bool isInputNode(const ptr<const Node> node_) {
 
-	// TODO: Replace with reflected type id checks
 	const auto typeName = node_->getNodeTypeName();
 
 	if (typeName == "SubGraphInputNode"sv) {
@@ -56,7 +55,6 @@ void NodeGraph::exposeNodes() noexcept {
 
 [[nodiscard]] static bool isOutputNode(const ptr<const Node> node_) {
 
-	// TODO: Replace with reflected type id checks
 	const auto typeName = node_->getNodeTypeName();
 
 	if (typeName == "SubGraphOutputNode"sv) {

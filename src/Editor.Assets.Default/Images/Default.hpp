@@ -19,7 +19,7 @@ namespace hg::editor::assets::image {
 
 	template <engine::assets::IsAsset AssetType_>
 	[[nodiscard]] decltype(auto) resolveRuntimeAsset(cref<AssetGuid> guid_) {
-		// TODO: Make type safe casts...
+		// Unchecked downcast: the guid must name an asset of AssetType_.
 		return resolveRuntimeAsset(*engine::Engine::getEngine(), guid_).and_then(
 			[](auto&& val_) {
 				return Some(val_.template into<AssetType_>());

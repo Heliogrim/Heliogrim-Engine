@@ -101,7 +101,6 @@ bool InputSelect::isFocusable() const noexcept {
 }
 
 EventReply InputSelect::invokeOnFocus(cref<FocusEvent> event_) {
-	// TODO: Check whether we still need this | Could replace mount button up
 	return Input::invokeOnFocus(event_);
 }
 EventReply InputSelect::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {

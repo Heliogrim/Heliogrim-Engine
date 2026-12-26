@@ -104,9 +104,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Create an sub-resource view of this virtual texture
 		 *
-		 * @author Julius
-		 * @date 22.06.2022
-		 *
 		 * @param layers_ The set of layers `[min, max]` to include
 		 * @param mipLevels_ The set of mip levels `[min, max]` to include
 		 *
@@ -122,9 +119,6 @@ namespace hg::engine::graphics {
 		 *
 		 * @details This method is explicitly for usage with non-layered 2d textures.
 		 *  It will create a view for a spatial sub-resource of the original texture.
-		 *
-		 * @author Julius
-		 * @date 22.06.2022
 		 *
 		 * @returns A unique pointer to the created view.
 		 */
@@ -190,8 +184,6 @@ namespace hg::engine::graphics {
 		u32 _mipTailOffset;
 		u32 _mipTailStride;
 
-		// TODO: Check whether we want to combine the mip tail into one struct
-
 	public:
 		[[nodiscard]] const decltype(_granularity) granularity() const noexcept;
 
@@ -241,7 +233,7 @@ namespace hg::engine::graphics {
 		void updateBindingData();
 
 	public:
-		// TODO: Remove / Deprecated
+		// Blocks the caller until the bind has finished (fence wait).
 		void enqueueBindingSync(const ptr<CommandQueue> queue_);
 	};
 }

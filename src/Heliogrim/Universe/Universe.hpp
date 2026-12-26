@@ -26,9 +26,6 @@ namespace hg {
 	public:
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 24.10.2021
 		 */
 		Universe();
 
@@ -40,9 +37,6 @@ namespace hg {
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 24.10.2021
 		 */
 		~Universe() noexcept = default;
 
@@ -50,20 +44,14 @@ namespace hg {
 		/**
 		 * Copy Assignment operator
 		 *
-		 * @author Julius
-		 * @date 24.10.2021
-		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		ref<Universe> operator=(cref<Universe> other_) = default;
 
 		/**
 		 * Move Assignment operator
 		 *
-		 * @author Julius
-		 * @date 24.10.2021
-		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		ref<Universe> operator=(mref<Universe> other_) noexcept = default;
 
@@ -80,9 +68,6 @@ namespace hg {
 		/**
 		 * Gets the internal state
 		 *
-		 * @author Julius
-		 * @date 04.12.2022
-		 *
 		 * @returns A reference to the internal managed universe representation
 		 */
 		[[nodiscard]] cref<decltype(_internal)> unwrap() const noexcept;
@@ -96,9 +81,6 @@ namespace hg {
 	public:
 		/**
 		 * Tries to add the given actor to this universe
-		 *
-		 * @author Julius
-		 * @date 01.12.2021
 		 *
 		 * @param actor_ The actor to add.
 		 *
@@ -136,9 +118,6 @@ namespace hg {
 	/**
 	 * Gets a universe instance by it's guid
 	 *
-	 * @author Julius
-	 * @date 25.11.2021
-	 *
 	 * @param guid_ The guid of the universe to lookup.
 	 *
 	 * @returns A future, containing a universe instance
@@ -149,7 +128,6 @@ namespace hg {
 		mref<Universe> universe_
 	);
 
-	/* Warning: Experimental Feature */
 	/**
 	 * Set's the universe of a core session
 	 *
@@ -165,20 +143,13 @@ namespace hg {
 	 *  to the described problems. This might result in a full schedule tick to complete the
 	 *  required changes.
 	 *
-	 * @author Julius
-	 * @date 10.12.2022
-	 *
 	 * @param session_ The session where to set the current universe
 	 * @param universe_ The universe to use next.
 	 */
 	extern void SetUniverse(_Inout_ ref<Session> session_, _In_ cref<Universe> universe_);
 
-	/* Warning: Experimental Feature */
 	/**
 	 * Transition from the session's current universe to another one
-	 *
-	 * @author Julius
-	 * @date 10.12.2022
 	 *
 	 * @see ::hg::SetUniverse(...)
 	 */

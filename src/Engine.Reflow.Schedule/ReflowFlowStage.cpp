@@ -41,7 +41,6 @@ void ReflowFlowStage::staticDispatch(cref<StaticStageDispatcher> dispatcher_) {
 				/**/
 
 				if (!manager) {
-					// TODO: return false;
 					return true;
 				}
 
@@ -50,13 +49,7 @@ void ReflowFlowStage::staticDispatch(cref<StaticStageDispatcher> dispatcher_) {
 				const auto& wnds = manager->_windows;
 				for (const auto& boundWnd : wnds) {
 
-					/*
-					reflow::StyleKeyStack stack {};
-					boundWnd->window->flow(ctx, clientSize, clientSize, stack);
-					 */
-
 					const math::vec2 clientSize = boundWnd->window->getClientSize();
-					//auto start = std::chrono::high_resolution_clock::now();
 
 					ReflowState state {};
 					auto layoutContext = reflow::LayoutContext {
@@ -67,14 +60,6 @@ void ReflowFlowStage::staticDispatch(cref<StaticStageDispatcher> dispatcher_) {
 
 					state.setRenderTick(ReflowEngine::getGlobalRenderTick());
 					ReflowEngine::tick(state, boundWnd->window, std::move(layoutContext));
-
-					/*
-					auto end = std::chrono::high_resolution_clock::now();
-					IM_DEBUG_LOGF(
-						"Next Flex-Flow took: {}",
-						std::chrono::duration_cast<std::chrono::microseconds>(end - start)
-					);
-					*/
 				}
 
 				return true;
@@ -84,7 +69,6 @@ void ReflowFlowStage::staticDispatch(cref<StaticStageDispatcher> dispatcher_) {
 }
 
 void ReflowFlowStage::dynamicDispatch(cref<DynamicStageDispatcher> dispatcher_) {
-	// TODO:
 }
 
 namespace hg::engine::reflow {

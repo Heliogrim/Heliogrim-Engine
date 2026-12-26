@@ -182,7 +182,6 @@ export namespace hg::engine::assets::system {
 		template <typename IndexType_ = Index_> requires (not IndexTrait<IndexType_>::unique) &&
 			IndexTrait<IndexType_>::multiple
 		[[nodiscard]] bool slowContains([[maybe_unused]] nmpt<Asset> asset_) const noexcept {
-			// using index_trait_type = IndexTrait<IndexType_>;
 			// Attention: We won't support this currently as this is only internal behaviour, unused and we expect the
 			// Attention:	corresponding implementation to be "slow"
 			::hg::panic();
@@ -279,7 +278,6 @@ export namespace hg::engine::assets::system {
 			iter->second.erase(subRange.end(), iter->second.end());
 
 			if (iter->second.empty()) {
-				//_table.erase(index_trait_type::project(asset_));
 				_table.erase(iter);
 			}
 		}
@@ -335,7 +333,6 @@ export namespace hg::engine::assets::system {
 			auto iter = _table.begin();
 			for (; iter != end; ++iter) {
 
-				//auto projected = trait_type::project(*iter);
 				const auto& projected = iter->first;
 				const auto compared = trait_type::compare(index_, projected);
 
@@ -372,7 +369,6 @@ export namespace hg::engine::assets::system {
 			auto iter = _table.begin();
 			for (; iter != end; ++iter) {
 
-				//auto projected = index_trait_type::project(*iter);
 				auto projected = iter->first;
 				const auto compared = index_trait_type::compare(index_, projected, options_);
 
@@ -428,7 +424,6 @@ export namespace hg::engine::assets::system {
 			auto iter = _table.begin();
 			for (; iter != end; ++iter) {
 
-				//auto projected = index_trait_type::project(*iter);
 				auto projected = iter->first;
 				const auto compared = index_trait_type::compare(index_, projected, options_);
 

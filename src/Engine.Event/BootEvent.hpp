@@ -14,10 +14,7 @@ namespace hg {
 
 	public:
 		/**
-		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 11.10.2021
+		 * Constructor taking the session.
 		 *
 		 * @param  session_ The session.
 		 */
@@ -27,9 +24,6 @@ namespace hg {
 		/**
 		 * Copy Constructor
 		 *
-		 * @author Julius
-		 * @date 11.10.2021
-		 *
 		 * @param  other_ The other.
 		 */
 		BootEvent(cref<BootEvent> other_) noexcept = default;
@@ -37,18 +31,12 @@ namespace hg {
 		/**
 		 * Move Constructor
 		 *
-		 * @author Julius
-		 * @date 11.10.2021
-		 *
 		 * @param  other_ The other.
 		 */
 		BootEvent(mref<BootEvent> other_) noexcept = default;
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 11.10.2021
 		 */
 		~BootEvent() noexcept override = default;
 
@@ -56,24 +44,18 @@ namespace hg {
 		/**
 		 * Copy Assignment operator
 		 *
-		 * @author Julius
-		 * @date 11.10.2021
-		 *
 		 * @param  other_ The other.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		BootEvent& operator=(cref<BootEvent> other_) = default;
 
 		/**
 		 * Move Assignment operator
 		 *
-		 * @author Julius
-		 * @date 11.10.2021
-		 *
 		 * @param  other_ The other.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		BootEvent& operator=(BootEvent&& other_) noexcept = default;
 

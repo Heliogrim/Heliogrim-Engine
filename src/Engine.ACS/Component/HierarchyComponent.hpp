@@ -20,7 +20,6 @@ namespace hg {
 	class Actor;
 	class ActorClass;
 
-	// Question: Do we still need the HierarchyComponent do be available, or should we fuse it with the SceneComponent?
 	class HierarchyComponent :
 		public InheritMeta<HierarchyComponent, LogicComponent> {
 	public:

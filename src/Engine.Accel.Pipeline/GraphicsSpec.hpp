@@ -7,7 +7,5 @@ import Engine.Accel.Effect;
 namespace hg::engine::accel {
     struct GraphicsSpec final {
         DepthCompareOp depthCompareOp;
-
-        // TODO: Stencil States
     };
 }

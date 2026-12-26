@@ -146,7 +146,7 @@ void VScrollBox::applyLayout(ref<ReflowState> state_) {
 
 	/**/
 
-	// Warning: This is a bit hacky and unclean
+	// Shift layoutOffset by the scroll distance for this layout call only; it is restored below.
 	const auto preserveOffset = getLayoutState().layoutOffset;
 	getLayoutState().layoutOffset.y -= (_scrollValue * _overflow);
 
@@ -163,7 +163,7 @@ void VScrollBox::applyLayout(ref<ReflowState> state_) {
 		children()
 	);
 
-	// Warning: This is the offset restoration corresponding to the hack above
+	// Restore the unscrolled offset.
 	getLayoutState().layoutOffset = preserveOffset;
 }
 
@@ -180,7 +180,7 @@ EventReply VScrollBox::invokeOnWheel(ref<const WheelEvent> event_) {
 	}
 
 	constexpr float scrollInvSpeed = 32.F;
-	const auto diff { event_._value * (/* _overflow /  */scrollInvSpeed) };
+	const auto diff { event_._value * (scrollInvSpeed) };
 	const auto normalized { diff.y / _overflow };
 
 	_scrollValue -= normalized;

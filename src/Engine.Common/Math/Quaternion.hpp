@@ -1,6 +1,5 @@
 #pragma once
 #include <stdint.h>
-//#include <complex>
 
 #include "MathDefaultDefine.hpp"
 #include "Vector.hpp"
@@ -30,9 +29,6 @@ namespace hg::math {
 
 	/**
 	 * A quaternion t.
-	 *
-	 * @author Julius
-	 * @date 16.01.2020
 	 *
 	 * @tparam T Generic type parameter.
 	 */
@@ -64,18 +60,12 @@ namespace hg::math {
 
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 */
 		constexpr quaternion_t() noexcept :
 			_quat() {}
 
 		/**
 		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  x_ The x coordinate.
 		 * @param  y_ (Optional) The y coordinate.
@@ -99,9 +89,6 @@ namespace hg::math {
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 */
 		~quaternion_t() = default;
 
@@ -132,9 +119,6 @@ namespace hg::math {
 		/**
 		 * Gets the pitch
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @returns A value_type.
 		 */
 		value_type pitch() const {
@@ -143,9 +127,6 @@ namespace hg::math {
 
 		/**
 		 * Gets the yaw in radians
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @returns A value_type.
 		 */
@@ -156,9 +137,6 @@ namespace hg::math {
 		/**
 		 * Gets the roll in radians
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @returns A value_type.
 		 */
 		value_type roll() const {
@@ -167,9 +145,6 @@ namespace hg::math {
 
 		/**
 		 * Gets the euler angles in radians
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @returns A vec3_t&lt;value_type&gt;
 		 */
@@ -183,9 +158,6 @@ namespace hg::math {
 
 		/**
 		 * Euler angles to quaternion
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  angles_ The angles.
 		 *
@@ -212,9 +184,6 @@ namespace hg::math {
 		/**
 		 * Addition assignment operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns The result of the operation.
@@ -226,9 +195,6 @@ namespace hg::math {
 
 		/**
 		 * Subtraction assignment operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -242,9 +208,6 @@ namespace hg::math {
 		/**
 		 * Multiplication assignment operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns The result of the operation.
@@ -256,9 +219,6 @@ namespace hg::math {
 
 		/**
 		 * Division assignment operator
-		 *
-		 * @author Julius
-		 * @date 16.01.2020
 		 *
 		 * @param  other_ The other.
 		 *
@@ -272,9 +232,6 @@ namespace hg::math {
 		/**
 		 * Multiplication operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns The result of the operation.
@@ -287,9 +244,6 @@ namespace hg::math {
 		/**
 		 * Division operator
 		 *
-		 * @author Julius
-		 * @date 16.01.2020
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns The result of the operation.
@@ -299,11 +253,6 @@ namespace hg::math {
 			return result /= other_;
 		}
 
-		// union {
-		// 	struct {
-		// 		value_type a, b, c, d;
-		// 	};
-		// };
 		glm::tquat<value_type, glm::highp> _quat;
 	};
 

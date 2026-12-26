@@ -26,26 +26,12 @@ namespace hg {
 		return uptr<Ty_>(new Ty_ { std::forward<Args_>(args_)... });
 	}
 
-	/*
-	template <class Ty, class... Args>
-	uptr<Ty> make_uptr(Args&&... args_) {
-	    return std::make_unique<Ty>(std::forward<Args>(args_)...);
-	}
-	 */
-
 	/* Shared Pointer (STD) */
 
 	template <CompleteType Ty_, class... Args_> requires std::is_constructible_v<Ty_, Args_...>
 	sptr<Ty_> make_sptr(Args_&&... args_) {
 		return std::make_shared<Ty_>(std::forward<Args_>(args_)...);
 	}
-
-	/*
-	template <class Ty_, class... Args_> requires std::is_constructible_v<sptr<Ty_>, Args_...>
-	sptr<Ty_> make_sptr(Args_&&... args_) {
-	    return std::make_shared<Ty_>(std::forward<Args_>(args_)...);
-	}
-	 */
 
 	/* Shared Memory References */
 
@@ -69,7 +55,7 @@ namespace hg {
 	template <CompleteType Ty, class... Args> requires std::is_constructible_v<Ty, Args...>
 	smr<Ty> make_smr(Args&&... args_) {
 		return (new SharedMemoryReferenceCtrlBlock<Ty>(
-			// TODO: Check whether we get problems with types which differ between aggregate and list construction e.g std::vector<...>
+			// Brace init: a type with an initializer_list constructor (e.g. std::vector) may pick it over the intended one.
 			new Ty { std::forward<Args>(args_)... }
 		))->acq();
 	}

@@ -6,7 +6,6 @@ import Engine.Reflect;
 #endif
 
 namespace hg::engine::render::cmd {
-	//template <typename Type_> requires std::derived_from<Type_, ClassMetaBase>
 	template <typename Type_>
 	using RCmdRef = Arc<Type_>;
 }

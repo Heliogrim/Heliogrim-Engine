@@ -50,7 +50,6 @@ EffectCompileResult EffectCompiler::compile(
 
 	if (not request_.spec->targetSymbols().empty()) {
 
-		// TODO: Check whether we can generate a subpass using IR breakpoints to pass data with carrier functions
 		Vector<StageOutput> exports {};
 		request_.effect->enumerateExportSymbols(exports);
 
@@ -63,8 +62,7 @@ EffectCompileResult EffectCompiler::compile(
 		}
 	}
 
-	// Warning: Move into stage composer
-	// Warning: Temporary Solution
+	// Identity mapping: every symbol keeps its own id.
 	EffectCompileResultAlias aliasing {}; {
 		Vector<nmpt<const lang::Symbol>> symbols {};
 		request_.effect->enumerateImportSymbols(reinterpret_cast<ref<Vector<StageInput>>>(symbols));
@@ -113,17 +111,12 @@ EffectCompileResult EffectCompiler::compile(
 	//  Binding layouts should be based on group and rate information, which should be present
 	//  We might have to relate to exposed symbol properties, due to lack of information.
 
-	// TODO: If there is a present set of targeted export symbols, we have to back-propagate those requirements. \
+	// TODO: If there is a present set of targeted export symbols, we have to back-propagate those requirements.
 	//  Therefore, we are required to strip down all present stages of the provided effect, to just support the expected
 	//  exports. If we have leftovers, we should trim them as well to prevent additional resource allocations or speculatively
 	//  expose them. If no subset is provided, fast-forward the instructions and resources.
 
-	// TODO: Check whether we want to generate the derivates before creating the target acceleration pass, cause we might \
-	//  end up in a situation where we could strip down a complex shader-staging to a single compute instance.
-
-	// Warning: We need to parse the shader code before the composing, cause composing is used to restructure and reduce the input.
-	// Warning: Do we need to double parse the shader code? Using visual graph programming would give a an ir graph representation,
-	// Warning:     which should be already enough; But textual shader input might not be transformable beforehand...
+	// The shader code must be parsed before composing, because composing restructures and reduces the input.
 
 	// Accel Graph          -> IR \/
 	// Accel Code -> Parser -> IR -> Compose Enrichment ( Profile Definitions, Specializations ) -> Composing ( Restructure, Reducing )
@@ -141,7 +134,7 @@ EffectCompileResult EffectCompiler::compile(
 		request_.tier
 	);
 
-	// An empty artifact signals a failed compose (already logged by the composer).
+	// A missing artifact signals a failed compose (already logged by the composer).
 	if (not artifact.has_value()) {
 		return { .flag = EffectCompileResultFlag::eFailed };
 	}

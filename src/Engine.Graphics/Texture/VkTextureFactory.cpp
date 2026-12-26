@@ -276,7 +276,7 @@ ref<SparseTexture> VkTextureFactory::buildView(
     };
 
     const vk::ImageSubresourceRange isr {
-        /*texture_.buffer()._vkAspect,*/ vk::ImageAspectFlagBits::eColor,
+        vk::ImageAspectFlagBits::eColor,
         0,
         texture_.mipLevels(),
         0,
@@ -388,7 +388,7 @@ ref<SparseTextureView> VkTextureFactory::buildView(
     /**/
 
     const vk::ImageSubresourceRange isr {
-        /*texture_.buffer()._vkAspect,*/ vk::ImageAspectFlagBits::eColor,
+        vk::ImageAspectFlagBits::eColor,
         mipLevels.min,
         (mipLevels.max - mipLevels.min) + 1uL,
         layers.min,
@@ -548,15 +548,8 @@ ptr<SparseTexture> VkTextureFactory::buildVirtual(const SparseTextureBuildPayloa
         )
     };
 
-    // TODO: copy aspects for sparse image binding
-    // -> buffer._vkAspect = payload_.vkAspect;
+    // TODO: payload_.vkAspect is ignored; the view below always uses eColor.
 
-    // TODO: track meta attributes of underlying resources like
-    // -> vk::ImageTiling, vk::ImageLayout, vk::ImageUsage
-
-    /**
-     * TODO: Remove
-     */
     {
         const vk::ComponentMapping cm {
             vk::ComponentSwizzle::eR,

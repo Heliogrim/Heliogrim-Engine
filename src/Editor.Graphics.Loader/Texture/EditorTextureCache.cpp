@@ -83,7 +83,6 @@ EditorTextureCache::stream_response_type::type EditorTextureCache::operator()(
 		_cacheCtrl->markAsUsed(static_cast<ptr<const engine::graphics::TextureResource>>(request_.get()), std::move(sub)) ==
 		engine::graphics::cache::StreamCacheResultType::eResidential
 	) {
-		// return result.value();
 		return;
 	}
 

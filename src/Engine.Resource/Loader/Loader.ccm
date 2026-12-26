@@ -174,14 +174,6 @@ export namespace hg::engine::resource::loader {
 				);
 			}
 
-			/*
-			return make_smr(
-			    static_cast<const ptr<type_base>>(this)->operator()(
-			        std::move(static_cast<request_type>(asset_)),
-			        std::move(*static_cast<ptr<options_type>>(options_))
-			    )
-			);
-			 */
 			return {};
 		}
 	};

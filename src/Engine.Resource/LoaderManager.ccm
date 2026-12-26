@@ -30,17 +30,11 @@ export namespace hg::engine::resource {
 	public:
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 30.08.2021
 		 */
 		explicit LoaderManager(_In_ cref<StorageModule> storageModule_);
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 30.08.2021
 		 */
 		~LoaderManager();
 
@@ -66,9 +60,6 @@ export namespace hg::engine::resource {
 		/**
 		 * Registers the given loader for the referenced typeId
 		 *
-		 * @author Julius
-		 * @date 30.08.2021
-		 *
 		 * @param  typeId_ The asset_type_id.
 		 * @param  loader_ The loader.
 		 *
@@ -81,18 +72,8 @@ export namespace hg::engine::resource {
 			return this->registerLoader(AssetType_::typeId, loader_);
 		}
 
-		/*
-		template <assets::IsStreamableAsset AssetType_>
-		bool registerLoader(cref<sptr<StreamLoader<AssetType_>>> loader_) noexcept {
-		    return this->registerLoader(AssetType_::typeId, loader_);
-		}
-		 */
-
 		/**
 		 * Unregisters the given loader for all typeIds
-		 *
-		 * @author Julius
-		 * @date 30.08.2021
 		 *
 		 * @param  loader_ The loader.
 		 *
@@ -102,9 +83,6 @@ export namespace hg::engine::resource {
 
 		/**
 		 * Unregisters the given loader for the referenced typeId
-		 *
-		 * @author Julius
-		 * @date 30.08.2021
 		 *
 		 * @param  typeId_ Identifier for the type.
 		 *
@@ -120,14 +98,8 @@ export namespace hg::engine::resource {
 	public:
 		// TODO: Future<ptr<res::Resource>> `preload|load|loadImmediately` (typeId_, guid_, ...args_?)
 
-		// template<typename ...Args_>
-		// Future<ptr<res::Resource>> load(cref<type_id> typeId_, cref<asset_guid> guid_, mref<Args_> ...args_);
-
 		/**
 		 * Preloads the requested resource underlying of given asset
-		 *
-		 * @author Julius
-		 * @date 07.12.2021
 		 *
 		 * @param asset_ The asset from where to load the underlying resource.
 		 * @param options_ (Optional) Options for controlling the loading operation.
@@ -139,9 +111,6 @@ export namespace hg::engine::resource {
 		/**
 		 * Loads the requested resource underlying of given asset
 		 *
-		 * @author Julius
-		 * @date 07.12.2021
-		 *
 		 * @param asset_ The asset from where to load the underlying resource.
 		 * @param options_ (Optional) Options for controlling the loading operation.
 		 *
@@ -151,9 +120,6 @@ export namespace hg::engine::resource {
 
 		/**
 		 * Loads the requested resource underlying of given asset immediately
-		 *
-		 * @author Julius
-		 * @date 07.12.2021
 		 *
 		 * @param asset_ The asset from where to load the underlying resource.
 		 * @param options_ (Optional) Options for controlling the loading operation.

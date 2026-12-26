@@ -18,7 +18,7 @@ namespace hg::engine::assets {
 		constexpr AssetUrl(
 			auto&& assetPath_,
 			auto&& assetName_
-			// Error: (MSVC) ) noexcept(std::is_nothrow_constructible_v<AssetPath, decltype(assetPath_)&&> && std::is_nothrow_constructible_v<AssetName, decltype(assetName_)&&>) :
+			// Unconditionally noexcept: a throwing AssetPath or AssetName construction terminates.
 		) noexcept :
 			_path(::hg::forward<decltype(assetPath_)>(assetPath_)),
 			_name(::hg::forward<decltype(assetName_)>(assetName_)) {}

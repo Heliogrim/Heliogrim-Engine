@@ -42,9 +42,6 @@ namespace hg::math {
 		/**
 		 * Check if point intersects spherical
 		 *
-		 * @author Julius
-		 * @date 27.03.2021
-		 *
 		 * @param  position_ The position.
 		 *
 		 * @returns True if it succeeds, false if it fails.
@@ -53,9 +50,6 @@ namespace hg::math {
 
 		/**
 		 * Check if spherical volume intersects spherical
-		 *
-		 * @author Julius
-		 * @date 27.03.2021
 		 *
 		 * @param  position_ The position.
 		 * @param  radius_ The radius.
@@ -67,9 +61,6 @@ namespace hg::math {
 		/**
 		 * Check if other Bounding intersects spherical
 		 *
-		 * @author Julius
-		 * @date 27.03.2021
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns True if it succeeds, false if it fails.
@@ -79,9 +70,6 @@ namespace hg::math {
 		/**
 		 * Check if point intersects axis-aligned bounding box
 		 *
-		 * @author Julius
-		 * @date 27.03.2021
-		 *
 		 * @param  position_ The position.
 		 *
 		 * @returns True if it succeeds, false if it fails.
@@ -90,9 +78,6 @@ namespace hg::math {
 
 		/**
 		 * Check if point with volumetric extent intersects axis-aligned bounding box
-		 *
-		 * @author Julius
-		 * @date 27.03.2021
 		 *
 		 * @param  position_ The position.
 		 * @param  extent_ The extent.
@@ -104,9 +89,6 @@ namespace hg::math {
 		/**
 		 * Check if other Bounding intersects axis-aligned bounding box
 		 *
-		 * @author Julius
-		 * @date 27.03.2021
-		 *
 		 * @param  other_ The other.
 		 *
 		 * @returns True if it succeeds, false if it fails.
@@ -115,9 +97,6 @@ namespace hg::math {
 
 		/**
 		 * Check if Bounding contains position with spherical extent fully by spherical volume
-		 *
-		 * @author Julius
-		 * @date 27.03.2021
 		 *
 		 * @param  position_ The position.
 		 * @param  radius_ The radius.
@@ -128,9 +107,6 @@ namespace hg::math {
 
 		/**
 		 * Check if Bounding contains position with extent fully by aabb
-		 *
-		 * @author Julius
-		 * @date 27.03.2021
 		 *
 		 * @param  position_ The position.
 		 * @param  extent_ The extent.
@@ -150,18 +126,12 @@ namespace hg::math {
 		/**
 		 * Gets a immutable reference to the center
 		 *
-		 * @author Julius
-		 * @date 27.03.2021
-		 *
 		 * @returns A cref&lt;vec3&gt;
 		 */
 		[[nodiscard]] cref<vec3> center() const noexcept;
 
 		/**
 		 * Gets a mutable reference to the center
-		 *
-		 * @author Julius
-		 * @date 27.03.2021
 		 *
 		 * @returns A ref&lt;vec3&gt;
 		 */
@@ -177,18 +147,12 @@ namespace hg::math {
 
 		/**
 		 * Restore length
-		 *
-		 * @author Julius
-		 * @date 27.03.2021
 		 */
 		void restoreLength();
 
 	public:
 		/**
 		 * Gets a immutable reference to the extent
-		 *
-		 * @author Julius
-		 * @date 27.03.2021
 		 *
 		 * @returns A cref&lt;vec3&gt;
 		 */
@@ -197,9 +161,6 @@ namespace hg::math {
 		/**
 		 * Gets a immutable reference to the length
 		 *
-		 * @author Julius
-		 * @date 27.03.2021
-		 *
 		 * @returns A cref&lt;vec3::value_type&gt;
 		 */
 		[[nodiscard]] cref<vec3::value_type> extentLength() const noexcept;
@@ -207,18 +168,12 @@ namespace hg::math {
 		/**
 		 * Sets the stored extent and recalculates it's length
 		 *
-		 * @author Julius
-		 * @date 27.03.2021
-		 *
 		 * @param  extent_ The extent.
 		 */
 		void setExtent(cref<vec3> extent_);
 
 		/**
 		 * Sets the stored extent and recalculate it's length
-		 *
-		 * @author Julius
-		 * @date 27.03.2021
 		 *
 		 * @param  a_ a.
 		 * @param  b_ The b.
@@ -228,9 +183,6 @@ namespace hg::math {
 		/**
 		 * Sets an extent
 		 *
-		 * @author Julius
-		 * @date 27.03.2021
-		 *
 		 * @param  x_ The x coordinate.
 		 * @param  y_ The y coordinate.
 		 * @param  z_ The z coordinate.
@@ -239,9 +191,6 @@ namespace hg::math {
 
 		/**
 		 * Applies the extent scale to the stored data
-		 *
-		 * @author Julius
-		 * @date 27.03.2021
 		 *
 		 * @param  scale_ The scale.
 		 */

@@ -34,9 +34,6 @@ namespace hg {
 		/**
 		 * Query if database contains the given guid_
 		 *
-		 * @author Julius
-		 * @date 06.10.2021
-		 *
 		 * @param  guid_ The cref&lt;asset_guid&gt; to test for containment.
 		 *
 		 * @returns True if the object is in the database, false if not.
@@ -60,7 +57,6 @@ namespace hg {
 
 			const auto queryResult = operator[](guid_);
 			if (queryResult.flags != AssetDatabaseResultType::eSuccess) {
-				// Error: X:\\Dev\\C++\\Heliogrim-CLion\\src\\Heliogrim\\Component\\Scene\\Sky\../../../Asset/GeometryAssetHandles.hpp(25,3): note: default constructor of 'StaticGeometryAssetHandle' is implicitly deleted because base class 'TypedAssetHandle< ::hg::engine::assets::StaticGeometry>' has no default constructor
 				return AssetDatabaseResult<HandleType_> { AssetDatabaseResultType::eFailed, HandleType_ {} };
 			}
 

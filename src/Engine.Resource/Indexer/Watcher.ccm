@@ -20,17 +20,11 @@ export namespace hg::engine::res {
 
 		/**
 		 * Copy Constructor
-		 *
-		 * @author Julius
-		 * @date 23.09.2021
 		 */
 		Watcher(const_reference_type) = delete;
 
 		/**
 		 * Move Constructor
-		 *
-		 * @author Julius
-		 * @date 23.09.2021
 		 */
 		Watcher(mref<value_type>) = delete;
 
@@ -40,20 +34,14 @@ export namespace hg::engine::res {
 		/**
 		 * Copy Assignment operator
 		 *
-		 * @author Julius
-		 * @date 23.09.2021
-		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		reference_type operator=(const_reference_type) = delete;
 
 		/**
 		 * Move Assignment operator
 		 *
-		 * @author Julius
-		 * @date 23.09.2021
-		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		reference_type operator=(mref<value_type>) = delete;
 

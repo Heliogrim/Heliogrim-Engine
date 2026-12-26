@@ -36,7 +36,6 @@ bool Universe::addLevel(cref<Level> level_) {
 
 	universe->addLevel(clone(level));
 
-	// TODO: Update internal scene.
 	return true;
 }
 
@@ -47,7 +46,6 @@ bool Universe::removeLevel(cref<Level> level_) {
 	const auto& universe = unwrap();
 	const auto& level = level_.unwrap();
 
-	// TODO: Update internal scene.
 	return universe->removeLevel(level);
 }
 
@@ -117,8 +115,7 @@ Future<bool> hg::Destroy(mref<Universe> universe_) {
 		[universe_ = std::move(universe_)]() mutable {
 			auto universe = clone(universe_.unwrap());
 
-			// TODO: Remove universe from every context / session where it might be used currently
-			// TODO: Check whether we want to auto handle session's universe transition when engine propagated universe erase happens
+			// TODO: Clear the universe from every session that still has it as current; `removeUniverse` does not.
 
 			engine::Engine::getEngine()->removeUniverse(std::move(universe));
 
@@ -140,6 +137,5 @@ void hg::SetUniverse(ref<Session> session_, cref<Universe> universe_) {
 }
 
 void hg::TransitionToUniverse(ref<Session> session_, cref<Universe> universe_) {
-	// TODO:
 	SetUniverse(session_, universe_);
 }

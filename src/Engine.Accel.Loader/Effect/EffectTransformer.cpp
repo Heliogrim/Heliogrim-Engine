@@ -17,8 +17,7 @@ EffectTransformer::response_type::type EffectTransformer::operator()(
     cref<next_type> next_
 ) const {
 
-    // TODO: Request source data to load/parse serialized acceleration effects
-    //auto source = next_(next_type::next_request_type::type {}, next_type::next_request_type::options {});
+    // Only the built-in skybox effect is resolved; any other guid yields a null effect. Loading serialized effects is missing.
 
     /**/
 

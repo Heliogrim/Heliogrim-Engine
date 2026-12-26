@@ -52,9 +52,6 @@ namespace hg {
 	 * @details A convenient shortcut for getting the current
 	 *  primary core session from the instantiated engine.
 	 *
-	 * @author Julius
-	 * @date 09.12.2022
-	 *
 	 * @returns A Session object representing the current primary core session.
 	 */
 	[[nodiscard]] extern Session GetSession();
@@ -75,9 +72,6 @@ namespace hg {
 	 * @note That your are only allowed to explicitly destroy user created core sessions.
 	 *  This will actually related to draining the underlying managed instance, which is not
 	 *  possible for engine managed sessions.
-	 *
-	 * @author Julius
-	 * @date 09.12.2022
 	 *
 	 * @param session_ The session to destroy.
 	 *

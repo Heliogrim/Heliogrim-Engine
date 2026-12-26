@@ -47,7 +47,6 @@ namespace hg::engine::graphics {
 		Vector<nmpt<SparseBufferPage>> _pages;
 
 	public:
-		// TODO: Should be protected / private ...
 		[[nodiscard]] ref<const Vector<nmpt<SparseBufferPage>>> pages() const noexcept;
 
 	private:

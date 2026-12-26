@@ -83,7 +83,7 @@ void StaticGeometryModel::update(const ptr<render::RenderSceneSystem> system_) {
 
 		if (outerHandle != inner) {
 
-			::hg::assertrt(outerHandle.isValid()/* TODO: */);
+			::hg::assertrt(outerHandle.isValid());
 
 			_staticGeometryAsset = std::addressof(*outerHandle.getAssetRef());
 			_staticGeometryResource = engine::ResourceManager::get()->loader().load(
@@ -139,26 +139,7 @@ void StaticGeometryModel::destroy(const ptr<render::RenderSceneSystem> system_) 
 	}
 }
 
-void StaticGeometryModel::capture(nmpt<render::MeshCaptureInterface> mci_) const noexcept {
-
-	const auto transform = _owner->getUniverseMatrix();
-
-	/**/
-
-	#if FALSE
-	for (const auto& material : _overrideMaterials) {
-
-		const auto guard = material->acquire(resource::ResourceUsageFlag::eRead);
-		cmd_->bindMaterial(MaterialIdentifier {}, guard.imm());
-	}
-
-	const auto meshGuard = _staticGeometryResource->acquire(resource::ResourceUsageFlag::eRead);
-	cmd_->bindStaticMesh(meshGuard.imm());
-
-	cmd_->bindStaticMeshInstance(nullptr/*{ trans * rotation * scale }*/);
-	cmd_->drawStaticMeshIdx(1uL, 0uL, meshGuard->indices()->size(), 0uL);
-	#endif
-}
+void StaticGeometryModel::capture(nmpt<render::MeshCaptureInterface> mci_) const noexcept {}
 
 const ptr<const engine::assets::StaticGeometry> StaticGeometryModel::geometryAsset() const noexcept {
 	return _staticGeometryAsset;

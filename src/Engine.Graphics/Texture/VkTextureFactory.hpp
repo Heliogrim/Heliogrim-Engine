@@ -8,9 +8,6 @@ namespace hg::engine::graphics {
         /**
          * Gets the make
          *
-         * @author Julius
-         * @date 07.12.2020
-         *
          * @param  device_ The device.
          *
          * @returns A ptr&lt;TextureFactory&gt;
@@ -21,27 +18,18 @@ namespace hg::engine::graphics {
         /**
          * Constructor
          *
-         * @author Julius
-         * @date 07.12.2020
-         *
          * @param  device_ The device.
          */
         VkTextureFactory(cref<sptr<Device>> device_);
 
         /**
          * Destructor
-         *
-         * @author Julius
-         * @date 07.12.2020
          */
         ~VkTextureFactory() noexcept override;
 
     public:
         /**
          * Builds the given payload
-         *
-         * @author Julius
-         * @date 07.12.2020
          *
          * @param  payload_ The payload.
          *
@@ -53,9 +41,6 @@ namespace hg::engine::graphics {
 
         /**
          * Builds internal Texture View
-         *
-         * @author Julius
-         * @date 14.12.2020
          *
          * @param [in,out] texture_ The texture.
          * @param options_ The options to take into account ( default will use auto-deduction from texture )
@@ -84,9 +69,6 @@ namespace hg::engine::graphics {
 
         /**
          * Builds a virtual
-         *
-         * @author Julius
-         * @date 07.12.2020
          *
          * @param  payload_ The payload.
          *

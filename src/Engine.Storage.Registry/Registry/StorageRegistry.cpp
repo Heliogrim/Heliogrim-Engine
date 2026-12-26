@@ -53,9 +53,6 @@ void StorageRegistry::setup(cref<Config> config_) {
 
 	addProvider(std::move(memOwned));
 	addProvider(std::move(pkgOwner));
-	// TODO (Optional) : addProvider(make_uptr<FtpSystemProvider>());
-	// TODO (Optional) : addProvider(make_uptr<SourceVersionControlSystemProvider>());
-	// TODO (Optional) : -> addProvider(make_uptr<PerforceSystemProvider>())
 
 	/**/
 
@@ -134,7 +131,7 @@ bool StorageRegistry::removeRepository(
 Arci<IStorage> StorageRegistry::insert(mref<StorageDescriptor> descriptor_) {
 	::hg::assertrt(descriptor_.valid());
 
-	// Warning: Temporary naive implementation
+	// TODO: Only the first scheme of each repository is checked, so a plain `file` descriptor finds no repository and the result is null.
 	const auto scheme = descriptor_.targetScheme();
 	for (const auto& repository : _repositories) {
 

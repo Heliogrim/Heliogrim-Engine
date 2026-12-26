@@ -37,9 +37,6 @@ namespace hg::engine::graphics::memory {
 		/**
 		 * Query whether the given layout and size should be pooled or pool allocated
 		 *
-		 * @author Julius
-		 * @date 29.07.2022
-		 *
 		 * @returns A bool.
 		 */
 		[[nodiscard]] bool shouldPool(cref<MemoryLayout> layout_, const u64 size_) const noexcept;
@@ -59,7 +56,6 @@ namespace hg::engine::graphics::memory {
 	};
 }
 
-// TODO: Move to any vulkan helper layer
 namespace vk {
 	class Buffer;
 	class Image;

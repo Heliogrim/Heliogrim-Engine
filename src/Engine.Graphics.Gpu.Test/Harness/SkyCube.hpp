@@ -18,7 +18,7 @@ namespace hg::test::gpu {
 
 	/** A sampled cube of the given shape (1px, 1 mip by default) filled with one colour, in shader-read layout; owns image, memory and views. */
 	struct SkyCube {
-		/** `distinct_` fills face i with `faceColour(colour_, i)` instead of `colour_`. */
+		/** Face i gets `faceColour(base, i)` when the constructor's `distinct_` is set, otherwise the plain colour. */
 		static std::array<float, 4> faceColour(const std::array<float, 4> base_, const u32 face_) {
 			return { base_[0] + 0.1F * static_cast<float>(face_), base_[1] - 0.05F * static_cast<float>(face_), base_[2] + 0.05F * static_cast<float>(face_ % 3uL), 1.F };
 		}

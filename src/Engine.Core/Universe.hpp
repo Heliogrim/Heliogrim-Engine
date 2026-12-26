@@ -74,7 +74,6 @@ namespace hg::engine::core {
 		[[nodiscard]] bool hasCellStreaming() const noexcept;
 
 	private:
-		// Question: Should we use Arc<ExclusiveResource< ...<core::Level> >> instead?
 		DenseSet<Arci<core::Level>> _levels;
 		Opt<Arci<core::Level>> _rootLevel;
 

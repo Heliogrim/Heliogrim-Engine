@@ -82,7 +82,6 @@ namespace hg::engine::resource {
 		}
 
 		[[nodiscard]] constexpr streamsize size() const noexcept override {
-			//return static_cast<streamsize>(_bytes.size());
 			return _used;
 		}
 	};

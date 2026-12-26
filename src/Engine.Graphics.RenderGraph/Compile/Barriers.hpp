@@ -80,7 +80,7 @@ namespace hg::engine::render::graph {
 	/** The layout an image access needs; the strongest access wins when several are combined. */
 	[[nodiscard]] vk::ImageLayout layoutOf(const AccessFlags access_) noexcept;
 
-	/** Shader accesses in a graphics pass map to the fragment stage, a documented simplification. */
+	/** Shader accesses in a graphics pass wait on the vertex and fragment stages, a documented simplification. */
 	[[nodiscard]] vk::PipelineStageFlags2 stageOf(const PassKind kind_, const AccessFlags access_) noexcept;
 
 	/** Storage writes and atomics are read-write; acceleration-build inputs map to shader read, the buffer case. */

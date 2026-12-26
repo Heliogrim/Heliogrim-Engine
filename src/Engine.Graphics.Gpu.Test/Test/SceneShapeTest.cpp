@@ -432,7 +432,7 @@ namespace hg::test::gpu {
 	}
 
 	namespace {
-		/** `computeDirectionalCascades` for `FixedCamera`, captured after the textual move out of TmpDirectionalShadowPass (equivalence checked by diff). */
+		// Golden cascade constants from computeDirectionalCascades for FixedCamera.
 		constexpr std::array<float, graphics::cascadeCount> goldenDepth { 0x1.0d83a8p+1F, 0x1.77753cp+2F, 0x1.05fc88p+4F, 0x1.8p+5F };
 		constexpr std::array<std::array<float, 16>, graphics::cascadeCount> goldenViewProj { {
 			{ -0x1.5bdfbap-6F, 0x1.eae0ep-6F, 0x1.61fa3ep-8F, 0x0p+0F, 0x0p+0F, 0x1.a96d9p-7F, -0x1.26fb32p-6F, 0x0p+0F,

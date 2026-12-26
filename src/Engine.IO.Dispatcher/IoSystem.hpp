@@ -90,7 +90,7 @@ namespace hg::engine::io {
 		// Either in-flight limit reached.
 		[[nodiscard]] bool saturated() const noexcept;
 
-		// Issues while below both in-flight limits, at most one request cap per call; true if it may issue more right away.
+		// Issues while below both in-flight limits, at most maxInFlight requests per call; true if it may issue more right away.
 		[[nodiscard]] bool pump();
 	};
 }

@@ -14,19 +14,13 @@ namespace hg {
 
 	public:
 		/**
-		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 11.10.2021
+		 * Constructor taking the module pointer.
 		 */
 		explicit EcsStartupEvent(ptr<void> module_) noexcept :
 			_module(module_) {}
 
 		/**
 		 * Copy Constructor
-		 *
-		 * @author Julius
-		 * @date 11.10.2021
 		 *
 		 * @param  other_ The other.
 		 */
@@ -35,18 +29,12 @@ namespace hg {
 		/**
 		 * Move Constructor
 		 *
-		 * @author Julius
-		 * @date 11.10.2021
-		 *
 		 * @param  other_ The other.
 		 */
 		EcsStartupEvent(mref<EcsStartupEvent> other_) noexcept = default;
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 11.10.2021
 		 */
 		~EcsStartupEvent() noexcept override = default;
 
@@ -54,24 +42,18 @@ namespace hg {
 		/**
 		 * Copy Assignment operator
 		 *
-		 * @author Julius
-		 * @date 11.10.2021
-		 *
 		 * @param  other_ The other.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		EcsStartupEvent& operator=(cref<EcsStartupEvent> other_) noexcept = default;
 
 		/**
 		 * Move Assignment operator
 		 *
-		 * @author Julius
-		 * @date 11.10.2021
-		 *
 		 * @param  other_ The other.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		EcsStartupEvent& operator=(EcsStartupEvent&& other_) noexcept = default;
 
@@ -82,9 +64,6 @@ namespace hg {
 	public:
 		/**
 		 * Get the module pointer
-		 *
-		 * @author Julius
-		 * @date 11.10.2021
 		 */
 		[[nodiscard]] ptr<void> module() const noexcept {
 			return _module;

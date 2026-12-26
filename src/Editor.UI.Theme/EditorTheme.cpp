@@ -685,7 +685,7 @@ void editor::ui::setupEditorTheme(ref<Theming> theming_) {
 		engine::Engine::getEngine()->getModules().getSubModule(editor::EditorUIDepKey)
 	)->getDefaultFontGuid();
 
-	// TODO: Cleanup!?
+	// Writes the untyped guid through a cast; nothing checks that it names a FontAsset.
 	auto fontTypedGuid = TypedAssetGuid<engine::assets::FontAsset> {};
 	*static_cast<AssetGuid*>(static_cast<void*>(&fontTypedGuid)) = fontGuid;
 

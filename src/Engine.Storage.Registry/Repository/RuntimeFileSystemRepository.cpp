@@ -38,7 +38,6 @@ std::span<const engine::storage::UrlScheme> RuntimeFileSystemRepository::getUrlS
 }
 
 std::span<const u64> RuntimeFileSystemRepository::getRegisteredUrlScheme() const noexcept {
-	// Warning: We just assume that we register the "mem" scheme with the fnv1a compile-time hash...
 	constexpr static auto scheme = std::array<u64, 2uLL> { "file+runtime"_cs.hash(), "file"_cs.hash() };
 	return std::span { scheme.data(), 2uLL };
 }

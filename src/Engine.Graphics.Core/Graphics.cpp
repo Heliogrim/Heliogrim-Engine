@@ -46,12 +46,6 @@ void Graphics::hookEngineState() {
 
 			const auto scene = event_.getUniverse()->getScene();
 
-			/*
-			if (not sceneClass->isType<scene::IRenderScene>()) {
-			    return;
-			}
-			 */
-
 			if (not scene->hasSceneSystem(render::RenderSceneSystem::getStaticMetaClass())) {
 				return;
 			}
@@ -66,12 +60,6 @@ void Graphics::hookEngineState() {
 
 			const auto scene { event_.getUniverse()->getScene() };
 			const auto* const sceneClass { scene->getMetaClass() };
-
-			/*
-			if (not sceneClass->isType<scene::IRenderScene>()) {
-			    return;
-			}
-			 */
 
 			if (not scene->hasSceneSystem(render::RenderSceneSystem::getStaticMetaClass())) {
 				return;
@@ -161,8 +149,6 @@ void Graphics::setup() {
 	/**
 	 * Create Shader Storage
 	 */
-	// TODO: ShaderStorage::make();
-	// TODO: build_shader(_device);
 
 	/**
 	 * Render Scenes
@@ -244,7 +230,6 @@ void Graphics::destroy() {
 	_transferQueue->destroy();
 
 	/**/
-	// TODO: ShaderStorage::destroy();
 
 	/**
 	 *
@@ -389,9 +374,7 @@ void Graphics::cleanupTargetsByScene(nmpt<engine::scene::SceneBase> renderableSc
 
 	const auto targets = _sceneManager->selectPrimaryTargets(
 		[renderableScene_](cref<smr<RenderTarget>> target_) {
-			// TODO: Check whether we want this with a query to the render targets to check whether
-			// TODO:    the render target is effected by scene changes ( deletion )
-			// return target_->hasScene(scene_);
+			// TODO: Select only targets that show renderableScene_; at the moment every primary target is dropped.
 			return true;
 		}
 	);

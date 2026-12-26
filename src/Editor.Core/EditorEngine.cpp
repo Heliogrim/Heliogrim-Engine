@@ -4,8 +4,6 @@
 
 #ifdef WIN32
 import Support.Platform.Win32;
-#else
-//#include <Engine.Platform/Linux>
 #endif
 
 import Editor.Boot;
@@ -198,9 +196,6 @@ bool EditorEngine::postInit() {
 
 	/**/
 	_scheduler->finalize();
-
-	// TODO: Asset seeder resolving
-	// TODO: 
 
 	return setEngineState(EngineState::ePostInitialized);
 }

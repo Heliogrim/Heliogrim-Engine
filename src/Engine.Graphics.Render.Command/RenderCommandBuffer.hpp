@@ -138,30 +138,21 @@ namespace hg::engine::render::cmd {
 			std::initializer_list<std::pair<accel::lang::SymbolId, Resource>> list_
 		) noexcept {
 
+			// TODO: Not implemented, binds nothing.
 			::hg::breakpoint();
 			return;
 
 			auto* tmp = static_cast<ptr<engine::render::ResourceTable>>(nullptr);
-			//tmp->bind(list_);
-			//bind(std::move(tmp));
 		}
 
 		template <typename... Types_>
 		void bind(std::pair<accel::lang::SymbolId, Types_>&&... args_) noexcept {
 
+			// TODO: Not implemented, binds nothing.
 			::hg::breakpoint();
 			return;
 
 			auto* tmp = static_cast<ptr<engine::render::ResourceTable>>(nullptr);
-
-			//(tmp->bind(
-			//    std::make_pair<accel::lang::SymbolId, Resource>(
-			//        std::move(args_.first),
-			//        Resource(std::move(args_.second))
-			//    )
-			//), ...);
-
-			//bind(std::move(tmp));
 		}
 
 	public:

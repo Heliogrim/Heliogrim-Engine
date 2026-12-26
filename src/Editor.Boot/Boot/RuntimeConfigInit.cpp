@@ -38,7 +38,7 @@ void editor::boot::initRuntimeConfig(
 /**/
 
 std::filesystem::path getRuntimeRootPath() {
-	// Question: How should we determine the root path, as we need the installation path for the runtime installation or editor, or the project path for a project setup?
+	// The root is the working directory; no project or installation path is looked up.
 	const auto cwd = std::filesystem::current_path();
 	return clone(cwd);
 }

@@ -42,7 +42,7 @@ namespace EditorAction {
 			Vector<ActionClaim> _claims;
 		};
 
-		// Applies fail; revoke is counted.
+		// apply() always fails; revoke() is counted.
 		class FailingAction :
 			public DelegateAction {
 		public:

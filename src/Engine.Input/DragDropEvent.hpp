@@ -38,7 +38,6 @@ namespace hg::engine::input::event {
 
 		~DragDropEvent() noexcept override;
 
-		//private:
 	public:
 		math::ivec2 _pointer;
 		DragDropEventPayload _payload;

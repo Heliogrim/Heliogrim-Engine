@@ -76,7 +76,6 @@ void engine::core::Universe::uncommitLevel(ref<core::Level> level_) {
 	auto& ctx = _scene->registerContext().load<>();
 
 	for (auto actor : level_.getActors()) {
-		// TODO: unregister actors and components from scene
 		actor->unregisterComponents(ctx);
 	}
 

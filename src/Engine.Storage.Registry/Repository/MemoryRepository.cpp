@@ -30,7 +30,6 @@ std::span<const engine::storage::UrlScheme> MemoryRepository::getUrlScheme() con
 }
 
 std::span<const u64> MemoryRepository::getRegisteredUrlScheme() const noexcept {
-	// Warning: We just assume that we register the "mem" scheme with the fnv1a compile-time hash...
 	constexpr static auto scheme = "mem"_cs.hash();
 	return std::span { &scheme, 1uLL };
 }

@@ -24,13 +24,6 @@ namespace hg::engine::scheduler::task {
 	 *		-> if {true} : task will be scheduled again
 	 *		-> if {false} : task will be destructed
 	 *
-	 * [Batch] : Complex functional task
-	 *
-	 *	-> function is of type void(*)(u32) / function<void(u32)>
-	 *	-> no conditional value
-	 *	-> not executed and destructed
-	 *		-> will split into N batches ~ [Task]'s
-	 *
 	 * [TickTask] : Complex functional task
 	 *
 	 *	-> function is of type void(*)() / function<void()>

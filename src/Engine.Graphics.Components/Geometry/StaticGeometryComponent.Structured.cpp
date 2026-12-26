@@ -13,7 +13,6 @@ void access::Structure<StaticGeometryComponent>::serialize(
 	mref<StructScopedSlot> record_
 ) {
 
-	// TODO: Implement Resolver
 	Structure<Guid>::serialize(self_.getStaticGeometry().getAssetGuid(), record_.insertStructSlot("geometry"sv));
 
 	[](const auto& self_, auto&& sequence_) {
@@ -38,7 +37,6 @@ void access::Structure<StaticGeometryComponent>::hydrate(
 
 	/**/
 
-	// TODO: Implement Resolver
 	auto geometryGuid = AssetGuid {};
 	Structure<Guid>::hydrate(record_.getStructSlot("geometry"sv), geometryGuid);
 	if (geometryGuid != invalid_asset_guid) {

@@ -13,33 +13,21 @@ DataLayoutReflect::DataLayoutReflect() :
 DataLayoutReflect::~DataLayoutReflect() noexcept = default;
 
 ptr<ClassMetaBase> DataLayoutReflect::instantiate() const {
-    // TODO:
-    // WARNING:
-    // ERROR:
-    //return _rclass->instantiate();
+    // TODO: Not implemented, always returns nullptr.
     return nullptr;
 }
 
 void DataLayoutReflect::destroy(mref<ptr<ClassMetaBase>> obj_) const {
-    // TODO:
-    // WARNING:
-    // ERROR:
-    //_rclass->destroy(std::move(obj_));
+    // TODO: Not implemented, obj_ is not destroyed.
 }
 
 void DataLayoutReflect::constructInPlace(const ptr<void> dst_) const {
-    // TODO:
-    // WARNING:
-    // ERROR:
-    //hasClass() ? _rclass->construct(dst_) : _ipc(dst_);
+    // TODO: `storeType` leaves `_ipc` null for types with a meta class, so this call crashes for them.
     _ipc(dst_);
 }
 
 void DataLayoutReflect::destroyInPlace(const ptr<void> dst_) const {
-    // TODO:
-    // WARNING:
-    // ERROR:
-    //hasClass() ? _rclass->destruct(static_cast<const ptr<ClassMetaBase>>(dst_)) : _ipd(dst_);
+    // TODO: `storeType` leaves `_ipd` null for types with a meta class, so this call crashes for them.
     _ipd(dst_);
 }
 

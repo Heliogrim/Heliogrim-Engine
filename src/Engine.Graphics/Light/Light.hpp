@@ -17,7 +17,6 @@ namespace hg::engine::graphics {
 		};
 	};
 
-	//static_assert(sizeof(GlslLight) == sizeof(float) * 10);
 	static_assert(sizeof(GlslLight) == sizeof(float) * 16);
 
 	/**/

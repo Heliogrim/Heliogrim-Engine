@@ -1,11 +1,5 @@
 #include "SurfaceManager.hpp"
 
-#ifdef _WIN32
-//#include <Engine.Platform/Windows/Win32Window.hpp>
-#else
-//#include <Engine.Platform/Linux>
-#endif
-
 #include <Engine.Common/__macro.hpp>
 
 #include "Surface.hpp"
@@ -53,19 +47,10 @@ nmpt<Surface> SurfaceManager::makeSurface(mref<uptr<platform::NativeWindow>> win
 	const auto result = _surfaces.insert_or_assign(surface->getNativeWindow(), std::move(surface));
 
 	if (not result.second) {
-		// TODO: This is invalid behaviour; Need to check what insert_or_assign does on duplicated entry
 		IM_CORE_ERROR("Tried to create multiple a surfaces for a single native window");
 		destroySurface(std::move(surface));
 		return nullptr;
 	}
-
-	/**/
-
-	/*
-	result.first->first->resizeEmitter().on([this](cref<platform::PlatformResizeEvent> event_) {
-	    const auto* const surface { _surfaces.at(event_.getWindow()).get() };
-	});
-	 */
 
 	/**/
 

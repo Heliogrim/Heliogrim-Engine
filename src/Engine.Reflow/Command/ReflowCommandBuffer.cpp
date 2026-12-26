@@ -247,15 +247,9 @@ math::Extent2f32 ReflowCommandBuffer::popScissor() {
 
 	/**/
 
+	// TODO: Track the AABB of the geometry captured in this scope, to skip scissors that clip nothing and save draw calls.
 	const auto top { _scissorStack.top() };
 	_scissorStack.pop();
-
-	/* TODO: We may want to track the AABB of the capture geometry within the current scope ?!
-	 *	Using this, we may be able to check whether we actually need to submit the current scissor, cause
-	 *	anywhere downstream changing the scissors will implicitly require an updated drawing context,
-	 *	resulting in additional draw-calls. Furthermore, it may deduplicate the scissor state within the
-	 *	submitted set without backtracking, so we expect a more condense submission set of geometry.
-	 */
 
 	return top;
 }
@@ -616,8 +610,7 @@ void ReflowCommandBuffer::drawText(
 
 	/**/
 
-	// Warning: Due to the usage of bitmap fonts, we are restricted to use alpha blending
-	// auto& capture = color_.a >= 255.F ? _opaque : _alpha;
+	// Bitmap fonts need alpha blending, so text always goes to the alpha capture.
 	auto& capture = _alpha;
 
 	const auto fss { font_.nextFontSize(static_cast<u32>(fontSize_)) };// Next (native) Supported Size
@@ -631,9 +624,6 @@ void ReflowCommandBuffer::drawText(
 
 	const u32 reqIdx { static_cast<u32>(text_.size()) * 6uL };
 	const u32 reqVtx { static_cast<u32>(text_.size()) * 4uL };
-
-	//_runningIndexes.reserve(baseIdx + reqIdx);
-	//_runningVertices.reserve(baseVtx + reqVtx);
 
 	capture.indices.resize(baseIdx + reqIdx);
 	capture.vertices.resize(baseVtx + reqVtx);
@@ -655,7 +645,6 @@ void ReflowCommandBuffer::drawText(
 		/**/
 		const auto glyph = font_.glyphOrFallback(decodeUtf8(text_, offset), fss);
 
-		// TODO: Cleanup <=> Command Invocation should not be required to validate draw command
 		if (glyph == nullptr) {
 			continue;
 		}
@@ -677,8 +666,6 @@ void ReflowCommandBuffer::drawText(
 		const float gy { fwd.y - (static_cast<float>(glyph->_bearing.y) * charScale.y) };
 		const float gw { static_cast<float>(glyph->_size.x) * charScale.x };
 		const float gh { static_cast<float>(glyph->_size.y) * charScale.y };
-
-		// TODO: Resize vertices and indices, than switch from constructor to assignment
 
 		capture.vertices[cvi + 0] = uivertex {
 			math::vec2 {

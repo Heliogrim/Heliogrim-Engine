@@ -60,9 +60,6 @@ namespace hg::engine::reflow {
 		/**
 		 * Will generate a row component of type TreeItem
 		 *
-		 * @author Julius
-		 * @date 12.11.2022
-		 *
 		 * @param view_ The view to take into account.
 		 * @param content_ The external generated content to wrap.
 		 *
@@ -74,9 +71,6 @@ namespace hg::engine::reflow {
 
 		/**
 		 * Will change the TreeItem's selection state and handle update
-		 *
-		 * @author Julius
-		 * @date 12.11.2022
 		 *
 		 * @param item_ The Widget (TreeItem) to modify
 		 * @param selected_ Whether the widget is marked as selected element
@@ -188,10 +182,7 @@ namespace hg::engine::reflow {
 
 	private:
 		std::pair<s64, Opt<data_type>> _cursor;
-		/**
-		 * TODO: To handle cursor selections with multi select mode we need to introduce another cursor to track the origin
-		 *  TODO: If we don't track the origin, we have no orientation or distinct choice whether we want to select or deselect the next element
-		 */
+		// TODO: Multi select has no origin cursor, so moving with a modifier toggles each entry instead of growing or shrinking a range.
 
 	protected:
 		[[nodiscard]] virtual const ptr<const decltype(_linearizedData)> sourceItems() const noexcept {
@@ -226,9 +217,7 @@ namespace hg::engine::reflow {
 
 		void refreshTreeViewData() {
 
-			// decltype(_linearizedData) nextData {}; // Don't need to duplicate, cause we can reuse local variable
 			_linearizedData.clear();
-			// decltype(_linearizedView) nextView {}; // Don't need to duplicate, cause we can reuse local variable
 			_linearizedView.clear();
 			decltype(_mapping) nextMapping {};
 
@@ -238,8 +227,6 @@ namespace hg::engine::reflow {
 
 			/**/
 
-			// _linearizedData = std::move(nextData);
-			// _linearizedView = std::move(nextView);
 			_mapping = std::move(nextMapping);
 		}
 
@@ -270,7 +257,6 @@ namespace hg::engine::reflow {
 					}
 				}
 
-				// TODO: resolve previous state to maintain selection and expanded items
 				const bool hasChildren { not itemChildren.empty() };
 				const bool isViewExpanded { view ? view->expanded : false };
 				bool isSubViewExpanded { view ? view->expandedChildren : false };
@@ -287,9 +273,6 @@ namespace hg::engine::reflow {
 				/**/
 
 				if (isViewExpanded || isSubViewExpanded) {
-
-					/* TODO: Check how we want to handle collapsed items, which were expanded before */
-					// TODO: If we want to "save" the expanded state for any item of the view, we need to forward the previous state without adding the actual element to the linearized data
 
 					isSubViewExpanded = resolveItemPacking(
 						itemChildren,
@@ -462,13 +445,12 @@ namespace hg::engine::reflow {
 
 			// TODO: This will break cause `innerSize()` was ment to return content size with overflow
 			const auto contentSize {
-				/*this->innerSize()*/_layoutState.layoutSize
+				_layoutState.layoutSize
 			};
 			const auto off { contentSize.y - point_.y };
 
 			float approxRowSize { 20.F };
 			if (not this->children()->empty()) {
-				//const auto childOuter = this->children()->front()->outerSize();
 				const auto childOuter = this->children()->front()->getLayoutState().layoutSize;
 				approxRowSize = MAX(approxRowSize, childOuter.y);
 			}
@@ -481,10 +463,10 @@ namespace hg::engine::reflow {
 			const auto& children { *this->children() };
 
 			math::vec2 size {
-				/*children[start]->outerSize()*/children[start]->getLayoutState().layoutSize
+				children[start]->getLayoutState().layoutSize
 			};
 			math::vec2 offset {
-				/*children[start]->screenOffset()*/children[start]->getLayoutState().layoutOffset
+				children[start]->getLayoutState().layoutOffset
 			};
 			if (intersects(offset, size, point_)) {
 				return children[start];
@@ -702,7 +684,6 @@ namespace hg::engine::reflow {
 			if (!view.widget.expired()) {
 
 				const auto widget { view.widget.lock() };
-				//this->scrollTo(widget->screenOffset(), widget->outerSize());
 				this->scrollTo(widget->getLayoutState().layoutOffset, widget->getLayoutState().layoutSize);
 			}
 		}
@@ -756,14 +737,14 @@ namespace hg::engine::reflow {
 			if (event_._key == engine::input::key::up) {
 
 				const auto next { getPrevViewEntry(_cursor.first) };
-				handleCursor(_cursor.first, next, event_._modifier & 0x3 /* 0x1 || 0x1 */);
+				handleCursor(_cursor.first, next, event_._modifier & 0x3 /* 0x1 || 0x2 */);
 
 				return TreeViewBase::invokeOnKeyDown(event_);
 
 			} else if (event_._key == engine::input::key::down) {
 
 				const auto next { getNextViewEntry(_cursor.first) };
-				handleCursor(_cursor.first, next, event_._modifier & 0x3 /* 0x1 || 0x1 */);
+				handleCursor(_cursor.first, next, event_._modifier & 0x3 /* 0x1 || 0x2 */);
 
 				return TreeViewBase::invokeOnKeyDown(event_);
 
@@ -771,7 +752,7 @@ namespace hg::engine::reflow {
 
 				if (not closeTreeItem(_cursor.first)) {
 					const auto next { getPrevDepthViewEntry(_cursor.first) };
-					handleCursor(_cursor.first, next, event_._modifier & 0x3 /* 0x1 || 0x1 */);
+					handleCursor(_cursor.first, next, event_._modifier & 0x3 /* 0x1 || 0x2 */);
 				}
 
 				return TreeViewBase::invokeOnKeyDown(event_);
@@ -780,7 +761,7 @@ namespace hg::engine::reflow {
 
 				if (not openTreeItem(_cursor.first)) {
 					const auto next { getNextViewEntry(_cursor.first) };
-					handleCursor(_cursor.first, next, event_._modifier & 0x3 /* 0x1 || 0x1 */);
+					handleCursor(_cursor.first, next, event_._modifier & 0x3 /* 0x1 || 0x2 */);
 				}
 
 				return TreeViewBase::invokeOnKeyDown(event_);
@@ -839,7 +820,6 @@ namespace hg::engine::reflow {
 		) const noexcept {
 
 			if (not value_) {
-				// TODO: What should hash return when unwrapped type is empty
 				return 0uLL;
 			}
 

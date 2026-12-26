@@ -20,9 +20,6 @@ namespace hg::math {
 	public:
 		/**
 		 * Default Constructor
-		 *
-		 * @author Julius
-		 * @date 26.11.2021
 		 */
 		constexpr Transform() noexcept :
 			_location(),
@@ -34,9 +31,6 @@ namespace hg::math {
 		/**
 		 * Move Constructor
 		 *
-		 * @author Julius
-		 * @date 26.11.2021
-		 *
 		 * @param other_ The transform to move from.
 		 */
 		Transform(mref<Transform> other_) noexcept = default;
@@ -44,18 +38,12 @@ namespace hg::math {
 		/**
 		 * Copy Constructor
 		 *
-		 * @author Julius
-		 * @date 26.11.2021
-		 *
 		 * @param other_ The transform to copy from.
 		 */
 		Transform(cref<Transform> other_) = default;
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 26.11.2021
 		 */
 		~Transform() = default;
 
@@ -63,24 +51,18 @@ namespace hg::math {
 		/**
 		 * Move Assignment
 		 *
-		 * @author Julius
-		 * @date 02.12.2021
-		 *
 		 * @param other_ The transform to move from.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		ref<Transform> operator=(mref<Transform> other_) noexcept;
 
 		/**
 		 * Copy Assignment
 		 *
-		 * @author Julius
-		 * @date 02.12.2021
-		 *
 		 * @param other_ The transform to copy from.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		ref<Transform> operator=(cref<Transform> other_) noexcept;
 

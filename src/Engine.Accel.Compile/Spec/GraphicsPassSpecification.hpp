@@ -65,8 +65,6 @@ namespace hg::engine::accel {
 
 		/**/
 
-		// TODO: Remove, because this is just vk requirement
-		//smr<pipeline::LORenderPass> renderPass;
 		nmpt<const GraphicsPass> pass;
 
 		// Set: build against these formats with no render pass; `pass` is ignored.
@@ -74,7 +72,6 @@ namespace hg::engine::accel {
 
 		/**/
 
-		// TODO: Rework
 		Vector<BlendState> blendState;
 	};
 }

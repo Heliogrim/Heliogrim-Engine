@@ -39,7 +39,7 @@ AssetDatabaseResult<AssetHandle> AssetDatabase::operator[](ref<const AssetGuid> 
 		{
 			(*asset)->getAssetGuid(),
 			(*asset)->getTypeId(),
-			// Warning: Reference out of Scope | Use-After-Free
+			// The handle does not own the asset; its reference dangles once the registry drops the asset.
 			Some(**asset)
 		}
 	};

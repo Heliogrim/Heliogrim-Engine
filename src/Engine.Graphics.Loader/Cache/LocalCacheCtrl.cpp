@@ -87,7 +87,6 @@ void LocalCacheCtrl::markAsUsed(
 	const ptr<TextureResource> resource_,
 	cref<AssocKey<TextureSubResource>> subResource_
 ) {
-	// TODO: Check for uniqueness
 	_textures.push_back({ resource_, subResource_ });
 	_cache->_global->markAsUsed(resource_, subResource_);
 }
@@ -97,7 +96,6 @@ void LocalCacheCtrl::markAsUsed(
 	mref<StaticGeometrySubResource> subResource_
 ) {
 
-	// TODO: Check for uniqueness
 	_staticGeometries.push_back({ resource_, subResource_ });
 	_cache->_global->markAsUsed(resource_, std::move(subResource_));
 }

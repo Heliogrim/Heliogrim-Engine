@@ -36,9 +36,6 @@ namespace hg::fs {
 		/**
 		 * Constructor
 		 *
-		 * @author Julius
-		 * @date 16.09.2021
-		 *
 		 * @param  url_ URL_ of the resource.
 		 */
 		File(cref<string_view> url_);
@@ -126,7 +123,7 @@ namespace hg::fs {
 		 *
 		 * @exception std::exception Thrown when an exception error condition occurs.
 		 *
-		 * @param dst_ Destination for the.
+		 * @param dst_ Destination to move the file to.
 		 */
 		void move(const File& dst_);
 

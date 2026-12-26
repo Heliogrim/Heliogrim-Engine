@@ -131,11 +131,6 @@ namespace hg::engine::scene {
 	private:
 		template <typename Fn_>
 		void unrollForEachFwd(Fn_&& fn_) {
-			/*
-			template for (auto& system : _typedSystems) {
-				fn_(system);
-			}
-			 */
 			[]<typename FwdFn_, std::size_t ... Indices_>(
 				FwdFn_&& fn_,
 				ref<decltype(_typedSystems)> systems_,

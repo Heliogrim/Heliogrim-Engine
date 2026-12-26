@@ -115,6 +115,5 @@ namespace hg::editor::graphics::graph {
 		ConstantNodeParameterTypeStorage<NodeLinkValueType::f32mat3x3>::type,
 		ConstantNodeParameterTypeStorage<NodeLinkValueType::f32mat4x4>::type
 		/**/
-		//ConstantNodeParameterTypeStorage<NodeLinkValueType::color>::type // Does already exists as `f32vec4`
 	> ConstantNodeParameterStorage;
 }

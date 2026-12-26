@@ -38,11 +38,6 @@ InputAsset::~InputAsset() = default;
 void InputAsset::setup() {
 
 	_content = make_sptr<uikit::VerticalLayout>();
-	//_content->attr.minWidth.setValue({ ReflowUnitType::eAbsolute, 72.F + 4.F + 16.F });
-	//_content->attr.width.setValue({ ReflowUnitType::eRelative, 1.F });
-	//_content->attr.minHeight.setValue({ ReflowUnitType::eAbsolute, 72.F + 4.F + 20.F });
-	//_content->attr.maxHeight.setValue({ ReflowUnitType::eAbsolute, 72.F + 4.F + 20.F });
-	//_content->attr.colGap.setValue(4.F);
 
 	_content->setParent(shared_from_this());
 	_children.setChild(_content);
@@ -50,7 +45,6 @@ void InputAsset::setup() {
 	/**/
 
 	auto upper { make_sptr<uikit::HorizontalLayout>() }; {
-		//attr.maxWidth.setValue({ ReflowUnitType::eAbsolute, 72.F + 4.F + 16.F });
 		upper->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, 72.F + 4.F + 16.F });
 		upper->set<attr::BoxLayout::minHeight>({ ReflowUnitType::eAbsolute, 72.F });
 		upper->set<attr::BoxLayout::minHeight>({ ReflowUnitType::eAbsolute, 72.F });
@@ -69,7 +63,6 @@ void InputAsset::setup() {
 	upper->addChild(previewBox);
 
 	_preview = make_sptr<uikit::Image>();
-	// TODO: theme->applyIcon72(_preview);
 
 	auto* previewAsset = AssetBrowserHelper::get()->getItemIconByAssetType(AssetTypeId {});
 
@@ -80,11 +73,6 @@ void InputAsset::setup() {
 	previewBox->setChild(_preview);
 
 	auto actions { make_sptr<uikit::VerticalLayout>() };
-	//actions->attr.minWidth.setValue({ ReflowUnitType::eAbsolute, 16.F });
-	//actions->attr.maxWidth.setValue({ ReflowUnitType::eRelative, 16.F });
-	//actions->attr.minHeight.setValue({ ReflowUnitType::eAbsolute, 72.F });
-	//actions->attr.maxHeight.setValue({ ReflowUnitType::eAbsolute, 72.F });
-	//actions->attr.colGap.setValue(4.F);
 	upper->addChild(actions);
 
 	/**/
@@ -186,11 +174,9 @@ EventReply InputAsset::invokeOnDrop(ref<const DragDropEvent> event_) {
 	setValue(guid);
 	markAsDirty();
 
-	/* Warning: Temporary */
 	if (_callback) {
 		_callback(guid);
 	}
-	/* !Warning: Temporary */
 
 	return EventResponse::eConsumed;
 }
@@ -198,10 +184,6 @@ EventReply InputAsset::invokeOnDrop(ref<const DragDropEvent> event_) {
 EventReply InputAsset::invokeOnDragOver(ref<const DragDropEvent> event_) {
 	return Input<AssetGuid>::invokeOnDragOver(event_);
 }
-
-//const ptr<const Children> InputAsset::children() const {
-//	return &_children;
-//}
 
 void InputAsset::render(const ptr<ReflowCommandBuffer> cmd_) {
 	_content->render(cmd_);

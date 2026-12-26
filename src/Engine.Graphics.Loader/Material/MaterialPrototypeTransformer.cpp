@@ -46,9 +46,6 @@ MaterialPrototypeTransformer::response_type::type MaterialPrototypeTransformer::
 	cref<next_type> next_
 ) const {
 
-	// TODO: Consume source data to hydrate the instantiated resource object
-	//auto source = next_(next_type::next_request_type::type {}, next_type::next_request_type::options {});
-
 	const auto& loader = engine::ResourceManager::get()->loader();
 	const auto registry = engine::Assets::get()->getRegistry();
 
@@ -209,8 +206,7 @@ MaterialPrototypeTransformer::response_type::type MaterialPrototypeTransformer::
 		auto resolved = resolveEffect(std::move(effect), registry, &loader);
 		auto usagePattern = make_smr<material::EffectUsagePattern>();
 
-		// Warning: Temporary Assumption to fast-forward
-		// TODO: Rework as serialized data parameter
+		// The usage pattern is derived from import symbol names (`mat-static-<param id>`, `view`); it is not part of the serialized prototype.
 
 		Vector<accel::StageInput> imports {};
 		resolved->enumerateImportSymbols(imports);
@@ -219,7 +215,6 @@ MaterialPrototypeTransformer::response_type::type MaterialPrototypeTransformer::
 
 		for (const auto& param : params) {
 
-			// Warning:
 			auto composed = string { "mat-static-" + std::to_string(param.getId().data) };
 			auto maySymId = accel::lang::SymbolId::from(std::move(composed));
 
@@ -236,7 +231,6 @@ MaterialPrototypeTransformer::response_type::type MaterialPrototypeTransformer::
 
 		for (const auto& import : imports) {
 
-			// Warning:
 			constexpr auto viewId = accel::lang::SymbolId::from("view"sv);
 			if (import.symbol->symbolId == viewId) {
 				usagePattern->ctx.pairs.emplace_back(render::makeSceneViewDescription(), import.symbol->symbolId);
@@ -286,11 +280,7 @@ smr<engine::graphics::TextureResource> resolveTexture(
 	}
 	#endif
 
-	/**
-	 * Load texture asset to get the internal resource handle
-	 *  // TODO: This should be a non-residential load operation, cause we only need the handle
-	 */
-	//auto* textureAsset = Cast<engine::assets::Texture, engine::assets::Asset, false>(asset);
+	// Load texture asset to get the internal resource handle. Below 8192 px width this also loads the texel data, although only the handle is needed.
 	auto* textureAsset = Cast<engine::assets::TextureAsset>(asset->get());
 	auto texture = loader_->loadImmediately<engine::assets::TextureAsset, TextureResource>(
 		clone(textureAsset),
@@ -321,7 +311,6 @@ smr<MaterialPrototypeResource> resolvePrototype(
 	/**
 	 * Load material prototype to get the internal resource handle
 	 */
-	//auto* matProtAsset = Cast<engine::assets::GraphicsMaterialPrototype, engine::assets::Asset, false>(asset);
 	auto* matProtAsset = Cast<engine::assets::GraphicsMaterialPrototype>(asset->get());
 	auto prototype = loader_->loadImmediately<engine::assets::GraphicsMaterialPrototype, MaterialPrototypeResource>(
 		std::move(matProtAsset),
@@ -346,7 +335,7 @@ smr<const engine::accel::AccelerationEffect> resolveEffect(
 	::hg::assertrt(asset != None);
 
 	/**
-	 * Load material prototype to get the internal resource handle
+	 * Load effect asset to get the internal resource handle
 	 */
 	auto* effectAsset = Cast<engine::assets::AccelEffect>(asset->get());
 	auto loaded = loader_->loadImmediately<engine::assets::AccelEffect, engine::accel::EffectResource>(

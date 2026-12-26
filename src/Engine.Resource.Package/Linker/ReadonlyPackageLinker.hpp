@@ -30,12 +30,10 @@ namespace hg::engine::resource {
 			_In_ mref<link_container_type> links_
 		) noexcept;
 
-		// TODO: Remove this, add perfect-forward construction as ReadonlyPackage
 		ReadonlyPackageLinker(mref<this_type> other_) noexcept = default;
 
 	private:
 		ref<const Blob> _blob;
-		// Question: Maybe use DenseSet or just Vector<archive_link_type> ?
 		link_container_type _links;
 
 	public:

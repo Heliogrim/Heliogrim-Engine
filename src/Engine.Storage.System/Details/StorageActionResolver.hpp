@@ -68,7 +68,6 @@ namespace hg::engine::storage {
 		}
 
 	private:
-		// TODO: add function to store different stages to resolver -> store/cache
 		void useStage(
 			_Inout_ mref<StageTypeInfo> stageTypeInfo_,
 			_Inout_ mref<UniquePtr<system::StageResolutionFactory<system::DynamicStage>>> factory_

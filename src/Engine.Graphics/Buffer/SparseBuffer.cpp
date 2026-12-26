@@ -5,8 +5,6 @@
 #include "../Command/CommandQueue.hpp"
 #include "../Memory/VirtualMemory.hpp"
 
-// TODO: Remove
-
 import Engine.Asserts;
 import Engine.Async;
 import Engine.Common;
@@ -75,7 +73,6 @@ void SparseBuffer::tidy() {
 	 * Destroy Buffer before backing memory or pages
 	 */
 	if (_vkBuffer) {
-		// TODO: Check whether virtual buffer should get a reference to the device
 		engine::Graphics::get()->getCurrentDevice()->vkDevice().destroyBuffer(_vkBuffer);
 		_bufferSize = 0uLL;
 	}
@@ -139,7 +136,7 @@ nmpt<SparseBufferPage> SparseBuffer::addPage(const u64 size_, const u64 offset_)
 	}
 	#endif
 
-	// Warning: Replace virtual memory page offset
+	// Every memory page gets offset 0; the buffer offset is kept in the SparseBufferPage.
 	const auto memPage = _memory->definePage(0uLL, size_);
 	assert(memPage);
 

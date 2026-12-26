@@ -42,7 +42,6 @@ namespace hg::engine::graphics::memory {
 	};
 }
 
-// TODO: Move to any vulkan helper layer
 namespace vk {
 	class Buffer;
 	class Image;

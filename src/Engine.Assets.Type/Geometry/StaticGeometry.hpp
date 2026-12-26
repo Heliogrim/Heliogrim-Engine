@@ -54,8 +54,6 @@ namespace hg::engine::assets {
 
 		void setMeshMaterial(u16 index_, mref<TypedAssetGuid<GraphicsMaterial>> materialGuid_);
 
-		/* TODO: Rework !?! */
-		//private:
 	public:
 		u64 _vertexCount;
 		u64 _indexCount;

@@ -30,7 +30,6 @@ namespace hg::engine::input::event {
 
 		~MouseMoveEvent() noexcept override = default;
 
-		//private:
 	public:
 		math::fvec2 _pointer;
 		math::fvec2 _delta;

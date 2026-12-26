@@ -42,7 +42,6 @@ PackageHeader engine::storage::package::make_package_header() noexcept {
 		.magicVersion = PackageMagicVersion[0],
 		.endianness = PackageEndianness::eBigEndian,
 		.version = currentPackageVersion,
-		// TODO: Check whether this is correct !?!
 		.guid = netGuid,
 		.compression = PackageCompression::eNone,
 		.__reserved__ = {},

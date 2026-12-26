@@ -65,7 +65,6 @@ namespace hg::engine::graphics {
 		Vector<nmpt<SparseTexturePage>> _pages;
 
 	public:
-		// TODO: Should be protected / private ...
 		[[nodiscard]] cref<Vector<nmpt<SparseTexturePage>>> pages() const noexcept;
 
 	private:

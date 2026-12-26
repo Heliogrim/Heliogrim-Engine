@@ -38,35 +38,9 @@ GraphicsPipelineRComRef ForwardRenderCommandBuffer::createGraphicsPipelineImmedi
 		accel::calcStorageHash(*effect_)
 	);
 
+	// TODO: Not implemented, always returns an empty reference.
 	GraphicsPipelineRComRef rtr {};
-	if (pipeline.empty()) {
-
-		/*
-		 rtr = _resourceTable.allocate<
-		    const acc::GraphicsPipeline,
-		    //ConcurrentSharedResource
-		    smr
-		>();
-		 */
-
-		// TODO: Compilation Request
-		// auto compiler = ...;
-		// auto result = compiler.compile( request { ... } );
-		// store( rtr, result.value );
-
-	} else {
-
-		/*
-		rtr = _resourceTable.allocate<
-		    const acc::GraphicsPipeline,
-		    //ConcurrentSharedResource
-		    smr
-		>(
-		    pipeline.into<acc::GraphicsPipeline>()
-		);
-		 */
-
-	}
+	if (pipeline.empty()) {} else {}
 
 	return rtr;
 }

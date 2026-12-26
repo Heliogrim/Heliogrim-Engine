@@ -109,7 +109,6 @@ math::vec2 SceneViewEye::universeToScreen(ref<const math::Location> universeLoca
 	// Move from screen-space to ui space
 	const math::vec2 norm {
 		(hs.x / 2.F) + 0.5F,
-		/* 1.F - */
 		(hs.y / 2.F) + 0.5F// No need to change y direction, as vulkan by default uses top-down space
 	};
 

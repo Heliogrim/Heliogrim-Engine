@@ -19,10 +19,7 @@ using namespace hg;
 
 /**/
 
-/**
- * TODO: Make replacable to support unit tests for components. Currently this static function kills
- *	most of the testability due to the direct coupling with the engine singleton and graphics interface.
- */
+// TODO: Make replaceable: loadFont reads the engine singleton, so without an engine a text has no measure.
 [[nodiscard]] static nmpt<Font> loadFont(cref<TypedAssetGuid<::hg::engine::assets::FontAsset>> guid_);
 
 namespace {
@@ -525,7 +522,6 @@ PrefetchSizing Text::prefetchSizing(ReflowAxis axis_, ref<const ReflowState> sta
 
 		if (axis_ == ReflowAxis::eXAxis) {
 
-			// TODO: Measure text requirements
 			const auto textSizing = measure1DimText(*font);
 
 			base.minSizing.x += oneLine ? 0.F : textSizing.min;

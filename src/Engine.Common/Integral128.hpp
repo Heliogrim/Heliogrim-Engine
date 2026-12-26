@@ -72,11 +72,4 @@ namespace hg {
 		uint64_t low, high;
 		#endif
 	};
-
-	/*
-	constexpr uint128_t operator"" _ui128(const char* bytes_, std::size_t length_) {
-	    // 0x?? || 0o?? || 0b?? || ??
-	    return uint128_t(bytes_);
-	}
-	 */
 }

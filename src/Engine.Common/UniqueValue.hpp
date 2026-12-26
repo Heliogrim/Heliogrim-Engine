@@ -43,7 +43,7 @@ namespace hg {
 
 		explicit constexpr UniqueValue(std::in_place_t) noexcept
 			requires (std::is_default_constructible_v<value_type> && std::is_default_constructible_v<destroy_type>) :
-			// TODO: Fix this / Ensure inplace construction
+			// Not constructed in place: a default value is built and moved in.
 			_value(value_type {}),
 			_deleter() {}
 
@@ -69,7 +69,7 @@ namespace hg {
 
 		template <class Deleter_> requires std::is_constructible_v<destroy_type, Deleter_>
 		explicit constexpr UniqueValue(Deleter_&& deleter_) noexcept requires (not is_default_deleter) :
-			// TODO: Fix this / Ensure inplace construction
+			// Not constructed in place: a default value is built and moved in.
 			_value(value_type {}),
 			_deleter(std::forward<Deleter_>(deleter_)) {}
 

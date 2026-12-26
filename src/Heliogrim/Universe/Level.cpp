@@ -97,7 +97,6 @@ Future<bool> SaveLevel(
 	::hg::todo_panic();
 }
 
-/* TODO: Move */
 /**/
 
 Future<bool> SaveLevel(
@@ -106,16 +105,7 @@ Future<bool> SaveLevel(
 	Opt<LevelSaveOptions> options_ = None
 ) noexcept {
 
-	/**
-	 * TODO: Checklist
-	 * 1. Check level_ validity and integrity
-	 * 2. Check levelAsset_ validity
-	 * Note: We expect the asset to have a valid storage url
-	 * 3. Check whether we can IPS or have to buffer.
-	 *	(3.1) If buffer, acquire temporary resources
-	 * 4. Request storage object with write permission from storage sub-system
-	 * 7.
-	 */
+	// TODO: Saving is not implemented: request the storage with write access and store the level, in place or through a buffer.
 
 	::hg::assertrt(level_.valid());
 	::hg::assertrt(levelAsset_.isValid());

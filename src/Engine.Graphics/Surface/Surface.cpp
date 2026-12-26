@@ -70,20 +70,14 @@ TextureFormat Surface::getImageFormat(const Device& device_) const {
 
 	vk::Format format = vk::Format::eUndefined;
 	for (auto& entry : candidates) {
-		/*
-		if (entry.format == vk::Format::eR8G8B8A8Srgb && entry.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear) {
-		    format = vk::Format::eR8G8B8A8Srgb;
-		}
-		 */
-
 		if (entry.format == vk::Format::eB8G8R8A8Unorm && entry.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear) {
 			format = vk::Format::eB8G8R8A8Unorm;
 			break;
 		}
 	}
 
-	// Warning: Assuming format, TODO: make translation for VkFormat to TextureFormat
-	assert(format == vk::Format::eB8G8R8A8Unorm/* || format == vk::Format::eR8G8B8A8Srgb*/);
+	// Only eB8G8R8A8Unorm with eSrgbNonlinear is supported; without it `format` stays eUndefined.
+	assert(format == vk::Format::eB8G8R8A8Unorm);
 	return api::vkTranslateFormat(format);
 }
 

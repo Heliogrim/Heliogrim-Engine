@@ -22,15 +22,12 @@ namespace hg {
 	/**
 	 * Generates an actor unique identifier
 	 *
-	 * @author Julius
-	 * @date 23.10.2020
-	 *
 	 * @returns The actor unique identifier.
 	 */
 	[[nodiscard]] ActorGuid generate_actor_guid();
 
 	/**
-	 * Generates an component unique identifier
+	 * Generates a component unique identifier
 	 * @returns The component unique identifier.
 	 */
 	[[nodiscard]] ComponentGuid generate_component_guid();
@@ -39,9 +36,6 @@ namespace hg {
 namespace std {
 	/**
 	 * Specific hash of actor_guid
-	 *
-	 * @author Julius
-	 * @date 29.10.2020
 	 */
 	template <>
 	struct hash<hg::ActorGuid> {
@@ -62,9 +56,6 @@ namespace std {
 
 	/**
 	 * Specific hash of ComponentGuid
-	 *
-	 * @author Julius
-	 * @date 08.12.2025
 	 */
 	template <>
 	struct hash<hg::ComponentGuid> {
