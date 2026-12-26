@@ -1,0 +1,36 @@
+module;
+
+export module Support.Audio.Win32:MixFormat;
+
+import Engine.Audio.Runtime;
+import Engine.Common;
+import std;
+
+export namespace hg::engine::audio {
+	// the fields of WAVEFORMATEX and WAVEFORMATEXTENSIBLE which decide whether a mix format can be written
+	struct MixFormat {
+		u16 formatTag;
+		u16 channels;
+		u32 sampleRate;
+		u16 bitsPerSample;
+		u16 extraSize;
+		std::array<u8, 16> subFormat {};
+	};
+
+	struct StreamClock {
+		// frames handed to the stream since it was opened
+		u64 written;
+		u32 sampleRate;
+		// position of the device in units of frequency per second
+		u64 position;
+		u64 frequency;
+		// counter values in units of 100 ns
+		u64 positionAt;
+		u64 now;
+	};
+
+	[[nodiscard]] Result<DeviceFormat, DeviceError> parseMixFormat(ref<const MixFormat> format_);
+
+	// the audio written but not yet played, never below zero
+	[[nodiscard]] std::chrono::nanoseconds queuedTime(ref<const StreamClock> clock_) noexcept;
+}
