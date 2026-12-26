@@ -31,8 +31,19 @@ namespace hg::engine::render::graph {
 		 * take back
 		 */
 		std::function<void(RenderTargetKey)> failed {};
-		/* a frame of the target key rendered, so the owner drops what it kept to take back after a failure; empty: nothing to drop */
-		std::function<void(RenderTargetKey)> rendered {};
+		/*
+		 * a frame of the target key rendered, so the owner drops what it kept to take back after a failure; empty: nothing to drop.
+		 * Copy wanted `readbacks` entries inside the hook.
+		 * Their span dies with the next frame of the target and slot, or with the key's release.
+		 * Await them later on a fiber, not inside the hook.
+		 * Release each slot once, only after its `value` is reached.
+		 * Drop a key's outstanding entries in the `release` hook.
+		 * The driver's destructor does not call `release` for keys that are still live.
+		 * Keep none beyond the driver: an entry holds the ring and its device buffers.
+		 * Without a consumer the ring fills and later copies are skipped.
+		 * The hook must not throw.
+		 */
+		std::function<void(RenderTargetKey, ref<const FrameResult>)> rendered {};
 	};
 
 	/** Drives one `GraphRenderer` for render targets, with fixed features and settings. */
@@ -50,7 +61,7 @@ namespace hg::engine::render::graph {
 			InputsFn inputs_ = {},
 			std::function<void(RenderTargetKey)> release_ = {},
 			std::function<void(RenderTargetKey)> failed_ = {},
-			std::function<void(RenderTargetKey)> rendered_ = {}
+			std::function<void(RenderTargetKey, ref<const FrameResult>)> rendered_ = {}
 		);
 
 	private:
@@ -62,7 +73,7 @@ namespace hg::engine::render::graph {
 		/* release() only queues the key; frame() and the destructor drain it on the tick, so ~RenderTarget may run on any thread */
 		std::function<void(RenderTargetKey)> _release;
 		std::function<void(RenderTargetKey)> _failed;
-		std::function<void(RenderTargetKey)> _rendered;
+		std::function<void(RenderTargetKey, ref<const FrameResult>)> _rendered;
 		/* views of the imported `target`, per target key and target identity; one frame per driver at a time, so no lock */
 		DenseMap<RenderTargetKey, DenseMap<u64, uptr<ViewCache>>> _views;
 		/* frames issued per target key; the slot is the count modulo `frameSlots` */

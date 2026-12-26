@@ -357,7 +357,7 @@ GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
 		},
 		.release = [source](const RenderTargetKey targetKey_) { source->release(targetKey_); },
 		.failed = [source](const RenderTargetKey) { source->requeueUploads(); },
-		.rendered = [source](const RenderTargetKey) { source->settleUploads(); }
+		.rendered = [source](const RenderTargetKey, ref<const FrameResult>) { source->settleUploads(); }
 	};
 }
 
