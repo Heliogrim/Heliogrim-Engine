@@ -301,7 +301,7 @@ namespace hg::test {
 	}
 
 	TEST(LintRules, Table) {
-		ASSERT_EQ(rules().size(), 18u);
+		ASSERT_EQ(rules().size(), 19u);
 		for (ref<const RuleInfo> info : rules()) {
 			EXPECT_EQ(info.byDefault, info.id != "const-parameter") << info.id;
 		}

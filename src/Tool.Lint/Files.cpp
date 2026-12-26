@@ -98,7 +98,7 @@ Vector<Line> hg::tool::lint::toLines(const StringView text_) {
 
 namespace {
 	bool isSource(ref<const std::filesystem::path> path_) {
-		constexpr static Array<StringView, 5> extensions { ".cpp", ".hpp", ".inl", ".ixx", ".ccm" };
+		constexpr static Array<StringView, 6> extensions { ".cpp", ".h", ".hpp", ".inl", ".ixx", ".ccm" };
 		const auto extension = path_.extension();
 		const auto lower = [](const auto c_) { return c_ >= 'A' && c_ <= 'Z' ? c_ - 'A' + 'a' : +c_; };
 		return std::ranges::any_of(
