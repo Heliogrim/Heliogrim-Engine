@@ -27,6 +27,8 @@ export namespace hg::engine::audio {
 		BlockTimings _timings;
 
 		dsp::BlockFormat _format;
+		/** The batch with a new format, until `applyPending` */
+		uptr<CommandBatch> _pending;
 
 		/** At most `voices` that play and `voices` that ramp down */
 		Vector<Slot> _slots;
@@ -34,6 +36,15 @@ export namespace hg::engine::audio {
 
 	public:
 		void render(ref<const BlockRequest> request_, std::span<f32> planar_) noexcept override;
+
+	public:
+		/** Between two `fill` calls */
+		void applyPending() noexcept;
+
+		/** Device thread */
+		[[nodiscard]] ref<const dsp::BlockFormat> format() const noexcept;
+
+		[[nodiscard]] Opt<dsp::BlockFormat> pendingFormat() const noexcept;
 
 	public:
 		/** Seconds; device thread */

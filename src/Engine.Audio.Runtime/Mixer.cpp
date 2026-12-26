@@ -15,8 +15,12 @@ Mixer::Mixer(ref<CommandQueues> queues_, ref<const dsp::BlockFormat> format_, re
 	_batches(),
 	_timings(),
 	_format(format_),
+	_pending(),
 	_slots(2uz * limits_.voices),
-	_scratch(static_cast<std::size_t>(format_.channels) * format_.blockSize) {
+	_scratch() {
+	// Room for every block size, so that `applyPending` does not allocate
+	_scratch.reserve(static_cast<std::size_t>(format_.channels) * dsp::maxBlockSize);
+	_scratch.resize(static_cast<std::size_t>(format_.channels) * format_.blockSize);
 	_batches.reserve(limits_.batches);
 }
 
@@ -26,10 +30,14 @@ void Mixer::render(ref<const BlockRequest> request_, std::span<f32> planar_) noe
 	::hg::assertrt(planar_.size() == _scratch.size());
 
 	// Popping into an empty pointer, so that nothing is deleted here
-	for (auto batch = uptr<CommandBatch> {}; _queues.commands.try_pop(batch);) {
-		apply(*batch);
-		batch->outputAt = request_.outputAt;
-		_batches.push_back(std::move(batch));
+	for (auto batch = uptr<CommandBatch> {}; not _pending && _queues.commands.try_pop(batch);) {
+		if (batch->format) {
+			_pending = std::move(batch);
+
+		} else {
+			apply(*batch);
+			_batches.push_back(std::move(batch));
+		}
 	}
 
 	std::ranges::fill(planar_, 0.F);
@@ -72,10 +80,30 @@ void Mixer::render(ref<const BlockRequest> request_, std::span<f32> planar_) noe
 	_timings.count = 0u;
 
 	for (auto& batch : _batches) {
+		batch->outputAt = request_.outputAt;
 		const auto pushed = _queues.returns.try_push(std::move(batch));
 		::hg::assertrt(pushed);
 	}
 	_batches.clear();
+}
+
+void Mixer::applyPending() noexcept {
+	if (not _pending) {
+		return;
+	}
+
+	_format = *_pending->format;
+	_scratch.resize(static_cast<std::size_t>(_format.channels) * _format.blockSize);
+	apply(*_pending);
+	_batches.push_back(std::move(_pending));
+}
+
+ref<const dsp::BlockFormat> Mixer::format() const noexcept {
+	return _format;
+}
+
+Opt<dsp::BlockFormat> Mixer::pendingFormat() const noexcept {
+	return _pending ? _pending->format : None;
 }
 
 Opt<f64> Mixer::position(const InstanceId id_) const noexcept {
@@ -91,12 +119,23 @@ void Mixer::apply(ref<CommandBatch> batch_) noexcept {
 	// Stops before plays: the slot bound needs it
 	for (auto& stop : batch_.stops) {
 		auto& slot = slotOf(stop.id);
-		if (slot.voice->position == 0.) {
+		// A new format starts on fresh voices, nothing to ramp down
+		if (batch_.format || slot.voice->position == 0.) {
 			stop.retired = std::move(slot.voice);
 
 		} else {
 			slot.stop = &stop;
 		}
+	}
+
+	for (auto& replace : batch_.replaces) {
+		const auto slot = findSlot(_slots, replace.id);
+		if (slot == nullptr) {
+			continue;
+		}
+
+		replace.voice->position = slot->voice->position;
+		std::swap(slot->voice, replace.voice);
 	}
 
 	for (auto& voice : batch_.plays) {
@@ -108,6 +147,11 @@ void Mixer::apply(ref<CommandBatch> batch_) noexcept {
 	for (const auto& change : batch_.changes) {
 		auto& voice = *slotOf(change.id).voice;
 		dsp::setParameter(*voice.graph, voice.state, change.node, change.parameter, change.value);
+	}
+
+	for (const auto& curve : batch_.curves) {
+		auto& voice = *slotOf(curve.id).voice;
+		dsp::apply(*voice.graph, voice.state, curve.update);
 	}
 }
 

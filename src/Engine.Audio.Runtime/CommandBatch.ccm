@@ -52,6 +52,12 @@ export namespace hg::engine::audio {
 			uptr<Voice> retired;
 		};
 
+		struct Replace {
+			InstanceId id;
+			/** Comes back holding the old voice */
+			uptr<Voice> voice;
+		};
+
 		struct Change {
 			InstanceId id;
 			dsp::NodeId node;
@@ -59,11 +65,20 @@ export namespace hg::engine::audio {
 			f32 value;
 		};
 
+		struct CurveChange {
+			InstanceId id;
+			dsp::NodeUpdate update;
+		};
+
 	public:
 		Vector<uptr<Voice>> plays;
 		Vector<Stop> stops;
+		Vector<Replace> replaces;
 
 		Vector<Change> changes;
+		Vector<CurveChange> curves;
+
+		Opt<dsp::BlockFormat> format;
 
 		/** First call that is part of the batch; the epoch when empty */
 		AudioClock::time_point oldestCommandAt {};
