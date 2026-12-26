@@ -59,6 +59,11 @@ nmpt<engine::graphics::scene::GpuSceneTables> RenderSceneSystem::getGpuSceneTabl
 	return _gpuSceneTables.get();
 }
 
+nmpt<hg::engine::graphics::GeometryTables> RenderSceneSystem::getGeometryTables() const noexcept {
+	const auto pool = engine::Graphics::get()->pool();
+	return pool != nullptr ? std::addressof(pool->geometryTables()) : nullptr;
+}
+
 void RenderSceneSystem::broadcast(scene::SceneBroadcastFlags flags_) {}
 
 void RenderSceneSystem::update(scene::SceneUpdateFlags flags_) {

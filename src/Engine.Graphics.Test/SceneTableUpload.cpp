@@ -14,11 +14,75 @@ import Engine.Graphics.Render.Passes;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Graphics.Scene.Gpu;
+import Engine.Logging;
 import std;
 
 using namespace hg;
 using namespace hg::engine;
 using namespace hg::engine::render::graph;
+using namespace hg::engine::graphics;
+using namespace hg::engine::graphics::scene;
+
+namespace {
+	/** Tables without a device, one dynamic instance and one geometry: the next take has a move. */
+	struct DeviceLessTables {
+		Arc<RetireQueue> queue = make_smr<RetireQueue>();
+		GpuSceneTables scene { queue, {}, {} };
+		GeometryTables geometry { queue };
+
+		DeviceLessTables();
+
+		void addInstance();
+
+		void addGeometry(const u32 count_);
+
+		/** Fills `source_` for `targetKey_` with a fresh batch and returns its serial; the frame stays unanswered. */
+		u32 fillFrame(ref<SceneViewSource> source_, const engine::render::RenderTargetKey targetKey_, const bool scattered_);
+	};
+}
+
+/**/
+
+DeviceLessTables::DeviceLessTables() {
+	addInstance();
+	addGeometry(1u);
+}
+
+void DeviceLessTables::addInstance() {
+	const auto id = scene.allocateDynamic();
+	EXPECT_TRUE(id.has_value());
+	scene.write(
+		id.value_or(InstanceId {}),
+		InstanceTransform {},
+		InstanceRefs { .flags = static_cast<u32>(InstanceFlag::eVisible) },
+		InstanceMotion::eContinuous
+	);
+}
+
+void DeviceLessTables::addGeometry(const u32 count_) {
+	const auto sections = std::array { IndexRange { 0u, 3u } };
+	for (auto i = 0u; i < count_; ++i) {
+		EXPECT_TRUE(geometry.add({ .sections = sections }, { .vertexCount = 3uLL, .indexCount = 3uLL }).has_value());
+	}
+}
+
+u32 DeviceLessTables::fillFrame(
+	ref<SceneViewSource> source_,
+	const engine::render::RenderTargetKey targetKey_,
+	const bool scattered_
+) {
+	auto frame = SceneViewFrame {};
+	frame.tables = takeSceneTables(scene, geometry);
+	frame.tables.scattered = scattered_;
+	frame.sceneTables = std::addressof(scene);
+	frame.geometryTables = std::addressof(geometry);
+	const auto serial = frame.tables.scene.serial;
+
+	auto imports = ImportMap {};
+	auto settings = Settings {};
+	source_.fill(targetKey_, std::move(frame), imports, settings);
+	return serial;
+}
 
 namespace hg::test {
 	TEST(SceneTableUpload, ScatterShaderParses) {
@@ -117,5 +181,262 @@ namespace hg::test {
 		EXPECT_EQ(decl.passes[1].kind, PassKind::eTransfer);
 		EXPECT_EQ(decl.passes[2].name, "scene::scatter");
 		EXPECT_EQ(decl.passes[2].kind, PassKind::eCompute);
+	}
+
+	TEST(SceneTableTake, GeometryThrowGivesTheSceneBack) {
+		auto tables = DeviceLessTables {};
+		const auto allocate = [](const u64, ref<const TableShape>) -> Opt<Buffer> { throw std::runtime_error { "no memory" }; };
+
+		EXPECT_THROW(std::ignore = takeSceneTables(tables.scene, tables.geometry, allocate), std::runtime_error);
+
+		// both tables accept a new take, and the move is still to be sent
+		auto batch = takeSceneTables(tables.scene, tables.geometry);
+		EXPECT_EQ(batch.scene.moves.size(), 1uz);
+		EXPECT_FALSE(batch.geometry[0].regions.empty());
+		requeueSceneTables(tables.scene, tables.geometry, std::move(batch));
+	}
+
+	TEST(SceneTableTake, SkippedScatterIsRequeued) {
+		auto tables = DeviceLessTables {};
+		auto first = takeSceneTables(tables.scene, tables.geometry);
+		ASSERT_EQ(first.scene.moves.size(), 1uz);
+		EXPECT_FALSE(first.scattered);
+
+		EXPECT_FALSE(acceptSceneTables(tables.scene, tables.geometry, std::move(first)));
+		EXPECT_EQ(tables.scene.lastDrawnSerial(), 0u);
+
+		auto second = takeSceneTables(tables.scene, tables.geometry);
+		ASSERT_EQ(second.scene.moves.size(), 1uz);
+		const auto serial = second.scene.serial;
+		second.scattered = true;
+
+		EXPECT_TRUE(acceptSceneTables(tables.scene, tables.geometry, std::move(second)));
+		EXPECT_EQ(tables.scene.lastDrawnSerial(), serial);
+	}
+
+	TEST(SceneTableTake, SkippedSceneHoldsTheGeometryBack) {
+		// the failed growth logs
+		Logger::setup();
+		auto tables = DeviceLessTables {};
+		auto first = takeSceneTables(tables.scene, tables.geometry);
+		first.scattered = true;
+		ASSERT_TRUE(acceptSceneTables(tables.scene, tables.geometry, std::move(first)));
+
+		for (auto i = 0u; i < 20000u; ++i) {
+			const auto id = tables.scene.allocateDynamic();
+			ASSERT_TRUE(id.has_value());
+			tables.scene.write(
+				*id,
+				InstanceTransform {},
+				InstanceRefs { .flags = static_cast<u32>(InstanceFlag::eVisible) },
+				InstanceMotion::eContinuous
+			);
+		}
+		tables.addGeometry(1u);
+		const auto fail = [](const u64, ref<const TableShape>) -> Opt<Buffer> { return None; };
+		const auto allocate = [](const u64 size_, ref<const TableShape> shape_) {
+			return allocateTableBuffer({}, size_, shape_);
+		};
+
+		auto held = takeSceneTables(tables.scene, tables.geometry, fail, allocate);
+		EXPECT_TRUE(held.scene.tables[0].skipped);
+		for (const auto& table : held.geometry) {
+			EXPECT_TRUE(table.skipped);
+			EXPECT_TRUE(table.regions.empty());
+		}
+		held.scattered = true;
+		EXPECT_TRUE(acceptSceneTables(tables.scene, tables.geometry, std::move(held)));
+
+		auto next = takeSceneTables(tables.scene, tables.geometry);
+		EXPECT_FALSE(next.geometry[0].regions.empty());
+		requeueSceneTables(tables.scene, tables.geometry, std::move(next));
+		Logger::destroy();
+	}
+
+	TEST(SceneTableTake, SkippedGeometryHoldsTheSceneBack) {
+		// the failed growth logs
+		Logger::setup();
+		auto tables = DeviceLessTables {};
+		// an allocation without a buffer in place panics, so the first batch has to succeed
+		auto first = takeSceneTables(tables.scene, tables.geometry);
+		first.scattered = true;
+		ASSERT_TRUE(acceptSceneTables(tables.scene, tables.geometry, std::move(first)));
+		const auto drawn = tables.scene.lastDrawnSerial();
+
+		const auto id = tables.scene.allocateDynamic();
+		ASSERT_TRUE(id.has_value());
+		tables.scene.write(
+				*id,
+				InstanceTransform {},
+				InstanceRefs { .flags = static_cast<u32>(InstanceFlag::eVisible) },
+				InstanceMotion::eContinuous
+			);
+		tables.addGeometry(10000u);
+		const auto fail = [](const u64, ref<const TableShape>) -> Opt<Buffer> { return None; };
+
+		auto held = takeSceneTables(tables.scene, tables.geometry, fail);
+		EXPECT_TRUE(held.scene.moves.empty());
+		EXPECT_TRUE(held.scene.entries.regions.empty());
+		EXPECT_EQ(held.scene.serial, drawn);
+		for (const auto& table : held.scene.tables) {
+			EXPECT_TRUE(table.skipped);
+			EXPECT_TRUE(table.regions.empty());
+		}
+		for (const auto& table : held.geometry) {
+			EXPECT_TRUE(table.skipped);
+			EXPECT_TRUE(table.regions.empty());
+		}
+		held.scattered = true;
+		EXPECT_TRUE(acceptSceneTables(tables.scene, tables.geometry, std::move(held)));
+		EXPECT_EQ(tables.scene.lastDrawnSerial(), drawn);
+
+		auto next = takeSceneTables(tables.scene, tables.geometry);
+		EXPECT_EQ(next.scene.moves.size(), 1uz);
+		EXPECT_FALSE(next.scene.tables[static_cast<u32>(SceneTable::eInstanceRefs)].regions.empty());
+		requeueSceneTables(tables.scene, tables.geometry, std::move(next));
+		Logger::destroy();
+	}
+
+	TEST(SceneTableTake, RefusedBatchWithoutMovesLosesNothing) {
+		auto tables = DeviceLessTables {};
+		auto first = takeSceneTables(tables.scene, tables.geometry);
+		first.scattered = true;
+		ASSERT_TRUE(acceptSceneTables(tables.scene, tables.geometry, std::move(first)));
+
+		tables.addGeometry(1u);
+		auto refused = takeSceneTables(tables.scene, tables.geometry);
+		ASSERT_TRUE(refused.scene.moves.empty());
+		ASSERT_FALSE(refused.geometry[0].regions.empty());
+		EXPECT_FALSE(acceptSceneTables(tables.scene, tables.geometry, std::move(refused)));
+
+		auto next = takeSceneTables(tables.scene, tables.geometry);
+		EXPECT_FALSE(next.geometry[0].regions.empty());
+		requeueSceneTables(tables.scene, tables.geometry, std::move(next));
+	}
+
+	TEST(SceneViewSourceTables, DestructionGivesTheOpenBatchBack) {
+		auto tables = DeviceLessTables {};
+		{
+			auto source = SceneViewSource {};
+			tables.fillFrame(source, engine::render::generate_render_target_key(), false);
+		}
+
+		auto next = takeSceneTables(tables.scene, tables.geometry);
+		EXPECT_EQ(next.scene.moves.size(), 1uz);
+		requeueSceneTables(tables.scene, tables.geometry, std::move(next));
+	}
+
+	TEST(SceneViewSourceTables, HeldTargetHoldsTheNextBatchBack) {
+		auto tables = DeviceLessTables {};
+		auto source = SceneViewSource {};
+		const auto key = engine::render::generate_render_target_key();
+		tables.fillFrame(source, key, false);
+		source.acceptTables(key);
+		tables.fillFrame(source, key, true);
+		source.acceptTables(key);
+
+		auto next = takeSceneTables(tables.scene, tables.geometry);
+		EXPECT_EQ(next.scene.moves.size(), 1uz);
+		EXPECT_FALSE(next.geometry[0].regions.empty());
+		requeueSceneTables(tables.scene, tables.geometry, std::move(next));
+
+		// the accepted withheld batch drew nothing, so the target has not drawn the scene yet
+		const auto serial = tables.fillFrame(source, key, true);
+		ASSERT_NE(serial, 0u);
+		EXPECT_EQ(source.lastDrawnSerial(key), serial);
+	}
+
+	TEST(SceneViewSourceTables, RefusalHoldsOnlyTheRefusedScene) {
+		auto tables = DeviceLessTables {};
+		auto other = DeviceLessTables {};
+		auto source = SceneViewSource {};
+		const auto key = engine::render::generate_render_target_key();
+		tables.fillFrame(source, key, false);
+		source.acceptTables(key);
+		other.fillFrame(source, key, true);
+		source.acceptTables(key);
+
+		auto next = takeSceneTables(other.scene, other.geometry);
+		EXPECT_TRUE(next.scene.moves.empty());
+		requeueSceneTables(other.scene, other.geometry, std::move(next));
+	}
+
+	TEST(SceneViewSourceTables, NewSceneDoesNotInheritADestroyedOne) {
+		auto tables = SomeVal<DeviceLessTables>();
+		auto source = SceneViewSource {};
+		const auto key = engine::render::generate_render_target_key();
+		tables->fillFrame(source, key, true);
+		source.acceptTables(key);
+		const auto oldId = tables->scene.id();
+		const auto* const address = &tables->scene;
+
+		tables.emplace();
+		ASSERT_EQ(&tables->scene, address);
+		EXPECT_NE(tables->scene.id(), oldId);
+		const auto serial = tables->fillFrame(source, key, true);
+		EXPECT_EQ(source.lastDrawnSerial(key), serial);
+		// `source` is destroyed first and requeues the open batch into the new tables
+	}
+
+	TEST(SceneViewSourceTables, RefusalOnTheDrawnSceneKeepsItsSerial) {
+		auto tables = DeviceLessTables {};
+		auto source = SceneViewSource {};
+		const auto key = engine::render::generate_render_target_key();
+		const auto drawn = tables.fillFrame(source, key, true);
+		ASSERT_NE(drawn, 0u);
+		source.acceptTables(key);
+		tables.addInstance();
+		tables.fillFrame(source, key, false);
+		source.acceptTables(key);
+
+		EXPECT_EQ(source.lastDrawnSerial(key), drawn);
+	}
+
+	TEST(SceneViewSourceTables, RefusalOnASecondSceneForgetsTheFirst) {
+		auto tables = DeviceLessTables {};
+		auto other = DeviceLessTables {};
+		auto source = SceneViewSource {};
+		const auto key = engine::render::generate_render_target_key();
+		ASSERT_NE(tables.fillFrame(source, key, true), 0u);
+		source.acceptTables(key);
+		other.fillFrame(source, key, false);
+		source.acceptTables(key);
+
+		EXPECT_EQ(source.lastDrawnSerial(key), 0u);
+	}
+
+	TEST(SceneViewSourceTables, HeldTargetDoesNotBlockASecondTarget) {
+		auto tables = DeviceLessTables {};
+		auto source = SceneViewSource {};
+		const auto keyA = engine::render::generate_render_target_key();
+		const auto keyB = engine::render::generate_render_target_key();
+		tables.fillFrame(source, keyA, false);
+		source.acceptTables(keyA);
+		const auto serial = tables.fillFrame(source, keyB, true);
+		source.acceptTables(keyB);
+
+		EXPECT_EQ(source.lastDrawnSerial(keyB), serial);
+		auto next = takeSceneTables(tables.scene, tables.geometry);
+		EXPECT_TRUE(next.scene.moves.empty());
+		requeueSceneTables(tables.scene, tables.geometry, std::move(next));
+	}
+
+	TEST(SceneViewSourceTables, FirstFrameOfASceneStartsAtTheOpenSerial) {
+		auto tables = DeviceLessTables {};
+		auto other = DeviceLessTables {};
+		auto source = SceneViewSource {};
+		const auto key = engine::render::generate_render_target_key();
+
+		const auto first = tables.fillFrame(source, key, true);
+		EXPECT_EQ(source.lastDrawnSerial(key), first);
+		source.acceptTables(key);
+		tables.addInstance();
+		const auto drawn = tables.fillFrame(source, key, true);
+		source.acceptTables(key);
+		EXPECT_EQ(source.lastDrawnSerial(key), drawn);
+
+		const auto changed = other.fillFrame(source, key, true);
+		ASSERT_NE(changed, drawn);
+		EXPECT_EQ(source.lastDrawnSerial(key), changed);
 	}
 }
