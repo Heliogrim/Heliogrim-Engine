@@ -138,6 +138,8 @@ namespace hg::engine::reflow::uikit {
 	public:
 		void onBindingMissing(const StringView slot_, const bool missing_) override;
 
+		void disable() override;
+
 	private:
 		void onEdited();
 

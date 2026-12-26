@@ -107,6 +107,22 @@ namespace hg::engine::reflow::uikit {
 			}
 		}
 
+		// What Escape does, for a field which stops taking input
+		template <class Field_>
+		static void dropEdit(ref<Field_> field_) {
+			if (not isEditing(field_)) {
+				return;
+			}
+
+			if (not field_._edit.composition().empty()) {
+				endTextComposition(field_._edit);
+			}
+			field_._edit.reset(field_.shownText());
+			field_.settleStatus(engine::reflow::InputControlStatus::eValid);
+			field_.markAsPristine();
+			field_.showEdit(field_.state().isFocus());
+		}
+
 		// A bound value may have arrived while focused
 		template <class Field_>
 		static void resetPristine(ref<Field_> field_) {

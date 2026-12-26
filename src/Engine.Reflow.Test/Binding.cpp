@@ -618,4 +618,59 @@ namespace hg::test {
 
 		EXPECT_EQ(toggle->children()->getChild(), active);
 	}
+
+	TEST_F(Binding, EnableSettlesADirtyInput) {
+		const auto toggle = uikit::makeInputToggle(make_sptr<uikit::Text>(), make_sptr<uikit::Text>());
+		toggle->markAsDirty();
+		toggle->disable();
+		ASSERT_TRUE(toggle->isDirty());
+
+		toggle->enable();
+
+		EXPECT_TRUE(toggle->isEnabled());
+		EXPECT_TRUE(toggle->isPristine());
+	}
+
+	TEST_F(Binding, DisabledToggleIgnoresClicks) {
+		const auto active = make_sptr<uikit::Text>();
+		const auto inactive = make_sptr<uikit::Text>();
+		const auto toggle = uikit::makeInputToggle(clone(active), clone(inactive));
+		panel->addChild(toggle);
+		tick(window);
+		s32 changes = 0;
+		::hg::discard = toggle->onInputChange([&changes](ref<const InputChangeEvent>) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+		const engine::input::event::MouseButtonEvent click { math::ivec2 { 0 }, 0u, false, 0u };
+
+		toggle->disable();
+
+		EXPECT_FALSE(inactive->invokeOnMouseButtonUp(click).isConsumed());
+		EXPECT_FALSE(toggle->value());
+		EXPECT_EQ(changes, 0);
+	}
+
+	TEST_F(Binding, MissingToggleIgnoresClicks) {
+		const auto active = make_sptr<uikit::Text>();
+		const auto inactive = make_sptr<uikit::Text>();
+		const auto toggle = uikit::makeInputToggle(clone(active), clone(inactive));
+		panel->addChild(toggle);
+		bindSlot<attr::InputData::value>(*toggle, poll<bool>([]() -> Opt<bool> { return None; }));
+		::hg::discard = run();
+		tick(window);
+		ASSERT_FALSE(toggle->isEnabled());
+		s32 changes = 0;
+		::hg::discard = toggle->onInputChange([&changes](ref<const InputChangeEvent>) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+		const auto before = toggle->value();
+		const engine::input::event::MouseButtonEvent click { math::ivec2 { 0 }, 0u, false, 0u };
+		const auto content = std::static_pointer_cast<uikit::Text>(toggle->children()->getChild());
+
+		EXPECT_FALSE(content->invokeOnMouseButtonUp(click).isConsumed());
+		EXPECT_EQ(toggle->value(), before);
+		EXPECT_EQ(changes, 0);
+	}
 }

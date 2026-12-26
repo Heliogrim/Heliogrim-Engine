@@ -1744,10 +1744,6 @@ namespace hg::test {
 		this->input->updateValueAndValidity(true, true);
 		expectStillScrubbing();
 
-		this->input->disable();
-		this->input->enable();
-		expectStillScrubbing();
-
 		this->release(60);
 		EXPECT_EQ(this->phases, (std::vector { InputChangePhase::eLive, InputChangePhase::eCommit }));
 		this->expectMixedShown();
@@ -2129,5 +2125,172 @@ namespace hg::test {
 		this->input->setValue(3);
 
 		EXPECT_TRUE(this->input->state().isLayoutPending());
+	}
+
+	TYPED_TEST(InputNumberBinding, DisabledFocusedInputIgnoresKeys) {
+		this->input->setValue(1);
+		this->router.focus(this->window, this->input);
+		this->input->disable();
+		this->listen();
+
+		EXPECT_FALSE(this->text("5").isConsumed());
+		EXPECT_FALSE(this->key(keys::enter).isConsumed());
+		EXPECT_FALSE(this->key(keys::up).isConsumed());
+		this->tick(this->window);
+
+		this->expectValue(1, "1");
+		EXPECT_TRUE(this->phases.empty());
+	}
+
+	TYPED_TEST(InputNumberBinding, DisableDropsTheEdit) {
+		this->input->setValue(1);
+		this->type("7");
+		this->listen();
+
+		this->input->disable();
+		this->blurAndTick();
+
+		this->expectValue(1, "1");
+		EXPECT_TRUE(this->phases.empty());
+	}
+
+	TYPED_TEST(InputNumberBinding, DisableDropsRejectedText) {
+		this->input->setValue(1);
+		this->commit("-");
+		ASSERT_TRUE(this->invalid());
+
+		this->input->disable();
+		this->input->enable();
+		this->tick(this->window);
+
+		EXPECT_FALSE(this->invalid());
+		this->expectValue(1, "1");
+	}
+
+	TYPED_TEST(InputNumberBinding, DisableCancelsTheScrub) {
+		this->input->setValue(1);
+		this->tick(this->window);
+		// Ahead of listen(), which consumes the event
+		s32 cancels = 0;
+		::hg::discard = this->input->onInputChange([this, &cancels](ref<const InputChangeEvent> event_) {
+			if (event_.phase == InputChangePhase::eCancel) {
+				++cancels;
+				EXPECT_TRUE(this->input->isEnabled());
+			}
+			return EventResponse::eHandled;
+		});
+		this->listen();
+		this->press();
+		this->drag(60);
+		ASSERT_NE(this->input->value(), 1);
+
+		this->input->disable();
+		EXPECT_EQ(cancels, 1);
+		this->release(60);
+		this->tick(this->window);
+
+		EXPECT_EQ(std::ranges::count(this->phases, InputChangePhase::eCancel), 1);
+		EXPECT_EQ(this->phases.back(), InputChangePhase::eCancel);
+		EXPECT_EQ(this->input->value(), 1);
+	}
+
+	TYPED_TEST(InputNumberBinding, DisableFromCancelListenerDoesNotRecurse) {
+		this->input->setValue(1);
+		this->tick(this->window);
+		s32 cancels = 0;
+		::hg::discard = this->input->onInputChange([this, &cancels](ref<const InputChangeEvent> event_) {
+			if (event_.phase == InputChangePhase::eCancel && ++cancels == 1) {
+				this->input->disable();
+			}
+			return EventResponse::eConsumed;
+		});
+		this->press();
+		this->drag(60);
+
+		this->input->disable();
+
+		EXPECT_EQ(cancels, 1);
+		EXPECT_FALSE(this->input->isEnabled());
+		EXPECT_FALSE(this->input->isScrubbing());
+		this->expectValue(1, "1");
+	}
+
+	TYPED_TEST(InputNumberBinding, DisabledPressDoesNotScrub) {
+		this->input->setValue(1);
+		this->tick(this->window);
+		this->listen();
+		this->press();
+
+		this->input->disable();
+		this->drag(60);
+		this->release(60);
+
+		EXPECT_EQ(this->input->value(), 1);
+		EXPECT_TRUE(this->phases.empty());
+	}
+
+	TYPED_TEST(InputNumberBinding, ReenabledPressDoesNotScrub) {
+		this->input->setValue(1);
+		this->tick(this->window);
+		this->listen();
+		this->press();
+
+		this->input->disable();
+		this->input->enable();
+		this->drag(60);
+		this->release(60);
+
+		EXPECT_EQ(this->input->value(), 1);
+		EXPECT_TRUE(this->phases.empty());
+	}
+
+	TYPED_TEST(InputNumberBinding, MissingPressDoesNotScrub) {
+		this->bindPolled();
+		this->listen();
+		this->press();
+
+		this->polled = None;
+		this->runBindings();
+		ASSERT_FALSE(this->input->isEnabled());
+		this->drag(60);
+
+		// The value returns while the button is down
+		this->polled = Some(typename TestFixture::value_type { 1 });
+		this->runBindings();
+		ASSERT_TRUE(this->input->isEnabled());
+		this->drag(120);
+		this->release(120);
+
+		EXPECT_EQ(this->input->value(), 1);
+		EXPECT_TRUE(this->phases.empty());
+	}
+
+	TYPED_TEST(InputNumberBinding, MissingValueIsNotChanged) {
+		this->input->setDefaultValue(SomeVal<typename TestFixture::value_type>(typename TestFixture::value_type { 1 }));
+		this->bindPolled();
+
+		this->polled = Some(typename TestFixture::value_type { 5 });
+		this->runBindings();
+		EXPECT_TRUE(this->input->isChanged());
+
+		this->polled = None;
+		this->runBindings();
+		EXPECT_FALSE(this->input->isChanged());
+
+		this->polled = Some(typename TestFixture::value_type { 5 });
+		this->runBindings();
+		EXPECT_TRUE(this->input->isChanged());
+	}
+
+	TYPED_TEST(InputNumberBinding, MissingMixedPressShowsNoMixedWord) {
+		this->bindPolled();
+		this->input->setMixed(true);
+
+		this->polled = None;
+		this->runBindings();
+		this->press();
+
+		EXPECT_EQ(this->valueText()->getText(), "");
+		this->release(0);
 	}
 }
