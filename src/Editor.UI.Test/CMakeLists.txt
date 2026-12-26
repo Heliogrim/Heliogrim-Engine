@@ -34,6 +34,7 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Graphics.Components
 		${PROJECT_NAME}::Engine.Graphics.Render.Passes
 		${PROJECT_NAME}::Engine.Level
+		${PROJECT_NAME}::Engine.Physics.Components
 		${PROJECT_NAME}::Engine.Graphics.RenderGraph
 		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Device
 		${PROJECT_NAME}::Engine.Graphics.RenderGraph.Renderer
