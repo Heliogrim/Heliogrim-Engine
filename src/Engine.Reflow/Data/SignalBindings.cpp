@@ -1,6 +1,9 @@
-#include "Signal.hpp"
+#include "SignalBindings.hpp"
 
-#include "Binding.hpp"
+#include "BindingBase.hpp"
+
+import Engine.Common;
+import std;
 
 using namespace hg::engine::reflow;
 using namespace hg;

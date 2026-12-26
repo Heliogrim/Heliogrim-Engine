@@ -3,7 +3,7 @@
 #include "NullWidget.hpp"
 #include "../Children.hpp"
 #include "../Context/ContextLookup.hpp"
-#include "../Data/Binding.hpp"
+#include "../Data/BindingBase.hpp"
 #include "../Data/BindingScheduler.hpp"
 #include "../Window/Window.hpp"
 #include "../Window/WindowManager.hpp"
