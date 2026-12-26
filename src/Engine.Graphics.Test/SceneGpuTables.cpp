@@ -16,6 +16,12 @@ using namespace hg::engine::graphics::scene;
 namespace {
 	constexpr auto coveredMask = 0x1FFu;
 
+	/** Neighbouring refs records of one region. */
+	struct BlankRun {
+		u32 first;
+		u32 count;
+	};
+
 	struct Tables {
 	public:
 		explicit Tables(ref<const GpuSceneBudget> budget_ = {});
@@ -88,6 +94,9 @@ namespace {
 	[[nodiscard]] bool sendsRefs(ref<const SceneUploads> uploads_, const InstanceId id_);
 
 	[[nodiscard]] ptr<const ScatterEntry> entryOf(ref<const SceneUploads> uploads_, const InstanceId id_);
+
+	/** A held-back batch: nothing but the empty refs records of `runs_`. */
+	void expectBlankRefs(ref<const SceneUploads> uploads_, std::initializer_list<BlankRun> runs_);
 
 	constexpr auto savePrevious = static_cast<u32>(ScatterFlag::eSavePrevious);
 	constexpr auto discontinuity = static_cast<u32>(ScatterFlag::eDiscontinuity);
@@ -683,6 +692,84 @@ namespace hg::test {
 		Logger::destroy();
 	}
 
+	TEST(GpuSceneTablesHost, HeldBackBatchBlanksRemovedInstances) {
+		Logger::setup();
+		auto t = Tables { smallBudget };
+		const auto ids = dynamics(t.tables, 8u);
+		for (const auto id : ids) {
+			put(t.tables, id, 1.F);
+		}
+		t.draw();
+
+		// spawns past the first buffers, they never reach the GPU
+		for (const auto id : dynamics(t.tables, 300u)) {
+			put(t.tables, id, 1.F);
+		}
+		t.tables.free(ids[1]);
+		t.tables.free(ids[2]);
+		t.tables.free(ids[4]);
+
+		const auto runs = { BlankRun { ids[1].index, 2u }, BlankRun { ids[4].index, 1u } };
+		const auto fail = [](const u64, ref<const TableShape>) -> Opt<Buffer> { return None; };
+
+		auto skipped = t.tables.takeUploads(fail);
+		expectBlankRefs(skipped, runs);
+		t.tables.withhold(skipped);
+		expectBlankRefs(skipped, runs);
+		t.tables.requeue(std::move(skipped));
+
+		auto repeated = t.tables.takeUploads(fail);
+		expectBlankRefs(repeated, runs);
+		t.tables.accept(std::move(repeated));
+
+		const auto uploads = t.draw();
+		for (const auto id : { ids[1], ids[2], ids[4] }) {
+			EXPECT_TRUE(sendsRefs(uploads, id));
+		}
+		Logger::destroy();
+	}
+
+	TEST(GpuSceneTablesHost, WithheldBatchBlanksReusedAndChangedSlots) {
+		auto t = Tables { smallBudget };
+		const auto ids = dynamics(t.tables, 3u);
+		for (const auto id : ids) {
+			put(t.tables, id, 1.F);
+		}
+		t.draw();
+
+		t.tables.free(ids[0]);
+		retire(t);
+		const auto reused = dynamic(t.tables);
+		ASSERT_EQ(reused.index, ids[0].index);
+		put(t.tables, reused, 2.F);
+		const auto changed = InstanceRefs { .materialBase = 7u, .flags = static_cast<u32>(InstanceFlag::eVisible) };
+		t.tables.write(ids[2], placed(1.F), changed, InstanceMotion::eContinuous);
+
+		const auto runs = { BlankRun { reused.index, 1u }, BlankRun { ids[2].index, 1u } };
+		auto withheld = t.tables.takeUploads();
+		t.tables.withhold(withheld);
+		expectBlankRefs(withheld, runs);
+		t.tables.withhold(withheld);
+		expectBlankRefs(withheld, runs);
+		t.tables.accept(std::move(withheld));
+
+		t.take();
+		EXPECT_EQ(t.refs(ids[2]).materialBase, 7u);
+		EXPECT_EQ(t.refs(reused).flags, static_cast<u32>(InstanceFlag::eVisible));
+	}
+
+	TEST(GpuSceneTablesHost, WithheldBatchBlanksARequeuedSpawn) {
+		auto t = Tables { smallBudget };
+		const auto id = dynamic(t.tables);
+		put(t.tables, id, 1.F);
+		t.tables.requeue(t.tables.takeUploads());
+
+		auto withheld = t.tables.takeUploads();
+		t.tables.withhold(withheld);
+		expectBlankRefs(withheld, { BlankRun { id.index, 1u } });
+		t.tables.accept(std::move(withheld));
+	}
+
 	TEST(GpuSceneTablesHost, FailedEntryGrowthSkipsTheTake) {
 		Logger::setup();
 		auto t = Tables { smallBudget };
@@ -695,15 +782,12 @@ namespace hg::test {
 		for (const auto id : ids) {
 			put(t.tables, id, 2.F);
 		}
+		t.tables.free(ids[5]);
 		auto skipped = t.tables.takeUploads(
 			[](const u64, ref<const TableShape>) -> Opt<Buffer> { return None; }
 		);
-		EXPECT_TRUE(skipped.moves.empty());
-		EXPECT_TRUE(skipped.entries.regions.empty());
+		expectBlankRefs(skipped, { BlankRun { ids[5].index, 1u } });
 		EXPECT_EQ(skipped.entries.size, before.entries.size);
-		for (const auto& table : skipped.tables) {
-			EXPECT_TRUE(table.regions.empty());
-		}
 		t.tables.accept(std::move(skipped));
 
 		const auto uploads = t.draw();
@@ -737,22 +821,18 @@ namespace hg::test {
 		put(t.tables, drawn, 2.F, InstanceMotion::eDiscontinuous);
 		t.tables.free(removed);
 
-		const auto expectEmpty = [&](ref<const SceneUploads> uploads_) {
-			ASSERT_EQ(uploads_.tables.size(), sceneTableCount);
-			for (const auto& table : uploads_.tables) {
-				EXPECT_TRUE(table.regions.empty());
-				EXPECT_TRUE(table.bytes.empty());
-			}
-			EXPECT_TRUE(uploads_.entries.regions.empty());
-			EXPECT_TRUE(uploads_.moves.empty());
+		// only the removed instance is blanked on the GPU, everything else waits
+		const auto expectHeld = [&](ref<const SceneUploads> uploads_) {
+			expectBlankRefs(uploads_, { BlankRun { removed.index, 1u } });
 			EXPECT_EQ(uploads_.serial, serial);
 		};
 
 		auto skipped = t.tables.takeUploads(
 			[](const u64, ref<const TableShape>) -> Opt<Buffer> { return None; }
 		);
-		expectEmpty(skipped);
+		expectHeld(skipped);
 		for (auto i = 0uz; i < sceneTableCount; ++i) {
+			EXPECT_TRUE(skipped.tables[i].skipped);
 			EXPECT_EQ(skipped.tables[i].size, before.tables[i].size);
 			EXPECT_EQ(skipped.tables[i].generation, before.tables[i].generation);
 		}
@@ -767,10 +847,11 @@ namespace hg::test {
 			if (shape_.name == "instance refs") {
 				return None;
 			}
+
 			return SomeVal<Buffer>();
 		};
 		const auto expectGrown = [&](ref<const SceneUploads> uploads_) {
-			expectEmpty(uploads_);
+			expectHeld(uploads_);
 			for (const auto i : { transforms, blocks }) {
 				const auto& table = uploads_.tables[i];
 				EXPECT_GT(table.size, before.tables[i].size);
@@ -916,4 +997,33 @@ namespace {
 		return found == uploads_.moves.end() ? nullptr : &*found;
 	}
 
+	void expectBlankRefs(ref<const SceneUploads> uploads_, std::initializer_list<BlankRun> runs_) {
+		ASSERT_EQ(uploads_.tables.size(), sceneTableCount);
+		EXPECT_TRUE(uploads_.moves.empty());
+		EXPECT_TRUE(uploads_.entries.regions.empty());
+		for (auto i = 0uz; i < sceneTableCount; ++i) {
+			EXPECT_TRUE(uploads_.tables[i].skipped);
+			if (i != static_cast<u32>(SceneTable::eInstanceRefs)) {
+				EXPECT_TRUE(uploads_.tables[i].regions.empty());
+				EXPECT_TRUE(uploads_.tables[i].bytes.empty());
+			}
+		}
+
+		const auto& table = uploads_.tables[static_cast<u32>(SceneTable::eInstanceRefs)];
+		ASSERT_EQ(table.regions.size(), runs_.size());
+		auto count = 0uz;
+		auto region = table.regions.begin();
+		for (const auto& run : runs_) {
+			EXPECT_EQ(region->dstOffset, run.first * sizeof(InstanceRefs));
+			EXPECT_EQ(region->size, run.count * sizeof(InstanceRefs));
+			++region;
+			count += run.count;
+		}
+
+		const auto blank = InstanceRefs {};
+		ASSERT_EQ(table.bytes.size(), count * sizeof(InstanceRefs));
+		for (auto i = 0uz; i < count; ++i) {
+			EXPECT_EQ(std::memcmp(table.bytes.data() + i * sizeof(InstanceRefs), &blank, sizeof(InstanceRefs)), 0);
+		}
+	}
 }

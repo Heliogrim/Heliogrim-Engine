@@ -49,6 +49,9 @@ namespace hg::engine::graphics {
 
 		Vector<BufferRegion> regions;
 		Vector<_::byte> bytes;
+
+		/** The take held this batch back, the changes stay for the next one. */
+		bool skipped = false;
 	};
 
 	using TableUploads = Vector<TableUpload>;
