@@ -4,6 +4,8 @@
 #include "SceneHierarchyView.hpp"
 
 import Editor.UI.Service;
+import Engine.ACS;
+import Engine.Reflow;
 
 using namespace hg::editor::ui;
 using namespace hg;
@@ -14,15 +16,6 @@ SceneHierarchyController::SceneHierarchyController(
 	_editor(editor_),
 	_model(),
 	_view(),
-	_selectSubscribe(
-		editor_.scene.selected.subscribe(
-			[&](const auto& selection_) {
-				if (_model != nullptr) {
-					_model->changeSelection(selection_);
-				}
-			}
-		)
-	),
 	_sceneSubscribe(
 		editor_.scene.instance.subscribe(
 			[&](const auto& scene_) {
@@ -35,7 +28,6 @@ SceneHierarchyController::SceneHierarchyController(
 
 SceneHierarchyController::~SceneHierarchyController() {
 	::hg::move(_sceneSubscribe).unsubscribe();
-	::hg::move(_selectSubscribe).unsubscribe();
 }
 
 void SceneHierarchyController::setup(mref<SceneHierarchyOptions> options_) {
@@ -54,21 +46,17 @@ ref<const SceneHierarchyView> SceneHierarchyController::getView() const noexcept
 void SceneHierarchyController::onSelectionChange(std::span<service::SceneHierarchyEntry> selected_) {
 
 	if (selected_.empty()) {
-		_editor.scene.selected.next(nullptr);
+		_editor.scene.selected.set({});
 		return;
 	}
 
 	const auto& first = selected_.front();
 	if (first.value.is<nmpt<Actor>>()) {
-		_editor.scene.selected.next(first.value.as<nmpt<Actor>>());
-		return;
-	}
+		_editor.scene.selected.set(service::keyOf(first.value.as<nmpt<Actor>>()));
 
-	if (first.value.is<nmpt<HierarchyComponent>>()) {
-		_editor.scene.selected.next(first.value.as<nmpt<HierarchyComponent>>());
-		return;
+	} else if (first.value.is<nmpt<HierarchyComponent>>()) {
+		_editor.scene.selected.set(service::keyOf(first.value.as<nmpt<HierarchyComponent>>()));
 	}
-
 }
 
 UniquePtr<SceneHierarchyController> editor::ui::makeSceneHierarchy(SceneHierarchyOptions options_) {
