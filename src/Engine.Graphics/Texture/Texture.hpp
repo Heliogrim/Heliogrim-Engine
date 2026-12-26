@@ -21,25 +21,16 @@ namespace hg::engine::graphics {
 	public:
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 20.11.2020
 		 */
 		Texture() noexcept;
 
 		/**
 		 * Copy Constructor
-		 *
-		 * @author Julius
-		 * @date 07.12.2020
 		 */
 		Texture(cref<value_type>) = delete;
 
 		/**
 		 * Move Constructor
-		 *
-		 * @author Julius
-		 * @date 07.12.2020
 		 *
 		 * @param [in,out] other_ The other.
 		 */
@@ -47,17 +38,11 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 20.11.2020
 		 */
 		~Texture() override;
 
 		/**
 		 * Copy assignment operator
-		 *
-		 * @author Julius
-		 * @date 07.12.2020
 		 *
 		 * @returns A reference to this.
 		 */
@@ -65,9 +50,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Move assignment operator
-		 *
-		 * @author Julius
-		 * @date 07.12.2020
 		 *
 		 * @param [in,out] other_ The other.
 		 *
@@ -78,27 +60,18 @@ namespace hg::engine::graphics {
 		/**
 		 * Cast that converts the given  to a bool
 		 *
-		 * @author Julius
-		 * @date 20.12.2020
-		 *
 		 * @returns The result of the operation.
 		 */
 		explicit operator bool() const noexcept;
 
 		/**
 		 * Destroys this 
-		 *
-		 * @author Julius
-		 * @date 20.12.2020
 		 */
 		void destroy();
 
 	public:
 		/**
 		 * Create an sub-resource view of this texture
-		 *
-		 * @author Julius
-		 * @date 23.10.2022
 		 *
 		 * @param layers_ The set of layers `[min, max]` to include
 		 * @param extent_ The offset-ed sub-dimensions of the view
@@ -120,18 +93,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets a const reference to the buffer
 		 *
-		 * @author Julius
-		 * @date 20.11.2020
-		 *
 		 * @returns A reference to a const texture::TextureBuffer.
 		 */
 		[[nodiscard]] const TextureBuffer& buffer() const noexcept;
 
 		/**
 		 * Gets a mutable reference to the buffer
-		 *
-		 * @author Julius
-		 * @date 20.11.2020
 		 *
 		 * @returns A reference to a texture::TextureBuffer.
 		 */
@@ -147,26 +114,17 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the extent
 		 *
-		 * @author Julius
-		 * @date 31.08.2020
-		 *
 		 * @returns A types::uivec3.
 		 */
 		[[nodiscard]] math::uivec3 extent() const noexcept;
 
 		/**
 		 * Gets the extent
-		 *
-		 * @author Julius
-		 * @date 04.12.2020
 		 */
 		[[nodiscard]] math::uivec3& extent() noexcept;
 
 		/**
 		 * Gets the depth
-		 *
-		 * @author Julius
-		 * @date 31.08.2020
 		 *
 		 * @returns A types::uivec3::value_type.
 		 */
@@ -175,18 +133,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the height
 		 *
-		 * @author Julius
-		 * @date 31.08.2020
-		 *
 		 * @returns A types::uivec3::value_type.
 		 */
 		[[nodiscard]] math::uivec3::value_type height() const noexcept;
 
 		/**
 		 * Gets the width
-		 *
-		 * @author Julius
-		 * @date 31.08.2020
 		 *
 		 * @returns A types::uivec3::value_type.
 		 */
@@ -195,9 +147,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the amount of layers
 		 *
-		 * @author Julius
-		 * @date 20.12.2020
-		 * 
 		 * @return A types::uivec3::value_type.
 		 */
 		[[nodiscard]] math::uivec3::value_type layer() const noexcept;
@@ -212,18 +161,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the format
 		 *
-		 * @author Julius
-		 * @date 31.08.2020
-		 *
 		 * @returns The formatted value.
 		 */
 		[[nodiscard]] TextureFormat format() const noexcept;
 
 		/**
 		 * Gets the format
-		 *
-		 * @author Julius
-		 * @date 04.12.2020
 		 *
 		 * @returns The formatted value.
 		 */
@@ -239,18 +182,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets MIP-level
 		 *
-		 * @author Julius
-		 * @date 31.08.2020
-		 *
 		 * @returns An u32.
 		 */
 		[[nodiscard]] u32 mipLevels() const noexcept;
 
 		/**
 		 * Gets mutable reference to Mip levels
-		 *
-		 * @author Julius
-		 * @date 25.11.2020
 		 *
 		 * @returns A reference to an u32.
 		 */
@@ -266,18 +203,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the type
 		 *
-		 * @author Julius
-		 * @date 20.11.2020
-		 *
 		 * @returns A texture::TextureType.
 		 */
 		[[nodiscard]] TextureType type() const noexcept;
 
 		/**
 		 * Gets the type
-		 *
-		 * @author Julius
-		 * @date 04.12.2020
 		 *
 		 * @returns A reference to a texture::TextureType.
 		 */
@@ -293,18 +224,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Vk view
 		 *
-		 * @author Julius
-		 * @date 07.12.2020
-		 *
 		 * @returns The vk::ImageView.
 		 */
 		[[nodiscard]] vk::ImageView vkView() const noexcept;
 
 		/**
 		 * Vk view
-		 *
-		 * @author Julius
-		 * @date 07.12.2020
 		 *
 		 * @returns A reference to the VkImageView.
 		 */

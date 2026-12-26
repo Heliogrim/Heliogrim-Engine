@@ -18,9 +18,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Constructor
 		 *
-		 * @author Julius
-		 * @date 25.11.2020
-		 *
 		 * @param  pool_ The pool.
 		 * @param  vkCmd_ The vk command.
 		 * @param  faf_ Flag for Fire-And-Forget command buffers.
@@ -34,9 +31,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 22.11.2020
 		 */
 		constexpr ~CommandBuffer() noexcept = default;
 
@@ -50,9 +44,6 @@ namespace hg::engine::graphics {
 	public:
 		/**
 		 * Begins recording
-		 *
-		 * @author Julius
-		 * @date 23.11.2020
 		 */
 		void begin(vk::CommandBufferInheritanceInfo* = nullptr);
 
@@ -65,9 +56,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Bind index buffer
 		 *
-		 * @author Julius
-		 * @date 30.11.2020
-		 *
 		 * @param  buffer_ The buffer.
 		 * @param  offset_ The offset.
 		 */
@@ -75,9 +63,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Bind index buffer
-		 *
-		 * @author Julius
-		 * @date 18.06.2022
 		 *
 		 * @param  buffer_ The buffer to bind.
 		 * @param  offset_ The offset into the buffer.
@@ -101,9 +86,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Blits
 		 *
-		 * @author Julius
-		 * @date 25.11.2020
-		 *
 		 * @param 		   blit_ The blit.
 		 * @param [in,out] src_ Source for the.
 		 * @param [in,out] dst_ Destination for the.
@@ -112,9 +94,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Copies the buffer
-		 *
-		 * @author Julius
-		 * @date 14.12.2020
 		 *
 		 * @param 		   src_ Source for the.
 		 * @param [in,out] dst_ Destination for the.
@@ -125,9 +104,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Copies the buffer to image
 		 *
-		 * @author Julius
-		 * @date 14.12.2020
-		 *
 		 * @param 		   src_ Source for the.
 		 * @param [in,out] dst_ Destination for the.
 		 * @param 		   region_ The region.
@@ -136,9 +112,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Copies the image
-		 *
-		 * @author Julius
-		 * @date 25.11.2020
 		 *
 		 * @param 		   src_ Source for the.
 		 * @param [in,out] dst_ Destination for the.
@@ -149,9 +122,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Copies the image to buffer
 		 *
-		 * @author Julius
-		 * @date 14.12.2020
-		 *
 		 * @param 		   src_ Source for the.
 		 * @param [in,out] dst_ Destination for the.
 		 * @param 		   region_ The region.
@@ -160,9 +130,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Draws
-		 *
-		 * @author Julius
-		 * @date 22.11.2020
 		 *
 		 * @param  instanceCount_ Number of instances.
 		 * @param  instanceOffset_ The instance offset.
@@ -173,9 +140,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Draw indexed
-		 *
-		 * @author Julius
-		 * @date 22.11.2020
 		 *
 		 * @param  instanceCount_ Number of instances.
 		 * @param  instanceOffset_ The instance offset.
@@ -188,9 +152,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Draw indirect
 		 *
-		 * @author Julius
-		 * @date 12.12.2020
-		 *
 		 * @param  buffer_ The buffer.
 		 * @param  count_ Number of.
 		 * @param  offset_ (Optional) The offset.
@@ -199,9 +160,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Draw indexed indirect
-		 *
-		 * @author Julius
-		 * @date 22.11.2020
 		 *
 		 * @param  buffer_ The buffer.
 		 * @param  count_ Number of.
@@ -215,25 +173,16 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Ends recording
-		 *
-		 * @author Julius
-		 * @date 23.11.2020
 		 */
 		void end();
 
 		/**
 		 * Ends render pass
-		 *
-		 * @author Julius
-		 * @date 12.12.2020
 		 */
 		void endRenderPass();
 
 		/**
 		 * Resets this
-		 *
-		 * @author Julius
-		 * @date 22.11.2020
 		 */
 		void reset();
 
@@ -247,9 +196,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the CommandPool
 		 *
-		 * @author Julius
-		 * @date 09.12.2020
-		 *
 		 * @returns A ptr&lt;CommandPool&gt;
 		 */
 		[[nodiscard]] ptr<CommandPool> pool() noexcept;
@@ -257,25 +203,16 @@ namespace hg::engine::graphics {
 	public:
 		/**
 		 * Gets a mutable reference to synchronization lock
-		 *
-		 * @author Julius
-		 * @date 25.11.2020
 		 */
 		[[nodiscard]] hg::concurrent::FiberMutex& lck() const;
 
 		/**
 		 * Submits this to the CommandQueue and waits until it's finished
-		 *
-		 * @author Julius
-		 * @date 09.12.2020
 		 */
 		void submitWait();
 
 		/**
 		 * Releases this
-		 *
-		 * @author Julius
-		 * @date 20.12.2020
 		 */
 		void release();
 
@@ -288,9 +225,6 @@ namespace hg::engine::graphics {
 	public:
 		/**
 		 * Vk command buffer
-		 *
-		 * @author Julius
-		 * @date 13.12.2020
 		 *
 		 * @returns A reference to a const vk::CommandBuffer.
 		 */

@@ -7,9 +7,6 @@ namespace hg::hash {
 	/**
 	 * Murmur Hash 3 (x86/64 Platform) (32Bit Output)
 	 *
-	 * @author Julius
-	 * @date 12.11.2020
-	 *
 	 * @param 		   data_ The data.
 	 * @param 		   length_ The length.
 	 * @param 		   seed_ The seed.
@@ -20,9 +17,6 @@ namespace hg::hash {
 	/**
 	 * Murmur Hash 3 (x64 Platform) (64Bit Output)
 	 *
-	 * @author Julius
-	 * @date 12.11.2020
-	 *
 	 * @param          data_ The data.
 	 * @param          length_ The length.
 	 * @param          seed_ The seed.
@@ -32,9 +26,6 @@ namespace hg::hash {
 
 	/**
 	 * Murmur Hash 3 (x64 Platform) (128Bit Output)
-	 *
-	 * @author Julius
-	 * @date 12.11.2020
 	 *
 	 * @param 		   data_ The data.
 	 * @param 		   length_ The length.

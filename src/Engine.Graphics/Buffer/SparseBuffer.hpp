@@ -81,9 +81,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Add a new page to this virtual buffer
 		 *
-		 * @author Julius
-		 * @date 06.01.2022
-		 *
 		 * @param size_ The size of bytes of the resource to store at the new page.
 		 * @param offset_ The range from the start where to insert the resource in bytes.
 		 *
@@ -115,9 +112,6 @@ namespace hg::engine::graphics {
 	public:
 		/**
 		 * Create an sub-resource view of this virtual buffer
-		 *
-		 * @author Julius
-		 * @date 03.08.20222
 		 *
 		 * @returns A unique pointer to the created view
 		 */

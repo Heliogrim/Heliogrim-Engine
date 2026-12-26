@@ -251,9 +251,6 @@ namespace hg {
 	/**
 	 * A stateful event emitter.
 	 *
-	 * @author Julius
-	 * @date 18.01.2020
-	 *
 	 * @warning The emitter must outlive every emit() call on it, not only every remove().
 	 */
 	template <IsStatefulEvent EventType_, typename ExecutorType_ = StatefulEventExecutor<EventType_>>
@@ -335,9 +332,6 @@ namespace hg {
 
 	/**
 	 * The stateless event emitter base.
-	 *
-	 * @author Julius
-	 * @date 19.01.2020
 	 *
 	 * @warning The emitter must outlive every emit() call on it, not only every remove().
 	 */

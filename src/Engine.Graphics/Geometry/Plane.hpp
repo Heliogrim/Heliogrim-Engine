@@ -13,25 +13,16 @@ namespace hg::engine::graphics {
     public:
         /**
          * Default constructor
-         *
-         * @author Julius
-         * @date 19.02.2021
          */
         Plane();
 
         /**
          * Destructor
-         *
-         * @author Julius
-         * @date 19.02.2021
          */
         ~Plane() override;
 
         /**
          * Convert parametric Plane to Mesh
-         *
-         * @author Julius
-         * @date 19.02.2021
          *
          * @returns A pointer to a Mesh.
          */
@@ -47,9 +38,6 @@ namespace hg::engine::graphics {
         /**
          * Gets the grid
          *
-         * @author Julius
-         * @date 19.02.2021
-         *
          * @returns A ref&lt;math::uivec2&gt;
          */
         [[nodiscard]] ref<math::uivec2> grid() noexcept;
@@ -63,9 +51,6 @@ namespace hg::engine::graphics {
     public:
         /**
          * Gets the scale
-         *
-         * @author Julius
-         * @date 19.02.2021
          *
          * @returns A ref&lt;math::fvec2&gt;
          */

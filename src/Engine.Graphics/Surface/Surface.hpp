@@ -28,17 +28,11 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 08.12.2020
 		 */
 		Surface() noexcept;
 
 		/**
 		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 *
 		 * @param  window_ The platform used.
 		 * @param  application_ The application.
@@ -47,33 +41,21 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 */
 		~Surface();
 
 		/**
 		 * Setups this
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 */
 		void setup();
 
 		/**
 		 * Destroys this
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 */
 		void destroy();
 
 		/**
 		 * Gets image format
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 *
 		 * @returns The image format.
 		 */
@@ -88,9 +70,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Cast that converts the given  to a SurfaceKHR
 		 *
-		 * @author Julius
-		 * @date 09.11.2020
-		 *
 		 * @returns The result of the operation.
 		 */
 		operator vk::SurfaceKHR() const;
@@ -103,9 +82,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Creates API surface
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 *
 		 * @returns The new API surface.
 		 */

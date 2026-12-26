@@ -79,9 +79,6 @@ export namespace hg::engine::resource {
 		/**
 		 * Check whether this manager has an underlying resource
 		 *
-		 * @author Julius
-		 * @date 23.01.2023
-		 *
 		 * @returns False if resource is present, otherwise true.
 		 */
 		[[nodiscard]] bool empty() const noexcept;

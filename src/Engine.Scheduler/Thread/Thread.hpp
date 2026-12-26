@@ -26,25 +26,16 @@ namespace hg::engine::scheduler::thread {
 	public:
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 14.11.2020
 		 */
 		Thread();
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 14.11.2020
 		 */
 		~Thread();
 
 		/**
 		 * Starts this
-		 *
-		 * @author Julius
-		 * @date 14.11.2020
 		 *
 		 * @param [in,out] fnc_ The function.
 		 * @param [in]     args_ If non-null, the arguments.
@@ -56,18 +47,12 @@ namespace hg::engine::scheduler::thread {
 		/**
 		 * Joins this
 		 *
-		 * @author Julius
-		 * @date 14.11.2020
-		 *
 		 * @returns True if it succeeds, false if it fails.
 		 */
 		[[nodiscard]] bool join();
 
 		/**
 		 * Destroys this
-		 *
-		 * @author Julius
-		 * @date 14.11.2020
 		 *
 		 * @returns True if it succeeds, false if it fails.
 		 */
@@ -76,18 +61,12 @@ namespace hg::engine::scheduler::thread {
 		/**
 		 * Gets the identifier
 		 *
-		 * @author Julius
-		 * @date 14.11.2020
-		 *
 		 * @returns The identifier.
 		 */
 		[[nodiscard]] thread_id getId() const noexcept;
 
 		/**
 		 * Sets an affinity
-		 *
-		 * @author Julius
-		 * @date 14.11.2020
 		 *
 		 * @param  mask_ The mask.
 		 *
@@ -98,9 +77,6 @@ namespace hg::engine::scheduler::thread {
 		/**
 		 * Sets a priority
 		 *
-		 * @author Julius
-		 * @date 14.11.2020
-		 *
 		 * @param  priority_ The priority.
 		 *
 		 * @returns True if it succeeds, false if it fails.
@@ -109,9 +85,6 @@ namespace hg::engine::scheduler::thread {
 
 		/**
 		 * Sets a name
-		 *
-		 * @author Julius
-		 * @date 14.11.2020
 		 *
 		 * @param  name_ The name.
 		 */
@@ -154,17 +127,11 @@ namespace hg::engine::scheduler::thread {
 
 		/**
 		 * Yields this
-		 *
-		 * @author Julius
-		 * @date 14.11.2020
 		 */
 		void yield();
 
 		/**
 		 * Sleep for
-		 *
-		 * @author Julius
-		 * @date 14.11.2020
 		 *
 		 * @param  milliseconds_ The milliseconds.
 		 */
@@ -172,9 +139,6 @@ namespace hg::engine::scheduler::thread {
 
 		/**
 		 * Gets the identifier
-		 *
-		 * @author Julius
-		 * @date 14.11.2020
 		 *
 		 * @returns The identifier.
 		 */
@@ -184,9 +148,6 @@ namespace hg::engine::scheduler::thread {
 		 * Get the process thread index
 		 *  Unique per thread and never reused; usable as key for per-thread data.
 		 *
-		 * @author Julius
-		 * @date 17.11.2021
-		 *
 		 * @returns The index of this thread.
 		 */
 		[[nodiscard]] u64 getIdx() noexcept;
@@ -194,9 +155,6 @@ namespace hg::engine::scheduler::thread {
 
 	/**
 	 * Gets native thread count
-	 *
-	 * @author Julius
-	 * @date 14.11.2020
 	 *
 	 * @returns The native thread count.
 	 */

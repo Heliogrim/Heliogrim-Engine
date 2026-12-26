@@ -10,9 +10,6 @@ import Engine.Common;
 namespace hg::engine::graphics {
 	/**
 	 * Forward Declaration CommandBuffer.
-	 *
-	 * @author Julius
-	 * @date 25.11.2020
 	 */
 	class CommandBuffer;
 
@@ -21,42 +18,27 @@ namespace hg::engine::graphics {
 		/**
 		 * Constructor
 		 *
-		 * @author Julius
-		 * @date 25.11.2020
-		 *
 		 * @param  queue_ The queue.
 		 */
 		CommandPool(const ptr<CommandQueue>& queue_) noexcept;
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 23.11.2020
 		 */
 		~CommandPool() noexcept = default;
 
 		/**
 		 * Setups this
-		 *
-		 * @author Julius
-		 * @date 25.11.2020
 		 */
 		void setup();
 
 		/**
 		 * Destroys this
-		 *
-		 * @author Julius
-		 * @date 25.11.2020
 		 */
 		void destroy();
 
 		/**
 		 * Constructs a new CommandBuffer
-		 *
-		 * @author Julius
-		 * @date 25.11.2020
 		 *
 		 * @returns A CommandBuffer.
 		 */
@@ -66,9 +48,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Releases the given buffer
-		 *
-		 * @author Julius
-		 * @date 20.12.2020
 		 *
 		 * @param  buffer_ The buffer.
 		 */
@@ -87,9 +66,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the queue
 		 *
-		 * @author Julius
-		 * @date 09.12.2020
-		 *
 		 * @returns A ptr&lt;CommandQueue&gt;
 		 */
 		[[nodiscard]] ptr<CommandQueue> queue() noexcept;
@@ -103,9 +79,6 @@ namespace hg::engine::graphics {
 	public:
 		/**
 		 * Get a mutable reference to internal synchronization lock
-		 *
-		 * @author Julius
-		 * @date 25.11.2020
 		 */
 		[[nodiscard]] ref<hg::concurrent::FiberMutex> lck() const;
 

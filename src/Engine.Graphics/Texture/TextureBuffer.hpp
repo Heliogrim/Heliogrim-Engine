@@ -11,25 +11,16 @@ namespace hg::engine::graphics {
 	public:
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 20.11.2020
 		 */
 		TextureBuffer();
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 20.11.2020
 		 */
 		~TextureBuffer() noexcept;
 
 		/**
 		 * Cast that converts the given to a bool
-		 *
-		 * @author Julius
-		 * @date 20.12.2020
 		 *
 		 * @returns The result of the operation.
 		 */
@@ -37,9 +28,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Destroys this
-		 *
-		 * @author Julius
-		 * @date 25.11.2020
 		 */
 		void destroy();
 
@@ -52,9 +40,6 @@ namespace hg::engine::graphics {
 	public:
 		/**
 		 * Gets the device
-		 *
-		 * @author Julius
-		 * @date 20.12.2020
 		 *
 		 * @returns A reference to the VkDevice.
 		 */
@@ -70,18 +55,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the image
 		 *
-		 * @author Julius
-		 * @date 20.11.2020
-		 *
 		 * @returns A vk::Image.
 		 */
 		[[nodiscard]] vk::Image image() const noexcept;
 
 		/**
 		 * Gets the image
-		 *
-		 * @author Julius
-		 * @date 07.12.2020
 		 *
 		 * @returns A reference to the VkImage.
 		 */
@@ -97,18 +76,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the memory
 		 *
-		 * @author Julius
-		 * @date 20.11.2020
-		 *
 		 * @returns A vk::DeviceMemory.
 		 */
 		[[nodiscard]] vk::DeviceMemory memory() const noexcept;
 
 		/**
 		 * Gets the memory
-		 *
-		 * @author Julius
-		 * @date 07.12.2020
 		 *
 		 * @returns A reference to the VkDeviceMemory.
 		 */
@@ -124,18 +97,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Memory size
 		 *
-		 * @author Julius
-		 * @date 20.11.2020
-		 *
 		 * @returns An u64.
 		 */
 		[[nodiscard]] u64 memorySize() const noexcept;
 
 		/**
 		 * Memory size
-		 *
-		 * @author Julius
-		 * @date 07.12.2020
 		 *
 		 * @returns A reference to an u64.
 		 */
@@ -151,18 +118,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Memory align
 		 *
-		 * @author Julius
-		 * @date 20.11.2020
-		 *
 		 * @returns An u64.
 		 */
 		[[nodiscard]] u64 memoryAlign() const noexcept;
 
 		/**
 		 * Memory align
-		 *
-		 * @author Julius
-		 * @date 07.12.2020
 		 *
 		 * @returns A reference to an u64.
 		 */
@@ -177,9 +138,6 @@ namespace hg::engine::graphics {
 	public:
 		/**
 		 * Memory mapped
-		 *
-		 * @author Julius
-		 * @date 21.12.2020
 		 *
 		 * @returns Null if it fails, else a pointer to a void.
 		 */
@@ -197,18 +155,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Sharing mode
 		 *
-		 * @author Julius
-		 * @date 20.11.2020
-		 *
 		 * @returns A vk::SharingMode.
 		 */
 		[[nodiscard]] vk::SharingMode sharingMode() const noexcept;
 
 		/**
 		 * Sharing mode
-		 *
-		 * @author Julius
-		 * @date 07.12.2020
 		 *
 		 * @returns A reference to a vk::SharingMode.
 		 */
@@ -224,18 +176,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the tiling
 		 *
-		 * @author Julius
-		 * @date 20.11.2020
-		 *
 		 * @returns A vk::ImageTiling.
 		 */
 		[[nodiscard]] vk::ImageTiling tiling() const noexcept;
 
 		/**
 		 * Gets the tiling
-		 *
-		 * @author Julius
-		 * @date 07.12.2020
 		 *
 		 * @returns A reference to a vk::ImageTiling.
 		 */

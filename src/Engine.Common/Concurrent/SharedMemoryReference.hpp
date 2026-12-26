@@ -168,9 +168,6 @@ namespace hg {
 		/**
 		 * Will return the snapshot reference count
 		 *
-		 * @author Julius
-		 * @date 15.11.2021
-		 *
 		 * @returns The counts of references.
 		 */
 		[[nodiscard]] std::uint16_t refs() const noexcept {
@@ -187,9 +184,6 @@ namespace hg {
 		/**
 		 * Will get the stored pointer
 		 *
-		 * @author Julius
-		 * @date 15.11.2021
-		 *
 		 * @returns The stored pointer or nullptr.
 		 */
 		[[nodiscard]] non_owning_rptr<value_type> get() const noexcept {
@@ -198,9 +192,6 @@ namespace hg {
 
 		/**
 		 * Check whether this atomic ctrl ptr is empty (no stored state)
-		 *
-		 * @author Julius
-		 * @date 15.11.2021
 		 *
 		 * @returns True if empty, otherwise false
 		 */
@@ -351,9 +342,6 @@ namespace hg {
 	private:
 		/**
 		 * Tidy this up and release stored resource if present
-		 *
-		 * @author Julius
-		 * @date 15.11.2021
 		 */
 		void tidy() noexcept {
 
@@ -397,9 +385,6 @@ namespace hg {
 		/**
 		 * Acquire a SharedMemoryReference from this ctrl block
 		 *
-		 * @author Julius
-		 * @date 15.11.2021
-		 *
 		 * @returns An atomic ctrl ptr with a possible internal state
 		 */
 		[[nodiscard]] smr_type acq() {
@@ -418,9 +403,6 @@ namespace hg {
 
 		/**
 		 * Will decrement the reference count and release the internal stored resource if necessary
-		 *
-		 * @author Julius
-		 * @date 15.11.2021
 		 */
 		void rel() {
 
@@ -476,9 +458,6 @@ namespace hg {
 		/**
 		 * Will store the pointer internally
 		 *
-		 * @author Julius
-		 * @date 15.11.2021
-		 *
 		 * @param ptr_ The pointer to store into this ctrl block
 		 */
 		void store(_In_ const ptr<vty> ptr_) {
@@ -496,9 +475,6 @@ namespace hg {
 		/**
 		 * Will pre-increment the reference counter and then store the pointer internally
 		 *
-		 * @author Julius
-		 * @date 15.11.2021
-		 *
 		 * @param ptr_ The pointer to store into the ctrl block
 		 */
 		void push(_In_ const ptr<vty> ptr_) {
@@ -508,9 +484,6 @@ namespace hg {
 
 		/**
 		 * Will try to store pointer internally and bumping reference count atomically
-		 *
-		 * @author Julius
-		 * @date 15.11.2021
 		 *
 		 * @param ptr_ The pointer to store into the ctrl block
 		 *

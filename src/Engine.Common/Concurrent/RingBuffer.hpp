@@ -11,9 +11,6 @@ namespace hg::concurrent {
 	/**
 	 * A Single-Producer, Single-Consumer - Ring Buffer
 	 *
-	 * @author Julius
-	 * @date 15.11.2020
-	 *
 	 * @tparam Ty The value type for the container.
 	 * @tparam Allocator Type of the allocator.
 	 * @tparam ContainerType Type of the container type.
@@ -34,9 +31,6 @@ namespace hg::concurrent {
 		/**
 		 * Constructor
 		 *
-		 * @author Julius
-		 * @date 15.11.2020
-		 *
 		 * @param  capacity_ (Optional) The fixed capacity of contained elements `[0..N(`.
 		 */
 		RingBuffer(size_type capacity_ = 0x20uL) :
@@ -46,9 +40,6 @@ namespace hg::concurrent {
 
 		/**
 		 * Attempts to push
-		 *
-		 * @author Julius
-		 * @date 15.11.2020
 		 *
 		 * @param [in,out] value_ The value.
 		 *
@@ -69,9 +60,6 @@ namespace hg::concurrent {
 
 		/**
 		 * Attempts to pop
-		 *
-		 * @author Julius
-		 * @date 15.11.2020
 		 *
 		 * @param [in,out] value_ The value.
 		 *
@@ -101,9 +89,6 @@ namespace hg::concurrent {
 		/**
 		 * Check whether this buffer is empty
 		 *
-		 * @author Julius
-		 * @date 15.11.2020
-		 *
 		 * @returns True if it succeeds, false if it fails.
 		 */
 		[[nodiscard]] bool empty() const {
@@ -113,9 +98,6 @@ namespace hg::concurrent {
 
 		/**
 		 * Check whether this buffer is full
-		 *
-		 * @author Julius
-		 * @date 15.11.2020
 		 *
 		 * @returns True if it succeeds, false if it fails.
 		 */
@@ -127,9 +109,6 @@ namespace hg::concurrent {
 		/**
 		 * Gets the reserved
 		 *
-		 * @author Julius
-		 * @date 15.11.2020
-		 *
 		 * @returns A size_type.
 		 */
 		[[nodiscard]] size_type reserved() const {
@@ -138,9 +117,6 @@ namespace hg::concurrent {
 
 		/**
 		 * Unsafe container
-		 *
-		 * @author Julius
-		 * @date 15.11.2020
 		 *
 		 * @returns A reference to a container_type.
 		 */
@@ -157,9 +133,6 @@ namespace hg::concurrent {
 		/**
 		 * Increments the given value
 		 *
-		 * @author Julius
-		 * @date 15.11.2020
-		 *
 		 * @param  value_ The value.
 		 *
 		 * @returns A size_type.
@@ -170,9 +143,6 @@ namespace hg::concurrent {
 
 		/**
 		 * Indexes the given value
-		 *
-		 * @author Julius
-		 * @date 15.11.2020
 		 *
 		 * @param  value_ The value.
 		 *

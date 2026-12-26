@@ -13,25 +13,16 @@ import Engine.Common;
 namespace hg::engine::graphics {
 	/**
 	 * Forward Declaration CommandPool.
-	 *
-	 * @author Julius
-	 * @date 09.12.2020
 	 */
 	class CommandPool;
 
 	/**
 	 * Forward Declaration CommandBuffer.
-	 *
-	 * @author Julius
-	 * @date 11.12.2020
 	 */
 	class CommandBuffer;
 
 	/**
 	 * Forward Declaration CommandBatch.
-	 *
-	 * @author Julius
-	 * @date 11.12.2020
 	 */
 	class CommandBatch;
 
@@ -45,9 +36,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Constructor
 		 *
-		 * @author Julius
-		 * @date 09.11.2020
-		 *
 		 * @param  device_ The device.
 		 * @param  idx_ Zero-based index of the.
 		 * @param  familyIdx_ Zero-based index of the family.
@@ -56,33 +44,21 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 */
 		~CommandQueue() = default;
 
 		/**
 		 * Setups this
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 */
 		void setup();
 
 		/**
 		 * Destroys this 
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 */
 		void destroy();
 
 		/**
 		 * Cast that converts the given  to a bool
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 *
 		 * @returns The result of the operation.
 		 */
@@ -91,9 +67,6 @@ namespace hg::engine::graphics {
 		/**
 		 * Submits the given batch
 		 *
-		 * @author Julius
-		 * @date 22.11.2020
-		 *
 		 * @param  batch_ The batch.
 		 * @param  fence_ (Optional) The fence.
 		 */
@@ -101,9 +74,6 @@ namespace hg::engine::graphics {
 
 		/**
 		 * Submit the given buffer and waits
-		 *
-		 * @author Julius
-		 * @date 20.12.2020
 		 *
 		 * @param buffer_ The buffer.
 		 */
@@ -121,9 +91,6 @@ namespace hg::engine::graphics {
 	public:
 		/**
 		 * Gets the device
-		 *
-		 * @author Julius
-		 * @date 25.11.2020
 		 *
 		 * @returns A const.
 		 */
@@ -163,18 +130,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Family index
 		 *
-		 * @author Julius
-		 * @date 25.11.2020
-		 *
 		 * @returns An u32.
 		 */
 		[[nodiscard]] u32 familyIdx() const noexcept;
 
 		/**
 		 * Vk queue
-		 *
-		 * @author Julius
-		 * @date 13.12.2020
 		 *
 		 * @returns The vk::Queue.
 		 */
@@ -189,9 +150,6 @@ namespace hg::engine::graphics {
 	public:
 		/**
 		 * Gets the pool
-		 *
-		 * @author Julius
-		 * @date 08.12.2020
 		 *
 		 * @returns A reference to a CommandPool.
 		 */

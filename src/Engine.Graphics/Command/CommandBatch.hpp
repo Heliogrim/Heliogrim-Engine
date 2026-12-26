@@ -15,17 +15,11 @@ namespace hg::engine::graphics {
     public:
         /**
          * Default constructor
-         *
-         * @author Julius
-         * @date 22.11.2020
          */
         CommandBatch() = default;
 
         /**
          * Constructor
-         *
-         * @author Julius
-         * @date 25.11.2020
          *
          * @param  buffer_ The buffer.
          */
@@ -37,17 +31,11 @@ namespace hg::engine::graphics {
 
         /**
          * Destructor
-         *
-         * @author Julius
-         * @date 22.11.2020
          */
         ~CommandBatch() noexcept = default;
 
         /**
          * Check whether this is empty
-         *
-         * @author Julius
-         * @date 30.03.2022
          *
          * @details Will check for no buffers and signals. Barriers without payload should not cause any (side-)effect.
          *
@@ -57,9 +45,6 @@ namespace hg::engine::graphics {
 
         /**
          * Resets this
-         *
-         * @author Julius
-         * @date 14.02.2021
          */
         void reset();
 
@@ -73,18 +58,12 @@ namespace hg::engine::graphics {
         /**
          * Gets the buffers
          *
-         * @author Julius
-         * @date 22.11.2020
-         *
          * @returns A list of.
          */
         [[nodiscard]] const Vector<CommandBuffer>& buffers() const noexcept;
 
         /**
          * Pushes an object onto this fifo
-         *
-         * @author Julius
-         * @date 13.12.2020
          *
          * @param [in,out] buffer_ The buffer to push.
          */
@@ -100,9 +79,6 @@ namespace hg::engine::graphics {
         /**
          * Gets the barriers
          *
-         * @author Julius
-         * @date 22.11.2020
-         *
          * @returns A list of.
          */
         [[nodiscard]] const Vector<vk::Semaphore>& barriers() const noexcept;
@@ -117,9 +93,6 @@ namespace hg::engine::graphics {
         /**
          * Barrier stages
          *
-         * @author Julius
-         * @date 13.12.2020
-         *
          * @returns A const reference to the Collection of vk::PipelineStageFlags.
          */
         [[nodiscard]] const Vector<vk::PipelineStageFlags>& barrierStages() const noexcept;
@@ -127,9 +100,6 @@ namespace hg::engine::graphics {
     public:
         /**
          * Pushes a barrier
-         *
-         * @author Julius
-         * @date 13.12.2020
          *
          * @param  barrier_ The semaphore.
          * @param  stage_ The barrier stage.
@@ -146,18 +116,12 @@ namespace hg::engine::graphics {
         /**
          * Gets the signals
          *
-         * @author Julius
-         * @date 22.11.2020
-         *
          * @returns A list of.
          */
         [[nodiscard]] const Vector<vk::Semaphore>& signals() const noexcept;
 
         /**
          * Pushes a signal
-         *
-         * @author Julius
-         * @date 13.12.2020
          *
          * @param  signal_ The signal.
          */

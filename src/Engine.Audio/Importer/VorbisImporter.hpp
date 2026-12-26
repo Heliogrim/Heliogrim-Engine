@@ -17,17 +17,11 @@ namespace hg::engine::audio {
 	public:
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 13.09.2021
 		 */
 		VorbisImporter() noexcept = default;
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 13.09.2021
 		 */
 		~VorbisImporter() noexcept override = default;
 

@@ -64,9 +64,6 @@ namespace hg::engine::scheduler::fiber {
 		/**
 		 * Creates a new ptr&lt;Fiber&gt;
 		 *
-		 * @author Julius
-		 * @date 23.10.2021
-		 *
 		 * @param      self_ The self.
 		 * @param [in] proc_ If non-null, the procedure.
 		 */
@@ -75,9 +72,6 @@ namespace hg::engine::scheduler::fiber {
 		#else
 		/**
 		 * Creates a new ptr&lt;Fiber&gt;
-		 *
-		 * @author Julius
-		 * @date 23.10.2021
 		 *
 		 * @param      self_ The self.
 		 * @param [in] proc_ If non-null, the procedure.
@@ -92,18 +86,12 @@ namespace hg::engine::scheduler::fiber {
 		/**
 		 * Destroys this fiber
 		 *
-		 * @author Julius
-		 * @date 21.10.2021
-		 *
 		 * @returns True if it succeeds, false if it fails.
 		 */
 		bool destroy();
 
 		/**
 		 * Yields this fiber
-		 *
-		 * @author Julius
-		 * @date 21.10.2021
 		 */
 		void yield();
 	};
@@ -116,9 +104,6 @@ namespace hg::engine::scheduler::fiber {
 
 		/**
 		 * Yields the current fiber
-		 *
-		 * @author Julius
-		 * @date 21.10.2021
 		 */
 		void yield();
 
@@ -152,26 +137,17 @@ namespace hg::engine::scheduler::fiber {
 	/**
 	 * Get the intended default fiber stack size in bytes
 	 *
-	 * @author Julius
-	 * @date 22.10.2021
-	 *
 	 * @returns An u64.
 	 */
 	extern u64 default_fiber_stack_size() noexcept;
 
 	/**
 	 * Switch thread to fiber
-	 *
-	 * @author Julius
-	 * @date 23.10.2021
 	 */
 	extern void switch_thread_to_fiber();
 
 	/**
 	 * Switch fiber to thread
-	 *
-	 * @author Julius
-	 * @date 23.10.2021
 	 */
 	extern void switch_fiber_to_thread();
 }

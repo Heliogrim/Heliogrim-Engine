@@ -9,9 +9,6 @@ namespace hg {
 	/**
 	 * Executes the given function delayed by given ticks as task asynchronously
 	 *
-	 * @author Julius
-	 * @date 23.10.2021
-	 *
 	 * @param  function_ The function to execute.
 	 * @param  delay_ The delay in ticks.
 	 */
@@ -19,9 +16,6 @@ namespace hg {
 
 	/**
 	 * Executes the given function delayed by given ticks as task asynchronously
-	 *
-	 * @author Julius
-	 * @date 23.10.2021
 	 *
 	 * @param  function_ The function to execute.
 	 * @param  delay_ The delay in ticks.

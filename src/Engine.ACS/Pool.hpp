@@ -31,9 +31,6 @@ namespace hg::engine::acs {
 		/**
 		 * Gets the size
 		 *
-		 * @author Julius
-		 * @date 30.10.2020
-		 *
 		 * @returns A size_t.
 		 */
 		[[nodiscard]] size_type size() const noexcept {
@@ -57,9 +54,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 22.10.2020
 		 */
 		Pool() :
 			_storage() {
@@ -69,9 +63,6 @@ namespace hg::engine::acs {
 	public:
 		/**
 		 * Destroys the static instance
-		 *
-		 * @author Julius
-		 * @date 22.10.2020
 		 */
 		static void destroy() {
 			delete std::exchange(value_type::_this, nullptr);
@@ -79,9 +70,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Gets or Creates the static instance
-		 *
-		 * @author Julius
-		 * @date 22.10.2020
 		 *
 		 * @returns The reference to the static instance
 		 */
@@ -96,9 +84,6 @@ namespace hg::engine::acs {
 		/**
 		 * Gets the static instance
 		 *
-		 * @author Julius
-		 * @date 22.10.2020
-		 *
 		 * @returns The reference to the static instance
 		 */
 		static reference_type get() {
@@ -107,9 +92,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Cast that converts the given to a bool
-		 *
-		 * @author Julius
-		 * @date 06.11.2020
 		 *
 		 * @returns The result of the operation.
 		 */
@@ -123,9 +105,6 @@ namespace hg::engine::acs {
 		/**
 		 * Inserts and in-place default constructed value by the given key
 		 *
-		 * @author Julius
-		 * @date 30.10.2020
-		 *
 		 * @param  key_ The key.
 		 */
 		template <std::same_as<PooledType> Type_ = PooledType> requires std::is_default_constructible_v<Type_>
@@ -135,9 +114,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Inserts and in-place constructs a pooled type object associated with the given key
-		 *
-		 * @author Julius
-		 * @date 30.10.2020
 		 *
 		 * @param key_ The associative key identifying the pooled value
 		 * @param arg0_ The first parameter consumed and forwarded for inplace construction
@@ -151,9 +127,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Inserts or assigns
-		 *
-		 * @author Julius
-		 * @date 30.10.2020
 		 *
 		 * @param 		   key_ The key.
 		 * @param [in,out] value_ The value to insert or assign.
@@ -169,9 +142,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Tries to emplace the given pooled type to pool constructed by args
-		 *
-		 * @author Julius
-		 * @date 02.12.2021
 		 *
 		 * @tparam Args_ The packed parameter type list to construct pooled type
 		 *
@@ -191,9 +161,6 @@ namespace hg::engine::acs {
 		 * Unsafe get for const value reference
 		 *	Will throw an error if key_ is not present
 		 *
-		 * @author Julius
-		 * @date 02.11.2020
-		 *
 		 * @param  key_ The key.
 		 *
 		 * @returns A const reference to a PooledType.
@@ -205,9 +172,6 @@ namespace hg::engine::acs {
 		/**
 		 * Unsafe get for const value reference
 		 *	Will throw an error if key_ is not present
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 *
 		 * @param  key_ The key.
 		 * @param  hash_ The hash.
@@ -222,9 +186,6 @@ namespace hg::engine::acs {
 		 * Unsafe get for value reference
 		 *	Will throw an error if key_ is not present
 		 *
-		 * @author Julius
-		 * @date 02.11.2020
-		 *
 		 * @param  key_ The key.
 		 *
 		 * @returns A reference to a PooledType.
@@ -236,9 +197,6 @@ namespace hg::engine::acs {
 		/**
 		 * Unsafe get for value reference
 		 *  Will throw an error if key_ is not present
-		 *
-		 * @author Julius
-		 * @date 02.11.2020
 		 *
 		 * @param  key_ The key.
 		 * @param  hash_ The hash.
@@ -252,9 +210,6 @@ namespace hg::engine::acs {
 		/**
 		 * Gets a constant value pointer using the given key
 		 *
-		 * @author Julius
-		 * @date 02.11.2020
-		 *
 		 * @param  key_ The key to get.
 		 *
 		 * @returns A pointer to a const PooledType.
@@ -265,9 +220,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Gets a constant component pointer using the given key
-		 *
-		 * @author Julius
-		 * @date 02.11.2020
 		 *
 		 * @param  key_ The key to get.
 		 * @param  hash_ The hash.
@@ -281,9 +233,6 @@ namespace hg::engine::acs {
 		/**
 		 * Gets a value pointer using the given key
 		 *
-		 * @author Julius
-		 * @date 02.11.2020
-		 *
 		 * @param  key_ The key to get.
 		 *
 		 * @returns A pointer to a PooledType.
@@ -294,9 +243,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Gets a value pointer using the given key
-		 *
-		 * @author Julius
-		 * @date 02.11.2020
 		 *
 		 * @param  key_ The key to get.
 		 * @param  hash_ The hash.
@@ -310,9 +256,6 @@ namespace hg::engine::acs {
 	public:
 		/**
 		 * Erase a value from this pool by given key
-		 *
-		 * @author Julius
-		 * @date 30.10.2021
 		 *
 		 * @param   key_ The key to erase
 		 */

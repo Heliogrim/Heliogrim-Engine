@@ -79,33 +79,21 @@ namespace hg::concurrent {
 	public:
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 25.11.2020
 		 */
 		UnfairSpinLock();
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 25.11.2020
 		 */
 		~UnfairSpinLock() noexcept;
 
 		/**
 		 * Acquires this 
-		 *
-		 * @author Julius
-		 * @date 25.11.2020
 		 */
 		void acquire() noexcept;
 
 		/**
 		 * Attempts to acquire
-		 *
-		 * @author Julius
-		 * @date 25.11.2020
 		 *
 		 * @returns True if it succeeds, false if it fails.
 		 */
@@ -113,17 +101,11 @@ namespace hg::concurrent {
 
 		/**
 		 * Releases this
-		 *
-		 * @author Julius
-		 * @date 25.11.2020
 		 */
 		void release();
 
 		/**
 		 * Attempts to release
-		 *
-		 * @author Julius
-		 * @date 25.11.2020
 		 *
 		 * @returns True if it succeeds, false if it fails.
 		 */
@@ -150,9 +132,6 @@ namespace hg::concurrent {
 
 		/**
 		 * Spins this 
-		 *
-		 * @author Julius
-		 * @date 25.11.2020
 		 */
 		void spin() noexcept;
 	};

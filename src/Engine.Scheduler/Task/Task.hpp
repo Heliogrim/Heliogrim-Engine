@@ -36,9 +36,6 @@ namespace hg::engine::scheduler::task {
 		/**
 		 * Constructor
 		 *
-		 * @author Julius
-		 * @date 16.11.2020
-		 *
 		 * @param  type_ The type.
 		 * @param  lane_ The lane.
 		 */
@@ -51,9 +48,6 @@ namespace hg::engine::scheduler::task {
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 16.11.2020
 		 */
 		~TaskDelegate() = default;
 
@@ -65,9 +59,6 @@ namespace hg::engine::scheduler::task {
 	public:
 		/**
 		 * Will downcast to the concrete type and execute via static cast
-		 *
-		 * @author Julius
-		 * @date 16.11.2020
 		 */
 		void delegate() const;
 
@@ -93,18 +84,12 @@ namespace hg::engine::scheduler::task {
 		/**
 		 * Gets the type
 		 *
-		 * @author Julius
-		 * @date 13.11.2020
-		 *
 		 * @returns A TaskType.
 		 */
 		[[nodiscard]] TaskType type() const noexcept;
 
 		/**
 		 * Gets the lane
-		 *
-		 * @author Julius
-		 * @date 15.11.2020
 		 *
 		 * @returns A Lane.
 		 */
@@ -124,18 +109,12 @@ namespace hg::engine::scheduler::task {
 		/**
 		 * Gets the fiber
 		 *
-		 * @author Julius
-		 * @date 22.10.2021
-		 *
 		 * @returns A ptr&lt;fiber::Fiber&gt;
 		 */
 		[[nodiscard]] ptr<fiber::Fiber> fiber() const noexcept;
 
 		/**
 		 * Gets the fiber
-		 *
-		 * @author Julius
-		 * @date 22.10.2021
 		 *
 		 * @returns A ref&lt;ptr&lt;fiber::Fiber&gt;&gt;
 		 */
@@ -169,17 +148,11 @@ namespace hg::engine::scheduler::task {
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 13.11.2020
 		 */
 		~Task() noexcept;
 
 		/**
 		 * Executes this wrapped operation
-		 *
-		 * @author Julius
-		 * @date 16.11.2020
 		 */
 		void invoke() const;
 
@@ -194,9 +167,6 @@ namespace hg::engine::scheduler::task {
 		/**
 		 * Constructor
 		 *
-		 * @author Julius
-		 * @date 16.11.2020
-		 *
 		 * @param fnc_ The function.
 		 * @param lane_ The lane.
 		 */
@@ -205,9 +175,6 @@ namespace hg::engine::scheduler::task {
 
 	/**
 	 * Make Constructor for [Task]
-	 *
-	 * @author Julius
-	 * @date 16.11.2020
 	 *
 	 * @param fnc_ The function.
 	 * @param lane_ (Optional) The lane.
@@ -224,17 +191,11 @@ namespace hg::engine::scheduler::task {
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 14.11.2020
 		 */
 		~RepetitiveTask() noexcept;
 
 		/**
 		 * Executes this wrapper operation
-		 *
-		 * @author Julius
-		 * @date 16.11.2020
 		 *
 		 * @returns True if it succeeds, false if it fails.
 		 */
@@ -251,9 +212,6 @@ namespace hg::engine::scheduler::task {
 		/**
 		 * Constructor
 		 *
-		 * @author Julius
-		 * @date 16.11.2020
-		 *
 		 * @param fnc_ The function.
 		 * @param lane_ The lane.
 		 */
@@ -262,9 +220,6 @@ namespace hg::engine::scheduler::task {
 
 	/**
 	 * Make Constructor for [RepetitiveTask]
-	 *
-	 * @author Julius
-	 * @date 16.11.2020
 	 *
 	 * @param fnc_ The function.
 	 * @param lane_ (Optional) The lane.

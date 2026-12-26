@@ -16,9 +16,6 @@ namespace hg::engine::graphics::api {
 	/**
 	 * Translate internal to vulkan
 	 *
-	 * @author Julius
-	 * @date 25.01.2021
-	 *
 	 * @param  mode_ The mode.
 	 *
 	 * @returns A vk::PolygonMode.
@@ -27,9 +24,6 @@ namespace hg::engine::graphics::api {
 
 	/**
 	 * Translate internal to vulkan
-	 *
-	 * @author Julius
-	 * @date 25.01.2021
 	 *
 	 * @param  front_ The front.
 	 *
@@ -40,9 +34,6 @@ namespace hg::engine::graphics::api {
 	/**
 	 * Translate internal to vulkan
 	 *
-	 * @author Julius
-	 * @date 25.01.2021
-	 *
 	 * @param  samples_ The samples.
 	 *
 	 * @returns The vk::SampleCountFlagBits.
@@ -51,9 +42,6 @@ namespace hg::engine::graphics::api {
 
 	/**
 	 * Translate internal to vulkan
-	 *
-	 * @author Julius
-	 * @date 25.01.2021
 	 *
 	 * @param  rate_ The rate.
 	 *
@@ -64,9 +52,6 @@ namespace hg::engine::graphics::api {
 	/**
 	 * Translate internal to vulkan
 	 *
-	 * @author Julius
-	 * @date 25.01.2021
-	 *
 	 * @param  face_ The face.
 	 *
 	 * @returns The vk::CullModeFlagBits.
@@ -75,9 +60,6 @@ namespace hg::engine::graphics::api {
 
 	/**
 	 * Translate internal to vulkan
-	 *
-	 * @author Julius
-	 * @date 25.01.2021
 	 *
 	 * @param  topology_ The topology.
 	 *
@@ -88,9 +70,6 @@ namespace hg::engine::graphics::api {
 	/**
 	 * Translate internal to vulkan
 	 *
-	 * @author Julius
-	 * @date 30.01.2021
-	 *
 	 * @param  format_ Describes the format to use.
 	 *
 	 * @returns A vk::Format.
@@ -99,9 +78,6 @@ namespace hg::engine::graphics::api {
 
 	/**
 	 * Translate vulkan to internal
-	 *
-	 * @author Julius
-	 * @date 01.02.2021
 	 *
 	 * @param  format_ Describes the format to use.
 	 *
@@ -112,9 +88,6 @@ namespace hg::engine::graphics::api {
 	/**
 	 * Translate internal to vulkan
 	 *
-	 * @author Julius
-	 * @date 07.01.2022
-	 *
 	 * @param properties_ The bitflag of properties to translate.
 	 *
 	 * @returns vk::MemoryPropertyFlags.
@@ -123,9 +96,6 @@ namespace hg::engine::graphics::api {
 
 	/**
 	 * Translate vulkan to internal
-	 *
-	 * @author Julius
-	 * @date 07.01.2022
 	 *
 	 * @param properties_ The bitflag of properties to translate.
 	 *

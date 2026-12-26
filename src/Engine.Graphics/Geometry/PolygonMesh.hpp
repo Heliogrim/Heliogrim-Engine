@@ -14,9 +14,6 @@ namespace hg::engine::graphics {
 	public:
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 19.02.2021
 		 */
 		constexpr PolygonMesh() noexcept = default;
 
@@ -38,18 +35,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the vertices
 		 *
-		 * @author Julius
-		 * @date 19.02.2021
-		 *
 		 * @returns A const reference to the vertex buffer
 		 */
 		[[nodiscard]] cref<vertex_buffer_type> vertices() const noexcept;
 
 		/**
 		 * Gets the vertices
-		 *
-		 * @author Julius
-		 * @date 19.02.2021
 		 *
 		 * @returns A ref&lt;VertexBuffer&gt;
 		 */
@@ -65,18 +56,12 @@ namespace hg::engine::graphics {
 		/**
 		 * Gets the indices
 		 *
-		 * @author Julius
-		 * @date 19.02.2021
-		 *
 		 * @returns A const reference to the index buffer
 		 */
 		[[nodiscard]] cref<index_buffer_type> indices() const noexcept;
 
 		/**
 		 * Gets the indices
-		 *
-		 * @author Julius
-		 * @date 19.02.2021
 		 *
 		 * @returns A ref&lt;IndexBuffer&gt;
 		 */

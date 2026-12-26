@@ -12,9 +12,6 @@ import std;
 namespace hg::engine::graphics {
 	/**
 	 * Forward Declaration Device.
-	 *
-	 * @author Julius
-	 * @date 23.12.2026
 	 */
 	class Device;
 

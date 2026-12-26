@@ -5,9 +5,6 @@ namespace hg::math {
     /**
      * A bezier 3 degree
      *
-     * @author Julius
-     * @date 30.01.2020
-     *
      * @tparam Ty Type of the ty.
      */
     template <typename Ty>
@@ -16,9 +13,6 @@ namespace hg::math {
 
         /**
          * Calculate the bezier value for the given t_
-         *
-         * @author Julius
-         * @date 30.01.2020
          *
          * @param t_ Clamped [0, 1] parameter for bezier function.
          *

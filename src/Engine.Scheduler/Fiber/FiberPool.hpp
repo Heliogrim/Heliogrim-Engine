@@ -62,43 +62,28 @@ namespace hg::engine::scheduler::fiber {
 		/**
 		 * Constructor
 		 *
-		 * @author Julius
-		 * @date 21.10.2021
-		 *
 		 * @param  globalCap_ (Optional) The capacity of the global list; 0 selects native thread count * localCap.
 		 */
 		explicit FiberPool(_In_opt_ size_t globalCap_ = 0uL);
 
 		/**
 		 * Copy Constructor
-		 *
-		 * @author Julius
-		 * @date 21.10.2021
 		 */
 		FiberPool(const_reference_type) = delete;
 
 		/**
 		 * Move Constructor
-		 *
-		 * @author Julius
-		 * @date 21.10.2021
 		 */
 		FiberPool(mref<value_type>) noexcept = delete;
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 21.10.2021
 		 */
 		~FiberPool();
 
 	public:
 		/**
 		 * Copy Assignment operator
-		 *
-		 * @author Julius
-		 * @date 21.10.2021
 		 *
 		 * @returns A reference to this.
 		 */
@@ -107,9 +92,6 @@ namespace hg::engine::scheduler::fiber {
 		/**
 		 * Move Assignment operator
 		 *
-		 * @author Julius
-		 * @date 21.10.2021
-		 *
 		 * @returns A reference to this.
 		 */
 		reference_type operator=(mref<FiberPool>) noexcept = delete;
@@ -117,9 +99,6 @@ namespace hg::engine::scheduler::fiber {
 	public:
 		/**
 		 * Tidies this
-		 *
-		 * @author Julius
-		 * @date 22.10.2021
 		 */
 		void tidy();
 

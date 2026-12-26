@@ -30,18 +30,12 @@ namespace hg::engine::graphics::cache {
 		/**
 		 * Constructor
 		 *
-		 * @author Julius
-		 * @date 18.06.2022
-		 *
 		 * @param   device_ The device.
 		 */
 		GlobalResourceCache(cref<sptr<Device>> device_);
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 18.06.2022
 		 */
 		~GlobalResourceCache();
 

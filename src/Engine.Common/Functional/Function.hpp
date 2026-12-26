@@ -43,9 +43,6 @@ namespace hg {
 	/**
 	 * Forward Declaration
 	 *
-	 * @author Julius
-	 * @date 21.08.2021
-	 *
 	 * @tparam Type_ Type of the type.
 	 */
 	template <typename Type_>
@@ -53,9 +50,6 @@ namespace hg {
 
 	/**
 	 * Forward Declaration
-	 *
-	 * @author Julius
-	 * @date 21.08.2021
 	 *
 	 * @tparam Type_ Type of the type.
 	 */

@@ -60,9 +60,6 @@ namespace hg {
 		/**
 		 * Tries to add the given actor to this level
 		 *
-		 * @author Julius
-		 * @date 01.12.2021
-		 *
 		 * @param actor_ The actor to add.
 		 *
 		 * @returns Some ref exactly for an archetype actor; None for a non-archetype (legacy) actor, which has no handle (it is still mounted and its pointer stays stable).

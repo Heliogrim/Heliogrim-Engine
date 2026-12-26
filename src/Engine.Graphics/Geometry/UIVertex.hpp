@@ -8,9 +8,6 @@ namespace hg::engine::graphics {
 	/**
 	 * A ui-vertex with template attribute types
 	 *
-	 * @author Julius
-	 * @date 19.11.2020
-	 *
 	 * @tparam pt Type of the position vector.
 	 * @tparam ct Type of the color {vector}
 	 * @tparam uvmt Type of the uvm mapping {vector}.

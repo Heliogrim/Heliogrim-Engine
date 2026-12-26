@@ -41,9 +41,6 @@ namespace hg::engine {
 	private:
 		/**
 		 * Sets up the importer
-		 *
-		 * @author Julius
-		 * @date 12.09.2021
 		 */
 		void registerImporter();
 

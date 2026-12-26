@@ -15,17 +15,11 @@ namespace hg {
 	public:
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 11.10.2021
 		 */
 		explicit ShutdownEvent() noexcept = default;
 
 		/**
 		 * Copy Constructor
-		 *
-		 * @author Julius
-		 * @date 11.10.2021
 		 *
 		 * @param  other_ The other.
 		 */
@@ -34,27 +28,18 @@ namespace hg {
 		/**
 		 * Move Constructor
 		 *
-		 * @author Julius
-		 * @date 11.10.2021
-		 *
 		 * @param  other_ The other.
 		 */
 		ShutdownEvent(mref<ShutdownEvent> other_) noexcept = default;
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 11.10.2021
 		 */
 		~ShutdownEvent() noexcept override = default;
 
 	public:
 		/**
 		 * Copy Assignment operator
-		 *
-		 * @author Julius
-		 * @date 11.10.2021
 		 *
 		 * @param  other_ The other.
 		 *
@@ -64,9 +49,6 @@ namespace hg {
 
 		/**
 		 * Move Assignment operator
-		 *
-		 * @author Julius
-		 * @date 11.10.2021
 		 *
 		 * @param  other_ The other.
 		 *

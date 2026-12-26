@@ -19,9 +19,6 @@ namespace hg::math {
 
 		/**
 		 * Default Constructor
-		 *
-		 * @author Julius
-		 * @date 30.10.2021
 		 */
 		constexpr Transformation() noexcept :
 			_rotation(),
@@ -46,9 +43,6 @@ namespace hg::math {
 		/**
 		 * Copy Constructor
 		 *
-		 * @author Julius
-		 * @date 03.08.2021
-		 *
 		 * @param  other_ The other.
 		 */
 		Transformation(const_reference_type other_) :
@@ -60,9 +54,6 @@ namespace hg::math {
 
 		/**
 		 * Move Constructor
-		 *
-		 * @author Julius
-		 * @date 03.08.2021
 		 *
 		 * @param  other_ The other.
 		 */
@@ -209,9 +200,6 @@ namespace hg::math {
 
 		/**
 		 * Move Assignment operator
-		 *
-		 * @author Julius
-		 * @date 03.08.2021
 		 *
 		 * @param  other_ The other.
 		 *

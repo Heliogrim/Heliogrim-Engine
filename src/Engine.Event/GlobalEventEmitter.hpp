@@ -29,42 +29,27 @@ namespace hg {
 	public:
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 07.10.2021
 		 */
 		GlobalEventEmitter() noexcept;
 
 		/**
 		 * Copy Constructor
-		 *
-		 * @author Julius
-		 * @date 16.10.2021
 		 */
 		GlobalEventEmitter(const_reference_type) = delete;
 
 		/**
 		 * Move Constructor
-		 *
-		 * @author Julius
-		 * @date 16.10.2021
 		 */
 		GlobalEventEmitter(mref<value_type>) noexcept = delete;
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 07.10.2021
 		 */
 		~GlobalEventEmitter() noexcept;
 
 	public:
 		/**
 		 * Copy Assignment operator
-		 *
-		 * @author Julius
-		 * @date 16.10.2021
 		 *
 		 * @returns A reference to this.
 		 */
@@ -73,9 +58,6 @@ namespace hg {
 		/**
 		 * Move Assignment operator
 		 *
-		 * @author Julius
-		 * @date 16.10.2021
-		 *
 		 * @returns A reference to this.
 		 */
 		reference_type operator=(mref<value_type>) noexcept = delete;
@@ -83,9 +65,6 @@ namespace hg {
 	private:
 		/**
 		 * Tidies this up
-		 *
-		 * @author Julius
-		 * @date 07.10.2021
 		 */
 		void tidy() noexcept;
 

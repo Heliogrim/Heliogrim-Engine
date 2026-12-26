@@ -62,9 +62,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 29.10.2021
 		 */
 		~Registry();
 

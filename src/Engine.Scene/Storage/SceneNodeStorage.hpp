@@ -82,9 +82,6 @@ namespace hg::engine::scene {
 	/**
 	 * Forward declaration for scene_node_storage
 	 *
-	 * @author Julius
-	 * @date 04.08.2021
-	 *
 	 * @tparam ValueType Type of the value type.
 	 * @tparam KeyType Type of the key type.
 	 */
@@ -93,9 +90,6 @@ namespace hg::engine::scene {
 
 	/**
 	 * A scene node storage page. This class cannot be inherited.
-	 *
-	 * @author Julius
-	 * @date 05.08.2021
 	 *
 	 * @tparam ValueType Type of the value type.
 	 * @tparam KeyType Type of the key type.
@@ -131,9 +125,6 @@ namespace hg::engine::scene {
 	protected:
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 04.08.2021
 		 */
 		explicit scene_node_storage_page() noexcept :
 			_mem(allocate_safe()),
@@ -144,17 +135,11 @@ namespace hg::engine::scene {
 	public:
 		/**
 		 * Copy Constructor
-		 *
-		 * @author Julius
-		 * @date 04.08.2021
 		 */
 		scene_node_storage_page(const_reference_type) = delete;
 
 		/**
 		 * Move Constructor
-		 *
-		 * @author Julius
-		 * @date 04.08.2021
 		 *
 		 * @param  other_ The other.
 		 */
@@ -166,9 +151,6 @@ namespace hg::engine::scene {
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 04.08.2021
 		 */
 		~scene_node_storage_page() noexcept {
 			tidy();
@@ -186,9 +168,6 @@ namespace hg::engine::scene {
 	private:
 		/**
 		 * Allocate memory block and guarantees empty data for key space
-		 *
-		 * @author Julius
-		 * @date 04.08.2021
 		 *
 		 * @returns A ptr&lt;void&gt;
 		 */
@@ -218,9 +197,6 @@ namespace hg::engine::scene {
 
 		/**
 		 * Tidies this
-		 *
-		 * @author Julius
-		 * @date 04.08.2021
 		 */
 		void tidy() noexcept {
 			if (_mem != nullptr) {
@@ -252,9 +228,6 @@ namespace hg::engine::scene {
 			/**
 			 * Merges the given index into this sequence
 			 *
-			 * @author Julius
-			 * @date 04.08.2021
-			 *
 			 * @param  index_ Zero-based index of the.
 			 *
 			 * @returns A reference_type.
@@ -265,9 +238,6 @@ namespace hg::engine::scene {
 
 			/**
 			 * Merges the given and this sequence into one
-			 *
-			 * @author Julius
-			 * @date 04.08.2021
 			 *
 			 * @param  other_ The other.
 			 *
@@ -282,9 +252,6 @@ namespace hg::engine::scene {
 			/**
 			 * Check whether given index can be merged into sequence
 			 *
-			 * @author Julius
-			 * @date 04.08.2021
-			 *
 			 * @param  index_ Zero-based index of the.
 			 *
 			 * @returns True if it succeeds, false if it fails.
@@ -296,9 +263,6 @@ namespace hg::engine::scene {
 			/**
 			 * Check whether given sequence can be merged into sequence
 			 *
-			 * @author Julius
-			 * @date 04.08.2021
-			 *
 			 * @param  other_ The other.
 			 *
 			 * @returns True if it succeeds, false if it fails.
@@ -309,9 +273,6 @@ namespace hg::engine::scene {
 
 			/**
 			 * Splits this sequence into two sub-sequence by excluding given element
-			 *
-			 * @author Julius
-			 * @date 04.08.2021
 			 *
 			 * @param  exclude_ The exclude.
 			 *
@@ -327,9 +288,6 @@ namespace hg::engine::scene {
 			/**
 			 * Check whether this described a valid forward sequence
 			 *
-			 * @author Julius
-			 * @date 04.08.2021
-			 *
 			 * @returns True if it succeeds, false if it fails.
 			 */
 			[[nodiscard]] bool valid() const noexcept {
@@ -339,9 +297,6 @@ namespace hg::engine::scene {
 			/**
 			 * Get the amount of elements described by this sequence
 			 *
-			 * @author Julius
-			 * @date 04.08.2021
-			 *
 			 * @returns An index_type.
 			 */
 			[[nodiscard]] index_type length() const noexcept {
@@ -350,9 +305,6 @@ namespace hg::engine::scene {
 
 			/**
 			 * Query if this contains the given index_
-			 *
-			 * @author Julius
-			 * @date 04.08.2021
 			 *
 			 * @param  index_ The cref&lt;index_type&gt; to test for containment.
 			 *
@@ -365,9 +317,6 @@ namespace hg::engine::scene {
 			/**
 			 * Increment the first index
 			 *
-			 * @author Julius
-			 * @date 04.08.2021
-			 *
 			 * @returns The result of the operation.
 			 */
 			reference_type operator++() noexcept {
@@ -376,9 +325,6 @@ namespace hg::engine::scene {
 
 			/**
 			 * Decrement the first index
-			 *
-			 * @author Julius
-			 * @date 04.08.2021
 			 *
 			 * @returns The result of the operation.
 			 */
@@ -389,9 +335,6 @@ namespace hg::engine::scene {
 			/**
 			 * Increment the last index
 			 *
-			 * @author Julius
-			 * @date 04.08.2021
-			 *
 			 * @returns The result of the operation.
 			 */
 			reference_type operator++(int) noexcept {
@@ -400,9 +343,6 @@ namespace hg::engine::scene {
 
 			/**
 			 * Decrement the last index
-			 *
-			 * @author Julius
-			 * @date 04.08.2021
 			 *
 			 * @returns The result of the operation.
 			 */
@@ -413,9 +353,6 @@ namespace hg::engine::scene {
 			/**
 			 * Removes and returns the first element
 			 *
-			 * @author Julius
-			 * @date 04.08.2021
-			 *
 			 * @returns An index_type.
 			 */
 			[[nodiscard]] index_type pop_front() noexcept {
@@ -424,9 +361,6 @@ namespace hg::engine::scene {
 
 			/**
 			 * Removes and return the last element
-			 *
-			 * @author Julius
-			 * @date 04.08.2021
 			 *
 			 * @returns An index_type.
 			 */
@@ -437,9 +371,6 @@ namespace hg::engine::scene {
 
 		/**
 		 * A sequence range comparator.
-		 *
-		 * @author Julius
-		 * @date 04.08.2021
 		 */
 		struct sequence_range_comparator {
 			[[nodiscard]] bool operator()(
@@ -452,9 +383,6 @@ namespace hg::engine::scene {
 
 		/**
 		 * A sequence start comparator.
-		 *
-		 * @author Julius
-		 * @date 05.08.2021
 		 */
 		struct sequence_start_comparator {
 			[[nodiscard]] bool operator()(
@@ -478,9 +406,6 @@ namespace hg::engine::scene {
 		/**
 		 * Determine if this can store another element
 		 *
-		 * @author Julius
-		 * @date 04.08.2021
-		 *
 		 * @returns True if we can store, false if not.
 		 */
 		[[nodiscard]] bool can_store() const noexcept {
@@ -489,9 +414,6 @@ namespace hg::engine::scene {
 
 		/**
 		 * Gets a key-value pair using the given index
-		 *
-		 * @author Julius
-		 * @date 04.08.2021
 		 *
 		 * @param  idx_ The Index to get.
 		 *
@@ -507,9 +429,6 @@ namespace hg::engine::scene {
 		/**
 		 * Gets a key-value pair using the given index
 		 *
-		 * @author Julius
-		 * @date 04.08.2021
-		 *
 		 * @param  idx_ The Index to get.
 		 *
 		 * @returns A pair&lt;cref&lt;key_type&gt;,ref&lt;value_type&gt;&gt;
@@ -524,9 +443,6 @@ namespace hg::engine::scene {
 		/**
 		 * Get a pointer to the addressed key
 		 *
-		 * @author Julius
-		 * @date 16.08.2021
-		 *
 		 * @param  pos_ The position.
 		 *
 		 * @returns A ptr&lt;key_type&gt;
@@ -537,9 +453,6 @@ namespace hg::engine::scene {
 
 		/**
 		 * Get a pointer to the addressed key
-		 *
-		 * @author Julius
-		 * @date 16.08.2021
 		 *
 		 * @param  pos_ The position.
 		 *
@@ -552,9 +465,6 @@ namespace hg::engine::scene {
 		/**
 		 * Get a pointer to the addressed value
 		 *
-		 * @author Julius
-		 * @date 16.08.2021
-		 *
 		 * @param  pos_ The position.
 		 *
 		 * @returns A ptr&lt;value_type&gt;
@@ -565,9 +475,6 @@ namespace hg::engine::scene {
 
 		/**
 		 * Get a pointer to the addressed value
-		 *
-		 * @author Julius
-		 * @date 16.08.2021
 		 *
 		 * @param  pos_ The position.
 		 *
@@ -580,9 +487,6 @@ namespace hg::engine::scene {
 	private:
 		/**
 		 * Replaces the key-value pair at the given index
-		 *
-		 * @author Julius
-		 * @date 04.08.2021
 		 *
 		 * @param  idx_ Zero-based index of the pair.
 		 * @param  key_ The key.
@@ -611,9 +515,6 @@ namespace hg::engine::scene {
 
 		/**
 		 * Pops a slot from sequences if available, otherwise return invalid index (~0)
-		 *
-		 * @author Julius
-		 * @date 05.08.2021
 		 *
 		 * @returns An index_type.
 		 */
@@ -647,9 +548,6 @@ namespace hg::engine::scene {
 
 		/**
 		 * Pops the slot from sequences described by idx_
-		 *
-		 * @author Julius
-		 * @date 04.08.2021
 		 *
 		 * @param  idx_ Zero-based index of the.
 		 */
@@ -723,9 +621,6 @@ namespace hg::engine::scene {
 		/**
 		 * Places an key-value pair at the given index
 		 *
-		 * @author Julius
-		 * @date 04.08.2021
-		 *
 		 * @param  idx_ Zero-based index of the.
 		 * @param  key_ The key.
 		 * @param  value_ The value.
@@ -742,9 +637,6 @@ namespace hg::engine::scene {
 	public:
 		/**
 		 * Inserts a key-value pair at given index ( replaces existing )
-		 *
-		 * @author Julius
-		 * @date 04.08.2021
 		 *
 		 * @param  idx_ Zero-based index of the.
 		 * @param  key_ The key.
@@ -778,9 +670,6 @@ namespace hg::engine::scene {
 
 		/**
 		 * Inserts a key-value pair and references it's index
-		 *
-		 * @author Julius
-		 * @date 16.08.2021
 		 *
 		 * @param  key_ The key.
 		 * @param  value_ The value.
@@ -819,9 +708,6 @@ namespace hg::engine::scene {
 	private:
 		/**
 		 * Restore the slot to sequences described by idx_
-		 *
-		 * @author Julius
-		 * @date 04.08.2021
 		 *
 		 * @param  idx_ Zero-based index of the.
 		 */
@@ -899,9 +785,6 @@ namespace hg::engine::scene {
 	public:
 		/**
 		 * Erases the key-value pair at the given index
-		 *
-		 * @author Julius
-		 * @date 05.08.2021
 		 *
 		 * @param  idx_ Zero-based index of the.
 		 */
@@ -1055,9 +938,6 @@ namespace hg::engine::scene {
 		/**
 		 * A page key iterator. This class cannot be inherited.
 		 *
-		 * @author Julius
-		 * @date 05.08.2021
-		 *
 		 * @tparam Const_ Type of the constant.
 		 */
 		template <bool Const_>
@@ -1072,9 +952,6 @@ namespace hg::engine::scene {
 		/**
 		 * A page value iterator. This class cannot be inherited.
 		 *
-		 * @author Julius
-		 * @date 05.08.2021
-		 *
 		 * @tparam Const_ Type of the constant.
 		 */
 		template <bool Const_>
@@ -1088,9 +965,6 @@ namespace hg::engine::scene {
 	private:
 		/**
 		 * A page key value iterator. This class cannot be inherited.
-		 *
-		 * @author Julius
-		 * @date 05.08.2021
 		 *
 		 * @tparam Const_ Type of the constant.
 		 */
@@ -1322,9 +1196,6 @@ namespace hg::engine::scene {
 		/**
 		 * Gets the begin
 		 *
-		 * @author Julius
-		 * @date 05.08.2021
-		 *
 		 * @returns An iterator.
 		 */
 		[[nodiscard]] iterator begin() noexcept {
@@ -1336,9 +1207,6 @@ namespace hg::engine::scene {
 
 		/**
 		 * Gets the end
-		 *
-		 * @author Julius
-		 * @date 05.08.2021
 		 *
 		 * @returns An iterator.
 		 */
@@ -1352,9 +1220,6 @@ namespace hg::engine::scene {
 		/**
 		 * Gets the begin
 		 *
-		 * @author Julius
-		 * @date 05.08.2021
-		 *
 		 * @returns A const_iterator.
 		 */
 		[[nodiscard]] const_iterator begin() const noexcept {
@@ -1366,9 +1231,6 @@ namespace hg::engine::scene {
 
 		/**
 		 * Gets the end
-		 *
-		 * @author Julius
-		 * @date 05.08.2021
 		 *
 		 * @returns A const_iterator.
 		 */
@@ -1382,9 +1244,6 @@ namespace hg::engine::scene {
 		/**
 		 * Gets the begin
 		 *
-		 * @author Julius
-		 * @date 05.08.2021
-		 *
 		 * @returns A const_iterator.
 		 */
 		[[nodiscard]] const_iterator cbegin() noexcept {
@@ -1396,9 +1255,6 @@ namespace hg::engine::scene {
 
 		/**
 		 * Gets the end
-		 *
-		 * @author Julius
-		 * @date 05.08.2021
 		 *
 		 * @returns A const_iterator.
 		 */
@@ -1412,9 +1268,6 @@ namespace hg::engine::scene {
 		/**
 		 * Gets the begin
 		 *
-		 * @author Julius
-		 * @date 05.08.2021
-		 *
 		 * @returns A const_iterator.
 		 */
 		[[nodiscard]] const_iterator cbegin() const noexcept {
@@ -1426,9 +1279,6 @@ namespace hg::engine::scene {
 
 		/**
 		 * Gets the end
-		 *
-		 * @author Julius
-		 * @date 05.08.2021
 		 *
 		 * @returns A const_iterator.
 		 */
@@ -1485,9 +1335,6 @@ namespace hg::engine::scene {
 	public:
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 05.08.2021
 		 */
 		scene_node_storage() :
 			_pages(),
@@ -1495,17 +1342,11 @@ namespace hg::engine::scene {
 
 		/**
 		 * Copy Constructor
-		 *
-		 * @author Julius
-		 * @date 05.08.2021
 		 */
 		scene_node_storage(cref<this_type>) = delete;
 
 		/**
 		 * Move Constructor
-		 *
-		 * @author Julius
-		 * @date 05.08.2021
 		 *
 		 * @param  other_ The other.
 		 */
@@ -1515,9 +1356,6 @@ namespace hg::engine::scene {
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 05.08.2021
 		 */
 		~scene_node_storage() = default;
 
@@ -1525,18 +1363,12 @@ namespace hg::engine::scene {
 		/**
 		 * Copy Assignment operator
 		 *
-		 * @author Julius
-		 * @date 05.08.2021
-		 *
 		 * @returns A reference to this.
 		 */
 		ref<this_type> operator=(cref<this_type>) = delete;
 
 		/**
 		 * Move Assignment operator
-		 *
-		 * @author Julius
-		 * @date 05.08.2021
 		 *
 		 * @param  other_ The other.
 		 *
@@ -1719,9 +1551,6 @@ namespace hg::engine::scene {
 		/**
 		 * Gets a const pointer to a ValueType element, if key exists, otherwise nullptr
 		 *
-		 * @author Julius
-		 * @date 16.08.2021
-		 *
 		 * @param  key_ The key to get.
 		 *
 		 * @returns A const ptr&lt;ValueType&gt;
@@ -1739,9 +1568,6 @@ namespace hg::engine::scene {
 		/**
 		 * Gets a pointer to a ValueType element, if key exists, otherwise nullptr
 		 *
-		 * @author Julius
-		 * @date 16.08.2021
-		 *
 		 * @param  key_ The key to get.
 		 *
 		 * @returns A ptr&lt;ValueType&gt;
@@ -1758,9 +1584,6 @@ namespace hg::engine::scene {
 
 		/**
 		 * Erases a key-value pair from the hybrid structure; throws std::out_of_range if the key does not exist.
-		 *
-		 * @author Julius
-		 * @date 16.08.2021
 		 *
 		 * @exception std::out_of_range Thrown when the key does not exist.
 		 *

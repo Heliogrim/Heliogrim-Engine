@@ -44,17 +44,11 @@ namespace hg::engine {
 	public:
 		/**
 		 * Constructor
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 */
 		Graphics(ref<Engine> engine_) noexcept;
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 09.11.2020
 		 */
 		~Graphics() override;
 
@@ -104,9 +98,6 @@ namespace hg::engine {
 		/**
 		 * Gets current device
 		 *
-		 * @author Julius
-		 * @date 29.01.2021
-		 *
 		 * @returns The current device.
 		 */
 		[[nodiscard]] sptr<graphics::Device> getCurrentDevice() const noexcept;
@@ -120,9 +111,6 @@ namespace hg::engine {
 	public:
 		/**
 		 * Gets compute queue
-		 *
-		 * @author Julius
-		 * @date 08.12.2020
 		 *
 		 * @returns The compute queue.
 		 */
@@ -138,9 +126,6 @@ namespace hg::engine {
 		/**
 		 * Gets graphics queue
 		 *
-		 * @author Julius
-		 * @date 08.12.2020
-		 *
 		 * @returns The graphics queue.
 		 */
 		[[nodiscard]] graphics::CommandQueue::reference_type getGraphicsQueue() const noexcept;
@@ -154,9 +139,6 @@ namespace hg::engine {
 	public:
 		/**
 		 * Gets transfer queue
-		 *
-		 * @author Julius
-		 * @date 08.12.2020
 		 *
 		 * @returns The transfer queue.
 		 */

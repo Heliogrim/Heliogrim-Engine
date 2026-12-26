@@ -11,9 +11,6 @@ import std;
 namespace hg {
 	/**
 	 * A class type identifier.
-	 *
-	 * @author Julius
-	 * @date 06.09.2020
 	 */
 	struct type_id {
 		constexpr type_id() noexcept :
@@ -63,9 +60,6 @@ namespace hg {
 		/**
 		 * Fnv-1a 86
 		 *
-		 * @author Julius
-		 * @date 06.09.2020
-		 *
 		 * @param  str_ The characters.
 		 * @param  count_ Number of characters.
 		 *
@@ -82,9 +76,6 @@ namespace hg {
 
 	/**
 	 * Cast that converts the given const char* to a ""_typeId
-	 *
-	 * @author Julius
-	 * @date 06.09.2020
 	 *
 	 * @param  str_ The characters.
 	 * @param  count_ Number of characters.
@@ -124,9 +115,6 @@ namespace hg {
 namespace std {
 	/**
 	 * Specific less check for type_id
-	 *
-	 * @author Julius
-	 * @date 13.09.2021
 	 */
 	template <>
 	struct less<hg::type_id> {
@@ -137,9 +125,6 @@ namespace std {
 
 	/**
 	 * Specific hash of type_id
-	 *
-	 * @author Julius
-	 * @date 13.09.2021
 	 */
 	template <>
 	struct hash<hg::type_id> {

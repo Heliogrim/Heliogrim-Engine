@@ -60,9 +60,6 @@ namespace hg::engine::reflow {
 		/**
 		 * Will generate a row component of type TreeItem
 		 *
-		 * @author Julius
-		 * @date 12.11.2022
-		 *
 		 * @param view_ The view to take into account.
 		 * @param content_ The external generated content to wrap.
 		 *
@@ -74,9 +71,6 @@ namespace hg::engine::reflow {
 
 		/**
 		 * Will change the TreeItem's selection state and handle update
-		 *
-		 * @author Julius
-		 * @date 12.11.2022
 		 *
 		 * @param item_ The Widget (TreeItem) to modify
 		 * @param selected_ Whether the widget is marked as selected element

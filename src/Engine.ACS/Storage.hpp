@@ -34,9 +34,6 @@ namespace hg::engine::acs {
 	/**
 	 * Forward declaration for hybrid_storage
 	 *
-	 * @author Julius
-	 * @date 23.10.2020
-	 *
 	 * @tparam KeyType_ Type of the key to index.
 	 * @tparam StoredType_ Type of the stored type.
 	 * @tparam InvalidKey_ The key value to mark a invalid entry.
@@ -49,9 +46,6 @@ namespace hg::engine::acs {
 	 *
 	 *	A hybrid storage page will hold separated key-value pairs while using fixed size memory blocks.
 	 *	A memory block will be divided into a key and value section. Every section can hold up on to `page_size [div] (key_size + value_size)` elements.
-	 *
-	 * @author Julius
-	 * @date 23.10.2020
 	 *
 	 * @tparam ValueType Type of the stored type.
 	 * @tparam KeyType Type of the identifier type.
@@ -81,9 +75,6 @@ namespace hg::engine::acs {
 		/**
 		 * Move Constructor
 		 *
-		 * @author Julius
-		 * @date 23.10.2020
-		 *
 		 * @param [in,out] other_ The other.
 		 */
 		hybrid_storage_page(this_type&& other_) noexcept :
@@ -95,18 +86,12 @@ namespace hg::engine::acs {
 		/**
 		 * Copy Constructor
 		 *
-		 * @author Julius
-		 * @date 23.10.2020
-		 *
 		 * @param  other_ The other.
 		 */
 		hybrid_storage_page(this_const_reference_type other_) = delete;
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 23.10.2020
 		 */
 		~hybrid_storage_page() noexcept {
 			free(_mem);
@@ -114,9 +99,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Determine if we can store
-		 *
-		 * @author Julius
-		 * @date 02.11.2020
 		 *
 		 * @returns True if we can store, false if not.
 		 */
@@ -126,9 +108,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Emplaces a element by the given key
-		 *
-		 * @author Julius
-		 * @date 02.12.2021
 		 *
 		 * @tparam Args_ The packed parameter type list to construct stored type.
 		 *
@@ -159,9 +138,6 @@ namespace hg::engine::acs {
 		/**
 		 * Gets a pair&lt;const key type&amp;,const value type&amp;&gt; using the given index
 		 *
-		 * @author Julius
-		 * @date 25.10.2020
-		 *
 		 * @param  idx_ The Index to get.
 		 *
 		 * @returns A pair&lt;const key_type&amp;,const value_type&amp;&gt;
@@ -175,9 +151,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Gets a pair&lt;const key type&amp;,value type&amp;&gt; using the given index
-		 *
-		 * @author Julius
-		 * @date 25.10.2020
 		 *
 		 * @param  idx_ The Index to get.
 		 *
@@ -193,9 +166,6 @@ namespace hg::engine::acs {
 		/**
 		 * Gets a key
 		 *
-		 * @author Julius
-		 * @date 25.10.2020
-		 *
 		 * @param  idx_ Zero-based index of the.
 		 *
 		 * @returns The key.
@@ -206,9 +176,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Gets a key
-		 *
-		 * @author Julius
-		 * @date 25.10.2020
 		 *
 		 * @param  idx_ Zero-based index of the.
 		 *
@@ -221,9 +188,6 @@ namespace hg::engine::acs {
 		/**
 		 * Gets a value
 		 *
-		 * @author Julius
-		 * @date 25.10.2020
-		 *
 		 * @param  idx_ Zero-based index of the.
 		 *
 		 * @returns The value.
@@ -235,9 +199,6 @@ namespace hg::engine::acs {
 		/**
 		 * Gets a value
 		 *
-		 * @author Julius
-		 * @date 25.10.2020
-		 *
 		 * @param  idx_ Zero-based index of the.
 		 *
 		 * @returns The value.
@@ -248,9 +209,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Inserts a element by the given key
-		 *
-		 * @author Julius
-		 * @date 23.10.2020
 		 *
 		 * @param 		   idx_ Zero-based index of the.
 		 * @param 		   key_ The key.
@@ -280,9 +238,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Erases the given key and related element
-		 *
-		 * @author Julius
-		 * @date 24.10.2020
 		 *
 		 * @param  idx_ The key.
 		 */
@@ -363,9 +318,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * A hybrid value iterator. This class cannot be inherited..
-		 *
-		 * @author Julius
-		 * @date 25.10.2020
 		 */
 		class hybrid_value_iterator final {
 		public:
@@ -475,9 +427,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * A hybrid key value iterator. This class cannot be inherited..
-		 *
-		 * @author Julius
-		 * @date 25.10.2020
 		 */
 		template <bool Const>
 		class hybrid_key_value_iterator final {
@@ -490,9 +439,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Default constructor
-			 *
-			 * @author Julius
-			 * @date 02.11.2020
 			 */
 			constexpr hybrid_key_value_iterator() noexcept :
 				_keys(nullptr),
@@ -505,9 +451,6 @@ namespace hg::engine::acs {
 			/**
 			 * Constructor
 			 *
-			 * @author Julius
-			 * @date 02.11.2020
-			 *
 			 * @param [in,out] keys_ If non-null, the keys.
 			 * @param [in,out] values_ If non-null, the values.
 			 */
@@ -517,9 +460,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Constructor
-			 *
-			 * @author Julius
-			 * @date 02.11.2020
 			 *
 			 * @param [in,out] keys_ If non-null, the keys.
 			 * @param [in,out] values_ If non-null, the values.
@@ -532,9 +472,6 @@ namespace hg::engine::acs {
 			/**
 			 * Move Constructor
 			 *
-			 * @author Julius
-			 * @date 02.11.2020
-			 *
 			 * @param [in,out] other_ The other.
 			 */
 			hybrid_key_value_iterator(IN hybrid_key_value_iterator&& other_) noexcept :
@@ -543,9 +480,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Copy Constructor
-			 *
-			 * @author Julius
-			 * @date 02.11.2020
 			 *
 			 * @param  other_ The other.
 			 */
@@ -630,9 +564,6 @@ namespace hg::engine::acs {
 			/**
 			 * Indirection operator
 			 *
-			 * @author Julius
-			 * @date 31.10.2020
-			 *
 			 * @returns The result of the operation.
 			 */
 			[[nodiscard]] std::pair<iterator_key_type&, iterator_value_type&> operator*() const {
@@ -644,9 +575,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Indirection operator
-			 *
-			 * @author Julius
-			 * @date 31.10.2020
 			 *
 			 * @returns The result of the operation.
 			 */
@@ -660,9 +588,6 @@ namespace hg::engine::acs {
 			/**
 			 * Member dereference operator
 			 *
-			 * @author Julius
-			 * @date 31.10.2020
-			 *
 			 * @returns The dereferenced object.
 			 */
 			[[nodiscard]] std::pair<iterator_key_type&, iterator_value_type&> operator->() const {
@@ -675,9 +600,6 @@ namespace hg::engine::acs {
 			/**
 			 * Member dereference operator
 			 *
-			 * @author Julius
-			 * @date 31.10.2020
-			 *
 			 * @returns The dereferenced object.
 			 */
 			[[nodiscard]] std::pair<iterator_key_type&, iterator_value_type&> operator->() {
@@ -689,9 +611,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Returns the distance of this and other_
-			 *
-			 * @author Julius
-			 * @date 31.10.2020
 			 *
 			 * @param  other_ The other.
 			 *
@@ -712,9 +631,6 @@ namespace hg::engine::acs {
 		/**
 		 * Gets the iterator to the begin
 		 *
-		 * @author Julius
-		 * @date 31.10.2020
-		 *
 		 * @returns An iterator.
 		 */
 		[[nodiscard]] iterator begin() noexcept {
@@ -726,9 +642,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Gets the iterator to the end
-		 *
-		 * @author Julius
-		 * @date 31.10.2020
 		 *
 		 * @returns An iterator.
 		 */
@@ -743,9 +656,6 @@ namespace hg::engine::acs {
 		/**
 		 * Gets the constant iterator to the begin
 		 *
-		 * @author Julius
-		 * @date 31.10.2020
-		 *
 		 * @returns A const_iterator.
 		 */
 		[[nodiscard]] const_iterator begin() const noexcept {
@@ -757,9 +667,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Gets the constant iterator to the end
-		 *
-		 * @author Julius
-		 * @date 31.10.2020
 		 *
 		 * @returns A const_iterator.
 		 */
@@ -774,9 +681,6 @@ namespace hg::engine::acs {
 		/**
 		 * Gets the constant iterator to the begin
 		 *
-		 * @author Julius
-		 * @date 31.10.2020
-		 *
 		 * @returns A const_iterator.
 		 */
 		[[nodiscard]] const_iterator cbegin() const noexcept {
@@ -788,9 +692,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Gets the constant iterator to the end
-		 *
-		 * @author Julius
-		 * @date 31.10.2020
 		 *
 		 * @returns A const_iterator.
 		 */
@@ -804,9 +705,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * A page sequence.
-		 *
-		 * @author Julius
-		 * @date 25.10.2020
 		 */
 		struct page_sequence {
 			index_type begin;
@@ -814,9 +712,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Merges the given index into this sequence
-			 *
-			 * @author Julius
-			 * @date 25.10.2020
 			 *
 			 * @param  index_ Zero-based index of the.
 			 *
@@ -828,9 +723,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Merges the given sequence and this to continuous sequence
-			 *
-			 * @author Julius
-			 * @date 25.10.2020
 			 *
 			 * @param  other_ The other.
 			 *
@@ -845,9 +737,6 @@ namespace hg::engine::acs {
 			/**
 			 * Check whether index can be merge into sequence
 			 *
-			 * @author Julius
-			 * @date 25.10.2020
-			 *
 			 * @param  index_ Zero-based index of the.
 			 *
 			 * @returns True if it succeeds, false if it fails.
@@ -858,9 +747,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Check whether distinct sequence can be merge into this
-			 *
-			 * @author Julius
-			 * @date 25.10.2020
 			 *
 			 * @param  other_ The other.
 			 *
@@ -878,9 +764,6 @@ namespace hg::engine::acs {
 			 * Return the size of elements described by this sequence.
 			 *	If begin and end are equal, only one element is described
 			 *
-			 * @author Julius
-			 * @date 25.10.2020
-			 *
 			 * @returns An index_type.
 			 */
 			[[nodiscard]] index_type size() const {
@@ -889,9 +772,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Query if this contains the given idx_
-			 *
-			 * @author Julius
-			 * @date 25.10.2020
 			 *
 			 * @param  idx_ The const index_type&amp; to test for containment.
 			 *
@@ -904,9 +784,6 @@ namespace hg::engine::acs {
 			/**
 			 * Will increment the begin index
 			 *
-			 * @author Julius
-			 * @date 30.10.2020
-			 *
 			 * @returns The result of the operation.
 			 */
 			page_sequence& operator++() noexcept {
@@ -915,9 +792,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Will decrement the begin index
-			 *
-			 * @author Julius
-			 * @date 30.10.2020
 			 *
 			 * @returns The result of the operation.
 			 */
@@ -928,9 +802,6 @@ namespace hg::engine::acs {
 			/**
 			 * Will increment the end index
 			 *
-			 * @author Julius
-			 * @date 30.10.2020
-			 *
 			 * @returns The result of the operation.
 			 */
 			page_sequence& operator++(int) noexcept {
@@ -940,9 +811,6 @@ namespace hg::engine::acs {
 			/**
 			 * Will decrement the end index
 			 *
-			 * @author Julius
-			 * @date 30.10.2020
-			 *
 			 * @returns The result of the operation.
 			 */
 			page_sequence& operator--(int) noexcept {
@@ -951,9 +819,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Removes and returns the front element
-			 *
-			 * @author Julius
-			 * @date 25.10.2020
 			 *
 			 * @returns An index_type.
 			 */
@@ -965,9 +830,6 @@ namespace hg::engine::acs {
 			/**
 			 * Removes and returns the back element
 			 *
-			 * @author Julius
-			 * @date 25.10.2020
-			 *
 			 * @returns An index_type.
 			 */
 			[[nodiscard]] index_type pop_back() {
@@ -977,9 +839,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Resects the sequence while excluding the given value
-			 *
-			 * @author Julius
-			 * @date 25.10.2020
 			 *
 			 * @param  exclude_ The exclude.
 			 *
@@ -996,9 +855,6 @@ namespace hg::engine::acs {
 			/**
 			 * Equality Operator
 			 *
-			 * @author Julius
-			 * @date 30.10.2021
-			 *
 			 * @param other_ The other page_sequence to compare to.
 			 *
 			 * @returns True is this and other are equal, otherwise false.
@@ -1009,9 +865,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Inequality Operator
-			 *
-			 * @author Julius
-			 * @date 30.10.2021
 			 *
 			 * @param other_ The other page_sequence to compare to.
 			 *
@@ -1024,9 +877,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Orders page sequences by size, largest first.
-		 *
-		 * @author Julius
-		 * @date 25.10.2020
 		 */
 		struct page_sequence_range_comparator {
 			bool operator()(const page_sequence& left_, const page_sequence& right_) {
@@ -1037,9 +887,6 @@ namespace hg::engine::acs {
 	protected:
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 23.10.2020
 		 */
 		explicit hybrid_storage_page() noexcept :
 			_mem(allocate_safe()),
@@ -1060,9 +907,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Pops the slot
-		 *
-		 * @author Julius
-		 * @date 25.10.2020
 		 *
 		 * @returns An index_type.
 		 */
@@ -1098,9 +942,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Pops the slot described by idx_
-		 *
-		 * @author Julius
-		 * @date 25.10.2020
 		 *
 		 * @param  idx_ Zero-based index of the.
 		 */
@@ -1168,9 +1009,6 @@ namespace hg::engine::acs {
 		/**
 		 * Inplace construct a stored type element by given index
 		 *
-		 * @author Julius
-		 * @date 02.12.2021
-		 *
 		 * @param idx_ The index where to store.
 		 * @param key_ The related key to store.
 		 * @param args_ The packed parameter list to construct element.
@@ -1191,9 +1029,6 @@ namespace hg::engine::acs {
 		/**
 		 * Replaces the key value pair at the indexed location
 		 *
-		 * @author Julius
-		 * @date 24.10.2020
-		 *
 		 * @param 		   idx_ Zero-based index of the.
 		 * @param 		   key_ The key.
 		 * @param [in,out] value_ The value.
@@ -1210,9 +1045,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Allocate memory block and guarantees empty key space
-		 *
-		 * @author Julius
-		 * @date 23.10.2020
 		 *
 		 * @returns Null if it fails, else a pointer to a void.
 		 */
@@ -1246,9 +1078,6 @@ namespace hg::engine::acs {
 	/**
 	 * A hybrid storage. This class cannot be inherited..
 	 *
-	 * @author Julius
-	 * @date 23.10.2020
-	 *
 	 * @tparam KeyType_ Type of the key to index.
 	 * @tparam StoredType_ Type of the stored type.
 	 * @tparam InvalidKey_ The key value to mask an invalid key.
@@ -1271,9 +1100,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * A storage unique identifier index pair.
-		 *
-		 * @author Julius
-		 * @date 30.10.2020
 		 */
 		struct storage_kv_pair {
 			KeyType_ key;
@@ -1282,17 +1108,11 @@ namespace hg::engine::acs {
 
 		/**
 		 * A unique identifier index hasher.
-		 *
-		 * @author Julius
-		 * @date 30.10.2020
 		 */
 		struct storage_kv_hasher :
 			private std::hash<KeyType_> {
 			/**
 			 * Function call operator
-			 *
-			 * @author Julius
-			 * @date 30.10.2020
 			 *
 			 * @param  value_ The value.
 			 *
@@ -1305,17 +1125,11 @@ namespace hg::engine::acs {
 
 		/**
 		 * A unique identifier index equal.
-		 *
-		 * @author Julius
-		 * @date 30.10.2020
 		 */
 		struct storage_kv_equal :
 			private std::equal_to<KeyType_> {
 			/**
 			 * Function call operator
-			 *
-			 * @author Julius
-			 * @date 30.10.2020
 			 *
 			 * @param  left_ The left.
 			 * @param  right_ The right.
@@ -1332,17 +1146,11 @@ namespace hg::engine::acs {
 
 		/**
 		 * A unique identifier index less.
-		 *
-		 * @author Julius
-		 * @date 30.10.2020
 		 */
 		struct storage_kv_less :
 			private std::less<KeyType_> {
 			/**
 			 * Function call operator
-			 *
-			 * @author Julius
-			 * @date 30.10.2020
 			 *
 			 * @param  left_ The left.
 			 * @param  right_ The right.
@@ -1367,9 +1175,6 @@ namespace hg::engine::acs {
 		 *
 		 *	Currently implemented as ForwardIterator
 		 *
-		 * @author Julius
-		 * @date 30.10.2020
-		 *
 		 * @tparam Const Type of the constant.
 		 */
 		template <bool Const>
@@ -1391,9 +1196,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Default constructor
-			 *
-			 * @author Julius
-			 * @date 30.10.2020
 			 */
 			storage_key_value_iterator() noexcept = default;
 
@@ -1407,17 +1209,11 @@ namespace hg::engine::acs {
 
 			/**
 			 * Destructor
-			 *
-			 * @author Julius
-			 * @date 30.10.2020
 			 */
 			~storage_key_value_iterator() = default;
 
 			/**
 			 * Gets the page
-			 *
-			 * @author Julius
-			 * @date 30.10.2020
 			 *
 			 * @returns A reference to a storage_page_type.
 			 */
@@ -1428,9 +1224,6 @@ namespace hg::engine::acs {
 			/**
 			 * Gets the page
 			 *
-			 * @author Julius
-			 * @date 30.10.2020
-			 *
 			 * @returns A reference to a storage_page_type.
 			 */
 			[[nodiscard]] storage_page_type& page() {
@@ -1439,9 +1232,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Gets the key
-			 *
-			 * @author Julius
-			 * @date 30.10.2020
 			 *
 			 * @returns The key.
 			 */
@@ -1452,9 +1242,6 @@ namespace hg::engine::acs {
 			/**
 			 * Gets the key
 			 *
-			 * @author Julius
-			 * @date 30.10.2020
-			 *
 			 * @returns The key.
 			 */
 			[[nodiscard]] const key_type& get_key() {
@@ -1463,9 +1250,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Gets the value
-			 *
-			 * @author Julius
-			 * @date 30.10.2020
 			 *
 			 * @returns The value.
 			 */
@@ -1476,9 +1260,6 @@ namespace hg::engine::acs {
 			/**
 			 * Gets the value
 			 *
-			 * @author Julius
-			 * @date 30.10.2020
-			 *
 			 * @returns The value.
 			 */
 			[[nodiscard]] const value_type& get_value() {
@@ -1487,9 +1268,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Indirection operator
-			 *
-			 * @author Julius
-			 * @date 30.10.2020
 			 *
 			 * @returns The result of the operation.
 			 */
@@ -1500,9 +1278,6 @@ namespace hg::engine::acs {
 			/**
 			 * Indirection operator
 			 *
-			 * @author Julius
-			 * @date 30.10.2020
-			 *
 			 * @returns The result of the operation.
 			 */
 			std::pair<const key_type&, value_type&> operator*() {
@@ -1511,9 +1286,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Member dereference operator
-			 *
-			 * @author Julius
-			 * @date 30.10.2020
 			 *
 			 * @returns The dereferenced object.
 			 */
@@ -1524,9 +1296,6 @@ namespace hg::engine::acs {
 			/**
 			 * Member dereference operator
 			 *
-			 * @author Julius
-			 * @date 30.10.2020
-			 *
 			 * @returns The dereferenced object.
 			 */
 			std::pair<const key_type&, value_type&> operator->() {
@@ -1535,9 +1304,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Increment operator
-			 *
-			 * @author Julius
-			 * @date 30.10.2020
 			 *
 			 * @returns The result of the operation.
 			 */
@@ -1556,9 +1322,6 @@ namespace hg::engine::acs {
 			/**
 			 * Post Increment operator
 			 *
-			 * @author Julius
-			 * @date 30.10.2020
-			 *
 			 * @returns The result of the operation.
 			 */
 			this_type operator++(int) {
@@ -1568,9 +1331,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Addition operator
-			 *
-			 * @author Julius
-			 * @date 30.10.2020
 			 *
 			 * @param  range_ The range.
 			 *
@@ -1584,9 +1344,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Addition assignment operator
-			 *
-			 * @author Julius
-			 * @date 30.10.2020
 			 *
 			 * @param  range_ The range.
 			 *
@@ -1625,9 +1382,6 @@ namespace hg::engine::acs {
 			/**
 			 * Equality operator
 			 *
-			 * @author Julius
-			 * @date 30.10.2020
-			 *
 			 * @param  left_ The first instance to compare.
 			 * @param  right_ The second instance to compare.
 			 *
@@ -1639,9 +1393,6 @@ namespace hg::engine::acs {
 
 			/**
 			 * Inequality operator
-			 *
-			 * @author Julius
-			 * @date 30.10.2020
 			 *
 			 * @param  left_ The first instance to compare.
 			 * @param  right_ The second instance to compare.
@@ -1667,9 +1418,6 @@ namespace hg::engine::acs {
 	public:
 		/**
 		 * Default constructor
-		 *
-		 * @author Julius
-		 * @date 25.10.2020
 		 */
 		hybrid_storage() :
 			_pages(),
@@ -1677,9 +1425,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Move Constructor
-		 *
-		 * @author Julius
-		 * @date 25.10.2020
 		 *
 		 * @param [in,out] other_ The other.
 		 */
@@ -1690,26 +1435,17 @@ namespace hg::engine::acs {
 		/**
 		 * Explicitly deleted Copy Constructor
 		 *
-		 * @author Julius
-		 * @date 25.10.2020
-		 *
 		 * @param  other_ The other.
 		 */
 		hybrid_storage(const hybrid_storage& other_) = delete;
 
 		/**
 		 * Destructor
-		 *
-		 * @author Julius
-		 * @date 25.10.2020
 		 */
 		~hybrid_storage() = default;
 
 		/**
 		 * Emplaces an element with the given unique identifier and returns stable reference
-		 *
-		 * @author Julius
-		 * @date 30.10.2020
 		 *
 		 * @param  key_ The key to emplace at.
 		 *
@@ -1756,9 +1492,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Emplaces a stored type relative to the given key by inplace construction
-		 *
-		 * @author Julius
-		 * @date 02.12.2021
 		 *
 		 * @tparam Args_ The packed parameter type list to construct stored type.
 		 *
@@ -1812,9 +1545,6 @@ namespace hg::engine::acs {
 		/**
 		 * Inserts a component with the given unique identifier
 		 *
-		 * @author Julius
-		 * @date 30.10.2020
-		 *
 		 * @param  key_ The key where to insert
 		 *
 		 * @returns A pair&lt;ComponentType&amp;,bool&gt;
@@ -1825,9 +1555,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Inserts a move constructed component with the given unique identifier
-		 *
-		 * @author Julius
-		 * @date 30.10.2020
 		 *
 		 * @param 		   key_ The key where to insert.
 		 * @param [in,out] value_ The component to insert.
@@ -1840,9 +1567,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Inserts an or assign a key value pair to storage
-		 *
-		 * @author Julius
-		 * @date 30.10.2020
 		 *
 		 * @param 		   key_ The key where to insert or assign.
 		 * @param [in,out] value_ The value to insert or assign.
@@ -1902,9 +1626,6 @@ namespace hg::engine::acs {
 		/**
 		 * Gets a constant component reference using the given unique identifier
 		 *
-		 * @author Julius
-		 * @date 30.10.2020
-		 *
 		 * @exception std::Thrown when a Standard error condition occurs.
 		 *
 		 * @param  key_ The key where to get the value reference from.
@@ -1926,9 +1647,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Gets a constant component reference using the given unique identifier
-		 *
-		 * @author Julius
-		 * @date 30.10.2020
 		 *
 		 * @exception std::Thrown when a Standard error condition occurs.
 		 *
@@ -1956,9 +1674,6 @@ namespace hg::engine::acs {
 		/**
 		 * Gets a component reference using the given unique identifier
 		 *
-		 * @author Julius
-		 * @date 30.10.2020
-		 *
 		 * @exception std::Thrown when a Standard error condition occurs.
 		 *
 		 * @param  key_ The key where to get from.
@@ -1978,9 +1693,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Gets a component reference using the given unique identifier
-		 *
-		 * @author Julius
-		 * @date 30.10.2020
 		 *
 		 * @exception std::Thrown when a Standard error condition occurs.
 		 *
@@ -2004,9 +1716,6 @@ namespace hg::engine::acs {
 		/**
 		 * Gets a constant component pointer using the given unique identifier
 		 *
-		 * @author Julius
-		 * @date 02.11.2020
-		 *
 		 * @param  key_ The key where to get from.
 		 *
 		 * @returns Null if it fails, else a pointer to a const ComponentType.
@@ -2024,9 +1733,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Gets a constant component pointer using the given unique identifier
-		 *
-		 * @author Julius
-		 * @date 02.11.2020
 		 *
 		 * @param  key_ The key where to get from
 		 * @param  hash_ The hash.
@@ -2050,9 +1756,6 @@ namespace hg::engine::acs {
 		/**
 		 * Gets a component pointer using the given unique identifier
 		 *
-		 * @author Julius
-		 * @date 02.11.2020
-		 *
 		 * @param  key_ The key where to get from.
 		 *
 		 * @returns Null if it fails, else a pointer to a ComponentType.
@@ -2070,9 +1773,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Gets a component pointer using the given unique identifier
-		 *
-		 * @author Julius
-		 * @date 02.11.2020
 		 *
 		 * @param  key_ The key where to get from.
 		 * @param  hash_ The hash.
@@ -2093,9 +1793,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Erases component identified by given key_
-		 *
-		 * @author Julius
-		 * @date 30.10.2020
 		 *
 		 * @exception std::Thrown when a Standard error condition occurs.
 		 *
@@ -2130,9 +1827,6 @@ namespace hg::engine::acs {
 		/**
 		 * Gets the begin
 		 *
-		 * @author Julius
-		 * @date 02.11.2020
-		 *
 		 * @returns An iterator.
 		 */
 		[[nodiscard]] iterator begin() noexcept {
@@ -2148,9 +1842,6 @@ namespace hg::engine::acs {
 		/**
 		 * Gets the end
 		 *
-		 * @author Julius
-		 * @date 02.11.2020
-		 *
 		 * @returns An iterator.
 		 */
 		[[nodiscard]] iterator end() noexcept {
@@ -2163,9 +1854,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Gets the begin
-		 *
-		 * @author Julius
-		 * @date 02.11.2020
 		 *
 		 * @returns A const_iterator.
 		 */
@@ -2182,9 +1870,6 @@ namespace hg::engine::acs {
 		/**
 		 * Gets the end
 		 *
-		 * @author Julius
-		 * @date 02.11.2020
-		 *
 		 * @returns A const_iterator.
 		 */
 		[[nodiscard]] const_iterator end() const noexcept {
@@ -2197,9 +1882,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Gets the cbegin
-		 *
-		 * @author Julius
-		 * @date 02.11.2020
 		 *
 		 * @returns A const_iterator.
 		 */
@@ -2215,9 +1897,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Gets the cend
-		 *
-		 * @author Julius
-		 * @date 02.11.2020
 		 *
 		 * @returns A const_iterator.
 		 */
@@ -2235,9 +1914,6 @@ namespace hg::engine::acs {
 		/**
 		 * Unmask page index
 		 *
-		 * @author Julius
-		 * @date 30.10.2020
-		 *
 		 * @param  masked_ The masked.
 		 *
 		 * @returns A size_t.
@@ -2249,9 +1925,6 @@ namespace hg::engine::acs {
 		/**
 		 * Unmask value index
 		 *
-		 * @author Julius
-		 * @date 30.10.2020
-		 *
 		 * @param  masked_ The masked.
 		 *
 		 * @returns A size_t.
@@ -2262,9 +1935,6 @@ namespace hg::engine::acs {
 
 		/**
 		 * Unmasks
-		 *
-		 * @author Julius
-		 * @date 30.10.2020
 		 *
 		 * @param 		   masked_ The masked.
 		 * @param [in,out] page_ The page.
@@ -2282,9 +1952,6 @@ namespace hg::engine::acs {
 		/**
 		 * Gets the composite indirection pair collection
 		 *
-		 * @author Julius
-		 * @date 30.10.2020
-		 *
 		 * @returns The indirection mapping.
 		 */
 		const mapping_container& keys() const noexcept {
@@ -2294,9 +1961,6 @@ namespace hg::engine::acs {
 	private:
 		/**
 		 * Insert key value pair to storage pages
-		 *
-		 * @author Julius
-		 * @date 30.10.2020
 		 *
 		 * @param  key_ The indexing key.
 		 * @param  value_ The indexed value.

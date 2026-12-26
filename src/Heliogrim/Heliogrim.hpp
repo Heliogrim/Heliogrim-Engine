@@ -35,9 +35,6 @@ namespace hg {
 		/**
 		 * Gets the Assets Module Interface
 		 *
-		 * @author Julius
-		 * @date 27.09.2021
-		 *
 		 * @returns An AssetDatabase.
 		 */
 		[[nodiscard]] static AssetDatabase assets() noexcept;
