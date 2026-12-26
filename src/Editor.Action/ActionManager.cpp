@@ -22,6 +22,15 @@ using namespace hg;
 
 namespace {
 	/**
+	 * The mutex of a claim key, created on first use.
+	 */
+	[[nodiscard]] ref<concurrent::FiberSharedMutex> claimMutex(
+		ref<concurrent::FiberMutex> locksMtx_,
+		ref<DenseMap<std::uintptr_t, uptr<concurrent::FiberSharedMutex>>> locks_,
+		const std::uintptr_t key_
+	);
+
+	/**
 	 * Holds the global key plus the declared claims, locked in ascending key order and released in reverse.
 	 */
 	class ClaimGuard {
@@ -59,20 +68,11 @@ namespace {
 
 			_held.reserve(claims_.size());
 			for (const auto& claim : claims_) {
-				ptr<concurrent::FiberSharedMutex> mtx;
-				{
-					concurrent::UniqueLock<concurrent::FiberMutex> guard { locksMtx_ };
-					auto& slot = locks_[claim.key];
-					if (slot == nullptr) {
-						slot = make_uptr<concurrent::FiberSharedMutex>();
-					}
-					mtx = slot.get();
-				}
-
+				auto& mtx = claimMutex(locksMtx_, locks_, claim.key);
 				if (claim.mode == ResourceAccessMode::eReadWrite) {
-					_held.emplace_back(std::in_place_type<concurrent::UniqueLock<concurrent::FiberSharedMutex>>, *mtx);
+					_held.emplace_back(std::in_place_type<concurrent::UniqueLock<concurrent::FiberSharedMutex>>, mtx);
 				} else {
-					_held.emplace_back(std::in_place_type<concurrent::SharedLock<concurrent::FiberSharedMutex>>, *mtx);
+					_held.emplace_back(std::in_place_type<concurrent::SharedLock<concurrent::FiberSharedMutex>>, mtx);
 				}
 			}
 		}
@@ -282,6 +282,30 @@ Result<void, std::runtime_error> ActionManager::reapply() const {
 	return result;
 }
 
+bool ActionManager::tryRead(const std::uintptr_t key_, FnRef<void()> read_) const {
+
+	auto inFlight = InFlight { _inFlight, _drainSet, _drained, _stopping };
+	if (_stopping.load()) {
+		return false;
+	}
+
+	// Global key first, as in ClaimGuard: an action without claims holds it exclusive and may write anything.
+	const auto global = concurrent::SharedLock<concurrent::FiberSharedMutex> {
+		claimMutex(_locksMtx, _locks, 0uLL), concurrent::try_to_lock
+	};
+	if (not global) {
+		return false;
+	}
+
+	const auto lock = concurrent::SharedLock<concurrent::FiberSharedMutex> { claimMutex(_locksMtx, _locks, key_), concurrent::try_to_lock };
+	if (not lock) {
+		return false;
+	}
+
+	read_();
+	return true;
+}
+
 /**/
 
 void editor::applyDeferred(mref<Arci<Action>> action_) {
@@ -311,4 +335,21 @@ void editor::applyDeferred(mref<Arci<Action>> action_, std::function<void(ref<co
 			}
 		}
 	);
+}
+
+/**/
+
+namespace {
+	[[nodiscard]] ref<concurrent::FiberSharedMutex> claimMutex(
+		ref<concurrent::FiberMutex> locksMtx_,
+		ref<DenseMap<std::uintptr_t, uptr<concurrent::FiberSharedMutex>>> locks_,
+		const std::uintptr_t key_
+	) {
+		auto guard = concurrent::UniqueLock<concurrent::FiberMutex> { locksMtx_ };
+		auto& slot = locks_[key_];
+		if (slot == nullptr) {
+			slot = make_uptr<concurrent::FiberSharedMutex>();
+		}
+		return *slot;
+	}
 }
