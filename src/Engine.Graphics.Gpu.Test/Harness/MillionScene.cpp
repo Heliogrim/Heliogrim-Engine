@@ -114,7 +114,10 @@ namespace hg::test {
 		ASSERT_TRUE(uploaded) << "pool allocation or geometry registration failed after " << _meshes.size() << " meshes";
 
 		_queue = make_smr<RetireQueue>();
-		_tables = make_uptr<gpuScene::GpuSceneTables>(_queue, device(), GpuSceneBudget {});
+		// The bench takes once, so nothing may be deferred.
+		constexpr auto spawnBytes = 2uz * sizeof(InstanceTransform) + sizeof(u32) + sizeof(InstanceRefs);
+		const auto budget = GpuSceneBudget { .uploadBytesPerFrame = _scene.instances.size() * spawnBytes };
+		_tables = make_uptr<gpuScene::GpuSceneTables>(_queue, device(), budget);
 		_ids.resize(_scene.instances.size());
 
 		const auto start = std::chrono::steady_clock::now();
@@ -150,10 +153,11 @@ namespace hg::test {
 		fillMillis = std::chrono::duration<f64, std::milli>(filled - start).count();
 		takeMillis = std::chrono::duration<f64, std::milli>(taken - filled).count();
 		uploadedBytes = 0uLL;
-		for (const auto& upload : uploads) {
+		for (const auto& upload : uploads.tables) {
 			uploadedBytes += upload.bytes.size();
 		}
 
+		uploadedBytes += uploads.moves.size() * sizeof(ScatterEntry);
 		_words = run(uploads);
 		_tables->accept(std::move(uploads));
 	}

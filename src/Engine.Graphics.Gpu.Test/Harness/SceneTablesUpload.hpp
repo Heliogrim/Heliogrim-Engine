@@ -250,6 +250,34 @@ namespace hg::test {
 			return result;
 		}
 
+		// shortcut: writes the entries as plain copies without the previous transform, until the scatter pass exists.
+		[[nodiscard]] gpu::Words run(
+			ref<const engine::graphics::scene::SceneUploads> uploads_,
+			ref<const std::function<void()>> submitted_ = {}
+		) {
+			using namespace engine::graphics;
+			using namespace engine::graphics::scene;
+
+			auto tables = uploads_.tables;
+			const auto write = [&](const SceneTable table_, const u64 offset_, const auto& value_) {
+				auto& upload = tables[static_cast<u32>(table_)];
+				upload.regions.push_back(BufferRegion { offset_, sizeof(value_) });
+				const auto bytes = reinterpret_cast<ptr<const _::byte>>(&value_);
+				upload.bytes.insert(upload.bytes.end(), bytes, bytes + sizeof(value_));
+			};
+
+			for (const auto& move : uploads_.moves) {
+				const auto offset = u64 { move.dst } * sizeof(InstanceTransform);
+				write(SceneTable::eInstanceTransform, offset, move.transform);
+				if ((move.flags & static_cast<u32>(ScatterFlag::eDiscontinuity)) != 0u) {
+					write(SceneTable::eInstancePrevious, offset, move.transform);
+					write(SceneTable::eInstanceStamps, u64 { move.dst } * sizeof(u32), uploads_.serial);
+				}
+			}
+
+			return run(tables, submitted_);
+		}
+
 		gpu::Words frame(ref<engine::graphics::scene::GpuSceneTables> tables_) {
 			auto uploads = tables_.takeUploads();
 			auto words = run(uploads);

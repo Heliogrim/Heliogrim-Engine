@@ -191,10 +191,11 @@ namespace hg::test {
 		changed.materialBase = 99u;
 		tables.write(ids[2], transformOf(ids[2]), changed);
 		auto uploads = tables.takeUploads();
-		ASSERT_EQ(uploads.size(), static_cast<std::size_t>(sceneTableCount));
-		EXPECT_TRUE(uploads[at(SceneTable::eInstanceTransform)].regions.empty());
-		ASSERT_EQ(uploads[at(SceneTable::eInstanceRefs)].regions.size(), 1uz);
-		EXPECT_EQ(uploads[at(SceneTable::eInstanceRefs)].regions[0].size, sizeof(InstanceRefs));
+		ASSERT_EQ(uploads.tables.size(), static_cast<std::size_t>(sceneTableCount));
+		EXPECT_TRUE(uploads.tables[at(SceneTable::eInstanceTransform)].regions.empty());
+		EXPECT_TRUE(uploads.moves.empty());
+		ASSERT_EQ(uploads.tables[at(SceneTable::eInstanceRefs)].regions.size(), 1uz);
+		EXPECT_EQ(uploads.tables[at(SceneTable::eInstanceRefs)].regions[0].size, sizeof(InstanceRefs));
 
 		const auto words = run(uploads);
 		tables.accept(std::move(uploads));
@@ -210,7 +211,7 @@ namespace hg::test {
 
 		allocateUpTo(tables, ids, initialInstances + 1u);
 		auto uploads = tables.takeUploads();
-		const auto& refs = uploads[at(SceneTable::eInstanceRefs)];
+		const auto& refs = uploads.tables[at(SceneTable::eInstanceRefs)];
 		EXPECT_EQ(refs.copySize, initialInstances * sizeof(InstanceRefs));
 		ASSERT_EQ(refs.regions.size(), 1uz);
 		EXPECT_EQ(refs.regions[0].size, sizeof(InstanceRefs));
@@ -230,7 +231,7 @@ namespace hg::test {
 		tables.requeue(tables.takeUploads());
 		allocateUpTo(tables, ids, 600uLL);
 		auto uploads = tables.takeUploads();
-		EXPECT_EQ(uploads[at(SceneTable::eInstanceRefs)].copySize, initialInstances * sizeof(InstanceRefs));
+		EXPECT_EQ(uploads.tables[at(SceneTable::eInstanceRefs)].copySize, initialInstances * sizeof(InstanceRefs));
 
 		const auto words = run(uploads);
 		tables.accept(std::move(uploads));
@@ -245,15 +246,15 @@ namespace hg::test {
 
 		allocateUpTo(tables, ids, initialInstances + 1u);
 		auto dropped = tables.takeUploads();
-		const auto copySize = dropped[at(SceneTable::eInstanceRefs)].copySize;
-		const auto fillSize = dropped[at(SceneTable::eInstanceRefs)].fillSize;
-		const auto regions = dropped[at(SceneTable::eInstanceRefs)].regions.size();
+		const auto copySize = dropped.tables[at(SceneTable::eInstanceRefs)].copySize;
+		const auto fillSize = dropped.tables[at(SceneTable::eInstanceRefs)].fillSize;
+		const auto regions = dropped.tables[at(SceneTable::eInstanceRefs)].regions.size();
 		tables.requeue(std::move(dropped));
 
 		auto uploads = tables.takeUploads();
-		EXPECT_EQ(uploads[at(SceneTable::eInstanceRefs)].copySize, copySize);
-		EXPECT_EQ(uploads[at(SceneTable::eInstanceRefs)].fillSize, fillSize);
-		EXPECT_EQ(uploads[at(SceneTable::eInstanceRefs)].regions.size(), regions);
+		EXPECT_EQ(uploads.tables[at(SceneTable::eInstanceRefs)].copySize, copySize);
+		EXPECT_EQ(uploads.tables[at(SceneTable::eInstanceRefs)].fillSize, fillSize);
+		EXPECT_EQ(uploads.tables[at(SceneTable::eInstanceRefs)].regions.size(), regions);
 
 		const auto words = run(uploads);
 		tables.accept(std::move(uploads));
@@ -276,13 +277,15 @@ namespace hg::test {
 			SceneTable::eInstanceStamps,
 			SceneTable::eInstanceRefs
 			}) {
-			EXPECT_GT(uploads[at(table)].fillSize, 0uLL);
-			EXPECT_EQ(uploads[at(table)].fillSize, uploads[at(table)].size - uploads[at(table)].copySize);
+			EXPECT_GT(uploads.tables[at(table)].fillSize, 0uLL);
+			const auto& upload = uploads.tables[at(table)];
+			EXPECT_EQ(upload.fillSize, upload.size - upload.copySize);
 		}
 
 		// Fresh device memory is often zero already, so poison what the fill has to clear.
 		auto poison = uploads;
-		for (auto& upload : poison) {
+		poison.moves.clear();
+		for (auto& upload : poison.tables) {
 			upload.regions.clear();
 			upload.bytes.clear();
 			if (upload.fillSize > 0uLL) {
@@ -295,18 +298,21 @@ namespace hg::test {
 		std::ignore = run(poison);
 
 		const auto words = run(uploads);
+		const auto serial = uploads.serial;
 		tables.accept(std::move(uploads));
 
 		const auto written = recordAt<InstanceRefs>(words[at(SceneTable::eInstanceRefs)], ids.back().index);
 		EXPECT_EQ(written.layerMask, InstanceRefs {}.layerMask);
-		for (const auto table : { SceneTable::eInstanceTransform, SceneTable::eInstancePrevious, SceneTable::eInstanceRefs }) {
+		for (const auto table : { SceneTable::eInstanceTransform, SceneTable::eInstancePrevious, SceneTable::eInstanceRefs, SceneTable::eInstanceStamps }) {
 			const auto& got = words[at(table)];
-			const auto stride = table == SceneTable::eInstanceRefs ? sizeof(InstanceRefs) : sizeof(InstanceTransform);
+			const auto stride = table == SceneTable::eInstanceRefs ? sizeof(InstanceRefs) :
+				table == SceneTable::eInstanceStamps ? sizeof(u32) : sizeof(InstanceTransform);
 			const auto first = (ids.back().index + 1uz) * stride / sizeof(u32);
 			ASSERT_GT(got.size(), first);
 			EXPECT_TRUE(std::ranges::all_of(got | std::views::drop(first), [](const u32 word_) { return word_ == 0u; }));
 		}
-		EXPECT_TRUE(std::ranges::all_of(words[at(SceneTable::eInstanceStamps)], [](const u32 word_) { return word_ == 0u; }));
+		// spawns are stamped with the serial of their take
+		EXPECT_EQ(words[at(SceneTable::eInstanceStamps)][ids.back().index], serial);
 	}
 
 	TEST_F(GpuSceneTables, GrowthChangesOnlyImportGeneration) {
@@ -320,7 +326,7 @@ namespace hg::test {
 		allocateUpTo(tables, ids, initialInstances);
 		auto first = tables.takeUploads();
 		std::ignore = run(first);
-		const auto before = first[at(SceneTable::eInstanceRefs)];
+		const auto before = first.tables[at(SceneTable::eInstanceRefs)];
 		tables.accept(std::move(first));
 		std::ignore = readImport(renderer, before, 0uL, 0uLL);
 		const auto compiles = renderer.counters().compiles;
@@ -331,7 +337,7 @@ namespace hg::test {
 		tables.write(ids[0], transformOf(ids[0]), changed);
 		auto second = tables.takeUploads();
 		std::ignore = run(second);
-		const auto after = second[at(SceneTable::eInstanceRefs)];
+		const auto after = second.tables[at(SceneTable::eInstanceRefs)];
 		tables.accept(std::move(second));
 		const auto words = readImport(renderer, after, 1uL, 1uLL);
 
@@ -364,7 +370,7 @@ namespace hg::test {
 		allocateUpTo(tables, ids, initialInstances);
 		auto first = tables.takeUploads();
 		std::ignore = run(first);
-		const auto before = first[at(SceneTable::eInstanceRefs)];
+		const auto before = first.tables[at(SceneTable::eInstanceRefs)];
 		tables.accept(std::move(first));
 		queue->drain();
 
@@ -469,7 +475,7 @@ namespace hg::test {
 		}
 
 		auto uploads = tables.takeUploads();
-		for (const auto& upload : uploads) {
+		for (const auto& upload : uploads.tables) {
 			for (const auto& region : upload.regions) {
 				EXPECT_LE(region.dstOffset + region.size, upload.size);
 			}
@@ -713,12 +719,13 @@ namespace hg::test {
 		auto& tables = *system->getGpuSceneTables();
 
 		auto first = tables.takeUploads();
-		EXPECT_FALSE(first[at(SceneTable::eInstanceRefs)].regions.empty());
+		EXPECT_FALSE(first.tables[at(SceneTable::eInstanceRefs)].regions.empty());
 		tables.accept(std::move(first));
 
 		sync([] {});
 		auto second = tables.takeUploads();
-		for (const auto& upload : second) {
+		EXPECT_TRUE(second.moves.empty());
+		for (const auto& upload : second.tables) {
 			EXPECT_TRUE(upload.regions.empty());
 			EXPECT_TRUE(upload.bytes.empty());
 			EXPECT_EQ(upload.copySize, 0uLL);
@@ -748,8 +755,9 @@ namespace hg::test {
 		EXPECT_EQ(tables.stats().instanceCount, 0u);
 		EXPECT_EQ(tables.stats().blockCount, 0u);
 		auto uploads = tables.takeUploads();
-		EXPECT_TRUE(uploads[at(SceneTable::eInstanceTransform)].regions.empty());
-		EXPECT_TRUE(uploads[at(SceneTable::eInstanceRefs)].regions.empty());
+		EXPECT_TRUE(uploads.tables[at(SceneTable::eInstanceTransform)].regions.empty());
+		EXPECT_TRUE(uploads.tables[at(SceneTable::eInstanceRefs)].regions.empty());
+		EXPECT_TRUE(uploads.moves.empty());
 		tables.accept(std::move(uploads));
 	}
 }

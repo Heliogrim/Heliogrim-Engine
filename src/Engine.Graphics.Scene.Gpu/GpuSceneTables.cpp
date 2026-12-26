@@ -23,11 +23,20 @@ namespace {
 
 	constexpr auto cullClassCapacity = 256u;
 
+	// What one deferrable spawn uploads: transform, previous transform, stamp and refs.
+	constexpr auto deferrableBytes = 2uLL * sizeof(InstanceTransform) + sizeof(u32) + sizeof(InstanceRefs);
+	static_assert(deferrableBytes == 164uLL);
+	constexpr auto minDeferrableSpawns = 256uLL;
+
+	auto takeSerial = std::atomic<u32> { 0u };
+
 	[[nodiscard]] constexpr u32 at(const SceneTable table_);
 
 	[[nodiscard]] InstanceBlock blockRecord(ref<const BlockInfo> info_);
 
 	[[nodiscard]] std::array<TableShape, sceneTableCount> shapesOf(ref<const GpuSceneBudget> budget_);
+
+	[[nodiscard]] TableShape entryShapeOf(ref<const GpuSceneBudget> budget_);
 }
 
 struct GpuSceneTables::State {
@@ -35,6 +44,9 @@ struct GpuSceneTables::State {
 		u32 generation = 0u;
 		bool live = false;
 		Opt<u32> escaped;
+		bool discontinuity = false;
+		// The GPU may hold non-empty refs of this slot.
+		bool onGpu = false;
 	};
 
 	struct Group {
@@ -76,6 +88,8 @@ struct GpuSceneTables::State {
 
 	// Frame only.
 	std::array<TableBuffer, sceneTableCount> buffers;
+	TableBuffer entries;
+	u32 lastDrawn = 0u;
 	bool taken = false;
 
 	[[nodiscard]] ptr<Slot> find(const InstanceId id_) {
@@ -90,7 +104,14 @@ struct GpuSceneTables::State {
 		if (id_.index >= slots.size()) {
 			slots.resize(id_.index + 1uz);
 		}
-		slots[id_.index] = { .generation = id_.generation, .live = true, .escaped = None };
+		auto& slot = slots[id_.index];
+		slot = {
+			.generation = id_.generation,
+			.live = true,
+			.escaped = None,
+			.discontinuity = true,
+			.onGpu = slot.onGpu
+		};
 		transforms.grow(id_.index + 1u);
 		refs.grow(id_.index + 1u);
 	}
@@ -153,6 +174,125 @@ struct GpuSceneTables::State {
 				.cullClassHighWater = cullHighWater
 			}
 		);
+	}
+
+	/** Caller holds mtx. Splits the dirty transforms into scatter entries and copy runs, and takes their refs. */
+	void takeInstances(ref<SceneUploads> uploads_) {
+		auto& refUpload = uploads_.tables[at(SceneTable::eInstanceRefs)];
+
+		// Slots the GPU already draws are never deferred, so they use up the budget first. This pass takes nothing.
+		auto drawn = 0uLL;
+		std::ignore = transforms.takeRuns(
+			[&](const u32 index_) {
+				drawn += slots[index_].onGpu ? 1uLL : 0uLL;
+				return true;
+			}
+		);
+
+		const auto drawnBytes = drawn * sizeof(ScatterEntry);
+		const auto left = budget.uploadBytesPerFrame - std::min(budget.uploadBytesPerFrame, drawnBytes);
+		auto allowance = std::max<u64>(left / deferrableBytes, minDeferrableSpawns);
+		auto firstDeferred = u32_max;
+		const auto runs = transforms.takeRuns(
+			[&](const u32 index_) {
+				if (slots[index_].onGpu) {
+					return false;
+				}
+				if (allowance > 0uLL) {
+					--allowance;
+					return false;
+				}
+				firstDeferred = std::min(firstDeferred, index_);
+				return true;
+			}
+		);
+
+		// The marks of `runs` are drained, but not yet all in the uploads.
+		try {
+			splitRuns(runs, uploads_);
+
+			auto refRuns = refs.takeRuns(
+				[&](const u32 index_) { return index_ >= firstDeferred && not slots[index_].onGpu; }
+			);
+			refUpload.regions = std::move(refRuns.regions);
+			refUpload.bytes = std::move(refRuns.bytes);
+		} catch (...) {
+			transforms.requeue(runs);
+			throw;
+		}
+
+		// Only after the last allocation, a throw keeps the flags.
+		for (const auto& region : runs.regions) {
+			const auto first = region.dstOffset / sizeof(InstanceTransform);
+			for (auto i = first; i < first + region.size / sizeof(InstanceTransform); ++i) {
+				slots[i].discontinuity = false;
+			}
+		}
+		for (const auto& region : refUpload.regions) {
+			const auto first = region.dstOffset / sizeof(InstanceRefs);
+			for (auto i = first; i < first + region.size / sizeof(InstanceRefs); ++i) {
+				slots[i].onGpu = slots[i].live;
+			}
+		}
+	}
+
+	void splitRuns(ref<const TableMirror<InstanceTransform>::Runs> runs_, ref<SceneUploads> uploads_) {
+		auto& transformUpload = uploads_.tables[at(SceneTable::eInstanceTransform)];
+		auto& previousUpload = uploads_.tables[at(SceneTable::eInstancePrevious)];
+		auto& stampUpload = uploads_.tables[at(SceneTable::eInstanceStamps)];
+
+		auto source = 0uz;
+		const auto entry = [&](const u32 index_, const ScatterFlag flag_) {
+			auto& move = uploads_.moves.emplace_back(index_, static_cast<u32>(flag_));
+			std::memcpy(move.transform.data(), runs_.bytes.data() + source, sizeof(InstanceTransform));
+		};
+
+		for (const auto& region : runs_.regions) {
+			const auto end = static_cast<u32>((region.dstOffset + region.size) / sizeof(InstanceTransform));
+			for (auto i = static_cast<u32>(region.dstOffset / sizeof(InstanceTransform)); i < end;) {
+				if (not slots[i].discontinuity) {
+					entry(i, ScatterFlag::eSavePrevious);
+					source += sizeof(InstanceTransform);
+					++i;
+					continue;
+				}
+
+				auto next = i + 1u;
+				while (next < end && slots[next].discontinuity) {
+					++next;
+				}
+
+				const auto size = (next - i) * sizeof(InstanceTransform);
+				if (size < budget.scatterRunBytes) {
+					for (; i < next; ++i) {
+						entry(i, ScatterFlag::eDiscontinuity);
+						source += sizeof(InstanceTransform);
+					}
+					continue;
+				}
+
+				const auto bytes = std::span { runs_.bytes }.subspan(source, size);
+				const auto copied = BufferRegion { i * sizeof(InstanceTransform), size };
+				transformUpload.regions.push_back(copied);
+				transformUpload.bytes.insert(transformUpload.bytes.end(), bytes.begin(), bytes.end());
+				previousUpload.regions.push_back(copied);
+				previousUpload.bytes.insert(previousUpload.bytes.end(), bytes.begin(), bytes.end());
+				stampUpload.regions.push_back(BufferRegion { i * sizeof(u32), (next - i) * sizeof(u32) });
+				source += size;
+				i = next;
+			}
+		}
+
+		if (not uploads_.moves.empty() || not stampUpload.regions.empty()) {
+			// shortcut: wraps after 4 billion stamping takes of the process, widen the stamps before that.
+			uploads_.serial = takeSerial.fetch_add(1u) + 1u;
+			for (const auto& region : stampUpload.regions) {
+				for (auto k = 0uLL; k < region.size / sizeof(u32); ++k) {
+					const auto serial = reinterpret_cast<ptr<const _::byte>>(&uploads_.serial);
+					stampUpload.bytes.insert(stampUpload.bytes.end(), serial, serial + sizeof(u32));
+				}
+			}
+		}
 	}
 };
 
@@ -341,12 +481,17 @@ void GpuSceneTables::markEscaped(const InstanceId id_) {
 	}
 }
 
-void GpuSceneTables::write(const InstanceId id_, ref<const InstanceTransform> transform_, ref<const InstanceRefs> refs_) {
+void GpuSceneTables::write(
+	const InstanceId id_,
+	ref<const InstanceTransform> transform_,
+	ref<const InstanceRefs> refs_,
+	const InstanceMotion motion_
+) {
 	auto& state = *_state;
 	const auto written = withLock(
 		state.mtx,
 		[&] {
-			const auto* const slot = state.find(id_);
+			auto* const slot = state.find(id_);
 			if (slot == nullptr) {
 				return false;
 			}
@@ -357,6 +502,13 @@ void GpuSceneTables::write(const InstanceId id_, ref<const InstanceTransform> tr
 			}
 
 			state.transforms.write(id_.index, transform_);
+			if (motion_ == InstanceMotion::eDiscontinuous) {
+				slot->discontinuity = true;
+			}
+			// Equal bytes are sent too, else the flag stays for a later move.
+			if (slot->discontinuity) {
+				state.transforms.touch(id_.index);
+			}
 			state.refs.write(id_.index, refs);
 			return true;
 		}
@@ -387,10 +539,12 @@ bool GpuSceneTables::setCullClass(const u32 index_, ref<const CullClass> class_)
 	return true;
 }
 
-TableUploads GpuSceneTables::takeUploads() {
+SceneUploads GpuSceneTables::takeUploads() {
 	auto& state = *_state;
 	::hg::assertrt(not state.taken);
-	auto uploads = TableUploads(sceneTableCount);
+	auto uploads = SceneUploads {
+		.tables = TableUploads(sceneTableCount), .moves = {}, .entries = {}, .serial = state.lastDrawn
+	};
 	auto required = std::array<u64, sceneTableCount> {};
 	state.taken = true;
 
@@ -410,19 +564,24 @@ TableUploads GpuSceneTables::takeUploads() {
 				required[at(SceneTable::eSceneCounts)] = 1uLL;
 				required[at(SceneTable::eCullClasses)] = cullClassCapacity;
 
-				takeRunsInto(uploads[at(SceneTable::eInstanceTransform)], state.transforms);
-				takeRunsInto(uploads[at(SceneTable::eInstanceRefs)], state.refs);
-				takeRunsInto(uploads[at(SceneTable::eInstanceBlocks)], state.blocks);
-				takeRunsInto(uploads[at(SceneTable::eEscapedInstances)], state.escapedList);
-				takeRunsInto(uploads[at(SceneTable::eSceneCounts)], state.counts);
-				takeRunsInto(uploads[at(SceneTable::eCullClasses)], state.cullClasses);
+				takeRunsInto(uploads.tables[at(SceneTable::eInstanceBlocks)], state.blocks);
+				takeRunsInto(uploads.tables[at(SceneTable::eEscapedInstances)], state.escapedList);
+				takeRunsInto(uploads.tables[at(SceneTable::eSceneCounts)], state.counts);
+				takeRunsInto(uploads.tables[at(SceneTable::eCullClasses)], state.cullClasses);
+				state.takeInstances(uploads);
 			}
 		);
 
 		const auto shapes = shapesOf(state.budget);
 		for (auto i = 0uz; i < sceneTableCount; ++i) {
 			state.buffers[i].reserve(state.device, required[i], shapes[i]);
-			state.buffers[i].describe(uploads[i]);
+			state.buffers[i].describe(uploads.tables[i]);
+		}
+
+		state.entries.reserve(state.device, uploads.moves.size(), entryShapeOf(state.budget));
+		state.entries.describe(uploads.entries);
+		if (not uploads.moves.empty()) {
+			uploads.entries.regions.push_back(BufferRegion { 0uLL, uploads.moves.size() * sizeof(ScatterEntry) });
 		}
 	} catch (...) {
 		requeue(std::move(uploads));
@@ -432,7 +591,7 @@ TableUploads GpuSceneTables::takeUploads() {
 	return uploads;
 }
 
-void GpuSceneTables::accept(mref<TableUploads> uploads_) {
+void GpuSceneTables::accept(mref<SceneUploads> uploads_) {
 	auto& state = *_state;
 	::hg::assertrt(state.taken);
 	state.taken = false;
@@ -440,21 +599,57 @@ void GpuSceneTables::accept(mref<TableUploads> uploads_) {
 	for (auto& buffer : state.buffers) {
 		buffer.accept(*state.queue);
 	}
-	uploads_.clear();
+	state.entries.accept(*state.queue);
+	state.lastDrawn = uploads_.serial;
+
+	uploads_.tables.clear();
+	uploads_.moves.clear();
 }
 
-void GpuSceneTables::requeue(mref<TableUploads> uploads_) {
+void GpuSceneTables::requeue(mref<SceneUploads> uploads_) {
 	auto& state = *_state;
-	::hg::assertrt(state.taken && uploads_.size() == sceneTableCount);
+	::hg::assertrt(state.taken && uploads_.tables.size() == sceneTableCount);
 	state.taken = false;
 
-	requeueRuns(state.transforms, uploads_[at(SceneTable::eInstanceTransform)]);
-	requeueRuns(state.refs, uploads_[at(SceneTable::eInstanceRefs)]);
-	requeueRuns(state.blocks, uploads_[at(SceneTable::eInstanceBlocks)]);
-	requeueRuns(state.escapedList, uploads_[at(SceneTable::eEscapedInstances)]);
-	requeueRuns(state.counts, uploads_[at(SceneTable::eSceneCounts)]);
-	requeueRuns(state.cullClasses, uploads_[at(SceneTable::eCullClasses)]);
-	uploads_.clear();
+	const auto& tables = uploads_.tables;
+	requeueRuns(state.transforms, tables[at(SceneTable::eInstanceTransform)]);
+	requeueRuns(state.refs, tables[at(SceneTable::eInstanceRefs)]);
+	requeueRuns(state.blocks, tables[at(SceneTable::eInstanceBlocks)]);
+	requeueRuns(state.escapedList, tables[at(SceneTable::eEscapedInstances)]);
+	requeueRuns(state.counts, tables[at(SceneTable::eSceneCounts)]);
+	requeueRuns(state.cullClasses, tables[at(SceneTable::eCullClasses)]);
+
+	withLock(
+		state.mtx,
+		[&] {
+			for (const auto& move : uploads_.moves) {
+				state.transforms.touch(move.dst);
+				if ((move.flags & static_cast<u32>(ScatterFlag::eDiscontinuity)) != 0u) {
+					state.slots[move.dst].discontinuity = true;
+				}
+			}
+			// Only long discontinuity runs are copied to the previous table.
+			for (const auto& region : tables[at(SceneTable::eInstancePrevious)].regions) {
+				const auto first = region.dstOffset / sizeof(InstancePrevious);
+				for (auto i = first; i < first + region.size / sizeof(InstancePrevious); ++i) {
+					state.slots[i].discontinuity = true;
+				}
+			}
+			for (const auto& region : tables[at(SceneTable::eInstanceRefs)].regions) {
+				const auto first = region.dstOffset / sizeof(InstanceRefs);
+				for (auto i = first; i < first + region.size / sizeof(InstanceRefs); ++i) {
+					state.slots[i].onGpu = true;
+				}
+			}
+		}
+	);
+
+	uploads_.tables.clear();
+	uploads_.moves.clear();
+}
+
+u32 GpuSceneTables::lastDrawnSerial() const {
+	return _state->lastDrawn;
 }
 
 u64 GpuSceneTables::generation(const SceneTable table_) const {
@@ -522,5 +717,15 @@ namespace {
 		shapes[at(SceneTable::eCullClasses)] =
 			TableShape { .name = "scene cull classes", .stride = sizeof(CullClass), .initial = cullClassCapacity };
 		return shapes;
+	}
+
+	TableShape entryShapeOf(ref<const GpuSceneBudget> budget_) {
+		return TableShape {
+			.name = "scatter entries",
+			.stride = sizeof(ScatterEntry),
+			.initial = 1024uLL,
+			.maximum = budget_.maximumInstances,
+			.factor = budget_.growthFactor
+		};
 	}
 }
