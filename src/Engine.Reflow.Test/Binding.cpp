@@ -8,6 +8,10 @@
 import Engine.Common;
 import Engine.Graphics;
 import Engine.Input;
+#if defined(HG_ALLOC_GATE)
+import Engine.Memory.Gate;
+#endif
+
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import std;
@@ -704,5 +708,119 @@ namespace hg::test {
 		EXPECT_FALSE(content->invokeOnMouseButtonUp(click).isConsumed());
 		EXPECT_EQ(toggle->value(), before);
 		EXPECT_EQ(changes, 0);
+	}
+
+	TEST_F(Binding, SteadyStateAllocatesNothing) {
+		using number_type = uikit::InputFloat::value_type;
+
+		const auto allocations = []() -> u64 {
+			#if defined(HG_ALLOC_GATE)
+			return ::hg::engine::memory::gate::thisThread().totalAllocs;
+			#else
+			return 0u;
+			#endif
+		};
+
+		auto number = number_type { 1000 };
+		u32 units = 7u;
+		Signal<number_type> signal { number };
+
+		Vector<sptr<uikit::InputFloat>> polled {};
+		Vector<sptr<uikit::Text>> texts {};
+		Vector<sptr<uikit::InputFloat>> signalled {};
+
+		u32 numberReads = 0u;
+		u32 textReads = 0u;
+
+		for (auto i = 0; i < 40; ++i) {
+			polled.push_back(uikit::makeInputFloat());
+			panel->addChild(polled.back());
+			bindSlot<attr::InputData::value>(*polled.back(), poll<number_type>(
+				[&number, &numberReads] {
+					++numberReads;
+					return number;
+				}
+			));
+
+			texts.push_back(mounted());
+			auto source = poll<u32>(
+				[&units, &textReads] {
+					++textReads;
+					return units;
+				}
+			);
+			bindText(*texts.back(), std::move(source) | format("{} units of a long label"));
+		}
+		for (auto i = 0; i < 20; ++i) {
+			signalled.push_back(uikit::makeInputFloat());
+			panel->addChild(signalled.back());
+			bindSlot<attr::InputData::value>(*signalled.back(), signal.source());
+		}
+
+		/* Stays within four digits. */
+		u32 step = 0u;
+		const auto change = [&] {
+			number = static_cast<number_type>(1000u + ++step % 1000u);
+			signal.set(number);
+		};
+
+		/* The scheduler swaps two buffers, so the warm-up has to grow both with the changing pattern. */
+		for (auto elapsed = 0ms; elapsed < 2s; elapsed += 16ms) {
+			change();
+			run();
+		}
+
+		/* A poll may gain or lose one period per binding at the ends of the 9.6 s phase, a signal may not. */
+		const auto expectReads = [&](const ptr<const char> phase_, const u32 ran_, const u32 signals_) {
+			const auto signals = ran_ - numberReads - textReads;
+			std::println("{}: numbers {}, texts {}, signals {}", phase_, numberReads, textReads, signals);
+			EXPECT_GE(numberReads, 11520u - 40u);
+			EXPECT_LE(numberReads, 11520u + 40u);
+			EXPECT_GE(textReads, 1536u - 40u);
+			EXPECT_LE(textReads, 1536u + 40u);
+			EXPECT_EQ(signals, signals_);
+		};
+
+		auto ran = 0u;
+		numberReads = textReads = 0u;
+		auto before = allocations();
+		for (auto i = 0; i < 600; ++i) {
+			ran += run();
+		}
+		const auto unchanged = allocations() - before;
+		expectReads("unchanged", ran, 0u);
+		EXPECT_EQ(unchanged, 0u);
+
+		ran = 0u;
+		numberReads = textReads = 0u;
+		before = allocations();
+		for (auto i = 0; i < 600; ++i) {
+			change();
+			ran += run();
+		}
+		const auto changing = allocations() - before;
+		expectReads("changing", ran, 20u * 600u);
+		EXPECT_EQ(changing, 0u);
+
+		for (const auto& input : signalled) {
+			EXPECT_EQ(input->value(), number);
+		}
+		/* One 30 Hz period spans at most two changes. */
+		for (const auto& input : polled) {
+			EXPECT_GE(input->value(), number - 2);
+			EXPECT_LE(input->value(), number);
+		}
+		for (const auto& text : texts) {
+			EXPECT_EQ(text->getText(), "7 units of a long label");
+		}
+
+		#if defined(HG_ALLOC_GATE)
+		/* Called directly, a new expression could be elided. */
+		before = allocations();
+		::operator delete(::operator new(64u));
+		EXPECT_GT(allocations(), before);
+		#else
+		GTEST_SKIP() << "allocation count needs HELIOGRIM_ALLOC_GATE; the bound values were checked";
+		#endif
 	}
 }
