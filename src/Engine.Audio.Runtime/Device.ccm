@@ -6,6 +6,14 @@ import Engine.Common;
 import std;
 
 export namespace hg::engine::audio {
+	using AudioClock = std::chrono::steady_clock;
+
+	struct BlockRequest {
+		dsp::BlockFormat format;
+		/** When the first frame of the block reaches the output; the epoch when unknown. */
+		AudioClock::time_point outputAt {};
+	};
+
 	/** What a device pulls its audio from, one block per call. */
 	class BlockSource {
 	public:
@@ -13,6 +21,79 @@ export namespace hg::engine::audio {
 
 	public:
 		/** Overwrites all of `planar_`: `channels * blockSize` samples, channel after channel. */
-		virtual void render(ref<const dsp::BlockFormat> format_, std::span<f32> planar_) noexcept = 0;
+		virtual void render(ref<const BlockRequest> request_, std::span<f32> planar_) noexcept = 0;
+	};
+
+	enum class DeviceError : u8 {
+		eNoDevice,
+		eUnsupportedFormat,
+		eFailed
+	};
+
+	enum class DeviceWake : u8 {
+		ePeriod,
+		eWoken,
+		eLost
+	};
+
+	struct DeviceFormat {
+		u32 sampleRate;
+		u32 channels;
+	};
+
+	struct OutputDeviceId {
+		/** Opaque, UTF-8. */
+		String value;
+	};
+
+	struct OutputDeviceInfo {
+		OutputDeviceId id;
+		String name;
+		bool isDefault;
+	};
+
+	/** Everything but `enumerate`, `wake`, the constructor and the destructor runs on the device thread. */
+	class OutputDevice {
+	public:
+		virtual ~OutputDevice() = default;
+
+	public:
+		/** Once, before anything else. */
+		virtual void enterThread() = 0;
+
+		/** Once, after the last `close`. */
+		virtual void leaveThread() noexcept = 0;
+
+	public:
+		/** Any thread but the device thread; may block and allocate. Empty without a device. */
+		[[nodiscard]] virtual Result<Vector<OutputDeviceInfo>, DeviceError> enumerate() = 0;
+
+		/** True once after the default device has changed, also while closed. */
+		virtual bool takeDefaultChanged() noexcept = 0;
+
+	public:
+		/** Null opens the Windows default. */
+		[[nodiscard]] virtual Result<DeviceFormat, DeviceError> open(const ptr<const OutputDeviceId> id_) = 0;
+
+		[[nodiscard]] virtual Result<void, DeviceError> start() = 0;
+
+		/** Idempotent, also stops. */
+		virtual void close() noexcept = 0;
+
+	public:
+		/** Blocks. */
+		virtual DeviceWake wait() noexcept = 0;
+
+		/** Any thread, any time between construction and destruction; sticky until the next `wait`. */
+		virtual void wake() noexcept = 0;
+
+	public:
+		/** Interleaved, may be empty. */
+		[[nodiscard]] virtual Result<std::span<f32>, DeviceError> acquire() noexcept = 0;
+
+		[[nodiscard]] virtual Result<void, DeviceError> release(const u32 frames_) noexcept = 0;
+
+		/** Time until the next acquired frame reaches the output. */
+		virtual std::chrono::nanoseconds queued() noexcept = 0;
 	};
 }

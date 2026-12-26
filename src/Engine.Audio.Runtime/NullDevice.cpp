@@ -22,7 +22,7 @@ Vector<f32> OfflineDevice::render(ref<BlockSource> source_, const u32 blocks_) {
 	auto block = Vector<f32>(size * _format.channels);
 
 	for (auto at = 0uz; at < frames; at += size) {
-		source_.render(_format, block);
+		source_.render({ .format = _format }, block);
 
 		// Planar per block into planar over the whole result
 		for (auto channel = 0uz; channel < _format.channels; ++channel) {
