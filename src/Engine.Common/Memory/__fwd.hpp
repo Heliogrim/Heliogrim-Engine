@@ -2,6 +2,10 @@
 
 #include "../__macro.hpp"
 
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import std;
+#endif
+
 namespace hg {
     template <typename Ty_, typename AllocType_ = std::allocator<std::remove_const_t<Ty_>>, bool Atomic_ = false>
     struct MemoryPointerStorage;

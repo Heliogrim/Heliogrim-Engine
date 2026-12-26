@@ -1,5 +1,7 @@
 #include <cstddef>
 
+/**/
+
 #include "ForwardMaterialPass.hpp"
 
 import Engine.Accel.Lang;
