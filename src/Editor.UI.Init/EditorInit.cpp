@@ -34,6 +34,9 @@ static void destroyShellWindow(mref<sptr<Window>> window_, mref<sptr<uikit::Dock
 
 void editor::ui::initEditor(ref<EditorUI> editorUi_) {
 
+	// First, while nothing is subscribed: this task is not serialised with the flow stage.
+	editorUi_.getEditorModel().scene.instance.set(GetUniverse().unwrap().get());
+
 	const auto& engine = *EditorEngine::getEngine();
 	const auto editorSession = engine.getEditorSession();
 	const auto editorUniverse = editorSession->getUniverseContext().getCurrentUniverse();
@@ -60,10 +63,6 @@ void editor::ui::initEditor(ref<EditorUI> editorUi_) {
 
 	uic->setWindow(window);
 	GetUniverse(HeliogrimEditor::getEditorSession()).addActor(std::move(actor));
-
-	/**/
-
-	editorUi_.getEditorModel().scene.instance.next(GetUniverse().unwrap().get());
 }
 
 /**/
