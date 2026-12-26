@@ -98,4 +98,60 @@ namespace hg::test {
 		}
 		EXPECT_EQ(native->_live.load(), 0);
 	}
+
+	TEST(GlobalPooledAllocatorTest, RepeatedGrowthKeepsTheBlockSize) {
+		constexpr auto page = 65536uLL;
+		const auto native = make_sptr<FakeNativeAllocator>();
+		{
+			auto alloc = GlobalPooledAllocator { native };
+			const auto layout = MemoryLayout { page, MemoryProperties { MemoryProperty::eDeviceLocal }, 0x1u };
+
+			auto held = std::array<uptr<AllocatedMemory>, 8> {};
+			for (auto& mem : held) {
+				ASSERT_EQ(alloc.allocate(layout, page, mem), AllocationResult::eSuccess);
+			}
+			ASSERT_EQ(native->_live.load(), 4);
+
+			for (auto round = 0uz; round < 4uz; ++round) {
+				auto mem = uptr<AllocatedMemory> {};
+				ASSERT_EQ(alloc.allocate(layout, page, mem), AllocationResult::eSuccess);
+				EXPECT_EQ(native->_lastSize.load(), 8uLL * page);
+				AllocatedMemory::free(std::move(mem));
+				EXPECT_EQ(native->_live.load(), 4);
+			}
+
+			for (auto& mem : held) {
+				AllocatedMemory::free(std::move(mem));
+			}
+		}
+		EXPECT_EQ(native->_live.load(), 0);
+	}
+
+	TEST(GlobalPooledAllocatorTest, DedicatedMemoryDoesNotCountForThePool) {
+		constexpr auto page = 65536uLL;
+		const auto native = make_sptr<FakeNativeAllocator>();
+		{
+			auto alloc = GlobalPooledAllocator { native };
+			const auto layout = MemoryLayout { page, MemoryProperties { MemoryProperty::eDeviceLocal }, 0x1u };
+
+			auto held = std::array<uptr<AllocatedMemory>, 4> {};
+			for (auto& mem : held) {
+				ASSERT_EQ(alloc.allocate(layout, page, mem), AllocationResult::eSuccess);
+			}
+
+			auto dedicated = uptr<AllocatedMemory> {};
+			ASSERT_EQ(alloc.allocate(layout, 16uLL * page, dedicated), AllocationResult::eSuccess);
+			alloc.free(std::move(dedicated));
+
+			auto mem = uptr<AllocatedMemory> {};
+			ASSERT_EQ(alloc.allocate(layout, page, mem), AllocationResult::eSuccess);
+			EXPECT_EQ(native->_lastSize.load(), 4uLL * page);
+
+			AllocatedMemory::free(std::move(mem));
+			for (auto& entry : held) {
+				AllocatedMemory::free(std::move(entry));
+			}
+		}
+		EXPECT_EQ(native->_live.load(), 0);
+	}
 }

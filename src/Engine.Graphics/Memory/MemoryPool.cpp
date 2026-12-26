@@ -55,10 +55,11 @@ void MemoryPool::tidy() {
 		if (
 			entry->parent &&
 			poolContains(entry->parent) &&
-			free(entry)
+			free(entry, true)
 		) {
 			// __noop();
 		} else {
+			_totalMemory -= entry->size;
 			AllocatedMemory::free(std::move(entry));
 		}
 
@@ -95,6 +96,9 @@ void MemoryPool::tidy() {
 			entry->parent = nullptr;
 			//
 			entry->vkMemory = nullptr;
+
+		} else {
+			_totalMemory -= entry->size;
 		}
 
 		AllocatedMemory::free(uptr<AllocatedMemory> { const_cast<ref<uptr<AllocatedMemory>>>(entry).release() });
@@ -199,13 +203,8 @@ bool MemoryPool::treeMerge(
 
 			const auto result = free(hold, true);
 			if (not result && hold->allocator) {
+				_totalMemory -= hold->size;
 				memory::AllocatedMemory::free(std::move(hold));
-
-				if (_pooling.empty() && _memory.empty()) {
-					_totalAlloc.store(0);
-					_totalMemory = 0uLL;
-					_totalUsedMemory.store(0);
-				}
 			}
 			return true;
 		}
@@ -355,14 +354,6 @@ bool MemoryPool::free(ref<uptr<AllocatedMemory>> mem_, bool cascade_) {
 		}
 	);
 
-	/**
-	 * Update metrics
-	 */
-	_totalUsedMemory -= mem_->size;
-	--_totalAlloc;
-
-	/**/
-
 	/* Warning: After successful treeMerge call, the iterators are invalid to use */
 
 	if (
@@ -415,12 +406,15 @@ bool MemoryPool::free(_Inout_ ref<uptr<AllocatedMemory>> mem_) {
 	}
 	#endif
 
+	const auto size = mem_->size;
+	const auto isWholeBlock = mem_->parent == nullptr;
 	const auto result = free(mem_, true);
 
-	if (_pooling.empty() && _memory.empty()) {
-		_totalAlloc.store(0);
-		_totalMemory = 0uLL;
-		_totalUsedMemory.store(0);
+	_totalUsedMemory -= size;
+	--_totalAlloc;
+
+	if (isWholeBlock) {
+		_totalMemory -= size;
 	}
 
 	return result;
