@@ -18,6 +18,7 @@ import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
 import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Graphics.Scene;
+import Engine.Graphics.Scene.Gpu;
 import Engine.Graphics.Scene.Model;
 import Engine.Render.Scene;
 import Engine.Resource;
@@ -29,6 +30,8 @@ using namespace std::string_view_literals;
 
 namespace {
 	constexpr auto viewportColorFormat = vk::Format::eR16G16B16A16Sfloat;
+	constexpr auto dummyTableSize = u64 { 256uLL };
+	constexpr auto dummyTableIdentity = u64_max;
 
 	/** The image a material texture parameter resolves to, dense or sparse, with the content serial of its resource. */
 	struct MaterialTexture {
@@ -64,10 +67,50 @@ SceneViewSource::SceneViewSource(sptr<graphics::Device> device_) :
 	for (auto i = 0uz; i < colors.size(); ++i) {
 		_fallbacks[i] = make_uptr<FallbackImage>(_device, vk::ClearColorValue { colors[i] });
 	}
+
+	auto dummy = graphics::allocateTableBuffer(_device, dummyTableSize, graphics::TableShape {});
+	if (not dummy.has_value()) {
+		::hg::panic("The dummy table buffer could not be allocated.");
+	}
+	_dummy = std::move(*dummy);
+
+	auto pool = graphics::CommandPool { _device->graphicsQueue() };
+	pool.setup();
+	auto cmd = pool.make();
+	cmd.begin();
+	cmd.vkCommandBuffer().fillBuffer(vk::Buffer { _dummy.buffer }, 0uLL, dummyTableSize, 0u);
+	cmd.end();
+	cmd.submitWait();
+	cmd.release();
+	pool.destroy();
+}
+
+SceneViewSource::~SceneViewSource() {
+	requeueTables();
+	if (_dummy.buffer != nullptr) {
+		_device->vkDevice().waitIdle();
+		_dummy.destroy();
+	}
 }
 
 nmpt<const SceneInputs> SceneViewSource::inputs() const noexcept {
 	return &_inputs;
+}
+
+nmpt<SceneTableInputs> SceneViewSource::tables() noexcept {
+	return _device != nullptr ? std::addressof(_tables) : nullptr;
+}
+
+u32 SceneViewSource::lastDrawnSerial(const RenderTargetKey targetKey_) const {
+	const auto target = _targets.find(targetKey_);
+	if (
+		target != _targets.end() &&
+		(_sceneTables == nullptr || (target->second.scene == _sceneTables->id() && target->second.serial != 0u))
+	) {
+		return target->second.serial;
+	}
+
+	return _sceneTables != nullptr ? _tables.scene.serial : 0u;
 }
 
 nmpt<const SkyShape> SceneViewSource::skyShape() const noexcept {
@@ -84,6 +127,9 @@ void SceneViewSource::fill(
 	ref<ImportMap> imports_,
 	ref<Settings> settings_
 ) {
+	// GeometryTables refuses a second take, and a direct caller never answers its batch
+	requeueTables();
+
 	auto frame = SceneViewFrame {};
 	frame.inputs.view = view_.getViewMatrix();
 	frame.inputs.projection = view_.getProjectionMatrix();
@@ -237,8 +283,25 @@ void SceneViewSource::fill(
 			frame.inputs.sunShadow = graphics::computeDirectionalCascades(frame.inputs.view, frame.inputs.projection, frame.inputs.lightDirection);
 		}
 
+		auto sceneTables = system->getGpuSceneTables();
+		auto geometryTables = system->getGeometryTables();
+		if (sceneTables != nullptr && geometryTables != nullptr) {
+			frame.tables = takeSceneTables(*sceneTables, *geometryTables);
+			frame.sceneTables = sceneTables;
+			frame.geometryTables = geometryTables;
+			importSceneTables(frame.tables, frame.imports);
+		}
+
 		fill(targetKey_, std::move(frame), imports_, settings_);
 	} catch (...) {
+		// handed over or not decides which side holds the table batch
+		if (frame.sceneTables != nullptr) {
+			requeueSceneTables(*frame.sceneTables, *frame.geometryTables, std::move(frame.tables));
+
+		} else {
+			requeueTables();
+		}
+
 		pool->staticInstancePool.requeue(std::move(frame.inputs.instanceUploads));
 		pool->lightSourcePool.requeue(std::move(frame.inputs.lightUploads));
 		throw;
@@ -246,6 +309,20 @@ void SceneViewSource::fill(
 }
 
 void SceneViewSource::fill(const RenderTargetKey targetKey_, mref<SceneViewFrame> frame_, ref<ImportMap> imports_, ref<Settings> settings_) {
+	requeueTables();
+	_tables = std::move(frame_.tables);
+	_sceneTables = std::exchange(frame_.sceneTables, nullptr);
+	_geometryTables = std::exchange(frame_.geometryTables, nullptr);
+	// before anything can record the batch
+	if (
+		const auto target = _targets.find(targetKey_);
+		_sceneTables != nullptr && target != _targets.end() &&
+		target->second.held && target->second.scene == _sceneTables->id()
+	) {
+		_sceneTables->withhold(_tables.scene);
+		_geometryTables->withhold(_tables.geometry);
+	}
+
 	_inputs = std::move(frame_.inputs);
 	_instancePool = frame_.instancePool;
 	_lightPool = frame_.lightPool;
@@ -255,6 +332,21 @@ void SceneViewSource::fill(const RenderTargetKey targetKey_, mref<SceneViewFrame
 	for (auto i = 0uz; i < _fallbacks.size(); ++i) {
 		_textures.fallbacks[i] = _fallbacks[i] != nullptr ? _fallbacks[i]->view() : 0uLL;
 	}
+	// the block declares every table import, so a frame has to supply all of them
+	if (_device != nullptr) {
+		const auto dummy = ImportedResource {
+			DeviceResource { .image = vk::Image {}, .buffer = _dummy.buffer, .size = dummyTableSize },
+			dummyTableIdentity
+		};
+		const auto supply = [&](const StringView name_) {
+			frame_.imports.try_emplace(String { name_ }, dummy);
+			frame_.imports.try_emplace(String { name_ }.append(tableSourceSuffix), dummy);
+		};
+		std::ranges::for_each(sceneTableImports, supply);
+		std::ranges::for_each(geometryTableImports, supply);
+		frame_.imports.try_emplace(String { sceneScatterEntriesImport }, dummy);
+	}
+
 	// a sky or pool gone since the last fill must not leave its stale import behind
 	auto& imported = _imported[targetKey_];
 	for (const auto& name : imported) {
@@ -288,13 +380,49 @@ void SceneViewSource::requeueUploads() {
 }
 
 void SceneViewSource::settleUploads() {
+	// still open here: the frame neither rendered nor failed
+	requeueTables();
 	_instancePool = nullptr;
 	_lightPool = nullptr;
 	_inputs.instanceUploads = {};
 	_inputs.lightUploads = {};
 }
 
+void SceneViewSource::acceptTables(const RenderTargetKey targetKey_) {
+	if (_sceneTables == nullptr) {
+		return;
+	}
+
+	// inserted while the batch is still open, so a throw here leaves it to be requeued
+	auto& target = _targets[targetKey_];
+	auto scene = std::exchange(_sceneTables, nullptr);
+	auto geometry = std::exchange(_geometryTables, nullptr);
+	const auto serial = _tables.scene.serial;
+	if (acceptSceneTables(*scene, *geometry, std::move(_tables))) {
+		target = TargetTables { .scene = scene->id(), .serial = serial };
+
+	} else {
+		if (target.scene != scene->id()) {
+			target = TargetTables { .scene = scene->id() };
+		}
+		target.held = true;
+	}
+	_tables = {};
+}
+
+void SceneViewSource::requeueTables() {
+	if (_sceneTables == nullptr) {
+		return;
+	}
+
+	auto scene = std::exchange(_sceneTables, nullptr);
+	auto geometry = std::exchange(_geometryTables, nullptr);
+	requeueSceneTables(*scene, *geometry, std::move(_tables));
+	_tables = {};
+}
+
 void SceneViewSource::release(const RenderTargetKey targetKey_) {
+	_targets.erase(targetKey_);
 	_imported.erase(targetKey_);
 	_skyViews.erase(targetKey_);
 }
@@ -317,7 +445,7 @@ GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
 		const auto material = makeBrdfMaterialEffect(reader);
 		// shortcut: the target is assumed B8G8R8A8Unorm resting shader-read-only and every draw binds the first material's textures, true for the editor viewport's single-material scenes only; take the target from the request once specs are per target and bind per draw once materials vary
 		std::array<uptr<EffectBlock>, 6uz> list {
-			make_uptr<DepthBlock>(viewportColorFormat),
+			make_uptr<DepthBlock>(viewportColorFormat, makeSceneScatterEffect(), source->tables()),
 			make_uptr<SkyBlock>(makeSkyEffect(reader), source->skyShape(), source->inputs(), viewportColorFormat),
 			make_uptr<BrdfIblBlock>(
 				makeBrdfLutEffect(reader),
@@ -357,7 +485,10 @@ GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
 		},
 		.release = [source](const RenderTargetKey targetKey_) { source->release(targetKey_); },
 		.failed = [source](const RenderTargetKey) { source->requeueUploads(); },
-		.rendered = [source](const RenderTargetKey, ref<const FrameResult>) { source->settleUploads(); }
+		.rendered = [source](const RenderTargetKey targetKey_, ref<const FrameResult>) {
+			source->acceptTables(targetKey_);
+			source->settleUploads();
+		}
 	};
 }
 

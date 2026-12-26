@@ -271,6 +271,25 @@ namespace hg::test {
 		expectInstances(words, ids);
 	}
 
+	TEST_F(GpuSceneTables, RemovalLandsWhileTheTablesCannotGrow) {
+		auto tables = gpuScene::GpuSceneTables { queue, device(), budget };
+		auto ids = Vector<InstanceId> {};
+		allocateUpTo(tables, ids, initialInstances);
+		std::ignore = frame(tables);
+
+		// freed after the allocation, so the new instance needs a new slot
+		allocateUpTo(tables, ids, initialInstances + 1u);
+		tables.free(ids[1]);
+		auto uploads = tables.takeUploads([](const u64, ref<const TableShape>) -> Opt<Buffer> { return None; });
+		ASSERT_TRUE(uploads.tables[at(SceneTable::eInstanceRefs)].skipped);
+
+		const auto words = run(uploads);
+		tables.accept(std::move(uploads));
+		const auto& refs = words[at(SceneTable::eInstanceRefs)];
+		EXPECT_TRUE(sameBytes(recordAt<InstanceRefs>(refs, ids[1].index), InstanceRefs {}));
+		EXPECT_TRUE(sameBytes(recordAt<InstanceRefs>(refs, ids[2].index), refsOf(ids[2])));
+	}
+
 	TEST_F(GpuSceneTables, FreshRecordsAreZero) {
 		auto tables = gpuScene::GpuSceneTables { queue, device(), budget };
 		auto ids = Vector<InstanceId> {};
@@ -728,6 +747,9 @@ namespace hg::test {
 			);
 			ASSERT_FALSE(_materials.empty());
 			ASSERT_NE(system->getGpuSceneTables(), nullptr);
+			const auto pool = hg::engine::Graphics::get()->pool();
+			ASSERT_NE(pool, nullptr);
+			EXPECT_EQ(system->getGeometryTables().get(), std::addressof(pool->geometryTables()));
 			ASSERT_EQ(system->getGpuSceneTables()->stats().instanceCount, 2u);
 		}
 

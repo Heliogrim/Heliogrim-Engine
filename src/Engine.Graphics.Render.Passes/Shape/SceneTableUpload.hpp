@@ -43,7 +43,49 @@ namespace hg::engine::render::graph {
 
 		/** Set by the `scene::scatter` body, a skipped pass does not; the caller resets it before each frame. */
 		bool scattered = false;
+
+		/**
+		 * Moves per scatter dispatch, below the 128 MiB minimum of `maxStorageBufferRange` at 72 B per entry; multiples of
+		 * 32 entries keep the bind offset aligned. Only tests lower it, to get several dispatches from few moves.
+		 */
+		u32 entriesPerDispatch = 1u << 20u;
 	};
+
+	/**
+	 * Scene tables first, then geometry, so no uploaded instance names a missing entry. Gives the first back if the second throws.
+	 * A batch skipped on either side holds the other back too.
+	 */
+	[[nodiscard]] SceneTableInputs takeSceneTables(
+		ref<graphics::scene::GpuSceneTables> scene_,
+		ref<graphics::GeometryTables> geometry_
+	);
+
+	[[nodiscard]] SceneTableInputs takeSceneTables(
+		ref<graphics::scene::GpuSceneTables> scene_,
+		ref<graphics::GeometryTables> geometry_,
+		graphics::TableAllocate geometryAllocate_
+	);
+
+	[[nodiscard]] SceneTableInputs takeSceneTables(
+		ref<graphics::scene::GpuSceneTables> scene_,
+		ref<graphics::GeometryTables> geometry_,
+		graphics::TableAllocate sceneAllocate_,
+		graphics::TableAllocate geometryAllocate_
+	);
+
+	/** Requeues both instead, and returns false, when `scene::scatter` did not run with a pipeline. */
+	// noexcept: a throw between the two accepts would leave half a batch open, and the frame is already submitted
+	bool acceptSceneTables(
+		ref<graphics::scene::GpuSceneTables> scene_,
+		ref<graphics::GeometryTables> geometry_,
+		mref<SceneTableInputs> inputs_
+	) noexcept;
+
+	void requeueSceneTables(
+		ref<graphics::scene::GpuSceneTables> scene_,
+		ref<graphics::GeometryTables> geometry_,
+		mref<SceneTableInputs> inputs_
+	);
 
 	/** Null if the embedded shader does not parse. */
 	[[nodiscard]] EffectRef makeSceneScatterEffect();

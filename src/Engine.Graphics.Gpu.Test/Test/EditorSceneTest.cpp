@@ -381,6 +381,7 @@ protected:
 				}
 			}
 		}
+		rig->source.settleUploads();
 		rig->system->clear();
 		rig->system->cleanup();
 		rig.reset();
@@ -510,6 +511,7 @@ TEST_F(EditorSceneBoot, PoolIdentityChangesOnRealloc) {
 	EXPECT_EQ(imports.at("sceneLights").identity, lights);
 
 	device()->vkDevice().waitIdle();
+	source.settleUploads();
 	system->clear();
 	system->cleanup();
 	system.reset();
@@ -593,6 +595,7 @@ TEST_F(EditorSceneBoot, SceneViewSourceFillsSunShadow) {
 	EXPECT_NE(std::memcmp(&inputs.sunShadow, &none, sizeof(none)), 0);
 	EXPECT_EQ(inputs.lightInfo.lightCount, 1uL);
 
+	source.settleUploads();
 	system->clear();
 	system->cleanup();
 	system.reset();

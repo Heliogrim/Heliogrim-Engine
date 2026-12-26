@@ -301,6 +301,7 @@ TEST_F(EditorSceneBoot, FillTakesNoResourceGuard) {
 	std::ignore = eventually(done, 1uL);
 	EXPECT_TRUE(finished) << "fill waited on the geometry's resource guard";
 	device()->vkDevice().waitIdle();
+	source.settleUploads();
 	scene.teardown(device()->vkDevice());
 }
 
@@ -378,6 +379,7 @@ TEST_F(EditorSceneBoot, SkyImportSerialFollowsPublishedVersion) {
 	EXPECT_EQ(imports["skyEnvironment"].identity, second) << "the serial changes once per publish";
 
 	device()->vkDevice().waitIdle();
+	source.settleUploads();
 	scene.teardown(device()->vkDevice());
 }
 
@@ -1236,5 +1238,6 @@ TEST_F(EditorSceneBench, DISABLED_ExtractAndFillCost) {
 	report("fill", fillUs);
 
 	device()->vkDevice().waitIdle();
+	source.settleUploads();
 	scene.teardown(device()->vkDevice());
 }

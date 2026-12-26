@@ -41,12 +41,20 @@ namespace {
 DepthBlock::DepthBlock(const vk::Format colorFormat_) :
 	_colorFormat(colorFormat_) {}
 
+DepthBlock::DepthBlock(const vk::Format colorFormat_, EffectRef scatter_, const nmpt<SceneTableInputs> tables_) :
+	_colorFormat(colorFormat_),
+	_scatter(std::move(scatter_)),
+	_tables(tables_) {}
+
 StringView DepthBlock::name() const noexcept {
 	return "depth";
 }
 
 void DepthBlock::declare(ref<BlockBuilder> builder_) const {
 	builder_.provides(feature("sceneDepth"));
+	if (_tables != nullptr) {
+		declareSceneTableUpload(builder_, _scatter, _tables);
+	}
 
 	const auto targets = declareSceneTargets(builder_, _colorFormat);
 
