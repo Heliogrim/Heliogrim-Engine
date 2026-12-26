@@ -161,6 +161,10 @@ void Input::tick() {
 				_emitter.emit<platform::PlatformWindowGeometryEvent>(*event);
 				break;
 			}
+			case platform::PlatformMouseLeaveEvent::typeId.data: {
+				_emitter.emit<platform::PlatformMouseLeaveEvent>(static_cast<ptr<platform::PlatformMouseLeaveEvent>>(entry.second.get()));
+				break;
+			}
 			case platform::PlatformDisplayChangeEvent::typeId.data: {
 				auto* const event = static_cast<const ptr<platform::PlatformDisplayChangeEvent>>(entry.second.get());
 				if (auto platform = engine::Platform::get()) {
@@ -275,6 +279,10 @@ void Input::dropBuffered(const nmpt<platform::NativeWindow> nativeWindow_) {
 
 			if (entry_.first == platform::PlatformWindowGeometryEvent::typeId) {
 				return static_cast<ptr<platform::PlatformWindowGeometryEvent>>(entry_.second.get())->window == nativeWindow_;
+			}
+
+			if (entry_.first == platform::PlatformMouseLeaveEvent::typeId) {
+				return static_cast<ptr<platform::PlatformMouseLeaveEvent>>(entry_.second.get())->window == nativeWindow_;
 			}
 
 			return false;

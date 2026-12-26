@@ -351,6 +351,7 @@ bool WinPlatform::eventWatch(ptr<void> self_, ptr<SDL_Event> event_) {
 		case SDL_EVENT_WINDOW_MOVED:
 		case SDL_EVENT_WINDOW_MAXIMIZED:
 		case SDL_EVENT_WINDOW_RESTORED:
+		case SDL_EVENT_WINDOW_MOUSE_LEAVE:
 		case SDL_EVENT_DISPLAY_ADDED:
 		case SDL_EVENT_DISPLAY_REMOVED:
 		case SDL_EVENT_DISPLAY_MOVED:
@@ -443,6 +444,13 @@ void WinPlatform::translateEvent(ref<const SDL_Event> event_) {
 				PlatformWindowGeometryEvent::typeId,
 				make_uptr<PlatformWindowGeometryEvent>(wnd, offset, size, wnd->maximized())
 			);
+			break;
+		}
+		case SDL_EventType::SDL_EVENT_WINDOW_MOUSE_LEAVE: {
+			// SDL sends its last motion before the leave, so the buffer order keeps the hover from coming back.
+			if (auto* const wnd = windowOf(_windows, event_.window.windowID)) {
+				Input::get()->bufferEvent(PlatformMouseLeaveEvent::typeId, make_uptr<PlatformMouseLeaveEvent>(wnd));
+			}
 			break;
 		}
 		case SDL_EventType::SDL_EVENT_DISPLAY_ADDED:
