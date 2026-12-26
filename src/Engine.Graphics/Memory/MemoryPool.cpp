@@ -371,7 +371,9 @@ bool MemoryPool::free(ref<uptr<AllocatedMemory>> mem_, bool cascade_) {
 }
 
 AllocationResult MemoryPool::allocate(const u64 size_, ref<uptr<AllocatedMemory>> dst_) {
-	const auto result = allocate(size_, false, dst_);
+	// A part below the alignment would put its sibling at a misaligned offset.
+	const auto alignedSize = (size_ + _layout.align - 1uLL) / _layout.align * _layout.align;
+	const auto result = allocate(alignedSize, false, dst_);
 	#ifdef DEBUG_EXT
 	if (result == AllocationResult::eSuccess) {
 		active_tracking.emplace(

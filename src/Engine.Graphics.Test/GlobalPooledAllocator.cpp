@@ -154,4 +154,27 @@ namespace hg::test {
 		}
 		EXPECT_EQ(native->_live.load(), 0);
 	}
+
+	TEST(GlobalPooledAllocatorTest, RequestsBelowTheAlignmentGetAlignedOffsets) {
+		const auto native = make_sptr<FakeNativeAllocator>();
+		for (const auto& [align, size] : { std::pair { 256uLL, 64uLL }, std::pair { 256uLL, 4uLL }, std::pair { 65536uLL, 4096uLL } }) {
+			auto alloc = GlobalPooledAllocator { native };
+			const auto layout = MemoryLayout { align, MemoryProperties { MemoryProperty::eHostVisible }, 0x1u };
+
+			auto parts = std::array<uptr<AllocatedMemory>, 4> {};
+			auto places = std::set<std::pair<decltype(AllocatedMemory::vkMemory), u64>> {};
+			for (auto& mem : parts) {
+				ASSERT_EQ(alloc.allocate(layout, size, mem), AllocationResult::eSuccess);
+				EXPECT_EQ(mem->offset % align, 0uLL);
+				EXPECT_GE(mem->size, size);
+				places.emplace(mem->vkMemory, mem->offset);
+			}
+			EXPECT_EQ(places.size(), parts.size());
+
+			for (auto& mem : parts) {
+				AllocatedMemory::free(std::move(mem));
+			}
+			EXPECT_EQ(native->_live.load(), 0);
+		}
+	}
 }
