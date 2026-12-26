@@ -3,7 +3,7 @@
 /**/
 
 #include "FakeDevice.hpp"
-#include "Signal.hpp"
+#include "OutputFixtures.hpp"
 
 /**/
 
@@ -30,26 +30,6 @@ namespace hg::test {
 		constexpr auto format = BlockFormat { .sampleRate = 48000u, .blockSize = 256u, .channels = 2u };
 
 		constexpr auto interval = std::chrono::nanoseconds { OutputDriver::reopenInterval };
-
-		constexpr auto frequency = 440.;
-
-		struct LoggerScope {
-			LoggerScope() {
-				Logger::setup();
-			}
-
-			~LoggerScope() {
-				Logger::destroy();
-			}
-		};
-
-		struct SineGraph {
-			sptr<const CompiledGraph> compiled;
-			NodeId sine;
-		};
-
-		/** Sine into the output, through a spectral EQ on request */
-		[[nodiscard]] SineGraph sineGraph(ref<memory::PagePool> pool_, const bool equalized_ = false);
 
 		struct Rig {
 		public:
@@ -201,17 +181,6 @@ namespace hg::test {
 			EXPECT_EQ(state.fallback, fallback_);
 			EXPECT_EQ(state.sampleRate, sampleRate_);
 			EXPECT_EQ(state.channels, channels_);
-		}
-
-		void expectSine(ref<const FakeDevice> device_) {
-			for (auto channel = 0u; channel < 2u; ++channel) {
-				auto signal = Vector<f32> {};
-				for (auto i = std::size_t { channel }; i < device_.output.size(); i += device_.format.channels) {
-					signal.push_back(device_.output[i]);
-				}
-				EXPECT_NEAR(zeroCrossingFrequency(signal, device_.format.sampleRate), frequency, .5)
-					<< device_.format.sampleRate << " Hz, " << device_.format.channels << " channels, channel " << channel;
-			}
 		}
 	}
 
@@ -741,19 +710,5 @@ namespace hg::test {
 		EXPECT_EQ(after.totalAllocs, before.totalAllocs);
 		EXPECT_EQ(after.totalFrees, before.totalFrees);
 		#endif
-	}
-
-	namespace {
-		SineGraph sineGraph(ref<memory::PagePool> pool_, const bool equalized_) {
-			auto graph = Graph {};
-			const auto sine = graph.add(NodeKind::eSine);
-			auto last = sine;
-			if (equalized_) {
-				last = graph.add(NodeKind::eSpectralEq);
-				graph.connect(sine, last);
-			}
-			graph.connect(last, graph.add(NodeKind::eOutput));
-			return { .compiled = make_sptr<const CompiledGraph>(std::move(compile(pool_, graph).value())), .sine = sine };
-		}
 	}
 }

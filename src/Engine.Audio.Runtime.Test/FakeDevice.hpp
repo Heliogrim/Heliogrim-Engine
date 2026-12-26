@@ -129,14 +129,15 @@ namespace hg::test {
 	public:
 		engine::audio::DeviceWake wait() noexcept override {
 			require(_entered && _started, "wait while not started");
+			if (onWait) {
+				onWait();
+			}
+
 			if (blocking) {
 				_wake.acquire();
 				return engine::audio::DeviceWake::eWoken;
 			}
 
-			if (onWait) {
-				onWait();
-			}
 			return std::exchange(lost, false) ? engine::audio::DeviceWake::eLost : engine::audio::DeviceWake::ePeriod;
 		}
 
