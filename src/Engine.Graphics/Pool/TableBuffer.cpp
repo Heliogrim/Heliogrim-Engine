@@ -91,8 +91,14 @@ TableBuffer::~TableBuffer() {
 	_buffer.destroy();
 }
 
-bool TableBuffer::reserve(ref<const sptr<Device>> device_, const u64 required_, ref<const TableShape> shape_) {
+bool TableBuffer::reserve(
+	ref<RetireQueue> queue_,
+	ref<const sptr<Device>> device_,
+	const u64 required_,
+	ref<const TableShape> shape_
+) {
 	return reserve(
+		queue_,
 		required_,
 		shape_,
 		[&device_](const u64 size_, ref<const TableShape> failed_) {
@@ -101,7 +107,12 @@ bool TableBuffer::reserve(ref<const sptr<Device>> device_, const u64 required_, 
 	);
 }
 
-bool TableBuffer::reserve(const u64 required_, ref<const TableShape> shape_, TableAllocate allocate_) {
+bool TableBuffer::reserve(
+	ref<RetireQueue> queue_,
+	const u64 required_,
+	ref<const TableShape> shape_,
+	TableAllocate allocate_
+) {
 	const auto records = _growth.size / shape_.stride;
 	const auto next = grownCapacity(records, std::max(required_, shape_.initial), shape_.factor, shape_.step, shape_.maximum);
 	if (next == records) {
@@ -123,10 +134,13 @@ bool TableBuffer::reserve(const u64 required_, ref<const TableShape> shape_, Tab
 
 	_failedSize = 0uLL;
 	auto dropped = Buffer {};
-	withLock(
+	const auto retire = withLock(
 		_lock,
 		[&] {
-			if (_growth.grow(size)) {
+			// By size: without a device every handle is null.
+			const auto inPlace = _growth.size > 0uLL;
+			const auto keep = _growth.grow(size);
+			if (keep) {
 				_source = std::move(_buffer);
 
 			} else {
@@ -134,10 +148,13 @@ bool TableBuffer::reserve(const u64 required_, ref<const TableShape> shape_, Tab
 			}
 
 			_buffer = std::move(*created);
+			return inPlace && not keep;
 		}
 	);
 
-	dropped.destroy();
+	if (retire) {
+		queue_.defer([buffer = std::move(dropped)]() mutable { buffer.destroy(); });
+	}
 	return true;
 }
 

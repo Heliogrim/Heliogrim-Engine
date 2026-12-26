@@ -592,10 +592,10 @@ SceneUploads GpuSceneTables::takeUploads(TableAllocate allocate_) {
 		const auto shapes = shapesOf(state.budget);
 		auto grown = true;
 		for (auto i = 0uz; i < sceneTableCount; ++i) {
-			grown = state.buffers[i].reserve(required[i], shapes[i], allocate_) && grown;
+			grown = state.buffers[i].reserve(*state.queue, required[i], shapes[i], allocate_) && grown;
 			state.buffers[i].describe(uploads.tables[i]);
 		}
-		grown = state.entries.reserve(uploads.moves.size(), entryShapeOf(state.budget), allocate_) && grown;
+		grown = state.entries.reserve(*state.queue, uploads.moves.size(), entryShapeOf(state.budget), allocate_) && grown;
 		state.entries.describe(uploads.entries);
 
 		if (not grown) {
