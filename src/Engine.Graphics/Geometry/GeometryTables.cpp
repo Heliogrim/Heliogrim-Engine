@@ -11,6 +11,9 @@ using namespace hg;
 
 namespace {
 	[[nodiscard]] bool fitsPools(ref<const GeometryDesc> desc_, ref<const PoolLimits> limits_);
+
+	// Gives the drained marks of a batch back, without allocating.
+	void giveBack(auto& state_, ref<const TableUploads> uploads_);
 }
 
 GeometryBounds hg::engine::graphics::computeBounds(const std::span<const vertex> vertices_) {
@@ -249,6 +252,14 @@ bool GeometryTables::setCullClass(const GeometryId id_, const u32 cullClass_) {
 }
 
 TableUploads GeometryTables::takeUploads() {
+	return takeUploads(
+		[this](const u64 size_, ref<const TableShape> shape_) -> Opt<Buffer> {
+			return allocateTableBuffer(_device, size_, shape_);
+		}
+	);
+}
+
+TableUploads GeometryTables::takeUploads(TableAllocate allocate_) {
 	::hg::assertrt(not _taken);
 
 	constexpr auto entries = static_cast<u32>(DeviceTable::eEntries);
@@ -286,9 +297,15 @@ TableUploads GeometryTables::takeUploads() {
 			TableShape { .name = "material slots", .stride = sizeof(MaterialSlot) }
 		};
 
+		auto grown = true;
 		for (auto i = 0uz; i < deviceTableCount; ++i) {
-			_buffers[i].reserve(_device, required[i], shapes[i]);
+			grown = _buffers[i].reserve(*_queue, required[i], shapes[i], allocate_) && grown;
 			_buffers[i].describe(uploads[i]);
+		}
+
+		// The skipped take keeps the changes for the next one and still needs its `accept` or `requeue`.
+		if (not grown) {
+			withhold(uploads);
 		}
 	} catch (...) {
 		requeue(std::move(uploads));
@@ -296,6 +313,17 @@ TableUploads GeometryTables::takeUploads() {
 	}
 
 	return uploads;
+}
+
+void GeometryTables::withhold(ref<TableUploads> uploads_) {
+	::hg::assertrt(_taken && uploads_.size() == deviceTableCount);
+
+	giveBack(*_state, uploads_);
+	for (auto& table : uploads_) {
+		table.regions.clear();
+		table.bytes.clear();
+		table.skipped = true;
+	}
 }
 
 void GeometryTables::accept(mref<TableUploads> uploads_) {
@@ -312,11 +340,7 @@ void GeometryTables::requeue(mref<TableUploads> uploads_) {
 	::hg::assertrt(_taken && uploads_.size() == deviceTableCount);
 	_taken = false;
 
-	auto& state = *_state;
-	requeueRuns(state.entries, uploads_[static_cast<u32>(DeviceTable::eEntries)]);
-	requeueRuns(state.sections, uploads_[static_cast<u32>(DeviceTable::eSections)]);
-	requeueRuns(state.cullClasses, uploads_[static_cast<u32>(DeviceTable::eCullClasses)]);
-	requeueRuns(state.materialSlots, uploads_[static_cast<u32>(DeviceTable::eMaterialSlots)]);
+	giveBack(*_state, uploads_);
 	uploads_.clear();
 }
 
@@ -339,6 +363,13 @@ ref<TableMirror<MaterialSlot>> GeometryTables::materialSlots() {
 /**/
 
 namespace {
+	void giveBack(auto& state_, ref<const TableUploads> uploads_) {
+		requeueRuns(state_.entries, uploads_[static_cast<u32>(DeviceTable::eEntries)]);
+		requeueRuns(state_.sections, uploads_[static_cast<u32>(DeviceTable::eSections)]);
+		requeueRuns(state_.cullClasses, uploads_[static_cast<u32>(DeviceTable::eCullClasses)]);
+		requeueRuns(state_.materialSlots, uploads_[static_cast<u32>(DeviceTable::eMaterialSlots)]);
+	}
+
 	bool fitsPools(ref<const GeometryDesc> desc_, ref<const PoolLimits> limits_) {
 		if (desc_.sections.empty()) {
 			IM_CORE_ERRORF("Rejected a geometry with {} sections: at least one is needed", desc_.sections.size());

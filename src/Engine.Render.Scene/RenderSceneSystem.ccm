@@ -37,6 +37,8 @@ export namespace hg::engine::render {
 
 		[[nodiscard]] nmpt<hg::engine::graphics::scene::GpuSceneTables> getGpuSceneTables() const noexcept;
 
+		[[nodiscard]] nmpt<hg::engine::graphics::GeometryTables> getGeometryTables() const noexcept;
+
 	public:
 		void broadcast(scene::SceneBroadcastFlags flags_) override;
 

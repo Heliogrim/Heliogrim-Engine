@@ -2,6 +2,8 @@
 
 #include <Engine.Graphics/vkinc.hpp>
 
+#include "../Shape/SceneTableUpload.hpp"
+
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 import Engine.Graphics.RenderGraph;
@@ -15,8 +17,13 @@ namespace hg::engine::render::graph {
 	public:
 		explicit DepthBlock(const vk::Format colorFormat_);
 
+		/** Also declares the scene table upload over `tables_`, unless it is null. */
+		DepthBlock(const vk::Format colorFormat_, EffectRef scatter_, const nmpt<SceneTableInputs> tables_);
+
 	private:
 		vk::Format _colorFormat;
+		EffectRef _scatter {};
+		nmpt<SceneTableInputs> _tables {};
 
 	public:
 		[[nodiscard]] StringView name() const noexcept override;

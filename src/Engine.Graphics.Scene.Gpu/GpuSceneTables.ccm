@@ -27,6 +27,23 @@ export namespace hg::engine::graphics::scene {
 		u32 initialInstances = 1u << 14u;
 		u32 maximumInstances = 1u << 21u;
 		f32 growthFactor = 1.5F;
+		/** Spawns past it wait for a later take. */
+		u64 uploadBytesPerFrame = 8uLL << 20uLL;
+		/** Neighbouring discontinuities from this many transform bytes on are copied instead of scattered. */
+		u64 scatterRunBytes = 4096uLL;
+	};
+
+	struct SceneUploads {
+		TableUploads tables;
+		Vector<ScatterEntry> moves;
+		/** Describes the device buffer `moves` is uploaded to: one region from offset 0, its `bytes` stay empty. */
+		TableUpload entries;
+		u32 serial = 0u;
+	};
+
+	enum class InstanceMotion : u8 {
+		eContinuous,
+		eDiscontinuous
 	};
 
 	/**
@@ -78,26 +95,46 @@ export namespace hg::engine::graphics::scene {
 		void markEscaped(const InstanceId id_);
 
 		/** Ignored for an id that is not live; the escaped flag of the slot is kept. */
-		void write(const InstanceId id_, ref<const InstanceTransform> transform_, ref<const InstanceRefs> refs_);
+		void write(
+			const InstanceId id_,
+			ref<const InstanceTransform> transform_,
+			ref<const InstanceRefs> refs_,
+			const InstanceMotion motion_ = InstanceMotion::eContinuous
+		);
 
 		/** False for class 0, which is never culled, and above 255. */
 		bool setCullClass(const u32 index_, ref<const CullClass> class_);
 
 	public:
 		/**
-		 * Drains the dirty runs, indexed by `SceneTable`. Answer each take with one `accept` or `requeue`.
+		 * Drains the dirty runs, the tables indexed by `SceneTable`. Answer each take with one `accept` or `requeue`.
 		 * Take these before the geometry tables, so no uploaded instance names a missing geometry entry.
 		 */
-		[[nodiscard]] TableUploads takeUploads();
+		[[nodiscard]] SceneUploads takeUploads();
 
-		void accept(mref<TableUploads> uploads_);
+		/**
+		 * A table that cannot grow skips the take: no regions, the buffers in place, the changes stay for the next one.
+		 * The skipped batch needs its `accept` or `requeue` too.
+		 */
+		[[nodiscard]] SceneUploads takeUploads(TableAllocate allocate_);
+
+		/**
+		 * Turns the open batch into a skipped one: no regions or moves, the changes stay for the next take.
+		 * It still needs its `accept` or `requeue`.
+		 */
+		void withhold(ref<SceneUploads> uploads_);
+
+		void accept(mref<SceneUploads> uploads_);
 
 		/** The frame was dropped: the next take repeats the copy, the fill and the regions. */
-		void requeue(mref<TableUploads> uploads_);
+		void requeue(mref<SceneUploads> uploads_);
 
 	public:
 		/** Changes with every growth; import the buffer by it. */
 		[[nodiscard]] u64 generation(const SceneTable table_) const;
+
+		/** Serial of the last accepted take that wrote stamps. */
+		[[nodiscard]] u32 lastDrawnSerial() const;
 
 		[[nodiscard]] AllocatorStats stats() const;
 	};

@@ -59,6 +59,7 @@ struct BlockAllocator::State {
 	Vector<u32> freeGroups;
 
 	AllocatorStats stats;
+	bool dynamicRefusalLogged = false;
 
 	[[nodiscard]] u32 classOf(const u32 size_) const;
 
@@ -89,6 +90,7 @@ BlockAllocator::BlockAllocator(Arc<RetireQueue> queue_, ref<const BlockAllocator
 
 Opt<InstanceId> BlockAllocator::allocateDynamic() {
 
+	auto logRefusal = false;
 	const auto id = withLock(
 		_state->mtx,
 		[&]() -> Opt<InstanceId> {
@@ -98,6 +100,8 @@ Opt<InstanceId> BlockAllocator::allocateDynamic() {
 				const auto capacity = state.classes[largest];
 				if (state.freeBlocks[largest].empty() &&
 					capacity > state.maxInstances - state.generations.size()) {
+					++state.stats.refused;
+					logRefusal = not std::exchange(state.dynamicRefusalLogged, true);
 					return None;
 				}
 
@@ -122,7 +126,7 @@ Opt<InstanceId> BlockAllocator::allocateDynamic() {
 		}
 	);
 
-	if (not id.has_value()) {
+	if (logRefusal) {
 		IM_CORE_ERRORF("Instance allocation failed: the maximum of {} instances is reached.", _state->maxInstances);
 	}
 
@@ -163,6 +167,7 @@ Opt<GroupId> BlockAllocator::allocateGroup(
 			}
 
 			if (fresh > state.maxInstances - state.generations.size()) {
+				++state.stats.refused;
 				return None;
 			}
 

@@ -16,7 +16,7 @@ namespace hg::engine::graphics {
 	/** `current_` if it holds `required_`, else at least `factor_` times it, rounded up to `step_` and clamped to `maximum_`. */
 	[[nodiscard]] u64 grownCapacity(const u64 current_, const u64 required_, const f32 factor_, const u64 step_, const u64 maximum_);
 
-	/** No Vulkan calls. A dropped frame needs no call: the next upload repeats copy and fill. */
+	/** No Vulkan calls. A requeued frame needs no call: the next upload repeats copy and fill. */
 	struct TableGrowth {
 		u64 size = 0uLL;
 		u64 generation = 0uLL;
@@ -24,7 +24,7 @@ namespace hg::engine::graphics {
 		u64 sourceSize = 0uLL;
 		bool pending = false;
 
-		/** True if the buffer in place stays as copy source; false drops it. */
+		/** True if the buffer in place stays as copy source; else the caller retires it, a submitted frame may use it. */
 		bool grow(const u64 size_);
 
 		/** True if the copy source retires now. */
@@ -49,6 +49,8 @@ namespace hg::engine::graphics {
 
 		Vector<BufferRegion> regions;
 		Vector<_::byte> bytes;
+		/** The take held this batch back: no regions, the changes stay for the next one. */
+		bool skipped = false;
 	};
 
 	using TableUploads = Vector<TableUpload>;
@@ -74,6 +76,16 @@ namespace hg::engine::graphics {
 		u64 step = 1uLL;
 		f32 factor = 1.5F;
 	};
+
+	/** Returns a bound buffer of `size_` bytes, or `None`. */
+	using TableAllocate = FnRef<Opt<Buffer>(u64 size_, ref<const TableShape> shape_)>;
+
+	/** The device allocation; without a device the buffer is empty. */
+	[[nodiscard]] Opt<Buffer> allocateTableBuffer(
+		ref<const sptr<Device>> device_,
+		const u64 size_,
+		ref<const TableShape> shape_
+	);
 
 	/**
 	 * One device buffer that grows by copy.
@@ -104,9 +116,24 @@ namespace hg::engine::graphics {
 		TableGrowth _growth;
 		Buffer _buffer;
 		Buffer _source;
+		// Frame only, the largest failed size since the last growth; only a larger one logs.
+		u64 _failedSize = 0uLL;
 
 	public:
-		void reserve(ref<const sptr<Device>> device_, const u64 required_, ref<const TableShape> shape_);
+		/** False when the growth could not allocate, the buffer in place stays. Panics without a buffer in place. */
+		[[nodiscard]] bool reserve(
+			ref<RetireQueue> queue_,
+			ref<const sptr<Device>> device_,
+			const u64 required_,
+			ref<const TableShape> shape_
+		);
+
+		[[nodiscard]] bool reserve(
+			ref<RetireQueue> queue_,
+			const u64 required_,
+			ref<const TableShape> shape_,
+			TableAllocate allocate_
+		);
 
 		void accept(ref<RetireQueue> queue_);
 

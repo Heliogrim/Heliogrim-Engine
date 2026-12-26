@@ -27,6 +27,8 @@ export namespace hg::engine::graphics::scene {
 		u32 instanceHighWater = 0;
 		u32 blockCount = 0;
 		u32 blockHighWater = 0;
+		// Refused allocations, dynamic and group.
+		u32 refused = 0;
 	};
 
 	struct BlockInfo {

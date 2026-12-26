@@ -47,7 +47,12 @@ void hg::engine::graphics::scene::writeInstance(ref<GpuSceneTables> tables_, con
 		.layerMask = write_.layerMask
 	};
 
-	tables_.write(id_, transform, refs);
+	tables_.write(
+			id_,
+			transform,
+			refs,
+			write_.teleported ? InstanceMotion::eDiscontinuous : InstanceMotion::eContinuous
+		);
 }
 
 void hg::engine::graphics::scene::removeInstance(ref<GpuSceneTables> tables_, const InstanceId id_) {

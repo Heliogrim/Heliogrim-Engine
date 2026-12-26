@@ -10,6 +10,7 @@
 
 import Engine.Asserts;
 import Engine.Async;
+import Engine.Logging;
 
 using namespace hg::engine::graphics;
 using namespace hg;
@@ -50,62 +51,111 @@ u64 TableGrowth::fillSize() const {
 	return pending ? size - sourceSize : 0uLL;
 }
 
+Opt<Buffer> hg::engine::graphics::allocateTableBuffer(
+	ref<const sptr<Device>> device_,
+	const u64 size_,
+	ref<const TableShape> shape_
+) {
+	auto created = Buffer {};
+	// Without a device only the growth is tracked.
+	if (device_ == nullptr) {
+		return SomeVal(std::move(created));
+	}
+
+	const auto usage = vk::BufferUsageFlagBits::eTransferSrc | vk::BufferUsageFlagBits::eTransferDst |
+		vk::BufferUsageFlagBits::eStorageBuffer;
+	const auto info = vk::BufferCreateInfo {
+		vk::BufferCreateFlags(), size_, usage, vk::SharingMode::eExclusive, 0uL, nullptr
+	};
+
+	auto buffer = vk::Buffer {};
+	if (device_->vkDevice().createBuffer(&info, nullptr, &buffer) != vk::Result::eSuccess) {
+		return None;
+	}
+	created.buffer = buffer;
+	created.device = device_->vkDevice();
+	created.size = size_;
+	created.usageFlags = usage;
+
+	const auto properties = MemoryProperties { MemoryProperty::eDeviceLocal };
+	if (memory::allocate(*device_->allocator(), device_, properties, created) != memory::AllocationResult::eSuccess) {
+		created.destroy();
+		return None;
+	}
+	created.bind();
+	return SomeVal(std::move(created));
+}
+
 TableBuffer::~TableBuffer() {
 	_source.destroy();
 	_buffer.destroy();
 }
 
-void TableBuffer::reserve(ref<const sptr<Device>> device_, const u64 required_, ref<const TableShape> shape_) {
+bool TableBuffer::reserve(
+	ref<RetireQueue> queue_,
+	ref<const sptr<Device>> device_,
+	const u64 required_,
+	ref<const TableShape> shape_
+) {
+	return reserve(
+		queue_,
+		required_,
+		shape_,
+		[&device_](const u64 size_, ref<const TableShape> failed_) {
+			return allocateTableBuffer(device_, size_, failed_);
+		}
+	);
+}
+
+bool TableBuffer::reserve(
+	ref<RetireQueue> queue_,
+	const u64 required_,
+	ref<const TableShape> shape_,
+	TableAllocate allocate_
+) {
 	const auto records = _growth.size / shape_.stride;
 	const auto next = grownCapacity(records, std::max(required_, shape_.initial), shape_.factor, shape_.step, shape_.maximum);
 	if (next == records) {
-		return;
+		return true;
 	}
 
 	const auto size = next * shape_.stride;
-	auto created = Buffer {};
-	// Without a device only the growth is tracked.
-	if (device_ != nullptr) {
-		const auto usage = vk::BufferUsageFlagBits::eTransferSrc | vk::BufferUsageFlagBits::eTransferDst |
-			vk::BufferUsageFlagBits::eStorageBuffer;
-		const auto info = vk::BufferCreateInfo { vk::BufferCreateFlags(), size, usage, vk::SharingMode::eExclusive, 0uL, nullptr };
-
-		auto buffer = vk::Buffer {};
-		if (device_->vkDevice().createBuffer(&info, nullptr, &buffer) != vk::Result::eSuccess) {
+	auto created = allocate_(size, shape_);
+	if (not created.has_value()) {
+		if (_growth.size == 0uLL) {
 			::hg::panic(std::format("Failed to allocate {} bytes for the table buffer '{}'", size, shape_.name));
 		}
-
-		created.buffer = buffer;
-		created.device = device_->vkDevice();
-		created.size = size;
-		created.usageFlags = usage;
-
-		const auto properties = MemoryProperties { MemoryProperty::eDeviceLocal };
-		const auto result = memory::allocate(*device_->allocator(), device_, properties, created);
-		if (result != memory::AllocationResult::eSuccess) {
-			// shortcut: a table that cannot grow ends the process, report it to the caller once a scene can shed load.
-			::hg::panic(std::format("Failed to allocate {} bytes for the table buffer '{}'", size, shape_.name));
+		if (size > _failedSize) {
+			_failedSize = size;
+			IM_CORE_ERRORF("Failed to allocate {} bytes for the table buffer '{}'", size, shape_.name);
 		}
-
-		created.bind();
+		return false;
 	}
 
+	_failedSize = 0uLL;
 	auto dropped = Buffer {};
-	withLock(
+	const auto retire = withLock(
 		_lock,
 		[&] {
-			if (_growth.grow(size)) {
+			// By size: without a device every handle is null.
+			const auto inPlace = _growth.size > 0uLL;
+			const auto keep = _growth.grow(size);
+			if (keep) {
 				_source = std::move(_buffer);
 
 			} else {
 				dropped = std::move(_buffer);
 			}
 
-			_buffer = std::move(created);
+			_buffer = std::move(*created);
+			return inPlace && not keep;
 		}
 	);
 
-	dropped.destroy();
+	if (retire) {
+		queue_.defer([buffer = std::move(dropped)]() mutable { buffer.destroy(); });
+	}
+	return true;
 }
 
 void TableBuffer::accept(ref<RetireQueue> queue_) {

@@ -283,6 +283,9 @@ void Graphics::setupHeadless(Opt<FnRef<void(vk::Instance)>> onInstance_, const p
 	_graphicsQueue = _device->graphicsQueue();
 	_transferQueue = _device->transferQueue();
 
+	_pool = make_uptr<pool::GlobalResourcePool>(_device);
+	_pool->setup();
+
 	VkBufferFactory::make(_device);
 	VkTextureFactory::make(_device);
 }
@@ -321,6 +324,11 @@ void Graphics::destroyHeadless(ref<const std::function<void()>> beforeInstance_)
 
 		TextureFactory::destroy();
 		BufferFactory::destroy();
+
+		if (_pool) {
+			_pool->destroy();
+			_pool.reset();
+		}
 
 		// `Device::destroy` destroys and deletes the queues itself
 		_device->destroy();
