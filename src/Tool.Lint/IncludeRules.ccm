@@ -1,0 +1,11 @@
+module;
+
+module Tool.Lint:IncludeRules;
+
+import Engine.Common;
+
+import :Context;
+
+namespace hg::tool::lint {
+	void checkIncludes(ref<Context> context_);
+}

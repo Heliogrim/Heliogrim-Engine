@@ -35,11 +35,33 @@ namespace hg::tool::lint {
 		void report(const StringView rule_, ref<const Token> token_, Opt<Edit>&& fix_ = {});
 	};
 
+	/* the braces and parentheses which are open behind the tokens so far */
+	struct Nesting {
+	public:
+		struct Conditional {
+			/* the count at the `#if`, the start of every branch */
+			s32 saved;
+			/* the highest count which a branch ended with */
+			s32 highest;
+			bool hasElse;
+		};
+
+		s32 open = 0;
+		Vector<Conditional> conditionals;
+
+	public:
+		/* takes every token, the directives too */
+		void add(ref<const Token> token_);
+	};
+
 	[[nodiscard]] bool isOneOf(const StringView text_, const std::initializer_list<StringView> words_) noexcept;
 
 	[[nodiscard]] bool isBlankLine(const StringView line_) noexcept;
 
 	[[nodiscard]] u32 offsetOf(ref<const Source> source_, const StringView view_) noexcept;
+
+	/* whether the extension of path_ is one of a header */
+	[[nodiscard]] bool isHeader(const StringView path_) noexcept;
 
 	/* the line end of line_, `\n` if it has none */
 	[[nodiscard]] StringView lineEnd(ref<const Source> source_, const u32 line_) noexcept;

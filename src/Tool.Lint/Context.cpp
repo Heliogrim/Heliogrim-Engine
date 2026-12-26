@@ -34,6 +34,42 @@ void hg::tool::lint::Context::report(const StringView rule_, ref<const Token> to
 	report(rule_, token_.line, token_.column, std::move(fix_));
 }
 
+void hg::tool::lint::Nesting::add(ref<const Token> token_) {
+	if (token_.kind != TokenKind::eDirective) {
+		if (isOneOf(token_.text, { "{", "(" })) {
+			++open;
+
+		} else if (isOneOf(token_.text, { "}", ")" })) {
+			// a count which is too low can change the program, one which is too high only leaves includes unsorted
+			open = std::max(open - 1, 0);
+		}
+
+		return;
+	}
+
+	const auto name = directive(token_.text);
+	if (name.starts_with("if")) {
+		conditionals.push_back(Conditional { open, 0, false });
+		return;
+	}
+
+	if (conditionals.empty()) {
+		return;
+	}
+
+	auto& conditional = conditionals.back();
+	if (name.starts_with("else") || name.starts_with("elif")) {
+		conditional.highest = std::max(conditional.highest, open);
+		conditional.hasElse = conditional.hasElse || name.starts_with("else");
+		open = conditional.saved;
+
+	} else if (name.starts_with("endif")) {
+		// without `#else` there is the empty branch too
+		open = std::max({ open, conditional.highest, conditional.hasElse ? 0 : conditional.saved });
+		conditionals.pop_back();
+	}
+}
+
 bool hg::tool::lint::isOneOf(const StringView text_, const std::initializer_list<StringView> words_) noexcept {
 	return std::ranges::find(words_, text_) != words_.end();
 }
@@ -44,6 +80,16 @@ bool hg::tool::lint::isBlankLine(const StringView line_) noexcept {
 
 u32 hg::tool::lint::offsetOf(ref<const Source> source_, const StringView view_) noexcept {
 	return static_cast<u32>(view_.data() - source_.text().data());
+}
+
+bool hg::tool::lint::isHeader(const StringView path_) noexcept {
+	const auto dot = path_.find_last_of('.');
+	const auto extension = dot == npos ? StringView {} : path_.substr(dot);
+	const auto lower = [](const char c_) { return c_ >= 'A' && c_ <= 'Z' ? static_cast<char>(c_ - 'A' + 'a') : c_; };
+	return std::ranges::any_of(
+		std::initializer_list<StringView> { ".h", ".hpp", ".hh", ".hxx", ".inl" },
+		[&](const StringView known_) { return std::ranges::equal(extension, known_, {}, lower); }
+	);
 }
 
 StringView hg::tool::lint::lineEnd(ref<const Source> source_, const u32 line_) noexcept {
