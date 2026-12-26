@@ -25,7 +25,7 @@ namespace hg::engine::scheduler::task {
 	 *
 	 * A Task of any [type] with any [lane] should be allocated on a dense head block of tasks to improve cache delay
 	 * A Task of any [type] should be based on internal type [TaskDelegate]
-	 * A Task will be invoked directly without type check of via [TaskDelegate] and get downcast internal
+	 * A Task will be invoked directly without a type check or via [TaskDelegate] and is downcast internally
 	 */
 
 	class TaskDelegate {

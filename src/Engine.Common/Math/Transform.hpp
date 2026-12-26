@@ -68,7 +68,7 @@ namespace hg::math {
 		 *
 		 * @param other_ The transform to move from.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		ref<Transform> operator=(mref<Transform> other_) noexcept;
 
@@ -80,7 +80,7 @@ namespace hg::math {
 		 *
 		 * @param other_ The transform to copy from.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		ref<Transform> operator=(cref<Transform> other_) noexcept;
 

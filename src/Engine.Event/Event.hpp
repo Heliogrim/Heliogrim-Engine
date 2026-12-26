@@ -41,7 +41,7 @@ namespace hg {
 		 * @author Julius
 		 * @date 07.10.2021
 		 *
-		 * @returns True if it succeeds, false if it fails.
+		 * @returns True if the event was canceled, false otherwise.
 		 */
 		[[nodiscard]] virtual bool canceled() const noexcept = 0;
 

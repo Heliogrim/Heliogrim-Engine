@@ -92,7 +92,7 @@ namespace hg::engine::scene {
 	class scene_node_storage;
 
 	/**
-	 * A scene node storage page. This class cannot be inherited..
+	 * A scene node storage page. This class cannot be inherited.
 	 *
 	 * @author Julius
 	 * @date 05.08.2021
@@ -579,12 +579,12 @@ namespace hg::engine::scene {
 
 	private:
 		/**
-		 * Replaces an key-value pair at the given index
+		 * Replaces the key-value pair at the given index
 		 *
 		 * @author Julius
 		 * @date 04.08.2021
 		 *
-		 * @param  idx_ Zero-based index of the.
+		 * @param  idx_ Zero-based index of the pair.
 		 * @param  key_ The key.
 		 * @param  value_ The value.
 		 */
@@ -760,7 +760,7 @@ namespace hg::engine::scene {
 			 */
 			if (_keys[idx_]) {
 				/**
-				 * If index in range, override stored element
+				 * Key exists: override the stored element.
 				 */
 				replace(idx_, key_, std::forward<value_type>(value_));
 			} else {
@@ -1053,7 +1053,7 @@ namespace hg::engine::scene {
 
 	private:
 		/**
-		 * A page key iterator. This class cannot be inherited..
+		 * A page key iterator. This class cannot be inherited.
 		 *
 		 * @author Julius
 		 * @date 05.08.2021
@@ -1070,7 +1070,7 @@ namespace hg::engine::scene {
 
 	private:
 		/**
-		 * A page value iterator. This class cannot be inherited..
+		 * A page value iterator. This class cannot be inherited.
 		 *
 		 * @author Julius
 		 * @date 05.08.2021
@@ -1087,7 +1087,7 @@ namespace hg::engine::scene {
 
 	private:
 		/**
-		 * A page key value iterator. This class cannot be inherited..
+		 * A page key value iterator. This class cannot be inherited.
 		 *
 		 * @author Julius
 		 * @date 05.08.2021
@@ -1528,7 +1528,7 @@ namespace hg::engine::scene {
 		 * @author Julius
 		 * @date 05.08.2021
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		ref<this_type> operator=(cref<this_type>) = delete;
 
@@ -1540,7 +1540,7 @@ namespace hg::engine::scene {
 		 *
 		 * @param  other_ The other.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		ref<this_type> operator=(mref<this_type> other_) noexcept {
 			if (this != &other_) {
@@ -1757,12 +1757,12 @@ namespace hg::engine::scene {
 		}
 
 		/**
-		 * Erases a key-value pair from hybrid structure, otherwise throw
+		 * Erases a key-value pair from the hybrid structure; throws std::out_of_range if the key does not exist.
 		 *
 		 * @author Julius
 		 * @date 16.08.2021
 		 *
-		 * @exception std::Thrown when a Standard error condition occurs.
+		 * @exception std::out_of_range Thrown when the key does not exist.
 		 *
 		 * @param  key_ The key.
 		 */

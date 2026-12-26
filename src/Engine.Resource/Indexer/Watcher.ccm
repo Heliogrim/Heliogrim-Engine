@@ -43,7 +43,7 @@ export namespace hg::engine::res {
 		 * @author Julius
 		 * @date 23.09.2021
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		reference_type operator=(const_reference_type) = delete;
 
@@ -53,7 +53,7 @@ export namespace hg::engine::res {
 		 * @author Julius
 		 * @date 23.09.2021
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		reference_type operator=(mref<value_type>) = delete;
 

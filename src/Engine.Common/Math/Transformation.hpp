@@ -215,7 +215,7 @@ namespace hg::math {
 		 *
 		 * @param  other_ The other.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		reference_type operator=(mref<Transformation> other_) noexcept {
 			if (this != &other_) {

@@ -134,7 +134,7 @@ EffectCompileResult EffectCompiler::compile(
 		request_.tier
 	);
 
-	// An empty artifact signals a failed compose (already logged by the composer).
+	// A missing artifact signals a failed compose (already logged by the composer).
 	if (not artifact.has_value()) {
 		return { .flag = EffectCompileResultFlag::eFailed };
 	}

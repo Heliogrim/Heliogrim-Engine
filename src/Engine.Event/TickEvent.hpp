@@ -59,7 +59,7 @@ namespace hg {
 		 * @author Julius
 		 * @date 08.10.2021
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		reference_type operator=(const_reference_type) = delete;
 
@@ -69,7 +69,7 @@ namespace hg {
 		 * @author Julius
 		 * @date 08.10.2021
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		reference_type operator=(mref<value_type>) = delete;
 

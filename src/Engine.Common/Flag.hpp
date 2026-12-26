@@ -186,7 +186,7 @@ namespace hg {
 		 *
 		 * @param  other_ The other.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		Flag& operator=(const Ty& other_) noexcept {
 			unwrap = static_cast<value_type>(other_);
@@ -201,7 +201,7 @@ namespace hg {
 		 *
 		 * @param other_ The other flag.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		ref<Flag> operator=(_In_ cref<Flag> other_) noexcept {
 
@@ -220,7 +220,7 @@ namespace hg {
 		 *
 		 * @param other_ The other flag.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		ref<Flag> operator=(_In_ mref<Flag> other_) noexcept {
 

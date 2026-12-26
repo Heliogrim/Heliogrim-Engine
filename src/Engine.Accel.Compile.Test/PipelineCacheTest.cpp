@@ -826,7 +826,7 @@ namespace AccelCompile {
 			closer.join();
 			EXPECT_TRUE(destroyed.load());
 
-			// Broken or a result, but it completes
+			// Whether it is broken or a result, it completes
 			std::ignore = hg::await(std::move(future));
 			EXPECT_EQ(backend.creates.load(), 1uL);
 		});

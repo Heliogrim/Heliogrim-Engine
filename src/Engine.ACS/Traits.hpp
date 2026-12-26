@@ -30,7 +30,7 @@ namespace hg {
 	[[nodiscard]] ActorGuid generate_actor_guid();
 
 	/**
-	 * Generates an component unique identifier
+	 * Generates a component unique identifier
 	 * @returns The component unique identifier.
 	 */
 	[[nodiscard]] ComponentGuid generate_component_guid();

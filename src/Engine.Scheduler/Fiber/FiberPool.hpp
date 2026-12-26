@@ -100,7 +100,7 @@ namespace hg::engine::scheduler::fiber {
 		 * @author Julius
 		 * @date 21.10.2021
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		reference_type operator=(const_reference_type) = delete;
 
@@ -110,7 +110,7 @@ namespace hg::engine::scheduler::fiber {
 		 * @author Julius
 		 * @date 21.10.2021
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		reference_type operator=(mref<FiberPool>) noexcept = delete;
 

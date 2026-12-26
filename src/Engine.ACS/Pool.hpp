@@ -150,7 +150,7 @@ namespace hg::engine::acs {
 		}
 
 		/**
-		 * Inserts an or assign
+		 * Inserts or assigns
 		 *
 		 * @author Julius
 		 * @date 30.10.2020

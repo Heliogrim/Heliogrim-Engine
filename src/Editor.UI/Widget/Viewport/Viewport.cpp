@@ -582,7 +582,7 @@ EventReply Viewport::invokeOnKeyUp(ref<const KeyboardEvent> event_) {
 		return EventResponse::eUnhandled;
 	}
 
-	// Early exit on ESC Key to drop focus and ctrl
+	// Consume the ESC key release; focus is dropped on key down.
 	if (event_._key == '\x1B') {
 		return EventResponse::eConsumed;
 	}

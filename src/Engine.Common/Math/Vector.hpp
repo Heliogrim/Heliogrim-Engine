@@ -21,7 +21,7 @@ namespace hg::math {
 	/* Class Forward */
 
 	/**
-	 * A vector 2 t.
+	 * A two-component vector template.
 	 *
 	 * @author Julius
 	 * @date 16.01.2020
@@ -32,7 +32,7 @@ namespace hg::math {
 	class vec2_t;
 
 	/**
-	 * A vector 3 t.
+	 * A three-component vector template.
 	 *
 	 * @author Julius
 	 * @date 16.01.2020
@@ -43,7 +43,7 @@ namespace hg::math {
 	class vec3_t;
 
 	/**
-	 * A vector 4 t.
+	 * A four-component vector template.
 	 *
 	 * @author Julius
 	 * @date 16.01.2020
@@ -56,7 +56,7 @@ namespace hg::math {
 	/* !Class Forward */
 
 	/**
-	 * A vector 2 t.
+	 * A two-component vector template.
 	 *
 	 * @author Julius
 	 * @date 16.01.2020
@@ -530,7 +530,7 @@ namespace hg::math {
 	};
 
 	/**
-	 * A vector 3 t.
+	 * A three-component vector template.
 	 *
 	 * @author Julius
 	 * @date 16.01.2020
@@ -1154,7 +1154,7 @@ namespace hg::math {
 	};
 
 	/**
-	 * A vector 4 t.
+	 * A four-component vector template.
 	 *
 	 * @author Julius
 	 * @date 16.01.2020
@@ -1260,8 +1260,8 @@ namespace hg::math {
 		 * @author Julius
 		 * @date 16.01.2020
 		 *
-		 * @param  xyz_ The xy.
-		 * @param  w_   The z coordinate.
+		 * @param  xyz_ The xyz.
+		 * @param  w_   The w.
 		 */
 		constexpr vec4_t(typename vec3_t<value_type>::const_reference_type& xyz_, const value_type& w_) noexcept :
 			x(xyz_.x),
@@ -2041,7 +2041,7 @@ namespace hg::math {
 	 * @param vec0_ The first vector
 	 * @param vec1_ The second vector
 	 *
-	 * @returns A vector with the maximum values per component.
+	 * @returns A vector with the minimum values per component.
 	 */
 	template <typename T>
 	constexpr vec2_t<T> compMin(
@@ -2063,7 +2063,7 @@ namespace hg::math {
 	 * @param vec0_ The first vector
 	 * @param vec1_ The second vector
 	 *
-	 * @returns A vector with the maximum values per component.
+	 * @returns A vector with the minimum values per component.
 	 */
 	template <typename T>
 	constexpr vec3_t<T> compMin(
@@ -2090,7 +2090,7 @@ namespace hg::math {
 /** . */
 namespace std {
 	/**
-	 * A vector 2 t.
+	 * A hash functor for two-component vectors.
 	 *
 	 * @author Julius
 	 * @date 16.01.2020
@@ -2121,7 +2121,7 @@ namespace std {
 	};
 
 	/**
-	 * A vector 3 t.
+	 * A hash functor for three-component vectors.
 	 *
 	 * @author Julius
 	 * @date 16.01.2020
@@ -2153,7 +2153,7 @@ namespace std {
 	};
 
 	/**
-	 * A vector 4 t.
+	 * A hash functor for four-component vectors.
 	 *
 	 * @author Julius
 	 * @date 16.01.2020

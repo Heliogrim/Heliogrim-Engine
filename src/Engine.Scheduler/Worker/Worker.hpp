@@ -66,7 +66,7 @@ namespace hg::engine::scheduler::worker {
 		 *
 		 * @param  other_ The other.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		Worker& operator=(const Worker& other_) = delete;
 
@@ -78,7 +78,7 @@ namespace hg::engine::scheduler::worker {
 		 *
 		 * @param [in,out] other_ The other.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		Worker& operator=(Worker&& other_) = delete;
 

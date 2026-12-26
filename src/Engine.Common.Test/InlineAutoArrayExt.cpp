@@ -95,7 +95,7 @@ namespace Common::Collection {
 		EXPECT_EQ(toVector(array), (std::vector<size_t> { 0, 1, 2, 3, 4, 5 }));
 	}
 
-	/* Capacity 2 => indices 0..1 live inline, every further index lives in the external storage. */
+	/* Erase tests below use capacity 2 (indices 0..1 inline, rest external) unless noted; the first uses capacity 4 and stays inline. */
 
 	TEST(InlineAutoArrayExt, EraseInlineElementWithoutOverflow) {
 		auto array = InlineAutoArray<size_t, 4> {};

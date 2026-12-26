@@ -53,7 +53,7 @@ namespace hg {
 		 * @author Julius
 		 * @date 24.10.2021
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		ref<Universe> operator=(cref<Universe> other_) = default;
 
@@ -63,7 +63,7 @@ namespace hg {
 		 * @author Julius
 		 * @date 24.10.2021
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		ref<Universe> operator=(mref<Universe> other_) noexcept = default;
 

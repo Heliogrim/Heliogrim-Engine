@@ -66,8 +66,8 @@ namespace hg {
 		 * @author Julius
 		 * @date 06.09.2020
 		 *
-		 * @param  str_ The.
-		 * @param  count_ Number of.
+		 * @param  str_ The characters.
+		 * @param  count_ Number of characters.
 		 *
 		 * @returns A type_id.
 		 */
@@ -86,8 +86,8 @@ namespace hg {
 	 * @author Julius
 	 * @date 06.09.2020
 	 *
-	 * @param  str_ The.
-	 * @param  count_ Number of.
+	 * @param  str_ The characters.
+	 * @param  count_ Number of characters.
 	 *
 	 * @returns The result of the operation.
 	 */

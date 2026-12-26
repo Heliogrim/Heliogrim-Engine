@@ -14,7 +14,7 @@ namespace hg {
 
 	public:
 		/**
-		 * Default constructor
+		 * Constructor taking the session.
 		 *
 		 * @author Julius
 		 * @date 11.10.2021
@@ -61,7 +61,7 @@ namespace hg {
 		 *
 		 * @param  other_ The other.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		BootEvent& operator=(cref<BootEvent> other_) = default;
 
@@ -73,7 +73,7 @@ namespace hg {
 		 *
 		 * @param  other_ The other.
 		 *
-		 * @returns A shallow copy of this.
+		 * @returns A reference to this.
 		 */
 		BootEvent& operator=(BootEvent&& other_) noexcept = default;
 
