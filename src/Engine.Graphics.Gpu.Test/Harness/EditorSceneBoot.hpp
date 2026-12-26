@@ -67,7 +67,8 @@ namespace hg::test::gpu {
 		uptr<Assets> _assets;
 
 		uptr<graphics::cache::GlobalCacheCtrl> _cacheCtrl;
-		uptr<graphics::pool::GlobalResourcePool> _pool;
+		/* The engine's pool, alive until destroyHeadless */
+		nmpt<graphics::pool::GlobalResourcePool> _pool;
 
 		std::filesystem::path _tempRoot;
 
@@ -141,8 +142,7 @@ namespace hg::test::gpu {
 			auto& graphics = *Graphics::get();
 			auto sharedDevice = device();
 			_cacheCtrl = make_uptr<graphics::cache::GlobalCacheCtrl>(make_uptr<graphics::cache::GlobalResourceCache>(sharedDevice));
-			_pool = make_uptr<graphics::pool::GlobalResourcePool>(sharedDevice);
-			_pool->setup();
+			_pool = graphics.pool();
 			graphics::loader::register_loader(_resources->loader(), graphics, *_cacheCtrl, *_pool);
 			graphics::loader::register_importer(_resources->importer(), graphics);
 
@@ -162,7 +162,7 @@ namespace hg::test::gpu {
 			auto& modules = engine.getModules();
 			auto& graphics = *Graphics::get();
 
-			if (_pool && _cacheCtrl && _resources) {
+			if (_cacheCtrl && _resources) {
 				graphics::loader::unregister_importer(_resources->importer(), graphics);
 				graphics::loader::unregister_loader(_resources->loader(), graphics, *_cacheCtrl, *_pool);
 				// Cached resources own views of the pool's atlases: every view must die before the pool
@@ -170,9 +170,7 @@ namespace hg::test::gpu {
 				// Retired values destroy Vulkan objects: free them while the device is alive and before the loader chain goes
 				device()->vkDevice().waitIdle();
 				device()->graphicsQueue()->retire()->drain();
-				_pool->destroy();
 			}
-			_pool.reset();
 			_cacheCtrl.reset();
 
 			std::atomic<u32> done { 0uL };
