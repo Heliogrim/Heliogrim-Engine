@@ -2,6 +2,7 @@
 
 /**/
 
+#include "BindingFixture.hpp"
 #include "RouterFixture.hpp"
 #include "TreeFixture.hpp"
 
@@ -50,45 +51,6 @@ namespace hg::test {
 		public uikit::VerticalLayout {
 	public:
 		using uikit::VerticalLayout::moveBindings;
-	};
-
-	class Binding :
-		public TreeFixture {
-	public:
-		BindingScheduler scheduler;
-		sptr<Window> window = make_sptr<Window>();
-		sptr<uikit::VerticalLayout> panel = make_sptr<uikit::VerticalLayout>();
-		std::chrono::steady_clock::time_point now {};
-
-	public:
-		void SetUp() override {
-			window->setBindingScheduler(&scheduler);
-			window->setContent(panel);
-		}
-
-		u32 run(const std::chrono::milliseconds step_ = 16ms) {
-			now += step_;
-			return scheduler.tick(now);
-		}
-
-		[[nodiscard]] sptr<uikit::Text> mounted() const {
-			auto text = make_sptr<uikit::Text>();
-			panel->addChild(text);
-			return text;
-		}
-
-		[[nodiscard]] static Source<String> counted(ref<u32> reads_) {
-			return poll<String>(
-				[&reads_] {
-					++reads_;
-					return String { "value" };
-				}
-			);
-		}
-
-		static void bindText(ref<uikit::Text> text_, Source<String> source_) {
-			bindSlot<attr::TextData::text>(text_, std::move(source_));
-		}
 	};
 
 	TEST_F(Binding, MountReadsAtOnce) {

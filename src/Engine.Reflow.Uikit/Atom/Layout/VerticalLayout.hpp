@@ -37,6 +37,9 @@ namespace hg::engine::reflow::uikit {
 
 		void clearChildren();
 
+		/** Replaces the children; a widget in both lists is not touched, so its focus, popup and bindings stay. */
+		void replaceChildren(mref<Vector<sptr<Widget>>> next_);
+
 	public:
 		void render(const ptr<ReflowCommandBuffer> cmd_) override;
 
