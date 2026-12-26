@@ -15,52 +15,45 @@ void PropertyService::registerProperty(mref<Property> property_) {
 	_registered.emplace_back(make_uptr<Property>(::hg::move(property_)));
 }
 
-Vector<nmpt<const Property>> PropertyService::fetchPropertiesFor(nmpt<const Actor> actor_) const {
+void PropertyService::appendPropertiesFor(nmpt<const Actor> actor_, ref<Vector<nmpt<const Property>>> into_) const {
 
 	const auto actorClass = actor_->getMetaClass();
 	const auto actorClassId = actorClass->typeId();
 
-	auto result = Vector<nmpt<const Property>> {};
 	for (const auto& property : _registered) {
 		if (property->selector.is<nmpt<const MetaClass>>()) {
 			if (property->selector.as<nmpt<const MetaClass>>()->exact(actorClassId)) {
-				result.emplace_back(property.get());
+				into_.emplace_back(property.get());
 			}
 			continue;
 		}
 
 		if (property->selector.is<Property::selector_fn>()) {
 			if (property->selector.as<Property::selector_fn>()(actor_)) {
-				result.emplace_back(property.get());
+				into_.emplace_back(property.get());
 			}
 			continue;
 		}
 	}
-
-	return result;
 }
 
-Vector<nmpt<const Property>> PropertyService::fetchPropertiesFor(nmpt<const HierarchyComponent> component_) const {
+void PropertyService::appendPropertiesFor(nmpt<const HierarchyComponent> component_, ref<Vector<nmpt<const Property>>> into_) const {
 
 	const auto componentTypeId = component_->getTypeId();
 
-	auto result = Vector<nmpt<const Property>> {};
 	for (const auto& property : _registered) {
 		if (property->selector.is<ComponentTypeId>()) {
 			if (property->selector.as<ComponentTypeId>() == componentTypeId) {
-				result.emplace_back(property.get());
+				into_.emplace_back(property.get());
 			}
 			continue;
 		}
 
 		if (property->selector.is<Property::selector_fn>()) {
 			if (property->selector.as<Property::selector_fn>()(component_)) {
-				result.emplace_back(property.get());
+				into_.emplace_back(property.get());
 			}
 			continue;
 		}
 	}
-
-	return result;
-
 }

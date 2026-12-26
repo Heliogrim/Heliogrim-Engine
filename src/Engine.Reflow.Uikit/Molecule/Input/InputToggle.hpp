@@ -38,6 +38,9 @@ namespace hg::engine::reflow::uikit {
 
 		void tick() override;
 
+	public:
+		void onBindingMissing(const StringView slot_, const bool missing_) override;
+
 	private:
 		engine::reflow::ReflowEventEmitter::handle_type _activeToggleListener;
 		SharedPtr<Widget> _activeContent;
@@ -60,7 +63,7 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] listen_handle_type onInputChange(listen_fn_type<engine::reflow::InputChangeEvent> listenFn_);
 
 	private:
-		// Puts the content of value() in place of the shown child
+		// Puts the content of value() in place of the shown child, neither of them while the value is missing
 		void showContent();
 	};
 

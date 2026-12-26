@@ -284,18 +284,15 @@ EventReply InputText::invokeOnFocus(cref<FocusEvent> event_) {
 
 EventReply InputText::invokeOnBlur(cref<FocusEvent> event_) {
 
-	if (not _edit.composition().empty()) {
-		endTextComposition(_edit);
-	}
-
-	if (isDirty()) {
-		updateValueAndValidity(true, true);
-	}
-
+	TextEditSteps::commitEdit(*this);
 	TextEditSteps::resetPristine(*this);
 
 	showEdit(false);
 	return Input::invokeOnBlur(event_);
+}
+
+void InputText::settleEdit() {
+	TextEditSteps::settle(*this);
 }
 
 void InputText::onEdited() {

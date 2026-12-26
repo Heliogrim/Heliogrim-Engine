@@ -67,6 +67,8 @@ namespace hg::editor::ui {
 
 		engine::reflow::EventReply invokeOnFocus(cref<engine::reflow::FocusEvent> event_) override;
 
+		void settleEdit() override;
+
 		engine::reflow::EventReply invokeOnMouseButtonDown(ref<const engine::reflow::MouseEvent> event_) override;
 
 	public:

@@ -2,6 +2,7 @@
 
 /**/
 
+#include "BindingFixture.hpp"
 #include "RouterFixture.hpp"
 #include "TreeFixture.hpp"
 
@@ -50,45 +51,6 @@ namespace hg::test {
 		public uikit::VerticalLayout {
 	public:
 		using uikit::VerticalLayout::moveBindings;
-	};
-
-	class Binding :
-		public TreeFixture {
-	public:
-		BindingScheduler scheduler;
-		sptr<Window> window = make_sptr<Window>();
-		sptr<uikit::VerticalLayout> panel = make_sptr<uikit::VerticalLayout>();
-		std::chrono::steady_clock::time_point now {};
-
-	public:
-		void SetUp() override {
-			window->setBindingScheduler(&scheduler);
-			window->setContent(panel);
-		}
-
-		u32 run(const std::chrono::milliseconds step_ = 16ms) {
-			now += step_;
-			return scheduler.tick(now);
-		}
-
-		[[nodiscard]] sptr<uikit::Text> mounted() const {
-			auto text = make_sptr<uikit::Text>();
-			panel->addChild(text);
-			return text;
-		}
-
-		[[nodiscard]] static Source<String> counted(ref<u32> reads_) {
-			return poll<String>(
-				[&reads_] {
-					++reads_;
-					return String { "value" };
-				}
-			);
-		}
-
-		static void bindText(ref<uikit::Text> text_, Source<String> source_) {
-			bindSlot<attr::TextData::text>(text_, std::move(source_));
-		}
 	};
 
 	TEST_F(Binding, MountReadsAtOnce) {
@@ -703,11 +665,61 @@ namespace hg::test {
 		});
 		const auto before = toggle->value();
 		const engine::input::event::MouseButtonEvent click { math::ivec2 { 0 }, 0u, false, 0u };
-		const auto content = std::static_pointer_cast<uikit::Text>(toggle->children()->getChild());
 
-		EXPECT_FALSE(content->invokeOnMouseButtonUp(click).isConsumed());
+		EXPECT_FALSE(inactive->invokeOnMouseButtonUp(click).isConsumed());
 		EXPECT_EQ(toggle->value(), before);
 		EXPECT_EQ(changes, 0);
+	}
+
+	TEST_F(Binding, ToggleWithoutAValueShowsNeitherState) {
+		const auto active = make_sptr<uikit::Text>();
+		const auto inactive = make_sptr<uikit::Text>();
+		const auto toggle = uikit::makeInputToggle(clone(active), clone(inactive));
+		panel->addChild(toggle);
+		bool present = false;
+		bool value = true;
+		bindSlot<attr::InputData::value>(*toggle, poll<bool>([&present, &value]() -> Opt<bool> {
+			if (present) {
+				return Some(static_cast<bool>(value));
+			}
+			return None;
+		}));
+		::hg::discard = run();
+		tick(window);
+
+		const auto shown = [&toggle]() {
+			return toggle->children()->getChild();
+		};
+		EXPECT_EQ(shown(), NullWidget::instance());
+		EXPECT_EQ(active->parent(), nullptr);
+		EXPECT_EQ(inactive->parent(), nullptr);
+
+		// A content set meanwhile waits for the value
+		const auto replaced = make_sptr<uikit::Text>();
+		toggle->setActiveContent(clone(replaced));
+		EXPECT_NE(shown(), replaced);
+
+		present = true;
+		::hg::discard = run(1s);
+		tick(window);
+
+		EXPECT_EQ(shown(), replaced);
+
+		present = false;
+		::hg::discard = run(1s);
+		tick(window);
+
+		EXPECT_EQ(shown(), NullWidget::instance());
+		EXPECT_EQ(replaced->parent(), nullptr);
+		EXPECT_EQ(inactive->parent(), nullptr);
+
+		present = true;
+		value = false;
+		::hg::discard = run(1s);
+		tick(window);
+
+		EXPECT_EQ(shown(), inactive);
+		EXPECT_EQ(inactive->parent(), toggle);
 	}
 
 	TEST_F(Binding, SteadyStateAllocatesNothing) {

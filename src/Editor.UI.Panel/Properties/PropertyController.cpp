@@ -13,8 +13,8 @@ PropertyController::PropertyController(ref<EditorUiModel> editor_) :
 	_selectSubscribe(
 		editor_.scene.selected.subscribe(
 			[&](const auto& selection_) {
-				if (_model != nullptr) {
-					_model->changeSubject(selection_);
+				if (_view != nullptr) {
+					_model->changeSubject(selection_, _view->main);
 				}
 			}
 		)
@@ -25,8 +25,8 @@ PropertyController::~PropertyController() {
 }
 
 void PropertyController::setup(mref<PropertyOptions> options_) {
-	_view = makePropertyView(*this);
-	_model = makePropertyModel(*_view, ::hg::move(options_.service));
+	_model = makePropertyModel(::hg::move(options_.service));
+	_view = makePropertyView(*this, _model->sections());
 }
 
 ref<const PropertyModel> PropertyController::getModel() const noexcept {

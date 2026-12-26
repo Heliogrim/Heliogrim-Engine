@@ -39,6 +39,11 @@ void InputToggle::tick() {
 	showContent();
 }
 
+void InputToggle::onBindingMissing(const StringView slot_, const bool missing_) {
+	Input::onBindingMissing(slot_, missing_);
+	showContent();
+}
+
 void InputToggle::setActiveContent(mref<SharedPtr<Widget>> active_) {
 	if (_activeContent != nullptr && _activeContent != NullWidget::instance()) {
 		_activeContent->dropOnClick(_activeToggleListener);
@@ -129,7 +134,9 @@ SharedPtr<InputToggle> uikit::makeInputToggle(
 
 void InputToggle::showContent() {
 
-	const auto& content = getDataAttributes().valueOf<attr::InputData::value>() ? _activeContent : _inactiveContent;
+	const SharedPtr<Widget> none = NullWidget::instance();
+	const auto& content = _missing ? none :
+		getDataAttributes().valueOf<attr::InputData::value>() ? _activeContent : _inactiveContent;
 	if (content == nullptr || _children.getChild() == content) {
 		return;
 	}

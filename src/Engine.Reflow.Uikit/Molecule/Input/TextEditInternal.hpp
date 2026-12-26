@@ -130,6 +130,31 @@ namespace hg::engine::reflow::uikit {
 				field_._edit.reset(field_.shownText());
 			}
 		}
+
+		// Ends the composition and commits what was typed; rejected text stays dirty
+		template <class Field_>
+		static void commitEdit(ref<Field_> field_) {
+			if (not field_._edit.composition().empty()) {
+				endTextComposition(field_._edit);
+			}
+			if (field_.isDirty()) {
+				field_.updateValueAndValidity(true, true);
+			}
+		}
+
+		// Commits, drops what was rejected and keeps the focus
+		template <class Field_>
+		static void settle(ref<Field_> field_) {
+			commitEdit(field_);
+			dropEdit(field_);
+			// A reset of an unchanged text would lose its selection
+			if (field_._edit.displayText() != field_.shownText()) {
+				resetPristine(field_);
+			}
+			// The field may show another object next, undo must not reach back over this point
+			field_._edit.forgetHistory();
+			field_.showEdit(field_.state().isFocus());
+		}
 	};
 
 	/**/

@@ -115,6 +115,30 @@ void VerticalLayout::clearChildren() {
 	markAsPending(true, true);
 }
 
+void VerticalLayout::replaceChildren(mref<Vector<sptr<Widget>>> next_) {
+
+	if (std::ranges::equal(_children, next_)) {
+		return;
+	}
+
+	/* shortcut: linear membership test, a set once lists get large (virtualiser) */
+	for (const auto& child : _children) {
+		if (not std::ranges::contains(next_, child)) {
+			child->setParent(nullptr);
+		}
+	}
+
+	for (const auto& child : next_) {
+		if (not std::ranges::contains(_children, child)) {
+			child->setParent(shared_from_this());
+		}
+	}
+
+	/* Swapped, not moved: the caller gets the old buffer back and reuses it. */
+	_children.swap(next_);
+	markAsPending(true, true);
+}
+
 void VerticalLayout::render(const ptr<ReflowCommandBuffer> cmd_) {
 
 	const ReflowCommandLayer layer { _layoutState, *cmd_ };

@@ -122,6 +122,11 @@ EventReply InputSelect::invokeOnFocus(cref<FocusEvent> event_) {
 	// TODO: Check whether we still need this | Could replace mount button up
 	return Input::invokeOnFocus(event_);
 }
+
+void InputSelect::settleEdit() {
+	closeMenu();
+}
+
 EventReply InputSelect::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
 
 	if (event_._button != 1u || not isEnabled()) {

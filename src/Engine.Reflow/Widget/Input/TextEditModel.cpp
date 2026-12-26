@@ -23,6 +23,10 @@ void TextEditModel::reset(const StringView text_) {
 	_marks = { _text.size(), _text.size() };
 	_composition.clear();
 
+	forgetHistory();
+}
+
+void TextEditModel::forgetHistory() noexcept {
 	_undo.clear();
 	_redo.clear();
 	_typing = false;

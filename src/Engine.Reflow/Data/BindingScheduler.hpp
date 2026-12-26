@@ -31,7 +31,7 @@ namespace hg::engine::reflow {
 	private:
 		/* Detach empties an entry, so that the lists may change while a tick walks them. */
 		/* Own Stream list (deferred changes): an entry is a due mark on a binding, merged and kept while the widget is hidden or
-		 * edited, not a change to apply once, so ApplyQueue does not fit. */
+		 * edited, not a change to apply once, so ApplyQueue does not fit; SceneComponentQueue holds only scene component records. */
 		Vector<ptr<BindingBase>> _attached;
 		Vector<ptr<BindingBase>> _queue;
 		Vector<ptr<BindingBase>> _running;

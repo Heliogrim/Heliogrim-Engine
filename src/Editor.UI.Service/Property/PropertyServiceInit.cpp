@@ -8,6 +8,7 @@
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Common/String/Utf8String.hpp>
 
+#include "PropertyFields.hpp"
 #include "PropertyService.hpp"
 
 import Editor.UI;
@@ -34,6 +35,53 @@ using namespace hg;
 namespace {
 	/** Item title: the asset name, else its storage url; falls back to the guid when the url is not valid UTF-8. */
 	[[nodiscard]] String assetTitle(const StringView name_, ref<const assets::AssetReferenceUrl> url_, ref<const AssetGuid> guid_);
+
+	/** Field read of the root the actor has now; no value without one. */
+	template <class Read_>
+	[[nodiscard]] auto readRoot(Read_ read_) {
+		return [read_](ref<const Actor> actor_) -> Opt<f64> {
+			const auto root = actor_.getRootComponent();
+			if (not root.has_value()) {
+				return None;
+			}
+
+			return SomeVal<f64>(read_(*root));
+		};
+	}
+
+	template <class Write_>
+	[[nodiscard]] auto writeRoot(Write_ write_) {
+		return [write_](ref<Actor> actor_, const f64 value_) {
+			auto root = actor_.getRootComponent();
+			if (root.has_value()) {
+				write_(*root, value_);
+			}
+		};
+	}
+
+	/* What an asset text depends on; a rename of a loaded asset shows only once one of these changes. */
+	struct AssetState {
+		AssetGuid guid {};
+		bool valid = false;
+		bool loaded = false;
+
+		[[nodiscard]] bool operator==(ref<const AssetState>) const = default;
+	};
+
+	[[nodiscard]] AssetState stateOf(ref<const AssetHandle> handle_);
+
+	[[nodiscard]] String guidOrEmpty(ref<const AssetState> state_);
+
+	template <class Handle_>
+	[[nodiscard]] String nameOrGuid(ref<const AssetState> state_);
+
+	[[nodiscard]] u16 materialSlotCount(ref<const StaticGeometryComponent> component_);
+
+	[[nodiscard]] sptr<Widget> makeMaterialSlot(ref<const sptr<PropertyTarget>> target_, const u16 index_);
+
+	/** Lists the assets of Asset_ and writes the picked one to the subject the menu was opened for. */
+	template <class Asset_, class Write_>
+	void bindAssetMenu(ref<InputSelect> input_, ref<const sptr<PropertyTarget>> target_, Write_ write_);
 }
 
 void service::initPropertyService(ref<PropertyService> service_) {
@@ -45,8 +93,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 			.selector = [](Property::selector_fn_arg data_) {
 				return data_.is<nmpt<const Actor>>() && data_.as<nmpt<const Actor>>()->getRootComponent().has_value();
 			},
-			.view = [](Property::view_fn_arg data_) {
-				auto root = data_.as<nmpt<Actor>>()->getRootComponent();
+			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
 				auto grid = make_sptr<uikit::UniformGridLayout>();
 
 				grid->set<attr::BoxLayout::widthGrow>(1.F);
@@ -71,50 +118,29 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputPosX = uikit::makeInputFloat();
 				inputPosX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<Actor>(
 					*inputPosX,
-					poll<f64>(
-						[root]() { return root->getUniverseLocation().into().x; }
-					)
-				);
-				discard = inputPosX->onInputChange(
-					[root](ref<const InputChangeEvent> event_) mutable {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						root->getLocalTransform().location().setX(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					readRoot([](ref<const HierarchyComponent> root_) { return root_.getUniverseLocation().into().x; }),
+					writeRoot([](ref<HierarchyComponent> root_, const f64 value_) { root_.getLocalTransform().location().setX(static_cast<f32>(value_)); })
 				);
 
 				auto inputPosY = uikit::makeInputFloat();
 				inputPosY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<Actor>(
 					*inputPosY,
-					poll<f64>(
-						[root]() { return root->getUniverseLocation().into().y; }
-					)
-				);
-				discard = inputPosY->onInputChange(
-					[root](ref<const InputChangeEvent> event_) mutable {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						root->getLocalTransform().location().setY(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					readRoot([](ref<const HierarchyComponent> root_) { return root_.getUniverseLocation().into().y; }),
+					writeRoot([](ref<HierarchyComponent> root_, const f64 value_) { root_.getLocalTransform().location().setY(static_cast<f32>(value_)); })
 				);
 
 				auto inputPosZ = uikit::makeInputFloat();
 				inputPosZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<Actor>(
 					*inputPosZ,
-					poll<f64>(
-						[root]() { return root->getUniverseLocation().into().z; }
-					)
-				);
-				discard = inputPosZ->onInputChange(
-					[root](ref<const InputChangeEvent> event_) mutable {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						root->getLocalTransform().location().setZ(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					readRoot([](ref<const HierarchyComponent> root_) { return root_.getUniverseLocation().into().z; }),
+					writeRoot([](ref<HierarchyComponent> root_, const f64 value_) { root_.getLocalTransform().location().setZ(static_cast<f32>(value_)); })
 				);
 
 				grid->addChild(hg::move(posLabel));
@@ -130,15 +156,27 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputRotX = uikit::makeInputFloat();
 				inputRotX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				inputRotX->setValue(root->getUniverseRotator().euler().x);
+				bindField<Actor>(
+					*inputRotX,
+					target_,
+					readRoot([](ref<const HierarchyComponent> root_) { return root_.getUniverseRotator().euler().x; })
+				);
 
 				auto inputRotY = uikit::makeInputFloat();
 				inputRotY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				inputRotY->setValue(root->getUniverseRotator().euler().y);
+				bindField<Actor>(
+					*inputRotY,
+					target_,
+					readRoot([](ref<const HierarchyComponent> root_) { return root_.getUniverseRotator().euler().y; })
+				);
 
 				auto inputRotZ = uikit::makeInputFloat();
 				inputRotZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				inputRotZ->setValue(root->getUniverseRotator().euler().z);
+				bindField<Actor>(
+					*inputRotZ,
+					target_,
+					readRoot([](ref<const HierarchyComponent> root_) { return root_.getUniverseRotator().euler().z; })
+				);
 
 				grid->addChild(hg::move(rotLabel));
 				for (auto&& item : { inputRotX, inputRotY, inputRotZ }) {
@@ -159,8 +197,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 			.selector = [](Property::selector_fn_arg data_) {
 				return data_.is<nmpt<const HierarchyComponent>>() && data_.as<nmpt<const HierarchyComponent>>() != nullptr;
 			},
-			.view = [](Property::view_fn_arg data_) {
-				const auto component = data_.as<nmpt<HierarchyComponent>>();
+			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
 				auto grid = make_sptr<uikit::UniformGridLayout>();
 
 				grid->set<attr::BoxLayout::widthGrow>(1.F);
@@ -183,50 +220,29 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputPosX = uikit::makeInputFloat();
 				inputPosX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<HierarchyComponent>(
 					*inputPosX,
-					poll<f64>(
-						[component]() { return component->getLocalTransform().location().into().x; }
-					)
-				);
-				discard = inputPosX->onInputChange(
-					[component](ref<const InputChangeEvent> event_) {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().location().setX(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().location().into().x); },
+					[](ref<HierarchyComponent> component_, const f64 value_) { component_.getLocalTransform().location().setX(static_cast<f32>(value_)); }
 				);
 
 				auto inputPosY = uikit::makeInputFloat();
 				inputPosY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<HierarchyComponent>(
 					*inputPosY,
-					poll<f64>(
-						[component]() { return component->getLocalTransform().location().into().y; }
-					)
-				);
-				discard = inputPosY->onInputChange(
-					[component](ref<const InputChangeEvent> event_) {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().location().setY(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().location().into().y); },
+					[](ref<HierarchyComponent> component_, const f64 value_) { component_.getLocalTransform().location().setY(static_cast<f32>(value_)); }
 				);
 
 				auto inputPosZ = uikit::makeInputFloat();
 				inputPosZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<HierarchyComponent>(
 					*inputPosZ,
-					poll<f64>(
-						[component]() { return component->getLocalTransform().location().into().z; }
-					)
-				);
-				discard = inputPosZ->onInputChange(
-					[component](ref<const InputChangeEvent> event_) {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().location().setZ(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().location().into().z); },
+					[](ref<HierarchyComponent> component_, const f64 value_) { component_.getLocalTransform().location().setZ(static_cast<f32>(value_)); }
 				);
 
 				grid->addChild(hg::move(posLabel));
@@ -242,50 +258,29 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputRotX = uikit::makeInputFloat();
 				inputRotX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<HierarchyComponent>(
 					*inputRotX,
-					poll<f64>(
-						[component]() { return component->getLocalTransform().rotator().euler().x; }
-					)
-				);
-				discard = inputRotX->onInputChange(
-					[component](ref<const InputChangeEvent> event_) {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().rotator().setPitch(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().rotator().euler().x); },
+					[](ref<HierarchyComponent> component_, const f64 value_) { component_.getLocalTransform().rotator().setPitch(static_cast<f32>(value_)); }
 				);
 
 				auto inputRotY = uikit::makeInputFloat();
 				inputRotY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<HierarchyComponent>(
 					*inputRotY,
-					poll<f64>(
-						[component]() { return component->getLocalTransform().rotator().euler().y; }
-					)
-				);
-				discard = inputRotY->onInputChange(
-					[component](ref<const InputChangeEvent> event_) {
-						const auto target = std::static_pointer_cast<uikit::InputFloat>(event_.target);
-						component->getLocalTransform().rotator().setYaw(target->value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().rotator().euler().y); },
+					[](ref<HierarchyComponent> component_, const f64 value_) { component_.getLocalTransform().rotator().setYaw(static_cast<f32>(value_)); }
 				);
 
 				auto inputRotZ = uikit::makeInputFloat();
 				inputRotZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<HierarchyComponent>(
 					*inputRotZ,
-					poll<f64>(
-						[component]() { return component->getLocalTransform().rotator().euler().z; }
-					)
-				);
-				discard = inputRotZ->onInputChange(
-					[component](ref<const InputChangeEvent> event_) {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().rotator().setRoll(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().rotator().euler().z); },
+					[](ref<HierarchyComponent> component_, const f64 value_) { component_.getLocalTransform().rotator().setRoll(static_cast<f32>(value_)); }
 				);
 
 				grid->addChild(hg::move(rotLabel));
@@ -301,50 +296,29 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 				auto inputScaleX = uikit::makeInputFloat();
 				inputScaleX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<HierarchyComponent>(
 					*inputScaleX,
-					poll<f64>(
-						[component]() { return component->getLocalTransform().scale().x; }
-					)
-				);
-				discard = inputScaleX->onInputChange(
-					[component](ref<const InputChangeEvent> event_) {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().scale().setX(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().scale().x); },
+					[](ref<HierarchyComponent> component_, const f64 value_) { component_.getLocalTransform().scale().setX(static_cast<f32>(value_)); }
 				);
 
 				auto inputScaleY = uikit::makeInputFloat();
 				inputScaleY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<HierarchyComponent>(
 					*inputScaleY,
-					poll<f64>(
-						[component]() { return component->getLocalTransform().scale().y; }
-					)
-				);
-				discard = inputScaleY->onInputChange(
-					[component](ref<const InputChangeEvent> event_) {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().scale().setY(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().scale().y); },
+					[](ref<HierarchyComponent> component_, const f64 value_) { component_.getLocalTransform().scale().setY(static_cast<f32>(value_)); }
 				);
 
 				auto inputScaleZ = uikit::makeInputFloat();
 				inputScaleZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-				bindSlot<attr::InputData::value>(
+				bindField<HierarchyComponent>(
 					*inputScaleZ,
-					poll<f64>(
-						[component]() { return component->getLocalTransform().scale().z; }
-					)
-				);
-				discard = inputScaleZ->onInputChange(
-					[component](ref<const InputChangeEvent> event_) {
-						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().scale().setZ(target.value());
-						return EventResponse::eConsumed;
-					}
+					target_,
+					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().scale().z); },
+					[](ref<HierarchyComponent> component_, const f64 value_) { component_.getLocalTransform().scale().setZ(static_cast<f32>(value_)); }
 				);
 
 				grid->addChild(hg::move(scaleLabel));
@@ -367,9 +341,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				return data_.is<nmpt<const HierarchyComponent>>() && data_.as<nmpt<const HierarchyComponent>>() != nullptr &&
 					IsType<CameraComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
-			.view = [](Property::view_fn_arg data_) {
-				const auto component = Cast<CameraComponent>(data_.as<nmpt<HierarchyComponent>>());
-
+			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
 
@@ -388,7 +360,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto input = uikit::makeInputFloat();
 					input->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					input->setValue(component->getAspectRatio());
+					bindField<CameraComponent>(
+						*input,
+						target_,
+						[](ref<const CameraComponent> subject_) { return static_cast<f64>(subject_.getAspectRatio()); }
+					);
 
 					row->addChild(hg::move(label));
 					row->addChild(hg::move(input));
@@ -416,17 +392,12 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					inactive->setText("Free");
 
 					auto input = uikit::makeInputToggle(::hg::move(active), ::hg::move(inactive), false);
-					bindSlot<attr::InputData::value>(
+					bindField<CameraComponent>(
 						*input,
-						poll<bool>(
-							[component]() { return component->isAspectLocked(); }
-						)
-					);
-					discard = input->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputToggle>>(event_.target.get());
-							component->lockAspectRatio(target.value());
-							return EventResponse::eConsumed;
+						target_,
+						[](ref<const CameraComponent> subject_) { return subject_.isAspectLocked(); },
+						[](ref<CameraComponent> subject_, const bool value_) {
+							subject_.lockAspectRatio(value_);
 						}
 					);
 
@@ -465,15 +436,27 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto inputX = uikit::makeInputFloat();
 					inputX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					inputX->setValue(component->offset().x);
+					bindField<CameraComponent>(
+						*inputX,
+						target_,
+						[](ref<const CameraComponent> subject_) { return static_cast<f64>(subject_.offset().x); }
+					);
 
 					auto inputY = uikit::makeInputFloat();
 					inputY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					inputY->setValue(component->offset().y);
+					bindField<CameraComponent>(
+						*inputY,
+						target_,
+						[](ref<const CameraComponent> subject_) { return static_cast<f64>(subject_.offset().y); }
+					);
 
 					auto inputZ = uikit::makeInputFloat();
 					inputZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					inputZ->setValue(component->offset().z);
+					bindField<CameraComponent>(
+						*inputZ,
+						target_,
+						[](ref<const CameraComponent> subject_) { return static_cast<f64>(subject_.offset().z); }
+					);
 
 					grid->addChild(hg::move(label));
 					for (auto&& item : { inputX, inputY, inputZ }) {
@@ -503,21 +486,16 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					inactive->setText("Perspective");
 
 					auto input = uikit::makeInputToggle(::hg::move(active), ::hg::move(inactive), false);
-					bindSlot<attr::InputData::value>(
+					bindField<CameraComponent>(
 						*input,
-						poll<bool>(
-							[component]() { return component->getProjectMode() == graphics::CameraProjectionMode::eOrthographic; }
-						)
-					);
-					discard = input->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputToggle>>(event_.target.get());
-							component->setProjectMode(
-								target.value() ?
+						target_,
+						[](ref<const CameraComponent> subject_) { return subject_.getProjectMode() == graphics::CameraProjectionMode::eOrthographic; },
+						[](ref<CameraComponent> subject_, const bool value_) {
+							subject_.setProjectMode(
+								value_ ?
 								graphics::CameraProjectionMode::eOrthographic :
 								graphics::CameraProjectionMode::ePerspective
 							);
-							return EventResponse::eConsumed;
 						}
 					);
 
@@ -551,19 +529,14 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					inactive->setText("First Person");
 
 					auto input = uikit::makeInputToggle(::hg::move(active), ::hg::move(inactive), false);
-					bindSlot<attr::InputData::value>(
+					bindField<CameraComponent>(
 						*input,
-						poll<bool>(
-							[component]() { return component->getViewMode() == graphics::CameraViewMode::eLookAt; }
-						)
-					);
-					discard = input->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputToggle>>(event_.target.get());
-							component->setViewMode(
-								target.value() ? graphics::CameraViewMode::eLookAt : graphics::CameraViewMode::eFirstPerson
+						target_,
+						[](ref<const CameraComponent> subject_) { return subject_.getViewMode() == graphics::CameraViewMode::eLookAt; },
+						[](ref<CameraComponent> subject_, const bool value_) {
+							subject_.setViewMode(
+								value_ ? graphics::CameraViewMode::eLookAt : graphics::CameraViewMode::eFirstPerson
 							);
-							return EventResponse::eConsumed;
 						}
 					);
 
@@ -592,9 +565,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				return data_.is<nmpt<const HierarchyComponent>>() && data_.as<nmpt<const HierarchyComponent>>() != nullptr &&
 					IsType<DirectionalLightComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
-			.view = [](Property::view_fn_arg data_) {
-				const auto component = Cast<DirectionalLightComponent>(data_.as<nmpt<HierarchyComponent>>());
-
+			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
 
@@ -624,51 +595,36 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto inputR = uikit::makeInputFloat();
 					inputR->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputR->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 1.F });
-					bindSlot<attr::InputData::value>(
+					bindField<DirectionalLightComponent>(
 						*inputR,
-						poll<f64>(
-							[component]() { return component->_luminance.r; }
-						)
-					);
-					::hg::discard = inputR->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-							component->_luminance.setX(target.value());
-							return EventResponse::eConsumed;
+						target_,
+						[](ref<const DirectionalLightComponent> subject_) { return static_cast<f64>(subject_._luminance.r); },
+						[](ref<DirectionalLightComponent> subject_, const f64 value_) {
+							subject_._luminance.setX(static_cast<f32>(value_));
 						}
 					);
 
 					auto inputG = uikit::makeInputFloat();
 					inputG->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputG->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 1.F });
-					bindSlot<attr::InputData::value>(
+					bindField<DirectionalLightComponent>(
 						*inputG,
-						poll<f64>(
-							[component]() { return component->_luminance.g; }
-						)
-					);
-					::hg::discard = inputG->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-							component->_luminance.setY(target.value());
-							return EventResponse::eConsumed;
+						target_,
+						[](ref<const DirectionalLightComponent> subject_) { return static_cast<f64>(subject_._luminance.g); },
+						[](ref<DirectionalLightComponent> subject_, const f64 value_) {
+							subject_._luminance.setY(static_cast<f32>(value_));
 						}
 					);
 
 					auto inputB = uikit::makeInputFloat();
 					inputB->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputB->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 1.F });
-					bindSlot<attr::InputData::value>(
+					bindField<DirectionalLightComponent>(
 						*inputB,
-						poll<f64>(
-							[component]() { return component->_luminance.b; }
-						)
-					);
-					::hg::discard = inputB->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-							component->_luminance.setZ(target.value());
-							return EventResponse::eConsumed;
+						target_,
+						[](ref<const DirectionalLightComponent> subject_) { return static_cast<f64>(subject_._luminance.b); },
+						[](ref<DirectionalLightComponent> subject_, const f64 value_) {
+							subject_._luminance.setZ(static_cast<f32>(value_));
 						}
 					);
 
@@ -705,49 +661,34 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto inputX = uikit::makeInputFloat();
 					inputX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					bindSlot<attr::InputData::value>(
+					bindField<DirectionalLightComponent>(
 						*inputX,
-						poll<f64>(
-							[component]() { return component->_direction.pitch(); }
-						)
-					);
-					::hg::discard = inputX->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-							component->_direction.setPitch(target.value());
-							return EventResponse::eConsumed;
+						target_,
+						[](ref<const DirectionalLightComponent> subject_) { return static_cast<f64>(subject_._direction.pitch()); },
+						[](ref<DirectionalLightComponent> subject_, const f64 value_) {
+							subject_._direction.setPitch(static_cast<f32>(value_));
 						}
 					);
 
 					auto inputY = uikit::makeInputFloat();
 					inputY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					bindSlot<attr::InputData::value>(
+					bindField<DirectionalLightComponent>(
 						*inputY,
-						poll<f64>(
-							[component]() { return component->_direction.yaw(); }
-						)
-					);
-					::hg::discard = inputY->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-							component->_direction.setYaw(target.value());
-							return EventResponse::eConsumed;
+						target_,
+						[](ref<const DirectionalLightComponent> subject_) { return static_cast<f64>(subject_._direction.yaw()); },
+						[](ref<DirectionalLightComponent> subject_, const f64 value_) {
+							subject_._direction.setYaw(static_cast<f32>(value_));
 						}
 					);
 
 					auto inputZ = uikit::makeInputFloat();
 					inputZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					bindSlot<attr::InputData::value>(
+					bindField<DirectionalLightComponent>(
 						*inputZ,
-						poll<f64>(
-							[component]() { return component->_direction.roll(); }
-						)
-					);
-					::hg::discard = inputZ->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-							component->_direction.setRoll(target.value());
-							return EventResponse::eConsumed;
+						target_,
+						[](ref<const DirectionalLightComponent> subject_) { return static_cast<f64>(subject_._direction.roll()); },
+						[](ref<DirectionalLightComponent> subject_, const f64 value_) {
+							subject_._direction.setRoll(static_cast<f32>(value_));
 						}
 					);
 
@@ -774,9 +715,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				return data_.is<nmpt<const HierarchyComponent>>() && data_.as<nmpt<const HierarchyComponent>>() != nullptr &&
 					IsType<PointLightComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
-			.view = [](Property::view_fn_arg data_) {
-				const auto component = Cast<PointLightComponent>(data_.as<nmpt<HierarchyComponent>>());
-
+			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
 
@@ -806,31 +745,28 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto inputR = uikit::makeInputFloat();
 					inputR->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputR->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					bindSlot<attr::InputData::value>(
+					bindField<PointLightComponent>(
 						*inputR,
-						poll<f64>(
-							[component]() { return component->_luminance.r; }
-						)
+						target_,
+						[](ref<const PointLightComponent> subject_) { return static_cast<f64>(subject_._luminance.r); }
 					);
 
 					auto inputG = uikit::makeInputFloat();
 					inputG->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputG->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					bindSlot<attr::InputData::value>(
+					bindField<PointLightComponent>(
 						*inputG,
-						poll<f64>(
-							[component]() { return component->_luminance.g; }
-						)
+						target_,
+						[](ref<const PointLightComponent> subject_) { return static_cast<f64>(subject_._luminance.g); }
 					);
 
 					auto inputB = uikit::makeInputFloat();
 					inputB->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputB->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					bindSlot<attr::InputData::value>(
+					bindField<PointLightComponent>(
 						*inputB,
-						poll<f64>(
-							[component]() { return component->_luminance.b; }
-						)
+						target_,
+						[](ref<const PointLightComponent> subject_) { return static_cast<f64>(subject_._luminance.b); }
 					);
 
 					grid->addChild(hg::move(label));
@@ -856,11 +792,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto input = uikit::makeInputFloat();
 					input->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					bindSlot<attr::InputData::value>(
+					bindField<PointLightComponent>(
 						*input,
-						poll<f64>(
-							[component]() { return component->_distanceLimit; }
-						)
+						target_,
+						[](ref<const PointLightComponent> subject_) { return static_cast<f64>(subject_._distanceLimit); }
 					);
 
 					row->addChild(hg::move(label));
@@ -884,20 +819,14 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				return data_.is<nmpt<const HierarchyComponent>>() && data_.as<nmpt<const HierarchyComponent>>() != nullptr &&
 					IsType<SkyboxComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
-			.view = [](Property::view_fn_arg data_) {
-				const auto component = Cast<SkyboxComponent>(data_.as<nmpt<HierarchyComponent>>());
-
+			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
-
-				/**/
 
 				{
 					auto row = make_sptr<uikit::HorizontalLayout>();
 					row->set<attr::BoxLayout::widthGrow>(1.F);
-					row->set<attr::FlexLayout::justify>(
-						ReflowSpacing::eSpaceBetween
-					);
+					row->set<attr::FlexLayout::justify>(ReflowSpacing::eSpaceBetween);
 
 					auto label = make_sptr<uikit::Text>();
 					label->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
@@ -906,66 +835,47 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto input = uikit::makeInputText();
 					bindSlot<attr::InputData::value>(
 						*input,
-						poll<String>(
-							[component]() {
-								const auto& asset = component->getSkyboxGeometry();
-								return asset.isValid() ? encodeGuid4228(asset.getAssetGuid()) : "";
-							}
-						)
+						target_->read<SkyboxComponent>(
+							[](ref<const SkyboxComponent> subject_) { return stateOf(subject_.getSkyboxGeometry()); }
+						) | map(guidOrEmpty)
 					);
+					input->disable();
 
 					row->addChild(hg::move(label));
 					row->addChild(hg::move(input));
-
 					list->addChild(hg::move(row));
 				}
 
-				/**/
-
 				{
 					auto grid = make_sptr<uikit::UniformGridLayout>();
-
 					grid->set<attr::BoxLayout::widthGrow>(1.F);
-					grid->set<attr::GridCell::cellMinHeight>(
-						{ ReflowUnitType::eAbsolute, 40.F }
-					);
-					grid->set<attr::GridCell::cellMaxHeight>(
-						{ ReflowUnitType::eAbsolute, 40.F }
-					);
-					grid->set<attr::GridCell::cellMinWidth>(
-						{ ReflowUnitType::eRelative, 1.F / 3.F }
-					);
-					grid->set<attr::GridCell::cellMaxWidth>(
-						{ ReflowUnitType::eRelative, 1.F / 3.F }
-					);
+					grid->set<attr::GridCell::cellMinHeight>({ ReflowUnitType::eAbsolute, 40.F });
+					grid->set<attr::GridCell::cellMaxHeight>({ ReflowUnitType::eAbsolute, 40.F });
+					grid->set<attr::GridCell::cellMinWidth>({ ReflowUnitType::eRelative, 1.F / 3.F });
+					grid->set<attr::GridCell::cellMaxWidth>({ ReflowUnitType::eRelative, 1.F / 3.F });
 
-					auto label = make_sptr<uikit::Text>();
-					label->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
-					label->setText("Materials");
+					auto materials = make_sptr<uikit::Text>();
+					materials->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
+					materials->setText("Materials");
 
-					auto slotLabel = make_sptr<uikit::Text>();
-					slotLabel->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
-					slotLabel->setText("Slot #1");
+					auto slot = make_sptr<uikit::Text>();
+					slot->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
+					slot->setText("Slot #1");
 
 					auto input = uikit::makeInputText();
 					bindSlot<attr::InputData::value>(
 						*input,
-						poll<String>(
-							[component]() {
-								const auto& asset = component->getSkyboxMaterial();
-								return asset.isValid() ? encodeGuid4228(asset.getAssetGuid()) : "";
-							}
-						)
+						target_->read<SkyboxComponent>(
+							[](ref<const SkyboxComponent> subject_) { return stateOf(subject_.getSkyboxMaterial()); }
+						) | map(guidOrEmpty)
 					);
+					input->disable();
 
-					grid->addChild(hg::move(label));
-					grid->addChild(hg::move(slotLabel));
+					grid->addChild(hg::move(materials));
+					grid->addChild(hg::move(slot));
 					grid->addChild(hg::move(input));
-
 					list->addChild(hg::move(grid));
 				}
-
-				/**/
 
 				return list;
 			}
@@ -980,9 +890,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				return data_.is<nmpt<const HierarchyComponent>>() && data_.as<nmpt<const HierarchyComponent>>() != nullptr &&
 					IsType<SpotLightComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
-			.view = [](Property::view_fn_arg data_) {
-				const auto component = Cast<SpotLightComponent>(data_.as<nmpt<HierarchyComponent>>());
-
+			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
 
@@ -1012,31 +920,28 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto inputR = uikit::makeInputFloat();
 					inputR->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputR->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					bindSlot<attr::InputData::value>(
+					bindField<SpotLightComponent>(
 						*inputR,
-						poll<f64>(
-							[component]() { return component->_luminance.r; }
-						)
+						target_,
+						[](ref<const SpotLightComponent> subject_) { return static_cast<f64>(subject_._luminance.r); }
 					);
 
 					auto inputG = uikit::makeInputFloat();
 					inputG->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputG->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					bindSlot<attr::InputData::value>(
+					bindField<SpotLightComponent>(
 						*inputG,
-						poll<f64>(
-							[component]() { return component->_luminance.g; }
-						)
+						target_,
+						[](ref<const SpotLightComponent> subject_) { return static_cast<f64>(subject_._luminance.g); }
 					);
 
 					auto inputB = uikit::makeInputFloat();
 					inputB->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputB->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					bindSlot<attr::InputData::value>(
+					bindField<SpotLightComponent>(
 						*inputB,
-						poll<f64>(
-							[component]() { return component->_luminance.b; }
-						)
+						target_,
+						[](ref<const SpotLightComponent> subject_) { return static_cast<f64>(subject_._luminance.b); }
 					);
 
 					grid->addChild(hg::move(label));
@@ -1062,11 +967,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto input = uikit::makeInputFloat();
 					input->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					bindSlot<attr::InputData::value>(
+					bindField<SpotLightComponent>(
 						*input,
-						poll<f64>(
-							[component]() { return component->_distanceLimit; }
-						)
+						target_,
+						[](ref<const SpotLightComponent> subject_) { return static_cast<f64>(subject_._distanceLimit); }
 					);
 
 					row->addChild(hg::move(label));
@@ -1090,11 +994,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto input = uikit::makeInputFloat();
 					input->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					bindSlot<attr::InputData::value>(
+					bindField<SpotLightComponent>(
 						*input,
-						poll<f64>(
-							[component]() { return component->_innerCone; }
-						)
+						target_,
+						[](ref<const SpotLightComponent> subject_) { return static_cast<f64>(subject_._innerCone); }
 					);
 
 					row->addChild(hg::move(label));
@@ -1118,11 +1021,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 
 					auto input = uikit::makeInputFloat();
 					input->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-					bindSlot<attr::InputData::value>(
+					bindField<SpotLightComponent>(
 						*input,
-						poll<f64>(
-							[component]() { return component->_outerCone; }
-						)
+						target_,
+						[](ref<const SpotLightComponent> subject_) { return static_cast<f64>(subject_._outerCone); }
 					);
 
 					row->addChild(hg::move(label));
@@ -1146,227 +1048,82 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				return data_.is<nmpt<const HierarchyComponent>>() && data_.as<nmpt<const HierarchyComponent>>() != nullptr &&
 					IsType<StaticGeometryComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
-			.view = [](Property::view_fn_arg data_) {
-				const auto component = Cast<StaticGeometryComponent>(data_.as<nmpt<HierarchyComponent>>());
-
+			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
-
-				/**/
 
 				{
 					auto row = make_sptr<uikit::HorizontalLayout>();
 					row->set<attr::BoxLayout::widthGrow>(1.F);
-					row->set<attr::FlexLayout::justify>(
-						ReflowSpacing::eSpaceBetween
-					);
+					row->set<attr::FlexLayout::justify>(ReflowSpacing::eSpaceBetween);
 
 					auto label = make_sptr<uikit::Text>();
 					label->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
 					label->setText("Geometry Asset");
 
-					/*
-					auto input = make_sptr<uikit::Text>();
-					input->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
-					input->setText(
-						component->getStaticGeometry().getAssetRef<>().map_or(
-							[](const auto& asset_) {
-								return asset_.getAssetName();
-							},
-							encodeGuid4228(component->getStaticGeometry().getAssetGuid())
-						)
-					);
-					*/
-
 					auto input = makeInputSelect();
 					bindSlot<attr::InputData::value>(
 						*input,
-						poll<String>(
-							[component]() {
-								return component->getStaticGeometry().getAssetRef<>().map_or_else(
-									[](const auto& asset_) {
-										return asset_.getAssetName();
-									},
-									[component]() {
-										return encodeGuid4228(component->getStaticGeometry().getAssetGuid());
-									}
-								);
-							}
-						)
+						target_->read<StaticGeometryComponent>(
+							[](ref<const StaticGeometryComponent> subject_) { return stateOf(subject_.getStaticGeometry()); }
+						) | map(nameOrGuid<StaticGeometryAssetHandle>)
 					);
-					::hg::discard = input->onSelectMenu(
-						[component, index = 0uL](ref<const SelectMenuEvent> event_) {
-
-							auto& builder = event_.builder;
-							const auto& assetRegistry = static_cast<ref<const assets::AssetRegistry>>(
-								*Assets::get()->getRegistry()
-							);
-
-							auto geometryAssets = Vector<nmpt<assets::Asset>> {};
-							assetRegistry.findAssetsByType(::hg::refl::TypeId<assets::StaticGeometry>(), geometryAssets);
-
-							/**/
-
-							for (const auto& geometry : geometryAssets) {
-
-								const auto name = geometry->getAssetName();
-								const auto& url = geometry->getAssetStorageUrl();
-
-								auto item = builder.addItem(encodeGuid4228(geometry->getAssetGuid()));
-								item.setTitle(assetTitle(name, url, geometry->getAssetGuid()));
-
-								item.setAction(
-									[component, geometryGuid = geometry->getAssetGuid()] {
-
-										const auto result = Heliogrim::assets().find<StaticGeometryAssetHandle>(geometryGuid);
-										component->setStaticGeometry(result.value);
-										return true;
-									}
-								);
-
-							}
-
-							return EventResponse::eHandled;
+					bindAssetMenu<assets::StaticGeometry>(
+						*input,
+						target_,
+						[](ref<StaticGeometryComponent> subject_, ref<const AssetGuid> guid_) {
+							const auto result = Heliogrim::assets().find<StaticGeometryAssetHandle>(guid_);
+							::hg::discard = subject_.setStaticGeometry(result.value);
 						}
 					);
 
 					row->addChild(hg::move(label));
 					row->addChild(hg::move(input));
-
 					list->addChild(hg::move(row));
 				}
 
-				/**/
-
 				{
-					auto grid = make_sptr<uikit::UniformGridLayout>();
+					auto row = make_sptr<uikit::HorizontalLayout>();
+					row->set<attr::BoxLayout::widthGrow>(1.F);
+					row->set<attr::BoxLayout::padding>(Padding { 4.F });
 
-					grid->set<attr::BoxLayout::widthGrow>(1.F);
-					grid->set<attr::GridCell::cellMinHeight>(
-						{ ReflowUnitType::eAbsolute, 40.F }
-					);
-					grid->set<attr::GridCell::cellMaxHeight>(
-						{ ReflowUnitType::eAbsolute, 40.F }
-					);
-					grid->set<attr::GridCell::cellMinWidth>(
-						{ ReflowUnitType::eRelative, 1.F / 3.F }
-					);
-					grid->set<attr::GridCell::cellMaxWidth>(
-						{ ReflowUnitType::eRelative, 1.F / 3.F }
-					);
+					auto materials = make_sptr<uikit::Text>();
+					materials->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
+					materials->setText("Materials");
 
-					auto label = make_sptr<uikit::Text>();
-					label->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
-					label->setText("Materials");
+					auto left = make_sptr<uikit::BoxLayout>();
+					left->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eRelative, 1.F / 3.F });
+					left->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eRelative, 1.F / 3.F });
+					left->set<attr::BoxLayout::minHeight>({ ReflowUnitType::eAbsolute, 40.F });
+					left->set<attr::BoxLayout::maxHeight>({ ReflowUnitType::eAbsolute, 40.F });
+					left->set<attr::BoxLayout::placement>(ReflowPlacement::eMiddleLeft);
+					left->setChild(hg::move(materials));
 
-					grid->addChild(hg::move(label));
-
-					const auto& asset = component->getStaticGeometry();
-					const auto& materials = component->getInstanceMaterials();
-
-					if (asset.isValid() && asset.getAssetRef()->getMeshMaterialCount() > 0uL) {
-
-						auto slotLabel = make_sptr<uikit::Text>();
-						slotLabel->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
-						slotLabel->setText("Slot #1");
-
-						auto input = makeInputSelect();
-						bindSlot<attr::InputData::value>(
-							*input,
-							poll<String>(
-								[component, index = 0uL]() {
-
-									const auto& materials = component->getInstanceMaterials();
-									if (materials.size() < index || materials[index] == None || not materials[index]->isValid()) {
-										return String { "Unset" };
+					auto slots = make_sptr<uikit::VerticalLayout>();
+					slots->set<attr::BoxLayout::widthGrow>(1.F);
+					bindChildren(
+						*slots,
+						listOf(
+							target_->read<StaticGeometryComponent>(materialSlotCount) | map(
+								[](const u16 count_) {
+									auto indices = Vector<u16> {};
+									for (auto idx = u16 { 0u }; idx < count_; ++idx) {
+										indices.push_back(idx);
 									}
-
-									const auto& material = materials[index].value();
-									return material.getAssetRef<>().map_or_else(
-										[](const auto& asset_) {
-											return asset_.getAssetName();
-										},
-										[&material]() {
-											return encodeGuid4228(material.getAssetGuid());
-										}
-									);
+									return indices;
 								}
-							)
-						);
-						::hg::discard = input->onSelectMenu(
-							[component, index = 0uL](ref<const SelectMenuEvent> event_) {
-
-								auto& builder = event_.builder;
-								const auto& assetRegistry = static_cast<ref<const assets::AssetRegistry>>(
-									*Assets::get()->getRegistry()
-								);
-
-								auto materialAssets = Vector<nmpt<assets::Asset>> {};
-								assetRegistry.findAssetsByType(::hg::refl::TypeId<assets::GraphicsMaterial>(), materialAssets);
-
-								auto prototypeAssets = Vector<nmpt<assets::Asset>> {};
-								assetRegistry.findAssetsByType(::hg::refl::TypeId<assets::GraphicsMaterialPrototype>(), prototypeAssets);
-
-								/**/
-
-								for (const auto& material : materialAssets) {
-
-									const auto name = material->getAssetName();
-									const auto& url = material->getAssetStorageUrl();
-
-									auto item = builder.addItem(encodeGuid4228(material->getAssetGuid()));
-									item.setTitle(assetTitle(name, url, material->getAssetGuid()));
-
-									item.setAction(
-										[component, materialGuid = material->getAssetGuid(), index = 0uL] {
-
-											const auto result = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(materialGuid);
-											component->setInstanceMaterial(index, result.value);
-											return true;
-										}
-									);
-
-								}
-
-								return EventResponse::eHandled;
-							}
-						);
-
-						//auto input = make_sptr<uikit::Text>();
-						//input->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
-						//input->setText(materials.size() > 0uL ? encodeGuid4228(materials.at(0uL)) : "");
-
-						grid->addChild(hg::move(slotLabel));
-						grid->addChild(hg::move(input));
-
-						/**/
-
-						for (u32 i = 1uL; i < asset.getAssetRef()->getMeshMaterialCount(); ++i) {
-
-							slotLabel = make_sptr<uikit::Text>();
-							slotLabel->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
-							slotLabel->setText(std::format(R"(Slot #{})", i));
-
-							auto input = make_sptr<uikit::Text>();
-							input->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
-
-							const Opt<GraphicsMaterialAssetHandle>& material = materials.size() > i ? materials.at(i) : None;
-							if (material != None && material->isValid()) {
-								auto assetName = material->getAssetRef()->getAssetName();
-								// TODO: input->setText(assetName.empty() ? encodeGuid4228(material->getAssetGuid()) : assetName);
-								input->setText(assetName.empty() ? encodeGuid4228(material->getAssetGuid()) : "");
-							}
-
-							grid->addChild(NullWidget::instance());
-							grid->addChild(hg::move(slotLabel));
-							grid->addChild(hg::move(input));
+							),
+							[](ref<const u16> index_) { return index_; }
+						),
+						[target = target_](ref<const u16> index_, ref<const sptr<::hg::engine::reflow::Signal<u16>>>) {
+							return makeMaterialSlot(target, index_);
 						}
-					}
+					);
 
-					list->addChild(hg::move(grid));
+					row->addChild(hg::move(left));
+					row->addChild(hg::move(slots));
+					list->addChild(hg::move(row));
 				}
-
-				/**/
 
 				return list;
 			}
@@ -1385,9 +1142,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				return data_.is<nmpt<const HierarchyComponent>>() && data_.as<nmpt<const HierarchyComponent>>() != nullptr &&
 					IsType<BoxShapeCollisionComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
-			.view = [](Property::view_fn_arg data_) {
-				const auto component = Cast<BoxShapeCollisionComponent>(data_.as<nmpt<HierarchyComponent>>());
-
+			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
 
@@ -1417,31 +1172,28 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto inputX = uikit::makeInputFloat();
 					inputX->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputX->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					bindSlot<attr::InputData::value>(
+					bindField<BoxShapeCollisionComponent>(
 						*inputX,
-						poll<f64>(
-							[component]() { return component->extent.x; }
-						)
+						target_,
+						[](ref<const BoxShapeCollisionComponent> subject_) { return static_cast<f64>(subject_.extent.x); }
 					);
 
 					auto inputY = uikit::makeInputFloat();
 					inputY->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputY->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					bindSlot<attr::InputData::value>(
+					bindField<BoxShapeCollisionComponent>(
 						*inputY,
-						poll<f64>(
-							[component]() { return component->extent.y; }
-						)
+						target_,
+						[](ref<const BoxShapeCollisionComponent> subject_) { return static_cast<f64>(subject_.extent.y); }
 					);
 
 					auto inputZ = uikit::makeInputFloat();
 					inputZ->getContent()->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 					inputZ->getDataAttributes().update<attr::InputData::limits>(math::fvec2 { 0.F, 255.F });
-					bindSlot<attr::InputData::value>(
+					bindField<BoxShapeCollisionComponent>(
 						*inputZ,
-						poll<f64>(
-							[component]() { return component->extent.z; }
-						)
+						target_,
+						[](ref<const BoxShapeCollisionComponent> subject_) { return static_cast<f64>(subject_.extent.z); }
 					);
 
 					grid->addChild(hg::move(label));
@@ -1471,18 +1223,13 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto inactive = make_sptr<uikit::Text>();
 					inactive->setText("Dynamic");
 
-					auto input = uikit::makeInputToggle(::hg::move(active), ::hg::move(inactive), component->settings.isStatic);
-					bindSlot<attr::InputData::value>(
+					auto input = uikit::makeInputToggle(::hg::move(active), ::hg::move(inactive));
+					bindField<BoxShapeCollisionComponent>(
 						*input,
-						poll<bool>(
-							[component]() { return component->settings.isStatic; }
-						)
-					);
-					discard = input->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputToggle>>(event_.target.get());
-							component->settings.isStatic = target.value();
-							return EventResponse::eConsumed;
+						target_,
+						[](ref<const BoxShapeCollisionComponent> subject_) { return subject_.settings.isStatic; },
+						[](ref<BoxShapeCollisionComponent> subject_, const bool value_) {
+							subject_.settings.isStatic = value_;
 						}
 					);
 
@@ -1515,18 +1262,13 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					auto inactive = make_sptr<uikit::Text>();
 					inactive->setText("Inactive");
 
-					auto input = uikit::makeInputToggle(::hg::move(active), ::hg::move(inactive), component->settings.isTrigger);
-					bindSlot<attr::InputData::value>(
+					auto input = uikit::makeInputToggle(::hg::move(active), ::hg::move(inactive));
+					bindField<BoxShapeCollisionComponent>(
 						*input,
-						poll<bool>(
-							[component]() { return component->settings.isTrigger; }
-						)
-					);
-					discard = input->onInputChange(
-						[component](ref<const InputChangeEvent> event_) {
-							const auto& target = *static_cast<const ptr<const uikit::InputToggle>>(event_.target.get());
-							component->settings.isTrigger = target.value();
-							return EventResponse::eConsumed;
+						target_,
+						[](ref<const BoxShapeCollisionComponent> subject_) { return subject_.settings.isTrigger; },
+						[](ref<BoxShapeCollisionComponent> subject_, const bool value_) {
+							subject_.settings.isTrigger = value_;
 						}
 					);
 
@@ -1563,5 +1305,129 @@ namespace {
 		}
 
 		return toByteString(*encoded);
+	}
+
+	AssetState stateOf(ref<const AssetHandle> handle_) {
+		return AssetState {
+			.guid = handle_.getAssetGuid(),
+			.valid = handle_.isValid(),
+			.loaded = handle_.getAssetRef<>().has_value()
+		};
+	}
+
+	String guidOrEmpty(ref<const AssetState> state_) {
+		return state_.valid ? encodeGuid4228(state_.guid) : String {};
+	}
+
+	u16 materialSlotCount(ref<const StaticGeometryComponent> component_) {
+		const auto& handle = component_.getStaticGeometry();
+		if (not handle.isValid()) {
+			return 0u;
+		}
+
+		const auto asset = handle.getAssetRef();
+		return asset.has_value() ? asset->getMeshMaterialCount() : u16 { 0u };
+	}
+
+	sptr<Widget> makeMaterialSlot(ref<const sptr<PropertyTarget>> target_, const u16 index_) {
+		auto row = make_sptr<uikit::UniformGridLayout>();
+		row->set<attr::BoxLayout::widthGrow>(1.F);
+		row->set<attr::BoxLayout::padding>(Padding { 0.F });
+		row->set<attr::GridCell::cellMinHeight>({ ReflowUnitType::eAbsolute, 40.F });
+		row->set<attr::GridCell::cellMaxHeight>({ ReflowUnitType::eAbsolute, 40.F });
+		row->set<attr::GridCell::cellMinWidth>({ ReflowUnitType::eRelative, 0.5F });
+		row->set<attr::GridCell::cellMaxWidth>({ ReflowUnitType::eRelative, 0.5F });
+
+		auto label = make_sptr<uikit::Text>();
+		label->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
+		label->setText(std::format(R"(Slot #{})", index_ + 1));
+		row->addChild(hg::move(label));
+
+		auto text = target_->read<StaticGeometryComponent>(
+			[index_](ref<const StaticGeometryComponent> subject_) {
+				const auto& materials = subject_.getInstanceMaterials();
+				if (index_ >= materials.size() || materials[index_] == None) {
+					return AssetState {};
+				}
+
+				return stateOf(*materials[index_]);
+			}
+		) | map(
+			[](ref<const AssetState> state_) {
+				return state_.valid ? nameOrGuid<GraphicsMaterialAssetHandle>(state_) : String { "Unset" };
+			}
+		);
+
+		if (index_ != 0u) {
+			auto value = make_sptr<uikit::Text>();
+			value->getStyleAttributes().update<attr::TextStyle::textAlign>(TextAlign::eMiddleLeft);
+			bindSlot<attr::TextData::text>(*value, hg::move(text));
+			row->addChild(hg::move(value));
+			return row;
+		}
+
+		auto input = makeInputSelect();
+		bindSlot<attr::InputData::value>(*input, hg::move(text));
+		bindAssetMenu<assets::GraphicsMaterial>(
+			*input,
+			target_,
+			[index_](ref<StaticGeometryComponent> subject_, ref<const AssetGuid> guid_) {
+				// The geometry of the same subject may have changed since the menu opened
+				if (index_ >= materialSlotCount(subject_)) {
+					return;
+				}
+
+				const auto result = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(guid_);
+				subject_.setInstanceMaterial(index_, result.value);
+			}
+		);
+		row->addChild(hg::move(input));
+		return row;
+	}
+
+	template <class Handle_>
+	[[nodiscard]] String nameOrGuid(ref<const AssetState> state_) {
+		if (state_.loaded && IsAssetsAvailable()) {
+			const auto handle = Heliogrim::assets().find<Handle_>(state_.guid).value;
+			const auto asset = handle.getAssetRef();
+			if (asset.has_value() && not asset->getAssetName().empty()) {
+				return String { asset->getAssetName() };
+			}
+		}
+
+		return encodeGuid4228(state_.guid);
+	}
+
+	template <class Asset_, class Write_>
+	void bindAssetMenu(ref<InputSelect> input_, ref<const sptr<PropertyTarget>> target_, Write_ write_) {
+		::hg::discard = input_.onSelectMenu(
+			[target = target_, write_](ref<const SelectMenuEvent> event_) {
+				auto& builder = event_.builder;
+				const auto key = target->key();
+
+				const auto& assetRegistry = static_cast<ref<const assets::AssetRegistry>>(*Assets::get()->getRegistry());
+				auto found = Vector<nmpt<assets::Asset>> {};
+				assetRegistry.findAssetsByType(::hg::refl::TypeId<Asset_>(), found);
+
+				for (const auto& asset : found) {
+					const auto name = asset->getAssetName();
+					const auto& url = asset->getAssetStorageUrl();
+
+					auto item = builder.addItem(encodeGuid4228(asset->getAssetGuid()));
+					item.setTitle(assetTitle(name, url, asset->getAssetGuid()));
+					item.setAction(
+						[target, key, write_, guid = asset->getAssetGuid()] {
+							::hg::discard = target->template edit<StaticGeometryComponent>(
+								key,
+								[&](ref<StaticGeometryComponent> subject_) { write_(subject_, guid); }
+							);
+							return true;
+						}
+					);
+				}
+
+				return EventResponse::eHandled;
+			}
+		);
 	}
 }
