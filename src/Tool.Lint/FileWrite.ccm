@@ -1,0 +1,25 @@
+module;
+
+#include <filesystem>
+
+export module Tool.Lint:FileWrite;
+
+import Engine.Common;
+import Engine.Diagnostics;
+
+export namespace hg::tool::lint {
+	/**
+	 * Writes a new file beside `path_` and renames it over, so that a failure keeps the old content. With `original_`,
+	 * `path_` must be no link and the file must still
+	 * hold these bytes and have no second hard link. Without, a link is followed.
+	 */
+	[[nodiscard]] Result<void, ::hg::engine::diag::Diagnostic> replaceFile(
+		ref<const std::filesystem::path> path_,
+		const StringView bytes_,
+		const Opt<StringView> original_ = {}
+	);
+}
+
+namespace hg::tool::lint {
+	[[nodiscard]] bool isLink(ref<const std::filesystem::path> path_);
+}

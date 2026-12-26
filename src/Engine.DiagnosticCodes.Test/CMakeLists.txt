@@ -26,4 +26,5 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Common
 		${PROJECT_NAME}::Engine.Pedantic
 		${PROJECT_NAME}::Engine.Reflect
+		${PROJECT_NAME}::Tool.Lint
 )

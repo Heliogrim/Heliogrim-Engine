@@ -1,6 +1,8 @@
 // textual <cstddef> (offsetof) must precede any import, or its GMF copy collides
 #include <cstddef>
 
+/**/
+
 #include "DirectionalShadowPass.hpp"
 
 #include "DirectionalShadowBlock.hpp"

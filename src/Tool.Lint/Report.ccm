@@ -1,0 +1,25 @@
+module;
+
+#include <span>
+
+export module Tool.Lint:Report;
+
+import Engine.Common;
+
+import :Rule;
+
+export namespace hg::tool::lint {
+	struct FileFinding {
+		String path;
+		Finding finding;
+		/* the line of the finding without the blanks around it */
+		String text {};
+	};
+
+	/* one `<path>:<line>:<column>: <rule>: <message>` line per finding */
+	[[nodiscard]] String toText(const std::span<const FileFinding> findings_);
+
+	[[nodiscard]] String toCountsLine(const std::span<const FileFinding> findings_);
+
+	[[nodiscard]] String toJson(const std::span<const FileFinding> findings_);
+}

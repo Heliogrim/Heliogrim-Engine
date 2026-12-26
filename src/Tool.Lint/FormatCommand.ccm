@@ -1,0 +1,31 @@
+module;
+
+#include <filesystem>
+
+export module Tool.Lint:FormatCommand;
+
+import Engine.Cli;
+import Engine.Common;
+import Engine.Diagnostics;
+
+export namespace hg::tool::lint {
+	struct FormatArgs {
+		Vector<std::filesystem::path> paths;
+		Optional<::hg::engine::cli::InputPath> filesFrom;
+
+		bool write = false;
+	};
+
+	inline constexpr auto formatCommand = engine::cli::command<FormatArgs>(
+		"format",
+		"Shows or applies the fixes of the rules which run by default.",
+		engine::cli::positional<&FormatArgs::paths>("paths", "Files and directories to format.", engine::cli::count(0, 4096)),
+		engine::cli::option<&FormatArgs::filesFrom>("files-from", "File with one path per line, relative to the working directory."),
+		engine::cli::option<&FormatArgs::write>("write", "Writes the changes to the files.")
+	);
+
+	[[nodiscard]] Result<::hg::engine::cli::Outcome, ::hg::engine::diag::Diagnostic> runFormat(
+		ref<const FormatArgs> args_,
+		ref<const ::hg::engine::cli::Streams> streams_
+	);
+}

@@ -1,0 +1,13 @@
+module;
+
+module Tool.Lint:ParameterRules;
+
+import Engine.Common;
+
+import :Context;
+
+namespace hg::tool::lint {
+	void checkParameters(ref<Context> context_, const size_t open_);
+
+	void checkCast(ref<Context> context_, const size_t index_);
+}

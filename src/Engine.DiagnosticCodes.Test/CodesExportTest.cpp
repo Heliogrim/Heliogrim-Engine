@@ -14,13 +14,14 @@ import Engine.Level;
 import Engine.Observability;
 import Engine.Serialization;
 import Engine.Storage.Package;
+import Tool.Lint;
 
 using namespace hg::engine::diag;
 using namespace hg;
 
 namespace HgDiagCodes {
 	namespace {
-		const std::array<std::span<const DiagnosticCodeInfo>, 9uLL> tables {
+		const std::array<std::span<const DiagnosticCodeInfo>, 10uLL> tables {
 			std::span<const DiagnosticCodeInfo> { hg::engine::accel::lang::codes::table },
 			std::span<const DiagnosticCodeInfo> { hg::engine::storage::package::codes::table },
 			std::span<const DiagnosticCodeInfo> { hg::engine::serialization::codes::table },
@@ -29,7 +30,8 @@ namespace HgDiagCodes {
 			std::span<const DiagnosticCodeInfo> { hg::engine::render::graph::codes::table },
 			std::span<const DiagnosticCodeInfo> { hg::engine::obs::codes::table },
 			std::span<const DiagnosticCodeInfo> { hg::engine::cell::codes::table },
-			std::span<const DiagnosticCodeInfo> { hg::engine::cli::codes::table }
+			std::span<const DiagnosticCodeInfo> { hg::engine::cli::codes::table },
+			std::span<const DiagnosticCodeInfo> { hg::tool::lint::codes::table }
 		};
 
 		String escaped(const StringView text_) {

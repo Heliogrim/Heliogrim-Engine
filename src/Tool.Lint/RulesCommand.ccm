@@ -1,0 +1,18 @@
+module;
+
+export module Tool.Lint:RulesCommand;
+
+import Engine.Cli;
+import Engine.Common;
+import Engine.Diagnostics;
+
+export namespace hg::tool::lint {
+	struct RulesArgs {};
+
+	inline constexpr auto rulesCommand = engine::cli::command<RulesArgs>("rules", "Lists the rules.");
+
+	[[nodiscard]] Result<::hg::engine::cli::Outcome, ::hg::engine::diag::Diagnostic> runRules(
+		ref<const RulesArgs> args_,
+		ref<const ::hg::engine::cli::Streams> streams_
+	);
+}

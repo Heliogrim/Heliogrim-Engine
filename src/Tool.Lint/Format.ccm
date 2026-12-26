@@ -1,0 +1,27 @@
+module;
+export module Tool.Lint:Format;
+
+import Engine.Common;
+import Engine.Diagnostics;
+
+import :Source;
+
+export namespace hg::tool::lint {
+	/**
+	 * The token rule: both hold the same tokens, comments included, in the same order. Blanks before line ends in
+	 * comments do not count, and neighbouring `inline`, `constexpr` and `static` may change places.
+	 * The includes and imports of one block, which only other tokens end, may change places too: duplicates may go,
+	 * empty comment barriers may appear between them and imports may get the `HG_MODULE_INTERFACE_UNIT` guard. An import of a
+	 * header keeps its guard.
+	 */
+	[[nodiscard]] bool haveSameTokens(ref<const Source> before_, ref<const Source> after_);
+
+	/* the text with every fix of the default rules applied; fails if the result would break the token rule */
+	[[nodiscard]] Result<String, ::hg::engine::diag::Diagnostic> format(ref<const Source> source_);
+
+	/*
+	 * the lines which differ as `-` and `+` lines below `<path>:<line>`, numbered as in before_; a line which moved is
+	 * removed at one place and added at another
+	 */
+	[[nodiscard]] String toChanges(const StringView path_, const StringView before_, const StringView after_);
+}

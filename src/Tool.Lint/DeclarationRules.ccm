@@ -1,0 +1,15 @@
+module;
+
+module Tool.Lint:DeclarationRules;
+
+import Engine.Common;
+
+import :Context;
+
+namespace hg::tool::lint {
+	void checkSpecifiers(ref<Context> context_, const size_t index_);
+
+	void checkConstant(ref<Context> context_, const size_t index_);
+
+	void checkNamespace(ref<Context> context_, const size_t index_);
+}

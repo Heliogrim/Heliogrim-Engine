@@ -1,0 +1,13 @@
+module;
+
+module Tool.Lint:StatementRules;
+
+import Engine.Common;
+
+import :Context;
+
+namespace hg::tool::lint {
+	void checkGuard(ref<Context> context_, const size_t index_);
+
+	void checkElse(ref<Context> context_, const size_t index_);
+}
