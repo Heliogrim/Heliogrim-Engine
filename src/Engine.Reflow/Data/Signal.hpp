@@ -1,5 +1,8 @@
 #pragma once
 
+#include "SignalBindings.hpp"
+#include "SignalNode.hpp"
+#include "SignalState.hpp"
 #include "Source.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -8,44 +11,6 @@ import std;
 #endif
 
 namespace hg::engine::reflow {
-	/* Drops the expired bindings and marks the others due. */
-	void notifyBindings(ref<Vector<wptr<BindingBase>>> bindings_);
-
-	/* Drops the expired bindings and appends binding_ unless it is already there. */
-	void subscribeBinding(ref<Vector<wptr<BindingBase>>> bindings_, ref<const sptr<BindingBase>> binding_);
-
-	/* Shared by a signal and its sources, so a source may outlive the signal. */
-	template <class T_>
-	struct SignalState {
-		T_ value;
-		Vector<wptr<BindingBase>> bindings;
-	};
-
-	template <class T_>
-	class SignalNode final :
-		public SourceNode<T_> {
-	public:
-		explicit SignalNode(sptr<SignalState<T_>> state_) noexcept :
-			_state(std::move(state_)) {}
-
-	private:
-		sptr<SignalState<T_>> _state;
-
-	public:
-		[[nodiscard]] bool read(ref<T_> into_) override {
-			into_ = _state->value;
-			return true;
-		}
-
-		[[nodiscard]] Opt<PollRate> rate(const PollRate) const noexcept override {
-			return None;
-		}
-
-		void subscribe(ref<const sptr<BindingBase>> binding_) override {
-			subscribeBinding(_state->bindings, binding_);
-		}
-	};
-
 	template <class T_> requires std::default_initializable<T_> && std::equality_comparable<T_>
 	class Signal {
 		static_assert(not std::ranges::view<T_>, "a signal keeps its value, so it must own its data");
