@@ -6,9 +6,21 @@
 import Engine.Common;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
+#if defined(HG_ALLOC_GATE)
+import Engine.Memory.Gate;
+#endif
 #endif
 
 namespace hg::test {
+	/* The allocations of this thread, always zero without the gate. */
+	[[nodiscard]] inline u64 allocations() noexcept {
+		#if defined(HG_ALLOC_GATE)
+		return engine::memory::gate::thisThread().totalAllocs;
+		#else
+		return 0u;
+		#endif
+	}
+
 	/* One field or panel in a ticked window. */
 	struct FieldHost {
 		engine::reflow::BindingScheduler scheduler;
