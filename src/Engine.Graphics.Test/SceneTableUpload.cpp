@@ -9,6 +9,7 @@
 import Engine.Accel.Effect;
 import Engine.Accel.Lang;
 import Engine.Common;
+import Engine.Diagnostics;
 import Engine.Graphics;
 import Engine.Graphics.Render.Passes;
 import Engine.Graphics.RenderGraph;
@@ -34,6 +35,15 @@ namespace {
 
 		void addGeometry(const u32 count_);
 	};
+
+	/** The interfaces of the authored stages, as the renderer's pipeline source derives them. */
+	class StageInterfaces final :
+		public InterfaceSource {
+	public:
+		Result<Vector<accel::lang::ir::InterfaceDesc>, diag::Diagnostic> interfacesOf(EffectRef effect_, ref<const Specialisation>) override;
+
+		Vector<String> materialBindingIds(EffectRef) override;
+	};
 }
 
 /**/
@@ -55,6 +65,21 @@ void DeviceLessTables::addGeometry(const u32 count_) {
 	for (auto i = 0u; i < count_; ++i) {
 		EXPECT_TRUE(geometry.add({ .sections = sections }, { .vertexCount = 3uLL, .indexCount = 3uLL }).has_value());
 	}
+}
+
+Result<Vector<accel::lang::ir::InterfaceDesc>, diag::Diagnostic> StageInterfaces::interfacesOf(
+	EffectRef effect_,
+	ref<const Specialisation>
+) {
+	auto interfaces = Vector<accel::lang::ir::InterfaceDesc> {};
+	for (const auto& stage : effect_->getStages()) {
+		interfaces.push_back(accel::lang::ir::describeInterface(*stage->getIntermediate()->ir));
+	}
+	return Expected<Vector<accel::lang::ir::InterfaceDesc>> { std::move(interfaces) };
+}
+
+Vector<String> StageInterfaces::materialBindingIds(EffectRef) {
+	return {};
 }
 
 namespace hg::test {
@@ -141,6 +166,33 @@ namespace hg::test {
 		EXPECT_EQ(decl.passes[1].kind, PassKind::eTransfer);
 		EXPECT_EQ(decl.passes[2].name, "scene::scatter");
 		EXPECT_EQ(decl.passes[2].kind, PassKind::eCompute);
+	}
+
+	TEST(SceneTableUpload, ScatterBindingsResolve) {
+		auto inputs = SceneTableInputs {};
+		auto graph = ExpandedGraph {};
+		auto builder = BlockBuilder { graph.declaration };
+		declareSceneTableUpload(builder, makeSceneScatterEffect(), &inputs);
+
+		auto source = StageInterfaces {};
+		for (const auto& diagnostic : bind(graph, source)) {
+			ADD_FAILURE() << diagnostic.message();
+		}
+
+		ASSERT_EQ(graph.declaration.passes.size(), 3uz);
+		const auto& resolved = graph.declaration.passes[2].resolved;
+		const auto expected = std::array {
+			std::pair { StringView { "entries" }, StringView { sceneScatterEntriesImport } },
+			std::pair { StringView { "current" }, sceneTableImports[static_cast<u32>(SceneTable::eInstanceTransform)] },
+			std::pair { StringView { "previous" }, sceneTableImports[static_cast<u32>(SceneTable::eInstancePrevious)] },
+			std::pair { StringView { "stamps" }, sceneTableImports[static_cast<u32>(SceneTable::eInstanceStamps)] }
+		};
+		EXPECT_EQ(resolved.size(), expected.size());
+		for (const auto& [id, resource] : expected) {
+			const auto found = std::ranges::find(resolved, id, &ResolvedBind::id);
+			ASSERT_NE(found, resolved.end());
+			EXPECT_EQ(graph.declaration.resources[found->view.handle.index].name, resource);
+		}
 	}
 
 	TEST(SceneTableTake, GeometryThrowGivesTheSceneBack) {
