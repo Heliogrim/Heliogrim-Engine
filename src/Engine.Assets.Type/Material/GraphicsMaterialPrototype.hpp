@@ -63,7 +63,7 @@ namespace hg::engine::assets {
 			> defaultValue;
 		};
 
-		// TODO: Serialize/Map instantiated parameters
+		// _effects and _params are not serialized; a saved prototype loses both.
 		Vector<AssetGuid> _effects;
 		Vector<TmpParam> _params;
 	};

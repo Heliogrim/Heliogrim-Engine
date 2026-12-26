@@ -215,7 +215,6 @@ math::fvec2 Window::computeReferenceSize(ReflowAxis axis_) const {
 
 void Window::computeSizing(ReflowAxis axis_, ref<const ReflowPassState> passState_) {
 
-	// TODO: Implement
 	if (_children.getChild<0uL>() != NullWidget::instance()) {
 
 		auto& state = _children.getChild<0uL>()->getLayoutState();
@@ -249,7 +248,6 @@ void Window::applyLayout(ref<ReflowState> state_) {
 
 	const auto& local = getLayoutState();
 
-	// TODO: Implement
 	if (_children.getChild<0uL>() != NullWidget::instance()) {
 
 		const auto state = state_.getStateOf(_children.getChild<0uL>());

@@ -216,8 +216,6 @@ Skybox::Skybox(::std::nullptr_t) :
 
 	auto texture = loader::TextureLoader::get().load(textureFile);
 	auto geometry = loader::GeometryLoader::get().load(geometryFile);
-
-	// TODO: Make skybox loading
 }
 #endif
 

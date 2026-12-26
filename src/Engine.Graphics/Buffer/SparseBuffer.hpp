@@ -12,12 +12,7 @@ import Engine.Common;
 #endif
 
 namespace hg::engine::graphics {
-	/**
-	 * TODO: Add support for software sparse buffer using underlying memory pages
-	 *  TODO: Each page has a defined size which might be mappable to any left memory sequence
-	 *  TODO: If hardware/driver doesn't support sparse technology, switch to software solution
-	 *  TODO: Software solution for sparse set requires indirection buffer to handle sequences
-	 */
+	/* Needs hardware sparse binding, there is no software fallback. */
 
 	class SparseBuffer :
 		public InheritMeta<SparseBuffer, BufferObject> {
@@ -80,7 +75,6 @@ namespace hg::engine::graphics {
 		[[nodiscard]] vk::BufferUsageFlags vkBufferUsageFlags() const noexcept;
 
 	private:
-		// TODO:
 		bool _changed;
 
 	public:
@@ -150,7 +144,7 @@ namespace hg::engine::graphics {
 			cref<Vector<vk::Semaphore>> signals_
 		);
 
-		// TODO: Remove / Deprecated
+		// Blocks the caller until the bind has finished (fence wait).
 		void enqueueBindingSync(const ptr<CommandQueue> queue_);
 
 	public:

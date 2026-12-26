@@ -66,7 +66,7 @@ void UnfairSpinLock::unlock() {
 void UnfairSpinLock::spin() noexcept {
 	u32 i { 0 };
 
-	// Warning: This will get erase in release build, cause we don't generate side-effects
+	// Optimised builds remove this loop (no side effects), so spin() does not back off there.
 	while (i < 4)
 		++i;
 }

@@ -149,8 +149,6 @@ void ActionManager::start() {}
 void ActionManager::stop() {}
 
 void ActionManager::destroy() {
-	// TODO: if (_log && _log->hasPendingState())
-
 	if (_log == nullptr && _dispatcher == nullptr) {
 		return;
 	}

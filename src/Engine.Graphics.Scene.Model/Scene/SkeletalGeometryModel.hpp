@@ -32,7 +32,6 @@ namespace hg::engine::graphics {
 
 	private:
 		ptr<assets::SkeletalGeometry> _skeletalGeometry = nullptr;
-		// TODO:
 		ptr<StaticGeometryResource> _skeletalGeometryResource = nullptr;
 		bool _streamable = false;
 	};

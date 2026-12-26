@@ -1066,7 +1066,6 @@ void transformer::convertKtx20(
 
 	/**/
 
-	// Warning: Temporary
 	for (const auto& page : dst_->pages()) {
 
 		if (IS_LOCKED_SEGMENT) {
@@ -1227,7 +1226,7 @@ void transformer::convertKtx20Partial(
 
 	if (options_.mip > 0) {
 		// We assume that the pages of each texture have a geometric distribution, therefore we might skip the first subset
-		// Warning: Only when using 8k Textures :: 8192 / 128 ~> 64 ~> 4096 Pages
+		// The 4095 skip only fits a single layer 8192x8192 texture with 128x128 pages (64 * 64 = 4096 pages in mip 0).
 
 		auto estSkip { 0uLL };
 		if (dst_->pages().size() >= 5200uLL) {
@@ -1417,7 +1416,7 @@ void transformer::convertKtx20Partial(
     }
 	#endif
 
-	// TODO: !!! Move dirty flagging and update tracking into virtual texture itself !!!
+	// SparseTexture::load() allocates and records the pages but does not bind them; the caller has to update and submit the bindings.
 	if (changedMemory) {
 		auto tex { dst_->owner() };
 		const_cast<SparseTexture*>(tex.get())->updateBindingData();
@@ -1481,8 +1480,8 @@ void transformer::convertKtx20Partial(
 
 			/**/
 
-			// TODO: Check why `base - option` instead of `base + layer` ?!?
-			const u32 srcLayer { dst_->baseLayer() - options_.layer };
+			// TODO: Check why this is base - layer and not base + layer; it underflows when options_.layer > baseLayer().
+	const u32 srcLayer { dst_->baseLayer() - options_.layer };
 			const u32 srcMip { options_.mip + mipDiff };
 
 			if (options_.layer >= MAX(ktx::getLayerCount(ctx.header), 1u)) {
@@ -1571,7 +1570,6 @@ void transformer::convertKtx20Partial(
 				if (formatSize <= 0) {
 					#ifdef _DEBUG
 					// Missing block size is indicator for unsupported sparse loading
-					// TODO: Check whether we can break up at least ASTC formats
 					::hg::breakpoint();
 					#endif
 					return Buffer {};
@@ -1847,7 +1845,7 @@ void transformer::unloadPartialTmp(
 
 		bool effected { false };
 		if (page->flags() & SparseTexturePageFlag::eOpaqueTail) {
-			// TODO: effected = page->mipLevel() <= options_->mip;
+			// The opaque mip tail is never unloaded, all tail mips share its memory.
 
 		} else {
 

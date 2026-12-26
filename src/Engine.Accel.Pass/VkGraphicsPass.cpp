@@ -38,6 +38,6 @@ bool VkGraphicsPass::compatible(cref<AccelerationPipeline> pipeline_) const noex
 		return false;
 	}
 
-	// TODO:
+	// Only the pipeline type is checked, not whether formats, samples or subpass match this pass.
 	return true;
 }

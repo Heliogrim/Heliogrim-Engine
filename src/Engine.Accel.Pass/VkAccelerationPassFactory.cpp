@@ -43,9 +43,6 @@ tl::expected<smr<const GraphicsPass>, AccelerationPassFactoryError> VkAccelerati
 
 	auto result = make_smr<VkGraphicsPass>();
 
-	// TODO: We can optimize the resulting passes by using the symbol scope, to check whether we want to use internal linking
-	// TODO:    which could indicate that the current pass will be a subpass anyway.
-
 	bool hasDepthStencil = false;
 
 	/* Generate attachment based on descriptions linked by output symbols */
@@ -93,7 +90,6 @@ tl::expected<smr<const GraphicsPass>, AccelerationPassFactoryError> VkAccelerati
 		} else {
 			targetLayout = vk::ImageLayout::eColorAttachmentOptimal;
 			//targetLayout = vk::ImageLayout::ePresentSrcKHR;
-			// Warning: targetLayout = vk::ImageLayout::eAttachmentOptimal;
 		}
 
 		if (not inputSymbol.empty()) {
@@ -108,7 +104,6 @@ tl::expected<smr<const GraphicsPass>, AccelerationPassFactoryError> VkAccelerati
 				sourceLayout = vk::ImageLayout::eStencilAttachmentOptimal;
 			} else {
 				sourceLayout = vk::ImageLayout::eColorAttachmentOptimal;
-				// Warning: sourceLayout = vk::ImageLayout::eAttachmentOptimal;
 			}
 
 			loadOp = vk::AttachmentLoadOp::eLoad;
@@ -173,7 +168,6 @@ tl::expected<smr<const GraphicsPass>, AccelerationPassFactoryError> VkAccelerati
 			hasDepthStencil = true;
 		} else {
 			sourceLayout = vk::ImageLayout::eColorAttachmentOptimal;
-			// Warning: sourceLayout = vk::ImageLayout::eAttachmentOptimal;
 		}
 
 		// Enforce no transition to input only symbols
@@ -346,8 +340,6 @@ tl::expected<smr<const GraphicsPass>, AccelerationPassFactoryError> VkAccelerati
 	}
 
 	/**/
-
-	// Warning: Replace
 
 	const auto& device = engine::Graphics::get()->getCurrentDevice()->vkDevice();
 	result->_vkGraphicsPass = reinterpret_cast<_::VkGraphicsRenderPass>(

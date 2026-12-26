@@ -169,7 +169,7 @@ KtxImporter::import_result_type KtxImporter::import(
 	using namespace ::hg::engine::serialization;
 	using namespace ::hg::engine::assets;
 
-	// TODO: Remap the source file url.
+	// TODO: The source url keeps the path of the imported file, it is not remapped.
 	auto imageAsset = Arci<ImageAsset>::create(
 		generate_asset_guid(),
 		StringView { imageAssetUrlName },

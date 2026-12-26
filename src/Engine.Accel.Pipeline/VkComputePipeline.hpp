@@ -26,7 +26,6 @@ namespace hg::engine::accel {
 		_::VkComputePipelineLayout _vkPipeLayout;
 		_::VkComputePipeline _vkPipe;
 
-		// Warning: Temporary
 	public:
 		Vector<_::VkDescriptorSetLayout> _vkDescLayouts;
 

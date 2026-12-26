@@ -69,7 +69,6 @@ void InputAsset::setup() {
 	upper->addChild(previewBox);
 
 	_preview = make_sptr<uikit::Image>();
-	// TODO: theme->applyIcon72(_preview);
 
 	auto* previewAsset = AssetBrowserHelper::get()->getItemIconByAssetType(AssetTypeId {});
 
@@ -186,11 +185,9 @@ EventReply InputAsset::invokeOnDrop(ref<const DragDropEvent> event_) {
 	setValue(guid);
 	markAsDirty();
 
-	/* Warning: Temporary */
 	if (_callback) {
 		_callback(guid);
 	}
-	/* !Warning: Temporary */
 
 	return EventResponse::eConsumed;
 }

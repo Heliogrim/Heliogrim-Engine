@@ -185,7 +185,6 @@ static void initDefaultUi(ref<editor::EditorUI> editorUi_, ref<const sptr<Window
 		}
 	);
 
-	// TODO: Make Provider-Stack to footprint of layout/render ineffective provider widgets in sub-tree
 	editorUi_._shell->setRootWrap(
 		[](mref<sptr<Widget>> content_) -> sptr<Widget> {
 			auto provider = make_sptr<InputBindingProvider>();

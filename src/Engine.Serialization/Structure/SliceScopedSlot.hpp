@@ -197,7 +197,6 @@ namespace hg::engine::serialization {
 
 		/**/
 
-		// TODO: This might be not available depending on the sub type and container type
 		object_.resize(storedCount);
 
 		auto begin = std::ranges::begin(object_);

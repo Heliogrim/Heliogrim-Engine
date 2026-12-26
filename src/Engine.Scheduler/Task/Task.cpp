@@ -29,8 +29,6 @@ void TaskDelegate::delegate() const {
 			 * -> downcast to [Task] and invoke plain function
 			 */
 			static_cast<const Task*>(this)->invoke();
-			// TODO: destruct
-			/* TODO: Temporary */
 			if (_ctrl) {
 				_ctrl->onComplete(this);
 			} else {
@@ -53,13 +51,11 @@ void TaskDelegate::delegate() const {
 				if (_ctrl) {
 					_ctrl->onComplete(this);
 				} else {
-					// Warning: This might break, and will hit performance pretty badly
+					// Without a controller the task is queued again at once, so one that keeps returning true never lets the workers idle.
 					engine::Scheduler::get()->exec(this);
 				}
 
 			} else {
-				// TODO: destruct
-				/* TODO: Temporary */
 				if (_ctrl) {
 					_ctrl->onComplete(this);
 				} else {
@@ -75,9 +71,7 @@ void TaskDelegate::delegate() const {
 			 * -> downcast to [Task] ...
 			 */
 			static_cast<const Task*>(this)->invoke();
-			// TODO: Implement special behaviour
-			// TODO: destruct
-			/* TODO: Temporary */
+			// TODO: A tick task runs like a plain task so far.
 			if (_ctrl) {
 				_ctrl->onComplete(this);
 			} else {

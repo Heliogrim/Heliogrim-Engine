@@ -675,7 +675,7 @@ smr<VkGraphicsPipeline> VkPipelineCompiler::linkVk(
 
 	pass_->setBindingLayout(std::move(bindLayout));
 
-	// Warning: Temporary
+	// The pipeline owns the set layouts and frees them in its destructor.
 	pass_->_vkDescLayouts = std::move(bindLayouts);
 
 	return std::move(pass_);

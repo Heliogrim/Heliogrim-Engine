@@ -51,7 +51,6 @@ void ActorTickStagePrePhysics::staticDispatch(cref<StaticStageDispatcher> dispat
 }
 
 void ActorTickStagePrePhysics::dynamicDispatch(cref<DynamicStageDispatcher> dispatcher_) {
-	// TODO:
 }
 
 namespace hg::engine::core {

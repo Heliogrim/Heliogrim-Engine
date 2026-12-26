@@ -64,12 +64,11 @@ namespace hg::engine::assets {
 			> value;
 		};
 
+		// TODO: Serialize _prototype and _params; a saved material loses both.
 		AssetGuid _prototype;
 		Vector<TmpParam> _params;
 
 	public:
 		[[nodiscard]] AssetGuid prototype() const noexcept;
-
-		// TODO: Serialize/Map instantiated parameters
 	};
 }

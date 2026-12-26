@@ -20,7 +20,6 @@ void access::Structure<Asset>::serialize(const Asset& self_, mref<StructScopedSl
 template <>
 void access::Structure<Asset>::hydrate(cref<StructScopedSlot> record_, Asset& target_) {
 
-	// TODO: Make a convenient way to define data migration paths when loading data
 	if (has_guid_slot(record_)) {
 		target_._guid = get_guid_slot<AssetGuid>(record_);
 	} else {

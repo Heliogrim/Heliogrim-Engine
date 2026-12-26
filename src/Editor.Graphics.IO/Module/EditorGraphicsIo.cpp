@@ -80,7 +80,6 @@ void EditorGraphicsIo::hookGraphicsEvents() noexcept {
 				);
 				event_.getLoaderManager().registerLoader<engine::assets::TextureAsset, TextureResource>(loader);
 
-				/* Warning: Temporary */
 				auto ev = EditorGraphicsRegisterTransformerEvent { loader->transformer };
 				_engine->getEmitter().emit<EditorGraphicsRegisterTransformerEvent>(ev);
 			}

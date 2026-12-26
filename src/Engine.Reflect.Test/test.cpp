@@ -252,7 +252,6 @@ namespace ReflectModule {
 		// TODO:    we can not aggregate the required information.
 		// TODO:    In the future, we want to achieve this at compile time.
 
-		// Warning: The following instruction will break the whole reflected structure currently:
 		EXPECT_TRUE(
 			TestPolyMetaPolyDerived::meta_class<>::get()->inherits(TestMetaBase::meta_class<>::get())
 		);

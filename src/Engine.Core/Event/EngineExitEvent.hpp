@@ -6,10 +6,7 @@ import Engine.Event;
 
 namespace hg::engine::core {
 	/**
-	 * Warning: We might not be able to handle or dispatch this event due to the main engine lifecycle
-	 *  When shutdown is complete, scheduler is not guaranteed to dispatch any more jobs, beside the destruction of dependency chains.
-	 *  Furthermore the lifecycle of the emitter and all event listeners might be tight to the engine object lifecycle,
-	 *  which might result in a use-after-free scenario.
+	 * Nothing emits this event. After shutdown the scheduler may not run further jobs, and emitter or listeners may already be destroyed.
 	 */
 	class EngineExitEvent final :
 		public StatelessEvent {

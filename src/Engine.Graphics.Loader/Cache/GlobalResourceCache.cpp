@@ -18,7 +18,6 @@ GlobalResourceCache::~GlobalResourceCache() {
 };
 
 void GlobalResourceCache::tidy() {
-	// TODO: Check whether we need to release all resources manually
 	_mapped.clear();
 }
 
@@ -57,10 +56,6 @@ GlobalResourceCache::store_result_type GlobalResourceCache::store(
 	if (it != _mapped.end()) {
 		return { StoreResultType::eFail, cache_value_type { it->second } };
 	}
-
-	// TODO: Can be removed?
-	// auto managed { resource_->acquire(resource::ResourceUsageFlag::eAll) };
-	// managed.release();
 
 	/**
 	 * Store hooked resource

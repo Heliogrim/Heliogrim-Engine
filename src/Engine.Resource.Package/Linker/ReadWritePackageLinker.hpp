@@ -30,7 +30,6 @@ namespace hg::engine::resource {
 			_Inout_ mref<link_container_type> links_ = {}
 		) noexcept;
 
-		// TODO: Remove this, add perfect-forward construction as ReadWritePackage
 		ReadWritePackageLinker(mref<this_type> other_) noexcept = default;
 
 	private:
@@ -55,7 +54,6 @@ namespace hg::engine::resource {
 
 		[[nodiscard]] size_t count() const noexcept;
 
-		// Question: Should we return const value types or const references?
 		[[nodiscard]] Opt<ref<const archive_link_type>> get(_In_ cref<Guid> guid_) const noexcept;
 
 		[[nodiscard]] Opt<ref<const archive_link_type>> get(_In_ cref<ArchiveGuid> archiveGuid_) const noexcept;
@@ -78,7 +76,6 @@ namespace hg::engine::resource {
 		[[nodiscard]] iterator_type find(_In_ cref<ArchiveGuid> archiveGuid_) const noexcept;
 
 	public:
-		// Question: Should we return const value types or const references?
 		[[nodiscard]] Opt<ref<const archive_link_type>> operator[](_In_ size_t index_) const noexcept;
 
 		[[nodiscard]] Opt<ref<const archive_link_type>> operator[](_In_ cref<Guid> guid_) const noexcept;

@@ -29,7 +29,6 @@ std::span<const engine::storage::UrlScheme> ArchiveSystemRepository::getUrlSchem
 }
 
 std::span<const u64> ArchiveSystemRepository::getRegisteredUrlScheme() const noexcept {
-	// Warning: We just assume that we register the "archive" scheme with the fnv1a compile-time hash...
 	constexpr static auto scheme = "archive"_cs.hash();
 	return std::span { &scheme, 1uLL };
 }

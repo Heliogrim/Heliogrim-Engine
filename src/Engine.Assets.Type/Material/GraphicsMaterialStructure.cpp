@@ -9,7 +9,7 @@ using namespace hg;
 template <>
 void access::Structure<GraphicsMaterial>::serialize(cref<GraphicsMaterial> self_, mref<StructScopedSlot> record_) {
 
-	// TODO:
+	// TODO: Serialize _prototype and _params; only the asset base is written.
 
 	/**/
 
@@ -23,5 +23,5 @@ void access::Structure<GraphicsMaterial>::hydrate(cref<StructScopedSlot> record_
 
 	/**/
 
-	// TODO:
+	// TODO: Hydrate _prototype and _params; only the asset base is read.
 }

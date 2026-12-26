@@ -68,7 +68,7 @@ Opt<Arci<IStorage>> StorageSystem::removeStorage(mref<FileUrl> fileUrl_) {
 
 	/**/
 
-	// TODO: Throw, cause we are missing functionality to handle stacked storages yet.
+	// TODO: Stacked storages are not handled yet: removing a storage that still backs a package or archive panics here.
 	::hg::assertrt(collector.empty());
 
 	auto reverse = std::views::reverse(collector);
@@ -79,7 +79,7 @@ Opt<Arci<IStorage>> StorageSystem::removeStorage(mref<FileUrl> fileUrl_) {
 		// TODO: Invalidate all queries, mutation and correlated resources and corresponding access control objects
 
 		// TODO: [Erase]
-		// TODO: _registry.removeStorage(::hg::move(effected));
+		// TODO: Remove `effected` from the registry.
 	}
 
 	/**/
@@ -122,7 +122,7 @@ Opt<Arci<IStorage>> StorageSystem::removeStorage(mref<MemoryUrl> memoryUrl_) {
 
 	/**/
 
-	// TODO: Throw, cause we are missing functionality to handle stacked storages yet.
+	// TODO: Stacked storages are not handled yet: removing a storage that still backs a package or archive panics here.
 	::hg::assertrt(collector.empty());
 
 	auto reverse = std::views::reverse(collector);
@@ -133,7 +133,7 @@ Opt<Arci<IStorage>> StorageSystem::removeStorage(mref<MemoryUrl> memoryUrl_) {
 		// TODO: Invalidate all queries, mutation and correlated resources and corresponding access control objects
 
 		// TODO: [Erase]
-		// TODO: _registry.removeStorage(::hg::move(effected));
+		// TODO: Remove `effected` from the registry.
 	}
 
 	/**/
@@ -197,8 +197,6 @@ Result<Arci<system::LocalFileStorage>, request_file_error> StorageSystem::reques
 		return result_type::expected(move(known).into<system::LocalFileStorage>());
 	}
 
-	// TODO: Create new storage object base on local filesystem node/file (hard link still missing)
-
 	auto upsert = _registry.insert(FileStorageDescriptor { move(options_.fileUrl) });
 	return result_type::expected(move(upsert).into<system::LocalFileStorage>());
 }
@@ -238,9 +236,6 @@ Result<Arci<system::PackageStorage>, request_package_error> StorageSystem::reque
 	}
 
 	/**/
-
-	// TODO: Create a new package storage based on the provided storage unit
-	// TODO: Load data from underlying storage and recover the package meta data (e.g. package guid)
 
 	using recover_data = std::pair<resource::PackageGuid, Vector<ArchiveStorageDescriptor>>;
 	auto sink = diag::CollectingSink {};
@@ -336,9 +331,7 @@ Result<Arci<system::PackageStorage>, request_package_url_error> StorageSystem::r
 		return result_type::unexpected(hg::move(fileResult).error());
 	}
 
-	// Question: How do we make efficient lookups for package storage units based on the backing storage? e.g. 'LocalFileStorage'
-
-	// TODO: Replace with efficient solutions
+	// TODO: This scans every package storage; look the package up by its backing storage instead.
 	Vector<Arci<IStorage>> collector {};
 	_registry.findReferrerStorages(clone(PackageScheme), clone(fileResult.value()).into<IStorage>(), collector);
 
@@ -350,7 +343,7 @@ Result<Arci<system::PackageStorage>, request_package_url_error> StorageSystem::r
 
 	/**/
 
-	// TODO: Create new package storage based on file storage (hard link missing)
+	// TODO: Recover guid and archives from an existing package file, as the storage overload does; this always makes a new guid.
 	resource::PackageGuid guid {};
 	GuidGenerate(guid);
 
@@ -394,7 +387,6 @@ Result<Arci<system::ArchiveStorage>, request_archive_storage_located_error> Stor
 
 	/**/
 
-	// TODO: Create new archive at package (hard link missing)
 	auto upsert = _registry.insert(
 		ArchiveStorageDescriptor { move(archiveUrl_), hg::move(packageResult).value().into<IStorage>() }
 	);
@@ -456,7 +448,7 @@ IoQueryGuard<const engine::resource::Blob> StorageSystem::fetchQuery(
 
 	const auto factory = _resolver.resolveQuery(signature);
 
-	// TODO: Replace with proper error handling
+	// TODO: Return an error instead of a panic when no stage chain resolves this storage.
 	::hg::assertrt(factory.has_value());
 
 	/**/
@@ -464,14 +456,11 @@ IoQueryGuard<const engine::resource::Blob> StorageSystem::fetchQuery(
 	auto query = (*factory)();
 	const auto prepareResult = query->prepare(move(storage_).into<IStorage>());
 
-	// TODO: Replace with proper error handling
+	// TODO: Return the `prepare` error to the caller instead of a panic.
 	::hg::assertrt(prepareResult.has_value());
 
 	/**/
 
-	// Problem:
-	// Question: Where do we call `query.cleanup(...)`?
-	// Note: We may require actions to support an idempotent `cleanup` function.
 	return IoQueryGuard<const resource::Blob> {
 		static_cast<ref<ExtendedStorageSystem>>(const_cast<ref<StorageSystem>>(*this)),
 		::hg::move(query)
@@ -513,7 +502,7 @@ query_package_guard StorageSystem::fetchQuery(
 
 	const auto factory = _resolver.resolveQuery(signature);
 
-	// TODO: Replace with explicit error handling
+	// TODO: Return an error instead of a panic when no stage chain resolves this storage.
 	::hg::assertrt(factory.has_value());
 
 	/**/
@@ -521,13 +510,11 @@ query_package_guard StorageSystem::fetchQuery(
 	auto query = (*factory)();
 	const auto prepareResult = query->prepare(move(storage_).into<IStorage>());
 
-	// TODO: Replace with explicit error handling
+	// TODO: Return the `prepare` error to the caller instead of a panic.
 	::hg::assertrt(prepareResult.has_value());
 
 	/**/
 
-	// Problem:
-	// Question: Where do we call `query.cleanup(...)`?
 	return IoQueryGuard<const resource::ReadonlyPackage> {
 		static_cast<ref<ExtendedStorageSystem>>(const_cast<ref<StorageSystem>>(*this)),
 		hg::move(query)
@@ -569,7 +556,7 @@ IoQueryGuard<engine::resource::StorageReadonlyArchive> StorageSystem::fetchQuery
 
 	const auto factory = _resolver.resolveQuery(signature);
 
-	// TODO: Replace with explicit error handling
+	// TODO: Return an error instead of a panic when no stage chain resolves this storage.
 	assertrt(factory.has_value());
 
 	/**/
@@ -577,13 +564,11 @@ IoQueryGuard<engine::resource::StorageReadonlyArchive> StorageSystem::fetchQuery
 	auto query = (*factory)();
 	const auto prepareResult = query->prepare(move(storage_).into<IStorage>());
 
-	// TODO: Replace with explicit error handling
+	// TODO: Return the `prepare` error to the caller instead of a panic.
 	assertrt(prepareResult.has_value());
 
 	/**/
 
-	// Problem:
-	// Question: Where do we call `query.cleanup(...)`?
 	return IoQueryGuard<resource::StorageReadonlyArchive> {
 		static_cast<ref<ExtendedStorageSystem>>(const_cast<ref<StorageSystem>>(*this)),
 		hg::move(query)
@@ -627,7 +612,7 @@ mutate_blob_guard StorageSystem::fetchMutation(
 
 	const auto factory = _resolver.resolveMutation(signature);
 
-	// TODO: Replace with proper error handling
+	// TODO: Return an error instead of a panic when no stage chain resolves this storage.
 	::hg::assertrt(factory.has_value());
 
 	/**/
@@ -635,14 +620,11 @@ mutate_blob_guard StorageSystem::fetchMutation(
 	auto mutation = (*factory)();
 	const auto prepareResult = mutation->prepare(move(storage_).into<IStorage>());
 
-	// TODO: Replace with proper error handling
+	// TODO: Return the `prepare` error to the caller instead of a panic.
 	::hg::assertrt(prepareResult.has_value());
 
 	/**/
 
-	// Problem:
-	// Question: Where do we call `mutation.cleanup(...)`?
-	// Note: We may require actions to support an idempotent `cleanup` function.
 	return IoMutationGuard<resource::Blob> {
 		static_cast<ref<ExtendedStorageSystem>>(const_cast<ref<StorageSystem>>(*this)),
 		::hg::move(mutation)
@@ -684,7 +666,7 @@ mutate_package_guard StorageSystem::fetchMutation(
 
 	const auto factory = _resolver.resolveMutation(signature);
 
-	// TODO: Replace with explicit error handling
+	// TODO: Return an error instead of a panic when no stage chain resolves this storage.
 	::hg::assertrt(factory.has_value());
 
 	/**/
@@ -692,13 +674,11 @@ mutate_package_guard StorageSystem::fetchMutation(
 	auto mutation = (*factory)();
 	const auto prepareResult = mutation->prepare(move(storage_).into<IStorage>());
 
-	// TODO: Replace with explicit error handling
+	// TODO: Return the `prepare` error to the caller instead of a panic.
 	::hg::assertrt(prepareResult.has_value());
 
 	/**/
 
-	// Problem:
-	// Question: Where do we call `mutation.cleanup(...)`?
 	return IoMutationGuard<resource::ReadWritePackage> {
 		static_cast<ref<ExtendedStorageSystem>>(const_cast<ref<StorageSystem>>(*this)),
 		hg::move(mutation)
@@ -740,7 +720,7 @@ IoMutationGuard<engine::resource::Archive> StorageSystem::fetchMutation(
 
 	const auto factory = _resolver.resolveMutation(signature);
 
-	// TODO: Replace with explicit error handling
+	// TODO: Return an error instead of a panic when no stage chain resolves this storage.
 	::hg::assertrt(factory.has_value());
 
 	/**/
@@ -748,13 +728,11 @@ IoMutationGuard<engine::resource::Archive> StorageSystem::fetchMutation(
 	auto mutation = (*factory)();
 	const auto prepareResult = mutation->prepare(move(storage_).into<IStorage>());
 
-	// TODO: Replace with explicit error handling
+	// TODO: Return the `prepare` error to the caller instead of a panic.
 	::hg::assertrt(prepareResult.has_value());
 
 	/**/
 
-	// Problem:
-	// Question: Where do we call `mutation.cleanup(...)`?
 	return IoMutationGuard<resource::Archive> {
 		static_cast<ref<ExtendedStorageSystem>>(const_cast<ref<StorageSystem>>(*this)),
 		hg::move(mutation)

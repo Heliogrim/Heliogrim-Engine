@@ -17,8 +17,6 @@ namespace hg::engine::render {
 		constexpr virtual ~MeshCaptureInterface() noexcept = default;
 
 	public:
-		// TODO: Virtual base for dynamic resolved
-
 		template <typename CrtpType_, typename Type_>
 		struct DynamicResolved {
 			[[nodiscard]] constexpr CrtpType_& self() noexcept {

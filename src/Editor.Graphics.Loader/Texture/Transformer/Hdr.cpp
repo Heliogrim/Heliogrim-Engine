@@ -177,7 +177,7 @@ EditorHdrTextureTransformer::loader_traits::response::type EditorHdrTextureTrans
 	constexpr u32 baseLayer = 0uL;
 	constexpr u32 effectedLayers = 1uL;
 
-	// Warning: We only support one single region at the moment
+	// One region only: the asserts above allow a single layer and mip level.
 	Vector<vk::BufferImageCopy> regions {};
 	regions.emplace_back(
 		offset,
@@ -192,14 +192,14 @@ EditorHdrTextureTransformer::loader_traits::response::type EditorHdrTextureTrans
 
 	/**/
 
-	// Warning: Temporary
+	// Loads all pages up front; there is no partial residency here.
 	for (const auto& page : view->pages()) {
 		if (page->memory()->state() != engine::graphics::VirtualMemoryPageState::eLoaded) {
 			view->owner()->load(page);
 		}
 	}
 
-	// Warning: Unsafe force update virtual bindings
+	// Warning: updateBindingData() changes the shared owner texture without a lock.
 	view->owner()->updateBindingData();
 	view->owner()->enqueueBindingSync(device->graphicsQueue());
 

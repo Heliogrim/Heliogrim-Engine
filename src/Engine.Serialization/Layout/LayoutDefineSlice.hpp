@@ -80,7 +80,6 @@ namespace hg::engine::serialization::layout {
 
 			const ptr<Type_> container { reinterpret_cast<ptr<Type_>>(&dst_[define_._offset]) };
 
-			// Warning: Experimental temporary speed-up solution
 			if constexpr (
 				std::contiguous_iterator<typename Type_::iterator> &&
 				HasReserveFnc<Type_> &&
@@ -102,7 +101,6 @@ namespace hg::engine::serialization::layout {
 
 				if constexpr (std::contiguous_iterator<typename Type_::iterator> && HasReserveFnc<Type_>) {
 					container->reserve(storedCount);
-					// TODO: If `std::is_trivial_v<Type_::value_type>` and contiguous memory, than we can memcpy directly and assume elements as `constructed`
 				}
 
 				auto tmp { calloc(1uLL, /*layout->size()*/sizeof(typename Type_::value_type)) };
@@ -115,7 +113,6 @@ namespace hg::engine::serialization::layout {
 
 				for (decltype(storedCount) i { 0LL }; i < storedCount; ++i) {
 
-					// Warning: Experimental temporary solution
 					if constexpr (not std::is_trivial_v<typename Type_::value_type>) {
 						layout->reflect().constructInPlace(tmp);
 					}
@@ -123,7 +120,6 @@ namespace hg::engine::serialization::layout {
 					layout->dispatch().load(archive_, view);
 					inserter = std::move(*static_cast<ptr<typename Type_::value_type>>(tmp));
 
-					// Warning: Experimental temporary solution
 					if constexpr (not std::is_trivial_v<typename Type_::value_type>) {
 						layout->reflect().destroyInPlace(tmp);
 					}
@@ -133,8 +129,6 @@ namespace hg::engine::serialization::layout {
 
 				free(tmp);
 			}
-
-			// TODO:
 
 			return archive_;
 		}
@@ -172,8 +166,6 @@ namespace hg::engine::serialization::layout {
 					sizeof(decltype(*iter))
 				};
 				layout->dispatch().store(archive_, view);
-				// Warning: destructive calls from serialization are unsafe due to lack of strong typing and context ownership
-				//layout->reflect()->destroyInPlace(&(*iter));
 
 				++count;
 			}
@@ -185,8 +177,6 @@ namespace hg::engine::serialization::layout {
 			archive_ << count;
 
 			archive_.seek(cursor);
-
-			// TODO:
 
 			return archive_;
 		}

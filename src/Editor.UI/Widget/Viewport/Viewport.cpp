@@ -266,8 +266,6 @@ smr<engine::graphics::VkSwapchain> Viewport::buildNextView(cref<math::uivec2> ex
 
 void Viewport::remountRenderTarget() {
 
-	// Warning: Temporary Internal Linking
-
 	auto gfx = engine::Graphics::get();
 	auto* const manager = gfx->getSceneManager();
 
@@ -319,8 +317,6 @@ void Viewport::remountRenderTarget() {
 
 void Viewport::rebuildView() {
 
-	// Error: Will cause nullpointer exceptions
-	// TODO: Introduce Empty/Null-Swapchain or deal with zero-dimension case
 	auto extent { actualViewExtent() };
 	if (extent.anyZero()) {
 		IM_CORE_WARNF(
@@ -429,7 +425,7 @@ void Viewport::render(const ptr<ReflowCommandBuffer> cmd_) {
 		}
 	);
 
-	// Error: This will break any asynchronous processing
+	// The draw call took the signal and the last wait; tick() breaks into the debugger if a signal is still held.
 	mutSelf._currentImageWaits.clear();
 	mutSelf._currentImageSignal = nullptr;
 }

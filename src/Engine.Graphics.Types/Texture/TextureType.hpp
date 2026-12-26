@@ -22,10 +22,8 @@ namespace hg::engine::graphics {
      *
      * [Cube] : Cubemap Texture
      *
-     *	-> contains width and height, depth will always be 6
+     *	-> contains width and height, depth will always be 1
      *	-> does contain multilayer [6]
-     *
-     *	-> TODO: enum [ Top, Left, Right, Front, Bottom, Back ]
      * 
      */
     enum class TextureType: u8 {

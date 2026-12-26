@@ -96,7 +96,6 @@ namespace hg::engine::acs {
 
 			auto ptr = &pool_type::getOrCreate();
 
-			// Temporary
 			constexpr auto typeId = refl::TypeId<ComponentType_>();
 			auto mapped = _pools[typeId];
 

@@ -42,7 +42,6 @@ namespace hg::engine::graphics::loader {
 			_In_ mref<stream_request_type::options> options_,
 			_In_ cref<next_type> next_
 		) const override {
-			// TODO:
 			return next_(std::move(request_), std::move(options_));
 		}
 	};

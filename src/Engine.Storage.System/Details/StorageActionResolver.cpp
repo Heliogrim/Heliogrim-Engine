@@ -41,8 +41,7 @@ Opt<cref<std::pair<StageTypeInfo, UniquePtr<StageResolutionFactory<ComposeStageT
 	cref<StageTypeInfo> providingTypeInfo_
 ) const noexcept {
 
-	// Warning: `actionTypeInfo_.input` is stained by the previously failing resolver cycle
-	// Warning: `providingTypeInfo_.resource` is stained by the previously failing resolver cycle
+	// Warning: `actionTypeInfo_.input` and `providingTypeInfo_.resource` still hold values of the failed resolver cycle; do not use them here.
 
 	[[maybe_unused]] const auto& stageStorage = actionTypeInfo_.storage;
 	[[maybe_unused]] const auto& stageResource = actionTypeInfo_.resource;
@@ -410,8 +409,6 @@ Opt<ref<ActionResolutionFactory<Query>>> StorageActionResolver::resolveQuery(
 		return Some(*existing->second);
 	}
 
-	// TODO:
-
 	// Note: If we have a cache break, we need to build a new action to comply with the type requirements
 	return buildQuery(actionTypeInfo_);
 }
@@ -559,7 +556,7 @@ auto findCovariantInStore(
 	cref<StageTypeInfo> stageTypeInfo_
 ) -> std::remove_cvref_t<decltype(storeBegin_)> {
 
-	// Note: This is just for temporary safety; We expect in the current application to not know the input resource type.
+	// Note: Callers clear the input type first; the match uses only the storage and resource type.
 	::hg::assertrt(stageTypeInfo_.input.meta == nullptr);
 
 	::hg::assertrt(

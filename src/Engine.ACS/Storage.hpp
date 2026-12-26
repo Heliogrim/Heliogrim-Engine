@@ -1261,8 +1261,6 @@ namespace hg::engine::acs {
 		using this_type = hybrid_storage<KeyType_, StoredType_, InvalidKey_>;
 
 	private:
-		// TODO: Hopscotch Hashing with robust set to store actor_guid with indirection_keys
-		// TODO: Indexing with bitmask separation
 		constexpr static uint64_t index_page_mask = 0xFFFFFFFF00000000;
 		constexpr static uint64_t index_value_mask = 0x00000000FFFFFFFF;
 		constexpr static uint8_t index_page_shift = 32u;
@@ -1557,8 +1555,6 @@ namespace hg::engine::acs {
 
 			}
 
-			// TODO: this_type& operator--() {}
-
 			/**
 			 * Post Increment operator
 			 *
@@ -1642,8 +1638,6 @@ namespace hg::engine::acs {
 
 				return *this;
 			}
-
-			// TODO: this_type& operator-=(const index_type range_) { }
 
 			/**
 			 * Equality operator
@@ -2127,9 +2121,6 @@ namespace hg::engine::acs {
 		void erase(const KeyType_& key_) {
 			typename mapping_container::const_iterator cit = _indirection.find(storage_kv_pair { key_, 0 });
 
-			// TODO: check whether we should just return without mutation
-			// TODO: if immutable check, could optimize for concurrent locking, cause existing check is read only, and does not require to lock whole structure
-
 			/**
 			 * If key_ does not exist, catch error case
 			 */
@@ -2331,8 +2322,7 @@ namespace hg::engine::acs {
 		 */
 		[[nodiscard]] index_type pages_insert_pair(const KeyType_& key_, const StoredType_& value_) {
 
-			// TODO: optimize way to find storage page with empty sequence
-			// TODO: optimize way reusage of pages / using reverse iterator will speed up linear insert, but slow down on reusage
+			// Linear search from the newest page: fast for appends, slow when only old pages have space.
 			auto s = std::find_if(
 				_pages.rbegin(),
 				_pages.rend(),
@@ -2378,8 +2368,7 @@ namespace hg::engine::acs {
 
 		[[nodiscard]] index_type pages_insert_default(const KeyType_& key_) {
 
-			// TODO: optimize way to find storage page with empty sequence
-			// TODO: optimize way reusage of pages / using reverse iterator will speed up linear insert, but slow down on reusage
+			// Linear search from the newest page: fast for appends, slow when only old pages have space.
 			auto s = std::find_if(
 				_pages.rbegin(),
 				_pages.rend(),
@@ -2426,8 +2415,7 @@ namespace hg::engine::acs {
 		template <typename... Args_>
 		[[nodiscard]] index_type pages_insert_pair(const KeyType_& key_, Args_&&... args_) {
 
-			// TODO: optimize way to find storage page with empty sequence
-			// TODO: optimize way reusage of pages / using reverse iterator will speed up linear insert, but slow down on reusage
+			// Linear search from the newest page: fast for appends, slow when only old pages have space.
 			auto s = std::find_if(
 				_pages.rbegin(),
 				_pages.rend(),

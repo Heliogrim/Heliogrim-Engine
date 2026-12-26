@@ -163,7 +163,7 @@ struct BundleFileType {
 }
 
 [[nodiscard]] static u8 queryFileTypePrecedence(cref<engine::res::FileTypeId> fileTypeId_) {
-	// TODO: Introduce precedence or explicit ordering while registering to provide some kind of priority.
+	// TODO: Precedence is only the extension length; file types register no explicit priority.
 	return fileTypeId_.ext.size();
 }
 
@@ -209,7 +209,7 @@ static void associateBundle(
 	_Inout_ ref<Vector<Arci<engine::assets::Asset>>> assets_,
 	_In_ mref<Vector<BundleFileType>> bundle_
 ) {
-	// TODO:
+	// TODO: Not implemented: the imported assets of a bundle are not linked to each other.
 }
 
 Opt<AutoImportInternalResult> autoImportBundle(

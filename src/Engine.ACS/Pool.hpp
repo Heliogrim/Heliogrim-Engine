@@ -41,12 +41,12 @@ namespace hg::engine::acs {
 		}
 
 		bool canConsolidate() const {
-			// TODO:
+			// Not implemented.
 			return false;
 		}
 
 		void consolidate() {
-			// TODO:
+			// Not implemented.
 		}
 
 		//void each(const each_lambda_const& lambda_) const {

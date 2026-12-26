@@ -192,10 +192,7 @@ namespace hg {
 
 	public:
 		struct AddComponentOptions {
-			/**
-			 * TODO: We need this to be implemented, as we rely on adding components and actors during event callbacks without universe context.
-			 * @deprecated
-			 */
+			/** Registers the component at once if the actor already has a universe; without one it has no effect. */
 			[[deprecated]] bool autoRegister : 1 = true;
 			Opt<ref<HierarchyComponent>> parent;
 		};
@@ -204,7 +201,6 @@ namespace hg {
 			requires IsConstructibleComponent<Component_, Arg0_&&, Args_&&...>
 		Opt<ref<Component_>> addComponent(_In_ mref<AddComponentOptions> options_, Arg0_&& arg0_, Args_&&... args_) {
 
-			// TODO: Rework
 			auto initializer = ActorInitializer { *engine::ActorModule::get()->getRegistry() };
 			auto* const created = initializer.createComponent<Component_>(
 				*this,
@@ -222,7 +218,6 @@ namespace hg {
 		template <IsConstructibleComponent Component_>
 		Opt<ref<Component_>> addComponent(_In_ mref<AddComponentOptions> options_) {
 
-			// TODO: Rework
 			auto initializer = ActorInitializer { *engine::ActorModule::get()->getRegistry() };
 			auto* const created = initializer.createComponent<Component_>(*this, ::hg::move(options_));
 			if (created == nullptr) {
@@ -355,7 +350,7 @@ namespace hg {
 
 		template <class Type_>
 		constexpr explicit VolatileActor(_Inout_ mref<VolatileActor<Type_>> other_) noexcept :
-			// TODO: Replace with secure down cast
+			// Unchecked static_cast: the actor must really be an ActorType_.
 			base_type(static_cast<typename base_type::pointer>(other_.release()), VolatileActor<Actor>::destroy) {}
 
 	public:

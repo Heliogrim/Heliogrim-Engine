@@ -190,8 +190,6 @@ namespace hg::engine::graphics {
 		u32 _mipTailOffset;
 		u32 _mipTailStride;
 
-		// TODO: Check whether we want to combine the mip tail into one struct
-
 	public:
 		[[nodiscard]] const decltype(_granularity) granularity() const noexcept;
 
@@ -241,7 +239,7 @@ namespace hg::engine::graphics {
 		void updateBindingData();
 
 	public:
-		// TODO: Remove / Deprecated
+		// Blocks the caller until the bind has finished (fence wait).
 		void enqueueBindingSync(const ptr<CommandQueue> queue_);
 	};
 }

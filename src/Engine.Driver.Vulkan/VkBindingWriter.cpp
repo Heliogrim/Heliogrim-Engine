@@ -375,7 +375,7 @@ void VkBindingWriter::storeTexture(index_type idx_, nmpt<const engine::graphics:
 				{
 					nullptr,
 					texture_->vkView(),
-					// Warning: Unsecure / Error prone
+					// Uses the layout tracked at write time; the image must be in that layout when the descriptor is used.
 					texture_->buffer()._vkLayout
 				}
 			);
@@ -399,7 +399,7 @@ void VkBindingWriter::storeTexture(index_type idx_, nmpt<const engine::graphics:
 					texture_->_vkImageView != nullptr ?
 					reinterpret_cast<VkImageView>(texture_->_vkImageView) :
 					texture_->owner()->vkView().operator VkImageView(),
-					// Warning: Unsecure / Error prone
+					// Uses the owner's layout tracked at write time; the image must be in that layout when the descriptor is used.
 					texture_->owner()->buffer()._vkLayout
 				}
 			);
@@ -421,7 +421,7 @@ void VkBindingWriter::storeTexture(index_type idx_, nmpt<const engine::graphics:
 				{
 					nullptr,
 					texture_->_vkImageView,
-					// Warning: Unsecure / Error prone
+					// TODO: eUndefined is not a valid layout for a sampled image descriptor.
 					::vk::ImageLayout::eUndefined
 				}
 			);
@@ -443,7 +443,7 @@ void VkBindingWriter::storeTexture(index_type idx_, nmpt<const engine::graphics:
 				{
 					nullptr,
 					reinterpret_cast<::VkImageView>(texture_->vkImageView()),
-					// Warning: Unsecure / Error prone
+					// Assumes the image is in eShaderReadOnlyOptimal; the layout is not checked.
 					::vk::ImageLayout::eShaderReadOnlyOptimal
 				}
 			);

@@ -44,12 +44,6 @@ namespace StorageModule {
 namespace StorageModule {
 	TEST_F(MutationTypeResolutionFixture, FetchStrictStatic) {
 
-		// TODO: Upsert `LocalFileStorage` + `null` -(static)-> ` LfsSyncBlob`
-		// TODO: Upsert `PackageStorage` + ` LfsSyncBlob` -(static)-> ` Package`
-		// TODO: Upsert `ArchiveStorage` + ` Package` -(static)-> `StorageReadWriteArchive`
-
-		// TODO: Request `ArchiveStorage` -> `StorageReadWriteArchive`
-
 		using namespace ::hg::engine::storage;
 
 		/**/

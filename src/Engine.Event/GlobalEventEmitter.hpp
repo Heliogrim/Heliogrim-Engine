@@ -40,7 +40,6 @@ namespace hg {
 		template <IsStatelessEvent EventType_>
 		using stateless_emitter_type = StatelessEventEmitterBase<
 			EventType_
-			// TODO: GlobalStatelessEventExecutor<EventType_>
 		>;
 
 	public:

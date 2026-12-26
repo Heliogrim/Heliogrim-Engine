@@ -161,8 +161,6 @@ void Graphics::setup() {
 	/**
 	 * Create Shader Storage
 	 */
-	// TODO: ShaderStorage::make();
-	// TODO: build_shader(_device);
 
 	/**
 	 * Render Scenes
@@ -244,7 +242,6 @@ void Graphics::destroy() {
 	_transferQueue->destroy();
 
 	/**/
-	// TODO: ShaderStorage::destroy();
 
 	/**
 	 *
@@ -389,8 +386,7 @@ void Graphics::cleanupTargetsByScene(nmpt<engine::scene::SceneBase> renderableSc
 
 	const auto targets = _sceneManager->selectPrimaryTargets(
 		[renderableScene_](cref<smr<RenderTarget>> target_) {
-			// TODO: Check whether we want this with a query to the render targets to check whether
-			// TODO:    the render target is effected by scene changes ( deletion )
+			// TODO: Select only targets that show renderableScene_; at the moment every primary target is dropped.
 			// return target_->hasScene(scene_);
 			return true;
 		}

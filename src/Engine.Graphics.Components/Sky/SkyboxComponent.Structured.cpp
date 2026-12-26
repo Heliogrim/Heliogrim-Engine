@@ -14,7 +14,6 @@ void access::Structure<SkyboxComponent>::serialize(
 	mref<StructScopedSlot> record_
 ) {
 
-	// TODO: Implement Resolver
 	Structure<Guid>::serialize(self_._skyboxGeometry.getAssetGuid(), record_.insertStructSlot("geometry"sv));
 	Structure<Guid>::serialize(self_._skyboxMaterial.getAssetGuid(), record_.insertStructSlot("material"sv));
 	// Problem: At this point we are losing bytes of the last value stored into a slot
@@ -34,7 +33,6 @@ void access::Structure<SkyboxComponent>::hydrate(
 
 	/**/
 
-	// TODO: Implement Resolver
 	AssetGuid geometryGuid {};
 	Structure<Guid>::hydrate(record_.getStructSlot("geometry"sv), geometryGuid);
 	if (geometryGuid != invalid_asset_guid) {

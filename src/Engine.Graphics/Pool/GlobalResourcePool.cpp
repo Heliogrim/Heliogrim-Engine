@@ -129,11 +129,10 @@ uptr<engine::graphics::SparseTextureView> GlobalResourcePool::allocateSparseText
 ) {
 	u32 layers { 1uL };
 
-	// Warning: Temporary Solution
 	if (allocation_.type == TextureType::eCube && allocation_.extent.z == 1uL) {
 		layers = 6uL;
 	} else if (allocation_.extent.z != 1uL || allocation_.type != TextureType::e2d) {
-		// Warning: Currently only support single layer 2d images
+		// Only single layer 2D textures and cube maps are supported.
 		::hg::breakpoint();
 		return {};
 	}
@@ -183,7 +182,7 @@ uptr<engine::graphics::SparseTextureView> GlobalResourcePool::allocateSparseText
 
 		atlas = TextureFactory::get()->buildVirtual(
 			{
-				layers/* TODO: Layers */,
+				layers,
 				allocation_.extent,
 				allocation_.format,
 				allocation_.mipLevels,
@@ -204,7 +203,7 @@ uptr<engine::graphics::SparseTextureView> GlobalResourcePool::allocateSparseText
 
 	/**/
 
-	// Attention: This is just a workaround to prevent unfitting view bindings. We need to checkout a better solution...
+	// The atlas is an e2dArray, so a 2D allocation gets its own e2d view.
 	if (allocation_.type == TextureType::e2d && atlas->type() == TextureType::e2dArray) {
 		TextureFactory::get()->buildView(*view, { .type = TextureType::e2d });
 	}

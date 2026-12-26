@@ -30,7 +30,6 @@ namespace PackageModule {
 
 	TEST(Package, StoreEmptyPackageToMemory) {
 
-		// Attention: TBD: Check for system endianness
 		auto raw = Array<_::byte, sizeof(PackageHeader) + sizeof(PackageFooter)> {};
 		auto memory = std::span<_::byte> { raw };
 
@@ -142,8 +141,6 @@ namespace PackageModule {
 	}
 
 	TEST(Package, LoadEmptyPackageFromMemory) {
-		// Attention: TBD: Check for system endianess
-
 		auto raw = Array<_::byte, sizeof(PackageHeader) + sizeof(PackageFooter)> {};
 		auto memory = std::span<_::byte> { raw.data(), raw.size() };
 
@@ -622,7 +619,6 @@ namespace PackageModule {
 		auto updateResult = commit_package_changes(package);
 		ASSERT_TRUE(updateResult.has_value());
 
-		// Warning: We just require/assume that update1.size is bigger than data1.size ( unsigned type )s
 		// 224 for 32-byte v1 index entries, plus 16 bytes per entry for 48-byte v2 entries.
 		constexpr auto expectedSize = 272;
 		EXPECT_LE(package.getHeader().packageSize, expectedSize);

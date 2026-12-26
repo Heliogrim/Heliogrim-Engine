@@ -82,7 +82,7 @@ FiberPool::~FiberPool() {
 
 void FiberPool::tidy() {
 
-	// Warning: for simplicity, we assume that we don't tidy call from fiber
+	// Reads _free without _mtx: call only once no worker uses the pool.
 
 	for (auto* const entry : _free) {
 		entry->destroy();

@@ -110,7 +110,7 @@ void RenderSceneSystem::add(const ptr<const MetaClass> meta_, std::span<const pt
 
 void RenderSceneSystem::remove(const ptr<const MetaClass> meta_, std::span<const ptr<const SceneComponent>> batch_) {
 
-	// Warning: This is just a naive implementation with O^2 runtime complexity
+	// Scans every model of the type and searches it in batch_: O(models * batch).
 	for (const auto& mapping : _storage.mapping) {
 		if (mapping.first != meta_) {
 			continue;

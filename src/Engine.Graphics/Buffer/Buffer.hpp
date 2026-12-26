@@ -132,7 +132,7 @@ namespace hg::engine::graphics {
 		/**
 		 * Writes
 		 *
-		 * // TODO: Make two overloads; One for coherent memory, one for flushable memory
+		 * Does not flush: non-coherent memory needs an explicit flush afterwards.
 		 *
 		 * @tparam ValueType Type of the value type.
 		 * @param  data_ The data.

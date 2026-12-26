@@ -91,7 +91,6 @@ FbxImporter::import_result_type FbxImporter::import(
 	auto asset = Arci<StaticGeometry>::create(
 		generate_asset_guid(),
 		StringView { sourceName },
-		/* TODO: Check whether the importer should already locate and seal the storage used for the asset */
 		AssetReferenceUrl {},
 		AssetUrl { AssetPath { ::hg::move(destination_).virtualBasePath }, AssetName { sourceName } },
 		Vector<fs::Url> { { storage::FileScheme, clone(file_.path()) } },

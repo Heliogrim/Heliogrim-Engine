@@ -77,7 +77,6 @@ void AccelCommandBuffer::bindRenderPass(mref<BindRenderPassStruct> bindRenderPas
 
 	_vkCmd.beginRenderPass(rpbi, vk::SubpassContents::eInline);
 
-	/* Warning: Temporary */
 	_vkCmd.setScissor(0uL, 1uL, &renderArea /* Warning: alias scissor by default ~ will break ui renderer */);
 	const auto viewport = ::vk::Viewport {
 		0.F, 0.F,

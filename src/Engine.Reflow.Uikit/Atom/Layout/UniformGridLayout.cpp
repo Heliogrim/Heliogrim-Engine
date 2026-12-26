@@ -63,7 +63,7 @@ string UniformGridLayout::getTag() const noexcept {
 
 PrefetchSizing UniformGridLayout::prefetchSlotSizingX() const {
 
-	// TODO: Check for auto-sizing requiring size measure of the slot child element
+	// TODO: Auto-sized cells ignore the size of their child; no children are passed here.
 
 	return algorithm::prefetch(
 		ReflowAxis::eXAxis,
@@ -218,7 +218,7 @@ PrefetchSizing UniformGridLayout::prefetchSizing(ReflowAxis axis_, ref<const Ref
 
 PassPrefetchSizing UniformGridLayout::passPrefetchSizing(ReflowAxis axis_, ref<const ReflowPassState> passState_) const {
 
-	// TODO: Compute relative sizing of slots and update sizing constraints
+	// TODO: Relative cell heights are not resolved here nor in prefetchSlotSizingY.
 	return {
 		algorithm::nextUnit(
 			this->get<attr::BoxLayout::minWidth>(),

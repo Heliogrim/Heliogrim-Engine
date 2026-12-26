@@ -65,7 +65,6 @@ namespace hg::engine::accel {
 
 		/**/
 
-		// TODO: Remove, because this is just vk requirement
 		//smr<pipeline::LORenderPass> renderPass;
 		nmpt<const GraphicsPass> pass;
 
@@ -74,7 +73,6 @@ namespace hg::engine::accel {
 
 		/**/
 
-		// TODO: Rework
 		Vector<BlendState> blendState;
 	};
 }

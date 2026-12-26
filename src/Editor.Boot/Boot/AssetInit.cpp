@@ -557,10 +557,6 @@ void package_discover_assets(mref<Arci<storage::system::PackageStorage>> packSto
 	const auto engine = Engine::getEngine();
 	const auto storeSys = StorageModule::get()->getSystem();
 
-	// TODO: We need some iterator over the storages by a certain filter ( package storages in this case )
-	// Question: Do we need a global lock to iterate the stored storage objects?
-
-	// TODO: Check whether we want an option to filter for a certain (raw, structured, layout) arch-type?
 	auto sink = diag::CollectingSink {};
 	const auto packageName = ::hg::move(packagePath_);
 	auto maybeEnumArchives = storeSys->enumArchivesFromPackage(::hg::move(packStore_));
@@ -652,11 +648,10 @@ bool is_archived_asset(mref<serialization::RecordScopedSlot> record_) {
 
 	/**/
 
+	// TODO: Look up the type id; any non-zero id passes here.
 	if (guid == invalid_asset_guid || typeId.data == 0) {
 		return false;
 	}
-
-	// TODO: Lookup type id
 
 	return true;
 }
@@ -857,7 +852,7 @@ bool try_recover_vfs(ref<assets::Asset> asset_, ref<const storage::ArchiveUrl> a
 
 	// Note: We will use the full lfs path, instead of the stripped version, trying to prevent data-raises due to
 	// Note:	naming conflicts. (Same as 'Image' and 'Texture' suffix naming for texture imports)
-	// Warning: This will only work as sanitization when used with un-bundled asset archives
+	// Warning: Assets bundled in one package share this path, so only their names tell them apart.
 	asset_.setAssetVfsUrl(assets::AssetUrl { ::hg::move(vfsPathCandidate).value(), asset_.getAssetName() });
 	return true;
 }

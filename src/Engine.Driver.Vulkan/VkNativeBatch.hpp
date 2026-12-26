@@ -63,8 +63,6 @@ namespace hg::driver::vk {
 		Vector<VkPipelineStageFlags> _tmpWaitFlags;
 		Vector<VkSemaphore> _tmpSignals;
 
-		/* Note: Temporary */
-
 	public:
 		[[nodiscard]] ref<decltype(_rtable)> getResourceTables() noexcept;
 	};

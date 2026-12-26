@@ -82,7 +82,7 @@ TextureFormat Surface::getImageFormat(const Device& device_) const {
 		}
 	}
 
-	// Warning: Assuming format, TODO: make translation for VkFormat to TextureFormat
+	// Only eB8G8R8A8Unorm with eSrgbNonlinear is supported; without it `format` stays eUndefined.
 	assert(format == vk::Format::eB8G8R8A8Unorm/* || format == vk::Format::eR8G8B8A8Srgb*/);
 	return api::vkTranslateFormat(format);
 }

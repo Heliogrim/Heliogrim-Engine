@@ -149,7 +149,6 @@ namespace hg {
 		mref<Universe> universe_
 	);
 
-	/* Warning: Experimental Feature */
 	/**
 	 * Set's the universe of a core session
 	 *
@@ -173,7 +172,6 @@ namespace hg {
 	 */
 	extern void SetUniverse(_Inout_ ref<Session> session_, _In_ cref<Universe> universe_);
 
-	/* Warning: Experimental Feature */
 	/**
 	 * Transition from the session's current universe to another one
 	 *

@@ -94,6 +94,8 @@ void Intermediate::applyMask(u8 mask_) {
 
 void Intermediate::enumerateOutboundSymbols(ref<Vector<nmpt<const Symbol>>> outbound_, u8 mask_) const noexcept {
 
+	// mask_ is ignored; every outbound symbol is returned.
+
 	auto guard = concurrent::SpinLock { symbolTableLock };
 
 	for (const auto& outVar : rep.globalScope.outbound) {
@@ -102,10 +104,7 @@ void Intermediate::enumerateOutboundSymbols(ref<Vector<nmpt<const Symbol>>> outb
 			rep.symbolTable,
 			[&outVar](const auto& entry_) {
 
-				// Warning: Check for pointer equality...
 				return entry_->var.type == SymbolType::eVariableSymbol && entry_->var.data.get() == outVar.get();
-
-				// TODO: Check masking...
 			}
 		);
 
@@ -141,6 +140,8 @@ void Intermediate::enumerateOutboundSymbols(ref<Vector<nmpt<const Symbol>>> outb
 
 void Intermediate::enumerateInboundSymbols(ref<Vector<nmpt<const Symbol>>> inbound_, u8 mask_) const noexcept {
 
+	// mask_ is ignored; every inbound symbol is returned.
+
 	auto guard = concurrent::SpinLock { symbolTableLock };
 
 	for (const auto& inVar : rep.globalScope.inbound) {
@@ -149,10 +150,7 @@ void Intermediate::enumerateInboundSymbols(ref<Vector<nmpt<const Symbol>>> inbou
 			rep.symbolTable,
 			[&inVar](const auto& entry_) {
 
-				// Warning: Check for pointer equality...
 				return entry_->var.type == SymbolType::eVariableSymbol && entry_->var.data.get() == inVar.get();
-
-				// TODO: Check masking...
 			}
 		);
 

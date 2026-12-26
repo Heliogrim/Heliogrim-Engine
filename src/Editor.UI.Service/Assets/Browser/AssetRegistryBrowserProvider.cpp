@@ -54,7 +54,6 @@ void AssetRegistryBrowserProvider::mapAssetsToEntries(
 
 		entries_.emplace_back(
 			AssetBrowserEntryType::eAsset,
-			// TODO: Migrate `fs::Url { ""sv, (*it)->getAssetStorageUrl() }` to enable support for browser paths
 			engine::assets::AssetUrl { (*it)->getAssetVfsUrl() },
 			(*it)->getAssetGuid()
 		);
@@ -67,8 +66,7 @@ bool AssetRegistryBrowserProvider::effects(ref<const AssetBrowserFilter> filter_
 
 bool AssetRegistryBrowserProvider::fetchItems(ref<const AssetBrowserFilter> filter_, ref<Vector<AssetBrowserEntry>> entries_) const {
 
-	// TODO: How do we find assets based on the path. The current `findAssetsByPath` will only return assets with exact AssetUrl matches
-	// TODO:	Maybe we need to set the `recursive` option within the registry?
+	// Finds only assets whose url matches the path exactly.
 	auto assetList = data_list_type {};
 	_registry->findAssetsByPath(
 		engine::assets::AssetPath { filter_.url.path() },
@@ -96,8 +94,6 @@ bool AssetRegistryBrowserProvider::fetchDirectories(
 	auto indexedPaths = Vector<engine::assets::AssetPath> {};
 	static_cast<ptr<engine::assets::AssetRegistry>>(_registry.get())->getIndexedPaths(indexedPaths);
 
-	// TODO: May change vector of directories to a sorted list (insertion-sort like) to reduce runtime-complexity
-	// TODO:	O(n^2) > O(lg2(n)) | But this will drastically drop the insert performance due to element shifting.
 	const auto exists = [&directories_](ref<const engine::assets::AssetPath> path_) -> bool {
 		return std::ranges::any_of(
 			directories_,
@@ -118,7 +114,7 @@ bool AssetRegistryBrowserProvider::fetchDirectories(
 
 		auto asFsPath = fs::Path { String { entry.asByteSpan().data(), entry.asByteSpan().size() } }.normalized();
 		while (asFsPath.parentPath() != filter_.url.path() && asFsPath.native().size() > filter_.url.path().native().size()) {
-			// Error: Infinite loop if entry url is not strictly rebase/sanitized as virtual fs-path
+			// A root path is its own parent; stop there or the loop never ends.
 			auto next = asFsPath.parentPath();
 			if (next == asFsPath) {
 				break;

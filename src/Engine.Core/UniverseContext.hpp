@@ -23,7 +23,7 @@ namespace hg::engine::core {
 	private:
 		nmpt<class Session> _owner;
 
-		// TODO: Check whether we want a atomic_shared_pointer right here, cause we might modify it concurrently
+		// Unsynchronised: setCurrentUniverse() must not run while stages read the universe.
 		SharedPtr<class Universe> _universe;
 		UniverseType _universeType;
 

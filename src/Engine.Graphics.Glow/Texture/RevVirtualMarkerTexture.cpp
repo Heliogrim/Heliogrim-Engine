@@ -250,7 +250,7 @@ void RevVirtualMarkerTexture::generateMarkers() {
 
 void RevVirtualMarkerTexture::setup() {
 
-	// TODO: Query device limits and sparse sizes
+	// Fixed sizes; not checked against device limits or the sparse image granularity.
 	_tileExtent = { 128u, 128u, 1u };
 	_extent = { 8192u, 8192u, 1u };
 
@@ -371,7 +371,7 @@ s32 RevVirtualMarkerTexture::tileIndex(const math::uivec3 uvw_, const u32 level_
 	// Store Y-Dimension to upper 6 Bits
 	idx |= (colTile << internal_uvw_bit_per_dim);
 
-	// Warning: Z-Collapse :: Suppress third dimension
+	// The index does not encode z.
 	//idx += (layerTile * tilesPerCol * tilesPerRow);
 
 	return { result | idx };
@@ -390,7 +390,6 @@ std::pair<s32, math::uivec3> RevVirtualMarkerTexture::tileFromIndex(const u16 in
 
 	const auto tilesPerRow { (extent.x / _tileExtent.x) + ((extent.x % _tileExtent.x) ? 1uL : 0uL) };
 	const auto tilesPerCol { (extent.y / _tileExtent.y) + ((extent.y % _tileExtent.y) ? 1uL : 0uL) };
-	// Warning: Z-Collapsed :: const auto tilesPerLayer { (extent.z / _tileExtent.z) + ((extent.z % _tileExtent.z) ? 1uL : 0uL) };
 
 	if (not isSupportedMip(mip) || dx >= tilesPerRow || dy >= tilesPerCol) {
 		return std::make_pair(-1L, math::uivec3 {});
@@ -401,7 +400,7 @@ std::pair<s32, math::uivec3> RevVirtualMarkerTexture::tileFromIndex(const u16 in
 		math::uivec3 {
 			dx * _tileExtent.x,
 			dy * _tileExtent.y,
-			// Warning: Z-Collapse :: Suppress third dimension
+			// z is always 0, only two-dimensional tiles are addressed.
 			0uL
 		}
 	);
@@ -669,7 +668,7 @@ Vector<u16> RevVirtualMarkerTexture::tileBitToIndex(const ptr<const u32> bitmask
 
 				__m256i idcv = _mm256_i32gather_epi32(reinterpret_cast<int const*>(cursor), ibod, 1);
 				idcv = _mm256_srav_epi32(idcv, iibod);
-				//const __mmask8 irv = _mm256_test_epi32_mask(idcv, mask); // Warning: Requires AVX512-F
+				// _mm256_test_epi32_mask(idcv, mask) would return the set lanes as a bit mask, but needs AVX512F and AVX512VL.
 				auto irv = _mm256_and_epi32(idcv, mask);
 
 				for (u32 i = 0; i < 8; ++i) {

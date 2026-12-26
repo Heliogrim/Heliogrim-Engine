@@ -182,7 +182,7 @@ namespace hg::engine::scheduler::thread {
 
 		/**
 		 * Get the process thread index
-		 *  Warning: This is not guaranteed unique. It is just intended for speedup purpose using sparse start indexes for mapped access.
+		 *  Unique per thread and never reused; usable as key for per-thread data.
 		 *
 		 * @author Julius
 		 * @date 17.11.2021

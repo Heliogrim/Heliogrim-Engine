@@ -98,7 +98,7 @@ void VkNativeBatch::commit() {
 		::hg::assertd(result == VK_SUCCESS);
 	}
 
-	/* Warning: Dummy */
+	/* Blocks until the GPU has finished the batch. */
 	[[maybe_unused]] const auto waitResult = vkDevice.waitForFences(1uL, &fence, true, UINT64_MAX);
 	vkDevice.destroy(fence);
 }
@@ -122,7 +122,6 @@ void VkNativeBatch::commitAndDispose() {
 
 			/**/
 
-			// Warning: Temporay
 			acb_->release();
 		}
 	);

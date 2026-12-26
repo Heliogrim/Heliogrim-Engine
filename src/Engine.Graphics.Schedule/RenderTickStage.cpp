@@ -39,7 +39,6 @@ void RenderTickStage::staticDispatch(cref<StaticStageDispatcher> dispatcher_) {
 }
 
 void RenderTickStage::dynamicDispatch(cref<DynamicStageDispatcher> dispatcher_) {
-	// TODO:
 }
 
 void RenderTickStage::tickTargets() {
@@ -84,7 +83,7 @@ void RenderTickStage::tickTargets() {
 	const double avg { static_cast<double>(accValue.count()) / static_cast<double>(accCount) };
 	const double diff { static_cast<double>(duration.count()) / 1000'000.0 };
 
-	// TODO: Capture report stats : reportStats(static_cast<float>(1000'000'000.0 / avg), static_cast<float>(diff));
+	// TODO: avg and diff are computed but not reported anywhere.
 }
 
 void RenderTickStage::invokeRenderTarget(cref<smr<RenderTarget>> target_) const {

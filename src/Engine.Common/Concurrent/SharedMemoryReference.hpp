@@ -365,9 +365,6 @@ namespace hg {
 				return;
 			}
 
-			// TODO: Check whether we want to pay the compile time here, while this is nearly normal behaviour ?!?
-			// IM_CORE_WARN("Destructing atomic ctrl block with active store resource.");
-
 			/**/
 			this->destroy(std::move(ctrlp));
 		}

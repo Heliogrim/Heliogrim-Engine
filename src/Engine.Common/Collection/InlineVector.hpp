@@ -125,9 +125,9 @@ namespace hg {
 
 			if (_externalLast == _externalEnd) {
 				if constexpr (std::is_nothrow_move_constructible_v<Type_> || not std::is_copy_constructible_v<Type_>) {
-					std::uninitialized_move(external_begin(), _externalLast, newPt_/* TODO: , _alloc*/);
+					std::uninitialized_move(external_begin(), _externalLast, newPt_);
 				} else {
-					std::uninitialized_copy(external_begin(), _externalLast, newPt_/* TODO: , _alloc*/);
+					std::uninitialized_copy(external_begin(), _externalLast, newPt_);
 				}
 			}
 
@@ -155,38 +155,29 @@ namespace hg {
 		}
 
 		[[nodiscard]] constexpr auto begin() const noexcept {
-			// Warning:
-			// TODO:
 			return inline_begin();
 		}
 
 		[[nodiscard]] constexpr auto begin() noexcept {
-			// Warning:
-			// TODO:
 			return inline_begin();
 		}
 
 		[[nodiscard]] constexpr auto cbegin() noexcept {
-			// Warning:
-			// TODO:
 			return inline_begin();
 		}
 
 		[[nodiscard]] constexpr auto end() const noexcept {
-			// Warning:
-			// TODO:
+			// Iteration covers the inline elements only; externally stored elements are skipped.
 			return _inlineEnd;
 		}
 
 		[[nodiscard]] constexpr auto end() noexcept {
-			// Warning:
-			// TODO:
+			// Iteration covers the inline elements only; externally stored elements are skipped.
 			return _inlineEnd;
 		}
 
 		[[nodiscard]] constexpr auto cend() noexcept {
-			// Warning:
-			// TODO:
+			// Iteration covers the inline elements only; externally stored elements are skipped.
 			return _inlineEnd;
 		}
 
@@ -223,7 +214,7 @@ namespace hg {
 
 		constexpr void reserve(size_type reserved_) {
 			if (reserved_ > size()) {
-				// TODO:
+				// TODO: Not implemented, reserve() does nothing.
 			}
 		}
 

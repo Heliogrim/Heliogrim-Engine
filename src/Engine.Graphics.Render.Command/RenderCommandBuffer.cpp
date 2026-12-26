@@ -95,7 +95,7 @@ nmpt<RenderCommand> RenderCommandBuffer::root() const noexcept {
 
 void RenderCommandBuffer::release(ptr<RenderResourceTable> resourceTable_) {
 
-	// TODO: Move stored resources into provided resource table if not null
+	// `resourceTable_` is ignored; stored resources are destroyed with the commands.
 
 	_last = nullptr;
 	RenderCommandIterator iter { std::exchange(_begin, nmpt<RenderCommand> { nullptr }).get() };

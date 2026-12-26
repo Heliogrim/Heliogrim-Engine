@@ -80,7 +80,7 @@ namespace hg::engine::graphics {
 
 	public:
 		[[nodiscard]] constexpr bool operator==(cref<Aabb2d> other_) const noexcept {
-			// Warning: Replace float-point comparison with epsilon check
+			// Exact float comparison, no epsilon.
 			return min == other_.min && max == other_.max;
 		}
 	};

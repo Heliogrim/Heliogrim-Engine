@@ -104,7 +104,6 @@ ref<driver::vk::VkScopedResourceTable::this_type> driver::vk::VkScopedResourceTa
 }
 
 void driver::vk::VkScopedResourceTable::attach(mref<Holder> obj_) {
-	// TODO: _mayOwned.emplace_back(std::move(obj_));
 	_owned.emplace_back(std::move(obj_));
 }
 
@@ -114,7 +113,7 @@ void driver::vk::VkScopedResourceTable::detach(cref<Holder> obj_) {
 
 driver::vk::VkDescriptorPoolAllocationLayout driver::vk::VkScopedResourceTable::nextAllocSizes() const noexcept {
 
-	// TODO: Replace with better scaling function
+	// Sized as the sum of all earlier pools, so capacity roughly doubles with each new pool.
 
 	VkDescriptorPoolAllocationLayout layout {};
 
@@ -248,7 +247,6 @@ bool driver::vk::VkScopedResourceTable::allocateAndCommit(
 
 	const ::vk::DescriptorPoolCreateInfo dpci {
 		::vk::DescriptorPoolCreateFlagBits::eUpdateAfterBind,
-		/* Warning: We have to determine the max set count */
 		allocationLayout_.maxSets + static_cast<u32>(commitLayout_.groups.size()),
 		static_cast<u32>(allocationLayout_.sizes.size()),
 		reinterpret_cast<const ::vk::DescriptorPoolSize*>(allocationLayout_.sizes.data())
@@ -362,7 +360,7 @@ bool driver::vk::VkScopedResourceTable::isDirty() const noexcept {
 }
 
 bool driver::vk::VkScopedResourceTable::isEffectivelyDirty(cref<engine::accel::BindLayout> layout_) const noexcept {
-	// TODO:
+	// layout_ is ignored; any changed binding counts as dirty, also one the layout does not use.
 	return isDirty();
 }
 

@@ -20,7 +20,7 @@ Win32DragDropReceiver::Win32DragDropReceiver(const HWND hwnd_) :
 Win32DragDropReceiver::~Win32DragDropReceiver() noexcept = default;
 
 void Win32DragDropReceiver::setup() {
-	// Error: SDL3 already registers an OLE handler for drag-drop
+	// Attention: Fails if SDL has registered its own drop target for this window; `WinPlatform::setup` disables SDL's drop events to prevent that.
 	const auto result = ::RegisterDragDrop(_hwnd, this);
 	::hg::assertrt(result == S_OK);
 }

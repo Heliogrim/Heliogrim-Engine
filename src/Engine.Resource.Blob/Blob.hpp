@@ -40,7 +40,6 @@ namespace hg::engine::resource {
 		}
 
 	public:
-		// Question: Which attributes and functions should be exposed by blob.
 		[[nodiscard]] constexpr virtual streamsize size() const noexcept {
 			return streamsize { -1LL };
 		}

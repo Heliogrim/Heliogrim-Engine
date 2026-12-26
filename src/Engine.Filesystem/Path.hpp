@@ -177,7 +177,7 @@ namespace hg::engine::fs {
 
 		template <class Type_ = Path>
 		[[nodiscard]] bool equivalent(cref<Type_> check_) const {
-			// TODO:
+			// Compares the text only; does not resolve links, dot segments or case.
 			return equals(check_);
 		}
 

@@ -225,9 +225,6 @@ namespace hg::engine::scene {
 		 */
 		void tidy() noexcept {
 			if (_mem != nullptr) {
-				// TODO:
-				// destroy_values(ptr<value_type> from_, ptr<value_type> to_);
-				// destroy_keys(ptr<key_type> from_, ptr<key_type> to_);
 				for (auto entry : *this) {
 
 					ptr<key_type> key = const_cast<ptr<key_type>>(entry.first);
@@ -1562,8 +1559,7 @@ namespace hg::engine::scene {
 		) noexcept(
 			std::is_nothrow_move_constructible_v<ValueType>
 		) {
-			// TODO: Replace
-			// Warning: Using reverse iterator will speed up linear insertion but slow down reusage or pages
+			// Searches from the newest page: fast for linear insertion, but free slots in older pages are reused last.
 			auto possiblePage = std::find_if(
 				_pages.rbegin(),
 				_pages.rend(),

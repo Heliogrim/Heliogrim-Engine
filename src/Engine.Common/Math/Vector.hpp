@@ -261,12 +261,10 @@ namespace hg::math {
 		}
 
 		[[nodiscard]] constexpr bool allZero() const noexcept {
-			// TODO: Unsafe possible float point equality operation
 			return x == 0 && y == 0;
 		}
 
 		[[nodiscard]] constexpr bool anyZero() const noexcept {
-			// TODO: Unsafe possible float point equality operation
 			return x == 0 || y == 0;
 		}
 
@@ -883,7 +881,6 @@ namespace hg::math {
 		 * @returns whether vector is zero.
 		 */
 		[[nodiscard]] constexpr bool zero() const {
-			// TODO: Unsafe possible float point equality operation
 			return x == 0 && y == 0 && z == 0;
 		}
 
@@ -1443,12 +1440,10 @@ namespace hg::math {
 		}
 
 		[[nodiscard]] constexpr bool allZero() const noexcept {
-			// TODO: Unsafe possible float point equality operation
 			return x == 0 && y == 0 && z == 0 && w == 0;
 		}
 
 		[[nodiscard]] constexpr bool anyZero() const noexcept {
-			// TODO: Unsafe possible float point equality operation
 			return x == 0 || y == 0 || z == 0 || w == 0;
 		}
 
@@ -1794,12 +1789,12 @@ namespace hg::math {
 		}
 
 		[[nodiscard]] constexpr bool operator==(ref<const this_type> other_) const noexcept {
-			// TODO: Take care of floating-point types
+			// Bitwise compare: for floating-point types -0.0 != 0.0 and identical NaNs are equal.
 			return ::std::memcmp(this, std::addressof(other_), sizeof(scalar_type) * dimension) == 0;
 		}
 
 		[[nodiscard]] constexpr bool operator!=(ref<const this_type> other_) const noexcept {
-			// TODO: Take care of floating-point types
+			// Bitwise compare: for floating-point types -0.0 != 0.0 and identical NaNs are equal.
 			return ::std::memcmp(this, std::addressof(other_), sizeof(scalar_type) * dimension) != 0;
 		}
 

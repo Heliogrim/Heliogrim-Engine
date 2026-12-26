@@ -28,7 +28,7 @@ namespace hg::engine::graphics::cache {
 
 		CacheCtrlSubject(mref<this_type> other_) noexcept :
 			subject(std::move(other_.subject)),
-			// Error: Race-Condition? TODO: Rework !?
+			// Not atomic as a whole: marks or lock changes made to `other_` during the move are lost.
 			marks(std::move(other_.marks).load()),
 			locked() {
 

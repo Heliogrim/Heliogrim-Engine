@@ -83,7 +83,7 @@ static smr<StaticGeometryResource> loadWithAssimp(
 
 	/**/
 
-	// Attention: Temporary workaround, cause assimp can not fetch splitted files while using load from memory
+	// ReadFileFromMemory() gets no file name, so the extension is passed as format hint; files referenced by the source are not resolved.
 	const char* pHint = "";
 	const auto sourceExt = static_cast<ref<const std::filesystem::path>>(request_->sources().front().path()).extension();
 	if (sourceExt == ".obj") {

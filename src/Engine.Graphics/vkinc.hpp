@@ -14,7 +14,7 @@
 #if defined(__ANDROID__)
 #define VK_USE_PLATFORM_ANDROID_KHR
 #elif defined(__linux__)
-// TODO: Check how we want to deal with X11 vs Wayland
+// Linux selects Xlib unless a platform define is already set.
 #define VK_USE_PLATFORM_XLIB_KHR
 #elif defined(_WIN32)
 #define VK_USE_PLATFORM_WIN32_KHR

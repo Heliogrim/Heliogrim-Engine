@@ -66,7 +66,6 @@ void VkSwapchain::setup(cref<sptr<Device>> device_) {
 		math::uivec3 { _extent.x, _extent.y, 1 },
 		_format,
 		1uL,
-		// TODO: Check whether we want isolated images or texture array
 		TextureType::e2d,
 		iaf,
 		iuf,

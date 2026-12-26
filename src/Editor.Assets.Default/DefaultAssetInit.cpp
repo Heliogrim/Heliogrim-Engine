@@ -84,7 +84,6 @@ void editor::boot::initDefaultGraphicsMaterialAssets(ref<const engine::Engine> e
 				.identifier = engine::graphics::material::ParameterIdentifier { 2u },
 				.name = "Arm",
 				.dataType = engine::accel::TransferDataType::eSampler,
-				// Warning: This will actually break, because we change from roughness only to arm texture!
 				.defaultValue = editor::assets::texture::default_arm_guid
 			}
 		);

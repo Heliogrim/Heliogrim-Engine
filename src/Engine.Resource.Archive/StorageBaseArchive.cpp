@@ -21,6 +21,5 @@ void StorageBaseArchive::seek(const s64 pos_) {
 }
 
 s64 StorageBaseArchive::tell() const noexcept {
-	// TODO: Check why tell is not supported?!? return -1;
 	return _cursor;
 }

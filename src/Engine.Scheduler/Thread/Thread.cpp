@@ -28,7 +28,7 @@ FORCE_INLINE static inline thread_id cast_ntid_tid(const std::thread::id& ntid_)
 	}
 }
 
-// Warning: This function is called multiple times each round trip. Should be readable as fast as possible.
+// Cached per thread, as the id is read on hot paths.
 thread_local static thread_id __threadId { cast_ntid_tid(std::this_thread::get_id()) };
 
 [[nodiscard]] static uint64_t generate_thread_idx() {

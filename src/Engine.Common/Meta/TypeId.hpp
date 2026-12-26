@@ -57,7 +57,6 @@ namespace hg {
 			return data != other_.data;
 		}
 
-		// TODO: Check whether data could be const to make type_id immutable
 		u64 data;
 	};
 

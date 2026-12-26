@@ -45,7 +45,6 @@ std::span<const engine::storage::UrlScheme> ProjectFileSystemRepository::getUrlS
 }
 
 std::span<const u64> ProjectFileSystemRepository::getRegisteredUrlScheme() const noexcept {
-	// Warning: We just assume that we register the "mem" scheme with the fnv1a compile-time hash...
 	constexpr static auto scheme = std::array<u64, 2uLL> { "file+project"_cs.hash(), "file"_cs.hash() };
 	return std::span { scheme.data(), 2uLL };
 }
@@ -116,7 +115,6 @@ Arci<engine::storage::IStorage> ProjectFileSystemRepository::getStorageByUrl(cre
 
 	/**/
 
-	// TODO: Check whether we can mark the difference of editor and runtime in a better way.
 	if constexpr (env::check<env::EnvProps::eIsEditor>()) {
 		if (it != _storages.end()) {
 			return it->second.into<IStorage>();

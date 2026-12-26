@@ -1,6 +1,6 @@
 #pragma once
 
-/* Warning: General tool which will suppress all warnings...*/
+/* Suppresses all warnings between START_ and STOP_SUPPRESS_WARNINGS. */
 
 #if defined(__clang__)
 #define START_SUPPRESS_WARNINGS \

@@ -108,7 +108,6 @@ void uikit::Stack::render(const ptr<ReflowCommandBuffer> cmd_) {
 	for (const auto& child : *children()) {
 		// Note: Drop scissor check as the stack guarantees to occupy the same space as all the children
 		if (child->state().isVisible()) {
-			// TODO: Check whether we need to take care of z-level ordering?
 			child->render(cmd_);
 		}
 	}
@@ -207,7 +206,6 @@ math::fvec2 uikit::Stack::computeReferenceSize(ReflowAxis axis_) const {
 
 void uikit::Stack::computeSizing(ReflowAxis axis_, ref<const ReflowPassState> passState_) {
 
-	// TODO: Padding
 	const auto& layout = getLayoutAttributes();
 	const auto& padding = layout.valueOf<attr::BoxLayout::padding>();
 

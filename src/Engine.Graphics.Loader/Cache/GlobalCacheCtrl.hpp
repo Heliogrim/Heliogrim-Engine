@@ -112,7 +112,7 @@ namespace hg::engine::graphics::cache {
 			cref<AssocKey<TextureSubResource>> subresource_
 		);
 
-		// TODO: Remove / Deprecated
+		// TODO: Not implemented, panics when called.
 		stream_result_type<> markAsUsed(
 			_In_ non_owning_rptr<const TextureResource> resource_,
 			_In_ mref<TextureSubResourceRange> range_
@@ -128,7 +128,7 @@ namespace hg::engine::graphics::cache {
 
 		void unmark(_In_ mref<smr<TextureResource>> resource_, cref<AssocKey<TextureSubResource>> subresource_);
 
-		// TODO: Remove
+		// TODO: Not implemented, panics when called.
 		void unmark(_In_ mref<smr<TextureResource>>, mref<TextureSubResourceRange> subresourceRange_);
 
 	private:
@@ -139,13 +139,13 @@ namespace hg::engine::graphics::cache {
 		_staticGeometries;
 
 	public:
-		// TODO: Remove / Deprecated
+		// TODO: Not implemented, panics when called.
 		void markAsUsed(
 			ptr<StaticGeometryResource> resource_,
 			mref<StaticGeometrySubResource> subresource_
 		);
 
-		// TODO: Remove / Deprecated
+		// TODO: Not implemented, panics when called.
 		void unmark(ptr<StaticGeometryResource> resource_, mref<StaticGeometrySubResource> subresource_);
 
 	private:
@@ -156,7 +156,6 @@ namespace hg::engine::graphics::cache {
 		using material_map_type = smr<MaterialResource>;
 		using material_pass_type = smr<const accel::AccelerationPipeline>;
 
-		// TODO: We need a solution to track the usage markings for spec (1) -> material (2) -> pass (-)
 		DenseMap<
 			material_spec_type,
 			DenseMap<

@@ -188,10 +188,7 @@ namespace hg::engine::reflow {
 
 	private:
 		std::pair<s64, Opt<data_type>> _cursor;
-		/**
-		 * TODO: To handle cursor selections with multi select mode we need to introduce another cursor to track the origin
-		 *  TODO: If we don't track the origin, we have no orientation or distinct choice whether we want to select or deselect the next element
-		 */
+		// TODO: Multi select has no origin cursor, so moving with a modifier toggles each entry instead of growing or shrinking a range.
 
 	protected:
 		[[nodiscard]] virtual const ptr<const decltype(_linearizedData)> sourceItems() const noexcept {
@@ -270,7 +267,6 @@ namespace hg::engine::reflow {
 					}
 				}
 
-				// TODO: resolve previous state to maintain selection and expanded items
 				const bool hasChildren { not itemChildren.empty() };
 				const bool isViewExpanded { view ? view->expanded : false };
 				bool isSubViewExpanded { view ? view->expandedChildren : false };
@@ -287,9 +283,6 @@ namespace hg::engine::reflow {
 				/**/
 
 				if (isViewExpanded || isSubViewExpanded) {
-
-					/* TODO: Check how we want to handle collapsed items, which were expanded before */
-					// TODO: If we want to "save" the expanded state for any item of the view, we need to forward the previous state without adding the actual element to the linearized data
 
 					isSubViewExpanded = resolveItemPacking(
 						itemChildren,
@@ -839,7 +832,6 @@ namespace hg::engine::reflow {
 		) const noexcept {
 
 			if (not value_) {
-				// TODO: What should hash return when unwrapped type is empty
 				return 0uLL;
 			}
 

@@ -10,7 +10,6 @@ import Engine.Reflect;
 #endif
 
 namespace hg::engine::resource {
-	// TODO: Determine how we should handle the difference between 'readWrite' and 'readonly' access.
 	class LfsSyncBlob final :
 		public InheritMeta<LfsSyncBlob, Blob> {
 	public:

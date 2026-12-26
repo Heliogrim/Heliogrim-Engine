@@ -24,7 +24,7 @@ ref<Blob> ReadWritePackageLinker::getStorage() noexcept {
 
 streamsize ReadWritePackageLinker::computeArchiveSize() const noexcept {
 
-	// TODO: Check whether we need to take the upcomming changes into account.
+	// Counts linked data only; pending changes are not included.
 	auto size = streamsize {};
 	for (const auto& linked : _links) {
 		size += linked.second.data.size;
@@ -34,7 +34,6 @@ streamsize ReadWritePackageLinker::computeArchiveSize() const noexcept {
 
 streamsize ReadWritePackageLinker::computeIndexSize() const noexcept {
 
-	// TODO: Check whether we need to take the upcomming changes into account.
 	return static_cast<streamsize>(_links.size() * sizeof(Indexed));
 }
 
@@ -71,8 +70,7 @@ Opt<ref<ReadWritePackageLinker::archive_link_type>> ReadWritePackageLinker::get(
 }
 
 void ReadWritePackageLinker::drop(cref<ArchiveGuid> archiveGuid_) noexcept {
-	// TODO:
-	// Question: Are we safe to assume that dropping a archive from this package linker, will not result in use-after-free?
+	// Invalidates every reference to this link obtained from add, get or an iterator.
 	_links.erase(archiveGuid_);
 }
 

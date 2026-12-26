@@ -33,7 +33,6 @@ void StorageReadonlyArchive::serializeBytes(const ptr<void> value_, u64 size_, c
 
 	const auto read = _storage.read(_baseOffset + _cursor, { static_cast<ptr<_::byte>>(value_), size_ });
 
-	// TODO: Check whether we still need to check for partial read operations
 	if (read.empty() || read.size() != size_) {
 		setError();
 	} else {

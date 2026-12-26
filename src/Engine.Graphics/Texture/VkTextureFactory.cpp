@@ -548,15 +548,8 @@ ptr<SparseTexture> VkTextureFactory::buildVirtual(const SparseTextureBuildPayloa
         )
     };
 
-    // TODO: copy aspects for sparse image binding
-    // -> buffer._vkAspect = payload_.vkAspect;
+    // TODO: payload_.vkAspect is ignored; the view below always uses eColor.
 
-    // TODO: track meta attributes of underlying resources like
-    // -> vk::ImageTiling, vk::ImageLayout, vk::ImageUsage
-
-    /**
-     * TODO: Remove
-     */
     {
         const vk::ComponentMapping cm {
             vk::ComponentSwizzle::eR,

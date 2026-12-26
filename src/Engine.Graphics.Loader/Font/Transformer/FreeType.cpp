@@ -139,7 +139,7 @@ void transformer::convertFreeType(
 	font->_fontSize = 16uL;
 	font->_glyphCount = 0;
 
-	// Warning: !!Important!!
+	// storeFontToTexture() reads font->_ftFace, so set it before that call.
 	font->_ftFace = freeTypeFaces.at(assets_->getAssetGuid());
 
 	/**/
@@ -255,7 +255,6 @@ void transformer::prepareFreeType() {
 		return;
 	}
 
-	// Warning: Temporary
 	return;
 }
 
@@ -310,7 +309,6 @@ void transformer::cleanupFreeType() {
 		return;
 	}
 
-	// Warning: Temporary
 	//FT_Done_Face(cascadiaMonoFace);
 	for (const auto& [guid, face] : freeTypeFaces.values()) {
 		FT_Done_Face(face);

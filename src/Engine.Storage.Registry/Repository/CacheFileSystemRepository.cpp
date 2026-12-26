@@ -40,7 +40,6 @@ std::span<const engine::storage::UrlScheme> CacheFileSystemRepository::getUrlSch
 }
 
 std::span<const u64> CacheFileSystemRepository::getRegisteredUrlScheme() const noexcept {
-	// Warning: We just assume that we register the "mem" scheme with the fnv1a compile-time hash...
 	constexpr static auto scheme = std::array<u64, 2uLL> { "file+cache"_cs.hash(), "file"_cs.hash() };
 	// Attention: We just use the specific scheme to prevent general purpose access to high-priority cache.
 	return std::span { scheme.data(), 1uLL };

@@ -53,7 +53,6 @@ nmpt<Surface> SurfaceManager::makeSurface(mref<uptr<platform::NativeWindow>> win
 	const auto result = _surfaces.insert_or_assign(surface->getNativeWindow(), std::move(surface));
 
 	if (not result.second) {
-		// TODO: This is invalid behaviour; Need to check what insert_or_assign does on duplicated entry
 		IM_CORE_ERROR("Tried to create multiple a surfaces for a single native window");
 		destroySurface(std::move(surface));
 		return nullptr;

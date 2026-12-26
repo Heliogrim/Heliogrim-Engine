@@ -10,7 +10,6 @@ import Engine.Graphics;
 import Engine.Graphics.RenderGraph;
 #endif
 
-// TODO: Rework
 namespace vk {
     struct SubpassDependency;
 }

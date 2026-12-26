@@ -199,9 +199,6 @@ bool EditorEngine::postInit() {
 	/**/
 	_scheduler->finalize();
 
-	// TODO: Asset seeder resolving
-	// TODO: 
-
 	return setEngineState(EngineState::ePostInitialized);
 }
 

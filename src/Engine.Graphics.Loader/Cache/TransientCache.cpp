@@ -28,8 +28,7 @@ ref<TransientCache::this_type> TransientCache::operator=(mref<this_type> other_)
 
 void TransientCache::tidy() {
     for (auto& entry : _mapping) {
-        // TODO: HeliogrimObject::destroy(std::move(entry.second));
-        // Warning: May be unsafe and possible memory leak
+        // Pointers handed out by get() dangle after this.
         delete entry.second;
     }
     _mapping.clear();
@@ -50,7 +49,7 @@ void TransientCache::insert(cref<std::ptrdiff_t> key_, mref<ptr<ModelBatch>> obj
 
     const auto it { _mapping.find(key_) };
     if (it != _mapping.end()) {
-        // Warning: May be unsafe and possible memory leak
+        // Pointers handed out by get() dangle after this.
         delete it->second;
     }
 
@@ -78,7 +77,7 @@ void TransientCache::remove(cref<std::ptrdiff_t> key_, const bool tidy_) {
         return;
     }
 
-    // Warning: May be unsafe and possible memory leak
+    // With `tidy_` pointers handed out by get() dangle; without it the object is not deleted here.
     if (tidy_) {
         delete it->second;
     }

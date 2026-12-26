@@ -16,7 +16,7 @@ namespace hg::engine::scheduler {
 }
 
 namespace hg::engine {
-	class CompScheduler /* TODO: final */ :
+	class CompScheduler :
 		public Scheduler {
 	public:
 		using aligned_worker = ALIGNED(scheduler::worker::Worker, CACHE_LINE_SIZE);

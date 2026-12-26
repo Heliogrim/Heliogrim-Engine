@@ -29,7 +29,6 @@ Widget::Widget(mref<ReflowClassList> classList_, SharedPtr<Widget> parent_) :
 	_staticClassList(::hg::move(classList_)),
 	_emitter(),
 	_parent(::hg::move(parent_)) {
-	// TODO: Check whether we need to invoke the provision logic
 }
 
 Widget::~Widget() = default;
@@ -306,7 +305,6 @@ Opt<ref<const theming::ThemeProvisioner>> Widget::cachedUpdateNearestProvisioner
 	const auto parentProvisioner = parent()->cachedUpdateNearestProvisioner(false);
 
 	if (parentProvisioner.has_value()) {
-		// Warning: Check whether we need the self-restoring behaviour in here !?
 		this->_effectiveProvisioner = parentProvisioner;
 		return parentProvisioner;
 	}

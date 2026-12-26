@@ -60,7 +60,6 @@ namespace hg::editor::graphics::graph::nodes {
     class MatrixInverseMathNode;
     class MatrixTransposeMathNode;
     class MatrixMulMathNode;
-    // TODO: MatrixDetMathNode ?
 
     class CosMathNode;
     class SinMathNode;

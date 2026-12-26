@@ -8,7 +8,6 @@ import Engine.Graphics.RenderGraph;
 using namespace hg::engine::render;
 using namespace hg;
 
-// Warning;
 constexpr static auto global_depth_format = engine::graphics::TextureFormat::eD32Sfloat;
 
 smr<const graph::Description> engine::render::makeDepthBufferDescription() {

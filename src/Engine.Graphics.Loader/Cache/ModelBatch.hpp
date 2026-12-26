@@ -8,7 +8,6 @@ import Engine.Reflect;
 #endif
 
 namespace hg::engine::graphics::cache {
-	// Warning: Do NOT instantiate ModelBatch itself (it might fail anyway cause of `novtable` annotation)
 	struct macro_novtable ModelBatch :
 		public InheritBase<ModelBatch> {
 	public:

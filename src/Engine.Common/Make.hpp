@@ -69,7 +69,7 @@ namespace hg {
 	template <CompleteType Ty, class... Args> requires std::is_constructible_v<Ty, Args...>
 	smr<Ty> make_smr(Args&&... args_) {
 		return (new SharedMemoryReferenceCtrlBlock<Ty>(
-			// TODO: Check whether we get problems with types which differ between aggregate and list construction e.g std::vector<...>
+			// Brace init: a type with an initializer_list constructor (e.g. std::vector) may pick it over the intended one.
 			new Ty { std::forward<Args>(args_)... }
 		))->acq();
 	}
