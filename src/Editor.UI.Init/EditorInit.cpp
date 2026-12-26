@@ -43,11 +43,13 @@ void editor::ui::initEditor(ref<EditorUI> editorUi_) {
 	const auto window = WindowManager::get()->requestWindow(
 		"Heliogrim Engine"sv,
 		math::ivec2 { 1280, 720 },
-		engine::platform::WindowFrame::eNative,
+		engine::platform::WindowFrame::eCustom,
 		{},
 		"Editor-Renderer"sv,
 		editorUniverse->getScene()
 	);
+
+	if (const auto native = window->nativeWindow(); native != nullptr) { native->setMinimumSize(math::ivec2 { 960, 480 }); }
 
 	initDefaultUi(editorUi_, window);
 

@@ -331,6 +331,8 @@ void EditorShell::resetLayout(sptr<engine::reflow::Widget> restoreFocus_) {
 
 void EditorShell::tick(const std::chrono::steady_clock::time_point now_) {
 	drainGeometry(true);
+	if (const auto* main = mounted(mainWindowId); main != nullptr) { main->header->syncWindow(); }
+
 	if (_dirty) {
 		_dirty = false;
 		_deadline = now_ + std::chrono::seconds { 1 };
