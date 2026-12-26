@@ -86,6 +86,89 @@ namespace {
 	template <typename Record_>
 	void expectMirrored(std::span<const u32> words_, ref<TableMirror<Record_>> mirror_);
 
+	constexpr auto modelInstances = 300u;
+	constexpr auto scriptSteps = 200uz;
+	// Above modelInstances: no table may grow while a frame of the harness is in flight.
+	constexpr auto modelBudget = GpuSceneBudget { .initialInstances = 512u, .maximumInstances = 4096u, .growthFactor = 1.5F };
+
+	/** What the tables must hold for one instance, from the rules of the record and not from the tables. */
+	struct ModelSlot {
+		InstanceId id {};
+		InstanceTransform current {};
+		InstanceTransform previous {};
+		InstanceTransform pending {};
+		u32 stamp = 0u;
+		bool dirty = false;
+		bool discontinuity = false;
+
+		void move(ref<const InstanceTransform> transform_) {
+			if (not sameBytes(pending, transform_)) {
+				pending = transform_;
+				dirty = true;
+			}
+		}
+
+		void teleport(ref<const InstanceTransform> transform_) {
+			pending = transform_;
+			dirty = true;
+			discontinuity = true;
+		}
+
+		void draw(const u32 serial_) {
+			if (not dirty) {
+				return;
+			}
+
+			previous = discontinuity ? pending : current;
+			current = pending;
+			stamp = serial_;
+			dirty = false;
+			discontinuity = false;
+		}
+	};
+
+	/** What happened to a slot since the last draw. */
+	struct Since {
+		size_t movedAt = 0uz;
+		bool teleported = false;
+		bool failed = false;
+		bool movedAfterFailure = false;
+	};
+
+	/** One submitted frame and what it must read back. */
+	struct InFlight {
+		uptr<hg::test::TableReadback<ExecutorGpu>::Submission> submission;
+		Vector<ModelSlot> model;
+		size_t step = 0uz;
+	};
+
+	enum class StepKind : u8 {
+		eUpdate,
+		eTeleport,
+		eRespawn,
+		eDraw,
+		eFailedDraw
+	};
+
+	struct ScriptMove {
+		u32 instance = 0u;
+		// Writes the drawn value again.
+		bool back = false;
+	};
+
+	struct ScriptStep {
+		StepKind kind = StepKind::eDraw;
+		Vector<ScriptMove> moves {};
+	};
+
+	[[nodiscard]] Vector<ScriptStep> previousRecordScript();
+
+	/** `draw_(uploads, model, step)` has to submit and accept the batch. */
+	template <typename Draw_>
+	void playScript(ref<gpuScene::GpuSceneTables> tables_, ref<RetireQueue> queue_, Draw_&& draw_);
+
+	void expectModel(ref<const Words> words_, ref<const Vector<ModelSlot>> model_, const size_t step_);
+
 	/** Holds the scene scatter pipeline back while `blocked`. */
 	class LatePipelineSource final :
 		public PipelineSource {
@@ -705,6 +788,64 @@ namespace hg::test {
 		expectMotion(words, ids.back().index, transformOf(ids.back()), transformOf(ids.back()), serial);
 		expectMotion(words, ids[0].index, transformOf(ids[0]), transformOf(ids[0]), firstSerial);
 		expectMotion(words, ids[2].index, transformOf(ids[2]), transformOf(ids[2]), firstSerial);
+	}
+
+	TEST_F(GpuSceneTables, PreviousRecordMatchesTheModel) {
+		auto tables = gpuScene::GpuSceneTables { queue, device(), modelBudget };
+		playScript(
+			tables,
+			*queue,
+			[&](mref<SceneUploads> uploads_, ref<const Vector<ModelSlot>> model_, const size_t step_) {
+				const auto words = run(uploads_);
+				tables.accept(std::move(uploads_));
+				expectModel(words, model_, step_);
+			}
+		);
+		ASSERT_FALSE(HasFailure());
+	}
+
+	TEST_F(GpuSceneTables, PreviousRecordMatchesWithFramesInFlight) {
+		for (const auto limit : { 2uz, 3uz }) {
+			SCOPED_TRACE(std::format("{} frames in flight", limit));
+			auto tables = gpuScene::GpuSceneTables { queue, device(), modelBudget };
+			// Destroyed before the tables: each entry waits for its frame.
+			auto pending = std::deque<InFlight> {};
+			auto reached = 0u;
+			const auto readOldest = [&] {
+				const auto& oldest = pending.front();
+				const auto words = oldest.submission->read();
+				ASSERT_NO_FATAL_FAILURE(expectModel(words, oldest.model, oldest.step));
+				pending.pop_front();
+			};
+
+			ASSERT_NO_FATAL_FAILURE(
+				playScript(
+					tables,
+					*queue,
+					[&](mref<SceneUploads> uploads_, ref<const Vector<ModelSlot>> model_, const size_t step_) {
+						if (pending.size() == limit) {
+							++reached;
+							ASSERT_NO_FATAL_FAILURE(readOldest());
+							// no further submission after a failed frame
+							ASSERT_FALSE(HasFailure());
+						}
+
+						pending.push_back(
+							InFlight { submit(SceneTableInputs { .scene = uploads_, .geometry = {} }), model_, step_ }
+						);
+						tables.accept(std::move(uploads_));
+					}
+				)
+			);
+
+			ASSERT_FALSE(HasFailure());
+
+			while (not pending.empty()) {
+				ASSERT_NO_FATAL_FAILURE(readOldest());
+			}
+			EXPECT_GT(reached, 0u);
+			ASSERT_FALSE(HasFailure());
+		}
 	}
 }
 
@@ -1393,6 +1534,196 @@ namespace {
 	void expectMirrored(std::span<const u32> words_, ref<TableMirror<Record_>> mirror_) {
 		for (auto idx = 0u; idx < mirror_.size(); ++idx) {
 			EXPECT_TRUE(sameBytes(recordAt<Record_>(words_, idx), mirror_.read(idx))) << "record " << idx;
+		}
+	}
+
+	Vector<ScriptStep> previousRecordScript() {
+		using enum StepKind;
+		auto steps = Vector<ScriptStep> {
+			// Draws the spawns.
+			{ eDraw },
+			// Two updates between two draws.
+			{ eUpdate, { { 0u } } }, { eUpdate, { { 0u } } }, { eDraw },
+			// A draw directly after a draw.
+			{ eDraw },
+			// A move of a slot whose draw failed.
+			{ eUpdate, { { 1u } } }, { eFailedDraw }, { eUpdate, { { 1u } } }, { eDraw },
+			// Teleport and move, in both orders.
+			{ eTeleport, { { 2u } } }, { eUpdate, { { 2u } } }, { eDraw },
+			{ eUpdate, { { 3u } } }, { eTeleport, { { 3u } } }, { eDraw },
+			// Respawn into the freed slot.
+			{ eRespawn, { { 4u } } }, { eDraw },
+			// A move back to the drawn value.
+			{ eUpdate, { { 5u } } }, { eUpdate, { { 5u, true } } }, { eDraw }
+		};
+
+		// Own modulo mapping: the standard distributions differ between libraries.
+		auto rng = std::mt19937 { 0x5EEDu };
+		const auto pick = [&](const u32 count_) {
+			return static_cast<u32>(rng() % count_);
+		};
+		const auto movesOf = [&](const u32 count_) {
+			auto moves = Vector<ScriptMove> {};
+			for (auto i = 0u; i < count_; ++i) {
+				// Half of the moves hit few slots, so one slot collects several changes per draw.
+				const auto instance = pick(2u) == 0u ? pick(16u) : pick(modelInstances);
+				moves.push_back(ScriptMove { instance, pick(8u) == 0u });
+			}
+			return moves;
+		};
+
+		while (steps.size() + 1uz < scriptSteps) {
+			const auto roll = pick(10u);
+			if (roll < 5u) {
+				steps.push_back({ eUpdate, movesOf(1u + pick(40u)) });
+			} else if (roll < 7u) {
+				steps.push_back({ eDraw });
+			} else if (roll == 7u) {
+				steps.push_back({ eFailedDraw });
+			} else if (roll == 8u) {
+				steps.push_back({ eTeleport, movesOf(1u + pick(3u)) });
+			} else {
+				steps.push_back({ eRespawn, movesOf(1u + pick(2u)) });
+			}
+		}
+		steps.push_back({ eDraw });
+		return steps;
+	}
+
+	template <typename Draw_>
+	void playScript(ref<gpuScene::GpuSceneTables> tables_, ref<RetireQueue> queue_, Draw_&& draw_) {
+		const auto script = previousRecordScript();
+		auto model = Vector<ModelSlot>(modelInstances);
+		auto since = Vector<Since>(modelInstances);
+		auto values = 0u;
+		auto lastSerial = 0u;
+		auto twoUpdates = 0u;
+		auto redrawn = 0u;
+		auto movedAfterFailure = 0u;
+		auto teleportThenMove = 0u;
+		auto moveThenTeleport = 0u;
+		auto respawned = 0u;
+		auto movedBack = 0u;
+
+		const auto nextOf = [&](const InstanceId id_) {
+			return movedOf(id_, static_cast<f32>(++values));
+		};
+		const auto spawn = [&](ref<ModelSlot> slot_) {
+			const auto id = tables_.allocateDynamic();
+			ASSERT_TRUE(id.has_value());
+			const auto transform = nextOf(*id);
+			tables_.write(*id, transform, refsOf(*id));
+			slot_.id = *id;
+			slot_.teleport(transform);
+		};
+
+		for (auto& slot : model) {
+			ASSERT_NO_FATAL_FAILURE(spawn(slot));
+		}
+
+		for (auto step = 0uz; step < script.size(); ++step) {
+			switch (script[step].kind) {
+				case StepKind::eUpdate: {
+					for (const auto [instance, back] : script[step].moves) {
+						auto& slot = model[instance];
+						auto& history = since[instance];
+						const auto transform = back ? slot.current : nextOf(slot.id);
+						const auto changed = not sameBytes(transform, slot.pending);
+						tables_.write(slot.id, transform, refsOf(slot.id));
+						slot.move(transform);
+						if (not changed) {
+							continue;
+						}
+
+						movedBack += back && not slot.discontinuity ? 1u : 0u;
+						twoUpdates += history.movedAt != 0uz && history.movedAt != step + 1uz ? 1u : 0u;
+						teleportThenMove += history.teleported ? 1u : 0u;
+						history.movedAfterFailure = history.movedAfterFailure || history.failed;
+						history.movedAt = step + 1uz;
+					}
+					break;
+				}
+				case StepKind::eTeleport: {
+					for (const auto [instance, back] : script[step].moves) {
+						auto& slot = model[instance];
+						auto& history = since[instance];
+						const auto transform = nextOf(slot.id);
+						tables_.write(slot.id, transform, refsOf(slot.id), InstanceMotion::eDiscontinuous);
+						slot.teleport(transform);
+						moveThenTeleport += history.movedAt != 0uz ? 1u : 0u;
+						history.teleported = true;
+					}
+					break;
+				}
+				case StepKind::eRespawn: {
+					for (const auto [instance, back] : script[step].moves) {
+						auto& slot = model[instance];
+						const auto freed = slot.id;
+						tables_.free(freed);
+						queue_.drain();
+						ASSERT_NO_FATAL_FAILURE(spawn(slot));
+						ASSERT_EQ(slot.id.index, freed.index) << "step " << step;
+						ASSERT_NE(slot.id.generation, freed.generation) << "step " << step;
+						since[instance] = {};
+						++respawned;
+					}
+					break;
+				}
+				case StepKind::eFailedDraw: {
+					tables_.requeue(tables_.takeUploads());
+					for (auto i = 0uz; i < model.size(); ++i) {
+						since[i].failed = since[i].failed || (model[i].dirty && since[i].movedAt != 0uz);
+					}
+					break;
+				}
+				case StepKind::eDraw: {
+					auto uploads = tables_.takeUploads();
+					if (step > 0uz) {
+						for (const auto& table : uploads.tables) {
+							ASSERT_EQ(table.copySize, 0uLL) << "a table grew at step " << step;
+						}
+					}
+
+					const auto serial = static_cast<u32>(uploads.serial);
+					if (std::ranges::any_of(model, &ModelSlot::dirty)) {
+						ASSERT_GT(serial, lastSerial) << "step " << step;
+						lastSerial = serial;
+					} else {
+						ASSERT_TRUE(uploads.moves.empty()) << "step " << step;
+						ASSERT_TRUE(uploads.tables[at(SceneTable::eInstanceTransform)].regions.empty()) << "step " << step;
+						redrawn += step > 0uz && script[step - 1uz].kind == StepKind::eDraw ? 1u : 0u;
+					}
+
+					for (auto& slot : model) {
+						slot.draw(serial);
+					}
+					for (auto& history : since) {
+						movedAfterFailure += history.movedAfterFailure ? 1u : 0u;
+						history = {};
+					}
+
+					draw_(std::move(uploads), std::as_const(model), step);
+					if (::testing::Test::HasFailure()) {
+						return;
+					}
+					break;
+				}
+			}
+		}
+
+		EXPECT_GT(twoUpdates, 0u);
+		EXPECT_GT(redrawn, 0u);
+		EXPECT_GT(movedAfterFailure, 0u);
+		EXPECT_GT(teleportThenMove, 0u);
+		EXPECT_GT(moveThenTeleport, 0u);
+		EXPECT_GT(respawned, 0u);
+		EXPECT_GT(movedBack, 0u);
+	}
+
+	void expectModel(ref<const Words> words_, ref<const Vector<ModelSlot>> model_, const size_t step_) {
+		for (const auto& slot : model_) {
+			SCOPED_TRACE(std::format("step {} slot {}", step_, slot.id.index));
+			ASSERT_NO_FATAL_FAILURE(expectMotion(words_, slot.id.index, slot.current, slot.previous, slot.stamp));
 		}
 	}
 }
