@@ -1,0 +1,53 @@
+export module Engine.Audio.Runtime:Mixer;
+
+import Engine.Audio.Dsp;
+import Engine.Common;
+import std;
+
+import :CommandBatch;
+import :Device;
+
+export namespace hg::engine::audio {
+	/** Renders the voices on the device thread; only the constructor allocates */
+	class Mixer final :
+		public BlockSource {
+	private:
+		struct Slot {
+			uptr<Voice> voice;
+			/** Set while the voice ramps down */
+			ptr<CommandBatch::Stop> stop = nullptr;
+		};
+
+	public:
+		Mixer(ref<CommandQueues> queues_, ref<const dsp::BlockFormat> format_, ref<const PlaybackLimits> limits_);
+
+	private:
+		ref<CommandQueues> _queues;
+		Vector<uptr<CommandBatch>> _batches;
+		BlockTimings _timings;
+
+		dsp::BlockFormat _format;
+
+		/** At most `voices` that play and `voices` that ramp down */
+		Vector<Slot> _slots;
+		Vector<f32> _scratch;
+
+	public:
+		void render(ref<const BlockRequest> request_, std::span<f32> planar_) noexcept override;
+
+	public:
+		/** Seconds; device thread */
+		[[nodiscard]] Opt<f64> position(const InstanceId id_) const noexcept;
+
+	private:
+		void apply(ref<CommandBatch> batch_) noexcept;
+
+		[[nodiscard]] ref<Slot> slotOf(const InstanceId id_) noexcept;
+
+		/** Null without a voice of this id */
+		[[nodiscard]] static auto findSlot(auto& slots_, const InstanceId id_) noexcept {
+			const auto slot = std::ranges::find_if(slots_, [id_](ref<const Slot> slot_) { return slot_.voice && slot_.voice->id == id_; });
+			return slot != slots_.end() ? std::addressof(*slot) : nullptr;
+		}
+	};
+}

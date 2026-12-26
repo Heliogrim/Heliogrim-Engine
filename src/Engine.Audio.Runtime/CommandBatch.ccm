@@ -1,0 +1,95 @@
+export module Engine.Audio.Runtime:CommandBatch;
+
+import Engine.Audio.Dsp;
+import Engine.Common;
+import std;
+
+import :Device;
+
+export namespace hg::engine::audio {
+	struct InstanceId {
+	public:
+		auto operator<=>(ref<const InstanceId>) const = default;
+
+	public:
+		/** 0 is the empty handle */
+		u64 value;
+	};
+
+	/** Held by uptr, never moved */
+	struct Voice {
+		InstanceId id;
+		sptr<const dsp::FinalizedGraph> graph;
+		dsp::VoiceState state;
+		/** Seconds */
+		f64 position;
+	};
+
+	struct BlockTimings {
+	public:
+		constexpr static u32 capacity = 64u;
+
+	public:
+		std::array<u32, capacity> nanoseconds {};
+		u32 count = 0u;
+
+	public:
+		/** Blocks past the capacity raise the last entry to the worst */
+		constexpr void add(const u32 nanoseconds_) noexcept {
+			if (count < capacity) {
+				nanoseconds[count++] = nanoseconds_;
+				return;
+			}
+
+			nanoseconds.back() = std::max(nanoseconds.back(), nanoseconds_);
+		}
+	};
+
+	struct CommandBatch {
+	public:
+		struct Stop {
+			InstanceId id;
+			uptr<Voice> retired;
+		};
+
+		struct Change {
+			InstanceId id;
+			dsp::NodeId node;
+			u32 parameter;
+			f32 value;
+		};
+
+	public:
+		Vector<uptr<Voice>> plays;
+		Vector<Stop> stops;
+
+		Vector<Change> changes;
+
+		/** First call that is part of the batch; the epoch when empty */
+		AudioClock::time_point oldestCommandAt {};
+		AudioClock::time_point sealedAt {};
+
+		// Filled in by the device thread
+		AudioClock::time_point outputAt {};
+		BlockTimings timings {};
+	};
+
+	struct PlaybackLimits {
+		u32 voices;
+		u32 batches;
+	};
+
+	inline constexpr auto defaultPlaybackLimits = PlaybackLimits { .voices = 64u, .batches = 8u };
+
+	/** Both rings hold every batch */
+	struct CommandQueues {
+	public:
+		explicit CommandQueues(ref<const PlaybackLimits> limits_) :
+			commands(limits_.batches + 1u),
+			returns(limits_.batches + 1u) {}
+
+	public:
+		concurrent::RingBuffer<uptr<CommandBatch>> commands;
+		concurrent::RingBuffer<uptr<CommandBatch>> returns;
+	};
+}

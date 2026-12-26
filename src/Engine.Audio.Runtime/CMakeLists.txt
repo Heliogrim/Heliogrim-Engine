@@ -7,4 +7,6 @@ make_library_project(
 		${PROJECT_NAME}::Engine.Audio.Dsp
 		${PROJECT_NAME}::Engine.Common
 		${PROJECT_NAME}::Engine.Config
+		${PROJECT_NAME}::Engine.Memory
+		${PROJECT_NAME}::Engine.Observability
 )
