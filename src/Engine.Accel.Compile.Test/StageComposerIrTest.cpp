@@ -30,7 +30,10 @@ namespace AccelCompile {
 				"M",
 				source_,
 				entry_,
-				ModuleResolver { [](StringView) -> Opt<String> { return None; } }
+				ModuleResolver { [](StringView name_) -> Opt<String> {
+					if (name_ != "Surface") { return None; }
+					return String { "struct SurfaceInput { f32 scale; }\nstruct Surface { f32vec4 albedo; }\n" };
+				} }
 			);
 			EXPECT_TRUE(parsed.has_value()) << (parsed.has_value() || parsed.error().empty() ? "" : parsed.error().front().message());
 
@@ -60,6 +63,55 @@ namespace AccelCompile {
 			profile._name = "Test";
 			profile._modules.emplace_back(intermediateOf(source_, EntryKind::eFragment));
 			return profile;
+		}
+
+		constexpr auto materialSource =
+			"#include <Surface>\n"
+			"fn surface(p: SurfaceInput) -> Surface { return Surface(f32vec4(0.25) * p.scale); }\n"
+			"fn unused() -> f32 { return 0.125; }\n";
+
+		constexpr auto surfaceStageSource =
+			"#include <Surface>\n"
+			"@output (mode = forward, id = \"color\") f32vec4 color;\n"
+			"fn surface(p: SurfaceInput) -> Surface;\n"
+			"fn main() { color = surface(SurfaceInput(1.0)).albedo; }\n";
+
+		constexpr auto defaultStageSource =
+			"#include <Surface>\n"
+			"@output (mode = forward, id = \"color\") f32vec4 color;\n"
+			"@redefine(allow = true) fn surface(p: SurfaceInput) -> Surface { return Surface(f32vec4(0.75) * p.scale); }\n"
+			"fn main() { color = surface(SurfaceInput(1.0)).albedo; }\n";
+
+		[[nodiscard]] smr<const MaterialFunctionSet> materialOf(StringView source_ = materialSource) {
+			return make_smr<const MaterialFunctionSet>(intermediateOf(source_, EntryKind::eFragment).ir);
+		}
+
+		[[nodiscard]] auto resolveWith(
+			StringView stage_,
+			ptr<const MaterialFunctionSet> material_,
+			ref<const EffectProfile> profile_ = profileOf()
+		) {
+			auto cache = VariantCache {};
+			return resolveStageIr(
+				intermediateOf(stage_, EntryKind::eFragment),
+				profile_,
+				TestSpecification { {} },
+				StageFlagBits::eFragment,
+				cache,
+				true,
+				material_
+			);
+		}
+
+		[[nodiscard]] auto pipelineKeyWith(
+			StringView stage_,
+			ptr<const MaterialFunctionSet> material_,
+			const StageFlagBits flags_ = StageFlagBits::eFragment
+		) {
+			const auto stage = intermediateOf(stage_, EntryKind::eFragment);
+			const std::array<const Intermediate*, 1> stages { &stage };
+			const std::array<StageFlagBits, 1> flags { flags_ };
+			return pipelineKeyOf(stages, flags, profileOf(), TestSpecification { {} }, true, {}, Tier::eDev, material_);
 		}
 
 		[[nodiscard]] std::string disassembly(ref<const StageDerivat> derivat_) {
@@ -130,7 +182,7 @@ namespace AccelCompile {
 			auto layouts = PipelineLayoutCache {};
 			const std::array<const Intermediate*, 1> stages { &stage_ };
 			const std::array<StageFlagBits, 1> flags { flags_ };
-			auto composed = composePipelineIr(stages, flags, profile_, spec_, cache_, layouts, pipeline_);
+			auto composed = composePipelineIr(stages, flags, profile_, spec_, cache_, layouts, pipeline_, true, {}, Tier::eDev, nullptr);
 
 			if (not composed.has_value()) {
 				return Unexpected { std::move(composed).error() };
@@ -235,8 +287,8 @@ namespace AccelCompile {
 		const auto profile = profileOf();
 		const auto spec = TestSpecification { {} };
 
-		const auto first = resolveStageIr(stage, profile, spec, StageFlagBits::eFragment, cache);
-		const auto second = resolveStageIr(stage, profile, spec, StageFlagBits::eFragment, cache);
+		const auto first = resolveStageIr(stage, profile, spec, StageFlagBits::eFragment, cache, true, nullptr);
+		const auto second = resolveStageIr(stage, profile, spec, StageFlagBits::eFragment, cache, true, nullptr);
 		ASSERT_TRUE(first.has_value());
 		ASSERT_TRUE(second.has_value());
 		EXPECT_EQ(first->get(), second->get());
@@ -247,7 +299,9 @@ namespace AccelCompile {
 			profileOf(),
 			spec,
 			StageFlagBits::eFragment,
-			cache
+			cache,
+			true,
+			nullptr
 		);
 		ASSERT_TRUE(sameContent.has_value());
 		EXPECT_EQ(first->get(), sameContent->get());
@@ -263,8 +317,8 @@ namespace AccelCompile {
 		auto high = EffectProfile {};
 		high._toggles.emplace_back("Quality", "High");
 
-		const auto lowVariant = resolveStageIr(toggledStage, EffectProfile {}, spec, StageFlagBits::eFragment, cache);
-		const auto highVariant = resolveStageIr(toggledStage, high, spec, StageFlagBits::eFragment, cache);
+		const auto lowVariant = resolveStageIr(toggledStage, EffectProfile {}, spec, StageFlagBits::eFragment, cache, true, nullptr);
+		const auto highVariant = resolveStageIr(toggledStage, high, spec, StageFlagBits::eFragment, cache, true, nullptr);
 		ASSERT_TRUE(lowVariant.has_value() && highVariant.has_value());
 		EXPECT_NE(lowVariant->get(), highVariant->get());
 
@@ -273,14 +327,14 @@ namespace AccelCompile {
 		ASSERT_TRUE(lowText.has_value() && highText.has_value());
 		EXPECT_NE(wordsOf(**lowText), wordsOf(**highText));
 
-		const auto highAgain = resolveStageIr(toggledStage, high, spec, StageFlagBits::eFragment, cache);
+		const auto highAgain = resolveStageIr(toggledStage, high, spec, StageFlagBits::eFragment, cache, true, nullptr);
 		ASSERT_TRUE(highAgain.has_value());
 		EXPECT_EQ(highVariant->get(), highAgain->get());
 
 		/* a toggle the module does not declare is an error, not a cached variant */
 		auto unknown = profileOf();
 		unknown._toggles.emplace_back("quality", "high");
-		EXPECT_FALSE(resolveStageIr(stage, unknown, spec, StageFlagBits::eFragment, cache).has_value());
+		EXPECT_FALSE(resolveStageIr(stage, unknown, spec, StageFlagBits::eFragment, cache, true, nullptr).has_value());
 
 		/* every composed derivat owns its own intermediate */
 		const auto a = composeStageIr(stage, profile, spec, StageFlagBits::eFragment, cache);
@@ -413,7 +467,11 @@ namespace AccelCompile {
 				TestSpecification { {} },
 				cache_,
 				layouts_,
-				&result.pipeline
+				&result.pipeline,
+				true,
+				{},
+				Tier::eDev,
+				nullptr
 			);
 
 			if (not composed.has_value()) {
@@ -436,7 +494,7 @@ namespace AccelCompile {
 		) {
 			auto spec = SimpleEffectSpecification {};
 			spec.setStageContract(std::move(contract_));
-			return composePipelineIr(stages_, flags_, EffectProfile {}, spec, cache_, layouts_);
+			return composePipelineIr(stages_, flags_, EffectProfile {}, spec, cache_, layouts_, nullptr, true, {}, Tier::eDev, nullptr);
 		}
 
 		[[nodiscard]] StringView keyOf(ref<const Diagnostics> diags_) {
@@ -526,7 +584,7 @@ namespace AccelCompile {
 		auto spec = SimpleEffectSpecification { std::move(targets) };
 		spec.setStageContract(StageContract { .provides = {}, .requires_ = { declared("normal") } });
 
-		const auto composed = composePipelineIr(stages, flags, EffectProfile {}, spec, cache, layouts);
+		const auto composed = composePipelineIr(stages, flags, EffectProfile {}, spec, cache, layouts, nullptr, true, {}, Tier::eDev, nullptr);
 		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
 		EXPECT_TRUE(textOf(*composed->front()).contains("normal")) << textOf(*composed->front());
 	}
@@ -587,8 +645,8 @@ namespace AccelCompile {
 		first.setStageContract(uniform());
 		auto second = SimpleEffectSpecification {};
 		second.setStageContract(StageContract { .provides = { declared("u", BindClass::eUniformBuffer) }, .requires_ = {} });
-		const auto a = resolveStageIr(fragment, EffectProfile {}, first, StageFlagBits::eFragment, cache);
-		const auto b = resolveStageIr(fragment, EffectProfile {}, second, StageFlagBits::eFragment, cache);
+		const auto a = resolveStageIr(fragment, EffectProfile {}, first, StageFlagBits::eFragment, cache, true, nullptr);
+		const auto b = resolveStageIr(fragment, EffectProfile {}, second, StageFlagBits::eFragment, cache, true, nullptr);
 		ASSERT_TRUE(a.has_value() && b.has_value());
 		EXPECT_EQ(a->get(), b->get());
 	}
@@ -709,7 +767,7 @@ namespace AccelCompile {
 		auto layouts = PipelineLayoutCache {};
 		const std::array<const Intermediate*, 2> stages { &vertex, &fragment };
 		const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
-		const auto composed = composePipelineIr(stages, flags, EffectProfile {}, TestSpecification { {} }, cache, layouts);
+		const auto composed = composePipelineIr(stages, flags, EffectProfile {}, TestSpecification { {} }, cache, layouts, nullptr, true, {}, Tier::eDev, nullptr);
 		ASSERT_FALSE(composed.has_value());
 		const auto& message = composed.error().front().message();
 		EXPECT_TRUE(message.contains("'uv'") && message.contains("f32vec2") && message.contains("f32vec3")) << message;
@@ -726,7 +784,9 @@ namespace AccelCompile {
 			gapLayouts,
 			nullptr,
 			true,
-			follows
+			follows,
+			Tier::eDev,
+			nullptr
 		);
 		EXPECT_TRUE(gap.has_value()) << (gap.has_value() ? "" : gap.error().front().message());
 	}
@@ -748,7 +808,7 @@ namespace AccelCompile {
 		auto layouts = PipelineLayoutCache {};
 		const std::array<const Intermediate*, 2> stages { &vertex, &fragment };
 		const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
-		const auto composed = composePipelineIr(stages, flags, EffectProfile {}, TestSpecification { {} }, cache, layouts);
+		const auto composed = composePipelineIr(stages, flags, EffectProfile {}, TestSpecification { {} }, cache, layouts, nullptr, true, {}, Tier::eDev, nullptr);
 		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
 		const auto vertexText = textOf(*(*composed)[0]);
 		const auto fragmentText = textOf(*(*composed)[1]);
@@ -767,7 +827,9 @@ namespace AccelCompile {
 			layouts,
 			nullptr,
 			true,
-			apart
+			apart,
+			Tier::eDev,
+			nullptr
 		);
 		ASSERT_TRUE(split.has_value()) << split.error().front().message();
 		const auto splitText = textOf(*(*split)[1]);
@@ -777,7 +839,7 @@ namespace AccelCompile {
 	TEST(StageIrTest, EmptyStageListIsAnError) {
 		auto cache = VariantCache {};
 		auto layouts = PipelineLayoutCache {};
-		const auto composed = composePipelineIr({}, {}, EffectProfile {}, TestSpecification { {} }, cache, layouts);
+		const auto composed = composePipelineIr({}, {}, EffectProfile {}, TestSpecification { {} }, cache, layouts, nullptr, true, {}, Tier::eDev, nullptr);
 		ASSERT_FALSE(composed.has_value());
 		EXPECT_EQ(composed.error().front().severity(), Severity::eError);
 	}
@@ -857,7 +919,7 @@ namespace AccelCompile {
 		auto cache = VariantCache {};
 		auto layouts = PipelineLayoutCache {};
 		smr<const ResolvedPipeline> pipeline {};
-		auto derivats = composePipelineIr(stages, flags, EffectProfile {}, TestSpecification { {} }, cache, layouts, &pipeline);
+		auto derivats = composePipelineIr(stages, flags, EffectProfile {}, TestSpecification { {} }, cache, layouts, &pipeline, true, {}, Tier::eDev, nullptr);
 		ASSERT_TRUE(derivats.has_value()) << derivats.error().front().message();
 
 		ASSERT_EQ(pipeline->layouts[1].push.size(), 1uLL);
@@ -887,7 +949,7 @@ namespace AccelCompile {
 		/* the export stage is the last one: the vertex stage keeps its varying although the target names a fragment output */
 		const std::array<const Intermediate*, 2> stages { &vertex, &fragment };
 		const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
-		const auto both = composePipelineIr(stages, flags, profile, spec, cache, layouts);
+		const auto both = composePipelineIr(stages, flags, profile, spec, cache, layouts, nullptr, true, {}, Tier::eDev, nullptr);
 		ASSERT_TRUE(both.has_value()) << both.error().front().message();
 		EXPECT_TRUE(textOf(*(*both)[0]).contains("uv")) << textOf(*(*both)[0]);
 		EXPECT_FALSE(textOf(*(*both)[1]).contains("other")) << textOf(*(*both)[1]);
@@ -898,7 +960,7 @@ namespace AccelCompile {
 		/* the same fragment ahead of another stage keeps every output */
 		const std::array<const Intermediate*, 2> inner { &fragment, &fragment };
 		const std::array<StageFlagBits, 2> innerFlags { StageFlagBits::eFragment, StageFlagBits::eFragment };
-		const auto kept = composePipelineIr(inner, innerFlags, profile, spec, cache, layouts);
+		const auto kept = composePipelineIr(inner, innerFlags, profile, spec, cache, layouts, nullptr, true, {}, Tier::eDev, nullptr);
 		ASSERT_TRUE(kept.has_value()) << kept.error().front().message();
 		EXPECT_TRUE(textOf(*(*kept)[0]).contains("other")) << textOf(*(*kept)[0]);
 
@@ -911,7 +973,10 @@ namespace AccelCompile {
 			cache,
 			layouts,
 			nullptr,
-			false
+			false,
+			{},
+			Tier::eDev,
+			nullptr
 		);
 		ASSERT_TRUE(notLast.has_value()) << notLast.error().front().message();
 		EXPECT_TRUE(textOf(*(*notLast)[1]).contains("other")) << textOf(*(*notLast)[1]);
@@ -957,7 +1022,7 @@ namespace AccelCompile {
 			const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
 
 			auto result = Composed {};
-			auto composed = composePipelineIr(stages, flags, EffectProfile {}, TestSpecification { {} }, cache_, layouts_, &result.pipeline);
+			auto composed = composePipelineIr(stages, flags, EffectProfile {}, TestSpecification { {} }, cache_, layouts_, &result.pipeline, true, {}, Tier::eDev, nullptr);
 			if (not composed.has_value()) {
 				return Unexpected { std::move(composed).error() };
 			}
@@ -1108,7 +1173,7 @@ namespace AccelCompile {
 		auto cache = VariantCache {};
 		auto layouts = PipelineLayoutCache {};
 		smr<const ResolvedPipeline> pipeline {};
-		auto derivats = composePipelineIr(stages, flags, EffectProfile {}, TestSpecification { {} }, cache, layouts, &pipeline);
+		auto derivats = composePipelineIr(stages, flags, EffectProfile {}, TestSpecification { {} }, cache, layouts, &pipeline, true, {}, Tier::eDev, nullptr);
 		ASSERT_TRUE(derivats.has_value()) << derivats.error().front().message();
 
 		auto artifact = artifactOf(*pipeline, flags);
@@ -1227,5 +1292,213 @@ namespace AccelCompile {
 			)
 		);
 		EXPECT_FALSE(composer.compose(profile, spec, legacy, Tier::eBuild, nullptr).has_value());
+	}
+
+	TEST(StageIrTest, MaterialSuppliesDeclaredFunction) {
+		const auto material = materialOf();
+		const auto without = resolveWith(surfaceStageSource, nullptr);
+		ASSERT_FALSE(without.has_value());
+		ASSERT_NE(without.error().front().code(), nullptr);
+		EXPECT_EQ(StringView { without.error().front().code()->key }, "missing-variant-body");
+
+		const auto with = resolveWith(surfaceStageSource, material.get());
+		ASSERT_TRUE(with.has_value()) << with.error().front().message();
+
+		/* the same name with another signature is not the declared function */
+		const auto other = materialOf("fn surface(x: f32) -> f32 { return x; }\n");
+		const auto mismatched = resolveWith(surfaceStageSource, other.get());
+		ASSERT_FALSE(mismatched.has_value());
+		EXPECT_EQ(StringView { mismatched.error().front().code()->key }, "missing-variant-body");
+	}
+
+	TEST(StageIrTest, MaterialReplacesDefault) {
+		const auto material = materialOf();
+		auto cache = VariantCache {};
+		const auto stage = intermediateOf(defaultStageSource, EntryKind::eFragment);
+		auto layouts = PipelineLayoutCache {};
+		const std::array<const Intermediate*, 1> stages { &stage };
+		const std::array<StageFlagBits, 1> flags { StageFlagBits::eFragment };
+		const auto composed = composePipelineIr(
+			stages,
+			flags,
+			profileOf(),
+			TestSpecification { {} },
+			cache,
+			layouts,
+			nullptr,
+			true,
+			{},
+			Tier::eDev,
+			material.get()
+		);
+		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
+
+		const auto text = disassembly(*composed->front());
+		EXPECT_TRUE(text.contains("OpConstant %float 0.25\n")) << text;
+		EXPECT_FALSE(text.contains("OpConstant %float 0.75\n")) << text;
+		/* the material joins as a whole; what the stage does not reach is dropped */
+		EXPECT_FALSE(text.contains("OpConstant %float 0.125\n")) << text;
+	}
+
+	TEST(StageIrTest, MaterialWithoutASurfaceBodyIsNotTaken) {
+		const auto material = materialOf("#include <Surface>\nfn surface(p: SurfaceInput) -> Surface;\n");
+		const auto without = pipelineKeyWith(defaultStageSource, nullptr);
+		const auto with = pipelineKeyWith(defaultStageSource, material.get());
+		ASSERT_TRUE(without.has_value()) << without.error().front().message();
+		ASSERT_TRUE(with.has_value()) << with.error().front().message();
+		EXPECT_EQ(*with, *without);
+
+		auto cache = VariantCache {};
+		auto layouts = PipelineLayoutCache {};
+		const auto stage = intermediateOf(defaultStageSource, EntryKind::eFragment);
+		const std::array<const Intermediate*, 1> stages { &stage };
+		const std::array<StageFlagBits, 1> flags { StageFlagBits::eFragment };
+		const auto composed = composePipelineIr(
+			stages,
+			flags,
+			profileOf(),
+			TestSpecification { {} },
+			cache,
+			layouts,
+			nullptr,
+			true,
+			{},
+			Tier::eDev,
+			material.get()
+		);
+		ASSERT_TRUE(composed.has_value()) << composed.error().front().message();
+		const auto text = disassembly(*composed->front());
+		EXPECT_TRUE(text.contains("OpConstant %float 0.75\n")) << text;
+	}
+
+	TEST(StageIrTest, SharedStructMergesOnce) {
+		const auto material = materialOf();
+		const auto resolved = resolveWith(surfaceStageSource, material.get());
+		ASSERT_TRUE(resolved.has_value()) << resolved.error().front().message();
+		EXPECT_EQ(std::ranges::count((*resolved)->mod.types, "Surface", &TypeDesc::name), 1);
+	}
+
+	TEST(StageIrTest, ProfileBodyWins) {
+		const auto material = materialOf();
+		const auto profile = profileOf(
+			"#include <Surface>\n"
+			"fn surface(p: SurfaceInput) -> Surface { return Surface(f32vec4(0.5) * p.scale); }\n"
+		);
+		const auto without = resolveWith(surfaceStageSource, nullptr, profile);
+		const auto with = resolveWith(surfaceStageSource, material.get(), profile);
+		ASSERT_TRUE(without.has_value()) << without.error().front().message();
+		ASSERT_TRUE(with.has_value()) << with.error().front().message();
+		EXPECT_EQ((*with)->key, (*without)->key);
+	}
+
+	TEST(StageIrTest, StageWithoutUseIsUntouched) {
+		const auto material = materialOf();
+		const auto without = pipelineKeyWith(stageSource, nullptr, StageFlagBits::eVertex);
+		const auto with = pipelineKeyWith(stageSource, material.get(), StageFlagBits::eVertex);
+		ASSERT_TRUE(without.has_value()) << without.error().front().message();
+		ASSERT_TRUE(with.has_value()) << with.error().front().message();
+		EXPECT_EQ(*with, *without);
+		EXPECT_TRUE(resolveWith(stageSource, material.get()).has_value());
+	}
+
+	TEST(StageIrTest, MaterialTouchesOnlyTheStageThatUsesIt) {
+		const auto material = materialOf();
+		const auto vertex = intermediateOf("fn main() { position = f32vec4(0.0); }\n", EntryKind::eVertex);
+		const auto fragment = intermediateOf(defaultStageSource, EntryKind::eFragment);
+		const std::array<const Intermediate*, 2> stages { &vertex, &fragment };
+		const std::array<StageFlagBits, 2> flags { StageFlagBits::eVertex, StageFlagBits::eFragment };
+
+		const auto compose = [&](ptr<const MaterialFunctionSet> material_) {
+			auto cache = VariantCache {};
+			auto layouts = PipelineLayoutCache {};
+			return composePipelineIr(
+				stages,
+				flags,
+				profileOf(),
+				TestSpecification { {} },
+				cache,
+				layouts,
+				nullptr,
+				true,
+				{},
+				Tier::eDev,
+				material_
+			);
+		};
+		const auto keyOf = [](ref<const Intermediate> stage_, const StageFlagBits flag_, ptr<const MaterialFunctionSet> material_) {
+			auto cache = VariantCache {};
+			const auto resolved = resolveStageIr(stage_, profileOf(), TestSpecification { {} }, flag_, cache, true, material_);
+			EXPECT_TRUE(resolved.has_value());
+			return resolved.has_value() ? (*resolved)->key : VariantKey {};
+		};
+
+		const auto without = compose(nullptr);
+		const auto with = compose(material.get());
+		ASSERT_TRUE(without.has_value()) << without.error().front().message();
+		ASSERT_TRUE(with.has_value()) << with.error().front().message();
+
+		EXPECT_EQ(wordsOf(*(*with)[0]), wordsOf(*(*without)[0]));
+		EXPECT_NE(wordsOf(*(*with)[1]), wordsOf(*(*without)[1]));
+		EXPECT_EQ(keyOf(vertex, flags[0], material.get()), keyOf(vertex, flags[0], nullptr));
+		EXPECT_NE(keyOf(fragment, flags[1], material.get()), keyOf(fragment, flags[1], nullptr));
+	}
+
+	TEST(StageIrTest, MaterialChangesPipelineKey) {
+		const auto first = materialOf();
+		const auto same = materialOf();
+		const auto other = materialOf(
+			"#include <Surface>\n"
+			"fn surface(p: SurfaceInput) -> Surface { return Surface(f32vec4(0.5) * p.scale); }\n"
+		);
+		const auto key = pipelineKeyWith(surfaceStageSource, first.get());
+		ASSERT_TRUE(key.has_value()) << key.error().front().message();
+		EXPECT_EQ(*key, *pipelineKeyWith(surfaceStageSource, same.get()));
+		EXPECT_NE(*key, *pipelineKeyWith(surfaceStageSource, other.get()));
+	}
+
+	TEST(StageIrTest, KeyOfSeesTheMaterial) {
+		Logger::destroy();
+		Logger::setup();
+
+		class Pipe final :
+			public AccelerationPipeline {
+		public:
+			explicit Pipe(smr<const AccelerationEffect> effect_) :
+				AccelerationPipeline(std::move(effect_)) {}
+		};
+
+		auto stage = make_smr<Stage>(new Stage { StageFlagBits::eFragment });
+		stage->setIntermediate(make_smr<Intermediate>(new Intermediate { intermediateOf(defaultStageSource, EntryKind::eFragment) }));
+		const smr<AccelerationPipeline> pipeline = make_smr<Pipe>(
+			make_smr<AccelerationEffect>(Guid {}, "Test", Vector<smr<Stage>> { std::move(stage) })
+		);
+		const smr<const EffectProfile> profile = make_smr<EffectProfile>(profileOf());
+		const smr<const EffectSpecification> spec = make_smr<TestSpecification>(Vector<String> {});
+
+		const auto first = materialOf();
+		const auto same = materialOf();
+		const auto other = materialOf(
+			"#include <Surface>\n"
+			"fn surface(p: SurfaceInput) -> Surface { return Surface(f32vec4(0.5) * p.scale); }\n"
+		);
+
+		/* one composer, so its caches have to tell the materials apart */
+		const auto composer = StageComposer {};
+		const auto keyOf = [&](ptr<const MaterialFunctionSet> material_) {
+			return composer.keyOf(profile, spec, pipeline, Tier::eDev, material_);
+		};
+		const auto key = keyOf(first.get());
+		ASSERT_TRUE(key.has_value()) << key.error().front().message();
+		EXPECT_EQ(*key, *keyOf(same.get()));
+		EXPECT_NE(*key, *keyOf(other.get()));
+		EXPECT_NE(*key, *keyOf(nullptr));
+
+		const auto a = composer.compose(profile, spec, pipeline, Tier::eDev, first.get());
+		const auto b = composer.compose(profile, spec, pipeline, Tier::eDev, other.get());
+		const auto c = composer.compose(profile, spec, pipeline, Tier::eDev, nullptr);
+		ASSERT_TRUE(a.has_value() && b.has_value() && c.has_value());
+		EXPECT_NE(a->stages, b->stages);
+		EXPECT_NE(a->stages, c->stages);
+		EXPECT_NE(b->stages, c->stages);
 	}
 }

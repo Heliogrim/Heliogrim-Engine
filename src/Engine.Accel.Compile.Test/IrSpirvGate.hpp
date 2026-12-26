@@ -142,10 +142,10 @@ namespace AccelCompile {
 
 		hg::Vector<const lang::Intermediate*> pointers {};
 		hg::TransformTo(stages, std::back_inserter(pointers), [](const auto& stage_) { return &stage_; });
-		auto composed = composePipelineIr(pointers, flags, profile, spec, cache, layouts, nullptr, true, {}, tier_);
+		auto composed = composePipelineIr(pointers, flags, profile, spec, cache, layouts, nullptr, true, {}, tier_, nullptr);
 		if (keyOut_ != nullptr && composed.has_value()) {
 			/* the key is only reported when composing cached the pipeline under exactly it */
-			auto key = pipelineKeyOf(pointers, flags, profile, spec, true, {}, tier_);
+			auto key = pipelineKeyOf(pointers, flags, profile, spec, true, {}, tier_, nullptr);
 			if (key.has_value() && layouts.find(*key) != nullptr) {
 				*keyOut_ = std::move(key).value();
 			}

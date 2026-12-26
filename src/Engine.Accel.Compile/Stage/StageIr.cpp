@@ -34,8 +34,11 @@ namespace {
 		ref<const EffectProfile> profile_,
 		ref<const EffectSpecification> spec_,
 		ref<const StageFlagBits> flags_,
-		const bool exportStage_
+		const bool exportStage_,
+		const ptr<const MaterialFunctionSet> material_
 	);
+
+	[[nodiscard]] bool usesMaterial(ref<const Vector<ptr<const Module>>> modules_, ref<const Module> material_);
 }
 
 Result<smr<const hg::engine::accel::lang::ir::Resolved>, Diagnostics> hg::engine::accel::resolveStageIr(
@@ -44,14 +47,15 @@ Result<smr<const hg::engine::accel::lang::ir::Resolved>, Diagnostics> hg::engine
 	ref<const EffectSpecification> spec_,
 	ref<const StageFlagBits> flags_,
 	ref<VariantCache> cache_,
-	const bool exportStage_
+	const bool exportStage_,
+	const ptr<const MaterialFunctionSet> material_
 ) {
 
 	if (stage_.ir == nullptr) {
 		return Unexpected { fail(codes::asl("internal-inconsistent-pipeline"), "stage has no shader code") };
 	}
 
-	auto [modules, outputs, skippedText, key] = stageInputs(stage_, profile_, spec_, flags_, exportStage_);
+	auto [modules, outputs, skippedText, key] = stageInputs(stage_, profile_, spec_, flags_, exportStage_, material_);
 
 	Diagnostics failure {};
 	auto resolved = cache_.getOrCreate(
@@ -165,7 +169,8 @@ Result<PipelineKey, Diagnostics> hg::engine::accel::pipelineKeyOf(
 	ref<const EffectSpecification> spec_,
 	const bool exportLast_,
 	std::span<const u8> follows_,
-	const Tier tier_
+	const Tier tier_,
+	const ptr<const MaterialFunctionSet> material_
 ) {
 	if (stages_.empty()) {
 		return Unexpected { fail(codes::asl("internal-inconsistent-pipeline"), "pipeline has no stages") };
@@ -184,7 +189,7 @@ Result<PipelineKey, Diagnostics> hg::engine::accel::pipelineKeyOf(
 
 		/* target symbols are the effect's exports: only the effect's last stage is sliced to them */
 		key.stages.push_back(
-			stageInputs(*stages_[idx], profile_, spec_, flags_[idx], exportLast_ && idx + 1uLL == stages_.size()).key
+			stageInputs(*stages_[idx], profile_, spec_, flags_[idx], exportLast_ && idx + 1uLL == stages_.size(), material_).key
 		);
 	}
 
@@ -206,7 +211,8 @@ Result<Vector<smr<StageDerivat>>, Diagnostics> hg::engine::accel::composePipelin
 	smr<const ResolvedPipeline>* pipeline_,
 	const bool exportLast_,
 	std::span<const u8> follows_,
-	const Tier tier_
+	const Tier tier_,
+	const ptr<const MaterialFunctionSet> material_
 ) {
 
 	if (stages_.empty()) {
@@ -217,7 +223,7 @@ Result<Vector<smr<StageDerivat>>, Diagnostics> hg::engine::accel::composePipelin
 	}
 
 	/* a pipeline hit needs only the stage keys: nothing is resolved or checked outside the build path */
-	auto keyed = pipelineKeyOf(stages_, flags_, profile_, spec_, exportLast_, follows_, tier_);
+	auto keyed = pipelineKeyOf(stages_, flags_, profile_, spec_, exportLast_, follows_, tier_, material_);
 	if (not keyed.has_value()) {
 		return Unexpected { std::move(keyed).error() };
 	}
@@ -237,7 +243,8 @@ Result<Vector<smr<StageDerivat>>, Diagnostics> hg::engine::accel::composePipelin
 					spec_,
 					flags_[idx],
 					cache_,
-					exportLast_ && idx + 1uLL == stages_.size()
+					exportLast_ && idx + 1uLL == stages_.size(),
+					material_
 				);
 				if (not stage.has_value()) {
 					failure = std::move(stage).error();
@@ -593,10 +600,11 @@ namespace {
 		ref<const EffectProfile> profile_,
 		ref<const EffectSpecification> spec_,
 		ref<const StageFlagBits> flags_,
-		const bool exportStage_
+		const bool exportStage_,
+		const ptr<const MaterialFunctionSet> material_
 	) {
 		auto modules = Vector<ptr<const Module>> {};
-		modules.reserve(profile_._modules.size() + 1uLL);
+		modules.reserve(profile_._modules.size() + 2uLL);
 		auto skippedText = bool { false };
 		for (const auto& mod : profile_._modules) {
 			if (mod.ir != nullptr) {
@@ -608,6 +616,11 @@ namespace {
 		}
 
 		modules.push_back(stage_.ir.get());
+
+		/* The stage stays last, because `merge` takes name and entry from it. */
+		if (material_ != nullptr && usesMaterial(modules, material_->module())) {
+			modules.insert(modules.end() - 1, &material_->module());
+		}
 
 		auto outputs = Vector<String> {};
 		if (exportStage_) {
@@ -655,5 +668,34 @@ namespace {
 		}
 
 		return StageInputs { std::move(modules), std::move(outputs), skippedText, key };
+	}
+
+	/* a function of the material is wanted if it is declared and no body for it is fixed */
+	[[nodiscard]] bool usesMaterial(ref<const Vector<ptr<const Module>>> modules_, ref<const Module> material_) {
+		return std::ranges::any_of(
+			material_.functions,
+			[&](ref<const FunctionDecl> offered_) {
+				if (not offered_.body.has_value()) {
+					return false;
+				}
+
+				const auto signature = signatureOf(material_, offered_);
+				auto declared = false;
+				for (const auto* mod : modules_) {
+					for (const auto& fn : mod->functions) {
+						if (signatureOf(*mod, fn) != signature) {
+							continue;
+						}
+
+						if (fn.body.has_value() && not fn.redefineAllowed) {
+							return false;
+						}
+
+						declared = true;
+					}
+				}
+				return declared;
+			}
+		);
 	}
 }

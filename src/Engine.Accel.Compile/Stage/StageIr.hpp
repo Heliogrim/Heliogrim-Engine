@@ -21,6 +21,8 @@ namespace hg::engine::accel {
 	 *
 	 * - The specification's target symbols apply to the export stage only (`exportStage_`, the last stage of the
 	 *   effect, which may be a legacy text stage); other stages keep all their outputs.
+	 * - `material_` (may be null) is merged between profile modules and stage, if it has a body for a function that
+	 *   these declare and give no body, or only redefinable ones. Otherwise neither result nor key sees it.
 	 * - Profile modules without ir are legacy text and are skipped (with a warning when they hold text).
 	 * - Vertex offsets for lowering come from the stage intermediate: inbound variables carrying both a
 	 *   SymbolId and a VkBindLocation annotation.
@@ -35,7 +37,8 @@ namespace hg::engine::accel {
 		ref<const EffectSpecification> spec_,
 		ref<const StageFlagBits> flags_,
 		ref<lang::ir::VariantCache> cache_,
-		bool exportStage_ = true
+		const bool exportStage_,
+		const ptr<const MaterialFunctionSet> material_
 	);
 
 	/**
@@ -48,9 +51,10 @@ namespace hg::engine::accel {
 		const std::span<const StageFlagBits> flags_,
 		ref<const EffectProfile> profile_,
 		ref<const EffectSpecification> spec_,
-		bool exportLast_ = true,
-		std::span<const u8> follows_ = {},
-		lang::ir::Tier tier_ = lang::ir::Tier::eBuild
+		const bool exportLast_,
+		std::span<const u8> follows_,
+		const lang::ir::Tier tier_,
+		const ptr<const MaterialFunctionSet> material_
 	);
 
 	/**
@@ -69,10 +73,11 @@ namespace hg::engine::accel {
 		ref<const EffectSpecification> spec_,
 		ref<lang::ir::VariantCache> cache_,
 		ref<lang::ir::PipelineLayoutCache> layouts_,
-		smr<const lang::ir::ResolvedPipeline>* pipeline_ = nullptr,
-		bool exportLast_ = true,
-		std::span<const u8> follows_ = {},
-		lang::ir::Tier tier_ = lang::ir::Tier::eDev
+		smr<const lang::ir::ResolvedPipeline>* pipeline_,
+		const bool exportLast_,
+		std::span<const u8> follows_,
+		const lang::ir::Tier tier_,
+		const ptr<const MaterialFunctionSet> material_
 	);
 
 	/**

@@ -27,8 +27,7 @@ Opt<PipelineArtifact> StageComposer::compose(
 	cref<smr<const EffectSpecification>> specifications_,
 	cref<smr<AccelerationPipeline>> targetPass_,
 	const lang::ir::Tier tier_,
-	// The stages and the shader key do not take the material yet
-	[[maybe_unused]] const ptr<const MaterialFunctionSet> material_
+	const ptr<const MaterialFunctionSet> material_
 ) const {
 
 	const auto& stages = targetPass_->getEffect()->getStages();
@@ -68,7 +67,8 @@ Opt<PipelineArtifact> StageComposer::compose(
 		&pipeline,
 		true,
 		{},
-		tier_
+		tier_,
+		material_
 	);
 
 	if (not composed.has_value()) {
@@ -99,8 +99,7 @@ Result<lang::ir::PipelineKey, lang::ir::Diagnostics> StageComposer::keyOf(
 	ref<const smr<const EffectSpecification>> specifications_,
 	ref<const smr<AccelerationPipeline>> targetPass_,
 	const lang::ir::Tier tier_,
-	// The stages and the shader key do not take the material yet
-	[[maybe_unused]] const ptr<const MaterialFunctionSet> material_
+	const ptr<const MaterialFunctionSet> material_
 ) const {
 	auto irStages = Vector<ptr<const lang::Intermediate>> {};
 	auto irFlags = Vector<StageFlagBits> {};
@@ -110,5 +109,5 @@ Result<lang::ir::PipelineKey, lang::ir::Diagnostics> StageComposer::keyOf(
 		irFlags.push_back(stage->getFlagBits());
 	}
 
-	return pipelineKeyOf(irStages, irFlags, *profile_, *specifications_, true, {}, tier_);
+	return pipelineKeyOf(irStages, irFlags, *profile_, *specifications_, true, {}, tier_, material_);
 }
