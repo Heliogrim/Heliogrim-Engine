@@ -56,6 +56,28 @@ namespace ReflowModule {
 		EXPECT_LE(seen.size(), 32uz);
 	}
 
+	TEST(ReflowCommandBuffer, RectLineCoversTheEdgeInsideTheRect) {
+		auto buffer = ReflowCommandBuffer {};
+		buffer.drawRectLine({ 10.F, 20.F }, { 20.F, 26.F }, hg::engine::color { 255.F, 0.F, 0.F, 128.F }, 2.F);
+
+		const auto& capture = buffer._alpha;
+		auto area = 0.F;
+		for (auto i = 0uz; i + 2uz < capture.indices.size(); i += 3uz) {
+			const auto a = capture.vertices[capture.indices[i]].position;
+			const auto b = capture.vertices[capture.indices[i + 1uz]].position;
+			const auto c = capture.vertices[capture.indices[i + 2uz]].position;
+			area += std::abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) * 0.5F;
+		}
+		EXPECT_FLOAT_EQ(area, 10.F * 6.F - 6.F * 2.F);
+
+		for (const auto& vertex : capture.vertices) {
+			const auto x = vertex.position.x;
+			const auto y = vertex.position.y;
+			EXPECT_TRUE(x >= 10.F && x <= 20.F && y >= 20.F && y <= 26.F) << x << ", " << y;
+			EXPECT_FALSE(x > 12.F && x < 18.F && y > 22.F && y < 24.F) << x << ", " << y;
+		}
+	}
+
 	TEST(ReflowCommandBuffer, TextAroundAQuadKeepsTheQuadOutOfTheTextSpans) {
 		Font font {};
 		font._sizes.push_back(16uL);
