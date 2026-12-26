@@ -299,7 +299,7 @@ TableUploads GeometryTables::takeUploads(TableAllocate allocate_) {
 
 		auto grown = true;
 		for (auto i = 0uz; i < deviceTableCount; ++i) {
-			grown = _buffers[i].reserve(required[i], shapes[i], allocate_) && grown;
+			grown = _buffers[i].reserve(*_queue, required[i], shapes[i], allocate_) && grown;
 			_buffers[i].describe(uploads[i]);
 		}
 
