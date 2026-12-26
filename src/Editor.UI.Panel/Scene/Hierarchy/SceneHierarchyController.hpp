@@ -34,7 +34,6 @@ namespace hg::editor::ui {
 		UniquePtr<SceneHierarchyModel> _model;
 		UniquePtr<SceneHierarchyView> _view;
 
-		decltype(EditorUiModel::Scene::selected)::subscription_type _selectSubscribe;
 		decltype(EditorUiModel::Scene::instance)::subscription_type _sceneSubscribe;
 
 	public:

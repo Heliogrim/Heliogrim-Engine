@@ -18,8 +18,6 @@ SceneHierarchyModel::SceneHierarchyModel(
 
 SceneHierarchyModel::~SceneHierarchyModel() = default;
 
-void SceneHierarchyModel::changeSelection(ref<const selection_type> selection_) {}
-
 void SceneHierarchyModel::regenerateTreeItems(ref<const scene_type> scene_) {
 
 	baseItemData.clear();

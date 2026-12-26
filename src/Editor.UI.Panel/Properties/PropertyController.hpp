@@ -30,8 +30,6 @@ namespace hg::editor::ui {
 		UniquePtr<PropertyModel> _model;
 		UniquePtr<PropertyView> _view;
 
-		decltype(EditorUiModel::Scene::selected)::subscription_type _selectSubscribe;
-
 	public:
 		void setup(mref<PropertyOptions> options_);
 

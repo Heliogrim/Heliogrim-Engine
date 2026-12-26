@@ -20,7 +20,6 @@ namespace hg::editor::ui {
 	class SceneHierarchyModel {
 	public:
 		using scene_type = typename decltype(EditorUiModel::Scene::instance)::holder_type::type;
-		using selection_type = typename decltype(EditorUiModel::Scene::selected)::holder_type::type;
 
 	public:
 		SceneHierarchyModel(
@@ -39,8 +38,6 @@ namespace hg::editor::ui {
 		Vector<service::SceneHierarchyEntry> baseItemData;
 
 	public:
-		void changeSelection(ref<const selection_type> selection_);
-
 		void regenerateTreeItems(ref<const scene_type> scene_);
 	};
 
