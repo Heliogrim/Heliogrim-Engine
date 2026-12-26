@@ -9,39 +9,17 @@ import Engine.Reflow.Uikit;
 
 namespace hg::editor::ui {
 	class SceneHierarchyController;
-}
-
-namespace hg::editor::ui::service {
-	struct SceneHierarchyEntry;
+	class SceneHierarchyList;
 }
 
 namespace hg::editor::ui {
 	class SceneHierarchyView {
 	public:
-		SceneHierarchyView(
-			ref<SceneHierarchyController> controller_,
-			SharedPtr<engine::reflow::uikit::Card> main_,
-			std::weak_ptr<engine::reflow::TreeView<service::SceneHierarchyEntry, std::type_identity_t>> tree_
-		);
-
-	private:
-		ref<SceneHierarchyController> _controller;
+		SceneHierarchyView(SharedPtr<engine::reflow::uikit::Card> main_, sptr<SceneHierarchyList> list_);
 
 	public:
 		SharedPtr<engine::reflow::uikit::Card> main;
-		std::weak_ptr<engine::reflow::TreeView<service::SceneHierarchyEntry, std::type_identity_t>> tree;
-
-	private:
-		[[nodiscard]] SharedPtr<engine::reflow::Widget> makeTreeItem(ref<const service::SceneHierarchyEntry> data_) const;
-
-	public:
-		void displayTreeItems(
-			ref<const Vector<service::SceneHierarchyEntry>> baseItems_,
-			mref<std::function<void(
-				ref<const service::SceneHierarchyEntry> parent_,
-				_Inout_ ref<Vector<service::SceneHierarchyEntry>> children_
-			)>> resolver_
-		);
+		sptr<SceneHierarchyList> list;
 	};
 
 	/**/

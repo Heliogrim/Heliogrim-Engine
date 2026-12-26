@@ -12,6 +12,7 @@ import Engine.Reflow;
 namespace hg::editor::ui {
 	struct EditorUiModel {
 		struct Scene {
+			/* Set it before the old universe is destroyed, the hierarchy polls it. */
 			rx::Subject<Variant<nmpt<engine::core::Universe>, nmpt<engine::core::Level>, nmpt<Actor>>> instance;
 			engine::reflow::Signal<engine::acs::ComponentKey> selected {};
 		} scene;

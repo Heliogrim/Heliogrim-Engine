@@ -13,4 +13,7 @@ namespace hg::editor::ui::service {
 	[[nodiscard]] engine::acs::ComponentKey keyOf(nmpt<const Actor> actor_);
 
 	[[nodiscard]] engine::acs::ComponentKey keyOf(nmpt<const HierarchyComponent> component_);
+
+	/* The actor of an actor key; nullptr for a component key and once the actor is gone. */
+	[[nodiscard]] ptr<Actor> resolveActor(ref<const engine::acs::ComponentKey> key_);
 }

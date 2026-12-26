@@ -85,7 +85,6 @@ void editor::EditorUI::start() {
 	_uiServices.contextService = make_sptr<service::ContextService>();
 	_uiServices.inputService = make_sptr<service::InputService>();
 	_uiServices.propertyService = make_sptr<service::PropertyService>();
-	_uiServices.sceneHierarchyService = make_sptr<service::SceneHierarchyService>();
 
 	/**/
 
@@ -110,7 +109,6 @@ void editor::EditorUI::stop() {
 	_panelRegistry.reset();
 	_notificationCenter.reset();
 
-	_uiServices.sceneHierarchyService.reset();
 	_uiServices.propertyService.reset();
 	_uiServices.inputService.reset();
 	_uiServices.contextService.reset();

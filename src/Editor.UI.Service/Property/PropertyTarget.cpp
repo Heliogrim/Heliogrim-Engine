@@ -20,12 +20,7 @@ ComponentKey PropertyTarget::key() const {
 }
 
 ptr<Actor> PropertyTarget::resolveActor() const {
-	const auto current = key();
-	if (current.serial != invalidSerial) {
-		return nullptr;
-	}
-
-	return ActorModule::get()->getRegistry()->resolve(Handle::make(current.actor, current.owner));
+	return service::resolveActor(key());
 }
 
 ptr<LogicComponent> PropertyTarget::resolveComponent(const type_id type_) const {
