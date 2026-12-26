@@ -61,6 +61,22 @@ namespace hg::test {
 		// a blank line which replaces a blank line is a change of it, not an insertion
 		EXPECT_EQ(toChanges("a", "a;\n \nb;\n", "a;\n\nb;\n"), "a:2\n- \n+\n");
 		EXPECT_EQ(toChanges("a", "a;\nb;\n", "a;\n\nb;\n"), "a:2\n+\n");
+		// a line which moved, and lines which go in the middle
+		EXPECT_EQ(toChanges("a", "c;\na;\nb;\nd;\n", "a;\nb;\nc;\nd;\n"), "a:1\n-c;\na:4\n+c;\n");
+		EXPECT_EQ(toChanges("a", "a;\nb;\nc;\nd;\n", "a;\nd;\n"), "a:2\n-b;\na:3\n-c;\n");
+	}
+
+	TEST(LintFormat, ChangesOfAHugeMiddleAreRemovedThenAdded) {
+		auto middle = String {};
+		for (auto i = 0; i < 5'000; ++i) {
+			middle += "x;\n";
+		}
+
+		const auto changes = toChanges("a", "a;\n" + middle + "b;\n", "c;\n" + middle + "d;\n");
+
+		EXPECT_TRUE(changes.starts_with("a:1\n-a;\na:2\n-x;\n"));
+		EXPECT_NE(changes.find("-b;\na:5003\n+c;\na:5003\n+x;\n"), String::npos);
+		EXPECT_TRUE(changes.ends_with("+x;\na:5003\n+d;\n"));
 	}
 
 	TEST(LintFormat, LineEndsAndTheByteOrderMarkSurvive) {

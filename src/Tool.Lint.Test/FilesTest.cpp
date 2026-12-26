@@ -29,6 +29,15 @@ namespace hg::test {
 		EXPECT_TRUE(list.files[1].shown.ends_with("/sub/a.ccm"));
 	}
 
+	TEST(LintFiles, CHeadersAreSources) {
+		const auto dir = ListDir {};
+		std::ofstream { dir.path / "c.h" } << "int c;\n";
+
+		const Array<std::filesystem::path, 1uz> named { dir.path };
+
+		EXPECT_EQ(listFiles(named, {}).files.size(), 3uz);
+	}
+
 	TEST(LintFiles, LinksToDirectoriesAreNotFollowed) {
 		const auto dir = ListDir {};
 		const auto junction = dir.path / "sub" / "junction";

@@ -10,6 +10,7 @@ module Tool.Lint;
 import Engine.Common;
 
 import :Context;
+import :IncludeRules;
 import :TextRules;
 import :WordRules;
 
@@ -24,6 +25,7 @@ namespace {
 		{ "specifier-order", "the order is `inline constexpr static`", true, true },
 		{ "guard-blank-line", "no blank line after a guard block", true, true },
 		{ "else-blank-line", "no blank line before `} else`", true, true },
+		{ "include-order", "includes and imports are not sorted and grouped", true, true },
 		{ "anonymous-namespace-line", "nested and anonymous namespace opened on one line", true, false },
 		{ "alias-after-using", "namespace alias above a `using namespace`", true, false },
 		{ "constant-prefix", "constant with a `k` prefix", true, false },
@@ -50,6 +52,7 @@ Vector<Finding> hg::tool::lint::check(ref<const Source> source_, const bool all_
 
 	checkLines(context);
 	checkDirectives(context);
+	checkIncludes(context);
 	checkWords(context);
 	checkPartitions(context);
 
