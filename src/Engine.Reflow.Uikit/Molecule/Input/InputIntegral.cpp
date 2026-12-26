@@ -79,10 +79,15 @@ bool InputIntegral::isFocusable() const noexcept {
 }
 
 bool InputIntegral::shouldTick() const noexcept {
-	return not state().isFocus() && isPristine() && state().isLayoutOrRenderPending();
+	return isPristine() && state().isLayoutOrRenderPending();
 }
 
 void InputIntegral::tick() {
+
+	if (state().isFocus()) {
+		TextEditSteps::tickFocused(*this);
+		return;
+	}
 
 	if (isTouched() && isPristine()) {
 		markAsUntouched();
@@ -122,9 +127,7 @@ InputIntegral::input_type InputIntegral::value() const noexcept {
 }
 
 void InputIntegral::setValue(value_type next_) {
-	if (getDataAttributes().update<attr::InputData::value>(next_)) {
-		markAsPending(true, true);
-	}
+	::hg::discard = getDataAttributes().update<attr::InputData::value>(next_);
 }
 
 void InputIntegral::setMixed(const bool mixed_) {
@@ -344,6 +347,19 @@ bool InputIntegral::isChanged() const noexcept {
 	return _mixed || math::clamp(value(), range.x, range.y) != math::clamp(_default.value(), range.x, range.y);
 }
 
+bool InputIntegral::isEditing() const noexcept {
+	return TextEditSteps::isEditing(*this, _scrubbing);
+}
+
+void InputIntegral::onBindingMissing(const StringView slot_, const bool missing_) {
+	Input::onBindingMissing(slot_, missing_);
+	TextEditSteps::onBindingMissing(*this, slot_);
+	// A held press must not scrub once the value returns
+	if (missing_ && slot_ == attr::InputData::value) {
+		_scrubPressX = None;
+	}
+}
+
 void InputIntegral::reset() {
 
 	if (_default == None) {
@@ -493,8 +509,8 @@ EventReply InputIntegral::invokeOnMouseButtonDown(ref<const MouseEvent> event_) 
 		}
 	}
 
-	auto reply = pressTextClick(_downBeforeFocus, _keepSelection, state().isFocus(), _edit, *_text, event_, _mixed ? mixedFieldWord : StringView {});
-	showMixedKey(*_text, _mixed && _edit.displayText().empty(), UikitComponentNames::fieldText);
+	auto reply = pressTextClick(_downBeforeFocus, _keepSelection, state().isFocus(), _edit, *_text, event_, TextEditSteps::emptyText(*this));
+	showMixedKey(*_text, not TextEditSteps::emptyText(*this).empty() && _edit.displayText().empty(), UikitComponentNames::fieldText);
 	return scrubs ? hg::move(reply).withCapture() : reply;
 }
 
@@ -559,6 +575,8 @@ EventReply InputIntegral::invokeOnBlur(cref<FocusEvent> event_) {
 	if (isDirty()) {
 		updateValueAndValidity(true, true);
 	}
+
+	TextEditSteps::resetPristine(*this);
 
 	showEdit(false);
 	return Input::invokeOnBlur(event_);
@@ -653,12 +671,13 @@ void InputIntegral::commitValue(const value_type next_, const bool clamped_) {
 
 String InputIntegral::shownText() const {
 	// A scrub shows its digits, also over a mixed field
-	return _mixed && not _scrubbing ? String {} : format(value());
+	return _missing || (_mixed && not _scrubbing) ? String {} : format(value());
 }
 
 void InputIntegral::showEdit(const bool focused_) {
-	showMixedKey(*_text, _mixed && _edit.displayText().empty(), UikitComponentNames::fieldText);
-	showTextEdit(_edit, *_text, focused_, _mixed ? mixedFieldWord : StringView {});
+	const auto emptyText = TextEditSteps::emptyText(*this);
+	showMixedKey(*_text, not emptyText.empty() && _edit.displayText().empty(), UikitComponentNames::fieldText);
+	showTextEdit(_edit, *_text, focused_, emptyText);
 }
 
 /**/

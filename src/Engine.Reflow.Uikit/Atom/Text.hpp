@@ -39,6 +39,8 @@ namespace hg::engine::reflow::uikit {
 
 		void setText(cref<string> text_);
 
+		void onBindingMissing(const StringView slot_, const bool missing_) override;
+
 	private:
 		Opt<TextEditMarks> _editMarks;
 		/** Caret scroll of the edited line, 0 without marks. */

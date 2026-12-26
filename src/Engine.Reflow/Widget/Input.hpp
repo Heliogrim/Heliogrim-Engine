@@ -26,6 +26,8 @@ namespace hg::engine::reflow {
 
 		bool _dirty = false;
 		bool _touched = false;
+		// The bound value has no source; disables without touching _status
+		bool _missing = false;
 
 		nmpt<Widget> _stateFollower {};
 
@@ -39,6 +41,14 @@ namespace hg::engine::reflow {
 		[[nodiscard]] bool isTouched() const noexcept;
 
 		[[nodiscard]] virtual bool isChanged() const noexcept;
+
+		/** An open edit, which a bound value waits for. */
+		[[nodiscard]] virtual bool isEditing() const noexcept;
+
+		[[nodiscard]] bool defersBinding(const StringView slot_) const noexcept override;
+
+	public:
+		void onBindingMissing(const StringView slot_, const bool missing_) override;
 
 	public:
 		/**
@@ -67,8 +77,6 @@ namespace hg::engine::reflow {
 		virtual void updateValueAndValidity(const bool propagate_ = false, const bool emit_ = true);
 
 	public:
-		EventReply invokeOnFocus(cref<FocusEvent> event_) override;
-
 		EventReply invokeOnBlur(cref<FocusEvent> event_) override;
 
 	protected:

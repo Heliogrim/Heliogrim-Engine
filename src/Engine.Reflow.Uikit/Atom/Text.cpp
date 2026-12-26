@@ -81,8 +81,12 @@ string Text::getText() const noexcept {
 }
 
 void Text::setText(cref<string> text_) {
-	if (getDataAttributes().update<attr::TextData::text>(text_)) {
-		markAsPending(true, true);
+	::hg::discard = getDataAttributes().update<attr::TextData::text>(text_);
+}
+
+void Text::onBindingMissing(const StringView slot_, const bool missing_) {
+	if (missing_ && slot_ == attr::TextData::text) {
+		setText({});
 	}
 }
 

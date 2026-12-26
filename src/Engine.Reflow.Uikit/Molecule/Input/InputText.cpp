@@ -51,10 +51,15 @@ bool InputText::isFocusable() const noexcept {
 }
 
 bool InputText::shouldTick() const noexcept {
-	return not state().isFocus() && isPristine() && state().isLayoutOrRenderPending();
+	return isPristine() && state().isLayoutOrRenderPending();
 }
 
 void InputText::tick() {
+
+	if (state().isFocus()) {
+		TextEditSteps::tickFocused(*this);
+		return;
+	}
 
 	if (isTouched() && isPristine()) {
 		markAsUntouched();
@@ -85,10 +90,17 @@ InputText::input_type InputText::value() const noexcept {
 	return getDataAttributes().valueOf<attr::InputData::value>();
 }
 
+bool InputText::isEditing() const noexcept {
+	return TextEditSteps::isEditing(*this);
+}
+
+void InputText::onBindingMissing(const StringView slot_, const bool missing_) {
+	Input::onBindingMissing(slot_, missing_);
+	TextEditSteps::onBindingMissing(*this, slot_);
+}
+
 void InputText::setValue(StringView next_) {
-	if (getDataAttributes().update<attr::InputData::value>(String { next_ })) {
-		markAsPending(true, true);
-	}
+	::hg::discard = getDataAttributes().update<attr::InputData::value>(String { next_ });
 }
 
 void InputText::setMixed(const bool mixed_) {
@@ -241,9 +253,9 @@ EventReply InputText::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
 		_edit,
 		*_text,
 		event_,
-		_mixed ? mixedFieldWord : StringView {}
+		TextEditSteps::emptyText(*this)
 	);
-	showMixedKey(*_text, _mixed && _edit.displayText().empty(), _textKey);
+	showMixedKey(*_text, not TextEditSteps::emptyText(*this).empty() && _edit.displayText().empty(), _textKey);
 	return reply;
 }
 
@@ -277,6 +289,8 @@ EventReply InputText::invokeOnBlur(cref<FocusEvent> event_) {
 		updateValueAndValidity(true, true);
 	}
 
+	TextEditSteps::resetPristine(*this);
+
 	showEdit(false);
 	return Input::invokeOnBlur(event_);
 }
@@ -307,12 +321,13 @@ void InputText::onEdited() {
 }
 
 String InputText::shownText() const {
-	return _mixed ? String {} : String { value() };
+	return _missing || _mixed ? String {} : String { value() };
 }
 
 void InputText::showEdit(const bool focused_) {
-	showMixedKey(*_text, _mixed && _edit.displayText().empty(), _textKey);
-	showTextEdit(_edit, *_text, focused_, _mixed ? mixedFieldWord : StringView {});
+	const auto emptyText = TextEditSteps::emptyText(*this);
+	showMixedKey(*_text, not emptyText.empty() && _edit.displayText().empty(), _textKey);
+	showTextEdit(_edit, *_text, focused_, emptyText);
 }
 
 /**/

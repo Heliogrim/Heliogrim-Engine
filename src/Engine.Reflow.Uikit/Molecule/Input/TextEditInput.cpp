@@ -117,7 +117,5 @@ void uikit::showTextEdit(
 	const auto lineBox = style.valueOf<attr::TextStyle::fontSize>() * style.valueOf<attr::TextStyle::lineHeight>()
 		+ padding.y + padding.w;
 
-	if (text_.getLayoutAttributes().update<attr::BoxLayout::minHeight>(ReflowUnit { ReflowUnitType::eAbsolute, lineBox })) {
-		text_.markAsPending(true, true);
-	}
+	::hg::discard = text_.getLayoutAttributes().update<attr::BoxLayout::minHeight>(ReflowUnit { ReflowUnitType::eAbsolute, lineBox });
 }

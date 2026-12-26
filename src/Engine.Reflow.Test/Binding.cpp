@@ -7,6 +7,7 @@
 
 import Engine.Common;
 import Engine.Graphics;
+import Engine.Input;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import std;
@@ -539,5 +540,82 @@ namespace hg::test {
 	TEST_F(Binding, InputValueDefaultsTo30Hz) {
 		static_assert(slotPollRate<attr::InputData::value> == PollRate::eHz30);
 		static_assert(slotPollRate<attr::TextData::text> == PollRate::eHz4);
+	}
+
+	TEST_F(Binding, ToggleSwapsContentOnBoundValue) {
+		const auto active = make_sptr<uikit::Text>();
+		const auto inactive = make_sptr<uikit::Text>();
+		const auto toggle = uikit::makeInputToggle(clone(active), clone(inactive));
+		panel->addChild(toggle);
+		Signal<bool> signal { false };
+		bindSlot<attr::InputData::value>(*toggle, signal.source());
+		::hg::discard = run();
+		tick(window);
+		ASSERT_EQ(toggle->children()->getChild(), inactive);
+
+		signal.set(true);
+		::hg::discard = run(1s);
+		tick(window);
+
+		EXPECT_EQ(toggle->children()->getChild(), active);
+		EXPECT_EQ(inactive->parent(), nullptr);
+	}
+
+	TEST_F(RouterFixture, FocusedToggleSwapsContentOnBoundValue) {
+		const auto active = make_sptr<uikit::Text>();
+		const auto inactive = make_sptr<uikit::Text>();
+		const auto toggle = uikit::makeInputToggle(clone(active), clone(inactive));
+		Signal<bool> signal { false };
+		bindSlot<attr::InputData::value>(*toggle, signal.source());
+		mount(toggle);
+		runBindings();
+		router.focus(window, toggle);
+		ASSERT_TRUE(toggle->state().isFocus());
+
+		signal.set(true);
+		runBindings();
+
+		EXPECT_EQ(toggle->children()->getChild(), active);
+	}
+
+	TEST_F(Binding, TextIsEmptyWhileMissing) {
+		const auto text = mounted();
+		text->setText("a");
+		Opt<String> value = None;
+		bindText(*text, poll<String>([&value] { return value; }));
+
+		::hg::discard = run();
+		EXPECT_EQ(text->getText(), "");
+
+		value = Some(String { "b" });
+		::hg::discard = run(1s);
+		EXPECT_EQ(text->getText(), "b");
+	}
+
+	TEST_F(Binding, BoundValueFollowsAfterCommit) {
+		const auto active = make_sptr<uikit::Text>();
+		const auto inactive = make_sptr<uikit::Text>();
+		const auto toggle = uikit::makeInputToggle(clone(active), clone(inactive));
+		panel->addChild(toggle);
+
+		Signal<bool> signal { true };
+		bindSlot<attr::InputData::value>(*toggle, signal.source());
+		::hg::discard = run();
+		tick(window);
+
+		// The click path never dirties a toggle itself; only a dirty one shows that the click commits
+		toggle->markAsDirty();
+		::hg::discard = active->invokeOnMouseButtonUp(engine::input::event::MouseButtonEvent { math::ivec2 { 0 }, 0u, false, 0u });
+		tick(window);
+		ASSERT_EQ(toggle->children()->getChild(), inactive);
+
+		signal.set(false);
+		::hg::discard = run(1s);
+		tick(window);
+		signal.set(true);
+		::hg::discard = run(1s);
+		tick(window);
+
+		EXPECT_EQ(toggle->children()->getChild(), active);
 	}
 }

@@ -63,6 +63,10 @@ namespace hg::engine::reflow::uikit {
 		void onAttachDataWatcher(ref<engine::reflow::DataWatcher> watcher_) override;
 
 		void onDetachDataWatcher(ref<engine::reflow::DataWatcher> watcher_) override;
+
+	private:
+		// Puts the content of value() in place of the shown child
+		void showContent();
 	};
 
 	/**/

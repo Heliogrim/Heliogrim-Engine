@@ -33,6 +33,9 @@ namespace hg::engine::reflow::uikit {
 	class InputFloat :
 		public InheritMeta<InputFloat, engine::reflow::Input<f64>>,
 		public engine::reflow::uikit::Atom<InputFloatDataAttributes, void, void> {
+	private:
+		friend struct TextEditSteps;
+
 	public:
 		using this_type = InputFloat;
 		using value_type = f64;
@@ -125,6 +128,11 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] bool isScrubbing() const noexcept;
 
 		[[nodiscard]] bool isChanged() const noexcept override;
+
+		[[nodiscard]] bool isEditing() const noexcept override;
+
+	public:
+		void onBindingMissing(const StringView slot_, const bool missing_) override;
 
 	private:
 		void onEdited();

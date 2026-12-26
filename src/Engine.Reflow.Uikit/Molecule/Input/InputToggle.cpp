@@ -28,7 +28,7 @@ bool InputToggle::isFocusable() const noexcept {
 }
 
 bool InputToggle::shouldTick() const noexcept {
-	return not state().isFocus() && isPristine() && state().isLayoutOrRenderPending();
+	return isPristine() && state().isLayoutOrRenderPending();
 }
 void InputToggle::tick() {
 
@@ -36,8 +36,7 @@ void InputToggle::tick() {
 		markAsUntouched();
 	}
 
-	const auto& dataValue = getDataAttributes().valueOf<attr::InputData::value>();
-	setValue(dataValue);
+	showContent();
 }
 
 void InputToggle::setActiveContent(mref<SharedPtr<Widget>> active_) {
@@ -47,11 +46,7 @@ void InputToggle::setActiveContent(mref<SharedPtr<Widget>> active_) {
 
 	_activeContent = hg::move(active_);
 
-	if (InputToggle::value() == true) {
-		_activeContent->setParent(shared_from_this());
-		auto prev = _children.setChild(clone(_activeContent));
-		prev->setParent(nullptr);
-	}
+	showContent();
 
 	if (_activeContent != nullptr && _activeContent != NullWidget::instance()) {
 		_activeToggleListener = _activeContent->onClick(
@@ -72,11 +67,7 @@ void InputToggle::setInactiveContent(mref<SharedPtr<Widget>> inactive_) {
 
 	_inactiveContent = hg::move(inactive_);
 
-	if (InputToggle::value() == false) {
-		_inactiveContent->setParent(shared_from_this());
-		auto prev = _children.setChild(clone(_inactiveContent));
-		prev->setParent(nullptr);
-	}
+	showContent();
 
 	if (_inactiveContent != nullptr && _inactiveContent != NullWidget::instance()) {
 		_inactiveToggleListener = _inactiveContent->onClick(
@@ -95,19 +86,10 @@ InputToggle::value_type InputToggle::value() const noexcept {
 }
 
 void InputToggle::setValue(bool enabled_) {
-	if (not getDataAttributes().update<attr::InputData::value>(enabled_)) { return; }
 
-	if (enabled_) {
-		_activeContent->setParent(shared_from_this());
-		auto prev = _children.setChild(clone(_activeContent));
-		prev->setParent(nullptr);
-	} else {
-		_inactiveContent->setParent(shared_from_this());
-		auto prev = _children.setChild(clone(_inactiveContent));
-		prev->setParent(nullptr);
+	if (getDataAttributes().update<attr::InputData::value>(enabled_)) {
+		showContent();
 	}
-
-	markAsPending(true, true);
 }
 
 void InputToggle::updateValueAndValidity(bool propagate_, bool emit_) {
@@ -146,4 +128,18 @@ SharedPtr<InputToggle> uikit::makeInputToggle(
 	result->setValue(value_);
 
 	return result;
+}
+
+/**/
+
+void InputToggle::showContent() {
+
+	const auto& content = getDataAttributes().valueOf<attr::InputData::value>() ? _activeContent : _inactiveContent;
+	if (content == nullptr || _children.getChild() == content) {
+		return;
+	}
+
+	content->setParent(shared_from_this());
+	auto prev = _children.setChild(clone(content));
+	prev->setParent(nullptr);
 }

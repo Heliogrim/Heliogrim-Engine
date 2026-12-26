@@ -1875,4 +1875,188 @@ namespace hg::test {
 		EXPECT_EQ(input->value(), static_cast<f64>(0.1F));
 		EXPECT_FALSE(input->isChanged());
 	}
+
+	template <class Input_>
+	class InputNumberBinding :
+		public InputNumberFixture<Input_> {
+	public:
+		using value_type = typename Input_::value_type;
+
+	public:
+		Signal<value_type> signal { value_type { 1 } };
+		Opt<value_type> polled { value_type { 1 } };
+
+	public:
+		void bindSignal() {
+			bindSlot<attr::InputData::value>(*this->input, signal.source());
+			this->runBindings();
+		}
+
+		void bindPolled() {
+			bindSlot<attr::InputData::value>(*this->input, poll<value_type>([this] { return polled; }));
+			this->runBindings();
+		}
+
+		void follow(const value_type value_) {
+			signal.set(value_);
+			this->runBindings();
+		}
+
+		void expectValue(const value_type value_, const StringView text_) {
+			EXPECT_EQ(this->input->value(), value_);
+			EXPECT_EQ(this->valueText()->getText(), text_);
+		}
+	};
+
+	TYPED_TEST_SUITE(InputNumberBinding, NumberInputs);
+
+	TYPED_TEST(InputNumberBinding, BoundValueShowsAfterLayout) {
+		this->bindSignal();
+		this->expectValue(1, "1");
+
+		this->follow(2);
+		this->expectValue(2, "2");
+	}
+
+	TYPED_TEST(InputNumberBinding, BoundValueWaitsWhileTyping) {
+		this->bindSignal();
+		this->type("7");
+
+		this->follow(2);
+		this->expectValue(1, "7");
+
+		this->key(keys::escape);
+		this->runBindings();
+		this->expectValue(2, "2");
+	}
+
+	TYPED_TEST(InputNumberBinding, BoundValueWaitsWhileScrubbing) {
+		this->bindSignal();
+		this->press();
+		this->drag(60);
+		ASSERT_TRUE(this->input->isScrubbing());
+		const auto value = this->input->value();
+		const auto delta = this->input->gestureDelta();
+
+		this->follow(100);
+
+		EXPECT_EQ(this->input->value(), value);
+		EXPECT_EQ(this->input->gestureDelta(), delta);
+	}
+
+	TYPED_TEST(InputNumberBinding, BoundValueWhileFocusedShowsOnBlur) {
+		this->bindSignal();
+		this->router.focus(this->window, this->input);
+		this->tick(this->window);
+
+		this->follow(2);
+		this->blurAndTick();
+
+		this->expectValue(2, "2");
+	}
+
+	TYPED_TEST(InputNumberBinding, BoundValueFollowsAfterCommit) {
+		this->bindSignal();
+		this->commit("7");
+
+		this->follow(2);
+		this->expectValue(2, "2");
+	}
+
+	TYPED_TEST(InputNumberBinding, MissingValueEmptiesAndDisables) {
+		this->bindPolled();
+
+		this->polled = None;
+		this->runBindings();
+		EXPECT_EQ(this->valueText()->getText(), "");
+		EXPECT_FALSE(this->input->isEnabled());
+		EXPECT_TRUE(this->has(InteractiveStateFlagBits::eDisable));
+
+		this->input->enable();
+		EXPECT_FALSE(this->input->isEnabled());
+		EXPECT_TRUE(this->has(InteractiveStateFlagBits::eDisable));
+
+		this->polled = Some(typename TestFixture::value_type { 2 });
+		this->runBindings();
+		EXPECT_TRUE(this->input->isEnabled());
+		EXPECT_FALSE(this->has(InteractiveStateFlagBits::eDisable));
+		this->expectValue(2, "2");
+	}
+
+	TYPED_TEST(InputNumberBinding, ReturningValueShowsBeforeEnable) {
+		this->bindPolled();
+		this->polled = None;
+		this->runBindings();
+
+		this->polled = Some(typename TestFixture::value_type { 2 });
+		this->now += std::chrono::seconds { 1 };
+		::hg::discard = this->scheduler.tick(this->now);
+
+		EXPECT_TRUE(this->input->isEnabled());
+		this->expectValue(2, "2");
+	}
+
+	TYPED_TEST(InputNumberBinding, CodeDisableSurvivesMissing) {
+		this->bindPolled();
+		this->input->disable();
+
+		this->polled = None;
+		this->runBindings();
+		this->polled = Some(typename TestFixture::value_type { 2 });
+		this->runBindings();
+
+		EXPECT_FALSE(this->input->isEnabled());
+		EXPECT_TRUE(this->has(InteractiveStateFlagBits::eDisable));
+		this->input->enable();
+		EXPECT_TRUE(this->input->isEnabled());
+	}
+
+	TYPED_TEST(InputNumberBinding, MixedShowsNothingWhileMissing) {
+		this->bindPolled();
+		this->input->setMixed(true);
+		this->runBindings();
+		EXPECT_EQ(this->valueText()->getText(), "mixed");
+
+		this->polled = None;
+		this->runBindings();
+		EXPECT_EQ(this->valueText()->getText(), "");
+
+		this->polled = Some(typename TestFixture::value_type { 2 });
+		this->runBindings();
+		EXPECT_EQ(this->valueText()->getText(), "mixed");
+	}
+
+	TYPED_TEST(InputNumberBinding, BoundValueWaitsWhileComposing) {
+		this->bindSignal();
+		this->router.focus(this->window, this->input);
+		this->router.route(this->window, ::hg::engine::input::event::TextInputEvent { String { "7" }, true });
+
+		this->follow(2);
+
+		EXPECT_EQ(this->input->value(), 1);
+		EXPECT_EQ(this->input->edit().composition(), "7");
+	}
+
+	TYPED_TEST(InputNumberBinding, RejectedTextKeepsBindingDeferred) {
+		this->bindSignal();
+		this->commit("-");
+		ASSERT_TRUE(this->invalid());
+		this->blurAndTick();
+
+		this->follow(2);
+		this->expectValue(1, "-");
+
+		this->router.focus(this->window, this->input);
+		this->key(keys::escape);
+		this->runBindings();
+		this->expectValue(2, "2");
+	}
+
+	TYPED_TEST(InputNumberBinding, SetValueMarksLayoutWithoutHandMark) {
+		::hg::discard = this->input->clearLayoutPending();
+
+		this->input->setValue(3);
+
+		EXPECT_TRUE(this->input->state().isLayoutPending());
+	}
 }

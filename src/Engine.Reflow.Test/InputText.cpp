@@ -765,4 +765,154 @@ namespace hg::test {
 		EXPECT_EQ(changes, 1);
 		expectShown("xyz", false);
 	}
+
+	class InputTextBinding :
+		public InputTextFixture {
+	public:
+		Signal<String> signal { String { "1" } };
+		Opt<String> polled { String { "1" } };
+
+	public:
+		void bindSignal() {
+			bindSlot<attr::InputData::value>(*input, signal.source());
+			runBindings();
+		}
+
+		void bindPolled() {
+			bindSlot<attr::InputData::value>(*input, poll<String>([this] { return polled; }));
+			runBindings();
+		}
+
+		void follow(const StringView value_) {
+			signal.set(String { value_ });
+			runBindings();
+		}
+
+		void expectValue(const StringView value_, const StringView text_) {
+			EXPECT_EQ(input->value(), value_);
+			EXPECT_EQ(valueText()->getText(), text_);
+		}
+	};
+
+	TEST_F(InputTextBinding, BoundValueShowsAfterLayout) {
+		bindSignal();
+		expectValue("1", "1");
+
+		follow("2");
+		expectValue("2", "2");
+	}
+
+	TEST_F(InputTextBinding, BoundValueWaitsWhileTyping) {
+		bindSignal();
+		router.focus(window, input);
+		text("7");
+
+		follow("2");
+		expectValue("1", "7");
+
+		key(::hg::engine::input::key::escape);
+		runBindings();
+		expectValue("2", "2");
+	}
+
+	TEST_F(InputTextBinding, BoundValueWhileFocusedShowsOnBlur) {
+		bindSignal();
+		router.focus(window, input);
+		tick(window);
+
+		follow("2");
+		router.blur(window);
+		tick(window);
+
+		expectValue("2", "2");
+	}
+
+	TEST_F(InputTextBinding, BoundValueFollowsAfterCommit) {
+		bindSignal();
+		router.focus(window, input);
+		text("7");
+		key(::hg::engine::input::key::enter);
+
+		follow("2");
+		expectValue("2", "2");
+	}
+
+	TEST_F(InputTextBinding, MissingValueEmptiesAndDisables) {
+		bindPolled();
+
+		polled = None;
+		runBindings();
+		EXPECT_EQ(valueText()->getText(), "");
+		EXPECT_FALSE(input->isEnabled());
+		EXPECT_TRUE(input->styleStates() & InteractiveStateFlagBits::eDisable);
+
+		input->enable();
+		EXPECT_FALSE(input->isEnabled());
+
+		polled = Some(String { "2" });
+		runBindings();
+		EXPECT_TRUE(input->isEnabled());
+		EXPECT_FALSE(input->styleStates() & InteractiveStateFlagBits::eDisable);
+		expectValue("2", "2");
+	}
+
+	TEST_F(InputTextBinding, CodeDisableSurvivesMissing) {
+		bindPolled();
+		input->disable();
+
+		polled = None;
+		runBindings();
+		polled = Some(String { "2" });
+		runBindings();
+
+		EXPECT_FALSE(input->isEnabled());
+		EXPECT_TRUE(input->styleStates() & InteractiveStateFlagBits::eDisable);
+	}
+
+	TEST_F(InputTextBinding, MixedShowsNothingWhileMissing) {
+		bindPolled();
+		input->setMixed(true);
+		runBindings();
+		EXPECT_EQ(valueText()->getText(), "mixed");
+
+		polled = None;
+		runBindings();
+		EXPECT_EQ(valueText()->getText(), "");
+
+		polled = Some(String { "2" });
+		runBindings();
+		EXPECT_EQ(valueText()->getText(), "mixed");
+	}
+
+	TEST_F(InputTextBinding, BoundValueWaitsWhileComposing) {
+		bindSignal();
+		router.focus(window, input);
+		router.route(window, ::hg::engine::input::event::TextInputEvent { String { "ka" }, true });
+
+		follow("2");
+
+		EXPECT_EQ(input->value(), "1");
+		EXPECT_EQ(input->edit().composition(), "ka");
+	}
+
+	TEST_F(InputTextBinding, ReturningValueShowsBeforeEnable) {
+		bindPolled();
+		polled = None;
+		runBindings();
+
+		polled = Some(String { "2" });
+		now += std::chrono::seconds { 1 };
+		::hg::discard = scheduler.tick(now);
+
+		EXPECT_TRUE(input->isEnabled());
+		expectValue("2", "2");
+	}
+
+	TEST_F(InputTextBinding, SetValueMarksLayoutWithoutHandMark) {
+		::hg::discard = input->clearLayoutPending();
+
+		input->setValue("3");
+
+		EXPECT_TRUE(input->state().isLayoutPending());
+	}
 }

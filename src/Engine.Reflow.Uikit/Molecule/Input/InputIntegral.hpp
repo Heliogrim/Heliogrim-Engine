@@ -37,6 +37,9 @@ namespace hg::engine::reflow::uikit {
 	class InputIntegral :
 		public engine::reflow::Input<s64>,
 		public engine::reflow::uikit::Atom<InputIntegralDataAttributes, void, void> {
+	private:
+		friend struct TextEditSteps;
+
 	public:
 		using this_type = InputIntegral;
 		using value_type = s64;
@@ -129,6 +132,11 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] bool isScrubbing() const noexcept;
 
 		[[nodiscard]] bool isChanged() const noexcept override;
+
+		[[nodiscard]] bool isEditing() const noexcept override;
+
+	public:
+		void onBindingMissing(const StringView slot_, const bool missing_) override;
 
 	private:
 		void onEdited();

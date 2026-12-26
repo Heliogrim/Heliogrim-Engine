@@ -31,7 +31,7 @@ string InputSelect::getTag() const noexcept {
 }
 
 bool InputSelect::shouldTick() const noexcept {
-	return not state().isFocus() && isPristine() && state().isLayoutOrRenderPending();
+	return isPristine() && state().isLayoutOrRenderPending();
 }
 
 void InputSelect::tick() {
