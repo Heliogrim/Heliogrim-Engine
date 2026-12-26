@@ -22,6 +22,8 @@ namespace hg::engine::assets {
 		constexpr static AssetTypeId typeId { "GraphicsMaterial"_typeId };
 
 	public:
+		GraphicsMaterial();
+
 		GraphicsMaterial(
 			mref<AssetGuid> guid_,
 			mref<StringView> name_,
@@ -30,7 +32,6 @@ namespace hg::engine::assets {
 			mref<AssetGuid> prototypeGuid_
 		);
 
-	private:
 	public:
 		struct TmpParam {
 			graphics::material::ParameterIdentifier identifier;
@@ -67,8 +68,27 @@ namespace hg::engine::assets {
 		AssetGuid _prototype;
 		Vector<TmpParam> _params;
 
+	private:
+		AssetGuid _parent;
+		string _staticSet;
+		Vector<graphics::material::MaterialNamedValue> _overrides;
+
 	public:
+		void setPrototype(mref<AssetGuid> prototype_) noexcept;
+
+		void setParent(mref<AssetGuid> parent_) noexcept;
+
+		void setStaticSet(mref<string> staticSet_) noexcept;
+
+		void setOverrides(mref<Vector<graphics::material::MaterialNamedValue>> overrides_) noexcept;
+
 		[[nodiscard]] AssetGuid prototype() const noexcept;
+
+		[[nodiscard]] AssetGuid parent() const noexcept;
+
+		[[nodiscard]] ref<const string> staticSet() const noexcept;
+
+		[[nodiscard]] ref<const Vector<graphics::material::MaterialNamedValue>> overrides() const noexcept;
 
 		// TODO: Serialize/Map instantiated parameters
 	};

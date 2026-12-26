@@ -10,6 +10,11 @@ import Engine.Graphics.Types;
 #endif
 
 namespace hg::engine::assets {
+	struct MaterialStaticSet {
+		string name;
+		Vector<graphics::material::MaterialNamedValue> values;
+	};
+
 	class GraphicsMaterialPrototype :
 		public InheritMeta<GraphicsMaterialPrototype, Asset> {
 	public:
@@ -22,6 +27,8 @@ namespace hg::engine::assets {
 		constexpr static AssetTypeId typeId { "GraphicsMaterialPrototype"_typeId };
 
 	public:
+		GraphicsMaterialPrototype();
+
 		GraphicsMaterialPrototype(
 			mref<AssetGuid> guid_,
 			mref<StringView> name_,
@@ -29,7 +36,6 @@ namespace hg::engine::assets {
 			mref<AssetUrl> vfsUrl_
 		);
 
-	private:
 	public:
 		struct TmpParam {
 			graphics::material::ParameterIdentifier identifier;
@@ -66,5 +72,23 @@ namespace hg::engine::assets {
 		// TODO: Serialize/Map instantiated parameters
 		Vector<AssetGuid> _effects;
 		Vector<TmpParam> _params;
+
+	private:
+		string _module;
+		Vector<graphics::material::MaterialInput> _inputs;
+		Vector<MaterialStaticSet> _staticSets;
+
+	public:
+		void setModule(mref<string> module_) noexcept;
+
+		void setInputs(mref<Vector<graphics::material::MaterialInput>> inputs_) noexcept;
+
+		void setStaticSets(mref<Vector<MaterialStaticSet>> staticSets_) noexcept;
+
+		[[nodiscard]] ref<const string> module() const noexcept;
+
+		[[nodiscard]] ref<const Vector<graphics::material::MaterialInput>> inputs() const noexcept;
+
+		[[nodiscard]] ref<const Vector<MaterialStaticSet>> staticSets() const noexcept;
 	};
 }

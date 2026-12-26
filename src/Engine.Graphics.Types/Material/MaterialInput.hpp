@@ -8,22 +8,22 @@ import std;
 namespace hg::engine::graphics::material {
 	/* Stored; never reorder */
 	enum class MaterialInputType : u8 {
-		eBool,
-		eFloat,
-		eVec2,
-		eVec3,
-		eVec4,
-		eUint,
-		eTexture2D,
-		eTexture2DArray,
-		eTextureCube,
-		eTexture3D
+		eBool = 0u,
+		eFloat = 1u,
+		eVec2 = 2u,
+		eVec3 = 3u,
+		eVec4 = 4u,
+		eUint = 5u,
+		eTexture2D = 6u,
+		eTexture2DArray = 7u,
+		eTextureCube = 8u,
+		eTexture3D = 9u
 	};
 
 	/* Stored; never reorder */
 	enum class MaterialInputKind : u8 {
-		eStatic,
-		eInstance
+		eStatic = 0u,
+		eInstance = 1u
 	};
 
 	/** Unused components are 0. A texture is its asset's guid; an invalid guid means none. */

@@ -12,6 +12,7 @@ import Engine.Assets.Type;
 import Engine.Common;
 import Engine.Diagnostics;
 import Engine.Graphics.Components;
+import Engine.Graphics.Types;
 import Engine.Level;
 import Engine.Resource.Archive;
 import Engine.Serialization;
@@ -23,6 +24,8 @@ using namespace hg::engine::assets;
 using namespace hg::engine::core;
 using hg::engine::Engine;
 using namespace hg;
+
+namespace material = hg::engine::graphics::material;
 
 namespace HeliogrimApi::schema_fixtures {
 	namespace fs = std::filesystem;
@@ -120,6 +123,64 @@ namespace HeliogrimApi::schema_fixtures {
 
 	[[nodiscard]] ActorGuid sampleGuid(const u8 seed_) {
 		return ActorGuid { Guid { 0x5EED0000u + seed_, 1u, 2u, 3uLL } };
+	}
+
+	[[nodiscard]] AssetGuid sampleAssetGuid(const u8 seed_) {
+		return AssetGuid { Guid { 0xA55E0000u + seed_, 1u, 2u, 3uLL } };
+	}
+
+	/* One value per stored case. */
+	[[nodiscard]] Vector<material::MaterialNamedValue> sampleValues() {
+		return {
+			material::MaterialNamedValue { "enabled", true },
+			material::MaterialNamedValue { "layers", u32 { 3u } },
+			material::MaterialNamedValue { "tint", std::array<f32, 4> { 0.25F, 0.5F, 0.75F, 1.0F } },
+			material::MaterialNamedValue { "albedo", Guid { 0x7E870000u, 4u, 5u, 6uLL } }
+		};
+	}
+
+	[[nodiscard]] uptr<GraphicsMaterial> filledMaterial() {
+		auto asset = make_uptr<GraphicsMaterial>(
+			AssetGuid {},
+			StringView { "material" },
+			AssetReferenceUrl {},
+			AssetUrl {},
+			sampleAssetGuid(0x01u)
+		);
+		asset->setParent(sampleAssetGuid(0x02u));
+		asset->setStaticSet("detail");
+		asset->setOverrides(sampleValues());
+		return asset;
+	}
+
+	[[nodiscard]] uptr<GraphicsMaterialPrototype> filledPrototype() {
+		auto asset = make_uptr<GraphicsMaterialPrototype>(
+			AssetGuid {},
+			StringView { "prototype" },
+			AssetReferenceUrl {},
+			AssetUrl {}
+		);
+		asset->setModule("surface/lit");
+		asset->setInputs(
+			{
+				material::MaterialInput {
+					"tint",
+					material::MaterialInputType::eVec4,
+					material::MaterialInputKind::eInstance,
+					true,
+					std::array<f32, 4> { 1.0F, 1.0F, 1.0F, 1.0F }
+				},
+				material::MaterialInput {
+					"useNormal",
+					material::MaterialInputType::eBool,
+					material::MaterialInputKind::eStatic,
+					false,
+					true
+				}
+			}
+		);
+		asset->setStaticSets({ MaterialStaticSet { "detail", sampleValues() } });
+		return asset;
 	}
 
 	ptr<engine::SerializationModule> activeSerial = nullptr;
@@ -300,18 +361,8 @@ namespace HeliogrimApi::schema_fixtures {
 		out.emplace_back(assetCase<ImageAsset>("ImageAsset", [] { return make_uptr<ImageAsset>(); }));
 		out.emplace_back(assetCase<TextureAsset>("TextureAsset", [] { return make_uptr<TextureAsset>(); }));
 		out.emplace_back(assetCase<StaticGeometry>("StaticGeometry", [] { return make_uptr<StaticGeometry>(); }));
-		out.emplace_back(
-			assetCase<GraphicsMaterial>(
-				"GraphicsMaterial",
-				[] { return make_uptr<GraphicsMaterial>(AssetGuid {}, StringView { "material" }, AssetReferenceUrl {}, AssetUrl {}, AssetGuid {}); }
-			)
-		);
-		out.emplace_back(
-			assetCase<GraphicsMaterialPrototype>(
-				"GraphicsMaterialPrototype",
-				[] { return make_uptr<GraphicsMaterialPrototype>(AssetGuid {}, StringView { "prototype" }, AssetReferenceUrl {}, AssetUrl {}); }
-			)
-		);
+		out.emplace_back(assetCase<GraphicsMaterial>("GraphicsMaterial", &filledMaterial));
+		out.emplace_back(assetCase<GraphicsMaterialPrototype>("GraphicsMaterialPrototype", &filledPrototype));
 		out.emplace_back(assetCase<LevelAsset>("LevelAsset", [] { return make_uptr<LevelAsset>(); }));
 
 		out.emplace_back(levelCase("Level", false));

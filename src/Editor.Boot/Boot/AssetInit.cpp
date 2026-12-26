@@ -765,6 +765,12 @@ bool try_load_archived_asset(
 		case assets::FontAsset::typeId.data: {
 			return genericLoad.operator()<assets::FontAsset>(assetStorageUrl_, guid, std::move(record)).has_value();
 		}
+		case assets::GraphicsMaterial::typeId.data: {
+			return genericLoad.operator()<assets::GraphicsMaterial>(assetStorageUrl_, guid, std::move(record)).has_value();
+		}
+		case assets::GraphicsMaterialPrototype::typeId.data: {
+			return genericLoad.operator()<assets::GraphicsMaterialPrototype>(assetStorageUrl_, guid, std::move(record)).has_value();
+		}
 		case assets::ImageAsset::typeId.data: {
 			return genericLoad.operator()<assets::ImageAsset>(assetStorageUrl_, guid, std::move(record)).has_value();
 		}
