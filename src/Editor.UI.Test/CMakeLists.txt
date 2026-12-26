@@ -22,6 +22,7 @@ make_test_project(
 		${PROJECT_NAME}::Editor.UI.Service
 		${PROJECT_NAME}::Editor.UI.Theme
 		${PROJECT_NAME}::Editor.UI.View
+		${PROJECT_NAME}::Engine.ACS
 		${PROJECT_NAME}::Engine.Assets
 		${PROJECT_NAME}::Engine.Async
 		${PROJECT_NAME}::Engine.Cell
@@ -30,6 +31,7 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Config.Providers
 		${PROJECT_NAME}::Engine.Core
 		${PROJECT_NAME}::Engine.Event
+		${PROJECT_NAME}::Engine.Graphics.Components
 		${PROJECT_NAME}::Engine.Graphics.Render.Passes
 		${PROJECT_NAME}::Engine.Level
 		${PROJECT_NAME}::Engine.Graphics.RenderGraph
@@ -39,5 +41,7 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Reflow.Uikit
 		${PROJECT_NAME}::Engine.Scene
 		${PROJECT_NAME}::Engine.Scheduler
+		${PROJECT_NAME}::Engine.Serialization
 		${PROJECT_NAME}::Heliogrim
+		${PROJECT_NAME}::Heliogrim.Actors
 )

@@ -2,6 +2,8 @@
 
 import Editor.UI;
 import Editor.UI.Service;
+import Engine.ACS;
+import Engine.Reflow;
 import Engine.Reflow.Uikit;
 
 using namespace hg::editor::ui;
@@ -63,7 +65,12 @@ void PropertyView::displayProperties(
 			sectionIt = sections.insert(std::make_pair(property->section, ::hg::move(content))).first;
 		}
 
-		auto insert = property->view(data_);
+		auto key = engine::reflow::Signal<engine::acs::ComponentKey> {
+			data_.is<nmpt<Actor>>() ?
+				service::keyOf(data_.as<nmpt<Actor>>()) :
+				service::keyOf(data_.as<nmpt<HierarchyComponent>>())
+		};
+		auto insert = property->view(make_sptr<service::PropertyTarget>(key.source()));
 		sectionIt->second->addChild(insert);
 	}
 }
