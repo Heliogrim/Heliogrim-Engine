@@ -126,11 +126,12 @@ namespace hg::engine::graphics {
 
 		u64 _usableSize;
 		u64 _monotonicOffset;
-		Vector<std::pair<u64, u64>> _releasedList;
+		// Whole views, so reuse never reads the page list of the buffer.
+		Vector<uptr<SparseBufferView>> _releasedList;
 
-		/** Guards _monotonicOffset and _releasedList; never held across GPU work. */
+		/** Guards _releasedList and writes to _monotonicOffset; never held across GPU work. */
 		mutable concurrent::SpinMutex _lock {};
-		/** Serializes page growth and binding (waits on a fence); only taken by acquire. */
+		/** Serializes _monotonicOffset, the page list and binding (waits on a fence); only taken by acquire. */
 		concurrent::SpinMutex _bindLock {};
 
 	private:
@@ -242,6 +243,29 @@ namespace hg::engine::graphics {
 			_usableSize = nextSize;
 		}
 
+	private:
+		[[nodiscard]] uptr<SparseBufferView> takeReleased(const u64 requestSize_) {
+			concurrent::SpinLock guard { _lock };
+
+			auto mark = _releasedList.end();
+			for (auto it = _releasedList.begin(); it != _releasedList.end(); ++it) {
+				if ((*it)->size() < requestSize_) {
+					continue;
+				}
+
+				if (mark == _releasedList.end() || (*it)->size() < (*mark)->size()) {
+					mark = it;
+				}
+			}
+
+			auto view = uptr<SparseBufferView> {};
+			if (mark != _releasedList.end()) {
+				view = std::move(*mark);
+				_releasedList.erase(mark);
+			}
+			return view;
+		}
+
 	public:
 		[[nodiscard]] bool owns(cref<SparseBufferView> view_) const noexcept {
 			return &view_.owner() == _buffer.get();
@@ -249,64 +273,42 @@ namespace hg::engine::graphics {
 
 		// shortcut: released ranges are never coalesced and pages are never unbound; upgrade when fragmentation or residency matters.
 		[[nodiscard]] uptr<SparseBufferView> acquire(u64 requestSize_) {
-			concurrent::SpinLock guard { _lock };
-
-			auto mark = _releasedList.end();
-			for (auto it = _releasedList.begin(); it != _releasedList.end(); ++it) {
-
-				const auto range = it->second - it->first;
-				if (range < requestSize_) {
-					continue;
-				}
-
-				if (mark == _releasedList.end() || range < (mark->second - mark->first)) {
-					mark = it;
-				}
-			}
-
-			if (mark != _releasedList.end() && (mark->second - mark->first) >= requestSize_) {
-				const auto range = *mark;
-				_releasedList.erase(mark);
-				guard.unlock();
-				return _buffer->makeView(range.first, (range.second - range.first));
+			auto reused = takeReleased(requestSize_);
+			if (reused != nullptr) {
+				return reused;
 			}
 
 			/**/
+
+			concurrent::SpinLock bindGuard { _bindLock };
+
+			// A range may have been released while this call waited.
+			reused = takeReleased(requestSize_);
+			if (reused != nullptr) {
+				return reused;
+			}
 
 			if (requestSize_ > _usableSize - _monotonicOffset) {
 				return nullptr;
 			}
 
-			_monotonicOffset += requestSize_;
-			const auto range = std::pair(_monotonicOffset - requestSize_, _monotonicOffset);
-			guard.unlock();
+			const auto end = _monotonicOffset + requestSize_;
+			const auto pageAlign = _buffer->memory()->layout().align;
+			const auto requiredPages = (end / pageAlign) + ((end % pageAlign) ? 1uLL : 0uLL);
 
-			/**/
-
-			// Pages are grown to cover the range end, so concurrent acquires may find their pages already bound.
-			{
-				concurrent::SpinLock bindGuard { _bindLock };
-
-				const auto pageAlign = _buffer->memory()->layout().align;
-				const auto requiredPages = (range.second / pageAlign) + ((range.second % pageAlign) ? 1uLL : 0uLL);
-
-				const u64 basePage = _buffer->getPageCount();
-				if (requiredPages > basePage) {
-					for (u64 page = basePage; page < requiredPages; ++page) {
-
-						auto vbp = _buffer->addPage(pageAlign, page * pageAlign);
-						[[maybe_unused]] const auto loadResult = vbp->load();
-						assert(loadResult);
-					}
-
-					_buffer->updateBindingData(basePage);
-					_buffer->enqueueBindingSync(_device->graphicsQueue());
+			const auto basePage = _buffer->getPageCount();
+			if (requiredPages > basePage) {
+				if (not _buffer->growPages(requiredPages)) {
+					return nullptr;
 				}
+
+				_buffer->updateBindingData(basePage);
+				_buffer->enqueueBindingSync(_device->graphicsQueue());
 			}
 
-			/**/
-
-			return _buffer->makeView(range.first, requestSize_);
+			auto view = _buffer->makeView(_monotonicOffset, requestSize_);
+			withLock(_lock, [&] { _monotonicOffset = end; });
+			return view;
 		}
 
 		[[nodiscard]] u64 usableSize() const {
@@ -327,11 +329,10 @@ namespace hg::engine::graphics {
 		}
 
 		void release(mref<uptr<SparseBufferView>> view_) {
-			const auto range = std::pair(view_->offset(), view_->offset() + view_->size());
-			view_.reset();
+			assert(view_ != nullptr);
 
 			concurrent::SpinLock guard { _lock };
-			_releasedList.emplace_back(range);
+			_releasedList.emplace_back(std::move(view_));
 		}
 	};
 }

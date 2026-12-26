@@ -97,6 +97,13 @@ namespace hg::engine::graphics {
 		 */
 		nmpt<SparseBufferPage> addPage(const u64 size_, const u64 offset_);
 
+		/**
+		 * Adds pages of the memory's alignment at the end and loads them, until there are `pageCount_`.
+		 *
+		 * @returns False if a page got no memory; then none of the new pages is kept.
+		 */
+		[[nodiscard]] bool growPages(const u64 pageCount_);
+
 		[[nodiscard]] u64 getPageCount() const noexcept;
 
 	private:

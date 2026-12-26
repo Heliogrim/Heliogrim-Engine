@@ -55,7 +55,7 @@ namespace hg::engine::graphics {
 				);
 			}
 
-			vk::BufferCreateInfo bci {
+			auto bci = vk::BufferCreateInfo {
 				vk::BufferCreateFlagBits::eSparseBinding | vk::BufferCreateFlagBits::eSparseResidency,
 				reservedSize,
 				vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eTransferSrc |
@@ -80,10 +80,8 @@ namespace hg::engine::graphics {
 
 			const auto requiredPages = (reservedSize / req.alignment) + ((reservedSize % req.alignment) ? 1uLL : 0uLL);
 
-			for (u64 page = 0uLL; page < requiredPages; ++page) {
-				auto vbp = buffer->addPage(req.alignment, req.alignment * page);
-				[[maybe_unused]] const auto loadResult = vbp->load();
-				assert(loadResult);
+			if (not buffer->growPages(requiredPages)) {
+				::hg::panic("SparseInstancePooled::setup got no device memory for a buffer of " + std::to_string(reservedSize) + " bytes");
 			}
 
 			buffer->updateBindingData();
@@ -211,7 +209,7 @@ namespace hg::engine::graphics {
 
 			/**/
 
-			vk::BufferCreateInfo bci {
+			auto bci = vk::BufferCreateInfo {
 				vk::BufferCreateFlagBits::eSparseBinding | vk::BufferCreateFlagBits::eSparseResidency,
 				nextSizeAligned,
 				vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eTransferSrc |
@@ -238,10 +236,10 @@ namespace hg::engine::graphics {
 				1uLL :
 				0uLL);
 
-			for (u64 page = 0uLL; page < requiredPages; ++page) {
-				auto vbp = buffer->addPage(req.alignment, req.alignment * page);
-				[[maybe_unused]] const auto loadResult = vbp->load();
-				assert(loadResult);
+			if (not buffer->growPages(requiredPages)) {
+				::hg::panic(
+					"SparseInstancePooled::grow got no device memory for a buffer of " + std::to_string(nextSizeAligned) + " bytes"
+				);
 			}
 
 			buffer->updateBindingData();
