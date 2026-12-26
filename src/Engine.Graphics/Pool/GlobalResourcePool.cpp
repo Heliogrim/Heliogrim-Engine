@@ -80,7 +80,7 @@ uptr<engine::graphics::SparseBufferView> GlobalResourcePool::allocateIndexBuffer
 	}
 
 	IM_CORE_ERRORF(
-		"The global index buffer pool is exhausted: requested {} bytes, {} bytes left in its tail",
+		"The global index buffer pool is exhausted or got no device memory: requested {} bytes, {} bytes left in its tail",
 		allocation_.size,
 		_globalIndexBuffer.tailSpace()
 	);
@@ -99,7 +99,7 @@ uptr<engine::graphics::SparseBufferView> GlobalResourcePool::allocateVertexBuffe
 	}
 
 	IM_CORE_ERRORF(
-		"The global vertex buffer pool is exhausted: requested {} bytes, {} bytes left in its tail",
+		"The global vertex buffer pool is exhausted or got no device memory: requested {} bytes, {} bytes left in its tail",
 		allocation_.size,
 		_globalVertexBuffer.tailSpace()
 	);

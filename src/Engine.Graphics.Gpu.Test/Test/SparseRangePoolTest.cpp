@@ -181,3 +181,70 @@ TEST_F(SparseRangePoolGpu, PooledConcurrentAcquireAtTail) {
 	device()->vkDevice().waitIdle();
 	pool.destroy();
 }
+
+TEST_F(SparseRangePoolGpu, PooledConcurrentGrowthAndReuse) {
+
+	constexpr auto fibers = 4u;
+	constexpr auto rounds = 24u;
+	constexpr auto shortLived = 256uLL;
+	constexpr auto capacity = 16uLL * 1024uLL * 1024uLL;
+
+	auto pool = SparseRangePooled<void> { device() };
+	pool._vkBufferUsage = vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eTransferDst;
+	pool.setup(capacity);
+
+	const auto first = pool.acquire(1uLL);
+	ASSERT_NE(first, nullptr);
+	const auto halfPage = static_cast<u64>(first->owner().memory()->layout().align) / 2uLL;
+	const auto space = pool.tailSpace();
+	ASSERT_GE(space, fibers * (rounds * halfPage + shortLived));
+
+	const auto isBacked = [](ref<const SparseBufferView> view_) {
+		auto covered = view_.offset();
+		for (const auto& page : view_.pages()) {
+			if (not page->residential() || page->resourceOffset() > covered) {
+				return false;
+			}
+
+			covered = (std::max)(covered, page->resourceOffset() + page->resourceSize());
+		}
+		return covered >= view_.offset() + view_.size();
+	};
+
+	auto lock = std::mutex {};
+	auto views = std::vector<uptr<SparseBufferView>> {};
+	auto broken = std::atomic<u32> { 0u };
+	auto done = std::latch { fibers };
+
+	for (auto f = 0u; f < fibers; ++f) {
+		onFiber(
+			[&] {
+				for (auto i = 0u; i < rounds; ++i) {
+					auto kept = pool.acquire(halfPage);
+					auto reused = pool.acquire(shortLived);
+					if (kept == nullptr || reused == nullptr || not isBacked(*kept) || not isBacked(*reused)) {
+						++broken;
+					}
+
+					if (reused != nullptr) {
+						pool.release(std::move(reused));
+					}
+
+					std::scoped_lock guard { lock };
+					views.push_back(std::move(kept));
+				}
+				done.count_down();
+			}
+		);
+	}
+
+	done.wait();
+
+	EXPECT_EQ(broken.load(), 0u);
+	// At most one short-lived range per fiber came from the tail.
+	EXPECT_GE(pool.tailSpace(), space - fibers * (rounds * halfPage + shortLived));
+
+	views.clear();
+	device()->vkDevice().waitIdle();
+	pool.destroy();
+}

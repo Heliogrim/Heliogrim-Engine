@@ -154,6 +154,25 @@ nmpt<SparseBufferPage> SparseBuffer::addPage(const u64 size_, const u64 offset_)
 	return result;
 }
 
+bool SparseBuffer::growPages(const u64 pageCount_) {
+	const auto pageSize = _memory->layout().align;
+	const auto firstPage = _pages.size();
+
+	while (_pages.size() < pageCount_) {
+		if (addPage(pageSize, _pages.size() * pageSize)->load()) {
+			continue;
+		}
+
+		for (auto page = firstPage; page < _pages.size(); ++page) {
+			_memory->undefinePage(_pages[page]->release());
+		}
+		_pages.resize(firstPage);
+		return false;
+	}
+
+	return true;
+}
+
 u64 SparseBuffer::getPageCount() const noexcept {
 	return _pages.size();
 }

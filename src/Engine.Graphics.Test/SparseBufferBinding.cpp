@@ -4,8 +4,11 @@
 
 #include <Engine.Graphics/vkinc.hpp>
 
+#include "FakeNativeAllocator.hpp"
+
 import Engine.Common;
 import Engine.Graphics;
+import std;
 
 using namespace hg;
 using namespace hg::engine::graphics;
@@ -39,6 +42,38 @@ namespace hg::test {
 		ASSERT_EQ(buffer.bindings().size(), pages);
 		for (auto page = 0uLL; page < pages; ++page) {
 			EXPECT_EQ(buffer.bindings()[page].resourceOffset, page * pageSize);
+		}
+	}
+
+	TEST(SparseBufferBinding, FailedLoadDropsAllNewPages) {
+		constexpr auto pageSize = 64uLL * 1024uLL;
+		constexpr auto pages = 4uLL;
+
+		const auto native = make_sptr<FakeNativeAllocator>();
+		auto alloc = memory::GlobalPooledAllocator { native };
+		auto memory = make_uptr<VirtualMemory>(
+			&alloc,
+			memory::MemoryLayout { .align = pageSize, .props = MemoryProperty::eDeviceLocal, .typeBits = 0x1u },
+			pages * pageSize
+		);
+		auto buffer = SparseBuffer { std::move(memory), pages * pageSize, vk::Buffer {}, vk::BufferUsageFlags {} };
+		ASSERT_TRUE(buffer.growPages(1uLL));
+
+		native->_budget = 1;
+		EXPECT_FALSE(buffer.growPages(pages));
+		EXPECT_EQ(buffer.getPageCount(), 1uLL);
+		EXPECT_EQ(buffer.memoryResidentialSize(), pageSize);
+
+		native->_budget = static_cast<s64>(pages);
+		ASSERT_TRUE(buffer.growPages(pages));
+		EXPECT_EQ(buffer.memoryResidentialSize(), pages * pageSize);
+
+		buffer.updateBindingData(1uLL);
+		ASSERT_EQ(buffer.bindings().size(), pages - 1uLL);
+		for (auto page = 1uLL; page < pages; ++page) {
+			const auto& binding = buffer.bindings()[page - 1uLL];
+			EXPECT_EQ(binding.resourceOffset, page * pageSize);
+			EXPECT_TRUE(binding.memory);
 		}
 	}
 }
