@@ -140,20 +140,6 @@ EventReply InputSelect::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
 	return EventResponse::eConsumed;
 }
 
-void InputSelect::onAttachDataWatcher(ref<DataWatcher> watcher_) {
-	if (getDataAttributes().queryOf<attr::InputData::value>() != nullptr) {
-		watcher_.attach(this, getDataAttributes().get<attr::InputData::value>());
-	}
-	Input::onAttachDataWatcher(watcher_);
-}
-
-void InputSelect::onDetachDataWatcher(ref<DataWatcher> watcher_) {
-	if (getDataAttributes().queryOf<attr::InputData::value>() != nullptr) {
-		watcher_.detach(getDataAttributes().get<attr::InputData::value>());
-	}
-	Input::onDetachDataWatcher(watcher_);
-}
-
 void InputSelect::updateValueAndValidity(bool propagate_, bool emit_) {
 	Input<std::string>::updateValueAndValidity(propagate_, emit_);
 }

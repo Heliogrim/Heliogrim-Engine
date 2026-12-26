@@ -298,19 +298,6 @@ EventReply InputText::invokeOnBlur(cref<FocusEvent> event_) {
 	return Input::invokeOnBlur(event_);
 }
 
-void InputText::onAttachDataWatcher(ref<engine::reflow::DataWatcher> watcher_) {
-	if (getDataAttributes().queryOf<attr::InputData::value>() != nullptr) {
-		watcher_.attach(this, getDataAttributes().get<attr::InputData::value>());
-	}
-	Input::onAttachDataWatcher(watcher_);
-}
-void InputText::onDetachDataWatcher(ref<engine::reflow::DataWatcher> watcher_) {
-	if (getDataAttributes().queryOf<attr::InputData::value>() != nullptr) {
-		watcher_.detach(getDataAttributes().get<attr::InputData::value>());
-	}
-	Input::onDetachDataWatcher(watcher_);
-}
-
 void InputText::onEdited() {
 
 	// Emptied over a mixed field: back to mixed, nothing to commit

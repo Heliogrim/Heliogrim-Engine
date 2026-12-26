@@ -34,7 +34,6 @@ namespace hg::engine::reflow {
 	class BindingBase;
 	class BindingScheduler;
 	class Children;
-	class DataWatcher;
 	class ReflowCommandBuffer;
 }
 
@@ -264,18 +263,6 @@ namespace hg::engine::reflow {
 		template <class Ctx_>
 		[[nodiscard]] Opt<ref<Ctx_>> context();
 
-	protected:
-		Opt<ref<DataWatcher>> _watcher;
-
-	public:
-		virtual void onAttachDataWatcher(ref<DataWatcher> watcher_);
-
-		virtual void onDetachDataWatcher(ref<DataWatcher> watcher_);
-
-		[[nodiscard]] Opt<ref<DataWatcher>> getDataWatcher() const noexcept;
-
-		bool updateDataWatcherReference(bool invalidate_);
-
 		/**
 		 * Data Bindings
 		 */
@@ -284,6 +271,11 @@ namespace hg::engine::reflow {
 		Vector<sptr<BindingBase>> _bindings;
 
 	public:
+		[[nodiscard]] ptr<BindingScheduler> getBindingScheduler() const noexcept;
+
+		/* Takes the scheduler of the parent; an invalidation also clears the context caches of the subtree. */
+		bool updateBindingScheduler(const bool invalidate_);
+
 		/* A bound slot which is being edited keeps its binding due. */
 		[[nodiscard]] virtual bool defersBinding(const StringView slot_) const noexcept;
 

@@ -104,11 +104,6 @@ namespace hg::engine::reflow::uikit {
 
 		engine::reflow::EventReply invokeOnBlur(cref<engine::reflow::FocusEvent> event_) override;
 
-	public:
-		void onAttachDataWatcher(ref<engine::reflow::DataWatcher> watcher_) override;
-
-		void onDetachDataWatcher(ref<engine::reflow::DataWatcher> watcher_) override;
-
 	private:
 		void onEdited();
 

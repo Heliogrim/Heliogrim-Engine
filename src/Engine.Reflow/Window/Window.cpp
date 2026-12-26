@@ -166,17 +166,10 @@ sptr<Widget> Window::getFocusTarget() const noexcept {
 	return _focus.back().lock();
 }
 
-void Window::setDataWatcher(mref<Opt<ref<DataWatcher>>> watcher_) {
-	_watcher = ::hg::move(watcher_);
-	for (const auto& child : _children) {
-		child->updateDataWatcherReference(true);
-	}
-}
-
 void Window::setBindingScheduler(const ptr<BindingScheduler> scheduler_) {
 	moveBindings(scheduler_);
 	for (const auto& child : _children) {
-		child->updateDataWatcherReference(true);
+		child->updateBindingScheduler(true);
 	}
 }
 

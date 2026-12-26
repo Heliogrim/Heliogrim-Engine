@@ -2,7 +2,6 @@
 
 #include "NullWidget.hpp"
 #include "../Children.hpp"
-#include "../DataWatcher.hpp"
 #include "../Context/ContextLookup.hpp"
 #include "../Data/Binding.hpp"
 #include "../Data/BindingScheduler.hpp"
@@ -247,7 +246,7 @@ void Widget::setParent(mref<sptr<Widget>> parent_) {
 	if (cachedUpdateNearestProvisioner(true) != None) {
 		cascadeContextChange(true);
 	}
-	updateDataWatcherReference(true);
+	updateBindingScheduler(true);
 }
 
 void Widget::setParent(cref<sptr<Widget>> parent_) {
@@ -271,7 +270,7 @@ void Widget::setParent(cref<sptr<Widget>> parent_) {
 	if (cachedUpdateNearestProvisioner(true) != None) {
 		cascadeContextChange(true);
 	}
-	updateDataWatcherReference(true);
+	updateBindingScheduler(true);
 }
 
 bool Widget::hasParent() const {
@@ -351,48 +350,28 @@ nmpt<Widget> Widget::contextProvider(const type_id contextType_) noexcept {
 	return result.get();
 }
 
-void Widget::onAttachDataWatcher([[maybe_unused]] ref<DataWatcher> watcher_) {}
-
-void Widget::onDetachDataWatcher([[maybe_unused]] ref<DataWatcher> watcher_) {}
-
-Opt<ref<DataWatcher>> Widget::getDataWatcher() const noexcept {
-	return _watcher;
+ptr<BindingScheduler> Widget::getBindingScheduler() const noexcept {
+	return _bindingScheduler;
 }
 
-bool Widget::updateDataWatcherReference(const bool invalidate_) {
+bool Widget::updateBindingScheduler(const bool invalidate_) {
 	if (invalidate_) {
 		_contextCache.clear();
 	}
 
-	moveBindings(hasParent() ? parent()->_bindingScheduler : nullptr);
-
-	if (not invalidate_ && _watcher.has_value()) {
-		return false;
-	}
-
-	auto watcher = hasParent() ? parent()->getDataWatcher() : None;
-	const auto unchanged = (watcher == None && _watcher == None) ||
-		(_watcher.has_value() && watcher.has_value() && std::addressof(*_watcher) == std::addressof(*watcher));
-
-	if (not _watcher.has_value() && watcher.has_value()) {
-		_watcher = watcher;
-		this->onAttachDataWatcher(*_watcher);
-	}
-
-	if (_watcher.has_value() && not watcher.has_value()) {
-		this->onDetachDataWatcher(*_watcher);
-		_watcher = None;
-	}
+	const auto previous = _bindingScheduler;
+	moveBindings(hasParent() ? parent()->getBindingScheduler() : nullptr);
+	const auto changed = previous != _bindingScheduler;
 
 	// An invalidation always reaches the whole subtree, as the context caches below must be cleared
-	if (unchanged && not invalidate_) {
+	if (not changed && not invalidate_) {
 		return false;
 	}
 
 	for (const auto& child : *children()) {
-		child->updateDataWatcherReference(invalidate_);
+		child->updateBindingScheduler(invalidate_);
 	}
-	return not unchanged;
+	return changed;
 }
 
 bool Widget::defersBinding(const StringView) const noexcept {
