@@ -4,6 +4,7 @@
 
 import Engine.Common;
 import Engine.Graphics;
+import Engine.Logging;
 import std;
 
 using namespace hg;
@@ -107,6 +108,38 @@ namespace hg::test {
 		EXPECT_EQ(growth.fillSize(), 48uLL);
 		ASSERT_EQ(again.regions.size(), 1uz);
 		EXPECT_EQ(again.regions[0].dstOffset, 8uLL);
+	}
+
+	TEST(TableBufferGrowth, FailedGrowthKeepsTheBuffer) {
+		Logger::setup();
+		const auto shape = TableShape { .name = "test", .stride = sizeof(u32) };
+		auto buffer = TableBuffer {};
+		ASSERT_TRUE(buffer.reserve(sptr<Device> {}, 4uLL, shape));
+
+		EXPECT_FALSE(buffer.reserve(64uLL, shape, [](const u64, ref<const TableShape>) -> Opt<Buffer> { return None; }));
+		auto kept = TableUpload {};
+		buffer.describe(kept);
+		EXPECT_EQ(kept.size, 16uLL);
+		EXPECT_EQ(kept.generation, 1uLL);
+		EXPECT_EQ(buffer.generation(), 1uLL);
+
+		EXPECT_TRUE(buffer.reserve(sptr<Device> {}, 64uLL, shape));
+		auto grown = TableUpload {};
+		buffer.describe(grown);
+		EXPECT_EQ(grown.size, 256uLL);
+		EXPECT_EQ(grown.generation, 2uLL);
+		Logger::destroy();
+	}
+
+	TEST(TableBufferGrowthDeathTest, FailedFirstAllocationPanics) {
+		const auto shape = TableShape { .name = "test", .stride = sizeof(u32) };
+		auto buffer = TableBuffer {};
+		const auto fail = [](const u64, ref<const TableShape>) -> Opt<Buffer> { return None; };
+
+		EXPECT_DEATH(
+			static_cast<void>(buffer.reserve(4uLL, shape, fail)),
+			"Failed to allocate 16 bytes for the table buffer 'test'"
+		);
 	}
 }
 
