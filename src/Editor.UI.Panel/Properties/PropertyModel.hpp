@@ -41,12 +41,17 @@ namespace hg::editor::ui {
 
 	private:
 		engine::reflow::Signal<engine::acs::ComponentKey> _subject;
+		u32 _changes = 0u;
 
 	public:
 		SharedPtr<service::PropertyService> service;
 
 	public:
-		void changeSubject(ref<const Variant<std::nullptr_t, nmpt<Actor>, nmpt<HierarchyComponent>>> subject_);
+		/* Settles the open edits under the panel first, so that they reach the subject they were made for. */
+		void changeSubject(
+			ref<const Variant<std::nullptr_t, nmpt<Actor>, nmpt<HierarchyComponent>>> subject_,
+			ref<const sptr<engine::reflow::Widget>> panel_
+		);
 
 		/* The sections of the subject, polled. The list may outlive the model. */
 		[[nodiscard]] sptr<PropertySectionList> sections() const;

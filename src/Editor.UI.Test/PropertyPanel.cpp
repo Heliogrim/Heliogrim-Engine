@@ -15,6 +15,7 @@ import Engine.ACS;
 import Engine.Common;
 import Engine.Core;
 import Engine.Graphics.Components;
+import Engine.Input;
 #if defined(HG_ALLOC_GATE)
 import Engine.Memory.Gate;
 #endif
@@ -340,5 +341,280 @@ namespace hg::test {
 		}
 
 		EXPECT_EQ(allocations() - before, 0u);
+	}
+
+	namespace {
+		/* Two actors, told apart by the local position x. */
+		struct PlacedActors {
+			VolatileActor<> first = spawnActor<HierarchyComponent>();
+			VolatileActor<> second = spawnActor<HierarchyComponent>();
+
+			PlacedActors() {
+				place(componentsOf(first)[0], 1.F);
+				place(componentsOf(second)[0], 2.F);
+			}
+
+			[[nodiscard]] f32 firstX() const {
+				return placeOf(componentsOf(first)[0]);
+			}
+
+			[[nodiscard]] f32 secondX() const {
+				return placeOf(componentsOf(second)[0]);
+			}
+		};
+
+		[[nodiscard]] math::ivec2 centerOf(const sptr<Widget>& widget_) {
+			const auto& layout = widget_->getLayoutState();
+			return math::ivec2 {
+				static_cast<s32>(layout.layoutOffset.x + layout.layoutSize.x * 0.5F),
+				static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y * 0.5F)
+			};
+		}
+
+		/* The first widget below root_ whose tag starts with tag_. */
+		[[nodiscard]] sptr<Widget> findByTag(const sptr<Widget>& root_, const std::string_view tag_) {
+			if (std::string_view { root_->getTag() }.starts_with(tag_)) {
+				return root_;
+			}
+			for (const auto& child : *root_->children()) {
+				if (auto found = findByTag(child, tag_); found != nullptr) {
+					return found;
+				}
+			}
+			return nullptr;
+		}
+	}
+
+	TEST_F(PropertyPanel, TypedTextGoesToThePreviousActor) {
+		const auto actors = PlacedActors {};
+		select(actors.first);
+		const auto input = positionX(sections()[1]);
+		input->setEditText("7");
+
+		select(actors.second);
+
+		EXPECT_EQ(actors.firstX(), 7.F);
+		EXPECT_EQ(actors.secondX(), 2.F);
+		EXPECT_EQ(input->value(), 2.0);
+		EXPECT_FALSE(input->isDirty());
+	}
+
+	/* The collapsed section is settled too. */
+	TEST_F(PropertyPanel, TypedTextSurvivesClearing) {
+		const auto actors = PlacedActors {};
+		select(actors.first);
+		positionX(sections()[1])->setEditText("7");
+		std::static_pointer_cast<eui::Collapse>(sections()[1])->collapse();
+
+		model.scene.selected.next(nullptr);
+
+		EXPECT_EQ(actors.firstX(), 7.F);
+	}
+
+	TEST_F(PropertyPanel, RejectedTextIsDropped) {
+		const auto actors = PlacedActors {};
+		select(actors.first);
+		const auto input = positionX(sections()[1]);
+		input->setEditText("-");
+
+		select(actors.second);
+
+		EXPECT_EQ(input->value(), 2.0);
+		EXPECT_FALSE(input->isDirty());
+		EXPECT_FALSE(input->styleStates() & InteractiveStateFlagBits::eInvalid);
+		EXPECT_EQ(actors.firstX(), 1.F);
+		EXPECT_EQ(actors.secondX(), 2.F);
+	}
+
+	TEST_F(PropertyPanel, ScrubIsCancelled) {
+		const auto actors = PlacedActors {};
+		select(actors.first);
+		/* Lays out the fields which arrived with the selection. */
+		host->show(controller->getView().main);
+		const auto input = positionX(sections()[1]);
+		ASSERT_GT(input->getLayoutState().layoutSize.x, 0.F);
+
+		const auto& manager = WindowManager::get();
+		manager->registerWindow(host->window);
+		const auto at = centerOf(input);
+		manager->route(host->window, engine::input::event::MouseButtonEvent { at, 1u, true, 0u });
+		manager->route(
+			host->window,
+			engine::input::event::MouseMoveEvent {
+				math::fvec2 { static_cast<f32>(at.x + 40), static_cast<f32>(at.y) }, math::fvec2 { 0.F }, 1u, 0u
+			}
+		);
+		ASSERT_NE(actors.firstX(), 1.F);
+
+		select(actors.second);
+		manager->route(host->window, engine::input::event::MouseButtonEvent { at, 1u, false, 0u });
+		host->tick();
+		manager->unregisterWindow(host->window.get());
+
+		EXPECT_EQ(actors.firstX(), 1.F);
+		EXPECT_EQ(actors.secondX(), 2.F);
+		EXPECT_EQ(input->value(), 2.0);
+	}
+
+	TEST_F(PropertyPanel, OpenMenuClosesWithoutAWrite) {
+		const auto first = spawnActor<HierarchyComponent, StaticGeometryComponent>();
+		const auto second = spawnActor<HierarchyComponent, StaticGeometryComponent>();
+		select(first);
+		host->show(controller->getView().main);
+		host->window->setClientSize(math::vec2 { 320.F, 2000.F });
+		ReflowState state;
+		ReflowEngine::tick(
+			state,
+			host->window,
+			clone(LayoutContext { math::vec2 { 0.F }, math::vec2 { 320.F, 2000.F }, 1.F })
+		);
+		const auto input = findByTag(controller->getView().main, "InputSelect");
+		ASSERT_NE(input, nullptr);
+		ASSERT_GT(input->getLayoutState().layoutSize.y, 0.F);
+
+		/* The asset list needs the asset module. The empty menu here has no items, so only the closing is proven. */
+		const auto select_ = std::static_pointer_cast<eui::InputSelect>(input);
+		const auto stub = select_->onSelectMenu(
+			[](const auto&) {
+				return EventResponse::eHandled;
+			}
+		);
+		/* Handles count up and listeners run in that order, so all added before the stub are below it. */
+		for (auto earlier = decltype(stub) {}; earlier < stub; ++earlier) {
+			::hg::discard = select_->dropOnSelectMenu(earlier);
+		}
+
+		const auto& manager = WindowManager::get();
+		manager->registerWindow(host->window);
+		const auto at = centerOf(input);
+		manager->route(host->window, engine::input::event::MouseButtonEvent { at, 1u, true, 0u });
+		manager->route(host->window, engine::input::event::MouseButtonEvent { at, 1u, false, 0u });
+		ASSERT_TRUE(manager->hasOpenPopup(host->window.get()));
+
+		select(second);
+		EXPECT_FALSE(manager->hasOpenPopup(host->window.get()));
+		manager->unregisterWindow(host->window.get());
+	}
+
+	TEST_F(PropertyPanel, ReselectingKeepsTheOpenEdit) {
+		const auto actors = PlacedActors {};
+		select(actors.first);
+		const auto input = positionX(sections()[1]);
+		input->setEditText("7");
+
+		select(actors.first);
+
+		EXPECT_TRUE(input->isDirty());
+		EXPECT_EQ(actors.firstX(), 1.F);
+		input->updateValueAndValidity(true, true);
+		EXPECT_EQ(actors.firstX(), 7.F);
+	}
+
+	TEST_F(PropertyPanel, BackAndForthBeforeATick) {
+		const auto actors = PlacedActors {};
+		select(actors.first);
+		const auto before = sections();
+		const auto input = positionX(before[1]);
+		input->setEditText("7");
+
+		model.scene.selected.next(nmpt<Actor> { actors.second.get() });
+		select(actors.first);
+
+		EXPECT_EQ(sections(), before);
+		EXPECT_EQ(positionX(sections()[1]), input);
+		EXPECT_EQ(input->value(), 7.0);
+		EXPECT_EQ(actors.firstX(), 7.F);
+		EXPECT_EQ(actors.secondX(), 2.F);
+	}
+
+	/* A commit runs listeners, which may select again. */
+	TEST_F(PropertyPanel, SelectionChangedByACommitWins) {
+		const auto actors = PlacedActors {};
+		const auto third = spawnActor<HierarchyComponent>();
+		place(componentsOf(third)[0], 3.F);
+		select(actors.first);
+		const auto input = positionX(sections()[1]);
+		input->setEditText("7");
+		/* The writer consumes the event, so a second field, settled after it, stands in for the listener. */
+		const auto extra = engine::reflow::uikit::makeInputFloat();
+		controller->getView().main->addChild(extra);
+		extra->setEditText("5");
+		::hg::discard = extra->onInputChange(
+			[this, &third](const auto&) {
+				model.scene.selected.next(nmpt<Actor> { third.get() });
+				return EventResponse::eConsumed;
+			}
+		);
+
+		select(actors.second);
+
+		EXPECT_EQ(input->value(), 3.0);
+		EXPECT_EQ(actors.firstX(), 7.F);
+		EXPECT_EQ(actors.secondX(), 2.F);
+	}
+
+	TEST_F(PropertyPanel, ReselectedSubjectInACommitWins) {
+		const auto actors = PlacedActors {};
+		select(actors.first);
+		const auto input = positionX(sections()[1]);
+		input->setEditText("7");
+		/* The writer consumes the event, so a second field, settled after it, stands in for the listener. */
+		const auto extra = engine::reflow::uikit::makeInputFloat();
+		controller->getView().main->addChild(extra);
+		extra->setEditText("5");
+		::hg::discard = extra->onInputChange(
+			[this, &actors](const auto&) {
+				model.scene.selected.next(nmpt<Actor> { actors.first.get() });
+				return EventResponse::eConsumed;
+			}
+		);
+
+		select(actors.second);
+
+		EXPECT_EQ(input->value(), 7.0);
+		EXPECT_EQ(actors.firstX(), 7.F);
+		EXPECT_EQ(actors.secondX(), 2.F);
+	}
+
+	TEST_F(PropertyPanel, DeletedActorIsNeverWritten) {
+		auto actor = spawnActor<HierarchyComponent>();
+		select(actor);
+		const auto input = positionX(sections()[1]);
+		const auto other = positionX(sections()[0]);
+		WindowManager::get()->focus(host->window, input);
+		input->setEditText("7");
+
+		actor.reset();
+		ASSERT_TRUE(input->isDirty());
+		WindowManager::get()->focus(host->window, other);
+		/* The blur committed; the writer consumes the event, so no later listener can count it. */
+		EXPECT_FALSE(input->isDirty());
+		EXPECT_EQ(input->value(), 7.0);
+		host->tick(std::chrono::milliseconds { 250 });
+
+		EXPECT_TRUE(sections().empty());
+	}
+
+	TEST_F(PropertyPanel, RemovedComponentDoesNotRedirectAnEdit) {
+		const auto actor = spawnActor<HierarchyComponent, HierarchyComponent, HierarchyComponent, HierarchyComponent>();
+		auto components = componentsOf(actor);
+		for (auto i = 0u; i < components.size(); ++i) {
+			place(components[i], static_cast<f32>(i + 1u));
+		}
+		select(actor);
+		const auto input = positionX(sections()[3]);
+		input->setEditText("7");
+
+		/* The root stays, the first of the three below it goes. */
+		actor->destroyComponent(*components[1]);
+		host->tick(std::chrono::milliseconds { 250 });
+		host->tick();
+		input->updateValueAndValidity(true, true);
+
+		components = componentsOf(actor);
+		ASSERT_EQ(components.size(), 3u);
+		EXPECT_EQ(placeOf(components[0]), 1.F);
+		EXPECT_EQ(placeOf(components[2]), 4.F);
+		EXPECT_EQ(placeOf(components[1]), 3.F);
 	}
 }

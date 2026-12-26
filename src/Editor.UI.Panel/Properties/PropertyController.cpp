@@ -13,8 +13,8 @@ PropertyController::PropertyController(ref<EditorUiModel> editor_) :
 	_selectSubscribe(
 		editor_.scene.selected.subscribe(
 			[&](const auto& selection_) {
-				if (_model != nullptr) {
-					_model->changeSubject(selection_);
+				if (_view != nullptr) {
+					_model->changeSubject(selection_, _view->main);
 				}
 			}
 		)
