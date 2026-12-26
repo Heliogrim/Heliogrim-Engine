@@ -3,6 +3,7 @@
 /**/
 
 #include <Engine.Reflow/Widget/NullWidget.hpp>
+#include <Engine.Reflow.Uikit/Exp/ActionButton.hpp>
 
 #include "RouterFixture.hpp"
 
@@ -291,6 +292,45 @@ namespace ReflowModule {
 		for (const auto& entry : window->getFocusPath()) {
 			EXPECT_NE(entry.lock(), c);
 		}
+	}
+
+	TEST_F(RouterFixture, ButtonWithoutFocusIsSkippedByClickAndTab) {
+		const auto before = focusableLeaf("before", &log);
+		const auto button = make_sptr<uikit::ActionButton>();
+		size(button, 20.F);
+		const auto after = focusableLeaf("after", &log);
+
+		a->clearChildren();
+		a->addChild(before);
+		a->addChild(button);
+		a->addChild(after);
+		const auto scope = make_sptr<FocusScope>(FocusScopeKind::ePanel);
+		mount(scope);
+		scope->setContent(a);
+		tick(window);
+
+		auto clicks = 0u;
+		button->onClick = [&clicks]() { ++clicks; };
+		const auto click = [&]() {
+			const auto at = button->getLayoutState().layoutOffset + math::vec2 { 5.F };
+			mouse(static_cast<s32>(at.x), static_cast<s32>(at.y), true, 1u);
+			mouse(static_cast<s32>(at.x), static_cast<s32>(at.y), false, 1u);
+		};
+
+		click();
+		EXPECT_EQ(window->getFocusTarget(), button);
+		router.focus(window, before);
+		key('\t');
+		EXPECT_EQ(window->getFocusTarget(), button);
+
+		button->takesFocus = false;
+		router.focus(window, before);
+		click();
+		EXPECT_NE(window->getFocusTarget(), button);
+		EXPECT_EQ(clicks, 2u);
+		router.focus(window, before);
+		key('\t');
+		EXPECT_EQ(window->getFocusTarget(), after);
 	}
 
 	TEST_F(RouterFixture, ScopeIsLayoutTransparent) {
