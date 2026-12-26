@@ -1,6 +1,9 @@
 #include "ShaderStage.hpp"
 
+#include <Engine.Common/__macro.hpp>
+
 import Engine.Accel.Lang;
+import Engine.Logging;
 import std;
 
 using namespace hg::engine::render::graph;
@@ -14,15 +17,29 @@ smr<accel::Stage> hg::engine::render::graph::parseStage(
 	const accel::lang::ir::EntryKind entry_,
 	const std::span<const VertexInput> vertexInputs_
 ) {
-	using namespace accel::lang;
-
 	const auto source = reader_(path_);
 	if (not source.has_value()) {
 		return {};
 	}
 
-	auto parsed = ir::parseModule(path_, *source, entry_, ir::ModuleResolver { reader_ });
+	return parseStage(path_, accel::lang::AslSource { *source }, reader_, stage_, entry_, vertexInputs_);
+}
+
+smr<accel::Stage> hg::engine::render::graph::parseStage(
+	const StringView name_,
+	const accel::lang::AslSource source_,
+	const ShaderReaderRef includes_,
+	const accel::StageFlagBits stage_,
+	const accel::lang::ir::EntryKind entry_,
+	const std::span<const VertexInput> vertexInputs_
+) {
+	using namespace accel::lang;
+
+	auto parsed = ir::parseModule(name_, source_.text(), entry_, ir::ModuleResolver { includes_ });
 	if (not parsed.has_value()) {
+		for (const auto& diagnostic : parsed.error()) {
+			IM_CORE_ERRORF("Shader stage '{}': {}", name_, diagnostic.message());
+		}
 		return {};
 	}
 
