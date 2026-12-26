@@ -52,6 +52,34 @@ namespace hg::test {
 		}
 	}
 
+	TEST(LintFormat, AnAllowedFindingStaysAsWritten) {
+		expectFormat(
+			"import C;\nimport B; // NOLINT(include-order): c first\nimport A;\n\nstatic constexpr int a = 1; \n",
+			"import C;\nimport B; // NOLINT(include-order): c first\nimport A;\n\nconstexpr static int a = 1;\n"
+		);
+		expectFormat(
+			"static constexpr int a = 1; // NOLINT(specifier-order): kept\n",
+			"static constexpr int a = 1; // NOLINT(specifier-order): kept\n"
+		);
+	}
+
+	TEST(LintFormat, ACommentStaysAboveTheLineWhichItAllows) {
+		constexpr auto includes = "// NOLINT(cassert): r\n#include <cassert>\n#include <algorithm>\n#include \"Engine.A/a.hpp\"\n";
+		expectFormat(includes, includes);
+		expectFormat(
+			"// NOLINT(cassert): r\n#include <cassert>\n#include \"Engine.A/b.hpp\"\n#include \"Engine.A/a.hpp\"\n",
+			"// NOLINT(cassert): r\n#include <cassert>\n\n#include \"Engine.A/a.hpp\"\n#include \"Engine.A/b.hpp\"\n"
+		);
+
+		constexpr auto spaced =
+			"{\n\tif (a) {\n\t\tg();\n\n\t// NOLINT(void-pointer): r\n\t} else if (void* p = g()) {\n\t\th();\n\t}\n}\n";
+		expectFormat(
+			"{\n\tif (a) {\n\t\tg();\n\t// NOLINT(void-pointer): r\n\t} else if (void* p = g()) {\n\t\th();\n\t}\n}\n",
+			spaced
+		);
+		expectFormat(spaced, spaced);
+	}
+
 	TEST(LintFormat, ChangesShowEveryRemovedLine) {
 		constexpr auto noEnd = "\\ no newline at end of file\n";
 

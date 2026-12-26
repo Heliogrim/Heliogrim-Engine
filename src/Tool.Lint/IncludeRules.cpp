@@ -59,11 +59,17 @@ namespace {
 	/* removes blanks and word_ from the front of rest_ */
 	[[nodiscard]] bool eat(ref<StringView> rest_, const StringView word_) noexcept;
 
+	/* whether nothing follows on the line, or a comment which allows the order: its block is never rewritten */
+	[[nodiscard]] bool isLineTail(const StringView rest_);
+
+	/* the last line of a comment on lines of its own which allows the order and so does not end the block, else 0 */
+	[[nodiscard]] u32 allowanceEnd(ref<const Source> source_, const u32 line_);
+
 	[[nodiscard]] Opt<Entry> toInclude(const StringView line_) noexcept;
 
-	[[nodiscard]] Opt<Entry> toImport(const StringView line_) noexcept;
+	[[nodiscard]] Opt<Entry> toImport(const StringView line_);
 
-	[[nodiscard]] bool isGuardOpen(const StringView line_) noexcept;
+	[[nodiscard]] bool isGuardOpen(const StringView line_);
 
 	/* the includes, imports, guarded imports and blank lines from line_ on */
 	[[nodiscard]] Block readBlock(ref<const Source> source_, const u32 line_);
@@ -87,6 +93,9 @@ namespace {
 		const bool mainAllowed_,
 		const StringView stem_
 	);
+
+	/* the lines without the comments which allow their order, so only the order itself is compared */
+	[[nodiscard]] String withoutAllowance(StringView text_);
 
 	void reportBlock(ref<Context> context_, ref<const Block> block_, ref<const Sorted> sorted_);
 }
@@ -189,6 +198,31 @@ namespace {
 		return true;
 	}
 
+	bool isLineTail(const StringView rest_) {
+		if (isBlankLine(rest_)) {
+			return true;
+		}
+
+		const auto suppression = toSuppression(rest_.substr(rest_.find_first_not_of(blanks)));
+		return suppression.has_value() && std::ranges::contains(suppression->names, StringView { "include-order" });
+	}
+
+	u32 allowanceEnd(ref<const Source> source_, const u32 line_) {
+		const auto line = source_.line(line_);
+		if (isBlankLine(line) || not isLineTail(line)) {
+			return 0;
+		}
+
+		ref<const Vector<Token>> tokens = source_.tokens();
+		auto it = std::ranges::lower_bound(tokens, offsetOf(source_, line), {}, &Token::offset);
+		auto end = line_;
+		for (; it != tokens.end() && it->kind == TokenKind::eComment && it->line <= end + 1; ++it) {
+			end = it->line + static_cast<u32>(std::ranges::count(it->text, '\n'));
+		}
+
+		return it != tokens.end() && it->line == end ? 0 : end;
+	}
+
 	Opt<Entry> toInclude(const StringView line_) noexcept {
 		auto rest = line_;
 		if (not eat(rest, "#") || not eat(rest, "include")) {
@@ -210,7 +244,7 @@ namespace {
 		return SomeVal<Entry>(line_.substr(begin, length), rest.substr(0, end), quoted ? '"' : '<', false, false);
 	}
 
-	Opt<Entry> toImport(const StringView line_) noexcept {
+	Opt<Entry> toImport(const StringView line_) {
 		auto rest = line_;
 		const auto spaced = [&rest] { return not rest.empty() && blanks.find(rest.front()) != npos; };
 		const auto exported = eat(rest, "export");
@@ -226,14 +260,14 @@ namespace {
 
 		const auto name = rest.substr(0, length);
 		rest.remove_prefix(length);
-		if (name.empty() || not eat(rest, ";") || not isBlankLine(rest)) {
+		if (name.empty() || not eat(rest, ";") || not isLineTail(rest)) {
 			return {};
 		}
 
 		return SomeVal<Entry>(StringView {}, name, '\0', exported, false);
 	}
 
-	bool isGuardOpen(const StringView line_) noexcept {
+	bool isGuardOpen(const StringView line_) {
 		auto rest = line_;
 		if (not eat(rest, "#") || not eat(rest, "if") || rest.empty() || blanks.find(rest.front()) == npos) {
 			return false;
@@ -244,7 +278,7 @@ namespace {
 		}
 
 		return eat(rest, "defined") && eat(rest, "(") && eat(rest, "HG_MODULE_INTERFACE_UNIT") && eat(rest, ")") &&
-			isBlankLine(rest);
+			isLineTail(rest);
 	}
 
 	Block readBlock(ref<const Source> source_, const u32 line_) {
@@ -257,6 +291,11 @@ namespace {
 		for (auto i = line_; i <= source_.lineCount() && not isContinuation(source_, i); ++i) {
 			const auto line = source_.line(i);
 			if (isBlankLine(line)) {
+				continue;
+			}
+
+			if (const auto end = block.entries.empty() ? 0 : allowanceEnd(source_, i); end != 0) {
+				i = end;
 				continue;
 			}
 
@@ -279,6 +318,11 @@ namespace {
 			auto names = Vector<Entry> {};
 			auto end = i + 1;
 			for (; end <= source_.lineCount() && not isContinuation(source_, end); ++end) {
+				if (const auto allowance = allowanceEnd(source_, end); allowance != 0) {
+					end = allowance;
+					continue;
+				}
+
 				auto name = toImport(source_.line(end));
 				if (not name.has_value()) {
 					break;
@@ -294,7 +338,7 @@ namespace {
 
 			// a comment behind the `#endif` would go with it
 			auto closing = source_.line(end);
-			const auto bare = eat(closing, "#") && eat(closing, "endif") && isBlankLine(closing);
+			const auto bare = eat(closing, "#") && eat(closing, "endif") && isLineTail(closing);
 			block.keep = block.keep || not bare;
 			block.entries.insert(block.entries.end(), names.begin(), names.end());
 			add(i, end);
@@ -428,7 +472,8 @@ namespace {
 				}
 			);
 			if (same != seen.end()) {
-				result.keep = result.keep || same->line != entry.line || same->exported != entry.exported;
+				result.keep = result.keep || withoutAllowance(same->line) != withoutAllowance(entry.line) ||
+					same->exported != entry.exported;
 				continue;
 			}
 
@@ -511,6 +556,27 @@ namespace {
 		return result;
 	}
 
+	String withoutAllowance(StringView text_) {
+		auto result = String {};
+		while (not text_.empty()) {
+			const auto length = std::min(text_.find('\n'), text_.size() - 1) + 1;
+			const auto line = text_.substr(0, length);
+			text_.remove_prefix(length);
+
+			const auto comment = std::min(line.find("//"), line.find("/*"));
+			if (comment == npos || not isLineTail(line.substr(comment))) {
+				result += line;
+				continue;
+			}
+
+			const auto kept = line.substr(0, comment);
+			result += kept.substr(0, kept.find_last_not_of(blanks) + 1);
+			result += line.ends_with("\r\n") ? "\r\n" : line.ends_with('\n') ? "\n" : "";
+		}
+
+		return result;
+	}
+
 	void reportBlock(ref<Context> context_, ref<const Block> block_, ref<const Sorted> sorted_) {
 		ref<const Source> source = context_.source;
 		const auto first = source.line(block_.first);
@@ -538,7 +604,18 @@ namespace {
 			replacement += sorted_.lines[i];
 		}
 
-		if (StringView { replacement.data(), replacement.size() } == source.text().substr(begin, length)) {
+		auto written = String {};
+		for (auto i = block_.first; i <= block_.last; ++i) {
+			if (const auto end = allowanceEnd(source, i); end != 0) {
+				i = end;
+				continue;
+			}
+
+			const auto line = offsetOf(source, source.line(i));
+			written += source.text().substr(line, (i < block_.last ? offsetOf(source, source.line(i + 1)) : begin + length) - line);
+		}
+
+		if (withoutAllowance(StringView { replacement.data(), replacement.size() }) == withoutAllowance(written)) {
 			return;
 		}
 
@@ -549,5 +626,6 @@ namespace {
 			column,
 			SomeVal<Edit>(begin, length, std::move(replacement))
 		);
+		context_.findings.back().lastLine = block_.last;
 	}
 }

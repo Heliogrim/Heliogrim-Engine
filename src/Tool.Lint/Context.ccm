@@ -54,6 +54,15 @@ namespace hg::tool::lint {
 		void add(ref<const Token> token_);
 	};
 
+	/* a `NOLINT(name, name): reason` comment */
+	struct Suppression {
+		Vector<StringView> names;
+		bool hasReason;
+	};
+
+	/* empty for every other text */
+	[[nodiscard]] Opt<Suppression> toSuppression(const StringView comment_);
+
 	[[nodiscard]] bool isOneOf(const StringView text_, const std::initializer_list<StringView> words_) noexcept;
 
 	[[nodiscard]] bool isBlankLine(const StringView line_) noexcept;

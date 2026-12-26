@@ -1,6 +1,7 @@
 module;
 
 #include <algorithm>
+#include <format>
 #include <span>
 #include <tuple>
 #include <utility>
@@ -37,10 +38,27 @@ namespace {
 		{ "module-identifier", "variable or parameter named `module`", true, false },
 		{ "cassert", "`<cassert>` instead of the engine asserts", true, false },
 		{ "partition-order", "partition exports are not alphabetical", true, false },
-		{ "const-parameter", "by-value parameter without `const`", false, false }
+		{ "const-parameter", "by-value parameter without `const`", false, false },
+		{ "nolint-reason", "`NOLINT(rule)` without `: reason`", true, false },
+		{ "nolint-unused", "`NOLINT(rule)` without such a finding", true, false }
 	};
 
 	[[nodiscard]] Context makeContext(ref<const Source> source_);
+
+	/* the last line which the comment at index_ covers: its own, or the next line of code if it stands alone above it */
+	[[nodiscard]] u32 coveredLine(ref<const Source> source_, const size_t index_);
+
+	/* no fix may part the comment from the line below which it covers */
+	void keepAttached(
+		ref<const Source> source_,
+		ref<const Token> comment_,
+		const u32 covered_,
+		ref<Vector<Finding>> found_,
+		ref<Vector<bool>> allowed_
+	);
+
+	/* drops the findings which a `NOLINT(rule): reason` on their lines allows and reports the comments which are wrong */
+	void applySuppressions(ref<Context> context_);
 }
 
 std::span<const RuleInfo> hg::tool::lint::rules() noexcept {
@@ -55,6 +73,8 @@ Vector<Finding> hg::tool::lint::check(ref<const Source> source_, const bool all_
 	checkIncludes(context);
 	checkWords(context);
 	checkPartitions(context);
+	// before the rules which are off by default go, so a comment for one of them is never unused
+	applySuppressions(context);
 
 	auto result = std::move(context.findings);
 	if (not all_) {
@@ -104,5 +124,106 @@ namespace {
 		}
 
 		return result;
+	}
+
+	u32 coveredLine(ref<const Source> source_, const size_t index_) {
+		ref<const Vector<Token>> tokens = source_.tokens();
+		const auto first = tokens[index_].line;
+		if (not isBlankLine(source_.line(first).substr(0, tokens[index_].column - 1))) {
+			return first;
+		}
+
+		auto end = first;
+		for (auto i = index_; i < tokens.size(); ++i) {
+			// a blank line separates the comment from the code
+			if (tokens[i].line > end + 1) {
+				return first;
+			}
+
+			if (tokens[i].kind != TokenKind::eComment) {
+				return tokens[i].line;
+			}
+
+			end = tokens[i].line + static_cast<u32>(std::ranges::count(tokens[i].text, '\n'));
+		}
+
+		return first;
+	}
+
+	void keepAttached(
+		ref<const Source> source_,
+		ref<const Token> comment_,
+		const u32 covered_,
+		ref<Vector<Finding>> found_,
+		ref<Vector<bool>> allowed_
+	) {
+		const auto line = source_.line(covered_);
+		for (auto i = size_t { 0 }; i < found_.size(); ++i) {
+			auto& [rule, at, column, message, fix, lastLine] = found_[i];
+			if (not fix.has_value() || fix->offset != offsetOf(source_, line)) {
+				continue;
+			}
+
+			if (rule == "include-order" && not fix->replacement.starts_with(line)) {
+				fix.reset();
+
+			} else if (rule == "else-blank-line") {
+				// the blank line belongs above the comment
+				allowed_[i] = isBlankLine(source_.line(comment_.line - 1));
+				fix->offset = offsetOf(source_, source_.line(comment_.line));
+			}
+		}
+	}
+
+	void applySuppressions(ref<Context> context_) {
+		auto found = std::move(context_.findings);
+		auto allowed = Vector<bool>(found.size(), false);
+		context_.findings = {};
+		ref<const Vector<Token>> tokens = context_.source.tokens();
+		for (auto index = size_t { 0 }; index < tokens.size(); ++index) {
+			ref<const Token> token = tokens[index];
+			const auto suppression = token.kind == TokenKind::eComment ? toSuppression(token.text) : Opt<Suppression> {};
+			if (not suppression.has_value()) {
+				continue;
+			}
+
+			const auto last = coveredLine(context_.source, index);
+			if (last > token.line) {
+				keepAttached(context_.source, token, last, found, allowed);
+			}
+
+
+			// names of other tools, like the checks of clang-tidy, are not ours to judge
+			auto ours = false;
+			for (const auto name : suppression->names) {
+				if (std::ranges::find(infos, name, &RuleInfo::id) == std::ranges::end(infos)) {
+					continue;
+				}
+
+				ours = true;
+				auto used = false;
+				for (auto i = size_t { 0 }; i < found.size(); ++i) {
+					if (found[i].rule == name && found[i].line <= last && token.line <= found[i].lastLine) {
+						allowed[i] = true;
+						used = true;
+					}
+				}
+
+				if (not used) {
+					context_.report("nolint-unused", token);
+					context_.findings.back().message = std::format("`NOLINT({})` without such a finding", name).c_str();
+				}
+			}
+
+			if (ours && not suppression->hasReason) {
+				context_.report("nolint-reason", token);
+			}
+		}
+
+		for (auto i = size_t { 0 }; i < found.size(); ++i) {
+			if (not allowed[i]) {
+				context_.findings.push_back(found[i]);
+			}
+		}
 	}
 }
