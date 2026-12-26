@@ -9,6 +9,7 @@
 import Engine.Accel.Effect;
 import Engine.Accel.Lang;
 import Engine.Common;
+import Engine.Diagnostics;
 import Engine.Graphics;
 import Engine.Graphics.Render.Passes;
 import Engine.Graphics.RenderGraph;
@@ -17,20 +18,20 @@ import Engine.Graphics.Scene.Gpu;
 import Engine.Logging;
 import std;
 
-using namespace hg;
-using namespace hg::engine;
 using namespace hg::engine::render::graph;
-using namespace hg::engine::graphics;
 using namespace hg::engine::graphics::scene;
+using namespace hg::engine::graphics;
+using namespace hg::engine;
+using namespace hg;
 
 namespace {
 	/** Tables without a device, one dynamic instance and one geometry: the next take has a move. */
 	struct DeviceLessTables {
+		DeviceLessTables();
+
 		Arc<RetireQueue> queue = make_smr<RetireQueue>();
 		GpuSceneTables scene { queue, {}, {} };
 		GeometryTables geometry { queue };
-
-		DeviceLessTables();
 
 		void addInstance();
 
@@ -39,49 +40,18 @@ namespace {
 		/** Fills `source_` for `targetKey_` with a fresh batch and returns its serial; the frame stays unanswered. */
 		u32 fillFrame(ref<SceneViewSource> source_, const engine::render::RenderTargetKey targetKey_, const bool scattered_);
 	};
-}
 
-/**/
+	/** The interfaces of the authored stages, as the renderer's pipeline source derives them. */
+	class StageInterfaces final :
+		public InterfaceSource {
+	public:
+		Result<Vector<accel::lang::ir::InterfaceDesc>, diag::Diagnostic> interfacesOf(
+			EffectRef effect_,
+			ref<const Specialisation>
+		) override;
 
-DeviceLessTables::DeviceLessTables() {
-	addInstance();
-	addGeometry(1u);
-}
-
-void DeviceLessTables::addInstance() {
-	const auto id = scene.allocateDynamic();
-	EXPECT_TRUE(id.has_value());
-	scene.write(
-		id.value_or(InstanceId {}),
-		InstanceTransform {},
-		InstanceRefs { .flags = static_cast<u32>(InstanceFlag::eVisible) },
-		InstanceMotion::eContinuous
-	);
-}
-
-void DeviceLessTables::addGeometry(const u32 count_) {
-	const auto sections = std::array { IndexRange { 0u, 3u } };
-	for (auto i = 0u; i < count_; ++i) {
-		EXPECT_TRUE(geometry.add({ .sections = sections }, { .vertexCount = 3uLL, .indexCount = 3uLL }).has_value());
-	}
-}
-
-u32 DeviceLessTables::fillFrame(
-	ref<SceneViewSource> source_,
-	const engine::render::RenderTargetKey targetKey_,
-	const bool scattered_
-) {
-	auto frame = SceneViewFrame {};
-	frame.tables = takeSceneTables(scene, geometry);
-	frame.tables.scattered = scattered_;
-	frame.sceneTables = std::addressof(scene);
-	frame.geometryTables = std::addressof(geometry);
-	const auto serial = frame.tables.scene.serial;
-
-	auto imports = ImportMap {};
-	auto settings = Settings {};
-	source_.fill(targetKey_, std::move(frame), imports, settings);
-	return serial;
+		Vector<String> materialBindingIds(EffectRef) override;
+	};
 }
 
 namespace hg::test {
@@ -183,6 +153,33 @@ namespace hg::test {
 		EXPECT_EQ(decl.passes[2].kind, PassKind::eCompute);
 	}
 
+	TEST(SceneTableUpload, ScatterBindingsResolve) {
+		auto inputs = SceneTableInputs {};
+		auto graph = ExpandedGraph {};
+		auto builder = BlockBuilder { graph.declaration };
+		declareSceneTableUpload(builder, makeSceneScatterEffect(), &inputs);
+
+		auto source = StageInterfaces {};
+		for (const auto& diagnostic : bind(graph, source)) {
+			ADD_FAILURE() << diagnostic.message();
+		}
+
+		ASSERT_EQ(graph.declaration.passes.size(), 3uz);
+		const auto& resolved = graph.declaration.passes[2].resolved;
+		const auto expected = std::array {
+			std::pair { StringView { "entries" }, StringView { sceneScatterEntriesImport } },
+			std::pair { StringView { "current" }, sceneTableImports[static_cast<u32>(SceneTable::eInstanceTransform)] },
+			std::pair { StringView { "previous" }, sceneTableImports[static_cast<u32>(SceneTable::eInstancePrevious)] },
+			std::pair { StringView { "stamps" }, sceneTableImports[static_cast<u32>(SceneTable::eInstanceStamps)] }
+		};
+		EXPECT_EQ(resolved.size(), expected.size());
+		for (const auto& [id, resource] : expected) {
+			const auto found = std::ranges::find(resolved, id, &ResolvedBind::id);
+			ASSERT_NE(found, resolved.end());
+			EXPECT_EQ(graph.declaration.resources[found->view.handle.index].name, resource);
+		}
+	}
+
 	TEST(SceneTableTake, GeometryThrowGivesTheSceneBack) {
 		auto tables = DeviceLessTables {};
 		const auto allocate = [](const u64, ref<const TableShape>) -> Opt<Buffer> { throw std::runtime_error { "no memory" }; };
@@ -266,11 +263,11 @@ namespace hg::test {
 		const auto id = tables.scene.allocateDynamic();
 		ASSERT_TRUE(id.has_value());
 		tables.scene.write(
-				*id,
-				InstanceTransform {},
-				InstanceRefs { .flags = static_cast<u32>(InstanceFlag::eVisible) },
-				InstanceMotion::eContinuous
-			);
+			*id,
+			InstanceTransform {},
+			InstanceRefs { .flags = static_cast<u32>(InstanceFlag::eVisible) },
+			InstanceMotion::eContinuous
+		);
 		tables.addGeometry(10000u);
 		const auto fail = [](const u64, ref<const TableShape>) -> Opt<Buffer> { return None; };
 
@@ -439,4 +436,62 @@ namespace hg::test {
 		ASSERT_NE(changed, drawn);
 		EXPECT_EQ(source.lastDrawnSerial(key), changed);
 	}
+}
+
+/**/
+
+DeviceLessTables::DeviceLessTables() {
+	addInstance();
+	addGeometry(1u);
+}
+
+void DeviceLessTables::addInstance() {
+	const auto id = scene.allocateDynamic();
+	EXPECT_TRUE(id.has_value());
+	scene.write(
+		id.value_or(InstanceId {}),
+		InstanceTransform {},
+		InstanceRefs { .flags = static_cast<u32>(InstanceFlag::eVisible) },
+		InstanceMotion::eContinuous
+	);
+}
+
+void DeviceLessTables::addGeometry(const u32 count_) {
+	const auto sections = std::array { IndexRange { 0u, 3u } };
+	for (auto i = 0u; i < count_; ++i) {
+		EXPECT_TRUE(geometry.add({ .sections = sections }, { .vertexCount = 3uLL, .indexCount = 3uLL }).has_value());
+	}
+}
+
+u32 DeviceLessTables::fillFrame(
+	ref<SceneViewSource> source_,
+	const engine::render::RenderTargetKey targetKey_,
+	const bool scattered_
+) {
+	auto frame = SceneViewFrame {};
+	frame.tables = takeSceneTables(scene, geometry);
+	frame.tables.scattered = scattered_;
+	frame.sceneTables = std::addressof(scene);
+	frame.geometryTables = std::addressof(geometry);
+	const auto serial = frame.tables.scene.serial;
+
+	auto imports = ImportMap {};
+	auto settings = Settings {};
+	source_.fill(targetKey_, std::move(frame), imports, settings);
+	return serial;
+}
+
+Result<Vector<accel::lang::ir::InterfaceDesc>, diag::Diagnostic> StageInterfaces::interfacesOf(
+	EffectRef effect_,
+	ref<const Specialisation>
+) {
+	auto interfaces = Vector<accel::lang::ir::InterfaceDesc> {};
+	for (const auto& stage : effect_->getStages()) {
+		interfaces.push_back(accel::lang::ir::describeInterface(*stage->getIntermediate()->ir));
+	}
+	return Expected<Vector<accel::lang::ir::InterfaceDesc>> { std::move(interfaces) };
+}
+
+Vector<String> StageInterfaces::materialBindingIds(EffectRef) {
+	return {};
 }
