@@ -1,0 +1,98 @@
+export module Engine.Audio.Runtime:Playback;
+
+import Engine.Audio.Dsp;
+import Engine.Common;
+import Engine.Memory;
+import std;
+
+import :AudioConfig;
+import :CommandBatch;
+import :Device;
+
+export namespace hg::engine::audio {
+	struct PlaybackStats {
+		/** All batches collected by the last `publish` */
+		BlockTimings timings;
+		/** Both latencies: newest returned batch with a command and a known `outputAt` */
+		std::chrono::nanoseconds callToOutput;
+		std::chrono::nanoseconds sealToOutput;
+		u64 latencySamples;
+		u64 batchesDeferred;
+	};
+
+	/** Engine side of the mixer; only it frees what was played */
+	class Playback {
+	private:
+		struct Value {
+			dsp::NodeId node;
+			u32 parameter;
+			f32 value;
+			bool dirty;
+		};
+
+		/** The staging area of one instance */
+		struct Instance {
+			InstanceId id;
+			sptr<const dsp::CompiledGraph> compiled;
+			sptr<const dsp::FinalizedGraph> graph;
+			/** Empty once sent */
+			uptr<Voice> staged;
+			Vector<Value> values;
+		};
+
+	public:
+		Playback(
+			ref<memory::PagePool> pool_,
+			ref<CommandQueues> queues_,
+			ref<const AudioConfig> config_,
+			ref<const dsp::BlockFormat> format_,
+			ref<const PlaybackLimits> limits_
+		);
+
+	private:
+		ref<memory::PagePool> _pool;
+		ref<CommandQueues> _queues;
+
+		PlaybackLimits _limits;
+
+		concurrent::SpinMutex _mtx;
+		dsp::BlockFormat _format;
+		u64 _lastId;
+		u32 _voiceCount;
+		Vector<Instance> _instances;
+		Vector<InstanceId> _stops;
+		AudioClock::time_point _oldestCommandAt;
+
+		std::atomic_flag _publishing;
+		Vector<uptr<CommandBatch>> _free;
+		PlaybackStats _stats;
+
+	public:
+		/**
+		 * Empty handle when `voices` instances already play. The pool given to `compile` must outlive this object, the queues
+		 * and the mixer.
+		 */
+		InstanceId play(sptr<const dsp::CompiledGraph> graph_);
+
+		void stop(const InstanceId id_);
+
+		void setParameter(const InstanceId id_, const dsp::NodeId node_, const u32 parameter_, const f32 value_);
+
+	public:
+		/** One producer; `play`, `stop` and `setParameter` may run meanwhile */
+		void publish();
+
+		/** Producer */
+		[[nodiscard]] PlaybackStats stats() const;
+
+	private:
+		void note(const AudioClock::time_point calledAt_);
+
+		[[nodiscard]] bool hasStaged() const;
+
+	private:
+		void collect();
+
+		void send();
+	};
+}
