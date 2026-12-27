@@ -123,7 +123,7 @@ namespace hg::engine::reflow {
 		// The field stands for objects which differ in value; display only, value() keeps what it has
 		bool _mixed = false;
 
-		// Only InputFloat, InputIntegral and InputText reset to it, to a valid value from the caller; without one nothing differs
+		// What reset() goes to, a valid value from the caller; without one nothing differs
 		Opt<input_type> _default = None;
 
 	public:
@@ -138,7 +138,7 @@ namespace hg::engine::reflow {
 		}
 
 		[[nodiscard]] bool isChanged() const noexcept override {
-			return _default != None && (_mixed || value() != _default.value());
+			return not _missing && _default != None && (_mixed || value() != _default.value());
 		}
 	};
 }

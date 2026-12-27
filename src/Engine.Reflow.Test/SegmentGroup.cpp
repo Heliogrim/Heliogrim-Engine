@@ -5,6 +5,7 @@
 #include <Engine.Reflow.Uikit/Molecule/Input/SegmentGroup.hpp>
 
 #include "RouterFixture.hpp"
+#include "SegmentMarks.hpp"
 
 import Engine.Common;
 import Engine.Input;
@@ -150,5 +151,53 @@ namespace hg::test {
 		EXPECT_EQ(group->selected().value(), 2u);
 
 		EXPECT_EQ(picked, (Vector<u32> { 0u, 2u }));
+	}
+
+	TEST_F(SegmentGroup, MarksLineEveryMarkedItemAndSelectNothing) {
+		auto group = ::ReflowModule::mountGroup(*this, 3u, 1u);
+		group->select(None);
+
+		group->mark(Vector<u32> { 0u, 2u, 7u });
+
+		EXPECT_EQ(marksOf(group), (Vector<u32> { 0u, 2u }));
+		EXPECT_FALSE(group->selected().has_value());
+
+		group->mark(Vector<u32> {});
+
+		EXPECT_EQ(marksOf(group), (Vector<u32> {}));
+	}
+
+	TEST_F(SegmentGroup, SelectingAValueClearsTheMarks) {
+		auto group = ::ReflowModule::mountGroup(*this, 3u, 1u);
+		group->mark(Vector<u32> { 0u });
+		ASSERT_EQ(marksOf(group), (Vector<u32> { 0u }));
+
+		group->select(Some(u32 { 1u }));
+
+		EXPECT_EQ(marksOf(group), (Vector<u32> {}));
+
+		group->mark(Vector<u32> { 0u });
+		ASSERT_EQ(marksOf(group), (Vector<u32> { 0u }));
+		group->select(Some(u32 { 2u }));
+
+		EXPECT_EQ(marksOf(group), (Vector<u32> {}));
+	}
+
+	TEST_F(SegmentGroup, KeysOnMarkedItemsPickAnEndAndClearTheMarks) {
+		auto group = ::ReflowModule::mountGroup(*this, 3u, 1u);
+		auto changes = Vector<u32> {};
+		group->onChange = [&changes](const u32 index_) { changes.emplace_back(index_); };
+
+		for (const auto pressed : { ::hg::engine::input::key::left, ::hg::engine::input::key::right }) {
+			group->select(None);
+			group->mark(Vector<u32> { 0u, 1u });
+			ASSERT_EQ(marksOf(group), (Vector<u32> { 0u, 1u }));
+
+			EXPECT_TRUE(key(pressed).isConsumed());
+
+			EXPECT_EQ(marksOf(group), (Vector<u32> {}));
+		}
+
+		EXPECT_EQ(changes, (Vector<u32> { 2u, 0u }));
 	}
 }

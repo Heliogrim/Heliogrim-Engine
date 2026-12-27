@@ -352,7 +352,7 @@ namespace hg::test {
 			ctx.localSize = math::vec2 { width, 120.F };
 			auto group = uikit::makeSegmentGroup(Vector<String> { "Local", "World", "Parent" });
 
-			mount(group);
+			mountField(group);
 
 			const auto row = Cast<uikit::HorizontalLayout>((*group->children())[1]);
 			ASSERT_NE(row, nullptr);
@@ -363,7 +363,8 @@ namespace hg::test {
 			for (const auto index : { 1uz, 3uz, 5uz }) {
 				const auto& state = parts[index]->getLayoutState();
 				EXPECT_FLOAT_EQ(state.layoutSize.x, parts[1]->getLayoutState().layoutSize.x);
-				EXPECT_FLOAT_EQ(state.layoutSize.y, t.size.control - 2.F * (t.size.segmentPad + t.size.border));
+				// the item spans the track, so the mixed line can sit on the track's bottom edge
+				EXPECT_FLOAT_EQ(state.layoutSize.y, t.size.control);
 				sum += state.layoutSize.x;
 
 				const auto item = Cast<uikit::Stack>(parts[index]);

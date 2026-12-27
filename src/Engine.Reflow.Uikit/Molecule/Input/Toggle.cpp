@@ -14,6 +14,8 @@ using namespace hg;
 uikit::Toggle::Toggle(const bool on_) :
 	InheritMeta(ReflowClassList { UikitComponentNames::toggleHost }),
 	_on(on_),
+	_mixed(false),
+	_blank(false),
 	_track(),
 	_knob(),
 	_row() {}
@@ -43,8 +45,7 @@ void uikit::Toggle::build() {
 	_row->addChild(makeSpacer(UikitComponentNames::togglePad));
 	addChild(_row);
 
-	setStyleState(InteractiveStateFlagBits::eSelected, _on);
-	refresh();
+	apply();
 }
 
 string uikit::Toggle::getTag() const noexcept {
@@ -56,13 +57,28 @@ bool uikit::Toggle::isFocusable() const noexcept {
 }
 
 void uikit::Toggle::setOn(const bool on_) {
-	_on = on_;
-	setStyleState(InteractiveStateFlagBits::eSelected, _on);
-	refresh();
+	if (_on != on_) {
+		_on = on_;
+		apply();
+	}
 }
 
 bool uikit::Toggle::isOn() const noexcept {
 	return _on;
+}
+
+void uikit::Toggle::setMixed(const bool mixed_) {
+	if (_mixed != mixed_) {
+		_mixed = mixed_;
+		apply();
+	}
+}
+
+void uikit::Toggle::setBlank(const bool blank_) {
+	if (_blank != blank_) {
+		_blank = blank_;
+		apply();
+	}
 }
 
 void uikit::Toggle::setEnabled(const bool enabled_) {
@@ -95,6 +111,11 @@ EventReply uikit::Toggle::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 	return EventReply::consumed();
 }
 
+void uikit::Toggle::apply() {
+	setStyleState(InteractiveStateFlagBits::eSelected, _on && not _mixed && not _blank);
+	refresh();
+}
+
 void uikit::Toggle::refresh() {
 
 	if (_row == nullptr) {
@@ -102,13 +123,23 @@ void uikit::Toggle::refresh() {
 	}
 
 	// A plain stack does not forward state changes, so the parts restyle here; the track layout moves the knob.
-	_row->set<attr::FlexLayout::justify>(_on ? ReflowSpacing::eEnd : ReflowSpacing::eStart);
+	_knob->component = String {
+		_blank ? UikitComponentNames::checkboxGlyphOff :
+		_mixed ? UikitComponentNames::checkboxMixed :
+		UikitComponentNames::toggleKnob
+	};
+	// Between the two equal pads is the middle
+	_row->set<attr::FlexLayout::justify>(
+		_mixed ? ReflowSpacing::eSpaceBetween : _on ? ReflowSpacing::eEnd : ReflowSpacing::eStart
+	);
 	_track->cascadeContextChange(true);
 	_knob->cascadeContextChange(true);
 }
 
 void uikit::Toggle::flip() {
-	setOn(not _on);
+	const auto next = _mixed || not _on;
+	setMixed(false);
+	setOn(next);
 
 	if (const auto hook = onChange) {
 		hook(_on);
