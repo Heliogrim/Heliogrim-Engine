@@ -25,32 +25,6 @@ u64 hg::engine::graphics::grownCapacity(const u64 current_, const u64 required_,
 	return std::min((next + step_ - 1uLL) / step_ * step_, maximum_);
 }
 
-bool TableGrowth::grow(const u64 size_) {
-	const auto keep = not pending && size > 0uLL;
-	// A buffer created since the last accept was never uploaded, the source stays the one before it.
-	if (not pending) {
-		sourceSize = size;
-	}
-
-	size = size_;
-	++generation;
-	pending = true;
-	return keep;
-}
-
-bool TableGrowth::accept() {
-	pending = false;
-	return std::exchange(sourceSize, 0uLL) > 0uLL;
-}
-
-u64 TableGrowth::copySize() const {
-	return pending ? sourceSize : 0uLL;
-}
-
-u64 TableGrowth::fillSize() const {
-	return pending ? size - sourceSize : 0uLL;
-}
-
 Opt<Buffer> hg::engine::graphics::allocateTableBuffer(
 	ref<const sptr<Device>> device_,
 	const u64 size_,
