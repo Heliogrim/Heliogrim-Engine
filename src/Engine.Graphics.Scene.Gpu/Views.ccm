@@ -1,0 +1,120 @@
+module;
+#include <cstddef>
+
+export module Engine.Graphics.Scene.Gpu:Views;
+
+import Engine.Common;
+import glm;
+import std;
+
+import :Records;
+
+export namespace hg::engine::graphics::scene {
+	enum class ViewKind : u32 {
+		ePrimary,
+		eShadow,
+		eReflection,
+		eEditor
+	};
+
+	enum class ViewFlag : u32 {
+		// Bits 0-3 hold the ViewKind.
+		eSinglePhase = 1u << 4,
+		// The depth test passes for greater values.
+		eDepthGreater = 1u << 5,
+		eOrthographic = 1u << 6,
+		eHistoryValid = 1u << 7
+	};
+
+	inline constexpr u32 noHzbSlot = 0xFFFFFFFF;
+
+	struct ViewData {
+		math::ivec3 referenceCell {};
+		// Jitter in clip space units.
+		f32 jitterX = 0.F;
+		math::fvec3 cameraOffset {};
+		f32 jitterY = 0.F;
+		// Rows of the rotation from world to view space, w is 0.
+		std::array<math::fvec4, 3> rotation {};
+		// Without the jitter.
+		math::fmat4 projection { 1.F };
+	};
+
+	static_assert(sizeof(ViewData) == 144);
+	static_assert(offsetof(ViewData, cameraOffset) == 16 && offsetof(ViewData, rotation) == 32);
+	static_assert(offsetof(ViewData, projection) == 80);
+
+	/** Everything a cull pass needs to know about one view; positions are relative to its camera. */
+	struct ViewRecord {
+		ViewData current {};
+		ViewData previous {};
+
+		// Normalized, facing inwards.
+		std::array<math::fvec4, 6> frustum {};
+		// Centre and radius.
+		math::fvec4 sphere {};
+		math::fvec3 distanceOrigin {};
+		// Pixels per metre, at 1 m distance for a perspective view.
+		f32 projScale = 0.F;
+
+		math::fvec2 extent {};
+		u32 flags = 0;
+		u32 hzbSlot = noHzbSlot;
+		u32 includeMask = 0xFFFFFFFF;
+		u32 excludeMask = 0;
+		f32 cullDistanceScale = 1.F;
+		f32 minScreenSizeScale = 1.F;
+		f32 lodScale = 1.F;
+		u32 lastDrawnSerial = 0;
+
+		std::array<u32, 14> reserved {};
+	};
+
+	static_assert(sizeof(ViewRecord) == 512);
+	static_assert(offsetof(ViewRecord, previous) == 144 && offsetof(ViewRecord, frustum) == 288);
+	static_assert(offsetof(ViewRecord, sphere) == 384 && offsetof(ViewRecord, distanceOrigin) == 400);
+	static_assert(offsetof(ViewRecord, projScale) == 412 && offsetof(ViewRecord, extent) == 416);
+	static_assert(offsetof(ViewRecord, flags) == 424 && offsetof(ViewRecord, includeMask) == 432);
+	static_assert(offsetof(ViewRecord, lastDrawnSerial) == 452 && offsetof(ViewRecord, reserved) == 456);
+
+	/** Push constants of every GPU-driven pass. */
+	struct GpuDrivenPush {
+		u32 view = 0;
+		u32 viewGroup = 0;
+		u32 pass = 0;
+		u32 drawBase = 0;
+		u32 flags = 0;
+		std::array<u32, 3> user {};
+	};
+
+	static_assert(sizeof(GpuDrivenPush) == 32);
+	static_assert(offsetof(GpuDrivenPush, viewGroup) == 4 && offsetof(GpuDrivenPush, pass) == 8);
+	static_assert(offsetof(GpuDrivenPush, drawBase) == 12 && offsetof(GpuDrivenPush, flags) == 16);
+	static_assert(offsetof(GpuDrivenPush, user) == 20);
+
+	/**/
+
+	struct ViewDesc {
+		ViewKind kind = ViewKind::ePrimary;
+		// A rotation and a translation, no scale.
+		math::fmat4 view { 1.F };
+		math::fmat4 projection { 1.F };
+		math::fvec2 jitter {};
+		math::fvec2 extent {};
+		bool singlePhase = false;
+		bool depthGreater = false;
+		// World position the cull distances are measured from, the camera itself without one.
+		Opt<math::fvec3> distanceOrigin;
+		f32 radius = std::numeric_limits<f32>::infinity();
+		u32 includeMask = 0xFFFFFFFF;
+		u32 excludeMask = 0;
+		f32 cullDistanceScale = 1.F;
+		f32 minScreenSizeScale = 1.F;
+		f32 lodScale = 1.F;
+		u32 hzbSlot = noHzbSlot;
+		u32 lastDrawnSerial = 0;
+	};
+
+	/** `previous_` is the record this view was last drawn with; without one, as after a camera cut, the history is invalid. */
+	[[nodiscard]] ViewRecord makeViewRecord(ref<const ViewDesc> desc_, const nmpt<const ViewRecord> previous_ = nullptr);
+}

@@ -57,3 +57,7 @@ bool CameraFrustum::checkSpherical(const math::vec3& origin_, const float radius
 
 	return true;
 }
+
+const std::array<math::vec4, 6>& CameraFrustum::planes() const noexcept {
+	return _planes;
+}
