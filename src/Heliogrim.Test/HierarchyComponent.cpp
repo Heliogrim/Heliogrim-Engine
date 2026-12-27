@@ -4,7 +4,12 @@
 
 import Engine.ACS;
 import Engine.Common;
+import Engine.Resource.Archive;
+import Engine.Serialization;
+import Engine.Serialization.Structures;
 
+using namespace hg::engine::serialization;
+using namespace hg::engine::resource;
 using namespace hg;
 
 namespace HeliogrimApi {
@@ -16,6 +21,8 @@ namespace HeliogrimApi {
 				::hg::move(parent_)
 			};
 		}
+
+		void hydrateFrom(ref<BufferArchive> archive_, ref<HierarchyComponent> target_);
 	}
 
 	TEST(HierarchyComponentTest, RootIsItself) {
@@ -236,5 +243,109 @@ namespace HeliogrimApi {
 		EXPECT_NEAR(universe.rotator.pitch(), 0.1F, 1e-3F);
 		EXPECT_NEAR(universe.rotator.yaw(), -0.5F, 1e-3F);
 		EXPECT_NEAR(universe.rotator.roll(), 0.6F, 1e-3F);
+	}
+
+	TEST(HierarchyComponentTest, SetLocalTransformStoresWholeValue) {
+		auto root = make();
+
+		root.setLocalTransform(
+			Transform { math::Location { 1.F, 2.F, 3.F }, math::Rotator { 0.F, 0.5F, 0.F }, math::Vector3f32 { 2.F, 1.F, 0.5F } }
+		);
+
+		const auto& local = root.getLocalTransform();
+		EXPECT_EQ(local.location(), (math::Location { 1.F, 2.F, 3.F }));
+		EXPECT_NEAR(local.rotator().yaw(), 0.5F, 1e-6F);
+		EXPECT_EQ(local.scale(), (math::Vector3f32 { 2.F, 1.F, 0.5F }));
+	}
+
+	TEST(HierarchyComponentTest, SetLocalTransformsGivesEachComponentItsValue) {
+		auto a = make();
+		auto b = make();
+
+		const auto components = std::array<ptr<HierarchyComponent>, 2> { &a, &b };
+
+		const auto next = std::array {
+			Transform { math::Location { 1.F, 0.F, 0.F }, math::Rotator {}, math::Vector3f32 { 1.F } },
+			Transform { math::Location { 0.F, 2.F, 0.F }, math::Rotator {}, math::Vector3f32 { 1.F } }
+		};
+
+		HierarchyComponent::setLocalTransforms(components, next);
+
+		EXPECT_EQ(a.getLocalTransform().location(), (math::Location { 1.F, 0.F, 0.F }));
+		EXPECT_EQ(b.getLocalTransform().location(), (math::Location { 0.F, 2.F, 0.F }));
+	}
+
+	TEST(HierarchyComponentTest, HydrateKeepsTransform) {
+		auto source = make();
+		source.setLocalTransform(
+			Transform { math::Location { 1.F, 2.F, 3.F }, math::Rotator { 0.1F, 0.5F, -0.2F }, math::Vector3f32 { 2.F, 1.F, 0.5F } }
+		);
+
+		auto archive = BufferArchive {};
+
+		{
+			auto structured = StructuredArchive { archive };
+			access::Structure<HierarchyComponent>::serialize(source, structured.insertRootSlot().intoStruct());
+		}
+
+		auto target = make();
+
+		hydrateFrom(archive, target);
+
+		const auto& local = target.getLocalTransform();
+		EXPECT_EQ(local.location(), (math::Location { 1.F, 2.F, 3.F }));
+		EXPECT_NEAR(local.rotator().pitch(), 0.1F, 1e-6F);
+		EXPECT_NEAR(local.rotator().yaw(), 0.5F, 1e-6F);
+		EXPECT_NEAR(local.rotator().roll(), -0.2F, 1e-6F);
+		EXPECT_EQ(local.scale(), (math::Vector3f32 { 2.F, 1.F, 0.5F }));
+	}
+
+	TEST(HierarchyComponentTest, HydrateWithoutTransformKeepsCurrent) {
+		auto archive = BufferArchive {};
+
+		{
+			const auto source = make();
+
+			auto structured = StructuredArchive { archive };
+			auto record = structured.insertRootSlot().intoStruct();
+			access::Structure<math::Bounding>::serialize(math::Bounding {}, record.insertStructSlot("boundaries"));
+			access::Structure<LogicComponent>::serialize(source, ::hg::move(record));
+		}
+
+		auto target = make();
+		target.setLocalTransform(
+			Transform { math::Location { 4.F, 5.F, 6.F }, math::Rotator { 0.1F, 0.5F, -0.2F }, math::Vector3f32 { 3.F, 2.F, 1.F } }
+		);
+
+		hydrateFrom(archive, target);
+
+		const auto& local = target.getLocalTransform();
+		EXPECT_EQ(local.location(), (math::Location { 4.F, 5.F, 6.F }));
+		EXPECT_NEAR(local.rotator().pitch(), 0.1F, 1e-6F);
+		EXPECT_NEAR(local.rotator().yaw(), 0.5F, 1e-6F);
+		EXPECT_NEAR(local.rotator().roll(), -0.2F, 1e-6F);
+		EXPECT_EQ(local.scale(), (math::Vector3f32 { 3.F, 2.F, 1.F }));
+	}
+
+	TEST(HierarchyComponentDeathTest, SetLocalTransformsRejectsSpansOfDifferentSize) {
+		auto a = make();
+
+		const auto components = std::array<ptr<HierarchyComponent>, 1> { &a };
+
+		const auto next = std::array { Transform {}, Transform {} };
+
+		EXPECT_DEATH(HierarchyComponent::setLocalTransforms(components, next), "");
+	}
+
+	/**/
+
+	namespace {
+		void hydrateFrom(ref<BufferArchive> archive_, ref<HierarchyComponent> target_) {
+			archive_.seek(0);
+			auto ctx = LoadContext { static_cast<u64>(archive_.totalSize()) };
+			const auto root = RootScopedSlot { archive_, ScopedSlotStateFlag::eClean, &ctx };
+
+			access::Structure<HierarchyComponent>::hydrate(root.asStruct(), target_);
+		}
 	}
 }

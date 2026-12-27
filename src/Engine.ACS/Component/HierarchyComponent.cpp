@@ -57,6 +57,21 @@ ref<Transform> HierarchyComponent::getLocalTransform() noexcept {
 	return _localTransform;
 }
 
+void HierarchyComponent::setLocalTransform(ref<const Transform> next_) noexcept {
+	_localTransform = next_;
+}
+
+void HierarchyComponent::setLocalTransforms(
+	std::span<const ptr<HierarchyComponent>> components_,
+	std::span<const Transform> next_
+) noexcept {
+	::hg::assertrt(components_.size() == next_.size());
+
+	for (auto i = 0uLL; i < components_.size(); ++i) {
+		components_[i]->setLocalTransform(next_[i]);
+	}
+}
+
 namespace {
 	using Matrix3 = std::array<float, 9>;
 
@@ -199,8 +214,11 @@ void HierarchyComponent::setRelativeLocationAndRotator(
 	mref<math::Location> outerLocation_,
 	mref<math::Rotator> outerRotator_
 ) noexcept {
+	auto next = Transform { _localTransform };
+
 	if (not _parent) {
-		_localTransform.setLocationAndRotator(::hg::move(outerLocation_), ::hg::move(outerRotator_));
+		next.setLocationAndRotator(::hg::move(outerLocation_), ::hg::move(outerRotator_));
+		setLocalTransform(next);
 		return;
 	}
 
@@ -210,13 +228,15 @@ void HierarchyComponent::setRelativeLocationAndRotator(
 	// A rotation is inverted by its transpose.
 	const auto innerRotation = multiply(transpose(parent.r), outerRotator_.asRotationMatrix());
 
-	_localTransform.setLocationAndRotator(math::Location { innerLocation }, math::Rotator::fromRotationMatrix(innerRotation));
+	next.setLocationAndRotator(math::Location { innerLocation }, math::Rotator::fromRotationMatrix(innerRotation));
+	setLocalTransform(next);
 }
 
 math::Location HierarchyComponent::getUniverseLocation() const noexcept {
 	if (not _parent) {
 		return _localTransform.location();
 	}
+
 	return math::Location { accumulate(this).t };
 }
 
@@ -224,6 +244,7 @@ math::Rotator HierarchyComponent::getUniverseRotator() const noexcept {
 	if (not _parent) {
 		return _localTransform.rotator();
 	}
+
 	return math::Rotator::fromRotationMatrix(accumulate(this).r);
 }
 
