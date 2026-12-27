@@ -19,7 +19,7 @@ export namespace hg::engine::accel::lang::ir {
 	 *   Builtin targets (`position`, `frag_depth`) always count as kept.
 	 * - Statements of a kept function: an assignment to a kept output, a builtin or anything but a local is live,
 	 *   as is a `return` and the body root. Any statement (assignment, `if`/`when` condition, call statement, local
-	 *   definition) whose expressions call a function that may write such a target is live. A local definition (`let x`, `x = ...`, `x.y = ...`) is live if a live statement reads `x` (by name,
+	 *   definition) whose expressions call a function that may write such a target or `discard` is live. A local definition (`let x`, `x = ...`, `x.y = ...`) is live if a live statement reads `x` (by name,
 	 *   ignoring scopes: sound, may keep too much); a block, `if` or `when` is live if a child is. Dead ones go.
 	 * - Functions: `main` and, transitively, every function called from a live statement of a kept function. Without
 	 *   a `main` with body, no function is kept.
