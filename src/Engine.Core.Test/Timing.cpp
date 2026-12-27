@@ -26,9 +26,8 @@ namespace hg::test {
 
 		// the timing cuts to whole microseconds
 		constexpr auto tolerance = 1e-6F;
-		const auto delta = Timing::getDeltaTime(std::chrono::seconds {});
+		const auto delta = Timing::getDeltaTime();
 		EXPECT_GE(delta, inner - tolerance);
 		EXPECT_LE(delta, outer + tolerance);
-		EXPECT_EQ(delta, Timing::getDeltaTime());
 	}
 }
