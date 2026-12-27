@@ -12,6 +12,8 @@ using namespace hg::engine::serialization;
 using namespace hg::engine::resource;
 using namespace hg;
 
+static_assert(std::is_same_v<decltype(std::declval<ref<HierarchyComponent>>().getLocalTransform()), ref<const Transform>>);
+
 namespace HeliogrimApi {
 	namespace {
 		[[nodiscard]] HierarchyComponent make(ptr<HierarchyComponent> parent_ = nullptr, ptr<Actor> owner_ = nullptr) {
