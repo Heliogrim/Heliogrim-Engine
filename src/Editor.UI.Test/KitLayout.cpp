@@ -5,6 +5,8 @@
 #include <Editor.UI.Panel/Kit/KitGalleryPanel.hpp>
 #include <Editor.UI.Theme/EditorTheme.hpp>
 #include <Editor.UI.Theme/EditorTokens.hpp>
+#include <Engine.Reflow.Uikit/UikitComponentNames.hpp>
+#include <Engine.Reflow.Uikit/Desc/Surface.hpp>
 #include <Engine.Reflow.Uikit/Exp/ActionButton.hpp>
 #include <Engine.Reflow.Uikit/Molecule/Input/FieldLabel.hpp>
 #include <Engine.Reflow.Uikit/Molecule/Layout/Stack.hpp>
@@ -40,6 +42,75 @@ namespace hg::test {
 
 				ReflowEngine::tick(state, provider, clone(ctx));
 				return provider;
+			}
+
+			// The widgets of the gallery section with this caption
+			static Vector<sptr<Widget>> sectionOf(ref<const Vector<sptr<Widget>>> all_, const StringView title_) {
+				auto result = Vector<sptr<Widget>> {};
+				for (const auto& widget : all_) {
+					const auto kids = widget->children();
+					if (Cast<uikit::VerticalLayout>(widget) == nullptr || not kids || kids->empty()) {
+						continue;
+					}
+
+					const auto caption = Cast<uikit::Text>((*kids)[0]);
+					if (caption != nullptr && caption->getText() == title_) {
+						collect(widget, result);
+					}
+				}
+				return result;
+			}
+
+			template <typename Widget_>
+			static Vector<sptr<Widget_>> allOf(ref<const Vector<sptr<Widget>>> widgets_) {
+				auto result = Vector<sptr<Widget_>> {};
+				for (const auto& widget : widgets_) {
+					if (auto cast = Cast<Widget_>(widget)) {
+						result.push_back(::hg::move(cast));
+					}
+				}
+				return result;
+			}
+
+			// The content in a window with a router, so hover and click take the path they take in the editor
+			struct Mounted {
+				sptr<Window> window;
+				sptr<uikit::ThemeProvider> provider;
+				EventRouter router;
+				ReflowState state;
+				LayoutContext context { math::vec2 { 0.F }, math::vec2 { 800.F, 8000.F }, 1.F };
+
+				void tick() {
+					ReflowEngine::tick(state, window, clone(context));
+				}
+
+				[[nodiscard]] static math::vec2 centerOf(ref<const sptr<Widget>> widget_) {
+					const auto& layout = widget_->getLayoutState();
+					return layout.layoutOffset + layout.layoutSize * 0.5F;
+				}
+
+				void hover(const math::vec2 at_) {
+					router.route(window, engine::input::event::MouseMoveEvent { at_, math::fvec2 { 0.F }, 0u, 0u });
+				}
+
+				void click(const math::vec2 at_) {
+					hover(at_);
+					const auto at = math::ivec2 { static_cast<s32>(at_.x), static_cast<s32>(at_.y) };
+					router.route(window, engine::input::event::MouseButtonEvent { at, 1u, true, 0u });
+					router.route(window, engine::input::event::MouseButtonEvent { at, 1u, false, 0u });
+					tick();
+				}
+			};
+
+			uptr<Mounted> mountWindow(ref<const sptr<Widget>> content_) {
+				auto mounted = make_uptr<Mounted>();
+				mounted->provider = mount(content_);
+				mounted->window = make_sptr<Window>();
+				mounted->window->setClientSize(math::vec2 { 800.F, 8000.F });
+				mounted->window->setContent(mounted->provider);
+				mounted->tick();
+				mounted->router.registerWindow(mounted->window);
+				return mounted;
 			}
 
 			// A root stretches to the viewport, so a field is measured inside a column as the shell places it.
@@ -109,6 +180,40 @@ namespace hg::test {
 				for (const auto bit : { eFocus, eHover, ePress, eDisable }) {
 					EXPECT_EQ(hasState(widget_, bit), std::ranges::contains(expected_, bit)) << widget_->getTag();
 				}
+			}
+
+			// The input a field row edits, the first one for a unit field.
+			static sptr<InputBase> inputOf(const sptr<Widget>& row_) {
+				auto parts = Vector<sptr<Widget>> {};
+				collect(row_, parts);
+				for (const auto& part : parts) {
+					if (const auto input = asAnyInput(part)) {
+						return input;
+					}
+				}
+				return nullptr;
+			}
+
+			// InputBase itself has no type id to cast to.
+			template <typename... Inputs_>
+			static sptr<InputBase> asInput(const sptr<Widget>& widget_) {
+				auto input = sptr<InputBase> {};
+				((input = input ? input : sptr<InputBase> { Cast<Inputs_>(widget_) }), ...);
+				return input;
+			}
+
+			static sptr<InputBase> asAnyInput(const sptr<Widget>& widget_) {
+				return asInput<
+					uikit::InputFloat, uikit::InputText, uikit::InputSegment,
+					uikit::InputCheckbox, uikit::InputSwitch, uikit::InputDropdown
+				>(widget_);
+			}
+
+			// Mixed is known to the typed inputs only
+			template <typename... Inputs_>
+			static bool isMixedInput(const sptr<Widget>& widget_) {
+				const auto mixed = [](const auto& input_) { return input_ != nullptr && input_->isMixed(); };
+				return (mixed(Cast<Inputs_>(widget_)) || ...);
 			}
 
 			static bool isLabelStack(const sptr<Widget>& widget_) {
@@ -388,6 +493,78 @@ namespace hg::test {
 		}
 	}
 
+	TEST_F(KitLayout, MixedSegmentLineSitsOnTheTrackEdgeAndMovesNothing) {
+		const auto& t = editor::ui::editorTokens;
+		ctx.localSize = math::vec2 { 300.F, 120.F };
+		auto group = uikit::makeSegmentGroup(Vector<String> { "Local", "World", "Parent" });
+		group->select(None);
+		const auto& parts = *(*group->children())[1]->children();
+		const auto provider = mountField(group);
+		ASSERT_FLOAT_EQ(group->getLayoutState().layoutSize.y, t.size.control);
+
+		// per segment: the item, its surface and its text
+		const auto rects = [&parts] {
+			auto result = Vector<math::vec2> {};
+			for (const auto index : { 1uz, 3uz, 5uz }) {
+				const auto& layers = *parts[index]->children();
+				for (const auto& widget : { parts[index], layers[0], layers[1] }) {
+					result.emplace_back(widget->getLayoutState().layoutOffset);
+					result.emplace_back(widget->getLayoutState().layoutSize);
+				}
+			}
+			return result;
+		};
+		const auto unmarked = rects();
+
+		group->mark(Vector<u32> { 0u, 2u });
+		ReflowEngine::tick(state, provider, clone(ctx));
+
+		const auto marked = rects();
+		ASSERT_EQ(marked.size(), unmarked.size());
+		for (auto i = 0uz; i < marked.size(); ++i) {
+			EXPECT_FLOAT_EQ(marked[i].x, unmarked[i].x) << i;
+			EXPECT_FLOAT_EQ(marked[i].y, unmarked[i].y) << i;
+		}
+
+		const auto lineOf = [&parts](const std::size_t index_) {
+			const auto& layers = *parts[index_]->children();
+			return Cast<uikit::Surface>((*layers[2]->children())[0]);
+		};
+		for (const auto index : { 1uz, 5uz }) {
+			ASSERT_EQ(parts[index]->children()->size(), 3uz);
+			const auto& item = parts[index]->getLayoutState();
+			const auto& track = group->getLayoutState();
+			const auto& line = lineOf(index)->getLayoutState();
+			EXPECT_FLOAT_EQ(line.layoutSize.x, t.size.mixedGlyphWidth);
+			EXPECT_FLOAT_EQ(line.layoutSize.y, t.size.mixedGlyphHeight);
+			EXPECT_FLOAT_EQ(line.layoutOffset.x + line.layoutSize.x * 0.5F, item.layoutOffset.x + item.layoutSize.x * 0.5F);
+			EXPECT_FLOAT_EQ(line.layoutOffset.y + line.layoutSize.y, track.layoutOffset.y + track.layoutSize.y);
+
+			// surface and text stay inside the border and the padding of the track
+			const auto inset = t.size.segmentPad + t.size.border;
+			for (const auto layer : { 0uz, 1uz }) {
+				const auto& box = (*parts[index]->children())[layer]->getLayoutState();
+				EXPECT_FLOAT_EQ(box.layoutOffset.y, track.layoutOffset.y + inset) << layer;
+				EXPECT_FLOAT_EQ(box.layoutSize.y, t.size.control - 2.F * inset) << layer;
+			}
+		}
+
+		const auto toggle = uikit::makeToggle();
+		toggle->setMixed(true);
+		toggle->setEnabled(false);
+		const auto toggleProvider = mount(toggle);
+		const auto row = Cast<uikit::HorizontalLayout>((*toggle->children())[1]);
+		const auto knob = Cast<uikit::Surface>((*row->children())[1]);
+
+		const auto enabledTint = lineOf(1uz)->getStyleAttributes().valueOf<attr::PaintStyle::tint>();
+		group->setEnabled(false);
+		EXPECT_NE(lineOf(1uz)->getStyleAttributes().valueOf<attr::PaintStyle::tint>(), enabledTint);
+		EXPECT_EQ(
+			lineOf(1uz)->getStyleAttributes().valueOf<attr::PaintStyle::tint>(),
+			knob->getStyleAttributes().valueOf<attr::PaintStyle::tint>()
+		);
+	}
+
 	TEST_F(KitLayout, CheckboxAndToggleKeepSize) {
 		const auto& t = editor::ui::editorTokens;
 
@@ -473,11 +650,11 @@ namespace hg::test {
 		auto all = Vector<sptr<Widget>> {};
 		collect(gallery, all);
 
-		/* 4 variants x 2 sizes x 5 states, the live tooltip button and 3 reset buttons. */
-		EXPECT_EQ(count<uikit::ActionButton>(all), 44uz);
-		EXPECT_EQ(count<uikit::SegmentGroup>(all), 3uz);
-		EXPECT_EQ(count<uikit::Checkbox>(all), 30uz);
-		EXPECT_EQ(count<uikit::Toggle>(all), 8uz);
+		/* 4 variants x 2 sizes x 5 states, the live tooltip button and the reset button of 36 field rows. */
+		EXPECT_EQ(count<uikit::ActionButton>(all), 77uz);
+		EXPECT_EQ(count<uikit::SegmentGroup>(all), 8uz);
+		EXPECT_EQ(count<uikit::Checkbox>(all), 35uz);
+		EXPECT_EQ(count<uikit::Toggle>(all), 13uz);
 		EXPECT_EQ(countSurfaces(all, { Names::chip }), 2uz);
 		EXPECT_EQ(countSurfaces(all, { Names::badge, Names::badgeBad, Names::badgeWarn, Names::badgeOk, Names::badgeInfo }), 5uz);
 		EXPECT_EQ(countSurfaces(all, { Names::dot, Names::dotOk, Names::dotWarn, Names::dotBad, Names::dotInfo }), 5uz);
@@ -526,18 +703,10 @@ namespace hg::test {
 			expectStates(row[3], { eDisable });
 		}
 
-		/* 4 states, invalid, clamped, the scrub, the mixed and the changed sample. */
-		EXPECT_EQ(count<uikit::InputFloat>(all), 9uz);
-		EXPECT_EQ(count<uikit::InputText>(all), 3uz);
-
-		/* Both mixed samples and the changed one have a default, so all three labels mark a change. */
-		EXPECT_EQ(count<uikit::FieldLabel>(all), 3uz);
-		for (const auto& widget : all) {
-			if (const auto label = Cast<uikit::FieldLabel>(widget)) {
-				EXPECT_TRUE(hasState(label->labelText(), eSelected));
-				EXPECT_FLOAT_EQ(label->getLayoutState().layoutSize.x, label->labelText()->getText() == "Name" ? 120.F : 160.F);
-			}
-		}
+		/* 4 states, invalid, clamped and the scrub, then 5 number rows, 5 unit fields and the rejected entry. */
+		EXPECT_EQ(count<uikit::InputFloat>(all), 18uz);
+		EXPECT_EQ(count<uikit::InputText>(all), 7uz);
+		EXPECT_EQ(count<uikit::FieldLabel>(all), 36uz);
 
 		const auto fieldRows = rowsOf<uikit::InputFloat>(all);
 		ASSERT_EQ(fieldRows.size(), 1uz);
@@ -556,7 +725,19 @@ namespace hg::test {
 			EXPECT_FLOAT_EQ(host->getLayoutAttributes().template valueOf<attr::BoxLayout::minWidth>().value, width_);
 			EXPECT_FLOAT_EQ(host->getLayoutAttributes().template valueOf<attr::BoxLayout::maxWidth>().value, width_);
 		};
+		// A field row sizes its control itself
+		auto inRows = Vector<sptr<Widget>> {};
 		for (const auto& widget : all) {
+			if (Cast<uikit::FieldRow>(widget) != nullptr) {
+				collect(widget, inRows);
+			}
+		}
+
+		for (const auto& widget : all) {
+			if (std::ranges::contains(inRows, widget)) {
+				continue;
+			}
+
 			if (const auto number = Cast<uikit::InputFloat>(widget)) {
 				expectField(number, 160.F);
 				invalidFields += hasState(widget, eInvalid);
@@ -570,6 +751,27 @@ namespace hg::test {
 
 		EXPECT_EQ(invalidFields, 1uz);
 		EXPECT_EQ(warningFields, 1uz);
+
+		/* A field row keeps its height and the control in it is not collapsed. */
+		for (const auto& row : allOf<uikit::FieldRow>(all)) {
+			EXPECT_GT(row->getLayoutState().layoutSize.y, 0.F);
+
+			auto subtree = Vector<sptr<Widget>> {};
+			collect(row, subtree);
+			for (const auto& widget : subtree) {
+				if (const auto number = Cast<uikit::InputFloat>(widget)) {
+					/* In a unit field the frame has the ring room, not the number. */
+					const auto framed = countSurfaces(subtree, { Names::unitFieldLine }) != 0uz;
+					EXPECT_FLOAT_EQ(number->getContent()->getLayoutState().layoutSize.y, framed ? 28.F : 34.F);
+
+				} else if (const auto text = Cast<uikit::InputText>(widget)) {
+					EXPECT_FLOAT_EQ(text->getContent()->getLayoutState().layoutSize.y, 34.F);
+
+				} else if (asAnyInput(widget) != nullptr || Cast<uikit::CodeLink>(widget) != nullptr) {
+					EXPECT_GT(widget->getLayoutState().layoutSize.y, 0.F) << widget->getTag();
+				}
+			}
+		}
 
 		/* Every primitive lays out with a height, every row fits the panel. */
 		// Without a font the reset glyph has no line height, so neither has the reset button around it.
@@ -607,7 +809,16 @@ namespace hg::test {
 			}
 
 			if (Cast<uikit::HorizontalLayout>(widget) != nullptr) {
-				if (sized) {
+				// In a field row only a layout around a control has a height, the label cell is text
+				auto subtree = Vector<sptr<Widget>> {};
+				collect(widget, subtree);
+				const auto textOnly = std::ranges::contains(inRows, widget) && std::ranges::none_of(
+					subtree,
+					[](const auto& w_) {
+						return Cast<uikit::InputFloat>(w_) != nullptr || Cast<uikit::InputText>(w_) != nullptr;
+					}
+				);
+				if (sized && not textOnly) {
 					EXPECT_GT(widget->getLayoutState().layoutSize.y, 0.F);
 				}
 
@@ -645,8 +856,326 @@ namespace hg::test {
 			}
 		}
 
-		/* 44 buttons, 30 checkboxes, 8 toggles, 2 chips, 5 badges and 3 kbds. */
-		EXPECT_EQ(checkedRoots, 44uz + 30uz + 8uz + 2uz + 5uz + 3uz);
+		/* 77 buttons, 35 checkboxes, 13 toggles, 2 chips, 5 badges and 3 kbds. */
+		EXPECT_EQ(checkedRoots, 77uz + 35uz + 13uz + 2uz + 5uz + 3uz);
+	}
+
+	TEST_F(KitLayout, GalleryShowsEveryFormControl) {
+		ctx.localSize = math::vec2 { 800.F, 600.F };
+		auto service = uikit::TooltipService {};
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+
+		mount(gallery);
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+
+		/* 8 form rows, then 7 mixed, 7 without value, 14 disabled or read-only and the rejected entry. */
+		EXPECT_EQ(count<uikit::FieldRow>(all), 37uz);
+		EXPECT_EQ(count<uikit::InputSegment>(all), 5uz);
+		EXPECT_EQ(count<uikit::InputCheckbox>(all), 5uz);
+		EXPECT_EQ(count<uikit::InputSwitch>(all), 5uz);
+		EXPECT_EQ(count<uikit::InputDropdown>(all), 10uz);
+		EXPECT_EQ(count<uikit::CodeLink>(all), 1uz);
+
+		auto rows = Vector<sptr<Widget>> {};
+		std::ranges::copy_if(
+			all,
+			std::back_inserter(rows),
+			[](const auto& w_) { return Cast<uikit::FieldRow>(w_) != nullptr; }
+		);
+		ASSERT_EQ(rows.size(), 37uz);
+
+		// Only the number starts off its default, so only its label is marked
+		const auto form = allOf<uikit::FieldRow>(sectionOf(all, "Form rows"));
+		ASSERT_EQ(form.size(), 8uz);
+		for (auto i = 0uz; i < 7uz; ++i) {
+			const auto input = inputOf(form[i]);
+			ASSERT_NE(input, nullptr);
+			EXPECT_EQ(input->isChanged(), i == 0uz) << i;
+
+			auto subtree = Vector<sptr<Widget>> {};
+			collect(form[i], subtree);
+			const auto labels = allOf<uikit::FieldLabel>(subtree);
+			ASSERT_EQ(labels.size(), 1uz);
+			EXPECT_EQ(hasState(labels[0]->labelText(), InteractiveStateFlagBits::eSelected), i == 0uz) << i;
+		}
+		EXPECT_EQ(inputOf(form[7]), nullptr);
+
+		// Property rows use the lamp checkbox
+		auto lamps = 0uz;
+		auto ticks = 0uz;
+		for (const auto& widget : sectionOf(all, "Form rows")) {
+			if (const auto surface = Cast<uikit::Surface>(widget)) {
+				lamps += surface->component == uikit::UikitComponentNames::checkboxLamp;
+				ticks += surface->component == uikit::UikitComponentNames::checkboxTick;
+			}
+		}
+		EXPECT_EQ(lamps, 1uz);
+		EXPECT_EQ(ticks, 0uz);
+
+		// 6 rows with one input and the intensity row with its unit
+		auto mixed = 0uz;
+		for (const auto& widget : sectionOf(all, "Mixed")) {
+			if (asAnyInput(widget) == nullptr) {
+				continue;
+			}
+
+			++mixed;
+			EXPECT_TRUE((isMixedInput<
+				uikit::InputFloat, uikit::InputText, uikit::InputSegment,
+				uikit::InputCheckbox, uikit::InputSwitch, uikit::InputDropdown
+			>(widget))) << widget->getTag();
+		}
+		EXPECT_EQ(mixed, 8uz);
+
+		// the segment row names two of its three values
+		const auto segments = allOf<uikit::SegmentGroup>(sectionOf(all, "Mixed"));
+		ASSERT_EQ(segments.size(), 1uz);
+		EXPECT_FLOAT_EQ(segments[0]->getLayoutState().layoutSize.y, editor::ui::editorTokens.size.control);
+		const auto& segmentParts = *(*segments[0]->children())[1]->children();
+		for (const auto index : { 0uz, 1uz, 2uz }) {
+			const auto& layers = *segmentParts[2uz * index + 1uz]->children();
+			ASSERT_EQ(layers.size(), 3uz);
+			const auto line = Cast<uikit::Surface>((*layers[2]->children())[0]);
+			const auto marked = line->component == String { uikit::UikitComponentNames::checkboxMixed };
+			EXPECT_EQ(marked, index != 1uz) << index;
+		}
+
+		auto missing = 0uz;
+		for (const auto& widget : sectionOf(all, "No value")) {
+			if (const auto input = asAnyInput(widget)) {
+				++missing;
+				// enable() lifts a disable(), a missing source stays
+				input->enable();
+				EXPECT_FALSE(input->isEnabled()) << widget->getTag();
+			}
+		}
+		EXPECT_EQ(missing, 8uz);
+
+		const auto locked = allOf<uikit::FieldRow>(sectionOf(all, "Disabled and read-only"));
+		ASSERT_EQ(locked.size(), 14uz);
+		auto lockedInputs = 0uz;
+		for (auto i = 0uz; i < 14uz; ++i) {
+			auto subtree = Vector<sptr<Widget>> {};
+			collect(locked[i], subtree);
+			for (const auto& widget : subtree) {
+				if (const auto input = asAnyInput(widget)) {
+					++lockedInputs;
+					EXPECT_EQ(input->isEnabled(), i >= 7uz) << i;
+					EXPECT_EQ(input->isReadOnly(), i >= 7uz) << i;
+				}
+			}
+		}
+		EXPECT_EQ(lockedInputs, 16uz);
+
+		const auto rejected = inputOf(rows[36]);
+		ASSERT_NE(rejected, nullptr);
+		EXPECT_FALSE(rejected->message().empty());
+		EXPECT_FLOAT_EQ(Cast<uikit::InputFloat>(rejected)->value(), 2.F);
+
+		// 6 px between the field border and the message, a row without a message stays 34 px high
+		auto parts = Vector<sptr<Widget>> {};
+		collect(rows[36], parts);
+		const auto message = std::ranges::find_if(parts, [&](const auto& widget_) {
+			const auto text = Cast<uikit::Text>(widget_);
+			return text != nullptr && text->getText() == rejected->message();
+		});
+		ASSERT_NE(message, parts.end());
+
+		const auto& field = rejected->getLayoutState();
+		const auto& line = (*message)->getLayoutState();
+		// Without a font the text has no height, so the message ends where its first line starts
+		const auto borderBottom = field.layoutOffset.y + field.layoutSize.y - editor::ui::editorTokens.size.fieldRingSpace;
+		EXPECT_FLOAT_EQ(line.layoutOffset.y + line.layoutSize.y - borderBottom, 6.F);
+		EXPECT_FLOAT_EQ(rows[36]->getLayoutState().layoutSize.y, 34.F + line.layoutSize.y);
+		EXPECT_FLOAT_EQ(rows[0]->getLayoutState().layoutSize.y, 34.F);
+	}
+
+	TEST_F(KitLayout, FieldsWithoutValueKeepTheSizeOfFilledOnes) {
+		// arrange
+		ctx.localSize = math::vec2 { 800.F, 600.F };
+		auto service = uikit::TooltipService {};
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+
+		// act
+		mount(gallery);
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+
+		// assert
+		const auto inputsOf = [&](const StringView section_) {
+			auto inputs = Vector<sptr<Widget>> {};
+			for (const auto& widget : sectionOf(all, section_)) {
+				if (asAnyInput(widget) != nullptr) {
+					inputs.push_back(widget);
+				}
+			}
+			return inputs;
+		};
+		const auto filled = inputsOf("Form rows");
+		const auto missing = inputsOf("No value");
+
+		ASSERT_EQ(filled.size(), 8uz);
+		ASSERT_EQ(missing.size(), filled.size());
+		// Without a font only a width that ignores the value shows it: number, text and dropdown fill like the segment
+		for (const auto i : { 0uz, 1uz, 5uz }) {
+			EXPECT_FLOAT_EQ(filled[i]->getLayoutState().layoutSize.x, filled[2]->getLayoutState().layoutSize.x) << i;
+		}
+		for (auto i = 0uz; i < filled.size(); ++i) {
+			const auto expected = filled[i]->getLayoutState().layoutSize;
+			const auto actual = missing[i]->getLayoutState().layoutSize;
+			EXPECT_FLOAT_EQ(actual.x, expected.x) << i << " " << missing[i]->getTag();
+			EXPECT_FLOAT_EQ(actual.y, expected.y) << i << " " << missing[i]->getTag();
+		}
+	}
+
+	TEST_F(KitLayout, UnitFieldsAreOneFrameAsWideAsANumberField) {
+		// arrange
+		using Names = uikit::UikitComponentNames;
+		const auto& sz = editor::ui::editorTokens.size;
+		ctx.localSize = math::vec2 { 800.F, 600.F };
+		auto service = uikit::TooltipService {};
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+
+		// act
+		mount(gallery);
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+
+		// assert
+		const auto formRows = allOf<uikit::FieldRow>(sectionOf(all, "Form rows"));
+		const auto numberWidth = inputOf(formRows[0])->getLayoutState().layoutSize.x;
+		auto frames = 0uz;
+		for (const auto& line : all) {
+			if (not isSurfaceOf(line, Names::unitFieldLine)) {
+				continue;
+			}
+
+			++frames;
+			const auto row = line->parent();
+			const auto frame = row->parent();
+			EXPECT_FLOAT_EQ(frame->getLayoutState().layoutSize.x, numberWidth);
+			EXPECT_FLOAT_EQ(frame->getLayoutState().layoutSize.y, sz.fieldHostHeight);
+			EXPECT_FLOAT_EQ((*frame->children())[0]->getLayoutState().layoutSize.y, sz.control);
+			const auto& unit = (*row->children())[2]->getLayoutState();
+			EXPECT_FLOAT_EQ(line->getLayoutState().layoutSize.x + unit.layoutSize.x, 78.F);
+
+			auto subtree = Vector<sptr<Widget>> {};
+			collect(frame, subtree);
+			const auto surfaces = std::ranges::count_if(
+				subtree,
+				[](const auto& widget_) { return isSurfaceOf(widget_, Names::field); }
+			);
+			EXPECT_EQ(surfaces, 1);
+		}
+		// Form rows, Mixed, No value and the two locked rows
+		EXPECT_EQ(frames, 5uz);
+	}
+
+	TEST_F(KitLayout, FormRowsKeepTheirSizeOnHoverAndFocus) {
+		using enum InteractiveStateFlagBits;
+		ctx.localSize = math::vec2 { 800.F, 600.F };
+		auto service = uikit::TooltipService {};
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto provider = mount(gallery);
+		ReflowEngine::tick(state, provider, clone(ctx));
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+
+		auto parts = Vector<sptr<Widget>> {};
+		for (const auto& widget : all) {
+			if (Cast<uikit::FieldRow>(widget) != nullptr) {
+				EXPECT_FLOAT_EQ(widget->getLayoutState().layoutSize.x, 376.F);
+				parts.push_back(widget);
+				collect(widget, parts);
+			}
+		}
+		auto before = Vector<std::pair<math::vec2, math::vec2>> {};
+		for (const auto& part : parts) {
+			before.emplace_back(part->getLayoutState().layoutOffset, part->getLayoutState().layoutSize);
+		}
+
+		for (const auto& part : parts) {
+			part->setStyleState(eHover, true);
+			part->setStyleState(eFocus, true);
+		}
+		ReflowEngine::tick(state, provider, clone(ctx));
+		ReflowEngine::tick(state, provider, clone(ctx));
+
+		ASSERT_FALSE(parts.empty());
+		for (auto i = 0uz; i < parts.size(); ++i) {
+			EXPECT_EQ(parts[i]->getLayoutState().layoutOffset, before[i].first) << parts[i]->getTag();
+			EXPECT_EQ(parts[i]->getLayoutState().layoutSize, before[i].second) << parts[i]->getTag();
+		}
+	}
+
+	TEST_F(KitLayout, DisabledFieldShowsTooltip) {
+		using namespace std::chrono_literals;
+		auto service = uikit::TooltipService {};
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto mounted = mountWindow(gallery);
+		mounted->router.addObserver(&service);
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+		const auto rows = allOf<uikit::FieldRow>(sectionOf(all, "Disabled and read-only"));
+		ASSERT_EQ(rows.size(), 14uz);
+		auto now = std::chrono::steady_clock::time_point {} + 1000s;
+
+		// The sentence of the tooltip which hovering the row opens
+		const auto hoverText = [&](ref<const sptr<uikit::FieldRow>> row_) {
+			mounted->hover(Mounted::centerOf(row_));
+			service.tick(now);
+			service.tick(now + 500ms);
+
+			auto text = String {};
+			if (service.isOpen()) {
+				auto tooltip = Vector<sptr<Widget>> {};
+				collect(mounted->window->layers().back()->host.lock(), tooltip);
+				for (const auto& part : allOf<uikit::Text>(tooltip)) {
+					text += part->getText();
+				}
+			}
+
+			mounted->hover(math::vec2 { 799.F, 7999.F });
+			now += 10s;
+			service.tick(now);
+			return text;
+		};
+
+		const auto disabled = hoverText(rows[0]);
+		const auto readOnly = hoverText(rows[7]);
+		EXPECT_FALSE(disabled.empty());
+		EXPECT_FALSE(readOnly.empty());
+		EXPECT_NE(disabled, readOnly);
+		for (auto i = 0uz; i < 14uz; ++i) {
+			EXPECT_EQ(hoverText(rows[i]), i < 7uz ? disabled : readOnly) << i;
+		}
+
+		mounted->router.removeObserver(&service);
+	}
+
+	TEST_F(KitLayout, CodeLinkCountsOpens) {
+		auto service = uikit::TooltipService {};
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto mounted = mountWindow(gallery);
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+		const auto section = sectionOf(all, "Form rows");
+		const auto links = allOf<uikit::CodeLink>(section);
+		ASSERT_EQ(links.size(), 1uz);
+		const auto shows = [&](const StringView text_) {
+			return std::ranges::any_of(
+				allOf<uikit::Text>(section),
+				[&](const auto& part_) { return part_->getText() == text_; }
+			);
+		};
+		ASSERT_TRUE(shows("Opened 0 times"));
+
+		mounted->click(Mounted::centerOf(links[0]));
+		EXPECT_TRUE(shows("Opened 1 time"));
+
+		mounted->click(Mounted::centerOf(links[0]));
+		EXPECT_TRUE(shows("Opened 2 times"));
 	}
 
 	TEST_F(KitLayout, FieldMessageStartsAtTheFieldBorder) {
