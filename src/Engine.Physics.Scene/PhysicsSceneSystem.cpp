@@ -16,7 +16,9 @@ static void registerTypeMappings(ref<PhysicsSceneRegistry> registry_);
 
 /**/
 
-PhysicsSceneSystem::PhysicsSceneSystem() = default;
+PhysicsSceneSystem::PhysicsSceneSystem() {
+	registerTypeMappings(_registry);
+}
 
 PhysicsSceneSystem::~PhysicsSceneSystem() = default;
 
@@ -36,8 +38,6 @@ void PhysicsSceneSystem::prepare() {
 
 	// shortcut: the world origin is the universe origin until a spawn-point source exists (P7)
 	_world = Physics::get()->backend().makeWorld({ .origin = math::WorldPosition {}, .limits = {} });
-
-	registerTypeMappings(_registry);
 }
 
 void PhysicsSceneSystem::cleanup() {

@@ -81,6 +81,22 @@ namespace hg::test {
 		// the harness destroys the backend afterwards, which asserts on any live world or shape
 	}
 
+	TEST_F(PhysicsSceneTest, PrepareAfterCleanupAddsOneBodyPerComponent) {
+
+		_system.prepare();
+		_system.cleanup();
+		_system.prepare();
+		addBox();
+
+		auto& shapes = _harness.physics().backend().shapes();
+		const auto probe = shapes.acquire(ShapeDesc { .kind = ShapeKind::eSphere, .radius = 0.5F });
+		auto bodies = Vector<BodyHandle> {};
+		_system.world()->overlap(probe, math::WorldPosition {}, math::fquaternion { 0.F, 0.F, 0.F, 1.F }, bodies);
+		shapes.release(probe);
+
+		EXPECT_EQ(bodies.size(), 1u);
+	}
+
 	TEST_F(PhysicsSceneTest, UpdateMovesTheBody) {
 
 		_system.prepare();
