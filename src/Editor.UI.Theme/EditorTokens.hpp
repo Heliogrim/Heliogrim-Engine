@@ -112,6 +112,9 @@ namespace hg::editor::ui {
 		f32 toastIcon = 16.F;
 		f32 segmentPad = 2.F;
 		f32 segmentGap = 2.F;
+		f32 dropdownPad = 4.F;
+		f32 dropdownTextPadX = 8.F;
+		f32 unitFieldWidth = 78.F;
 		f32 checkbox = 14.F;
 		f32 checkboxGap = 7.F;
 		f32 checkboxRing = 1.5F;

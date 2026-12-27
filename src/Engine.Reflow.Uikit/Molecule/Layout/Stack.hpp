@@ -57,4 +57,7 @@ namespace hg::engine::reflow::uikit {
 
 		[[nodiscard]] math::fvec2 getGrowFactor() const noexcept override;
 	};
+
+	// The child under the point by its last layout
+	[[nodiscard]] extern Opt<u32> childIndexAt(ref<const Vector<SharedPtr<Stack>>> children_, const math::vec2 point_);
 }

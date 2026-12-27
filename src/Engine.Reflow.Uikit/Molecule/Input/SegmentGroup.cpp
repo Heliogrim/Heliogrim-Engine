@@ -136,16 +136,7 @@ EventReply uikit::SegmentGroup::invokeOnKeyDown(ref<const KeyboardEvent> event_)
 }
 
 Opt<u32> uikit::SegmentGroup::itemAt(const math::vec2 point_) const {
-	for (auto index = 0u; index < _items.size(); ++index) {
-		const auto& state = _items[index]->getLayoutState();
-		const auto offset = state.layoutOffset;
-		const auto size = state.layoutSize;
-		if (point_.x >= offset.x && point_.x < offset.x + size.x && point_.y >= offset.y && point_.y < offset.y + size.y) {
-			return index;
-		}
-	}
-
-	return None;
+	return childIndexAt(_items, point_);
 }
 
 void uikit::SegmentGroup::pick(const u32 index_) {

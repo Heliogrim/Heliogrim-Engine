@@ -649,6 +649,41 @@ namespace hg::test {
 		EXPECT_EQ(checkedRoots, 44uz + 30uz + 8uz + 2uz + 5uz + 3uz);
 	}
 
+	TEST_F(KitLayout, FieldMessageStartsAtTheFieldBorder) {
+		// arrange
+		ctx.localSize = math::vec2 { 400.F, 200.F };
+		const auto rejectedNumber = [] {
+			auto number = uikit::makeInputFloat("m");
+			number->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 1., 4. });
+			number->setValue(2.);
+			number->setEditText("9");
+			number->updateValueAndValidity(true, true);
+			return number;
+		};
+		const auto plain = rejectedNumber();
+		const auto joined = rejectedNumber();
+		const auto unit = uikit::makeUnitField(joined, uikit::makeInputDropdown(Vector<String> { "lux" }));
+		const auto plainRow = uikit::makeFieldRow("Range"sv, plain);
+		const auto unitRow = uikit::makeFieldRow("Range"sv, joined, unit);
+		const auto column = make_sptr<uikit::VerticalLayout>();
+		column->addChild(plainRow);
+		column->addChild(unitRow);
+
+		// act
+		const auto provider = mount(column);
+		ReflowEngine::tick(state, provider, clone(ctx));
+
+		// assert
+		const auto textLeft = [](ref<const sptr<uikit::Text>> text_) {
+			return text_->getLayoutState().layoutOffset.x +
+				text_->getLayoutAttributes().valueOf<attr::BoxLayout::padding>().x;
+		};
+		ASSERT_FALSE(plain->message().empty());
+		ASSERT_FALSE(joined->message().empty());
+		EXPECT_FLOAT_EQ(textLeft(plainRow->messageText()), fieldParts(plain).well->getLayoutState().layoutOffset.x);
+		EXPECT_FLOAT_EQ(textLeft(unitRow->messageText()), (*unit->children())[0]->getLayoutState().layoutOffset.x);
+	}
+
 	TEST_F(KitLayout, EmptyFieldKeepsTheWidthOfItsColumn) {
 		// arrange
 		ctx.localSize = math::vec2 { 200.F, 120.F };

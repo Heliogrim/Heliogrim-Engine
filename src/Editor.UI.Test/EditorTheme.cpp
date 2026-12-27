@@ -227,6 +227,14 @@ namespace hg::test {
 		);
 	}
 
+	TEST(EditorTheme, DropdownRowsLeaveHoverToTheHighlight) {
+		const auto& t = editor::ui::editorTokens;
+		using enum InteractiveStateFlagBits;
+		const auto row = uikit::UikitComponentNames::dropdownRow;
+		EXPECT_EQ(resolvedTint(row, states({ eHover })), resolvedTint(row, states({})));
+		EXPECT_EQ(resolvedTint(row, states({ eSelected, eHover })), t.coal.n5);
+	}
+
 	TEST(EditorTheme, PressAndSelectionWinOverHover) {
 		const auto& t = editor::ui::editorTokens;
 		using enum InteractiveStateFlagBits;
@@ -394,6 +402,29 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(monoStyle.valueOf<attr::TextStyle::fontSize>(), 11.5F);
 		EXPECT_EQ(monoStyle.valueOf<attr::TextStyle::textEllipse>(), attr::TextEllipse::front);
 		EXPECT_EQ(monoStyle.valueOf<attr::TextStyle::caretColor>(), t.frost.v500);
+	}
+
+	TEST(EditorTheme, UnitFieldPartsReachTheLine) {
+		using N = uikit::UikitComponentNames;
+
+		const auto radius = resolvedPaint(N::unitFieldFill, {}).valueOf<attr::PaintStyle::borderRadius>();
+		const auto host = make_sptr<uikit::Surface>();
+		host->component = String { N::unitFieldFillHost };
+		mountThemed(host);
+
+		EXPECT_EQ(radius, (math::fvec4 { 0.F, 5.F, 5.F, 0.F }));
+		EXPECT_EQ(host->getLayoutAttributes().valueOf<attr::BoxLayout::padding>(), (Padding { 0.F, 1.F, 1.F, 1.F }));
+	}
+
+	// An input may have been themed with its own ring room before it joined the frame
+	TEST(EditorTheme, UnitFieldPartDropsTheRingRoom) {
+		const auto part = make_sptr<uikit::Surface>();
+		part->getLayoutAttributes().update<attr::BoxLayout::padding>(Padding { 3.F });
+		part->component = String { uikit::UikitComponentNames::unitFieldPart };
+
+		mountThemed(part);
+
+		EXPECT_EQ(part->getLayoutAttributes().valueOf<attr::BoxLayout::padding>(), Padding { 0.F });
 	}
 
 	TEST(EditorTheme, FieldRingFitsReservedSpace) {
