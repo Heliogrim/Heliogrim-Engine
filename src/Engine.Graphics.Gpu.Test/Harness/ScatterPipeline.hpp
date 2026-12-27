@@ -15,7 +15,7 @@ import std;
 #endif
 
 namespace hg::test::gpu {
-	/** The scatter pipeline; a caller that keeps one compiles once. It outlives its submissions. */
+	/** The pipelines of the upload block; a caller that keeps one compiles once. It outlives its submissions. */
 	class ScatterPipeline final {
 	public:
 		ScatterPipeline() = default;
@@ -36,9 +36,11 @@ namespace hg::test::gpu {
 
 	public:
 		rg::EffectRef effect = rg::makeSceneScatterEffect();
+		rg::EffectRef boundsEffect = rg::makeSceneBlockBoundsEffect();
 		engine::accel::VkPipelineBackend backend;
 		engine::accel::ArtifactStore artifacts;
 		uptr<engine::accel::PipelineCache> cache;
 		nmpt<const engine::accel::AccelerationPipeline> pipeline = nullptr;
+		nmpt<const engine::accel::AccelerationPipeline> boundsPipeline = nullptr;
 	};
 }

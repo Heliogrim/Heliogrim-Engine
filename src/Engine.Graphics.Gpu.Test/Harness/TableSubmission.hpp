@@ -62,7 +62,7 @@ namespace hg::test {
 
 			auto decl = Declaration {};
 			auto builder = BlockBuilder { decl };
-			declareSceneTableUpload(builder, options.scatter->effect, &inputs);
+			declareSceneTableUpload(builder, options.scatter->effect, options.scatter->boundsEffect, &inputs);
 
 			imports = ImportMap {};
 			importSceneTables(inputs, imports);
@@ -142,16 +142,22 @@ namespace hg::test {
 
 			pipelines.resize(compiled->passes().size());
 			moves = not inputs.scene.moves.empty();
-			if (moves) {
+			const auto bounds = not inputs.scene.bounds.empty();
+			if (moves || bounds) {
 				for (auto at = 0uz; at < pipelines.size(); ++at) {
 					const auto& pass = declaration.passes[compiled->passes()[at].index];
 					if (pass.effect == nullptr) {
 						continue;
 					}
 
-					// the upload block has one effect, the scatter
-					if (scatter.pipeline != nullptr) {
-						pipelines[at] = scatter.pipeline;
+					const auto isBounds = pass.effect == scatter.boundsEffect;
+					if (not (isBounds ? bounds : moves)) {
+						continue;
+					}
+
+					auto& kept = isBounds ? scatter.boundsPipeline : scatter.pipeline;
+					if (kept != nullptr) {
+						pipelines[at] = kept;
 						continue;
 					}
 
@@ -163,7 +169,7 @@ namespace hg::test {
 					desc.kind = pipelineKindOf(*pass.effect).value();
 					pipelines[at] = hg::await(scatter.cache->await(scatter.cache->request(desc, Urgency::eVisible))).value();
 					EXPECT_NE(pipelines[at], nullptr);
-					scatter.pipeline = pipelines[at];
+					kept = pipelines[at];
 				}
 			}
 
@@ -313,6 +319,9 @@ namespace hg::test {
 			finish();
 			if (moves) {
 				EXPECT_TRUE(inputs.scattered);
+			}
+			if (not inputs.scene.bounds.empty()) {
+				EXPECT_TRUE(inputs.bounded);
 			}
 
 			EXPECT_TRUE(owner.validation().messages().empty());

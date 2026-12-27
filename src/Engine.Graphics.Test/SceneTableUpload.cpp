@@ -55,25 +55,28 @@ namespace {
 }
 
 namespace hg::test {
-	TEST(SceneTableUpload, ScatterShaderParses) {
+	TEST(SceneTableUpload, ShadersParse) {
 		using namespace hg::engine::accel::lang::ir;
 
-		const auto effect = makeSceneScatterEffect();
-		ASSERT_TRUE(effect != nullptr);
-		ASSERT_EQ(effect->getStages().size(), 1uz);
+		for (const auto& [effect, pushWords] : {
+			std::pair { makeSceneScatterEffect(), 2u }, std::pair { makeSceneBlockBoundsEffect(), 3u }
+		}) {
+			ASSERT_TRUE(effect != nullptr);
+			ASSERT_EQ(effect->getStages().size(), 1uz);
 
-		// lowering and the validating emit need no device
-		auto lowered = lowerReferences(*effect->getStages()[0]->getIntermediate()->ir);
-		ASSERT_TRUE(lowered.has_value());
-		auto layout = assignLayout(computeInterface(*lowered), lowered->types, {});
-		ASSERT_EQ(layout.push.size(), 1uz);
-		EXPECT_EQ(layout.push[0].offset, 0u);
-		EXPECT_EQ(layout.push[0].size, 2 * sizeof(u32));
-		const auto emitted = spirv::emit(*lowered, layout, Tier::eDev);
-		for (const auto& diagnostic : emitted.diagnostics) {
-			ADD_FAILURE() << diagnostic.message();
+			// lowering and the validating emit need no device
+			auto lowered = lowerReferences(*effect->getStages()[0]->getIntermediate()->ir);
+			ASSERT_TRUE(lowered.has_value());
+			auto layout = assignLayout(computeInterface(*lowered), lowered->types, {});
+			ASSERT_EQ(layout.push.size(), 1uz);
+			EXPECT_EQ(layout.push[0].offset, 0u);
+			EXPECT_EQ(layout.push[0].size, pushWords * sizeof(u32));
+			const auto emitted = spirv::emit(*lowered, layout, Tier::eDev);
+			for (const auto& diagnostic : emitted.diagnostics) {
+				ADD_FAILURE() << diagnostic.message();
+			}
+			EXPECT_FALSE(emitted.words.empty());
 		}
-		EXPECT_FALSE(emitted.words.empty());
 	}
 
 	TEST(SceneTableUpload, ParseStageFailuresReturnNull) {
@@ -137,47 +140,63 @@ namespace hg::test {
 		expect(String { sceneTableImports[2] }.append(tableSourceSuffix), handle(3u), 16uLL, 1uLL);
 	}
 
-	TEST(SceneTableUpload, DeclaresTheThreePassesInOrder) {
+	TEST(SceneTableUpload, DeclaresTheFourPassesInOrder) {
 		auto inputs = SceneTableInputs {};
 		auto decl = Declaration {};
 		auto builder = BlockBuilder { decl };
-		declareSceneTableUpload(builder, makeSceneScatterEffect(), &inputs);
+		declareSceneTableUpload(builder, makeSceneScatterEffect(), makeSceneBlockBoundsEffect(), &inputs);
 
 		EXPECT_TRUE(decl.diagnostics.empty());
-		ASSERT_EQ(decl.passes.size(), 3uz);
+		ASSERT_EQ(decl.passes.size(), 4uz);
 		EXPECT_EQ(decl.passes[0].name, "sceneTableCopy");
 		EXPECT_EQ(decl.passes[0].kind, PassKind::eTransfer);
 		EXPECT_EQ(decl.passes[1].name, "sceneTableUpload");
 		EXPECT_EQ(decl.passes[1].kind, PassKind::eTransfer);
 		EXPECT_EQ(decl.passes[2].name, "scene::scatter");
 		EXPECT_EQ(decl.passes[2].kind, PassKind::eCompute);
+		EXPECT_EQ(decl.passes[3].name, "scene::blockBounds");
+		EXPECT_EQ(decl.passes[3].kind, PassKind::eCompute);
 	}
 
-	TEST(SceneTableUpload, ScatterBindingsResolve) {
+	TEST(SceneTableUpload, BindingsResolve) {
 		auto inputs = SceneTableInputs {};
 		auto graph = ExpandedGraph {};
 		auto builder = BlockBuilder { graph.declaration };
-		declareSceneTableUpload(builder, makeSceneScatterEffect(), &inputs);
+		declareSceneTableUpload(builder, makeSceneScatterEffect(), makeSceneBlockBoundsEffect(), &inputs);
 
 		auto source = StageInterfaces {};
 		for (const auto& diagnostic : bind(graph, source)) {
 			ADD_FAILURE() << diagnostic.message();
 		}
 
-		ASSERT_EQ(graph.declaration.passes.size(), 3uz);
-		const auto& resolved = graph.declaration.passes[2].resolved;
-		const auto expected = std::array {
+		ASSERT_EQ(graph.declaration.passes.size(), 4uz);
+		const auto expectBinds = [&](const size_t pass_, const std::span<const std::pair<StringView, StringView>> expected_) {
+			const auto& resolved = graph.declaration.passes[pass_].resolved;
+			EXPECT_EQ(resolved.size(), expected_.size());
+			for (const auto& [id, resource] : expected_) {
+				const auto found = std::ranges::find(resolved, id, &ResolvedBind::id);
+				ASSERT_NE(found, resolved.end());
+				EXPECT_EQ(graph.declaration.resources[found->view.handle.index].name, resource);
+			}
+		};
+
+		const auto scatter = std::array {
 			std::pair { StringView { "entries" }, StringView { sceneScatterEntriesImport } },
 			std::pair { StringView { "current" }, sceneTableImports[static_cast<u32>(SceneTable::eInstanceTransform)] },
 			std::pair { StringView { "previous" }, sceneTableImports[static_cast<u32>(SceneTable::eInstancePrevious)] },
 			std::pair { StringView { "stamps" }, sceneTableImports[static_cast<u32>(SceneTable::eInstanceStamps)] }
 		};
-		EXPECT_EQ(resolved.size(), expected.size());
-		for (const auto& [id, resource] : expected) {
-			const auto found = std::ranges::find(resolved, id, &ResolvedBind::id);
-			ASSERT_NE(found, resolved.end());
-			EXPECT_EQ(graph.declaration.resources[found->view.handle.index].name, resource);
-		}
+		expectBinds(2uz, scatter);
+
+		const auto bounds = std::array {
+			std::pair { StringView { "transforms" }, sceneTableImports[static_cast<u32>(SceneTable::eInstanceTransform)] },
+			std::pair { StringView { "refs" }, sceneTableImports[static_cast<u32>(SceneTable::eInstanceRefs)] },
+			std::pair { StringView { "cullClasses" }, sceneTableImports[static_cast<u32>(SceneTable::eCullClasses)] },
+			std::pair { StringView { "geometry" }, geometryTableImports[static_cast<u32>(DeviceTable::eEntries)] },
+			std::pair { StringView { "geometryClasses" }, geometryTableImports[static_cast<u32>(DeviceTable::eCullClasses)] },
+			std::pair { StringView { "blocks" }, sceneTableImports[static_cast<u32>(SceneTable::eInstanceBlocks)] }
+		};
+		expectBinds(3uz, bounds);
 	}
 
 	TEST(SceneTableTake, GeometryThrowGivesTheSceneBack) {

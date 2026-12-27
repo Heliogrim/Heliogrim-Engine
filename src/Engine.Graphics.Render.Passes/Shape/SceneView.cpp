@@ -445,7 +445,7 @@ GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
 		const auto material = makeBrdfMaterialEffect(reader);
 		// shortcut: the target is assumed B8G8R8A8Unorm resting shader-read-only and every draw binds the first material's textures, true for the editor viewport's single-material scenes only; take the target from the request once specs are per target and bind per draw once materials vary
 		std::array<uptr<EffectBlock>, 6uz> list {
-			make_uptr<DepthBlock>(viewportColorFormat, makeSceneScatterEffect(), source->tables()),
+			make_uptr<DepthBlock>(viewportColorFormat, makeSceneScatterEffect(), makeSceneBlockBoundsEffect(), source->tables()),
 			make_uptr<SkyBlock>(makeSkyEffect(reader), source->skyShape(), source->inputs(), viewportColorFormat),
 			make_uptr<BrdfIblBlock>(
 				makeBrdfLutEffect(reader),

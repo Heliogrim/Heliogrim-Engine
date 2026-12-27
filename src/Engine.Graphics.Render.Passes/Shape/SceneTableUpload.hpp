@@ -44,6 +44,9 @@ namespace hg::engine::render::graph {
 		/** Set by the `scene::scatter` body, a skipped pass does not; the caller resets it before each frame. */
 		bool scattered = false;
 
+		/** The same for the `scene::blockBounds` body. */
+		bool bounded = false;
+
 		/**
 		 * Moves per scatter dispatch, below the 128 MiB minimum of `maxStorageBufferRange` at 72 B per entry; multiples of
 		 * 32 entries keep the bind offset aligned. Only tests lower it, to get several dispatches from few moves.
@@ -73,7 +76,7 @@ namespace hg::engine::render::graph {
 		graphics::TableAllocate geometryAllocate_
 	);
 
-	/** Requeues both instead, and returns false, when `scene::scatter` did not run with a pipeline. */
+	/** Requeues both instead, and returns false, when a compute pass with work did not run with a pipeline. */
 	// noexcept: a throw between the two accepts would leave half a batch open, and the frame is already submitted
 	bool acceptSceneTables(
 		ref<graphics::scene::GpuSceneTables> scene_,
@@ -90,11 +93,20 @@ namespace hg::engine::render::graph {
 	/** Null if the embedded shader does not parse. */
 	[[nodiscard]] EffectRef makeSceneScatterEffect();
 
+	/** Null if the embedded shader does not parse. */
+	[[nodiscard]] EffectRef makeSceneBlockBoundsEffect();
+
 	/**
-	 * Imports every table and its growth source and declares `sceneTableCopy`, `sceneTableUpload` and `scene::scatter`, in that order.
+	 * Imports every table and its growth source and declares `sceneTableCopy`, `sceneTableUpload`, `scene::scatter` and
+	 * `scene::blockBounds`, in that order.
 	 * `inputs_` keeps its address as long as the compiled graph lives.
 	 */
-	void declareSceneTableUpload(ref<BlockBuilder> builder_, EffectRef scatter_, const nmpt<SceneTableInputs> inputs_);
+	void declareSceneTableUpload(
+		ref<BlockBuilder> builder_,
+		EffectRef scatter_,
+		EffectRef blockBounds_,
+		const nmpt<SceneTableInputs> inputs_
+	);
 
 	/**
 	 * The imports for one batch, keyed by the names above, identity = generation.
