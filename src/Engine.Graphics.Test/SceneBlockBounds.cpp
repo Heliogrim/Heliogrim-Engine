@@ -162,6 +162,19 @@ namespace hg::test {
 		EXPECT_GT(s.tables.boundsOf(0u)->max.x, 50.F);
 	}
 
+	TEST(SceneBlockBounds, SkippedBoundsPassIsRequeued) {
+		auto s = Scene {};
+		const auto ids = s.group(1u);
+		s.put(ids[0], {});
+
+		auto inputs = takeSceneTables(s.tables, s.geometry);
+		inputs.scattered = true;
+		EXPECT_FALSE(acceptSceneTables(s.tables, s.geometry, std::move(inputs)));
+		EXPECT_FALSE(s.tables.boundsOf(0u).has_value());
+
+		EXPECT_EQ(s.draw(), Vector<u32> { 0u });
+	}
+
 	TEST(SceneBlockBounds, RequeuedBatchHasNoBoundsUntilTheNextTake) {
 		auto s = Scene {};
 		const auto ids = s.group(1u);
@@ -234,6 +247,7 @@ namespace {
 		auto inputs = takeSceneTables(tables, geometry);
 		const auto named = inputs.scene.bounds;
 		inputs.scattered = true;
+		inputs.bounded = true;
 		EXPECT_TRUE(acceptSceneTables(tables, geometry, std::move(inputs)));
 		return named;
 	}
