@@ -6,6 +6,7 @@ import Engine.Physics;
 import Engine.Physics.Components;
 import Engine.Physics.Jolt;
 import Engine.Physics.Scene.Model;
+import std;
 
 using namespace hg::engine::physics;
 using namespace hg;
@@ -57,6 +58,7 @@ void PhysicsSceneSystem::cleanup() {
 
 	_world.reset();
 	_events = PhysicsEvents {};
+	_readbackStats = ReadbackStats {};
 }
 
 void PhysicsSceneSystem::broadcast(scene::SceneBroadcastFlags) {}
@@ -77,12 +79,29 @@ void PhysicsSceneSystem::update(scene::SceneUpdateFlags) {
 
 void PhysicsSceneSystem::readback() {
 
-	if (_world != nullptr) {
-		_world->drainEvents(_events);
+	_readbackStats = ReadbackStats {};
+	if (_world == nullptr) {
+		return;
 	}
 
-	for (auto& storage : _registry.getTypeStorages()) {
-		storage->forEachMut([this](ref<PhysicsSceneSystemModel> model_) { model_.readback(*this); });
+	_world->drainEvents(_events);
+	for (const auto body : _world->movedBodies()) {
+
+		const auto tracked = _bodies.find(body);
+		if (tracked == _bodies.end()) {
+			continue;
+		}
+
+		const auto transform = _world->transform(body);
+		const auto& p = transform.first.asDouble();
+		const auto& q = transform.second._quat;
+
+		// shortcut: narrows the double world position to the float component location, upgrade with W07.2
+		tracked->second.component->setRelativeLocationAndRotator(
+			math::Location { static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z) },
+			math::Rotator { math::fquaternion { q.x, q.y, q.z, q.w } }
+		);
+		++_readbackStats.visited;
 	}
 }
 
@@ -151,6 +170,24 @@ void PhysicsSceneSystem::relocate(ref<const acs::RelocationTable> table_) {
 	for (auto& storage : _registry.getTypeStorages()) {
 		storage->forEachMut([&table_](ref<PhysicsSceneSystemModel> model_) { model_.relocate(table_); });
 	}
+
+	for (auto& [body, tracked] : _bodies) {
+		if (auto* const component = table_.lookup(reinterpret_cast<ptr<const std::byte>>(tracked.component)); component != nullptr) {
+			tracked.component = reinterpret_cast<ptr<SceneComponent>>(component);
+		}
+	}
+}
+
+void PhysicsSceneSystem::trackBody(const BodyHandle body_, ref<SceneComponent> component_, const MotionType motion_) {
+	_bodies.insert_or_assign(body_, TrackedBody { std::addressof(component_), motion_ });
+}
+
+void PhysicsSceneSystem::untrackBody(const BodyHandle body_) {
+	_bodies.erase(body_);
+}
+
+PhysicsSceneSystem::ReadbackStats PhysicsSceneSystem::readbackStats() const noexcept {
+	return _readbackStats;
 }
 
 void registerTypeMappings(ref<PhysicsSceneRegistry> registry_) {

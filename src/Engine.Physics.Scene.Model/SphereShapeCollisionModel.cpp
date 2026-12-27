@@ -61,6 +61,7 @@ void SphereShapeCollisionModel::create(ref<PhysicsSceneSystem> system_) {
 			.rotation = math::fquaternion { rotation._quat.x, rotation._quat.y, rotation._quat.z, rotation._quat.w }
 		}
 	);
+	system_.trackBody(_body, *_owner, MotionType::eDynamic);
 }
 
 void SphereShapeCollisionModel::update(ref<PhysicsSceneSystem> system_) {
@@ -80,26 +81,11 @@ void SphereShapeCollisionModel::update(ref<PhysicsSceneSystem> system_) {
 	);
 }
 
-void SphereShapeCollisionModel::readback(ref<PhysicsSceneSystem> system_) {
-
-	const auto origin = owner();
-	auto world = system_.world();
-	if (origin == nullptr || not world.has_value() || not _body.valid()) {
-		return;
-	}
-
-	const auto transform = world->transform(_body);
-	const auto& p = transform.first.asDouble();
-	const auto& q = transform.second._quat;
-
-	// shortcut: narrows the double world position to the float component location, upgrade with W07.2
-	origin->setRelativeLocationAndRotator(
-		math::Location { static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z) },
-		math::Rotator { math::fquaternion { q.x, q.y, q.z, q.w } }
-	);
-}
-
 void SphereShapeCollisionModel::destroy(ref<PhysicsSceneSystem> system_) {
+
+	if (_body.valid()) {
+		system_.untrackBody(_body);
+	}
 
 	auto world = system_.world();
 	if (world.has_value() && _body.valid()) {
