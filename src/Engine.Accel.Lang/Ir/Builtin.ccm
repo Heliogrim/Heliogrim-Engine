@@ -182,7 +182,7 @@ export namespace hg::engine::accel::lang::ir {
 		{ "fwidth", "genF(genF)", stageFragment, eNoRequirement, true },
 
 		{ "barrier", "void()", stageCompute | stageTessCtrl, eNoRequirement, true, true },
-		{ "memory_barrier_shared", "void()", stageCompute | stageTessCtrl, eNoRequirement, true, true },
+		{ "memory_barrier_shared", "void()", stageCompute, eNoRequirement, true, true },
 		{ "emit_vertex", "void()", stageGeometry },
 		{ "end_primitive", "void()", stageGeometry },
 		{ "image_load", "ival(img,icoord)" },
