@@ -15,6 +15,7 @@ using namespace hg;
 uikit::SegmentGroup::SegmentGroup() :
 	InheritMeta(),
 	_items(),
+	_selected(None),
 	_hovered(None) {}
 
 uikit::SegmentGroup::~SegmentGroup() = default;
@@ -27,29 +28,23 @@ bool uikit::SegmentGroup::isFocusable() const noexcept {
 	return not (styleStates() & InteractiveStateFlagBits::eDisable);
 }
 
-void uikit::SegmentGroup::select(const u32 index_) {
-	if (_items.empty()) {
-		return;
-	}
+void uikit::SegmentGroup::select(const Opt<u32> index_) {
+	const auto next = index_.has_value() && index_.value() < _items.size() ? index_ : Opt<u32> { None };
 
-	const auto next = std::min(index_, static_cast<u32>(_items.size()) - 1u);
-	if (next == _selected) {
-		return;
+	if (_selected.has_value()) {
+		_items[_selected.value()]->setStyleState(InteractiveStateFlagBits::eSelected, false);
+		refresh(_selected.value());
 	}
-
-	_items[_selected]->setStyleState(InteractiveStateFlagBits::eSelected, false);
-	refresh(_selected);
 
 	_selected = next;
-	_items[_selected]->setStyleState(InteractiveStateFlagBits::eSelected, true);
-	refresh(_selected);
 
-	if (onChange) {
-		onChange(_selected);
+	if (_selected.has_value()) {
+		_items[_selected.value()]->setStyleState(InteractiveStateFlagBits::eSelected, true);
+		refresh(_selected.value());
 	}
 }
 
-u32 uikit::SegmentGroup::selected() const noexcept {
+Opt<u32> uikit::SegmentGroup::selected() const noexcept {
 	return _selected;
 }
 
@@ -82,7 +77,7 @@ EventReply uikit::SegmentGroup::invokeOnMouseButtonDown(ref<const MouseEvent> ev
 		return EventResponse::eUnhandled;
 	}
 
-	select(hit.value());
+	pick(hit.value());
 	return EventReply::consumed();
 }
 
@@ -103,12 +98,13 @@ EventReply uikit::SegmentGroup::invokeOnKeyDown(ref<const KeyboardEvent> event_)
 	}
 
 	if (event_._key == ::hg::engine::input::key::left) {
-		select(_selected > 0u ? _selected - 1u : 0u);
+		const auto last = static_cast<u32>(_items.size()) - 1u;
+		pick(_selected.has_value() ? std::max(_selected.value(), 1u) - 1u : last);
 		return EventReply::consumed();
 	}
 
 	if (event_._key == ::hg::engine::input::key::right) {
-		select(_selected + 1u);
+		pick(_selected.has_value() ? _selected.value() + 1u : 0u);
 		return EventReply::consumed();
 	}
 
@@ -126,6 +122,18 @@ Opt<u32> uikit::SegmentGroup::itemAt(const math::vec2 point_) const {
 	}
 
 	return None;
+}
+
+void uikit::SegmentGroup::pick(const u32 index_) {
+	if (index_ >= _items.size() || (_selected.has_value() && _selected.value() == index_)) {
+		return;
+	}
+
+	select(Some(u32 { index_ }));
+
+	if (onChange) {
+		onChange(index_);
+	}
 }
 
 void uikit::SegmentGroup::refresh(const u32 index_) {
@@ -193,11 +201,7 @@ void uikit::SegmentGroup::build(Vector<String> labels_, const u32 selected_) {
 	row->addChild(makeSpacer(UikitComponentNames::segmentPad));
 	addChild(::hg::move(row));
 
-	if (not _items.empty()) {
-		_selected = std::min(selected_, static_cast<u32>(_items.size()) - 1u);
-		_items[_selected]->setStyleState(InteractiveStateFlagBits::eSelected, true);
-		refresh(_selected);
-	}
+	select(Some(u32 { selected_ }));
 }
 
 SharedPtr<uikit::SegmentGroup> uikit::makeSegmentGroup(Vector<String> labels_, const u32 selected_) {

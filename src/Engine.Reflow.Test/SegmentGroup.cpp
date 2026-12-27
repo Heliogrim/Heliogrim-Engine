@@ -66,10 +66,10 @@ namespace ReflowModule {
 		group->onChange = [&changes](const u32 index_) { changes.emplace_back(index_); };
 
 		EXPECT_TRUE(key(::hg::engine::input::key::right).isConsumed());
-		EXPECT_EQ(group->selected(), 2u);
+		EXPECT_EQ(group->selected().value(), 2u);
 		EXPECT_TRUE(key(::hg::engine::input::key::left).isConsumed());
 		EXPECT_TRUE(key(::hg::engine::input::key::left).isConsumed());
-		EXPECT_EQ(group->selected(), 0u);
+		EXPECT_EQ(group->selected().value(), 0u);
 		EXPECT_EQ(changes, (Vector<u32> { 2u, 1u, 0u }));
 	}
 
@@ -79,11 +79,11 @@ namespace ReflowModule {
 		group->onChange = [&changes](u32) { ++changes; };
 
 		EXPECT_TRUE(key(::hg::engine::input::key::left).isConsumed());
-		EXPECT_EQ(group->selected(), 0u);
+		EXPECT_EQ(group->selected().value(), 0u);
 
 		EXPECT_TRUE(key(::hg::engine::input::key::right).isConsumed());
 		EXPECT_TRUE(key(::hg::engine::input::key::right).isConsumed());
-		EXPECT_EQ(group->selected(), 1u);
+		EXPECT_EQ(group->selected().value(), 1u);
 		EXPECT_EQ(changes, 1u);
 	}
 
@@ -108,20 +108,47 @@ namespace ReflowModule {
 			::hg::engine::input::mouse::left
 		);
 
-		EXPECT_EQ(group->selected(), 2u);
+		EXPECT_EQ(group->selected().value(), 2u);
 		EXPECT_EQ(picked, (Vector<u32> { 2u }));
 		EXPECT_TRUE(items[5]->styleStates().unwrap & static_cast<u8>(InteractiveStateFlagBits::eSelected));
 		EXPECT_FALSE(items[1]->styleStates().unwrap & static_cast<u8>(InteractiveStateFlagBits::eSelected));
 	}
 
-	TEST_F(RouterFixture, SelectClampsToRange) {
-		auto group = mountGroup(*this, 1u);
+}
+
+namespace hg::test {
+	class SegmentGroup :
+		public ::ReflowModule::RouterFixture {};
+
+	TEST_F(SegmentGroup, SelectFromCodeIsSilent) {
+		auto group = ::ReflowModule::mountGroup(*this, 3u);
 		auto changes = 0u;
 		group->onChange = [&changes](u32) { ++changes; };
 
-		group->select(5u);
+		group->select(Some(2u));
 
-		EXPECT_EQ(group->selected(), 0u);
+		EXPECT_EQ(group->selected().value(), 2u);
 		EXPECT_EQ(changes, 0u);
+	}
+
+	TEST_F(SegmentGroup, NoSelection) {
+		auto group = ::ReflowModule::mountGroup(*this, 3u);
+		auto picked = Vector<u32> {};
+		group->onChange = [&picked](u32 index_) { picked.emplace_back(index_); };
+
+		group->select(None);
+		EXPECT_FALSE(group->selected().has_value());
+
+		group->select(Some(3u));
+		EXPECT_FALSE(group->selected().has_value());
+
+		key(::hg::engine::input::key::right);
+		EXPECT_EQ(group->selected().value(), 0u);
+
+		group->select(None);
+		key(::hg::engine::input::key::left);
+		EXPECT_EQ(group->selected().value(), 2u);
+
+		EXPECT_EQ(picked, (Vector<u32> { 0u, 2u }));
 	}
 }

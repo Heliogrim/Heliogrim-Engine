@@ -31,7 +31,7 @@ namespace hg::engine::reflow::uikit {
 
 	private:
 		Vector<SharedPtr<Stack>> _items;
-		u32 _selected = 0u;
+		Opt<u32> _selected;
 		Opt<u32> _hovered;
 
 	public:
@@ -40,10 +40,10 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] bool isFocusable() const noexcept override;
 
 	public:
-		/** Clamps to the last item; fires onChange only when the selection changes. */
-		void select(const u32 index_);
+		/** Silent; None and an index past the end select nothing. */
+		void select(const Opt<u32> index_);
 
-		[[nodiscard]] u32 selected() const noexcept;
+		[[nodiscard]] Opt<u32> selected() const noexcept;
 
 		void setEnabled(const bool enabled_);
 
@@ -61,6 +61,8 @@ namespace hg::engine::reflow::uikit {
 	private:
 		[[nodiscard]] Opt<u32> itemAt(const math::vec2 point_) const;
 
+		/** A click or a key; fires onChange. */
+		void pick(const u32 index_);
 		void refresh(const u32 index_);
 
 		void setHovered(const Opt<u32> index_);
