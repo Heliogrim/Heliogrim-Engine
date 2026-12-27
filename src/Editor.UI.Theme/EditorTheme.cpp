@@ -588,6 +588,8 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		const auto& sz = t.size;
 
 		auto host = ringHost(sz.fieldRingSpace);
+		// A field alone in its row fills it, so an empty one does not collapse.
+		host.box.with<attr::BoxLayout::widthGrow>(1.F);
 		// A long value shrinks and ellipsizes inside its row instead of overflowing it.
 		host.box.with<attr::BoxLayout::widthShrink>(1.F);
 		fixedSize(host, None, sz.fieldHostHeight);
