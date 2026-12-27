@@ -183,6 +183,12 @@ void InputText::updateValueAndValidity(const bool propagate_, const bool emit_) 
 	);
 	if (length < limits.min || limits.max < length) {
 		settleStatus(InputControlStatus::eInvalid);
+		TextEditSteps::rejectEdit(
+			*this,
+			limits.max < length ?
+			std::format("Must have at most {} characters.", limits.max) :
+			std::format("Must have at least {} characters.", limits.min)
+		);
 		return;
 	}
 

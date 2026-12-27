@@ -1159,4 +1159,37 @@ namespace hg::test {
 
 		EXPECT_EQ(input->edit().composition(), "");
 	}
+
+	TEST_F(InputText, MessageForLength) {
+		namespace keys = ::hg::engine::input::key;
+		focusWith("abc");
+		// After the focus: a focused field takes no more than the maximum it had then
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<String::size_type> { 3uz, 8uz });
+
+		text("abcdefghi");
+		key(keys::enter);
+		EXPECT_EQ(
+			input->message(),
+			"Must have at most 8 characters. The last valid value (abc) is used until fixed."
+		);
+
+		input->setValue("abc");
+		router.focus(window, input);
+		text("ab");
+		key(keys::enter);
+		EXPECT_EQ(
+			input->message(),
+			"Must have at least 3 characters. The last valid value (abc) is used until fixed."
+		);
+	}
+
+	TEST_F(InputText, MessageWithoutALastValidText) {
+		focusWith("");
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<String::size_type> { 3uz, 8uz });
+
+		text("ab");
+		key(::hg::engine::input::key::enter);
+
+		EXPECT_EQ(input->message(), "Must have at least 3 characters. The last valid value is used until fixed.");
+	}
 }

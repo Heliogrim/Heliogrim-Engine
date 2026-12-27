@@ -653,6 +653,28 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		resetText.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eHover }, n.n12));
 		resetText.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eDisable }, withAlpha(n.n9, 0.F)));
 		theme.addComponentStyle(Names::fieldResetText, ::hg::move(resetText));
+
+		auto rowLabel = surface(clear, 0.F);
+		fixedSize(rowLabel, sz.fieldRowLabelWidth, sz.fieldHostHeight);
+		theme.addComponentStyle(Names::fieldRowLabel, ::hg::move(rowLabel));
+		auto rowGap = surface(clear, 0.F);
+		fixedSize(rowGap, sz.fieldRowGap, None);
+		theme.addComponentStyle(Names::fieldRowGap, ::hg::move(rowGap));
+		auto rowPad = surface(clear, 0.F);
+		fixedSize(rowPad, sz.fieldRowPadX, None);
+		theme.addComponentStyle(Names::fieldRowPad, ::hg::move(rowPad));
+		auto message = text(
+			font_,
+			t.type.small,
+			TextAlign::eTopLeft,
+			t.semantic.dangerText,
+			attr::TextEllipse::off,
+			ReflowWrap::eWrap
+		);
+		// Gap and start count from the field border, the field's ring space lies around it
+		const auto topGap = sz.fieldRowMessageGap - sz.fieldRingSpace;
+		message.box.with<attr::BoxLayout::padding>(Padding { sz.fieldRingSpace, topGap, 0.F, 0.F });
+		theme.addComponentStyle(Names::fieldRowMessage, ::hg::move(message));
 	}
 	theme.addComponentStyle("[MenuSpacer] > line"sv, surface(n.n6, 0.F));
 	theme.addComponentStyle("[DropMarkers]"sv, surface(withAlpha(t.frost.v500, 0.35F), 0.F));

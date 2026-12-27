@@ -145,6 +145,9 @@ namespace hg::engine::reflow::uikit {
 		// Nothing for text which is not a number as a whole (overflow included) or lies outside the limits
 		[[nodiscard]] Opt<::hg::f64> parse() const noexcept;
 
+		// Why parse() gave nothing
+		[[nodiscard]] String rejectionReason() const;
+
 		[[nodiscard]] String format(const ::hg::f64 value_) const;
 
 		/** Dirty: parse() (None when invalid); pristine: value(). */

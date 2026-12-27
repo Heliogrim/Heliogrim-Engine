@@ -135,6 +135,10 @@ namespace hg::editor::ui {
 		f32 fieldChangedDot = 5.F;
 		f32 fieldLabelGap = 5.F;
 		f32 fieldResetPadX = 3.F;
+		f32 fieldRowLabelWidth = 118.F;
+		f32 fieldRowGap = 8.F;
+		f32 fieldRowPadX = 12.F;
+		f32 fieldRowMessageGap = 6.F;
 	};
 
 	/** Alpha of the tinted button fills, borders and states over the surface below. */

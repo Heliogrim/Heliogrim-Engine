@@ -30,6 +30,7 @@ namespace hg::engine::reflow {
 
 		bool _dirty = false;
 		bool _touched = false;
+		String _message {};
 
 		nmpt<Widget> _stateFollower {};
 
@@ -44,6 +45,9 @@ namespace hg::engine::reflow {
 		[[nodiscard]] bool isPristine() const noexcept;
 
 		[[nodiscard]] bool isDirty() const noexcept;
+
+		// Empty without a rejected commit
+		[[nodiscard]] StringView message() const noexcept;
 
 		[[nodiscard]] bool isTouched() const noexcept;
 
@@ -83,6 +87,10 @@ namespace hg::engine::reflow {
 		virtual void reset();
 
 	public:
+		// Checkbox and switch toggle on it
+		virtual void onLabelClick();
+
+	public:
 		virtual void updateValueAndValidity(const bool propagate_ = false, const bool emit_ = true);
 
 	public:
@@ -93,6 +101,9 @@ namespace hg::engine::reflow {
 		 * Applies a validation result: syncs the invalid style bit and keeps a disabled input disabled.
 		 */
 		void settleStatus(const InputControlStatus next_) noexcept;
+
+		// Why the last commit was rejected; markAsPristine() clears it
+		void settleMessage(mref<String> message_) noexcept;
 	};
 
 	template <typename InputType_>

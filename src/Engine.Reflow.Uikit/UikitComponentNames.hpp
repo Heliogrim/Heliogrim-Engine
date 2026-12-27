@@ -134,6 +134,10 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto fieldLabelGap = "field-label-gap"sv;
 		constexpr static auto fieldReset = "field-reset"sv;
 		constexpr static auto fieldResetText = "field-reset-text"sv;
+		constexpr static auto fieldRowLabel = "field-row-label"sv;
+		constexpr static auto fieldRowGap = "field-row-gap"sv;
+		constexpr static auto fieldRowPad = "field-row-pad"sv;
+		constexpr static auto fieldRowMessage = "field-row-message"sv;
 
 		constexpr static auto dialogScrim = "dialog-scrim"sv;
 		constexpr static auto dialogCard = "dialog-card"sv;

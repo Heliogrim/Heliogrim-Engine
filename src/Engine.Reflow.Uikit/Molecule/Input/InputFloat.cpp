@@ -386,6 +386,11 @@ void InputFloat::updateValueAndValidity(const bool propagate_, const bool emit_)
 	const auto parsed = parse();
 	if (parsed == None) {
 		settleStatus(InputControlStatus::eInvalid);
+		TextEditSteps::rejectEdit(
+			*this,
+			rejectionReason(),
+			_unit != nullptr ? StringView { _unit->getText() } : StringView {}
+		);
 		return;
 	}
 
@@ -602,6 +607,33 @@ Opt<f64> InputFloat::parse() const noexcept {
 	}
 
 	return result;
+}
+
+String InputFloat::rejectionReason() const {
+
+	auto overflow = false;
+	const auto result = parseNumber<f64>(_edit.text(), &overflow);
+	if (result == None) {
+		return String { overflow ? tooLargeReason : notANumberReason };
+	}
+
+	if (std::isnan(result.value())) {
+		return String { notANumberReason };
+	}
+
+	const auto typeMax = getDataAttributes().valueOf<attr::InputData::precision>() == InputFloatPrecision::eF32 ?
+		static_cast<f64>(std::numeric_limits<f32>::max()) :
+		std::numeric_limits<f64>::max();
+	if (std::abs(result.value()) > typeMax) {
+		return String { tooLargeReason };
+	}
+
+	// A limit at or past the end of the type is no bound
+	const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
+	return TextEditSteps::numberReason(
+		limits.min > -typeMax ? format(limits.min) : String {},
+		limits.max < typeMax ? format(limits.max) : String {}
+	);
 }
 
 String InputFloat::format(const f64 value_) const {

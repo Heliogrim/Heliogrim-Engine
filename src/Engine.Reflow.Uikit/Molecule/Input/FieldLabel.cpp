@@ -42,6 +42,18 @@ void uikit::FieldLabel::tick() {
 	refresh();
 }
 
+EventReply uikit::FieldLabel::invokeOnMouseButtonUp(ref<const MouseEvent> event_) {
+	const auto input = _input.lock();
+	// A drag from elsewhere or a release bubbling up from the reset button is no click on the label
+	const auto pressed = _text->state().isPressed() || _dotSlot->state().isPressed();
+	if (event_._button != ::hg::engine::input::mouse::left || not pressed || input == nullptr || not input->isEditable()) {
+		return EventReply::unhandled();
+	}
+
+	input->onLabelClick();
+	return EventReply::consumed();
+}
+
 void uikit::FieldLabel::build(const StringView label_) {
 	set<attr::BoxLayout::heightShrink>(0.F);
 	set<attr::FlexLayout::colGap>(0.F);

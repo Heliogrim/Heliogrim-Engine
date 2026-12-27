@@ -7,11 +7,42 @@
 #include "TextEditInternal.hpp"
 
 namespace hg::engine::reflow::uikit {
+	constexpr auto notANumberReason = std::string_view { "Not a number." };
+	constexpr auto tooLargeReason = std::string_view { "The number is too large." };
+
 	/** Binding steps of the text-edit fields; a field befriends it and supplies shownText(), showEdit(), isEditing() and its mixed state. */
 	struct TextEditSteps {
 		template <class Field_>
 		[[nodiscard]] static bool isEditing(ref<const Field_> field_, const bool scrubbing_ = false) noexcept {
 			return field_.isDirty() || not field_._edit.composition().empty() || scrubbing_;
+		}
+
+		// An empty bound text means no bound
+		[[nodiscard]] static String numberReason(const StringView min_, const StringView max_) {
+			if (min_.empty()) {
+				return std::format("Must be at most {}.", max_);
+			}
+
+			if (max_.empty()) {
+				return std::format("Must be at least {}.", min_);
+			}
+
+			return std::format("Must be between {} and {}.", min_, max_);
+		}
+
+		// Tells why a commit failed and which value stays in use
+		template <class Field_>
+		static void rejectEdit(ref<Field_> field_, const StringView reason_, const StringView unit_ = {}) {
+			if (field_._mixed) {
+				field_.settleMessage(std::format("{} The last valid values are used until fixed.", reason_));
+				return;
+			}
+
+			const auto shown = field_.shownText();
+			const auto last = shown.empty() ?
+				String {} :
+				std::format(" ({}{}{})", shown, unit_.empty() ? "" : " ", unit_);
+			field_.settleMessage(std::format("{} The last valid value{} is used until fixed.", reason_, last));
 		}
 
 		// A missing value shows nothing, also while mixed
