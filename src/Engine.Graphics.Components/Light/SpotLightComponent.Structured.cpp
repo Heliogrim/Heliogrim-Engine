@@ -12,10 +12,10 @@ void access::Structure<SpotLightComponent>::serialize(
 	cref<SpotLightComponent> self_,
 	mref<StructScopedSlot> record_
 ) {
-	record_.insertSlot<f32>("innerCone") << self_._innerCone;
-	record_.insertSlot<f32>("outerCone") << self_._outerCone;
-	record_.insertSlot<f32>("distanceLimit") << self_._distanceLimit;
-	Structure<math::fvec3>::serialize(self_._luminance, record_.insertStructSlot("luminance"));
+	record_.insertSlot<f32>("innerCone") << self_.getInnerCone();
+	record_.insertSlot<f32>("outerCone") << self_.getOuterCone();
+	record_.insertSlot<f32>("distanceLimit") << self_.getDistanceLimit();
+	Structure<math::fvec3>::serialize(self_.getLuminance(), record_.insertStructSlot("luminance"));
 
 	/**/
 
@@ -31,8 +31,19 @@ void access::Structure<SpotLightComponent>::hydrate(
 
 	/**/
 
-	record_.getSlot<f32>("innerCone") >> target_._innerCone;
-	record_.getSlot<f32>("outerCone") >> target_._outerCone;
-	record_.getSlot<f32>("distanceLimit") >> target_._distanceLimit;
-	Structure<math::fvec3>::hydrate(record_.getStructSlot("luminance"), target_._luminance);
+	auto innerCone = target_.getInnerCone();
+	record_.getSlot<f32>("innerCone") >> innerCone;
+	target_.setInnerCone(innerCone);
+
+	auto outerCone = target_.getOuterCone();
+	record_.getSlot<f32>("outerCone") >> outerCone;
+	target_.setOuterCone(outerCone);
+
+	auto distanceLimit = target_.getDistanceLimit();
+	record_.getSlot<f32>("distanceLimit") >> distanceLimit;
+	target_.setDistanceLimit(distanceLimit);
+
+	auto luminance = target_.getLuminance();
+	Structure<math::fvec3>::hydrate(record_.getStructSlot("luminance"), luminance);
+	target_.setLuminance(luminance);
 }

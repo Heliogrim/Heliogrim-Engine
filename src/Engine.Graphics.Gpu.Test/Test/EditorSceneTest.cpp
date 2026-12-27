@@ -99,8 +99,9 @@ TEST_F(EditorSceneBoot, RendersDefaultScene) {
 
 	/* Components outlive the system. */
 	DirectionalLightComponent light { ComponentGuid {}, CachedActorPointer {}, nullptr };
-	light._luminance = { 0.74F, 0.67F, 0.71F };
-	light._direction = { 0.26F, 0.5236F, 0.F };
+	light.setLuminance({ 0.74F, 0.67F, 0.71F });
+	light.setDirection({ 0.26F, 0.5236F, 0.F });
+
 	StaticGeometryComponent cube { ComponentGuid {}, CachedActorPointer {}, nullptr, cubeQuery.value, materials };
 	StaticGeometryComponent sphere { ComponentGuid {}, CachedActorPointer {}, nullptr, sphereQuery.value, materials };
 	sphere.getLocalTransform().location() = math::Location { 2.F, 0.F, 0.F };
@@ -545,8 +546,8 @@ TEST_F(EditorSceneBoot, RemovingAModelTwiceReleasesItsSlotOnce) {
 /** The registry-reading fill hands the shadow pass the sun's cascades, and a zeroed block without a sun; the light count follows the pool. */
 TEST_F(EditorSceneBoot, SceneViewSourceFillsSunShadow) {
 	DirectionalLightComponent light { ComponentGuid {}, CachedActorPointer {}, nullptr };
-	light._luminance = { 0.74F, 0.67F, 0.71F };
-	light._direction = { 0.26F, 0.5236F, 0.F };
+	light.setLuminance({ 0.74F, 0.67F, 0.71F });
+	light.setDirection({ 0.26F, 0.5236F, 0.F });
 
 	auto system = make_uptr<render::RenderSceneSystem>();
 	system->prepare();
@@ -564,6 +565,7 @@ TEST_F(EditorSceneBoot, SceneViewSourceFillsSunShadow) {
 	Settings settings {};
 
 	source.fill(targetKey, view, imports, settings);
+
 	const graphics::GlslDirectionalShadow none {};
 	EXPECT_EQ(std::memcmp(&source.inputs()->sunShadow, &none, sizeof(none)), 0);
 	EXPECT_EQ(source.inputs()->lightInfo.lightCount, 0uL);
@@ -580,6 +582,7 @@ TEST_F(EditorSceneBoot, SceneViewSourceFillsSunShadow) {
 	ASSERT_TRUE(eventually(done, 1uL));
 
 	source.fill(targetKey, view, imports, settings);
+
 	const auto& inputs = *source.inputs();
 	const auto expected = graphics::computeDirectionalCascades(inputs.view, inputs.projection, inputs.lightDirection);
 	EXPECT_EQ(std::memcmp(&inputs.sunShadow, &expected, sizeof(expected)), 0);

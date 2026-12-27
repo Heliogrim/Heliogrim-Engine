@@ -20,10 +20,6 @@ SpotLightModel::~SpotLightModel() = default;
 
 void SpotLightModel::create(const ptr<render::RenderSceneSystem> system_) {
 
-	auto origin = Cast<SpotLightComponent>(owner());
-
-	/**/
-
 	const auto srp = system_->getSceneResourcePool();
 
 	auto result = srp->lightSourcePool.acquire();
@@ -32,15 +28,13 @@ void SpotLightModel::create(const ptr<render::RenderSceneSystem> system_) {
 	/**/
 
 	const GlslLight storeLight {
-		// origin->_luminance,
+		// Cast<SpotLightComponent>(owner())->getLuminance(),
 		// _owner->getUniverseTransform().location().into(),
 		// _owner->getUniverseTransform().rotator().euler(),
-		// origin->_distanceLimit
+		// Cast<SpotLightComponent>(owner())->getDistanceLimit()
 	};
 
 	// TODO: Spot-Light Cone
-	origin->_innerCone;
-	origin->_outerCone;
 
 	/**/
 

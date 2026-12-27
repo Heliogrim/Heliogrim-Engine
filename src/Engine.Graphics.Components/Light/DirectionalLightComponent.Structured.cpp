@@ -14,11 +14,11 @@ void access::Structure<DirectionalLightComponent>::serialize(
 ) {
 
 	Structure<math::fvec3>::serialize(
-		self_._luminance,
+		self_.getLuminance(),
 		record_.insertStructSlot("luminance")
 	);
 	Structure<math::fvec3>::serialize(
-		reinterpret_cast<cref<math::fvec3>>(self_._direction),
+		reinterpret_cast<cref<math::fvec3>>(self_.getDirection()),
 		record_.insertStructSlot("direction")
 	);
 
@@ -36,12 +36,17 @@ void access::Structure<DirectionalLightComponent>::hydrate(
 
 	/**/
 
+	auto luminance = target_.getLuminance();
 	Structure<math::fvec3>::hydrate(
 		record_.getStructSlot("luminance"),
-		target_._luminance
+		luminance
 	);
+	target_.setLuminance(luminance);
+
+	auto direction = target_.getDirection();
 	Structure<math::fvec3>::hydrate(
 		record_.getStructSlot("direction"),
-		reinterpret_cast<ref<math::fvec3>>(target_._direction)
+		reinterpret_cast<ref<math::fvec3>>(direction)
 	);
+	target_.setDirection(direction);
 }

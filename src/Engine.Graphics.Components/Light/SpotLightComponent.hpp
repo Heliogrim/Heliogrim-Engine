@@ -29,5 +29,18 @@ namespace hg {
 		f32 _outerCone;
 		f32 _distanceLimit;
 		math::fvec3 _luminance;
+
+	public:
+		[[nodiscard]] f32 getInnerCone() const noexcept;
+		void setInnerCone(f32 innerCone_) noexcept;
+
+		[[nodiscard]] f32 getOuterCone() const noexcept;
+		void setOuterCone(f32 outerCone_) noexcept;
+
+		[[nodiscard]] f32 getDistanceLimit() const noexcept;
+		void setDistanceLimit(f32 distanceLimit_) noexcept;
+
+		[[nodiscard]] ref<const math::fvec3> getLuminance() const noexcept;
+		void setLuminance(ref<const math::fvec3> luminance_) noexcept;
 	};
 }
