@@ -26,10 +26,11 @@ void CameraFrustum::update(math::mat4 src_) {
 	_planes[eBottom].z = src_[2].w - src_[2].y;
 	_planes[eBottom].w = src_[3].w - src_[3].y;
 
-	_planes[eBack].x = src_[0].w + src_[0].z;
-	_planes[eBack].y = src_[1].w + src_[1].z;
-	_planes[eBack].z = src_[2].w + src_[2].z;
-	_planes[eBack].w = src_[3].w + src_[3].z;
+	// depth runs from 0 to 1, not from -w to w
+	_planes[eBack].x = src_[0].z;
+	_planes[eBack].y = src_[1].z;
+	_planes[eBack].z = src_[2].z;
+	_planes[eBack].w = src_[3].z;
 
 	_planes[eFront].x = src_[0].w - src_[0].z;
 	_planes[eFront].y = src_[1].w - src_[1].z;
@@ -42,7 +43,8 @@ void CameraFrustum::update(math::mat4 src_) {
 			plane.y * plane.y +
 			plane.z * plane.z
 		);
-		plane /= length;
+		// An infinite projection has no plane at infinity, this one accepts everything.
+		plane = length > 0.F ? plane / length : math::vec4 { 0.F, 0.F, 0.F, 1.F };
 	}
 }
 
