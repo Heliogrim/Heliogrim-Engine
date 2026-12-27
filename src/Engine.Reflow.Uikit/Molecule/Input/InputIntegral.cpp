@@ -219,6 +219,10 @@ void InputIntegral::scrubBy(const f32 dx_, const u32 modifier_) {
 		}
 
 		_gestureStart = base;
+		_scrubAnchor = ScrubAnchor {
+			.from = static_cast<f64>(base.value()),
+			.fine = (modifier_ & input::mod::shift) != 0u
+		};
 		_scrubRestore = value();
 		_scrubWarned = styleStates() & InteractiveStateFlagBits::eWarning;
 		_scrubTyped = None;
@@ -232,17 +236,19 @@ void InputIntegral::scrubBy(const f32 dx_, const u32 modifier_) {
 	}
 
 	const auto step = getDataAttributes().valueOf<attr::InputData::step>();
-	const auto target = scrubTarget(
-		static_cast<f64>(_gestureStart.value()),
-		dx_,
-		static_cast<f64>(step > 0 ? step : s64 { 1 }),
-		modifier_
-	);
-
-	// Clamped before rounding, a target past the range of s64 cannot be converted
 	const auto range = bounds();
 	const auto low = static_cast<f64>(range.x);
 	const auto high = static_cast<f64>(range.y);
+	const auto target = scrubTarget(
+		_scrubAnchor,
+		dx_,
+		static_cast<f64>(step > 0 ? step : s64 { 1 }),
+		modifier_,
+		low,
+		high
+	);
+
+	// Clamped before rounding, a target past the range of s64 cannot be converted
 	const auto clamped = target < low || high < target;
 	const auto next = target <= low ? range.x :
 		target >= high ? range.y :

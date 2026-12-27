@@ -770,8 +770,10 @@ namespace hg::test {
 		drag(30);
 		EXPECT_NEAR(input->value(), 1.1, 1e-6);
 		drag(30, mod::shift);
-		EXPECT_NEAR(input->value(), 1.01, 1e-6);
-		drag(34, mod::ctrl);
+		EXPECT_NEAR(input->value(), 1.1, 1e-6);
+		drag(40, mod::shift);
+		EXPECT_NEAR(input->value(), 1.11, 1e-6);
+		drag(42, mod::ctrl);
 		EXPECT_EQ(input->value(), static_cast<f64>(1.1F));
 	}
 
@@ -817,6 +819,102 @@ namespace hg::test {
 		drag(10'020);
 
 		EXPECT_EQ(input->value(), max);
+	}
+
+	TEST_F(InputFloat, ShiftDuringScrubScalesOnlyWhatFollows) {
+
+		input->setValue(1.);
+		press();
+
+		drag(30, mod::shift);
+		EXPECT_NEAR(input->value(), 1.01, 1e-6);
+		drag(30);
+		EXPECT_NEAR(input->value(), 1.01, 1e-6);
+		drag(40);
+		EXPECT_NEAR(input->value(), 1.11, 1e-6);
+		drag(40, mod::shift);
+		EXPECT_NEAR(input->value(), 1.11, 1e-6);
+		drag(50, mod::shift);
+		EXPECT_NEAR(input->value(), 1.12, 1e-6);
+		drag(50);
+		drag(60);
+		EXPECT_NEAR(input->value(), 1.22, 1e-6);
+	}
+
+	TEST_F(InputFloat, CtrlSnapsAfterShiftDuringScrub) {
+
+		input->setValue(1.);
+		press();
+		drag(34);
+		drag(134, mod::shift);
+		EXPECT_NEAR(input->value(), 1.24, 1e-6);
+
+		drag(134, mod::shift | mod::ctrl);
+		EXPECT_NEAR(input->value(), 1.2, 1e-6);
+
+		drag(134, mod::shift);
+		EXPECT_NEAR(input->value(), 1.24, 1e-6);
+	}
+
+	TEST_F(InputFloat, ShiftAtALimitContinuesFromIt) {
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 0., 2. });
+		input->setValue(1.);
+		press();
+		drag(520);
+
+		drag(520, mod::shift);
+		EXPECT_EQ(input->value(), 2.);
+		drag(510, mod::shift);
+		EXPECT_NEAR(input->value(), 1.99, 1e-6);
+	}
+
+	TEST_F(InputIntegral, SlowShiftScrubKeepsTheUnroundedPosition) {
+
+		input->setValue(7);
+		press();
+		drag(30);
+
+		for (auto x = 30; x <= 90; ++x) {
+			drag(x, mod::shift);
+		}
+		EXPECT_EQ(input->value(), 9);
+
+		// 8.6 so far, 8.4 has to survive the rounding
+		drag(70, mod::shift);
+		drag(70);
+		EXPECT_EQ(input->value(), 8);
+		drag(72);
+		EXPECT_EQ(input->value(), 9);
+	}
+
+	TEST_F(InputIntegral, ShiftDuringScrubKeepsTheValue) {
+
+		input->setValue(7);
+		press();
+		drag(120);
+
+		drag(120, mod::shift);
+		EXPECT_EQ(input->value(), 17);
+		drag(220, mod::shift);
+		EXPECT_EQ(input->value(), 18);
+		drag(220);
+		EXPECT_EQ(input->value(), 18);
+		drag(230, mod::ctrl);
+		EXPECT_EQ(input->value(), 19);
+	}
+
+	TEST_F(InputIntegral, ShiftAtATypeLimitContinuesFromIt) {
+
+		input->getDataAttributes().update<attr::InputData::precision>(uikit::InputIntegralPrecision::eU8);
+		input->setValue(250);
+		press();
+		drag(520);
+
+		drag(520, mod::shift);
+		EXPECT_EQ(input->value(), 255);
+		drag(420, mod::shift);
+		EXPECT_EQ(input->value(), 254);
 	}
 
 	TEST_F(InputFloat, UnparsableTextDoesNotScrub) {

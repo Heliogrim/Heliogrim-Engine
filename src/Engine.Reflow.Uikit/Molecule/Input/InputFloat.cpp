@@ -196,6 +196,7 @@ void InputFloat::scrubBy(const f32 dx_, const u32 modifier_) {
 		}
 
 		_gestureStart = base;
+		_scrubAnchor = ScrubAnchor { .from = base.value(), .fine = (modifier_ & input::mod::shift) != 0u };
 		_scrubRestore = value();
 		_scrubWarned = styleStates() & InteractiveStateFlagBits::eWarning;
 		_scrubTyped = None;
@@ -208,11 +209,14 @@ void InputFloat::scrubBy(const f32 dx_, const u32 modifier_) {
 		setStyleState(InteractiveStateFlagBits::eDrag, true);
 	}
 
+	const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
 	const auto [next, clamped] = constrain(scrubTarget(
-		_gestureStart.value(),
+		_scrubAnchor,
 		dx_,
 		usableStep(getDataAttributes().valueOf<attr::InputData::step>()),
-		modifier_
+		modifier_,
+		limits.min,
+		limits.max
 	));
 	const auto changed = next != value();
 
