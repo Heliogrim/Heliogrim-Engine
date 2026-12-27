@@ -2657,4 +2657,150 @@ namespace hg::test {
 		EXPECT_EQ(first->value(), 2.);
 		EXPECT_EQ(layout->children()->size(), 1uz);
 	}
+
+	TYPED_TEST(InputNumber, MessageOnlyAfterCommit) {
+		this->input->getDataAttributes().template update<attr::InputData::limits>(math::dvec2 { 1., 4. });
+		this->input->setValue(4);
+
+		this->type("9");
+		EXPECT_TRUE(this->input->message().empty());
+
+		this->key(keys::enter);
+		EXPECT_EQ(this->input->message(), "Must be between 1 and 4. The last valid value (4) is used until fixed.");
+
+		this->type("3");
+		EXPECT_FALSE(this->input->message().empty());
+
+		this->key(keys::enter);
+		EXPECT_TRUE(this->input->message().empty());
+	}
+
+	TYPED_TEST(InputNumber, RejectedEntryStartsNoScrub) {
+		this->input->getDataAttributes().template update<attr::InputData::limits>(math::dvec2 { 1., 4. });
+		this->input->setValue(4);
+		this->commit("9");
+		this->blurAndTick();
+		const auto message = String { this->input->message() };
+		ASSERT_FALSE(message.empty());
+
+		this->press();
+		this->drag(60);
+
+		EXPECT_FALSE(this->input->isScrubbing());
+		EXPECT_TRUE(this->invalid());
+		EXPECT_EQ(this->input->message(), message);
+	}
+
+	TYPED_TEST(InputNumber, MessageClearsOnEscape) {
+		this->input->setValue(4);
+		this->commit("+");
+		ASSERT_FALSE(this->input->message().empty());
+
+		this->key(keys::escape);
+
+		EXPECT_TRUE(this->input->message().empty());
+	}
+
+	TYPED_TEST(InputNumber, MessageTexts) {
+		const auto messageFor = [this](const math::dvec2 limits_, const StringView text_) {
+			using limits_type = std::conditional_t<std::is_same_v<TypeParam, uikit::InputFloat>,
+				math::dvec2, math::vec2_t<s64>>;
+			this->input->getDataAttributes().template update<attr::InputData::limits>(
+				limits_type {
+					static_cast<typename limits_type::value_type>(limits_.x),
+					static_cast<typename limits_type::value_type>(limits_.y)
+				}
+			);
+			this->input->setValue(4);
+			this->commit(text_);
+			return String { this->input->message() };
+		};
+		const auto suffix = String { " The last valid value (4) is used until fixed." };
+
+		EXPECT_EQ(messageFor({ 1., 1000. }, "0"), "Must be between 1 and 1000." + suffix);
+		EXPECT_EQ(messageFor({ 0., 1000. }, "+"), "Not a number." + suffix);
+	}
+
+	TEST_F(InputFloat, MessageTextsOfOneBound) {
+		constexpr auto infinity = std::numeric_limits<f64>::infinity();
+		const auto suffix = String { " The last valid value (4) is used until fixed." };
+		const auto messageFor = [this](const f64 min_, const f64 max_, const StringView text_) {
+			input->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { min_, max_ });
+			input->setValue(4.);
+			commit(text_);
+			return String { input->message() };
+		};
+
+		EXPECT_EQ(messageFor(0., infinity, "-1"), "Must be at least 0." + suffix);
+		EXPECT_EQ(messageFor(-infinity, 4., "9"), "Must be at most 4." + suffix);
+		EXPECT_EQ(messageFor(-infinity, infinity, "1e999"), "The number is too large." + suffix);
+		// The key filter drops these letters, only setEditText gets them in
+		const auto messageOfSet = [this](const StringView text_) {
+			input->setValue(4.);
+			input->setEditText(text_);
+			key(keys::enter);
+			return String { input->message() };
+		};
+		EXPECT_EQ(messageOfSet("inf"), "The number is too large." + suffix);
+		EXPECT_EQ(messageOfSet("nan"), "Not a number." + suffix);
+
+		input->getDataAttributes().update<attr::InputData::precision>(uikit::InputFloatPrecision::eF32);
+		EXPECT_EQ(messageFor(-infinity, infinity, "1e39"), "The number is too large." + suffix);
+	}
+
+	TEST_F(InputIntegral, MessageTextsOfTypeBounds) {
+		const auto suffix = String { " The last valid value (4) is used until fixed." };
+		input->setValue(4);
+
+		commit("99999999999999999999");
+		EXPECT_EQ(input->message(), "The number is too large." + suffix);
+
+		input->getDataAttributes().update<attr::InputData::precision>(uikit::InputIntegralPrecision::eU8);
+		commit("300");
+		EXPECT_EQ(input->message(), "The number is too large." + suffix);
+
+		input->getDataAttributes().update<attr::InputData::precision>(uikit::InputIntegralPrecision::eS8);
+		commit("-200");
+		EXPECT_EQ(input->message(), "The number is too large." + suffix);
+		input->getDataAttributes().update<attr::InputData::precision>(uikit::InputIntegralPrecision::eU8);
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<s64> { 2, 10 });
+		commit("1");
+		EXPECT_EQ(input->message(), "Must be between 2 and 10." + suffix);
+	}
+
+	TEST_F(InputFloat, MessageNamesTheUnit) {
+		input = uikit::makeInputFloat("ms");
+		mount(input);
+		input->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 1., 4. });
+		input->setValue(4.);
+
+		commit("9");
+
+		EXPECT_EQ(input->message(), "Must be between 1 and 4. The last valid value (4 ms) is used until fixed.");
+	}
+
+	TEST_F(InputIntegral, MessageNamesTheUnit) {
+		input = uikit::makeInputIntegral("ms");
+		mount(input);
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<s64> { 1, 4 });
+		input->setValue(4);
+
+		commit("9");
+
+		EXPECT_EQ(input->message(), "Must be between 1 and 4. The last valid value (4 ms) is used until fixed.");
+	}
+
+	TYPED_TEST(InputNumber, MessageGoneWhenMixedFieldIsEmptied) {
+		this->input->getDataAttributes().template update<attr::InputData::limits>(math::dvec2 { 0., 4. });
+		this->input->setMixed(true);
+		this->type("9");
+		this->key(keys::enter);
+		ASSERT_TRUE(this->input->message().ends_with(" The last valid values are used until fixed."));
+
+		this->key(keys::backspace);
+		this->key(keys::enter);
+
+		EXPECT_TRUE(this->input->message().empty());
+	}
 }

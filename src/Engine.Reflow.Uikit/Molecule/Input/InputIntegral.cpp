@@ -428,6 +428,11 @@ void InputIntegral::updateValueAndValidity(const bool propagate_, const bool emi
 	const auto parsed = parse();
 	if (parsed == None) {
 		settleStatus(InputControlStatus::eInvalid);
+		TextEditSteps::rejectEdit(
+			*this,
+			rejectionReason(),
+			_unit != nullptr ? StringView { _unit->getText() } : StringView {}
+		);
 		return;
 	}
 
@@ -620,15 +625,14 @@ void InputIntegral::onEdited() {
 	settleStatus(parse() == None ? InputControlStatus::eInvalid : InputControlStatus::eValid);
 }
 
-math::vec2_t<s64> InputIntegral::bounds() const noexcept {
+math::vec2_t<s64> InputIntegral::typeRange() const noexcept {
 
-	const auto range = [this]<class Type_>(std::type_identity<Type_>) {
-		const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
+	const auto range = []<class Type_>(std::type_identity<Type_>) {
 		constexpr auto low = static_cast<s64>(std::numeric_limits<Type_>::min());
 		constexpr auto high = std::cmp_greater(std::numeric_limits<Type_>::max(), std::numeric_limits<s64>::max()) ?
 			std::numeric_limits<s64>::max() :
 			static_cast<s64>(std::numeric_limits<Type_>::max());
-		return math::vec2_t<s64> { std::max(limits.min, low), std::min(limits.max, high) };
+		return math::vec2_t<s64> { low, high };
 	};
 
 	switch (getDataAttributes().valueOf<attr::InputData::precision>()) {
@@ -644,6 +648,12 @@ math::vec2_t<s64> InputIntegral::bounds() const noexcept {
 	}
 }
 
+math::vec2_t<s64> InputIntegral::bounds() const noexcept {
+	const auto type = typeRange();
+	const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
+	return math::vec2_t<s64> { std::max(limits.min, type.x), std::min(limits.max, type.y) };
+}
+
 Opt<s64> InputIntegral::parse() const noexcept {
 	const auto result = parseNumber<s64>(_edit.text());
 	if (result == None) {
@@ -656,6 +666,29 @@ Opt<s64> InputIntegral::parse() const noexcept {
 	}
 
 	return result;
+}
+
+String InputIntegral::rejectionReason() const {
+
+	auto overflow = false;
+	const auto result = parseNumber<s64>(_edit.text(), &overflow);
+	if (result == None) {
+		return String { overflow ? tooLargeReason : notANumberReason };
+	}
+
+	// A limit at the end of the type is no bound, except the zero of an unsigned type
+	const auto type = typeRange();
+	const auto range = bounds();
+	const auto hasMin = range.x > type.x || type.x == 0;
+	const auto hasMax = range.y < type.y;
+	if ((result.value() < range.x && not hasMin) || (range.y < result.value() && not hasMax)) {
+		return String { tooLargeReason };
+	}
+
+	return TextEditSteps::numberReason(
+		hasMin ? format(range.x) : String {},
+		hasMax ? format(range.y) : String {}
+	);
 }
 
 String InputIntegral::format(const s64 value_) const {

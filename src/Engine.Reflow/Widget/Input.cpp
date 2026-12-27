@@ -25,6 +25,10 @@ bool InputBase::isDirty() const noexcept {
 	return _dirty;
 }
 
+StringView InputBase::message() const noexcept {
+	return _message;
+}
+
 bool InputBase::isTouched() const noexcept {
 	return _touched;
 }
@@ -94,6 +98,7 @@ void InputBase::markAsDirty() {
 
 void InputBase::markAsPristine() {
 	_dirty = false;
+	_message.clear();
 }
 
 void InputBase::markAsTouched() {
@@ -107,6 +112,8 @@ void InputBase::markAsUntouched() {
 void InputBase::reset() {
 	//__nop();
 }
+
+void InputBase::onLabelClick() {}
 
 void InputBase::updateValueAndValidity(const bool propagate_, const bool emit_) {
 	settleStatus(InputControlStatus::eValid);
@@ -127,4 +134,8 @@ void InputBase::settleStatus(const InputControlStatus next_) noexcept {
 	if (_status != InputControlStatus::eDisabled) {
 		_status = next_;
 	}
+}
+
+void InputBase::settleMessage(mref<String> message_) noexcept {
+	_message = ::hg::move(message_);
 }

@@ -8,7 +8,7 @@
 namespace hg::engine::reflow::uikit {
 	/** Empty parses as zero; a leading plus is accepted although from_chars takes none. */
 	template <class Type_>
-	[[nodiscard]] Opt<Type_> parseNumber(StringView text_) noexcept {
+	[[nodiscard]] Opt<Type_> parseNumber(StringView text_, ptr<bool> overflow_ = nullptr) noexcept {
 
 		if (text_.empty()) {
 			return Some(Type_ {});
@@ -20,7 +20,11 @@ namespace hg::engine::reflow::uikit {
 
 		auto result = Type_ {};
 		const auto [end, error] = std::from_chars(text_.data(), text_.data() + text_.size(), result);
-		if (error != std::errc {} || end != text_.data() + text_.size()) {
+		const auto whole = end == text_.data() + text_.size();
+		if (overflow_ != nullptr) {
+			*overflow_ = error == std::errc::result_out_of_range && whole;
+		}
+		if (error != std::errc {} || not whole) {
 			return None;
 		}
 

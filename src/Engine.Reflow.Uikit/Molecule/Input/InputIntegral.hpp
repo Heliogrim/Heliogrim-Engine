@@ -146,11 +146,16 @@ namespace hg::engine::reflow::uikit {
 	private:
 		void onEdited();
 
+		[[nodiscard]] math::vec2_t<::hg::s64> typeRange() const noexcept;
+
 		// Limits narrowed to the range of the precision
 		[[nodiscard]] math::vec2_t<::hg::s64> bounds() const noexcept;
 
 		// Nothing for text which is not a number as a whole (overflow included) or lies outside the limits
 		[[nodiscard]] Opt<::hg::s64> parse() const noexcept;
+
+		// Why parse() gave nothing
+		[[nodiscard]] String rejectionReason() const;
 
 		[[nodiscard]] String format(const ::hg::s64 value_) const;
 

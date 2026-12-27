@@ -53,6 +53,9 @@ namespace hg::engine::reflow::uikit {
 
 		void tick() override;
 
+	public:
+		EventReply invokeOnMouseButtonUp(ref<const MouseEvent> event_) override;
+
 	private:
 		void build(const StringView label_);
 
