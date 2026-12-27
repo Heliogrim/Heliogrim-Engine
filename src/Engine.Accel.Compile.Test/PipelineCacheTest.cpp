@@ -643,28 +643,27 @@ namespace AccelCompile {
 	}
 
 	TEST_F(PipelineCache, DestroyWaitsForInflight) {
-		withScheduler([](ref<Scheduler> scheduler_) {
+		SchedulerModule::structuredRuntimeTest(2uL, [](nmpt<Scheduler> scheduler_) {
 			auto backend = FakeBackend {};
 			backend.gate = false;
 			auto destroyed = std::atomic<bool> { false };
 			auto artifacts = ArtifactStore {};
-			auto cache = make_uptr<Cache>(scheduler_, backend, artifacts, nullptr, 1uL);
+			auto cache = make_uptr<Cache>(*scheduler_, backend, artifacts, nullptr, 1uL);
 
 			std::ignore = cache->request(descOf(effectOf("a"), 1u), Urgency::eVisible);
 			std::ignore = cache->request(descOf(effectOf("a"), 2u), Urgency::eVisible);
 			waitFor([&] { return backend.running.load() == 1uL; });
 
-			std::thread closer { [&] {
+			// one of the two workers blocks in the create, so the other opens the gate only once the destructor has parked
+			scheduler::exec([&] {
+				scheduler::exec([&] {
+					EXPECT_FALSE(destroyed.load());
+					backend.gate = true;
+				});
 				cache.reset();
 				destroyed = true;
-			} };
-			// shortcut: a sleep bounds the negative check, no hook says "not yet resolved"; replace once the cache exposes one
-			std::this_thread::sleep_for(std::chrono::milliseconds(30));
-			EXPECT_FALSE(destroyed.load());
-
-			backend.gate = true;
-			closer.join();
-			EXPECT_TRUE(destroyed.load());
+			});
+			waitFor([&] { return destroyed.load(); });
 			// the queued second entry is dropped, never created
 			EXPECT_EQ(backend.creates.load(), 1uL);
 			EXPECT_EQ(backend.running.load(), 0uL);
