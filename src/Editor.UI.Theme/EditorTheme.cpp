@@ -638,6 +638,21 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		caret.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eDisable }, dimmed(n.n8)));
 		theme.addComponentStyle(Names::dropdownCaret, ::hg::move(caret));
 
+		auto codeLine = text(font_, t.type.small, TextAlign::eMiddleLeft, n.n8, attr::TextEllipse::off, ReflowWrap::eNoWrap);
+		codeLine.box.with<attr::BoxLayout::padding>(Padding { 0.F });
+		codeLine.box.with<attr::BoxLayout::widthShrink>(0.F);
+		codeLine.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eDisable }, dimmed(n.n8)));
+		theme.addComponentStyle(Names::codeLinkLine, ::hg::move(codeLine));
+
+		// One style tints both the placeholder surface and the image, as the tab icon does.
+		auto codeIcon = surface(n.n9, t.radius.tabSlot);
+		fixedSize(codeIcon, t.size.icon, t.size.icon);
+		codeIcon.image.with<attr::ImageStyle::tint>(n.n9);
+		auto codeIconOff = layer(StyleStates { InteractiveStateFlagBits::eDisable }, dimmed(n.n9));
+		codeIconOff.image.with<attr::ImageStyle::tint>(dimmed(n.n9));
+		codeIcon.states.emplace_back(::hg::move(codeIconOff));
+		theme.addComponentStyle(Names::codeLinkIcon, ::hg::move(codeIcon));
+
 		theme.addComponentStyle(Names::dropdownList, surface(n.n4, t.radius.popup, n.n6));
 
 		auto listPad = surface(clear, 0.F);
