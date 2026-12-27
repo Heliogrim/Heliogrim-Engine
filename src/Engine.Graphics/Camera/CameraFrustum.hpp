@@ -39,6 +39,9 @@ namespace hg::engine::graphics {
          */
         [[nodiscard]] bool checkSpherical(const math::vec3& origin_, const float radius_) const noexcept;
 
+		/** Normalized, facing inwards, in the order of `FrustumSide`. */
+		[[nodiscard]] const std::array<math::vec4, 6>& planes() const noexcept;
+
     private:
         std::array<math::vec4, 6> _planes;
     };

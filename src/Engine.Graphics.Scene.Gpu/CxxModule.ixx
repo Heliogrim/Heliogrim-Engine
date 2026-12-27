@@ -8,3 +8,4 @@ export import :GpuSceneTables;
 export import :InstanceSeam;
 export import :Morton;
 export import :Records;
+export import :Views;
