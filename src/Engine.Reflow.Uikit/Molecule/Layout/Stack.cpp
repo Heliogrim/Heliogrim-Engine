@@ -297,3 +297,16 @@ math::fvec2 uikit::Stack::getGrowFactor() const noexcept {
 		getLayoutAttributes().valueOf<attr::BoxLayout::heightGrow>()
 	};
 }
+
+Opt<u32> uikit::childIndexAt(ref<const Vector<SharedPtr<Stack>>> children_, const math::vec2 point_) {
+	for (auto index = 0u; index < children_.size(); ++index) {
+		const auto& state = children_[index]->getLayoutState();
+		const auto offset = state.layoutOffset;
+		const auto size = state.layoutSize;
+		if (point_.x >= offset.x && point_.x < offset.x + size.x && point_.y >= offset.y && point_.y < offset.y + size.y) {
+			return index;
+		}
+	}
+
+	return None;
+}

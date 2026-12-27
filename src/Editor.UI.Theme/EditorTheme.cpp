@@ -632,6 +632,65 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		unit.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eDisable }, dimmed(n.n9)));
 		theme.addComponentStyle(Names::fieldUnitText, ::hg::move(unit));
 
+		auto caret = text(font_, t.type.small, TextAlign::eMiddleRight, n.n8, attr::TextEllipse::off, ReflowWrap::eNoWrap);
+		caret.box.with<attr::BoxLayout::padding>(Padding { 0.F });
+		caret.box.with<attr::BoxLayout::widthShrink>(0.F);
+		caret.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eDisable }, dimmed(n.n8)));
+		theme.addComponentStyle(Names::dropdownCaret, ::hg::move(caret));
+
+		theme.addComponentStyle(Names::dropdownList, surface(n.n4, t.radius.popup, n.n6));
+
+		auto listPad = surface(clear, 0.F);
+		fixedSize(listPad, sz.dropdownPad, sz.dropdownPad);
+		theme.addComponentStyle(Names::dropdownPad, ::hg::move(listPad));
+
+		// No hover fill, the highlight follows the pointer and there must be only one
+		auto row = interactive(surface(clear, t.radius.menuItem), clear, n.n4, n.n5, n.n5, None);
+		row.box.with<attr::BoxLayout::widthGrow>(1.F);
+		fixedSize(row, None, sz.menuRow);
+		theme.addComponentStyle(Names::dropdownRow, ::hg::move(row));
+
+		auto rowText = text(font_, t.type.base, TextAlign::eMiddleLeft, n.n12, 1uL, ReflowWrap::eNoWrap);
+		rowText.box.with<attr::BoxLayout::padding>(Padding { sz.dropdownTextPadX, 0.F, sz.dropdownTextPadX, 0.F });
+		fixedSize(rowText, None, sz.menuRow);
+		theme.addComponentStyle(Names::dropdownText, ::hg::move(rowText));
+
+		// The unit part includes the line in front of it
+		auto unitColumn = surface(clear, 0.F);
+		fixedSize(unitColumn, sz.unitFieldWidth - sz.border, None);
+		theme.addComponentStyle(Names::unitFieldUnit, ::hg::move(unitColumn));
+
+		// Inside a unit field the frame draws the field, so the parts lose their ring room and surface
+		auto unitPart = surface(clear, 0.F);
+		unitPart.box.with<attr::BoxLayout::widthGrow>(1.F);
+		unitPart.box.with<attr::BoxLayout::widthShrink>(1.F);
+		fixedSize(unitPart, None, sz.control);
+		unitPart.box.with<attr::BoxLayout::padding>(Padding { 0.F });
+		theme.addComponentStyle(Names::unitFieldPart, ::hg::move(unitPart));
+
+		auto unitWell = surface(clear, 0.F);
+		fixedSize(unitWell, None, sz.control);
+		theme.addComponentStyle(Names::unitFieldWell, ::hg::move(unitWell));
+
+		// Line and fill stay inside the frame border, which they must not paint over
+		auto unitLine = surface(n.n6, 0.F);
+		unitLine.states.emplace_back(layer(StyleStates { InteractiveStateFlagBits::eDisable }, withAlpha(n.n6, 0.45F)));
+		fixedSize(unitLine, sz.border, sz.control - 2.F * sz.border);
+		theme.addComponentStyle(Names::unitFieldLine, ::hg::move(unitLine));
+
+		auto unitFillHost = ringHost(sz.border);
+		fixedSize(unitFillHost, None, sz.control);
+		// The fill reaches the line and follows the inner corners of the frame on the right
+		unitFillHost.box.with<attr::BoxLayout::padding>(Padding { 0.F, sz.border, sz.border, sz.border });
+		theme.addComponentStyle(Names::unitFieldFillHost, ::hg::move(unitFillHost));
+
+		const auto inner = t.radius.field - sz.border;
+		auto unitFill = surface(clear, 0.F);
+		unitFill.paint.with<attr::PaintStyle::borderRadius>(math::fvec4 { 0.F, inner, inner, 0.F });
+		unitFill.states.emplace_back(layer(StyleStates { InteractiveStateFlagBits::eFocus }, n.n4));
+		fixedSize(unitFill, None, sz.control - 2.F * sz.border);
+		theme.addComponentStyle(Names::unitFieldFill, ::hg::move(unitFill));
+
 		auto label = text(font_, t.type.base, TextAlign::eMiddleLeft, n.n10, attr::TextEllipse::end, ReflowWrap::eNoWrap);
 		label.box.with<attr::BoxLayout::padding>(Padding { 0.F });
 		label.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eSelected }, n.n12));

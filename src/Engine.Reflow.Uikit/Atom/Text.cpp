@@ -695,7 +695,7 @@ nmpt<Font> loadFont(cref<TypedAssetGuid<hg::engine::assets::FontAsset>> guid_) {
 	return ::hg::engine::ResourceManager::get()->loader().load<engine::assets::FontAsset, engine::graphics::FontResource>(
 		std::move(fontAsset),
 		engine::graphics::loader::FontLoadOptions {
-			.ranges = { BasicLatin, Latin1Supplement },
+			.ranges = { std::begin(uiFontRanges), std::end(uiFontRanges) },
 			.glyphs = {},
 			.fontSizes = { 12uL, 16uL, 24uL }
 		}

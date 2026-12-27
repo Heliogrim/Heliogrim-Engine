@@ -19,6 +19,7 @@ import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import Engine.Resource;
 import Engine.Scheduler;
+import std;
 
 using namespace hg::editor::ui;
 using namespace hg::engine::core;
@@ -161,7 +162,7 @@ nmpt<engine::assets::FontAsset> editor::EditorUI::getDefaultFont() const noexcep
 	>(
 		Cast<engine::assets::FontAsset>(asset->get()),
 		engine::graphics::loader::FontLoadOptions {
-			.ranges = { engine::reflow::BasicLatin, engine::reflow::Latin1Supplement },
+			.ranges = { std::begin(engine::reflow::uiFontRanges), std::end(engine::reflow::uiFontRanges) },
 			.glyphs = {},
 			.fontSizes = { 12uL, 16uL, 24uL }
 		}

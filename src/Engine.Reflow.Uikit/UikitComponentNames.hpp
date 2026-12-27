@@ -127,6 +127,17 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto fieldPad = "field-pad"sv;
 		constexpr static auto fieldGap = "field-gap"sv;
 		constexpr static auto fieldUnitText = "field-unit-text"sv;
+		constexpr static auto dropdownCaret = "dropdown-caret"sv;
+		constexpr static auto dropdownList = "dropdown-list"sv;
+		constexpr static auto dropdownPad = "dropdown-pad"sv;
+		constexpr static auto dropdownRow = "dropdown-row"sv;
+		constexpr static auto dropdownText = "dropdown-text"sv;
+		constexpr static auto unitFieldUnit = "unit-field-unit"sv;
+		constexpr static auto unitFieldPart = "unit-field-part"sv;
+		constexpr static auto unitFieldWell = "unit-field-well"sv;
+		constexpr static auto unitFieldLine = "unit-field-line"sv;
+		constexpr static auto unitFieldFillHost = "unit-field-fill-host"sv;
+		constexpr static auto unitFieldFill = "unit-field-fill"sv;
 		constexpr static auto fieldMonoText = "field-mono-text"sv;
 		constexpr static auto fieldMixedText = "field-mixed-text"sv;
 		constexpr static auto fieldLabelText = "field-label-text"sv;
