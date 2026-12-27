@@ -827,6 +827,20 @@ namespace AccelLang {
 			return sliceChecked(mod, { "depth" });
 		}
 
+		/* a tessellation control stage sliced to all of its outputs; `call_` stands between writing and reading `q` */
+		[[nodiscard]] Module controlOf(StringView functions_, StringView call_) {
+			const auto mod = parse(
+				"@input (mode = forward, id = \"world-pos\") f32vec4[] p;\n"
+				"@output (mode = forward, id = \"ctrl-pos\") f32vec4[] q;\n"
+				"@output (mode = forward, id = \"level\", patch = true) f32 lvl;\n" + String(functions_) +
+				"@tess_ctrl (output_vertices = 3)\nfn main() {\n\tq[invocation_id] = p[invocation_id];\n\t" + String(call_) +
+				"\n\tlvl = q[0].x;\n}\n",
+				"M",
+				EntryKind::eTessCtrl
+			);
+			return sliceChecked(mod, { "ctrl-pos", "level" });
+		}
+
 		constexpr StringView clipSource = "fn clip(a: f32) {\n\tif (a < 0.5) {\n\t\tdiscard;\n\t}\n}\n";
 	}
 
@@ -841,6 +855,36 @@ namespace AccelLang {
 		const auto sliced = depthOf(String(clipSource) + "fn outer(a: f32) {\n\tclip(a);\n}\n", "outer(frag_coord.x);");
 		EXPECT_EQ(functionNames(sliced), (Vector<String> { "clip", "outer", "main" }));
 		EXPECT_EQ(std::ranges::count(sliced.stmts, StmtKind::eDiscard, &Stmt::kind), 1);
+	}
+
+	TEST(SliceTest, KeepsBarrier) {
+		const auto sliced = controlOf("", "barrier();");
+		EXPECT_EQ(std::ranges::count(sliced.stmts, StmtKind::eExpr, &Stmt::kind), 1);
+	}
+
+	TEST(SliceTest, KeepsSharedMemoryBarrier) {
+		const auto mod = parse("@compute (local_size = [1, 1, 1])\nfn main() {\n\tmemory_barrier_shared();\n}\n", "M", EntryKind::eCompute);
+		// a compute stage has no outputs, so any target turns slicing on
+		const auto sliced = sliceChecked(mod, { "any" });
+		EXPECT_EQ(std::ranges::count(sliced.stmts, StmtKind::eExpr, &Stmt::kind), 1);
+	}
+
+	TEST(SliceTest, DropsUnusedLen) {
+		// `len` is the one builtin outside the builtin table
+		const auto mod = parse(
+			"workgroup scratch: u32[8];\n"
+			"@compute (local_size = [1, 1, 1])\nfn main() {\n\tlet r = &mut scratch[0u .. 4u];\n\tlet n = len(r);\n}\n",
+			"M",
+			EntryKind::eCompute
+		);
+		const auto sliced = sliceChecked(mod, { "any" });
+		EXPECT_EQ(std::ranges::count(sliced.stmts, StmtKind::eDeclareLocal, &Stmt::kind), 0);
+	}
+
+	TEST(SliceTest, KeepsCallThatOnlyWaitsAtABarrier) {
+		const auto sliced = controlOf("fn wait() {\n\tbarrier();\n}\n", "wait();");
+		EXPECT_EQ(functionNames(sliced), (Vector<String> { "wait", "main" }));
+		EXPECT_EQ(std::ranges::count(sliced.stmts, StmtKind::eExpr, &Stmt::kind), 2);
 	}
 
 	TEST(SliceTest, ResultKeepsOneField) {

@@ -21,7 +21,7 @@ namespace hg::engine::accel::lang::ir {
 		eDead,
 		/* defines `SliceFacts::defines`: live if that local is read */
 		eLocal,
-		/* expression statement: live only if a callee may write or discard */
+		/* expression statement: live only if a callee may write, discard or have another effect (`barrier`) */
 		eCall,
 		/* block, if, when: live if a child is */
 		eContainer
@@ -61,7 +61,7 @@ namespace hg::engine::accel::lang::ir {
 		Vector<bool> live = Vector<bool>(in.stmts.size(), false);
 		/* per function: its statements in pre-order, the root first */
 		Vector<Vector<u32>> bodies = Vector<Vector<u32>>(in.functions.size());
-		/* per function: may discard or write something other than its locals and dropped outputs */
+		/* per function: may discard, call a builtin without a result or write something other than its locals and dropped outputs */
 		Vector<bool> impure = Vector<bool>(in.functions.size(), false);
 
 		/* like usageOf: resolved index, else by local name */
@@ -141,7 +141,7 @@ namespace hg::engine::accel::lang::ir {
 					insertSorted(facts_.calls, function(e));
 				}
 				if (e.kind == ir::ExprKind::eBuiltin) {
-					if (e.name == "emit_vertex" || e.name == "end_primitive") {
+					if (ir::builtinReturnsNothing(e.name)) {
 						insertSorted(facts_.calls, unset);
 					}
 					for (auto i = 0uz; i < e.operands.size(); ++i) {
