@@ -1,5 +1,7 @@
 #include "TextEditInternal.hpp"
 
+#include <Engine.Common/Math/MathDefaultDefine.hpp>
+
 #include "../../UikitComponentNames.hpp"
 #include "../../Atom/Text.hpp"
 #include "../../Atom/Layout/HorizontalLayout.hpp"
@@ -80,15 +82,34 @@ String uikit::takeCompositionOnEnter(ref<TextEditModel> model_, ref<const Keyboa
 	return composed;
 }
 
-f64 uikit::scrubTarget(const f64 start_, const f32 dx_, const f64 step_, const u32 modifier_) noexcept {
+f64 uikit::scrubTarget(
+	ref<ScrubAnchor> anchor_,
+	const f32 dx_,
+	const f64 step_,
+	const u32 modifier_,
+	const f64 low_,
+	const f64 high_
+) noexcept {
 
 	// Negated, so a NaN step does not move either
 	if (not (step_ > 0.)) {
-		return start_;
+		return anchor_.from;
 	}
 
-	const auto pixelsPerStep = (modifier_ & input::mod::shift) != 0u ? 100. : 10.;
-	const auto target = start_ + static_cast<f64>(dx_) * step_ / pixelsPerStep;
+	const auto at = [&anchor_, step_](const f32 travel_) {
+		const auto pixelsPerStep = anchor_.fine ? 100. : 10.;
+		return anchor_.from + static_cast<f64>(travel_ - anchor_.fromDx) * step_ / pixelsPerStep;
+	};
+
+	const auto fine = (modifier_ & input::mod::shift) != 0u;
+	if (fine != anchor_.fine) {
+		anchor_.from = math::clamp(at(anchor_.lastDx), low_, high_);
+		anchor_.fromDx = anchor_.lastDx;
+		anchor_.fine = fine;
+	}
+
+	anchor_.lastDx = dx_;
+	const auto target = at(dx_);
 	return (modifier_ & input::mod::ctrl) != 0u ? std::round(target / step_) * step_ : target;
 }
 

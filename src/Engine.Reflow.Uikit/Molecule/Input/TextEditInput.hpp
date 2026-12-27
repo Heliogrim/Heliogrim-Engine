@@ -38,6 +38,15 @@ namespace hg::engine::reflow::uikit {
 	 */
 	struct TextEditEscapeStop {};
 
+	/** A scrub counts from where its speed last changed. */
+	struct ScrubAnchor {
+		// Unrounded, so whole number fields do not drift
+		f64 from = 0.;
+		f32 fromDx = 0.F;
+		f32 lastDx = 0.F;
+		bool fine = false;
+	};
+
 	/**
 	 * Where a pristine Escape moves focus: the nearest `TextEditEscapeStop` or content of a focus scope, whichever comes first.
 	 * Falls back to the scope if the field is its content, and to the root if neither exists.

@@ -75,6 +75,7 @@ namespace hg::engine::reflow::uikit {
 		// The caret before the press, which a drag that changes nothing goes back to
 		Opt<engine::reflow::TextEditMarks> _pressMarks;
 		bool _scrubbing = false;
+		engine::reflow::uikit::ScrubAnchor _scrubAnchor;
 		// The committed value, its warning and mixed state and the typed, uncommitted text a cancel goes back to
 		value_type _scrubRestore = 0;
 		Opt<String> _scrubTyped;
