@@ -1,6 +1,7 @@
 #pragma once
 
-#include <Engine.Graphics.Render.Passes/Ibl/BrdfLutPass.hpp>
+#include <Engine.Graphics.Render.Passes/ShaderReader.hpp>
+#include <Engine.Graphics.Render.Passes/VertexInput.hpp>
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Accel.Lang;
