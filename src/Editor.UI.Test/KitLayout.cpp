@@ -648,6 +648,23 @@ namespace hg::test {
 		EXPECT_EQ(checkedRoots, 44uz + 30uz + 8uz + 2uz + 5uz + 3uz);
 	}
 
+	TEST_F(KitLayout, EmptyFieldKeepsTheWidthOfItsColumn) {
+		// arrange
+		ctx.localSize = math::vec2 { 200.F, 120.F };
+		const auto text = uikit::makeInputText();
+		const auto number = uikit::makeInputFloat("m");
+		auto column = make_sptr<uikit::VerticalLayout>();
+		column->addChild(text);
+		column->addChild(number);
+
+		// act
+		mount(column);
+
+		// assert
+		EXPECT_FLOAT_EQ(text->getLayoutState().layoutSize.x, 200.F);
+		EXPECT_FLOAT_EQ(number->getLayoutState().layoutSize.x, 200.F);
+	}
+
 	TEST_F(KitLayout, FieldHostReservesRingSpace) {
 		using Names = uikit::UikitComponentNames;
 		const auto& t = editor::ui::editorTokens;
