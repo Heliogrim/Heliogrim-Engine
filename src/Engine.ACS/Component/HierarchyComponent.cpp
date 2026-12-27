@@ -49,29 +49,6 @@ cref<math::Bounding> HierarchyComponent::getBoundaries() const noexcept {
 	return _boundaries;
 }
 
-cref<Transform> HierarchyComponent::getLocalTransform() const noexcept {
-	return _localTransform;
-}
-
-ref<Transform> HierarchyComponent::getLocalTransform() noexcept {
-	return _localTransform;
-}
-
-void HierarchyComponent::setLocalTransform(ref<const Transform> next_) noexcept {
-	_localTransform = next_;
-}
-
-void HierarchyComponent::setLocalTransforms(
-	std::span<const ptr<HierarchyComponent>> components_,
-	std::span<const Transform> next_
-) noexcept {
-	::hg::assertrt(components_.size() == next_.size());
-
-	for (auto i = 0uLL; i < components_.size(); ++i) {
-		components_[i]->setLocalTransform(next_[i]);
-	}
-}
-
 namespace {
 	using Matrix3 = std::array<float, 9>;
 
@@ -198,16 +175,19 @@ namespace {
 	}
 }
 
-HierarchyComponent::UniverseTransform HierarchyComponent::getUniverseTransform() const noexcept {
+void HierarchyComponent::setLocalTransform(ref<const Transform> next_) noexcept {
+	_localTransform = next_;
+}
 
-	const auto acc = accumulate(this);
+void HierarchyComponent::setLocalTransforms(
+	std::span<const ptr<HierarchyComponent>> components_,
+	std::span<const Transform> next_
+) noexcept {
+	::hg::assertrt(components_.size() == next_.size());
 
-	return UniverseTransform {
-		math::Location { acc.t },
-		// A root keeps its authored angles instead of the ones derived from its matrix.
-		_parent ? math::Rotator::fromRotationMatrix(acc.r) : _localTransform.rotator(),
-		asMatrix(acc)
-	};
+	for (const auto& [component, next] : std::views::zip(components_, next_)) {
+		component->setLocalTransform(next);
+	}
 }
 
 void HierarchyComponent::setRelativeLocationAndRotator(
@@ -230,6 +210,22 @@ void HierarchyComponent::setRelativeLocationAndRotator(
 
 	next.setLocationAndRotator(math::Location { innerLocation }, math::Rotator::fromRotationMatrix(innerRotation));
 	setLocalTransform(next);
+}
+
+cref<Transform> HierarchyComponent::getLocalTransform() const noexcept {
+	return _localTransform;
+}
+
+HierarchyComponent::UniverseTransform HierarchyComponent::getUniverseTransform() const noexcept {
+
+	const auto acc = accumulate(this);
+
+	return UniverseTransform {
+		math::Location { acc.t },
+		// A root keeps its authored angles instead of the ones derived from its matrix.
+		_parent ? math::Rotator::fromRotationMatrix(acc.r) : _localTransform.rotator(),
+		asMatrix(acc)
+	};
 }
 
 math::Location HierarchyComponent::getUniverseLocation() const noexcept {

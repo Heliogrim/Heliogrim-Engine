@@ -84,10 +84,6 @@ namespace hg {
 		Transform _localTransform;
 
 	public:
-		[[nodiscard]] cref<Transform> getLocalTransform() const noexcept;
-
-		[[nodiscard]] ref<Transform> getLocalTransform() noexcept;
-
 		void setLocalTransform(ref<const Transform> next_) noexcept;
 
 		/** Moves many components at once, one value each. Components in memory order are cheapest. */
@@ -107,6 +103,8 @@ namespace hg {
 		 * @param outerRotator_ The desired rotation in universe space.
 		 */
 		void setRelativeLocationAndRotator(mref<math::Location> outerLocation_, mref<math::Rotator> outerRotator_) noexcept;
+
+		[[nodiscard]] cref<Transform> getLocalTransform() const noexcept;
 
 	public:
 		/**
