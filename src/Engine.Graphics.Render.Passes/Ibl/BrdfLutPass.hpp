@@ -1,5 +1,8 @@
 #pragma once
 
+#include "../ShaderReader.hpp"
+#include "../VertexInput.hpp"
+
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Accel.Effect;
 import Engine.Accel.Pipeline;
@@ -14,21 +17,8 @@ namespace hg::engine::render::graph {
 	/** Edge of the square split-sum LUT. */
 	inline constexpr u32 brdfLutSize = 512uL;
 
-	using ShaderReader = std::function<Opt<String>(StringView)>;
-
-	/** The non-owning view of a `ShaderReader` for callees that only call it. */
-	using ShaderReaderRef = FnRef<Opt<String>(StringView)>;
-
 	/** The legacy `brdf/brdfLut.gen.*.asl` stages as one effect; `reader_` resolves their includes and, by name, the stages themselves. */
 	[[nodiscard]] EffectRef makeBrdfLutEffect(const ShaderReaderRef reader_);
-
-	/** A vertex-stage inbound bound from the vertex buffer at `location` with byte `offset` into the vertex; `format` is a `vk::Format`, -1 derives it from the shader type. */
-	struct VertexInput {
-		String id;
-		u32 location;
-		u32 offset;
-		s32 format = -1L;
-	};
 
 	/** A vertex and a fragment stage of the legacy shaders as one effect, empty when a stage is missing or does not parse. */
 	[[nodiscard]] EffectRef makeStageEffect(
