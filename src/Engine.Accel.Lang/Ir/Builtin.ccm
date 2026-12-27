@@ -545,6 +545,16 @@ export namespace hg::engine::accel::lang::ir {
 		return at_ < sig.count && sig.params[at_].mut;
 	}
 
+	/* whether builtin `name_` returns nothing, so it is only called for its effect (e.g. `barrier`) */
+	[[nodiscard]] inline bool builtinReturnsNothing(StringView name_) {
+		const auto* fn = findBuiltinFunction(name_);
+		if (fn == nullptr) {
+			return false;
+		}
+
+		return parsedBuiltinSignatures()[static_cast<size_t>(fn - std::begin(builtinFunctions))].ret.family == BuiltinFamily::eVoid;
+	}
+
 	/* the concrete type of a signature slot for family width `width_` (1-4, matrices 2-4); none when the family has no such width */
 	[[nodiscard]] inline Opt<TypeDesc> resolveBuiltinSigType(
 		const BuiltinSigType& t_,
