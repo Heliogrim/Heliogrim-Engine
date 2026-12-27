@@ -24,15 +24,19 @@ namespace hg {
 		~PointLightComponent() override;
 
 	private:
-	public:
-		f32 _distanceLimit;
 		math::fvec3 _luminance;
 
 	public:
-		[[nodiscard]] f32 getDistanceLimit() const noexcept;
-		void setDistanceLimit(f32 distanceLimit_) noexcept;
+		void setLuminance(ref<const math::fvec3> luminance_) noexcept;
 
 		[[nodiscard]] ref<const math::fvec3> getLuminance() const noexcept;
-		void setLuminance(ref<const math::fvec3> luminance_) noexcept;
+
+	private:
+		f32 _distanceLimit;
+
+	public:
+		void setDistanceLimit(f32 distanceLimit_) noexcept;
+
+		[[nodiscard]] f32 getDistanceLimit() const noexcept;
 	};
 }

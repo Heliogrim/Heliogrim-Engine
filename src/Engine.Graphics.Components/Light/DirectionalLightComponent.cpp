@@ -13,18 +13,18 @@ DirectionalLightComponent::DirectionalLightComponent(
 
 DirectionalLightComponent::~DirectionalLightComponent() = default;
 
-ref<const math::fvec3> DirectionalLightComponent::getLuminance() const noexcept {
-	return _luminance;
-}
-
 void DirectionalLightComponent::setLuminance(ref<const math::fvec3> luminance_) noexcept {
 	_luminance = luminance_;
 }
 
-ref<const math::Rotator> DirectionalLightComponent::getDirection() const noexcept {
-	return _direction;
+ref<const math::fvec3> DirectionalLightComponent::getLuminance() const noexcept {
+	return _luminance;
 }
 
 void DirectionalLightComponent::setDirection(ref<const math::Rotator> direction_) noexcept {
 	_direction = direction_;
+}
+
+ref<const math::Rotator> DirectionalLightComponent::getDirection() const noexcept {
+	return _direction;
 }
