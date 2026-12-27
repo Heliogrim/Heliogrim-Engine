@@ -37,11 +37,18 @@ export namespace hg::engine::graphics::scene {
 		u64 scatterRunBytes = 4096uLL;
 	};
 
+	struct BlockBounds {
+		math::fvec3 min { std::numeric_limits<f32>::infinity() };
+		math::fvec3 max { -std::numeric_limits<f32>::infinity() };
+	};
+
 	struct SceneUploads {
 		TableUploads tables;
 		Vector<ScatterEntry> moves;
 		/** Describes the device buffer `moves` is uploaded to: one region from offset 0, its `bytes` stay empty. */
 		TableUpload entries;
+		/** Ascending ids of the blocks whose bounds the GPU has to compute after this batch. */
+		Vector<u32> bounds;
 		u32 serial = 0u;
 	};
 
@@ -79,6 +86,9 @@ export namespace hg::engine::graphics::scene {
 
 	private:
 		uptr<State> _state;
+
+	private:
+		[[nodiscard]] SceneUploads take(TableAllocate allocate_, nmpt<GeometryTables> geometry_);
 
 	public:
 		[[nodiscard]] Opt<InstanceId> allocateDynamic();
@@ -123,6 +133,17 @@ export namespace hg::engine::graphics::scene {
 		 */
 		[[nodiscard]] SceneUploads takeUploads(TableAllocate allocate_);
 
+		/** These name the changed blocks in `SceneUploads::bounds` as well; the other takes keep them for later. */
+		[[nodiscard]] SceneUploads takeUploads(ref<GeometryTables> geometry_);
+
+		[[nodiscard]] SceneUploads takeUploads(TableAllocate allocate_, ref<GeometryTables> geometry_);
+
+		/**
+		 * Adds every bounded block to the open batch if it or a geometry take carries new cull classes.
+		 * Call it after the geometry take of the frame; a skipped batch stays as it is.
+		 */
+		void refreshBounds(ref<SceneUploads> uploads_, ref<const GeometryTables> geometry_);
+
 		/**
 		 * Turns the open batch into a skipped one: no moves and only the emptying refs regions, the changes stay
 		 * for the next take.
@@ -144,6 +165,9 @@ export namespace hg::engine::graphics::scene {
 
 		/** Serial of the last accepted take that wrote stamps. */
 		[[nodiscard]] u32 lastDrawnSerial() const;
+
+		/** Contains the bounds the GPU has for the block; `None` for a dynamic block and while the GPU has none. */
+		[[nodiscard]] Opt<BlockBounds> boundsOf(const u32 block_) const;
 
 		[[nodiscard]] AllocatorStats stats() const;
 	};
