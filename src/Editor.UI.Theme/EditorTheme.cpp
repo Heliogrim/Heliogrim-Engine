@@ -295,7 +295,11 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		segment.states.emplace_back(layer(StyleStates { eDisable }, dimmed(n.n2), dimmed(n.n6)));
 		theme.addComponentStyle(Names::segment, ::hg::move(segment));
 
+		// The items span the whole track for the mixed line; surface and text keep the inset.
+		const auto itemHeight = sz.control - 2.F * inset;
+
 		auto item = surface(clear, t.radius.segmentItem);
+		fixedSize(item, None, itemHeight);
 		item.states.emplace_back(layer(StyleStates { eHover }, n.n4));
 		item.states.emplace_back(layer(StyleStates { eSelected }, n.n6, n.n7));
 		item.states.emplace_back(layer(StyleStates { eSelected } | StyleStates { eHover }, n.n6, n.n7));
@@ -303,7 +307,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		theme.addComponentStyle(Names::segmentItem, ::hg::move(item));
 
 		auto segmentText = text(font_, t.type.base, TextAlign::eMiddleCenter, n.n10, 1uL, ReflowWrap::eNoWrap);
-		fixedSize(segmentText, None, sz.control - 2.F * inset);
+		fixedSize(segmentText, None, itemHeight);
 		segmentText.states.emplace_back(textLayer(StyleStates { eHover }, n.n11));
 		segmentText.states.emplace_back(textLayer(StyleStates { eSelected }, n.n12));
 		segmentText.states.emplace_back(textLayer(StyleStates { eSelected } | StyleStates { eHover }, n.n12));

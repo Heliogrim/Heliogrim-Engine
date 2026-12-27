@@ -14,7 +14,8 @@ namespace hg::engine::reflow::uikit {
 	class HorizontalLayout;
 
 	/**
-	 * Track with a knob; click and Space flip it, the knob sits left when off and right when on.
+	 * Track with a knob; click and Space flip it, the knob sits left when off and right when on. Mixed shows a thin line
+	 * in the middle and goes to on, blank shows no knob.
 	 */
 	class Toggle :
 		public InheritMeta<Toggle, Stack> {
@@ -34,6 +35,8 @@ namespace hg::engine::reflow::uikit {
 
 	private:
 		bool _on;
+		bool _mixed;
+		bool _blank;
 		SharedPtr<Surface> _track;
 		SharedPtr<Surface> _knob;
 		SharedPtr<HorizontalLayout> _row;
@@ -48,6 +51,10 @@ namespace hg::engine::reflow::uikit {
 
 		[[nodiscard]] bool isOn() const noexcept;
 
+		void setMixed(const bool mixed_);
+
+		void setBlank(const bool blank_);
+
 		void setEnabled(const bool enabled_);
 
 	public:
@@ -59,6 +66,8 @@ namespace hg::engine::reflow::uikit {
 
 	private:
 		void build();
+
+		void apply();
 
 		void refresh();
 

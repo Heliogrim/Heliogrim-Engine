@@ -124,6 +124,36 @@ namespace ReflowModule {
 		EXPECT_EQ(changes, 0u);
 	}
 
+	TEST_F(RouterFixture, ToggleMixedGoesToOn) {
+		const auto toggle = makeToggle(true);
+		size(toggle, 30.F);
+		toggle->setMixed(true);
+		mountWidget(*this, toggle);
+
+		EXPECT_TRUE(key(::hg::engine::input::key::space).isConsumed());
+
+		EXPECT_TRUE(toggle->isOn());
+		EXPECT_TRUE(toggle->styleStates().unwrap & static_cast<u8>(InteractiveStateFlagBits::eSelected));
+	}
+
+	TEST_F(RouterFixture, ToggleBlankAndMixedChangeTheKnob) {
+		const auto toggle = makeToggle(true);
+		const auto row = Cast<uikit::HorizontalLayout>((*toggle->children())[1]);
+		ASSERT_NE(row, nullptr);
+		const auto knob = Cast<Surface>((*row->children())[1]);
+		ASSERT_NE(knob, nullptr);
+
+		toggle->setMixed(true);
+		EXPECT_EQ(knob->component, String { UikitComponentNames::checkboxMixed });
+
+		toggle->setBlank(true);
+		EXPECT_EQ(knob->component, String { UikitComponentNames::checkboxGlyphOff });
+
+		toggle->setBlank(false);
+		toggle->setMixed(false);
+		EXPECT_EQ(knob->component, String { UikitComponentNames::toggleKnob });
+	}
+
 	TEST_F(RouterFixture, GlyphFollowsState) {
 		const auto glyphOf = [](ref<const sptr<Checkbox>> box_) {
 			const auto host = Cast<uikit::Stack>((*box_->children())[0]);

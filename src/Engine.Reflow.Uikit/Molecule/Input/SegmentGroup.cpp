@@ -3,6 +3,7 @@
 #include "../../UikitComponentNames.hpp"
 #include "../../Atom/Text.hpp"
 #include "../../Atom/Layout/HorizontalLayout.hpp"
+#include "../../Atom/Layout/VerticalLayout.hpp"
 #include "../../Desc/Surface.hpp"
 
 import Engine.Common;
@@ -30,6 +31,13 @@ bool uikit::SegmentGroup::isFocusable() const noexcept {
 
 void uikit::SegmentGroup::select(const Opt<u32> index_) {
 	const auto next = index_.has_value() && index_.value() < _items.size() ? index_ : Opt<u32> { None };
+	if (next.has_value()) {
+		mark({});
+	}
+
+	if (next.has_value() == _selected.has_value() && (not next.has_value() || next.value() == _selected.value())) {
+		return;
+	}
 
 	if (_selected.has_value()) {
 		_items[_selected.value()]->setStyleState(InteractiveStateFlagBits::eSelected, false);
@@ -48,11 +56,27 @@ Opt<u32> uikit::SegmentGroup::selected() const noexcept {
 	return _selected;
 }
 
+void uikit::SegmentGroup::mark(ref<const Vector<u32>> indices_) {
+	for (auto index = 0u; index < _marks.size(); ++index) {
+		const auto component = String {
+			std::ranges::contains(indices_, index) ?
+				UikitComponentNames::checkboxMixed :
+				UikitComponentNames::checkboxGlyphOff
+		};
+
+		if (_marks[index]->component != component) {
+			_marks[index]->component = component;
+			_marks[index]->cascadeContextChange(true);
+		}
+	}
+}
+
 void uikit::SegmentGroup::setEnabled(const bool enabled_) {
 	setStyleState(InteractiveStateFlagBits::eDisable, not enabled_);
 
-	for (const auto& item : _items) {
-		item->setStyleState(InteractiveStateFlagBits::eDisable, not enabled_);
+	for (auto index = 0u; index < _items.size(); ++index) {
+		_items[index]->setStyleState(InteractiveStateFlagBits::eDisable, not enabled_);
+		refresh(index);
 	}
 
 	setHovered(None);
@@ -141,6 +165,7 @@ void uikit::SegmentGroup::refresh(const u32 index_) {
 	for (const auto& part : *_items[index_]->children()) {
 		part->onStyleStatesChanged();
 	}
+	_marks[index_]->onStyleStatesChanged();
 }
 
 void uikit::SegmentGroup::setHovered(const Opt<u32> index_) {
@@ -181,6 +206,7 @@ void uikit::SegmentGroup::build(Vector<String> labels_, const u32 selected_) {
 		auto item = make_sptr<Stack>();
 		item->set<attr::BoxLayout::widthGrow>(1.F);
 		item->set<attr::BoxLayout::widthShrink>(1.F);
+		item->set<attr::BoxLayout::heightGrow>(1.F);
 		item->set<attr::BoxLayout::minWidth>(ReflowUnit { ReflowUnitType::eAbsolute, 0.F });
 
 		auto surface = make_sptr<Surface>();
@@ -193,6 +219,21 @@ void uikit::SegmentGroup::build(Vector<String> labels_, const u32 selected_) {
 		text->stateHost = item;
 		text->set<attr::BoxLayout::widthGrow>(1.F);
 		item->addChild(::hg::move(text));
+
+		// a layer of its own, so the line sits at the bottom centre without moving the text
+		auto foot = make_sptr<VerticalLayout>();
+		foot->set<attr::BoxLayout::widthGrow>(1.F);
+		foot->set<attr::BoxLayout::heightGrow>(1.F);
+		foot->set<attr::FlexLayout::align>(ReflowAlignment::eCenter);
+		foot->set<attr::FlexLayout::justify>(ReflowSpacing::eEnd);
+		foot->set<attr::FlexLayout::colGap>(0.F);
+
+		auto line = make_sptr<Surface>();
+		line->component = String { UikitComponentNames::checkboxGlyphOff };
+		line->stateHost = item.get();
+		foot->addChild(line);
+		item->addChild(::hg::move(foot));
+		_marks.emplace_back(::hg::move(line));
 
 		row->addChild(item);
 		_items.emplace_back(::hg::move(item));
