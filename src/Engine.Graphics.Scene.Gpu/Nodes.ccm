@@ -7,6 +7,7 @@ import glm;
 import std;
 
 import :Records;
+import :Views;
 
 export namespace hg::engine::graphics::scene {
 	struct BlockBounds {
@@ -34,4 +35,16 @@ export namespace hg::engine::graphics::scene {
 		// Instances in nodes without bounds.
 		u32 unbounded = 0;
 	};
+
+	/**
+	 * Upper limit of the instances the GPU can find visible in the view, the size of the lists it writes.
+	 * shortcut: ignores the cull distances, test them here when views with short distances reserve too much.
+	 */
+	[[nodiscard]] u32 instanceLimit(ref<const ViewRecord> view_, ref<const NodeList> nodes_);
+
+	/**
+	 * Static blocks whose host box does not contain the box the GPU derived. `instanceLimit` can be too low for them.
+	 * `blocks_` is the block table read back after the draw of `nodes_`.
+	 */
+	[[nodiscard]] u32 boundViolations(ref<const NodeList> nodes_, const std::span<const InstanceBlock> blocks_);
 }

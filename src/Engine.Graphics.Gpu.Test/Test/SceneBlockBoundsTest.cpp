@@ -152,6 +152,26 @@ namespace hg::test {
 		expectInsideHostBox(tables, block, 0u);
 	}
 
+	TEST_F(SceneBlockBounds, OnlyAShrunkHostBoxIsAViolation) {
+		auto tables = GpuSceneTables { queue, device(), budget };
+		auto geometry = GeometryTables { queue, device() };
+		const auto box = addBox(geometry);
+		for (const auto id : addGroup(tables, 600u)) {
+			tables.write(id, affineOf(id.index), InstanceRefs { .geometry = box });
+		}
+
+		const auto blocks = draw(tables, geometry);
+		auto nodes = NodeList {};
+		for (auto i = 0u; i < 3u; ++i) {
+			nodes.blocks.push_back(i);
+			nodes.statics.push_back(StaticNode { .bounds = tables.boundsOf(i).value(), .count = 200u });
+		}
+		EXPECT_EQ(boundViolations(nodes, blocks), 0u);
+
+		nodes.statics[1].bounds.min.x += 1.F;
+		EXPECT_EQ(boundViolations(nodes, blocks), 1u);
+	}
+
 	TEST_F(SceneBlockBounds, DistancesFollowTheClassesAndRoundUp) {
 		auto tables = GpuSceneTables { queue, device(), budget };
 		auto geometry = GeometryTables { queue, device() };
