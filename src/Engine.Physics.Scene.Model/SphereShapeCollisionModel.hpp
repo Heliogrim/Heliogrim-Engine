@@ -29,8 +29,6 @@ namespace hg::engine::physics {
 
 		void update(ref<PhysicsSceneSystem> system_) override;
 
-		void readback(ref<PhysicsSceneSystem> system_) override;
-
 		void destroy(ref<PhysicsSceneSystem> system_) override;
 
 	private:

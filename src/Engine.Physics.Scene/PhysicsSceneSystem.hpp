@@ -15,6 +15,16 @@ namespace hg::engine::physics {
 	public:
 		using this_type = PhysicsSceneSystem;
 
+		struct ReadbackStats {
+			u32 visited = 0u;
+		};
+
+	private:
+		struct TrackedBody {
+			ptr<SceneComponent> component;
+			MotionType motion;
+		};
+
 	public:
 		PhysicsSceneSystem();
 
@@ -24,6 +34,10 @@ namespace hg::engine::physics {
 		PhysicsSceneRegistry _registry;
 		UniquePtr<PhysicsWorld> _world;
 		PhysicsEvents _events;
+
+		DenseMap<BodyHandle, TrackedBody> _bodies;
+
+		ReadbackStats _readbackStats;
 
 	public:
 		[[nodiscard]] ref<PhysicsSceneRegistry> getRegistry() noexcept;
@@ -57,5 +71,13 @@ namespace hg::engine::physics {
 		void clear() override;
 
 		void relocate(ref<const acs::RelocationTable> table_) override;
+
+	public:
+		void trackBody(const BodyHandle body_, ref<SceneComponent> component_, const MotionType motion_);
+
+		void untrackBody(const BodyHandle body_);
+
+	public:
+		[[nodiscard]] ReadbackStats readbackStats() const noexcept;
 	};
 }

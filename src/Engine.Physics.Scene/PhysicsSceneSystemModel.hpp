@@ -55,8 +55,6 @@ namespace hg::engine::physics {
 
 		virtual void update(ref<PhysicsSceneSystem> system_) = 0;
 
-		virtual void readback(ref<PhysicsSceneSystem> system_) = 0;
-
 		virtual void destroy(ref<PhysicsSceneSystem> system_) = 0;
 	};
 }

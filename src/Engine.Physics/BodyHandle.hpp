@@ -2,6 +2,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import std;
 #endif
 
 namespace hg::engine::physics {
@@ -24,4 +25,14 @@ namespace hg::engine::physics {
 	};
 
 	inline constexpr auto invalidBody = BodyHandle {};
+}
+
+namespace std {
+	template <>
+	struct hash<hg::engine::physics::BodyHandle> {
+		// identity: DenseMap mixes it
+		[[nodiscard]] std::size_t operator()(::hg::ref<const ::hg::engine::physics::BodyHandle> value_) const noexcept {
+			return value_.bits;
+		}
+	};
 }
