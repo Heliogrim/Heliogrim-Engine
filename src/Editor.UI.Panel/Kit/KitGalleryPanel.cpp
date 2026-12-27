@@ -20,6 +20,7 @@ namespace {
 	const auto galleryGap = editorTokens.size.islandGap;
 	constexpr auto galleryFieldWidth = 160.F;
 	constexpr auto galleryTextFieldWidth = 120.F;
+	constexpr auto galleryFormWidth = 376.F;
 	const auto galleryPadding = Padding { editorTokens.size.buttonPad };
 
 	enum class GalleryState : u8 {
@@ -28,6 +29,14 @@ namespace {
 		ePress,
 		eFocus,
 		eDisabled
+	};
+
+	enum class RowState : u8 {
+		eDefault,
+		eMixed,
+		eNoValue,
+		eDisabled,
+		eReadOnly
 	};
 
 	[[nodiscard]] sptr<HorizontalLayout> makeRow();
@@ -53,6 +62,18 @@ namespace {
 	void addNotices(ref<VerticalLayout> section_);
 
 	void addTooltips(ref<VerticalLayout> section_, ref<TooltipService> tooltips_);
+
+	void applyRowState(auto& input_, const RowState state_);
+
+	sptr<FieldRow> makeFormRow(const StringView label_, const sptr<InputBase>& input_, sptr<Widget> control_);
+
+	Vector<sptr<FieldRow>> addInputRows(VerticalLayout& section_, const RowState state_);
+
+	void addCodeLink(VerticalLayout& section_);
+
+	void addLockedRows(VerticalLayout& section_, ref<TooltipService> tooltips_);
+
+	void addRejected(VerticalLayout& section_);
 
 	void addFields(ref<VerticalLayout> section_);
 
@@ -100,6 +121,27 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<TooltipService> tooltips_) {
 	auto fields = makeSection("Field states");
 	addFields(*fields);
 	column->addChild(::hg::move(fields));
+
+	auto form = makeSection("Form rows");
+	addInputRows(*form, RowState::eDefault);
+	addCodeLink(*form);
+	column->addChild(::hg::move(form));
+
+	auto mixed = makeSection("Mixed");
+	addInputRows(*mixed, RowState::eMixed);
+	column->addChild(::hg::move(mixed));
+
+	auto missing = makeSection("No value");
+	addInputRows(*missing, RowState::eNoValue);
+	column->addChild(::hg::move(missing));
+
+	auto locked = makeSection("Disabled and read-only");
+	addLockedRows(*locked, tooltips_);
+	column->addChild(::hg::move(locked));
+
+	auto rejected = makeSection("Rejected entry");
+	addRejected(*rejected);
+	column->addChild(::hg::move(rejected));
 
 	/**/
 
@@ -345,39 +387,147 @@ namespace {
 		}
 
 		section_.addChild(::hg::move(texts));
+	}
 
-		/**/
+	void applyRowState(auto& input_, const RowState state_) {
+		switch (state_) {
+			case RowState::eDefault: {
+				break;
+			}
+			case RowState::eMixed: {
+				input_.setMixed(true);
+				break;
+			}
+			case RowState::eNoValue: {
+				input_.onBindingMissing(attr::InputData::value, true);
+				break;
+			}
+			case RowState::eDisabled: {
+				input_.disable();
+				break;
+			}
+			case RowState::eReadOnly: {
+				input_.setReadOnly(true);
+				break;
+			}
+		}
+	}
 
-		auto mixedNumber = makeNumber();
-		mixedNumber->setDefaultValue(SomeVal<f64>(0.));
-		mixedNumber->setMixed(true);
+	sptr<FieldRow> makeFormRow(const StringView label_, const sptr<InputBase>& input_, sptr<Widget> control_) {
+		auto row = makeFieldRow(label_, input_, ::hg::move(control_));
+		row->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, galleryFormWidth });
+		row->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, galleryFormWidth });
 
-		auto mixedText = makeInputText();
-		mixedText->setDefaultValue(SomeVal<String>(String {}));
-		mixedText->setMixed(true);
-		setFieldWidth(*mixedText, galleryTextFieldWidth);
+		return row;
+	}
 
-		auto changed = makeNumber();
-		changed->setDefaultValue(SomeVal<f64>(0.));
-		changed->setValue(1.5);
+	Vector<sptr<FieldRow>> addInputRows(VerticalLayout& section_, const RowState state_) {
 
-		// The column is the hover host of its label, which needs the field width to put the reset at its end.
-		auto labelled = makeRow();
-		const auto addLabelled = [&labelled](const StringView title_, const sptr<InputBase>& field_, const f32 width_) {
-			auto column = make_sptr<VerticalLayout>();
-			auto label = makeFieldLabel(title_, field_, column);
-			label->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, width_ });
-			label->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, width_ });
-
-			column->addChild(::hg::move(label));
-			column->addChild(field_);
-			labelled->addChild(::hg::move(column));
+		auto rows = Vector<sptr<FieldRow>> {};
+		const auto add = [&](const StringView label_, const auto& input_, sptr<Widget> control_ = nullptr) {
+			applyRowState(*input_, state_);
+			auto row = makeFormRow(label_, input_, ::hg::move(control_));
+			section_.addChild(row);
+			rows.push_back(::hg::move(row));
 		};
-		addLabelled("Height", mixedNumber, galleryFieldWidth);
-		addLabelled("Name", mixedText, galleryTextFieldWidth);
-		addLabelled("Offset", changed, galleryFieldWidth);
 
-		section_.addChild(::hg::move(labelled));
+		auto number = makeInputFloat("m");
+		number->setDefaultValue(SomeVal<f64>(0.));
+		number->setValue(0.45);
+		add("Number", number);
+
+		auto text = makeInputText();
+		text->setDefaultValue(SomeVal<String>(String { "Lamp" }));
+		text->setValue("Lamp");
+		add("Text", text);
+
+		auto segment = makeInputSegment(Vector<String> { "Off", "Low", "High" });
+		segment->setDefaultValue(SomeVal<u32>(1u));
+		segment->setValue(1u);
+		add("Segment", segment);
+		if (state_ == RowState::eMixed) {
+			segment->setMixedValues(Vector<u32> { 0u, 2u });
+		}
+
+		auto checkbox = makeInputCheckbox(CheckboxStyle::eLamp, "Cast shadows");
+		checkbox->setDefaultValue(SomeVal<bool>(true));
+		checkbox->setValue(true);
+		add("Checkbox", checkbox);
+
+		auto toggle = makeInputSwitch();
+		toggle->setDefaultValue(SomeVal<bool>(false));
+		toggle->setValue(false);
+		add("Switch", toggle);
+
+		auto dropdown = makeInputDropdown(Vector<String> { "Point", "Spot", "Directional" });
+		dropdown->setDefaultValue(SomeVal<u32>(0u));
+		dropdown->setValue(0u);
+		add("Dropdown", dropdown);
+
+		auto intensity = makeInputFloat();
+		intensity->setDefaultValue(SomeVal<f64>(800.));
+		intensity->setValue(800.);
+
+		auto unit = makeInputDropdown(Vector<String> { "lux", "lumen", "candela" });
+		unit->setValue(1u);
+		applyRowState(*unit, state_);
+		add("Intensity", intensity, makeUnitField(intensity, unit));
+
+		return rows;
+	}
+
+	void addCodeLink(VerticalLayout& section_) {
+
+		auto caption = makeCaption("Opened 0 times");
+		// The link runs a copy of the callback, so the count is shared
+		auto opened = make_sptr<u32>(0u);
+		const auto countOpen = [caption, opened] {
+			const auto times = ++*opened;
+			caption->setText(String { std::format("Opened {} time{}", times, times == 1u ? "" : "s") });
+		};
+
+		auto link = makeCodeLink(
+			CodeLinkOptions {
+				.file = "KitGalleryPanel.cpp",
+				.line = 42u,
+				.leading = makeIcon("kit.code", UikitComponentNames::codeLinkIcon, section_),
+				.trailing = makeIcon("kit.external", UikitComponentNames::codeLinkIcon, section_),
+				.onOpen = countOpen
+			}
+		);
+
+		section_.addChild(makeFormRow("Source", nullptr, ::hg::move(link)));
+		section_.addChild(::hg::move(caption));
+	}
+
+	void addLockedRows(VerticalLayout& section_, ref<TooltipService> tooltips_) {
+
+		for (const auto& row : addInputRows(section_, RowState::eDisabled)) {
+			tooltips_.attach(row, TooltipContent {
+				.text = "The selected object does not support this setting.",
+				.kbd = {}
+			});
+		}
+
+		for (const auto& row : addInputRows(section_, RowState::eReadOnly)) {
+			tooltips_.attach(row, TooltipContent {
+				.text = "This value is computed from other settings.",
+				.kbd = {}
+			});
+		}
+	}
+
+	void addRejected(VerticalLayout& section_) {
+
+		auto number = makeInputFloat("m");
+		number->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 1., 4. });
+		number->setDefaultValue(SomeVal<f64>(2.));
+		number->setValue(2.);
+		// Typed and committed, as a user does it
+		number->setEditText("9");
+		number->updateValueAndValidity(true, true);
+
+		section_.addChild(makeFormRow("Range 1 to 4", number, nullptr));
 	}
 
 	sptr<VerticalLayout> makeSection(const StringView title_) {

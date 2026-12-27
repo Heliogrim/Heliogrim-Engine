@@ -313,6 +313,10 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		segmentText.states.emplace_back(textLayer(StyleStates { eSelected } | StyleStates { eHover }, n.n12));
 		segmentText.states.emplace_back(textLayer(StyleStates { eDisable }, dimmed(n.n10)));
 		segmentText.states.emplace_back(textLayer(StyleStates { eDisable } | StyleStates { eSelected }, dimmed(n.n12)));
+		// never narrower than the mixed line under it, so showing the line moves nothing
+		segmentText.box.with<attr::BoxLayout::minWidth>(
+			ReflowUnit { ReflowUnitType::eAbsolute, t.size.mixedGlyphWidth }
+		);
 		theme.addComponentStyle(Names::segmentText, ::hg::move(segmentText));
 
 		auto pad = surface(clear, 0.F);
