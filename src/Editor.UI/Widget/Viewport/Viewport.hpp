@@ -90,6 +90,10 @@ namespace hg::engine::reflow {
 		math::uivec2 _viewSize;
 		Vector<std::function<void(mref<smr<graphics::VkSwapchain>>, mref<smr<graphics::VkSwapchain>>)>> _viewListen;
 
+		// The camera takes it in tick, rebuildView runs where the Registry must not be written.
+		float _aspectRatio;
+		bool _aspectPending;
+
 	private:
 		[[nodiscard]] math::uivec2 actualViewExtent() const noexcept;
 

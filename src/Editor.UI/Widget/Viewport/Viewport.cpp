@@ -59,7 +59,9 @@ Viewport::Viewport() :
 		}
 	),
 	_viewSize(),
-	_viewListen() {
+	_viewListen(),
+	_aspectRatio(0.F),
+	_aspectPending(false) {
 	bindAttributeOwner(this);
 }
 
@@ -80,6 +82,13 @@ void Viewport::tick() {
 
 	if (_cameraUniverse != nullptr && getCameraActor() != nullptr) {
 		updateCameraWithCtrl();
+	}
+
+	/**/
+
+	if (auto* const camera = getCameraActor(); _aspectPending && camera != nullptr) {
+		camera->getCameraComponent()->setAspectRatio(_aspectRatio);
+		_aspectPending = false;
 	}
 
 	/**/
@@ -163,6 +172,8 @@ void Viewport::setViewportTarget(StringView renderer_, Universe universe_, const
 	_renderer = std::move(renderer_);
 	_cameraUniverse = universe_.unwrap();
 	_cameraActor = camera_;
+	// A camera set after the last resize needs the current ratio too.
+	_aspectPending = _aspectRatio > 0.F;
 }
 
 void Viewport::updateCameraWithCtrl() {
@@ -335,12 +346,10 @@ void Viewport::rebuildView() {
 
 	/**/
 
-	if (auto* const camera = getCameraActor(); camera != nullptr) {
-		const auto cc { camera->getCameraComponent() };
-		cc->setAspectRatio(
-			static_cast<float>(extent.x) / static_cast<float>(extent.y)
-		);
-	}
+	// Plain members: tick runs in ReflowFlowStage, before RenderTickStage, and frames do not overlap.
+	// The call at editor start runs before the viewport is attached.
+	_aspectRatio = static_cast<float>(extent.x) / static_cast<float>(extent.y);
+	_aspectPending = true;
 
 	/**/
 
