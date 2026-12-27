@@ -816,6 +816,33 @@ namespace AccelLang {
 
 	/* sliceResult: a material's surface cut to what the depth passes need */
 
+	namespace {
+		/* a fragment stage with a kept `depth` and a dropped `color`; `call_` is the first statement of `main` */
+		[[nodiscard]] Module depthOf(StringView functions_, StringView call_) {
+			const auto mod = parse(
+				"@output (mode = forward, id = \"color\") f32vec4 color;\n"
+				"@output (mode = forward, id = \"depth\") f32 depth;\n" + String(functions_) +
+				"@fragment\nfn main() {\n\t" + String(call_) + "\n\tdepth = 1.0;\n\tcolor = f32vec4(1.0);\n}\n"
+			);
+			return sliceChecked(mod, { "depth" });
+		}
+
+		constexpr StringView clipSource = "fn clip(a: f32) {\n\tif (a < 0.5) {\n\t\tdiscard;\n\t}\n}\n";
+	}
+
+	TEST(SliceTest, KeepsCallThatOnlyDiscards) {
+		const auto sliced = depthOf(clipSource, "clip(frag_coord.x);");
+		EXPECT_EQ(functionNames(sliced), (Vector<String> { "clip", "main" }));
+		EXPECT_EQ(bindingIds(sliced), (Vector<String> { "depth" }));
+		EXPECT_EQ(std::ranges::count(sliced.stmts, StmtKind::eDiscard, &Stmt::kind), 1);
+	}
+
+	TEST(SliceTest, KeepsDiscardTwoCallsDeep) {
+		const auto sliced = depthOf(String(clipSource) + "fn outer(a: f32) {\n\tclip(a);\n}\n", "outer(frag_coord.x);");
+		EXPECT_EQ(functionNames(sliced), (Vector<String> { "clip", "outer", "main" }));
+		EXPECT_EQ(std::ranges::count(sliced.stmts, StmtKind::eDiscard, &Stmt::kind), 1);
+	}
+
 	TEST(SliceTest, ResultKeepsOneField) {
 		const auto cut = cutToOpacity(
 			surfaceOf("\tlet s: Surface;\n\ts.base = sample(t, smp, uv).rgb;\n\ts.opacity = uv.x;\n\treturn s;\n")
