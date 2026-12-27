@@ -204,3 +204,27 @@ function(apply_default_compile_settings target)
 			${DEFAULT_COMPILE_OPTIONS}
 	)
 endfunction()
+
+# clang-cl only, see `Engine.ExceptionAnchor`: its objects come first on the link line, ahead of the project's own.
+# `DiagnosticAnchor.cpp` goes second, as it carries broken descriptions of other types itself. It needs the objects of Engine.Diagnostics,
+#  which come with a direct link or inside the Heliogrim library. Call this after `target_link_libraries`.
+function(link_exception_anchor target)
+	if (NOT MSVC OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+		return()
+	endif ()
+
+	get_target_property(__libraries ${target} LINK_LIBRARIES)
+	if ("${PROJECT_NAME}::Engine.Diagnostics" IN_LIST __libraries)
+		set(__has_diagnostics 1)
+	else ()
+		set(__has_diagnostics "$<IN_LIST:${PROJECT_NAME}::Heliogrim,$<TARGET_PROPERTY:${target},LINK_LIBRARIES>>")
+	endif ()
+
+	set(__objects "$<TARGET_OBJECTS:${PROJECT_NAME}::Engine.ExceptionAnchor>")
+	target_sources(
+			${target}
+			PRIVATE
+			"$<FILTER:${__objects},EXCLUDE,DiagnosticAnchor>"
+			"$<${__has_diagnostics}:$<FILTER:${__objects},INCLUDE,DiagnosticAnchor>>"
+	)
+endfunction()
