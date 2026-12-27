@@ -190,8 +190,8 @@ static void add_default_light(mref<Level> level_) {
 
 	/**/
 
-	component->_luminance = { 0.74f, 0.67f, 0.71f };
-	component->_direction = { 0.26f, 0.5236f, 0.0f };
+	component->setLuminance({ 0.74f, 0.67f, 0.71f });
+	component->setDirection({ 0.26f, 0.5236f, 0.0f });
 
 	/**/
 

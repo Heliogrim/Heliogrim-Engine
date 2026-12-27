@@ -27,5 +27,12 @@ namespace hg {
 	public:
 		f32 _distanceLimit;
 		math::fvec3 _luminance;
+
+	public:
+		[[nodiscard]] f32 getDistanceLimit() const noexcept;
+		void setDistanceLimit(f32 distanceLimit_) noexcept;
+
+		[[nodiscard]] ref<const math::fvec3> getLuminance() const noexcept;
+		void setLuminance(ref<const math::fvec3> luminance_) noexcept;
 	};
 }

@@ -20,7 +20,7 @@ DirectionalLightModel::~DirectionalLightModel() = default;
 
 math::fvec3 DirectionalLightModel::getLightDirection() const noexcept {
 	auto origin = Cast<DirectionalLightComponent>(owner());
-	return origin->_direction.rotated(math::vec3_down).normalized();
+	return origin->getDirection().rotated(math::vec3_down).normalized();
 }
 
 void DirectionalLightModel::create(const ptr<render::RenderSceneSystem> system_) {
@@ -37,9 +37,9 @@ void DirectionalLightModel::create(const ptr<render::RenderSceneSystem> system_)
 		/**/
 
 		const GlslLight storeLight {
-			math::fvec4 { origin->_luminance, 0.F },
+			math::fvec4 { origin->getLuminance(), 0.F },
 			math::fvec4 { math::vec3_zero, 0.F },
-			math::fvec4 { origin->_direction.rotated(math::vec3_down), 0.F },
+			math::fvec4 { origin->getDirection().rotated(math::vec3_down), 0.F },
 			0.F
 		};
 
@@ -59,9 +59,9 @@ void DirectionalLightModel::update(const ptr<render::RenderSceneSystem> system_)
 	/**/
 
 	const GlslLight storeLight {
-		math::fvec4 { origin->_luminance, 0.F },
+		math::fvec4 { origin->getLuminance(), 0.F },
 		math::fvec4 { math::vec3_zero, 0.F },
-		math::fvec4 { origin->_direction.rotated(math::vec3_down), 0.F },
+		math::fvec4 { origin->getDirection().rotated(math::vec3_down), 0.F },
 		0.F
 	};
 

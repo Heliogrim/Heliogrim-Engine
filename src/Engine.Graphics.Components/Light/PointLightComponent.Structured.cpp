@@ -12,8 +12,8 @@ void access::Structure<PointLightComponent>::serialize(
 	const PointLightComponent& self_,
 	mref<StructScopedSlot> record_
 ) {
-	record_.insertSlot<f32>("distanceLimit") << self_._distanceLimit;
-	Structure<math::fvec3>::serialize(self_._luminance, record_.insertStructSlot("luminance"));
+	record_.insertSlot<f32>("distanceLimit") << self_.getDistanceLimit();
+	Structure<math::fvec3>::serialize(self_.getLuminance(), record_.insertStructSlot("luminance"));
 
 	/**/
 
@@ -29,6 +29,11 @@ void access::Structure<PointLightComponent>::hydrate(
 
 	/**/
 
-	record_.getSlot<f32>("distanceLimit") >> target_._distanceLimit;
-	Structure<math::fvec3>::hydrate(record_.getStructSlot("luminance"), target_._luminance);
+	auto distanceLimit = target_.getDistanceLimit();
+	record_.getSlot<f32>("distanceLimit") >> distanceLimit;
+	target_.setDistanceLimit(distanceLimit);
+
+	auto luminance = target_.getLuminance();
+	Structure<math::fvec3>::hydrate(record_.getStructSlot("luminance"), luminance);
+	target_.setLuminance(luminance);
 }
