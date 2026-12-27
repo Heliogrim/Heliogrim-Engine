@@ -80,7 +80,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				discard = inputPosX->onInputChange(
 					[root](ref<const InputChangeEvent> event_) mutable {
 						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						root->getLocalTransform().location().setX(target.value());
+
+						auto next = root->getLocalTransform();
+						next.location().setX(target.value());
+						root->setLocalTransform(next);
+
 						return EventResponse::eConsumed;
 					}
 				);
@@ -96,7 +100,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				discard = inputPosY->onInputChange(
 					[root](ref<const InputChangeEvent> event_) mutable {
 						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						root->getLocalTransform().location().setY(target.value());
+
+						auto next = root->getLocalTransform();
+						next.location().setY(target.value());
+						root->setLocalTransform(next);
+
 						return EventResponse::eConsumed;
 					}
 				);
@@ -112,7 +120,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				discard = inputPosZ->onInputChange(
 					[root](ref<const InputChangeEvent> event_) mutable {
 						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						root->getLocalTransform().location().setZ(target.value());
+
+						auto next = root->getLocalTransform();
+						next.location().setZ(target.value());
+						root->setLocalTransform(next);
+
 						return EventResponse::eConsumed;
 					}
 				);
@@ -192,7 +204,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				discard = inputPosX->onInputChange(
 					[component](ref<const InputChangeEvent> event_) {
 						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().location().setX(target.value());
+
+						auto next = component->getLocalTransform();
+						next.location().setX(target.value());
+						component->setLocalTransform(next);
+
 						return EventResponse::eConsumed;
 					}
 				);
@@ -208,7 +224,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				discard = inputPosY->onInputChange(
 					[component](ref<const InputChangeEvent> event_) {
 						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().location().setY(target.value());
+
+						auto next = component->getLocalTransform();
+						next.location().setY(target.value());
+						component->setLocalTransform(next);
+
 						return EventResponse::eConsumed;
 					}
 				);
@@ -224,7 +244,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				discard = inputPosZ->onInputChange(
 					[component](ref<const InputChangeEvent> event_) {
 						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().location().setZ(target.value());
+
+						auto next = component->getLocalTransform();
+						next.location().setZ(target.value());
+						component->setLocalTransform(next);
+
 						return EventResponse::eConsumed;
 					}
 				);
@@ -251,7 +275,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				discard = inputRotX->onInputChange(
 					[component](ref<const InputChangeEvent> event_) {
 						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().rotator().setPitch(target.value());
+
+						auto next = component->getLocalTransform();
+						next.rotator().setPitch(target.value());
+						component->setLocalTransform(next);
+
 						return EventResponse::eConsumed;
 					}
 				);
@@ -267,7 +295,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				discard = inputRotY->onInputChange(
 					[component](ref<const InputChangeEvent> event_) {
 						const auto target = std::static_pointer_cast<uikit::InputFloat>(event_.target);
-						component->getLocalTransform().rotator().setYaw(target->value());
+
+						auto next = component->getLocalTransform();
+						next.rotator().setYaw(target->value());
+						component->setLocalTransform(next);
+
 						return EventResponse::eConsumed;
 					}
 				);
@@ -283,7 +315,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				discard = inputRotZ->onInputChange(
 					[component](ref<const InputChangeEvent> event_) {
 						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().rotator().setRoll(target.value());
+
+						auto next = component->getLocalTransform();
+						next.rotator().setRoll(target.value());
+						component->setLocalTransform(next);
+
 						return EventResponse::eConsumed;
 					}
 				);
@@ -310,7 +346,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				discard = inputScaleX->onInputChange(
 					[component](ref<const InputChangeEvent> event_) {
 						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().scale().setX(target.value());
+
+						auto next = component->getLocalTransform();
+						next.scale().setX(target.value());
+						component->setLocalTransform(next);
+
 						return EventResponse::eConsumed;
 					}
 				);
@@ -326,7 +366,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				discard = inputScaleY->onInputChange(
 					[component](ref<const InputChangeEvent> event_) {
 						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().scale().setY(target.value());
+
+						auto next = component->getLocalTransform();
+						next.scale().setY(target.value());
+						component->setLocalTransform(next);
+
 						return EventResponse::eConsumed;
 					}
 				);
@@ -342,7 +386,11 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				discard = inputScaleZ->onInputChange(
 					[component](ref<const InputChangeEvent> event_) {
 						const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-						component->getLocalTransform().scale().setZ(target.value());
+
+						auto next = component->getLocalTransform();
+						next.scale().setZ(target.value());
+						component->setLocalTransform(next);
+
 						return EventResponse::eConsumed;
 					}
 				);
@@ -627,13 +675,17 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					bindSlot<attr::InputData::value>(
 						*inputR,
 						poll<f64>(
-							[component]() { return component->_luminance.r; }
+							[component]() { return component->getLuminance().r; }
 						)
 					);
 					::hg::discard = inputR->onInputChange(
 						[component](ref<const InputChangeEvent> event_) {
 							const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-							component->_luminance.setX(target.value());
+
+							auto next = component->getLuminance();
+							next.setX(target.value());
+							component->setLuminance(next);
+
 							return EventResponse::eConsumed;
 						}
 					);
@@ -644,13 +696,17 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					bindSlot<attr::InputData::value>(
 						*inputG,
 						poll<f64>(
-							[component]() { return component->_luminance.g; }
+							[component]() { return component->getLuminance().g; }
 						)
 					);
 					::hg::discard = inputG->onInputChange(
 						[component](ref<const InputChangeEvent> event_) {
 							const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-							component->_luminance.setY(target.value());
+
+							auto next = component->getLuminance();
+							next.setY(target.value());
+							component->setLuminance(next);
+
 							return EventResponse::eConsumed;
 						}
 					);
@@ -661,13 +717,17 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					bindSlot<attr::InputData::value>(
 						*inputB,
 						poll<f64>(
-							[component]() { return component->_luminance.b; }
+							[component]() { return component->getLuminance().b; }
 						)
 					);
 					::hg::discard = inputB->onInputChange(
 						[component](ref<const InputChangeEvent> event_) {
 							const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-							component->_luminance.setZ(target.value());
+
+							auto next = component->getLuminance();
+							next.setZ(target.value());
+							component->setLuminance(next);
+
 							return EventResponse::eConsumed;
 						}
 					);
@@ -708,13 +768,17 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					bindSlot<attr::InputData::value>(
 						*inputX,
 						poll<f64>(
-							[component]() { return component->_direction.pitch(); }
+							[component]() { return component->getDirection().pitch(); }
 						)
 					);
 					::hg::discard = inputX->onInputChange(
 						[component](ref<const InputChangeEvent> event_) {
 							const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-							component->_direction.setPitch(target.value());
+
+							auto next = component->getDirection();
+							next.setPitch(target.value());
+							component->setDirection(next);
+
 							return EventResponse::eConsumed;
 						}
 					);
@@ -724,13 +788,17 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					bindSlot<attr::InputData::value>(
 						*inputY,
 						poll<f64>(
-							[component]() { return component->_direction.yaw(); }
+							[component]() { return component->getDirection().yaw(); }
 						)
 					);
 					::hg::discard = inputY->onInputChange(
 						[component](ref<const InputChangeEvent> event_) {
 							const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-							component->_direction.setYaw(target.value());
+
+							auto next = component->getDirection();
+							next.setYaw(target.value());
+							component->setDirection(next);
+
 							return EventResponse::eConsumed;
 						}
 					);
@@ -740,13 +808,17 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					bindSlot<attr::InputData::value>(
 						*inputZ,
 						poll<f64>(
-							[component]() { return component->_direction.roll(); }
+							[component]() { return component->getDirection().roll(); }
 						)
 					);
 					::hg::discard = inputZ->onInputChange(
 						[component](ref<const InputChangeEvent> event_) {
 							const auto& target = *static_cast<const ptr<const uikit::InputFloat>>(event_.target.get());
-							component->_direction.setRoll(target.value());
+
+							auto next = component->getDirection();
+							next.setRoll(target.value());
+							component->setDirection(next);
+
 							return EventResponse::eConsumed;
 						}
 					);
@@ -809,7 +881,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					bindSlot<attr::InputData::value>(
 						*inputR,
 						poll<f64>(
-							[component]() { return component->_luminance.r; }
+							[component]() { return component->getLuminance().r; }
 						)
 					);
 
@@ -819,7 +891,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					bindSlot<attr::InputData::value>(
 						*inputG,
 						poll<f64>(
-							[component]() { return component->_luminance.g; }
+							[component]() { return component->getLuminance().g; }
 						)
 					);
 
@@ -829,7 +901,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					bindSlot<attr::InputData::value>(
 						*inputB,
 						poll<f64>(
-							[component]() { return component->_luminance.b; }
+							[component]() { return component->getLuminance().b; }
 						)
 					);
 
@@ -859,7 +931,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					bindSlot<attr::InputData::value>(
 						*input,
 						poll<f64>(
-							[component]() { return component->_distanceLimit; }
+							[component]() { return component->getDistanceLimit(); }
 						)
 					);
 
@@ -1015,7 +1087,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					bindSlot<attr::InputData::value>(
 						*inputR,
 						poll<f64>(
-							[component]() { return component->_luminance.r; }
+							[component]() { return component->getLuminance().r; }
 						)
 					);
 
@@ -1025,7 +1097,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					bindSlot<attr::InputData::value>(
 						*inputG,
 						poll<f64>(
-							[component]() { return component->_luminance.g; }
+							[component]() { return component->getLuminance().g; }
 						)
 					);
 
@@ -1035,7 +1107,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					bindSlot<attr::InputData::value>(
 						*inputB,
 						poll<f64>(
-							[component]() { return component->_luminance.b; }
+							[component]() { return component->getLuminance().b; }
 						)
 					);
 
@@ -1065,7 +1137,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					bindSlot<attr::InputData::value>(
 						*input,
 						poll<f64>(
-							[component]() { return component->_distanceLimit; }
+							[component]() { return component->getDistanceLimit(); }
 						)
 					);
 
@@ -1093,7 +1165,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					bindSlot<attr::InputData::value>(
 						*input,
 						poll<f64>(
-							[component]() { return component->_innerCone; }
+							[component]() { return component->getInnerCone(); }
 						)
 					);
 
@@ -1121,7 +1193,7 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					bindSlot<attr::InputData::value>(
 						*input,
 						poll<f64>(
-							[component]() { return component->_outerCone; }
+							[component]() { return component->getOuterCone(); }
 						)
 					);
 
