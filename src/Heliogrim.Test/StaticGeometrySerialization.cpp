@@ -3,6 +3,9 @@
 /**/
 
 #include <Engine.ACS/Archetype/ArchetypeLayout.inl.hpp>
+
+#include "TestSupport.hpp"
+
 import Engine.Common;
 import Engine.Graphics.Components;
 import Engine.Resource.Archive;
@@ -12,35 +15,7 @@ import Engine.Serialization.Structures;
 using namespace hg::engine::serialization;
 using namespace hg::engine::resource;
 using namespace hg;
-
-namespace {
-	template <typename Type_>
-	[[nodiscard]] uptr<Type_> make() {
-		return make_uptr<Type_>(ComponentGuid {}, CachedActorPointer {}, nullptr);
-	}
-
-	template <typename Type_>
-	void structuredRoundTrip(ref<const Type_> source_, ref<Type_> target_) {
-		auto archive = BufferArchive {}; {
-			auto structured = StructuredArchive { archive };
-			access::Structure<Type_>::serialize(source_, structured.insertRootSlot().intoStruct());
-		}
-		archive.seek(0);
-		auto structured = StructuredArchive { archive };
-		access::Structure<Type_>::hydrate(structured.getRootSlot().asStruct(), target_);
-	}
-
-	template <typename Type_>
-	void layoutRoundTrip(ref<const Type_> source_, ref<Type_> target_) {
-		Vector<std::byte> bytes {};
-		::hg::engine::acs::dump_payload(source_, bytes);
-		ASSERT_EQ(bytes.size(), ::hg::engine::acs::payload_size<Type_>());
-		ASSERT_EQ(::hg::engine::acs::check_payload<Type_>(bytes, 0uLL), ~0uLL);
-		::hg::engine::acs::commit_payload(bytes, 0uLL, target_);
-		LoadContext ctx { bytes.size() };
-		::hg::engine::acs::resolve_payload(bytes, 0uLL, target_, ctx);
-	}
-}
+using namespace hg::test;
 
 // Without an asset database only unbound geometry and materials can round trip.
 TEST(StaticGeometrySerialization, LayoutRoundTrip) {
