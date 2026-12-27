@@ -74,8 +74,9 @@ struct PhysicsWorld::State {
 		temp(desc_.limits.tempBlockBytes()),
 		optIn(desc_.limits.maxBodies, 0u),
 		tiers(desc_.limits.maxBodies),
+		marks(desc_.limits.maxBodies, 0u),
 		contacts(workerCount(), desc_.limits.maxContactEventsPerStep),
-		// A body flips at most once per step per direction; twice maxBodies per slot cannot overflow.
+		// two flips per body and step; adds, removals and wakes between two drains share this room
 		activations(workerCount(), static_cast<u32>(2uLL * desc_.limits.maxBodies)),
 		contactListener(optIn, contacts),
 		activationListener(activations) {
@@ -107,8 +108,12 @@ public:
 	Vector<u8> optIn;
 	/** Tier state per body index; written by `createBody` and the step boundary, read by `tier` and `requestTier`. */
 	Vector<BodyTierState> tiers;
+	/** `drainCounter` of the last drain that listed the body, per body index; 0 is never. */
+	Vector<u32> marks;
+	u32 drainCounter = 1u;
 	/** Pending `requestTier` calls by handle bits, the last request of a body wins; applied at the start of `step`. */
 	DenseMap<u32, BodyTier> requests;
+	Vector<BodyHandle> moved;
 	ContactBuffers<ContactRecord> contacts;
 	ContactBuffers<ActivationRecord> activations;
 	ContactListenerImpl contactListener;
@@ -162,6 +167,7 @@ BodyHandle PhysicsWorld::createBody(ref<const BodyDesc> desc_) {
 	const auto id = body->GetID();
 	_state->optIn[id.GetIndex()] = desc_.contactEvents ? 1u : 0u;
 	_state->tiers[id.GetIndex()] = BodyTierState { desc_.motion, desc_.tier, desc_.allowTierSwitch };
+	_state->marks[id.GetIndex()] = 0u;
 
 	// A frozen body exists but stays out of the broad phase until a tier switch adds it.
 	if (desc_.tier != BodyTier::eFrozen) {
@@ -312,6 +318,32 @@ void PhysicsWorld::drainEvents(ref<PhysicsEvents> out_) {
 		::hg::panic("PhysicsWorld::drainEvents() overflowed the activation buffer; the per-slot cap is 2 * PhysicsWorldLimits::maxBodies.");
 	}
 
+	// A body that fell asleep since the last drain is no longer active but may still have moved.
+	auto active = JPH::BodyIDVector {};
+	state.system.GetActiveBodies(JPH::EBodyType::RigidBody, active);
+	state.moved.clear();
+	++state.drainCounter;
+	const auto list = [&](const BodyHandle body_) {
+		// alive before marking: a destroyed body must not claim the mark of a new one on its index
+		if (not alive(body_)) {
+			return;
+		}
+
+		auto& mark = state.marks[JPH::BodyID { body_.bits }.GetIndex()];
+		if (mark != state.drainCounter) {
+			mark = state.drainCounter;
+			state.moved.push_back(body_);
+		}
+	};
+	for (const auto id : active) {
+		list(BodyHandle { id.GetIndexAndSequenceNumber() });
+	}
+	for (const auto& record : activations) {
+		if (not record.active) {
+			list(record.body);
+		}
+	}
+
 	// Points were stored origin-relative; they get their world position here, through the helper of `transform`.
 	// An `eRemoved` record has no point and keeps `WorldPosition {}`.
 	for (auto& record : out_.records) {
@@ -380,6 +412,14 @@ void PhysicsWorld::drainEvents(ref<PhysicsEvents> out_) {
 			state.limits.maxContactEventsPerStep
 		);
 	}
+}
+
+std::span<const BodyHandle> PhysicsWorld::movedBodies() const noexcept {
+	return _state->moved;
+}
+
+bool PhysicsWorld::hasMoved(const BodyHandle body_) const noexcept {
+	return alive(body_) && _state->marks[JPH::BodyID { body_.bits }.GetIndex()] == _state->drainCounter;
 }
 
 Opt<RayHit> PhysicsWorld::rayCast(ref<const math::WorldPosition> from_, ref<const math::fvec3> delta_) const {

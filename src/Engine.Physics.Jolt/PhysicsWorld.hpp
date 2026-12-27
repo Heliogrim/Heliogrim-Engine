@@ -3,6 +3,7 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 import Engine.Physics;
+import std;
 #endif
 
 namespace hg::engine::physics {
@@ -81,6 +82,11 @@ namespace hg::engine::physics {
 		 * `aDestroyed` / `bDestroyed` tombstones.
 		 */
 		void drainEvents(ref<PhysicsEvents> out_);
+
+		/** Active or newly asleep bodies at the last `drainEvents`; valid until the next `drainEvents` or `destroyBody`. */
+		[[nodiscard]] std::span<const BodyHandle> movedBodies() const noexcept;
+
+		[[nodiscard]] bool hasMoved(const BodyHandle body_) const noexcept;
 
 	public:
 		/**

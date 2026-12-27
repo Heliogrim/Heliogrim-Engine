@@ -11,6 +11,7 @@
 import Engine.Common;
 import Engine.Physics;
 import Engine.Physics.Jolt;
+import std;
 
 using namespace hg::engine::physics;
 using namespace hg;
@@ -72,6 +73,44 @@ namespace hg::test {
 				}
 			);
 			return end;
+		}
+
+		void steppedSphereScene(const FnRef<void(ref<PhysicsWorld>, BodyHandle, ref<const BodyDesc>)> fn_) {
+			SchedulerModule::structuredRuntimeTest(
+				4u,
+				[&](nmpt<engine::Scheduler>) {
+					auto backend = PhysicsBackend {};
+					backend.setup();
+					backend.start(4u);
+
+					const auto sphereShape = backend.shapes().acquire(ShapeDesc { .kind = ShapeKind::eSphere, .radius = 0.5F });
+					const auto boxShape = backend.shapes().acquire(ShapeDesc {});
+
+					{
+						auto world = backend.makeWorld(PhysicsWorldDesc {});
+
+						std::ignore = world->createBody(
+							BodyDesc { .shape = boxShape, .motion = MotionType::eStatic, .layer = ObjectLayer::eStatic }
+						);
+						const auto sphereDesc = BodyDesc {
+							.shape = sphereShape,
+							.motion = MotionType::eDynamic,
+							.layer = ObjectLayer::eMoving,
+							.tier = BodyTier::eFull,
+							.position = math::WorldPosition {} + math::dvec3 { 0.0, 5.0, 0.0 },
+							.allowTierSwitch = true
+						};
+						const auto sphere = world->createBody(sphereDesc);
+
+						world->step(1.F / 60.F, 1u);
+						fn_(*world, sphere, sphereDesc);
+					}
+
+					backend.shapes().release(boxShape);
+					backend.shapes().release(sphereShape);
+					backend.destroy();
+				}
+			);
 		}
 	}
 
@@ -237,6 +276,60 @@ namespace hg::test {
 		world.reset();
 		backend.shapes().release(shape);
 		backend.destroy();
+	}
+
+	TEST(PhysicsWorldTest, MovedBodiesListsActiveOnly) {
+		steppedSphereScene(
+			[](ref<PhysicsWorld> world_, const BodyHandle sphere_, ref<const BodyDesc>) {
+				EXPECT_FALSE(world_.hasMoved(sphere_));
+				auto events = PhysicsEvents {};
+				world_.drainEvents(events);
+
+				ASSERT_EQ(world_.movedBodies().size(), 1uz);
+				EXPECT_EQ(world_.movedBodies().front(), sphere_);
+				EXPECT_TRUE(world_.hasMoved(sphere_));
+			}
+		);
+	}
+
+	TEST(PhysicsWorldTest, MovedBodiesSkipsDestroyedBody) {
+		steppedSphereScene(
+			[](ref<PhysicsWorld> world_, const BodyHandle sphere_, ref<const BodyDesc>) {
+				world_.destroyBody(sphere_);
+				auto events = PhysicsEvents {};
+				world_.drainEvents(events);
+
+				EXPECT_TRUE(world_.movedBodies().empty());
+			}
+		);
+	}
+
+	TEST(PhysicsWorldTest, MovedBodiesFollowsAReusedIndex) {
+		steppedSphereScene(
+			[](ref<PhysicsWorld> world_, const BodyHandle sphere_, ref<const BodyDesc> desc_) {
+				const auto index = [](const BodyHandle body_) { return JPH::BodyID { body_.bits }.GetIndex(); };
+				world_.destroyBody(sphere_);
+				const auto second = world_.createBody(desc_);
+				ASSERT_EQ(index(second), index(sphere_));
+
+				// freezing lists the new body through its deactivation, behind the one of the destroyed body
+				world_.requestTier(second, BodyTier::eFrozen);
+				world_.step(1.F / 60.F, 1u);
+				auto events = PhysicsEvents {};
+				world_.drainEvents(events);
+
+				ASSERT_EQ(world_.movedBodies().size(), 1uz);
+				EXPECT_EQ(world_.movedBodies().front(), second);
+				EXPECT_TRUE(world_.hasMoved(second));
+
+				world_.destroyBody(second);
+				EXPECT_FALSE(world_.hasMoved(second));
+
+				const auto third = world_.createBody(desc_);
+				ASSERT_EQ(index(third), index(second));
+				EXPECT_FALSE(world_.hasMoved(third));
+			}
+		);
 	}
 
 	TEST(PhysicsWorldTest, StepAfterBackendStopPanics) {

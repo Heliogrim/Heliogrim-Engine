@@ -265,6 +265,29 @@ namespace hg::test {
 			return result;
 		}
 
+		void boxScene(const FnRef<void(ref<PhysicsWorld>, BodyHandle)> fn_) {
+			SchedulerModule::structuredRuntimeTest(
+				4u,
+				[&](nmpt<engine::Scheduler>) {
+					auto backend = PhysicsBackend {};
+					backend.setup();
+					backend.start(4u);
+
+					const auto boxShape = backend.shapes().acquire(ShapeDesc {});
+					const auto floorShape = backend.shapes().acquire(floorDesc());
+					{
+						auto world = backend.makeWorld(PhysicsWorldDesc {});
+						std::ignore = makeFloor(*world, floorShape);
+						const auto box = makeBox(*world, boxShape, math::dvec3 { -4.0, 0.6, -4.0 }, true);
+						fn_(*world, box);
+					}
+					backend.shapes().release(boxShape);
+					backend.shapes().release(floorShape);
+					backend.destroy();
+				}
+			);
+		}
+
 		/** Box over the floor on a world with the given limits; drains after every step. */
 		[[nodiscard]] Vector<PhysicsEvents> batchesOf(
 			const PhysicsWorldLimits limits_,
@@ -473,6 +496,81 @@ namespace hg::test {
 		EXPECT_EQ(added.front(), 1uz) << "the wrapper world sleep step differs from the raw witness";
 		EXPECT_EQ(std::accumulate(added.begin(), added.end(), 0uz), 1uz);
 		EXPECT_EQ(removed, 0uz);
+	}
+
+	TEST(Events, MovedBodiesKeepsBodyThatFellAsleep) {
+		auto witness = PhysicsBackend {};
+		witness.setup();
+		const auto raw = rawBoxOnFloor(480u);
+		witness.destroy();
+		ASSERT_FALSE(raw.deactivated.empty());
+		const auto sleepStep = raw.deactivated.front();
+
+		boxScene(
+			[&](ref<PhysicsWorld> world_, const BodyHandle box_) {
+				auto events = PhysicsEvents {};
+				for (auto step = 0u; step <= sleepStep; ++step) {
+					world_.step(dt, 1u);
+					world_.drainEvents(events);
+					ASSERT_EQ(world_.movedBodies().size(), 1uz) << "step " << step;
+					EXPECT_EQ(world_.movedBodies().front(), box_) << "step " << step;
+				}
+
+				world_.step(dt, 1u);
+				world_.drainEvents(events);
+				EXPECT_TRUE(world_.movedBodies().empty()) << "the wrapper world sleep step differs from the raw witness";
+			}
+		);
+	}
+
+	TEST(Events, MovedBodiesCoversAllStepsSinceDrain) {
+		auto witness = PhysicsBackend {};
+		witness.setup();
+		const auto raw = rawBoxOnFloor(480u);
+		witness.destroy();
+		ASSERT_FALSE(raw.deactivated.empty());
+
+		boxScene(
+			[](ref<PhysicsWorld> world_, const BodyHandle box_) {
+				for (auto step = 0u; step < 480u; ++step) {
+					world_.step(dt, 1u);
+				}
+				auto events = PhysicsEvents {};
+				world_.drainEvents(events);
+
+				ASSERT_EQ(world_.movedBodies().size(), 1uz);
+				EXPECT_EQ(world_.movedBodies().front(), box_);
+
+				world_.step(dt, 1u);
+				world_.drainEvents(events);
+				EXPECT_TRUE(world_.movedBodies().empty());
+			}
+		);
+	}
+
+	TEST(Events, MovedBodiesListsAWokenSleeperOnce) {
+		auto witness = PhysicsBackend {};
+		witness.setup();
+		const auto raw = rawBoxOnFloor(480u);
+		witness.destroy();
+		ASSERT_FALSE(raw.deactivated.empty());
+		const auto sleepStep = raw.deactivated.front();
+
+		boxScene(
+			[&](ref<PhysicsWorld> world_, const BodyHandle box_) {
+				for (auto step = 0u; step < sleepStep + 3u; ++step) {
+					world_.step(dt, 1u);
+				}
+				const auto [position, rotation] = world_.transform(box_);
+				world_.setTransform(box_, position + math::dvec3 { 0.0, 0.001, 0.0 }, rotation, true);
+				world_.step(dt, 1u);
+
+				auto events = PhysicsEvents {};
+				world_.drainEvents(events);
+				ASSERT_EQ(world_.movedBodies().size(), 1uz);
+				EXPECT_EQ(world_.movedBodies().front(), box_);
+			}
+		);
 	}
 
 	TEST(Events, NonWorkerCallbacksUseExtraSlot) {
