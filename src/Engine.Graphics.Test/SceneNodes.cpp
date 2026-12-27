@@ -28,6 +28,12 @@ namespace {
 		/** Draws one frame and returns its nodes. */
 		NodeList draw();
 	};
+
+	/** The instance test of the GPU without the distances, in plain f32. */
+	[[nodiscard]] bool instanceVisible(ref<const ViewRecord> view_, ref<const math::fvec3> centre_, const f32 half_);
+
+	/** Looks along -z from `eye_`, from 1 m to 100 m. */
+	[[nodiscard]] ViewDesc viewFrom(ref<const math::fvec3> eye_);
 }
 
 namespace hg::test {
@@ -112,6 +118,75 @@ namespace hg::test {
 		EXPECT_EQ(s.draw().blocks.size(), 1uz);
 	}
 
+	TEST(SceneNodes, LimitCountsSeenBlocksAndEverythingUnbounded) {
+		auto s = Scene {};
+		const auto ahead = s.group(3u);
+		const auto behind = s.group(5u);
+		for (const auto id : ahead) {
+			s.put(id, { 0.F, 0.F, -20.F });
+		}
+		for (const auto id : behind) {
+			s.put(id, { 0.F, 0.F, 20.F });
+		}
+
+		auto desc = viewFrom({});
+		EXPECT_EQ(instanceLimit(makeViewRecord(desc), s.draw()), 3u);
+		desc.radius = 10.F;
+		EXPECT_EQ(instanceLimit(makeViewRecord(desc), s.draw()), 0u);
+
+		// It leaves its block far behind the camera and ends up in the view.
+		s.tables.markEscaped(behind[0]);
+		s.put(behind[0], { 0.F, 0.F, -5.F });
+		const auto view = makeViewRecord(desc);
+		ASSERT_TRUE(instanceVisible(view, { 0.F, 0.F, -5.F }, 1.F));
+		EXPECT_EQ(instanceLimit(view, s.draw()), 1u);
+	}
+
+	TEST(SceneNodes, LimitNeverRejectsWhatTheInstanceTestAccepts) {
+		auto random = std::mt19937 { 7u };
+		auto unit = std::uniform_real_distribution<f32> { -1.F, 1.F };
+		const auto eye = math::fvec3 { 7000.F, -350.F, 4100.F };
+		auto desc = viewFrom(eye);
+		auto accepted = 0u;
+		auto rejected = 0u;
+		for (const auto radius : { std::numeric_limits<f32>::infinity(), 30.F }) {
+			desc.radius = radius;
+			const auto view = makeViewRecord(desc);
+			for (auto i = 0; i < 100'000; ++i) {
+				// boxes that touch a plane or the sphere to within a few ulps
+				const auto half = 1.F + unit(random) * .5F;
+				const auto at = math::fvec3 { unit(random) * 40.F, unit(random) * 40.F, -50.F + unit(random) * 48.F };
+				const auto& plane = view.frustum[static_cast<size_t>(i % 6)];
+				const auto reach = (std::abs(plane.x) + std::abs(plane.y) + std::abs(plane.z)) * half;
+				const auto distance = plane.x * at.x + plane.y * at.y + plane.z * at.z + plane.w;
+				const auto shift = distance + reach + unit(random) * 2e-3F;
+				const auto centre = math::fvec3 {
+					eye.x + at.x - plane.x * shift, eye.y + at.y - plane.y * shift, eye.z + at.z - plane.z * shift
+				};
+
+				auto nodes = NodeList {};
+				nodes.statics.push_back(
+					StaticNode {
+						.bounds = {
+							.min = { centre.x - half, centre.y - half, centre.z - half },
+							.max = { centre.x + half, centre.y + half, centre.z + half }
+						},
+						.count = 1u
+					}
+				);
+				if (instanceVisible(view, centre, half)) {
+					++accepted;
+					ASSERT_EQ(instanceLimit(view, nodes), 1u) << "box " << i;
+
+				} else {
+					rejected += instanceLimit(view, nodes) == 0u ? 1u : 0u;
+				}
+			}
+		}
+		EXPECT_GT(accepted, 1000u);
+		EXPECT_GT(rejected, 1000u);
+	}
+
 	TEST(SceneNodes, NeverWrittenMemberDoesNotHideItsBlock) {
 		auto s = Scene {};
 		const auto ids = s.group(3u);
@@ -121,6 +196,38 @@ namespace hg::test {
 		const auto nodes = s.draw();
 		EXPECT_EQ(nodes.blocks, Vector<u32> { 0u });
 		EXPECT_GT(s.tables.boundsOf(0u)->max.x, 5.F);
+	}
+
+	TEST(SceneNodes, LimitSkipsAnEmptyBoxAndKeepsAnInfiniteOne) {
+		constexpr auto infinity = std::numeric_limits<f32>::infinity();
+		const auto view = makeViewRecord(viewFrom({}));
+		auto nodes = NodeList {};
+		nodes.statics.push_back(StaticNode { .bounds = {}, .count = 3u });
+		EXPECT_EQ(instanceLimit(view, nodes), 0u);
+
+		nodes.statics.push_back(
+			StaticNode { .bounds = { .min = math::fvec3 { -infinity }, .max = math::fvec3 { infinity } }, .count = 5u }
+		);
+		EXPECT_EQ(instanceLimit(view, nodes), 5u);
+
+		// a NaN transform leaves its axis empty
+		nodes.statics.push_back(
+			StaticNode { .bounds = { .min = { infinity, -1.F, -6.F }, .max = { -infinity, 1.F, -4.F } }, .count = 7u }
+		);
+		EXPECT_EQ(instanceLimit(view, nodes), 12u);
+	}
+
+	TEST(SceneNodes, ShrunkHostBoxIsAViolation) {
+		auto s = Scene {};
+		s.put(s.group(1u)[0], {});
+		auto nodes = s.draw();
+		auto blocks = Vector<InstanceBlock> { InstanceBlock { .min = math::fvec3 { -1.F }, .max = math::fvec3 { 1.F } } };
+		EXPECT_EQ(boundViolations(nodes, blocks), 0u);
+
+		// a block missing in the table is one too
+		EXPECT_EQ(boundViolations(nodes, {}), 1u);
+		nodes.statics[0].bounds.max.y = .5F;
+		EXPECT_EQ(boundViolations(nodes, blocks), 1u);
 	}
 }
 
@@ -134,5 +241,29 @@ namespace {
 		inputs.bounded = true;
 		EXPECT_TRUE(acceptSceneTables(tables, geometry, std::move(inputs)));
 		return nodes;
+	}
+
+	bool instanceVisible(ref<const ViewRecord> view_, ref<const math::fvec3> centre_, const f32 half_) {
+		const auto centre = cameraRelative({}, centre_, {}, view_.current.cameraOffset, 128.F);
+		for (const auto& plane : view_.frustum) {
+			const auto reach = (std::abs(plane.x) + std::abs(plane.y) + std::abs(plane.z)) * half_;
+			if (plane.x * centre.x + plane.y * centre.y + plane.z * centre.z + plane.w + reach < 0.F) {
+				return false;
+			}
+		}
+
+		const auto outside = [&](const f32 offset_) { return std::max(std::abs(offset_) - half_, 0.F); };
+		const auto away = math::fvec3 {
+			outside(centre.x - view_.sphere.x), outside(centre.y - view_.sphere.y), outside(centre.z - view_.sphere.z)
+		};
+		return away.dot(away) <= view_.sphere.w * view_.sphere.w;
+	}
+
+	ViewDesc viewFrom(ref<const math::fvec3> eye_) {
+		auto desc = ViewDesc {};
+		desc.view = math::lookAt(eye_, eye_ + math::fvec3 { 0.F, 0.F, -1.F }, math::fvec3 { 0.F, 1.F, 0.F });
+		desc.projection = math::perspective(math::pih_f, 1.F, 1.F, 100.F);
+		desc.extent = { 1024.F, 1024.F };
+		return desc;
 	}
 }
