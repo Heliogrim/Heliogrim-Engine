@@ -23,6 +23,12 @@ namespace hg::engine::physics {
 		struct TrackedBody {
 			ptr<SceneComponent> component;
 			MotionType motion;
+			bool nested;
+		};
+
+		struct NestedBody {
+			BodyHandle body;
+			Vector<BodyHandle> ancestors;
 		};
 
 	public:
@@ -36,6 +42,10 @@ namespace hg::engine::physics {
 		PhysicsEvents _events;
 
 		DenseMap<BodyHandle, TrackedBody> _bodies;
+
+		// ancestors first
+		Vector<NestedBody> _nested;
+		bool _nestedStale = false;
 
 		ReadbackStats _readbackStats;
 
@@ -62,6 +72,11 @@ namespace hg::engine::physics {
 		void readback();
 
 		void postprocess(scene::ScenePostProcessFlags) override;
+
+	private:
+		void rebuildNested();
+
+		void writePose(const BodyHandle body_, ref<SceneComponent> component_);
 
 	public:
 		void add(const ptr<const MetaClass> meta_, std::span<const ptr<SceneComponent>> batch_) override;

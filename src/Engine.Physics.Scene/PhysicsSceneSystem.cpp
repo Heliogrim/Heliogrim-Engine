@@ -85,23 +85,27 @@ void PhysicsSceneSystem::readback() {
 	}
 
 	_world->drainEvents(_events);
-	for (const auto body : _world->movedBodies()) {
+	if (_nestedStale) {
+		rebuildNested();
+	}
+
+	const auto& moved = _world->movedBodies();
+	for (const auto body : moved) {
 
 		const auto tracked = _bodies.find(body);
-		if (tracked == _bodies.end()) {
+		if (tracked == _bodies.end() || tracked->second.nested) {
 			continue;
 		}
 
-		const auto transform = _world->transform(body);
-		const auto& p = transform.first.asDouble();
-		const auto& q = transform.second._quat;
+		writePose(body, *tracked->second.component);
+	}
 
-		// shortcut: narrows the double world position to the float component location, upgrade with W07.2
-		tracked->second.component->setRelativeLocationAndRotator(
-			math::Location { static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z) },
-			math::Rotator { math::fquaternion { q.x, q.y, q.z, q.w } }
-		);
-		++_readbackStats.visited;
+	// writing a parent drags its children, so these go last and also when they rest
+	const auto hasMoved = [this](const BodyHandle body_) { return _world->hasMoved(body_); };
+	for (const auto& nested : _nested) {
+		if (hasMoved(nested.body) || std::ranges::any_of(nested.ancestors, hasMoved)) {
+			writePose(nested.body, *_bodies.find(nested.body)->second.component);
+		}
 	}
 }
 
@@ -113,6 +117,49 @@ void PhysicsSceneSystem::postprocess(scene::ScenePostProcessFlags) {
 			}
 		);
 	}
+}
+
+void PhysicsSceneSystem::rebuildNested() {
+
+	_nestedStale = false;
+	if (_nested.empty()) {
+		return;
+	}
+
+	auto movable = DenseMap<ptr<const HierarchyComponent>, BodyHandle> {};
+	for (const auto& [body, tracked] : _bodies) {
+		if (tracked.motion != MotionType::eStatic) {
+			movable.insert_or_assign(tracked.component, body);
+		}
+	}
+
+	for (auto& nested : _nested) {
+
+		nested.ancestors.clear();
+		const auto* component = _bodies.find(nested.body)->second.component->getParentComponent();
+		for (; component != nullptr; component = component->getParentComponent()) {
+			if (const auto ancestor = movable.find(component); ancestor != movable.end()) {
+				nested.ancestors.push_back(ancestor->second);
+			}
+		}
+	}
+
+	// a body has all ancestors of its ancestor and that one, so this puts every ancestor first
+	std::ranges::sort(_nested, {}, [](ref<const NestedBody> nested_) { return nested_.ancestors.size(); });
+}
+
+void PhysicsSceneSystem::writePose(const BodyHandle body_, ref<SceneComponent> component_) {
+
+	const auto transform = _world->transform(body_);
+	const auto& p = transform.first.asDouble();
+	const auto& q = transform.second._quat;
+
+	// shortcut: narrows the double world position to the float component location, upgrade with W07.2
+	component_.setRelativeLocationAndRotator(
+		math::Location { static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z) },
+		math::Rotator { math::fquaternion { q.x, q.y, q.z, q.w } }
+	);
+	++_readbackStats.visited;
 }
 
 void PhysicsSceneSystem::add(const ptr<const MetaClass> meta_, std::span<const ptr<SceneComponent>> batch_) {
@@ -179,11 +226,27 @@ void PhysicsSceneSystem::relocate(ref<const acs::RelocationTable> table_) {
 }
 
 void PhysicsSceneSystem::trackBody(const BodyHandle body_, ref<SceneComponent> component_, const MotionType motion_) {
-	_bodies.insert_or_assign(body_, TrackedBody { std::addressof(component_), motion_ });
+	const auto nested = motion_ == MotionType::eDynamic && component_.getParentComponent() != nullptr;
+	_bodies.insert_or_assign(body_, TrackedBody { .component = std::addressof(component_), .motion = motion_, .nested = nested });
+
+	if (nested) {
+		_nested.emplace_back(body_, Vector<BodyHandle> {});
+	}
+	_nestedStale = true;
 }
 
 void PhysicsSceneSystem::untrackBody(const BodyHandle body_) {
-	_bodies.erase(body_);
+	const auto tracked = _bodies.find(body_);
+	if (tracked == _bodies.end()) {
+		return;
+	}
+
+	// shortcut: scans all nested bodies, index them when removing many of them shows in a profile
+	if (tracked->second.nested) {
+		std::erase_if(_nested, [body_](ref<const NestedBody> nested_) { return nested_.body == body_; });
+	}
+	_bodies.erase(tracked);
+	_nestedStale = true;
 }
 
 PhysicsSceneSystem::ReadbackStats PhysicsSceneSystem::readbackStats() const noexcept {

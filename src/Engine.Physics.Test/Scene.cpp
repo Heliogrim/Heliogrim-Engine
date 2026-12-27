@@ -31,6 +31,11 @@ namespace hg::test {
 		BoxShapeCollisionComponent _box = BoxShapeCollisionComponent { ComponentGuid {}, CachedActorPointer {}, nullptr };
 		SphereShapeCollisionComponent _sphere = SphereShapeCollisionComponent { ComponentGuid {}, CachedActorPointer {}, nullptr };
 
+		SphereShapeCollisionComponent _child = SphereShapeCollisionComponent { ComponentGuid {}, CachedActorPointer {}, &_sphere };
+		BoxShapeCollisionComponent _middle = BoxShapeCollisionComponent { ComponentGuid {}, CachedActorPointer {}, &_sphere };
+		SphereShapeCollisionComponent _grandchild = SphereShapeCollisionComponent { ComponentGuid {}, CachedActorPointer {}, &_middle };
+		SphereShapeCollisionComponent _greatChild = SphereShapeCollisionComponent { ComponentGuid {}, CachedActorPointer {}, &_child };
+
 	protected:
 		void TearDown() override {
 			// every exit path of a test must release bodies, shapes and the world before the harness destroys the backend
@@ -54,6 +59,39 @@ namespace hg::test {
 	protected:
 		void step() {
 			_system.world()->step(1.F / 60.F, 1u);
+		}
+
+		void runUntilAsleep(const BodyHandle resting_, const BodyHandle falling_) {
+			const auto moved = [this](const BodyHandle body_) { return std::ranges::contains(_system.world()->movedBodies(), body_); };
+
+			auto steps = 0u;
+			do {
+				step();
+				_system.readback();
+			} while (++steps < 480u && moved(resting_));
+
+			ASSERT_FALSE(moved(resting_));
+			ASSERT_TRUE(moved(falling_));
+
+			step();
+			_system.readback();
+			ASSERT_FALSE(moved(resting_));
+		}
+
+	protected:
+		[[nodiscard]] BodyHandle bodyAt(const float x_, const float y_) {
+			const auto from = math::WorldPosition { math::dvec3 { static_cast<double>(x_), static_cast<double>(y_), -10.0 } };
+			const auto hit = _system.world()->rayCast(from, math::fvec3 { 0.F, 0.F, 20.F });
+			EXPECT_TRUE(hit.has_value());
+			return hit.has_value() ? hit->body : BodyHandle {};
+		}
+
+		void expectAtBody(ref<const SceneComponent> component_, const BodyHandle body_) {
+			const auto position = _system.world()->transform(body_).first.asDouble();
+			const auto location = component_.getUniverseLocation().into();
+			EXPECT_NEAR(location.x, position.x, 1e-3);
+			EXPECT_NEAR(location.y, position.y, 1e-3);
+			EXPECT_NEAR(location.z, position.z, 1e-3);
 		}
 	};
 
@@ -402,5 +440,188 @@ namespace hg::test {
 
 		_system.world()->destroyBody(body);
 		shapes.release(shape);
+	}
+
+	TEST_F(PhysicsSceneTest, SleepingChildKeepsItsPlace) {
+
+		_system.prepare();
+		addBox();
+		addSphere(_sphere, 20.F, 500.F);
+		addSphere(_child, 0.F, 3.F);
+		const auto parent = bodyAt(20.F, 500.F);
+		const auto child = bodyAt(0.F, 3.F);
+
+		runUntilAsleep(child, parent);
+
+		EXPECT_EQ(_system.readbackStats().visited, 2u);
+		expectAtBody(_sphere, parent);
+		expectAtBody(_child, child);
+	}
+
+	TEST_F(PhysicsSceneTest, SleepingGrandchildBelowStaticKeepsItsPlace) {
+
+		_system.prepare();
+		addBox();
+		addSphere(_sphere, 20.F, 500.F);
+		_middle.extent = math::Vector3f32 { 2.F, 2.F, 2.F };
+		_middle.setRelativeLocationAndRotator(math::Location { -20.F, 0.F, 0.F }, math::Rotator {});
+		auto batch = std::array<ptr<SceneComponent>, 1> { &_middle };
+		_system.add(_middle.getMetaClass(), batch);
+		addSphere(_grandchild, 0.F, 3.F);
+		const auto parent = bodyAt(20.F, 500.F);
+		const auto grandchild = bodyAt(0.F, 3.F);
+
+		runUntilAsleep(grandchild, parent);
+
+		EXPECT_EQ(_system.readbackStats().visited, 2u);
+		expectAtBody(_grandchild, grandchild);
+	}
+
+	TEST_F(PhysicsSceneTest, NestedBodiesAreWrittenParentFirst) {
+
+		_system.prepare();
+		// the child's pose is stored relative to where its parent already is
+		_sphere.setRelativeLocationAndRotator(math::Location { 20.F, 10.F, 0.F }, math::Rotator {});
+		addSphere(_child, 0.F, 10.F);
+		addSphere(_sphere, 20.F, 10.F);
+		const auto child = bodyAt(0.F, 10.F);
+		const auto parent = bodyAt(20.F, 10.F);
+
+		for (auto i = 0u; i < 30u; ++i) {
+			step();
+		}
+		_system.readback();
+
+		EXPECT_EQ(_system.readbackStats().visited, 2u);
+		expectAtBody(_sphere, parent);
+		expectAtBody(_child, child);
+	}
+
+	TEST_F(PhysicsSceneTest, NestedChainIsWrittenParentFirst) {
+
+		_system.prepare();
+		// set top down; the rolled top puts its children below a rotated parent
+		_sphere.setRelativeLocationAndRotator(math::Location { 20.F, 30.F, 0.F }, math::Rotator { 0.F, 0.F, 1.F });
+		_child.setRelativeLocationAndRotator(math::Location { 10.F, 30.F, 0.F }, math::Rotator {});
+		_greatChild.setRelativeLocationAndRotator(math::Location { 0.F, 30.F, 0.F }, math::Rotator {});
+
+		const auto components = std::array<ptr<SphereShapeCollisionComponent>, 3> { &_greatChild, &_child, &_sphere };
+		auto bodies = std::array<BodyHandle, 3> {};
+		for (auto i = 0uz; i < components.size(); ++i) {
+
+			components[i]->radius = math::Vector1f32 { 0.5F };
+			auto batch = std::array<ptr<SceneComponent>, 1> { components[i] };
+			_system.add(components[i]->getMetaClass(), batch);
+			bodies[i] = bodyAt(components[i]->getUniverseLocation().into().x, components[i]->getUniverseLocation().into().y);
+
+			// bodies of different age fall by different amounts, so a wrong write order shows
+			for (auto j = 0u; j < 30u; ++j) {
+				step();
+			}
+		}
+
+		_system.readback();
+
+		EXPECT_EQ(_system.readbackStats().visited, 3u);
+		for (auto i = 0uz; i < components.size(); ++i) {
+
+			expectAtBody(*components[i], bodies[i]);
+
+			const auto q = _system.world()->transform(bodies[i]).second._quat;
+			const auto expected = math::Rotator { math::fquaternion { q.x, q.y, q.z, q.w } }.asRotationMatrix();
+			const auto actual = components[i]->getUniverseRotator().asRotationMatrix();
+			for (auto k = 0uz; k < expected.size(); ++k) {
+				EXPECT_NEAR(actual[k], expected[k], 1e-3F);
+			}
+		}
+	}
+
+	TEST_F(PhysicsSceneTest, RestingNestedBodiesAreNotWritten) {
+
+		_system.prepare();
+		addBox();
+		addSphere(_sphere, 0.6F, 1.6F);
+		addSphere(_child, -0.6F, 1.6F);
+		for (auto i = 0u; i < 480u; ++i) {
+			step();
+			_system.readback();
+		}
+		ASSERT_TRUE(_system.world()->movedBodies().empty());
+
+		_child.setRelativeLocationAndRotator(math::Location { -0.6F, 100.F, 0.F }, math::Rotator {});
+		step();
+		_system.readback();
+
+		EXPECT_EQ(_system.readbackStats().visited, 0u);
+		EXPECT_NEAR(_child.getUniverseLocation().into().y, 100.F, 1e-3F);
+	}
+
+	TEST_F(PhysicsSceneTest, ReadbackAfterRemovingANestedBody) {
+
+		_system.prepare();
+		addSphere(_sphere, 20.F, 10.F);
+		addSphere(_child, 0.F, 10.F);
+		const auto parent = bodyAt(20.F, 10.F);
+		auto batch = std::array<ptr<const SceneComponent>, 1> { &_child };
+		_system.remove(_child.getMetaClass(), batch);
+
+		step();
+		_system.readback();
+
+		EXPECT_EQ(_system.readbackStats().visited, 1u);
+		expectAtBody(_sphere, parent);
+	}
+
+	TEST_F(PhysicsSceneTest, NestedBodyAfterParentRemovalIsReadBack) {
+
+		_system.prepare();
+		addSphere(_sphere, 20.F, 10.F);
+		addSphere(_child, 0.F, 10.F);
+		const auto child = bodyAt(0.F, 10.F);
+		auto batch = std::array<ptr<SceneComponent>, 1> { &_sphere };
+		// builds the nested list once with the parent in it
+		_system.readback();
+		_system.remove(_sphere.getMetaClass(), batch);
+
+		step();
+		_system.readback();
+
+		EXPECT_EQ(_system.readbackStats().visited, 1u);
+		expectAtBody(_child, child);
+	}
+
+	TEST_F(PhysicsSceneTest, ReadbackAfterRelocateWritesNestedPair) {
+
+		_system.prepare();
+		_sphere.setRelativeLocationAndRotator(math::Location { 20.F, 10.F, 0.F }, math::Rotator {});
+		addSphere(_child, 0.F, 10.F);
+		addSphere(_sphere, 20.F, 10.F);
+		const auto child = bodyAt(0.F, 10.F);
+		const auto parent = bodyAt(20.F, 10.F);
+		for (auto i = 0u; i < 30u; ++i) {
+			step();
+		}
+
+		auto movedParent = SphereShapeCollisionComponent { ::hg::move(_sphere) };
+		auto movedChild = SphereShapeCollisionComponent { ComponentGuid {}, CachedActorPointer {}, &movedParent };
+		auto entries = Vector<engine::acs::RelocationEntry> {};
+		entries.emplace_back(
+			reinterpret_cast<ptr<std::byte>>(&_sphere),
+			reinterpret_cast<ptr<std::byte>>(&movedParent)
+		);
+		entries.emplace_back(
+			reinterpret_cast<ptr<std::byte>>(&_child),
+			reinterpret_cast<ptr<std::byte>>(&movedChild)
+		);
+		_system.relocate(engine::acs::RelocationTable { sizeof(SphereShapeCollisionComponent), ::hg::move(entries) });
+
+		_system.readback();
+
+		EXPECT_EQ(_system.readbackStats().visited, 2u);
+		expectAtBody(movedParent, parent);
+		expectAtBody(movedChild, child);
+
+		// `movedParent` and `movedChild` die before the fixture tears down
+		_system.cleanup();
 	}
 }
