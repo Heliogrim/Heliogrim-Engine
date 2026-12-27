@@ -73,6 +73,8 @@ namespace hg::editor::ui {
 
 		engine::reflow::EventReply invokeOnMouseButtonDown(ref<const engine::reflow::MouseEvent> event_) override;
 
+		engine::reflow::EventReply invokeOnKeyDown(ref<const engine::input::event::KeyboardEvent> event_) override;
+
 	public:
 		void updateValueAndValidity(bool propagate_, bool emit_) override;
 

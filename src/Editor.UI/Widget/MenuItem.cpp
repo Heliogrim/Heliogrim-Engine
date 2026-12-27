@@ -40,6 +40,10 @@ void MenuItem::showSubMenu() {
 	auto window = std::static_pointer_cast<Window>(root());
 	::hg::assertrt(window != nullptr);
 
+	// The menu is reused, so it starts without the highlight of the last time.
+	_subMenu->clearHighlight();
+	_subMenu->setOpenedBy(std::static_pointer_cast<MenuItem>(shared_from_this()));
+
 	_subMenuPopup = WindowManager::get()->openPopup(
 		window,
 		_subMenu,
@@ -75,6 +79,49 @@ EventResponse MenuItem::invokeOnSelected(bool selected_) {
 	}
 
 	return EventResponse::eUnhandled;
+}
+
+bool MenuItem::enterSubMenu() {
+
+	if (_subMenu == nullptr) {
+		return false;
+	}
+
+	// Opening it anew focuses it, also when a hover had opened it.
+	hideSubMenu();
+	showSubMenu();
+	_subMenu->highlightFirst();
+	return true;
+}
+
+bool MenuItem::isHighlighted() const {
+	const auto mask = static_cast<u8>(InteractiveStateFlagBits::eHover) |
+		static_cast<u8>(InteractiveStateFlagBits::eSelected);
+	return std::ranges::any_of(*children(), [mask](const auto& content_) {
+		return (content_->styleStates().unwrap & mask) != 0u;
+	});
+}
+
+void MenuItem::setHighlighted(const bool highlighted_) {
+	// The content carries the look of the row.
+	for (const auto& content : *children()) {
+		content->setStyleState(InteractiveStateFlagBits::eSelected, highlighted_);
+	}
+}
+
+void MenuItem::dropHover() {
+	const auto drop = [](ref<Widget> widget_) {
+		if (widget_.state().isHover()) {
+			widget_.state().unset(WidgetStateFlagBits::eHover);
+			widget_.markAsPending(false, true);
+			widget_.onStyleStatesChanged();
+		}
+	};
+
+	drop(*this);
+	for (const auto& content : *children()) {
+		drop(*content);
+	}
 }
 
 /**/

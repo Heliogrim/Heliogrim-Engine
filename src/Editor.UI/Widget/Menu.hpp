@@ -31,11 +31,29 @@ namespace hg::editor::ui {
 	public:
 		[[nodiscard]] string getTag() const noexcept override;
 
+		[[nodiscard]] bool isFocusable() const noexcept override;
+
+		engine::reflow::EventReply invokeOnKeyDown(ref<const engine::input::event::KeyboardEvent> event_) override;
+
 	private:
 		Opt<ref<MenuItem>> _selected;
 		SharedPtr<engine::reflow::uikit::VerticalLayout> _layout;
+		// The row that opened this menu as its submenu.
+		WeakPtr<MenuItem> _openedBy;
+
+	private:
+		[[nodiscard]] Vector<SharedPtr<MenuItem>> rows() const;
+
+		// Moves the highlight by key, unlike a hover it opens no submenu.
+		void highlight(ref<MenuItem> row_);
 
 	public:
+		void highlightFirst();
+
+		void clearHighlight();
+
+		void setOpenedBy(mref<WeakPtr<MenuItem>> item_);
+
 		void changeSelection(mref<Opt<ref<MenuItem>>> next_);
 
 		void addMenuItem(mref<SharedPtr<MenuItem>> menuItem_);
