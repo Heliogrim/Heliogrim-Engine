@@ -25,8 +25,7 @@ namespace hg::engine::core {
 		void updateTimings();
 
 	public:
+		/** Duration of the last frame in seconds. */
 		[[nodiscard]] static f32 getDeltaTime() noexcept;
-
-		[[nodiscard]] static f32 getDeltaTime(std::chrono::seconds) noexcept;
 	};
 }

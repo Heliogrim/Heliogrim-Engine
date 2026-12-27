@@ -24,7 +24,7 @@ void PhysicsTickStage::staticDispatch(ref<const StaticStageDispatcher> dispatche
 		task::make_repetitive_task(
 			[] static {
 
-				const auto deltaTime = core::Timing::getDeltaTime(std::chrono::seconds {});
+				const auto deltaTime = core::Timing::getDeltaTime();
 
 				const auto engine = Engine::getEngine();
 				for (auto& context : engine->getUniverseContexts()) {
