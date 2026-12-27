@@ -1,0 +1,33 @@
+module;
+
+export module Engine.Accel.Lang:AslSource;
+
+import Engine.Common;
+import std;
+
+export namespace hg::engine::accel::lang {
+	/** ASL source text. A view: the owner of the text outlives it. */
+	class AslSource {
+	public:
+		explicit constexpr AslSource(const StringView text_) noexcept :
+			_text(text_) {}
+
+		// a temporary String would dangle
+		template <class Type_> requires std::same_as<std::remove_cv_t<Type_>, String>
+		explicit AslSource(Type_&&) = delete;
+
+	private:
+		StringView _text;
+
+	public:
+		[[nodiscard]] constexpr StringView text() const noexcept {
+			return _text;
+		}
+	};
+}
+
+export namespace hg {
+	[[nodiscard]] consteval engine::accel::lang::AslSource operator""_asl(const char* text_, const std::size_t length_) {
+		return engine::accel::lang::AslSource { StringView { text_, length_ } };
+	}
+}

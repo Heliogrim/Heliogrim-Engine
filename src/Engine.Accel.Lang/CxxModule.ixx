@@ -2,6 +2,7 @@ module;
 
 export module Engine.Accel.Lang;
 
+export import :AslSource;
 export import :Diagnostic.Codes;
 export import :Dialect;
 export import :Intermediate;
