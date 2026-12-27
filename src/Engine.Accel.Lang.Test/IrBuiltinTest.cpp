@@ -64,6 +64,13 @@ namespace AccelLang {
 		);
 	}
 
+	TEST(BuiltinTest, SharedMemoryBarrierInTessControlIsDiagnostic) {
+		EXPECT_EQ(
+			errorOf("@tess_ctrl (output_vertices = 3)\nfn main() {\n\tmemory_barrier_shared();\n}\n", EntryKind::eTessCtrl),
+			"'memory_barrier_shared' is not available in tessellation control stages"
+		);
+	}
+
 	TEST(BuiltinTest, WritingPositionInFragmentIsDiagnostic) {
 		EXPECT_FALSE(errorOf("fn main() {\n\tposition = f32vec4(0.0);\n}\n", EntryKind::eFragment).empty());
 		EXPECT_FALSE(errorOf("fn main() {\n\tfrag_coord = f32vec4(0.0);\n}\n", EntryKind::eFragment).empty());
@@ -93,6 +100,17 @@ namespace AccelLang {
 		ASSERT_TRUE(res.has_value());
 		EXPECT_FALSE(checkStageValidity(*res, EntryKind::eFragment).empty());
 		EXPECT_TRUE(checkStageValidity(*res, EntryKind::eVertex).empty());
+	}
+
+	TEST(BuiltinTest, LibrarySharedMemoryBarrierIsOnlyValidInCompute) {
+		const auto source = "fn Sync() {\n\tbarrier();\n\tmemory_barrier_shared();\n}\n";
+		auto res = parseModule("M", source, EntryKind::eTessCtrl, ModuleResolver { noIncludes });
+		ASSERT_TRUE(res.has_value());
+
+		const auto control = checkStageValidity(*res, EntryKind::eTessCtrl);
+		ASSERT_EQ(control.size(), 1uz);
+		EXPECT_EQ(control.front().message(), "'memory_barrier_shared' is not available in tessellation control stages");
+		EXPECT_TRUE(checkStageValidity(*res, EntryKind::eCompute).empty());
 	}
 
 	namespace {
