@@ -304,7 +304,7 @@ namespace hg::test {
 		EXPECT_EQ(light->getDistanceLimit(), 5.F);
 	}
 
-	TEST_F(PropertyTarget, ReadOnlyFieldIsDisabled) {
+	TEST_F(PropertyTarget, FieldWithoutWriteIsReadOnly) {
 		auto lit = spawnLit();
 		auto key = Signal<acs::ComponentKey> { keyOf(lit.first) };
 		const auto input = uikit::makeInputFloat();
@@ -313,15 +313,24 @@ namespace hg::test {
 		FieldHost host;
 		host.show(input);
 		EXPECT_EQ(input->value(), 1.0);
-		EXPECT_FALSE(input->isEnabled());
+		EXPECT_TRUE(input->isEnabled());
+		EXPECT_TRUE(input->isReadOnly());
+		EXPECT_TRUE(input->styleStates() & InteractiveStateFlagBits::eDisable);
 
 		key.set(acs::ComponentKey {});
 		host.tick();
+		EXPECT_FALSE(input->isEnabled());
 		key.set(keyOf(lit.first));
 		host.tick();
 
 		EXPECT_EQ(input->value(), 1.0);
-		EXPECT_FALSE(input->isEnabled());
+		EXPECT_TRUE(input->isEnabled());
+		EXPECT_TRUE(input->isReadOnly());
+		EXPECT_TRUE(input->styleStates() & InteractiveStateFlagBits::eDisable);
+
+		input->enable();
+		EXPECT_TRUE(input->isReadOnly());
+		EXPECT_TRUE(input->styleStates() & InteractiveStateFlagBits::eDisable);
 	}
 
 	TEST_F(PropertyTarget, TransformFollowsTheKey) {
@@ -394,7 +403,7 @@ namespace hg::test {
 		EXPECT_EQ(section.inputs[3]->value(), static_cast<f64>(rotation.x));
 		EXPECT_EQ(section.inputs[4]->value(), static_cast<f64>(rotation.y));
 		EXPECT_EQ(section.inputs[5]->value(), static_cast<f64>(rotation.z));
-		EXPECT_FALSE(section.inputs[3]->isEnabled());
+		EXPECT_FALSE(section.inputs[3]->isEditable());
 
 		type(*section.inputs[0], "7");
 		type(*section.inputs[1], "8");
@@ -487,10 +496,10 @@ namespace hg::test {
 		host.tick(std::chrono::seconds { 1 });
 
 		EXPECT_EQ(floatAt(view, 0, 1)->value(), 4.0);
-		EXPECT_FALSE(floatAt(view, 0, 1)->isEnabled());
+		EXPECT_FALSE(floatAt(view, 0, 1)->isEditable());
 		for (size_t i = 1; i <= 3; ++i) {
 			EXPECT_EQ(floatAt(view, 2, i)->value(), static_cast<f64>(3 + i)) << "offset " << i;
-			EXPECT_FALSE(floatAt(view, 2, i)->isEnabled()) << "offset " << i;
+			EXPECT_FALSE(floatAt(view, 2, i)->isEditable()) << "offset " << i;
 		}
 		EXPECT_TRUE(toggleAt(view, 1)->value());
 		EXPECT_TRUE(toggleAt(view, 3)->value());
@@ -576,10 +585,10 @@ namespace hg::test {
 		for (size_t i = 1; i <= 3; ++i) {
 			const auto limits = floatAt(view, 0, i)->getDataAttributes().valueOf<attr::InputData::limits>();
 			EXPECT_EQ(limits.y, 255.F) << "channel " << i;
-			EXPECT_FALSE(floatAt(view, 0, i)->isEnabled()) << "channel " << i;
+			EXPECT_FALSE(floatAt(view, 0, i)->isEditable()) << "channel " << i;
 			EXPECT_EQ(floatAt(view, 0, i)->value(), static_cast<f64>(i)) << "channel " << i;
 		}
-		EXPECT_FALSE(floatAt(view, 1, 1)->isEnabled());
+		EXPECT_FALSE(floatAt(view, 1, 1)->isEditable());
 		EXPECT_EQ(floatAt(view, 1, 1)->value(), 1.0);
 
 		key.set(keyOf(lit.second));
@@ -610,7 +619,7 @@ namespace hg::test {
 		for (size_t i = 0; i < fields.size(); ++i) {
 			const auto input = floatAt(view, fields[i].first, fields[i].second);
 			EXPECT_EQ(input->value(), static_cast<f64>(1 + i)) << "field " << i;
-			EXPECT_FALSE(input->isEnabled()) << "field " << i;
+			EXPECT_FALSE(input->isEditable()) << "field " << i;
 		}
 	}
 

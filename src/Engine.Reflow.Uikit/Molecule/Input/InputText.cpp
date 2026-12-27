@@ -136,6 +136,13 @@ void InputText::disable() {
 	Input::disable();
 }
 
+void InputText::setReadOnly(const bool readOnly_) {
+	if (readOnly_) {
+		TextEditSteps::dropEdit(*this);
+	}
+	Input::setReadOnly(readOnly_);
+}
+
 void InputText::reset() {
 
 	if (_default == None) {
@@ -205,7 +212,7 @@ EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 		static_cast<void>(invokeOnTextInput(TextInputEvent { ::hg::move(composed), false }));
 	}
 
-	const auto [reply, action] = routeTextEditKey(_edit, event_, platformTextClipboard());
+	const auto [reply, action] = routeTextEditKey(_edit, event_, platformTextClipboard(), isReadOnly());
 	if (action == TextEditKeyAction::eUnhandled) {
 		return reply;
 	}
@@ -234,7 +241,7 @@ EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 
 EventReply InputText::invokeOnTextInput(ref<const TextInputEvent> event_) {
 
-	if (not state().isFocus() || not isEnabled()) {
+	if (not state().isFocus() || not isEditable()) {
 		return EventResponse::eUnhandled;
 	}
 

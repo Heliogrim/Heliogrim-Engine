@@ -611,6 +611,37 @@ namespace hg::test {
 		EXPECT_EQ(changes, 0);
 	}
 
+	using InputToggle = Binding;
+
+	TEST_F(InputToggle, ReadOnlyDoesNotToggle) {
+		const auto active = make_sptr<uikit::Text>();
+		const auto inactive = make_sptr<uikit::Text>();
+		const auto toggle = uikit::makeInputToggle(clone(active), clone(inactive));
+		panel->addChild(toggle);
+		tick(window);
+		s32 changes = 0;
+		::hg::discard = toggle->onInputChange([&changes](ref<const InputChangeEvent>) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+		const engine::input::event::MouseButtonEvent click { math::ivec2 { 0 }, 0u, false, 0u };
+
+		toggle->setReadOnly(true);
+
+		EXPECT_TRUE(toggle->isEnabled());
+		EXPECT_FALSE(toggle->isFocusable());
+		EXPECT_FALSE(inactive->invokeOnMouseButtonUp(click).isConsumed());
+		EXPECT_FALSE(toggle->value());
+
+		toggle->setValue(true);
+		tick(window);
+		ASSERT_EQ(toggle->children()->getChild(), active);
+
+		EXPECT_FALSE(active->invokeOnMouseButtonUp(click).isConsumed());
+		EXPECT_TRUE(toggle->value());
+		EXPECT_EQ(changes, 0);
+	}
+
 	TEST_F(Binding, MissingToggleIgnoresClicks) {
 		const auto active = make_sptr<uikit::Text>();
 		const auto inactive = make_sptr<uikit::Text>();

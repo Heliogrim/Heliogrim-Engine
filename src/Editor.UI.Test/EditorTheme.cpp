@@ -286,10 +286,24 @@ namespace hg::test {
 		EXPECT_EQ(badHover.valueOf<P::ringColor>(), ringBad);
 		EXPECT_FLOAT_EQ(badHover.valueOf<P::ringWidth>(), 3.F);
 
-		const auto off = resolvedPaint(uikit::UikitComponentNames::field, states({ eDisable, eHover, eFocus }));
+		const auto off = resolvedPaint(uikit::UikitComponentNames::field, states({ eDisable, eHover }));
 		EXPECT_EQ(off.valueOf<P::tint>(), editor::ui::withAlpha(t.coal.n2, 0.45F));
 		EXPECT_EQ(off.valueOf<P::borderColor>(), editor::ui::withAlpha(t.coal.n6, 0.45F));
 		EXPECT_FLOAT_EQ(off.valueOf<P::ringWidth>(), 0.F);
+	}
+
+	// The theme cannot tell read-only from disabled, so both keep the focus ring
+	TEST(EditorTheme, ReadOnlyFieldShowsFocus) {
+		using enum InteractiveStateFlagBits;
+		const auto& t = editor::ui::editorTokens;
+		using P = attr::PaintStyle;
+
+		const auto paint = resolvedPaint(uikit::UikitComponentNames::field, states({ eDisable, eHover, eFocus }));
+
+		EXPECT_EQ(paint.valueOf<P::tint>(), editor::ui::withAlpha(t.coal.n2, 0.45F));
+		EXPECT_EQ(paint.valueOf<P::borderColor>(), t.frost.v500);
+		EXPECT_EQ(paint.valueOf<P::ringColor>(), editor::ui::withAlpha(t.frost.v500, 0.18F));
+		EXPECT_FLOAT_EQ(paint.valueOf<P::ringWidth>(), 3.F);
 	}
 
 	TEST(EditorTheme, TreeRowSelectionBarAndOutline) {

@@ -25,11 +25,13 @@ namespace hg::engine::reflow::uikit {
 
 	/**
 	 * Runs a key through the model and the clipboard. Cut and paste report eEdited or eSwallowed; eCancel is consumed, or eSwallowed if it ended a composition.
+	 * A key which would change a read-only model is eSwallowed.
 	 */
 	[[nodiscard]] extern std::pair<engine::reflow::EventReply, engine::reflow::TextEditKeyAction> routeTextEditKey(
 		ref<engine::reflow::TextEditModel> model_,
 		ref<const engine::reflow::KeyboardEvent> event_,
-		ref<TextClipboard> clipboard_
+		ref<TextClipboard> clipboard_,
+		const bool readOnly_ = false
 	);
 
 	/**

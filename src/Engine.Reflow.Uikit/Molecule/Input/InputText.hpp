@@ -84,6 +84,8 @@ namespace hg::engine::reflow::uikit {
 
 		void disable() override;
 
+		void setReadOnly(const bool readOnly_) override;
+
 	public:
 		void reset() override;
 

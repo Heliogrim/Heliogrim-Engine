@@ -9,6 +9,14 @@ bool InputBase::isEnabled() const noexcept {
 	return _status != InputControlStatus::eDisabled && not _missing;
 }
 
+bool InputBase::isReadOnly() const noexcept {
+	return _readOnly;
+}
+
+bool InputBase::isEditable() const noexcept {
+	return isEnabled() && not _readOnly;
+}
+
 bool InputBase::isPristine() const noexcept {
 	return not _dirty;
 }
@@ -36,7 +44,7 @@ bool InputBase::defersBinding(const StringView slot_) const noexcept {
 void InputBase::onBindingMissing(const StringView slot_, const bool missing_) {
 	if (slot_ == attr::InputData::value) {
 		_missing = missing_;
-		setStyleState(InteractiveStateFlagBits::eDisable, not isEnabled());
+		setStyleState(InteractiveStateFlagBits::eDisable, not isEditable());
 	}
 }
 
@@ -53,7 +61,7 @@ void InputBase::onStyleStatesChanged() {
 }
 
 void InputBase::enable() {
-	setStyleState(InteractiveStateFlagBits::eDisable, _missing);
+	setStyleState(InteractiveStateFlagBits::eDisable, _missing || _readOnly);
 
 	if (_status != InputControlStatus::eDisabled) {
 		return;
@@ -73,6 +81,11 @@ void InputBase::enable() {
 void InputBase::disable() {
 	setStyleState(InteractiveStateFlagBits::eDisable, true);
 	_status = InputControlStatus::eDisabled;
+}
+
+void InputBase::setReadOnly(const bool readOnly_) {
+	_readOnly = readOnly_;
+	setStyleState(InteractiveStateFlagBits::eDisable, not isEditable());
 }
 
 void InputBase::markAsDirty() {

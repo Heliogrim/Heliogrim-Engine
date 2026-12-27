@@ -98,6 +98,13 @@ void InputSelect::disable() {
 	Input::disable();
 }
 
+void InputSelect::setReadOnly(const bool readOnly_) {
+	if (readOnly_) {
+		closeMenu();
+	}
+	Input::setReadOnly(readOnly_);
+}
+
 void InputSelect::settleEdit() {
 	closeMenu();
 }
@@ -119,7 +126,7 @@ EventResponse InputSelect::invokeOnSelectMenu(ref<const SelectMenuEvent> event_)
 }
 
 bool InputSelect::isFocusable() const noexcept {
-	return isEnabled();
+	return isEditable();
 }
 
 EventReply InputSelect::invokeOnFocus(cref<FocusEvent> event_) {
@@ -129,7 +136,7 @@ EventReply InputSelect::invokeOnFocus(cref<FocusEvent> event_) {
 
 EventReply InputSelect::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
 
-	if (event_._button != 1u || not isEnabled()) {
+	if (event_._button != 1u || not isEditable()) {
 		return Input::invokeOnMouseButtonDown(event_);
 	}
 

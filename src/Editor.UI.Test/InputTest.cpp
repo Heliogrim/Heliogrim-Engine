@@ -224,6 +224,24 @@ namespace ReflowModule {
 		EXPECT_FALSE(menuOpen());
 	}
 
+	TEST_F(InputSelectMenu, ReadOnlyDoesNotOpen) {
+		select->setReadOnly(true);
+
+		EXPECT_FALSE(select->isFocusable());
+		EXPECT_FALSE(click().isConsumed());
+		EXPECT_EQ(menus, 0);
+		EXPECT_FALSE(menuOpen());
+	}
+
+	TEST_F(InputSelectMenu, ReadOnlyClosesTheOpenMenu) {
+		::hg::discard = click();
+		ASSERT_TRUE(menuOpen());
+
+		select->setReadOnly(true);
+
+		EXPECT_FALSE(menuOpen());
+	}
+
 	TEST_F(InputSelectMenu, DisableClosesTheOpenMenu) {
 		::hg::discard = click();
 		ASSERT_TRUE(menuOpen());

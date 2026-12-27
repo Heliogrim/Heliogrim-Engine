@@ -166,6 +166,18 @@ namespace hg::test {
 		EXPECT_EQ(reset.layoutOffset.x + reset.layoutSize.x, row.layoutOffset.x + row.layoutSize.x);
 	}
 
+	TEST_F(FieldLabel, ReadOnlyHidesReset) {
+		change();
+		hover();
+		ASSERT_TRUE(resettable());
+
+		input->setReadOnly(true);
+		tick(window);
+
+		EXPECT_FALSE(resettable());
+		EXPECT_EQ(dot(), shownDot());
+	}
+
 	TEST_F(FieldLabel, ResetClickCommitsDefaultOnce) {
 		change();
 		phases.clear();

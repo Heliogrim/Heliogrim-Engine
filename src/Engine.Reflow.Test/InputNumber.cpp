@@ -2190,6 +2190,21 @@ namespace hg::test {
 		EXPECT_TRUE(this->input->isEnabled());
 	}
 
+	TYPED_TEST(InputNumberBinding, ReadOnlySurvivesMissing) {
+		this->bindPolled();
+		this->input->setReadOnly(true);
+
+		this->polled = None;
+		this->runBindings();
+		EXPECT_FALSE(this->input->isEnabled());
+		this->polled = Some(typename TestFixture::value_type { 2 });
+		this->runBindings();
+
+		EXPECT_TRUE(this->input->isEnabled());
+		EXPECT_TRUE(this->input->isReadOnly());
+		EXPECT_TRUE(this->has(InteractiveStateFlagBits::eDisable));
+	}
+
 	TYPED_TEST(InputNumberBinding, MixedShowsNothingWhileMissing) {
 		this->bindPolled();
 		this->input->setMixed(true);
@@ -2404,6 +2419,83 @@ namespace hg::test {
 
 		EXPECT_EQ(this->valueText()->getText(), "");
 		this->release(0);
+	}
+
+	template <class Input_>
+	class InputNumber :
+		public InputNumberFixture<Input_> {};
+
+	TYPED_TEST_SUITE(InputNumber, NumberInputs);
+
+	TYPED_TEST(InputNumber, ReadOnlyKeepsValue) {
+		auto changes = 0u;
+		this->input->setValue(2);
+		::hg::discard = this->input->onInputChange([&changes](const auto&) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+
+		this->input->setReadOnly(true);
+
+		EXPECT_TRUE(this->input->isEnabled());
+		EXPECT_FALSE(this->input->isEditable());
+		EXPECT_TRUE(this->input->isFocusable());
+		EXPECT_TRUE(this->has(InteractiveStateFlagBits::eDisable));
+
+		this->router.focus(this->window, this->input);
+		this->text("7");
+		this->key(keys::up);
+		EXPECT_TRUE(this->key(keys::up, mod::ctrl).isConsumed());
+		EXPECT_EQ(this->input->value(), 2);
+		this->paste("5");
+		this->key('x', mod::ctrl);
+		this->key(keys::backspace);
+		this->press(20);
+		this->drag(60);
+		this->release(60);
+		this->key(keys::enter);
+
+		EXPECT_EQ(this->input->value(), 2);
+		EXPECT_EQ(this->input->edit().text(), this->valueText()->getText());
+		EXPECT_TRUE(this->input->isPristine());
+		EXPECT_EQ(changes, 0u);
+
+		this->input->disable();
+		this->input->enable();
+		EXPECT_TRUE(this->input->isReadOnly());
+		EXPECT_FALSE(this->input->isEditable());
+		EXPECT_TRUE(this->has(InteractiveStateFlagBits::eDisable));
+	}
+
+	TYPED_TEST(InputNumber, ReadOnlyDropsUncommittedText) {
+		this->input->setValue(2);
+		this->listen();
+		this->type("7");
+		ASSERT_TRUE(this->input->isDirty());
+
+		this->input->setReadOnly(true);
+		this->blurAndTick();
+
+		EXPECT_EQ(this->input->value(), 2);
+		EXPECT_EQ(this->input->edit().text(), "2");
+		EXPECT_EQ(this->valueText()->getText(), "2");
+		EXPECT_TRUE(this->input->isPristine());
+		EXPECT_TRUE(this->phases.empty());
+	}
+
+	TYPED_TEST(InputNumber, ReadOnlyCancelsScrub) {
+		this->input->setValue(2);
+		this->listen();
+		this->router.focus(this->window, this->input);
+		this->press(20);
+		this->drag(60);
+		ASSERT_TRUE(this->input->isScrubbing());
+
+		this->input->setReadOnly(true);
+
+		EXPECT_FALSE(this->input->isScrubbing());
+		EXPECT_EQ(this->input->value(), 2);
+		EXPECT_EQ(this->phases.back(), InputChangePhase::eCancel);
 	}
 
 	template <class Input_>

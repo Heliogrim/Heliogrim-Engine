@@ -580,6 +580,10 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		auto disabled = layer(StyleStates { eDisable }, withAlpha(n.n2, 0.45F), withAlpha(n.n6, 0.45F));
 		disabled.paint.with<attr::PaintStyle::ringWidth>(0.F);
 		field.states.emplace_back(::hg::move(disabled));
+		// A read-only field sets eDisable and still takes the focus
+		field.states.emplace_back(
+			layer(StyleStates { eDisable } | StyleStates { eFocus }, None, t.frost.v500, withAlpha(t.frost.v500, 0.18F))
+		);
 		fixedSize(field, None, t.size.control);
 		theme.addComponentStyle(uikit::UikitComponentNames::field, ::hg::move(field));
 	}
