@@ -29,5 +29,5 @@ f32 Timing::getDeltaTime() noexcept {
 }
 
 f32 Timing::getDeltaTime(std::chrono::seconds) noexcept {
-	return Timing::_cached.has_value() ? (Timing::_cached->_rawDeltaTime / 1000.f) : 0.f;
+	return Timing::_cached.has_value() ? Timing::_cached->_rawDeltaTime : 0.f;
 }
