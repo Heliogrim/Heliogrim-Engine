@@ -93,6 +93,59 @@ namespace hg::test {
 			EXPECT_NEAR(location.y, position.y, 1e-3);
 			EXPECT_NEAR(location.z, position.z, 1e-3);
 		}
+
+	protected:
+		static void measureReadback(const u32 active_) {
+			auto box = BoxShapeCollisionComponent { ComponentGuid {}, CachedActorPointer {}, nullptr };
+			auto spheres = std::deque<SphereShapeCollisionComponent> {};
+			auto system = PhysicsSceneSystem {};
+			system.prepare();
+
+			box.extent = math::Vector3f32 { 80.F, 2.F, 80.F };
+			auto boxes = std::array<ptr<SceneComponent>, 1> { &box };
+			system.add(box.getMetaClass(), boxes);
+
+			for (auto i = 0u; i < 1000u; ++i) {
+				auto& sphere = spheres.emplace_back(ComponentGuid {}, CachedActorPointer {}, nullptr);
+				sphere.radius = math::Vector1f32 { 0.5F };
+				const auto x = static_cast<float>(i % 32u) * 2.F - 31.F;
+				const auto y = i < active_ ? 1000.F : 1.5F;
+				const auto row = i / 32u;
+				const auto z = static_cast<float>(row) * 2.F - 31.F;
+				sphere.setRelativeLocationAndRotator(math::Location { x, y, z }, math::Rotator {});
+				auto batch = std::array<ptr<SceneComponent>, 1> { &sphere };
+				system.add(sphere.getMetaClass(), batch);
+			}
+
+			// no update: it writes the narrowed pose back to every body, so none would fall asleep
+			auto frame = [&system] {
+				system.world()->step(1.F / 60.F, 1u);
+				const auto begin = std::chrono::steady_clock::now();
+				system.readback();
+				return std::chrono::duration<double, std::micro> { std::chrono::steady_clock::now() - begin }.count();
+			};
+
+			auto steps = 0u;
+			do {
+				frame();
+			} while (++steps < 480u && system.world()->movedBodies().size() != active_);
+
+			auto times = std::array<double, 60> {};
+			for (auto& time : times) {
+				time = frame();
+				EXPECT_EQ(system.world()->movedBodies().size(), active_);
+			}
+
+			std::ranges::sort(times);
+			std::printf(
+				"[ BENCH    ] ReadbackCost share=%u moved=%zu median_us=%.2f\n",
+				active_ / 10u,
+				system.world()->movedBodies().size(),
+				times[times.size() / 2]
+			);
+
+			system.cleanup();
+		}
 	};
 
 	TEST_F(PhysicsSceneTest, PrepareCreatesWorldAndCleanupReleasesEverything) {
@@ -624,4 +677,66 @@ namespace hg::test {
 		// `movedParent` and `movedChild` die before the fixture tears down
 		_system.cleanup();
 	}
+
+	// disabled: `update` writes the float pose back into the double world each frame, which keeps every body awake
+	TEST_F(PhysicsSceneTest, DISABLED_RestingSpheresFallAsleep) {
+
+		_system.prepare();
+		// away from the origin and not exact in float, where a pose narrowed by readback differs from the body's
+		_box.setRelativeLocationAndRotator(math::Location { 1000.1F, 0.F, 1000.1F }, math::Rotator {});
+		addBox();
+
+		auto spheres = std::deque<SphereShapeCollisionComponent> {};
+		for (const auto x : { 999.5F, 1000.7F }) {
+			auto& sphere = spheres.emplace_back(ComponentGuid {}, CachedActorPointer {}, nullptr);
+			sphere.radius = math::Vector1f32 { 0.5F };
+			sphere.setRelativeLocationAndRotator(math::Location { x, 1.6F, 1000.1F }, math::Rotator {});
+			auto batch = std::array<ptr<SceneComponent>, 1> { &sphere };
+			_system.add(sphere.getMetaClass(), batch);
+		}
+
+		for (auto i = 0u; i < 300u; ++i) {
+			_system.update(engine::scene::SceneUpdateFlags {});
+			_system.world()->step(1.F / 60.F, 1u);
+			_system.readback();
+		}
+
+		for (const auto& sphere : spheres) {
+			EXPECT_NEAR(sphere.getUniverseLocation().into().y, 1.5F, 0.05F);
+		}
+		EXPECT_TRUE(_system.world()->movedBodies().empty());
+
+		// the components must outlive their models
+		_system.cleanup();
+	}
+
+	TEST_F(PhysicsSceneTest, FallingAsleepStillWritesTheLastPose) {
+
+		_system.prepare();
+		addBox();
+		addSphere(_sphere, 0.F, 1.6F);
+		const auto body = bodyAt(0.F, 1.6F);
+
+		// without a drain in between, the sphere is asleep and no longer active when readback first runs
+		for (auto i = 0u; i < 480u; ++i) {
+			step();
+		}
+
+		_sphere.setRelativeLocationAndRotator(math::Location { 0.F, 100.F, 0.F }, math::Rotator {});
+		_system.readback();
+		EXPECT_EQ(_system.readbackStats().visited, 1u);
+		expectAtBody(_sphere, body);
+
+		_sphere.setRelativeLocationAndRotator(math::Location { 0.F, 100.F, 0.F }, math::Rotator {});
+		_system.readback();
+		EXPECT_EQ(_system.readbackStats().visited, 0u);
+		EXPECT_EQ(_sphere.getUniverseLocation().into().y, 100.F);
+	}
+
+	TEST_F(PhysicsSceneTest, DISABLED_ReadbackCost) {
+		for (const auto active : { 0u, 100u, 1000u }) {
+			measureReadback(active);
+		}
+	}
+
 }
