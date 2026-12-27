@@ -293,6 +293,25 @@ namespace hg::test {
 		EXPECT_EQ(tables.cullClasses().read(0u), 0x04030201u);
 	}
 
+	TEST(SceneGeometryTables, OnlyATakeWithClassesCounts) {
+		auto queue = make_smr<RetireQueue>();
+		auto tables = GeometryTables { queue };
+		const auto id = add(tables);
+		EXPECT_TRUE(tables.setCullClass(id, 1u));
+		EXPECT_EQ(tables.cullClassTakes(), 0u);
+
+		tables.accept(tables.takeUploads());
+		EXPECT_EQ(tables.cullClassTakes(), 1u);
+		tables.accept(tables.takeUploads());
+		EXPECT_EQ(tables.cullClassTakes(), 1u);
+
+		// a requeued one is sent again, so it counts again
+		EXPECT_TRUE(tables.setCullClass(id, 2u));
+		tables.requeue(tables.takeUploads());
+		tables.accept(tables.takeUploads());
+		EXPECT_EQ(tables.cullClassTakes(), 3u);
+	}
+
 	TEST(SceneGeometryTables, RequeuedUploadsAreTakenAgain) {
 		auto queue = make_smr<RetireQueue>();
 		auto tables = GeometryTables { queue };

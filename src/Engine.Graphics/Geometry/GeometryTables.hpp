@@ -85,6 +85,7 @@ namespace hg::engine::graphics {
 		sptr<Device> _device;
 		Arc<RetireQueue> _queue;
 		std::array<TableBuffer, deviceTableCount> _buffers;
+		u32 _cullClassTakes = 0u;
 		bool _taken = false;
 
 	public:
@@ -112,6 +113,9 @@ namespace hg::engine::graphics {
 
 		/** The frame was dropped: the next take repeats the copy, the fill and the regions. */
 		void requeue(mref<TableUploads> uploads_);
+
+		/** Takes that carried cull classes so far; the scenes of the device compare it to refresh their block bounds. */
+		[[nodiscard]] u32 cullClassTakes() const noexcept;
 
 	public:
 		[[nodiscard]] ref<TableMirror<GeometryEntry>> entries();

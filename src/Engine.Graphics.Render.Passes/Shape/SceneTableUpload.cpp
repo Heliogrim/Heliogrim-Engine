@@ -77,7 +77,7 @@ SceneTableInputs hg::engine::render::graph::takeSceneTables(
 	ref<GpuSceneTables> scene_,
 	ref<GeometryTables> geometry_
 ) {
-	return takeBoth(scene_, geometry_, scene_.takeUploads(), [&] { return geometry_.takeUploads(); });
+	return takeBoth(scene_, geometry_, scene_.takeUploads(geometry_), [&] { return geometry_.takeUploads(); });
 }
 
 SceneTableInputs hg::engine::render::graph::takeSceneTables(
@@ -85,7 +85,12 @@ SceneTableInputs hg::engine::render::graph::takeSceneTables(
 	ref<GeometryTables> geometry_,
 	TableAllocate geometryAllocate_
 ) {
-	return takeBoth(scene_, geometry_, scene_.takeUploads(), [&] { return geometry_.takeUploads(geometryAllocate_); });
+	return takeBoth(
+		scene_,
+		geometry_,
+		scene_.takeUploads(geometry_),
+		[&] { return geometry_.takeUploads(geometryAllocate_); }
+	);
 }
 
 SceneTableInputs hg::engine::render::graph::takeSceneTables(
@@ -97,7 +102,7 @@ SceneTableInputs hg::engine::render::graph::takeSceneTables(
 	return takeBoth(
 		scene_,
 		geometry_,
-		scene_.takeUploads(sceneAllocate_),
+		scene_.takeUploads(sceneAllocate_, geometry_),
 		[&] { return geometry_.takeUploads(geometryAllocate_); }
 	);
 }
@@ -378,6 +383,14 @@ namespace {
 		} else if (std::ranges::any_of(inputs.scene.tables, &TableUpload::skipped)) {
 			// removals must not reach the GPU before the instances that name them
 			geometry_.withhold(inputs.geometry);
+		}
+
+		try {
+			scene_.refreshBounds(inputs.scene, geometry_);
+		} catch (...) {
+			scene_.withhold(inputs.scene);
+			requeueSceneTables(scene_, geometry_, std::move(inputs));
+			throw;
 		}
 		return inputs;
 	}

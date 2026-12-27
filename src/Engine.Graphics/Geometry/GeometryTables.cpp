@@ -303,6 +303,10 @@ TableUploads GeometryTables::takeUploads(TableAllocate allocate_) {
 			_buffers[i].describe(uploads[i]);
 		}
 
+		if (not uploads[cullClasses].regions.empty()) {
+			++_cullClassTakes;
+		}
+
 		// The skipped take keeps the changes for the next one and still needs its `accept` or `requeue`.
 		if (not grown) {
 			withhold(uploads);
@@ -342,6 +346,10 @@ void GeometryTables::requeue(mref<TableUploads> uploads_) {
 
 	giveBack(*_state, uploads_);
 	uploads_.clear();
+}
+
+u32 GeometryTables::cullClassTakes() const noexcept {
+	return _cullClassTakes;
 }
 
 ref<TableMirror<GeometryEntry>> GeometryTables::entries() {
