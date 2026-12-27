@@ -1,0 +1,37 @@
+module;
+
+export module Engine.Graphics.Scene.Gpu:Nodes;
+
+import Engine.Common;
+import glm;
+import std;
+
+import :Records;
+
+export namespace hg::engine::graphics::scene {
+	struct BlockBounds {
+		math::fvec3 min { std::numeric_limits<f32>::infinity() };
+		math::fvec3 max { -std::numeric_limits<f32>::infinity() };
+	};
+
+	struct StaticNode {
+		BlockBounds bounds {};
+		u32 count = 0;
+	};
+
+	/** The leaf of the cull passes, in the layout of a block record. */
+	using CullNode = InstanceBlock;
+
+	/** Every live instance is in exactly one node, the escaped ones in the escaped list. */
+	struct NodeList {
+		// Ids of records in the block table: ascending static blocks, then ascending dynamic ones.
+		Vector<u32> blocks;
+		// One per 256 entries of the escaped list.
+		Vector<CullNode> escaped;
+
+		// Host side of the static blocks, in the order of `blocks`.
+		Vector<StaticNode> statics;
+		// Instances in nodes without bounds.
+		u32 unbounded = 0;
+	};
+}

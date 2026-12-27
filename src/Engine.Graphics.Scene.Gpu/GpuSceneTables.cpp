@@ -40,6 +40,8 @@ namespace {
 
 	[[nodiscard]] InstanceBlock blockRecord(ref<const BlockInfo> info_);
 
+	[[nodiscard]] CullNode escapedNode(const u32 first_, const u32 count_);
+
 	// Grows `bounds_` by the box of the geometry, padded so other rounding on the GPU cannot leave it.
 	void extend(ref<BlockBounds> bounds_, ref<const InstanceTransform> transform_, ref<const GeometryEntry> entry_);
 
@@ -123,6 +125,8 @@ struct GpuSceneTables::State {
 	// A take sent cull classes and no refresh followed yet.
 	bool classesChanged = false;
 	bool taken = false;
+	// Of the last accepted batch, empty after a requeued one.
+	NodeList nodes;
 
 	[[nodiscard]] ptr<Slot> find(const InstanceId id_) {
 		if (id_.index >= slots.size() || not slots[id_.index].live || slots[id_.index].generation != id_.generation) {
@@ -314,6 +318,30 @@ struct GpuSceneTables::State {
 			block.bounds = boundsOf(block.info, geometry_);
 			block.dirty = not landed(block.info);
 			block.wasBounded = std::exchange(block.bounded, true);
+		}
+	}
+
+	/** Caller holds mtx, after `takeBounds`. */
+	void listNodes(ref<NodeList> nodes_) const {
+		for (auto i = 0u; i < blockStates.size(); ++i) {
+			const auto& block = blockStates[i];
+			if (block.bounded && block.info.count > 0u) {
+				nodes_.blocks.push_back(i);
+				nodes_.statics.emplace_back(block.bounds, block.info.count);
+			}
+		}
+		for (auto i = 0u; i < blockStates.size(); ++i) {
+			const auto& info = blockStates[i].info;
+			if (info.isDynamic && info.count > 0u) {
+				nodes_.blocks.push_back(i);
+				nodes_.unbounded += info.count;
+			}
+		}
+
+		const auto count = static_cast<u32>(escaped.size());
+		nodes_.unbounded += count;
+		for (auto first = 0u; first < count; first += maxBlockSize) {
+			nodes_.escaped.push_back(escapedNode(first, std::min(count - first, maxBlockSize)));
 		}
 	}
 
@@ -673,7 +701,7 @@ SceneUploads GpuSceneTables::take(TableAllocate allocate_, nmpt<GeometryTables> 
 	auto& state = *_state;
 	::hg::assertrt(not state.taken);
 	auto uploads = SceneUploads {
-		.tables = TableUploads(sceneTableCount), .moves = {}, .entries = {}, .bounds = {}, .serial = state.lastDrawn
+		.tables = TableUploads(sceneTableCount), .moves = {}, .entries = {}, .bounds = {}, .nodes = {}, .serial = state.lastDrawn
 	};
 	auto required = std::array<u64, sceneTableCount> {};
 	state.taken = true;
@@ -702,6 +730,7 @@ SceneUploads GpuSceneTables::take(TableAllocate allocate_, nmpt<GeometryTables> 
 				state.classesChanged = state.classesChanged || not uploads.tables[at(SceneTable::eCullClasses)].regions.empty();
 				if (geometry_ != nullptr) {
 					state.takeBounds(uploads, *geometry_);
+					state.listNodes(uploads.nodes);
 				}
 			}
 		);
@@ -777,6 +806,7 @@ void GpuSceneTables::accept(mref<SceneUploads> uploads_) {
 	}
 	state.entries.accept(*state.queue);
 	state.lastDrawn = uploads_.serial;
+	state.nodes = std::move(uploads_.nodes);
 
 	uploads_.tables.clear();
 	uploads_.moves.clear();
@@ -789,6 +819,8 @@ void GpuSceneTables::requeue(mref<SceneUploads> uploads_) {
 
 	// The copies of a requeued batch may run on the GPU, so its ref slots count as on the GPU.
 	giveBack(state, uploads_, true);
+	// shortcut: a skipped take right after this has no nodes; keep the nodes both batches share if that shows.
+	state.nodes = {};
 
 	uploads_.tables.clear();
 	uploads_.moves.clear();
@@ -807,17 +839,14 @@ u32 GpuSceneTables::lastDrawnSerial() const {
 }
 
 Opt<BlockBounds> GpuSceneTables::boundsOf(const u32 block_) const {
-	const auto& state = *_state;
-	return withLock(
-		state.mtx,
-		[&]() -> Opt<BlockBounds> {
-			if (block_ >= state.blockStates.size() || not state.blockStates[block_].bounded) {
-				return None;
-			}
+	const auto& nodes = _state->nodes;
+	const auto statics = std::span { nodes.blocks }.first(nodes.statics.size());
+	const auto at = std::ranges::lower_bound(statics, block_);
+	if (at == statics.end() || *at != block_) {
+		return None;
+	}
 
-			return SomeVal<BlockBounds>(state.blockStates[block_].bounds);
-		}
-	);
+	return SomeVal<BlockBounds>(nodes.statics[static_cast<size_t>(at - statics.begin())].bounds);
 }
 
 AllocatorStats GpuSceneTables::stats() const {
@@ -871,6 +900,7 @@ namespace {
 	void skipTake(auto& state_, ref<SceneUploads> uploads_) {
 		// built before anything is given back, a throw leaves the batch whole
 		auto blanked = blankedRefs(state_, uploads_.tables[at(SceneTable::eInstanceRefs)]);
+		auto nodes = state_.nodes;
 
 		giveBack(state_, uploads_, false);
 		for (auto& table : uploads_.tables) {
@@ -885,6 +915,7 @@ namespace {
 
 		uploads_.entries.regions.clear();
 		uploads_.bounds.clear();
+		uploads_.nodes = std::move(nodes);
 		uploads_.moves.clear();
 		uploads_.serial = state_.lastDrawn;
 	}
@@ -934,6 +965,17 @@ namespace {
 			.first = info_.first,
 			.count = packCount(info_.count, 0.F),
 			.flags = flags
+		};
+	}
+
+	CullNode escapedNode(const u32 first_, const u32 count_) {
+		constexpr auto infinity = std::numeric_limits<f32>::infinity();
+		constexpr auto flags = static_cast<u32>(BlockFlag::eNoBlockCull) | static_cast<u32>(BlockFlag::eIndirect) |
+			static_cast<u32>(BlockFlag::eEscapedList);
+		return CullNode {
+			.first = first_,
+			.count = packCount(count_, infinity),
+			.flags = packCount(flags, infinity)
 		};
 	}
 

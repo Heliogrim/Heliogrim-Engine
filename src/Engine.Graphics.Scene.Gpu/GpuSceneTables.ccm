@@ -7,6 +7,7 @@ import glm;
 import std;
 
 import :BlockAllocator;
+import :Nodes;
 import :Records;
 
 export namespace hg::engine::graphics::scene {
@@ -37,11 +38,6 @@ export namespace hg::engine::graphics::scene {
 		u64 scatterRunBytes = 4096uLL;
 	};
 
-	struct BlockBounds {
-		math::fvec3 min { std::numeric_limits<f32>::infinity() };
-		math::fvec3 max { -std::numeric_limits<f32>::infinity() };
-	};
-
 	struct SceneUploads {
 		TableUploads tables;
 		Vector<ScatterEntry> moves;
@@ -49,6 +45,8 @@ export namespace hg::engine::graphics::scene {
 		TableUpload entries;
 		/** Ascending ids of the blocks whose bounds the GPU has to compute after this batch. */
 		Vector<u32> bounds;
+		/** What the cull passes may read once this batch ran; empty for a take without the geometry tables. */
+		NodeList nodes;
 		u32 serial = 0u;
 	};
 
@@ -166,7 +164,7 @@ export namespace hg::engine::graphics::scene {
 		/** Serial of the last accepted take that wrote stamps. */
 		[[nodiscard]] u32 lastDrawnSerial() const;
 
-		/** Contains the bounds the GPU has for the block; `None` for a dynamic block and while the GPU has none. */
+		/** Contains the bounds the last accepted batch gave the block; `None` for a block without any. */
 		[[nodiscard]] Opt<BlockBounds> boundsOf(const u32 block_) const;
 
 		[[nodiscard]] AllocatorStats stats() const;
