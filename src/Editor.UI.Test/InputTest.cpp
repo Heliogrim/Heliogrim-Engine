@@ -211,10 +211,63 @@ namespace ReflowModule {
 			);
 		}
 
+		[[nodiscard]] engine::reflow::EventReply press(const u32 key_, const u16 modifier_ = 0u) {
+			return engine::reflow::WindowManager::get()->route(
+				window,
+				::hg::engine::input::event::KeyboardEvent { key_, true, modifier_ }
+			);
+		}
+
 		[[nodiscard]] bool menuOpen() const {
 			return engine::reflow::WindowManager::get()->hasOpenPopup(window.get());
 		}
 	};
+
+	TEST_F(InputSelectMenu, OpensByKeyboard) {
+		namespace key = ::hg::engine::input::key;
+		engine::reflow::WindowManager::get()->focus(window, select);
+		EXPECT_FALSE(press(key::down).isConsumed());
+		EXPECT_FALSE(press(key::space, static_cast<u16>(::hg::engine::input::mod::ctrl)).isConsumed());
+		EXPECT_FALSE(press(key::enter, static_cast<u16>(::hg::engine::input::mod::alt)).isConsumed());
+
+		auto opened = 0;
+		const std::pair<u32, u16> openers[] {
+			{ key::enter, u16 { 0u } },
+			{ key::space, u16 { 0u } },
+			{ key::down, ::hg::engine::input::mod::alt }
+		};
+		for (const auto& [code, modifier] : openers) {
+			EXPECT_TRUE(press(code, modifier).isConsumed());
+			EXPECT_EQ(menus, ++opened);
+			EXPECT_TRUE(menuOpen());
+			::hg::discard = press(key::escape);
+			EXPECT_FALSE(menuOpen());
+			EXPECT_EQ(window->getFocusTarget(), static_cast<sptr<engine::reflow::Widget>>(select));
+		}
+	}
+
+	TEST_F(InputSelectMenu, DisabledReadOnlyAndMissingDoNotOpenByKeyboard) {
+		namespace key = ::hg::engine::input::key;
+		engine::reflow::WindowManager::get()->focus(window, select);
+		const std::function<void(bool)> blockers[] {
+			[this](bool on_) { on_ ? select->disable() : select->enable(); },
+			[this](bool on_) { select->setReadOnly(on_); },
+			[this](bool on_) { select->onBindingMissing(engine::reflow::attr::InputData::value, on_); }
+		};
+
+		for (const auto& block : blockers) {
+			block(true);
+			ASSERT_EQ(window->getFocusTarget(), static_cast<sptr<engine::reflow::Widget>>(select));
+
+			EXPECT_FALSE(press(key::enter).isConsumed());
+			EXPECT_FALSE(press(key::space).isConsumed());
+			EXPECT_FALSE(press(key::down, ::hg::engine::input::mod::alt).isConsumed());
+
+			EXPECT_EQ(menus, 0);
+			EXPECT_FALSE(menuOpen());
+			block(false);
+		}
+	}
 
 	TEST_F(InputSelectMenu, DisabledSelectIgnoresClicks) {
 		select->disable();

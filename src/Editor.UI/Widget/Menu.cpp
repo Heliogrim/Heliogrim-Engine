@@ -3,6 +3,9 @@
 #include "MenuItem.hpp"
 #include "MenuSpacer.hpp"
 
+import Engine.Common;
+import Engine.Input;
+import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import std;
 
@@ -24,7 +27,114 @@ string editor::ui::Menu::getTag() const noexcept {
 	return std::format(R"(Menu <{:#x}>)", reinterpret_cast<u64>(this));
 }
 
+bool editor::ui::Menu::isFocusable() const noexcept {
+	return true;
+}
+
+EventReply editor::ui::Menu::invokeOnKeyDown(ref<const engine::input::event::KeyboardEvent> event_) {
+
+	namespace key = ::hg::engine::input::key;
+
+	// Tab would focus a button inside a row, which shows no focus.
+	if (event_._key == key::tab && (event_._modifier & ::hg::engine::input::mod::ctrl) == 0u) {
+		return EventReply::consumed();
+	}
+
+	// A pick closes the popup that holds this menu.
+	const auto self = shared_from_this();
+
+	if (event_._key == key::left) {
+		const auto opener = _openedBy.lock();
+		if (opener == nullptr) {
+			return EventResponse::eUnhandled;
+		}
+
+		opener->invokeOnSelected(false);
+		opener->dropHover();
+		opener->setHighlighted(true);
+		return EventReply::consumed();
+	}
+
+	const auto items = rows();
+	const auto lit = ::hg::FindIf(items.begin(), items.end(), [](const auto& row_) { return row_->isHighlighted(); });
+	const auto found = lit != items.end();
+	const auto at = static_cast<size_t>(lit - items.begin());
+
+	if (not items.empty() && (event_._key == key::up || event_._key == key::down)) {
+		const auto last = items.size() - 1uz;
+		const auto next = event_._key == key::down ?
+			(found ? std::min(at + 1uz, last) : 0uz) :
+			(found ? std::max(at, 1uz) - 1uz : last);
+		highlight(*items[next]);
+		return EventReply::consumed();
+	}
+
+	if (found && event_._key == key::right && (*lit)->enterSubMenu()) {
+		return EventReply::consumed();
+	}
+
+	if (found && event_._key == key::enter) {
+		if (not (*lit)->enterSubMenu()) {
+			// What a click does: the row runs its click listeners on button up.
+			::hg::discard = (*lit)->invokeOnMouseButtonUp(
+				engine::input::event::MouseButtonEvent { math::ivec2 { 0 }, 1u, false, 0u }
+			);
+		}
+		return EventReply::consumed();
+	}
+
+	return EventResponse::eUnhandled;
+}
+
+Vector<SharedPtr<MenuItem>> editor::ui::Menu::rows() const {
+
+	auto result = Vector<SharedPtr<MenuItem>> {};
+	for (const auto& child : *_layout->children()) {
+		if (auto row = Cast<MenuItem>(child)) {
+			result.emplace_back(::hg::move(row));
+		}
+	}
+
+	return result;
+}
+
+void editor::ui::Menu::highlight(ref<MenuItem> row_) {
+
+	// Only the selection may hold an open submenu.
+	if (_selected != None) {
+		_selected->invokeOnSelected(false);
+	}
+	_selected = Some(row_);
+
+	for (const auto& row : rows()) {
+		// A resting mouse does not take the highlight back, its next move does.
+		row->dropHover();
+		row->setHighlighted(row.get() == &row_);
+	}
+}
+
+void editor::ui::Menu::highlightFirst() {
+	if (const auto items = rows(); not items.empty()) {
+		highlight(*items.front());
+	}
+}
+
+void editor::ui::Menu::clearHighlight() {
+	for (const auto& row : rows()) {
+		row->dropHover();
+		row->setHighlighted(false);
+	}
+}
+
+void editor::ui::Menu::setOpenedBy(mref<WeakPtr<MenuItem>> item_) {
+	_openedBy = ::hg::move(item_);
+}
+
 void editor::ui::Menu::changeSelection(mref<Opt<ref<MenuItem>>> next_) {
+
+	for (const auto& row : rows()) {
+		row->setHighlighted(false);
+	}
 
 	if (_selected != None) {
 		_selected->invokeOnSelected(false);
@@ -32,8 +142,19 @@ void editor::ui::Menu::changeSelection(mref<Opt<ref<MenuItem>>> next_) {
 
 	_selected = ::hg::move(next_);
 
+	// Keys act in the menu whose row is lit, also after a hover.
+	const auto window = std::static_pointer_cast<Window>(root());
+	const auto focusSelf = [this, &window]() {
+		if (window != nullptr) {
+			WindowManager::get()->focus(window, shared_from_this());
+		}
+	};
+
+	// A submenu returns the focus to where it was when it opened, so this menu takes it first.
+	focusSelf();
 	if (_selected != None) {
 		_selected->invokeOnSelected(true);
+		focusSelf();
 	}
 }
 

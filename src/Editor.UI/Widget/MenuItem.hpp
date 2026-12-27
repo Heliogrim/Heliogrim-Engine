@@ -38,6 +38,16 @@ namespace hg::editor::ui {
 
 	public:
 		engine::reflow::EventResponse invokeOnSelected(bool selected_);
+
+		// Shows the submenu and moves the keys into it, false without a submenu.
+		[[nodiscard]] bool enterSubMenu();
+
+		// Lit by hover or by key.
+		[[nodiscard]] bool isHighlighted() const;
+
+		void setHighlighted(bool highlighted_);
+
+		void dropHover();
 	};
 
 	/**/

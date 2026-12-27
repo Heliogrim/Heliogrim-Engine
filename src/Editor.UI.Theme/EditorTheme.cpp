@@ -547,7 +547,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		);
 	}
 	{
-		auto menuItem = interactive(surface(clear, t.radius.menuItem), n.n5, n.n4, n.n5, n.n5, None);
+		auto menuItem = interactive(surface(clear, t.radius.menuItem), n.n5, n.n4, n.n5, None, None);
 		menuItem.box.with<attr::BoxLayout::minHeight>(ReflowUnit { ReflowUnitType::eAbsolute, t.size.menuRow });
 		menuItem.box.with<attr::BoxLayout::maxHeight>(ReflowUnit { ReflowUnitType::eAbsolute, t.size.menuRow });
 		menuItem.box.with<attr::BoxLayout::widthGrow>(1.F);

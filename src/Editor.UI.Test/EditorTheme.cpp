@@ -235,6 +235,12 @@ namespace hg::test {
 		EXPECT_EQ(resolvedTint(row, states({ eSelected, eHover })), t.coal.n5);
 	}
 
+	TEST(EditorTheme, MenuRowsHaveNoFocusFill) {
+		using enum InteractiveStateFlagBits;
+		const auto row = editor::ui::EditorUiComponentNames::menuItem;
+		EXPECT_EQ(resolvedTint(row, states({ eFocus })), resolvedTint(row, states({})));
+	}
+
 	TEST(EditorTheme, PressAndSelectionWinOverHover) {
 		const auto& t = editor::ui::editorTokens;
 		using enum InteractiveStateFlagBits;

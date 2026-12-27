@@ -4,6 +4,7 @@
 #include "Builder/MenuBuilder.hpp"
 
 import Engine.Common;
+import Engine.Input;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 
@@ -150,6 +151,23 @@ EventReply InputSelect::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
 
 	discard = Input::invokeOnMouseButtonDown(event_);
 	return EventResponse::eConsumed;
+}
+
+EventReply InputSelect::invokeOnKeyDown(ref<const engine::input::event::KeyboardEvent> event_) {
+
+	namespace key = ::hg::engine::input::key;
+	const auto altDown = event_._key == key::down && (event_._modifier & ::hg::engine::input::mod::alt) != 0u;
+
+	namespace mod = ::hg::engine::input::mod;
+	const auto plain = (event_._modifier & (mod::ctrl | mod::alt)) == 0u;
+	const auto opens = altDown || (plain && (event_._key == key::enter || event_._key == key::space));
+
+	if (not isEditable() || _menu.has_value() || not opens) {
+		return EventResponse::eUnhandled;
+	}
+
+	openMenu();
+	return EventReply::consumed();
 }
 
 void InputSelect::updateValueAndValidity(bool propagate_, bool emit_) {
