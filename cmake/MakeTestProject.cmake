@@ -101,6 +101,7 @@ function(make_test_project)
 			${TEST_LIBRARIES}
 	)
 
+	link_exception_anchor(${target})
 	record_module_project("${args_TEST_NAME}" "${args_LIBRARIES}" ${target})
 
 	# Compile

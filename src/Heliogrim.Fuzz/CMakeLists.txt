@@ -24,6 +24,7 @@ target_link_libraries(
 		${PROJECT_NAME}::Heliogrim
 		${DEFAULT_LIBRARIES}
 )
+link_exception_anchor(${__target})
 target_compile_definitions(${__target} PRIVATE ${DEFAULT_COMPILE_DEFINITIONS})
 target_link_options(${__target} PRIVATE ${DEFAULT_LINKER_OPTIONS})
 if (WIN32)
