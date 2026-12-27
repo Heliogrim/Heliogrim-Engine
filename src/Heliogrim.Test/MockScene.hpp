@@ -16,6 +16,7 @@ namespace HeliogrimApi::test_engine {
 	public:
 		std::unordered_set<ptr<HierarchyComponent>> live {};
 		size_t adds = 0uLL;
+		size_t removes = 0uLL;
 
 		void add(const ptr<HierarchyComponent> component_) override {
 			++adds;
@@ -25,6 +26,7 @@ namespace HeliogrimApi::test_engine {
 		void add(ref<const ComponentHierarchy>) override {}
 
 		void remove(const ptr<HierarchyComponent> component_) override {
+			++removes;
 			live.erase(component_);
 		}
 

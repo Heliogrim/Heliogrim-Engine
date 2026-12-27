@@ -288,16 +288,21 @@ namespace hg {
 
 			/**/
 
-			for (auto measured = _components.size() - 1; measured != _components.size(); measured = _components.size()) {
-				const auto nextIt = std::ranges::find(
+			const auto findChild = [this, address] {
+				return std::ranges::find(
 					_components.values(),
 					address,
 					[](const auto* const component_) { return component_->getParentComponent(); }
 				);
+			};
 
-				if (nextIt != _components.end()) {
-					destroyComponent(**nextIt);
-				}
+			// Searched anew each time: destroying a child changes the set.
+			for (auto childIt = findChild(); childIt != _components.end(); childIt = findChild()) {
+				destroyComponent(**childIt);
+			}
+
+			if (_rootComponent.address() == address) {
+				_rootComponent = None;
 			}
 
 			/**/
