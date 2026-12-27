@@ -143,22 +143,25 @@ namespace {
 
 	void tickWidgets(ref<const SharedPtr<Widget>> root_, const u16 renderTick_) {
 
-		auto cont = Vector<nmpt<Widget>>();
+		// A ticker may drop widgets, so the walk owns what it visits and reads the children by index
+		auto cont = Vector<SharedPtr<Widget>>();
 		cont.reserve(16uLL);
-		auto pending = Stack<nmpt<Widget>, Vector<nmpt<Widget>>> { ::hg::move(cont) };
-		pending.emplace(root_.get());
+		auto pending = Stack<SharedPtr<Widget>, Vector<SharedPtr<Widget>>> { ::hg::move(cont) };
+		pending.emplace(root_);
 
 		while (not pending.empty()) {
 
 			const auto cur = pending.top();
 			pending.pop();
 
-			for (const auto& child : *cur->children()) {
+			const auto children = cur->children();
+			for (auto index = 0uz; index < children->size(); ++index) {
+				auto child = (*children)[index];
 				if (child->shouldTick()) {
 					child->updateRenderVersion(renderTick_);
 					child->tick();
 				}
-				pending.emplace(child.get());
+				pending.emplace(::hg::move(child));
 			}
 		}
 	}
