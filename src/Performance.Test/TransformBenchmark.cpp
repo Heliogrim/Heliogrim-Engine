@@ -69,10 +69,13 @@ namespace Performance {
 					);
 
 					const auto fi = static_cast<float>(i);
-					components.back().getLocalTransform().setLocationAndRotator(
+
+					auto next = components.back().getLocalTransform();
+					next.setLocationAndRotator(
 						math::Location { 1.F + fi, 2.F, 3.F - fi },
 						math::Rotator { 0.1F + 0.05F * fi, 0.2F, -0.1F }
 					);
+					components.back().setLocalTransform(next);
 				}
 			}
 

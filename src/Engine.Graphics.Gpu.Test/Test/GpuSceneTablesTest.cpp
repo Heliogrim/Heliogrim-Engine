@@ -568,7 +568,10 @@ namespace hg::test {
 			const auto materials = AutoArray<ptr<const GraphicsMaterialAssetHandle>> { &brdfQuery.value };
 			cube = make_uptr<StaticGeometryComponent>(ComponentGuid {}, CachedActorPointer {}, nullptr, cubeQuery.value, materials);
 			sphere = make_uptr<StaticGeometryComponent>(ComponentGuid {}, CachedActorPointer {}, nullptr, sphereQuery.value, materials);
-			sphere->getLocalTransform().location() = math::Location { 2.F, 0.F, 0.F };
+
+			auto next = sphere->getLocalTransform();
+			next.setLocation(math::Location { 2.F, 0.F, 0.F });
+			sphere->setLocalTransform(next);
 
 			system = make_uptr<engine::render::RenderSceneSystem>();
 			system->prepare();

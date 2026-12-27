@@ -98,7 +98,11 @@ static void configureViewport(cref<sptr<uikit::HorizontalLayout>> parent_) {
 
 	/**/
 
-	camera->getRootComponent()->getLocalTransform().setLocation(math::Location { 0.F, 0.F, -5.F });
+	auto root = camera->getRootComponent();
+	auto next = root->getLocalTransform();
+	next.setLocation(math::Location { 0.F, 0.F, -5.F });
+	root->setLocalTransform(next);
+
 	auto trackedActor = universe.addActor(::hg::move(camera));
 	::hg::assertrt(trackedActor.has_value());
 

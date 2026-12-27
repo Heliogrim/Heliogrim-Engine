@@ -22,6 +22,8 @@ namespace HeliogrimApi {
 			};
 		}
 
+		void edit(ref<HierarchyComponent> target_, auto&& change_);
+
 		void hydrateFrom(ref<BufferArchive> archive_, ref<HierarchyComponent> target_);
 	}
 
@@ -53,16 +55,17 @@ namespace HeliogrimApi {
 
 	TEST(HierarchyComponentTest, RootUniverseLocationIsLocalLocation) {
 		auto root = make();
-		root.getLocalTransform().setLocation(math::Location { 1.F, 2.F, 3.F });
+		edit(root, [](ref<Transform> local_) { local_.setLocation(math::Location { 1.F, 2.F, 3.F }); });
 
 		EXPECT_EQ(root.getUniverseLocation(), (math::Location { 1.F, 2.F, 3.F }));
 	}
 
 	TEST(HierarchyComponentTest, ChildUniverseLocationAddsParentTranslation) {
 		auto root = make();
-		root.getLocalTransform().setLocation(math::Location { 10.F, 0.F, 0.F });
+		edit(root, [](ref<Transform> local_) { local_.setLocation(math::Location { 10.F, 0.F, 0.F }); });
+
 		auto child = make(&root);
-		child.getLocalTransform().setLocation(math::Location { 0.F, 5.F, 0.F });
+		edit(child, [](ref<Transform> local_) { local_.setLocation(math::Location { 0.F, 5.F, 0.F }); });
 
 		const auto loc = child.getUniverseLocation().into();
 
@@ -83,7 +86,8 @@ namespace HeliogrimApi {
 
 	TEST(HierarchyComponentTest, ChildSetterSubtractsUnrotatedParentTranslation) {
 		auto root = make();
-		root.getLocalTransform().setLocation(math::Location { 10.F, 0.F, 0.F });
+		edit(root, [](ref<Transform> local_) { local_.setLocation(math::Location { 10.F, 0.F, 0.F }); });
+
 		auto child = make(&root);
 
 		// Universe (12, 3, 4) seen from a parent at (10, 0, 0) without rotation is (2, 3, 4).
@@ -97,7 +101,10 @@ namespace HeliogrimApi {
 
 	TEST(HierarchyComponentTest, ChildSetterRoundTripsThroughRotatedParent) {
 		auto root = make();
-		root.getLocalTransform().setLocationAndRotator(math::Location { 10.F, 0.F, 0.F }, math::Rotator { 0.F, 0.5F, 0.F });
+		edit(root, [](ref<Transform> local_) {
+			local_.setLocationAndRotator(math::Location { 10.F, 0.F, 0.F }, math::Rotator { 0.F, 0.5F, 0.F });
+		});
+
 		auto child = make(&root);
 
 		// Whatever the parent's rotation does to the local values, the universe pose must be the requested one.
@@ -111,7 +118,8 @@ namespace HeliogrimApi {
 
 	TEST(HierarchyComponentTest, ChildSetterDerivesLocalRotatorFromParentUniverseRotator) {
 		auto root = make();
-		root.getLocalTransform().setRotator(math::Rotator { 0.F, 0.5F, 0.F });
+		edit(root, [](ref<Transform> local_) { local_.setRotator(math::Rotator { 0.F, 0.5F, 0.F }); });
+
 		auto child = make(&root);
 
 		// Parent yaw 0.5 rad, requested universe yaw 0.8 rad => child yaw relative to parent is 0.3 rad.
@@ -123,11 +131,13 @@ namespace HeliogrimApi {
 
 	TEST(HierarchyComponentTest, UniverseRotatorAccumulatesAlongParentChain) {
 		auto grand = make();
-		grand.getLocalTransform().setRotator(math::Rotator { 0.F, 0.2F, 0.F });
+		edit(grand, [](ref<Transform> local_) { local_.setRotator(math::Rotator { 0.F, 0.2F, 0.F }); });
+
 		auto parent = make(&grand);
-		parent.getLocalTransform().setRotator(math::Rotator { 0.F, 0.3F, 0.F });
+		edit(parent, [](ref<Transform> local_) { local_.setRotator(math::Rotator { 0.F, 0.3F, 0.F }); });
+
 		auto child = make(&parent);
-		child.getLocalTransform().setRotator(math::Rotator { 0.F, 0.1F, 0.F });
+		edit(child, [](ref<Transform> local_) { local_.setRotator(math::Rotator { 0.F, 0.1F, 0.F }); });
 
 		// Yaw adds up along the chain: 0.2 + 0.3 + 0.1 = 0.6 rad.
 		EXPECT_NEAR(child.getUniverseRotator().yaw(), 0.6F, 1e-3F);
@@ -138,10 +148,13 @@ namespace HeliogrimApi {
 	TEST(HierarchyComponentTest, UniverseLocationUnderRotatedAndScaledParent) {
 		auto root = make();
 		const auto rootRotator = math::Rotator { 0.3F, 0.7F, -0.2F };
-		root.getLocalTransform().setLocationAndRotator(math::Location { 10.F, 0.F, 0.F }, math::Rotator { rootRotator });
-		root.getLocalTransform().setScale(math::Vector3f32 { 2.F, 1.F, 0.5F });
+		edit(root, [&](ref<Transform> local_) {
+			local_.setLocationAndRotator(math::Location { 10.F, 0.F, 0.F }, math::Rotator { rootRotator });
+			local_.setScale(math::Vector3f32 { 2.F, 1.F, 0.5F });
+		});
+
 		auto child = make(&root);
-		child.getLocalTransform().setLocation(math::Location { 1.F, 2.F, 3.F });
+		edit(child, [](ref<Transform> local_) { local_.setLocation(math::Location { 1.F, 2.F, 3.F }); });
 
 		// The child offset (1, 2, 3) is scaled by the parent first: (2, 2, 1.5); then rotated, then moved to (10, 0, 0).
 		const auto scaled = math::fvec3 { 2.F, 2.F, 1.5F };
@@ -159,11 +172,13 @@ namespace HeliogrimApi {
 		const auto r3 = math::Rotator { 0.1F, -0.3F, 0.6F };
 
 		auto grand = make();
-		grand.getLocalTransform().setLocationAndRotator(math::Location { 1.F, 0.F, 0.F }, math::Rotator { r1 });
+		edit(grand, [&](ref<Transform> local_) { local_.setLocationAndRotator(math::Location { 1.F, 0.F, 0.F }, math::Rotator { r1 }); });
+
 		auto parent = make(&grand);
-		parent.getLocalTransform().setLocationAndRotator(math::Location { 0.F, 2.F, 0.F }, math::Rotator { r2 });
+		edit(parent, [&](ref<Transform> local_) { local_.setLocationAndRotator(math::Location { 0.F, 2.F, 0.F }, math::Rotator { r2 }); });
+
 		auto child = make(&parent);
-		child.getLocalTransform().setLocationAndRotator(math::Location { 0.F, 0.F, 3.F }, math::Rotator { r3 });
+		edit(child, [&](ref<Transform> local_) { local_.setLocationAndRotator(math::Location { 0.F, 0.F, 3.F }, math::Rotator { r3 }); });
 
 		// Location: every level rotates everything below it, i.e. t1 + R1 * (t2 + R2 * t3).
 		const auto expectedLoc = math::fvec3 { 1.F, 0.F, 0.F } +
@@ -197,7 +212,7 @@ namespace HeliogrimApi {
 		chain.reserve(12);
 		for (auto i = 0; i < 12; ++i) {
 			chain.push_back(make(i == 0 ? nullptr : &chain.back()));
-			chain.back().getLocalTransform().setRotator(math::Rotator { 0.F, 0.05F, 0.F });
+			edit(chain.back(), [](ref<Transform> local_) { local_.setRotator(math::Rotator { 0.F, 0.05F, 0.F }); });
 		}
 
 		EXPECT_NEAR(chain.back().getUniverseRotator().yaw(), 0.6F, 1e-3F);
@@ -209,8 +224,10 @@ namespace HeliogrimApi {
 		chain.reserve(5);
 		for (auto i = 0; i < 5; ++i) {
 			chain.push_back(make(i == 0 ? nullptr : &chain.back()));
-			chain.back().getLocalTransform().setRotator(math::Rotator { 0.F, 0.1F, 0.F });
-			chain.back().getLocalTransform().setScale(math::Vector3f32 { 2.F, 1.F, 1.F });
+			edit(chain.back(), [](ref<Transform> local_) {
+				local_.setRotator(math::Rotator { 0.F, 0.1F, 0.F });
+				local_.setScale(math::Vector3f32 { 2.F, 1.F, 1.F });
+			});
 		}
 
 		const auto universe = chain.back().getUniverseTransform();
@@ -229,8 +246,11 @@ namespace HeliogrimApi {
 
 	TEST(HierarchyComponentTest, ChildSetterRoundTripsCombinedPoseThroughScaledRotatedParent) {
 		auto root = make();
-		root.getLocalTransform().setLocationAndRotator(math::Location { 4.F, -2.F, 1.F }, math::Rotator { 0.2F, 0.4F, -0.3F });
-		root.getLocalTransform().setScale(math::Vector3f32 { 2.F, 1.F, 0.5F });
+		edit(root, [](ref<Transform> local_) {
+			local_.setLocationAndRotator(math::Location { 4.F, -2.F, 1.F }, math::Rotator { 0.2F, 0.4F, -0.3F });
+			local_.setScale(math::Vector3f32 { 2.F, 1.F, 0.5F });
+		});
+
 		auto child = make(&root);
 
 		child.setRelativeLocationAndRotator(math::Location { 7.F, 3.F, -5.F }, math::Rotator { 0.1F, -0.5F, 0.6F });
@@ -240,6 +260,7 @@ namespace HeliogrimApi {
 		EXPECT_NEAR(loc.x, 7.F, 1e-3F);
 		EXPECT_NEAR(loc.y, 3.F, 1e-3F);
 		EXPECT_NEAR(loc.z, -5.F, 1e-3F);
+
 		EXPECT_NEAR(universe.rotator.pitch(), 0.1F, 1e-3F);
 		EXPECT_NEAR(universe.rotator.yaw(), -0.5F, 1e-3F);
 		EXPECT_NEAR(universe.rotator.roll(), 0.6F, 1e-3F);
@@ -340,6 +361,12 @@ namespace HeliogrimApi {
 	/**/
 
 	namespace {
+		void edit(ref<HierarchyComponent> target_, auto&& change_) {
+			auto next = target_.getLocalTransform();
+			change_(next);
+			target_.setLocalTransform(next);
+		}
+
 		void hydrateFrom(ref<BufferArchive> archive_, ref<HierarchyComponent> target_) {
 			archive_.seek(0);
 			auto ctx = LoadContext { static_cast<u64>(archive_.totalSize()) };

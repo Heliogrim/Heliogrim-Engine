@@ -66,7 +66,11 @@ Opt<ActorRef<>> spawnLightActorImpl(ref<const math::Location> location_, ref<con
 	component->setLuminance(options.luminance);
 	component->setDirection(options.direction);
 
-	volatileActor->getRootComponent()->getLocalTransform().location() = location_;
+	auto root = volatileActor->getRootComponent();
+	auto next = root->getLocalTransform();
+	next.setLocation(math::Location { location_ });
+	root->setLocalTransform(next);
+
 	auto actorRef = universe.addActor(VolatileActor<> { ::hg::move(volatileActor) });
 
 	/**/
