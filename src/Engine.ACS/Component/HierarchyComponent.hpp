@@ -7,6 +7,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import std;
 #endif
 
 namespace hg::engine::acs {
@@ -86,6 +87,14 @@ namespace hg {
 		[[nodiscard]] cref<Transform> getLocalTransform() const noexcept;
 
 		[[nodiscard]] ref<Transform> getLocalTransform() noexcept;
+
+		void setLocalTransform(ref<const Transform> next_) noexcept;
+
+		/** Moves many components at once, one value each. Components in memory order are cheapest. */
+		static void setLocalTransforms(
+			std::span<const ptr<HierarchyComponent>> components_,
+			std::span<const Transform> next_
+		) noexcept;
 
 		/**
 		 * Places this component at the given pose, which is expressed in the outer (universe) space.

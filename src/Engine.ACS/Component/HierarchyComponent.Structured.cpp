@@ -27,6 +27,9 @@ namespace hg::engine::serialization {
 		/**/
 
 		Structure<math::Bounding>::hydrate(record_.getStructSlot("boundaries"), target_._boundaries);
-		Structure<math::Transform>::hydrate(record_.getStructSlot("localTransform"), target_._localTransform);
+
+		auto localTransform = math::Transform { target_._localTransform };
+		Structure<math::Transform>::hydrate(record_.getStructSlot("localTransform"), localTransform);
+		target_.setLocalTransform(localTransform);
 	}
 }
