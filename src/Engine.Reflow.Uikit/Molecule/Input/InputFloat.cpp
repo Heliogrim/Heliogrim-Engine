@@ -335,6 +335,16 @@ void InputFloat::disable() {
 	Input::disable();
 }
 
+void InputFloat::setReadOnly(const bool readOnly_) {
+	// As in disable()
+	if (readOnly_) {
+		endScrub(InputChangePhase::eCancel);
+		_scrubPressX = None;
+		TextEditSteps::dropEdit(*this);
+	}
+	Input::setReadOnly(readOnly_);
+}
+
 void InputFloat::reset() {
 
 	if (_default == None) {
@@ -409,7 +419,7 @@ EventReply InputFloat::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 	}
 
 	auto clipboard = DecimalPointClipboard {};
-	const auto [reply, action] = routeTextEditKey(_edit, event_, clipboard);
+	const auto [reply, action] = routeTextEditKey(_edit, event_, clipboard, isReadOnly());
 	if (action == TextEditKeyAction::eUnhandled) {
 		const auto up = event_._key == input::key::up;
 		if (not up && event_._key != input::key::down) {
@@ -417,8 +427,8 @@ EventReply InputFloat::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 		}
 
 		const auto coarse = (event_._modifier & input::mod::ctrl) != 0u;
-		// An IME composition keeps its arrows, but a Ctrl chord must not reach the editor shortcuts
-		if (not _edit.composition().empty()) {
+		// An IME composition or a read-only field steps nothing, but a Ctrl chord must not reach the editor shortcuts
+		if (not _edit.composition().empty() || not isEditable()) {
 			return coarse ? EventReply::consumed() : reply;
 		}
 
@@ -451,7 +461,7 @@ EventReply InputFloat::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 
 EventReply InputFloat::invokeOnTextInput(ref<const TextInputEvent> event_) {
 
-	if (not state().isFocus() || not isEnabled()) {
+	if (not state().isFocus() || not isEditable()) {
 		return EventResponse::eUnhandled;
 	}
 
@@ -476,7 +486,7 @@ EventReply InputFloat::invokeOnTextInput(ref<const TextInputEvent> event_) {
 }
 
 EventReply InputFloat::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
-	const auto scrubs = event_._button == input::mouse::left && isEnabled();
+	const auto scrubs = event_._button == input::mouse::left && isEditable();
 	if (scrubs) {
 		_scrubPressX = static_cast<f32>(event_._pointer.x);
 		// Only a focused field has a caret worth keeping, focusing selects all
@@ -512,7 +522,7 @@ EventReply InputFloat::invokeOnMouseMove(ref<const MouseMoveEvent> event_) {
 		return Input::invokeOnMouseMove(event_);
 	}
 
-	if (_scrubPressX == None || not isEnabled()) {
+	if (_scrubPressX == None || not isEditable()) {
 		return Input::invokeOnMouseMove(event_);
 	}
 

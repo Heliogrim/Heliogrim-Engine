@@ -36,8 +36,18 @@ ref<TextClipboard> uikit::platformTextClipboard() noexcept {
 std::pair<EventReply, TextEditKeyAction> uikit::routeTextEditKey(
 	ref<TextEditModel> model_,
 	ref<const KeyboardEvent> event_,
-	ref<TextClipboard> clipboard_
+	ref<TextClipboard> clipboard_,
+	const bool readOnly_
 ) {
+	// The model edits as it reads the key, so a read-only field tries the key on a copy first
+	if (readOnly_) {
+		auto probe = model_;
+		const auto would = applyTextEditKey(probe, event_);
+		if (would == TextEditKeyAction::eEdited || would == TextEditKeyAction::eCut || would == TextEditKeyAction::ePaste) {
+			return { EventResponse::eConsumed, TextEditKeyAction::eSwallowed };
+		}
+	}
+
 	const auto composing = not model_.composition().empty();
 	auto action = applyTextEditKey(model_, event_);
 

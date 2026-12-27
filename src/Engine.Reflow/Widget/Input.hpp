@@ -25,6 +25,8 @@ namespace hg::engine::reflow {
 		InputControlStatus _status = InputControlStatus::eValid;
 		// The bound value has no source; disables without touching _status
 		bool _missing = false;
+		// Focus, selection and copy work, changing does not
+		bool _readOnly = false;
 
 		bool _dirty = false;
 		bool _touched = false;
@@ -33,6 +35,11 @@ namespace hg::engine::reflow {
 
 	public:
 		[[nodiscard]] bool isEnabled() const noexcept;
+
+		[[nodiscard]] bool isReadOnly() const noexcept;
+
+		/** Enabled and not read-only. */
+		[[nodiscard]] bool isEditable() const noexcept;
 
 		[[nodiscard]] bool isPristine() const noexcept;
 
@@ -62,6 +69,8 @@ namespace hg::engine::reflow {
 		virtual void enable();
 
 		virtual void disable();
+
+		virtual void setReadOnly(const bool readOnly_);
 
 		virtual void markAsDirty();
 

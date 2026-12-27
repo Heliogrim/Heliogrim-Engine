@@ -54,6 +54,8 @@ namespace hg::editor::ui {
 
 		void disable() override;
 
+		void setReadOnly(const bool readOnly_) override;
+
 		void settleEdit() override;
 
 	public:

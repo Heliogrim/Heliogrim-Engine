@@ -24,7 +24,7 @@ string InputToggle::getTag() const noexcept {
 }
 
 bool InputToggle::isFocusable() const noexcept {
-	return isEnabled();
+	return isEditable();
 }
 
 bool InputToggle::shouldTick() const noexcept {
@@ -51,7 +51,7 @@ void InputToggle::setActiveContent(mref<SharedPtr<Widget>> active_) {
 	if (_activeContent != nullptr && _activeContent != NullWidget::instance()) {
 		_activeToggleListener = _activeContent->onClick(
 			[this]([[maybe_unused]] ref<const engine::input::event::MouseButtonEvent> event_) {
-				if (not isEnabled()) {
+				if (not isEditable()) {
 					return EventResponse::eUnhandled;
 				}
 
@@ -76,7 +76,7 @@ void InputToggle::setInactiveContent(mref<SharedPtr<Widget>> inactive_) {
 	if (_inactiveContent != nullptr && _inactiveContent != NullWidget::instance()) {
 		_inactiveToggleListener = _inactiveContent->onClick(
 			[this]([[maybe_unused]] ref<const engine::input::event::MouseButtonEvent> event_) {
-				if (not isEnabled()) {
+				if (not isEditable()) {
 					return EventResponse::eUnhandled;
 				}
 

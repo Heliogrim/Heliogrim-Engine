@@ -68,8 +68,8 @@ void uikit::FieldLabel::build(const StringView label_) {
 	_reset->set<attr::BoxLayout::heightShrink>(0.F);
 	_reset->set<attr::BoxLayout::placement>(ReflowPlacement::eTopLeft);
 	_reset->onClick = [input = _input] {
-		// The button follows a disabled input only at the next tick
-		if (const auto target = input.lock(); target != nullptr && target->isEnabled()) {
+		// The button follows a disabled or read-only input only at the next tick
+		if (const auto target = input.lock(); target != nullptr && target->isEditable()) {
 			target->reset();
 		}
 	};
@@ -119,7 +119,7 @@ bool uikit::FieldLabel::wantsDot() const noexcept {
 bool uikit::FieldLabel::wantsReset() const noexcept {
 	const auto input = _input.lock();
 	const auto host = _hoverHost.lock();
-	return input != nullptr && host != nullptr && input->isChanged() && input->isEnabled()
+	return input != nullptr && host != nullptr && input->isChanged() && input->isEditable()
 		&& (host->styleStates() & InteractiveStateFlagBits::eHover);
 }
 

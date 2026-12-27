@@ -38,13 +38,13 @@ namespace hg::editor::ui::service {
 		);
 	}
 
-	/* Read only: disabled. */
+	/* Read only. */
 	template <class Subject_, class Input_, class Read_>
 	void bindField(ref<Input_> input_, ref<const sptr<PropertyTarget>> target_, Read_ read_) {
 		engine::reflow::bindSlot<engine::reflow::attr::InputData::value>(
 			input_,
 			target_->template read<Subject_>(std::move(read_))
 		);
-		input_.disable();
+		input_.setReadOnly(true);
 	}
 }

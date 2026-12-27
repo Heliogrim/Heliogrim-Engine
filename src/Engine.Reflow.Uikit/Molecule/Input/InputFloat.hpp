@@ -137,6 +137,8 @@ namespace hg::engine::reflow::uikit {
 
 		void disable() override;
 
+		void setReadOnly(const bool readOnly_) override;
+
 	private:
 		void onEdited();
 

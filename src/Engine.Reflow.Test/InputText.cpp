@@ -63,6 +63,7 @@ namespace hg::test {
 		public engine::Platform {
 	public:
 		u32 cleared = 0u;
+		String clipboard;
 
 	public:
 		void tidy() override {}
@@ -81,9 +82,9 @@ namespace hg::test {
 
 		[[nodiscard]] Vector<engine::platform::DisplayInfo> displays() const override { return {}; }
 
-		[[nodiscard]] String clipboardText() const override { return {}; }
+		[[nodiscard]] String clipboardText() const override { return clipboard; }
 
-		void setClipboardText(const StringView) override {}
+		void setClipboardText(const StringView utf8_) override { clipboard = utf8_; }
 
 		void clearTextComposition() override { ++cleared; }
 	};
@@ -111,6 +112,91 @@ namespace hg::test {
 		EXPECT_EQ(input->edit().text(), "abc");
 		EXPECT_EQ(input->value(), "abc");
 		EXPECT_EQ(changes, 0u);
+	}
+
+	TEST_F(InputText, ReadOnlyCopies) {
+		// Committed once, so there is an undo step to refuse
+		focusWith("KnightController");
+		key(key::end);
+		text(".cpp");
+		key(key::enter);
+		ASSERT_EQ(input->value(), "KnightController.cpp");
+		auto changes = 0u;
+		discard = input->onInputChange([&changes](const auto&) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+		engine::core::Modules modules {};
+		CompositionPlatform platform {};
+		platform.clipboard = "pasted";
+		modules.addRootModule(static_cast<ref<engine::Platform>>(platform));
+
+		input->setReadOnly(true);
+		text("7");
+		router.route(window, ::hg::engine::input::event::TextInputEvent { String { "ka" }, true });
+		key('a', mod::ctrl);
+		key('v', mod::ctrl);
+		key('x', mod::ctrl);
+		key('z', mod::ctrl);
+		key(key::backspace);
+		key(key::del);
+		key('a', mod::ctrl);
+		key('c', mod::ctrl);
+		modules.removeRootModule(static_cast<ref<engine::Platform>>(platform));
+
+		EXPECT_TRUE(input->isFocusable());
+		EXPECT_TRUE(input->edit().composition().empty());
+		EXPECT_EQ(input->edit().text(), "KnightController.cpp");
+		EXPECT_EQ(input->value(), "KnightController.cpp");
+		EXPECT_EQ(platform.clipboard, "KnightController.cpp");
+		EXPECT_EQ(changes, 0u);
+	}
+
+	TEST_F(InputText, ReadOnlyDropsUncommittedText) {
+		focusWith("abc");
+		auto changes = 0u;
+		discard = input->onInputChange([&changes](const auto&) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+		key(key::end);
+		text("x");
+		ASSERT_EQ(input->edit().text(), "abcx");
+
+		input->setReadOnly(true);
+		router.blur(window);
+
+		EXPECT_EQ(input->edit().text(), "abc");
+		EXPECT_EQ(valueText()->getText(), "abc");
+		EXPECT_EQ(input->value(), "abc");
+		EXPECT_TRUE(input->isPristine());
+		EXPECT_EQ(changes, 0u);
+	}
+
+	TEST_F(InputText, ReadOnlyMovesCaretAndSelects) {
+		input->setValue("abc");
+		input->setReadOnly(true);
+		tick(window);
+
+		mouse(2, 2, true, ::hg::engine::input::mouse::left);
+		mouse(2, 2, false, ::hg::engine::input::mouse::left);
+		EXPECT_EQ(input->edit().selectedText(), "abc");
+
+		// The first click only focuses, which selects all
+		mouse(2, 2, true, ::hg::engine::input::mouse::left);
+		mouse(2, 2, false, ::hg::engine::input::mouse::left);
+		EXPECT_EQ(input->edit().marks().caret, 0uz);
+		EXPECT_EQ(input->edit().selectedText(), "");
+
+		key(key::end);
+		EXPECT_EQ(input->edit().marks().caret, 3uz);
+		key(key::left);
+		EXPECT_EQ(input->edit().marks().caret, 2uz);
+		key(key::home);
+		EXPECT_EQ(input->edit().marks().caret, 0uz);
+		key(key::right, mod::shift);
+		key(key::right, mod::shift);
+		EXPECT_EQ(input->edit().selectedText(), "ab");
 	}
 
 	TEST_F(InputText, ArrowKeysMoveCaretAndTypeNothing) {
