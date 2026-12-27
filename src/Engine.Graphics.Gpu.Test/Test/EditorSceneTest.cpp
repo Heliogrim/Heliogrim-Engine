@@ -104,7 +104,11 @@ TEST_F(EditorSceneBoot, RendersDefaultScene) {
 
 	StaticGeometryComponent cube { ComponentGuid {}, CachedActorPointer {}, nullptr, cubeQuery.value, materials };
 	StaticGeometryComponent sphere { ComponentGuid {}, CachedActorPointer {}, nullptr, sphereQuery.value, materials };
-	sphere.getLocalTransform().location() = math::Location { 2.F, 0.F, 0.F };
+
+	auto sphereTransform = sphere.getLocalTransform();
+	sphereTransform.setLocation(math::Location { 2.F, 0.F, 0.F });
+	sphere.setLocalTransform(sphereTransform);
+
 	auto skyHandle = clone(sphereQuery.value);
 	auto skyMaterial = clone(skyQuery.value);
 	SkyboxComponent skybox { ComponentGuid {}, CachedActorPointer {}, nullptr, ::hg::move(skyHandle), ::hg::move(skyMaterial) };

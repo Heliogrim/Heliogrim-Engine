@@ -89,12 +89,21 @@ namespace hg::test {
 
 		[[nodiscard]] ptr<Actor> spawn(const CellKey key_, const f32 x_, const f32 y_ = 0.F) const {
 			auto actor = CreateActor();
-			actor->addComponent<HierarchyComponent>().value().getLocalTransform().setLocation(math::Location { x_, y_, 0.F });
+			ref<HierarchyComponent> root = actor->addComponent<HierarchyComponent>().value();
+
+			auto next = root.getLocalTransform();
+			next.setLocation(math::Location { x_, y_, 0.F });
+			root.setLocalTransform(next);
+
 			return cellStreaming().addMember(key_, std::move(actor));
 		}
 
 		static void place(const nmpt<Actor> actor_, const f32 x_, const f32 y_ = 0.F) {
-			actor_->getRootComponent().value().getLocalTransform().setLocation(math::Location { x_, y_, 0.F });
+			ref<HierarchyComponent> root = actor_->getRootComponent().value();
+
+			auto next = root.getLocalTransform();
+			next.setLocation(math::Location { x_, y_, 0.F });
+			root.setLocalTransform(next);
 		}
 
 		void activate(const CellKey key_) const {
@@ -174,8 +183,14 @@ namespace hg::test {
 		auto& root = actor->getRootComponent().value();
 		auto* const first = &actor->addComponent<HierarchyComponent>({ .parent = Some(root) }).value();
 		auto* const second = &actor->addComponent<HierarchyComponent>({ .parent = Some(root) }).value();
-		first->getLocalTransform().setLocation(math::Location { -20.F, 0.F, 0.F });
-		second->getLocalTransform().setLocation(math::Location { -30.F, 0.F, 0.F });
+
+		auto firstNext = first->getLocalTransform();
+		firstNext.setLocation(math::Location { -20.F, 0.F, 0.F });
+		first->setLocalTransform(firstNext);
+
+		auto secondNext = second->getLocalTransform();
+		secondNext.setLocation(math::Location { -30.F, 0.F, 0.F });
+		second->setLocalTransform(secondNext);
 
 		place(actor, 137.F);
 		cellStreaming().step();

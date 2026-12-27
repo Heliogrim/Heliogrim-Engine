@@ -53,7 +53,10 @@ void experimental_add_actor(math::Transform baseTransform_) {
 
 	/**/
 
-	actor->getRootComponent()->getLocalTransform().location() = baseTransform_.location();
+	auto root = actor->getRootComponent();
+	auto next = root->getLocalTransform();
+	next.setLocation(math::Location { baseTransform_.location() });
+	root->setLocalTransform(next);
 
 	/**/
 

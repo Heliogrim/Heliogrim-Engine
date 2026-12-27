@@ -69,7 +69,11 @@ Opt<ActorRef<>> spawnActorImpl(TypedAssetGuid<engine::assets::StaticGeometry> as
 
 	/**/
 
-	volatileActor->getRootComponent()->getLocalTransform().location() = location_;
+	auto root = volatileActor->getRootComponent();
+	auto next = root->getLocalTransform();
+	next.setLocation(math::Location { location_ });
+	root->setLocalTransform(next);
+
 	auto actorRef = universe.addActor(VolatileActor<> { ::hg::move(volatileActor) });
 
 	/**/

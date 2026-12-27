@@ -77,7 +77,11 @@ Opt<ActorRef<>> spawnActorImpl(SpawnShapeActor::ShapeType shapeType_, ref<const 
 
 	/**/
 
-	volatileActor->getRootComponent()->getLocalTransform().location() = location_;
+	auto root = volatileActor->getRootComponent();
+	auto next = root->getLocalTransform();
+	next.setLocation(math::Location { location_ });
+	root->setLocalTransform(next);
+
 	auto actorRef = universe.addActor(::hg::move(volatileActor));
 
 	/**/
