@@ -155,8 +155,12 @@ namespace hg::test {
 		EXPECT_EQ(inputs.scene.bounds, Vector<u32> { 0u });
 		s.tables.withhold(inputs.scene);
 		EXPECT_TRUE(inputs.scene.bounds.empty());
-		EXPECT_TRUE(s.tables.boundsOf(0u).has_value());
-		requeueSceneTables(s.tables, s.geometry, std::move(inputs));
+		// the GPU keeps the old box as well
+		ASSERT_EQ(inputs.scene.nodes.blocks, Vector<u32> { 0u });
+		EXPECT_LT(inputs.scene.nodes.statics[0].bounds.max.x, 2.F);
+		inputs.scattered = true;
+		ASSERT_TRUE(acceptSceneTables(s.tables, s.geometry, std::move(inputs)));
+		EXPECT_LT(s.tables.boundsOf(0u)->max.x, 2.F);
 
 		EXPECT_EQ(s.draw(), Vector<u32> { 0u });
 		EXPECT_GT(s.tables.boundsOf(0u)->max.x, 50.F);

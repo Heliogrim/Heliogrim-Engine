@@ -7,5 +7,6 @@ export import :CameraRelative;
 export import :GpuSceneTables;
 export import :InstanceSeam;
 export import :Morton;
+export import :Nodes;
 export import :Records;
 export import :Views;
