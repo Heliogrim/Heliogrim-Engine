@@ -600,6 +600,51 @@ namespace AccelLang {
 		EXPECT_TRUE(message.contains("array element 1 is 'f32vec2', expected 'f32vec3'")) << message;
 	}
 
+	namespace {
+		/* the message for a stage that builds `value_`, "" when it checks */
+		[[nodiscard]] String structMessage(StringView value_) {
+			return messageOf(
+				"struct S { f32vec3 color; f32 rough; }\nstruct Outer { S inner; f32 scale; }\nfn main() {\n\tlet s = " +
+				String(value_) + ";\n}\n"
+			);
+		}
+	}
+
+	TEST(TypecheckTest, StructConstructorMatchesItsMembers) {
+		EXPECT_EQ(structMessage("S(f32vec3(1.0), 0.5)"), "");
+		// an integer literal adapts to the member, as in an array constructor
+		EXPECT_EQ(structMessage("S(f32vec3(1.0), 1)"), "");
+		EXPECT_EQ(structMessage("Outer(S(f32vec3(1.0), 0.5), 2.0)"), "");
+	}
+
+	TEST(TypecheckTest, StructConstructorCountMismatchIsDiagnostic) {
+		EXPECT_EQ(structMessage("S(f32vec3(1.0))"), "struct 'S' of 2 members constructed from 1 values");
+		EXPECT_EQ(structMessage("S(f32vec3(1.0), 0.5, 0.5)"), "struct 'S' of 2 members constructed from 3 values");
+		EXPECT_EQ(structMessage("S()"), "struct 'S' of 2 members constructed from 0 values");
+		EXPECT_EQ(structMessage("S(S(f32vec3(1.0), 0.5))"), "struct 'S' of 2 members constructed from 1 values");
+	}
+
+	TEST(TypecheckTest, StructConstructorMemberTypeMismatchIsDiagnostic) {
+		EXPECT_EQ(structMessage("S(f32vec3(1.0), true)"), "member 'rough' of 'S' is 'bool', expected 'f32'");
+		EXPECT_EQ(structMessage("S(0.5, 0.5)"), "member 'color' of 'S' is 'f32', expected 'f32vec3'");
+	}
+
+	TEST(TypecheckTest, StructConstructorDoesNotRepeatAnArgumentError) {
+		const auto res = parseModule(
+			"M",
+			"struct S { f32 rough; }\nfn main() {\n\tlet s = S(missing);\n}\n",
+			EntryKind::eFragment,
+			ModuleResolver { noIncludes }
+		);
+		ASSERT_FALSE(res.has_value());
+		EXPECT_EQ(res.error().size(), 1uz);
+	}
+
+	TEST(TypecheckTest, NestedStructConstructorIsChecked) {
+		EXPECT_EQ(structMessage("Outer(S(f32vec3(1.0), true), 2.0)"), "member 'rough' of 'S' is 'bool', expected 'f32'");
+		EXPECT_EQ(structMessage("Outer(f32vec3(1.0), 2.0)"), "member 'inner' of 'Outer' is 'f32vec3', expected 'S'");
+	}
+
 	TEST(TypecheckTest, TernaryBranchTypesMustMatch) {
 		(void)parseOk("fn F(a: f32) -> f32vec3 {\n\treturn a > 0.5 ? f32vec3(0.0, 0.0, 1.0) : f32vec3(1.0, 0.0, 0.0);\n}\n");
 		const auto message = firstMessage("fn F(a: f32) -> f32vec3 {\n\treturn a > 0.5 ? f32vec3(1.0) : f32vec2(1.0);\n}\n");

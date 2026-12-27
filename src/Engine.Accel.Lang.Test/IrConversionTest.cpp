@@ -136,6 +136,21 @@ namespace AccelLang {
 		EXPECT_EQ(codesOf("let f: f32 = 1.0;\nlet v = s32vec2(s32(f), 1);"), "");
 	}
 
+	TEST(IrConversionTest, StructMembersConvertExplicitly) {
+		const auto res = parseModule(
+			"M",
+			"struct S { f32 rough; }\nfn main() {\n\tlet i: s32 = 1;\n\tlet s = S(i);\n}\n",
+			EntryKind::eFragment,
+			ModuleResolver { noIncludes }
+		);
+		ASSERT_FALSE(res.has_value());
+		ASSERT_EQ(res.error().size(), 1uz);
+		const auto& d = res.error().front();
+		EXPECT_EQ(d.code()->key, "implicit-conversion");
+		ASSERT_FALSE(d.fixes().empty());
+		EXPECT_NE(d.fixes().front().title.find("f32(i)"), String::npos) << d.fixes().front().title;
+	}
+
 	TEST(IrConversionTest, BitcastIsReserved) {
 		EXPECT_EQ(codesOf("let bitcast = 1;"), "reserved-name ");
 	}

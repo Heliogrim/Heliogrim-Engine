@@ -1072,9 +1072,9 @@ namespace AccelLang {
 		ASSERT_EQ(later->warnings.size(), 1uz);
 		EXPECT_TRUE(mentions(later->warnings.front(), "constructor")) << later->warnings.front().message();
 
-		const auto converted = cutToOpacity(surfaceOf("\treturn Surface(sample(t, smp, uv).rgb, 1);\n"));
-		ASSERT_EQ(converted.warnings.size(), 1uz);
-		EXPECT_TRUE(mentions(converted.warnings.front(), "constructor")) << converted.warnings.front().message();
+		// the literal adapts to the member, so nothing holds the constructor
+		const auto literal = cutToOpacity(surfaceOf("\treturn Surface(sample(t, smp, uv).rgb, 1);\n"));
+		EXPECT_TRUE(literal.warnings.empty());
 	}
 
 	TEST(SliceTest, ResultWarnsForEveryTernaryReturn) {
