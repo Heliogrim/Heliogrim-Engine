@@ -785,6 +785,30 @@ namespace {
 						}
 					}
 
+					if (valid(type) && _mod.types[type.index].kind == TypeKind::eStruct) {
+						const auto desc = _mod.types[type.index];
+						if (operands.size() != desc.fields.size()) {
+							error(
+								codes::asl("wrong-argument-count"),
+								"struct '" + desc.name + "' of " + std::to_string(desc.fields.size()) + " members constructed from " +
+								std::to_string(operands.size()) + " values"
+							);
+						}
+
+						for (auto i = 0uz; i < std::min(operands.size(), desc.fields.size()); ++i) {
+							const auto& member = desc.fields[i];
+							if (valid(types[i]) && not coerce(operands[i], member.type)) {
+								incompatible(
+									"member '" + member.name + "' of '" + desc.name + "' is " + ir::quotedType(_mod.types, types[i]) +
+									", expected " + ir::quotedType(_mod.types, member.type),
+									operands[i],
+									types[i],
+									member.type
+								);
+							}
+						}
+					}
+
 					if (valid(type) && _mod.types[type.index].kind == TypeKind::eMatrix) {
 						const auto desc = _mod.types[type.index];
 						const auto column = vectorOf(desc.scalar, desc.bits, desc.m);
