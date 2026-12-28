@@ -4,8 +4,7 @@
 
 #include <Engine.ACS/Archetype/ArchetypeDefinition.inl.hpp>
 
-#include "SpawnEngine.hpp"
-#include "TestArchetypes.hpp"
+#include "RelocationFixture.hpp"
 
 import Engine.ACS;
 import Engine.Common;
@@ -18,6 +17,8 @@ using namespace hg;
 using Body = HeliogrimApi::TestBody;
 
 namespace HeliogrimApi {
+	using ::hg::test::Relocation;
+
 	namespace {
 		[[nodiscard]] ptr<const std::byte> bytes(const ptr<const void> p_) noexcept {
 			return static_cast<const std::byte*>(p_);
@@ -54,40 +55,6 @@ namespace HeliogrimApi {
 						owner = reinterpret_cast<ptr<HierarchyComponent>>(to);
 					}
 				}
-			}
-		};
-
-		class Relocation :
-			public ::testing::Test {
-		protected:
-			void SetUp() override {
-				_engine = make_uptr<test_engine::SpawnEngine>();
-				_domain = registry().acquireDomain();
-				_actors = registry().createActors(&Body::actorClass(), 3uLL, _domain);
-			}
-
-			void TearDown() override {
-				// Tests destroy and move actors, so `_actors` may be stale; destroy what the domain still holds.
-				registry().debugDestroyLive(_domain);
-				_actors.clear();
-				_engine.reset();
-			}
-
-			uptr<test_engine::SpawnEngine> _engine;
-			engine::acs::DomainId _domain {};
-			Vector<ptr<Actor>> _actors;
-
-			[[nodiscard]] ref<engine::acs::Registry> registry() const noexcept {
-				return *engine::ActorModule::get()->getRegistry();
-			}
-
-			// Empties chunk 0, the only chunk, so every actor lands in a fresh chunk.
-			[[nodiscard]] engine::acs::RelocationTable moveAll() {
-				registry().relocation().enqueue(registry().debugMoveRequest(_domain, &Body::actorClass(), 0u).value());
-				auto tables = registry().relocation().apply();
-				EXPECT_EQ(tables.size(), 1uLL);
-				engine::acs::Epoch::bump();
-				return ::hg::move(tables.front());
 			}
 		};
 	}

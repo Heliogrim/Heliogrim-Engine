@@ -1,0 +1,139 @@
+#pragma once
+
+#include "ChangeClock.hpp"
+#include "ChangeNumber.hpp"
+#include "ChangeNumbers.hpp"
+#include "NumberHit.hpp"
+#include "NumberPage.hpp"
+
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Common;
+import std;
+#endif
+
+namespace hg {
+	class ComponentRange;
+	class HierarchyComponent;
+}
+
+namespace hg::engine::acs {
+	/**
+	 * Change numbers of the components of one domain, packed so that a reader scans them without opening an actor.
+	 * Places are given and released from any thread, for one actor at a time. The rest needs a sync point.
+	 */
+	class NumberStore {
+	private:
+		struct Run {
+		public:
+			ref<NumberPage> page;
+			u32 group;
+			// First place in the group.
+			u32 bit;
+		};
+
+	public:
+		explicit NumberStore(ref<const ChangeClock> clock_) noexcept;
+
+	private:
+		ptr<const ChangeClock> _clock;
+
+		// Actors of one domain may change their components in parallel.
+		concurrent::SpinMutex _lck;
+		// shortcut: pages stay until the domain goes, free empty ones once a domain shrinks for good
+		Vector<ptr<NumberPage>> _pages;
+		// Several pages each: the heap pays the alignment once per allocation.
+		Vector<Vector<NumberPage>> _slabs;
+		std::span<NumberPage> _spare;
+		// Entry `n - 1`: no page before this one has `n` neighbouring free places.
+		std::array<u32, NumberPage::groupSize> _firstFree {};
+
+	private:
+		// Marks `count_` neighbouring places as live. Shared ones form no run.
+		// Fatal without memory, the callers hold numbers that have no place meanwhile.
+		[[nodiscard]] Run claim(const u32 count_, const bool shared_) noexcept;
+
+		// Another thread may take the places afterwards.
+		void vacate(ref<NumberPage> page_, const u32 group_, const u32 places_) noexcept;
+
+		// The place must be claimed.
+		static void place(
+			ref<NumberPage> page_,
+			const u32 place_,
+			ref<HierarchyComponent> component_,
+			const ChangeNumbers numbers_
+		) noexcept;
+
+		// Gives the places of neighbours back together.
+		void releaseAll(const auto& components_) noexcept;
+
+		// Takes over the run of an actor as it is; false if they do not share one.
+		[[nodiscard]] bool moveRun(const ComponentRange components_, ref<NumberStore> from_);
+
+		// Adds the place behind the run of `parent_`, if it is free.
+		[[nodiscard]] Opt<Run> extend(ref<const HierarchyComponent> parent_);
+
+		[[nodiscard]] bool isShared(ref<const HierarchyComponent> component_) noexcept;
+
+	public:
+		/**
+		 * Gives the component a place; its address must stay until `rebind` or `release`.
+		 *
+		 * @param shared_ whether only its actor tells which components a change concerns
+		 */
+		void acquire(ref<HierarchyComponent> component_, const ChangeNumbers numbers_, const bool shared_);
+
+		/**
+		 * Gives all components of an actor places, together if possible. Numbers they have already move along.
+		 * No other thread may write to the actor meanwhile.
+		 *
+		 * @param from_ store of the places they have, if any
+		 */
+		void acquire(const ComponentRange components_, const ptr<NumberStore> from_);
+
+		/**
+		 * Gives a component that joined its actor a place, and moves the others only if they would not stay together.
+		 * No other thread may write to the actor meanwhile.
+		 *
+		 * @param components_ all components of the actor, with the new one
+		 */
+		void append(ref<HierarchyComponent> component_, const ComponentRange components_);
+
+		/** Later writes through the component record nothing. No-op without a place. */
+		void release(ref<HierarchyComponent> component_) noexcept;
+
+		/** Like `release` for each component, but the places of neighbours go together. */
+		void release(const ComponentRange components_) noexcept;
+
+		/**
+		 * Takes the places of components that left their actor. No other thread may write to the actor meanwhile.
+		 *
+		 * @param rest_ the components that stay
+		 */
+		void release(const std::span<const ptr<HierarchyComponent>> components_, const ComponentRange rest_);
+
+		/**
+		 * Call it after an actor moved in memory. Later writes through the old addresses record nothing.
+		 *
+		 * @param components_ at the new address
+		 * @param distance_ from the old to the new address, in bytes
+		 */
+		static void rebind(const ComponentRange components_, const std::ptrdiff_t distance_) noexcept;
+
+		/** @returns numbers that are not newer for any reader */
+		[[nodiscard]] ChangeNumbers unchanged() const noexcept;
+
+		[[nodiscard]] u32 pageCount() const noexcept;
+
+		/**
+		 * Sync points only: no writer runs.
+		 *
+		 * @returns the count of entries written to `out_`, which must hold `NumberPage::capacity`
+		 */
+		[[nodiscard]] u32 collect(
+			const u32 page_,
+			const ChangeNumber seen_,
+			const ChangeNumber now_,
+			const std::span<NumberHit> out_
+		) const noexcept;
+	};
+}

@@ -7,6 +7,7 @@
 #include "Class/ActorClass.hpp"
 #include "../ActorModule.hpp"
 #include "../Registry.hpp"
+#include "../Change/NumberStore.hpp"
 #include "../Component/HierarchyComponent.hpp"
 
 import Engine.Asserts;
@@ -133,6 +134,12 @@ void Actor::scheduleComponentRelease(mref<ptr<LogicComponent>> component_) const
 	engine::ActorModule::get()->getRegistry()->releaseActorComponent(VolatileComponent<> { ::hg::move(component_) });
 }
 
+void Actor::placeNumbers(ref<HierarchyComponent> component_) {
+	if (_numbers != nullptr) {
+		_numbers->append(component_, getComponents());
+	}
+}
+
 void Actor::destroyBranch(ref<HierarchyComponent> component_) {
 	// A callback for one component of a branch may destroy another one, which left the set with the branch.
 	if (not _components.contains(&component_)) {
@@ -154,6 +161,9 @@ void Actor::destroyBranch(ref<HierarchyComponent> component_) {
 	// The components are released below; cached component refs must not serve them.
 	engine::acs::Epoch::bump();
 
+	if (_numbers != nullptr) {
+		_numbers->release(branch, getComponents());
+	}
 	for (auto* const entry : branch | std::views::reverse) {
 		if (_universe.has_value()) {
 			scheduleComponentRemoval(clone(entry));
@@ -222,6 +232,7 @@ bool Actor::addComponent(mref<VolatileComponent<HierarchyComponent>> component_,
 		auto* const component = ::hg::move(component_).release();
 		_rootComponent = Some<ref<HierarchyComponent>>(*component);
 		_components.insert(component);
+		placeNumbers(*component);
 		return true;
 	}
 
@@ -231,7 +242,9 @@ bool Actor::addComponent(mref<VolatileComponent<HierarchyComponent>> component_,
 		_components.contains(component_->getParentComponent())
 	);
 
-	_components.insert(::hg::move(component_).release());
+	auto* const component = ::hg::move(component_).release();
+	_components.insert(component);
+	placeNumbers(*component);
 	return true;
 }
 

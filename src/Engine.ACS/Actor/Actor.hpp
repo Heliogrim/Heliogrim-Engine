@@ -9,7 +9,6 @@
 #include "ComponentRange.hpp"
 #include "Class/ActorClass.hpp"
 #include "../ActorModule.hpp"
-#include "../Handle/Epoch.hpp"
 #include "../Handle/Handle.hpp"
 #include "../Serialization/SelectScheme.hpp"
 
@@ -27,6 +26,10 @@ namespace hg::engine::core {
 
 namespace hg::engine::serialization {
 	class StructScopedSlot;
+}
+
+namespace hg::engine::acs {
+	class NumberStore;
 }
 
 namespace hg {
@@ -161,6 +164,8 @@ namespace hg {
 
 		// Key in a handle domain; written by the registry only.
 		engine::acs::Handle _handle {};
+		// Places of the components' change numbers; nullptr without a key.
+		ptr<engine::acs::NumberStore> _numbers = nullptr;
 
 	public:
 		/**
@@ -188,6 +193,9 @@ namespace hg {
 		void scheduleComponentRemoval(mref<ptr<HierarchyComponent>> component_);
 
 		void scheduleComponentRelease(mref<ptr<LogicComponent>> component_) const;
+
+		// Call it once the component is in the set.
+		void placeNumbers(ref<HierarchyComponent> component_);
 
 		void destroyBranch(ref<HierarchyComponent> component_);
 
@@ -262,6 +270,7 @@ namespace hg {
 			return addComponent<Component_>({ .parent = _rootComponent });
 		}
 
+		// No other thread may set a value on this actor meanwhile: the change numbers of its components move.
 		[[nodiscard]] bool addComponent(_In_ mref<VolatileComponent<HierarchyComponent>> component_, _In_ Opt<ref<const AddComponentOptions>> options_);
 
 		/**
@@ -284,6 +293,7 @@ namespace hg {
 		}
 
 		// Destroys the components below it as well.
+		// No other thread may set a value on this actor meanwhile: the change numbers of its components move.
 		template <IsConstructibleComponent Component_>
 		void destroyComponent(ref<Component_> component_) {
 			rejectSealed("Actor::destroyComponent: sealed archetype actor rejects runtime component removal");
@@ -309,6 +319,8 @@ namespace hg {
 		// Test-only: positions the serial counter to reach exhaustion.
 		void debugSetNextSerial(const u32 next_) noexcept;
 	};
+
+	static_assert(sizeof(Actor) <= 208uLL + sizeof(ptr<engine::acs::NumberStore>));
 
 	/**/
 

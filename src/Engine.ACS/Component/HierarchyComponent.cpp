@@ -1,5 +1,6 @@
 #include "HierarchyComponent.hpp"
 
+#include "../Change/NumberPage.hpp"
 #include "../Cluster/RelocationTable.hpp"
 
 import Engine.Common;
@@ -180,8 +181,8 @@ void HierarchyComponent::setLocalTransform(ref<const Transform> next_) noexcept 
 }
 
 void HierarchyComponent::setLocalTransforms(
-	std::span<const ptr<HierarchyComponent>> components_,
-	std::span<const Transform> next_
+	const std::span<const ptr<HierarchyComponent>> components_,
+	const std::span<const Transform> next_
 ) noexcept {
 	::hg::assertrt(components_.size() == next_.size());
 
@@ -214,6 +215,14 @@ void HierarchyComponent::setRelativeLocationAndRotator(
 
 cref<Transform> HierarchyComponent::getLocalTransform() const noexcept {
 	return _localTransform;
+}
+
+u32 HierarchyComponent::transformChanged() const noexcept {
+	return _numbers != nullptr ? _numbers->transform : 0u;
+}
+
+u32 HierarchyComponent::renderChanged() const noexcept {
+	return _numbers != nullptr ? _numbers->render : 0u;
 }
 
 HierarchyComponent::UniverseTransform HierarchyComponent::getUniverseTransform() const noexcept {
