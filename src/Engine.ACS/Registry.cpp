@@ -1,5 +1,6 @@
 #include "Registry.hpp"
 
+#include <xmmintrin.h>
 #include <Engine.Common/__macro.hpp>
 
 #include "Actor/Actor.hpp"
@@ -15,7 +16,31 @@ using namespace hg::engine::acs;
 using namespace hg;
 
 namespace {
+	// Components opened ahead of the visited one.
+	constexpr u32 prefetchDistance = 12u;
+
+	struct ChangedComponent {
+	public:
+		u32 depth = 0u;
+		ptr<HierarchyComponent> component = nullptr;
+		ChangeKinds kinds {};
+	};
+
 	[[nodiscard]] ptr<Actor> actorAt(const ptr<std::byte> slot_, ref<const ActorClass> class_) noexcept;
+
+	void prefetch(ref<const HierarchyComponent> component_) noexcept;
+
+	/** Of an actor's components with a newer number only the first one visits the actor. */
+	[[nodiscard]] bool leadsChange(ref<const HierarchyComponent> component_, const ChangeNumber seen_, const ChangeNumber now_) noexcept;
+
+	// `changed_` is scratch, kept by the caller so that visiting an actor does not allocate.
+	void visitChanged(
+		ref<const Actor> actor_,
+		const ChangeNumber seen_,
+		const ChangeNumber now_,
+		ref<Vector<ChangedComponent>> changed_,
+		const FnRef<void(ref<HierarchyComponent>, ChangeKinds)> fn_
+	);
 }
 
 Registry::Registry() :
@@ -218,6 +243,40 @@ u32 Registry::debugMovedCount() const noexcept {
 	return static_cast<u32>(_moved.size());
 }
 
+void Registry::forEachChanged(
+	const ChangeNumber seen_,
+	const FnRef<void(ref<HierarchyComponent>, ChangeKinds)> fn_
+) const {
+	const auto now = _changes.now();
+	Vector<ChangedComponent> changed {};
+	std::array<NumberHit, NumberPage::capacity> hits;
+	for (const auto& [id, domain] : _domains) {
+		if (id == volatileDomain) {
+			continue;
+		}
+
+		for (u32 page = 0u; page < domain->numbers.pageCount(); ++page) {
+			const auto count = domain->numbers.collect(page, seen_, now, hits);
+			for (u32 index = 0u; index < count + prefetchDistance; ++index) {
+				if (index < count) {
+					prefetch(*hits[index].component);
+				}
+				if (index < prefetchDistance) {
+					continue;
+				}
+
+				const auto& hit = hits[index - prefetchDistance];
+				if (not hit.shared) {
+					fn_(*hit.component, hit.kinds);
+
+				} else if (leadsChange(*hit.component, seen_, now)) {
+					visitChanged(*hit.component->getOwner(), seen_, now, changed, fn_);
+				}
+			}
+		}
+	}
+}
+
 ref<Housekeeping> Registry::housekeeping() noexcept {
 	return _housekeeping;
 }
@@ -281,6 +340,65 @@ namespace {
 	[[nodiscard]] ptr<Actor> actorAt(const ptr<std::byte> slot_, ref<const ActorClass> class_) noexcept {
 		// See the shortcut in ArchetypeDefinition: the Actor base sits at offset 0 of the archetype type.
 		return std::launder(reinterpret_cast<ptr<Actor>>(slot_ + class_.desc().actorOffset));
+	}
+
+	void prefetch(ref<const HierarchyComponent> component_) noexcept {
+		const auto* const bytes = reinterpret_cast<ptr<const char>>(&component_);
+		for (auto line = 0uLL; line < 4uLL; ++line) {
+			_mm_prefetch(bytes + line * 64uLL, _MM_HINT_T0);
+		}
+	}
+
+	bool leadsChange(
+		ref<const HierarchyComponent> component_,
+		const ChangeNumber seen_,
+		const ChangeNumber now_
+	) noexcept {
+		for (const auto* const at : component_.getOwner()->getComponents()) {
+			// The number of a page that is skipped may be so old that it looks new again.
+			if (not NumberStore::mayBeNewer(*at, seen_)) {
+				continue;
+			}
+
+			if (isNewer(at->transformChanged(), seen_, now_) || isNewer(at->renderChanged(), seen_, now_)) {
+				return at == &component_;
+			}
+		}
+		return false;
+	}
+
+	void visitChanged(
+		ref<const Actor> actor_,
+		const ChangeNumber seen_,
+		const ChangeNumber now_,
+		ref<Vector<ChangedComponent>> changed_,
+		const FnRef<void(ref<HierarchyComponent>, ChangeKinds)> fn_
+	) {
+		changed_.clear();
+		for (auto* const component : actor_.getComponents()) {
+			ChangeKinds kinds {
+				.transform = false,
+				.render = NumberStore::mayBeNewer(*component, seen_) && isNewer(component->renderChanged(), seen_, now_)
+			};
+			auto depth = 0u;
+			for (ptr<const HierarchyComponent> at = component; at != nullptr; at = at->getParentComponent()) {
+				kinds.transform |= NumberStore::mayBeNewer(*at, seen_) && isNewer(at->transformChanged(), seen_, now_);
+				++depth;
+			}
+
+			if (kinds.transform || kinds.render) {
+				changed_.emplace_back(depth, component, kinds);
+			}
+		}
+
+		// An archetype actor lists parents first, the component set of a dynamic actor has no order.
+		if (actor_.getArchetype() == nullptr) {
+			std::ranges::sort(changed_, {}, &ChangedComponent::depth);
+		}
+
+		for (const auto& entry : changed_) {
+			fn_(*entry.component, entry.kinds);
+		}
 	}
 }
 
@@ -536,6 +654,8 @@ Vector<ptr<Actor>> Registry::createActors(const ptr<const ActorClass> class_, co
 ptr<Actor> Registry::moveActor(const ptr<Actor> actor_, const DomainId domain_) {
 	// Moving a mounted actor into volatileDomain would be detach (ruling 55).
 	::hg::assertd(domain_ != volatileDomain);
+	// A joined actor keeps its domain; readers of its universe hold on to where it lives.
+	::hg::assertd(not actor_->getUniverse().has_value() || actor_->_handle.domain() == domain_);
 
 	if (actor_->getArchetype() == nullptr) {
 		// Pooled: the actor stays, its key moves; the uid is kept (ruling 54).

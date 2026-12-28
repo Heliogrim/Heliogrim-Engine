@@ -122,6 +122,9 @@ namespace hg::engine::acs {
 		/** @returns numbers that are not newer for any reader */
 		[[nodiscard]] ChangeNumbers unchanged() const noexcept;
 
+		/** @returns false if no component on the page of `component_` changed after `seen_`, or without a place */
+		[[nodiscard]] static bool mayBeNewer(ref<const HierarchyComponent> component_, const ChangeNumber seen_) noexcept;
+
 		[[nodiscard]] u32 pageCount() const noexcept;
 
 		/**
