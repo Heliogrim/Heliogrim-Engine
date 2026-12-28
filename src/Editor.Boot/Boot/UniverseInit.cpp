@@ -117,6 +117,7 @@ void editor::boot::initPrimaryUniverse() {
 	engine->addUniverse(clone(universe));
 	universe->commitLevel(*level.get());
 
+	universe->setSimulating(false);
 	primary->getUniverseContext().setCurrentUniverse(std::move(universe));
 }
 
