@@ -71,13 +71,19 @@ bool ContactListenerImpl::optedIn(const JPH::BodyID first_, const JPH::BodyID se
 	return (_optIn[first_.GetIndex()] | _optIn[second_.GetIndex()]) != 0u;
 }
 
-ActivationListenerImpl::ActivationListenerImpl(ref<ContactBuffers<ActivationRecord>> buffers_) noexcept :
-	_buffers(buffers_) {}
+ActivationListenerImpl::ActivationListenerImpl(
+	ref<Vector<SleepMark>> sleepMarks_,
+	ref<ContactBuffers<u32>> sleepers_
+) noexcept :
+	_sleepMarks(sleepMarks_),
+	_sleepers(sleepers_) {}
 
-void ActivationListenerImpl::OnBodyActivated(ref<const JPH::BodyID> body_, JPH::uint64) {
-	_buffers.push(ActivationRecord { .body = BodyHandle { body_.GetIndexAndSequenceNumber() }, .active = true });
-}
+void ActivationListenerImpl::OnBodyActivated(ref<const JPH::BodyID>, const JPH::uint64) {}
 
-void ActivationListenerImpl::OnBodyDeactivated(ref<const JPH::BodyID> body_, JPH::uint64) {
-	_buffers.push(ActivationRecord { .body = BodyHandle { body_.GetIndexAndSequenceNumber() }, .active = false });
+void ActivationListenerImpl::OnBodyDeactivated(ref<const JPH::BodyID> body_, const JPH::uint64) {
+
+	const auto index = body_.GetIndex();
+	if (std::exchange(_sleepMarks[index], SleepMark::eAsleep) == SleepMark::eNone) {
+		_sleepers.push(index);
+	}
 }

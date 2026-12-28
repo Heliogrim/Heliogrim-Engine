@@ -9,13 +9,9 @@ import std;
 #endif
 
 namespace hg::engine::physics {
-	struct ActivationRecord {
-		BodyHandle body;
-		bool active;
-	};
-
 	/**
-	 * Per-writer record buffers of one step; `Record_` is `ContactRecord` or `ActivationRecord`.
+	 * Per-writer record buffers, filled between two drains.
+	 * `Record_` is `ContactRecord` or the `u32` index of a body that fell asleep.
 	 *
 	 * A scheduler worker writes the slot of its dense worker slot without a lock; the Debug build asserts that one thread owns it.
 	 * Every other thread (the stepping caller, Jolt's own pool) shares the one extra slot under a spin lock; no callback suspends.
@@ -66,5 +62,5 @@ namespace hg::engine::physics {
 
 	extern template class ContactBuffers<ContactRecord>;
 
-	extern template class ContactBuffers<ActivationRecord>;
+	extern template class ContactBuffers<u32>;
 }

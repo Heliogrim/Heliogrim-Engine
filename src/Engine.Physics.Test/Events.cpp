@@ -6,6 +6,7 @@
 #include "../Engine.Physics.Jolt/ContactBuffers.hpp"
 #include "../Engine.Physics.Jolt/FiberJobSystem.hpp"
 #include "../Engine.Physics.Jolt/Listeners.hpp"
+#include "../Engine.Physics.Jolt/SleepMark.hpp"
 
 /**/
 
@@ -234,9 +235,10 @@ namespace hg::test {
 
 			auto optIn = Vector<u8>(64uz, 1u);
 			auto contacts = ContactBuffers<ContactRecord> { 0u };
-			auto activations = ContactBuffers<ActivationRecord> { 0u };
+			auto sleepMarks = Vector<SleepMark>(64uz, SleepMark::eNone);
+			auto sleepers = ContactBuffers<u32> { 0u };
 			auto contactListener = ContactListenerImpl { optIn, contacts };
-			auto activationListener = ActivationListenerImpl { activations };
+			auto activationListener = ActivationListenerImpl { sleepMarks, sleepers };
 			world.system.SetContactListener(&contactListener);
 			world.system.SetBodyActivationListener(&activationListener);
 
@@ -244,19 +246,16 @@ namespace hg::test {
 				std::ignore = world.step();
 
 				auto contactBatch = Vector<ContactRecord> {};
-				auto activationBatch = Vector<ActivationRecord> {};
 				std::ignore = contacts.drain(contactBatch);
-				std::ignore = activations.drain(activationBatch);
 
 				for (const auto& record : contactBatch) {
 					if (record.kind == ContactKind::eRemoved) {
 						result.removed.push_back(step);
 					}
 				}
-				for (const auto& record : activationBatch) {
-					if (not record.active && record.body.bits == box.GetIndexAndSequenceNumber()) {
-						result.deactivated.push_back(step);
-					}
+
+				if (std::exchange(sleepMarks[box.GetIndex()], SleepMark::eNone) == SleepMark::eAsleep) {
+					result.deactivated.push_back(step);
 				}
 			}
 

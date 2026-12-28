@@ -19,6 +19,7 @@
 #include "Listeners.hpp"
 #include "PhysicsTempAllocator.hpp"
 #include "ShapeFactoryState.hpp"
+#include "SleepMark.hpp"
 
 /**/
 
@@ -72,14 +73,15 @@ struct PhysicsWorld::State {
 		origin(desc_.origin),
 		limits(validated(desc_.limits)),
 		temp(desc_.limits.tempBlockBytes()),
-		optIn(desc_.limits.maxBodies, 0u),
+		live(desc_.limits.maxBodies),
 		tiers(desc_.limits.maxBodies),
-		marks(desc_.limits.maxBodies, 0u),
+		optIn(desc_.limits.maxBodies, 0u),
 		contacts(workerCount(), desc_.limits.maxContactEventsPerStep),
-		// two flips per body and step; adds, removals and wakes between two drains share this room
-		activations(workerCount(), static_cast<u32>(2uLL * desc_.limits.maxBodies)),
 		contactListener(optIn, contacts),
-		activationListener(activations) {
+		marks(desc_.limits.maxBodies, 0u),
+		sleepMarks(desc_.limits.maxBodies, SleepMark::eNone),
+		sleepers(workerCount(), desc_.limits.maxBodies),
+		activationListener(sleepMarks, sleepers) {
 		system.Init(
 			limits.maxBodies,
 			limits.maxBodyMutexes,
@@ -97,26 +99,37 @@ public:
 	ref<PhysicsBackend> backend;
 	math::WorldPosition origin;
 	PhysicsWorldLimits limits;
-	u32 liveBodies = 0u;
-	/** Bodies that exist but are outside the broad phase. */
-	u32 frozenBodies = 0u;
+
 	JphPhysicsSystemHooks hooks = JphPhysicsSystemHooks {};
 	PhysicsTempAllocator temp;
 	JPH::PhysicsSystem system = JPH::PhysicsSystem {};
+
+	u32 liveBodies = 0u;
+	/** Bodies that exist but are outside the broad phase. */
+	u32 frozenBodies = 0u;
+	/** Handle of the living body per body index, `invalidBody` is none; written by `createBody` and `destroyBody`. */
+	Vector<BodyHandle> live;
+
+	/** Tier state per body index; written by `createBody` and the step boundary, read by `tier` and `requestTier`. */
+	Vector<BodyTierState> tiers;
+	/** Pending `requestTier` calls by handle bits, the last request of a body wins; applied at the start of `step`. */
+	DenseMap<u32, BodyTier> requests;
+
 	u64 stepCounter = 0uLL;
 	/** Contact-event opt-in per body index; written by `createBody`, never cleared, read during `Update` only. */
 	Vector<u8> optIn;
-	/** Tier state per body index; written by `createBody` and the step boundary, read by `tier` and `requestTier`. */
-	Vector<BodyTierState> tiers;
+	ContactBuffers<ContactRecord> contacts;
+	ContactListenerImpl contactListener;
+
 	/** `drainCounter` of the last drain that listed the body, per body index; 0 is never. */
 	Vector<u32> marks;
 	u32 drainCounter = 1u;
-	/** Pending `requestTier` calls by handle bits, the last request of a body wins; applied at the start of `step`. */
-	DenseMap<u32, BodyTier> requests;
 	Vector<BodyHandle> moved;
-	ContactBuffers<ContactRecord> contacts;
-	ContactBuffers<ActivationRecord> activations;
-	ContactListenerImpl contactListener;
+
+	Vector<SleepMark> sleepMarks;
+	/** Indices with a mark other than `eNone`, each once, so no slot can pass its cap of `maxBodies`. */
+	ContactBuffers<u32> sleepers;
+	Vector<u32> slept;
 	ActivationListenerImpl activationListener;
 };
 
@@ -169,6 +182,9 @@ BodyHandle PhysicsWorld::createBody(ref<const BodyDesc> desc_) {
 	_state->tiers[id.GetIndex()] = BodyTierState { desc_.motion, desc_.tier, desc_.allowTierSwitch };
 	_state->marks[id.GetIndex()] = 0u;
 
+	const auto handle = BodyHandle { id.GetIndexAndSequenceNumber() };
+	_state->live[id.GetIndex()] = handle;
+
 	// A frozen body exists but stays out of the broad phase until a tier switch adds it.
 	if (desc_.tier != BodyTier::eFrozen) {
 		bodies.AddBody(
@@ -180,7 +196,7 @@ BodyHandle PhysicsWorld::createBody(ref<const BodyDesc> desc_) {
 	}
 
 	++_state->liveBodies;
-	return BodyHandle { id.GetIndexAndSequenceNumber() };
+	return handle;
 }
 
 void PhysicsWorld::destroyBody(const BodyHandle body_) {
@@ -197,6 +213,13 @@ void PhysicsWorld::destroyBody(const BodyHandle body_) {
 	}
 	bodies.DestroyBody(id);
 	_state->requests.erase(body_.bits);
+	_state->live[id.GetIndex()] = invalidBody;
+
+	// The index stays listed until the drain, so bodies that share it do not list it again.
+	auto& sleepMark = _state->sleepMarks[id.GetIndex()];
+	if (sleepMark == SleepMark::eAsleep) {
+		sleepMark = SleepMark::eListed;
+	}
 
 	--_state->liveBodies;
 }
@@ -298,13 +321,9 @@ BodyTier PhysicsWorld::tier(const BodyHandle body_) const {
 
 bool PhysicsWorld::alive(const BodyHandle body_) const noexcept {
 
-	// Bit 31 is never set in a Jolt id, and its BodyID constructor asserts on it.
-	if (not body_.valid() || (body_.bits & 0x80000000u) != 0u) {
-		return false;
-	}
-
-	// Jolt compares index and sequence number, so a recycled index does not revive an old handle.
-	return _state->system.GetBodyLockInterfaceNoLock().TryGetBody(JPH::BodyID { body_.bits }) != nullptr;
+	// The handle holds the sequence number, so a recycled index does not revive an old one.
+	const auto index = body_.bits & JPH::BodyID::cMaxBodyIndex;
+	return body_.valid() && index < _state->live.size() && _state->live[index] == body_;
 }
 
 void PhysicsWorld::drainEvents(ref<PhysicsEvents> out_) {
@@ -312,23 +331,13 @@ void PhysicsWorld::drainEvents(ref<PhysicsEvents> out_) {
 	auto& state = *_state;
 
 	out_.records.clear();
-	auto activations = Vector<ActivationRecord> {};
 	out_.overflowCount = state.contacts.drain(out_.records);
-	if (state.activations.drain(activations) != 0uLL) {
-		::hg::panic("PhysicsWorld::drainEvents() overflowed the activation buffer; the per-slot cap is 2 * PhysicsWorldLimits::maxBodies.");
-	}
 
-	// A body that fell asleep since the last drain is no longer active but may still have moved.
 	auto active = JPH::BodyIDVector {};
 	state.system.GetActiveBodies(JPH::EBodyType::RigidBody, active);
 	state.moved.clear();
 	++state.drainCounter;
 	const auto list = [&](const BodyHandle body_) {
-		// alive before marking: a destroyed body must not claim the mark of a new one on its index
-		if (not alive(body_)) {
-			return;
-		}
-
 		auto& mark = state.marks[JPH::BodyID { body_.bits }.GetIndex()];
 		if (mark != state.drainCounter) {
 			mark = state.drainCounter;
@@ -338,9 +347,16 @@ void PhysicsWorld::drainEvents(ref<PhysicsEvents> out_) {
 	for (const auto id : active) {
 		list(BodyHandle { id.GetIndexAndSequenceNumber() });
 	}
-	for (const auto& record : activations) {
-		if (not record.active) {
-			list(record.body);
+
+	// A body that fell asleep since the last drain is no longer active but may still have moved.
+	state.slept.clear();
+	if (state.sleepers.drain(state.slept) != 0uLL) {
+		::hg::panic("PhysicsWorld::drainEvents() lost a body that fell asleep; a body index was listed twice.");
+	}
+
+	for (const auto index : state.slept) {
+		if (std::exchange(state.sleepMarks[index], SleepMark::eNone) == SleepMark::eAsleep) {
+			list(state.live[index]);
 		}
 	}
 
@@ -359,12 +375,11 @@ void PhysicsWorld::drainEvents(ref<PhysicsEvents> out_) {
 	}
 
 	// Sleep rule: Jolt reports the removal one step after the pair fell asleep; a removal with an active or destroyed body is real.
-	const auto& bodies = state.system.GetBodyInterface();
+	const auto& lockInterface = state.system.GetBodyLockInterfaceNoLock();
 	const auto resting = [&](const BodyHandle body_) {
-		const auto id = JPH::BodyID { body_.bits };
+		const auto body = lockInterface.TryGetBody(JPH::BodyID { body_.bits });
 		// A body outside the broad phase (frozen) is not at rest: its pairs ended, so the removal is real.
-		return alive(body_) && bodies.IsAdded(id) &&
-			(bodies.GetMotionType(id) == JPH::EMotionType::Static || not bodies.IsActive(id));
+		return body != nullptr && body->IsInBroadPhase() && (body->IsStatic() || not body->IsActive());
 	};
 	std::erase_if(
 		out_.records,
