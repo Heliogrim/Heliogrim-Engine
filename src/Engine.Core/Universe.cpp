@@ -65,6 +65,14 @@ bool engine::core::Universe::hasCellStreaming() const noexcept {
 	return _cellStreaming != nullptr;
 }
 
+void engine::core::Universe::setSimulating(const bool simulating_) noexcept {
+	_simulating = simulating_;
+}
+
+bool engine::core::Universe::isSimulating() const noexcept {
+	return _simulating;
+}
+
 void engine::core::Universe::commitLevel(ref<core::Level> level_) {
 
 	level_.setOwnerUniverse(Some<ref<Universe>>(*this));

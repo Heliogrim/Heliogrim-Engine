@@ -74,6 +74,17 @@ namespace hg::engine::core {
 		[[nodiscard]] bool hasCellStreaming() const noexcept;
 
 	private:
+		bool _simulating = true;
+
+	public:
+		/**
+		 * Must not overlap a running frame; set it before the universe becomes current.
+		 */
+		void setSimulating(const bool simulating_) noexcept;
+
+		[[nodiscard]] bool isSimulating() const noexcept;
+
+	private:
 		// Question: Should we use Arc<ExclusiveResource< ...<core::Level> >> instead?
 		DenseSet<Arci<core::Level>> _levels;
 		Opt<Arci<core::Level>> _rootLevel;
