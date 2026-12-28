@@ -73,21 +73,28 @@ namespace hg::test {
 	}
 
 	TEST_F(DestroyComponent, DestroysTheWholeSubtree) {
+		auto* const former = addChild(_root);
 		auto* const top = addChild(_root);
+		auto* const sibling = addChild(_root);
+		auto* const nephew = addChild(sibling);
 		for (auto i = 0uLL; i < 2uLL; ++i) {
 			auto* const branch = addChild(top);
 			for (auto j = 0uLL; j < 2uLL; ++j) {
 				::hg::discard = addChild(addChild(branch));
 			}
 		}
-		ASSERT_EQ(_context->live.size(), 12uLL);
+		// Its place in the set goes to the last component, so the set is no longer in the order of adding.
+		_actor->destroyComponent(*former);
+		ASSERT_EQ(_context->live.size(), 14uLL);
 
 		_actor->destroyComponent(*top);
 
-		EXPECT_EQ(_actor->getComponents().size(), 1uLL);
-		EXPECT_EQ(_context->live.size(), 1uLL);
+		EXPECT_EQ(_actor->getComponents().size(), 3uLL);
+		EXPECT_EQ(_context->live.size(), 3uLL);
 		EXPECT_TRUE(_context->live.contains(_root));
-		EXPECT_EQ(_context->removes, 11uLL);
+		EXPECT_TRUE(_context->live.contains(sibling));
+		EXPECT_TRUE(_context->live.contains(nephew));
+		EXPECT_EQ(_context->removes, 12uLL);
 	}
 
 	TEST_F(DestroyComponent, DestroyedRootMakesRoomForANewOne) {
@@ -109,4 +116,50 @@ namespace hg::test {
 		EXPECT_EQ(_context->live.size(), 1uLL);
 		EXPECT_TRUE(_context->live.contains(next));
 	}
+
+	TEST_F(DestroyComponent, CallbackMayDestroyInTheSameBranch) {
+		auto* const mid = addChild(_root);
+		auto* const first = addChild(mid);
+		auto* const second = addChild(mid);
+		_context->onRemove = [this, mid, first, second](const ptr<HierarchyComponent> removed_) {
+			for (auto* const other : { mid, first, second }) {
+				if (other != removed_ && _context->removes <= 3uLL) {
+					_actor->destroyComponent(*other);
+				}
+			}
+		};
+
+		_actor->destroyComponent(*mid);
+		_context->onRemove = nullptr;
+
+		EXPECT_EQ(_context->removes, 3uLL);
+		EXPECT_EQ(_actor->getComponents().size(), 1uLL);
+		EXPECT_TRUE(_context->live.contains(_root));
+	}
+
+	TEST_F(DestroyComponent, KeepsAChildOfAnotherActor) {
+		auto other = CreateActor();
+		auto& otherRoot = other->addComponent<HierarchyComponent>().value();
+		// Each is the second component of its actor.
+		auto& parent = other->addComponent<HierarchyComponent>({ .parent = Some(otherRoot) }).value();
+		auto* const mid = addChild(_root);
+		::hg::discard = addChild(mid);
+		auto* const child = addChild(_root);
+		// `addComponent` takes no parent of another actor.
+		child->relocate(
+			engine::acs::RelocationTable {
+				1u,
+				{ { reinterpret_cast<ptr<std::byte>>(_root), reinterpret_cast<ptr<std::byte>>(&parent) } }
+			}
+		);
+		ASSERT_EQ(child->getParentComponent(), &parent);
+
+		_actor->destroyComponent(*mid);
+
+		EXPECT_EQ(_actor->getComponents().size(), 2uLL);
+		EXPECT_TRUE(_context->live.contains(child));
+
+		_actor->destroyComponent(*child);
+	}
+
 }

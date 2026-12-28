@@ -189,6 +189,11 @@ namespace hg {
 
 		void scheduleComponentRelease(mref<ptr<LogicComponent>> component_) const;
 
+		void destroyBranch(ref<HierarchyComponent> component_);
+
+		// The component and everything below it, parents before children; empty if nothing is below it.
+		[[nodiscard]] Vector<ptr<HierarchyComponent>> branchOf(ref<HierarchyComponent> component_) const;
+
 	public:
 		struct AddComponentOptions {
 			/**
@@ -278,42 +283,12 @@ namespace hg {
 			return result;
 		}
 
+		// Destroys the components below it as well.
 		template <IsConstructibleComponent Component_>
 		void destroyComponent(ref<Component_> component_) {
 			rejectSealed("Actor::destroyComponent: sealed archetype actor rejects runtime component removal");
 
-			auto* const address = std::addressof(component_);
-			_components.erase(address);
-
-			/**/
-
-			const auto findChild = [this, address] {
-				return std::ranges::find(
-					_components.values(),
-					address,
-					[](const auto* const component_) { return component_->getParentComponent(); }
-				);
-			};
-
-			// Searched anew each time: destroying a child changes the set.
-			for (auto childIt = findChild(); childIt != _components.end(); childIt = findChild()) {
-				destroyComponent(**childIt);
-			}
-
-			if (_rootComponent.address() == address) {
-				_rootComponent = None;
-			}
-
-			/**/
-
-			if (_universe.has_value()) {
-				scheduleComponentRemoval(clone(address));
-			}
-
-			// The component is released below; cached component refs must not serve it.
-			engine::acs::Epoch::bump();
-
-			scheduleComponentRelease(address);
+			destroyBranch(component_);
 		}
 
 	public:
