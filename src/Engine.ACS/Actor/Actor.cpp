@@ -133,6 +133,73 @@ void Actor::scheduleComponentRelease(mref<ptr<LogicComponent>> component_) const
 	engine::ActorModule::get()->getRegistry()->releaseActorComponent(VolatileComponent<> { ::hg::move(component_) });
 }
 
+void Actor::destroyBranch(ref<HierarchyComponent> component_) {
+	// A callback for one component of a branch may destroy another one, which left the set with the branch.
+	if (not _components.contains(&component_)) {
+		return;
+	}
+
+	const std::array alone { &component_ };
+	const auto below = branchOf(component_);
+	const auto branch = below.empty()
+		? std::span<const ptr<HierarchyComponent>> { alone }
+		: std::span<const ptr<HierarchyComponent>> { below };
+	for (auto* const entry : branch) {
+		_components.erase(entry);
+	}
+	if (_rootComponent.address() == &component_) {
+		_rootComponent = None;
+	}
+
+	// The components are released below; cached component refs must not serve them.
+	engine::acs::Epoch::bump();
+
+	for (auto* const entry : branch | std::views::reverse) {
+		if (_universe.has_value()) {
+			scheduleComponentRemoval(clone(entry));
+		}
+		scheduleComponentRelease(entry);
+	}
+}
+
+Vector<ptr<HierarchyComponent>> Actor::branchOf(ref<HierarchyComponent> component_) const {
+	const auto parentOf = [](const ptr<const HierarchyComponent> entry_) { return entry_->getParentComponent(); };
+	if (not std::ranges::contains(_components.values(), &component_, parentOf)) {
+		return {};
+	}
+
+	const auto serialOf = [](const ptr<const HierarchyComponent> entry_) { return entry_->_serial; };
+	Vector<ptr<HierarchyComponent>> branch {};
+	branch.reserve(_components.size());
+	branch.push_back(&component_);
+	for (auto* const entry : _components.values()) {
+		if (entry->_serial > component_._serial) {
+			branch.push_back(entry);
+		}
+	}
+	if (not std::ranges::is_sorted(branch, {}, serialOf)) {
+		std::ranges::sort(branch, {}, serialOf);
+	}
+
+	// A parent is always added before its children, so one pass in serial order finds the whole branch.
+	auto count = 1uLL;
+	for (auto* const entry : std::span { branch }.subspan(1uLL)) {
+		const auto* const parent = entry->getParentComponent();
+		if (parent == nullptr) {
+			continue;
+		}
+
+		// The parent may belong to another actor and have the serial of a component of this one.
+		const auto found = std::span { branch }.first(count);
+		const auto at = hg::LowerBound(found, parent->_serial, {}, serialOf);
+		if (at != found.end() && *at == parent) {
+			branch[count++] = entry;
+		}
+	}
+	branch.resize(count);
+	return branch;
+}
+
 bool Actor::addComponent(mref<VolatileComponent<HierarchyComponent>> component_, Opt<ref<const AddComponentOptions>> options_) {
 
 	rejectSealed("Actor::addComponent: sealed archetype actor rejects runtime components");
