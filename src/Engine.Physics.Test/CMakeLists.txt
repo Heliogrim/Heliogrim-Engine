@@ -10,6 +10,7 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Physics.Components
 		${PROJECT_NAME}::Engine.ACS
 		${PROJECT_NAME}::Engine.Scene
+		${PROJECT_NAME}::Engine.Scene.Schedule
 		${PROJECT_NAME}::Engine.Reflect
 		${PROJECT_NAME}::Engine.Asserts
 		${PROJECT_NAME}::Engine.Async

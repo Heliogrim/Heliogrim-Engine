@@ -22,8 +22,8 @@ namespace hg::test {
 		UniquePtr<engine::Physics> _physics;
 
 	public:
-		SceneHarness() {
-			_engine = make_uptr<TestSchedulerEngine>(4u);
+		explicit SceneHarness(UniquePtr<TestSchedulerEngine> engine_ = make_uptr<TestSchedulerEngine>(4u)) :
+			_engine(std::move(engine_)) {
 			_engine->preInit();
 			_engine->init();
 			_engine->postInit();
