@@ -1105,7 +1105,11 @@ namespace hg::test {
 		}
 
 		void moveCube() {
-			sync([&] { cube->getLocalTransform().location() = math::Location { 1.F, 0.F, 0.F }; });
+			sync([&] {
+				auto next = cube->getLocalTransform();
+				next.setLocation(math::Location { 1.F, 0.F, 0.F });
+				cube->setLocalTransform(next);
+			});
 		}
 
 		void remove(ref<const StaticGeometryComponent> component_) {
