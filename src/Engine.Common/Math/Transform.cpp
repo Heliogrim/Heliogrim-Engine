@@ -29,6 +29,10 @@ ref<Transform> Transform::operator=(cref<Transform> other_) noexcept {
 	return *this;
 }
 
+bool Transform::operator==(ref<const Transform> other_) const noexcept {
+	return _location == other_._location && _rotator == other_._rotator && _scale == other_._scale;
+}
+
 cref<Location> Transform::location() const noexcept {
 	return _location;
 }

@@ -51,4 +51,24 @@ namespace Common {
 		EXPECT_NEAR(actual.y, 0.F, 1e-4F);
 		EXPECT_NEAR(std::abs(actual.z), 2.F, 1e-4F);
 	}
+
+	TEST(Transform, TransformEquality) {
+		using namespace hg::math;
+
+		const auto base = Transform { Location { 1.F, 2.F, 3.F }, Rotator { 0.1F, 0.2F, 0.3F }, Vector3f32 { 1.F } };
+
+		auto same = Transform { base };
+		auto moved = Transform { base };
+		auto turned = Transform { base };
+		auto scaled = Transform { base };
+
+		moved.setLocation(Location { 1.F, 2.F, 4.F });
+		turned.setRotator(Rotator { 0.1F, 0.5F, 0.3F });
+		scaled.setScale(Vector3f32 { 1.F, 1.F, 2.F });
+
+		EXPECT_TRUE(base == same);
+		EXPECT_FALSE(base == moved);
+		EXPECT_FALSE(base == turned);
+		EXPECT_FALSE(base == scaled);
+	}
 }
