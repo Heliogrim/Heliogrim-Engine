@@ -1,5 +1,8 @@
 #include "HierarchyComponent.hpp"
 
+#include "../ActorModule.hpp"
+#include "../Registry.hpp"
+#include "../Actor/Actor.hpp"
 #include "../Change/NumberPage.hpp"
 #include "../Cluster/RelocationTable.hpp"
 
@@ -177,7 +180,12 @@ namespace {
 }
 
 void HierarchyComponent::setLocalTransform(ref<const Transform> next_) noexcept {
+	if (_localTransform == next_) {
+		return;
+	}
+
 	_localTransform = next_;
+	stamp(&engine::acs::ChangeNumbers::transform);
 }
 
 void HierarchyComponent::setLocalTransforms(
@@ -211,6 +219,19 @@ void HierarchyComponent::setRelativeLocationAndRotator(
 
 	next.setLocationAndRotator(math::Location { innerLocation }, math::Rotator::fromRotationMatrix(innerRotation));
 	setLocalTransform(next);
+}
+
+void HierarchyComponent::teleportTo(ref<const Transform> next_) noexcept {
+	_localTransform = next_;
+
+	if (_numbers == nullptr) {
+		return;
+	}
+
+	stamp(&engine::acs::ChangeNumbers::transform);
+
+	const auto registry = engine::ActorModule::get()->getRegistry();
+	registry->teleports().record(registry->changes().now(), registry->handleOf(*getOwner()).uid(), serial());
 }
 
 cref<Transform> HierarchyComponent::getLocalTransform() const noexcept {
@@ -263,5 +284,14 @@ void HierarchyComponent::relocate(ref<const engine::acs::RelocationTable> table_
 	}
 	if (auto* const parent = table_.lookup(reinterpret_cast<const std::byte*>(_parent)); parent != nullptr) {
 		_parent = reinterpret_cast<ptr<HierarchyComponent>>(parent);
+	}
+}
+
+void HierarchyComponent::stamp(u32 engine::acs::ChangeNumbers::* const kind_) noexcept {
+	if (_numbers != nullptr) {
+		auto& page = engine::acs::NumberPage::of(*_numbers);
+		const auto now = page.clock->now();
+		page.raise(now);
+		std::atomic_ref { _numbers->*kind_ }.store(static_cast<u32>(now.value), std::memory_order::relaxed);
 	}
 }
