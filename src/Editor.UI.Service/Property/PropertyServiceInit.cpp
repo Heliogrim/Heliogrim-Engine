@@ -50,13 +50,15 @@ namespace {
 
 	template <class Write_>
 	[[nodiscard]] auto writeRoot(Write_ write_) {
-		return [write_](ref<Actor> actor_, const f64 value_) {
+		return [write_](ref<Actor> actor_, const f64 value_, const bool jump_) {
 			auto root = actor_.getRootComponent();
 			if (root.has_value()) {
-				write_(*root, value_);
+				write_(*root, value_, jump_);
 			}
 		};
 	}
+
+	void writeTransform(ref<HierarchyComponent> component_, ref<const Transform> next_, const bool jump_);
 
 	/**/
 
@@ -130,10 +132,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					*inputPosX,
 					target_,
 					readRoot([](ref<const HierarchyComponent> root_) { return root_.getUniverseLocation().into().x; }),
-					writeRoot([](ref<HierarchyComponent> root_, const f64 value_) {
+					writeRoot([](ref<HierarchyComponent> root_, const f64 value_, const bool jump_) {
 						auto next = root_.getLocalTransform();
 						next.location().setX(static_cast<f32>(value_));
-						root_.setLocalTransform(next);
+						writeTransform(root_, next, jump_);
 					})
 				);
 
@@ -143,10 +145,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					*inputPosY,
 					target_,
 					readRoot([](ref<const HierarchyComponent> root_) { return root_.getUniverseLocation().into().y; }),
-					writeRoot([](ref<HierarchyComponent> root_, const f64 value_) {
+					writeRoot([](ref<HierarchyComponent> root_, const f64 value_, const bool jump_) {
 						auto next = root_.getLocalTransform();
 						next.location().setY(static_cast<f32>(value_));
-						root_.setLocalTransform(next);
+						writeTransform(root_, next, jump_);
 					})
 				);
 
@@ -156,10 +158,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					*inputPosZ,
 					target_,
 					readRoot([](ref<const HierarchyComponent> root_) { return root_.getUniverseLocation().into().z; }),
-					writeRoot([](ref<HierarchyComponent> root_, const f64 value_) {
+					writeRoot([](ref<HierarchyComponent> root_, const f64 value_, const bool jump_) {
 						auto next = root_.getLocalTransform();
 						next.location().setZ(static_cast<f32>(value_));
-						root_.setLocalTransform(next);
+						writeTransform(root_, next, jump_);
 					})
 				);
 
@@ -244,10 +246,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					*inputPosX,
 					target_,
 					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().location().into().x); },
-					[](ref<HierarchyComponent> component_, const f64 value_) {
+					[](ref<HierarchyComponent> component_, const f64 value_, const bool jump_) {
 						auto next = component_.getLocalTransform();
 						next.location().setX(static_cast<f32>(value_));
-						component_.setLocalTransform(next);
+						writeTransform(component_, next, jump_);
 					}
 				);
 
@@ -257,10 +259,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					*inputPosY,
 					target_,
 					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().location().into().y); },
-					[](ref<HierarchyComponent> component_, const f64 value_) {
+					[](ref<HierarchyComponent> component_, const f64 value_, const bool jump_) {
 						auto next = component_.getLocalTransform();
 						next.location().setY(static_cast<f32>(value_));
-						component_.setLocalTransform(next);
+						writeTransform(component_, next, jump_);
 					}
 				);
 
@@ -270,10 +272,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					*inputPosZ,
 					target_,
 					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().location().into().z); },
-					[](ref<HierarchyComponent> component_, const f64 value_) {
+					[](ref<HierarchyComponent> component_, const f64 value_, const bool jump_) {
 						auto next = component_.getLocalTransform();
 						next.location().setZ(static_cast<f32>(value_));
-						component_.setLocalTransform(next);
+						writeTransform(component_, next, jump_);
 					}
 				);
 
@@ -294,10 +296,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					*inputRotX,
 					target_,
 					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().rotator().euler().x); },
-					[](ref<HierarchyComponent> component_, const f64 value_) {
+					[](ref<HierarchyComponent> component_, const f64 value_, const bool jump_) {
 						auto next = component_.getLocalTransform();
 						next.rotator().setPitch(static_cast<f32>(value_));
-						component_.setLocalTransform(next);
+						writeTransform(component_, next, jump_);
 					}
 				);
 
@@ -307,10 +309,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					*inputRotY,
 					target_,
 					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().rotator().euler().y); },
-					[](ref<HierarchyComponent> component_, const f64 value_) {
+					[](ref<HierarchyComponent> component_, const f64 value_, const bool jump_) {
 						auto next = component_.getLocalTransform();
 						next.rotator().setYaw(static_cast<f32>(value_));
-						component_.setLocalTransform(next);
+						writeTransform(component_, next, jump_);
 					}
 				);
 
@@ -320,10 +322,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					*inputRotZ,
 					target_,
 					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().rotator().euler().z); },
-					[](ref<HierarchyComponent> component_, const f64 value_) {
+					[](ref<HierarchyComponent> component_, const f64 value_, const bool jump_) {
 						auto next = component_.getLocalTransform();
 						next.rotator().setRoll(static_cast<f32>(value_));
-						component_.setLocalTransform(next);
+						writeTransform(component_, next, jump_);
 					}
 				);
 
@@ -344,10 +346,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					*inputScaleX,
 					target_,
 					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().scale().x); },
-					[](ref<HierarchyComponent> component_, const f64 value_) {
+					[](ref<HierarchyComponent> component_, const f64 value_, const bool jump_) {
 						auto next = component_.getLocalTransform();
 						next.scale().setX(static_cast<f32>(value_));
-						component_.setLocalTransform(next);
+						writeTransform(component_, next, jump_);
 					}
 				);
 
@@ -357,10 +359,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					*inputScaleY,
 					target_,
 					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().scale().y); },
-					[](ref<HierarchyComponent> component_, const f64 value_) {
+					[](ref<HierarchyComponent> component_, const f64 value_, const bool jump_) {
 						auto next = component_.getLocalTransform();
 						next.scale().setY(static_cast<f32>(value_));
-						component_.setLocalTransform(next);
+						writeTransform(component_, next, jump_);
 					}
 				);
 
@@ -370,10 +372,10 @@ void service::initPropertyService(ref<PropertyService> service_) {
 					*inputScaleZ,
 					target_,
 					[](ref<const HierarchyComponent> component_) -> f64 { return static_cast<f64>(component_.getLocalTransform().scale().z); },
-					[](ref<HierarchyComponent> component_, const f64 value_) {
+					[](ref<HierarchyComponent> component_, const f64 value_, const bool jump_) {
 						auto next = component_.getLocalTransform();
 						next.scale().setZ(static_cast<f32>(value_));
-						component_.setLocalTransform(next);
+						writeTransform(component_, next, jump_);
 					}
 				);
 
@@ -1361,6 +1363,15 @@ void service::initPropertyService(ref<PropertyService> service_) {
 /**/
 
 namespace {
+	void writeTransform(ref<HierarchyComponent> component_, ref<const Transform> next_, const bool jump_) {
+		if (jump_) {
+			component_.teleportTo(next_);
+
+		} else {
+			component_.setLocalTransform(next_);
+		}
+	}
+
 	AssetState stateOf(ref<const AssetHandle> handle_) {
 		return AssetState {
 			.guid = handle_.getAssetGuid(),
