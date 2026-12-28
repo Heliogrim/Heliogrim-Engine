@@ -1,6 +1,9 @@
 #include "RelocationBarrier.hpp"
 
 #include "ClusterRegion.hpp"
+#include "../Actor/Actor.hpp"
+#include "../Change/NumberStore.hpp"
+#include "../Component/HierarchyComponent.hpp"
 
 import Engine.Common;
 
@@ -40,6 +43,9 @@ Vector<RelocationTable> RelocationBarrier::apply() {
 				request.chunk,
 				[&request](const ptr<std::byte> src_, const ptr<std::byte> dst_) {
 					request.relocate(src_, dst_, 1u, request.stride);
+					const auto offset = request.region->desc().actorOffset;
+					const auto* const moved = std::launder(reinterpret_cast<ptr<Actor>>(dst_ + offset));
+					NumberStore::rebind(moved->getComponents(), dst_ - src_);
 				}
 			)
 		);

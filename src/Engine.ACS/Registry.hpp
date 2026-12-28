@@ -8,6 +8,7 @@
 #include "Actor/ActorGuid.hpp"
 #include "Archetype/LayoutInfo.hpp"
 #include "Change/ChangeClock.hpp"
+#include "Change/NumberStore.hpp"
 #include "Cluster/ClusterRegion.hpp"
 #include "Cluster/RelocationBarrier.hpp"
 #include "Cluster/Span.hpp"
@@ -272,10 +273,12 @@ namespace hg::engine::acs {
 
 	private:
 		struct Domain {
-			explicit Domain(DomainId id_) :
-				handles(id_) {}
+			explicit Domain(const DomainId id_, ref<const ChangeClock> clock_) :
+				handles(id_),
+				numbers(clock_) {}
 
 			HandleTable handles;
+			NumberStore numbers;
 			// Declared after `handles`: regions release their handles on destruction.
 			DenseMap<ptr<const ActorClass>, uptr<ClusterRegion>> regions;
 			// Set while releaseDomain force-destroys live entries; the domain must not be freed under it.
@@ -314,6 +317,12 @@ namespace hg::engine::acs {
 
 		// Housekeeping: retired slots become claimable again.
 		bool reclaimSlots();
+
+		// Gives every component a place in the store of the actor's domain. Numbers from an older place move along.
+		void attachNumbers(ref<Actor> actor_);
+
+		// Gives the places back; call it while the components are still there.
+		void detachNumbers(ref<Actor> actor_) noexcept;
 
 	public:
 		/**

@@ -88,6 +88,8 @@ namespace hg::engine::acs {
 
 		[[nodiscard]] u32 chunkCount() const noexcept;
 
+		[[nodiscard]] ref<const ClusterDesc> desc() const noexcept;
+
 	public:
 		/**
 		 * Test-only: moves the live slots of one chunk into free slots of other chunks and rebinds their handles.

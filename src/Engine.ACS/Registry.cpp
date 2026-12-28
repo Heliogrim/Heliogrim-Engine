@@ -164,6 +164,7 @@ void Registry::destroyActor(mref<ptr<Actor>> actor_) {
 	const auto handle = actor_->_handle;
 	const auto guid = actor_->guid();
 
+	detachNumbers(*actor_);
 	unindexGuid(*actor_);
 	if (const auto where = _domains.find(handle.domain()); where != _domains.end()) {
 		where->second->handles.release(handle);
@@ -303,7 +304,7 @@ Registry::SlotLocation Registry::locate(cref<Actor> actor_) const {
 ref<Registry::Domain> Registry::domainFor(const DomainId domain_) {
 	auto& domain = _domains[domain_];
 	if (domain == nullptr) {
-		domain = make_uptr<Domain>(domain_);
+		domain = make_uptr<Domain>(domain_, _changes);
 	}
 	return *domain;
 }
@@ -403,6 +404,21 @@ bool Registry::reclaimSlots() {
 	return reclaimed;
 }
 
+void Registry::attachNumbers(ref<Actor> actor_) {
+	auto& store = domainFor(actor_._handle.domain()).numbers;
+	store.acquire(actor_.getComponents(), actor_._numbers);
+	actor_._numbers = &store;
+}
+
+void Registry::detachNumbers(ref<Actor> actor_) noexcept {
+	if (actor_._numbers == nullptr) {
+		return;
+	}
+
+	actor_._numbers->release(actor_.getComponents());
+	actor_._numbers = nullptr;
+}
+
 bool Registry::registerActorClass(const ptr<const ActorClass> class_) noexcept {
 	if (class_ == nullptr) {
 		return false;
@@ -431,7 +447,7 @@ DomainId Registry::acquireDomain() {
 	_spare = volatileDomain;
 
 	const auto domain = engine::acs::acquireDomain();
-	_domains.try_emplace(domain, make_uptr<Domain>(domain));
+	_domains.try_emplace(domain, make_uptr<Domain>(domain, _changes));
 	return domain;
 }
 
@@ -507,6 +523,7 @@ Vector<ptr<Actor>> Registry::createActors(const ptr<const ActorClass> class_, co
 			result.emplace_back(actorAt(slots[first], *class_));
 			result.back()->_handle = handles[first];
 			indexGuid(*result.back());
+			attachNumbers(*result.back());
 		}
 	}
 	return result;
@@ -532,6 +549,7 @@ ptr<Actor> Registry::moveActor(const ptr<Actor> actor_, const DomainId domain_) 
 			where->second->handles.release(old);
 		}
 		actor_->_handle = fresh;
+		attachNumbers(*actor_);
 		// Homing out of volatileDomain makes no move entry (ruling 54); it enters the guid table instead.
 		if (old.domain() != volatileDomain) {
 			_moved.insert_or_assign(old.uid(), fresh.location());
@@ -570,6 +588,8 @@ ptr<Actor> Registry::moveActor(const ptr<Actor> actor_, const DomainId domain_) 
 
 	auto* const moved = actorAt(slot, *actorClass);
 	moved->_handle = handle;
+	NumberStore::rebind(moved->getComponents(), slot - from.slot);
+	attachNumbers(*moved);
 	if (fromDomain != volatileDomain) {
 		_moved.insert_or_assign(handle.uid(), handle.location());
 		rehomeGuid(*moved);
@@ -587,6 +607,7 @@ void Registry::destroyArchetypeActor(const ptr<Actor> actor_) {
 	const auto at = locate(*actor_);
 	::hg::assertrt(at.region != nullptr);
 
+	detachNumbers(*actor_);
 	unindexGuid(*actor_);
 	const auto* const actorClass = actor_->getArchetype();
 	actorClass->ops().destroy(at.slot, 1u, actorClass->desc().stride);
@@ -661,6 +682,7 @@ bool Registry::bindKey(const ptr<Actor> actor_, const DomainId domain_) noexcept
 
 	actor_->_handle = handle;
 	indexGuid(*actor_);
+	attachNumbers(*actor_);
 	return true;
 }
 

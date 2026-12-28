@@ -153,6 +153,10 @@ u32 ClusterRegion::chunkCount() const noexcept {
 	return static_cast<u32>(_chunks.size());
 }
 
+ref<const ClusterDesc> ClusterRegion::desc() const noexcept {
+	return _desc;
+}
+
 RelocationTable ClusterRegion::debugMoveChunk(const u32 chunk_, const FnRef<void(ptr<std::byte>, ptr<std::byte>)> relocate_) {
 	auto* const source = &*_chunks[chunk_];
 	Vector<RelocationEntry> moved {};

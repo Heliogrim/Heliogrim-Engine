@@ -11,6 +11,8 @@ import std;
 #endif
 
 namespace hg::engine::acs {
+	struct ChangeNumbers;
+	class NumberStore;
 	class RelocationTable;
 }
 
@@ -30,6 +32,8 @@ namespace hg {
 
 		// Re-stamps owner and parent after an archetype slot moved.
 		friend class ::hg::ActorClass;
+		// Binds `_numbers`.
+		friend class ::hg::engine::acs::NumberStore;
 
 	public:
 		using this_type = HierarchyComponent;
@@ -82,14 +86,16 @@ namespace hg {
 
 	private:
 		Transform _localTransform;
+		// Place in the store of its domain; nullptr while the actor has no key.
+		ptr<engine::acs::ChangeNumbers> _numbers = nullptr;
 
 	public:
 		void setLocalTransform(ref<const Transform> next_) noexcept;
 
 		/** Moves many components at once, one value each. Components in memory order are cheapest. */
 		static void setLocalTransforms(
-			std::span<const ptr<HierarchyComponent>> components_,
-			std::span<const Transform> next_
+			const std::span<const ptr<HierarchyComponent>> components_,
+			const std::span<const Transform> next_
 		) noexcept;
 
 		/**
@@ -105,6 +111,10 @@ namespace hg {
 		void setRelativeLocationAndRotator(mref<math::Location> outerLocation_, mref<math::Rotator> outerRotator_) noexcept;
 
 		[[nodiscard]] cref<Transform> getLocalTransform() const noexcept;
+
+		[[nodiscard]] u32 transformChanged() const noexcept;
+
+		[[nodiscard]] u32 renderChanged() const noexcept;
 
 	public:
 		/**
@@ -129,4 +139,6 @@ namespace hg {
 
 		[[nodiscard]] math::fmat4 getUniverseMatrix() const noexcept;
 	};
+
+	static_assert(sizeof(HierarchyComponent) <= 192uLL);
 }
