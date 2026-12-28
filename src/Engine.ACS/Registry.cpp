@@ -206,6 +206,10 @@ ref<ChangeClock> Registry::changes() noexcept {
 	return _changes;
 }
 
+ref<TeleportList> Registry::teleports() noexcept {
+	return _teleports;
+}
+
 ref<const MoveMap> Registry::moved() const noexcept {
 	return _moved;
 }

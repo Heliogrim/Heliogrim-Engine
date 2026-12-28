@@ -90,6 +90,8 @@ namespace hg {
 		ptr<engine::acs::ChangeNumbers> _numbers = nullptr;
 
 	public:
+		/** With the actor in a universe, call this or any setter here (`teleportTo` too) only from a stage
+		 *	that declares a write of `Registry`; otherwise readers can miss the change. */
 		void setLocalTransform(ref<const Transform> next_) noexcept;
 
 		/** Moves many components at once, one value each. Components in memory order are cheapest. */
@@ -109,6 +111,9 @@ namespace hg {
 		 * @param outerRotator_ The desired rotation in universe space.
 		 */
 		void setRelativeLocationAndRotator(mref<math::Location> outerLocation_, mref<math::Rotator> outerRotator_) noexcept;
+
+		/** Moves the component without motion between the old and the new place. Always recorded. */
+		void teleportTo(ref<const Transform> next_) noexcept;
 
 		[[nodiscard]] cref<Transform> getLocalTransform() const noexcept;
 
@@ -138,6 +143,10 @@ namespace hg {
 		[[nodiscard]] math::Rotator getUniverseRotator() const noexcept;
 
 		[[nodiscard]] math::fmat4 getUniverseMatrix() const noexcept;
+
+	private:
+		/** Records a change in one of its numbers; nothing without a place. */
+		void stamp(u32 engine::acs::ChangeNumbers::* const kind_) noexcept;
 	};
 
 	static_assert(sizeof(HierarchyComponent) <= 192uLL);

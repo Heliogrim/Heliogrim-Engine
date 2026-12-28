@@ -9,6 +9,7 @@
 #include "Archetype/LayoutInfo.hpp"
 #include "Change/ChangeClock.hpp"
 #include "Change/NumberStore.hpp"
+#include "Change/TeleportList.hpp"
 #include "Cluster/ClusterRegion.hpp"
 #include "Cluster/RelocationBarrier.hpp"
 #include "Cluster/Span.hpp"
@@ -419,9 +420,12 @@ namespace hg::engine::acs {
 		MoveMap _moved;
 		// guid -> key for actors outside volatileDomain [46, 54]; written when an actor enters a level domain.
 		DenseMap<ActorGuid, Handle> _guids;
+		TeleportList _teleports;
 
 	public:
 		[[nodiscard]] ref<ChangeClock> changes() noexcept;
+
+		[[nodiscard]] ref<TeleportList> teleports() noexcept;
 
 		[[nodiscard]] ref<const MoveMap> moved() const noexcept;
 
