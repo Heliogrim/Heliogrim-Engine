@@ -1,6 +1,7 @@
 /**/
 
 #include "StaticGeometryComponent.hpp"
+
 #include "StaticGeometryComponent.Layout.hpp"
 
 import Engine.Assets.Type;
@@ -46,6 +47,7 @@ bool StaticGeometryComponent::setStaticGeometry(ref<const StaticGeometryAssetHan
 	}
 
 	_staticGeometry = handle_;
+	markRender();
 	return true;
 }
 
@@ -61,17 +63,26 @@ void StaticGeometryComponent::setInstanceMaterial(const u16 index_, ref<const Gr
 		return;
 	}
 
+	if (_instanceMaterials.size() > index_) {
+		const auto& current = _instanceMaterials[index_];
+		if (current.has_value() && *current == material_) {
+			return;
+		}
+	}
+
 	while (_instanceMaterials.size() <= index_) {
 		_instanceMaterials.emplace_back(None);
 	}
 	_instanceMaterials.at(index_) = Some(material_);
 	_materialSlots = _instanceMaterials.size();
+	markRender();
 }
 
 void StaticGeometryComponent::unsetInstanceMaterial(u16 index_) {
 	::hg::assertd(_staticGeometry.isValid() && _staticGeometry.getAssetRef()->getMeshMaterialCount() > index_);
 
-	if (_instanceMaterials.size() > index_) {
+	if (_instanceMaterials.size() > index_ && _instanceMaterials[index_].has_value()) {
 		_instanceMaterials[index_] = None;
+		markRender();
 	}
 }

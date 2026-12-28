@@ -278,6 +278,10 @@ math::fmat4 HierarchyComponent::getUniverseMatrix() const noexcept {
 	return asMatrix(accumulate(this));
 }
 
+void HierarchyComponent::markRender() noexcept {
+	stamp(&engine::acs::ChangeNumbers::render);
+}
+
 void HierarchyComponent::relocate(ref<const engine::acs::RelocationTable> table_) noexcept {
 	if (auto* const owner = table_.lookup(reinterpret_cast<const std::byte*>(_owner.cached)); owner != nullptr) {
 		_owner.cached = reinterpret_cast<ptr<Actor>>(owner);

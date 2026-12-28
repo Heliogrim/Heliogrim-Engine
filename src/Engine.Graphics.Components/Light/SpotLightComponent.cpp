@@ -17,7 +17,12 @@ SpotLightComponent::SpotLightComponent(
 SpotLightComponent::~SpotLightComponent() = default;
 
 void SpotLightComponent::setLuminance(ref<const math::fvec3> luminance_) noexcept {
+	if (_luminance == luminance_) {
+		return;
+	}
+
 	_luminance = luminance_;
+	markRender();
 }
 
 ref<const math::fvec3> SpotLightComponent::getLuminance() const noexcept {
@@ -25,7 +30,12 @@ ref<const math::fvec3> SpotLightComponent::getLuminance() const noexcept {
 }
 
 void SpotLightComponent::setDistanceLimit(f32 distanceLimit_) noexcept {
+	if (_distanceLimit == distanceLimit_) {
+		return;
+	}
+
 	_distanceLimit = distanceLimit_;
+	markRender();
 }
 
 f32 SpotLightComponent::getDistanceLimit() const noexcept {
@@ -33,7 +43,12 @@ f32 SpotLightComponent::getDistanceLimit() const noexcept {
 }
 
 void SpotLightComponent::setInnerCone(f32 innerCone_) noexcept {
+	if (_innerCone == innerCone_) {
+		return;
+	}
+
 	_innerCone = innerCone_;
+	markRender();
 }
 
 f32 SpotLightComponent::getInnerCone() const noexcept {
@@ -41,7 +56,12 @@ f32 SpotLightComponent::getInnerCone() const noexcept {
 }
 
 void SpotLightComponent::setOuterCone(f32 outerCone_) noexcept {
+	if (_outerCone == outerCone_) {
+		return;
+	}
+
 	_outerCone = outerCone_;
+	markRender();
 }
 
 f32 SpotLightComponent::getOuterCone() const noexcept {

@@ -7,6 +7,7 @@
 import Engine.ACS;
 import Engine.Common;
 import Engine.Core;
+import Engine.Graphics.Components;
 import std;
 
 using namespace HeliogrimApi;
@@ -159,6 +160,108 @@ namespace hg::test {
 			EXPECT_EQ(component->renderChanged(), unchangedAt(now()));
 			EXPECT_FALSE(isNewer(component->transformChanged(), seen, now()));
 		}
+	}
+
+	TEST_F(SceneChangeNumbers, RenderSetterLeavesTransformNumber) {
+		auto* const actor = pooledActor(_domain);
+		auto& box = *actor->addComponent<BoxShapeGeometryComponent>();
+		const auto moved = box.transformChanged();
+		const GraphicsMaterialAssetHandle material {};
+		static_cast<void>(registry().changes().advance());
+
+		box.setInstanceMaterial(material);
+
+		EXPECT_EQ(box.renderChanged(), static_cast<u32>(now().value));
+		EXPECT_EQ(box.transformChanged(), moved);
+		const auto set = now();
+		static_cast<void>(registry().changes().advance());
+
+		box.setInstanceMaterial(material);
+
+		EXPECT_EQ(box.renderChanged(), static_cast<u32>(set.value));
+	}
+
+	TEST_F(SceneChangeNumbers, EveryRenderSetterRecordsOnlyRenderState) {
+		struct Access : AssetHandle {
+			static auto guidMember() noexcept { return &Access::_guid; }
+			static auto typeMember() noexcept { return &Access::_type; }
+			static auto refMember() noexcept { return &Access::_ref; }
+		};
+
+		auto geometry = engine::assets::StaticGeometry {
+			AssetGuid { 1uL, 2u, 3u, 4uLL }, StringView { "geometry" }, engine::assets::AssetReferenceUrl {},
+			engine::assets::AssetUrl {}, Vector<fs::Url> {},
+			AutoArray<AssetGuid> { invalid_asset_guid, invalid_asset_guid }
+		};
+		StaticGeometryAssetHandle mesh {};
+		mesh.*Access::guidMember() = geometry.getAssetGuid();
+		mesh.*Access::typeMember() = engine::assets::StaticGeometry::typeId;
+		mesh.*Access::refMember() = Some(static_cast<ref<engine::assets::Asset>>(geometry));
+		const GraphicsMaterialAssetHandle material {};
+		GraphicsMaterialAssetHandle skyMaterial {};
+		skyMaterial.*Access::guidMember() = AssetGuid { 5uL, 6u, 7u, 8uLL };
+
+		auto* const actor = pooledActor(_domain);
+		auto& camera = *actor->addComponent<CameraComponent>();
+		auto& box = *actor->addComponent<BoxShapeGeometryComponent>();
+		auto& sphere = *actor->addComponent<SphereShapeGeometryComponent>();
+		auto& model = *actor->addComponent<StaticGeometryComponent>();
+		auto& sky = *actor->addComponent<SkyboxComponent>();
+		auto& sun = *actor->addComponent<DirectionalLightComponent>();
+		auto& point = *actor->addComponent<PointLightComponent>();
+		auto& spot = *actor->addComponent<SpotLightComponent>();
+
+		const auto records = [this](const ptr<const char> setter_, auto& component_, auto&& set_) {
+			SCOPED_TRACE(setter_);
+			const auto moved = component_.transformChanged();
+			static_cast<void>(registry().changes().advance());
+
+			set_(component_);
+
+			EXPECT_EQ(component_.renderChanged(), static_cast<u32>(now().value));
+			EXPECT_EQ(component_.transformChanged(), moved);
+
+			// The same value again, or unsetting what is not set.
+			const auto recorded = component_.renderChanged();
+			static_cast<void>(registry().changes().advance());
+			set_(component_);
+			EXPECT_EQ(component_.renderChanged(), recorded);
+		};
+
+		using ::hg::engine::graphics::CameraProjectionMode;
+		using ::hg::engine::graphics::CameraViewMode;
+		const auto color = math::fvec3 { 0.25F, 0.5F, 0.75F };
+
+		records("Camera::setFov", camera, [](auto& it_) { it_.setFov(90.F); });
+		records("Camera::setAspectRatio", camera, [](auto& it_) { it_.setAspectRatio(2.F); });
+		records("Camera::lockAspectRatio", camera, [](auto& it_) { it_.lockAspectRatio(true); });
+		records("Camera::setFrustumVisible", camera, [](auto& it_) { it_.setFrustumVisible(true); });
+		records("Camera::setOffset", camera, [](auto& it_) { it_.setOffset(math::vec3 { 1.F, 2.F, 3.F }); });
+		records("Camera::setProjectMode", camera,
+			[](auto& it_) { it_.setProjectMode(CameraProjectionMode::eOrthographic); }
+		);
+		records("Camera::setViewMode", camera, [](auto& it_) { it_.setViewMode(CameraViewMode::eLookAt); });
+		records("Box::setInstanceMaterial", box, [&](auto& it_) { it_.setInstanceMaterial(material); });
+		records("Box::unsetInstanceMaterial", box, [](auto& it_) { it_.unsetInstanceMaterial(); });
+		records("Sphere::setInstanceMaterial", sphere, [&](auto& it_) { it_.setInstanceMaterial(material); });
+		records("Sphere::unsetInstanceMaterial", sphere, [](auto& it_) { it_.unsetInstanceMaterial(); });
+		records("StaticGeometry::setStaticGeometry", model, [&](auto& it_) { it_.setStaticGeometry(mesh); });
+		records("StaticGeometry::setInstanceMaterial", model,
+			[&](auto& it_) { it_.setInstanceMaterial(1u, material); }
+		);
+		records("StaticGeometry::unsetInstanceMaterial", model, [](auto& it_) { it_.unsetInstanceMaterial(1u); });
+		records("Skybox::setSkyboxGeometry", sky, [&](auto& it_) { it_.setSkyboxGeometry(mesh); });
+		records("Skybox::setSkyboxMaterial", sky, [&](auto& it_) { it_.setSkyboxMaterial(skyMaterial); });
+		records("DirectionalLight::setLuminance", sun, [&](auto& it_) { it_.setLuminance(color); });
+		records("DirectionalLight::setDirection", sun,
+			[](auto& it_) { it_.setDirection(math::Rotator { 0.F, 0.5F, 0.F }); }
+		);
+		records("PointLight::setLuminance", point, [&](auto& it_) { it_.setLuminance(color); });
+		records("PointLight::setDistanceLimit", point, [](auto& it_) { it_.setDistanceLimit(8.F); });
+		records("SpotLight::setLuminance", spot, [&](auto& it_) { it_.setLuminance(color); });
+		records("SpotLight::setDistanceLimit", spot, [](auto& it_) { it_.setDistanceLimit(8.F); });
+		records("SpotLight::setInnerCone", spot, [](auto& it_) { it_.setInnerCone(30.F); });
+		records("SpotLight::setOuterCone", spot, [](auto& it_) { it_.setOuterCone(75.F); });
 	}
 
 	TEST_F(SceneChangeNumbers, ActorUnderConstructionRecordsNothing) {

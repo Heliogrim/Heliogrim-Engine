@@ -26,9 +26,19 @@ Opt<GraphicsMaterialAssetHandle> SphereShapeGeometryComponent::getInstanceMateri
 }
 
 void SphereShapeGeometryComponent::setInstanceMaterial(ref<const GraphicsMaterialAssetHandle> material_) {
+	if (_instanceMaterial.has_value() && *_instanceMaterial == material_) {
+		return;
+	}
+
 	_instanceMaterial = Some(material_);
+	markRender();
 }
 
 void SphereShapeGeometryComponent::unsetInstanceMaterial() {
+	if (not _instanceMaterial.has_value()) {
+		return;
+	}
+
 	_instanceMaterial = None;
+	markRender();
 }

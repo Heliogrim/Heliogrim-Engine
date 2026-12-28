@@ -42,6 +42,7 @@ bool SkyboxComponent::setSkyboxGeometry(ref<const StaticGeometryAssetHandle> han
 	}
 
 	_skyboxGeometry = handle_;
+	markRender();
 	return true;
 }
 
@@ -56,5 +57,6 @@ bool SkyboxComponent::setSkyboxMaterial(ref<const GraphicsMaterialAssetHandle> h
 	}
 
 	_skyboxMaterial = handle_;
+	markRender();
 	return true;
 }
