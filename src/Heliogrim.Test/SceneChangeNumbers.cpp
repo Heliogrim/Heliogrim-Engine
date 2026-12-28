@@ -3,11 +3,13 @@
 /**/
 
 #include "RelocationFixture.hpp"
+#include "TestSupport.hpp"
 
 import Engine.ACS;
 import Engine.Common;
 import Engine.Core;
 import Engine.Graphics.Components;
+import Engine.Level;
 import std;
 
 using namespace HeliogrimApi;
@@ -36,6 +38,15 @@ namespace hg::test {
 		class SceneChangeNumbers :
 			public Relocation {
 		protected:
+			struct Visit {
+				bool operator==(ref<const Visit>) const = default;
+
+				ptr<const HierarchyComponent> component;
+				bool transform;
+				bool render;
+			};
+
+		protected:
 			// Fills the fixture region until it holds two chunks.
 			void growToTwoChunks() {
 				const auto* const region = registry().region(_domain, &Body::actorClass());
@@ -54,6 +65,17 @@ namespace hg::test {
 				return *actor_->addComponent<HierarchyComponent>({ .parent = Some<ref<HierarchyComponent>>(parent_) });
 			}
 
+			[[nodiscard]] Vector<Visit> visit(const ChangeNumber seen_) const {
+				Vector<Visit> visits {};
+				registry().forEachChanged(
+					seen_,
+					[&visits](ref<HierarchyComponent> component_, const ChangeKinds kinds_) {
+						visits.push_back({ &component_, kinds_.transform, kinds_.render });
+					}
+				);
+				return visits;
+			}
+
 			[[nodiscard]] static ref<HierarchyComponent> cameraOf(const ptr<Actor> actor_) {
 				return static_cast<ptr<Body>>(actor_)->get<"camera">();
 			}
@@ -70,7 +92,298 @@ namespace hg::test {
 			[[nodiscard]] static Transform scaled(const float factor_) {
 				return Transform({}, {}, math::vec3 { factor_ });
 			}
+
+			[[nodiscard]] static uptr<engine::core::Universe> makeUniverse() {
+				DenseSet<Arci<engine::core::Level>> levels {};
+				levels.insert(engine::core::make_root_like_level());
+				return make_uptr<engine::core::Universe>(make_uptr<hg::test::StubScene>(), std::move(levels));
+			}
 		};
+	}
+
+	TEST_F(SceneChangeNumbers, MoveToDomainKeepsNumber) {
+		const auto target = registry().acquireDomain();
+		auto* const archetype = _actors[0];
+		auto* const pooled = pooledActor(_domain);
+		static_cast<void>(pooled->addComponent<HierarchyComponent>());
+
+		for (auto* const actor : { archetype, pooled }) {
+			auto& before = actor == archetype ? cameraOf(actor) : *actor->getRootComponent();
+			before.setLocalTransform(scaled(2.F));
+			const auto written = registry().changes().advance();
+
+			auto* const moved = registry().moveActor(actor, target);
+			auto& after = actor == archetype ? cameraOf(moved) : *moved->getRootComponent();
+
+			EXPECT_TRUE(changedAt(after, written));
+			EXPECT_EQ(visit(ChangeNumber { written.value - 1uLL }), (Vector<Visit> { { &after, true, false } }));
+
+			after.setLocalTransform(scaled(3.F));
+			EXPECT_EQ(visit(written), (Vector<Visit> { { &after, true, false } }));
+			static_cast<void>(registry().changes().advance());
+		}
+
+		registry().debugDestroyLive(target);
+	}
+
+	TEST_F(SceneChangeNumbers, OldAddressRecordsNothing) {
+		const auto target = registry().acquireDomain();
+		auto* const actor = _actors[0];
+		auto& old = cameraOf(actor);
+		auto* const moved = registry().moveActor(actor, target);
+		ASSERT_NE(moved, actor);
+		// It takes the places of the moved actor.
+		const auto next = registry().createActors(&Body::actorClass(), 1uLL, _domain);
+		const auto seen = registry().changes().advance();
+
+		old.setLocalTransform(scaled(2.F));
+
+		EXPECT_TRUE(visit(seen).empty());
+		EXPECT_EQ(cameraOf(next[0]).transformChanged(), unchangedAt(ChangeNumber { seen.value }));
+		registry().debugDestroyLive(target);
+	}
+
+	TEST_F(SceneChangeNumbers, MoveOutOfAnEndingDomainKeepsNumber) {
+		const auto source = registry().acquireDomain();
+		auto* const actor = registry().createActors(&Body::actorClass(), 1uLL, source)[0];
+		auto* const pooled = pooledActor(source);
+		static_cast<void>(pooled->addComponent<HierarchyComponent>());
+		const auto seen = registry().changes().advance();
+		cameraOf(actor).setLocalTransform(scaled(2.F));
+		pooled->getRootComponent()->setLocalTransform(scaled(2.F));
+
+		// Their pages were unchanged before; the last move frees the source.
+		auto* const moved = registry().moveActor(actor, _domain);
+		ASSERT_EQ(registry().moveActor(pooled, _domain), pooled);
+		registry().releaseDomain(source);
+
+		const auto visited = visit(seen);
+		EXPECT_EQ(visited.size(), 2uLL);
+		EXPECT_EQ(std::ranges::count(visited, Visit { &cameraOf(moved), true, false }), 1);
+		EXPECT_EQ(std::ranges::count(visited, Visit { &*pooled->getRootComponent(), true, false }), 1);
+	}
+
+	TEST_F(SceneChangeNumbers, ManyComponentsVisitsParentsFirst) {
+		constexpr u32 levels = 40u;
+		auto* const actor = pooledActor(_domain);
+		Vector<ptr<HierarchyComponent>> chain { &*actor->addComponent<HierarchyComponent>() };
+		while (chain.size() < levels) {
+			chain.push_back(&addChild(actor, *chain.back()));
+		}
+		auto& aside = addChild(actor, *chain.front());
+		const auto seen = registry().changes().advance();
+
+		chain[3]->setLocalTransform(scaled(2.F));
+
+		Vector<Visit> expected {};
+		for (auto* const component : chain | std::views::drop(3)) {
+			expected.push_back({ component, true, false });
+		}
+		EXPECT_EQ(visit(seen), expected);
+		EXPECT_FALSE(changedAt(aside, now()));
+
+		// The root has no parent, so only the count of components asks for a visit of the whole actor.
+		const auto next = registry().changes().advance();
+		chain.front()->setLocalTransform(scaled(3.F));
+
+		auto visited = visit(next);
+		EXPECT_EQ(std::ranges::count(visited, Visit { &aside, true, false }), 1);
+		// Parents come first.
+		std::erase(visited, Visit { &aside, true, false });
+		EXPECT_TRUE(std::ranges::equal(visited, chain, {}, &Visit::component));
+	}
+
+	TEST_F(SceneChangeNumbers, AppendedComponentIsVisitedAfterItsParents) {
+		auto* const actor = pooledActor(_domain);
+		auto& root = *actor->addComponent<HierarchyComponent>();
+		auto& former = addChild(actor, root);
+		auto& branch = addChild(actor, root);
+		auto& child = addChild(actor, branch);
+		// The last component takes its place in the set, before its own parent.
+		actor->destroyComponent(former);
+		ASSERT_TRUE(std::ranges::equal(actor->getComponents(), std::array { &root, &child, &branch }));
+
+		auto& appended = addChild(actor, child);
+		const auto seen = registry().changes().advance();
+		root.setLocalTransform(scaled(2.F));
+
+		const Vector<Visit> expected {
+			{ &root, true, false },
+			{ &branch, true, false },
+			{ &child, true, false },
+			{ &appended, true, false }
+		};
+		EXPECT_EQ(visit(seen), expected);
+	}
+
+	TEST_F(SceneChangeNumbers, ParentInAnotherActorIsNotFollowed) {
+		const auto makeComponent = [](const ptr<Actor> owner_, ptr<HierarchyComponent> parent_) {
+			return HierarchyComponent {
+				generate_component_guid(), CachedActorPointer { invalid_actor_guid, owner_ }, ::hg::move(parent_)
+			};
+		};
+		ChangeClock clock {};
+		NumberStore store { clock };
+		auto parent = makeComponent(pooledActor(_domain), nullptr);
+		auto child = makeComponent(pooledActor(_domain), &parent);
+
+		CompactSet<ptr<HierarchyComponent>> others {};
+		others.insert(&parent);
+		store.append(parent, ComponentRange::dynamic(others));
+		CompactSet<ptr<HierarchyComponent>> own {};
+		own.insert(&child);
+		store.append(child, ComponentRange::dynamic(own));
+
+		const auto seen = clock.advance();
+		parent.setLocalTransform(scaled(2.F));
+
+		Vector<NumberHit> hits(NumberPage::capacity);
+		hits.resize(store.collect(0u, seen, clock.now(), hits));
+		ASSERT_EQ(hits.size(), 1uLL);
+		EXPECT_EQ(hits[0].component, &parent);
+	}
+
+	TEST_F(SceneChangeNumbers, MovedArchetypeKeepsEveryNumber) {
+		const auto target = registry().acquireDomain();
+		auto* const actor = _actors[0];
+		ASSERT_GT(actor->getComponents().size(), 2uLL);
+		Vector<u32> written {};
+		for (auto* const component : actor->getComponents()) {
+			component->setLocalTransform(scaled(2.F));
+			written.push_back(static_cast<u32>(registry().changes().advance().value));
+		}
+
+		auto* const moved = registry().moveActor(actor, target);
+		ASSERT_NE(moved, actor);
+
+		EXPECT_TRUE(std::ranges::equal(moved->getComponents(), written, {}, &HierarchyComponent::transformChanged));
+
+		const auto seen = registry().changes().advance();
+		moved->getRootComponent()->setLocalTransform(scaled(3.F));
+		EXPECT_TRUE(std::ranges::is_permutation(visit(seen), moved->getComponents(), {}, &Visit::component));
+
+		registry().debugDestroyLive(target);
+	}
+
+	TEST_F(SceneChangeNumbers, BothKindsInOneActor) {
+		auto* const actor = pooledActor(_domain);
+		auto& root = *actor->addComponent<HierarchyComponent>();
+		auto& parent = *actor->addComponent<PointLightComponent>({ .parent = Some<ref<HierarchyComponent>>(root) });
+		auto& child = addChild(actor, parent);
+		auto& light = *actor->addComponent<PointLightComponent>({ .parent = Some<ref<HierarchyComponent>>(root) });
+		const auto seen = registry().changes().advance();
+
+		parent.setLocalTransform(scaled(2.F));
+		parent.setDistanceLimit(8.F);
+		light.setDistanceLimit(8.F);
+
+		const auto visited = visit(seen);
+		EXPECT_EQ(visited.size(), 3uLL);
+		EXPECT_EQ(std::ranges::count(visited, Visit { &parent, true, true }), 1);
+		EXPECT_EQ(std::ranges::count(visited, Visit { &child, true, false }), 1);
+		EXPECT_EQ(std::ranges::count(visited, Visit { &light, false, true }), 1);
+	}
+
+	TEST_F(SceneChangeNumbers, HousekeepRebindsNumbers) {
+		auto* const actor = _actors[0];
+		const auto handle = registry().handleOf(*actor);
+		cameraOf(actor).setLocalTransform(scaled(2.F));
+		const auto written = now();
+
+		registry().relocation().enqueue(registry().debugMoveRequest(_domain, &Body::actorClass(), 0u).value());
+		registry().housekeep([](ref<const RelocationTable>) {});
+
+		auto* const moved = registry().resolve(handle);
+		ASSERT_NE(moved, actor);
+		auto& camera = cameraOf(moved);
+		EXPECT_TRUE(changedAt(camera, written));
+		EXPECT_EQ(visit(ChangeNumber { 0uLL }), (Vector<Visit> { { &camera, true, false } }));
+
+		const auto seen = registry().changes().advance();
+		camera.setLocalTransform(scaled(3.F));
+		EXPECT_EQ(visit(seen), (Vector<Visit> { { &camera, true, false } }));
+	}
+
+	TEST_F(SceneChangeNumbers, TwoChunksInOneHousekeepRebindNumbers) {
+		const auto* const region = registry().region(_domain, &Body::actorClass());
+		for (size_t guard = 0uLL; region->chunkCount() < 2u && guard < 100000uLL; ++guard) {
+			const auto more = registry().createActors(&Body::actorClass(), 1uLL, _domain);
+			_actors.insert(_actors.end(), more.begin(), more.end());
+		}
+		ASSERT_EQ(region->chunkCount(), 2u);
+
+		// One free slot in chunk 0: chunk 1 moves first and fills it, then chunk 0 moves that actor again.
+		registry().destroyArchetypeActor(_actors.front());
+		_actors.erase(_actors.begin());
+		registry().housekeep([](ref<const RelocationTable>) {});
+		ASSERT_EQ(region->chunkCount(), 2u);
+		ASSERT_EQ(region->stats(0u).live, region->stats(0u).capacity - 1u);
+		ASSERT_EQ(region->stats(1u).live, 1u);
+
+		Vector<Handle> handles {};
+		for (auto* const actor : _actors) {
+			cameraOf(actor).setLocalTransform(scaled(2.F));
+			handles.emplace_back(registry().handleOf(*actor));
+		}
+
+		auto& barrier = registry().relocation();
+		barrier.enqueue(registry().debugMoveRequest(_domain, &Body::actorClass(), 0u).value());
+		barrier.enqueue(registry().debugMoveRequest(_domain, &Body::actorClass(), 1u).value());
+		const auto* address = reinterpret_cast<ptr<const std::byte>>(_actors.back());
+		u32 moves = 0u;
+		registry().housekeep(
+			[&address, &moves](ref<const RelocationTable> table_) {
+				if (const auto* const next = table_.lookup(address)) {
+					address = next;
+					++moves;
+				}
+			}
+		);
+		EXPECT_EQ(moves, 2u);
+
+		Vector<ptr<const HierarchyComponent>> visited {};
+		for (const auto& entry : visit(ChangeNumber { 0uLL })) {
+			visited.emplace_back(entry.component);
+		}
+		EXPECT_EQ(visited.size(), handles.size());
+		for (const auto handle : handles) {
+			auto* const actor = registry().resolve(handle);
+			ASSERT_NE(actor, nullptr);
+			EXPECT_TRUE(changedAt(cameraOf(actor), now()));
+			EXPECT_EQ(std::ranges::count(visited, &cameraOf(actor)), 1);
+		}
+	}
+
+	TEST_F(SceneChangeNumbers, RecycledPlaceIsNotReported) {
+		const auto target = registry().acquireDomain();
+		auto* const leaving = pooledActor(_domain);
+		auto& left = *leaving->addComponent<HierarchyComponent>();
+		left.setLocalTransform(scaled(2.F));
+
+		ASSERT_EQ(registry().moveActor(leaving, target), leaving);
+		const auto& next = *pooledActor(_domain)->addComponent<HierarchyComponent>();
+
+		EXPECT_EQ(visit(ChangeNumber { 0uLL }), (Vector<Visit> { { &left, true, false } }));
+
+		left.setLocalTransform(scaled(3.F));
+		EXPECT_EQ(next.transformChanged(), unchangedAt(now()));
+
+		registry().debugDestroyLive(target);
+	}
+
+	TEST_F(SceneChangeNumbers, DestroyedComponentLeavesNoNumber) {
+		auto* const actor = pooledActor(_domain);
+		auto& root = *actor->addComponent<HierarchyComponent>();
+		auto& gone = addChild(actor, root);
+		const auto seen = registry().changes().advance();
+		gone.setLocalTransform(scaled(2.F));
+
+		actor->destroyComponent(gone);
+		// It takes the place of the destroyed one.
+		const auto& next = addChild(actor, root);
+
+		EXPECT_EQ(next.transformChanged(), unchangedAt(now()));
+		EXPECT_TRUE(visit(seen).empty());
 	}
 
 	TEST_F(SceneChangeNumbers, SetRecordsComponent) {
@@ -370,4 +683,298 @@ namespace hg::test {
 		const auto seen = ChangeNumber { now().value - 1uLL };
 		EXPECT_TRUE(registry().teleports().teleportedSince(camera, seen, now()));
 	}
+
+	TEST_F(SceneChangeNumbers, VisitsOnlyChanged) {
+		const auto more = registry().createActors(&Body::actorClass(), 1000uLL - _actors.size(), _domain);
+		_actors.insert(_actors.end(), more.begin(), more.end());
+		ASSERT_GE(registry().region(_domain, &Body::actorClass())->chunkCount(), 3u);
+		Vector<ptr<HierarchyComponent>> pooled {};
+		for (u32 index = 0u; index < 200u; ++index) {
+			pooled.emplace_back(&*pooledActor(_domain)->addComponent<HierarchyComponent>());
+		}
+		const auto seen = registry().changes().advance();
+
+		auto& first = cameraOf(_actors.front());
+		auto& last = cameraOf(_actors.back());
+		auto& single = *pooled[150];
+		first.setLocalTransform(scaled(2.F));
+		last.setLocalTransform(scaled(2.F));
+		single.setLocalTransform(scaled(2.F));
+
+		const auto visits = visit(seen);
+		EXPECT_EQ(visits.size(), 3uLL);
+		for (const auto* const component : { &first, &last, &single }) {
+			EXPECT_EQ(std::ranges::count(visits, Visit { component, true, false }), 1);
+		}
+	}
+
+	TEST_F(SceneChangeNumbers, VisitsArchetypeParentsFirst) {
+		auto& body = static_cast<ptr<Body>>(_actors[0])->get<"body">();
+		const auto seen = registry().changes().advance();
+
+		body.setLocalTransform(scaled(2.F));
+
+		Vector<ptr<const HierarchyComponent>> visited {};
+		for (const auto& entry : visit(seen)) {
+			EXPECT_TRUE(entry.transform);
+			const auto* const parent = entry.component->getParentComponent();
+			EXPECT_TRUE(parent == nullptr || std::ranges::contains(visited, parent));
+			visited.emplace_back(entry.component);
+		}
+		EXPECT_EQ(visited.size(), _actors[0]->getComponents().size());
+	}
+
+	TEST_F(SceneChangeNumbers, SiblingIsNotVisited) {
+		auto* const actor = pooledActor(_domain);
+		auto& root = *actor->addComponent<HierarchyComponent>();
+		auto& child = addChild(actor, root);
+		static_cast<void>(addChild(actor, root));
+		const auto seen = registry().changes().advance();
+
+		child.setLocalTransform(scaled(2.F));
+
+		const Vector<Visit> expected { { &child, true, false } };
+		EXPECT_EQ(visit(seen), expected);
+	}
+
+	TEST_F(SceneChangeNumbers, RenderIsNotInherited) {
+		auto* const actor = pooledActor(_domain);
+		auto& box = *actor->addComponent<BoxShapeGeometryComponent>();
+		static_cast<void>(addChild(actor, box));
+		const auto seen = registry().changes().advance();
+
+		box.setInstanceMaterial(GraphicsMaterialAssetHandle {});
+
+		const Vector<Visit> expected { { &box, false, true } };
+		EXPECT_EQ(visit(seen), expected);
+	}
+
+	TEST_F(SceneChangeNumbers, SecondVisitIsEmpty) {
+		cameraOf(_actors[0]).setLocalTransform(scaled(2.F));
+		const auto closed = registry().changes().advance();
+
+		EXPECT_EQ(visit(ChangeNumber { closed.value - 1uLL }).size(), 1uLL);
+		EXPECT_TRUE(visit(closed).empty());
+	}
+
+	TEST_F(SceneChangeNumbers, SlowReaderGetsLastValueOnce) {
+		auto& camera = cameraOf(_actors[0]);
+		const auto seen = registry().changes().advance();
+		for (u32 step = 0u; step < 5u; ++step) {
+			camera.setLocalTransform(scaled(2.F + static_cast<float>(step)));
+			static_cast<void>(registry().changes().advance());
+		}
+
+		u32 visits = 0u;
+		registry().forEachChanged(
+			seen,
+			[&visits](ref<HierarchyComponent> component_, ChangeKinds) {
+				EXPECT_EQ(component_.getLocalTransform(), scaled(6.F));
+				++visits;
+			}
+		);
+		EXPECT_EQ(visits, 1u);
+	}
+
+	TEST_F(SceneChangeNumbers, DestroyedActorIsSkipped) {
+		auto* archetype = _actors[1];
+		auto* pooled = pooledActor(_domain);
+		auto& pooledRoot = *pooled->addComponent<HierarchyComponent>();
+		const auto seen = registry().changes().advance();
+		cameraOf(archetype).setLocalTransform(scaled(2.F));
+		pooledRoot.setLocalTransform(scaled(2.F));
+		ASSERT_EQ(visit(seen).size(), 2uLL);
+
+		_actors.erase(_actors.begin() + 1);
+		registry().destroyActor(::hg::move(pooled));
+		registry().destroyArchetypeActor(archetype);
+
+		EXPECT_TRUE(visit(seen).empty());
+
+		registry().housekeep([](ref<const RelocationTable>) {});
+		const auto next = registry().createActors(&Body::actorClass(), 1uLL, _domain);
+		_actors.insert(_actors.end(), next.begin(), next.end());
+		auto* const nextPooled = pooledActor(_domain);
+		static_cast<void>(nextPooled->addComponent<HierarchyComponent>());
+
+		EXPECT_TRUE(visit(seen).empty());
+	}
+
+	TEST_F(SceneChangeNumbers, VisitsEachSharedActorOnce) {
+		auto* const actor = pooledActor(_domain);
+		auto& root = *actor->addComponent<HierarchyComponent>();
+		const auto seen = registry().changes().advance();
+		root.setLocalTransform(scaled(2.F));
+		ASSERT_EQ(visit(seen), (Vector<Visit> { { &root, true, false } }));
+
+		auto& child = addChild(actor, root);
+		auto& other = addChild(actor, root);
+		const Vector<Visit> expected { { &root, true, false }, { &child, true, false }, { &other, true, false } };
+		EXPECT_EQ(visit(seen), expected);
+
+		child.setLocalTransform(scaled(2.F));
+		other.setLocalTransform(scaled(2.F));
+		EXPECT_EQ(visit(seen), expected);
+	}
+
+	TEST_F(SceneChangeNumbers, ComponentFollowsItsNewParent) {
+		auto* const actor = pooledActor(_domain);
+		auto& root = *actor->addComponent<HierarchyComponent>();
+		auto& left = addChild(actor, root);
+		auto& right = addChild(actor, root);
+		auto& moved = addChild(actor, left);
+
+		// A parent is fixed at construction, so another parent means another component.
+		actor->destroyComponent(moved);
+		auto& again = addChild(actor, right);
+		const auto seen = registry().changes().advance();
+
+		left.setLocalTransform(scaled(2.F));
+		EXPECT_EQ(visit(seen), (Vector<Visit> { { &left, true, false } }));
+
+		right.setLocalTransform(scaled(2.F));
+		const auto visits = visit(seen);
+		EXPECT_EQ(visits.size(), 3uLL);
+		EXPECT_EQ(std::ranges::count(visits, Visit { &right, true, false }), 1);
+		EXPECT_EQ(std::ranges::count(visits, Visit { &again, true, false }), 1);
+	}
+
+	TEST_F(SceneChangeNumbers, RemovedBranchLeavesTheOthersConnected) {
+		auto* const actor = pooledActor(_domain);
+		auto& root = *actor->addComponent<HierarchyComponent>();
+		auto& gone = addChild(actor, root);
+		static_cast<void>(addChild(actor, gone));
+		auto& kept = addChild(actor, root);
+		auto& leaf = addChild(actor, kept);
+		const auto before = registry().changes().advance();
+		leaf.setLocalTransform(scaled(2.F));
+
+		actor->destroyComponent(gone);
+		EXPECT_EQ(visit(before), (Vector<Visit> { { &leaf, true, false } }));
+
+		// Takes the places that became free.
+		auto& other = *pooledActor(_domain)->addComponent<HierarchyComponent>();
+		const auto seen = registry().changes().advance();
+		root.setLocalTransform(scaled(2.F));
+
+		const Vector<Visit> expected { { &root, true, false }, { &kept, true, false }, { &leaf, true, false } };
+		EXPECT_EQ(visit(seen), expected);
+		EXPECT_FALSE(changedAt(other, seen));
+	}
+
+	TEST_F(SceneChangeNumbers, MovedActorKeepsItsChildrenConnected) {
+		const auto target = registry().acquireDomain();
+		auto* const actor = pooledActor(_domain);
+		auto& root = *actor->addComponent<HierarchyComponent>();
+		auto& child = addChild(actor, root);
+		const auto seen = registry().changes().advance();
+		root.setLocalTransform(scaled(2.F));
+
+		static_cast<void>(registry().moveActor(actor, target));
+
+		EXPECT_EQ(visit(seen), (Vector<Visit> { { &root, true, false }, { &child, true, false } }));
+		registry().debugDestroyLive(target);
+	}
+
+	TEST_F(SceneChangeNumbers, VisitSkipsVolatileDomain) {
+
+		const auto seen = registry().changes().advance();
+		auto* const pooled = pooledActor(volatileDomain);
+		auto& component = *pooled->addComponent<HierarchyComponent>();
+		const auto archetypes = registry().createActors(&Body::actorClass(), 1uLL, volatileDomain);
+
+		component.setLocalTransform(scaled(2.F));
+		cameraOf(archetypes.front()).setLocalTransform(scaled(2.F));
+
+		EXPECT_EQ(visit(seen), Vector<Visit> {});
+	}
+
+	TEST_F(SceneChangeNumbers, VisitCrossesLowWordWrap) {
+		constexpr auto wrap = 1uLL << 32;
+		registry().changes().debugStartAt(ChangeNumber { wrap - 3uLL });
+		auto* const old = pooledActor(_domain);
+		auto& oldComponent = *old->addComponent<HierarchyComponent>();
+		auto* const before = pooledActor(_domain);
+		auto& beforeComponent = *before->addComponent<HierarchyComponent>();
+		auto* const after = pooledActor(_domain);
+		auto& afterComponent = *after->addComponent<HierarchyComponent>();
+
+		oldComponent.setLocalTransform(scaled(2.F));
+		const auto seen = registry().changes().advance();
+		beforeComponent.setLocalTransform(scaled(2.F));
+		while (now().value < wrap + 1uLL) {
+			static_cast<void>(registry().changes().advance());
+		}
+		afterComponent.setLocalTransform(scaled(2.F));
+
+		const auto visits = visit(seen);
+
+		EXPECT_EQ(visits.size(), 2uLL);
+		EXPECT_TRUE(std::ranges::contains(visits, Visit { &beforeComponent, true, false }));
+		EXPECT_TRUE(std::ranges::contains(visits, Visit { &afterComponent, true, false }));
+	}
+
+	TEST_F(SceneChangeNumbers, OldNumberInALargeActorDoesNotLookNewAfterAWrap) {
+		auto* const actor = pooledActor(_domain);
+		auto& root = *actor->addComponent<HierarchyComponent>();
+		auto* last = &root;
+		// The last ones share no page with the root.
+		while (actor->getComponents().size() < 2uLL * engine::acs::NumberPage::capacity) {
+			last = &addChild(actor, root);
+		}
+		root.setLocalTransform(scaled(2.F));
+		// The low words of both numbers are the same.
+		registry().changes().debugStartAt(ChangeNumber { now().value + (1uLL << 32u) });
+		const ChangeNumber seen { now().value - 1uLL };
+
+		last->setLocalTransform(scaled(2.F));
+
+		const auto found = visit(seen);
+		ASSERT_EQ(found.size(), 1uLL);
+		EXPECT_EQ(found.front().component, last);
+	}
+
+	TEST_F(SceneChangeNumbers, OldNumberDoesNotHideAChangeAfterAWrap) {
+		auto* const actor = pooledActor(_domain);
+		auto& root = *actor->addComponent<HierarchyComponent>();
+		auto* last = &root;
+		// The last ones share no page with the root.
+		while (actor->getComponents().size() < 2uLL * engine::acs::NumberPage::capacity) {
+			last = &addChild(actor, root);
+		}
+		root.setLocalTransform(scaled(2.F));
+		// The low words of both numbers are the same.
+		registry().changes().debugStartAt(ChangeNumber { now().value + (1uLL << 32u) });
+		const ChangeNumber seen { now().value - 1uLL };
+
+		last->setLocalTransform(scaled(2.F));
+
+		EXPECT_EQ(std::ranges::count(visit(seen), last, &Visit::component), 1);
+	}
+
+	TEST_F(SceneChangeNumbers, WriteBeforeJoinIsRecorded) {
+
+		auto* const actor = pooledActor(_domain);
+		auto& root = *actor->addComponent<HierarchyComponent>();
+
+		root.setLocalTransform(scaled(2.F));
+		root.teleportTo(scaled(3.F));
+
+		EXPECT_TRUE(changedAt(root, now()));
+	}
+
+#if not defined(NDEBUG)
+	TEST_F(SceneChangeNumbers, MoveOfJoinedActorAsserts) {
+
+		auto universe = makeUniverse();
+		auto context = hg::test::StubRegisterContext {};
+		auto* const actor = pooledActor(_domain);
+		static_cast<void>(actor->addComponent<HierarchyComponent>());
+		actor->registerComponents(*universe, context);
+
+		const auto other = registry().acquireDomain();
+
+		EXPECT_DEATH(static_cast<void>(registry().moveActor(actor, other)), "");
+	}
+#endif
 }

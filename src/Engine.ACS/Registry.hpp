@@ -8,6 +8,7 @@
 #include "Actor/ActorGuid.hpp"
 #include "Archetype/LayoutInfo.hpp"
 #include "Change/ChangeClock.hpp"
+#include "Change/ChangeKinds.hpp"
 #include "Change/NumberStore.hpp"
 #include "Change/TeleportList.hpp"
 #include "Cluster/ClusterRegion.hpp"
@@ -430,6 +431,16 @@ namespace hg::engine::acs {
 		[[nodiscard]] ref<const MoveMap> moved() const noexcept;
 
 		[[nodiscard]] u32 debugMovedCount() const noexcept;
+
+		/**
+		 * Visits every component changed after `seen_`, parents before children, each once.
+		 * Reads numbers only: a callback must know the component as its own before it reads a value, as other scenes'
+		 * actors are visited too. The callback must not create, move or destroy actors.
+		 * A parent in another actor does not count: its change does not visit the child, and the child may come first.
+		 * A change on a component of the child's own actor does visit that actor, and then the foreign parent counts.
+		 * Sync points only: no writer runs.
+		 */
+		void forEachChanged(const ChangeNumber seen_, const FnRef<void(ref<HierarchyComponent>, ChangeKinds)> fn_) const;
 
 	private:
 		Housekeeping _housekeeping;

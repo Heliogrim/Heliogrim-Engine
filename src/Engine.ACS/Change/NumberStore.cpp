@@ -388,6 +388,10 @@ ChangeNumbers NumberStore::unchanged() const noexcept {
 	return ChangeNumbers { .transform = number, .render = number };
 }
 
+bool NumberStore::mayBeNewer(ref<const HierarchyComponent> component_, const ChangeNumber seen_) noexcept {
+	return component_._numbers != nullptr && NumberPage::of(*component_._numbers).newest > seen_.value;
+}
+
 u32 NumberStore::pageCount() const noexcept {
 	return static_cast<u32>(_pages.size());
 }

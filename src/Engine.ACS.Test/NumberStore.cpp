@@ -667,6 +667,41 @@ namespace hg::test {
 		}
 	}
 
+	TEST_F(NumberStoreTest, PageMayBeNewerOnlyUntilItsNewestChangeIsSeen) {
+		const auto subject = component();
+		EXPECT_FALSE(NumberStore::mayBeNewer(*subject, ChangeNumber { 0uLL }));
+
+		_clock.advance();
+		acquire(*subject, 0u, 0u);
+		setRender(*subject);
+		const auto written = _clock.now().value;
+		EXPECT_TRUE(NumberStore::mayBeNewer(*subject, ChangeNumber { written - 1uLL }));
+		EXPECT_FALSE(NumberStore::mayBeNewer(*subject, ChangeNumber { written }));
+	}
+
+	TEST_F(NumberStoreTest, RebindFollowsAComponentMovedBytewise) {
+		alignas(HierarchyComponent) std::array<std::byte, 2uLL * sizeof(HierarchyComponent)> memory {};
+		const auto nobody = CachedActorPointer { invalid_actor_guid, nullptr };
+		auto* const from = ::new (memory.data()) HierarchyComponent(generate_component_guid(), CachedActorPointer { nobody }, nullptr);
+		auto* const to = reinterpret_cast<ptr<HierarchyComponent>>(memory.data() + sizeof(HierarchyComponent));
+		const auto placeless = component();
+
+		_clock.advance();
+		acquire(*from, 0u, 0u);
+		setRender(*from);
+		std::memcpy(memory.data() + sizeof(HierarchyComponent), from, sizeof(HierarchyComponent));
+
+		CompactSet<ptr<HierarchyComponent>> moved {};
+		moved.insert(to);
+		moved.insert(placeless.get());
+		NumberStore::rebind(ComponentRange::dynamic(moved), sizeof(HierarchyComponent));
+
+		EXPECT_EQ(changes(), (Vector<Change> { Change { to, false, true } }));
+		EXPECT_FALSE(NumberStore::mayBeNewer(*from, ChangeNumber { 0uLL }));
+		EXPECT_FALSE(NumberStore::mayBeNewer(*placeless, ChangeNumber { 0uLL }));
+		std::destroy_at(to);
+	}
+
 	TEST_F(NumberStoreTest, FirstAndLastPlaceLeadToTheirPage) {
 		const auto page = make_uptr<NumberPage>();
 		EXPECT_EQ(&NumberPage::of(page->numbers.front()), page.get());
