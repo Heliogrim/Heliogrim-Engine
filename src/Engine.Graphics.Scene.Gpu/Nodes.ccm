@@ -37,13 +37,14 @@ export namespace hg::engine::graphics::scene {
 	};
 
 	/**
-	 * Upper limit of the instances the GPU can find visible in the view, the size of the lists it writes.
+	 * One upper limit per view of the instances the GPU can find visible, the size of the lists it writes.
+	 * Pass all views at once, the blocks are prepared per call.
 	 * shortcut: ignores the cull distances, test them here when views with short distances reserve too much.
 	 */
-	[[nodiscard]] u32 instanceLimit(ref<const ViewRecord> view_, ref<const NodeList> nodes_);
+	[[nodiscard]] Vector<u32> instanceLimits(const std::span<const ViewRecord> views_, ref<const NodeList> nodes_);
 
 	/**
-	 * Static blocks whose host box does not contain the box the GPU derived. `instanceLimit` can be too low for them.
+	 * Static blocks whose host box does not contain the box the GPU derived. `instanceLimits` can be too low for them.
 	 * `blocks_` is the block table read back after the draw of `nodes_`.
 	 */
 	[[nodiscard]] u32 boundViolations(ref<const NodeList> nodes_, const std::span<const InstanceBlock> blocks_);

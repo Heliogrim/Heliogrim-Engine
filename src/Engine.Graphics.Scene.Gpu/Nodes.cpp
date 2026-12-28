@@ -11,16 +11,44 @@ using namespace hg::engine::graphics::scene;
 using namespace hg;
 
 namespace {
-	/** Never stricter than the instance test of the GPU: the same plane and sphere tests, widened by the f32 rounding of both. */
-	[[nodiscard]] bool canSee(ref<const ViewRecord> view_, ref<const BlockBounds> bounds_);
+	constexpr auto laneCount = 8uz;
+
+	using Lanes = std::array<f32, laneCount>;
+
+	/** Eight boxes side by side, so the compiler tests them at once. */
+	struct alignas(32) BoxLanes {
+		std::array<Lanes, 3> centre;
+		std::array<Lanes, 3> half;
+		// `half` widened by the rounding error of the box
+		std::array<Lanes, 3> reach;
+		// rounding error over all axes
+		Lanes slack;
+		std::array<u32, laneCount> counts;
+	};
+
+	// Covers the f32 rounding here and in the instance test of the GPU, relative to the largest magnitudes.
+	constexpr auto margin = 16.F * std::numeric_limits<f32>::epsilon();
+
+	/** Takes at most `laneCount` nodes, the other lanes count nothing. */
+	[[nodiscard]] BoxLanes lanesOf(const std::span<const StaticNode> nodes_);
+
+	/** Never stricter than the instance test of the GPU: the same plane and sphere tests, widened by `margin`. */
+	[[nodiscard]] u32 visibleCount(ref<const ViewRecord> view_, ref<const BoxLanes> boxes_);
 
 	[[nodiscard]] bool contains(ref<const BlockBounds> bounds_, ref<const InstanceBlock> block_);
 }
 
-u32 hg::engine::graphics::scene::instanceLimit(ref<const ViewRecord> view_, ref<const NodeList> nodes_) {
-	auto out = nodes_.unbounded;
-	for (const auto& node : nodes_.statics) {
-		out += canSee(view_, node.bounds) ? node.count : 0u;
+Vector<u32> hg::engine::graphics::scene::instanceLimits(
+	const std::span<const ViewRecord> views_,
+	ref<const NodeList> nodes_
+) {
+	auto out = Vector<u32>(views_.size(), nodes_.unbounded);
+	const auto nodes = std::span<const StaticNode> { nodes_.statics };
+	for (auto first = 0uz; first < nodes.size(); first += laneCount) {
+		const auto boxes = lanesOf(nodes.subspan(first, std::min(laneCount, nodes.size() - first)));
+		for (auto [limit, view] : std::views::zip(out, views_)) {
+			limit += visibleCount(view, boxes);
+		}
 	}
 	return out;
 }
@@ -37,46 +65,68 @@ u32 hg::engine::graphics::scene::boundViolations(ref<const NodeList> nodes_, con
 /**/
 
 namespace {
-	bool canSee(ref<const ViewRecord> view_, ref<const BlockBounds> bounds_) {
-		constexpr auto margin = 16.F * std::numeric_limits<f32>::epsilon();
-		const auto& low = bounds_.min;
-		const auto& high = bounds_.max;
-		const auto& eye = view_.current.cameraOffset;
-		// A box broken on one axis only is not empty.
-		if (low.x > high.x && low.y > high.y && low.z > high.z) {
-			return false;
+	BoxLanes lanesOf(const std::span<const StaticNode> nodes_) {
+		auto out = BoxLanes {};
+		for (auto i = 0uz; i < nodes_.size(); ++i) {
+			const auto& low = nodes_[i].bounds.min;
+			const auto& high = nodes_[i].bounds.max;
+			for (auto axis = 0uz; axis < 3uz; ++axis) {
+				const auto error = std::max(std::abs(low[axis]), std::abs(high[axis])) * margin;
+				out.centre[axis][i] = (low[axis] + high[axis]) * .5F;
+				out.half[axis][i] = (high[axis] - low[axis]) * .5F;
+				out.reach[axis][i] = out.half[axis][i] + error;
+				out.slack[i] += error;
+			}
+
+			// A box broken on one axis only is not empty.
+			const auto empty = low.x > high.x && low.y > high.y && low.z > high.z;
+			out.counts[i] = empty ? 0u : nodes_[i].count;
+		}
+		return out;
+	}
+
+	u32 visibleCount(ref<const ViewRecord> view_, ref<const BoxLanes> boxes_) {
+		const auto eye = math::fvec3 { view_.current.cameraOffset };
+		const auto away = math::fvec3 { std::abs(eye.x), std::abs(eye.y), std::abs(eye.z) };
+		const auto& [reachX, reachY, reachZ] = boxes_.reach;
+		auto x = Lanes {};
+		auto y = Lanes {};
+		auto z = Lanes {};
+		for (auto i = 0uz; i < laneCount; ++i) {
+			x[i] = boxes_.centre[0][i] - eye.x;
+			y[i] = boxes_.centre[1][i] - eye.y;
+			z[i] = boxes_.centre[2][i] - eye.z;
 		}
 
-		const auto centre = math::fvec3 {
-			(low.x + high.x) * .5F - eye.x, (low.y + high.y) * .5F - eye.y, (low.z + high.z) * .5F - eye.z
-		};
-		const auto half = math::fvec3 { (high.x - low.x) * .5F, (high.y - low.y) * .5F, (high.z - low.z) * .5F };
-		// Largest magnitude in the subtraction of the camera, it decides the rounding error.
-		const auto reach = math::fvec3 {
-			std::max(std::abs(low.x), std::abs(high.x)) + std::abs(eye.x),
-			std::max(std::abs(low.y), std::abs(high.y)) + std::abs(eye.y),
-			std::max(std::abs(low.z), std::abs(high.z)) + std::abs(eye.z)
-		};
-
-		for (const auto& plane : view_.frustum) {
-			const auto x = std::abs(plane.x);
-			const auto y = std::abs(plane.y);
-			const auto z = std::abs(plane.z);
-			const auto distance = plane.x * centre.x + plane.y * centre.y + plane.z * centre.z + plane.w;
-			const auto radius = x * half.x + y * half.y + z * half.z;
-			const auto error = (x * reach.x + y * reach.y + z * reach.z + std::abs(plane.w)) * margin;
-			if (distance + radius + error < 0.F) {
-				return false;
+		// An early exit per box costs more in wrong branch predictions than the planes it saves.
+		// Comparisons with NaN are false, so a box without finite centre passes.
+		auto visible = boxes_.counts;
+		for (const auto plane : view_.frustum) {
+			const auto normal = math::fvec3 { std::abs(plane.x), std::abs(plane.y), std::abs(plane.z) };
+			const auto error = (normal.x * away.x + normal.y * away.y + normal.z * away.z + std::abs(plane.w)) * margin;
+			auto any = 0u;
+			for (auto i = 0uz; i < laneCount; ++i) {
+				const auto distance = plane.x * x[i] + plane.y * y[i] + plane.z * z[i] + (plane.w + error);
+				const auto radius = normal.x * reachX[i] + normal.y * reachY[i] + normal.z * reachZ[i];
+				visible[i] = distance + radius < 0.F ? 0u : visible[i];
+				any |= visible[i];
+			}
+			if (any == 0u) {
+				return 0u;
 			}
 		}
 
-		const auto& sphere = view_.sphere;
-		const auto dx = std::max(std::abs(centre.x - sphere.x) - half.x, 0.F);
-		const auto dy = std::max(std::abs(centre.y - sphere.y) - half.y, 0.F);
-		const auto dz = std::max(std::abs(centre.z - sphere.z) - half.z, 0.F);
-		const auto radius = sphere.w + (reach.x + reach.y + reach.z + sphere.w) * margin;
-		// A box without finite centre passes.
-		return not (dx * dx + dy * dy + dz * dz > radius * radius);
+		const auto sphere = view_.sphere;
+		const auto widened = sphere.w + (away.x + away.y + away.z + sphere.w) * margin;
+		auto out = 0u;
+		for (auto i = 0uz; i < laneCount; ++i) {
+			const auto dx = std::max(std::abs(x[i] - sphere.x) - boxes_.half[0][i], 0.F);
+			const auto dy = std::max(std::abs(y[i] - sphere.y) - boxes_.half[1][i], 0.F);
+			const auto dz = std::max(std::abs(z[i] - sphere.z) - boxes_.half[2][i], 0.F);
+			const auto radius = widened + boxes_.slack[i];
+			out += dx * dx + dy * dy + dz * dz > radius * radius ? 0u : visible[i];
+		}
+		return out;
 	}
 
 	bool contains(ref<const BlockBounds> bounds_, ref<const InstanceBlock> block_) {
