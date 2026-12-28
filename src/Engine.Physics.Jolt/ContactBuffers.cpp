@@ -80,4 +80,4 @@ u32 ContactBuffers<Record_>::cap() const noexcept {
 
 template class hg::engine::physics::ContactBuffers<ContactRecord>;
 
-template class hg::engine::physics::ContactBuffers<ActivationRecord>;
+template class hg::engine::physics::ContactBuffers<u32>;

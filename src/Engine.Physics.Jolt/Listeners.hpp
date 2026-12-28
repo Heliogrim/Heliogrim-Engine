@@ -10,6 +10,7 @@
 /**/
 
 #include "ContactBuffers.hpp"
+#include "SleepMark.hpp"
 
 /**/
 
@@ -48,13 +49,18 @@ namespace hg::engine::physics {
 		[[nodiscard]] bool optedIn(const JPH::BodyID first_, const JPH::BodyID second_) const noexcept;
 	};
 
+	/**
+	 * Lists the index of every body that fell asleep, once per drain, so any number of changes fits between two drains.
+	 * Jolt holds the body locked during a callback, so a mark has one writer at a time and needs no lock.
+	 */
 	class ActivationListenerImpl final :
 		public JPH::BodyActivationListener {
 	public:
-		explicit ActivationListenerImpl(ref<ContactBuffers<ActivationRecord>> buffers_) noexcept;
+		ActivationListenerImpl(ref<Vector<SleepMark>> sleepMarks_, ref<ContactBuffers<u32>> sleepers_) noexcept;
 
 	private:
-		ref<ContactBuffers<ActivationRecord>> _buffers;
+		ref<Vector<SleepMark>> _sleepMarks;
+		ref<ContactBuffers<u32>> _sleepers;
 
 	public:
 		void OnBodyActivated(ref<const JPH::BodyID> body_, const JPH::uint64 userData_) override;

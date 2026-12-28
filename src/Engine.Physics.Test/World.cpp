@@ -4,6 +4,7 @@
 
 #include <Jolt/Jolt.h>
 #include <Jolt/Core/Core.h>
+#include <Jolt/Physics/Body/BodyID.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
 /**/
@@ -75,7 +76,10 @@ namespace hg::test {
 			return end;
 		}
 
-		void steppedSphereScene(const FnRef<void(ref<PhysicsWorld>, BodyHandle, ref<const BodyDesc>)> fn_) {
+		void steppedSphereScene(
+			const FnRef<void(ref<PhysicsWorld>, BodyHandle, ref<const BodyDesc>)> fn_,
+			ref<const PhysicsWorldLimits> limits_ = PhysicsWorldLimits {}
+		) {
 			SchedulerModule::structuredRuntimeTest(
 				4u,
 				[&](nmpt<engine::Scheduler>) {
@@ -87,7 +91,7 @@ namespace hg::test {
 					const auto boxShape = backend.shapes().acquire(ShapeDesc {});
 
 					{
-						auto world = backend.makeWorld(PhysicsWorldDesc {});
+						auto world = backend.makeWorld(PhysicsWorldDesc { .limits = limits_ });
 
 						std::ignore = world->createBody(
 							BodyDesc { .shape = boxShape, .motion = MotionType::eStatic, .layer = ObjectLayer::eStatic }
@@ -272,6 +276,7 @@ namespace hg::test {
 		EXPECT_NE(second, first);
 		EXPECT_FALSE(world->alive(first));
 		EXPECT_FALSE(world->alive(BodyHandle { 0x80000001u }));
+		EXPECT_FALSE(world->alive(BodyHandle { indexMask }));
 
 		world.reset();
 		backend.shapes().release(shape);
@@ -312,7 +317,7 @@ namespace hg::test {
 				const auto second = world_.createBody(desc_);
 				ASSERT_EQ(index(second), index(sphere_));
 
-				// freezing lists the new body through its deactivation, behind the one of the destroyed body
+				// both bodies were deactivated on the same index, only the living one is listed
 				world_.requestTier(second, BodyTier::eFrozen);
 				world_.step(1.F / 60.F, 1u);
 				auto events = PhysicsEvents {};
@@ -329,6 +334,80 @@ namespace hg::test {
 				ASSERT_EQ(index(third), index(second));
 				EXPECT_FALSE(world_.hasMoved(third));
 			}
+		);
+	}
+
+	TEST(PhysicsWorldTest, MovedBodiesSkipsAStaticBodyOnAReusedIndex) {
+		steppedSphereScene(
+			[](ref<PhysicsWorld> world_, const BodyHandle sphere_, ref<const BodyDesc> desc_) {
+				world_.destroyBody(sphere_);
+				const auto resting = world_.createBody(
+					BodyDesc { .shape = desc_.shape, .motion = MotionType::eStatic, .layer = ObjectLayer::eStatic }
+				);
+				ASSERT_EQ(JPH::BodyID { resting.bits }.GetIndex(), JPH::BodyID { sphere_.bits }.GetIndex());
+
+				auto events = PhysicsEvents {};
+				world_.drainEvents(events);
+
+				EXPECT_TRUE(world_.movedBodies().empty());
+				EXPECT_FALSE(world_.hasMoved(resting));
+			}
+		);
+	}
+
+	TEST(PhysicsWorldTest, SwappingBodiesBetweenDrainsHasNoLimit) {
+
+		auto backend = PhysicsBackend {};
+		backend.setup();
+
+		const auto shape = backend.shapes().acquire(ShapeDesc {});
+		auto world = backend.makeWorld(PhysicsWorldDesc { .limits = PhysicsWorldLimits { .maxBodies = 4u } });
+
+		const auto desc = BodyDesc {
+			.shape = shape,
+			.motion = MotionType::eDynamic,
+			.layer = ObjectLayer::eMoving,
+			.tier = BodyTier::eFull
+		};
+
+		auto body = world->createBody(desc);
+		for (auto i = 0u; i < 20u; ++i) {
+			world->destroyBody(body);
+			body = world->createBody(desc);
+		}
+
+		auto events = PhysicsEvents {};
+		world->drainEvents(events);
+
+		ASSERT_EQ(world->movedBodies().size(), 1uz);
+		EXPECT_EQ(world->movedBodies().front(), body);
+
+		world.reset();
+		backend.shapes().release(shape);
+		backend.destroy();
+	}
+
+	TEST(PhysicsWorldTest, FreezingBetweenDrainsHasNoLimit) {
+		steppedSphereScene(
+			[](ref<PhysicsWorld> world_, const BodyHandle sphere_, ref<const BodyDesc>) {
+				for (auto i = 0u; i < 20u; ++i) {
+					world_.requestTier(sphere_, BodyTier::eFull);
+					world_.step(1.F / 60.F, 1u);
+					world_.requestTier(sphere_, BodyTier::eFrozen);
+					world_.step(1.F / 60.F, 1u);
+				}
+
+				auto events = PhysicsEvents {};
+				world_.drainEvents(events);
+
+				ASSERT_EQ(world_.movedBodies().size(), 1uz);
+				EXPECT_EQ(world_.movedBodies().front(), sphere_);
+
+				world_.drainEvents(events);
+
+				EXPECT_TRUE(world_.movedBodies().empty());
+			},
+			PhysicsWorldLimits { .maxBodies = 4u }
 		);
 	}
 
