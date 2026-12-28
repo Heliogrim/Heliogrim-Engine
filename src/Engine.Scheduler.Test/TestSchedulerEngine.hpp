@@ -92,6 +92,12 @@ namespace hg::test {
 	private:
 		Vector<nmpt<engine::core::UniverseContext>> _universeContexts;
 
+	public:
+		void addUniverseContext(const nmpt<engine::core::UniverseContext> context_) {
+			_universeContexts.push_back(context_);
+		}
+
+	private:
 		[[nodiscard]] std::span<const nmpt<engine::core::UniverseContext>> getUniverseContexts() const noexcept override {
 			return _universeContexts;
 		}

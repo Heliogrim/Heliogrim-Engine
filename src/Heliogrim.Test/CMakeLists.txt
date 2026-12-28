@@ -38,6 +38,10 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Storage.Registry
 		${PROJECT_NAME}::Engine.Storage.System
 		${PROJECT_NAME}::Engine.Filesystem
+		${PROJECT_NAME}::Engine.Physics
+		${PROJECT_NAME}::Engine.Physics.Jolt
+		${PROJECT_NAME}::Engine.Physics.Schedule
+		${PROJECT_NAME}::Engine.Physics.Scene
 )
 
 name_to_target(__target Heliogrim.Test)

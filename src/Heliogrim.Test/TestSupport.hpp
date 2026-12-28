@@ -38,7 +38,7 @@ namespace hg::test {
 		void remove(ref<const ComponentHierarchy>) override {}
 	};
 
-	class StubScene final :
+	class StubScene :
 		public engine::scene::SceneBase {
 	private:
 		StubRegisterContext _ctx;
