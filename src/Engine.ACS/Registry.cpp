@@ -201,6 +201,10 @@ void Registry::hackActorInit(cref<ActorInitializer> initializer_, cref<ActorGuid
 	const_cast<ref<ActorInitializer>>(initializer_)._guid = guid_;
 }
 
+ref<ChangeClock> Registry::changes() noexcept {
+	return _changes;
+}
+
 ref<const MoveMap> Registry::moved() const noexcept {
 	return _moved;
 }
