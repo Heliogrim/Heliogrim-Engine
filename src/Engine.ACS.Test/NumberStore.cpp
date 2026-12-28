@@ -76,6 +76,14 @@ namespace hg::test {
 				family_.store = target_;
 			}
 
+			static void setRender(ref<HierarchyComponent> component_) {
+				struct Access :
+					HierarchyComponent {
+					using HierarchyComponent::markRender;
+				};
+				(component_.*&Access::markRender)();
+			}
+
 			[[nodiscard]] static bool isBelow(ptr<const HierarchyComponent> component_, const ptr<const HierarchyComponent> above_) {
 				while (component_ != nullptr && component_ != above_) {
 					component_ = component_->getParentComponent();
@@ -556,10 +564,12 @@ namespace hg::test {
 			}
 
 			auto* const transform = written.components[below(written.components.size())].get();
+			auto* const render = written.components[below(written.components.size())].get();
 			transform->setLocalTransform(Transform({}, {}, math::vec3 { static_cast<float>(round + 2u) }));
+			setRender(*render);
 
 			Vector<Change> expected {};
-			expectChanges(expected, written, transform);
+			expectChanges(expected, written, transform, render);
 			ASSERT_NO_FATAL_FAILURE(expectFound(stores, _clock.now(), std::move(expected)));
 		}
 	}

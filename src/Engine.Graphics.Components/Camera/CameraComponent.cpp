@@ -21,7 +21,12 @@ float CameraComponent::getFov() const noexcept {
 }
 
 void CameraComponent::setFov(const float fov_) {
+	if (_fov == fov_) {
+		return;
+	}
+
 	_fov = fov_;
+	markRender();
 }
 
 float CameraComponent::getAspectRatio() const noexcept {
@@ -29,7 +34,12 @@ float CameraComponent::getAspectRatio() const noexcept {
 }
 
 void CameraComponent::setAspectRatio(const float aspectRatio_) {
+	if (_aspectRation == aspectRatio_) {
+		return;
+	}
+
 	_aspectRation = aspectRatio_;
+	markRender();
 }
 
 bool CameraComponent::isAspectLocked() const noexcept {
@@ -37,7 +47,12 @@ bool CameraComponent::isAspectLocked() const noexcept {
 }
 
 void CameraComponent::lockAspectRatio(const bool lock_) {
+	if (_lockedAspect == lock_) {
+		return;
+	}
+
 	_lockedAspect = lock_;
+	markRender();
 }
 
 bool CameraComponent::isFrustumVisible() const noexcept {
@@ -45,7 +60,12 @@ bool CameraComponent::isFrustumVisible() const noexcept {
 }
 
 void CameraComponent::setFrustumVisible(const bool visible_) {
+	if (_visibleFrustum == visible_) {
+		return;
+	}
+
 	_visibleFrustum = visible_;
+	markRender();
 }
 
 cref<math::vec3> CameraComponent::offset() const noexcept {
@@ -53,7 +73,12 @@ cref<math::vec3> CameraComponent::offset() const noexcept {
 }
 
 void CameraComponent::setOffset(cref<math::vec3> offset_) {
+	if (_offset == offset_) {
+		return;
+	}
+
 	_offset = offset_;
+	markRender();
 }
 
 CameraComponent::CameraProjectMode CameraComponent::getProjectMode() const noexcept {
@@ -61,7 +86,12 @@ CameraComponent::CameraProjectMode CameraComponent::getProjectMode() const noexc
 }
 
 void CameraComponent::setProjectMode(const CameraProjectMode mode_) {
+	if (_projectMode == mode_) {
+		return;
+	}
+
 	_projectMode = mode_;
+	markRender();
 }
 
 CameraComponent::CameraViewMode CameraComponent::getViewMode() const noexcept {
@@ -69,5 +99,10 @@ CameraComponent::CameraViewMode CameraComponent::getViewMode() const noexcept {
 }
 
 void CameraComponent::setViewMode(const CameraViewMode mode_) {
+	if (_viewMode == mode_) {
+		return;
+	}
+
 	_viewMode = mode_;
+	markRender();
 }
