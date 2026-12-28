@@ -373,6 +373,70 @@ namespace hg::test {
 		EXPECT_EQ(transformOf(*lit.second), (std::array<f64, 9> { 31., 32., 33., 34., 35., 36., 37., 38., 39. }));
 	}
 
+	TEST_F(PropertyTarget, TypedTransformIsATeleport) {
+		auto lit = spawnLit();
+		auto key = Signal<acs::ComponentKey> { keyOf(lit.first) };
+		const auto section = buildSection("Component :: Transform", nmpt<const HierarchyComponent> { lit.first }, targetOf(key));
+		ASSERT_EQ(section.inputs.size(), 9u);
+
+		FieldHost host;
+		host.show(section.widget);
+
+		auto& registry = *ActorModule::get()->getRegistry();
+		const auto teleported = [&registry](ref<const HierarchyComponent> component_) {
+			const auto now = registry.changes().now();
+			const auto seen = acs::ChangeNumber { now.value - 1uLL };
+			return registry.teleports().teleportedSince(component_, seen, now);
+		};
+
+		{
+			static_cast<void>(registry.changes().advance());
+			setTransform(*lit.second, 20.F);
+			const auto initial = transformOf(*lit.first);
+			section.inputs[0]->stepBy(true, false);
+			const auto stepped = transformOf(*lit.first);
+			EXPECT_NE(stepped[0], initial[0]);
+
+			section.inputs[0]->scrubBy(40.F, 0u);
+			section.inputs[0]->endScrub(InputChangePhase::eCommit);
+			const auto dragged = transformOf(*lit.first);
+			EXPECT_NE(dragged[0], stepped[0]);
+
+			section.inputs[0]->scrubBy(40.F, 0u);
+			EXPECT_NE(transformOf(*lit.first)[0], dragged[0]);
+			section.inputs[0]->endScrub(InputChangePhase::eCancel);
+			EXPECT_EQ(transformOf(*lit.first)[0], dragged[0]);
+
+			EXPECT_FALSE(teleported(*lit.first));
+			EXPECT_FALSE(teleported(*lit.second));
+		}
+
+		{
+			type(*section.inputs[0], "7");
+
+			EXPECT_TRUE(teleported(*lit.first));
+			EXPECT_FALSE(teleported(*lit.second));
+		}
+
+		{
+			auto& root = *lit.actor->getRootComponent();
+			auto actorKey = Signal<acs::ComponentKey> { keyOf(lit.actor.get()) };
+			const auto rootSection =
+				buildSection("Actor :: Transform", nmpt<const Actor> { lit.actor.get() }, targetOf(actorKey));
+			ASSERT_EQ(rootSection.inputs.size(), 6u);
+
+			FieldHost actorHost;
+			actorHost.show(rootSection.widget);
+
+			static_cast<void>(registry.changes().advance());
+			EXPECT_FALSE(teleported(root));
+
+			type(*rootSection.inputs[0], "9");
+
+			EXPECT_TRUE(teleported(root));
+		}
+	}
+
 	TEST_F(PropertyTarget, ActorRotationIsLive) {
 		auto lit = spawnLit();
 		auto& root = *lit.actor->getRootComponent();
