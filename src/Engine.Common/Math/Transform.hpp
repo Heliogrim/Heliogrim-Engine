@@ -84,6 +84,9 @@ namespace hg::math {
 		 */
 		ref<Transform> operator=(cref<Transform> other_) noexcept;
 
+	public:
+		[[nodiscard]] bool operator==(ref<const Transform> other_) const noexcept;
+
 	private:
 	public:
 		Location _location;
