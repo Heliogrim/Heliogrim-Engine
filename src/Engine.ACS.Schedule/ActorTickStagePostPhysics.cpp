@@ -24,16 +24,7 @@ void ActorTickStagePostPhysics::staticDispatch(cref<StaticStageDispatcher> dispa
 			[]() {
 
 				const auto engine = Engine::getEngine();
-				const auto& ctxs = engine->getUniverseContexts();
-
-				for (const auto& ctx : ctxs) {
-
-					const auto& universe = ctx->getCurrentUniverse();
-					if (not universe) {
-						continue;
-					}
-
-					/**/
+				for (const auto& universe : core::simulatingUniverses(engine->getUniverseContexts())) {
 
 					for (const auto& level : universe->getLevels()) {
 						for (const auto& actor : level->getActors()) {
