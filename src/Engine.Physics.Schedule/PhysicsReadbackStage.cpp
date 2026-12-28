@@ -23,9 +23,8 @@ void PhysicsReadbackStage::staticDispatch(ref<const StaticStageDispatcher> dispa
 		task::make_repetitive_task(
 			[] static {
 				const auto engine = Engine::getEngine();
-				for (auto& context : engine->getUniverseContexts()) {
-					const auto universe = context->getCurrentUniverse();
-					if (universe == nullptr || universe->getScene() == nullptr) {
+				for (const auto universe : core::simulatingUniverses(engine->getUniverseContexts())) {
+					if (universe->getScene() == nullptr) {
 						continue;
 					}
 

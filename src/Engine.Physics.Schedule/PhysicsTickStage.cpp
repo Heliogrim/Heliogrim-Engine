@@ -35,7 +35,8 @@ void PhysicsTickStage::staticDispatch(ref<const StaticStageDispatcher> dispatche
 
 					const auto system = universe->getScene()->getSceneSystem<PhysicsSceneSystem>();
 					if (auto world = system->world(); world.has_value()) {
-						world->step(static_cast<float>(deltaTime), 1u);
+						// A step without time moves nothing, but Jolt frees the tree nodes of removed bodies only in a step.
+						world->step(universe->isSimulating() ? static_cast<float>(deltaTime) : 0.F, 1u);
 					}
 				}
 				return true;

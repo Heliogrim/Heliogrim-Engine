@@ -2,6 +2,8 @@
 
 /**/
 
+#include "../Engine.Scheduler.Test/TestSchedulerEngine.hpp"
+
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 import Engine.Core;
@@ -48,6 +50,10 @@ namespace hg::test {
 		}
 
 	public:
+		[[nodiscard]] ref<TestSchedulerEngine> engine() noexcept {
+			return *_engine;
+		}
+
 		[[nodiscard]] ref<engine::Physics> physics() noexcept {
 			return *_physics;
 		}
