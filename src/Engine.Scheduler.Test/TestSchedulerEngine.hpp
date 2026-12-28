@@ -11,7 +11,7 @@ import Engine.Scheduler;
 #endif
 
 namespace hg::test {
-	class TestSchedulerEngine final :
+	class TestSchedulerEngine :
 		public engine::Engine {
 	public:
 		TestSchedulerEngine() = default;

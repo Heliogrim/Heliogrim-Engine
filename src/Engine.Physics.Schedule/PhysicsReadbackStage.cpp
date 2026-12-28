@@ -2,6 +2,7 @@
 
 #include "PhysicsPipeline.hpp"
 
+import Engine.ACS;
 import Engine.Core;
 import Engine.Physics.Scene;
 import Engine.Scene;
@@ -23,6 +24,7 @@ void PhysicsReadbackStage::staticDispatch(ref<const StaticStageDispatcher> dispa
 		task::make_repetitive_task(
 			[] static {
 				const auto engine = Engine::getEngine();
+				auto& clock = engine::ActorModule::get()->getRegistry()->changes();
 				for (const auto universe : core::simulatingUniverses(engine->getUniverseContexts())) {
 					if (universe->getScene() == nullptr) {
 						continue;
@@ -31,6 +33,7 @@ void PhysicsReadbackStage::staticDispatch(ref<const StaticStageDispatcher> dispa
 					const auto system = universe->getScene()->getSceneSystem<PhysicsSceneSystem>();
 					system->readback();
 				}
+				static_cast<void>(clock.advance());
 				return true;
 			}
 		)
