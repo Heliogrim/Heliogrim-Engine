@@ -7,6 +7,7 @@
 #include "Traits.hpp"
 #include "Actor/ActorGuid.hpp"
 #include "Archetype/LayoutInfo.hpp"
+#include "Change/ChangeClock.hpp"
 #include "Cluster/ClusterRegion.hpp"
 #include "Cluster/RelocationBarrier.hpp"
 #include "Cluster/Span.hpp"
@@ -289,6 +290,7 @@ namespace hg::engine::acs {
 		};
 
 		DenseMap<type_id, ptr<const ActorClass>> _classes;
+		ChangeClock _changes;
 		// Domains with regions, including volatileDomain once used.
 		DenseMap<DomainId, uptr<Domain>> _domains;
 		// Domain that is kept empty for the next acquireDomain; volatileDomain if none.
@@ -410,6 +412,8 @@ namespace hg::engine::acs {
 		DenseMap<ActorGuid, Handle> _guids;
 
 	public:
+		[[nodiscard]] ref<ChangeClock> changes() noexcept;
+
 		[[nodiscard]] ref<const MoveMap> moved() const noexcept;
 
 		[[nodiscard]] u32 debugMovedCount() const noexcept;
