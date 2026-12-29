@@ -146,7 +146,10 @@ void ActionManager::setup() {
 
 void ActionManager::start() {}
 
-void ActionManager::stop() {}
+void ActionManager::stop() {
+	// Runs between frames, before the universes go: the waiting edits still find theirs.
+	_edits.close([](mref<std::function<void()>> edit_) { edit_(); });
+}
 
 void ActionManager::destroy() {
 	// TODO: if (_log && _log->hasPendingState())
@@ -156,6 +159,8 @@ void ActionManager::destroy() {
 	}
 
 	_stopping.store(true);
+	// Without a stop() before, an action would wait for its edit forever.
+	ActionManager::stop();
 	if (_inFlight.load() != 0u) {
 		_drained.wait();
 	}
@@ -304,6 +309,14 @@ bool ActionManager::tryRead(const std::uintptr_t key_, FnRef<void()> read_) cons
 
 	read_();
 	return true;
+}
+
+bool ActionManager::submitEdit(mref<std::function<void()>> edit_) {
+	return _edits.submit(::hg::move(edit_));
+}
+
+void ActionManager::applyEdits() {
+	_edits.apply([](mref<std::function<void()>> edit_) { edit_(); });
 }
 
 /**/

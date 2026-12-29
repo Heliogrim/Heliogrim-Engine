@@ -62,6 +62,8 @@ namespace hg::editor {
 		mutable std::atomic_bool _drainSet { false };
 		mutable engine::scheduler::Signal _drained {};
 
+		concurrent::ApplyQueue<std::function<void()>> _edits;
+
 	public:
 		/**
 		 * Action bodies must not call apply (nested claims deadlock); use applyDeferred or call a sub-action's apply() inline.
@@ -84,6 +86,19 @@ namespace hg::editor {
 		 * holds every key) or the manager is stopping. read_ must not apply an action.
 		 */
 		[[nodiscard]] bool tryRead(const std::uintptr_t key_, FnRef<void()> read_) const;
+
+	public:
+		/**
+		 * Hands an edit of actors or levels to the next edit stage; use editor::applyEdit to wait for it.
+		 * False once the manager has stopped; edit_ is not moved from then.
+		 * edit_ must not throw and must not wait.
+		 */
+		[[nodiscard]] bool submitEdit(mref<std::function<void()>> edit_);
+
+		/**
+		 * Runs the waiting edits one at a time; called by the edit stage.
+		 */
+		void applyEdits();
 	};
 }
 

@@ -8,6 +8,7 @@ import Support.Platform.Win32;
 //#include <Engine.Platform/Linux>
 #endif
 
+import Editor.Action;
 import Editor.Boot;
 import Engine.ACS;
 import Engine.ACS.Schedule;
@@ -473,6 +474,7 @@ void EditorEngine::setupCorePipelines() {
 	auto cellStreamingPipeline = make_uptr<cell::schedule::CellStreamingPipeline>();
 	auto audioPipeline = make_uptr<audio::schedule::AudioPipeline>();
 	auto scenePipeline = make_uptr<scene::schedule::ScenePipeline>();
+	auto editPipeline = make_uptr<EditPipeline>();
 
 	/**/
 
@@ -481,4 +483,5 @@ void EditorEngine::setupCorePipelines() {
 	_scheduler->getCompositePipeline()->addPipeline(std::move(cellStreamingPipeline));
 	_scheduler->getCompositePipeline()->addPipeline(std::move(audioPipeline));
 	_scheduler->getCompositePipeline()->addPipeline(std::move(scenePipeline));
+	_scheduler->getCompositePipeline()->addPipeline(std::move(editPipeline));
 }
