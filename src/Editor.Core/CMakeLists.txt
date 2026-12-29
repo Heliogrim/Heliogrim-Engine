@@ -32,6 +32,7 @@ make_library_project(
 		${PROJECT_NAME}::Engine.Config.Providers
 		${PROJECT_NAME}::Engine.Core
 		${PROJECT_NAME}::Engine.Logging
+		${PROJECT_NAME}::Editor.Action
 		${PROJECT_NAME}::Editor.Boot.Module
 		${PROJECT_NAME}::Engine.Network
 		${PROJECT_NAME}::Engine.Physics
