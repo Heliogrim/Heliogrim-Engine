@@ -25,6 +25,7 @@ make_library_project(
         ${PROJECT_NAME}::Engine.Reflow
         ${PROJECT_NAME}::Engine.Reflow.Uikit
         ${PROJECT_NAME}::Engine.Resource
+        ${PROJECT_NAME}::Engine.Scheduler
         ${PROJECT_NAME}::Heliogrim
 )
 # shortcut: EditorUI.cpp imports Editor.Boot, linked as Editor.Boot.Module because Editor.Boot links Editor.UI.Main, drop when EditorUI.cpp no longer imports Editor.Boot

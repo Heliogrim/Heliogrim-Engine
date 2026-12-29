@@ -2,6 +2,7 @@ import Editor.Action;
 import Editor.Boot;
 import Engine.Core;
 import Engine.Reflow;
+import Engine.Scheduler;
 
 using namespace hg::editor;
 using namespace hg::engine::core;
@@ -45,8 +46,15 @@ void Editor::start() {
 	boot::initRender();
 	boot::initDefaultAssets();
 	boot::initAssets();
-	boot::initEditorUniverse();
-	boot::initPrimaryUniverse();
+
+	// shortcut: boot generates and builds the scene between frames,
+	// goes away when the editor opens levels through one path
+	engine::Scheduler::get()->getCompositePipeline()->runBetweenFrames(
+		[] {
+			boot::initEditorUniverse();
+			boot::initPrimaryUniverse();
+		}
+	);
 }
 
 void Editor::stop() {}

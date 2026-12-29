@@ -18,6 +18,7 @@ import Engine.Graphics.Loader;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import Engine.Resource;
+import Engine.Scheduler;
 
 using namespace hg::editor::ui;
 using namespace hg::engine::core;
@@ -90,7 +91,14 @@ void editor::EditorUI::start() {
 
 	service::init_input_service(*_uiServices.inputService);
 	service::initPropertyService(*_uiServices.propertyService);
-	initEditor(*this);
+
+	// shortcut: boot generates and builds the scene between frames,
+	// goes away when the editor opens levels through one path
+	engine::Scheduler::get()->getCompositePipeline()->runBetweenFrames(
+		[this] {
+			initEditor(*this);
+		}
+	);
 }
 
 void editor::EditorUI::stop() {
