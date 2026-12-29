@@ -110,7 +110,12 @@ f64 uikit::scrubTarget(
 
 	anchor_.lastDx = dx_;
 	const auto target = at(dx_);
-	return (modifier_ & input::mod::ctrl) != 0u ? std::round(target / step_) * step_ : target;
+	if ((modifier_ & input::mod::ctrl) == 0u) { return target; }
+
+	const auto coarse = step_ * 10.;
+	const auto snapped = std::round(target / coarse) * coarse;
+	// A target inside the limits must not warn only because the snap overshoots them
+	return low_ <= target && target <= high_ ? math::clamp(snapped, low_, high_) : snapped;
 }
 
 void uikit::showMixedKey(ref<Text> value_, const bool mixed_, const StringView fieldKey_) {

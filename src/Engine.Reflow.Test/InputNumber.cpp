@@ -774,7 +774,84 @@ namespace hg::test {
 		drag(40, mod::shift);
 		EXPECT_NEAR(input->value(), 1.11, 1e-6);
 		drag(42, mod::ctrl);
-		EXPECT_EQ(input->value(), static_cast<f64>(1.1F));
+		EXPECT_NEAR(input->value(), 1., 1e-6);
+	}
+
+	TEST_F(InputFloat, CtrlScrubSnapsToTenSteps) {
+
+		input->setValue(25.5);
+		press();
+		drag(30);
+		EXPECT_NEAR(input->value(), 25.6, 1e-6);
+
+		drag(30, mod::ctrl);
+		EXPECT_NEAR(input->value(), 26., 1e-6);
+		drag(30, mod::ctrl | mod::shift);
+		EXPECT_NEAR(input->value(), 26., 1e-6);
+
+		drag(30);
+		EXPECT_NEAR(input->value(), 25.6, 1e-6);
+	}
+
+	TEST_F(InputFloat, CtrlScrubSnapClampsAtLimits) {
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 0., 25.7 });
+		input->setValue(25.5);
+		press();
+		drag(30, mod::ctrl);
+
+		// The pointer is still inside the limits, only the snap overshoots
+		EXPECT_NEAR(input->value(), 25.7, 1e-6);
+		EXPECT_FALSE(warning());
+
+		drag(50, mod::ctrl);
+
+		EXPECT_NEAR(input->value(), 25.7, 1e-6);
+		EXPECT_TRUE(warning());
+	}
+
+	TEST_F(InputFloat, CtrlScrubSnapClampsAtLowerLimit) {
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 5.3, 25.7 });
+		input->setValue(5.8);
+		press();
+		drag(-20, mod::ctrl);
+
+		// The pointer is still inside the limits, only the snap overshoots them
+		EXPECT_NEAR(input->value(), 5.3, 1e-6);
+		EXPECT_FALSE(warning());
+
+		drag(-40, mod::ctrl);
+
+		EXPECT_NEAR(input->value(), 5.3, 1e-6);
+		EXPECT_TRUE(warning());
+	}
+
+	TEST_F(InputIntegral, CtrlScrubSnapClampsAtLimits) {
+
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<s64> { 0, 8 });
+		input->setValue(7);
+		press();
+		drag(30, mod::ctrl);
+
+		EXPECT_EQ(input->value(), 8);
+		EXPECT_FALSE(warning());
+
+		drag(40, mod::ctrl);
+
+		EXPECT_EQ(input->value(), 8);
+		EXPECT_TRUE(warning());
+	}
+
+	TEST_F(InputIntegral, CtrlScrubSnapsToTen) {
+
+		input->setValue(7);
+		press();
+		drag(34, mod::ctrl);
+		EXPECT_EQ(input->value(), 10);
+
+		drag(34);
+		EXPECT_EQ(input->value(), 8);
 	}
 
 	TEST_F(InputIntegral, ScrubRoundsToWhole) {
@@ -850,7 +927,7 @@ namespace hg::test {
 		EXPECT_NEAR(input->value(), 1.24, 1e-6);
 
 		drag(134, mod::shift | mod::ctrl);
-		EXPECT_NEAR(input->value(), 1.2, 1e-6);
+		EXPECT_NEAR(input->value(), 1., 1e-6);
 
 		drag(134, mod::shift);
 		EXPECT_NEAR(input->value(), 1.24, 1e-6);
@@ -901,7 +978,7 @@ namespace hg::test {
 		drag(220);
 		EXPECT_EQ(input->value(), 18);
 		drag(230, mod::ctrl);
-		EXPECT_EQ(input->value(), 19);
+		EXPECT_EQ(input->value(), 20);
 	}
 
 	TEST_F(InputIntegral, ShiftAtATypeLimitContinuesFromIt) {
