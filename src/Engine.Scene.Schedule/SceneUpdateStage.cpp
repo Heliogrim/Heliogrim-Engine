@@ -1,6 +1,6 @@
 #include "SceneUpdateStage.hpp"
 
-#include <Engine.Scene.Schedule/ScenePipeline.hpp>
+#include "ScenePipeline.hpp"
 
 import Engine.Core;
 import Engine.Observability;
