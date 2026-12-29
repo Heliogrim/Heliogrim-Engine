@@ -556,6 +556,27 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		menuItem.box.with<attr::BoxLayout::maxHeight>(ReflowUnit { ReflowUnitType::eAbsolute, t.size.menuRow });
 		menuItem.box.with<attr::BoxLayout::widthGrow>(1.F);
 		theme.addComponentStyle(EditorUiComponentNames::menuItem, ::hg::move(menuItem));
+
+		const auto addMenuIcon = [&](const StringView name_, const engine::color color_) {
+			auto icon = surface(color_, t.radius.tabSlot);
+			fixedSize(icon, t.size.menuIcon, t.size.menuIcon);
+			icon.image.with<attr::ImageStyle::tint>(color_);
+			theme.addComponentStyle(name_, ::hg::move(icon));
+		};
+		addMenuIcon(EditorUiComponentNames::menuIcon, withAlpha(n.n11, 0.75F));
+		addMenuIcon(EditorUiComponentNames::menuIconDanger, withAlpha(t.semantic.dangerText, 0.75F));
+
+		auto iconSlot = surface(clear, 0.F);
+		fixedSize(iconSlot, t.size.menuIcon, t.size.menuIcon);
+		theme.addComponentStyle(EditorUiComponentNames::menuIconSlot, ::hg::move(iconSlot));
+
+		auto rowPad = surface(clear, 0.F);
+		fixedSize(rowPad, t.size.menuRowPadX, None);
+		theme.addComponentStyle(EditorUiComponentNames::menuRowPad, ::hg::move(rowPad));
+
+		auto rowGap = surface(clear, 0.F);
+		fixedSize(rowGap, t.size.menuRowGap, None);
+		theme.addComponentStyle(EditorUiComponentNames::menuRowGap, ::hg::move(rowGap));
 	}
 	{
 		auto treeRow = interactive(
@@ -758,7 +779,15 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		message.box.with<attr::BoxLayout::padding>(Padding { sz.fieldRingSpace, topGap, 0.F, 0.F });
 		theme.addComponentStyle(Names::fieldRowMessage, ::hg::move(message));
 	}
-	theme.addComponentStyle("[MenuSpacer] > line"sv, surface(n.n6, 0.F));
+	{
+		auto separator = surface(clear, 0.F);
+		separator.box.with<attr::BoxLayout::padding>(Padding { t.size.menuSeparatorPadX, t.size.menuSeparatorPadY });
+		theme.addComponentStyle(EditorUiComponentNames::menuSpacer, ::hg::move(separator));
+
+		auto line = surface(n.n6, 0.F);
+		fixedSize(line, None, t.size.border);
+		theme.addComponentStyle("[MenuSpacer] > line"sv, ::hg::move(line));
+	}
 	theme.addComponentStyle("[DropMarkers]"sv, surface(withAlpha(t.frost.v500, 0.35F), 0.F));
 
 	/**/

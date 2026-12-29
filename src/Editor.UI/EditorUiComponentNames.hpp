@@ -11,6 +11,12 @@ namespace hg::editor::ui {
 	struct EditorUiComponentNames {
 		constexpr static auto assetTile = "asset-tile"sv;
 		constexpr static auto menuItem = "menu-item"sv;
+		constexpr static auto menuIcon = "menu-icon"sv;
+		constexpr static auto menuIconDanger = "menu-icon-danger"sv;
+		constexpr static auto menuIconSlot = "menu-icon-slot"sv;
+		constexpr static auto menuRowPad = "menu-row-pad"sv;
+		constexpr static auto menuRowGap = "menu-row-gap"sv;
+		constexpr static auto menuSpacer = "menu-spacer"sv;
 
 		constexpr static auto headerBar = "header-bar"sv;
 		constexpr static auto headerMenuText = "header-menu-text"sv;

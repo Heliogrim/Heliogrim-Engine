@@ -1,5 +1,7 @@
 #include "MenuSpacer.hpp"
 
+#include <Editor.UI/EditorUiComponentNames.hpp>
+
 import Engine.Reflow.Uikit;
 import std;
 
@@ -8,7 +10,7 @@ using namespace hg::engine::reflow;
 using namespace hg;
 
 MenuSpacer::MenuSpacer() :
-	InheritMeta() {}
+	InheritMeta(ReflowClassList { EditorUiComponentNames::menuSpacer }) {}
 
 MenuSpacer::~MenuSpacer() = default;
 
@@ -22,17 +24,14 @@ SharedPtr<MenuSpacer> editor::ui::makeMenuSpacer() {
 
 	auto spacer = make_sptr<MenuSpacer>();
 	spacer->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-	spacer->getLayoutAttributes().update<attr::BoxLayout::padding>(Padding { 4.F, 4.F });
 
 	/**/
 
-	auto render = make_sptr<uikit::Paint>(ReflowClassList { "[MenuSpacer] > line"sv }, nullptr);
+	auto render = uikit::makeSpacer("[MenuSpacer] > line"sv);
 	render->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-	render->getLayoutAttributes().update<attr::BoxLayout::minHeight>({ ReflowUnitType::eAbsolute, 1.F });
-	render->getLayoutAttributes().update<attr::BoxLayout::maxHeight>({ ReflowUnitType::eAbsolute, 1.F });
 
 	/**/
 
-	spacer->setChild(::hg::move(render));
+	spacer->addChild(::hg::move(render));
 	return spacer;
 }
