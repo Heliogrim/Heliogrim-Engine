@@ -107,6 +107,21 @@ ref<MenuBuilderItem> MenuBuilderItem::setSpacer(const bool before_, const bool a
 	return *this;
 }
 
+ref<MenuBuilderItem> MenuBuilderItem::setHeading(const StringView heading_) & {
+	const auto key = String { _itemId };
+	const auto iter = _builder._items.find(key);
+
+	auto heading = String { heading_ };
+	::hg::TransformTo(
+		heading,
+		heading.begin(),
+		[](const char c_) { return static_cast<char>(c_ >= 'a' && c_ <= 'z' ? c_ - 'a' + 'A' : c_); }
+	);
+
+	iter->second.heading = ::hg::move(heading);
+	return *this;
+}
+
 MenuBuilderSubItem MenuBuilderItem::addSubItem(const StringView itemId_) {
 	return _builder.addSubItem(_itemId, itemId_);
 }
@@ -242,6 +257,12 @@ SharedPtr<editor::ui::Menu> MenuBuilder::construct() const {
 
 		if (item->beforeSpacer) {
 			menu->addMenuSpacer(makeMenuSpacer());
+		}
+
+		if (not item->heading.empty()) {
+			auto heading = make_sptr<uikit::Text>(ReflowClassList { "[Menu] > heading"sv }, nullptr);
+			heading->setText(item->heading);
+			menu->addMenuHeading(::hg::move(heading));
 		}
 
 		menu->addMenuItem(

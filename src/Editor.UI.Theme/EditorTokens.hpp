@@ -81,6 +81,8 @@ namespace hg::editor::ui {
 		f32 menuRowPadX = 8.F;
 		f32 menuRowGap = 9.F;
 		f32 menuIcon = 14.F;
+		f32 menuHeadingPadTop = 4.F;
+		f32 menuHeadingPadBottom = 2.F;
 		f32 menuSeparatorPadX = 6.F;
 		f32 menuSeparatorPadY = 3.F;
 		f32 footer = 26.F;

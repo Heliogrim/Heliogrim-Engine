@@ -176,6 +176,10 @@ void editor::ui::Menu::addMenuSpacer(mref<SharedPtr<MenuSpacer>> menuSpacer_) {
 	_layout->addChild(::hg::move(menuSpacer_));
 }
 
+void editor::ui::Menu::addMenuHeading(mref<SharedPtr<uikit::Text>> heading_) {
+	_layout->addChild(::hg::move(heading_));
+}
+
 SharedPtr<editor::ui::Menu> editor::ui::makeMenu() {
 
 	auto stack = make_sptr<uikit::Stack>();
