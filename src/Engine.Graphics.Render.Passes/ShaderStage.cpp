@@ -2,7 +2,11 @@
 
 #include <Engine.Common/__macro.hpp>
 
+import Engine.Accel.Effect;
 import Engine.Accel.Lang;
+import Engine.Accel.Pipeline;
+import Engine.Common;
+import Engine.Graphics.RenderGraph;
 import Engine.Logging;
 import std;
 
@@ -10,7 +14,7 @@ using namespace hg::engine::render::graph;
 using namespace hg::engine;
 using namespace hg;
 
-smr<accel::Stage> hg::engine::render::graph::parseStage(
+Arc<accel::Stage> hg::engine::render::graph::parseStage(
 	const ShaderReaderRef reader_,
 	const StringView path_,
 	const accel::StageFlagBits stage_,
@@ -25,7 +29,7 @@ smr<accel::Stage> hg::engine::render::graph::parseStage(
 	return parseStage(path_, accel::lang::AslSource { *source }, reader_, stage_, entry_, vertexInputs_);
 }
 
-smr<accel::Stage> hg::engine::render::graph::parseStage(
+Arc<accel::Stage> hg::engine::render::graph::parseStage(
 	const StringView name_,
 	const accel::lang::AslSource source_,
 	const ShaderReaderRef includes_,
@@ -73,4 +77,32 @@ smr<accel::Stage> hg::engine::render::graph::parseStage(
 	auto stage = make_smr<accel::Stage>(accel::StageFlagBits { stage_ });
 	stage->setIntermediate(std::move(intermediate));
 	return stage;
+}
+
+EffectRef hg::engine::render::graph::makeComputeEffect(
+	const StringView name_,
+	const std::initializer_list<accel::lang::AslSource> pieces_
+) {
+	auto source = String {};
+	for (const auto piece : pieces_) {
+		source += piece.text();
+	}
+
+	auto stage = parseStage(
+		name_,
+		accel::lang::AslSource { source },
+		[](const StringView) -> Opt<String> { return None; },
+		accel::StageFlagBits::eCompute,
+		accel::lang::ir::EntryKind::eCompute
+	);
+
+	if (stage == nullptr) {
+		return {};
+	}
+
+	auto guid = Guid {};
+	GuidGenerate(guid);
+	return make_smr<const accel::AccelerationEffect>(
+		new accel::AccelerationEffect { std::move(guid), String { name_ }, Vector<Arc<accel::Stage>> { std::move(stage) } }
+	);
 }

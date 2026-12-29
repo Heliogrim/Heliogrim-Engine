@@ -7,12 +7,13 @@
 import Engine.Accel.Lang;
 import Engine.Accel.Pipeline;
 import Engine.Common;
+import Engine.Graphics.RenderGraph;
 import std;
 #endif
 
 namespace hg::engine::render::graph {
 	/** One ASL stage with its interface mirrored onto the intermediate; null if `reader_` lacks `path_` or it does not parse. */
-	[[nodiscard]] smr<accel::Stage> parseStage(
+	[[nodiscard]] Arc<accel::Stage> parseStage(
 		const ShaderReaderRef reader_,
 		const StringView path_,
 		const accel::StageFlagBits stage_,
@@ -21,12 +22,18 @@ namespace hg::engine::render::graph {
 	);
 
 	/** As above over `source_`, `name_` naming it in diagnostics; `includes_` resolves its `#include`s. */
-	[[nodiscard]] smr<accel::Stage> parseStage(
+	[[nodiscard]] Arc<accel::Stage> parseStage(
 		const StringView name_,
 		const accel::lang::AslSource source_,
 		const ShaderReaderRef includes_,
 		const accel::StageFlagBits stage_,
 		const accel::lang::ir::EntryKind entry_,
 		const std::span<const VertexInput> vertexInputs_ = {}
+	);
+
+	/** A one-stage compute effect of the joined `pieces_`; null if the source does not parse. */
+	[[nodiscard]] EffectRef makeComputeEffect(
+		const StringView name_,
+		const std::initializer_list<accel::lang::AslSource> pieces_
 	);
 }

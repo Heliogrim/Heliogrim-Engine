@@ -153,8 +153,6 @@ fn main() {
 	class UploadBody;
 	class ScatterBody;
 	class BlockBoundsBody;
-
-	[[nodiscard]] EffectRef makeComputeEffect(const StringView name_, const accel::lang::AslSource source_);
 }
 
 SceneTableInputs hg::engine::render::graph::takeSceneTables(
@@ -482,25 +480,6 @@ namespace {
 
 	StringView importNameOf(const u32 index_) noexcept {
 		return index_ < sceneTableCount ? sceneTableImports[index_] : geometryTableImports[index_ - sceneTableCount];
-	}
-
-	EffectRef makeComputeEffect(const StringView name_, const accel::lang::AslSource source_) {
-		auto stage = parseStage(
-			name_,
-			source_,
-			[](const StringView) -> Opt<String> { return None; },
-			accel::StageFlagBits::eCompute,
-			accel::lang::ir::EntryKind::eCompute
-		);
-		if (stage == nullptr) {
-			return {};
-		}
-
-		auto guid = Guid {};
-		GuidGenerate(guid);
-		return make_smr<const accel::AccelerationEffect>(
-			new accel::AccelerationEffect { std::move(guid), String { name_ }, Vector<smr<accel::Stage>> { std::move(stage) } }
-		);
 	}
 
 	SceneTableInputs takeBoth(
