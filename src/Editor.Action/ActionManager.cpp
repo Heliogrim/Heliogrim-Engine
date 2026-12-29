@@ -225,16 +225,16 @@ Result<void, std::runtime_error> ActionManager::undo() const {
 
 	const auto result = _dispatcher->undo(clone(action));
 
+	concurrent::UniqueLock<concurrent::FiberMutex> lck { _logMtx };
 	if (result.has_value()) {
-		concurrent::UniqueLock<concurrent::FiberMutex> lck { _logMtx };
 		_log->succeedUndo(std::move(action));
-		return result;
+
+	} else {
+		// Still applied, so it goes back to where undo() took it from.
+		_log->succeedReapply(std::move(action));
 	}
 
-	/**/
-
-	// TODO: Check whether it is appropriate to revoke the action on undo!?
-	::hg::todo_panic();
+	return result;
 }
 
 Result<void, std::runtime_error> ActionManager::reapply() const {
