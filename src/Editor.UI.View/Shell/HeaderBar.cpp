@@ -193,7 +193,7 @@ void HeaderBar::openMenu() {
 	panels.setTitle("Panels"sv).setPrecedence(1100u);
 	for (const auto& kind : _registry.toolPanels()) {
 		auto entry = panels.addSubItem("panel-" + string { kind->id });
-		entry.setTitle(kind->title).setAction(
+		entry.setTitle(kind->title).setIcon(kind->icon).setAction(
 			[weak, id = String { kind->id }]() {
 				if (const auto locked = weak.lock()) { locked->_shell.showToolPanel(id); }
 

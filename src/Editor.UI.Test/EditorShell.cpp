@@ -326,6 +326,7 @@ namespace hg::test {
 					PanelKind {
 						.id = String { id_ },
 						.title = String { id_ },
+						.icon = "menu.open",
 						.rendersScene = scene_,
 						.tool = true,
 						.make = [this](ref<const PanelId>, StringView) -> sptr<Widget> {
@@ -1029,6 +1030,7 @@ namespace hg::test {
 		tick();
 		const auto entry = titled("editor.properties");
 		ASSERT_NE(entry, nullptr);
+		EXPECT_NE(surfaceOf(rowOf(entry), EditorUiComponentNames::menuIcon), nullptr);
 		shell->area("main").setCollapsed(pid("editor.properties"), EdgeStrip::eRight);
 		hover(entry);
 		click(entry);

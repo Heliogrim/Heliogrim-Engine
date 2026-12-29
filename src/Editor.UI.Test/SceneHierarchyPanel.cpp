@@ -9,6 +9,7 @@
 #include "FieldHost.hpp"
 #include "PanelTestKit.hpp"
 #include "TestWindowManager.hpp"
+#include "WidgetLookup.hpp"
 
 import Editor.UI;
 import Editor.UI.Main;
@@ -592,6 +593,25 @@ namespace hg::test {
 
 		EXPECT_NE(findText(menu, "Add to Level"), nullptr);
 		EXPECT_EQ(findText(menu, "Add to Actor"), nullptr);
+	}
+
+	TEST_F(SceneHierarchyPanel, RowMenuShowsItsIcons) {
+		std::ignore = add<HierarchyComponent>("first");
+		settle();
+		auto builder = eui::MenuBuilder {};
+		ASSERT_EQ(openRowMenu("first", builder), EventResponse::eHandled);
+		const sptr<Widget> menu = builder.construct();
+
+		using Names = eui::EditorUiComponentNames;
+		for (const auto [title, component] : {
+			std::pair { "Rename", Names::menuIcon },
+			std::pair { "Duplicate", Names::menuIcon },
+			std::pair { "Remove", Names::menuIconDanger }
+		}) {
+			const auto item = rowOf(findText(menu, title));
+			ASSERT_NE(item, nullptr) << title;
+			EXPECT_NE(surfaceOf(item, component), nullptr) << title;
+		}
 	}
 
 	TEST_F(SceneHierarchyPanel, MenuActionOfADeletedActorDoesNothing) {
