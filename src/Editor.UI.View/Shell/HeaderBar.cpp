@@ -190,7 +190,7 @@ void HeaderBar::openMenu() {
 
 	auto builder = MenuBuilder {};
 	auto panels = builder.addItem("panels");
-	panels.setTitle("Panels >"sv).setPrecedence(1100u);
+	panels.setTitle("Panels"sv).setPrecedence(1100u);
 	for (const auto& kind : _registry.toolPanels()) {
 		auto entry = panels.addSubItem("panel-" + string { kind->id });
 		entry.setTitle(kind->title).setAction(

@@ -1,6 +1,7 @@
 #include "MenuBuilder.hpp"
 
 #include <Editor.UI/EditorUiComponentNames.hpp>
+#include <Widget/EditorIcon.hpp>
 #include <Widget/MenuSpacer.hpp>
 
 import Engine.Reflow;
@@ -25,8 +26,8 @@ ref<MenuBuilderSubItem> MenuBuilderSubItem::setDestructive(const bool destructiv
 	return *this;
 }
 
-ref<MenuBuilderSubItem> MenuBuilderSubItem::setIcon(mref<TypedAssetGuid<engine::assets::TextureAsset>> icon_) & {
-	_self.second.icon = ::hg::move(icon_);
+ref<MenuBuilderSubItem> MenuBuilderSubItem::setIcon(const StringView icon_) & {
+	_self.second.icon = String { icon_ };
 	return *this;
 }
 
@@ -80,11 +81,11 @@ ref<MenuBuilderItem> MenuBuilderItem::setDestructive(const bool destructive_) & 
 	return *this;
 }
 
-ref<MenuBuilderItem> MenuBuilderItem::setIcon(mref<TypedAssetGuid<engine::assets::TextureAsset>> icon_) & {
+ref<MenuBuilderItem> MenuBuilderItem::setIcon(const StringView icon_) & {
 	const auto key = String { _itemId };
 	const auto iter = _builder._items.find(key);
 
-	iter->second.icon = ::hg::move(icon_);
+	iter->second.icon = String { icon_ };
 	return *this;
 }
 
@@ -154,25 +155,32 @@ SharedPtr<MenuItem> MenuBuilder::setupMenuItem(mref<SharedPtr<MenuItem>> item_, 
 		text->setText(data_.title);
 	}
 
-	// Icon column: a fixed 16 x 16 slot keeps titles aligned whether or not an icon exists.
-	auto slot = make_sptr<uikit::BoxLayout>();
-	slot->getLayoutAttributes().update<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, 16.F });
-	slot->getLayoutAttributes().update<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, 16.F });
-	slot->getLayoutAttributes().update<attr::BoxLayout::minHeight>({ ReflowUnitType::eAbsolute, 16.F });
-	slot->getLayoutAttributes().update<attr::BoxLayout::maxHeight>({ ReflowUnitType::eAbsolute, 16.F });
+	// The slot stays without an icon, so titles stay aligned.
+	auto slot = make_sptr<uikit::Stack>(ReflowClassList { EditorUiComponentNames::menuIconSlot });
+	if (not data_.icon.empty()) {
+		const auto component = data_.destructive ? EditorUiComponentNames::menuIconDanger
+			: EditorUiComponentNames::menuIcon;
+		slot->addChild(makeIcon(data_.icon, component, *item_));
+	}
 
 	auto row = make_sptr<uikit::HorizontalLayout>();
-	row->set<attr::BoxLayout::padding>(Padding { 10.F, 0.F });
-	row->set<attr::FlexLayout::colGap>(8.F);
+	row->set<attr::FlexLayout::colGap>(0.F);
+	row->set<attr::FlexLayout::align>(ReflowAlignment::eCenter);
 	row->set<attr::BoxLayout::widthGrow>(1.F);
+	row->addChild(uikit::makeSpacer(EditorUiComponentNames::menuRowPad));
 	row->addChild(::hg::move(slot));
+	row->addChild(uikit::makeSpacer(EditorUiComponentNames::menuRowGap));
 	row->addChild(::hg::move(text));
 
-	if (not data_.shortcut.empty()) {
+	// A row with sub items has the arrow in place of the key text.
+	const auto trailing = data_.subItems.empty() ? data_.shortcut : String { "\u203A" };
+	if (not trailing.empty()) {
 		auto shortcut = make_sptr<uikit::Text>(ReflowClassList { "[MenuItem] > shortcut"sv }, nullptr);
-		shortcut->setText(data_.shortcut);
+		shortcut->setText(trailing);
+		row->addChild(uikit::makeSpacer(EditorUiComponentNames::menuRowGap));
 		row->addChild(::hg::move(shortcut));
 	}
+	row->addChild(uikit::makeSpacer(EditorUiComponentNames::menuRowPad));
 
 	auto content = uikit::makeButton(uikit::ButtonCreateOptions { .component = EditorUiComponentNames::menuItem, .children = ::hg::move(row) });
 	content->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);

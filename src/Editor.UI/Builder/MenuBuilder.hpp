@@ -4,7 +4,6 @@
 #include "../Widget/MenuItem.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
-import Engine.Assets.Type;
 import Engine.Common;
 #endif
 
@@ -21,7 +20,8 @@ namespace hg::editor::ui {
 
 		String title;
 		String shortcut;
-		TypedAssetGuid<engine::assets::TextureAsset> icon;
+		// An icon id of makeIcon, empty leaves the slot free.
+		String icon;
 
 		/**
 		 * The action to invoke on menu item click event
@@ -56,7 +56,7 @@ namespace hg::editor::ui {
 
 		ref<MenuBuilderSubItem> setDestructive(const bool destructive_) &;
 
-		ref<MenuBuilderSubItem> setIcon(mref<TypedAssetGuid<engine::assets::TextureAsset>> icon_) &;
+		ref<MenuBuilderSubItem> setIcon(const StringView icon_) &;
 
 		/**
 		 * Will store the callback action for the sub menu item to generate
@@ -90,7 +90,7 @@ namespace hg::editor::ui {
 
 		ref<MenuBuilderItem> setDestructive(const bool destructive_) &;
 
-		ref<MenuBuilderItem> setIcon(mref<TypedAssetGuid<engine::assets::TextureAsset>> icon_) &;
+		ref<MenuBuilderItem> setIcon(const StringView icon_) &;
 
 		/**
 		 * Will store the callback action for the menu item to generate

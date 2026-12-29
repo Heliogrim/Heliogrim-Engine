@@ -7,6 +7,7 @@
 #include <Engine.Common/__macro.hpp>
 
 #include "TestWindowManager.hpp"
+#include "WidgetLookup.hpp"
 #include "../Engine.Scheduler.Test/TestSchedulerEngine.hpp"
 
 import Editor.Action;
@@ -318,13 +319,6 @@ namespace hg::test {
 						collect(child, out_);
 					}
 				}
-			}
-
-			[[nodiscard]] sptr<Surface> surfaceOf(ref<const sptr<Widget>> from_, const StringView component_) const {
-				auto all = Vector<sptr<Surface>> {};
-				collect(from_, all);
-				const auto it = std::ranges::find_if(all, [&](const auto& s_) { return s_->component == component_; });
-				return it != all.end() ? *it : nullptr;
 			}
 
 			void addTool(const StringView id_, const bool scene_ = false) {
@@ -1025,11 +1019,11 @@ namespace hg::test {
 		EXPECT_TRUE(doc.expired());
 	}
 
-	// The menu is a MenuBuilder menu, which has no keyboard navigation yet: the tests drive it by hover and click.
+	// The menu is a MenuBuilder menu: the tests drive it by hover and click.
 	TEST_F(EditorShell, MenuListsToolPanelsAndShowsOne) {
 		start();
 		click(named<ActionButton>("header-view"));
-		const auto panels = titled("Panels >");
+		const auto panels = titled("Panels");
 		ASSERT_NE(panels, nullptr);
 		hover(panels);
 		tick();
@@ -1057,7 +1051,7 @@ namespace hg::test {
 		settle();
 		const auto btn = named<ActionButton>("header-view");
 		click(btn);
-		const auto panels = titled("Panels >");
+		const auto panels = titled("Panels");
 		ASSERT_NE(panels, nullptr);
 		EXPECT_GE(panels->getLayoutState().layoutOffset.y, 38.F);
 	}

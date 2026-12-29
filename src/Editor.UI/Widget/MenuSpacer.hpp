@@ -6,7 +6,7 @@ import Engine.Reflow.Uikit;
 
 namespace hg::editor::ui {
 	class MenuSpacer :
-		public InheritMeta<MenuSpacer, engine::reflow::uikit::BoxLayout> {
+		public InheritMeta<MenuSpacer, engine::reflow::uikit::Stack> {
 	public:
 		MenuSpacer();
 

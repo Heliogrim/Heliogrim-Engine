@@ -362,18 +362,20 @@ namespace hg::test {
 		EXPECT_EQ(changes, 1u);
 	}
 
-	TEST_F(InputDropdown, TheUiFontLoadsTheCaret) {
+	TEST_F(InputDropdown, TheUiFontLoadsTheCaretAndTheSubmenuArrow) {
 		const auto caret = dropdown->getContent()->caretText()->getText();
-		auto offset = String::size_type { 0u };
 
-		const auto code = decodeUtf8(StringView { caret }, offset);
+		for (const auto sign : std::array { StringView { caret }, "\u203A"sv }) {
+			auto offset = String::size_type { 0u };
+			const auto code = decodeUtf8(sign, offset);
 
-		EXPECT_TRUE(
-			std::ranges::any_of(
-				uiFontRanges,
-				[code](ref<const GlyphRange> range_) { return code >= range_.begin && code < range_.end; }
-			)
-		);
+			EXPECT_TRUE(
+				std::ranges::any_of(
+					uiFontRanges,
+					[code](ref<const GlyphRange> range_) { return code >= range_.begin && code < range_.end; }
+				)
+			) << static_cast<u32>(code);
+		}
 	}
 
 	TEST_F(InputDropdown, SpaceAndAltDownOpen) {

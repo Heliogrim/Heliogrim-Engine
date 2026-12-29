@@ -28,9 +28,10 @@ namespace hg::engine::reflow {
     constexpr GlyphRange MathOps { 0x2200, 0x22FF };
     constexpr GlyphRange MiscTech { 0x2300, 0x23FF };
 	constexpr GlyphRange SmallTriangleDown { 0x25BE, 0x25BF };
+	constexpr GlyphRange SingleRightAngleQuote { 0x203A, 0x203B };
 
     /**/
 
 	// What the UI font loads, a character outside is drawn as '?'
-	constexpr GlyphRange uiFontRanges[] { BasicLatin, Latin1Supplement, SmallTriangleDown };
+	constexpr GlyphRange uiFontRanges[] { BasicLatin, Latin1Supplement, SmallTriangleDown, SingleRightAngleQuote };
 }
