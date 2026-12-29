@@ -1,5 +1,6 @@
 #include "SpawnGeometryActor.hpp"
 
+import Editor.Action;
 import Editor.Assets.Default;
 import Engine.ACS;
 import Engine.Assets.Database;
@@ -8,37 +9,39 @@ import Engine.Core;
 import Engine.Level;
 import Heliogrim;
 import Heliogrim.Actors;
+import std;
 
 using namespace hg::editor::scene::actions;
 using namespace hg;
 
 /**/
 
-[[nodiscard]] static Opt<ActorRef<>> spawnActorImpl(
+[[nodiscard]] static Result<void, std::runtime_error> spawnActorImpl(
 	TypedAssetGuid<engine::assets::StaticGeometry> assetGuid_,
-	ref<const math::Location> location_
+	ref<const math::Location> location_,
+	ref<Opt<ActorRef<>>> actorRef_
 );
 
-static void despawnActorImpl(cref<ActorRef<>> actorRef_);
+[[nodiscard]] static Result<void, std::runtime_error> despawnActorImpl(ref<Opt<ActorRef<>>> actorRef_);
 
 /**/
 
 SpawnGeometryActor::SpawnGeometryActor(TypedAssetGuid<engine::assets::StaticGeometry> assetGuid_, mref<math::Location> location_) :
 	DelegateAction(
-		[this, assetGuid_, location_] { _actorRef = spawnActorImpl(assetGuid_, location_); },
-		[this] {
-			if (_actorRef != None) {
-				despawnActorImpl(*std::exchange(_actorRef, None));
-			}
-		}
+		fallible_type { [this, assetGuid_, location_] { return spawnActorImpl(assetGuid_, location_, _actorRef); } },
+		fallible_type { [this] { return despawnActorImpl(_actorRef); } }
 	) {}
 
 SpawnGeometryActor::~SpawnGeometryActor() = default;
 
 void SpawnGeometryActor::claims(ref<Vector<ActionClaim>> out_) const {
 	// Spawn targets the universe's root level (see Universe::addActor).
-	auto session = GetSession();
-	const auto level = GetUniverse(session).unwrap()->getRootLevel();
+	const auto universe = GetUniverse();
+	if (not universe.valid()) {
+		return;
+	}
+
+	const auto level = universe.unwrap()->getRootLevel();
 	if (level != nullptr) {
 		out_.emplace_back(ActionClaim { reinterpret_cast<std::uintptr_t>(level.get()), ResourceAccessMode::eReadWrite });
 	}
@@ -46,50 +49,60 @@ void SpawnGeometryActor::claims(ref<Vector<ActionClaim>> out_) const {
 
 /**/
 
-Opt<ActorRef<>> spawnActorImpl(TypedAssetGuid<engine::assets::StaticGeometry> assetGuid_, ref<const math::Location> location_) {
-
-	/* Generate actor */
-
-	auto session = GetSession();
-	auto universe = GetUniverse(session);
-
-	auto volatileActor = CreateActor<StaticGeometryActor>();
-	auto* const component = &volatileActor->get<"geometry">();
-
-	/* Configure components */
-
+Result<void, std::runtime_error> spawnActorImpl(
+	TypedAssetGuid<engine::assets::StaticGeometry> assetGuid_,
+	ref<const math::Location> location_,
+	ref<Opt<ActorRef<>>> actorRef_
+) {
 	const auto meshQuery = Heliogrim::assets().find<StaticGeometryAssetHandle>(assetGuid_);
 	::hg::assertrt(meshQuery.flags & AssetDatabaseResultType::eSuccess);
-	component->setStaticGeometry(meshQuery.value);
 
 	const auto materialQuery = Heliogrim::assets().find<GraphicsMaterialAssetHandle>(editor::assets::materials::default_brdf_guid);
 	::hg::assertrt(materialQuery.flags & AssetDatabaseResultType::eSuccess);
-	component->setInstanceMaterial(0u, materialQuery.value);
 
-	/**/
+	return editor::applyEdit(
+		[&] {
+			auto universe = GetUniverse();
+			if (not universe.valid()) {
+				throw std::runtime_error { "There is no universe to spawn the actor in." };
+			}
 
-	auto root = volatileActor->getRootComponent();
-	auto next = root->getLocalTransform();
-	next.setLocation(math::Location { location_ });
-	root->setLocalTransform(next);
+			auto volatileActor = CreateActor<StaticGeometryActor>();
+			auto* const component = &volatileActor->get<"geometry">();
 
-	auto actorRef = universe.addActor(VolatileActor<> { ::hg::move(volatileActor) });
+			component->setStaticGeometry(meshQuery.value);
 
-	/**/
+			component->setInstanceMaterial(0u, materialQuery.value);
 
-	return actorRef;
+			auto root = volatileActor->getRootComponent();
+			auto next = root->getLocalTransform();
+			next.setLocation(math::Location { location_ });
+			root->setLocalTransform(next);
+
+			actorRef_ = universe.addActor(VolatileActor<> { ::hg::move(volatileActor) });
+			if (actorRef_ == None) {
+				throw std::runtime_error { "The root level cannot take the actor." };
+			}
+		}
+	);
 }
 
-void despawnActorImpl(cref<ActorRef<>> actorRef_) {
-
-	/* Generate actor */
-
-	auto session = GetSession();
-	auto universe = GetUniverse(session);
-
-	auto actor = actorRef_.get();
-	if (actor == None) {
-		return;
+Result<void, std::runtime_error> despawnActorImpl(ref<Opt<ActorRef<>>> actorRef_) {
+	if (actorRef_ == None) {
+		return Expected<void> {};
 	}
-	universe.destroyActor(std::addressof(actor.value()));
+
+	auto result = editor::applyEdit(
+		[&actorRef_] {
+			auto actor = actorRef_->get();
+			if (actor != None) {
+				GetUniverse().destroyActor(std::addressof(actor.value()));
+			}
+		}
+	);
+	if (result.has_value()) {
+		actorRef_ = None;
+	}
+
+	return result;
 }

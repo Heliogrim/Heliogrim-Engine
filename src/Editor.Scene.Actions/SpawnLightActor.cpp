@@ -1,5 +1,6 @@
 #include "SpawnLightActor.hpp"
 
+import Editor.Action;
 import Engine.ACS;
 import Engine.Common;
 import Engine.Core;
@@ -7,39 +8,39 @@ import Engine.Graphics.Components;
 import Engine.Level;
 import Heliogrim;
 import Heliogrim.Actors;
+import std;
 
 using namespace hg::editor::scene::actions;
 using namespace hg;
 
 /**/
 
-[[nodiscard]] static Opt<ActorRef<>> spawnLightActorImpl(
+[[nodiscard]] static Result<void, std::runtime_error> spawnLightActorImpl(
 	ref<const math::Location> location_,
-	ref<const SpawnLightActorOptions> options_
+	ref<const SpawnLightActorOptions> options_,
+	ref<Opt<ActorRef<>>> actorRef_
 );
 
-static void despawnLightActorImpl(ref<const ActorRef<>> actorRef_);
+[[nodiscard]] static Result<void, std::runtime_error> despawnLightActorImpl(ref<Opt<ActorRef<>>> actorRef_);
 
 /**/
 
 SpawnLightActor::SpawnLightActor(mref<math::Location> location_, mref<SpawnLightActorOptions> options_) :
 	DelegateAction(
-		[this, location_, options_] {
-			_actorRef = spawnLightActorImpl(location_, options_);
-		},
-		[this] {
-			if (_actorRef != None) {
-				despawnLightActorImpl(*std::exchange(_actorRef, None));
-			}
-		}
+		fallible_type { [this, location_, options_] { return spawnLightActorImpl(location_, options_, _actorRef); } },
+		fallible_type { [this] { return despawnLightActorImpl(_actorRef); } }
 	) {}
 
 SpawnLightActor::~SpawnLightActor() = default;
 
 void SpawnLightActor::claims(ref<Vector<ActionClaim>> out_) const {
 	// Spawn targets the universe's root level (see Universe::addActor).
-	auto session = GetSession();
-	const auto level = GetUniverse(session).unwrap()->getRootLevel();
+	const auto universe = GetUniverse();
+	if (not universe.valid()) {
+		return;
+	}
+
+	const auto level = universe.unwrap()->getRootLevel();
 	if (level != nullptr) {
 		out_.emplace_back(ActionClaim { reinterpret_cast<std::uintptr_t>(level.get()), ResourceAccessMode::eReadWrite });
 	}
@@ -47,46 +48,56 @@ void SpawnLightActor::claims(ref<Vector<ActionClaim>> out_) const {
 
 /**/
 
-Opt<ActorRef<>> spawnLightActorImpl(ref<const math::Location> location_, ref<const SpawnLightActorOptions> options_) {
-
+Result<void, std::runtime_error> spawnLightActorImpl(
+	ref<const math::Location> location_,
+	ref<const SpawnLightActorOptions> options_,
+	ref<Opt<ActorRef<>>> actorRef_
+) {
 	::hg::assertrt(options_.is<SpawnDirectionalLightActorOptions>());
 	const auto& options = options_.as<SpawnDirectionalLightActorOptions>();
 
-	/* Generate Actor */
+	return editor::applyEdit(
+		[&] {
+			auto universe = GetUniverse();
+			if (not universe.valid()) {
+				throw std::runtime_error { "There is no universe to spawn the actor in." };
+			}
 
-	auto session = GetSession();
-	auto universe = GetUniverse(session);
+			auto volatileActor = CreateActor();
+			auto component = volatileActor->addComponent<DirectionalLightComponent>();
 
-	auto volatileActor = CreateActor();
-	auto component = volatileActor->addComponent<DirectionalLightComponent>();
+			component->setLuminance(options.luminance);
+			component->setDirection(options.direction);
 
-	/* Configure Components */
+			auto root = volatileActor->getRootComponent();
+			auto next = root->getLocalTransform();
+			next.setLocation(math::Location { location_ });
+			root->setLocalTransform(next);
 
-	component->setLuminance(options.luminance);
-	component->setDirection(options.direction);
-
-	auto root = volatileActor->getRootComponent();
-	auto next = root->getLocalTransform();
-	next.setLocation(math::Location { location_ });
-	root->setLocalTransform(next);
-
-	auto actorRef = universe.addActor(VolatileActor<> { ::hg::move(volatileActor) });
-
-	/**/
-
-	return actorRef;
+			actorRef_ = universe.addActor(VolatileActor<> { ::hg::move(volatileActor) });
+			if (actorRef_ == None) {
+				throw std::runtime_error { "The root level cannot take the actor." };
+			}
+		}
+	);
 }
 
-void despawnLightActorImpl(ref<const ActorRef<>> actorRef_) {
-
-	/* Generate Actor */
-
-	auto session = GetSession();
-	auto universe = GetUniverse(session);
-
-	auto actor = actorRef_.get();
-	if (actor == None) {
-		return;
+Result<void, std::runtime_error> despawnLightActorImpl(ref<Opt<ActorRef<>>> actorRef_) {
+	if (actorRef_ == None) {
+		return Expected<void> {};
 	}
-	universe.destroyActor(std::addressof(actor.value()));
+
+	auto result = editor::applyEdit(
+		[&actorRef_] {
+			auto actor = actorRef_->get();
+			if (actor != None) {
+				GetUniverse().destroyActor(std::addressof(actor.value()));
+			}
+		}
+	);
+	if (result.has_value()) {
+		actorRef_ = None;
+	}
+
+	return result;
 }
