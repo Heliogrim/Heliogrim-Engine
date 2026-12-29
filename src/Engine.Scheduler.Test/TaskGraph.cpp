@@ -19,6 +19,10 @@ import Engine.Scheduler;
 using namespace hg::engine::scheduler::graph;
 using namespace hg;
 
+namespace hg::engine::acs {
+	class Registry;
+}
+
 namespace SchedulerModule {
 	struct KeyA;
 	struct KeyB;
@@ -363,6 +367,26 @@ namespace SchedulerModule {
 		for (size_t idx = 0; idx < 20; ++idx) {
 			EXPECT_EQ(names[idx], want[idx]) << "at " << idx;
 		}
+	}
+
+	TEST(TaskGraphTest, RegistryWriterBesideThePhysicsTickFails) {
+		using hg::engine::physics::schedule::PhysicsPipeline;
+		using hg::engine::scene::schedule::ScenePipeline;
+
+		const auto stages = makeFrame(true);
+		auto decls = declsOf(stages);
+
+		// Ordered against every other registry access of the frame, so only the physics tick can run beside it.
+		constexpr static AccessKey writes[] = { AccessKey::of<hg::engine::acs::Registry>() };
+		static const string_view after[] = { ScenePipeline::SceneUpdatePrePhysics };
+		static const string_view before[] = { PhysicsPipeline::PhysicsReadback };
+		decls.push_back({ .name = "RegistryWriter", .writes = writes, .after = after, .before = before });
+
+		const auto result = build(decls);
+		ASSERT_FALSE(result.has_value());
+		EXPECT_EQ(result.error().kind, GraphError::Kind::eConflict);
+		EXPECT_TRUE(std::ranges::contains(result.error().stages, "RegistryWriter"));
+		EXPECT_TRUE(std::ranges::contains(result.error().stages, PhysicsPipeline::PhysicsTick));
 	}
 
 	TEST(TaskGraphTest, GameFrameWithoutReflowBuilds) {
