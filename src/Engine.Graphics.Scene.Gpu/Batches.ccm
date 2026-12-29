@@ -1,0 +1,40 @@
+module;
+
+export module Engine.Graphics.Scene.Gpu:Batches;
+
+import Engine.Common;
+import std;
+
+import :Nodes;
+import :Views;
+
+export namespace hg::engine::graphics::scene {
+	// One mask bit per view.
+	inline constexpr u32 maxBatchViews = 32u;
+
+	/** Views that must stay together: the cascades of one sun, the faces of one point light, or a single view. */
+	struct BatchUnit {
+		u32 viewGroup = 0u;
+		u32 firstView = 0u;
+		u32 viewCount = 1u;
+	};
+
+	struct ViewBatch {
+		u32 viewGroup = 0u;
+		// Indices into the view span.
+		Vector<u32> views {};
+	};
+
+	/**
+	 * Each unit goes into the first batch of its view group with room for it, in the order given.
+	 * A batch holds at most `maxBatchViews` views and the sum of their `instanceLimits` stays within `instanceLimit_`,
+	 * except for a unit that is above it on its own.
+	 * Units are not sorted by the blocks they see: for 64 views and 1M instances that saved no GPU time.
+	 */
+	[[nodiscard]] Vector<ViewBatch> batchViews(
+		const std::span<const ViewRecord> views_,
+		const std::span<const BatchUnit> units_,
+		ref<const NodeList> nodes_,
+		const u64 instanceLimit_ = std::numeric_limits<u64>::max()
+	);
+}
