@@ -161,7 +161,7 @@ SharedPtr<Widget> AssetBrowserView::makeItem(ref<const service::AssetBrowserEntr
 	ctxMenu->onContextMenu(
 		[](const auto& event_) {
 			auto item = event_.builder.addItem("Delete"sv);
-			item.setTitle("Delete"sv);
+			item.setTitle("Delete"sv).setIcon("menu.delete"sv);
 			return EventResponse::eHandled;
 		}
 	);

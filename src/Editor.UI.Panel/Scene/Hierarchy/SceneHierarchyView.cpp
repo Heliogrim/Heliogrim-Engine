@@ -278,10 +278,10 @@ namespace {
 		pasteItem.setTitle("Paste"sv);
 
 		auto renameItem = builder_.addItem("RenameActor"sv);
-		renameItem.setTitle("Rename"sv);
+		renameItem.setTitle("Rename"sv).setIcon("menu.rename"sv);
 
 		auto duplicateItem = builder_.addItem("DuplicateActor"sv);
-		duplicateItem.setTitle("Duplicate"sv);
+		duplicateItem.setTitle("Duplicate"sv).setIcon("menu.duplicate"sv);
 
 		/**/
 
@@ -296,7 +296,7 @@ namespace {
 		cutItem.setSpacer(true, false);
 
 		auto deleteItem = builder_.addItem("RemoveActor"sv);
-		deleteItem.setTitle("Remove"sv);
+		deleteItem.setTitle("Remove"sv).setIcon("menu.delete"sv);
 		deleteItem.setDestructive(true);
 		deleteItem.setAction(
 			[editor_, key_]() {

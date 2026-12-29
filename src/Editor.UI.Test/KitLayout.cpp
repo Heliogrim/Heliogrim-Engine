@@ -11,6 +11,7 @@
 #include <Engine.Reflow.Uikit/Molecule/Input/FieldLabel.hpp>
 #include <Engine.Reflow.Uikit/Molecule/Layout/Stack.hpp>
 
+import Editor.UI;
 import Engine.Common;
 import Engine.Reflect;
 import Engine.Reflow;
@@ -989,6 +990,44 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(line.layoutOffset.y + line.layoutSize.y - borderBottom, 6.F);
 		EXPECT_FLOAT_EQ(rows[36]->getLayoutState().layoutSize.y, 34.F + line.layoutSize.y);
 		EXPECT_FLOAT_EQ(rows[0]->getLayoutState().layoutSize.y, 34.F);
+	}
+
+	TEST_F(KitLayout, GalleryAreaOpensTheExampleContextMenu) {
+		ctx.localSize = math::vec2 { 800.F, 600.F };
+		auto service = uikit::TooltipService {};
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		mount(gallery);
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+		const auto providers = allOf<editor::ui::ContextMenuProvider>(all);
+		ASSERT_EQ(providers.size(), 1uz);
+
+		auto builder = editor::ui::MenuBuilder {};
+		auto event = ContextMenuEvent { builder };
+		providers.front()->invokeOnContextMenu(event);
+		auto menu = sptr<Widget> { builder.construct() };
+		mount(menu);
+		auto parts = Vector<sptr<Widget>> {};
+		collect(menu, parts);
+
+		auto texts = Vector<String> {};
+		auto colours = Vector<engine::color> {};
+		for (const auto& text : allOf<uikit::Text>(parts)) {
+			if (not text->getText().empty()) {
+				texts.emplace_back(text->getText());
+				colours.emplace_back(text->getStyleAttributes().valueOf<attr::TextStyle::color>());
+			}
+		}
+
+		const auto expected = Vector<String> {
+			"Open", "Enter", "Open in new window", "Rename", "F2", "Duplicate", "Ctrl D", "Find references",
+			"CREATE", "Material", "\u203A", "Delete", "Del"
+		};
+		ASSERT_EQ(texts, expected);
+		EXPECT_EQ(count<editor::ui::MenuItem>(parts), 7uz);
+		EXPECT_EQ(count<editor::ui::MenuSpacer>(parts), 3uz);
+		// Delete wears the danger look
+		EXPECT_EQ(colours[11], editor::ui::editorTokens.semantic.dangerText);
 	}
 
 	TEST_F(KitLayout, FieldsWithoutValueKeepTheSizeOfFilledOnes) {

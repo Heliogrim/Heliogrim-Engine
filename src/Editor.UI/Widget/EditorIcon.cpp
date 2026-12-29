@@ -34,7 +34,14 @@ namespace {
 		IconEntry { "kit.info"sv, invalid_asset_guid },
 		IconEntry { "kit.warn"sv, invalid_asset_guid },
 		IconEntry { "kit.code"sv, invalid_asset_guid },
-		IconEntry { "kit.external"sv, invalid_asset_guid }
+		IconEntry { "kit.external"sv, invalid_asset_guid },
+		IconEntry { "menu.open"sv, invalid_asset_guid },
+		IconEntry { "menu.open-window"sv, invalid_asset_guid },
+		IconEntry { "menu.rename"sv, invalid_asset_guid },
+		IconEntry { "menu.duplicate"sv, invalid_asset_guid },
+		IconEntry { "menu.references"sv, invalid_asset_guid },
+		IconEntry { "menu.material"sv, invalid_asset_guid },
+		IconEntry { "menu.delete"sv, invalid_asset_guid }
 	};
 }
 

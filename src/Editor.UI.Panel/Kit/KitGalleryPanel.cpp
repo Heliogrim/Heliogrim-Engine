@@ -75,6 +75,8 @@ namespace {
 
 	void addRejected(VerticalLayout& section_);
 
+	void addContextMenu(VerticalLayout& section_);
+
 	void addFields(ref<VerticalLayout> section_);
 
 	[[nodiscard]] sptr<VerticalLayout> makeSection(const StringView title_);
@@ -142,6 +144,10 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<TooltipService> tooltips_) {
 	auto rejected = makeSection("Rejected entry");
 	addRejected(*rejected);
 	column->addChild(::hg::move(rejected));
+
+	auto contextMenu = makeSection("Context menu");
+	addContextMenu(*contextMenu);
+	column->addChild(::hg::move(contextMenu));
 
 	/**/
 
@@ -528,6 +534,48 @@ namespace {
 		number->updateValueAndValidity(true, true);
 
 		section_.addChild(makeFormRow("Range 1 to 4", number, nullptr));
+	}
+
+	void addContextMenu(VerticalLayout& section_) {
+
+		auto area = makeRow();
+		area->set<attr::BoxLayout::padding>(galleryPadding);
+		area->addChild(makeCaption("Right-click here"));
+
+		auto provider = make_sptr<ContextMenuProvider>();
+		provider->setContent(::hg::move(area));
+		provider->onContextMenu(
+			[](const auto& event_) {
+				const auto close = [] { return true; };
+				auto& builder = event_.builder;
+
+				auto open = builder.addItem("open"sv);
+				open.setTitle("Open"sv).setIcon("menu.open"sv).setShortcut("Enter"sv).setAction(close);
+				auto openWindow = builder.addItem("open-window"sv);
+				openWindow.setTitle("Open in new window"sv).setIcon("menu.open-window"sv).setAction(close);
+
+				auto rename = builder.addItem("rename"sv);
+				rename.setTitle("Rename"sv).setIcon("menu.rename"sv).setShortcut("F2"sv).setAction(close)
+					.setSpacer(true, false);
+				auto duplicate = builder.addItem("duplicate"sv);
+				duplicate.setTitle("Duplicate"sv).setIcon("menu.duplicate"sv).setShortcut("Ctrl D"sv).setAction(close);
+				auto references = builder.addItem("references"sv);
+				references.setTitle("Find references"sv).setIcon("menu.references"sv).setAction(close);
+
+				auto material = builder.addItem("material"sv);
+				material.setTitle("Material"sv).setIcon("menu.material"sv).setSpacer(true, false).setHeading("Create"sv);
+				auto newMaterial = material.addSubItem("material-new"sv);
+				newMaterial.setTitle("New material"sv).setAction(close);
+
+				auto remove = builder.addItem("delete"sv);
+				remove.setTitle("Delete"sv).setIcon("menu.delete"sv).setShortcut("Del"sv).setAction(close)
+					.setSpacer(true, false).setDestructive(true);
+
+				return EventResponse::eHandled;
+			}
+		);
+
+		section_.addChild(::hg::move(provider));
 	}
 
 	sptr<VerticalLayout> makeSection(const StringView title_) {
