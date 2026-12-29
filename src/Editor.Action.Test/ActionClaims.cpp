@@ -398,6 +398,60 @@ namespace EditorAction {
 		);
 	}
 
+	TEST_F(ActionClaims, RefusedDelegateDoesNotPanic) {
+		withManager(
+			[](ref<ActionManager> mgr_) {
+				auto undone = std::atomic_int { 0 };
+				auto action = Arci<DelegateAction>::create(
+					DelegateAction::fallible_type {
+						[]() -> Result<void, std::runtime_error> { return Unexpected { std::runtime_error { "refused" } }; }
+					},
+					DelegateAction::fallible_type {
+						[&undone]() -> Result<void, std::runtime_error> {
+							++undone;
+							return Expected<void> {};
+						}
+					}
+				);
+
+				const auto result = mgr_.apply(::hg::move(action));
+				ASSERT_FALSE(result.has_value());
+				EXPECT_STREQ(result.error().what(), "refused");
+
+				EXPECT_FALSE(mgr_.undo().has_value());
+				EXPECT_EQ(undone.load(), 0);
+			}
+		);
+	}
+
+	TEST_F(ActionClaims, RefusedUndoStaysInTheLog) {
+		withManager(
+			[](ref<ActionManager> mgr_) {
+				auto calls = std::atomic_int { 0 };
+				auto action = Arci<DelegateAction>::create(
+					DelegateAction::fallible_type { []() -> Result<void, std::runtime_error> { return Expected<void> {}; } },
+					DelegateAction::fallible_type {
+						[&calls]() -> Result<void, std::runtime_error> {
+							if (++calls == 1) {
+								return Unexpected { std::runtime_error { "refused" } };
+							}
+
+							return Expected<void> {};
+						}
+					}
+				);
+				ASSERT_TRUE(mgr_.apply(::hg::move(action)).has_value());
+
+				const auto refused = mgr_.undo();
+				ASSERT_FALSE(refused.has_value());
+				EXPECT_STREQ(refused.error().what(), "refused");
+
+				EXPECT_TRUE(mgr_.undo().has_value());
+				EXPECT_EQ(calls.load(), 2);
+			}
+		);
+	}
+
 	TEST_F(ActionClaims, ApplyAfterDestroyIsRejected) {
 		ActionManager mgr { *engine::Engine::getEngine() };
 		mgr.setup();
