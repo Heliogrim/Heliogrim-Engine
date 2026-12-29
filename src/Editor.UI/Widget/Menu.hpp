@@ -7,6 +7,7 @@ import Engine.Reflow;
 namespace hg::engine::reflow::uikit {
 	class VerticalLayout;
 	class Stack;
+	class Text;
 }
 
 namespace hg::editor::ui {
@@ -59,6 +60,9 @@ namespace hg::editor::ui {
 		void addMenuItem(mref<SharedPtr<MenuItem>> menuItem_);
 
 		void addMenuSpacer(mref<SharedPtr<MenuSpacer>> menuSpacer_);
+
+		// Not a row, keys and mouse skip it.
+		void addMenuHeading(mref<SharedPtr<engine::reflow::uikit::Text>> heading_);
 	};
 
 	/**/

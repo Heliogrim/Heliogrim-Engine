@@ -788,6 +788,12 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		fixedSize(line, None, t.size.border);
 		theme.addComponentStyle("[MenuSpacer] > line"sv, ::hg::move(line));
 	}
+	theme.addComponentStyle(
+		"[Menu] > heading"sv,
+		paddedText(font_, t.type.caps, TextAlign::eMiddleLeft, n.n8, Padding {
+			t.size.menuRowPadX, t.size.menuHeadingPadTop, t.size.menuRowPadX, t.size.menuHeadingPadBottom
+		})
+	);
 	theme.addComponentStyle("[DropMarkers]"sv, surface(withAlpha(t.frost.v500, 0.35F), 0.F));
 
 	/**/

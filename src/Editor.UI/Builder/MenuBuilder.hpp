@@ -20,6 +20,8 @@ namespace hg::editor::ui {
 
 		String title;
 		String shortcut;
+		// Upper case, shown above the item.
+		String heading;
 		// An icon id of makeIcon, empty leaves the slot free.
 		String icon;
 
@@ -100,6 +102,8 @@ namespace hg::editor::ui {
 		ref<MenuBuilderItem> setAction(mref<std::function<bool()>> action_) &;
 
 		ref<MenuBuilderItem> setSpacer(bool before_, bool after_) &;
+
+		ref<MenuBuilderItem> setHeading(const StringView heading_) &;
 
 		[[nodiscard]] MenuBuilderSubItem addSubItem(StringView itemId_);
 	};

@@ -261,6 +261,46 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(line.layoutOffset.y - spacer.layoutOffset.y, 3.F);
 	}
 
+	TEST_F(ContextMenuV4, HeadingSitsBetweenSeparatorAndRow) {
+		auto builder = MenuBuilder {};
+		auto first = builder.addItem("First"sv);
+		first.setTitle("First"sv).setPrecedence(100u);
+		auto material = builder.addItem("Material"sv);
+		material.setTitle("Material"sv).setPrecedence(200u).setSpacer(true, false).setHeading("New asset 2"sv);
+
+		show(builder.construct());
+
+		const auto heading = textIn(menuWidget(), "NEW ASSET 2"sv);
+		auto spacers = Vector<sptr<MenuSpacer>> {};
+		collect<MenuSpacer>(menuWidget(), spacers);
+		ASSERT_NE(heading, nullptr);
+		ASSERT_EQ(spacers.size(), 1uz);
+		ASSERT_EQ(rows.size(), 2uz);
+		const auto& spacer = spacers.front()->getLayoutState();
+		const auto& box = heading->getLayoutState();
+		const auto& above = rows[0]->getLayoutState();
+		const auto gap = spacer.layoutOffset.y - (above.layoutOffset.y + above.layoutSize.y);
+		EXPECT_FLOAT_EQ(box.layoutOffset.y, spacer.layoutOffset.y + spacer.layoutSize.y + gap);
+		EXPECT_FLOAT_EQ(rows[1]->getLayoutState().layoutOffset.y, box.layoutOffset.y + box.layoutSize.y + gap);
+		EXPECT_EQ(heading->getStyleAttributes().valueOf<attr::TextStyle::color>(), editorTokens.coal.n8);
+	}
+
+	TEST_F(ContextMenuV4, HeadingKeepsItsInsets) {
+		auto builder = MenuBuilder {};
+		auto material = builder.addItem("Material"sv);
+		material.setTitle("Material"sv).setHeading("New asset 2"sv);
+
+		show(builder.construct());
+
+		const auto heading = textIn(menuWidget(), "NEW ASSET 2"sv);
+		ASSERT_NE(heading, nullptr);
+		const auto& padding = heading->getLayoutAttributes().valueOf<attr::BoxLayout::padding>();
+		EXPECT_FLOAT_EQ(padding.x, 8.F);
+		EXPECT_FLOAT_EQ(padding.y, 4.F);
+		EXPECT_FLOAT_EQ(padding.z, 8.F);
+		EXPECT_FLOAT_EQ(padding.w, 2.F);
+	}
+
 	class Menu :
 		public testing::Test {
 	protected:
@@ -295,7 +335,7 @@ namespace hg::test {
 				return true;
 			});
 			auto last = builder.addItem("Last"sv);
-			last.setTitle("Last"sv).setPrecedence(300u);
+			last.setTitle("Last"sv).setPrecedence(300u).setHeading("Create"sv);
 			menu = builder.construct();
 			collect<MenuItem>(static_cast<sptr<Widget>>(menu), rows);
 
@@ -418,6 +458,24 @@ namespace hg::test {
 
 		EXPECT_NE(textIn(static_cast<sptr<Widget>>(built), "\u203A"sv), nullptr);
 		EXPECT_EQ(textIn(static_cast<sptr<Widget>>(built), "Ctrl P"sv), nullptr);
+	}
+
+	TEST_F(Menu, KeysAndHoverSkipAHeading) {
+		namespace key = ::hg::engine::input::key;
+		const auto heading = textIn(static_cast<sptr<Widget>>(menu), "CREATE"sv);
+		ASSERT_NE(heading, nullptr);
+		ASSERT_EQ(rows.size(), 3uz);
+
+		press(key::down);
+		press(key::down);
+		press(key::down);
+		EXPECT_EQ(lit(rows), (Vector<size_t> { 2uz }));
+		press(key::up);
+		EXPECT_EQ(lit(rows), (Vector<size_t> { 1uz }));
+
+		moveOnto(heading);
+
+		EXPECT_EQ(lit(rows), (Vector<size_t> { 1uz }));
 	}
 
 	TEST_F(Menu, ArrowsAndEnterPick) {
