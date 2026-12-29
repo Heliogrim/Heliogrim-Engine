@@ -1,18 +1,17 @@
 #pragma once
 
-#include <Engine.ACS/ActorModule.hpp>
-#include <Engine.ACS/Serialization/SelectScheme.hpp>
 #include <Engine.Common/Sal.hpp>
 #include <Engine.Serialization/Access/__fwd.hpp>
-
-#include <Engine.ACS/Handle/Epoch.hpp>
-#include <Engine.ACS/Handle/Handle.hpp>
 
 #include "ActorGuid.hpp"
 #include "ActorInitializer.hpp"
 #include "ActorLabel.hpp"
 #include "ComponentRange.hpp"
 #include "Class/ActorClass.hpp"
+#include "../ActorModule.hpp"
+#include "../Handle/Epoch.hpp"
+#include "../Handle/Handle.hpp"
+#include "../Serialization/SelectScheme.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Async;
