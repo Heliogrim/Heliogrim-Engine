@@ -7,6 +7,7 @@
 
 #include "CellRows.hpp"
 #include "FakeStreaming.hpp"
+#include "../Engine.Scheduler.Test/StageTaskCapture.hpp"
 
 import Engine.ACS.Schedule;
 import Engine.Cell;
@@ -32,15 +33,6 @@ namespace hg::test {
 
 			[[nodiscard]] std::span<const nmpt<core::UniverseContext>> getUniverseContexts() const noexcept override {
 				return contexts;
-			}
-		};
-
-		/* Keeps what a stage enqueues, so the test runs it on this thread. */
-		struct Capture {
-			const task::RepetitiveTask* task = nullptr;
-
-			void enqueue(mref<non_owning_rptr<const task::TaskDelegate>> task_) {
-				task = static_cast<const task::RepetitiveTask*>(task_);
 			}
 		};
 
@@ -137,13 +129,11 @@ namespace hg::test {
 			engine->contexts.push_back(nmpt<core::UniverseContext> { std::addressof(session->getUniverseContext()) });
 		}
 
-		auto capture = Capture {};
 		auto stage = cell::schedule::CellStreamingStage { cell::schedule::CellStreamingPipeline::CellStreaming, nullptr };
-		stage.staticDispatch(StaticStageDispatcher { &capture, &Capture::enqueue });
-		ASSERT_NE(capture.task, nullptr);
-		const auto owned = uptr<const task::RepetitiveTask> { capture.task };
+		const auto task = StageTaskCapture::from(stage);
+		ASSERT_NE(task, nullptr);
 
-		EXPECT_TRUE(owned->invoke());
+		EXPECT_TRUE(task->invoke());
 		EXPECT_EQ(backend.beginLoads.size(), 1uz);
 
 		engine->contexts.clear();

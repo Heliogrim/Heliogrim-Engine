@@ -2,6 +2,8 @@
 
 /**/
 
+#include "StageTaskCapture.hpp"
+
 import Engine.ACS.Schedule;
 import Engine.Audio.Schedule;
 import Engine.Cell.Schedule;
@@ -382,24 +384,12 @@ namespace SchedulerModule {
 	}
 
 	TEST(TaskGraphTest, AudioPublishWithoutAnAudioModuleDoesNothing) {
-		struct Sink {
-			ptr<const hg::engine::scheduler::task::TaskDelegate> task = nullptr;
-
-			void take(mref<non_owning_rptr<const hg::engine::scheduler::task::TaskDelegate>> task_) {
-				task = task_;
-			}
-		};
-
-		auto sink = Sink {};
 		auto stage = hg::engine::audio::schedule::AudioPublishStage {
 			string { hg::engine::audio::schedule::AudioPipeline::AudioPublish }, nullptr
 		};
-		stage.staticDispatch(hg::engine::scheduler::StaticStageDispatcher { &sink, &Sink::take });
+		const auto publish = hg::test::StageTaskCapture::from(stage);
+		ASSERT_NE(publish, nullptr);
 
-		ASSERT_NE(sink.task, nullptr);
-		const auto publish = uptr<const hg::engine::scheduler::task::RepetitiveTask> {
-			static_cast<ptr<const hg::engine::scheduler::task::RepetitiveTask>>(sink.task)
-		};
 		EXPECT_TRUE(publish->invoke());
 	}
 
