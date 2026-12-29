@@ -1,6 +1,6 @@
 #include "SceneBroadcastStage.hpp"
 
-#include <Engine.Scene.Schedule/ScenePipeline.hpp>
+#include "ScenePipeline.hpp"
 
 import Engine.ACS.Schedule;
 import Engine.Core;

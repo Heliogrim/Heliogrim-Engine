@@ -1,6 +1,6 @@
 #include "PhysicsReadbackStage.hpp"
 
-#include <Engine.Physics.Schedule/PhysicsPipeline.hpp>
+#include "PhysicsPipeline.hpp"
 
 import Engine.Core;
 import Engine.Physics.Scene;
