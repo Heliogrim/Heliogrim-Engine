@@ -4,7 +4,6 @@
 #include "Housekeeping.hpp"
 #include "Pool.hpp"
 #include "PoolWrapper.hpp"
-#include "Registry.hpp"
 #include "Traits.hpp"
 #include "Actor/ActorGuid.hpp"
 #include "Archetype/LayoutInfo.hpp"

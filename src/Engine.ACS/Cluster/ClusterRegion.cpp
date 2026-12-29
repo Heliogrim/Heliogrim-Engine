@@ -1,7 +1,5 @@
 #include "ClusterRegion.hpp"
 
-#include <cstdint>
-
 import Engine.Asserts;
 import Engine.Common;
 
