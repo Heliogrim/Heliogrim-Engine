@@ -2,6 +2,7 @@ module;
 
 export module Engine.Graphics.Scene.Gpu;
 
+export import :Batches;
 export import :BlockAllocator;
 export import :CameraRelative;
 export import :GpuSceneTables;
