@@ -1,0 +1,81 @@
+module;
+
+#include <cstddef>
+
+export module Engine.Graphics.Scene.Gpu:CullInputs;
+
+import Engine.Common;
+import std;
+
+import :Batches;
+import :Nodes;
+import :Views;
+
+export namespace hg::engine::graphics::scene {
+	/** Marks a root as an index into the escaped nodes, not an id of the block table. */
+	inline constexpr u32 escapedNodeBit = 1u << 31;
+
+	/** The part of the batch's visible list that belongs to one view. */
+	struct CullViewRange {
+		u32 first = 0u;
+		u32 capacity = 0u;
+	};
+
+	struct CullLeaf {
+		u32 node = 0u;
+		u32 mask = 0u;
+	};
+
+	/** The list cursor and, beside it, the arguments of the indirect dispatch. */
+	struct CullArgs {
+		u32 count = 0u;
+		u32 dropped = 0u;
+		std::array<u32, 2> reserved {};
+		std::array<u32, 3> groups {};
+		u32 reservedEnd = 0u;
+	};
+
+	struct VisibleInstance {
+		u32 instance = 0u;
+		u32 lod = 0u;
+	};
+
+	struct VisibleCount {
+		u32 count = 0u;
+		u32 dropped = 0u;
+	};
+
+	static_assert(sizeof(CullViewRange) == 8uz);
+	static_assert(sizeof(CullLeaf) == 8uz);
+	static_assert(sizeof(CullArgs) == 32uz);
+	static_assert(offsetof(CullArgs, groups) == 16uz);
+	static_assert(sizeof(VisibleInstance) == 8uz);
+	static_assert(sizeof(VisibleCount) == 8uz);
+
+	struct CullBatch {
+		u32 viewGroup = 0u;
+		u32 firstView = 0u;
+		u32 viewCount = 0u;
+	};
+
+	struct CullInputs {
+		/** Batch by batch: mask bit i of a batch is record `firstView + i`. */
+		Vector<ViewRecord> views {};
+		/** For each record of `views` its index in the caller's span. */
+		Vector<u32> viewOf {};
+		/** One per record of `views`; `first` restarts at 0 in every batch. */
+		Vector<CullViewRange> ranges {};
+		Vector<u32> roots {};
+		Vector<CullNode> escaped {};
+		Vector<CullBatch> batches {};
+		/** The largest sum of the view capacities of one batch. */
+		u32 visibleCapacity = 0u;
+	};
+
+	[[nodiscard]] CullInputs makeCullInputs(
+		const std::span<const ViewRecord> views_,
+		const std::span<const BatchUnit> units_,
+		ref<const NodeList> nodes_,
+		const u64 instanceLimit_ = std::numeric_limits<u64>::max()
+	);
+}
