@@ -7,6 +7,7 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Accel.Lang
 		${PROJECT_NAME}::Engine.Assets.Type
 		${PROJECT_NAME}::Engine.Asserts
+		${PROJECT_NAME}::Engine.Cell
 		${PROJECT_NAME}::Engine.Common
 		${PROJECT_NAME}::Engine.Diagnostics
 		${PROJECT_NAME}::Engine.Event

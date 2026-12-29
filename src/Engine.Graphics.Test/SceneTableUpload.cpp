@@ -4,6 +4,8 @@
 
 #include <Engine.Graphics.Render.Passes/ShaderStage.hpp>
 
+#include "StageInterfaces.hpp"
+
 /**/
 
 import Engine.Accel.Effect;
@@ -39,18 +41,6 @@ namespace {
 
 		/** Fills `source_` for `targetKey_` with a fresh batch and returns its serial; the frame stays unanswered. */
 		u32 fillFrame(ref<SceneViewSource> source_, const engine::render::RenderTargetKey targetKey_, const bool scattered_);
-	};
-
-	/** The interfaces of the authored stages, as the renderer's pipeline source derives them. */
-	class StageInterfaces final :
-		public InterfaceSource {
-	public:
-		Result<Vector<accel::lang::ir::InterfaceDesc>, diag::Diagnostic> interfacesOf(
-			EffectRef effect_,
-			ref<const Specialisation>
-		) override;
-
-		Vector<String> materialBindingIds(EffectRef) override;
 	};
 }
 
@@ -498,19 +488,4 @@ u32 DeviceLessTables::fillFrame(
 	auto settings = Settings {};
 	source_.fill(targetKey_, std::move(frame), imports, settings);
 	return serial;
-}
-
-Result<Vector<accel::lang::ir::InterfaceDesc>, diag::Diagnostic> StageInterfaces::interfacesOf(
-	EffectRef effect_,
-	ref<const Specialisation>
-) {
-	auto interfaces = Vector<accel::lang::ir::InterfaceDesc> {};
-	for (const auto& stage : effect_->getStages()) {
-		interfaces.push_back(accel::lang::ir::describeInterface(*stage->getIntermediate()->ir));
-	}
-	return Expected<Vector<accel::lang::ir::InterfaceDesc>> { std::move(interfaces) };
-}
-
-Vector<String> StageInterfaces::materialBindingIds(EffectRef) {
-	return {};
 }
