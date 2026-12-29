@@ -1,12 +1,12 @@
 #include "Actor.hpp"
 
-#include <Engine.ACS/ActorModule.hpp>
-#include <Engine.ACS/Registry.hpp>
 #include <Engine.Common/__macro.hpp>
 
 #include "ActorInitializer.hpp"
 #include "ActorRef.hpp"
 #include "Class/ActorClass.hpp"
+#include "../ActorModule.hpp"
+#include "../Registry.hpp"
 #include "../Component/HierarchyComponent.hpp"
 
 import Engine.Asserts;

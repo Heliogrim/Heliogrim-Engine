@@ -1,13 +1,12 @@
 #pragma once
 
-#include <Engine.ACS/Actor/ActorGuid.hpp>
-
 #include "ActorPoolWrapper.hpp"
 #include "Housekeeping.hpp"
 #include "Pool.hpp"
 #include "PoolWrapper.hpp"
 #include "Registry.hpp"
 #include "Traits.hpp"
+#include "Actor/ActorGuid.hpp"
 #include "Archetype/LayoutInfo.hpp"
 #include "Cluster/ClusterRegion.hpp"
 #include "Cluster/RelocationBarrier.hpp"

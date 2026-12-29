@@ -1,10 +1,11 @@
 #include "Registry.hpp"
 
-#include <Engine.ACS/Actor/Actor.hpp>
-#include <Engine.ACS/Actor/ActorInitializer.hpp>
-#include <Engine.ACS/Actor/Class/ActorClass.hpp>
-#include <Engine.ACS/Handle/Epoch.hpp>
 #include <Engine.Common/__macro.hpp>
+
+#include "Actor/Actor.hpp"
+#include "Actor/ActorInitializer.hpp"
+#include "Actor/Class/ActorClass.hpp"
+#include "Handle/Epoch.hpp"
 
 import Engine.Asserts;
 import Engine.Common;

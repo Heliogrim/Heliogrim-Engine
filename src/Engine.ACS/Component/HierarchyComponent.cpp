@@ -1,6 +1,6 @@
 #include "HierarchyComponent.hpp"
 
-#include <Engine.ACS/Cluster/RelocationTable.hpp>
+#include "../Cluster/RelocationTable.hpp"
 
 import Engine.Common;
 
