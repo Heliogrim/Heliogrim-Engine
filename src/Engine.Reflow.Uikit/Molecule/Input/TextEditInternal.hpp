@@ -81,7 +81,8 @@ namespace hg::engine::reflow::uikit {
 	inline constexpr f32 scrubThreshold = 3.F;
 
 	/**
-	 * from + (dx_ - fromDx) * step_ / 10 (Shift: / 100); Ctrl rounds to a multiple of step_. Unclamped.
+	 * from + (dx_ - fromDx) * step_ / 10 (Shift: / 100); Ctrl rounds to ten steps.
+	 * A target outside the limits stays unclamped, so the caller can warn.
 	 * A Shift change moves the anchor to the last position within [low_, high_]. step_ <= 0 returns from.
 	 */
 	[[nodiscard]] extern f64 scrubTarget(
