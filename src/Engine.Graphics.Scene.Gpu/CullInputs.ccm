@@ -70,6 +70,8 @@ export namespace hg::engine::graphics::scene {
 		Vector<CullBatch> batches {};
 		/** The largest sum of the view capacities of one batch. */
 		u32 visibleCapacity = 0u;
+		/** Upper bound of the leaf lists; only tests lower it. */
+		u32 leafLimit = std::numeric_limits<u32>::max();
 	};
 
 	[[nodiscard]] CullInputs makeCullInputs(
