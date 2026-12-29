@@ -1,8 +1,5 @@
 #include "Viewport.hpp"
 
-#if TRUE
-#endif
-
 #include <Engine.Common/__macro.hpp>
 
 import Engine.Asserts;

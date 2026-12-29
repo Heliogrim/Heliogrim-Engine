@@ -1,7 +1,5 @@
 #pragma once
 
-#include <stdint.h>
-
 #include "RelocationTable.hpp"
 #include "../Handle/HandleTable.hpp"
 
