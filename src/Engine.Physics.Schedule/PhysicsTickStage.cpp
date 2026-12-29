@@ -47,6 +47,10 @@ void PhysicsTickStage::staticDispatch(ref<const StaticStageDispatcher> dispatche
 
 void PhysicsTickStage::dynamicDispatch(ref<const DynamicStageDispatcher>) {}
 
+namespace hg::engine::acs {
+	class Registry;
+}
+
 namespace hg::engine::core {
 	class Timing;
 }
@@ -59,7 +63,9 @@ namespace hg::engine::physics {
 
 namespace {
 	static constexpr graph::AccessKey Reads[] = {
-		graph::AccessKey::of<engine::core::Timing>(), graph::AccessKey::of<engine::scene::SceneBase>()
+		graph::AccessKey::of<engine::core::Timing>(), graph::AccessKey::of<engine::scene::SceneBase>(),
+		// The step reads no component, but none may be written while it runs.
+		graph::AccessKey::of<engine::acs::Registry>()
 	};
 	static constexpr graph::AccessKey Writes[] = { graph::AccessKey::of<engine::physics::PhysicsSceneSystem>() };
 }
