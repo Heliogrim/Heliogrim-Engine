@@ -2318,6 +2318,20 @@ namespace hg::test {
 		this->expectValue(2, "2");
 	}
 
+	TYPED_TEST(InputNumberBinding, MissingSlotDropsTypedText) {
+		this->input->setValue(typename TestFixture::value_type { 3 });
+		this->tick(this->window);
+		this->type("7");
+
+		this->input->onBindingMissing(attr::InputData::value, true);
+		this->tick(this->window);
+		this->router.blur(this->window);
+
+		EXPECT_TRUE(this->phases.empty());
+		EXPECT_EQ(this->input->value(), typename TestFixture::value_type { 3 });
+		EXPECT_FALSE(this->input->isDirty());
+	}
+
 	TYPED_TEST(InputNumberBinding, EnableWhileMissingStaysValid) {
 		this->bindPolled();
 		this->polled = None;

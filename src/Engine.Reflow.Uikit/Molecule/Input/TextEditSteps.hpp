@@ -65,6 +65,11 @@ namespace hg::engine::reflow::uikit {
 		template <class Field_>
 		static void onBindingMissing(ref<Field_> field_, const StringView slot_) {
 			if (slot_ == engine::reflow::attr::InputData::value) {
+				// Typed text has no value to go to, a blur must not commit it
+				if (field_._missing) {
+					dropEdit(field_);
+				}
+
 				field_._edit.reset(field_.shownText());
 				field_.showEdit(field_.state().isFocus());
 			}
