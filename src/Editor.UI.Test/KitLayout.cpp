@@ -1637,4 +1637,79 @@ namespace hg::test {
 		EXPECT_EQ(title->getStyleAttributes().valueOf<attr::TextStyle::textEllipse>(), attr::TextEllipse::end);
 		EXPECT_FLOAT_EQ(field.label->resetButton()->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 0.F);
 	}
+
+	TEST_F(KitLayout, VectorRowGeometry) {
+		// arrange
+		using Names = uikit::UikitComponentNames;
+		const auto& t = editor::ui::editorTokens;
+		ctx.localSize = math::vec2 { 376.F, 200.F };
+
+		const auto vec = uikit::makeInputVec(3u, "m", make_sptr<uikit::Image>(ReflowClassList {}, nullptr));
+		const auto vecRow = uikit::makeFieldRow("Position"sv, vec);
+		const auto numberRow = uikit::makeFieldRow("Range"sv, uikit::makeInputFloat("m"));
+		const auto column = make_sptr<uikit::VerticalLayout>();
+		for (const auto& formRow : { vecRow, numberRow }) {
+			formRow->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, 376.F });
+			formRow->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, 376.F });
+			column->addChild(formRow);
+		}
+
+		// act
+		const auto provider = mount(column);
+		ReflowEngine::tick(state, provider, clone(ctx));
+
+		// assert
+		const auto boxOf = [](const auto& widget_) {
+			const auto& layout = widget_->getLayoutState();
+			return math::fvec4 {
+				layout.layoutOffset.x, layout.layoutOffset.y,
+				layout.layoutSize.x, layout.layoutSize.y
+			};
+		};
+		const auto centerOf = [&](const auto& widget_) {
+			const auto box = boxOf(widget_);
+			return math::fvec2 { box.x + box.z * 0.5F, box.y + box.w * 0.5F };
+		};
+		constexpr Array<StringView, 3> tints { Names::vectorTabX, Names::vectorTabY, Names::vectorTabZ };
+
+		auto wells = Vector<math::fvec4> {};
+		for (u32 i = 0u; i < 3u; ++i) {
+			const auto well = boxOf(fieldParts(vec->axis(i)).well);
+			wells.push_back(well);
+
+			auto parts = Vector<sptr<Widget>> {};
+			collect(vec->axis(i), parts);
+			auto tint = sptr<Widget> {};
+			auto letter = sptr<Widget> {};
+			for (const auto& part : parts) {
+				if (isSurfaceOf(part, tints[i])) {
+					tint = part;
+
+				} else if (hasClass(part, Names::vectorTabText)) {
+					letter = part;
+				}
+			}
+			ASSERT_NE(tint, nullptr);
+			ASSERT_NE(letter, nullptr);
+
+			const auto box = boxOf(tint);
+			EXPECT_FLOAT_EQ(box.x, well.x + t.size.border);
+			EXPECT_FLOAT_EQ(box.y, well.y + t.size.border);
+			EXPECT_FLOAT_EQ(box.w, well.w - 2.F * t.size.border);
+			EXPECT_FLOAT_EQ(box.z, t.size.vectorTabWidth);
+			EXPECT_FLOAT_EQ(centerOf(letter).x, centerOf(tint).x);
+			EXPECT_FLOAT_EQ(centerOf(letter).y, centerOf(tint).y);
+		}
+
+		for (u32 i = 1u; i < 3u; ++i) {
+			EXPECT_GT(wells[i].z, 0.F);
+			EXPECT_FLOAT_EQ(wells[i].z, wells[0].z);
+			EXPECT_FLOAT_EQ(wells[i].x - (wells[i - 1u].x + wells[i - 1u].z), 2.F * t.size.fieldRingSpace);
+		}
+
+		ASSERT_NE(vec->linkButton(), nullptr);
+		EXPECT_GT(boxOf(vec->linkButton()).z, 0.F);
+		EXPECT_FLOAT_EQ(centerOf(vec->linkButton()).y, wells[0].y + wells[0].w * 0.5F);
+		EXPECT_FLOAT_EQ(vecRow->getLayoutState().layoutSize.y, numberRow->getLayoutState().layoutSize.y);
+	}
 }

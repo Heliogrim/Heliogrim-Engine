@@ -500,6 +500,13 @@ namespace hg::test {
 				uikit::UikitComponentNames::fieldLabelText, uikit::UikitComponentNames::fieldChangedDot,
 				uikit::UikitComponentNames::fieldLabelGap, uikit::UikitComponentNames::fieldReset,
 				uikit::UikitComponentNames::fieldResetText, "[MenuSpacer] > line"sv, "[DropMarkers]"sv, editor::ui::EditorUiComponentNames::viewportStat,
+				uikit::UikitComponentNames::vectorTab,
+				uikit::UikitComponentNames::vectorTabX,
+				uikit::UikitComponentNames::vectorTabY,
+				uikit::UikitComponentNames::vectorTabZ,
+				uikit::UikitComponentNames::vectorTabText,
+				uikit::UikitComponentNames::vectorLink,
+				uikit::UikitComponentNames::vectorLinkIcon,
 			     editor::ui::EditorUiComponentNames::shellBase, editor::ui::EditorUiComponentNames::statusFooterDivider, editor::ui::EditorUiComponentNames::statusFooterText,
 			     editor::ui::EditorUiComponentNames::headerBar, editor::ui::EditorUiComponentNames::headerMenuText, editor::ui::EditorUiComponentNames::ctrlkField,
 			     editor::ui::EditorUiComponentNames::ctrlkText,
@@ -1017,5 +1024,39 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(padding.y, 0.F);
 		EXPECT_FLOAT_EQ(padding.z, 3.F);
 		EXPECT_FLOAT_EQ(padding.w, 0.F);
+	}
+
+	TEST(EditorTheme, AxisTabsUseTheAxisColours) {
+		const auto& t = editor::ui::editorTokens;
+		using Names = uikit::UikitComponentNames;
+
+		EXPECT_EQ(resolvedTint(Names::vectorTabX, {}), editor::ui::withAlpha(t.axis.x, 0.18F));
+		EXPECT_EQ(resolvedTint(Names::vectorTabY, {}), editor::ui::withAlpha(t.axis.y, 0.18F));
+		EXPECT_EQ(resolvedTint(Names::vectorTabZ, {}), editor::ui::withAlpha(t.axis.z, 0.18F));
+		EXPECT_EQ(resolvedTextColor(Names::vectorTabText, {}), t.coal.n12);
+
+		const auto inner = t.radius.field - t.size.border;
+		EXPECT_EQ(
+			resolvedPaint(Names::vectorTabX, {}).valueOf<attr::PaintStyle::borderRadius>(),
+			(math::fvec4 { inner, 0.F, 0.F, inner })
+		);
+
+		// The tab keeps inside the field border.
+		auto tab = make_sptr<uikit::Surface>();
+		tab->component = String { Names::vectorTab };
+		mountThemed(tab);
+		const auto padding = tab->getLayoutAttributes().valueOf<attr::BoxLayout::padding>();
+		EXPECT_EQ(padding.x, t.size.border);
+		EXPECT_EQ(padding.y, t.size.border);
+		EXPECT_EQ(padding.z, 0.F);
+		EXPECT_EQ(padding.w, t.size.border);
+	}
+
+	TEST(EditorTheme, LinkIconShowsTheState) {
+		const auto& t = editor::ui::editorTokens;
+		const auto key = uikit::UikitComponentNames::vectorLinkIcon;
+
+		EXPECT_EQ(resolvedTint(key, {}), t.coal.n9);
+		EXPECT_EQ(resolvedTint(key, states({ InteractiveStateFlagBits::eSelected })), t.frost.v400);
 	}
 }
