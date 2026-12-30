@@ -1796,6 +1796,33 @@ namespace hg::test {
 		EXPECT_EQ(pad.x + pad.z, 0.F);
 	}
 
+	TEST_F(KitLayout, GallerySwappedRowsStartAtTheSamePlace) {
+		// arrange
+		auto service = uikit::TooltipService {};
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto mounted = mountWindow(gallery);
+		const auto textOf = [&gallery](const StringView text_) -> sptr<uikit::Text> {
+			auto all = Vector<sptr<Widget>> {};
+			collect(gallery, all);
+			for (const auto& text : allOf<uikit::Text>(all)) {
+				if (text->getText() == text_) {
+					return text;
+				}
+			}
+			return nullptr;
+		};
+		ASSERT_NE(textOf("Cascades"), nullptr);
+		const auto start = textOf("Cascades")->getLayoutState().layoutOffset.y;
+
+		// act
+		mounted->click(Mounted::centerOf(textOf("Virtual (VSM)")));
+		mounted->tick();
+
+		// assert
+		ASSERT_NE(textOf("Page size"), nullptr);
+		EXPECT_EQ(textOf("Page size")->getLayoutState().layoutOffset.y, start);
+	}
+
 	TEST_F(KitLayout, GalleryShowsSectionsAndVectorRows) {
 		// arrange
 		auto service = uikit::TooltipService {};

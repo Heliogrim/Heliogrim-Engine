@@ -117,10 +117,10 @@ void VScrollBox::applyLayout(ref<ReflowState> state_) {
 
 	/**/
 
-	const auto gaps = _children.empty() ? 0uLL : _children.size() - 1uLL;
+	const auto gaps = algorithm::placedGapCount(ReflowAxis::eYAxis, { _children.data(), _children.size() });
 	auto mayOccupiedSpace = this->get<attr::BoxLayout::padding>().y +
 		this->get<attr::BoxLayout::padding>().w +
-		this->get<attr::FlexLayout::rowGap>() * gaps;
+		this->get<attr::FlexLayout::rowGap>() * static_cast<f32>(gaps);
 
 	for (const auto& child : *children()) {
 		mayOccupiedSpace += child->getLayoutState().computeSize.y;

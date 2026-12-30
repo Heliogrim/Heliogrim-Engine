@@ -182,8 +182,8 @@ math::fvec2 HorizontalLayout::computeReferenceSize(ReflowAxis axis_) const {
 	const auto& padding = this->get<attr::BoxLayout::padding>();
 
 	auto result = _layoutState.computeSize;
-	const auto gapCount = _children.empty() ? 0uLL : _children.size() - 1uLL;
-	result.x -= (padding.x + padding.z + this->get<attr::FlexLayout::colGap>() * static_cast<f32>(gapCount));
+	const auto gaps = algorithm::gapCount(ReflowAxis::eXAxis, { _children.data(), _children.size() });
+	result.x -= (padding.x + padding.z + this->get<attr::FlexLayout::colGap>() * static_cast<f32>(gaps));
 	result.y -= (padding.y + padding.w);
 	return result;
 }

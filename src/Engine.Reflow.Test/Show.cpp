@@ -71,6 +71,27 @@ namespace hg::test {
 		}
 	};
 
+	TEST_F(Show, HiddenHostFirstBetweenAndLastTakesNoGap) {
+		panel->set<attr::FlexLayout::rowGap>(8.F);
+		const auto add = [this] { panel->addChild(shown(make_sptr<uikit::Text>())); };
+		add();
+		const auto first = mounted();
+		add();
+		const auto second = mounted();
+		add();
+		first->setText("row");
+		second->setText("row");
+
+		set(false);
+		tick(window);
+
+		const auto& top = first->getLayoutState();
+		const auto& bottom = second->getLayoutState();
+		EXPECT_EQ(top.layoutOffset.y, panel->getLayoutState().layoutOffset.y);
+		EXPECT_EQ(bottom.layoutOffset.y, top.layoutOffset.y + top.layoutSize.y + 8.F);
+		EXPECT_EQ(panel->getLayoutState().prefetchSize.y, top.layoutSize.y + bottom.layoutSize.y + 8.F);
+	}
+
 	TEST_F(Show, HiddenChildTakesNoSpace) {
 		const auto above = mounted();
 		const auto child = make_sptr<uikit::Text>();

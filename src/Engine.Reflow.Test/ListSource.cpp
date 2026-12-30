@@ -162,6 +162,26 @@ namespace hg::test {
 		EXPECT_EQ(tail->getLayoutState().layoutOffset.y, first.layoutOffset.y + 3.F * first.layoutSize.y);
 	}
 
+	TEST_F(ForEach, EmptyListTakesNoGap) {
+		panel->set<attr::FlexLayout::rowGap>(8.F);
+		list.clear();
+		const auto head = mounted();
+		panel->addChild(
+			uikit::makeForEach(
+				source(),
+				[](ref<const u32>, ref<const sptr<Signal<Entry>>>) -> sptr<Widget> { return make_sptr<uikit::Text>(); }
+			)
+		);
+		const auto tail = mounted();
+		head->setText("head");
+		tail->setText("tail");
+		run();
+		tick(window);
+
+		const auto& top = head->getLayoutState();
+		EXPECT_EQ(tail->getLayoutState().layoutOffset.y, top.layoutOffset.y + top.layoutSize.y + 8.F);
+	}
+
 	TEST_F(ListSourceEdits, RemovedRowSettlesItsEdit) {
 		bindInputs();
 		inputs[1]->focus();

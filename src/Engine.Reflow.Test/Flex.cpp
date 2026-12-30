@@ -2,6 +2,8 @@
 
 /**/
 
+#include "TreeFixture.hpp"
+
 import Engine.Common;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
@@ -129,6 +131,20 @@ namespace ReflowModule {
 
 	/**/
 
+	TEST_F(FlexPrefetch, AllChildrenEmptyYieldsPaddingOnly) {
+		for (auto i = 0; i < 3; ++i) {
+			addPrefetched({ 0.F, 0.F }, { 0.F, 0.F });
+		}
+
+		const algorithm::PrefetchBox box { ReflowAxis::eXAxis, { 0.F, 0.F }, { 1000.F, 1000.F }, { 9.F, 9.F }, { 1.F, 2.F, 3.F, 4.F } };
+		const auto res = algorithm::prefetch(ReflowAxis::eXAxis, box, &children);
+
+		EXPECT_EQ(res.minSizing, (math::fvec2 { 4.F, 6.F }));
+		EXPECT_EQ(res.sizing, (math::fvec2 { 4.F, 6.F }));
+	}
+
+	/**/
+
 	using FlexLayout = FlexFixture;
 
 	TEST_F(FlexLayout, StartPlacesWithGap) {
@@ -236,9 +252,83 @@ namespace ReflowModule {
 		EXPECT_TRUE(std::isfinite(offsetOf(0).x));
 	}
 
+	TEST_F(FlexLayout, AllChildrenEmptyStayInsideTheBox) {
+		for (auto i = 0; i < 3; ++i) {
+			add({ 0.F, 0.F });
+		}
+
+		for (const auto justify : {
+			ReflowSpacing::eStart, ReflowSpacing::eSpaceBetween, ReflowSpacing::eSpaceAround, ReflowSpacing::eSpaceEvenly
+		}) {
+			algorithm::layout(box(ReflowAxis::eXAxis, justify), &children);
+
+			for (auto i = 0uz; i < children.size(); ++i) {
+				EXPECT_EQ(offsetOf(i), offsetOf(0uz));
+				EXPECT_GE(offsetOf(i).x, 0.F);
+				EXPECT_LE(offsetOf(i).x, 100.F);
+				EXPECT_EQ(sizeOf(i), (math::fvec2 { 0.F, 0.F }));
+			}
+		}
+	}
+
+	TEST_F(FlexLayout, EmptyChildDoesNotMoveSpacedNeighbours) {
+		for (const auto justify : {
+			ReflowSpacing::eSpaceEvenly, ReflowSpacing::eSpaceBetween, ReflowSpacing::eSpaceAround
+		}) {
+			children.clear();
+			add({ 10.F, 10.F });
+			add({ 20.F, 20.F });
+			algorithm::layout(box(ReflowAxis::eXAxis, justify), &children);
+			const auto left = offsetOf(0uz);
+			const auto right = offsetOf(1uz);
+
+			add({ 0.F, 0.F });
+			std::swap(children[1], children[2]);
+			algorithm::layout(box(ReflowAxis::eXAxis, justify), &children);
+
+			EXPECT_EQ(offsetOf(0uz), left);
+			EXPECT_EQ(offsetOf(2uz), right);
+		}
+	}
+
+	TEST_F(FlexLayout, ChildShrunkToZeroKeepsItsGap) {
+		addPrefetched({ 0.F, 0.F }, { 40.F, 20.F });
+		children[0]->getLayoutState().computeSize.x = 0.F;
+		add({ 10.F, 10.F });
+
+		algorithm::layout(box(ReflowAxis::eXAxis, ReflowSpacing::eStart), &children);
+
+		EXPECT_EQ(offsetOf(1uz).x, 5.F);
+	}
+
 	/**/
 
 	using FlexCompute = FlexFixture;
+
+	TEST_F(FlexCompute, GrowingChildOfSizeZeroKeepsItsGap) {
+		addPrefetched({ 10.F, 10.F }, { 40.F, 20.F });
+		addPrefetched({ 0.F, 0.F }, { 0.F, 0.F });
+		children[1]->getLayoutState().prefetchMaxSize = { 100.F, 50.F };
+		Cast<uikit::BoxLayout>(children[1])->set<attr::BoxLayout::widthGrow>(1.F);
+
+		const algorithm::ComputeBox box { ReflowAxis::eXAxis, { 100.F, 50.F }, { 5.F, 5.F }, { 0.F, 0.F, 0.F, 0.F } };
+		algorithm::compute(ReflowAxis::eXAxis, box, std::span<const SharedPtr<Widget>> { children.data(), children.size() });
+
+		EXPECT_EQ(children[1]->getLayoutState().computeSize.x, 55.F);
+	}
+
+	TEST_F(FlexCompute, GrowingChildGetsTheRestWithoutAGapForTheEmptyOne) {
+		addPrefetched({ 10.F, 10.F }, { 40.F, 20.F });
+		addPrefetched({ 0.F, 0.F }, { 0.F, 0.F });
+		addPrefetched({ 0.F, 0.F }, { 0.F, 0.F });
+		children[2]->getLayoutState().prefetchMaxSize = { 100.F, 50.F };
+		Cast<uikit::BoxLayout>(children[2])->set<attr::BoxLayout::widthGrow>(1.F);
+
+		const algorithm::ComputeBox box { ReflowAxis::eXAxis, { 100.F, 50.F }, { 5.F, 5.F }, { 0.F, 0.F, 0.F, 0.F } };
+		algorithm::compute(ReflowAxis::eXAxis, box, std::span<const SharedPtr<Widget>> { children.data(), children.size() });
+
+		EXPECT_EQ(children[2]->getLayoutState().computeSize.x, 55.F);
+	}
 
 	TEST_F(FlexCompute, MainAxisKeepsPrefetchSizeWithoutFlexFactors) {
 		addPrefetched({ 10.F, 10.F }, { 40.F, 20.F });
@@ -249,5 +339,47 @@ namespace ReflowModule {
 
 		EXPECT_EQ(children[0]->getLayoutState().computeSize.x, 40.F);
 		EXPECT_EQ(children[1]->getLayoutState().computeSize.x, 40.F);
+	}
+
+	/**/
+
+	class FlexReference :
+		public TreeFixture {
+	public:
+		// A fixed child of 20, an empty child and a child of half the box with content of 10
+		template <class Box_>
+		[[nodiscard]] math::fvec2 relativeChildSize(ref<const sptr<Box_>> box_) {
+			const auto half = ReflowUnit { ReflowUnitType::eRelative, 0.5F };
+
+			const auto fixed = make_sptr<ProbePaint>();
+			size(fixed, 20.F);
+			const auto relative = make_sptr<uikit::BoxLayout>();
+			size(relative, half);
+			const auto content = make_sptr<ProbePaint>();
+			size(content, 10.F);
+			relative->setChild(content);
+
+			size(box_, 100.F);
+			box_->addChild(fixed);
+			box_->addChild(make_sptr<uikit::BoxLayout>());
+			box_->addChild(relative);
+			// the root resolves against the window, so the box needs a parent
+			const auto root = make_sptr<uikit::BoxLayout>();
+			root->setChild(box_);
+			tick(root);
+			return relative->getLayoutState().layoutSize;
+		}
+	};
+
+	TEST_F(FlexReference, RowGivesTheRelativeChildNoGapForTheEmptyOne) {
+		const auto row = make_sptr<uikit::HorizontalLayout>();
+		row->set<attr::FlexLayout::colGap>(10.F);
+		EXPECT_EQ(relativeChildSize(row).x, 45.F);
+	}
+
+	TEST_F(FlexReference, ColumnGivesTheRelativeChildNoGapForTheEmptyOne) {
+		const auto column = make_sptr<uikit::VerticalLayout>();
+		column->set<attr::FlexLayout::rowGap>(10.F);
+		EXPECT_EQ(relativeChildSize(column).y, 45.F);
 	}
 }
