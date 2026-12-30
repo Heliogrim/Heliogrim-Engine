@@ -232,7 +232,12 @@ ref<const ChangeClock> Registry::changes() const noexcept {
 }
 
 ChangeNumber Registry::closeChanges() noexcept {
-	return _changes.advance();
+	const auto closed = _changes.advance();
+	// After the step: a page whose turn it is must see the number that is open now.
+	for (const auto& [id, domain] : _domains) {
+		domain->numbers.refresh(_changes.now());
+	}
+	return closed;
 }
 
 ref<TeleportList> Registry::teleports() noexcept {
@@ -335,7 +340,11 @@ void Registry::housekeep(const FnRef<void(ref<const RelocationTable>)> relocate_
 }
 
 void Registry::debugStartChangesAt(const ChangeNumber number_) noexcept {
+	const auto before = _changes.now();
 	_changes.debugStartAt(number_);
+	for (const auto& [id, domain] : _domains) {
+		domain->numbers.refreshAll(before, _changes.now());
+	}
 }
 
 /* Archetype Clusters */
@@ -363,8 +372,7 @@ namespace {
 		const ChangeNumber now_
 	) noexcept {
 		for (const auto* const at : component_.getOwner()->getComponents()) {
-			// The number of a page that is skipped may be so old that it looks new again.
-			if (not NumberStore::mayBeNewer(*at, seen_)) {
+			if (not NumberStore::hasPlace(*at)) {
 				continue;
 			}
 
@@ -386,11 +394,11 @@ namespace {
 		for (auto* const component : actor_.getComponents()) {
 			ChangeKinds kinds {
 				.transform = false,
-				.render = NumberStore::mayBeNewer(*component, seen_) && isNewer(component->renderChanged(), seen_, now_)
+				.render = NumberStore::hasPlace(*component) && isNewer(component->renderChanged(), seen_, now_)
 			};
 			auto depth = 0u;
 			for (ptr<const HierarchyComponent> at = component; at != nullptr; at = at->getParentComponent()) {
-				kinds.transform |= NumberStore::mayBeNewer(*at, seen_) && isNewer(at->transformChanged(), seen_, now_);
+				kinds.transform |= NumberStore::hasPlace(*at) && isNewer(at->transformChanged(), seen_, now_);
 				++depth;
 			}
 

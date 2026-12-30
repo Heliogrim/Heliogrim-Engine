@@ -2,7 +2,6 @@
 
 #include "ChangeClock.hpp"
 #include "ChangeNumber.hpp"
-#include "ChangeNumbers.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -22,13 +21,24 @@ namespace hg::engine::acs {
 	struct alignas(8192) NumberPage {
 	public:
 		inline constexpr static u32 groupSize = 32u;
-		inline constexpr static u32 groupCount = 14u;
+		inline constexpr static u32 groupCount =
+			(8192u - 64u) / (groupSize * (2u * sizeof(StoredNumber) + 9u) + 3u * sizeof(u32));
 		inline constexpr static u32 capacity = groupSize * groupCount;
 
-		ptr<const ChangeClock> clock = nullptr;
-		// Not older than any number on the page, so a reader can skip the page.
-		u64 newest = 0uLL;
+		// Transform numbers of the group, then its render numbers.
+		using GroupNumbers = std::array<StoredNumber, 2u * groupSize>;
 
+		ptr<const ChangeClock> clock = nullptr;
+		// Not older than any change on the page, so a reader can skip the page.
+		u64 newest = 0uLL;
+		// Position in the store.
+		u32 index = 0u;
+
+		// A group fills whole cache lines.
+		alignas(64) std::array<GroupNumbers, groupCount> numbers {};
+		std::array<ptr<HierarchyComponent>, capacity> components {};
+		// Distance back to the place of the parent, 0 without one. Only set in runs of several places.
+		std::array<u8, capacity> parents {};
 		// One bit per place.
 		std::array<u32, groupCount> live {};
 		// The component is in no run although its actor has others, or its parent belongs to another actor.
@@ -36,20 +46,11 @@ namespace hg::engine::acs {
 		// Last place of a run.
 		std::array<u32, groupCount> last {};
 
-		// A group fills whole cache lines.
-		alignas(64) std::array<ChangeNumbers, capacity> numbers {};
-		std::array<ptr<HierarchyComponent>, capacity> components {};
-		// Distance back to the place of the parent, 0 without one. Only set in runs of several places.
-		std::array<u8, capacity> parents {};
-
-		// Position in the store.
-		u32 index = 0u;
-
 		/** Call it from any thread, before or after the number itself is written. */
 		void raise(const ChangeNumber number_) noexcept;
 
 	public:
-		[[nodiscard]] static ref<NumberPage> of(ref<ChangeNumbers> numbers_) noexcept;
+		[[nodiscard]] static ref<NumberPage> of(ref<StoredNumber> number_) noexcept;
 	};
 
 	static_assert(sizeof(NumberPage) == 8192uLL);

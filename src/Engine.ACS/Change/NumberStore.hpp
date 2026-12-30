@@ -2,9 +2,9 @@
 
 #include "ChangeClock.hpp"
 #include "ChangeNumber.hpp"
-#include "ChangeNumbers.hpp"
 #include "NumberHit.hpp"
 #include "NumberPage.hpp"
+#include "../Handle/Handle.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -19,7 +19,8 @@ namespace hg {
 namespace hg::engine::acs {
 	/**
 	 * Change numbers of the components of one domain, packed so that a reader scans them without opening an actor.
-	 * Places are given and released from any thread, for one actor at a time. The rest needs a sync point.
+	 * Places are given and released from any thread, for one actor at a time, also while another one refreshes.
+	 * Reading the pages needs a sync point.
 	 */
 	class NumberStore {
 	private:
@@ -32,10 +33,12 @@ namespace hg::engine::acs {
 		};
 
 	public:
-		explicit NumberStore(ref<const ChangeClock> clock_) noexcept;
+		explicit NumberStore(ref<const ChangeClock> clock_, const DomainId domain_ = DomainId {}) noexcept;
 
 	private:
 		ptr<const ChangeClock> _clock;
+		// Turn of the first page.
+		u32 _offset;
 
 		// Actors of one domain may change their components in parallel.
 		concurrent::SpinMutex _lck;
@@ -44,6 +47,8 @@ namespace hg::engine::acs {
 		// Several pages each: the heap pays the alignment once per allocation.
 		Vector<Vector<NumberPage>> _slabs;
 		std::span<NumberPage> _spare;
+		// Size of `_pages`, to tell without the lock that none of them is due.
+		std::atomic<u32> _pageCount { 0u };
 		// Entry `n - 1`: no page before this one has `n` neighbouring free places.
 		std::array<u32, NumberPage::groupSize> _firstFree {};
 
@@ -60,8 +65,11 @@ namespace hg::engine::acs {
 			ref<NumberPage> page_,
 			const u32 place_,
 			ref<HierarchyComponent> component_,
-			const ChangeNumbers numbers_
+			const StoredNumber transform_,
+			const StoredNumber render_
 		) noexcept;
+
+		static void refresh(ref<NumberPage> page_, const ChangeNumber written_, const ChangeNumber now_) noexcept;
 
 		// Gives the places of neighbours back together.
 		void releaseAll(const auto& components_) noexcept;
@@ -80,7 +88,12 @@ namespace hg::engine::acs {
 		 *
 		 * @param shared_ whether only its actor tells which components a change concerns
 		 */
-		void acquire(ref<HierarchyComponent> component_, const ChangeNumbers numbers_, const bool shared_);
+		void acquire(
+			ref<HierarchyComponent> component_,
+			const StoredNumber transform_,
+			const StoredNumber render_,
+			const bool shared_
+		);
 
 		/**
 		 * Gives all components of an actor places, together if possible. Numbers they have already move along.
@@ -119,11 +132,32 @@ namespace hg::engine::acs {
 		 */
 		static void rebind(const ComponentRange components_, const std::ptrdiff_t distance_) noexcept;
 
-		/** @returns numbers that are not newer for any reader */
-		[[nodiscard]] ChangeNumbers unchanged() const noexcept;
+		/** @returns a number that is not newer for any reader within the window */
+		[[nodiscard]] StoredNumber unchanged() const noexcept;
 
-		/** @returns false if no component on the page of `component_` changed after `seen_`, or without a place */
-		[[nodiscard]] static bool mayBeNewer(ref<const HierarchyComponent> component_, const ChangeNumber seen_) noexcept;
+		[[nodiscard]] static bool hasPlace(ref<const HierarchyComponent> component_) noexcept;
+
+		/**
+		 * A page is refreshed when `now % interval_` is its turn.
+		 * The stride is odd, so ids run through all turns, and near 0.618 of the interval, so consecutive ids lie far apart.
+		 */
+		[[nodiscard]] constexpr static u32 turnOf(
+			const u32 page_,
+			const DomainId domain_,
+			const u32 interval_ = ageInterval
+		) noexcept {
+			const auto stride = static_cast<u32>(interval_ * 0.618) | 1u;
+			return (page_ + std::to_underlying(domain_) * stride) % interval_;
+		}
+
+		/**
+		 * Refreshes the pages whose turn it is, so no stored number gets old enough to look new again.
+		 * Call it after each step of the clock. Components may be created and written meanwhile.
+		 */
+		void refresh(const ChangeNumber now_) noexcept;
+
+		/** Refreshes all pages after the clock jumped from `written_`; the clock must rest. */
+		void refreshAll(const ChangeNumber written_, const ChangeNumber now_) noexcept;
 
 		[[nodiscard]] u32 pageCount() const noexcept;
 

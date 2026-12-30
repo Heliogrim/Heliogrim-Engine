@@ -85,7 +85,7 @@ namespace hg::test {
 			}
 
 			[[nodiscard]] static bool changedAt(ref<const HierarchyComponent> component_, const ChangeNumber number_) {
-				return component_.transformChanged() == static_cast<u32>(number_.value);
+				return component_.transformChanged() == static_cast<StoredNumber>(number_.value);
 			}
 
 		protected:
@@ -247,10 +247,10 @@ namespace hg::test {
 		const auto target = registry().acquireDomain();
 		auto* const actor = _actors[0];
 		ASSERT_GT(actor->getComponents().size(), 2uLL);
-		Vector<u32> written {};
+		Vector<StoredNumber> written {};
 		for (auto* const component : actor->getComponents()) {
 			component->setLocalTransform(scaled(2.F));
-			written.push_back(static_cast<u32>(registry().closeChanges().value));
+			written.push_back(static_cast<StoredNumber>(registry().closeChanges().value));
 		}
 
 		auto* const moved = registry().moveActor(actor, target);
@@ -393,7 +393,7 @@ namespace hg::test {
 
 		camera.setLocalTransform(scaled(2.F));
 
-		EXPECT_EQ(camera.transformChanged(), static_cast<u32>(now().value));
+		EXPECT_EQ(camera.transformChanged(), static_cast<StoredNumber>(now().value));
 	}
 
 	TEST_F(SceneChangeNumbers, EqualValueRecordsNothing) {
@@ -405,7 +405,7 @@ namespace hg::test {
 
 		camera.setLocalTransform(scaled(2.F));
 
-		EXPECT_EQ(camera.transformChanged(), static_cast<u32>(set.value));
+		EXPECT_EQ(camera.transformChanged(), static_cast<StoredNumber>(set.value));
 	}
 
 	TEST_F(SceneChangeNumbers, BulkRecordsLikeSingle) {
@@ -423,7 +423,7 @@ namespace hg::test {
 		HierarchyComponent::setLocalTransforms(components, values);
 
 		for (const auto* const component : { &first, &last, &pooledRoot }) {
-			EXPECT_EQ(component->transformChanged(), static_cast<u32>(now().value));
+			EXPECT_EQ(component->transformChanged(), static_cast<StoredNumber>(now().value));
 		}
 		EXPECT_EQ(equal.transformChanged(), unchangedAt(ChangeNumber { 1uLL }));
 
@@ -453,7 +453,7 @@ namespace hg::test {
 		HierarchyComponent::setLocalTransforms(components, values);
 
 		for (auto* const actor : { early, late, earlyAgain }) {
-			EXPECT_EQ(cameraOf(actor).transformChanged(), static_cast<u32>(now().value));
+			EXPECT_EQ(cameraOf(actor).transformChanged(), static_cast<StoredNumber>(now().value));
 		}
 		EXPECT_EQ(loose.getLocalTransform(), values.front());
 	}
@@ -484,14 +484,14 @@ namespace hg::test {
 
 		box.setInstanceMaterial(material);
 
-		EXPECT_EQ(box.renderChanged(), static_cast<u32>(now().value));
+		EXPECT_EQ(box.renderChanged(), static_cast<StoredNumber>(now().value));
 		EXPECT_EQ(box.transformChanged(), moved);
 		const auto set = now();
 		static_cast<void>(registry().closeChanges());
 
 		box.setInstanceMaterial(material);
 
-		EXPECT_EQ(box.renderChanged(), static_cast<u32>(set.value));
+		EXPECT_EQ(box.renderChanged(), static_cast<StoredNumber>(set.value));
 	}
 
 	TEST_F(SceneChangeNumbers, EveryRenderSetterRecordsOnlyRenderState) {
@@ -531,7 +531,7 @@ namespace hg::test {
 
 			set_(component_);
 
-			EXPECT_EQ(component_.renderChanged(), static_cast<u32>(now().value));
+			EXPECT_EQ(component_.renderChanged(), static_cast<StoredNumber>(now().value));
 			EXPECT_EQ(component_.transformChanged(), moved);
 
 			// The same value again, or unsetting what is not set.
@@ -679,7 +679,7 @@ namespace hg::test {
 
 		camera.teleportTo(Transform { camera.getLocalTransform() });
 
-		EXPECT_EQ(camera.transformChanged(), static_cast<u32>(now().value));
+		EXPECT_EQ(camera.transformChanged(), static_cast<StoredNumber>(now().value));
 		const auto seen = ChangeNumber { now().value - 1uLL };
 		EXPECT_TRUE(registry().teleports().teleportedSince(camera, seen, now()));
 	}
@@ -889,8 +889,8 @@ namespace hg::test {
 		EXPECT_EQ(visit(seen), Vector<Visit> {});
 	}
 
-	TEST_F(SceneChangeNumbers, VisitCrossesLowWordWrap) {
-		constexpr auto wrap = 1uLL << 32;
+	TEST_F(SceneChangeNumbers, VisitCrossesStoredWrap) {
+		constexpr auto wrap = 1uLL << 16u;
 		registry().debugStartChangesAt(ChangeNumber { wrap - 3uLL });
 		auto* const old = pooledActor(_domain);
 		auto& oldComponent = *old->addComponent<HierarchyComponent>();
@@ -977,4 +977,15 @@ namespace hg::test {
 		EXPECT_DEATH(static_cast<void>(registry().moveActor(actor, other)), "");
 	}
 #endif
+
+	TEST_F(SceneChangeNumbers, VolatileNumbersAreRefreshed) {
+		const auto actor = pooledActor(volatileDomain);
+		const auto& root = *actor->addComponent<HierarchyComponent>();
+
+		// Nothing visits this domain, so only the number itself can tell.
+		for (auto step = 0u; step < 70'000u; ++step) {
+			const auto seen = registry().closeChanges();
+			ASSERT_FALSE(isNewer(root.transformChanged(), seen, now())) << step;
+		}
+	}
 }

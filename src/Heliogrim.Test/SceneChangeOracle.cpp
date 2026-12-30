@@ -376,8 +376,23 @@ namespace hg::test {
 					return false;
 				};
 
+				// Beyond the change window a reader reads all that lives.
+				if (now.value - seen.value > changeWindow + 1uLL) {
+					for (const auto& entry : live) {
+						for (const auto part : { 0u, 1u }) {
+							reader.written.emplace(entry.first, part, Kind::eTransform);
+							reader.written.emplace(entry.first, part, Kind::eLook);
+							reader.expected.emplace(entry.first, part, Kind::eTransform);
+							if (which_ != physics) {
+								reader.expected.emplace(entry.first, part, Kind::eLook);
+							}
+						}
+					}
+				}
+
 				Visits visits {};
 				Visits reported {};
+
 				bool twice = false;
 				const auto take = [&](const u32 id_, const u32 part_, const Kind kind_) {
 					if (which_ == physics && kind_ == Kind::eLook) {

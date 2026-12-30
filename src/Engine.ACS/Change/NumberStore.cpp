@@ -13,33 +13,32 @@ using namespace hg::engine::acs;
 using namespace hg;
 
 namespace {
-	struct NewerMasks {
-	public:
-		u32 transform = 0u;
-		u32 render = 0u;
-	};
-
 	struct Member {
 	public:
 		ptr<HierarchyComponent> component = nullptr;
-		ChangeNumbers numbers {};
+		StoredNumber transform = 0u;
+		StoredNumber render = 0u;
 		u32 depth = 0u;
 		u8 toParent = 0u;
 	};
 
-	[[nodiscard]] u32 placeOf(ref<const NumberPage> page_, const ptr<const ChangeNumbers> numbers_) noexcept;
+	// A refresh may run beside every access to a number that has a place.
+	[[nodiscard]] StoredNumber load(ref<StoredNumber> number_) noexcept;
+
+	[[nodiscard]] u32 placeOf(ref<const NumberPage> page_, const ptr<const StoredNumber> number_) noexcept;
 
 	[[nodiscard]] u32 depthOf(ref<const HierarchyComponent> component_) noexcept;
 
 	/** @returns `transform_` with the places added whose parent changed */
 	[[nodiscard]] u32 withChildren(ref<const NumberPage> page_, const u32 group_, const u32 transform_) noexcept;
 
-	/** `isNewer` for one group: a number is newer if its age is at most `maxAge_`. */
-	[[nodiscard]] NewerMasks newerIn(const ptr<const ChangeNumbers> group_, const u32 now_, const u32 maxAge_) noexcept;
+	/** `isNewer` for one kind of a group: a number is newer if its age is at most `maxAge_`. */
+	[[nodiscard]] u32 newerIn(const ptr<const StoredNumber> half_, const u32 now_, const u32 maxAge_) noexcept;
 }
 
-NumberStore::NumberStore(ref<const ChangeClock> clock_) noexcept :
-	_clock(&clock_) {}
+NumberStore::NumberStore(ref<const ChangeClock> clock_, const DomainId domain_) noexcept :
+	_clock(&clock_),
+	_offset(turnOf(0u, domain_)) {}
 
 NumberStore::Run NumberStore::claim(const u32 count_, const bool shared_) noexcept {
 	::hg::assertd(count_ != 0u && count_ <= NumberPage::groupSize);
@@ -58,7 +57,11 @@ NumberStore::Run NumberStore::claim(const u32 count_, const bool shared_) noexce
 					auto& page = _spare.front();
 					page.clock = _clock;
 					page.index = pageCount();
+					for (auto& numbers : page.numbers) {
+						numbers.fill(unchanged());
+					}
 					_pages.emplace_back(&page);
+					_pageCount.store(pageCount(), std::memory_order::relaxed);
 					_spare = _spare.subspan(1uLL);
 				}
 
@@ -118,11 +121,51 @@ void NumberStore::place(
 	ref<NumberPage> page_,
 	const u32 place_,
 	ref<HierarchyComponent> component_,
-	const ChangeNumbers numbers_
+	const StoredNumber transform_,
+	const StoredNumber render_
 ) noexcept {
-	page_.numbers[place_] = numbers_;
+	// A copy starts a new interval on its page, so it must not bring more age than a refreshed number has.
+	const auto now = page_.clock->now();
+	auto& numbers = page_.numbers[place_ / NumberPage::groupSize];
+	const auto bit = place_ % NumberPage::groupSize;
+	std::atomic_ref { numbers[bit] }.store(aged(transform_, now, now), std::memory_order::relaxed);
+	std::atomic_ref { numbers[NumberPage::groupSize + bit] }.store(aged(render_, now, now), std::memory_order::relaxed);
 	page_.components[place_] = &component_;
-	component_._numbers = &page_.numbers[place_];
+	component_._numbers = &numbers[bit];
+}
+
+void NumberStore::refresh(ref<NumberPage> page_, const ChangeNumber written_, const ChangeNumber now_) noexcept {
+	for (auto& numbers : page_.numbers) {
+		for (auto& number : numbers) {
+			auto stored = std::atomic_ref { number };
+			auto current = stored.load(std::memory_order::relaxed);
+			if (const auto next = aged(current, written_, now_); next != current) {
+				// A failed exchange means a writer stored a fresh number meanwhile.
+				stored.compare_exchange_strong(current, next, std::memory_order::relaxed);
+			}
+		}
+	}
+}
+
+void NumberStore::refresh(const ChangeNumber now_) noexcept {
+	const auto first = (now_.value % ageInterval + ageInterval - _offset) % ageInterval;
+	if (first >= _pageCount.load(std::memory_order::relaxed)) {
+		return;
+	}
+
+	withLock(_lck, [&] {
+		for (auto page = first; page < _pages.size(); page += ageInterval) {
+			refresh(*_pages[page], now_, now_);
+		}
+	});
+}
+
+void NumberStore::refreshAll(const ChangeNumber written_, const ChangeNumber now_) noexcept {
+	withLock(_lck, [&] {
+		for (auto* const page : _pages) {
+			refresh(*page, written_, now_);
+		}
+	});
 }
 
 void NumberStore::releaseAll(const auto& components_) noexcept {
@@ -176,7 +219,9 @@ bool NumberStore::moveRun(const ComponentRange components_, ref<NumberStore> fro
 	for (u32 at = 0u; at < count; ++at) {
 		auto* const component = std::exchange(source.components[first + at], nullptr);
 		page.parents[to + at] = source.parents[first + at];
-		place(page, to + at, *component, source.numbers[first + at]);
+		auto& numbers = source.numbers[(first + at) / NumberPage::groupSize];
+		const auto moved = (first + at) % NumberPage::groupSize;
+		place(page, to + at, *component, load(numbers[moved]), load(numbers[NumberPage::groupSize + moved]));
 	}
 	from_.vacate(
 		source,
@@ -216,26 +261,36 @@ bool NumberStore::isShared(ref<const HierarchyComponent> component_) noexcept {
 	});
 }
 
-void NumberStore::acquire(ref<HierarchyComponent> component_, const ChangeNumbers numbers_, const bool shared_) {
+void NumberStore::acquire(
+	ref<HierarchyComponent> component_,
+	const StoredNumber transform_,
+	const StoredNumber render_,
+	const bool shared_
+) {
 	::hg::assertd(component_._numbers == nullptr);
 
 	const auto [page, group, bit] = claim(1u, shared_);
 	const auto at = group * NumberPage::groupSize + bit;
 	page.parents[at] = 0u;
-	place(page, at, component_, numbers_);
+	place(page, at, component_, transform_, render_);
 }
 
 void NumberStore::acquire(const ComponentRange components_, const ptr<NumberStore> from_) {
 	const auto numbersOf = [this](ref<const HierarchyComponent> component_) {
-		return component_._numbers != nullptr ? *component_._numbers : unchanged();
+		return component_._numbers != nullptr ?
+			Member {
+				.transform = load(*component_._numbers), .render = load(component_._numbers[NumberPage::groupSize])
+			} :
+			Member { .transform = unchanged(), .render = unchanged() };
 	};
+
 	const auto count = static_cast<u32>(components_.size());
 	if (count == 0u) {
 		return;
 	}
 
 	if (count > NumberPage::groupSize) {
-		Vector<ChangeNumbers> numbers {};
+		Vector<Member> numbers {};
 		numbers.reserve(count);
 		for (const auto* const component : components_) {
 			numbers.push_back(numbersOf(*component));
@@ -247,7 +302,9 @@ void NumberStore::acquire(const ComponentRange components_, const ptr<NumberStor
 			const auto part = std::min(count - done, NumberPage::groupSize);
 			const auto [page, group, bit] = claim(part, true);
 			for (u32 at = 0u; at < part; ++at, ++done) {
-				place(page, group * NumberPage::groupSize + bit + at, *components_.begin()[done], numbers[done]);
+				const auto& member = numbers[done];
+				const auto to = group * NumberPage::groupSize + bit + at;
+				place(page, to, *components_.begin()[done], member.transform, member.render);
 			}
 		}
 		return;
@@ -260,11 +317,10 @@ void NumberStore::acquire(const ComponentRange components_, const ptr<NumberStor
 	std::array<Member, NumberPage::groupSize> storage;
 	const auto members = std::span { storage }.first(count);
 	for (auto filled = 0uLL; auto* const component : components_) {
-		members[filled++] = Member {
-			.component = component,
-			.numbers = numbersOf(*component),
-			.depth = count > 1u ? depthOf(*component) : 0u
-		};
+		auto member = numbersOf(*component);
+		member.component = component;
+		member.depth = count > 1u ? depthOf(*component) : 0u;
+		members[filled++] = member;
 	}
 	if (from_ != nullptr) {
 		from_->release(components_);
@@ -287,7 +343,7 @@ void NumberStore::acquire(const ComponentRange components_, const ptr<NumberStor
 	const auto [page, group, bit] = claim(count, shared);
 	for (auto at = group * NumberPage::groupSize + bit; const auto& member : members) {
 		page.parents[at] = member.toParent;
-		place(page, at++, *member.component, member.numbers);
+		place(page, at++, *member.component, member.transform, member.render);
 	}
 }
 
@@ -301,7 +357,7 @@ void NumberStore::append(ref<HierarchyComponent> component_, const ComponentRang
 	}
 
 	if (isShared(*parent)) {
-		acquire(component_, unchanged(), true);
+		acquire(component_, unchanged(), unchanged(), true);
 		return;
 	}
 
@@ -309,7 +365,7 @@ void NumberStore::append(ref<HierarchyComponent> component_, const ComponentRang
 		if (const auto run = extend(*parent); run.has_value()) {
 			const auto at = run->group * NumberPage::groupSize + run->bit;
 			run->page.parents[at] = static_cast<u8>(at - placeOf(run->page, parent->_numbers));
-			place(run->page, at, component_, unchanged());
+			place(run->page, at, component_, unchanged(), unchanged());
 			return;
 		}
 	}
@@ -383,13 +439,12 @@ void NumberStore::rebind(const ComponentRange components_, const std::ptrdiff_t 
 	}
 }
 
-ChangeNumbers NumberStore::unchanged() const noexcept {
-	const auto number = unchangedAt(_clock->now());
-	return ChangeNumbers { .transform = number, .render = number };
+StoredNumber NumberStore::unchanged() const noexcept {
+	return unchangedAt(_clock->now());
 }
 
-bool NumberStore::mayBeNewer(ref<const HierarchyComponent> component_, const ChangeNumber seen_) noexcept {
-	return component_._numbers != nullptr && NumberPage::of(*component_._numbers).newest > seen_.value;
+bool NumberStore::hasPlace(ref<const HierarchyComponent> component_) noexcept {
+	return component_._numbers != nullptr;
 }
 
 u32 NumberStore::pageCount() const noexcept {
@@ -406,11 +461,12 @@ u32 NumberStore::collect(
 		return 0u;
 	}
 
-	const auto maxAge = static_cast<u32>(
-		std::min<u64>(now_.value - seen_.value - 1uLL, std::numeric_limits<u32>::max())
-	);
+	// Numbers older than the window were refreshed and cannot tell anymore what changed.
+	const auto behind = now_.value - seen_.value;
+	const auto all = behind > changeWindow + 1uLL;
+
 	const auto& page = *_pages[page_];
-	if (page.newest <= seen_.value) {
+	if (not all && page.newest <= seen_.value) {
 		return 0u;
 	}
 
@@ -421,15 +477,22 @@ u32 NumberStore::collect(
 		}
 
 		const auto first = group * NumberPage::groupSize;
-		const auto newer = newerIn(&page.numbers[first], static_cast<u32>(now_.value), maxAge);
-		const auto transform = withChildren(page, group, newer.transform & page.live[group]);
-		for (auto hits = transform | (newer.render & page.live[group]); hits != 0u; hits &= hits - 1u) {
+		const auto newer = [&](const u32 offset_) {
+			return all ? ~0u : newerIn(
+				page.numbers[group].data() + offset_,
+				static_cast<u32>(now_.value),
+				static_cast<u32>(behind - 1uLL)
+			);
+		};
+		const auto render = newer(NumberPage::groupSize);
+		const auto transform = withChildren(page, group, newer(0u) & page.live[group]);
+		for (auto hits = transform | (render & page.live[group]); hits != 0u; hits &= hits - 1u) {
 			const auto bit = static_cast<u32>(std::countr_zero(hits));
 			out_[count] = NumberHit {
 				.component = page.components[first + bit],
 				.kinds = ChangeKinds {
 					.transform = ((transform >> bit) & 1u) != 0u,
-					.render = ((newer.render >> bit) & 1u) != 0u
+					.render = ((render >> bit) & 1u) != 0u
 				},
 				.shared = ((page.shared[group] >> bit) & 1u) != 0u
 			};
@@ -442,8 +505,15 @@ u32 NumberStore::collect(
 /**/
 
 namespace {
-	u32 placeOf(ref<const NumberPage> page_, const ptr<const ChangeNumbers> numbers_) noexcept {
-		return static_cast<u32>(numbers_ - page_.numbers.data());
+	StoredNumber load(ref<StoredNumber> number_) noexcept {
+		return std::atomic_ref { number_ }.load(std::memory_order::relaxed);
+	}
+
+	u32 placeOf(ref<const NumberPage> page_, const ptr<const StoredNumber> number_) noexcept {
+		const auto bytes = reinterpret_cast<std::uintptr_t>(number_) - reinterpret_cast<std::uintptr_t>(&page_.numbers);
+		const auto offset = static_cast<u32>(bytes / sizeof(StoredNumber));
+		constexpr auto perGroup = 2u * NumberPage::groupSize;
+		return offset / perGroup * NumberPage::groupSize + offset % perGroup;
 	}
 
 	u32 depthOf(ref<const HierarchyComponent> component_) noexcept {
@@ -470,26 +540,32 @@ namespace {
 		return transform;
 	}
 
-	NewerMasks newerIn(const ptr<const ChangeNumbers> group_, const u32 now_, const u32 maxAge_) noexcept {
-		const auto now = _mm_set1_epi32(static_cast<int>(now_));
-		// SSE2 compares signed only, so both sides are shifted by half the range.
-		const auto bias = _mm_set1_epi32(std::numeric_limits<int>::min());
-		const auto limit = _mm_xor_si128(_mm_set1_epi32(static_cast<int>(maxAge_)), bias);
+	u32 newerIn(const ptr<const StoredNumber> half_, const u32 now_, const u32 maxAge_) noexcept {
+		static_assert(sizeof(StoredNumber) <= 2uLL);
+		const auto load = [half_](const u32 at_) {
+			return _mm_loadu_si128(reinterpret_cast<ptr<const __m128i>>(half_ + at_));
+		};
 
-		NewerMasks older {};
-		for (u32 at = 0u; at < NumberPage::groupSize; at += 4u) {
-			const auto low = _mm_loadu_si128(reinterpret_cast<ptr<const __m128i>>(group_ + at));
-			const auto high = _mm_loadu_si128(reinterpret_cast<ptr<const __m128i>>(group_ + at + 2u));
-			const auto olderLow = _mm_cmpgt_epi32(_mm_xor_si128(_mm_sub_epi32(now, low), bias), limit);
-			const auto olderHigh = _mm_cmpgt_epi32(_mm_xor_si128(_mm_sub_epi32(now, high), bias), limit);
+		// SSE2 has no unsigned compare: the saturated difference is zero for an age within the range.
+		if constexpr (sizeof(StoredNumber) == 1uLL) {
+			const auto now = _mm_set1_epi8(static_cast<char>(now_));
+			const auto limit = _mm_set1_epi8(static_cast<char>(maxAge_));
+			const auto sixteen = [&](const u32 at_) {
+				const auto above = _mm_subs_epu8(_mm_sub_epi8(now, load(at_)), limit);
+				return static_cast<u32>(_mm_movemask_epi8(_mm_cmpeq_epi8(above, _mm_setzero_si128())));
+			};
+			return sixteen(0u) | (sixteen(16u) << 16u);
 
-			const auto first = _mm_castsi128_ps(olderLow);
-			const auto second = _mm_castsi128_ps(olderHigh);
-			const auto transform = _mm_movemask_ps(_mm_shuffle_ps(first, second, _MM_SHUFFLE(2, 0, 2, 0)));
-			const auto render = _mm_movemask_ps(_mm_shuffle_ps(first, second, _MM_SHUFFLE(3, 1, 3, 1)));
-			older.transform |= static_cast<u32>(transform) << at;
-			older.render |= static_cast<u32>(render) << at;
+		} else {
+			const auto now = _mm_set1_epi16(static_cast<short>(now_));
+			const auto limit = _mm_set1_epi16(static_cast<short>(maxAge_));
+			const auto eight = [&](const u32 at_) {
+				const auto above = _mm_subs_epu16(_mm_sub_epi16(now, load(at_)), limit);
+				return _mm_cmpeq_epi16(above, _mm_setzero_si128());
+			};
+			const auto low = _mm_movemask_epi8(_mm_packs_epi16(eight(0u), eight(8u)));
+			const auto high = _mm_movemask_epi8(_mm_packs_epi16(eight(16u), eight(24u)));
+			return static_cast<u32>(low) | (static_cast<u32>(high) << 16u);
 		}
-		return NewerMasks { .transform = ~older.transform, .render = ~older.render };
 	}
 }

@@ -4,6 +4,7 @@
 
 #include "CachedActorPointer.hpp"
 #include "LogicComponent.hpp"
+#include "../Change/StoredNumber.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -11,7 +12,6 @@ import std;
 #endif
 
 namespace hg::engine::acs {
-	struct ChangeNumbers;
 	class NumberStore;
 	class RelocationTable;
 }
@@ -87,7 +87,7 @@ namespace hg {
 	private:
 		Transform _localTransform;
 		// Place in the store of its domain; nullptr while the actor has no key.
-		ptr<engine::acs::ChangeNumbers> _numbers = nullptr;
+		ptr<engine::acs::StoredNumber> _numbers = nullptr;
 
 	public:
 		/** With the actor in a universe, call this or any setter here (`teleportTo`, `markRender` too) only from a stage
@@ -117,9 +117,9 @@ namespace hg {
 
 		[[nodiscard]] cref<Transform> getLocalTransform() const noexcept;
 
-		[[nodiscard]] u32 transformChanged() const noexcept;
+		[[nodiscard]] engine::acs::StoredNumber transformChanged() const noexcept;
 
-		[[nodiscard]] u32 renderChanged() const noexcept;
+		[[nodiscard]] engine::acs::StoredNumber renderChanged() const noexcept;
 
 		/**
 		 * Universe space pose of this component, derived from the whole parent chain.
@@ -148,7 +148,7 @@ namespace hg {
 
 	private:
 		/** Records a change in one of its numbers; nothing without a place. */
-		void stamp(u32 engine::acs::ChangeNumbers::* const kind_) noexcept;
+		void stamp(const u32 offset_) noexcept;
 	};
 
 	static_assert(sizeof(HierarchyComponent) <= 192uLL);

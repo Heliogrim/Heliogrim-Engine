@@ -277,7 +277,7 @@ namespace hg::engine::acs {
 		struct Domain {
 			explicit Domain(const DomainId id_, ref<const ChangeClock> clock_) :
 				handles(id_),
-				numbers(clock_) {}
+				numbers(clock_, id_) {}
 
 			HandleTable handles;
 			NumberStore numbers;
