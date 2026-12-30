@@ -41,7 +41,7 @@ namespace hg::test {
 			input = uikit::makeInputFloat();
 			input->setDefaultValue(SomeVal<f64>(1.));
 			input->setValue(1.);
-			label = uikit::makeFieldLabel("Label", input, host);
+			label = uikit::makeFieldLabel("Label", Vector<SharedPtr<InputBase>> { input }, host);
 
 			// Without a theme and a font nothing has an extent of its own
 			size(host, 100.F);
@@ -178,6 +178,25 @@ namespace hg::test {
 		EXPECT_EQ(dot(), shownDot());
 	}
 
+	TEST_F(FieldLabel, ClickWithoutInputsIsUnhandled) {
+		const auto bare = uikit::makeFieldLabel("Bare", Vector<SharedPtr<InputBase>> {}, host);
+		size(bare->labelText(), 10.F);
+		mount(bare);
+		tick(window);
+		const auto& layout = bare->labelText()->getLayoutState();
+		const auto center = layout.layoutOffset + layout.layoutSize / 2.F;
+
+		mouse(static_cast<s32>(center.x), static_cast<s32>(center.y), true, ::hg::engine::input::mouse::left);
+		const auto released = mouse(
+			static_cast<s32>(center.x),
+			static_cast<s32>(center.y),
+			false,
+			::hg::engine::input::mouse::left
+		);
+
+		EXPECT_FALSE(released.isConsumed());
+	}
+
 	TEST_F(FieldLabel, ResetClickCommitsDefaultOnce) {
 		change();
 		phases.clear();
@@ -247,7 +266,7 @@ namespace hg::test {
 
 	TEST_F(FieldLabel, ResetHiddenOnDestroyedHoverHost) {
 		auto other = make_sptr<uikit::VerticalLayout>();
-		const auto second = uikit::makeFieldLabel("Other", input, other);
+		const auto second = uikit::makeFieldLabel("Other", Vector<SharedPtr<InputBase>> { input }, other);
 		size(second->resetButton(), 10.F);
 		host->addChild(second);
 		change();

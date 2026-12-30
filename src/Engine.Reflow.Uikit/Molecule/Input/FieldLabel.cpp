@@ -11,9 +11,9 @@ import Engine.Reflow;
 using namespace hg::engine::reflow;
 using namespace hg;
 
-uikit::FieldLabel::FieldLabel(wptr<InputBase> input_, wptr<const Widget> hoverHost_) :
+uikit::FieldLabel::FieldLabel(Vector<wptr<InputBase>> inputs_, wptr<const Widget> hoverHost_) :
 	InheritMeta(),
-	_input(::hg::move(input_)),
+	_inputs(::hg::move(inputs_)),
 	_hoverHost(::hg::move(hoverHost_)),
 	_dotSlot(),
 	_text(),
@@ -43,7 +43,7 @@ void uikit::FieldLabel::tick() {
 }
 
 EventReply uikit::FieldLabel::invokeOnMouseButtonUp(ref<const MouseEvent> event_) {
-	const auto input = _input.lock();
+	const auto input = _inputs.empty() ? nullptr : _inputs.front().lock();
 	// A drag from elsewhere or a release bubbling up from the reset button is no click on the label
 	const auto pressed = _text->state().isPressed() || _dotSlot->state().isPressed();
 	if (event_._button != ::hg::engine::input::mouse::left || not pressed || input == nullptr || not input->isEditable()) {
@@ -79,10 +79,15 @@ void uikit::FieldLabel::build(const StringView label_) {
 	_reset->set<attr::BoxLayout::widthShrink>(0.F);
 	_reset->set<attr::BoxLayout::heightShrink>(0.F);
 	_reset->set<attr::BoxLayout::placement>(ReflowPlacement::eTopLeft);
-	_reset->onClick = [input = _input] {
-		// The button follows a disabled or read-only input only at the next tick
-		if (const auto target = input.lock(); target != nullptr && target->isEditable()) {
-			target->reset();
+	_reset->onClick = [inputs = _inputs] {
+		// A listener may drop the row, and this closure with it
+		const auto targets = inputs;
+		// Last to first, so that a unit may convert its number before the number is asked
+		for (const auto& input : std::views::reverse(targets)) {
+			// The button also follows a disabled or read-only input only at the next tick
+			if (const auto target = input.lock(); target != nullptr && target->isChanged() && target->isEditable()) {
+				target->reset();
+			}
 		}
 	};
 	_reset->addChild(makeStateSurface(UikitComponentNames::fieldReset));
@@ -124,23 +129,36 @@ void uikit::FieldLabel::refresh() {
 }
 
 bool uikit::FieldLabel::wantsDot() const noexcept {
-	const auto input = _input.lock();
-	return input != nullptr && input->isChanged();
+	return std::ranges::any_of(
+		_inputs,
+		[](const auto& input_) {
+			const auto input = input_.lock();
+			return input != nullptr && input->isChanged();
+		}
+	);
 }
 
 bool uikit::FieldLabel::wantsReset() const noexcept {
-	const auto input = _input.lock();
 	const auto host = _hoverHost.lock();
-	return input != nullptr && host != nullptr && input->isChanged() && input->isEditable()
-		&& (host->styleStates() & InteractiveStateFlagBits::eHover);
+	if (host == nullptr || not (host->styleStates() & InteractiveStateFlagBits::eHover)) {
+		return false;
+	}
+
+	return std::ranges::any_of(
+		_inputs,
+		[](const auto& input_) {
+			const auto input = input_.lock();
+			return input != nullptr && input->isChanged() && input->isEditable();
+		}
+	);
 }
 
 SharedPtr<uikit::FieldLabel> uikit::makeFieldLabel(
 	const StringView label_,
-	ref<const SharedPtr<InputBase>> input_,
+	ref<const Vector<SharedPtr<InputBase>>> inputs_,
 	ref<const SharedPtr<Widget>> hoverHost_
 ) {
-	auto label = make_sptr<FieldLabel>(input_, hoverHost_);
+	auto label = make_sptr<FieldLabel>(Vector<wptr<InputBase>> { inputs_.begin(), inputs_.end() }, hoverHost_);
 	label->build(label_);
 	return label;
 }

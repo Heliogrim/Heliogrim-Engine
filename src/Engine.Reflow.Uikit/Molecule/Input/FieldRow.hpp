@@ -13,13 +13,13 @@ namespace hg::engine::reflow::uikit {
 	class FieldLabel;
 	class Text;
 
-	/** A properties row: label column, control column, and below the control the message of the input. */
+	/** A properties row: label column, control column, and below the control the first message of its inputs. */
 	class FieldRow :
 		public InheritMeta<FieldRow, HorizontalLayout> {
 	private:
 		friend SharedPtr<FieldRow> makeFieldRow(
 			const StringView,
-			ref<const SharedPtr<InputBase>>,
+			Vector<SharedPtr<InputBase>>,
 			SharedPtr<Widget>
 		);
 
@@ -27,12 +27,12 @@ namespace hg::engine::reflow::uikit {
 		using this_type = FieldRow;
 
 	public:
-		explicit FieldRow(wptr<InputBase> input_);
+		explicit FieldRow(Vector<wptr<InputBase>> inputs_);
 
 		~FieldRow() override;
 
 	private:
-		wptr<InputBase> _input;
+		Vector<wptr<InputBase>> _inputs;
 
 		SharedPtr<FieldLabel> _label;
 		SharedPtr<VerticalLayout> _controlColumn;
@@ -41,7 +41,7 @@ namespace hg::engine::reflow::uikit {
 	public:
 		[[nodiscard]] string getTag() const noexcept override;
 
-		// Null without an input
+		// Null without inputs
 		[[nodiscard]] sptr<FieldLabel> label() const noexcept;
 
 		[[nodiscard]] sptr<VerticalLayout> controlColumn() const noexcept;
@@ -54,7 +54,11 @@ namespace hg::engine::reflow::uikit {
 		void tick() override;
 
 	private:
-		void build(const StringView label_, ref<const SharedPtr<InputBase>> input_, mref<SharedPtr<Widget>> control_);
+		void build(
+			const StringView label_,
+			ref<const Vector<SharedPtr<InputBase>>> inputs_,
+			mref<SharedPtr<Widget>> control_
+		);
 
 		void refresh();
 
@@ -63,7 +67,13 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] bool showsMessage() const noexcept;
 	};
 
-	// A null control_ makes the input the control; without an input the row has no dot, reset or message
+	// A null control_ makes the first input the control; without inputs the row has no dot, reset or message
+	[[nodiscard]] extern SharedPtr<FieldRow> makeFieldRow(
+		const StringView label_,
+		Vector<SharedPtr<InputBase>> inputs_,
+		SharedPtr<Widget> control_
+	);
+
 	[[nodiscard]] extern SharedPtr<FieldRow> makeFieldRow(
 		const StringView label_,
 		ref<const SharedPtr<InputBase>> input_,

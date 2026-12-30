@@ -138,7 +138,7 @@ namespace hg::test {
 				input->setDefaultValue(SomeVal<f64>(0.));
 				input->setValue(0.);
 
-				auto label = uikit::makeFieldLabel(title_, input, host);
+				auto label = uikit::makeFieldLabel(title_, Vector<SharedPtr<InputBase>> { input }, host);
 				label->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, width_ });
 				label->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, width_ });
 				// Stands in for the line height, which is what sizes the row with a font.

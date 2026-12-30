@@ -13,15 +13,15 @@ namespace hg::engine::reflow::uikit {
 	class Text;
 
 	/**
-	 * Label of an input field: a dot while the input differs from its default, and a reset button while the hover host is hovered.
-	 * The caller sets the label's width.
+	 * Label of input fields: a dot while any input differs from its default, and a reset button while the hover host is
+	 * hovered. A click on the label goes to the first input. The caller sets the label's width.
 	 */
 	class FieldLabel :
 		public InheritMeta<FieldLabel, HorizontalLayout> {
 	private:
 		friend SharedPtr<FieldLabel> makeFieldLabel(
 			const StringView,
-			ref<const SharedPtr<InputBase>>,
+			ref<const Vector<SharedPtr<InputBase>>>,
 			ref<const SharedPtr<Widget>>
 		);
 
@@ -29,12 +29,12 @@ namespace hg::engine::reflow::uikit {
 		using this_type = FieldLabel;
 
 	public:
-		FieldLabel(wptr<InputBase> input_, wptr<const Widget> hoverHost_);
+		FieldLabel(Vector<wptr<InputBase>> inputs_, wptr<const Widget> hoverHost_);
 
 		~FieldLabel() override;
 
 	private:
-		wptr<InputBase> _input;
+		Vector<wptr<InputBase>> _inputs;
 		wptr<const Widget> _hoverHost;
 
 		SharedPtr<HorizontalLayout> _dotSlot;
@@ -68,7 +68,7 @@ namespace hg::engine::reflow::uikit {
 
 	[[nodiscard]] extern SharedPtr<FieldLabel> makeFieldLabel(
 		const StringView label_,
-		ref<const SharedPtr<InputBase>> input_,
+		ref<const Vector<SharedPtr<InputBase>>> inputs_,
 		ref<const SharedPtr<Widget>> hoverHost_
 	);
 }
