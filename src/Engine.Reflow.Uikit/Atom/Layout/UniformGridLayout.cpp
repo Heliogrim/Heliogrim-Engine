@@ -7,6 +7,11 @@ using namespace hg::engine::reflow::uikit;
 using namespace hg::engine::reflow;
 using namespace hg;
 
+namespace {
+	/* Float error of a full line, in cells: three thirds must not count as more than a line */
+	constexpr auto slotRounding = 1e-4F;
+}
+
 UniformGridLayout::UniformGridLayout() :
 	UniformGridLayout(
 		ReflowClassList {
@@ -114,12 +119,23 @@ PrefetchSizing UniformGridLayout::prefetchSlotSizingY() const {
 		max.x = crunchSpace * this->get<attr::GridCell::cellMaxWidth>().value;
 	}
 
-	if (this->get<attr::GridCell::cellMinHeight>().type == ReflowUnitType::eAbsolute) {
+	const auto hasMinHeight = this->get<attr::GridCell::cellMinHeight>().type == ReflowUnitType::eAbsolute;
+	const auto hasMaxHeight = this->get<attr::GridCell::cellMaxHeight>().type == ReflowUnitType::eAbsolute;
+
+	if (hasMinHeight) {
 		min.y = this->get<attr::GridCell::cellMinHeight>().value;
 	}
 
-	if (this->get<attr::GridCell::cellMaxHeight>().type == ReflowUnitType::eAbsolute) {
+	if (hasMaxHeight) {
 		max.y = this->get<attr::GridCell::cellMaxHeight>().value;
+	}
+
+	// The Y prefetch of the children ran after X was computed, so they measured themselves against the cell width
+	if (not hasMinHeight && not hasMaxHeight) {
+		for (const auto& child : _children) {
+			min.y = std::max(min.y, child->getLayoutState().prefetchSize.y);
+		}
+		max.y = min.y;
 	}
 
 	return PrefetchSizing {
@@ -180,7 +196,7 @@ PrefetchSizing UniformGridLayout::prefetchSizing(ReflowAxis axis_, ref<const Ref
 	/**/
 
 	const auto minSlotsPerMainAxis = axis_ == ReflowAxis::eYAxis ?
-		std::floorf((space.x + pb.gapping.x) / (slotSizing.minSizing.x + pb.gapping.x)) :
+		std::floorf((space.x + pb.gapping.x) / (slotSizing.minSizing.x + pb.gapping.x) + slotRounding) :
 		1.F;
 
 	const auto minGapsPerMainAxis = std::max(minSlotsPerMainAxis - 1.F, 0.F);
@@ -197,7 +213,7 @@ PrefetchSizing UniformGridLayout::prefetchSizing(ReflowAxis axis_, ref<const Ref
 	/**/
 
 	const auto slotsPerMainAxis = axis_ == ReflowAxis::eYAxis ?
-		std::floorf((space.x + pb.gapping.x) / (slotSizing.sizing.x + pb.gapping.x)) :
+		std::floorf((space.x + pb.gapping.x) / (slotSizing.sizing.x + pb.gapping.x) + slotRounding) :
 		static_cast<f32>(slotCount);
 	const auto gapsPerMainAxis = std::max(slotsPerMainAxis - 1.F, 0.F);
 	const auto slotsPerCrossAxis = axis_ == ReflowAxis::eYAxis ?
@@ -334,7 +350,9 @@ void UniformGridLayout::computeSizing(ReflowAxis axis_, ref<const ReflowPassStat
 	const auto slotsPerMainAxis = std::max(maxSlotsPerMainAxis, wantedSlotsPerMainAxis);
 	const auto slotsPerCrossAxis = (slotsPerMainAxis == maxSlotsPerCrossAxis) ? maxSlotsPerCrossAxis : wantedSlotsPerCrossAxis;
 
-	const auto perSlotSizing = ((space + pb.gapping) / math::fvec2 { slotsPerMainAxis, slotsPerCrossAxis }) - pb.gapping;
+	// Without a gap an unsized grid divides zero by zero, so it counts one slot.
+	const auto perSlotSizing = ((space + pb.gapping) / math::fvec2 { slotsPerMainAxis > 0.F ? slotsPerMainAxis : 1.F,
+		slotsPerCrossAxis > 0.F ? slotsPerCrossAxis : 1.F }) - pb.gapping;
 
 	/**/
 
@@ -377,11 +395,13 @@ void UniformGridLayout::applyLayout(ref<ReflowState> state_) {
 	const auto slotsPerMainAxis = std::max(maxSlotsPerMainAxis, wantedSlotsPerMainAxis);
 	const auto slotsPerCrossAxis = (slotsPerMainAxis == maxSlotsPerCrossAxis) ? maxSlotsPerCrossAxis : wantedSlotsPerCrossAxis;
 
-	const auto perSlotSizing = ((space + pb.gapping) / math::fvec2 { slotsPerMainAxis, slotsPerCrossAxis }) - pb.gapping;
+	// Without a gap an unsized grid divides zero by zero, so it counts one slot.
+	const auto perSlotSizing = ((space + pb.gapping) / math::fvec2 { slotsPerMainAxis > 0.F ? slotsPerMainAxis : 1.F,
+		slotsPerCrossAxis > 0.F ? slotsPerCrossAxis : 1.F }) - pb.gapping;
 
 	/**/
 
-	const auto lineLimit = space.x;
+	const auto lineLimit = space.x + perSlotSizing.x * slotRounding;
 	auto line = u16 { 0uL };
 	auto lineOccupied = 0.F;
 	auto offset = shift;
