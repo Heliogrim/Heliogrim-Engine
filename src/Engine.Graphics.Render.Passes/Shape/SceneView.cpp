@@ -4,6 +4,7 @@
 #include "TextureViewOf.hpp"
 #include "../Depth/DepthBlock.hpp"
 #include "../Light/LightGridBlock.hpp"
+#include "../Light/LightGridMonitor.hpp"
 #include "../Material/ForwardMaterialBlock.hpp"
 #include "../Present/EndBlock.hpp"
 #include "../Shadow/DirectionalShadowBlock.hpp"
@@ -21,6 +22,7 @@ import Engine.Graphics.RenderGraph.Renderer;
 import Engine.Graphics.Scene;
 import Engine.Graphics.Scene.Gpu;
 import Engine.Graphics.Scene.Model;
+import Engine.Logging;
 import Engine.Render.Scene;
 import Engine.Resource;
 import std;
@@ -33,6 +35,13 @@ namespace {
 	constexpr auto viewportColorFormat = vk::Format::eR16G16B16A16Sfloat;
 	constexpr auto dummyTableSize = u64 { 256uLL };
 	constexpr auto dummyTableIdentity = u64_max;
+
+	/* one readback per frame, so for debug builds only */
+#if defined(_DEBUG) && not defined(NDEBUG)
+	constexpr auto readLightCounters = true;
+#else
+	constexpr auto readLightCounters = false;
+#endif
 
 	/** The image a material texture parameter resolves to, dense or sparse, with the content serial of its resource. */
 	struct MaterialTexture {
@@ -92,6 +101,10 @@ SceneViewSource::~SceneViewSource() {
 		_device->vkDevice().waitIdle();
 		_dummy.destroy();
 	}
+}
+
+ref<const sptr<engine::graphics::Device>> SceneViewSource::device() const noexcept {
+	return _device;
 }
 
 nmpt<const SceneInputs> SceneViewSource::inputs() const noexcept {
@@ -273,6 +286,9 @@ void SceneViewSource::fill(
 		frame.inputs.lightUploads = pool->lightSourcePool.takeUploads();
 		// from the same locked snapshot as the light bytes
 		frame.inputs.lightInfo.lightCount = std::min(frame.inputs.lightUploads.liveCount, maxSceneLights);
+		if (frame.inputs.lightUploads.liveCount > maxSceneLights && not std::exchange(_tooManyLights, true)) {
+			Logger::warn("The scene uses {} light slots, those past {} give no light.", frame.inputs.lightUploads.liveCount, maxSceneLights);
+		}
 		const auto& instances = frame.inputs.instanceUploads;
 		const auto& lights = frame.inputs.lightUploads;
 		frame.imports.emplace("sceneInstances", buffer(instances.target, instances.targetSize, instances.generation));
@@ -443,7 +459,9 @@ GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
 	const LightGridConfig lightGrid_
 ) {
 	const auto source = std::move(source_);
-	const auto blocks = [source, reader = reader_, lightGrid = lightGrid_](ref<BlockRegistry> registry_) {
+	const auto monitor = make_sptr<LightGridMonitor>(source->device(), lightGrid_);
+	const auto readCounters = readLightCounters && source->device() != nullptr;
+	const auto blocks = [source, reader = reader_, lightGrid = lightGrid_, readCounters](ref<BlockRegistry> registry_) {
 		const auto material = makeBrdfMaterialEffect(reader);
 		// shortcut: the target is assumed B8G8R8A8Unorm resting shader-read-only and every draw binds the first material's textures, true for the editor viewport's single-material scenes only; take the target from the request once specs are per target and bind per draw once materials vary
 		std::array<uptr<EffectBlock>, 7uz> list {
@@ -459,7 +477,7 @@ GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
 				source->skyShape()
 			),
 			make_uptr<DirectionalShadowBlock>(makeDirectionalShadowEffect(reader), source->inputs()),
-			make_uptr<LightGridBlock>(makeLightGridEffects(), source->inputs(), viewportColorFormat, lightGrid),
+			make_uptr<LightGridBlock>(makeLightGridEffects(), source->inputs(), viewportColorFormat, lightGrid, readCounters),
 			make_uptr<ForwardMaterialBlock>(material, source->inputs(), viewportColorFormat, source->textures(), lightGrid),
 			make_uptr<EndBlock>(viewportColorFormat, PresentTarget { vk::Format::eB8G8R8A8Unorm, vk::ImageLayout::eShaderReadOnlyOptimal })
 		};
@@ -486,11 +504,15 @@ GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
 				source->fill(request_.targetKey, *request_.sceneView, imports_, settings_);
 			}
 		},
-		.release = [source](const RenderTargetKey targetKey_) { source->release(targetKey_); },
+		.release = [source, monitor](const RenderTargetKey targetKey_) {
+			source->release(targetKey_);
+			monitor->release(targetKey_);
+		},
 		.failed = [source](const RenderTargetKey) { source->requeueUploads(); },
-		.rendered = [source](const RenderTargetKey targetKey_, ref<const FrameResult>) {
+		.rendered = [source, monitor](const RenderTargetKey targetKey_, ref<const FrameResult> result_) {
 			source->acceptTables(targetKey_);
 			source->settleUploads();
+			monitor->rendered(targetKey_, result_);
 		}
 	};
 }
