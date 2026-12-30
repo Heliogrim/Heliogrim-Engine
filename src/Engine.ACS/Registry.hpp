@@ -424,7 +424,10 @@ namespace hg::engine::acs {
 		TeleportList _teleports;
 
 	public:
-		[[nodiscard]] ref<ChangeClock> changes() noexcept;
+		[[nodiscard]] ref<const ChangeClock> changes() const noexcept;
+
+		/** Closes the current number: later writes get a higher one. Sync points only. @returns the closed number */
+		ChangeNumber closeChanges() noexcept;
 
 		[[nodiscard]] ref<TeleportList> teleports() noexcept;
 
@@ -471,5 +474,9 @@ namespace hg::engine::acs {
 		 * epoch if any slot was reclaimed or moved.
 		 */
 		void housekeep(FnRef<void(ref<const RelocationTable>)> relocate_);
+
+	public:
+		/** Test-only. */
+		void debugStartChangesAt(const ChangeNumber number_) noexcept;
 	};
 }

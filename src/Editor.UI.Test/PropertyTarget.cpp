@@ -390,7 +390,7 @@ namespace hg::test {
 		};
 
 		{
-			static_cast<void>(registry.changes().advance());
+			static_cast<void>(registry.closeChanges());
 			setTransform(*lit.second, 20.F);
 			const auto initial = transformOf(*lit.first);
 			section.inputs[0]->stepBy(true, false);
@@ -428,7 +428,7 @@ namespace hg::test {
 			FieldHost actorHost;
 			actorHost.show(rootSection.widget);
 
-			static_cast<void>(registry.changes().advance());
+			static_cast<void>(registry.closeChanges());
 			EXPECT_FALSE(teleported(root));
 
 			type(*rootSection.inputs[0], "9");

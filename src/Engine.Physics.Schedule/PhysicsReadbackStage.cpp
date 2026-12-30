@@ -24,7 +24,7 @@ void PhysicsReadbackStage::staticDispatch(ref<const StaticStageDispatcher> dispa
 		task::make_repetitive_task(
 			[] static {
 				const auto engine = Engine::getEngine();
-				auto& clock = engine::ActorModule::get()->getRegistry()->changes();
+				auto& registry = *engine::ActorModule::get()->getRegistry();
 				for (const auto universe : core::simulatingUniverses(engine->getUniverseContexts())) {
 					if (universe->getScene() == nullptr) {
 						continue;
@@ -33,7 +33,7 @@ void PhysicsReadbackStage::staticDispatch(ref<const StaticStageDispatcher> dispa
 					const auto system = universe->getScene()->getSceneSystem<PhysicsSceneSystem>();
 					system->readback();
 				}
-				static_cast<void>(clock.advance());
+				static_cast<void>(registry.closeChanges());
 				return true;
 			}
 		)

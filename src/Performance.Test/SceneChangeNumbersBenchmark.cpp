@@ -451,7 +451,7 @@ namespace Performance {
 					// A new value each time, an equal one records nothing.
 					next = Transform({}, {}, math::vec3 { factor += 1.F });
 					std::ranges::fill(values, next);
-					seen = registry_.changes().advance();
+					seen = registry_.closeChanges();
 					const auto micros = clock_.time(writer.work);
 					if (repeat > 0u) {
 						writer.micros.emplace_back(micros);
@@ -532,7 +532,7 @@ namespace Performance {
 			Row move { "cellsMove", {}, 0uLL };
 			Row destroy { "cellsDestroy", {}, 0uLL };
 			for (auto repeat = 0u; repeat <= 3u * repeats; ++repeat) {
-				(void) registry.changes().advance();
+				(void) registry.closeChanges();
 				Vector<DomainId> sources {};
 				Vector<DomainId> targets {};
 				for (auto cell = 0u; cell < cellCount; ++cell) {

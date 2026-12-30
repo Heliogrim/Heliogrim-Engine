@@ -110,7 +110,7 @@ namespace hg::test {
 		for (auto* const actor : { archetype, pooled }) {
 			auto& before = actor == archetype ? cameraOf(actor) : *actor->getRootComponent();
 			before.setLocalTransform(scaled(2.F));
-			const auto written = registry().changes().advance();
+			const auto written = registry().closeChanges();
 
 			auto* const moved = registry().moveActor(actor, target);
 			auto& after = actor == archetype ? cameraOf(moved) : *moved->getRootComponent();
@@ -120,7 +120,7 @@ namespace hg::test {
 
 			after.setLocalTransform(scaled(3.F));
 			EXPECT_EQ(visit(written), (Vector<Visit> { { &after, true, false } }));
-			static_cast<void>(registry().changes().advance());
+			static_cast<void>(registry().closeChanges());
 		}
 
 		registry().debugDestroyLive(target);
@@ -134,7 +134,7 @@ namespace hg::test {
 		ASSERT_NE(moved, actor);
 		// It takes the places of the moved actor.
 		const auto next = registry().createActors(&Body::actorClass(), 1uLL, _domain);
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 
 		old.setLocalTransform(scaled(2.F));
 
@@ -148,7 +148,7 @@ namespace hg::test {
 		auto* const actor = registry().createActors(&Body::actorClass(), 1uLL, source)[0];
 		auto* const pooled = pooledActor(source);
 		static_cast<void>(pooled->addComponent<HierarchyComponent>());
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 		cameraOf(actor).setLocalTransform(scaled(2.F));
 		pooled->getRootComponent()->setLocalTransform(scaled(2.F));
 
@@ -171,7 +171,7 @@ namespace hg::test {
 			chain.push_back(&addChild(actor, *chain.back()));
 		}
 		auto& aside = addChild(actor, *chain.front());
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 
 		chain[3]->setLocalTransform(scaled(2.F));
 
@@ -183,7 +183,7 @@ namespace hg::test {
 		EXPECT_FALSE(changedAt(aside, now()));
 
 		// The root has no parent, so only the count of components asks for a visit of the whole actor.
-		const auto next = registry().changes().advance();
+		const auto next = registry().closeChanges();
 		chain.front()->setLocalTransform(scaled(3.F));
 
 		auto visited = visit(next);
@@ -204,7 +204,7 @@ namespace hg::test {
 		ASSERT_TRUE(std::ranges::equal(actor->getComponents(), std::array { &root, &child, &branch }));
 
 		auto& appended = addChild(actor, child);
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 		root.setLocalTransform(scaled(2.F));
 
 		const Vector<Visit> expected {
@@ -250,7 +250,7 @@ namespace hg::test {
 		Vector<u32> written {};
 		for (auto* const component : actor->getComponents()) {
 			component->setLocalTransform(scaled(2.F));
-			written.push_back(static_cast<u32>(registry().changes().advance().value));
+			written.push_back(static_cast<u32>(registry().closeChanges().value));
 		}
 
 		auto* const moved = registry().moveActor(actor, target);
@@ -258,7 +258,7 @@ namespace hg::test {
 
 		EXPECT_TRUE(std::ranges::equal(moved->getComponents(), written, {}, &HierarchyComponent::transformChanged));
 
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 		moved->getRootComponent()->setLocalTransform(scaled(3.F));
 		EXPECT_TRUE(std::ranges::is_permutation(visit(seen), moved->getComponents(), {}, &Visit::component));
 
@@ -271,7 +271,7 @@ namespace hg::test {
 		auto& parent = *actor->addComponent<PointLightComponent>({ .parent = Some<ref<HierarchyComponent>>(root) });
 		auto& child = addChild(actor, parent);
 		auto& light = *actor->addComponent<PointLightComponent>({ .parent = Some<ref<HierarchyComponent>>(root) });
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 
 		parent.setLocalTransform(scaled(2.F));
 		parent.setDistanceLimit(8.F);
@@ -299,7 +299,7 @@ namespace hg::test {
 		EXPECT_TRUE(changedAt(camera, written));
 		EXPECT_EQ(visit(ChangeNumber { 0uLL }), (Vector<Visit> { { &camera, true, false } }));
 
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 		camera.setLocalTransform(scaled(3.F));
 		EXPECT_EQ(visit(seen), (Vector<Visit> { { &camera, true, false } }));
 	}
@@ -375,7 +375,7 @@ namespace hg::test {
 		auto* const actor = pooledActor(_domain);
 		auto& root = *actor->addComponent<HierarchyComponent>();
 		auto& gone = addChild(actor, root);
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 		gone.setLocalTransform(scaled(2.F));
 
 		actor->destroyComponent(gone);
@@ -389,7 +389,7 @@ namespace hg::test {
 	TEST_F(SceneChangeNumbers, SetRecordsComponent) {
 		auto* const actor = _actors[0];
 		auto& camera = cameraOf(actor);
-		static_cast<void>(registry().changes().advance());
+		static_cast<void>(registry().closeChanges());
 
 		camera.setLocalTransform(scaled(2.F));
 
@@ -401,7 +401,7 @@ namespace hg::test {
 		auto& camera = cameraOf(actor);
 		camera.setLocalTransform(scaled(2.F));
 		const auto set = now();
-		static_cast<void>(registry().changes().advance());
+		static_cast<void>(registry().closeChanges());
 
 		camera.setLocalTransform(scaled(2.F));
 
@@ -418,7 +418,7 @@ namespace hg::test {
 		auto& last = cameraOf(_actors.back());
 		const Vector<ptr<HierarchyComponent>> components { &first, &equal, &last, &pooledRoot };
 		const Vector<Transform> values { scaled(2.F), Transform { equal.getLocalTransform() }, scaled(3.F), scaled(4.F) };
-		static_cast<void>(registry().changes().advance());
+		static_cast<void>(registry().closeChanges());
 
 		HierarchyComponent::setLocalTransforms(components, values);
 
@@ -428,7 +428,7 @@ namespace hg::test {
 		EXPECT_EQ(equal.transformChanged(), unchangedAt(ChangeNumber { 1uLL }));
 
 		const auto written = now();
-		static_cast<void>(registry().changes().advance());
+		static_cast<void>(registry().closeChanges());
 
 		HierarchyComponent::setLocalTransforms(components, values);
 
@@ -448,7 +448,7 @@ namespace hg::test {
 			&cameraOf(early), &cameraOf(late), &loose, &cameraOf(earlyAgain)
 		};
 		const Vector<Transform> values(components.size(), scaled(2.F));
-		static_cast<void>(registry().changes().advance());
+		static_cast<void>(registry().closeChanges());
 
 		HierarchyComponent::setLocalTransforms(components, values);
 
@@ -461,7 +461,7 @@ namespace hg::test {
 	TEST_F(SceneChangeNumbers, AddedComponentStartsUnchanged) {
 		EXPECT_EQ(cameraOf(_actors[0]).transformChanged(), unchangedAt(ChangeNumber { 1uLL }));
 		EXPECT_EQ(cameraOf(_actors[0]).renderChanged(), unchangedAt(ChangeNumber { 1uLL }));
-		static_cast<void>(registry().changes().advance());
+		static_cast<void>(registry().closeChanges());
 		auto* const pooled = pooledActor(_domain);
 
 		auto& root = *pooled->addComponent<HierarchyComponent>();
@@ -480,14 +480,14 @@ namespace hg::test {
 		auto& box = *actor->addComponent<BoxShapeGeometryComponent>();
 		const auto moved = box.transformChanged();
 		const GraphicsMaterialAssetHandle material {};
-		static_cast<void>(registry().changes().advance());
+		static_cast<void>(registry().closeChanges());
 
 		box.setInstanceMaterial(material);
 
 		EXPECT_EQ(box.renderChanged(), static_cast<u32>(now().value));
 		EXPECT_EQ(box.transformChanged(), moved);
 		const auto set = now();
-		static_cast<void>(registry().changes().advance());
+		static_cast<void>(registry().closeChanges());
 
 		box.setInstanceMaterial(material);
 
@@ -527,7 +527,7 @@ namespace hg::test {
 		const auto records = [this](const ptr<const char> setter_, auto& component_, auto&& set_) {
 			SCOPED_TRACE(setter_);
 			const auto moved = component_.transformChanged();
-			static_cast<void>(registry().changes().advance());
+			static_cast<void>(registry().closeChanges());
 
 			set_(component_);
 
@@ -536,7 +536,7 @@ namespace hg::test {
 
 			// The same value again, or unsetting what is not set.
 			const auto recorded = component_.renderChanged();
-			static_cast<void>(registry().changes().advance());
+			static_cast<void>(registry().closeChanges());
 			set_(component_);
 			EXPECT_EQ(component_.renderChanged(), recorded);
 		};
@@ -590,7 +590,7 @@ namespace hg::test {
 		auto& middle = addChild(actor, root);
 		auto& leaf = addChild(actor, middle);
 		auto& sibling = addChild(actor, root);
-		static_cast<void>(registry().changes().advance());
+		static_cast<void>(registry().closeChanges());
 
 		middle.teleportTo(scaled(2.F));
 
@@ -623,7 +623,7 @@ namespace hg::test {
 	TEST_F(SceneChangeNumbers, TeleportWithoutPlaceOrOwner) {
 		auto& camera = cameraOf(_actors[0]);
 		HierarchyComponent loose { generate_component_guid(), CachedActorPointer { invalid_actor_guid, nullptr }, &camera };
-		static_cast<void>(registry().changes().advance());
+		static_cast<void>(registry().closeChanges());
 		const auto seen = ChangeNumber { now().value - 1uLL };
 
 		loose.teleportTo(scaled(2.F));
@@ -643,7 +643,7 @@ namespace hg::test {
 		const auto teleported = now();
 
 		for (u32 step = 0u; step < TeleportList::window; ++step) {
-			static_cast<void>(registry().changes().advance());
+			static_cast<void>(registry().closeChanges());
 			registry().teleports().prune(now());
 		}
 
@@ -652,7 +652,7 @@ namespace hg::test {
 		const auto early = ChangeNumber { before.value + TeleportList::window };
 		EXPECT_TRUE(teleports.teleportedSince(camera, before, early));
 
-		static_cast<void>(registry().changes().advance());
+		static_cast<void>(registry().closeChanges());
 		registry().teleports().prune(now());
 
 		EXPECT_FALSE(teleports.teleportedSince(camera, before, early));
@@ -675,7 +675,7 @@ namespace hg::test {
 	TEST_F(SceneChangeNumbers, TeleportToSameValueIsRecorded) {
 		auto* const actor = _actors[0];
 		auto& camera = cameraOf(actor);
-		static_cast<void>(registry().changes().advance());
+		static_cast<void>(registry().closeChanges());
 
 		camera.teleportTo(Transform { camera.getLocalTransform() });
 
@@ -692,7 +692,7 @@ namespace hg::test {
 		for (u32 index = 0u; index < 200u; ++index) {
 			pooled.emplace_back(&*pooledActor(_domain)->addComponent<HierarchyComponent>());
 		}
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 
 		auto& first = cameraOf(_actors.front());
 		auto& last = cameraOf(_actors.back());
@@ -710,7 +710,7 @@ namespace hg::test {
 
 	TEST_F(SceneChangeNumbers, VisitsArchetypeParentsFirst) {
 		auto& body = static_cast<ptr<Body>>(_actors[0])->get<"body">();
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 
 		body.setLocalTransform(scaled(2.F));
 
@@ -729,7 +729,7 @@ namespace hg::test {
 		auto& root = *actor->addComponent<HierarchyComponent>();
 		auto& child = addChild(actor, root);
 		static_cast<void>(addChild(actor, root));
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 
 		child.setLocalTransform(scaled(2.F));
 
@@ -741,7 +741,7 @@ namespace hg::test {
 		auto* const actor = pooledActor(_domain);
 		auto& box = *actor->addComponent<BoxShapeGeometryComponent>();
 		static_cast<void>(addChild(actor, box));
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 
 		box.setInstanceMaterial(GraphicsMaterialAssetHandle {});
 
@@ -751,7 +751,7 @@ namespace hg::test {
 
 	TEST_F(SceneChangeNumbers, SecondVisitIsEmpty) {
 		cameraOf(_actors[0]).setLocalTransform(scaled(2.F));
-		const auto closed = registry().changes().advance();
+		const auto closed = registry().closeChanges();
 
 		EXPECT_EQ(visit(ChangeNumber { closed.value - 1uLL }).size(), 1uLL);
 		EXPECT_TRUE(visit(closed).empty());
@@ -759,10 +759,10 @@ namespace hg::test {
 
 	TEST_F(SceneChangeNumbers, SlowReaderGetsLastValueOnce) {
 		auto& camera = cameraOf(_actors[0]);
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 		for (u32 step = 0u; step < 5u; ++step) {
 			camera.setLocalTransform(scaled(2.F + static_cast<float>(step)));
-			static_cast<void>(registry().changes().advance());
+			static_cast<void>(registry().closeChanges());
 		}
 
 		u32 visits = 0u;
@@ -780,7 +780,7 @@ namespace hg::test {
 		auto* archetype = _actors[1];
 		auto* pooled = pooledActor(_domain);
 		auto& pooledRoot = *pooled->addComponent<HierarchyComponent>();
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 		cameraOf(archetype).setLocalTransform(scaled(2.F));
 		pooledRoot.setLocalTransform(scaled(2.F));
 		ASSERT_EQ(visit(seen).size(), 2uLL);
@@ -803,7 +803,7 @@ namespace hg::test {
 	TEST_F(SceneChangeNumbers, VisitsEachSharedActorOnce) {
 		auto* const actor = pooledActor(_domain);
 		auto& root = *actor->addComponent<HierarchyComponent>();
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 		root.setLocalTransform(scaled(2.F));
 		ASSERT_EQ(visit(seen), (Vector<Visit> { { &root, true, false } }));
 
@@ -827,7 +827,7 @@ namespace hg::test {
 		// A parent is fixed at construction, so another parent means another component.
 		actor->destroyComponent(moved);
 		auto& again = addChild(actor, right);
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 
 		left.setLocalTransform(scaled(2.F));
 		EXPECT_EQ(visit(seen), (Vector<Visit> { { &left, true, false } }));
@@ -846,7 +846,7 @@ namespace hg::test {
 		static_cast<void>(addChild(actor, gone));
 		auto& kept = addChild(actor, root);
 		auto& leaf = addChild(actor, kept);
-		const auto before = registry().changes().advance();
+		const auto before = registry().closeChanges();
 		leaf.setLocalTransform(scaled(2.F));
 
 		actor->destroyComponent(gone);
@@ -854,7 +854,7 @@ namespace hg::test {
 
 		// Takes the places that became free.
 		auto& other = *pooledActor(_domain)->addComponent<HierarchyComponent>();
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 		root.setLocalTransform(scaled(2.F));
 
 		const Vector<Visit> expected { { &root, true, false }, { &kept, true, false }, { &leaf, true, false } };
@@ -867,7 +867,7 @@ namespace hg::test {
 		auto* const actor = pooledActor(_domain);
 		auto& root = *actor->addComponent<HierarchyComponent>();
 		auto& child = addChild(actor, root);
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 		root.setLocalTransform(scaled(2.F));
 
 		static_cast<void>(registry().moveActor(actor, target));
@@ -878,7 +878,7 @@ namespace hg::test {
 
 	TEST_F(SceneChangeNumbers, VisitSkipsVolatileDomain) {
 
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 		auto* const pooled = pooledActor(volatileDomain);
 		auto& component = *pooled->addComponent<HierarchyComponent>();
 		const auto archetypes = registry().createActors(&Body::actorClass(), 1uLL, volatileDomain);
@@ -891,7 +891,7 @@ namespace hg::test {
 
 	TEST_F(SceneChangeNumbers, VisitCrossesLowWordWrap) {
 		constexpr auto wrap = 1uLL << 32;
-		registry().changes().debugStartAt(ChangeNumber { wrap - 3uLL });
+		registry().debugStartChangesAt(ChangeNumber { wrap - 3uLL });
 		auto* const old = pooledActor(_domain);
 		auto& oldComponent = *old->addComponent<HierarchyComponent>();
 		auto* const before = pooledActor(_domain);
@@ -900,10 +900,10 @@ namespace hg::test {
 		auto& afterComponent = *after->addComponent<HierarchyComponent>();
 
 		oldComponent.setLocalTransform(scaled(2.F));
-		const auto seen = registry().changes().advance();
+		const auto seen = registry().closeChanges();
 		beforeComponent.setLocalTransform(scaled(2.F));
 		while (now().value < wrap + 1uLL) {
-			static_cast<void>(registry().changes().advance());
+			static_cast<void>(registry().closeChanges());
 		}
 		afterComponent.setLocalTransform(scaled(2.F));
 
@@ -924,7 +924,7 @@ namespace hg::test {
 		}
 		root.setLocalTransform(scaled(2.F));
 		// The low words of both numbers are the same.
-		registry().changes().debugStartAt(ChangeNumber { now().value + (1uLL << 32u) });
+		registry().debugStartChangesAt(ChangeNumber { now().value + (1uLL << 32u) });
 		const ChangeNumber seen { now().value - 1uLL };
 
 		last->setLocalTransform(scaled(2.F));
@@ -944,7 +944,7 @@ namespace hg::test {
 		}
 		root.setLocalTransform(scaled(2.F));
 		// The low words of both numbers are the same.
-		registry().changes().debugStartAt(ChangeNumber { now().value + (1uLL << 32u) });
+		registry().debugStartChangesAt(ChangeNumber { now().value + (1uLL << 32u) });
 		const ChangeNumber seen { now().value - 1uLL };
 
 		last->setLocalTransform(scaled(2.F));

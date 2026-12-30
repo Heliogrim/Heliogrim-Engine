@@ -227,8 +227,12 @@ void Registry::hackActorInit(cref<ActorInitializer> initializer_, cref<ActorGuid
 	const_cast<ref<ActorInitializer>>(initializer_)._guid = guid_;
 }
 
-ref<ChangeClock> Registry::changes() noexcept {
+ref<const ChangeClock> Registry::changes() const noexcept {
 	return _changes;
+}
+
+ChangeNumber Registry::closeChanges() noexcept {
+	return _changes.advance();
 }
 
 ref<TeleportList> Registry::teleports() noexcept {
@@ -328,6 +332,10 @@ void Registry::housekeep(const FnRef<void(ref<const RelocationTable>)> relocate_
 	if (reclaimed || not tables.empty()) {
 		Epoch::bump();
 	}
+}
+
+void Registry::debugStartChangesAt(const ChangeNumber number_) noexcept {
+	_changes.debugStartAt(number_);
 }
 
 /* Archetype Clusters */
