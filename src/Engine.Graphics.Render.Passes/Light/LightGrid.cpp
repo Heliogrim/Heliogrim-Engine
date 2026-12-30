@@ -6,6 +6,7 @@
 import Engine.Accel.Lang;
 import Engine.Common;
 import Engine.Graphics;
+import Engine.Graphics.Render.Predefined;
 import Engine.Graphics.RenderGraph;
 import std;
 
@@ -15,33 +16,6 @@ using namespace hg::engine;
 using namespace hg;
 
 namespace {
-	// The parameters every shader of the grid shares. `LightGridParams`, `LightGridState` and `GlslLight` mirror the blocks.
-	constexpr auto paramsSource = R"ASL(
-const LIGHT_TILE: u32 = 64u;
-const LIGHT_SLICES: u32 = 64u;
-const LIGHT_DIRECTIONALS: u32 = 4u;
-struct SceneLight {
-	f32vec4 luminance;
-	f32vec4 position;
-	f32vec4 direction;
-	f32 limit;
-	u32 kind;
-	f32 cosInner;
-	f32 cosOuter;
-};
-@input (mode = bind, id = "light-grid", class = uniform) block grid {
-	f32mat4 view;
-	f32vec4 slope;
-	f32vec2 size;
-	u32vec2 tiles;
-	u32 lightCount;
-	u32 maxVisible;
-	u32 poolWords;
-	f32 sliceNear;
-	f32 sliceScale;
-};
-)ASL"_asl;
-
 	constexpr auto cullSource = R"ASL(
 // Slopes of the side planes over the pixels [p0, p1]: low x, high x, low y, high y.
 fn rectSlopes(p0: f32vec2, p1: f32vec2) -> f32vec4 {
@@ -372,6 +346,6 @@ namespace {
 	}
 
 	EffectRef makeGridEffect(const StringView name_, const AslSource body_) {
-		return makeComputeEffect(name_, { paramsSource, cullSource, body_ });
+		return makeComputeEffect(name_, { engine::render::lightGridSource(), cullSource, body_ });
 	}
 }

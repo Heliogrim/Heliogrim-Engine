@@ -25,7 +25,7 @@ static smr<AccelerationEffect> build_test_effect() {
 	);
 
 	auto fragmentStage = make_smr<Stage>(StageFlagBits::eFragment);
-	fragmentStage->setIntermediate(makeIrIntermediate(R"(brdf/brdf.fs.asl)", lang::ir::EntryKind::eFragment));
+	fragmentStage->setIntermediate(makeIrIntermediate("brdf.fs", brdfFragmentSource(), lang::ir::EntryKind::eFragment));
 
 	/**/
 

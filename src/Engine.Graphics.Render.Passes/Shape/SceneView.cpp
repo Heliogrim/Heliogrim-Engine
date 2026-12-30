@@ -3,6 +3,7 @@
 #include "SceneShape.hpp"
 #include "TextureViewOf.hpp"
 #include "../Depth/DepthBlock.hpp"
+#include "../Light/LightGridBlock.hpp"
 #include "../Material/ForwardMaterialBlock.hpp"
 #include "../Present/EndBlock.hpp"
 #include "../Shadow/DirectionalShadowBlock.hpp"
@@ -271,8 +272,7 @@ void SceneViewSource::fill(
 		frame.inputs.instanceUploads = pool->staticInstancePool.takeUploads();
 		frame.inputs.lightUploads = pool->lightSourcePool.takeUploads();
 		// from the same locked snapshot as the light bytes
-		// the pool holds more slots than the bound light range: a count past it would read out of bounds
-		frame.inputs.lightInfo.lightCount = std::min(frame.inputs.lightUploads.liveCount, sceneLightCapacity);
+		frame.inputs.lightInfo.lightCount = std::min(frame.inputs.lightUploads.liveCount, maxSceneLights);
 		const auto& instances = frame.inputs.instanceUploads;
 		const auto& lights = frame.inputs.lightUploads;
 		frame.imports.emplace("sceneInstances", buffer(instances.target, instances.targetSize, instances.generation));
@@ -443,8 +443,9 @@ GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
 	const auto source = std::move(source_);
 	const auto blocks = [source, reader = reader_](ref<BlockRegistry> registry_) {
 		const auto material = makeBrdfMaterialEffect(reader);
+		const auto lightGrid = LightGridConfig {};
 		// shortcut: the target is assumed B8G8R8A8Unorm resting shader-read-only and every draw binds the first material's textures, true for the editor viewport's single-material scenes only; take the target from the request once specs are per target and bind per draw once materials vary
-		std::array<uptr<EffectBlock>, 6uz> list {
+		std::array<uptr<EffectBlock>, 7uz> list {
 			make_uptr<DepthBlock>(viewportColorFormat, makeSceneScatterEffect(), makeSceneBlockBoundsEffect(), source->tables()),
 			make_uptr<SkyBlock>(makeSkyEffect(reader), source->skyShape(), source->inputs(), viewportColorFormat),
 			make_uptr<BrdfIblBlock>(
@@ -457,7 +458,8 @@ GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
 				source->skyShape()
 			),
 			make_uptr<DirectionalShadowBlock>(makeDirectionalShadowEffect(reader), source->inputs()),
-			make_uptr<ForwardMaterialBlock>(material, source->inputs(), viewportColorFormat, source->textures()),
+			make_uptr<LightGridBlock>(makeLightGridEffects(), source->inputs(), viewportColorFormat, lightGrid),
+			make_uptr<ForwardMaterialBlock>(material, source->inputs(), viewportColorFormat, source->textures(), lightGrid),
 			make_uptr<EndBlock>(viewportColorFormat, PresentTarget { vk::Format::eB8G8R8A8Unorm, vk::ImageLayout::eShaderReadOnlyOptimal })
 		};
 
@@ -467,7 +469,7 @@ GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
 	};
 
 	auto features = FeatureSet {};
-	for (const auto name : { "sceneDepth"sv, "sceneSky"sv, "sceneView"sv, "sceneShadow"sv, "sceneMaterial"sv, "present"sv }) {
+	for (const auto name : { "sceneDepth"sv, "sceneSky"sv, "sceneView"sv, "sceneShadow"sv, "sceneLights"sv, "sceneMaterial"sv, "present"sv }) {
 		features.push_back(feature(name));
 	}
 

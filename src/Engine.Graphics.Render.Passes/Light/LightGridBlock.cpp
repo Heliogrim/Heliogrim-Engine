@@ -3,7 +3,6 @@
 #include <Engine.Graphics/vkinc.hpp>
 
 #include "LightGridState.hpp"
-#include "../Material/ForwardMaterialBlock.hpp"
 
 import Engine.Common;
 import Engine.Graphics.Render.Command;

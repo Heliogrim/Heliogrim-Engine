@@ -3,6 +3,7 @@
 #include <Engine.Graphics/vkinc.hpp>
 
 #include "../Ibl/BrdfIblBlock.hpp"
+#include "../Light/LightGrid.hpp"
 #include "../Shadow/DirectionalShadowBlock.hpp"
 
 import Engine.Accel.Effect;
@@ -14,32 +15,18 @@ import std;
 using namespace hg::engine::render::graph;
 using namespace hg;
 
-namespace {
-	[[nodiscard]] ResourceHandle importFixed(
-		ref<BlockBuilder> builder_,
-		const StringView name_,
-		const u64 bytes_,
-		const Access resting_ = Access::eStorageRead
-	);
-}
-
-ResourceHandle hg::engine::render::graph::importSceneLights(ref<BlockBuilder> builder_, const nmpt<const SceneInputs> inputs_) {
-	const auto lights = importFixed(builder_, "sceneLights", static_cast<u64>(sceneLightCapacity) * sizeof(graphics::GlslLight));
-	// before any reader, so only the passes declared after it wait for the upload
-	declareSceneLightUpload(builder_, lights, inputs_);
-	return lights;
-}
-
 ForwardMaterialBlock::ForwardMaterialBlock(
 	EffectRef effect_,
 	const nmpt<const SceneInputs> inputs_,
 	const vk::Format colorFormat_,
-	const nmpt<const MaterialTextures> textures_
+	const nmpt<const MaterialTextures> textures_,
+	const LightGridConfig lightGrid_
 ) :
 	_effect(std::move(effect_)),
 	_inputs(inputs_),
 	_colorFormat(colorFormat_),
-	_textures(textures_) {
+	_textures(textures_),
+	_lightGrid(lightGrid_) {
 	if (_effect == nullptr || _inputs == nullptr || _textures == nullptr) {
 		throw std::invalid_argument("ForwardMaterialBlock requires an effect, scene inputs and material textures.");
 	}
@@ -57,11 +44,12 @@ void ForwardMaterialBlock::declare(ref<BlockBuilder> builder_) const {
 	const auto shadow = declareShadowMap(builder_);
 	const auto instances = importSceneInstances(builder_, _inputs);
 	const auto lights = importSceneLights(builder_, _inputs);
+	const auto grid = declareLightGrid(builder_, _lightGrid);
 
 	auto pass = builder_.pass(
 		"forwardMaterial",
-		[color = targets.color, depth = targets.depth, inputs = _inputs, textures = _textures] {
-			return makeBody<ForwardMaterialPass>(color, depth, inputs, textures);
+		[color = targets.color, depth = targets.depth, inputs = _inputs, textures = _textures, lightGrid = _lightGrid] {
+			return makeBody<ForwardMaterialPass>(color, depth, inputs, textures, lightGrid);
 		}
 	);
 	pass.kind(PassKind::eGraphics).effect(_effect);
@@ -71,14 +59,22 @@ void ForwardMaterialBlock::declare(ref<BlockBuilder> builder_) const {
 	pass.reads(shadow, Access::eSampled);
 	pass.reads(instances, Access::eStorageRead);
 	pass.reads(lights, Access::eStorageRead);
+	pass.reads(grid.list, Access::eStorageRead);
+	pass.reads(grid.cells, Access::eStorageRead);
+	pass.reads(grid.pool, Access::eStorageRead);
+	pass.reads(grid.state, Access::eStorageRead);
 	pass.bind("brdf-lut", images.lut);
 	pass.bind("brdf-pref", images.prefilter);
 	pass.bind("brdf-irrad", images.irradiance);
 	pass.bind("shadow-dir", shadow);
 	pass.bind("model", instances);
 	pass.bind("lights", lights);
+	pass.bind("light-list", grid.list);
+	pass.bind("light-cells", grid.cells);
+	pass.bind("light-pool", grid.pool);
+	pass.bind("light-state", grid.state);
 	pass.provides("shadows");
-	pass.provides("light-info");
+	pass.provides("light-grid");
 	pass.provides("view");
 	for (const auto id : {
 		     "brdf-lut-sampler"sv, "brdf-pref-sampler"sv, "brdf-irrad-sampler"sv, "shadow-dir-sampler"sv,
@@ -98,16 +94,4 @@ void ForwardMaterialBlock::declare(ref<BlockBuilder> builder_) const {
 	pass.writes(targets.color, Access::eColorWrite);
 	pass.writes(targets.depth, Access::eDepthWrite);
 	pass.in(slot("lighting"));
-}
-
-/**/
-
-namespace {
-	[[nodiscard]] ResourceHandle importFixed(ref<BlockBuilder> builder_, const StringView name_, const u64 bytes_, const Access resting_) {
-		return builder_.import(
-			name_,
-			BufferDesc { .size = fixedSize(bytes_) },
-			RestingState { vk::ImageLayout::eUndefined, resting_ }
-		);
-	}
 }

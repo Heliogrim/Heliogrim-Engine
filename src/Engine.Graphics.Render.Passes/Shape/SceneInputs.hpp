@@ -56,6 +56,9 @@ namespace hg::engine::render::graph {
 	 */
 	[[nodiscard]] ResourceHandle importSceneInstances(ref<BlockBuilder> builder_, const nmpt<const SceneInputs> inputs_);
 
+	/** Imports `sceneLights`, the `GlslLight` slots the shaders read as `lights`, and declares their upload before any reader. */
+	[[nodiscard]] ResourceHandle importSceneLights(ref<BlockBuilder> builder_, const nmpt<const SceneInputs> inputs_);
+
 	/**
 	 * Declares `sceneLightsUpload` writing `inputs_.lightUploads` into `lights_` unless declared; call it right after importing
 	 * `sceneLights`, before any reader.

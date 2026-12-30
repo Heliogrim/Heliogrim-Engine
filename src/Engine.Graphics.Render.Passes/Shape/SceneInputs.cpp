@@ -68,6 +68,16 @@ ResourceHandle hg::engine::render::graph::importSceneInstances(ref<BlockBuilder>
 	return instances;
 }
 
+ResourceHandle hg::engine::render::graph::importSceneLights(ref<BlockBuilder> builder_, const nmpt<const SceneInputs> inputs_) {
+	const auto lights = builder_.import(
+		"sceneLights",
+		BufferDesc { .size = fixedSize(sizeof(graphics::GlslLight)) },
+		RestingState { vk::ImageLayout::eUndefined, Access::eStorageRead }
+	);
+	declareSceneLightUpload(builder_, lights, inputs_);
+	return lights;
+}
+
 void hg::engine::render::graph::declareSceneLightUpload(
 	ref<BlockBuilder> builder_,
 	const ResourceHandle lights_,
