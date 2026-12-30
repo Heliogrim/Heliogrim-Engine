@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChangeNumber.hpp"
+#include "StoredNumber.hpp"
 #include "../Handle/Handle.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -17,6 +18,7 @@ namespace hg::engine::acs {
 	public:
 		// Up to three change numbers per step and two per frame, and a frame without a step adds numbers too.
 		constexpr static u32 window = 256u;
+		static_assert(window >= changeWindow);
 
 	private:
 		struct Entry {

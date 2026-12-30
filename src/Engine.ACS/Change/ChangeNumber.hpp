@@ -1,5 +1,7 @@
 #pragma once
 
+#include "StoredNumber.hpp"
+
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 import std;
@@ -14,9 +16,20 @@ namespace hg::engine::acs {
 		u64 value = 0uLL;
 	};
 
-	/** Component numbers are 32 bit and compared by age, so a wrap can add a visit but never lose one. */
-	[[nodiscard]] bool isNewer(const u32 changed_, const ChangeNumber seen_, const ChangeNumber now_) noexcept;
+	/** A reader more than `changeWindow` closed steps behind sees every component as changed. */
+	[[nodiscard]] bool isNewer(const StoredNumber changed_, const ChangeNumber seen_, const ChangeNumber now_) noexcept;
 
-	/** Number of a component that has not changed yet: `now_ + 2^31`. */
-	[[nodiscard]] u32 unchangedAt(const ChangeNumber now_) noexcept;
+	/** Number of a component that has not changed: not newer for any reader that is within the window. */
+	[[nodiscard]] StoredNumber unchangedAt(const ChangeNumber now_) noexcept;
+
+	/**
+	 * @param written_ clock when `number_` was last known to be exact, `now_` unless the clock jumped
+	 * @returns `number_`, or `unchangedAt(now_)` if it is too old to matter
+	 */
+	[[nodiscard]] StoredNumber aged(
+		const StoredNumber number_,
+		const ChangeNumber written_,
+		const ChangeNumber now_
+	) noexcept;
+
 }

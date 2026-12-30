@@ -13,7 +13,7 @@ void NumberPage::raise(const ChangeNumber number_) noexcept {
 	while (current < number_.value && not stored.compare_exchange_weak(current, number_.value, std::memory_order::relaxed)) {}
 }
 
-ref<NumberPage> NumberPage::of(ref<ChangeNumbers> numbers_) noexcept {
-	const auto address = reinterpret_cast<std::uintptr_t>(&numbers_);
+ref<NumberPage> NumberPage::of(ref<StoredNumber> number_) noexcept {
+	const auto address = reinterpret_cast<std::uintptr_t>(&number_);
 	return *reinterpret_cast<ptr<NumberPage>>(address & ~(sizeof(NumberPage) - 1uLL));
 }

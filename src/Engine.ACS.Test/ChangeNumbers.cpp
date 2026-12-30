@@ -22,39 +22,29 @@ namespace hg::test {
 
 	TEST(ChangeNumbers, FirstNumberIsNewerThanZero) {
 		const auto clock = ChangeClock {};
-
-		const auto changed = static_cast<u32>(clock.now().value);
-
+		const auto changed = static_cast<StoredNumber>(clock.now().value);
 		EXPECT_TRUE(isNewer(changed, ChangeNumber { 0uLL }, clock.now()));
 	}
 
 	TEST(ChangeNumbers, NewerComparesByAge) {
 		constexpr auto now = ChangeNumber { 100uLL };
-
 		EXPECT_TRUE(isNewer(50u, ChangeNumber { 49uLL }, now));
 		EXPECT_FALSE(isNewer(50u, ChangeNumber { 50uLL }, now));
 	}
 
 	TEST(ChangeNumbers, NewerSurvivesWrap) {
-		constexpr auto wrap = 1uLL << 32u;
+		constexpr auto wrap = 1uLL << (8u * sizeof(StoredNumber));
 		constexpr auto now = ChangeNumber { wrap + 5uLL };
-
 		EXPECT_TRUE(isNewer(3u, ChangeNumber { wrap - 10uLL }, now));
-		EXPECT_FALSE(isNewer(0xFFFFFFF0u, ChangeNumber { wrap + 1uLL }, now));
+		EXPECT_FALSE(isNewer(static_cast<StoredNumber>(wrap - 16uLL), ChangeNumber { wrap + 1uLL }, now));
 	}
 
-	TEST(ChangeNumbers, ReaderBehindAWrapMissesNothing) {
-		constexpr auto now = ChangeNumber { (1uLL << 32u) + 5uLL };
-
-		EXPECT_TRUE(isNewer(1u, ChangeNumber { 3uLL }, now));
-	}
-
-	TEST(ChangeNumbers, UnchangedIsNeverNewer) {
-		constexpr auto now = ChangeNumber { 100uLL };
-
+	TEST(ChangeNumbers, UnchangedIsNewerOnlyBeyondTheWindow) {
+		constexpr auto now = ChangeNumber { 100'000uLL };
 		const auto changed = unchangedAt(now);
-
-		EXPECT_FALSE(isNewer(changed, ChangeNumber { 0uLL }, now));
 		EXPECT_FALSE(isNewer(changed, ChangeNumber { now.value - 1uLL }, now));
+		EXPECT_FALSE(isNewer(changed, ChangeNumber { now.value - changeWindow - 1uLL }, now));
+		EXPECT_TRUE(isNewer(changed, ChangeNumber { now.value - changeWindow - 2uLL }, now));
+		EXPECT_TRUE(isNewer(changed, ChangeNumber { 0uLL }, now));
 	}
 }

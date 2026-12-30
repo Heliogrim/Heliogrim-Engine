@@ -185,7 +185,7 @@ void HierarchyComponent::setLocalTransform(ref<const Transform> next_) noexcept 
 	}
 
 	_localTransform = next_;
-	stamp(&engine::acs::ChangeNumbers::transform);
+	stamp(0u);
 }
 
 void HierarchyComponent::setLocalTransforms(
@@ -228,7 +228,7 @@ void HierarchyComponent::teleportTo(ref<const Transform> next_) noexcept {
 		return;
 	}
 
-	stamp(&engine::acs::ChangeNumbers::transform);
+	stamp(0u);
 
 	const auto registry = engine::ActorModule::get()->getRegistry();
 	registry->teleports().record(registry->changes().now(), registry->handleOf(*getOwner()).uid(), serial());
@@ -238,12 +238,16 @@ cref<Transform> HierarchyComponent::getLocalTransform() const noexcept {
 	return _localTransform;
 }
 
-u32 HierarchyComponent::transformChanged() const noexcept {
-	return _numbers != nullptr ? _numbers->transform : 0u;
+engine::acs::StoredNumber HierarchyComponent::transformChanged() const noexcept {
+	return _numbers != nullptr ?
+		std::atomic_ref { *_numbers }.load(std::memory_order::relaxed) :
+		engine::acs::StoredNumber {};
 }
 
-u32 HierarchyComponent::renderChanged() const noexcept {
-	return _numbers != nullptr ? _numbers->render : 0u;
+engine::acs::StoredNumber HierarchyComponent::renderChanged() const noexcept {
+	return _numbers != nullptr ?
+		std::atomic_ref { _numbers[engine::acs::NumberPage::groupSize] }.load(std::memory_order::relaxed) :
+		engine::acs::StoredNumber {};
 }
 
 HierarchyComponent::UniverseTransform HierarchyComponent::getUniverseTransform() const noexcept {
@@ -279,7 +283,7 @@ math::fmat4 HierarchyComponent::getUniverseMatrix() const noexcept {
 }
 
 void HierarchyComponent::markRender() noexcept {
-	stamp(&engine::acs::ChangeNumbers::render);
+	stamp(engine::acs::NumberPage::groupSize);
 }
 
 void HierarchyComponent::relocate(ref<const engine::acs::RelocationTable> table_) noexcept {
@@ -291,11 +295,14 @@ void HierarchyComponent::relocate(ref<const engine::acs::RelocationTable> table_
 	}
 }
 
-void HierarchyComponent::stamp(u32 engine::acs::ChangeNumbers::* const kind_) noexcept {
+void HierarchyComponent::stamp(const u32 offset_) noexcept {
 	if (_numbers != nullptr) {
 		auto& page = engine::acs::NumberPage::of(*_numbers);
 		const auto now = page.clock->now();
 		page.raise(now);
-		std::atomic_ref { _numbers->*kind_ }.store(static_cast<u32>(now.value), std::memory_order::relaxed);
+		std::atomic_ref { _numbers[offset_] }.store(
+			static_cast<engine::acs::StoredNumber>(now.value),
+			std::memory_order::relaxed
+		);
 	}
 }

@@ -44,8 +44,8 @@ namespace hg::test {
 				_store.acquire(ComponentRange::dynamic(set), from_);
 			}
 
-			void acquire(ref<HierarchyComponent> component_, const u32 transform_, const u32 render_) {
-				_store.acquire(component_, ChangeNumbers { .transform = transform_, .render = render_ }, false);
+			void acquire(ref<HierarchyComponent> component_, const StoredNumber transform_, const StoredNumber render_) {
+				_store.acquire(component_, transform_, render_, false);
 			}
 
 			static void grow(ref<Family> family_, const size_t parent_) {
@@ -164,48 +164,73 @@ namespace hg::test {
 	}
 
 	TEST_F(NumberStoreTest, CollectAgreesWithIsNewer) {
-		constexpr auto wrap = 1uLL << 32u;
-		const std::array numbers { 0u, 1u, 3u, 5u, 6u, 0x7FFF'FFFFu, 0x8000'0000u, 0x8000'0005u, 0xFFFF'FFF0u, 0xFFFF'FFFFu };
-		_clock.debugStartAt(ChangeNumber { wrap + 5uLL });
+		// Ages around the window and the ends of the stored range.
+		constexpr auto wrap = 1uLL << 16u;
+		constexpr auto now = wrap + 5uLL;
+		const std::array numbers {
+			StoredNumber { 0u },
+			StoredNumber { 1u },
+			StoredNumber { 3u },
+			StoredNumber { 5u },
+			StoredNumber { 6u },
+			static_cast<StoredNumber>(now - changeWindow + 1uLL),
+			static_cast<StoredNumber>(now - changeWindow),
+			static_cast<StoredNumber>(now - changeWindow - 1uLL),
+			static_cast<StoredNumber>(now - changeWindow - 2uLL),
+			std::numeric_limits<StoredNumber>::max()
+		};
+		_clock.debugStartAt(ChangeNumber { now });
 		Vector<uptr<HierarchyComponent>> components {};
 		for (const auto transform : numbers) {
 			for (const auto render : numbers) {
 				acquire(*components.emplace_back(component()), transform, render);
 			}
 		}
+		// Written after each step of the clock, so that the page is searched.
+		acquire(*components.emplace_back(component()), _store.unchanged(), _store.unchanged());
 
-		const std::array ranges {
-			std::pair { 0uLL, 1uLL },
-			std::pair { 3uLL, 5uLL },
-			std::pair { 5uLL, 5uLL },
-			std::pair { 0uLL, 0x8000'0000uLL },
-			std::pair { wrap - 16uLL, wrap + 5uLL },
-			std::pair { 3uLL, wrap + 5uLL }
-		};
-		for (const auto& [seen, now] : ranges) {
-			const auto hits = collect(0u, ChangeNumber { seen }, ChangeNumber { now });
+		// Numbers reach a page within the window only; the clock makes them old there.
+		for (const auto passed : { 0uLL, 3uLL, u64 { changeWindow }, wrap - changeWindow - 2uLL, wrap }) {
+			const auto at = now + passed;
+			_clock.debugStartAt(ChangeNumber { at });
+			setRender(*components.back());
+			for (const auto seen : {
+				at - 1uLL,
+				at - 3uLL,
+				at,
+				at - changeWindow,
+				at - changeWindow - 1uLL,
+				at - changeWindow - 2uLL,
+				3uLL
+			}) {
+				const auto hits = collect(0u, ChangeNumber { seen }, ChangeNumber { at });
 
-			auto next = hits.begin();
-			for (const auto& entry : components) {
-				const auto transform = isNewer(entry->transformChanged(), ChangeNumber { seen }, ChangeNumber { now });
-				const auto render = isNewer(entry->renderChanged(), ChangeNumber { seen }, ChangeNumber { now });
-				if (not transform && not render) {
-					continue;
+				auto next = hits.begin();
+				for (const auto& entry : components) {
+					const auto transform = isNewer(
+						entry->transformChanged(),
+						ChangeNumber { seen },
+						ChangeNumber { at }
+					);
+					const auto render = isNewer(entry->renderChanged(), ChangeNumber { seen }, ChangeNumber { at });
+					if (not transform && not render) {
+						continue;
+					}
+
+					ASSERT_NE(next, hits.end());
+					EXPECT_EQ(next->component, entry.get());
+					EXPECT_EQ(next->kinds.transform, transform);
+					EXPECT_EQ(next->kinds.render, render);
+					++next;
 				}
-
-				ASSERT_NE(next, hits.end());
-				EXPECT_EQ(next->component, entry.get());
-				EXPECT_EQ(next->kinds.transform, transform);
-				EXPECT_EQ(next->kinds.render, render);
-				++next;
+				EXPECT_EQ(next, hits.end());
 			}
-			EXPECT_EQ(next, hits.end());
 		}
 	}
 
 	TEST_F(NumberStoreTest, CarriedNumberIsFoundOnAnUnchangedPage) {
 		const auto resident = component();
-		_store.acquire(*resident, _store.unchanged(), false);
+		_store.acquire(*resident, _store.unchanged(), _store.unchanged(), false);
 		NumberStore source { _clock };
 		const auto moving = family({});
 		CompactSet<ptr<HierarchyComponent>> set {};
@@ -223,7 +248,7 @@ namespace hg::test {
 		constexpr u32 workers = 4u;
 		Vector<uptr<HierarchyComponent>> components {};
 		for (u32 index = 0u; index < NumberPage::capacity; ++index) {
-			_store.acquire(*components.emplace_back(component()), _store.unchanged(), false);
+			_store.acquire(*components.emplace_back(component()), _store.unchanged(), _store.unchanged(), false);
 		}
 
 		for (u32 round = 0u; round < 50u; ++round) {
@@ -323,11 +348,11 @@ namespace hg::test {
 		acquire(*first, 1u, 1u);
 		_store.release(*first);
 		const auto unchanged = _store.unchanged();
-		_store.acquire(*second, unchanged, false);
+		_store.acquire(*second, unchanged, unchanged, false);
 
 		first->setLocalTransform(Transform({}, {}, math::vec3 { 2.F }));
 
-		EXPECT_EQ(second->transformChanged(), unchanged.transform);
+		EXPECT_EQ(second->transformChanged(), unchanged);
 		EXPECT_EQ(first->transformChanged(), 0u);
 	}
 
@@ -362,7 +387,7 @@ namespace hg::test {
 		const auto chain = family(parents);
 		const auto neighbour = component();
 		acquire(chain);
-		_store.acquire(*neighbour, _store.unchanged(), false);
+		_store.acquire(*neighbour, _store.unchanged(), _store.unchanged(), false);
 		static_cast<void>(_clock.advance());
 
 		chain.front()->setLocalTransform(Transform({}, {}, math::vec3 { 2.F }));
@@ -413,10 +438,10 @@ namespace hg::test {
 		const auto actor = family(std::array { 0u, 1u });
 		const auto unchanged = source.unchanged();
 		static_cast<void>(_clock.advance());
-		const auto now = static_cast<u32>(_clock.now().value);
-		source.acquire(*actor[0], ChangeNumbers { .transform = unchanged.transform, .render = now }, false);
-		source.acquire(*actor[1], unchanged, false);
-		source.acquire(*actor[2], unchanged, false);
+		const auto now = static_cast<StoredNumber>(_clock.now().value);
+		source.acquire(*actor[0], unchanged, now, false);
+		source.acquire(*actor[1], unchanged, unchanged, false);
+		source.acquire(*actor[2], unchanged, unchanged, false);
 		acquire(actor, &source);
 
 		EXPECT_EQ(changes(), (Vector<Change> { { actor[0].get(), false, true } }));
@@ -433,8 +458,8 @@ namespace hg::test {
 		acquire(pair);
 		const auto first = component();
 		const auto second = component();
-		_store.acquire(*first, _store.unchanged(), false);
-		_store.acquire(*second, _store.unchanged(), false);
+		_store.acquire(*first, _store.unchanged(), _store.unchanged(), false);
+		_store.acquire(*second, _store.unchanged(), _store.unchanged(), false);
 
 		static_cast<void>(_clock.advance());
 		pair[0]->setLocalTransform(Transform({}, {}, math::vec3 { 2.F }));
@@ -449,7 +474,7 @@ namespace hg::test {
 		// Leaves two free places at the end of the last group.
 		Vector<uptr<HierarchyComponent>> singles {};
 		for (u32 index = 0u; index < NumberPage::capacity - 2u; ++index) {
-			_store.acquire(*singles.emplace_back(component()), _store.unchanged(), false);
+			_store.acquire(*singles.emplace_back(component()), _store.unchanged(), _store.unchanged(), false);
 		}
 		const auto large = family(std::array { 0u, 1u });
 		acquire(large);
@@ -658,25 +683,220 @@ namespace hg::test {
 
 		// Takes the place behind the root, so the actor has to move.
 		const auto neighbour = component();
-		_store.acquire(*neighbour, _store.unchanged(), false);
+		_store.acquire(*neighbour, _store.unchanged(), _store.unchanged(), false);
 		for (const auto& entry : actor | std::views::drop(1)) {
 			set.insert(entry.get());
 			_store.append(*entry, ComponentRange::dynamic(set));
 			EXPECT_EQ(actor.front()->transformChanged(), number);
-			EXPECT_EQ(entry->transformChanged(), _store.unchanged().transform);
+			EXPECT_EQ(entry->transformChanged(), _store.unchanged());
 		}
 	}
 
-	TEST_F(NumberStoreTest, PageMayBeNewerOnlyUntilItsNewestChangeIsSeen) {
+	TEST_F(NumberStoreTest, OldNumberNeverLooksNewAgain) {
 		const auto subject = component();
-		EXPECT_FALSE(NumberStore::mayBeNewer(*subject, ChangeNumber { 0uLL }));
-
-		_clock.advance();
-		acquire(*subject, 0u, 0u);
+		acquire(*subject, _store.unchanged(), _store.unchanged());
 		setRender(*subject);
-		const auto written = _clock.now().value;
-		EXPECT_TRUE(NumberStore::mayBeNewer(*subject, ChangeNumber { written - 1uLL }));
-		EXPECT_FALSE(NumberStore::mayBeNewer(*subject, ChangeNumber { written }));
+		// Written in every step, so that its page is never skipped as unchanged.
+		const auto ticker = component();
+		acquire(*ticker, _store.unchanged(), _store.unchanged());
+
+		for (auto step = 0u; step < 70'000u; ++step) {
+			static_cast<void>(_clock.advance());
+			_store.refresh(_clock.now());
+			setRender(*ticker);
+			ASSERT_EQ(changes(), (Vector<Change> { { ticker.get(), false, true } })) << step;
+		}
+	}
+
+	TEST_F(NumberStoreTest, ReaderBeyondTheWindowGetsAll) {
+		const auto changed = component();
+		const auto resting = component();
+		_store.acquire(*changed, _store.unchanged(), _store.unchanged(), false);
+		_store.acquire(*resting, _store.unchanged(), _store.unchanged(), false);
+		const auto seen = _clock.advance();
+		changed->setLocalTransform(Transform({}, {}, math::vec3 { 2.F }));
+
+		const auto close = [this] {
+			static_cast<void>(_clock.advance());
+			_store.refresh(_clock.now());
+		};
+		for (auto step = 0u; step < changeWindow; ++step) {
+			close();
+		}
+		auto hits = collect(0u, seen, _clock.now());
+		ASSERT_EQ(hits.size(), 1uLL);
+		EXPECT_EQ(hits[0].component, changed.get());
+		EXPECT_FALSE(hits[0].kinds.render);
+
+		close();
+		hits = collect(0u, seen, _clock.now());
+		ASSERT_EQ(hits.size(), 2uLL);
+		for (const auto& hit : hits) {
+			EXPECT_TRUE(hit.kinds.transform);
+			EXPECT_TRUE(hit.kinds.render);
+		}
+	}
+
+	TEST_F(NumberStoreTest, MovedNumberNeverLooksNew) {
+		NumberStore other { _clock };
+		Vector<uptr<HierarchyComponent>> fillers {};
+		for (u32 at = 0u; at < NumberPage::capacity; ++at) {
+			other.acquire(*fillers.emplace_back(component()), other.unchanged(), other.unchanged(), false);
+		}
+
+		// One written component beside each place of the subject, so that neither page is skipped as unchanged.
+		const auto ticker = component();
+		acquire(*ticker, _store.unchanged(), _store.unchanged());
+		const auto otherTicker = component();
+		other.acquire(*otherTicker, other.unchanged(), other.unchanged(), false);
+
+		const auto subject = component();
+		CompactSet<ptr<HierarchyComponent>> set {};
+		set.insert(subject.get());
+		_store.acquire(ComponentRange::dynamic(set), nullptr);
+		const std::array<ptr<NumberStore>, 2uLL> stores { &_store, &other };
+
+		// Page 0 of one store and page 1 of the other: the number is never there when its page has its turn.
+		for (auto step = 0u; step < 70'000u; ++step) {
+			static_cast<void>(_clock.advance());
+			_store.refresh(_clock.now());
+			other.refresh(_clock.now());
+			const auto turn = _clock.now().value % ageInterval;
+			if (turn == ageInterval - 1uLL) {
+				other.acquire(ComponentRange::dynamic(set), &_store);
+
+			} else if (turn == 0uLL) {
+				_store.acquire(ComponentRange::dynamic(set), &other);
+			}
+			setRender(*ticker);
+			setRender(*otherTicker);
+			expectFound(stores, _clock.now(), { { ticker.get(), false, true }, { otherTicker.get(), false, true } });
+			ASSERT_FALSE(HasFailure()) << step;
+		}
+	}
+
+	TEST_F(NumberStoreTest, TurnsOfManyDomainsAreSpread) {
+		// The narrow interval is the one of 8 bit numbers.
+		for (const auto& [interval, limit] : { std::pair { ageInterval, 4u }, std::pair { 64u, 16u } }) {
+			Vector<u32> pages(interval, 0u);
+			for (u16 domain = 0u; domain < 1'000u; ++domain) {
+				++pages[NumberStore::turnOf(0u, DomainId { domain }, interval)];
+			}
+			EXPECT_LE(std::ranges::max(pages), limit) << interval;
+
+			for (u16 domain = 0u; domain < 1'000u; ++domain) {
+				const auto turn = NumberStore::turnOf(0u, DomainId { domain }, interval);
+				const auto next = NumberStore::turnOf(0u, DomainId { static_cast<u16>(domain + 1u) }, interval);
+				const auto ahead = (next + interval - turn) % interval;
+				ASSERT_GE(std::min(ahead, interval - ahead), interval / 4u) << domain;
+			}
+		}
+	}
+
+	TEST_F(NumberStoreTest, PageIsRefreshedOnceInItsTurn) {
+		constexpr DomainId domain { 1u };
+		NumberStore store { _clock, domain };
+		const auto subject = component();
+		store.acquire(*subject, store.unchanged(), store.unchanged(), false);
+
+		auto number = subject->transformChanged();
+		auto refreshed = 0u;
+		for (auto step = 0u; step < 3u * ageInterval; ++step) {
+			static_cast<void>(_clock.advance());
+			store.refresh(_clock.now());
+			if (subject->transformChanged() != number) {
+				number = subject->transformChanged();
+				++refreshed;
+				ASSERT_EQ(_clock.now().value % ageInterval, NumberStore::turnOf(0u, domain));
+			}
+		}
+		EXPECT_EQ(refreshed, 3u);
+	}
+
+	TEST_F(NumberStoreTest, ClockJumpLeavesNothingNew) {
+		const auto subject = component();
+		acquire(*subject, _store.unchanged(), _store.unchanged());
+		setRender(*subject);
+
+		const auto before = _clock.now();
+		_clock.debugStartAt(ChangeNumber { before.value + (1uLL << 32u) });
+		_store.refreshAll(before, _clock.now());
+		// Written after the jump, so that the page is searched.
+		const auto ticker = component();
+		acquire(*ticker, _store.unchanged(), _store.unchanged());
+		setRender(*ticker);
+
+		const auto hits = collect(0u, ChangeNumber { _clock.now().value - changeWindow }, _clock.now());
+		ASSERT_EQ(hits.size(), 1uLL);
+		EXPECT_EQ(hits[0].component, ticker.get());
+	}
+
+	TEST_F(NumberStoreTest, NumberAtTheLowerEdgeOfTheWindowSurvivesItsTurn) {
+		// The page has its turn when the number is exactly `changeWindow` old.
+		constexpr auto turn = (changeWindow / ageInterval + 1u) * ageInterval;
+		_clock.debugStartAt(ChangeNumber { turn - changeWindow });
+		const auto subject = component();
+		acquire(*subject, _store.unchanged(), _store.unchanged());
+		setRender(*subject);
+		const auto written = _clock.now();
+
+		for (auto step = 0u; step < changeWindow; ++step) {
+			static_cast<void>(_clock.advance());
+			_store.refresh(_clock.now());
+		}
+		ASSERT_EQ(_clock.now().value % ageInterval, NumberStore::turnOf(0u, DomainId {}));
+
+		const auto hits = collect(0u, ChangeNumber { written.value - 1uLL }, _clock.now());
+		ASSERT_EQ(hits.size(), 1uLL);
+		EXPECT_TRUE(hits[0].kinds.render);
+	}
+
+	TEST_F(NumberStoreTest, RefreshKeepsNumbersWrittenBesideIt) {
+		constexpr auto rounds = 10'000u;
+		// Far enough apart that the numbers of the last round are too old.
+		constexpr auto step = u64 { (changeWindow / ageInterval + 1u) * ageInterval };
+		Vector<uptr<HierarchyComponent>> residents {};
+		for (u32 at = 0u; at < NumberPage::capacity; ++at) {
+			acquire(*residents.emplace_back(component()), _store.unchanged(), _store.unchanged());
+		}
+		// Fill further pages while the store is refreshed.
+		Vector<uptr<HierarchyComponent>> created {};
+		for (u32 round = 0u; round < rounds; ++round) {
+			created.push_back(component());
+		}
+
+		std::atomic<u32> started { 0u };
+		std::atomic<u32> finished { 0u };
+		auto lost = 0uLL;
+		{
+			const std::jthread writer {
+				[&] {
+					for (u32 round = 1u; round <= rounds; ++round) {
+						while (started.load() != round) {}
+						acquire(*created[round - 1u], _store.unchanged(), _store.unchanged());
+						setRender(*created[round - 1u]);
+						for (const auto& entry : residents) {
+							setRender(*entry);
+						}
+						finished.store(round);
+					}
+				}
+			};
+			for (u32 round = 1u; round <= rounds; ++round) {
+				_clock.debugStartAt(ChangeNumber { round * step });
+				const auto fresh = static_cast<StoredNumber>(_clock.now().value);
+				started.store(round);
+				_store.refresh(_clock.now());
+				_store.refreshAll(_clock.now(), _clock.now());
+				while (finished.load() != round) {}
+
+				lost += created[round - 1u]->renderChanged() != fresh;
+				for (const auto& entry : residents) {
+					lost += entry->renderChanged() != fresh;
+				}
+			}
+		}
+		EXPECT_EQ(lost, 0uLL);
 	}
 
 	TEST_F(NumberStoreTest, RebindFollowsAComponentMovedBytewise) {
@@ -687,7 +907,7 @@ namespace hg::test {
 		const auto placeless = component();
 
 		_clock.advance();
-		acquire(*from, 0u, 0u);
+		acquire(*from, _store.unchanged(), _store.unchanged());
 		setRender(*from);
 		std::memcpy(memory.data() + sizeof(HierarchyComponent), from, sizeof(HierarchyComponent));
 
@@ -697,14 +917,14 @@ namespace hg::test {
 		NumberStore::rebind(ComponentRange::dynamic(moved), sizeof(HierarchyComponent));
 
 		EXPECT_EQ(changes(), (Vector<Change> { Change { to, false, true } }));
-		EXPECT_FALSE(NumberStore::mayBeNewer(*from, ChangeNumber { 0uLL }));
-		EXPECT_FALSE(NumberStore::mayBeNewer(*placeless, ChangeNumber { 0uLL }));
+		EXPECT_FALSE(NumberStore::hasPlace(*from));
+		EXPECT_FALSE(NumberStore::hasPlace(*placeless));
 		std::destroy_at(to);
 	}
 
 	TEST_F(NumberStoreTest, FirstAndLastPlaceLeadToTheirPage) {
 		const auto page = make_uptr<NumberPage>();
-		EXPECT_EQ(&NumberPage::of(page->numbers.front()), page.get());
-		EXPECT_EQ(&NumberPage::of(page->numbers.back()), page.get());
+		EXPECT_EQ(&NumberPage::of(page->numbers.front().front()), page.get());
+		EXPECT_EQ(&NumberPage::of(page->numbers.back().back()), page.get());
 	}
 }
