@@ -36,12 +36,7 @@ void DirectionalLightModel::create(const ptr<render::RenderSceneSystem> system_)
 
 		/**/
 
-		const GlslLight storeLight {
-			math::fvec4 { origin->getLuminance(), 0.F },
-			math::fvec4 { math::vec3_zero, 0.F },
-			math::fvec4 { origin->getDirection().rotated(math::vec3_down), 0.F },
-			0.F
-		};
+		const auto storeLight = makeDirectionalLight(origin->getLuminance(), origin->getDirection().rotated(math::vec3_down));
 
 		/**/
 
@@ -58,12 +53,7 @@ void DirectionalLightModel::update(const ptr<render::RenderSceneSystem> system_)
 
 	/**/
 
-	const GlslLight storeLight {
-		math::fvec4 { origin->getLuminance(), 0.F },
-		math::fvec4 { math::vec3_zero, 0.F },
-		math::fvec4 { origin->getDirection().rotated(math::vec3_down), 0.F },
-		0.F
-	};
+	const auto storeLight = makeDirectionalLight(origin->getLuminance(), origin->getDirection().rotated(math::vec3_down));
 
 	/**/
 

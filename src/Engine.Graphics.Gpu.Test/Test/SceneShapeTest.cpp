@@ -381,11 +381,7 @@ namespace hg::test::gpu {
 		}
 
 		graphics::GlslLight TwoSlotScene::litLight() {
-			auto light = graphics::GlslLight {};
-			light.luminance = math::fvec4 { 1.F, 1.F, 1.F, 1.F };
-			light.direction = math::fvec4 { FixedCamera {}.light.x, FixedCamera {}.light.y, FixedCamera {}.light.z, 0.F };
-			light.limit = 0.F;
-			return light;
+			return graphics::makeDirectionalLight({ 1.F, 1.F, 1.F }, FixedCamera {}.light);
 		}
 	}
 
@@ -1261,11 +1257,7 @@ namespace hg::test::gpu {
 			auto pool = graphics::SparseInstancePooled<graphics::GlslLight> { device() };
 			pool.setup(sceneLightCapacity);
 			if (pooled_) {
-				auto light = graphics::GlslLight {};
-				light.luminance = math::fvec4 { 0.F, 0.F, 0.F, 1.F };
-				light.direction = math::fvec4 { FixedCamera {}.light.x, FixedCamera {}.light.y, FixedCamera {}.light.z, 0.F };
-				light.limit = 0.F;
-				pool.write(0uL, light);
+				pool.write(0uL, graphics::makeDirectionalLight({}, FixedCamera {}.light));
 				auto uploads = pool.takeUploads();
 				scene.imports["sceneLights"] = ImportedResource {
 					DeviceResource {

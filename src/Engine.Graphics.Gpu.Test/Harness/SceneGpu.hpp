@@ -282,10 +282,7 @@ namespace hg::test::gpu {
 				inputs.draws.push_back(SceneDraw { &cube.vertexView, &cube.indexView, 36uL, 0uL, effect });
 				inputs.instanceCount = 1uL;
 
-				graphics::GlslLight light {};
-				light.luminance = math::fvec4 { 3.F, 3.F, 3.F, 1.F };
-				light.direction = math::fvec4 { light_.x, light_.y, light_.z, 0.F };
-				light.limit = 0.F;
+				const auto light = graphics::makeDirectionalLight({ 3.F, 3.F, 3.F }, light_);
 				std::memcpy(lights.words().data(), &light, sizeof(light));
 				inputs.lightInfo.lightCount = 1uL;
 
