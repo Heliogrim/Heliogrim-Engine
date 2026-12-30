@@ -492,6 +492,24 @@ namespace hg::test {
 		EXPECT_TRUE(input->state().isFocus());
 	}
 
+	TEST_F(InputText, MissingSlotDropsTypedText) {
+		focusWith("abc");
+		auto changes = 0u;
+		discard = input->onInputChange([&changes](const auto&) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+		text("x");
+
+		input->onBindingMissing(attr::InputData::value, true);
+		tick(window);
+		router.blur(window);
+
+		EXPECT_EQ(changes, 0u);
+		EXPECT_EQ(input->value(), "abc");
+		EXPECT_FALSE(input->isDirty());
+	}
+
 	TEST_F(InputText, SettleWithoutEditIsSilent) {
 		focusWith("abc");
 		auto changes = 0u;
