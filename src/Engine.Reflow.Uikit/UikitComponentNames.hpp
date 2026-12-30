@@ -151,6 +151,13 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto fieldRowMessage = "field-row-message"sv;
 		constexpr static auto codeLinkLine = "code-link-line"sv;
 		constexpr static auto codeLinkIcon = "code-link-icon"sv;
+		constexpr static auto vectorTab = "vector-tab"sv;
+		constexpr static auto vectorTabX = "vector-tab-x"sv;
+		constexpr static auto vectorTabY = "vector-tab-y"sv;
+		constexpr static auto vectorTabZ = "vector-tab-z"sv;
+		constexpr static auto vectorTabText = "vector-tab-text"sv;
+		constexpr static auto vectorLink = "vector-link"sv;
+		constexpr static auto vectorLinkIcon = "vector-link-icon"sv;
 
 		constexpr static auto dialogScrim = "dialog-scrim"sv;
 		constexpr static auto dialogCard = "dialog-card"sv;

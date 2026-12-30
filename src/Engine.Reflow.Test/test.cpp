@@ -164,23 +164,6 @@ namespace ReflowModule {
 		generic_test_empty<engine::reflow::uikit::InputToggle>(*this);
 	}
 
-	// Fenced: InputVec<T>::prepare() no longer compiles (make_sptr<InputFloat>() has no default ctor, InputFloat::_callback is gone).
-	#if FALSE
-
-	TEST_F(LayoutingBoxFixture, EmptyUikitInputVec3) {
-		generic_test_empty<engine::reflow::uikit::InputVec3>(*this);
-	}
-
-	TEST_F(LayoutingBoxFixture, EmptyUikitInputUiVec2) {
-		generic_test_empty<engine::reflow::uikit::InputUiVec2>(*this);
-	}
-
-	TEST_F(LayoutingBoxFixture, EmptyUikitInputUiVec3) {
-		generic_test_empty<engine::reflow::uikit::InputUiVec3>(*this);
-	}
-
-	#endif
-
 	/**/
 
 	static void fixSize(ref<engine::reflow::uikit::BoxLayout> box_, const math::vec2 size_) {

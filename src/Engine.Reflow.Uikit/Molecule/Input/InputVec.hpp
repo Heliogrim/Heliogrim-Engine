@@ -1,8 +1,8 @@
 #pragma once
 
-#include "../../Atom/Layout/HorizontalLayout.hpp"
-#include "./InputFloat.hpp"
-#include "./InputIntegral.hpp"
+#include "InputFloat.hpp"
+#include "../../Atom/Atom.hpp"
+#include "../../Exp/ActionButton.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -10,321 +10,139 @@ import Engine.Reflow;
 #endif
 
 namespace hg::engine::reflow::uikit {
-	template <typename VectorType_>
+	struct InputVecDataAttributes final :
+		public engine::reflow::DataAttributes<
+			engine::reflow::NamedAttribute<engine::reflow::attr::InputData::value, engine::reflow::DataAttribute<math::dvec3>>
+		> {
+		using DataAttributes::DataAttributes;
+	};
+
+	/**
+	 * The limits for axis idx_ of a linked vector: limits_, narrowed so that the other axes, scaled by the same factor
+	 * from before_, stay inside limits_. Axes which are 0 or already outside do not narrow them.
+	 */
+	[[nodiscard]] extern math::dvec2 linkedLimits(
+		ref<const math::dvec3> before_,
+		const u32 idx_,
+		const u32 axes_,
+		const math::dvec2 limits_
+	) noexcept;
+}
+
+namespace hg::engine::reflow::uikit {
+	/**
+	 * Two or three number fields behaving as one input. With two axes z is always 0.
+	 */
 	class InputVec :
-		public engine::reflow::Input<VectorType_> {
-	public:
-		using this_type = InputVec<VectorType_>;
-		using input_type = typename engine::reflow::Input<VectorType_>::input_type;
-
-		using vector_type = VectorType_;
-		using vector_value_base_type = typename vector_type::value_type;
-
-		using input_widget_type = std::conditional_t<
-			std::is_integral_v<vector_value_base_type>,
-			InputIntegral,
-			InputFloat
-		>;
-
-		constexpr inline static u64 vector_dim { sizeof(vector_type) / sizeof(vector_value_base_type) };
-
-	protected:
-		InputVec() :
-			engine::reflow::Input<VectorType_>(
-				make_sptr<engine::reflow::uikit::HorizontalLayout>(),
-				engine::reflow::ReflowClassList {},
-				nullptr
-			),
-			_content(
-				std::static_pointer_cast<engine::reflow::uikit::HorizontalLayout>(engine::reflow::CompoundWidget::_children.getChild())
-			) {
-			prepare();
-		}
+		public InheritMeta<InputVec, engine::reflow::Input<math::dvec3>>,
+		public engine::reflow::uikit::Atom<InputVecDataAttributes, void, void> {
+	private:
+		friend SharedPtr<InputVec> makeInputVec(const u32, const StringView, SharedPtr<Widget>);
 
 	public:
-		~InputVec() override = default;
+		using this_type = InputVec;
+		using value_type = math::dvec3;
 
 	public:
-		[[nodiscard]] string getTag() const noexcept override {
-			return std::format(R"(InputVec[{}] <{:#x}>)", vector_dim, reinterpret_cast<u64>(this));
-		}
+		InputVec(
+			mref<SharedPtr<Widget>> content_,
+			Vector<SharedPtr<engine::reflow::uikit::InputFloat>> inputs_,
+			mref<SharedPtr<engine::reflow::uikit::ActionButton>> link_
+		);
 
-		// The component inputs are the tab stops, the vector itself is not.
-		[[nodiscard]] bool isFocusable() const noexcept override {
-			return false;
-		}
-
-	public:
-		void prepare() {
-			::hg::assertd(static_cast<bool>(_content));
-
-			_content->template set<engine::reflow::attr::BoxLayout::maxWidth>({ engine::reflow::ReflowUnitType::eRelative, 1.F });
-			_content->template set<engine::reflow::attr::BoxLayout::minHeight>({ engine::reflow::ReflowUnitType::eAbsolute, 20.F });
-			_content->template set<engine::reflow::attr::BoxLayout::maxHeight>({ engine::reflow::ReflowUnitType::eAbsolute, 20.F });
-			_content->template set<engine::reflow::attr::FlexLayout::colGap>(4.F);
-			_content->template set<engine::reflow::attr::FlexLayout::rowGap>(8.F);
-			_content->template set<engine::reflow::attr::FlexLayout::justify>(engine::reflow::ReflowSpacing::eSpaceBetween);
-
-			/**/
-
-			for (u64 i = 0uLL; i < vector_dim; ++i) {
-				_labels[i] = make_sptr<engine::reflow::uikit::Text>();
-				_inputs[i] = make_sptr<input_widget_type>();
-			}
-
-			/**/
-
-			for (u64 i { 0uLL }; i < vector_dim; ++i) {
-				_inputs[i]->_callback = [this](auto) {
-					this->onInternalChange();
-				};
-			}
-
-			/**/
-
-			storeContent();
-		}
-
-	protected:
-		sptr<engine::reflow::uikit::HorizontalLayout> _content;
-
-	public:
-		void enable() override {
-			for (const auto& input : _inputs) {
-				input->enable();
-			}
-		}
-
-		void disable() override {
-			for (const auto& input : _inputs) {
-				input->disable();
-			}
-		}
-
-		void markAsDirty() override {
-			for (const auto& input : _inputs) {
-				input->markAsDirty();
-			}
-		}
-
-		void markAsPristine() override {
-			for (const auto& input : _inputs) {
-				input->markAsPristine();
-			}
-		}
-
-		void markAsTouched() override {
-			for (const auto& input : _inputs) {
-				input->markAsTouched();
-			}
-		}
-
-		void markAsUntouched() override {
-			for (const auto& input : _inputs) {
-				input->markAsUntouched();
-			}
-		}
-
-		void reset() override {
-			for (const auto& input : _inputs) {
-				input->reset();
-			}
-		}
-
-		void updateValueAndValidity(const bool propagate_, const bool emit_) override {
-			for (const auto& input : _inputs) {
-				input->updateValueAndValidity(true, emit_);
-			}
-		}
-
-	public:
-		template <size_t Index_>
-		void unwindInputs(
-			const ptr<const sptr<input_widget_type>> inputs_,
-			ptr<vector_value_base_type> dst_
-		) const {
-			if constexpr (Index_ > 0) {
-				dst_[Index_ - 1] = static_cast<vector_value_base_type>(inputs_[Index_ - 1]->value());
-				unwindInputs<Index_ - 1>(inputs_, dst_);
-			}
-		}
-
-		[[nodiscard]] VectorType_ value() const noexcept override {
-			VectorType_ value {};
-			unwindInputs<vector_dim>(_inputs.data(), &(value[0]));
-			return value;
-		}
-
-		template <size_t Index_>
-		void unwindStore(const ptr<sptr<input_widget_type>> inputs_, ptr<vector_value_base_type> src_) {
-			if constexpr (Index_ > 0) {
-				inputs_[Index_ - 1]->setValue(src_[Index_ - 1]);
-				unwindStore<Index_ - 1>(inputs_, src_);
-			}
-		}
-
-		void setValue(cref<VectorType_> value_) {
-			auto tmp { value_ };
-			unwindStore<vector_dim>(_inputs.data(), &(tmp[0]));
-		}
+		~InputVec() override;
 
 	private:
-	public:
-		std::function<void(input_type)> _callback = nullptr;
+		Vector<SharedPtr<engine::reflow::uikit::InputFloat>> _inputs;
+		SharedPtr<engine::reflow::uikit::ActionButton> _link;
 
-		void onInternalChange() {
-
-			if (not _callback) {
-				return;
-			}
-
-			const auto val { value() };
-			_callback(val);
-		}
-
-	protected:
-		void clearContent() {
-
-			if (not _content) {
-				return;
-			}
-
-			if (not::hg::engine::reflow::CompoundWidget::_children.empty()) {
-				::hg::engine::reflow::CompoundWidget::_children.clear();
-			}
-
-			_content->setParent(nullptr);
-			_content->clearChildren();
-		}
-
-		void storeContent() {
-
-			using namespace ::hg::engine::reflow;
-
-			if (not _content) {
-				return;
-			}
-
-			if (::hg::engine::reflow::CompoundWidget::_children.empty()) {
-				::hg::engine::reflow::CompoundWidget::_children.push_back(_content);
-			}
-
-			const auto frac = 1.F / ((float)vector_dim);
-
-			for (u64 i { 0uLL }; i < vector_dim; ++i) {
-
-				const auto& label { _labels[i] };
-				const auto& input { _inputs[i] };
-
-				/**/
-
-				auto wrapper = make_sptr<uikit::HorizontalLayout>();
-				wrapper->template set<engine::reflow::attr::BoxLayout::minWidth>({ ReflowUnitType::eRelative, frac });
-				wrapper->template set<engine::reflow::attr::BoxLayout::maxWidth>({ ReflowUnitType::eRelative, frac });
-				wrapper->template set<engine::reflow::attr::BoxLayout::minHeight>({ ReflowUnitType::eAbsolute, 20.F });
-				wrapper->template set<engine::reflow::attr::BoxLayout::maxHeight>({ ReflowUnitType::eAbsolute, 20.F });
-				wrapper->template set<engine::reflow::attr::FlexLayout::rowGap>(4.F);
-
-				/**/
-
-				wrapper->addChild(label);
-				wrapper->addChild(input);
-
-				_content->addChild(wrapper);
-			}
-		}
-
-	protected:
-		Array<sptr<engine::reflow::uikit::Text>, vector_dim> _labels;
-		Array<sptr<input_widget_type>, vector_dim> _inputs;
+		Array<String, 3> _axisMessages;
+		math::dvec2 _limits;
+		// The vector from before a linked edit, while it runs
+		Opt<value_type> _before;
+		bool _linked = false;
+		// The axis events are ignored (reset) or ignore the link (resetAxis)
+		bool _silent = false;
+		bool _isolated = false;
+		// Whether the link acts, decided between edits
+		bool _linkActs = false;
 
 	public:
-		[[nodiscard]] cref<string> getLabel(const u64 idx_) const noexcept {
-			return _labels[idx_]->getText();
-		}
+		[[nodiscard]] string getTag() const noexcept override;
 
-		void setLabel(const u64 idx_, cref<string> label_) {
-			_labels[idx_]->setText(label_);
-		}
+		[[nodiscard]] bool isFocusable() const noexcept override;
 
 	public:
-		void render(
-			const ptr<engine::reflow::ReflowCommandBuffer> cmd_
-		) override {
-			_content->render(cmd_);
-		}
+		[[nodiscard]] bool shouldTick() const noexcept override;
+
+		void tick() override;
 
 	public:
-		[[nodiscard]] engine::reflow::PrefetchSizing prefetchSizing(
-			engine::reflow::ReflowAxis axis_,
-			ref<const engine::reflow::ReflowState> state_
-		) const override {
-			_content->setParent(const_cast<this_type*>(this)->shared_from_this());
-			return {
-				_content->getLayoutState().prefetchMinSize,
-				_content->getLayoutState().prefetchSize
-			};
-		}
+		[[nodiscard]] SharedPtr<engine::reflow::uikit::InputFloat> axis(const u32 idx_) const noexcept;
 
-		engine::reflow::PassPrefetchSizing passPrefetchSizing(
-			engine::reflow::ReflowAxis axis_,
-			ref<const engine::reflow::ReflowPassState> passState_
-		) const override {
-			return _content->passPrefetchSizing(axis_, passState_);
-		};
+		// Null without a link icon
+		[[nodiscard]] SharedPtr<engine::reflow::uikit::ActionButton> linkButton() const noexcept;
 
-		void computeSizing(
-			engine::reflow::ReflowAxis axis_,
-			ref<const engine::reflow::ReflowPassState> passState_
-		) override {
-			_content->getLayoutState().computeSize = passState_.computeSize;
-		}
+		[[nodiscard]] value_type value() const noexcept override;
 
-		void applyLayout(ref<engine::reflow::ReflowState> state_) override {
-			const auto childState = state_.getStateOf(_content);
-			childState->layoutOffset = this->getLayoutState().layoutOffset;
-			childState->layoutSize = this->getLayoutState().layoutSize;
-		}
+		void setValue(ref<const value_type> next_);
 
-		[[nodiscard]] math::fvec2 getShrinkFactor() const noexcept override {
-			return _content->getShrinkFactor();
-		}
+		void setDefaultValue(Opt<value_type> default_) override;
 
-		[[nodiscard]] math::fvec2 getGrowFactor() const noexcept override {
-			return _content->getGrowFactor();
-		}
+		void setMixed(const u32 idx_, const bool mixed_);
+
+		// One axis to its default with one commit, ignoring the link; no commit if it is there already
+		void resetAxis(const u32 idx_);
+
+		void setLinked(const bool linked_);
+
+		[[nodiscard]] bool isLinked() const noexcept;
+
+		void setLimits(const f64 min_, const f64 max_);
+
+		void setStep(const f64 step_);
+
+		[[nodiscard]] bool isMixed() const noexcept override;
+
+		[[nodiscard]] bool isChanged() const noexcept override;
+
+		[[nodiscard]] bool isEditing() const noexcept override;
+
+		[[nodiscard]] bool defersBinding(const StringView slot_) const noexcept override;
+
+	public:
+		void onBindingMissing(const StringView slot_, const bool missing_) override;
+
+		void enable() override;
+
+		void disable() override;
+
+		void setReadOnly(const bool readOnly_) override;
+
+	public:
+		void reset() override;
+
+		[[nodiscard]] listen_handle_type onInputChange(listen_fn_type<engine::reflow::InputChangeEvent> listenFn_);
+
+	private:
+		void onAxisInput(const u32 idx_, const engine::reflow::InputChangePhase phase_);
+
+		// The other axes follow the factor of axis idx_
+		void scaleOthers(const u32 idx_, ref<const value_type> before_, ref<value_type> next_);
+
+		void writeSlot(ref<const value_type> next_);
+
+		// Gives every axis its limits and the link button its state
+		void updateLink();
+
+		[[nodiscard]] bool isScrubbing() const noexcept;
 	};
 
-	class InputVec3 :
-		public InputVec<math::vec3> {
-	public:
-		using this_type = InputVec3;
+	/**/
 
-	public:
-		InputVec3() = default;
-
-		~InputVec3() override = default;
-	};
-
-	class InputUiVec2 :
-		public InputVec<math::uivec2> {
-	public:
-		using this_type = InputUiVec2;
-
-	public:
-		InputUiVec2() = default;
-
-		~InputUiVec2() override = default;
-	};
-
-	class InputUiVec3 :
-		public InputVec<math::uivec3> {
-	public:
-		using this_type = InputUiVec3;
-
-	public:
-		InputUiVec3() = default;
-
-		~InputUiVec3() override = default;
-	};
+	[[nodiscard]] extern SharedPtr<InputVec> makeInputVec(
+		const u32 axes_,
+		const StringView unit_ = {},
+		SharedPtr<Widget> link_ = nullptr
+	);
 }
