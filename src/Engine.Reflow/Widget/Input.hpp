@@ -127,13 +127,13 @@ namespace hg::engine::reflow {
 		Opt<input_type> _default = None;
 
 	public:
-		void setDefaultValue(Opt<input_type> default_) {
+		virtual void setDefaultValue(Opt<input_type> default_) {
 			_default = ::hg::move(default_);
 		}
 
 		[[nodiscard]] virtual input_type value() const noexcept = 0;
 
-		[[nodiscard]] bool isMixed() const noexcept {
+		[[nodiscard]] virtual bool isMixed() const noexcept {
 			return _mixed;
 		}
 

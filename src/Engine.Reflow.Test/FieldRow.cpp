@@ -4,6 +4,8 @@
 
 #include <Engine.Reflow.Uikit/Exp/ActionButton.hpp>
 #include <Engine.Reflow.Uikit/Molecule/Input/FieldRow.hpp>
+#include <Engine.Reflow.Uikit/Molecule/Input/InputDropdown.hpp>
+#include <Engine.Reflow.Uikit/Molecule/Input/UnitField.hpp>
 
 #include "RouterFixture.hpp"
 
@@ -35,12 +37,27 @@ namespace hg::test {
 		}
 	};
 
+	class MessageSource :
+		public uikit::InputFloat {
+	public:
+		using uikit::InputFloat::InputFloat;
+
+	public:
+		void note(const StringView note_) {
+			settleMessage(String { note_ });
+		}
+	};
+
 	class FieldRow :
 		public RouterFixture {
 	public:
 		sptr<uikit::VerticalLayout> host;
 		sptr<uikit::InputFloat> input;
 		sptr<uikit::FieldRow> row;
+
+		sptr<uikit::InputFloat> number;
+		sptr<uikit::InputDropdown> unit;
+		Vector<String> order;
 
 	public:
 		void SetUp() override {
@@ -69,6 +86,37 @@ namespace hg::test {
 			root->addChild(host);
 			mount(root);
 			tick(window);
+		}
+
+		// Number (default 10) and unit (default 0) in one row, both unchanged; order records their commits.
+		// The recorders pass the event on, so a test can add a listener of its own
+		void buildUnitRow() {
+			number = uikit::makeInputFloat();
+			number->setDefaultValue(SomeVal<f64>(10.));
+			number->setValue(10.);
+			unit = uikit::makeInputDropdown(Vector<String> { "m", "cm" });
+			unit->setDefaultValue(SomeVal<u32>(0u));
+
+			row = uikit::makeFieldRow(
+				"Intensity",
+				Vector<SharedPtr<InputBase>> { number, unit },
+				uikit::makeUnitField(number, unit)
+			);
+			host->addChild(row);
+			tick(window);
+
+			::hg::discard = number->onInputChange([this](ref<const InputChangeEvent>) {
+				order.emplace_back("number");
+				return EventResponse::eUnhandled;
+			});
+			::hg::discard = unit->onInputChange([this](ref<const InputChangeEvent>) {
+				order.emplace_back("unit");
+				return EventResponse::eUnhandled;
+			});
+		}
+
+		[[nodiscard]] static bool showsDot(ref<const uikit::FieldRow> row_) {
+			return not row_.label()->children()->front()->children()->empty();
 		}
 
 		void commit(const StringView text_) {
@@ -103,6 +151,28 @@ namespace hg::test {
 			return row->controlColumn()->children()->size();
 		}
 	};
+
+	TEST_F(FieldRow, RowFillsItsColumn) {
+		const auto vec = uikit::makeInputVec(3u, "m", make_sptr<uikit::Image>());
+		const auto filled = uikit::makeFieldRow("Position", vec);
+		const auto column = make_sptr<uikit::VerticalLayout>();
+		column->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, 300.F });
+		column->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, 300.F });
+		column->addChild(filled);
+		filled->setParent(column);
+		window->setClientSize(math::vec2 { 400.F, 240.F });
+
+		mount(column);
+		tick(window);
+
+		const auto& outer = filled->getLayoutState();
+		EXPECT_FLOAT_EQ(outer.layoutSize.x, 300.F);
+		for (u32 i = 0u; i < 3u; ++i) {
+			const auto& axis = vec->axis(i)->getLayoutState();
+			EXPECT_GT(axis.layoutSize.x, 0.F) << i;
+			EXPECT_LE(axis.layoutOffset.x + axis.layoutSize.x, outer.layoutOffset.x + outer.layoutSize.x) << i;
+		}
+	}
 
 	TEST_F(FieldRow, MessageTakesSpaceOnlyWhenShown) {
 		const auto before = height();
@@ -281,5 +351,148 @@ namespace hg::test {
 		EXPECT_EQ(plain->label(), nullptr);
 		ASSERT_EQ(plain->controlColumn()->children()->size(), 1uz);
 		EXPECT_EQ(plain->controlColumn()->children()->front(), control);
+	}
+
+	TEST_F(FieldRow, AnyChangedInputShowsTheDot) {
+		buildUnitRow();
+		EXPECT_FALSE(showsDot(*row));
+
+		number->setValue(11.);
+		row->label()->tick();
+		EXPECT_TRUE(showsDot(*row));
+
+		number->setValue(10.);
+		unit->setValue(1u);
+		row->label()->tick();
+		EXPECT_TRUE(showsDot(*row));
+
+		unit->setValue(0u);
+		row->label()->tick();
+		EXPECT_FALSE(showsDot(*row));
+	}
+
+	TEST_F(FieldRow, OneResetCoversNumberAndUnit) {
+		buildUnitRow();
+		unit->setValue(1u);
+		row->label()->tick();
+		EXPECT_TRUE(showsDot(*row));
+
+		row->label()->resetButton()->onClick();
+		// The number was not changed
+		EXPECT_EQ(order, (Vector<String> { "unit" }));
+		row->label()->tick();
+		EXPECT_FALSE(showsDot(*row));
+
+		order.clear();
+		number->setValue(11.);
+		unit->setValue(1u);
+		row->label()->resetButton()->onClick();
+		EXPECT_EQ(order, (Vector<String> { "unit", "number" }));
+		EXPECT_EQ(number->value(), 10.);
+		EXPECT_EQ(unit->value(), 0u);
+	}
+
+	TEST_F(FieldRow, ResetAsksTheNumberAfterTheUnitConvertedIt) {
+		buildUnitRow();
+		number->setValue(1000.);
+		unit->setValue(1u);
+		::hg::discard = unit->onInputChange([this](ref<const InputChangeEvent>) {
+			number->setValue(10.);
+			return EventResponse::eConsumed;
+		});
+		order.clear();
+
+		row->label()->resetButton()->onClick();
+
+		EXPECT_EQ(order, (Vector<String> { "unit" }));
+		EXPECT_EQ(number->value(), 10.);
+	}
+
+	TEST_F(FieldRow, ResetSurvivesAListenerDroppingTheRow) {
+		buildUnitRow();
+		number->setValue(11.);
+		unit->setValue(1u);
+		// As the dispatch of a click does, the button outlives its own call
+		const auto button = row->label()->resetButton();
+		const auto weak = wptr<uikit::FieldRow> { row };
+		::hg::discard = unit->onInputChange([this](ref<const InputChangeEvent>) {
+			host->removeChild(row);
+			row.reset();
+			return EventResponse::eConsumed;
+		});
+
+		button->onClick();
+
+		EXPECT_TRUE(weak.expired());
+		EXPECT_EQ(order, (Vector<String> { "unit", "number" }));
+		EXPECT_EQ(number->value(), 10.);
+	}
+
+	TEST_F(FieldRow, ResetSkipsReadOnlyInputs) {
+		buildUnitRow();
+		number->setValue(11.);
+		unit->setValue(1u);
+		unit->setReadOnly(true);
+		hover(*number);
+		row->label()->tick();
+		EXPECT_TRUE(row->label()->resetButton()->isEnabled());
+
+		row->label()->resetButton()->onClick();
+		EXPECT_EQ(order, (Vector<String> { "number" }));
+		EXPECT_EQ(unit->value(), 1u);
+
+		// Still changed, but nothing left to reset
+		row->label()->tick();
+		EXPECT_TRUE(showsDot(*row));
+		EXPECT_FALSE(row->label()->resetButton()->isEnabled());
+	}
+
+	TEST_F(FieldRow, FirstMessageIsShown) {
+		const auto make = [] {
+			return make_sptr<MessageSource>(
+				make_sptr<uikit::Stack>(),
+				make_sptr<uikit::Text>(),
+				make_sptr<uikit::Text>()
+			);
+		};
+		const auto first = make();
+		const auto second = make();
+		const auto own = uikit::makeFieldRow("Label", Vector<SharedPtr<InputBase>> { first, second }, nullptr);
+		EXPECT_EQ(own->controlColumn()->children()->front(), first);
+
+		second->note("second");
+		own->tick();
+		EXPECT_EQ(own->messageText()->getText(), "second");
+
+		first->note("first");
+		EXPECT_TRUE(own->shouldTick());
+		own->tick();
+		EXPECT_EQ(own->messageText()->getText(), "first");
+
+		first->note({});
+		second->note({});
+		own->tick();
+		EXPECT_EQ(own->controlColumn()->children()->size(), 1uz);
+	}
+
+	TEST_F(FieldRow, LabelClickGoesToTheFirstInput) {
+		const auto make = [] {
+			return make_sptr<ClickCounter>(
+				make_sptr<uikit::Stack>(),
+				make_sptr<uikit::Text>(),
+				make_sptr<uikit::Text>()
+			);
+		};
+		const auto first = make();
+		const auto second = make();
+		row = uikit::makeFieldRow("Label", Vector<SharedPtr<InputBase>> { first, second }, nullptr);
+		host->addChild(row);
+		size(row->label()->labelText(), 20.F);
+		tick(window);
+
+		click(*row->label()->labelText());
+
+		EXPECT_EQ(first->clicks, 1u);
+		EXPECT_EQ(second->clicks, 0u);
 	}
 }

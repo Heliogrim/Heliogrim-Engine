@@ -12,9 +12,9 @@ import Engine.Reflow;
 using namespace hg::engine::reflow;
 using namespace hg;
 
-uikit::FieldRow::FieldRow(wptr<InputBase> input_) :
+uikit::FieldRow::FieldRow(Vector<wptr<InputBase>> inputs_) :
 	InheritMeta(),
-	_input(::hg::move(input_)) {}
+	_inputs(::hg::move(inputs_)) {}
 
 uikit::FieldRow::~FieldRow() = default;
 
@@ -46,9 +46,10 @@ void uikit::FieldRow::tick() {
 
 void uikit::FieldRow::build(
 	const StringView label_,
-	ref<const SharedPtr<InputBase>> input_,
+	ref<const Vector<SharedPtr<InputBase>>> inputs_,
 	mref<SharedPtr<Widget>> control_
 ) {
+	set<attr::BoxLayout::widthGrow>(1.F);
 	set<attr::BoxLayout::heightShrink>(0.F);
 	set<attr::FlexLayout::colGap>(0.F);
 	// Label and control stay where they are while the message grows the row
@@ -58,8 +59,8 @@ void uikit::FieldRow::build(
 	labelCell->set<attr::FlexLayout::colGap>(0.F);
 	labelCell->set<attr::FlexLayout::align>(ReflowAlignment::eCenter);
 
-	if (input_ != nullptr) {
-		_label = makeFieldLabel(label_, input_, shared_from_this());
+	if (not inputs_.empty()) {
+		_label = makeFieldLabel(label_, inputs_, shared_from_this());
 		_label->set<attr::BoxLayout::widthGrow>(1.F);
 		labelCell->addChild(_label);
 
@@ -79,7 +80,10 @@ void uikit::FieldRow::build(
 	_controlColumn->set<attr::BoxLayout::widthGrow>(1.F);
 	_controlColumn->set<attr::BoxLayout::minWidth>(ReflowUnit { ReflowUnitType::eAbsolute, 0.F });
 	_controlColumn->set<attr::FlexLayout::rowGap>(0.F);
-	_controlColumn->addChild(control_ != nullptr ? ::hg::move(control_) : SharedPtr<Widget> { input_ });
+	if (control_ == nullptr && not inputs_.empty()) {
+		control_ = inputs_.front();
+	}
+	_controlColumn->addChild(::hg::move(control_));
 
 	_message = make_sptr<Text>(ReflowClassList { UikitComponentNames::fieldRowMessage }, nullptr);
 	_message->stateHost = _message;
@@ -111,8 +115,12 @@ void uikit::FieldRow::refresh() {
 }
 
 StringView uikit::FieldRow::wantedMessage() const noexcept {
-	const auto input = _input.lock();
-	return input != nullptr ? input->message() : StringView {};
+	for (const auto& entry : _inputs) {
+		if (const auto input = entry.lock(); input != nullptr && not input->message().empty()) {
+			return input->message();
+		}
+	}
+	return {};
 }
 
 bool uikit::FieldRow::showsMessage() const noexcept {
@@ -121,10 +129,20 @@ bool uikit::FieldRow::showsMessage() const noexcept {
 
 SharedPtr<uikit::FieldRow> uikit::makeFieldRow(
 	const StringView label_,
+	Vector<SharedPtr<InputBase>> inputs_,
+	SharedPtr<Widget> control_
+) {
+	std::erase(inputs_, nullptr);
+
+	auto row = make_sptr<FieldRow>(Vector<wptr<InputBase>> { inputs_.begin(), inputs_.end() });
+	row->build(label_, inputs_, ::hg::move(control_));
+	return row;
+}
+
+SharedPtr<uikit::FieldRow> uikit::makeFieldRow(
+	const StringView label_,
 	ref<const SharedPtr<InputBase>> input_,
 	SharedPtr<Widget> control_
 ) {
-	auto row = make_sptr<FieldRow>(input_);
-	row->build(label_, input_, ::hg::move(control_));
-	return row;
+	return makeFieldRow(label_, Vector<SharedPtr<InputBase>> { input_ }, ::hg::move(control_));
 }
