@@ -1768,6 +1768,34 @@ namespace hg::test {
 		}
 	}
 
+	TEST_F(KitLayout, TabCloseSlotKeepsItsWidthWhileHovered) {
+		auto router = EventRouter {};
+		auto stack = make_sptr<uikit::TabStack>(router);
+		const auto first = uikit::PanelId { "kind", "0" };
+		const auto second = uikit::PanelId { "kind", "1" };
+		stack->addTab(first, "First", make_sptr<uikit::VerticalLayout>(), None);
+		stack->addTab(second, "Second", make_sptr<uikit::VerticalLayout>(), None);
+		const auto mounted = mountWindow(stack);
+
+		const auto id = stack->activeTab() == std::optional { first } ? second : first;
+		const sptr<Widget> close = stack->closeButtonOf(id);
+		ASSERT_NE(close, nullptr);
+		const auto idle = close->getLayoutState().layoutSize.x;
+
+		mounted->hover(Mounted::centerOf(stack->headerOf(id)));
+		mounted->tick();
+
+		auto inSlot = Vector<sptr<Widget>> {};
+		collect(close, inSlot);
+		const auto glyphs = allOf<uikit::Text>(inSlot);
+		ASSERT_EQ(glyphs.size(), 1uz);
+		EXPECT_EQ(idle, editor::ui::editorTokens.size.tabSlot);
+		EXPECT_EQ(close->getLayoutState().layoutSize.x, idle);
+		// no font here, so the glyph has no advance; its padding alone must not eat into the slot
+		const auto& pad = glyphs.front()->getLayoutAttributes().valueOf<attr::BoxLayout::padding>();
+		EXPECT_EQ(pad.x + pad.z, 0.F);
+	}
+
 	TEST_F(KitLayout, GalleryShowsSectionsAndVectorRows) {
 		// arrange
 		auto service = uikit::TooltipService {};
