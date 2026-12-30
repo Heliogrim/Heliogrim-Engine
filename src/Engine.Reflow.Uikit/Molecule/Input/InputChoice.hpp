@@ -101,7 +101,7 @@ namespace hg::engine::reflow::uikit {
 
 	public:
 		void reset() override {
-			if (this->_default == None) {
+			if (this->_default == None || this->_missing) {
 				return;
 			}
 

@@ -2332,6 +2332,18 @@ namespace hg::test {
 		EXPECT_FALSE(this->input->isDirty());
 	}
 
+	TYPED_TEST(InputNumberBinding, MissingValueDoesNotReset) {
+		this->input->setDefaultValue(Some(typename TestFixture::value_type { 1 }));
+		this->input->setValue(typename TestFixture::value_type { 3 });
+		this->input->onBindingMissing(attr::InputData::value, true);
+		this->tick(this->window);
+
+		this->input->reset();
+
+		EXPECT_TRUE(this->phases.empty());
+		EXPECT_EQ(this->input->value(), typename TestFixture::value_type { 3 });
+	}
+
 	TYPED_TEST(InputNumberBinding, EnableWhileMissingStaysValid) {
 		this->bindPolled();
 		this->polled = None;
