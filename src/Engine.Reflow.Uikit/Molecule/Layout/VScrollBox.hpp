@@ -26,7 +26,8 @@ namespace hg::engine::reflow::uikit {
 		void setScrollThumb(cref<sptr<Widget>> thumb_);
 
 	private:
-		f32 _scrollValue;
+		// In pixels, past the overflow only while the focus is inside
+		f32 _scrollDistance = 0.F;
 		f32 _overflow;
 
 	public:
@@ -46,5 +47,8 @@ namespace hg::engine::reflow::uikit {
 
 	public:
 		EventReply invokeOnWheel(ref<const WheelEvent> event_) override;
+
+	private:
+		[[nodiscard]] bool canScroll() const noexcept;
 	};
 }
