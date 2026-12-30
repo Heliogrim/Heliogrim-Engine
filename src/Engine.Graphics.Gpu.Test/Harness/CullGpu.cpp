@@ -1,0 +1,515 @@
+#include "../pch.h"
+
+/**/
+
+#include <Engine.Graphics/vkinc.hpp>
+#include <Engine.Graphics.Render.Passes/ShaderStage.hpp>
+
+#include "CullGpu.hpp"
+#include "HostBuffer.hpp"
+#include "TableSubmission.hpp"
+
+import Engine.Accel.Compile;
+import Engine.Accel.Effect;
+import Engine.Accel.Lang;
+import Engine.Accel.Pipeline;
+import Engine.Accel.Storage;
+import Engine.Async;
+import Engine.Common;
+import Engine.Driver.Vulkan;
+import Engine.Graphics;
+import Engine.Graphics.Render.Command;
+import Engine.Graphics.Render.Passes;
+import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Device;
+import Engine.Graphics.RenderGraph.Renderer;
+import Engine.Graphics.Scene.Gpu;
+import Engine.Scheduler;
+import std;
+
+using namespace hg;
+using namespace hg::engine;
+using namespace hg::engine::accel;
+using namespace hg::engine::graphics;
+using namespace hg::engine::graphics::scene;
+using namespace hg::engine::render::graph;
+using namespace hg::test::gpu;
+
+namespace {
+	// follows the consumer contract of the leaf list
+	constexpr auto consumerSource = R"ASL(
+@input (mode = bind, id = "args", class = storage, access = read) block args { u32[] values; };
+@input (mode = bind, id = "leaves", class = storage, access = read) block leaves { u32[] values; };
+@input (mode = bind, id = "marks", class = storage, access = read_write) block marks { u32[] values; };
+@input (mode = bind, id = "limit", class = push) block params { u32 capacity; u32 markCount; };
+@compute (local_size = [1, 1, 1])
+fn main() {
+	let n = min(args.values[0], params.capacity);
+	let i = workgroup_id.y * 65535u + workgroup_id.x;
+	// the slot past the last mark counts the leaves outside the range
+	if (i < n) { atomic_add(marks.values[min(leaves.values[i * 2u] & 2147483647u, params.markCount)], 1u); }
+}
+)ASL"_asl;
+
+	/** Indices of the host buffers of one batch. */
+	struct Readback {
+		std::size_t args = 0uz;
+		std::size_t leaves = 0uz;
+		std::size_t marks = 0uz;
+		std::size_t visible = 0uz;
+		std::size_t counts = 0uz;
+	};
+}
+
+namespace hg::test::gpu {
+	ViewRecord makeView(const u32 index_) {
+		constexpr auto diagonal = static_cast<f32>(1. / std::numbers::sqrt2);
+		constexpr auto inf = std::numeric_limits<f32>::infinity();
+
+		auto view = ViewRecord {};
+		view.current.cameraOffset = math::fvec3 {
+			static_cast<f32>(eye[0]), static_cast<f32>(eye[1]), static_cast<f32>(eye[2])
+		};
+
+		view.sphere = math::fvec4 { 0.F, 0.F, 0.F, inf };
+		view.distanceOrigin = math::fvec3 { 0.F, 0.F, 0.F };
+		view.cullDistanceScale = 1.F;
+		view.flags = static_cast<u32>(ViewKind::ePrimary);
+
+		if (index_ == 0u) {
+			view.frustum = {
+				math::fvec4 { diagonal, 0.F, -diagonal, 0.F },
+				math::fvec4 { -diagonal, 0.F, -diagonal, 0.F },
+				math::fvec4 { 0.F, diagonal, -diagonal, 0.F },
+				math::fvec4 { 0.F, -diagonal, -diagonal, 0.F },
+				math::fvec4 { 0.F, 0.F, -1.F, -1.F },
+				math::fvec4 { 0.F, 0.F, 1.F, 1000.F }
+			};
+
+		} else if (index_ < 5u) {
+			constexpr auto sizes = std::array { 10.F, 30.F, 100.F, 300.F };
+			const auto size = sizes[index_ - 1u];
+			view.flags = static_cast<u32>(ViewKind::eShadow);
+			view.cullDistanceScale = index_ == 4u ? 2.F : 1.F;
+			view.frustum = {
+				math::fvec4 { 1.F, 0.F, 0.F, size },
+				math::fvec4 { -1.F, 0.F, 0.F, size },
+				math::fvec4 { 0.F, 1.F, 0.F, size },
+				math::fvec4 { 0.F, -1.F, 0.F, size },
+				math::fvec4 { 0.F, 0.F, -1.F, 0.F },
+				math::fvec4 { 0.F, 0.F, 1.F, 2.F * size }
+			};
+
+		} else {
+			view.sphere.w = 50.F;
+			view.frustum.fill(math::fvec4 { 0.F, 0.F, 0.F, 1.0e6F });
+		}
+
+		return view;
+	}
+
+	void expectFitsTables(
+		ref<const CullInputs> inputs_,
+		const std::span<const InstanceBlock> blocks_,
+		const ptr<const CullScene> scene_
+	) {
+		EXPECT_EQ(inputs_.ranges.size(), inputs_.views.size()) << "view ranges";
+		for (const auto& range : inputs_.ranges) {
+			EXPECT_LE(u64 { range.first } + range.capacity, u64 { inputs_.visibleCapacity })
+				<< "view ranges, range at " << range.first;
+		}
+
+		for (const auto root : inputs_.roots) {
+			if ((root & escapedNodeBit) != 0u) {
+				EXPECT_LT(root & ~escapedNodeBit, inputs_.escaped.size()) << "roots, escaped node";
+
+			} else {
+				EXPECT_LT(root, blocks_.size()) << "roots, instance block";
+			}
+		}
+
+		if (scene_ == nullptr) {
+			return;
+		}
+
+		const auto slots = scene_->refs.size();
+		EXPECT_EQ(scene_->transforms.size(), slots) << "instance transforms";
+		EXPECT_GE(scene_->geometries.size(), inputs_.geometryCount) << "geometry entries";
+		EXPECT_GE(scene_->geometryClasses.size() * 4uz, inputs_.geometryCount) << "geometry classes";
+		const auto classified = std::min<u64>(inputs_.geometryCount, scene_->geometryClasses.size() * 4uz);
+		for (auto g = 0uz; g < classified; ++g) {
+			const auto value = (scene_->geometryClasses[g / 4uz] >> (8uz * (g % 4uz))) & 0xFFu;
+			EXPECT_LT(value, scene_->classes.size()) << "cull classes, geometry " << g;
+		}
+
+		const auto expectBlock = [&](ref<const InstanceBlock> block_) {
+			const auto indirect = (block_.flags & static_cast<u32>(BlockFlag::eIndirect)) != 0u;
+			const auto count = block_.count & 511u;
+			EXPECT_LE(count, 256u) << "instance blocks, block at " << block_.first;
+			EXPECT_LE(u64 { block_.first } + count, u64 { indirect ? scene_->escapedSlots.size() : slots })
+				<< (indirect ? "escaped instances" : "instance blocks") << ", block at " << block_.first;
+		};
+
+		std::ranges::for_each(blocks_, expectBlock);
+		std::ranges::for_each(inputs_.escaped, expectBlock);
+		for (const auto slot : scene_->escapedSlots) {
+			EXPECT_LT(slot, slots) << "escaped instances, slot values";
+		}
+	}
+
+	void runCullGraph(
+		ref<const sptr<Device>> device_,
+		ref<engine::Scheduler> scheduler_,
+		ref<const CullFiber> fiber_,
+		CullGraph graph_,
+		ref<const CullInputs> inputs_,
+		ref<const CullBodyFn> body_
+	) {
+		auto backend = VkPipelineBackend {};
+		auto artifacts = ArtifactStore {};
+		auto cache = make_uptr<PipelineCache>(scheduler_, backend, artifacts);
+
+		auto graph = ExpandedGraph {};
+		graph.declaration = std::move(graph_.declaration);
+		auto source = CachedPipelineSource { *cache };
+		for (const auto& diagnostic : bind(graph, source)) {
+			ADD_FAILURE() << diagnostic.message();
+		}
+
+		const auto compiled = compile(std::move(graph.declaration));
+		auto blockSource = DeviceBlockSource { device_ };
+		auto pool = ResourcePool { blockSource };
+		auto state = FrameState {
+			device_,
+			pool,
+			compiled,
+			[&inputs_](const StringView name_) { return instanceCullCount(inputs_, name_); },
+			TargetExtent { math::uivec3 { 256, 256, 1 } }
+		};
+
+		state.activate();
+
+		const auto& declaration = compiled->graph().declaration;
+		auto erased = Vector<ErasedBody> {};
+		auto bodies = Vector<ptr<PassBody>> {};
+		auto pipelines = Vector<nmpt<const AccelerationPipeline>> {};
+		for (auto at = 0uz; at < compiled->passes().size(); ++at) {
+			const auto& pass = declaration.passes[compiled->passes()[at].index];
+			erased.push_back(pass.body());
+			auto body = static_cast<ptr<PassBody>>(erased.back().get());
+			if (graph_.wrap) {
+				body = graph_.wrap(StringView { pass.name }, body, erased);
+			}
+
+			bodies.push_back(body);
+			pipelines.emplace_back(nullptr);
+			if (pass.effect == nullptr) {
+				continue;
+			}
+
+			auto desc = PassPipelineDesc {
+				pass.effect,
+				Specialisation { .features = compiled->graph().features },
+				compiled->passStates()[at]
+			};
+
+			desc.kind = pipelineKindOf(*pass.effect).value();
+			pipelines[at] = hg::await(cache->await(cache->request(desc, Urgency::eVisible))).value();
+			EXPECT_NE(pipelines[at], nullptr);
+		}
+
+		const auto resolve = Executor::ResolveFn {
+			[&](const ResourceHandle handle_) -> Opt<DeviceResource> {
+				const auto found = std::ranges::find(
+					graph_.imports,
+					handle_,
+					&std::pair<ResourceHandle, DeviceResource>::first
+				);
+
+				if (found != graph_.imports.end()) {
+					return SomeVal<DeviceResource>(DeviceResource { found->second });
+				}
+
+				return None;
+			}
+		};
+
+		auto pools = CommandPools { device_ };
+		auto executor = Executor {
+			device_,
+			scheduler_,
+			pools,
+			nullptr,
+			make_uptr<::hg::driver::vk::VkRCmdTranslator>()
+		};
+
+		auto timeline = ::hg::driver::vk::VkTimeline { device_->vkDevice() };
+
+		auto serial = 0uLL;
+		const auto submit = CullSubmit {
+			[&] {
+				auto reached = std::atomic<bool> { false };
+				const auto finished = fiber_.run(
+					[&] {
+						try {
+							const auto value = executor.execute(
+								*compiled, state, 0uL, {}, bodies, timeline, serial, {}, resolve, {}, {}, pipelines
+							);
+							timeline.waitable(value)->wait();
+							// a lost device releases the wait too
+							reached = timeline.completed() >= value;
+						} catch (const std::exception& error_) {
+							ADD_FAILURE() << error_.what();
+						}
+					}
+				);
+
+				// the run ends here: nothing may be submitted after a hang or a lost device
+				if (not finished || not reached) {
+					ADD_FAILURE() << "instance cull: the GPU hung or the device was lost";
+					std::abort();
+				}
+
+				++serial;
+				fiber_.wait([&] { executor.retire(0uL, timeline); });
+			}
+		};
+
+		// bind diagnostics, a missing pipeline or tables that do not fit must not reach the GPU
+		if (not ::testing::Test::HasFailure()) {
+			body_(submit);
+		}
+
+		timeline.shutdown();
+		cache.reset();
+		backend.release();
+	}
+
+	Vector<BatchResult> CullGpu::cull(
+		ref<const CullInputs> inputs_,
+		const std::span<const InstanceBlock> blocks_,
+		const u32 markCount_,
+		const ptr<const CullScene> scene_
+	) {
+		const auto batchCount = static_cast<u32>(inputs_.batches.size());
+		const auto rootCount = static_cast<u32>(inputs_.roots.size());
+		const auto capacity = std::min(rootCount, inputs_.leafLimit);
+
+		const auto nodesEffect = makeCullNodesEffect();
+		const auto consumerEffect = makeComputeEffect("cullConsumer", { consumerSource });
+		const auto instancesEffect = scene_ != nullptr ?
+			makeCullInstancesEffect() :
+			decltype(makeCullInstancesEffect()) {};
+
+		expectFitsTables(inputs_, blocks_, scene_);
+
+		auto decl = Declaration {};
+		auto builder = BlockBuilder { decl };
+		auto hosts = Vector<uptr<HostBuffer>> {};
+		auto handles = Vector<std::pair<ResourceHandle, DeviceResource>> {};
+
+		const auto import = [&](const StringView name_, const u64 bytes_, const Access access_) {
+			const auto bytes = std::max(bytes_, u64 { 48 });
+			hosts.push_back(
+				make_uptr<HostBuffer>(
+					device(),
+					bytes,
+					VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
+				)
+			);
+			std::ranges::fill(hosts.back()->words(), 0u);
+
+			const auto handle = builder.import(
+				name_,
+				bufferDesc(bytes),
+				RestingState { vk::ImageLayout::eUndefined, access_ }
+			);
+
+			handles.emplace_back(
+				std::piecewise_construct,
+				std::forward_as_tuple(handle),
+				std::forward_as_tuple(vk::Image {}, vk::Buffer { hosts.back()->buffer.buffer }, nullptr, bytes)
+			);
+
+			return handle;
+		};
+
+		const auto table = [&](const StringView name_, const std::span<const std::byte> data_) {
+			const auto handle = import(name_, data_.size(), Access::eStorageRead);
+			if (not data_.empty()) {
+				std::ranges::copy(data_, std::as_writable_bytes(hosts.back()->words()).begin());
+			}
+
+			return handle;
+		};
+
+		// without a scene the other tables are empty and the instance pass records nothing
+		const auto empty = CullScene {};
+		const auto& scene = scene_ != nullptr ? *scene_ : empty;
+		const auto tables = CullSceneTables {
+			.blocks = table("sceneInstanceBlocks", std::as_bytes(blocks_)),
+			.transforms = table("sceneInstanceTransform", std::as_bytes(std::span { scene.transforms })),
+			.refs = table("sceneInstanceRefs", std::as_bytes(std::span { scene.refs })),
+			.escapedInstances = table("sceneEscapedInstances", std::as_bytes(std::span { scene.escapedSlots })),
+			.geometryEntries = table("geometryEntries", std::as_bytes(std::span { scene.geometries })),
+			.geometryClasses = table("geometryCullClasses", std::as_bytes(std::span { scene.geometryClasses })),
+			.cullClasses = table("sceneCullClasses", std::as_bytes(std::span { scene.classes }))
+		};
+
+		declareInstanceCull(builder, batchCount, tables, nodesEffect, instancesEffect, &inputs_);
+
+		const auto find = [&](const StringView name_) {
+			const auto found = std::ranges::find(decl.resources, name_, &DeclaredResource::name);
+			return ResourceHandle { static_cast<u32>(found - decl.resources.begin()) };
+		};
+
+		const auto visibleBytes = u64 { inputs_.visibleCapacity } * sizeof(VisibleInstance);
+		const auto countBytes = u64 { inputs_.views.size() } * sizeof(VisibleCount);
+		auto readbacks = Vector<Readback> {};
+
+		for (auto b = 0u; b < batchCount; ++b) {
+			const auto args = find(std::format("{}{}", cullArgs, b));
+			const auto leaves = find(std::format("{}{}", cullLeaves, b));
+
+			// the indirect dispatch reads `args`, its shader reads this copy
+			const auto argsCopy = builder.resource(
+				std::format("argsCopy{}", b),
+				bufferDesc(sizeof(CullArgs)),
+				Lifetime::eTransient
+			);
+
+			auto readback = Readback {};
+			readback.args = hosts.size();
+			const auto argsHost = import(std::format("argsHost{}", b), sizeof(CullArgs), Access::eHostRead);
+
+			readback.leaves = hosts.size();
+			const auto leavesHost = import(
+				std::format("leavesHost{}", b),
+				u64 { rootCount } * sizeof(CullLeaf),
+				Access::eHostRead
+			);
+
+			readback.marks = hosts.size();
+			const auto marks = import(std::format("marks{}", b), (u64 { markCount_ } + 1u) * sizeof(u32), Access::eHostRead);
+
+			auto copy = builder.pass(
+				"cullCopy",
+				[=] {
+					return makeBody<LambdaBody>(
+						[=](ref<PassContext> context_) {
+							context_.commands().copyBuffer(args, argsCopy, sizeof(CullArgs));
+							context_.commands().copyBuffer(args, argsHost, sizeof(CullArgs));
+							if (rootCount != 0u) {
+								context_.commands().copyBuffer(leaves, leavesHost, u64 { rootCount } * sizeof(CullLeaf));
+							}
+						}
+					);
+				}
+			);
+			copy.kind(PassKind::eTransfer);
+			copy.reads(args, Access::eTransferSrc).reads(leaves, Access::eTransferSrc);
+			copy.writes(argsCopy, Access::eTransferDst);
+			copy.writes(argsHost, Access::eTransferDst);
+			copy.writes(leavesHost, Access::eTransferDst);
+
+			if (scene_ != nullptr) {
+				const auto visible = find(std::format("{}{}", cullVisible, b));
+				const auto counts = find(cullVisibleCounts);
+				readback.visible = hosts.size();
+				const auto visibleHost = import(std::format("visibleHost{}", b), visibleBytes, Access::eHostRead);
+				readback.counts = hosts.size();
+				const auto countsHost = import(std::format("countsHost{}", b), countBytes, Access::eHostRead);
+
+				auto fetch = builder.pass(
+					"cullFetch",
+					[=] {
+						return makeBody<LambdaBody>(
+							[=](ref<PassContext> context_) {
+								context_.commands().copyBuffer(visible, visibleHost, visibleBytes);
+								context_.commands().copyBuffer(counts, countsHost, countBytes);
+							}
+						);
+					}
+				);
+				fetch.kind(PassKind::eTransfer);
+				fetch.reads(visible, Access::eTransferSrc).reads(counts, Access::eTransferSrc);
+				fetch.writes(visibleHost, Access::eTransferDst);
+				fetch.writes(countsHost, Access::eTransferDst);
+			}
+
+			readbacks.push_back(readback);
+
+			auto consume = builder.pass(
+				"cullConsume",
+				[=] {
+					return makeBody<LambdaBody>(
+						[=](ref<PassContext> context_) {
+							const auto pipeline = context_.pipeline();
+							if (pipeline == nullptr) {
+								return;
+							}
+
+							const auto buffer = context_.buffer(args);
+							auto& commands = context_.commands();
+							commands.bindPipeline(pipeline);
+							const auto limit = std::array { capacity, markCount_ };
+							commands.pushConstants(0u, std::as_bytes(std::span { limit }));
+							commands.dispatchIndirect(
+								IndirectBufferView::forDispatch(buffer.buffer, buffer.size, offsetof(CullArgs, groups))
+							);
+						}
+					);
+				}
+			);
+			consume.effect(consumerEffect).kind(PassKind::eCompute);
+			consume.reads(args, Access::eIndirectRead);
+			consume.reads(argsCopy, Access::eStorageRead).bind("args", argsCopy);
+			consume.reads(leaves, Access::eStorageRead).bind("leaves", leaves);
+			consume.writes(marks, Access::eAtomic);
+			consume.bind("marks", marks);
+		}
+
+		runCull(
+			CullGraph { .declaration = std::move(decl), .imports = std::move(handles) },
+			inputs_,
+			[](ref<const CullSubmit> submit_) { submit_(); }
+		);
+		EXPECT_TRUE(validation().messages().empty());
+
+		auto results = Vector<BatchResult> {};
+		for (auto b = 0uz; b < batchCount; ++b) {
+			const auto& at = readbacks[b];
+			auto result = BatchResult {};
+			std::ranges::copy(
+				hosts[at.args]->words().first(sizeof(CullArgs) / sizeof(u32)),
+				reinterpret_cast<ptr<u32>>(&result.args)
+			);
+
+			result.leaves.resize(std::min(result.args.count, capacity));
+			const auto listed = std::as_bytes(hosts[at.leaves]->words());
+			const auto target = std::as_writable_bytes(std::span { result.leaves });
+			std::ranges::copy(listed.first(target.size()), target.begin());
+
+			const auto marks = hosts[at.marks]->words();
+			result.marks.assign(marks.begin(), marks.begin() + markCount_);
+			EXPECT_EQ(marks[markCount_], 0u) << "leaves outside the mark range, batch " << b;
+
+			if (scene_ != nullptr) {
+				result.visible.resize(inputs_.visibleCapacity);
+				const auto visible = std::as_writable_bytes(std::span { result.visible });
+				std::ranges::copy(std::as_bytes(hosts[at.visible]->words()).first(visible.size()), visible.begin());
+
+				const auto& batch = inputs_.batches[b];
+				result.counts.resize(batch.viewCount);
+				const auto counts = std::as_writable_bytes(std::span { result.counts });
+				const auto from = std::as_bytes(hosts[at.counts]->words())
+					.subspan(batch.firstView * sizeof(VisibleCount), counts.size());
+				std::ranges::copy(from, counts.begin());
+			}
+
+			results.push_back(std::move(result));
+		}
+
+		return results;
+	}
+}
