@@ -17,6 +17,9 @@ LanePolicyConfig LanePolicyConfig::fromConfig(ref<const engine::Config> config_)
 		.interactiveFloorMicros = laneValue(engine::cfg::SchedulerConfigProperty::eInteractiveFloor, fallback.interactiveFloorMicros),
 		.backgroundFloorMicros = laneValue(engine::cfg::SchedulerConfigProperty::eBackgroundFloor, fallback.backgroundFloorMicros),
 		.reserve = laneValue(engine::cfg::SchedulerConfigProperty::eLaneReserve, fallback.reserve),
-		.frameWaitLimitMicros = laneValue(engine::cfg::SchedulerConfigProperty::eFrameWaitLimit, fallback.frameWaitLimitMicros)
+		.frameWaitLimitMicros = laneValue(engine::cfg::SchedulerConfigProperty::eFrameWaitLimit, fallback.frameWaitLimitMicros),
+		.preferCacheGroup = laneValue(engine::cfg::SchedulerConfigProperty::ePreferCacheGroup, fallback.preferCacheGroup),
+		.cacheGroupMinWorkers = laneValue(engine::cfg::SchedulerConfigProperty::eCacheGroupMinWorkers, fallback.cacheGroupMinWorkers),
+		.cacheGroupHelpMicros = laneValue(engine::cfg::SchedulerConfigProperty::eCacheGroupHelpWait, fallback.cacheGroupHelpMicros)
 	};
 }

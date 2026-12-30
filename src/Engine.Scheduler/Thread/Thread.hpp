@@ -5,6 +5,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import std;
 #endif
 
 namespace hg::engine::scheduler::thread {
@@ -94,6 +95,13 @@ namespace hg::engine::scheduler::thread {
 		 * @returns An affinity_mask.
 		 */
 		affinity_mask setAffinity(affinity_mask mask_);
+
+		/**
+		 * Prefers the given CPU sets for this thread; the system may still run it elsewhere.
+		 *
+		 * @returns False if the system refuses, and always off Windows.
+		 */
+		[[nodiscard]] bool setCpuSets(const std::span<const u32> ids_);
 
 		/**
 		 * Sets a priority

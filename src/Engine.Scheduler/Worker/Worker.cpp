@@ -52,6 +52,10 @@ bool Worker::start() {
 	return true;
 }
 
+bool Worker::setCpuSets(const std::span<const u32> ids_) {
+	return _thread.setCpuSets(ids_);
+}
+
 bool Worker::ready() const noexcept {
 	return _ready.load(std::memory_order::acquire);
 }

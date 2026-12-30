@@ -19,9 +19,14 @@ namespace hg::test {
 		explicit TestSchedulerEngine(const u32 workers_) :
 			_workers(workers_) {}
 
-		TestSchedulerEngine(const u32 workers_, cref<engine::scheduler::LanePolicyConfig> lanes_) :
+		TestSchedulerEngine(
+			const u32 workers_,
+			ref<const engine::scheduler::LanePolicyConfig> lanes_,
+			ref<const Opt<engine::scheduler::thread::CacheTopology>> topology_ = None
+		) :
 			_workers(workers_),
-			_lanes(lanes_) {}
+			_lanes(lanes_),
+			_topology(topology_) {}
 
 		~TestSchedulerEngine() override = default;
 
@@ -29,10 +34,11 @@ namespace hg::test {
 		uptr<engine::Scheduler> _scheduler;
 		u32 _workers = engine::Scheduler::auto_worker_count;
 		engine::scheduler::LanePolicyConfig _lanes {};
+		Opt<engine::scheduler::thread::CacheTopology> _topology;
 
 	public:
 		bool preInit() override {
-			_scheduler = make_uptr<engine::TestCompScheduler>();
+			_scheduler = make_uptr<engine::TestCompScheduler>(_topology);
 			_modules.addRootModule(*_scheduler);
 			return setEngineState(engine::core::EngineState::ePreInitialized);
 		}
@@ -109,13 +115,27 @@ namespace hg::test {
 }
 
 namespace SchedulerModule {
+	/** Two groups whatever this machine has; each holds every CPU set, so no worker is confined to a part. */
+	[[nodiscard]] inline hg::engine::scheduler::thread::CacheTopology twoFakeCacheGroups() {
+		auto ids = hg::Vector<hg::u32> {};
+		for (const auto& group : hg::engine::scheduler::thread::CacheTopology::query().groups) {
+			ids.append_range(group);
+		}
+
+		if (ids.empty()) {
+			ids.push_back(0uL);
+		}
+		return { .groups = { ids, ids } };
+	}
+
 	inline void structuredRuntimeTest(
 		const hg::u32 workers_,
 		hg::cref<hg::engine::scheduler::LanePolicyConfig> lanes_,
-		std::function<void(hg::nmpt<hg::engine::Scheduler>)>&& callback_
+		std::function<void(hg::nmpt<hg::engine::Scheduler>)>&& callback_,
+		hg::ref<const hg::Opt<hg::engine::scheduler::thread::CacheTopology>> topology_ = hg::None
 	) {
 
-		auto engine = hg::make_uptr<hg::test::TestSchedulerEngine>(workers_, lanes_);
+		auto engine = hg::make_uptr<hg::test::TestSchedulerEngine>(workers_, lanes_, topology_);
 		engine->preInit();
 
 		const ::hg::nmpt<::hg::engine::Scheduler> scheduler = std::addressof(*::hg::engine::Scheduler::get());

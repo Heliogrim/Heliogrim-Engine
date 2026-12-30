@@ -21,6 +21,10 @@ namespace hg::engine::scheduler {
 		/** A Frame task waiting longer than this while lower work runs raises the reserve at once (demand mode). */
 		u32 frameWaitLimitMicros = 250uL;
 
+		/** 1 = Frame work prefers the workers of one L3 cache; 0 = off. */
+		u32 preferCacheGroup = 0uL;
+		/** Two cache groups are used only if each gets this many workers. */
+		u32 cacheGroupMinWorkers = 4uL;
 		/** How long a worker leaves Frame work to the other cache group before it takes it. */
 		u32 cacheGroupHelpMicros = 20uL;
 

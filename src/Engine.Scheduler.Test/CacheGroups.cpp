@@ -7,6 +7,14 @@
 #include "TestCompScheduler.hpp"
 #include "TestSchedulerEngine.hpp"
 
+#ifdef WIN32
+#include <Engine.Common/stdafx.h>
+/**/
+#include <processthreadsapi.h>
+#endif
+
+import Engine.Config;
+import Engine.Config.Providers;
 import Engine.Scheduler;
 import std;
 
@@ -28,6 +36,26 @@ namespace hg::test {
 			LanePolicyConfig config {};
 			config.cacheGroupHelpMicros = micros_;
 			return config;
+		}
+
+		LanePolicyConfig preferringCacheGroups() {
+			LanePolicyConfig config {};
+			config.preferCacheGroup = 1uL;
+			return config;
+		}
+
+		ptr<engine::TestCompScheduler> testSchedulerOf(nmpt<engine::Scheduler> s_) {
+			return static_cast<ptr<engine::TestCompScheduler>>(s_.get());
+		}
+
+		ptr<Schedule> scheduleOf(nmpt<engine::Scheduler> s_) {
+			return testSchedulerOf(s_)->testGetSchedule();
+		}
+
+		void expectOneGroup(nmpt<engine::Scheduler> s_) {
+			for (u32 slot = 0uL; slot < s_->getWorkerCount(); ++slot) {
+				EXPECT_EQ(scheduleOf(s_)->cacheGroupOf(slot), CacheGroup::eFirst) << "slot " << slot;
+			}
 		}
 
 		std::chrono::steady_clock::time_point steadyNow() {
@@ -629,5 +657,177 @@ namespace hg::test {
 			EXPECT_EQ(ScheduleTestAccess::parked(schedule, group), 0u);
 			EXPECT_EQ(ScheduleTestAccess::idle(schedule, group), 2u);
 		}
+	}
+
+	TEST(CacheGroups, OffByDefault) {
+		EXPECT_EQ(LanePolicyConfig {}.preferCacheGroup, 0uL);
+		SchedulerModule::structuredRuntimeTest(
+			8u,
+			LanePolicyConfig {},
+			[](nmpt<engine::Scheduler> s_) {
+				expectOneGroup(s_);
+				EXPECT_EQ(testSchedulerOf(s_)->testGetTopologyQueries(), 0u);
+			},
+			SchedulerModule::twoFakeCacheGroups()
+		);
+	}
+
+	TEST(CacheGroups, ConfigValuesReachTheirFields) {
+		using property = engine::cfg::SchedulerConfigProperty;
+
+		auto config = engine::Config {};
+		const auto& registered = config.registerProvider(make_uptr<engine::cfg::ProjectProvider>());
+		const auto provider = query_provider_id(registered);
+		EXPECT_TRUE(config.init(property::ePreferCacheGroup, 1u, provider).has_value());
+		EXPECT_TRUE(config.init(property::eCacheGroupMinWorkers, 7u, provider).has_value());
+		EXPECT_TRUE(config.init(property::eCacheGroupHelpWait, 90u, provider).has_value());
+
+		const auto lanes = LanePolicyConfig::fromConfig(config);
+		EXPECT_EQ(lanes.preferCacheGroup, 1u);
+		EXPECT_EQ(lanes.cacheGroupMinWorkers, 7u);
+		EXPECT_EQ(lanes.cacheGroupHelpMicros, 90u);
+	}
+
+	#ifdef WIN32
+	TEST(CacheGroups, WorkersGetTheCpuSetsOfTheirGroup) {
+		constexpr auto workers = 8u;
+		const auto ids = SchedulerModule::twoFakeCacheGroups().groups[0];
+		if (ids.size() < 2uz) {
+			GTEST_SKIP() << "Needs two logical processors.";
+		}
+
+		const auto half = ids.begin() + static_cast<std::ptrdiff_t>(ids.size() / 2uz);
+		auto topology = thread::CacheTopology {};
+		topology.groups.emplace_back(Vector<u32>(half, ids.end()));
+		topology.groups.emplace_back(Vector<u32>(ids.begin(), half));
+
+		SchedulerModule::structuredRuntimeTest(
+			workers,
+			preferringCacheGroups(),
+			[&](nmpt<engine::Scheduler> s_) {
+				std::array<Vector<u32>, workers> seen {};
+				std::atomic<u32> arrived { 0u };
+				std::atomic<u32> done { 0u };
+
+				for (u32 i = 0u; i < workers; ++i) {
+					s_->execResolved(
+						task::make_task(
+							[&] {
+								auto selected = std::array<ULONG, 1024> {};
+								auto count = ULONG { 0uL };
+								if (::GetThreadSelectedCpuSets(
+									::GetCurrentThread(),
+									selected.data(),
+									static_cast<ULONG>(selected.size()),
+									&count
+								)) {
+									seen[thread::self::workerSlot()].assign(selected.begin(), selected.begin() + count);
+								}
+
+								// holds this worker, so that each task runs on another one
+								arrived.fetch_add(1u);
+								while (arrived.load() != workers) {
+									std::this_thread::yield();
+								}
+								done.fetch_add(1u);
+							},
+							Lane::eFrame
+						)
+					);
+				}
+				waitOrExit([&] { return done.load() == workers; }, std::chrono::seconds { 60 });
+
+				for (u32 slot = 0u; slot < workers; ++slot) {
+					auto expected = topology.groups[static_cast<u64>(scheduleOf(s_)->cacheGroupOf(slot))];
+					std::ranges::sort(expected);
+					std::ranges::sort(seen[slot]);
+					EXPECT_EQ(seen[slot], expected) << "slot " << slot;
+				}
+			},
+			topology
+		);
+	}
+	#endif
+
+	TEST(CacheGroups, TooFewWorkersIsOneGroup) {
+		SchedulerModule::structuredRuntimeTest(
+			7u,
+			preferringCacheGroups(),
+			[](nmpt<engine::Scheduler> s_) { expectOneGroup(s_); },
+			SchedulerModule::twoFakeCacheGroups()
+		);
+	}
+
+	TEST(CacheGroups, ChildrenRunWithTheirParentsGroup) {
+		SchedulerModule::structuredRuntimeTest(
+			8u,
+			preferringCacheGroups(),
+			[](nmpt<engine::Scheduler> s_) {
+				EXPECT_EQ(scheduleOf(s_)->cacheGroupOf(7uL), CacheGroup::eSecond);
+
+				std::atomic<u32> ran { 0u };
+				std::atomic<u32> away { 0u };
+				const auto record = [&] {
+					away.fetch_add(resolveCacheGroup(CacheGroup::eInherit) == CacheGroup::eSecond ? 1u : 0u);
+					ran.fetch_add(1u);
+				};
+
+				auto root = task::make_task(
+					[&] {
+						for (u32 i = 0u; i < 100u; ++i) {
+							s_->exec(
+								task::make_task(
+									[&] {
+										s_->exec(task::make_task(record));
+										record();
+									}
+								)
+							);
+						}
+						record();
+					},
+					Lane::eFrame
+				);
+				root->cacheGroup = CacheGroup::eSecond;
+				s_->execResolved(std::move(root));
+
+				waitOrExit([&] { return ran.load() == 201u; }, std::chrono::seconds { 60 });
+				EXPECT_EQ(away.load(), 201u);
+			},
+			SchedulerModule::twoFakeCacheGroups()
+		);
+	}
+
+	TEST(CacheGroups, StressBurstsWithParking) {
+		SchedulerModule::structuredRuntimeTest(
+			8u,
+			preferringCacheGroups(),
+			[](nmpt<engine::Scheduler> s_) {
+				EXPECT_EQ(scheduleOf(s_)->cacheGroupOf(7uL), CacheGroup::eSecond);
+
+				std::atomic<u32> count { 0u };
+				const auto burst = [&] {
+					for (u32 i = 0; i < 5'000u; ++i) {
+						auto work = task::make_task(
+							[&] { count.fetch_add(1u, std::memory_order::relaxed); },
+							i % 4u == 3u ? Lane::eBackground : Lane::eFrame
+						);
+						work->cacheGroup = i % 2u == 0u ? CacheGroup::eFirst : CacheGroup::eSecond;
+						s_->execResolved(std::move(work));
+					}
+				};
+
+				for (u32 round = 0; round < 50u; ++round) {
+					count.store(0u);
+					std::thread a { burst };
+					std::thread b { burst };
+					a.join();
+					b.join();
+					waitOrExit([&] { return count.load() == 10'000u; }, std::chrono::seconds { 60 });
+					std::this_thread::sleep_for(5ms);
+				}
+			},
+			SchedulerModule::twoFakeCacheGroups()
+		);
 	}
 }

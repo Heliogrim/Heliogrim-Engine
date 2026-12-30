@@ -147,6 +147,9 @@ void editor::boot::initEditorConfig(ref<engine::Config> cfg_, ref<cfg::EditorPro
 	std::ignore = cfg_.init(scheduler_props::eBackgroundFloor, laneDefaults.backgroundFloorMicros, provider);
 	std::ignore = cfg_.init(scheduler_props::eLaneReserve, laneDefaults.reserve, provider);
 	std::ignore = cfg_.init(scheduler_props::eFrameWaitLimit, laneDefaults.frameWaitLimitMicros, provider);
+	std::ignore = cfg_.init(scheduler_props::ePreferCacheGroup, laneDefaults.preferCacheGroup, provider);
+	std::ignore = cfg_.init(scheduler_props::eCacheGroupMinWorkers, laneDefaults.cacheGroupMinWorkers, provider);
+	std::ignore = cfg_.init(scheduler_props::eCacheGroupHelpWait, laneDefaults.cacheGroupHelpMicros, provider);
 
 	std::ignore = cfg_.init(engine::cfg::PhysicsConfigProperty::eWidth, 0u, provider);
 

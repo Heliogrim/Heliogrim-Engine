@@ -618,20 +618,28 @@ namespace hg::test {
 		}
 		const auto expected = hashBodies(reference.system, referenceScene.bodies);
 
-		SchedulerModule::structuredRuntimeTest(
-			8u,
-			[&](nmpt<engine::Scheduler> scheduler_) {
-				auto jobSystem = FiberJobSystem { *scheduler_, 4u };
+		// once with one cache group, once with two
+		for (const auto preferCacheGroup : { 0u, 1u }) {
+			auto lanes = LanePolicyConfig {};
+			lanes.preferCacheGroup = preferCacheGroup;
 
-				auto world = PileWorld { bodies * 2u + 16u, 0u };
-				const auto scene = PileScene::build(world.system, bodies, false);
-				for (auto idx = 0u; idx < steps; ++idx) {
-					ASSERT_EQ(world.system.Update(1.F / 60.F, 1, &world.temp, &jobSystem), JPH::EPhysicsUpdateError::None);
-				}
+			SchedulerModule::structuredRuntimeTest(
+				8u,
+				lanes,
+				[&](nmpt<engine::Scheduler> scheduler_) {
+					auto jobSystem = FiberJobSystem { *scheduler_, 4u };
 
-				EXPECT_EQ(hashBodies(world.system, scene.bodies), expected);
-			}
-		);
+					auto world = PileWorld { bodies * 2u + 16u, 0u };
+					const auto scene = PileScene::build(world.system, bodies, false);
+					for (auto idx = 0u; idx < steps; ++idx) {
+						ASSERT_EQ(world.system.Update(1.F / 60.F, 1, &world.temp, &jobSystem), JPH::EPhysicsUpdateError::None);
+					}
+
+					EXPECT_EQ(hashBodies(world.system, scene.bodies), expected) << "preferCacheGroup " << preferCacheGroup;
+				},
+				SchedulerModule::twoFakeCacheGroups()
+			);
+		}
 	}
 
 	TEST_F(FiberJobSystemTest, StepsOnAFiberThatChangesThreads) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Common;
 import Engine.Scheduler;
 import std;
 #endif
@@ -12,11 +13,29 @@ namespace hg::engine {
 		TestCompScheduler() :
 			CompScheduler() {}
 
+		explicit TestCompScheduler(ref<const Opt<scheduler::thread::CacheTopology>> topology_) :
+			CompScheduler(),
+			_topology(topology_) {}
+
 		~TestCompScheduler() override = default;
+
+	private:
+		Opt<scheduler::thread::CacheTopology> _topology;
+		mutable u32 _topologyQueries = 0uL;
+
+	protected:
+		[[nodiscard]] scheduler::thread::CacheTopology cacheTopology() const override {
+			++_topologyQueries;
+			return _topology.has_value() ? *_topology : CompScheduler::cacheTopology();
+		}
 
 	public:
 		[[nodiscard]] ptr<scheduler::Schedule> testGetSchedule() const noexcept {
 			return _schedule.get();
+		}
+
+		[[nodiscard]] u32 testGetTopologyQueries() const noexcept {
+			return _topologyQueries;
 		}
 
 		[[nodiscard]] ref<scheduler::fiber::FiberPool> testGetFiberPool() noexcept {

@@ -40,7 +40,10 @@ export namespace hg::engine::cfg {
 		eInteractiveFloor,
 		eBackgroundFloor,
 		eLaneReserve,
-		eFrameWaitLimit
+		eFrameWaitLimit,
+		ePreferCacheGroup,
+		eCacheGroupMinWorkers,
+		eCacheGroupHelpWait
 	};
 
 	enum class PhysicsConfigProperty {
