@@ -37,7 +37,7 @@ namespace hg::engine::reflow::uikit {
 		public InheritMeta<InputVec, engine::reflow::Input<math::dvec3>>,
 		public engine::reflow::uikit::Atom<InputVecDataAttributes, void, void> {
 	private:
-		friend SharedPtr<InputVec> makeInputVec(const u32, const StringView, SharedPtr<Widget>);
+		friend SharedPtr<InputVec> makeInputVec(const u32, const StringView, SharedPtr<Widget>, const StringView);
 
 	public:
 		using this_type = InputVec;
@@ -47,7 +47,8 @@ namespace hg::engine::reflow::uikit {
 		InputVec(
 			mref<SharedPtr<Widget>> content_,
 			Vector<SharedPtr<engine::reflow::uikit::InputFloat>> inputs_,
-			mref<SharedPtr<engine::reflow::uikit::ActionButton>> link_
+			mref<SharedPtr<engine::reflow::uikit::ActionButton>> link_,
+			const StringView letters_
 		);
 
 		~InputVec() override;
@@ -55,6 +56,8 @@ namespace hg::engine::reflow::uikit {
 	private:
 		Vector<SharedPtr<engine::reflow::uikit::InputFloat>> _inputs;
 		SharedPtr<engine::reflow::uikit::ActionButton> _link;
+		// One per axis, shown on the tabs and in front of the messages
+		String _letters;
 
 		Array<String, 3> _axisMessages;
 		math::dvec2 _limits;
@@ -79,6 +82,8 @@ namespace hg::engine::reflow::uikit {
 
 	public:
 		[[nodiscard]] SharedPtr<engine::reflow::uikit::InputFloat> axis(const u32 idx_) const noexcept;
+
+		[[nodiscard]] StringView letter(const u32 axis_) const;
 
 		// Null without a link icon
 		[[nodiscard]] SharedPtr<engine::reflow::uikit::ActionButton> linkButton() const noexcept;
@@ -143,6 +148,7 @@ namespace hg::engine::reflow::uikit {
 	[[nodiscard]] extern SharedPtr<InputVec> makeInputVec(
 		const u32 axes_,
 		const StringView unit_ = {},
-		SharedPtr<Widget> link_ = nullptr
+		SharedPtr<Widget> link_ = nullptr,
+		const StringView letters_ = "XYZ"
 	);
 }

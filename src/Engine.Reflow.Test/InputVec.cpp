@@ -2,11 +2,14 @@
 
 /**/
 
+#include <Engine.Reflow.Uikit/UikitComponentNames.hpp>
+
 #include "BindingFixture.hpp"
 #include "RouterFixture.hpp"
 
 import Engine.Common;
 import Engine.Input;
+import Engine.Reflect;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import std;
@@ -62,6 +65,20 @@ namespace hg::test {
 
 		[[nodiscard]] static math::dvec3 vector(const f64 x_, const f64 y_, const f64 z_) {
 			return math::dvec3 { x_, y_, z_ };
+		}
+
+		// The letter on the tab of one axis, empty without a tab
+		[[nodiscard]] static String tabText(ref<const sptr<Widget>> widget_) {
+			if (widget_->getStaticClassList().contains(uikit::UikitComponentNames::vectorTabText)) {
+				return String { Cast<uikit::Text>(widget_)->getText() };
+			}
+
+			for (const auto& child : *widget_->children()) {
+				if (auto found = tabText(child); not found.empty()) {
+					return found;
+				}
+			}
+			return {};
 		}
 	};
 
@@ -125,6 +142,24 @@ namespace hg::test {
 		tick(window);
 		EXPECT_FALSE(vec->axis(1u)->isDirty());
 		EXPECT_TRUE(vec->message().empty());
+	}
+
+	TEST_F(InputVec, LettersCanBeReplaced) {
+		vec = uikit::makeInputVec(3u, {}, nullptr, "RGB");
+		mount(vec);
+		vec->setLimits(0., 10.);
+
+		for (u32 i = 0u; i < 3u; ++i) {
+			EXPECT_EQ(vec->letter(i), StringView { "RGB" }.substr(i, 1uz));
+			EXPECT_EQ(tabText(vec->axis(i)), vec->letter(i));
+		}
+
+		commit(vec->axis(1u), "-4");
+		tick(window);
+		EXPECT_TRUE(vec->message().starts_with("G: "));
+
+		// Only the letters of existing axes are kept
+		EXPECT_TRUE(uikit::makeInputVec(2u)->letter(2u).empty());
 	}
 
 	TEST_F(InputVec, ChangedNeedsDefault) {

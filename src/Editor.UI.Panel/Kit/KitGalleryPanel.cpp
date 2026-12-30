@@ -91,7 +91,8 @@ namespace {
 		const StringView unit_,
 		ref<const math::dvec3> default_,
 		ref<const math::dvec3> value_,
-		sptr<Widget> link_ = nullptr
+		sptr<Widget> link_ = nullptr,
+		const StringView letters_ = "XYZ"
 	);
 
 	void addVectorRows(VerticalLayout& section_);
@@ -703,9 +704,10 @@ namespace {
 		const StringView unit_,
 		ref<const math::dvec3> default_,
 		ref<const math::dvec3> value_,
-		sptr<Widget> link_
+		sptr<Widget> link_,
+		const StringView letters_
 	) {
-		auto vec = makeInputVec(axes_, unit_, ::hg::move(link_));
+		auto vec = makeInputVec(axes_, unit_, ::hg::move(link_), letters_);
 		vec->setDefaultValue(SomeVal<math::dvec3>(default_));
 		vec->setValue(value_);
 
@@ -784,6 +786,9 @@ namespace {
 		// Typed and committed, as a user does it
 		rejected->axis(1u)->setEditText("9");
 		rejected->axis(1u)->updateValueAndValidity(true, true);
+
+		const auto colour = makeVector(3u, {}, one, { 1., 0.5, 0.25 }, nullptr, "RGB");
+		add("Letters: the tabs of a colour read R, G and B.", "Colour", colour);
 	}
 
 	sptr<VerticalLayout> makeNumberRows(std::span<const std::pair<StringView, f64>> rows_) {
@@ -877,7 +882,7 @@ namespace {
 					.label = "Add layer",
 					.onClick = [layers] {
 						auto next = layers->value();
-						next.push_back(next.empty() ? 1u : next.back() + 1u);
+						next.emplace_back(next.empty() ? 1u : next.back() + 1u);
 						layers->set(::hg::move(next));
 					}
 				}
