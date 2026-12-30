@@ -299,7 +299,7 @@ void HierarchyComponent::stamp(const u32 offset_) noexcept {
 	if (_numbers != nullptr) {
 		auto& page = engine::acs::NumberPage::of(*_numbers);
 		const auto now = page.clock->now();
-		page.raise(now);
+		page.raise(page.groupOf(_numbers), now);
 		std::atomic_ref { _numbers[offset_] }.store(
 			static_cast<engine::acs::StoredNumber>(now.value),
 			std::memory_order::relaxed

@@ -152,7 +152,8 @@ namespace hg::engine::acs {
 
 		/**
 		 * Refreshes the pages whose turn it is, so no stored number gets old enough to look new again.
-		 * Call it after each step of the clock. Components may be created and written meanwhile.
+		 * Call it after each step of the clock. Components may be created and written beside it, but a write that
+		 * overlaps the step of the clock may keep the closed number.
 		 */
 		void refresh(const ChangeNumber now_) noexcept;
 
@@ -172,5 +173,9 @@ namespace hg::engine::acs {
 			const ChangeNumber now_,
 			const std::span<NumberHit> out_
 		) const noexcept;
+
+	public:
+		/** Test-only. */
+		[[nodiscard]] ref<const NumberPage> debugPage(const u32 page_) const noexcept;
 	};
 }

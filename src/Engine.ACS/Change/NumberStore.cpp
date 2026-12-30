@@ -57,6 +57,7 @@ NumberStore::Run NumberStore::claim(const u32 count_, const bool shared_) noexce
 					auto& page = _spare.front();
 					page.clock = _clock;
 					page.index = pageCount();
+					page.newestIn.fill(unchanged());
 					for (auto& numbers : page.numbers) {
 						numbers.fill(unchanged());
 					}
@@ -81,7 +82,7 @@ NumberStore::Run NumberStore::claim(const u32 count_, const bool shared_) noexce
 					page.shared[group] = shared_ ? page.shared[group] | places : page.shared[group] & ~places;
 					page.last[group] = (page.last[group] & ~places) | (shared_ ? places : 1u << (bit + count_ - 1u));
 					// The place may receive a number from another page; none is newer than the clock.
-					page.raise(_clock->now());
+					page.raise(group, _clock->now());
 					return Some(Run { .page = page, .group = group, .bit = bit });
 				}
 			}
@@ -135,15 +136,18 @@ void NumberStore::place(
 }
 
 void NumberStore::refresh(ref<NumberPage> page_, const ChangeNumber written_, const ChangeNumber now_) noexcept {
-	for (auto& numbers : page_.numbers) {
-		for (auto& number : numbers) {
-			auto stored = std::atomic_ref { number };
-			auto current = stored.load(std::memory_order::relaxed);
-			if (const auto next = aged(current, written_, now_); next != current) {
-				// A failed exchange means a writer stored a fresh number meanwhile.
-				stored.compare_exchange_strong(current, next, std::memory_order::relaxed);
-			}
+	const auto age = [&](ref<StoredNumber> number_) {
+		auto stored = std::atomic_ref { number_ };
+		auto current = stored.load(std::memory_order::relaxed);
+		if (const auto next = aged(current, written_, now_); next != current) {
+			// A failed exchange means a writer stored a fresh number meanwhile.
+			stored.compare_exchange_strong(current, next, std::memory_order::relaxed);
 		}
+	};
+
+	std::ranges::for_each(page_.newestIn, age);
+	for (auto& numbers : page_.numbers) {
+		std::ranges::for_each(numbers, age);
 	}
 }
 
@@ -247,7 +251,7 @@ Opt<NumberStore::Run> NumberStore::extend(ref<const HierarchyComponent> parent_)
 		page.live[group] |= 1u << bit;
 		page.shared[group] &= ~(1u << bit);
 		page.last[group] = (page.last[group] & ~(1u << last)) | (1u << bit);
-		page.raise(_clock->now());
+		page.raise(group, _clock->now());
 		return Some(Run { .page = page, .group = group, .bit = bit });
 	});
 }
@@ -451,6 +455,10 @@ u32 NumberStore::pageCount() const noexcept {
 	return static_cast<u32>(_pages.size());
 }
 
+ref<const NumberPage> NumberStore::debugPage(const u32 page_) const noexcept {
+	return *_pages[page_];
+}
+
 u32 NumberStore::collect(
 	const u32 page_,
 	const ChangeNumber seen_,
@@ -470,9 +478,15 @@ u32 NumberStore::collect(
 		return 0u;
 	}
 
+	const auto open = all ? ~0u : newerIn(
+		page.newestIn.data(),
+		static_cast<u32>(now_.value),
+		static_cast<u32>(behind - 1uLL)
+	);
+
 	u32 count = 0u;
 	for (u32 group = 0u; group < NumberPage::groupCount; ++group) {
-		if (page.live[group] == 0u) {
+		if (((open >> group) & 1u) == 0u || page.live[group] == 0u) {
 			continue;
 		}
 

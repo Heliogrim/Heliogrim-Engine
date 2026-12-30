@@ -9,11 +9,15 @@
 (* Folded:                                                                *)
 (* - A section under the store lock is one step. A claim drops the lock   *)
 (*   while it allocates a slab, so it is split there.                     *)
-(* - A slab has one page. A page has one group. Only a changed transform is modelled.*)
+(* - A slab has one page. Only a changed transform is modelled.           *)
 (* - Claimed places are filled in the step that claims them: nobody reads *)
 (*   them before the actor is done.                                       *)
-(* - raise() inside a locked section is one step. In a setter the load and*)
-(*   the compare-exchange are two.                                        *)
+(* - Raising the page and the group inside a locked section is one step.  *)
+(*   A setter has one step per load and per store, in the order page,     *)
+(*   group, number. The page is raised with a compare-exchange, the group *)
+(*   too, if it does not hold the current number yet.                     *)
+(*   The model loads and stores instead: it is the same here, as Advance  *)
+(*   waits for the writers, so all of them write the same number.         *)
 (* - One process stands for all threads that work on one actor: nobody    *)
 (*   writes an actor while its components are added, removed or moved.    *)
 (* - Numbers do not wrap (the clock's prune is not modelled). The number  *)
@@ -22,22 +26,27 @@
 (*   After the reader looked, every number is old, so the clock and the   *)
 (*   numbers start again at their first values. Frames never end.         *)
 (*                                                                        *)
-(* Checked: NumberStore.cfg (two domains, moves), NumberStoreSlowReader.cfg*)
-(* (a reader that skips a step, an actor too large for a group),          *)
-(* NumberStoreOldValues.cfg (free places keep old values),                *)
-(* NumberStoreEnds.cfg (no work hangs).                                   *)
-(* A plain store instead of the compare-exchange in raise() passes too: all*)
-(* writers between two advances store the same number.                    *)
+(* Checked: NumberStore.cfg (two domains, moves),                         *)
+(* NumberStoreSlowReader.cfg (a reader that skips a step, an actor too    *)
+(* large for a group), NumberStoreOldValues.cfg (free places keep old     *)
+(* values), NumberStoreEnds.cfg (no work hangs: no error, 632,852         *)
+(* distinct states, 7 min 22 s), NumberStoreGroups.cfg (pages of two      *)
+(* groups, two domains). The files Mutation*.cfg must fail.               *)
+(* The order of a setter's stores is free for the reader, who waits until *)
+(* nobody writes. NewestCovers and GroupCovers hold in the middle of a    *)
+(* setter only because the number is stored last.                         *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets, TLC
 
 CONSTANTS
     Stores,     \* one or two domains
     Sizes,      \* Sizes[a]: most components of actor a. Component 1 is the root, the others are its children.
-    Group,      \* places of a page, and the longest run
+    Group,      \* places of a group, and the longest run
+    Groups,     \* groups of a page
     MaxLag,     \* most advances between two looks of the reader
     KeepOld,    \* TRUE: free places and pages keep their old values, as in the code. FALSE: fewer states.
-    MaxPages    \* bound of the arrays, asserted
+    MaxPages,   \* bound of the arrays, asserted
+    Bug         \* "none" or the name of a mutation
 
 Actors == 1..Len(Sizes)
 TwoAndOne == <<2, 1>>
@@ -46,7 +55,10 @@ ThreeAndOne == <<3, 1>>
 Same == Permutations(Stores)
 Other(s) == CHOOSE t \in Stores : t # s
 Pages == 1..MaxPages
-Places == 1..Group
+Lengths == 1..Group
+Places == 1..(Group * Groups)
+GroupOf(i) == (i - 1) \div Group + 1
+PlacesOf(g) == {i \in Places : GroupOf(i) = g}
 Nobody == <<0, 0>>
 Nowhere == <<0, 0, 0>>
 Components == {<<a, k>> : a \in Actors, k \in 1..3}
@@ -64,17 +76,18 @@ variables
     where = [c \in Components |-> Nowhere],         \* HierarchyComponent::_numbers
     count = [s \in Stores |-> 0],                   \* _pages.size()
     spare = [s \in Stores |-> 0],
-    first = [s \in Stores |-> [n \in Places |-> 1]],  \* _firstFree
+    first = [s \in Stores |-> [n \in Lengths |-> 1]],  \* _firstFree
     live = [s \in Stores |-> [p \in Pages |-> {}]],
     shared = [s \in Stores |-> [p \in Pages |-> {}]],
     last = [s \in Stores |-> [p \in Pages |-> {}]],
     newest = [s \in Stores |-> [p \in Pages |-> 0]],
+    newestIn = [s \in Stores |-> [p \in Pages |-> [g \in 1..Groups |-> 0]]],
     number = [s \in Stores |-> [p \in Pages |-> [i \in Places |-> 0]]],
     parent = [s \in Stores |-> [p \in Pages |-> [i \in Places |-> 0]]],
     component = [s \in Stores |-> [p \in Pages |-> [i \in Places |-> Nobody]]];
 
 define
-    Starts(s, p, n) == {i \in Places : i + n - 1 <= Group /\ (i..(i + n - 1)) \cap live[s][p] = {}}
+    Starts(s, p, n) == {i \in Places : i + n - 1 <= GroupOf(i) * Group /\ (i..(i + n - 1)) \cap live[s][p] = {}}
     Fitting(s, n) == {p \in first[s][n]..count[s] : Starts(s, p, n) # {}}
     \* End of the run that holds place i.
     EndOf(s, p, i) == Min({l \in last[s][p] : l >= i})
@@ -84,12 +97,12 @@ define
     RECURSIVE Reached(_, _, _)
     Reached(s, p, i) ==
         \/ IsNew(s, p, i)
-        \/ /\ \E f \in Places : f < i /\ IsNew(s, p, f) /\ (f..(i - 1)) \cap last[s][p] = {}
+        \/ /\ \E f \in PlacesOf(GroupOf(i)) : f < i /\ IsNew(s, p, f) /\ (f..(i - 1)) \cap last[s][p] = {}
            /\ parent[s][p][i] > 0
            /\ parent[s][p][i] < i
            /\ Reached(s, p, i - parent[s][p][i])
     Hits == {<<s, p, i>> \in Stores \X Pages \X Places :
-                p <= count[s] /\ newest[s][p] > 0 /\ Reached(s, p, i)}
+                p <= count[s] /\ newest[s][p] > 0 /\ newestIn[s][p][GroupOf(i)] > 0 /\ Reached(s, p, i)}
     \* The visit follows the parents itself for a component in no run.
     Visited == {component[h[1]][h[2]][h[3]] : h \in Hits}
         \cup UNION {IF h[3] \in shared[h[1]][h[2]] /\ component[h[1]][h[2]][h[3]][2] = 1
@@ -150,20 +163,29 @@ Idle:
         end if;
     end either;
 
-\* HierarchyComponent: page.raise(now), then the number itself.
+\* HierarchyComponent: the page's number, the group's number, then the number itself.
 Load:
-    read := newest[where[target][1]][where[target][2]];
-Raise:
-    if read < now then
-        if newest[where[target][1]][where[target][2]] = read then
-            newest[where[target][1]][where[target][2]] := now;
-        else
-            goto Load;
-        end if;
+    if newest[where[target][1]][where[target][2]] < now then
+        read := newest[where[target][1]][where[target][2]];
+    else
+        goto LoadGroup;
     end if;
+Raise:
+    if newest[where[target][1]][where[target][2]] = read then
+        newest[where[target][1]][where[target][2]] := now;
+        read := 0;
+    else
+        goto Load;
+    end if;
+LoadGroup:
+    if newestIn[where[target][1]][where[target][2]][GroupOf(where[target][3])] = now \/ Bug = "SetterLeavesGroup" then
+        goto Store;
+    end if;
+RaiseGroup:
+    newestIn[where[target][1]][where[target][2]][GroupOf(where[target][3])] := now;
 Store:
     number[where[target][1]][where[target][2]][where[target][3]] := now;
-    target := Nobody; read := 0;
+    target := Nobody;
     goto Idle;
 
 AddOne:
@@ -173,7 +195,7 @@ AddOne:
             asShared := TRUE;
             goto Place;
         elsif Cardinality(members) <= Group
-            /\ EndOf(r[1], r[2], r[3]) < Group
+            /\ EndOf(r[1], r[2], r[3]) % Group # 0
             /\ (EndOf(r[1], r[2], r[3]) + 1) \notin live[r[1]][r[2]] then
             \* extend()
             with e = EndOf(r[1], r[2], r[3]) do
@@ -181,6 +203,9 @@ AddOne:
                 shared[r[1]][r[2]] := @ \ {e + 1};
                 last[r[1]][r[2]] := (@ \ {e}) \cup {e + 1};
                 newest[r[1]][r[2]] := Max({@, now});
+                if Bug # "ExtendLeavesGroup" then
+                    newestIn[r[1]][r[2]][GroupOf(e + 1)] := now;
+                end if;
                 parent[r[1]][r[2]][e + 1] := e + 1 - r[3];
                 number[r[1]][r[2]][e + 1] := 0;
                 component[r[1]][r[2]][e + 1] := <<self, fresh>>;
@@ -210,6 +235,9 @@ MoveRun:
             shared[store][p] := @ \ (b..(b + n - 1));
             last[store][p] := (@ \ (b..(b + n - 1))) \cup {b + n - 1};
             newest[store][p] := Max({@, now});
+            if Bug # "MoveLeavesGroup" then
+                newestIn[store][p][GroupOf(b)] := now;
+            end if;
             number[store][p] := [i \in Places |->
                 IF i \in b..(b + n - 1) THEN number[from[1]][from[2]][from[3] + i - b] ELSE @[i]];
             parent[store][p] := [i \in Places |->
@@ -232,13 +260,14 @@ MoveRun:
         after := "MoveRun";
         goto Allocate;
     end if;
-\* releaseAll(): one page at a time, first the pointers, then the places.
+\* releaseAll(): one group at a time, first the pointers, then the places.
 Clear:
     if gone = {} then
         if after = "Repair" then after := "Idle"; goto Repair; else after := "Idle"; goto Place; end if;
     else
         with w = where[<<self, Min(gone)>>],
-             part = {k \in gone : where[<<self, k>>][1] = w[1] /\ where[<<self, k>>][2] = w[2]} do
+             part = {k \in gone : where[<<self, k>>][1] = w[1] /\ where[<<self, k>>][2] = w[2]
+                                  /\ GroupOf(where[<<self, k>>][3]) = GroupOf(w[3])} do
             batch := w;
             bits := {where[<<self, k>>][3] : k \in part};
             assert \A k \in part : component[w[1]][w[2]][where[<<self, k>>][3]] = <<self, k>>;
@@ -250,20 +279,21 @@ Clear:
     end if;
 Vacate:
     with s = batch[1], p = batch[2], free = Places \ (live[batch[1]][batch[2]] \ bits),
-         lengths = {n \in Places : \E i \in Places : /\ i + n - 1 <= Group
-                                                     /\ (i..(i + n - 1)) \subseteq free
-                                                     /\ (i..(i + n - 1)) \cap bits # {}} do
+         lengths = {n \in Lengths : \E i \in Places : /\ i + n - 1 <= GroupOf(i) * Group
+                                                      /\ (i..(i + n - 1)) \subseteq free
+                                                      /\ (i..(i + n - 1)) \cap bits # {}} do
         live[s][p] := @ \ bits;
         if ~KeepOld then
             number[s][p] := [i \in Places |-> IF i \in bits THEN 0 ELSE @[i]];
             parent[s][p] := [i \in Places |-> IF i \in bits THEN 0 ELSE @[i]];
             last[s][p] := @ \ bits;
             shared[s][p] := @ \ bits;
+            newestIn[s][p] := [g \in 1..Groups |-> IF PlacesOf(g) \cap live[s][p] = {} THEN 0 ELSE @[g]];
             if live[s][p] = {} then
                 newest[s][p] := 0;
             end if;
         end if;
-        first[s] := [n \in Places |-> IF n \in lengths THEN Min({@[n], p}) ELSE @[n]];
+        first[s] := [n \in Lengths |-> IF n \in lengths THEN Min({@[n], p}) ELSE @[n]];
     end with;
     batch := Nowhere; bits := {};
     if after = "Idle" then goto Idle; else goto Clear; end if;
@@ -318,6 +348,9 @@ Place:
             shared[store][p] := IF asShared THEN @ \cup run ELSE @ \ run;
             last[store][p] := (@ \ run) \cup (IF asShared THEN run ELSE {b + n - 1});
             newest[store][p] := Max({@, now});
+            if Bug # "ClaimLeavesGroup" then
+                newestIn[store][p][GroupOf(b)] := now;
+            end if;
             number[store][p] := [i \in Places |-> IF i \in run THEN carried[list[i - b + 1]] ELSE @[i]];
             component[store][p] := [i \in Places |-> IF i \in run THEN <<self, list[i - b + 1]>> ELSE @[i]];
             \* Shared places of a large actor keep the old distance.
@@ -351,6 +384,7 @@ Advance:
         changed := {};
         number := [s \in Stores |-> [p \in Pages |-> [i \in Places |-> 0]]];
         newest := [s \in Stores |-> [p \in Pages |-> 0]];
+        newestIn := [s \in Stores |-> [p \in Pages |-> [g \in 1..Groups |-> 0]]];
     or \* the reader comes later
         await now <= MaxLag;
         now := now + 1;
@@ -360,10 +394,10 @@ end process;
 end algorithm; *)
 \* BEGIN TRANSLATION
 VARIABLES now, changed, where, count, spare, first, live, shared, last, 
-          newest, number, parent, component, pc
+          newest, newestIn, number, parent, component, pc
 
 (* define statement *)
-Starts(s, p, n) == {i \in Places : i + n - 1 <= Group /\ (i..(i + n - 1)) \cap live[s][p] = {}}
+Starts(s, p, n) == {i \in Places : i + n - 1 <= GroupOf(i) * Group /\ (i..(i + n - 1)) \cap live[s][p] = {}}
 Fitting(s, n) == {p \in first[s][n]..count[s] : Starts(s, p, n) # {}}
 
 EndOf(s, p, i) == Min({l \in last[s][p] : l >= i})
@@ -373,12 +407,12 @@ IsNew(s, p, i) == i \in live[s][p] /\ number[s][p][i] > 0
 RECURSIVE Reached(_, _, _)
 Reached(s, p, i) ==
     \/ IsNew(s, p, i)
-    \/ /\ \E f \in Places : f < i /\ IsNew(s, p, f) /\ (f..(i - 1)) \cap last[s][p] = {}
+    \/ /\ \E f \in PlacesOf(GroupOf(i)) : f < i /\ IsNew(s, p, f) /\ (f..(i - 1)) \cap last[s][p] = {}
        /\ parent[s][p][i] > 0
        /\ parent[s][p][i] < i
        /\ Reached(s, p, i - parent[s][p][i])
 Hits == {<<s, p, i>> \in Stores \X Pages \X Places :
-            p <= count[s] /\ newest[s][p] > 0 /\ Reached(s, p, i)}
+            p <= count[s] /\ newest[s][p] > 0 /\ newestIn[s][p][GroupOf(i)] > 0 /\ Reached(s, p, i)}
 
 Visited == {component[h[1]][h[2]][h[3]] : h \in Hits}
     \cup UNION {IF h[3] \in shared[h[1]][h[2]] /\ component[h[1]][h[2]][h[3]][2] = 1
@@ -390,9 +424,9 @@ VARIABLES store, members, target, read, list, carried, gone, batch, bits,
           after, asShared, from, fresh
 
 vars == << now, changed, where, count, spare, first, live, shared, last, 
-           newest, number, parent, component, pc, store, members, target, 
-           read, list, carried, gone, batch, bits, after, asShared, from, 
-           fresh >>
+           newest, newestIn, number, parent, component, pc, store, members, 
+           target, read, list, carried, gone, batch, bits, after, asShared, 
+           from, fresh >>
 
 ProcSet == (Actors) \cup {0}
 
@@ -402,11 +436,12 @@ Init == (* Global variables *)
         /\ where = [c \in Components |-> Nowhere]
         /\ count = [s \in Stores |-> 0]
         /\ spare = [s \in Stores |-> 0]
-        /\ first = [s \in Stores |-> [n \in Places |-> 1]]
+        /\ first = [s \in Stores |-> [n \in Lengths |-> 1]]
         /\ live = [s \in Stores |-> [p \in Pages |-> {}]]
         /\ shared = [s \in Stores |-> [p \in Pages |-> {}]]
         /\ last = [s \in Stores |-> [p \in Pages |-> {}]]
         /\ newest = [s \in Stores |-> [p \in Pages |-> 0]]
+        /\ newestIn = [s \in Stores |-> [p \in Pages |-> [g \in 1..Groups |-> 0]]]
         /\ number = [s \in Stores |-> [p \in Pages |-> [i \in Places |-> 0]]]
         /\ parent = [s \in Stores |-> [p \in Pages |-> [i \in Places |-> 0]]]
         /\ component = [s \in Stores |-> [p \in Pages |-> [i \in Places |-> Nobody]]]
@@ -460,46 +495,66 @@ Idle(self) == /\ pc[self] = "Idle"
                            /\ where[<<self, 1>>][3] \notin shared[where[<<self, 1>>][1]][where[<<self, 1>>][2]]
                           THEN /\ from' = [from EXCEPT ![self] = where[<<self, 1>>]]
                                /\ Assert(EndOf(from'[self][1], from'[self][2], from'[self][3]) - from'[self][3] + 1 = Cardinality(members[self]), 
-                                         "Failure of assertion at line 139, column 13.")
+                                         "Failure of assertion at line 158, column 13.")
                                /\ pc' = [pc EXCEPT ![self] = "MoveRun"]
                           ELSE /\ pc' = [pc EXCEPT ![self] = "Again"]
                                /\ from' = from
                     /\ UNCHANGED <<changed, members, target, list, carried, gone, after, fresh>>
               /\ UNCHANGED << now, where, count, spare, first, live, shared, 
-                              last, newest, number, parent, component, read, 
-                              batch, bits, asShared >>
+                              last, newest, newestIn, number, parent, 
+                              component, read, batch, bits, asShared >>
 
 Load(self) == /\ pc[self] = "Load"
-              /\ read' = [read EXCEPT ![self] = newest[where[target[self]][1]][where[target[self]][2]]]
-              /\ pc' = [pc EXCEPT ![self] = "Raise"]
+              /\ IF newest[where[target[self]][1]][where[target[self]][2]] < now
+                    THEN /\ read' = [read EXCEPT ![self] = newest[where[target[self]][1]][where[target[self]][2]]]
+                         /\ pc' = [pc EXCEPT ![self] = "Raise"]
+                    ELSE /\ pc' = [pc EXCEPT ![self] = "LoadGroup"]
+                         /\ read' = read
               /\ UNCHANGED << now, changed, where, count, spare, first, live, 
-                              shared, last, newest, number, parent, component, 
-                              store, members, target, list, carried, gone, 
-                              batch, bits, after, asShared, from, fresh >>
+                              shared, last, newest, newestIn, number, parent, 
+                              component, store, members, target, list, carried, 
+                              gone, batch, bits, after, asShared, from, fresh >>
 
 Raise(self) == /\ pc[self] = "Raise"
-               /\ IF read[self] < now
-                     THEN /\ IF newest[where[target[self]][1]][where[target[self]][2]] = read[self]
-                                THEN /\ newest' = [newest EXCEPT ![where[target[self]][1]][where[target[self]][2]] = now]
-                                     /\ pc' = [pc EXCEPT ![self] = "Store"]
-                                ELSE /\ pc' = [pc EXCEPT ![self] = "Load"]
-                                     /\ UNCHANGED newest
-                     ELSE /\ pc' = [pc EXCEPT ![self] = "Store"]
-                          /\ UNCHANGED newest
+               /\ IF newest[where[target[self]][1]][where[target[self]][2]] = read[self]
+                     THEN /\ newest' = [newest EXCEPT ![where[target[self]][1]][where[target[self]][2]] = now]
+                          /\ read' = [read EXCEPT ![self] = 0]
+                          /\ pc' = [pc EXCEPT ![self] = "LoadGroup"]
+                     ELSE /\ pc' = [pc EXCEPT ![self] = "Load"]
+                          /\ UNCHANGED << newest, read >>
                /\ UNCHANGED << now, changed, where, count, spare, first, live, 
-                               shared, last, number, parent, component, store, 
-                               members, target, read, list, carried, gone, 
-                               batch, bits, after, asShared, from, fresh >>
+                               shared, last, newestIn, number, parent, 
+                               component, store, members, target, list, 
+                               carried, gone, batch, bits, after, asShared, 
+                               from, fresh >>
+
+LoadGroup(self) == /\ pc[self] = "LoadGroup"
+                   /\ IF newestIn[where[target[self]][1]][where[target[self]][2]][GroupOf(where[target[self]][3])] = now \/ Bug = "SetterLeavesGroup"
+                         THEN /\ pc' = [pc EXCEPT ![self] = "Store"]
+                         ELSE /\ pc' = [pc EXCEPT ![self] = "RaiseGroup"]
+                   /\ UNCHANGED << now, changed, where, count, spare, first, 
+                                   live, shared, last, newest, newestIn, 
+                                   number, parent, component, store, members, 
+                                   target, read, list, carried, gone, batch, 
+                                   bits, after, asShared, from, fresh >>
+
+RaiseGroup(self) == /\ pc[self] = "RaiseGroup"
+                    /\ newestIn' = [newestIn EXCEPT ![where[target[self]][1]][where[target[self]][2]][GroupOf(where[target[self]][3])] = now]
+                    /\ pc' = [pc EXCEPT ![self] = "Store"]
+                    /\ UNCHANGED << now, changed, where, count, spare, first, 
+                                    live, shared, last, newest, number, parent, 
+                                    component, store, members, target, read, 
+                                    list, carried, gone, batch, bits, after, 
+                                    asShared, from, fresh >>
 
 Store(self) == /\ pc[self] = "Store"
                /\ number' = [number EXCEPT ![where[target[self]][1]][where[target[self]][2]][where[target[self]][3]] = now]
                /\ target' = [target EXCEPT ![self] = Nobody]
-               /\ read' = [read EXCEPT ![self] = 0]
                /\ pc' = [pc EXCEPT ![self] = "Idle"]
                /\ UNCHANGED << now, changed, where, count, spare, first, live, 
-                               shared, last, newest, parent, component, store, 
-                               members, list, carried, gone, batch, bits, 
-                               after, asShared, from, fresh >>
+                               shared, last, newest, newestIn, parent, 
+                               component, store, members, read, list, carried, 
+                               gone, batch, bits, after, asShared, from, fresh >>
 
 AddOne(self) == /\ pc[self] = "AddOne"
                 /\ LET r == where[<<self, 1>>] IN
@@ -509,15 +564,20 @@ AddOne(self) == /\ pc[self] = "AddOne"
                              /\ asShared' = [asShared EXCEPT ![self] = TRUE]
                              /\ pc' = [pc EXCEPT ![self] = "Place"]
                              /\ UNCHANGED << where, live, shared, last, newest, 
-                                             number, parent, component, fresh >>
+                                             newestIn, number, parent, 
+                                             component, fresh >>
                         ELSE /\ IF   Cardinality(members[self]) <= Group
-                                   /\ EndOf(r[1], r[2], r[3]) < Group
+                                   /\ EndOf(r[1], r[2], r[3]) % Group # 0
                                    /\ (EndOf(r[1], r[2], r[3]) + 1) \notin live[r[1]][r[2]]
                                    THEN /\ LET e == EndOf(r[1], r[2], r[3]) IN
                                              /\ live' = [live EXCEPT ![r[1]][r[2]] = @ \cup {e + 1}]
                                              /\ shared' = [shared EXCEPT ![r[1]][r[2]] = @ \ {e + 1}]
                                              /\ last' = [last EXCEPT ![r[1]][r[2]] = (@ \ {e}) \cup {e + 1}]
                                              /\ newest' = [newest EXCEPT ![r[1]][r[2]] = Max({@, now})]
+                                             /\ IF Bug # "ExtendLeavesGroup"
+                                                   THEN /\ newestIn' = [newestIn EXCEPT ![r[1]][r[2]][GroupOf(e + 1)] = now]
+                                                   ELSE /\ TRUE
+                                                        /\ UNCHANGED newestIn
                                              /\ parent' = [parent EXCEPT ![r[1]][r[2]][e + 1] = e + 1 - r[3]]
                                              /\ number' = [number EXCEPT ![r[1]][r[2]][e + 1] = 0]
                                              /\ component' = [component EXCEPT ![r[1]][r[2]][e + 1] = <<self, fresh[self]>>]
@@ -526,9 +586,9 @@ AddOne(self) == /\ pc[self] = "AddOne"
                                         /\ pc' = [pc EXCEPT ![self] = "Idle"]
                                    ELSE /\ pc' = [pc EXCEPT ![self] = "Again"]
                                         /\ UNCHANGED << where, live, shared, 
-                                                        last, newest, number, 
-                                                        parent, component, 
-                                                        fresh >>
+                                                        last, newest, newestIn, 
+                                                        number, parent, 
+                                                        component, fresh >>
                              /\ UNCHANGED << list, carried, asShared >>
                 /\ UNCHANGED << now, changed, count, spare, first, store, 
                                 members, target, read, gone, batch, bits, 
@@ -542,7 +602,7 @@ MoveRun(self) == /\ pc[self] = "MoveRun"
                                      LET b == IF grown THEN 1 ELSE Min(Starts(store[self], p, n)) IN
                                        LET old == [i \in 0..(n - 1) |-> component[from[self][1]][from[self][2]][from[self][3] + i]] IN
                                          /\ Assert(p <= MaxPages, 
-                                                   "Failure of assertion at line 196, column 13.")
+                                                   "Failure of assertion at line 227, column 13.")
                                          /\ IF grown
                                                THEN /\ count' = [count EXCEPT ![store[self]] = p]
                                                     /\ spare' = [spare EXCEPT ![store[self]] = spare[store[self]] - 1]
@@ -554,6 +614,10 @@ MoveRun(self) == /\ pc[self] = "MoveRun"
                                          /\ shared' = [shared EXCEPT ![store[self]][p] = @ \ (b..(b + n - 1))]
                                          /\ last' = [last EXCEPT ![store[self]][p] = (@ \ (b..(b + n - 1))) \cup {b + n - 1}]
                                          /\ newest' = [newest EXCEPT ![store[self]][p] = Max({@, now})]
+                                         /\ IF Bug # "MoveLeavesGroup"
+                                               THEN /\ newestIn' = [newestIn EXCEPT ![store[self]][p][GroupOf(b)] = now]
+                                               ELSE /\ TRUE
+                                                    /\ UNCHANGED newestIn
                                          /\ number' = [number EXCEPT ![store[self]][p] =                 [i \in Places |->
                                                                                          IF i \in b..(b + n - 1) THEN number[from[self][1]][from[self][2]][from[self][3] + i - b] ELSE @[i]]]
                                          /\ parent' = [parent EXCEPT ![store[self]][p] =                 [i \in Places |->
@@ -574,8 +638,9 @@ MoveRun(self) == /\ pc[self] = "MoveRun"
                             /\ after' = [after EXCEPT ![self] = "MoveRun"]
                             /\ pc' = [pc EXCEPT ![self] = "Allocate"]
                             /\ UNCHANGED << where, count, spare, live, shared, 
-                                            last, newest, number, parent, 
-                                            component, batch, bits, from >>
+                                            last, newest, newestIn, number, 
+                                            parent, component, batch, bits, 
+                                            from >>
                  /\ UNCHANGED << now, changed, store, members, target, read, 
                                  list, carried, gone, asShared, fresh >>
 
@@ -588,11 +653,12 @@ Clear(self) == /\ pc[self] = "Clear"
                                      /\ pc' = [pc EXCEPT ![self] = "Place"]
                           /\ UNCHANGED << where, component, gone, batch, bits >>
                      ELSE /\ LET w == where[<<self, Min(gone[self])>>] IN
-                               LET part == {k \in gone[self] : where[<<self, k>>][1] = w[1] /\ where[<<self, k>>][2] = w[2]} IN
+                               LET part == {k \in gone[self] : where[<<self, k>>][1] = w[1] /\ where[<<self, k>>][2] = w[2]
+                                                               /\ GroupOf(where[<<self, k>>][3]) = GroupOf(w[3])} IN
                                  /\ batch' = [batch EXCEPT ![self] = w]
                                  /\ bits' = [bits EXCEPT ![self] = {where[<<self, k>>][3] : k \in part}]
                                  /\ Assert(\A k \in part : component[w[1]][w[2]][where[<<self, k>>][3]] = <<self, k>>, 
-                                           "Failure of assertion at line 237, column 13.")
+                                           "Failure of assertion at line 272, column 13.")
                                  /\ component' = [component EXCEPT ![w[1]][w[2]] =                      [i \in Places |->
                                                                                    IF \E k \in part : where[<<self, k>>][3] = i THEN Nobody ELSE @[i]]]
                                  /\ where' = [c \in Components |-> IF c[1] = self /\ c[2] \in part THEN Nowhere ELSE where[c]]
@@ -600,31 +666,32 @@ Clear(self) == /\ pc[self] = "Clear"
                           /\ pc' = [pc EXCEPT ![self] = "Vacate"]
                           /\ after' = after
                /\ UNCHANGED << now, changed, count, spare, first, live, shared, 
-                               last, newest, number, parent, store, members, 
-                               target, read, list, carried, asShared, from, 
-                               fresh >>
+                               last, newest, newestIn, number, parent, store, 
+                               members, target, read, list, carried, asShared, 
+                               from, fresh >>
 
 Vacate(self) == /\ pc[self] = "Vacate"
                 /\ LET s == batch[self][1] IN
                      LET p == batch[self][2] IN
                        LET free == Places \ (live[batch[self][1]][batch[self][2]] \ bits[self]) IN
-                         LET lengths == {n \in Places : \E i \in Places : /\ i + n - 1 <= Group
-                                                                          /\ (i..(i + n - 1)) \subseteq free
-                                                                          /\ (i..(i + n - 1)) \cap bits[self] # {}} IN
+                         LET lengths == {n \in Lengths : \E i \in Places : /\ i + n - 1 <= GroupOf(i) * Group
+                                                                           /\ (i..(i + n - 1)) \subseteq free
+                                                                           /\ (i..(i + n - 1)) \cap bits[self] # {}} IN
                            /\ live' = [live EXCEPT ![s][p] = @ \ bits[self]]
                            /\ IF ~KeepOld
                                  THEN /\ number' = [number EXCEPT ![s][p] = [i \in Places |-> IF i \in bits[self] THEN 0 ELSE @[i]]]
                                       /\ parent' = [parent EXCEPT ![s][p] = [i \in Places |-> IF i \in bits[self] THEN 0 ELSE @[i]]]
                                       /\ last' = [last EXCEPT ![s][p] = @ \ bits[self]]
                                       /\ shared' = [shared EXCEPT ![s][p] = @ \ bits[self]]
+                                      /\ newestIn' = [newestIn EXCEPT ![s][p] = [g \in 1..Groups |-> IF PlacesOf(g) \cap live'[s][p] = {} THEN 0 ELSE @[g]]]
                                       /\ IF live'[s][p] = {}
                                             THEN /\ newest' = [newest EXCEPT ![s][p] = 0]
                                             ELSE /\ TRUE
                                                  /\ UNCHANGED newest
                                  ELSE /\ TRUE
                                       /\ UNCHANGED << shared, last, newest, 
-                                                      number, parent >>
-                           /\ first' = [first EXCEPT ![s] = [n \in Places |-> IF n \in lengths THEN Min({@[n], p}) ELSE @[n]]]
+                                                      newestIn, number, parent >>
+                           /\ first' = [first EXCEPT ![s] = [n \in Lengths |-> IF n \in lengths THEN Min({@[n], p}) ELSE @[n]]]
                 /\ batch' = [batch EXCEPT ![self] = Nowhere]
                 /\ bits' = [bits EXCEPT ![self] = {}]
                 /\ IF after[self] = "Idle"
@@ -651,10 +718,10 @@ Repair(self) == /\ pc[self] = "Repair"
                                                 ELSE /\ last' = [last EXCEPT ![w[1]][w[2]] = @ \cup {Max(taken)}]
                                                      /\ pc' = [pc EXCEPT ![self] = "Idle"]
                 /\ UNCHANGED << now, changed, where, count, spare, first, live, 
-                                shared, newest, number, parent, component, 
-                                store, members, target, read, list, carried, 
-                                gone, batch, bits, after, asShared, from, 
-                                fresh >>
+                                shared, newest, newestIn, number, parent, 
+                                component, store, members, target, read, list, 
+                                carried, gone, batch, bits, after, asShared, 
+                                from, fresh >>
 
 Again(self) == /\ pc[self] = "Again"
                /\ carried' = [carried EXCEPT ![self] =        [k \in 1..3 |->
@@ -666,9 +733,9 @@ Again(self) == /\ pc[self] = "Again"
                /\ after' = [after EXCEPT ![self] = "Place"]
                /\ pc' = [pc EXCEPT ![self] = "Clear"]
                /\ UNCHANGED << now, changed, where, count, spare, first, live, 
-                               shared, last, newest, number, parent, component, 
-                               store, members, target, read, batch, bits, 
-                               asShared, from >>
+                               shared, last, newest, newestIn, number, parent, 
+                               component, store, members, target, read, batch, 
+                               bits, asShared, from >>
 
 Place(self) == /\ pc[self] = "Place"
                /\ IF list[self] = << >>
@@ -677,8 +744,9 @@ Place(self) == /\ pc[self] = "Place"
                           /\ fresh' = [fresh EXCEPT ![self] = 0]
                           /\ pc' = [pc EXCEPT ![self] = "Idle"]
                           /\ UNCHANGED << where, count, spare, first, live, 
-                                          shared, last, newest, number, parent, 
-                                          component, list, after >>
+                                          shared, last, newest, newestIn, 
+                                          number, parent, component, list, 
+                                          after >>
                      ELSE /\ IF Fitting(store[self], Min({Len(list[self]), Group})) # {} \/ spare[store[self]] > 0
                                 THEN /\ asShared' = [asShared EXCEPT ![self] = asShared[self] \/ Len(list[self]) > Group]
                                      /\ LET n == Min({Len(list[self]), Group}) IN
@@ -687,7 +755,7 @@ Place(self) == /\ pc[self] = "Place"
                                               LET b == IF grown THEN 1 ELSE Min(Starts(store[self], p, n)) IN
                                                 LET run == b..(b + n - 1) IN
                                                   /\ Assert(p <= MaxPages, 
-                                                            "Failure of assertion at line 304, column 13.")
+                                                            "Failure of assertion at line 340, column 13.")
                                                   /\ IF grown
                                                         THEN /\ count' = [count EXCEPT ![store[self]] = p]
                                                              /\ spare' = [spare EXCEPT ![store[self]] = spare[store[self]] - 1]
@@ -699,6 +767,10 @@ Place(self) == /\ pc[self] = "Place"
                                                   /\ shared' = [shared EXCEPT ![store[self]][p] = IF asShared'[self] THEN @ \cup run ELSE @ \ run]
                                                   /\ last' = [last EXCEPT ![store[self]][p] = (@ \ run) \cup (IF asShared'[self] THEN run ELSE {b + n - 1})]
                                                   /\ newest' = [newest EXCEPT ![store[self]][p] = Max({@, now})]
+                                                  /\ IF Bug # "ClaimLeavesGroup"
+                                                        THEN /\ newestIn' = [newestIn EXCEPT ![store[self]][p][GroupOf(b)] = now]
+                                                        ELSE /\ TRUE
+                                                             /\ UNCHANGED newestIn
                                                   /\ number' = [number EXCEPT ![store[self]][p] = [i \in Places |-> IF i \in run THEN carried[self][list[self][i - b + 1]] ELSE @[i]]]
                                                   /\ component' = [component EXCEPT ![store[self]][p] = [i \in Places |-> IF i \in run THEN <<self, list[self][i - b + 1]>> ELSE @[i]]]
                                                   /\ parent' = [parent EXCEPT ![store[self]][p] = [i \in Places |-> IF i \in run /\ ~(asShared'[self] \/ Len(list[self]) > Group) THEN i - b ELSE @[i]]]
@@ -713,8 +785,8 @@ Place(self) == /\ pc[self] = "Place"
                                      /\ pc' = [pc EXCEPT ![self] = "Allocate"]
                                      /\ UNCHANGED << where, count, spare, live, 
                                                      shared, last, newest, 
-                                                     number, parent, component, 
-                                                     list, asShared >>
+                                                     newestIn, number, parent, 
+                                                     component, list, asShared >>
                           /\ UNCHANGED << carried, fresh >>
                /\ UNCHANGED << now, changed, store, members, target, read, 
                                gone, batch, bits, from >>
@@ -730,27 +802,29 @@ Allocate(self) == /\ pc[self] = "Allocate"
                         ELSE /\ after' = [after EXCEPT ![self] = "Idle"]
                              /\ pc' = [pc EXCEPT ![self] = "Place"]
                   /\ UNCHANGED << now, changed, where, count, first, live, 
-                                  shared, last, newest, number, parent, 
-                                  component, store, members, target, read, 
-                                  list, carried, gone, batch, bits, asShared, 
-                                  from, fresh >>
+                                  shared, last, newest, newestIn, number, 
+                                  parent, component, store, members, target, 
+                                  read, list, carried, gone, batch, bits, 
+                                  asShared, from, fresh >>
 
-Actor(self) == Idle(self) \/ Load(self) \/ Raise(self) \/ Store(self)
-                  \/ AddOne(self) \/ MoveRun(self) \/ Clear(self)
-                  \/ Vacate(self) \/ Repair(self) \/ Again(self)
-                  \/ Place(self) \/ Allocate(self)
+Actor(self) == Idle(self) \/ Load(self) \/ Raise(self) \/ LoadGroup(self)
+                  \/ RaiseGroup(self) \/ Store(self) \/ AddOne(self)
+                  \/ MoveRun(self) \/ Clear(self) \/ Vacate(self)
+                  \/ Repair(self) \/ Again(self) \/ Place(self)
+                  \/ Allocate(self)
 
 Advance == /\ pc[0] = "Advance"
            /\ \A a \in Actors : pc[a] = "Idle"
            /\ \/ /\ Assert(Visited = Expected, 
-                           "Failure of assertion at line 342, column 9.")
+                           "Failure of assertion at line 381, column 9.")
                  /\ now' = 1
                  /\ changed' = {}
                  /\ number' = [s \in Stores |-> [p \in Pages |-> [i \in Places |-> 0]]]
                  /\ newest' = [s \in Stores |-> [p \in Pages |-> 0]]
+                 /\ newestIn' = [s \in Stores |-> [p \in Pages |-> [g \in 1..Groups |-> 0]]]
               \/ /\ now <= MaxLag
                  /\ now' = now + 1
-                 /\ UNCHANGED <<changed, newest, number>>
+                 /\ UNCHANGED <<changed, newest, newestIn, number>>
            /\ pc' = [pc EXCEPT ![0] = "Advance"]
            /\ UNCHANGED << where, count, spare, first, live, shared, last, 
                            parent, component, store, members, target, read, 
@@ -788,12 +862,17 @@ PlacesMatch ==
 NewestCovers == \A s \in Stores, p \in Pages : \A i \in live[s][p] :
     component[s][p][i] # Nobody => number[s][p][i] <= newest[s][p]
 
-\* Pages before the first free one have no room, or it would never be used.
-RoomIsKnown == \A s \in Stores, n \in Places : \A p \in 1..count[s] : p < first[s][n] => Starts(s, p, n) = {}
+\* The same for a group.
+GroupCovers == \A s \in Stores, p \in Pages : \A i \in live[s][p] :
+    component[s][p][i] # Nobody => number[s][p][i] <= newestIn[s][p][GroupOf(i)]
 
-\* A change spreads only inside its own actor.
+\* Pages before the first free one have no room, or it would never be used.
+RoomIsKnown == \A s \in Stores, n \in Lengths : \A p \in 1..count[s] : p < first[s][n] => Starts(s, p, n) = {}
+
+\* A change spreads only inside its own actor and group.
 RunsAreOwn == Quiet => \A s \in Stores, p \in Pages : \A i \in live[s][p] :
     i \notin last[s][p] => /\ i + 1 \in live[s][p]
+                           /\ GroupOf(i + 1) = GroupOf(i)
                            /\ component[s][p][i + 1][1] = component[s][p][i][1]
 
 \* Nothing leaks: with nobody at work every live place has a component.
