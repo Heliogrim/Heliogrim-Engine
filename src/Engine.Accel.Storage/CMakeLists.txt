@@ -1,7 +1,7 @@
 
 # Setup
 make_library_project(
-        LIB_NAME Engine.Accel.Storage
+		LIB_NAME Engine.Accel.Storage
 		LIBRARIES
 		${PROJECT_NAME}::Engine.Async
 		${PROJECT_NAME}::Engine.Scheduler
@@ -16,4 +16,6 @@ make_library_project(
 		${PROJECT_NAME}::Engine.Accel.Pipeline
 		${PROJECT_NAME}::Engine.Accel.Compile
 		${PROJECT_NAME}::Engine.Filesystem
+		MODULE_COMPILE_OPTIONS
+		"$<$<AND:$<CXX_COMPILER_ID:Clang>,$<VERSION_GREATER_EQUAL:$<CXX_COMPILER_VERSION>,23>>:/clang:-fno-modules-reduced-bmi>"
 )
