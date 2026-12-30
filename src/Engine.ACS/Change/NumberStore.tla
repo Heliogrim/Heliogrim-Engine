@@ -35,6 +35,27 @@
 (* The order of a setter's stores is free for the reader, who waits until *)
 (* nobody writes. NewestCovers and GroupCovers hold in the middle of a    *)
 (* setter only because the number is stored last.                         *)
+(*                                                                        *)
+(* Kinds and a late reader (Late), from NumberStore.cpp (claim, extend,   *)
+(* mark, vacate, fill, collect), ReaderMask.hpp, ChangeReaders.cpp and    *)
+(* Registry.cpp (addChangeReader, visitChanged):                          *)
+(* - One reader that wants the transform of the kinds in Wish. A wish for *)
+(*   a base class is the same as naming its kinds.                        *)
+(* - The kinds are looked up inside the store lock, so entering the       *)
+(*   reader table is one step, and a claim sees it or the fill comes      *)
+(*   after the claim.                                                     *)
+(* - The fill empties the masks of a store in one locked step and then    *)
+(*   takes the lock once per page. Pages added in between are left to     *)
+(*   claim.                                                               *)
+(* - held is NumberPage::components as the kind: it stays until vacate,   *)
+(*   while component is emptied earlier.                                  *)
+(* - Left out: removing a reader, equal wishes, render, rebind, and the   *)
+(*   first full read of a new cursor. A look before the reader is filled  *)
+(*   stands for other readers and checks nothing.                         *)
+(* Checked with Late: NumberStoreReaders.cfg (two domains, moves: no      *)
+(* error, 6,170,572 distinct states, 5 min), NumberStoreReadersShared.cfg *)
+(* (an actor too large for a group: no error, 2,297,908 distinct states,  *)
+(* 1 min 15 s).                                                           *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets, TLC
 
@@ -46,11 +67,15 @@ CONSTANTS
     MaxLag,     \* most advances between two looks of the reader
     KeepOld,    \* TRUE: free places and pages keep their old values, as in the code. FALSE: fewer states.
     MaxPages,   \* bound of the arrays, asserted
-    Bug         \* "none" or the name of a mutation
+    Bug,        \* "none" or the name of a mutation
+    Late,       \* TRUE: components have kinds and a reader registers while they are created
+    KindOf,     \* KindOf[k]: kind of component k of every actor, 1 or 2
+    Wish        \* kinds the late reader wants
 
 Actors == 1..Len(Sizes)
 TwoAndOne == <<2, 1>>
 OneAndOne == <<1, 1>>
+RootApart == <<1, 2, 2>>                            \* the root has one kind, the children the other
 ThreeAndOne == <<3, 1>>
 Same == Permutations(Stores)
 Other(s) == CHOOSE t \in Stores : t # s
@@ -62,6 +87,7 @@ PlacesOf(g) == {i \in Places : GroupOf(i) = g}
 Nobody == <<0, 0>>
 Nowhere == <<0, 0, 0>>
 Components == {<<a, k>> : a \in Actors, k \in 1..3}
+Kind(c) == IF Late THEN KindOf[c[2]] ELSE 0          \* 0: no kinds
 
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
 Max(S) == CHOOSE x \in S : \A y \in S : x >= y
@@ -84,7 +110,13 @@ variables
     newestIn = [s \in Stores |-> [p \in Pages |-> [g \in 1..Groups |-> 0]]],
     number = [s \in Stores |-> [p \in Pages |-> [i \in Places |-> 0]]],
     parent = [s \in Stores |-> [p \in Pages |-> [i \in Places |-> 0]]],
-    component = [s \in Stores |-> [p \in Pages |-> [i \in Places |-> Nobody]]];
+    component = [s \in Stores |-> [p \in Pages |-> [i \in Places |-> Nobody]]],
+    held = [s \in Stores |-> [p \in Pages |-> [i \in Places |-> 0]]],  \* kind behind components[i], 0 without one
+    wanted = [s \in Stores |-> [p \in Pages |-> {}]],   \* _masks[reader][page].transform
+    registered = FALSE,                             \* the reader is in the reader table
+    finished = FALSE,                               \* and every store is filled
+    masked = [s \in Stores |-> FALSE],              \* the reader's bit in _masked
+    todo = {}, filling = "none", atPage = 1, upTo = 0;  \* Registry::addChangeReader, NumberStore::fill
 
 define
     Starts(s, p, n) == {i \in Places : i + n - 1 <= GroupOf(i) * Group /\ (i..(i + n - 1)) \cap live[s][p] = {}}
@@ -101,14 +133,27 @@ define
            /\ parent[s][p][i] > 0
            /\ parent[s][p][i] < i
            /\ Reached(s, p, i - parent[s][p][i])
+    \* Shared places pass the mask: the walk over their actor drops what is unwanted.
+    Mask(s, p, i) == ~Late \/ i \in wanted[s][p] \/ i \in shared[s][p]
     Hits == {<<s, p, i>> \in Stores \X Pages \X Places :
-                p <= count[s] /\ newest[s][p] > 0 /\ newestIn[s][p][GroupOf(i)] > 0 /\ Reached(s, p, i)}
+                p <= count[s] /\ newest[s][p] > 0 /\ newestIn[s][p][GroupOf(i)] > 0 /\ Reached(s, p, i)
+                /\ Mask(s, p, i)}
+    NewAt(c) == where[c] # Nowhere /\ IsNew(where[c][1], where[c][2], where[c][3])
+    \* With Late a shared hit is not reported itself, and the first changed component starts the walk (leadsChange).
+    Direct(h) == ~Late \/ h[3] \notin shared[h[1]][h[2]]
+    Leads(c) == IF Late THEN c[2] = Min({k \in 1..3 : NewAt(<<c[1], k>>)}) ELSE c[2] = 1
+    \* visitChanged
+    Walked(c) == where[c] # Nowhere /\
+        (~Late \/ /\ NewAt(c) \/ NewAt(<<c[1], 1>>)
+                  /\ where[c][3] \in wanted[where[c][1]][where[c][2]])
     \* The visit follows the parents itself for a component in no run.
-    Visited == {component[h[1]][h[2]][h[3]] : h \in Hits}
-        \cup UNION {IF h[3] \in shared[h[1]][h[2]] /\ component[h[1]][h[2]][h[3]][2] = 1
-                    THEN {c \in Components : c[1] = component[h[1]][h[2]][h[3]][1] /\ where[c] # Nowhere}
+    Visited == {component[h[1]][h[2]][h[3]] : h \in {g \in Hits : Direct(g)}}
+        \cup UNION {IF h[3] \in shared[h[1]][h[2]] /\ Leads(component[h[1]][h[2]][h[3]])
+                    THEN {c \in Components : c[1] = component[h[1]][h[2]][h[3]][1] /\ Walked(c)}
                     ELSE {} : h \in Hits}
-    Expected == {c \in Components : where[c] # Nowhere /\ (c \in changed \/ <<c[1], 1>> \in changed)}
+    Expected == {c \in Components : /\ where[c] # Nowhere
+                                    /\ c \in changed \/ <<c[1], 1>> \in changed
+                                    /\ ~Late \/ Kind(c) \in Wish}
 end define;
 
 fair process Actor \in Actors
@@ -209,6 +254,9 @@ AddOne:
                 parent[r[1]][r[2]][e + 1] := e + 1 - r[3];
                 number[r[1]][r[2]][e + 1] := 0;
                 component[r[1]][r[2]][e + 1] := <<self, fresh>>;
+                held[r[1]][r[2]][e + 1] := Kind(<<self, fresh>>);
+                wanted[r[1]][r[2]] := @ \cup (IF registered /\ Kind(<<self, fresh>>) \in Wish THEN {e + 1} ELSE {});
+                masked[r[1]] := @ \/ (registered /\ Kind(<<self, fresh>>) \in Wish);
                 where[<<self, fresh>>] := <<r[1], r[2], e + 1>>;
             end with;
             fresh := 0;
@@ -245,6 +293,11 @@ MoveRun:
             component := [component EXCEPT
                 ![store][p] = [i \in Places |-> IF i \in b..(b + n - 1) THEN old[i - b] ELSE @[i]],
                 ![from[1]][from[2]] = [i \in Places |-> IF i \in from[3]..(from[3] + n - 1) THEN Nobody ELSE @[i]]];
+            held[store][p] := [i \in Places |->
+                IF i \in b..(b + n - 1) THEN held[from[1]][from[2]][from[3] + i - b] ELSE @[i]];
+            wanted[store][p] := @ \cup
+                {i \in b..(b + n - 1) : registered /\ held[from[1]][from[2]][from[3] + i - b] \in Wish};
+            masked[store] := @ \/ (registered /\ \E i \in 0..(n - 1) : held[from[1]][from[2]][from[3] + i] \in Wish);
             where := [c \in Components |->
                 IF \E i \in 0..(n - 1) : old[i] = c
                 THEN <<store, p, b + (CHOOSE i \in 0..(n - 1) : old[i] = c)>>
@@ -283,6 +336,8 @@ Vacate:
                                                       /\ (i..(i + n - 1)) \subseteq free
                                                       /\ (i..(i + n - 1)) \cap bits # {}} do
         live[s][p] := @ \ bits;
+        held[s][p] := [i \in Places |-> IF i \in bits THEN 0 ELSE @[i]];
+        wanted[s][p] := IF masked[s] THEN @ \ bits ELSE @;
         if ~KeepOld then
             number[s][p] := [i \in Places |-> IF i \in bits THEN 0 ELSE @[i]];
             parent[s][p] := [i \in Places |-> IF i \in bits THEN 0 ELSE @[i]];
@@ -353,6 +408,9 @@ Place:
             end if;
             number[store][p] := [i \in Places |-> IF i \in run THEN carried[list[i - b + 1]] ELSE @[i]];
             component[store][p] := [i \in Places |-> IF i \in run THEN <<self, list[i - b + 1]>> ELSE @[i]];
+            held[store][p] := [i \in Places |-> IF i \in run THEN Kind(<<self, list[i - b + 1]>>) ELSE @[i]];
+            wanted[store][p] := @ \cup {i \in run : registered /\ Kind(<<self, list[i - b + 1]>>) \in Wish};
+            masked[store] := @ \/ (registered /\ \E i \in 1..n : Kind(<<self, list[i]>>) \in Wish);
             \* Shared places of a large actor keep the old distance.
             parent[store][p] := [i \in Places |-> IF i \in run /\ ~(asShared \/ Len(list) > Group) THEN i - b ELSE @[i]];
             where := [c \in Components |->
@@ -379,7 +437,9 @@ begin
 Advance:
     await \A a \in Actors : pc[a] = "Idle";
     either \* the reader looks
-        assert Visited = Expected;
+        if ~Late \/ finished then
+            assert Visited = Expected;
+        end if;
         now := 1;
         changed := {};
         number := [s \in Stores |-> [p \in Pages |-> [i \in Places |-> 0]]];
@@ -391,10 +451,46 @@ Advance:
     end either;
     goto Advance;
 end process;
+
+\* Registry::addChangeReader, domain by domain and page by page
+fair process Register = 9
+begin
+Enter:
+    await Late;
+    registered := TRUE;
+    todo := Stores;
+PickStore:
+    if todo = {} then
+        finished := TRUE;
+        filling := "none";
+        atPage := 1;
+        upTo := 0;
+        goto Done;
+    else
+        with s \in todo do
+            filling := s;
+            todo := todo \ {s};
+            \* fill(), first section: masks.assign
+            wanted[s] := [p \in Pages |-> {}];
+            masked[s] := TRUE;
+            upTo := count[s];
+        end with;
+        atPage := 1;
+    end if;
+FillPage:
+    if atPage <= upTo then
+        wanted[filling][atPage] := @ \cup {i \in live[filling][atPage] : held[filling][atPage][i] \in Wish};
+        atPage := atPage + 1;
+        goto FillPage;
+    else
+        goto PickStore;
+    end if;
+end process;
 end algorithm; *)
 \* BEGIN TRANSLATION
 VARIABLES now, changed, where, count, spare, first, live, shared, last, 
-          newest, newestIn, number, parent, component, pc
+          newest, newestIn, number, parent, component, held, wanted, 
+          registered, finished, masked, todo, filling, atPage, upTo, pc
 
 (* define statement *)
 Starts(s, p, n) == {i \in Places : i + n - 1 <= GroupOf(i) * Group /\ (i..(i + n - 1)) \cap live[s][p] = {}}
@@ -411,24 +507,38 @@ Reached(s, p, i) ==
        /\ parent[s][p][i] > 0
        /\ parent[s][p][i] < i
        /\ Reached(s, p, i - parent[s][p][i])
-Hits == {<<s, p, i>> \in Stores \X Pages \X Places :
-            p <= count[s] /\ newest[s][p] > 0 /\ newestIn[s][p][GroupOf(i)] > 0 /\ Reached(s, p, i)}
 
-Visited == {component[h[1]][h[2]][h[3]] : h \in Hits}
-    \cup UNION {IF h[3] \in shared[h[1]][h[2]] /\ component[h[1]][h[2]][h[3]][2] = 1
-                THEN {c \in Components : c[1] = component[h[1]][h[2]][h[3]][1] /\ where[c] # Nowhere}
+Mask(s, p, i) == ~Late \/ i \in wanted[s][p] \/ i \in shared[s][p]
+Hits == {<<s, p, i>> \in Stores \X Pages \X Places :
+            p <= count[s] /\ newest[s][p] > 0 /\ newestIn[s][p][GroupOf(i)] > 0 /\ Reached(s, p, i)
+            /\ Mask(s, p, i)}
+NewAt(c) == where[c] # Nowhere /\ IsNew(where[c][1], where[c][2], where[c][3])
+
+Direct(h) == ~Late \/ h[3] \notin shared[h[1]][h[2]]
+Leads(c) == IF Late THEN c[2] = Min({k \in 1..3 : NewAt(<<c[1], k>>)}) ELSE c[2] = 1
+
+Walked(c) == where[c] # Nowhere /\
+    (~Late \/ /\ NewAt(c) \/ NewAt(<<c[1], 1>>)
+              /\ where[c][3] \in wanted[where[c][1]][where[c][2]])
+
+Visited == {component[h[1]][h[2]][h[3]] : h \in {g \in Hits : Direct(g)}}
+    \cup UNION {IF h[3] \in shared[h[1]][h[2]] /\ Leads(component[h[1]][h[2]][h[3]])
+                THEN {c \in Components : c[1] = component[h[1]][h[2]][h[3]][1] /\ Walked(c)}
                 ELSE {} : h \in Hits}
-Expected == {c \in Components : where[c] # Nowhere /\ (c \in changed \/ <<c[1], 1>> \in changed)}
+Expected == {c \in Components : /\ where[c] # Nowhere
+                                /\ c \in changed \/ <<c[1], 1>> \in changed
+                                /\ ~Late \/ Kind(c) \in Wish}
 
 VARIABLES store, members, target, read, list, carried, gone, batch, bits, 
           after, asShared, from, fresh
 
 vars == << now, changed, where, count, spare, first, live, shared, last, 
-           newest, newestIn, number, parent, component, pc, store, members, 
-           target, read, list, carried, gone, batch, bits, after, asShared, 
-           from, fresh >>
+           newest, newestIn, number, parent, component, held, wanted, 
+           registered, finished, masked, todo, filling, atPage, upTo, pc, 
+           store, members, target, read, list, carried, gone, batch, bits, 
+           after, asShared, from, fresh >>
 
-ProcSet == (Actors) \cup {0}
+ProcSet == (Actors) \cup {0} \cup {9}
 
 Init == (* Global variables *)
         /\ now = 1
@@ -445,6 +555,15 @@ Init == (* Global variables *)
         /\ number = [s \in Stores |-> [p \in Pages |-> [i \in Places |-> 0]]]
         /\ parent = [s \in Stores |-> [p \in Pages |-> [i \in Places |-> 0]]]
         /\ component = [s \in Stores |-> [p \in Pages |-> [i \in Places |-> Nobody]]]
+        /\ held = [s \in Stores |-> [p \in Pages |-> [i \in Places |-> 0]]]
+        /\ wanted = [s \in Stores |-> [p \in Pages |-> {}]]
+        /\ registered = FALSE
+        /\ finished = FALSE
+        /\ masked = [s \in Stores |-> FALSE]
+        /\ todo = {}
+        /\ filling = "none"
+        /\ atPage = 1
+        /\ upTo = 0
         (* Process Actor *)
         /\ store \in [Actors -> Stores]
         /\ members = [self \in Actors |-> {}]
@@ -460,7 +579,8 @@ Init == (* Global variables *)
         /\ from = [self \in Actors |-> Nowhere]
         /\ fresh = [self \in Actors |-> 0]
         /\ pc = [self \in ProcSet |-> CASE self \in Actors -> "Idle"
-                                        [] self = 0 -> "Advance"]
+                                        [] self = 0 -> "Advance"
+                                        [] self = 9 -> "Enter"]
 
 Idle(self) == /\ pc[self] = "Idle"
               /\ \/ /\ \E k \in members[self]:
@@ -495,14 +615,16 @@ Idle(self) == /\ pc[self] = "Idle"
                            /\ where[<<self, 1>>][3] \notin shared[where[<<self, 1>>][1]][where[<<self, 1>>][2]]
                           THEN /\ from' = [from EXCEPT ![self] = where[<<self, 1>>]]
                                /\ Assert(EndOf(from'[self][1], from'[self][2], from'[self][3]) - from'[self][3] + 1 = Cardinality(members[self]), 
-                                         "Failure of assertion at line 158, column 13.")
+                                         "Failure of assertion at line 204, column 13.")
                                /\ pc' = [pc EXCEPT ![self] = "MoveRun"]
                           ELSE /\ pc' = [pc EXCEPT ![self] = "Again"]
                                /\ from' = from
                     /\ UNCHANGED <<changed, members, target, list, carried, gone, after, fresh>>
               /\ UNCHANGED << now, where, count, spare, first, live, shared, 
                               last, newest, newestIn, number, parent, 
-                              component, read, batch, bits, asShared >>
+                              component, held, wanted, registered, finished, 
+                              masked, todo, filling, atPage, upTo, read, batch, 
+                              bits, asShared >>
 
 Load(self) == /\ pc[self] = "Load"
               /\ IF newest[where[target[self]][1]][where[target[self]][2]] < now
@@ -512,8 +634,10 @@ Load(self) == /\ pc[self] = "Load"
                          /\ read' = read
               /\ UNCHANGED << now, changed, where, count, spare, first, live, 
                               shared, last, newest, newestIn, number, parent, 
-                              component, store, members, target, list, carried, 
-                              gone, batch, bits, after, asShared, from, fresh >>
+                              component, held, wanted, registered, finished, 
+                              masked, todo, filling, atPage, upTo, store, 
+                              members, target, list, carried, gone, batch, 
+                              bits, after, asShared, from, fresh >>
 
 Raise(self) == /\ pc[self] = "Raise"
                /\ IF newest[where[target[self]][1]][where[target[self]][2]] = read[self]
@@ -524,9 +648,10 @@ Raise(self) == /\ pc[self] = "Raise"
                           /\ UNCHANGED << newest, read >>
                /\ UNCHANGED << now, changed, where, count, spare, first, live, 
                                shared, last, newestIn, number, parent, 
-                               component, store, members, target, list, 
-                               carried, gone, batch, bits, after, asShared, 
-                               from, fresh >>
+                               component, held, wanted, registered, finished, 
+                               masked, todo, filling, atPage, upTo, store, 
+                               members, target, list, carried, gone, batch, 
+                               bits, after, asShared, from, fresh >>
 
 LoadGroup(self) == /\ pc[self] = "LoadGroup"
                    /\ IF newestIn[where[target[self]][1]][where[target[self]][2]][GroupOf(where[target[self]][3])] = now \/ Bug = "SetterLeavesGroup"
@@ -534,17 +659,21 @@ LoadGroup(self) == /\ pc[self] = "LoadGroup"
                          ELSE /\ pc' = [pc EXCEPT ![self] = "RaiseGroup"]
                    /\ UNCHANGED << now, changed, where, count, spare, first, 
                                    live, shared, last, newest, newestIn, 
-                                   number, parent, component, store, members, 
-                                   target, read, list, carried, gone, batch, 
-                                   bits, after, asShared, from, fresh >>
+                                   number, parent, component, held, wanted, 
+                                   registered, finished, masked, todo, filling, 
+                                   atPage, upTo, store, members, target, read, 
+                                   list, carried, gone, batch, bits, after, 
+                                   asShared, from, fresh >>
 
 RaiseGroup(self) == /\ pc[self] = "RaiseGroup"
                     /\ newestIn' = [newestIn EXCEPT ![where[target[self]][1]][where[target[self]][2]][GroupOf(where[target[self]][3])] = now]
                     /\ pc' = [pc EXCEPT ![self] = "Store"]
                     /\ UNCHANGED << now, changed, where, count, spare, first, 
                                     live, shared, last, newest, number, parent, 
-                                    component, store, members, target, read, 
-                                    list, carried, gone, batch, bits, after, 
+                                    component, held, wanted, registered, 
+                                    finished, masked, todo, filling, atPage, 
+                                    upTo, store, members, target, read, list, 
+                                    carried, gone, batch, bits, after, 
                                     asShared, from, fresh >>
 
 Store(self) == /\ pc[self] = "Store"
@@ -553,8 +682,10 @@ Store(self) == /\ pc[self] = "Store"
                /\ pc' = [pc EXCEPT ![self] = "Idle"]
                /\ UNCHANGED << now, changed, where, count, spare, first, live, 
                                shared, last, newest, newestIn, parent, 
-                               component, store, members, read, list, carried, 
-                               gone, batch, bits, after, asShared, from, fresh >>
+                               component, held, wanted, registered, finished, 
+                               masked, todo, filling, atPage, upTo, store, 
+                               members, read, list, carried, gone, batch, bits, 
+                               after, asShared, from, fresh >>
 
 AddOne(self) == /\ pc[self] = "AddOne"
                 /\ LET r == where[<<self, 1>>] IN
@@ -565,7 +696,8 @@ AddOne(self) == /\ pc[self] = "AddOne"
                              /\ pc' = [pc EXCEPT ![self] = "Place"]
                              /\ UNCHANGED << where, live, shared, last, newest, 
                                              newestIn, number, parent, 
-                                             component, fresh >>
+                                             component, held, wanted, masked, 
+                                             fresh >>
                         ELSE /\ IF   Cardinality(members[self]) <= Group
                                    /\ EndOf(r[1], r[2], r[3]) % Group # 0
                                    /\ (EndOf(r[1], r[2], r[3]) + 1) \notin live[r[1]][r[2]]
@@ -581,6 +713,9 @@ AddOne(self) == /\ pc[self] = "AddOne"
                                              /\ parent' = [parent EXCEPT ![r[1]][r[2]][e + 1] = e + 1 - r[3]]
                                              /\ number' = [number EXCEPT ![r[1]][r[2]][e + 1] = 0]
                                              /\ component' = [component EXCEPT ![r[1]][r[2]][e + 1] = <<self, fresh[self]>>]
+                                             /\ held' = [held EXCEPT ![r[1]][r[2]][e + 1] = Kind(<<self, fresh[self]>>)]
+                                             /\ wanted' = [wanted EXCEPT ![r[1]][r[2]] = @ \cup (IF registered /\ Kind(<<self, fresh[self]>>) \in Wish THEN {e + 1} ELSE {})]
+                                             /\ masked' = [masked EXCEPT ![r[1]] = @ \/ (registered /\ Kind(<<self, fresh[self]>>) \in Wish)]
                                              /\ where' = [where EXCEPT ![<<self, fresh[self]>>] = <<r[1], r[2], e + 1>>]
                                         /\ fresh' = [fresh EXCEPT ![self] = 0]
                                         /\ pc' = [pc EXCEPT ![self] = "Idle"]
@@ -588,9 +723,11 @@ AddOne(self) == /\ pc[self] = "AddOne"
                                         /\ UNCHANGED << where, live, shared, 
                                                         last, newest, newestIn, 
                                                         number, parent, 
-                                                        component, fresh >>
+                                                        component, held, 
+                                                        wanted, masked, fresh >>
                              /\ UNCHANGED << list, carried, asShared >>
-                /\ UNCHANGED << now, changed, count, spare, first, store, 
+                /\ UNCHANGED << now, changed, count, spare, first, registered, 
+                                finished, todo, filling, atPage, upTo, store, 
                                 members, target, read, gone, batch, bits, 
                                 after, from >>
 
@@ -602,7 +739,7 @@ MoveRun(self) == /\ pc[self] = "MoveRun"
                                      LET b == IF grown THEN 1 ELSE Min(Starts(store[self], p, n)) IN
                                        LET old == [i \in 0..(n - 1) |-> component[from[self][1]][from[self][2]][from[self][3] + i]] IN
                                          /\ Assert(p <= MaxPages, 
-                                                   "Failure of assertion at line 227, column 13.")
+                                                   "Failure of assertion at line 276, column 13.")
                                          /\ IF grown
                                                THEN /\ count' = [count EXCEPT ![store[self]] = p]
                                                     /\ spare' = [spare EXCEPT ![store[self]] = spare[store[self]] - 1]
@@ -625,6 +762,11 @@ MoveRun(self) == /\ pc[self] = "MoveRun"
                                          /\ component' =          [component EXCEPT
                                                          ![store[self]][p] = [i \in Places |-> IF i \in b..(b + n - 1) THEN old[i - b] ELSE @[i]],
                                                          ![from[self][1]][from[self][2]] = [i \in Places |-> IF i \in from[self][3]..(from[self][3] + n - 1) THEN Nobody ELSE @[i]]]
+                                         /\ held' = [held EXCEPT ![store[self]][p] =               [i \in Places |->
+                                                                                     IF i \in b..(b + n - 1) THEN held[from[self][1]][from[self][2]][from[self][3] + i - b] ELSE @[i]]]
+                                         /\ wanted' = [wanted EXCEPT ![store[self]][p] =                 @ \cup
+                                                                                         {i \in b..(b + n - 1) : registered /\ held'[from[self][1]][from[self][2]][from[self][3] + i - b] \in Wish}]
+                                         /\ masked' = [masked EXCEPT ![store[self]] = @ \/ (registered /\ \E i \in 0..(n - 1) : held'[from[self][1]][from[self][2]][from[self][3] + i] \in Wish)]
                                          /\ where' =      [c \in Components |->
                                                      IF \E i \in 0..(n - 1) : old[i] = c
                                                      THEN <<store[self], p, b + (CHOOSE i \in 0..(n - 1) : old[i] = c)>>
@@ -639,10 +781,11 @@ MoveRun(self) == /\ pc[self] = "MoveRun"
                             /\ pc' = [pc EXCEPT ![self] = "Allocate"]
                             /\ UNCHANGED << where, count, spare, live, shared, 
                                             last, newest, newestIn, number, 
-                                            parent, component, batch, bits, 
-                                            from >>
-                 /\ UNCHANGED << now, changed, store, members, target, read, 
-                                 list, carried, gone, asShared, fresh >>
+                                            parent, component, held, wanted, 
+                                            masked, batch, bits, from >>
+                 /\ UNCHANGED << now, changed, registered, finished, todo, 
+                                 filling, atPage, upTo, store, members, target, 
+                                 read, list, carried, gone, asShared, fresh >>
 
 Clear(self) == /\ pc[self] = "Clear"
                /\ IF gone[self] = {}
@@ -658,7 +801,7 @@ Clear(self) == /\ pc[self] = "Clear"
                                  /\ batch' = [batch EXCEPT ![self] = w]
                                  /\ bits' = [bits EXCEPT ![self] = {where[<<self, k>>][3] : k \in part}]
                                  /\ Assert(\A k \in part : component[w[1]][w[2]][where[<<self, k>>][3]] = <<self, k>>, 
-                                           "Failure of assertion at line 272, column 13.")
+                                           "Failure of assertion at line 326, column 13.")
                                  /\ component' = [component EXCEPT ![w[1]][w[2]] =                      [i \in Places |->
                                                                                    IF \E k \in part : where[<<self, k>>][3] = i THEN Nobody ELSE @[i]]]
                                  /\ where' = [c \in Components |-> IF c[1] = self /\ c[2] \in part THEN Nowhere ELSE where[c]]
@@ -666,9 +809,10 @@ Clear(self) == /\ pc[self] = "Clear"
                           /\ pc' = [pc EXCEPT ![self] = "Vacate"]
                           /\ after' = after
                /\ UNCHANGED << now, changed, count, spare, first, live, shared, 
-                               last, newest, newestIn, number, parent, store, 
-                               members, target, read, list, carried, asShared, 
-                               from, fresh >>
+                               last, newest, newestIn, number, parent, held, 
+                               wanted, registered, finished, masked, todo, 
+                               filling, atPage, upTo, store, members, target, 
+                               read, list, carried, asShared, from, fresh >>
 
 Vacate(self) == /\ pc[self] = "Vacate"
                 /\ LET s == batch[self][1] IN
@@ -678,6 +822,8 @@ Vacate(self) == /\ pc[self] = "Vacate"
                                                                            /\ (i..(i + n - 1)) \subseteq free
                                                                            /\ (i..(i + n - 1)) \cap bits[self] # {}} IN
                            /\ live' = [live EXCEPT ![s][p] = @ \ bits[self]]
+                           /\ held' = [held EXCEPT ![s][p] = [i \in Places |-> IF i \in bits[self] THEN 0 ELSE @[i]]]
+                           /\ wanted' = [wanted EXCEPT ![s][p] = IF masked[s] THEN @ \ bits[self] ELSE @]
                            /\ IF ~KeepOld
                                  THEN /\ number' = [number EXCEPT ![s][p] = [i \in Places |-> IF i \in bits[self] THEN 0 ELSE @[i]]]
                                       /\ parent' = [parent EXCEPT ![s][p] = [i \in Places |-> IF i \in bits[self] THEN 0 ELSE @[i]]]
@@ -698,8 +844,10 @@ Vacate(self) == /\ pc[self] = "Vacate"
                       THEN /\ pc' = [pc EXCEPT ![self] = "Idle"]
                       ELSE /\ pc' = [pc EXCEPT ![self] = "Clear"]
                 /\ UNCHANGED << now, changed, where, count, spare, component, 
-                                store, members, target, read, list, carried, 
-                                gone, after, asShared, from, fresh >>
+                                registered, finished, masked, todo, filling, 
+                                atPage, upTo, store, members, target, read, 
+                                list, carried, gone, after, asShared, from, 
+                                fresh >>
 
 Repair(self) == /\ pc[self] = "Repair"
                 /\ IF members[self] = {} \/ Cardinality(members[self]) > Group
@@ -719,9 +867,10 @@ Repair(self) == /\ pc[self] = "Repair"
                                                      /\ pc' = [pc EXCEPT ![self] = "Idle"]
                 /\ UNCHANGED << now, changed, where, count, spare, first, live, 
                                 shared, newest, newestIn, number, parent, 
-                                component, store, members, target, read, list, 
-                                carried, gone, batch, bits, after, asShared, 
-                                from, fresh >>
+                                component, held, wanted, registered, finished, 
+                                masked, todo, filling, atPage, upTo, store, 
+                                members, target, read, list, carried, gone, 
+                                batch, bits, after, asShared, from, fresh >>
 
 Again(self) == /\ pc[self] = "Again"
                /\ carried' = [carried EXCEPT ![self] =        [k \in 1..3 |->
@@ -734,8 +883,10 @@ Again(self) == /\ pc[self] = "Again"
                /\ pc' = [pc EXCEPT ![self] = "Clear"]
                /\ UNCHANGED << now, changed, where, count, spare, first, live, 
                                shared, last, newest, newestIn, number, parent, 
-                               component, store, members, target, read, batch, 
-                               bits, asShared, from >>
+                               component, held, wanted, registered, finished, 
+                               masked, todo, filling, atPage, upTo, store, 
+                               members, target, read, batch, bits, asShared, 
+                               from >>
 
 Place(self) == /\ pc[self] = "Place"
                /\ IF list[self] = << >>
@@ -745,8 +896,8 @@ Place(self) == /\ pc[self] = "Place"
                           /\ pc' = [pc EXCEPT ![self] = "Idle"]
                           /\ UNCHANGED << where, count, spare, first, live, 
                                           shared, last, newest, newestIn, 
-                                          number, parent, component, list, 
-                                          after >>
+                                          number, parent, component, held, 
+                                          wanted, masked, list, after >>
                      ELSE /\ IF Fitting(store[self], Min({Len(list[self]), Group})) # {} \/ spare[store[self]] > 0
                                 THEN /\ asShared' = [asShared EXCEPT ![self] = asShared[self] \/ Len(list[self]) > Group]
                                      /\ LET n == Min({Len(list[self]), Group}) IN
@@ -755,7 +906,7 @@ Place(self) == /\ pc[self] = "Place"
                                               LET b == IF grown THEN 1 ELSE Min(Starts(store[self], p, n)) IN
                                                 LET run == b..(b + n - 1) IN
                                                   /\ Assert(p <= MaxPages, 
-                                                            "Failure of assertion at line 340, column 13.")
+                                                            "Failure of assertion at line 396, column 13.")
                                                   /\ IF grown
                                                         THEN /\ count' = [count EXCEPT ![store[self]] = p]
                                                              /\ spare' = [spare EXCEPT ![store[self]] = spare[store[self]] - 1]
@@ -773,6 +924,9 @@ Place(self) == /\ pc[self] = "Place"
                                                              /\ UNCHANGED newestIn
                                                   /\ number' = [number EXCEPT ![store[self]][p] = [i \in Places |-> IF i \in run THEN carried[self][list[self][i - b + 1]] ELSE @[i]]]
                                                   /\ component' = [component EXCEPT ![store[self]][p] = [i \in Places |-> IF i \in run THEN <<self, list[self][i - b + 1]>> ELSE @[i]]]
+                                                  /\ held' = [held EXCEPT ![store[self]][p] = [i \in Places |-> IF i \in run THEN Kind(<<self, list[self][i - b + 1]>>) ELSE @[i]]]
+                                                  /\ wanted' = [wanted EXCEPT ![store[self]][p] = @ \cup {i \in run : registered /\ Kind(<<self, list[self][i - b + 1]>>) \in Wish}]
+                                                  /\ masked' = [masked EXCEPT ![store[self]] = @ \/ (registered /\ \E i \in 1..n : Kind(<<self, list[self][i]>>) \in Wish)]
                                                   /\ parent' = [parent EXCEPT ![store[self]][p] = [i \in Places |-> IF i \in run /\ ~(asShared'[self] \/ Len(list[self]) > Group) THEN i - b ELSE @[i]]]
                                                   /\ where' =      [c \in Components |->
                                                               IF c[1] = self /\ \E i \in 1..n : list[self][i] = c[2]
@@ -786,10 +940,12 @@ Place(self) == /\ pc[self] = "Place"
                                      /\ UNCHANGED << where, count, spare, live, 
                                                      shared, last, newest, 
                                                      newestIn, number, parent, 
-                                                     component, list, asShared >>
+                                                     component, held, wanted, 
+                                                     masked, list, asShared >>
                           /\ UNCHANGED << carried, fresh >>
-               /\ UNCHANGED << now, changed, store, members, target, read, 
-                               gone, batch, bits, from >>
+               /\ UNCHANGED << now, changed, registered, finished, todo, 
+                               filling, atPage, upTo, store, members, target, 
+                               read, gone, batch, bits, from >>
 
 Allocate(self) == /\ pc[self] = "Allocate"
                   /\ IF spare[store[self]] = 0
@@ -803,9 +959,11 @@ Allocate(self) == /\ pc[self] = "Allocate"
                              /\ pc' = [pc EXCEPT ![self] = "Place"]
                   /\ UNCHANGED << now, changed, where, count, first, live, 
                                   shared, last, newest, newestIn, number, 
-                                  parent, component, store, members, target, 
-                                  read, list, carried, gone, batch, bits, 
-                                  asShared, from, fresh >>
+                                  parent, component, held, wanted, registered, 
+                                  finished, masked, todo, filling, atPage, 
+                                  upTo, store, members, target, read, list, 
+                                  carried, gone, batch, bits, asShared, from, 
+                                  fresh >>
 
 Actor(self) == Idle(self) \/ Load(self) \/ Raise(self) \/ LoadGroup(self)
                   \/ RaiseGroup(self) \/ Store(self) \/ AddOne(self)
@@ -815,8 +973,10 @@ Actor(self) == Idle(self) \/ Load(self) \/ Raise(self) \/ LoadGroup(self)
 
 Advance == /\ pc[0] = "Advance"
            /\ \A a \in Actors : pc[a] = "Idle"
-           /\ \/ /\ Assert(Visited = Expected, 
-                           "Failure of assertion at line 381, column 9.")
+           /\ \/ /\ IF ~Late \/ finished
+                       THEN /\ Assert(Visited = Expected, 
+                                      "Failure of assertion at line 441, column 13.")
+                       ELSE /\ TRUE
                  /\ now' = 1
                  /\ changed' = {}
                  /\ number' = [s \in Stores |-> [p \in Pages |-> [i \in Places |-> 0]]]
@@ -827,22 +987,75 @@ Advance == /\ pc[0] = "Advance"
                  /\ UNCHANGED <<changed, newest, newestIn, number>>
            /\ pc' = [pc EXCEPT ![0] = "Advance"]
            /\ UNCHANGED << where, count, spare, first, live, shared, last, 
-                           parent, component, store, members, target, read, 
-                           list, carried, gone, batch, bits, after, asShared, 
-                           from, fresh >>
+                           parent, component, held, wanted, registered, 
+                           finished, masked, todo, filling, atPage, upTo, 
+                           store, members, target, read, list, carried, gone, 
+                           batch, bits, after, asShared, from, fresh >>
 
 Frame == Advance
+
+Enter == /\ pc[9] = "Enter"
+         /\ Late
+         /\ registered' = TRUE
+         /\ todo' = Stores
+         /\ pc' = [pc EXCEPT ![9] = "PickStore"]
+         /\ UNCHANGED << now, changed, where, count, spare, first, live, 
+                         shared, last, newest, newestIn, number, parent, 
+                         component, held, wanted, finished, masked, filling, 
+                         atPage, upTo, store, members, target, read, list, 
+                         carried, gone, batch, bits, after, asShared, from, 
+                         fresh >>
+
+PickStore == /\ pc[9] = "PickStore"
+             /\ IF todo = {}
+                   THEN /\ finished' = TRUE
+                        /\ filling' = "none"
+                        /\ atPage' = 1
+                        /\ upTo' = 0
+                        /\ pc' = [pc EXCEPT ![9] = "Done"]
+                        /\ UNCHANGED << wanted, masked, todo >>
+                   ELSE /\ \E s \in todo:
+                             /\ filling' = s
+                             /\ todo' = todo \ {s}
+                             /\ wanted' = [wanted EXCEPT ![s] = [p \in Pages |-> {}]]
+                             /\ masked' = [masked EXCEPT ![s] = TRUE]
+                             /\ upTo' = count[s]
+                        /\ atPage' = 1
+                        /\ pc' = [pc EXCEPT ![9] = "FillPage"]
+                        /\ UNCHANGED finished
+             /\ UNCHANGED << now, changed, where, count, spare, first, live, 
+                             shared, last, newest, newestIn, number, parent, 
+                             component, held, registered, store, members, 
+                             target, read, list, carried, gone, batch, bits, 
+                             after, asShared, from, fresh >>
+
+FillPage == /\ pc[9] = "FillPage"
+            /\ IF atPage <= upTo
+                  THEN /\ wanted' = [wanted EXCEPT ![filling][atPage] = @ \cup {i \in live[filling][atPage] : held[filling][atPage][i] \in Wish}]
+                       /\ atPage' = atPage + 1
+                       /\ pc' = [pc EXCEPT ![9] = "FillPage"]
+                  ELSE /\ pc' = [pc EXCEPT ![9] = "PickStore"]
+                       /\ UNCHANGED << wanted, atPage >>
+            /\ UNCHANGED << now, changed, where, count, spare, first, live, 
+                            shared, last, newest, newestIn, number, parent, 
+                            component, held, registered, finished, masked, 
+                            todo, filling, upTo, store, members, target, read, 
+                            list, carried, gone, batch, bits, after, asShared, 
+                            from, fresh >>
+
+Register == Enter \/ PickStore \/ FillPage
 
 (* Allow infinite stuttering to prevent deadlock on termination. *)
 Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
                /\ UNCHANGED vars
 
-Next == Frame
+Next == Frame \/ Register
            \/ (\E self \in Actors: Actor(self))
            \/ Terminating
 
 Spec == /\ Init /\ [][Next]_vars
         /\ \A self \in Actors : WF_vars(Actor(self))
+        /\ WF_vars(Register)
 
 Termination == <>(\A self \in ProcSet: pc[self] = "Done")
 
@@ -865,6 +1078,14 @@ NewestCovers == \A s \in Stores, p \in Pages : \A i \in live[s][p] :
 \* The same for a group.
 GroupCovers == \A s \in Stores, p \in Pages : \A i \in live[s][p] :
     component[s][p][i] # Nobody => number[s][p][i] <= newestIn[s][p][GroupOf(i)]
+
+\* A wanted bit is set exactly where a component of a wanted kind lives, once the reader is filled.
+\* Every section under the lock is one step, so this is asked of every state.
+WantedMatches ==
+    /\ \A c \in Components : where[c] # Nowhere => held[where[c][1]][where[c][2]][where[c][3]] = Kind(c)
+    /\ \A s \in Stores, p \in Pages :
+        /\ Late => {i \in Places : held[s][p][i] # 0} = live[s][p]
+        /\ finished => wanted[s][p] = {i \in Places : held[s][p][i] \in Wish}
 
 \* Pages before the first free one have no room, or it would never be used.
 RoomIsKnown == \A s \in Stores, n \in Lengths : \A p \in 1..count[s] : p < first[s][n] => Starts(s, p, n) = {}

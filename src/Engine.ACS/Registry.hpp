@@ -8,7 +8,10 @@
 #include "Actor/ActorGuid.hpp"
 #include "Archetype/LayoutInfo.hpp"
 #include "Change/ChangeClock.hpp"
+#include "Change/ChangeCursor.hpp"
 #include "Change/ChangeKinds.hpp"
+#include "Change/ChangeReaders.hpp"
+#include "Change/ChangeWish.hpp"
 #include "Change/NumberStore.hpp"
 #include "Change/TeleportList.hpp"
 #include "Cluster/ClusterRegion.hpp"
@@ -275,9 +278,9 @@ namespace hg::engine::acs {
 
 	private:
 		struct Domain {
-			explicit Domain(const DomainId id_, ref<const ChangeClock> clock_) :
+			explicit Domain(const DomainId id_, ref<const ChangeClock> clock_, ref<ChangeReaders> readers_) :
 				handles(id_),
-				numbers(clock_, id_) {}
+				numbers(clock_, id_, &readers_) {}
 
 			HandleTable handles;
 			NumberStore numbers;
@@ -436,15 +439,32 @@ namespace hg::engine::acs {
 
 		[[nodiscard]] u32 debugMovedCount() const noexcept;
 
+	private:
+		// Domain stores keep a reference; none of them reads it while being destroyed.
+		ChangeReaders _readers;
+
+	public:
 		/**
-		 * Visits every component changed after `seen_`, parents before children, each once.
+		 * Equal wishes share one id. Sync points only: beside it, actors and components may only be created, and only
+		 * in a domain that exists already; none may be moved or destroyed. Adds and removals must not overlap.
+		 */
+		[[nodiscard]] ChangeReaderId addChangeReader(const std::span<const ChangeWish> wishes_);
+
+		/**
+		 * Once per `addChangeReader`. Sync points only, under the same rules.
+		 */
+		void removeChangeReader(const ChangeReaderId reader_) noexcept;
+
+		/**
+		 * Reports what changed since the last call with this cursor, parents before children, each once.
+		 * Only what its reader wants; all of that the first time.
 		 * Reads numbers only: a callback must know the component as its own before it reads a value, as other scenes'
 		 * actors are visited too. The callback must not create, move or destroy actors.
 		 * A parent in another actor does not count: its change does not visit the child, and the child may come first.
 		 * A change on a component of the child's own actor does visit that actor, and then the foreign parent counts.
 		 * Sync points only: no writer runs.
 		 */
-		void forEachChanged(const ChangeNumber seen_, const FnRef<void(ref<HierarchyComponent>, ChangeKinds)> fn_) const;
+		void forEachChanged(ref<ChangeCursor> cursor_, const FnRef<void(ref<HierarchyComponent>, ChangeKinds)> fn_) const;
 
 	private:
 		Housekeeping _housekeeping;

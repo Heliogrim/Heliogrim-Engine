@@ -19,13 +19,6 @@ namespace {
 	// Components opened ahead of the visited one.
 	constexpr u32 prefetchDistance = 12u;
 
-	struct ChangedComponent {
-	public:
-		u32 depth = 0u;
-		ptr<HierarchyComponent> component = nullptr;
-		ChangeKinds kinds {};
-	};
-
 	[[nodiscard]] ptr<Actor> actorAt(const ptr<std::byte> slot_, ref<const ActorClass> class_) noexcept;
 
 	void prefetch(ref<const HierarchyComponent> component_) noexcept;
@@ -34,11 +27,15 @@ namespace {
 	[[nodiscard]] bool leadsChange(ref<const HierarchyComponent> component_, const ChangeNumber seen_, const ChangeNumber now_) noexcept;
 
 	// `changed_` is scratch, kept by the caller so that visiting an actor does not allocate.
+	// A template, because the entry type is private to the cursor.
+	template <typename Changed_>
 	void visitChanged(
 		ref<const Actor> actor_,
+		ref<const NumberStore> numbers_,
+		const ChangeReaderId reader_,
 		const ChangeNumber seen_,
 		const ChangeNumber now_,
-		ref<Vector<ChangedComponent>> changed_,
+		ref<Vector<Changed_>> changed_,
 		const FnRef<void(ref<HierarchyComponent>, ChangeKinds)> fn_
 	);
 }
@@ -252,12 +249,33 @@ u32 Registry::debugMovedCount() const noexcept {
 	return static_cast<u32>(_moved.size());
 }
 
+ChangeReaderId Registry::addChangeReader(const std::span<const ChangeWish> wishes_) {
+	const auto [reader, fresh] = _readers.add(wishes_);
+	if (fresh) {
+		for (const auto& [id, domain] : _domains) {
+			domain->numbers.fill(reader, wishes_);
+		}
+	}
+	return reader;
+}
+
+void Registry::removeChangeReader(const ChangeReaderId reader_) noexcept {
+	if (_readers.remove(reader_)) {
+		// The table let go of its lock: a store is locked before it, never under it.
+		for (const auto& [id, domain] : _domains) {
+			domain->numbers.drop(reader_);
+		}
+	}
+}
+
 void Registry::forEachChanged(
-	const ChangeNumber seen_,
+	ref<ChangeCursor> cursor_,
 	const FnRef<void(ref<HierarchyComponent>, ChangeKinds)> fn_
 ) const {
 	const auto now = _changes.now();
-	Vector<ChangedComponent> changed {};
+	// Further back than the window: everything.
+	const auto unread = ChangeNumber { now.value - (changeWindow + 2uLL) };
+	const auto seen = cursor_._read ? cursor_._seen : unread;
 	std::array<NumberHit, NumberPage::capacity> hits;
 	for (const auto& [id, domain] : _domains) {
 		if (id == volatileDomain) {
@@ -265,7 +283,7 @@ void Registry::forEachChanged(
 		}
 
 		for (u32 page = 0u; page < domain->numbers.pageCount(); ++page) {
-			const auto count = domain->numbers.collect(page, seen_, now, hits);
+			const auto count = domain->numbers.collect(page, seen, now, hits, cursor_._reader);
 			for (u32 index = 0u; index < count + prefetchDistance; ++index) {
 				if (index < count) {
 					prefetch(*hits[index].component);
@@ -278,12 +296,24 @@ void Registry::forEachChanged(
 				if (not hit.shared) {
 					fn_(*hit.component, hit.kinds);
 
-				} else if (leadsChange(*hit.component, seen_, now)) {
-					visitChanged(*hit.component->getOwner(), seen_, now, changed, fn_);
+				} else if (leadsChange(*hit.component, seen, now)) {
+					visitChanged(
+						*hit.component->getOwner(),
+						domain->numbers,
+						cursor_._reader,
+						seen,
+						now,
+						cursor_._family,
+						fn_
+					);
 				}
 			}
 		}
 	}
+
+	// The last closed number: what is written from now on stays new.
+	cursor_._read = true;
+	cursor_.skipTo(ChangeNumber { now.value - 1uLL });
 }
 
 ref<Housekeeping> Registry::housekeeping() noexcept {
@@ -383,11 +413,14 @@ namespace {
 		return false;
 	}
 
+	template <typename Changed_>
 	void visitChanged(
 		ref<const Actor> actor_,
+		ref<const NumberStore> numbers_,
+		const ChangeReaderId reader_,
 		const ChangeNumber seen_,
 		const ChangeNumber now_,
-		ref<Vector<ChangedComponent>> changed_,
+		ref<Vector<Changed_>> changed_,
 		const FnRef<void(ref<HierarchyComponent>, ChangeKinds)> fn_
 	) {
 		changed_.clear();
@@ -402,6 +435,9 @@ namespace {
 				++depth;
 			}
 
+			const auto wanted = numbers_.wantedBy(reader_, *component);
+			kinds.transform &= wanted.transform;
+			kinds.render &= wanted.render;
 			if (kinds.transform || kinds.render) {
 				changed_.emplace_back(depth, component, kinds);
 			}
@@ -409,7 +445,7 @@ namespace {
 
 		// An archetype actor lists parents first, the component set of a dynamic actor has no order.
 		if (actor_.getArchetype() == nullptr) {
-			std::ranges::sort(changed_, {}, &ChangedComponent::depth);
+			std::ranges::sort(changed_, {}, &Changed_::depth);
 		}
 
 		for (const auto& entry : changed_) {
@@ -442,7 +478,7 @@ Registry::SlotLocation Registry::locate(cref<Actor> actor_) const {
 ref<Registry::Domain> Registry::domainFor(const DomainId domain_) {
 	auto& domain = _domains[domain_];
 	if (domain == nullptr) {
-		domain = make_uptr<Domain>(domain_, _changes);
+		domain = make_uptr<Domain>(domain_, _changes, _readers);
 	}
 	return *domain;
 }
@@ -585,7 +621,7 @@ DomainId Registry::acquireDomain() {
 	_spare = volatileDomain;
 
 	const auto domain = engine::acs::acquireDomain();
-	_domains.try_emplace(domain, make_uptr<Domain>(domain, _changes));
+	_domains.try_emplace(domain, make_uptr<Domain>(domain, _changes, _readers));
 	return domain;
 }
 

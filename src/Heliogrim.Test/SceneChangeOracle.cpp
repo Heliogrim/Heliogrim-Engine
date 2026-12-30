@@ -11,6 +11,7 @@
 import Engine.ACS;
 import Engine.Common;
 import Engine.Core;
+import Engine.Reflect;
 import Engine.Serialization;
 import Engine.Serialization.Structures;
 import std;
@@ -37,6 +38,16 @@ namespace hg::test {
 			look = look_;
 			markRender();
 		}
+	};
+
+	// A second kind, so that readers can filter by it.
+	struct OracleOtherStub : InheritMeta<OracleOtherStub, OracleStub> {
+	public:
+		constexpr static ComponentTypeId typeId { "OracleOtherStub"_typeId };
+
+	public:
+		using InheritMeta::InheritMeta;
+		OracleOtherStub() = delete;
 	};
 
 	class OracleTicker :
@@ -123,6 +134,9 @@ namespace hg::test {
 
 		struct Reader {
 			ChangeNumber seen {};
+			uptr<ChangeCursor> cursor {};
+			// One for transforms only, one for the look only, one for the second kind only.
+			std::array<uptr<ChangeCursor>, 3> filtered {};
 			std::map<u32, Copy> copies {}; // NOLINT(ordered-container): seeded picks need a stable order
 			Visits expected {};
 			// What the engine alone has to report: the written components and what is below them in their actor.
@@ -168,6 +182,26 @@ namespace hg::test {
 			std::array<Reader, 3> readers {};
 			for (auto& reader : readers) {
 				reader.seen = ChangeNumber { clock.now().value - 1uLL };
+				const auto cursorFor = [&](const type_id kind, const bool transform_, const bool render_) {
+					return ::hg::make_uptr<ChangeCursor>(
+						registry.addChangeReader(
+							std::array {
+								ChangeWish { .kind = kind, .values = { .transform = transform_, .render = render_ } }
+							}
+						)
+					);
+				};
+				const auto stub = ::hg::refl::query_type_id<OracleStub>::result {}();
+				const auto other = ::hg::refl::query_type_id<OracleOtherStub>::result {}();
+				reader.cursor = cursorFor(stub, true, true);
+				reader.filtered = {
+					cursorFor(stub, true, false), cursorFor(stub, false, true), cursorFor(other, true, true)
+				};
+				// Nothing to report yet; `skipTo` counts only after a first read.
+				registry.forEachChanged(*reader.cursor, [](ref<HierarchyComponent>, const ChangeKinds) {});
+				for (const auto& cursor : reader.filtered) {
+					registry.forEachChanged(*cursor, [](ref<HierarchyComponent>, const ChangeKinds) {});
+				}
 			}
 			u32 nextId = 0u;
 			u32 lookValue = 0u;
@@ -250,8 +284,10 @@ namespace hg::test {
 				const auto domain = cells[item.cell];
 				if (pick(3u) == 0u) {
 					item.actor = registry.createActor<Actor>(domain, ActorInitializer { registry });
-					item.parts[0] = &item.actor->addComponent<OracleStub>().value();
-					item.parts[1] = &item.actor->addComponent<OracleStub>().value();
+					item.parts[0] = id % 2u == 0u
+						? &item.actor->addComponent<OracleStub>().value()
+						: &item.actor->addComponent<OracleOtherStub>().value();
+					item.parts[1] = &item.actor->addComponent<OracleOtherStub>().value();
 					item.handle = registry.handleOf(*item.actor);
 
 				} else {
@@ -436,8 +472,9 @@ namespace hg::test {
 					}
 				};
 
+				reader.cursor->skipTo(seen);
 				registry.forEachChanged(
-					seen,
+					*reader.cursor,
 					[&](ref<HierarchyComponent> component_, const ChangeKinds kinds_) {
 						const auto name = names.find(&component_);
 						if (name == names.end()) {
@@ -466,6 +503,44 @@ namespace hg::test {
 						}
 					}
 				);
+				// Filtered readers see the same changes, cut to their wish.
+				const auto isOther = [&live](const u32 id_, const u32 part_) {
+					const auto other = ::hg::refl::query_type_id<OracleOtherStub>::result {}();
+					return live.at(id_).parts[part_]->getMetaClass()->is(other);
+				};
+				for (u32 wish = 0u; wish < reader.filtered.size(); ++wish) {
+					auto& cursor = *reader.filtered[wish];
+					Visits got {};
+					cursor.skipTo(seen);
+					registry.forEachChanged(
+						cursor,
+						[&](ref<HierarchyComponent> component_, const ChangeKinds kinds_) {
+							const auto name = names.find(&component_);
+							if (name == names.end()) {
+								good = false;
+								return;
+							}
+
+							const auto [id, part] = name->second;
+							if (kinds_.render) {
+								twice |= not got.emplace(id, part, Kind::eLook).second;
+							}
+							if (kinds_.transform) {
+								twice |= not got.emplace(id, part, Kind::eTransform).second;
+							}
+						}
+					);
+					Visits cut {};
+					std::ranges::copy_if(
+						reported,
+						std::inserter(cut, cut.end()),
+						[&](const auto& visit_) {
+							const auto& [id, part, kind] = visit_;
+							return wish == 2u ? isOther(id, part) : kind == (wish == 0u ? Kind::eTransform : Kind::eLook);
+						}
+					);
+					good &= got == cut;
+				}
 				// Physics skips the number of its readback, so it remembers what hangs below the bodies.
 				for (const auto id : reader.queued) {
 					once(id, 1u);
@@ -701,6 +776,11 @@ namespace hg::test {
 			}
 
 			std::vector<u32> visited {};
+			ChangeCursor cursor { registry.addChangeReader(
+				std::array {
+					ChangeWish { .kind = ::hg::refl::query_type_id<OracleStub>::result {}(), .values = { .transform = true, .render = true } }
+				}
+			) };
 			for (u32 round = 0u; round < 200u; ++round) {
 				const auto writes = [round](const u32 id_) { return (id_ * 2654435761u + round) % 7u < 3u; };
 				const auto seen = registry.closeChanges();
@@ -722,8 +802,9 @@ namespace hg::test {
 
 				(void)registry.closeChanges();
 				visited.assign(actorCount, 0u);
+				cursor.debugReadUpTo(seen);
 				registry.forEachChanged(
-					seen,
+					cursor,
 					[&roots, &visited](ref<HierarchyComponent> component_, const ChangeKinds kinds_) {
 						auto& stub = static_cast<ref<OracleStub>>(component_);
 						const auto part = &stub == roots[stub.look] ? 1u : 2u;
