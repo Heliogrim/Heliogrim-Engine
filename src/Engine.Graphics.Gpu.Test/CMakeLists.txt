@@ -25,6 +25,7 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Core
 		${PROJECT_NAME}::Engine.Diagnostics
 		${PROJECT_NAME}::Engine.Driver.Vulkan
+		${PROJECT_NAME}::Engine.Env
 		${PROJECT_NAME}::Engine.Event
 		${PROJECT_NAME}::Engine.Graphics
 		${PROJECT_NAME}::Engine.Graphics.Core
