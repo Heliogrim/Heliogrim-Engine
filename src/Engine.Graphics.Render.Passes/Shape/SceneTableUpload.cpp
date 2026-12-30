@@ -216,11 +216,11 @@ void hg::engine::render::graph::requeueSceneTables(
 }
 
 EffectRef hg::engine::render::graph::makeSceneScatterEffect() {
-	return makeComputeEffect("sceneScatter", scatterSource);
+	return makeComputeEffect("sceneScatter", { scatterSource });
 }
 
 EffectRef hg::engine::render::graph::makeSceneBlockBoundsEffect() {
-	return makeComputeEffect("sceneBlockBounds", blockBoundsSource);
+	return makeComputeEffect("sceneBlockBounds", { blockBoundsSource });
 }
 
 /**/
@@ -374,16 +374,7 @@ void hg::engine::render::graph::declareSceneTableUpload(
 	const auto import = [&](const StringView name_) {
 		return builder_.import(
 			name_,
-			BufferDesc {
-				.size = SizeRule {
-					.mode = SizeRule::Mode::eFixed,
-					.bytes = sizeof(u32),
-					.stride = 0uLL,
-					.countName = {},
-					.capacity = 0uLL,
-					.growth = 1.F
-				}
-			},
+			BufferDesc { .size = fixedSize(sizeof(u32)) },
 			RestingState { vk::ImageLayout::eUndefined, Access::eStorageRead }
 		);
 	};

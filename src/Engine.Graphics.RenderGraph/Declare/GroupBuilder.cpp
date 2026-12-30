@@ -212,7 +212,7 @@ ReadbackHandle GroupBuilder::readback(const ResourceView source_, const std::sou
 	// shortcut: an image source sizes the target 0, the executor derives the byte count at adoption.
 	const auto size = source.desc.is<BufferDesc>() ?
 		source.desc.as<BufferDesc>().size :
-		SizeRule { .mode = SizeRule::Mode::eFixed, .bytes = 0, .stride = 0, .countName = "", .capacity = 0, .growth = 1.F };
+		fixedSize(0uLL);
 	const auto target = addResource(
 		name,
 		BufferDesc { .size = size },

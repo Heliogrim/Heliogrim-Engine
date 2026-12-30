@@ -56,6 +56,12 @@ bool hg::engine::render::graph::overlaps(ref<const ResourceView> left_, ref<cons
 		&& (left_.aspect & right_.aspect) != vk::ImageAspectFlags {};
 }
 
+SizeRule hg::engine::render::graph::fixedSize(const u64 bytes_) noexcept {
+	return SizeRule {
+		.mode = SizeRule::Mode::eFixed, .bytes = bytes_, .stride = 0uLL, .countName = {}, .capacity = 0uLL, .growth = 1.F
+	};
+}
+
 math::uivec3 hg::engine::render::graph::resolve(ref<const ExtentRule> rule_, ref<const TargetExtent> target_) noexcept {
 	if (rule_.mode == ExtentRule::Mode::eFixed) {
 		return rule_.fixed;
