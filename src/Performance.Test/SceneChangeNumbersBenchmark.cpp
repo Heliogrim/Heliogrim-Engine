@@ -11,6 +11,7 @@
 
 import Engine.ACS;
 import Engine.Common;
+import Engine.Reflect;
 import Engine.Serialization;
 import std;
 
@@ -381,6 +382,17 @@ namespace Performance {
 			/* Readers */
 
 			auto seen = registry_.changes().now();
+			const auto all = registry_.addChangeReader(
+				std::array {
+					ChangeWish { .kind = ::hg::refl::query_type_id<HierarchyComponent>::result {}(), .values = { .transform = true, .render = true } }
+				}
+			);
+			// A new cursor for each pass: several passes read since the same number.
+			const auto changed = [&](const auto& visit_) {
+				ChangeCursor cursor { all };
+				cursor.debugReadUpTo(seen);
+				registry_.forEachChanged(cursor, visit_);
+			};
 			auto now = seen;
 			auto total = 0.;
 			size_t visited = 0uLL;
@@ -406,7 +418,7 @@ namespace Performance {
 				);
 			};
 			const auto readChanged = [&] {
-				registry_.forEachChanged(seen, [&](ref<HierarchyComponent> component_, ChangeKinds) { read(component_); });
+				changed([&](ref<HierarchyComponent> component_, ChangeKinds) { read(component_); });
 			};
 			const auto scan = [&] {
 				forAll(
@@ -426,7 +438,7 @@ namespace Performance {
 				Row {
 					"identify",
 					[&] {
-						registry_.forEachChanged(seen, [&](ref<HierarchyComponent>, ChangeKinds) { ++visited; });
+						changed([&](ref<HierarchyComponent>, ChangeKinds) { ++visited; });
 					},
 					once
 				},

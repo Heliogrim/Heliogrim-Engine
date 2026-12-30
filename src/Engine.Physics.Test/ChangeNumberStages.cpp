@@ -16,6 +16,7 @@ import Engine.Physics;
 import Engine.Physics.Components;
 import Engine.Physics.Scene;
 import Engine.Physics.Schedule;
+import Engine.Reflect;
 import Engine.Scene;
 import Engine.Scene.Schedule;
 import Engine.Scheduler;
@@ -147,12 +148,20 @@ namespace hg::test {
 
 		[[nodiscard]] static bool changedAfter(const ChangeNumber seen_, ref<const HierarchyComponent> component_) {
 			auto found = false;
+			const auto reader = registry().addChangeReader(
+				std::array {
+					ChangeWish { .kind = ::hg::refl::query_type_id<HierarchyComponent>::result {}(), .values = { .transform = true, .render = true } }
+				}
+			);
+			ChangeCursor cursor { reader };
+			cursor.debugReadUpTo(seen_);
 			registry().forEachChanged(
-				seen_,
+				cursor,
 				[&](ref<HierarchyComponent> changed_, const ChangeKinds) {
 					found = found || std::addressof(changed_) == std::addressof(component_);
 				}
 			);
+			registry().removeChangeReader(reader);
 			return found;
 		}
 	};

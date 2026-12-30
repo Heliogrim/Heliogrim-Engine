@@ -5,6 +5,7 @@
 import Engine.ACS;
 import Engine.Common;
 import Engine.Core;
+import Engine.Reflect;
 import std;
 
 using namespace hg::engine::acs;
@@ -1074,5 +1075,111 @@ namespace hg::test {
 		const auto page = make_uptr<NumberPage>();
 		EXPECT_EQ(&NumberPage::of(page->numbers.front().front()), page.get());
 		EXPECT_EQ(&NumberPage::of(page->numbers.back().back()), page.get());
+	}
+
+	TEST_F(NumberStoreTest, ReaderAddedBesideCreationMissesNoComponent) {
+		const std::array wishes {
+			ChangeWish { .kind = ::hg::refl::query_type_id<HierarchyComponent>::result {}(), .values = { .transform = true } }
+		};
+		constexpr auto creatorCount = 4u;
+		constexpr auto perCreator = 32u;
+		ChangeReaders readers {};
+		auto missed = std::ptrdiff_t { 0 };
+		for (u32 round = 0u; round < 2000u; ++round) {
+			Vector<uptr<HierarchyComponent>> created {};
+			for (u32 index = 0u; index < creatorCount * perCreator; ++index) {
+				created.push_back(component());
+			}
+			NumberStore store { _clock, DomainId {}, &readers };
+			ChangeReaders::Added added {};
+			{
+				std::barrier start { creatorCount };
+				std::atomic<bool> running { false };
+				std::array<std::jthread, creatorCount> creators {};
+				for (u32 creator = 0u; creator < creatorCount; ++creator) {
+					creators[creator] = std::jthread { [&, creator] {
+						start.arrive_and_wait();
+						for (u32 index = 0u; index < perCreator; ++index) {
+							auto& entry = *created[creator * perCreator + index];
+							store.acquire(entry, store.unchanged(), store.unchanged(), false);
+							running.store(true, std::memory_order::relaxed);
+						}
+					} };
+				}
+
+				// The reader joins while creation runs.
+				while (not running.load(std::memory_order::relaxed)) {}
+				added = readers.add(wishes);
+				store.fill(added.id, wishes);
+			}
+
+			missed += std::ranges::count_if(
+				created,
+				[&](const auto& entry_) { return not store.wantedBy(added.id, *entry_).transform; }
+			);
+			readers.remove(added.id);
+		}
+		EXPECT_EQ(missed, 0);
+	}
+
+	TEST_F(NumberStoreTest, StoreWithoutReaderKeepsNoMasks) {
+		ChangeReaders readers {};
+		NumberStore store { _clock, DomainId {}, &readers };
+		auto first = component();
+		auto second = component();
+		store.acquire(*first, store.unchanged(), store.unchanged(), false);
+		store.acquire(*second, store.unchanged(), store.unchanged(), false);
+		store.release(*first);
+		store.release(*second);
+		EXPECT_EQ(store.debugMasked(), 0u);
+	}
+
+	TEST_F(NumberStoreTest, RemovedReaderLeavesNoMasks) {
+		ChangeReaders readers {};
+		NumberStore store { _clock, DomainId {}, &readers };
+		const auto first = component();
+		const std::array wishes {
+			ChangeWish {
+				.kind = HierarchyComponent::getStaticMetaClass()->typeId(), .values = { .transform = true }
+			}
+		};
+		store.acquire(*first, store.unchanged(), store.unchanged(), false);
+		const auto added = readers.add(wishes);
+		store.fill(added.id, wishes);
+
+		ASSERT_TRUE(readers.remove(added.id));
+		store.drop(added.id);
+
+		const auto second = component();
+		store.acquire(*second, store.unchanged(), store.unchanged(), false);
+		store.release(*second);
+		EXPECT_EQ(store.debugMasked(), 0u);
+
+		// The id is given out again.
+		const auto again = readers.add(wishes);
+		ASSERT_EQ(again.id, added.id);
+		ASSERT_TRUE(again.fresh);
+		store.fill(again.id, wishes);
+		EXPECT_TRUE(store.wantedBy(again.id, *first).transform);
+	}
+
+	TEST_F(NumberStoreTest, EqualWishesShareOneOfTheReaders) {
+		const auto wish = [](const u64 kind_) {
+			return ChangeWish { .kind = type_id { kind_ }, .values = { .transform = true } };
+		};
+		ChangeReaders readers {};
+		const std::array pair { wish(1uLL), wish(2uLL) };
+		const std::array swapped { wish(2uLL), wish(1uLL) };
+		const auto first = readers.add(pair);
+		const auto second = readers.add(swapped);
+		EXPECT_EQ(first.id, second.id);
+		EXPECT_FALSE(second.fresh);
+
+		for (auto kind = 3uLL; kind < 3uLL + ChangeReaders::capacity - 1uLL; ++kind) {
+			const std::array single { wish(kind) };
+			EXPECT_TRUE(readers.add(single).fresh);
+		}
+		const std::array surplus { wish(100uLL) };
+		EXPECT_DEATH(std::ignore = readers.add(surplus), "");
 	}
 }

@@ -10,6 +10,7 @@ import Engine.Common;
 import Engine.Core;
 import Engine.Graphics.Components;
 import Engine.Level;
+import Engine.Reflect;
 import std;
 
 using namespace HeliogrimApi;
@@ -32,6 +33,20 @@ namespace hg::test {
 				InheritMeta(initializer_) {
 				auto& component = *addComponent<HierarchyComponent>();
 				component.setLocalTransform(Transform({}, {}, math::vec3 { 2.F }));
+			}
+		};
+
+		struct WishStub : InheritMeta<WishStub, HierarchyComponent> {
+		public:
+			constexpr static ComponentTypeId typeId { "WishStub"_typeId };
+
+		public:
+			using InheritMeta::InheritMeta;
+			WishStub() = delete;
+
+		public:
+			void look() noexcept {
+				markRender();
 			}
 		};
 
@@ -65,15 +80,43 @@ namespace hg::test {
 				return *actor_->addComponent<HierarchyComponent>({ .parent = Some<ref<HierarchyComponent>>(parent_) });
 			}
 
-			[[nodiscard]] Vector<Visit> visit(const ChangeNumber seen_) const {
+			template <typename Type_>
+			[[nodiscard]] ChangeReaderId wish(const bool transform_ = true, const bool render_ = true) const {
+				const auto kind = Type_::getStaticMetaClass()->typeId();
+				return registry().addChangeReader(
+					std::array { ChangeWish { .kind = kind, .values = { .transform = transform_, .render = render_ } } }
+				);
+			}
+
+			[[nodiscard]] Vector<Visit> visit(ref<ChangeCursor> cursor_) const {
 				Vector<Visit> visits {};
 				registry().forEachChanged(
-					seen_,
+					cursor_,
 					[&visits](ref<HierarchyComponent> component_, const ChangeKinds kinds_) {
 						visits.push_back({ &component_, kinds_.transform, kinds_.render });
 					}
 				);
 				return visits;
+			}
+
+			[[nodiscard]] Vector<Visit> visit(const ChangeNumber seen_) const {
+				const auto all = wish<HierarchyComponent>();
+				ChangeCursor cursor { all };
+				cursor.debugReadUpTo(seen_);
+				auto visits = visit(cursor);
+				registry().removeChangeReader(all);
+				return visits;
+			}
+
+			// Visits of the reader after `seen_`.
+			[[nodiscard]] size_t visitedBy(const ChangeReaderId reader_, const ChangeNumber seen_) const {
+				ChangeCursor cursor { reader_ };
+				cursor.debugReadUpTo(seen_);
+				return visit(cursor).size();
+			}
+
+			[[nodiscard]] static ref<WishStub> stubBelow(const ptr<Actor> actor_, ref<HierarchyComponent> parent_) {
+				return *actor_->addComponent<WishStub>({ .parent = Some<ref<HierarchyComponent>>(parent_) });
 			}
 
 			[[nodiscard]] static ref<HierarchyComponent> cameraOf(const ptr<Actor> actor_) {
@@ -99,6 +142,27 @@ namespace hg::test {
 				return make_uptr<engine::core::Universe>(make_uptr<hg::test::StubScene>(), std::move(levels));
 			}
 		};
+	}
+
+	TEST_F(SceneChangeNumbers, FirstReadNeedsNoClosedNumber) {
+		const auto all = wish<HierarchyComponent>();
+		ChangeCursor cursor { all };
+
+		EXPECT_FALSE(visit(cursor).empty());
+		EXPECT_TRUE(visit(cursor).empty());
+		registry().removeChangeReader(all);
+	}
+
+	TEST_F(SceneChangeNumbers, SkipBeforeTheFirstReadLeavesItWhole) {
+		const auto all = wish<HierarchyComponent>();
+		ChangeCursor fresh { all };
+		ChangeCursor skipped { all };
+		skipped.skipTo(registry().closeChanges());
+
+		const auto whole = visit(fresh);
+		EXPECT_FALSE(whole.empty());
+		EXPECT_EQ(visit(skipped), whole);
+		registry().removeChangeReader(all);
 	}
 
 	TEST_F(SceneChangeNumbers, MoveToDomainKeepsNumber) {
@@ -297,7 +361,7 @@ namespace hg::test {
 		ASSERT_NE(moved, actor);
 		auto& camera = cameraOf(moved);
 		EXPECT_TRUE(changedAt(camera, written));
-		EXPECT_EQ(visit(ChangeNumber { 0uLL }), (Vector<Visit> { { &camera, true, false } }));
+		EXPECT_EQ(visit(ChangeNumber {}), (Vector<Visit> { { &camera, true, false } }));
 
 		const auto seen = registry().closeChanges();
 		camera.setLocalTransform(scaled(3.F));
@@ -342,7 +406,7 @@ namespace hg::test {
 		EXPECT_EQ(moves, 2u);
 
 		Vector<ptr<const HierarchyComponent>> visited {};
-		for (const auto& entry : visit(ChangeNumber { 0uLL })) {
+		for (const auto& entry : visit(ChangeNumber {})) {
 			visited.emplace_back(entry.component);
 		}
 		EXPECT_EQ(visited.size(), handles.size());
@@ -363,7 +427,7 @@ namespace hg::test {
 		ASSERT_EQ(registry().moveActor(leaving, target), leaving);
 		const auto& next = *pooledActor(_domain)->addComponent<HierarchyComponent>();
 
-		EXPECT_EQ(visit(ChangeNumber { 0uLL }), (Vector<Visit> { { &left, true, false } }));
+		EXPECT_EQ(visit(ChangeNumber {}), (Vector<Visit> { { &left, true, false } }));
 
 		left.setLocalTransform(scaled(3.F));
 		EXPECT_EQ(next.transformChanged(), unchangedAt(now()));
@@ -766,14 +830,125 @@ namespace hg::test {
 		}
 
 		u32 visits = 0u;
+		const auto all = wish<HierarchyComponent>();
+		ChangeCursor cursor { all };
+		cursor.debugReadUpTo(seen);
 		registry().forEachChanged(
-			seen,
+			cursor,
 			[&visits](ref<HierarchyComponent> component_, ChangeKinds) {
 				EXPECT_EQ(component_.getLocalTransform(), scaled(6.F));
 				++visits;
 			}
 		);
 		EXPECT_EQ(visits, 1u);
+	}
+
+	TEST_F(SceneChangeNumbers, ReaderGetsItsClassAndTheDerivedOnes) {
+		auto* const actor = pooledActor(_domain);
+		auto& root = *actor->addComponent<HierarchyComponent>();
+		(void)stubBelow(actor, root);
+		const auto base = wish<HierarchyComponent>();
+		const auto derived = wish<WishStub>();
+		const auto seen = registry().closeChanges();
+
+		// The root is not wanted by the second reader, but its child moves with it.
+		root.setLocalTransform(scaled(2.F));
+		EXPECT_EQ(visitedBy(base, seen), 2uLL);
+		EXPECT_EQ(visitedBy(derived, seen), 1uLL);
+	}
+
+	TEST_F(SceneChangeNumbers, ReaderGetsOnlyTheValuesItWants) {
+		auto* const actor = pooledActor(_domain);
+		auto& stub = *actor->addComponent<WishStub>();
+		const auto moves = wish<WishStub>(true, false);
+		const auto looks = wish<WishStub>(false, true);
+
+		auto seen = registry().closeChanges();
+		stub.look();
+		EXPECT_EQ(visitedBy(moves, seen), 0uLL);
+		EXPECT_EQ(visitedBy(looks, seen), 1uLL);
+
+		seen = registry().closeChanges();
+		stub.setLocalTransform(scaled(2.F));
+		EXPECT_EQ(visitedBy(moves, seen), 1uLL);
+		EXPECT_EQ(visitedBy(looks, seen), 0uLL);
+	}
+
+	TEST_F(SceneChangeNumbers, SharedActorFollowsTheWish) {
+		constexpr auto stubs = 20uLL;
+		auto* const actor = pooledActor(_domain);
+		auto& root = *actor->addComponent<HierarchyComponent>();
+		for (auto index = 0uLL; index < stubs; ++index) {
+			(void)addChild(actor, root);
+			(void)stubBelow(actor, root);
+		}
+		const auto derived = wish<WishStub>();
+
+		const auto seen = registry().closeChanges();
+		root.setLocalTransform(scaled(2.F));
+		EXPECT_EQ(visitedBy(derived, seen), stubs);
+	}
+
+	TEST_F(SceneChangeNumbers, WishFollowsComponentsThatComeGoAndMove) {
+		auto* const actor = pooledActor(_domain);
+		const auto derived = wish<WishStub>();
+		auto& stub = *actor->addComponent<WishStub>();
+
+		auto seen = registry().closeChanges();
+		stub.look();
+		EXPECT_EQ(visitedBy(derived, seen), 1uLL);
+
+		// The next component takes the place the stub leaves.
+		actor->destroyComponent(stub);
+		auto& plain = *actor->addComponent<HierarchyComponent>();
+		seen = registry().closeChanges();
+		plain.setLocalTransform(scaled(2.F));
+		EXPECT_EQ(visitedBy(derived, seen), 0uLL);
+
+		(void)stubBelow(actor, plain);
+		const auto target = registry().acquireDomain();
+		auto* const moved = registry().moveActor(actor, target);
+		seen = registry().closeChanges();
+		moved->getRootComponent()->setLocalTransform(scaled(3.F));
+		EXPECT_EQ(visitedBy(derived, seen), 1uLL);
+
+		registry().debugDestroyLive(target);
+	}
+
+	TEST_F(SceneChangeNumbers, LateReaderGetsAllItWantsOnce) {
+		auto* const actor = pooledActor(_domain);
+		auto& root = *actor->addComponent<WishStub>();
+		(void)stubBelow(actor, root);
+		(void)addChild(actor, root);
+		static_cast<void>(registry().closeChanges());
+
+		const auto derived = wish<WishStub>();
+		ChangeCursor first { derived };
+		ChangeCursor second { derived };
+		EXPECT_EQ(visit(first).size(), 2uLL);
+		EXPECT_TRUE(visit(first).empty());
+		EXPECT_EQ(visit(second).size(), 2uLL);
+
+		const auto seen = registry().closeChanges();
+		root.look();
+		static_cast<void>(registry().closeChanges());
+		second.skipTo(registry().changes().now());
+		second.skipTo(seen);
+		EXPECT_TRUE(visit(second).empty());
+		EXPECT_EQ(visit(first).size(), 1uLL);
+	}
+
+	TEST_F(SceneChangeNumbers, ReusedReaderKeepsNothing) {
+		auto* const actor = pooledActor(_domain);
+		auto& root = *actor->addComponent<HierarchyComponent>();
+		(void)stubBelow(actor, root);
+		const auto former = wish<HierarchyComponent>();
+		registry().removeChangeReader(former);
+
+		const auto derived = wish<WishStub>();
+		ASSERT_EQ(derived, former);
+		ChangeCursor cursor { derived };
+		EXPECT_EQ(visit(cursor).size(), 1uLL);
 	}
 
 	TEST_F(SceneChangeNumbers, DestroyedActorIsSkipped) {

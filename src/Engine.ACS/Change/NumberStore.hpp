@@ -2,8 +2,10 @@
 
 #include "ChangeClock.hpp"
 #include "ChangeNumber.hpp"
+#include "ChangeReaders.hpp"
 #include "NumberHit.hpp"
 #include "NumberPage.hpp"
+#include "ReaderMask.hpp"
 #include "../Handle/Handle.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -33,7 +35,11 @@ namespace hg::engine::acs {
 		};
 
 	public:
-		explicit NumberStore(ref<const ChangeClock> clock_, const DomainId domain_ = DomainId {}) noexcept;
+		explicit NumberStore(
+			ref<const ChangeClock> clock_,
+			const DomainId domain_ = DomainId {},
+			const ptr<ChangeReaders> readers_ = nullptr
+		) noexcept;
 
 	private:
 		ptr<const ChangeClock> _clock;
@@ -51,11 +57,26 @@ namespace hg::engine::acs {
 		std::atomic<u32> _pageCount { 0u };
 		// Entry `n - 1`: no page before this one has `n` neighbouring free places.
 		std::array<u32, NumberPage::groupSize> _firstFree {};
+		const ptr<ChangeReaders> _readers;
+		// Per reader and page. Beside the pages: a new reader does not change them.
+		std::array<Vector<ReaderMask>, ChangeReaders::capacity> _masks {};
+		// Readers that have masks here.
+		u32 _masked = 0u;
 
 	private:
-		// Marks `count_` neighbouring places as live. Shared ones form no run.
+		// Marks a neighbouring place as live for each component. Shared ones form no run.
 		// Fatal without memory, the callers hold numbers that have no place meanwhile.
-		[[nodiscard]] Run claim(const u32 count_, const bool shared_) noexcept;
+		[[nodiscard]] Run claim(const std::span<const ptr<HierarchyComponent>> components_, const bool shared_) noexcept;
+
+		// Under the lock.
+		void mark(ref<NumberPage> page_, const u32 place_, const KindReaders wanted_) noexcept;
+
+		// Under the lock. One component per place from `place_` on.
+		void markWanted(
+			ref<NumberPage> page_,
+			const u32 place_,
+			const std::span<const ptr<HierarchyComponent>> components_
+		) noexcept;
 
 		// Another thread may take the places afterwards.
 		void vacate(ref<NumberPage> page_, const u32 group_, const u32 places_) noexcept;
@@ -78,7 +99,7 @@ namespace hg::engine::acs {
 		[[nodiscard]] bool moveRun(const ComponentRange components_, ref<NumberStore> from_);
 
 		// Adds the place behind the run of `parent_`, if it is free.
-		[[nodiscard]] Opt<Run> extend(ref<const HierarchyComponent> parent_);
+		[[nodiscard]] Opt<Run> extend(ref<const HierarchyComponent> parent_, ref<HierarchyComponent> component_);
 
 		[[nodiscard]] bool isShared(ref<const HierarchyComponent> component_) noexcept;
 
@@ -162,6 +183,18 @@ namespace hg::engine::acs {
 
 		[[nodiscard]] u32 pageCount() const noexcept;
 
+		/** Rewrites what a new reader wants of all places. */
+		void fill(const ChangeReaderId reader_, const std::span<const ChangeWish> wishes_);
+
+		/** Forgets a reader that left the table, so that no place carries its bit any more. */
+		void drop(const ChangeReaderId reader_) noexcept;
+
+		/** Sync points only: no writer runs. */
+		[[nodiscard]] ChangeKinds wantedBy(
+			const ChangeReaderId reader_,
+			ref<const HierarchyComponent> component_
+		) const noexcept;
+
 		/**
 		 * Sync points only: no writer runs.
 		 *
@@ -171,11 +204,15 @@ namespace hg::engine::acs {
 			const u32 page_,
 			const ChangeNumber seen_,
 			const ChangeNumber now_,
-			const std::span<NumberHit> out_
+			const std::span<NumberHit> out_,
+			const Opt<ChangeReaderId> reader_ = None
 		) const noexcept;
 
 	public:
 		/** Test-only. */
 		[[nodiscard]] ref<const NumberPage> debugPage(const u32 page_) const noexcept;
+
+		/** @returns the readers that have masks here */
+		[[nodiscard]] u32 debugMasked() const noexcept { return _masked; }
 	};
 }
