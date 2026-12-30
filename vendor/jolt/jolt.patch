@@ -1,0 +1,156 @@
+diff --git a/Jolt/Core/IssueReporting.cpp b/Jolt/Core/IssueReporting.cpp
+index ff32448..59e4b9b 100644
+--- a/Jolt/Core/IssueReporting.cpp
++++ b/Jolt/Core/IssueReporting.cpp
+@@ -4,6 +4,8 @@
+ 
+ #include <Jolt/Jolt.h>
+ 
++#include <Jolt/Core/Mutex.h>
++
+ JPH_NAMESPACE_BEGIN
+ 
+ static void DummyTrace([[maybe_unused]] const char *inFMT, ...)
+@@ -13,6 +15,8 @@ static void DummyTrace([[maybe_unused]] const char *inFMT, ...)
+ 
+ TraceFunction Trace = DummyTrace;
+ 
++ThreadingHooks gThreadingHooks = { &cMutexHooks<mutex>, &cSharedMutexHooks<shared_mutex>, [] { std::this_thread::yield(); } };
++
+ #ifdef JPH_ENABLE_ASSERTS
+ 
+ static bool DummyAssertFailed(const char *inExpression, const char *inMessage, const char *inFile, uint inLine)
+diff --git a/Jolt/Core/Mutex.h b/Jolt/Core/Mutex.h
+index 6969aa4..ed81b99 100644
+--- a/Jolt/Core/Mutex.h
++++ b/Jolt/Core/Mutex.h
+@@ -109,8 +109,96 @@ private:
+ #else
+ 
+ // On other platforms just use the STL implementation
+-using MutexBase = mutex;
+-using SharedMutexBase = shared_mutex;
++// Heliogrim patch: the engine replaces the mutexes and the yield, so a waiting job parks its fiber instead of blocking the worker thread.
++struct MutexHooks
++{
++	void			(*mConstruct)(void *);
++	void			(*mDestruct)(void *);
++	bool			(*mTryLock)(void *);
++	void			(*mLock)(void *);
++	void			(*mUnlock)(void *);
++};
++
++struct SharedMutexHooks : MutexHooks
++{
++	bool			(*mTryLockShared)(void *);
++	void			(*mLockShared)(void *);
++	void			(*mUnlockShared)(void *);
++};
++
++struct ThreadingHooks
++{
++	const MutexHooks *mMutex;
++	const SharedMutexHooks *mSharedMutex;
++	void			(*mYield)();
++};
++
++JPH_EXPORT extern ThreadingHooks gThreadingHooks;
++
++template <class T>
++inline constexpr MutexHooks cMutexHooks = {
++	[](void *inMutex) { ::new (inMutex) T(); },
++	[](void *inMutex) { static_cast<T *>(inMutex)->~T(); },
++	[](void *inMutex) { return static_cast<T *>(inMutex)->try_lock(); },
++	[](void *inMutex) { static_cast<T *>(inMutex)->lock(); },
++	[](void *inMutex) { static_cast<T *>(inMutex)->unlock(); }
++};
++
++template <class T>
++inline constexpr SharedMutexHooks cSharedMutexHooks = {
++	cMutexHooks<T>,
++	[](void *inMutex) { return static_cast<T *>(inMutex)->try_lock_shared(); },
++	[](void *inMutex) { static_cast<T *>(inMutex)->lock_shared(); },
++	[](void *inMutex) { static_cast<T *>(inMutex)->unlock_shared(); }
++};
++
++// Keeps the hooks it was constructed with, so installing other hooks never changes a living mutex.
++template <class Hooks, size_t Size>
++class HookedMutex : public NonCopyable
++{
++public:
++	static constexpr size_t cSize = Size;
++
++	explicit		HookedMutex(const Hooks *inHooks) : mHooks(inHooks)	{ mHooks->mConstruct(mStorage); }
++					~HookedMutex()										{ mHooks->mDestruct(mStorage); }
++
++	inline bool		try_lock()											{ return mHooks->mTryLock(mStorage); }
++	inline void		lock()												{ mHooks->mLock(mStorage); }
++	inline void		unlock()											{ mHooks->mUnlock(mStorage); }
++
++protected:
++	const Hooks *	mHooks;
++	alignas(void *) unsigned char mStorage[Size];
++};
++
++class MutexBase : public HookedMutex<MutexHooks, 80>
++{
++public:
++					MutexBase() : HookedMutex(gThreadingHooks.mMutex)	{ }
++};
++
++class SharedMutexBase : public HookedMutex<SharedMutexHooks, 64>
++{
++public:
++					SharedMutexBase() : HookedMutex(gThreadingHooks.mSharedMutex) { }
++
++	inline bool		try_lock_shared()									{ return mHooks->mTryLockShared(mStorage); }
++	inline void		lock_shared()										{ mHooks->mLockShared(mStorage); }
++	inline void		unlock_shared()										{ mHooks->mUnlockShared(mStorage); }
++};
++
++static_assert(sizeof(mutex) <= MutexBase::cSize && alignof(mutex) <= alignof(void *));
++static_assert(sizeof(shared_mutex) <= SharedMutexBase::cSize && alignof(shared_mutex) <= alignof(void *));
++
++// Affects mutexes constructed afterwards.
++template <class MutexType, class SharedMutexType>
++void InstallThreadingHooks(void (*inYield)())
++{
++	static_assert(sizeof(MutexType) <= MutexBase::cSize && alignof(MutexType) <= alignof(void *));
++	static_assert(sizeof(SharedMutexType) <= SharedMutexBase::cSize && alignof(SharedMutexType) <= alignof(void *));
++
++	gThreadingHooks = { &cMutexHooks<MutexType>, &cSharedMutexHooks<SharedMutexType>, inYield };
++}
+ 
+ #endif // JPH_PLATFORM_BLUE
+ 
+diff --git a/Jolt/Physics/PhysicsSystem.cpp b/Jolt/Physics/PhysicsSystem.cpp
+index 7b4babf..69e611c 100644
+--- a/Jolt/Physics/PhysicsSystem.cpp
++++ b/Jolt/Physics/PhysicsSystem.cpp
+@@ -1570,7 +1570,7 @@ void PhysicsSystem::JobSolveVelocityConstraints(PhysicsUpdateContext *ioContext,
+ 		else if (check_split_islands)
+ 		{
+ 			// If there are split islands, but we didn't do any work, give up a time slice
+-			std::this_thread::yield();
++			gThreadingHooks.mYield();
+ 		}
+ 		else
+ 		{
+@@ -2624,7 +2624,7 @@ void PhysicsSystem::JobSolvePositionConstraints(PhysicsUpdateContext *ioContext,
+ 		else if (check_split_islands)
+ 		{
+ 			// If there are split islands, but we didn't do any work, give up a time slice
+-			std::this_thread::yield();
++			gThreadingHooks.mYield();
+ 		}
+ 		else
+ 		{
+@@ -2770,7 +2770,7 @@ void PhysicsSystem::JobSoftBodySimulate(PhysicsUpdateContext *ioContext, uint in
+ 
+ 		// If we didn't perform any work, yield the thread so that something else can run
+ 		if (!(status & (uint)SoftBodyMotionProperties::EStatus::DidWork))
+-			std::this_thread::yield();
++			gThreadingHooks.mYield();
+ 	}
+ 	while (status != (uint)SoftBodyMotionProperties::EStatus::Done);
+ }

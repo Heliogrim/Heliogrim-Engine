@@ -42,12 +42,17 @@ function(library_jolt_init)
 			GIT_SHALLOW TRUE
 			GIT_TAG "v5.5.0"
 			SOURCE_DIR "${vendor_src_path}"
+			PATCH_COMMAND git restore Jolt/Core/Mutex.h Jolt/Core/IssueReporting.cpp Jolt/Physics/PhysicsSystem.cpp
+			COMMAND git apply ../jolt.patch --ignore-space-change
 			SOURCE_SUBDIR "Build"
 			EXCLUDE_FROM_ALL
 	)
 	FetchContent_MakeAvailable(
 			jolt
 	)
+
+	# Jolt enables its asserts in every Debug build. They check thread ids and thread locals, which a fiber does not keep.
+	target_compile_definitions(Jolt PUBLIC JPH_NO_DEBUG)
 
 	# Setup Library
 	add_library(${PROJECT_NAME}::${alias} ALIAS Jolt)

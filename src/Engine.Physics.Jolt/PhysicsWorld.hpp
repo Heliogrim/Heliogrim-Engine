@@ -15,7 +15,8 @@ namespace hg::engine::physics {
 	 * One simulated world; create it through `PhysicsBackend::makeWorld` and drop it before the backend is destroyed.
 	 *
 	 * Creation, destruction and transform access belong to the creation context, `step` to the stepping context;
-	 * they must not overlap. `step` may resume on another worker between fiber suspensions, the state has no thread affinity.
+	 * they must not overlap. `step` may resume on another worker between fiber suspensions:
+	 * Jolt locks with fiber mutexes (vendor/jolt/jolt.patch), so the state has no thread affinity.
 	 *
 	 * Queries belong to the query context: they may run concurrently with each other and with creation, destruction and
 	 * `setTransform` (those use the locking body interface), but never with `step`. `shapeCast` and `overlap` read the

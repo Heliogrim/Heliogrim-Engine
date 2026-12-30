@@ -2,6 +2,12 @@
 
 /**/
 
+#include <Jolt/Jolt.h>
+#include <Jolt/Core/Mutex.h>
+#include <Jolt/Physics/Body/BodyLock.h>
+
+/**/
+
 #include "PileScene.hpp"
 #include "../Engine.Physics.Jolt/FiberJobSystem.hpp"
 #include "../Engine.Physics.Jolt/PhysicsTempAllocator.hpp"
@@ -35,6 +41,49 @@ namespace hg::test {
 				);
 			}
 			return barrier;
+		}
+
+		/** Holds a lock on this thread; more waiters than workers can only arrive at it when waiting parks the fiber. */
+		void expectWaitersParked(const auto& hold_, const auto& wait_) {
+
+			constexpr auto workers = 2u;
+			constexpr auto waiters = 8u;
+
+			SchedulerModule::structuredRuntimeTest(
+				workers,
+				[&](nmpt<engine::Scheduler> scheduler_) {
+					auto arrived = std::atomic<u32> { 0u };
+					auto done = std::atomic<u32> { 0u };
+
+					{
+						const auto held = hold_();
+						for (auto idx = 0u; idx < waiters; ++idx) {
+							scheduler_->exec(
+								task::make_task(
+									[&] {
+										arrived.fetch_add(1u);
+										{ const auto lock = wait_(); }
+										done.fetch_add(1u);
+									}
+								)
+							);
+						}
+
+						if (not spinUntil([&] { return arrived.load() == waiters; })) {
+							ADD_FAILURE() << "The waiting fibers block every worker.";
+							std::fflush(stdout);
+							std::quick_exit(1);
+						}
+						EXPECT_EQ(done.load(), 0u);
+					}
+
+					if (not spinUntil([&] { return done.load() == waiters; })) {
+						ADD_FAILURE() << "A waiting fiber did not get the lock.";
+						std::fflush(stdout);
+						std::quick_exit(1);
+					}
+				}
+			);
 		}
 
 		/**
@@ -535,6 +584,87 @@ namespace hg::test {
 
 				EXPECT_EQ(hashBodies(world.system, scene.bodies), expected);
 			}
+		);
+	}
+
+	TEST_F(FiberJobSystemTest, StepsOnAFiberThatChangesThreads) {
+
+		constexpr auto bodies = 256u;
+		constexpr auto maxSteps = 2'000u;
+		constexpr auto wantedMoves = 20u;
+
+		SchedulerModule::structuredRuntimeTest(
+			8u,
+			[&](nmpt<engine::Scheduler> scheduler_) {
+				auto jobSystem = FiberJobSystem { *scheduler_, 4u };
+				auto world = PileWorld { bodies * 2u + 16u, 0u };
+				std::ignore = PileScene::build(world.system, bodies, false);
+
+				auto moves = std::atomic<u32> { 0u };
+				auto failures = std::atomic<u32> { 0u };
+				auto finished = std::atomic<bool> { false };
+
+				scheduler_->exec(
+					task::make_task(
+						[&] {
+							for (auto idx = 0u; idx < maxSteps && moves.load() < wantedMoves; ++idx) {
+								const auto before = std::this_thread::get_id();
+								if (world.system.Update(1.F / 60.F, 1, &world.temp, &jobSystem) != JPH::EPhysicsUpdateError::None) {
+									failures.fetch_add(1u);
+								}
+								if (std::this_thread::get_id() != before) { moves.fetch_add(1u); }
+							}
+							finished.store(true);
+						}
+					)
+				);
+
+				if (not spinUntil([&] { return finished.load(); }, std::chrono::seconds { 60 })) {
+					ADD_FAILURE() << "The steps did not finish within the bound.";
+					std::fflush(stdout);
+					std::quick_exit(1);
+				}
+
+				EXPECT_EQ(failures.load(), 0u);
+				// Without a change of thread the test would prove nothing.
+				EXPECT_GT(moves.load(), 0u);
+			}
+		);
+	}
+
+	TEST_F(FiberJobSystemTest, WaitingForABodyLeavesTheWorkersFree) {
+
+		auto world = PileWorld { 64u, 0u };
+		const auto scene = PileScene::build(world.system, 1u, false);
+		const auto body = scene.bodies.front();
+		const auto& locks = world.system.GetBodyLockInterface();
+
+		expectWaitersParked(
+			[&] { return JPH::BodyLockWrite { locks, body }; },
+			[&] { return JPH::BodyLockWrite { locks, body }; }
+		);
+	}
+
+	TEST_F(FiberJobSystemTest, WaitingToReadABodyLeavesTheWorkersFree) {
+
+		auto world = PileWorld { 64u, 0u };
+		const auto scene = PileScene::build(world.system, 1u, false);
+		const auto body = scene.bodies.front();
+		const auto& locks = world.system.GetBodyLockInterface();
+
+		expectWaitersParked(
+			[&] { return JPH::BodyLockWrite { locks, body }; },
+			[&] { return JPH::BodyLockRead { locks, body }; }
+		);
+	}
+
+	TEST_F(FiberJobSystemTest, WaitingForAJoltMutexLeavesTheWorkersFree) {
+
+		auto mutex = JPH::Mutex {};
+
+		expectWaitersParked(
+			[&] { return std::unique_lock { mutex }; },
+			[&] { return std::unique_lock { mutex }; }
 		);
 	}
 
