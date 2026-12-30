@@ -430,20 +430,21 @@ void SceneViewSource::release(const RenderTargetKey targetKey_) {
 GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
 	const StringView name_,
 	ref<const ShaderReader> reader_,
-	sptr<graphics::Device> device_
+	sptr<graphics::Device> device_,
+	const LightGridConfig lightGrid_
 ) {
-	return makeSceneViewRendererSpec(name_, reader_, make_sptr<SceneViewSource>(device_));
+	return makeSceneViewRendererSpec(name_, reader_, make_sptr<SceneViewSource>(device_), lightGrid_);
 }
 
 GraphRendererSpec hg::engine::render::graph::makeSceneViewRendererSpec(
 	const StringView name_,
 	ref<const ShaderReader> reader_,
-	mref<sptr<SceneViewSource>> source_
+	mref<sptr<SceneViewSource>> source_,
+	const LightGridConfig lightGrid_
 ) {
 	const auto source = std::move(source_);
-	const auto blocks = [source, reader = reader_](ref<BlockRegistry> registry_) {
+	const auto blocks = [source, reader = reader_, lightGrid = lightGrid_](ref<BlockRegistry> registry_) {
 		const auto material = makeBrdfMaterialEffect(reader);
-		const auto lightGrid = LightGridConfig {};
 		// shortcut: the target is assumed B8G8R8A8Unorm resting shader-read-only and every draw binds the first material's textures, true for the editor viewport's single-material scenes only; take the target from the request once specs are per target and bind per draw once materials vary
 		std::array<uptr<EffectBlock>, 7uz> list {
 			make_uptr<DepthBlock>(viewportColorFormat, makeSceneScatterEffect(), makeSceneBlockBoundsEffect(), source->tables()),

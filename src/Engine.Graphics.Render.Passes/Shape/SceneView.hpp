@@ -5,6 +5,7 @@
 #include "SceneInputs.hpp"
 #include "SceneTableUpload.hpp"
 #include "../Ibl/BrdfIblBlock.hpp"
+#include "../Light/LightGridConfig.hpp"
 #include "../Material/FallbackImage.hpp"
 #include "../Material/ForwardMaterialPass.hpp"
 
@@ -142,17 +143,19 @@ namespace hg::engine::render::graph {
 		}
 	};
 
-	/** "Editor-Viewport-Renderer"-like spec named `name_`: Depth, Sky, BrdfIbl, DirectionalShadow, ForwardMaterial and End over `makeSceneShape()`, filled from the request's scene view. */
+	/** "Editor-Viewport-Renderer"-like spec named `name_`: Depth, Sky, BrdfIbl, DirectionalShadow, LightGrid, ForwardMaterial and End over `makeSceneShape()`, filled from the request's scene view. */
 	[[nodiscard]] GraphRendererSpec makeSceneViewRendererSpec(
 		const StringView name_,
 		ref<const ShaderReader> reader_,
-		sptr<graphics::Device> device_
+		sptr<graphics::Device> device_,
+		const LightGridConfig lightGrid_ = {}
 	);
 
 	/** As above over the caller's `source_`, so tests can fill it without a scene view. */
 	[[nodiscard]] GraphRendererSpec makeSceneViewRendererSpec(
 		const StringView name_,
 		ref<const ShaderReader> reader_,
-		mref<sptr<SceneViewSource>> source_
+		mref<sptr<SceneViewSource>> source_,
+		const LightGridConfig lightGrid_ = {}
 	);
 }

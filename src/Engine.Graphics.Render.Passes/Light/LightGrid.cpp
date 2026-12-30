@@ -5,6 +5,7 @@
 
 import Engine.Accel.Lang;
 import Engine.Common;
+import Engine.Config;
 import Engine.Graphics;
 import Engine.Graphics.Render.Predefined;
 import Engine.Graphics.RenderGraph;
@@ -251,6 +252,19 @@ LightGridConfig hg::engine::render::graph::clamped(const LightGridConfig config_
 		.maxVisibleLights = std::clamp<u32>(config_.maxVisibleLights, 1uL, 4096uL),
 		.density = std::clamp<u32>(config_.density, 8uL, 128uL)
 	};
+}
+
+LightGridConfig hg::engine::render::graph::lightGridConfigOf(ref<const Config> config_) {
+	constexpr auto fallback = LightGridConfig {};
+	const auto read = [&](const cfg::RenderConfigProperty property_, const u32 default_) {
+		return config_.getOrDefault<u32>(property_, default_).value_or(default_);
+	};
+	return clamped(
+		LightGridConfig {
+			.maxVisibleLights = read(cfg::RenderConfigProperty::eMaxVisibleLights, fallback.maxVisibleLights),
+			.density = read(cfg::RenderConfigProperty::eLightDensity, fallback.density)
+		}
+	);
 }
 
 u64 hg::engine::render::graph::lightGridBytes(const math::uivec2 extent_, const LightGridConfig config_) noexcept {
