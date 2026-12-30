@@ -80,6 +80,13 @@ u64 hg::engine::render::graph::countOf(ref<const SceneCounts> counts_, ref<const
 	if (rule_.mode == SizeRule::Mode::eSceneCount) {
 		return counts_ ? counts_(rule_.countName) : 0uLL;
 	}
+
+	if (rule_.mode == SizeRule::Mode::ePerTargetTile) {
+		// validation rejects a tile of 0
+		const auto tile = std::max<u64>(rule_.tile, 1uLL);
+		return ((target_.extent.x + tile - 1uLL) / tile) * ((target_.extent.y + tile - 1uLL) / tile);
+	}
+
 	return static_cast<u64>(target_.extent.x) * target_.extent.y;
 }
 

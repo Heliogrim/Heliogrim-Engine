@@ -108,6 +108,10 @@ TEST(PersistentStoreHash, EverySizeRuleFieldChangesHash) {
 	auto growth = baseSize();
 	growth.growth = 4.F;
 	EXPECT_NE(hashOf(BufferDesc { growth }), base);
+
+	auto tile = baseSize();
+	tile.tile = 64uL;
+	EXPECT_NE(hashOf(BufferDesc { tile }), base);
 }
 
 TEST(PersistentStoreHash, AccelFieldsChangeHash) {
@@ -136,7 +140,9 @@ TEST(PersistentStoreRelative, BufferAndAccelFollowSizeMode) {
 	EXPECT_FALSE(PersistentStore::isTargetRelative(ResourceDesc { BufferDesc { size } }));
 	EXPECT_FALSE(PersistentStore::isTargetRelative(ResourceDesc { AccelDesc { .topLevel = true, .maxInstances = size } }));
 
-	size.mode = SizeRule::Mode::ePerTargetPixel;
-	EXPECT_TRUE(PersistentStore::isTargetRelative(ResourceDesc { BufferDesc { size } }));
-	EXPECT_TRUE(PersistentStore::isTargetRelative(ResourceDesc { AccelDesc { .topLevel = true, .maxInstances = size } }));
+	for (const auto mode : { SizeRule::Mode::ePerTargetPixel, SizeRule::Mode::ePerTargetTile }) {
+		size.mode = mode;
+		EXPECT_TRUE(PersistentStore::isTargetRelative(ResourceDesc { BufferDesc { size } }));
+		EXPECT_TRUE(PersistentStore::isTargetRelative(ResourceDesc { AccelDesc { .topLevel = true, .maxInstances = size } }));
+	}
 }

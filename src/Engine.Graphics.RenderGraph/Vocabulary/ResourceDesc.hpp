@@ -86,6 +86,7 @@ namespace hg::engine::render::graph {
 		enum class Mode : u8 {
 			eFixed,
 			ePerTargetPixel,
+			ePerTargetTile,
 			eSceneCount
 		};
 
@@ -96,6 +97,8 @@ namespace hg::engine::render::graph {
 		StringView countName;
 		u64 capacity;
 		float growth;
+		/** Side of a square tile in pixels, `ePerTargetTile` only. */
+		u32 tile {};
 
 		[[nodiscard]] bool operator==(ref<const SizeRule>) const noexcept = default;
 	};
@@ -140,7 +143,8 @@ namespace hg::engine::render::graph {
 	[[nodiscard]] math::uivec3 resolve(ref<const ExtentRule> rule_, ref<const TargetExtent> target_) noexcept;
 
 	/**
-	 * `count_` is the target pixel count for `ePerTargetPixel` and the scene item count for `eSceneCount`.
+	 * `count_` is the target pixel count for `ePerTargetPixel`, the count of started tiles for `ePerTargetTile`
+	 * and the scene item count for `eSceneCount`.
 	 * `eSceneCount` sizes `stride * capacity`, growing the capacity by `growth` until it holds `count_`.
 	 */
 	[[nodiscard]] u64 resolve(ref<const SizeRule> rule_, const u64 count_) noexcept;

@@ -11,7 +11,7 @@ namespace hg::engine::render::graph {
 	/** Scene item count by `SizeRule::countName`, from the frame's scene view. */
 	using SceneCounts = std::function<u64(StringView)>;
 
-	/** Count a `SizeRule` resolves against: the scene count by name (0 without a source), or the target's pixels. */
+	/** Count a `SizeRule` resolves against: the scene count by name (0 without a source), or the target's pixels or started tiles. */
 	[[nodiscard]] u64 countOf(ref<const SceneCounts> counts_, ref<const SizeRule> rule_, ref<const TargetExtent> target_);
 
 	/** `value_` rounded up to a multiple of `align_`. */
