@@ -139,7 +139,8 @@ void uikit::buildFieldContent(
 	ref<Stack> content_,
 	mref<sptr<Text>> value_,
 	mref<sptr<Text>> unit_,
-	sptr<Widget> leading_
+	sptr<Widget> leading_,
+	const bool axis_
 ) {
 
 	content_.getLayoutAttributes().update<engine::reflow::attr::BoxLayout::placement>(ReflowPlacement::eMiddleLeft);
@@ -173,7 +174,9 @@ void uikit::buildFieldContent(
 		unit_->getStaticClassList().add("[Text]"sv);
 		unit_->stateHost = input_.shared_from_this();
 
-		row->addChild(makeSpacer(UikitComponentNames::fieldGap));
+		if (not axis_ || not unit_->getText().empty()) {
+			row->addChild(makeSpacer(UikitComponentNames::fieldGap));
+		}
 		row->addChild(hg::move(unit_));
 	}
 
