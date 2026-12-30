@@ -1,0 +1,12 @@
+module;
+
+export module Engine.Graphics.Render.Predefined:Effects.LightGridSource;
+
+import Engine.Accel.Lang;
+
+export namespace hg::engine::render {
+	[[nodiscard]] extern accel::lang::AslSource lightGridSource() noexcept;
+
+	/** `lightCell` and `lightSlot` with the buffers they read; follows `lightGridSource()`. */
+	[[nodiscard]] extern accel::lang::AslSource lightGridReadSource() noexcept;
+}

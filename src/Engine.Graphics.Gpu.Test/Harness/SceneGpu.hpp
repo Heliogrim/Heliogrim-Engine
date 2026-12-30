@@ -263,7 +263,7 @@ namespace hg::test::gpu {
 				albedo(device_, albedo_),
 				normal(device_, { .5F, .5F, 1.F, 1.F }),
 				arm(device_, { 1.F, .5F, 0.F, 1.F }),
-				lights(device_, sceneLightCapacity * sizeof(graphics::GlslLight), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) {
+				lights(device_, sizeof(graphics::GlslLight), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) {
 				const FixedCamera camera {};
 				// without, the blocks register with an empty sky and the caller sets shape and import later
 				if (skyAtRegistration_) {
@@ -295,7 +295,7 @@ namespace hg::test::gpu {
 					imports.emplace("skyEnvironment", ImportedResource { sky.resource, contentSerial() });
 				}
 				imports.emplace("sceneInstances", buffer(cube.instances, 16uLL * sizeof(float)));
-				imports.emplace("sceneLights", buffer(lights, sceneLightCapacity * sizeof(graphics::GlslLight)));
+				imports.emplace("sceneLights", buffer(lights, sizeof(graphics::GlslLight)));
 
 				textures = MaterialTextures { { albedo.view(), normal.view(), arm.view() } };
 				mustAdd(registry, make_uptr<render::graph::DepthBlock>(sceneColorFormat));
@@ -308,9 +308,10 @@ namespace hg::test::gpu {
 					)
 				);
 				mustAdd(registry, make_uptr<DirectionalShadowBlock>(shadowEffect, &inputs));
-				mustAdd(registry, make_uptr<ForwardMaterialBlock>(effect, &inputs, sceneColorFormat, &textures));
+				mustAdd(registry, make_uptr<LightGridBlock>(makeLightGridEffects(), &inputs, sceneColorFormat, LightGridConfig {}));
+				mustAdd(registry, make_uptr<ForwardMaterialBlock>(effect, &inputs, sceneColorFormat, &textures, LightGridConfig {}));
 
-				for (const auto name : { "sceneDepth"sv, "sceneSky"sv, "sceneView"sv, "sceneShadow"sv, "sceneMaterial"sv }) {
+				for (const auto name : { "sceneDepth"sv, "sceneSky"sv, "sceneView"sv, "sceneShadow"sv, "sceneLights"sv, "sceneMaterial"sv }) {
 					features.push_back(feature(name));
 				}
 			}

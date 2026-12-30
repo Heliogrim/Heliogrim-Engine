@@ -3,6 +3,7 @@
 #include <Engine.Graphics/vkinc.hpp>
 
 #include "../Ibl/BrdfLutPass.hpp"
+#include "../Light/LightGridConfig.hpp"
 #include "../Shape/SceneInputs.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -21,7 +22,7 @@ namespace hg::engine::render::graph {
 		std::array<u64, 3uz> fallbacks {};
 	};
 
-	/** The legacy `brdf/brdf.vs.asl` with `brdf/brdf.fs.asl`, with position, uv and normal at vertex locations 0, 1 and 2. */
+	/** `brdf/brdf.vs.asl` with the embedded `brdfFragmentSource`, with position, uv and normal at vertex locations 0, 1 and 2. */
 	[[nodiscard]] EffectRef makeBrdfMaterialEffect(const ShaderReaderRef reader_);
 
 	// shortcut: forward material path kept until W15; Q15.4 moves opaque work to the visibility buffer
@@ -33,18 +34,21 @@ namespace hg::engine::render::graph {
 			const ResourceHandle color_,
 			const ResourceHandle depth_,
 			const nmpt<const SceneInputs> inputs_,
-			const nmpt<const MaterialTextures> textures_
+			const nmpt<const MaterialTextures> textures_,
+			const LightGridConfig lightGrid_
 		) :
 			_color(color_),
 			_depth(depth_),
 			_inputs(inputs_),
-			_textures(textures_) {}
+			_textures(textures_),
+			_lightGrid(lightGrid_) {}
 
 	private:
 		ResourceHandle _color;
 		ResourceHandle _depth;
 		nmpt<const SceneInputs> _inputs;
 		nmpt<const MaterialTextures> _textures;
+		LightGridConfig _lightGrid;
 
 	public:
 		void record(ref<PassContext> context_) override;

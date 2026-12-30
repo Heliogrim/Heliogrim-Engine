@@ -4,10 +4,13 @@
 
 #include "ForwardMaterialPass.hpp"
 
+#include "../Light/LightGrid.hpp"
+
 import Engine.Accel.Lang;
 import Engine.Common;
 import Engine.Graphics;
 import Engine.Graphics.Render.Command;
+import Engine.Graphics.Render.Predefined;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
 import std;
@@ -22,7 +25,11 @@ EffectRef hg::engine::render::graph::makeBrdfMaterialEffect(const ShaderReaderRe
 		VertexInput { "vertex-uv", 1u, static_cast<u32>(offsetof(graphics::vertex, uvm)) },
 		VertexInput { "vertex-normal", 2u, static_cast<u32>(offsetof(graphics::vertex, normal)) }
 	};
-	return makeStageEffect(reader_, "brdf", "brdf/brdf.vs.asl", "brdf/brdf.fs.asl", vertexInputs);
+	constexpr auto fragment = "brdf.fs"sv;
+	const auto reader = [&](const StringView name_) -> Opt<String> {
+		return name_ == fragment ? SomeVal<String>(brdfFragmentSource().text()) : reader_(name_);
+	};
+	return makeStageEffect(reader, "brdf", "brdf/brdf.vs.asl", fragment, vertexInputs);
 }
 
 namespace {
@@ -67,6 +74,13 @@ void ForwardMaterialPass::record(ref<PassContext> context_) {
 
 	const auto colors = std::array {context_.attachment(whole(_color), vk::ImageLayout::eColorAttachmentOptimal)};
 	const auto extent = context_.extent(_color);
+	const auto lights = makeLightGridParams(
+		_inputs->view,
+		_inputs->projection,
+		_inputs->lightInfo.lightCount,
+		math::uivec2 { extent.x, extent.y },
+		_lightGrid
+	);
 	context_.beginRendering(cmd::RenderingInfo {
 		.colors = colors,
 		.depth = context_.attachment(whole(_depth), vk::ImageLayout::eDepthAttachmentOptimal),
@@ -77,7 +91,7 @@ void ForwardMaterialPass::record(ref<PassContext> context_) {
 	if (ready) {
 		commands.bindData("view"sv, std::as_bytes(std::span { &camera, 1uz }));
 		commands.bindData("shadows"sv, std::as_bytes(std::span { &_inputs->sunShadow, 1uz }));
-		commands.bindData("light-info"sv, std::as_bytes(std::span { &_inputs->lightInfo, 1uz }));
+		commands.bindData("light-grid"sv, std::as_bytes(std::span { &lights, 1uz }));
 		for (const auto id : {
 			     "brdf-lut-sampler"sv, "brdf-pref-sampler"sv, "brdf-irrad-sampler"sv, "shadow-dir-sampler"sv,
 			     "mat-static-0-sampler"sv, "mat-static-1-sampler"sv, "mat-static-2-sampler"sv

@@ -8,6 +8,7 @@
 
 #include "IrSpirvGate.hpp"
 
+import Engine.Graphics.Render.Predefined;
 import std;
 
 using namespace hg::engine::accel::lang::ir;
@@ -534,6 +535,21 @@ namespace AccelCompile {
 				EntryKind::eCompute
 			)
 		);
+	}
+
+	TEST(IrSpirvGateTest, ForwardMaterialWithEmbeddedFragment) {
+		const auto vertex = readShader("brdf/brdf.vs.asl");
+		ASSERT_TRUE(vertex.has_value());
+
+		const std::array stages {
+			GateStage { *vertex, EntryKind::eVertex },
+			GateStage { hg::engine::render::brdfFragmentSource().text(), EntryKind::eFragment }
+		};
+		const auto composed = composeStages(stages, {}, GateResolver { readShader });
+		ASSERT_TRUE(composed.has_value()) << composed.error();
+		for (const auto& stage : *composed) {
+			EXPECT_TRUE(spirvValid(*stage->getIntermediate()));
+		}
 	}
 
 	TEST(IrSpirvGateTest, EngineShaders) {

@@ -100,32 +100,26 @@ export namespace hg::engine::render {
 	}
 
 	/**
-	 * Loads an `.asl` module below `shader/`; lowering to GLSL happens per stage when the effect is composed.
-	 * Includes resolve below `shader/` as well.
+	 * Parses `source_`, named `name_` in diagnostics; lowering to GLSL happens per stage when the effect is composed.
+	 * Includes resolve below `shader/`.
 	 *
 	 * `vertexOffsets_` maps vertex input ids to their byte offset in the vertex buffer; that layout is C++ data, so
 	 * it is supplied here instead of being authored in the module. `vertexFormats_` likewise maps vertex input ids to
 	 * the `vk::Format` of the stored attribute where it differs from the shader type (8-bit normalized data read as float).
 	 */
-	[[nodiscard]] inline smr<accel::lang::Intermediate> makeIrIntermediate(
-		std::filesystem::path name_,
+	[[nodiscard]] inline Arc<accel::lang::Intermediate> makeIrIntermediate(
+		StringView name_,
+		accel::lang::AslSource source_,
 		accel::lang::ir::EntryKind entry_,
 		std::span<const std::pair<String, u32>> vertexOffsets_ = {},
 		std::span<const std::pair<String, s32>> vertexFormats_ = {}
 	) {
 		using namespace accel::lang;
 
-		const auto name = shaderNameLabel(name_);
-		auto source = read_shader_file(::hg::move(name_));
-		if (not source.has_value()) {
-			// the diagnostics are logged; nothing can be parsed without the source
-			return make_smr<Intermediate>();
-		}
-
 		auto parsed =
 			ir::parseModule(
-				name,
-				::hg::move(*source),
+				name_,
+				source_.text(),
 				entry_,
 				ir::ModuleResolver {
 					[](StringView include_) -> Opt<String> { return resolveShaderInclude(include_); }
@@ -166,5 +160,21 @@ export namespace hg::engine::render {
 		}
 
 		return intermediate;
+	}
+
+	/** As above over the `.asl` module `name_` below `shader/`. */
+	[[nodiscard]] inline Arc<accel::lang::Intermediate> makeIrIntermediate(
+		std::filesystem::path name_,
+		accel::lang::ir::EntryKind entry_,
+		std::span<const std::pair<String, u32>> vertexOffsets_ = {},
+		std::span<const std::pair<String, s32>> vertexFormats_ = {}
+	) {
+		const auto name = shaderNameLabel(name_);
+		const auto source = read_shader_file(::hg::move(name_));
+		if (not source.has_value()) {
+			return make_smr<accel::lang::Intermediate>();
+		}
+
+		return makeIrIntermediate(name, accel::lang::AslSource { *source }, entry_, vertexOffsets_, vertexFormats_);
 	}
 }

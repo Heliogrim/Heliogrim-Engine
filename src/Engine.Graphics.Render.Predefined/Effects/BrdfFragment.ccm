@@ -1,0 +1,9 @@
+module;
+
+export module Engine.Graphics.Render.Predefined:Effects.BrdfFragment;
+
+import Engine.Accel.Lang;
+
+export namespace hg::engine::render {
+	[[nodiscard]] extern accel::lang::AslSource brdfFragmentSource();
+}

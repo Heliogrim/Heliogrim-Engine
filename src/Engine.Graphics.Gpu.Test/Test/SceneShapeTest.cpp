@@ -357,7 +357,7 @@ namespace hg::test::gpu {
 					DeviceResource {
 						.image = vk::Image {},
 						.buffer = uploads.target,
-						.size = static_cast<u64>(sceneLightCapacity) * sizeof(graphics::GlslLight)
+						.size = uploads.targetSize
 					},
 					uploads.generation
 				}
@@ -694,7 +694,7 @@ namespace hg::test::gpu {
 		ASSERT_NO_FATAL_FAILURE(readbackScene(scene));
 
 		auto pool = graphics::SparseInstancePooled<graphics::GlslLight> { device() };
-		pool.setup(sceneLightCapacity);
+		pool.setup(8uL);
 
 		auto renderer = GraphRenderer { makeSceneShape(), scene.registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
 		const auto record = [&](const u64 frame_, const u32 slot_, ref<const FrameSync> sync_ = noSync) {
@@ -739,7 +739,7 @@ namespace hg::test::gpu {
 		ASSERT_NO_FATAL_FAILURE(readbackScene(scene));
 
 		auto pool = graphics::SparseInstancePooled<graphics::GlslLight> { device() };
-		pool.setup(sceneLightCapacity);
+		pool.setup(8uL);
 
 		auto renderer = GraphRenderer { makeSceneShape(), scene.registry, GraphPolicy {}, device(), *_scheduler, *source, source.get() };
 		const auto record = [&](const u64 frame_, const u32 slot_, ref<const FrameSync> sync_ = noSync) {
@@ -834,8 +834,8 @@ namespace hg::test::gpu {
 		last = frameOf(frame++);
 		device()->vkDevice().waitIdle();
 		EXPECT_EQ(renderer.counters().pipelineCreations, created);
-		// exactly one creation per effect (sky, lut, prefilter, irradiance, shadow, material), none repeated per frame
-		EXPECT_EQ(created, before + 6uLL);
+		// exactly one creation per effect (sky, lut, prefilter, irradiance, shadow, three of the light grid, material), none repeated per frame
+		EXPECT_EQ(created, before + 9uLL);
 
 		// the sky is constant white, a cube centre that still reads as sky would mean no draw
 		const auto centre = centreOf(out);
@@ -1255,7 +1255,7 @@ namespace hg::test::gpu {
 			auto scene = MaterialScene { device(), reader, FixedCamera {}.light };
 			features = scene.features;
 			auto pool = graphics::SparseInstancePooled<graphics::GlslLight> { device() };
-			pool.setup(sceneLightCapacity);
+			pool.setup(8uL);
 			if (pooled_) {
 				pool.write(0uL, graphics::makeDirectionalLight({}, FixedCamera {}.light));
 				auto uploads = pool.takeUploads();
@@ -1263,7 +1263,7 @@ namespace hg::test::gpu {
 					DeviceResource {
 						.image = vk::Image {},
 						.buffer = uploads.target,
-						.size = static_cast<u64>(sceneLightCapacity) * sizeof(graphics::GlslLight)
+						.size = uploads.targetSize
 					},
 					uploads.generation
 				};
