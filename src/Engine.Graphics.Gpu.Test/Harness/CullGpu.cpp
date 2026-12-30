@@ -58,6 +58,7 @@ fn main() {
 		std::size_t marks = 0uz;
 		std::size_t visible = 0uz;
 		std::size_t counts = 0uz;
+		std::size_t counters = 0uz;
 	};
 }
 
@@ -134,6 +135,7 @@ namespace hg::test::gpu {
 
 		const auto slots = scene_->refs.size();
 		EXPECT_EQ(scene_->transforms.size(), slots) << "instance transforms";
+		EXPECT_LE(inputs_.instanceCount, slots) << "instance refs";
 		EXPECT_GE(scene_->geometries.size(), inputs_.geometryCount) << "geometry entries";
 		EXPECT_GE(scene_->geometryClasses.size() * 4uz, inputs_.geometryCount) << "geometry classes";
 		const auto classified = std::min<u64>(inputs_.geometryCount, scene_->geometryClasses.size() * 4uz);
@@ -289,7 +291,8 @@ namespace hg::test::gpu {
 		ref<const CullInputs> inputs_,
 		const std::span<const InstanceBlock> blocks_,
 		const u32 markCount_,
-		const ptr<const CullScene> scene_
+		const ptr<const CullScene> scene_,
+		const CullChecks checks_
 	) {
 		const auto batchCount = static_cast<u32>(inputs_.batches.size());
 		const auto rootCount = static_cast<u32>(inputs_.roots.size());
@@ -298,7 +301,7 @@ namespace hg::test::gpu {
 		const auto nodesEffect = makeCullNodesEffect();
 		const auto consumerEffect = makeComputeEffect("cullConsumer", { consumerSource });
 		const auto instancesEffect = scene_ != nullptr ?
-			makeCullInstancesEffect() :
+			makeCullInstancesEffect(checks_) :
 			decltype(makeCullInstancesEffect()) {};
 
 		expectFitsTables(inputs_, blocks_, scene_);
@@ -356,7 +359,7 @@ namespace hg::test::gpu {
 			.cullClasses = table("sceneCullClasses", std::as_bytes(std::span { scene.classes }))
 		};
 
-		declareInstanceCull(builder, batchCount, tables, nodesEffect, instancesEffect, &inputs_);
+		declareInstanceCull(builder, batchCount, tables, nodesEffect, instancesEffect, &inputs_, checks_);
 
 		const auto find = [&](const StringView name_) {
 			const auto found = std::ranges::find(decl.resources, name_, &DeclaredResource::name);
@@ -365,6 +368,7 @@ namespace hg::test::gpu {
 
 		const auto visibleBytes = u64 { inputs_.visibleCapacity } * sizeof(VisibleInstance);
 		const auto countBytes = u64 { inputs_.views.size() } * sizeof(VisibleCount);
+		const auto counterBytes = u64 { inputs_.views.size() } * sizeof(CullCounters);
 		auto readbacks = Vector<Readback> {};
 
 		for (auto b = 0u; b < batchCount; ++b) {
@@ -437,6 +441,26 @@ namespace hg::test::gpu {
 				fetch.writes(countsHost, Access::eTransferDst);
 			}
 
+			if (scene_ != nullptr && checks_ == CullChecks::eCount) {
+				const auto counters = find(cullCounters);
+				readback.counters = hosts.size();
+				const auto countersHost = import(std::format("countersHost{}", b), counterBytes, Access::eHostRead);
+
+				auto fetch = builder.pass(
+					"cullFetchCounters",
+					[=] {
+						return makeBody<LambdaBody>(
+							[=](ref<PassContext> context_) {
+								context_.commands().copyBuffer(counters, countersHost, counterBytes);
+							}
+						);
+					}
+				);
+				fetch.kind(PassKind::eTransfer);
+				fetch.reads(counters, Access::eTransferSrc);
+				fetch.writes(countersHost, Access::eTransferDst);
+			}
+
 			readbacks.push_back(readback);
 
 			auto consume = builder.pass(
@@ -505,6 +529,15 @@ namespace hg::test::gpu {
 				const auto from = std::as_bytes(hosts[at.counts]->words())
 					.subspan(batch.firstView * sizeof(VisibleCount), counts.size());
 				std::ranges::copy(from, counts.begin());
+			}
+
+			if (scene_ != nullptr && checks_ == CullChecks::eCount) {
+				const auto& batch = inputs_.batches[b];
+				result.counters.resize(batch.viewCount);
+				const auto counters = std::as_writable_bytes(std::span { result.counters });
+				const auto from = std::as_bytes(hosts[at.counters]->words())
+					.subspan(batch.firstView * sizeof(CullCounters), counters.size());
+				std::ranges::copy(from, counters.begin());
 			}
 
 			results.push_back(std::move(result));
