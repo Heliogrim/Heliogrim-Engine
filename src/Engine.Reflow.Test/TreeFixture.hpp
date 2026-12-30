@@ -69,6 +69,28 @@ namespace ReflowModule {
 		engine::reflow::ReflowState state;
 
 	public:
+		template <class Type_>
+		static void size(ref<const sptr<Type_>> widget_, const engine::reflow::ReflowUnit unit_) {
+			if constexpr (requires { std::remove_cvref_t<decltype(widget_->getLayoutAttributes())>::isCompositeAttributes; }) {
+				widget_->template set<engine::reflow::attr::BoxLayout::minWidth>(unit_);
+				widget_->template set<engine::reflow::attr::BoxLayout::maxWidth>(unit_);
+				widget_->template set<engine::reflow::attr::BoxLayout::minHeight>(unit_);
+				widget_->template set<engine::reflow::attr::BoxLayout::maxHeight>(unit_);
+
+			} else {
+				auto& attributes = widget_->getLayoutAttributes();
+				attributes.template update<engine::reflow::attr::BoxLayout::minWidth>(unit_);
+				attributes.template update<engine::reflow::attr::BoxLayout::maxWidth>(unit_);
+				attributes.template update<engine::reflow::attr::BoxLayout::minHeight>(unit_);
+				attributes.template update<engine::reflow::attr::BoxLayout::maxHeight>(unit_);
+			}
+		}
+
+		template <class Type_>
+		static void size(ref<const sptr<Type_>> widget_, const float extent_) {
+			size(widget_, engine::reflow::ReflowUnit { .type = engine::reflow::ReflowUnitType::eAbsolute, .value = extent_ });
+		}
+
 		void tick(const sptr<engine::reflow::Widget> root_) {
 			engine::reflow::ReflowEngine::tick(state, root_, clone(ctx));
 		}

@@ -69,6 +69,61 @@ namespace hg::engine::reflow::algorithm {
 		};
 	}
 
+	/**/
+
+	// An empty child takes no gap, a growing one keeps it as it gets its size only in compute
+	// shortcut: a child with only a relative main size and no content counts as empty until that size is resolved
+	[[nodiscard]] inline constexpr bool takesGap(
+		ReflowAxis mainAxis_,
+		ref<const SharedPtr<Widget>> child_,
+		ref<const math::fvec2> size_
+	) noexcept {
+		const auto isX = mainAxis_ == ReflowAxis::eXAxis;
+		if ((isX ? size_.x : size_.y) > 0.F) {
+			return true;
+		}
+
+		const auto grow = child_->getGrowFactor();
+		return (isX ? grow.x : grow.y) > 0.F;
+	}
+
+	[[nodiscard]] inline constexpr size_t gapCount(
+		ReflowAxis mainAxis_,
+		std::span<const SharedPtr<Widget>> children_
+	) noexcept {
+		const auto taking = std::ranges::count_if(
+			children_,
+			[mainAxis_](ref<const SharedPtr<Widget>> child_) {
+				return takesGap(mainAxis_, child_, child_->getLayoutState().prefetchSize);
+			}
+		);
+		return std::max(static_cast<size_t>(taking), 1uz) - 1uz;
+	}
+
+	// computeSize may be shrunk to nothing, prefetchSize may be unset
+	[[nodiscard]] inline constexpr bool takesPlacedGap(
+		ReflowAxis mainAxis_,
+		ref<const SharedPtr<Widget>> child_
+	) noexcept {
+		const auto& state = child_->getLayoutState();
+		return takesGap(mainAxis_, child_, math::compMax(state.prefetchSize, state.computeSize));
+	}
+
+	[[nodiscard]] inline constexpr size_t placedGapCount(
+		ReflowAxis mainAxis_,
+		std::span<const SharedPtr<Widget>> children_
+	) noexcept {
+		const auto taking = std::ranges::count_if(
+			children_,
+			[mainAxis_](ref<const SharedPtr<Widget>> child_) {
+				return takesPlacedGap(mainAxis_, child_);
+			}
+		);
+		return std::max(static_cast<size_t>(taking), 1uz) - 1uz;
+	}
+
+	/**/
+
 	[[nodiscard]] constexpr inline PrefetchResult prefetch(
 		ReflowAxis axis_,
 		ref<const PrefetchBox> box_,
@@ -93,7 +148,7 @@ namespace hg::engine::reflow::algorithm {
 			max = math::compMax(max, state.prefetchSize);
 		}
 
-		const auto gaps = children_->empty() ? 0uLL : children_->size() - 1uLL;
+		const auto gaps = gapCount(box_.mainAxis, { children_->data(), children_->size() });
 		const auto minSizing = (box_.mainAxis == ReflowAxis::eXAxis) ?
 			math::fvec2 {
 				minSize.x + box_.padding.x + box_.padding.z + (box_.gapping.x * gaps),
@@ -144,11 +199,6 @@ namespace hg::engine::reflow::algorithm {
 		const auto isMainAxis = axis_ == box_.mainAxis;
 		const auto isCrossAxis = axis_ != box_.mainAxis;
 
-		const auto gaps = children_.empty() ? 0uLL : children_.size() - 1uLL;
-		const auto space = box_.size -
-			math::vec2 { box_.padding.x + box_.padding.z, box_.padding.y + box_.padding.w } -
-			(box_.mainAxis == ReflowAxis::eXAxis ? math::fvec2 { box_.gapping.x, 0.F } : math::fvec2 { 0.F, box_.gapping.y }) * gaps;
-
 		auto size = math::fvec2 {};
 		auto max = math::fvec2 {};
 
@@ -157,6 +207,11 @@ namespace hg::engine::reflow::algorithm {
 			size += state.prefetchSize;
 			max = math::compMax(max, state.prefetchSize);
 		}
+
+		const auto gaps = gapCount(box_.mainAxis, children_);
+		const auto space = box_.size -
+			math::vec2 { box_.padding.x + box_.padding.z, box_.padding.y + box_.padding.w } -
+			(box_.mainAxis == ReflowAxis::eXAxis ? math::fvec2 { box_.gapping.x, 0.F } : math::fvec2 { 0.F, box_.gapping.y }) * gaps;
 
 		const auto sizing = (box_.mainAxis == ReflowAxis::eXAxis) ?
 			math::fvec2 {
@@ -367,13 +422,12 @@ namespace hg::engine::reflow::algorithm {
 	) {
 
 		auto occupiedAlongAxis = 0.F;
-		if (box_.mainAxis == ReflowAxis::eXAxis) {
-			for (const auto& child : *children_) { occupiedAlongAxis += child->getLayoutState().computeSize.x; }
-		} else {
-			for (const auto& child : *children_) { occupiedAlongAxis += child->getLayoutState().computeSize.y; }
+		for (const auto& child : *children_) {
+			const auto& computeSize = child->getLayoutState().computeSize;
+			occupiedAlongAxis += box_.mainAxis == ReflowAxis::eXAxis ? computeSize.x : computeSize.y;
 		}
 
-		const auto gaps = children_->empty() ? 0uLL : children_->size() - 1uLL;
+		const auto gaps = placedGapCount(box_.mainAxis, { children_->data(), children_->size() });
 		const auto spaceAlongAxis = (box_.mainAxis == ReflowAxis::eXAxis) ?
 			(box_.span.x - box_.padding.x - box_.padding.z - box_.gapping.x * static_cast<f32>(gaps)) :
 			(box_.span.y - box_.padding.y - box_.padding.w - box_.gapping.y * static_cast<f32>(gaps));
@@ -403,12 +457,11 @@ namespace hg::engine::reflow::algorithm {
 				break;
 			}
 			case ReflowSpacing::eSpaceBetween: {
-				gapAlongAxis += (unoccupiedAlongAxis / static_cast<f32>(std::max(gaps, 1uLL)));
+				gapAlongAxis += (unoccupiedAlongAxis / static_cast<f32>(std::max(gaps, 1uz)));
 				break;
 			}
 			case ReflowSpacing::eSpaceEvenly: {
-				const auto gaps = children_->empty() ? 0uLL : children_->size() - 1uLL;
-				const auto fraction = unoccupiedAlongAxis / static_cast<f32>(gaps + 2uLL);
+				const auto fraction = unoccupiedAlongAxis / static_cast<f32>(gaps + 2uz);
 				gapAlongAxis += fraction;
 
 				if (box_.mainAxis == ReflowAxis::eXAxis) {
@@ -470,10 +523,11 @@ namespace hg::engine::reflow::algorithm {
 
 			/**/
 
+			const auto gap = takesPlacedGap(box_.mainAxis, child) ? gapAlongAxis : 0.F;
 			if (box_.mainAxis == ReflowAxis::eXAxis) {
-				offset.x += gapAlongAxis + layout.computeSize.x;
+				offset.x += gap + layout.computeSize.x;
 			} else {
-				offset.y += gapAlongAxis + layout.computeSize.y;
+				offset.y += gap + layout.computeSize.y;
 			}
 
 		}

@@ -71,6 +71,17 @@ namespace hg::test {
 		}
 	};
 
+	TEST_F(VScrollBox, EmptyRowTakesNoGap) {
+		keepRows(3uz);
+		// three rows and two gaps fill the box
+		box->set<attr::FlexLayout::rowGap>(20.F);
+		box->addChild(make_sptr<uikit::BoxLayout>());
+		tick(window);
+
+		scrollBy(40.F);
+		EXPECT_EQ(topOf(0), 0.F);
+	}
+
 	TEST_F(VScrollBox, ContentAboveStaysWhenRowsBelowChange) {
 		scrollBy(40.F);
 		ASSERT_EQ(topOf(5), 60.F);

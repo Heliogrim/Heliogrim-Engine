@@ -207,9 +207,9 @@ math::fvec2 VerticalLayout::computeReferenceSize(ReflowAxis axis_) const {
 	const auto& padding = this->get<attr::BoxLayout::padding>();
 
 	auto result = _layoutState.computeSize;
-	const auto gapCount = _children.empty() ? 0uLL : _children.size() - 1uLL;
+	const auto gaps = algorithm::gapCount(ReflowAxis::eYAxis, { _children.data(), _children.size() });
 	result.x -= (padding.x + padding.z);
-	result.y -= (padding.y + padding.w + this->get<attr::FlexLayout::rowGap>() * static_cast<f32>(gapCount));
+	result.y -= (padding.y + padding.w + this->get<attr::FlexLayout::rowGap>() * static_cast<f32>(gaps));
 	return result;
 }
 
