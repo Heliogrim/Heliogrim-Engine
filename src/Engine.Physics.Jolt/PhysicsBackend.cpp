@@ -1,6 +1,7 @@
 #include <Jolt/Jolt.h>
 
 #include <Jolt/Core/Factory.h>
+#include <Jolt/Core/Mutex.h>
 #include <Jolt/RegisterTypes.h>
 
 /**/
@@ -16,11 +17,17 @@
 /**/
 
 import Engine.Asserts;
+import Engine.Async;
 import Engine.Common;
 import Engine.Scheduler;
 
 using namespace hg::engine::physics;
 using namespace hg;
+
+namespace {
+	/** Jolt's jobs also run on plain threads in tests. */
+	void yieldJob();
+}
 
 PhysicsBackend::PhysicsBackend() :
 	_registered(false),
@@ -43,6 +50,9 @@ void PhysicsBackend::setup() {
 	}
 
 	_registered = true;
+
+	// Before the first world: a mutex keeps the hooks it was constructed with.
+	JPH::InstallThreadingHooks<concurrent::FiberMutex, concurrent::FiberSharedMutex>(&yieldJob);
 
 	JPH::RegisterDefaultAllocator();
 	JPH::Factory::sInstance = new JPH::Factory();
@@ -123,4 +133,17 @@ bool PhysicsBackend::doublePrecision() noexcept {
 	#else
 	return false;
 	#endif
+}
+
+/**/
+
+namespace {
+	void yieldJob() {
+		if (engine::scheduler::fiber::self::current() != nullptr) {
+			engine::scheduler::fiber::self::yield();
+			return;
+		}
+
+		std::this_thread::yield();
+	}
 }
