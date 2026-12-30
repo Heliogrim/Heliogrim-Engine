@@ -5,6 +5,8 @@
 import Engine.Accel.Effect;
 import Engine.Accel.Lang;
 import Engine.Common;
+import Engine.Config;
+import Engine.Config.Providers;
 import Engine.Diagnostics;
 import Engine.Graphics;
 import Engine.Graphics.Render.Passes;
@@ -74,6 +76,18 @@ namespace hg::test {
 		const auto high = clamped({ .maxVisibleLights = 1'000'000, .density = 1'000'000 });
 		EXPECT_EQ(high.maxVisibleLights, 4096uL);
 		EXPECT_EQ(high.density, 128uL);
+	}
+
+	TEST(LightGrid, ReadsTheSettings) {
+		auto config = Config {};
+		EXPECT_EQ(lightGridConfigOf(config).maxVisibleLights, LightGridConfig {}.maxVisibleLights);
+		EXPECT_EQ(lightGridConfigOf(config).density, LightGridConfig {}.density);
+
+		const auto& provider = config.registerProvider(make_uptr<cfg::ProjectProvider>());
+		ASSERT_TRUE(config.init(cfg::RenderConfigProperty::eMaxVisibleLights, 256u, query_provider_id(provider)).has_value());
+		ASSERT_TRUE(config.init(cfg::RenderConfigProperty::eLightDensity, 1000u, query_provider_id(provider)).has_value());
+		EXPECT_EQ(lightGridConfigOf(config).maxVisibleLights, 256uL);
+		EXPECT_EQ(lightGridConfigOf(config).density, 128uL);
 	}
 
 	TEST(LightGrid, SlicesCoverEveryDepth) {

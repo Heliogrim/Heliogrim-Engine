@@ -5,6 +5,7 @@ import Editor.Boot;
 import Engine.Audio.Runtime;
 import Engine.Common;
 import Engine.Config;
+import Engine.Graphics.Render.Passes;
 import Engine.Logging;
 import Engine.Scheduler;
 
@@ -87,6 +88,18 @@ void editor::boot::initProjectConfig(ref<engine::Config> cfg_, ref<engine::cfg::
 	std::ignore = cfg_.init(
 		engine::cfg::AudioConfigProperty::eStftSize,
 		engine::audio::defaultAudioConfig.stftSize,
+		query_provider_id(provider_)
+	);
+
+	constexpr auto lightGrid = engine::render::graph::LightGridConfig {};
+	std::ignore = cfg_.init(
+		engine::cfg::RenderConfigProperty::eMaxVisibleLights,
+		lightGrid.maxVisibleLights,
+		query_provider_id(provider_)
+	);
+	std::ignore = cfg_.init(
+		engine::cfg::RenderConfigProperty::eLightDensity,
+		lightGrid.density,
 		query_provider_id(provider_)
 	);
 

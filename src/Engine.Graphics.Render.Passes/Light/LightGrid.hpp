@@ -7,6 +7,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Config;
 import Engine.Graphics.RenderGraph;
 import std;
 #endif
@@ -21,6 +22,8 @@ namespace hg::engine::render::graph {
 	inline constexpr u32 maxSceneLights = 65'536uL;
 
 	[[nodiscard]] LightGridConfig clamped(const LightGridConfig config_) noexcept;
+
+	[[nodiscard]] LightGridConfig lightGridConfigOf(ref<const Config> config_);
 
 	[[nodiscard]] u64 lightGridBytes(const math::uivec2 extent_, const LightGridConfig config_) noexcept;
 

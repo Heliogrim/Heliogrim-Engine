@@ -30,13 +30,14 @@ void editor::boot::initRender() {
 	auto graphics = Graphics::get();
 	auto device = graphics->getCurrentDevice();
 	const auto reader = render::graph::ShaderReader { readShader };
+	const auto lightGrid = render::graph::lightGridConfigOf(Engine::getEngine()->getConfig());
 
 	for (auto&& [name, driver] : render::graph::makeGraphRenderers(
 		device,
 		*Scheduler::get(),
 		{
 			render::graph::makeEditorRendererSpec("Editor-Renderer"sv, reader, device),
-			render::graph::makeSceneViewRendererSpec("Editor-Viewport-Renderer"sv, reader, device)
+			render::graph::makeSceneViewRendererSpec("Editor-Viewport-Renderer"sv, reader, device, lightGrid)
 		}
 	)) {
 		::hg::assertrt(graphics->addDriver(name, std::move(driver)));

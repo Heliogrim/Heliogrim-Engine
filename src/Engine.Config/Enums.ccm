@@ -39,6 +39,14 @@ export namespace hg::engine::cfg {
 
 	/**/
 
+	enum class RenderConfigProperty {
+		/**/
+		eLightDensity,
+		eMaxVisibleLights
+	};
+
+	/**/
+
 	enum class RuntimeConfigProperty {
 		/**/
 		eLocalBasePath,
