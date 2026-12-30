@@ -661,9 +661,9 @@ namespace hg::test {
 		auto all = Vector<sptr<Widget>> {};
 		collect(gallery, all);
 
-		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 50 field rows,
+		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 51 field rows,
 		 * the link button, 4 fold headers and add and remove of the dependent list. */
-		EXPECT_EQ(count<uikit::ActionButton>(all), 98uz);
+		EXPECT_EQ(count<uikit::ActionButton>(all), 99uz);
 		EXPECT_EQ(count<uikit::SegmentGroup>(all), 10uz);
 		EXPECT_EQ(count<uikit::Checkbox>(all), 35uz);
 		EXPECT_EQ(count<uikit::Toggle>(all), 14uz);
@@ -718,10 +718,10 @@ namespace hg::test {
 		}
 
 		/* 4 states, invalid, clamped and the scrub, then 5 number rows, 5 unit fields, the rejected entry,
-		 * 26 vector axes and the mass. */
-		EXPECT_EQ(count<uikit::InputFloat>(all), 45uz);
+		 * 29 vector axes and the mass. */
+		EXPECT_EQ(count<uikit::InputFloat>(all), 48uz);
 		EXPECT_EQ(count<uikit::InputText>(all), 8uz);
-		EXPECT_EQ(count<uikit::FieldLabel>(all), 50uz);
+		EXPECT_EQ(count<uikit::FieldLabel>(all), 51uz);
 
 		const auto fieldRows = rowsOf<uikit::InputFloat>(all);
 		ASSERT_EQ(fieldRows.size(), 1uz);
@@ -793,7 +793,7 @@ namespace hg::test {
 		auto glyphSized = Vector<sptr<Widget>> {};
 		for (const auto& widget : all) {
 			if (const auto label = Cast<uikit::FieldLabel>(widget)) {
-				glyphSized.push_back(label->resetButton());
+				glyphSized.emplace_back(label->resetButton());
 				collect(label->resetButton(), glyphSized);
 			}
 		}
@@ -873,8 +873,8 @@ namespace hg::test {
 			}
 		}
 
-		/* 94 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
-		EXPECT_EQ(checkedRoots, 94uz + 35uz + 14uz + 2uz + 5uz + 3uz);
+		/* 95 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
+		EXPECT_EQ(checkedRoots, 95uz + 35uz + 14uz + 2uz + 5uz + 3uz);
 	}
 
 	TEST_F(KitLayout, GalleryShowsEveryFormControl) {
@@ -887,8 +887,8 @@ namespace hg::test {
 		collect(gallery, all);
 
 		/* 8 form rows, 7 mixed, 7 without value, 14 disabled or read-only and the rejected entry,
-		 * then 5 rows in the folds and 9 of the vector and dependent sections. */
-		EXPECT_EQ(count<uikit::FieldRow>(all), 51uz);
+		 * then 5 rows in the folds and 10 of the vector and dependent sections. */
+		EXPECT_EQ(count<uikit::FieldRow>(all), 52uz);
 		EXPECT_EQ(count<uikit::InputSegment>(all), 7uz);
 		EXPECT_EQ(count<uikit::InputCheckbox>(all), 5uz);
 		EXPECT_EQ(count<uikit::InputSwitch>(all), 6uz);
@@ -901,7 +901,7 @@ namespace hg::test {
 			std::back_inserter(rows),
 			[](const auto& w_) { return Cast<uikit::FieldRow>(w_) != nullptr; }
 		);
-		ASSERT_EQ(rows.size(), 51uz);
+		ASSERT_EQ(rows.size(), 52uz);
 
 		// Only the number starts off its default, so only its label is marked
 		const auto form = allOf<uikit::FieldRow>(sectionOf(all, "Form rows"));
@@ -1889,7 +1889,7 @@ namespace hg::test {
 		// assert
 		auto folds = Vector<sptr<editor::ui::Collapse>> {};
 		for (const auto& header : allOf<editor::ui::FoldHeader>(sectionOf(all, "Sections"))) {
-			folds.push_back(Cast<editor::ui::Collapse>(header->parent()));
+			folds.emplace_back(Cast<editor::ui::Collapse>(header->parent()));
 		}
 		ASSERT_EQ(folds.size(), 4uz);
 		const auto headerOf = [](ref<const sptr<editor::ui::Collapse>> fold_) {
@@ -1910,8 +1910,8 @@ namespace hg::test {
 		));
 
 		const auto vectors = allOf<uikit::InputVec>(sectionOf(all, "Vector rows"));
-		ASSERT_EQ(vectors.size(), 8uz);
-		// Location, rotation, scale, tiling, mixed, no value, read-only, rejected
+		ASSERT_EQ(vectors.size(), 9uz);
+		// Location, rotation, scale, tiling, mixed, no value, read-only, rejected, colour
 		EXPECT_NE(vectors[2]->linkButton(), nullptr);
 		EXPECT_TRUE(vectors[2]->isLinked());
 		EXPECT_EQ(vectors[2]->value(), (math::dvec3 { 1., 2., 3. }));
@@ -1922,7 +1922,7 @@ namespace hg::test {
 
 		// The rejected axis stays rejected while the row ticks, and a valid value clears it
 		const auto rows = allOf<uikit::FieldRow>(sectionOf(all, "Vector rows"));
-		ASSERT_EQ(rows.size(), 8uz);
+		ASSERT_EQ(rows.size(), 9uz);
 		vectors[7]->tick();
 		rows[7]->tick();
 		EXPECT_TRUE(rows[7]->messageText()->getText().starts_with("Y: "));
@@ -1975,7 +1975,7 @@ namespace hg::test {
 
 		// assert
 		const auto rows = allOf<uikit::FieldRow>(parts);
-		ASSERT_EQ(rows.size(), 8uz);
+		ASSERT_EQ(rows.size(), 9uz);
 		for (const auto& row : rows) {
 			EXPECT_GT(row->getLayoutState().layoutSize.x, 0.F);
 			EXPECT_LE(row->getLayoutState().layoutSize.x, row->parent()->getLayoutState().layoutSize.x);

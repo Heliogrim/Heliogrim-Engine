@@ -24,10 +24,8 @@ using namespace hg::engine::reflow;
 using namespace hg;
 
 namespace {
-	constexpr Array<StringView, 3> axisLetters { "X", "Y", "Z" };
-
 	// The tinted letter at the left edge of a field
-	[[nodiscard]] SharedPtr<uikit::Stack> makeTab(const u32 idx_);
+	[[nodiscard]] SharedPtr<uikit::Stack> makeTab(const u32 idx_, const StringView letter_);
 
 	[[nodiscard]] SharedPtr<uikit::ActionButton> makeLink(mref<SharedPtr<Widget>> icon_);
 }
@@ -82,12 +80,14 @@ math::dvec2 uikit::linkedLimits(
 InputVec::InputVec(
 	mref<SharedPtr<Widget>> content_,
 	Vector<SharedPtr<uikit::InputFloat>> inputs_,
-	mref<SharedPtr<uikit::ActionButton>> link_
+	mref<SharedPtr<uikit::ActionButton>> link_,
+	const StringView letters_
 ) :
 	InheritMeta(hg::move(content_), ReflowClassList {}, nullptr),
 	Atom({ InputVecDataAttributes { math::dvec3 {} } }, {}, {}),
 	_inputs(hg::move(inputs_)),
 	_link(hg::move(link_)),
+	_letters(letters_),
 	_limits(-std::numeric_limits<f64>::infinity(), std::numeric_limits<f64>::infinity()) {
 	bindAttributeOwner(this);
 }
@@ -139,7 +139,7 @@ void InputVec::tick() {
 
 	for (u32 i = 0u; i < _inputs.size(); ++i) {
 		if (not _axisMessages[i].empty()) {
-			settleMessage(std::format("{}: {}", axisLetters[i], _axisMessages[i]));
+			settleMessage(std::format("{}: {}", letter(i), _axisMessages[i]));
 			return;
 		}
 	}
@@ -147,6 +147,8 @@ void InputVec::tick() {
 }
 
 SharedPtr<InputFloat> InputVec::axis(const u32 idx_) const noexcept { return _inputs[idx_]; }
+
+StringView InputVec::letter(const u32 axis_) const { return StringView { _letters }.substr(axis_, 1uz); }
 
 SharedPtr<ActionButton> InputVec::linkButton() const noexcept { return _link; }
 
@@ -427,9 +429,15 @@ bool InputVec::isScrubbing() const noexcept {
 	return std::ranges::any_of(_inputs, [](const auto& input_) { return input_->isScrubbing(); });
 }
 
-SharedPtr<InputVec> uikit::makeInputVec(const u32 axes_, const StringView unit_, SharedPtr<Widget> link_) {
+SharedPtr<InputVec> uikit::makeInputVec(
+	const u32 axes_,
+	const StringView unit_,
+	SharedPtr<Widget> link_,
+	const StringView letters_
+) {
 
 	assertd(axes_ == 2u || axes_ == 3u);
+	assertd(letters_.size() >= axes_);
 
 	auto grid = make_sptr<uikit::UniformGridLayout>();
 	grid->set<attr::BoxLayout::widthGrow>(1.F);
@@ -442,7 +450,7 @@ SharedPtr<InputVec> uikit::makeInputVec(const u32 axes_, const StringView unit_,
 
 	Vector<SharedPtr<uikit::InputFloat>> inputs {};
 	for (u32 i = 0u; i < axes_; ++i) {
-		auto input = makeAxisField(unit_, makeTab(i));
+		auto input = makeAxisField(unit_, makeTab(i, letters_.substr(i, 1uz)));
 
 		grid->addChild(input);
 		input->setParent(grid);
@@ -463,7 +471,7 @@ SharedPtr<InputVec> uikit::makeInputVec(const u32 axes_, const StringView unit_,
 		link->setParent(row);
 	}
 
-	auto result = make_sptr<InputVec>(clone(row), inputs, clone(link));
+	auto result = make_sptr<InputVec>(clone(row), inputs, clone(link), letters_.substr(0uz, axes_));
 	row->setParent(result);
 
 	const auto weak = wptr<InputVec> { result };
@@ -494,7 +502,7 @@ SharedPtr<InputVec> uikit::makeInputVec(const u32 axes_, const StringView unit_,
 /**/
 
 namespace {
-	SharedPtr<uikit::Stack> makeTab(const u32 idx_) {
+	SharedPtr<uikit::Stack> makeTab(const u32 idx_, const StringView letter_) {
 		constexpr Array<StringView, 3> tints {
 			UikitComponentNames::vectorTabX,
 			UikitComponentNames::vectorTabY,
@@ -508,7 +516,7 @@ namespace {
 		tint->setParent(tab);
 
 		auto letter = make_sptr<uikit::Text>(ReflowClassList { UikitComponentNames::vectorTabText }, nullptr);
-		letter->setText(String { axisLetters[idx_] });
+		letter->setText(String { letter_ });
 		tab->addChild(letter);
 		letter->setParent(tab);
 
