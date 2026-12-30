@@ -257,7 +257,7 @@ namespace hg::test::gpu {
 
 		/** The cube lit by one directional light under a constant white sky, every block of the forward material path registered. */
 		struct MaterialScene {
-			MaterialScene(ref<const sptr<graphics::Device>> device_, ref<const ShaderReader> reader_, const math::fvec3 light_, const std::array<float, 4> albedo_ = { .8F, .8F, .8F, 1.F }, const bool skyAtRegistration_ = true) :
+			MaterialScene(ref<const sptr<graphics::Device>> device_, ref<const ShaderReader> reader_, const math::fvec3 light_, const std::array<float, 4> albedo_ = { .8F, .8F, .8F, 1.F }, const bool skyAtRegistration_ = true, uptr<EffectBlock> lightGrid_ = {}) :
 				cube(device_),
 				sky(device_, { 1.F, 1.F, 1.F, 1.F }),
 				albedo(device_, albedo_),
@@ -308,7 +308,10 @@ namespace hg::test::gpu {
 					)
 				);
 				mustAdd(registry, make_uptr<DirectionalShadowBlock>(shadowEffect, &inputs));
-				mustAdd(registry, make_uptr<LightGridBlock>(makeLightGridEffects(), &inputs, sceneColorFormat, LightGridConfig {}));
+				if (lightGrid_ == nullptr) {
+					lightGrid_ = make_uptr<LightGridBlock>(makeLightGridEffects(), &inputs, sceneColorFormat, LightGridConfig {});
+				}
+				mustAdd(registry, std::move(lightGrid_));
 				mustAdd(registry, make_uptr<ForwardMaterialBlock>(effect, &inputs, sceneColorFormat, &textures, LightGridConfig {}));
 
 				for (const auto name : { "sceneDepth"sv, "sceneSky"sv, "sceneView"sv, "sceneShadow"sv, "sceneLights"sv, "sceneMaterial"sv }) {
