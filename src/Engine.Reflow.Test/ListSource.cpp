@@ -3,6 +3,8 @@
 /**/
 
 #include "BindingFixture.hpp"
+#include "RouterFixture.hpp"
+#include "TestWindowManager.hpp"
 
 import Engine.Common;
 import Engine.Input;
@@ -85,6 +87,152 @@ namespace hg::test {
 			return std::static_pointer_cast<uikit::Text>(child(index_))->get<attr::TextData::text>();
 		}
 	};
+
+	/**
+	 * Rows with an input each, its commits counted per key.
+	 */
+	class ListSourceEdits :
+		public ListSource {
+	public:
+		using Input = decltype(uikit::makeInputFloat());
+
+	public:
+		Vector<Input> inputs;
+		Vector<u32> commits = Vector<u32>(4u, 0u);
+		std::function<void()> onSecond = [] {};
+
+	public:
+		void SetUp() override {
+			ListSource::SetUp();
+			TestWindowManager::install(window);
+		}
+
+		void TearDown() override {
+			TestWindowManager::uninstall(window);
+			ListSource::TearDown();
+		}
+
+		void bindInputs() {
+			uikit::bindChildren(
+				*panel,
+				source(),
+				[this](ref<const u32> key_, ref<const sptr<Signal<Entry>>>) -> sptr<Widget> {
+					auto input = uikit::makeInputFloat();
+					::hg::discard = input->onInputChange([this, key = key_](ref<const InputChangeEvent>) {
+						++commits[key];
+						if (key == 2u) {
+							onSecond();
+						}
+						return EventResponse::eConsumed;
+					});
+					inputs.push_back(input);
+					return input;
+				}
+			);
+			run();
+		}
+	};
+
+	class ForEach :
+		public ListSource {};
+
+	TEST_F(ForEach, RowsSitBetweenFixedRows) {
+		panel->set<attr::FlexLayout::rowGap>(0.F);
+		const auto head = mounted();
+		const auto rows = uikit::makeForEach(
+			source(),
+			[](ref<const u32>, ref<const sptr<Signal<Entry>>>) -> sptr<Widget> {
+				auto text = make_sptr<uikit::Text>();
+				text->setText("row");
+				return text;
+			}
+		);
+		panel->addChild(rows);
+		const auto tail = mounted();
+		head->setText("head");
+		tail->setText("tail");
+		run();
+		tick(window);
+
+		ASSERT_EQ(rows->children()->size(), 3uz);
+		const auto& first = (*rows->children())[0]->getLayoutState();
+		const auto& second = (*rows->children())[1]->getLayoutState();
+		EXPECT_EQ(second.layoutOffset.y, first.layoutOffset.y + first.layoutSize.y);
+		EXPECT_EQ(first.layoutOffset.y, head->getLayoutState().layoutOffset.y + head->getLayoutState().layoutSize.y);
+		EXPECT_EQ(tail->getLayoutState().layoutOffset.y, first.layoutOffset.y + 3.F * first.layoutSize.y);
+	}
+
+	TEST_F(ListSourceEdits, RemovedRowSettlesItsEdit) {
+		bindInputs();
+		inputs[1]->focus();
+		inputs[1]->setEditText("2");
+
+		list.erase(list.begin() + 1);
+		run();
+
+		EXPECT_EQ(commits[2], 1u);
+		EXPECT_EQ(inputs[1]->value(), 2.);
+		EXPECT_EQ(inputs[1]->parent(), nullptr);
+		EXPECT_EQ(window->getFocusTarget(), window);
+		EXPECT_EQ(panel->children()->size(), 2uz);
+	}
+
+	TEST_F(ListSourceEdits, ABlurDuringTheReleaseKeepsTheRowItBringsBack) {
+		auto log = Vector<string> {};
+		auto rows = Vector<sptr<ReflowModule::ProbeWidget<>>> {};
+		uikit::bindChildren(
+			*panel,
+			source(),
+			[this, &log, &rows](ref<const u32>, ref<const sptr<Signal<Entry>>>) -> sptr<Widget> {
+				++made;
+				auto row = make_sptr<ReflowModule::ProbeWidget<>>("row", &log);
+				row->focusable = true;
+				rows.push_back(row);
+				return row;
+			}
+		);
+		run();
+		WindowManager::get()->focus(window, rows[1]);
+		rows[1]->blurHook = [this] { list.insert(list.begin() + 1, Entry { 2u, "b" }); };
+
+		list.erase(list.begin() + 1);
+		run();
+		run();
+
+		EXPECT_EQ(rows[1]->parent(), panel);
+		EXPECT_EQ(made, 3u);
+		EXPECT_EQ(panel->children()->size(), 3uz);
+	}
+
+	TEST_F(ListSourceEdits, ListenerRemovesAFurtherRow) {
+		bindInputs();
+		onSecond = [this] { std::erase_if(list, [](ref<const Entry> e_) { return e_.id == 3u; }); };
+		inputs[1]->setEditText("2");
+		inputs[2]->setEditText("3");
+
+		list.erase(list.begin() + 1);
+		run();
+		run();
+
+		EXPECT_EQ(commits[2], 1u);
+		EXPECT_EQ(commits[3], 1u);
+		EXPECT_EQ(inputs[2]->value(), 3.);
+		ASSERT_EQ(panel->children()->size(), 1uz);
+		EXPECT_EQ(child(0u), inputs[0]);
+	}
+
+	TEST_F(ListSourceEdits, ListenerDropsTheHost) {
+		bindInputs();
+		onSecond = [this] { window->setContent(make_sptr<uikit::VerticalLayout>()); };
+		inputs[1]->setEditText("2");
+
+		list.erase(list.begin() + 1);
+		run();
+		run();
+
+		EXPECT_EQ(commits[2], 1u);
+		EXPECT_EQ(panel->children()->size(), 3uz);
+	}
 
 	TEST_F(ListSource, VersionChangesOnlyWithContent) {
 		const auto keyed = source();
