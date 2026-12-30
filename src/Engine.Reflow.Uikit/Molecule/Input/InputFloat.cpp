@@ -347,7 +347,7 @@ void InputFloat::setReadOnly(const bool readOnly_) {
 
 void InputFloat::reset() {
 
-	if (_default == None) {
+	if (_default == None || _missing) {
 		return;
 	}
 

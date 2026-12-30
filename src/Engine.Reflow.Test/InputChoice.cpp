@@ -314,6 +314,19 @@ namespace hg::test {
 		EXPECT_FALSE(this->input->isChanged());
 	}
 
+	TYPED_TEST(InputChoice, MissingValueDoesNotReset) {
+		this->input->setDefaultValue(Some(typename TypeParam::value_type { TypeParam::off }));
+		this->bindPolled();
+		this->polled = None;
+		this->runBindings();
+		const auto before = this->input->value();
+
+		this->input->reset();
+
+		EXPECT_EQ(this->changes, 0u);
+		EXPECT_EQ(this->input->value(), before);
+	}
+
 	TYPED_TEST(InputChoice, RowLabelToggles) {
 		this->input->onLabelClick();
 

@@ -388,7 +388,7 @@ void InputIntegral::setReadOnly(const bool readOnly_) {
 
 void InputIntegral::reset() {
 
-	if (_default == None) {
+	if (_default == None || _missing) {
 		return;
 	}
 
