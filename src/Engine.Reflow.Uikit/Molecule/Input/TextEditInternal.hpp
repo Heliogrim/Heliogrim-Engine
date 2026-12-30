@@ -99,6 +99,7 @@ namespace hg::engine::reflow::uikit {
 	/**
 	 * Fills content_ (a Stack with the fieldHost class) with the field well and a row
 	 * [fieldPad, value_, fieldGap + unit_, fieldPad].
+	 * leading_ sits in front of the first pad, as high as the row; nullptr adds nothing.
 	 * unit_ nullptr: no unit slot (InputText). Otherwise the slot stays even with an empty text.
 	 * The value grows, so the unit sits at the right edge. Text children use input_ as state host.
 	 */
@@ -106,6 +107,7 @@ namespace hg::engine::reflow::uikit {
 		ref<engine::reflow::InputBase> input_,
 		ref<Stack> content_,
 		mref<sptr<Text>> value_,
-		mref<sptr<Text>> unit_
+		mref<sptr<Text>> unit_,
+		sptr<Widget> leading_ = nullptr
 	);
 }

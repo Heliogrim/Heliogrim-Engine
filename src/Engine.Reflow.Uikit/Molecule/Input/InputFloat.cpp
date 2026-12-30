@@ -696,7 +696,7 @@ void InputFloat::showEdit(const bool focused_) {
 
 /**/
 
-SharedPtr<InputFloat> uikit::makeInputFloat(const StringView unit_) {
+SharedPtr<InputFloat> uikit::makeInputFloat(const StringView unit_, SharedPtr<Widget> leading_) {
 
 	const auto content = make_sptr<uikit::Stack>(ReflowClassList { UikitComponentNames::fieldHost });
 	auto text = make_sptr<uikit::Text>(ReflowClassList { UikitComponentNames::fieldText }, nullptr);
@@ -706,7 +706,7 @@ SharedPtr<InputFloat> uikit::makeInputFloat(const StringView unit_) {
 
 	auto result = make_sptr<InputFloat>(clone(content), clone(text), clone(unit));
 	content->setParent(result);
-	uikit::buildFieldContent(*result, *content, hg::move(text), hg::move(unit));
+	uikit::buildFieldContent(*result, *content, hg::move(text), hg::move(unit), hg::move(leading_));
 
 	return result;
 }

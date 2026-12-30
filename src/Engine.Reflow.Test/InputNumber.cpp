@@ -18,6 +18,10 @@ using namespace ReflowModule;
 
 namespace hg::test {
 	namespace {
+		[[nodiscard]] sptr<uikit::Surface> fixedWidthPart(const f32 width_);
+	}
+
+	namespace {
 		namespace keys = ::hg::engine::input::key;
 		namespace mod = ::hg::engine::input::mod;
 
@@ -1043,6 +1047,84 @@ namespace hg::test {
 		EXPECT_EQ(input->unitText()->getText(), "m");
 		EXPECT_TRUE(has(InteractiveStateFlagBits::eDrag));
 
+	}
+
+	TEST_F(InputFloat, LeadingPartSitsAtTheLeftEdge) {
+
+		const auto leading = fixedWidthPart(16.F);
+		input = uikit::makeInputFloat("m", leading);
+		auto& host = static_cast<ref<uikit::Stack>>(*input->children()->front());
+		host.set<attr::BoxLayout::maxHeight>(ReflowUnit { ReflowUnitType::eAbsolute, 32.F });
+		host.set<attr::BoxLayout::maxWidth>(ReflowUnit { ReflowUnitType::eAbsolute, 40.F });
+		mount(input);
+		input->setValue(123456789.);
+		tick(window);
+
+		const auto& field = input->getLayoutState();
+		const auto& part = leading->getLayoutState();
+		EXPECT_EQ(part.layoutOffset.x, field.layoutOffset.x);
+		EXPECT_EQ(part.layoutOffset.y, field.layoutOffset.y);
+		EXPECT_EQ(part.layoutSize.x, 16.F);
+		EXPECT_EQ(part.layoutSize.y, field.layoutSize.y);
+		EXPECT_EQ(field.layoutSize.y, 32.F);
+	}
+
+	// Without a font every hit is byte 0, so this pins the origin the hit test measures from
+	TEST_F(InputFloat, CaretHitsTheTextBesideALeadingPart) {
+
+		const auto leading = fixedWidthPart(16.F);
+		input = uikit::makeInputFloat("", leading);
+		mount(input);
+		input->setValue(2.5);
+		tick(window);
+
+		const auto& part = leading->getLayoutState();
+		const auto& value = valueText()->getLayoutState();
+		ASSERT_EQ(part.layoutSize.x, 16.F);
+		EXPECT_GE(value.layoutOffset.x, part.layoutOffset.x + part.layoutSize.x);
+
+		router.focus(window, input);
+		press(static_cast<s32>(value.layoutOffset.x) + 1);
+		release(static_cast<s32>(value.layoutOffset.x) + 1);
+
+		const auto marks = valueText()->editMarks();
+		ASSERT_TRUE(marks != None);
+		EXPECT_EQ(marks->caret, 0uz);
+		EXPECT_EQ(marks->anchor, 0uz);
+	}
+
+	TEST_F(InputFloat, ScrubStartsOnTheLeadingPart) {
+
+		const auto leading = fixedWidthPart(16.F);
+		input = uikit::makeInputFloat("", leading);
+		mount(input);
+		input->setValue(1.);
+		tick(window);
+
+		press(8);
+		release(8);
+		EXPECT_EQ(window->getFocusTarget(), input);
+		EXPECT_EQ(input->value(), 1.);
+		blurAndTick();
+
+		press(8);
+		drag(40);
+		EXPECT_TRUE(has(InteractiveStateFlagBits::eDrag));
+		EXPECT_NE(input->value(), 1.);
+		release(40);
+	}
+
+	TEST_F(InputFloat, WithoutLeadingPartNothingChanges) {
+
+		const auto partsOf = [](ref<const uikit::InputFloat> field_) {
+			const auto stack = field_.children()->front();
+			return (*stack->children())[1]->children()->size();
+		};
+
+		// pad, value, gap, unit, pad
+		EXPECT_EQ(partsOf(*uikit::makeInputFloat()), 5uz);
+		EXPECT_EQ(partsOf(*uikit::makeInputFloat("m", nullptr)), 5uz);
+		EXPECT_EQ(partsOf(*uikit::makeInputFloat("m", fixedWidthPart(16.F))), 6uz);
 	}
 
 	TEST_F(InputFloat, EscapeCancelsScrub) {
@@ -2879,5 +2961,18 @@ namespace hg::test {
 		this->key(keys::enter);
 
 		EXPECT_TRUE(this->input->message().empty());
+	}
+}
+
+/**/
+
+namespace hg::test {
+	namespace {
+		[[nodiscard]] sptr<uikit::Surface> fixedWidthPart(const f32 width_) {
+			auto part = make_sptr<uikit::Surface>();
+			part->getLayoutAttributes().update<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, width_ });
+			part->getLayoutAttributes().update<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, width_ });
+			return part;
+		}
 	}
 }
