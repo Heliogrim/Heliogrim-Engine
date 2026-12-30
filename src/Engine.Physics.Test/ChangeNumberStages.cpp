@@ -275,7 +275,7 @@ namespace hg::test {
 		auto readback = physics::schedule::PhysicsReadbackStage {
 			physics::schedule::PhysicsPipeline::PhysicsReadback, nullptr
 		};
-		static_cast<void>(registry().changes().advance());
+		static_cast<void>(registry().closeChanges());
 		const auto open = registry().changes().now();
 
 		run(readback);

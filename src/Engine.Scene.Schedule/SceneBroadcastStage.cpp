@@ -32,9 +32,8 @@ void SceneBroadcastStage::staticDispatch(cref<StaticStageDispatcher> dispatcher_
 		task::make_repetitive_task(
 			[this]() {
 				auto& registry = *engine::ActorModule::get()->getRegistry();
-				auto& clock = registry.changes();
-				static_cast<void>(clock.advance());
-				registry.teleports().prune(clock.now());
+				static_cast<void>(registry.closeChanges());
+				registry.teleports().prune(registry.changes().now());
 
 				// Held until the last broadcast ended: a context may drop its universe after this point.
 				auto universes = Vector<SharedPtr<engine::core::Universe>> {};

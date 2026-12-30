@@ -152,7 +152,7 @@ namespace hg::test {
 			auto& registry = *::hg::engine::ActorModule::get()->getRegistry();
 			auto& clock = registry.changes();
 			// The low half of the number wraps in the middle of the run.
-			clock.debugStartAt(ChangeNumber { (1uLL << 32u) - 600uLL });
+			registry.debugStartChangesAt(ChangeNumber { (1uLL << 32u) - 600uLL });
 
 			std::array<DomainId, cellCount> cells {};
 			for (auto& cell : cells) {
@@ -351,7 +351,7 @@ namespace hg::test {
 			const auto read = [&](const u32 which_) {
 				auto& reader = readers[which_];
 				const auto seen = reader.seen;
-				const auto number = rules_.advanceBeforeVisit ? clock.advance() : clock.now();
+				const auto number = rules_.advanceBeforeVisit ? registry.closeChanges() : clock.now();
 				const auto now = clock.now();
 				const bool behind = now.value - seen.value > TeleportList::window;
 
@@ -540,9 +540,9 @@ namespace hg::test {
 				}
 			};
 
-			// The stages of a frame advance the number and drop the teleports that left the window.
+			// The stages of a frame close the number and drop the teleports that left the window.
 			const auto sync = [&] {
-				(void)clock.advance();
+				(void)registry.closeChanges();
 				registry.teleports().prune(clock.now());
 			};
 
@@ -566,7 +566,7 @@ namespace hg::test {
 				// Physics is the only writer here and skips its own number.
 				readers[physics].seen = clock.now();
 				if (rules_.advanceAfterReadback) {
-					(void)clock.advance();
+					(void)registry.closeChanges();
 				}
 
 				edit();
@@ -688,7 +688,7 @@ namespace hg::test {
 			std::vector<u32> visited {};
 			for (u32 round = 0u; round < 200u; ++round) {
 				const auto writes = [round](const u32 id_) { return (id_ * 2654435761u + round) % 7u < 3u; };
-				const auto seen = registry.changes().advance();
+				const auto seen = registry.closeChanges();
 
 				{
 					std::vector<std::jthread> threads {};
@@ -705,7 +705,7 @@ namespace hg::test {
 					}
 				}
 
-				(void)registry.changes().advance();
+				(void)registry.closeChanges();
 				visited.assign(actorCount, 0u);
 				registry.forEachChanged(
 					seen,
