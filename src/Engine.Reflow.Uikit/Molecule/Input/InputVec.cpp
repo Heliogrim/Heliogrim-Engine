@@ -2,6 +2,7 @@
 
 #include <Engine.Common/Math/MathDefaultDefine.hpp>
 
+#include "InputFloatInternal.hpp"
 #include "TextEditInternal.hpp"
 #include "TextEditSteps.hpp"
 #include "../../UikitComponentNames.hpp"
@@ -441,7 +442,7 @@ SharedPtr<InputVec> uikit::makeInputVec(const u32 axes_, const StringView unit_,
 
 	Vector<SharedPtr<uikit::InputFloat>> inputs {};
 	for (u32 i = 0u; i < axes_; ++i) {
-		auto input = makeInputFloat(unit_, makeTab(i));
+		auto input = makeAxisField(unit_, makeTab(i));
 
 		grid->addChild(input);
 		input->setParent(grid);

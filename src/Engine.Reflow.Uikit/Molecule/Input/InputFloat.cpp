@@ -2,6 +2,7 @@
 
 #include <Engine.Common/Math/MathDefaultDefine.hpp>
 
+#include "InputFloatInternal.hpp"
 #include "TextEditInternal.hpp"
 #include "TextEditSteps.hpp"
 #include "../../UikitComponentNames.hpp"
@@ -17,6 +18,12 @@ using namespace hg;
 namespace {
 	// Zero, negative and NaN steps fall back to the default, like a scrub of a whole number field
 	[[nodiscard]] f64 usableStep(const f64 step_) noexcept;
+
+	[[nodiscard]] SharedPtr<uikit::InputFloat> makeField(
+		const StringView unit_,
+		SharedPtr<Widget> leading_,
+		const bool axis_
+	);
 
 	// A pasted decimal comma reads like a typed one
 	class DecimalPointClipboard final :
@@ -697,18 +704,11 @@ void InputFloat::showEdit(const bool focused_) {
 /**/
 
 SharedPtr<InputFloat> uikit::makeInputFloat(const StringView unit_, SharedPtr<Widget> leading_) {
+	return makeField(unit_, hg::move(leading_), false);
+}
 
-	const auto content = make_sptr<uikit::Stack>(ReflowClassList { UikitComponentNames::fieldHost });
-	auto text = make_sptr<uikit::Text>(ReflowClassList { UikitComponentNames::fieldText }, nullptr);
-
-	auto unit = make_sptr<uikit::Text>(ReflowClassList { UikitComponentNames::fieldUnitText }, nullptr);
-	unit->setText(String { unit_ });
-
-	auto result = make_sptr<InputFloat>(clone(content), clone(text), clone(unit));
-	content->setParent(result);
-	uikit::buildFieldContent(*result, *content, hg::move(text), hg::move(unit), hg::move(leading_));
-
-	return result;
+SharedPtr<InputFloat> uikit::makeAxisField(const StringView unit_, SharedPtr<Widget> leading_) {
+	return makeField(unit_, hg::move(leading_), true);
 }
 
 /**/
@@ -716,5 +716,20 @@ SharedPtr<InputFloat> uikit::makeInputFloat(const StringView unit_, SharedPtr<Wi
 namespace {
 	f64 usableStep(const f64 step_) noexcept {
 		return step_ > 0. ? step_ : 0.1;
+	}
+
+	SharedPtr<InputFloat> makeField(const StringView unit_, SharedPtr<Widget> leading_, const bool axis_) {
+
+		const auto content = make_sptr<uikit::Stack>(ReflowClassList { UikitComponentNames::fieldHost });
+		auto text = make_sptr<uikit::Text>(ReflowClassList { UikitComponentNames::fieldText }, nullptr);
+
+		auto unit = make_sptr<uikit::Text>(ReflowClassList { UikitComponentNames::fieldUnitText }, nullptr);
+		unit->setText(String { unit_ });
+
+		auto result = make_sptr<InputFloat>(clone(content), clone(text), clone(unit));
+		content->setParent(result);
+		uikit::buildFieldContent(*result, *content, hg::move(text), hg::move(unit), hg::move(leading_), axis_);
+
+		return result;
 	}
 }

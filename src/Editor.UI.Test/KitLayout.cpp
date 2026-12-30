@@ -1659,6 +1659,58 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(field.label->resetButton()->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 0.F);
 	}
 
+	TEST_F(KitLayout, FieldWithoutUnitKeepsItsGaps) {
+		using Names = uikit::UikitComponentNames;
+		const auto& t = editor::ui::editorTokens;
+		ctx.localSize = math::vec2 { 200.F, 120.F };
+
+		const auto number = uikit::makeInputFloat();
+		mountField(number);
+		const auto parts = fieldParts(number);
+		ASSERT_EQ(parts.row.size(), 5uz);
+		EXPECT_TRUE(isSurfaceOf(parts.row[0], Names::fieldPad));
+		EXPECT_TRUE(isSurfaceOf(parts.row[2], Names::fieldGap));
+		EXPECT_FLOAT_EQ(parts.row[0]->getLayoutState().layoutSize.x, t.size.fieldPadX);
+		EXPECT_FLOAT_EQ(parts.row[2]->getLayoutState().layoutSize.x, t.size.fieldGap);
+	}
+
+	TEST_F(KitLayout, VectorNumbersFitAPanelRow) {
+		// arrange
+		using Names = uikit::UikitComponentNames;
+		ctx.localSize = math::vec2 { 400.F, 200.F };
+
+		const auto plain = uikit::makeInputVec(3u);
+		const auto linked = uikit::makeInputVec(3u, {}, make_sptr<uikit::Image>(ReflowClassList {}, nullptr));
+		const auto degrees = uikit::makeInputVec(3u, "\xC2\xB0");
+		const auto column = make_sptr<uikit::VerticalLayout>();
+		for (const auto& vec : { plain, linked, degrees }) {
+			const auto formRow = uikit::makeFieldRow("Position"sv, vec);
+			formRow->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, 400.F });
+			formRow->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, 400.F });
+			column->addChild(formRow);
+		}
+
+		// act
+		const auto provider = mount(column);
+		ReflowEngine::tick(state, provider, clone(ctx));
+
+		// assert
+		const auto expectWidths = [](ref<const sptr<uikit::InputVec>> vec_, const f32 min_) {
+			for (u32 i = 0u; i < 3u; ++i) {
+				const auto parts = fieldParts(vec_->axis(i));
+				const auto value = std::ranges::find_if(
+					parts.row,
+					[](const auto& part_) { return hasClass(part_, Names::fieldText); }
+				);
+				ASSERT_NE(value, parts.row.end());
+				EXPECT_GE((*value)->getLayoutState().layoutSize.x, min_) << "axis " << i;
+			}
+		};
+		expectWidths(plain, 44.F);
+		expectWidths(linked, 35.F);
+		expectWidths(degrees, 38.F);
+	}
+
 	TEST_F(KitLayout, VectorRowGeometry) {
 		// arrange
 		using Names = uikit::UikitComponentNames;
@@ -1720,6 +1772,7 @@ namespace hg::test {
 			EXPECT_FLOAT_EQ(box.z, t.size.vectorTabWidth);
 			EXPECT_FLOAT_EQ(centerOf(letter).x, centerOf(tint).x);
 			EXPECT_FLOAT_EQ(centerOf(letter).y, centerOf(tint).y);
+			EXPECT_FLOAT_EQ(boxOf(vec->axis(i)->valueText()).x - (box.x + box.z), t.size.fieldPadX);
 		}
 
 		for (u32 i = 1u; i < 3u; ++i) {

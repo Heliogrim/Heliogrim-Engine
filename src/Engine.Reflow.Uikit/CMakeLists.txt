@@ -5,6 +5,7 @@ make_library_project(
 		MODULE
 		MODULE_EXCLUDE
 		# Internal to the bundle: shared by the input widgets, kept out of the exported interface.
+		Engine.Reflow.Uikit/Molecule/Input/InputFloatInternal.hpp
 		Engine.Reflow.Uikit/Molecule/Input/TextEditInternal.hpp
 		Engine.Reflow.Uikit/Molecule/Input/UnitFieldFrame.hpp
 		LIB_FOLDER "${IDE_FOLDER}/Engine/UI"
