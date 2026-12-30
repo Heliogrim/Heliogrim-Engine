@@ -103,6 +103,10 @@ function(_finalize_module_interfaces)
 				EXCLUDE ${exclude}
 		)
 
+		get_property(compile_options GLOBAL PROPERTY global_module_${root}_compile_options)
+		set_property(SOURCE "${HELIOGRIM_MODULE_DIR}/${root}.cppm" TARGET_DIRECTORY ${provider}
+				APPEND PROPERTY COMPILE_OPTIONS ${compile_options})
+
 		get_property(known GLOBAL PROPERTY global_module_providers)
 		set(import_libraries "")
 		foreach (imported IN LISTS MODULE_INTERFACE_IMPORTS)

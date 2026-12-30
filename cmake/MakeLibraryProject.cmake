@@ -76,7 +76,7 @@ function(make_library_project)
 	# MODULE: generate a named module `LIB_NAME` from the bundle's headers (`MODULE_EXCLUDE`: headers kept textual).
 	#  A bundle with a hand-written `CxxModule.ixx` omits it.
 	set(__single_var_options LIB_NAME LIB_FOLDER SOURCE FORCE_TYPE_STATIC)
-	set(__multi_var_options LIBRARIES MODULE_EXCLUDE)
+	set(__multi_var_options LIBRARIES MODULE_EXCLUDE MODULE_COMPILE_OPTIONS)
 	cmake_parse_arguments(args "MODULE" "${__single_var_options}" "${__multi_var_options}" ${ARGN})
 
 	if (NOT DEFINED args_LIB_NAME)
@@ -135,6 +135,7 @@ function(make_library_project)
 		set_property(GLOBAL APPEND PROPERTY global_module_${args_LIB_NAME}_headers ${header_files})
 		set_property(GLOBAL APPEND PROPERTY global_module_${args_LIB_NAME}_prefixes "${args_LIB_NAME}")
 		set_property(GLOBAL APPEND PROPERTY global_module_${args_LIB_NAME}_exclude ${args_MODULE_EXCLUDE})
+		set_property(GLOBAL APPEND PROPERTY global_module_${args_LIB_NAME}_compile_options ${args_MODULE_COMPILE_OPTIONS})
 	endif ()
 	record_module_project("${args_LIB_NAME}" "${args_LIBRARIES}" ${target})
 
@@ -154,6 +155,12 @@ function(make_library_project)
 
 	elseif (DEFINED args_LIB_FOLDER)
 		set_target_properties(${target} PROPERTIES FOLDER "${args_LIB_FOLDER}")
+	endif ()
+
+	# Append specific Options
+	if (DEFINED CMAKE_CXX_SCAN_FOR_MODULES AND CMAKE_CXX_SCAN_FOR_MODULES)
+		set_property(SOURCE ${module_source_files} ${module_interface_files} TARGET_DIRECTORY ${target}
+				APPEND PROPERTY COMPILE_OPTIONS ${args_MODULE_COMPILE_OPTIONS})
 	endif ()
 
 	# Libraries (module providers beyond the defaults, the own one included, follow in `_finalize_module_interfaces`)
