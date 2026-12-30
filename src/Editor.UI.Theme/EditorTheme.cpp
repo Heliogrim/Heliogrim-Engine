@@ -41,6 +41,15 @@ namespace {
 	/** Pins the box to an absolute size per axis; None leaves the axis alone. */
 	void fixedSize(ref<ComponentStyle> style_, const Opt<f32> width_, const Opt<f32> height_);
 
+	/** A clear style that only takes room: pads, gaps and slots. */
+	void addSpace(
+		ref<Theme> theme_,
+		ref<const engine::color> clear_,
+		const StringView name_,
+		const Opt<f32> width_,
+		const Opt<f32> height_
+	);
+
 	/** Button surface: fill and border per state; focus keeps the frost border, disabled dims everything. */
 	[[nodiscard]] ComponentStyle buttonSurface(
 		const f32 height_,
@@ -126,17 +135,12 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		slot.states.emplace_back(layer(StyleStates { eHover }, n.n6));
 		theme.addComponentStyle(uikit::UikitComponentNames::tabSlot, ::hg::move(slot));
 
-		const auto tabSpacer = [&](const StringView name_, const Opt<f32> width_, const Opt<f32> height_) {
-			auto style = surface(clear, 0.F);
-			fixedSize(style, width_, height_);
-			theme.addComponentStyle(name_, ::hg::move(style));
-		};
-		tabSpacer(uikit::UikitComponentNames::tabBandPadStart, t.size.tabBandPadStart, None);
-		tabSpacer(uikit::UikitComponentNames::tabBandPadEnd, t.size.tabBandPadEnd, None);
-		tabSpacer(uikit::UikitComponentNames::tabGap, t.size.tabGap, None);
-		tabSpacer(uikit::UikitComponentNames::tabPadX, t.size.tabPadX, None);
-		tabSpacer(uikit::UikitComponentNames::tabPadY, None, t.size.tabPadY);
-		tabSpacer(uikit::UikitComponentNames::tabContentGap, t.size.tabContentGap, None);
+		addSpace(theme, clear, uikit::UikitComponentNames::tabBandPadStart, t.size.tabBandPadStart, None);
+		addSpace(theme, clear, uikit::UikitComponentNames::tabBandPadEnd, t.size.tabBandPadEnd, None);
+		addSpace(theme, clear, uikit::UikitComponentNames::tabGap, t.size.tabGap, None);
+		addSpace(theme, clear, uikit::UikitComponentNames::tabPadX, t.size.tabPadX, None);
+		addSpace(theme, clear, uikit::UikitComponentNames::tabPadY, None, t.size.tabPadY);
+		addSpace(theme, clear, uikit::UikitComponentNames::tabContentGap, t.size.tabContentGap, None);
 
 		auto dirty = surface(n.n11, t.size.tabDot / 2.F);
 		fixedSize(dirty, t.size.tabDot, t.size.tabDot);
@@ -331,13 +335,9 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		);
 		theme.addComponentStyle(Names::segmentText, ::hg::move(segmentText));
 
-		auto pad = surface(clear, 0.F);
-		fixedSize(pad, inset, None);
-		theme.addComponentStyle(Names::segmentPad, ::hg::move(pad));
+		addSpace(theme, clear, Names::segmentPad, inset, None);
 
-		auto gap = surface(clear, 0.F);
-		fixedSize(gap, sz.segmentGap, None);
-		theme.addComponentStyle(Names::segmentGap, ::hg::move(gap));
+		addSpace(theme, clear, Names::segmentGap, sz.segmentGap, None);
 	}
 
 	{
@@ -399,9 +399,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		label.states.emplace_back(textLayer(StyleStates { eDisable }, dimmed(n.n11)));
 		theme.addComponentStyle(Names::checkboxText, ::hg::move(label));
 
-		auto gap = surface(clear, 0.F);
-		fixedSize(gap, sz.checkboxGap, None);
-		theme.addComponentStyle(Names::checkboxGap, ::hg::move(gap));
+		addSpace(theme, clear, Names::checkboxGap, sz.checkboxGap, None);
 
 		auto track = surface(n.n6, t.radius.toggleTrack);
 		fixedSize(track, sz.toggleWidth, sz.toggleHeight);
@@ -420,9 +418,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		knob.states.emplace_back(layer(StyleStates { eDisable } | StyleStates { eSelected }, dimmed(t.frost.v500)));
 		theme.addComponentStyle(Names::toggleKnob, ::hg::move(knob));
 
-		auto pad = surface(clear, 0.F);
-		fixedSize(pad, sz.togglePad, None);
-		theme.addComponentStyle(Names::togglePad, ::hg::move(pad));
+		addSpace(theme, clear, Names::togglePad, sz.togglePad, None);
 	}
 
 	theme.addComponentStyle(EditorUiComponentNames::panelPlaceholder, surface(n.n3, 0.F));
@@ -639,13 +635,9 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		fixedSize(host, None, sz.fieldHostHeight);
 		theme.addComponentStyle(Names::fieldHost, ::hg::move(host));
 
-		auto pad = surface(clear, 0.F);
-		fixedSize(pad, sz.fieldPadX, None);
-		theme.addComponentStyle(Names::fieldPad, ::hg::move(pad));
+		addSpace(theme, clear, Names::fieldPad, sz.fieldPadX, None);
 
-		auto gap = surface(clear, 0.F);
-		fixedSize(gap, sz.fieldGap, None);
-		theme.addComponentStyle(Names::fieldGap, ::hg::move(gap));
+		addSpace(theme, clear, Names::fieldGap, sz.fieldGap, None);
 
 		// The tab starts inside the field border, so its outer corners are that much tighter.
 		auto tab = surface(clear, 0.F);
@@ -907,14 +899,9 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		trailing(Names::sectionTrailing);
 		trailing(Names::advancedHint);
 
-		const auto sized = [&](const StringView name_, auto width_, auto height_) {
-			auto style = surface(clear, 0.F);
-			fixedSize(style, width_, height_);
-			theme.addComponentStyle(name_, ::hg::move(style));
-		};
-		sized(Names::foldGap, Opt<f32> { t.size.foldGap }, None);
-		sized(Names::foldChevronSlot, Opt<f32> { t.size.foldChevron }, None);
-		sized(Names::sectionFootPad, None, Opt<f32> { t.size.sectionGapBelow });
+		addSpace(theme, clear, Names::foldGap, t.size.foldGap, None);
+		addSpace(theme, clear, Names::foldChevronSlot, t.size.foldChevron, None);
+		addSpace(theme, clear, Names::sectionFootPad, None, t.size.sectionGapBelow);
 
 		auto line = surface(n.n6, 0.F);
 		fixedSize(line, None, t.size.border);
@@ -1099,6 +1086,18 @@ namespace {
 			style_.box.with<attr::BoxLayout::minHeight>(ReflowUnit { ReflowUnitType::eAbsolute, height_.value() });
 			style_.box.with<attr::BoxLayout::maxHeight>(ReflowUnit { ReflowUnitType::eAbsolute, height_.value() });
 		}
+	}
+
+	void addSpace(
+		ref<Theme> theme_,
+		ref<const engine::color> clear_,
+		const StringView name_,
+		const Opt<f32> width_,
+		const Opt<f32> height_
+	) {
+		auto style = surface(clear_, 0.F);
+		fixedSize(style, width_, height_);
+		theme_.addComponentStyle(name_, ::hg::move(style));
 	}
 
 	ComponentStyle buttonSurface(
