@@ -426,7 +426,8 @@ namespace hg::engine::acs {
 	public:
 		[[nodiscard]] ref<const ChangeClock> changes() const noexcept;
 
-		/** Closes the current number: later writes get a higher one. Sync points only. @returns the closed number */
+		/** Closes the current number: later writes get a higher one. Sync points only. @returns the closed number
+		 *  A writer outside the stages that overlaps this may keep the closed number and be missed. */
 		ChangeNumber closeChanges() noexcept;
 
 		[[nodiscard]] ref<TeleportList> teleports() noexcept;

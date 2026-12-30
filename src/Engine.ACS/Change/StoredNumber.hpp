@@ -16,5 +16,6 @@ namespace hg::engine::acs {
 	inline constexpr u32 ageInterval = 16'384u;
 
 	// A refreshed number is `changeWindow + 1` old and grows for `ageInterval` steps until its next refresh.
-	static_assert(changeWindow + 1u + ageInterval <= std::numeric_limits<StoredNumber>::max());
+	// The room above is shared by late refreshes and writers ahead, see `isAhead`.
+	static_assert(changeWindow + 1u + ageInterval + 8u <= std::numeric_limits<StoredNumber>::max());
 }

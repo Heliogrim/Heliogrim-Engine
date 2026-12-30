@@ -181,19 +181,27 @@ namespace hg::test {
 		};
 		_clock.debugStartAt(ChangeNumber { now });
 		Vector<uptr<HierarchyComponent>> components {};
+		// One per group, written after each step of the clock, so that every group is searched.
+		Vector<ptr<HierarchyComponent>> tickers {};
 		for (const auto transform : numbers) {
 			for (const auto render : numbers) {
+				if (components.size() % NumberPage::groupSize == 0u) {
+					acquire(*components.emplace_back(component()), _store.unchanged(), _store.unchanged());
+					tickers.push_back(components.back().get());
+				}
 				acquire(*components.emplace_back(component()), transform, render);
 			}
 		}
-		// Written after each step of the clock, so that the page is searched.
-		acquire(*components.emplace_back(component()), _store.unchanged(), _store.unchanged());
 
 		// Numbers reach a page within the window only; the clock makes them old there.
 		for (const auto passed : { 0uLL, 3uLL, u64 { changeWindow }, wrap - changeWindow - 2uLL, wrap }) {
 			const auto at = now + passed;
 			_clock.debugStartAt(ChangeNumber { at });
-			setRender(*components.back());
+			// No refresh follows these jumps, so a group number may be too old for a raise to replace it.
+			const_cast<NumberPage&>(_store.debugPage(0u)).newestIn.fill(static_cast<StoredNumber>(at - changeWindow - 1uLL));
+			for (auto* const ticker : tickers) {
+				setRender(*ticker);
+			}
 			for (const auto seen : {
 				at - 1uLL,
 				at - 3uLL,
@@ -244,6 +252,139 @@ namespace hg::test {
 		EXPECT_EQ(changes(), (Vector<Change> { { moving.front().get(), true, false } }));
 	}
 
+	TEST_F(NumberStoreTest, CarriedNumberIsFoundInAQuietGroup) {
+		Vector<uptr<HierarchyComponent>> residents {};
+		for (u32 at = 0u; at < NumberPage::groupSize; ++at) {
+			acquire(*residents.emplace_back(component()), _store.unchanged(), _store.unchanged());
+		}
+		NumberStore source { _clock };
+		const auto moving = family(Vector<u32> { 0u });
+		CompactSet<ptr<HierarchyComponent>> set {};
+		set.insert(moving[0].get());
+		set.insert(moving[1].get());
+		source.acquire(ComponentRange::dynamic(set), nullptr);
+		static_cast<void>(_clock.advance());
+		moving.front()->setLocalTransform(Transform({}, {}, math::vec3 { 2.F }));
+
+		_store.acquire(ComponentRange::dynamic(set), &source);
+
+		EXPECT_EQ(changes(), (Vector<Change> { { moving[0].get(), true, false }, { moving[1].get(), true, false } }));
+	}
+
+	TEST_F(NumberStoreTest, ChangeOfOneGroupReportsNothingOfAnother) {
+		Vector<uptr<HierarchyComponent>> components {};
+		for (u32 at = 0u; at < NumberPage::capacity; ++at) {
+			acquire(*components.emplace_back(component()), _store.unchanged(), _store.unchanged());
+		}
+		// Last place of the first group, first place of the last group, last place of the page.
+		const std::array places { NumberPage::groupSize - 1u, NumberPage::capacity - NumberPage::groupSize,
+			NumberPage::capacity - 1u };
+		static_cast<void>(_clock.advance());
+		for (const auto at : places) {
+			setRender(*components[at]);
+		}
+
+		EXPECT_EQ(changes(), (Vector<Change> {
+			{ components[places[0]].get(), false, true },
+			{ components[places[1]].get(), false, true },
+			{ components[places[2]].get(), false, true }
+		}));
+
+		static_cast<void>(_clock.advance());
+		setRender(*components[places[1]]);
+
+		EXPECT_EQ(changes(), (Vector<Change> { { components[places[1]].get(), false, true } }));
+	}
+
+	TEST_F(NumberStoreTest, SparePageStartsWithUnchangedGroups) {
+		_clock.debugStartAt(ChangeNumber { 1'000uLL });
+		Vector<uptr<HierarchyComponent>> components {};
+		for (u32 at = 0u; at <= NumberPage::capacity; ++at) {
+			acquire(*components.emplace_back(component()), _store.unchanged(), _store.unchanged());
+		}
+
+		ASSERT_EQ(_store.pageCount(), 2u);
+		// Only the first group of the second page was claimed.
+		for (u32 group = 1u; group < NumberPage::groupCount; ++group) {
+			EXPECT_EQ(_store.debugPage(1u).newestIn[group], _store.unchanged()) << group;
+		}
+	}
+
+	TEST_F(NumberStoreTest, QuietGroupIsNotRead) {
+		Vector<uptr<HierarchyComponent>> components {};
+		for (u32 at = 0u; at <= NumberPage::groupSize; ++at) {
+			acquire(*components.emplace_back(component()), _store.unchanged(), _store.unchanged());
+		}
+		static_cast<void>(_clock.advance());
+		setRender(*components.back());
+		// A number no setter wrote: new, but the number of its group stays old.
+		auto& page = const_cast<ref<NumberPage>>(_store.debugPage(0u));
+		page.numbers[0u][0u] = static_cast<StoredNumber>(_clock.now().value);
+
+		EXPECT_EQ(changes(), (Vector<Change> { { components.back().get(), false, true } }));
+	}
+
+	TEST_F(NumberStoreTest, LateRaiseKeepsTheNewerGroupNumber) {
+		const auto page = make_uptr<NumberPage>();
+		// The second pair lies on both sides of the wrap of the stored number.
+		for (const auto late : { u64 { 1'000u }, u64 { std::numeric_limits<StoredNumber>::max() } }) {
+			page->newestIn[0u] = static_cast<StoredNumber>(late);
+			page->raise(0u, ChangeNumber { late + 1u });
+			page->raise(0u, ChangeNumber { late });
+			EXPECT_EQ(page->newestIn[0u], static_cast<StoredNumber>(late + 1u)) << late;
+		}
+	}
+
+	TEST_F(NumberStoreTest, RaiseReplacesTheOldestGroupNumber) {
+		const auto page = make_uptr<NumberPage>();
+		constexpr auto now = u64 { 100'000u };
+		page->newestIn[0u] = static_cast<StoredNumber>(now - (changeWindow + 1u + ageInterval));
+		page->raise(0u, ChangeNumber { now });
+		EXPECT_EQ(page->newestIn[0u], static_cast<StoredNumber>(now));
+	}
+
+	// Both widths that are considered, with their window and interval.
+	static_assert(isAhead<u16>(1'001u, 1'000u, 256u + 1u + 16'384u));
+	static_assert(isAhead<u16>(0u, 65'535u, 256u + 1u + 16'384u));
+	static_assert(not isAhead<u16>(1'000u, 1'000u, 256u + 1u + 16'384u));
+	static_assert(not isAhead<u16>(static_cast<u16>(1'000u - (256u + 1u + 16'384u)), 1'000u, 256u + 1u + 16'384u));
+	static_assert(not isAhead<u16>(static_cast<u16>(1'000u - (256u + 1u + 16'384u + 1u)), 1'000u, 256u + 1u + 16'384u));
+	static_assert(not isAhead<u16>(static_cast<u16>(1'000u - (256u + 1u + 16'384u + 2u)), 1'000u, 256u + 1u + 16'384u));
+	static_assert(isAhead<u16>(1'002u, 1'000u, 256u + 1u + 16'384u));
+	static_assert(isAhead<u8>(101u, 100u, 64u + 1u + 127u));
+	static_assert(isAhead<u8>(0u, 255u, 64u + 1u + 127u));
+	static_assert(not isAhead<u8>(100u, 100u, 64u + 1u + 127u));
+	static_assert(not isAhead<u8>(static_cast<u8>(100u - (64u + 1u + 127u)), 100u, 64u + 1u + 127u));
+	static_assert(not isAhead<u8>(static_cast<u8>(100u - (64u + 1u + 127u + 1u)), 100u, 64u + 1u + 127u));
+	static_assert(not isAhead<u8>(static_cast<u8>(100u - (64u + 1u + 127u + 2u)), 100u, 64u + 1u + 127u));
+	static_assert(isAhead<u8>(102u, 100u, 64u + 1u + 127u));
+
+	// The limit is halfway between the oldest possible age (16,641 and 192) and the largest value.
+	static_assert(not isAhead<u16>(static_cast<u16>(1'000u - 41'088u), 1'000u, 256u + 1u + 16'384u));
+	static_assert(isAhead<u16>(static_cast<u16>(1'000u - 41'089u), 1'000u, 256u + 1u + 16'384u));
+	static_assert(not isAhead<u8>(static_cast<u8>(100u - 223u), 100u, 64u + 1u + 127u));
+	static_assert(isAhead<u8>(static_cast<u8>(100u - 224u), 100u, 64u + 1u + 127u));
+
+	TEST_F(NumberStoreTest, GroupNumbersNeverLookNewAgain) {
+		const auto subject = component();
+		acquire(*subject, _store.unchanged(), _store.unchanged());
+		setRender(*subject);
+
+		for (auto step = 0u; step < 70'000u; ++step) {
+			static_cast<void>(_clock.advance());
+			_store.refresh(_clock.now());
+			for (u32 group = 0u; group < NumberPage::groupCount; ++group) {
+				const auto in = _store.debugPage(0u).newestIn[group];
+				const auto age = static_cast<StoredNumber>(_clock.now().value - in);
+				ASSERT_LE(age, changeWindow + 1u + ageInterval) << step << " " << group;
+				// Past the window the group of the subject is as old as the quiet ones.
+				if (step > changeWindow) {
+					ASSERT_GT(age, changeWindow) << step << " " << group;
+				}
+			}
+		}
+	}
+
 	TEST_F(NumberStoreTest, ParallelSettersOfOnePageLoseNothing) {
 		constexpr u32 workers = 4u;
 		Vector<uptr<HierarchyComponent>> components {};
@@ -286,7 +427,7 @@ namespace hg::test {
 						start.arrive_and_wait();
 						auto last = 0uLL;
 						for (u64 value = worker + 1uLL; value <= raises; value += workers) {
-							page->raise(ChangeNumber { value });
+							page->raise(0u, ChangeNumber { value });
 							const auto newest = std::atomic_ref { page->newest }.load(std::memory_order::relaxed);
 							EXPECT_GE(newest, std::max(value, last));
 							last = newest;
@@ -821,6 +962,9 @@ namespace hg::test {
 		const auto before = _clock.now();
 		_clock.debugStartAt(ChangeNumber { before.value + (1uLL << 32u) });
 		_store.refreshAll(before, _clock.now());
+		for (u32 group = 0u; group < NumberPage::groupCount; ++group) {
+			EXPECT_EQ(_store.debugPage(0u).newestIn[group], _store.unchanged()) << group;
+		}
 		// Written after the jump, so that the page is searched.
 		const auto ticker = component();
 		acquire(*ticker, _store.unchanged(), _store.unchanged());
@@ -891,6 +1035,10 @@ namespace hg::test {
 				while (finished.load() != round) {}
 
 				lost += created[round - 1u]->renderChanged() != fresh;
+				lost += std::ranges::count_if(
+					std::span { _store.debugPage(0u).newestIn }.first(NumberPage::groupCount),
+					[fresh](const StoredNumber in_) { return in_ != fresh; }
+				);
 				for (const auto& entry : residents) {
 					lost += entry->renderChanged() != fresh;
 				}
