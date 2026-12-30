@@ -636,6 +636,45 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		fixedSize(gap, sz.fieldGap, None);
 		theme.addComponentStyle(Names::fieldGap, ::hg::move(gap));
 
+		// The tab starts inside the field border, so its outer corners are that much tighter.
+		auto tab = surface(clear, 0.F);
+		fixedSize(tab, sz.vectorTabWidth + sz.border, None);
+		tab.box.with<attr::BoxLayout::padding>(Padding { sz.border, sz.border, 0.F, sz.border });
+		tab.box.with<attr::BoxLayout::heightGrow>(1.F);
+		theme.addComponentStyle(Names::vectorTab, ::hg::move(tab));
+
+		const auto tint = [&](const StringView name_, ref<const engine::color> axis_) {
+			const auto inner = t.radius.field - sz.border;
+			auto style = surface(withAlpha(axis_, 0.18F), 0.F);
+			style.paint.with<attr::PaintStyle::borderRadius>(math::fvec4 { inner, 0.F, 0.F, inner });
+			style.box.with<attr::BoxLayout::widthGrow>(1.F);
+			style.box.with<attr::BoxLayout::heightGrow>(1.F);
+			theme.addComponentStyle(name_, ::hg::move(style));
+		};
+		tint(Names::vectorTabX, t.axis.x);
+		tint(Names::vectorTabY, t.axis.y);
+		tint(Names::vectorTabZ, t.axis.z);
+
+		theme.addComponentStyle(
+			Names::vectorTabText,
+			text(font_, t.type.small, TextAlign::eMiddleCenter, n.n12)
+		);
+
+		auto link = buttonSurface(sz.vectorLinkSize, clear, None, n.n5, n.n4);
+		fixedSize(link, sz.vectorLinkSize, None);
+		theme.addComponentStyle(Names::vectorLink, ::hg::move(link));
+
+		auto linkIcon = surface(n.n9, 0.F);
+		fixedSize(linkIcon, sz.icon, sz.icon);
+		linkIcon.image.with<attr::ImageStyle::tint>(n.n9);
+		auto linkIconOn = layer(StyleStates { InteractiveStateFlagBits::eSelected }, t.frost.v400);
+		linkIconOn.image.with<attr::ImageStyle::tint>(t.frost.v400);
+		linkIcon.states.emplace_back(::hg::move(linkIconOn));
+		auto linkIconOff = layer(StyleStates { InteractiveStateFlagBits::eDisable }, dimmed(n.n9));
+		linkIconOff.image.with<attr::ImageStyle::tint>(dimmed(n.n9));
+		linkIcon.states.emplace_back(::hg::move(linkIconOff));
+		theme.addComponentStyle(Names::vectorLinkIcon, ::hg::move(linkIcon));
+
 		// The ellipsis needs a single line, so the value never wraps.
 		const auto value = [&](const f32 size_, const u32 ellipsis_, const engine::color color_) {
 			auto style = text(font_, size_, TextAlign::eMiddleLeft, color_, ellipsis_, ReflowWrap::eNoWrap);

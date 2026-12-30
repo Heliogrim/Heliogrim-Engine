@@ -149,6 +149,8 @@ namespace hg::editor::ui {
 		f32 fieldRowGap = 8.F;
 		f32 fieldRowPadX = 12.F;
 		f32 fieldRowMessageGap = 6.F;
+		f32 vectorTabWidth = 16.F;
+		f32 vectorLinkSize = control;
 	};
 
 	/** Alpha of the tinted button fills, borders and states over the surface below. */
