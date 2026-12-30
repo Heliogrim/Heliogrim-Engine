@@ -61,11 +61,7 @@ ResourceHandle hg::engine::render::graph::importSceneInstances(ref<BlockBuilder>
 	const auto bytes = static_cast<u64>(sizeof(math::mat4));
 	const auto instances = builder_.import(
 		"sceneInstances",
-		BufferDesc {
-			.size = SizeRule {
-				.mode = SizeRule::Mode::eFixed, .bytes = bytes, .stride = 0uLL, .countName = {}, .capacity = 0uLL, .growth = 1.F
-			}
-		},
+		BufferDesc { .size = fixedSize(bytes) },
 		RestingState { vk::ImageLayout::eUndefined, Access::eStorageRead }
 	);
 	declareUpload(builder_, "sceneInstancesUpload", instances, inputs_, &SceneInputs::instanceUploads);

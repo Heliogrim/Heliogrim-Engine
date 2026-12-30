@@ -133,6 +133,9 @@ namespace hg::engine::render::graph {
 
 	using ResourceDesc = Variant<ImageDesc, BufferDesc, AccelDesc, SetDesc>;
 
+	/** The rule of a buffer that always has `bytes_` bytes. */
+	[[nodiscard]] SizeRule fixedSize(const u64 bytes_) noexcept;
+
 	/** Fixed rules ignore the target; relative rules scale it (each axis at least 1). */
 	[[nodiscard]] math::uivec3 resolve(ref<const ExtentRule> rule_, ref<const TargetExtent> target_) noexcept;
 

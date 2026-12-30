@@ -31,6 +31,11 @@ namespace RenderGraph {
 		EXPECT_NE(a, feature("iblSpecular"));
 	}
 
+	TEST(Vocabulary, FixedSizeIgnoresTheCount) {
+		EXPECT_EQ(resolve(fixedSize(48uLL), 0uLL), 48uLL);
+		EXPECT_EQ(resolve(fixedSize(48uLL), 1000uLL), 48uLL);
+	}
+
 	TEST(Vocabulary, CompatibleRejectsSampleMismatch) {
 		auto a = makeImage();
 		auto b = makeImage();

@@ -106,11 +106,7 @@ namespace {
 	[[nodiscard]] ResourceHandle importFixed(ref<BlockBuilder> builder_, const StringView name_, const u64 bytes_, const Access resting_) {
 		return builder_.import(
 			name_,
-			BufferDesc {
-				.size = SizeRule {
-					.mode = SizeRule::Mode::eFixed, .bytes = bytes_, .stride = 0uLL, .countName = {}, .capacity = 0uLL, .growth = 1.F
-				}
-			},
+			BufferDesc { .size = fixedSize(bytes_) },
 			RestingState { vk::ImageLayout::eUndefined, resting_ }
 		);
 	}

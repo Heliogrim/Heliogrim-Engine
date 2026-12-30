@@ -44,10 +44,6 @@ namespace hg::test::gpu {
 				false
 			};
 		}
-
-		[[nodiscard]] SizeRule fixedSize(const u64 bytes_) {
-			return SizeRule { SizeRule::Mode::eFixed, bytes_, 0uLL, {}, 0uLL, 1.F };
-		}
 	}
 
 	TEST_F(ReadbackRing, ClaimsEachSlotOnceThenIsFull) {
@@ -99,9 +95,9 @@ namespace hg::test::gpu {
 		ASSERT_EQ(bytesOf(imageOf(vk::Format::eD16UnormS8Uint), depthOnly), 64uLL * 64uLL * 2uLL);
 		ASSERT_EQ(bytesOf(imageOf(vk::Format::eD24UnormS8Uint), stencilOnly), 64uLL * 64uLL * 1uLL);
 
-		ASSERT_EQ(bytesOf(BufferDesc { fixedSize(60uLL) }, whole0), 60uLL);
+		ASSERT_EQ(bytesOf(BufferDesc { rg::fixedSize(60uLL) }, whole0), 60uLL);
 		// A buffer copy must not exceed its source, so the size is not rounded.
-		ASSERT_EQ(bytesOf(BufferDesc { fixedSize(61uLL) }, whole0), 61uLL);
+		ASSERT_EQ(bytesOf(BufferDesc { rg::fixedSize(61uLL) }, whole0), 61uLL);
 		ASSERT_EQ(
 			bytesOf(BufferDesc { SizeRule { SizeRule::Mode::eSceneCount, 0uLL, 16uLL, "items", 3uLL, 2.F } }, whole0),
 			48uLL
