@@ -4,6 +4,7 @@
 
 #include <Engine.Graphics/vkinc.hpp>
 
+#include "../Harness/DebugBuild.hpp"
 #include "../Harness/MillionScene.hpp"
 
 import Engine.Common;
@@ -52,13 +53,6 @@ namespace {
 		u64 blocks = 0uLL;
 		u64 allocatorBlocks = 0uLL;
 	};
-
-#if defined(NDEBUG)
-	constexpr auto debugBuild = false;
-#else
-	constexpr auto debugBuild = true;
-#endif
-	constexpr auto debugRefusal = "not measured: Debug build, build RelWithDebInfo to run the upload runners";
 
 	// GPU load of the upload runners.
 	constexpr auto repeats = 7uz;
