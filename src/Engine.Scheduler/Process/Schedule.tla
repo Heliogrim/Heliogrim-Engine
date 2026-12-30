@@ -112,6 +112,13 @@
    - pop: own Frame queue (WPop0), the other group's depth (WOther), then
      help at once (WHelp) or wait (WWait). WWait is weakly fair and always
      enabled, so the wait may end at any time and does end.
+   - WNudge, before WWait: the helper wakes one parked worker of the group
+     whose task it saw and leaves that group's epoch alone. A quiet re-push
+     wakes nobody, so without this no owner would hear of the task.
+     The wake can miss: a second helper sees the count of a quiet re-push
+     that has not bumped yet, and wakes while the owner is between WTime and
+     WPark. The owner then sleeps beside its task. This is a delay: the
+     helper takes the task after its wait, or the re-pushing worker pops.
    - wake (rule 7), after the bump of the wanted group: KPick reads
      parked[wanted] and decides, KOwn wakes the wanted group, KBump and
      KOther bump and wake the other one. Lower work wants group 1 (rule 3).
@@ -225,21 +232,33 @@
    - One group, invariants only, no error: Schedule.cfg 1,495,154,
      ScheduleNoHold.cfg 5,135,712, ScheduleCascade.cfg 6,575,746 distinct.
      Schedule.cfg liveness, properties in three runs: no error.
-   - ScheduleGroups.cfg: no error; 1,181,208 distinct, depth 113, 16s.
-     EveryTaskRuns (2m18s) and StopTerminates (2m46s), one per run: no error.
-   - ScheduleGroupsLower.cfg: no error; 1,301,112 distinct, depth 118, 15s.
-     EveryTaskRuns (3m34s) and StopTerminates (3m30s): no error.
-   - ScheduleGroupsWide.cfg: no error; 37,337,123 distinct, depth 144, 7m24s.
-   - ScheduleGroupsThree.cfg: no error; 14,380,542 distinct, depth 100, 3m21s.
-     With L as lower work: stopped after 8m15s, no error so far.
-   - ScheduleGroups.cfg with one change, invariants only, no error:
+   Liveness runs use -lncheck final, one property per run.
+   - ScheduleGroups.cfg: no error; 1,187,502 distinct, depth 113, 25s.
+     EveryTaskRuns (1m20s) and StopTerminates (1m23s): no error.
+   - ScheduleGroupsLower.cfg: no error; 1,306,856 distinct, depth 118, 29s.
+     EveryTaskRuns (1m40s) and StopTerminates (1m32s): no error.
+   - ScheduleGroupsWide.cfg: no error; 38,855,444 distinct, depth 144, 5m51s.
+   - ScheduleGroupsThree.cfg: no error; 14,739,544 distinct, depth 109, 3m14s.
+     With L as lower work: stopped after 8m15s, no error so far, measured
+     without WNudge.
+   - ScheduleGroups.cfg with FRuns = 2 (F re-pushes itself quietly): no error;
+     1,501,910 distinct, depth 126, 28s. EveryTaskRuns (1m45s) and
+     StopTerminates (1m52s): no error.
+   - The missed wake of WNudge: ScheduleGroupsThree.cfg with FRuns = 2 and
+     Away = {F} reaches it at depth 71. From that state on: no error, with
+     EveryTaskRuns and StopTerminates, 96,854 distinct, complete. From the
+     start, invariants only: stopped at depth 105, no error so far
+     (62,850,534 distinct). With N = 2 and FRuns = 2 no wake is missed.
+   - ScheduleGroups.cfg with one change, invariants only, no error, measured
+     without WNudge:
      Away = {C1, C2} (1,279,852), Lower = {L, C2} (1,214,326),
      Rolls = 1 and Lower = {L, C2} (15,413,063), Spurs = 1 (2,468,274),
      FRuns = 2 and Away = {C1, C2} (1,581,470), Hold = FALSE (5,086,544),
      ExactIdle = TRUE (864,348).
    - LowerRecheck = FALSE and Lower = {L, C2}: SomeoneLooks fails, with one
      group as well.
-   Group mutations (constant Mutant, ScheduleGroups.cfg):
+   Group mutations (constant Mutant, ScheduleGroups.cfg). What happens
+   without SomeoneLooks or with ExactIdle = TRUE was measured without WNudge:
    - noFallback (rule 7 without "nobody is parked there"): SomeoneLooks;
      without that invariant a deadlock. Passes with ExactIdle = TRUE: the
      case is needed because idle counts can be stale.
@@ -463,6 +482,8 @@ WOther:
                     end if;
                 end with;
             end if;
+WNudge:
+            waitq := Wake1(waitq, 1 - GroupOf(self));
 WWait:
             await Mutant = "noTimeout" => sets[OwnQ(self)] # << >> \/ depth[OtherQ(self)] = 0;
             \* the bounded wait: it may end at any time, with a last look at
@@ -1047,7 +1068,7 @@ WOther(self) == /\ pc[self] = "WOther"
                       ELSE /\ \E more \in Surplus(OtherQ(self)):
                                 IF more
                                    THEN /\ pc' = [pc EXCEPT ![self] = "WHelp"]
-                                   ELSE /\ pc' = [pc EXCEPT ![self] = "WWait"]
+                                   ELSE /\ pc' = [pc EXCEPT ![self] = "WNudge"]
                            /\ UNCHANGED sawEmpty
                 /\ UNCHANGED << sets, depth, lowerRunning, reserve, floorDue, 
                                 fresh, waitq, parked, idle, interrupt, done, 
@@ -1055,6 +1076,16 @@ WOther(self) == /\ pc[self] = "WOther"
                                 spurs, stack, kq, kn, kearly, kown, kother, pt, 
                                 pext, pquiet, pwake, pearly, task, readRes, 
                                 yield, drop >>
+
+WNudge(self) == /\ pc[self] = "WNudge"
+                /\ waitq' = Wake1(waitq, 1 - GroupOf(self))
+                /\ pc' = [pc EXCEPT ![self] = "WWait"]
+                /\ UNCHANGED << sets, depth, lowerRunning, reserve, floorDue, 
+                                fresh, parked, idle, interrupt, done, held, 
+                                timed, fRuns, rolls, turnClaims, overCap, 
+                                spurs, stack, kq, kn, kearly, kown, kother, pt, 
+                                pext, pquiet, pwake, pearly, task, sawEmpty, 
+                                readRes, yield, drop >>
 
 WWait(self) == /\ pc[self] = "WWait"
                /\ Mutant = "noTimeout" => sets[OwnQ(self)] # << >> \/ depth[OtherQ(self)] = 0
@@ -1467,15 +1498,15 @@ WKid(self) == /\ pc[self] = "WKid"
 worker(self) == WCheck(self) \/ WEpoch(self) \/ WFDepth(self)
                    \/ WFCas(self) \/ WFPop(self) \/ WFRun(self)
                    \/ WFDec(self) \/ WPop0(self) \/ WDec0(self)
-                   \/ WOther(self) \/ WWait(self) \/ WHelp(self)
-                   \/ WLDepth(self) \/ WLRes(self) \/ WLClaim(self)
-                   \/ WLPop(self) \/ WLDec(self) \/ WLStamp(self)
-                   \/ WLUndo(self) \/ WFail(self) \/ WAnn(self)
-                   \/ WTime(self) \/ WPark(self) \/ WSleep(self)
-                   \/ WBack(self) \/ WCasc(self) \/ WWake(self)
-                   \/ WRun(self) \/ WLeave(self) \/ WYield(self)
-                   \/ WExit(self) \/ WBurst1(self) \/ WBurst2(self)
-                   \/ WHold(self) \/ WKid(self)
+                   \/ WOther(self) \/ WNudge(self) \/ WWait(self)
+                   \/ WHelp(self) \/ WLDepth(self) \/ WLRes(self)
+                   \/ WLClaim(self) \/ WLPop(self) \/ WLDec(self)
+                   \/ WLStamp(self) \/ WLUndo(self) \/ WFail(self)
+                   \/ WAnn(self) \/ WTime(self) \/ WPark(self)
+                   \/ WSleep(self) \/ WBack(self) \/ WCasc(self)
+                   \/ WWake(self) \/ WRun(self) \/ WLeave(self)
+                   \/ WYield(self) \/ WExit(self) \/ WBurst1(self)
+                   \/ WBurst2(self) \/ WHold(self) \/ WKid(self)
 
 PStart == /\ pc[Pusher] = "PStart"
           /\ /\ pext' = [pext EXCEPT ![Pusher] = TRUE]
@@ -1738,8 +1769,8 @@ ParkedExact ==
 \* or still owes a wake
 Looks(w) ==
     \/ pc[w] \in {"WCheck", "WEpoch", "WFDepth", "WFCas", "WFPop", "WFRun", "WFDec",
-                  "WPop0", "WDec0", "WOther", "WWait", "WHelp", "WLDepth", "WLRes",
-                  "WLClaim", "WLPop", "WLDec", "WLStamp", "WLUndo", "WFail", "WAnn",
+                  "WPop0", "WDec0", "WOther", "WNudge", "WWait", "WHelp", "WLDepth",
+                  "WLRes", "WLClaim", "WLPop", "WLDec", "WLStamp", "WLUndo", "WFail", "WAnn",
                   "WTime", "WPark", "WBack", "WCasc", "WWake", "WLeave", "WYield"}
     \/ pc[w] = "WSleep" /\ ~InQ(w, waitq)
     \/ pc[w] \in {"PInc", "PInsert", "PBump", "PWake"} /\ (pquiet[w] \/ pwake[w])
