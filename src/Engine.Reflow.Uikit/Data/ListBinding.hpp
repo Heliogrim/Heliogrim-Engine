@@ -35,6 +35,7 @@ namespace hg::engine::reflow::uikit {
 		Vector<Row> _rows {};
 		Vector<Row> _nextRows {};
 		Vector<sptr<Widget>> _nextChildren {};
+		Vector<sptr<Widget>> _leaving {};
 		Opt<u64> _seen = None;
 
 	protected:
@@ -42,6 +43,10 @@ namespace hg::engine::reflow::uikit {
 			_source->refresh();
 			const auto version = _source->version();
 			if (not isAttached() || _seen == version) {
+				return;
+			}
+
+			if (not releaseLeaving(version)) {
 				return;
 			}
 
@@ -66,16 +71,75 @@ namespace hg::engine::reflow::uikit {
 		}
 
 	private:
-		/* Moves the row of the key over to the next list, or makes it. */
-		void takeRow(Key_ key_, ref<const Item_> item_, ref<std::size_t> from_) {
+		/* The index of the row of the key, or the row count. */
+		[[nodiscard]] std::size_t findRow(ref<const Key_> key_, const std::size_t from_) const {
 			/* shortcut: linear lookup, an index once lists get large (virtualiser) */
 			for (auto step = std::size_t { 0u }; step < _rows.size(); ++step) {
 				const auto at = (from_ + step) % _rows.size();
-				auto& row = _rows[at];
-				if (row.widget == nullptr || not (row.key == key_)) {
-					continue;
+				if (_rows[at].widget != nullptr && _rows[at].key == key_) {
+					return at;
 				}
+			}
+			return _rows.size();
+		}
 
+		/* False once a commit listener changed the source or unmounted the host; a later tick takes over. */
+		[[nodiscard]] bool isUnchanged(const u64 version_) {
+			if (not isAttached()) {
+				return false;
+			}
+
+			_source->refresh();
+			if (_source->version() == version_) {
+				return true;
+			}
+
+			markDue();
+			return false;
+		}
+
+		/*
+		 * Settles the edits of the rows which the source no longer lists and takes their focus, while they are mounted.
+		 * shortcut: a source which changes on every refresh delays a removal until it rests.
+		 */
+		[[nodiscard]] bool releaseLeaving(const u64 version_) {
+			for (const auto& row : _rows) {
+				_leaving.push_back(row.widget);
+			}
+
+			const auto count = _source->count();
+			auto from = std::size_t { 0u };
+			for (auto idx = 0u; idx < count; ++idx) {
+				if (const auto at = findRow(_source->key(idx), from); at < _rows.size()) {
+					_leaving[at] = nullptr;
+					from = at + 1u;
+				}
+			}
+			std::erase(_leaving, nullptr);
+
+			if (_leaving.empty()) {
+				return true;
+			}
+
+			for (const auto& widget : _leaving) {
+				settleEdits(widget);
+			}
+
+			const auto unchanged = isUnchanged(version_);
+			if (unchanged) {
+				for (const auto& widget : _leaving) {
+					moveFocusOut(widget);
+				}
+			}
+			_leaving.clear();
+			/* Losing the focus may run listeners too */
+			return unchanged && isUnchanged(version_);
+		}
+
+		/* Moves the row of the key over to the next list, or makes it. */
+		void takeRow(Key_ key_, ref<const Item_> item_, ref<std::size_t> from_) {
+			if (const auto at = findRow(key_, from_); at < _rows.size()) {
+				auto& row = _rows[at];
 				if (not (row.signal->value() == item_)) {
 					row.signal->set(item_);
 				}
