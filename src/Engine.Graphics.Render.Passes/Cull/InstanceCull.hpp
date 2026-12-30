@@ -24,12 +24,27 @@ namespace hg::engine::render::graph {
 	/** The effect of `cull::nodes`; null if its shader does not parse. */
 	[[nodiscard]] EffectRef makeCullNodesEffect();
 
+	/** Null if its shader does not parse. */
+	[[nodiscard]] EffectRef makeCullInstancesEffect();
+
+	/** The scene tables the cull passes read. */
+	struct CullSceneTables {
+		ResourceHandle blocks {};
+		ResourceHandle transforms {};
+		ResourceHandle refs {};
+		ResourceHandle escapedInstances {};
+		ResourceHandle geometryEntries {};
+		ResourceHandle geometryClasses {};
+		ResourceHandle cullClasses {};
+	};
+
 	/** `inputs_` keeps its address as long as the compiled graph lives. */
 	void declareInstanceCull(
 		ref<BlockBuilder> builder_,
 		const u32 batchCount_,
-		const ResourceHandle blocks_,
+		ref<const CullSceneTables> tables_,
 		EffectRef nodes_,
+		EffectRef instances_,
 		const nmpt<const graphics::scene::CullInputs> inputs_
 	);
 }

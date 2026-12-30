@@ -2,6 +2,7 @@
 
 #include <Engine.Graphics.Render.Passes/ShaderStage.hpp>
 
+import Engine.Accel.Lang;
 import Engine.Asserts;
 import Engine.Common;
 import Engine.Graphics;
@@ -17,17 +18,12 @@ using namespace hg::engine::graphics::scene;
 using namespace hg;
 
 namespace {
-	// The cell size 256 mirrors `cell::defaultLeafSize`; 1.9073486328125e-6 is the `margin` of the host culling.
-	constexpr auto cullNodesSource = R"ASL(
+	// Prepended to both cull shaders, so node and instance culling cannot drift apart.
+	// 1.9073486328125e-6 is the `margin` of the host culling.
+	constexpr auto cullViewSource = R"ASL(
 @input (mode = bind, id = "sceneInstanceBlocks", class = storage, access = read) block nodes { u32[] values; };
 @input (mode = bind, id = "cullEscapedNodes", class = storage, access = read) block escapes { u32[] values; };
 @input (mode = bind, id = "cullViews", class = storage, access = read) block views { u32[] values; };
-@input (mode = bind, id = "cullRoots", class = storage, access = read) block roots { u32[] values; };
-@input (mode = bind, id = "cullLeaves", class = storage, access = write) block leaves { u32[] values; };
-@input (mode = bind, id = "cullArgs", class = storage, access = read_write) block args { u32[] values; };
-@input (mode = bind, id = "cullNodes", class = push) block params {
-	u32 view; u32 viewGroup; u32 passBits; u32 drawBase; u32 flags; u32 rootCount; u32 leafCapacity; u32 reserved;
-};
 fn nodeWord(root: u32, word: u32) -> u32 {
 	let at = (root & 2147483647u) * 12u + word;
 	if (root >= 2147483648u) { return escapes.values[at]; }
@@ -39,32 +35,22 @@ fn viewFloat(at: u32) -> f32 {
 fn viewVector(at: u32) -> f32vec3 {
 	return f32vec3(viewFloat(at), viewFloat(at + 1u), viewFloat(at + 2u));
 }
-fn halfValue(bits: u32) -> f32 {
-	if (bits < 1024u) { return f32(bits) * 0.000000059604644775390625; }
-	return bitcast<f32>((bits + 114688u) << 13u);
+fn beyondDistance(record: u32, rel: f32vec3, extent: f32vec3, error: f32vec3, limit: f32) -> bool {
+	let margin = 0.0000019073486328125;
+	let away = abs(viewVector(record + 4u));
+	let slack = error.x + error.y + error.z;
+	let awaySum = away.x + away.y + away.z;
+	let wide = limit + (awaySum + limit) * margin + slack;
+	let gap = max(abs(rel - viewVector(record + 100u)) - extent, f32vec3(0.0));
+	return dot(gap, gap) > wide * wide;
 }
-fn mayBeSeen(record: u32, root: u32, centre: f32vec3, extent: f32vec3, error: f32vec3) -> bool {
+fn insideVolume(record: u32, rel: f32vec3, extent: f32vec3, error: f32vec3) -> bool {
 	let margin = 0.0000019073486328125;
 	let infinity = bitcast<f32>(2139095040u);
-	let eye = viewVector(record + 4u);
-	let away = abs(eye);
-	let rel = centre - eye;
+	let away = abs(viewVector(record + 4u));
 	let reach = extent + error;
 	let slack = error.x + error.y + error.z;
 	let awaySum = away.x + away.y + away.z;
-	let shadow = (views.values[record + 106u] & 15u) == 1u;
-	let packed = nodeWord(root, 7u);
-	if (shadow) { packed = nodeWord(root, 11u); }
-	let distanceBits = packed >> 16u;
-	if (shadow && distanceBits == 48128u) { return false; }
-
-	if (distanceBits != 31744u) {
-		let limit = halfValue(distanceBits) * viewFloat(record + 110u);
-		let wide = limit + (awaySum + limit) * margin + slack;
-		let gap = max(abs(rel - viewVector(record + 100u)) - extent, f32vec3(0.0));
-		if (dot(gap, gap) > wide * wide) { return false; }
-	}
-
 	let range = viewFloat(record + 99u);
 	if (range != infinity) {
 		let wide = range + (awaySum + range) * margin + slack;
@@ -81,6 +67,36 @@ fn mayBeSeen(record: u32, root: u32, centre: f32vec3, extent: f32vec3, error: f3
 	}
 
 	return true;
+}
+)ASL"_asl;
+
+	// The cell size 256 mirrors `cell::defaultLeafSize`.
+	constexpr auto cullNodesSource = R"ASL(
+@input (mode = bind, id = "cullRoots", class = storage, access = read) block roots { u32[] values; };
+@input (mode = bind, id = "cullLeaves", class = storage, access = write) block leaves { u32[] values; };
+@input (mode = bind, id = "cullArgs", class = storage, access = read_write) block args { u32[] values; };
+@input (mode = bind, id = "cullNodes", class = push) block params {
+	u32 view; u32 viewGroup; u32 passBits; u32 drawBase; u32 flags; u32 rootCount; u32 leafCapacity; u32 reserved;
+};
+fn halfValue(bits: u32) -> f32 {
+	if (bits < 1024u) { return f32(bits) * 0.000000059604644775390625; }
+	return bitcast<f32>((bits + 114688u) << 13u);
+}
+fn mayBeSeen(record: u32, root: u32, centre: f32vec3, extent: f32vec3, error: f32vec3) -> bool {
+	let rel = centre - viewVector(record + 4u);
+
+	let shadow = (views.values[record + 106u] & 15u) == 1u;
+	let packed = nodeWord(root, 7u);
+	if (shadow) { packed = nodeWord(root, 11u); }
+	let distanceBits = packed >> 16u;
+	if (shadow && distanceBits == 48128u) { return false; }
+
+	if (distanceBits != 31744u) {
+		let limit = halfValue(distanceBits) * viewFloat(record + 110u);
+		if (beyondDistance(record, rel, extent, error, limit)) { return false; }
+	}
+
+	return insideVolume(record, rel, extent, error);
 }
 fn append(root: u32, mask: u32) {
 	let j = atomic_add(args.values[0], 1u);
@@ -141,6 +157,156 @@ fn main() {
 }
 )ASL"_asl;
 
+	// The cell size 256 mirrors `cell::defaultLeafSize`.
+	constexpr auto cullInstancesSource = R"ASL(
+@input (mode = bind, id = "sceneInstanceTransform", class = storage, access = read) block transforms { u32[] values; };
+@input (mode = bind, id = "sceneInstanceRefs", class = storage, access = read) block refs { u32[] values; };
+@input (mode = bind, id = "sceneEscapedInstances", class = storage, access = read) block escapedSlots { u32[] values; };
+@input (mode = bind, id = "geometryEntries", class = storage, access = read) block geometries { f32vec4[] rows; };
+@input (mode = bind, id = "geometryCullClasses", class = storage, access = read) block geoClasses { u32[] values; };
+@input (mode = bind, id = "sceneCullClasses", class = storage, access = read) block cullClasses { u32[] values; };
+@input (mode = bind, id = "cullViewRanges", class = storage, access = read) block ranges { u32[] values; };
+@input (mode = bind, id = "cullLeaves", class = storage, access = read) block leaves { u32[] values; };
+@input (mode = bind, id = "cullArgs", class = storage, access = read) block args { u32[] values; };
+@input (mode = bind, id = "cullVisibleCounts", class = storage, access = read_write) block counts { u32[] values; };
+@input (mode = bind, id = "cullVisible", class = storage, access = write) block visible { u32[] values; };
+@input (mode = bind, id = "cullInstances", class = push) block params {
+	u32 view; u32 viewGroup; u32 passBits; u32 drawBase; u32 flags; u32 leafCapacity; u32 geometryCount; u32 reserved;
+};
+fn transformRow(at: u32) -> f32vec4 {
+	return f32vec4(
+		bitcast<f32>(transforms.values[at]), bitcast<f32>(transforms.values[at + 1u]),
+		bitcast<f32>(transforms.values[at + 2u]), bitcast<f32>(transforms.values[at + 3u])
+	);
+}
+fn selectLod(geometry: u32, projectedSize: f32, lodScale: f32, lodBias: f32) -> u32 {
+	return 0u;
+}
+fn emit(view: u32, slot: u32, lod: u32) {
+	let first = ranges.values[view * 2u];
+	let capacity = ranges.values[view * 2u + 1u];
+
+	let j = atomic_add(counts.values[view * 2u], 1u);
+	if (j < capacity) {
+		visible.values[(first + j) * 2u] = slot;
+		visible.values[(first + j) * 2u + 1u] = lod;
+	} else {
+		atomic_add(counts.values[view * 2u + 1u], 1u);
+	}
+}
+fn cullInstance(slot: u32, indirect: bool, leafMask: u32) {
+	let at = slot * 8u;
+	let geometry = refs.values[at];
+	let flags = refs.values[at + 2u];
+	if ((flags & 1u) == 0u || geometry >= params.geometryCount) { return; }
+	if (!indirect && (flags & 16u) != 0u) { return; }
+
+	let layers = refs.values[at + 4u];
+	let viewCount = min((params.passBits >> 8u) & 63u, 32u);
+	let mask = 0u;
+	for (let v = 0u; v < viewCount; ++v) {
+		if ((leafMask & (1u << v)) != 0u) {
+			let record = (params.view + v) * 128u;
+			let shadow = (views.values[record + 106u] & 15u) == 1u;
+			let casts = !shadow || (flags & 2u) != 0u;
+			let included = (layers & views.values[record + 108u]) != 0u;
+			if (casts && included && (layers & views.values[record + 109u]) == 0u) {
+				mask = mask | (1u << v);
+			}
+		}
+	}
+
+	if (mask == 0u) { return; }
+
+	let row0 = transformRow(slot * 16u);
+	let row1 = transformRow(slot * 16u + 4u);
+	let row2 = transformRow(slot * 16u + 8u);
+
+	let geometryLow = geometries.rows[geometry * 4u + 1u].xyz;
+	let geometryHigh = geometries.rows[geometry * 4u + 2u].xyz;
+
+	let x = spanOf(row0, geometryLow, geometryHigh);
+	let y = spanOf(row1, geometryLow, geometryHigh);
+	let z = spanOf(row2, geometryLow, geometryHigh);
+	let low = f32vec3(x.x, y.x, z.x);
+	let high = f32vec3(x.y, y.y, z.y);
+
+	let cell = s32vec3(
+		s32(transforms.values[slot * 16u + 12u]), s32(transforms.values[slot * 16u + 13u]),
+		s32(transforms.values[slot * 16u + 14u])
+	);
+	let base = params.view * 128u;
+	let reference = s32vec3(s32(views.values[base]), s32(views.values[base + 1u]), s32(views.values[base + 2u]));
+
+	let centre = cameraRelative(cell, (low + high) * 0.5, reference, f32vec3(0.0), 256.0);
+	let extent = (high - low) * 0.5;
+	let error = max(max(abs(low), abs(high)), abs(centre)) * 0.0000019073486328125;
+	let radius = length(extent);
+
+	let cls = (geoClasses.values[geometry / 4u] >> ((geometry % 4u) * 8u)) & 255u;
+	let maxDistance = bitcast<f32>(cullClasses.values[cls * 4u]);
+	let minScreenSize = bitcast<f32>(cullClasses.values[cls * 4u + 1u]);
+	let shadowMaxDistance = bitcast<f32>(cullClasses.values[cls * 4u + 2u]);
+	let lodBias = bitcast<f32>(cullClasses.values[cls * 4u + 3u]);
+
+	for (let v = 0u; v < viewCount; ++v) {
+		if ((mask & (1u << v)) != 0u) {
+			let record = (params.view + v) * 128u;
+			let viewFlags = views.values[record + 106u];
+			let rel = centre - viewVector(record + 4u);
+
+			let distanceLimit = maxDistance;
+			if ((viewFlags & 15u) == 1u) { distanceLimit = shadowMaxDistance; }
+
+			let seen = true;
+			if (distanceLimit > 0.0) {
+				seen = !beyondDistance(record, rel, extent, error, distanceLimit * viewFloat(record + 110u));
+			}
+
+			if (seen) { seen = insideVolume(record, rel, extent, error); }
+			if (seen) {
+				let projected = radius * viewFloat(record + 103u);
+
+				let divisor = 1.0;
+				let inside = false;
+				if ((viewFlags & 64u) == 0u) {
+					divisor = length(rel);
+					inside = divisor <= radius;
+				}
+
+				if (inside || projected >= minScreenSize * viewFloat(record + 111u) * divisor) {
+					let projectedSize = projected / max(divisor, 0.000001);
+					let lod = selectLod(geometry, projectedSize, viewFloat(record + 112u), lodBias);
+					emit(params.view + v, slot, lod);
+				}
+			}
+		}
+	}
+}
+@compute (local_size = [128, 1, 1])
+fn main() {
+	let n = min(args.values[0], params.leafCapacity);
+	let i = workgroup_id.y * 65535u + workgroup_id.x;
+	if (i < n) {
+		let node = leaves.values[i * 2u];
+		let mask = leaves.values[i * 2u + 1u];
+		let count = nodeWord(node, 7u) & 511u;
+		let first = nodeWord(node, 3u);
+		let indirect = (nodeWord(node, 11u) & 2u) != 0u;
+
+		for (let j = 0u; j < 2u; ++j) {
+			let entry = local_invocation_id.x + j * 128u;
+			if (entry < count) {
+				let slot = first + entry;
+				if (indirect) { slot = escapedSlots.values[first + entry]; }
+
+				cullInstance(slot, indirect, mask);
+			}
+		}
+	}
+}
+)ASL"_asl;
+
 	struct CullHandles {
 		ResourceHandle views {};
 		ResourceHandle ranges {};
@@ -149,6 +315,7 @@ fn main() {
 		ResourceHandle visibleCounts {};
 		Vector<ResourceHandle> leaves {};
 		Vector<ResourceHandle> args {};
+		Vector<ResourceHandle> visible {};
 	};
 
 	class PrepareBody final :
@@ -185,6 +352,25 @@ fn main() {
 		void record(ref<PassContext> context_) override;
 	};
 
+	class CullInstancesBody final :
+		public PassBody {
+	public:
+		CullInstancesBody(const u32 batch_, const ResourceHandle args_, const nmpt<const CullInputs> inputs_) :
+			batch(batch_),
+			args(args_),
+			inputs(inputs_) {}
+
+	private:
+		u32 batch;
+		ResourceHandle args;
+		nmpt<const CullInputs> inputs;
+
+	public:
+		void record(ref<PassContext> context_) override;
+	};
+
+	[[nodiscard]] u32 leafCapacityOf(ref<const CullInputs> inputs_) noexcept;
+
 	[[nodiscard]] SizeRule countRule(const u64 stride_, const StringView countName_, const u64 capacity_);
 }
 
@@ -209,14 +395,19 @@ u64 hg::engine::render::graph::instanceCullCount(ref<const CullInputs> inputs_, 
 }
 
 EffectRef hg::engine::render::graph::makeCullNodesEffect() {
-	return makeComputeEffect("cullNodes", { cullNodesSource });
+	return makeComputeEffect("cullNodes", { cullViewSource, cullNodesSource });
+}
+
+EffectRef hg::engine::render::graph::makeCullInstancesEffect() {
+	return makeComputeEffect("cullInstances", { cullViewSource, spanOfSource, cullInstancesSource });
 }
 
 void hg::engine::render::graph::declareInstanceCull(
 	ref<BlockBuilder> builder_,
 	const u32 batchCount_,
-	const ResourceHandle blocks_,
+	ref<const CullSceneTables> tables_,
 	EffectRef nodes_,
+	EffectRef instances_,
 	const nmpt<const CullInputs> inputs_
 ) {
 	const auto buffer = [&builder_](const StringView name_, const SizeRule size_) {
@@ -240,7 +431,9 @@ void hg::engine::render::graph::declareInstanceCull(
 		handles.args.push_back(
 			buffer(std::format("{}{}", cullArgs, b), fixedSize(sizeof(CullArgs)))
 		);
-		std::ignore = buffer(std::format("{}{}", cullVisible, b), countRule(sizeof(VisibleInstance), cullVisible, 1024uLL));
+		handles.visible.push_back(
+			buffer(std::format("{}{}", cullVisible, b), countRule(sizeof(VisibleInstance), cullVisible, 1024uLL))
+		);
 	}
 
 	auto prepare = builder_.pass("cull::prepare", [handles, batchCount_, inputs_] {
@@ -263,7 +456,7 @@ void hg::engine::render::graph::declareInstanceCull(
 		});
 
 		nodes.effect(nodes_).kind(PassKind::eCompute);
-		nodes.reads(blocks_, Access::eStorageRead).bind("sceneInstanceBlocks", blocks_);
+		nodes.reads(tables_.blocks, Access::eStorageRead).bind("sceneInstanceBlocks", tables_.blocks);
 		nodes.reads(handles.escaped, Access::eStorageRead).bind(cullEscapedNodes, handles.escaped);
 		nodes.reads(handles.views, Access::eStorageRead).bind(cullViews, handles.views);
 		nodes.reads(handles.roots, Access::eStorageRead).bind(cullRoots, handles.roots);
@@ -273,6 +466,40 @@ void hg::engine::render::graph::declareInstanceCull(
 
 		nodes.writes(handles.args[b], Access::eAtomic);
 		nodes.bind(cullArgs, handles.args[b]);
+
+		auto instances = builder_.pass("cull::instances", [b, args = handles.args[b], inputs_] {
+			return makeBody<CullInstancesBody>(b, args, inputs_);
+		});
+
+		instances.effect(instances_).kind(PassKind::eCompute);
+
+		const auto read = [&instances](const StringView id_, const ResourceHandle handle_) {
+			instances.reads(handle_, Access::eStorageRead).bind(id_, handle_);
+		};
+
+		read("sceneInstanceBlocks", tables_.blocks);
+		read("sceneInstanceTransform", tables_.transforms);
+		read("sceneInstanceRefs", tables_.refs);
+		read("sceneEscapedInstances", tables_.escapedInstances);
+
+		read("geometryEntries", tables_.geometryEntries);
+		read("geometryCullClasses", tables_.geometryClasses);
+		read("sceneCullClasses", tables_.cullClasses);
+
+		read(cullViews, handles.views);
+		read(cullViewRanges, handles.ranges);
+		read(cullEscapedNodes, handles.escaped);
+		read(cullLeaves, handles.leaves[b]);
+
+		// the dispatch and the shader both read the arguments, so one read names both
+		instances.reads(handles.args[b], AccessFlags { Access::eIndirectRead } | Access::eStorageRead);
+		instances.bind(cullArgs, handles.args[b]);
+
+		instances.writes(handles.visibleCounts, Access::eAtomic);
+		instances.bind(cullVisibleCounts, handles.visibleCounts);
+
+		instances.writes(handles.visible[b], Access::eStorageWrite);
+		instances.bind(cullVisible, handles.visible[b]);
 	}
 }
 
@@ -327,7 +554,7 @@ namespace {
 			.view = views.firstView,
 			.viewGroup = views.viewGroup,
 			.pass = views.viewCount << 8u,
-			.user = { rootCount, std::min(inputs->leafLimit, rootCount), 0u }
+			.user = { rootCount, leafCapacityOf(*inputs), 0u }
 		};
 
 		auto& commands = context_.commands();
@@ -335,6 +562,35 @@ namespace {
 		commands.pushConstants(0u, std::as_bytes(std::span { &push, 1uz }));
 
 		commands.dispatch((rootCount + 63u) / 64u, 1u, 1u);
+	}
+
+	void CullInstancesBody::record(ref<PassContext> context_) {
+		const auto pipeline = context_.pipeline();
+		if (pipeline == nullptr) {
+			return;
+		}
+
+		const auto& views = inputs->batches[batch];
+
+		const auto push = GpuDrivenPush {
+			.view = views.firstView,
+			.viewGroup = views.viewGroup,
+			.pass = views.viewCount << 8u,
+			.user = { leafCapacityOf(*inputs), inputs->geometryCount, 0u }
+		};
+
+		auto& commands = context_.commands();
+		commands.bindPipeline(pipeline);
+		commands.pushConstants(0u, std::as_bytes(std::span { &push, 1uz }));
+
+		const auto buffer = context_.buffer(args);
+		commands.dispatchIndirect(
+			IndirectBufferView::forDispatch(buffer.buffer, buffer.size, __builtin_offsetof(CullArgs, groups))
+		);
+	}
+
+	u32 leafCapacityOf(ref<const CullInputs> inputs_) noexcept {
+		return std::min(inputs_.leafLimit, static_cast<u32>(inputs_.roots.size()));
 	}
 
 	SizeRule countRule(const u64 stride_, const StringView countName_, const u64 capacity_) {

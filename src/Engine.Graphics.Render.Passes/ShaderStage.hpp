@@ -12,6 +12,20 @@ import std;
 #endif
 
 namespace hg::engine::render::graph {
+	/** ASL: the range of one row of a transform over a local box, widened so that rounding never shrinks it. */
+	inline constexpr auto spanOfSource = R"ASL(
+fn spanOf(row: f32vec4, low: f32vec3, high: f32vec3) -> f32vec2 {
+	let a = row.xyz * low;
+	let b = row.xyz * high;
+	let lo = min(a, b);
+	let hi = max(a, b);
+	let size = max(abs(a), abs(b));
+	let pad = (abs(row.w) + size.x + size.y + size.z) * 0.0000004768371582;
+	return f32vec2(row.w + lo.x + lo.y + lo.z - pad, row.w + hi.x + hi.y + hi.z + pad);
+}
+
+)ASL"_asl;
+
 	/** One ASL stage with its interface mirrored onto the intermediate; null if `reader_` lacks `path_` or it does not parse. */
 	[[nodiscard]] Arc<accel::Stage> parseStage(
 		const ShaderReaderRef reader_,

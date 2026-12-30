@@ -72,6 +72,11 @@ export namespace hg::engine::graphics::scene {
 		u32 visibleCapacity = 0u;
 		/** Upper bound of the leaf lists; only tests lower it. */
 		u32 leafLimit = std::numeric_limits<u32>::max();
+		/**
+		 * Geometry ids at or above it are culled. Set by the caller: the size of the geometry entries upload over
+		 * `sizeof(GeometryEntry)`, as `BlockBoundsBody` takes it.
+		 */
+		u32 geometryCount = 0u;
 	};
 
 	[[nodiscard]] CullInputs makeCullInputs(

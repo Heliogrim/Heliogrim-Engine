@@ -60,15 +60,6 @@ fn main() {
 @input (mode = bind, id = "cullClasses", class = storage, access = read) block classes { u32[] values; };
 @input (mode = bind, id = "blocks", class = storage, access = read_write) block nodes { u32[] values; };
 @input (mode = bind, id = "blockBounds", class = push) block params { u32 first; u32 count; u32 geometryCount; };
-fn spanOf(row: f32vec4, low: f32vec3, high: f32vec3) -> f32vec2 {
-	let a = row.xyz * low;
-	let b = row.xyz * high;
-	let lo = min(a, b);
-	let hi = max(a, b);
-	let size = max(abs(a), abs(b));
-	let pad = (abs(row.w) + size.x + size.y + size.z) * 0.0000004768371582;
-	return f32vec2(row.w + lo.x + lo.y + lo.z - pad, row.w + hi.x + hi.y + hi.z + pad);
-}
 fn limitOf(bits: u32) -> u32 {
 	if (bits == 0u || bits > 2139095040u) { return 2139095040u; }
 	return bits;
@@ -218,7 +209,7 @@ EffectRef hg::engine::render::graph::makeSceneScatterEffect() {
 }
 
 EffectRef hg::engine::render::graph::makeSceneBlockBoundsEffect() {
-	return makeComputeEffect("sceneBlockBounds", { blockBoundsSource });
+	return makeComputeEffect("sceneBlockBounds", { spanOfSource, blockBoundsSource });
 }
 
 /**/
