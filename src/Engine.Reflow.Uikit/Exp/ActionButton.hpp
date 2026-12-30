@@ -9,9 +9,9 @@ import Engine.Reflow;
 
 namespace hg::engine::reflow::uikit {
 	/**
-	 * Button which swallows the press and fires on the release of the left mouse button.
+	 * Button which swallows the press and fires on the release of the left mouse button, if it was pressed itself.
 	 */
-	class ActionButton final :
+	class ActionButton :
 		public InheritMeta<ActionButton, Button> {
 	public:
 		using this_type = ActionButton;

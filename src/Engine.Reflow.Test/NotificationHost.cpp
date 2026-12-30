@@ -331,6 +331,9 @@ namespace hg::test {
 
 		const auto up = engine::input::event::MouseButtonEvent { math::ivec2 { 0 }, leftButton, false, 0u };
 		EXPECT_TRUE(card->invokeOnMouseButtonUp(up).isConsumed());
+		EXPECT_EQ(ran, 0);
+		card->state().set(WidgetStateFlagBits::ePress);
+		EXPECT_TRUE(card->invokeOnMouseButtonUp(up).isConsumed());
 		EXPECT_EQ(ran, 1);
 		EXPECT_EQ(history, 0);
 	}
@@ -347,6 +350,7 @@ namespace hg::test {
 		EXPECT_TRUE(center.visible().empty());
 
 		const auto up = engine::input::event::MouseButtonEvent { math::ivec2 { 0 }, leftButton, false, 0u };
+		card->state().set(WidgetStateFlagBits::ePress);
 		card->invokeOnMouseButtonUp(up);
 		EXPECT_EQ(history, 1);
 	}

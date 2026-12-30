@@ -70,7 +70,7 @@ EventReply ToastCard::invokeOnMouseButtonUp(ref<const MouseEvent> event_) {
 	}
 
 	// The click may rebuild the column; copy the hook and touch nothing afterwards.
-	if (const auto click = _primary) {
+	if (const auto click = _primary; click && state().isPressed()) {
 		click();
 	}
 

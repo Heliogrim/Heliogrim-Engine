@@ -22,9 +22,11 @@ EventReply ActionButton::invokeOnMouseButtonUp(ref<const MouseEvent> event_) {
 		return EventReply::unhandled();
 	}
 
+	const auto pressed = state().isPressed();
 	Button::invokeOnMouseButtonUp(event_);
+
 	// The click may tear this button down; copy the hook and touch nothing afterwards.
-	if (const auto click = onClick) {
+	if (const auto click = onClick; click && pressed) {
 		click();
 	}
 	return EventReply::consumed();
