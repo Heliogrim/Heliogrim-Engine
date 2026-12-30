@@ -6,13 +6,13 @@
 #include <Editor.UI.Panel/Kit/KitGalleryPanel.hpp>
 #include <Editor.UI.Theme/EditorTheme.hpp>
 #include <Editor.UI.Theme/EditorTokens.hpp>
+#include <Engine.Reflow.Test/TestWindowManager.hpp>
 #include <Engine.Reflow.Uikit/UikitComponentNames.hpp>
 #include <Engine.Reflow.Uikit/Desc/Surface.hpp>
 #include <Engine.Reflow.Uikit/Exp/ActionButton.hpp>
 #include <Engine.Reflow.Uikit/Molecule/Input/FieldLabel.hpp>
 #include <Engine.Reflow.Uikit/Molecule/Layout/Stack.hpp>
 
-#include "TestWindowManager.hpp"
 #include "WidgetLookup.hpp"
 
 import Editor.UI;

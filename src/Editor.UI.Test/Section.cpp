@@ -7,8 +7,7 @@
 #include <Editor.UI.Theme/EditorTheme.hpp>
 #include <Editor.UI.Theme/EditorTokens.hpp>
 #include <Engine.Common/__macro.hpp>
-
-#include "TestWindowManager.hpp"
+#include <Engine.Reflow.Test/TestWindowManager.hpp>
 
 import Editor.UI;
 import Engine.Common;
