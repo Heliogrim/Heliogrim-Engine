@@ -138,7 +138,8 @@ void uikit::buildFieldContent(
 	ref<InputBase> input_,
 	ref<Stack> content_,
 	mref<sptr<Text>> value_,
-	mref<sptr<Text>> unit_
+	mref<sptr<Text>> unit_,
+	sptr<Widget> leading_
 ) {
 
 	content_.getLayoutAttributes().update<engine::reflow::attr::BoxLayout::placement>(ReflowPlacement::eMiddleLeft);
@@ -155,6 +156,15 @@ void uikit::buildFieldContent(
 	row->set<attr::BoxLayout::heightGrow>(1.F);
 	row->set<attr::FlexLayout::colGap>(0.F);
 	row->set<attr::FlexLayout::align>(ReflowAlignment::eCenter);
+
+	if (leading_ != nullptr) {
+		// The row centres its children, so only a box of its own can hand the full height to the leading part
+		auto slot = make_sptr<HorizontalLayout>();
+		slot->set<attr::BoxLayout::heightGrow>(1.F);
+		slot->set<attr::BoxLayout::widthShrink>(0.F);
+		slot->addChild(hg::move(leading_));
+		row->addChild(hg::move(slot));
+	}
 
 	row->addChild(makeSpacer(UikitComponentNames::fieldPad));
 	row->addChild(hg::move(value_));

@@ -194,5 +194,8 @@ namespace hg::engine::reflow::uikit {
 
 	/**/
 
-	[[nodiscard]] extern SharedPtr<InputFloat> makeInputFloat(const StringView unit_ = {});
+	[[nodiscard]] extern SharedPtr<InputFloat> makeInputFloat(
+		const StringView unit_ = {},
+		SharedPtr<Widget> leading_ = nullptr
+	);
 }
