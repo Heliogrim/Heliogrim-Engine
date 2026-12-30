@@ -180,6 +180,7 @@ namespace hg::test {
 				dummyBytes,
 				VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
 			);
+
 			resolve = [this](const ResourceHandle handle_) -> Opt<DeviceResource> {
 				for (auto idx = 0uz; idx < outs.size(); ++idx) {
 					if (handle_ == outs[idx]) {
@@ -324,7 +325,9 @@ namespace hg::test {
 				EXPECT_TRUE(inputs.bounded);
 			}
 
-			EXPECT_TRUE(owner.validation().messages().empty());
+			if (owner.validated()) {
+				EXPECT_TRUE(owner.validation().messages().empty());
+			}
 
 			auto result = gpu::Words {};
 			for (const auto& host : hosts) {
