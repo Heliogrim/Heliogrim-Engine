@@ -7,6 +7,7 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 import Engine.Graphics;
+import Engine.Graphics.Render.Passes;
 import Engine.Graphics.RenderGraph;
 import Engine.Graphics.RenderGraph.Device;
 import Engine.Graphics.RenderGraph.Renderer;
@@ -37,6 +38,8 @@ namespace hg::test::gpu {
 		/** The whole visible buffer of the batch and one count per view of the batch; only with a scene. */
 		Vector<engine::graphics::scene::VisibleInstance> visible {};
 		Vector<engine::graphics::scene::VisibleCount> counts {};
+		/** One per view of the batch; only with a scene and `CullChecks::eCount`. */
+		Vector<engine::graphics::scene::CullCounters> counters {};
 	};
 
 	/** Submits one frame of the graph and waits for it. Aborts on a hang or a lost device. */
@@ -106,7 +109,8 @@ namespace hg::test::gpu {
 			ref<const engine::graphics::scene::CullInputs> inputs_,
 			const std::span<const engine::graphics::scene::InstanceBlock> blocks_,
 			const u32 markCount_,
-			const ptr<const CullScene> scene_ = nullptr
+			const ptr<const CullScene> scene_ = nullptr,
+			const engine::render::graph::CullChecks checks_ = engine::render::graph::CullChecks::eNone
 		);
 	};
 }

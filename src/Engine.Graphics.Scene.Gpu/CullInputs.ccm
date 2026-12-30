@@ -45,12 +45,27 @@ export namespace hg::engine::graphics::scene {
 		u32 dropped = 0u;
 	};
 
+	/**
+	 * Written by the counting variant of the instance cull, one per view record. The first five count the instances of
+	 * listed nodes the view rejected, by the first failing test; `duplicates` counts entries the view got again.
+	 */
+	struct CullCounters {
+		u32 flags = 0u;
+		u32 layers = 0u;
+		u32 distance = 0u;
+		u32 volume = 0u;
+		u32 size = 0u;
+		u32 duplicates = 0u;
+		std::array<u32, 2> reserved {};
+	};
+
 	static_assert(sizeof(CullViewRange) == 8uz);
 	static_assert(sizeof(CullLeaf) == 8uz);
 	static_assert(sizeof(CullArgs) == 32uz);
 	static_assert(offsetof(CullArgs, groups) == 16uz);
 	static_assert(sizeof(VisibleInstance) == 8uz);
 	static_assert(sizeof(VisibleCount) == 8uz);
+	static_assert(sizeof(CullCounters) == 32uz);
 
 	struct CullBatch {
 		u32 viewGroup = 0u;
@@ -77,6 +92,8 @@ export namespace hg::engine::graphics::scene {
 		 * `sizeof(GeometryEntry)`, as `BlockBoundsBody` takes it.
 		 */
 		u32 geometryCount = 0u;
+		/** Instance slots of the tables. Set by the caller; only the counting variant reads it. */
+		u32 instanceCount = 0u;
 	};
 
 	[[nodiscard]] CullInputs makeCullInputs(

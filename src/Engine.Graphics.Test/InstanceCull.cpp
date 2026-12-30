@@ -40,7 +40,9 @@ namespace hg::test {
 	TEST(InstanceCull, ShaderParses) {
 		using namespace hg::engine::accel::lang::ir;
 
-		for (const auto& effect : { makeCullNodesEffect(), makeCullInstancesEffect() }) {
+		for (const auto& effect : {
+			makeCullNodesEffect(), makeCullInstancesEffect(), makeCullInstancesEffect(CullChecks::eCount)
+		}) {
 			ASSERT_TRUE(effect != nullptr);
 			ASSERT_EQ(effect->getStages().size(), 1uz);
 			auto lowered = lowerReferences(*effect->getStages()[0]->getIntermediate()->ir);
@@ -59,55 +61,64 @@ namespace hg::test {
 	}
 
 	TEST(InstanceCull, BindingsResolve) {
-		auto inputs = CullInputs {};
-		auto graph = ExpandedGraph {};
-		auto builder = BlockBuilder { graph.declaration };
-		const auto tables = declareTables(builder);
-		declareInstanceCull(builder, 3u, tables, makeCullNodesEffect(), makeCullInstancesEffect(), &inputs);
+		for (const auto checks : { CullChecks::eNone, CullChecks::eCount }) {
+			auto inputs = CullInputs {};
+			auto graph = ExpandedGraph {};
+			auto builder = BlockBuilder { graph.declaration };
+			const auto tables = declareTables(builder);
+			declareInstanceCull(
+				builder, 3u, tables, makeCullNodesEffect(), makeCullInstancesEffect(checks), &inputs, checks
+			);
 
-		auto source = StageInterfaces {};
-		for (const auto& diagnostic : bind(graph, source)) {
-			ADD_FAILURE() << diagnostic.message();
-		}
-
-		const auto& decl = graph.declaration;
-		ASSERT_EQ(decl.passes.size(), 7uz);
-		const auto boundOf = [&decl](const size_t pass_) {
-			auto bound = Vector<std::pair<String, String>> {};
-			for (const auto& entry : decl.passes[pass_].resolved) {
-				bound.emplace_back(entry.id, decl.resources[entry.view.handle.index].name);
+			auto source = StageInterfaces {};
+			for (const auto& diagnostic : bind(graph, source)) {
+				ADD_FAILURE() << diagnostic.message();
 			}
 
-			std::ranges::sort(bound);
-			return bound;
-		};
+			const auto& decl = graph.declaration;
+			ASSERT_EQ(decl.passes.size(), 7uz);
+			const auto boundOf = [&decl](const size_t pass_) {
+				auto bound = Vector<std::pair<String, String>> {};
+				for (const auto& entry : decl.passes[pass_].resolved) {
+					bound.emplace_back(entry.id, decl.resources[entry.view.handle.index].name);
+				}
 
-		const auto same = [](const StringView name_) { return std::pair { String { name_ }, String { name_ } }; };
-
-		for (auto b = 0u; b < 3u; ++b) {
-			const auto indexed = [&same, b](const StringView name_) {
-				return std::pair { same(name_).first, String { std::format("{}{}", name_, b) } };
+				std::ranges::sort(bound);
+				return bound;
 			};
 
-			auto nodes = Vector<std::pair<String, String>> {
-				indexed(cullArgs), indexed(cullLeaves), same(cullEscapedNodes), same(cullRoots), same(cullViews),
-				same("sceneInstanceBlocks")
-			};
+			const auto same = [](const StringView name_) { return std::pair { String { name_ }, String { name_ } }; };
 
-			std::ranges::sort(nodes);
-			EXPECT_EQ(boundOf(1uz + 2uz * b), nodes);
+			for (auto b = 0u; b < 3u; ++b) {
+				const auto indexed = [&same, b](const StringView name_) {
+					return std::pair { same(name_).first, String { std::format("{}{}", name_, b) } };
+				};
 
-			auto instances = Vector<std::pair<String, String>> {
-				indexed(cullArgs), indexed(cullLeaves), indexed(cullVisible), same(cullEscapedNodes), same(cullViews),
-				same(cullViewRanges), same(cullVisibleCounts)
-			};
+				auto nodes = Vector<std::pair<String, String>> {
+					indexed(cullArgs), indexed(cullLeaves), same(cullEscapedNodes), same(cullRoots), same(cullViews),
+					same("sceneInstanceBlocks")
+				};
 
-			for (const auto name : tableNames) {
-				instances.push_back(same(name));
+				std::ranges::sort(nodes);
+				EXPECT_EQ(boundOf(1uz + 2uz * b), nodes);
+
+				auto instances = Vector<std::pair<String, String>> {
+					indexed(cullArgs), indexed(cullLeaves), indexed(cullVisible), same(cullEscapedNodes), same(cullViews),
+					same(cullViewRanges), same(cullVisibleCounts)
+				};
+
+				for (const auto name : tableNames) {
+					instances.push_back(same(name));
+				}
+
+				if (checks == CullChecks::eCount) {
+					instances.push_back(same(cullCounters));
+					instances.push_back(same(cullSeen));
+				}
+
+				std::ranges::sort(instances);
+				EXPECT_EQ(boundOf(2uz + 2uz * b), instances);
 			}
-
-			std::ranges::sort(instances);
-			EXPECT_EQ(boundOf(2uz + 2uz * b), instances);
 		}
 	}
 
@@ -150,12 +161,18 @@ namespace hg::test {
 	}
 
 	TEST(InstanceCull, DeclaresThePassesAndItsBuffers) {
-		for (const auto batchCount : { 1u, 3u }) {
+		for (const auto [batchCount, checks] : {
+			std::pair { 1u, CullChecks::eNone }, std::pair { 3u, CullChecks::eNone },
+			std::pair { 1u, CullChecks::eCount }, std::pair { 3u, CullChecks::eCount }
+		}) {
+			const auto counted = checks == CullChecks::eCount;
 			auto inputs = CullInputs {};
 			auto decl = Declaration {};
 			auto builder = BlockBuilder { decl };
 			const auto tables = declareTables(builder);
-			declareInstanceCull(builder, batchCount, tables, makeCullNodesEffect(), makeCullInstancesEffect(), &inputs);
+			declareInstanceCull(
+				builder, batchCount, tables, makeCullNodesEffect(), makeCullInstancesEffect(checks), &inputs, checks
+			);
 
 			EXPECT_TRUE(decl.diagnostics.empty());
 			ASSERT_EQ(decl.passes.size(), 1uz + 2uz * batchCount);
@@ -178,6 +195,11 @@ namespace hg::test {
 			};
 
 			expected.insert(expected.begin(), tableNames.begin(), tableNames.end());
+			if (counted) {
+				expected.emplace_back(cullCounters);
+				expected.emplace_back(cullSeen);
+			}
+
 			for (auto b = 0u; b < batchCount; ++b) {
 				for (const auto prefix : { cullLeaves, cullArgs, cullVisible }) {
 					expected.emplace_back(std::format("{}{}", prefix, b));
@@ -199,6 +221,11 @@ namespace hg::test {
 				filled.emplace_back(std::format("{}{}", cullArgs, b));
 			}
 
+			if (counted) {
+				filled.emplace_back(cullCounters);
+				filled.emplace_back(cullSeen);
+			}
+
 			EXPECT_EQ(written, filled);
 		}
 	}
@@ -209,10 +236,11 @@ namespace hg::test {
 		inputs.roots.resize(3uz);
 		inputs.escaped.resize(4uz);
 		inputs.visibleCapacity = 5u;
+		inputs.instanceCount = 33u;
 
 		auto decl = Declaration {};
 		auto builder = BlockBuilder { decl };
-		declareInstanceCull(builder, 2u, declareTables(builder), nullptr, nullptr, &inputs);
+		declareInstanceCull(builder, 2u, declareTables(builder), nullptr, nullptr, &inputs, CullChecks::eCount);
 
 		auto counted = 0u;
 		for (const auto& resource : decl.resources) {
@@ -224,12 +252,15 @@ namespace hg::test {
 		}
 
 		// all but the arguments of the two batches
-		EXPECT_EQ(counted, 9u);
+		EXPECT_EQ(counted, 11u);
 
 		EXPECT_EQ(instanceCullCount(inputs, cullViews), 2uLL);
 		EXPECT_EQ(instanceCullCount(inputs, cullRoots), 3uLL);
 		EXPECT_EQ(instanceCullCount(inputs, cullEscapedNodes), 4uLL);
 		EXPECT_EQ(instanceCullCount(inputs, cullVisible), 5uLL);
+		EXPECT_EQ(instanceCullCount(inputs, cullCounters), 2uLL);
+		// two words of 32 slots for each of the two views
+		EXPECT_EQ(instanceCullCount(inputs, cullSeen), 4uLL);
 		EXPECT_EQ(instanceCullCount(inputs, "unknown"), 0uLL);
 	}
 }

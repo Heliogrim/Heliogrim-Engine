@@ -157,6 +157,29 @@ fn main() {
 }
 )ASL"_asl;
 
+	// Put in front of cullInstancesSource; without checks no binding and no memory access is added.
+	constexpr auto cullNoChecksSource = R"ASL(
+fn reject(view: u32, reason: u32) { return; }
+fn checkUnique(view: u32, slot: u32, wordsPerView: u32) { return; }
+)ASL"_asl;
+
+	// A reason is the member index in CullCounters. The word bound keeps a wrong instanceCount inside its view.
+	constexpr auto cullCountSource = R"ASL(
+@input (mode = bind, id = "cullCounters", class = storage, access = read_write) block counters { u32[] values; };
+@input (mode = bind, id = "cullSeen", class = storage, access = read_write) block seenBits { u32[] values; };
+fn reject(view: u32, reason: u32) {
+	atomic_add(counters.values[view * 8u + reason], 1u);
+}
+fn checkUnique(view: u32, slot: u32, wordsPerView: u32) {
+	let word = slot / 32u;
+	if (word < wordsPerView) {
+		let bit = 1u << (slot % 32u);
+		let old = atomic_or(seenBits.values[view * wordsPerView + word], bit);
+		if ((old & bit) != 0u) { atomic_add(counters.values[view * 8u + 5u], 1u); }
+	}
+}
+)ASL"_asl;
+
 	// The cell size 256 mirrors `cell::defaultLeafSize`.
 	constexpr auto cullInstancesSource = R"ASL(
 @input (mode = bind, id = "sceneInstanceTransform", class = storage, access = read) block transforms { u32[] values; };
@@ -171,7 +194,7 @@ fn main() {
 @input (mode = bind, id = "cullVisibleCounts", class = storage, access = read_write) block counts { u32[] values; };
 @input (mode = bind, id = "cullVisible", class = storage, access = write) block visible { u32[] values; };
 @input (mode = bind, id = "cullInstances", class = push) block params {
-	u32 view; u32 viewGroup; u32 passBits; u32 drawBase; u32 flags; u32 leafCapacity; u32 geometryCount; u32 reserved;
+	u32 view; u32 viewGroup; u32 passBits; u32 drawBase; u32 flags; u32 leafCapacity; u32 geometryCount; u32 wordsPerView;
 };
 fn transformRow(at: u32) -> f32vec4 {
 	return f32vec4(
@@ -198,11 +221,21 @@ fn cullInstance(slot: u32, indirect: bool, leafMask: u32) {
 	let at = slot * 8u;
 	let geometry = refs.values[at];
 	let flags = refs.values[at + 2u];
-	if ((flags & 1u) == 0u || geometry >= params.geometryCount) { return; }
+	let viewCount = min((params.passBits >> 8u) & 63u, 32u);
+	if ((flags & 1u) == 0u || geometry >= params.geometryCount) {
+		// an escaped instance in a direct block belongs to another node
+		if (indirect || (flags & 16u) == 0u) {
+			for (let v = 0u; v < viewCount; ++v) {
+				if ((leafMask & (1u << v)) != 0u) { reject(params.view + v, 0u); }
+			}
+		}
+
+		return;
+	}
+
 	if (!indirect && (flags & 16u) != 0u) { return; }
 
 	let layers = refs.values[at + 4u];
-	let viewCount = min((params.passBits >> 8u) & 63u, 32u);
 	let mask = 0u;
 	for (let v = 0u; v < viewCount; ++v) {
 		if ((leafMask & (1u << v)) != 0u) {
@@ -212,6 +245,10 @@ fn cullInstance(slot: u32, indirect: bool, leafMask: u32) {
 			let included = (layers & views.values[record + 108u]) != 0u;
 			if (casts && included && (layers & views.values[record + 109u]) == 0u) {
 				mask = mask | (1u << v);
+			} else {
+				let reason = 1u;
+				if (!casts) { reason = 0u; }
+				reject(params.view + v, reason);
 			}
 		}
 	}
@@ -263,7 +300,12 @@ fn cullInstance(slot: u32, indirect: bool, leafMask: u32) {
 				seen = !beyondDistance(record, rel, extent, error, distanceLimit * viewFloat(record + 110u));
 			}
 
-			if (seen) { seen = insideVolume(record, rel, extent, error); }
+			if (!seen) { reject(params.view + v, 2u); }
+			if (seen) {
+				seen = insideVolume(record, rel, extent, error);
+				if (!seen) { reject(params.view + v, 3u); }
+			}
+
 			if (seen) {
 				let projected = radius * viewFloat(record + 103u);
 
@@ -277,7 +319,11 @@ fn cullInstance(slot: u32, indirect: bool, leafMask: u32) {
 				if (inside || projected >= minScreenSize * viewFloat(record + 111u) * divisor) {
 					let projectedSize = projected / max(divisor, 0.000001);
 					let lod = selectLod(geometry, projectedSize, viewFloat(record + 112u), lodBias);
+
+					checkUnique(params.view + v, slot, params.wordsPerView);
 					emit(params.view + v, slot, lod);
+				} else {
+					reject(params.view + v, 4u);
 				}
 			}
 		}
@@ -313,6 +359,10 @@ fn main() {
 		ResourceHandle roots {};
 		ResourceHandle escaped {};
 		ResourceHandle visibleCounts {};
+		CullChecks checks = CullChecks::eNone;
+		/** Both only with `CullChecks::eCount`. */
+		ResourceHandle counters {};
+		ResourceHandle seen {};
 		Vector<ResourceHandle> leaves {};
 		Vector<ResourceHandle> args {};
 		Vector<ResourceHandle> visible {};
@@ -371,6 +421,8 @@ fn main() {
 
 	[[nodiscard]] u32 leafCapacityOf(ref<const CullInputs> inputs_) noexcept;
 
+	[[nodiscard]] u32 seenWordsOf(ref<const CullInputs> inputs_) noexcept;
+
 	[[nodiscard]] SizeRule countRule(const u64 stride_, const StringView countName_, const u64 capacity_);
 }
 
@@ -391,6 +443,14 @@ u64 hg::engine::render::graph::instanceCullCount(ref<const CullInputs> inputs_, 
 		return inputs_.visibleCapacity;
 	}
 
+	if (name_ == cullCounters) {
+		return inputs_.views.size();
+	}
+
+	if (name_ == cullSeen) {
+		return static_cast<u64>(inputs_.views.size()) * seenWordsOf(inputs_);
+	}
+
 	return 0uLL;
 }
 
@@ -398,8 +458,12 @@ EffectRef hg::engine::render::graph::makeCullNodesEffect() {
 	return makeComputeEffect("cullNodes", { cullViewSource, cullNodesSource });
 }
 
-EffectRef hg::engine::render::graph::makeCullInstancesEffect() {
-	return makeComputeEffect("cullInstances", { cullViewSource, spanOfSource, cullInstancesSource });
+EffectRef hg::engine::render::graph::makeCullInstancesEffect(const CullChecks checks_) {
+	const auto counted = checks_ == CullChecks::eCount;
+	return makeComputeEffect(
+		counted ? "cullInstancesCounted" : "cullInstances",
+		{ cullViewSource, counted ? cullCountSource : cullNoChecksSource, spanOfSource, cullInstancesSource }
+	);
 }
 
 void hg::engine::render::graph::declareInstanceCull(
@@ -408,7 +472,8 @@ void hg::engine::render::graph::declareInstanceCull(
 	ref<const CullSceneTables> tables_,
 	EffectRef nodes_,
 	EffectRef instances_,
-	const nmpt<const CullInputs> inputs_
+	const nmpt<const CullInputs> inputs_,
+	const CullChecks checks_
 ) {
 	const auto buffer = [&builder_](const StringView name_, const SizeRule size_) {
 		return builder_.resource(name_, BufferDesc { .size = size_ }, Lifetime::eTransient);
@@ -422,6 +487,12 @@ void hg::engine::render::graph::declareInstanceCull(
 	handles.escaped = buffer(cullEscapedNodes, countRule(sizeof(CullNode), cullEscapedNodes, 16uLL));
 
 	handles.visibleCounts = buffer(cullVisibleCounts, countRule(sizeof(VisibleCount), cullViews, maxBatchViews));
+
+	handles.checks = checks_;
+	if (checks_ == CullChecks::eCount) {
+		handles.counters = buffer(cullCounters, countRule(sizeof(CullCounters), cullCounters, maxBatchViews));
+		handles.seen = buffer(cullSeen, countRule(sizeof(u32), cullSeen, 1024uLL));
+	}
 
 	for (auto b = 0u; b < batchCount_; ++b) {
 		// the leaf and visible lists get their first write from the culling passes
@@ -448,6 +519,11 @@ void hg::engine::render::graph::declareInstanceCull(
 
 	for (const auto handle : handles.args) {
 		prepare.writes(handle, Access::eTransferDst);
+	}
+
+	if (checks_ == CullChecks::eCount) {
+		prepare.writes(handles.counters, Access::eTransferDst);
+		prepare.writes(handles.seen, Access::eTransferDst);
 	}
 
 	for (auto b = 0u; b < batchCount_; ++b) {
@@ -500,6 +576,14 @@ void hg::engine::render::graph::declareInstanceCull(
 
 		instances.writes(handles.visible[b], Access::eStorageWrite);
 		instances.bind(cullVisible, handles.visible[b]);
+
+		if (checks_ == CullChecks::eCount) {
+			instances.writes(handles.counters, Access::eAtomic);
+			instances.bind(cullCounters, handles.counters);
+
+			instances.writes(handles.seen, Access::eAtomic);
+			instances.bind(cullSeen, handles.seen);
+		}
 	}
 }
 
@@ -527,6 +611,12 @@ namespace {
 
 		if (not inputs->views.empty()) {
 			commands.fillBuffer(handles.visibleCounts, 0uLL, inputs->views.size() * sizeof(VisibleCount));
+			if (handles.checks == CullChecks::eCount) {
+				commands.fillBuffer(handles.counters, 0uLL, inputs->views.size() * sizeof(CullCounters));
+				if (seenWordsOf(*inputs) != 0u) {
+					commands.fillBuffer(handles.seen, 0uLL, instanceCullCount(*inputs, cullSeen) * sizeof(u32));
+				}
+			}
 		}
 
 		// Disjoint ranges: a second fill over the first one would need a barrier inside the pass.
@@ -576,7 +666,7 @@ namespace {
 			.view = views.firstView,
 			.viewGroup = views.viewGroup,
 			.pass = views.viewCount << 8u,
-			.user = { leafCapacityOf(*inputs), inputs->geometryCount, 0u }
+			.user = { leafCapacityOf(*inputs), inputs->geometryCount, seenWordsOf(*inputs) }
 		};
 
 		auto& commands = context_.commands();
@@ -591,6 +681,10 @@ namespace {
 
 	u32 leafCapacityOf(ref<const CullInputs> inputs_) noexcept {
 		return std::min(inputs_.leafLimit, static_cast<u32>(inputs_.roots.size()));
+	}
+
+	u32 seenWordsOf(ref<const CullInputs> inputs_) noexcept {
+		return inputs_.instanceCount / 32u + (inputs_.instanceCount % 32u != 0u ? 1u : 0u);
 	}
 
 	SizeRule countRule(const u64 stride_, const StringView countName_, const u64 capacity_) {
