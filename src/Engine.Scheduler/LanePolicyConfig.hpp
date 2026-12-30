@@ -21,6 +21,9 @@ namespace hg::engine::scheduler {
 		/** A Frame task waiting longer than this while lower work runs raises the reserve at once (demand mode). */
 		u32 frameWaitLimitMicros = 250uL;
 
+		/** How long a worker leaves Frame work to the other cache group before it takes it. */
+		u32 cacheGroupHelpMicros = 20uL;
+
 	public:
 		[[nodiscard]] static LanePolicyConfig fromConfig(ref<const ::hg::engine::Config> config_);
 	};

@@ -13,6 +13,10 @@
 
 #include <Engine.Common/__macro.hpp>
 
+#if defined(_M_X64) || defined(_M_IX86) || defined(__x86_64__) || defined(__i386__)
+#include <immintrin.h>
+#endif
+
 import Engine.Asserts;
 import Engine.Common;
 import Engine.Logging;
@@ -25,6 +29,11 @@ namespace {
 	constexpr u64 interactiveIdx = static_cast<u64>(Lane::eInteractive);
 	constexpr u64 backgroundIdx = static_cast<u64>(Lane::eBackground);
 	static_assert(frameIdx == 0uLL && interactiveIdx == 1uLL && backgroundIdx == 2uLL, "lower lanes follow the Frame lane");
+
+	/** The Frame queue of the second cache group. */
+	constexpr u64 awayIdx = laneCount;
+
+	u64 indexOf(const CacheGroup group_) noexcept;
 
 	Schedule::time_point::rep ticksOf(const u32 micros_) noexcept;
 
@@ -41,7 +50,7 @@ Schedule::~Schedule() {
 	tidy();
 }
 
-void Schedule::setup(const u32 workers_, ref<const LanePolicyConfig> config_) {
+void Schedule::setup(const u32 workers_, ref<const LanePolicyConfig> config_, const u32 awayWorkers_) {
 	for (auto& workSet : _workSets) {
 		::hg::assertd(not workSet);
 		workSet = make_uptr<FifoWorkSet>();
@@ -62,6 +71,11 @@ void Schedule::setup(const u32 workers_, ref<const LanePolicyConfig> config_) {
 	}
 	_reserve.store(targetReserve(), std::memory_order::relaxed);
 	_lastRoll.store(now, std::memory_order::relaxed);
+
+	_awayWorkers = awayWorkers_;
+	::hg::assertd(_awayWorkers < _workers);
+	_idle[indexOf(CacheGroup::eFirst)].store(_workers - _awayWorkers, std::memory_order::relaxed);
+	_idle[indexOf(CacheGroup::eSecond)].store(_awayWorkers, std::memory_order::relaxed);
 }
 
 void Schedule::tidy() {
@@ -70,25 +84,54 @@ void Schedule::tidy() {
 	}
 }
 
-u32 Schedule::epoch() const noexcept {
-	return _pushEpoch.load(std::memory_order::acquire);
+CacheGroup Schedule::cacheGroupOf(const u32 slot_) const noexcept {
+	return _awayWorkers != 0uL && slot_ >= _workers - _awayWorkers ? CacheGroup::eSecond : CacheGroup::eFirst;
+}
+
+u32 Schedule::epoch(const CacheGroup group_) const noexcept {
+	return (group_ == CacheGroup::eSecond ? _awayEpoch : _pushEpoch).load(std::memory_order::acquire);
 }
 
 u64 Schedule::queued() const noexcept {
 	u64 sum = 0uLL;
-	for (const auto& depth : _depth) {
-		sum += depth.load(std::memory_order::acquire);
+	for (u64 laneIdx = frameIdx; laneIdx < laneCount; ++laneIdx) {
+		sum += _depth[laneIdx].load(std::memory_order::acquire);
+	}
+	if (_awayWorkers != 0uL) {
+		sum += _depth[awayIdx].load(std::memory_order::acquire);
 	}
 	return sum;
 }
 
 u64 Schedule::queued(const Lane lane_) const noexcept {
-	return _depth[static_cast<u64>(lane_)].load(std::memory_order::acquire);
+	auto sum = _depth[static_cast<u64>(lane_)].load(std::memory_order::acquire);
+	if (lane_ == Lane::eFrame && _awayWorkers != 0uL) {
+		sum += _depth[awayIdx].load(std::memory_order::acquire);
+	}
+	return sum;
 }
 
-void Schedule::wakeOne() noexcept {
+void Schedule::wakeOne(const u64 queue_) noexcept {
 	_wakeCalls.fetch_add(1uLL, std::memory_order::relaxed);
-	WakeByAddressSingle(&_pushEpoch);
+	if (_awayWorkers == 0uL) {
+		WakeByAddressSingle(&_pushEpoch);
+		return;
+	}
+
+	const auto wanted = wantedBy(queue_);
+	const auto other = wanted == CacheGroup::eFirst ? CacheGroup::eSecond : CacheGroup::eFirst;
+
+	// seq_cst: pairs with park, which counts itself and then reads the depths and the reserve
+	const auto parked = _parked[indexOf(wanted)].load(std::memory_order::seq_cst) != 0uL;
+	if (parked) {
+		WakeByAddressSingle(&epochWord(wanted));
+	}
+
+	if (not parked || queuedFor(queue_) > _idle[indexOf(wanted)].load(std::memory_order::relaxed)) {
+		// a worker of that group about to sleep misses a wake that does not move its word
+		epochWord(other).fetch_add(1uL, std::memory_order::release);
+		WakeByAddressSingle(&epochWord(other));
+	}
 }
 
 u64 Schedule::wakeCalls() const noexcept {
@@ -98,16 +141,36 @@ u64 Schedule::wakeCalls() const noexcept {
 void Schedule::wakeAll() noexcept {
 	_pushEpoch.fetch_add(1uL, std::memory_order::release);
 	WakeByAddressAll(&_pushEpoch);
+	if (_awayWorkers != 0uL) {
+		_awayEpoch.fetch_add(1uL, std::memory_order::release);
+		WakeByAddressAll(&_awayEpoch);
+	}
 }
 
-void Schedule::waitForWork(u32 seen_, const u32 timeoutMillis_) noexcept {
+void Schedule::waitForWork(u32 seen_, const u32 timeoutMillis_, const CacheGroup group_) noexcept {
 	static_assert(parkForever == INFINITE);
 	if (timeoutMillis_ == 0uL) {
 		// zero is the parker guard while a Frame push is in flight: yield so a pre-empted pusher or lock holder runs
 		std::this_thread::yield();
 		return;
 	}
-	WaitOnAddress(&_pushEpoch, &seen_, sizeof(u32), timeoutMillis_);
+	WaitOnAddress(&epochWord(group_), &seen_, sizeof(u32), timeoutMillis_);
+}
+
+void Schedule::park(const u32 seen_, const CacheGroup group_) noexcept {
+
+	// bounded while lower work is queued (a floor only falls due for a worker that pops);
+	// skipped while a Frame push is in flight
+	if (_awayWorkers == 0uL) {
+		waitForWork(seen_, parkTimeoutMillis(std::chrono::steady_clock::now()));
+		return;
+	}
+
+	auto& parked = _parked[indexOf(group_)];
+	// seq_cst: counted before the depths are read, wakeOne reads the count after the push
+	parked.fetch_add(1uL, std::memory_order::seq_cst);
+	waitForWork(seen_, parkTimeoutMillis(std::chrono::steady_clock::now()), group_);
+	parked.fetch_sub(1uL, std::memory_order::seq_cst);
 }
 
 bool Schedule::push(const non_owning_rptr<const task::TaskDelegate> task_, const bool wake_) {
@@ -120,22 +183,37 @@ bool Schedule::push(const non_owning_rptr<const task::TaskDelegate> task_, const
 		task_->queuedAt = std::chrono::steady_clock::now();
 	}
 
-	// Count first: a worker may pop right after the insert, and its fetch_sub must not wrap below zero.
-	// seq_cst: rollFrame reads the lower depth after its reserve store; see pop's lower step.
-	const auto depth = _depth[laneIdx].fetch_add(1uLL, std::memory_order::seq_cst) + 1uLL;
-	if (lane == Lane::eFrame) {
-		raiseTo(_framePeak, static_cast<u32>(depth) + _frameRunning.load(std::memory_order::relaxed));
+	auto queue = laneIdx;
+	if (_awayWorkers != 0uL) {
+		// stamped on every lane, so a promoted task keeps its group
+		if (task_->cacheGroup == CacheGroup::eInherit) {
+			task_->cacheGroup = resolveCacheGroup(CacheGroup::eInherit);
+		}
+		if (lane == Lane::eFrame && task_->cacheGroup == CacheGroup::eSecond) {
+			queue = awayIdx;
+		}
 	}
 
-	if (not _workSets[laneIdx]->push(task_)) {
-		_depth[laneIdx].fetch_sub(1uLL, std::memory_order::acq_rel);
+	// Count first: a worker may pop right after the insert, and its fetch_sub must not wrap below zero.
+	// seq_cst: rollFrame reads the lower depth after its reserve store; see pop's lower step.
+	const auto depth = _depth[queue].fetch_add(1uLL, std::memory_order::seq_cst) + 1uLL;
+	if (lane == Lane::eFrame) {
+		auto frames = depth;
+		if (_awayWorkers != 0uL) {
+			frames += _depth[queue == frameIdx ? awayIdx : frameIdx].load(std::memory_order::relaxed);
+		}
+		raiseTo(_framePeak, static_cast<u32>(frames) + _frameRunning.load(std::memory_order::relaxed));
+	}
+
+	if (not _workSets[queue]->push(task_)) {
+		_depth[queue].fetch_sub(1uLL, std::memory_order::acq_rel);
 		return false;
 	}
 
-	_pushEpoch.fetch_add(1uL, std::memory_order::release);
+	epochWord(wantedBy(queue)).fetch_add(1uL, std::memory_order::release);
 	// tree rule: a worker push wakes one peer only when it fills an empty lane, the cascade spreads the rest
 	if (wake_ && (not thread::self::isWorker() || depth == 1uLL)) {
-		wakeOne();
+		wakeOne(queue);
 	}
 	return true;
 }
@@ -201,44 +279,36 @@ bool Schedule::pushBoostable(
 }
 
 bool Schedule::takeable(const time_point now_) const noexcept {
-	if (_depth[frameIdx].load(std::memory_order::relaxed) != 0uLL) {
-		return true;
-	}
-
-	const auto now = now_.time_since_epoch().count();
-	bool lower = false;
-	for (u64 laneIdx = interactiveIdx; laneIdx < laneCount; ++laneIdx) {
-		if (_depth[laneIdx].load(std::memory_order::relaxed) == 0uLL) {
-			continue;
-		}
-
-		lower = true;
-		const auto floor = ticksOf(laneIdx == interactiveIdx ? _config.interactiveFloorMicros : _config.backgroundFloorMicros);
-		if (now - _lastStart[laneIdx - interactiveIdx].load(std::memory_order::relaxed) >= floor) {
-			return true;
-		}
-	}
-
-	return lower && _lowerRunning.load(std::memory_order::relaxed) < _workers - effectiveReserve(now_);
+	return takeableQueue(now_).has_value();
 }
 
-void Schedule::cascade(const time_point now_) noexcept {
+void Schedule::cascade(const time_point now_, const CacheGroup group_) noexcept {
+	if (_awayWorkers != 0uL) {
+		_idle[indexOf(group_)].fetch_sub(1uL, std::memory_order::relaxed);
+	}
+
 	// two wakes per pop: the woken peers cascade in turn, so a burst reaches every worker in log steps
-	if (takeable(now_)) {
-		wakeOne();
-		wakeOne();
+	if (const auto queue = takeableQueue(now_); queue.has_value()) {
+		wakeOne(*queue);
+		wakeOne(*queue);
 	}
 }
 
-void Schedule::wakeAfterSubmit(const u32 pushed_) noexcept {
+void Schedule::wakeAfterSubmit(const u32 pushed_, const CacheGroup group_) noexcept {
+	const auto queue = _awayWorkers != 0uL && group_ == CacheGroup::eSecond ? awayIdx : frameIdx;
 	// a dispatching worker pops one of the pushed tasks itself and the cascade spreads the rest
 	const u32 wakes = thread::self::isWorker() ? std::min<u32>(pushed_ - std::min<u32>(pushed_, 1uL), 1uL) : pushed_;
 	for (u32 i = 0; i < wakes; ++i) {
-		wakeOne();
+		wakeOne(queue);
 	}
 }
 
-bool Schedule::pop(const time_point now_, ref<non_owning_rptr<const task::TaskDelegate>> task_, ref<Lane> lane_) {
+bool Schedule::pop(
+	const time_point now_,
+	ref<non_owning_rptr<const task::TaskDelegate>> task_,
+	ref<Lane> lane_,
+	const CacheGroup group_
+) {
 
 	const auto now = now_.time_since_epoch().count();
 
@@ -271,12 +341,26 @@ bool Schedule::pop(const time_point now_, ref<non_owning_rptr<const task::TaskDe
 
 	/**/
 
-	// Frame
-	if (_workSets[frameIdx]->pop(task_)) {
+	// Frame, the own group's queue first
+	auto queue = _awayWorkers != 0uL && group_ == CacheGroup::eSecond ? awayIdx : frameIdx;
+	auto popped = _workSets[queue]->pop(task_);
+	if (not popped && _awayWorkers != 0uL) {
+		const auto other = queue == frameIdx ? awayIdx : frameIdx;
+		if (_depth[other].load(std::memory_order::relaxed) != 0uLL) {
+			leaveToOwners(wantedBy(other));
+			popped = _workSets[queue]->pop(task_);
+			if (not popped) {
+				queue = other;
+				popped = _workSets[queue]->pop(task_);
+			}
+		}
+	}
+
+	if (popped) {
 		// running before depth, so a push never reads a Frame sum below the real demand
 		_frameRunning.fetch_add(1uL, std::memory_order::relaxed);
 		lane_ = Lane::eFrame;
-		_depth[frameIdx].fetch_sub(1uLL, std::memory_order::acq_rel);
+		_depth[queue].fetch_sub(1uLL, std::memory_order::acq_rel);
 		noteFrameWait(now_, task_);
 		return true;
 	}
@@ -317,6 +401,11 @@ bool Schedule::pop(const time_point now_, ref<non_owning_rptr<const task::TaskDe
 
 u32 Schedule::parkTimeoutMillis(const time_point now_) const noexcept {
 
+	// the last look of an announced worker: a wake that found nobody parked may have been meant for it
+	if (_awayWorkers != 0uL && takeable(now_)) {
+		return 0uL;
+	}
+
 	// depth counts a push before its insert: Frame depth after a failed pop is a push in flight whose epoch bump may not wake
 	// relaxed suffices: a stale 0 parks, and the epoch compare in WaitOnAddress catches the bump that follows the insert
 	if (_depth[frameIdx].load(std::memory_order::relaxed) != 0uLL) {
@@ -342,7 +431,11 @@ u32 Schedule::parkTimeoutMillis(const time_point now_) const noexcept {
 	return earliest;
 }
 
-void Schedule::leave(const Lane lane_) noexcept {
+void Schedule::leave(const Lane lane_, const CacheGroup group_) noexcept {
+	if (_awayWorkers != 0uL) {
+		_idle[indexOf(group_)].fetch_add(1uL, std::memory_order::relaxed);
+	}
+
 	// relaxed: the leaving worker pops again itself, so no peer needs to observe the freed slot to stay live
 	if (lane_ == Lane::eFrame) {
 		_frameRunning.fetch_sub(1uL, std::memory_order::relaxed);
@@ -401,8 +494,8 @@ void Schedule::rollFrame() noexcept {
 		_depth[interactiveIdx].load(std::memory_order::seq_cst) + _depth[backgroundIdx].load(std::memory_order::seq_cst) > 0uLL
 	) {
 		// release: a worker whose epoch load sees this bump also reads the new reserve
-		_pushEpoch.fetch_add(1uL, std::memory_order::release);
-		wakeOne();
+		epochWord(wantedBy(interactiveIdx)).fetch_add(1uL, std::memory_order::release);
+		wakeOne(interactiveIdx);
 	}
 }
 
@@ -416,8 +509,8 @@ void Schedule::resetReserve() noexcept {
 	_reserve.store(targetReserve(), std::memory_order::seq_cst);
 	if (_depth[interactiveIdx].load(std::memory_order::seq_cst) + _depth[backgroundIdx].load(std::memory_order::seq_cst) > 0uLL) {
 		// release: a worker whose epoch load sees this bump also reads the new reserve
-		_pushEpoch.fetch_add(1uL, std::memory_order::release);
-		wakeOne();
+		epochWord(wantedBy(interactiveIdx)).fetch_add(1uL, std::memory_order::release);
+		wakeOne(interactiveIdx);
 	}
 }
 
@@ -442,6 +535,82 @@ u32 Schedule::effectiveReserve(const time_point now_) const noexcept {
 
 u64 Schedule::frameWaitMaxMicros() const noexcept {
 	return _frameWaitMax.load(std::memory_order::relaxed);
+}
+
+ref<std::atomic<u32>> Schedule::epochWord(const CacheGroup group_) noexcept {
+	return group_ == CacheGroup::eSecond ? _awayEpoch : _pushEpoch;
+}
+
+CacheGroup Schedule::wantedBy(const u64 queue_) const noexcept {
+	return _awayWorkers != 0uL && queue_ != frameIdx ? CacheGroup::eSecond : CacheGroup::eFirst;
+}
+
+u64 Schedule::queuedFor(const u64 queue_) const noexcept {
+	if (queue_ == frameIdx || queue_ == awayIdx) {
+		return _depth[queue_].load(std::memory_order::relaxed);
+	}
+
+	return _depth[interactiveIdx].load(std::memory_order::relaxed) +
+		_depth[backgroundIdx].load(std::memory_order::relaxed);
+}
+
+Opt<u64> Schedule::takeableQueue(const time_point now_) const noexcept {
+	// seq_cst: park counts itself and then reads the depths, see wakeOne
+	if (_depth[frameIdx].load(std::memory_order::seq_cst) != 0uLL) {
+		return frameIdx;
+	}
+
+	if (_awayWorkers != 0uL && _depth[awayIdx].load(std::memory_order::seq_cst) != 0uLL) {
+		return awayIdx;
+	}
+
+	const auto now = now_.time_since_epoch().count();
+	Opt<u64> lower = None;
+	for (u64 laneIdx = interactiveIdx; laneIdx < laneCount; ++laneIdx) {
+		if (_depth[laneIdx].load(std::memory_order::seq_cst) == 0uLL) {
+			continue;
+		}
+
+		lower = laneIdx;
+		const auto floor = ticksOf(laneIdx == interactiveIdx ? _config.interactiveFloorMicros : _config.backgroundFloorMicros);
+		if (now - _lastStart[laneIdx - interactiveIdx].load(std::memory_order::relaxed) >= floor) {
+			return laneIdx;
+		}
+	}
+
+	if (lower.has_value() && _lowerRunning.load(std::memory_order::relaxed) < _workers - effectiveReserve(now_)) {
+		return lower;
+	}
+
+	return None;
+}
+
+void Schedule::leaveToOwners(const CacheGroup owners_) noexcept {
+
+	const auto theirs = owners_ == CacheGroup::eFirst ? frameIdx : awayIdx;
+	const auto mine = theirs == frameIdx ? awayIdx : frameIdx;
+	const auto outgrown = [&] { return queuedFor(theirs) > _idle[indexOf(owners_)].load(std::memory_order::relaxed); };
+
+	if (_config.cacheGroupHelpMicros == 0uL || outgrown()) {
+		return;
+	}
+
+	// a quiet push woke nobody; no epoch bump, a missed wake only delays the task until the wait ends
+	_wakeCalls.fetch_add(1uLL, std::memory_order::relaxed);
+	WakeByAddressSingle(&epochWord(owners_));
+
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::microseconds { _config.cacheGroupHelpMicros };
+	while (
+		_depth[mine].load(std::memory_order::relaxed) == 0uLL &&
+		_depth[theirs].load(std::memory_order::relaxed) != 0uLL &&
+		not outgrown() &&
+		std::chrono::steady_clock::now() < deadline
+	) {
+		// x86 only: other targets spin without a pause hint
+		#if defined(_M_X64) || defined(_M_IX86) || defined(__x86_64__) || defined(__i386__)
+		_mm_pause();
+		#endif
+	}
 }
 
 u32 Schedule::targetReserve() const noexcept {
@@ -484,6 +653,10 @@ void Schedule::noteFrameWait(const time_point now_, const non_owning_rptr<const 
 /**/
 
 namespace {
+	u64 indexOf(const CacheGroup group_) noexcept {
+		return static_cast<u64>(group_);
+	}
+
 	Schedule::time_point::rep ticksOf(const u32 micros_) noexcept {
 		return std::chrono::duration_cast<Schedule::time_point::duration>(std::chrono::microseconds { micros_ }).count();
 	}

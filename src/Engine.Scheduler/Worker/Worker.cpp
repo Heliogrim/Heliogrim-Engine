@@ -112,6 +112,7 @@ void Worker::handle(void* args_) {
 	 * Presolve used data
 	 */
 	auto* const schedule { worker->schedule() };
+	const auto group = schedule->cacheGroupOf(worker->_slot);
 
 	/**
 	 * Resolve required objects
@@ -130,14 +131,14 @@ void Worker::handle(void* args_) {
 		/**
 		 * Load the epoch before the pop, so a push ordered after the pop moves it and the wait returns
 		 */
-		const auto epoch { schedule->epoch() };
+		const auto epoch { schedule->epoch(group) };
 		task = nullptr;
 
-		if (schedule->pop(std::chrono::steady_clock::now(), task, lane)) {
+		if (schedule->pop(std::chrono::steady_clock::now(), task, lane, group)) {
 			/**
 			 * Cascade: wake two peers while more work is takeable
 			 */
-			schedule->cascade(std::chrono::steady_clock::now());
+			schedule->cascade(std::chrono::steady_clock::now(), group);
 
 			launcher.self = task->fiber();
 
@@ -168,7 +169,7 @@ void Worker::handle(void* args_) {
 					hook(SwitchEvent::eSuspendDone, launcher.self);
 				}
 			}
-			schedule->leave(lane);
+			schedule->leave(lane, group);
 			if (lane != Lane::eFrame) {
 				const auto ran = std::chrono::steady_clock::now() - launchedAt;
 				schedule->noteRun(lane, static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(ran).count()));
@@ -216,8 +217,7 @@ void Worker::handle(void* args_) {
 
 			// hand surplus fibers to workers that start more tasks than they finish
 			fibers.idle();
-			// bounded while lower work is queued (a floor only falls due for a worker that pops); skipped while a Frame push is in flight
-			schedule->waitForWork(epoch, schedule->parkTimeoutMillis(std::chrono::steady_clock::now()));
+			schedule->park(epoch, group);
 		}
 	}
 

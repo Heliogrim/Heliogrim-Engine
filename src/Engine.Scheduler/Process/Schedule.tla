@@ -98,7 +98,7 @@
      when Drain.
 
    Preferred cache groups (Groups = 2; design of 2026-12-29, rules 3 and
-   5 to 7). Not in the C++ code yet: step 2 implements this.
+   5 to 7).
    With Groups = 1 every group step is skipped and the model is the one
    described above.
    - Queue 0 is the Frame queue of group 0, queue 2 that of group 1, queue

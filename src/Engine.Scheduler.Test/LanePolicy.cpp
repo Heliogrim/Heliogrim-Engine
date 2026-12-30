@@ -2,6 +2,7 @@
 
 /**/
 
+#include "ScheduleTestAccess.hpp"
 #include "TestCompScheduler.hpp"
 #include "TestSchedulerEngine.hpp"
 
@@ -18,44 +19,17 @@ using namespace hg::engine::scheduler;
 using namespace hg;
 using namespace std::chrono_literals;
 
-namespace hg::engine::scheduler {
-	// Test hook: counts a task into a lane's depth without inserting it, as a push between its count and its insert.
-	struct ScheduleTestAccess {
-		static void countWithoutInsert(ref<Schedule> schedule_, const Lane lane_) {
-			schedule_._depth[static_cast<u64>(lane_)].fetch_add(1uLL, std::memory_order::acq_rel);
-		}
-
-		// Sets the last start of a lower lane (0 = Interactive, 1 = Background).
-		static void setLastStart(ref<Schedule> schedule_, const u64 lowerIdx_, const Schedule::time_point at_) {
-			schedule_._lastStart[lowerIdx_].store(at_.time_since_epoch().count(), std::memory_order::relaxed);
-		}
-
-		// The floor reference setup stamps for both lower lanes.
-		static Schedule::time_point setupStamp(ref<const Schedule> schedule_) {
-			return Schedule::time_point { Schedule::time_point::duration { schedule_._lastStart[0].load(std::memory_order::relaxed) } };
-		}
-	};
-}
-
 namespace SchedulerModule {
 	namespace {
 		using clock = std::chrono::steady_clock;
 		using task_ptr = non_owning_rptr<const task::TaskDelegate>;
-
-		task_ptr makeTask(const Lane lane_) {
-			return task::make_task([] {}, lane_);
-		}
+		using hg::test::makeTask;
+		using hg::test::popAt;
 
 		LanePolicyConfig fixedReserve(const u32 reserve_) {
 			LanePolicyConfig config {};
 			config.reserve = reserve_;
 			return config;
-		}
-
-		task_ptr popAt(ref<Schedule> schedule_, const clock::time_point now_) {
-			task_ptr out = nullptr;
-			Lane lane {};
-			return schedule_.pop(now_, out, lane) ? out : nullptr;
 		}
 
 		void runFrame(ref<Schedule> schedule_, const u32 width_) {
