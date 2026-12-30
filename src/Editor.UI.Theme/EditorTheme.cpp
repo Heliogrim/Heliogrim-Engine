@@ -152,7 +152,11 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		title.states.emplace_back(textLayer(StyleStates { eSelected } | StyleStates { eHover }, n.n12));
 		theme.addComponentStyle(uikit::UikitComponentNames::tabTitle, ::hg::move(title));
 
-		theme.addComponentStyle(uikit::UikitComponentNames::tabClose, text(font_, t.type.small, TextAlign::eMiddleCenter, n.n9));
+		theme.addComponentStyle(
+			uikit::UikitComponentNames::tabClose,
+			// no padding, or the glyph widens its slot on hover and pushes the next tab
+			paddedText(font_, t.type.small, TextAlign::eMiddleCenter, n.n9, Padding {})
+		);
 
 		// One style tints both the placeholder surface and the image (Ruling 13).
 		auto icon = surface(n.n9, t.radius.tabSlot);
