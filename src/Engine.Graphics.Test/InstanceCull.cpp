@@ -25,7 +25,12 @@ using namespace hg::engine::graphics::scene;
 using namespace hg::engine::render::graph;
 
 namespace {
-	[[nodiscard]] ResourceHandle declareBlocks(ref<BlockBuilder> builder_);
+	[[nodiscard]] CullSceneTables declareTables(ref<BlockBuilder> builder_);
+
+	constexpr auto tableNames = std::array {
+		"sceneInstanceBlocks", "sceneInstanceTransform", "sceneInstanceRefs", "sceneEscapedInstances",
+		"geometryEntries", "geometryCullClasses", "sceneCullClasses"
+	};
 }
 
 // The shader of cull::nodes holds this value as a literal.
@@ -35,29 +40,30 @@ namespace hg::test {
 	TEST(InstanceCull, ShaderParses) {
 		using namespace hg::engine::accel::lang::ir;
 
-		const auto effect = makeCullNodesEffect();
-		ASSERT_TRUE(effect != nullptr);
-		ASSERT_EQ(effect->getStages().size(), 1uz);
-		auto lowered = lowerReferences(*effect->getStages()[0]->getIntermediate()->ir);
-		ASSERT_TRUE(lowered.has_value());
-		auto layout = assignLayout(computeInterface(*lowered), lowered->types, {});
-		ASSERT_EQ(layout.push.size(), 1uz);
-		EXPECT_EQ(layout.push[0].offset, 0u);
-		EXPECT_EQ(layout.push[0].size, sizeof(GpuDrivenPush));
-		const auto emitted = spirv::emit(*lowered, layout, Tier::eDev);
-		for (const auto& diagnostic : emitted.diagnostics) {
-			ADD_FAILURE() << diagnostic.message();
-		}
+		for (const auto& effect : { makeCullNodesEffect(), makeCullInstancesEffect() }) {
+			ASSERT_TRUE(effect != nullptr);
+			ASSERT_EQ(effect->getStages().size(), 1uz);
+			auto lowered = lowerReferences(*effect->getStages()[0]->getIntermediate()->ir);
+			ASSERT_TRUE(lowered.has_value());
+			auto layout = assignLayout(computeInterface(*lowered), lowered->types, {});
+			ASSERT_EQ(layout.push.size(), 1uz);
+			EXPECT_EQ(layout.push[0].offset, 0u);
+			EXPECT_EQ(layout.push[0].size, sizeof(GpuDrivenPush));
+			const auto emitted = spirv::emit(*lowered, layout, Tier::eDev);
+			for (const auto& diagnostic : emitted.diagnostics) {
+				ADD_FAILURE() << diagnostic.message();
+			}
 
-		EXPECT_FALSE(emitted.words.empty());
+			EXPECT_FALSE(emitted.words.empty());
+		}
 	}
 
 	TEST(InstanceCull, BindingsResolve) {
 		auto inputs = CullInputs {};
 		auto graph = ExpandedGraph {};
 		auto builder = BlockBuilder { graph.declaration };
-		const auto blocks = declareBlocks(builder);
-		declareInstanceCull(builder, 3u, blocks, makeCullNodesEffect(), &inputs);
+		const auto tables = declareTables(builder);
+		declareInstanceCull(builder, 3u, tables, makeCullNodesEffect(), makeCullInstancesEffect(), &inputs);
 
 		auto source = StageInterfaces {};
 		for (const auto& diagnostic : bind(graph, source)) {
@@ -65,26 +71,82 @@ namespace hg::test {
 		}
 
 		const auto& decl = graph.declaration;
-		ASSERT_EQ(decl.passes.size(), 4uz);
-		for (auto b = 0u; b < 3u; ++b) {
+		ASSERT_EQ(decl.passes.size(), 7uz);
+		const auto boundOf = [&decl](const size_t pass_) {
 			auto bound = Vector<std::pair<String, String>> {};
-			for (const auto& entry : decl.passes[1uz + b].resolved) {
+			for (const auto& entry : decl.passes[pass_].resolved) {
 				bound.emplace_back(entry.id, decl.resources[entry.view.handle.index].name);
 			}
 
 			std::ranges::sort(bound);
+			return bound;
+		};
 
-			const auto expected = Vector<std::pair<String, String>> {
-				{ String { cullArgs }, String { std::format("{}{}", cullArgs, b) } },
-				{ String { cullEscapedNodes }, String { cullEscapedNodes } },
-				{ String { cullLeaves }, String { std::format("{}{}", cullLeaves, b) } },
-				{ String { cullRoots }, String { cullRoots } },
-				{ String { cullViews }, String { cullViews } },
-				{ String { "sceneInstanceBlocks" }, String { "sceneInstanceBlocks" } }
+		const auto same = [](const StringView name_) { return std::pair { String { name_ }, String { name_ } }; };
+
+		for (auto b = 0u; b < 3u; ++b) {
+			const auto indexed = [&same, b](const StringView name_) {
+				return std::pair { same(name_).first, String { std::format("{}{}", name_, b) } };
 			};
 
-			EXPECT_EQ(bound, expected);
+			auto nodes = Vector<std::pair<String, String>> {
+				indexed(cullArgs), indexed(cullLeaves), same(cullEscapedNodes), same(cullRoots), same(cullViews),
+				same("sceneInstanceBlocks")
+			};
+
+			std::ranges::sort(nodes);
+			EXPECT_EQ(boundOf(1uz + 2uz * b), nodes);
+
+			auto instances = Vector<std::pair<String, String>> {
+				indexed(cullArgs), indexed(cullLeaves), indexed(cullVisible), same(cullEscapedNodes), same(cullViews),
+				same(cullViewRanges), same(cullVisibleCounts)
+			};
+
+			for (const auto name : tableNames) {
+				instances.push_back(same(name));
+			}
+
+			std::ranges::sort(instances);
+			EXPECT_EQ(boundOf(2uz + 2uz * b), instances);
 		}
+	}
+
+	TEST(InstanceCull, ReadsTheArgumentsAsIndirectAndStorageAfterTheNodes) {
+		auto inputs = CullInputs {};
+		auto graph = ExpandedGraph {};
+		auto builder = BlockBuilder { graph.declaration };
+		declareInstanceCull(builder, 1u, declareTables(builder), nullptr, nullptr, &inputs);
+		graph.live.assign(graph.declaration.passes.size(), true);
+
+		const auto barriers = deriveBarriers(order(graph), graph);
+		ASSERT_EQ(barriers.beforePass.size(), 3uz);
+
+		const auto args = std::ranges::find(
+			graph.declaration.resources,
+			String { std::format("{}0", cullArgs) },
+			&DeclaredResource::name
+		);
+		const auto index = static_cast<u32>(args - graph.declaration.resources.begin());
+
+		auto found = 0u;
+		for (const auto& barrier : barriers.beforePass[2uz].buffers) {
+			if (barrier.view.handle.index != index) {
+				continue;
+			}
+
+			++found;
+			EXPECT_EQ(barrier.srcStage, vk::PipelineStageFlagBits2::eComputeShader);
+			EXPECT_EQ(
+				barrier.dstStage,
+				vk::PipelineStageFlagBits2::eComputeShader | vk::PipelineStageFlagBits2::eDrawIndirect
+			);
+			EXPECT_EQ(
+				barrier.dstAccess,
+				vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eIndirectCommandRead
+			);
+		}
+
+		EXPECT_EQ(found, 1u);
 	}
 
 	TEST(InstanceCull, DeclaresThePassesAndItsBuffers) {
@@ -92,21 +154,22 @@ namespace hg::test {
 			auto inputs = CullInputs {};
 			auto decl = Declaration {};
 			auto builder = BlockBuilder { decl };
-			const auto blocks = declareBlocks(builder);
-			declareInstanceCull(builder, batchCount, blocks, makeCullNodesEffect(), &inputs);
+			const auto tables = declareTables(builder);
+			declareInstanceCull(builder, batchCount, tables, makeCullNodesEffect(), makeCullInstancesEffect(), &inputs);
 
 			EXPECT_TRUE(decl.diagnostics.empty());
-			ASSERT_EQ(decl.passes.size(), 1uz + batchCount);
+			ASSERT_EQ(decl.passes.size(), 1uz + 2uz * batchCount);
 			for (auto b = 0u; b < batchCount; ++b) {
-				EXPECT_EQ(decl.passes[1uz + b].name, "cull::nodes");
-				EXPECT_EQ(decl.passes[1uz + b].kind, PassKind::eCompute);
+				EXPECT_EQ(decl.passes[1uz + 2uz * b].name, "cull::nodes");
+				EXPECT_EQ(decl.passes[1uz + 2uz * b].kind, PassKind::eCompute);
+				EXPECT_EQ(decl.passes[2uz + 2uz * b].name, "cull::instances");
+				EXPECT_EQ(decl.passes[2uz + 2uz * b].kind, PassKind::eCompute);
 			}
 
 			EXPECT_EQ(decl.passes[0].name, "cull::prepare");
 			EXPECT_EQ(decl.passes[0].kind, PassKind::eTransfer);
 
 			auto expected = Vector<String> {
-				String { "sceneInstanceBlocks" },
 				String { cullViews },
 				String { cullViewRanges },
 				String { cullRoots },
@@ -114,6 +177,7 @@ namespace hg::test {
 				String { cullVisibleCounts }
 			};
 
+			expected.insert(expected.begin(), tableNames.begin(), tableNames.end());
 			for (auto b = 0u; b < batchCount; ++b) {
 				for (const auto prefix : { cullLeaves, cullArgs, cullVisible }) {
 					expected.emplace_back(std::format("{}{}", prefix, b));
@@ -130,7 +194,7 @@ namespace hg::test {
 				written.push_back(decl.resources[write.view.handle.index].name);
 			}
 
-			auto filled = Vector<String>(expected.begin() + 1, expected.begin() + 6);
+			auto filled = Vector<String>(expected.begin() + 7, expected.begin() + 12);
 			for (auto b = 0u; b < batchCount; ++b) {
 				filled.emplace_back(std::format("{}{}", cullArgs, b));
 			}
@@ -148,7 +212,7 @@ namespace hg::test {
 
 		auto decl = Declaration {};
 		auto builder = BlockBuilder { decl };
-		declareInstanceCull(builder, 2u, declareBlocks(builder), nullptr, &inputs);
+		declareInstanceCull(builder, 2u, declareTables(builder), nullptr, nullptr, &inputs);
 
 		auto counted = 0u;
 		for (const auto& resource : decl.resources) {
@@ -173,12 +237,15 @@ namespace hg::test {
 /**/
 
 namespace {
-	ResourceHandle declareBlocks(ref<BlockBuilder> builder_) {
-		const auto size = SizeRule {
-			.mode = SizeRule::Mode::eFixed, .bytes = 48uLL, .stride = 0u,
-			.countName = {}, .capacity = 0u, .growth = 1.F
-		};
+	CullSceneTables declareTables(ref<BlockBuilder> builder_) {
+		auto handles = std::array<ResourceHandle, tableNames.size()> {};
+		for (auto i = 0uz; i < tableNames.size(); ++i) {
+			handles[i] = builder_.resource(tableNames[i], BufferDesc { .size = fixedSize(48uLL) }, Lifetime::eTransient);
+		}
 
-		return builder_.resource("sceneInstanceBlocks", BufferDesc { .size = size }, Lifetime::eTransient);
+		return CullSceneTables {
+			.blocks = handles[0], .transforms = handles[1], .refs = handles[2], .escapedInstances = handles[3],
+			.geometryEntries = handles[4], .geometryClasses = handles[5], .cullClasses = handles[6]
+		};
 	}
 }

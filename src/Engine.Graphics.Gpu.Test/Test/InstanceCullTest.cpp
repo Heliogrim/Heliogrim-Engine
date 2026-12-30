@@ -281,7 +281,19 @@ namespace hg::test::gpu {
 			std::ranges::copy(std::as_bytes(blocks_), std::as_writable_bytes(hosts.back()->words()).begin());
 		}
 
-		declareInstanceCull(builder, batchCount, blocks, nodesEffect, &inputs_);
+		// no instance effect: these tables are empty, so that pass records nothing here
+		const auto tables = CullSceneTables {
+			.blocks = blocks,
+			.transforms = import("sceneInstanceTransform", 0uLL, Access::eStorageRead),
+			.refs = import("sceneInstanceRefs", 0uLL, Access::eStorageRead),
+			.escapedInstances = import("sceneEscapedInstances", 0uLL, Access::eStorageRead),
+			.geometryEntries = import("geometryEntries", 0uLL, Access::eStorageRead),
+			.geometryClasses = import("geometryCullClasses", 0uLL, Access::eStorageRead),
+			.cullClasses = import("sceneCullClasses", 0uLL, Access::eStorageRead)
+		};
+
+		declareInstanceCull(builder, batchCount, tables, nodesEffect, nullptr, &inputs_);
+		const auto firstReadback = hosts.size();
 
 		const auto find = [&](StringView name_) {
 			const auto found = std::ranges::find(decl.resources, name_, &DeclaredResource::name);
@@ -473,8 +485,8 @@ namespace hg::test::gpu {
 
 		auto results = Vector<BatchResult> {};
 		for (auto b = 0uz; b < batchCount; ++b) {
-			// sceneInstanceBlocks, then args, leaves and marks per batch
-			const auto first = 1uz + b * 3uz;
+			// args, leaves and marks per batch
+			const auto first = firstReadback + b * 3uz;
 			auto result = BatchResult {};
 			std::ranges::copy(
 				hosts[first]->words().first(sizeof(CullArgs) / sizeof(u32)),
