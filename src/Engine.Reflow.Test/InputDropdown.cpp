@@ -17,6 +17,7 @@
 #include <Engine.Reflow.Uikit/Molecule/Input/UnitField.hpp>
 
 #include "RouterFixture.hpp"
+#include "TestWindowManager.hpp"
 
 import Engine.Assets.Type;
 import Engine.Common;
@@ -32,14 +33,6 @@ using namespace ReflowModule;
 
 namespace hg::test {
 	namespace dropdownKeys = ::hg::engine::input::key;
-
-	// The dropdown opens its list on the manager's router, so the window has to be registered there
-	struct DropdownWindowManager final :
-		WindowManager {
-		static void install() {
-			_instance = sptr<WindowManager>(new DropdownWindowManager());
-		}
-	};
 
 	constexpr auto brightText = engine::color { 0.7F, 0.6F, 0.5F, 1.F };
 	constexpr auto dimText = engine::color { 0.1F, 0.2F, 0.3F, 1.F };
@@ -178,16 +171,15 @@ namespace hg::test {
 			RouterFixture::SetUp();
 			router.unregisterWindow(window.get());
 
-			DropdownWindowManager::install();
-			WindowManager::get()->registerWindow(window);
+			// The dropdown opens its list on the manager's router, so the window has to be registered there
+			TestWindowManager::install(window);
 
 			dropdown = uikit::makeInputDropdown(Vector<String> { "lux", "lumen", "candela" });
 			show(dropdown);
 		}
 
 		void TearDown() override {
-			WindowManager::get()->unregisterWindow(window.get());
-			WindowManager::destroy();
+			TestWindowManager::uninstall(window);
 			RouterFixture::TearDown();
 		}
 
