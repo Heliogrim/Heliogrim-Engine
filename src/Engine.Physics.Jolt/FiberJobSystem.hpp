@@ -86,10 +86,11 @@ namespace hg::engine::physics {
 		};
 
 	private:
-		/* The lane is resolved in the context that queued the job, not in the worker that submits it later. */
+		/* Lane and group are resolved in the context that queued the job, not in the worker that submits it later. */
 		struct ReadyEntry {
 			ptr<Job> job;
 			scheduler::Lane lane;
+			scheduler::CacheGroup cacheGroup;
 		};
 
 	private:
@@ -113,7 +114,7 @@ namespace hg::engine::physics {
 		/**
 		 * Takes a cap slot or parks the job in the ready list; returns true when the caller has to submit.
 		 */
-		[[nodiscard]] bool tryAdmit(const ptr<Job> job_, const scheduler::Lane lane_);
+		[[nodiscard]] bool tryAdmit(const ptr<Job> job_, const scheduler::Lane lane_, const scheduler::CacheGroup cacheGroup_);
 
 		/**
 		 * Runs one job, then hands its cap slot to the next ready job or gives the slot back.
@@ -122,7 +123,7 @@ namespace hg::engine::physics {
 
 		void bodyDone();
 
-		void submit(const ptr<Job> job_, const scheduler::Lane lane_);
+		void submit(const ptr<Job> job_, const scheduler::Lane lane_, const scheduler::CacheGroup cacheGroup_);
 
 	public:
 		/** Test only: highest in-flight count ever observed under the cap lock. */

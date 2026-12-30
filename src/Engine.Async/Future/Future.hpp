@@ -148,6 +148,7 @@ namespace hg {
 			auto handle = Arci<next_type> { next };
 			// the continuation task runs in the successor's lane
 			prev->lane = next->lane;
+			prev->cacheGroup = ::hg::engine::scheduler::resolveCacheGroup(::hg::engine::scheduler::CacheGroup::eInherit);
 
 			// The continuation produces next; until it runs it waits for prev's producer. Nothing is published yet.
 			// The cell lane starts at eBackground (no waiter yet) and records waiter urgency only.

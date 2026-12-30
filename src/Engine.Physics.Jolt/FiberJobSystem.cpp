@@ -117,8 +117,9 @@ void FiberJobSystem::QueueJob(const ptr<Job> job_) {
 	/* The queue owns one reference until the job ran, released in runJob. */
 	job_->AddRef();
 	const auto lane = resolveLane(Lane::eInherit);
-	if (tryAdmit(job_, lane)) {
-		submit(job_, lane);
+	const auto cacheGroup = resolveCacheGroup(CacheGroup::eInherit);
+	if (tryAdmit(job_, lane, cacheGroup)) {
+		submit(job_, lane, cacheGroup);
 	}
 }
 
@@ -171,7 +172,7 @@ void FiberJobSystem::FiberBarrier::OnJobFinished([[maybe_unused]] const ptr<Job>
 
 /**/
 
-bool FiberJobSystem::tryAdmit(const ptr<Job> job_, const Lane lane_) {
+bool FiberJobSystem::tryAdmit(const ptr<Job> job_, const Lane lane_, const CacheGroup cacheGroup_) {
 	return withLock(
 		_readyLock,
 		[&] {
@@ -181,7 +182,7 @@ bool FiberJobSystem::tryAdmit(const ptr<Job> job_, const Lane lane_) {
 				return true;
 			}
 
-			_ready.push_back(ReadyEntry { job_, lane_ });
+			_ready.push_back(ReadyEntry { job_, lane_, cacheGroup_ });
 			return false;
 		}
 	);
@@ -206,7 +207,7 @@ void FiberJobSystem::runJob(const ptr<Job> job_) {
 	);
 
 	if (next.has_value()) {
-		submit(next->job, next->lane);
+		submit(next->job, next->lane, next->cacheGroup);
 	}
 }
 
@@ -214,9 +215,11 @@ void FiberJobSystem::bodyDone() {
 	withLock(_readyLock, [&] { --_unfinished; });
 }
 
-void FiberJobSystem::submit(const ptr<Job> job_, const Lane lane_) {
+void FiberJobSystem::submit(const ptr<Job> job_, const Lane lane_, const CacheGroup cacheGroup_) {
 	/* Scheduler::exec returns void and only logs a failed push in debug builds, so a dropped task cannot be detected here. */
-	_scheduler.execResolved(task::make_task([this, job_] { runJob(job_); }, lane_));
+	const auto task = task::make_task([this, job_] { runJob(job_); }, lane_);
+	task->cacheGroup = cacheGroup_;
+	_scheduler.execResolved(task);
 }
 
 u32 FiberJobSystem::peakInFlight() const {

@@ -17,4 +17,16 @@ namespace hg::test {
 		}
 		return true;
 	}
+
+	/**
+	 * For waits on state that tasks write into the caller's frame: a failed wait must not unwind it.
+	 */
+	template <typename Fn_>
+	void waitOrExit(Fn_&& pred_, const std::chrono::seconds timeout_ = std::chrono::seconds { 5 }) {
+		if (not spinUntil(std::forward<Fn_>(pred_), timeout_)) {
+			ADD_FAILURE() << "waitOrExit timed out";
+			std::fflush(stdout);
+			std::quick_exit(1);
+		}
+	}
 }

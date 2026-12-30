@@ -78,6 +78,7 @@ namespace hg::detail {
 		}
 
 		const auto lane = state_->lane;
+		const auto cacheGroup = state_->cacheGroup;
 		const auto boostable = cell.get();
 		const auto task = task::make_task(
 			[state = std::move(state_), cell = std::move(cell)] {
@@ -99,6 +100,7 @@ namespace hg::detail {
 
 		// The predecessor is done, so its link is stale; the producer links again when it waits.
 		boostable->setDependency(nullptr);
+		task->cacheGroup = cacheGroup;
 		boostable->task.store(task, std::memory_order::seq_cst);
 		engine::Scheduler::get()->execBoostable(task, boostable);
 	}

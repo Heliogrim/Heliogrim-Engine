@@ -18,6 +18,7 @@ CompositeSlot::CompositeSlot(
 	_schedule(schedule_),
 	_pipeline(pipeline_),
 	_node(0u),
+	_cacheGroup(CacheGroup::eFirst),
 	_mtx() {}
 
 CompositeSlot::~CompositeSlot() = default;
@@ -34,12 +35,17 @@ void CompositeSlot::setNode(const u16 node_) noexcept {
 	_node = node_;
 }
 
+void CompositeSlot::setCacheGroup(const CacheGroup group_) noexcept {
+	_cacheGroup = group_;
+}
+
 void CompositeSlot::staticEnqueue(mref<non_owning_rptr<const task::TaskDelegate>> task_) {
 
 	assert(task_->ctrl() == nullptr);
 	const_cast<ptr<task::TaskDelegate>>(task_)->ctrl() = static_cast<ptr<TaskCtrl>>(this);
 	// every stage is Frame, so the slot stamps it over whatever the stage asked for
 	const_cast<ptr<task::TaskDelegate>>(task_)->lane() = Lane::eFrame;
+	task_->cacheGroup = _cacheGroup;
 
 	concurrent::SpinLock lck { _mtx };
 	_staticTasks.push_back(std::move(task_));
@@ -51,6 +57,7 @@ void CompositeSlot::dynamicEnqueue(mref<non_owning_rptr<const task::TaskDelegate
 	const_cast<ptr<task::TaskDelegate>>(task_)->ctrl() = static_cast<ptr<TaskCtrl>>(this);
 	// every stage is Frame, so the slot stamps it over whatever the stage asked for
 	const_cast<ptr<task::TaskDelegate>>(task_)->lane() = Lane::eFrame;
+	task_->cacheGroup = _cacheGroup;
 
 	concurrent::SpinLock lck { _mtx };
 	_dynamicTasks.push_back(std::move(task_));
@@ -109,6 +116,7 @@ void CompositeSlot::submit() {
 
 	// the first pushed task may complete the slot and the frame may destroy it before the wakes below
 	const auto schedule = _schedule;
+	const auto group = _cacheGroup;
 	u32 pushed = 0uL;
 
 	{
@@ -124,6 +132,7 @@ void CompositeSlot::submit() {
 
 			const auto* dummy = task::make_task([] {}, Lane::eFrame);
 			const_cast<ptr<task::Task>>(dummy)->ctrl() = static_cast<ptr<TaskCtrl>>(this);
+			dummy->cacheGroup = group;
 			(void)schedule->push(static_cast<non_owning_rptr<const task::TaskDelegate>>(dummy), false);
 			pushed = 1uL;
 
@@ -141,5 +150,5 @@ void CompositeSlot::submit() {
 		}
 	}
 
-	schedule->wakeAfterSubmit(pushed);
+	schedule->wakeAfterSubmit(pushed, group);
 }

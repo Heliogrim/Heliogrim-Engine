@@ -501,6 +501,53 @@ namespace hg::test {
 		);
 	}
 
+	TEST_F(FiberJobSystemTest, ReadyJobKeepsItsCacheGroup) {
+		SchedulerModule::structuredRuntimeTest(
+			8u,
+			[](nmpt<engine::Scheduler> scheduler_) {
+				auto jobSystem = FiberJobSystem { *scheduler_, 1u };
+				auto* const barrier = jobSystem.CreateBarrier();
+				auto release = Signal {};
+				auto seen = std::atomic<CacheGroup> { CacheGroup::eInherit };
+				auto firstQueued = std::atomic<bool> { false };
+				auto secondQueued = std::atomic<bool> { false };
+
+				execIn(
+					scheduler_,
+					CacheGroup::eFirst,
+					[&] {
+						barrier->AddJob(jobSystem.CreateJob("blocking", jobColor, [&] { release.wait(); }));
+						firstQueued.store(true);
+					}
+				);
+				waitOrExit([&] { return firstQueued.load(); });
+
+				execIn(
+					scheduler_,
+					CacheGroup::eSecond,
+					[&] {
+						barrier->AddJob(
+							jobSystem.CreateJob(
+								"ready",
+								jobColor,
+								[&] { seen.store(resolveCacheGroup(CacheGroup::eInherit)); }
+							)
+						);
+						secondQueued.store(true);
+					}
+				);
+				waitOrExit([&] { return secondQueued.load(); });
+
+				// the finishing first job submits the second one
+				release.set();
+				waitBounded(jobSystem, barrier);
+				jobSystem.DestroyBarrier(barrier);
+
+				EXPECT_EQ(seen.load(), CacheGroup::eSecond);
+			}
+		);
+	}
+
 	TEST_F(FiberJobSystemTest, DestroyWithJobsPendingPanics) {
 		GTEST_FLAG_SET(death_test_style, "threadsafe");
 
