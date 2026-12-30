@@ -7,7 +7,7 @@ import Engine.Reflow.Uikit;
 
 namespace hg::editor::ui {
 	class Collapse :
-		public engine::reflow::Widget,
+		public InheritMeta<Collapse, engine::reflow::Widget>,
 		public engine::reflow::uikit::Atom<void, engine::reflow::BoxLayoutAttributes, void> {
 	public:
 		using this_type = Collapse;
@@ -19,25 +19,35 @@ namespace hg::editor::ui {
 
 		~Collapse() override;
 
-	public:
-		[[nodiscard]] string getTag() const noexcept override;
-
 	private:
 		bool _collapsed;
-		engine::reflow::ReflowEventEmitter::handle_type _toggleHandle;
-		engine::reflow::FixedChildren<2uL> _children;
+		engine::reflow::FixedChildren<3uL> _children;
+
+	public:
+		/** Runs when the user toggles the fold through its FoldHeader, never for a call. */
+		std::function<void(bool collapsed_)> onToggle;
+
+	public:
+		[[nodiscard]] string getTag() const noexcept override;
 
 	public:
 		void collapse();
 
 		void expand();
 
+		[[nodiscard]] bool isCollapsed() const noexcept;
+
+		void setCollapsed(const bool collapsed_);
+
 	public:
-		[[nodiscard]] const ptr<const engine::reflow::FixedChildren<2>> children() const noexcept override;
+		[[nodiscard]] const ptr<const engine::reflow::FixedChildren<3>> children() const noexcept override;
 
 		void setHeader(mref<SharedPtr<Widget>> header_);
 
 		void setContent(mref<SharedPtr<Widget>> content_);
+
+		/** Stays below the content, open or closed. */
+		void setFooter(mref<SharedPtr<Widget>> footer_);
 
 	public:
 		void render(const ptr<engine::reflow::ReflowCommandBuffer> cmd_) override;

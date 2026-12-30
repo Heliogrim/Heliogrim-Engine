@@ -2,6 +2,7 @@
 
 /**/
 
+#include <Editor.UI/Widget/FoldHeader.hpp>
 #include <Engine.Common/__macro.hpp>
 #include <Heliogrim.Test/SpawnEngine.hpp>
 
@@ -171,7 +172,7 @@ namespace hg::test {
 		select(first);
 		const auto before = sections();
 		ASSERT_EQ(before.size(), 2u);
-		std::static_pointer_cast<eui::Collapse>(before[1])->collapse();
+		Cast<eui::Collapse>(before[1])->collapse();
 
 		select(second);
 
@@ -356,7 +357,7 @@ namespace hg::test {
 		const auto actors = PlacedActors {};
 		select(actors.first);
 		positionX(sections()[1])->setEditText("7");
-		std::static_pointer_cast<eui::Collapse>(sections()[1])->collapse();
+		Cast<eui::Collapse>(sections()[1])->collapse();
 
 		model.scene.selected.set({});
 		host->tick();
@@ -625,7 +626,8 @@ namespace hg::test {
 		}
 
 		std::string titleOf(ref<const sptr<Widget>> section_) {
-			return std::string { std::static_pointer_cast<uikit::Text>(childOf(childOf(section_, 0), 1))->getText() };
+			const auto header = Cast<eui::FoldHeader>(childOf(section_, 0));
+			return std::string { header->titleText()->getText() };
 		}
 
 		math::ivec2 centerOf(ref<const sptr<Widget>> widget_) {
