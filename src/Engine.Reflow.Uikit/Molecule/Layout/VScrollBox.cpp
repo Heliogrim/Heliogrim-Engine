@@ -13,7 +13,6 @@ VScrollBox::VScrollBox() :
 	VerticalLayout(),
 	_scrollTrack(),
 	_scrollThumb(),
-	_scrollValue(),
 	_overflow() {}
 
 VScrollBox::~VScrollBox() = default;
@@ -47,43 +46,28 @@ void VScrollBox::setScrollThumb(cref<sptr<Widget>> thumb_) {
 }
 
 f32 VScrollBox::getScrollValue() const noexcept {
-	return _scrollValue;
+	return _overflow > 0.F ? std::clamp(_scrollDistance / _overflow, 0.F, 1.F) : 0.F;
 }
 
 void VScrollBox::scrollTo(cref<math::vec2> point_, cref<math::vec2> size_) {
 
-	const math::vec2 off { _layoutState.layoutOffset };
-	const math::vec2 size { _layoutState.layoutSize };
-
-	if (point_.y < off.y) {
-
-		const math::vec2 diff { point_ - off };
-
-		_scrollValue += (diff.y / _overflow);// We expect diff.y to be negative
-		_scrollValue = math::clamp(_scrollValue, 0.F, 1.F);
-
-	} else if (point_.y < off.y + size.y) {
-
-		const math::vec2 inner { point_ - off };
-		const math::vec2 diff { (point_ + size_) - (off + size) };
-
-		if (diff.y > 0.F && inner.y > 0.F) {
-
-			const float correct { MAX(diff.y, inner.y) };
-
-			_scrollValue += (correct / _overflow);// We expect diff.y to be positive
-			_scrollValue = math::clamp(_scrollValue, 0.F, 1.F);
-
-		}
-
-	} else /* if (point_.y >= off.y + size.y) */ {
-
-		const math::vec2 diff { (point_ + size_) - (off + size) };
-
-		_scrollValue += (diff.y / _overflow);// We expect diff.y to be positive
-		_scrollValue = math::clamp(_scrollValue, 0.F, 1.F);
-
+	if (not canScroll()) {
+		return;
 	}
+
+	const auto padding = this->get<attr::BoxLayout::padding>();
+	const auto top = _layoutState.layoutOffset.y + padding.y;
+	const auto bottom = _layoutState.layoutOffset.y + _layoutState.layoutSize.y - padding.w;
+
+	// Upwards to the child's top, downwards by the hidden part, but never so far that the top leaves
+	const auto above = point_.y - top;
+	const auto delta = above < 0.F ? above : std::clamp(point_.y + size_.y - bottom, 0.F, above);
+	if (delta == 0.F) {
+		return;
+	}
+
+	_scrollDistance = std::clamp(_scrollDistance + delta, 0.F, _overflow);
+	markAsPending(true, false);
 }
 
 void VScrollBox::render(const ptr<ReflowCommandBuffer> cmd_) {
@@ -134,8 +118,8 @@ void VScrollBox::applyLayout(ref<ReflowState> state_) {
 	/**/
 
 	const auto gaps = _children.empty() ? 0uLL : _children.size() - 1uLL;
-	auto mayOccupiedSpace = this->get<attr::BoxLayout::padding>().x +
-		this->get<attr::BoxLayout::padding>().y +
+	auto mayOccupiedSpace = this->get<attr::BoxLayout::padding>().y +
+		this->get<attr::BoxLayout::padding>().w +
 		this->get<attr::FlexLayout::rowGap>() * gaps;
 
 	for (const auto& child : *children()) {
@@ -144,11 +128,16 @@ void VScrollBox::applyLayout(ref<ReflowState> state_) {
 
 	_overflow = std::max(mayOccupiedSpace - getLayoutState().layoutSize.y, 0.F);
 
+	// A box without height, hidden or not laid out yet, keeps the distance
+	if (getLayoutState().layoutSize.y > 0.F && _scrollDistance > _overflow && not isFocusInside(*this)) {
+		_scrollDistance = _overflow;
+	}
+
 	/**/
 
 	// Warning: This is a bit hacky and unclean
 	const auto preserveOffset = getLayoutState().layoutOffset;
-	getLayoutState().layoutOffset.y -= (_scrollValue * _overflow);
+	getLayoutState().layoutOffset.y -= _scrollDistance;
 
 	algorithm::layout(
 		{
@@ -170,22 +159,25 @@ void VScrollBox::applyLayout(ref<ReflowState> state_) {
 EventReply VScrollBox::invokeOnWheel(ref<const WheelEvent> event_) {
 
 	if (_children.empty()) {
-		_scrollValue = 0.F;
+		_scrollDistance = 0.F;
 		return VerticalLayout::invokeOnWheel(event_);
 	}
 
-	if (_overflow <= 0.F || event_._value.y == 0.F) {
-		// Nothing to scroll; dividing by a zero overflow would turn the scroll value into inf or NaN.
+	if (not canScroll() || event_._value.y == 0.F) {
 		return VerticalLayout::invokeOnWheel(event_);
 	}
 
 	constexpr float scrollInvSpeed = 32.F;
-	const auto diff { event_._value * (/* _overflow /  */scrollInvSpeed) };
-	const auto normalized { diff.y / _overflow };
+	const auto diff { event_._value * scrollInvSpeed };
 
-	_scrollValue -= normalized;
-	_scrollValue = math::clamp(_scrollValue, 0.F, 1.F);
+	// From the end of the content, so empty space below goes away with this step
+	_scrollDistance = std::clamp(std::min(_scrollDistance, _overflow) - diff.y, 0.F, _overflow);
 
 	markAsPending(true, false);
 	return EventResponse::eConsumed;
+}
+
+bool VScrollBox::canScroll() const noexcept {
+	// Empty space kept past the end counts, a scroll removes it
+	return _overflow > 0.F || _scrollDistance > 0.F;
 }
