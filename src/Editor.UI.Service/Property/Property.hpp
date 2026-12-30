@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PropertyTarget.hpp"
+#include "PropertyContext.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.ACS;
@@ -13,7 +13,7 @@ namespace hg::editor::ui::service {
 	struct Property {
 		using selector_fn_arg = ref<const Variant<nmpt<const Actor>, nmpt<const HierarchyComponent>>>;
 		using selector_fn = std::function<bool(selector_fn_arg)>;
-		using view_fn = std::function<SharedPtr<engine::reflow::Widget>(ref<const sptr<PropertyTarget>>)>;
+		using view_fn = service::view_fn;
 
 		String debugName;
 		String section;

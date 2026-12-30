@@ -36,26 +36,6 @@ namespace service = ::hg::editor::ui::service;
 
 namespace hg::test {
 	namespace {
-		/* An actor in a volatile domain with two components of one type. */
-		template <class Component_>
-		struct ActorPair {
-			VolatileActor<> actor;
-			ptr<Component_> first;
-			ptr<Component_> second;
-		};
-
-		template <class Component_>
-		[[nodiscard]] ActorPair<Component_> spawnPair() {
-			auto& registry = *ActorModule::get()->getRegistry();
-			auto created = CreateActor();
-			::hg::discard = created->addComponent<HierarchyComponent>();
-			auto* const first = &created->addComponent<Component_>().value();
-			auto* const second = &created->addComponent<Component_>().value();
-
-			auto* moved = registry.moveActor(created.release(), registry.acquireDomain());
-			return { VolatileActor<> { std::move(moved) }, first, second };
-		}
-
 		/* The inputs of a transform section, in grid order. */
 		struct TransformSection {
 			sptr<Widget> widget;
@@ -846,7 +826,7 @@ namespace hg::test {
 			std::visit([&](const auto subject) { properties.appendPropertiesFor(subject, found); }, subject_);
 			for (const auto& property : found) {
 				if (property->debugName == debugName_) {
-					return property->view(target_);
+					return property->view(service::PropertyContext { target_ });
 				}
 			}
 			return nullptr;

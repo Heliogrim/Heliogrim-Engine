@@ -411,7 +411,14 @@ namespace hg::test {
 			}
 
 			[[nodiscard]] uptr<editor::ui::EditorShell> makeShell() {
-				return make_uptr<editor::ui::EditorShell>(router(), registry, center, queue, file);
+				return make_uptr<editor::ui::EditorShell>(
+					router(),
+					registry,
+					center,
+					queue,
+					make_sptr<TooltipService>(),
+					file
+				);
 			}
 
 			void start(const StringView project_ = "a") {
@@ -879,7 +886,14 @@ namespace hg::test {
 		ui._notificationCenter = make_sptr<NotificationCenter>(queue);
 		ui._notificationHost = NotificationHost::mount(router(), window, *ui._notificationCenter, queue);
 		ui._panelRegistry = make_uptr<PanelRegistry>(::hg::move(registry));
-		ui._shell = make_uptr<editor::ui::EditorShell>(router(), *ui._panelRegistry, *ui._notificationCenter, queue, file);
+		ui._shell = make_uptr<editor::ui::EditorShell>(
+			router(),
+			*ui._panelRegistry,
+			*ui._notificationCenter,
+			queue,
+			make_sptr<TooltipService>(),
+			file
+		);
 		ui._shell->setSceneRelease([this](mref<sptr<Widget>> widget_) { collected.push_back(::hg::move(widget_)); });
 		ui._shell->mount(window);
 		ui._shell->switchProject("a");
@@ -901,7 +915,14 @@ namespace hg::test {
 		auto centre = make_sptr<NotificationCenter>(queue);
 		auto host = NotificationHost::mount(router(), window, *centre, queue);
 		shell.reset();
-		auto local = make_uptr<editor::ui::EditorShell>(router(), registry, *centre, queue, file);
+		auto local = make_uptr<editor::ui::EditorShell>(
+			router(),
+			registry,
+			*centre,
+			queue,
+			make_sptr<TooltipService>(),
+			file
+		);
 		local->setSceneRelease([this](mref<sptr<Widget>> w_) { collected.push_back(std::move(w_)); });
 		local->mount(window);
 		local->switchProject("a");

@@ -64,7 +64,14 @@ namespace hg::test {
 				window = make_sptr<Window>();
 				window->setClientSize(math::vec2 { 800.F, 320.F });
 				router().registerWindow(window);
-				shell = make_uptr<editor::ui::EditorShell>(router(), registry, center, queue, dir / "shell.yaml");
+				shell = make_uptr<editor::ui::EditorShell>(
+					router(),
+					registry,
+					center,
+					queue,
+					make_sptr<TooltipService>(),
+					dir / "shell.yaml"
+				);
 				shell->mount(window);
 				shell->switchProject("a");
 				tick();

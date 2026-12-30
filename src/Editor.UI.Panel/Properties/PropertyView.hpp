@@ -35,6 +35,7 @@ namespace hg::editor::ui {
 
 	[[nodiscard]] extern UniquePtr<PropertyView> makePropertyView(
 		_Inout_ ref<PropertyController> controller_,
-		sptr<PropertySectionList> sections_
+		sptr<PropertySectionList> sections_,
+		wptr<engine::reflow::uikit::TooltipService> tooltips_
 	);
 }

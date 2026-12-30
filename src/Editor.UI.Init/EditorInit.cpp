@@ -89,11 +89,12 @@ static void initDefaultUi(ref<editor::EditorUI> editorUi_, ref<const sptr<Window
 
 	/**/
 
+	const auto tooltips = make_sptr<uikit::TooltipService>();
 	editorUi_._sceneEditorController = make_uptr<SceneEditorController>(
 		editorUi_.getEditorModel(),
 		editorUi_.getEditorServices()
 	);
-	editorUi_._sceneEditorController->setup();
+	editorUi_._sceneEditorController->setup(tooltips);
 
 	/**/
 
@@ -171,6 +172,7 @@ static void initDefaultUi(ref<editor::EditorUI> editorUi_, ref<const sptr<Window
 		*editorUi_._panelRegistry,
 		*editorUi_._notificationCenter,
 		queue,
+		tooltips,
 		shellLayoutPath()
 	);
 
@@ -247,7 +249,7 @@ static void destroyShellWindow(mref<sptr<Window>> window_, mref<sptr<uikit::Dock
 	const auto drainer = withLock(
 		mtx,
 		[&] {
-			pending.push_back(Entry { ::hg::move(window_), &done });
+			pending.emplace_back(::hg::move(window_), &done);
 			if (not draining) {
 				draining = true;
 				return true;
