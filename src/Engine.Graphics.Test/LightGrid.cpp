@@ -122,11 +122,37 @@ namespace hg::test {
 		EXPECT_EQ(params.poolWords, 3uL * 64uL * 16uL);
 	}
 
+	TEST(LightGridMonitor, ReportsDropsAgainOnlyWhenTheyDouble) {
+		auto peaks = LightGridState {};
+		EXPECT_FALSE(raiseDropPeaks(peaks, {}));
+		EXPECT_TRUE(raiseDropPeaks(peaks, { .droppedCells = 1uL }));
+		EXPECT_FALSE(raiseDropPeaks(peaks, { .droppedCells = 1uL }));
+		EXPECT_TRUE(raiseDropPeaks(peaks, { .droppedCells = 10uL }));
+		EXPECT_FALSE(raiseDropPeaks(peaks, { .droppedCells = 19uL }));
+		EXPECT_TRUE(raiseDropPeaks(peaks, { .droppedVisible = 1uL, .droppedCells = 19uL }));
+		EXPECT_TRUE(raiseDropPeaks(peaks, { .droppedCells = 20uL }));
+	}
+
 	TEST(LightGridBlock, RejectsMissingEffectsOrInputs) {
 		constexpr auto format = vk::Format::eR16G16B16A16Sfloat;
 		auto inputs = SceneInputs {};
 		EXPECT_THROW((LightGridBlock { makeLightGridEffects(), nullptr, format, {} }), std::invalid_argument);
 		EXPECT_THROW((LightGridBlock { LightGridEffects {}, &inputs, format, {} }), std::invalid_argument);
+	}
+
+	TEST(LightGridBlock, ReadsItsCountersBackOnRequest) {
+		auto inputs = SceneInputs {};
+		for (const auto readCounters : { false, true }) {
+			auto decl = Declaration {};
+			auto builder = BlockBuilder { decl };
+			LightGridBlock { makeLightGridEffects(), &inputs, vk::Format::eR16G16B16A16Sfloat, {}, readCounters }.declare(builder);
+
+			EXPECT_TRUE(decl.diagnostics.empty());
+			ASSERT_EQ(decl.readbacks.size(), readCounters ? 1uz : 0uz);
+			if (readCounters) {
+				EXPECT_EQ(decl.readbacks[0].name, "lightState");
+			}
+		}
 	}
 
 	TEST(LightGridBlock, DeclaresItsPassesInOrder) {

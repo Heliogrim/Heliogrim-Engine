@@ -90,8 +90,12 @@ namespace hg::engine::render::graph {
 		DenseMap<RenderTargetKey, DenseMap<VkImage, uptr<ViewCache>>> _skyViews;
 		/* per target key: the scene it last drew and how far that scene's uploads count for it */
 		DenseMap<RenderTargetKey, TargetTables> _targets;
+		bool _tooManyLights = false;
 
 	public:
+		/** Null when made without one. */
+		[[nodiscard]] ref<const sptr<graphics::Device>> device() const noexcept;
+
 		[[nodiscard]] nmpt<const SceneInputs> inputs() const noexcept;
 
 		/** What the scene table upload declares over; null without a device. */

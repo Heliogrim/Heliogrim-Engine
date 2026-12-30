@@ -30,12 +30,14 @@ LightGridBlock::LightGridBlock(
 	LightGridEffects effects_,
 	const nmpt<const SceneInputs> inputs_,
 	const vk::Format colorFormat_,
-	const LightGridConfig config_
+	const LightGridConfig config_,
+	const bool readCounters_
 ) :
 	_effects(std::move(effects_)),
 	_inputs(inputs_),
 	_colorFormat(colorFormat_),
-	_config(clamped(config_)) {
+	_config(clamped(config_)),
+	_readCounters(readCounters_) {
 	if (_effects.test == nullptr || _effects.compact == nullptr || _effects.grid == nullptr || _inputs == nullptr) {
 		throw std::invalid_argument("LightGridBlock requires its three effects and scene inputs.");
 	}
@@ -175,6 +177,10 @@ void LightGridBlock::declare(ref<BlockBuilder> builder_) const {
 	cells.bind("light-pool", grid.pool);
 	cells.writes(grid.state, readWrite);
 	cells.bind("light-state", grid.state);
+
+	if (_readCounters) {
+		std::ignore = builder_.readback(grid.state);
+	}
 }
 
 /**/
