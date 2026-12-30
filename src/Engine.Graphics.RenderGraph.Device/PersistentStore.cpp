@@ -9,6 +9,8 @@ namespace {
 	[[nodiscard]] u64 historyScope(u64 targetKey_, u64 slot_) noexcept;
 
 	void mix(ref<u64> seed_, ref<const SizeRule> rule_) noexcept;
+
+	[[nodiscard]] bool scalesWithTarget(ref<const SizeRule> rule_) noexcept;
 }
 
 u64 hg::engine::render::graph::descriptionHash(ref<const ResourceDesc> desc_) noexcept {
@@ -49,10 +51,10 @@ bool PersistentStore::isTargetRelative(ref<const ResourceDesc> desc_) noexcept {
 		return image->extent.mode == ExtentRule::Mode::eTargetRelative;
 	}
 	if (const auto* buffer = std::get_if<BufferDesc>(&desc_)) {
-		return buffer->size.mode == SizeRule::Mode::ePerTargetPixel;
+		return scalesWithTarget(buffer->size);
 	}
 	if (const auto* accel = std::get_if<AccelDesc>(&desc_)) {
-		return accel->maxInstances.mode == SizeRule::Mode::ePerTargetPixel;
+		return scalesWithTarget(accel->maxInstances);
 	}
 	return false;
 }
@@ -278,5 +280,10 @@ namespace {
 		hash::hash_combine(seed_, std::hash<std::string_view> {}(rule_.countName));
 		hash::hash_combine(seed_, rule_.capacity);
 		hash::hash_combine(seed_, std::bit_cast<u32>(rule_.growth));
+		hash::hash_combine(seed_, rule_.tile);
+	}
+
+	bool scalesWithTarget(ref<const SizeRule> rule_) noexcept {
+		return rule_.mode == SizeRule::Mode::ePerTargetPixel || rule_.mode == SizeRule::Mode::ePerTargetTile;
 	}
 }

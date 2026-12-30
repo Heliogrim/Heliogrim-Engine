@@ -698,8 +698,18 @@ namespace RenderGraph {
 			std::ignore = builder.resource(std::format("growth{}", growth), growthOf(growth), Lifetime::eTransient, Unwritten::eClear);
 		}
 
+		std::ignore = builder.resource(
+			"badTile", BufferDesc { SizeRule { .mode = SizeRule::Mode::ePerTargetTile, .stride = 4 } }, Lifetime::eTransient, Unwritten::eClear
+		);
+		std::ignore = builder.resource(
+			"badAccelTile",
+			AccelDesc { .maxInstances = SizeRule { .mode = SizeRule::Mode::ePerTargetTile, .stride = 4 } },
+			Lifetime::eTransient,
+			Unwritten::eClear
+		);
+
 		const auto diags = validate(graphOf(decl));
-		ASSERT_EQ(diags.size(), 8uLL);
+		ASSERT_EQ(diags.size(), 10uLL);
 		for (const auto& diag : diags) {
 			ASSERT_NE(diag.code(), nullptr);
 			EXPECT_EQ(diag.code()->key, "invalid-resource-size");

@@ -86,7 +86,8 @@ u64 hg::engine::render::graph::resolve(ref<const SizeRule> rule_, const u64 coun
 		case SizeRule::Mode::eFixed: {
 			return rule_.bytes;
 		}
-		case SizeRule::Mode::ePerTargetPixel: {
+		case SizeRule::Mode::ePerTargetPixel:
+		case SizeRule::Mode::ePerTargetTile: {
 			return mul(rule_.stride, count_);
 		}
 		case SizeRule::Mode::eSceneCount: {

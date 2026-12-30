@@ -5,6 +5,7 @@
 import Engine.Common;
 import Engine.Graphics;
 import Engine.Graphics.RenderGraph;
+import Engine.Graphics.RenderGraph.Device;
 
 using namespace hg::engine::render::graph;
 using namespace hg;
@@ -94,6 +95,16 @@ namespace RenderGraph {
 		EXPECT_EQ(small, 64uLL * 1024uLL);
 		EXPECT_EQ(large, 64uLL * 8192uLL);
 		EXPECT_EQ(desc, copy);
+	}
+
+	TEST(Vocabulary, TileSizeCountsStartedTiles) {
+		const auto size = SizeRule { .mode = SizeRule::Mode::ePerTargetTile, .stride = 8, .tile = 64 };
+		const auto bytesAt = [&](const u32 width_, const u32 height_) {
+			return resolve(size, countOf({}, size, TargetExtent { .extent = math::uivec3 { width_, height_, 1 } }));
+		};
+		EXPECT_EQ(bytesAt(64, 64), 8uLL);
+		EXPECT_EQ(bytesAt(65, 64), 16uLL);
+		EXPECT_EQ(bytesAt(2560, 1440), 8uLL * 40uLL * 23uLL);
 	}
 
 	TEST(Vocabulary, ResolveClampsInvalidScaleAndGrowth) {

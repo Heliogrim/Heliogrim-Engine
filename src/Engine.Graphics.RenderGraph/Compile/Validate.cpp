@@ -319,6 +319,20 @@ Vector<engine::diag::Diagnostic> hg::engine::render::graph::validate(ref<const E
 		};
 		const auto growth = (resource.desc.is<BufferDesc>() && badGrowth(resource.desc.as<BufferDesc>().size)) ||
 			(resource.desc.is<AccelDesc>() && badGrowth(resource.desc.as<AccelDesc>().maxInstances));
+		const auto badTile = [](ref<const SizeRule> rule_) {
+			return rule_.mode == SizeRule::Mode::ePerTargetTile && rule_.tile == 0uL;
+		};
+		const auto tile = (resource.desc.is<BufferDesc>() && badTile(resource.desc.as<BufferDesc>().size)) ||
+			(resource.desc.is<AccelDesc>() && badTile(resource.desc.as<AccelDesc>().maxInstances));
+		if (tile) {
+			diags.push_back(
+				diag::Diagnostic::error(
+					codes::rg("invalid-resource-size"),
+					std::format("resource '{}' declares a tile size of zero", resource.name)
+				).at(locate(resource.where))
+			);
+		}
+
 		if (badScale || growth) {
 			diags.push_back(
 				diag::Diagnostic::error(
