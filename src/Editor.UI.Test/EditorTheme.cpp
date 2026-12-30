@@ -215,6 +215,17 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(t.size.tooltipKbdGap, 6.F);
 	}
 
+	TEST(EditorTheme, TabHeaderSizesUseTheme) {
+		using N = uikit::UikitComponentNames;
+
+		EXPECT_FLOAT_EQ(boxOf(N::tabBandPadStart).minWidth.value, 12.F);
+		EXPECT_FLOAT_EQ(boxOf(N::tabBandPadEnd).minWidth.value, 10.F);
+		EXPECT_FLOAT_EQ(boxOf(N::tabGap).minWidth.value, 4.F);
+		EXPECT_FLOAT_EQ(boxOf(N::tabPadX).minWidth.value, 11.F);
+		EXPECT_FLOAT_EQ(boxOf(N::tabPadY).minHeight.value, 5.F);
+		EXPECT_FLOAT_EQ(boxOf(N::tabContentGap).minWidth.value, 6.F);
+	}
+
 	TEST(EditorTheme, InteractiveStatesResolve) {
 		const auto& t = editor::ui::editorTokens;
 		EXPECT_EQ(resolvedTint(uikit::UikitComponentNames::tab, states({ InteractiveStateFlagBits::eHover })), t.coal.n2);

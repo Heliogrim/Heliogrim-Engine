@@ -17,6 +17,21 @@ using namespace hg;
 
 namespace hg::test {
 	namespace {
+		[[nodiscard]] theming::ComponentStyle pinned(const Opt<float> width_, const Opt<float> height_);
+
+		/** Distinct sizes, so every distance names the style it came from. */
+		[[nodiscard]] theming::Theme tabTheme();
+
+		[[nodiscard]] sptr<Widget> titleOf(ref<const sptr<Widget>> widget_);
+
+		[[nodiscard]] float left(ref<const sptr<Widget>> widget_);
+
+		[[nodiscard]] float right(ref<const sptr<Widget>> widget_);
+
+		[[nodiscard]] float centreY(ref<const sptr<Widget>> widget_);
+	}
+
+	namespace {
 		struct TabStackFixture :
 			public ReflowModule::RouterFixture {
 			sptr<TabStack> stack;
@@ -204,6 +219,48 @@ namespace hg::test {
 		EXPECT_TRUE(hasSurface(slot, UikitComponentNames::tabDirty));
 	}
 
+	TEST_F(TabStackFixture, HeaderTakesNoPaddingWithoutATheme) {
+		stack = make_sptr<TabStack>(router);
+		size(stack, 300.F);
+		const auto icon = make_sptr<Leaf>("icon", &log);
+		size(icon, 16.F);
+		stack->makeIcon = [&](ref<const PanelId>, ref<const Widget>) -> sptr<Widget> { return icon; };
+		const auto id = PanelId { "kind", "0" };
+		stack->addTab(id, "tab", make_sptr<Leaf>("leaf", &log), None);
+		parent = make_sptr<Container>("parent", &log);
+		size(parent, 300.F);
+		parent->addChild(stack);
+		mount(parent);
+
+		const auto header = stack->headerOf(id);
+		const auto title = titleOf(header);
+		ASSERT_NE(title, nullptr);
+		EXPECT_FLOAT_EQ(left(header), left(stack));
+		EXPECT_FLOAT_EQ(left(icon), left(header));
+		EXPECT_FLOAT_EQ(left(title), right(icon));
+		EXPECT_FLOAT_EQ(left(stack->closeButtonOf(id)), right(title));
+	}
+
+	TEST_F(TabStackFixture, NarrowStackKeepsAGapBeforeCollapse) {
+		// As wide as band pads, pill and collapse button alone, so no free space is left for the gap.
+		stack = make_sptr<TabStack>(router);
+		size(stack, 127.F);
+		const auto id = PanelId { "kind", "0" };
+		stack->addTab(id, "tab", make_sptr<Leaf>("leaf", &log), None);
+		parent = make_sptr<Container>("parent", &log);
+		size(parent, 127.F);
+		parent->addChild(stack);
+		auto themes = Vector<theming::Theme> {};
+		themes.emplace_back(tabTheme());
+		const auto provider = make_sptr<ThemeProvider>();
+		provider->setChild(parent);
+		provider->setProviderThemes(::hg::move(themes));
+		provider->cascadeContextChange(false);
+		mount(provider);
+
+		EXPECT_FLOAT_EQ(left(stack->collapseButtonOf(id)) - right(stack->headerOf(id)), 14.F);
+	}
+
 	TEST_F(TabStackFixture, TitleStaysOneLineInNarrowStack) {
 		stack = make_sptr<TabStack>(router);
 		size(stack, 220.F);
@@ -215,17 +272,12 @@ namespace hg::test {
 		mount(parent);
 
 		const auto header = stack->headerOf(id);
-		const auto row = header->children()->back();
-		const auto title = Cast<Text>(
-			*std::ranges::find_if(*row->children(), [](ref<const sptr<Widget>> child_) {
-				return Cast<Text>(child_) != nullptr;
-			})
-		);
+		const auto title = Cast<Text>(titleOf(header));
 		ASSERT_NE(title, nullptr);
 
 		// Title keeps its intrinsic width, so the text never wraps onto a second line.
 		EXPECT_EQ(title->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 0.F);
-		EXPECT_LE(header->getLayoutState().layoutSize.y, 34.F);
+		EXPECT_LE(header->getLayoutState().layoutSize.y, 24.F);
 	}
 
 	TEST_F(TabStackFixture, IconHookGetsHeaderAsHost) {
@@ -394,6 +446,95 @@ namespace hg::test {
 		EXPECT_EQ(line.layoutSize.y, 1.F);
 	}
 
+	TEST_F(TabStackFixture, IconTitleAndCloseShareOneCentre) {
+		auto themes = Vector<theming::Theme> {};
+		themes.emplace_back(tabTheme());
+
+		auto icon = sptr<Leaf> {};
+		stack = make_sptr<TabStack>(router);
+		size(stack, 300.F);
+		stack->makeIcon = [&](ref<const PanelId> id_, ref<const Widget>) -> sptr<Widget> {
+			if (!(id_ == ids.front())) {
+				return nullptr;
+			}
+
+			icon = make_sptr<Leaf>("icon", &log);
+			size(icon, 16.F);
+			return icon;
+		};
+		for (const auto* instance : { "0", "1" }) {
+			ids.push_back(PanelId { "kind", instance });
+			stack->addTab(ids.back(), "tab", make_sptr<Leaf>("leaf", &log), None);
+		}
+
+		const auto provider = make_sptr<ThemeProvider>();
+		provider->setChild(stack);
+		provider->setProviderThemes(::hg::move(themes));
+		mount(provider);
+
+		const auto band = stack->getLayoutState().layoutOffset.y + 30.F;
+		ASSERT_NE(icon, nullptr);
+
+		for (const auto& id : ids) {
+			const auto header = stack->headerOf(id);
+			const auto centre = centreY(header);
+			EXPECT_NEAR(centre, band, 0.5F);
+			EXPECT_NEAR(centreY(titleOf(header)), centre, 0.5F);
+			EXPECT_NEAR(centreY(stack->closeButtonOf(id)), centre, 0.5F);
+		}
+		EXPECT_NEAR(centreY(icon), centreY(stack->headerOf(ids[0])), 0.5F);
+		EXPECT_NEAR(centreY(stack->collapseButtonOf(ids[0])), band, 0.5F);
+	}
+
+	TEST_F(TabStackFixture, PillSizesComeFromTheTheme) {
+		auto themes = Vector<theming::Theme> {};
+		themes.emplace_back(tabTheme());
+
+		const auto content = make_sptr<Leaf>("content", &log);
+		content->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
+		content->getLayoutAttributes().update<attr::BoxLayout::heightGrow>(1.F);
+		stack = make_sptr<TabStack>(router);
+		size(stack, 300.F);
+		ids.push_back(PanelId { "kind", "0" });
+		stack->addTab(ids[0], "tab", content, None);
+
+		const auto provider = make_sptr<ThemeProvider>();
+		provider->setChild(stack);
+		provider->setProviderThemes(::hg::move(themes));
+		mount(provider);
+
+		const auto origin = stack->getLayoutState().layoutOffset;
+		const auto first = stack->headerOf(ids[0]);
+		const auto expectPill = [&](ref<const sptr<Widget>> header_, ref<const PanelId> id_) {
+			EXPECT_EQ(left(titleOf(header_)) - left(header_), 9.F);
+			EXPECT_EQ(left(stack->closeButtonOf(id_)) - right(titleOf(header_)), 5.F);
+			EXPECT_EQ(right(header_) - right(stack->closeButtonOf(id_)), 9.F);
+			EXPECT_EQ(header_->getLayoutState().layoutSize.y, 26.F);
+		};
+
+		// One tab: no gap in front of or behind the only pill.
+		EXPECT_EQ(left(first) - origin.x, 21.F);
+		expectPill(first, ids[0]);
+		EXPECT_EQ(origin.x + 300.F - right(stack->collapseButtonOf(ids[0])), 13.F);
+
+		EXPECT_EQ(content->getLayoutState().layoutOffset.x - origin.x, 4.F);
+		EXPECT_EQ(content->getLayoutState().layoutSize.x, 292.F);
+		EXPECT_EQ(content->getLayoutState().layoutOffset.y - origin.y, 60.F);
+		EXPECT_EQ(content->getLayoutState().layoutSize.y, 236.F);
+
+		ids.push_back(PanelId { "kind", "1" });
+		stack->addTab(ids[1], "tab", make_sptr<Leaf>("leaf", &log), None);
+		tick(window);
+
+		const auto second = stack->headerOf(ids[1]);
+		expectPill(second, ids[1]);
+		EXPECT_EQ(left(second) - right(first), 7.F);
+
+		stack->removeTab(ids[0]);
+		tick(window);
+		EXPECT_EQ(left(second) - origin.x, 21.F);
+	}
+
 	TEST_F(TabStackFixture, IslandFrameResolvesTheme) {
 		const auto tint = engine::color { 0.1F, 0.2F, 0.3F, 1.F };
 		const auto border = engine::color { 0.4F, 0.5F, 0.6F, 1.F };
@@ -458,5 +599,67 @@ namespace hg::test {
 
 		router.focus(window, header);
 		EXPECT_EQ(surface->get<attr::PaintStyle::tint>(), focusTint);
+	}
+
+	/**/
+
+	namespace {
+		[[nodiscard]] theming::ComponentStyle pinned(const Opt<float> width_, const Opt<float> height_) {
+			const auto absolute = [](const float value_) { return ReflowUnit { ReflowUnitType::eAbsolute, value_ }; };
+
+			auto style = theming::ComponentStyle {};
+			if (width_.has_value()) {
+				style.box.with<attr::BoxLayout::minWidth>(absolute(*width_));
+				style.box.with<attr::BoxLayout::maxWidth>(absolute(*width_));
+			}
+			if (height_.has_value()) {
+				style.box.with<attr::BoxLayout::minHeight>(absolute(*height_));
+				style.box.with<attr::BoxLayout::maxHeight>(absolute(*height_));
+			}
+
+			return style;
+		}
+
+		[[nodiscard]] theming::Theme tabTheme() {
+			auto theme = theming::Theme {};
+			theme.addComponentStyle(UikitComponentNames::tabStack, pinned(None, 60.F));
+			theme.addComponentStyle(UikitComponentNames::islandAction, pinned(26.F, 26.F));
+			theme.addComponentStyle(UikitComponentNames::tabSlot, pinned(14.F, 14.F));
+			theme.addComponentStyle(UikitComponentNames::tabTitle, pinned(30.F, 20.F));
+			theme.addComponentStyle(UikitComponentNames::tabBandPadStart, pinned(21.F, None));
+			theme.addComponentStyle(UikitComponentNames::tabBandPadEnd, pinned(13.F, None));
+			theme.addComponentStyle(UikitComponentNames::tabGap, pinned(7.F, None));
+			theme.addComponentStyle(UikitComponentNames::tabPadX, pinned(9.F, None));
+			theme.addComponentStyle(UikitComponentNames::tabPadY, pinned(None, 3.F));
+			theme.addComponentStyle(UikitComponentNames::tabContentGap, pinned(5.F, None));
+			return theme;
+		}
+
+		[[nodiscard]] sptr<Widget> titleOf(ref<const sptr<Widget>> widget_) {
+			if (Cast<Text>(widget_) != nullptr) {
+				return widget_;
+			}
+
+			for (const auto& child : *widget_->children()) {
+				if (auto found = titleOf(child); found != nullptr) {
+					return found;
+				}
+			}
+
+			return nullptr;
+		}
+
+		[[nodiscard]] float left(ref<const sptr<Widget>> widget_) {
+			return widget_->getLayoutState().layoutOffset.x;
+		}
+
+		[[nodiscard]] float right(ref<const sptr<Widget>> widget_) {
+			return left(widget_) + widget_->getLayoutState().layoutSize.x;
+		}
+
+		[[nodiscard]] float centreY(ref<const sptr<Widget>> widget_) {
+			const auto& state = widget_->getLayoutState();
+			return state.layoutOffset.y + state.layoutSize.y / 2.F;
+		}
 	}
 }

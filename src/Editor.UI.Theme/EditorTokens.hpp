@@ -98,6 +98,12 @@ namespace hg::editor::ui {
 		f32 windowGlyph = 10.F;
 		f32 toastWidth = 340.F;
 		f32 tabSlot = 14.F;
+		f32 tabBandPadStart = 12.F;
+		f32 tabBandPadEnd = 10.F;
+		f32 tabGap = 4.F;
+		f32 tabPadX = 11.F;
+		f32 tabPadY = 5.F;
+		f32 tabContentGap = 6.F;
 		f32 tabDot = 6.F;
 		f32 icon = 16.F;
 		f32 iconButton = 26.F;

@@ -126,6 +126,18 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		slot.states.emplace_back(layer(StyleStates { eHover }, n.n6));
 		theme.addComponentStyle(uikit::UikitComponentNames::tabSlot, ::hg::move(slot));
 
+		const auto tabSpacer = [&](const StringView name_, const Opt<f32> width_, const Opt<f32> height_) {
+			auto style = surface(clear, 0.F);
+			fixedSize(style, width_, height_);
+			theme.addComponentStyle(name_, ::hg::move(style));
+		};
+		tabSpacer(uikit::UikitComponentNames::tabBandPadStart, t.size.tabBandPadStart, None);
+		tabSpacer(uikit::UikitComponentNames::tabBandPadEnd, t.size.tabBandPadEnd, None);
+		tabSpacer(uikit::UikitComponentNames::tabGap, t.size.tabGap, None);
+		tabSpacer(uikit::UikitComponentNames::tabPadX, t.size.tabPadX, None);
+		tabSpacer(uikit::UikitComponentNames::tabPadY, None, t.size.tabPadY);
+		tabSpacer(uikit::UikitComponentNames::tabContentGap, t.size.tabContentGap, None);
+
 		auto dirty = surface(n.n11, t.size.tabDot / 2.F);
 		fixedSize(dirty, t.size.tabDot, t.size.tabDot);
 		theme.addComponentStyle(uikit::UikitComponentNames::tabDirty, ::hg::move(dirty));

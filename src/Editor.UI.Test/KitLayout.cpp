@@ -11,6 +11,8 @@
 #include <Engine.Reflow.Uikit/Molecule/Input/FieldLabel.hpp>
 #include <Engine.Reflow.Uikit/Molecule/Layout/Stack.hpp>
 
+#include "WidgetLookup.hpp"
+
 import Editor.UI;
 import Engine.Common;
 import Engine.Reflect;
@@ -1711,5 +1713,39 @@ namespace hg::test {
 		EXPECT_GT(boxOf(vec->linkButton()).z, 0.F);
 		EXPECT_FLOAT_EQ(centerOf(vec->linkButton()).y, wells[0].y + wells[0].w * 0.5F);
 		EXPECT_FLOAT_EQ(vecRow->getLayoutState().layoutSize.y, numberRow->getLayoutState().layoutSize.y);
+	}
+
+	TEST_F(KitLayout, TabIconSitsOnTheTitlesCentre) {
+		auto router = EventRouter {};
+		auto stack = make_sptr<uikit::TabStack>(router);
+		stack->makeIcon = [](ref<const uikit::PanelId>, ref<const Widget> host_) -> sptr<Widget> {
+			return editor::ui::makeIcon("panel.viewport", editor::ui::EditorUiComponentNames::tabIcon, host_);
+		};
+		const auto id = uikit::PanelId { "kind", "0" };
+		stack->addTab(id, "Title", make_sptr<uikit::VerticalLayout>(), None);
+		const auto mounted = mountWindow(stack);
+
+		const auto header = stack->headerOf(id);
+		ASSERT_NE(header, nullptr);
+		auto parts = Vector<sptr<Widget>> {};
+		collect(header, parts);
+		const auto titles = allOf<uikit::Text>(parts);
+		ASSERT_FALSE(titles.empty());
+
+		const sptr<Widget> band = surfaceOf(stack, uikit::UikitComponentNames::tabStack);
+		const sptr<Widget> pill = surfaceOf(header, uikit::UikitComponentNames::tab);
+		const sptr<Widget> icon = surfaceOf(header, editor::ui::EditorUiComponentNames::tabIcon);
+		const sptr<Widget> title = titles.front();
+		const auto close = stack->closeButtonOf(id);
+		const auto collapse = stack->collapseButtonOf(id);
+
+		for (const auto& box : { band, pill, icon, title, close, collapse }) {
+			ASSERT_NE(box, nullptr);
+		}
+
+		EXPECT_NEAR(Mounted::centerOf(pill).y, Mounted::centerOf(band).y, 0.5F);
+		for (const auto& part : { icon, title, close }) {
+			EXPECT_NEAR(Mounted::centerOf(part).y, Mounted::centerOf(pill).y, 0.5F);
+		}
 	}
 }

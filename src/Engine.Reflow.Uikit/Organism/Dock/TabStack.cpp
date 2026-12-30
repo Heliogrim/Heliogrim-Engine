@@ -15,6 +15,8 @@ using namespace hg::engine::reflow;
 using namespace hg;
 
 namespace {
+	[[nodiscard]] sptr<Widget> makeHeaderSpacer(const StringView component_);
+
 	/**
 	 * Tab header; presses start a pointer capture and, past the threshold, a tab drag.
 	 */
@@ -139,14 +141,6 @@ namespace {
 		Opt<SlotContent> _shown;
 	};
 
-	// shortcut: fixed island metrics (left, top, right, bottom), layouts do not resolve component box rules; move into the island style once they do.
-	constexpr auto headerRowPadding = Padding { 12.F, 0.F, 10.F, 0.F };
-	constexpr auto pillGap = 4.F;
-
-	// shortcut: fixed pill metrics (left, top, right, bottom), layouts do not resolve component box rules; move into the tab style once they do.
-	constexpr auto pillPadding = Padding { 11.F, 5.F, 11.F, 5.F };
-	constexpr auto pillContentGap = 6.F;
-
 	// shortcut: the content is inset by hand because there is no rounded clip, drop the padding once the island clips its content.
 	constexpr auto contentPadding = Padding { 4.F, 0.F, 4.F, 4.F };
 }
@@ -178,23 +172,29 @@ TabStack::TabStack(ref<EventRouter> router_) :
 	divider->component = String { UikitComponentNames::islandDivider };
 	_header->addChild(::hg::move(divider));
 
-	// The row holds the pills, a spacer and the collapse button.
+	// The row holds the pills, a growing spacer and the collapse button. Theme-owned spacers make every distance.
 	auto row = make_sptr<HorizontalLayout>();
 	row->set<attr::BoxLayout::widthGrow>(1.F);
 	row->set<attr::BoxLayout::heightGrow>(1.F);
-	row->set<attr::BoxLayout::padding>(headerRowPadding);
-	_headers->set<attr::FlexLayout::colGap>(pillGap);
+	row->set<attr::FlexLayout::colGap>(0.F);
+	row->set<attr::FlexLayout::align>(ReflowAlignment::eCenter);
+	row->addChild(makeHeaderSpacer(UikitComponentNames::tabBandPadStart));
+	_headers->set<attr::FlexLayout::colGap>(0.F);
+	_headers->set<attr::FlexLayout::align>(ReflowAlignment::eCenter);
 	row->addChild(_headers);
 
 	auto spacer = make_sptr<Stack>();
 	spacer->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
+	row->addChild(makeHeaderSpacer(UikitComponentNames::tabGap));
 	row->addChild(::hg::move(spacer));
+	row->addChild(makeHeaderSpacer(UikitComponentNames::tabGap));
 
 	auto collapseGlyph = make_sptr<Text>();
 	collapseGlyph->setText("-");
 	_collapse->addChild(makeStateSurface(UikitComponentNames::islandAction));
 	_collapse->addChild(::hg::move(collapseGlyph));
 	row->addChild(_collapse);
+	row->addChild(makeHeaderSpacer(UikitComponentNames::tabBandPadEnd));
 	_header->addChild(::hg::move(row));
 
 	_column->addChild(_header);
@@ -202,6 +202,7 @@ TabStack::TabStack(ref<EventRouter> router_) :
 	// The content area takes all space below the band; without it, panel content shrinks to its desired size (zero for the viewport).
 	_content->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 	_content->getLayoutAttributes().update<attr::BoxLayout::heightGrow>(1.F);
+
 	_content->getLayoutAttributes().update<attr::BoxLayout::padding>(contentPadding);
 	_column->addChild(_content);
 }
@@ -249,13 +250,15 @@ void TabStack::addTab(ref<const PanelId> id_, const StringView title_, sptr<Widg
 	};
 
 	auto row = make_sptr<HorizontalLayout>();
-	row->set<attr::BoxLayout::padding>(pillPadding);
-	row->set<attr::FlexLayout::colGap>(pillContentGap);
+	row->set<attr::FlexLayout::colGap>(0.F);
+	row->set<attr::FlexLayout::align>(ReflowAlignment::eCenter);
+	row->addChild(makeHeaderSpacer(UikitComponentNames::tabPadX));
 
 	if (makeIcon) {
 		header->icon = makeIcon(id_, *header);
 		if (header->icon != nullptr) {
 			row->addChild(header->icon);
+			row->addChild(makeHeaderSpacer(UikitComponentNames::tabContentGap));
 		}
 	}
 
@@ -283,8 +286,16 @@ void TabStack::addTab(ref<const PanelId> id_, const StringView title_, sptr<Widg
 	header->closeGlyph->getLayoutAttributes().update<attr::BoxLayout::placement>(ReflowPlacement::eMiddleCenter);
 
 	header->slot = close;
+	row->addChild(makeHeaderSpacer(UikitComponentNames::tabContentGap));
 	row->addChild(close);
-	header->addChild(row);
+	row->addChild(makeHeaderSpacer(UikitComponentNames::tabPadX));
+
+	auto pill = make_sptr<VerticalLayout>();
+	pill->set<attr::FlexLayout::rowGap>(0.F);
+	pill->addChild(makeHeaderSpacer(UikitComponentNames::tabPadY));
+	pill->addChild(::hg::move(row));
+	pill->addChild(makeHeaderSpacer(UikitComponentNames::tabPadY));
+	header->addChild(::hg::move(pill));
 	header->updateSlot();
 
 	const auto index = std::min<size_t>(at_.value_or(static_cast<u32>(_tabs.size())), _tabs.size());
@@ -397,6 +408,9 @@ EventReply TabStack::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 void TabStack::rebuildHeaders() {
 	_headers->clearChildren();
 	for (const auto& tab : _tabs) {
+		if (not _headers->children()->empty()) {
+			_headers->addChild(makeHeaderSpacer(UikitComponentNames::tabGap));
+		}
 		_headers->addChild(tab.header);
 	}
 }
@@ -411,4 +425,16 @@ void TabStack::shift(const bool backwards_) {
 	const auto index = static_cast<size_t>(it - _tabs.begin());
 	const auto next = backwards_ ? (index + _tabs.size() - 1uz) % _tabs.size() : (index + 1uz) % _tabs.size();
 	activate(_tabs[next].id);
+}
+
+/**/
+
+namespace {
+	// Takes only the size its style pins, so an unthemed header has no padding.
+	[[nodiscard]] sptr<Widget> makeHeaderSpacer(const StringView component_) {
+		auto spacer = makeSpacer(component_);
+		spacer->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(0.F);
+		spacer->getLayoutAttributes().update<attr::BoxLayout::heightGrow>(0.F);
+		return spacer;
+	}
 }
