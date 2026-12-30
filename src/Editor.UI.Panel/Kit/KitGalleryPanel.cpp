@@ -79,7 +79,7 @@ namespace {
 
 	void addFields(ref<VerticalLayout> section_);
 
-	[[nodiscard]] sptr<VerticalLayout> makeSection(const StringView title_);
+	[[nodiscard]] sptr<VerticalLayout> makeGallerySection(const StringView title_);
 }
 
 /**/
@@ -92,60 +92,60 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<TooltipService> tooltips_) {
 
 	/**/
 
-	auto buttons = makeSection("Buttons");
+	auto buttons = makeGallerySection("Buttons");
 	addButtons(*buttons);
 	column->addChild(::hg::move(buttons));
 
-	auto segments = makeSection("Segment");
+	auto segments = makeGallerySection("Segment");
 	addSegments(*segments);
 	column->addChild(::hg::move(segments));
 
-	auto checkboxes = makeSection("Checkbox");
+	auto checkboxes = makeGallerySection("Checkbox");
 	addCheckboxes(*checkboxes);
 	column->addChild(::hg::move(checkboxes));
 
-	auto toggles = makeSection("Toggle");
+	auto toggles = makeGallerySection("Toggle");
 	addToggles(*toggles);
 	column->addChild(::hg::move(toggles));
 
-	auto labels = makeSection("Chip, badge, dot, kbd");
+	auto labels = makeGallerySection("Chip, badge, dot, kbd");
 	addLabels(*labels);
 	column->addChild(::hg::move(labels));
 
-	auto notices = makeSection("Notice");
+	auto notices = makeGallerySection("Notice");
 	addNotices(*notices);
 	column->addChild(::hg::move(notices));
 
-	auto tooltips = makeSection("Tooltip");
+	auto tooltips = makeGallerySection("Tooltip");
 	addTooltips(*tooltips, tooltips_);
 	column->addChild(::hg::move(tooltips));
 
-	auto fields = makeSection("Field states");
+	auto fields = makeGallerySection("Field states");
 	addFields(*fields);
 	column->addChild(::hg::move(fields));
 
-	auto form = makeSection("Form rows");
+	auto form = makeGallerySection("Form rows");
 	addInputRows(*form, RowState::eDefault);
 	addCodeLink(*form);
 	column->addChild(::hg::move(form));
 
-	auto mixed = makeSection("Mixed");
+	auto mixed = makeGallerySection("Mixed");
 	addInputRows(*mixed, RowState::eMixed);
 	column->addChild(::hg::move(mixed));
 
-	auto missing = makeSection("No value");
+	auto missing = makeGallerySection("No value");
 	addInputRows(*missing, RowState::eNoValue);
 	column->addChild(::hg::move(missing));
 
-	auto locked = makeSection("Disabled and read-only");
+	auto locked = makeGallerySection("Disabled and read-only");
 	addLockedRows(*locked, tooltips_);
 	column->addChild(::hg::move(locked));
 
-	auto rejected = makeSection("Rejected entry");
+	auto rejected = makeGallerySection("Rejected entry");
 	addRejected(*rejected);
 	column->addChild(::hg::move(rejected));
 
-	auto contextMenu = makeSection("Context menu");
+	auto contextMenu = makeGallerySection("Context menu");
 	addContextMenu(*contextMenu);
 	column->addChild(::hg::move(contextMenu));
 
@@ -371,7 +371,7 @@ namespace {
 			std::pair { "scrub", scrubbing }
 		};
 		for (auto&& [title, field] : samples) {
-			auto pair = makeSection(title);
+			auto pair = makeGallerySection(title);
 			pair->addChild(field);
 			validation->addChild(::hg::move(pair));
 		}
@@ -578,7 +578,7 @@ namespace {
 		section_.addChild(::hg::move(provider));
 	}
 
-	sptr<VerticalLayout> makeSection(const StringView title_) {
+	sptr<VerticalLayout> makeGallerySection(const StringView title_) {
 		auto section = make_sptr<VerticalLayout>();
 		section->set<attr::FlexLayout::rowGap>(galleryGap);
 		section->addChild(makeCaption(title_));

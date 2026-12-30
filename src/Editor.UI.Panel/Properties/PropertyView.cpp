@@ -3,6 +3,7 @@
 import Editor.UI;
 import Editor.UI.Service;
 import Engine.Common;
+import Engine.Reflect;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import std;
@@ -14,7 +15,7 @@ using namespace hg;
 namespace {
 	[[nodiscard]] String titleOf(ref<const PropertySection> item_);
 
-	[[nodiscard]] SharedPtr<Widget> makeSection(
+	[[nodiscard]] SharedPtr<Widget> makeSectionView(
 		ref<const PropertySectionKey> key_,
 		ref<const Signal<PropertySection>> section_
 	);
@@ -42,7 +43,7 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 		*container,
 		::hg::move(sections_),
 		[](ref<const PropertySectionKey> key_, ref<const sptr<Signal<PropertySection>>> section_) {
-			return makeSection(key_, *section_);
+			return makeSectionView(key_, *section_);
 		}
 	);
 
@@ -64,24 +65,16 @@ namespace {
 		return std::format("{} {}", item_.property->section, item_.sameTitleBefore + 1u);
 	}
 
-	[[nodiscard]] SharedPtr<Widget> makeSection(
+	[[nodiscard]] SharedPtr<Widget> makeSectionView(
 		ref<const PropertySectionKey> key_,
 		ref<const Signal<PropertySection>> section_
 	) {
 		const auto property = key_.first;
 
-		auto section = make_sptr<Collapse>();
-		section->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-
-		auto sectionTitle = make_sptr<uikit::Stack>();
-		sectionTitle->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
-		sectionTitle->addChild(make_sptr<uikit::Paint>(ReflowClassList { "[PropertySectionHeader]"sv }, nullptr));
-
-		auto title = make_sptr<uikit::Text>();
 		/* Set here as well, the binding first runs at the next tick. */
-		title->setText(titleOf(section_.value()));
-		bindSlot<attr::TextData::text>(*title, section_.source() | map(&titleOf));
-		sectionTitle->addChild(::hg::move(title));
+		auto section = makeSection(titleOf(section_.value()));
+		const auto header = Cast<FoldHeader>(section->children()->getChild<0>());
+		bindSlot<attr::TextData::text>(*header->titleText(), section_.source() | map(&titleOf));
 
 		/**/
 
@@ -96,7 +89,6 @@ namespace {
 			)
 		);
 
-		section->setHeader(::hg::move(sectionTitle));
 		section->setContent(::hg::move(content));
 		return section;
 	}

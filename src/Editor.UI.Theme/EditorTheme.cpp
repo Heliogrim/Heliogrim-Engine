@@ -419,7 +419,6 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 	theme.addComponentStyle("[Paint]"sv, surface(n.n3, 0.F));
 	theme.addComponentStyle("[AssetBrowser]"sv, surface(n.n3, 0.F));
 	theme.addComponentStyle("[SceneHierarchy]"sv, surface(n.n3, 0.F));
-	theme.addComponentStyle("[PropertySectionHeader]"sv, surface(n.n3, 6.F));
 
 	theme.addComponentStyle(uikit::UikitComponentNames::dialogScrim, surface(withAlpha(n.n0, 0.62F), 0.F));
 	theme.addComponentStyle(uikit::UikitComponentNames::dialogCard, surface(n.n3, t.radius.modal, n.n6));
@@ -817,6 +816,98 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		const auto topGap = sz.fieldRowMessageGap - sz.fieldRingSpace;
 		message.box.with<attr::BoxLayout::padding>(Padding { sz.fieldRingSpace, topGap, 0.F, 0.F });
 		theme.addComponentStyle(Names::fieldRowMessage, ::hg::move(message));
+	}
+	{
+		using Names = EditorUiComponentNames;
+		const auto pad = [&](const StringView name_, Padding padding_) {
+			auto style = surface(clear, 0.F);
+			style.box.with<attr::BoxLayout::padding>(padding_);
+			style.box.with<attr::BoxLayout::widthGrow>(1.F);
+			theme.addComponentStyle(name_, ::hg::move(style));
+		};
+		// The headers keep the ring's space where a scroll box or the body around them would otherwise cut it
+		const auto ring = t.size.fieldRingSpace;
+		pad(Names::sectionHead, Padding { t.size.sectionMargin, ring, t.size.sectionMargin, 0.F });
+		pad(
+			Names::sectionContent,
+			Padding {
+				t.size.sectionPadLeft,
+				t.size.sectionPadTop,
+				t.size.sectionPadRight,
+				t.size.sectionPadBottom
+			}
+		);
+		pad(
+			Names::advancedHead,
+			Padding {
+				t.size.advancedMarginX,
+				t.size.advancedMarginTop,
+				t.size.advancedMarginX,
+				ring
+			}
+		);
+		pad(
+			Names::advancedContent,
+			Padding {
+				t.size.advancedPadX,
+				t.size.advancedPadY,
+				t.size.advancedPadX,
+				t.size.advancedPadY
+			}
+		);
+
+		auto foldSurface = surface(clear, t.radius.field);
+		foldSurface.box.with<attr::BoxLayout::widthGrow>(1.F);
+		foldSurface.box.with<attr::BoxLayout::heightGrow>(1.F);
+		foldSurface.states.emplace_back(
+			layer(StyleStates { InteractiveStateFlagBits::eHover }, n.n4, None, None, None)
+		);
+		foldSurface.states.emplace_back(
+			layer(
+				StyleStates { InteractiveStateFlagBits::eFocus },
+				None,
+				None,
+				withAlpha(t.frost.v500, t.tint.toggleRing),
+				None
+			)
+		);
+		theme.addComponentStyle(Names::foldSurface, ::hg::move(foldSurface));
+
+		const auto label = [&](const StringView name_, ComponentStyle style_, auto hover_) {
+			style_.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eHover }, hover_));
+			theme.addComponentStyle(name_, ::hg::move(style_));
+		};
+		const auto title = [&](auto color_) { return text(font_, t.type.secondary, TextAlign::eMiddleLeft, color_); };
+		// no padding, or the glyph is cut inside its narrow slot
+		const auto chevron = [&](auto color_) {
+			return paddedText(font_, t.type.secondary, TextAlign::eMiddleLeft, color_, Padding {});
+		};
+		label(Names::sectionTitle, title(n.n11), n.n12);
+		label(Names::sectionChevron, chevron(n.n8), n.n11);
+		label(Names::advancedTitle, title(n.n9), n.n9);
+		label(Names::advancedChevron, chevron(n.n9), n.n9);
+		const auto trailing = [&](const StringView name_) {
+			theme.addComponentStyle(
+				name_,
+				text(font_, t.type.small, TextAlign::eMiddleRight, n.n8, attr::TextEllipse::end)
+			);
+		};
+		trailing(Names::sectionTrailing);
+		trailing(Names::advancedHint);
+
+		const auto sized = [&](const StringView name_, auto width_, auto height_) {
+			auto style = surface(clear, 0.F);
+			fixedSize(style, width_, height_);
+			theme.addComponentStyle(name_, ::hg::move(style));
+		};
+		sized(Names::foldGap, Opt<f32> { t.size.foldGap }, None);
+		sized(Names::foldChevronSlot, Opt<f32> { t.size.foldChevron }, None);
+		sized(Names::sectionFootPad, None, Opt<f32> { t.size.sectionGapBelow });
+
+		auto line = surface(n.n6, 0.F);
+		fixedSize(line, None, t.size.border);
+		line.box.with<attr::BoxLayout::widthGrow>(1.F);
+		theme.addComponentStyle(Names::sectionLine, ::hg::move(line));
 	}
 	{
 		auto separator = surface(clear, 0.F);
