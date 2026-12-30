@@ -5,10 +5,10 @@
 #include <Editor.UI.Theme/EditorTheme.hpp>
 #include <Editor.UI.Theme/EditorTokens.hpp>
 #include <Engine.Common/__macro.hpp>
+#include <Engine.Reflow.Test/TestWindowManager.hpp>
+#include <Engine.Scheduler.Test/TestSchedulerEngine.hpp>
 
-#include "TestWindowManager.hpp"
 #include "WidgetLookup.hpp"
-#include "../Engine.Scheduler.Test/TestSchedulerEngine.hpp"
 
 import Editor.Action;
 import Editor.Core;

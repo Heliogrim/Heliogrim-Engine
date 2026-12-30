@@ -3,8 +3,7 @@
 /**/
 
 #include <Engine.Common/__macro.hpp>
-
-#include "TestWindowManager.hpp"
+#include <Engine.Reflow.Test/TestWindowManager.hpp>
 
 import Editor.UI;
 import Engine.Common;
