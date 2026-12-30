@@ -103,7 +103,8 @@ void service::initPropertyService(ref<PropertyService> service_) {
 			.selector = [](Property::selector_fn_arg data_) {
 				return data_.is<nmpt<const Actor>>() && data_.as<nmpt<const Actor>>()->getRootComponent().has_value();
 			},
-			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
+			.view = [](ref<const PropertyContext> context_) -> sptr<Widget> {
+				const auto& target_ = context_.target;
 				auto grid = make_sptr<uikit::UniformGridLayout>();
 
 				grid->set<attr::BoxLayout::widthGrow>(1.F);
@@ -219,7 +220,8 @@ void service::initPropertyService(ref<PropertyService> service_) {
 			.selector = [](Property::selector_fn_arg data_) {
 				return data_.is<nmpt<const HierarchyComponent>>() && data_.as<nmpt<const HierarchyComponent>>() != nullptr;
 			},
-			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
+			.view = [](ref<const PropertyContext> context_) -> sptr<Widget> {
+				const auto& target_ = context_.target;
 				auto grid = make_sptr<uikit::UniformGridLayout>();
 
 				grid->set<attr::BoxLayout::widthGrow>(1.F);
@@ -399,7 +401,8 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				return data_.is<nmpt<const HierarchyComponent>>() && data_.as<nmpt<const HierarchyComponent>>() != nullptr &&
 					IsType<CameraComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
-			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
+			.view = [](ref<const PropertyContext> context_) -> sptr<Widget> {
+				const auto& target_ = context_.target;
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
 
@@ -623,7 +626,8 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				return data_.is<nmpt<const HierarchyComponent>>() && data_.as<nmpt<const HierarchyComponent>>() != nullptr &&
 					IsType<DirectionalLightComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
-			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
+			.view = [](ref<const PropertyContext> context_) -> sptr<Widget> {
+				const auto& target_ = context_.target;
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
 
@@ -785,7 +789,8 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				return data_.is<nmpt<const HierarchyComponent>>() && data_.as<nmpt<const HierarchyComponent>>() != nullptr &&
 					IsType<PointLightComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
-			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
+			.view = [](ref<const PropertyContext> context_) -> sptr<Widget> {
+				const auto& target_ = context_.target;
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
 
@@ -889,7 +894,8 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				return data_.is<nmpt<const HierarchyComponent>>() && data_.as<nmpt<const HierarchyComponent>>() != nullptr &&
 					IsType<SkyboxComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
-			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
+			.view = [](ref<const PropertyContext> context_) -> sptr<Widget> {
+				const auto& target_ = context_.target;
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
 
@@ -960,7 +966,8 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				return data_.is<nmpt<const HierarchyComponent>>() && data_.as<nmpt<const HierarchyComponent>>() != nullptr &&
 					IsType<SpotLightComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
-			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
+			.view = [](ref<const PropertyContext> context_) -> sptr<Widget> {
+				const auto& target_ = context_.target;
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
 
@@ -1118,7 +1125,8 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				return data_.is<nmpt<const HierarchyComponent>>() && data_.as<nmpt<const HierarchyComponent>>() != nullptr &&
 					IsType<StaticGeometryComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
-			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
+			.view = [](ref<const PropertyContext> context_) -> sptr<Widget> {
+				const auto& target_ = context_.target;
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
 
@@ -1212,7 +1220,8 @@ void service::initPropertyService(ref<PropertyService> service_) {
 				return data_.is<nmpt<const HierarchyComponent>>() && data_.as<nmpt<const HierarchyComponent>>() != nullptr &&
 					IsType<BoxShapeCollisionComponent>(*data_.as<nmpt<const HierarchyComponent>>());
 			},
-			.view = [](ref<const sptr<PropertyTarget>> target_) -> sptr<Widget> {
+			.view = [](ref<const PropertyContext> context_) -> sptr<Widget> {
+				const auto& target_ = context_.target;
 				auto list = make_sptr<uikit::VerticalLayout>();
 				list->set<attr::BoxLayout::widthGrow>(1.F);
 

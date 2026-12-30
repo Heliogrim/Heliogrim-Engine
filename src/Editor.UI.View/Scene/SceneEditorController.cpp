@@ -17,10 +17,12 @@ SceneEditorController::SceneEditorController(ref<EditorUiModel> editorModel_, re
 
 SceneEditorController::~SceneEditorController() {}
 
-void SceneEditorController::setup() {
+void SceneEditorController::setup(ref<const sptr<engine::reflow::uikit::TooltipService>> tooltips_) {
 
 	assetBrowser = makeAssetBrowser({ .service = _editorServices.assetBrowserService, .basePath = fs::Path {}, .initialPath = None });
-	properties = makeProperty({ .editorUiModel = _editorModel, .service = _editorServices.propertyService });
+	properties = makeProperty(
+		{ .editorUiModel = _editorModel, .service = _editorServices.propertyService, .tooltips = tooltips_ }
+	);
 
 	const auto manager = static_cast<ptr<editor::ActionManager>>(
 		engine::Engine::getEngine()->getModules().getSubModule(editor::ActionDepKey)

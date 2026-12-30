@@ -17,7 +17,8 @@ namespace {
 
 	[[nodiscard]] SharedPtr<Widget> makeSectionView(
 		ref<const PropertySectionKey> key_,
-		ref<const Signal<PropertySection>> section_
+		ref<const Signal<PropertySection>> section_,
+		ref<const wptr<uikit::TooltipService>> tooltips_
 	);
 }
 
@@ -32,7 +33,8 @@ PropertyView::PropertyView(
 
 UniquePtr<PropertyView> editor::ui::makePropertyView(
 	ref<PropertyController> controller_,
-	sptr<PropertySectionList> sections_
+	sptr<PropertySectionList> sections_,
+	wptr<uikit::TooltipService> tooltips_
 ) {
 
 	const auto container = make_sptr<uikit::VScrollBox>();
@@ -42,8 +44,11 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 	uikit::bindChildren(
 		*container,
 		::hg::move(sections_),
-		[](ref<const PropertySectionKey> key_, ref<const sptr<Signal<PropertySection>>> section_) {
-			return makeSectionView(key_, *section_);
+		[tooltips = ::hg::move(tooltips_)](
+		ref<const PropertySectionKey> key_,
+		ref<const sptr<Signal<PropertySection>>> section_
+	) {
+			return makeSectionView(key_, *section_, tooltips);
 		}
 	);
 
@@ -67,7 +72,8 @@ namespace {
 
 	[[nodiscard]] SharedPtr<Widget> makeSectionView(
 		ref<const PropertySectionKey> key_,
-		ref<const Signal<PropertySection>> section_
+		ref<const Signal<PropertySection>> section_,
+		ref<const wptr<uikit::TooltipService>> tooltips_
 	) {
 		const auto property = key_.first;
 
@@ -81,13 +87,13 @@ namespace {
 		auto content = make_sptr<uikit::VerticalLayout>();
 		content->set<attr::BoxLayout::widthGrow>(1.F);
 		content->set<attr::BoxLayout::padding>(Padding { 4.F });
-		content->addChild(
-			property->view(
-				make_sptr<service::PropertyTarget>(
-					section_.source() | map([](ref<const PropertySection> item_) { return item_.target; })
-				)
-			)
-		);
+		const auto context = service::PropertyContext {
+			make_sptr<service::PropertyTarget>(
+				section_.source() | map([](ref<const PropertySection> item_) { return item_.target; })
+			),
+			tooltips_
+		};
+		content->addChild(property->view(context));
 
 		section->setContent(::hg::move(content));
 		return section;

@@ -2,6 +2,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import Engine.Reflow.Uikit;
 #endif
 
 namespace hg::editor::ui {
@@ -38,6 +39,6 @@ namespace hg::editor::ui {
 		UniquePtr<CellViewController> cellView;
 
 	public:
-		void setup();
+		void setup(ref<const sptr<engine::reflow::uikit::TooltipService>> tooltips_);
 	};
 }

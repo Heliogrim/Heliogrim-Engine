@@ -29,6 +29,7 @@ namespace hg::editor::ui {
 			ref<PanelRegistry> registry_,
 			ref<engine::reflow::uikit::NotificationCenter> center_,
 			ref<engine::reflow::UiQueue> queue_,
+			sptr<engine::reflow::uikit::TooltipService> tooltips_,
 			std::filesystem::path layoutFile_
 		);
 
@@ -82,7 +83,7 @@ namespace hg::editor::ui {
 		u64 _ticker = 0uLL;
 
 		/** Registered with the router and ticked from mount to unmount; the service cannot deregister itself. */
-		engine::reflow::uikit::TooltipService _tooltips;
+		sptr<engine::reflow::uikit::TooltipService> _tooltips;
 		u64 _tooltipTicker = 0uLL;
 		bool _tooltipsObserved = false;
 

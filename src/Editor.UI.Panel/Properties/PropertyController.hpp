@@ -2,6 +2,8 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Editor.UI.Main;
+import Engine.Common;
+import Engine.Reflow.Uikit;
 #endif
 
 namespace hg::editor::ui {
@@ -17,21 +19,20 @@ namespace hg::editor::ui {
 	struct PropertyOptions {
 		ref<EditorUiModel> editorUiModel;
 		SharedPtr<service::PropertyService> service;
+		sptr<engine::reflow::uikit::TooltipService> tooltips = {};
 	};
 
 	class PropertyController {
 	public:
-		PropertyController(ref<EditorUiModel> editor_);
+		explicit PropertyController(mref<PropertyOptions> options_);
 
 		~PropertyController();
 
 	private:
 		ref<EditorUiModel> _editor;
+
 		UniquePtr<PropertyModel> _model;
 		UniquePtr<PropertyView> _view;
-
-	public:
-		void setup(mref<PropertyOptions> options_);
 
 	public:
 		[[nodiscard]] ref<const PropertyModel> getModel() const noexcept;

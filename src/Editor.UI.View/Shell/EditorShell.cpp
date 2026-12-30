@@ -87,13 +87,16 @@ EditorShell::EditorShell(
 	ref<PanelRegistry> registry_,
 	ref<NotificationCenter> center_,
 	ref<UiQueue> queue_,
+	sptr<TooltipService> tooltips_,
 	std::filesystem::path layoutFile_
 ) :
 	_router(router_),
 	_registry(registry_),
 	_center(center_),
 	_queue(queue_),
-	_file(::hg::move(layoutFile_)) {
+	_file(::hg::move(layoutFile_)),
+	_tooltips(::hg::move(tooltips_)) {
+	::hg::assertd(_tooltips != nullptr);
 	if (not _file.empty()) { _layout = loadOrEmpty(_file, _center); }
 }
 
@@ -137,13 +140,13 @@ void EditorShell::mount(ref<const sptr<Window>> window_) {
 	}
 
 	if (not _tooltipsObserved) {
-		_router.addObserver(&_tooltips);
+		_router.addObserver(_tooltips.get());
 		_tooltipsObserved = true;
 	}
 
 	if (_tooltipTicker == 0uLL) {
 		// 0 after the queue was cleared: the bubble never opens, the observer is still removed on unmount.
-		_tooltipTicker = _queue.addTicker([this]() { _tooltips.tick(std::chrono::steady_clock::now()); });
+		_tooltipTicker = _queue.addTicker([this]() { _tooltips->tick(std::chrono::steady_clock::now()); });
 	}
 }
 
@@ -166,8 +169,8 @@ void EditorShell::unmount() {
 
 	if (_tooltipsObserved) {
 		// The destructor of the service cannot deregister; clear closes the open bubble.
-		_router.removeObserver(&_tooltips);
-		_tooltips.clear();
+		_router.removeObserver(_tooltips.get());
+		_tooltips->clear();
 		_tooltipsObserved = false;
 	}
 
@@ -352,7 +355,7 @@ void EditorShell::saveNow() {
 
 ref<const ShellLayout> EditorShell::layout() const noexcept { return _layout; }
 
-ref<TooltipService> EditorShell::tooltips() noexcept { return _tooltips; }
+ref<TooltipService> EditorShell::tooltips() noexcept { return *_tooltips; }
 
 ptr<EditorShell::Mounted> EditorShell::mounted(const StringView windowId_) {
 	const auto it = ::hg::FindIf(_windows, [&](const auto& w_) { return w_.id == windowId_; });
