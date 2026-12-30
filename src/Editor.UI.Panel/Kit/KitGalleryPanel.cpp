@@ -4,6 +4,7 @@
 
 import Editor.UI;
 import Engine.Common;
+import Engine.Reflect;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import std;
@@ -65,7 +66,9 @@ namespace {
 
 	void applyRowState(auto& input_, const RowState state_);
 
-	sptr<FieldRow> makeFormRow(const StringView label_, const sptr<InputBase>& input_, sptr<Widget> control_);
+	sptr<FieldRow> makeFormRow(const StringView label_, Vector<sptr<InputBase>> inputs_, sptr<Widget> control_);
+
+	sptr<FieldRow> makeFluidRow(const StringView label_, const sptr<InputBase>& input_);
 
 	Vector<sptr<FieldRow>> addInputRows(VerticalLayout& section_, const RowState state_);
 
@@ -78,6 +81,24 @@ namespace {
 	void addContextMenu(VerticalLayout& section_);
 
 	void addFields(ref<VerticalLayout> section_);
+
+	[[nodiscard]] sptr<Text> makeHint(const StringView text_);
+
+	void addSections(VerticalLayout& section_);
+
+	[[nodiscard]] sptr<InputVec> makeVector(
+		const u32 axes_,
+		const StringView unit_,
+		ref<const math::dvec3> default_,
+		ref<const math::dvec3> value_,
+		sptr<Widget> link_ = nullptr
+	);
+
+	void addVectorRows(VerticalLayout& section_);
+
+	[[nodiscard]] sptr<VerticalLayout> makeNumberRows(std::span<const std::pair<StringView, f64>> rows_);
+
+	void addDependentRows(VerticalLayout& section_);
 
 	[[nodiscard]] sptr<VerticalLayout> makeGallerySection(const StringView title_);
 }
@@ -148,6 +169,18 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<TooltipService> tooltips_) {
 	auto contextMenu = makeGallerySection("Context menu");
 	addContextMenu(*contextMenu);
 	column->addChild(::hg::move(contextMenu));
+
+	auto sections = makeGallerySection("Sections");
+	addSections(*sections);
+	column->addChild(::hg::move(sections));
+
+	auto vectorRows = makeGallerySection("Vector rows");
+	addVectorRows(*vectorRows);
+	column->addChild(::hg::move(vectorRows));
+
+	auto dependentRows = makeGallerySection("Dependent rows");
+	addDependentRows(*dependentRows);
+	column->addChild(::hg::move(dependentRows));
 
 	/**/
 
@@ -419,9 +452,17 @@ namespace {
 		}
 	}
 
-	sptr<FieldRow> makeFormRow(const StringView label_, const sptr<InputBase>& input_, sptr<Widget> control_) {
-		auto row = makeFieldRow(label_, input_, ::hg::move(control_));
+	sptr<FieldRow> makeFormRow(const StringView label_, Vector<sptr<InputBase>> inputs_, sptr<Widget> control_) {
+		auto row = makeFieldRow(label_, ::hg::move(inputs_), ::hg::move(control_));
 		row->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, galleryFormWidth });
+		row->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, galleryFormWidth });
+
+		return row;
+	}
+
+	sptr<FieldRow> makeFluidRow(const StringView label_, const sptr<InputBase>& input_) {
+		// Unlike a form row it shrinks with a narrow panel
+		auto row = makeFieldRow(label_, input_);
 		row->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, galleryFormWidth });
 
 		return row;
@@ -430,9 +471,19 @@ namespace {
 	Vector<sptr<FieldRow>> addInputRows(VerticalLayout& section_, const RowState state_) {
 
 		auto rows = Vector<sptr<FieldRow>> {};
-		const auto add = [&](const StringView label_, const auto& input_, sptr<Widget> control_ = nullptr) {
+		const auto add = [&](
+			const StringView label_,
+			const auto& input_,
+			sptr<Widget> control_ = nullptr,
+			sptr<InputBase> unit_ = nullptr
+		) {
 			applyRowState(*input_, state_);
-			auto row = makeFormRow(label_, input_, ::hg::move(control_));
+			auto inputs = Vector<sptr<InputBase>> { input_ };
+			if (unit_ != nullptr) {
+				inputs.push_back(::hg::move(unit_));
+			}
+
+			auto row = makeFormRow(label_, ::hg::move(inputs), ::hg::move(control_));
 			section_.addChild(row);
 			rows.push_back(::hg::move(row));
 		};
@@ -475,9 +526,10 @@ namespace {
 		intensity->setValue(800.);
 
 		auto unit = makeInputDropdown(Vector<String> { "lux", "lumen", "candela" });
+		unit->setDefaultValue(SomeVal<u32>(1u));
 		unit->setValue(1u);
 		applyRowState(*unit, state_);
-		add("Intensity", intensity, makeUnitField(intensity, unit));
+		add("Intensity", intensity, makeUnitField(intensity, unit), unit);
 
 		return rows;
 	}
@@ -502,7 +554,7 @@ namespace {
 			}
 		);
 
-		section_.addChild(makeFormRow("Source", nullptr, ::hg::move(link)));
+		section_.addChild(makeFormRow("Source", {}, ::hg::move(link)));
 		section_.addChild(::hg::move(caption));
 	}
 
@@ -533,7 +585,7 @@ namespace {
 		number->setEditText("9");
 		number->updateValueAndValidity(true, true);
 
-		section_.addChild(makeFormRow("Range 1 to 4", number, nullptr));
+		section_.addChild(makeFormRow("Range 1 to 4", { number }, nullptr));
 	}
 
 	void addContextMenu(VerticalLayout& section_) {
@@ -576,6 +628,277 @@ namespace {
 		);
 
 		section_.addChild(::hg::move(provider));
+	}
+
+	sptr<Text> makeHint(const StringView text_) {
+		auto hint = makeCaption(text_);
+		hint->getStyleAttributes().update<attr::TextStyle::textWrap>(ReflowWrap::eWrap);
+
+		return hint;
+	}
+
+	void addSections(VerticalLayout& section_) {
+
+		// A section hugs its content, so its rows had no room to grow into
+		section_.set<attr::BoxLayout::widthGrow>(1.F);
+
+		const auto makeBody = [](ref<const sptr<FieldRow>> row_) {
+			auto body = make_sptr<VerticalLayout>();
+			body->set<attr::BoxLayout::widthGrow>(1.F);
+			body->addChild(row_);
+
+			return body;
+		};
+
+		section_.addChild(makeHint("Click a header to open or close its section."));
+		section_.addChild(makeHint("Open at the start, with an icon and a trailing text in its header."));
+
+		auto open = makeSection("Transform", makeIcon("kit.info", UikitComponentNames::codeLinkIcon, section_));
+		Cast<FoldHeader>((*open->children())[0])->setTrailing("3 components");
+		const auto location = makeVector(3u, "m", math::dvec3 { 0., 0., 0. }, { 4., 2., -1. });
+		open->setContent(makeBody(makeFluidRow("Location", location)));
+		section_.addChild(::hg::move(open));
+
+		section_.addChild(makeHint("Closed at the start."));
+
+		auto mass = makeInputFloat("kg");
+		mass->setDefaultValue(SomeVal<f64>(1.));
+		mass->setValue(12.);
+
+		auto closed = makeSection("Physics");
+		closed->collapse();
+		closed->setContent(makeBody(makeFluidRow("Mass", mass)));
+		section_.addChild(::hg::move(closed));
+
+		section_.addChild(makeHint("The fold at the end names how many rows it hides and which."));
+
+		auto mobility = makeInputSegment(Vector<String> { "Static", "Movable" });
+		mobility->setDefaultValue(SomeVal<u32>(0u));
+		mobility->setValue(0u);
+
+		auto tags = makeInputText();
+		tags->setDefaultValue(SomeVal<String>(String {}));
+		tags->setValue("Lamp");
+
+		auto hidden = makeBody(makeFluidRow("Mobility", mobility));
+		hidden->addChild(makeFluidRow("Tags", tags));
+
+		auto advanced = makeAdvancedFold(2u, "Mobility, tags");
+		advanced->setContent(::hg::move(hidden));
+
+		auto shadows = makeInputSwitch();
+		shadows->setDefaultValue(SomeVal<bool>(true));
+		shadows->setValue(true);
+
+		auto body = makeBody(makeFluidRow("Cast shadows", shadows));
+		body->addChild(::hg::move(advanced));
+
+		auto withFold = makeSection("Rendering");
+		withFold->setContent(::hg::move(body));
+		section_.addChild(::hg::move(withFold));
+	}
+
+	sptr<InputVec> makeVector(
+		const u32 axes_,
+		const StringView unit_,
+		ref<const math::dvec3> default_,
+		ref<const math::dvec3> value_,
+		sptr<Widget> link_
+	) {
+		auto vec = makeInputVec(axes_, unit_, ::hg::move(link_));
+		vec->setDefaultValue(SomeVal<math::dvec3>(default_));
+		vec->setValue(value_);
+
+		return vec;
+	}
+
+	void addVectorRows(VerticalLayout& section_) {
+
+		// A section hugs its content, so its rows had no room to grow into
+		section_.set<attr::BoxLayout::widthGrow>(1.F);
+
+		constexpr auto zero = math::dvec3 { 0., 0., 0. };
+		constexpr auto one = math::dvec3 { 1., 1., 1. };
+		const auto add = [&](const StringView hint_, const StringView label_, const sptr<InputVec>& vec_) {
+			section_.addChild(makeHint(hint_));
+			section_.addChild(makeFluidRow(label_, vec_));
+		};
+
+		const auto location = makeVector(3u, "m", zero, { 4., 2., -1. });
+		auto provider = make_sptr<ContextMenuProvider>();
+		provider->setContent(makeFluidRow("Location", location));
+		provider->onContextMenu(
+			[location](const auto& event_) {
+				constexpr auto entries = std::array {
+					std::pair { "reset-x"sv, "Reset X"sv },
+					std::pair { "reset-y"sv, "Reset Y"sv },
+					std::pair { "reset-z"sv, "Reset Z"sv }
+				};
+
+				for (auto idx = 0u; idx < entries.size(); ++idx) {
+					auto item = event_.builder.addItem(entries[idx].first);
+					item.setTitle(entries[idx].second).setAction(
+						[location, idx] {
+							location->resetAxis(idx);
+							return true;
+						}
+					);
+				}
+
+				return EventResponse::eHandled;
+			}
+		);
+		section_.addChild(makeHint("Right-click the row to reset one axis, or use the label's button to reset all."));
+		section_.addChild(::hg::move(provider));
+
+		add("Drag a field to scrub its angle.", "Rotation", makeVector(3u, "°", zero, { 0., 90., 0. }));
+
+		const auto scale = makeVector(
+			3u,
+			{},
+			one,
+			{ 1., 2., 3. },
+			makeIcon("kit.link", UikitComponentNames::vectorLinkIcon, section_)
+		);
+		scale->setLinked(true);
+		add("Linked: change one axis and the others keep their ratio. The link button unlinks.", "Scale", scale);
+
+		add("Two axes: drag either field or type a value into it.", "Tiling", makeVector(2u, {}, one, { 4., 4., 0. }));
+
+		const auto mixed = makeVector(3u, "m", zero, { 1., 2., 3. });
+		mixed->setMixed(0u, true);
+		mixed->setMixed(2u, true);
+		add("Mixed: the selected objects differ in X and Z. Each axis is set on its own, for all of them.", "Mixed", mixed);
+
+		const auto missing = makeVector(3u, "m", zero, zero);
+		missing->onBindingMissing(attr::InputData::value, true);
+		add("No value: the fields cannot be edited until the object supplies a value.", "No value", missing);
+
+		const auto locked = makeVector(3u, "m", zero, { 1., 2., 3. });
+		locked->setReadOnly(true);
+		add("Read-only: select and copy, but no edit.", "Read-only", locked);
+
+		const auto rejected = makeVector(3u, "m", { 2., 2., 2. }, { 2., 2., 2. });
+		rejected->setLimits(1., 4.);
+		add("Y refused a 9, the range is 1 to 4. Type a value in range to clear it.", "Rejected", rejected);
+		// Typed and committed, as a user does it
+		rejected->axis(1u)->setEditText("9");
+		rejected->axis(1u)->updateValueAndValidity(true, true);
+	}
+
+	sptr<VerticalLayout> makeNumberRows(std::span<const std::pair<StringView, f64>> rows_) {
+		auto rows = make_sptr<VerticalLayout>();
+		rows->set<attr::BoxLayout::widthGrow>(1.F);
+		rows->set<attr::FlexLayout::rowGap>(galleryGap);
+
+		for (const auto& [label, value] : rows_) {
+			auto number = makeInputFloat();
+			number->setDefaultValue(SomeVal<f64>(value));
+			number->setValue(value);
+			rows->addChild(makeFluidRow(label, number));
+		}
+
+		return rows;
+	}
+
+	void addDependentRows(VerticalLayout& section_) {
+
+		// A section hugs its content, so its rows had no room to grow into
+		section_.set<attr::BoxLayout::widthGrow>(1.F);
+
+		section_.addChild(makeHint("Pick a method: only its rows show. Each keeps what you typed."));
+
+		const auto method = make_sptr<Signal<u32>>(0u);
+		auto segment = makeInputSegment(Vector<String> { "Cascaded", "Virtual (VSM)" });
+		segment->setDefaultValue(SomeVal<u32>(0u));
+		segment->setValue(0u);
+		// The segment owns the callback, a shared pointer to it would keep it alive forever
+		segment->onInputChange(
+			[method, self = segment.get()](const auto&) {
+				method->set(self->value());
+				return EventResponse::eHandled;
+			}
+		);
+		section_.addChild(makeFluidRow("Method", segment));
+
+		const auto addShown = [&](sptr<VerticalLayout> host_) {
+			host_->set<attr::BoxLayout::widthGrow>(1.F);
+			section_.addChild(::hg::move(host_));
+		};
+		addShown(
+			makeShow(
+				method->source() | map([](ref<const u32> method_) { return method_ == 0u; }),
+				[] {
+					constexpr auto rows = std::array {
+						std::pair { "Cascades"sv, 4. },
+						std::pair { "Distance"sv, 200. },
+						std::pair { "Split blend"sv, 0.5 }
+					};
+					return makeNumberRows(rows);
+				}
+			)
+		);
+		addShown(
+			makeShow(
+				method->source() | map([](ref<const u32> method_) { return method_ == 1u; }),
+				[] {
+					constexpr auto rows = std::array {
+						std::pair { "Page size"sv, 128. },
+						std::pair { "Page budget"sv, 2048. },
+						std::pair { "Resolution bias"sv, 0. }
+					};
+					return makeNumberRows(rows);
+				}
+			)
+		);
+
+		/**/
+
+		section_.addChild(makeHint("A list: add and remove rows at its end. A kept row keeps its value."));
+
+		const auto layers = make_sptr<Signal<Vector<u32>>>(Vector<u32> { 1u, 2u });
+		auto list = makeForEach(
+			listOf(layers->source(), [](ref<const u32> layer_) { return layer_; }),
+			[](ref<const u32> layer_, const auto&) -> sptr<Widget> {
+				auto number = makeInputFloat();
+				number->setValue(1.);
+				return makeFluidRow(std::format("Layer {}", layer_), number);
+			}
+		);
+		list->set<attr::FlexLayout::rowGap>(galleryGap);
+		list->set<attr::BoxLayout::widthGrow>(1.F);
+		section_.addChild(::hg::move(list));
+
+		auto buttons = makeRow();
+		buttons->addChild(
+			makeKitButton(
+				KitButtonOptions {
+					.size = ButtonSize::eSmall,
+					.label = "Add layer",
+					.onClick = [layers] {
+						auto next = layers->value();
+						next.push_back(next.empty() ? 1u : next.back() + 1u);
+						layers->set(::hg::move(next));
+					}
+				}
+			)
+		);
+		buttons->addChild(
+			makeKitButton(
+				KitButtonOptions {
+					.size = ButtonSize::eSmall,
+					.label = "Remove layer",
+					.onClick = [layers] {
+						auto next = layers->value();
+						if (not next.empty()) {
+							next.pop_back();
+							layers->set(::hg::move(next));
+						}
+					}
+				}
+			)
+		);
+		section_.addChild(::hg::move(buttons));
 	}
 
 	sptr<VerticalLayout> makeGallerySection(const StringView title_) {

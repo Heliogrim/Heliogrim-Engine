@@ -34,6 +34,7 @@ namespace {
 		IconEntry { "kit.info"sv, invalid_asset_guid },
 		IconEntry { "kit.warn"sv, invalid_asset_guid },
 		IconEntry { "kit.code"sv, invalid_asset_guid },
+		IconEntry { "kit.link"sv, invalid_asset_guid },
 		IconEntry { "kit.external"sv, invalid_asset_guid },
 		IconEntry { "menu.open"sv, invalid_asset_guid },
 		IconEntry { "menu.open-window"sv, invalid_asset_guid },

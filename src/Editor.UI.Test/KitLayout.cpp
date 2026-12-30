@@ -2,6 +2,7 @@
 
 /**/
 
+#include <Editor.UI/Widget/FoldHeader.hpp>
 #include <Editor.UI.Panel/Kit/KitGalleryPanel.hpp>
 #include <Editor.UI.Theme/EditorTheme.hpp>
 #include <Editor.UI.Theme/EditorTokens.hpp>
@@ -11,6 +12,7 @@
 #include <Engine.Reflow.Uikit/Molecule/Input/FieldLabel.hpp>
 #include <Engine.Reflow.Uikit/Molecule/Layout/Stack.hpp>
 
+#include "TestWindowManager.hpp"
 #include "WidgetLookup.hpp"
 
 import Editor.UI;
@@ -77,6 +79,9 @@ namespace hg::test {
 
 			// The content in a window with a router, so hover and click take the path they take in the editor
 			struct Mounted {
+				// Declared first, the window points at it
+				BindingScheduler scheduler;
+				std::chrono::steady_clock::time_point now {};
 				sptr<Window> window;
 				sptr<uikit::ThemeProvider> provider;
 				EventRouter router;
@@ -84,6 +89,8 @@ namespace hg::test {
 				LayoutContext context { math::vec2 { 0.F }, math::vec2 { 800.F, 8000.F }, 1.F };
 
 				void tick() {
+					now += std::chrono::milliseconds { 16 };
+					::hg::discard = scheduler.tick(now);
 					ReflowEngine::tick(state, window, clone(context));
 				}
 
@@ -110,6 +117,7 @@ namespace hg::test {
 				mounted->provider = mount(content_);
 				mounted->window = make_sptr<Window>();
 				mounted->window->setClientSize(math::vec2 { 800.F, 8000.F });
+				mounted->window->setBindingScheduler(&mounted->scheduler);
 				mounted->window->setContent(mounted->provider);
 				mounted->tick();
 				mounted->router.registerWindow(mounted->window);
@@ -653,11 +661,12 @@ namespace hg::test {
 		auto all = Vector<sptr<Widget>> {};
 		collect(gallery, all);
 
-		/* 4 variants x 2 sizes x 5 states, the live tooltip button and the reset button of 36 field rows. */
-		EXPECT_EQ(count<uikit::ActionButton>(all), 77uz);
-		EXPECT_EQ(count<uikit::SegmentGroup>(all), 8uz);
+		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 50 field rows,
+		 * the link button, 4 fold headers and add and remove of the dependent list. */
+		EXPECT_EQ(count<uikit::ActionButton>(all), 98uz);
+		EXPECT_EQ(count<uikit::SegmentGroup>(all), 10uz);
 		EXPECT_EQ(count<uikit::Checkbox>(all), 35uz);
-		EXPECT_EQ(count<uikit::Toggle>(all), 13uz);
+		EXPECT_EQ(count<uikit::Toggle>(all), 14uz);
 		EXPECT_EQ(countSurfaces(all, { Names::chip }), 2uz);
 		EXPECT_EQ(countSurfaces(all, { Names::badge, Names::badgeBad, Names::badgeWarn, Names::badgeOk, Names::badgeInfo }), 5uz);
 		EXPECT_EQ(countSurfaces(all, { Names::dot, Names::dotOk, Names::dotWarn, Names::dotBad, Names::dotInfo }), 5uz);
@@ -667,8 +676,10 @@ namespace hg::test {
 
 		/* Forced states, in the order the gallery adds them. */
 		const auto buttonRows = rowsOf<uikit::ActionButton>(all);
-		ASSERT_EQ(buttonRows.size(), 8uz);
-		for (const auto& row : buttonRows) {
+		ASSERT_EQ(buttonRows.size(), 9uz);
+		// The last one is no state row, it holds the add and remove buttons of the dependent list
+		EXPECT_EQ(buttonRows.back().size(), 2uz);
+		for (const auto& row : buttonRows | std::views::take(8)) {
 			ASSERT_EQ(row.size(), 5uz);
 			expectStates(row[0], {});
 			expectStates(row[1], { eHover });
@@ -706,10 +717,11 @@ namespace hg::test {
 			expectStates(row[3], { eDisable });
 		}
 
-		/* 4 states, invalid, clamped and the scrub, then 5 number rows, 5 unit fields and the rejected entry. */
-		EXPECT_EQ(count<uikit::InputFloat>(all), 18uz);
-		EXPECT_EQ(count<uikit::InputText>(all), 7uz);
-		EXPECT_EQ(count<uikit::FieldLabel>(all), 36uz);
+		/* 4 states, invalid, clamped and the scrub, then 5 number rows, 5 unit fields, the rejected entry,
+		 * 26 vector axes and the mass. */
+		EXPECT_EQ(count<uikit::InputFloat>(all), 45uz);
+		EXPECT_EQ(count<uikit::InputText>(all), 8uz);
+		EXPECT_EQ(count<uikit::FieldLabel>(all), 50uz);
 
 		const auto fieldRows = rowsOf<uikit::InputFloat>(all);
 		ASSERT_EQ(fieldRows.size(), 1uz);
@@ -832,7 +844,9 @@ namespace hg::test {
 		/* The unit tests run without a font: the attributes and the resolved wrap are the net for every control. */
 		auto checkedRoots = 0uz;
 		for (const auto& widget : all) {
-			const auto isShrinkRoot = Cast<uikit::ActionButton>(widget) != nullptr ||
+			// A fold header is a button that spans its section and cuts its trailing text
+			const auto isFold = Cast<editor::ui::FoldHeader>(widget) != nullptr;
+			const auto isShrinkRoot = (Cast<uikit::ActionButton>(widget) != nullptr && not isFold) ||
 				Cast<uikit::Checkbox>(widget) != nullptr ||
 				Cast<uikit::Toggle>(widget) != nullptr || isLabelStack(widget);
 			// Fields shrink by design, so they only join the wrap check.
@@ -859,8 +873,8 @@ namespace hg::test {
 			}
 		}
 
-		/* 77 buttons, 35 checkboxes, 13 toggles, 2 chips, 5 badges and 3 kbds. */
-		EXPECT_EQ(checkedRoots, 77uz + 35uz + 13uz + 2uz + 5uz + 3uz);
+		/* 94 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
+		EXPECT_EQ(checkedRoots, 94uz + 35uz + 14uz + 2uz + 5uz + 3uz);
 	}
 
 	TEST_F(KitLayout, GalleryShowsEveryFormControl) {
@@ -872,11 +886,12 @@ namespace hg::test {
 		auto all = Vector<sptr<Widget>> {};
 		collect(gallery, all);
 
-		/* 8 form rows, then 7 mixed, 7 without value, 14 disabled or read-only and the rejected entry. */
-		EXPECT_EQ(count<uikit::FieldRow>(all), 37uz);
-		EXPECT_EQ(count<uikit::InputSegment>(all), 5uz);
+		/* 8 form rows, 7 mixed, 7 without value, 14 disabled or read-only and the rejected entry,
+		 * then 5 rows in the folds and 9 of the vector and dependent sections. */
+		EXPECT_EQ(count<uikit::FieldRow>(all), 51uz);
+		EXPECT_EQ(count<uikit::InputSegment>(all), 7uz);
 		EXPECT_EQ(count<uikit::InputCheckbox>(all), 5uz);
-		EXPECT_EQ(count<uikit::InputSwitch>(all), 5uz);
+		EXPECT_EQ(count<uikit::InputSwitch>(all), 6uz);
 		EXPECT_EQ(count<uikit::InputDropdown>(all), 10uz);
 		EXPECT_EQ(count<uikit::CodeLink>(all), 1uz);
 
@@ -886,7 +901,7 @@ namespace hg::test {
 			std::back_inserter(rows),
 			[](const auto& w_) { return Cast<uikit::FieldRow>(w_) != nullptr; }
 		);
-		ASSERT_EQ(rows.size(), 37uz);
+		ASSERT_EQ(rows.size(), 51uz);
 
 		// Only the number starts off its default, so only its label is marked
 		const auto form = allOf<uikit::FieldRow>(sectionOf(all, "Form rows"));
@@ -1001,7 +1016,7 @@ namespace hg::test {
 		mount(gallery);
 		auto all = Vector<sptr<Widget>> {};
 		collect(gallery, all);
-		const auto providers = allOf<editor::ui::ContextMenuProvider>(all);
+		const auto providers = allOf<editor::ui::ContextMenuProvider>(sectionOf(all, "Context menu"));
 		ASSERT_EQ(providers.size(), 1uz);
 
 		auto builder = editor::ui::MenuBuilder {};
@@ -1119,9 +1134,13 @@ namespace hg::test {
 		auto service = uikit::TooltipService {};
 		auto gallery = editor::ui::makeKitGalleryPanel(service);
 		const auto provider = mount(gallery);
-		ReflowEngine::tick(state, provider, clone(ctx));
 		auto all = Vector<sptr<Widget>> {};
 		collect(gallery, all);
+		// A closed fold does not lay out its rows
+		for (const auto& header : allOf<editor::ui::FoldHeader>(all)) {
+			Cast<editor::ui::Collapse>(header->parent())->setCollapsed(false);
+		}
+		ReflowEngine::tick(state, provider, clone(ctx));
 
 		auto parts = Vector<sptr<Widget>> {};
 		for (const auto& widget : all) {
@@ -1747,5 +1766,297 @@ namespace hg::test {
 		for (const auto& part : { icon, title, close }) {
 			EXPECT_NEAR(Mounted::centerOf(part).y, Mounted::centerOf(pill).y, 0.5F);
 		}
+	}
+
+	TEST_F(KitLayout, GalleryShowsSectionsAndVectorRows) {
+		// arrange
+		auto service = uikit::TooltipService {};
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+
+		// act
+		mount(gallery);
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+
+		// assert
+		auto folds = Vector<sptr<editor::ui::Collapse>> {};
+		for (const auto& header : allOf<editor::ui::FoldHeader>(sectionOf(all, "Sections"))) {
+			folds.push_back(Cast<editor::ui::Collapse>(header->parent()));
+		}
+		ASSERT_EQ(folds.size(), 4uz);
+		const auto headerOf = [](ref<const sptr<editor::ui::Collapse>> fold_) {
+			return Cast<editor::ui::FoldHeader>((*fold_->children())[0]);
+		};
+		EXPECT_FALSE(folds[0]->isCollapsed());
+		EXPECT_TRUE(folds[1]->isCollapsed());
+		EXPECT_TRUE(folds[3]->isCollapsed());
+		EXPECT_EQ(headerOf(folds[3])->titleText()->getText(), "Advanced \u00B7 2 more");
+		auto hidden = Vector<sptr<Widget>> {};
+		collect((*folds[3]->children())[1], hidden);
+		EXPECT_EQ(allOf<uikit::FieldRow>(hidden).size(), 2uz);
+		auto headerTexts = Vector<sptr<Widget>> {};
+		collect(headerOf(folds[0]), headerTexts);
+		EXPECT_TRUE(std::ranges::any_of(
+			allOf<uikit::Text>(headerTexts),
+			[](const auto& text_) { return text_->getText() == "3 components"; }
+		));
+
+		const auto vectors = allOf<uikit::InputVec>(sectionOf(all, "Vector rows"));
+		ASSERT_EQ(vectors.size(), 8uz);
+		// Location, rotation, scale, tiling, mixed, no value, read-only, rejected
+		EXPECT_NE(vectors[2]->linkButton(), nullptr);
+		EXPECT_TRUE(vectors[2]->isLinked());
+		EXPECT_EQ(vectors[2]->value(), (math::dvec3 { 1., 2., 3. }));
+		auto tiling = Vector<sptr<Widget>> {};
+		collect(vectors[3], tiling);
+		EXPECT_EQ(allOf<uikit::InputFloat>(tiling).size(), 2uz);
+		EXPECT_TRUE(vectors[4]->isMixed());
+
+		// The rejected axis stays rejected while the row ticks, and a valid value clears it
+		const auto rows = allOf<uikit::FieldRow>(sectionOf(all, "Vector rows"));
+		ASSERT_EQ(rows.size(), 8uz);
+		vectors[7]->tick();
+		rows[7]->tick();
+		EXPECT_TRUE(rows[7]->messageText()->getText().starts_with("Y: "));
+		vectors[7]->axis(1u)->setEditText("2");
+		vectors[7]->axis(1u)->updateValueAndValidity(true, true);
+		vectors[7]->tick();
+		rows[7]->tick();
+		// The row drops the message text instead of emptying it
+		auto rejected = Vector<sptr<Widget>> {};
+		collect(rows[7], rejected);
+		EXPECT_FALSE(std::ranges::contains(rejected, sptr<Widget> { rows[7]->messageText() }));
+
+		// The unit row has the number and the unit as its inputs: reset takes the unit back
+		const auto unitRow = allOf<uikit::FieldRow>(sectionOf(all, "Form rows"))[6];
+		auto parts = Vector<sptr<Widget>> {};
+		collect(unitRow, parts);
+		const auto unit = allOf<uikit::InputDropdown>(parts).front();
+		unit->setValue(2u);
+		ASSERT_NE(unitRow->label()->resetButton(), nullptr);
+		unitRow->label()->resetButton()->onClick();
+		EXPECT_EQ(unit->value(), 1u);
+	}
+
+	TEST_F(KitLayout, VectorRowsKeepTheirSizeOnHoverAndFocus) {
+		using enum InteractiveStateFlagBits;
+		// arrange
+		ctx.localSize = math::vec2 { 300.F, 4000.F };
+		auto service = uikit::TooltipService {};
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+		const auto found = sectionOf(all, "Vector rows");
+		ASSERT_FALSE(found.empty());
+		const auto section = found.front();
+
+		// act
+		// A column of the side panel's width, the whole gallery is wider by its form rows
+		const auto sidePanel = [](ref<const sptr<Widget>> content_) {
+			auto host = make_sptr<uikit::VerticalLayout>();
+			host->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, 300.F });
+			host->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, 300.F });
+			host->addChild(content_);
+			content_->setParent(host);
+			return host;
+		};
+		const auto provider = mount(sidePanel(section));
+		ReflowEngine::tick(state, provider, clone(ctx));
+		auto parts = Vector<sptr<Widget>> {};
+		collect(section, parts);
+
+		// assert
+		const auto rows = allOf<uikit::FieldRow>(parts);
+		ASSERT_EQ(rows.size(), 8uz);
+		for (const auto& row : rows) {
+			EXPECT_GT(row->getLayoutState().layoutSize.x, 0.F);
+			EXPECT_LE(row->getLayoutState().layoutSize.x, row->parent()->getLayoutState().layoutSize.x);
+			EXPECT_LE(row->getLayoutState().layoutSize.x, 300.F);
+		}
+		const auto rightOf = [](ref<const sptr<Widget>> widget_) {
+			const auto& layout = widget_->getLayoutState();
+			return layout.layoutOffset.x + layout.layoutSize.x;
+		};
+		for (const auto& row : rows) {
+			auto inside = Vector<sptr<Widget>> {};
+			collect(row, inside);
+			for (const auto& field : allOf<uikit::InputFloat>(inside)) {
+				EXPECT_GT(field->getLayoutState().layoutSize.x, 0.F);
+				EXPECT_LE(rightOf(field), rightOf(row));
+			}
+		}
+		// Location, rotation and scale
+		EXPECT_EQ(rows[0]->getLayoutState().layoutSize.x, rows[1]->getLayoutState().layoutSize.x);
+		EXPECT_EQ(rows[0]->getLayoutState().layoutSize.x, rows[2]->getLayoutState().layoutSize.x);
+
+		const auto dependent = mountWindow(sidePanel(sectionOf(all, "Dependent rows").front()));
+		dependent->tick();
+		auto dependentParts = Vector<sptr<Widget>> {};
+		collect(sectionOf(all, "Dependent rows").front(), dependentParts);
+		const auto dependentRows = allOf<uikit::FieldRow>(dependentParts);
+		ASSERT_GT(dependentRows.size(), 1uz);
+		for (const auto& row : dependentRows) {
+			EXPECT_GT(row->getLayoutState().layoutSize.x, 0.F);
+			EXPECT_LE(row->getLayoutState().layoutSize.x, 300.F);
+		}
+
+		auto subtree = Vector<sptr<Widget>> {};
+		for (const auto& row : rows) {
+			subtree.emplace_back(row);
+			collect(row, subtree);
+		}
+		auto before = Vector<std::pair<math::vec2, math::vec2>> {};
+		for (const auto& part : subtree) {
+			before.emplace_back(part->getLayoutState().layoutOffset, part->getLayoutState().layoutSize);
+		}
+		for (const auto& part : subtree) {
+			part->setStyleState(eHover, true);
+			part->setStyleState(eFocus, true);
+		}
+		ReflowEngine::tick(state, provider, clone(ctx));
+		ReflowEngine::tick(state, provider, clone(ctx));
+
+		for (auto i = 0uz; i < subtree.size(); ++i) {
+			EXPECT_EQ(subtree[i]->getLayoutState().layoutOffset, before[i].first) << subtree[i]->getTag();
+			EXPECT_EQ(subtree[i]->getLayoutState().layoutSize, before[i].second) << subtree[i]->getTag();
+		}
+	}
+
+	TEST_F(KitLayout, SwitchingTheMethodKeepsSegmentAndValues) {
+		// arrange
+		auto service = uikit::TooltipService {};
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto mounted = mountWindow(gallery);
+		const auto shown = [&] {
+			mounted->tick();
+			mounted->tick();
+			auto all = Vector<sptr<Widget>> {};
+			collect(gallery, all);
+			return sectionOf(all, "Dependent rows");
+		};
+
+		auto parts = shown();
+		const auto segment = allOf<uikit::InputSegment>(parts).front();
+		const auto offset = segment->getLayoutState().layoutOffset;
+		const auto clickItem = [&](const size_t index_) {
+			// The items sit between the spacers of the group's row
+			const auto& row = *(*segment->getContent()->children())[1]->children();
+			mounted->click(Mounted::centerOf(row[2uz * index_ + 1uz]));
+		};
+
+		// act
+		clickItem(1uz);
+		parts = shown();
+
+		// assert
+		EXPECT_EQ(segment->value(), 1u);
+		EXPECT_EQ(segment->getLayoutState().layoutOffset, offset);
+		auto focusParts = Vector<sptr<Widget>> { segment };
+		collect(segment, focusParts);
+		EXPECT_TRUE(std::ranges::any_of(focusParts, [](const auto& part_) {
+			return static_cast<bool>(part_->styleStates() & InteractiveStateFlagBits::eFocus);
+		}));
+		const auto rows = allOf<uikit::FieldRow>(parts);
+		ASSERT_GT(rows.size(), 1uz);
+
+		// A value typed into a row of the second method survives switching away and back
+		auto rowParts = Vector<sptr<Widget>> {};
+		collect(rows[1], rowParts);
+		const auto field = allOf<uikit::InputFloat>(rowParts).front();
+		field->setValue(1234.);
+		clickItem(0uz);
+		parts = shown();
+		EXPECT_EQ(std::ranges::count(allOf<uikit::FieldRow>(parts), rows[1]), 0);
+		clickItem(1uz);
+		parts = shown();
+		EXPECT_EQ(std::ranges::count(allOf<uikit::FieldRow>(parts), rows[1]), 1);
+		EXPECT_FLOAT_EQ(static_cast<f32>(field->value()), 1234.F);
+		EXPECT_GT(field->getLayoutState().layoutSize.y, 0.F);
+
+		// Add and remove a row of the list
+		const auto buttonOf = [&](const StringView label_) {
+			auto found = sptr<uikit::ActionButton> {};
+			for (const auto& button : allOf<uikit::ActionButton>(parts)) {
+				auto texts = Vector<sptr<Widget>> {};
+				collect(button, texts);
+				for (const auto& text : allOf<uikit::Text>(texts)) {
+					found = text->getText() == label_ ? button : found;
+				}
+			}
+			return found;
+		};
+		const auto listed = allOf<uikit::FieldRow>(parts).size();
+		ASSERT_NE(buttonOf("Add layer"), nullptr);
+		buttonOf("Add layer")->onClick();
+		parts = shown();
+		EXPECT_EQ(allOf<uikit::FieldRow>(parts).size(), listed + 1uz);
+		buttonOf("Remove layer")->onClick();
+		parts = shown();
+		EXPECT_EQ(allOf<uikit::FieldRow>(parts).size(), listed);
+	}
+
+	TEST_F(KitLayout, RightClickOnAVectorOffersAxisResets) {
+		// arrange
+		// Picking an entry closes its popup
+		TestWindowManager::install();
+		auto service = uikit::TooltipService {};
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		mount(gallery);
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+		const auto section = sectionOf(all, "Vector rows");
+		const auto providers = allOf<editor::ui::ContextMenuProvider>(section);
+		ASSERT_EQ(providers.size(), 1uz);
+		auto inside = Vector<sptr<Widget>> {};
+		collect(providers.front(), inside);
+		const auto vec = allOf<uikit::InputVec>(inside).front();
+		// Off its default, or the first reset would prove nothing
+		ASSERT_NE(vec->value().y, 0.);
+
+		// act
+		auto builder = editor::ui::MenuBuilder {};
+		auto event = ContextMenuEvent { builder };
+		providers.front()->invokeOnContextMenu(event);
+		auto menu = sptr<Widget> { builder.construct() };
+		const auto mounted = mountWindow(menu);
+		auto parts = Vector<sptr<Widget>> {};
+		collect(menu, parts);
+
+		// assert
+		auto texts = Vector<String> {};
+		for (const auto& text : allOf<uikit::Text>(parts)) {
+			if (not text->getText().empty()) {
+				texts.emplace_back(text->getText());
+			}
+		}
+		ASSERT_EQ(texts, (Vector<String> { "Reset X", "Reset Y", "Reset Z" }));
+
+		auto commits = 0uz;
+		::hg::discard = vec->onInputChange([&commits](ref<const InputChangeEvent> event_) {
+			commits += event_.phase == InputChangePhase::eCommit ? 1uz : 0uz;
+			return EventResponse::eConsumed;
+		});
+		const auto before = vec->value();
+
+		mounted->click(Mounted::centerOf(allOf<editor::ui::MenuItem>(parts)[1]));
+
+		EXPECT_EQ(vec->value().y, 0.);
+		EXPECT_EQ(vec->value().x, before.x);
+		EXPECT_EQ(commits, 1uz);
+
+		// The entry stays enabled at the default, choosing it there changes nothing and commits nothing
+		const auto after = vec->value();
+		auto again = editor::ui::MenuBuilder {};
+		auto second = ContextMenuEvent { again };
+		providers.front()->invokeOnContextMenu(second);
+		auto reopened = sptr<Widget> { again.construct() };
+		const auto remounted = mountWindow(reopened);
+		auto entries = Vector<sptr<Widget>> {};
+		collect(reopened, entries);
+
+		remounted->click(Mounted::centerOf(allOf<editor::ui::MenuItem>(entries)[1]));
+
+		EXPECT_EQ(vec->value(), after);
+		EXPECT_EQ(commits, 1uz);
 	}
 }
