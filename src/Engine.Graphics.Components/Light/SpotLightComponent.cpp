@@ -10,6 +10,7 @@ SpotLightComponent::SpotLightComponent(
 	mref<ptr<HierarchyComponent>> parent_
 ) :
 	InheritMeta(::hg::move(guid_), ComponentTypeId { typeId }, std::move(owner_), std::move(parent_)),
+	_luminance(),
 	_distanceLimit(0.F),
 	_innerCone(45.F),
 	_outerCone(60.F) {}

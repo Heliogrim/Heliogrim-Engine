@@ -31,12 +31,7 @@ void PointLightModel::create(const ptr<render::RenderSceneSystem> system_) {
 
 	/**/
 
-	const GlslLight storeLight {
-		math::fvec4 { origin->getLuminance(), 0.F },
-		math::fvec4 { _owner->getUniverseLocation().into(), 0.F },
-		math::fvec4 { math::vec3_zero, 0.F },
-		origin->getDistanceLimit()
-	};
+	const auto storeLight = makePointLight(origin->getLuminance(), _owner->getUniverseLocation().into(), origin->getDistanceLimit());
 
 	/**/
 
@@ -52,12 +47,7 @@ void PointLightModel::update(const ptr<render::RenderSceneSystem> system_) {
 
 	/**/
 
-	const GlslLight storeLight {
-		math::fvec4 { origin->getLuminance(), 0.F },
-		math::fvec4 { _owner->getUniverseLocation().into(), 0.F },
-		math::fvec4 { math::vec3_zero, 0.F },
-		origin->getDistanceLimit()
-	};
+	const auto storeLight = makePointLight(origin->getLuminance(), _owner->getUniverseLocation().into(), origin->getDistanceLimit());
 
 	/**/
 

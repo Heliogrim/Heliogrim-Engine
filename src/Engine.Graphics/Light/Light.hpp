@@ -1,5 +1,7 @@
 #pragma once
 
+#include "LightType.hpp"
+
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
 #endif
@@ -11,10 +13,11 @@ namespace hg::engine::graphics {
 		math::fvec4 position;
 		math::fvec4 direction;
 
-		union {
-			float limit;
-			math::fvec4 dummy;
-		};
+		float limit;
+		LightType type;
+		// cosines of the cone half angles, spot lights only
+		float cosInner;
+		float cosOuter;
 	};
 
 	//static_assert(sizeof(GlslLight) == sizeof(float) * 10);

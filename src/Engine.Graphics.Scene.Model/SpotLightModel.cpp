@@ -27,22 +27,15 @@ void SpotLightModel::create(const ptr<render::RenderSceneSystem> system_) {
 
 	/**/
 
-	const GlslLight storeLight {
-		// Cast<SpotLightComponent>(owner())->getLuminance(),
-		// _owner->getUniverseTransform().location().into(),
-		// _owner->getUniverseTransform().rotator().euler(),
-		// Cast<SpotLightComponent>(owner())->getDistanceLimit()
-	};
-
-	// TODO: Spot-Light Cone
-
-	/**/
-
-	srp->lightSourcePool.write(_sceneLightIndex, storeLight);
+	srp->lightSourcePool.write(_sceneLightIndex, makeStoreLight());
 
 }
 
-void SpotLightModel::update(const ptr<render::RenderSceneSystem> system_) {}
+void SpotLightModel::update(const ptr<render::RenderSceneSystem> system_) {
+
+	const auto srp = system_->getSceneResourcePool();
+	srp->lightSourcePool.write(_sceneLightIndex, makeStoreLight());
+}
 
 void SpotLightModel::destroy(const ptr<render::RenderSceneSystem> system_) {
 
@@ -51,3 +44,16 @@ void SpotLightModel::destroy(const ptr<render::RenderSceneSystem> system_) {
 }
 
 void SpotLightModel::capture(nmpt<render::LightCaptureInterface> lci_) const noexcept {}
+
+hg::engine::graphics::GlslLight SpotLightModel::makeStoreLight() const {
+
+	const auto origin = Cast<SpotLightComponent>(owner());
+	return makeSpotLight(
+		origin->getLuminance(),
+		_owner->getUniverseLocation().into(),
+		_owner->getUniverseRotator().rotated(math::vec3_down),
+		origin->getDistanceLimit(),
+		origin->getInnerCone(),
+		origin->getOuterCone()
+	);
+}
