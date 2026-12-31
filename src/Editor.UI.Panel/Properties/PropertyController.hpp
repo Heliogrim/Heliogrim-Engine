@@ -31,10 +31,12 @@ namespace hg::editor::ui {
 	private:
 		ref<EditorUiModel> _editor;
 
-		UniquePtr<PropertyModel> _model;
+		SharedPtr<PropertyModel> _model;
 		UniquePtr<PropertyView> _view;
 
 	public:
+		[[nodiscard]] ref<PropertyModel> getModel() noexcept;
+
 		[[nodiscard]] ref<const PropertyModel> getModel() const noexcept;
 
 		[[nodiscard]] ref<const PropertyView> getView() const noexcept;

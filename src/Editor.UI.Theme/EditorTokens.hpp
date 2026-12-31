@@ -163,7 +163,7 @@ namespace hg::editor::ui {
 		f32 treePopupGap = 6.F;
 		f32 treeRowPadX = 8.F;
 		f32 headGap = 8.F;
-		f32 headPadTop = 10.F;
+		f32 headPadRight = 10.F;
 		f32 headPadX = 12.F;
 		f32 headPadBottom = 8.F;
 		f32 advancedMarginTop = 6.F;

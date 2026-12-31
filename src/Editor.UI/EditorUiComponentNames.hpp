@@ -61,7 +61,9 @@ namespace hg::editor::ui {
 		constexpr static auto foldChevronSlot = "fold-chevron-slot"sv;
 		constexpr static auto propertyHead = "property-head"sv;
 		constexpr static auto propertyHeadGap = "property-head-gap"sv;
+		constexpr static auto propertyHeadIcon = "property-head-icon"sv;
 		constexpr static auto propertyHeadName = "property-head-name"sv;
+		constexpr static auto propertyHeadPad = "property-head-pad"sv;
 		constexpr static auto propertyHeadType = "property-head-type"sv;
 		constexpr static auto iconButtonGlyph = "icon-button-glyph"sv;
 		constexpr static auto clickChip = "click-chip"sv;

@@ -11,16 +11,18 @@ using namespace hg::engine::reflow;
 using namespace hg;
 
 namespace {
-	using SubjectWriter = std::function<void(ptr<const Actor>, ptr<const HierarchyComponent>, ref<String>)>;
+	using SubjectWriter = std::function<void(ref<const Actor>, ref<String>)>;
 
 	[[nodiscard]] Source<String> pollSubject(
-		ref<const Signal<engine::acs::ComponentKey>> subject_,
+		Source<engine::acs::ComponentKey> subject_,
 		SubjectWriter write_
 	);
 
-	void writeName(ptr<const Actor> actor_, ptr<const HierarchyComponent> component_, ref<String> into_);
+	void writeName(ref<const Actor> actor_, ref<String> into_);
 
-	void writeType(ptr<const Actor> actor_, ptr<const HierarchyComponent> component_, ref<String> into_);
+	void writeType(ref<const Actor> actor_, ref<String> into_);
+
+	[[nodiscard]] SubjectState stateOf(ref<const service::PropertyTarget> target_);
 }
 
 PropertyModel::PropertyModel(SharedPtr<service::PropertyService> service_) :
@@ -38,6 +40,27 @@ void PropertyModel::changeSubject(ref<const Signal<engine::acs::ComponentKey>> s
 	/* A commit runs listeners, which may change the selection again, so it is read afterwards. */
 	settleEdits(panel_);
 	_subject.set(selected_.value());
+}
+
+void PropertyModel::show(ref<const engine::acs::ComponentKey> key_, ref<const sptr<Widget>> panel_) {
+
+	/* The key may come from the subject itself, which a commit changes. */
+	const auto key = key_;
+	if (service::sameSubject(key, _subject.value())) {
+		return;
+	}
+
+	settleEdits(panel_);
+	_subject.set(key);
+}
+
+Source<engine::acs::ComponentKey> PropertyModel::shown() const {
+	return _subject.source();
+}
+
+Source<SubjectState> PropertyModel::state() const {
+	auto read = [target = service::PropertyTarget { _subject.source() }]() { return stateOf(target); };
+	return poll(::hg::move(read), PollRate::eHz4);
 }
 
 sptr<PropertySectionList> PropertyModel::sections() const {
@@ -141,26 +164,32 @@ sptr<PropertySectionList> PropertyModel::sections() const {
 	);
 }
 
-Source<String> PropertyModel::subjectName() const {
-	return pollSubject(_subject, &writeName);
+Source<String> PropertyModel::actorName() const {
+	return pollSubject(_subject.source() | map(&actorKeyOf), &writeName);
 }
 
-Source<String> PropertyModel::subjectType() const {
-	return pollSubject(_subject, &writeType);
+Source<String> PropertyModel::actorType() const {
+	return pollSubject(_subject.source() | map(&actorKeyOf), &writeType);
 }
 
-UniquePtr<PropertyModel> editor::ui::makePropertyModel(SharedPtr<service::PropertyService> service_) {
-	return make_uptr<PropertyModel>(::hg::move(service_));
+engine::acs::ComponentKey editor::ui::actorKeyOf(ref<const engine::acs::ComponentKey> key_) {
+	auto key = key_;
+	key.serial = engine::acs::ComponentKey {}.serial;
+	return key;
+}
+
+SharedPtr<PropertyModel> editor::ui::makePropertyModel(SharedPtr<service::PropertyService> service_) {
+	return make_sptr<PropertyModel>(::hg::move(service_));
 }
 
 /**/
 
 namespace {
-	Source<String> pollSubject(ref<const Signal<engine::acs::ComponentKey>> subject_, SubjectWriter write_) {
+	Source<String> pollSubject(Source<engine::acs::ComponentKey> subject_, SubjectWriter write_) {
 
 		/* The string is kept, so that a steady poll does not allocate. */
 		auto read = [
-			target = service::PropertyTarget { subject_.source() },
+			target = service::PropertyTarget { subject_ },
 			text = String {},
 			write_ = ::hg::move(write_)
 		]() mutable
@@ -168,44 +197,50 @@ namespace {
 
 			text.clear();
 			if (auto* const actor = target.resolve<Actor>(); actor != nullptr) {
-				write_(actor, nullptr, text);
-
-			} else if (auto* const component = target.resolve<HierarchyComponent>(); component != nullptr) {
-				write_(nullptr, component, text);
+				write_(*actor, text);
 			}
 
 			return text;
 		};
 
 		return poll(::hg::move(read), PollRate::eHz4) | combine(
-			subject_.source(),
+			::hg::move(subject_),
 			[](ref<const String> text_ [[clang::lifetimebound]], ref<const engine::acs::ComponentKey>)
 				-> ref<const String> { return text_; }
 		);
 	}
 
-	void writeName(ptr<const Actor> actor_, ptr<const HierarchyComponent> component_, ref<String> into_) {
+	void writeName(ref<const Actor> actor_, ref<String> into_) {
 
-		const auto& label = actor_ != nullptr ? actor_->label().text : component_->label().text;
-		if (not label.empty()) {
-			into_ = label;
+		const auto& label = actor_.label().text;
+		if (label.empty()) {
+			into_ = StringView { "Unnamed actor" };
 			return;
 		}
 
-		into_ = actor_ != nullptr
-			? StringView { "Unnamed actor" }
-			: service::componentTypeName(component_->getTypeId());
+		into_ = label;
 	}
 
-	void writeType(ptr<const Actor> actor_, ptr<const HierarchyComponent> component_, ref<String> into_) {
+	void writeType(ref<const Actor>, ref<String> into_) {
+		into_ = "Actor";
+	}
 
-		if (actor_ != nullptr) {
-			into_ = "Actor";
-			return;
+	SubjectState stateOf(ref<const service::PropertyTarget> target_) {
+
+		const auto key = target_.key();
+		if (service::sameSubject(key, {})) {
+			return SubjectState::eAlive;
 		}
 
-		into_ = component_->label().text.empty()
-			? StringView { "Component" }
-			: service::componentTypeName(component_->getTypeId());
+		const auto actorKey = actorKeyOf(key);
+		if (service::resolveActor(actorKey) == nullptr) {
+			return SubjectState::eActorGone;
+		}
+
+		if (service::sameSubject(key, actorKey) || target_.resolve<HierarchyComponent>() != nullptr) {
+			return SubjectState::eAlive;
+		}
+
+		return SubjectState::eComponentGone;
 	}
 }

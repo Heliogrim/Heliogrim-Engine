@@ -1027,7 +1027,17 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		trailing(Names::sectionTrailing);
 		trailing(Names::advancedHint);
 
-		pad(Names::propertyHead, Padding { t.size.headPadX, t.size.headPadTop, t.size.headPadX, t.size.headPadBottom });
+		{
+			auto head = surface(clear, 0.F);
+			fixedSize(head, None, t.size.islandHeader);
+			head.box.with<attr::BoxLayout::padding>(Padding { t.size.headPadX, 0.F, t.size.headPadRight, 0.F });
+			theme.addComponentStyle(Names::propertyHead, ::hg::move(head));
+
+			auto headIcon = surface(n.n10, t.radius.tabSlot);
+			fixedSize(headIcon, t.size.icon, t.size.icon);
+			headIcon.image.with<attr::ImageStyle::tint>(n.n10);
+			theme.addComponentStyle(Names::propertyHeadIcon, ::hg::move(headIcon));
+		}
 		addSpace(theme, clear, Names::propertyHeadGap, t.size.headGap, None);
 		theme.addComponentStyle(
 			Names::propertyHeadName,
@@ -1041,6 +1051,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		addSpace(theme, clear, Names::foldGap, t.size.foldGap, None);
 		addSpace(theme, clear, Names::foldChevronSlot, t.size.foldChevron, None);
 		addSpace(theme, clear, Names::componentTreeRowPad, t.size.treeRowPadX, None);
+		addSpace(theme, clear, Names::propertyHeadPad, None, t.size.headPadBottom);
 		addSpace(theme, clear, Names::sectionFootPad, None, t.size.sectionGapBelow);
 
 		auto line = surface(n.n6, 0.F);
