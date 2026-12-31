@@ -103,12 +103,7 @@ void InputText::setMixed(const bool mixed_) {
 
 	_mixed = mixed_;
 
-	if (isDirty()) {
-		if (_mixed && _edit.text().empty()) {
-			onEdited();
-		}
-
-	} else {
+	if (not isDirty()) {
 		if (not _edit.composition().empty()) {
 			endTextComposition(_edit);
 		}
@@ -116,6 +111,11 @@ void InputText::setMixed(const bool mixed_) {
 	}
 
 	showEdit(state().isFocus());
+
+	// Last, a listener may drop the field
+	if (_mixed && isDirty() && _edit.text().empty()) {
+		onEdited();
+	}
 }
 
 void InputText::setPlaceholder(String placeholder_) {
@@ -232,6 +232,11 @@ EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 		if (isDirty()) {
 			updateValueAndValidity(true, true);
 		}
+		// A change listener may have moved the focus
+		if (not state().isFocus()) {
+			return reply;
+		}
+
 		_edit.selectAll();
 
 	} else if (action == TextEditKeyAction::eCancel) {
