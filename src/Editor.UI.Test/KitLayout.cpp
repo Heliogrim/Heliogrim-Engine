@@ -1659,6 +1659,39 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(field.label->resetButton()->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 0.F);
 	}
 
+	TEST_F(KitLayout, SelectPadsItsTextAndKeepsTheFieldWell) {
+		ctx.localSize = math::vec2 { 400.F, 200.F };
+
+		const auto select = editor::ui::makeInputSelect();
+		const auto text = uikit::makeInputText();
+		const auto column = make_sptr<uikit::VerticalLayout>();
+		column->addChild(uikit::makeFieldRow("Mesh"sv, select));
+		column->addChild(uikit::makeFieldRow("Name"sv, text));
+
+		const auto provider = mount(column);
+		ReflowEngine::tick(state, provider, clone(ctx));
+
+		const auto wellOf = [](ref<const sptr<Widget>> input_) {
+			const auto host = (*input_->children())[0];
+			return (*host->children())[0]->getLayoutState();
+		};
+		auto parts = Vector<sptr<Widget>> {};
+		collect(select, parts);
+		const auto texts = allOf<uikit::Text>(parts);
+		ASSERT_EQ(texts.size(), 1uz);
+
+		const auto well = wellOf(select);
+		const auto& value = texts.front()->getLayoutState();
+		const auto padX = editor::ui::editorTokens.size.fieldPadX;
+		EXPECT_FLOAT_EQ(value.layoutOffset.x - well.layoutOffset.x, padX);
+		EXPECT_FLOAT_EQ(
+			well.layoutOffset.x + well.layoutSize.x - (value.layoutOffset.x + value.layoutSize.x),
+			padX
+		);
+		EXPECT_FLOAT_EQ(well.layoutOffset.x, wellOf(text).layoutOffset.x);
+		EXPECT_FLOAT_EQ(well.layoutSize.x, wellOf(text).layoutSize.x);
+	}
+
 	TEST_F(KitLayout, FieldWithoutUnitKeepsItsGaps) {
 		using Names = uikit::UikitComponentNames;
 		const auto& t = editor::ui::editorTokens;

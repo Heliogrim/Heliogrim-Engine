@@ -2,6 +2,7 @@
 
 /**/
 
+#include <Editor.UI.Theme/EditorTheme.hpp>
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Reflow.Test/TestWindowManager.hpp>
 
@@ -221,6 +222,36 @@ namespace ReflowModule {
 			return engine::reflow::WindowManager::get()->hasOpenPopup(window.get());
 		}
 	};
+
+	TEST_F(InputSelectMenu, LinesUpWithTheWellInsideTheRingSpace) {
+		select = editor::ui::makeInputSelect();
+		::hg::discard = select->onSelectMenu([](ref<const SelectMenuEvent>) { return EventResponse::eHandled; });
+		auto column = make_sptr<uikit::VerticalLayout>();
+		column->addChild(select);
+		auto themes = Vector<theming::Theme> {};
+		themes.emplace_back(editor::ui::makeEditorTheme({}));
+		auto provider = make_sptr<uikit::ThemeProvider>();
+		window->setContent(provider);
+		provider->setChild(column);
+		provider->setProviderThemes(::hg::move(themes));
+		provider->cascadeContextChange(false);
+		const LayoutContext context { math::vec2 { 0.F }, math::vec2 { 320.F, 240.F }, 1.F };
+		ReflowEngine::tick(state, window, clone(context));
+
+		engine::reflow::WindowManager::get()->focus(window, select);
+		::hg::discard = press(::hg::engine::input::key::enter);
+		ReflowEngine::tick(state, window, clone(context));
+
+		ASSERT_TRUE(menuOpen());
+		const auto popup = window->layers().back()->host.lock();
+		const auto well = (*(*select->children())[0]->children())[0];
+		ASSERT_GT(well->getLayoutState().layoutOffset.x, select->getLayoutState().layoutOffset.x);
+		EXPECT_FLOAT_EQ(popup->getLayoutState().layoutOffset.x, well->getLayoutState().layoutOffset.x);
+		EXPECT_GE(
+			popup->getLayoutState().layoutOffset.y,
+			well->getLayoutState().layoutOffset.y + well->getLayoutState().layoutSize.y
+		);
+	}
 
 	TEST_F(InputSelectMenu, OpensByKeyboard) {
 		namespace key = ::hg::engine::input::key;

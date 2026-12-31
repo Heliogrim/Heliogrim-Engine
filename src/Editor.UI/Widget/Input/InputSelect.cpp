@@ -60,10 +60,13 @@ void InputSelect::openMenu() {
 	const auto result = invokeOnSelectMenu(builderEvent);
 	::hg::assertrt(result == EventResponse::eHandled || result == EventResponse::eConsumed);
 
+	// The menu lines up with the well, which sits inside the ring space of the host
+	const auto& well = (*(*children())[0]->children())[0];
+
 	_menu = WindowManager::get()->openPopup(
 		window,
 		menuBuilder.construct(),
-		anchorOf(*this, PopupSide::eBelow, PopupAlign::eStart),
+		anchorOf(*well, PopupSide::eBelow, PopupAlign::eStart),
 		weak_from_this(),
 		None,
 		[this, self = weak_from_this()]() {
@@ -180,15 +183,13 @@ Input<std::string>::input_type InputSelect::value() const noexcept {
 
 SharedPtr<InputSelect> editor::ui::makeInputSelect() {
 
-	const auto content = make_sptr<uikit::Stack>();
-	content->getLayoutAttributes().update<engine::reflow::attr::BoxLayout::placement>(ReflowPlacement::eMiddleLeft);
+	const auto content = make_sptr<uikit::Stack>(ReflowClassList { uikit::UikitComponentNames::fieldHost });
 
-	auto text = make_sptr<uikit::Text>();
+	auto text = make_sptr<uikit::Text>(ReflowClassList { uikit::UikitComponentNames::fieldText }, nullptr);
 
 	auto result = make_sptr<InputSelect>(clone(content), clone(text));
 	content->setParent(result);
-	content->addChild(uikit::makeFieldSurface(*result));
-	content->addChild(hg::move(text));
+	uikit::buildFieldContent(*result, *content, hg::move(text), nullptr, nullptr, false);
 
 	return result;
 }
