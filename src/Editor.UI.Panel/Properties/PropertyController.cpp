@@ -13,7 +13,13 @@ using namespace hg;
 PropertyController::PropertyController(mref<PropertyOptions> options_) :
 	_editor(options_.editorUiModel),
 	_model(makePropertyModel(::hg::move(options_.service))),
-	_view(makePropertyView(*this, _model->sections(), ::hg::move(options_.tooltips))) {
+	_view(makePropertyView(
+		*this,
+		_model->sections(),
+		_model->subjectName(),
+		_model->subjectType(),
+		::hg::move(options_.tooltips)
+	)) {
 	watch(
 		*_view->main,
 		"selected",

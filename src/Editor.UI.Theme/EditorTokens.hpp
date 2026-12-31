@@ -152,6 +152,10 @@ namespace hg::editor::ui {
 		f32 sectionGapBelow = 12.F;
 		f32 foldGap = 6.F;
 		f32 foldChevron = 12.F;
+		f32 headGap = 8.F;
+		f32 headPadTop = 10.F;
+		f32 headPadX = 12.F;
+		f32 headPadBottom = 8.F;
 		f32 advancedMarginTop = 6.F;
 		f32 advancedMarginX = 12.F;
 		f32 advancedPadX = 8.F;

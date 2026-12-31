@@ -51,5 +51,9 @@ namespace hg::editor::ui {
 		constexpr static auto foldSurface = "fold-surface"sv;
 		constexpr static auto foldGap = "fold-gap"sv;
 		constexpr static auto foldChevronSlot = "fold-chevron-slot"sv;
+		constexpr static auto propertyHead = "property-head"sv;
+		constexpr static auto propertyHeadGap = "property-head-gap"sv;
+		constexpr static auto propertyHeadName = "property-head-name"sv;
+		constexpr static auto propertyHeadType = "property-head-type"sv;
 	};
 }
