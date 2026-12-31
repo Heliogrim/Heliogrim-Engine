@@ -58,6 +58,7 @@ void uikit::FieldRow::build(
 	auto labelCell = make_sptr<HorizontalLayout>();
 	labelCell->set<attr::FlexLayout::colGap>(0.F);
 	labelCell->set<attr::FlexLayout::align>(ReflowAlignment::eCenter);
+	labelCell->set<attr::BoxLayout::widthGrow>(1.F);
 
 	if (not inputs_.empty()) {
 		_label = makeFieldLabel(label_, inputs_, shared_from_this());
