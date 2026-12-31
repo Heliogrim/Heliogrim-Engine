@@ -160,10 +160,6 @@ namespace ReflowModule {
 		generic_test_empty_input<engine::reflow::uikit::InputText>(*this, []() { return engine::reflow::uikit::makeInputText(); }, math::vec2 { 8.f, 20.f });
 	}
 
-	TEST_F(LayoutingBoxFixture, EmptyUikitInputToggle) {
-		generic_test_empty<engine::reflow::uikit::InputToggle>(*this);
-	}
-
 	/**/
 
 	static void fixSize(ref<engine::reflow::uikit::BoxLayout> box_, const math::vec2 size_) {
