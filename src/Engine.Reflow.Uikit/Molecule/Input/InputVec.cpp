@@ -148,6 +148,8 @@ void InputVec::tick() {
 
 SharedPtr<InputFloat> InputVec::axis(const u32 idx_) const noexcept { return _inputs[idx_]; }
 
+u32 InputVec::axisCount() const noexcept { return static_cast<u32>(_inputs.size()); }
+
 StringView InputVec::letter(const u32 axis_) const { return StringView { _letters }.substr(axis_, 1uz); }
 
 SharedPtr<ActionButton> InputVec::linkButton() const noexcept { return _link; }
