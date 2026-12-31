@@ -63,6 +63,9 @@ namespace hg::engine::reflow::uikit {
 		// The value text's own component, which it takes back after mixed
 		StringView _textKey;
 
+		// Only drawn, never part of the edit or the value
+		String _placeholder;
+
 	public:
 		[[nodiscard]] SharedPtr<engine::reflow::uikit::Stack> getContent() const noexcept;
 
@@ -74,6 +77,9 @@ namespace hg::engine::reflow::uikit {
 
 		// Keeps typed text; setValue does not change the mixed state
 		void setMixed(const bool mixed_);
+
+		// Shown while the text is empty
+		void setPlaceholder(String placeholder_);
 
 		[[nodiscard]] ref<const engine::reflow::TextEditModel> edit() const noexcept;
 
@@ -113,6 +119,9 @@ namespace hg::engine::reflow::uikit {
 
 		// The text the edit model holds while pristine: empty while mixed
 		[[nodiscard]] String shownText() const;
+
+		// What shows instead of an empty text: the mixed word, else the placeholder
+		[[nodiscard]] StringView emptyText() const noexcept;
 
 		void showEdit(const bool focused_);
 	};

@@ -1227,4 +1227,37 @@ namespace hg::test {
 
 		EXPECT_EQ(input->message(), "Must have at least 3 characters. The last valid value is used until fixed.");
 	}
+
+	TEST_F(InputText, PlaceholderShowsOnlyWhileEmpty) {
+		input->setPlaceholder("Search");
+		tick(window);
+		EXPECT_EQ(valueText()->getText(), "Search");
+
+		router.focus(window, input);
+		EXPECT_EQ(valueText()->getText(), "Search");
+		EXPECT_EQ(input->edit().text(), "");
+		EXPECT_EQ(input->edit().selectedText(), "");
+
+		text("a");
+		EXPECT_EQ(valueText()->getText(), "a");
+
+		key(key::backspace);
+		EXPECT_EQ(valueText()->getText(), "Search");
+
+		router.blur(window);
+		EXPECT_EQ(valueText()->getText(), "Search");
+		EXPECT_EQ(input->edit().text(), "");
+		EXPECT_EQ(input->value(), "");
+	}
+
+	TEST_F(InputText, MixedWordStandsBeforeThePlaceholder) {
+		input->setPlaceholder("Search");
+		input->setMixed(true);
+		tick(window);
+		EXPECT_EQ(valueText()->getText(), "mixed");
+
+		input->setMixed(false);
+		tick(window);
+		EXPECT_EQ(valueText()->getText(), "Search");
+	}
 }
