@@ -29,7 +29,11 @@ namespace hg::math {
 			_rotator(),
 			_scale(1.F) {}
 
-		Transform(mref<Location> location_, mref<Rotator> rotator_, mref<scale_type> scale_) noexcept;
+		// Defined here so that a caller's temporaries can stay in registers.
+		Transform(mref<Location> location_, mref<Rotator> rotator_, mref<scale_type> scale_) noexcept :
+			_location(::hg::move(location_)),
+			_rotator(::hg::move(rotator_)),
+			_scale(::hg::move(scale_)) {}
 
 		/**
 		 * Move Constructor
@@ -70,7 +74,7 @@ namespace hg::math {
 		 *
 		 * @returns A shallow copy of this.
 		 */
-		ref<Transform> operator=(mref<Transform> other_) noexcept;
+		ref<Transform> operator=(mref<Transform> other_) noexcept = default;
 
 		/**
 		 * Copy Assignment
@@ -82,7 +86,7 @@ namespace hg::math {
 		 *
 		 * @returns A shallow copy of this.
 		 */
-		ref<Transform> operator=(cref<Transform> other_) noexcept;
+		ref<Transform> operator=(ref<const Transform> other_) noexcept = default;
 
 	public:
 		[[nodiscard]] bool operator==(ref<const Transform> other_) const noexcept;
@@ -127,4 +131,6 @@ namespace hg::math {
 
 		friend math::mat4 operator*(ref<const math::mat4> outer_, ref<const Transform> inner_) noexcept;
 	};
+
+	static_assert(std::is_trivially_copyable_v<Transform>);
 }

@@ -6,29 +6,6 @@ import std;
 using namespace hg::math;
 using namespace hg;
 
-Transform::Transform(mref<Location> location_, mref<Rotator> rotator_, mref<scale_type> scale_) noexcept :
-	_location(::hg::move(location_)),
-	_rotator(::hg::move(rotator_)),
-	_scale(::hg::move(scale_)) {}
-
-ref<Transform> Transform::operator=(mref<Transform> other_) noexcept {
-	if (this != std::addressof(other_)) {
-		_location = ::hg::move(other_._location);
-		_rotator = ::hg::move(other_._rotator);
-		_scale = ::hg::move(other_._scale);
-	}
-	return *this;
-}
-
-ref<Transform> Transform::operator=(cref<Transform> other_) noexcept {
-	if (this != std::addressof(other_)) {
-		_location = other_._location;
-		_rotator = other_._rotator;
-		_scale = other_._scale;
-	}
-	return *this;
-}
-
 bool Transform::operator==(ref<const Transform> other_) const noexcept {
 	return _location == other_._location && _rotator == other_._rotator && _scale == other_._scale;
 }
