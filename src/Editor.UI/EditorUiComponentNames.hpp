@@ -56,5 +56,10 @@ namespace hg::editor::ui {
 		constexpr static auto propertyHeadName = "property-head-name"sv;
 		constexpr static auto propertyHeadType = "property-head-type"sv;
 		constexpr static auto iconButtonGlyph = "icon-button-glyph"sv;
+		constexpr static auto clickChip = "click-chip"sv;
+		constexpr static auto clickChipText = "click-chip-text"sv;
+		constexpr static auto clickChipIcon = "click-chip-icon"sv;
+		constexpr static auto clickChipPad = "click-chip-pad"sv;
+		constexpr static auto clickChipGap = "click-chip-gap"sv;
 	};
 }

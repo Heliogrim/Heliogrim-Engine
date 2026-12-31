@@ -1,5 +1,6 @@
 #include "KitGalleryPanel.hpp"
 
+#include <Editor.UI/Widget/ClickChip.hpp>
 #include <Editor.UI/Widget/IconButton.hpp>
 #include <Editor.UI.Theme/EditorTokens.hpp>
 
@@ -353,6 +354,17 @@ namespace {
 		chips->addChild(makeChip("Off", false));
 		chips->addChild(makeChip("On", true));
 		section_.addChild(::hg::move(chips));
+
+		auto clickChips = makeRow();
+		auto idle = makeClickChip("Idle", {}, "panel.actor");
+		auto on = makeClickChip("On", {});
+		on->setOn(true);
+		auto disabled = makeClickChip("Disabled", {});
+		disabled->setEnabled(false);
+		clickChips->addChild(::hg::move(idle));
+		clickChips->addChild(::hg::move(on));
+		clickChips->addChild(::hg::move(disabled));
+		section_.addChild(::hg::move(clickChips));
 
 		auto badges = makeRow();
 		auto dots = makeRow();
