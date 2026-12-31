@@ -1,5 +1,7 @@
 #include "PropertyView.hpp"
 
+#include "PropertyHead.hpp"
+
 import Editor.UI;
 import Editor.UI.Service;
 import Engine.Common;
@@ -34,6 +36,8 @@ PropertyView::PropertyView(
 UniquePtr<PropertyView> editor::ui::makePropertyView(
 	ref<PropertyController> controller_,
 	sptr<PropertySectionList> sections_,
+	Source<String> name_,
+	Source<String> type_,
 	wptr<uikit::TooltipService> tooltips_
 ) {
 
@@ -54,7 +58,14 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 
 	// The island already draws the frame, so the card is a bare host without the themed background.
 	auto card = make_sptr<uikit::Card>();
-	card->addChild(clone(container));
+	/* A card stacks its children, so the column puts the head above the scroll box. */
+	auto column = make_sptr<uikit::VerticalLayout>();
+	column->set<attr::BoxLayout::widthGrow>(1.F);
+	column->set<attr::BoxLayout::heightGrow>(1.F);
+	column->set<attr::FlexLayout::rowGap>(0.F);
+	column->addChild(makePropertyHead(::hg::move(name_), ::hg::move(type_)));
+	column->addChild(clone(container));
+	card->addChild(::hg::move(column));
 
 	return make_uptr<PropertyView>(controller_, ::hg::move(card), container);
 }

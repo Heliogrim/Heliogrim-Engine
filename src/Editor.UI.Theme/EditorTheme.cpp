@@ -903,6 +903,17 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		trailing(Names::sectionTrailing);
 		trailing(Names::advancedHint);
 
+		pad(Names::propertyHead, Padding { t.size.headPadX, t.size.headPadTop, t.size.headPadX, t.size.headPadBottom });
+		addSpace(theme, clear, Names::propertyHeadGap, t.size.headGap, None);
+		theme.addComponentStyle(
+			Names::propertyHeadName,
+			text(font_, t.type.base, TextAlign::eMiddleLeft, n.n12, attr::TextEllipse::end, ReflowWrap::eNoWrap)
+		);
+		theme.addComponentStyle(
+			Names::propertyHeadType,
+			text(font_, t.type.secondary, TextAlign::eMiddleLeft, n.n9, 0u, ReflowWrap::eNoWrap)
+		);
+
 		addSpace(theme, clear, Names::foldGap, t.size.foldGap, None);
 		addSpace(theme, clear, Names::foldChevronSlot, t.size.foldChevron, None);
 		addSpace(theme, clear, Names::sectionFootPad, None, t.size.sectionGapBelow);

@@ -10,6 +10,19 @@ using namespace hg::editor::ui;
 using namespace hg::engine::reflow;
 using namespace hg;
 
+namespace {
+	using SubjectWriter = std::function<void(ptr<const Actor>, ptr<const HierarchyComponent>, ref<String>)>;
+
+	[[nodiscard]] Source<String> pollSubject(
+		ref<const Signal<engine::acs::ComponentKey>> subject_,
+		SubjectWriter write_
+	);
+
+	void writeName(ptr<const Actor> actor_, ptr<const HierarchyComponent> component_, ref<String> into_);
+
+	void writeType(ptr<const Actor> actor_, ptr<const HierarchyComponent> component_, ref<String> into_);
+}
+
 PropertyModel::PropertyModel(SharedPtr<service::PropertyService> service_) :
 	_subject(),
 	service(::hg::move(service_)) {}
@@ -92,6 +105,71 @@ sptr<PropertySectionList> PropertyModel::sections() const {
 	);
 }
 
+Source<String> PropertyModel::subjectName() const {
+	return pollSubject(_subject, &writeName);
+}
+
+Source<String> PropertyModel::subjectType() const {
+	return pollSubject(_subject, &writeType);
+}
+
 UniquePtr<PropertyModel> editor::ui::makePropertyModel(SharedPtr<service::PropertyService> service_) {
 	return make_uptr<PropertyModel>(::hg::move(service_));
+}
+
+/**/
+
+namespace {
+	Source<String> pollSubject(ref<const Signal<engine::acs::ComponentKey>> subject_, SubjectWriter write_) {
+
+		/* The string is kept, so that a steady poll does not allocate. */
+		auto read = [
+			target = service::PropertyTarget { subject_.source() },
+			text = String {},
+			write_ = ::hg::move(write_)
+		]() mutable
+			-> ref<const String> {
+
+			text.clear();
+			if (auto* const actor = target.resolve<Actor>(); actor != nullptr) {
+				write_(actor, nullptr, text);
+
+			} else if (auto* const component = target.resolve<HierarchyComponent>(); component != nullptr) {
+				write_(nullptr, component, text);
+			}
+
+			return text;
+		};
+
+		return poll(::hg::move(read), PollRate::eHz4) | combine(
+			subject_.source(),
+			[](ref<const String> text_ [[clang::lifetimebound]], ref<const engine::acs::ComponentKey>)
+				-> ref<const String> { return text_; }
+		);
+	}
+
+	void writeName(ptr<const Actor> actor_, ptr<const HierarchyComponent> component_, ref<String> into_) {
+
+		const auto& label = actor_ != nullptr ? actor_->label().text : component_->label().text;
+		if (not label.empty()) {
+			into_ = label;
+			return;
+		}
+
+		into_ = actor_ != nullptr
+			? StringView { "Unnamed actor" }
+			: service::componentTypeName(component_->getTypeId());
+	}
+
+	void writeType(ptr<const Actor> actor_, ptr<const HierarchyComponent> component_, ref<String> into_) {
+
+		if (actor_ != nullptr) {
+			into_ = "Actor";
+			return;
+		}
+
+		into_ = component_->label().text.empty()
+			? StringView { "Component" }
+			: service::componentTypeName(component_->getTypeId());
+	}
 }

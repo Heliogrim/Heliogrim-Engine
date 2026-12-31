@@ -4,6 +4,8 @@
 
 #include <Editor.UI/Widget/Collapse.hpp>
 #include <Editor.UI/Widget/FoldHeader.hpp>
+#include <Editor.UI.Theme/EditorTheme.hpp>
+#include <Editor.UI.Theme/EditorTokens.hpp>
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Reflow.Test/TestWindowManager.hpp>
 #include <Heliogrim.Test/SpawnEngine.hpp>
@@ -30,6 +32,7 @@ using namespace hg::engine;
 using namespace hg;
 
 namespace eui = ::hg::editor::ui;
+using Names = ::hg::editor::ui::EditorUiComponentNames;
 
 namespace hg::test {
 	namespace {
@@ -48,6 +51,11 @@ namespace hg::test {
 		[[nodiscard]] std::string titleOf(ref<const sptr<Widget>> section_);
 
 		[[nodiscard]] math::ivec2 centerOf(ref<const sptr<Widget>> widget_);
+
+		/* The first text with the class at or below root_, null without one. */
+		[[nodiscard]] sptr<uikit::Text> textOf(ref<const sptr<Widget>> root_, const StringView class_);
+
+		[[nodiscard]] sptr<Widget> emptyView(ref<const eui::service::PropertyContext> context_);
 
 		/* The first widget below root_ whose tag starts with tag_. */
 		[[nodiscard]] sptr<Widget> findByTag(ref<const sptr<Widget>> root_, const std::string_view tag_);
@@ -88,14 +96,15 @@ namespace hg::test {
 		eui::EditorUiModel model;
 		uptr<eui::PropertyController> controller;
 		std::optional<FieldHost> host;
+		sptr<eui::service::PropertyService> properties;
 
 	protected:
 		void SetUp() override {
 			TestWindowManager::install();
 
-			auto properties = make_sptr<eui::service::PropertyService>();
+			properties = make_sptr<eui::service::PropertyService>();
 			eui::service::initPropertyService(*properties);
-			controller = eui::makeProperty({ .editorUiModel = model, .service = ::hg::move(properties) });
+			controller = eui::makeProperty({ .editorUiModel = model, .service = properties });
 
 			host.emplace();
 			host->show(controller->getView().main);
@@ -133,7 +142,28 @@ namespace hg::test {
 			}
 			return result;
 		}
+
+		/* Null while the head is hidden. */
+		[[nodiscard]] sptr<uikit::Text> headText(const StringView class_) const {
+			return textOf(controller->getView().main, class_);
+		}
+
+		/* Name and type as the head shows them, empty while hidden. */
+		[[nodiscard]] std::pair<std::string, std::string> head() const {
+			const auto name = headText(Names::propertyHeadName);
+			const auto type = headText(Names::propertyHeadType);
+			if (name == nullptr || type == nullptr) {
+				return {};
+			}
+
+			return { std::string { name->getText() }, std::string { type->getText() } };
+		}
 	};
+
+	class PropertyHead :
+		public PropertyPanel {};
+
+	using Head = std::pair<std::string, std::string>;
 
 	class CameraFields :
 		public PropertyPanel {
@@ -295,6 +325,157 @@ namespace hg::test {
 		EXPECT_EQ(sections()[3], spotLighting);
 	}
 
+	TEST_F(PropertyHead, ShowsNameAndType) {
+		const auto actor = spawnActor<HierarchyComponent, PointLightComponent>();
+		actor->setLabel(ActorLabel { .text = "Lamp" });
+		const auto component = componentsOf(actor)[1];
+		component->setLabel(ComponentLabel { .text = "Bulb" });
+
+		select(actor);
+		EXPECT_EQ(head(), (Head { "Lamp", "Actor" }));
+
+		model.scene.selected.set(eui::service::keyOf(nmpt<HierarchyComponent> { component }));
+		host->tick();
+		host->tick();
+		host->tick();
+
+		EXPECT_EQ(head(), (Head { "Bulb", "Point Light" }));
+	}
+
+	TEST_F(PropertyHead, FollowsARename) {
+		const auto actor = spawnActor<HierarchyComponent>();
+		actor->setLabel(ActorLabel { .text = "Before" });
+		select(actor);
+		const auto shown = sections();
+		ASSERT_EQ(head(), (Head { "Before", "Actor" }));
+
+		actor->setLabel(ActorLabel { .text = "After" });
+		host->tick(std::chrono::milliseconds { 250 });
+
+		EXPECT_EQ(head(), (Head { "After", "Actor" }));
+		EXPECT_EQ(sections(), shown);
+	}
+
+	TEST_F(PropertyHead, UnnamedSubjects) {
+		const auto actor = spawnActor<HierarchyComponent, PointLightComponent>();
+		actor->setLabel(ActorLabel {});
+		const auto component = componentsOf(actor)[1];
+		component->setLabel(ComponentLabel {});
+
+		select(actor);
+		EXPECT_EQ(head(), (Head { "Unnamed actor", "Actor" }));
+
+		model.scene.selected.set(eui::service::keyOf(nmpt<HierarchyComponent> { component }));
+		host->tick();
+		host->tick();
+		host->tick();
+
+		EXPECT_EQ(head(), (Head { "Point Light", "Component" }));
+	}
+
+	TEST_F(PropertyHead, GoesAwayWithTheSelection) {
+		auto actor = spawnActor<HierarchyComponent>();
+		EXPECT_EQ(headText(Names::propertyHeadName), nullptr);
+		select(actor);
+		ASSERT_NE(headText(Names::propertyHeadName), nullptr);
+
+		model.scene.selected.set({});
+		host->tick();
+		host->tick();
+		EXPECT_EQ(headText(Names::propertyHeadName), nullptr);
+
+		select(actor);
+		ASSERT_NE(headText(Names::propertyHeadName), nullptr);
+		actor.reset();
+		host->tick(std::chrono::milliseconds { 250 });
+
+		EXPECT_EQ(headText(Names::propertyHeadName), nullptr);
+	}
+
+	TEST_F(PropertyHead, ComesBackWithTheNewSubject) {
+		const auto first = spawnActor<HierarchyComponent>();
+		first->setLabel(ActorLabel { .text = "First" });
+		const auto second = spawnActor<HierarchyComponent, PointLightComponent>();
+		const auto component = componentsOf(second)[1];
+		component->setLabel(ComponentLabel { .text = "Second" });
+		select(first);
+		ASSERT_EQ(head(), (Head { "First", "Actor" }));
+		model.scene.selected.set({});
+		host->tick();
+		host->tick();
+		ASSERT_EQ(headText(Names::propertyHeadName), nullptr);
+
+		model.scene.selected.set(eui::service::keyOf(nmpt<HierarchyComponent> { component }));
+		for (auto i = 0; i < 4 && headText(Names::propertyHeadName) == nullptr; ++i) {
+			host->tick();
+		}
+
+		EXPECT_EQ(head(), (Head { "Second", "Point Light" }));
+	}
+
+	TEST_F(PropertyHead, LongNameStaysOneLine) {
+		auto themes = Vector<theming::Theme> {};
+		themes.emplace_back(eui::makeEditorTheme({}));
+		auto provider = make_sptr<uikit::ThemeProvider>();
+		/* The window releases main first, else showing the provider detaches it again. */
+		host->show(provider);
+		provider->setChild(controller->getView().main);
+		provider->setProviderThemes(::hg::move(themes));
+		provider->cascadeContextChange(false);
+
+		/* More sections than fit, so that the box scrolls. */
+		const auto actor = spawnActor<HierarchyComponent, PointLightComponent, SpotLightComponent, CameraComponent>();
+		actor->setLabel(ActorLabel { .text = "Lamp" });
+		select(actor);
+		host->reflow();
+		ASSERT_NE(headText(Names::propertyHeadName), nullptr);
+		const auto oneLine = headText(Names::propertyHeadName)->getLayoutState().layoutSize.y;
+
+		actor->setLabel(ActorLabel { .text = String(200uz, 'W') });
+		host->tick(std::chrono::milliseconds { 250 });
+		host->reflow();
+
+		const auto& t = eui::editorTokens;
+		const auto name = headText(Names::propertyHeadName);
+		const auto type = headText(Names::propertyHeadType);
+		const auto& nameLayout = name->getLayoutState();
+		const auto& typeLayout = type->getLayoutState();
+		EXPECT_EQ(name->getStyleAttributes().valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eNoWrap);
+		EXPECT_EQ(name->getStyleAttributes().valueOf<attr::TextStyle::textEllipse>(), attr::TextEllipse::end);
+		EXPECT_FLOAT_EQ(name->getStyleAttributes().valueOf<attr::TextStyle::fontSize>(), t.type.base);
+		EXPECT_FLOAT_EQ(type->getStyleAttributes().valueOf<attr::TextStyle::fontSize>(), t.type.secondary);
+		EXPECT_FLOAT_EQ(nameLayout.layoutSize.y, oneLine);
+		EXPECT_FLOAT_EQ(nameLayout.layoutOffset.x, t.size.headPadX);
+		EXPECT_FLOAT_EQ(nameLayout.layoutOffset.y, t.size.headPadTop);
+		EXPECT_GT(typeLayout.layoutSize.x, 0.F);
+		EXPECT_FLOAT_EQ(
+			typeLayout.layoutOffset.x,
+			nameLayout.layoutOffset.x + nameLayout.layoutSize.x + t.size.headGap
+		);
+		EXPECT_LE(typeLayout.layoutOffset.x + typeLayout.layoutSize.x, 320.F - t.size.headPadX);
+
+		const auto container = controller->getView().container.lock();
+		const auto& head = name->parent()->parent()->getLayoutState();
+		const auto& panel = controller->getView().main->getLayoutState();
+		const auto& box = container->getLayoutState();
+		const auto boxBottom = box.layoutOffset.y + box.layoutSize.y;
+		EXPECT_FLOAT_EQ(head.layoutSize.y, t.size.headPadTop + oneLine + t.size.headPadBottom);
+		EXPECT_FLOAT_EQ(box.layoutOffset.y, head.layoutOffset.y + head.layoutSize.y);
+		EXPECT_FLOAT_EQ(boxBottom, panel.layoutOffset.y + panel.layoutSize.y);
+
+		const auto last = sections().back();
+		const auto lastBottom = [&] {
+			return last->getLayoutState().layoutOffset.y + last->getLayoutState().layoutSize.y;
+		};
+		ASSERT_GT(lastBottom(), boxBottom);
+
+		container->invokeOnWheel(WheelEvent { math::ivec2 { 5, 5 }, math::vec2 { 0.F, -1000.F } });
+		host->reflow();
+
+		EXPECT_LE(lastBottom(), boxBottom);
+		EXPECT_GT(lastBottom(), box.layoutOffset.y);
+	}
+
 	TEST_F(PropertyPanel, RemovedMiddleComponentKeepsTheOrder) {
 		const auto actor = spawnActor<HierarchyComponent, HierarchyComponent, HierarchyComponent, HierarchyComponent>();
 		auto components = componentsOf(actor);
@@ -359,6 +540,7 @@ namespace hg::test {
 		#endif
 
 		const auto actor = spawnActor<HierarchyComponent, PointLightComponent>();
+		actor->setLabel(ActorLabel { .text = String(40uz, 'n') });
 		select(actor);
 		ASSERT_EQ(sections().size(), 4u);
 		for (auto i = 0; i < 4; ++i) {
@@ -675,6 +857,23 @@ namespace hg::test {
 				static_cast<s32>(layout.layoutOffset.x + layout.layoutSize.x * 0.5F),
 				static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y * 0.5F)
 			};
+		}
+
+		sptr<uikit::Text> textOf(ref<const sptr<Widget>> root_, const StringView class_) {
+			if (auto text = Cast<uikit::Text>(root_); text != nullptr && root_->getStaticClassList().contains(class_)) {
+				return text;
+			}
+
+			for (const auto& child : *root_->children()) {
+				if (auto found = textOf(child, class_); found != nullptr) {
+					return found;
+				}
+			}
+			return nullptr;
+		}
+
+		sptr<Widget> emptyView(ref<const eui::service::PropertyContext>) {
+			return make_sptr<uikit::VerticalLayout>();
 		}
 
 		sptr<Widget> findByTag(ref<const sptr<Widget>> root_, const std::string_view tag_) {
