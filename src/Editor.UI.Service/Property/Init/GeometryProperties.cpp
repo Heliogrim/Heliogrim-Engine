@@ -216,25 +216,26 @@ namespace {
 		);
 		rows->addChild(uikit::makeFieldRow("Mesh", input));
 
-		rows->addChild(
-			uikit::makeForEach(
-				listOf(
-					target_->read<StaticGeometryComponent>(materialSlotCount) | map(
-						[](const u16 count_) {
-							auto indices = Vector<u16> {};
-							for (auto idx = u16 { 0u }; idx < count_; ++idx) {
-								indices.push_back(idx);
-							}
-							return indices;
+		const auto slots = uikit::makeForEach(
+			listOf(
+				target_->read<StaticGeometryComponent>(materialSlotCount) | map(
+					[](const u16 count_) {
+						auto indices = Vector<u16> {};
+						for (auto idx = u16 { 0u }; idx < count_; ++idx) {
+							indices.emplace_back(idx);
 						}
-					),
-					[](ref<const u16> index_) { return index_; }
+						return indices;
+					}
 				),
-				[context = context_](ref<const u16> index_, ref<const sptr<::hg::engine::reflow::Signal<u16>>>) {
-					return makeMaterialSlot(context, index_);
-				}
-			)
+				IdentityFn {}
+			),
+			[context = context_](ref<const u16> index_, ref<const sptr<::hg::engine::reflow::Signal<u16>>>) {
+				return makeMaterialSlot(context, index_);
+			}
 		);
+		/* A list has no gap of its own, its rows keep the one of the rows around them. */
+		slots->set<attr::FlexLayout::rowGap>(rows->get<attr::FlexLayout::rowGap>());
+		rows->addChild(slots);
 
 		return rows;
 	}
