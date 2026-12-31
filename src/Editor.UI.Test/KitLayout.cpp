@@ -1659,6 +1659,36 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(field.label->resetButton()->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 0.F);
 	}
 
+	TEST_F(KitLayout, ResetIconsShareOneRightEdge) {
+		ctx.localSize = math::vec2 { 400.F, 200.F };
+
+		const auto column = make_sptr<uikit::VerticalLayout>();
+		const auto row = [&column](const StringView label_, const f32 textWidth_) {
+			auto result = uikit::makeFieldRow(label_, uikit::makeInputFloat());
+			// Stands in for the measured text
+			result->label()->labelText()->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, textWidth_ });
+			column->addChild(result);
+			return result;
+		};
+		const auto shortRow = row("X"sv, 8.F);
+		const auto longRow = row("A much longer label"sv, 60.F);
+
+		const auto provider = mount(column);
+		ReflowEngine::tick(state, provider, clone(ctx));
+
+		const auto rightOf = [](ref<const sptr<Widget>> widget_) {
+			const auto& layout = widget_->getLayoutState();
+			return layout.layoutOffset.x + layout.layoutSize.x;
+		};
+		const auto labelColumn = (*shortRow->children())[1];
+		EXPECT_FLOAT_EQ(rightOf(shortRow->label()->resetButton()), rightOf(labelColumn));
+		EXPECT_FLOAT_EQ(rightOf(longRow->label()->resetButton()), rightOf(labelColumn));
+
+		const auto title = longRow->label()->labelText();
+		EXPECT_FLOAT_EQ(title->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 1.F);
+		EXPECT_EQ(title->getStyleAttributes().valueOf<attr::TextStyle::textEllipse>(), attr::TextEllipse::end);
+	}
+
 	TEST_F(KitLayout, SelectPadsItsTextAndKeepsTheFieldWell) {
 		ctx.localSize = math::vec2 { 400.F, 200.F };
 
