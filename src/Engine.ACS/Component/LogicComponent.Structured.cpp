@@ -2,6 +2,7 @@
 
 #include <Engine.ACS/Component/ComponentGuid.hpp>
 #include <Engine.ACS/Component/ComponentTypeId.hpp>
+#include <Engine.ACS/Serialization/FreshGuids.hpp>
 #include <Engine.ACS/Serialization/SerializationModule.hpp>
 
 import Engine.Core;
@@ -28,7 +29,7 @@ namespace hg::engine::serialization {
 		ref<LogicComponent> target_
 	) {
 		target_._typeId = get_typeId_slot<ComponentTypeId>(record_);
-		target_._guid = get_guid_slot<ComponentGuid>(record_);
+		target_._guid = acs::get_load_guid_slot<ComponentGuid>(record_);
 		record_.getSlot<String>("label"sv) >> target_._label.text;
 	}
 }

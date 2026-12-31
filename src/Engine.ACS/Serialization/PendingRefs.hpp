@@ -1,5 +1,6 @@
 #pragma once
 
+#include "FreshGuids.hpp"
 #include "../Actor/ActorGuid.hpp"
 #include "../Component/ComponentGuid.hpp"
 #include "../Handle/Handle.hpp"
@@ -89,8 +90,16 @@ namespace hg::engine::acs {
 		type_id actual;
 	};
 
-	/* `homed_` is indexed by `PendingRef::owner`; a null element drops the entries of that actor. */
-	[[nodiscard]] Vector<UnresolvedRef> resolvePending(std::span<const ptr<Actor>> homed_, std::span<const PendingRef> entries_);
+	/**
+	 * `homed_` is indexed by `PendingRef::owner`; a null element drops the entries of that actor.
+	 *
+	 * With `fresh_`, an entry only reaches the actors of that table; its target keeps the stored guids for the report.
+	 */
+	[[nodiscard]] Vector<UnresolvedRef> resolvePending(
+		std::span<const ptr<Actor>> homed_,
+		std::span<const PendingRef> entries_,
+		const nmpt<const FreshGuids> fresh_ = nullptr
+	);
 
 	// Warns once per entry and marks its owner as carrying unknown data.
 	// `homed_` must be the span `resolvePending` got, as each entry indexes its owner in it.

@@ -16,6 +16,9 @@ using namespace hg;
 using namespace hg::engine::acs;
 
 namespace {
+	/* A guid the table does not know becomes invalid, so it never reaches a live original. */
+	[[nodiscard]] RefTarget freshTarget(ref<const FreshGuids> fresh_, ref<const RefTarget> stored_);
+
 	[[nodiscard]] ptr<HierarchyComponent> findComponent(ref<Actor> actor_, ref<const ComponentLocator> locator_);
 
 	[[nodiscard]] String locatorText(ref<const ComponentLocator> locator_);
@@ -59,7 +62,11 @@ std::span<const PendingRef> PendingRefs::entries() const noexcept {
 	return _entries;
 }
 
-Vector<UnresolvedRef> engine::acs::resolvePending(std::span<const ptr<Actor>> homed_, std::span<const PendingRef> entries_) {
+Vector<UnresolvedRef> engine::acs::resolvePending(
+	std::span<const ptr<Actor>> homed_,
+	std::span<const PendingRef> entries_,
+	const nmpt<const FreshGuids> fresh_
+) {
 	Vector<UnresolvedRef> unresolved {};
 	if (entries_.empty()) {
 		return unresolved;
@@ -72,7 +79,13 @@ Vector<UnresolvedRef> engine::acs::resolvePending(std::span<const ptr<Actor>> ho
 			continue;
 		}
 
-		const auto handle = registry.findHandle(entry.target.actor);
+		auto fresh = RefTarget {};
+		if (fresh_ != nullptr) {
+			fresh = freshTarget(*fresh_, entry.target);
+		}
+
+		ref<const RefTarget> located = fresh_ != nullptr ? fresh : entry.target;
+		const auto handle = registry.findHandle(located.actor);
 		auto* const actor = handle.has_value() ? registry.resolve(handle.value()) : nullptr;
 		if (actor == nullptr) {
 			unresolved.push_back(UnresolvedRef { entry, UnresolvedReason::eNoActor, {} });
@@ -81,7 +94,7 @@ Vector<UnresolvedRef> engine::acs::resolvePending(std::span<const ptr<Actor>> ho
 
 		ResolvedTarget target { handle.value(), {}, actor->getMetaClass()->typeId() };
 		if (not std::holds_alternative<std::monostate>(entry.target.component)) {
-			const auto* const component = findComponent(*actor, entry.target.component);
+			const auto* const component = findComponent(*actor, located.component);
 			if (component == nullptr) {
 				unresolved.push_back(UnresolvedRef { entry, UnresolvedReason::eNoComponent, {} });
 				continue;
@@ -141,6 +154,16 @@ void engine::acs::reportUnresolved(
 /**/
 
 namespace {
+	RefTarget freshTarget(ref<const FreshGuids> fresh_, ref<const RefTarget> stored_) {
+		const auto actor = fresh_.find(stored_.actor);
+		auto target = RefTarget { actor.has_value() ? actor.value() : invalid_actor_guid, stored_.component };
+		if (const auto* const guid = std::get_if<ComponentGuid>(&stored_.component)) {
+			const auto component = fresh_.find(*guid);
+			target.component = component.has_value() ? component.value() : invalid_component_guid;
+		}
+		return target;
+	}
+
 	ptr<HierarchyComponent> findComponent(ref<Actor> actor_, ref<const ComponentLocator> locator_) {
 		const auto* const guid = std::get_if<ComponentGuid>(&locator_);
 		Opt<u32> index = None;

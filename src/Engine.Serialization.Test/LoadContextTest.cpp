@@ -206,4 +206,9 @@ namespace HgTestLoadContext {
 		LoadContext ctx { 1uLL << 20 };
 		EXPECT_EQ(ctx.pendingRefs(), nullptr);
 	}
+
+	TEST(LoadContext, FreshGuidsSlotDefaultsEmpty) {
+		LoadContext ctx { 1uLL << 20 };
+		EXPECT_EQ(ctx.freshGuids(), nullptr);
+	}
 }
