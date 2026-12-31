@@ -125,16 +125,28 @@ namespace {
 		auto rows = makeRows();
 
 		const auto luminance = makeLuminance(255.);
-		bindField<PointLightComponent>(*luminance, context_.target, &luminanceOf<PointLightComponent>);
+		bindVector<PointLightComponent>(
+			*luminance,
+			context_.target,
+			&luminanceOf<PointLightComponent>,
+			&setLuminanceAxis<PointLightComponent>
+		);
 		rows->addChild(makeVectorRow(context_, "Luminance", luminance));
 
 		/**/
 
 		const auto distance = uikit::makeInputFloat();
+		/* The shader takes a distance of 0 or less for a directional light */
+		distance->getDataAttributes().update<attr::InputData::limits>(
+			math::dvec2 { 0.1, static_cast<f64>(std::numeric_limits<f32>::max()) }
+		);
 		bindField<PointLightComponent>(
 			*distance,
 			context_.target,
-			[](ref<const PointLightComponent> light_) { return static_cast<f64>(light_.getDistanceLimit()); }
+			[](ref<const PointLightComponent> light_) { return static_cast<f64>(light_.getDistanceLimit()); },
+			[](ref<PointLightComponent> light_, const f64 value_) {
+				light_.setDistanceLimit(static_cast<f32>(value_));
+			}
 		);
 		distance->setDefaultValue(None);
 		rows->addChild(uikit::makeFieldRow("Distance", distance));

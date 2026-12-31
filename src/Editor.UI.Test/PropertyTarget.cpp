@@ -1032,45 +1032,6 @@ namespace hg::test {
 		EXPECT_FALSE(luminance->axis(0u)->styleStates() & InteractiveStateFlagBits::eInvalid);
 	}
 
-	TEST_F(PropertyTarget, PointLightFieldsAreDisabled) {
-		auto lit = spawnLit();
-		lit.first->setLuminance(math::fvec3 { 1.F, 2.F, 3.F });
-		lit.second->setLuminance(math::fvec3 { 4.F, 5.F, 6.F });
-		auto key = Signal<acs::ComponentKey> { keyOf(lit.first) };
-		const auto view = buildView(
-			"Point Light Component",
-			nmpt<const HierarchyComponent> { lit.first },
-			targetOf(key)
-		);
-		ASSERT_NE(view, nullptr);
-
-		FieldHost host;
-		host.show(view);
-		host.reflow();
-
-		const auto luminance = Cast<uikit::InputVec>(inputOf(view, "Luminance"));
-		const auto distance = Cast<uikit::InputFloat>(inputOf(view, "Distance"));
-		ASSERT_NE(luminance, nullptr);
-		ASSERT_NE(distance, nullptr);
-		for (auto i = 0u; i < 3u; ++i) {
-			const auto limits = luminance->axis(i)->getDataAttributes().valueOf<attr::InputData::limits>();
-			EXPECT_EQ(limits.y, 255.F) << "channel " << i;
-			EXPECT_FALSE(luminance->axis(i)->isEditable()) << "channel " << i;
-			EXPECT_EQ(luminance->axis(i)->value(), static_cast<f64>(1u + i)) << "channel " << i;
-		}
-		EXPECT_FALSE(distance->isEditable());
-		EXPECT_EQ(distance->value(), 1.0);
-
-		key.set(keyOf(lit.second));
-		host.tick();
-		host.reflow();
-
-		EXPECT_EQ(distance->value(), 2.0);
-		for (auto i = 0u; i < 3u; ++i) {
-			EXPECT_EQ(luminance->axis(i)->value(), static_cast<f64>(4u + i)) << "channel " << i;
-		}
-	}
-
 	class LightFields :
 		public PropertyTarget {};
 
@@ -1115,6 +1076,142 @@ namespace hg::test {
 		EXPECT_EQ(after.pitch(), radiansOf(30.));
 		EXPECT_EQ(after.yaw(), radiansOf(45.));
 		EXPECT_EQ(after.roll(), radiansOf(10.));
+	}
+
+	TEST_F(LightFields, PointLightFollowsAndWrites) {
+		auto lit = spawnLit();
+		lit.first->setLuminance(math::fvec3 { 1.F, 2.F, 3.F });
+		lit.second->setLuminance(math::fvec3 { 4.F, 5.F, 6.F });
+		auto key = Signal<acs::ComponentKey> { keyOf(lit.first) };
+		const auto view = buildView(
+			"Point Light Component",
+			nmpt<const HierarchyComponent> { lit.first },
+			targetOf(key)
+		);
+		ASSERT_NE(view, nullptr);
+
+		FieldHost host;
+		host.show(view);
+		host.reflow();
+
+		const auto luminance = Cast<uikit::InputVec>(inputOf(view, "Luminance"));
+		const auto distance = Cast<uikit::InputFloat>(inputOf(view, "Distance"));
+		ASSERT_NE(luminance, nullptr);
+		ASSERT_NE(distance, nullptr);
+		for (auto i = 0u; i < 3u; ++i) {
+			const auto limits = luminance->axis(i)->getDataAttributes().valueOf<attr::InputData::limits>();
+			EXPECT_EQ(limits.x, 0.F) << "channel " << i;
+			EXPECT_EQ(limits.y, 255.F) << "channel " << i;
+			EXPECT_TRUE(luminance->axis(i)->isEditable()) << "channel " << i;
+			EXPECT_EQ(luminance->axis(i)->value(), static_cast<f64>(1u + i)) << "channel " << i;
+		}
+		EXPECT_TRUE(distance->isEditable());
+		EXPECT_EQ(distance->value(), 1.0);
+
+		key.set(keyOf(lit.second));
+		host.tick();
+		host.reflow();
+
+		EXPECT_EQ(distance->value(), 2.0);
+		for (auto i = 0u; i < 3u; ++i) {
+			EXPECT_EQ(luminance->axis(i)->value(), static_cast<f64>(4u + i)) << "channel " << i;
+		}
+
+		type(*luminance->axis(1u), "12");
+		type(*distance, "7.5");
+		EXPECT_EQ(lit.first->getLuminance().g, 2.F);
+		EXPECT_EQ(lit.first->getDistanceLimit(), 1.F);
+		EXPECT_EQ(lit.second->getLuminance().r, 4.F);
+		EXPECT_EQ(lit.second->getLuminance().g, 12.F);
+		EXPECT_EQ(lit.second->getLuminance().b, 6.F);
+		EXPECT_EQ(lit.second->getDistanceLimit(), 7.5F);
+	}
+
+	TEST_F(LightFields, PointLightLuminanceAboveTheLimitStays) {
+		auto pair = spawnPair<PointLightComponent>();
+		pair.first->setLuminance(math::fvec3 { 300.F, 1.F, 1.F });
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto view = buildView(
+			"Point Light Component",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key)
+		);
+		ASSERT_NE(view, nullptr);
+
+		FieldHost host;
+		host.show(view);
+		host.reflow();
+
+		const auto luminance = Cast<uikit::InputVec>(inputOf(view, "Luminance"));
+		ASSERT_NE(luminance, nullptr);
+		EXPECT_EQ(luminance->axis(0u)->value(), 300.0);
+		EXPECT_TRUE(luminance->axis(0u)->isChanged());
+		EXPECT_FALSE(luminance->axis(0u)->styleStates() & InteractiveStateFlagBits::eInvalid);
+
+		type(*luminance->axis(1u), "12");
+
+		EXPECT_EQ(pair.first->getLuminance().r, 300.F);
+		EXPECT_EQ(pair.first->getLuminance().g, 12.F);
+	}
+
+	TEST_F(LightFields, PointLightDistanceStaysAboveZero) {
+		auto pair = spawnPair<PointLightComponent>();
+		pair.first->setDistanceLimit(0.F);
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto view = buildView(
+			"Point Light Component",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key)
+		);
+		ASSERT_NE(view, nullptr);
+		const auto distance = Cast<uikit::InputFloat>(inputOf(view, "Distance"));
+		ASSERT_NE(distance, nullptr);
+
+		TestWindowManager::install();
+		{
+			FieldHost host;
+			host.show(view);
+			host.reflow();
+			/* A stored 0 is shown as it is, and showing it writes nothing */
+			EXPECT_EQ(distance->value(), 0.0);
+			EXPECT_EQ(pair.first->getDistanceLimit(), 0.F);
+			EXPECT_FALSE(distance->isChanged());
+
+			type(*distance, "5");
+			EXPECT_EQ(pair.first->getDistanceLimit(), 5.F);
+			EXPECT_FALSE(distance->isChanged());
+			type(*distance, "0");
+			EXPECT_TRUE(distance->styleStates() & InteractiveStateFlagBits::eInvalid);
+			EXPECT_EQ(pair.first->getDistanceLimit(), 5.F);
+			type(*distance, "5");
+			host.tick();
+			host.reflow();
+
+			const auto& layout = distance->getLayoutState();
+			ASSERT_GT(layout.layoutSize.x, 0.F);
+			const auto at = math::ivec2 {
+				static_cast<s32>(layout.layoutOffset.x + layout.layoutSize.x * 0.5F),
+				static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y * 0.5F)
+			};
+
+			const auto& manager = WindowManager::get();
+			manager->registerWindow(host.window);
+			manager->route(host.window, engine::input::event::MouseButtonEvent { at, 1u, true, 0u });
+			manager->route(
+				host.window,
+				engine::input::event::MouseMoveEvent {
+					math::fvec2 { static_cast<f32>(at.x - 100'000), static_cast<f32>(at.y) },
+					math::fvec2 { 0.F },
+					1u,
+					0u
+				}
+			);
+			manager->route(host.window, engine::input::event::MouseButtonEvent { at, 1u, false, 0u });
+			manager->unregisterWindow(host.window.get());
+		}
+		WindowManager::destroy();
+
+		EXPECT_EQ(pair.first->getDistanceLimit(), 0.1F);
 	}
 
 	TEST_F(LightFields, SpotLightIsReadOnlyWithAReason) {
