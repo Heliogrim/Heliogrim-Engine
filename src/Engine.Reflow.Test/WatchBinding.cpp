@@ -38,13 +38,13 @@ namespace hg::test {
 	}
 
 	TEST_F(WatchBinding, SkipsAReadWithoutAValue) {
-		const auto toggle = uikit::makeInputToggle(make_sptr<uikit::Text>(), make_sptr<uikit::Text>());
-		panel->addChild(toggle);
+		const auto input = uikit::makeInputSwitch();
+		panel->addChild(input);
 
 		auto present = false;
 		auto calls = std::vector<int> {};
 		watch(
-			*toggle,
+			*input,
 			"a",
 			poll<int>([&present]() -> Opt<int> { return present ? SomeVal<int>(3) : Opt<int> { None }; }),
 			[&calls](ref<const int> value_) { calls.push_back(value_); }
@@ -52,7 +52,7 @@ namespace hg::test {
 
 		EXPECT_EQ(run(), 1u);
 		EXPECT_TRUE(calls.empty());
-		EXPECT_TRUE(toggle->isEnabled());
+		EXPECT_TRUE(input->isEnabled());
 
 		present = true;
 		EXPECT_EQ(run(300ms), 1u);

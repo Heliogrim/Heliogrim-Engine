@@ -24,6 +24,12 @@ using ReflowModule::RouterFixture;
 using ReflowModule::ProbePaint;
 using ReflowModule::TreeFixture;
 
+namespace {
+	EventReply click(ref<uikit::InputSwitch> input_);
+
+	String knobOf(ref<uikit::InputSwitch> input_);
+}
+
 namespace hg::test {
 	class MissingProbe :
 		public uikit::Text {
@@ -226,7 +232,7 @@ namespace hg::test {
 		u32 reads = 0u;
 		Vector<sptr<uikit::Text>> texts {};
 		for (auto i = 0; i < 8; ++i) {
-			texts.push_back(mounted());
+			texts.emplace_back(mounted());
 			bindText(*texts.back(), counted(reads));
 		}
 		EXPECT_EQ(run(), 8u);
@@ -555,123 +561,105 @@ namespace hg::test {
 		EXPECT_EQ(reads, 1u);
 	}
 
-	TEST_F(Binding, ToggleSwapsContentOnBoundValue) {
-		const auto active = make_sptr<uikit::Text>();
-		const auto inactive = make_sptr<uikit::Text>();
-		const auto toggle = uikit::makeInputToggle(clone(active), clone(inactive));
-		panel->addChild(toggle);
+	TEST_F(Binding, SwitchShowsTheBoundValue) {
+		const auto input = uikit::makeInputSwitch();
+		panel->addChild(input);
 		Signal<bool> signal { false };
-		bindSlot<attr::InputData::value>(*toggle, signal.source());
+		bindSlot<attr::InputData::value>(*input, signal.source());
 		::hg::discard = run();
 		tick(window);
-		ASSERT_EQ(toggle->children()->getChild(), inactive);
+		ASSERT_FALSE(input->getContent()->isOn());
 
 		signal.set(true);
 		::hg::discard = run(1s);
 		tick(window);
 
-		EXPECT_EQ(toggle->children()->getChild(), active);
-		EXPECT_EQ(inactive->parent(), nullptr);
+		EXPECT_TRUE(input->getContent()->isOn());
 	}
 
-	TEST_F(RouterFixture, FocusedToggleSwapsContentOnBoundValue) {
-		const auto active = make_sptr<uikit::Text>();
-		const auto inactive = make_sptr<uikit::Text>();
-		const auto toggle = uikit::makeInputToggle(clone(active), clone(inactive));
+	TEST_F(RouterFixture, FocusedSwitchShowsTheBoundValue) {
+		const auto input = uikit::makeInputSwitch();
 		Signal<bool> signal { false };
-		bindSlot<attr::InputData::value>(*toggle, signal.source());
-		mount(toggle);
+		bindSlot<attr::InputData::value>(*input, signal.source());
+		mount(input);
 		runBindings();
-		router.focus(window, toggle);
-		ASSERT_TRUE(toggle->state().isFocus());
+		router.focus(window, input->getContent());
+		ASSERT_TRUE(input->getContent()->state().isFocus());
 
 		signal.set(true);
 		runBindings();
 
-		EXPECT_EQ(toggle->children()->getChild(), active);
+		EXPECT_TRUE(input->getContent()->isOn());
 	}
 
-	TEST_F(Binding, DisabledToggleIgnoresClicks) {
-		const auto active = make_sptr<uikit::Text>();
-		const auto inactive = make_sptr<uikit::Text>();
-		const auto toggle = uikit::makeInputToggle(clone(active), clone(inactive));
-		panel->addChild(toggle);
+	TEST_F(Binding, DisabledSwitchIgnoresClicks) {
+		const auto input = uikit::makeInputSwitch();
+		panel->addChild(input);
 		tick(window);
 		s32 changes = 0;
-		::hg::discard = toggle->onInputChange([&changes](ref<const InputChangeEvent>) {
+		::hg::discard = input->onInputChange([&changes](ref<const InputChangeEvent>) {
 			++changes;
 			return EventResponse::eConsumed;
 		});
-		const engine::input::event::MouseButtonEvent click { math::ivec2 { 0 }, 0u, false, 0u };
 
-		toggle->disable();
+		input->disable();
 
-		EXPECT_FALSE(inactive->invokeOnMouseButtonUp(click).isConsumed());
-		EXPECT_FALSE(toggle->value());
+		EXPECT_FALSE(click(*input).isConsumed());
+		EXPECT_FALSE(input->value());
 		EXPECT_EQ(changes, 0);
 	}
 
-	using InputToggle = Binding;
-
-	TEST_F(InputToggle, ReadOnlyDoesNotToggle) {
-		const auto active = make_sptr<uikit::Text>();
-		const auto inactive = make_sptr<uikit::Text>();
-		const auto toggle = uikit::makeInputToggle(clone(active), clone(inactive));
-		panel->addChild(toggle);
+	TEST_F(Binding, ReadOnlySwitchDoesNotToggle) {
+		const auto input = uikit::makeInputSwitch();
+		panel->addChild(input);
 		tick(window);
 		s32 changes = 0;
-		::hg::discard = toggle->onInputChange([&changes](ref<const InputChangeEvent>) {
+		::hg::discard = input->onInputChange([&changes](ref<const InputChangeEvent>) {
 			++changes;
 			return EventResponse::eConsumed;
 		});
-		const engine::input::event::MouseButtonEvent click { math::ivec2 { 0 }, 0u, false, 0u };
 
-		toggle->setReadOnly(true);
+		input->setReadOnly(true);
 
-		EXPECT_TRUE(toggle->isEnabled());
-		EXPECT_FALSE(toggle->isFocusable());
-		EXPECT_FALSE(inactive->invokeOnMouseButtonUp(click).isConsumed());
-		EXPECT_FALSE(toggle->value());
+		EXPECT_TRUE(input->isEnabled());
+		EXPECT_FALSE(input->getContent()->isFocusable());
+		EXPECT_FALSE(click(*input).isConsumed());
+		EXPECT_FALSE(input->value());
 
-		toggle->setValue(true);
+		input->setValue(true);
 		tick(window);
-		ASSERT_EQ(toggle->children()->getChild(), active);
+		ASSERT_TRUE(input->getContent()->isOn());
 
-		EXPECT_FALSE(active->invokeOnMouseButtonUp(click).isConsumed());
-		EXPECT_TRUE(toggle->value());
+		EXPECT_FALSE(click(*input).isConsumed());
+		EXPECT_TRUE(input->value());
 		EXPECT_EQ(changes, 0);
 	}
 
-	TEST_F(Binding, MissingToggleIgnoresClicks) {
-		const auto active = make_sptr<uikit::Text>();
-		const auto inactive = make_sptr<uikit::Text>();
-		const auto toggle = uikit::makeInputToggle(clone(active), clone(inactive));
-		panel->addChild(toggle);
-		bindSlot<attr::InputData::value>(*toggle, poll<bool>([]() -> Opt<bool> { return None; }));
+	TEST_F(Binding, MissingSwitchIgnoresClicks) {
+		const auto input = uikit::makeInputSwitch();
+		panel->addChild(input);
+		bindSlot<attr::InputData::value>(*input, poll<bool>([]() -> Opt<bool> { return None; }));
 		::hg::discard = run();
 		tick(window);
-		ASSERT_FALSE(toggle->isEnabled());
+		ASSERT_FALSE(input->isEnabled());
 		s32 changes = 0;
-		::hg::discard = toggle->onInputChange([&changes](ref<const InputChangeEvent>) {
+		::hg::discard = input->onInputChange([&changes](ref<const InputChangeEvent>) {
 			++changes;
 			return EventResponse::eConsumed;
 		});
-		const auto before = toggle->value();
-		const engine::input::event::MouseButtonEvent click { math::ivec2 { 0 }, 0u, false, 0u };
+		const auto before = input->value();
 
-		EXPECT_FALSE(inactive->invokeOnMouseButtonUp(click).isConsumed());
-		EXPECT_EQ(toggle->value(), before);
+		EXPECT_FALSE(click(*input).isConsumed());
+		EXPECT_EQ(input->value(), before);
 		EXPECT_EQ(changes, 0);
 	}
 
-	TEST_F(Binding, ToggleWithoutAValueShowsNeitherState) {
-		const auto active = make_sptr<uikit::Text>();
-		const auto inactive = make_sptr<uikit::Text>();
-		const auto toggle = uikit::makeInputToggle(clone(active), clone(inactive));
-		panel->addChild(toggle);
+	TEST_F(Binding, SwitchWithoutAValueShowsNeitherState) {
+		const auto input = uikit::makeInputSwitch();
+		panel->addChild(input);
 		auto present = false;
 		auto value = true;
-		bindSlot<attr::InputData::value>(*toggle, poll<bool>([&present, &value]() -> Opt<bool> {
+		bindSlot<attr::InputData::value>(*input, poll<bool>([&present, &value]() -> Opt<bool> {
 			if (present) {
 				return Some(static_cast<bool>(value));
 			}
@@ -680,58 +668,44 @@ namespace hg::test {
 		}));
 		::hg::discard = run();
 		tick(window);
-
-		const auto shown = [&toggle]() {
-			return toggle->children()->getChild();
-		};
-		EXPECT_EQ(shown(), NullWidget::instance());
-		EXPECT_EQ(active->parent(), nullptr);
-		EXPECT_EQ(inactive->parent(), nullptr);
-
-		// A content set meanwhile waits for the value
-		const auto replaced = make_sptr<uikit::Text>();
-		toggle->setActiveContent(clone(replaced));
-		EXPECT_NE(shown(), replaced);
+		EXPECT_EQ(knobOf(*input), String { uikit::UikitComponentNames::checkboxGlyphOff });
 
 		present = true;
 		::hg::discard = run(1s);
 		tick(window);
 
-		EXPECT_EQ(shown(), replaced);
+		EXPECT_EQ(knobOf(*input), String { uikit::UikitComponentNames::toggleKnob });
+		EXPECT_TRUE(input->getContent()->isOn());
 
 		present = false;
 		::hg::discard = run(1s);
 		tick(window);
 
-		EXPECT_EQ(shown(), NullWidget::instance());
-		EXPECT_EQ(replaced->parent(), nullptr);
-		EXPECT_EQ(inactive->parent(), nullptr);
+		EXPECT_EQ(knobOf(*input), String { uikit::UikitComponentNames::checkboxGlyphOff });
 
 		present = true;
 		value = false;
 		::hg::discard = run(1s);
 		tick(window);
 
-		EXPECT_EQ(shown(), inactive);
-		EXPECT_EQ(inactive->parent(), toggle);
+		EXPECT_EQ(knobOf(*input), String { uikit::UikitComponentNames::toggleKnob });
+		EXPECT_FALSE(input->getContent()->isOn());
 	}
 
 	TEST_F(Binding, BoundValueFollowsAfterCommit) {
-		const auto active = make_sptr<uikit::Text>();
-		const auto inactive = make_sptr<uikit::Text>();
-		const auto toggle = uikit::makeInputToggle(clone(active), clone(inactive));
-		panel->addChild(toggle);
+		const auto input = uikit::makeInputSwitch();
+		panel->addChild(input);
 
 		Signal<bool> signal { true };
-		bindSlot<attr::InputData::value>(*toggle, signal.source());
+		bindSlot<attr::InputData::value>(*input, signal.source());
 		::hg::discard = run();
 		tick(window);
 
-		// The click path never dirties a toggle itself; only a dirty one shows that the click commits
-		toggle->markAsDirty();
-		::hg::discard = active->invokeOnMouseButtonUp(engine::input::event::MouseButtonEvent { math::ivec2 { 0 }, 0u, false, 0u });
+		// The click path never dirties a switch itself; only a dirty one shows that the click commits
+		input->markAsDirty();
+		::hg::discard = click(*input);
 		tick(window);
-		ASSERT_EQ(toggle->children()->getChild(), inactive);
+		ASSERT_FALSE(input->getContent()->isOn());
 
 		signal.set(false);
 		::hg::discard = run(1s);
@@ -740,19 +714,19 @@ namespace hg::test {
 		::hg::discard = run(1s);
 		tick(window);
 
-		EXPECT_EQ(toggle->children()->getChild(), active);
+		EXPECT_TRUE(input->getContent()->isOn());
 	}
 
 	TEST_F(Binding, EnableSettlesADirtyInput) {
-		const auto toggle = uikit::makeInputToggle(make_sptr<uikit::Text>(), make_sptr<uikit::Text>());
-		toggle->markAsDirty();
-		toggle->disable();
-		ASSERT_TRUE(toggle->isDirty());
+		const auto input = uikit::makeInputSwitch();
+		input->markAsDirty();
+		input->disable();
+		ASSERT_TRUE(input->isDirty());
 
-		toggle->enable();
+		input->enable();
 
-		EXPECT_TRUE(toggle->isEnabled());
-		EXPECT_TRUE(toggle->isPristine());
+		EXPECT_TRUE(input->isEnabled());
+		EXPECT_TRUE(input->isPristine());
 	}
 
 	TEST_F(Binding, SteadyStateAllocatesNothing) {
@@ -778,7 +752,7 @@ namespace hg::test {
 		u32 textReads = 0u;
 
 		for (auto i = 0; i < 40; ++i) {
-			polled.push_back(uikit::makeInputFloat());
+			polled.emplace_back(uikit::makeInputFloat());
 			panel->addChild(polled.back());
 			bindSlot<attr::InputData::value>(*polled.back(), poll<number_type>(
 				[&number, &numberReads] {
@@ -787,7 +761,7 @@ namespace hg::test {
 				}
 			));
 
-			texts.push_back(mounted());
+			texts.emplace_back(mounted());
 			auto source = poll<u32>(
 				[&units, &textReads] {
 					++textReads;
@@ -797,7 +771,7 @@ namespace hg::test {
 			bindText(*texts.back(), std::move(source) | format("{} units of a long label"));
 		}
 		for (auto i = 0; i < 20; ++i) {
-			signalled.push_back(uikit::makeInputFloat());
+			signalled.emplace_back(uikit::makeInputFloat());
 			panel->addChild(signalled.back());
 			bindSlot<attr::InputData::value>(*signalled.back(), signal.source());
 		}
@@ -867,5 +841,25 @@ namespace hg::test {
 		#else
 		GTEST_SKIP() << "allocation count needs HELIOGRIM_ALLOC_GATE; the bound values were checked";
 		#endif
+	}
+}
+
+/**/
+
+namespace {
+	EventReply click(ref<uikit::InputSwitch> input_) {
+		const engine::input::event::MouseButtonEvent event {
+			math::ivec2 { 0 },
+			::hg::engine::input::mouse::left,
+			true,
+			0u
+		};
+		return input_.getContent()->invokeOnMouseButtonDown(event);
+	}
+
+	String knobOf(ref<uikit::InputSwitch> input_) {
+		const auto row = Cast<uikit::HorizontalLayout>((*input_.getContent()->children())[1]);
+		const auto knob = row != nullptr ? Cast<uikit::Surface>((*row->children())[1]) : nullptr;
+		return knob != nullptr ? String { knob->component } : String {};
 	}
 }
