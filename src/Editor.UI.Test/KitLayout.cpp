@@ -2,6 +2,7 @@
 
 /**/
 
+#include <Editor.UI/Widget/ClickChip.hpp>
 #include <Editor.UI/Widget/FoldHeader.hpp>
 #include <Editor.UI/Widget/IconButton.hpp>
 #include <Editor.UI.Panel/Kit/KitGalleryPanel.hpp>
@@ -432,6 +433,67 @@ namespace hg::test {
 		EXPECT_EQ(calls, 3);
 	}
 
+	TEST_F(KitLayout, ChipKeepsItsSize) {
+		using enum InteractiveStateFlagBits;
+		auto row = make_sptr<uikit::HorizontalLayout>();
+		auto chip = editor::ui::makeClickChip("Actor", {}, "panel.actor"sv);
+		auto bare = editor::ui::makeClickChip("Actor", {});
+		row->addChild(chip);
+		row->addChild(bare);
+		const auto mounted = mountWindow(row);
+
+		mounted->tick();
+		const auto idle = chip->getLayoutState().layoutSize;
+		EXPECT_FLOAT_EQ(idle.y, 22.F);
+		/* The text measures 0 without a font: pads, icon and gap are all of the width. */
+		const auto& size = editor::ui::editorTokens.size;
+		EXPECT_FLOAT_EQ(idle.x, 2.F * size.chipPadX + size.iconButtonGlyph + size.chipGap);
+		EXPECT_FLOAT_EQ(bare->getLayoutState().layoutSize.x, 2.F * size.chipPadX);
+
+		const auto expectSize = [&](const StringView state_) {
+			mounted->tick();
+			EXPECT_FLOAT_EQ(chip->getLayoutState().layoutSize.x, idle.x) << state_;
+			EXPECT_FLOAT_EQ(chip->getLayoutState().layoutSize.y, idle.y) << state_;
+		};
+
+		for (const auto bit : { eHover, ePress, eFocus }) {
+			chip->setStyleState(bit, true);
+			expectSize("state");
+			chip->setStyleState(bit, false);
+		}
+		chip->setOn(true);
+		expectSize("on");
+		chip->setEnabled(false);
+		expectSize("disabled");
+	}
+
+	TEST_F(KitLayout, NarrowChipShrinksItsTextOnly) {
+		auto row = make_sptr<uikit::HorizontalLayout>();
+		auto chip = editor::ui::makeClickChip("A chip which cannot fit", {});
+		chip->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, 60.F });
+		chip->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, 60.F });
+		row->addChild(chip);
+		const auto mounted = mountWindow(row);
+		mounted->tick();
+
+		EXPECT_FLOAT_EQ(chip->getLayoutState().layoutSize.x, 60.F);
+		EXPECT_FLOAT_EQ(chip->getLayoutState().layoutSize.y, 22.F);
+		EXPECT_EQ(chip->label(), "A chip which cannot fit");
+		chip->setLabel("Actor");
+		EXPECT_EQ(chip->label(), "Actor");
+
+		/* Unit tests run without a font, so only the attributes can be checked. */
+		const auto parts = Cast<uikit::HorizontalLayout>((*chip->children())[1]);
+		ASSERT_NE(parts, nullptr);
+		const auto label = Cast<uikit::Text>((*parts->children())[1]);
+		ASSERT_NE(label, nullptr);
+		EXPECT_EQ(label->getStyleAttributes().valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eNoWrap);
+		EXPECT_EQ(label->getStyleAttributes().valueOf<attr::TextStyle::textEllipse>(), attr::TextEllipse::end);
+		EXPECT_FLOAT_EQ(label->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 1.F);
+		EXPECT_FLOAT_EQ(parts->getLayoutAttributes().get<attr::BoxLayout::widthShrink>(), 1.F);
+		EXPECT_FLOAT_EQ(chip->getLayoutAttributes().valueOf<attr::BoxLayout::widthShrink>(), 0.F);
+	}
+
 	TEST_F(KitLayout, LabelsKeepTheirSize) {
 		ctx.localSize = math::vec2 { 10.F, 120.F };
 
@@ -726,8 +788,9 @@ namespace hg::test {
 		collect(gallery, all);
 
 		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 51 field rows,
-		 * the link button, 4 fold headers, add and remove of the dependent list and 3 icon buttons. */
-		EXPECT_EQ(count<uikit::ActionButton>(all), 102uz);
+		 * the link button, 4 fold headers, add and remove of the dependent list and 3 icon buttons
+		 * and 3 clickable chips. */
+		EXPECT_EQ(count<uikit::ActionButton>(all), 105uz);
 		EXPECT_EQ(count<uikit::SegmentGroup>(all), 10uz);
 		EXPECT_EQ(count<uikit::Checkbox>(all), 35uz);
 		EXPECT_EQ(count<uikit::Toggle>(all), 14uz);
@@ -740,7 +803,7 @@ namespace hg::test {
 
 		/* Forced states, in the order the gallery adds them. */
 		const auto buttonRows = rowsOf<uikit::ActionButton>(all);
-		ASSERT_EQ(buttonRows.size(), 10uz);
+		ASSERT_EQ(buttonRows.size(), 11uz);
 		// The last one is no state row, it holds the add and remove buttons of the dependent list
 		EXPECT_EQ(buttonRows.back().size(), 2uz);
 		for (const auto& row : buttonRows | std::views::take(8)) {
@@ -937,8 +1000,8 @@ namespace hg::test {
 			}
 		}
 
-		/* 98 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
-		EXPECT_EQ(checkedRoots, 98uz + 35uz + 14uz + 2uz + 5uz + 3uz);
+		/* 101 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
+		EXPECT_EQ(checkedRoots, 101uz + 35uz + 14uz + 2uz + 5uz + 3uz);
 	}
 
 	TEST_F(KitLayout, GalleryShowsEveryFormControl) {

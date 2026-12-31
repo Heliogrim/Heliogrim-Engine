@@ -981,6 +981,46 @@ namespace hg::test {
 		EXPECT_EQ(resolvedTint(glyph, states({ eSelected, eHover, eDisable })), editor::ui::dimmed(t.frost.v500));
 	}
 
+	TEST(EditorTheme, ClickChipStates) {
+		using enum InteractiveStateFlagBits;
+		const auto& t = editor::ui::editorTokens;
+		const auto& n = t.coal;
+		const auto surface = editor::ui::EditorUiComponentNames::clickChip;
+		const auto text = editor::ui::EditorUiComponentNames::clickChipText;
+		const auto icon = editor::ui::EditorUiComponentNames::clickChipIcon;
+		const auto border = [&](ref<const StyleStates> states_) {
+			return resolvedPaint(surface, states_).valueOf<attr::PaintStyle::borderColor>();
+		};
+
+		EXPECT_EQ(resolvedTint(surface, {}), n.n4);
+		EXPECT_EQ(border({}), n.n5);
+		EXPECT_EQ(resolvedTint(surface, states({ eHover })), n.n5);
+		EXPECT_EQ(resolvedTint(surface, states({ eSelected })), n.n6);
+		EXPECT_EQ(resolvedTint(surface, states({ eSelected, eHover, ePress })), n.n6);
+		EXPECT_EQ(border(states({ eSelected, eHover })), n.n7);
+		EXPECT_EQ(border(states({ eFocus })), t.frost.v500);
+		EXPECT_EQ(border(states({ eSelected, eHover, eFocus })), t.frost.v500);
+		EXPECT_EQ(resolvedTint(surface, states({ eDisable, eHover })), editor::ui::dimmed(n.n4));
+		EXPECT_EQ(resolvedTint(surface, states({ eSelected, eDisable })), editor::ui::dimmed(n.n6));
+
+		EXPECT_EQ(resolvedTextColor(text, {}), n.n10);
+		EXPECT_EQ(resolvedTextColor(text, states({ eHover })), n.n10);
+		EXPECT_EQ(resolvedTextColor(text, states({ eSelected, eHover })), n.n12);
+		EXPECT_EQ(resolvedTextColor(text, states({ eDisable, eHover })), editor::ui::dimmed(n.n10));
+		EXPECT_EQ(resolvedTextColor(text, states({ eSelected, eDisable })), editor::ui::dimmed(n.n12));
+
+		EXPECT_EQ(resolvedTint(surface, states({ eSelected, eHover, eDisable })), editor::ui::dimmed(n.n6));
+		EXPECT_EQ(border(states({ eSelected, eHover, eDisable })), editor::ui::dimmed(n.n7));
+		EXPECT_EQ(resolvedTextColor(text, states({ eSelected, eHover, eDisable })), editor::ui::dimmed(n.n12));
+
+		EXPECT_EQ(resolvedTint(icon, {}), n.n10);
+		EXPECT_EQ(resolvedTint(icon, states({ eHover })), n.n10);
+		EXPECT_EQ(resolvedTint(icon, states({ eSelected })), n.n12);
+		EXPECT_EQ(resolvedTint(icon, states({ eSelected, eHover })), n.n12);
+		EXPECT_EQ(resolvedTint(icon, states({ eDisable, eHover })), editor::ui::dimmed(n.n10));
+		EXPECT_EQ(resolvedTint(icon, states({ eSelected, eHover, eDisable })), editor::ui::dimmed(n.n12));
+	}
+
 	TEST(EditorTheme, PrimaryPressIsOneEmberStepDarker) {
 		const auto& t = editor::ui::editorTokens;
 		const auto press = resolvedTint(uikit::UikitComponentNames::primaryButton, states({ InteractiveStateFlagBits::ePress }));

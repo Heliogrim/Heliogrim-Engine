@@ -112,6 +112,7 @@ namespace hg::editor::ui {
 		f32 ctrlkHeight = 26.F;
 		f32 chipHeight = 22.F;
 		f32 chipPadX = 8.F;
+		f32 chipGap = 5.F;
 		f32 kbdPadX = 5.F;
 		f32 kbdPadY = 1.F;
 		f32 badgePadX = 6.F;

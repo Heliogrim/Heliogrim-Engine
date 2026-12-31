@@ -254,12 +254,60 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		auto chip = surface(n.n4, t.radius.chip, n.n5);
 		fixedSize(chip, None, sz.chipHeight);
 		chip.states.emplace_back(layer(StyleStates { eSelected }, n.n6, n.n7));
-		theme.addComponentStyle(Names::chip, ::hg::move(chip));
 
-		auto chipText = paddedText(font_, t.type.chip, TextAlign::eMiddleCenter, n.n10, Padding { sz.chipPadX, 0.F, sz.chipPadX, 0.F });
+		// The chip which can be clicked starts from the display chip, which takes no hover, focus or disabled look.
+		const auto onHover = StyleStates { eSelected } | StyleStates { eHover };
+		const auto onDisable = StyleStates { eSelected } | StyleStates { eDisable };
+
+		auto clickChip = chip;
+		clickChip.states.emplace_back(layer(StyleStates { eHover }, n.n5));
+		clickChip.states.emplace_back(layer(onHover, n.n6, n.n7));
+		clickChip.states.emplace_back(layer(StyleStates { eFocus }, None, t.frost.v500));
+		clickChip.states.emplace_back(layer(StyleStates { eDisable }, dimmed(n.n4), dimmed(n.n5)));
+		clickChip.states.emplace_back(layer(onDisable, dimmed(n.n6), dimmed(n.n7)));
+		theme.addComponentStyle(Names::chip, ::hg::move(chip));
+		theme.addComponentStyle(EditorUiComponentNames::clickChip, ::hg::move(clickChip));
+
+		const auto chipInk = n.n10;
+		const auto chipInkOn = n.n12;
+
+		auto chipText = paddedText(
+			font_,
+			t.type.chip,
+			TextAlign::eMiddleCenter,
+			chipInk,
+			Padding { sz.chipPadX, 0.F, sz.chipPadX, 0.F }
+		);
 		fixedSize(chipText, None, sz.chipHeight);
-		chipText.states.emplace_back(textLayer(StyleStates { eSelected }, n.n12));
+		chipText.states.emplace_back(textLayer(StyleStates { eSelected }, chipInkOn));
 		theme.addComponentStyle(Names::chipText, ::hg::move(chipText));
+
+		auto clickText = text(
+			font_,
+			t.type.chip,
+			TextAlign::eMiddleLeft,
+			chipInk,
+			attr::TextEllipse::end,
+			ReflowWrap::eNoWrap
+		);
+		// The spacers are all of the padding; a text box brings 4 px of its own.
+		clickText.box.with<attr::BoxLayout::padding>(Padding { 0.F, 0.F, 0.F, 0.F });
+		fixedSize(clickText, None, sz.chipHeight);
+		clickText.states.emplace_back(textLayer(StyleStates { eSelected }, chipInkOn));
+		clickText.states.emplace_back(textLayer(StyleStates { eDisable }, dimmed(chipInk)));
+		clickText.states.emplace_back(textLayer(onDisable, dimmed(chipInkOn)));
+		theme.addComponentStyle(EditorUiComponentNames::clickChipText, ::hg::move(clickText));
+
+		auto clickIcon = surface(chipInk, 0.F);
+		fixedSize(clickIcon, sz.iconButtonGlyph, sz.iconButtonGlyph);
+		clickIcon.image.with<attr::ImageStyle::tint>(chipInk);
+		addImageLayer(clickIcon, StyleStates { eSelected }, chipInkOn);
+		addImageLayer(clickIcon, StyleStates { eDisable }, dimmed(chipInk));
+		addImageLayer(clickIcon, onDisable, dimmed(chipInkOn));
+		theme.addComponentStyle(EditorUiComponentNames::clickChipIcon, ::hg::move(clickIcon));
+
+		addSpace(theme, clear, EditorUiComponentNames::clickChipPad, sz.chipPadX, None);
+		addSpace(theme, clear, EditorUiComponentNames::clickChipGap, sz.chipGap, None);
 
 		const auto badgePad = Padding { sz.badgePadX, sz.badgePadY, sz.badgePadX, sz.badgePadY };
 		for (const auto& [keys, fill, color] : std::array<std::tuple<uikit::LabelKeys, engine::color, engine::color>, 5> {
