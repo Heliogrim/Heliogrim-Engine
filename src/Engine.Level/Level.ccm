@@ -25,6 +25,7 @@ extern "C++" {
 	}
 
 	namespace hg::engine::core {
+		class LevelLoad;
 		class Universe;
 	}
 }
@@ -35,6 +36,7 @@ export namespace hg::engine::core {
 	public:
 		template <typename>
 		friend class ::hg::engine::serialization::DataLayout;
+		friend class LevelLoad;
 
 		ACCESS_LAYOUT
 		ACCESS_STRUCTURE
@@ -133,6 +135,52 @@ export namespace hg::engine::core {
 		_Inout_ ref<engine::diag::DiagnosticSink> sink_,
 		_In_ mref<Arci<Level>> into_ = nullptr
 	);
+
+	/* One level of `loadLevelCopies`; `into` is a fresh level, its guid is the caller's choice. */
+	struct LevelSource {
+		ref<engine::resource::Archive> archive;
+		StringView url;
+		ref<Level> into;
+	};
+
+	/**
+	 * Loads levels whose actors and components all get a fresh guid from `guids_`, so the originals may stay in memory.
+	 * References between the levels are resolved after the last one; one that leaves them is reported as unresolved.
+	 *
+	 * All-or-nothing: after an error none of the levels holds an actor.
+	 */
+	[[nodiscard]] extern Result<void, engine::diag::Diagnostics> loadLevelCopies(
+		_In_ const std::span<const LevelSource> sources_,
+		_Inout_ ref<acs::FreshGuids> guids_,
+		_Inout_ ref<engine::diag::DiagnosticSink> sink_
+	);
+}
+
+// Not exported: the two steps of a load, shared by one level and several.
+namespace hg::engine::core {
+	extern "C++" class LevelLoad final {
+	private:
+		struct Staged {
+			ptr<Level> level;
+			nmpt<serialization::LoadContext> ctx;
+			Vector<VolatileActor<>> actors {};
+			acs::PendingRefs pending {};
+			Vector<ptr<Actor>> homed {};
+		};
+
+	private:
+		Vector<Staged> _staged;
+		// Stored guids: an identity appears once per load, in whichever level.
+		DenseSet<ActorGuid> _actors;
+		DenseSet<ComponentGuid> _components;
+
+	public:
+		/* Reads the actors of one level without mounting them; false if the record is refused. */
+		[[nodiscard]] bool stage(ref<const serialization::StructScopedSlot> record_, ref<Level> target_);
+
+		/* Mounts all staged actors, then resolves their references. */
+		void commit();
+	};
 }
 
 // Specializations of a global-module template.
