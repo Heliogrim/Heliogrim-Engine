@@ -7,6 +7,7 @@
 #include <Editor.UI/Widget/FoldHeader.hpp>
 #include <Editor.UI/Widget/IconButton.hpp>
 #include <Editor.UI.Panel/Kit/KitGalleryPanel.hpp>
+#include <Editor.UI.Panel/Properties/ComponentTree.hpp>
 #include <Editor.UI.Theme/EditorTheme.hpp>
 #include <Editor.UI.Theme/EditorTokens.hpp>
 #include <Engine.Reflow.Test/TestWindowManager.hpp>
@@ -838,8 +839,8 @@ namespace hg::test {
 
 		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 51 field rows,
 		 * the link button, 4 fold headers, add and remove of the dependent list and 3 icon buttons
-		 * 3 clickable chips and, in each of the 2 overflow rows, 6 chips and "+N". */
-		EXPECT_EQ(count<uikit::ActionButton>(all), 119uz);
+		 * 3 clickable chips and, in each of the 2 overflow rows, 6 chips and "+N", 2 chevrons of the component tree. */
+		EXPECT_EQ(count<uikit::ActionButton>(all), 121uz);
 		EXPECT_EQ(count<uikit::SegmentGroup>(all), 10uz);
 		EXPECT_EQ(count<uikit::Checkbox>(all), 35uz);
 		EXPECT_EQ(count<uikit::Toggle>(all), 14uz);
@@ -896,7 +897,7 @@ namespace hg::test {
 		/* 4 states, invalid, clamped and the scrub, then 5 number rows, 5 unit fields, the rejected entry,
 		 * 29 vector axes and the mass. */
 		EXPECT_EQ(count<uikit::InputFloat>(all), 48uz);
-		EXPECT_EQ(count<uikit::InputText>(all), 10uz);
+		EXPECT_EQ(count<uikit::InputText>(all), 11uz);
 		EXPECT_EQ(count<uikit::FieldLabel>(all), 51uz);
 
 		const auto fieldRows = rowsOf<uikit::InputFloat>(all);
@@ -916,16 +917,20 @@ namespace hg::test {
 			EXPECT_FLOAT_EQ(host->getLayoutAttributes().template valueOf<attr::BoxLayout::minWidth>().value, width_);
 			EXPECT_FLOAT_EQ(host->getLayoutAttributes().template valueOf<attr::BoxLayout::maxWidth>().value, width_);
 		};
-		// A field row sizes its control itself
+		// A field row sizes its control itself, the component tree its search field
 		auto inRows = Vector<sptr<Widget>> {};
+		auto inTree = Vector<sptr<Widget>> {};
 		for (const auto& widget : all) {
 			if (Cast<uikit::FieldRow>(widget) != nullptr) {
 				collect(widget, inRows);
 			}
+			if (Cast<editor::ui::ComponentTree>(widget) != nullptr) {
+				collect(widget, inTree);
+			}
 		}
 
 		for (const auto& widget : all) {
-			if (std::ranges::contains(inRows, widget)) {
+			if (std::ranges::contains(inRows, widget) || std::ranges::contains(inTree, widget)) {
 				continue;
 			}
 
@@ -1049,8 +1054,8 @@ namespace hg::test {
 			}
 		}
 
-		/* 115 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
-		EXPECT_EQ(checkedRoots, 115uz + 35uz + 14uz + 2uz + 5uz + 3uz);
+		/* 117 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
+		EXPECT_EQ(checkedRoots, 117uz + 35uz + 14uz + 2uz + 5uz + 3uz);
 	}
 
 	TEST_F(KitLayout, GalleryShowsEveryFormControl) {

@@ -48,6 +48,14 @@ namespace hg::editor::ui {
 		constexpr static auto advancedTitle = "advanced-title"sv;
 		constexpr static auto advancedHint = "advanced-hint"sv;
 		constexpr static auto advancedChevron = "advanced-chevron"sv;
+		constexpr static auto componentTree = "component-tree"sv;
+		constexpr static auto componentTreeContent = "component-tree-content"sv;
+		constexpr static auto componentTreeGap = "component-tree-gap"sv;
+		constexpr static auto componentTreeChevron = "component-tree-chevron"sv;
+		constexpr static auto componentTreeLabel = "component-tree-label"sv;
+		constexpr static auto componentTreeDim = "component-tree-dim"sv;
+		constexpr static auto componentTreeEmpty = "component-tree-empty"sv;
+		constexpr static auto componentTreeRowPad = "component-tree-row-pad"sv;
 		constexpr static auto foldSurface = "fold-surface"sv;
 		constexpr static auto foldGap = "fold-gap"sv;
 		constexpr static auto foldChevronSlot = "fold-chevron-slot"sv;

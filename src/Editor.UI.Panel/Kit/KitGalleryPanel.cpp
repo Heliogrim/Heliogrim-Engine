@@ -4,6 +4,8 @@
 #include <Editor.UI/Widget/IconButton.hpp>
 #include <Editor.UI.Theme/EditorTokens.hpp>
 
+#include "../Properties/ComponentTree.hpp"
+
 import Editor.UI;
 import Engine.Common;
 import Engine.Reflect;
@@ -111,6 +113,8 @@ namespace {
 
 	void addDependentRows(VerticalLayout& section_);
 
+	void addComponentTree(ref<VerticalLayout> section_);
+
 	[[nodiscard]] sptr<VerticalLayout> makeGallerySection(const StringView title_);
 }
 
@@ -200,6 +204,10 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<TooltipService> tooltips_) {
 	auto vectorRows = makeGallerySection("Vector rows");
 	addVectorRows(*vectorRows);
 	column->addChild(::hg::move(vectorRows));
+
+	auto componentTree = makeGallerySection("Component tree");
+	addComponentTree(*componentTree);
+	column->addChild(::hg::move(componentTree));
 
 	auto dependentRows = makeGallerySection("Dependent rows");
 	addDependentRows(*dependentRows);
@@ -997,6 +1005,27 @@ namespace {
 			)
 		);
 		section_.addChild(::hg::move(buttons));
+	}
+
+	void addComponentTree(ref<VerticalLayout> section_) {
+		const auto item = [](const u32 serial_, const u32 parent_, String label_) {
+			auto result = ComponentTreeItem {};
+			result.key.serial = static_cast<engine::acs::ComponentSerial>(serial_);
+			result.parent = static_cast<engine::acs::ComponentSerial>(parent_);
+			result.label = ::hg::move(label_);
+			return result;
+		};
+
+		auto items = Vector<ComponentTreeItem> {};
+		items.emplace_back(item(1u, 0u, "Root · Scene"));
+		items.emplace_back(item(2u, 1u, "Lamp · Point Light"));
+		items.emplace_back(item(3u, 1u, "Arm · Scene"));
+		items.emplace_back(item(4u, 3u, "Hand · Mesh"));
+
+		const auto shown = items[1].key;
+		auto tree = makeComponentTree();
+		tree->setItems(::hg::move(items), shown);
+		section_.addChild(::hg::move(tree));
 	}
 
 	sptr<VerticalLayout> makeGallerySection(const StringView title_) {

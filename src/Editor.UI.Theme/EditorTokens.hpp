@@ -157,6 +157,11 @@ namespace hg::editor::ui {
 		f32 sectionGapBelow = 12.F;
 		f32 foldGap = 6.F;
 		f32 foldChevron = 12.F;
+		f32 treePopupWidth = 260.F;
+		f32 treePopupHeight = 320.F;
+		f32 treePopupPad = 8.F;
+		f32 treePopupGap = 6.F;
+		f32 treeRowPadX = 8.F;
 		f32 headGap = 8.F;
 		f32 headPadTop = 10.F;
 		f32 headPadX = 12.F;
