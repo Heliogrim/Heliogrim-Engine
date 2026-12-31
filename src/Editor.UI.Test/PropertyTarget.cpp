@@ -114,12 +114,6 @@ namespace hg::test {
 			}
 		};
 
-		/* The text widget at or below root_ that shows exactly this text, null without one. */
-		[[nodiscard]] sptr<Widget> textOf(ref<const sptr<Widget>> root_, const std::string_view text_);
-
-		/* A press and a release in the middle of the widget. */
-		void click(ref<FieldHost> host_, ref<const sptr<Widget>> widget_);
-
 		[[nodiscard]] ActorPair<PointLightComponent> spawnLit();
 
 		[[nodiscard]] sptr<service::PropertyTarget> targetOf(ref<Signal<acs::ComponentKey>> key_);
@@ -746,11 +740,7 @@ namespace hg::test {
 				static_cast<s32>(layout.layoutOffset.x + layout.layoutSize.x * 0.75F),
 				static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y * 0.5F)
 			};
-			const auto& manager = WindowManager::get();
-			manager->registerWindow(host.window);
-			manager->route(host.window, engine::input::event::MouseButtonEvent { at, 1u, true, 0u });
-			manager->route(host.window, engine::input::event::MouseButtonEvent { at, 1u, false, 0u });
-			manager->unregisterWindow(host.window.get());
+			clickAt(host, at);
 		}
 		WindowManager::destroy();
 
@@ -1487,15 +1477,15 @@ namespace hg::test {
 			manager->registerWindow(host.window);
 
 			const auto openAndPick = [&](const bool retarget_) {
-				click(host, input);
+				pressAt(host, middleOf(input));
 				ASSERT_TRUE(manager->hasOpenPopup(host.window.get()));
 				host.reflow();
-				const auto item = textOf(host.window->layers().back()->host.lock(), "material-a");
+				const auto item = findText(host.window->layers().back()->host.lock(), "material-a");
 				ASSERT_NE(item, nullptr);
 				if (retarget_) {
 					key.set(keyOf(pair.second));
 				}
-				click(host, item);
+				pressAt(host, middleOf(item));
 			};
 
 			openAndPick(true);
@@ -1721,7 +1711,7 @@ namespace hg::test {
 			host_.now += std::chrono::seconds { 1 };
 			tooltips_.tick(host_.now);
 			ASSERT_TRUE(tooltips_.isOpen()) << reason_;
-			EXPECT_TRUE(hasText(host_.window->layers().back()->host.lock(), reason_)) << reason_;
+			EXPECT_NE(findText(host_.window->layers().back()->host.lock(), reason_), nullptr) << reason_;
 		}
 
 		sptr<Widget> buildView(
@@ -1800,34 +1790,6 @@ namespace hg::test {
 
 		sptr<Widget> materialRows(ref<const sptr<Widget>> view_) {
 			return childOf(view_, 1);
-		}
-
-		sptr<Widget> textOf(ref<const sptr<Widget>> root_, const std::string_view text_) {
-			if (const auto text = Cast<uikit::Text>(root_);
-				text != nullptr && std::string_view { text->getText() } == text_) {
-				return root_;
-			}
-
-			for (const auto& child : *root_->children()) {
-				if (auto found = textOf(child, text_); found != nullptr) {
-					return found;
-				}
-			}
-			return nullptr;
-		}
-
-		void click(ref<FieldHost> host_, ref<const sptr<Widget>> widget_) {
-			const auto& layout = widget_->getLayoutState();
-			const auto at = math::ivec2 {
-				static_cast<s32>(layout.layoutOffset.x + layout.layoutSize.x * 0.5F),
-				static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y * 0.5F)
-			};
-			for (const auto down : { true, false }) {
-				::hg::discard = WindowManager::get()->route(
-					host_.window,
-					engine::input::event::MouseButtonEvent { at, 1u, down, 0u }
-				);
-			}
 		}
 	}
 

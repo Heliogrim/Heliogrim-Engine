@@ -36,12 +36,6 @@ namespace hg::test {
 	namespace {
 		template <class Ty_>
 		void collectWidgets(ref<const sptr<Widget>> root_, std::vector<sptr<Ty_>>& out_);
-
-		[[nodiscard]] sptr<Widget> findText(ref<const sptr<Widget>> root_, std::string_view text_);
-
-		/**/
-
-		[[nodiscard]] math::ivec2 middleOf(ref<const sptr<Widget>> widget_);
 	}
 
 	class SceneHierarchyPanel :
@@ -133,7 +127,7 @@ namespace hg::test {
 			auto out = std::vector<sptr<reflow::TreeItem>> {};
 			/* Each list child is the menu provider around a row, TreeItem has no meta class of its own to cast to. */
 			for (const auto& child : *controller->getView().list->children()) {
-				out.push_back(std::static_pointer_cast<reflow::TreeItem>(*child->children()->begin()));
+				out.emplace_back(std::static_pointer_cast<reflow::TreeItem>(*child->children()->begin()));
 			}
 			return out;
 		}
@@ -147,7 +141,7 @@ namespace hg::test {
 		[[nodiscard]] std::vector<std::string> labels() {
 			auto out = std::vector<std::string> {};
 			for (const auto& row : rows()) {
-				out.push_back(labelOf(row));
+				out.emplace_back(labelOf(row));
 			}
 			return out;
 		}
@@ -178,14 +172,6 @@ namespace hg::test {
 		}
 
 	protected:
-		static void clickAt(FieldHost& host_, const math::ivec2 at_, const u32 button_ = 1u) {
-			const auto& manager = WindowManager::get();
-			manager->registerWindow(host_.window);
-			manager->route(host_.window, engine::input::event::MouseButtonEvent { at_, button_, true, 0u });
-			manager->route(host_.window, engine::input::event::MouseButtonEvent { at_, button_, false, 0u });
-			manager->unregisterWindow(host_.window.get());
-		}
-
 		void click(std::string_view label_) {
 			const auto target = row(label_);
 			ASSERT_NE(target, nullptr);
@@ -742,25 +728,6 @@ namespace hg::test {
 			for (const auto& child : *root_->children()) {
 				collectWidgets(child, out_);
 			}
-		}
-
-		sptr<Widget> findText(ref<const sptr<Widget>> root_, const std::string_view text_) {
-			auto texts = std::vector<sptr<uikit::Text>> {};
-			collectWidgets(root_, texts);
-			for (const auto& text : texts) {
-				if (std::string_view { text->getText() } == text_) {
-					return text;
-				}
-			}
-			return nullptr;
-		}
-
-		/**/
-
-		math::ivec2 middleOf(ref<const sptr<Widget>> widget_) {
-			const auto& state = widget_->getLayoutState();
-			const auto middle = state.layoutOffset + state.layoutSize * 0.5F;
-			return math::ivec2 { static_cast<int>(middle.x), static_cast<int>(middle.y) };
 		}
 	}
 }

@@ -58,6 +58,8 @@ namespace hg::test {
 
 		[[nodiscard]] sptr<Widget> emptyView(ref<const eui::service::PropertyContext> context_);
 
+		[[nodiscard]] bool isLocalLight(eui::service::Property::selector_fn_arg data_);
+
 		/* The first widget below root_ whose tag starts with tag_. */
 		[[nodiscard]] sptr<Widget> findByTag(ref<const sptr<Widget>> root_, const std::string_view tag_);
 
@@ -248,6 +250,240 @@ namespace hg::test {
 		ASSERT_EQ(sections(), before);
 		EXPECT_FALSE(childOf(before[1], 1)->state().isVisible());
 		EXPECT_TRUE(childOf(before[0], 1)->state().isVisible());
+	}
+
+	class FoldMemory :
+		public CameraFields {
+	protected:
+		void SetUp() override {
+			CameraFields::SetUp();
+			/* Tall enough that every header can be clicked. */
+			host->resize(math::vec2 { 320.F, 2000.F });
+			host->show(controller->getView().main);
+		}
+
+		/* A click of the user on the header of the fold. */
+		void click(ref<const sptr<Widget>> fold_) {
+			host->reflow();
+			clickAt(*host, middleOf(childOf(fold_, 0)));
+		}
+
+		[[nodiscard]] std::vector<bool> closed() const {
+			auto result = std::vector<bool> {};
+			for (const auto& section : sections()) {
+				result.emplace_back(isClosed(section));
+			}
+			return result;
+		}
+
+		[[nodiscard]] static bool isClosed(ref<const sptr<Widget>> fold_) {
+			return Cast<eui::Collapse>(fold_)->isCollapsed();
+		}
+
+		[[nodiscard]] static sptr<Widget> advancedOf(ref<const sptr<Widget>> section_) {
+			return childOf(childOf(section_, 1), 1);
+		}
+
+		void clearSelection() {
+			model.scene.selected.set({});
+			host->tick();
+			host->tick();
+		}
+	};
+
+	TEST_F(FoldMemory, ClosedSectionStaysClosedForTheSameType) {
+		const auto first = spawnActor<HierarchyComponent, PointLightComponent>();
+		const auto bare = spawnActor<HierarchyComponent>();
+		const auto second = spawnActor<HierarchyComponent, PointLightComponent>();
+		select(first);
+		ASSERT_EQ(sections().size(), 4u);
+		click(sections()[3]);
+		ASSERT_EQ(closed(), (std::vector { false, false, false, true }));
+
+		select(bare);
+		EXPECT_EQ(closed(), (std::vector { false, false }));
+		select(second);
+
+		EXPECT_EQ(closed(), (std::vector { false, false, false, true }));
+
+		click(sections()[3]);
+		select(bare);
+		select(first);
+
+		EXPECT_EQ(closed(), (std::vector { false, false, false, false }));
+	}
+
+	TEST_F(FoldMemory, OtherTypesKeepTheirOwnState) {
+		const auto point = spawnActor<HierarchyComponent, PointLightComponent>();
+		const auto bare = spawnActor<HierarchyComponent>();
+		const auto spot = spawnActor<HierarchyComponent, SpotLightComponent>();
+		select(point);
+		click(sections()[2]);
+		ASSERT_TRUE(isClosed(sections()[2]));
+
+		/* Through an actor without the third section, so that it is made anew. */
+		select(bare);
+		select(spot);
+
+		EXPECT_EQ(closed(), (std::vector { false, false, false, false }));
+	}
+
+	TEST_F(FoldMemory, AdvancedIsRemembered) {
+		const auto first = spawnActor<HierarchyComponent, CameraComponent>();
+		const auto second = spawnActor<HierarchyComponent, CameraComponent>();
+		select(first);
+		click(advancedOf(cameraSection()));
+		ASSERT_FALSE(isClosed(advancedOf(cameraSection())));
+
+		clearSelection();
+		select(second);
+
+		EXPECT_FALSE(isClosed(advancedOf(cameraSection())));
+		EXPECT_FALSE(isClosed(cameraSection()));
+
+		click(advancedOf(cameraSection()));
+		clearSelection();
+		select(first);
+
+		EXPECT_TRUE(isClosed(advancedOf(cameraSection())));
+	}
+
+	TEST_F(FoldMemory, ClearingTheSelectionKeepsIt) {
+		const auto actor = spawnActor<HierarchyComponent>();
+		select(actor);
+		click(sections()[0]);
+		ASSERT_EQ(closed(), (std::vector { true, false }));
+
+		clearSelection();
+		ASSERT_TRUE(sections().empty());
+		select(actor);
+
+		EXPECT_EQ(closed(), (std::vector { true, false }));
+	}
+
+	TEST_F(FoldMemory, ARemovedOtherTypeDoesNotShiftIt) {
+		const auto actor = spawnActor<HierarchyComponent, PointLightComponent, SpotLightComponent>();
+		select(actor);
+		click(sections()[4]);
+		ASSERT_EQ(closed(), (std::vector { false, false, false, false, true, false }));
+
+		actor->destroyComponent(*componentsOf(actor)[1]);
+		host->tick(std::chrono::milliseconds { 250 });
+		host->tick();
+
+		ASSERT_EQ(
+			titles(),
+			(Titles { "Global Transform", "Local Transform · Hierarchy", "Local Transform · Spot Light", "Spot Light" })
+		);
+		EXPECT_EQ(closed(), (std::vector { false, false, true, false }));
+	}
+
+	TEST_F(FoldMemory, AKeptSectionTakesTheStateOfItsNewType) {
+		properties->registerProperty({
+			.debugName = "glow",
+			.section = "Glow",
+			.selector = eui::service::Property::selector_fn { &isLocalLight },
+			.view = &emptyView,
+			.advanced = eui::service::AdvancedProperty { .count = 1u, .hint = "hint", .view = &emptyView }
+		});
+		const auto point = spawnActor<HierarchyComponent, PointLightComponent>();
+		const auto spot = spawnActor<HierarchyComponent, SpotLightComponent>();
+		const auto glow = [&] {
+			const auto shown = sections();
+			return *std::ranges::find_if(shown, [](const auto& s_) { return titleOf(s_) == "Glow"; });
+		};
+
+		select(point);
+		const auto kept = sections()[2];
+		const auto keptGlow = glow();
+		click(kept);
+		click(advancedOf(keptGlow));
+		ASSERT_TRUE(isClosed(kept));
+		ASSERT_FALSE(isClosed(advancedOf(keptGlow)));
+
+		select(spot);
+
+		ASSERT_EQ(sections()[2], kept);
+		ASSERT_EQ(glow(), keptGlow);
+		EXPECT_FALSE(isClosed(kept));
+		EXPECT_TRUE(isClosed(advancedOf(keptGlow)));
+
+		select(point);
+
+		ASSERT_EQ(sections()[2], kept);
+		EXPECT_TRUE(isClosed(kept));
+		EXPECT_FALSE(isClosed(advancedOf(keptGlow)));
+	}
+
+	TEST_F(FoldMemory, APendingEditIsNotWrittenWhenAKeptSectionCloses) {
+		const auto actor = spawnActor<HierarchyComponent, PointLightComponent, SpotLightComponent>();
+		auto components = componentsOf(actor);
+		for (auto i = 0u; i < components.size(); ++i) {
+			place(components[i], static_cast<f32>(i + 1u));
+		}
+		select(actor);
+		click(sections()[4]);
+		ASSERT_TRUE(isClosed(sections()[4]));
+		const auto kept = sections()[2];
+		ASSERT_FALSE(isClosed(kept));
+		const auto input = positionX(kept);
+		input->setEditText("7");
+		ASSERT_TRUE(input->isDirty());
+
+		actor->destroyComponent(*components[1]);
+		host->tick(std::chrono::milliseconds { 250 });
+		host->tick();
+		host->tick();
+		input->updateValueAndValidity(true, true);
+
+		ASSERT_EQ(sections()[2], kept);
+		EXPECT_TRUE(isClosed(kept));
+		components = componentsOf(actor);
+		ASSERT_EQ(components.size(), 2u);
+		EXPECT_EQ(placeOf(components[0]), 1.F);
+		EXPECT_EQ(placeOf(components[1]), 3.F);
+	}
+
+	TEST_F(FoldMemory, AClickBeforeTheNewStateShowsIsStoredForTheShownType) {
+		const auto point = spawnActor<HierarchyComponent, PointLightComponent>();
+		const auto spots = spawnActor<HierarchyComponent, SpotLightComponent, SpotLightComponent>();
+		select(point);
+		const auto kept = sections()[2];
+
+		model.scene.selected.set(eui::service::keyOf(nmpt<Actor> { spots.get() }));
+		for (auto i = 0u; i < 3u && sections().size() != 6u; ++i) {
+			host->tick();
+		}
+		/* The list is the new one, the kept section still shows the old type. */
+		ASSERT_EQ(sections().size(), 6u);
+		ASSERT_EQ(sections()[2], kept);
+		ASSERT_EQ(titleOf(kept), "Local Transform · Point Light");
+
+		click(kept);
+		ASSERT_TRUE(isClosed(kept));
+		host->tick();
+		host->tick();
+
+		ASSERT_EQ(titleOf(kept), "Local Transform · Spot Light");
+		EXPECT_FALSE(isClosed(kept));
+		select(point);
+		EXPECT_TRUE(isClosed(sections()[2]));
+	}
+
+	TEST_F(FoldMemory, ARemovedTypeBetweenTwoEqualOnesDoesNotShiftTheSecond) {
+		const auto actor =
+			spawnActor<HierarchyComponent, PointLightComponent, SpotLightComponent, PointLightComponent>();
+		select(actor);
+		click(sections()[6]);
+		ASSERT_EQ(closed(), (std::vector { false, false, false, false, false, false, true, false }));
+
+		actor->destroyComponent(*componentsOf(actor)[2]);
+		host->tick(std::chrono::milliseconds { 250 });
+		host->tick();
+		host->tick();
+
+		ASSERT_EQ(sections().size(), 6u);
+		EXPECT_EQ(closed(), (std::vector { false, false, false, false, true, false }));
 	}
 
 	TEST_F(PropertyPanel, ClearedSelectionEmptiesThePanel) {
@@ -968,6 +1204,16 @@ namespace hg::test {
 
 		sptr<Widget> emptyView(ref<const eui::service::PropertyContext>) {
 			return make_sptr<uikit::VerticalLayout>();
+		}
+
+		bool isLocalLight(eui::service::Property::selector_fn_arg data_) {
+			if (not data_.is<nmpt<const HierarchyComponent>>()) {
+				return false;
+			}
+
+			const auto component = data_.as<nmpt<const HierarchyComponent>>();
+			return Cast<PointLightComponent>(component.get()) != nullptr ||
+				Cast<SpotLightComponent>(component.get()) != nullptr;
 		}
 
 		sptr<Widget> findByTag(ref<const sptr<Widget>> root_, const std::string_view tag_) {

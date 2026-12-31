@@ -1,5 +1,6 @@
 #include "PropertyView.hpp"
 
+#include "FoldStates.hpp"
 #include "PropertyHead.hpp"
 
 import Editor.UI;
@@ -17,10 +18,23 @@ using namespace hg;
 namespace {
 	[[nodiscard]] String titleOf(ref<const PropertySection> item_);
 
+	[[nodiscard]] FoldKey foldKeyOf(ref<const PropertySection> item_);
+
+	[[nodiscard]] FoldKey advancedKeyOf(FoldKey key_);
+
+	/* The initial states are an open section and a closed Advanced. */
+	void applyFoldStates(
+		ref<const FoldStates> states_,
+		ref<const FoldKey> key_,
+		ref<Collapse> section_,
+		const ptr<Collapse> advanced_
+	);
+
 	[[nodiscard]] SharedPtr<Widget> makeSectionView(
 		ref<const PropertySectionKey> key_,
 		ref<const Signal<PropertySection>> section_,
-		ref<const wptr<uikit::TooltipService>> tooltips_
+		ref<const wptr<uikit::TooltipService>> tooltips_,
+		ref<const sptr<FoldStates>> states_
 	);
 }
 
@@ -48,11 +62,12 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 	uikit::bindChildren(
 		*container,
 		::hg::move(sections_),
-		[tooltips = ::hg::move(tooltips_)](
+		/* Shared with the sections, which may outlive the controller. */
+		[tooltips = ::hg::move(tooltips_), states = make_sptr<FoldStates>()](
 		ref<const PropertySectionKey> key_,
 		ref<const sptr<Signal<PropertySection>>> section_
 	) {
-			return makeSectionView(key_, *section_, tooltips);
+			return makeSectionView(key_, *section_, tooltips, states);
 		}
 	);
 
@@ -85,10 +100,33 @@ namespace {
 		return title;
 	}
 
+	[[nodiscard]] FoldKey foldKeyOf(ref<const PropertySection> item_) {
+		return FoldKey { .property = item_.property, .type = item_.componentType, .occurrence = item_.sameTypeBefore };
+	}
+
+	[[nodiscard]] FoldKey advancedKeyOf(FoldKey key_) {
+		key_.advanced = true;
+		return key_;
+	}
+
+	void applyFoldStates(
+		ref<const FoldStates> states_,
+		ref<const FoldKey> key_,
+		ref<Collapse> section_,
+		const ptr<Collapse> advanced_
+	) {
+
+		section_.setCollapsed(states_.isCollapsed(key_, false));
+		if (advanced_ != nullptr) {
+			advanced_->setCollapsed(states_.isCollapsed(advancedKeyOf(key_), true));
+		}
+	}
+
 	[[nodiscard]] SharedPtr<Widget> makeSectionView(
 		ref<const PropertySectionKey> key_,
 		ref<const Signal<PropertySection>> section_,
-		ref<const wptr<uikit::TooltipService>> tooltips_
+		ref<const wptr<uikit::TooltipService>> tooltips_,
+		ref<const sptr<FoldStates>> states_
 	) {
 		const auto property = key_.first;
 
@@ -110,13 +148,39 @@ namespace {
 		};
 		content->addChild(property->view(context));
 
+		/* The key whose state the folds show, a toggle is stored under it. */
+		const auto shown = make_sptr<FoldKey>(foldKeyOf(section_.value()));
+		auto advanced = Opt<sptr<Collapse>> {};
 		if (property->advanced != None) {
-			auto fold = makeAdvancedFold(property->advanced->count, property->advanced->hint);
+			const auto& fold = advanced.emplace(
+				makeAdvancedFold(property->advanced->count, property->advanced->hint)
+			);
 			fold->setContent(property->advanced->view(context));
-			content->addChild(::hg::move(fold));
+			fold->onToggle = [states = states_, shown](const bool collapsed_) {
+				states->set(advancedKeyOf(*shown), collapsed_);
+			};
+			content->addChild(clone(fold));
 		}
 
 		section->setContent(::hg::move(content));
+		section->onToggle = [states = states_, shown](const bool collapsed_) {
+			states->set(*shown, collapsed_);
+		};
+
+		const auto inner = advanced.has_value() ? advanced->get() : nullptr;
+		applyFoldStates(*states_, *shown, *section, inner);
+		/* The binding belongs to the section, which owns the Advanced fold. */
+		watch(
+			*section,
+			"foldKey",
+			section_.source() | map(&foldKeyOf),
+			[states = states_, shown, outer = section.get(), inner](ref<const FoldKey> next_) {
+				if (next_ != *shown) {
+					*shown = next_;
+					applyFoldStates(*states, *shown, *outer, inner);
+				}
+			}
+		);
 		return section;
 	}
 }
