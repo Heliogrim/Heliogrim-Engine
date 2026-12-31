@@ -74,11 +74,15 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 
 namespace {
 	[[nodiscard]] String titleOf(ref<const PropertySection> item_) {
-		if (item_.sameTitleBefore == 0u) {
-			return item_.property->section;
+		auto title = String { item_.property->section };
+		if (const auto suffix = titleSuffixOf(item_); not suffix.empty()) {
+			std::format_to(std::back_inserter(title), " \u00B7 {}", suffix);
+		}
+		if (item_.sameTitleBefore > 0u) {
+			std::format_to(std::back_inserter(title), " {}", item_.sameTitleBefore + 1u);
 		}
 
-		return std::format("{} {}", item_.property->section, item_.sameTitleBefore + 1u);
+		return title;
 	}
 
 	[[nodiscard]] SharedPtr<Widget> makeSectionView(
