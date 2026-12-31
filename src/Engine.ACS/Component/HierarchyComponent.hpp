@@ -4,6 +4,7 @@
 
 #include "CachedActorPointer.hpp"
 #include "LogicComponent.hpp"
+#include "../Change/ChangeKind.hpp"
 #include "../Change/StoredNumber.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -90,7 +91,7 @@ namespace hg {
 		ptr<engine::acs::StoredNumber> _numbers = nullptr;
 
 	public:
-		/** With the actor in a universe, call this or any setter here (`teleportTo`, `markRender` too) only from a stage
+		/** With the actor in a universe, call this or any setter here (`teleportTo`, `mark` too) only from a stage
 		 *	that declares a write of `Registry`; otherwise readers can miss the change. */
 		void setLocalTransform(ref<const Transform> next_) noexcept;
 
@@ -119,7 +120,7 @@ namespace hg {
 
 		[[nodiscard]] engine::acs::StoredNumber transformChanged() const noexcept;
 
-		[[nodiscard]] engine::acs::StoredNumber renderChanged() const noexcept;
+		[[nodiscard]] engine::acs::StoredNumber valueChanged() const noexcept;
 
 		/**
 		 * Universe space pose of this component, derived from the whole parent chain.
@@ -144,11 +145,9 @@ namespace hg {
 		[[nodiscard]] math::fmat4 getUniverseMatrix() const noexcept;
 
 	protected:
-		void markRender() noexcept;
-
-	private:
-		/** Records a change in one of its numbers; nothing without a place. */
-		void stamp(const u32 offset_) noexcept;
+		/** Records a change of that kind; nothing without a place. */
+		template <engine::acs::ChangeKind Kind_>
+		void mark() noexcept;
 	};
 
 	static_assert(sizeof(HierarchyComponent) <= 192uLL);

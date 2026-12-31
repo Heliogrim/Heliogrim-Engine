@@ -5,6 +5,7 @@ namespace hg::engine::acs {
 	public:
 		// Own transform changed, or that of a component above it.
 		bool transform = false;
-		bool render = false;
+		// Any other stored value of the component changed.
+		bool value = false;
 	};
 }

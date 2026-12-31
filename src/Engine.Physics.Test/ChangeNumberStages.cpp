@@ -150,7 +150,7 @@ namespace hg::test {
 			auto found = false;
 			const auto reader = registry().addChangeReader(
 				std::array {
-					ChangeWish { .kind = ::hg::refl::query_type_id<HierarchyComponent>::result {}(), .values = { .transform = true, .render = true } }
+					ChangeWish::of<HierarchyComponent>({ .transform = true, .value = true })
 				}
 			);
 			ChangeCursor cursor { reader };

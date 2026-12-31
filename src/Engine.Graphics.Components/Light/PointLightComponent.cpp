@@ -21,7 +21,7 @@ void PointLightComponent::setLuminance(ref<const math::fvec3> luminance_) noexce
 	}
 
 	_luminance = luminance_;
-	markRender();
+	mark<engine::acs::ChangeKind::eValue>();
 }
 
 ref<const math::fvec3> PointLightComponent::getLuminance() const noexcept {
@@ -34,7 +34,7 @@ void PointLightComponent::setDistanceLimit(f32 distanceLimit_) noexcept {
 	}
 
 	_distanceLimit = distanceLimit_;
-	markRender();
+	mark<engine::acs::ChangeKind::eValue>();
 }
 
 f32 PointLightComponent::getDistanceLimit() const noexcept {

@@ -47,7 +47,7 @@ bool StaticGeometryComponent::setStaticGeometry(ref<const StaticGeometryAssetHan
 	}
 
 	_staticGeometry = handle_;
-	markRender();
+	mark<engine::acs::ChangeKind::eValue>();
 	return true;
 }
 
@@ -75,7 +75,7 @@ void StaticGeometryComponent::setInstanceMaterial(const u16 index_, ref<const Gr
 	}
 	_instanceMaterials.at(index_) = Some(material_);
 	_materialSlots = _instanceMaterials.size();
-	markRender();
+	mark<engine::acs::ChangeKind::eValue>();
 }
 
 void StaticGeometryComponent::unsetInstanceMaterial(u16 index_) {
@@ -83,6 +83,6 @@ void StaticGeometryComponent::unsetInstanceMaterial(u16 index_) {
 
 	if (_instanceMaterials.size() > index_ && _instanceMaterials[index_].has_value()) {
 		_instanceMaterials[index_] = None;
-		markRender();
+		mark<engine::acs::ChangeKind::eValue>();
 	}
 }

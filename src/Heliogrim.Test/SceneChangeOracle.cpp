@@ -21,7 +21,7 @@ using namespace hg::engine::acs;
 using namespace hg;
 
 namespace hg::test {
-	// The one component of this test: a transform to move and a look that only changes the render state.
+	// The one component of this test: a transform to move and a look that only changes a value.
 	struct OracleStub : InheritMeta<OracleStub, HierarchyComponent> {
 	public:
 		constexpr static ComponentTypeId typeId { "OracleStub"_typeId };
@@ -36,7 +36,7 @@ namespace hg::test {
 	public:
 		void setLook(const u32 look_) noexcept {
 			look = look_;
-			markRender();
+			mark<engine::acs::ChangeKind::eValue>();
 		}
 	};
 
@@ -182,11 +182,11 @@ namespace hg::test {
 			std::array<Reader, 3> readers {};
 			for (auto& reader : readers) {
 				reader.seen = ChangeNumber { clock.now().value - 1uLL };
-				const auto cursorFor = [&](const type_id kind, const bool transform_, const bool render_) {
+				const auto cursorFor = [&](const type_id kind, const bool transform_, const bool value_) {
 					return ::hg::make_uptr<ChangeCursor>(
 						registry.addChangeReader(
 							std::array {
-								ChangeWish { .kind = kind, .values = { .transform = transform_, .render = render_ } }
+								ChangeWish { .kind = kind, .values = { .transform = transform_, .value = value_ } }
 							}
 						)
 					);
@@ -484,13 +484,13 @@ namespace hg::test {
 
 						const auto [id, part] = name->second;
 						// Recorded before any filter or descent can hide a missing or doubled report.
-						if (kinds_.render) {
+						if (kinds_.value) {
 							twice |= not reported.emplace(id, part, Kind::eLook).second;
 						}
 						if (kinds_.transform) {
 							twice |= not reported.emplace(id, part, Kind::eTransform).second;
 						}
-						if (kinds_.render) {
+						if (kinds_.value) {
 							take(id, part, Kind::eLook);
 						}
 						if (kinds_.transform && not(rules_.skipBelowMoved && belowMoved(id))) {
@@ -522,7 +522,7 @@ namespace hg::test {
 							}
 
 							const auto [id, part] = name->second;
-							if (kinds_.render) {
+							if (kinds_.value) {
 								twice |= not got.emplace(id, part, Kind::eLook).second;
 							}
 							if (kinds_.transform) {
@@ -778,7 +778,7 @@ namespace hg::test {
 			std::vector<u32> visited {};
 			ChangeCursor cursor { registry.addChangeReader(
 				std::array {
-					ChangeWish { .kind = ::hg::refl::query_type_id<OracleStub>::result {}(), .values = { .transform = true, .render = true } }
+					ChangeWish::of<OracleStub>({ .transform = true, .value = true })
 				}
 			) };
 			for (u32 round = 0u; round < 200u; ++round) {
@@ -808,7 +808,7 @@ namespace hg::test {
 					[&roots, &visited](ref<HierarchyComponent> component_, const ChangeKinds kinds_) {
 						auto& stub = static_cast<ref<OracleStub>>(component_);
 						const auto part = &stub == roots[stub.look] ? 1u : 2u;
-						visited[stub.look] += kinds_.transform && not kinds_.render ? part : 4u;
+						visited[stub.look] += kinds_.transform && not kinds_.value ? part : 4u;
 					}
 				);
 

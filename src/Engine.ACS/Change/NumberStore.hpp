@@ -87,7 +87,7 @@ namespace hg::engine::acs {
 			const u32 place_,
 			ref<HierarchyComponent> component_,
 			const StoredNumber transform_,
-			const StoredNumber render_
+			const StoredNumber value_
 		) noexcept;
 
 		static void refresh(ref<NumberPage> page_, const ChangeNumber written_, const ChangeNumber now_) noexcept;
@@ -112,7 +112,7 @@ namespace hg::engine::acs {
 		void acquire(
 			ref<HierarchyComponent> component_,
 			const StoredNumber transform_,
-			const StoredNumber render_,
+			const StoredNumber value_,
 			const bool shared_
 		);
 

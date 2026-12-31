@@ -9,6 +9,6 @@ namespace hg::engine::acs {
 	struct KindReaders {
 	public:
 		u32 transform = 0u;
-		u32 render = 0u;
+		u32 value = 0u;
 	};
 }

@@ -185,7 +185,7 @@ void HierarchyComponent::setLocalTransform(ref<const Transform> next_) noexcept 
 	}
 
 	_localTransform = next_;
-	stamp(0u);
+	mark<engine::acs::ChangeKind::eTransform>();
 }
 
 void HierarchyComponent::setLocalTransforms(
@@ -228,7 +228,7 @@ void HierarchyComponent::teleportTo(ref<const Transform> next_) noexcept {
 		return;
 	}
 
-	stamp(0u);
+	mark<engine::acs::ChangeKind::eTransform>();
 
 	const auto registry = engine::ActorModule::get()->getRegistry();
 	registry->teleports().record(registry->changes().now(), registry->handleOf(*getOwner()).uid(), serial());
@@ -244,7 +244,7 @@ engine::acs::StoredNumber HierarchyComponent::transformChanged() const noexcept 
 		engine::acs::StoredNumber {};
 }
 
-engine::acs::StoredNumber HierarchyComponent::renderChanged() const noexcept {
+engine::acs::StoredNumber HierarchyComponent::valueChanged() const noexcept {
 	return _numbers != nullptr ?
 		std::atomic_ref { _numbers[engine::acs::NumberPage::groupSize] }.load(std::memory_order::relaxed) :
 		engine::acs::StoredNumber {};
@@ -282,10 +282,6 @@ math::fmat4 HierarchyComponent::getUniverseMatrix() const noexcept {
 	return asMatrix(accumulate(this));
 }
 
-void HierarchyComponent::markRender() noexcept {
-	stamp(engine::acs::NumberPage::groupSize);
-}
-
 void HierarchyComponent::relocate(ref<const engine::acs::RelocationTable> table_) noexcept {
 	if (auto* const owner = table_.lookup(reinterpret_cast<const std::byte*>(_owner.cached)); owner != nullptr) {
 		_owner.cached = reinterpret_cast<ptr<Actor>>(owner);
@@ -295,14 +291,22 @@ void HierarchyComponent::relocate(ref<const engine::acs::RelocationTable> table_
 	}
 }
 
-void HierarchyComponent::stamp(const u32 offset_) noexcept {
+template <engine::acs::ChangeKind Kind_>
+void HierarchyComponent::mark() noexcept {
+	constexpr auto offset = static_cast<u32>(Kind_) * engine::acs::NumberPage::groupSize;
+	static_assert(offset < std::tuple_size_v<engine::acs::NumberPage::GroupNumbers>);
+
 	if (_numbers != nullptr) {
 		auto& page = engine::acs::NumberPage::of(*_numbers);
 		const auto now = page.clock->now();
 		page.raise(page.groupOf(_numbers), now);
-		std::atomic_ref { _numbers[offset_] }.store(
+		std::atomic_ref { _numbers[offset] }.store(
 			static_cast<engine::acs::StoredNumber>(now.value),
 			std::memory_order::relaxed
 		);
 	}
 }
+
+template void HierarchyComponent::mark<engine::acs::ChangeKind::eTransform>() noexcept;
+
+template void HierarchyComponent::mark<engine::acs::ChangeKind::eValue>() noexcept;

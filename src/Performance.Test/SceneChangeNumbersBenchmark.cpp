@@ -384,7 +384,7 @@ namespace Performance {
 			auto seen = registry_.changes().now();
 			const auto all = registry_.addChangeReader(
 				std::array {
-					ChangeWish { .kind = ::hg::refl::query_type_id<HierarchyComponent>::result {}(), .values = { .transform = true, .render = true } }
+					ChangeWish { .kind = ::hg::refl::query_type_id<HierarchyComponent>::result {}(), .values = { .transform = true, .value = true } }
 				}
 			);
 			// A new cursor for each pass: several passes read since the same number.
@@ -423,7 +423,7 @@ namespace Performance {
 			const auto scan = [&] {
 				forAll(
 					[&](ref<const HierarchyComponent> component_) {
-						bool changed = isNewer(component_.renderChanged(), seen, now);
+						bool changed = isNewer(component_.valueChanged(), seen, now);
 						for (const auto* at = &component_; at != nullptr && not changed; at = at->getParentComponent()) {
 							changed = isNewer(at->transformChanged(), seen, now);
 						}

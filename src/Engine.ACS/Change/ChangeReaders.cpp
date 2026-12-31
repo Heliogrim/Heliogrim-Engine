@@ -12,10 +12,10 @@ using namespace hg;
 void ChangeReaders::apply(ref<Kind> kind_, const u32 reader_, const std::span<const ChangeWish> wishes_) noexcept {
 	const auto bit = 1u << reader_;
 	kind_.readers.transform &= ~bit;
-	kind_.readers.render &= ~bit;
+	kind_.readers.value &= ~bit;
 	const auto values = wantedOf(wishes_, *kind_.meta);
 	kind_.readers.transform |= values.transform ? bit : 0u;
-	kind_.readers.render |= values.render ? bit : 0u;
+	kind_.readers.value |= values.value ? bit : 0u;
 }
 
 ChangeKinds ChangeReaders::wantedOf(const std::span<const ChangeWish> wishes_, ref<const MetaClass> meta_) noexcept {
@@ -23,7 +23,7 @@ ChangeKinds ChangeReaders::wantedOf(const std::span<const ChangeWish> wishes_, r
 	for (const auto& wish : wishes_) {
 		if (meta_.is(wish.kind)) {
 			values.transform |= wish.values.transform;
-			values.render |= wish.values.render;
+			values.value |= wish.values.value;
 		}
 	}
 	return values;
@@ -39,7 +39,7 @@ ChangeReaders::Added ChangeReaders::add(const std::span<const ChangeWish> wishes
 
 		} else {
 			found->values.transform |= wish.values.transform;
-			found->values.render |= wish.values.render;
+			found->values.value |= wish.values.value;
 		}
 	}
 
@@ -51,7 +51,7 @@ ChangeReaders::Added ChangeReaders::add(const std::span<const ChangeWish> wishes
 					reader_.wishes,
 					[&wish_](ref<const ChangeWish> other_) {
 						return other_.kind == wish_.kind && other_.values.transform == wish_.values.transform &&
-							other_.values.render == wish_.values.render;
+							other_.values.value == wish_.values.value;
 					}
 				);
 			}

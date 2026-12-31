@@ -49,7 +49,7 @@
 (*   claim.                                                               *)
 (* - held is NumberPage::components as the kind: it stays until vacate,   *)
 (*   while component is emptied earlier.                                  *)
-(* - Left out: removing a reader, equal wishes, render, rebind, and the   *)
+(* - Left out: removing a reader, equal wishes, value, rebind, and the    *)
 (*   first full read of a new cursor. A look before the reader is filled  *)
 (*   stands for other readers and checks nothing.                         *)
 (* Checked with Late: NumberStoreReaders.cfg (two domains, moves: no      *)
