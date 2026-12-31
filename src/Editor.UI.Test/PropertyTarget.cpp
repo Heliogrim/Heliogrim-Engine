@@ -2,6 +2,7 @@
 
 /**/
 
+#include <Editor.UI.Service/Property/Init/AxisValues.hpp>
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Reflow.Test/TestWindowManager.hpp>
 #include <Heliogrim.Test/SpawnEngine.hpp>
@@ -86,6 +87,15 @@ namespace hg::test {
 			ref<const sptr<service::PropertyTarget>> target_,
 			const bool advanced_ = false,
 			ref<const sptr<uikit::TooltipService>> tooltips_ = nullptr
+		);
+
+		/* Hovers the control and expects its tooltip to carry the reason */
+		void expectReason(
+			ref<FieldHost> host_,
+			ref<EventRouter> router_,
+			ref<uikit::TooltipService> tooltips_,
+			ref<const sptr<Widget>> input_,
+			std::string_view reason_
 		);
 
 		[[nodiscard]] TransformSection buildSection(
@@ -767,26 +777,16 @@ namespace hg::test {
 		auto router = EventRouter {};
 		router.addObserver(&tooltips);
 		router.registerWindow(host.window);
-		const auto expectReason = [&](ref<const sptr<Widget>> input_, const std::string_view reason_) {
-			ASSERT_NE(input_, nullptr) << reason_;
-			const auto& layout = input_->getLayoutState();
-			router.route(
-				host.window,
-				engine::input::event::MouseMoveEvent {
-					layout.layoutOffset + layout.layoutSize * 0.5F, math::fvec2 { 0.F }, 0u, 0u
-				}
-			);
-			host.now += std::chrono::seconds { 1 };
-			tooltips.tick(host.now);
-			host.now += std::chrono::seconds { 1 };
-			tooltips.tick(host.now);
-			ASSERT_TRUE(tooltips.isOpen()) << reason_;
-			EXPECT_TRUE(hasText(host.window->layers().back()->host.lock(), reason_)) << reason_;
-		};
-		expectReason(inputOf(camera, "Aspect"), "Set by the viewport.");
-		expectReason(ratioLock, "Has no effect yet.");
-		expectReason(inputOf(camera, "Offset"), "The offset does not move the view yet.");
-		expectReason(inputOf(global, "Rotation"), "The rotation in the world. Change it under Local Transform.");
+		expectReason(host, router, tooltips, inputOf(camera, "Aspect"), "Set by the viewport.");
+		expectReason(host, router, tooltips, ratioLock, "Has no effect yet.");
+		expectReason(host, router, tooltips, inputOf(camera, "Offset"), "The offset does not move the view yet.");
+		expectReason(
+			host,
+			router,
+			tooltips,
+			inputOf(global, "Rotation"),
+			"The rotation in the world. Change it under Local Transform."
+		);
 		router.removeObserver(&tooltips);
 	}
 
@@ -994,7 +994,7 @@ namespace hg::test {
 
 		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
 		const auto view = buildView(
-			"Directional Light Component :: Lighting",
+			"Directional Light Component",
 			nmpt<const HierarchyComponent> { pair.first },
 			targetOf(key)
 		);
@@ -1004,15 +1004,21 @@ namespace hg::test {
 		host.show(view);
 		key.set(keyOf(pair.second));
 		host.tick();
+		host.reflow();
 
-		for (size_t i = 1; i <= 3; ++i) {
-			const auto limits = floatAt(view, 0, i)->getDataAttributes().valueOf<attr::InputData::limits>();
+		const auto luminance = Cast<uikit::InputVec>(inputOf(view, "Luminance"));
+		ASSERT_NE(luminance, nullptr);
+		EXPECT_EQ(luminance->letter(0u), "R");
+		EXPECT_EQ(luminance->letter(1u), "G");
+		EXPECT_EQ(luminance->letter(2u), "B");
+		for (auto i = 0u; i < 3u; ++i) {
+			const auto limits = luminance->axis(i)->getDataAttributes().valueOf<attr::InputData::limits>();
 			EXPECT_EQ(limits.x, 0.F) << "channel " << i;
 			EXPECT_EQ(limits.y, 1.F) << "channel " << i;
 		}
-		EXPECT_EQ(floatAt(view, 0, 1)->value(), 0.625);
+		EXPECT_EQ(luminance->axis(0u)->value(), 0.625);
 
-		type(*floatAt(view, 0, 2), "0.375");
+		type(*luminance->axis(1u), "0.375");
 		EXPECT_EQ(pair.first->getLuminance().g, 0.25F);
 		EXPECT_EQ(pair.second->getLuminance().r, 0.625F);
 		EXPECT_EQ(pair.second->getLuminance().g, 0.375F);
@@ -1020,9 +1026,10 @@ namespace hg::test {
 
 		pair.second->setLuminance(math::fvec3 { 2.5F, 0.375F, 0.875F });
 		host.tick(std::chrono::seconds { 1 });
+		host.reflow();
 
-		EXPECT_EQ(floatAt(view, 0, 1)->value(), 2.5);
-		EXPECT_FALSE(floatAt(view, 0, 1)->styleStates() & InteractiveStateFlagBits::eInvalid);
+		EXPECT_EQ(luminance->axis(0u)->value(), 2.5);
+		EXPECT_FALSE(luminance->axis(0u)->styleStates() & InteractiveStateFlagBits::eInvalid);
 	}
 
 	TEST_F(PropertyTarget, PointLightFieldsAreDisabled) {
@@ -1030,31 +1037,87 @@ namespace hg::test {
 		lit.first->setLuminance(math::fvec3 { 1.F, 2.F, 3.F });
 		lit.second->setLuminance(math::fvec3 { 4.F, 5.F, 6.F });
 		auto key = Signal<acs::ComponentKey> { keyOf(lit.first) };
-		const auto view = buildView("Point Light Component :: Lighting", nmpt<const HierarchyComponent> { lit.first }, targetOf(key));
+		const auto view = buildView(
+			"Point Light Component",
+			nmpt<const HierarchyComponent> { lit.first },
+			targetOf(key)
+		);
 		ASSERT_NE(view, nullptr);
 
 		FieldHost host;
 		host.show(view);
+		host.reflow();
 
-		for (size_t i = 1; i <= 3; ++i) {
-			const auto limits = floatAt(view, 0, i)->getDataAttributes().valueOf<attr::InputData::limits>();
+		const auto luminance = Cast<uikit::InputVec>(inputOf(view, "Luminance"));
+		const auto distance = Cast<uikit::InputFloat>(inputOf(view, "Distance"));
+		ASSERT_NE(luminance, nullptr);
+		ASSERT_NE(distance, nullptr);
+		for (auto i = 0u; i < 3u; ++i) {
+			const auto limits = luminance->axis(i)->getDataAttributes().valueOf<attr::InputData::limits>();
 			EXPECT_EQ(limits.y, 255.F) << "channel " << i;
-			EXPECT_FALSE(floatAt(view, 0, i)->isEditable()) << "channel " << i;
-			EXPECT_EQ(floatAt(view, 0, i)->value(), static_cast<f64>(i)) << "channel " << i;
+			EXPECT_FALSE(luminance->axis(i)->isEditable()) << "channel " << i;
+			EXPECT_EQ(luminance->axis(i)->value(), static_cast<f64>(1u + i)) << "channel " << i;
 		}
-		EXPECT_FALSE(floatAt(view, 1, 1)->isEditable());
-		EXPECT_EQ(floatAt(view, 1, 1)->value(), 1.0);
+		EXPECT_FALSE(distance->isEditable());
+		EXPECT_EQ(distance->value(), 1.0);
 
 		key.set(keyOf(lit.second));
 		host.tick();
+		host.reflow();
 
-		EXPECT_EQ(floatAt(view, 1, 1)->value(), 2.0);
-		for (size_t i = 1; i <= 3; ++i) {
-			EXPECT_EQ(floatAt(view, 0, i)->value(), static_cast<f64>(3 + i)) << "channel " << i;
+		EXPECT_EQ(distance->value(), 2.0);
+		for (auto i = 0u; i < 3u; ++i) {
+			EXPECT_EQ(luminance->axis(i)->value(), static_cast<f64>(4u + i)) << "channel " << i;
 		}
 	}
 
-	TEST_F(PropertyTarget, SpotLightFieldsAreReadOnly) {
+	class LightFields :
+		public PropertyTarget {};
+
+	TEST_F(LightFields, DirectionIsShownInDegrees) {
+		auto pair = spawnPair<DirectionalLightComponent>();
+		auto direction = pair.first->getDirection();
+		direction.setPitch(radiansOf(90.));
+		direction.setRoll(0.3F);
+		pair.first->setDirection(direction);
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto view = buildView(
+			"Directional Light Component",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key)
+		);
+		ASSERT_NE(view, nullptr);
+		const auto input = Cast<uikit::InputVec>(inputOf(view, "Direction"));
+		ASSERT_NE(input, nullptr);
+
+		FieldHost host;
+		host.show(view);
+		host.reflow();
+		EXPECT_EQ(static_cast<f32>(input->axis(0u)->value()), 90.F);
+
+		type(*input->axis(1u), "45");
+
+		auto after = pair.first->getDirection();
+		EXPECT_EQ(after.pitch(), radiansOf(90.));
+		EXPECT_EQ(after.yaw(), radiansOf(45.));
+		EXPECT_EQ(after.roll(), 0.3F);
+
+		type(*input->axis(0u), "30");
+
+		after = pair.first->getDirection();
+		EXPECT_EQ(after.pitch(), radiansOf(30.));
+		EXPECT_EQ(after.yaw(), radiansOf(45.));
+		EXPECT_EQ(after.roll(), 0.3F);
+
+		type(*input->axis(2u), "10");
+
+		after = pair.first->getDirection();
+		EXPECT_EQ(after.pitch(), radiansOf(30.));
+		EXPECT_EQ(after.yaw(), radiansOf(45.));
+		EXPECT_EQ(after.roll(), radiansOf(10.));
+	}
+
+	TEST_F(LightFields, SpotLightIsReadOnlyWithAReason) {
 		auto pair = spawnPair<SpotLightComponent>();
 		auto& light = *pair.first;
 		light.setLuminance(math::fvec3 { 1.F, 2.F, 3.F });
@@ -1063,22 +1126,43 @@ namespace hg::test {
 		light.setOuterCone(6.F);
 
 		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto owner = make_sptr<uikit::TooltipService>();
+		auto& tooltips = *owner;
 		const auto view = buildView(
-			"Spot Light Component :: Lighting",
+			"Spot Light Component",
 			nmpt<const HierarchyComponent> { pair.first },
-			targetOf(key)
+			targetOf(key),
+			false,
+			owner
 		);
 		ASSERT_NE(view, nullptr);
+		const auto luminance = Cast<uikit::InputVec>(inputOf(view, "Luminance"));
+		ASSERT_NE(luminance, nullptr);
+		const std::array<sptr<uikit::InputFloat>, 6> fields {
+			luminance->axis(0u),
+			luminance->axis(1u),
+			luminance->axis(2u),
+			Cast<uikit::InputFloat>(inputOf(view, "Distance")),
+			Cast<uikit::InputFloat>(inputOf(view, "Inner Cone")),
+			Cast<uikit::InputFloat>(inputOf(view, "Outer Cone"))
+		};
 
 		FieldHost host;
 		host.show(view);
-
-		const std::array<std::pair<size_t, size_t>, 6> fields { { { 0, 1 }, { 0, 2 }, { 0, 3 }, { 1, 1 }, { 2, 1 }, { 3, 1 } } };
+		host.reflow();
 		for (size_t i = 0; i < fields.size(); ++i) {
-			const auto input = floatAt(view, fields[i].first, fields[i].second);
-			EXPECT_EQ(input->value(), static_cast<f64>(1 + i)) << "field " << i;
-			EXPECT_FALSE(input->isEditable()) << "field " << i;
+			ASSERT_NE(fields[i], nullptr) << "field " << i;
+			EXPECT_EQ(fields[i]->value(), static_cast<f64>(1 + i)) << "field " << i;
+			EXPECT_FALSE(fields[i]->isEditable()) << "field " << i;
 		}
+
+		auto router = EventRouter {};
+		router.addObserver(&tooltips);
+		router.registerWindow(host.window);
+		for (const auto* const label : { "Luminance", "Distance", "Inner Cone", "Outer Cone" }) {
+			expectReason(host, router, tooltips, inputOf(view, label), "Spot lights are not rendered yet.");
+		}
+		router.removeObserver(&tooltips);
 	}
 
 	TEST_F(PropertyTarget, BoxFollowsTheKey) {
@@ -1236,6 +1320,29 @@ namespace hg::test {
 			return make_sptr<service::PropertyTarget>(key_.source());
 		}
 
+		void expectReason(
+			ref<FieldHost> host_,
+			ref<EventRouter> router_,
+			ref<uikit::TooltipService> tooltips_,
+			ref<const sptr<Widget>> input_,
+			const std::string_view reason_
+		) {
+			ASSERT_NE(input_, nullptr) << reason_;
+			const auto& layout = input_->getLayoutState();
+			router_.route(
+				host_.window,
+				engine::input::event::MouseMoveEvent {
+					layout.layoutOffset + layout.layoutSize * 0.5F, math::fvec2 { 0.F }, 0u, 0u
+				}
+			);
+			host_.now += std::chrono::seconds { 1 };
+			tooltips_.tick(host_.now);
+			host_.now += std::chrono::seconds { 1 };
+			tooltips_.tick(host_.now);
+			ASSERT_TRUE(tooltips_.isOpen()) << reason_;
+			EXPECT_TRUE(hasText(host_.window->layers().back()->host.lock(), reason_)) << reason_;
+		}
+
 		sptr<Widget> buildView(
 			const StringView debugName_,
 			service::Property::selector_fn_arg subject_,
@@ -1325,5 +1432,13 @@ namespace hg::test {
 		sptr<Widget> materialRows(ref<const sptr<Widget>> view_) {
 			return childOf(childOf(view_, 1), 1);
 		}
+	}
+
+	TEST(AxisValues, WrongAxisStops) {
+		auto rotator = math::Rotator {};
+		EXPECT_DEATH(service::setAxis(rotator, 3u, 0.F), "a rotator has no such axis");
+
+		auto vector = math::fvec3 {};
+		EXPECT_DEATH(service::setAxis(vector, 3u, 0.), "a vector of three axes has no such axis");
 	}
 }
