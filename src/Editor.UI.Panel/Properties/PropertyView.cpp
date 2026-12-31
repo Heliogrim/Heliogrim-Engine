@@ -95,6 +95,12 @@ namespace {
 		};
 		content->addChild(property->view(context));
 
+		if (property->advanced != None) {
+			auto fold = makeAdvancedFold(property->advanced->count, property->advanced->hint);
+			fold->setContent(property->advanced->view(context));
+			content->addChild(::hg::move(fold));
+		}
+
 		section->setContent(::hg::move(content));
 		return section;
 	}

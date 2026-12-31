@@ -2,6 +2,7 @@
 
 /**/
 
+#include <Editor.UI/Widget/Collapse.hpp>
 #include <Editor.UI/Widget/FoldHeader.hpp>
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Reflow.Test/TestWindowManager.hpp>
@@ -41,7 +42,7 @@ namespace hg::test {
 
 		[[nodiscard]] f32 placeOf(ptr<const HierarchyComponent> component_);
 
-		/* The position x input of a transform section: header and content, the content holds the grid. */
+		/* The position x input of a transform section. */
 		[[nodiscard]] sptr<uikit::InputFloat> positionX(ref<const sptr<Widget>> section_);
 
 		[[nodiscard]] std::string titleOf(ref<const sptr<Widget>> section_);
@@ -112,6 +113,8 @@ namespace hg::test {
 			host->tick();
 			host->tick();
 			host->tick();
+			// Vector axes show what the bindings wrote
+			host->reflow();
 		}
 
 		[[nodiscard]] std::vector<sptr<Widget>> sections() const {
@@ -131,6 +134,33 @@ namespace hg::test {
 			return result;
 		}
 	};
+
+	class CameraFields :
+		public PropertyPanel {
+	protected:
+		[[nodiscard]] sptr<Widget> cameraSection() const {
+			for (const auto& section : sections()) {
+				if (inputOf(section, "Projection") != nullptr) {
+					return section;
+				}
+			}
+			return nullptr;
+		}
+	};
+
+	TEST_F(CameraFields, AdvancedIsClosedAtFirst) {
+		const auto actor = spawnActor<HierarchyComponent, CameraComponent>();
+		select(actor);
+		const auto section = cameraSection();
+		ASSERT_NE(section, nullptr);
+
+		/* The content holds the rows and below them the fold */
+		const auto advanced = Cast<eui::Collapse>(childOf(childOf(section, 1), 1));
+		ASSERT_NE(advanced, nullptr);
+		EXPECT_TRUE(advanced->isCollapsed());
+		EXPECT_EQ(titleOf(advanced), "Advanced · 3 more");
+		EXPECT_NE(inputOf(advanced, "Offset"), nullptr);
+	}
 
 	TEST_F(PropertyPanel, SameComponentsKeepTheirWidgets) {
 		const auto first = spawnActor<HierarchyComponent, PointLightComponent>();
@@ -279,6 +309,7 @@ namespace hg::test {
 
 		const auto shown = sections();
 		ASSERT_EQ(shown.size(), 4u);
+		host->reflow();
 		EXPECT_EQ(positionX(shown[1])->value(), 1.0);
 		EXPECT_EQ(positionX(shown[2])->value(), 3.0);
 		EXPECT_EQ(positionX(shown[3])->value(), 4.0);
@@ -315,6 +346,7 @@ namespace hg::test {
 		host->tick(std::chrono::milliseconds { 250 });
 
 		EXPECT_EQ(container->children()->size(), 2u);
+		host->reflow();
 		EXPECT_EQ(input->value(), 3.0);
 	}
 
@@ -524,6 +556,7 @@ namespace hg::test {
 		/* The last tick fills the fields. */
 		host->tick();
 
+		host->reflow();
 		EXPECT_EQ(input->value(), 3.0);
 		EXPECT_EQ(actors.firstX(), 7.F);
 		EXPECT_EQ(actors.secondX(), 2.F);
@@ -622,7 +655,10 @@ namespace hg::test {
 		}
 
 		sptr<uikit::InputFloat> positionX(ref<const sptr<Widget>> section_) {
-			return std::static_pointer_cast<uikit::InputFloat>(childOf(childOf(childOf(section_, 1), 0), 1));
+			const auto position = Cast<uikit::InputVec>(inputOf(section_, "Position"));
+			EXPECT_NE(position, nullptr) << "no Position row";
+			// A detached input lets the caller go on to its own failing check
+			return position != nullptr ? position->axis(0u) : uikit::makeInputFloat();
 		}
 
 		std::string titleOf(ref<const sptr<Widget>> section_) {

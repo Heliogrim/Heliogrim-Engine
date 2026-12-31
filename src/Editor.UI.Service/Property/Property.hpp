@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AdvancedProperty.hpp"
 #include "PropertyContext.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -19,5 +20,7 @@ namespace hg::editor::ui::service {
 		String section;
 		Variant<nmpt<const MetaClass>, ComponentTypeId, selector_fn> selector;
 		view_fn view;
+		/* None without a fold. */
+		Opt<AdvancedProperty> advanced = None;
 	};
 }

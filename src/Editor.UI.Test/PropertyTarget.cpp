@@ -3,6 +3,7 @@
 /**/
 
 #include <Engine.Common/__macro.hpp>
+#include <Engine.Reflow.Test/TestWindowManager.hpp>
 #include <Heliogrim.Test/SpawnEngine.hpp>
 
 #include "FieldHost.hpp"
@@ -36,7 +37,7 @@ namespace service = ::hg::editor::ui::service;
 
 namespace hg::test {
 	namespace {
-		/* The inputs of a transform section, in grid order. */
+		/* The axis inputs of a transform section: position, rotation and, for a component, scale. */
 		struct TransformSection {
 			sptr<Widget> widget;
 			std::vector<sptr<uikit::InputFloat>> inputs;
@@ -82,7 +83,9 @@ namespace hg::test {
 		[[nodiscard]] sptr<Widget> buildView(
 			const StringView debugName_,
 			service::Property::selector_fn_arg subject_,
-			ref<const sptr<service::PropertyTarget>> target_
+			ref<const sptr<service::PropertyTarget>> target_,
+			const bool advanced_ = false,
+			ref<const sptr<uikit::TooltipService>> tooltips_ = nullptr
 		);
 
 		[[nodiscard]] TransformSection buildSection(
@@ -108,13 +111,14 @@ namespace hg::test {
 		/* A toggle row is a label and a box around the toggle. */
 		[[nodiscard]] sptr<uikit::InputToggle> toggleAt(ref<const sptr<Widget>> view_, const size_t line_);
 
-		void toggle(ref<uikit::InputToggle> input_, const bool value_);
-
-		/* A click on the content the toggle shows. */
-		void click(ref<uikit::InputToggle> input_);
-
 		/* The material rows of the static geometry section. */
 		[[nodiscard]] sptr<Widget> materialRows(ref<const sptr<Widget>> view_);
+
+		constexpr auto degreesOf = [](const f64 radians_) { return radians_ * (180. / std::numbers::pi_v<f64>); };
+
+		constexpr auto radiansOf = [](const f64 degrees_) {
+			return static_cast<f32>(degrees_ * (std::numbers::pi_v<f64> / 180.));
+		};
 
 		constexpr auto readDistance = [](ref<const PointLightComponent> light_) -> f64 {
 			return static_cast<f64>(light_.getDistanceLimit());
@@ -323,10 +327,12 @@ namespace hg::test {
 
 		FieldHost host;
 		host.show(section.widget);
+		host.reflow();
 		expectShown(section, *lit.first);
 
 		key.set(keyOf(lit.second));
 		host.tick();
+		host.reflow();
 
 		expectShown(section, *lit.second);
 	}
@@ -342,15 +348,20 @@ namespace hg::test {
 
 		FieldHost host;
 		host.show(section.widget);
+		host.reflow();
 		key.set(keyOf(lit.second));
 		host.tick();
+		host.reflow();
 		const std::array<StringView, 9> texts { "31", "32", "33", "34", "35", "36", "37", "38", "39" };
 		for (size_t i = 0; i < texts.size(); ++i) {
 			type(*section.inputs[i], texts[i]);
 		}
 
 		EXPECT_EQ(transformOf(*lit.first), untouched);
-		EXPECT_EQ(transformOf(*lit.second), (std::array<f64, 9> { 31., 32., 33., 34., 35., 36., 37., 38., 39. }));
+		const auto pitch = static_cast<f64>(radiansOf(34.));
+		const auto yaw = static_cast<f64>(radiansOf(35.));
+		const auto roll = static_cast<f64>(radiansOf(36.));
+		EXPECT_EQ(transformOf(*lit.second), (std::array<f64, 9> { 31., 32., 33., pitch, yaw, roll, 37., 38., 39. }));
 	}
 
 	TEST_F(PropertyTarget, TypedTransformIsATeleport) {
@@ -361,6 +372,7 @@ namespace hg::test {
 
 		FieldHost host;
 		host.show(section.widget);
+		host.reflow();
 
 		auto& registry = *ActorModule::get()->getRegistry();
 		const auto teleported = [&registry](ref<const HierarchyComponent> component_) {
@@ -407,6 +419,7 @@ namespace hg::test {
 
 			FieldHost actorHost;
 			actorHost.show(rootSection.widget);
+			actorHost.reflow();
 
 			static_cast<void>(registry.closeChanges());
 			EXPECT_FALSE(teleported(root));
@@ -415,6 +428,38 @@ namespace hg::test {
 
 			EXPECT_TRUE(teleported(root));
 		}
+	}
+
+	TEST_F(PropertyTarget, LinkedStepIsNoTeleport) {
+		auto lit = spawnLit();
+		auto key = Signal<acs::ComponentKey> { keyOf(lit.first) };
+		const auto section = buildSection(
+			"Component :: Transform",
+			nmpt<const HierarchyComponent> { lit.first },
+			targetOf(key)
+		);
+		const auto scale = Cast<uikit::InputVec>(inputOf(section.widget, "Scale"));
+		ASSERT_NE(scale, nullptr);
+
+		FieldHost host;
+		host.show(section.widget);
+		host.reflow();
+		scale->setLinked(true);
+
+		auto& registry = *ActorModule::get()->getRegistry();
+		::hg::discard = registry.closeChanges();
+		const auto now = registry.changes().now();
+		const auto teleported = [&] {
+			return registry.teleports().teleportedSince(*lit.first, acs::ChangeNumber { now.value - 1uLL }, now);
+		};
+
+		const auto before = transformOf(*lit.first);
+		scale->axis(0u)->stepBy(true, false);
+		EXPECT_NE(transformOf(*lit.first)[7], before[7]);
+		EXPECT_FALSE(teleported());
+
+		type(*scale->axis(0u), "3");
+		EXPECT_TRUE(teleported());
 	}
 
 	TEST_F(PropertyTarget, ActorRotationIsLive) {
@@ -426,6 +471,7 @@ namespace hg::test {
 
 		FieldHost host;
 		host.show(section.widget);
+		host.reflow();
 		ASSERT_EQ(section.inputs[3]->value(), 0.0);
 
 		auto next = root.getLocalTransform();
@@ -437,6 +483,7 @@ namespace hg::test {
 		next.location().setZ(3.F);
 		root.setLocalTransform(next);
 		host.tick(std::chrono::seconds { 1 });
+		host.reflow();
 
 		EXPECT_EQ(section.inputs[0]->value(), 1.0);
 		EXPECT_EQ(section.inputs[1]->value(), 2.0);
@@ -444,9 +491,9 @@ namespace hg::test {
 
 		/* A root has no parent, so its universe and local rotation are equal. */
 		const auto rotation = root.getUniverseRotator().euler();
-		EXPECT_EQ(section.inputs[3]->value(), static_cast<f64>(rotation.x));
-		EXPECT_EQ(section.inputs[4]->value(), static_cast<f64>(rotation.y));
-		EXPECT_EQ(section.inputs[5]->value(), static_cast<f64>(rotation.z));
+		EXPECT_EQ(section.inputs[3]->value(), degreesOf(static_cast<f64>(rotation.x)));
+		EXPECT_EQ(section.inputs[4]->value(), degreesOf(static_cast<f64>(rotation.y)));
+		EXPECT_EQ(section.inputs[5]->value(), degreesOf(static_cast<f64>(rotation.z)));
 		EXPECT_FALSE(section.inputs[3]->isEditable());
 
 		type(*section.inputs[0], "7");
@@ -466,7 +513,11 @@ namespace hg::test {
 	TEST_F(PropertyTarget, SkyboxWithoutGeometryShowsAnEmptyDisabledField) {
 		auto pair = spawnPair<SkyboxComponent>();
 		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
-		const auto view = buildView("Skybox Component :: Geometry", nmpt<const HierarchyComponent> { pair.first }, targetOf(key));
+		const auto view = buildView(
+			"Skybox Component :: Geometry",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key)
+		);
 		ASSERT_NE(view, nullptr);
 
 		FieldHost host;
@@ -530,30 +581,52 @@ namespace hg::test {
 		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
 		const auto view = buildView("Camera Component", nmpt<const HierarchyComponent> { pair.first }, targetOf(key));
 		ASSERT_NE(view, nullptr);
+		const auto advanced = buildView(
+			"Camera Component",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key),
+			true
+		);
+		const auto aspect = Cast<uikit::InputFloat>(inputOf(advanced, "Aspect"));
+		const auto ratioLock = Cast<uikit::InputCheckbox>(inputOf(advanced, "Ratio Lock"));
+		const auto offset = Cast<uikit::InputVec>(inputOf(advanced, "Offset"));
+		const auto projection = Cast<uikit::InputSegment>(inputOf(view, "Projection"));
+		const auto viewMode = Cast<uikit::InputSegment>(inputOf(view, "View Mode"));
+		ASSERT_TRUE(aspect && ratioLock && offset && projection && viewMode);
+
+		/* Both halves of the section in one window */
+		const auto both = make_sptr<uikit::VerticalLayout>();
+		both->addChild(clone(view));
+		both->addChild(clone(advanced));
 
 		FieldHost host;
-		host.show(view);
-		EXPECT_EQ(floatAt(view, 0, 1)->value(), 2.0);
-		EXPECT_FALSE(toggleAt(view, 1)->value());
+		host.show(both);
+		host.reflow();
+		EXPECT_EQ(aspect->value(), 2.0);
+		EXPECT_FALSE(ratioLock->value());
+		EXPECT_EQ(projection->value(), 0u);
+		EXPECT_EQ(viewMode->value(), 0u);
 
 		key.set(keyOf(pair.second));
 		host.tick(std::chrono::seconds { 1 });
 
-		EXPECT_EQ(floatAt(view, 0, 1)->value(), 4.0);
-		EXPECT_FALSE(floatAt(view, 0, 1)->isEditable());
-		for (size_t i = 1; i <= 3; ++i) {
-			EXPECT_EQ(floatAt(view, 2, i)->value(), static_cast<f64>(3 + i)) << "offset " << i;
-			EXPECT_FALSE(floatAt(view, 2, i)->isEditable()) << "offset " << i;
+		host.reflow();
+
+		EXPECT_EQ(aspect->value(), 4.0);
+		EXPECT_FALSE(aspect->isEditable());
+		for (auto i = 0u; i < 3u; ++i) {
+			EXPECT_EQ(offset->axis(i)->value(), static_cast<f64>(4u + i)) << "offset " << i;
+			EXPECT_FALSE(offset->axis(i)->isEditable()) << "offset " << i;
 		}
-		EXPECT_TRUE(toggleAt(view, 1)->value());
-		EXPECT_TRUE(toggleAt(view, 3)->value());
-		EXPECT_TRUE(toggleAt(view, 4)->value());
-		EXPECT_TRUE(toggleAt(view, 1)->isEnabled());
-		EXPECT_TRUE(toggleAt(view, 3)->isEnabled());
-		EXPECT_TRUE(toggleAt(view, 4)->isEnabled());
+		EXPECT_TRUE(ratioLock->value());
+		EXPECT_EQ(projection->value(), 1u);
+		EXPECT_EQ(viewMode->value(), 1u);
+		EXPECT_TRUE(ratioLock->isEnabled());
+		EXPECT_TRUE(projection->isEnabled());
+		EXPECT_TRUE(viewMode->isEnabled());
 	}
 
-	TEST_F(PropertyTarget, ToggleWritesToTheCurrentComponent) {
+	TEST_F(PropertyTarget, CheckboxAndSegmentsWriteToTheCurrentComponent) {
 		auto pair = spawnPair<CameraComponent>();
 		for (auto* const camera : { pair.first, pair.second }) {
 			camera->lockAspectRatio(false);
@@ -564,14 +637,53 @@ namespace hg::test {
 		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
 		const auto view = buildView("Camera Component", nmpt<const HierarchyComponent> { pair.first }, targetOf(key));
 		ASSERT_NE(view, nullptr);
+		const auto advanced = buildView(
+			"Camera Component",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key),
+			true
+		);
+		const auto ratioLock = Cast<uikit::InputCheckbox>(inputOf(advanced, "Ratio Lock"));
+		const auto projection = Cast<uikit::InputSegment>(inputOf(view, "Projection"));
+		const auto viewMode = Cast<uikit::InputSegment>(inputOf(view, "View Mode"));
+		ASSERT_TRUE(ratioLock && projection && viewMode);
 
-		FieldHost host;
-		host.show(view);
-		key.set(keyOf(pair.second));
-		host.tick();
-		click(*toggleAt(view, 1));
-		toggle(*toggleAt(view, 3), true);
-		toggle(*toggleAt(view, 4), true);
+		const auto both = make_sptr<uikit::VerticalLayout>();
+		both->addChild(clone(view));
+		both->addChild(clone(advanced));
+
+		TestWindowManager::install();
+		{
+			FieldHost host;
+			host.show(both);
+			host.tick();
+			host.reflow();
+			EXPECT_EQ(projection->value(), 0u);
+			pair.second->setProjectMode(graphics::CameraProjectionMode::eOrthographic);
+			key.set(keyOf(pair.second));
+			host.tick();
+			host.reflow();
+			EXPECT_EQ(projection->value(), 1u);
+			pair.second->setProjectMode(graphics::CameraProjectionMode::ePerspective);
+			host.tick();
+			host.reflow();
+			ratioLock->onLabelClick();
+			projection->setValue(1u);
+			projection->updateValueAndValidity(true, true);
+
+			/* A click on the second of the two view mode segments */
+			const auto& layout = viewMode->getLayoutState();
+			const auto at = math::ivec2 {
+				static_cast<s32>(layout.layoutOffset.x + layout.layoutSize.x * 0.75F),
+				static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y * 0.5F)
+			};
+			const auto& manager = WindowManager::get();
+			manager->registerWindow(host.window);
+			manager->route(host.window, engine::input::event::MouseButtonEvent { at, 1u, true, 0u });
+			manager->route(host.window, engine::input::event::MouseButtonEvent { at, 1u, false, 0u });
+			manager->unregisterWindow(host.window.get());
+		}
+		WindowManager::destroy();
 
 		EXPECT_FALSE(pair.first->isAspectLocked());
 		EXPECT_EQ(pair.first->getProjectMode(), graphics::CameraProjectionMode::ePerspective);
@@ -581,13 +693,311 @@ namespace hg::test {
 		EXPECT_EQ(pair.second->getViewMode(), graphics::CameraViewMode::eLookAt);
 	}
 
+	TEST_F(PropertyTarget, FieldOfViewKeepsItsLimits) {
+		auto pair = spawnPair<CameraComponent>();
+		pair.first->setFov(45.F);
+		pair.second->setFov(70.F);
+
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto view = buildView("Camera Component", nmpt<const HierarchyComponent> { pair.first }, targetOf(key));
+		ASSERT_NE(view, nullptr);
+		const auto fov = Cast<uikit::InputFloat>(inputOf(view, "Field of View"));
+		ASSERT_NE(fov, nullptr);
+
+		FieldHost host;
+		host.show(view);
+		host.reflow();
+		EXPECT_EQ(fov->value(), 45.0);
+
+		key.set(keyOf(pair.second));
+		host.tick(std::chrono::seconds { 1 });
+		host.reflow();
+		EXPECT_EQ(fov->value(), 70.0);
+
+		type(*fov, "60");
+		EXPECT_EQ(pair.second->getFov(), 60.F);
+		EXPECT_EQ(pair.first->getFov(), 45.F);
+
+		for (const auto& [text, limit] : { std::pair { "1", 1.F }, std::pair { "179", 179.F } }) {
+			type(*fov, text);
+			EXPECT_EQ(pair.second->getFov(), limit) << text;
+		}
+		for (const auto* const text : { "0.9", "179.1", "180" }) {
+			type(*fov, text);
+			EXPECT_EQ(pair.second->getFov(), 179.F) << text;
+			EXPECT_EQ(fov->value(), 179.0) << text;
+		}
+	}
+
+	TEST_F(PropertyTarget, LockedRowsSayWhy) {
+		auto pair = spawnPair<CameraComponent>();
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto owner = make_sptr<uikit::TooltipService>();
+		auto& tooltips = *owner;
+		const auto camera = buildView(
+			"Camera Component",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key),
+			true,
+			owner
+		);
+		const auto global = buildView(
+			"Actor :: Transform",
+			nmpt<const Actor> { pair.actor.get() },
+			targetOf(key),
+			false,
+			owner
+		);
+		ASSERT_NE(camera, nullptr);
+		ASSERT_NE(global, nullptr);
+
+		const auto ratioLock = Cast<uikit::InputCheckbox>(inputOf(camera, "Ratio Lock"));
+		ASSERT_NE(ratioLock, nullptr);
+
+		const auto both = make_sptr<uikit::VerticalLayout>();
+		both->addChild(clone(camera));
+		both->addChild(clone(global));
+
+		FieldHost host;
+		host.show(both);
+		host.reflow();
+		EXPECT_TRUE(ratioLock->isEnabled());
+		EXPECT_TRUE(ratioLock->isEditable());
+
+		auto router = EventRouter {};
+		router.addObserver(&tooltips);
+		router.registerWindow(host.window);
+		const auto expectReason = [&](ref<const sptr<Widget>> input_, const std::string_view reason_) {
+			ASSERT_NE(input_, nullptr) << reason_;
+			const auto& layout = input_->getLayoutState();
+			router.route(
+				host.window,
+				engine::input::event::MouseMoveEvent {
+					layout.layoutOffset + layout.layoutSize * 0.5F, math::fvec2 { 0.F }, 0u, 0u
+				}
+			);
+			host.now += std::chrono::seconds { 1 };
+			tooltips.tick(host.now);
+			host.now += std::chrono::seconds { 1 };
+			tooltips.tick(host.now);
+			ASSERT_TRUE(tooltips.isOpen()) << reason_;
+			EXPECT_TRUE(hasText(host.window->layers().back()->host.lock(), reason_)) << reason_;
+		};
+		expectReason(inputOf(camera, "Aspect"), "Set by the viewport.");
+		expectReason(ratioLock, "Has no effect yet.");
+		expectReason(inputOf(camera, "Offset"), "The offset does not move the view yet.");
+		expectReason(inputOf(global, "Rotation"), "The rotation in the world. Change it under Local Transform.");
+		router.removeObserver(&tooltips);
+	}
+
+	class TransformFields :
+		public PropertyTarget {};
+
+	TEST_F(TransformFields, RotationIsShownInDegrees) {
+		auto pair = spawnPair<PointLightComponent>();
+		auto transform = pair.first->getLocalTransform();
+		transform.rotator().setPitch(radiansOf(90.));
+		pair.first->setLocalTransform(transform);
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto section = buildSection(
+			"Component :: Transform",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key)
+		);
+		ASSERT_EQ(section.inputs.size(), 9u);
+
+		FieldHost host;
+		host.show(section.widget);
+		host.reflow();
+		EXPECT_EQ(static_cast<f32>(section.inputs[3]->value()), 90.F);
+
+		type(*section.inputs[3], "45");
+		EXPECT_EQ(pair.first->getLocalTransform().rotator().euler().x, static_cast<f32>(std::numbers::pi_v<f64> / 4.));
+	}
+
+	TEST_F(TransformFields, EditingOneAngleKeepsTheOthersBitwise) {
+		auto pair = spawnPair<PointLightComponent>();
+		auto transform = pair.first->getLocalTransform();
+		transform.rotator().setPitch(0.1F);
+		transform.rotator().setYaw(0.2F);
+		transform.rotator().setRoll(0.3F);
+		pair.first->setLocalTransform(transform);
+		const auto before = pair.first->getLocalTransform().rotator().euler();
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto section = buildSection(
+			"Component :: Transform",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key)
+		);
+		ASSERT_EQ(section.inputs.size(), 9u);
+
+		FieldHost host;
+		host.show(section.widget);
+		host.reflow();
+		type(*section.inputs[4], "30");
+
+		const auto after = pair.first->getLocalTransform().rotator().euler();
+		EXPECT_EQ(after.x, before.x);
+		EXPECT_EQ(after.y, radiansOf(30.));
+		EXPECT_EQ(after.z, before.z);
+	}
+
+	TEST_F(TransformFields, CancelledAngleScrubRestoresItBitwise) {
+		auto pair = spawnPair<PointLightComponent>();
+		auto transform = pair.first->getLocalTransform();
+		transform.rotator().setPitch(0.1F);
+		pair.first->setLocalTransform(transform);
+		const auto before = pair.first->getLocalTransform().rotator().euler().x;
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto section = buildSection(
+			"Component :: Transform",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key)
+		);
+		ASSERT_EQ(section.inputs.size(), 9u);
+
+		TestWindowManager::install();
+		{
+			FieldHost host;
+			host.show(section.widget);
+			host.reflow();
+			const auto& axis = section.inputs[3];
+			const auto& layout = axis->getLayoutState();
+			ASSERT_GT(layout.layoutSize.x, 0.F);
+			const auto at = math::ivec2 {
+				static_cast<s32>(layout.layoutOffset.x + layout.layoutSize.x * 0.5F),
+				static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y * 0.5F)
+			};
+
+			const auto& manager = WindowManager::get();
+			manager->registerWindow(host.window);
+			manager->route(host.window, engine::input::event::MouseButtonEvent { at, 1u, true, 0u });
+			manager->route(
+				host.window,
+				engine::input::event::MouseMoveEvent {
+					math::fvec2 { static_cast<f32>(at.x + 40), static_cast<f32>(at.y) }, math::fvec2 { 0.F }, 1u, 0u
+				}
+			);
+			EXPECT_NE(pair.first->getLocalTransform().rotator().euler().x, before);
+
+			::hg::discard = axis->invokeOnKeyDown(
+				engine::input::event::KeyboardEvent { engine::input::key::escape, true, 0u }
+			);
+			manager->route(host.window, engine::input::event::MouseButtonEvent { at, 1u, false, 0u });
+			manager->unregisterWindow(host.window.get());
+		}
+		WindowManager::destroy();
+
+		EXPECT_EQ(pair.first->getLocalTransform().rotator().euler().x, before);
+	}
+
+	TEST_F(TransformFields, LinkedScaleWritesAllAxes) {
+		auto pair = spawnPair<PointLightComponent>();
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto section = buildSection(
+			"Component :: Transform",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key)
+		);
+		ASSERT_NE(section.widget, nullptr);
+		const auto scale = Cast<uikit::InputVec>(inputOf(section.widget, "Scale"));
+		ASSERT_NE(scale, nullptr);
+
+		FieldHost host;
+		host.show(section.widget);
+		host.reflow();
+		scale->setLinked(true);
+		/* The row consumes the change, InputVec.LinkedEditIsOneCommit counts the commits. */
+		type(*scale->axis(0u), "2");
+
+		const auto written = pair.first->getLocalTransform().scale();
+		EXPECT_EQ(written.x, 2.F);
+		EXPECT_EQ(written.y, 2.F);
+		EXPECT_EQ(written.z, 2.F);
+	}
+
+	TEST_F(TransformFields, OnlyALocalValueOffItsDefaultCountsAsChanged) {
+		auto pair = spawnPair<PointLightComponent>();
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto local = buildSection(
+			"Component :: Transform",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key)
+		);
+		auto actorKey = Signal<acs::ComponentKey> { keyOf(pair.actor.get()) };
+		const auto global = buildSection(
+			"Actor :: Transform",
+			nmpt<const Actor> { pair.actor.get() },
+			targetOf(actorKey)
+		);
+		ASSERT_EQ(local.inputs.size(), 9u);
+		ASSERT_EQ(global.inputs.size(), 6u);
+
+		const auto both = make_sptr<uikit::VerticalLayout>();
+		both->addChild(clone(local.widget));
+		both->addChild(clone(global.widget));
+
+		FieldHost host;
+		host.show(both);
+		host.reflow();
+		for (const auto* const label : { "Position", "Rotation", "Scale" }) {
+			const auto vec = Cast<uikit::InputVec>(inputOf(local.widget, label));
+			ASSERT_NE(vec, nullptr) << label;
+			EXPECT_FALSE(vec->isChanged()) << label;
+			type(*vec->axis(0u), "3");
+			EXPECT_TRUE(vec->isChanged()) << label;
+		}
+
+		/* The actor has no fresh state to compare with, whatever it shows */
+		type(*global.inputs[0], "5");
+		auto& root = *pair.actor->getRootComponent();
+		auto turned = root.getLocalTransform();
+		turned.rotator().setPitch(1.F);
+		turned.rotator().setYaw(1.F);
+		turned.rotator().setRoll(1.F);
+		root.setLocalTransform(turned);
+		host.tick(std::chrono::seconds { 1 });
+		host.reflow();
+		EXPECT_NE(Cast<uikit::InputVec>(inputOf(childOf(both, 1u), "Rotation"))->axis(0u)->value(), 0.0);
+		for (const auto* const label : { "Position", "Rotation" }) {
+			const auto vec = Cast<uikit::InputVec>(inputOf(childOf(both, 1u), label));
+			ASSERT_NE(vec, nullptr) << label;
+			EXPECT_FALSE(vec->isChanged()) << label;
+		}
+	}
+
+	TEST_F(PropertyTarget, AspectNeverCountsAsChanged) {
+		auto pair = spawnPair<CameraComponent>();
+		pair.first->setAspectRatio(2.F);
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto view = buildView(
+			"Camera Component",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key),
+			true
+		);
+		ASSERT_NE(view, nullptr);
+		const auto aspect = Cast<uikit::InputFloat>(inputOf(view, "Aspect"));
+		ASSERT_NE(aspect, nullptr);
+
+		FieldHost host;
+		host.show(view);
+		host.reflow();
+		EXPECT_EQ(aspect->value(), 2.0);
+		EXPECT_FALSE(aspect->isChanged());
+	}
+
 	TEST_F(PropertyTarget, LightLuminanceKeepsItsLimits) {
 		auto pair = spawnPair<DirectionalLightComponent>();
 		pair.first->setLuminance(math::fvec3 { 0.125F, 0.25F, 0.5F });
 		pair.second->setLuminance(math::fvec3 { 0.625F, 0.75F, 0.875F });
 
 		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
-		const auto view = buildView("Directional Light Component :: Lighting", nmpt<const HierarchyComponent> { pair.first }, targetOf(key));
+		const auto view = buildView(
+			"Directional Light Component :: Lighting",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key)
+		);
 		ASSERT_NE(view, nullptr);
 
 		FieldHost host;
@@ -653,7 +1063,11 @@ namespace hg::test {
 		light.setOuterCone(6.F);
 
 		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
-		const auto view = buildView("Spot Light Component :: Lighting", nmpt<const HierarchyComponent> { pair.first }, targetOf(key));
+		const auto view = buildView(
+			"Spot Light Component :: Lighting",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key)
+		);
 		ASSERT_NE(view, nullptr);
 
 		FieldHost host;
@@ -677,7 +1091,11 @@ namespace hg::test {
 		pair.second->settings.isTrigger = true;
 
 		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
-		const auto view = buildView("Box Shape Collision :: Physics", nmpt<const HierarchyComponent> { pair.first }, targetOf(key));
+		const auto view = buildView(
+			"Box Shape Collision :: Physics",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key)
+		);
 		ASSERT_NE(view, nullptr);
 
 		FieldHost host;
@@ -731,7 +1149,11 @@ namespace hg::test {
 		ASSERT_TRUE(pair.first->getInstanceMaterials().empty());
 
 		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
-		const auto view = buildView("Static Geometry Component", nmpt<const HierarchyComponent> { pair.first }, targetOf(key));
+		const auto view = buildView(
+			"Static Geometry Component",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key)
+		);
 		ASSERT_NE(view, nullptr);
 		ASSERT_EQ(childOf(view, 1)->children()->size(), 2u);
 
@@ -817,7 +1239,9 @@ namespace hg::test {
 		sptr<Widget> buildView(
 			const StringView debugName_,
 			service::Property::selector_fn_arg subject_,
-			ref<const sptr<service::PropertyTarget>> target_
+			ref<const sptr<service::PropertyTarget>> target_,
+			const bool advanced_,
+			ref<const sptr<uikit::TooltipService>> tooltips_
 		) {
 			auto properties = service::PropertyService {};
 			service::initPropertyService(properties);
@@ -826,7 +1250,8 @@ namespace hg::test {
 			std::visit([&](const auto subject) { properties.appendPropertiesFor(subject, found); }, subject_);
 			for (const auto& property : found) {
 				if (property->debugName == debugName_) {
-					return property->view(service::PropertyContext { target_ });
+					const auto context = service::PropertyContext { target_, tooltips_ };
+					return advanced_ ? property->advanced->view(context) : property->view(context);
 				}
 			}
 			return nullptr;
@@ -837,16 +1262,16 @@ namespace hg::test {
 			service::Property::selector_fn_arg subject_,
 			ref<const sptr<service::PropertyTarget>> target_
 		) {
-			/* A grid row is a label and three inputs. */
 			auto section = TransformSection { .widget = buildView(debugName_, subject_, target_), .inputs = {} };
 			if (section.widget == nullptr) {
 				return section;
 			}
 
-			auto index = 0;
-			for (const auto& child : *section.widget->children()) {
-				if (index++ % 4 != 0) {
-					section.inputs.push_back(std::static_pointer_cast<uikit::InputFloat>(child));
+			for (const auto* const label : { "Position", "Rotation", "Scale" }) {
+				if (const auto vec = Cast<uikit::InputVec>(inputOf(section.widget, label)); vec != nullptr) {
+					for (auto idx = 0u; idx < vec->axisCount(); ++idx) {
+						section.inputs.emplace_back(vec->axis(idx));
+					}
 				}
 			}
 			return section;
@@ -880,7 +1305,8 @@ namespace hg::test {
 		void expectShown(ref<const TransformSection> section_, ref<HierarchyComponent> component_) {
 			const auto expected = transformOf(component_);
 			for (size_t i = 0; i < expected.size(); ++i) {
-				EXPECT_EQ(section_.inputs[i]->value(), expected[i]) << "input " << i;
+				const auto shown = i >= 3 && i < 6 ? degreesOf(expected[i]) : expected[i];
+				EXPECT_EQ(section_.inputs[i]->value(), shown) << "input " << i;
 			}
 		}
 
@@ -894,17 +1320,6 @@ namespace hg::test {
 
 		sptr<uikit::InputToggle> toggleAt(ref<const sptr<Widget>> view_, const size_t line_) {
 			return std::static_pointer_cast<uikit::InputToggle>(childOf(childOf(childOf(view_, line_), 1), 0));
-		}
-
-		void toggle(ref<uikit::InputToggle> input_, const bool value_) {
-			input_.setValue(value_);
-			input_.updateValueAndValidity(true, true);
-		}
-
-		void click(ref<uikit::InputToggle> input_) {
-			::hg::discard = input_.children()->getChild()->invokeOnMouseButtonUp(
-				engine::input::event::MouseButtonEvent { math::ivec2 { 0 }, 0u, false, 0u }
-			);
 		}
 
 		sptr<Widget> materialRows(ref<const sptr<Widget>> view_) {
