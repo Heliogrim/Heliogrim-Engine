@@ -38,6 +38,9 @@ namespace {
 
 	[[nodiscard]] StateLayer textLayer(const StyleStates mask_, ref<const engine::color> color_);
 
+	/** Adds a layer which paints an image style and its tint in one colour. */
+	void addImageLayer(ref<ComponentStyle> style_, const StyleStates mask_, ref<const engine::color> tint_);
+
 	/** Pins the box to an absolute size per axis; None leaves the axis alone. */
 	void fixedSize(ref<ComponentStyle> style_, const Opt<f32> width_, const Opt<f32> height_);
 
@@ -113,11 +116,31 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		theme.addComponentStyle(uikit::UikitComponentNames::islandDivider, ::hg::move(divider));
 	}
 	{
+		using enum InteractiveStateFlagBits;
+
 		auto action = surface(clear, t.radius.field);
 		fixedSize(action, t.size.iconButton, t.size.iconButton);
-		action.states.emplace_back(layer(StyleStates { InteractiveStateFlagBits::eHover }, n.n5));
-		action.states.emplace_back(layer(StyleStates { InteractiveStateFlagBits::ePress }, n.n4));
+		action.states.emplace_back(layer(StyleStates { eHover }, n.n5));
+		action.states.emplace_back(layer(StyleStates { ePress }, n.n4));
+		// "On" keeps its fill under hover and press, which outrank a plain selected layer.
+		action.states.emplace_back(layer(StyleStates { eSelected }, t.frost.v800));
+		action.states.emplace_back(layer(StyleStates { eSelected } | StyleStates { eHover }, t.frost.v800));
+		action.states.emplace_back(layer(StyleStates { eSelected } | StyleStates { ePress }, t.frost.v800));
+		action.states.emplace_back(layer(StyleStates { eFocus }, None, t.frost.v500));
+		action.states.emplace_back(layer(StyleStates { eDisable }, dimmed(clear)));
+		action.states.emplace_back(layer(StyleStates { eDisable } | StyleStates { eSelected }, dimmed(t.frost.v800)));
 		theme.addComponentStyle(uikit::UikitComponentNames::islandAction, ::hg::move(action));
+
+		auto glyph = surface(n.n9, 0.F);
+		fixedSize(glyph, t.size.iconButtonGlyph, t.size.iconButtonGlyph);
+		glyph.image.with<attr::ImageStyle::tint>(n.n9);
+		addImageLayer(glyph, StyleStates { eHover }, n.n11);
+		addImageLayer(glyph, StyleStates { eSelected }, t.frost.v500);
+		addImageLayer(glyph, StyleStates { eSelected } | StyleStates { eHover }, t.frost.v500);
+		addImageLayer(glyph, StyleStates { eSelected } | StyleStates { ePress }, t.frost.v500);
+		addImageLayer(glyph, StyleStates { eDisable }, dimmed(n.n9));
+		addImageLayer(glyph, StyleStates { eDisable } | StyleStates { eSelected }, dimmed(t.frost.v500));
+		theme.addComponentStyle(EditorUiComponentNames::iconButtonGlyph, ::hg::move(glyph));
 	}
 	{
 		auto handle = surface(clear, 0.F);
@@ -1096,6 +1119,12 @@ namespace {
 		result.text.with<attr::TextStyle::color>(color_);
 
 		return result;
+	}
+
+	void addImageLayer(ref<ComponentStyle> style_, const StyleStates mask_, ref<const engine::color> tint_) {
+		auto state = layer(mask_, tint_);
+		state.image.with<attr::ImageStyle::tint>(tint_);
+		style_.states.emplace_back(::hg::move(state));
 	}
 
 	void fixedSize(ref<ComponentStyle> style_, const Opt<f32> width_, const Opt<f32> height_) {

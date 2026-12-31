@@ -947,6 +947,40 @@ namespace hg::test {
 		}
 	}
 
+	TEST(EditorTheme, IconButtonStates) {
+		using enum InteractiveStateFlagBits;
+		const auto& t = editor::ui::editorTokens;
+		const auto& n = t.coal;
+		const auto clear = editor::ui::withAlpha(n.n0, 0.F);
+		const auto surface = uikit::UikitComponentNames::islandAction;
+		const auto glyph = editor::ui::EditorUiComponentNames::iconButtonGlyph;
+
+		EXPECT_EQ(resolvedTint(surface, {}), clear);
+		EXPECT_EQ(resolvedTint(surface, states({ eHover })), n.n5);
+		EXPECT_EQ(resolvedTint(surface, states({ eHover, ePress })), n.n4);
+		EXPECT_EQ(resolvedTint(surface, states({ eSelected })), t.frost.v800);
+		EXPECT_EQ(resolvedTint(surface, states({ eSelected, eHover })), t.frost.v800);
+		EXPECT_EQ(resolvedTint(surface, states({ eSelected, eHover, ePress })), t.frost.v800);
+		EXPECT_EQ(resolvedTint(surface, states({ eSelected, eDisable })), editor::ui::dimmed(t.frost.v800));
+		EXPECT_EQ(resolvedPaint(surface, states({ eFocus })).valueOf<attr::PaintStyle::borderColor>(), t.frost.v500);
+		EXPECT_EQ(resolvedTint(surface, states({ eSelected, eFocus })), t.frost.v800);
+		EXPECT_EQ(
+			resolvedPaint(surface, states({ eSelected, eFocus })).valueOf<attr::PaintStyle::borderColor>(),
+			t.frost.v500
+		);
+		EXPECT_EQ(resolvedTint(surface, states({ eDisable })), editor::ui::dimmed(clear));
+		EXPECT_EQ(resolvedTint(surface, states({ eDisable, eHover })), editor::ui::dimmed(clear));
+		EXPECT_EQ(resolvedTint(surface, states({ eSelected, eHover, eDisable })), editor::ui::dimmed(t.frost.v800));
+
+		EXPECT_EQ(resolvedTint(glyph, {}), n.n9);
+		EXPECT_EQ(resolvedTint(glyph, states({ eHover })), n.n11);
+		EXPECT_EQ(resolvedTint(glyph, states({ eSelected })), t.frost.v500);
+		EXPECT_EQ(resolvedTint(glyph, states({ eSelected, eHover, ePress })), t.frost.v500);
+		EXPECT_EQ(resolvedTint(glyph, states({ eDisable, eHover })), editor::ui::dimmed(n.n9));
+		EXPECT_EQ(resolvedTint(glyph, states({ eSelected, eDisable })), editor::ui::dimmed(t.frost.v500));
+		EXPECT_EQ(resolvedTint(glyph, states({ eSelected, eHover, eDisable })), editor::ui::dimmed(t.frost.v500));
+	}
+
 	TEST(EditorTheme, PrimaryPressIsOneEmberStepDarker) {
 		const auto& t = editor::ui::editorTokens;
 		const auto press = resolvedTint(uikit::UikitComponentNames::primaryButton, states({ InteractiveStateFlagBits::ePress }));

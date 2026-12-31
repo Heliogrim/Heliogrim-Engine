@@ -107,6 +107,7 @@ namespace hg::editor::ui {
 		f32 tabDot = 6.F;
 		f32 icon = 16.F;
 		f32 iconButton = 26.F;
+		f32 iconButtonGlyph = 14.F;
 		f32 ctrlkWidth = 360.F;
 		f32 ctrlkHeight = 26.F;
 		f32 chipHeight = 22.F;
