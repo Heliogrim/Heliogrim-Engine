@@ -46,7 +46,7 @@ namespace hg::engine::reflow::uikit {
 		f64 from = 0.;
 		f32 fromDx = 0.F;
 		f32 lastDx = 0.F;
-		bool fine = false;
+		f64 factor = 1.;
 	};
 
 	/**

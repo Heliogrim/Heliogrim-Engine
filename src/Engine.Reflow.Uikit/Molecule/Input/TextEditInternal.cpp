@@ -82,6 +82,16 @@ String uikit::takeCompositionOnEnter(ref<TextEditModel> model_, ref<const Keyboa
 	return composed;
 }
 
+f64 uikit::scrubFactor(const u32 modifier_) noexcept {
+
+	// Ctrl wins over Shift
+	if ((modifier_ & input::mod::ctrl) != 0u) {
+		return 10.;
+	}
+
+	return (modifier_ & input::mod::shift) != 0u ? .1 : 1.;
+}
+
 f64 uikit::scrubTarget(
 	ref<ScrubAnchor> anchor_,
 	const f32 dx_,
@@ -97,25 +107,19 @@ f64 uikit::scrubTarget(
 	}
 
 	const auto at = [&anchor_, step_](const f32 travel_) {
-		const auto pixelsPerStep = anchor_.fine ? 100. : 10.;
+		const auto pixelsPerStep = 10. / anchor_.factor;
 		return anchor_.from + static_cast<f64>(travel_ - anchor_.fromDx) * step_ / pixelsPerStep;
 	};
 
-	const auto fine = (modifier_ & input::mod::shift) != 0u;
-	if (fine != anchor_.fine) {
+	const auto factor = scrubFactor(modifier_);
+	if (factor != anchor_.factor) {
 		anchor_.from = math::clamp(at(anchor_.lastDx), low_, high_);
 		anchor_.fromDx = anchor_.lastDx;
-		anchor_.fine = fine;
+		anchor_.factor = factor;
 	}
 
 	anchor_.lastDx = dx_;
-	const auto target = at(dx_);
-	if ((modifier_ & input::mod::ctrl) == 0u) { return target; }
-
-	const auto coarse = step_ * 10.;
-	const auto snapped = std::round(target / coarse) * coarse;
-	// A target inside the limits must not warn only because the snap overshoots them
-	return low_ <= target && target <= high_ ? math::clamp(snapped, low_, high_) : snapped;
+	return at(dx_);
 }
 
 void uikit::showMixedKey(ref<Text> value_, const bool mixed_, const StringView fieldKey_) {

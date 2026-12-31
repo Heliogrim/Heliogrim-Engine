@@ -221,7 +221,7 @@ void InputIntegral::scrubBy(const f32 dx_, const u32 modifier_) {
 		_gestureStart = base;
 		_scrubAnchor = ScrubAnchor {
 			.from = static_cast<f64>(base.value()),
-			.fine = (modifier_ & input::mod::shift) != 0u
+			.factor = scrubFactor(modifier_)
 		};
 		_scrubRestore = value();
 		_scrubWarned = styleStates() & InteractiveStateFlagBits::eWarning;
