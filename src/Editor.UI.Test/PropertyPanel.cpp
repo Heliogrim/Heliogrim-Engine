@@ -23,10 +23,12 @@ import Engine.Common;
 import Engine.Core;
 import Engine.Graphics.Components;
 import Engine.Input;
+import Engine.Level;
 import Engine.Physics.Components;
 import Engine.Reflow;
 import Engine.Reflow.Components;
 import Engine.Reflow.Uikit;
+import Engine.Scene;
 import Heliogrim.Actors;
 import std;
 
@@ -919,6 +921,80 @@ namespace hg::test {
 		EXPECT_EQ(actors.secondX(), 2.F);
 		EXPECT_EQ(input->value(), 2.0);
 		EXPECT_FALSE(input->isDirty());
+	}
+
+	/* The hierarchy and the properties in one window, so the press takes the path of the mouse. */
+	TEST_F(PropertyPanel, PressOnAnotherRowSendsTypedTextToThePreviousActor) {
+		auto level = core::make_root_like_level();
+		const auto placed = [&level](ref<const String> label_, const f32 x_) {
+			auto spawned = spawnActor<HierarchyComponent>();
+			const auto component = componentsOf(spawned).front();
+			place(component, x_);
+			level->addActor(std::move(spawned))->setLabel(ActorLabel { .text = label_ });
+			return component;
+		};
+		const auto* const first = placed("first", 1.F);
+		const auto* const second = placed("second", 2.F);
+		model.scene.instance.set(nmpt<core::Level> { level.get() });
+
+		const auto hierarchy = eui::makeSceneHierarchy(
+			{
+				.editorUiModel = model,
+				.claim = [](std::uintptr_t, auto read_) {
+					read_();
+					return true;
+				}
+			}
+		);
+		const auto column = make_sptr<uikit::VerticalLayout>();
+		// The window of the set up still parents the properties
+		host.reset();
+		host.emplace();
+		host->resize(math::vec2 { 400.F, 1200.F });
+		column->addChild(hierarchy->getView().main);
+		column->addChild(controller->getView().main);
+		host->show(column);
+
+		const auto& manager = WindowManager::get();
+		manager->registerWindow(host->window);
+		const auto settle = [this] {
+			host->tick(std::chrono::milliseconds { 300 });
+			host->tick();
+			host->tick();
+			host->reflow();
+		};
+		const auto press = [this](ref<const sptr<Widget>> widget_) {
+			pressAt(*host, middleOf(widget_), 1u);
+		};
+		const auto pressRow = [&](const std::string_view label_) {
+			for (const auto& child : *hierarchy->getView().list->children()) {
+				const auto row = (*child->children())[0];
+				if (findText(row, label_) != nullptr) {
+					press(row);
+					settle();
+					return;
+				}
+			}
+			FAIL() << "no row " << label_;
+		};
+
+		settle();
+		ASSERT_NO_FATAL_FAILURE(pressRow("first"));
+		const auto input = positionX(sections()[1]);
+		ASSERT_EQ(input->value(), 1.0);
+		press(input);
+		settle();
+		input->setEditText("7");
+
+		ASSERT_NO_FATAL_FAILURE(pressRow("second"));
+
+		EXPECT_EQ(placeOf(first), 7.F);
+		EXPECT_EQ(placeOf(second), 2.F);
+		EXPECT_EQ(positionX(sections()[1])->value(), 2.0);
+
+		ASSERT_NO_FATAL_FAILURE(pressRow("first"));
+		EXPECT_EQ(positionX(sections()[1])->value(), 7.0);
+		manager->unregisterWindow(host->window.get());
 	}
 
 	/* The collapsed section is settled too. */
