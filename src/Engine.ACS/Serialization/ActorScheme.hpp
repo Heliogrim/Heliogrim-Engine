@@ -71,7 +71,7 @@ namespace hg::engine::serialization {
 
 			const auto& slot = migrated->slot();
 			std::ignore = get_typeId_slot(slot);
-			const auto actorGuid = get_guid_slot<ActorGuid>(slot);
+			const auto actorGuid = acs::get_load_guid_slot<ActorGuid>(slot);
 
 			auto components = slot.getRecordSlot(Symbols::Components).asSeq();
 			const auto count = components.getRecordCount();

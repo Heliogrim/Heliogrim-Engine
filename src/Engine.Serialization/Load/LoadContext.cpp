@@ -124,6 +124,14 @@ nmpt<acs::PendingRefs> LoadContext::pendingRefs() const noexcept {
 	return _pendingRefs;
 }
 
+void LoadContext::setFreshGuids(const nmpt<acs::FreshGuids> guids_) noexcept {
+	_freshGuids = guids_;
+}
+
+nmpt<acs::FreshGuids> LoadContext::freshGuids() const noexcept {
+	return _freshGuids;
+}
+
 Result<void, diag::Diagnostics> LoadContext::finish(
 	ref<diag::DiagnosticSink> sink_,
 	const StringView contextNote_

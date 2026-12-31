@@ -41,7 +41,7 @@ namespace hg::engine::serialization {
 			_Maybenull_ nmpt<HierarchyComponent> parent_,
 			auto&&... args_
 		) {
-			const auto componentGuid = get_guid_slot<ComponentGuid>(slot_.asStruct());
+			const auto componentGuid = acs::get_load_guid_slot<ComponentGuid>(slot_.asStruct());
 
 			auto target = AccessType_::template instantiate(
 				std::forward<decltype(allocator_)>(allocator_),

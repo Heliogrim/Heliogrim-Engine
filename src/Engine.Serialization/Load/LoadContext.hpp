@@ -9,6 +9,7 @@ import Engine.Diagnostics;
 #endif
 
 namespace hg::engine::acs {
+	class FreshGuids;
 	class PendingRefs;
 }
 
@@ -93,11 +94,17 @@ namespace hg::engine::serialization {
 
 	private:
 		nmpt<acs::PendingRefs> _pendingRefs = nullptr;
+		nmpt<acs::FreshGuids> _freshGuids = nullptr;
 
 	public:
 		void setPendingRefs(const nmpt<acs::PendingRefs> list_) noexcept;
 
 		[[nodiscard]] nmpt<acs::PendingRefs> pendingRefs() const noexcept;
+
+		/* With a table, the load gives every actor and component a fresh guid. */
+		void setFreshGuids(const nmpt<acs::FreshGuids> guids_) noexcept;
+
+		[[nodiscard]] nmpt<acs::FreshGuids> freshGuids() const noexcept;
 
 	public:
 		/* Emits warnings to the sink; on a latched failure returns it (with the later ones as notes). */
