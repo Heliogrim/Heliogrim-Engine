@@ -228,10 +228,7 @@ EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 		return reply;
 	}
 
-	if (action == TextEditKeyAction::eEdited) {
-		onEdited();
-
-	} else if (action == TextEditKeyAction::eCommit) {
+	if (action == TextEditKeyAction::eCommit) {
 		if (isDirty()) {
 			updateValueAndValidity(true, true);
 		}
@@ -247,6 +244,11 @@ EventReply InputText::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 	}
 
 	showEdit(true);
+
+	// Last, a listener may move the focus or disable the field
+	if (action == TextEditKeyAction::eEdited) {
+		onEdited();
+	}
 	return reply;
 }
 
@@ -256,14 +258,20 @@ EventReply InputText::invokeOnTextInput(ref<const TextInputEvent> event_) {
 		return EventResponse::eUnhandled;
 	}
 
+	auto edited = false;
 	if (event_._composing) {
 		_edit.setComposition(event_._text);
 
-	} else if (_edit.insert(event_._text)) {
-		onEdited();
+	} else {
+		edited = _edit.insert(event_._text);
 	}
 
 	showEdit(true);
+
+	// Last, as for a key
+	if (edited) {
+		onEdited();
+	}
 	return EventResponse::eConsumed;
 }
 
@@ -355,7 +363,9 @@ SharedPtr<InputText> uikit::makeInputText(const StringView valueComponent_) {
 
 	auto result = make_sptr<InputText>(clone(content), clone(text), valueComponent_);
 	content->setParent(result);
-	uikit::buildFieldContent(*result, *content, hg::move(text), nullptr, nullptr, false);
+	uikit::buildFieldContent(
+		*result, *content, hg::move(text), nullptr, nullptr, false, UikitComponentNames::fieldPad
+	);
 
 	return result;
 }

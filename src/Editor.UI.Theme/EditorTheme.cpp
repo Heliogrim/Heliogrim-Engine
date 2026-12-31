@@ -802,6 +802,12 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		codeIcon.states.emplace_back(::hg::move(codeIconOff));
 		theme.addComponentStyle(Names::codeLinkIcon, ::hg::move(codeIcon));
 
+		auto searchIcon = surface(n.n9, t.radius.tabSlot);
+		fixedSize(searchIcon, sz.searchIcon, sz.searchIcon);
+		searchIcon.image.with<attr::ImageStyle::tint>(n.n9);
+		addImageLayer(searchIcon, StyleStates { InteractiveStateFlagBits::eDisable }, dimmed(n.n9));
+		theme.addComponentStyle(Names::searchIcon, ::hg::move(searchIcon));
+
 		theme.addComponentStyle(Names::dropdownList, surface(n.n4, t.radius.popup, n.n6));
 
 		auto listPad = surface(clear, 0.F);

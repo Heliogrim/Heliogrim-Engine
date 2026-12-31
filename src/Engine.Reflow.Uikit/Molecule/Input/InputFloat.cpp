@@ -728,7 +728,9 @@ namespace {
 
 		auto result = make_sptr<InputFloat>(clone(content), clone(text), clone(unit));
 		content->setParent(result);
-		uikit::buildFieldContent(*result, *content, hg::move(text), hg::move(unit), hg::move(leading_), axis_);
+		uikit::buildFieldContent(
+			*result, *content, hg::move(text), hg::move(unit), hg::move(leading_), axis_, UikitComponentNames::fieldPad
+		);
 
 		return result;
 	}

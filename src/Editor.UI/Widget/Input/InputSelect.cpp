@@ -205,7 +205,9 @@ SharedPtr<InputSelect> editor::ui::makeInputSelect() {
 
 	auto result = make_sptr<InputSelect>(clone(content), clone(text));
 	content->setParent(result);
-	uikit::buildFieldContent(*result, *content, hg::move(text), nullptr, nullptr, false);
+	uikit::buildFieldContent(
+		*result, *content, hg::move(text), nullptr, nullptr, false, uikit::UikitComponentNames::fieldPad
+	);
 
 	return result;
 }

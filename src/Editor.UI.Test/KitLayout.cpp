@@ -3,6 +3,7 @@
 /**/
 
 #include <Editor.UI/Widget/ClickChip.hpp>
+#include <Editor.UI/Widget/EditorIcon.hpp>
 #include <Editor.UI/Widget/FoldHeader.hpp>
 #include <Editor.UI/Widget/IconButton.hpp>
 #include <Editor.UI.Panel/Kit/KitGalleryPanel.hpp>
@@ -368,6 +369,31 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(widthOf(0uz), editor::ui::editorTokens.size.buttonPad);
 		EXPECT_FLOAT_EQ(widthOf(2uz), editor::ui::editorTokens.size.buttonIconGap);
 		EXPECT_FLOAT_EQ(widthOf(4uz), editor::ui::editorTokens.size.buttonPad);
+	}
+
+	TEST_F(KitLayout, SearchFieldPlacesIconAndText) {
+		auto column = make_sptr<uikit::VerticalLayout>();
+		const auto icon = editor::ui::makeIcon("header.search"sv, uikit::UikitComponentNames::searchIcon, *column);
+		const auto field = uikit::makeSearchField("Search", icon);
+		column->addChild(field);
+		const auto mounted = mountWindow(column);
+		mounted->tick();
+
+		const auto ring = editor::ui::editorTokens.size.fieldRingSpace;
+		const auto& host = field->getContent()->getLayoutState();
+		const auto& mark = icon->getLayoutState();
+		const auto& value = field->valueText()->getLayoutState();
+
+		EXPECT_FLOAT_EQ(host.layoutSize.y - 2.F * ring, 28.F);
+		EXPECT_FLOAT_EQ(mark.layoutSize.x, 14.F);
+		EXPECT_FLOAT_EQ(mark.layoutSize.y, 14.F);
+		const auto above = mark.layoutOffset.y - host.layoutOffset.y - ring;
+		const auto below = host.layoutOffset.y + host.layoutSize.y - ring - mark.layoutOffset.y - mark.layoutSize.y;
+		EXPECT_FLOAT_EQ(above, 7.F);
+		EXPECT_FLOAT_EQ(below, 7.F);
+		EXPECT_FLOAT_EQ(mark.layoutOffset.x - host.layoutOffset.x - ring, 8.F);
+		EXPECT_FLOAT_EQ(value.layoutOffset.x - mark.layoutOffset.x - mark.layoutSize.x, 6.F);
+		EXPECT_FLOAT_EQ(host.layoutOffset.x + host.layoutSize.x - ring - value.layoutOffset.x - value.layoutSize.x, 8.F);
 	}
 
 	TEST_F(KitLayout, IconButtonKeepsItsSize) {
@@ -847,7 +873,7 @@ namespace hg::test {
 		/* 4 states, invalid, clamped and the scrub, then 5 number rows, 5 unit fields, the rejected entry,
 		 * 29 vector axes and the mass. */
 		EXPECT_EQ(count<uikit::InputFloat>(all), 48uz);
-		EXPECT_EQ(count<uikit::InputText>(all), 8uz);
+		EXPECT_EQ(count<uikit::InputText>(all), 10uz);
 		EXPECT_EQ(count<uikit::FieldLabel>(all), 51uz);
 
 		const auto fieldRows = rowsOf<uikit::InputFloat>(all);

@@ -736,7 +736,9 @@ SharedPtr<InputIntegral> uikit::makeInputIntegral(const StringView unit_) {
 
 	auto result = make_sptr<InputIntegral>(clone(content), clone(text), clone(unit));
 	content->setParent(result);
-	uikit::buildFieldContent(*result, *content, hg::move(text), hg::move(unit), nullptr, false);
+	uikit::buildFieldContent(
+		*result, *content, hg::move(text), hg::move(unit), nullptr, false, UikitComponentNames::fieldPad
+	);
 
 	return result;
 }

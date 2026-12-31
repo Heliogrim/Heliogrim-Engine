@@ -1260,4 +1260,246 @@ namespace hg::test {
 		tick(window);
 		EXPECT_EQ(valueText()->getText(), "Search");
 	}
+
+	/**/
+
+	class SearchFieldFixture :
+		public InputTextFixture {
+	public:
+		sptr<uikit::SearchField> search;
+		Vector<String> calls;
+
+	public:
+		void SetUp() override {
+			RouterFixture::SetUp();
+			search = uikit::makeSearchField("Search");
+			search->onSearch = [this](StringView text_) { calls.emplace_back(text_); };
+			input = search;
+			mount(search);
+			router.focus(window, search);
+		}
+	};
+
+	using SearchField = SearchFieldFixture;
+
+	TEST_F(SearchField, ReportsEveryEdit) {
+		text("a");
+		text("b");
+		key(key::backspace);
+
+		EXPECT_EQ(calls, (Vector<String> { "a", "ab", "a" }));
+	}
+
+	TEST_F(SearchField, PasteReportsOnce) {
+		engine::core::Modules modules {};
+		CompositionPlatform platform {};
+		modules.addRootModule(static_cast<ref<engine::Platform>>(platform));
+
+		platform.clipboard = "abc";
+		key('v', mod::ctrl);
+		modules.removeRootModule(static_cast<ref<engine::Platform>>(platform));
+
+		EXPECT_EQ(calls, (Vector<String> { "abc" }));
+	}
+
+	TEST_F(SearchField, CommitReportsNothing) {
+		text("a");
+		text("b");
+		key(key::enter);
+
+		EXPECT_EQ(calls.size(), 2uz);
+		EXPECT_EQ(search->edit().text(), "ab");
+		EXPECT_EQ(search->value(), "ab");
+	}
+
+	TEST_F(SearchField, EscapeClearsAndStays) {
+		text("ab");
+
+		EXPECT_EQ(key(key::escape).response, EventResponse::eConsumed);
+		EXPECT_EQ(calls, (Vector<String> { "ab", "" }));
+		EXPECT_EQ(search->edit().text(), "");
+		EXPECT_TRUE(search->state().isFocus());
+	}
+
+	TEST_F(SearchField, EscapeCancelsACompositionFirst) {
+		text("ab");
+		router.route(window, ::hg::engine::input::event::TextInputEvent { String { "ka" }, true });
+		key(key::escape);
+
+		EXPECT_TRUE(search->edit().composition().empty());
+		EXPECT_EQ(search->edit().text(), "ab");
+		EXPECT_EQ(calls, (Vector<String> { "ab" }));
+	}
+
+	TEST_F(SearchField, SecondEscapeLeaves) {
+		text("ab");
+		key(key::escape);
+		key(key::escape);
+
+		EXPECT_FALSE(search->state().isFocus());
+		EXPECT_EQ(calls.size(), 2uz);
+	}
+
+	// The text was deleted by hand, so Escape must not bring the committed one back behind the listener
+	TEST_F(SearchField, EscapeNeverRestoresACommittedText) {
+		text("a");
+		key(key::enter);
+		key(key::backspace);
+		key(key::escape);
+		tick(window);
+
+		EXPECT_FALSE(search->state().isFocus());
+		EXPECT_EQ(search->edit().text(), "");
+		EXPECT_EQ(search->value(), "");
+		EXPECT_EQ(calls, (Vector<String> { "a", "" }));
+	}
+
+	TEST_F(SearchField, ClearsCommittedText) {
+		auto changes = 0u;
+		discard = search->onInputChange([&changes](const auto&) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+		text("ab");
+		key(key::enter);
+		ASSERT_EQ(changes, 1u);
+		calls.clear();
+
+		search->clear();
+		search->tick();
+
+		EXPECT_EQ(search->edit().text(), "");
+		EXPECT_EQ(search->value(), "");
+		EXPECT_EQ(valueText()->getText(), "Search");
+		EXPECT_EQ(calls, (Vector<String> { "" }));
+		EXPECT_EQ(changes, 1u);
+	}
+
+	TEST_F(SearchField, ListenerWhichBlursLeavesNoCaret) {
+		search->onSearch = [this](StringView) { router.blur(window); };
+
+		text("a");
+
+		EXPECT_FALSE(valueText()->editMarks().has_value());
+	}
+
+	TEST_F(SearchField, ListenerMayDropTheFieldOnClear) {
+		auto field = uikit::makeSearchField("Search");
+		auto token = make_sptr<u32>(0u);
+		const auto watch = wptr<u32> { token };
+		auto alive = false;
+		field->onSearch = [&field, &watch, &alive, token = std::move(token)](StringView) {
+			// Locals, the closure may be gone after the reset
+			const auto& watched = watch;
+			auto& result = alive;
+			field.reset();
+			result = not watched.expired();
+		};
+
+		field->clear();
+
+		EXPECT_TRUE(alive);
+	}
+
+	TEST_F(SearchField, ClearSettlesARejectedText) {
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<String::size_type> { 3uz, 8uz });
+		text("a");
+		key(key::enter);
+		ASSERT_TRUE(input->styleStates() & InteractiveStateFlagBits::eInvalid);
+
+		search->clear();
+
+		EXPECT_FALSE(input->styleStates() & InteractiveStateFlagBits::eInvalid);
+	}
+
+	TEST_F(SearchField, DisableReportsTheShownText) {
+		text("a");
+		calls.clear();
+
+		search->disable();
+
+		EXPECT_EQ(calls, (Vector<String> { "" }));
+	}
+
+	TEST_F(SearchField, ReadOnlyReportsTheShownText) {
+		text("a");
+		calls.clear();
+
+		search->setReadOnly(true);
+		search->setReadOnly(false);
+
+		EXPECT_EQ(calls, (Vector<String> { "" }));
+	}
+
+	TEST_F(SearchField, EscapeDoesNothingWhileReadOnlyOrDisabled) {
+		text("ab");
+		key(key::enter);
+		calls.clear();
+
+		search->setReadOnly(true);
+		key(key::escape);
+		EXPECT_EQ(search->edit().text(), "ab");
+		EXPECT_EQ(search->value(), "ab");
+
+		search->setReadOnly(false);
+		search->disable();
+		key(key::escape);
+		EXPECT_EQ(search->edit().text(), "ab");
+		EXPECT_EQ(search->value(), "ab");
+		EXPECT_TRUE(calls.empty());
+	}
+
+	TEST_F(SearchField, DisableAndReadOnlyReportNothingWhileEmpty) {
+		search->setReadOnly(true);
+		search->setReadOnly(false);
+		search->disable();
+
+		EXPECT_TRUE(calls.empty());
+	}
+
+	TEST_F(SearchField, DisableAndReadOnlyReportNothingForACommittedText) {
+		text("ab");
+		key(key::enter);
+		calls.clear();
+
+		search->setReadOnly(true);
+		search->setReadOnly(false);
+		search->disable();
+
+		EXPECT_EQ(search->edit().text(), "ab");
+		EXPECT_TRUE(calls.empty());
+	}
+
+	TEST_F(SearchField, CutReportsOnce) {
+		engine::core::Modules modules {};
+		CompositionPlatform platform {};
+		modules.addRootModule(static_cast<ref<engine::Platform>>(platform));
+		text("a");
+		key('a', mod::ctrl);
+		calls.clear();
+
+		key('x', mod::ctrl);
+		modules.removeRootModule(static_cast<ref<engine::Platform>>(platform));
+
+		EXPECT_EQ(calls, (Vector<String> { "" }));
+	}
+
+	TEST_F(SearchField, UndoAndRedoReportOnceEach) {
+		text("a");
+		calls.clear();
+
+		key('z', mod::ctrl);
+		key('y', mod::ctrl);
+
+		EXPECT_EQ(calls, (Vector<String> { "", "a" }));
+	}
+
+	TEST_F(SearchField, CommittedCompositionReportsOnce) {
+		router.route(window, ::hg::engine::input::event::TextInputEvent { String { "ka" }, true });
+		EXPECT_TRUE(calls.empty());
+
+		text("ka");
+
+		EXPECT_EQ(calls, (Vector<String> { "ka" }));
+	}
 }

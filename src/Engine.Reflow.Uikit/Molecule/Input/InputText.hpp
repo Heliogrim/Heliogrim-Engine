@@ -114,9 +114,11 @@ namespace hg::engine::reflow::uikit {
 
 		void settleEdit() override;
 
-	private:
-		void onEdited();
+	protected:
+		// Every edit of the user ends up here
+		virtual void onEdited();
 
+	private:
 		// The text the edit model holds while pristine: empty while mixed
 		[[nodiscard]] String shownText() const;
 
