@@ -982,6 +982,42 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		label(Names::sectionChevron, chevron(n.n8), n.n11);
 		label(Names::advancedTitle, title(n.n9), n.n9);
 		label(Names::advancedChevron, chevron(n.n9), n.n9);
+
+		{
+			auto frame = surface(clear, 0.F);
+			fixedSize(frame, t.size.treePopupWidth, t.size.treePopupHeight);
+			theme.addComponentStyle(Names::componentTree, ::hg::move(frame));
+
+			auto content = surface(clear, 0.F);
+			const auto pad = t.size.treePopupPad;
+			content.box.with<attr::BoxLayout::padding>(Padding { pad, pad, pad, pad });
+			content.box.with<attr::BoxLayout::widthGrow>(1.F);
+			content.box.with<attr::BoxLayout::heightGrow>(1.F);
+			theme.addComponentStyle(Names::componentTreeContent, ::hg::move(content));
+			addSpace(theme, clear, Names::componentTreeGap, None, t.size.treePopupGap);
+
+			auto glyph = chevron(n.n9);
+			fixedSize(glyph, t.size.foldChevron, t.size.listRow);
+			theme.addComponentStyle(Names::componentTreeChevron, ::hg::move(glyph));
+
+			const auto line = [&](const StringView name_, auto color_) {
+				auto style = text(
+					font_,
+					t.type.secondary,
+					TextAlign::eMiddleLeft,
+					color_,
+					attr::TextEllipse::end,
+					ReflowWrap::eNoWrap
+				);
+				// `color_` makes the style dependent
+				style.box.template with<attr::BoxLayout::padding>(Padding {});
+				fixedSize(style, None, t.size.listRow);
+				theme.addComponentStyle(name_, ::hg::move(style));
+			};
+			line(Names::componentTreeLabel, n.n11);
+			line(Names::componentTreeDim, n.n9);
+			line(Names::componentTreeEmpty, n.n9);
+		}
 		const auto trailing = [&](const StringView name_) {
 			theme.addComponentStyle(
 				name_,
@@ -1004,6 +1040,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 
 		addSpace(theme, clear, Names::foldGap, t.size.foldGap, None);
 		addSpace(theme, clear, Names::foldChevronSlot, t.size.foldChevron, None);
+		addSpace(theme, clear, Names::componentTreeRowPad, t.size.treeRowPadX, None);
 		addSpace(theme, clear, Names::sectionFootPad, None, t.size.sectionGapBelow);
 
 		auto line = surface(n.n6, 0.F);
