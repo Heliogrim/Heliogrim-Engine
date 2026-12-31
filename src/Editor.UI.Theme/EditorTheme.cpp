@@ -240,23 +240,23 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 
 		const auto badgePad = Padding { sz.badgePadX, sz.badgePadY, sz.badgePadX, sz.badgePadY };
 		for (const auto& [keys, fill, color] : std::array<std::tuple<uikit::LabelKeys, engine::color, engine::color>, 5> {
-			     std::tuple { uikit::badgeKeys(uikit::Tone::eNeutral), n.n5, n.n10 },
-			     std::tuple { uikit::badgeKeys(uikit::Tone::eBad), b.badFill, b.badText },
-			     std::tuple { uikit::badgeKeys(uikit::Tone::eWarn), b.warnFill, b.warnText },
-			     std::tuple { uikit::badgeKeys(uikit::Tone::eOk), b.okFill, b.okText },
-			     std::tuple { uikit::badgeKeys(uikit::Tone::eInfo), b.infoFill, t.frost.v300 }
-		     }) {
+				std::tuple { uikit::badgeKeys(uikit::Tone::eNeutral), n.n5, n.n10 },
+				std::tuple { uikit::badgeKeys(uikit::Tone::eBad), b.badFill, b.badText },
+				std::tuple { uikit::badgeKeys(uikit::Tone::eWarn), b.warnFill, b.warnText },
+				std::tuple { uikit::badgeKeys(uikit::Tone::eOk), b.okFill, b.okText },
+				std::tuple { uikit::badgeKeys(uikit::Tone::eInfo), b.infoFill, t.frost.v300 }
+		}) {
 			theme.addComponentStyle(keys.surface, surface(fill, t.radius.badge));
 			theme.addComponentStyle(keys.text, paddedText(font_, t.type.badge, TextAlign::eMiddleCenter, color, badgePad));
 		}
 
 		for (const auto& [key, color] : std::array<std::pair<StringView, engine::color>, 5> {
-			     std::pair { uikit::dotKey(uikit::Tone::eNeutral), n.n8 },
-			     std::pair { uikit::dotKey(uikit::Tone::eOk), t.semantic.success },
-			     std::pair { uikit::dotKey(uikit::Tone::eWarn), t.semantic.warning },
-			     std::pair { uikit::dotKey(uikit::Tone::eBad), t.semantic.danger },
-			     std::pair { uikit::dotKey(uikit::Tone::eInfo), t.frost.v500 }
-		     }) {
+				std::pair { uikit::dotKey(uikit::Tone::eNeutral), n.n8 },
+				std::pair { uikit::dotKey(uikit::Tone::eOk), t.semantic.success },
+				std::pair { uikit::dotKey(uikit::Tone::eWarn), t.semantic.warning },
+				std::pair { uikit::dotKey(uikit::Tone::eBad), t.semantic.danger },
+				std::pair { uikit::dotKey(uikit::Tone::eInfo), t.frost.v500 }
+		}) {
 			auto dot = surface(color, sz.dot / 2.F);
 			fixedSize(dot, sz.dot, sz.dot);
 			dot.box.with<attr::BoxLayout::widthShrink>(0.F);
@@ -278,20 +278,26 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 
 		using NoticeRow = std::tuple<uikit::LabelKeys, engine::color, engine::color, engine::color>;
 		for (const auto& [keys, fill, border, color] : std::array<NoticeRow, 4> {
-			     std::tuple {
-				     uikit::noticeKeys(uikit::Tone::eWarn), withAlpha(t.semantic.warning, t.tint.noticeWarnFill),
-				     withAlpha(t.semantic.warning, t.tint.noticeWarnBorder), b.warnText
-			     },
-			     std::tuple {
-				     uikit::noticeKeys(uikit::Tone::eBad), withAlpha(t.semantic.danger, t.tint.noticeBadFill),
-				     withAlpha(t.semantic.danger, t.tint.noticeBadBorder), b.badText
-			     },
-			     std::tuple {
-				     uikit::noticeKeys(uikit::Tone::eInfo), withAlpha(t.frost.v500, t.tint.noticeInfoFill),
-				     withAlpha(t.frost.v500, t.tint.noticeInfoBorder), t.frost.v300
-			     },
-			     std::tuple { uikit::noticeKeys(uikit::Tone::eGrey), n.n4, n.n6, n.n10 }
-		     }) {
+				std::tuple {
+					uikit::noticeKeys(uikit::Tone::eWarn),
+					withAlpha(t.semantic.warning, t.tint.noticeWarnFill),
+					withAlpha(t.semantic.warning, t.tint.noticeWarnBorder),
+					b.warnText
+				},
+				std::tuple {
+					uikit::noticeKeys(uikit::Tone::eBad),
+					withAlpha(t.semantic.danger, t.tint.noticeBadFill),
+					withAlpha(t.semantic.danger, t.tint.noticeBadBorder),
+					b.badText
+				},
+				std::tuple {
+					uikit::noticeKeys(uikit::Tone::eInfo),
+					withAlpha(t.frost.v500, t.tint.noticeInfoFill),
+					withAlpha(t.frost.v500, t.tint.noticeInfoBorder),
+					t.frost.v300
+				},
+				std::tuple { uikit::noticeKeys(uikit::Tone::eGrey), n.n4, n.n6, n.n10 }
+			}) {
 			theme.addComponentStyle(keys.surface, surface(fill, t.radius.notice, border));
 			theme.addComponentStyle(
 				keys.text, text(font_, t.type.secondary, TextAlign::eTopLeft, color, 0uL, ReflowWrap::eWrap)
@@ -471,11 +477,11 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 	theme.addComponentStyle(uikit::UikitComponentNames::toastError, surface(n.n2, 10.F, n.n7));
 	// The icon placeholders size themselves; the toast card pins the same size on its own icon.
 	for (const auto& [key, color] : std::array<std::pair<StringView, engine::color>, 4> {
-		     std::pair { uikit::UikitComponentNames::toastInfoIcon, t.semantic.info },
-		     std::pair { uikit::UikitComponentNames::toastSuccessIcon, t.semantic.success },
-		     std::pair { uikit::UikitComponentNames::toastWarningIcon, t.semantic.warning },
-		     std::pair { uikit::UikitComponentNames::toastErrorIcon, t.semantic.danger }
-	     }) {
+			std::pair { uikit::UikitComponentNames::toastInfoIcon, t.semantic.info },
+			std::pair { uikit::UikitComponentNames::toastSuccessIcon, t.semantic.success },
+			std::pair { uikit::UikitComponentNames::toastWarningIcon, t.semantic.warning },
+			std::pair { uikit::UikitComponentNames::toastErrorIcon, t.semantic.danger }
+	}) {
 		auto icon = surface(color, t.radius.checkbox);
 		fixedSize(icon, t.size.toastIcon, t.size.toastIcon);
 		theme.addComponentStyle(key, ::hg::move(icon));
@@ -488,9 +494,10 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 
 		// Spacers inside the button row: the kit has no padding or gap of its own, the theme sizes them here.
 		for (const auto& [key, width] : std::array<std::pair<StringView, f32>, 3> {
-			     std::pair { Names::buttonPad, t.size.buttonPad }, std::pair { Names::buttonPadSmall, t.size.buttonPadSmall },
-			     std::pair { Names::buttonIconGap, t.size.buttonIconGap }
-		     }) {
+			std::pair { Names::buttonPad, t.size.buttonPad },
+			std::pair { Names::buttonPadSmall, t.size.buttonPadSmall },
+			std::pair { Names::buttonIconGap, t.size.buttonIconGap }
+		}) {
 			auto spacer = surface(clear, 0.F);
 			fixedSize(spacer, width, None);
 			theme.addComponentStyle(key, ::hg::move(spacer));
