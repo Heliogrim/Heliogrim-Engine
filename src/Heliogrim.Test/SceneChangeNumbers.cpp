@@ -1226,4 +1226,106 @@ namespace hg::test {
 			ASSERT_FALSE(isNewer(root.transformChanged(), seen, now())) << step;
 		}
 	}
+
+	TEST_F(SceneChangeNumbers, WhatACallbackWritesIsReportedByTheNextRead) {
+		auto& first = cameraOf(_actors[0]);
+		auto& later = cameraOf(_actors[1]);
+		ChangeCursor cursor { wish<HierarchyComponent>() };
+		(void)visit(cursor);
+
+		(void)registry().closeChanges();
+		first.setLocalTransform(scaled(2.F));
+		(void)registry().closeChanges();
+		registry().forEachChanged(
+			cursor,
+			[&](ref<HierarchyComponent> component_, ChangeKinds) {
+				if (&component_ == &first) {
+					later.setLocalTransform(scaled(2.F));
+				}
+			}
+		);
+
+		const auto next = visit(cursor);
+		EXPECT_NE(std::ranges::find(next, &later, &Visit::component), next.end());
+	}
+
+	TEST_F(SceneChangeNumbers, WhatACallbackWritesLosesNoOtherChangeOfItsActor) {
+		// Its place is on the page of the actor below and before it, so one search finds both before its callback.
+		auto& earlier = *pooledActor(_domain)->addComponent<HierarchyComponent>();
+		auto* const actor = pooledActor(_domain);
+		// The callback writes a value, which does not spread to the child as a transform would.
+		auto& written = *actor->addComponent<WishStub>();
+		auto& changed = addChild(actor, written);
+		for (u32 index = 0u; index < engine::acs::NumberPage::groupSize; ++index) {
+			(void)addChild(actor, written);
+		}
+		// More components than a group holds: their places are shared, so only the actor tells which were changed.
+		ASSERT_GT(actor->getComponents().size(), engine::acs::NumberPage::groupSize);
+		ASSERT_EQ(*actor->getComponents().begin(), &written);
+
+		ChangeCursor cursor { wish<HierarchyComponent>() };
+		(void)visit(cursor);
+
+		(void)registry().closeChanges();
+		earlier.setLocalTransform(scaled(2.F));
+		changed.setLocalTransform(scaled(2.F));
+		(void)registry().closeChanges();
+
+		Vector<ptr<const HierarchyComponent>> seen {};
+		registry().forEachChanged(
+			cursor,
+			[&](ref<HierarchyComponent> component_, ChangeKinds) {
+				if (&component_ == &earlier) {
+					EXPECT_TRUE(seen.empty());
+					written.look();
+				}
+				seen.push_back(&component_);
+			}
+		);
+		for (const auto& visit_ : visit(cursor)) {
+			seen.push_back(visit_.component);
+		}
+		EXPECT_NE(std::ranges::find(seen, &earlier), seen.end());
+		EXPECT_NE(std::ranges::find(seen, &changed), seen.end());
+	}
+
+	TEST_F(SceneChangeNumbers, WhatACallbackWritesBehindAChangedComponentIsNotLost) {
+		auto& earlier = *pooledActor(_domain)->addComponent<HierarchyComponent>();
+		auto* const actor = pooledActor(_domain);
+		auto& changed = *actor->addComponent<WishStub>();
+		// Its hit comes after the one of `changed`, and it has a closed change of its own.
+		auto& written = stubBelow(actor, changed);
+		for (u32 index = 0u; index < engine::acs::NumberPage::groupSize; ++index) {
+			(void)addChild(actor, changed);
+		}
+		ASSERT_GT(actor->getComponents().size(), engine::acs::NumberPage::groupSize);
+		ASSERT_EQ(*actor->getComponents().begin(), &changed);
+
+		ChangeCursor cursor { wish<HierarchyComponent>() };
+		(void)visit(cursor);
+
+		(void)registry().closeChanges();
+		earlier.setLocalTransform(scaled(2.F));
+		changed.look();
+		written.look();
+		(void)registry().closeChanges();
+
+		Vector<ptr<const HierarchyComponent>> first {};
+		registry().forEachChanged(
+			cursor,
+			[&](ref<HierarchyComponent> component_, ChangeKinds) {
+				if (&component_ == &earlier) {
+					EXPECT_TRUE(first.empty());
+					written.look();
+				}
+				first.push_back(&component_);
+			}
+		);
+		const auto next = visit(cursor);
+
+		EXPECT_EQ(std::ranges::count(first, &earlier), 1);
+		EXPECT_EQ(std::ranges::count(first, &changed), 1);
+		EXPECT_EQ(std::ranges::count(first, &written), 1);
+		EXPECT_NE(std::ranges::find(next, &written, &Visit::component), next.end());
+	}
 }
