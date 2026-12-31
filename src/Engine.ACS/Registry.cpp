@@ -23,9 +23,6 @@ namespace {
 
 	[[nodiscard]] ptr<Actor> actorAt(const ptr<std::byte> slot_, ref<const ActorClass> class_) noexcept;
 
-	/** Of an actor's components with a newer number only the first one visits the actor. */
-	[[nodiscard]] bool leadsChange(ref<const HierarchyComponent> component_, const ChangeNumber seen_, const ChangeNumber now_) noexcept;
-
 	// `changed_` is scratch, kept by the caller so that visiting an actor does not allocate.
 	// A template, because the entry type is private to the cursor.
 	template <typename Changed_>
@@ -277,6 +274,9 @@ void Registry::forEachChanged(
 	const auto unread = ChangeNumber { now.value - (changeWindow + 2uLL) };
 	const auto seen = cursor_._read ? cursor_._seen : unread;
 	std::array<NumberHit, NumberPage::capacity> hits;
+	// A shared actor is visited at its first hit: electing one from the numbers would see a callback's writes.
+	CompactSet<ptr<const Actor>> visited {};
+	ptr<const Actor> last = nullptr;
 	for (const auto& [id, domain] : _domains) {
 		if (id == volatileDomain) {
 			continue;
@@ -296,9 +296,10 @@ void Registry::forEachChanged(
 				if (not hit.shared) {
 					fn_(*hit.component, hit.kinds);
 
-				} else if (leadsChange(*hit.component, seen, now)) {
+				} else if (const auto* const owner = hit.component->getOwner(); owner != last && visited.insert(owner).second) {
+					last = owner;
 					visitChanged(
-						*hit.component->getOwner(),
+						*owner,
 						domain->numbers,
 						cursor_._reader,
 						seen,
@@ -387,23 +388,6 @@ namespace {
 	[[nodiscard]] ptr<Actor> actorAt(const ptr<std::byte> slot_, ref<const ActorClass> class_) noexcept {
 		// See the shortcut in ArchetypeDefinition: the Actor base sits at offset 0 of the archetype type.
 		return std::launder(reinterpret_cast<ptr<Actor>>(slot_ + class_.desc().actorOffset));
-	}
-
-	bool leadsChange(
-		ref<const HierarchyComponent> component_,
-		const ChangeNumber seen_,
-		const ChangeNumber now_
-	) noexcept {
-		for (const auto* const at : component_.getOwner()->getComponents()) {
-			if (not NumberStore::hasPlace(*at)) {
-				continue;
-			}
-
-			if (isNewer(at->transformChanged(), seen_, now_) || isNewer(at->valueChanged(), seen_, now_)) {
-				return at == &component_;
-			}
-		}
-		return false;
 	}
 
 	template <typename Changed_>

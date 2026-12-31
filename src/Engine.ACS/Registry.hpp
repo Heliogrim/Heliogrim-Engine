@@ -459,7 +459,8 @@ namespace hg::engine::acs {
 		 * Reports what changed since the last call with this cursor, parents before children, each once.
 		 * Only what its reader wants; all of that the first time.
 		 * Reads numbers only: a callback must know the component as its own before it reads a value, as other scenes'
-		 * actors are visited too. The callback must not create, move or destroy actors.
+		 * actors are visited too. The callback must not create, move or destroy actors or components.
+		 * What a callback writes is reported by the next read, and may already be by this one.
 		 * A parent in another actor does not count: its change does not visit the child, and the child may come first.
 		 * A change on a component of the child's own actor does visit that actor, and then the foreign parent counts.
 		 * Sync points only: no writer runs.
