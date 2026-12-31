@@ -50,6 +50,33 @@ namespace ReflowModule {
 		EXPECT_EQ(window->getFocusTarget(), c);
 	}
 
+	TEST_F(RouterFixture, PopupContentRunsBindings) {
+		auto signal = Signal<String> { String { "first" } };
+		u32 calls = 0u;
+		String seen {};
+		const auto text = make_sptr<uikit::Text>();
+		bindSlot<attr::TextData::text>(*text, signal.source());
+		watch(*text, "test", signal.source(), [&](ref<const String> value_) {
+			++calls;
+			seen = value_;
+		});
+
+		const auto handle = router.openPopup(window, text, below(c), c, None, []() {});
+		runBindings();
+		ASSERT_EQ(text->get<attr::TextData::text>(), String { "first" });
+
+		signal.set(String { "second" });
+		runBindings();
+		EXPECT_EQ(text->get<attr::TextData::text>(), String { "second" });
+		EXPECT_EQ(seen, String { "second" });
+
+		router.closePopup(handle);
+		const auto before = calls;
+		signal.set(String { "third" });
+		runBindings();
+		EXPECT_EQ(calls, before);
+	}
+
 	TEST_F(RouterFixture, PopupOutsideClickClosesAndIsConsumed) {
 		bool closed = false;
 		const auto p = popupLeaf("p", &log);
