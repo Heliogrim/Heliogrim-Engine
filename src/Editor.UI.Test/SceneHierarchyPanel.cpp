@@ -3,6 +3,7 @@
 /**/
 
 #include <Engine.Common/__macro.hpp>
+#include <Engine.Common/Functional/FnRef.hpp>
 #include <Engine.Reflow.Test/TestWindowManager.hpp>
 #include <Heliogrim.Test/SpawnEngine.hpp>
 #include <Heliogrim.Test/TestSupport.hpp>
@@ -200,7 +201,11 @@ namespace hg::test {
 		}
 
 		/* Opens the context menu of the row and clicks the item at the end of the path, `between_` runs while the menu is open. */
-		void pick(std::string_view label_, const std::vector<std::string_view>& path_, const std::function<void()>& between_ = {}) {
+		void pick(
+			std::string_view label_,
+			const std::vector<std::string_view>& path_,
+			const FnRef<void()> between_ = [] {}
+		) {
 			auto builder = eui::MenuBuilder {};
 			ASSERT_EQ(openRowMenu(label_, builder), EventResponse::eHandled);
 			const auto menu = builder.construct();
@@ -223,13 +228,11 @@ namespace hg::test {
 			const auto at = middleOf(item);
 			const auto hit = WindowManager::get()->hitPath(menuHost.window, math::vec2 { at });
 			ASSERT_NE(std::ranges::find(hit, item), hit.end()) << "the item is covered";
-			if (between_) {
-				between_();
-			}
+			between_();
 			clickAt(menuHost, at);
 		}
 
-		void remove(std::string_view label_, const std::function<void()>& between_ = {}) {
+		void remove(std::string_view label_, const FnRef<void()> between_ = [] {}) {
 			pick(label_, { "Remove" }, between_);
 		}
 	};
