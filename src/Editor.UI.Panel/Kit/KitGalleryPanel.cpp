@@ -296,8 +296,12 @@ namespace {
 				auto row = makeRow();
 
 				for (const auto state : {
-					     GalleryState::eIdle, GalleryState::eHover, GalleryState::ePress, GalleryState::eFocus, GalleryState::eDisabled
-				     }) {
+						GalleryState::eIdle,
+						GalleryState::eHover,
+						GalleryState::ePress,
+						GalleryState::eFocus,
+						GalleryState::eDisabled
+				}) {
 					auto box = makeCheckbox(style, "Label", check);
 					applyState(*box, state);
 					row->addChild(::hg::move(box));
