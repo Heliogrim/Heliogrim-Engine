@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PropertySection.hpp"
+#include "SubjectState.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.ACS;
@@ -32,16 +33,27 @@ namespace hg::editor::ui {
 			ref<const sptr<engine::reflow::Widget>> panel_
 		);
 
+		/* Shows another subject than the selected one, the selection stays. Settles like changeSubject. */
+		void show(ref<const engine::acs::ComponentKey> key_, ref<const sptr<engine::reflow::Widget>> panel_);
+
+		[[nodiscard]] engine::reflow::Source<engine::acs::ComponentKey> shown() const;
+
+		/* Whether the shown subject still exists, polled. */
+		[[nodiscard]] engine::reflow::Source<SubjectState> state() const;
+
 		/* The sections of the subject, polled. The list may outlive the model. */
 		[[nodiscard]] sptr<PropertySectionList> sections() const;
 
-		/* Name and type of the subject, polled; both empty without one. */
-		[[nodiscard]] engine::reflow::Source<String> subjectName() const;
+		/* Name and type of the actor of the subject, polled; both empty without one. */
+		[[nodiscard]] engine::reflow::Source<String> actorName() const;
 
-		[[nodiscard]] engine::reflow::Source<String> subjectType() const;
+		[[nodiscard]] engine::reflow::Source<String> actorType() const;
 	};
 
 	/**/
 
-	[[nodiscard]] extern UniquePtr<PropertyModel> makePropertyModel(SharedPtr<service::PropertyService> service_);
+	/* The key of the actor which holds the subject of the key. */
+	[[nodiscard]] extern engine::acs::ComponentKey actorKeyOf(ref<const engine::acs::ComponentKey> key_);
+
+	[[nodiscard]] extern SharedPtr<PropertyModel> makePropertyModel(SharedPtr<service::PropertyService> service_);
 }

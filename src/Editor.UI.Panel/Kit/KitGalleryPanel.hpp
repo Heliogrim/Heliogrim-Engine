@@ -9,7 +9,9 @@ import Engine.Reflow.Uikit;
 namespace hg::editor::ui {
 	/**
 	 * Debug panel: every uikit primitive in every state; hover, press and focus are forced, disabled goes through setEnabled.
-	 * The live tooltip sample attaches to the given service.
+	 * The tooltips of the samples and of the panel head attach to the given service.
 	 */
-	[[nodiscard]] extern sptr<engine::reflow::Widget> makeKitGalleryPanel(ref<engine::reflow::uikit::TooltipService> tooltips_);
+	[[nodiscard]] extern sptr<engine::reflow::Widget> makeKitGalleryPanel(
+		ref<const sptr<engine::reflow::uikit::TooltipService>> tooltips_
+	);
 }

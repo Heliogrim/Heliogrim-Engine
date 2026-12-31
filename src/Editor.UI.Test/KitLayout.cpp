@@ -830,7 +830,7 @@ namespace hg::test {
 
 		ctx.localSize = math::vec2 { 800.F, 600.F };
 
-		auto service = uikit::TooltipService {};
+		const auto service = make_sptr<uikit::TooltipService>();
 		auto gallery = editor::ui::makeKitGalleryPanel(service);
 		mount(gallery);
 
@@ -1060,7 +1060,7 @@ namespace hg::test {
 
 	TEST_F(KitLayout, GalleryShowsEveryFormControl) {
 		ctx.localSize = math::vec2 { 800.F, 600.F };
-		auto service = uikit::TooltipService {};
+		const auto service = make_sptr<uikit::TooltipService>();
 		auto gallery = editor::ui::makeKitGalleryPanel(service);
 
 		mount(gallery);
@@ -1192,7 +1192,7 @@ namespace hg::test {
 
 	TEST_F(KitLayout, GalleryAreaOpensTheExampleContextMenu) {
 		ctx.localSize = math::vec2 { 800.F, 600.F };
-		auto service = uikit::TooltipService {};
+		const auto service = make_sptr<uikit::TooltipService>();
 		auto gallery = editor::ui::makeKitGalleryPanel(service);
 		mount(gallery);
 		auto all = Vector<sptr<Widget>> {};
@@ -1231,7 +1231,7 @@ namespace hg::test {
 	TEST_F(KitLayout, FieldsWithoutValueKeepTheSizeOfFilledOnes) {
 		// arrange
 		ctx.localSize = math::vec2 { 800.F, 600.F };
-		auto service = uikit::TooltipService {};
+		const auto service = make_sptr<uikit::TooltipService>();
 		auto gallery = editor::ui::makeKitGalleryPanel(service);
 
 		// act
@@ -1271,7 +1271,7 @@ namespace hg::test {
 		using Names = uikit::UikitComponentNames;
 		const auto& sz = editor::ui::editorTokens.size;
 		ctx.localSize = math::vec2 { 800.F, 600.F };
-		auto service = uikit::TooltipService {};
+		const auto service = make_sptr<uikit::TooltipService>();
 		auto gallery = editor::ui::makeKitGalleryPanel(service);
 
 		// act
@@ -1312,7 +1312,7 @@ namespace hg::test {
 	TEST_F(KitLayout, FormRowsKeepTheirSizeOnHoverAndFocus) {
 		using enum InteractiveStateFlagBits;
 		ctx.localSize = math::vec2 { 800.F, 600.F };
-		auto service = uikit::TooltipService {};
+		const auto service = make_sptr<uikit::TooltipService>();
 		auto gallery = editor::ui::makeKitGalleryPanel(service);
 		const auto provider = mount(gallery);
 		auto all = Vector<sptr<Widget>> {};
@@ -1352,10 +1352,10 @@ namespace hg::test {
 
 	TEST_F(KitLayout, DisabledFieldShowsTooltip) {
 		using namespace std::chrono_literals;
-		auto service = uikit::TooltipService {};
+		const auto service = make_sptr<uikit::TooltipService>();
 		auto gallery = editor::ui::makeKitGalleryPanel(service);
 		const auto mounted = mountWindow(gallery);
-		mounted->router.addObserver(&service);
+		mounted->router.addObserver(service.get());
 		auto all = Vector<sptr<Widget>> {};
 		collect(gallery, all);
 		const auto rows = allOf<uikit::FieldRow>(sectionOf(all, "Disabled and read-only"));
@@ -1365,11 +1365,11 @@ namespace hg::test {
 		// The sentence of the tooltip which hovering the row opens
 		const auto hoverText = [&](ref<const sptr<uikit::FieldRow>> row_) {
 			mounted->hover(Mounted::centerOf(row_));
-			service.tick(now);
-			service.tick(now + 500ms);
+			service->tick(now);
+			service->tick(now + 500ms);
 
 			auto text = String {};
-			if (service.isOpen()) {
+			if (service->isOpen()) {
 				auto tooltip = Vector<sptr<Widget>> {};
 				collect(mounted->window->layers().back()->host.lock(), tooltip);
 				for (const auto& part : allOf<uikit::Text>(tooltip)) {
@@ -1379,7 +1379,7 @@ namespace hg::test {
 
 			mounted->hover(math::vec2 { 799.F, 7999.F });
 			now += 10s;
-			service.tick(now);
+			service->tick(now);
 			return text;
 		};
 
@@ -1392,11 +1392,40 @@ namespace hg::test {
 			EXPECT_EQ(hoverText(rows[i]), i < 7uz ? disabled : readOnly) << i;
 		}
 
-		mounted->router.removeObserver(&service);
+		mounted->router.removeObserver(service.get());
+	}
+
+	TEST_F(KitLayout, GalleryPanelHeadShowsTooltips) {
+		using namespace std::chrono_literals;
+		const auto service = make_sptr<uikit::TooltipService>();
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto mounted = mountWindow(gallery);
+		mounted->router.addObserver(service.get());
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+		const auto buttons = allOf<uikit::ActionButton>(sectionOf(all, "Panel head"));
+		ASSERT_FALSE(buttons.empty());
+
+		mounted->hover(Mounted::centerOf(buttons.front()));
+		auto now = std::chrono::steady_clock::time_point {} + 1000s;
+		service->tick(now);
+		service->tick(now + 500ms);
+
+		ASSERT_TRUE(service->isOpen());
+		auto tooltip = Vector<sptr<Widget>> {};
+		collect(mounted->window->layers().back()->host.lock(), tooltip);
+		auto text = String {};
+		for (const auto& part : allOf<uikit::Text>(tooltip)) {
+			text += part->getText();
+		}
+		EXPECT_EQ(text, "Opening source files is not available yet.");
+
+		service->clear();
+		mounted->router.removeObserver(service.get());
 	}
 
 	TEST_F(KitLayout, CodeLinkCountsOpens) {
-		auto service = uikit::TooltipService {};
+		const auto service = make_sptr<uikit::TooltipService>();
 		auto gallery = editor::ui::makeKitGalleryPanel(service);
 		const auto mounted = mountWindow(gallery);
 		auto all = Vector<sptr<Widget>> {};
@@ -2095,7 +2124,7 @@ namespace hg::test {
 
 	TEST_F(KitLayout, GallerySwappedRowsStartAtTheSamePlace) {
 		// arrange
-		auto service = uikit::TooltipService {};
+		const auto service = make_sptr<uikit::TooltipService>();
 		auto gallery = editor::ui::makeKitGalleryPanel(service);
 		const auto mounted = mountWindow(gallery);
 		const auto textOf = [&gallery](const StringView text_) -> sptr<uikit::Text> {
@@ -2122,7 +2151,7 @@ namespace hg::test {
 
 	TEST_F(KitLayout, GalleryShowsSectionsAndVectorRows) {
 		// arrange
-		auto service = uikit::TooltipService {};
+		const auto service = make_sptr<uikit::TooltipService>();
 		auto gallery = editor::ui::makeKitGalleryPanel(service);
 
 		// act
@@ -2194,7 +2223,7 @@ namespace hg::test {
 		using enum InteractiveStateFlagBits;
 		// arrange
 		ctx.localSize = math::vec2 { 300.F, 4000.F };
-		auto service = uikit::TooltipService {};
+		const auto service = make_sptr<uikit::TooltipService>();
 		auto gallery = editor::ui::makeKitGalleryPanel(service);
 		auto all = Vector<sptr<Widget>> {};
 		collect(gallery, all);
@@ -2276,7 +2305,7 @@ namespace hg::test {
 
 	TEST_F(KitLayout, SwitchingTheMethodKeepsSegmentAndValues) {
 		// arrange
-		auto service = uikit::TooltipService {};
+		const auto service = make_sptr<uikit::TooltipService>();
 		auto gallery = editor::ui::makeKitGalleryPanel(service);
 		const auto mounted = mountWindow(gallery);
 		const auto shown = [&] {
@@ -2351,7 +2380,7 @@ namespace hg::test {
 		// arrange
 		// Picking an entry closes its popup
 		TestWindowManager::install();
-		auto service = uikit::TooltipService {};
+		const auto service = make_sptr<uikit::TooltipService>();
 		auto gallery = editor::ui::makeKitGalleryPanel(service);
 		mount(gallery);
 		auto all = Vector<sptr<Widget>> {};

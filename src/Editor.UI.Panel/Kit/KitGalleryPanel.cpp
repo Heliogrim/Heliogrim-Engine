@@ -5,6 +5,7 @@
 #include <Editor.UI.Theme/EditorTokens.hpp>
 
 #include "../Properties/ComponentTree.hpp"
+#include "../Properties/PropertyHead.hpp"
 
 import Editor.UI;
 import Engine.Common;
@@ -115,12 +116,14 @@ namespace {
 
 	void addComponentTree(ref<VerticalLayout> section_);
 
+	void addPanelHead(ref<VerticalLayout> section_, wptr<TooltipService> tooltips_);
+
 	[[nodiscard]] sptr<VerticalLayout> makeGallerySection(const StringView title_);
 }
 
 /**/
 
-sptr<Widget> editor::ui::makeKitGalleryPanel(ref<TooltipService> tooltips_) {
+sptr<Widget> editor::ui::makeKitGalleryPanel(ref<const sptr<TooltipService>> tooltips_) {
 	auto column = make_sptr<VerticalLayout>();
 	column->set<attr::BoxLayout::widthGrow>(1.F);
 	column->set<attr::BoxLayout::padding>(galleryPadding);
@@ -161,7 +164,7 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<TooltipService> tooltips_) {
 	column->addChild(::hg::move(notices));
 
 	auto tooltips = makeGallerySection("Tooltip");
-	addTooltips(*tooltips, tooltips_);
+	addTooltips(*tooltips, *tooltips_);
 	column->addChild(::hg::move(tooltips));
 
 	auto fields = makeGallerySection("Field states");
@@ -186,7 +189,7 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<TooltipService> tooltips_) {
 	column->addChild(::hg::move(missing));
 
 	auto locked = makeGallerySection("Disabled and read-only");
-	addLockedRows(*locked, tooltips_);
+	addLockedRows(*locked, *tooltips_);
 	column->addChild(::hg::move(locked));
 
 	auto rejected = makeGallerySection("Rejected entry");
@@ -212,6 +215,10 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<TooltipService> tooltips_) {
 	auto dependentRows = makeGallerySection("Dependent rows");
 	addDependentRows(*dependentRows);
 	column->addChild(::hg::move(dependentRows));
+
+	auto panelHead = makeGallerySection("Panel head");
+	addPanelHead(*panelHead, tooltips_);
+	column->addChild(::hg::move(panelHead));
 
 	/**/
 
@@ -1026,6 +1033,14 @@ namespace {
 		auto tree = makeComponentTree();
 		tree->setItems(::hg::move(items), shown);
 		section_.addChild(::hg::move(tree));
+	}
+
+	void addPanelHead(ref<VerticalLayout> section_, wptr<TooltipService> tooltips_) {
+		const auto constant = [](const StringView text_) {
+			auto read = [text = String { text_ }]() -> ref<const String> { return text; };
+			return poll(::hg::move(read), PollRate::eHz4);
+		};
+		section_.addChild(makePropertyHead(constant("Point Light"), constant("Actor"), ::hg::move(tooltips_)));
 	}
 
 	sptr<VerticalLayout> makeGallerySection(const StringView title_) {

@@ -64,7 +64,7 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 		*container,
 		::hg::move(sections_),
 		/* Shared with the sections, which may outlive the controller. */
-		[tooltips = ::hg::move(tooltips_), states = make_sptr<FoldStates>()](
+		[tooltips = tooltips_, states = make_sptr<FoldStates>()](
 		ref<const PropertySectionKey> key_,
 		ref<const sptr<Signal<PropertySection>>> section_
 	) {
@@ -79,7 +79,7 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 	column->set<attr::BoxLayout::widthGrow>(1.F);
 	column->set<attr::BoxLayout::heightGrow>(1.F);
 	column->set<attr::FlexLayout::rowGap>(0.F);
-	column->addChild(makePropertyHead(::hg::move(name_), ::hg::move(type_)));
+	column->addChild(makePropertyHead(::hg::move(name_), ::hg::move(type_), ::hg::move(tooltips_)));
 	column->addChild(clone(container));
 	card->addChild(::hg::move(column));
 

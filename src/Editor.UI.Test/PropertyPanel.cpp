@@ -192,6 +192,21 @@ namespace hg::test {
 
 			return { std::string { name->getText() }, std::string { type->getText() } };
 		}
+
+		[[nodiscard]] sptr<uikit::ActionButton> ideButton() const {
+			const auto name = headText(Names::propertyHeadName);
+			if (name == nullptr) {
+				return nullptr;
+			}
+
+			for (const auto& child : *name->parent()->children()) {
+				if (auto button = Cast<uikit::ActionButton>(child); button != nullptr) {
+					return button;
+				}
+			}
+
+			return nullptr;
+		}
 	};
 
 	class PropertyHead :
@@ -211,6 +226,9 @@ namespace hg::test {
 			return nullptr;
 		}
 	};
+
+	class PropertySubject :
+		public PropertyPanel {};
 
 	TEST_F(CameraFields, AdvancedIsClosedAtFirst) {
 		const auto actor = spawnActor<HierarchyComponent, CameraComponent>();
@@ -700,7 +718,7 @@ namespace hg::test {
 		host->tick();
 		host->tick();
 
-		EXPECT_EQ(head(), (Head { "Bulb", "Point Light" }));
+		EXPECT_EQ(head(), (Head { "Lamp", "Actor" }));
 	}
 
 	TEST_F(PropertyHead, FollowsARename) {
@@ -731,7 +749,7 @@ namespace hg::test {
 		host->tick();
 		host->tick();
 
-		EXPECT_EQ(head(), (Head { "Point Light", "Component" }));
+		EXPECT_EQ(head(), (Head { "Unnamed actor", "Actor" }));
 	}
 
 	TEST_F(PropertyHead, GoesAwayWithTheSelection) {
@@ -758,7 +776,7 @@ namespace hg::test {
 		first->setLabel(ActorLabel { .text = "First" });
 		const auto second = spawnActor<HierarchyComponent, PointLightComponent>();
 		const auto component = componentsOf(second)[1];
-		component->setLabel(ComponentLabel { .text = "Second" });
+		second->setLabel(ActorLabel { .text = "Second" });
 		select(first);
 		ASSERT_EQ(head(), (Head { "First", "Actor" }));
 		model.scene.selected.set({});
@@ -771,7 +789,7 @@ namespace hg::test {
 			host->tick();
 		}
 
-		EXPECT_EQ(head(), (Head { "Second", "Point Light" }));
+		EXPECT_EQ(head(), (Head { "Second", "Actor" }));
 	}
 
 	TEST_F(PropertyHead, LongNameStaysOneLine) {
@@ -799,22 +817,27 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(name->getStyleAttributes().valueOf<attr::TextStyle::fontSize>(), t.type.base);
 		EXPECT_FLOAT_EQ(type->getStyleAttributes().valueOf<attr::TextStyle::fontSize>(), t.type.secondary);
 		EXPECT_FLOAT_EQ(nameLayout.layoutSize.y, oneLine);
-		EXPECT_FLOAT_EQ(nameLayout.layoutOffset.x, t.size.headPadX);
-		EXPECT_FLOAT_EQ(nameLayout.layoutOffset.y, t.size.headPadTop);
+		EXPECT_FLOAT_EQ(nameLayout.layoutOffset.x, t.size.headPadX + t.size.icon + t.size.headGap);
+		EXPECT_NEAR(nameLayout.layoutOffset.y + oneLine * 0.5F, t.size.islandHeader * 0.5F, 0.5F);
 		EXPECT_GT(typeLayout.layoutSize.x, 0.F);
 		EXPECT_FLOAT_EQ(
 			typeLayout.layoutOffset.x,
 			nameLayout.layoutOffset.x + nameLayout.layoutSize.x + t.size.headGap
 		);
-		EXPECT_LE(typeLayout.layoutOffset.x + typeLayout.layoutSize.x, 320.F - t.size.headPadX);
+		const auto& ide = ideButton()->getLayoutState();
+		EXPECT_LE(typeLayout.layoutOffset.x + typeLayout.layoutSize.x, ide.layoutOffset.x);
+		EXPECT_FLOAT_EQ(ide.layoutOffset.x + ide.layoutSize.x, 320.F - t.size.headPadRight);
 
 		const auto container = controller->getView().container.lock();
 		const auto& head = name->parent()->parent()->getLayoutState();
 		const auto& panel = controller->getView().main->getLayoutState();
 		const auto& box = container->getLayoutState();
 		const auto boxBottom = box.layoutOffset.y + box.layoutSize.y;
-		EXPECT_FLOAT_EQ(head.layoutSize.y, t.size.headPadTop + oneLine + t.size.headPadBottom);
-		EXPECT_FLOAT_EQ(box.layoutOffset.y, head.layoutOffset.y + head.layoutSize.y);
+		EXPECT_FLOAT_EQ(head.layoutSize.y, t.size.islandHeader);
+		EXPECT_FLOAT_EQ(
+			box.layoutOffset.y,
+			head.layoutOffset.y + head.layoutSize.y + t.size.border + t.size.headPadBottom
+		);
 		EXPECT_FLOAT_EQ(boxBottom, panel.layoutOffset.y + panel.layoutSize.y);
 
 		const auto last = sections().back();
@@ -828,6 +851,156 @@ namespace hg::test {
 
 		EXPECT_LE(lastBottom(), boxBottom);
 		EXPECT_GT(lastBottom(), box.layoutOffset.y);
+	}
+
+	TEST_F(PropertyHead, NamesTheActorOfASelectedComponent) {
+		const auto actor = spawnActor<HierarchyComponent, PointLightComponent>();
+		actor->setLabel(ActorLabel { .text = "Lamp" });
+
+		model.scene.selected.set(eui::service::keyOf(nmpt<HierarchyComponent> { componentsOf(actor)[1] }));
+		host->tick();
+		host->tick();
+		host->tick();
+
+		EXPECT_EQ(head(), (Head { "Lamp", "Actor" }));
+	}
+
+	TEST_F(PropertyHead, IsAsHighAsAnIslandHeader) {
+		showThemed();
+		select(spawnActor<HierarchyComponent>());
+		host->reflow();
+		const auto name = headText(Names::propertyHeadName);
+		ASSERT_NE(name, nullptr);
+
+		EXPECT_FLOAT_EQ(name->parent()->parent()->getLayoutState().layoutSize.y, eui::editorTokens.size.islandHeader);
+	}
+
+	TEST_F(PropertyHead, IdeButtonSaysWhy) {
+		using namespace std::chrono_literals;
+		auto tooltips = make_sptr<uikit::TooltipService>();
+		controller = eui::makeProperty(
+			{ .editorUiModel = model, .service = properties, .tooltips = tooltips }
+		);
+		showThemed();
+		select(spawnActor<HierarchyComponent>());
+		host->reflow();
+		const auto button = ideButton();
+		ASSERT_NE(button, nullptr);
+		EXPECT_FALSE(button->isEnabled());
+
+		auto router = EventRouter {};
+		router.registerWindow(host->window);
+		router.addObserver(tooltips.get());
+		const auto& layout = button->getLayoutState();
+		router.route(
+			host->window,
+			engine::input::event::MouseMoveEvent {
+				layout.layoutOffset + layout.layoutSize * 0.5F,
+				math::fvec2 { 0.F },
+				0u,
+				0u
+			}
+		);
+		auto now = std::chrono::steady_clock::time_point {} + 1000s;
+		tooltips->tick(now);
+		tooltips->tick(now + 500ms);
+
+		ASSERT_TRUE(tooltips->isOpen());
+		auto text = std::string {};
+		const auto collect = [&](const auto& self_, ref<const sptr<Widget>> root_) -> void {
+			if (const auto part = Cast<uikit::Text>(root_); part != nullptr) {
+				text += part->getText();
+			}
+			for (const auto& child : *root_->children()) {
+				self_(self_, child);
+			}
+		};
+		collect(collect, host->window->layers().back()->host.lock());
+		EXPECT_EQ(text, "Opening source files is not available yet.");
+
+		tooltips->clear();
+		router.removeObserver(tooltips.get());
+	}
+
+	TEST_F(PropertySubject, RemovedComponentShowsTheActor) {
+		/* The twin has what the actor keeps, so its sections are those of the whole actor. */
+		const auto twin = spawnActor<HierarchyComponent, HierarchyComponent>();
+		select(twin);
+		const auto whole = sections().size();
+
+		const auto actor = spawnActor<HierarchyComponent, PointLightComponent, HierarchyComponent>();
+		const auto component = componentsOf(actor)[1];
+		model.scene.selected.set(eui::service::keyOf(nmpt<HierarchyComponent> { component }));
+		host->tick();
+		host->tick();
+		host->tick();
+		ASSERT_NE(sections().size(), whole);
+
+		actor->destroyComponent(*component);
+		host->tick(std::chrono::milliseconds { 300 });
+		host->tick();
+		host->tick();
+
+		auto shown = engine::acs::ComponentKey {};
+		ASSERT_TRUE(controller->getModel().shown().read(shown));
+		EXPECT_TRUE(eui::service::sameSubject(shown, eui::service::keyOf(nmpt<Actor> { actor.get() })));
+		EXPECT_EQ(sections().size(), whole);
+	}
+
+	TEST_F(PropertySubject, ComponentRemovedBeforeThePollShowsTheActor) {
+		const auto actor = spawnActor<HierarchyComponent, HierarchyComponent, HierarchyComponent>();
+		const auto components = componentsOf(actor);
+		model.scene.selected.set(eui::service::keyOf(nmpt<HierarchyComponent> { components[1] }));
+		host->tick();
+		host->tick();
+		host->tick();
+
+		actor->destroyComponent(*components[1]);
+		host->tick(std::chrono::milliseconds { 300 });
+		auto shown = engine::acs::ComponentKey {};
+		ASSERT_TRUE(controller->getModel().shown().read(shown));
+		const auto actorKey = eui::service::keyOf(nmpt<Actor> { actor.get() });
+		ASSERT_TRUE(eui::service::sameSubject(shown, actorKey));
+
+		/* The state was not polled since the fallback, so it still names the removed component. */
+		const auto other = eui::service::keyOf(nmpt<HierarchyComponent> { components[2] });
+		controller->getModel().show(other, controller->getView().main);
+		actor->destroyComponent(*components[2]);
+		host->tick(std::chrono::milliseconds { 300 });
+		host->tick();
+		host->tick();
+
+		ASSERT_TRUE(controller->getModel().shown().read(shown));
+		EXPECT_TRUE(eui::service::sameSubject(shown, actorKey));
+	}
+
+	TEST_F(PropertySubject, TypedTextOfARemovedComponentIsWrittenNowhere) {
+		const auto twin = spawnActor<HierarchyComponent, HierarchyComponent>();
+		select(twin);
+		const auto whole = sections().size();
+
+		const auto actor = spawnActor<HierarchyComponent, HierarchyComponent, HierarchyComponent>();
+		const auto components = componentsOf(actor);
+		place(components[0], 1.F);
+		place(components[1], 2.F);
+		place(components[2], 3.F);
+		model.scene.selected.set(eui::service::keyOf(nmpt<HierarchyComponent> { components[1] }));
+		host->tick();
+		host->tick();
+		host->tick();
+		host->reflow();
+		const auto input = positionX(sections()[0]);
+		ASSERT_EQ(input->value(), 2.0);
+		input->setEditText("7");
+
+		actor->destroyComponent(*components[1]);
+		host->tick(std::chrono::milliseconds { 300 });
+		host->tick();
+		host->tick();
+
+		EXPECT_EQ(placeOf(components[0]), 1.F);
+		EXPECT_EQ(placeOf(components[2]), 3.F);
+		EXPECT_EQ(sections().size(), whole);
 	}
 
 	TEST_F(PropertyPanel, RemovedMiddleComponentKeepsTheOrder) {
@@ -921,6 +1094,24 @@ namespace hg::test {
 		EXPECT_EQ(actors.secondX(), 2.F);
 		EXPECT_EQ(input->value(), 2.0);
 		EXPECT_FALSE(input->isDirty());
+	}
+
+	TEST_F(PropertySubject, ShowKeepsTheSelection) {
+		const auto actors = PlacedActors {};
+		select(actors.first);
+		const auto selected = model.scene.selected.value();
+		const auto input = positionX(sections()[1]);
+		input->setEditText("7");
+
+		const auto component = eui::service::keyOf(nmpt<HierarchyComponent> { componentsOf(actors.second)[0] });
+		controller->getModel().show(component, controller->getView().main);
+
+		auto shown = engine::acs::ComponentKey {};
+		ASSERT_TRUE(controller->getModel().shown().read(shown));
+		EXPECT_TRUE(eui::service::sameSubject(shown, component));
+		EXPECT_EQ(actors.firstX(), 7.F);
+		EXPECT_EQ(actors.secondX(), 2.F);
+		EXPECT_TRUE(eui::service::sameSubject(model.scene.selected.value(), selected));
 	}
 
 	/* The hierarchy and the properties in one window, so the press takes the path of the mouse. */

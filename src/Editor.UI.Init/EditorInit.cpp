@@ -146,7 +146,6 @@ static void initDefaultUi(ref<editor::EditorUI> editorUi_, ref<const sptr<Window
 	);
 
 #ifdef _DEBUG
-	// Reads the shell at make time: the shell is created below and outlives every panel.
 	editorUi_._panelRegistry->add(
 		PanelKind {
 			.id = String { "editor.kit-gallery" },
@@ -154,9 +153,10 @@ static void initDefaultUi(ref<editor::EditorUI> editorUi_, ref<const sptr<Window
 			.icon = String {},
 			.rendersScene = false,
 			.tool = true,
-			.make = [&editorUi_](ref<const uikit::PanelId>, StringView) {
-				::hg::assertd(editorUi_._shell != nullptr);
-				return makeKitGalleryPanel(editorUi_._shell->tooltips());
+			.make = [weak = wptr<uikit::TooltipService> { tooltips }](ref<const uikit::PanelId>, StringView) {
+				const auto service = weak.lock();
+				::hg::assertd(service != nullptr);
+				return makeKitGalleryPanel(service);
 			},
 			.saveState = {}
 		}
