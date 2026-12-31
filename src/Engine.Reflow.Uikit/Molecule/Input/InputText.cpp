@@ -118,6 +118,11 @@ void InputText::setMixed(const bool mixed_) {
 	showEdit(state().isFocus());
 }
 
+void InputText::setPlaceholder(String placeholder_) {
+	_placeholder = hg::move(placeholder_);
+	showEdit(state().isFocus());
+}
+
 ref<const TextEditModel> InputText::edit() const noexcept {
 	return _edit;
 }
@@ -270,9 +275,9 @@ EventReply InputText::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
 		_edit,
 		*_text,
 		event_,
-		TextEditSteps::emptyText(*this)
+		emptyText()
 	);
-	showMixedKey(*_text, not TextEditSteps::emptyText(*this).empty() && _edit.displayText().empty(), _textKey);
+	showMixedKey(*_text, not emptyText().empty() && _edit.displayText().empty(), _textKey);
 	return reply;
 }
 
@@ -325,10 +330,20 @@ String InputText::shownText() const {
 	return _missing || _mixed ? String {} : String { value() };
 }
 
+StringView InputText::emptyText() const noexcept {
+
+	// A missing value shows nothing
+	if (_missing) {
+		return {};
+	}
+
+	return _mixed ? mixedFieldWord : StringView { _placeholder };
+}
+
 void InputText::showEdit(const bool focused_) {
-	const auto emptyText = TextEditSteps::emptyText(*this);
-	showMixedKey(*_text, not emptyText.empty() && _edit.displayText().empty(), _textKey);
-	showTextEdit(_edit, *_text, focused_, emptyText);
+	const auto empty = emptyText();
+	showMixedKey(*_text, not empty.empty() && _edit.displayText().empty(), _textKey);
+	showTextEdit(_edit, *_text, focused_, empty);
 }
 
 /**/
