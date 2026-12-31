@@ -69,7 +69,8 @@ namespace ReflowModule {
 
 		const auto menu = service.buildContextMenu(*window, *leftLeaf);
 
-		EXPECT_NE(menu, nullptr);
+		// Neither provider adds an entry, so there is no menu to open
+		EXPECT_EQ(menu, nullptr);
 		EXPECT_TRUE(std::ranges::contains(log, string { "inner" }));
 		EXPECT_TRUE(std::ranges::contains(log, string { "outer" }));
 	}

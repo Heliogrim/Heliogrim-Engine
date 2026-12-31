@@ -6,6 +6,10 @@
 import Engine.Reflow;
 #endif
 
+namespace hg::editor::ui::service {
+	class ContextService;
+}
+
 namespace hg::editor::ui {
 	class ContextMenuProvider;
 
@@ -51,5 +55,12 @@ namespace hg::editor::ui {
 
 	public:
 		engine::reflow::EventReply invokeOnMouseButtonUp(ref<const engine::reflow::MouseEvent> event_) override;
+
+		/** Opens the menu of this widget at pointer_; nothing opens when it has no entry. */
+		void openContextMenu(
+			ref<const service::ContextService> service_,
+			ref<const sptr<engine::reflow::Window>> window_,
+			const math::vec2 pointer_
+		);
 	};
 }

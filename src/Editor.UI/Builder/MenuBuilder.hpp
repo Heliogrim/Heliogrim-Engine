@@ -128,6 +128,10 @@ namespace hg::editor::ui {
 		[[nodiscard]] SharedPtr<MenuItem> setupMenuItem(mref<SharedPtr<MenuItem>> item_, ref<const MenuItemData> data_) const;
 
 	public:
+		[[nodiscard]] bool empty() const noexcept {
+			return _items.empty();
+		}
+
 		[[nodiscard]] SharedPtr<Menu> construct() const;
 	};
 }

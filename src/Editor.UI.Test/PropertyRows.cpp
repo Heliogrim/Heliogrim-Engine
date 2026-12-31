@@ -329,6 +329,34 @@ namespace hg::test {
 		EXPECT_EQ(offers(row), (std::array { true, false, true }));
 	}
 
+	TEST_F(AxisMenu, UnchangedVectorOpensNoMenu) {
+		setExtent(1.F, 1.F, 1.F);
+		bindExtent();
+		const auto row = makeRow();
+		show(row);
+
+		EXPECT_EQ(service::ContextService {}.buildContextMenu(*host.window, *row), nullptr);
+	}
+
+	TEST_F(AxisMenu, OpensAPopupOnlyWithAnEntry) {
+		setExtent(1.F, 1.F, 1.F);
+		bindExtent();
+		const auto row = makeRow();
+		show(row);
+		TestWindowManager::install();
+		const auto service = service::ContextService {};
+
+		providerOf(row).openContextMenu(service, host.window, math::vec2 { 0.F });
+		EXPECT_FALSE(WindowManager::get()->hasOpenPopup(host.window.get()));
+
+		setExtent(2.F, 1.F, 1.F);
+		poll();
+		providerOf(row).openContextMenu(service, host.window, math::vec2 { 0.F });
+		EXPECT_TRUE(WindowManager::get()->hasOpenPopup(host.window.get()));
+
+		WindowManager::destroy();
+	}
+
 	TEST_F(AxisMenu, ResetsOneAxis) {
 		setExtent(2.F, 4.F, 3.F);
 		bindExtent();
