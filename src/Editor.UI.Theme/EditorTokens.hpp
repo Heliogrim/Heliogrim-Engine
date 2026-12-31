@@ -145,6 +145,7 @@ namespace hg::editor::ui {
 		// Whole pixels around the well, so the host reserves the focus ring the row would clip.
 		f32 fieldRingSpace = 3.F;
 		f32 sectionMargin = 6.F;
+		f32 sectionMarginTop = 4.F;
 		f32 sectionPadTop = 8.F;
 		f32 sectionPadBottom = 6.F;
 		f32 sectionPadLeft = 6.F;

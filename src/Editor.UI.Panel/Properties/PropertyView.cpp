@@ -56,9 +56,9 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 ) {
 
 	const auto container = make_sptr<uikit::VScrollBox>();
+	container->set<attr::FlexLayout::rowGap>(0.F);
 	container->set<attr::BoxLayout::widthGrow>(1.F);
 	container->set<attr::BoxLayout::heightGrow>(1.F);
-	container->set<attr::BoxLayout::padding>(Padding { 8.F });
 	uikit::bindChildren(
 		*container,
 		::hg::move(sections_),
@@ -138,8 +138,8 @@ namespace {
 		/**/
 
 		auto content = make_sptr<uikit::VerticalLayout>();
+		content->set<attr::FlexLayout::rowGap>(0.F);
 		content->set<attr::BoxLayout::widthGrow>(1.F);
-		content->set<attr::BoxLayout::padding>(Padding { 4.F });
 		const auto context = service::PropertyContext {
 			make_sptr<service::PropertyTarget>(
 				section_.source() | map([](ref<const PropertySection> item_) { return item_.target; })

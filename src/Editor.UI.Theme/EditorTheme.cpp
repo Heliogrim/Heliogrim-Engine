@@ -833,9 +833,8 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 			style.box.with<attr::BoxLayout::widthGrow>(1.F);
 			theme.addComponentStyle(name_, ::hg::move(style));
 		};
-		// The headers keep the ring's space where a scroll box or the body around them would otherwise cut it
 		const auto ring = t.size.fieldRingSpace;
-		pad(Names::sectionHead, Padding { t.size.sectionMargin, ring, t.size.sectionMargin, 0.F });
+		pad(Names::sectionHead, Padding { t.size.sectionMargin, t.size.sectionMarginTop, t.size.sectionMargin, 0.F });
 		pad(
 			Names::sectionContent,
 			Padding {
@@ -845,6 +844,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 				t.size.sectionPadBottom
 			}
 		);
+		// The ring's space below, the body around the header would otherwise cut it
 		pad(
 			Names::advancedHead,
 			Padding {

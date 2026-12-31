@@ -12,6 +12,7 @@
 
 #include "FieldHost.hpp"
 #include "PanelTestKit.hpp"
+#include "WidgetLookup.hpp"
 
 import Editor.UI;
 import Editor.UI.Main;
@@ -22,6 +23,7 @@ import Engine.Common;
 import Engine.Core;
 import Engine.Graphics.Components;
 import Engine.Input;
+import Engine.Physics.Components;
 import Engine.Reflow;
 import Engine.Reflow.Components;
 import Engine.Reflow.Uikit;
@@ -46,12 +48,26 @@ namespace hg::test {
 
 		[[nodiscard]] f32 placeOf(ptr<const HierarchyComponent> component_);
 
+		/* Visible focusable widgets at or below root_, in child order. */
+
+		[[nodiscard]] std::vector<sptr<Widget>> widgetsOf(ref<const sptr<Widget>> root_);
+
+		[[nodiscard]] std::vector<sptr<Widget>> focusablesOf(ref<const sptr<Widget>> root_);
+
+		/* Visible field rows and fold headers at or below root_. */
+
+		[[nodiscard]] std::vector<sptr<Widget>> rowsOf(ref<const sptr<Widget>> root_);
+
+		[[nodiscard]] std::vector<math::vec4> rectsOf(ref<const std::vector<sptr<Widget>>> widgets_);
+
+		/* The widget which draws the focus ring of target_, a fold header draws it around its surface. */
+
+		[[nodiscard]] sptr<Widget> ringedOf(ref<const sptr<Widget>> target_);
+
 		/* The position x input of a transform section. */
 		[[nodiscard]] sptr<uikit::InputFloat> positionX(ref<const sptr<Widget>> section_);
 
 		[[nodiscard]] std::string titleOf(ref<const sptr<Widget>> section_);
-
-		[[nodiscard]] math::ivec2 centerOf(ref<const sptr<Widget>> widget_);
 
 		/* The first text with the class at or below root_, null without one. */
 		[[nodiscard]] sptr<uikit::Text> textOf(ref<const sptr<Widget>> root_, const StringView class_);
@@ -145,6 +161,19 @@ namespace hg::test {
 			}
 			return result;
 		}
+
+		/* Shows the panel again, below a provider with the editor theme. */
+		void showThemed() {
+			auto themes = Vector<theming::Theme> {};
+			themes.emplace_back(eui::makeEditorTheme({}));
+			auto provider = make_sptr<uikit::ThemeProvider>();
+			/* The window releases main first, else showing the provider detaches it again. */
+			host->show(provider);
+			provider->setChild(controller->getView().main);
+			provider->setProviderThemes(::hg::move(themes));
+			provider->cascadeContextChange(false);
+		}
+
 
 		/* Null while the head is hidden. */
 		[[nodiscard]] sptr<uikit::Text> headText(const StringView class_) const {
@@ -744,14 +773,7 @@ namespace hg::test {
 	}
 
 	TEST_F(PropertyHead, LongNameStaysOneLine) {
-		auto themes = Vector<theming::Theme> {};
-		themes.emplace_back(eui::makeEditorTheme({}));
-		auto provider = make_sptr<uikit::ThemeProvider>();
-		/* The window releases main first, else showing the provider detaches it again. */
-		host->show(provider);
-		provider->setChild(controller->getView().main);
-		provider->setProviderThemes(::hg::move(themes));
-		provider->cascadeContextChange(false);
+		showThemed();
 
 		/* More sections than fit, so that the box scrolls. */
 		const auto actor = spawnActor<HierarchyComponent, PointLightComponent, SpotLightComponent, CameraComponent>();
@@ -937,7 +959,7 @@ namespace hg::test {
 
 		const auto& manager = WindowManager::get();
 		manager->registerWindow(host->window);
-		const auto at = centerOf(input);
+		const auto at = middleOf(input);
 		manager->route(host->window, engine::input::event::MouseButtonEvent { at, 1u, true, 0u });
 		manager->route(
 			host->window,
@@ -987,7 +1009,7 @@ namespace hg::test {
 
 		const auto& manager = WindowManager::get();
 		manager->registerWindow(host->window);
-		const auto at = centerOf(input);
+		const auto at = middleOf(input);
 		manager->route(host->window, engine::input::event::MouseButtonEvent { at, 1u, true, 0u });
 		manager->route(host->window, engine::input::event::MouseButtonEvent { at, 1u, false, 0u });
 		ASSERT_TRUE(manager->hasOpenPopup(host->window.get()));
@@ -1152,6 +1174,297 @@ namespace hg::test {
 	/**/
 
 	namespace {
+		/* A panel over a whole actor, 400 wide. Routes input like the editor window. */
+		class WholePanel :
+			public PropertyPanel {
+		private:
+			/* Two cameras give two Advanced folds. */
+			VolatileActor<> _actor = spawnActor<HierarchyComponent, CameraComponent, CameraComponent,
+				PointLightComponent, StaticGeometryComponent, BoxShapeCollisionComponent, SkyboxComponent>();
+
+		protected:
+			void TearDown() override {
+				WindowManager::get()->unregisterWindow(host->window.get());
+				PropertyPanel::TearDown();
+			}
+
+			/* The skybox adds read only fields. */
+			void showWholeActor(const f32 height_) {
+				host->resize(math::vec2 { 400.F, height_ });
+				showThemed();
+				WindowManager::get()->registerWindow(host->window);
+
+				select(_actor);
+			}
+
+			[[nodiscard]] std::vector<sptr<Widget>> focusables() const {
+				return focusablesOf(controller->getView().main);
+			}
+
+			/* The Advanced fold of the first section which has one, from the section at from_ on. */
+			[[nodiscard]] std::pair<size_t, sptr<eui::Collapse>> advancedFrom(const size_t from_) const {
+				const auto all = sections();
+				for (auto i = from_; i < all.size(); ++i) {
+					const auto content = childOf(all[i], 1);
+					if (content->children()->size() > 1uz) {
+						return { i, Cast<eui::Collapse>(childOf(content, 1)) };
+					}
+				}
+				return { all.size(), nullptr };
+			}
+
+			void settle() {
+				host->tick();
+				host->reflow();
+			}
+		};
+	}
+
+	class PanelLayout :
+		public WholePanel {};
+
+	class PanelFocus :
+		public WholePanel {};
+
+	TEST_F(PanelLayout, RingsAreNotCut) {
+		showWholeActor(400.F);
+		for (auto next = advancedFrom(0uz); next.second != nullptr; next = advancedFrom(next.first + 1uz)) {
+			next.second->expand();
+		}
+		settle();
+
+		const auto expectUncut = [&](ref<const sptr<Widget>> focusable_) {
+			const auto target = ringedOf(focusable_);
+			ASSERT_NE(target, nullptr);
+			const auto rect = rectsOf({ target })[0];
+			/* The width of the ring as it is drawn, known only with the focus. */
+			WindowManager::get()->focus(host->window, focusable_);
+			settle();
+			const auto surface = Cast<uikit::Surface>(target);
+			ASSERT_NE(surface, nullptr);
+			const auto width = surface->getStyleAttributes().valueOf<attr::PaintStyle::ringWidth>();
+			ASSERT_GT(width, 0.F) << target->getTag();
+
+			for (auto parent = target->parent(); parent != nullptr; parent = parent->parent()) {
+				auto clip = rectsOf({ parent })[0];
+				/* The scroll box clips at its content, inside the padding. */
+				if (parent == sptr<Widget> { controller->getView().container.lock() }) {
+					const auto padding = controller->getView().container.lock()->get<attr::BoxLayout::padding>();
+					clip = {
+						clip.x + padding.x, clip.y + padding.y,
+						clip.z - padding.x - padding.z, clip.w - padding.y - padding.w
+					};
+
+				} else if (Cast<uikit::VerticalLayout>(parent) == nullptr &&
+					Cast<uikit::HorizontalLayout>(parent) == nullptr && Cast<uikit::BoxLayout>(parent) == nullptr) {
+
+					continue;
+				}
+
+				EXPECT_GE(rect.x - width, clip.x) << parent->getTag();
+				EXPECT_GE(rect.y - width, clip.y) << parent->getTag();
+				EXPECT_LE(rect.x + rect.z + width, clip.x + clip.z) << parent->getTag();
+				EXPECT_LE(rect.y + rect.w + width, clip.y + clip.w) << parent->getTag();
+			}
+		};
+
+		const auto all = focusables();
+		ASSERT_FALSE(all.empty());
+		expectUncut(all.front());
+
+		const auto box = controller->getView().container.lock();
+		ASSERT_NE(box, nullptr);
+		box->invokeOnWheel(WheelEvent { math::ivec2 { 5, 200 }, math::vec2 { 0.F, -100000.F } });
+		settle();
+		expectUncut(all.back());
+	}
+
+	TEST_F(PanelLayout, HoverAndFocusMoveNothing) {
+		showWholeActor(3000.F);
+		for (auto next = advancedFrom(0uz); next.second != nullptr; next = advancedFrom(next.first + 1uz)) {
+			next.second->expand();
+		}
+		settle();
+
+		const auto& manager = WindowManager::get();
+		const auto rows = rowsOf(controller->getView().main);
+		ASSERT_GT(rows.size(), 10uz);
+		auto widgets = widgetsOf(controller->getView().main);
+		/* The stand-in for empty content is one widget shared by all, so its place says nothing. */
+		std::erase_if(widgets, [](const auto& it_) {
+			return it_ == NullWidget::instance();
+		});
+		const auto before = rectsOf(widgets);
+
+		for (const auto& row : rows) {
+			const auto at = middleOf(row);
+			manager->route(
+				host->window,
+				engine::input::event::MouseMoveEvent {
+					math::fvec2 { static_cast<f32>(at.x), static_cast<f32>(at.y) }, math::fvec2 { 0.F }, 0u, 0u
+				}
+			);
+			settle();
+			EXPECT_TRUE(std::ranges::any_of(widgetsOf(row), [](const auto& it_) { return it_->state().isHover(); }));
+			EXPECT_EQ(rectsOf(widgets), before) << "hover";
+
+			const auto inside = focusablesOf(row);
+			ASSERT_FALSE(inside.empty());
+			for (const auto& focusable : inside) {
+				manager->focus(host->window, focusable);
+				settle();
+				ASSERT_EQ(host->window->getFocusTarget(), focusable);
+				EXPECT_EQ(rectsOf(widgets), before) << "focus";
+			}
+		}
+	}
+
+	TEST_F(PanelLayout, SpacingFollowsTheKit) {
+		showWholeActor(3000.F);
+		for (auto next = advancedFrom(0uz); next.second != nullptr; next = advancedFrom(next.first + 1uz)) {
+			next.second->expand();
+		}
+		settle();
+
+		const auto& size = eui::editorTokens.size;
+		/* The mesh has no materials here, so the gap of their list is read from it. */
+		const auto all = sections();
+		const auto mesh = std::ranges::find_if(all, [](const auto& it_) { return inputOf(it_, "Mesh") != nullptr; });
+		ASSERT_NE(mesh, all.end());
+		const auto slots = Cast<uikit::VerticalLayout>(childOf(childOf(childOf(*mesh, 1), 0), 1));
+		ASSERT_NE(slots, nullptr);
+		EXPECT_EQ(slots->get<attr::FlexLayout::rowGap>(), size.rowGap);
+
+		const auto panel = rectsOf({ controller->getView().main })[0];
+		for (const auto& section : sections()) {
+			const auto outer = rectsOf({ section })[0];
+			const auto head = rectsOf({ ringedOf(childOf(section, 0)) })[0];
+			EXPECT_EQ(head.y - outer.y, size.sectionMarginTop);
+
+			const auto rows = rowsOf(childOf(section, 1));
+			const auto rects = rectsOf(rows);
+			for (auto i = 0uz; i < rows.size(); ++i) {
+				if (Cast<uikit::FieldRow>(rows[i]) == nullptr) {
+					continue;
+				}
+
+				const auto label = childOf(rows[i], 1);
+				EXPECT_EQ(rectsOf({ label })[0].x - panel.x, size.fieldRowPadX);
+				if (i > 0uz && Cast<uikit::FieldRow>(rows[i - 1uz]) != nullptr) {
+					EXPECT_EQ(rects[i].y - rects[i - 1uz].y - rects[i - 1uz].w, size.rowGap) << "row " << i;
+				}
+			}
+		}
+
+		/* Between the sections and before an Advanced fold nothing adds to the margins. */
+		for (auto i = 1uz; i < all.size(); ++i) {
+			const auto last = rectsOf({ all[i - 1uz] })[0];
+			const auto head = rectsOf({ ringedOf(childOf(all[i], 0)) })[0];
+			EXPECT_EQ(head.y - last.y - last.w, size.sectionMarginTop) << "section " << i;
+		}
+		for (auto next = advancedFrom(0uz); next.second != nullptr; next = advancedFrom(next.first + 1uz)) {
+			const auto rows = rectsOf({ childOf(childOf(all[next.first], 1), 0) })[0];
+			const auto head = rectsOf({ ringedOf(childOf(next.second, 0)) })[0];
+			EXPECT_EQ(head.y - rows.y - rows.w, size.advancedMarginTop) << "section " << next.first;
+		}
+	}
+
+	TEST_F(PanelFocus, TabFollowsReadingOrder) {
+		/* Tall enough that nothing scrolls, so positions compare across steps. */
+		showWholeActor(3000.F);
+		const auto all = sections();
+		const auto [opened, openFold] = advancedFrom(0uz);
+		const auto [shut, shutFold] = advancedFrom(opened + 1uz);
+		ASSERT_NE(openFold, nullptr);
+		ASSERT_NE(shutFold, nullptr);
+		openFold->expand();
+		const auto mesh = std::ranges::find_if(all, [](const auto& it_) { return inputOf(it_, "Mesh") != nullptr; });
+		ASSERT_NE(mesh, all.end());
+		const auto box = std::ranges::find_if(all, [](const auto& it_) { return inputOf(it_, "Extent") != nullptr; });
+		ASSERT_NE(box, all.end());
+		const auto closed = Cast<eui::Collapse>(*box);
+		closed->collapse();
+		settle();
+
+		const auto expected = focusables();
+		ASSERT_FALSE(expected.empty());
+		const auto& manager = WindowManager::get();
+		manager->focus(host->window, expected.front());
+
+		auto visited = std::vector<sptr<Widget>> {};
+		do {
+			visited.emplace_back(host->window->getFocusTarget());
+			manager->route(host->window, engine::input::event::KeyboardEvent { '\t', true, 0u });
+			settle();
+		} while (host->window->getFocusTarget() != expected.front() && visited.size() <= expected.size());
+
+		EXPECT_EQ(visited, expected);
+
+		/* Top to bottom, within a line left to right. */
+		const auto rects = rectsOf(visited);
+		for (auto i = 1uz; i < rects.size(); ++i) {
+			const auto& last = rects[i - 1uz];
+			const auto& next = rects[i];
+			const auto below = next.y >= last.y + last.w;
+			const auto beside = next.y < last.y + last.w && next.x >= last.x + last.z;
+			EXPECT_TRUE(below || beside) << "step " << i << " " << visited[i]->getTag();
+		}
+
+		const auto reached = [&](ref<const sptr<Widget>> widget_) {
+			return std::ranges::find(visited, widget_) != visited.end();
+		};
+
+		const auto position = Cast<uikit::InputVec>(inputOf(all[0], "Position"));
+		ASSERT_NE(position, nullptr);
+		const auto x = std::ranges::find(visited, sptr<Widget> { position->axis(0u) });
+		ASSERT_GE(std::distance(x, visited.end()), 3);
+		EXPECT_EQ(x[1], sptr<Widget> { position->axis(1u) });
+		EXPECT_EQ(x[2], sptr<Widget> { position->axis(2u) });
+
+		/* Open Advanced is reached, closed Advanced and closed section are not. */
+		const auto inOpen = childOf(openFold, 1);
+		const auto inShut = childOf(shutFold, 1);
+		const auto inClosed = childOf(closed, 1);
+		const auto holds = [](ref<const sptr<Widget>> root_, sptr<Widget> widget_) {
+			for (; widget_ != nullptr; widget_ = widget_->parent()) {
+				if (widget_ == root_) {
+					return true;
+				}
+			}
+			return false;
+		};
+		EXPECT_TRUE(std::ranges::any_of(visited, [&](const auto& it_) { return holds(inOpen, it_); }));
+		EXPECT_TRUE(std::ranges::none_of(visited, [&](const auto& it_) { return holds(inShut, it_); }));
+		EXPECT_TRUE(std::ranges::none_of(visited, [&](const auto& it_) { return holds(inClosed, it_); }));
+		EXPECT_TRUE(reached(childOf(closed, 0)));
+
+		const auto readOnly = std::ranges::find_if(visited, [](const auto& it_) {
+			const auto text = Cast<uikit::InputText>(it_);
+			return text != nullptr && text->isReadOnly();
+		});
+		EXPECT_NE(readOnly, visited.end());
+
+		/* Read only numbers take the focus too, so their value can be copied. */
+		const auto aspect = inputOf(openFold, "Aspect");
+		ASSERT_NE(aspect, nullptr);
+		EXPECT_TRUE(reached(aspect));
+		const auto offset = Cast<uikit::InputVec>(inputOf(openFold, "Offset"));
+		ASSERT_NE(offset, nullptr);
+		EXPECT_TRUE(reached(offset->axis(0u)));
+
+		/* One of each kind by name: the walk and the expected list would drop a field together. */
+		const auto heldBy = [&](ref<const sptr<Widget>> root_) {
+			return std::ranges::any_of(visited, [&](const auto& it_) { return holds(root_, it_); });
+		};
+		EXPECT_TRUE(heldBy(inputOf(all[opened], "Field of View"))) << "number";
+		EXPECT_TRUE(heldBy(inputOf(all[opened], "Projection"))) << "segments";
+		EXPECT_TRUE(heldBy(inputOf(openFold, "Ratio Lock"))) << "checkbox";
+		EXPECT_TRUE(heldBy(inputOf(*mesh, "Mesh"))) << "dropdown";
+		EXPECT_TRUE(reached(childOf(all[opened], 0))) << "section header";
+		EXPECT_TRUE(reached(childOf(openFold, 0))) << "Advanced header";
+	}
+
+	namespace {
 		std::vector<ptr<HierarchyComponent>> componentsOf(ref<const VolatileActor<>> actor_) {
 			auto components = std::vector<ptr<HierarchyComponent>> {};
 			::hg::CopyTo(actor_->getComponents(), std::back_inserter(components));
@@ -1176,17 +1489,83 @@ namespace hg::test {
 			return position != nullptr ? position->axis(0u) : uikit::makeInputFloat();
 		}
 
+		std::vector<sptr<Widget>> widgetsOf(ref<const sptr<Widget>> root_) {
+			auto result = std::vector<sptr<Widget>> { root_ };
+			if (const auto children = root_->children(); children != nullptr) {
+				for (const auto& child : *children) {
+					result.append_range(widgetsOf(child));
+				}
+			}
+			return result;
+		}
+
+		std::vector<sptr<Widget>> focusablesOf(ref<const sptr<Widget>> root_) {
+			auto result = std::vector<sptr<Widget>> {};
+			if (not root_->state().isVisible()) {
+				return result;
+			}
+
+			if (root_->isFocusable()) {
+				result.emplace_back(root_);
+			}
+
+			for (const auto& child : *root_->children()) {
+				result.append_range(focusablesOf(child));
+			}
+			return result;
+		}
+
+		std::vector<sptr<Widget>> rowsOf(ref<const sptr<Widget>> root_) {
+			auto result = std::vector<sptr<Widget>> {};
+			if (not root_->state().isVisible()) {
+				return result;
+			}
+
+			if (Cast<uikit::FieldRow>(root_) != nullptr || Cast<eui::FoldHeader>(root_) != nullptr) {
+				result.emplace_back(root_);
+			}
+
+			for (const auto& child : *root_->children()) {
+				result.append_range(rowsOf(child));
+			}
+			return result;
+		}
+
+		std::vector<math::vec4> rectsOf(ref<const std::vector<sptr<Widget>>> widgets_) {
+			auto result = std::vector<math::vec4> {};
+			for (const auto& widget : widgets_) {
+				const auto& layout = widget->getLayoutState();
+				result.emplace_back(
+					layout.layoutOffset.x, layout.layoutOffset.y,
+					layout.layoutSize.x, layout.layoutSize.y
+				);
+			}
+			return result;
+		}
+
+		sptr<Widget> ringedOf(ref<const sptr<Widget>> target_) {
+			if (Cast<eui::FoldHeader>(target_) != nullptr) {
+				return surfaceOf(target_, Names::foldSurface);
+			}
+
+			/* The ring is drawn around the outermost surface, inside the room of its host. */
+			if (Cast<uikit::Surface>(target_) != nullptr) {
+				return target_;
+			}
+
+			if (const auto children = target_->children(); children != nullptr) {
+				for (const auto& child : *children) {
+					if (auto hit = ringedOf(child)) {
+						return hit;
+					}
+				}
+			}
+			return nullptr;
+		}
+
 		std::string titleOf(ref<const sptr<Widget>> section_) {
 			const auto header = Cast<eui::FoldHeader>(childOf(section_, 0));
 			return std::string { header->titleText()->getText() };
-		}
-
-		math::ivec2 centerOf(ref<const sptr<Widget>> widget_) {
-			const auto& layout = widget_->getLayoutState();
-			return math::ivec2 {
-				static_cast<s32>(layout.layoutOffset.x + layout.layoutSize.x * 0.5F),
-				static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y * 0.5F)
-			};
 		}
 
 		sptr<uikit::Text> textOf(ref<const sptr<Widget>> root_, const StringView class_) {

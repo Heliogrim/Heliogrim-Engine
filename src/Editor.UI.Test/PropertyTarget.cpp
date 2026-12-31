@@ -39,6 +39,10 @@ using hg::editor::ui::service::keyOf;
 namespace service = ::hg::editor::ui::service;
 
 namespace hg::test {
+	static_assert(service::ThreeAxes<math::fvec3>);
+	static_assert(not service::ThreeAxes<math::fvec2>);
+	static_assert(not service::ThreeAxes<math::fvec4>);
+
 	namespace {
 		/* The axis inputs of a transform section: position, rotation and, for a component, scale. */
 		struct TransformSection {
@@ -61,7 +65,7 @@ namespace hg::test {
 				const auto name = std::format("geometry-{}", ++made);
 				auto materials = AutoArray<AssetGuid> {};
 				for (auto idx = size_t { 0u }; idx < materialCount_; ++idx) {
-					materials.push_back(AssetGuid {});
+					materials.emplace_back();
 				}
 
 				auto concrete = Arci<assets::StaticGeometry>::create(
@@ -1656,17 +1660,20 @@ namespace hg::test {
 
 		const auto rows = materialRows(view);
 		ASSERT_EQ(rows->children()->size(), 2u);
+		/* The first material row follows the mesh row like any other row. */
+		EXPECT_FLOAT_EQ(at(childOf(rows, 0)).y, size.fieldHostHeight + size.rowGap);
 		for (size_t i = 0; i < 2; ++i) {
 			const auto row = Cast<uikit::FieldRow>(childOf(rows, i));
 			ASSERT_NE(row, nullptr);
-			const auto y = at(rows).y + size.fieldHostHeight * static_cast<f32>(i);
+			const auto y = at(rows).y + (size.fieldHostHeight + size.rowGap) * static_cast<f32>(i);
 			EXPECT_FLOAT_EQ(at(row).y, y) << "slot " << i;
 			EXPECT_FLOAT_EQ(row->getLayoutState().layoutSize.y, size.fieldHostHeight) << "slot " << i;
 			EXPECT_FLOAT_EQ(at(row->controlColumn()).x, size.fieldRowPadX + size.fieldRowLabelWidth + size.fieldRowGap)
 				<< "slot " << i;
 		}
-		EXPECT_FLOAT_EQ(rows->getLayoutState().layoutSize.y, 2.F * size.fieldHostHeight);
-		EXPECT_FLOAT_EQ(view->getLayoutState().layoutSize.y, at(rows).y + 2.F * size.fieldHostHeight);
+		const auto height = 2.F * size.fieldHostHeight + size.rowGap;
+		EXPECT_FLOAT_EQ(rows->getLayoutState().layoutSize.y, height);
+		EXPECT_FLOAT_EQ(view->getLayoutState().layoutSize.y, at(rows).y + height);
 
 		::hg::discard = two.first->setStaticGeometry(assets.make(0u));
 		host.tick(std::chrono::seconds { 1 });

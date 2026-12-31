@@ -170,8 +170,8 @@ namespace hg::test {
 				auto result = Vector<math::vec2> {};
 				const auto row = rowOf(section);
 				for (const auto& widget : { header(), partOf(row, 0), partOf(row, 2), partOf(row, 4) }) {
-					result.push_back(offsetOf(widget));
-					result.push_back(sizeOf(widget));
+					result.emplace_back(offsetOf(widget));
+					result.emplace_back(sizeOf(widget));
 				}
 				return result;
 			}
@@ -298,15 +298,18 @@ namespace hg::test {
 			const auto slot = partOf(row, 0);
 			const auto title = partOf(row, 4);
 			const auto check = [&]() {
-				EXPECT_EQ(sizeOf(header()).y, 3.F + 8.F + 20.F + 6.F);
+				EXPECT_EQ(sizeOf(header()).y, editor::ui::editorTokens.size.sectionMarginTop + 8.F + 20.F + 6.F);
 				// the ring is drawn 3 px outside the surface; a scroll box clips at the header's top
-				EXPECT_EQ(offsetOf(surface).y - offsetOf(header()).y, 3.F);
+				EXPECT_EQ(offsetOf(surface).y - offsetOf(header()).y, editor::ui::editorTokens.size.sectionMarginTop);
 				EXPECT_EQ(offsetOf(surface).x, offsetOf(section).x + 6.F);
 				EXPECT_EQ(sizeOf(surface).x, sizeOf(section).x - 12.F);
 				EXPECT_EQ(offsetOf(slot).x, offsetOf(surface).x + 6.F);
 				EXPECT_EQ(sizeOf(slot).x, 12.F);
 				EXPECT_EQ(offsetOf(icon).x, offsetOf(slot).x + 12.F + 6.F);
-				EXPECT_EQ(offsetOf(icon).y, offsetOf(header()).y + 3.F + 8.F);
+				EXPECT_EQ(
+					offsetOf(icon).y,
+					offsetOf(header()).y + editor::ui::editorTokens.size.sectionMarginTop + 8.F
+				);
 				EXPECT_EQ(center(slot).y, center(icon).y);
 				EXPECT_EQ(center(title).y, center(icon).y);
 				EXPECT_EQ(offsetOf(title).x, offsetOf(icon).x + 10.F + 6.F);
