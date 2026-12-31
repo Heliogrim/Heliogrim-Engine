@@ -76,6 +76,7 @@ namespace hg::engine::reflow::uikit {
 		mref<sptr<Text>> value_,
 		mref<sptr<Text>> unit_,
 		sptr<Widget> leading_,
-		const bool axis_
+		const bool axis_,
+		const StringView leadPad_ // the component of the space before the value
 	);
 }

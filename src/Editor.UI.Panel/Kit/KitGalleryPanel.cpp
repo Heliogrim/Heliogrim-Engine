@@ -86,6 +86,8 @@ namespace {
 
 	void addFields(ref<VerticalLayout> section_);
 
+	void addSearchFields(ref<VerticalLayout> section_);
+
 	[[nodiscard]] sptr<Text> makeHint(const StringView text_);
 
 	void addSections(VerticalLayout& section_);
@@ -153,6 +155,10 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<TooltipService> tooltips_) {
 	auto fields = makeGallerySection("Field states");
 	addFields(*fields);
 	column->addChild(::hg::move(fields));
+
+	auto search = makeGallerySection("Search");
+	addSearchFields(*search);
+	column->addChild(::hg::move(search));
 
 	auto form = makeGallerySection("Form rows");
 	addInputRows(*form, RowState::eDefault);
@@ -463,6 +469,23 @@ namespace {
 		}
 
 		section_.addChild(::hg::move(texts));
+	}
+
+	void addSearchFields(ref<VerticalLayout> section_) {
+		auto row = makeRow();
+
+		// The second one shows typed text
+		for (const auto text : { ""sv, "scale"sv }) {
+			auto field = makeSearchField(
+				"Search",
+				makeIcon("header.search"sv, UikitComponentNames::searchIcon, section_)
+			);
+			field->setValue(text);
+			setFieldWidth(*field, galleryTextFieldWidth);
+			row->addChild(::hg::move(field));
+		}
+
+		section_.addChild(::hg::move(row));
 	}
 
 	void applyRowState(auto& input_, const RowState state_) {

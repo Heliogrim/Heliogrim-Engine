@@ -144,7 +144,8 @@ void uikit::buildFieldContent(
 	mref<sptr<Text>> value_,
 	mref<sptr<Text>> unit_,
 	sptr<Widget> leading_,
-	const bool axis_
+	const bool axis_,
+	const StringView leadPad_
 ) {
 
 	content_.getLayoutAttributes().update<engine::reflow::attr::BoxLayout::placement>(ReflowPlacement::eMiddleLeft);
@@ -171,7 +172,7 @@ void uikit::buildFieldContent(
 		row->addChild(hg::move(slot));
 	}
 
-	row->addChild(makeSpacer(UikitComponentNames::fieldPad));
+	row->addChild(makeSpacer(leadPad_));
 	row->addChild(hg::move(value_));
 
 	if (unit_ != nullptr) {

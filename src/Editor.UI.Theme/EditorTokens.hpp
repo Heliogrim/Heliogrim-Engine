@@ -167,6 +167,7 @@ namespace hg::editor::ui {
 		f32 fieldHostHeight = control + 2.F * fieldRingSpace;
 		f32 fieldPadX = 8.F;
 		f32 fieldGap = 6.F;
+		f32 searchIcon = 14.F;
 		f32 fieldChangedDot = 5.F;
 		f32 fieldLabelGap = 5.F;
 		f32 fieldResetPadX = 3.F;
