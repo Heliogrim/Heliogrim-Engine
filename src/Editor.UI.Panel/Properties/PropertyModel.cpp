@@ -24,8 +24,8 @@ namespace {
 }
 
 PropertyModel::PropertyModel(SharedPtr<service::PropertyService> service_) :
-	_subject(),
-	service(::hg::move(service_)) {}
+	service(::hg::move(service_)),
+	_subject() {}
 
 PropertyModel::~PropertyModel() = default;
 
@@ -61,12 +61,19 @@ sptr<PropertySectionList> PropertyModel::sections() const {
 			properties->appendPropertiesFor(subject_, found);
 			for (const auto property : found) {
 				const auto occurrence = std::ranges::count(result, property, &PropertySection::property);
-				result.push_back(
-					{
+				const auto sameTypeBefore = std::ranges::count_if(
+					result,
+					[property, type_](ref<const PropertySection> other_) {
+						return other_.property == property && other_.componentType == type_;
+					}
+				);
+				result.emplace_back(
+					PropertySection {
 						.property = property,
-						.occurrence = static_cast<u32>(occurrence),
 						.componentType = type_,
-						.target = key_
+						.target = key_,
+						.occurrence = static_cast<u32>(occurrence),
+						.sameTypeBefore = static_cast<u32>(sameTypeBefore)
 					}
 				);
 			}

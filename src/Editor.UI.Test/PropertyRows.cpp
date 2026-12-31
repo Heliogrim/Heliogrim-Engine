@@ -9,6 +9,7 @@
 
 #include "FieldHost.hpp"
 #include "PanelTestKit.hpp"
+#include "WidgetLookup.hpp"
 
 import Editor.UI;
 import Editor.UI.Main;
@@ -125,7 +126,11 @@ namespace hg::test {
 			auto builder = eui::MenuBuilder {};
 			::hg::discard = provider->invokeOnContextMenu(ContextMenuEvent { builder });
 			const auto menu = sptr<Widget> { builder.construct() };
-			return { hasText(menu, "Reset X"), hasText(menu, "Reset Y"), hasText(menu, "Reset Z") };
+			return {
+				findText(menu, "Reset X") != nullptr,
+				findText(menu, "Reset Y") != nullptr,
+				findText(menu, "Reset Z") != nullptr
+			};
 		}
 
 		/* Opens the menu, runs `between_` and clicks the item. */
@@ -138,37 +143,35 @@ namespace hg::test {
 			TestWindowManager::install();
 			auto menuHost = FieldHost {};
 			menuHost.show(menu);
-			auto found = sptr<Widget> {};
-			const auto search = [&](this const auto& self_, ref<const sptr<Widget>> widget_) -> void {
-				if (const auto text = Cast<uikit::Text>(widget_);
-					text != nullptr && std::string_view { text->getText() } == item_) {
-					found = widget_;
-				}
-				for (const auto& child : *widget_->children()) {
-					self_(child);
-				}
-			};
-			search(menu);
-			while (found != nullptr && Cast<eui::MenuItem>(found) == nullptr) {
-				found = found->parent();
-			}
+			const auto found = rowOf(findText(menu, item_));
 			ASSERT_NE(found, nullptr);
 
 			between_();
-			const auto& state = found->getLayoutState();
-			const auto middle = state.layoutOffset + state.layoutSize * 0.5F;
-			const auto at = math::ivec2 { static_cast<int>(middle.x), static_cast<int>(middle.y) };
-			const auto& manager = WindowManager::get();
-			manager->registerWindow(menuHost.window);
-			manager->route(menuHost.window, engine::input::event::MouseButtonEvent { at, 1u, true, 0u });
-			manager->route(menuHost.window, engine::input::event::MouseButtonEvent { at, 1u, false, 0u });
-			manager->unregisterWindow(menuHost.window.get());
+			clickAt(menuHost, middleOf(found));
 			WindowManager::destroy();
 		}
 	};
 
 	class Reasons :
-		public PropertyRowsFixture {};
+		public PropertyRowsFixture {
+	protected:
+		/* Rests the pointer on the shown row for longer than the delay of the service. */
+		void hover(ref<uikit::TooltipService> tooltips_, ref<const sptr<Widget>> row_) {
+			auto router = EventRouter {};
+			router.addObserver(&tooltips_);
+			router.registerWindow(host.window);
+			const auto& layout = row_->getLayoutState();
+			router.route(
+				host.window,
+				engine::input::event::MouseMoveEvent {
+					layout.layoutOffset + layout.layoutSize * 0.5F, math::fvec2 { 0.F }, 0u, 0u
+				}
+			);
+			tooltips_.tick(host.now);
+			tooltips_.tick(host.now + std::chrono::milliseconds { 500 });
+			router.removeObserver(&tooltips_);
+		}
+	};
 
 	TEST_F(VectorRows, OneCommitWritesOnlyTheEditedAxis) {
 		setExtent(1.F, 2.F, 3.F);
@@ -350,6 +353,19 @@ namespace hg::test {
 		EXPECT_EQ(offers(row), (std::array { false, false, false }));
 	}
 
+	TEST_F(AxisMenu, DoesNothingAfterTheRowTurnedReadOnly) {
+		setExtent(2.F, 4.F, 3.F);
+		bindExtent();
+		const auto row = makeRow();
+		show(row);
+		ASSERT_NE(Cast<eui::ContextMenuProvider>(row), nullptr);
+
+		pick(row, "Reset Y", [&] { input->setReadOnly(true); });
+
+		expectExtent(*boxes.first, 2.F, 4.F, 3.F);
+		EXPECT_TRUE(written.empty());
+	}
+
 	TEST_F(AxisMenu, DoesNothingAfterTheTargetChanged) {
 		setExtent(2.F, 4.F, 3.F);
 		boxes.second->extent = math::Vector3f32 { 4.F, 5.F, 6.F };
@@ -387,7 +403,7 @@ namespace hg::test {
 		const auto menu = sptr<Widget> {
 			service::ContextService {}.buildContextMenu(*host.window, *input->axis(0u))
 		};
-		EXPECT_TRUE(hasText(menu, "Reset X"));
+		EXPECT_NE(findText(menu, "Reset X"), nullptr);
 	}
 
 	TEST_F(Reasons, LockedRowShowsItsReason) {
@@ -398,44 +414,41 @@ namespace hg::test {
 		service::explain(context, row, "Locked by the asset");
 		show(row);
 
-		auto router = EventRouter {};
-		router.addObserver(&tooltips);
-		router.registerWindow(host.window);
-		const auto& layout = row->getLayoutState();
-		router.route(
-			host.window,
-			engine::input::event::MouseMoveEvent {
-				layout.layoutOffset + layout.layoutSize * 0.5F, math::fvec2 { 0.F }, 0u, 0u
-			}
-		);
-		tooltips.tick(host.now);
-		tooltips.tick(host.now + std::chrono::milliseconds { 500 });
+		hover(tooltips, row);
 
 		ASSERT_TRUE(tooltips.isOpen());
-		EXPECT_TRUE(hasText(host.window->layers().back()->host.lock(), "Locked by the asset"));
-		router.removeObserver(&tooltips);
+		EXPECT_NE(findText(host.window->layers().back()->host.lock(), "Locked by the asset"), nullptr);
 	}
 
 	TEST_F(Reasons, WithoutAServiceNothingHappens) {
+		auto tooltips = uikit::TooltipService {};
 		const auto row = makeRow();
-
+		tooltips.attach(row, uikit::TooltipContent { .text = String { "Earlier" }, .kbd = {} });
 		service::explain(service::PropertyContext { target }, row, "Locked");
+		show(row);
+		hover(tooltips, row);
+		ASSERT_TRUE(tooltips.isOpen());
+		EXPECT_NE(findText(host.window->layers().back()->host.lock(), "Earlier"), nullptr);
 	}
 
-	TEST_F(Reasons, RowBuiltAfterTheServiceIsGoneHasNoTooltip) {
+	TEST_F(Reasons, RowBuiltAfterTheServiceIsGoneKeepsItsEarlierTooltip) {
 		auto owner = make_sptr<uikit::TooltipService>();
 		const auto context = service::PropertyContext { target, owner };
+		const auto observed = wptr<uikit::TooltipService> { owner };
 		owner.reset();
+		ASSERT_TRUE(observed.expired());
 
 		const auto row = makeRow();
-		const auto children = [&] {
-			return std::vector<sptr<Widget>> { row->children()->begin(), row->children()->end() };
-		};
-		const auto before = children();
+		/* The destroyed service cannot be ticked, a fresh one routes the hover. */
+		auto tooltips = uikit::TooltipService {};
+		tooltips.attach(row, uikit::TooltipContent { .text = String { "Earlier" }, .kbd = {} });
 		service::explain(context, row, "Locked");
 		show(row);
+		hover(tooltips, row);
 
-		EXPECT_EQ(children(), before);
+		ASSERT_TRUE(tooltips.isOpen());
+		EXPECT_NE(findText(host.window->layers().back()->host.lock(), "Earlier"), nullptr);
+		EXPECT_EQ(findText(host.window->layers().back()->host.lock(), "Locked"), nullptr);
 	}
 
 	TEST_F(Reasons, ContextOutlivingItsControllerHasNoService) {
@@ -464,8 +477,15 @@ namespace hg::test {
 		ASSERT_TRUE(context.has_value());
 		ASSERT_EQ(context->tooltips.lock(), tooltips);
 		controller.reset();
+		ASSERT_EQ(context->tooltips.lock(), tooltips);
+		const auto row = makeRow();
+		service::explain(*context, row, "Locked");
+		show(row);
+		hover(*tooltips, row);
+		EXPECT_TRUE(tooltips->isOpen());
+
 		tooltips.reset();
-		EXPECT_EQ(context->tooltips.lock(), nullptr);
+		EXPECT_TRUE(context->tooltips.expired());
 	}
 
 	/**/
