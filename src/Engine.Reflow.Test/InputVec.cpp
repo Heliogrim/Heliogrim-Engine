@@ -117,6 +117,16 @@ namespace hg::test {
 		EXPECT_EQ(commits, 1u);
 	}
 
+	TEST_F(InputVec, LinkedEditIsOneCommit) {
+		make(3u);
+		vec->setValue(vector(1., 1., 1.));
+		vec->setLinked(true);
+		commit(vec->axis(0u), "2");
+
+		EXPECT_EQ(vec->value(), vector(2., 2., 2.));
+		EXPECT_EQ(commits, 1u);
+	}
+
 	TEST_F(InputVec, ResetSendsOneCommit) {
 		make(3u);
 		vec->setDefaultValue(vector(1., 2., 3.));

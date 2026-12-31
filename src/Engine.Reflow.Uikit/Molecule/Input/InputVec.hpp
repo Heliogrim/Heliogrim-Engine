@@ -83,6 +83,8 @@ namespace hg::engine::reflow::uikit {
 	public:
 		[[nodiscard]] SharedPtr<engine::reflow::uikit::InputFloat> axis(const u32 idx_) const noexcept;
 
+		[[nodiscard]] u32 axisCount() const noexcept;
+
 		[[nodiscard]] StringView letter(const u32 axis_) const;
 
 		// Null without a link icon
