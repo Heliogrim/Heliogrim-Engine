@@ -82,10 +82,13 @@ namespace hg::engine::reflow::uikit {
 	// Sideways travel of a held press before it scrubs
 	inline constexpr f32 scrubThreshold = 3.F;
 
+	/** Ctrl: 10, else Shift: 0.1, else 1. */
+	[[nodiscard]] extern f64 scrubFactor(const u32 modifier_) noexcept;
+
 	/**
-	 * from + (dx_ - fromDx) * step_ / 10 (Shift: / 100); Ctrl rounds to ten steps.
+	 * from + (dx_ - fromDx) * step_ * scrubFactor / 10.
 	 * A target outside the limits stays unclamped, so the caller can warn.
-	 * A Shift change moves the anchor to the last position within [low_, high_]. step_ <= 0 returns from.
+	 * A change of the factor moves the anchor to the last position within [low_, high_]. step_ <= 0 returns from.
 	 */
 	[[nodiscard]] extern f64 scrubTarget(
 		ref<ScrubAnchor> anchor_,

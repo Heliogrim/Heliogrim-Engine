@@ -203,7 +203,7 @@ void InputFloat::scrubBy(const f32 dx_, const u32 modifier_) {
 		}
 
 		_gestureStart = base;
-		_scrubAnchor = ScrubAnchor { .from = base.value(), .fine = (modifier_ & input::mod::shift) != 0u };
+		_scrubAnchor = ScrubAnchor { .from = base.value(), .factor = scrubFactor(modifier_) };
 		_scrubRestore = value();
 		_scrubWarned = styleStates() & InteractiveStateFlagBits::eWarning;
 		_scrubTyped = None;
