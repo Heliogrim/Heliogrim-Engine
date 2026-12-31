@@ -42,5 +42,5 @@ void uikit::DropdownField::build(ref<InputBase> input_, const StringView text_) 
 	_caret->setText(String { "▾" });
 	_text->setText(String { text_ });
 
-	buildFieldContent(input_, *this, clone(_text), clone(_caret));
+	buildFieldContent(input_, *this, clone(_text), clone(_caret), nullptr, false);
 }

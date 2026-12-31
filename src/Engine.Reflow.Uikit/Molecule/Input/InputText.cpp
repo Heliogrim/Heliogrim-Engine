@@ -340,7 +340,7 @@ SharedPtr<InputText> uikit::makeInputText(const StringView valueComponent_) {
 
 	auto result = make_sptr<InputText>(clone(content), clone(text), valueComponent_);
 	content->setParent(result);
-	uikit::buildFieldContent(*result, *content, hg::move(text), nullptr);
+	uikit::buildFieldContent(*result, *content, hg::move(text), nullptr, nullptr, false);
 
 	return result;
 }
