@@ -28,7 +28,7 @@ namespace hg::test {
 
 				ptr<const HierarchyComponent> component;
 				bool transform;
-				bool render;
+				bool value;
 			};
 
 		protected:
@@ -45,8 +45,8 @@ namespace hg::test {
 				_store.acquire(ComponentRange::dynamic(set), from_);
 			}
 
-			void acquire(ref<HierarchyComponent> component_, const StoredNumber transform_, const StoredNumber render_) {
-				_store.acquire(component_, transform_, render_, false);
+			void acquire(ref<HierarchyComponent> component_, const StoredNumber transform_, const StoredNumber value_) {
+				_store.acquire(component_, transform_, value_, false);
 			}
 
 			static void grow(ref<Family> family_, const size_t parent_) {
@@ -77,12 +77,12 @@ namespace hg::test {
 				family_.store = target_;
 			}
 
-			static void setRender(ref<HierarchyComponent> component_) {
+			static void setValue(ref<HierarchyComponent> component_) {
 				struct Access :
 					HierarchyComponent {
-					using HierarchyComponent::markRender;
+					using HierarchyComponent::mark;
 				};
-				(component_.*&Access::markRender)();
+				(component_.*&Access::mark<engine::acs::ChangeKind::eValue>)();
 			}
 
 			[[nodiscard]] static bool isBelow(ptr<const HierarchyComponent> component_, const ptr<const HierarchyComponent> above_) {
@@ -97,14 +97,14 @@ namespace hg::test {
 				ref<Vector<Change>> expected_,
 				ref<const Family> family_,
 				const ptr<const HierarchyComponent> transform_,
-				const ptr<const HierarchyComponent> render_ = nullptr
+				const ptr<const HierarchyComponent> value_ = nullptr
 			) {
 				const auto large = family_.components.size() > NumberPage::groupSize;
 				for (const auto& entry : family_.components) {
 					const auto transform = large ? entry.get() == transform_ : isBelow(entry.get(), transform_);
-					const auto render = entry.get() == render_;
-					if (transform || render) {
-						expected_.push_back({ entry.get(), transform, render });
+					const auto value = entry.get() == value_;
+					if (transform || value) {
+						expected_.push_back({ entry.get(), transform, value });
 					}
 				}
 			}
@@ -121,7 +121,7 @@ namespace hg::test {
 						std::array<NumberHit, NumberPage::capacity> hits;
 						const auto count = store->collect(page, ChangeNumber { now_.value - 1uLL }, now_, hits);
 						for (const auto& hit : std::span { hits }.first(count)) {
-							found.push_back({ hit.component, hit.kinds.transform, hit.kinds.render });
+							found.push_back({ hit.component, hit.kinds.transform, hit.kinds.value });
 						}
 					}
 				}
@@ -135,7 +135,7 @@ namespace hg::test {
 				Vector<Change> result {};
 				for (const auto& hit : collect(page_, ChangeNumber { _clock.now().value - 1uLL }, _clock.now())) {
 					EXPECT_FALSE(hit.shared);
-					result.push_back({ hit.component, hit.kinds.transform, hit.kinds.render });
+					result.push_back({ hit.component, hit.kinds.transform, hit.kinds.value });
 				}
 				return result;
 			}
@@ -185,12 +185,12 @@ namespace hg::test {
 		// One per group, written after each step of the clock, so that every group is searched.
 		Vector<ptr<HierarchyComponent>> tickers {};
 		for (const auto transform : numbers) {
-			for (const auto render : numbers) {
+			for (const auto value : numbers) {
 				if (components.size() % NumberPage::groupSize == 0u) {
 					acquire(*components.emplace_back(component()), _store.unchanged(), _store.unchanged());
 					tickers.push_back(components.back().get());
 				}
-				acquire(*components.emplace_back(component()), transform, render);
+				acquire(*components.emplace_back(component()), transform, value);
 			}
 		}
 
@@ -201,7 +201,7 @@ namespace hg::test {
 			// No refresh follows these jumps, so a group number may be too old for a raise to replace it.
 			const_cast<NumberPage&>(_store.debugPage(0u)).newestIn.fill(static_cast<StoredNumber>(at - changeWindow - 1uLL));
 			for (auto* const ticker : tickers) {
-				setRender(*ticker);
+				setValue(*ticker);
 			}
 			for (const auto seen : {
 				at - 1uLL,
@@ -221,15 +221,15 @@ namespace hg::test {
 						ChangeNumber { seen },
 						ChangeNumber { at }
 					);
-					const auto render = isNewer(entry->renderChanged(), ChangeNumber { seen }, ChangeNumber { at });
-					if (not transform && not render) {
+					const auto value = isNewer(entry->valueChanged(), ChangeNumber { seen }, ChangeNumber { at });
+					if (not transform && not value) {
 						continue;
 					}
 
 					ASSERT_NE(next, hits.end());
 					EXPECT_EQ(next->component, entry.get());
 					EXPECT_EQ(next->kinds.transform, transform);
-					EXPECT_EQ(next->kinds.render, render);
+					EXPECT_EQ(next->kinds.value, value);
 					++next;
 				}
 				EXPECT_EQ(next, hits.end());
@@ -282,7 +282,7 @@ namespace hg::test {
 			NumberPage::capacity - 1u };
 		static_cast<void>(_clock.advance());
 		for (const auto at : places) {
-			setRender(*components[at]);
+			setValue(*components[at]);
 		}
 
 		EXPECT_EQ(changes(), (Vector<Change> {
@@ -292,7 +292,7 @@ namespace hg::test {
 		}));
 
 		static_cast<void>(_clock.advance());
-		setRender(*components[places[1]]);
+		setValue(*components[places[1]]);
 
 		EXPECT_EQ(changes(), (Vector<Change> { { components[places[1]].get(), false, true } }));
 	}
@@ -317,7 +317,7 @@ namespace hg::test {
 			acquire(*components.emplace_back(component()), _store.unchanged(), _store.unchanged());
 		}
 		static_cast<void>(_clock.advance());
-		setRender(*components.back());
+		setValue(*components.back());
 		// A number no setter wrote: new, but the number of its group stays old.
 		auto& page = const_cast<ref<NumberPage>>(_store.debugPage(0u));
 		page.numbers[0u][0u] = static_cast<StoredNumber>(_clock.now().value);
@@ -369,7 +369,7 @@ namespace hg::test {
 	TEST_F(NumberStoreTest, GroupNumbersNeverLookNewAgain) {
 		const auto subject = component();
 		acquire(*subject, _store.unchanged(), _store.unchanged());
-		setRender(*subject);
+		setValue(*subject);
 
 		for (auto step = 0u; step < 70'000u; ++step) {
 			static_cast<void>(_clock.advance());
@@ -575,7 +575,7 @@ namespace hg::test {
 		EXPECT_EQ(changes(), expected);
 	}
 
-	TEST_F(NumberStoreTest, RenderChangeStaysOnItsComponent) {
+	TEST_F(NumberStoreTest, ValueChangeStaysOnItsComponent) {
 		NumberStore source { _clock };
 		const auto actor = family(std::array { 0u, 1u });
 		const auto unchanged = source.unchanged();
@@ -731,12 +731,12 @@ namespace hg::test {
 			}
 
 			auto* const transform = written.components[below(written.components.size())].get();
-			auto* const render = written.components[below(written.components.size())].get();
+			auto* const value = written.components[below(written.components.size())].get();
 			transform->setLocalTransform(Transform({}, {}, math::vec3 { static_cast<float>(round + 2u) }));
-			setRender(*render);
+			setValue(*value);
 
 			Vector<Change> expected {};
-			expectChanges(expected, written, transform, render);
+			expectChanges(expected, written, transform, value);
 			ASSERT_NO_FATAL_FAILURE(expectFound(stores, _clock.now(), std::move(expected)));
 		}
 	}
@@ -837,7 +837,7 @@ namespace hg::test {
 	TEST_F(NumberStoreTest, OldNumberNeverLooksNewAgain) {
 		const auto subject = component();
 		acquire(*subject, _store.unchanged(), _store.unchanged());
-		setRender(*subject);
+		setValue(*subject);
 		// Written in every step, so that its page is never skipped as unchanged.
 		const auto ticker = component();
 		acquire(*ticker, _store.unchanged(), _store.unchanged());
@@ -845,7 +845,7 @@ namespace hg::test {
 		for (auto step = 0u; step < 70'000u; ++step) {
 			static_cast<void>(_clock.advance());
 			_store.refresh(_clock.now());
-			setRender(*ticker);
+			setValue(*ticker);
 			ASSERT_EQ(changes(), (Vector<Change> { { ticker.get(), false, true } })) << step;
 		}
 	}
@@ -868,14 +868,14 @@ namespace hg::test {
 		auto hits = collect(0u, seen, _clock.now());
 		ASSERT_EQ(hits.size(), 1uLL);
 		EXPECT_EQ(hits[0].component, changed.get());
-		EXPECT_FALSE(hits[0].kinds.render);
+		EXPECT_FALSE(hits[0].kinds.value);
 
 		close();
 		hits = collect(0u, seen, _clock.now());
 		ASSERT_EQ(hits.size(), 2uLL);
 		for (const auto& hit : hits) {
 			EXPECT_TRUE(hit.kinds.transform);
-			EXPECT_TRUE(hit.kinds.render);
+			EXPECT_TRUE(hit.kinds.value);
 		}
 	}
 
@@ -910,8 +910,8 @@ namespace hg::test {
 			} else if (turn == 0uLL) {
 				_store.acquire(ComponentRange::dynamic(set), &other);
 			}
-			setRender(*ticker);
-			setRender(*otherTicker);
+			setValue(*ticker);
+			setValue(*otherTicker);
 			expectFound(stores, _clock.now(), { { ticker.get(), false, true }, { otherTicker.get(), false, true } });
 			ASSERT_FALSE(HasFailure()) << step;
 		}
@@ -958,7 +958,7 @@ namespace hg::test {
 	TEST_F(NumberStoreTest, ClockJumpLeavesNothingNew) {
 		const auto subject = component();
 		acquire(*subject, _store.unchanged(), _store.unchanged());
-		setRender(*subject);
+		setValue(*subject);
 
 		const auto before = _clock.now();
 		_clock.debugStartAt(ChangeNumber { before.value + (1uLL << 32u) });
@@ -969,7 +969,7 @@ namespace hg::test {
 		// Written after the jump, so that the page is searched.
 		const auto ticker = component();
 		acquire(*ticker, _store.unchanged(), _store.unchanged());
-		setRender(*ticker);
+		setValue(*ticker);
 
 		const auto hits = collect(0u, ChangeNumber { _clock.now().value - changeWindow }, _clock.now());
 		ASSERT_EQ(hits.size(), 1uLL);
@@ -982,7 +982,7 @@ namespace hg::test {
 		_clock.debugStartAt(ChangeNumber { turn - changeWindow });
 		const auto subject = component();
 		acquire(*subject, _store.unchanged(), _store.unchanged());
-		setRender(*subject);
+		setValue(*subject);
 		const auto written = _clock.now();
 
 		for (auto step = 0u; step < changeWindow; ++step) {
@@ -993,7 +993,7 @@ namespace hg::test {
 
 		const auto hits = collect(0u, ChangeNumber { written.value - 1uLL }, _clock.now());
 		ASSERT_EQ(hits.size(), 1uLL);
-		EXPECT_TRUE(hits[0].kinds.render);
+		EXPECT_TRUE(hits[0].kinds.value);
 	}
 
 	TEST_F(NumberStoreTest, RefreshKeepsNumbersWrittenBesideIt) {
@@ -1019,9 +1019,9 @@ namespace hg::test {
 					for (u32 round = 1u; round <= rounds; ++round) {
 						while (started.load() != round) {}
 						acquire(*created[round - 1u], _store.unchanged(), _store.unchanged());
-						setRender(*created[round - 1u]);
+						setValue(*created[round - 1u]);
 						for (const auto& entry : residents) {
-							setRender(*entry);
+							setValue(*entry);
 						}
 						finished.store(round);
 					}
@@ -1035,13 +1035,13 @@ namespace hg::test {
 				_store.refreshAll(_clock.now(), _clock.now());
 				while (finished.load() != round) {}
 
-				lost += created[round - 1u]->renderChanged() != fresh;
+				lost += created[round - 1u]->valueChanged() != fresh;
 				lost += std::ranges::count_if(
 					std::span { _store.debugPage(0u).newestIn }.first(NumberPage::groupCount),
 					[fresh](const StoredNumber in_) { return in_ != fresh; }
 				);
 				for (const auto& entry : residents) {
-					lost += entry->renderChanged() != fresh;
+					lost += entry->valueChanged() != fresh;
 				}
 			}
 		}
@@ -1057,7 +1057,7 @@ namespace hg::test {
 
 		_clock.advance();
 		acquire(*from, _store.unchanged(), _store.unchanged());
-		setRender(*from);
+		setValue(*from);
 		std::memcpy(memory.data() + sizeof(HierarchyComponent), from, sizeof(HierarchyComponent));
 
 		CompactSet<ptr<HierarchyComponent>> moved {};

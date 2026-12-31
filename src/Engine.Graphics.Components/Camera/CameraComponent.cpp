@@ -26,7 +26,7 @@ void CameraComponent::setFov(const float fov_) {
 	}
 
 	_fov = fov_;
-	markRender();
+	mark<engine::acs::ChangeKind::eValue>();
 }
 
 float CameraComponent::getAspectRatio() const noexcept {
@@ -39,7 +39,7 @@ void CameraComponent::setAspectRatio(const float aspectRatio_) {
 	}
 
 	_aspectRation = aspectRatio_;
-	markRender();
+	mark<engine::acs::ChangeKind::eValue>();
 }
 
 bool CameraComponent::isAspectLocked() const noexcept {
@@ -52,7 +52,7 @@ void CameraComponent::lockAspectRatio(const bool lock_) {
 	}
 
 	_lockedAspect = lock_;
-	markRender();
+	mark<engine::acs::ChangeKind::eValue>();
 }
 
 bool CameraComponent::isFrustumVisible() const noexcept {
@@ -65,7 +65,7 @@ void CameraComponent::setFrustumVisible(const bool visible_) {
 	}
 
 	_visibleFrustum = visible_;
-	markRender();
+	mark<engine::acs::ChangeKind::eValue>();
 }
 
 cref<math::vec3> CameraComponent::offset() const noexcept {
@@ -78,7 +78,7 @@ void CameraComponent::setOffset(cref<math::vec3> offset_) {
 	}
 
 	_offset = offset_;
-	markRender();
+	mark<engine::acs::ChangeKind::eValue>();
 }
 
 CameraComponent::CameraProjectMode CameraComponent::getProjectMode() const noexcept {
@@ -91,7 +91,7 @@ void CameraComponent::setProjectMode(const CameraProjectMode mode_) {
 	}
 
 	_projectMode = mode_;
-	markRender();
+	mark<engine::acs::ChangeKind::eValue>();
 }
 
 CameraComponent::CameraViewMode CameraComponent::getViewMode() const noexcept {
@@ -104,5 +104,5 @@ void CameraComponent::setViewMode(const CameraViewMode mode_) {
 	}
 
 	_viewMode = mode_;
-	markRender();
+	mark<engine::acs::ChangeKind::eValue>();
 }

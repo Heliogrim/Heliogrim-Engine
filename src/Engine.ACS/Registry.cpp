@@ -406,7 +406,7 @@ namespace {
 				continue;
 			}
 
-			if (isNewer(at->transformChanged(), seen_, now_) || isNewer(at->renderChanged(), seen_, now_)) {
+			if (isNewer(at->transformChanged(), seen_, now_) || isNewer(at->valueChanged(), seen_, now_)) {
 				return at == &component_;
 			}
 		}
@@ -427,7 +427,7 @@ namespace {
 		for (auto* const component : actor_.getComponents()) {
 			ChangeKinds kinds {
 				.transform = false,
-				.render = NumberStore::hasPlace(*component) && isNewer(component->renderChanged(), seen_, now_)
+				.value = NumberStore::hasPlace(*component) && isNewer(component->valueChanged(), seen_, now_)
 			};
 			auto depth = 0u;
 			for (ptr<const HierarchyComponent> at = component; at != nullptr; at = at->getParentComponent()) {
@@ -437,8 +437,8 @@ namespace {
 
 			const auto wanted = numbers_.wantedBy(reader_, *component);
 			kinds.transform &= wanted.transform;
-			kinds.render &= wanted.render;
-			if (kinds.transform || kinds.render) {
+			kinds.value &= wanted.value;
+			if (kinds.transform || kinds.value) {
 				changed_.emplace_back(depth, component, kinds);
 			}
 		}

@@ -13,17 +13,17 @@ namespace hg::engine::acs {
 	struct ReaderMask {
 	public:
 		std::array<u32, NumberPage::groupCount> transform {};
-		std::array<u32, NumberPage::groupCount> render {};
+		std::array<u32, NumberPage::groupCount> value {};
 
 	public:
 		void want(const u32 group_, const u32 bit_, const ChangeKinds values_) noexcept {
 			transform[group_] |= static_cast<u32>(values_.transform) << bit_;
-			render[group_] |= static_cast<u32>(values_.render) << bit_;
+			value[group_] |= static_cast<u32>(values_.value) << bit_;
 		}
 
 		void drop(const u32 group_, const u32 places_) noexcept {
 			transform[group_] &= ~places_;
-			render[group_] &= ~places_;
+			value[group_] &= ~places_;
 		}
 	};
 }

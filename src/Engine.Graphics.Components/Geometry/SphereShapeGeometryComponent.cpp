@@ -31,7 +31,7 @@ void SphereShapeGeometryComponent::setInstanceMaterial(ref<const GraphicsMateria
 	}
 
 	_instanceMaterial = Some(material_);
-	markRender();
+	mark<engine::acs::ChangeKind::eValue>();
 }
 
 void SphereShapeGeometryComponent::unsetInstanceMaterial() {
@@ -40,5 +40,5 @@ void SphereShapeGeometryComponent::unsetInstanceMaterial() {
 	}
 
 	_instanceMaterial = None;
-	markRender();
+	mark<engine::acs::ChangeKind::eValue>();
 }

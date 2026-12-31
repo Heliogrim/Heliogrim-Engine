@@ -18,7 +18,7 @@ namespace {
 	public:
 		ptr<HierarchyComponent> component = nullptr;
 		StoredNumber transform = 0u;
-		StoredNumber render = 0u;
+		StoredNumber value = 0u;
 		u32 depth = 0u;
 		u8 toParent = 0u;
 	};
@@ -49,8 +49,8 @@ NumberStore::NumberStore(
 void NumberStore::mark(ref<NumberPage> page_, const u32 place_, const KindReaders wanted_) noexcept {
 	const auto group = place_ / NumberPage::groupSize;
 	const auto bit = place_ % NumberPage::groupSize;
-	_masked |= wanted_.transform | wanted_.render;
-	for (auto rest = wanted_.transform | wanted_.render; rest != 0u; rest &= rest - 1u) {
+	_masked |= wanted_.transform | wanted_.value;
+	for (auto rest = wanted_.transform | wanted_.value; rest != 0u; rest &= rest - 1u) {
 		const auto reader = static_cast<u32>(std::countr_zero(rest));
 		auto& masks = _masks[reader];
 		if (masks.size() <= page_.index) {
@@ -62,7 +62,7 @@ void NumberStore::mark(ref<NumberPage> page_, const u32 place_, const KindReader
 			bit,
 			ChangeKinds {
 				.transform = ((wanted_.transform >> reader) & 1u) != 0u,
-				.render = ((wanted_.render >> reader) & 1u) != 0u
+				.value = ((wanted_.value >> reader) & 1u) != 0u
 			}
 		);
 	}
@@ -119,7 +119,7 @@ ChangeKinds NumberStore::wantedBy(
 	const auto bit = place % NumberPage::groupSize;
 	return ChangeKinds {
 		.transform = ((masks[page.index].transform[group] >> bit) & 1u) != 0u,
-		.render = ((masks[page.index].render[group] >> bit) & 1u) != 0u
+		.value = ((masks[page.index].value[group] >> bit) & 1u) != 0u
 	};
 }
 
@@ -241,14 +241,14 @@ void NumberStore::place(
 	const u32 place_,
 	ref<HierarchyComponent> component_,
 	const StoredNumber transform_,
-	const StoredNumber render_
+	const StoredNumber value_
 ) noexcept {
 	// A copy starts a new interval on its page, so it must not bring more age than a refreshed number has.
 	const auto now = page_.clock->now();
 	auto& numbers = page_.numbers[place_ / NumberPage::groupSize];
 	const auto bit = place_ % NumberPage::groupSize;
 	std::atomic_ref { numbers[bit] }.store(aged(transform_, now, now), std::memory_order::relaxed);
-	std::atomic_ref { numbers[NumberPage::groupSize + bit] }.store(aged(render_, now, now), std::memory_order::relaxed);
+	std::atomic_ref { numbers[NumberPage::groupSize + bit] }.store(aged(value_, now, now), std::memory_order::relaxed);
 	component_._numbers = &numbers[bit];
 }
 
@@ -387,7 +387,7 @@ bool NumberStore::isShared(ref<const HierarchyComponent> component_) noexcept {
 void NumberStore::acquire(
 	ref<HierarchyComponent> component_,
 	const StoredNumber transform_,
-	const StoredNumber render_,
+	const StoredNumber value_,
 	const bool shared_
 ) {
 	::hg::assertd(component_._numbers == nullptr);
@@ -396,16 +396,16 @@ void NumberStore::acquire(
 	const auto [page, group, bit] = claim(std::span { &component, 1uLL }, shared_);
 	const auto at = group * NumberPage::groupSize + bit;
 	page.parents[at] = 0u;
-	place(page, at, component_, transform_, render_);
+	place(page, at, component_, transform_, value_);
 }
 
 void NumberStore::acquire(const ComponentRange components_, const ptr<NumberStore> from_) {
 	const auto numbersOf = [this](ref<const HierarchyComponent> component_) {
 		return component_._numbers != nullptr ?
 			Member {
-				.transform = load(*component_._numbers), .render = load(component_._numbers[NumberPage::groupSize])
+				.transform = load(*component_._numbers), .value = load(component_._numbers[NumberPage::groupSize])
 			} :
-			Member { .transform = unchanged(), .render = unchanged() };
+			Member { .transform = unchanged(), .value = unchanged() };
 	};
 
 	const auto count = static_cast<u32>(components_.size());
@@ -432,7 +432,7 @@ void NumberStore::acquire(const ComponentRange components_, const ptr<NumberStor
 			for (u32 at = 0u; at < part; ++at, ++done) {
 				const auto& member = numbers[done];
 				const auto to = group * NumberPage::groupSize + bit + at;
-				place(page, to, *components_.begin()[done], member.transform, member.render);
+				place(page, to, *components_.begin()[done], member.transform, member.value);
 			}
 		}
 		return;
@@ -473,7 +473,7 @@ void NumberStore::acquire(const ComponentRange components_, const ptr<NumberStor
 	const auto [page, group, bit] = claim(std::span { claimed }.first(count), shared);
 	for (auto at = group * NumberPage::groupSize + bit; const auto& member : members) {
 		page.parents[at] = member.toParent;
-		place(page, at++, *member.component, member.transform, member.render);
+		place(page, at++, *member.component, member.transform, member.value);
 	}
 }
 
@@ -619,13 +619,13 @@ u32 NumberStore::collect(
 
 		// Shared places pass: the walk over their actor drops what is unwanted.
 		auto wantTransform = ~0u;
-		auto wantRender = ~0u;
+		auto wantValue = ~0u;
 		if (reader_.has_value()) {
 			const auto& masks = _masks[static_cast<u32>(*reader_)];
 			const auto masked = page_ < masks.size();
 			wantTransform = page.shared[group] | (masked ? masks[page_].transform[group] : 0u);
-			wantRender = page.shared[group] | (masked ? masks[page_].render[group] : 0u);
-			if (((wantTransform | wantRender) & page.live[group]) == 0u) {
+			wantValue = page.shared[group] | (masked ? masks[page_].value[group] : 0u);
+			if (((wantTransform | wantValue) & page.live[group]) == 0u) {
 				continue;
 			}
 		}
@@ -638,16 +638,16 @@ u32 NumberStore::collect(
 				static_cast<u32>(behind - 1uLL)
 			);
 		};
-		const auto render = newer(NumberPage::groupSize) & wantRender;
+		const auto value = newer(NumberPage::groupSize) & wantValue;
 		// Spread to the children first: an unwanted parent may have moved a wanted one.
 		const auto transform = withChildren(page, group, newer(0u) & page.live[group]) & wantTransform;
-		for (auto hits = transform | (render & page.live[group]); hits != 0u; hits &= hits - 1u) {
+		for (auto hits = transform | (value & page.live[group]); hits != 0u; hits &= hits - 1u) {
 			const auto bit = static_cast<u32>(std::countr_zero(hits));
 			out_[count] = NumberHit {
 				.component = page.components[first + bit],
 				.kinds = ChangeKinds {
 					.transform = ((transform >> bit) & 1u) != 0u,
-					.render = ((render >> bit) & 1u) != 0u
+					.value = ((value >> bit) & 1u) != 0u
 				},
 				.shared = ((page.shared[group] >> bit) & 1u) != 0u
 			};

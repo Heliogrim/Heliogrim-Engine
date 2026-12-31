@@ -19,7 +19,7 @@ void DirectionalLightComponent::setLuminance(ref<const math::fvec3> luminance_) 
 	}
 
 	_luminance = luminance_;
-	markRender();
+	mark<engine::acs::ChangeKind::eValue>();
 }
 
 ref<const math::fvec3> DirectionalLightComponent::getLuminance() const noexcept {
@@ -32,7 +32,7 @@ void DirectionalLightComponent::setDirection(ref<const math::Rotator> direction_
 	}
 
 	_direction = direction_;
-	markRender();
+	mark<engine::acs::ChangeKind::eValue>();
 }
 
 ref<const math::Rotator> DirectionalLightComponent::getDirection() const noexcept {

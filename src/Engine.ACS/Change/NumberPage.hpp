@@ -25,7 +25,7 @@ namespace hg::engine::acs {
 			(8192u - 128u) / (groupSize * (2u * sizeof(StoredNumber) + 9u) + 3u * sizeof(u32));
 		inline constexpr static u32 capacity = groupSize * groupCount;
 
-		// Transform numbers of the group, then its render numbers.
+		// Transform numbers of the group, then its value numbers.
 		using GroupNumbers = std::array<StoredNumber, 2u * groupSize>;
 
 		ptr<const ChangeClock> clock = nullptr;

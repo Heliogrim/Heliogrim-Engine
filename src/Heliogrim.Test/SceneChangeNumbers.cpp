@@ -46,7 +46,7 @@ namespace hg::test {
 
 		public:
 			void look() noexcept {
-				markRender();
+				mark<engine::acs::ChangeKind::eValue>();
 			}
 		};
 
@@ -58,7 +58,7 @@ namespace hg::test {
 
 				ptr<const HierarchyComponent> component;
 				bool transform;
-				bool render;
+				bool value;
 			};
 
 		protected:
@@ -81,10 +81,10 @@ namespace hg::test {
 			}
 
 			template <typename Type_>
-			[[nodiscard]] ChangeReaderId wish(const bool transform_ = true, const bool render_ = true) const {
+			[[nodiscard]] ChangeReaderId wish(const bool transform_ = true, const bool value_ = true) const {
 				const auto kind = Type_::getStaticMetaClass()->typeId();
 				return registry().addChangeReader(
-					std::array { ChangeWish { .kind = kind, .values = { .transform = transform_, .render = render_ } } }
+					std::array { ChangeWish { .kind = kind, .values = { .transform = transform_, .value = value_ } } }
 				);
 			}
 
@@ -93,7 +93,7 @@ namespace hg::test {
 				registry().forEachChanged(
 					cursor_,
 					[&visits](ref<HierarchyComponent> component_, const ChangeKinds kinds_) {
-						visits.push_back({ &component_, kinds_.transform, kinds_.render });
+						visits.push_back({ &component_, kinds_.transform, kinds_.value });
 					}
 				);
 				return visits;
@@ -524,7 +524,7 @@ namespace hg::test {
 
 	TEST_F(SceneChangeNumbers, AddedComponentStartsUnchanged) {
 		EXPECT_EQ(cameraOf(_actors[0]).transformChanged(), unchangedAt(ChangeNumber { 1uLL }));
-		EXPECT_EQ(cameraOf(_actors[0]).renderChanged(), unchangedAt(ChangeNumber { 1uLL }));
+		EXPECT_EQ(cameraOf(_actors[0]).valueChanged(), unchangedAt(ChangeNumber { 1uLL }));
 		static_cast<void>(registry().closeChanges());
 		auto* const pooled = pooledActor(_domain);
 
@@ -534,12 +534,12 @@ namespace hg::test {
 		const auto seen = ChangeNumber { now().value - 1uLL };
 		for (const auto* const component : { static_cast<ptr<const HierarchyComponent>>(&root), &child }) {
 			EXPECT_EQ(component->transformChanged(), unchangedAt(now()));
-			EXPECT_EQ(component->renderChanged(), unchangedAt(now()));
+			EXPECT_EQ(component->valueChanged(), unchangedAt(now()));
 			EXPECT_FALSE(isNewer(component->transformChanged(), seen, now()));
 		}
 	}
 
-	TEST_F(SceneChangeNumbers, RenderSetterLeavesTransformNumber) {
+	TEST_F(SceneChangeNumbers, ValueSetterLeavesTransformNumber) {
 		auto* const actor = pooledActor(_domain);
 		auto& box = *actor->addComponent<BoxShapeGeometryComponent>();
 		const auto moved = box.transformChanged();
@@ -548,17 +548,17 @@ namespace hg::test {
 
 		box.setInstanceMaterial(material);
 
-		EXPECT_EQ(box.renderChanged(), static_cast<StoredNumber>(now().value));
+		EXPECT_EQ(box.valueChanged(), static_cast<StoredNumber>(now().value));
 		EXPECT_EQ(box.transformChanged(), moved);
 		const auto set = now();
 		static_cast<void>(registry().closeChanges());
 
 		box.setInstanceMaterial(material);
 
-		EXPECT_EQ(box.renderChanged(), static_cast<StoredNumber>(set.value));
+		EXPECT_EQ(box.valueChanged(), static_cast<StoredNumber>(set.value));
 	}
 
-	TEST_F(SceneChangeNumbers, EveryRenderSetterRecordsOnlyRenderState) {
+	TEST_F(SceneChangeNumbers, EveryValueSetterRecordsOnlyValueState) {
 		struct Access : AssetHandle {
 			static auto guidMember() noexcept { return &Access::_guid; }
 			static auto typeMember() noexcept { return &Access::_type; }
@@ -595,14 +595,14 @@ namespace hg::test {
 
 			set_(component_);
 
-			EXPECT_EQ(component_.renderChanged(), static_cast<StoredNumber>(now().value));
+			EXPECT_EQ(component_.valueChanged(), static_cast<StoredNumber>(now().value));
 			EXPECT_EQ(component_.transformChanged(), moved);
 
 			// The same value again, or unsetting what is not set.
-			const auto recorded = component_.renderChanged();
+			const auto recorded = component_.valueChanged();
 			static_cast<void>(registry().closeChanges());
 			set_(component_);
-			EXPECT_EQ(component_.renderChanged(), recorded);
+			EXPECT_EQ(component_.valueChanged(), recorded);
 		};
 
 		using ::hg::engine::graphics::CameraProjectionMode;
@@ -801,7 +801,7 @@ namespace hg::test {
 		EXPECT_EQ(visit(seen), expected);
 	}
 
-	TEST_F(SceneChangeNumbers, RenderIsNotInherited) {
+	TEST_F(SceneChangeNumbers, ValueIsNotInherited) {
 		auto* const actor = pooledActor(_domain);
 		auto& box = *actor->addComponent<BoxShapeGeometryComponent>();
 		static_cast<void>(addChild(actor, box));

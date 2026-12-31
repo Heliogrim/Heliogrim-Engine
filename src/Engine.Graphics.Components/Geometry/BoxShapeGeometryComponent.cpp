@@ -31,7 +31,7 @@ void BoxShapeGeometryComponent::setInstanceMaterial(ref<const GraphicsMaterialAs
 	}
 
 	_instanceMaterial = Some(material_);
-	markRender();
+	mark<engine::acs::ChangeKind::eValue>();
 }
 
 void BoxShapeGeometryComponent::unsetInstanceMaterial() {
@@ -40,5 +40,5 @@ void BoxShapeGeometryComponent::unsetInstanceMaterial() {
 	}
 
 	_instanceMaterial = None;
-	markRender();
+	mark<engine::acs::ChangeKind::eValue>();
 }
