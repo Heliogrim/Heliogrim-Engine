@@ -23,6 +23,7 @@ import Engine.Core;
 import Engine.Graphics.Components;
 import Engine.Input;
 import Engine.Reflow;
+import Engine.Reflow.Components;
 import Engine.Reflow.Uikit;
 import Heliogrim.Actors;
 import std;
@@ -200,7 +201,12 @@ namespace hg::test {
 
 		select(first);
 		const auto before = sections();
-		ASSERT_EQ(titles(), (Titles { "Global Transform", "Local Transform", "Local Transform 2", "Point Light" }));
+		ASSERT_EQ(
+			titles(),
+			(Titles {
+				"Global Transform", "Local Transform · Hierarchy", "Local Transform · Point Light", "Point Light"
+			})
+		);
 		const auto input = positionX(before[1]);
 		ASSERT_EQ(input->value(), 1.0);
 
@@ -221,7 +227,10 @@ namespace hg::test {
 
 		select(unlit);
 
-		EXPECT_EQ(titles(), (Titles { "Global Transform", "Local Transform", "Local Transform 2" }));
+		EXPECT_EQ(
+			titles(),
+			(Titles { "Global Transform", "Local Transform · Hierarchy", "Local Transform · Hierarchy 2" })
+		);
 		EXPECT_EQ(sections(), (std::vector<sptr<Widget>> { before[0], before[1], before[2] }));
 	}
 
@@ -270,7 +279,10 @@ namespace hg::test {
 		place(components[1], 2.F);
 
 		select(actor);
-		ASSERT_EQ(titles(), (Titles { "Global Transform", "Local Transform", "Local Transform 2" }));
+		ASSERT_EQ(
+			titles(),
+			(Titles { "Global Transform", "Local Transform · Hierarchy", "Local Transform · Hierarchy 2" })
+		);
 		const auto shown = sections();
 		EXPECT_EQ(positionX(shown[1])->value(), 1.0);
 		EXPECT_EQ(positionX(shown[2])->value(), 2.0);
@@ -293,8 +305,15 @@ namespace hg::test {
 
 		auto& light = actor->addComponent<PointLightComponent>().value();
 		host->tick(std::chrono::milliseconds { 250 });
+		/* The title of a kept section follows one tick after the list. */
+		host->tick();
 
-		ASSERT_EQ(titles(), (Titles { "Global Transform", "Local Transform", "Local Transform 2", "Point Light" }));
+		ASSERT_EQ(
+			titles(),
+			(Titles {
+				"Global Transform", "Local Transform · Hierarchy", "Local Transform · Point Light", "Point Light"
+			})
+		);
 		EXPECT_EQ(sections()[0], before[0]);
 		EXPECT_EQ(sections()[1], before[1]);
 		EXPECT_EQ(host->window->getFocusTarget(), input);
@@ -306,7 +325,7 @@ namespace hg::test {
 		EXPECT_EQ(host->window->getFocusTarget(), input);
 	}
 
-	TEST_F(PropertyPanel, EqualTitlesAreNumbered) {
+	TEST_F(PropertyPanel, EqualTitlesNameTheirComponent) {
 		const auto both = spawnActor<HierarchyComponent, PointLightComponent, SpotLightComponent>();
 		const auto spot = spawnActor<HierarchyComponent, SpotLightComponent>();
 
@@ -314,15 +333,90 @@ namespace hg::test {
 		ASSERT_EQ(
 			titles(),
 			(Titles {
-				"Global Transform", "Local Transform", "Local Transform 2", "Point Light",
-				"Local Transform 3", "Spot Light"
+				"Global Transform", "Local Transform · Hierarchy", "Local Transform · Point Light", "Point Light",
+				"Local Transform · Spot Light", "Spot Light"
 			})
 		);
 		const auto spotLighting = sections()[5];
 
 		select(spot);
-		ASSERT_EQ(titles(), (Titles { "Global Transform", "Local Transform", "Local Transform 2", "Spot Light" }));
+
+		ASSERT_EQ(
+			titles(),
+			(Titles { "Global Transform", "Local Transform · Hierarchy", "Local Transform · Spot Light", "Spot Light" })
+		);
 		EXPECT_EQ(sections()[3], spotLighting);
+	}
+
+	TEST_F(PropertyPanel, EqualComponentsAreNumbered) {
+		const auto actor = spawnActor<HierarchyComponent, PointLightComponent, PointLightComponent>();
+
+		select(actor);
+
+		EXPECT_EQ(
+			titles(),
+			(Titles {
+				"Global Transform", "Local Transform · Hierarchy", "Local Transform · Point Light", "Point Light",
+				"Local Transform · Point Light 2", "Point Light 2"
+			})
+		);
+	}
+
+	/* Two properties of one component type with the same section. */
+	TEST_F(PropertyPanel, EqualTitlesOfTwoPropertiesAreNumbered) {
+		for (const auto* const name : { "first", "second" }) {
+			properties->registerProperty({
+				.debugName = name,
+				.section = "Shadows",
+				.selector = ComponentTypeId { PointLightComponent::typeId },
+				.view = &emptyView
+			});
+		}
+		const auto actor = spawnActor<HierarchyComponent, PointLightComponent>();
+
+		select(actor);
+
+		const auto shown = titles();
+		EXPECT_EQ(std::ranges::count(shown, "Shadows · Point Light"), 1);
+		EXPECT_EQ(std::ranges::count(shown, "Shadows · Point Light 2"), 1);
+	}
+
+	TEST(SubjectName, NamesEveryComponentType) {
+		using eui::service::componentTypeName;
+		for (const auto& [typeId, name] : std::initializer_list<std::pair<ComponentTypeId, std::string_view>> {
+			{ HierarchyComponent::typeId, "Hierarchy" },
+			{ CameraComponent::typeId, "Camera" },
+			{ StaticGeometryComponent::typeId, "Mesh" },
+			{ SkyboxComponent::typeId, "Skybox" },
+			{ DirectionalLightComponent::typeId, "Directional Light" },
+			{ PointLightComponent::typeId, "Point Light" },
+			{ SpotLightComponent::typeId, "Spot Light" },
+			{ BoxShapeCollisionComponent::typeId, "Box Collision" },
+			{ SphereShapeCollisionComponent::typeId, "Sphere Collision" },
+			{ BoxShapeGeometryComponent::typeId, "Box Geometry" },
+			{ SphereShapeGeometryComponent::typeId, "Sphere Geometry" },
+			{ SkeletalGeometryComponent::typeId, "Skeletal Mesh" },
+			{ SkinnedGeometryComponent::typeId, "Skinned Mesh" },
+			{ UIComponent::typeId, "UI" },
+			{ ComponentTypeId {}, "Component" }
+		}) {
+			EXPECT_EQ(std::string_view { componentTypeName(typeId) }, name);
+		}
+	}
+
+	TEST(SubjectName, AnActorSectionSharingItsTitleHasNoSuffix) {
+		const auto property = eui::service::Property { .section = "Transform" };
+		auto section = eui::PropertySection {
+			.property = std::addressof(property),
+			.componentType = CameraComponent::typeId,
+			.sameTitleTotal = 2u
+		};
+
+		section.target.serial = engine::acs::invalidSerial;
+		EXPECT_TRUE(eui::titleSuffixOf(section).empty());
+
+		section.target.serial = engine::acs::ComponentSerial { 1u };
+		EXPECT_EQ(std::string_view { eui::titleSuffixOf(section) }, "Camera");
 	}
 
 	TEST_F(PropertyHead, ShowsNameAndType) {

@@ -18,10 +18,17 @@ namespace hg::editor::ui {
 		nmpt<const service::Property> property;
 		/* The nth section of this property in the list, from 0. */
 		u32 occurrence = 0u;
-		/* How many sections before this one have the same title, of any property. */
+		/* How many sections of the list, of any property, have the same title. */
+		u32 sameTitleTotal = 0u;
+		/* How many sections before this one have the same title and the same suffix. */
 		u32 sameTitleBefore = 0u;
+		/* Of the target; unused for an actor. */
+		ComponentTypeId componentType {};
 		engine::acs::ComponentKey target;
 	};
+
+	/* The component type which tells equal titles apart; empty where the title needs none. */
+	[[nodiscard]] extern StringView titleSuffixOf(ref<const PropertySection> section_);
 
 	/* What keeps a section over a selection change: its property and occurrence. */
 	using PropertySectionKey = std::pair<nmpt<const service::Property>, u32>;

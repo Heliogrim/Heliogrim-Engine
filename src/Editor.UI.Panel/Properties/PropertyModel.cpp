@@ -52,20 +52,20 @@ sptr<PropertySectionList> PropertyModel::sections() const {
 		]() mutable -> ref<const Vector<PropertySection>> {
 
 		result.clear();
-		const auto append = [&](const auto subject_, const engine::acs::ComponentKey key_) {
+		const auto append = [&](
+			const auto subject_,
+			const engine::acs::ComponentKey key_,
+			const ComponentTypeId type_
+		) {
 			found.clear();
 			properties->appendPropertiesFor(subject_, found);
 			for (const auto property : found) {
 				const auto occurrence = std::ranges::count(result, property, &PropertySection::property);
-				const auto sameTitle = std::ranges::count_if(
-					result,
-					[&](ref<const PropertySection> section_) { return section_.property->section == property->section; }
-				);
 				result.push_back(
 					{
 						.property = property,
 						.occurrence = static_cast<u32>(occurrence),
-						.sameTitleBefore = static_cast<u32>(sameTitle),
+						.componentType = type_,
 						.target = key_
 					}
 				);
@@ -73,7 +73,7 @@ sptr<PropertySectionList> PropertyModel::sections() const {
 		};
 
 		if (auto* const actor = target.resolve<Actor>(); actor != nullptr) {
-			append(nmpt<const Actor> { actor }, service::keyOf(actor));
+			append(nmpt<const Actor> { actor }, service::keyOf(actor), {});
 
 			/* By serial, the order of getComponents() changes on a removal. */
 			components.clear();
@@ -81,11 +81,40 @@ sptr<PropertySectionList> PropertyModel::sections() const {
 			std::ranges::sort(components, {}, [](const auto* const component_) { return component_->serial(); });
 
 			for (auto* const component : components) {
-				append(nmpt<const HierarchyComponent> { component }, service::keyOf(component));
+				append(
+					nmpt<const HierarchyComponent> { component },
+					service::keyOf(component),
+					component->getTypeId()
+				);
 			}
 
 		} else if (auto* const component = target.resolve<HierarchyComponent>(); component != nullptr) {
-			append(nmpt<const HierarchyComponent> { component }, target.key());
+			append(nmpt<const HierarchyComponent> { component }, target.key(), component->getTypeId());
+		}
+
+		/* The totals first, they decide the suffix which the numbers depend on. */
+		for (auto& section : result) {
+			section.sameTitleTotal = static_cast<u32>(
+				std::ranges::count_if(
+					result,
+					[&](ref<const PropertySection> other_) {
+						return other_.property->section == section.property->section;
+					}
+				)
+			);
+		}
+
+		for (auto section = result.begin(); section != result.end(); ++section) {
+			section->sameTitleBefore = static_cast<u32>(
+				std::count_if(
+					result.begin(),
+					section,
+					[&](ref<const PropertySection> other_) {
+						return other_.property->section == section->property->section &&
+							titleSuffixOf(other_) == titleSuffixOf(*section);
+					}
+				)
+			);
 		}
 
 		return result;
