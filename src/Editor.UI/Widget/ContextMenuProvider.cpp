@@ -71,20 +71,36 @@ EventReply ContextMenuProvider::invokeOnMouseButtonUp(ref<const MouseEvent> even
 
 	const auto& service = *static_cast<const ptr<const EditorUI>>(subModule)->getEditorServices().contextService;
 
-	_menu = WindowManager::get()->openPopup(
-		window,
-		service.buildContextMenu(*window, *this),
-		PopupAnchor { .offset = event_._pointer, .size = math::vec2 {}, .side = PopupSide::eBelow, .align = PopupAlign::eStart },
-		{},
-		None,
-		[this, self = weak_from_this()]() {
-			if (not self.expired()) {
-				_menu = None;
-			}
-		}
-	);
+	openContextMenu(service, window, event_._pointer);
 
 	// Note: Invoke the basis to still call the event handlers
 	::hg::discard = CompoundWidget::invokeOnMouseButtonUp(event_);
 	return EventResponse::eConsumed;
+}
+
+void ContextMenuProvider::openContextMenu(
+	ref<const service::ContextService> service_,
+	ref<const sptr<Window>> window_,
+	const math::vec2 pointer_
+) {
+
+	if (auto menu = service_.buildContextMenu(*window_, *this); menu != nullptr) {
+		_menu = WindowManager::get()->openPopup(
+			window_,
+			hg::move(menu),
+			PopupAnchor {
+				.offset = pointer_,
+				.size = math::vec2 {},
+				.side = PopupSide::eBelow,
+				.align = PopupAlign::eStart
+			},
+			{},
+			None,
+			[this, self = weak_from_this()]() {
+				if (not self.expired()) {
+					_menu = None;
+				}
+			}
+		);
+	}
 }

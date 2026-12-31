@@ -32,5 +32,5 @@ SharedPtr<Menu> ContextService::buildContextMenu(
 		}
 	}
 
-	return builder.construct();
+	return builder.empty() ? nullptr : builder.construct();
 }

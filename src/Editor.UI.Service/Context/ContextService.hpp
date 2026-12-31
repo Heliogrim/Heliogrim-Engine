@@ -30,6 +30,7 @@ namespace hg::editor::ui::service {
 	public:
 		/**
 		 * Collects the `ContextMenuScope` providers from the target (itself included) upward, nearest first, until one consumes.
+		 * Null when no provider added an entry.
 		 */
 		[[nodiscard]] SharedPtr<Menu> buildContextMenu(
 			ref<const engine::reflow::Window> window_,
