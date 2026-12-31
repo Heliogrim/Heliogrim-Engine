@@ -88,9 +88,8 @@ namespace hg::test {
 
 			template <typename Type_>
 			[[nodiscard]] ChangeReaderId wish(const bool transform_ = true, const bool value_ = true) const {
-				const auto kind = Type_::getStaticMetaClass()->typeId();
 				return registry().addChangeReader(
-					std::array { ChangeWish { .kind = kind, .values = { .transform = transform_, .value = value_ } } }
+					std::array { ChangeWish::of<Type_>({ .transform = transform_, .value = value_ }) }
 				);
 			}
 
@@ -263,6 +262,37 @@ namespace hg::test {
 		EXPECT_TRUE(std::ranges::equal(visited, chain, {}, &Visit::component));
 	}
 
+	TEST_F(SceneChangeNumbers, SharedActorAcrossPagesIsVisitedOnce) {
+		const auto domain = registry().acquireDomain();
+		const auto fill = [](const ptr<Actor> actor_, ref<HierarchyComponent> root_, const size_t count_) {
+			Vector<ptr<HierarchyComponent>> children {};
+			while (children.size() < count_) {
+				children.push_back(&addChild(actor_, root_));
+			}
+			return children;
+		};
+		auto* const first = pooledActor(domain);
+		auto& firstRoot = *first->addComponent<HierarchyComponent>();
+		const auto early = fill(first, firstRoot, NumberPage::groupSize);
+		auto* const second = pooledActor(domain);
+		auto& secondRoot = *second->addComponent<HierarchyComponent>();
+		const auto between = fill(second, secondRoot, NumberPage::groupSize);
+		// More than one page holds: the last child lies behind the second actor, on the next page.
+		const auto late = fill(first, firstRoot, NumberPage::capacity);
+		const auto seen = registry().closeChanges();
+
+		for (auto* const component : { early.front(), between.front(), late.back() }) {
+			component->setLocalTransform(scaled(2.F));
+		}
+
+		const auto visited = visit(seen);
+		EXPECT_EQ(visited.size(), 3uLL);
+		for (auto* const component : { early.front(), between.front(), late.back() }) {
+			EXPECT_EQ(std::ranges::count(visited, Visit { component, true, false }), 1);
+		}
+		registry().debugDestroyLive(domain);
+	}
+
 	TEST_F(SceneChangeNumbers, AppendedComponentIsVisitedAfterItsParents) {
 		auto* const actor = pooledActor(_domain);
 		auto& root = *actor->addComponent<HierarchyComponent>();
@@ -293,7 +323,9 @@ namespace hg::test {
 			};
 		};
 		ChangeClock clock {};
-		NumberStore store { clock };
+		ChangeReaders readers {};
+		const auto reader = readers.add(std::array { ChangeWish::of<HierarchyComponent>({ .transform = true }) }).id;
+		NumberStore store { clock, DomainId {}, readers };
 		auto parent = makeComponent(pooledActor(_domain), nullptr);
 		auto child = makeComponent(pooledActor(_domain), &parent);
 
@@ -308,7 +340,7 @@ namespace hg::test {
 		parent.setLocalTransform(scaled(2.F));
 
 		Vector<NumberHit> hits(NumberPage::capacity);
-		hits.resize(store.collect(0u, seen, clock.now(), hits));
+		hits.resize(store.collect(0u, seen, clock.now(), hits, reader));
 		ASSERT_EQ(hits.size(), 1uLL);
 		EXPECT_EQ(hits[0].component, &parent);
 	}
