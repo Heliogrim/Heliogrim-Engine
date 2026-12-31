@@ -4,6 +4,7 @@
 
 #include "../CompositePipeline.hpp"
 #include "../../Lane.hpp"
+#include "../../Fiber/Fiber.hpp"
 #include "../../Process/Schedule.hpp"
 
 import std;
@@ -99,6 +100,9 @@ void CompositeSlot::onComplete(const non_owning_rptr<const task::TaskDelegate> t
 	const bool isStaticTask = std::ranges::contains(_staticTasks, task_);
 	if (not isStaticTask) {
 		// TODO: Dispose
+		if (auto* const fiber = fiber::self::current(); fiber != nullptr && fiber->task == task_) {
+			fiber->task = nullptr;
+		}
 		disposeTask(task_);
 	}
 

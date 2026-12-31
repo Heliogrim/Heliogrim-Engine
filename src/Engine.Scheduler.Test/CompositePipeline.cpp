@@ -81,6 +81,8 @@ namespace SchedulerModule {
 
 			~TestStage() noexcept override = default;
 
+			std::function<void()> onDispatch {};
+
 		private:
 			string _name;
 			graph::StageDecl _decl;
@@ -90,6 +92,9 @@ namespace SchedulerModule {
 			void staticDispatch(cref<StaticStageDispatcher>) override {}
 
 			void dynamicDispatch(cref<DynamicStageDispatcher> dispatcher_) override {
+				if (onDispatch) {
+					onDispatch();
+				}
 				if (_body) {
 					// requests a lane the slot must override
 					dispatcher_.enqueue(task::make_task([this] { _body(); }, Lane::eBackground));
@@ -437,6 +442,57 @@ namespace SchedulerModule {
 				EXPECT_EQ(seenB.load(), CacheGroup::eSecond);
 				EXPECT_EQ(seenPushed.load(), CacheGroup::eSecond);
 				EXPECT_EQ(seenC.load(), CacheGroup::eFirst);
+			}
+		);
+	}
+
+	TEST(CompositePipelineTest, CompletedTaskDoesNotPassItsGroupOn) {
+		withComposite(
+			[](ref<CompositePipeline> composite_) {
+				std::atomic<CacheGroup> seenB { CacheGroup::eInherit };
+				std::atomic_bool dispatchedOnFiber { false };
+				std::atomic_bool staleTask { false };
+				Signal done {};
+
+				auto pipeline = make_uptr<TestPipeline>("::test::inherit");
+				pipeline->stages.push_back(
+					make_uptr<TestStage>(nameA, graph::StageDecl { .cacheGroup = CacheGroup::eSecond }, [] {})
+				);
+				auto second = make_uptr<TestStage>(
+					nameB,
+					graph::StageDecl { .after = afterA, .cacheGroup = CacheGroup::eInherit },
+					[&] {
+						if (not done.isSet()) {
+							seenB.store(resolveCacheGroup(CacheGroup::eInherit));
+							done.set();
+						}
+					}
+				);
+				// runs on the fiber which just completed and disposed the task of A
+				second->onDispatch = [&] {
+					if (const auto* const self = fiber::self::current(); self != nullptr) {
+						dispatchedOnFiber.store(true);
+						if (self->task != nullptr) {
+							staleTask.store(true);
+						}
+					}
+				};
+				pipeline->stages.push_back(std::move(second));
+				(void)composite_.addPipeline(std::move(pipeline));
+				composite_.setup();
+
+				withWatchdog(
+					[&] {
+						composite_.start();
+						done.wait();
+						composite_.stop();
+					}
+				);
+				composite_.destroy();
+
+				EXPECT_TRUE(dispatchedOnFiber.load());
+				EXPECT_FALSE(staleTask.load());
+				EXPECT_EQ(seenB.load(), CacheGroup::eFirst);
 			}
 		);
 	}
