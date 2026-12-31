@@ -31,5 +31,8 @@ namespace hg::engine::serialization {
 		auto localTransform = math::Transform { target_._localTransform };
 		Structure<math::Transform>::hydrate(record_.getStructSlot("localTransform"), localTransform);
 		target_.setLocalTransform(localTransform);
+
+		// A load writes values past the setters.
+		target_.mark<engine::acs::ChangeKind::eValue>();
 	}
 }

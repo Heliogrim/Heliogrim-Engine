@@ -18,7 +18,12 @@ ref<const math::Vector3f32> BoxShapeGeometryComponent::getExtent() const noexcep
 }
 
 void BoxShapeGeometryComponent::setExtent(mref<math::Vector3f32> extent_) noexcept {
+	if (_extent == extent_) {
+		return;
+	}
+
 	_extent = ::hg::move(extent_);
+	mark<engine::acs::ChangeKind::eValue>();
 }
 
 Opt<GraphicsMaterialAssetHandle> BoxShapeGeometryComponent::getInstanceMaterial() const noexcept {
