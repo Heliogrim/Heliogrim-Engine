@@ -37,8 +37,8 @@ namespace hg::engine::acs {
 	public:
 		explicit NumberStore(
 			ref<const ChangeClock> clock_,
-			const DomainId domain_ = DomainId {},
-			const ptr<ChangeReaders> readers_ = nullptr
+			const DomainId domain_,
+			ref<ChangeReaders> readers_
 		) noexcept;
 
 	private:
@@ -57,7 +57,7 @@ namespace hg::engine::acs {
 		std::atomic<u32> _pageCount { 0u };
 		// Entry `n - 1`: no page before this one has `n` neighbouring free places.
 		std::array<u32, NumberPage::groupSize> _firstFree {};
-		const ptr<ChangeReaders> _readers;
+		ref<ChangeReaders> _readers;
 		// Per reader and page. Beside the pages: a new reader does not change them.
 		std::array<Vector<ReaderMask>, ChangeReaders::capacity> _masks {};
 		// Readers that have masks here.
@@ -159,16 +159,12 @@ namespace hg::engine::acs {
 		[[nodiscard]] static bool hasPlace(ref<const HierarchyComponent> component_) noexcept;
 
 		/**
-		 * A page is refreshed when `now % interval_` is its turn.
+		 * A page is refreshed when `now % ageInterval` is its turn.
 		 * The stride is odd, so ids run through all turns, and near 0.618 of the interval, so consecutive ids lie far apart.
 		 */
-		[[nodiscard]] constexpr static u32 turnOf(
-			const u32 page_,
-			const DomainId domain_,
-			const u32 interval_ = ageInterval
-		) noexcept {
-			const auto stride = static_cast<u32>(interval_ * 0.618) | 1u;
-			return (page_ + std::to_underlying(domain_) * stride) % interval_;
+		[[nodiscard]] constexpr static u32 turnOf(const DomainId domain_) noexcept {
+			constexpr auto stride = static_cast<u32>(ageInterval * 0.618) | 1u;
+			return (std::to_underlying(domain_) * stride) % ageInterval;
 		}
 
 		/**
@@ -205,12 +201,15 @@ namespace hg::engine::acs {
 			const ChangeNumber seen_,
 			const ChangeNumber now_,
 			const std::span<NumberHit> out_,
-			const Opt<ChangeReaderId> reader_ = None
+			const ChangeReaderId reader_
 		) const noexcept;
 
 	public:
 		/** Test-only. */
 		[[nodiscard]] ref<const NumberPage> debugPage(const u32 page_) const noexcept;
+
+		/** Test-only. */
+		[[nodiscard]] ref<NumberPage> debugPage(const u32 page_) noexcept;
 
 		/** @returns the readers that have masks here */
 		[[nodiscard]] u32 debugMasked() const noexcept { return _masked; }

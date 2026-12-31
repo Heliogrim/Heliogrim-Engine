@@ -1,7 +1,9 @@
 #include "NumberStore.hpp"
 
 #include <emmintrin.h>
+#include <Engine.Common/__macro.hpp>
 
+#include "Prefetch.hpp"
 #include "../Actor/ComponentRange.hpp"
 #include "../Component/HierarchyComponent.hpp"
 
@@ -26,6 +28,9 @@ namespace {
 	// A refresh may run beside every access to a number that has a place.
 	[[nodiscard]] StoredNumber load(ref<StoredNumber> number_) noexcept;
 
+	/** @returns `number_`, or `unchangedAt(now_)` if it is too old to matter; `written_` is when it was last exact */
+	[[nodiscard]] StoredNumber aged(const StoredNumber number_, const ChangeNumber written_, const ChangeNumber now_) noexcept;
+
 	[[nodiscard]] u32 placeOf(ref<const NumberPage> page_, const ptr<const StoredNumber> number_) noexcept;
 
 	[[nodiscard]] u32 depthOf(ref<const HierarchyComponent> component_) noexcept;
@@ -40,105 +45,11 @@ namespace {
 NumberStore::NumberStore(
 	ref<const ChangeClock> clock_,
 	const DomainId domain_,
-	const ptr<ChangeReaders> readers_
+	ref<ChangeReaders> readers_
 ) noexcept :
 	_clock(&clock_),
-	_offset(turnOf(0u, domain_)),
+	_offset(turnOf(domain_)),
 	_readers(readers_) {}
-
-void NumberStore::mark(ref<NumberPage> page_, const u32 place_, const KindReaders wanted_) noexcept {
-	const auto group = place_ / NumberPage::groupSize;
-	const auto bit = place_ % NumberPage::groupSize;
-	_masked |= wanted_.transform | wanted_.value;
-	for (auto rest = wanted_.transform | wanted_.value; rest != 0u; rest &= rest - 1u) {
-		const auto reader = static_cast<u32>(std::countr_zero(rest));
-		auto& masks = _masks[reader];
-		if (masks.size() <= page_.index) {
-			masks.resize(page_.index + 1uLL);
-		}
-
-		masks[page_.index].want(
-			group,
-			bit,
-			ChangeKinds {
-				.transform = ((wanted_.transform >> reader) & 1u) != 0u,
-				.value = ((wanted_.value >> reader) & 1u) != 0u
-			}
-		);
-	}
-}
-
-void NumberStore::fill(const ChangeReaderId reader_, const std::span<const ChangeWish> wishes_) {
-	const auto index = static_cast<u32>(reader_);
-	auto& masks = _masks[index];
-	const auto pages = withLock(_lck, [&] {
-		masks.assign(_pages.size(), ReaderMask {});
-		_masked |= 1u << index;
-		return pageCount();
-	});
-
-	// The reader is in the table: places claimed from here on carry their bit, so the lock can go between two pages.
-	for (u32 page = 0u; page < pages; ++page) {
-		withLock(_lck, [&] {
-			for (u32 group = 0u; group < NumberPage::groupCount; ++group) {
-				for (auto rest = _pages[page]->live[group]; rest != 0u; rest &= rest - 1u) {
-					const auto bit = static_cast<u32>(std::countr_zero(rest));
-					const auto* const meta =
-						_pages[page]->components[group * NumberPage::groupSize + bit]->getMetaClass();
-					masks[page].want(group, bit, ChangeReaders::wantedOf(wishes_, *meta));
-				}
-			}
-		});
-	}
-}
-
-void NumberStore::drop(const ChangeReaderId reader_) noexcept {
-	const auto index = static_cast<u32>(reader_);
-	withLock(_lck, [&] {
-		_masked &= ~(1u << index);
-		_masks[index].clear();
-	});
-}
-
-ChangeKinds NumberStore::wantedBy(
-	const ChangeReaderId reader_,
-	ref<const HierarchyComponent> component_
-) const noexcept {
-	if (component_._numbers == nullptr) {
-		return ChangeKinds {};
-	}
-
-	const auto& page = NumberPage::of(*component_._numbers);
-	const auto& masks = _masks[static_cast<u32>(reader_)];
-	if (page.index >= masks.size()) {
-		return ChangeKinds {};
-	}
-
-	const auto place = placeOf(page, component_._numbers);
-	const auto group = place / NumberPage::groupSize;
-	const auto bit = place % NumberPage::groupSize;
-	return ChangeKinds {
-		.transform = ((masks[page.index].transform[group] >> bit) & 1u) != 0u,
-		.value = ((masks[page.index].value[group] >> bit) & 1u) != 0u
-	};
-}
-
-void NumberStore::markWanted(
-	ref<NumberPage> page_,
-	const u32 place_,
-	const std::span<const ptr<HierarchyComponent>> components_
-) noexcept {
-	// Under the store lock: a new reader is found here, or its `fill` finds the places.
-	if (_readers == nullptr || not _readers->any()) {
-		return;
-	}
-
-	std::array<KindReaders, NumberPage::groupSize> wanted {};
-	_readers->wantedBy(components_, std::span { wanted }.first(components_.size()));
-	for (u32 at = 0u; at < components_.size(); ++at) {
-		mark(page_, place_ + at, wanted[at]);
-	}
-}
 
 NumberStore::Run NumberStore::claim(
 	const std::span<const ptr<HierarchyComponent>> components_,
@@ -188,9 +99,7 @@ NumberStore::Run NumberStore::claim(
 					// The place may receive a number from another page; none is newer than the clock.
 					page.raise(group, _clock->now());
 					const auto first = group * NumberPage::groupSize + bit;
-					for (u32 at = 0u; at < count; ++at) {
-						page.components[first + at] = components_[at];
-					}
+					::hg::CopyTo(components_, page.components.begin() + first);
 					markWanted(page, first, components_);
 					return Some(Run { .page = page, .group = group, .bit = bit });
 				}
@@ -207,6 +116,45 @@ NumberStore::Run NumberStore::claim(
 				_spare = _slabs.emplace_back(std::move(slab));
 			}
 		});
+	}
+}
+
+void NumberStore::mark(ref<NumberPage> page_, const u32 place_, const KindReaders wanted_) noexcept {
+	const auto group = place_ / NumberPage::groupSize;
+	const auto bit = place_ % NumberPage::groupSize;
+	_masked |= wanted_.transform | wanted_.value;
+	for (auto rest = wanted_.transform | wanted_.value; rest != 0u; rest &= rest - 1u) {
+		const auto reader = static_cast<u32>(std::countr_zero(rest));
+		auto& masks = _masks[reader];
+		if (masks.size() <= page_.index) {
+			masks.resize(page_.index + 1uLL);
+		}
+
+		masks[page_.index].want(
+			group,
+			bit,
+			ChangeKinds {
+				.transform = ((wanted_.transform >> reader) & 1u) != 0u,
+				.value = ((wanted_.value >> reader) & 1u) != 0u
+			}
+		);
+	}
+}
+
+void NumberStore::markWanted(
+	ref<NumberPage> page_,
+	const u32 place_,
+	const std::span<const ptr<HierarchyComponent>> components_
+) noexcept {
+	// Under the store lock: a new reader is found here, or its `fill` finds the places.
+	if (not _readers.any()) {
+		return;
+	}
+
+	std::array<KindReaders, NumberPage::groupSize> wanted {};
+	_readers.wantedBy(components_, std::span { wanted }.first(components_.size()));
+	for (u32 at = 0u; at < components_.size(); ++at) {
+		mark(page_, place_ + at, wanted[at]);
 	}
 }
 
@@ -266,27 +214,6 @@ void NumberStore::refresh(ref<NumberPage> page_, const ChangeNumber written_, co
 	for (auto& numbers : page_.numbers) {
 		std::ranges::for_each(numbers, age);
 	}
-}
-
-void NumberStore::refresh(const ChangeNumber now_) noexcept {
-	const auto first = (now_.value % ageInterval + ageInterval - _offset) % ageInterval;
-	if (first >= _pageCount.load(std::memory_order::relaxed)) {
-		return;
-	}
-
-	withLock(_lck, [&] {
-		for (auto page = first; page < _pages.size(); page += ageInterval) {
-			refresh(*_pages[page], now_, now_);
-		}
-	});
-}
-
-void NumberStore::refreshAll(const ChangeNumber written_, const ChangeNumber now_) noexcept {
-	withLock(_lck, [&] {
-		for (auto* const page : _pages) {
-			refresh(*page, written_, now_);
-		}
-	});
 }
 
 void NumberStore::releaseAll(const auto& components_) noexcept {
@@ -425,9 +352,7 @@ void NumberStore::acquire(const ComponentRange components_, const ptr<NumberStor
 		for (u32 done = 0u; done < count;) {
 			const auto part = std::min(count - done, NumberPage::groupSize);
 			std::array<ptr<HierarchyComponent>, NumberPage::groupSize> claimed {};
-			for (u32 at = 0u; at < part; ++at) {
-				claimed[at] = components_.begin()[done + at];
-			}
+			::hg::CopyTo(components_.begin() + done, components_.begin() + done + part, claimed.begin());
 			const auto [page, group, bit] = claim(std::span { claimed }.first(part), true);
 			for (u32 at = 0u; at < part; ++at, ++done) {
 				const auto& member = numbers[done];
@@ -576,12 +501,84 @@ bool NumberStore::hasPlace(ref<const HierarchyComponent> component_) noexcept {
 	return component_._numbers != nullptr;
 }
 
+void NumberStore::refresh(const ChangeNumber now_) noexcept {
+	const auto first = (now_.value % ageInterval + ageInterval - _offset) % ageInterval;
+	if (first >= _pageCount.load(std::memory_order::relaxed)) {
+		return;
+	}
+
+	withLock(_lck, [&] {
+		for (auto page = first; page < _pages.size(); page += ageInterval) {
+			refresh(*_pages[page], now_, now_);
+		}
+	});
+}
+
+void NumberStore::refreshAll(const ChangeNumber written_, const ChangeNumber now_) noexcept {
+	withLock(_lck, [&] {
+		for (auto* const page : _pages) {
+			refresh(*page, written_, now_);
+		}
+	});
+}
+
 u32 NumberStore::pageCount() const noexcept {
 	return static_cast<u32>(_pages.size());
 }
 
-ref<const NumberPage> NumberStore::debugPage(const u32 page_) const noexcept {
-	return *_pages[page_];
+void NumberStore::fill(const ChangeReaderId reader_, const std::span<const ChangeWish> wishes_) {
+	const auto index = static_cast<u32>(reader_);
+	auto& masks = _masks[index];
+	const auto pages = withLock(_lck, [&] {
+		masks.assign(_pages.size(), ReaderMask {});
+		_masked |= 1u << index;
+		return pageCount();
+	});
+
+	// The reader is in the table: places claimed from here on carry their bit, so the lock can go between two pages.
+	for (u32 page = 0u; page < pages; ++page) {
+		withLock(_lck, [&] {
+			for (u32 group = 0u; group < NumberPage::groupCount; ++group) {
+				for (auto rest = _pages[page]->live[group]; rest != 0u; rest &= rest - 1u) {
+					const auto bit = static_cast<u32>(std::countr_zero(rest));
+					const auto* const meta =
+						_pages[page]->components[group * NumberPage::groupSize + bit]->getMetaClass();
+					masks[page].want(group, bit, ChangeReaders::wantedOf(wishes_, *meta));
+				}
+			}
+		});
+	}
+}
+
+void NumberStore::drop(const ChangeReaderId reader_) noexcept {
+	const auto index = static_cast<u32>(reader_);
+	withLock(_lck, [&] {
+		_masked &= ~(1u << index);
+		_masks[index].clear();
+	});
+}
+
+ChangeKinds NumberStore::wantedBy(
+	const ChangeReaderId reader_,
+	ref<const HierarchyComponent> component_
+) const noexcept {
+	if (component_._numbers == nullptr) {
+		return ChangeKinds {};
+	}
+
+	const auto& page = NumberPage::of(*component_._numbers);
+	const auto& masks = _masks[static_cast<u32>(reader_)];
+	if (page.index >= masks.size()) {
+		return ChangeKinds {};
+	}
+
+	const auto place = placeOf(page, component_._numbers);
+	const auto group = place / NumberPage::groupSize;
+	const auto bit = place % NumberPage::groupSize;
+	return ChangeKinds {
+		.transform = ((masks[page.index].transform[group] >> bit) & 1u) != 0u,
+		.value = ((masks[page.index].value[group] >> bit) & 1u) != 0u
+	};
 }
 
 u32 NumberStore::collect(
@@ -589,7 +586,7 @@ u32 NumberStore::collect(
 	const ChangeNumber seen_,
 	const ChangeNumber now_,
 	const std::span<NumberHit> out_,
-	const Opt<ChangeReaderId> reader_
+	const ChangeReaderId reader_
 ) const noexcept {
 	// Signed: a new reader has seen a number from before the clock started.
 	if (static_cast<std::int64_t>(now_.value - seen_.value) <= 0) {
@@ -600,34 +597,45 @@ u32 NumberStore::collect(
 	const auto behind = now_.value - seen_.value;
 	const auto all = behind > changeWindow + 1uLL;
 
+	// Also ahead of a skipped page: its `newest` is a miss of its own.
+	if (page_ + 1u < _pages.size()) {
+		prefetch(_pages[page_ + 1u], 2u);
+	}
+
 	const auto& page = *_pages[page_];
 	if (not all && page.newest <= seen_.value) {
 		return 0u;
 	}
 
-	const auto open = all ? ~0u : newerIn(
+	const auto open = ((1u << NumberPage::groupCount) - 1u) & (all ? ~0u : newerIn(
 		page.newestIn.data(),
 		static_cast<u32>(now_.value),
 		static_cast<u32>(behind - 1uLL)
-	);
+	));
+
+	ptr<const ReaderMask> masks = nullptr;
+	if (page_ < _masks[static_cast<u32>(reader_)].size()) {
+		masks = &_masks[static_cast<u32>(reader_)][page_];
+		prefetch(masks, (sizeof(ReaderMask) + CACHE_LINE_SIZE - 1uLL) / CACHE_LINE_SIZE);
+	}
+	// A page has few groups: all changed ones are fetched before the first is searched.
+	// Not the hits' pointers: they lie in sequence when much changed, and asking for each cost more than it gained.
+	for (auto rest = open; rest != 0u; rest &= rest - 1u) {
+		prefetch(&page.numbers[std::countr_zero(rest)], sizeof(NumberPage::GroupNumbers) / CACHE_LINE_SIZE);
+	}
 
 	u32 count = 0u;
-	for (u32 group = 0u; group < NumberPage::groupCount; ++group) {
-		if (((open >> group) & 1u) == 0u || page.live[group] == 0u) {
+	for (auto rest = open; rest != 0u; rest &= rest - 1u) {
+		const auto group = static_cast<u32>(std::countr_zero(rest));
+		if (page.live[group] == 0u) {
 			continue;
 		}
 
 		// Shared places pass: the walk over their actor drops what is unwanted.
-		auto wantTransform = ~0u;
-		auto wantValue = ~0u;
-		if (reader_.has_value()) {
-			const auto& masks = _masks[static_cast<u32>(*reader_)];
-			const auto masked = page_ < masks.size();
-			wantTransform = page.shared[group] | (masked ? masks[page_].transform[group] : 0u);
-			wantValue = page.shared[group] | (masked ? masks[page_].value[group] : 0u);
-			if (((wantTransform | wantValue) & page.live[group]) == 0u) {
-				continue;
-			}
+		const auto wantTransform = page.shared[group] | (masks != nullptr ? masks->transform[group] : 0u);
+		const auto wantValue = page.shared[group] | (masks != nullptr ? masks->value[group] : 0u);
+		if (((wantTransform | wantValue) & page.live[group]) == 0u) {
+			continue;
 		}
 
 		const auto first = group * NumberPage::groupSize;
@@ -657,6 +665,14 @@ u32 NumberStore::collect(
 	return count;
 }
 
+ref<const NumberPage> NumberStore::debugPage(const u32 page_) const noexcept {
+	return *_pages[page_];
+}
+
+ref<NumberPage> NumberStore::debugPage(const u32 page_) noexcept {
+	return *_pages[page_];
+}
+
 /**/
 
 namespace {
@@ -664,9 +680,13 @@ namespace {
 		return std::atomic_ref { number_ }.load(std::memory_order::relaxed);
 	}
 
+	StoredNumber aged(const StoredNumber number_, const ChangeNumber written_, const ChangeNumber now_) noexcept {
+		const auto age = static_cast<StoredNumber>(written_.value - number_) + (now_.value - written_.value);
+		return age > changeWindow + 1uLL ? unchangedAt(now_) : number_;
+	}
+
 	u32 placeOf(ref<const NumberPage> page_, const ptr<const StoredNumber> number_) noexcept {
-		const auto bytes = reinterpret_cast<std::uintptr_t>(number_) - reinterpret_cast<std::uintptr_t>(&page_.numbers);
-		const auto offset = static_cast<u32>(bytes / sizeof(StoredNumber));
+		const auto offset = page_.offsetOf(number_);
 		constexpr auto perGroup = 2u * NumberPage::groupSize;
 		return offset / perGroup * NumberPage::groupSize + offset % perGroup;
 	}
@@ -696,31 +716,20 @@ namespace {
 	}
 
 	u32 newerIn(const ptr<const StoredNumber> half_, const u32 now_, const u32 maxAge_) noexcept {
-		static_assert(sizeof(StoredNumber) <= 2uLL);
+		static_assert(sizeof(StoredNumber) == 2uLL);
 		const auto load = [half_](const u32 at_) {
 			return _mm_loadu_si128(reinterpret_cast<ptr<const __m128i>>(half_ + at_));
 		};
 
 		// SSE2 has no unsigned compare: the saturated difference is zero for an age within the range.
-		if constexpr (sizeof(StoredNumber) == 1uLL) {
-			const auto now = _mm_set1_epi8(static_cast<char>(now_));
-			const auto limit = _mm_set1_epi8(static_cast<char>(maxAge_));
-			const auto sixteen = [&](const u32 at_) {
-				const auto above = _mm_subs_epu8(_mm_sub_epi8(now, load(at_)), limit);
-				return static_cast<u32>(_mm_movemask_epi8(_mm_cmpeq_epi8(above, _mm_setzero_si128())));
-			};
-			return sixteen(0u) | (sixteen(16u) << 16u);
-
-		} else {
-			const auto now = _mm_set1_epi16(static_cast<short>(now_));
-			const auto limit = _mm_set1_epi16(static_cast<short>(maxAge_));
-			const auto eight = [&](const u32 at_) {
-				const auto above = _mm_subs_epu16(_mm_sub_epi16(now, load(at_)), limit);
-				return _mm_cmpeq_epi16(above, _mm_setzero_si128());
-			};
-			const auto low = _mm_movemask_epi8(_mm_packs_epi16(eight(0u), eight(8u)));
-			const auto high = _mm_movemask_epi8(_mm_packs_epi16(eight(16u), eight(24u)));
-			return static_cast<u32>(low) | (static_cast<u32>(high) << 16u);
-		}
+		const auto now = _mm_set1_epi16(static_cast<short>(now_));
+		const auto limit = _mm_set1_epi16(static_cast<short>(maxAge_));
+		const auto eight = [&](const u32 at_) {
+			const auto above = _mm_subs_epu16(_mm_sub_epi16(now, load(at_)), limit);
+			return _mm_cmpeq_epi16(above, _mm_setzero_si128());
+		};
+		const auto low = _mm_movemask_epi8(_mm_packs_epi16(eight(0u), eight(8u)));
+		const auto high = _mm_movemask_epi8(_mm_packs_epi16(eight(16u), eight(24u)));
+		return static_cast<u32>(low) | (static_cast<u32>(high) << 16u);
 	}
 }

@@ -33,7 +33,12 @@ namespace hg::test {
 
 		protected:
 			ChangeClock _clock {};
-			NumberStore _store { _clock };
+			ChangeReaders _readers {};
+			// Wants everything the tests write.
+			const ChangeReaderId _reader = _readers.add(
+				std::array { ChangeWish::of<HierarchyComponent>({ .transform = true, .value = true }) }
+			).id;
+			NumberStore _store { _clock, DomainId {}, _readers };
 
 		protected:
 			void acquire(ref<const Vector<uptr<HierarchyComponent>>> family_, const ptr<NumberStore> from_ = nullptr) {
@@ -110,7 +115,7 @@ namespace hg::test {
 			}
 
 			// Compares without order.
-			static void expectFound(
+			void expectFound(
 				const std::span<const ptr<NumberStore>> stores_,
 				const ChangeNumber now_,
 				Vector<Change> expected_
@@ -119,7 +124,7 @@ namespace hg::test {
 				for (auto* const store : stores_) {
 					for (u32 page = 0u; page < store->pageCount(); ++page) {
 						std::array<NumberHit, NumberPage::capacity> hits;
-						const auto count = store->collect(page, ChangeNumber { now_.value - 1uLL }, now_, hits);
+						const auto count = store->collect(page, ChangeNumber { now_.value - 1uLL }, now_, hits, _reader);
 						for (const auto& hit : std::span { hits }.first(count)) {
 							found.push_back({ hit.component, hit.kinds.transform, hit.kinds.value });
 						}
@@ -142,7 +147,7 @@ namespace hg::test {
 
 			[[nodiscard]] Vector<NumberHit> collect(const u32 page_, const ChangeNumber seen_, const ChangeNumber now_) {
 				Vector<NumberHit> hits(NumberPage::capacity);
-				hits.resize(_store.collect(page_, seen_, now_, hits));
+				hits.resize(_store.collect(page_, seen_, now_, hits, _reader));
 				return hits;
 			}
 
@@ -199,7 +204,7 @@ namespace hg::test {
 			const auto at = now + passed;
 			_clock.debugStartAt(ChangeNumber { at });
 			// No refresh follows these jumps, so a group number may be too old for a raise to replace it.
-			const_cast<NumberPage&>(_store.debugPage(0u)).newestIn.fill(static_cast<StoredNumber>(at - changeWindow - 1uLL));
+			_store.debugPage(0u).newestIn.fill(static_cast<StoredNumber>(at - changeWindow - 1uLL));
 			for (auto* const ticker : tickers) {
 				setValue(*ticker);
 			}
@@ -240,7 +245,7 @@ namespace hg::test {
 	TEST_F(NumberStoreTest, CarriedNumberIsFoundOnAnUnchangedPage) {
 		const auto resident = component();
 		_store.acquire(*resident, _store.unchanged(), _store.unchanged(), false);
-		NumberStore source { _clock };
+		NumberStore source { _clock, DomainId {}, _readers };
 		const auto moving = family({});
 		CompactSet<ptr<HierarchyComponent>> set {};
 		set.insert(moving.front().get());
@@ -258,7 +263,7 @@ namespace hg::test {
 		for (u32 at = 0u; at < NumberPage::groupSize; ++at) {
 			acquire(*residents.emplace_back(component()), _store.unchanged(), _store.unchanged());
 		}
-		NumberStore source { _clock };
+		NumberStore source { _clock, DomainId {}, _readers };
 		const auto moving = family(Vector<u32> { 0u });
 		CompactSet<ptr<HierarchyComponent>> set {};
 		set.insert(moving[0].get());
@@ -297,6 +302,24 @@ namespace hg::test {
 		EXPECT_EQ(changes(), (Vector<Change> { { components[places[1]].get(), false, true } }));
 	}
 
+	TEST_F(NumberStoreTest, ChangesAcrossQuietPagesAreFound) {
+		Vector<uptr<HierarchyComponent>> components {};
+		for (u32 at = 0u; at < 4u * NumberPage::capacity; ++at) {
+			acquire(*components.emplace_back(component()), _store.unchanged(), _store.unchanged());
+		}
+		ASSERT_EQ(_store.pageCount(), 4u);
+		auto& last = *components[NumberPage::capacity - 1u];
+		auto& first = *components[3u * NumberPage::capacity];
+		static_cast<void>(_clock.advance());
+		setValue(last);
+		setValue(first);
+
+		EXPECT_EQ(changes(0u), (Vector<Change> { { &last, false, true } }));
+		EXPECT_TRUE(changes(1u).empty());
+		EXPECT_TRUE(changes(2u).empty());
+		EXPECT_EQ(changes(3u), (Vector<Change> { { &first, false, true } }));
+	}
+
 	TEST_F(NumberStoreTest, SparePageStartsWithUnchangedGroups) {
 		_clock.debugStartAt(ChangeNumber { 1'000uLL });
 		Vector<uptr<HierarchyComponent>> components {};
@@ -319,7 +342,7 @@ namespace hg::test {
 		static_cast<void>(_clock.advance());
 		setValue(*components.back());
 		// A number no setter wrote: new, but the number of its group stays old.
-		auto& page = const_cast<ref<NumberPage>>(_store.debugPage(0u));
+		auto& page = _store.debugPage(0u);
 		page.numbers[0u][0u] = static_cast<StoredNumber>(_clock.now().value);
 
 		EXPECT_EQ(changes(), (Vector<Change> { { components.back().get(), false, true } }));
@@ -344,27 +367,18 @@ namespace hg::test {
 		EXPECT_EQ(page->newestIn[0u], static_cast<StoredNumber>(now));
 	}
 
-	// Both widths that are considered, with their window and interval.
-	static_assert(isAhead<u16>(1'001u, 1'000u, 256u + 1u + 16'384u));
-	static_assert(isAhead<u16>(0u, 65'535u, 256u + 1u + 16'384u));
-	static_assert(not isAhead<u16>(1'000u, 1'000u, 256u + 1u + 16'384u));
-	static_assert(not isAhead<u16>(static_cast<u16>(1'000u - (256u + 1u + 16'384u)), 1'000u, 256u + 1u + 16'384u));
-	static_assert(not isAhead<u16>(static_cast<u16>(1'000u - (256u + 1u + 16'384u + 1u)), 1'000u, 256u + 1u + 16'384u));
-	static_assert(not isAhead<u16>(static_cast<u16>(1'000u - (256u + 1u + 16'384u + 2u)), 1'000u, 256u + 1u + 16'384u));
-	static_assert(isAhead<u16>(1'002u, 1'000u, 256u + 1u + 16'384u));
-	static_assert(isAhead<u8>(101u, 100u, 64u + 1u + 127u));
-	static_assert(isAhead<u8>(0u, 255u, 64u + 1u + 127u));
-	static_assert(not isAhead<u8>(100u, 100u, 64u + 1u + 127u));
-	static_assert(not isAhead<u8>(static_cast<u8>(100u - (64u + 1u + 127u)), 100u, 64u + 1u + 127u));
-	static_assert(not isAhead<u8>(static_cast<u8>(100u - (64u + 1u + 127u + 1u)), 100u, 64u + 1u + 127u));
-	static_assert(not isAhead<u8>(static_cast<u8>(100u - (64u + 1u + 127u + 2u)), 100u, 64u + 1u + 127u));
-	static_assert(isAhead<u8>(102u, 100u, 64u + 1u + 127u));
+	// With the window and the interval.
+	static_assert(isAhead(1'001u, 1'000u, 256u + 1u + 16'384u));
+	static_assert(isAhead(0u, 65'535u, 256u + 1u + 16'384u));
+	static_assert(not isAhead(1'000u, 1'000u, 256u + 1u + 16'384u));
+	static_assert(not isAhead(static_cast<u16>(1'000u - (256u + 1u + 16'384u)), 1'000u, 256u + 1u + 16'384u));
+	static_assert(not isAhead(static_cast<u16>(1'000u - (256u + 1u + 16'384u + 1u)), 1'000u, 256u + 1u + 16'384u));
+	static_assert(not isAhead(static_cast<u16>(1'000u - (256u + 1u + 16'384u + 2u)), 1'000u, 256u + 1u + 16'384u));
+	static_assert(isAhead(1'002u, 1'000u, 256u + 1u + 16'384u));
 
-	// The limit is halfway between the oldest possible age (16,641 and 192) and the largest value.
-	static_assert(not isAhead<u16>(static_cast<u16>(1'000u - 41'088u), 1'000u, 256u + 1u + 16'384u));
-	static_assert(isAhead<u16>(static_cast<u16>(1'000u - 41'089u), 1'000u, 256u + 1u + 16'384u));
-	static_assert(not isAhead<u8>(static_cast<u8>(100u - 223u), 100u, 64u + 1u + 127u));
-	static_assert(isAhead<u8>(static_cast<u8>(100u - 224u), 100u, 64u + 1u + 127u));
+	// The limit is halfway between the oldest possible age (16,641) and the largest value.
+	static_assert(not isAhead(static_cast<u16>(1'000u - 41'088u), 1'000u, 256u + 1u + 16'384u));
+	static_assert(isAhead(static_cast<u16>(1'000u - 41'089u), 1'000u, 256u + 1u + 16'384u));
 
 	TEST_F(NumberStoreTest, GroupNumbersNeverLookNewAgain) {
 		const auto subject = component();
@@ -576,7 +590,7 @@ namespace hg::test {
 	}
 
 	TEST_F(NumberStoreTest, ValueChangeStaysOnItsComponent) {
-		NumberStore source { _clock };
+		NumberStore source { _clock, DomainId {}, _readers };
 		const auto actor = family(std::array { 0u, 1u });
 		const auto unchanged = source.unchanged();
 		static_cast<void>(_clock.advance());
@@ -662,7 +676,7 @@ namespace hg::test {
 		static_cast<void>(_clock.advance());
 		actor[2]->setLocalTransform(Transform({}, {}, math::vec3 { 2.F }));
 
-		NumberStore target { _clock };
+		NumberStore target { _clock, DomainId {}, _readers };
 		CompactSet<ptr<HierarchyComponent>> set {};
 		for (const auto& entry : actor) {
 			set.insert(entry.get());
@@ -671,7 +685,7 @@ namespace hg::test {
 
 		EXPECT_TRUE(changes().empty());
 		std::array<NumberHit, NumberPage::capacity> hits;
-		ASSERT_EQ(target.collect(0u, ChangeNumber { _clock.now().value - 1uLL }, _clock.now(), hits), 1u);
+		ASSERT_EQ(target.collect(0u, ChangeNumber { _clock.now().value - 1uLL }, _clock.now(), hits, _reader), 1u);
 		EXPECT_EQ(hits[0].component, actor[2].get());
 	}
 
@@ -701,7 +715,7 @@ namespace hg::test {
 	TEST_F(NumberStoreTest, GrowingShrinkingAndMovingActorsKeepTheirBranches) {
 		std::minstd_rand random { 7u };
 		const auto below = [&random](const size_t count_) { return random() % count_; };
-		NumberStore other { _clock };
+		NumberStore other { _clock, DomainId {}, _readers };
 		const std::array<ptr<NumberStore>, 2uLL> stores { &_store, &other };
 		std::array<Family, 6uLL> actors {};
 		std::ranges::fill(actors | std::views::transform(&Family::store), &_store);
@@ -744,7 +758,7 @@ namespace hg::test {
 	TEST_F(NumberStoreTest, ParallelGrowthRemovalMovesAndSettersKeepTheirNumbers) {
 		constexpr u32 workers = 4u;
 		constexpr u32 rounds = 48u;
-		NumberStore other { _clock };
+		NumberStore other { _clock, DomainId {}, _readers };
 		const std::array<ptr<NumberStore>, 2uLL> stores { &_store, &other };
 		std::array<std::array<Family, 40uLL>, workers> actors {};
 		auto& [growing, shrinking, moving, written] = actors;
@@ -880,7 +894,7 @@ namespace hg::test {
 	}
 
 	TEST_F(NumberStoreTest, MovedNumberNeverLooksNew) {
-		NumberStore other { _clock };
+		NumberStore other { _clock, DomainId {}, _readers };
 		Vector<uptr<HierarchyComponent>> fillers {};
 		for (u32 at = 0u; at < NumberPage::capacity; ++at) {
 			other.acquire(*fillers.emplace_back(component()), other.unchanged(), other.unchanged(), false);
@@ -918,26 +932,23 @@ namespace hg::test {
 	}
 
 	TEST_F(NumberStoreTest, TurnsOfManyDomainsAreSpread) {
-		// The narrow interval is the one of 8 bit numbers.
-		for (const auto& [interval, limit] : { std::pair { ageInterval, 4u }, std::pair { 64u, 16u } }) {
-			Vector<u32> pages(interval, 0u);
-			for (u16 domain = 0u; domain < 1'000u; ++domain) {
-				++pages[NumberStore::turnOf(0u, DomainId { domain }, interval)];
-			}
-			EXPECT_LE(std::ranges::max(pages), limit) << interval;
+		Vector<u32> turns(ageInterval, 0u);
+		for (u16 domain = 0u; domain < 1'000u; ++domain) {
+			++turns[NumberStore::turnOf(DomainId { domain })];
+		}
+		EXPECT_LE(std::ranges::max(turns), 4u);
 
-			for (u16 domain = 0u; domain < 1'000u; ++domain) {
-				const auto turn = NumberStore::turnOf(0u, DomainId { domain }, interval);
-				const auto next = NumberStore::turnOf(0u, DomainId { static_cast<u16>(domain + 1u) }, interval);
-				const auto ahead = (next + interval - turn) % interval;
-				ASSERT_GE(std::min(ahead, interval - ahead), interval / 4u) << domain;
-			}
+		for (u16 domain = 0u; domain < 1'000u; ++domain) {
+			const auto turn = NumberStore::turnOf(DomainId { domain });
+			const auto next = NumberStore::turnOf(DomainId { static_cast<u16>(domain + 1u) });
+			const auto ahead = (next + ageInterval - turn) % ageInterval;
+			ASSERT_GE(std::min(ahead, ageInterval - ahead), ageInterval / 4u) << domain;
 		}
 	}
 
 	TEST_F(NumberStoreTest, PageIsRefreshedOnceInItsTurn) {
 		constexpr DomainId domain { 1u };
-		NumberStore store { _clock, domain };
+		NumberStore store { _clock, domain, _readers };
 		const auto subject = component();
 		store.acquire(*subject, store.unchanged(), store.unchanged(), false);
 
@@ -949,7 +960,7 @@ namespace hg::test {
 			if (subject->transformChanged() != number) {
 				number = subject->transformChanged();
 				++refreshed;
-				ASSERT_EQ(_clock.now().value % ageInterval, NumberStore::turnOf(0u, domain));
+				ASSERT_EQ(_clock.now().value % ageInterval, NumberStore::turnOf(domain));
 			}
 		}
 		EXPECT_EQ(refreshed, 3u);
@@ -989,11 +1000,28 @@ namespace hg::test {
 			static_cast<void>(_clock.advance());
 			_store.refresh(_clock.now());
 		}
-		ASSERT_EQ(_clock.now().value % ageInterval, NumberStore::turnOf(0u, DomainId {}));
+		ASSERT_EQ(_clock.now().value % ageInterval, NumberStore::turnOf(DomainId {}));
 
 		const auto hits = collect(0u, ChangeNumber { written.value - 1uLL }, _clock.now());
 		ASSERT_EQ(hits.size(), 1uLL);
 		EXPECT_TRUE(hits[0].kinds.value);
+	}
+
+	TEST_F(NumberStoreTest, RefreshAgesOnlyNumbersPastTheWindowAndItsStep) {
+		const auto subject = component();
+		acquire(*subject, _store.unchanged(), _store.unchanged());
+		setValue(*subject);
+		const auto written = _clock.now();
+		const auto number = subject->valueChanged();
+
+		_clock.debugStartAt(ChangeNumber { written.value + changeWindow });
+		_store.refreshAll(written, _clock.now());
+		EXPECT_EQ(subject->valueChanged(), number);
+
+		// One step further an aged number is the number itself, so only the step after that shows the border.
+		_clock.debugStartAt(ChangeNumber { written.value + changeWindow + 2uLL });
+		_store.refreshAll(written, _clock.now());
+		EXPECT_EQ(subject->valueChanged(), _store.unchanged());
 	}
 
 	TEST_F(NumberStoreTest, RefreshKeepsNumbersWrittenBesideIt) {
@@ -1079,7 +1107,7 @@ namespace hg::test {
 
 	TEST_F(NumberStoreTest, ReaderAddedBesideCreationMissesNoComponent) {
 		const std::array wishes {
-			ChangeWish { .kind = ::hg::refl::query_type_id<HierarchyComponent>::result {}(), .values = { .transform = true } }
+			ChangeWish::of<HierarchyComponent>({ .transform = true })
 		};
 		constexpr auto creatorCount = 4u;
 		constexpr auto perCreator = 32u;
@@ -1090,7 +1118,7 @@ namespace hg::test {
 			for (u32 index = 0u; index < creatorCount * perCreator; ++index) {
 				created.push_back(component());
 			}
-			NumberStore store { _clock, DomainId {}, &readers };
+			NumberStore store { _clock, DomainId {}, readers };
 			ChangeReaders::Added added {};
 			{
 				std::barrier start { creatorCount };
@@ -1124,7 +1152,7 @@ namespace hg::test {
 
 	TEST_F(NumberStoreTest, StoreWithoutReaderKeepsNoMasks) {
 		ChangeReaders readers {};
-		NumberStore store { _clock, DomainId {}, &readers };
+		NumberStore store { _clock, DomainId {}, readers };
 		auto first = component();
 		auto second = component();
 		store.acquire(*first, store.unchanged(), store.unchanged(), false);
@@ -1136,12 +1164,10 @@ namespace hg::test {
 
 	TEST_F(NumberStoreTest, RemovedReaderLeavesNoMasks) {
 		ChangeReaders readers {};
-		NumberStore store { _clock, DomainId {}, &readers };
+		NumberStore store { _clock, DomainId {}, readers };
 		const auto first = component();
 		const std::array wishes {
-			ChangeWish {
-				.kind = HierarchyComponent::getStaticMetaClass()->typeId(), .values = { .transform = true }
-			}
+			ChangeWish::of<HierarchyComponent>({ .transform = true })
 		};
 		store.acquire(*first, store.unchanged(), store.unchanged(), false);
 		const auto added = readers.add(wishes);
@@ -1181,5 +1207,22 @@ namespace hg::test {
 		}
 		const std::array surplus { wish(100uLL) };
 		EXPECT_DEATH(std::ignore = readers.add(surplus), "");
+
+		// Only the last user frees the shared id.
+		EXPECT_FALSE(readers.remove(first.id));
+		EXPECT_TRUE(readers.remove(second.id));
+	}
+
+	TEST_F(NumberStoreTest, KindListedTwiceIsWantedWithBothValues) {
+		constexpr auto kind = type_id { 1uLL };
+		const std::array twice {
+			ChangeWish { .kind = kind, .values = { .transform = true } },
+			ChangeWish { .kind = kind, .values = { .value = true } }
+		};
+		const std::array once { ChangeWish { .kind = kind, .values = { .transform = true, .value = true } } };
+		ChangeReaders readers {};
+
+		const auto first = readers.add(twice);
+		EXPECT_EQ(readers.add(once).id, first.id);
 	}
 }

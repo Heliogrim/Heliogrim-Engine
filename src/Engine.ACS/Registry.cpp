@@ -1,11 +1,11 @@
 #include "Registry.hpp"
 
-#include <xmmintrin.h>
 #include <Engine.Common/__macro.hpp>
 
 #include "Actor/Actor.hpp"
 #include "Actor/ActorInitializer.hpp"
 #include "Actor/Class/ActorClass.hpp"
+#include "Change/Prefetch.hpp"
 #include "Handle/Epoch.hpp"
 
 import Engine.Asserts;
@@ -18,10 +18,10 @@ using namespace hg;
 namespace {
 	// Components opened ahead of the visited one.
 	constexpr u32 prefetchDistance = 12u;
+	// Cache lines fetched of each.
+	constexpr u32 prefetchedLines = 4u;
 
 	[[nodiscard]] ptr<Actor> actorAt(const ptr<std::byte> slot_, ref<const ActorClass> class_) noexcept;
-
-	void prefetch(ref<const HierarchyComponent> component_) noexcept;
 
 	/** Of an actor's components with a newer number only the first one visits the actor. */
 	[[nodiscard]] bool leadsChange(ref<const HierarchyComponent> component_, const ChangeNumber seen_, const ChangeNumber now_) noexcept;
@@ -286,7 +286,7 @@ void Registry::forEachChanged(
 			const auto count = domain->numbers.collect(page, seen, now, hits, cursor_._reader);
 			for (u32 index = 0u; index < count + prefetchDistance; ++index) {
 				if (index < count) {
-					prefetch(*hits[index].component);
+					prefetch(hits[index].component, prefetchedLines);
 				}
 				if (index < prefetchDistance) {
 					continue;
@@ -387,13 +387,6 @@ namespace {
 	[[nodiscard]] ptr<Actor> actorAt(const ptr<std::byte> slot_, ref<const ActorClass> class_) noexcept {
 		// See the shortcut in ArchetypeDefinition: the Actor base sits at offset 0 of the archetype type.
 		return std::launder(reinterpret_cast<ptr<Actor>>(slot_ + class_.desc().actorOffset));
-	}
-
-	void prefetch(ref<const HierarchyComponent> component_) noexcept {
-		const auto* const bytes = reinterpret_cast<ptr<const char>>(&component_);
-		for (auto line = 0uLL; line < 4uLL; ++line) {
-			_mm_prefetch(bytes + line * 64uLL, _MM_HINT_T0);
-		}
 	}
 
 	bool leadsChange(
