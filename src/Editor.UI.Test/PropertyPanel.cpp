@@ -170,7 +170,7 @@ namespace hg::test {
 
 		select(first);
 		const auto before = sections();
-		ASSERT_EQ(titles(), (Titles { "Global Transform", "Local Transform", "Local Transform 2", "Lighting" }));
+		ASSERT_EQ(titles(), (Titles { "Global Transform", "Local Transform", "Local Transform 2", "Point Light" }));
 		const auto input = positionX(before[1]);
 		ASSERT_EQ(input->value(), 1.0);
 
@@ -230,7 +230,7 @@ namespace hg::test {
 		host->tick();
 		host->tick();
 
-		EXPECT_EQ(titles(), (Titles { "Local Transform", "Lighting" }));
+		EXPECT_EQ(titles(), (Titles { "Local Transform", "Point Light" }));
 	}
 
 	TEST_F(PropertyPanel, TwoComponentsOfOneType) {
@@ -264,7 +264,7 @@ namespace hg::test {
 		auto& light = actor->addComponent<PointLightComponent>().value();
 		host->tick(std::chrono::milliseconds { 250 });
 
-		ASSERT_EQ(titles(), (Titles { "Global Transform", "Local Transform", "Local Transform 2", "Lighting" }));
+		ASSERT_EQ(titles(), (Titles { "Global Transform", "Local Transform", "Local Transform 2", "Point Light" }));
 		EXPECT_EQ(sections()[0], before[0]);
 		EXPECT_EQ(sections()[1], before[1]);
 		EXPECT_EQ(host->window->getFocusTarget(), input);
@@ -283,12 +283,15 @@ namespace hg::test {
 		select(both);
 		ASSERT_EQ(
 			titles(),
-			(Titles { "Global Transform", "Local Transform", "Local Transform 2", "Lighting", "Local Transform 3", "Lighting 2" })
+			(Titles {
+				"Global Transform", "Local Transform", "Local Transform 2", "Point Light",
+				"Local Transform 3", "Spot Light"
+			})
 		);
 		const auto spotLighting = sections()[5];
 
 		select(spot);
-		ASSERT_EQ(titles(), (Titles { "Global Transform", "Local Transform", "Local Transform 2", "Lighting" }));
+		ASSERT_EQ(titles(), (Titles { "Global Transform", "Local Transform", "Local Transform 2", "Spot Light" }));
 		EXPECT_EQ(sections()[3], spotLighting);
 	}
 
