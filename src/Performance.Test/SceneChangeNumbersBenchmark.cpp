@@ -28,8 +28,10 @@ import std;
  * Readers run inside a task of the frame lane, as in the engine.
  * Every timed part starts with cold caches; CHANGEBENCH_WARM=1 keeps them warm.
  * CHANGEBENCH_ONLY=<index into `rates`> measures one change rate per process.
+ * CHANGEBENCH_ACTORS=<1000 to 2000000> replaces the 100000 actors of the kinds tests; their rows then say `<kind>:<n>`.
  *
  * Rows: CHANGEBENCH,name,actors,percent,repeats,median us,min us,max us,ns per actor (visits, cells) or per write.
+ * `close` rows: ns per domain. A close does the same work with or without writes before it.
  */
 namespace HeliogrimApi {
 	using namespace ::hg::engine::acs;
@@ -81,7 +83,71 @@ namespace HeliogrimApi {
 		explicit ChangeFamily(ref<const ActorInitializer> initializer_) :
 			InheritArchetype(initializer_) {}
 	};
+
+	/* Nine component types in nine archetypes. */
+
+	inline constexpr std::array kindStubIds {
+		"BenchKindStub0"_typeId,
+		"BenchKindStub1"_typeId,
+		"BenchKindStub2"_typeId,
+		"BenchKindStub3"_typeId,
+		"BenchKindStub4"_typeId,
+		"BenchKindStub5"_typeId,
+		"BenchKindStub6"_typeId,
+		"BenchKindStub7"_typeId,
+		"BenchKindStub8"_typeId
+	};
+	inline constexpr std::array kindActorIds {
+		"BenchKindActor0"_typeId,
+		"BenchKindActor1"_typeId,
+		"BenchKindActor2"_typeId,
+		"BenchKindActor3"_typeId,
+		"BenchKindActor4"_typeId,
+		"BenchKindActor5"_typeId,
+		"BenchKindActor6"_typeId,
+		"BenchKindActor7"_typeId,
+		"BenchKindActor8"_typeId
+	};
+
+	template <u32 Index_>
+	struct KindStub : InheritMeta<KindStub<Index_>, HierarchyComponent> {
+		using InheritMeta<KindStub<Index_>, HierarchyComponent>::InheritMeta;
+		inline constexpr static ComponentTypeId typeId { kindStubIds[Index_] };
+		KindStub() = delete;
+
+		u32 payload = 0u;
+	};
+
+	template <u32 Index_>
+	class KindActor :
+		public InheritArchetype<KindActor<Index_>, Actor> {
+	public:
+		using this_type = KindActor;
+		inline constexpr static type_id typeId { kindActorIds[Index_] };
+
+		using layout = ActorLayout<Slot<"root", KindStub<Index_>>>;
+
+	public:
+		explicit KindActor(ref<const ActorInitializer> initializer_) :
+			InheritArchetype<KindActor<Index_>, Actor>(initializer_) {}
+	};
 }
+
+template <hg::u32 Index_>
+class hg::engine::serialization::access::Layout<HeliogrimApi::KindStub<Index_>> {
+public:
+	inline constexpr static std::array fields {
+		HG_LAYOUT_RAW(HeliogrimApi::KindStub<Index_>, payload, ::hg::u32)
+	};
+};
+
+template <hg::u32 Index_>
+class hg::engine::serialization::access::Structure<HeliogrimApi::KindStub<Index_>> {
+public:
+	static void serialize(hg::ref<const HeliogrimApi::KindStub<Index_>>, hg::mref<StructScopedSlot>) {}
+
+	static void hydrate(hg::ref<const StructScopedSlot>, hg::ref<HeliogrimApi::KindStub<Index_>>) {}
+};
 
 template <>
 class hg::engine::serialization::access::Layout<HeliogrimApi::ChangeStub> {
@@ -108,13 +174,35 @@ template class hg::InheritArchetype<HeliogrimApi::ChangePair, hg::Actor>;
 
 template class hg::InheritArchetype<HeliogrimApi::ChangeFamily, hg::Actor>;
 
+template class hg::InheritArchetype<HeliogrimApi::KindActor<0u>, hg::Actor>;
+
+template class hg::InheritArchetype<HeliogrimApi::KindActor<1u>, hg::Actor>;
+
+template class hg::InheritArchetype<HeliogrimApi::KindActor<2u>, hg::Actor>;
+
+template class hg::InheritArchetype<HeliogrimApi::KindActor<3u>, hg::Actor>;
+
+template class hg::InheritArchetype<HeliogrimApi::KindActor<4u>, hg::Actor>;
+
+template class hg::InheritArchetype<HeliogrimApi::KindActor<5u>, hg::Actor>;
+
+template class hg::InheritArchetype<HeliogrimApi::KindActor<6u>, hg::Actor>;
+
+template class hg::InheritArchetype<HeliogrimApi::KindActor<7u>, hg::Actor>;
+
+template class hg::InheritArchetype<HeliogrimApi::KindActor<8u>, hg::Actor>;
+
 namespace Performance {
 	namespace {
 		constexpr u32 population = 100'000u;
 		constexpr u32 repeats = 7u;
 		constexpr u32 cellCount = 10u;
 		constexpr u32 actorsPerCell = 1000u;
+		constexpr u32 actorsPerDomain = 20u;
 		constexpr u32 workerCount = 4u;
+		constexpr u32 kindCount = 9u;
+		// The reader of a third is registered for the first three kinds.
+		constexpr u32 wantedKinds = 3u;
 		constexpr size_t flushBytes = 256uLL << 20u;
 		constexpr std::array rates { 0u, 1u, 2u, 5u, 10u, 20u, 30u, 50u, 75u, 90u, 100u };
 
@@ -134,6 +222,14 @@ namespace Performance {
 		constexpr Kind pooledFamily { "pooledFamily", true, 3u };
 
 		using Work = std::function<void()>;
+
+		/** Which actors a rate changes; the last two also time closing the number. */
+		enum class Pick {
+			eShuffled,
+			eNear,
+			eSpread,
+			eWholeDomains
+		};
 
 		struct Row {
 			String name;
@@ -178,14 +274,32 @@ namespace Performance {
 
 		void report(ref<const Kind> kind_, const u32 percent_, ref<Row> row_, const size_t per_);
 
+		/** Runs `work_` in a task of the frame lane. @returns microseconds */
+		[[nodiscard]] f64 timeInTask(ref<Clock> clock_, ref<const Work> work_);
+
 		/** @param position_ position of the changed component in its actor */
 		void measureRate(
 			ref<Registry> registry_, ref<const Kind> kind_, ref<Clock> clock_,
 			const std::span<const ptr<HierarchyComponent>> components_, const u32 percent_, const u32 position_,
-			const bool neighbours_ = false
+			const Pick pick_ = Pick::eShuffled
 		);
 
-		void measure(ref<const Kind> kind_);
+		/** The registry of an engine with a running scheduler. */
+		void withRegistry(ref<const std::function<void(ref<Registry>)>> fn_);
+
+		/** @returns the rates to measure, none for a bad CHANGEBENCH_ONLY */
+		[[nodiscard]] std::span<const u32> chosenRates();
+
+		[[nodiscard]] Vector<ptr<HierarchyComponent>> componentsOf(ref<const Vector<ptr<Actor>>> actors_);
+
+		/** The kinds tests, with CHANGEBENCH_ACTORS applied. */
+		void measurePopulation(ref<const Kind> kind_);
+
+		void measure(ref<const Kind> kind_, const u32 actors_);
+
+		void measureDomains(ref<const Kind> kind_, const u32 domains_);
+
+		void measureKinds(ref<const Kind> kind_);
 
 		void measureCells(ref<const Kind> kind_);
 	}
@@ -194,27 +308,27 @@ namespace Performance {
 		std::printf("CHANGESIZE,HierarchyComponent,%zu\n", sizeof(HierarchyComponent));
 		std::printf("CHANGESIZE,Actor,%zu\n", sizeof(Actor));
 
-		measure(archetype);
+		measurePopulation(archetype);
 	}
 
 	TEST(SceneChangeNumbersBenchmark, DISABLED_Pooled) {
-		measure(pooled);
+		measurePopulation(pooled);
 	}
 
 	TEST(SceneChangeNumbersBenchmark, DISABLED_ArchetypePair) {
-		measure(archetypePair);
+		measurePopulation(archetypePair);
 	}
 
 	TEST(SceneChangeNumbersBenchmark, DISABLED_PooledPair) {
-		measure(pooledPair);
+		measurePopulation(pooledPair);
 	}
 
 	TEST(SceneChangeNumbersBenchmark, DISABLED_ArchetypeFamily) {
-		measure(archetypeFamily);
+		measurePopulation(archetypeFamily);
 	}
 
 	TEST(SceneChangeNumbersBenchmark, DISABLED_PooledFamily) {
-		measure(pooledFamily);
+		measurePopulation(pooledFamily);
 	}
 
 	TEST(SceneChangeNumbersBenchmark, DISABLED_ArchetypeCells) {
@@ -231,6 +345,19 @@ namespace Performance {
 
 	TEST(SceneChangeNumbersBenchmark, DISABLED_PooledFamilyCells) {
 		measureCells(pooledFamily);
+	}
+
+	TEST(SceneChangeNumbersBenchmark, DISABLED_SmallDomains) {
+		measureDomains({ "domains1000", false, 1u }, 1000u);
+		measureDomains({ "domains4000", false, 1u }, 4000u);
+	}
+
+	TEST(SceneChangeNumbersBenchmark, DISABLED_ThirdOfKinds) {
+		measureKinds({ "nineKinds", false, 1u });
+	}
+
+	TEST(SceneChangeNumbersBenchmark, DISABLED_ManyComponents) {
+		measure({ "manyComponents", true, 40u }, 3000u);
 	}
 
 	/**/
@@ -337,18 +464,50 @@ namespace Performance {
 			);
 		}
 
+		f64 timeInTask(ref<Clock> clock_, ref<const Work> work_) {
+			f64 micros = 0.;
+			// Static: the task may still be in notify_one when the wait below has already returned.
+			static std::atomic_flag done {};
+			done.clear();
+			// Resolved: a plain thread has no lane to hand down. The clock runs in the task, not around it.
+			::hg::engine::Scheduler::get()->execResolved(
+				::hg::engine::scheduler::task::make_task(
+					[&] {
+						micros = clock_.time(work_);
+						done.test_and_set();
+						done.notify_one();
+					},
+					::hg::engine::scheduler::Lane::eFrame
+				)
+			);
+			done.wait(false);
+			return micros;
+		}
+
 		void measureRate(
 			ref<Registry> registry_, ref<const Kind> kind_, ref<Clock> clock_,
 			const std::span<const ptr<HierarchyComponent>> components_, const u32 percent_, const u32 position_,
-			const bool neighbours_
+			const Pick pick_
 		) {
-			const auto count = population / 100u * percent_;
-			Vector<u32> indices(population);
+			const auto actors = static_cast<u32>(components_.size() / kind_.componentsPerActor);
+			const auto count = static_cast<u32>(u64 { actors } * percent_ / 100u);
+			Vector<u32> indices(actors);
 			std::iota(indices.begin(), indices.end(), 0u);
-			if (not neighbours_) {
+			if (pick_ == Pick::eShuffled) {
 				std::ranges::shuffle(indices, std::mt19937 { 7u });
 			}
 			indices.resize(count);
+			if (pick_ == Pick::eWholeDomains) {
+				// The same actors, the `writeShuffled` row writes them out of order.
+				std::ranges::shuffle(indices, std::mt19937 { 7u });
+			}
+			if (pick_ == Pick::eSpread) {
+				// Every k-th actor over all domains.
+				for (auto index = 0u; index < count; ++index) {
+					indices[index] = static_cast<u32>(static_cast<u64>(index) * actors / count);
+				}
+				std::ranges::shuffle(indices, std::mt19937 { 7u });
+			}
 
 			const auto choose = [&] {
 				Vector<ptr<HierarchyComponent>> chosen {};
@@ -374,7 +533,6 @@ namespace Performance {
 					component->setLocalTransform(next);
 				}
 			};
-			const auto share = count / workerCount;
 			std::array writers {
 				Row { "write", [&] { writeAll(chosen); }, 0uLL },
 				Row { "writeBulk", [&] { HierarchyComponent::setLocalTransforms(chosen, values); }, 0uLL },
@@ -382,7 +540,13 @@ namespace Performance {
 				Row {
 					"writeFour",
 					[&] {
-						workers.run([&](const u32 worker_) { writeAll(std::span { chosen }.subspan(worker_ * share, share)); });
+						workers.run(
+							[&](const u32 worker_) {
+								const auto from = count * worker_ / workerCount;
+								const auto to = count * (worker_ + 1u) / workerCount;
+								writeAll(std::span { chosen }.subspan(from, to - from));
+							}
+						);
 					},
 					0uLL
 				},
@@ -406,14 +570,15 @@ namespace Performance {
 			auto seen = registry_.changes().now();
 			const auto all = registry_.addChangeReader(
 				std::array {
-					ChangeWish { .kind = ::hg::refl::query_type_id<HierarchyComponent>::result {}(), .values = { .transform = true, .value = true } }
+					ChangeWish::of<HierarchyComponent>({ .transform = true, .value = true })
 				}
 			);
-			// A new cursor for each pass: several passes read since the same number.
-			const auto changed = [&](const auto& visit_) {
-				ChangeCursor cursor { all };
-				cursor.debugReadUpTo(seen);
-				registry_.forEachChanged(cursor, visit_);
+			// A cursor lives as long as its reader, so it keeps its lists over the passes. `x3` stands for three readers.
+			std::array cursors { ChangeCursor { all }, ChangeCursor { all }, ChangeCursor { all } };
+			const auto changed = [&](ref<ChangeCursor> cursor_, const auto& visit_) {
+				// Several passes read since the same number.
+				cursor_.debugReadUpTo(seen);
+				registry_.forEachChanged(cursor_, visit_);
 			};
 			auto now = seen;
 			auto total = 0.;
@@ -439,8 +604,8 @@ namespace Performance {
 					}
 				);
 			};
-			const auto readChanged = [&] {
-				changed([&](ref<HierarchyComponent> component_, ChangeKinds) { read(component_); });
+			const auto readChanged = [&](ref<ChangeCursor> cursor_) {
+				changed(cursor_, [&](ref<HierarchyComponent> component_, ChangeKinds) { read(component_); });
 			};
 			const auto scan = [&] {
 				forAll(
@@ -460,16 +625,16 @@ namespace Performance {
 				Row {
 					"identify",
 					[&] {
-						changed([&](ref<HierarchyComponent>, ChangeKinds) { ++visited; });
+						changed(cursors[0], [&](ref<HierarchyComponent>, ChangeKinds) { ++visited; });
 					},
 					once
 				},
-				Row { "identifyRead", readChanged, once },
+				Row { "identifyRead", [&] { readChanged(cursors[0]); }, once },
 				Row {
 					"x3 identifyRead",
 					[&] {
-						for (auto reader = 0u; reader < 3u; ++reader) {
-							readChanged();
+						for (auto& cursor : cursors) {
+							readChanged(cursor);
 						}
 					},
 					3uLL * once
@@ -478,24 +643,9 @@ namespace Performance {
 				Row { "visitAll", [&] { forAll(read); }, components_.size() }
 			};
 
-			std::atomic_flag done {};
-			// Resolved: a plain thread has no lane to hand down. The clock runs in the task, not around it.
-			const auto timeInTask = [&](ref<const Work> work_) {
-				f64 micros = 0.;
-				done.clear();
-				::hg::engine::Scheduler::get()->execResolved(
-					::hg::engine::scheduler::task::make_task(
-						[&] {
-							micros = clock_.time(work_);
-							done.test_and_set();
-							done.notify_one();
-						},
-						::hg::engine::scheduler::Lane::eFrame
-					)
-				);
-				done.wait(false);
-				return micros;
-			};
+			const auto closes = pick_ == Pick::eSpread || pick_ == Pick::eWholeDomains;
+			Row close { "close", {}, 0uLL };
+			const Work closeNumber = [&] { (void) registry_.closeChanges(); };
 
 			/**/
 
@@ -515,28 +665,46 @@ namespace Performance {
 				for (auto offset = 0uLL; offset < readers.size(); ++offset) {
 					auto& reader = readers[(offset + repeat) % readers.size()];
 					visited = 0uLL;
-					const auto micros = timeInTask(reader.work);
+					const auto micros = timeInTask(clock_, reader.work);
 					EXPECT_EQ(visited, reader.visits) << reader.name;
 					if (repeat > 0u) {
 						reader.micros.emplace_back(micros);
 					}
 				}
 				sink = sink + total;
+
+				if (closes) {
+					next = Transform({}, {}, math::vec3 { factor += 1.F });
+					(void) registry_.closeChanges();
+					writeAll(chosen);
+					const auto written = timeInTask(clock_, closeNumber);
+					if (repeat > 0u) {
+						close.micros.emplace_back(written);
+					}
+				}
 			}
 
-			const String prefix = neighbours_ ? "near " :
-				kind_.componentsPerActor == 1u ? "" : position_ == 0u ? "root " : "leaf ";
+			const String prefix = pick_ == Pick::eSpread ? "spread " :
+				pick_ != Pick::eShuffled ? "near " :
+				kind_.componentsPerActor == 1u ? "" :
+				position_ == 0u ? "root " :
+				kind_.componentsPerActor > 3u ? "one " : "leaf ";
 			for (auto& row : writers) {
 				row.name = prefix + row.name;
 				report(kind_, percent_, row, std::max(count, 1u));
 			}
 			for (auto& row : readers) {
 				row.name = prefix + row.name;
-				report(kind_, percent_, row, population);
+				report(kind_, percent_, row, actors);
 			}
+			if (closes) {
+				close.name = prefix + close.name;
+				report(kind_, percent_, close, actors / actorsPerDomain);
+			}
+			registry_.removeChangeReader(all);
 		}
 
-		void measure(ref<const Kind> kind_) {
+		void withRegistry(ref<const std::function<void(ref<Registry>)>> fn_) {
 			const auto engine = make_uptr<HeliogrimApi::test_engine::SpawnEngine>();
 			auto& registry = *::hg::engine::ActorModule::get()->getRegistry();
 			// Declared after the engine, so it stops its workers first.
@@ -546,43 +714,210 @@ namespace Performance {
 				::hg::engine::Scheduler::auto_worker_count, ::hg::engine::Scheduler::default_worker_reserve, {}
 			);
 
-			const auto domain = registry.acquireDomain();
-			const auto actors = createCell(registry, kind_, domain, population);
-			ASSERT_EQ(actors.size(), population);
+			fn_(registry);
 
+			// A root module is only removed once no core module is left.
+			engine->getModules().removeCoreModule(*::hg::engine::ActorModule::get());
+			engine->getModules().removeRootModule(scheduler);
+		}
+
+		std::span<const u32> chosenRates() {
+			const auto* const only = std::getenv("CHANGEBENCH_ONLY");
+			if (only == nullptr) {
+				return rates;
+			}
+
+			const auto first = std::strtoull(only, nullptr, 10);
+			if (first >= rates.size()) {
+				ADD_FAILURE() << "CHANGEBENCH_ONLY is an index into the rates, not a percentage.";
+				return {};
+			}
+
+			return std::span { rates }.subspan(first, 1uLL);
+		}
+
+		Vector<ptr<HierarchyComponent>> componentsOf(ref<const Vector<ptr<Actor>>> actors_) {
 			Vector<ptr<HierarchyComponent>> components {};
-			components.reserve(static_cast<size_t>(population) * kind_.componentsPerActor);
-			for (auto* const actor : actors) {
+			components.reserve(actors_.size());
+			for (auto* const actor : actors_) {
 				for (auto* const component : actor->getComponents()) {
 					components.emplace_back(component);
 				}
 			}
-			ASSERT_EQ(components.size(), static_cast<size_t>(population) * kind_.componentsPerActor);
-			ASSERT_EQ(components.front()->getParentComponent(), nullptr);
+			return components;
+		}
 
-			auto first = 0uLL;
-			auto last = rates.size();
-			if (const auto* const only = std::getenv("CHANGEBENCH_ONLY")) {
-				first = std::strtoull(only, nullptr, 10);
-				ASSERT_LT(first, rates.size()) << "CHANGEBENCH_ONLY is an index into the rates, not a percentage.";
-				last = first + 1uLL;
+		void measurePopulation(ref<const Kind> kind_) {
+			const auto* const chosen = std::getenv("CHANGEBENCH_ACTORS");
+			if (chosen == nullptr) {
+				measure(kind_, population);
+				return;
 			}
 
-			Clock clock {};
-			for (auto rate = first; rate < last; ++rate) {
-				measureRate(registry, kind_, clock, components, rates[rate], 0u);
-				if (kind_.componentsPerActor > 1u) {
-					measureRate(registry, kind_, clock, components, rates[rate], 1u);
-				}
-				if (rates[rate] == 1u) {
-					measureRate(registry, kind_, clock, components, rates[rate], 0u, true);
-				}
-			}
+			ptr<char> end = nullptr;
+			const auto count = std::strtoull(chosen, &end, 10);
+			ASSERT_TRUE(end != chosen && *end == '\0') << "CHANGEBENCH_ACTORS";
+			ASSERT_GE(count, 1000uLL) << "CHANGEBENCH_ACTORS";
+			ASSERT_LE(count, 2'000'000uLL) << "CHANGEBENCH_ACTORS";
 
-			registry.debugDestroyLive(domain);
-			// A root module is only removed once no core module is left.
-			engine->getModules().removeCoreModule(*::hg::engine::ActorModule::get());
-			engine->getModules().removeRootModule(scheduler);
+			// The rows have no column of their own for the count.
+			const auto name = std::format("{}:{}", kind_.name, count);
+			measure({ name, kind_.pooled, kind_.componentsPerActor }, static_cast<u32>(count));
+		}
+
+		void measure(ref<const Kind> kind_, const u32 actors_) {
+			withRegistry(
+				[&](ref<Registry> registry_) {
+					const auto domain = registry_.acquireDomain();
+					const auto actors = createCell(registry_, kind_, domain, actors_);
+					ASSERT_EQ(actors.size(), actors_);
+
+					const auto components = componentsOf(actors);
+					ASSERT_EQ(components.size(), static_cast<size_t>(actors_) * kind_.componentsPerActor);
+					ASSERT_EQ(components.front()->getParentComponent(), nullptr);
+
+					Clock clock {};
+					for (const auto rate : chosenRates()) {
+						measureRate(registry_, kind_, clock, components, rate, 0u);
+						if (kind_.componentsPerActor > 1u) {
+							measureRate(registry_, kind_, clock, components, rate, 1u);
+						}
+						if (rate == 1u && kind_.componentsPerActor <= 3u) {
+							measureRate(registry_, kind_, clock, components, rate, 0u, Pick::eNear);
+						}
+					}
+
+					registry_.debugDestroyLive(domain);
+				}
+			);
+		}
+
+		void measureDomains(ref<const Kind> kind_, const u32 domains_) {
+			withRegistry(
+				[&](ref<Registry> registry_) {
+					Vector<DomainId> domains {};
+					Vector<ptr<Actor>> actors {};
+					for (auto index = 0u; index < domains_; ++index) {
+						domains.emplace_back(registry_.acquireDomain());
+						const auto cell = createCell(registry_, kind_, domains.back(), actorsPerDomain);
+						actors.insert(actors.end(), cell.begin(), cell.end());
+					}
+					ASSERT_EQ(actors.size(), static_cast<size_t>(domains_) * actorsPerDomain);
+					const auto components = componentsOf(actors);
+
+					Clock clock {};
+					for (const auto rate : chosenRates()) {
+						measureRate(registry_, kind_, clock, components, rate, 0u, Pick::eSpread);
+						measureRate(registry_, kind_, clock, components, rate, 0u, Pick::eWholeDomains);
+					}
+
+					for (const auto domain : domains) {
+						registry_.debugDestroyLive(domain);
+					}
+				}
+			);
+		}
+
+		void measureKinds(ref<const Kind> kind_) {
+			withRegistry(
+				[&](ref<Registry> registry_) {
+					const auto classes = []<size_t... Index_>(std::index_sequence<Index_...>) {
+						return std::array<ptr<const ActorClass>, sizeof...(Index_)> { &HeliogrimApi::KindActor<Index_>::actorClass()... };
+					}(std::make_index_sequence<kindCount> {});
+					const auto wishes = []<size_t... Index_>(std::index_sequence<Index_...>) {
+						return std::array {
+							ChangeWish::of<HeliogrimApi::KindStub<Index_>>({ .transform = true, .value = true })...
+						};
+					}(std::make_index_sequence<wantedKinds> {});
+
+					const auto domain = registry_.acquireDomain();
+					Vector<ptr<Actor>> actors {};
+					actors.reserve(population);
+					// In turn, so that every group holds wanted and unwanted places.
+					for (auto index = 0u; index < population; ++index) {
+						const auto one = registry_.createActors(classes[index % kindCount], 1u, domain);
+						actors.insert(actors.end(), one.begin(), one.end());
+					}
+					ASSERT_EQ(actors.size(), population);
+					const auto components = componentsOf(actors);
+					ASSERT_EQ(components.size(), population);
+
+					const auto third = registry_.addChangeReader(wishes);
+					const auto all = registry_.addChangeReader(
+						std::array {
+							ChangeWish::of<HierarchyComponent>({ .transform = true, .value = true })
+						}
+					);
+
+					Clock clock {};
+					auto factor = 1.F;
+					for (const auto percent : chosenRates()) {
+						const auto count = population / 100u * percent;
+						Vector<u32> indices(population);
+						std::iota(indices.begin(), indices.end(), 0u);
+						std::ranges::shuffle(indices, std::mt19937 { 7u });
+						indices.resize(count);
+						std::ranges::sort(indices);
+						const auto wanted = static_cast<size_t>(
+							std::ranges::count_if(indices, [](const u32 index_) { return index_ % kindCount < wantedKinds; })
+						);
+
+						auto seen = registry_.changes().now();
+						auto total = 0.;
+						size_t visited = 0uLL;
+						ChangeCursor thirdCursor { third };
+						ChangeCursor allCursor { all };
+						const auto identify = [&](ref<ChangeCursor> cursor_) {
+							cursor_.debugReadUpTo(seen);
+							registry_.forEachChanged(cursor_, [&](ref<HierarchyComponent>, ChangeKinds) { ++visited; });
+						};
+						const auto identifyRead = [&](ref<ChangeCursor> cursor_) {
+							cursor_.debugReadUpTo(seen);
+							registry_.forEachChanged(
+								cursor_,
+								[&](ref<HierarchyComponent> component_, ChangeKinds) {
+									total += static_cast<f64>(component_.getLocalTransform().scale().x);
+									++visited;
+								}
+							);
+						};
+						std::array readers {
+							Row { "third identify", [&] { identify(thirdCursor); }, wanted },
+							Row { "third identifyRead", [&] { identifyRead(thirdCursor); }, wanted },
+							Row { "all identify", [&] { identify(allCursor); }, count },
+							Row { "all identifyRead", [&] { identifyRead(allCursor); }, count }
+						};
+
+						for (auto repeat = 0u; repeat <= repeats; ++repeat) {
+							// A new value each time, an equal one records nothing.
+							const auto next = Transform({}, {}, math::vec3 { factor += 1.F });
+							seen = registry_.closeChanges();
+							for (const auto index : indices) {
+								components[index]->setLocalTransform(next);
+							}
+
+							for (auto offset = 0uLL; offset < readers.size(); ++offset) {
+								auto& reader = readers[(offset + repeat) % readers.size()];
+								visited = 0uLL;
+								const auto micros = timeInTask(clock, reader.work);
+								EXPECT_EQ(visited, reader.visits) << reader.name;
+								if (repeat > 0u) {
+									reader.micros.emplace_back(micros);
+								}
+							}
+							sink = sink + total;
+						}
+
+						for (auto& row : readers) {
+							report(kind_, percent, row, population);
+						}
+					}
+
+					registry_.removeChangeReader(third);
+					registry_.removeChangeReader(all);
+					registry_.debugDestroyLive(domain);
+				}
+			);
 		}
 
 		/* One domain of actors each, moved into a fresh one; emptied domains free themselves. */
@@ -591,61 +926,89 @@ namespace Performance {
 			auto& registry = *::hg::engine::ActorModule::get()->getRegistry();
 			Clock clock {};
 
-			Row create { "cellsCreate", {}, 0uLL };
-			Row move { "cellsMove", {}, 0uLL };
-			Row destroy { "cellsDestroy", {}, 0uLL };
-			for (auto repeat = 0u; repeat <= 3u * repeats; ++repeat) {
-				(void) registry.closeChanges();
-				Vector<DomainId> sources {};
-				Vector<DomainId> targets {};
-				for (auto cell = 0u; cell < cellCount; ++cell) {
-					sources.emplace_back(registry.acquireDomain());
-					targets.emplace_back(registry.acquireDomain());
+			for (const auto read : { false, true }) {
+				Vector<ChangeReaderId> readers {};
+				const auto addReader = [&](const bool transform_, const bool value_) {
+					readers.emplace_back(
+						registry.addChangeReader(
+							std::array {
+								ChangeWish::of<HierarchyComponent>({ .transform = transform_, .value = value_ })
+							}
+						)
+					);
+				};
+				if (read) {
+					// Equal wishes would share one reader.
+					addReader(true, true);
+					addReader(true, false);
+					addReader(false, true);
 				}
-				Vector<Vector<ptr<Actor>>> cells(cellCount);
 
-				const auto created = clock.time(
-					[&] {
-						for (auto cell = 0u; cell < cellCount; ++cell) {
-							cells[cell] = createCell(registry, kind_, sources[cell], actorsPerCell);
-						}
+				Row create { read ? "cellsCreate read" : "cellsCreate", {}, 0uLL };
+				Row move { read ? "cellsMove read" : "cellsMove", {}, 0uLL };
+				Row destroy { read ? "cellsDestroy read" : "cellsDestroy", {}, 0uLL };
+				for (auto repeat = 0u; repeat <= 3u * repeats; ++repeat) {
+					(void) registry.closeChanges();
+					Vector<DomainId> sources {};
+					Vector<DomainId> targets {};
+					for (auto cell = 0u; cell < cellCount; ++cell) {
+						sources.emplace_back(registry.acquireDomain());
+						targets.emplace_back(registry.acquireDomain());
 					}
-				);
-				const auto moved = clock.time(
-					[&] {
-						for (auto cell = 0u; cell < cellCount; ++cell) {
-							for (auto& actor : cells[cell]) {
-								actor = registry.moveActor(actor, targets[cell]);
+					Vector<Vector<ptr<Actor>>> cells(cellCount);
+
+					const auto created = clock.time(
+						[&] {
+							for (auto cell = 0u; cell < cellCount; ++cell) {
+								cells[cell] = createCell(registry, kind_, sources[cell], actorsPerCell);
 							}
 						}
-						registry.housekeep([](ref<const RelocationTable>) {});
+					);
+					if (read && repeat == 0u) {
+						ChangeCursor cursor { readers.front() };
+						size_t served = 0uLL;
+						registry.forEachChanged(cursor, [&](ref<HierarchyComponent>, ChangeKinds) { ++served; });
+						EXPECT_EQ(served, static_cast<size_t>(cellCount) * actorsPerCell * kind_.componentsPerActor);
 					}
-				);
-				const auto destroyed = clock.time(
-					[&] {
-						for (auto& cell : cells) {
-							for (auto& actor : cell) {
-								if (kind_.pooled) {
-									registry.destroyActor(std::move(actor));
-
-								} else {
-									registry.destroyArchetypeActor(actor);
+					const auto moved = clock.time(
+						[&] {
+							for (auto cell = 0u; cell < cellCount; ++cell) {
+								for (auto& actor : cells[cell]) {
+									actor = registry.moveActor(actor, targets[cell]);
 								}
 							}
+							registry.housekeep([](ref<const RelocationTable>) {});
 						}
-						registry.housekeep([](ref<const RelocationTable>) {});
+					);
+					const auto destroyed = clock.time(
+						[&] {
+							for (auto& cell : cells) {
+								for (auto& actor : cell) {
+									if (kind_.pooled) {
+										registry.destroyActor(std::move(actor));
+
+									} else {
+										registry.destroyArchetypeActor(actor);
+									}
+								}
+							}
+							registry.housekeep([](ref<const RelocationTable>) {});
+						}
+					);
+
+					if (repeat > 0u) {
+						create.micros.emplace_back(created);
+						move.micros.emplace_back(moved);
+						destroy.micros.emplace_back(destroyed);
 					}
-				);
-
-				if (repeat > 0u) {
-					create.micros.emplace_back(created);
-					move.micros.emplace_back(moved);
-					destroy.micros.emplace_back(destroyed);
 				}
-			}
 
-			for (auto* const row : { &create, &move, &destroy }) {
-				report(kind_, 100u, *row, cellCount * actorsPerCell);
+				for (auto* const row : { &create, &move, &destroy }) {
+					report(kind_, 100u, *row, cellCount * actorsPerCell);
+				}
+				for (const auto reader : readers) {
+					registry.removeChangeReader(reader);
+				}
 			}
 		}
 	}
