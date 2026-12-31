@@ -3,6 +3,8 @@
 /**/
 
 #include <Editor.UI.Service/Property/Init/AxisValues.hpp>
+#include <Editor.UI.Theme/EditorTheme.hpp>
+#include <Editor.UI.Theme/EditorTokens.hpp>
 #include <Engine.Common/__macro.hpp>
 #include <Engine.Reflow.Test/TestWindowManager.hpp>
 #include <Heliogrim.Test/SpawnEngine.hpp>
@@ -77,6 +79,47 @@ namespace hg::test {
 			}
 		};
 
+		/* The asset module for the lifetime of a test, for what reads the assets of the engine. */
+		struct AssetModule {
+			explicit AssetModule(ref<HeliogrimApi::test_engine::SpawnEngine> engine_) :
+				modules(engine_.getModules()),
+				assets(engine_) {
+				assets.setup();
+				modules.addCoreModule(assets, engine::core::AssetsDepKey);
+			}
+
+			~AssetModule() {
+				modules.removeCoreModule(assets);
+			}
+
+			ref<engine::core::Modules> modules;
+			engine::Assets assets;
+
+			[[nodiscard]] AssetGuid addMaterial(const std::string_view name_) {
+				const auto guid = generate_asset_guid();
+				const auto name = StringView { name_.data(), name_.size() };
+				auto concrete = Arci<assets::GraphicsMaterial>::create(
+					AssetGuid { guid },
+					StringView { name },
+					assets::AssetReferenceUrl { engine::storage::ArchiveUrl {} },
+					assets::AssetUrl { assets::AssetPath { "test" }, assets::AssetName { name } },
+					AssetGuid {}
+				);
+				EXPECT_TRUE(
+					assets.getRegistry()->insert(
+						assets::system::AssetDescriptor { concrete->arci_from_this<assets::Asset>() }
+					)
+				);
+				return guid;
+			}
+		};
+
+		/* The text widget at or below root_ that shows exactly this text, null without one. */
+		[[nodiscard]] sptr<Widget> textOf(ref<const sptr<Widget>> root_, const std::string_view text_);
+
+		/* A press and a release in the middle of the widget. */
+		void click(ref<FieldHost> host_, ref<const sptr<Widget>> widget_);
+
 		[[nodiscard]] ActorPair<PointLightComponent> spawnLit();
 
 		[[nodiscard]] sptr<service::PropertyTarget> targetOf(ref<Signal<acs::ComponentKey>> key_);
@@ -112,15 +155,6 @@ namespace hg::test {
 		void expectShown(ref<const TransformSection> section_, ref<HierarchyComponent> component_);
 
 		/* A row or a grid is a label and then its inputs. */
-		[[nodiscard]] sptr<uikit::InputFloat> floatAt(
-			ref<const sptr<Widget>> view_,
-			const size_t line_,
-			const size_t column_
-		);
-
-		/* A toggle row is a label and a box around the toggle. */
-		[[nodiscard]] sptr<uikit::InputToggle> toggleAt(ref<const sptr<Widget>> view_, const size_t line_);
-
 		/* The material rows of the static geometry section. */
 		[[nodiscard]] sptr<Widget> materialRows(ref<const sptr<Widget>> view_);
 
@@ -520,6 +554,12 @@ namespace hg::test {
 		EXPECT_EQ(keyOf(nmpt<const HierarchyComponent> {}), acs::ComponentKey {});
 	}
 
+	class GeometryFields :
+		public PropertyTarget {};
+
+	class PhysicsFields :
+		public PropertyTarget {};
+
 	TEST_F(PropertyTarget, SkyboxWithoutGeometryShowsAnEmptyDisabledField) {
 		auto pair = spawnPair<SkyboxComponent>();
 		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
@@ -530,13 +570,32 @@ namespace hg::test {
 		);
 		ASSERT_NE(view, nullptr);
 
+		const auto owner = make_sptr<uikit::TooltipService>();
+		auto& tooltips = *owner;
+		const auto explained = buildView(
+			"Skybox Component :: Geometry",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key),
+			false,
+			owner
+		);
+
 		FieldHost host;
-		host.show(view);
+		host.show(explained);
 		host.reflow();
 
-		const auto input = std::static_pointer_cast<uikit::InputText>(childOf(childOf(view, 0), 1));
-		EXPECT_FALSE(input->isEnabled());
-		EXPECT_TRUE(input->valueText()->getText().empty());
+		auto router = EventRouter {};
+		router.addObserver(std::addressof(tooltips));
+		router.registerWindow(host.window);
+		for (const auto* const label : { "Mesh", "Material" }) {
+			const auto input = Cast<uikit::InputText>(inputOf(explained, label));
+			ASSERT_NE(input, nullptr) << label;
+			EXPECT_FALSE(input->isEditable()) << label;
+			EXPECT_FALSE(input->isChanged()) << label;
+			EXPECT_TRUE(input->valueText()->getText().empty()) << label;
+			expectReason(host, router, tooltips, input, "The sky is loaded once, a new asset would not show.");
+		}
+		router.removeObserver(std::addressof(tooltips));
 	}
 
 	TEST_F(PropertyTarget, ActorWithoutRootHasNoValue) {
@@ -1281,21 +1340,98 @@ namespace hg::test {
 
 		FieldHost host;
 		host.show(view);
+		host.reflow();
 
-		for (size_t i = 1; i <= 3; ++i) {
-			EXPECT_EQ(floatAt(view, 0, i)->value(), static_cast<f64>(i)) << "extent " << i;
+		const auto extent = Cast<uikit::InputVec>(inputOf(view, "Extent"));
+		const auto simulation = Cast<uikit::InputSegment>(inputOf(view, "Simulation"));
+		const auto trigger = Cast<uikit::InputCheckbox>(inputOf(view, "Trigger"));
+		ASSERT_TRUE(extent && simulation && trigger);
+
+		for (u32 i = 0u; i < 3u; ++i) {
+			EXPECT_EQ(extent->axis(i)->value(), static_cast<f64>(1u + i)) << "extent " << i;
 		}
-		EXPECT_TRUE(toggleAt(view, 1)->value());
-		EXPECT_FALSE(toggleAt(view, 2)->value());
+		EXPECT_EQ(simulation->value(), 0u);
+		EXPECT_FALSE(trigger->value());
 
 		key.set(keyOf(pair.second));
 		host.tick(std::chrono::seconds { 1 });
+		host.reflow();
 
-		for (size_t i = 1; i <= 3; ++i) {
-			EXPECT_EQ(floatAt(view, 0, i)->value(), static_cast<f64>(3 + i)) << "extent " << i;
+		for (u32 i = 0u; i < 3u; ++i) {
+			EXPECT_EQ(extent->axis(i)->value(), static_cast<f64>(4u + i)) << "extent " << i;
 		}
-		EXPECT_FALSE(toggleAt(view, 1)->value());
-		EXPECT_TRUE(toggleAt(view, 2)->value());
+		EXPECT_EQ(simulation->value(), 1u);
+		EXPECT_TRUE(trigger->value());
+
+		/* The second of these differs from the untouched first in every field. */
+		auto other = spawnPair<BoxShapeCollisionComponent>();
+		const auto& fresh = *other.first;
+		other.second->extent = math::Vector3f32 { fresh.extent.x + 1.F, fresh.extent.y + 1.F, fresh.extent.z + 1.F };
+		other.second->settings.isStatic = not fresh.settings.isStatic;
+		other.second->settings.isTrigger = not fresh.settings.isTrigger;
+		for (auto* const box : { other.first, other.second }) {
+			key.set(keyOf(box));
+			host.tick(std::chrono::seconds { 1 });
+			host.reflow();
+
+			const auto changed = box == other.second;
+			EXPECT_EQ(extent->isChanged(), changed);
+			EXPECT_EQ(simulation->isChanged(), changed);
+			EXPECT_EQ(trigger->isChanged(), changed);
+		}
+	}
+
+	TEST_F(PhysicsFields, SegmentAndCheckboxWrite) {
+		auto pair = spawnPair<BoxShapeCollisionComponent>();
+		for (auto* const box : { pair.first, pair.second }) {
+			box->settings.isStatic = true;
+			box->settings.isTrigger = false;
+		}
+
+		const auto owner = make_sptr<uikit::TooltipService>();
+		auto& tooltips = *owner;
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto view = buildView(
+			"Box Shape Collision :: Physics",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key),
+			false,
+			owner
+		);
+		ASSERT_NE(view, nullptr);
+
+		const auto extent = Cast<uikit::InputVec>(inputOf(view, "Extent"));
+		const auto simulation = Cast<uikit::InputSegment>(inputOf(view, "Simulation"));
+		const auto trigger = Cast<uikit::InputCheckbox>(inputOf(view, "Trigger"));
+		ASSERT_TRUE(extent && simulation && trigger);
+		EXPECT_FALSE(extent->isEditable());
+
+		FieldHost host;
+		host.show(view);
+		host.reflow();
+
+		auto router = EventRouter {};
+		router.addObserver(std::addressof(tooltips));
+		router.registerWindow(host.window);
+		expectReason(host, router, tooltips, extent, "The collision shape keeps the size it was created with.");
+		expectReason(host, router, tooltips, simulation, "Has no effect yet.");
+		expectReason(host, router, tooltips, trigger, "Has no effect yet.");
+		router.removeObserver(std::addressof(tooltips));
+
+		simulation->setValue(1u);
+		simulation->updateValueAndValidity(true, true);
+		trigger->onLabelClick();
+		EXPECT_FALSE(pair.first->settings.isStatic);
+		EXPECT_TRUE(pair.first->settings.isTrigger);
+		EXPECT_TRUE(pair.second->settings.isStatic);
+		EXPECT_FALSE(pair.second->settings.isTrigger);
+
+		key.set(keyOf(pair.second));
+		host.tick(std::chrono::seconds { 1 });
+		trigger->onLabelClick();
+		EXPECT_TRUE(pair.first->settings.isTrigger);
+		EXPECT_TRUE(pair.second->settings.isTrigger);
+		EXPECT_TRUE(pair.second->settings.isStatic);
 	}
 
 	TEST_F(PropertyTarget, SlotCountFollowsTheKey) {
@@ -1308,7 +1444,7 @@ namespace hg::test {
 		auto key = Signal<acs::ComponentKey> { keyOf(two.first) };
 		const auto view = buildView("Static Geometry Component", nmpt<const HierarchyComponent> { two.first }, targetOf(key));
 		ASSERT_NE(view, nullptr);
-		ASSERT_EQ(childOf(view, 1)->children()->size(), 2u);
+		ASSERT_EQ(view->children()->size(), 2u);
 
 		FieldHost host;
 		host.show(view);
@@ -1321,6 +1457,103 @@ namespace hg::test {
 		key.set(keyOf(none.first));
 		host.tick(std::chrono::seconds { 1 });
 		EXPECT_EQ(materialRows(view)->children()->size(), 0u);
+	}
+
+	TEST_F(PropertyTarget, MaterialPickAfterASelectionChangeIsDropped) {
+		AssetModule assetModule { *_engine };
+		const auto material = assetModule.addMaterial("material-a");
+		GeometryAssets assets;
+		auto pair = spawnPair<StaticGeometryComponent>();
+		::hg::discard = pair.first->setStaticGeometry(assets.make(1u));
+		::hg::discard = pair.second->setStaticGeometry(assets.make(1u));
+
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto view = buildView(
+			"Static Geometry Component",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key)
+		);
+		ASSERT_NE(view, nullptr);
+
+		TestWindowManager::install();
+		{
+			FieldHost host;
+			host.show(view);
+			host.tick(std::chrono::seconds { 1 });
+			host.reflow();
+			const auto input = inputOf(view, "Material 1");
+			ASSERT_NE(input, nullptr);
+			const auto& manager = WindowManager::get();
+			manager->registerWindow(host.window);
+
+			const auto openAndPick = [&](const bool retarget_) {
+				click(host, input);
+				ASSERT_TRUE(manager->hasOpenPopup(host.window.get()));
+				host.reflow();
+				const auto item = textOf(host.window->layers().back()->host.lock(), "material-a");
+				ASSERT_NE(item, nullptr);
+				if (retarget_) {
+					key.set(keyOf(pair.second));
+				}
+				click(host, item);
+			};
+
+			openAndPick(true);
+			EXPECT_FALSE(manager->hasOpenPopup(host.window.get()));
+			EXPECT_TRUE(pair.first->getInstanceMaterials().empty());
+			EXPECT_TRUE(pair.second->getInstanceMaterials().empty());
+
+			/* The same clicks without a change do write, so the dropped pick was reached. */
+			host.tick(std::chrono::seconds { 1 });
+			host.reflow();
+			openAndPick(false);
+			manager->unregisterWindow(host.window.get());
+		}
+		WindowManager::destroy();
+
+		EXPECT_TRUE(pair.first->getInstanceMaterials().empty());
+		ASSERT_EQ(pair.second->getInstanceMaterials().size(), 1u);
+		ASSERT_TRUE(pair.second->getInstanceMaterials()[0] != None);
+		EXPECT_EQ(pair.second->getInstanceMaterials()[0]->getAssetGuid(), material);
+	}
+
+	TEST_F(GeometryFields, GainedSlotIsReadOnly) {
+		GeometryAssets assets;
+		auto pair = spawnPair<StaticGeometryComponent>();
+		::hg::discard = pair.first->setStaticGeometry(assets.make(2u));
+
+		const auto owner = make_sptr<uikit::TooltipService>();
+		auto& tooltips = *owner;
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto view = buildView(
+			"Static Geometry Component",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key),
+			false,
+			owner
+		);
+		ASSERT_NE(view, nullptr);
+
+		FieldHost host;
+		host.show(view);
+		host.tick(std::chrono::seconds { 1 });
+		host.reflow();
+		ASSERT_EQ(materialRows(view)->children()->size(), 2u);
+
+		::hg::discard = pair.first->setStaticGeometry(assets.make(3u));
+		host.tick(std::chrono::seconds { 1 });
+		host.reflow();
+		ASSERT_EQ(materialRows(view)->children()->size(), 3u);
+
+		const auto added = Cast<uikit::InputText>(inputOf(view, "Material 3"));
+		ASSERT_NE(added, nullptr);
+		EXPECT_FALSE(added->isEditable());
+
+		auto router = EventRouter {};
+		router.addObserver(std::addressof(tooltips));
+		router.registerWindow(host.window);
+		expectReason(host, router, tooltips, added, "Only the first material can be changed for now.");
+		router.removeObserver(std::addressof(tooltips));
 	}
 
 	TEST_F(PropertyTarget, SlotWithoutMaterialIsUnset) {
@@ -1336,16 +1569,64 @@ namespace hg::test {
 			targetOf(key)
 		);
 		ASSERT_NE(view, nullptr);
-		ASSERT_EQ(childOf(view, 1)->children()->size(), 2u);
+		ASSERT_EQ(view->children()->size(), 2u);
 
 		FieldHost host;
 		host.show(view);
 		host.tick(std::chrono::seconds { 1 });
+		host.reflow();
 
 		const auto rows = materialRows(view);
 		ASSERT_EQ(rows->children()->size(), 2u);
-		EXPECT_EQ(std::static_pointer_cast<hg::editor::ui::InputSelect>(childOf(childOf(rows, 0), 1))->value(), "Unset");
-		EXPECT_EQ(std::static_pointer_cast<uikit::Text>(childOf(childOf(rows, 1), 1))->getText(), "Unset");
+		const auto first = std::static_pointer_cast<hg::editor::ui::InputSelect>(inputOf(view, "Material 1"));
+		const auto later = Cast<uikit::InputText>(inputOf(view, "Material 2"));
+		ASSERT_TRUE(first && later);
+		EXPECT_EQ(first->value(), "Unset");
+		EXPECT_FALSE(later->isEditable());
+		EXPECT_EQ(later->valueText()->getText(), "Unset");
+	}
+
+	TEST_F(GeometryFields, LaterSlotsAreReadOnly) {
+		GeometryAssets assets;
+		auto pair = spawnPair<StaticGeometryComponent>();
+		::hg::discard = pair.first->setStaticGeometry(assets.make(3u));
+
+		const auto owner = make_sptr<uikit::TooltipService>();
+		auto& tooltips = *owner;
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto view = buildView(
+			"Static Geometry Component",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key),
+			false,
+			owner
+		);
+		ASSERT_NE(view, nullptr);
+
+		FieldHost host;
+		host.show(view);
+		host.tick(std::chrono::seconds { 1 });
+		host.reflow();
+
+		const auto mesh = std::static_pointer_cast<hg::editor::ui::InputSelect>(inputOf(view, "Mesh"));
+		const auto first = std::static_pointer_cast<hg::editor::ui::InputSelect>(inputOf(view, "Material 1"));
+		ASSERT_TRUE(mesh && first);
+		EXPECT_TRUE(mesh->isEditable());
+		EXPECT_TRUE(first->isEditable());
+		EXPECT_FALSE(mesh->isChanged());
+		EXPECT_FALSE(first->isChanged());
+
+		auto router = EventRouter {};
+		router.addObserver(std::addressof(tooltips));
+		router.registerWindow(host.window);
+		for (const auto* const label : { "Material 2", "Material 3" }) {
+			const auto input = Cast<uikit::InputText>(inputOf(view, label));
+			ASSERT_NE(input, nullptr) << label;
+			EXPECT_FALSE(input->isEditable()) << label;
+			EXPECT_FALSE(input->isChanged()) << label;
+			expectReason(host, router, tooltips, input, "Only the first material can be changed for now.");
+		}
+		router.removeObserver(std::addressof(tooltips));
 	}
 
 	TEST_F(PropertyTarget, MaterialsBlockKeepsItsLayout) {
@@ -1356,51 +1637,54 @@ namespace hg::test {
 		auto key = Signal<acs::ComponentKey> { keyOf(two.first) };
 		const auto view = buildView("Static Geometry Component", nmpt<const HierarchyComponent> { two.first }, targetOf(key));
 		ASSERT_NE(view, nullptr);
-		ASSERT_EQ(childOf(view, 1)->children()->size(), 2u);
+		ASSERT_EQ(view->children()->size(), 2u);
+
+		auto themes = Vector<theming::Theme> {};
+		themes.emplace_back(editor::ui::makeEditorTheme({}));
+		const auto themed = make_sptr<uikit::ThemeProvider>();
+		/* In a column the view keeps its own height. */
+		const auto column = make_sptr<uikit::VerticalLayout>();
+		column->addChild(view);
+		themed->setChild(column);
+		themed->setProviderThemes(::hg::move(themes));
 
 		FieldHost host;
-		host.show(view);
+		host.show(themed);
 
-		/*
-		 * Three columns of 100, rows of 40, padding and gap of 4: 3 * 100 + 2 * 4 + 2 * 4
-		 * The first column is a third next to one gap instead of two, which shifts the other two by 4/3 and 2/3
-		 */
 		const auto layout = [&host]() {
-			host.window->setClientSize(math::vec2 { 316.F, 400.F });
+			host.window->setClientSize(math::vec2 { 320.F, 400.F });
 			ReflowState state;
-			const LayoutContext context { math::vec2 { 0.F }, math::vec2 { 316.F, 400.F }, 1.F };
+			const LayoutContext context { math::vec2 { 0.F }, math::vec2 { 320.F, 400.F }, 1.F };
 			ReflowEngine::tick(state, host.window, clone(context));
 		};
 		layout();
 
-		const auto block = childOf(view, 1);
-		const auto at = [&block](ref<const sptr<Widget>> widget_) {
-			return widget_->getLayoutState().layoutOffset - block->getLayoutState().layoutOffset;
+		const auto& size = editor::ui::editorTokens.size;
+		const auto at = [&view](ref<const sptr<Widget>> widget_) {
+			return widget_->getLayoutState().layoutOffset - view->getLayoutState().layoutOffset;
 		};
-
-		const auto materials = childOf(childOf(block, 0), 0);
-		EXPECT_FLOAT_EQ(at(materials).x, 4.F);
-		EXPECT_FLOAT_EQ(at(materials).y + materials->getLayoutState().layoutSize.y * 0.5F, 24.F);
 
 		const auto rows = materialRows(view);
 		ASSERT_EQ(rows->children()->size(), 2u);
 		for (size_t i = 0; i < 2; ++i) {
-			const auto label = childOf(childOf(rows, i), 0);
-			const auto field = childOf(childOf(rows, i), 1);
-			const auto y = 4.F + 44.F * static_cast<f32>(i);
-			/* Not 108 and 212: the first column lies next to one gap instead of two, which shifts the other two */
-			EXPECT_NEAR(at(label).x, 108.F + 4.F / 3.F, 0.01F) << "slot " << i;
-			EXPECT_FLOAT_EQ(at(label).y, y) << "slot " << i;
-			EXPECT_NEAR(at(field).x, 212.F + 2.F / 3.F, 0.01F) << "slot " << i;
-			EXPECT_FLOAT_EQ(at(field).y, y) << "slot " << i;
+			const auto row = Cast<uikit::FieldRow>(childOf(rows, i));
+			ASSERT_NE(row, nullptr);
+			const auto y = at(rows).y + size.fieldHostHeight * static_cast<f32>(i);
+			EXPECT_FLOAT_EQ(at(row).y, y) << "slot " << i;
+			EXPECT_FLOAT_EQ(row->getLayoutState().layoutSize.y, size.fieldHostHeight) << "slot " << i;
+			EXPECT_FLOAT_EQ(at(row->controlColumn()).x, size.fieldRowPadX + size.fieldRowLabelWidth + size.fieldRowGap)
+				<< "slot " << i;
 		}
-		EXPECT_FLOAT_EQ(block->getLayoutState().layoutSize.y, 92.F);
+		EXPECT_FLOAT_EQ(rows->getLayoutState().layoutSize.y, 2.F * size.fieldHostHeight);
+		EXPECT_FLOAT_EQ(view->getLayoutState().layoutSize.y, at(rows).y + 2.F * size.fieldHostHeight);
 
 		::hg::discard = two.first->setStaticGeometry(assets.make(0u));
 		host.tick(std::chrono::seconds { 1 });
 		layout();
 		ASSERT_EQ(rows->children()->size(), 0u);
-		EXPECT_FLOAT_EQ(block->getLayoutState().layoutSize.y, 48.F);
+		EXPECT_FLOAT_EQ(rows->getLayoutState().layoutSize.y, 0.F);
+		/* An empty list takes no gap: the mesh row is left alone. */
+		EXPECT_FLOAT_EQ(view->getLayoutState().layoutSize.y, size.fieldHostHeight);
 	}
 
 	/**/
@@ -1514,20 +1798,36 @@ namespace hg::test {
 			}
 		}
 
-		sptr<uikit::InputFloat> floatAt(
-			ref<const sptr<Widget>> view_,
-			const size_t line_,
-			const size_t column_
-		) {
-			return std::static_pointer_cast<uikit::InputFloat>(childOf(childOf(view_, line_), column_));
-		}
-
-		sptr<uikit::InputToggle> toggleAt(ref<const sptr<Widget>> view_, const size_t line_) {
-			return std::static_pointer_cast<uikit::InputToggle>(childOf(childOf(childOf(view_, line_), 1), 0));
-		}
-
 		sptr<Widget> materialRows(ref<const sptr<Widget>> view_) {
-			return childOf(childOf(view_, 1), 1);
+			return childOf(view_, 1);
+		}
+
+		sptr<Widget> textOf(ref<const sptr<Widget>> root_, const std::string_view text_) {
+			if (const auto text = Cast<uikit::Text>(root_);
+				text != nullptr && std::string_view { text->getText() } == text_) {
+				return root_;
+			}
+
+			for (const auto& child : *root_->children()) {
+				if (auto found = textOf(child, text_); found != nullptr) {
+					return found;
+				}
+			}
+			return nullptr;
+		}
+
+		void click(ref<FieldHost> host_, ref<const sptr<Widget>> widget_) {
+			const auto& layout = widget_->getLayoutState();
+			const auto at = math::ivec2 {
+				static_cast<s32>(layout.layoutOffset.x + layout.layoutSize.x * 0.5F),
+				static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y * 0.5F)
+			};
+			for (const auto down : { true, false }) {
+				::hg::discard = WindowManager::get()->route(
+					host_.window,
+					engine::input::event::MouseButtonEvent { at, 1u, down, 0u }
+				);
+			}
 		}
 	}
 
