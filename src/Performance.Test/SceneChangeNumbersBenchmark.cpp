@@ -7,11 +7,15 @@
 #include <Engine.ACS/Archetype/ArchetypeLayout.inl.hpp>
 
 #include "Timer.hpp"
+#include "../Engine.Scheduler.Test/TestCompScheduler.hpp"
 #include "../Heliogrim.Test/SpawnEngine.hpp"
 
 import Engine.ACS;
+import Engine.Async;
 import Engine.Common;
+import Engine.Core;
 import Engine.Reflect;
+import Engine.Scheduler;
 import Engine.Serialization;
 import std;
 
@@ -21,6 +25,7 @@ import std;
  * DISABLED by default; run an optimized build with
  *	`--gtest_also_run_disabled_tests --gtest_filter=SceneChangeNumbersBenchmark.*`
  *
+ * Readers run inside a task of the frame lane, as in the engine.
  * Every timed part starts with cold caches; CHANGEBENCH_WARM=1 keeps them warm.
  * CHANGEBENCH_ONLY=<index into `rates`> measures one change rate per process.
  *
@@ -266,11 +271,28 @@ namespace Performance {
 
 		f64 Clock::time(ref<const Work> work_) {
 			if (not _warm) {
-				u64 sum = 0uLL;
-				for (size_t offset = 0uLL; offset < _evict.size(); offset += 64uLL) {
-					sum += ++_evict[offset];
+				std::atomic<u64> sum { 0uLL };
+				const auto flush = [this, &sum](const u16 index_, const u16 count_) noexcept {
+					const auto lines = _evict.size() / 64uLL;
+					u64 part = 0uLL;
+					for (auto line = lines * index_ / count_; line < lines * (index_ + 1uLL) / count_; ++line) {
+						part += ++_evict[line * 64uLL];
+					}
+					sum += part;
+				};
+				// One part per worker: reaches the shared cache and the own caches of the workers that take a part.
+				if (auto scheduler = ::hg::engine::Scheduler::get(); scheduler.has_value()) {
+					::hg::engine::scheduler::parallelFor(
+						*scheduler,
+						::hg::engine::scheduler::BatchCount::eAuto,
+						flush,
+						::hg::engine::scheduler::Lane::eFrame
+					);
+
+				} else {
+					flush(0u, 1u);
 				}
-				sink = sink + static_cast<f64>(sum);
+				sink = sink + static_cast<f64>(sum.load());
 			}
 
 			auto timer = Timer {};
@@ -456,6 +478,25 @@ namespace Performance {
 				Row { "visitAll", [&] { forAll(read); }, components_.size() }
 			};
 
+			std::atomic_flag done {};
+			// Resolved: a plain thread has no lane to hand down. The clock runs in the task, not around it.
+			const auto timeInTask = [&](ref<const Work> work_) {
+				f64 micros = 0.;
+				done.clear();
+				::hg::engine::Scheduler::get()->execResolved(
+					::hg::engine::scheduler::task::make_task(
+						[&] {
+							micros = clock_.time(work_);
+							done.test_and_set();
+							done.notify_one();
+						},
+						::hg::engine::scheduler::Lane::eFrame
+					)
+				);
+				done.wait(false);
+				return micros;
+			};
+
 			/**/
 
 			for (auto repeat = 0u; repeat <= repeats; ++repeat) {
@@ -474,7 +515,7 @@ namespace Performance {
 				for (auto offset = 0uLL; offset < readers.size(); ++offset) {
 					auto& reader = readers[(offset + repeat) % readers.size()];
 					visited = 0uLL;
-					const auto micros = clock_.time(reader.work);
+					const auto micros = timeInTask(reader.work);
 					EXPECT_EQ(visited, reader.visits) << reader.name;
 					if (repeat > 0u) {
 						reader.micros.emplace_back(micros);
@@ -498,6 +539,13 @@ namespace Performance {
 		void measure(ref<const Kind> kind_) {
 			const auto engine = make_uptr<HeliogrimApi::test_engine::SpawnEngine>();
 			auto& registry = *::hg::engine::ActorModule::get()->getRegistry();
+			// Declared after the engine, so it stops its workers first.
+			::hg::engine::TestCompScheduler scheduler {};
+			engine->getModules().addRootModule(scheduler);
+			scheduler.setup(
+				::hg::engine::Scheduler::auto_worker_count, ::hg::engine::Scheduler::default_worker_reserve, {}
+			);
+
 			const auto domain = registry.acquireDomain();
 			const auto actors = createCell(registry, kind_, domain, population);
 			ASSERT_EQ(actors.size(), population);
@@ -532,6 +580,9 @@ namespace Performance {
 			}
 
 			registry.debugDestroyLive(domain);
+			// A root module is only removed once no core module is left.
+			engine->getModules().removeCoreModule(*::hg::engine::ActorModule::get());
+			engine->getModules().removeRootModule(scheduler);
 		}
 
 		/* One domain of actors each, moved into a fresh one; emptied domains free themselves. */
