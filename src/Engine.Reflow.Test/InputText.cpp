@@ -289,6 +289,20 @@ namespace hg::test {
 		EXPECT_EQ(input->edit().selectedText(), "abcx");
 	}
 
+	TEST_F(InputText, EnterLeavesNoCaretWhenTheListenerBlurs) {
+		focusWith("abc");
+		::hg::discard = input->onInputChange([this](ref<const InputChangeEvent>) {
+			router.blur(window);
+			return EventResponse::eConsumed;
+		});
+		text("x");
+
+		key(key::enter);
+
+		EXPECT_FALSE(valueText()->editMarks().has_value());
+		EXPECT_EQ(input->edit().selectedText(), "");
+	}
+
 	TEST_F(InputText, EscapeOnDirtyEditRevertsAndIsConsumed) {
 		focusWith("abc");
 		text("x");
@@ -1380,6 +1394,12 @@ namespace hg::test {
 
 		text("a");
 
+		EXPECT_FALSE(valueText()->editMarks().has_value());
+
+		router.focus(window, search);
+		key(key::backspace);
+
+		EXPECT_EQ(search->edit().text(), "");
 		EXPECT_FALSE(valueText()->editMarks().has_value());
 	}
 
