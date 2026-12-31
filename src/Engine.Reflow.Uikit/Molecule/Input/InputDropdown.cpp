@@ -54,7 +54,10 @@ void uikit::InputDropdown::openMenu() {
 			}
 		}
 	);
-	const auto anchor = _listAnchor ? _listAnchor() : anchorOf(*this, PopupSide::eBelow, PopupAlign::eStart);
+	// The list lines up with the well, which sits inside the ring space; a bare field has none
+	const auto& parts = *getContent()->children();
+	const Widget& well = parts.empty() ? static_cast<const Widget&>(*this) : *parts.front();
+	const auto anchor = _listAnchor ? _listAnchor() : anchorOf(well, PopupSide::eBelow, PopupAlign::eStart);
 	list->set<attr::BoxLayout::minWidth>(ReflowUnit { ReflowUnitType::eAbsolute, anchor.size.x });
 
 	const auto window = std::static_pointer_cast<Window>(root());
