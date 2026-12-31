@@ -24,16 +24,16 @@ namespace hg::math {
 
 		explicit Rotator(mref<quaternion> quatern_) noexcept;
 
-		Rotator(mref<this_type> other_) noexcept;
+		Rotator(mref<this_type> other_) noexcept = default;
 
-		Rotator(cref<this_type> other_) noexcept;
+		Rotator(ref<const this_type> other_) noexcept = default;
 
 		~Rotator() noexcept = default;
 
 	public:
-		ref<this_type> operator=(mref<this_type> other_) noexcept;
+		ref<this_type> operator=(mref<this_type> other_) noexcept = default;
 
-		ref<this_type> operator=(cref<this_type> other_) noexcept;
+		ref<this_type> operator=(ref<const this_type> other_) noexcept = default;
 
 	public:
 		[[nodiscard]] value_type pitch() const noexcept;

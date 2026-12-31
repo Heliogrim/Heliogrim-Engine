@@ -10,30 +10,6 @@ Rotator::Rotator(const value_type pitch_, const value_type yaw_, const value_typ
 Rotator::Rotator(mref<math::quaternion> quatern_) noexcept :
 	math_type(math::as<math::Rotator>(std::move(quatern_))) {}
 
-Rotator::Rotator(mref<this_type> other_) noexcept :
-	math_type(std::move(other_)) {}
-
-Rotator::Rotator(cref<this_type> other_) noexcept :
-	math_type(other_) {}
-
-ref<Rotator::this_type> Rotator::operator=(mref<this_type> other_) noexcept {
-	if (this != std::addressof(other_)) {
-		math_type::x = std::move(other_.x);
-		math_type::y = std::move(other_.y);
-		math_type::z = std::move(other_.z);
-	}
-	return *this;
-}
-
-ref<Rotator::this_type> Rotator::operator=(cref<this_type> other_) noexcept {
-	if (this != std::addressof(other_)) {
-		math_type::x = other_.x;
-		math_type::y = other_.y;
-		math_type::z = other_.z;
-	}
-	return *this;
-}
-
 Rotator::value_type Rotator::pitch() const noexcept {
 	return math_type::x;
 }
