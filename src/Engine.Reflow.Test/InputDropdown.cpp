@@ -679,13 +679,12 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(shownAt.layoutOffset.y, box.layoutOffset.y + box.layoutSize.y);
 	}
 
-	TEST_F(InputDropdown, ListOfADropdownAloneHangsBelowItsBox) {
+	TEST_F(InputDropdown, ListOfADropdownAloneLinesUpWithItsWell) {
 		mount(make_sptr<uikit::Stack>());
 		const auto column = make_sptr<uikit::VerticalLayout>();
 		column->addChild(dropdown);
 		mountThemed(column, unitTheme());
 		const auto surface = childOf(dropdown->getContent(), 0uz);
-		const auto& box = dropdown->getLayoutState();
 		const auto& field = surface->getLayoutState();
 		focusDropdown();
 
@@ -694,9 +693,9 @@ namespace hg::test {
 		const auto list = listSurface();
 		ASSERT_NE(list, nullptr);
 		const auto& shownAt = list->getLayoutState();
-		EXPECT_FLOAT_EQ(shownAt.layoutOffset.x, box.layoutOffset.x);
-		EXPECT_FLOAT_EQ(shownAt.layoutSize.x, box.layoutSize.x);
-		EXPECT_FLOAT_EQ(shownAt.layoutOffset.y, field.layoutOffset.y + field.layoutSize.y + 3.F);
+		EXPECT_FLOAT_EQ(shownAt.layoutOffset.x, field.layoutOffset.x);
+		EXPECT_FLOAT_EQ(shownAt.layoutSize.x, field.layoutSize.x);
+		EXPECT_FLOAT_EQ(shownAt.layoutOffset.y, field.layoutOffset.y + field.layoutSize.y);
 	}
 
 	TEST_F(InputDropdown, ListInAUnitFieldTakesTheUnitPart) {
