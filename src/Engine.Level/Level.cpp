@@ -11,6 +11,7 @@ import Engine.Core;
 import Engine.Logging;
 import Engine.Scene;
 import Engine.Serialization;
+import Engine.Serialization.Structures;
 
 using namespace hg::engine::serialization;
 using namespace hg::engine::core;
@@ -26,6 +27,16 @@ namespace {
 	[[nodiscard]] ref<engine::acs::Registry> actorRegistry() noexcept {
 		return *engine::ActorModule::get()->getRegistry();
 	}
+
+	/* Validates the archive and hands its root record to `read_`; false if there is none or `read_` refuses it. */
+	[[nodiscard]] bool readLevelRecord(ref<engine::resource::Archive> archive_, ref<LoadContext> ctx_, const auto& read_);
+
+	/* Emits everything the context collected; the errors are returned too. */
+	[[nodiscard]] Result<void, engine::diag::Diagnostics> finishLoad(
+		ref<LoadContext> ctx_,
+		const StringView url_,
+		ref<engine::diag::DiagnosticSink> sink_
+	);
 }
 
 /**/
@@ -212,29 +223,258 @@ Result<Arci<engine::core::Level>, engine::diag::Diagnostics> engine::core::loadL
 	mref<Arci<engine::core::Level>> into_
 ) {
 	auto ctx = LoadContext { static_cast<u64>(std::max(archive_.totalSize(), 0LL)), String { url_ } };
-	const auto valid = validate(archive_, 0LL, ctx).has_value();
-	archive_.seek(0LL);
-
 	auto level = into_ != nullptr ? ::hg::move(into_) : make_root_like_level();
-	if (valid) {
-		const auto root = RootScopedSlot { archive_, ScopedSlotStateFlag::eClean, &ctx };
-		const auto kind = classifyRoot(root, ctx);
-		if (kind == RootKind::eRecord) {
-			access::Structure<engine::core::Level>::hydrate(root.asStruct(), *level);
-
-		} else if (kind.has_value()) {
-			ctx.fail(ReadError { ReadError::Kind::eMalformed, root.slot()->getState().offset, 0LL, "level root must be a record" });
+	std::ignore = readLevelRecord(
+		archive_,
+		ctx,
+		[&level](ref<const StructScopedSlot> record_) {
+			access::Structure<engine::core::Level>::hydrate(record_, *level);
+			return true;
 		}
-	}
+	);
 
-	auto finished = ctx.finish(sink_, std::format("while loading level '{}'", url_));
+	auto finished = finishLoad(ctx, url_, sink_);
 	if (not finished.has_value()) {
-		// finish hands errors back without emitting them; the boundary reports them.
-		for (const auto& diagnostic : finished.error()) {
-			sink_.emit(engine::diag::Diagnostic { diagnostic });
-		}
 		return Unexpected<engine::diag::Diagnostics> { ::hg::move(finished.error()) };
 	}
 
 	return level;
+}
+
+Result<void, engine::diag::Diagnostics> engine::core::loadLevelCopies(
+	const std::span<const LevelSource> sources_,
+	ref<acs::FreshGuids> guids_,
+	ref<engine::diag::DiagnosticSink> sink_
+) {
+	// A staged level keeps the address of its context.
+	auto contexts = std::deque<LoadContext> {};
+	auto load = LevelLoad {};
+	auto staged = true;
+	for (const auto& source : sources_) {
+		auto& ctx = contexts.emplace_back(static_cast<u64>(std::max(source.archive.totalSize(), 0LL)), String { source.url });
+		ctx.setFreshGuids(std::addressof(guids_));
+		staged = readLevelRecord(
+			source.archive,
+			ctx,
+			[&load, &source](ref<const StructScopedSlot> record_) { return load.stage(record_, source.into); }
+		) && staged;
+	}
+
+	if (staged) {
+		load.commit();
+	}
+
+	auto errors = engine::diag::Diagnostics {};
+	for (auto index = 0uz; index < contexts.size(); ++index) {
+		auto finished = finishLoad(contexts[index], sources_[index].url, sink_);
+		if (not finished.has_value()) {
+			errors.append_range(::hg::move(finished.error()));
+		}
+	}
+
+	if (not staged) {
+		return Unexpected<engine::diag::Diagnostics> { ::hg::move(errors) };
+	}
+
+	return {};
+}
+
+/**/
+
+// Members of declarations that stay attached to the global module.
+extern "C++" {
+	bool LevelLoad::stage(ref<const StructScopedSlot> record_, ref<Level> target_) {
+		access::Structure<math::Bounding>::hydrate(record_.getStructSlot("bounding"), target_._bounding);
+
+		/**/
+
+		const auto sequence = record_.getRecordSlot(Symbols::Components).asSeq();
+		const auto count = sequence.getRecordCount();
+		if (count < 0LL) {
+			// getRecordCount latched the malformed sequence on the load context.
+			return false;
+		}
+
+		const auto serial = engine::SerializationModule::get();
+		auto& registry = *engine::ActorModule::get()->getRegistry();
+
+		const auto& root = record_.slot()->getState().root;
+		const auto ctx = root != nullptr ? root->context : nullptr;
+		const auto failed = [&ctx] { return ctx != nullptr && ctx->failed(); };
+
+		// Spec §3.4: actors are staged and only committed when the whole load succeeded; dropping them destroys them.
+		auto staged = Staged { std::addressof(target_), ctx };
+		const auto fresh = ctx != nullptr ? ctx->freshGuids() : nullptr;
+		const auto isLive = [&registry, &fresh](const auto& stored_) {
+			return registry.contains(fresh != nullptr ? fresh->assign(stored_) : stored_);
+		};
+		// A contextless load drops `fail`, so the rejection is tracked here as well.
+		bool rejected = false;
+
+		// References are bound once every actor of the load has its home.
+		const auto outerPending = ctx != nullptr ? ctx->pendingRefs() : nullptr;
+		if (ctx != nullptr) {
+			ctx->setPendingRefs(std::addressof(staged.pending));
+		}
+
+		for (s64 idx = 0; idx < count && not failed(); ++idx) {
+
+			auto record = sequence.getRecordSlot(idx);
+			const auto actor = record.asStruct();
+
+			type_id actorTypeId {};
+			actor.getSlot<u64>(Symbols::Type) >> actorTypeId.data;
+
+			auto fnSet = serial->getActorScheme(actorTypeId);
+			if (not fnSet.has_value()) {
+				actor.warn(ReadError::Kind::eUnknownType, "actor type has no scheme; actor skipped");
+				target_.markUnknownData();
+				continue;
+			}
+
+			// R12: an identity appears once per load and never aliases a live actor.
+			const auto guid = get_guid_slot<ActorGuid>(actor);
+			if (_actors.contains(guid) || isLive(guid)) {
+				actor.slot()->fail(
+					ReadError::Kind::eDuplicateIdentity,
+					actor.slot()->getState().offset,
+					0LL,
+					"actor guid duplicates another actor of this load or a live actor"
+				);
+				rejected = true;
+				break;
+			}
+
+			_actors.emplace(guid);
+
+			// R12 for component guids; archetype actors store their components as a struct, so only a seq is scanned.
+			const auto components = actor.getRecordSlot(Symbols::Components).asSeq();
+			if (components.slot()->getSlotHeader().type == StructureSlotType::eSeq) {
+				const auto componentCount = components.getRecordCount();
+				for (s64 cdx = 0; cdx < componentCount && not rejected; ++cdx) {
+					const auto component = components.getRecordSlot(static_cast<u64>(cdx)).asStruct();
+					if (not component.hasRecordSlot(Symbols::Guid)) {
+						// The component scheme reports the missing guid.
+						continue;
+					}
+
+					const auto componentGuid = get_guid_slot<ComponentGuid>(component);
+					if (_components.contains(componentGuid) || isLive(componentGuid)) {
+						component.slot()->fail(
+							ReadError::Kind::eDuplicateIdentity,
+							component.slot()->getState().offset,
+							0LL,
+							"component guid duplicates another component of this load or a live component"
+						);
+						rejected = true;
+					}
+
+					_components.emplace(componentGuid);
+				}
+				if (rejected) {
+					break;
+				}
+			}
+
+			staged.pending.setOwner(static_cast<u32>(staged.actors.size()));
+			const auto mark = staged.pending.size();
+
+			auto re = fnSet->deserialize(record, std::addressof(registry));
+			if (re == nullptr) {
+				staged.pending.truncate(mark);
+				// Malformed or unknown actor record (reported on the load context); a save would drop it.
+				target_.markUnknownData();
+				continue;
+			}
+
+			staged.actors.emplace_back(VolatileActor<> { ::hg::move(re) });
+		}
+
+		// Only deserialization collects, and the list must not outlive this load.
+		if (ctx != nullptr) {
+			ctx->setPendingRefs(outerPending);
+		}
+
+		if (rejected || failed()) {
+			return false;
+		}
+
+		if (record_.reportUnreadKeys()) {
+			target_.markUnknownData();
+		}
+
+		// Reading the keys again can fail as well.
+		if (failed()) {
+			return false;
+		}
+
+		_staged.push_back(::hg::move(staged));
+		return true;
+	}
+
+	void LevelLoad::commit() {
+		for (auto& [level, ctx, actors, pending, homed] : _staged) {
+			homed.reserve(actors.size());
+			for (auto& actor : actors) {
+				auto* const home = level->homeActor(::hg::move(actor));
+				if (home == nullptr) {
+					// `actors` keeps the actor and destroys it; a save would drop it.
+					level->markUnknownData();
+				}
+				homed.push_back(home);
+			}
+		}
+
+		for (auto& [level, ctx, actors, pending, homed] : _staged) {
+			if (ctx != nullptr && pending.size() != 0uz) {
+				acs::reportUnresolved(homed, acs::resolvePending(homed, pending.entries(), ctx->freshGuids()), *ctx);
+			}
+		}
+
+		for (const auto& staged : _staged) {
+			if (auto universe = staged.level->getUniverse(); universe.has_value()) {
+				universe->publishActors(staged.homed);
+			}
+		}
+
+		_staged.clear();
+	}
+}
+
+/**/
+
+namespace {
+	bool readLevelRecord(ref<engine::resource::Archive> archive_, ref<LoadContext> ctx_, const auto& read_) {
+		const auto valid = validate(archive_, 0LL, ctx_).has_value();
+		archive_.seek(0LL);
+		if (not valid) {
+			return false;
+		}
+
+		const auto root = RootScopedSlot { archive_, ScopedSlotStateFlag::eClean, &ctx_ };
+		const auto kind = classifyRoot(root, ctx_);
+		if (kind == RootKind::eRecord) {
+			return read_(root.asStruct());
+		}
+
+		if (kind.has_value()) {
+			ctx_.fail(ReadError { ReadError::Kind::eMalformed, root.slot()->getState().offset, 0LL, "level root must be a record" });
+		}
+		return false;
+	}
+
+	Result<void, engine::diag::Diagnostics> finishLoad(
+		ref<LoadContext> ctx_,
+		const StringView url_,
+		ref<engine::diag::DiagnosticSink> sink_
+	) {
+		auto finished = ctx_.finish(sink_, std::format("while loading level '{}'", url_));
+		if (not finished.has_value()) {
+			// finish hands errors back without emitting them; the boundary reports them.
+			for (const auto& diagnostic : finished.error()) {
+				sink_.emit(engine::diag::Diagnostic { diagnostic });
+			}
+		}
+		return finished;
+	}
 }
