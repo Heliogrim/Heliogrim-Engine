@@ -5,6 +5,7 @@
 
 import Editor.UI;
 import Editor.UI.Service;
+import Engine.ACS;
 import Engine.Common;
 import Engine.Reflect;
 import Engine.Reflow;
@@ -133,6 +134,8 @@ namespace {
 		/* Set here as well, the binding first runs at the next tick. */
 		auto section = makeSection(titleOf(section_.value()));
 		const auto header = Cast<FoldHeader>(section->children()->getChild<0>());
+		if (header == nullptr) { ::hg::panic("makeSectionView: section has no fold header."); }
+
 		bindSlot<attr::TextData::text>(*header->titleText(), section_.source() | map(&titleOf));
 
 		/**/
@@ -181,6 +184,22 @@ namespace {
 				}
 			}
 		);
+		/* What was typed for the old component must not stay with the new one. */
+		watch(
+			*section,
+			"target",
+			section_.source() | map([](ref<const PropertySection> item_) { return item_.target; }),
+			[target = section_.value().target, outer = section.get()](
+				ref<const engine::acs::ComponentKey> next_
+			) mutable {
+				const auto moved = not service::sameSubject(target, next_);
+				target = next_;
+				if (moved) {
+					settleEdits(outer->children()->getChild<1uL>());
+				}
+			}
+		);
+
 		return section;
 	}
 }

@@ -157,7 +157,7 @@ namespace hg::test {
 		[[nodiscard]] std::vector<std::string> titles() const {
 			auto result = std::vector<std::string> {};
 			for (const auto& section : sections()) {
-				result.push_back(titleOf(section));
+				result.emplace_back(titleOf(section));
 			}
 			return result;
 		}
@@ -1169,6 +1169,30 @@ namespace hg::test {
 		EXPECT_EQ(placeOf(components[0]), 1.F);
 		EXPECT_EQ(placeOf(components[2]), 4.F);
 		EXPECT_EQ(placeOf(components[1]), 3.F);
+	}
+
+	TEST_F(PropertyPanel, KeptSectionSettlesForItsNextComponent) {
+		const auto pair = spawnPair<HierarchyComponent>();
+		place(pair.first, 2.F);
+		place(pair.second, 3.F);
+		select(pair.actor);
+		/* The actor, the root, then the pair. */
+		const auto input = positionX(sections()[2]);
+		type(*input, "abc");
+		ASSERT_FALSE(input->message().empty());
+
+		pair.actor->destroyComponent(*pair.first);
+		host->tick(std::chrono::milliseconds { 250 });
+		host->tick();
+		/* The section has settled; the field reads its component at the next poll. */
+		host->tick(std::chrono::milliseconds { 250 });
+		host->reflow();
+
+		EXPECT_EQ(input, positionX(sections()[2]));
+		EXPECT_TRUE(input->message().empty());
+		EXPECT_EQ(input->value(), 3.0);
+		type(*input, "8");
+		EXPECT_EQ(placeOf(pair.second), 8.F);
 	}
 
 	/**/
