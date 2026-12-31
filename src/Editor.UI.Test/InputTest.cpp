@@ -171,6 +171,7 @@ namespace ReflowModule {
 		public testing::Test {
 	protected:
 		sptr<editor::ui::InputSelect> select;
+		sptr<engine::reflow::uikit::Text> shown;
 		sptr<engine::reflow::Window> window;
 		engine::reflow::ReflowState state;
 		s32 menus = 0;
@@ -180,10 +181,10 @@ namespace ReflowModule {
 			::hg::test::TestWindowManager::install();
 
 			const auto content = make_sptr<uikit::Stack>();
-			const auto text = make_sptr<uikit::Text>();
-			select = make_sptr<editor::ui::InputSelect>(clone(content), clone(text));
+			shown = make_sptr<uikit::Text>();
+			select = make_sptr<editor::ui::InputSelect>(clone(content), clone(shown));
 			content->setParent(select);
-			content->addChild(clone(text));
+			content->addChild(clone(shown));
 			::hg::discard = select->onSelectMenu([this](ref<const SelectMenuEvent>) {
 				++menus;
 				return EventResponse::eHandled;
@@ -314,6 +315,58 @@ namespace ReflowModule {
 		EXPECT_FALSE(click().isConsumed());
 		EXPECT_EQ(menus, 0);
 		EXPECT_FALSE(menuOpen());
+	}
+
+	TEST_F(InputSelectMenu, ResetsToTheDefault) {
+		auto changes = 0;
+		::hg::discard = select->onInputChange([&changes](ref<const InputChangeEvent>) {
+			++changes;
+			return EventResponse::eHandled;
+		});
+		select->setDefaultValue(Some(String { "A" }));
+		::hg::discard = select->getDataAttributes().update<attr::InputData::value>(String { "B" });
+		::hg::discard = click();
+		ASSERT_TRUE(menuOpen());
+		ASSERT_TRUE(select->isChanged());
+
+		select->reset();
+
+		EXPECT_EQ(select->value(), "A");
+		EXPECT_EQ(shown->getText(), "A");
+		EXPECT_FALSE(select->isChanged());
+		EXPECT_EQ(changes, 1);
+		EXPECT_FALSE(menuOpen());
+	}
+
+	TEST_F(InputSelectMenu, ResetWithoutDefaultDoesNothing) {
+		auto changes = 0;
+		::hg::discard = select->onInputChange([&changes](ref<const InputChangeEvent>) {
+			++changes;
+			return EventResponse::eHandled;
+		});
+		::hg::discard = select->getDataAttributes().update<attr::InputData::value>(String { "B" });
+
+		select->reset();
+
+		EXPECT_EQ(select->value(), "B");
+		EXPECT_EQ(changes, 0);
+	}
+
+	TEST_F(InputSelectMenu, MissingValueDoesNotReset) {
+		auto changes = 0;
+		::hg::discard = select->onInputChange([&changes](ref<const InputChangeEvent>) {
+			++changes;
+			return EventResponse::eHandled;
+		});
+		select->setDefaultValue(Some(String { "A" }));
+		::hg::discard = select->getDataAttributes().update<attr::InputData::value>(String { "B" });
+		select->onBindingMissing(attr::InputData::value, true);
+
+		select->reset();
+
+		EXPECT_EQ(select->value(), "B");
+		EXPECT_EQ(shown->getText(), "");
+		EXPECT_EQ(changes, 0);
 	}
 
 	TEST_F(InputSelectMenu, ReadOnlyClosesTheOpenMenu) {

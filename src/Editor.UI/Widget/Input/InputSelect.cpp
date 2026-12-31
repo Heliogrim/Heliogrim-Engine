@@ -109,6 +109,22 @@ void InputSelect::setReadOnly(const bool readOnly_) {
 	Input::setReadOnly(readOnly_);
 }
 
+void InputSelect::reset() {
+
+	if (_default == None || _missing) {
+		return;
+	}
+
+	closeMenu();
+	_mixed = false;
+	::hg::discard = getDataAttributes().update<attr::InputData::value>(String { _default.value() });
+	markAsPristine();
+	_text->setText(_default.value());
+
+	// Last, a listener reads the settled field
+	::hg::discard = _emitter.emit(ReflowEventNames::InputChangeEvent, InputChangeEvent { shared_from_this() });
+}
+
 void InputSelect::settleEdit() {
 	closeMenu();
 }
