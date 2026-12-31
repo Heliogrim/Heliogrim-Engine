@@ -40,7 +40,12 @@ namespace hg {
 		}
 
 		void setWindow(cref<SharedPtr<engine::reflow::Window>> window_) {
+			if (_window == window_) {
+				return;
+			}
+
 			_window = window_;
+			mark<engine::acs::ChangeKind::eValue>();
 		}
 	};
 }

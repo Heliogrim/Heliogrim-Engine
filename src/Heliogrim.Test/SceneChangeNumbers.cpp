@@ -10,7 +10,13 @@ import Engine.Common;
 import Engine.Core;
 import Engine.Graphics.Components;
 import Engine.Level;
+import Engine.Physics.Components;
 import Engine.Reflect;
+import Engine.Reflow;
+import Engine.Reflow.Components;
+import Engine.Resource.Archive;
+import Engine.Serialization;
+import Engine.Serialization.Structures;
 import std;
 
 using namespace HeliogrimApi;
@@ -587,6 +593,8 @@ namespace hg::test {
 		auto& sun = *actor->addComponent<DirectionalLightComponent>();
 		auto& point = *actor->addComponent<PointLightComponent>();
 		auto& spot = *actor->addComponent<SpotLightComponent>();
+		auto& ui = *actor->addComponent<UIComponent>();
+		const auto window = make_sptr<engine::reflow::Window>();
 
 		const auto records = [this](const ptr<const char> setter_, auto& component_, auto&& set_) {
 			SCOPED_TRACE(setter_);
@@ -618,6 +626,9 @@ namespace hg::test {
 			[](auto& it_) { it_.setProjectMode(CameraProjectionMode::eOrthographic); }
 		);
 		records("Camera::setViewMode", camera, [](auto& it_) { it_.setViewMode(CameraViewMode::eLookAt); });
+		records("Box::setExtent", box, [](auto& it_) { it_.setExtent(math::Vector3f32 { 2.F, 3.F, 4.F }); });
+		records("Sphere::setRadius", sphere, [](auto& it_) { it_.setRadius(math::Vector1f32 { 4.F }); });
+		records("UI::setWindow", ui, [&](auto& it_) { it_.setWindow(window); });
 		records("Box::setInstanceMaterial", box, [&](auto& it_) { it_.setInstanceMaterial(material); });
 		records("Box::unsetInstanceMaterial", box, [](auto& it_) { it_.unsetInstanceMaterial(); });
 		records("Sphere::setInstanceMaterial", sphere, [&](auto& it_) { it_.setInstanceMaterial(material); });
@@ -639,6 +650,26 @@ namespace hg::test {
 		records("SpotLight::setDistanceLimit", spot, [](auto& it_) { it_.setDistanceLimit(8.F); });
 		records("SpotLight::setInnerCone", spot, [](auto& it_) { it_.setInnerCone(30.F); });
 		records("SpotLight::setOuterCone", spot, [](auto& it_) { it_.setOuterCone(75.F); });
+	}
+
+	TEST_F(SceneChangeNumbers, LoadIntoAPlacedComponentIsReportedAsValue) {
+		auto* const actor = pooledActor(_domain);
+		auto& camera = *actor->addComponent<CameraComponent>();
+		auto& box = *actor->addComponent<BoxShapeCollisionComponent>();
+		const auto cameraSource = make<CameraComponent>();
+		const auto boxSource = make<BoxShapeCollisionComponent>();
+		boxSource->setLocalTransform(scaled(2.F));
+		const auto collisions = wish<BoxShapeCollisionComponent>(false, true);
+		const auto seen = registry().closeChanges();
+
+		structuredRoundTrip<CameraComponent>(*cameraSource, camera);
+		structuredRoundTrip<BoxShapeCollisionComponent>(*boxSource, box);
+
+		const auto visits = visit(seen);
+		ASSERT_EQ(visits.size(), 2uLL);
+		EXPECT_EQ(std::ranges::count(visits, Visit { &camera, false, true }), 1);
+		EXPECT_EQ(std::ranges::count(visits, Visit { &box, true, true }), 1);
+		EXPECT_EQ(visitedBy(collisions, seen), 1uLL);
 	}
 
 	TEST_F(SceneChangeNumbers, ActorUnderConstructionRecordsNothing) {

@@ -18,7 +18,12 @@ ref<const math::Vector1f32> SphereShapeGeometryComponent::getRadius() const noex
 }
 
 void SphereShapeGeometryComponent::setRadius(mref<math::Vector1f32> radius_) noexcept {
+	if (_radius == radius_) {
+		return;
+	}
+
 	_radius = ::hg::move(radius_);
+	mark<engine::acs::ChangeKind::eValue>();
 }
 
 Opt<GraphicsMaterialAssetHandle> SphereShapeGeometryComponent::getInstanceMaterial() const noexcept {
