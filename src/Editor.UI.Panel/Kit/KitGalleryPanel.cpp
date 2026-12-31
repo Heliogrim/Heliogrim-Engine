@@ -1,5 +1,6 @@
 #include "KitGalleryPanel.hpp"
 
+#include <Editor.UI/Widget/IconButton.hpp>
 #include <Editor.UI.Theme/EditorTokens.hpp>
 
 import Editor.UI;
@@ -51,6 +52,8 @@ namespace {
 	void setFieldWidth(ref<Input_> input_, const f32 width_);
 
 	void addButtons(ref<VerticalLayout> section_);
+
+	void addIconButtons(ref<VerticalLayout> section_);
 
 	void addSegments(ref<VerticalLayout> section_);
 
@@ -117,6 +120,10 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<TooltipService> tooltips_) {
 	auto buttons = makeGallerySection("Buttons");
 	addButtons(*buttons);
 	column->addChild(::hg::move(buttons));
+
+	auto iconButtons = makeGallerySection("Icon buttons");
+	addIconButtons(*iconButtons);
+	column->addChild(::hg::move(iconButtons));
 
 	auto segments = makeGallerySection("Segment");
 	addSegments(*segments);
@@ -276,6 +283,19 @@ namespace {
 				section_.addChild(::hg::move(row));
 			}
 		}
+	}
+
+	void addIconButtons(ref<VerticalLayout> section_) {
+		auto row = makeRow();
+		auto idle = makeIconButton("panel.lock", {});
+		auto on = makeIconButton("panel.lock", {});
+		on->setStyleState(InteractiveStateFlagBits::eSelected, true);
+		auto disabled = makeIconButton("panel.more", {});
+		disabled->setEnabled(false);
+		row->addChild(::hg::move(idle));
+		row->addChild(::hg::move(on));
+		row->addChild(::hg::move(disabled));
+		section_.addChild(::hg::move(row));
 	}
 
 	void addSegments(ref<VerticalLayout> section_) {

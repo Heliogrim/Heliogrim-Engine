@@ -55,5 +55,6 @@ namespace hg::editor::ui {
 		constexpr static auto propertyHeadGap = "property-head-gap"sv;
 		constexpr static auto propertyHeadName = "property-head-name"sv;
 		constexpr static auto propertyHeadType = "property-head-type"sv;
+		constexpr static auto iconButtonGlyph = "icon-button-glyph"sv;
 	};
 }

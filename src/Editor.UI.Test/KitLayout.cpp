@@ -3,6 +3,7 @@
 /**/
 
 #include <Editor.UI/Widget/FoldHeader.hpp>
+#include <Editor.UI/Widget/IconButton.hpp>
 #include <Editor.UI.Panel/Kit/KitGalleryPanel.hpp>
 #include <Editor.UI.Theme/EditorTheme.hpp>
 #include <Editor.UI.Theme/EditorTokens.hpp>
@@ -368,6 +369,69 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(widthOf(4uz), editor::ui::editorTokens.size.buttonPad);
 	}
 
+	TEST_F(KitLayout, IconButtonKeepsItsSize) {
+		using enum InteractiveStateFlagBits;
+		auto row = make_sptr<uikit::HorizontalLayout>();
+		auto button = editor::ui::makeIconButton("panel.more"sv, {});
+		row->addChild(button);
+		const auto mounted = mountWindow(row);
+
+		const auto expectSize = [&](const StringView state_) {
+			mounted->tick();
+			EXPECT_FLOAT_EQ(button->getLayoutState().layoutSize.x, 26.F) << state_;
+			EXPECT_FLOAT_EQ(button->getLayoutState().layoutSize.y, 26.F) << state_;
+		};
+
+		expectSize("idle");
+		for (const auto bit : { eHover, ePress, eFocus, eSelected }) {
+			button->setStyleState(bit, true);
+			expectSize("state");
+			button->setStyleState(bit, false);
+		}
+		button->setEnabled(false);
+		expectSize("disabled");
+	}
+
+	TEST_F(KitLayout, IconButtonCentresItsGlyph) {
+		auto row = make_sptr<uikit::HorizontalLayout>();
+		auto button = editor::ui::makeIconButton("panel.more"sv, {});
+		row->addChild(button);
+		const auto mounted = mountWindow(row);
+		mounted->tick();
+
+		const auto& box = button->getLayoutState();
+		const auto& glyph = (*(*button->children())[1]->children())[0]->getLayoutState();
+		const auto before = glyph.layoutOffset - box.layoutOffset;
+		const auto after = box.layoutSize - before - glyph.layoutSize;
+
+		EXPECT_FLOAT_EQ(before.x, 6.F);
+		EXPECT_FLOAT_EQ(before.y, 6.F);
+		EXPECT_FLOAT_EQ(after.x, 6.F);
+		EXPECT_FLOAT_EQ(after.y, 6.F);
+	}
+
+	TEST_F(KitLayout, IconButtonFiresOnReleaseAndKeys) {
+		using ::hg::engine::input::event::KeyboardEvent;
+		auto calls = 0;
+		auto row = make_sptr<uikit::HorizontalLayout>();
+		auto button = editor::ui::makeIconButton("panel.more"sv, [&calls] { ++calls; });
+		row->addChild(button);
+		const auto mounted = mountWindow(row);
+
+		const auto pressAll = [&] {
+			mounted->click(Mounted::centerOf(button));
+			mounted->router.route(mounted->window, KeyboardEvent { ::hg::engine::input::key::enter, true, 0u });
+			mounted->router.route(mounted->window, KeyboardEvent { ::hg::engine::input::key::space, true, 0u });
+		};
+
+		pressAll();
+		EXPECT_EQ(calls, 3);
+
+		button->setEnabled(false);
+		pressAll();
+		EXPECT_EQ(calls, 3);
+	}
+
 	TEST_F(KitLayout, LabelsKeepTheirSize) {
 		ctx.localSize = math::vec2 { 10.F, 120.F };
 
@@ -662,8 +726,8 @@ namespace hg::test {
 		collect(gallery, all);
 
 		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 51 field rows,
-		 * the link button, 4 fold headers and add and remove of the dependent list. */
-		EXPECT_EQ(count<uikit::ActionButton>(all), 99uz);
+		 * the link button, 4 fold headers, add and remove of the dependent list and 3 icon buttons. */
+		EXPECT_EQ(count<uikit::ActionButton>(all), 102uz);
 		EXPECT_EQ(count<uikit::SegmentGroup>(all), 10uz);
 		EXPECT_EQ(count<uikit::Checkbox>(all), 35uz);
 		EXPECT_EQ(count<uikit::Toggle>(all), 14uz);
@@ -676,7 +740,7 @@ namespace hg::test {
 
 		/* Forced states, in the order the gallery adds them. */
 		const auto buttonRows = rowsOf<uikit::ActionButton>(all);
-		ASSERT_EQ(buttonRows.size(), 9uz);
+		ASSERT_EQ(buttonRows.size(), 10uz);
 		// The last one is no state row, it holds the add and remove buttons of the dependent list
 		EXPECT_EQ(buttonRows.back().size(), 2uz);
 		for (const auto& row : buttonRows | std::views::take(8)) {
@@ -873,8 +937,8 @@ namespace hg::test {
 			}
 		}
 
-		/* 95 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
-		EXPECT_EQ(checkedRoots, 95uz + 35uz + 14uz + 2uz + 5uz + 3uz);
+		/* 98 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
+		EXPECT_EQ(checkedRoots, 98uz + 35uz + 14uz + 2uz + 5uz + 3uz);
 	}
 
 	TEST_F(KitLayout, GalleryShowsEveryFormControl) {
