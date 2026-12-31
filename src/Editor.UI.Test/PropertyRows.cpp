@@ -41,7 +41,6 @@ namespace hg::test {
 
 		[[nodiscard]] f32& axisOf(ref<BoxShapeCollisionComponent> box_ [[clang::lifetimebound]], u32 axis_);
 
-		[[nodiscard]] bool hasText(ref<const sptr<Widget>> root_, std::string_view text_);
 	}
 
 	class PropertyRowsFixture :
@@ -478,19 +477,6 @@ namespace hg::test {
 
 		f32& axisOf(ref<BoxShapeCollisionComponent> box_, const u32 axis_) {
 			return axis_ == 0u ? box_.extent.x : axis_ == 1u ? box_.extent.y : box_.extent.z;
-		}
-
-		bool hasText(ref<const sptr<Widget>> root_, const std::string_view text_) {
-			if (root_ == nullptr) {
-				return false;
-			}
-
-			if (const auto text = Cast<uikit::Text>(root_);
-				text != nullptr && std::string_view { text->getText() } == text_) {
-				return true;
-			}
-
-			return std::ranges::any_of(*root_->children(), [&](const auto& child_) { return hasText(child_, text_); });
 		}
 	}
 }
