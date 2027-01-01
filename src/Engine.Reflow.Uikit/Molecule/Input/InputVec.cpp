@@ -242,6 +242,15 @@ bool InputVec::isEditing() const noexcept {
 	return std::ranges::any_of(_inputs, [](const auto& input_) { return input_->isEditing(); });
 }
 
+bool InputVec::highlightValue(const StringView part_) {
+	auto found = false;
+	// Every axis, else later ones keep old marks
+	for (const auto& input : _inputs) {
+		found = input->highlightValue(part_) || found;
+	}
+	return found;
+}
+
 bool InputVec::defersBinding(const StringView slot_) const noexcept {
 	// A listener writes the live values of a scrub, a bound value could flip the other axes mid gesture
 	return slot_ == attr::InputData::value && isScrubbing();

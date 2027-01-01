@@ -672,6 +672,51 @@ namespace hg::test {
 		EXPECT_EQ(vec->value(), vector(1., 1., 1.));
 	}
 
+	TEST_F(InputVec, HighlightMarksEveryAxis) {
+		make(3u);
+		vec->setValue(vector(1.5, 2., 1.25));
+		tick(window);
+
+		EXPECT_TRUE(vec->highlightValue("1."));
+		for (u32 i = 0u; i < 3u; ++i) {
+			EXPECT_EQ(vec->axis(i)->valueText()->highlighted(), "1.") << i;
+		}
+		EXPECT_FALSE(vec->axis(1u)->highlightValue("1."));
+	}
+
+	TEST_F(InputVec, AxisLetterIsNoHit) {
+		make(3u);
+		vec->setValue(vector(1.5, 2., 1.25));
+		tick(window);
+		ASSERT_EQ(vec->letter(0u), "X");
+		ASSERT_TRUE(vec->highlightValue("2"));
+
+		EXPECT_FALSE(vec->highlightValue("x"));
+	}
+
+	TEST_F(InputVec, ClearedOnEveryAxis) {
+		make(3u);
+		vec->setValue(vector(1.5, 2., 1.25));
+		tick(window);
+		ASSERT_TRUE(vec->highlightValue("1."));
+
+		EXPECT_FALSE(vec->highlightValue(""));
+		for (u32 i = 0u; i < 3u; ++i) {
+			EXPECT_TRUE(vec->axis(i)->valueText()->highlighted().empty()) << i;
+		}
+	}
+
+	TEST_F(InputVec, ScrubOfAnAxisIsInUse) {
+		make(3u);
+		EXPECT_FALSE(vec->isInUse());
+
+		vec->axis(1u)->scrubBy(20.F, 0u);
+		EXPECT_TRUE(vec->isInUse());
+
+		vec->axis(1u)->endScrub(InputChangePhase::eCommit);
+		EXPECT_FALSE(vec->isInUse());
+	}
+
 	TEST(InputVecLimits, EditedAxisOutsideTheLimits) {
 		const auto overlapping = uikit::linkedLimits({ 20., 1., 1. }, 0u, 3u, { 0., 10. });
 		EXPECT_EQ(overlapping.x, 0.);

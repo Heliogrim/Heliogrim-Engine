@@ -3,6 +3,7 @@
 #include <Editor.UI/Widget/ClickChip.hpp>
 #include <Editor.UI.Theme/EditorTheme.hpp>
 #include <Engine.Reflow.Test/TestWindowManager.hpp>
+#include <Engine.Reflow.Test/WidgetTestKit.hpp>
 #include <Heliogrim.Test/SpawnEngine.hpp>
 
 #include "FieldHost.hpp"
@@ -147,15 +148,6 @@ namespace hg::test {
 		manager->registerWindow(host_.window);
 		pressAt(host_, at_, button_);
 		manager->unregisterWindow(host_.window.get());
-	}
-
-	/* The allocations of this thread, always zero without the gate. */
-	[[nodiscard]] inline u64 allocations() noexcept {
-		#if defined(HG_ALLOC_GATE)
-		return engine::memory::gate::thisThread().totalAllocs;
-		#else
-		return 0u;
-		#endif
 	}
 
 	[[nodiscard]] inline std::string titleOf(ref<const sptr<engine::reflow::Widget>> section_) {

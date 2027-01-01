@@ -3,6 +3,7 @@
 /**/
 
 #include "RouterFixture.hpp"
+#include "WidgetTestKit.hpp"
 
 import Engine.Common;
 import Engine.Input;
@@ -11,6 +12,9 @@ import Engine.Platform;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import std;
+#if defined(HG_ALLOC_GATE)
+import Engine.Memory.Gate;
+#endif
 
 using namespace hg;
 using namespace hg::engine::reflow;
@@ -1560,5 +1564,77 @@ namespace hg::test {
 		text("ka");
 
 		EXPECT_EQ(calls, (Vector<String> { "ka" }));
+	}
+
+	TEST_F(InputText, HighlightFindsTheShownValue) {
+		input->setValue("Steel Plate");
+		tick(window);
+
+		EXPECT_TRUE(input->highlightValue("steel"));
+		EXPECT_EQ(valueText()->highlighted(), "steel");
+		EXPECT_FALSE(input->highlightValue("wood"));
+		EXPECT_FALSE(input->highlightValue(""));
+		EXPECT_TRUE(valueText()->highlighted().empty());
+	}
+
+	TEST_F(InputText, PlaceholderIsNoHit) {
+		input->setPlaceholder("Name");
+		input->setValue("Name");
+		tick(window);
+		ASSERT_TRUE(input->highlightValue("Name"));
+
+		input->setValue("");
+		tick(window);
+		ASSERT_EQ(valueText()->getText(), "Name");
+
+		EXPECT_FALSE(input->highlightValue("Name"));
+		EXPECT_TRUE(valueText()->highlighted().empty());
+	}
+
+	TEST_F(InputText, OpenCompositionIsNoPlaceholder) {
+		input->setPlaceholder("Name");
+		router.focus(window, input);
+		router.route(window, ::hg::engine::input::event::TextInputEvent { String { "ka" }, true });
+		tick(window);
+		ASSERT_EQ(valueText()->getText(), "ka");
+
+		EXPECT_FALSE(input->highlightValue("Name"));
+		EXPECT_TRUE(input->highlightValue("ka"));
+		EXPECT_EQ(valueText()->highlighted(), "ka");
+	}
+
+	TEST_F(InputText, MissingValueIsNoHit) {
+		input->setValue("Steel Plate");
+		tick(window);
+		ASSERT_TRUE(input->highlightValue("steel"));
+
+		input->onBindingMissing(attr::InputData::value, true);
+		tick(window);
+
+		EXPECT_FALSE(input->highlightValue("steel"));
+	}
+
+	TEST_F(InputText, MixedIsAHit) {
+		input->setMixed(true);
+		tick(window);
+
+		EXPECT_TRUE(input->highlightValue("mix"));
+		EXPECT_EQ(valueText()->highlighted(), "mix");
+	}
+
+	TEST_F(InputText, SteadyHighlightAllocatesNothing) {
+		// Longer than the small string buffer
+		input->setValue("A steel plate with a name far too long to be stored inline");
+		tick(window);
+		ASSERT_TRUE(input->highlightValue("steel"));
+
+		const auto before = allocations();
+		EXPECT_TRUE(input->highlightValue("steel"));
+		EXPECT_TRUE(input->highlightValue("steel"));
+		EXPECT_EQ(allocations() - before, 0u);
+
+		#if not defined(HG_ALLOC_GATE)
+		GTEST_SKIP() << "allocations are only counted with HELIOGRIM_ALLOC_GATE";
+		#endif
 	}
 }

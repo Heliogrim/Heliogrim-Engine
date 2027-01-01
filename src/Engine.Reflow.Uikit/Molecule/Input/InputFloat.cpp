@@ -324,6 +324,10 @@ bool InputFloat::isEditing() const noexcept {
 	return TextEditSteps::isEditing(*this, _scrubbing);
 }
 
+bool InputFloat::highlightValue(const StringView part_) {
+	return _text->highlight(part_);
+}
+
 void InputFloat::onBindingMissing(const StringView slot_, const bool missing_) {
 	Input::onBindingMissing(slot_, missing_);
 	TextEditSteps::onBindingMissing(*this, slot_);

@@ -133,6 +133,9 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] bool isEditing() const noexcept override;
 
 	public:
+		bool highlightValue(const StringView part_) override;
+
+	public:
 		void onBindingMissing(const StringView slot_, const bool missing_) override;
 
 		void disable() override;
