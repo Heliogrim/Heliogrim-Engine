@@ -185,14 +185,18 @@ fn checkUnique(view: u32, slot: u32, wordsPerView: u32) {
 @input (mode = bind, id = "sceneInstanceTransform", class = storage, access = read) block transforms { u32[] values; };
 @input (mode = bind, id = "sceneInstanceRefs", class = storage, access = read) block refs { u32[] values; };
 @input (mode = bind, id = "sceneEscapedInstances", class = storage, access = read) block escapedSlots { u32[] values; };
-@input (mode = bind, id = "geometryEntries", class = storage, access = read) block geometries { f32vec4[] rows; };
+@input (mode = bind, id = "geometryEntries", class = storage, access = read) block geometries { u32[] values; };
+@input (mode = bind, id = "geometrySections", class = storage, access = read) block sections { u32[] values; };
 @input (mode = bind, id = "geometryCullClasses", class = storage, access = read) block geoClasses { u32[] values; };
 @input (mode = bind, id = "sceneCullClasses", class = storage, access = read) block cullClasses { u32[] values; };
+@input (mode = bind, id = "sceneSlotIndex", class = storage, access = read) block slotIndex { u32[] values; };
+@input (mode = bind, id = "sceneSlotBins", class = storage, access = read) block slotBins { u32[] values; };
 @input (mode = bind, id = "cullViewRanges", class = storage, access = read) block ranges { u32[] values; };
 @input (mode = bind, id = "cullLeaves", class = storage, access = read) block leaves { u32[] values; };
 @input (mode = bind, id = "cullArgs", class = storage, access = read) block args { u32[] values; };
-@input (mode = bind, id = "cullVisibleCounts", class = storage, access = read_write) block counts { u32[] values; };
-@input (mode = bind, id = "cullVisible", class = storage, access = write) block visible { u32[] values; };
+@input (mode = bind, id = "cullDrawCursors", class = storage, access = read_write) block cursors { u32[] values; };
+@input (mode = bind, id = "cullSlotCounts", class = storage, access = read_write) block slotCounts { u32[] values; };
+@input (mode = bind, id = "cullPairs", class = storage, access = write) block pairs { u32[] values; };
 @input (mode = bind, id = "cullInstances", class = push) block params {
 	u32 view; u32 viewGroup; u32 passBits; u32 drawBase; u32 flags; u32 leafCapacity; u32 geometryCount; u32 wordsPerView;
 };
@@ -202,19 +206,88 @@ fn transformRow(at: u32) -> f32vec4 {
 		bitcast<f32>(transforms.values[at + 2u]), bitcast<f32>(transforms.values[at + 3u])
 	);
 }
+fn geometryVector(at: u32) -> f32vec3 {
+	return f32vec3(
+		bitcast<f32>(geometries.values[at]), bitcast<f32>(geometries.values[at + 1u]),
+		bitcast<f32>(geometries.values[at + 2u])
+	);
+}
 fn selectLod(geometry: u32, projectedSize: f32, lodScale: f32, lodBias: f32) -> u32 {
 	return 0u;
 }
-fn emit(view: u32, slot: u32, lod: u32) {
-	let first = ranges.values[view * 2u];
-	let capacity = ranges.values[view * 2u + 1u];
+// The draw slot plus one, 0 without one. The hash mirrors `slotHash`.
+fn findSlot(section: u32, bin: u32, capacity: u32) -> u32 {
+	let hash = (section * 2654435761u) ^ (bin * 2246822519u);
+	hash = hash ^ (hash >> 15u);
+	hash = hash * 3266489917u;
+	hash = hash ^ (hash >> 13u);
 
-	let j = atomic_add(counts.values[view * 2u], 1u);
-	if (j < capacity) {
-		visible.values[(first + j) * 2u] = slot;
-		visible.values[(first + j) * 2u + 1u] = lod;
-	} else {
-		atomic_add(counts.values[view * 2u + 1u], 1u);
+	for (let i = 0u; i < capacity; ++i) {
+		let at = ((hash + i) & (capacity - 1u)) * 3u;
+		let next = slotIndex.values[at + 2u];
+		if (next == 0u) { return 0u; }
+		if (slotIndex.values[at] == section && slotIndex.values[at + 1u] == bin) { return next; }
+	}
+
+	return 0u;
+}
+// Each step runs only if the one before fit, so a slot never counts a pair that is not drawn.
+fn emitSection(view: u32, instance: u32, section: u32, materialSlot: u32, flipped: u32, shadow: bool) {
+	let range = view * 8u;
+	let cursor = view * 8u;
+
+	let bins = 0u;
+	if (materialSlot < ranges.values[range + 7u]) { bins = slotBins.values[materialSlot]; }
+	let bin = ((bins & 65535u) << 1u) | flipped;
+	if (shadow) { bin = ((bins >> 16u) << 1u) | flipped | 2147483648u; }
+
+	let found = findSlot(section, bin, ranges.values[range + 6u]);
+	if (found == 0u) {
+		atomic_add(cursors.values[cursor + 4u], 1u);
+		return;
+	}
+
+	let p = atomic_add(cursors.values[cursor], 1u);
+	if (p >= ranges.values[range + 1u]) {
+		atomic_add(cursors.values[cursor + 2u], 1u);
+		return;
+	}
+
+	let at = (ranges.values[range] + p) * 4u;
+	pairs.values[at] = instance;
+
+	let itemBase = 4294967295u;
+	if (!shadow) {
+		let indexCount = sections.values[section * 4u + 1u];
+		let items = indexCount / 384u;
+		if (indexCount % 384u != 0u) { items = items + 1u; }
+
+		let capacity = ranges.values[range + 2u];
+		itemBase = atomic_add(cursors.values[cursor + 1u], items);
+		if (items > capacity || itemBase > capacity - items) {
+			pairs.values[at + 1u] = 4294967295u;
+			pairs.values[at + 2u] = 4294967295u;
+			pairs.values[at + 3u] = 0u;
+			atomic_add(cursors.values[cursor + 3u], 1u);
+			return;
+		}
+	}
+
+	let slot = found - 1u;
+	let count = ranges.values[range + 5u] + slot - ranges.values[range + 3u];
+	pairs.values[at + 1u] = itemBase;
+	pairs.values[at + 2u] = slot;
+	pairs.values[at + 3u] = atomic_add(slotCounts.values[count], 1u);
+}
+fn emit(view: u32, instance: u32, lod: u32, shadow: bool) {
+	let geometry = refs.values[instance * 8u] * 16u;
+	let materialBase = refs.values[instance * 8u + 1u];
+	let flipped = (refs.values[instance * 8u + 2u] >> 3u) & 1u;
+	let sectionCount = geometries.values[geometry + 11u];
+	let firstSection = geometries.values[geometry + 12u];
+
+	for (let k = 0u; k < sectionCount; ++k) {
+		emitSection(view, instance, firstSection + k, materialBase + k, flipped, shadow);
 	}
 }
 fn cullInstance(slot: u32, indirect: bool, leafMask: u32) {
@@ -259,8 +332,8 @@ fn cullInstance(slot: u32, indirect: bool, leafMask: u32) {
 	let row1 = transformRow(slot * 16u + 4u);
 	let row2 = transformRow(slot * 16u + 8u);
 
-	let geometryLow = geometries.rows[geometry * 4u + 1u].xyz;
-	let geometryHigh = geometries.rows[geometry * 4u + 2u].xyz;
+	let geometryLow = geometryVector(geometry * 16u + 4u);
+	let geometryHigh = geometryVector(geometry * 16u + 8u);
 
 	let x = spanOf(row0, geometryLow, geometryHigh);
 	let y = spanOf(row1, geometryLow, geometryHigh);
@@ -321,7 +394,7 @@ fn cullInstance(slot: u32, indirect: bool, leafMask: u32) {
 					let lod = selectLod(geometry, projectedSize, viewFloat(record + 112u), lodBias);
 
 					checkUnique(params.view + v, slot, params.wordsPerView);
-					emit(params.view + v, slot, lod);
+					emit(params.view + v, slot, lod, (viewFlags & 15u) == 1u);
 				} else {
 					reject(params.view + v, 4u);
 				}
@@ -358,14 +431,15 @@ fn main() {
 		ResourceHandle ranges {};
 		ResourceHandle roots {};
 		ResourceHandle escaped {};
-		ResourceHandle visibleCounts {};
+		ResourceHandle cursors {};
+		ResourceHandle slotCounts {};
 		CullChecks checks = CullChecks::eNone;
 		/** Both only with `CullChecks::eCount`. */
 		ResourceHandle counters {};
 		ResourceHandle seen {};
 		Vector<ResourceHandle> leaves {};
 		Vector<ResourceHandle> args {};
-		Vector<ResourceHandle> visible {};
+		Vector<ResourceHandle> pairs {};
 	};
 
 	class PrepareBody final :
@@ -439,8 +513,12 @@ u64 hg::engine::render::graph::instanceCullCount(ref<const CullInputs> inputs_, 
 		return inputs_.escaped.size();
 	}
 
-	if (name_ == cullVisible) {
-		return inputs_.visibleCapacity;
+	if (name_ == cullPairs) {
+		return inputs_.pairCapacity;
+	}
+
+	if (name_ == cullSlotCounts) {
+		return inputs_.slotCountCapacity;
 	}
 
 	if (name_ == cullCounters) {
@@ -486,7 +564,8 @@ void hg::engine::render::graph::declareInstanceCull(
 	handles.roots = buffer(cullRoots, countRule(sizeof(u32), cullRoots, 256uLL));
 	handles.escaped = buffer(cullEscapedNodes, countRule(sizeof(CullNode), cullEscapedNodes, 16uLL));
 
-	handles.visibleCounts = buffer(cullVisibleCounts, countRule(sizeof(VisibleCount), cullViews, maxBatchViews));
+	handles.cursors = buffer(cullDrawCursors, countRule(sizeof(DrawCursor), cullViews, maxBatchViews));
+	handles.slotCounts = buffer(cullSlotCounts, countRule(sizeof(u32), cullSlotCounts, 1024uLL));
 
 	handles.checks = checks_;
 	if (checks_ == CullChecks::eCount) {
@@ -495,15 +574,15 @@ void hg::engine::render::graph::declareInstanceCull(
 	}
 
 	for (auto b = 0u; b < batchCount_; ++b) {
-		// the leaf and visible lists get their first write from the culling passes
+		// the leaf and pair lists get their first write from the culling passes
 		handles.leaves.push_back(
 			buffer(std::format("{}{}", cullLeaves, b), countRule(sizeof(CullLeaf), cullRoots, 256uLL))
 		);
 		handles.args.push_back(
 			buffer(std::format("{}{}", cullArgs, b), fixedSize(sizeof(CullArgs)))
 		);
-		handles.visible.push_back(
-			buffer(std::format("{}{}", cullVisible, b), countRule(sizeof(VisibleInstance), cullVisible, 1024uLL))
+		handles.pairs.push_back(
+			buffer(std::format("{}{}", cullPairs, b), countRule(sizeof(DrawPair), cullPairs, 1024uLL))
 		);
 	}
 
@@ -513,7 +592,9 @@ void hg::engine::render::graph::declareInstanceCull(
 
 	prepare.kind(PassKind::eTransfer);
 
-	for (const auto handle : { handles.views, handles.ranges, handles.roots, handles.escaped, handles.visibleCounts }) {
+	for (const auto handle : {
+		handles.views, handles.ranges, handles.roots, handles.escaped, handles.cursors, handles.slotCounts
+	}) {
 		prepare.writes(handle, Access::eTransferDst);
 	}
 
@@ -559,8 +640,11 @@ void hg::engine::render::graph::declareInstanceCull(
 		read("sceneEscapedInstances", tables_.escapedInstances);
 
 		read("geometryEntries", tables_.geometryEntries);
+		read("geometrySections", tables_.geometrySections);
 		read("geometryCullClasses", tables_.geometryClasses);
 		read("sceneCullClasses", tables_.cullClasses);
+		read("sceneSlotIndex", tables_.slotIndex);
+		read("sceneSlotBins", tables_.slotBins);
 
 		read(cullViews, handles.views);
 		read(cullViewRanges, handles.ranges);
@@ -571,11 +655,14 @@ void hg::engine::render::graph::declareInstanceCull(
 		instances.reads(handles.args[b], AccessFlags { Access::eIndirectRead } | Access::eStorageRead);
 		instances.bind(cullArgs, handles.args[b]);
 
-		instances.writes(handles.visibleCounts, Access::eAtomic);
-		instances.bind(cullVisibleCounts, handles.visibleCounts);
+		instances.writes(handles.cursors, Access::eAtomic);
+		instances.bind(cullDrawCursors, handles.cursors);
 
-		instances.writes(handles.visible[b], Access::eStorageWrite);
-		instances.bind(cullVisible, handles.visible[b]);
+		instances.writes(handles.slotCounts, Access::eAtomic);
+		instances.bind(cullSlotCounts, handles.slotCounts);
+
+		instances.writes(handles.pairs[b], Access::eStorageWrite);
+		instances.bind(cullPairs, handles.pairs[b]);
 
 		if (checks_ == CullChecks::eCount) {
 			instances.writes(handles.counters, Access::eAtomic);
@@ -610,7 +697,10 @@ namespace {
 		upload(3uz, handles.escaped, std::as_bytes(std::span { inputs->escaped }));
 
 		if (not inputs->views.empty()) {
-			commands.fillBuffer(handles.visibleCounts, 0uLL, inputs->views.size() * sizeof(VisibleCount));
+			commands.fillBuffer(handles.cursors, 0uLL, inputs->views.size() * sizeof(DrawCursor));
+			if (inputs->slotCountCapacity != 0u) {
+				commands.fillBuffer(handles.slotCounts, 0uLL, u64 { inputs->slotCountCapacity } * sizeof(u32));
+			}
 			if (handles.checks == CullChecks::eCount) {
 				commands.fillBuffer(handles.counters, 0uLL, inputs->views.size() * sizeof(CullCounters));
 				if (seenWordsOf(*inputs) != 0u) {

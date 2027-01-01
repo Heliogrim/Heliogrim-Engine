@@ -23,7 +23,6 @@ namespace hg::test {
 	[[nodiscard]] inline engine::graphics::scene::StaticNode blockAt(const f32 x_, const u32 count_) {
 		return engine::graphics::scene::StaticNode {
 			.bounds = { .min = { x_ - 1.F, -1.F, -21.F }, .max = { x_ + 1.F, 1.F, -19.F } },
-			.count = count_,
 			.draws = { .pairs = count_, .items = count_ }
 		};
 	}

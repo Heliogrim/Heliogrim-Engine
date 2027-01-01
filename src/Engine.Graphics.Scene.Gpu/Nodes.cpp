@@ -37,28 +37,7 @@ namespace {
 	/** Never stricter than the instance test of the GPU: the same plane and sphere tests, widened by `margin`. */
 	[[nodiscard]] LaneMask visibleLanes(ref<const ViewRecord> view_, ref<const BoxLanes> boxes_);
 
-	/**
-	 * Calls `add_(view index, node, visible)` for all static nodes.
-	 * Multiply by `visible`, which is 1 or 0: a branch per node is slower.
-	 */
-	void forEachVisible(const std::span<const ViewRecord> views_, ref<const NodeList> nodes_, auto&& add_);
-
 	[[nodiscard]] bool contains(ref<const BlockBounds> bounds_, ref<const InstanceBlock> block_);
-}
-
-Vector<u32> hg::engine::graphics::scene::instanceLimits(
-	const std::span<const ViewRecord> views_,
-	ref<const NodeList> nodes_
-) {
-	auto out = Vector<u32>(views_.size(), nodes_.unbounded);
-	forEachVisible(
-		views_,
-		nodes_,
-		[&](const size_t view_, ref<const StaticNode> node_, const u32 visible_) {
-			out[view_] += node_.count * visible_;
-		}
-	);
-	return out;
 }
 
 Vector<DrawCounts> hg::engine::graphics::scene::drawLimits(
@@ -66,13 +45,22 @@ Vector<DrawCounts> hg::engine::graphics::scene::drawLimits(
 	ref<const NodeList> nodes_
 ) {
 	auto out = Vector<DrawCounts>(views_.size(), nodes_.unboundedDraws);
-	forEachVisible(
-		views_,
-		nodes_,
-		[&](const size_t view_, ref<const StaticNode> node_, const u32 visible_) {
-			out[view_] += DrawCounts { node_.draws.pairs * visible_, node_.draws.items * visible_ };
+	const auto statics = std::span { nodes_.statics };
+	for (auto first = 0uz; first < statics.size(); first += laneCount) {
+		const auto nodes = statics.subspan(first, std::min(laneCount, statics.size() - first));
+		const auto boxes = lanesOf(nodes);
+		for (auto view = 0uz; view < views_.size(); ++view) {
+			const auto visible = visibleLanes(views_[view], boxes);
+			for (auto i = 0uz; i < nodes.size(); ++i) {
+				// Multiply by visible, a branch per node is slower.
+				out[view] += DrawCounts {
+					.pairs = nodes[i].draws.pairs * visible[i],
+					.items = nodes[i].draws.items * visible[i]
+				};
+			}
 		}
-	);
+	}
+
 	return out;
 }
 
@@ -149,20 +137,6 @@ namespace {
 			visible[i] = dx * dx + dy * dy + dz * dz > radius * radius ? 0u : visible[i];
 		}
 		return visible;
-	}
-
-	void forEachVisible(const std::span<const ViewRecord> views_, ref<const NodeList> nodes_, auto&& add_) {
-		const auto statics = std::span { nodes_.statics };
-		for (auto first = 0uz; first < statics.size(); first += laneCount) {
-			const auto nodes = statics.subspan(first, std::min(laneCount, statics.size() - first));
-			const auto boxes = lanesOf(nodes);
-			for (auto view = 0uz; view < views_.size(); ++view) {
-				const auto visible = visibleLanes(views_[view], boxes);
-				for (auto i = 0uz; i < nodes.size(); ++i) {
-					add_(view, nodes[i], visible[i]);
-				}
-			}
-		}
 	}
 
 	bool contains(ref<const BlockBounds> bounds_, ref<const InstanceBlock> block_) {

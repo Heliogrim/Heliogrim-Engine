@@ -164,7 +164,7 @@ namespace hg::test {
 		auto nodes = NodeList {};
 		for (auto i = 0u; i < 3u; ++i) {
 			nodes.blocks.push_back(i);
-			nodes.statics.push_back(StaticNode { .bounds = tables.boundsOf(i).value(), .count = 200u });
+			nodes.statics.push_back(StaticNode { .bounds = tables.boundsOf(i).value() });
 		}
 		EXPECT_EQ(boundViolations(nodes, blocks), 0u);
 

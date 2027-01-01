@@ -102,7 +102,7 @@ namespace hg::test::gpu {
 		inputs.views.push_back(makeView(0u));
 		inputs.ranges.resize(1uz);
 		inputs.batches.emplace_back(0u, 0u, 1u);
-		inputs.visibleCapacity = 1u;
+		inputs.pairCapacity = 1u;
 		inputs.leafLimit = leafLimit_;
 
 		auto blocks = Vector<InstanceBlock> {};
@@ -113,7 +113,7 @@ namespace hg::test::gpu {
 
 		const auto results = cull(inputs, blocks, rootCount_);
 		ASSERT_EQ(results.size(), 1uz);
-		const auto& [args, leaves, marks, visible, counts, counters] = results[0];
+		const auto& [args, leaves, marks, pairs, cursors, slotCounts, counters] = results[0];
 
 		const auto listed = std::min(rootCount_, leafLimit_);
 		EXPECT_EQ(args.count, rootCount_);
@@ -147,7 +147,7 @@ namespace hg::test::gpu {
 		}
 
 		inputs.ranges.resize(inputs.views.size());
-		inputs.visibleCapacity = 1u;
+		inputs.pairCapacity = 1u;
 
 		auto blocks = Vector<InstanceBlock> {};
 		for (const auto& node : nodes) {

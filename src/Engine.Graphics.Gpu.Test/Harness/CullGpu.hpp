@@ -29,15 +29,21 @@ namespace hg::test::gpu {
 		Vector<engine::graphics::GeometryEntry> geometries {};
 		Vector<u32> geometryClasses {};
 		Vector<engine::graphics::scene::CullClass> classes {};
+		Vector<engine::graphics::GeometrySection> sections {};
+		Vector<engine::graphics::scene::SlotIndexEntry> slotIndex {};
+		Vector<engine::graphics::scene::SlotBins> slotBins {};
+		Vector<engine::graphics::scene::DrawSlot> drawSlots {};
 	};
 
 	struct BatchResult {
 		engine::graphics::scene::CullArgs args {};
 		Vector<engine::graphics::scene::CullLeaf> leaves {};
 		Vector<u32> marks {};
-		/** The whole visible buffer of the batch and one count per view of the batch; only with a scene. */
-		Vector<engine::graphics::scene::VisibleInstance> visible {};
-		Vector<engine::graphics::scene::VisibleCount> counts {};
+		/** The whole pair buffer of the batch and one cursor per view of the batch; only with a scene. */
+		Vector<engine::graphics::scene::DrawPair> pairs {};
+		Vector<engine::graphics::scene::DrawCursor> cursors {};
+		/** Of the views of all batches; only with a scene. */
+		Vector<u32> slotCounts {};
 		/** One per view of the batch; only with a scene and `CullChecks::eCount`. */
 		Vector<engine::graphics::scene::CullCounters> counters {};
 	};

@@ -42,7 +42,6 @@ export namespace hg::engine::graphics::scene {
 
 	struct StaticNode {
 		BlockBounds bounds {};
-		u32 count = 0;
 		DrawCounts draws {};
 	};
 
@@ -58,26 +57,22 @@ export namespace hg::engine::graphics::scene {
 
 		// Host side of the static blocks, in the order of `blocks`.
 		Vector<StaticNode> statics;
-		// Instances in nodes without bounds.
-		u32 unbounded = 0;
+		// Of the instances in nodes without bounds.
 		DrawCounts unboundedDraws {};
 
 		SlotLayout slots {};
 	};
 
 	/**
-	 * One upper limit per view of the instances the GPU can find visible, the size of the lists it writes.
+	 * One upper limit per view of the pairs and items the GPU can find visible, the size of the lists it writes.
 	 * Pass all views at once, the blocks are prepared per call.
 	 * shortcut: ignores the cull distances, test them here when views with short distances reserve too much.
 	 */
-	[[nodiscard]] Vector<u32> instanceLimits(const std::span<const ViewRecord> views_, ref<const NodeList> nodes_);
-
-	/** As `instanceLimits`, for the pairs and items of those instances. */
 	[[nodiscard]] Vector<DrawCounts> drawLimits(const std::span<const ViewRecord> views_, ref<const NodeList> nodes_);
 
 	/**
 	 * Static blocks whose host box does not contain the box the GPU derived.
-	 * `instanceLimits` and `drawLimits` can be too low for them.
+	 * `drawLimits` can be too low for them.
 	 * `blocks_` is the block table read back after the draw of `nodes_`.
 	 */
 	[[nodiscard]] u32 boundViolations(ref<const NodeList> nodes_, const std::span<const InstanceBlock> blocks_);

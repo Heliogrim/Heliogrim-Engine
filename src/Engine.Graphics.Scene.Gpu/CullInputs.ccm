@@ -18,10 +18,20 @@ export namespace hg::engine::graphics::scene {
 	/** Most nodes of one batch: 65535 groups of 64 threads. */
 	inline constexpr u32 maxBatchNodes = 65535u * 64u;
 
-	/** The part of the batch's visible list that belongs to one view. */
+	/** What a view may write and look up. */
 	struct CullViewRange {
+		/** Its part of the batch's pair list. */
 		u32 first = 0u;
 		u32 capacity = 0u;
+		/** Unused by shadow views, they have no visibility buffer. */
+		u32 itemCapacity = 0u;
+		/** The draw slots of its view kind. */
+		u32 slotFirst = 0u;
+		u32 slotCount = 0u;
+		/** Where its slots start in the slot counts of all views. */
+		u32 countFirst = 0u;
+		u32 indexCapacity = 0u;
+		u32 binCount = 0u;
 	};
 
 	struct CullLeaf {
@@ -38,14 +48,27 @@ export namespace hg::engine::graphics::scene {
 		u32 reservedEnd = 0u;
 	};
 
-	struct VisibleInstance {
+	/** Slot of a pair that got its place in the list but no items; nothing draws it. */
+	inline constexpr u32 markedSlot = u32_max;
+
+	struct DrawPair {
 		u32 instance = 0u;
-		u32 lod = 0u;
+		/** `u32_max` in views without a visibility buffer. */
+		u32 itemBase = 0u;
+		u32 slot = 0u;
+		u32 rank = 0u;
 	};
 
-	struct VisibleCount {
-		u32 count = 0u;
-		u32 dropped = 0u;
+	/** One per view. Both cursors also count what did not fit. */
+	struct DrawCursor {
+		u32 pairs = 0u;
+		u32 items = 0u;
+		u32 droppedPairs = 0u;
+		/** Pairs without items, in the list with `markedSlot`. */
+		u32 marked = 0u;
+		/** Sections without a draw slot, an error of the host. */
+		u32 misses = 0u;
+		std::array<u32, 3> reserved {};
 	};
 
 	/**
@@ -62,12 +85,12 @@ export namespace hg::engine::graphics::scene {
 		std::array<u32, 2> reserved {};
 	};
 
-	static_assert(sizeof(CullViewRange) == 8uz);
+	static_assert(sizeof(CullViewRange) == 32uz);
 	static_assert(sizeof(CullLeaf) == 8uz);
 	static_assert(sizeof(CullArgs) == 32uz);
 	static_assert(offsetof(CullArgs, groups) == 16uz);
-	static_assert(sizeof(VisibleInstance) == 8uz);
-	static_assert(sizeof(VisibleCount) == 8uz);
+	static_assert(sizeof(DrawPair) == 16uz);
+	static_assert(sizeof(DrawCursor) == 32uz);
 	static_assert(sizeof(CullCounters) == 32uz);
 
 	struct CullBatch {
@@ -86,8 +109,10 @@ export namespace hg::engine::graphics::scene {
 		Vector<u32> roots {};
 		Vector<CullNode> escaped {};
 		Vector<CullBatch> batches {};
-		/** The largest sum of the view capacities of one batch. */
-		u32 visibleCapacity = 0u;
+		/** The largest sum of the pair capacities of one batch. */
+		u32 pairCapacity = 0u;
+		/** Slot counts of all views together, for one phase. */
+		u32 slotCountCapacity = 0u;
 		/** Upper bound of the leaf lists; only tests lower it. */
 		u32 leafLimit = std::numeric_limits<u32>::max();
 		/**

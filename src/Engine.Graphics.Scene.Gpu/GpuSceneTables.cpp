@@ -452,19 +452,17 @@ struct GpuSceneTables::State {
 			const auto& block = blockStates[i];
 			if (block.bounded && block.info.count > 0u) {
 				nodes_.blocks.push_back(i);
-				nodes_.statics.emplace_back(block.bounds, block.info.count, block.draws);
+				nodes_.statics.emplace_back(block.bounds, block.draws);
 			}
 		}
 		for (auto i = 0u; i < blockStates.size(); ++i) {
 			const auto& info = blockStates[i].info;
 			if (info.isDynamic && info.count > 0u) {
 				nodes_.blocks.push_back(i);
-				nodes_.unbounded += info.count;
 			}
 		}
 
 		const auto count = static_cast<u32>(escaped.size());
-		nodes_.unbounded += count;
 		nodes_.unboundedDraws = unboundedDraws;
 		nodes_.slots.ranges.assign_range(drawSlots.ranges());
 		nodes_.slots.indexCapacity = static_cast<u32>(drawSlots.index().size());

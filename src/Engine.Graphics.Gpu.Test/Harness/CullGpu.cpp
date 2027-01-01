@@ -56,8 +56,9 @@ fn main() {
 		std::size_t args = 0uz;
 		std::size_t leaves = 0uz;
 		std::size_t marks = 0uz;
-		std::size_t visible = 0uz;
-		std::size_t counts = 0uz;
+		std::size_t pairs = 0uz;
+		std::size_t cursors = 0uz;
+		std::size_t slotCounts = 0uz;
 		std::size_t counters = 0uz;
 	};
 }
@@ -116,8 +117,10 @@ namespace hg::test::gpu {
 	) {
 		EXPECT_EQ(inputs_.ranges.size(), inputs_.views.size()) << "view ranges";
 		for (const auto& range : inputs_.ranges) {
-			EXPECT_LE(u64 { range.first } + range.capacity, u64 { inputs_.visibleCapacity })
+			EXPECT_LE(u64 { range.first } + range.capacity, u64 { inputs_.pairCapacity })
 				<< "view ranges, range at " << range.first;
+			EXPECT_LE(u64 { range.countFirst } + range.slotCount, u64 { inputs_.slotCountCapacity })
+				<< "view ranges, slot counts at " << range.countFirst;
 		}
 
 		for (const auto root : inputs_.roots) {
@@ -138,6 +141,23 @@ namespace hg::test::gpu {
 		EXPECT_LE(inputs_.instanceCount, slots) << "instance refs";
 		EXPECT_GE(scene_->geometries.size(), inputs_.geometryCount) << "geometry entries";
 		EXPECT_GE(scene_->geometryClasses.size() * 4uz, inputs_.geometryCount) << "geometry classes";
+		for (const auto& geometry : scene_->geometries) {
+			EXPECT_LE(u64 { geometry.payload[0] } + geometry.sectionCount, scene_->sections.size()) << "geometry sections";
+		}
+
+		for (const auto& range : inputs_.ranges) {
+			EXPECT_LE(range.indexCapacity, scene_->slotIndex.size()) << "slot index";
+			EXPECT_LE(range.binCount, scene_->slotBins.size()) << "slot bins";
+			for (const auto& entry : scene_->slotIndex) {
+				const auto shadow = (entry.bin & shadowSlotBit) != 0u;
+				const auto view = inputs_.views[static_cast<size_t>(&range - inputs_.ranges.data())].flags & 15u;
+				if (entry.next != 0u && shadow == (view == static_cast<u32>(ViewKind::eShadow))) {
+					EXPECT_GE(entry.next - 1u, range.slotFirst) << "slot index, slot of another view kind";
+					EXPECT_LT(entry.next - 1u, range.slotFirst + range.slotCount) << "slot index, slot of another view kind";
+				}
+			}
+		}
+
 		const auto classified = std::min<u64>(inputs_.geometryCount, scene_->geometryClasses.size() * 4uz);
 		for (auto g = 0uz; g < classified; ++g) {
 			const auto value = (scene_->geometryClasses[g / 4uz] >> (8uz * (g % 4uz))) & 0xFFu;
@@ -355,8 +375,11 @@ namespace hg::test::gpu {
 			.refs = table("sceneInstanceRefs", std::as_bytes(std::span { scene.refs })),
 			.escapedInstances = table("sceneEscapedInstances", std::as_bytes(std::span { scene.escapedSlots })),
 			.geometryEntries = table("geometryEntries", std::as_bytes(std::span { scene.geometries })),
+			.geometrySections = table("geometrySections", std::as_bytes(std::span { scene.sections })),
 			.geometryClasses = table("geometryCullClasses", std::as_bytes(std::span { scene.geometryClasses })),
-			.cullClasses = table("sceneCullClasses", std::as_bytes(std::span { scene.classes }))
+			.cullClasses = table("sceneCullClasses", std::as_bytes(std::span { scene.classes })),
+			.slotIndex = table("sceneSlotIndex", std::as_bytes(std::span { scene.slotIndex })),
+			.slotBins = table("sceneSlotBins", std::as_bytes(std::span { scene.slotBins }))
 		};
 
 		declareInstanceCull(builder, batchCount, tables, nodesEffect, instancesEffect, &inputs_, checks_);
@@ -366,8 +389,9 @@ namespace hg::test::gpu {
 			return ResourceHandle { static_cast<u32>(found - decl.resources.begin()) };
 		};
 
-		const auto visibleBytes = u64 { inputs_.visibleCapacity } * sizeof(VisibleInstance);
-		const auto countBytes = u64 { inputs_.views.size() } * sizeof(VisibleCount);
+		const auto pairBytes = u64 { inputs_.pairCapacity } * sizeof(DrawPair);
+		const auto cursorBytes = u64 { inputs_.views.size() } * sizeof(DrawCursor);
+		const auto slotCountBytes = u64 { inputs_.slotCountCapacity } * sizeof(u32);
 		const auto counterBytes = u64 { inputs_.views.size() } * sizeof(CullCounters);
 		auto readbacks = Vector<Readback> {};
 
@@ -417,28 +441,34 @@ namespace hg::test::gpu {
 			copy.writes(leavesHost, Access::eTransferDst);
 
 			if (scene_ != nullptr) {
-				const auto visible = find(std::format("{}{}", cullVisible, b));
-				const auto counts = find(cullVisibleCounts);
-				readback.visible = hosts.size();
-				const auto visibleHost = import(std::format("visibleHost{}", b), visibleBytes, Access::eHostRead);
-				readback.counts = hosts.size();
-				const auto countsHost = import(std::format("countsHost{}", b), countBytes, Access::eHostRead);
+				const auto pairs = find(std::format("{}{}", cullPairs, b));
+				const auto cursors = find(cullDrawCursors);
+				const auto slotCounts = find(cullSlotCounts);
+				readback.pairs = hosts.size();
+				const auto pairsHost = import(std::format("pairsHost{}", b), pairBytes, Access::eHostRead);
+				readback.cursors = hosts.size();
+				const auto cursorsHost = import(std::format("cursorsHost{}", b), cursorBytes, Access::eHostRead);
+				readback.slotCounts = hosts.size();
+				const auto slotCountsHost = import(std::format("slotCountsHost{}", b), slotCountBytes, Access::eHostRead);
 
 				auto fetch = builder.pass(
 					"cullFetch",
 					[=] {
 						return makeBody<LambdaBody>(
 							[=](ref<PassContext> context_) {
-								context_.commands().copyBuffer(visible, visibleHost, visibleBytes);
-								context_.commands().copyBuffer(counts, countsHost, countBytes);
+								context_.commands().copyBuffer(pairs, pairsHost, pairBytes);
+								context_.commands().copyBuffer(cursors, cursorsHost, cursorBytes);
+								context_.commands().copyBuffer(slotCounts, slotCountsHost, slotCountBytes);
 							}
 						);
 					}
 				);
 				fetch.kind(PassKind::eTransfer);
-				fetch.reads(visible, Access::eTransferSrc).reads(counts, Access::eTransferSrc);
-				fetch.writes(visibleHost, Access::eTransferDst);
-				fetch.writes(countsHost, Access::eTransferDst);
+				fetch.reads(pairs, Access::eTransferSrc).reads(cursors, Access::eTransferSrc);
+				fetch.reads(slotCounts, Access::eTransferSrc);
+				fetch.writes(pairsHost, Access::eTransferDst);
+				fetch.writes(cursorsHost, Access::eTransferDst);
+				fetch.writes(slotCountsHost, Access::eTransferDst);
 			}
 
 			if (scene_ != nullptr && checks_ == CullChecks::eCount) {
@@ -519,16 +549,19 @@ namespace hg::test::gpu {
 			EXPECT_EQ(marks[markCount_], 0u) << "leaves outside the mark range, batch " << b;
 
 			if (scene_ != nullptr) {
-				result.visible.resize(inputs_.visibleCapacity);
-				const auto visible = std::as_writable_bytes(std::span { result.visible });
-				std::ranges::copy(std::as_bytes(hosts[at.visible]->words()).first(visible.size()), visible.begin());
+				result.pairs.resize(inputs_.pairCapacity);
+				const auto pairs = std::as_writable_bytes(std::span { result.pairs });
+				std::ranges::copy(std::as_bytes(hosts[at.pairs]->words()).first(pairs.size()), pairs.begin());
+
+				const auto slotCounts = hosts[at.slotCounts]->words().first(inputs_.slotCountCapacity);
+				result.slotCounts.assign(slotCounts.begin(), slotCounts.end());
 
 				const auto& batch = inputs_.batches[b];
-				result.counts.resize(batch.viewCount);
-				const auto counts = std::as_writable_bytes(std::span { result.counts });
-				const auto from = std::as_bytes(hosts[at.counts]->words())
-					.subspan(batch.firstView * sizeof(VisibleCount), counts.size());
-				std::ranges::copy(from, counts.begin());
+				result.cursors.resize(batch.viewCount);
+				const auto cursors = std::as_writable_bytes(std::span { result.cursors });
+				const auto from = std::as_bytes(hosts[at.cursors]->words())
+					.subspan(batch.firstView * sizeof(DrawCursor), cursors.size());
+				std::ranges::copy(from, cursors.begin());
 			}
 
 			if (scene_ != nullptr && checks_ == CullChecks::eCount) {

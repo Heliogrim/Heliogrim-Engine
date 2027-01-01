@@ -57,7 +57,7 @@ namespace {
 		Stages millis {};
 		u32 leaves = 0u;
 		u32 droppedLeaves = 0u;
-		Vector<VisibleCount> counts {};
+		Vector<DrawCursor> cursors {};
 		Vector<CullCounters> counters {};
 	};
 
@@ -128,12 +128,12 @@ namespace {
 
 				EXPECT_EQ(frame.droppedLeaves, 0u);
 				for (auto i = 0uz; i < inputs.views.size(); ++i) {
-					EXPECT_EQ(frame.counts[i].dropped, 0u) << "view " << inputs.viewOf[i];
+					EXPECT_EQ(frame.cursors[i].droppedPairs, 0u) << "view " << inputs.viewOf[i];
 					EXPECT_EQ(frame.counters[i].duplicates, 0u) << "view " << inputs.viewOf[i];
-					EXPECT_LE(frame.counts[i].count, inputs.ranges[i].capacity) << "view " << inputs.viewOf[i];
+					EXPECT_LE(frame.cursors[i].pairs, inputs.ranges[i].capacity) << "view " << inputs.viewOf[i];
 					if (inputs.viewOf[i] == 0u) {
-						EXPECT_GT(frame.counts[i].count, 0u);
-						EXPECT_LT(frame.counts[i].count, 10'000u);
+						EXPECT_GT(frame.cursors[i].pairs, 0u);
+						EXPECT_LT(frame.cursors[i].pairs, 10'000u);
 					}
 				}
 			});
@@ -216,7 +216,16 @@ namespace {
 
 		ASSERT_FALSE(inputs_.batches.empty());
 		for (const auto& range : inputs_.ranges) {
-			ASSERT_LE(u64 { range.first } + range.capacity, u64 { inputs_.visibleCapacity });
+			ASSERT_LE(u64 { range.first } + range.capacity, u64 { inputs_.pairCapacity });
+			ASSERT_LE(u64 { range.countFirst } + range.slotCount, u64 { inputs_.slotCountCapacity });
+			ASSERT_LE(
+				u64 { range.indexCapacity } * sizeof(SlotIndexEntry),
+				u64 { _imports[String { "sceneSlotIndex" }].resource.size }
+			);
+			ASSERT_LE(
+				u64 { range.binCount } * sizeof(SlotBins),
+				u64 { _imports[String { "sceneSlotBins" }].resource.size }
+			);
 		}
 
 		for (const auto root : inputs_.roots) {
@@ -301,8 +310,11 @@ namespace {
 			.refs = table("sceneInstanceRefs"),
 			.escapedInstances = table("sceneEscapedInstances"),
 			.geometryEntries = table("geometryEntries"),
+			.geometrySections = table("geometrySections"),
 			.geometryClasses = table("geometryCullClasses"),
-			.cullClasses = table("sceneCullClasses")
+			.cullClasses = table("sceneCullClasses"),
+			.slotIndex = table("sceneSlotIndex"),
+			.slotBins = table("sceneSlotBins")
 		};
 
 		if (HasFailure()) {
@@ -318,10 +330,10 @@ namespace {
 			return ResourceHandle { static_cast<u32>(found - decl.resources.begin()) };
 		};
 
-		const auto countBytes = u64 { inputs_.views.size() } * sizeof(VisibleCount);
+		const auto cursorBytes = u64 { inputs_.views.size() } * sizeof(DrawCursor);
 		const auto counterBytes = u64 { inputs_.views.size() } * sizeof(CullCounters);
 		auto copies = Vector<std::tuple<ResourceHandle, ResourceHandle, u64>> {};
-		copies.emplace_back(find(cullVisibleCounts), host("countsHost", countBytes), countBytes);
+		copies.emplace_back(find(cullDrawCursors), host("cursorsHost", cursorBytes), cursorBytes);
 		if (checks_ == CullChecks::eCount) {
 			copies.emplace_back(find(cullCounters), host("countersHost", counterBytes), counterBytes);
 		}
@@ -399,10 +411,10 @@ namespace {
 						result.millis[3] = millis(ticks.front(), ticks.back());
 
 						auto next = 0uz;
-						result.counts.resize(inputs_.views.size());
+						result.cursors.resize(inputs_.views.size());
 						std::ranges::copy(
-							std::as_bytes(hosts[next++]->words()).first(countBytes),
-							std::as_writable_bytes(std::span { result.counts }).begin()
+							std::as_bytes(hosts[next++]->words()).first(cursorBytes),
+							std::as_writable_bytes(std::span { result.cursors }).begin()
 						);
 
 						if (checks_ == CullChecks::eCount) {
@@ -490,9 +502,11 @@ namespace {
 
 		std::println("listed leaves {}", last.leaves);
 		EXPECT_EQ(last.droppedLeaves, 0u);
-		for (auto i = 0uz; i < last.counts.size(); ++i) {
-			std::println("view {} visible {}", inputs_.viewOf[i], last.counts[i].count);
-			EXPECT_EQ(last.counts[i].dropped, 0u);
+		for (auto i = 0uz; i < last.cursors.size(); ++i) {
+			std::println("view {} pairs {} items {}", inputs_.viewOf[i], last.cursors[i].pairs, last.cursors[i].items);
+			EXPECT_EQ(last.cursors[i].droppedPairs, 0u);
+			EXPECT_EQ(last.cursors[i].marked, 0u);
+			EXPECT_EQ(last.cursors[i].misses, 0u);
 		}
 	}
 
@@ -598,7 +612,8 @@ namespace {
 			sized(sizeof(CullViewRange), maxBatchViews, views),
 			sized(sizeof(u32), 256u, inputs_.roots.size()),
 			sized(sizeof(CullNode), 16u, inputs_.escaped.size()),
-			sized(sizeof(VisibleCount), maxBatchViews, views),
+			sized(sizeof(DrawCursor), maxBatchViews, views),
+			sized(sizeof(u32), 1024u, inputs_.slotCountCapacity),
 			sized(sizeof(CullCounters), maxBatchViews, views),
 			sized(sizeof(u32), 1024u, seen)
 		};
@@ -606,7 +621,7 @@ namespace {
 		for (auto b = 0uz; b < inputs_.batches.size(); ++b) {
 			sizes.push_back(sized(sizeof(CullLeaf), 256u, inputs_.roots.size()));
 			sizes.push_back(sizeof(CullArgs));
-			sizes.push_back(sized(sizeof(VisibleInstance), 1024u, inputs_.visibleCapacity));
+			sizes.push_back(sized(sizeof(DrawPair), 1024u, inputs_.pairCapacity));
 		}
 
 		return sizes;

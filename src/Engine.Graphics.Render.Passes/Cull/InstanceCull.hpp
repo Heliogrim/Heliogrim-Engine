@@ -11,8 +11,10 @@ namespace hg::engine::render::graph {
 	inline constexpr StringView cullViewRanges = "cullViewRanges";
 	inline constexpr StringView cullRoots = "cullRoots";
 	inline constexpr StringView cullEscapedNodes = "cullEscapedNodes";
-	/** One `VisibleCount` per view, shared by all batches. */
-	inline constexpr StringView cullVisibleCounts = "cullVisibleCounts";
+	/** One `DrawCursor` per view, shared by all batches. */
+	inline constexpr StringView cullDrawCursors = "cullDrawCursors";
+	/** Pairs per draw slot, the ranges of all views after each other. */
+	inline constexpr StringView cullSlotCounts = "cullSlotCounts";
 	/** One `CullCounters` per view record; only declared with `CullChecks::eCount`. */
 	inline constexpr StringView cullCounters = "cullCounters";
 	/** One bit per view record and instance slot; only declared with `CullChecks::eCount`. */
@@ -20,7 +22,8 @@ namespace hg::engine::render::graph {
 	/** The batch index is appended to these three. */
 	inline constexpr StringView cullLeaves = "cullLeaves";
 	inline constexpr StringView cullArgs = "cullArgs";
-	inline constexpr StringView cullVisible = "cullVisible";
+	/** The `DrawPair`s of a batch, one part per view. */
+	inline constexpr StringView cullPairs = "cullPairs";
 
 	/** Answers `SizeRule::countName` for the buffers of `declareInstanceCull`; 0 for any other name. */
 	[[nodiscard]] u64 instanceCullCount(ref<const graphics::scene::CullInputs> inputs_, const StringView name_) noexcept;
@@ -30,7 +33,7 @@ namespace hg::engine::render::graph {
 
 	enum class CullChecks : u8 {
 		eNone,
-		/** Dev checks: rejection counters and the uniqueness of the visible entries. */
+		/** Dev checks: rejection counters and the uniqueness of the visible instances. */
 		eCount
 	};
 
@@ -44,8 +47,11 @@ namespace hg::engine::render::graph {
 		ResourceHandle refs {};
 		ResourceHandle escapedInstances {};
 		ResourceHandle geometryEntries {};
+		ResourceHandle geometrySections {};
 		ResourceHandle geometryClasses {};
 		ResourceHandle cullClasses {};
+		ResourceHandle slotIndex {};
+		ResourceHandle slotBins {};
 	};
 
 	/** `inputs_` keeps its address as long as the compiled graph lives. `checks_` matches the one of `instances_`. */

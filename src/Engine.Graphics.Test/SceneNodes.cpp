@@ -35,7 +35,8 @@ namespace {
 	/** Looks along -z from `eye_`, from 1 m to 100 m. */
 	[[nodiscard]] ViewDesc viewFrom(ref<const math::fvec3> eye_);
 
-	[[nodiscard]] u32 limitOf(ref<const ViewRecord> view_, ref<const NodeList> nodes_);
+	/** Pairs only. */
+	[[nodiscard]] u64 limitOf(ref<const ViewRecord> view_, ref<const NodeList> nodes_);
 }
 
 namespace hg::test {
@@ -56,8 +57,9 @@ namespace hg::test {
 		// block 0 is the dynamic one and comes last
 		EXPECT_EQ(nodes.blocks, (Vector<u32> { 1u, 2u, 0u }));
 		ASSERT_EQ(nodes.statics.size(), 2uz);
-		EXPECT_EQ(nodes.statics[0].count + nodes.statics[1].count, 300u);
-		EXPECT_EQ(nodes.unbounded, 1u + 257u);
+		// every cube is one section
+		EXPECT_EQ(nodes.statics[0].draws.pairs + nodes.statics[1].draws.pairs, 300u - 257u);
+		EXPECT_EQ(nodes.unboundedDraws.pairs, 1u + 257u);
 
 		ASSERT_EQ(nodes.escaped.size(), 2uz);
 		EXPECT_EQ(nodes.escaped[0].first, 0u);
@@ -176,7 +178,7 @@ namespace hg::test {
 				};
 
 				auto nodes = NodeList {};
-				// `instanceLimits` tests eight blocks at a time, each place needs the margin
+				// `drawLimits` tests eight blocks at a time, each place needs the margin
 				nodes.statics.resize(
 					8uz,
 					StaticNode {
@@ -184,7 +186,7 @@ namespace hg::test {
 							.min = { centre.x - half, centre.y - half, centre.z - half },
 							.max = { centre.x + half, centre.y + half, centre.z + half }
 						},
-						.count = 1u
+						.draws = { .pairs = 1u }
 					}
 				);
 				if (instanceVisible(view, centre, half)) {
@@ -222,54 +224,53 @@ namespace hg::test {
 		}
 
 		auto nodes = NodeList {};
-		auto expected = Vector<u32>(views.size(), 0u);
-		auto expectedDraws = Vector<DrawCounts>(views.size());
+		auto expected = Vector<DrawCounts>(views.size());
 		// every length of the last group of blocks
 		for (auto i = 0u; i < 100u; ++i) {
 			const auto at = math::fvec3 { unit(random) * 60.F, unit(random) * 60.F, unit(random) * 60.F };
 			const auto half = math::fvec3 { 2.F };
 			const auto node = StaticNode {
 				.bounds = { .min = at - half, .max = at + half },
-				.count = 1u + i,
-				.draws = { 1uLL << 33u, i }
+				// more than 32 bits each
+				.draws = { .pairs = (1uLL << 33u) + i, .items = i }
 			};
 			auto single = NodeList {};
 			single.statics.push_back(node);
 			nodes.statics.push_back(node);
-			for (auto [sum, draws, view] : std::views::zip(expected, expectedDraws, views)) {
-				const auto limit = limitOf(view, single);
-				sum += limit;
-				draws += limit > 0u ? node.draws : DrawCounts {};
+			for (auto [sum, view] : std::views::zip(expected, views)) {
+				sum += limitOf(view, single) > 0u ? node.draws : DrawCounts {};
 			}
-			ASSERT_EQ(instanceLimits(views, nodes), expected) << i;
-			ASSERT_EQ(drawLimits(views, nodes), expectedDraws) << i;
+			ASSERT_EQ(drawLimits(views, nodes), expected) << i;
 		}
-		EXPECT_GT(std::ranges::min(expected), 0u);
-		EXPECT_LT(std::ranges::max(expected), 5050u);
-
-		nodes.unbounded = 9u;
-		EXPECT_EQ(instanceLimits(views, nodes)[0], expected[0] + 9u);
+		EXPECT_GT(std::ranges::min(expected, {}, &DrawCounts::pairs).pairs, 0u);
+		EXPECT_LT(std::ranges::max(expected, {}, &DrawCounts::pairs).pairs, 100uLL << 33u);
 
 		nodes.unboundedDraws = { .pairs = 4u, .items = 6u };
-		expectedDraws[0] += nodes.unboundedDraws;
-		EXPECT_EQ(drawLimits(views, nodes)[0], expectedDraws[0]);
+		expected[0] += nodes.unboundedDraws;
+		EXPECT_EQ(drawLimits(views, nodes)[0], expected[0]);
 	}
 
 	TEST(SceneNodes, LimitSkipsAnEmptyBoxAndKeepsAnInfiniteOne) {
 		constexpr auto infinity = std::numeric_limits<f32>::infinity();
 		const auto view = makeViewRecord(viewFrom({}));
 		auto nodes = NodeList {};
-		nodes.statics.push_back(StaticNode { .bounds = {}, .count = 3u });
+		nodes.statics.push_back(StaticNode { .bounds = {}, .draws = { .pairs = 3u } });
 		EXPECT_EQ(limitOf(view, nodes), 0u);
 
 		nodes.statics.push_back(
-			StaticNode { .bounds = { .min = math::fvec3 { -infinity }, .max = math::fvec3 { infinity } }, .count = 5u }
+			StaticNode {
+				.bounds = { .min = math::fvec3 { -infinity }, .max = math::fvec3 { infinity } },
+				.draws = { .pairs = 5u }
+			}
 		);
 		EXPECT_EQ(limitOf(view, nodes), 5u);
 
 		// a NaN transform leaves its axis empty
 		nodes.statics.push_back(
-			StaticNode { .bounds = { .min = { infinity, -1.F, -6.F }, .max = { -infinity, 1.F, -4.F } }, .count = 7u }
+			StaticNode {
+				.bounds = { .min = { infinity, -1.F, -6.F }, .max = { -infinity, 1.F, -4.F } },
+				.draws = { .pairs = 7u }
+			}
 		);
 		EXPECT_EQ(limitOf(view, nodes), 12u);
 	}
@@ -324,7 +325,7 @@ namespace {
 		return desc;
 	}
 
-	u32 limitOf(ref<const ViewRecord> view_, ref<const NodeList> nodes_) {
-		return instanceLimits(std::span { &view_, 1uz }, nodes_)[0];
+	u64 limitOf(ref<const ViewRecord> view_, ref<const NodeList> nodes_) {
+		return drawLimits(std::span { &view_, 1uz }, nodes_)[0].pairs;
 	}
 }

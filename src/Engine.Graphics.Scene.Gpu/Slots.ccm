@@ -72,6 +72,13 @@ export namespace hg::engine::graphics::scene {
 			return ranges.empty() ? 0u : ranges.back().first + ranges.back().capacity;
 		}
 
+		/** First slot and slot count of the shadow views, or of all others. */
+		[[nodiscard]] std::pair<u32, u32> slotsOf(const bool shadow_) const noexcept {
+			const auto split = std::ranges::lower_bound(ranges, shadowSlotBit, {}, &SlotRange::bin);
+			const auto first = split == ranges.end() ? slotCount() : split->first;
+			return shadow_ ? std::pair { first, slotCount() - first } : std::pair { 0u, first };
+		}
+
 		[[nodiscard]] bool operator==(ref<const SlotLayout>) const noexcept = default;
 	};
 
