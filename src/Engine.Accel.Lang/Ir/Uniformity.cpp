@@ -137,7 +137,8 @@ namespace {
 			}
 
 			switch (it->form.kind) {
-				case ir::SpirvFormKind::eExtInst: return true;
+				case ir::SpirvFormKind::eExtInst:
+				case ir::SpirvFormKind::eExtInstNested: return true;
 				case ir::SpirvFormKind::eCore: {
 					const auto op = static_cast<spv::Op>(it->form.code);
 					return op == spv::Op::OpFMod || op == spv::Op::OpTranspose || op == spv::Op::OpImageQuerySize;

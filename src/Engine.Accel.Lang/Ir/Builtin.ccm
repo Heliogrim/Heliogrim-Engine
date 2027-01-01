@@ -137,10 +137,22 @@ export namespace hg::engine::accel::lang::ir {
 		{ "min", "genF(genF,f32)" },
 		{ "min", "genI(genI,genI)" },
 		{ "min", "genU(genU,genU)" },
+		{ "min", "genF(genF,genF,genF)" },
+		{ "min", "genI(genI,genI,genI)" },
+		{ "min", "genU(genU,genU,genU)" },
+		{ "min", "genF(genF,genF,genF,genF)" },
+		{ "min", "genI(genI,genI,genI,genI)" },
+		{ "min", "genU(genU,genU,genU,genU)" },
 		{ "max", "genF(genF,genF)" },
 		{ "max", "genF(genF,f32)" },
 		{ "max", "genI(genI,genI)" },
 		{ "max", "genU(genU,genU)" },
+		{ "max", "genF(genF,genF,genF)" },
+		{ "max", "genI(genI,genI,genI)" },
+		{ "max", "genU(genU,genU,genU)" },
+		{ "max", "genF(genF,genF,genF,genF)" },
+		{ "max", "genI(genI,genI,genI,genI)" },
+		{ "max", "genU(genU,genU,genU,genU)" },
 		{ "clamp", "genF(genF,genF,genF)" },
 		{ "clamp", "genF(genF,f32,f32)" },
 		{ "clamp", "genI(genI,genI,genI)" },
@@ -250,6 +262,8 @@ export namespace hg::engine::accel::lang::ir {
 	enum class SpirvFormKind : u8 {
 		/* GLSL.std.450 extended instruction, `code` = GLSLstd450 */
 		eExtInst,
+		/* two-argument GLSL.std.450 instruction applied from left to right over all arguments, `code` = GLSLstd450 */
+		eExtInstNested,
 		/* one core instruction, `code` = spv::Op */
 		eCore,
 		/* instruction sequence picked by the emitter, `code` = BuiltinLowering */
@@ -285,6 +299,10 @@ export namespace hg::engine::accel::lang::ir {
 			return { SpirvFormKind::eExtInst, static_cast<u32>(code_) };
 		}
 
+		[[nodiscard]] constexpr SpirvForm nested(GLSLstd450 code_) noexcept {
+			return { SpirvFormKind::eExtInstNested, static_cast<u32>(code_) };
+		}
+
 		[[nodiscard]] constexpr SpirvForm core(spv::Op op_, spv::Capability capability_ = spv::Capability::Shader) noexcept {
 			return { SpirvFormKind::eCore, static_cast<u32>(op_), capability_ };
 		}
@@ -314,10 +332,22 @@ export namespace hg::engine::accel::lang::ir {
 		{ "min", spirv_form::ext(GLSLstd450FMin) },
 		{ "min", spirv_form::ext(GLSLstd450SMin) },
 		{ "min", spirv_form::ext(GLSLstd450UMin) },
+		{ "min", spirv_form::nested(GLSLstd450FMin) },
+		{ "min", spirv_form::nested(GLSLstd450SMin) },
+		{ "min", spirv_form::nested(GLSLstd450UMin) },
+		{ "min", spirv_form::nested(GLSLstd450FMin) },
+		{ "min", spirv_form::nested(GLSLstd450SMin) },
+		{ "min", spirv_form::nested(GLSLstd450UMin) },
 		{ "max", spirv_form::ext(GLSLstd450FMax) },
 		{ "max", spirv_form::ext(GLSLstd450FMax) },
 		{ "max", spirv_form::ext(GLSLstd450SMax) },
 		{ "max", spirv_form::ext(GLSLstd450UMax) },
+		{ "max", spirv_form::nested(GLSLstd450FMax) },
+		{ "max", spirv_form::nested(GLSLstd450SMax) },
+		{ "max", spirv_form::nested(GLSLstd450UMax) },
+		{ "max", spirv_form::nested(GLSLstd450FMax) },
+		{ "max", spirv_form::nested(GLSLstd450SMax) },
+		{ "max", spirv_form::nested(GLSLstd450UMax) },
 		{ "clamp", spirv_form::ext(GLSLstd450FClamp) },
 		{ "clamp", spirv_form::ext(GLSLstd450FClamp) },
 		{ "clamp", spirv_form::ext(GLSLstd450SClamp) },
@@ -400,10 +430,18 @@ export namespace hg::engine::accel::lang::ir {
 				if (atomic != byRef) {
 					return false;
 				}
-				if (form.kind == SpirvFormKind::eExtInst
+				const auto nested = form.kind == SpirvFormKind::eExtInstNested;
+				const auto extInst = nested || form.kind == SpirvFormKind::eExtInst;
+				if (extInst
 					&& (sig.starts_with("void(") || sig.contains("&") || sig.contains("tex") || sig.contains("img"))) {
 					return false;
 				}
+
+				const auto minMax = extInst && form.code >= GLSLstd450FMin && form.code <= GLSLstd450SMax;
+				if (nested != (minMax && std::ranges::count(sig, ',') > 1)) {
+					return false;
+				}
+
 				if (form.kind == SpirvFormKind::eLower) {
 					using enum BuiltinLowering;
 					const auto lowering = static_cast<BuiltinLowering>(form.code);

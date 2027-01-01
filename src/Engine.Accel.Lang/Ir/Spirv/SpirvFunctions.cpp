@@ -434,6 +434,14 @@ namespace hg::engine::accel::lang::ir::spirv {
 				ops.insert(ops.end(), a.begin(), a.end());
 				return op(spv::Op::OpExtInst, type(e.type), std::move(ops));
 			}
+			case SpirvFormKind::eExtInstNested: {
+				const auto a = args(false);
+				auto nested = a.front();
+				for (const auto next : a | std::views::drop(1)) {
+					nested = op(spv::Op::OpExtInst, type(e.type), Ops { glslStd(), form.code, nested, next });
+				}
+				return nested;
+			}
 			case SpirvFormKind::eCore: {
 				const auto code_ = static_cast<spv::Op>(form.code);
 				if (e.name.starts_with("atomic_")) {

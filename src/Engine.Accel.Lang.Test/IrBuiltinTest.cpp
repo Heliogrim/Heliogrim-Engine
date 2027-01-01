@@ -355,12 +355,68 @@ namespace AccelLang {
 		EXPECT_FALSE(idOf("OpFAdd %v3float " + scaled + " " + offsets).empty()) << text;
 	}
 
+	TEST(BuiltinTest, MinMaxNestOverEveryArgument) {
+		constexpr std::array<std::array<const char*, 3>, 6> types {
+			{
+				{ "frag_coord.x", "%float", "F" },
+				{ "frag_coord.xyz", "%v3float", "F" },
+				{ "s32(frag_coord.x)", "%int", "S" },
+				{ "s32vec3(s32(frag_coord.x))", "%v3int", "S" },
+				{ "u32(frag_coord.x)", "%uint", "U" },
+				{ "u32vec3(u32(frag_coord.x))", "%v3uint", "U" }
+			}
+		};
+		constexpr std::array<const char*, 4> names { "a", "b", "c", "d" };
+
+		for (const auto& [init, type, prefix] : types) {
+			for (const auto& [function, instruction] : { std::pair { "min", "Min" }, std::pair { "max", "Max" } }) {
+				for (const auto count : { 3uz, 4uz }) {
+					String locals {};
+					String args {};
+					for (const auto* name : names | std::views::take(count)) {
+						locals += String { "\tlet " } + name + " = " + init + ";\n";
+						args += String { args.empty() ? "" : ", " } + name;
+					}
+
+					const auto source = "fn main() {\n" + locals + "\tlet r = " + function + "(" + args + ");\n}\n";
+					SCOPED_TRACE(source);
+					auto res = parseModule("M", source, EntryKind::eFragment, ModuleResolver { noIncludes });
+					ASSERT_TRUE(res.has_value()) << (res.error().empty() ? "" : res.error().front().message());
+
+					const auto text = AccelLang::spirvTextOf(*res);
+					const auto load = [&](const String& name_) {
+						return resultOf(text, String { "OpLoad " } + type + " %" + name_ + "\n");
+					};
+					const auto glsl = resultOf(text, "OpExtInstImport \"GLSL.std.450\"\n");
+					const auto call = String { "OpExtInst " } + type + " " + glsl + " " + prefix + instruction + " ";
+
+					auto nested = load(names.front());
+					for (const auto* name : names | std::views::take(count) | std::views::drop(1)) {
+						nested = resultOf(text, call + nested + " " + load(name) + "\n");
+					}
+					EXPECT_TRUE(text.contains("OpStore %r " + nested + "\n")) << text;
+				}
+			}
+		}
+	}
+
+	TEST(BuiltinTest, MinMaxRejectWrongCountAndMixedTypes) {
+		for (const auto* function : { "min", "max" }) {
+			for (const auto* args : { "f", "f, f, f, f, f", "v, f, f", "f, f, v", "f, i, f", "i, i, u", "u, u, u, i", "v" }) {
+				const auto source = String { "fn main() {\n\tlet f = frag_coord.x;\n\tlet v = frag_coord.xyz;\n" } +
+					"\tlet i = s32(f);\n\tlet u = u32(f);\n\tlet r = " + function + "(" + args + ");\n}\n";
+				const auto message = errorOf(source, EntryKind::eFragment);
+				EXPECT_TRUE(message.contains(String { "no overload of '" } + function + "' accepts (")) << args << ": " << message;
+			}
+		}
+	}
+
 	TEST(IrBuiltinTest, EveryBuiltinHasSpirvForm) {
 		ASSERT_EQ(std::size(builtinFunctionSpirv), std::size(builtinFunctions));
 		for (size_t i = 0uz; i < std::size(builtinFunctions); ++i) {
 			EXPECT_EQ(builtinFunctionSpirv[i].name, builtinFunctions[i].name) << i;
 			EXPECT_TRUE(
-				builtinFunctionSpirv[i].form.kind != SpirvFormKind::eExtInst || builtinFunctionSpirv[i].form.code > 0u
+				builtinFunctionSpirv[i].form.kind == SpirvFormKind::eLower || builtinFunctionSpirv[i].form.code > 0u
 			) << builtinFunctions[i].name;
 		}
 		ASSERT_EQ(std::size(builtinVariableSpirv), std::size(builtinVariables));
