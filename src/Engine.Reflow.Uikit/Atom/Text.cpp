@@ -62,6 +62,7 @@ Text::Text(mref<ReflowClassList> classList_, mref<SharedPtr<Widget>> parent_) :
 				ReflowWrap::eNone,
 				color { 255.F, 255.F, 255.F, 255.F },
 				color { 0.F, 0.F, 0.F, 0.F },
+				color { 0.F, 0.F, 0.F, 0.F },
 				color { 0.F, 0.F, 0.F, 0.F }
 			}
 		}
@@ -126,6 +127,21 @@ Opt<TextEditMarks> Text::editMarks() const noexcept {
 
 bool Text::ellipsizes() const noexcept {
 	return not _editMarks.has_value() && getStyleAttributes().valueOf<attr::TextStyle::textEllipse>() != attr::TextEllipse::off;
+}
+
+bool Text::highlight(const StringView part_) {
+
+	if (part_ != StringView { _highlight }) {
+		_highlight = part_;
+		markPaintPending();
+	}
+
+	const auto text = StringView { getDataAttributes().valueOf<attr::TextData::text>() };
+	return not part_.empty() && findIgnoringCase(text, part_).has_value();
+}
+
+StringView Text::highlighted() const noexcept {
+	return _highlight;
 }
 
 f32 Text::caretOffset(const String::size_type byte_) const {
@@ -337,6 +353,43 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 		font->descent(style.valueOf<attr::TextStyle::fontSize>())
 	);
 
+	// Note: The drawn line of an ellipsizing text, which the marks and the glyphs share
+	const auto cutsText = ellipsizes() && advanceTo(text, text.size(), advanceOf) > space.x;
+	const auto cut = cutsText ?
+		ellipsize(text, style.valueOf<attr::TextStyle::textEllipse>() == attr::TextEllipse::front, space.x, advanceOf) :
+		String {};
+
+	// Note: Caret, selection and marks span the line box
+	const auto lineTop = shift.y + alignVertical;
+
+	/**/
+
+	// Before the scissor, so a mark keeps its outer pixel at the edges of the box
+	// shortcut: a text that wraps gets no mark, mark each line when a wrapped text has to be searched
+	const auto highlightColor = style.valueOf<attr::TextStyle::highlightColor>();
+	if (not _highlight.empty() && not _editMarks.has_value() && contentHeight <= lineScale && highlightColor.a > 0.F) {
+
+		const auto line = cutsText ? StringView { cut } : text;
+		const auto extend = advanceTo(line, line.size(), advanceOf);
+		// Floored like the pen in drawText, so a mark meets the glyph edges
+		const auto origin = std::floor(shift.x + (space.x - extend) * alignShiftFactor) - shift.x;
+
+		const auto drawMark = [&](const std::pair<f32, f32> span_) {
+			const auto [from, to] = markSpanX(span_, origin, space.x);
+			if (from < to) {
+				cmd_->drawRect(
+					{ shift.x + from, lineTop - 1.F },
+					{ shift.x + to, lineTop + lineScale + 1.F },
+					highlightColor
+				);
+			}
+		};
+
+		visitMarks(line, text, _highlight, advanceOf, drawMark);
+	}
+
+	/**/
+
 	const math::Extent2f32 scissor { space.x, space.y + overflow, shift.x, shift.y };
 	cmd_->pushIntersectScissor(scissor);
 
@@ -361,8 +414,6 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 
 	/**/
 
-	// Note: Caret and selection span the line box of the single edited line
-	const auto lineTop = shift.y + alignVertical;
 	// Floored like the pen in drawText, so caret and selection meet the glyph edges
 	const auto editShift = _editMarks.has_value() ? std::floor(shift.x + lineShift(*font)) - shift.x : 0.F;
 
@@ -385,10 +436,8 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 
 	/**/
 
-	if (ellipsizes() && advanceTo(text, text.size(), advanceOf) > space.x) {
+	if (cutsText) {
 
-		const auto front = style.valueOf<attr::TextStyle::textEllipse>() == attr::TextEllipse::front;
-		const auto cut = ellipsize(text, front, space.x, advanceOf);
 		renderTextLine(0uz, cut, advanceTo(cut, cut.size(), advanceOf));
 
 		// Note: Ellipsizing excludes edit marks, so there is neither selection nor caret to draw
@@ -637,7 +686,8 @@ void Text::resolveTextStyle() {
 		attr::TextStyle::textWrap,
 		attr::TextStyle::color,
 		attr::TextStyle::caretColor,
-		attr::TextStyle::selectionColor
+		attr::TextStyle::selectionColor,
+		attr::TextStyle::highlightColor
 	>(
 		getEffectiveProvisioner()->getContext(),
 		_staticClassList,

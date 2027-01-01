@@ -528,6 +528,23 @@ namespace {
 		}
 
 		section_.addChild(::hg::move(row));
+
+		// What a search marks: a label, a value and a match that was cut away
+		const auto add = [&section_](const StringView component_, const StringView text_, const StringView part_) {
+			auto text = make_sptr<Text>(ReflowClassList { component_ }, nullptr);
+			text->setText(String { text_ });
+			text->highlight(part_);
+			text->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, galleryTextFieldWidth });
+			section_.addChild(::hg::move(text));
+		};
+
+		add(UikitComponentNames::fieldLabelText, "Scale"sv, "sca"sv);
+		add(UikitComponentNames::fieldText, "Static Mesh"sv, "mesh"sv);
+		add(
+			UikitComponentNames::fieldText,
+			"A long value that is cut before its last word, Material"sv,
+			"material"sv
+		);
 	}
 
 	void openSampleTree(

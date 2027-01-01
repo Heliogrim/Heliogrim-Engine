@@ -46,6 +46,7 @@ namespace hg::engine::reflow::uikit {
 		Opt<TextEditMarks> _editMarks;
 		/** Caret scroll of the edited line, 0 without marks. */
 		f32 _scroll = 0.F;
+		String _highlight;
 
 	public:
 		/** None hides caret and selection; with marks the text stays on one line. */
@@ -55,6 +56,11 @@ namespace hg::engine::reflow::uikit {
 
 		/** textEllipse is not off and no edit marks are set: the text is cut to one line instead of wrapping. */
 		[[nodiscard]] bool ellipsizes() const noexcept;
+
+		/** Marks part_ and returns whether the text has it; an empty part_ marks nothing and returns false. */
+		bool highlight(const StringView part_);
+
+		[[nodiscard]] StringView highlighted() const noexcept;
 
 		/** Relative to the text's content origin; 0 without font. */
 		[[nodiscard]] f32 caretOffset(const String::size_type byte_) const;

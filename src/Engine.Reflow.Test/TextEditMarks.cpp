@@ -74,10 +74,12 @@ namespace hg::test {
 		const auto text = make_sptr<uikit::Text>();
 		EXPECT_EQ(text->getStyleAttributes().valueOf<attr::TextStyle::caretColor>().a, 0.F);
 		EXPECT_EQ(text->getStyleAttributes().valueOf<attr::TextStyle::selectionColor>().a, 0.F);
+		EXPECT_EQ(text->getStyleAttributes().valueOf<attr::TextStyle::highlightColor>().a, 0.F);
 
 		const TextStyleAttributes style {};
 		EXPECT_EQ(style.valueOf<attr::TextStyle::caretColor>().a, 0.F);
 		EXPECT_EQ(style.valueOf<attr::TextStyle::selectionColor>().a, 0.F);
+		EXPECT_EQ(style.valueOf<attr::TextStyle::highlightColor>().a, 0.F);
 	}
 
 	TEST(TextEditMarks, CaretAndSelectionClipToTextBounds) {
@@ -100,5 +102,41 @@ namespace hg::test {
 
 		const auto past = caretSpanX(101.F, 100.F);
 		EXPECT_EQ(past.first, past.second);
+	}
+
+	TEST(TextEditMarks, HighlightSaysWhetherItMatches) {
+
+		auto text = make_sptr<uikit::Text>();
+		text->setText("Material");
+
+		EXPECT_TRUE(text->highlight("MAT"));
+		EXPECT_EQ(text->highlighted(), "MAT");
+		EXPECT_FALSE(text->highlight("xyz"));
+		EXPECT_EQ(text->highlighted(), "xyz");
+		EXPECT_FALSE(text->highlight(""));
+		EXPECT_EQ(text->highlighted(), "");
+	}
+
+	TEST(TextEditMarks, SameHighlightDoesNotRepaint) {
+
+		auto text = make_sptr<uikit::Text>();
+		text->setText("Material");
+		const auto clear = [&text] {
+			text->clearLayoutPending();
+			text->clearRenderPending();
+			text->clearSubtreePending();
+		};
+		clear();
+
+		text->highlight("mat");
+		EXPECT_TRUE(text->state().isRenderPending());
+		clear();
+
+		text->highlight("mat");
+		EXPECT_FALSE(text->state().isAnyPending());
+
+		text->highlight("ter");
+		EXPECT_TRUE(text->state().isRenderPending());
+		EXPECT_FALSE(text->state().isLayoutPending());
 	}
 }
