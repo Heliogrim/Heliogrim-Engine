@@ -4,8 +4,6 @@ make_library_project(
         LIB_NAME Engine.ACS
         MODULE
         MODULE_EXCLUDE
-        # Unused and stale: its view template names Pool with the old one-argument signature.
-        Engine.ACS/View.hpp
         # Private helper of the .cpp files; the module interface would export it.
         Engine.ACS/Change/Prefetch.hpp
         # Definition headers for archetype-defining TUs only (STYLE.md); importers must not instantiate them.
