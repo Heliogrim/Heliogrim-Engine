@@ -824,6 +824,20 @@ namespace hg::test {
 		}
 	}
 
+	TEST_F(KitLayout, GalleryShowsTheComponentChipRows) {
+		const auto service = make_sptr<uikit::TooltipService>();
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		/* The rows bind their chips through the scheduler of a window, their components one frame later. */
+		const auto mounted = mountWindow(gallery);
+		mounted->tick();
+
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+
+		/* 3 clickable chips, 2 overflow rows of 6 and "+N", component rows of 2, 2 and 6 behind the actor, each with "+N". */
+		EXPECT_EQ(count<editor::ui::ClickChip>(all), 3uz + 2uz * 7uz + 4uz + 4uz + 8uz);
+	}
+
 	TEST_F(KitLayout, GalleryBuildsEveryPrimitive) {
 		using enum InteractiveStateFlagBits;
 		using Names = uikit::UikitComponentNames;

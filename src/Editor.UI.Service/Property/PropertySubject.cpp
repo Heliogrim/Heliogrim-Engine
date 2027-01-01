@@ -26,6 +26,16 @@ ComponentKey service::keyOf(nmpt<const HierarchyComponent> component_) {
 	return component.has_value() ? component->key() : ComponentKey {};
 }
 
+ComponentKey service::actorKeyOf(ref<const ComponentKey> key_) {
+	auto key = key_;
+	key.serial = ComponentKey {}.serial;
+	return key;
+}
+
+bool service::isActorKey(ref<const ComponentKey> key_) noexcept {
+	return key_.serial == ComponentKey {}.serial;
+}
+
 ptr<Actor> service::resolveActor(ref<const ComponentKey> key_) {
 	if (key_.serial != invalidSerial) {
 		return nullptr;

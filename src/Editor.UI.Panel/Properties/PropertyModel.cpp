@@ -18,6 +18,13 @@ namespace {
 		SubjectWriter write_
 	);
 
+	/* Writes the entries in place, so that a second run over the same components does not allocate. */
+	void collectComponents(
+		ref<const Actor> actor_,
+		ref<Vector<ptr<HierarchyComponent>>> scratch_,
+		ref<Vector<PropertyComponent>> into_
+	);
+
 	void writeName(ref<const Actor> actor_, ref<String> into_);
 
 	void writeType(ref<const Actor> actor_, ref<String> into_);
@@ -76,7 +83,7 @@ void PropertyModel::setLocked(
 		return;
 	}
 
-	if (service::resolveActor(actorKeyOf(_subject.value())) != nullptr) {
+	if (service::resolveActor(service::actorKeyOf(_subject.value())) != nullptr) {
 		_locked.set(true);
 	}
 }
@@ -196,11 +203,40 @@ sptr<PropertySectionList> PropertyModel::sections() const {
 }
 
 Source<String> PropertyModel::actorName() const {
-	return pollSubject(_subject.source() | map(&actorKeyOf), &writeName);
+	return pollSubject(_subject.source() | map(&service::actorKeyOf), &writeName);
 }
 
 Source<String> PropertyModel::actorType() const {
-	return pollSubject(_subject.source() | map(&actorKeyOf), &writeType);
+	return pollSubject(_subject.source() | map(&service::actorKeyOf), &writeType);
+}
+
+Source<Vector<PropertyComponent>> PropertyModel::components() const {
+
+	auto actorKey = _subject.source() | map(&service::actorKeyOf);
+	auto read = [
+		target = service::PropertyTarget { actorKey },
+		scratch = Vector<ptr<HierarchyComponent>> {},
+		result = Vector<PropertyComponent> {}
+	]() mutable
+		-> ref<const Vector<PropertyComponent>> {
+
+		if (auto* const actor = target.resolve<Actor>(); actor != nullptr) {
+			collectComponents(*actor, scratch, result);
+
+		} else {
+			result.clear();
+		}
+		return result;
+	};
+
+	return poll(::hg::move(read), PollRate::eHz4) | combine(
+		::hg::move(actorKey),
+		[](
+			ref<const Vector<PropertyComponent>> components_ [[clang::lifetimebound]],
+			ref<const engine::acs::ComponentKey>
+		)
+			-> ref<const Vector<PropertyComponent>> { return components_; }
+	);
 }
 
 String PropertyModel::shownName() const {
@@ -210,18 +246,22 @@ String PropertyModel::shownName() const {
 		writeName(*actor, name);
 
 	} else if (const auto component = target.resolve<HierarchyComponent>(); component != nullptr) {
-		name = component->label().text;
-		if (name.empty()) {
-			name = String { service::componentTypeName(component->getTypeId()) };
+		const auto* const owner = service::resolveActor(service::actorKeyOf(target.key()));
+		if (owner == nullptr) {
+			return name;
+		}
+
+		auto scratch = Vector<ptr<HierarchyComponent>> {};
+		auto entries = Vector<PropertyComponent> {};
+		collectComponents(*owner, scratch, entries);
+		const auto entry = ::hg::FindIf(entries, [key = target.key()](ref<const PropertyComponent> entry_) {
+			return service::sameSubject(entry_.key, key);
+		});
+		if (entry != entries.end()) {
+			name = chipLabelOf(*entry);
 		}
 	}
 	return name;
-}
-
-engine::acs::ComponentKey editor::ui::actorKeyOf(ref<const engine::acs::ComponentKey> key_) {
-	auto key = key_;
-	key.serial = engine::acs::ComponentKey {}.serial;
-	return key;
 }
 
 SharedPtr<PropertyModel> editor::ui::makePropertyModel(SharedPtr<service::PropertyService> service_) {
@@ -256,6 +296,38 @@ namespace {
 		);
 	}
 
+	void collectComponents(
+		ref<const Actor> actor_,
+		ref<Vector<ptr<HierarchyComponent>>> scratch_,
+		ref<Vector<PropertyComponent>> into_
+	) {
+
+		scratch_.clear();
+		::hg::CopyTo(actor_.getComponents(), std::back_inserter(scratch_));
+		std::ranges::sort(scratch_, {}, [](const auto component_) { return component_->serial(); });
+
+		into_.resize(scratch_.size());
+		for (auto i = 0uz; i < scratch_.size(); ++i) {
+			const auto* const component = scratch_[i];
+			const auto* const parent = component->getParentComponent();
+
+			auto& entry = into_[i];
+			entry.key = service::keyOf(nmpt<const HierarchyComponent> { component });
+			entry.parent = parent != nullptr ? parent->serial() : engine::acs::ComponentKey {}.serial;
+			entry.type = service::componentTypeName(component->getTypeId());
+			entry.name = component->label().text;
+
+			const auto equal = std::count_if(
+				into_.begin(),
+				into_.begin() + static_cast<std::ptrdiff_t>(i),
+				[&](ref<const PropertyComponent> other_) {
+					return other_.type == entry.type && other_.name == entry.name;
+				}
+			);
+			entry.number = equal == 0 ? 0u : static_cast<u32>(equal) + 1u;
+		}
+	}
+
 	void writeName(ref<const Actor> actor_, ref<String> into_) {
 
 		const auto& label = actor_.label().text;
@@ -278,12 +350,12 @@ namespace {
 			return SubjectState::eAlive;
 		}
 
-		const auto actorKey = actorKeyOf(key);
+		const auto actorKey = service::actorKeyOf(key);
 		if (service::resolveActor(actorKey) == nullptr) {
 			return SubjectState::eActorGone;
 		}
 
-		if (service::sameSubject(key, actorKey) || target_.resolve<HierarchyComponent>() != nullptr) {
+		if (service::isActorKey(key) || target_.resolve<HierarchyComponent>() != nullptr) {
 			return SubjectState::eAlive;
 		}
 

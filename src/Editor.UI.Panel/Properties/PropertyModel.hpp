@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PropertyComponent.hpp"
 #include "PropertySection.hpp"
 #include "SubjectState.hpp"
 
@@ -62,14 +63,14 @@ namespace hg::editor::ui {
 
 		[[nodiscard]] engine::reflow::Source<String> actorType() const;
 
-		/* Read once: name of the shown object, for a component else its type. */
+		/* The components of the actor of the subject in serial order, polled; empty without one. */
+		[[nodiscard]] engine::reflow::Source<Vector<PropertyComponent>> components() const;
+
+		/* Read once: name of the shown object, for a component its chip label. */
 		[[nodiscard]] String shownName() const;
 	};
 
 	/**/
-
-	/* The key of the actor which holds the subject of the key. */
-	[[nodiscard]] extern engine::acs::ComponentKey actorKeyOf(ref<const engine::acs::ComponentKey> key_);
 
 	[[nodiscard]] extern SharedPtr<PropertyModel> makePropertyModel(SharedPtr<service::PropertyService> service_);
 }

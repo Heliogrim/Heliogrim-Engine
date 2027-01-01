@@ -33,6 +33,13 @@ PropertyController::PropertyController(mref<PropertyOptions> options_) :
 			}
 		},
 		[more = std::weak_ptr { _more }](ref<const sptr<Widget>> button_) { openMoreMenu(more, button_); },
+		_model->components(),
+		_model->shown(),
+		[model = std::weak_ptr { _model }](ref<const engine::acs::ComponentKey> key_, ref<const sptr<Widget>> panel_) {
+			if (const auto held = model.lock(); held != nullptr) {
+				held->show(key_, panel_);
+			}
+		},
 		::hg::move(options_.tooltips)
 	)) {
 	_more->model = _model;
@@ -57,7 +64,7 @@ PropertyController::PropertyController(mref<PropertyOptions> options_) :
 		),
 		[this](ref<const std::pair<SubjectState, engine::acs::ComponentKey>> subject_) {
 			if (subject_.first == SubjectState::eComponentGone) {
-				_model->show(actorKeyOf(subject_.second), _view->main);
+				_model->show(service::actorKeyOf(subject_.second), _view->main);
 
 			} else if (subject_.first == SubjectState::eActorGone) {
 				/* The lock ends with its actor. */

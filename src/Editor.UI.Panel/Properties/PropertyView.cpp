@@ -1,7 +1,9 @@
 #include "PropertyView.hpp"
 
+#include "ComponentChips.hpp"
 #include "LockBar.hpp"
 #include "PropertyHead.hpp"
+#include "PropertyModel.hpp"
 
 import Editor.UI;
 import Editor.UI.Service;
@@ -56,6 +58,9 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 	Source<bool> locked_,
 	std::function<void(ref<const sptr<Widget>>)> toggleLock_,
 	std::function<void(ref<const sptr<Widget>>)> openMore_,
+	Source<Vector<PropertyComponent>> components_,
+	Source<engine::acs::ComponentKey> shown_,
+	std::function<void(ref<const engine::acs::ComponentKey>, ref<const sptr<Widget>>)> show_,
 	wptr<uikit::TooltipService> tooltips_
 ) {
 
@@ -92,10 +97,23 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 		},
 		.openMore = ::hg::move(openMore_)
 	};
+	auto chips = ComponentChipsOptions {
+		.components = ::hg::move(components_),
+		.shown = shown_,
+		.actorName = name_,
+		.actorKey = shown_ | map(&service::actorKeyOf),
+		.onShow = [show = ::hg::move(show_), weak = std::weak_ptr { card }](ref<const engine::acs::ComponentKey> key_) {
+			if (const auto panel = weak.lock(); panel != nullptr) {
+				show(key_, panel);
+			}
+		},
+		.tooltips = tooltips_
+	};
 	column->addChild(
 		makePropertyHead(name_, ::hg::move(type_), locked_, ::hg::move(actions), ::hg::move(tooltips_))
 	);
 	column->addChild(makeLockBar(::hg::move(locked_), ::hg::move(name_)));
+	column->addChild(makeComponentChips(::hg::move(chips)));
 	column->addChild(clone(container));
 	card->addChild(::hg::move(column));
 
