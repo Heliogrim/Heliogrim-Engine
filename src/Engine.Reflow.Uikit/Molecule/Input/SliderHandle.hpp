@@ -27,6 +27,8 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] bool isFocusable() const noexcept override;
 
 	public:
+		EventReply invokeOnKeyDown(ref<const KeyboardEvent> event_) override;
+
 		EventReply invokeOnBlur(ref<const FocusEvent> event_) override;
 	};
 }

@@ -15,6 +15,8 @@ namespace hg::engine::input::key {
 
 	constexpr u32 home = 0x4000004Au;
 	constexpr u32 end = 0x4000004Du;
+	constexpr u32 pageUp = 0x4000004Bu;
+	constexpr u32 pageDown = 0x4000004Eu;
 
 	constexpr u32 f6 = 0x4000003Fu;
 

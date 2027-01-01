@@ -48,7 +48,10 @@ namespace hg::engine::reflow::uikit {
 		SliderTrackNames _names;
 		Vector<f64> _positions;
 		Vector<std::pair<f64, f64>> _fills;
+		// Per handle, where the mouse may take it
+		Vector<std::pair<f64, f64>> _bounds;
 		Opt<Drag> _drag;
+		bool _locked;
 
 		SharedPtr<Surface> _bar;
 		Vector<SharedPtr<Surface>> _fillSurfaces;
@@ -56,6 +59,9 @@ namespace hg::engine::reflow::uikit {
 
 	public:
 		std::function<void(u32 handle_, f64 position_, InputChangePhase phase_)> onMove;
+		std::function<void(u32 handle_, f64 steps_)> onStep;
+		// Home is the lower edge, End the upper one
+		std::function<void(u32 handle_, bool upper_)> onEdge;
 
 	public:
 		[[nodiscard]] string getTag() const noexcept override;
@@ -69,6 +75,13 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] f64 position(const u32 handle_) const noexcept;
 
 		void setFill(const u32 fill_, const f64 low_, const f64 high_);
+
+		void setBounds(const u32 handle_, const f64 low_, const f64 high_);
+
+		void setMixed(const u32 handle_, const bool mixed_);
+
+		/** No press, no focus and no keys, without the look of a disabled widget. */
+		void setLocked(const bool locked_);
 
 		[[nodiscard]] bool isDragging() const noexcept;
 
@@ -116,6 +129,8 @@ namespace hg::engine::reflow::uikit {
 		void emit(const u32 handle_, const f64 position_, const InputChangePhase phase_);
 
 		void blurred(ref<const SliderHandle> handle_);
+
+		[[nodiscard]] EventReply keyDown(ref<const SliderHandle> handle_, ref<const KeyboardEvent> event_);
 	};
 
 	[[nodiscard]] extern SharedPtr<SliderTrack> makeSliderTrack(ref<const SliderTrackNames> names_, const u32 handles_);

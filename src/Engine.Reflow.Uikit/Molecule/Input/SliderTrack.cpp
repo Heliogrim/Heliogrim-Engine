@@ -22,11 +22,15 @@ uikit::SliderTrack::SliderTrack(ref<const SliderTrackNames> names_, const u32 ha
 	_names(names_),
 	_positions(handles_, 0.),
 	_fills(names_.fills.size()),
+	_bounds(handles_, std::pair { 0., 1. }),
 	_drag(),
+	_locked(false),
 	_bar(),
 	_fillSurfaces(),
 	_handles(),
-	onMove() {}
+	onMove(),
+	onStep(),
+	onEdge() {}
 
 uikit::SliderTrack::~SliderTrack() = default;
 
@@ -35,7 +39,7 @@ string uikit::SliderTrack::getTag() const noexcept {
 }
 
 void uikit::SliderTrack::setPosition(const u32 handle_, const f64 position_) {
-	moveTo(handle_, bounded(handle_, position_));
+	moveTo(handle_, unit(position_));
 }
 
 f64 uikit::SliderTrack::position(const u32 handle_) const noexcept {
@@ -47,6 +51,33 @@ void uikit::SliderTrack::setFill(const u32 fill_, const f64 low_, const f64 high
 	if (_fills[fill_] != next) {
 		_fills[fill_] = next;
 		markAsPending(true, true);
+	}
+}
+
+void uikit::SliderTrack::setBounds(const u32 handle_, const f64 low_, const f64 high_) {
+	const auto low = unit(low_);
+	_bounds[handle_] = { low, std::max(low, unit(high_)) };
+}
+
+void uikit::SliderTrack::setMixed(const u32 handle_, const bool mixed_) {
+
+	auto& handle = *_handles[handle_];
+	const auto name = mixed_ ? _names.handleMixed : _names.handle;
+	if (handle.component == name) {
+		return;
+	}
+
+	handle.component = String { name };
+	handle.cascadeContextChange(true);
+}
+
+void uikit::SliderTrack::setLocked(const bool locked_) {
+
+	_locked = locked_;
+
+	// Last, the handler of the eCancel may drop the widget
+	if (locked_) {
+		cancelDrag();
 	}
 }
 
@@ -122,14 +153,18 @@ void uikit::SliderTrack::applyLayout(ref<ReflowState> state_) {
 
 EventReply uikit::SliderTrack::invokeOnMouseButtonDown(ref<const MouseEvent> event_) {
 
-	const auto span = travel();
-	if (event_._button != ::hg::engine::input::mouse::left
-		|| (styleStates() & InteractiveStateFlagBits::eDisable)
-		|| span <= 0.F) {
+	if (event_._button != ::hg::engine::input::mouse::left) {
 		return EventResponse::eUnhandled;
 	}
 
+	// A press over a drag means its release was lost; the handler of the eCancel may drop or disable the track
+	const auto self = shared_from_this();
 	cancelDrag();
+
+	const auto span = travel();
+	if ((styleStates() & InteractiveStateFlagBits::eDisable) || _locked || span <= 0.F || root() == nullptr) {
+		return EventResponse::eUnhandled;
+	}
 
 	const auto x = static_cast<f32>(event_._pointer.x);
 	const auto index = pickHandle(x);
@@ -138,7 +173,8 @@ EventReply uikit::SliderTrack::invokeOnMouseButtonDown(ref<const MouseEvent> eve
 
 	if (std::abs(x - centreOf(_positions[index])) > handleWidth() / 2.F) {
 		// Beside the handles: the centre jumps to the mouse and the drag is on
-		const auto jumped = bounded(index, static_cast<f64>((x - centreOf(0.)) / span));
+		// Unbounded, so a handle stopped by its bound waits until the pointer is back
+		const auto jumped = static_cast<f64>(x - centreOf(0.)) / static_cast<f64>(span);
 		_drag->active = true;
 		_drag->start = _positions[index];
 		_drag->anchor = { .from = jumped, .factor = scrubFactor(event_._modifier) };
@@ -228,11 +264,23 @@ u32 uikit::SliderTrack::pickHandle(const f32 x_) const noexcept {
 		}
 	}
 
-	return nearest;
+	// The last handle at the same place, the side of the press picks between the two
+	auto upper = nearest;
+	for (u32 i = nearest + 1u; i < _positions.size(); ++i) {
+		if (centreOf(_positions[i]) == centreOf(_positions[nearest])) {
+			upper = i;
+		}
+	}
+
+	if (x_ < centreOf(_positions[nearest])) {
+		return _positions[nearest] > _bounds[nearest].first ? nearest : upper;
+	}
+
+	return _positions[upper] < _bounds[upper].second ? upper : nearest;
 }
 
-f64 uikit::SliderTrack::bounded(const u32, const f64 position_) const noexcept {
-	return unit(position_);
+f64 uikit::SliderTrack::bounded(const u32 handle_, const f64 position_) const noexcept {
+	return std::clamp(unit(position_), _bounds[handle_].first, _bounds[handle_].second);
 }
 
 void uikit::SliderTrack::moveTo(const u32 handle_, const f64 position_) {
@@ -291,6 +339,61 @@ void uikit::SliderTrack::blurred(ref<const SliderHandle> handle_) {
 	if (_drag.has_value() && _handles[_drag->handle].get() == &handle_) {
 		cancelDrag();
 	}
+}
+
+EventReply uikit::SliderTrack::keyDown(ref<const SliderHandle> handle_, ref<const KeyboardEvent> event_) {
+
+	// A press owns the keyboard, a step would cut into its gesture
+	if (_drag.has_value()) {
+		if (event_._key != input::key::escape) {
+			return EventReply::consumed();
+		}
+
+		cancelDrag();
+		return EventReply::consumed().withRelease();
+	}
+
+	if (_locked || (styleStates() & InteractiveStateFlagBits::eDisable)) {
+		return EventResponse::eUnhandled;
+	}
+
+	const auto found = std::ranges::find(
+		_handles,
+		&handle_,
+		[](ref<const SharedPtr<SliderHandle>> entry_) {
+			return entry_.get();
+		}
+	);
+	const auto index = static_cast<u32>(found - _handles.begin());
+
+	const auto factor = scrubFactor(event_._modifier);
+	auto steps = 0.;
+
+	switch (event_._key) {
+		case input::key::right:
+		case input::key::up: steps = factor;
+			break;
+		case input::key::left:
+		case input::key::down: steps = -factor;
+			break;
+		case input::key::pageUp: steps = 10.;
+			break;
+		case input::key::pageDown: steps = -10.;
+			break;
+		case input::key::home:
+		case input::key::end: {
+			if (const auto hook = onEdge) {
+				hook(index, event_._key == input::key::end);
+			}
+			return EventReply::consumed();
+		}
+		default: return EventResponse::eUnhandled;
+	}
+
+	if (const auto hook = onStep) {
+		hook(index, steps);
+	}
+	return EventReply::consumed();
 }
 
 SharedPtr<uikit::SliderTrack> uikit::makeSliderTrack(ref<const SliderTrackNames> names_, const u32 handles_) {

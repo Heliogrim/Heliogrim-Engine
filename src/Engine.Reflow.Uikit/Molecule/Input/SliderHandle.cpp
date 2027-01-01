@@ -21,7 +21,16 @@ string uikit::SliderHandle::getTag() const noexcept {
 }
 
 bool uikit::SliderHandle::isFocusable() const noexcept {
-	return not (styleStates() & InteractiveStateFlagBits::eDisable);
+	const auto track = Cast<SliderTrack>(parent());
+	return not (styleStates() & InteractiveStateFlagBits::eDisable) && (track == nullptr || not track->_locked);
+}
+
+EventReply uikit::SliderHandle::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
+	if (const auto track = Cast<SliderTrack>(parent()); track != nullptr) {
+		return track->keyDown(*this, event_);
+	}
+
+	return Surface::invokeOnKeyDown(event_);
 }
 
 EventReply uikit::SliderHandle::invokeOnBlur(ref<const FocusEvent> event_) {

@@ -30,7 +30,7 @@ namespace hg::test {
 			}
 
 			// With the default width of 112 the travel is 100, so 1 px is 0.01
-			void slider(const f32 width_ = 112.F, const f32 padding_ = 0.F) {
+			void slider(const f32 width_ = 112.F, const f32 padding_ = 0.F, const u32 handles_ = 1u) {
 
 				track = makeSliderTrack(
 					{
@@ -40,7 +40,7 @@ namespace hg::test {
 						.handle = UikitComponentNames::sliderHandle,
 						.handleMixed = UikitComponentNames::sliderHandleMixed
 					},
-					1u
+					handles_
 				);
 				track->onMove = [this](const u32 handle_, const f64 position_, const InputChangePhase phase_) {
 					sent.emplace_back(Sent { handle_, position_, phase_ });
@@ -48,6 +48,22 @@ namespace hg::test {
 
 				provider = make_sptr<ThemeProvider>();
 				mountThemed(track, sliderTheme(width_, padding_));
+			}
+
+			// Focus by a press on the handle at 0, which sends nothing
+			void focusHandle() {
+				pressAt(xAt(0.));
+				releaseAt(xAt(0.));
+			}
+
+			// The handle a drag of 10 px from x_ moves
+			[[nodiscard]] Opt<u32> picked(const s32 x_) {
+				pressAt(x_);
+				dragAt(x_ + 10);
+				const auto index = track->dragged();
+				track->cancelDrag();
+				releaseAt(x_ + 10);
+				return index;
 			}
 
 			void expect(const u64 index_, const f64 position_, const InputChangePhase phase_) const {
@@ -200,6 +216,45 @@ namespace hg::test {
 		EXPECT_EQ(sent.size(), 2u);
 	}
 
+	TEST_F(SliderTrack, DisableByTheCancelOfALostReleaseTakesNoPress) {
+		slider();
+		pressAt(xAt(0.5));
+		track->onMove = [this](const u32, const f64, const InputChangePhase phase_) {
+			if (phase_ == InputChangePhase::eCancel) {
+				track->setStyleState(InteractiveStateFlagBits::eDisable, true);
+
+			} else {
+				ADD_FAILURE() << "a new drag";
+			}
+		};
+
+		pressAt(xAt(0.8));
+
+		EXPECT_EQ(track->dragged(), None);
+		EXPECT_EQ(track->position(0u), 0.);
+	}
+
+	TEST_F(SliderTrack, ALostReleaseWhoseCancelRemovesTheTrackTakesNoPress) {
+		slider();
+		pressAt(xAt(0.5));
+		sent.clear();
+		const auto outside = xAt(0.8);
+		const auto at = midY();
+		track->onMove = [this](const u32 handle_, const f64 position_, const InputChangePhase phase_) {
+			sent.emplace_back(Sent { handle_, position_, phase_ });
+			if (phase_ == InputChangePhase::eCancel) {
+				provider->setChild(make_sptr<ThemeProvider>());
+			}
+		};
+
+		// The test still holds the removed track
+		::hg::discard = mouse(outside, at, true, ::hg::engine::input::mouse::left);
+
+		ASSERT_EQ(sent.size(), 1u);
+		expect(0u, 0., InputChangePhase::eCancel);
+		EXPECT_FALSE(track->isDragging());
+	}
+
 	TEST_F(SliderTrack, DisableSurvivesAHandlerThatDropsTheTrack) {
 		slider();
 		pressAt(xAt(0.5));
@@ -207,7 +262,8 @@ namespace hg::test {
 		const auto handle = track->handle(0u);
 		const auto dropped = WeakPtr<uikit::SliderTrack> { track };
 		const auto raw = track.get();
-		track->onMove = [this](const u32, const f64, const InputChangePhase) {
+		track->onMove = [this, handle](const u32, const f64, const InputChangePhase) {
+			EXPECT_TRUE(handle->styleStates() & InteractiveStateFlagBits::eDisable);
 			provider->setChild(make_sptr<ThemeProvider>());
 			track.reset();
 		};
@@ -228,6 +284,10 @@ namespace hg::test {
 			{
 				"disable",
 				[](uikit::SliderTrack& track_) { track_.setStyleState(InteractiveStateFlagBits::eDisable, true); }
+			},
+			{
+				"locked",
+				[](uikit::SliderTrack& track_) { track_.setLocked(true); }
 			}
 		};
 
@@ -302,6 +362,240 @@ namespace hg::test {
 		track->setFill(0u, std::numeric_limits<f64>::quiet_NaN(), 0.5);
 		tick(window);
 		EXPECT_EQ(fill->getLayoutState().layoutOffset.x, left);
+	}
+
+	TEST_F(SliderTrack, KeysReportSteps) {
+		slider(112.F, 0.F, 2u);
+		track->setPosition(1u, 1.);
+		tick(window);
+		focusHandle();
+
+		auto steps = Vector<f64> {};
+		auto edges = Vector<bool> {};
+		track->onStep = [&steps](const u32, const f64 steps_) {
+			steps.emplace_back(steps_);
+		};
+		track->onEdge = [&edges](const u32, const bool upper_) {
+			edges.emplace_back(upper_);
+		};
+
+		struct Row {
+			u32 key;
+			u16 modifier;
+			f64 steps;
+		};
+		namespace key_code = ::hg::engine::input::key;
+		namespace mod = ::hg::engine::input::mod;
+		constexpr auto rows = std::array {
+			Row { key_code::right, 0u, 1. },
+			Row { key_code::left, 0u, -1. },
+			Row { key_code::up, mod::shift, 0.1 },
+			Row { key_code::down, mod::ctrl, -10. },
+			Row { key_code::pageUp, 0u, 10. },
+			Row { key_code::pageUp, mod::ctrl, 10. },
+			Row { key_code::pageDown, mod::shift, -10. }
+		};
+
+		for (const auto& row : rows) {
+			steps.clear();
+			key(row.key, row.modifier);
+			ASSERT_EQ(steps.size(), 1u) << row.key;
+			EXPECT_EQ(steps[0u], row.steps) << row.key;
+		}
+
+		steps.clear();
+		key(key_code::home);
+		key(key_code::end);
+		EXPECT_EQ(edges, (Vector<bool> { false, true }));
+
+		EXPECT_EQ(key(key_code::a).response, EventResponse::eUnhandled);
+		// Tab passes through to the next handle
+		key(key_code::tab);
+		EXPECT_TRUE(track->handle(1u)->styleStates() & InteractiveStateFlagBits::eFocus);
+		EXPECT_TRUE(steps.empty());
+	}
+
+	TEST_F(SliderTrack, EscapePutsTheStartBack) {
+		slider();
+		focusHandle();
+
+		auto steps = 0u;
+		track->onStep = [&steps](const u32, const f64) {
+			++steps;
+		};
+
+		// Escape before the threshold ends the gesture without an event
+		pressAt(xAt(0.));
+		key(::hg::engine::input::key::escape);
+		EXPECT_TRUE(sent.empty());
+		EXPECT_EQ(router.captured(), nullptr);
+
+		// Before the threshold
+		pressAt(xAt(0.));
+		key(::hg::engine::input::key::right);
+		EXPECT_EQ(steps, 0u);
+		releaseAt(xAt(0.));
+
+		pressAt(xAt(0.5));
+		key(::hg::engine::input::key::right);
+		EXPECT_EQ(steps, 0u);
+
+		key(::hg::engine::input::key::escape);
+		ASSERT_EQ(sent.size(), 2u);
+		expect(1u, 0., InputChangePhase::eCancel);
+		EXPECT_EQ(track->position(0u), 0.);
+		EXPECT_EQ(router.captured(), nullptr);
+
+		key(::hg::engine::input::key::right);
+		EXPECT_EQ(steps, 1u);
+	}
+
+	TEST_F(SliderTrack, BoundsStopTheDrag) {
+		slider();
+		track->setPosition(0u, 0.5);
+		track->setBounds(0u, 0., 0.6);
+		tick(window);
+
+		pressAt(xAt(0.5));
+		dragAt(xAt(0.5) + 30);
+		releaseAt(xAt(0.5) + 30);
+		expect(0u, 0.6, InputChangePhase::eLive);
+		expect(1u, 0.6, InputChangePhase::eCommit);
+
+		// The jump stops there too, a position set by code does not
+		sent.clear();
+		track->setPosition(0u, 0.2);
+		tick(window);
+		pressAt(xAt(0.9));
+		expect(0u, 0.6, InputChangePhase::eLive);
+		releaseAt(xAt(0.9));
+
+		// A jump beyond the bound leaves the handle there until the pointer is back
+		sent.clear();
+		track->setPosition(0u, 0.2);
+		tick(window);
+		pressAt(xAt(0.8));
+		expect(0u, 0.6, InputChangePhase::eLive);
+		dragAt(xAt(0.7));
+		EXPECT_EQ(sent.size(), 1u);
+		dragAt(xAt(0.5));
+		expect(1u, 0.5, InputChangePhase::eLive);
+		releaseAt(xAt(0.5));
+
+		track->setPosition(0u, 0.8);
+		EXPECT_EQ(track->position(0u), 0.8);
+	}
+
+	TEST_F(SliderTrack, EqualHandlesArePickedByTheSide) {
+		slider(112.F, 0.F, 2u);
+		track->setPosition(0u, 0.5);
+		track->setPosition(1u, 0.5);
+		tick(window);
+		const auto centre = xAt(0.5);
+
+		EXPECT_EQ(picked(centre - 4).value(), 0u);
+		track->setPosition(0u, 0.5);
+		EXPECT_EQ(picked(centre + 4).value(), 1u);
+		track->setPosition(1u, 0.5);
+		EXPECT_EQ(picked(centre).value(), 1u);
+		track->setPosition(1u, 0.5);
+
+		// No room upwards for the high one
+		track->setBounds(1u, 0., 0.5);
+		EXPECT_EQ(picked(centre).value(), 0u);
+		EXPECT_EQ(picked(centre + 4).value(), 0u);
+
+		// No room downwards for the low one
+		track->setBounds(0u, 0.5, 1.);
+		track->setBounds(1u, 0., 1.);
+		EXPECT_EQ(picked(centre - 4).value(), 1u);
+
+		// Positions that differ by rounding only share a centre
+		track->setBounds(0u, 0., 1.);
+		track->setPosition(0u, 0.3);
+		track->setPosition(1u, 0.1 + 0.1 + 0.1);
+		tick(window);
+		EXPECT_EQ(picked(xAt(0.3) + 4).value(), 1u);
+	}
+
+	TEST_F(SliderTrack, MixedSwapsTheHandleStyle) {
+		slider();
+		const auto handle = track->handle(0u);
+
+		track->setMixed(0u, true);
+		EXPECT_EQ(handle->component, UikitComponentNames::sliderHandleMixed);
+
+		track->setMixed(0u, false);
+		EXPECT_EQ(handle->component, UikitComponentNames::sliderHandle);
+	}
+
+	TEST_F(SliderTrack, LockEndsTheDrag) {
+		slider();
+
+		pressAt(xAt(0.5));
+		track->setLocked(true);
+		ASSERT_EQ(sent.size(), 2u);
+		expect(1u, 0., InputChangePhase::eCancel);
+		releaseAt(xAt(0.5));
+
+		// As on a disabled input, the focus stays and the keys do nothing
+		EXPECT_TRUE(track->handle(0u)->styleStates() & InteractiveStateFlagBits::eFocus);
+		pressAt(xAt(0.5));
+		releaseAt(xAt(0.5));
+		EXPECT_EQ(sent.size(), 2u);
+
+		auto steps = 0u;
+		track->onStep = [&steps](const u32, const f64) {
+			++steps;
+		};
+		key(::hg::engine::input::key::right);
+		EXPECT_EQ(steps, 0u);
+
+		router.blur(window);
+		key(::hg::engine::input::key::tab);
+		EXPECT_FALSE(track->handle(0u)->styleStates() & InteractiveStateFlagBits::eFocus);
+
+		track->setLocked(false);
+		key(::hg::engine::input::key::tab);
+		EXPECT_TRUE(track->handle(0u)->styleStates() & InteractiveStateFlagBits::eFocus);
+	}
+
+	TEST_F(SliderTrack, DropInsideAHandlerIsSafe) {
+		auto dropped = WeakPtr<uikit::SliderTrack> {};
+		const auto drop = [this, &dropped] {
+			dropped = track;
+			provider->setChild(make_sptr<ThemeProvider>());
+			track.reset();
+			// The handle and the router hold the track while it handles the key
+			EXPECT_FALSE(dropped.expired());
+		};
+
+		slider();
+		focusHandle();
+		track->onStep = [drop](const u32, const f64) {
+			drop();
+		};
+		key(::hg::engine::input::key::right);
+		EXPECT_EQ(track, nullptr);
+		EXPECT_TRUE(dropped.expired());
+
+		slider();
+		focusHandle();
+		track->onEdge = [drop](const u32, const bool) {
+			drop();
+		};
+		key(::hg::engine::input::key::end);
+		EXPECT_EQ(track, nullptr);
+		EXPECT_TRUE(dropped.expired());
+
+		// Last, the press leaves its capture behind
+		slider();
+		track->onMove = [drop](const u32, const f64, const InputChangePhase) {
+			drop();
+		};
+		pressAt(xAt(0.5));
+		EXPECT_EQ(track, nullptr);
+		EXPECT_TRUE(dropped.expired());
 	}
 
 	TEST_F(SliderTrack, OtherMouseButtonsDoNothing) {

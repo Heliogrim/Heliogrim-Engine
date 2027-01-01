@@ -30,6 +30,8 @@ static_assert(input::key::backspace == SDLK_BACKSPACE);
 static_assert(input::key::del == SDLK_DELETE);
 static_assert(input::key::home == SDLK_HOME);
 static_assert(input::key::end == SDLK_END);
+static_assert(input::key::pageUp == SDLK_PAGEUP);
+static_assert(input::key::pageDown == SDLK_PAGEDOWN);
 static_assert(input::key::f6 == SDLK_F6);
 static_assert(input::key::a == SDLK_A);
 static_assert(input::key::c == SDLK_C);
