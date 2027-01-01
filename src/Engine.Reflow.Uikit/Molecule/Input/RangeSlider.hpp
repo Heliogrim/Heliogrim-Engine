@@ -61,6 +61,8 @@ namespace hg::engine::reflow::uikit {
 		/** Of one end, 0 is the low one. */
 		void setMixed(const u32 handle_, const bool mixed_);
 
+		[[nodiscard]] bool isEndMixed(const u32 handle_) const noexcept { return _mixedEnds[handle_]; }
+
 		/** value() minus the value at the start of the gesture, for a multi-select commit. */
 		[[nodiscard]] value_type gestureDelta() const noexcept;
 
