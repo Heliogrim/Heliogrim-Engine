@@ -23,6 +23,10 @@ math::fvec3 DirectionalLightModel::getLightDirection() const noexcept {
 	return origin->getDirection().rotated(math::vec3_down).normalized();
 }
 
+math::fvec3 DirectionalLightModel::getLuminance() const noexcept {
+	return Cast<DirectionalLightComponent>(owner())->getLuminance();
+}
+
 void DirectionalLightModel::create(const ptr<render::RenderSceneSystem> system_) {
 
 	auto origin = Cast<DirectionalLightComponent>(owner());

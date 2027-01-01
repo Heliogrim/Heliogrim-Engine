@@ -63,6 +63,8 @@ namespace {
 		ref<const engine::graphics::material::Material> material_,
 		const u16 slot_
 	);
+
+	[[nodiscard]] nmpt<const engine::graphics::scene::DirectionalLightModel> findSun(ref<engine::render::RenderSceneRegistry> registry_);
 }
 
 SceneViewSource::SceneViewSource(sptr<graphics::Device> device_) :
@@ -160,13 +162,10 @@ void SceneViewSource::fill(
 
 	auto& registry = system->getRegistry();
 	// a scene without a directional light gets no direct light by design; new levels take their sun from the editor template (add_default_light)
-	auto sun = ptr<const graphics::scene::DirectionalLightModel> {};
-	registry.forEach<graphics::scene::DirectionalLightModel>(
-		[&frame, &sun](const graphics::scene::DirectionalLightModel& model_) {
-			frame.inputs.lightDirection = model_.getLightDirection();
-			sun = std::addressof(model_);
-		}
-	);
+	const auto sun = findSun(registry);
+	if (sun != nullptr) {
+		frame.inputs.lightDirection = sun->getLightDirection();
+	}
 
 	auto buffers = Vector<std::pair<graphics::VertexBufferView, graphics::IndexBufferView>> {};
 	auto instances = Vector<std::pair<u32, EffectRef>> {};
@@ -591,5 +590,28 @@ namespace {
 				.serial = texture->serial()
 			}
 		);
+	}
+
+	nmpt<const engine::graphics::scene::DirectionalLightModel> findSun(ref<engine::render::RenderSceneRegistry> registry_) {
+		using Light = engine::graphics::scene::DirectionalLightModel;
+
+		auto lights = Vector<nmpt<const Light>> {};
+		registry_.forEach<Light>(
+			[&lights](const Light& model_) {
+				if (not model_.markedAsDeleted() && model_._sceneLightIndex < maxSceneLights) {
+					lights.push_back(std::addressof(model_));
+				}
+			}
+		);
+		if (lights.empty()) {
+			return nullptr;
+		}
+
+		// the light grid keeps only the directional lights in the lowest slots
+		std::ranges::sort(lights, {}, [](const auto& light_) { return light_->_sceneLightIndex; });
+		const auto kept = std::span { lights }.first(std::min<size_t>(lights.size(), maxDirectionalLights));
+
+		const auto brightness = [](const auto& light_) { return light_->getLuminance().dot(math::fvec3 { .2126F, .7152F, .0722F }); };
+		return *std::ranges::max_element(kept, {}, brightness);
 	}
 }

@@ -601,3 +601,77 @@ TEST_F(EditorSceneBoot, SceneViewSourceFillsSunShadow) {
 	system->cleanup();
 	system.reset();
 }
+
+TEST_F(EditorSceneBoot, TheBrightestKeptLightCastsTheShadows) {
+	// in slots 4 to 0; slot 4 is past the four the grid keeps, and blue 8 is darker to the eye than white 3
+	const auto luminances = std::array {
+		math::fvec3 { 9.F, 9.F, 9.F }, math::fvec3 { 3.F, 3.F, 3.F }, math::fvec3 { 0.F, 0.F, 8.F }, math::fvec3 { 3.F, 3.F, 3.F },
+		math::fvec3 { 1.F, 1.F, 1.F }
+	};
+
+	auto lights = Vector<DirectionalLightComponent> {};
+	lights.reserve(luminances.size());
+	auto batch = Vector<ptr<SceneComponent>> {};
+
+	for (const auto& luminance : luminances) {
+		auto& light = lights.emplace_back(ComponentGuid {}, CachedActorPointer {}, nullptr);
+		light.setLuminance(luminance);
+		light.setDirection({ 0.2F * static_cast<float>(lights.size()), 0.F, 0.F });
+		batch.push_back(std::addressof(light));
+	}
+
+	auto system = make_uptr<render::RenderSceneSystem>();
+	system->prepare();
+	auto& rss = system->getRegistry();
+	rss.addTypeMapping<StaticGeometryComponent, graphics::scene::StaticGeometryModel>();
+	rss.addTypeMapping<SkyboxComponent, graphics::SkyboxModel>();
+	rss.addTypeMapping<DirectionalLightComponent, graphics::scene::DirectionalLightModel>();
+
+	// the slot released last is handed out first
+	auto& pool = system->getSceneResourcePool()->lightSourcePool;
+	for (auto slot = 0uz; slot < luminances.size(); ++slot) {
+		ASSERT_EQ(pool.acquire().instanceIndex, slot);
+	}
+	for (auto slot = 0uL; slot < luminances.size(); ++slot) {
+		pool.release(slot);
+	}
+
+	std::atomic<u32> done { 0uL };
+	onFiber(
+		[&] {
+			system->add(lights.front().getMetaClass(), batch);
+			system->update({});
+			++done;
+		}
+	);
+	ASSERT_TRUE(eventually(done, 1uL));
+
+	graphics::scene::SceneView view { nullptr, system.get() };
+	view.updateProjection(FixedCamera {}.projection);
+	view.updateView(math::Location { 0.F, 0.F, -5.F }, math::Rotator {});
+
+	SceneViewSource source { device() };
+	ImportMap imports {};
+	Settings settings {};
+	source.fill(targetKey, view, imports, settings);
+
+	const auto& inputs = *source.inputs();
+	const auto expectSun = [&](const u32 slot_, ref<const DirectionalLightComponent> light_) {
+		const auto expected = light_.getDirection().rotated(math::vec3_down).normalized();
+		EXPECT_EQ(inputs.sunShadow.lightSlot, slot_);
+		EXPECT_FLOAT_EQ(inputs.lightDirection.x, expected.x);
+		EXPECT_FLOAT_EQ(inputs.lightDirection.y, expected.y);
+		EXPECT_FLOAT_EQ(inputs.lightDirection.z, expected.z);
+	};
+	expectSun(1uL, lights[3uz]);
+
+	// before the postprocess the registry still holds the removed light
+	const auto removal = std::array<ptr<const SceneComponent>, 1uz> { std::addressof(lights[3uz]) };
+	system->remove(lights.front().getMetaClass(), removal);
+	source.fill(targetKey, view, imports, settings);
+	expectSun(4uL, lights[0uz]);
+
+	source.settleUploads();
+	system->clear();
+	system->cleanup();
+}

@@ -29,6 +29,8 @@ namespace hg::engine::graphics::scene {
 	public:
 		[[nodiscard]] math::fvec3 getLightDirection() const noexcept;
 
+		[[nodiscard]] math::fvec3 getLuminance() const noexcept;
+
 	public:
 		void create(const ptr<render::RenderSceneSystem> system_) override;
 
