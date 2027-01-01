@@ -17,10 +17,14 @@ namespace hg::engine::reflow::uikit {
 		SearchField(
 			mref<SharedPtr<engine::reflow::uikit::Stack>> content_,
 			mref<SharedPtr<engine::reflow::uikit::Text>> text_,
+			SharedPtr<engine::reflow::uikit::Text> trailing_,
 			const StringView textKey_
 		);
 
 		~SearchField() override;
+
+	private:
+		SharedPtr<engine::reflow::uikit::Text> _trailing;
 
 	public:
 		// Called with the whole text after every edit; may destroy the field
@@ -30,6 +34,9 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] string getTag() const noexcept override;
 
 		void clear();
+
+		/* A text at the right end, for a total. */
+		void setTrailing(const StringView text_);
 
 		void disable() override;
 

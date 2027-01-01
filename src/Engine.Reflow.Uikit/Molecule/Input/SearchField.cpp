@@ -15,9 +15,11 @@ using namespace hg;
 SearchField::SearchField(
 	mref<SharedPtr<uikit::Stack>> content_,
 	mref<SharedPtr<uikit::Text>> text_,
+	SharedPtr<uikit::Text> trailing_,
 	const StringView textKey_
 ) :
-	InheritMeta(hg::move(content_), hg::move(text_), textKey_) {}
+	InheritMeta(hg::move(content_), hg::move(text_), textKey_),
+	_trailing(hg::move(trailing_)) {}
 
 SearchField::~SearchField() = default;
 
@@ -36,6 +38,10 @@ void SearchField::clear() {
 	settleStatus(InputControlStatus::eValid);
 
 	report();
+}
+
+void SearchField::setTrailing(const StringView text_) {
+	_trailing->setText(string { text_ });
 }
 
 void SearchField::disable() {
@@ -96,7 +102,9 @@ SharedPtr<SearchField> uikit::makeSearchField(String placeholder_, SharedPtr<Wid
 	const auto content = make_sptr<uikit::Stack>(ReflowClassList { UikitComponentNames::fieldHost });
 	auto text = make_sptr<uikit::Text>(ReflowClassList { UikitComponentNames::fieldText }, nullptr);
 
-	auto result = make_sptr<SearchField>(clone(content), clone(text), UikitComponentNames::fieldText);
+	auto trailing = make_sptr<uikit::Text>(ReflowClassList { UikitComponentNames::searchTrailing }, nullptr);
+
+	auto result = make_sptr<SearchField>(clone(content), clone(text), clone(trailing), UikitComponentNames::fieldText);
 	content->setParent(result);
 
 	// The icon stands after the field's padding, the text a gap behind it
@@ -112,7 +120,7 @@ SharedPtr<SearchField> uikit::makeSearchField(String placeholder_, SharedPtr<Wid
 		leadPad = UikitComponentNames::fieldGap;
 	}
 
-	uikit::buildFieldContent(*result, *content, hg::move(text), nullptr, hg::move(leading), false, leadPad);
+	uikit::buildFieldContent(*result, *content, hg::move(text), hg::move(trailing), hg::move(leading), false, leadPad);
 	result->setPlaceholder(hg::move(placeholder_));
 
 	return result;
