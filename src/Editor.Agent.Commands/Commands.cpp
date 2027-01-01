@@ -67,6 +67,9 @@ void hg::editor::agent::registerCommands(ref<CommandRegistry> registry_) {
 	registerDescribeCommand(registry_);
 	registerRefsFromCommand(registry_);
 	registerRefsToCommand(registry_);
+	registerValidateCommand(registry_);
+	registerProblemsCommand(registry_);
+	registerFixListCommand(registry_);
 }
 
 /**/

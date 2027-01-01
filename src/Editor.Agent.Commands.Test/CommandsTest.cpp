@@ -6,15 +6,20 @@
 
 import Editor.Agent;
 import Editor.Agent.Commands;
+import Editor.Agent.Protocol;
 import Engine.Common;
 import Engine.Core;
+import Engine.Diagnostics;
 import std;
 
 using namespace hg::editor::agent;
+using namespace hg::engine;
 using namespace hg;
 
 namespace {
 	[[nodiscard]] RunResult run(const std::span<const StringView> tokens_);
+
+	[[nodiscard]] ObjectDiagnostic diagnosticOf(String id_, String message_);
 }
 
 namespace hg::test {
@@ -149,11 +154,98 @@ namespace hg::test {
 		EXPECT_EQ(typeName(known), "Texture");
 		EXPECT_EQ(typeName(unknown), std::format("{}", unknown.data));
 	}
+
+	TEST(AgentCommands, ReadCommandsRejectBadUsage) {
+
+		const StringView noId[] { "refs-from" };
+		const StringView low[] { "refs-to", "x", "--limit", "0" };
+		const StringView high[] { "problems", "--limit", "501" };
+		const StringView fixNoId[] { "fix-list" };
+
+		const auto first = run(noId);
+		const auto second = run(low);
+		const auto third = run(high);
+		const auto fourth = run(fixNoId);
+
+		EXPECT_EQ(first.exit, 2) << first.err;
+		EXPECT_EQ(second.exit, 2) << second.err;
+		EXPECT_EQ(third.exit, 2) << third.err;
+		EXPECT_EQ(fourth.exit, 2) << fourth.err;
+	}
+
+	TEST(AgentCommands, ReadCommandsFailWithoutAScene) {
+
+		constexpr auto id = StringView { "00000000-0000-0000-0000-000000000001" };
+		const StringView refsFrom[] { "refs-from", id };
+		const StringView refsTo[] { "refs-to", id };
+		const StringView validate[] { "validate" };
+		const StringView problems[] { "problems" };
+		const StringView fixList[] { "fix-list", id };
+
+		for (const auto& tokens : {
+			std::span<const StringView> { refsFrom },
+			std::span<const StringView> { refsTo },
+			std::span<const StringView> { validate },
+			std::span<const StringView> { problems },
+			std::span<const StringView> { fixList }
+		}) {
+			const auto result = run(tokens);
+
+			EXPECT_EQ(result.exit, 1) << tokens.front() << result.err;
+			EXPECT_NE(result.err, "") << tokens.front();
+			EXPECT_EQ(result.out, "") << tokens.front();
+		}
+	}
+
+	TEST(AgentDiagnostics, ProblemsAreSortedByIdAndPaged) {
+
+		auto entries = Vector<ObjectDiagnostic> {};
+		entries.push_back(diagnosticOf("b", "third"));
+		entries.push_back(diagnosticOf("a", "second"));
+		entries.push_back(diagnosticOf("a", "first"));
+		auto first = CommandOutput {};
+		auto second = CommandOutput {};
+
+		writeProblems(first, entries, "", 1u);
+		writeProblems(second, entries, "a#000000", 1u);
+
+		EXPECT_NE(first.toText().find("first"), String::npos) << first.toText();
+		EXPECT_EQ(first.toText().find("second"), String::npos) << first.toText();
+		EXPECT_NE(second.toText().find("second"), String::npos) << second.toText();
+		EXPECT_EQ(second.toText().find("third"), String::npos) << second.toText();
+	}
+
+	TEST(AgentDiagnostics, FixesAreListedWithoutTheirValues) {
+
+		auto fix = diag::Fix {};
+		fix.title = "rename the field";
+		fix.recordEdits.push_back({ {}, "private value" });
+		auto entries = Vector<ObjectDiagnostic> {};
+		entries.push_back({
+			"a",
+			diag::Diagnostic::error(codes::agt("not-run"), "broken").fix(std::move(fix))
+		});
+		auto out = CommandOutput {};
+
+		writeFixes(out, entries, "", 50u);
+
+		const auto text = out.toText();
+		EXPECT_NE(text.find("rename the field"), String::npos) << text;
+		EXPECT_NE(text.find("1 record edits"), String::npos) << text;
+		EXPECT_EQ(text.find("private value"), String::npos) << text;
+	}
 }
 
 /**/
 
 namespace {
+	ObjectDiagnostic diagnosticOf(String id_, String message_) {
+		return {
+			std::move(id_),
+			diag::Diagnostic::error(codes::agt("not-run"), std::move(message_))
+		};
+	}
+
 	RunResult run(const std::span<const StringView> tokens_) {
 		auto registry = CommandRegistry {
 			[](ref<const std::function<void()>> closure_) { closure_(); },
