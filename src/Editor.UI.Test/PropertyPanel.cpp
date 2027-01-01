@@ -397,6 +397,31 @@ namespace hg::test {
 		EXPECT_TRUE(isClosed(advancedOf(cameraSection())));
 	}
 
+	TEST_F(FoldMemory, AllSetAtOnceAreRememberedForTheSameType) {
+		const auto first = spawnActor<HierarchyComponent, CameraComponent>();
+		const auto second = spawnActor<HierarchyComponent, CameraComponent>();
+		select(first);
+		const auto& registry = controller->getView().sections;
+
+		registry->setAllCollapsed(true);
+		EXPECT_EQ(closed(), std::vector<bool>(sections().size(), true));
+		EXPECT_TRUE(isClosed(advancedOf(cameraSection())));
+
+		clearSelection();
+		select(second);
+		EXPECT_EQ(closed(), std::vector<bool>(sections().size(), true));
+		EXPECT_TRUE(isClosed(advancedOf(cameraSection())));
+
+		registry->setAllCollapsed(false);
+		EXPECT_EQ(closed(), std::vector<bool>(sections().size(), false));
+		EXPECT_FALSE(isClosed(advancedOf(cameraSection())));
+
+		clearSelection();
+		select(first);
+		EXPECT_EQ(closed(), std::vector<bool>(sections().size(), false));
+		EXPECT_FALSE(isClosed(advancedOf(cameraSection())));
+	}
+
 	TEST_F(FoldMemory, ClearingTheSelectionKeepsIt) {
 		const auto actor = spawnActor<HierarchyComponent>();
 		select(actor);

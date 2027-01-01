@@ -22,4 +22,9 @@ namespace hg::editor::ui {
 		/* The Advanced fold of the section, not the section itself. */
 		bool advanced = false;
 	};
+
+	[[nodiscard]] inline FoldKey advancedKeyOf(FoldKey key_) {
+		key_.advanced = true;
+		return key_;
+	}
 }
