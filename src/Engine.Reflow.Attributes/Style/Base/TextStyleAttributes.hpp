@@ -28,6 +28,7 @@ namespace hg::engine::reflow {
 			/* Alpha 0 means not drawn */
 			inline constexpr static auto caretColor = "caretColor"sv;
 			inline constexpr static auto selectionColor = "selectionColor"sv;
+			inline constexpr static auto highlightColor = "highlightColor"sv;
 		};
 
 		struct TextEllipse {
@@ -47,7 +48,8 @@ namespace hg::engine::reflow {
 			NamedAttribute<attr::TextStyle::textWrap, StyleAttribute<ReflowWrap, ReflowPhase::eLayout>>,
 			NamedAttribute<attr::TextStyle::color, StyleAttribute<color>>,
 			NamedAttribute<attr::TextStyle::caretColor, StyleAttribute<color>>,
-			NamedAttribute<attr::TextStyle::selectionColor, StyleAttribute<color>>
+			NamedAttribute<attr::TextStyle::selectionColor, StyleAttribute<color>>,
+			NamedAttribute<attr::TextStyle::highlightColor, StyleAttribute<color>>
 		> {
 		using StyleAttributes::StyleAttributes;
 	};

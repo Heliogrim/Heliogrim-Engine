@@ -417,6 +417,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		theme.addComponentStyle(Names::segmentItem, ::hg::move(item));
 
 		auto segmentText = text(font_, t.type.base, TextAlign::eMiddleCenter, n.n10, 1uL, ReflowWrap::eNoWrap);
+		segmentText.text.with<attr::TextStyle::highlightColor>(withAlpha(t.frost.v500, 0.22F));
 		fixedSize(segmentText, None, itemHeight);
 		segmentText.states.emplace_back(textLayer(StyleStates { eHover }, n.n11));
 		segmentText.states.emplace_back(textLayer(StyleStates { eSelected }, n.n12));
@@ -779,6 +780,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 			style.box.with<attr::BoxLayout::padding>(Padding { 0.F });
 			style.text.with<attr::TextStyle::caretColor>(t.frost.v500);
 			style.text.with<attr::TextStyle::selectionColor>(withAlpha(t.frost.v500, 0.30F));
+			style.text.with<attr::TextStyle::highlightColor>(withAlpha(t.frost.v500, 0.22F));
 			style.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eDisable }, dimmed(color_)));
 			return style;
 		};
@@ -875,6 +877,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		theme.addComponentStyle(Names::unitFieldFill, ::hg::move(unitFill));
 
 		auto label = text(font_, t.type.base, TextAlign::eMiddleLeft, n.n10, attr::TextEllipse::end, ReflowWrap::eNoWrap);
+		label.text.with<attr::TextStyle::highlightColor>(withAlpha(t.frost.v500, 0.22F));
 		// The same above as below, so that the label stays centred
 		label.box.with<attr::BoxLayout::padding>(Padding { 0.F, sz.fieldTextDescent, 0.F, sz.fieldTextDescent });
 		label.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eSelected }, n.n12));
@@ -1272,7 +1275,10 @@ namespace {
 		const ReflowWrap wrap_
 	) {
 		auto style = ComponentStyle {};
-		style.text = StyleRule<TextStyleAttributes>::full(TextStyleAttributes { font_, size_, 1.F, align_, ellipsis_, wrap_, color_, engine::color { 0.F, 0.F, 0.F, 0.F }, engine::color { 0.F, 0.F, 0.F, 0.F } });
+		const auto none = engine::color { 0.F, 0.F, 0.F, 0.F };
+		style.text = StyleRule<TextStyleAttributes>::full(
+			TextStyleAttributes { font_, size_, 1.F, align_, ellipsis_, wrap_, color_, none, none, none }
+		);
 
 		return style;
 	}

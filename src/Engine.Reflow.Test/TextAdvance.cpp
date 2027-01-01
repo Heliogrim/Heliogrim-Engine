@@ -161,4 +161,85 @@ namespace hg::test {
 		EXPECT_GE(100.F - scroll, 0.F);
 		EXPECT_LE(100.F - scroll, 30.F);
 	}
+
+	static f32 evenAdvance(const u32) {
+		return 10.F;
+	}
+
+	[[nodiscard]] static std::vector<std::pair<f32, f32>> matchesOf(const StringView line_, const StringView part_) {
+
+		auto spans = std::vector<std::pair<f32, f32>> {};
+		const auto has = visitMatches(
+			line_,
+			part_,
+			evenAdvance,
+			[&spans](const std::pair<f32, f32> span_) { spans.emplace_back(span_); }
+		);
+
+		EXPECT_EQ(has, not spans.empty());
+		return spans;
+	}
+
+	TEST(TextAdvance, VisitMatchesFindsEveryOccurrence) {
+		using span = std::pair<f32, f32>;
+		EXPECT_EQ(matchesOf("Mat mat", "MAT"), (std::vector<span> { { 0.F, 30.F }, { 40.F, 70.F } }));
+	}
+
+	TEST(TextAdvance, VisitMatchesWithoutAPartIsFalse) {
+		ASSERT_EQ(matchesOf("Material", "mat").size(), 1uz);
+		EXPECT_TRUE(matchesOf("Material", "").empty());
+		EXPECT_TRUE(matchesOf("Material", "xyz").empty());
+	}
+
+	TEST(TextAdvance, VisitMatchesCountsCodePoints) {
+		using span = std::pair<f32, f32>;
+		EXPECT_EQ(matchesOf("\u00B0ab", "b"), (std::vector<span> { { 20.F, 30.F } }));
+	}
+
+	TEST(TextAdvance, MarkKeepsItsEdge) {
+		using span = std::pair<f32, f32>;
+		EXPECT_EQ(markSpanX({ 0.F, 10.F }, 0.F, 50.F), (span { -1.F, 11.F }));
+		EXPECT_EQ(markSpanX({ 40.F, 50.F }, 0.F, 50.F), (span { 39.F, 51.F }));
+	}
+
+	TEST(TextAdvance, MarkFollowsTheShift) {
+		using span = std::pair<f32, f32>;
+		EXPECT_EQ(markSpanX({ 0.F, 30.F }, 35.F, 100.F), (span { 34.F, 66.F }));
+	}
+
+	TEST(TextAdvance, MarkOutsideIsEmpty) {
+
+		const auto inside = markSpanX({ 60.F, 70.F }, -20.F, 50.F);
+		ASSERT_LT(inside.first, inside.second);
+
+		const auto outside = markSpanX({ 60.F, 70.F }, 0.F, 50.F);
+		EXPECT_EQ(outside.first, outside.second);
+
+		const auto before = markSpanX({ 0.F, 10.F }, -20.F, 50.F);
+		EXPECT_EQ(before.first, before.second);
+	}
+
+	TEST(TextAdvance, TouchingMatchesMakeOneSpan) {
+
+		using span = std::pair<f32, f32>;
+		EXPECT_EQ(matchesOf("aaaa", "aa"), (std::vector<span> { { 0.F, 40.F } }));
+		EXPECT_EQ(matchesOf("aa aa", "aa"), (std::vector<span> { { 0.F, 20.F }, { 30.F, 50.F } }));
+	}
+
+	TEST(TextAdvance, CutPartMarksTheEllipsis) {
+
+		using span = std::pair<f32, f32>;
+		const auto cut = ellipsize("Material", false, 50.F, evenAdvance);
+
+		const auto marksOf = [&cut](const StringView part_) {
+			auto spans = std::vector<span> {};
+			visitMarks(cut, "Material", part_, evenAdvance, [&spans](const span span_) { spans.emplace_back(span_); });
+			return spans;
+		};
+
+		EXPECT_EQ(marksOf("rial"), (std::vector<span> { { 40.F, 50.F } }));
+		EXPECT_EQ(marksOf("mat"), (std::vector<span> { { 0.F, 30.F } }));
+		EXPECT_TRUE(marksOf("wood").empty());
+		EXPECT_TRUE(marksOf("").empty());
+	}
 }

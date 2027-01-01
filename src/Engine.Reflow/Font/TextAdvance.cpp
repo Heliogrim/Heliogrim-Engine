@@ -91,6 +91,62 @@ std::pair<f32, f32> hg::engine::reflow::clipSpanX(const f32 x0_, const f32 x1_, 
 	return { left, std::clamp(x1_, left, width) };
 }
 
+bool hg::engine::reflow::visitMatches(
+	const StringView line_,
+	const StringView part_,
+	ref<const GlyphAdvanceFn> advance_,
+	FnRef<void(std::pair<f32, f32>)> visit_
+) {
+
+	if (part_.empty()) {
+		return false;
+	}
+
+	auto at = findIgnoringCase(line_, part_);
+	const auto found = at.has_value();
+	while (at.has_value()) {
+
+		const auto from = *at;
+		auto to = from + part_.size();
+		// Touching matches make one span, two marks would overlap
+		for (at = findIgnoringCase(line_, part_, to); at == to; at = findIgnoringCase(line_, part_, to)) {
+			to += part_.size();
+		}
+
+		visit_({ advanceTo(line_, from, advance_), advanceTo(line_, to, advance_) });
+	}
+
+	return found;
+}
+
+void hg::engine::reflow::visitMarks(
+	const StringView line_,
+	const StringView text_,
+	const StringView part_,
+	ref<const GlyphAdvanceFn> advance_,
+	FnRef<void(std::pair<f32, f32>)> visit_
+) {
+
+	// A match that was cut away is marked at the ellipsis
+	if (not visitMatches(line_, part_, advance_, visit_) && not part_.empty() && findIgnoringCase(text_, part_)) {
+		visitMatches(line_, ellipsisMark, advance_, visit_);
+	}
+}
+
+std::pair<f32, f32> hg::engine::reflow::markSpanX(
+	const std::pair<f32, f32> span_,
+	const f32 shift_,
+	const f32 width_
+) noexcept {
+
+	const auto [from, to] = clipSpanX(span_.first + shift_, span_.second + shift_, width_);
+	if (from >= to) {
+		return {};
+	}
+
+	return { from - 1.F, to + 1.F };
+}
+
 std::pair<f32, f32> hg::engine::reflow::caretSpanX(const f32 x_, const f32 width_) noexcept {
 
 	// Less than 1 px left of the box is the floored pen at column 0, which keeps the full caret

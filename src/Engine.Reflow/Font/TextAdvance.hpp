@@ -35,6 +35,33 @@ namespace hg::engine::reflow {
 	/** [x0_, x1_] clamped to [0, width_]; empty (first == second) when fully outside. */
 	[[nodiscard]] extern std::pair<f32, f32> clipSpanX(const f32 x0_, const f32 x1_, const f32 width_) noexcept;
 
+	/**
+	 * The x span of each run of matches in line_, from the start of the line.
+	 * False without one, also for an empty part.
+	 */
+	extern bool visitMatches(
+		const StringView line_,
+		const StringView part_,
+		ref<const GlyphAdvanceFn> advance_,
+		FnRef<void(std::pair<f32, f32>)> visit_
+	);
+
+	/** visitMatches on line_, which is text_ as drawn: a match that was cut away is visited at the ellipsis. */
+	extern void visitMarks(
+		const StringView line_,
+		const StringView text_,
+		const StringView part_,
+		ref<const GlyphAdvanceFn> advance_,
+		FnRef<void(std::pair<f32, f32>)> visit_
+	);
+
+	/** span_ moved by shift_, clipped to [0, width_], then 1 px wider on both sides; empty when fully outside. */
+	[[nodiscard]] extern std::pair<f32, f32> markSpanX(
+		const std::pair<f32, f32> span_,
+		const f32 shift_,
+		const f32 width_
+	) noexcept;
+
 	/** 1 px caret at x_: kept inside at x_ == width_, empty past it. */
 	[[nodiscard]] extern std::pair<f32, f32> caretSpanX(const f32 x_, const f32 width_) noexcept;
 

@@ -389,6 +389,21 @@ namespace hg::test {
 		EXPECT_EQ(style.valueOf<attr::TextStyle::fontSize>(), 13);
 	}
 
+	TEST(EditorTheme, LabelsAndValuesHaveAHighlight) {
+
+		const auto mark = editor::ui::withAlpha(editor::ui::editorTokens.frost.v500, 0.22F);
+
+		const auto components = std::array {
+			uikit::UikitComponentNames::fieldLabelText,
+			uikit::UikitComponentNames::fieldText,
+			uikit::UikitComponentNames::segmentText
+		};
+		for (const auto component : components) {
+			const auto style = resolvedText(component, {});
+			EXPECT_EQ(style.valueOf<attr::TextStyle::highlightColor>(), mark) << component;
+		}
+	}
+
 	TEST(EditorTheme, FieldTextIsN12WithEndEllipsis) {
 		const auto input = uikit::makeInputText();
 		mountThemed(input);
