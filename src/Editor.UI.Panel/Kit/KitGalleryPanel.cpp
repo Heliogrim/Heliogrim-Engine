@@ -529,6 +529,20 @@ namespace {
 
 		section_.addChild(::hg::move(row));
 
+		// The middle row is left out
+		auto column = make_sptr<FilterColumn>();
+		column->set<attr::FlexLayout::rowGap>(galleryGap);
+		for (const auto* const name : { "Location", "Rotation", "Scale" }) {
+			auto line = make_sptr<VerticalLayout>();
+			// A hidden child must not grow
+			line->set<attr::BoxLayout::heightGrow>(0.F);
+			line->addChild(makeIcon("header.search"sv, UikitComponentNames::searchIcon, section_));
+			line->addChild(makeCaption(name));
+			column->addChild(::hg::move(line));
+		}
+		column->setShown(column->children()->at(1uz), false);
+		section_.addChild(::hg::move(column));
+
 		// What a search marks: a label, a value and a match that was cut away
 		const auto add = [&section_](const StringView component_, const StringView text_, const StringView part_) {
 			auto text = make_sptr<Text>(ReflowClassList { component_ }, nullptr);
