@@ -1,10 +1,18 @@
 #pragma once
 
+#include <Editor.UI.Theme/EditorTheme.hpp>
+#include <Engine.Reflow.Test/TestWindowManager.hpp>
+#include <Heliogrim.Test/SpawnEngine.hpp>
+
 #include "FieldHost.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.ACS;
 import Engine.Common;
+import Editor.UI;
+import Editor.UI.Main;
+import Editor.UI.Panel;
+import Editor.UI.Service;
 import Engine.Input;
 import Engine.Reflect;
 import Engine.Reflow;
@@ -16,6 +24,9 @@ import Engine.Memory.Gate;
 #endif
 
 namespace hg::test {
+	namespace eui = ::hg::editor::ui;
+	using Names = ::hg::editor::ui::EditorUiComponentNames;
+
 	/* An actor in a volatile domain; the first component is its root. */
 	template <class... Components_>
 	[[nodiscard]] VolatileActor<> spawnActor() {
@@ -137,4 +148,135 @@ namespace hg::test {
 		return 0u;
 		#endif
 	}
+
+	[[nodiscard]] inline std::string titleOf(ref<const sptr<engine::reflow::Widget>> section_) {
+		const auto header = Cast<eui::FoldHeader>(childOf(section_, 0));
+		return std::string { header->titleText()->getText() };
+	}
+
+	/* The first text with the class at or below root_, null without one. */
+	[[nodiscard]] inline sptr<engine::reflow::uikit::Text> textOf(
+		ref<const sptr<engine::reflow::Widget>> root_,
+		const StringView class_
+	) {
+		auto text = Cast<engine::reflow::uikit::Text>(root_);
+		if (text != nullptr && root_->getStaticClassList().contains(class_)) {
+			return text;
+		}
+
+		for (const auto& child : *root_->children()) {
+			if (auto found = textOf(child, class_); found != nullptr) {
+				return found;
+			}
+		}
+		return nullptr;
+	}
+
+	/* A properties panel of its own over a spawned engine. */
+	class PropertyPanel : public ::testing::Test {
+	protected:
+		inline static uptr<HeliogrimApi::test_engine::SpawnEngine> _engine;
+
+		static void SetUpTestSuite() {
+			_engine = make_uptr<HeliogrimApi::test_engine::SpawnEngine>();
+		}
+
+		static void TearDownTestSuite() {
+			_engine.reset();
+		}
+
+	protected:
+		eui::EditorUiModel model;
+		uptr<eui::PropertyController> controller;
+		std::optional<FieldHost> host;
+		sptr<eui::service::PropertyService> properties;
+
+	protected:
+		void SetUp() override {
+			TestWindowManager::install();
+
+			properties = make_sptr<eui::service::PropertyService>();
+			eui::service::initPropertyService(*properties);
+			controller = eui::makeProperty({ .editorUiModel = model, .service = properties });
+
+			host.emplace();
+			host->show(controller->getView().main);
+		}
+
+		void TearDown() override {
+			host.reset();
+			controller.reset();
+			engine::reflow::WindowManager::destroy();
+		}
+
+		void select(ref<const VolatileActor<>> actor_) {
+			model.scene.selected.set(eui::service::keyOf(nmpt<Actor> { actor_.get() }));
+			// The first tick runs the watch, the second the section list, the third the fields it marked.
+			host->tick();
+			host->tick();
+			host->tick();
+			// Vector axes show what the bindings wrote
+			host->reflow();
+		}
+
+		[[nodiscard]] std::vector<sptr<engine::reflow::Widget>> sections() const {
+			const auto container = controller->getView().container.lock();
+			auto result = std::vector<sptr<engine::reflow::Widget>> {};
+			for (const auto& child : *container->children()) {
+				result.push_back(child);
+			}
+			return result;
+		}
+
+		[[nodiscard]] std::vector<std::string> titles() const {
+			auto result = std::vector<std::string> {};
+			for (const auto& section : sections()) {
+				result.emplace_back(titleOf(section));
+			}
+			return result;
+		}
+
+		/* Shows the panel again, below a provider with the editor theme. */
+		void showThemed() {
+			auto themes = Vector<engine::reflow::theming::Theme> {};
+			themes.emplace_back(eui::makeEditorTheme({}));
+			auto provider = make_sptr<engine::reflow::uikit::ThemeProvider>();
+			/* The window releases main first, else showing the provider detaches it again. */
+			host->show(provider);
+			provider->setChild(controller->getView().main);
+			provider->setProviderThemes(::hg::move(themes));
+			provider->cascadeContextChange(false);
+		}
+
+		/* Null while the head is hidden. */
+		[[nodiscard]] sptr<engine::reflow::uikit::Text> headText(const StringView class_) const {
+			return textOf(controller->getView().main, class_);
+		}
+
+		/* Name and type as the head shows them, empty while hidden. */
+		[[nodiscard]] std::pair<std::string, std::string> head() const {
+			const auto name = headText(Names::propertyHeadName);
+			const auto type = headText(Names::propertyHeadType);
+			if (name == nullptr || type == nullptr) {
+				return {};
+			}
+
+			return { std::string { name->getText() }, std::string { type->getText() } };
+		}
+
+		[[nodiscard]] sptr<engine::reflow::uikit::ActionButton> ideButton() const {
+			const auto name = headText(Names::propertyHeadName);
+			if (name == nullptr) {
+				return nullptr;
+			}
+
+			for (const auto& child : *name->parent()->children()) {
+				if (auto button = Cast<engine::reflow::uikit::ActionButton>(child); button != nullptr) {
+					return button;
+				}
+			}
+
+			return nullptr;
+		}
+	};
 }

@@ -258,13 +258,21 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		// The chip which can be clicked starts from the display chip, which takes no hover, focus or disabled look.
 		const auto onHover = StyleStates { eSelected } | StyleStates { eHover };
 		const auto onDisable = StyleStates { eSelected } | StyleStates { eDisable };
+		const auto onPress = StyleStates { eSelected } | StyleStates { ePress };
 
 		auto clickChip = chip;
 		clickChip.states.emplace_back(layer(StyleStates { eHover }, n.n5));
 		clickChip.states.emplace_back(layer(onHover, n.n6, n.n7));
+		clickChip.states.emplace_back(layer(StyleStates { ePress }, n.n4));
+		clickChip.states.emplace_back(layer(onPress, n.n6, n.n7));
 		clickChip.states.emplace_back(layer(StyleStates { eFocus }, None, t.frost.v500));
 		clickChip.states.emplace_back(layer(StyleStates { eDisable }, dimmed(n.n4), dimmed(n.n5)));
 		clickChip.states.emplace_back(layer(onDisable, dimmed(n.n6), dimmed(n.n7)));
+		/* The "+N" chip of an overflow row has a stronger border and ink. */
+		auto clickChipMore = surface(n.n4, t.radius.chip, n.n7);
+		fixedSize(clickChipMore, None, sz.chipHeight);
+		clickChipMore.states = clickChip.states;
+		theme.addComponentStyle(EditorUiComponentNames::clickChipMore, ::hg::move(clickChipMore));
 		theme.addComponentStyle(Names::chip, ::hg::move(chip));
 		theme.addComponentStyle(EditorUiComponentNames::clickChip, ::hg::move(clickChip));
 
@@ -298,6 +306,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		clickText.states.emplace_back(textLayer(onDisable, dimmed(chipInkOn)));
 		auto clickMoreText = clickText;
 		clickMoreText.text.with<attr::TextStyle::textAlign>(TextAlign::eMiddleCenter);
+		clickMoreText.text.with<attr::TextStyle::color>(chipInkOn);
 		theme.addComponentStyle(EditorUiComponentNames::clickChipText, ::hg::move(clickText));
 		theme.addComponentStyle(EditorUiComponentNames::clickChipMoreText, ::hg::move(clickMoreText));
 
@@ -1054,6 +1063,12 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 				Padding { t.size.lockMarginX, 0.F, t.size.lockMarginX, t.size.lockMarginBottom }
 			);
 			theme.addComponentStyle(Names::lockBar, ::hg::move(margin));
+
+			auto chipRow = surface(clear, 0.F);
+			chipRow.box.with<attr::BoxLayout::padding>(
+				Padding { t.size.headPadX, 0.F, t.size.headPadX, t.size.chipRowPadBottom }
+			);
+			theme.addComponentStyle(EditorUiComponentNames::componentChips, ::hg::move(chipRow));
 
 			auto bar = surface(t.frost.v800, t.radius.lockBar);
 			bar.box.with<attr::BoxLayout::padding>(

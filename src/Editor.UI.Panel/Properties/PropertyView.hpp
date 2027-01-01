@@ -2,11 +2,14 @@
 
 #include <Engine.Common/Sal.hpp>
 
+#include "PropertyComponent.hpp"
 #include "PropertySection.hpp"
 #include "SectionRegistry.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.ACS;
 import Engine.Common;
+import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import std;
 #endif
@@ -46,6 +49,10 @@ namespace hg::editor::ui {
 		std::function<void(ref<const sptr<engine::reflow::Widget>>)> toggleLock_,
 		/* Gets the button of the head which asked. */
 		std::function<void(ref<const sptr<engine::reflow::Widget>>)> openMore_,
+		engine::reflow::Source<Vector<PropertyComponent>> components_,
+		engine::reflow::Source<engine::acs::ComponentKey> shown_,
+		/* Shows the key, gets the panel whose open edits it settles. */
+		std::function<void(ref<const engine::acs::ComponentKey>, ref<const sptr<engine::reflow::Widget>>)> show_,
 		wptr<engine::reflow::uikit::TooltipService> tooltips_
 	);
 }

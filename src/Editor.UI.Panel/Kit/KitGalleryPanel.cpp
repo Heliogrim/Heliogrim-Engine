@@ -4,6 +4,7 @@
 #include <Editor.UI/Widget/IconButton.hpp>
 #include <Editor.UI.Theme/EditorTokens.hpp>
 
+#include "../Properties/ComponentChips.hpp"
 #include "../Properties/ComponentTree.hpp"
 #include "../Properties/LockBar.hpp"
 #include "../Properties/PropertyHead.hpp"
@@ -51,6 +52,13 @@ namespace {
 	[[nodiscard]] sptr<HorizontalLayout> makeRow();
 
 	[[nodiscard]] sptr<Text> makeCaption(const StringView text_);
+
+	/* A chip row of made-up components; the one at shown_ is on, the actor without one. */
+	[[nodiscard]] sptr<Widget> makeGalleryChips(
+		const u32 count_,
+		const Opt<u32> shown_,
+		wptr<TooltipService> tooltips_
+	);
 
 	template <typename Widget_>
 	void applyState(ref<Widget_> widget_, const GalleryState state_);
@@ -1052,9 +1060,46 @@ namespace {
 			makePropertyHead(constant("Point Light"), constant("Actor"), flag(false), {}, tooltips_)
 		);
 		section_.addChild(
-			makePropertyHead(constant("Point Light"), constant("Actor"), flag(true), {}, ::hg::move(tooltips_))
+			makePropertyHead(constant("Point Light"), constant("Actor"), flag(true), {}, tooltips_)
 		);
 		section_.addChild(makeLockBar(flag(true), constant("Point Light")));
+
+		section_.addChild(makeGalleryChips(2u, None, tooltips_));
+		section_.addChild(makeGalleryChips(2u, Some(1u), tooltips_));
+
+		auto folded = make_sptr<VerticalLayout>();
+		folded->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, galleryNarrowRowWidth });
+		folded->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, galleryNarrowRowWidth });
+		folded->addChild(makeGalleryChips(6u, None, ::hg::move(tooltips_)));
+		section_.addChild(::hg::move(folded));
+	}
+
+	sptr<Widget> makeGalleryChips(const u32 count_, const Opt<u32> shown_, wptr<TooltipService> tooltips_) {
+
+		auto components = Vector<PropertyComponent> {};
+		for (auto i = 0u; i < count_; ++i) {
+			auto component = PropertyComponent {};
+			component.key.serial = static_cast<engine::acs::ComponentSerial>(i + 1u);
+			component.type = "Point Light";
+			component.number = i == 0u ? 0u : i + 1u;
+			components.emplace_back(::hg::move(component));
+		}
+		const auto shown = shown_.has_value() ? components[*shown_].key : engine::acs::ComponentKey {};
+
+		/* Signals hand their value over at once, the row is there with the gallery. */
+		const auto constant = []<typename Value_>(Value_ value_) {
+			return Signal<Value_> { ::hg::move(value_) }.source();
+		};
+		return makeComponentChips(
+			{
+				.components = constant(::hg::move(components)),
+				.shown = constant(shown),
+				.actorName = constant(String { "Lamp" }),
+				.actorKey = constant(engine::acs::ComponentKey {}),
+				.onShow = {},
+				.tooltips = ::hg::move(tooltips_)
+			}
+		);
 	}
 
 	sptr<VerticalLayout> makeGallerySection(const StringView title_) {

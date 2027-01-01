@@ -25,7 +25,9 @@ void ClickChip::build(String label_, const StringView icon_, const bool fill_) {
 	set<attr::BoxLayout::widthShrink>(0.F);
 	set<attr::BoxLayout::heightShrink>(0.F);
 	set<attr::BoxLayout::placement>(ReflowPlacement::eTopLeft);
-	addChild(uikit::makeStateSurface(EditorUiComponentNames::clickChip));
+	addChild(
+		uikit::makeStateSurface(fill_ ? EditorUiComponentNames::clickChipMore : EditorUiComponentNames::clickChip)
+	);
 
 	const auto textClass = fill_ ? EditorUiComponentNames::clickChipMoreText : EditorUiComponentNames::clickChipText;
 	_label = make_sptr<uikit::Text>(ReflowClassList { textClass }, nullptr);
