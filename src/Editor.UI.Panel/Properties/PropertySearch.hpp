@@ -16,7 +16,8 @@ namespace hg::editor::ui {
 			ref<const sptr<PropertySearch>> search_,
 			ref<engine::reflow::uikit::VScrollBox> area_,
 			ref<const sptr<engine::reflow::uikit::FilterColumn>> body_,
-			ref<const sptr<engine::reflow::uikit::SearchField>> field_
+			ref<const sptr<engine::reflow::uikit::SearchField>> field_,
+			ref<const sptr<engine::reflow::Widget>> noMatch_
 		);
 
 	private:
@@ -32,6 +33,8 @@ namespace hg::editor::ui {
 		wptr<engine::reflow::uikit::FilterColumn> _list;
 		wptr<Binding> _binding;
 		wptr<engine::reflow::uikit::SearchField> _field;
+		/* Says that nothing matches, shown by the list's parent. */
+		wptr<engine::reflow::Widget> _noMatch;
 
 		string _text;
 		/* The ticks in a row that still filter. */
@@ -40,7 +43,7 @@ namespace hg::editor::ui {
 		u32 _total = 0u;
 
 	private:
-		/* A polled run follows no new text: it keeps the row under the pointer. */
+		/* A polled run follows no new text: it keeps the row under the pointer and may say that nothing matches. */
 		void filter(const bool polled_);
 
 		void tick();
@@ -60,6 +63,7 @@ namespace hg::editor::ui {
 		ref<const sptr<PropertySearch>> search_,
 		ref<engine::reflow::uikit::VScrollBox> area_,
 		ref<const sptr<engine::reflow::uikit::FilterColumn>> body_,
-		ref<const sptr<engine::reflow::uikit::SearchField>> field_
+		ref<const sptr<engine::reflow::uikit::SearchField>> field_,
+		ref<const sptr<engine::reflow::Widget>> noMatch_
 	);
 }

@@ -136,7 +136,7 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 		"Filter properties and values",
 		makeIcon("header.search"sv, uikit::UikitComponentNames::searchIcon, *column)
 	);
-	attachSearch(make_sptr<PropertySearch>(registry), *container, body, field);
+	attachSearch(make_sptr<PropertySearch>(registry), *container, body, field, noMatch);
 	search->addChild(clone(field));
 	column->addChild(::hg::move(search));
 	column->addChild(clone(container));

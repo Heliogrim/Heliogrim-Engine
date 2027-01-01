@@ -145,6 +145,11 @@ namespace hg::test {
 			host->reflow();
 		}
 
+		/* The message below the sections. */
+		[[nodiscard]] sptr<Widget> noMatch() const {
+			return findText(controller->getView().main, "No property matches.");
+		}
+
 		/* A text change which leaves the focus where it is. */
 		void searchInPlace(const StringView text_) {
 			field()->onSearch(text_);
@@ -301,7 +306,7 @@ namespace hg::test {
 		moveTo(1.F);
 		host->frames(6u);
 		EXPECT_EQ(shownRows(), Rows {});
-		EXPECT_EQ(total(), "");
+		EXPECT_EQ(total(), "0 hits");
 	}
 
 	TEST_F(PropertySearch, CountsRowsPerSection) {
@@ -472,7 +477,7 @@ namespace hg::test {
 
 		EXPECT_EQ(positionX()->value(), 0.0);
 		EXPECT_FALSE(isShown(row));
-		EXPECT_EQ(total(), "");
+		EXPECT_EQ(total(), "0 hits");
 	}
 
 	TEST_F(PropertySearch, SteadySearchAllocatesNothing) {
@@ -578,6 +583,65 @@ namespace hg::test {
 		host->frames(6u);
 
 		EXPECT_FALSE(isShown(used));
+	}
+
+	TEST_F(PropertySearch, NoHitShowsTheMessage) {
+		moveTo(1.F);
+		host->frames(6u);
+		ASSERT_NE(noMatch(), nullptr);
+
+		search("123");
+
+		EXPECT_FALSE(isShown(noMatch()));
+		EXPECT_EQ(total(), "");
+
+		host->frames(6u);
+		EXPECT_TRUE(isShown(noMatch()));
+		EXPECT_EQ(total(), "0 hits");
+
+		moveTo(123.F);
+		host->frames(6u);
+		EXPECT_FALSE(isShown(noMatch()));
+		EXPECT_EQ(total(), "2 hits");
+
+		moveTo(1.F);
+		host->frames(6u);
+		ASSERT_TRUE(isShown(noMatch()));
+		escape();
+		EXPECT_FALSE(isShown(noMatch()));
+		EXPECT_EQ(total(), "");
+	}
+
+	TEST_F(PropertySearch, SectionWithoutRowsShowsNoMessage) {
+		properties->registerProperty({
+			.debugName = "hollow",
+			.section = "Hollow",
+			.selector = ComponentTypeId { PointLightComponent::typeId },
+			.view = [](ref<const editor::ui::service::PropertyContext>) -> sptr<Widget> {
+				return editor::ui::service::makeRows();
+			}
+		});
+		const auto actor = spawnActor<HierarchyComponent, PointLightComponent>();
+		select(actor);
+
+		search("hollow");
+		host->frames(6u);
+
+		EXPECT_EQ(total(), "1 hit");
+		EXPECT_FALSE(isShown(noMatch()));
+	}
+
+	TEST_F(PropertySearch, NoSelectionShowsNoMessage) {
+		search("zzz");
+		host->frames(6u);
+		ASSERT_TRUE(isShown(noMatch()));
+
+		model.scene.selected.set({});
+		host->frames(6u);
+
+		ASSERT_EQ(sections().size(), 0uz);
+		EXPECT_FALSE(isShown(noMatch()));
+		EXPECT_EQ(total(), "");
 	}
 
 	TEST_F(PropertySearch, ScrolledPanelShowsTheHits) {

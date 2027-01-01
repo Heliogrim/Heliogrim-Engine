@@ -74,12 +74,15 @@ void PropertySearch::filter(const bool polled_) {
 	}
 
 	auto total = 0u;
-	_sections->forEach([this, polled_, &list, &total](ref<LiveSection> live_) {
+	auto hasSections = false;
+	auto hasRows = false;
+	_sections->forEach([this, polled_, &list, &total, &hasSections, &hasRows](ref<LiveSection> live_) {
 		const auto section = live_.section.lock();
 		if (section == nullptr || section->parent() != list) {
 			return;
 		}
 
+		hasSections = true;
 		const auto content = live_.content.lock();
 		const auto header = Cast<FoldHeader>((*section->children())[0]);
 		/* Marked for any text, an empty one clears the mark. */
@@ -90,7 +93,18 @@ void PropertySearch::filter(const bool polled_) {
 		if (content != nullptr) {
 			const auto advanced = live_.advanced.lock();
 			const auto advancedContent = live_.advancedContent.lock();
-			shown |= filterRows(*content, _text, advanced, advancedContent, hits, advancedHits, polled_, titleHit);
+			const auto rows = filterRows(
+				*content,
+				_text,
+				advanced,
+				advancedContent,
+				hits,
+				advancedHits,
+				polled_,
+				titleHit
+			);
+			hasRows |= rows;
+			shown |= rows;
 		}
 		list->setShown(section, shown || isHeaderFocused(*section));
 
@@ -104,11 +118,22 @@ void PropertySearch::filter(const bool polled_) {
 		}
 	});
 
-	if (_total != total) {
-		_total = total;
-		if (const auto field = _field.lock()) {
-			field->setTrailing(hitsText(total));
-		}
+	const auto message = _noMatch.lock();
+	if (message == nullptr) {
+		return;
+	}
+
+	/* Only a polled run says it, so that it does not flash while values arrive. */
+	const auto wasNoMatch = message->state().isVisible();
+	const auto noMatch = not _text.empty() && hasSections && not hasRows && (polled_ || wasNoMatch);
+	if (noMatch == wasNoMatch && total == _total) {
+		return;
+	}
+
+	_total = total;
+	uikit::FilterColumn::setShown(message, noMatch);
+	if (const auto field = _field.lock()) {
+		field->setTrailing(noMatch ? string { "0 hits" } : hitsText(total));
 	}
 }
 
@@ -166,11 +191,13 @@ void hg::editor::ui::attachSearch(
 	ref<const sptr<PropertySearch>> search_,
 	ref<uikit::VScrollBox> area_,
 	ref<const sptr<uikit::FilterColumn>> body_,
-	ref<const sptr<uikit::SearchField>> field_
+	ref<const sptr<uikit::SearchField>> field_,
+	ref<const sptr<Widget>> noMatch_
 ) {
 	search_->_area = area_.weak_from_this();
 	search_->_field = field_;
 	search_->_list = Cast<uikit::FilterColumn>((*body_->children())[0]);
+	search_->_noMatch = noMatch_;
 
 	auto binding = make_sptr<PropertySearch::Binding>(area_, search_);
 	search_->_binding = binding;
