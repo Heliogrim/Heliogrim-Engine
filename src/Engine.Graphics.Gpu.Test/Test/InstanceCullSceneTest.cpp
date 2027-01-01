@@ -88,7 +88,10 @@ namespace {
 	/** Sorted; fails the test on a case near a border. */
 	[[nodiscard]] Vector<u32> expectedSlots(ref<const Scene> scene_, ref<const ViewRecord> view_);
 
-	/** The draw slots of every pair the scene can have; `without_` leaves one section out. */
+	/**
+	 * The draw slots of every pair the scene can have; `without_` leaves one section out. Sections no geometry has all go
+	 * into the bins of 1, to fill them.
+	 */
 	void addSlots(ref<Scene> scene_, const u32 without_ = u32_max);
 
 	[[nodiscard]] DrawSlot keyOf(ref<const CullScene> scene_, const u32 instance_, const u32 section_, const bool shadow_);
@@ -107,6 +110,15 @@ namespace {
 		ref<const CullScene> scene_,
 		ref<const BatchResult> result_,
 		ref<const CullViewRange> range_,
+		ref<const DrawCursor> cursor_
+	);
+
+	/** Commands, draw counts and records of one view hold exactly its checked pairs, without gaps in any bin. */
+	void expectDraws(
+		ref<const Scene> scene_,
+		ref<const CullInputs> inputs_,
+		ref<const BatchResult> result_,
+		const u32 view_,
 		ref<const DrawCursor> cursor_
 	);
 
@@ -197,6 +209,7 @@ namespace hg::test::gpu {
 			const auto listed = listedPairs(scene.tables, results[0], inputs.ranges[v], cursor);
 			EXPECT_EQ(cursor.pairs, expected.size()) << "view " << v;
 			EXPECT_EQ(cursor.marked, 0u) << "view " << v;
+			expectDraws(scene, inputs, results[0], static_cast<u32>(v), cursor);
 
 			if (v != 1uz) {
 				EXPECT_EQ(cursor.droppedPairs, 0u) << "view " << v;
@@ -238,6 +251,8 @@ namespace hg::test::gpu {
 		EXPECT_GT(cursor.marked, 0u);
 		EXPECT_EQ(listed.size() + cursor.marked, expected.size());
 		EXPECT_TRUE(std::ranges::includes(expected, listed));
+		expectDraws(scene, inputs, results[0], 0u, cursor);
+		expectDraws(scene, inputs, results[0], 1u, results[0].cursors[1]);
 
 		EXPECT_EQ(results[0].cursors[1].marked, 0u);
 		EXPECT_EQ(
@@ -272,6 +287,7 @@ namespace hg::test::gpu {
 		EXPECT_EQ(cursor.marked, expected.size());
 		EXPECT_EQ(cursor.items, needed);
 		EXPECT_TRUE(listedPairs(scene.tables, results[0], inputs.ranges[0], cursor).empty());
+		expectDraws(scene, inputs, results[0], 0u, cursor);
 	}
 
 	TEST_F(InstanceCullInstances, CountsSectionsWithoutADrawSlot) {
@@ -289,6 +305,109 @@ namespace hg::test::gpu {
 		EXPECT_EQ(cursor.misses, complete - expected.size());
 		EXPECT_EQ(cursor.pairs, expected.size());
 		EXPECT_EQ(listedPairs(scene.tables, results[0], inputs.ranges[0], cursor), expected);
+		expectDraws(scene, inputs, results[0], 0u, cursor);
+	}
+
+	TEST_F(InstanceCullInstances, DrawsNothingWithoutSlots) {
+		auto scene = makeScene();
+		scene.slots = SlotLayout {};
+		scene.tables.slotIndex.clear();
+		scene.tables.slotIndex.resize(1uz);
+		const auto inputs = makeInputs(scene, firstViews(2u));
+		ASSERT_EQ(inputs.slotCountCapacity, 0u);
+
+		const auto results = cull(inputs, scene.blocks, static_cast<u32>(scene.blocks.size()), &scene.tables);
+		ASSERT_EQ(results.size(), 1uz);
+		ASSERT_EQ(results[0].cursors.size(), 2uz);
+		for (auto v = 0u; v < 2u; ++v) {
+			EXPECT_EQ(results[0].cursors[v].pairs, 0u);
+			EXPECT_GT(results[0].cursors[v].misses, 0u);
+			expectDraws(scene, inputs, results[0], v, results[0].cursors[v]);
+		}
+	}
+
+	TEST_F(InstanceCullInstances, SplitsTheCountsOfLargeBins) {
+		const auto scene = makeScene();
+		auto inputs = makeInputs(scene, firstViews(5u));
+		layOutDraws(inputs, scene.slots, 1u);
+
+		const auto results = cull(inputs, scene.blocks, static_cast<u32>(scene.blocks.size()), &scene.tables);
+		expectLists(scene, inputs, results);
+		// a bin that fills more than one draw
+		EXPECT_TRUE(std::ranges::any_of(inputs.drawBins, [&](ref<const DrawBin> bin_) {
+			return bin_.capacity > 1u && results[0].drawCounts[bin_.countFirst + 1u] != 0u;
+		}));
+	}
+
+	TEST_F(InstanceCullInstances, BinsReachOverTheScanGroups) {
+		auto scene = makeScene();
+		scene.tables.sections.resize(3000uz);
+		addSlots(scene);
+		const auto inputs = makeInputs(scene, firstViews(5u));
+		ASSERT_GT(inputs.ranges[0].slotCount, 3u * scanGroupSlots);
+
+		const auto results = cull(inputs, scene.blocks, static_cast<u32>(scene.blocks.size()), &scene.tables);
+		expectLists(scene, inputs, results);
+	}
+
+	// Slots without a key count too, so one stretched range reaches two scan groups per chunk of the prefix sums.
+	TEST_F(InstanceCullInstances, PrefixSumsTakeMoreThanOneScanGroupPerChunk) {
+		constexpr auto added = 400u * scanGroupSlots;
+		constexpr auto chunkBorder = 360u * scanGroupSlots;
+
+		auto scene = makeScene();
+		// bin 0 has the first section of every geometry
+		const auto stretched = scene.slots.ranges.begin();
+		ASSERT_EQ(stretched->first, 0u);
+		const auto end = stretched->capacity;
+
+		auto seen = Vector<u32> {};
+		for (const auto& pair : expectedPairs(scene, makeSceneView(0u))) {
+			if (pair.slot < end && not std::ranges::contains(seen, pair.slot)) {
+				seen.push_back(pair.slot);
+			}
+		}
+
+		ASSERT_GE(seen.size(), 3uz);
+
+		// both groups of one chunk, and the first group of the next
+		const auto places = std::array {
+			std::pair { seen[0], chunkBorder - scanGroupSlots - 1u },
+			std::pair { seen[1], chunkBorder - 1u },
+			std::pair { seen[2], chunkBorder }
+		};
+		const auto moved = [&](const u32 slot_) {
+			const auto place = std::ranges::find(places, slot_, &std::pair<u32, u32>::first);
+			return place != places.end() ? place->second : slot_ < end ? slot_ : slot_ + added;
+		};
+
+		auto drawSlots = Vector<DrawSlot>(scene.tables.drawSlots.size() + added);
+		for (auto slot = 0u; slot < scene.tables.drawSlots.size(); ++slot) {
+			drawSlots[moved(slot)] = scene.tables.drawSlots[slot];
+		}
+
+		scene.tables.drawSlots = std::move(drawSlots);
+		for (auto& entry : scene.tables.slotIndex) {
+			if (entry.next != 0u) {
+				entry.next = moved(entry.next - 1u) + 1u;
+			}
+		}
+
+		stretched->capacity += added;
+		for (auto range = std::next(stretched); range != scene.slots.ranges.end(); ++range) {
+			range->first += added;
+		}
+
+		const auto inputs = makeInputs(scene, firstViews(2u));
+		ASSERT_GT(inputs.ranges[0].slotCount, 256u * scanGroupSlots);
+		ASSERT_LE(inputs.ranges[0].slotCount, 512u * scanGroupSlots);
+		const auto pairs = expectedPairs(scene, inputs.views[0]);
+		for (const auto place : places | std::views::values) {
+			ASSERT_TRUE(std::ranges::contains(pairs, place, &ExpectedPair::slot));
+		}
+
+		const auto results = cull(inputs, scene.blocks, static_cast<u32>(scene.blocks.size()), &scene.tables);
+		expectLists(scene, inputs, results);
 	}
 
 	void InstanceCullInstances::expectViews(const u32 viewCount_) {
@@ -543,7 +662,8 @@ namespace {
 			entry.sectionCount = sectionCounts[tables.geometries.size()];
 			entry.payload[0] = static_cast<u32>(tables.sections.size());
 			for (auto i = 0u; i < entry.sectionCount; ++i) {
-				tables.sections.emplace_back(0u, indexCounts[tables.sections.size()]);
+				const auto section = static_cast<u32>(tables.sections.size());
+				tables.sections.emplace_back(section * 7u, indexCounts[section], static_cast<s32>(section) - 3);
 			}
 
 			tables.geometries.push_back(entry);
@@ -728,15 +848,10 @@ namespace {
 		const auto pairs = static_cast<u32>(all.pairs);
 		for (auto v = 0u; v < count; ++v) {
 			inputs.views.push_back(makeSceneView(views_[v]));
-
-			const auto shadow = (inputs.views.back().flags & 15u) == static_cast<u32>(ViewKind::eShadow);
-			const auto [slotFirst, slots] = scene_.slots.slotsOf(shadow);
-			inputs.ranges.emplace_back(
-				(v % batchViews) * pairs, pairs, static_cast<u32>(all.items), slotFirst, slots, inputs.slotCountCapacity,
-				scene_.slots.indexCapacity, scene_.slots.binCount
-			);
-			inputs.slotCountCapacity += slots;
+			inputs.ranges.emplace_back((v % batchViews) * pairs, pairs, static_cast<u32>(all.items));
 		}
+
+		layOutDraws(inputs, scene_.slots);
 
 		for (auto first = 0u; first < count; first += batchViews) {
 			inputs.batches.emplace_back(first / batchViews, first, std::min(batchViews, count - first));
@@ -788,6 +903,11 @@ namespace {
 					keys.push_back(keyOf(tables, slot, geometry.payload[0] + i, true));
 				}
 			}
+		}
+
+		for (auto section = static_cast<u32>(indexCounts.size()); section < tables.sections.size(); ++section) {
+			keys.emplace_back(section, slotBinOf(1u, false, false));
+			keys.emplace_back(section, slotBinOf(1u, false, true));
 		}
 
 		auto slots = DrawSlots {};
@@ -933,8 +1053,78 @@ namespace {
 				EXPECT_EQ(cursor.misses, 0u) << "view " << view;
 				// equality also means: escaped instances once, no slot of an excluded layer
 				EXPECT_EQ(listed, expected) << "view " << view;
+				expectDraws(scene_, inputs_, results_[b], view, cursor);
 			}
 		}
+	}
+
+	void expectDraws(
+		ref<const Scene> scene_,
+		ref<const CullInputs> inputs_,
+		ref<const BatchResult> result_,
+		const u32 view_,
+		ref<const DrawCursor> cursor_
+	) {
+		const auto& range = inputs_.ranges[view_];
+		const auto pairs = std::span { result_.pairs }.subspan(range.first, std::min(cursor_.pairs, range.capacity));
+
+		auto firsts = Vector<u32> {};
+		auto total = 0u;
+		for (const auto count : std::span { result_.slotCounts }.subspan(range.countFirst, range.slotCount)) {
+			firsts.push_back(range.first + total);
+			total += count;
+		}
+
+		for (auto i = 0u; i < range.drawBinCount; ++i) {
+			const auto& bin = inputs_.drawBins[range.drawBinFirst + i];
+			auto commands = Vector<DrawCommand> {};
+			for (auto slot = bin.first; slot < bin.first + bin.capacity; ++slot) {
+				const auto local = slot - range.slotFirst;
+				const auto count = result_.slotCounts[range.countFirst + local];
+				if (count != 0u) {
+					const auto& section = scene_.tables.sections[scene_.tables.drawSlots[slot].section];
+					commands.emplace_back(
+						section.indexCount, count, section.firstIndex, section.vertexOffset, firsts[local]
+					);
+				}
+			}
+
+			const auto listed = std::span { result_.commands }
+				.subspan(range.countFirst + bin.first - range.slotFirst, commands.size());
+			EXPECT_TRUE(std::ranges::equal(listed, commands)) << "view " << view_ << ", commands of bin " << bin.bin;
+
+			auto at = range.drawCountFirst + bin.countFirst - inputs_.drawBins[range.drawBinFirst].countFirst;
+			for (auto before = 0uLL; before < bin.capacity; before += inputs_.drawCountLimit) {
+				const auto left = commands.size() - std::min<u64>(before, commands.size());
+				EXPECT_EQ(result_.drawCounts[at], std::min<u64>(left, inputs_.drawCountLimit))
+					<< "view " << view_ << ", draw counts of bin " << bin.bin;
+				++at;
+			}
+		}
+
+		for (const auto& pair : pairs) {
+			if (pair.slot == markedSlot) {
+				continue;
+			}
+
+			if (pair.slot < range.slotFirst || pair.slot >= range.slotFirst + range.slotCount) {
+				ADD_FAILURE() << "a pair has a slot outside the view";
+				continue;
+			}
+
+			const auto expected = DrawRecord {
+				.instance = pair.instance,
+				.section = scene_.tables.drawSlots[pair.slot].section,
+				.itemBase = pair.itemBase
+			};
+			EXPECT_EQ(result_.records[firsts[pair.slot - range.slotFirst] + pair.rank], expected) << "view " << view_;
+		}
+
+		const auto& end = result_.phases[view_][1];
+		EXPECT_EQ(end.pairs, pairs.size()) << "view " << view_;
+		EXPECT_EQ(end.records, total) << "view " << view_;
+		EXPECT_EQ(end.marked, cursor_.marked) << "view " << view_;
+		EXPECT_EQ(end.faults, 0u) << "view " << view_;
 	}
 
 	CullCounters expectedCounters(ref<const Scene> scene_, ref<const ViewRecord> view_) {

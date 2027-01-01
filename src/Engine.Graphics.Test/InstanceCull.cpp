@@ -126,6 +126,18 @@ namespace hg::test {
 		}
 	}
 
+	TEST(InstanceCull, CountRuleSizesByTheSceneCountWithAFloor) {
+		const auto expected = SizeRule {
+			.mode = SizeRule::Mode::eSceneCount,
+			.bytes = 0uLL,
+			.stride = 16uLL,
+			.countName = "pairs",
+			.capacity = 64uLL,
+			.growth = 2.F
+		};
+		EXPECT_EQ(cullCountRule(16uLL, "pairs", 64uLL), expected);
+	}
+
 	TEST(InstanceCull, ReadsTheArgumentsAsIndirectAndStorageAfterTheNodes) {
 		auto inputs = CullInputs {};
 		auto graph = ExpandedGraph {};

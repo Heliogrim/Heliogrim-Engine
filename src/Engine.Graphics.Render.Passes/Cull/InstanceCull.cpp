@@ -233,7 +233,7 @@ fn findSlot(section: u32, bin: u32, capacity: u32) -> u32 {
 }
 // Each step runs only if the one before fit, so a slot never counts a pair that is not drawn.
 fn emitSection(view: u32, instance: u32, section: u32, materialSlot: u32, flipped: u32, shadow: bool) {
-	let range = view * 8u;
+	let range = view * 16u;
 	let cursor = view * 8u;
 
 	let bins = 0u;
@@ -496,8 +496,6 @@ fn main() {
 	[[nodiscard]] u32 leafCapacityOf(ref<const CullInputs> inputs_) noexcept;
 
 	[[nodiscard]] u32 seenWordsOf(ref<const CullInputs> inputs_) noexcept;
-
-	[[nodiscard]] SizeRule countRule(const u64 stride_, const StringView countName_, const u64 capacity_);
 }
 
 u64 hg::engine::render::graph::instanceCullCount(ref<const CullInputs> inputs_, const StringView name_) noexcept {
@@ -532,6 +530,21 @@ u64 hg::engine::render::graph::instanceCullCount(ref<const CullInputs> inputs_, 
 	return 0uLL;
 }
 
+SizeRule hg::engine::render::graph::cullCountRule(
+	const u64 stride_,
+	const StringView countName_,
+	const u64 capacity_
+) {
+	return SizeRule {
+		.mode = SizeRule::Mode::eSceneCount,
+		.bytes = 0uLL,
+		.stride = stride_,
+		.countName = countName_,
+		.capacity = capacity_,
+		.growth = 2.F
+	};
+}
+
 EffectRef hg::engine::render::graph::makeCullNodesEffect() {
 	return makeComputeEffect("cullNodes", { cullViewSource, cullNodesSource });
 }
@@ -544,7 +557,7 @@ EffectRef hg::engine::render::graph::makeCullInstancesEffect(const CullChecks ch
 	);
 }
 
-void hg::engine::render::graph::declareInstanceCull(
+CullOutputs hg::engine::render::graph::declareInstanceCull(
 	ref<BlockBuilder> builder_,
 	const u32 batchCount_,
 	ref<const CullSceneTables> tables_,
@@ -559,30 +572,30 @@ void hg::engine::render::graph::declareInstanceCull(
 
 	auto handles = CullHandles {};
 
-	handles.views = buffer(cullViews, countRule(sizeof(ViewRecord), cullViews, maxBatchViews));
-	handles.ranges = buffer(cullViewRanges, countRule(sizeof(CullViewRange), cullViews, maxBatchViews));
-	handles.roots = buffer(cullRoots, countRule(sizeof(u32), cullRoots, 256uLL));
-	handles.escaped = buffer(cullEscapedNodes, countRule(sizeof(CullNode), cullEscapedNodes, 16uLL));
+	handles.views = buffer(cullViews, cullCountRule(sizeof(ViewRecord), cullViews, maxBatchViews));
+	handles.ranges = buffer(cullViewRanges, cullCountRule(sizeof(CullViewRange), cullViews, maxBatchViews));
+	handles.roots = buffer(cullRoots, cullCountRule(sizeof(u32), cullRoots, 256uLL));
+	handles.escaped = buffer(cullEscapedNodes, cullCountRule(sizeof(CullNode), cullEscapedNodes, 16uLL));
 
-	handles.cursors = buffer(cullDrawCursors, countRule(sizeof(DrawCursor), cullViews, maxBatchViews));
-	handles.slotCounts = buffer(cullSlotCounts, countRule(sizeof(u32), cullSlotCounts, 1024uLL));
+	handles.cursors = buffer(cullDrawCursors, cullCountRule(sizeof(DrawCursor), cullViews, maxBatchViews));
+	handles.slotCounts = buffer(cullSlotCounts, cullCountRule(sizeof(u32), cullSlotCounts, 1024uLL));
 
 	handles.checks = checks_;
 	if (checks_ == CullChecks::eCount) {
-		handles.counters = buffer(cullCounters, countRule(sizeof(CullCounters), cullCounters, maxBatchViews));
-		handles.seen = buffer(cullSeen, countRule(sizeof(u32), cullSeen, 1024uLL));
+		handles.counters = buffer(cullCounters, cullCountRule(sizeof(CullCounters), cullCounters, maxBatchViews));
+		handles.seen = buffer(cullSeen, cullCountRule(sizeof(u32), cullSeen, 1024uLL));
 	}
 
 	for (auto b = 0u; b < batchCount_; ++b) {
 		// the leaf and pair lists get their first write from the culling passes
 		handles.leaves.push_back(
-			buffer(std::format("{}{}", cullLeaves, b), countRule(sizeof(CullLeaf), cullRoots, 256uLL))
+			buffer(std::format("{}{}", cullLeaves, b), cullCountRule(sizeof(CullLeaf), cullRoots, 256uLL))
 		);
 		handles.args.push_back(
 			buffer(std::format("{}{}", cullArgs, b), fixedSize(sizeof(CullArgs)))
 		);
 		handles.pairs.push_back(
-			buffer(std::format("{}{}", cullPairs, b), countRule(sizeof(DrawPair), cullPairs, 1024uLL))
+			buffer(std::format("{}{}", cullPairs, b), cullCountRule(sizeof(DrawPair), cullPairs, 1024uLL))
 		);
 	}
 
@@ -672,6 +685,13 @@ void hg::engine::render::graph::declareInstanceCull(
 			instances.bind(cullSeen, handles.seen);
 		}
 	}
+
+	return CullOutputs {
+		.ranges = handles.ranges,
+		.cursors = handles.cursors,
+		.slotCounts = handles.slotCounts,
+		.pairs = std::move(handles.pairs)
+	};
 }
 
 /**/
@@ -775,16 +795,5 @@ namespace {
 
 	u32 seenWordsOf(ref<const CullInputs> inputs_) noexcept {
 		return inputs_.instanceCount / 32u + (inputs_.instanceCount % 32u != 0u ? 1u : 0u);
-	}
-
-	SizeRule countRule(const u64 stride_, const StringView countName_, const u64 capacity_) {
-		return SizeRule {
-			.mode = SizeRule::Mode::eSceneCount,
-			.bytes = 0uLL,
-			.stride = stride_,
-			.countName = countName_,
-			.capacity = capacity_,
-			.growth = 2.F
-		};
 	}
 }

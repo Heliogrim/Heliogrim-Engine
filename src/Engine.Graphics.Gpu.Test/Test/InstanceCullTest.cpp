@@ -113,7 +113,9 @@ namespace hg::test::gpu {
 
 		const auto results = cull(inputs, blocks, rootCount_);
 		ASSERT_EQ(results.size(), 1uz);
-		const auto& [args, leaves, marks, pairs, cursors, slotCounts, counters] = results[0];
+		const auto& args = results[0].args;
+		const auto& leaves = results[0].leaves;
+		const auto& marks = results[0].marks;
 
 		const auto listed = std::min(rootCount_, leafLimit_);
 		EXPECT_EQ(args.count, rootCount_);

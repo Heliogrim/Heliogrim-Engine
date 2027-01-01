@@ -28,6 +28,9 @@ namespace hg::engine::render::graph {
 	/** Answers `SizeRule::countName` for the buffers of `declareInstanceCull`; 0 for any other name. */
 	[[nodiscard]] u64 instanceCullCount(ref<const graphics::scene::CullInputs> inputs_, const StringView name_) noexcept;
 
+	/** As many elements as `instanceCullCount` or `drawGenerationCount` answers, at least `capacity_`. */
+	[[nodiscard]] SizeRule cullCountRule(const u64 stride_, const StringView countName_, const u64 capacity_);
+
 	/** The effect of `cull::nodes`; null if its shader does not parse. */
 	[[nodiscard]] EffectRef makeCullNodesEffect();
 
@@ -54,8 +57,17 @@ namespace hg::engine::render::graph {
 		ResourceHandle slotBins {};
 	};
 
+	/** What the draw generation reads. */
+	struct CullOutputs {
+		ResourceHandle ranges {};
+		ResourceHandle cursors {};
+		ResourceHandle slotCounts {};
+		/** One per batch. */
+		Vector<ResourceHandle> pairs {};
+	};
+
 	/** `inputs_` keeps its address as long as the compiled graph lives. `checks_` matches the one of `instances_`. */
-	void declareInstanceCull(
+	CullOutputs declareInstanceCull(
 		ref<BlockBuilder> builder_,
 		const u32 batchCount_,
 		ref<const CullSceneTables> tables_,

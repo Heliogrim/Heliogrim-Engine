@@ -9,6 +9,7 @@ import std;
 
 import :Batches;
 import :Nodes;
+import :Slots;
 import :Views;
 
 export namespace hg::engine::graphics::scene {
@@ -17,6 +18,17 @@ export namespace hg::engine::graphics::scene {
 
 	/** Most nodes of one batch: 65535 groups of 64 threads. */
 	inline constexpr u32 maxBatchNodes = 65535u * 64u;
+
+	/** Slots one group of the scan sums up. */
+	inline constexpr u32 scanGroupSlots = 1024u;
+
+	/** Groups of the scan over `slotCount_` slots. */
+	[[nodiscard]] constexpr u32 scanGroups(const u32 slotCount_) noexcept {
+		return (slotCount_ + scanGroupSlots - 1u) / scanGroupSlots;
+	}
+
+	/** Most draw slots of one view: the scan adds up 256 * 16 groups in one step. */
+	inline constexpr u32 maxScanSlots = 4096u * scanGroupSlots;
 
 	/** What a view may write and look up. */
 	struct CullViewRange {
@@ -32,6 +44,23 @@ export namespace hg::engine::graphics::scene {
 		u32 countFirst = 0u;
 		u32 indexCapacity = 0u;
 		u32 binCount = 0u;
+		/** Its scan groups in the group sums of all views. */
+		u32 groupFirst = 0u;
+		/** The `DrawBin`s of its slots. */
+		u32 drawBinFirst = 0u;
+		u32 drawBinCount = 0u;
+		/** Where its bins start in the draw counts of all views. */
+		u32 drawCountFirst = 0u;
+		std::array<u32, 4> reserved {};
+	};
+
+	/** The slots, and so the commands, of one bin. */
+	struct DrawBin {
+		u32 first = 0u;
+		u32 capacity = 0u;
+		/** Its first draw count; it has one for every `drawCountLimit` slots. */
+		u32 countFirst = 0u;
+		u32 bin = 0u;
 	};
 
 	struct CullLeaf {
@@ -71,6 +100,42 @@ export namespace hg::engine::graphics::scene {
 		std::array<u32, 3> reserved {};
 	};
 
+	/** What the scan reads and writes as `VkDrawIndexedIndirectCommand`. */
+	struct DrawCommand {
+		u32 indexCount = 0u;
+		u32 instanceCount = 0u;
+		u32 firstIndex = 0u;
+		s32 vertexOffset = 0;
+		/** Absolute index into the records of the batch. */
+		u32 firstInstance = 0u;
+
+		[[nodiscard]] bool operator==(ref<const DrawCommand>) const noexcept = default;
+	};
+
+	/** What a drawn instance reads. */
+	struct DrawRecord {
+		u32 instance = 0u;
+		u32 section = 0u;
+		u32 itemBase = 0u;
+
+		[[nodiscard]] bool operator==(ref<const DrawRecord>) const noexcept = default;
+	};
+
+	/** Two cull phases at most. */
+	inline constexpr u32 maxDrawPhases = 2u;
+
+	/** Where a phase of a view ended, and the next one starts. */
+	struct DrawPhaseEnd {
+		u32 pairs = 0u;
+		u32 records = 0u;
+		u32 marked = 0u;
+		/** 1 if the slot counts do not add up to the pairs of the phase. */
+		u32 faults = 0u;
+	};
+
+	/** The first entry is the start of phase 0, all zero. */
+	using DrawPhaseEnds = std::array<DrawPhaseEnd, maxDrawPhases + 1u>;
+
 	/**
 	 * Written by the counting variant of the instance cull, one per view record. The first five count the instances of
 	 * listed nodes the view rejected, by the first failing test; `duplicates` counts entries the view got again.
@@ -85,12 +150,16 @@ export namespace hg::engine::graphics::scene {
 		std::array<u32, 2> reserved {};
 	};
 
-	static_assert(sizeof(CullViewRange) == 32uz);
+	static_assert(sizeof(CullViewRange) == 64uz);
+	static_assert(sizeof(DrawBin) == 16uz);
 	static_assert(sizeof(CullLeaf) == 8uz);
 	static_assert(sizeof(CullArgs) == 32uz);
 	static_assert(offsetof(CullArgs, groups) == 16uz);
 	static_assert(sizeof(DrawPair) == 16uz);
 	static_assert(sizeof(DrawCursor) == 32uz);
+	static_assert(sizeof(DrawCommand) == 20uz);
+	static_assert(sizeof(DrawRecord) == 12uz);
+	static_assert(sizeof(DrawPhaseEnds) == 48uz);
 	static_assert(sizeof(CullCounters) == 32uz);
 
 	struct CullBatch {
@@ -113,6 +182,12 @@ export namespace hg::engine::graphics::scene {
 		u32 pairCapacity = 0u;
 		/** Slot counts of all views together, for one phase. */
 		u32 slotCountCapacity = 0u;
+		Vector<DrawBin> drawBins {};
+		/** Scan groups and draw counts of all views together. */
+		u32 groupCapacity = 0u;
+		u32 drawCountCapacity = 0u;
+		/** Most draws of one indirect draw, a bin with more slots gets several counts. */
+		u32 drawCountLimit = u32_max;
 		/** Upper bound of the leaf lists; only tests lower it. */
 		u32 leafLimit = std::numeric_limits<u32>::max();
 		/**
@@ -129,6 +204,10 @@ export namespace hg::engine::graphics::scene {
 		const std::span<const ViewRecord> views_,
 		const std::span<const BatchUnit> units_,
 		ref<const NodeList> nodes_,
-		const u64 pairLimit_ = std::numeric_limits<u64>::max()
+		const u64 pairLimit_ = std::numeric_limits<u64>::max(),
+		const u32 drawCountLimit_ = u32_max
 	);
+
+	/** Fills the bins and all slot fields of the ranges. Panics if a view has more than `maxScanSlots`. */
+	void layOutDraws(ref<CullInputs> inputs_, ref<const SlotLayout> slots_, const u32 drawCountLimit_ = u32_max);
 }

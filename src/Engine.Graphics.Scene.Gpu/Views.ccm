@@ -77,6 +77,11 @@ export namespace hg::engine::graphics::scene {
 	static_assert(offsetof(ViewRecord, flags) == 424 && offsetof(ViewRecord, includeMask) == 432);
 	static_assert(offsetof(ViewRecord, lastDrawnSerial) == 452 && offsetof(ViewRecord, reserved) == 456);
 
+	[[nodiscard]] constexpr ViewKind viewKindOf(ref<const ViewRecord> view_) noexcept {
+		// The mask of the `ViewKind` bits in `ViewFlag`.
+		return static_cast<ViewKind>(view_.flags & 15u);
+	}
+
 	/** Push constants of every GPU-driven pass. */
 	struct GpuDrivenPush {
 		u32 view = 0;

@@ -44,6 +44,12 @@ namespace hg::test::gpu {
 		Vector<engine::graphics::scene::DrawCursor> cursors {};
 		/** Of the views of all batches; only with a scene. */
 		Vector<u32> slotCounts {};
+		/** The whole record buffer of the batch; only with a scene. */
+		Vector<engine::graphics::scene::DrawRecord> records {};
+		/** These three hold the views of all batches; only with a scene. */
+		Vector<engine::graphics::scene::DrawCommand> commands {};
+		Vector<u32> drawCounts {};
+		Vector<engine::graphics::scene::DrawPhaseEnds> phases {};
 		/** One per view of the batch; only with a scene and `CullChecks::eCount`. */
 		Vector<engine::graphics::scene::CullCounters> counters {};
 	};
@@ -110,7 +116,7 @@ namespace hg::test::gpu {
 	class CullGpu :
 		public CullRunner<ExecutorGpu> {
 	protected:
-		/** One frame of prepare, nodes, instances, the indirect consumer and the readback. Aborts on a hang. */
+		/** One frame of prepare, nodes, instances, draw generation, the indirect consumer and the readback. Aborts on a hang. */
 		[[nodiscard]] Vector<BatchResult> cull(
 			ref<const engine::graphics::scene::CullInputs> inputs_,
 			const std::span<const engine::graphics::scene::InstanceBlock> blocks_,

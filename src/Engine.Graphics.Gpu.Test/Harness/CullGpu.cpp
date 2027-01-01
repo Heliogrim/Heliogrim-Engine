@@ -59,7 +59,17 @@ fn main() {
 		std::size_t pairs = 0uz;
 		std::size_t cursors = 0uz;
 		std::size_t slotCounts = 0uz;
+		std::size_t records = 0uz;
+		std::size_t commands = 0uz;
+		std::size_t drawCounts = 0uz;
+		std::size_t phases = 0uz;
 		std::size_t counters = 0uz;
+	};
+
+	struct Copy {
+		ResourceHandle from {};
+		ResourceHandle to {};
+		u64 bytes = 0uLL;
 	};
 }
 
@@ -145,7 +155,22 @@ namespace hg::test::gpu {
 			EXPECT_LE(u64 { geometry.payload[0] } + geometry.sectionCount, scene_->sections.size()) << "geometry sections";
 		}
 
+		for (const auto& slot : scene_->drawSlots) {
+			EXPECT_TRUE(slot.section == u32_max || slot.section < scene_->sections.size()) << "draw slots";
+		}
+
 		for (const auto& range : inputs_.ranges) {
+			EXPECT_LE(u64 { range.slotFirst } + range.slotCount, scene_->drawSlots.size()) << "draw slots";
+			EXPECT_LE(u64 { range.drawBinFirst } + range.drawBinCount, inputs_.drawBins.size()) << "draw bins";
+			auto next = range.slotFirst;
+			for (auto i = 0u; i < range.drawBinCount; ++i) {
+				const auto& bin = inputs_.drawBins[range.drawBinFirst + i];
+				EXPECT_EQ(bin.first, next) << "draw bins, bin " << i;
+				EXPECT_GT(bin.capacity, 0u) << "draw bins, bin " << i;
+				next += bin.capacity;
+			}
+
+			EXPECT_EQ(next, range.slotFirst + range.slotCount) << "draw bins";
 			EXPECT_LE(range.indexCapacity, scene_->slotIndex.size()) << "slot index";
 			EXPECT_LE(range.binCount, scene_->slotBins.size()) << "slot bins";
 			for (const auto& entry : scene_->slotIndex) {
@@ -205,7 +230,9 @@ namespace hg::test::gpu {
 			device_,
 			pool,
 			compiled,
-			[&inputs_](const StringView name_) { return instanceCullCount(inputs_, name_); },
+			[&inputs_](const StringView name_) {
+				return std::max(instanceCullCount(inputs_, name_), drawGenerationCount(inputs_, name_));
+			},
 			TargetExtent { math::uivec3 { 256, 256, 1 } }
 		};
 
@@ -382,7 +409,20 @@ namespace hg::test::gpu {
 			.slotBins = table("sceneSlotBins", std::as_bytes(std::span { scene.slotBins }))
 		};
 
-		declareInstanceCull(builder, batchCount, tables, nodesEffect, instancesEffect, &inputs_, checks_);
+		const auto outputs = declareInstanceCull(
+			builder, batchCount, tables, nodesEffect, instancesEffect, &inputs_, checks_
+		);
+		if (scene_ != nullptr) {
+			const auto drawTables = DrawTables {
+				.drawSlots = table("sceneDrawSlots", std::as_bytes(std::span { scene.drawSlots })),
+				.geometrySections = tables.geometrySections
+			};
+			const auto effects = makeDrawEffects();
+			const auto buffers = declareDrawBuffers(builder, batchCount, 1u, &inputs_);
+			for (auto b = 0u; b < batchCount; ++b) {
+				declareDrawGeneration(builder, b, 0u, outputs, drawTables, buffers, effects, &inputs_);
+			}
+		}
 
 		const auto find = [&](const StringView name_) {
 			const auto found = std::ranges::find(decl.resources, name_, &DeclaredResource::name);
@@ -458,7 +498,9 @@ namespace hg::test::gpu {
 							[=](ref<PassContext> context_) {
 								context_.commands().copyBuffer(pairs, pairsHost, pairBytes);
 								context_.commands().copyBuffer(cursors, cursorsHost, cursorBytes);
-								context_.commands().copyBuffer(slotCounts, slotCountsHost, slotCountBytes);
+								if (slotCountBytes != 0uLL) {
+									context_.commands().copyBuffer(slotCounts, slotCountsHost, slotCountBytes);
+								}
 							}
 						);
 					}
@@ -469,6 +511,50 @@ namespace hg::test::gpu {
 				fetch.writes(pairsHost, Access::eTransferDst);
 				fetch.writes(cursorsHost, Access::eTransferDst);
 				fetch.writes(slotCountsHost, Access::eTransferDst);
+			}
+
+			if (scene_ != nullptr) {
+				auto copies = Vector<Copy> {};
+				const auto fetched = [&](const StringView name_, const u64 bytes_) {
+					const auto at = hosts.size();
+					const auto host = import(std::format("{}Host{}", name_, b), bytes_, Access::eHostRead);
+					copies.emplace_back(find(name_), host, bytes_);
+					return at;
+				};
+
+				readback.records = fetched(
+					std::format("{}{}", drawRecords, b),
+					u64 { inputs_.pairCapacity } * sizeof(DrawRecord)
+				);
+				readback.commands = fetched(
+					std::format("{}0", drawCommands),
+					u64 { inputs_.slotCountCapacity } * sizeof(DrawCommand)
+				);
+				readback.drawCounts = fetched(
+					std::format("{}0", drawCounts),
+					u64 { inputs_.drawCountCapacity } * sizeof(u32)
+				);
+				readback.phases = fetched(drawPhases, inputs_.views.size() * sizeof(DrawPhaseEnds));
+
+				auto fetch = builder.pass(
+					"cullFetchDraws",
+					[copies] {
+						return makeBody<LambdaBody>(
+							[copies](ref<PassContext> context_) {
+								for (const auto& copy : copies) {
+									if (copy.bytes != 0uLL) {
+										context_.commands().copyBuffer(copy.from, copy.to, copy.bytes);
+									}
+								}
+							}
+						);
+					}
+				);
+				fetch.kind(PassKind::eTransfer);
+				for (const auto& copy : copies) {
+					fetch.reads(copy.from, Access::eTransferSrc);
+					fetch.writes(copy.to, Access::eTransferDst);
+				}
 			}
 
 			if (scene_ != nullptr && checks_ == CullChecks::eCount) {
@@ -555,6 +641,16 @@ namespace hg::test::gpu {
 
 				const auto slotCounts = hosts[at.slotCounts]->words().first(inputs_.slotCountCapacity);
 				result.slotCounts.assign(slotCounts.begin(), slotCounts.end());
+
+				const auto take = [&hosts](auto& to_, const std::size_t host_, const std::size_t count_) {
+					to_.resize(count_);
+					const auto to = std::as_writable_bytes(std::span { to_ });
+					std::ranges::copy(std::as_bytes(hosts[host_]->words()).first(to.size()), to.begin());
+				};
+				take(result.records, at.records, inputs_.pairCapacity);
+				take(result.commands, at.commands, inputs_.slotCountCapacity);
+				take(result.drawCounts, at.drawCounts, inputs_.drawCountCapacity);
+				take(result.phases, at.phases, inputs_.views.size());
 
 				const auto& batch = inputs_.batches[b];
 				result.cursors.resize(batch.viewCount);

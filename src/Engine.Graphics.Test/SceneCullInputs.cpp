@@ -92,7 +92,7 @@ namespace hg::test {
 
 	TEST(SceneCullInputs, ViewsCountOnlyTheSlotsOfTheirKind) {
 		auto views = Vector<ViewRecord> { viewAt(0.F), viewAt(0.F), viewAt(0.F) };
-		views[1].flags = static_cast<u32>(ViewKind::eShadow);
+		views[1].flags = static_cast<u32>(ViewKind::eShadow) | static_cast<u32>(ViewFlag::eSinglePhase);
 
 		auto nodes = cullNodeList();
 		nodes.slots = SlotLayout {
@@ -122,6 +122,43 @@ namespace hg::test {
 		EXPECT_EQ(inputs.slotCountCapacity, next);
 	}
 
+	TEST(SceneCullInputs, BinsGetADrawCountForEveryLimit) {
+		auto views = Vector<ViewRecord> { viewAt(0.F), viewAt(0.F), viewAt(0.F) };
+		views[1].flags = static_cast<u32>(ViewKind::eShadow);
+
+		auto nodes = cullNodeList();
+		nodes.slots.ranges = {
+			SlotRange { .bin = 0u, .first = 0u, .used = 1u, .capacity = 4u },
+			SlotRange { .bin = 2u, .first = 4u, .used = 2u, .capacity = 1021u },
+			SlotRange { .bin = shadowSlotBit | 1u, .first = 1025u, .used = 1u, .capacity = 3u }
+		};
+
+		const auto inputs = makeCullInputs(views, singles(3u), nodes, std::numeric_limits<u64>::max(), 4u);
+		ASSERT_EQ(inputs.drawBins.size(), 3uz);
+		EXPECT_EQ(inputs.drawBins[1].first, 4u);
+		EXPECT_EQ(inputs.drawBins[1].capacity, 1021u);
+		EXPECT_EQ(inputs.drawBins[1].countFirst, 1u);
+		// 1 for the first bin and 256 for the second
+		EXPECT_EQ(inputs.drawBins[2].countFirst, 257u);
+		EXPECT_EQ(inputs.drawBins[2].bin, shadowSlotBit | 1u);
+
+		auto groups = 0u;
+		auto counts = 0u;
+		for (const auto& [range, view] : std::views::zip(inputs.ranges, inputs.viewOf)) {
+			const auto shadow = view == 1u;
+			EXPECT_EQ(range.drawBinFirst, shadow ? 2u : 0u);
+			EXPECT_EQ(range.drawBinCount, shadow ? 1u : 2u);
+			EXPECT_EQ(range.groupFirst, groups);
+			EXPECT_EQ(range.drawCountFirst, counts);
+			groups += shadow ? 1u : 2u;
+			counts += shadow ? 1u : 257u;
+		}
+
+		EXPECT_EQ(inputs.groupCapacity, groups);
+		EXPECT_EQ(inputs.drawCountCapacity, counts);
+		EXPECT_EQ(inputs.drawCountLimit, 4u);
+	}
+
 	TEST(SceneCullInputs, OneKindOfSlotsLeavesTheOtherEmpty) {
 		const auto main = SlotLayout { .ranges = { SlotRange { .bin = 1u, .capacity = 4u } } };
 		EXPECT_EQ(main.slotsOf(false), (std::pair { 0u, 4u }));
@@ -140,6 +177,34 @@ namespace hg::test {
 		EXPECT_EQ(inputs.roots, (Vector<u32> { 3u, 7u, 9u, escapedNodeBit | 0u, escapedNodeBit | 1u }));
 		ASSERT_EQ(inputs.escaped.size(), 2uz);
 		EXPECT_EQ(inputs.escaped[1].first, 5u);
+	}
+
+	TEST(SceneCullInputs, ScanGroupsRoundUp) {
+		EXPECT_EQ(scanGroups(0u), 0u);
+		EXPECT_EQ(scanGroups(1u), 1u);
+		EXPECT_EQ(scanGroups(scanGroupSlots), 1u);
+		EXPECT_EQ(scanGroups(scanGroupSlots + 1u), 2u);
+	}
+
+	TEST(SceneCullInputsDeathTest, ItemsOfAViewPast32BitsAssert) {
+		const auto views = std::array { viewAt(0.F) };
+		auto nodes = NodeList {};
+		nodes.unboundedDraws = { .pairs = 1uLL, .items = u64 { u32_max } + 1uLL };
+		EXPECT_DEATH(std::ignore = makeCullInputs(views, singles(1u), nodes), "");
+	}
+
+	TEST(SceneCullInputsDeathTest, UnitAboveThePairLimitAsserts) {
+		const auto views = std::array { viewAt(0.F) };
+		auto nodes = NodeList {};
+		nodes.unboundedDraws = { .pairs = 2uLL, .items = 2uLL };
+		EXPECT_DEATH(std::ignore = makeCullInputs(views, singles(1u), nodes, 1uLL), "");
+	}
+
+	TEST(SceneCullInputsDeathTest, TooManySlotsForAViewAssert) {
+		const auto views = std::array { viewAt(0.F) };
+		auto nodes = NodeList {};
+		nodes.slots.ranges = { SlotRange { .bin = 0u, .first = 0u, .used = 0u, .capacity = maxScanSlots + 1u } };
+		EXPECT_DEATH(std::ignore = makeCullInputs(views, singles(1u), nodes), "");
 	}
 }
 
