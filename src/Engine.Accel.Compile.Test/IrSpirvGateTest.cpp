@@ -284,7 +284,9 @@ namespace AccelCompile {
 				"\tlet t = transpose(inverse(n)) * normalize(clamp(v, 0.1, 0.9));\n"
 				"\tlet a = mix(v, t, 0.5) + reflect(v, f32vec3(0.0, 1.0, 0.0)) + cross(v, t);\n"
 				"\tlet b = dot(a, v) + length(a) + distance(a, v) + pow(abs(a.x), 2.0) + smoothstep(0.0, 1.0, a.y);\n"
-				"\tcolor = f32vec4(floor(a) + fract(a) + dFdx(a) + fwidth(a), sqrt(b) + sin(b) + max(b, 0.5));\n"
+				"\tlet c = max(a, v, t) + min(a, v, t, a);\n"
+				"\tlet d = f32(max(s32(b), 1, 2)) + f32(min(u32(b), 1u, 2u, 3u)) + max(b, 0.5, 1.5, c.x);\n"
+				"\tcolor = f32vec4(floor(a) + fract(a) + dFdx(a) + fwidth(a), sqrt(b) + sin(b) + max(b, 0.5) + d);\n"
 				"}\n",
 				EntryKind::eFragment
 			)

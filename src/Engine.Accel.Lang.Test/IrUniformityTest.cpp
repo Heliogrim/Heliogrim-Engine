@@ -358,6 +358,8 @@ namespace AccelLang {
 	TEST(UniformityTest, BuiltinOfUniformOperandsIsUniform) {
 		EXPECT_EQ(keyOfFirst(diagsOf(sampled("min(p.k, 3u)"))), "");
 		EXPECT_EQ(keyOfFirst(diagsOf(sampled("nonuniform(min(p.k, 3u))"))), "needless-nonuniform");
+		EXPECT_EQ(keyOfFirst(diagsOf(sampled("min(p.k, 3u, 4u)"))), "");
+		EXPECT_EQ(keyOfFirst(diagsOf(sampled("min(p.k, 3u, material)"))), "missing-nonuniform");
 	}
 
 	TEST(UniformityTest, PerExpressionVerdicts) {
