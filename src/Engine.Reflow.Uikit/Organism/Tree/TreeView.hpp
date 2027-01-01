@@ -464,7 +464,8 @@ namespace hg::engine::reflow {
 			const auto contentSize {
 				/*this->innerSize()*/_layoutState.layoutSize
 			};
-			const auto off { contentSize.y - point_.y };
+			// Only picks where the search begins; clamped because a negative float must not become a u64
+			const auto off { std::max(contentSize.y - point_.y, 0.F) };
 
 			float approxRowSize { 20.F };
 			if (not this->children()->empty()) {
