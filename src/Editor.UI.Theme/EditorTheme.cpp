@@ -528,6 +528,9 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 			bar.states.emplace_back(layer(StyleStates { eDisable }, dimmed(color_)));
 			theme.addComponentStyle(name_, ::hg::move(bar));
 		};
+		// The ring space of the number's field comes on top of its width and out of the gap
+		addSpace(theme, clear, Names::sliderGap, sz.sliderGap - sz.fieldRingSpace, None);
+		addSpace(theme, clear, Names::sliderNumber, sz.sliderNumberWidth + 2.F * sz.fieldRingSpace, None);
 		addSliderBar(Names::sliderBar, n.n6);
 		addSliderBar(Names::sliderFill, t.frost.v700);
 

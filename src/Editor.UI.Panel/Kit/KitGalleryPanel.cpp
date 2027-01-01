@@ -1117,6 +1117,43 @@ namespace {
 
 			section_.addChild(::hg::move(lockedRow));
 		}
+
+		// Sliders with a number beside them, on the default limits of 0 to 1
+		const auto makeField = [] {
+			auto field = makeSliderField();
+			field->setValue(0.5);
+			return field;
+		};
+
+		section_.addChild(makeFluidRow("Default", makeField()));
+
+		// Without makeField, a log scale has no position for a value before it has its span
+		auto endlessField = makeSliderField({}, SliderScale::eLog);
+		// Ahead of the value, an endless limit needs the span
+		endlessField->setSpan({ 0.1, 320. });
+		endlessField->setLimits(0., endless);
+		endlessField->setValue(500.);
+		section_.addChild(makeFluidRow("Endless at 500", endlessField));
+
+		constexpr auto locked = std::array {
+			std::pair { "Mixed", RowState::eMixed },
+			std::pair { "Disabled", RowState::eDisabled },
+			std::pair { "Read-only", RowState::eReadOnly }
+		};
+		for (const auto& [label, state] : locked) {
+			auto field = makeField();
+			applyRowState(*field, state);
+			section_.addChild(makeFluidRow(label, field));
+		}
+
+		auto rejected = makeField();
+		rejected->setLimits(1., 4.);
+		rejected->setDefaultValue(SomeVal<f64>(2.));
+		rejected->setValue(2.);
+		// Typed and committed, as a user does it
+		rejected->number()->setEditText("9");
+		rejected->number()->updateValueAndValidity(true, true);
+		section_.addChild(makeFluidRow("Range 1 to 4", rejected));
 	}
 
 	sptr<VerticalLayout> makeNumberRows(std::span<const std::pair<StringView, f64>> rows_) {

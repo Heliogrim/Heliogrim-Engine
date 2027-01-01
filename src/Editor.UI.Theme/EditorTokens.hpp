@@ -163,6 +163,9 @@ namespace hg::editor::ui {
 		f32 sliderBar = 4.F;
 		f32 sliderHandle = 12.F;
 		f32 sliderHandleRing = 3.F;
+		// The border box of the number beside a slider, and what lies between the two
+		f32 sliderNumberWidth = 64.F;
+		f32 sliderGap = 8.F;
 		// Whole pixels around the well, so the host reserves the focus ring the row would clip.
 		f32 fieldRingSpace = 3.F;
 		f32 sectionMargin = 6.F;

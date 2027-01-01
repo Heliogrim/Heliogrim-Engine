@@ -1034,9 +1034,10 @@ namespace hg::test {
 
 		// Box rules resolve without states, so no state layer can fail this: it guards the calls that set
 		// hover, focus, disabled, mixed and read-only against changing the size or place of the handle.
-		// Six states for each of the three scales, in the order of the gallery
-		const auto sliders = allOf<uikit::Slider>(sectionOf(all, "Sliders"));
-		ASSERT_EQ(sliders.size(), 18uz);
+		// Six states for each of the three scales, in the order of the gallery; the sliders with numbers follow
+		auto sliders = allOf<uikit::Slider>(sectionOf(all, "Sliders"));
+		ASSERT_EQ(sliders.size(), 24uz);
+		sliders.resize(18uz);
 
 		for (auto i = 0uz; i < sliders.size(); i += 6uz) {
 			const auto holds = [&](const auto slot_, const InteractiveStateFlagBits state_) {
@@ -1064,6 +1065,52 @@ namespace hg::test {
 			EXPECT_NEAR(offsets[i].x, offsets[i / 6uz * 6uz].x, 0.01F) << i;
 			EXPECT_NEAR(offsets[i].y, offsets[i / 6uz * 6uz].y, 0.01F) << i;
 		}
+	}
+
+	TEST_F(KitLayout, SliderFieldSharesItsRow) {
+		const auto service = make_sptr<uikit::TooltipService>();
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto provider = mount(gallery);
+
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+
+		const auto fields = allOf<uikit::SliderField>(sectionOf(all, "Sliders"));
+		ASSERT_EQ(fields.size(), 6uz);
+
+		for (const auto& field : fields) {
+			// The host of the number, then the surface inside it
+			auto parts = Vector<sptr<Widget>> {};
+			collect(field->number()->getContent(), parts);
+
+			const auto& row = field->getLayoutState();
+			const auto& track = field->slider()->track()->getLayoutState();
+			const auto& host = parts[0]->getLayoutState();
+			const auto& surface = parts[1]->getLayoutState();
+
+			EXPECT_FLOAT_EQ(surface.layoutSize.x, 64.F);
+			EXPECT_NEAR(surface.layoutOffset.x - (track.layoutOffset.x + track.layoutSize.x), 8.F, 0.01F);
+			EXPECT_NEAR(track.layoutOffset.x, row.layoutOffset.x, 0.01F);
+			// The number ends the row, so the track has all that is left
+			EXPECT_NEAR(host.layoutOffset.x + host.layoutSize.x, row.layoutOffset.x + row.layoutSize.x, 0.01F);
+			EXPECT_GT(track.layoutSize.x, 64.F);
+		}
+
+		// Endless, above its span: the handle rests at the end and the number keeps the value
+		const auto track = fields[1]->slider()->track();
+		const auto& outer = track->getLayoutState();
+		const auto& handle = track->handle(0u)->getLayoutState();
+		EXPECT_NEAR(
+			handle.layoutOffset.x + handle.layoutSize.x,
+			outer.layoutOffset.x + outer.layoutSize.x - editor::ui::editorTokens.size.sliderHandleRing,
+			0.01F
+		);
+		EXPECT_EQ(fields[1]->number()->valueText()->getText(), "500");
+		EXPECT_DOUBLE_EQ(fields[1]->value(), 500.);
+		// The refused text stays to be corrected, the value does not take it
+		EXPECT_FALSE(fields[5]->message().empty());
+		EXPECT_EQ(fields[5]->number()->valueText()->getText(), "9");
+		EXPECT_DOUBLE_EQ(fields[5]->value(), 2.);
 	}
 
 	TEST_F(KitLayout, SliderRingIsNotCut) {
@@ -1110,14 +1157,14 @@ namespace hg::test {
 		auto all = Vector<sptr<Widget>> {};
 		collect(gallery, all);
 
-		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 55 field rows,
+		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 61 field rows,
 		 * the link button, 4 fold headers, add and remove of the dependent list and 3 icon buttons
 		 * 3 clickable chips and, in each of the 2 overflow rows, 6 chips and "+N", 2 chevrons of the component tree. */
-		EXPECT_EQ(count<uikit::ActionButton>(all), 125uz);
+		EXPECT_EQ(count<uikit::ActionButton>(all), 131uz);
 		EXPECT_EQ(count<uikit::SegmentGroup>(all), 11uz);
 		EXPECT_EQ(count<uikit::Checkbox>(all), 35uz);
 		EXPECT_EQ(count<uikit::Toggle>(all), 14uz);
-		EXPECT_EQ(count<uikit::Slider>(all), 18uz);
+		EXPECT_EQ(count<uikit::Slider>(all), 24uz);
 		EXPECT_EQ(countSurfaces(all, { Names::chip }), 2uz);
 		EXPECT_EQ(countSurfaces(all, { Names::badge, Names::badgeBad, Names::badgeWarn, Names::badgeOk, Names::badgeInfo }), 5uz);
 		EXPECT_EQ(countSurfaces(all, { Names::dot, Names::dotOk, Names::dotWarn, Names::dotBad, Names::dotInfo }), 5uz);
@@ -1169,10 +1216,11 @@ namespace hg::test {
 		}
 
 		/* 4 states, invalid, clamped and the scrub, then 5 number rows, 5 unit fields, the rejected entry,
-		 * 29 vector axes and the mass, and the number and the vector of the searched rows. */
-		EXPECT_EQ(count<uikit::InputFloat>(all), 52uz);
+		 * 29 vector axes and the mass, the number and the vector of the searched rows,
+		 * and the 6 sliders with numbers. */
+		EXPECT_EQ(count<uikit::InputFloat>(all), 58uz);
 		EXPECT_EQ(count<uikit::InputText>(all), 12uz);
-		EXPECT_EQ(count<uikit::FieldLabel>(all), 55uz);
+		EXPECT_EQ(count<uikit::FieldLabel>(all), 61uz);
 
 		const auto fieldRows = rowsOf<uikit::InputFloat>(all);
 		ASSERT_EQ(fieldRows.size(), 1uz);
@@ -1328,8 +1376,8 @@ namespace hg::test {
 			}
 		}
 
-		/* 121 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
-		EXPECT_EQ(checkedRoots, 121uz + 35uz + 14uz + 2uz + 5uz + 3uz);
+		/* 127 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
+		EXPECT_EQ(checkedRoots, 127uz + 35uz + 14uz + 2uz + 5uz + 3uz);
 	}
 
 	TEST_F(KitLayout, GalleryShowsEveryFormControl) {
@@ -1342,8 +1390,9 @@ namespace hg::test {
 		collect(gallery, all);
 
 		/* 8 form rows, 7 mixed, 7 without value, 14 disabled or read-only and the rejected entry,
-		 * then 5 rows in the folds, 4 searched ones and 10 of the vector and dependent sections. */
-		EXPECT_EQ(count<uikit::FieldRow>(all), 56uz);
+		 * then 5 rows in the folds, 4 searched ones and 10 of the vector and dependent sections,
+		 * and the 6 sliders with numbers. */
+		EXPECT_EQ(count<uikit::FieldRow>(all), 62uz);
 		EXPECT_EQ(count<uikit::InputSegment>(all), 8uz);
 		EXPECT_EQ(count<uikit::InputCheckbox>(all), 5uz);
 		EXPECT_EQ(count<uikit::InputSwitch>(all), 6uz);
@@ -1356,7 +1405,7 @@ namespace hg::test {
 			std::back_inserter(rows),
 			[](const auto& w_) { return Cast<uikit::FieldRow>(w_) != nullptr; }
 		);
-		ASSERT_EQ(rows.size(), 56uz);
+		ASSERT_EQ(rows.size(), 62uz);
 
 		// Only the number starts off its default, so only its label is marked
 		const auto form = allOf<uikit::FieldRow>(sectionOf(all, "Form rows"));

@@ -636,7 +636,9 @@ namespace hg::test {
 				uikit::UikitComponentNames::sliderBar,
 				uikit::UikitComponentNames::sliderFill,
 				uikit::UikitComponentNames::sliderHandle,
-				uikit::UikitComponentNames::sliderHandleMixed
+				uikit::UikitComponentNames::sliderHandleMixed,
+				uikit::UikitComponentNames::sliderGap,
+				uikit::UikitComponentNames::sliderNumber
 			}) {
 			EXPECT_NE(theme.getComponentStyle(key), None) << key;
 		}
