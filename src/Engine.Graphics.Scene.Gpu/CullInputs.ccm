@@ -51,7 +51,9 @@ export namespace hg::engine::graphics::scene {
 		u32 drawBinCount = 0u;
 		/** Where its bins start in the draw counts of all views. */
 		u32 drawCountFirst = 0u;
-		std::array<u32, 4> reserved {};
+		/** Sections in the geometry tables; read only with the Dev checks. */
+		u32 sectionCount = 0u;
+		std::array<u32, 3> reserved {};
 	};
 
 	/** The slots, and so the commands, of one bin. */
@@ -147,7 +149,9 @@ export namespace hg::engine::graphics::scene {
 		u32 volume = 0u;
 		u32 size = 0u;
 		u32 duplicates = 0u;
-		std::array<u32, 2> reserved {};
+		/** Sections outside the geometry tables; they are not drawn. */
+		u32 sections = 0u;
+		u32 reserved = 0u;
 	};
 
 	static_assert(sizeof(CullViewRange) == 64uz);

@@ -16,6 +16,8 @@ using namespace hg::engine::graphics;
 using namespace hg::engine::graphics::scene;
 using namespace hg::test::gpu;
 
+using hg::engine::render::graph::CullChecks;
+
 namespace {
 	constexpr auto blockSizes = std::array { 1u, 63u, 64u, 65u, 256u };
 	constexpr auto slotCount = 449u;
@@ -474,6 +476,24 @@ namespace hg::test::gpu {
 		EXPECT_EQ(results[0].counters[0].duplicates, 1u);
 	}
 
+	TEST_F(InstanceCullInstances, CountsSectionsOutsideTheTables) {
+		const auto scene = makeScene();
+		auto inputs = makeInputs(scene, std::array { 0u });
+		const auto limit = static_cast<u32>(indexCounts.size()) / 2u;
+		inputs.ranges[0].sectionCount = limit;
+		const auto blocks = static_cast<u32>(scene.blocks.size());
+
+		auto expected = expectedPairs(scene, inputs.views[0]);
+		const auto complete = expected.size();
+		std::erase_if(expected, [&](ref<const ExpectedPair> pair_) { return pair_.section >= limit; });
+		ASSERT_LT(expected.size(), complete);
+
+		const auto results = cull(inputs, scene.blocks, blocks, &scene.tables, CullChecks::eCount);
+		ASSERT_EQ(results.size(), 1uz);
+		EXPECT_EQ(results[0].counters[0].sections, complete - expected.size());
+		EXPECT_EQ(listedPairs(scene.tables, results[0], inputs.ranges[0], results[0].cursors[0]), expected);
+	}
+
 	TEST_F(InstanceCullInstances, StaysWithinTheDrawLimits) {
 		auto scene = makeScene();
 		const auto nodes = boundStatics(scene);
@@ -852,6 +872,9 @@ namespace {
 		}
 
 		layOutDraws(inputs, scene_.slots);
+		for (auto& range : inputs.ranges) {
+			range.sectionCount = static_cast<u32>(scene_.tables.sections.size());
+		}
 
 		for (auto first = 0u; first < count; first += batchViews) {
 			inputs.batches.emplace_back(first / batchViews, first, std::min(batchViews, count - first));

@@ -161,6 +161,7 @@ fn main() {
 	constexpr auto cullNoChecksSource = R"ASL(
 fn reject(view: u32, reason: u32) { return; }
 fn checkUnique(view: u32, slot: u32, wordsPerView: u32) { return; }
+fn sectionFits(view: u32, section: u32, sectionCount: u32) -> bool { return true; }
 )ASL"_asl;
 
 	// A reason is the member index in CullCounters. The word bound keeps a wrong instanceCount inside its view.
@@ -169,6 +170,12 @@ fn checkUnique(view: u32, slot: u32, wordsPerView: u32) { return; }
 @input (mode = bind, id = "cullSeen", class = storage, access = read_write) block seenBits { u32[] values; };
 fn reject(view: u32, reason: u32) {
 	atomic_add(counters.values[view * 8u + reason], 1u);
+}
+fn sectionFits(view: u32, section: u32, sectionCount: u32) -> bool {
+	if (section < sectionCount) { return true; }
+
+	atomic_add(counters.values[view * 8u + 6u], 1u);
+	return false;
 }
 fn checkUnique(view: u32, slot: u32, wordsPerView: u32) {
 	let word = slot / 32u;
@@ -235,6 +242,7 @@ fn findSlot(section: u32, bin: u32, capacity: u32) -> u32 {
 fn emitSection(view: u32, instance: u32, section: u32, materialSlot: u32, flipped: u32, shadow: bool) {
 	let range = view * 16u;
 	let cursor = view * 8u;
+	if (!sectionFits(view, section, ranges.values[range + 12u])) { return; }
 
 	let bins = 0u;
 	if (materialSlot < ranges.values[range + 7u]) { bins = slotBins.values[materialSlot]; }

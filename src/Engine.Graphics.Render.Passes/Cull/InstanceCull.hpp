@@ -36,7 +36,7 @@ namespace hg::engine::render::graph {
 
 	enum class CullChecks : u8 {
 		eNone,
-		/** Dev checks: rejection counters and the uniqueness of the visible instances. */
+		/** Dev checks: rejection counters, the uniqueness of the visible instances and the bounds of their sections. */
 		eCount
 	};
 

@@ -82,6 +82,7 @@ namespace {
 		ImportMap _imports;
 		NodeList _nodes;
 		u32 _geometryCount = 0u;
+		u32 _sectionCount = 0u;
 		u32 _instanceCount = 0u;
 
 	protected:
@@ -185,6 +186,7 @@ namespace {
 		ASSERT_TRUE(acceptSceneTables(*_tables, _pool->geometryTables(), std::move(kept)));
 
 		_geometryCount = static_cast<u32>(_imports[String { "geometryEntries" }].resource.size / sizeof(GeometryEntry));
+		_sectionCount = static_cast<u32>(_imports[String { "geometrySections" }].resource.size / sizeof(GeometrySection));
 		for (const auto& id : _ids) {
 			_instanceCount = std::max<u32>(_instanceCount, id.index + 1u);
 		}
@@ -194,6 +196,10 @@ namespace {
 		auto inputs = makeCullInputs(set_.views, set_.units, _nodes);
 		inputs.geometryCount = _geometryCount;
 		inputs.instanceCount = _instanceCount;
+		for (auto& range : inputs.ranges) {
+			range.sectionCount = _sectionCount;
+		}
+
 		return inputs;
 	}
 
