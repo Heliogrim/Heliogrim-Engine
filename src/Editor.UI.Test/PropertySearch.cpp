@@ -695,7 +695,7 @@ namespace hg::test {
 		search("123");
 		const auto used = row(3u, "Field of View");
 		ASSERT_NE(used, nullptr);
-		const auto fov = Cast<uikit::InputFloat>(input(3u, "Field of View"));
+		const auto fov = Cast<uikit::SliderField>(input(3u, "Field of View"));
 		ASSERT_NE(fov, nullptr);
 		pointAt(middleOf(used));
 		ASSERT_TRUE(used->state().isHover());
@@ -710,7 +710,7 @@ namespace hg::test {
 		pressAt(*host, middleOf(reset));
 		host->frames(6u);
 
-		ASSERT_NE(fov->value(), 123.0);
+		ASSERT_NE(fov->number()->value(), 123.0);
 		EXPECT_TRUE(isShown(used));
 		EXPECT_EQ(used->getLayoutState().layoutOffset.y, offset);
 
@@ -719,6 +719,26 @@ namespace hg::test {
 		host->frames(6u);
 
 		EXPECT_FALSE(isShown(used));
+	}
+
+	TEST_F(PropertySearch, ValueHitMarksTheSliderNumber) {
+		tall();
+		for (auto* const component : _actor->getComponents()) {
+			if (auto* const camera = Cast<CameraComponent>(component)) {
+				camera->setFov(123.F);
+			}
+		}
+		host->frames(6u);
+
+		search("123");
+
+		const auto fov = Cast<uikit::SliderField>(input(3u, "Field of View"));
+		ASSERT_NE(fov, nullptr);
+		auto marked = std::vector<std::string> {};
+		for (const auto& text : allOf<uikit::Text>(fov->number())) {
+			marked.emplace_back(StringView { text->highlighted() });
+		}
+		EXPECT_TRUE(std::ranges::contains(marked, std::string { "123" }));
 	}
 
 	TEST_F(PropertySearch, NoHitShowsTheMessage) {

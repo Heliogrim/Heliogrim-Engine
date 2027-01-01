@@ -74,8 +74,8 @@ namespace {
 		);
 		rows->addChild(uikit::makeFieldRow("View Mode", viewMode));
 
-		const auto fov = uikit::makeInputFloat("°");
-		fov->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 1., 179. });
+		const auto fov = uikit::makeSliderField("°");
+		fov->setLimits(1., 179.);
 		bindField<CameraComponent>(
 			*fov,
 			context_.target,

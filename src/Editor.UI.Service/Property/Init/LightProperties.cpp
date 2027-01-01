@@ -96,11 +96,10 @@ namespace {
 
 	template <class Light_>
 	sptr<Widget> makeDistanceRow(ref<const PropertyContext> context_) {
-		const auto distance = uikit::makeInputFloat();
+		const auto distance = uikit::makeSliderField("m", uikit::SliderScale::eLog);
+		distance->setSpan(math::dvec2 { 0.1, 320. });
 		/* The light grid skips a point or spot light whose distance is not above 0 */
-		distance->getDataAttributes().update<attr::InputData::limits>(
-			math::dvec2 { 0.1, static_cast<f64>(std::numeric_limits<f32>::max()) }
-		);
+		distance->setLimits(0.1, static_cast<f64>(std::numeric_limits<f32>::max()));
 		bindField<Light_>(
 			*distance,
 			context_.target,
