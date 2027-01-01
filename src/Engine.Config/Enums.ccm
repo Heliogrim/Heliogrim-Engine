@@ -5,17 +5,6 @@ export module Engine.Config:Enums;
 export namespace hg::engine::cfg {
 	/**/
 
-	enum class ProjectConfigProperty {
-		/**/
-		eLocalAssetPath,
-		eLocalBasePath,
-		eLocalCachePath,
-		/**/
-		eProjectTitle
-	};
-
-	/**/
-
 	enum class AudioConfigProperty {
 		/**/
 		eStftSize
@@ -32,6 +21,32 @@ export namespace hg::engine::cfg {
 
 	/**/
 
+	enum class PhysicsConfigProperty {
+		/**/
+		eWidth
+	};
+
+	/**/
+
+	enum class ProjectConfigProperty {
+		/**/
+		eLocalAssetPath,
+		eLocalBasePath,
+		eLocalCachePath,
+		/**/
+		eProjectTitle
+	};
+
+	/**/
+
+	enum class RuntimeConfigProperty {
+		/**/
+		eLocalBasePath,
+		eLocalCachePath
+	};
+
+	/**/
+
 	enum class SchedulerConfigProperty {
 		/**/
 		eWorkerCount,
@@ -43,24 +58,11 @@ export namespace hg::engine::cfg {
 		eFrameWaitLimit
 	};
 
-	enum class PhysicsConfigProperty {
-		/**/
-		eWidth
-	};
-
 	/**/
 
 	enum class StorageConfigProperty {
 		/**/
 		eIoMaxInFlight,
 		eIoMaxInFlightBytes
-	};
-
-	/**/
-
-	enum class RuntimeConfigProperty {
-		/**/
-		eLocalBasePath,
-		eLocalCachePath
 	};
 }
