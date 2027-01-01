@@ -169,6 +169,12 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto vectorLink = "vector-link"sv;
 		constexpr static auto vectorLinkIcon = "vector-link-icon"sv;
 
+		constexpr static auto sliderTrack = "slider-track"sv;
+		constexpr static auto sliderBar = "slider-bar"sv;
+		constexpr static auto sliderFill = "slider-fill"sv;
+		constexpr static auto sliderHandle = "slider-handle"sv;
+		constexpr static auto sliderHandleMixed = "slider-handle-mixed"sv;
+
 		constexpr static auto dialogScrim = "dialog-scrim"sv;
 		constexpr static auto dialogCard = "dialog-card"sv;
 
