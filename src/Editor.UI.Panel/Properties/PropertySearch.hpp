@@ -50,14 +50,17 @@ namespace hg::editor::ui {
 
 		void tick();
 
+		/* Filters on the next ticks. */
+		void rerun();
+
+		[[nodiscard]] bool isActive() const noexcept;
+
 	public:
 		/* Drops blanks at both ends; the same text does nothing. */
 		void setText(const StringView text_);
 
-		/* Other rows or values: filter on the next ticks. */
+		/* Other rows or values: filter on the next ticks. Takes the message and "0 hits" down until then. */
 		void refresh();
-
-		[[nodiscard]] bool isActive() const noexcept;
 	};
 
 	/* Wires the field and a binding "search" on area_. body_ holds the list of sections and the message. */

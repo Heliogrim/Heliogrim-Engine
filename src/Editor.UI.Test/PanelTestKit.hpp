@@ -216,6 +216,13 @@ namespace hg::test {
 		::hg::discard = manager->route(host_.window, engine::input::event::TextInputEvent { String { text_ }, false });
 	}
 
+	/* Moves the local transform of the component. */
+	inline void place(ptr<HierarchyComponent> component_, const f32 x_) {
+		auto next = component_->getLocalTransform();
+		next.location().setX(x_);
+		component_->setLocalTransform(next);
+	}
+
 	[[nodiscard]] inline std::string titleOf(ref<const sptr<engine::reflow::Widget>> section_) {
 		const auto header = Cast<eui::FoldHeader>(childOf(section_, 0));
 		return std::string { header->titleText()->getText() };

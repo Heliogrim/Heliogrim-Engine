@@ -43,8 +43,6 @@ namespace hg::test {
 		/* In serial order. */
 		[[nodiscard]] std::vector<ptr<HierarchyComponent>> componentsOf(ref<const VolatileActor<>> actor_);
 
-		void place(ptr<HierarchyComponent> component_, const f32 x_);
-
 		[[nodiscard]] f32 placeOf(ptr<const HierarchyComponent> component_);
 
 		/* Visible focusable widgets at or below root_, in child order. */
@@ -2810,6 +2808,68 @@ namespace hg::test {
 		EXPECT_TRUE(reached(childOf(openFold, 0))) << "Advanced header";
 	}
 
+	TEST_F(PanelFocus, TabSkipsHiddenRows) {
+		showWholeActor(3000.F);
+		const auto fields = allOf<uikit::SearchField>(controller->getView().main);
+		ASSERT_EQ(fields.size(), 1uz);
+		fields[0]->onSearch("scale");
+		for (auto i = 0; i < 3; ++i) {
+			settle();
+		}
+
+		const auto all = sections();
+		const auto first = std::ranges::find_if(all, [](const auto& it_) { return it_->state().isVisible(); });
+		ASSERT_NE(first, all.end());
+		/* Global Transform comes first and has no hit. */
+		ASSERT_NE(first, all.begin());
+		const auto scale = Cast<uikit::InputVec>(inputOf(*first, "Scale"));
+		ASSERT_NE(scale, nullptr);
+
+		const auto& manager = WindowManager::get();
+		manager->focus(host->window, fields[0]);
+		const auto tab = [&] {
+			manager->route(host->window, engine::input::event::KeyboardEvent { '\t', true, 0u });
+			settle();
+			return host->window->getFocusTarget();
+		};
+
+		EXPECT_EQ(tab(), childOf(*first, 0));
+		EXPECT_EQ(tab(), sptr<Widget> { scale->axis(0u) });
+	}
+
+	/* Without a font marks and totals are 0 wide, so this shows rows and folds only. */
+	TEST_F(PanelLayout, HighlightMovesNothing) {
+		const auto actor = spawnActor<HierarchyComponent>();
+		auto* const component = componentsOf(actor)[0];
+		auto transform = component->getLocalTransform();
+		transform.scale().setX(10.F);
+		component->setLocalTransform(transform);
+		showWholeActor(3000.F);
+		select(actor);
+
+		const auto fields = allOf<uikit::SearchField>(controller->getView().main);
+		ASSERT_EQ(fields.size(), 1uz);
+		const auto rows = rowsOf(controller->getView().main);
+		auto widgets = widgetsOf(controller->getView().main);
+		/* The stand-in for empty content is one widget shared by all, so its place says nothing. */
+		std::erase_if(widgets, [](const auto& it_) { return it_ == NullWidget::instance(); });
+		const auto before = rectsOf(widgets);
+
+		/* Every row has a value with a 0. */
+		fields[0]->onSearch("0");
+		for (auto i = 0; i < 3; ++i) {
+			settle();
+		}
+
+		ASSERT_EQ(rowsOf(controller->getView().main), rows);
+		const auto label = findText(controller->getView().main, "Scale");
+		ASSERT_NE(label, nullptr);
+		const auto scaleLabel = Cast<uikit::Text>(label);
+		ASSERT_NE(scaleLabel, nullptr);
+		ASSERT_EQ(StringView { scaleLabel->highlighted() }, "0");
+		EXPECT_EQ(rectsOf(widgets), before);
+	}
+
 	TEST_F(PanelFocus, TabReachesTheHeaderInReadingOrder) {
 		const auto actor = spawnHeaderActor();
 		showLockedHeader(actor, 3000.F);
@@ -2937,12 +2997,6 @@ namespace hg::test {
 			::hg::CopyTo(actor_->getComponents(), std::back_inserter(components));
 			std::ranges::sort(components, {}, [](const auto* const component_) { return component_->serial(); });
 			return components;
-		}
-
-		void place(ptr<HierarchyComponent> component_, const f32 x_) {
-			auto next = component_->getLocalTransform();
-			next.location().setX(x_);
-			component_->setLocalTransform(next);
 		}
 
 		f32 placeOf(ptr<const HierarchyComponent> component_) {
