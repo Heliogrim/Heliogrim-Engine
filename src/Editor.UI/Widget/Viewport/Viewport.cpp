@@ -12,10 +12,8 @@ import Engine.Graphics.Scene;
 import Engine.Logging;
 import Engine.Reflow;
 import Engine.Render.Scene;
-import Engine.Render.Scene.Model;
 import Engine.Scene;
 import Heliogrim;
-import Heliogrim.Actors;
 
 using namespace hg::engine::reflow;
 using namespace hg;
@@ -46,7 +44,6 @@ Viewport::Viewport() :
 	_currentImageSignal(nullptr),
 	_currentImageWaits(),
 	_renderer(),
-	_cameraActor(),
 	_uvs(
 		{
 			math::vec2 { 0.F, 0.F },
@@ -57,8 +54,7 @@ Viewport::Viewport() :
 	),
 	_viewSize(),
 	_viewListen(),
-	_aspectRatio(0.F),
-	_aspectPending(false) {
+	_aspectRatio(16.F / 9.F) {
 	bindAttributeOwner(this);
 }
 
@@ -77,16 +73,8 @@ bool Viewport::shouldTick() const noexcept {
 void Viewport::tick() {
 	Widget::tick();
 
-	if (_cameraUniverse != nullptr && getCameraActor() != nullptr) {
-		updateCameraWithCtrl();
-	}
-
-	/**/
-
-	if (auto* const camera = getCameraActor(); _aspectPending && camera != nullptr) {
-		camera->getCameraComponent()->setAspectRatio(_aspectRatio);
-		_aspectPending = false;
-	}
+	_freeView.fly(_cameraControls, core::Timing::getDeltaTime());
+	updateSceneView();
 
 	/**/
 
@@ -139,6 +127,7 @@ void Viewport::tidy() {
 		}
 		_renderTarget = nullptr;
 	}
+	_sceneView.reset();
 
 	// The image and semaphores belong to the swapchain; drop them before it may die.
 	_currentSwapChainImage = nullptr;
@@ -160,75 +149,18 @@ bool Viewport::hasMountedRenderTarget() const noexcept {
 	return _renderTarget != nullptr;
 }
 
-const non_owning_rptr<CameraActor> Viewport::getCameraActor() const noexcept {
-	auto camera = _cameraActor.get();
-	return camera.has_value() ? std::addressof(camera.value()) : nullptr;
-}
-
-void Viewport::setViewportTarget(StringView renderer_, Universe universe_, const ActorRef<CameraActor> camera_) {
+void Viewport::setViewportTarget(StringView renderer_, Universe universe_) {
 	_renderer = std::move(renderer_);
-	_cameraUniverse = universe_.unwrap();
-	_cameraActor = camera_;
-	// A camera set after the last resize needs the current ratio too.
-	_aspectPending = _aspectRatio > 0.F;
+	_universe = universe_.unwrap();
 }
 
-void Viewport::updateCameraWithCtrl() {
+ref<FreeView> Viewport::freeView() noexcept {
+	return _freeView;
+}
 
-	auto* const camera = getCameraActor();
-	// shortcut: writes the camera actor from the UI/input stage, move camera control into the actor tick
-	auto rtf = camera->getRootComponent()->getLocalTransform();
-	ref<const Transform> ctf = camera->getCameraComponent()->getLocalTransform();
-	const auto factor = (_cameraControls.boost ? 20.F : 5.F) * core::Timing::getDeltaTime();
-
-	auto delta = math::fvec3 { 0.F };
-
-	/**/
-
-	if (_cameraControls.forward && not _cameraControls.backward) {
-
-		const auto rotator = math::Rotator::combine(rtf.rotator(), ctf.rotator());
-		auto rfwd = rotator.into().__forward();
-		rfwd.x *= -1.F;
-
-		delta += rfwd.normalize();
-	}
-
-	if (_cameraControls.left && not _cameraControls.right) {
-
-		auto rlwd = -rtf.rotator().into()._left();
-		delta += rlwd.normalize();
-	}
-
-	if (not _cameraControls.forward && _cameraControls.backward) {
-
-		const auto rotator = math::Rotator::combine(rtf.rotator(), ctf.rotator());
-		auto rbwd = -rotator.into().__forward();
-		rbwd.x *= -1.F;
-
-		delta += rbwd.normalize();
-	}
-
-	if (not _cameraControls.left && _cameraControls.right) {
-
-		auto rrwd = rtf.rotator().into()._left();
-
-		delta += rrwd.normalize();
-	}
-
-	if (_cameraControls.up && not _cameraControls.down) {
-		delta += math::vec3_up;
-	}
-
-	if (not _cameraControls.up && _cameraControls.down) {
-		delta += math::vec3_down;
-	}
-
-	/**/
-
-	if (not delta.zero()) {
-		rtf.setLocation(math::Location(rtf.location().into() + delta.normalize() * factor));
-		camera->getRootComponent()->setLocalTransform(rtf);
+void Viewport::updateSceneView() {
+	if (_sceneView != nullptr) {
+		_freeView.applyTo(*_sceneView, _aspectRatio);
 	}
 }
 
@@ -286,36 +218,19 @@ void Viewport::remountRenderTarget() {
 		return;
 	}
 
-	const auto* const coreUniverse = _cameraUniverse.get();
-	const auto coreScene = coreUniverse->getScene();
-
-	auto view = smr<const hg::engine::graphics::scene::SceneView> { nullptr };
-
-	auto* const camera = getCameraActor();
-	if (camera == nullptr) {
+	if (_universe == nullptr) {
 		return;
 	}
 
-	const auto renderSystem = coreScene->getSceneSystem<render::RenderSceneSystem>();
-	renderSystem->getRegistry().forEach<render::CameraModel>(
-		[owner = camera->getCameraComponent(), &view](const auto& model_) {
-			if (model_.owner() == owner) {
-				view = model_.getSceneView();
-			}
-		}
-	);
-
-	/**/
-
-	if (view.empty()) {
-		return;
-	}
+	const auto renderSystem = _universe->getScene()->getSceneSystem<render::RenderSceneSystem>();
+	_sceneView = make_smr<graphics::scene::SceneView>(nullptr, renderSystem);
+	updateSceneView();
 
 	/**/
 
 	auto renderTarget = make_smr<graphics::RenderTarget>(gfx->getCurrentDevice(), std::move(driver));
 	[[maybe_unused]] const auto targetTransition = renderTarget->transitionToTarget(clone(_swapChain));
-	renderTarget->transitionToSceneView(std::move(view));
+	renderTarget->transitionToSceneView(clone(_sceneView));
 
 	renderTarget->setup();
 	renderTarget->setActive(true);
@@ -343,10 +258,9 @@ void Viewport::rebuildView() {
 
 	/**/
 
-	// Plain members: tick runs in ReflowFlowStage, before RenderTickStage, and frames do not overlap.
-	// The call at editor start runs before the viewport is attached.
+	// Runs in ReflowFlowStage, before RenderTickStage reads the view, and frames do not overlap.
 	_aspectRatio = static_cast<float>(extent.x) / static_cast<float>(extent.y);
-	_aspectPending = true;
+	updateSceneView();
 
 	/**/
 
@@ -551,7 +465,7 @@ EventReply Viewport::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 		return EventResponse::eConsumed;
 	}
 
-	if (getCameraActor() == nullptr) {
+	if (_universe == nullptr) {
 		return EventResponse::eHandled;
 	}
 
@@ -607,7 +521,7 @@ EventReply Viewport::invokeOnKeyUp(ref<const KeyboardEvent> event_) {
 		return EventResponse::eConsumed;
 	}
 
-	if (getCameraActor() == nullptr) {
+	if (_universe == nullptr) {
 		return EventResponse::eHandled;
 	}
 
@@ -669,8 +583,7 @@ EventReply Viewport::invokeOnMouseMove(ref<const MouseMoveEvent> event_) {
 	const auto isShift { (event_._modifier & 0x3) != 0x0 };
 	const auto rbtn { (event_._button & 0x4) != 0x0 };
 
-	auto* const camera = getCameraActor();
-	if (!rbtn || camera == nullptr) {
+	if (!rbtn || _universe == nullptr) {
 		return EventResponse::eConsumed;
 	}
 
@@ -689,14 +602,7 @@ EventReply Viewport::invokeOnMouseMove(ref<const MouseMoveEvent> event_) {
 	dxdy.x = glm::radians(dxdy.x);
 	dxdy.y = glm::radians(dxdy.y);
 
-	// shortcut: writes the camera actor from the UI/input stage, move camera control into the actor tick
-	auto rtf = camera->getRootComponent()->getLocalTransform();
-	auto ctf = camera->getCameraComponent()->getLocalTransform();
-
-	rtf.setRotator(rtf.rotator() + math::Rotator { 0.F, dxdy.x, 0.F });
-	ctf.setRotator(ctf.rotator() + math::Rotator { dxdy.y, 0.F, 0.F });
-	camera->getRootComponent()->setLocalTransform(rtf);
-	camera->getCameraComponent()->setLocalTransform(ctf);
+	_freeView.look(dxdy.x, dxdy.y);
 
 	return EventResponse::eConsumed;
 }

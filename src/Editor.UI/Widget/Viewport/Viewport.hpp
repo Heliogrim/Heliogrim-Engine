@@ -1,9 +1,9 @@
 #pragma once
 
+#include <Editor.UI/Widget/Viewport/FreeView.hpp>
 #include <Engine.Graphics/API/__vkFwd.hpp>
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
-import Engine.ACS;
 import Engine.Common;
 import Engine.Graphics;
 import Engine.Reflow;
@@ -12,7 +12,6 @@ import Engine.Reflow.Uikit;
 
 // fwd-decl: Heliogrim stays textual and its Universe.hpp breaks the Editor.UI GMF
 namespace hg {
-	class CameraActor;
 	class Universe;
 }
 
@@ -59,30 +58,20 @@ namespace hg::engine::reflow {
 
 	protected:
 		StringView _renderer;
-		// Archetype actor: relocates on mount, so it is held by ref and resolved on use.
-		ActorRef<CameraActor> _cameraActor;
-		SharedPtr<::hg::engine::core::Universe> _cameraUniverse;
+		SharedPtr<::hg::engine::core::Universe> _universe;
 
-		struct CameraControls {
-			bool forward : 1 = false;
-			bool left : 1 = false;
-			bool backward : 1 = false;
-			bool right : 1 = false;
-			bool up : 1 = false;
-			bool down : 1 = false;
-			bool boost : 1 = false;
-		} _cameraControls;
+		FreeView _freeView;
+		FreeView::Controls _cameraControls;
+		smr<graphics::scene::SceneView> _sceneView;
 
 	public:
 		[[nodiscard]] smr<graphics::Swapchain> getSwapchain() const noexcept;
 
 		[[nodiscard]] bool hasMountedRenderTarget() const noexcept;
 
-		[[nodiscard]] const non_owning_rptr<CameraActor> getCameraActor() const noexcept;
+		void setViewportTarget(StringView renderer_, Universe universe_);
 
-		void setViewportTarget(StringView renderer_, Universe universe_, const ActorRef<CameraActor> camera_);
-
-		void updateCameraWithCtrl();
+		[[nodiscard]] ref<FreeView> freeView() noexcept;
 
 	private:
 		std::array<math::vec2, 4> _uvs;
@@ -90,11 +79,11 @@ namespace hg::engine::reflow {
 		math::uivec2 _viewSize;
 		Vector<std::function<void(mref<smr<graphics::VkSwapchain>>, mref<smr<graphics::VkSwapchain>>)>> _viewListen;
 
-		// The camera takes it in tick, rebuildView runs where the Registry must not be written.
 		float _aspectRatio;
-		bool _aspectPending;
 
 	private:
+		void updateSceneView();
+
 		[[nodiscard]] math::uivec2 actualViewExtent() const noexcept;
 
 		[[nodiscard]] bool viewHasChanged() const noexcept;
