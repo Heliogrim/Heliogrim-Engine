@@ -4,7 +4,8 @@ make_library_project(
 		LIB_NAME Engine.Reflow.Uikit
 		MODULE
 		MODULE_EXCLUDE
-		# Internal to the bundle: shared by the input widgets, kept out of the exported interface.
+		# Internal to the bundle, kept out of the exported interface.
+		Engine.Reflow.Uikit/Atom/ArcSegments.hpp
 		Engine.Reflow.Uikit/Molecule/Input/InputFloatInternal.hpp
 		Engine.Reflow.Uikit/Molecule/Input/TextEditInternal.hpp
 		Engine.Reflow.Uikit/Molecule/Input/UnitFieldFrame.hpp
