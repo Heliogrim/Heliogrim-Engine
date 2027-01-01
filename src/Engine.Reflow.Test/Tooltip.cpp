@@ -378,4 +378,27 @@ namespace ReflowModule {
 
 		EXPECT_NE(Cast<uikit::Stack>((*kbdRow->children())[3]), nullptr);
 	}
+
+	TEST_F(TooltipFixture, ShortcutBadgeIsCentredOnTheText) {
+		const auto tooltip = makeTooltip(TooltipContent { .text = "Hint", .kbd = "Ctrl+K" });
+		b->addChild(tooltip);
+
+		const auto column = columnOf(tooltip);
+		ASSERT_NE(column, nullptr);
+		const auto row = Cast<HorizontalLayout>((*column->children())[1]);
+		ASSERT_NE(row, nullptr);
+
+		/* Without a font the text is only its padding; the fixed size keeps the heights apart. */
+		size(Cast<uikit::Stack>((*row->children())[3]), 20.F);
+		tick(window);
+
+		const auto& text = (*row->children())[1]->getLayoutState();
+		const auto& badge = (*row->children())[3]->getLayoutState();
+		ASSERT_NE(text.layoutSize.y, badge.layoutSize.y);
+		EXPECT_NEAR(
+			text.layoutOffset.y + text.layoutSize.y * 0.5F,
+			badge.layoutOffset.y + badge.layoutSize.y * 0.5F,
+			0.01F
+		);
+	}
 }
