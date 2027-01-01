@@ -78,5 +78,9 @@ namespace hg::engine::scene {
 		}
 
 		void forEachSystem(FnRef<void(ref<SceneSystemBase>)> fn_) const;
+
+	protected:
+		// Engine.ACS imports this bundle, so the headers only know SceneComponent by name.
+		[[nodiscard]] static ptr<const MetaClass> metaClassOf(ref<const SceneComponent> component_) noexcept;
 	};
 }
