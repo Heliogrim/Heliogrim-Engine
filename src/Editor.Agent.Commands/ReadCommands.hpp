@@ -1,0 +1,13 @@
+#pragma once
+
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Editor.Agent;
+import Engine.Common;
+#endif
+
+namespace hg::editor::agent {
+	void registerFindCommand(ref<CommandRegistry> registry_);
+
+	void registerTreeCommand(ref<CommandRegistry> registry_);
+
+}

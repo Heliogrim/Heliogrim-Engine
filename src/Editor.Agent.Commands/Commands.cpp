@@ -5,6 +5,8 @@
 
 #include "Commands.hpp"
 
+#include "ReadCommands.hpp"
+
 import Editor.Agent;
 import Editor.Agent.Protocol;
 import Editor.UI.Main;
@@ -59,6 +61,8 @@ namespace {
 void hg::editor::agent::registerCommands(ref<CommandRegistry> registry_) {
 	registry_.add<statusCommand, &runStatus>(PermissionLevel::eRead);
 	registry_.add<helpCommand, &runHelp>(PermissionLevel::eRead, false);
+	registerFindCommand(registry_);
+	registerTreeCommand(registry_);
 }
 
 /**/

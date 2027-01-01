@@ -75,6 +75,77 @@ namespace hg::test {
 		EXPECT_EQ(result.out, "");
 		EXPECT_NE(result.err.find("no command of this name"), String::npos) << result.err;
 	}
+
+	TEST(AgentReadCommands, LimitOutsideTheRangeIsBadUsage) {
+
+		const StringView low[] { "find", "--type", "Texture", "--limit", "0" };
+		const StringView high[] { "tree", "--limit", "501" };
+
+		const auto below = run(low);
+		const auto above = run(high);
+
+		EXPECT_EQ(below.exit, 2) << below.err;
+		EXPECT_EQ(above.exit, 2) << above.err;
+	}
+
+	TEST(AgentReadCommands, FailWithoutAUiModel) {
+
+		const StringView assetQuery[] { "find", "--type", "Texture" };
+		const StringView actorQuery[] { "find", "--label", "a" };
+		const StringView tree[] { "tree" };
+
+		for (const auto tokens : { std::span<const StringView> { assetQuery }, std::span<const StringView> { actorQuery },
+			std::span<const StringView> { tree } }) {
+
+			const auto result = run(tokens);
+
+			EXPECT_EQ(result.exit, 1) << result.err;
+			EXPECT_FALSE(result.err.empty());
+			EXPECT_EQ(result.out, "");
+		}
+	}
+
+	TEST(AgentReadCommands, FindRefusesMixedOrMissingFilters) {
+
+		const StringView none[] { "find" };
+		const StringView mixed[] { "find", "--name", "a", "--label", "b" };
+
+		const auto without = run(none);
+		const auto both = run(mixed);
+
+		EXPECT_EQ(without.exit, 1) << without.err;
+		EXPECT_EQ(both.exit, 1) << both.err;
+		EXPECT_NE(both.err.find("either asset filters"), String::npos) << both.err;
+	}
+
+	TEST(AgentPaging, PagesASortedListByCursor) {
+
+		const String ids[] { "a", "b", "c", "d", "e" };
+
+		const auto first = pageAfter(ids, "", 2u);
+		const auto second = pageAfter(ids, "b", 2u);
+		const auto last = pageAfter(ids, "d", 2u);
+		const auto gone = pageAfter(ids, "bb", 2u);
+
+		EXPECT_EQ(first.begin, 0uLL);
+		EXPECT_EQ(first.end, 2uLL);
+		EXPECT_TRUE(first.hasMore);
+		EXPECT_EQ(second.begin, 2uLL);
+		EXPECT_EQ(second.end, 4uLL);
+		EXPECT_EQ(last.begin, 4uLL);
+		EXPECT_EQ(last.end, 5uLL);
+		EXPECT_FALSE(last.hasMore);
+		EXPECT_EQ(gone.begin, 2uLL);
+	}
+
+	TEST(AgentTypeNames, NamesKnownTypesAndPrintsTheHashOfOthers) {
+
+		const auto known = "Texture"_typeId;
+		const auto unknown = "NoSuchType"_typeId;
+
+		EXPECT_EQ(typeName(known), "Texture");
+		EXPECT_EQ(typeName(unknown), std::format("{}", unknown.data));
+	}
 }
 
 /**/
