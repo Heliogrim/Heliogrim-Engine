@@ -935,14 +935,16 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 			theme.addComponentStyle(name_, ::hg::move(style));
 		};
 		const auto ring = t.size.fieldRingSpace;
-		pad(Names::sectionHead, Padding { t.size.sectionMargin, t.size.sectionMarginTop, t.size.sectionMargin, 0.F });
+		pad(Names::sectionHead, Padding { t.size.sectionMargin, t.size.sectionMarginTop, t.size.sectionMargin, t.size.foldHeadGap });
+		// Closed, there is no first row to keep away from
+		pad(Names::sectionHeadClosed, Padding { t.size.sectionMargin, t.size.sectionMarginTop, t.size.sectionMargin, 0.F });
 		pad(
 			Names::sectionContent,
 			Padding {
 				t.size.sectionPadLeft,
-				t.size.sectionPadTop,
+				t.size.sectionPadY,
 				t.size.sectionPadRight,
-				t.size.sectionPadBottom
+				t.size.sectionPadY
 			}
 		);
 		// The ring's space below, the body around the header would otherwise cut it
@@ -952,8 +954,12 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 				t.size.advancedMarginX,
 				t.size.advancedMarginTop,
 				t.size.advancedMarginX,
-				ring
+				ring + t.size.foldHeadGap
 			}
+		);
+		pad(
+			Names::advancedHeadClosed,
+			Padding { t.size.advancedMarginX, t.size.advancedMarginTop, t.size.advancedMarginX, ring }
 		);
 		pad(
 			Names::advancedContent,
@@ -1104,7 +1110,17 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		addSpace(theme, clear, Names::propertyHeadButtonGap, t.size.headButtonGap, None);
 
 		addSpace(theme, clear, Names::foldGap, t.size.foldGap, None);
-		addSpace(theme, clear, Names::foldChevronSlot, t.size.foldChevron, None);
+		// The slot of the arrow, in the tree and in the fold headers. Closed, it moves the arrow up and keeps its size.
+		// Open states a padding too: a restyle leaves what the new style does not name
+		const auto lift = t.size.foldArrowClosedLift;
+		for (const auto& [name, up] : {
+			std::pair { Names::foldChevronSlot, 0.F }, std::pair { Names::foldChevronSlotClosed, lift }
+		}) {
+			auto slot = surface(clear, 0.F);
+			fixedSize(slot, t.size.foldChevron, None);
+			slot.box.with<attr::BoxLayout::padding>(Padding { 0.F, -up, 0.F, up });
+			theme.addComponentStyle(name, ::hg::move(slot));
+		}
 		addSpace(theme, clear, Names::componentTreeRowPad, t.size.treeRowPadX, None);
 		addSpace(theme, clear, Names::propertyHeadPad, None, t.size.headPadBottom);
 		addSpace(theme, clear, Names::sectionFootPad, None, t.size.sectionGapBelow);

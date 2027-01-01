@@ -1491,6 +1491,50 @@ namespace hg::test {
 		EXPECT_GT(measured, 20uz);
 	}
 
+	/* No font here, so this compares text boxes: where the glyph ink sits inside them is not covered. */
+	TEST_F(KitLayout, FoldHeadersCentreTheirTextsAndLeaveRoomForTheRing) {
+		/* The focus ring lies outside the header's surface. */
+		constexpr auto ring = 3.F;
+
+		const auto column = make_sptr<uikit::VerticalLayout>();
+		auto folds = std::vector<sptr<editor::ui::Collapse>> {};
+		auto rows = std::vector<sptr<uikit::FieldRow>> {};
+		for (const bool advanced : { false, true }) {
+			for (const bool vector : { false, true }) {
+				auto fold = advanced ? editor::ui::makeAdvancedFold(1u, "hint") :
+					editor::ui::makeSection("Camera", nullptr);
+				auto row = vector ?
+					uikit::makeFieldRow("Position", uikit::makeInputVec(3u, "m", make_sptr<uikit::Image>())) :
+					uikit::makeFieldRow("Projection", uikit::makeInputSegment({ "a", "b" }));
+				fold->setContent(clone(row));
+				fold->expand();
+				column->addChild(clone(fold));
+				folds.emplace_back(::hg::move(fold));
+				rows.emplace_back(::hg::move(row));
+			}
+		}
+
+		ctx.localSize = math::vec2 { 400.F, 800.F };
+		const auto provider = mount(column);
+
+		for (auto i = 0uz; i < folds.size(); ++i) {
+			const auto header = childOf(folds[i], 0uz);
+			const auto& surface = childOf(header, 0uz)->getLayoutState();
+			const auto middle = surface.layoutOffset.y + surface.layoutSize.y * 0.5F;
+			const auto texts = test::allOf<uikit::Text>(header);
+
+			ASSERT_GE(texts.size(), 2uz) << i;
+			for (const auto& text : texts) {
+				const auto& state = text->getLayoutState();
+				EXPECT_NEAR(state.layoutOffset.y + state.layoutSize.y * 0.5F, middle, 0.5F)
+					<< i << " " << std::string_view { text->getText() };
+			}
+
+			const auto input = paintedSpan(childOf(rows[i]->controlColumn(), 0uz));
+			EXPECT_GE(input.x - (surface.layoutOffset.y + surface.layoutSize.y) - ring, 2.F) << i;
+		}
+	}
+
 	TEST_F(KitLayout, FormRowsKeepTheirSizeOnHoverAndFocus) {
 		using enum InteractiveStateFlagBits;
 		ctx.localSize = math::vec2 { 800.F, 600.F };
