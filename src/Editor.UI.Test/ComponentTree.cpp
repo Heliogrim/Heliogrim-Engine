@@ -5,6 +5,8 @@
 #include <Editor.UI.Theme/EditorTheme.hpp>
 #include <Engine.Reflow.Test/RouterFixture.hpp>
 
+#include "PanelTestKit.hpp"
+
 import Editor.UI;
 import Editor.UI.Panel;
 import Engine.ACS;
@@ -101,28 +103,10 @@ namespace hg::test {
 			settle();
 		}
 
-		template <class Type_>
-		static void collect(ref<const sptr<Widget>> from_, ref<Vector<sptr<Type_>>> into_) {
-			if (auto hit = Cast<Type_>(from_)) {
-				into_.emplace_back(::hg::move(hit));
-			}
-			if (const auto children = from_->children()) {
-				for (const auto& child : *children) {
-					collect(child, into_);
-				}
-			}
-		}
-
-		template <class Type_>
-		[[nodiscard]] static Vector<sptr<Type_>> all(ref<const sptr<Widget>> from_) {
-			auto result = Vector<sptr<Type_>> {};
-			collect(from_, result);
-			return result;
-		}
-
-		/* A tree view has no meta class to Cast to: it is what follows the search field and the gap, unless a text is. */
+		/* A tree view has no meta class to Cast to:
+		 * it is what follows the search field and the gap, unless a text is. */
 		[[nodiscard]] sptr<editor::ui::ComponentTree::tree_type> view() const {
-			const auto fields = all<uikit::SearchField>(tree);
+			const auto fields = allOf<uikit::SearchField>(tree);
 			const auto last = fields.front()->parent()->children()->back();
 			return Cast<uikit::Text>(last) ? nullptr : std::static_pointer_cast<editor::ui::ComponentTree::tree_type>(last);
 		}
@@ -142,7 +126,7 @@ namespace hg::test {
 		[[nodiscard]] Vector<String> names() const {
 			auto result = Vector<String> {};
 			for (const auto& row : rows()) {
-				const auto label = all<uikit::Text>(row).back()->getText();
+				const auto label = allOf<uikit::Text>(row).back()->getText();
 				result.emplace_back(label.substr(0uz, label.find(' ')));
 			}
 			return result;
@@ -180,7 +164,7 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(tree->getLayoutState().layoutSize.y, 320.F);
 
 		// The popup less its padding on both sides
-		const auto field = all<uikit::SearchField>(tree).front()->getContent();
+		const auto field = allOf<uikit::SearchField>(tree).front()->getContent();
 		EXPECT_FLOAT_EQ(field->getLayoutState().layoutSize.x, 244.F);
 	}
 
@@ -195,6 +179,32 @@ namespace hg::test {
 		EXPECT_EQ(levels, (Vector<u32> { 0u, 1u, 1u, 2u }));
 	}
 
+	TEST_F(ComponentTree, RowContentStandsClearOfTheHighlightEnds) {
+		open(1u);
+		constexpr auto pad = 8.F;
+
+		const auto shown = rows();
+		ASSERT_EQ(shown.size(), 4uz);
+		for (const auto& row : shown) {
+			const auto& bounds = row->getLayoutState();
+			const auto label = allOf<uikit::Text>(row).back();
+			const auto& name = label->getLayoutState();
+			EXPECT_FLOAT_EQ(name.layoutOffset.x + name.layoutSize.x, bounds.layoutOffset.x + bounds.layoutSize.x - pad);
+			EXPECT_EQ(label->getStyleAttributes().valueOf<attr::TextStyle::textEllipse>(), attr::TextEllipse::end);
+			const auto padding = label->getLayoutAttributes().valueOf<attr::BoxLayout::padding>();
+			EXPECT_FLOAT_EQ(padding.x + padding.y + padding.z + padding.w, 0.F);
+		}
+
+		const auto arrow = allOf<uikit::ActionButton>(shown[0]).front();
+		EXPECT_FLOAT_EQ(arrow->getLayoutState().layoutOffset.x, shown[0]->getLayoutState().layoutOffset.x + pad);
+
+		// "Lamp" has no arrow, "Arm" beside it has one
+		EXPECT_FLOAT_EQ(
+			allOf<uikit::Text>(shown[1]).back()->getLayoutState().layoutOffset.x,
+			allOf<uikit::Text>(shown[2]).back()->getLayoutState().layoutOffset.x
+		);
+	}
+
 	TEST_F(ComponentTree, FilterKeepsAncestors) {
 		open(1u);
 		type("hand");
@@ -202,7 +212,7 @@ namespace hg::test {
 		EXPECT_EQ(names(), (Vector<String> { "Root", "Arm", "Hand" }));
 		auto dimmed = Vector<u8> {};
 		for (const auto& row : rows()) {
-			const auto label = all<uikit::Text>(row).back();
+			const auto label = allOf<uikit::Text>(row).back();
 			dimmed.emplace_back(label->getStaticClassList().contains("component-tree-dim") ? 1u : 0u);
 		}
 		EXPECT_EQ(dimmed, (Vector<u8> { 1u, 1u, 0u }));
@@ -231,7 +241,7 @@ namespace hg::test {
 
 	TEST_F(ComponentTree, AFilterOpensTheFoldedHit) {
 		open(4u);
-		click(all<uikit::ActionButton>(rows()[2]).front());
+		click(allOf<uikit::ActionButton>(rows()[2]).front());
 		type("hand");
 
 		EXPECT_EQ(highlighted(), "Hand");
@@ -242,7 +252,7 @@ namespace hg::test {
 	TEST_F(ComponentTree, EnterWithoutAHighlightPicksNothing) {
 		open(1u);
 		type("hand");
-		click(all<uikit::ActionButton>(rows()[1]).front());
+		click(allOf<uikit::ActionButton>(rows()[1]).front());
 		press(key::enter);
 
 		EXPECT_EQ(highlighted(), "");
@@ -251,7 +261,7 @@ namespace hg::test {
 
 	TEST_F(ComponentTree, AnUpdateKeepsFoldsAndHighlight) {
 		open(2u);
-		click(all<uikit::ActionButton>(rows()[2]).front());
+		click(allOf<uikit::ActionButton>(rows()[2]).front());
 		update(items());
 
 		EXPECT_EQ(names(), (Vector<String> { "Root", "Lamp", "Arm" }));
@@ -364,7 +374,7 @@ namespace hg::test {
 		EXPECT_TRUE(rows().empty());
 		EXPECT_TRUE(
 			std::ranges::any_of(
-				all<uikit::Text>(tree),
+				allOf<uikit::Text>(tree),
 				[](ref<const sptr<uikit::Text>> text_) { return text_->getText() == "No component matches."; }
 			)
 		);
@@ -400,7 +410,7 @@ namespace hg::test {
 	TEST_F(ComponentTree, LeftAndRightMoveTheCaret) {
 		open(3u);
 		type("a");
-		const auto field = all<uikit::SearchField>(tree).front();
+		const auto field = allOf<uikit::SearchField>(tree).front();
 		auto typed = String {};
 		field->onSearch = [&typed, forward = field->onSearch](const StringView text_) {
 			typed.assign(text_);
@@ -425,9 +435,9 @@ namespace hg::test {
 		const auto focus = window->getFocusTarget();
 
 		/* Chevrons: Root, then Arm. */
-		const auto chevrons = all<uikit::ActionButton>(tree);
+		const auto chevrons = allOf<uikit::ActionButton>(tree);
 		ASSERT_GE(chevrons.size(), 2uz);
-		click(all<uikit::ActionButton>(rows()[2]).front());
+		click(allOf<uikit::ActionButton>(rows()[2]).front());
 
 		EXPECT_EQ(names(), (Vector<String> { "Root", "Lamp", "Arm" }));
 		EXPECT_TRUE(picked.empty());
