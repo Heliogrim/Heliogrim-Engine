@@ -697,7 +697,13 @@ namespace {
 				break;
 			}
 			case RowState::eMixed: {
-				input_.setMixed(true);
+				// A range is mixed per end, its rows set that themselves
+				if constexpr (requires { input_.setMixed(true); }) {
+					input_.setMixed(true);
+
+				} else {
+					assertd(false);
+				}
 				break;
 			}
 			case RowState::eNoValue: {
@@ -1135,25 +1141,69 @@ namespace {
 		endlessField->setValue(500.);
 		section_.addChild(makeFluidRow("Endless at 500", endlessField));
 
-		constexpr auto locked = std::array {
-			std::pair { "Mixed", RowState::eMixed },
-			std::pair { "Disabled", RowState::eDisabled },
-			std::pair { "Read-only", RowState::eReadOnly }
+		// A range is mixed per end, so each kind of field adds its mixed row itself
+		const auto addLocked = [&section_](const auto& make_) {
+			auto disabled = make_();
+			applyRowState(*disabled, RowState::eDisabled);
+			section_.addChild(makeFluidRow("Disabled", disabled));
+
+			auto readOnly = make_();
+			applyRowState(*readOnly, RowState::eReadOnly);
+			section_.addChild(makeFluidRow("Read-only", readOnly));
 		};
-		for (const auto& [label, state] : locked) {
-			auto field = makeField();
-			applyRowState(*field, state);
-			section_.addChild(makeFluidRow(label, field));
-		}
+		// Typed and committed, as a user does it
+		const auto addRefused = [&section_](
+			const StringView label_,
+			const sptr<InputBase>& field_,
+			InputFloat& number_,
+			const StringView text_
+		) {
+			number_.setEditText(text_);
+			number_.updateValueAndValidity(true, true);
+			section_.addChild(makeFluidRow(label_, field_));
+		};
+
+		auto mixed = makeField();
+		mixed->setMixed(true);
+		section_.addChild(makeFluidRow("Mixed", mixed));
+		addLocked(makeField);
 
 		auto rejected = makeField();
 		rejected->setLimits(1., 4.);
 		rejected->setDefaultValue(SomeVal<f64>(2.));
 		rejected->setValue(2.);
-		// Typed and committed, as a user does it
-		rejected->number()->setEditText("9");
-		rejected->number()->updateValueAndValidity(true, true);
-		section_.addChild(makeFluidRow("Range 1 to 4", rejected));
+		addRefused("Range 1 to 4", rejected, *rejected->number(), "9");
+
+		// Ranges with a number for each end, on the default limits too
+		const auto makeRange = [] {
+			auto field = makeRangeField();
+			field->setValue({ 0.25, 0.75 });
+			return field;
+		};
+
+		section_.addChild(makeFluidRow("Default", makeRange()));
+
+		auto touching = makeRangeField();
+		touching->setValue({ 0.5, 0.5 });
+		section_.addChild(makeFluidRow("Touching", touching));
+
+		auto mixedRange = makeRange();
+		mixedRange->setMixed(1u, true);
+		section_.addChild(makeFluidRow("Mixed", mixedRange));
+		addLocked(makeRange);
+
+		auto reversed = makeRange();
+		addRefused("Low above high", reversed, *reversed->number(0u), "0.9");
+
+		auto focusedRange = makeRange();
+		focusedRange->slider()->track()->handle(0u)->setStyleState(InteractiveStateFlagBits::eFocus, true);
+		section_.addChild(makeFluidRow("Focus", focusedRange));
+
+		auto distanceRange = makeRangeField("m", SliderScale::eLog);
+		// Ahead of the value, a log scale has no position on the default limits from 0
+		distanceRange->setLimits(0.1, 320.);
+		distanceRange->setValue({ 1., 5.66 });
+		section_.addChild(makeFluidRow("0.1 to 320 m", distanceRange));
 	}
 
 	sptr<VerticalLayout> makeNumberRows(std::span<const std::pair<StringView, f64>> rows_) {

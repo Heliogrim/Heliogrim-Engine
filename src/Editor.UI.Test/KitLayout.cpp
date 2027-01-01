@@ -1113,6 +1113,55 @@ namespace hg::test {
 		EXPECT_DOUBLE_EQ(fields[5]->value(), 2.);
 	}
 
+	TEST_F(KitLayout, RangeFieldSharesItsRow) {
+		const auto service = make_sptr<uikit::TooltipService>();
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto provider = mount(gallery);
+
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+
+		const auto fields = allOf<uikit::RangeField>(sectionOf(all, "Sliders"));
+		ASSERT_EQ(fields.size(), 8uz);
+
+		for (const auto& field : fields) {
+			const auto& row = field->getLayoutState();
+			const auto& slider = field->slider()->getLayoutState();
+
+			EXPECT_GE(slider.layoutSize.x, 60.F);
+			EXPECT_NEAR(slider.layoutOffset.x, row.layoutOffset.x, 0.01F);
+
+			auto end = slider.layoutOffset.x + slider.layoutSize.x;
+			for (u32 i = 0u; i < 2u; ++i) {
+				// The host of the number, then the surface inside it
+				auto parts = Vector<sptr<Widget>> {};
+				collect(field->number(i)->getContent(), parts);
+				const auto& surface = parts[1]->getLayoutState();
+
+				EXPECT_FLOAT_EQ(surface.layoutSize.x, 64.F);
+				// The two numbers are 11 apart, the gap takes off the ring space of one of them only
+				EXPECT_NEAR(surface.layoutOffset.x - end, i == 0u ? 8.F : 11.F, 0.01F);
+				end = surface.layoutOffset.x + surface.layoutSize.x;
+			}
+		}
+
+		// Touching handles, mixed in the high end only, and the refused low number
+		EXPECT_DOUBLE_EQ(fields[1]->value().x, fields[1]->value().y);
+		EXPECT_FALSE(fields[2]->number(0u)->isMixed());
+		EXPECT_TRUE(fields[2]->number(1u)->isMixed());
+		EXPECT_FALSE(fields[5]->message().empty());
+		EXPECT_EQ(fields[5]->number(0u)->valueText()->getText(), "0.9");
+		EXPECT_DOUBLE_EQ(fields[5]->value().x, 0.25);
+		EXPECT_DOUBLE_EQ(fields[5]->value().y, 0.75);
+
+		// A focused low end, then a log scale from 0.1 to 320 m with an end in the middle
+		const auto focused = fields[6]->slider()->track();
+		EXPECT_TRUE(static_cast<bool>(focused->handle(0u)->styleStates() & InteractiveStateFlagBits::eFocus));
+		EXPECT_FALSE(static_cast<bool>(focused->handle(1u)->styleStates() & InteractiveStateFlagBits::eFocus));
+		EXPECT_NEAR(fields[7]->slider()->track()->position(1u), 0.5, 0.001);
+		EXPECT_EQ(fields[7]->number(1u)->unitText()->getText(), "m");
+	}
+
 	TEST_F(KitLayout, SliderRingIsNotCut) {
 		constexpr auto ends = std::array { 0., 1. };
 		ctx.localSize = math::vec2 { 160.F, 40.F };
@@ -1157,14 +1206,15 @@ namespace hg::test {
 		auto all = Vector<sptr<Widget>> {};
 		collect(gallery, all);
 
-		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 61 field rows,
+		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 69 field rows,
 		 * the link button, 4 fold headers, add and remove of the dependent list and 3 icon buttons
 		 * 3 clickable chips and, in each of the 2 overflow rows, 6 chips and "+N", 2 chevrons of the component tree. */
-		EXPECT_EQ(count<uikit::ActionButton>(all), 131uz);
+		EXPECT_EQ(count<uikit::ActionButton>(all), 139uz);
 		EXPECT_EQ(count<uikit::SegmentGroup>(all), 11uz);
 		EXPECT_EQ(count<uikit::Checkbox>(all), 35uz);
 		EXPECT_EQ(count<uikit::Toggle>(all), 14uz);
 		EXPECT_EQ(count<uikit::Slider>(all), 24uz);
+		EXPECT_EQ(count<uikit::RangeSlider>(all), 8uz);
 		EXPECT_EQ(countSurfaces(all, { Names::chip }), 2uz);
 		EXPECT_EQ(countSurfaces(all, { Names::badge, Names::badgeBad, Names::badgeWarn, Names::badgeOk, Names::badgeInfo }), 5uz);
 		EXPECT_EQ(countSurfaces(all, { Names::dot, Names::dotOk, Names::dotWarn, Names::dotBad, Names::dotInfo }), 5uz);
@@ -1217,10 +1267,10 @@ namespace hg::test {
 
 		/* 4 states, invalid, clamped and the scrub, then 5 number rows, 5 unit fields, the rejected entry,
 		 * 29 vector axes and the mass, the number and the vector of the searched rows,
-		 * and the 6 sliders with numbers. */
-		EXPECT_EQ(count<uikit::InputFloat>(all), 58uz);
+		 * and the 6 sliders with numbers and 2 for each of the 8 ranges. */
+		EXPECT_EQ(count<uikit::InputFloat>(all), 74uz);
 		EXPECT_EQ(count<uikit::InputText>(all), 12uz);
-		EXPECT_EQ(count<uikit::FieldLabel>(all), 61uz);
+		EXPECT_EQ(count<uikit::FieldLabel>(all), 69uz);
 
 		const auto fieldRows = rowsOf<uikit::InputFloat>(all);
 		ASSERT_EQ(fieldRows.size(), 1uz);
@@ -1376,8 +1426,8 @@ namespace hg::test {
 			}
 		}
 
-		/* 127 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
-		EXPECT_EQ(checkedRoots, 127uz + 35uz + 14uz + 2uz + 5uz + 3uz);
+		/* 135 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
+		EXPECT_EQ(checkedRoots, 135uz + 35uz + 14uz + 2uz + 5uz + 3uz);
 	}
 
 	TEST_F(KitLayout, GalleryShowsEveryFormControl) {
@@ -1391,8 +1441,8 @@ namespace hg::test {
 
 		/* 8 form rows, 7 mixed, 7 without value, 14 disabled or read-only and the rejected entry,
 		 * then 5 rows in the folds, 4 searched ones and 10 of the vector and dependent sections,
-		 * and the 6 sliders with numbers. */
-		EXPECT_EQ(count<uikit::FieldRow>(all), 62uz);
+		 * and the 6 sliders with numbers and the 8 ranges. */
+		EXPECT_EQ(count<uikit::FieldRow>(all), 70uz);
 		EXPECT_EQ(count<uikit::InputSegment>(all), 8uz);
 		EXPECT_EQ(count<uikit::InputCheckbox>(all), 5uz);
 		EXPECT_EQ(count<uikit::InputSwitch>(all), 6uz);
@@ -1405,7 +1455,7 @@ namespace hg::test {
 			std::back_inserter(rows),
 			[](const auto& w_) { return Cast<uikit::FieldRow>(w_) != nullptr; }
 		);
-		ASSERT_EQ(rows.size(), 62uz);
+		ASSERT_EQ(rows.size(), 70uz);
 
 		// Only the number starts off its default, so only its label is marked
 		const auto form = allOf<uikit::FieldRow>(sectionOf(all, "Form rows"));
