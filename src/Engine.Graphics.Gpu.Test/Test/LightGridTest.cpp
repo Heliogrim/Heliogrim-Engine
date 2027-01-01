@@ -209,6 +209,37 @@ namespace hg::test::gpu {
 		EXPECT_GT(lit, all.size() / 10uz);
 	}
 
+	TEST_F(LightGridGpu, ALightOfOneColourAddsThatColour) {
+		const auto shadeColour = [&](ref<const math::fvec3> colour_) {
+			return shade(Lights { graphics::makePointLight(colour_, { 0.F, 0.F, -.8F }, 1.F) }, false);
+		};
+		const auto unlit = shade(Lights { graphics::GlslLight {} }, false);
+		// the surface is grey, so each channel of the white image is what a light of that colour alone has to add
+		const auto white = shadeColour({ 1.F, 1.F, 1.F });
+		ASSERT_FALSE(white.empty());
+		ASSERT_EQ(unlit.size(), white.size());
+
+		const auto colours = std::array { math::fvec3 { 1.F, 0.F, 0.F }, math::fvec3 { 0.F, 1.F, 0.F }, math::fvec3 { 0.F, 0.F, 1.F } };
+		for (auto colour = 0uz; colour < colours.size(); ++colour) {
+			SCOPED_TRACE("rgb"sv[colour]);
+			const auto image = shadeColour(colours[colour]);
+			ASSERT_EQ(image.size(), white.size());
+
+			auto worst = 0;
+			auto lit = 0uz;
+			for (auto half = 0uz; half < image.size() * 2uz; ++half) {
+				const auto valueOf = [half](ref<const Vector<u32>> image_) {
+					return static_cast<s32>((image_[half / 2uz] >> (half % 2uz * 16uz)) & 0xFFFFuL);
+				};
+				const auto own = half % 4uz == colour;
+				worst = std::max(worst, std::abs(valueOf(image) - valueOf(own ? white : unlit)));
+				lit += own && valueOf(image) != valueOf(unlit) ? 1uz : 0uz;
+			}
+			EXPECT_LE(worst, 2) << "half steps between the image and the expected colour";
+			EXPECT_GT(lit, image.size() / 20uz);
+		}
+	}
+
 	/**/
 
 	namespace {
