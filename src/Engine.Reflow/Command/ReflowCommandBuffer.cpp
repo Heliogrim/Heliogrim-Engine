@@ -423,15 +423,27 @@ void ReflowCommandBuffer::drawTriangleLine(
 ) {}
 
 void ReflowCommandBuffer::drawQuad(math::vec2 p0_, math::vec2 p1_, math::vec2 p2_, math::vec2 p3_, cref<color> color_) {
+	drawQuad(p0_, p1_, p2_, p3_, Array<color, 4> { color_, color_, color_, color_ });
+}
 
-	if (color_.a <= 0.F) {
+void ReflowCommandBuffer::drawQuad(
+	math::vec2 p0_,
+	math::vec2 p1_,
+	math::vec2 p2_,
+	math::vec2 p3_,
+	ref<const Array<color, 4>> colors_
+) {
+
+	if (std::ranges::all_of(colors_, [](ref<const color> color_) { return color_.a <= 0.F; })) {
 		return;
 	}
 
 	/**/
 
 	constexpr u32 cqi[] { 0uL, 1uL, 2uL, 2uL, 3uL, 0uL };
-	auto& capture = captureFor(color_.a >= 255.F);
+	// the opaque pass does not blend
+	const auto opaque = std::ranges::all_of(colors_, [](ref<const color> color_) { return color_.a >= 255.F; });
+	auto& capture = captureFor(opaque);
 
 	/**/
 
@@ -451,50 +463,20 @@ void ReflowCommandBuffer::drawQuad(math::vec2 p0_, math::vec2 p1_, math::vec2 p2
 	capture.indices[baseIdx + 4uL] = (baseVdx + cqi[4]);
 	capture.indices[baseIdx + 5uL] = (baseVdx + cqi[5]);
 
-	capture.vertices[baseVdx + 0uL] = uivertex {
-		math::vec2 { p0_ },
-		math::vec4_t<u8> {
-			static_cast<u8>(color_.r),
-			static_cast<u8>(color_.g),
-			static_cast<u8>(color_.b),
-			static_cast<u8>(color_.a)
-		},
-		math::vec3 {},
-		_layer
-	};
-	capture.vertices[baseVdx + 1uL] = uivertex {
-		math::vec2 { p1_ },
-		math::vec4_t<u8> {
-			static_cast<u8>(color_.r),
-			static_cast<u8>(color_.g),
-			static_cast<u8>(color_.b),
-			static_cast<u8>(color_.a)
-		},
-		math::vec3 {},
-		_layer
-	};
-	capture.vertices[baseVdx + 2uL] = uivertex {
-		math::vec2 { p2_ },
-		math::vec4_t<u8> {
-			static_cast<u8>(color_.r),
-			static_cast<u8>(color_.g),
-			static_cast<u8>(color_.b),
-			static_cast<u8>(color_.a)
-		},
-		math::vec3 {},
-		_layer
-	};
-	capture.vertices[baseVdx + 3uL] = uivertex {
-		math::vec2 { p3_ },
-		math::vec4_t<u8> {
-			static_cast<u8>(color_.r),
-			static_cast<u8>(color_.g),
-			static_cast<u8>(color_.b),
-			static_cast<u8>(color_.a)
-		},
-		math::vec3 {},
-		_layer
-	};
+	const math::vec2 points[] { p0_, p1_, p2_, p3_ };
+	for (auto i = 0uz; i < colors_.size(); ++i) {
+		capture.vertices[baseVdx + i] = uivertex {
+			points[i],
+			math::vec4_t<u8> {
+				static_cast<u8>(colors_[i].r),
+				static_cast<u8>(colors_[i].g),
+				static_cast<u8>(colors_[i].b),
+				static_cast<u8>(colors_[i].a)
+			},
+			math::vec3 {},
+			_layer
+		};
+	}
 }
 
 void ReflowCommandBuffer::drawQuadLine(

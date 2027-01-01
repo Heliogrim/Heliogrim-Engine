@@ -151,6 +151,15 @@ namespace hg::engine::reflow {
 
 		void drawQuad(math::vec2 p0_, math::vec2 p1_, math::vec2 p2_, math::vec2 p3_, cref<color> color_);
 
+		/** Two triangles, so exact only when the colour changes along one axis. */
+		void drawQuad(
+			math::vec2 p0_,
+			math::vec2 p1_,
+			math::vec2 p2_,
+			math::vec2 p3_,
+			ref<const Array<color, 4>> colors_
+		);
+
 		void drawQuadLine(
 			math::vec2 p0_,
 			math::vec2 p1_,

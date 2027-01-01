@@ -132,6 +132,55 @@ namespace ReflowModule {
 		EXPECT_EQ(buffer._alpha.vertices[4].color.a, 255u);
 	}
 
+	TEST(ReflowCommandBuffer, GradientKeepsItsCorners) {
+		ReflowCommandBuffer buffer {};
+		const auto colors = Array<hg::engine::color, 4> {
+			hg::engine::color { 255.F, 0.F, 0.F, 255.F },
+			hg::engine::color { 0.F, 255.F, 0.F, 255.F },
+			hg::engine::color { 0.F, 0.F, 255.F, 255.F },
+			hg::engine::color { 10.F, 20.F, 30.F, 255.F }
+		};
+		buffer.drawQuad({ 0.F, 0.F }, { 4.F, 0.F }, { 4.F, 2.F }, { 0.F, 2.F }, colors);
+
+		ASSERT_EQ(buffer._opaque.vertices.size(), 4uz);
+		EXPECT_EQ(buffer._opaque.indices.size(), 6uz);
+		EXPECT_TRUE(buffer._alpha.vertices.empty());
+
+		constexpr float corners[4][2] { { 0.F, 0.F }, { 4.F, 0.F }, { 4.F, 2.F }, { 0.F, 2.F } };
+		for (auto i = 0uz; i < 4uz; ++i) {
+			const auto& vertex = buffer._opaque.vertices[i];
+			EXPECT_EQ(vertex.position.x, corners[i][0]) << i;
+			EXPECT_EQ(vertex.position.y, corners[i][1]) << i;
+			EXPECT_EQ(vertex.color.r, static_cast<u8>(colors[i].r)) << i;
+			EXPECT_EQ(vertex.color.g, static_cast<u8>(colors[i].g)) << i;
+			EXPECT_EQ(vertex.color.b, static_cast<u8>(colors[i].b)) << i;
+			EXPECT_EQ(vertex.color.a, 255u) << i;
+		}
+	}
+
+	TEST(ReflowCommandBuffer, GradientWithOneAlphaIsAlpha) {
+		ReflowCommandBuffer buffer {};
+		const auto solid = hg::engine::color { 0.F, 0.F, 255.F, 255.F };
+		const auto faded = hg::engine::color { 0.F, 0.F, 255.F, 254.F };
+		buffer.drawQuad({ 0.F, 0.F }, { 4.F, 0.F }, { 4.F, 2.F }, { 0.F, 2.F }, { solid, solid, faded, solid });
+
+		EXPECT_TRUE(buffer._opaque.vertices.empty());
+		EXPECT_EQ(buffer._alpha.indices.size(), 6uz);
+	}
+
+	TEST(ReflowCommandBuffer, GradientWithoutAlphaIsDropped) {
+		ReflowCommandBuffer buffer {};
+		const auto none = hg::engine::color { 255.F, 255.F, 255.F, 0.F };
+		const auto faint = hg::engine::color { 255.F, 255.F, 255.F, 1.F };
+		// one visible corner keeps the quad
+		buffer.drawQuad({ 0.F, 0.F }, { 4.F, 0.F }, { 4.F, 2.F }, { 0.F, 2.F }, { none, none, faint, none });
+		ASSERT_EQ(buffer._alpha.vertices.size(), 4uz);
+
+		buffer.drawQuad({ 0.F, 0.F }, { 4.F, 0.F }, { 4.F, 2.F }, { 0.F, 2.F }, { none, none, none, none });
+		EXPECT_EQ(buffer._alpha.vertices.size(), 4uz);
+		EXPECT_TRUE(buffer._opaque.vertices.empty());
+	}
+
 	TEST(ReflowCommandBuffer, DrawTextHangsGlyphFromBaseline) {
 		Font font {};
 		addH(font);
