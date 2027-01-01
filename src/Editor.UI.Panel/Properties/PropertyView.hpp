@@ -2,8 +2,7 @@
 
 #include <Engine.Common/Sal.hpp>
 
-#include "PropertyComponent.hpp"
-#include "PropertySection.hpp"
+#include "PropertyViewOptions.hpp"
 #include "SectionRegistry.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -41,18 +40,6 @@ namespace hg::editor::ui {
 
 	[[nodiscard]] extern UniquePtr<PropertyView> makePropertyView(
 		_Inout_ ref<PropertyController> controller_,
-		sptr<PropertySectionList> sections_,
-		engine::reflow::Source<String> name_,
-		engine::reflow::Source<String> type_,
-		engine::reflow::Source<bool> locked_,
-		/* Gets the panel, whose open edits an unlock settles. */
-		std::function<void(ref<const sptr<engine::reflow::Widget>>)> toggleLock_,
-		/* Gets the button of the head which asked. */
-		std::function<void(ref<const sptr<engine::reflow::Widget>>)> openMore_,
-		engine::reflow::Source<Vector<PropertyComponent>> components_,
-		engine::reflow::Source<engine::acs::ComponentKey> shown_,
-		/* Shows the key, gets the panel whose open edits it settles. */
-		std::function<void(ref<const engine::acs::ComponentKey>, ref<const sptr<engine::reflow::Widget>>)> show_,
-		wptr<engine::reflow::uikit::TooltipService> tooltips_
+		PropertyViewOptions options_
 	);
 }
