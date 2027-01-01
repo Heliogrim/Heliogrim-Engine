@@ -17,7 +17,6 @@ import Editor.UI;
 import Editor.UI.Service;
 import Engine.ACS;
 import Engine.Assets;
-import Engine.Assets.Database;
 import Engine.Assets.System;
 import Engine.Assets.Type;
 import Engine.Common;
@@ -49,39 +48,6 @@ namespace hg::test {
 		struct TransformSection {
 			sptr<Widget> widget;
 			std::vector<sptr<uikit::InputFloat>> inputs;
-		};
-
-		/* A registry of its own; the test engine has no asset module. */
-		struct GeometryAssets {
-			GeometryAssets() {
-				registry.setup();
-			}
-
-			assets::AssetRegistry registry {};
-			size_t made = 0u;
-
-			[[nodiscard]] StaticGeometryAssetHandle make(const size_t materialCount_) {
-				const auto guid = generate_asset_guid();
-				// The registry refuses a second asset at the same url
-				const auto name = std::format("geometry-{}", ++made);
-				auto materials = AutoArray<AssetGuid> {};
-				for (auto idx = size_t { 0u }; idx < materialCount_; ++idx) {
-					materials.emplace_back();
-				}
-
-				auto concrete = Arci<assets::StaticGeometry>::create(
-					AssetGuid { guid },
-					StringView { name.c_str() },
-					assets::AssetReferenceUrl { engine::storage::ArchiveUrl {} },
-					assets::AssetUrl { assets::AssetPath { "test" }, assets::AssetName { name.c_str() } },
-					Vector<fs::Url> {},
-					std::move(materials)
-				);
-				EXPECT_TRUE(registry.insert(assets::system::AssetDescriptor { concrete->arci_from_this<assets::Asset>() }));
-
-				auto database = AssetDatabase { nmpt<assets::IAssetRegistry> { &registry } };
-				return database.find<StaticGeometryAssetHandle>(guid).value;
-			}
 		};
 
 		/* The asset module for the lifetime of a test, for what reads the assets of the engine. */

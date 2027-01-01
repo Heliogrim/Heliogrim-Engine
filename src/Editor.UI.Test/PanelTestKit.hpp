@@ -14,6 +14,9 @@ import Editor.UI.Main;
 import Editor.UI.Panel;
 import Editor.UI.Service;
 import Engine.ACS;
+import Engine.Assets.Database;
+import Engine.Assets.System;
+import Engine.Assets.Type;
 import Engine.Common;
 import Engine.Input;
 import Engine.Reflect;
@@ -58,6 +61,46 @@ namespace hg::test {
 		auto* moved = registry.moveActor(created.release(), registry.acquireDomain());
 		return { VolatileActor<> { std::move(moved) }, first, second };
 	}
+
+	/* A registry of its own; the test engine has no asset module. */
+	struct GeometryAssets {
+		GeometryAssets() {
+			registry.setup();
+		}
+
+		engine::assets::AssetRegistry registry {};
+		size_t made = 0u;
+
+		[[nodiscard]] StaticGeometryAssetHandle make(const size_t materialCount_) {
+			const auto guid = generate_asset_guid();
+			// The registry refuses a second asset at the same url
+			const auto name = std::format("geometry-{}", ++made);
+			auto materials = AutoArray<AssetGuid> {};
+			for (auto idx = size_t { 0u }; idx < materialCount_; ++idx) {
+				materials.emplace_back();
+			}
+
+			auto concrete = Arci<engine::assets::StaticGeometry>::create(
+				AssetGuid { guid },
+				StringView { name.c_str() },
+				engine::assets::AssetReferenceUrl { engine::storage::ArchiveUrl {} },
+				engine::assets::AssetUrl {
+					engine::assets::AssetPath { "test" },
+					engine::assets::AssetName { name.c_str() }
+				},
+				Vector<fs::Url> {},
+				std::move(materials)
+			);
+			EXPECT_TRUE(
+				registry.insert(
+					engine::assets::system::AssetDescriptor { concrete->arci_from_this<engine::assets::Asset>() }
+				)
+			);
+
+			auto database = AssetDatabase { nmpt<engine::assets::IAssetRegistry> { &registry } };
+			return database.find<StaticGeometryAssetHandle>(guid).value;
+		}
+	};
 
 	[[nodiscard]] inline sptr<engine::reflow::Widget> childOf(ref<const sptr<engine::reflow::Widget>> widget_, const size_t index_) {
 		if (widget_ == nullptr) {

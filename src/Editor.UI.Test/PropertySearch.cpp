@@ -10,6 +10,7 @@ import Editor.UI.Main;
 import Editor.UI.Panel;
 import Editor.UI.Service;
 import Engine.ACS;
+import Engine.Assets.Type;
 import Engine.Common;
 import Engine.Core;
 import Engine.Graphics.Components;
@@ -124,6 +125,24 @@ namespace hg::test {
 
 		[[nodiscard]] sptr<uikit::InputFloat> positionX() const {
 			return std::static_pointer_cast<uikit::InputVec>(input(1u, "Position"))->axis(0u);
+		}
+
+		[[nodiscard]] sptr<uikit::FieldRow> row(const u32 section_, const StringView label_) const {
+			for (const auto& row : allOf<uikit::FieldRow>(sections()[section_])) {
+				if (row->label() != nullptr && StringView { row->label()->labelText()->getText() } == label_) {
+					return row;
+				}
+			}
+			return nullptr;
+		}
+
+		/* Moves the mouse pointer there, which a click alone does not. */
+		void pointAt(const math::ivec2 at_) {
+			::hg::discard = WindowManager::get()->route(
+				host->window,
+				engine::input::event::MouseMoveEvent { math::fvec2 { at_ }, math::fvec2 { 0.F }, 0u, 0u }
+			);
+			host->reflow();
 		}
 
 		/* A text change which leaves the focus where it is. */
@@ -485,5 +504,123 @@ namespace hg::test {
 		EXPECT_EQ(shownRows(), rows);
 		EXPECT_EQ(rects(), before);
 		EXPECT_EQ(marks(), Rows(rows.size()));
+	}
+
+	TEST_F(PropertySearch, RowUnderThePointerStays) {
+		moveTo(123.F);
+		host->frames(6u);
+		search("123");
+		const auto hovered = row(0u, "Position");
+		ASSERT_NE(hovered, nullptr);
+		pointAt(middleOf(hovered));
+		ASSERT_TRUE(hovered->state().isHover());
+		ASSERT_FALSE(hovered->isInUse());
+
+		moveTo(1.F);
+		host->frames(6u);
+
+		EXPECT_EQ(shownRows(), (Rows { "Global Transform/Position" }));
+		EXPECT_EQ(total(), "");
+
+		pointAt(middleOf(field()));
+		host->frames(6u);
+
+		EXPECT_EQ(shownRows(), Rows {});
+	}
+
+	TEST_F(PropertySearch, NewTextHidesTheRowUnderThePointer) {
+		moveTo(123.F);
+		host->frames(6u);
+		search("123");
+		const auto hovered = row(0u, "Position");
+		ASSERT_NE(hovered, nullptr);
+		pointAt(middleOf(hovered));
+		ASSERT_TRUE(hovered->state().isHover());
+
+		searchInPlace("scale");
+
+		EXPECT_EQ(shownRows(), scaleRows());
+	}
+
+	TEST_F(PropertySearch, ResetByMouseKeepsTheRow) {
+		/* A transform has no default, the field of view has one. It is below the default height. */
+		host->resize(math::vec2 { 320.F, 2000.F });
+		for (auto* const component : _actor->getComponents()) {
+			if (auto* const camera = Cast<CameraComponent>(component)) {
+				camera->setFov(123.F);
+			}
+		}
+		host->frames(6u);
+		search("123");
+		const auto used = row(3u, "Field of View");
+		ASSERT_NE(used, nullptr);
+		const auto fov = Cast<uikit::InputFloat>(input(3u, "Field of View"));
+		ASSERT_NE(fov, nullptr);
+		pointAt(middleOf(used));
+		ASSERT_TRUE(used->state().isHover());
+		// Without a font the reset glyph has no line height, so neither has the reset button around it.
+		const auto reset = used->label()->resetButton();
+		reset->set<attr::BoxLayout::minHeight>({ ReflowUnitType::eAbsolute, 16.F });
+		host->frames(1u);
+		ASSERT_TRUE(reset->isEnabled());
+		ASSERT_GE(reset->getLayoutState().layoutSize.y, 16.F);
+		const auto offset = used->getLayoutState().layoutOffset.y;
+
+		pressAt(*host, middleOf(reset));
+		host->frames(6u);
+
+		ASSERT_NE(fov->value(), 123.0);
+		EXPECT_TRUE(isShown(used));
+		EXPECT_EQ(used->getLayoutState().layoutOffset.y, offset);
+
+		pointAt(middleOf(field()));
+		WindowManager::get()->focus(host->window, field());
+		host->frames(6u);
+
+		EXPECT_FALSE(isShown(used));
+	}
+
+	TEST_F(PropertySearch, ScrolledPanelShowsTheHits) {
+		const auto box = controller->getView().container.lock();
+		ASSERT_NE(box, nullptr);
+		const auto first = row(0u, "Position");
+		ASSERT_NE(first, nullptr);
+		const auto top = first->getLayoutState().layoutOffset.y;
+		box->invokeOnWheel(WheelEvent { math::ivec2 { 5, 200 }, math::vec2 { 0.F, -100000.F } });
+		host->reflow();
+		ASSERT_LT(first->getLayoutState().layoutOffset.y, top);
+
+		search("scale");
+
+		ASSERT_EQ(shownRows(), scaleRows());
+		const auto& view = box->getLayoutState();
+		for (const auto section : { 1u, 2u }) {
+			const auto& state = row(section, "Scale")->getLayoutState();
+			EXPECT_GE(state.layoutOffset.y, view.layoutOffset.y);
+			EXPECT_LE(state.layoutOffset.y + state.layoutSize.y, view.layoutOffset.y + view.layoutSize.y);
+		}
+	}
+
+	TEST_F(PropertySearch, NewMaterialRowIsFiltered) {
+		GeometryAssets assets;
+		const auto actor = spawnActor<HierarchyComponent, StaticGeometryComponent>();
+		auto component = ptr<StaticGeometryComponent> {};
+		for (auto* const candidate : actor->getComponents()) {
+			if (auto* const geometry = Cast<StaticGeometryComponent>(candidate)) {
+				component = geometry;
+			}
+		}
+		ASSERT_NE(component, nullptr);
+		::hg::discard = component->setStaticGeometry(assets.make(1u));
+		select(actor);
+		search("Position");
+		const auto hits = shownRows();
+		const auto rows = allOf<uikit::FieldRow>(controller->getView().main).size();
+
+		::hg::discard = component->setStaticGeometry(assets.make(2u));
+		host->frames(6u);
+
+		ASSERT_GT(allOf<uikit::FieldRow>(controller->getView().main).size(), rows);
+		EXPECT_EQ(shownRows(), hits);
 	}
 }
