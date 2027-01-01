@@ -1,5 +1,7 @@
 #include "ShadowCascades.hpp"
 
+#include "CascadeSplits.hpp"
+
 import Engine.Common;
 import std;
 
@@ -19,19 +21,11 @@ GlslDirectionalShadow hg::engine::graphics::computeDirectionalCascades(
 	constexpr float zFar = 48.F;
 	const auto clipRange = std::abs(zFar - zNear);
 
-	const auto minZ = zNear;
-	const auto maxZ = zNear + clipRange;
-	const auto ratio = maxZ / minZ;
-
 	f32 splits[cascadeCount] {};
 
 	for (auto i = 0u; i < cascadeCount; ++i) {
 
-		const auto p = (i + 1u) / static_cast<f32>(cascadeCount);
-		const auto log = minZ * math::powf(ratio, p);
-		const auto uniform = minZ + clipRange * p;
-		const auto d = lambda * (log - uniform) + uniform;
-
+		const auto d = cascadeSplitDepth(zNear, zFar, lambda, i, cascadeCount);
 		splits[i] = (d - zNear) / clipRange;
 	}
 
