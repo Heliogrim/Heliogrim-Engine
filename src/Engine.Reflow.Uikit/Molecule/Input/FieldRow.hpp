@@ -35,6 +35,8 @@ namespace hg::engine::reflow::uikit {
 		Vector<wptr<InputBase>> _inputs;
 
 		SharedPtr<FieldLabel> _label;
+		// The label's own text with inputs
+		SharedPtr<Text> _name;
 		SharedPtr<VerticalLayout> _controlColumn;
 		SharedPtr<VerticalLayout> _lines;
 		SharedPtr<HorizontalLayout> _messageLine;
@@ -54,6 +56,13 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] bool shouldTick() const noexcept override;
 
 		void tick() override;
+
+	public:
+		/** Marks name and values; true when one of them has part_. */
+		bool highlight(const StringView part_);
+
+		/** The focus is inside, or an input is in use. */
+		[[nodiscard]] bool isInUse() const;
 
 	private:
 		void build(

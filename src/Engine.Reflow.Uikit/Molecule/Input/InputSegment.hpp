@@ -30,6 +30,8 @@ namespace hg::engine::reflow::uikit {
 		 */
 		void setMixedValues(Vector<u32> values_);
 
+		bool highlightValue(const StringView part_) override;
+
 	protected:
 		void present() override;
 	};

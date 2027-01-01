@@ -2,10 +2,13 @@
 
 /**/
 
+#include <Engine.Reflow.Uikit/Atom/Text.hpp>
+#include <Engine.Reflow.Uikit/Molecule/Input/InputSegment.hpp>
 #include <Engine.Reflow.Uikit/Molecule/Input/SegmentGroup.hpp>
 
 #include "RouterFixture.hpp"
 #include "SegmentMarks.hpp"
+#include "WidgetTestKit.hpp"
 
 import Engine.Common;
 import Engine.Input;
@@ -199,5 +202,39 @@ namespace hg::test {
 		}
 
 		EXPECT_EQ(changes, (Vector<u32> { 2u, 0u }));
+	}
+
+	TEST_F(SegmentGroup, OnlyTheSelectedItemIsAHit) {
+		const auto group = makeSegmentGroup(Vector<String> { "Static", "Dynamic" }, 1u);
+		const auto texts = allOf<Text>(group);
+		ASSERT_EQ(texts.size(), 2uz);
+
+		EXPECT_FALSE(group->highlight("static"));
+
+		group->select(Some(0u));
+
+		EXPECT_TRUE(group->highlight("static"));
+		EXPECT_EQ(texts[0]->highlighted(), "static");
+		EXPECT_TRUE(texts[1]->highlighted().empty());
+	}
+
+	TEST_F(SegmentGroup, NothingSelectedIsNoHit) {
+		const auto group = makeSegmentGroup(Vector<String> { "Static", "Dynamic" });
+		const auto texts = allOf<Text>(group);
+		ASSERT_TRUE(group->highlight("static"));
+
+		group->select(None);
+
+		EXPECT_FALSE(group->highlight("static"));
+		EXPECT_TRUE(texts[0]->highlighted().empty());
+
+		// A mixed input selects nothing either
+		const auto input = makeInputSegment(Vector<String> { "Static", "Dynamic" });
+		input->setValue(0u);
+		ASSERT_TRUE(input->highlightValue("static"));
+
+		input->setMixedValues(Vector<u32> { 0u, 1u });
+
+		EXPECT_FALSE(input->highlightValue("static"));
 	}
 }

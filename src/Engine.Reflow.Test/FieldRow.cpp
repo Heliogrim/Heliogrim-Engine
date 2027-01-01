@@ -4,10 +4,13 @@
 
 #include <Engine.Reflow.Uikit/Exp/ActionButton.hpp>
 #include <Engine.Reflow.Uikit/Molecule/Input/FieldRow.hpp>
+#include <Engine.Reflow.Uikit/Molecule/Input/InputCheckbox.hpp>
 #include <Engine.Reflow.Uikit/Molecule/Input/InputDropdown.hpp>
+#include <Engine.Reflow.Uikit/Molecule/Input/InputText.hpp>
 #include <Engine.Reflow.Uikit/Molecule/Input/UnitField.hpp>
 
 #include "RouterFixture.hpp"
+#include "WidgetTestKit.hpp"
 
 import Engine.Common;
 import Engine.Input;
@@ -516,5 +519,90 @@ namespace hg::test {
 
 		EXPECT_EQ(first->clicks, 1u);
 		EXPECT_EQ(second->clicks, 0u);
+	}
+
+	TEST_F(FieldRow, HighlightFindsNameAndValue) {
+		const auto first = uikit::makeInputText();
+		first->setValue("Steel Plate");
+		const auto second = uikit::makeInputText();
+		second->setValue("Old Steel");
+		row = uikit::makeFieldRow("Steel name", Vector<SharedPtr<InputBase>> { first, second }, nullptr);
+		// A field shows its value from its first tick on
+		const auto both = make_sptr<uikit::HorizontalLayout>();
+		both->addChild(first);
+		both->addChild(second);
+		host->addChild(row);
+		host->addChild(both);
+		tick(window);
+
+		const auto name = row->label()->labelText();
+
+		EXPECT_TRUE(row->highlight("name"));
+		EXPECT_EQ(name->highlighted(), "name");
+
+		EXPECT_TRUE(row->highlight("plate"));
+		EXPECT_EQ(first->valueText()->highlighted(), "plate");
+
+		EXPECT_TRUE(row->highlight("old"));
+		EXPECT_EQ(second->valueText()->highlighted(), "old");
+
+		EXPECT_TRUE(row->highlight("steel"));
+		EXPECT_EQ(name->highlighted(), "steel");
+		EXPECT_EQ(first->valueText()->highlighted(), "steel");
+		EXPECT_EQ(second->valueText()->highlighted(), "steel");
+
+		EXPECT_FALSE(row->highlight("wood"));
+		EXPECT_FALSE(row->highlight(""));
+		EXPECT_TRUE(name->highlighted().empty());
+		EXPECT_TRUE(first->valueText()->highlighted().empty());
+		EXPECT_TRUE(second->valueText()->highlighted().empty());
+	}
+
+	TEST_F(FieldRow, NameWithoutInputsIsFound) {
+		row = uikit::makeFieldRow("Source", Vector<SharedPtr<InputBase>> {}, make_sptr<uikit::Stack>());
+		const auto name = textIn(row, "Source");
+		ASSERT_NE(name, nullptr);
+
+		EXPECT_TRUE(row->highlight("sour"));
+		EXPECT_EQ(name->highlighted(), "sour");
+		EXPECT_FALSE(row->highlight("wood"));
+	}
+
+	TEST_F(FieldRow, MessageIsNoHit) {
+		commit("9");
+		const auto message = String { row->messageText()->getText() };
+		ASSERT_FALSE(message.empty());
+		ASSERT_TRUE(row->highlight("lab"));
+
+		EXPECT_FALSE(row->highlight(message));
+		EXPECT_TRUE(row->messageText()->highlighted().empty());
+	}
+
+	TEST_F(FieldRow, CheckboxMatchesByName) {
+		const auto checkbox = uikit::makeInputCheckbox(uikit::CheckboxStyle::eLamp, "Cast shadows");
+		checkbox->setValue(true);
+		row = uikit::makeFieldRow("Visible", checkbox);
+
+		EXPECT_TRUE(row->highlight("vis"));
+		// The label of the checkbox is no value
+		EXPECT_FALSE(row->highlight("cast"));
+	}
+
+	TEST_F(FieldRow, FocusInsideIsInUse) {
+		const auto outside = uikit::makeInputFloat();
+		host->addChild(outside);
+		tick(window);
+		EXPECT_FALSE(row->isInUse());
+
+		router.focus(window, input);
+		EXPECT_TRUE(row->isInUse());
+
+		router.focus(window, outside);
+		EXPECT_FALSE(row->isInUse());
+
+		// An open edit keeps the row in use without the focus
+		input->setEditText("3");
+		ASSERT_TRUE(input->isInUse());
+		EXPECT_TRUE(row->isInUse());
 	}
 }

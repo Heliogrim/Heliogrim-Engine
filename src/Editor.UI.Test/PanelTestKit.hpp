@@ -173,26 +173,6 @@ namespace hg::test {
 		return nullptr;
 	}
 
-	template <class Type_>
-	void collect(ref<const sptr<engine::reflow::Widget>> from_, ref<std::vector<sptr<Type_>>> into_) {
-		if (auto hit = Cast<Type_>(from_); hit != nullptr) {
-			into_.push_back(std::move(hit));
-		}
-		if (const auto children = from_->children()) {
-			for (const auto& child : *children) {
-				collect(child, into_);
-			}
-		}
-	}
-
-	/* All widgets of the type at or below from_, in order. */
-	template <class Type_>
-	[[nodiscard]] std::vector<sptr<Type_>> allOf(ref<const sptr<engine::reflow::Widget>> from_) {
-		auto result = std::vector<sptr<Type_>> {};
-		collect(from_, result);
-		return result;
-	}
-
 	/* The chips at or below root_ in order: the actor, the components, then "+N"; without "+ Add". */
 	[[nodiscard]] inline std::vector<sptr<eui::ClickChip>> chipsOf(ref<const sptr<engine::reflow::Widget>> root_) {
 		auto result = allOf<eui::ClickChip>(root_);
