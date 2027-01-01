@@ -174,6 +174,8 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto sliderFill = "slider-fill"sv;
 		constexpr static auto sliderHandle = "slider-handle"sv;
 		constexpr static auto sliderHandleMixed = "slider-handle-mixed"sv;
+		constexpr static auto sliderGap = "slider-gap"sv;
+		constexpr static auto sliderNumber = "slider-number"sv;
 
 		constexpr static auto dialogScrim = "dialog-scrim"sv;
 		constexpr static auto dialogCard = "dialog-card"sv;
