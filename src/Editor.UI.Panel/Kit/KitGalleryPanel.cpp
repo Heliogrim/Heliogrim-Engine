@@ -5,6 +5,7 @@
 #include <Editor.UI.Theme/EditorTokens.hpp>
 
 #include "../Properties/ComponentTree.hpp"
+#include "../Properties/LockBar.hpp"
 #include "../Properties/PropertyHead.hpp"
 
 import Editor.UI;
@@ -1040,7 +1041,20 @@ namespace {
 			auto read = [text = String { text_ }]() -> ref<const String> { return text; };
 			return poll(::hg::move(read), PollRate::eHz4);
 		};
-		section_.addChild(makePropertyHead(constant("Point Light"), constant("Actor"), ::hg::move(tooltips_)));
+		const auto flag = [](const bool value_) {
+			auto read = [value_]() -> ref<const bool> {
+				constexpr static auto states = std::array { false, true };
+				return states[value_ ? 1uz : 0uz];
+			};
+			return poll(::hg::move(read), PollRate::eHz4);
+		};
+		section_.addChild(
+			makePropertyHead(constant("Point Light"), constant("Actor"), flag(false), {}, tooltips_)
+		);
+		section_.addChild(
+			makePropertyHead(constant("Point Light"), constant("Actor"), flag(true), {}, ::hg::move(tooltips_))
+		);
+		section_.addChild(makeLockBar(flag(true), constant("Point Light")));
 	}
 
 	sptr<VerticalLayout> makeGallerySection(const StringView title_) {

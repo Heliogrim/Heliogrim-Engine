@@ -1048,6 +1048,42 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 			text(font_, t.type.secondary, TextAlign::eMiddleLeft, n.n9, 0u, ReflowWrap::eNoWrap)
 		);
 
+		{
+			auto margin = surface(clear, 0.F);
+			margin.box.with<attr::BoxLayout::padding>(
+				Padding { t.size.lockMarginX, 0.F, t.size.lockMarginX, t.size.lockMarginBottom }
+			);
+			theme.addComponentStyle(Names::lockBar, ::hg::move(margin));
+
+			auto bar = surface(t.frost.v800, t.radius.lockBar);
+			bar.box.with<attr::BoxLayout::padding>(
+				Padding { t.size.lockPadX, 0.F, t.size.lockPadX, 0.F }
+			);
+			theme.addComponentStyle(Names::lockBarSurface, ::hg::move(bar));
+
+			auto barIcon = surface(t.frost.v300, 0.F);
+			fixedSize(barIcon, t.size.lockIcon, t.size.lockIcon);
+			barIcon.image.with<attr::ImageStyle::tint>(t.frost.v300);
+			theme.addComponentStyle(Names::lockBarIcon, ::hg::move(barIcon));
+		}
+		addSpace(theme, clear, Names::lockBarGap, t.size.lockGap, None);
+		{
+			// The text pads itself, not the bar: its row clips, and the descenders of the last line need the room.
+			auto barText = paddedText(
+				font_,
+				t.type.small,
+				TextAlign::eMiddleLeft,
+				t.frost.v300,
+				Padding { 0.F, t.size.lockPadY, 0.F, t.size.lockPadY },
+				ReflowWrap::eWrap
+			);
+			barText.box.with<attr::BoxLayout::minHeight>(
+				ReflowUnit { ReflowUnitType::eAbsolute, t.size.lockIcon + 2.F * t.size.lockPadY }
+			);
+			theme.addComponentStyle(Names::lockBarText, ::hg::move(barText));
+		}
+		addSpace(theme, clear, Names::propertyHeadButtonGap, t.size.headButtonGap, None);
+
 		addSpace(theme, clear, Names::foldGap, t.size.foldGap, None);
 		addSpace(theme, clear, Names::foldChevronSlot, t.size.foldChevron, None);
 		addSpace(theme, clear, Names::componentTreeRowPad, t.size.treeRowPadX, None);

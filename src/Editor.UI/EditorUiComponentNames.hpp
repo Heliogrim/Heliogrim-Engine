@@ -65,6 +65,12 @@ namespace hg::editor::ui {
 		constexpr static auto propertyHeadName = "property-head-name"sv;
 		constexpr static auto propertyHeadPad = "property-head-pad"sv;
 		constexpr static auto propertyHeadType = "property-head-type"sv;
+		constexpr static auto propertyHeadButtonGap = "property-head-button-gap"sv;
+		constexpr static auto lockBar = "lock-bar"sv;
+		constexpr static auto lockBarSurface = "lock-bar-surface"sv;
+		constexpr static auto lockBarIcon = "lock-bar-icon"sv;
+		constexpr static auto lockBarGap = "lock-bar-gap"sv;
+		constexpr static auto lockBarText = "lock-bar-text"sv;
 		constexpr static auto iconButtonGlyph = "icon-button-glyph"sv;
 		constexpr static auto clickChip = "click-chip"sv;
 		constexpr static auto clickChipText = "click-chip-text"sv;

@@ -18,6 +18,15 @@ PropertyController::PropertyController(mref<PropertyOptions> options_) :
 		_model->sections(),
 		_model->actorName(),
 		_model->actorType(),
+		_model->locked(),
+		/* The button may outlive the controller, so the model is held weakly. */
+		[model = std::weak_ptr { _model }, selected = &_editor.scene.selected](ref<const sptr<Widget>> panel_) {
+			const auto held = model.lock();
+			auto locked = false;
+			if (held != nullptr && held->locked().read(locked)) {
+				held->setLocked(not locked, *selected, panel_);
+			}
+		},
 		::hg::move(options_.tooltips)
 	)) {
 	watch(
@@ -39,6 +48,10 @@ PropertyController::PropertyController(mref<PropertyOptions> options_) :
 		[this](ref<const std::pair<SubjectState, engine::acs::ComponentKey>> subject_) {
 			if (subject_.first == SubjectState::eComponentGone) {
 				_model->show(actorKeyOf(subject_.second), _view->main);
+
+			} else if (subject_.first == SubjectState::eActorGone) {
+				/* The lock ends with its actor. */
+				_model->setLocked(false, _editor.scene.selected, _view->main);
 			}
 		}
 	);

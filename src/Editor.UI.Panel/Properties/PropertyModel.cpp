@@ -27,11 +27,16 @@ namespace {
 
 PropertyModel::PropertyModel(SharedPtr<service::PropertyService> service_) :
 	service(::hg::move(service_)),
-	_subject() {}
+	_subject(),
+	_locked(false) {}
 
 PropertyModel::~PropertyModel() = default;
 
 void PropertyModel::changeSubject(ref<const Signal<engine::acs::ComponentKey>> selected_, ref<const sptr<Widget>> panel_) {
+
+	if (_locked.value()) {
+		return;
+	}
 
 	if (service::sameSubject(selected_.value(), _subject.value())) {
 		return;
@@ -52,6 +57,32 @@ void PropertyModel::show(ref<const engine::acs::ComponentKey> key_, ref<const sp
 
 	settleEdits(panel_);
 	_subject.set(key);
+}
+
+void PropertyModel::setLocked(
+	const bool locked_,
+	ref<const Signal<engine::acs::ComponentKey>> selected_,
+	ref<const sptr<Widget>> panel_
+) {
+
+	/* Checked first, unlocking changes the watched state which may call this again. */
+	if (_locked.value() == locked_) {
+		return;
+	}
+
+	if (not locked_) {
+		_locked.set(false);
+		changeSubject(selected_, panel_);
+		return;
+	}
+
+	if (service::resolveActor(actorKeyOf(_subject.value())) != nullptr) {
+		_locked.set(true);
+	}
+}
+
+Source<bool> PropertyModel::locked() const {
+	return _locked.source();
 }
 
 Source<engine::acs::ComponentKey> PropertyModel::shown() const {

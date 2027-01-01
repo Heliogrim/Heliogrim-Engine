@@ -52,6 +52,7 @@ namespace hg::editor::ui {
 		f32 kbd = 4.F;
 		f32 badge = 4.F;
 		f32 notice = 6.F;
+		f32 lockBar = 6.F;
 		f32 tooltip = 6.F;
 		f32 field = 6.F;
 		f32 menuItem = 6.F;
@@ -162,10 +163,17 @@ namespace hg::editor::ui {
 		f32 treePopupPad = 8.F;
 		f32 treePopupGap = 6.F;
 		f32 treeRowPadX = 8.F;
+		f32 headButtonGap = 2.F;
 		f32 headGap = 8.F;
 		f32 headPadRight = 10.F;
 		f32 headPadX = 12.F;
 		f32 headPadBottom = 8.F;
+		f32 lockGap = 6.F;
+		f32 lockIcon = 12.F;
+		f32 lockMarginBottom = 8.F;
+		f32 lockMarginX = 12.F;
+		f32 lockPadX = 8.F;
+		f32 lockPadY = 5.F;
 		f32 advancedMarginTop = 6.F;
 		f32 advancedMarginX = 12.F;
 		f32 advancedPadX = 8.F;

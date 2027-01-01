@@ -1,6 +1,7 @@
 #include "PropertyView.hpp"
 
 #include "FoldStates.hpp"
+#include "LockBar.hpp"
 #include "PropertyHead.hpp"
 
 import Editor.UI;
@@ -53,6 +54,8 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 	sptr<PropertySectionList> sections_,
 	Source<String> name_,
 	Source<String> type_,
+	Source<bool> locked_,
+	std::function<void(ref<const sptr<Widget>>)> toggleLock_,
 	wptr<uikit::TooltipService> tooltips_
 ) {
 
@@ -79,7 +82,18 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 	column->set<attr::BoxLayout::widthGrow>(1.F);
 	column->set<attr::BoxLayout::heightGrow>(1.F);
 	column->set<attr::FlexLayout::rowGap>(0.F);
-	column->addChild(makePropertyHead(::hg::move(name_), ::hg::move(type_), ::hg::move(tooltips_)));
+	/* Weak, the panel holds the button which holds this. */
+	auto actions = HeadActions {
+		.toggleLock = [toggle = ::hg::move(toggleLock_), weak = std::weak_ptr { card }]() {
+			if (const auto panel = weak.lock(); panel != nullptr) {
+				toggle(panel);
+			}
+		}
+	};
+	column->addChild(
+		makePropertyHead(name_, ::hg::move(type_), locked_, ::hg::move(actions), ::hg::move(tooltips_))
+	);
+	column->addChild(makeLockBar(::hg::move(locked_), ::hg::move(name_)));
 	column->addChild(clone(container));
 	card->addChild(::hg::move(column));
 
