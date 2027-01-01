@@ -27,14 +27,6 @@ namespace {
 
 	[[nodiscard]] FoldKey foldKeyOf(ref<const PropertySection> item_);
 
-	/* The initial states are an open section and a closed Advanced. */
-	void applyFoldStates(
-		ref<const FoldStates> states_,
-		ref<const FoldKey> key_,
-		ref<Collapse> section_,
-		const ptr<Collapse> advanced_
-	);
-
 	[[nodiscard]] SharedPtr<Widget> makeSectionView(
 		ref<const PropertySectionKey> key_,
 		ref<const Signal<PropertySection>> section_,
@@ -164,19 +156,6 @@ namespace {
 		return FoldKey { .property = item_.property, .type = item_.componentType, .occurrence = item_.sameTypeBefore };
 	}
 
-	void applyFoldStates(
-		ref<const FoldStates> states_,
-		ref<const FoldKey> key_,
-		ref<Collapse> section_,
-		const ptr<Collapse> advanced_
-	) {
-
-		section_.setCollapsed(states_.isCollapsed(key_, false));
-		if (advanced_ != nullptr) {
-			advanced_->setCollapsed(states_.isCollapsed(advancedKeyOf(key_), true));
-		}
-	}
-
 	[[nodiscard]] SharedPtr<Widget> makeSectionView(
 		ref<const PropertySectionKey> key_,
 		ref<const Signal<PropertySection>> section_,
@@ -225,17 +204,35 @@ namespace {
 			registry->folds().set(*shown, collapsed_);
 		};
 
-		const auto inner = advanced.has_value() ? advanced->get() : nullptr;
-		applyFoldStates(registry_->folds(), *shown, *section, inner);
+		auto live = LiveSection {
+			.section = section,
+			.advanced = advanced.value_or(nullptr),
+			.content = content,
+			.advancedContent = advancedContent,
+			.key = shown,
+			.target = target
+		};
+		registry_->applyFolds(live);
+		/* The search shows it once it finds something in it. */
+		if (registry_->isSearching()) {
+			uikit::FilterColumn::setShown(section, false);
+		}
 		/* The binding belongs to the section, which owns the Advanced fold. */
 		watch(
 			*section,
 			"foldKey",
 			section_.source() | map(&foldKeyOf),
-			[registry = registry_, shown, outer = section.get(), inner](ref<const FoldKey> next_) {
+			[
+				registry = registry_,
+				shown,
+				folds = LiveSection { .section = live.section, .advanced = live.advanced, .key = shown }
+			](ref<const FoldKey> next_) {
 				if (next_ != *shown) {
 					*shown = next_;
-					applyFoldStates(registry->folds(), *shown, *outer, inner);
+					/* Else the end of the search applies them. */
+					if (not registry->isSearching()) {
+						registry->applyFolds(folds);
+					}
 				}
 			}
 		);
@@ -255,16 +252,7 @@ namespace {
 			}
 		);
 
-		registry_->add(
-			LiveSection {
-				.section = section,
-				.advanced = advanced.value_or(nullptr),
-				.content = content,
-				.advancedContent = advancedContent,
-				.key = shown,
-				.target = target
-			}
-		);
+		registry_->add(::hg::move(live));
 		return section;
 	}
 }

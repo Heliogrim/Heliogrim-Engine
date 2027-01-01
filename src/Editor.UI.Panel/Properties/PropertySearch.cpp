@@ -109,6 +109,20 @@ void PropertySearch::filter(const bool polled_) {
 		list->setShown(section, shown || isHeaderFocused(*section));
 
 		total += hits;
+		/* A title hit keeps the section shown, so what an earlier text opened has to close again. */
+		if (_newText && titleHit && advancedHits == 0u) {
+			_sections->applyAdvancedFold(live_);
+		}
+
+		/* Opened, not remembered. What the user closes stays closed until the hits are new. */
+		if (const auto advanced = live_.advanced.lock();
+			advanced != nullptr && advancedHits != 0u && (_newText || live_.advancedHits == 0u)) {
+			advanced->setCollapsed(false);
+		}
+		if (hits != 0u && (_newText || live_.hits == 0u)) {
+			section->setCollapsed(false);
+		}
+
 		live_.advancedHits = advancedHits;
 		if (live_.hits != hits) {
 			live_.hits = hits;
@@ -143,6 +157,7 @@ void PropertySearch::tick() {
 	}
 
 	filter(_runs == 0u);
+	_newText = false;
 
 	if (_runs != 0u && --_runs != 0u) {
 		if (const auto binding = _binding.lock()) {
@@ -164,9 +179,11 @@ void PropertySearch::setText(const StringView text_) {
 	const auto area = _area.lock();
 	if (area != nullptr && wasActive != isActive()) {
 		area->setBindsHidden(isActive());
+		_sections->setSearching(isActive());
 	}
 
 	if (isActive()) {
+		_newText = true;
 		refresh();
 
 	} else {

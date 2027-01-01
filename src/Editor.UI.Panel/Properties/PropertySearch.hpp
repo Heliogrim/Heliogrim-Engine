@@ -39,6 +39,8 @@ namespace hg::editor::ui {
 		string _text;
 		/* The ticks in a row that still filter. */
 		u32 _runs = 0u;
+		/* Set until the first run after a new text. */
+		bool _newText = false;
 		/* The hits which the field shows. */
 		u32 _total = 0u;
 

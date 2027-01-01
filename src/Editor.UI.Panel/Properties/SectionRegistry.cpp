@@ -48,6 +48,31 @@ u32 SectionRegistry::resetAll(ref<const engine::acs::ComponentKey> asked_) {
 	return written;
 }
 
+void SectionRegistry::setSearching(const bool searching_) {
+	_searching = searching_;
+	if (not _searching) {
+		forEach([this](ref<LiveSection> live_) { applyFolds(live_); });
+	}
+}
+
+bool SectionRegistry::isSearching() const noexcept {
+	return _searching;
+}
+
+void SectionRegistry::applyFolds(ref<const LiveSection> live_) const {
+	if (const auto section = live_.section.lock(); section != nullptr) {
+		section->setCollapsed(_folds.isCollapsed(*live_.key, false));
+	}
+
+	applyAdvancedFold(live_);
+}
+
+void SectionRegistry::applyAdvancedFold(ref<const LiveSection> live_) const {
+	if (const auto advanced = live_.advanced.lock(); advanced != nullptr) {
+		advanced->setCollapsed(_folds.isCollapsed(advancedKeyOf(*live_.key), true));
+	}
+}
+
 void SectionRegistry::forEach(FnRef<void(ref<LiveSection>)> visit_) {
 	for (auto& live : _sections) {
 		if (not live.section.expired()) {

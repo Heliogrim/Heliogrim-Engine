@@ -145,6 +145,37 @@ namespace hg::test {
 			host->reflow();
 		}
 
+		/* Tall enough to click every header. */
+		void tall() {
+			host->resize(math::vec2 { 320.F, 2000.F });
+		}
+
+		/* Clicks the header of a section or of an "Advanced" part. */
+		void click(ref<const sptr<Widget>> fold_) {
+			host->reflow();
+			pressAt(*host, middleOf(childOf(fold_, 0uz)));
+		}
+
+		[[nodiscard]] static bool isClosed(ref<const sptr<Widget>> fold_) {
+			return Cast<editor::ui::Collapse>(fold_)->isCollapsed();
+		}
+
+		[[nodiscard]] sptr<Widget> advancedOfCamera() const {
+			return childOf(childOf(sections().back(), 1uz), 1uz);
+		}
+
+		void setAspect(const f32 aspect_) {
+			auto camera = ptr<CameraComponent> {};
+			for (auto* const component : _actor->getComponents()) {
+				if (auto* const candidate = Cast<CameraComponent>(component)) {
+					camera = candidate;
+				}
+			}
+			ASSERT_NE(camera, nullptr);
+			camera->setAspectRatio(aspect_);
+			host->frames(6u);
+		}
+
 		/* The message below the sections. */
 		[[nodiscard]] sptr<Widget> noMatch() const {
 			return findText(controller->getView().main, "No property matches.");
@@ -249,6 +280,75 @@ namespace hg::test {
 		search("transform");
 		searchInPlace("");
 		EXPECT_EQ(titleMarks(), Rows {});
+	}
+
+	TEST_F(PropertySearch, SectionTitleHitKeepsAdvancedClosed) {
+		tall();
+		const auto cameraRows = [this] {
+			auto rows = shownRows();
+			std::erase_if(rows, [](const std::string& row_) { return not row_.starts_with("Camera/"); });
+			return rows;
+		};
+		click(advancedOfCamera());
+		const auto all = cameraRows();
+		click(advancedOfCamera());
+		ASSERT_LT(cameraRows().size(), all.size());
+
+		search("camera");
+
+		EXPECT_TRUE(isShown(advancedOfCamera()));
+		EXPECT_TRUE(isClosed(advancedOfCamera()));
+
+		click(advancedOfCamera());
+		EXPECT_EQ(cameraRows(), all);
+	}
+
+	TEST_F(PropertySearch, SectionTitleHitClosesAdvancedAgain) {
+		tall();
+		search("c");
+		ASSERT_FALSE(isClosed(advancedOfCamera()));
+
+		searchInPlace("camera");
+
+		EXPECT_TRUE(isClosed(advancedOfCamera()));
+	}
+
+	TEST_F(PropertySearch, SectionTitleHitKeepsAdvancedTheUserOpened) {
+		tall();
+		click(advancedOfCamera());
+		search("c");
+
+		searchInPlace("camera");
+
+		EXPECT_FALSE(isClosed(advancedOfCamera()));
+	}
+
+	TEST_F(PropertySearch, ClickOnAdvancedOfATitleHitStays) {
+		tall();
+		search("camera");
+
+		click(advancedOfCamera());
+		host->frames(12u);
+
+		EXPECT_FALSE(isClosed(advancedOfCamera()));
+	}
+
+	TEST_F(PropertySearch, SectionTitleCountsAsOneHit) {
+		tall();
+		click(sections().front());
+		ASSERT_TRUE(isClosed(sections().front()));
+
+		search("transform");
+
+		EXPECT_EQ(counts(), (Rows { "1 hit", "1 hit", "1 hit" }));
+		EXPECT_EQ(total(), "3 hits");
+		EXPECT_FALSE(isClosed(sections().front()));
+		host->frames(6u);
+		EXPECT_FALSE(isShown(noMatch()));
+
+		escape();
+		EXPECT_TRUE(isClosed(sections().front()));
+		EXPECT_EQ(total(), "");
 	}
 
 	TEST_F(PropertySearch, SectionTitleAndItsRowBothCount) {
@@ -686,5 +786,248 @@ namespace hg::test {
 
 		ASSERT_GT(allOf<uikit::FieldRow>(controller->getView().main).size(), rows);
 		EXPECT_EQ(shownRows(), hits);
+	}
+
+	TEST_F(PropertySearch, FindsValueInAClosedSection) {
+		tall();
+		moveTo(123.F);
+		host->frames(6u);
+		click(sections().front());
+		ASSERT_TRUE(isClosed(sections().front()));
+
+		search("123");
+
+		EXPECT_FALSE(isClosed(sections().front()));
+		EXPECT_EQ(shownRows(), (Rows { "Global Transform/Position", "Local Transform \xC2\xB7 Hierarchy/Position" }));
+		auto marked = std::vector<std::string> {};
+		for (const auto& text : allOf<uikit::Text>(input(0u, "Position"))) {
+			marked.emplace_back(StringView { text->highlighted() });
+		}
+		EXPECT_EQ(marked, (Rows { "", "123", "", "", "123", "", "", "123", "" }));
+	}
+
+	TEST_F(PropertySearch, ValueThatAppearsOpensItsPart) {
+		tall();
+		click(sections().front());
+		search("123");
+		ASSERT_TRUE(isClosed(sections().front()));
+
+		moveTo(123.F);
+		host->frames(6u);
+
+		EXPECT_FALSE(isClosed(sections().front()));
+	}
+
+	TEST_F(PropertySearch, FindsValueInNeverOpenedAdvanced) {
+		setAspect(7.25F);
+		ASSERT_TRUE(isClosed(advancedOfCamera()));
+
+		search("7.25");
+
+		EXPECT_FALSE(isClosed(advancedOfCamera()));
+		EXPECT_EQ(shownRows(), (Rows { "Camera/Aspect" }));
+	}
+
+	TEST_F(PropertySearch, AdvancedWithoutAHitHides) {
+		search("field");
+
+		ASSERT_EQ(shownRows(), (Rows { "Camera/Field of View" }));
+		EXPECT_FALSE(isShown(advancedOfCamera()));
+		EXPECT_TRUE(isClosed(advancedOfCamera()));
+	}
+
+	TEST_F(PropertySearch, CountsAdvancedRows) {
+		search("aspect");
+
+		EXPECT_EQ(shownRows(), (Rows { "Camera/Aspect" }));
+		EXPECT_EQ(counts(), (Rows { "1 hit" }));
+		EXPECT_EQ(total(), "1 hit");
+	}
+
+	TEST_F(PropertySearch, MessageDoesNotFlash) {
+		setAspect(7.25F);
+		ASSERT_TRUE(isClosed(advancedOfCamera()));
+
+		WindowManager::get()->focus(host->window, field());
+		::hg::discard = WindowManager::get()->route(
+			host->window,
+			engine::input::event::TextInputEvent { String { "7.25" }, false }
+		);
+		for (auto frame = 0u; frame < 20u; ++frame) {
+			host->frames(1u);
+			EXPECT_FALSE(isShown(noMatch())) << "frame " << frame;
+		}
+
+		EXPECT_EQ(shownRows(), (Rows { "Camera/Aspect" }));
+	}
+
+	TEST_F(PropertySearch, FoldsReturnToTheRememberedState) {
+		tall();
+		click(sections().front());
+
+		search("t");
+		ASSERT_FALSE(isClosed(sections().front()));
+		ASSERT_FALSE(isClosed(advancedOfCamera()));
+		escape();
+
+		EXPECT_TRUE(isClosed(sections().front()));
+		EXPECT_FALSE(isClosed(sections()[1]));
+		EXPECT_TRUE(isClosed(advancedOfCamera()));
+	}
+
+	TEST_F(PropertySearch, ClosedByHandStaysClosed) {
+		tall();
+		search("pos");
+
+		click(sections().front());
+		host->frames(12u);
+		EXPECT_TRUE(isClosed(sections().front()));
+
+		search("i");
+		EXPECT_FALSE(isClosed(sections().front()));
+
+		escape();
+		EXPECT_TRUE(isClosed(sections().front()));
+	}
+
+	TEST_F(PropertySearch, HeaderClickedRightAfterALetterStaysClosed) {
+		tall();
+		typeSearch(*host, controller->getView().main, "pos");
+		host->frames(1u);
+		ASSERT_FALSE(isClosed(sections().front()));
+
+		click(sections().front());
+		host->frames(6u);
+
+		EXPECT_TRUE(isClosed(sections().front()));
+	}
+
+	TEST_F(PropertySearch, ValueThatAppearsOpensItsAdvancedPart) {
+		tall();
+		search("7.25");
+		ASSERT_TRUE(isClosed(advancedOfCamera()));
+
+		setAspect(7.25F);
+		ASSERT_FALSE(isClosed(advancedOfCamera()));
+
+		click(advancedOfCamera());
+		host->frames(12u);
+		EXPECT_TRUE(isClosed(advancedOfCamera()));
+	}
+
+	TEST_F(PropertySearch, SameTextWithABlankChangesNothing) {
+		tall();
+		search("pos");
+		click(sections().front());
+		host->frames(6u);
+
+		searchInPlace("pos ");
+
+		EXPECT_TRUE(isClosed(sections().front()));
+	}
+
+	TEST_F(PropertySearch, FocusedAdvancedHeaderStays) {
+		tall();
+		const auto header = childOf(advancedOfCamera(), 0uz);
+		WindowManager::get()->focus(host->window, header);
+
+		searchInPlace("field");
+		host->frames(6u);
+		EXPECT_TRUE(isShown(header));
+
+		WindowManager::get()->focus(host->window, field());
+		host->frames(6u);
+		EXPECT_FALSE(isShown(header));
+	}
+
+	TEST_F(PropertySearch, CollapseAllIsRemembered) {
+		search("pos");
+
+		controller->getView().sections->setAllCollapsed(true);
+		host->frames(6u);
+		ASSERT_TRUE(isClosed(sections().front()));
+		ASSERT_TRUE(isClosed(advancedOfCamera()));
+		escape();
+
+		for (const auto& section : sections()) {
+			EXPECT_TRUE(isClosed(section));
+		}
+		EXPECT_TRUE(isClosed(advancedOfCamera()));
+	}
+
+	TEST_F(PropertySearch, ExpandAllIsRemembered) {
+		controller->getView().sections->setAllCollapsed(true);
+		search("pos");
+
+		controller->getView().sections->setAllCollapsed(false);
+		host->frames(6u);
+		escape();
+
+		for (const auto& section : sections()) {
+			EXPECT_FALSE(isClosed(section));
+		}
+		EXPECT_FALSE(isClosed(advancedOfCamera()));
+	}
+
+	TEST_F(PropertySearch, TypeChangeTakesItsOwnFolds) {
+		const auto point = spawnActor<HierarchyComponent, PointLightComponent>();
+		const auto spot = spawnActor<HierarchyComponent, SpotLightComponent>();
+		tall();
+		select(point);
+		click(sections()[2]);
+		ASSERT_TRUE(isClosed(sections()[2]));
+		select(spot);
+		ASSERT_FALSE(isClosed(sections()[2]));
+
+		search("position");
+		select(point);
+		/* Only the search's end applies the folds of the new type. */
+		EXPECT_FALSE(isClosed(sections()[2]));
+		escape();
+
+		EXPECT_TRUE(isClosed(sections()[2]));
+	}
+
+	TEST_F(PropertySearch, NewSectionStartsHidden) {
+		search("pos");
+		const auto before = sections().size();
+
+		::hg::discard = _actor->addComponent<PointLightComponent>();
+		for (auto frame = 0u; frame < 12u; ++frame) {
+			host->frames(1u);
+			for (const auto& section : sections()) {
+				if (titleOf(section) == "Point Light") {
+					EXPECT_FALSE(isShown(section)) << "frame " << frame;
+				}
+			}
+		}
+
+		ASSERT_GT(sections().size(), before);
+		EXPECT_EQ(
+			shownSections(),
+			(Rows {
+				"Global Transform",
+				"Local Transform \xC2\xB7 Hierarchy",
+				"Local Transform \xC2\xB7 Camera",
+				"Local Transform \xC2\xB7 Point Light"
+			})
+		);
+	}
+
+	TEST_F(PropertySearch, ClosedPartsPauseAgain) {
+		tall();
+		click(sections().front());
+		const auto x = std::static_pointer_cast<uikit::InputVec>(input(0u, "Position"))->axis(0u);
+		search("pos");
+		ASSERT_FALSE(isClosed(sections().front()));
+		escape();
+
+		moveTo(123.F);
+		host->frames(6u);
+		EXPECT_EQ(x->value(), 0.0);
+
+		click(sections().front());
+		host->frames(6u);
+		EXPECT_EQ(x->value(), 123.0);
 	}
 }
