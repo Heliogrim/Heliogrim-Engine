@@ -131,6 +131,12 @@ bool InputText::isEditing() const noexcept {
 	return TextEditSteps::isEditing(*this);
 }
 
+bool InputText::highlightValue(const StringView part_) {
+	// A placeholder is no value
+	const auto isPlaceholder = _edit.text().empty() && _edit.composition().empty() && not _mixed;
+	return _text->highlight(isPlaceholder ? StringView {} : part_);
+}
+
 void InputText::onBindingMissing(const StringView slot_, const bool missing_) {
 	Input::onBindingMissing(slot_, missing_);
 	TextEditSteps::onBindingMissing(*this, slot_);

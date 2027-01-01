@@ -3001,6 +3001,58 @@ namespace hg::test {
 
 		EXPECT_TRUE(this->input->message().empty());
 	}
+
+	TEST_F(InputFloat, HighlightFindsTheFormattedValue) {
+		input->setValue(0.30000001);
+		tick(window);
+
+		EXPECT_TRUE(input->highlightValue("0.3"));
+		EXPECT_EQ(input->valueText()->highlighted(), "0.3");
+		EXPECT_FALSE(input->highlightValue("0.30000001"));
+	}
+
+	TEST_F(InputFloat, UnitIsNoHit) {
+		input = uikit::makeInputFloat("\u00B0");
+		mount(input);
+		input->setValue(90.);
+		tick(window);
+		ASSERT_EQ(input->unitText()->getText(), "\u00B0");
+
+		EXPECT_TRUE(input->highlightValue("90"));
+		EXPECT_FALSE(input->highlightValue("\u00B0"));
+		EXPECT_TRUE(input->unitText()->highlighted().empty());
+	}
+
+	TEST_F(InputIntegral, HighlightFindsTheFormattedValue) {
+		input->setValue(1234);
+		tick(window);
+
+		EXPECT_TRUE(input->highlightValue("23"));
+		EXPECT_EQ(input->valueText()->highlighted(), "23");
+		EXPECT_FALSE(input->highlightValue("32"));
+	}
+
+	TEST_F(InputIntegral, UnitIsNoHit) {
+		input = uikit::makeInputIntegral("\u00B0");
+		mount(input);
+		input->setValue(90);
+		tick(window);
+		ASSERT_EQ(input->unitText()->getText(), "\u00B0");
+
+		EXPECT_TRUE(input->highlightValue("90"));
+		EXPECT_FALSE(input->highlightValue("\u00B0"));
+		EXPECT_TRUE(input->unitText()->highlighted().empty());
+	}
+
+	TEST_F(InputFloat, ScrubIsInUse) {
+		EXPECT_FALSE(input->isInUse());
+
+		input->scrubBy(20.F, 0u);
+		EXPECT_TRUE(input->isInUse());
+
+		input->endScrub(InputChangePhase::eCommit);
+		EXPECT_FALSE(input->isInUse());
+	}
 }
 
 /**/

@@ -358,6 +358,10 @@ bool InputIntegral::isEditing() const noexcept {
 	return TextEditSteps::isEditing(*this, _scrubbing);
 }
 
+bool InputIntegral::highlightValue(const StringView part_) {
+	return _text->highlight(part_);
+}
+
 void InputIntegral::onBindingMissing(const StringView slot_, const bool missing_) {
 	Input::onBindingMissing(slot_, missing_);
 	TextEditSteps::onBindingMissing(*this, slot_);

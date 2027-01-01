@@ -41,6 +41,14 @@ bool InputBase::isEditing() const noexcept {
 	return isDirty();
 }
 
+bool InputBase::highlightValue(const StringView) {
+	return false;
+}
+
+bool InputBase::isInUse() const noexcept {
+	return isEditing();
+}
+
 bool InputBase::defersBinding(const StringView slot_) const noexcept {
 	return slot_ == attr::InputData::value && isEditing();
 }

@@ -57,6 +57,13 @@ namespace hg::engine::reflow {
 		[[nodiscard]] virtual bool isEditing() const noexcept;
 
 	public:
+		/* Marks part_ in the shown value and returns whether it is there. An input without a value text has none. */
+		virtual bool highlightValue(const StringView part_);
+
+		/* The user is in the middle of something here, so it must not vanish. Focus is the caller's check. */
+		[[nodiscard]] virtual bool isInUse() const noexcept;
+
+	public:
 		[[nodiscard]] bool defersBinding(const StringView slot_) const noexcept override;
 
 		void onBindingMissing(const StringView slot_, const bool missing_) override;

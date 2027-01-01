@@ -115,6 +115,8 @@ namespace hg::engine::reflow::uikit {
 
 		[[nodiscard]] bool isEditing() const noexcept override;
 
+		bool highlightValue(const StringView part_) override;
+
 		[[nodiscard]] bool defersBinding(const StringView slot_) const noexcept override;
 
 	public:
