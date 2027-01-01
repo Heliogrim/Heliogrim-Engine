@@ -169,7 +169,7 @@ namespace hg::editor::ui {
 		f32 headGap = 8.F;
 		f32 headPadRight = 10.F;
 		f32 headPadX = 12.F;
-		f32 headPadBottom = 8.F;
+		f32 headPadBottom = 9.F;
 		f32 chipRowPadBottom = 8.F;
 		f32 lockGap = 6.F;
 		f32 lockIcon = 12.F;

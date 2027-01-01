@@ -1230,6 +1230,12 @@ namespace hg::test {
 			head.layoutOffset.y + head.layoutSize.y + t.size.border + t.size.headPadBottom + chipRow
 		);
 		EXPECT_FLOAT_EQ(boxBottom, panel.layoutOffset.y + panel.layoutSize.y);
+		/* The head icon lies as far above the chips as it lies below the text of the panel's tab, which is a tab slot high. */
+		const auto iconBottom = head.layoutOffset.y + (t.size.islandHeader + t.size.icon) * 0.5F;
+		EXPECT_FLOAT_EQ(
+			box.layoutOffset.y - chipRow - iconBottom,
+			(t.size.islandHeader - t.size.tabSlot) * 0.5F + (t.size.islandHeader - t.size.icon) * 0.5F
+		);
 
 		const auto last = sections().back();
 		const auto lastBottom = [&] {
@@ -1251,20 +1257,22 @@ namespace hg::test {
 		select(actor);
 		host->reflow();
 
+		/* One more under the line than between the blocks, so that the head icon lies in the middle, see above. */
+		constexpr auto underLine = 9.F;
 		constexpr auto gap = 8.F;
 		const auto lineBottom = [this] {
 			const auto& head = headText(Names::propertyHeadName)->parent()->parent()->getLayoutState();
 			return head.layoutOffset.y + head.layoutSize.y + eui::editorTokens.size.border;
 		};
 		const auto chipTop = [this] { return chipsOf(controller->getView().main).front()->getLayoutState().layoutOffset.y; };
-		EXPECT_FLOAT_EQ(chipTop(), lineBottom() + gap);
+		EXPECT_FLOAT_EQ(chipTop(), lineBottom() + underLine);
 
 		controller->getModel().setLocked(true, model.scene.selected, controller->getView().main);
 		host->tick();
 		host->reflow();
 
 		const auto& bar = headText(Names::lockBarText)->parent()->parent()->getLayoutState();
-		EXPECT_FLOAT_EQ(bar.layoutOffset.y, lineBottom() + gap);
+		EXPECT_FLOAT_EQ(bar.layoutOffset.y, lineBottom() + underLine);
 		EXPECT_FLOAT_EQ(chipTop(), bar.layoutOffset.y + bar.layoutSize.y + gap);
 	}
 
