@@ -16,8 +16,6 @@ using namespace hg;
 namespace {
 	using Names = EditorUiComponentNames;
 
-	[[nodiscard]] bool containsIgnoringCase(ref<const String> text_, ref<const String> part_);
-
 	[[nodiscard]] ptr<const ComponentTreeItem> parentOf(
 		ref<const Vector<ComponentTreeItem>> items_,
 		ref<const ComponentTreeItem> item_
@@ -156,7 +154,7 @@ void ComponentTree::show(const bool expand_, Opt<ComponentTreeItem> highlight_) 
 	/* Every hit keeps its ancestors. */
 	auto shown = Vector<u8>(_items.size(), 0u);
 	for (auto& item : _items) {
-		item.hit = containsIgnoringCase(item.label, _filter);
+		item.hit = findIgnoringCase(item.label, _filter) != None;
 		if (not item.hit) {
 			continue;
 		}
@@ -277,12 +275,6 @@ SharedPtr<ComponentTree> editor::ui::makeComponentTree() {
 /**/
 
 namespace {
-	bool containsIgnoringCase(ref<const String> text_, ref<const String> part_) {
-		// shortcut: folds ASCII only, component names are not localised
-		const auto lower = [](const char chr_) { return std::tolower(static_cast<unsigned char>(chr_)); };
-		return part_.empty() || not std::ranges::search(text_, part_, {}, lower, lower).empty();
-	}
-
 	ptr<const ComponentTreeItem> parentOf(
 		ref<const Vector<ComponentTreeItem>> items_,
 		ref<const ComponentTreeItem> item_
